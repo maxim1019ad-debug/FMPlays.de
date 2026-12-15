@@ -3,7 +3,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 let cachedSecret: string | null = null;
-const SECRET_FILE = path.resolve(process.cwd(), '.data', '.hmac-secret');
+const SECRET_FILE = path.resolve(
+  process.env.VERCEL ? '/tmp/fmplays' : path.resolve(process.cwd(), '.data'),
+  '.hmac-secret',
+);
 
 export function getServerSecret(): string {
   const configured = process.env.SESSION_SECRET?.trim();

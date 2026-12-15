@@ -36,6 +36,7 @@ import {
   formatNormalCoins,
   type PortalState,
 } from '../utils/portalLogic';
+import type { WeeklyRotation } from '../game/eventEngine';
 import { SkinPortrait } from './SkinPortrait';
 import { CoinIcon, FmCoinIcon } from './TopNav';
 
@@ -47,6 +48,7 @@ interface SkinsLockerProps {
   onBuyKeyPack: () => void;
   onBuyHoverboardPack: () => void;
   onGoToHome: () => void;
+  weeklyRotation: WeeklyRotation;
 }
 
 function UpgradeIcon({ id, className }: { id: UpgradeId; className?: string }) {
@@ -72,6 +74,7 @@ export function SkinsLocker({
   onBuyKeyPack,
   onBuyHoverboardPack,
   onGoToHome,
+  weeklyRotation,
 }: SkinsLockerProps) {
   const premiumSkins = SKINS_CATALOG.filter((s) => s.currency === 'fm');
   const standardSkins = SKINS_CATALOG.filter((s) => s.currency === 'coins');
@@ -161,6 +164,11 @@ export function SkinsLocker({
                       >
                         {skin.rarityLabel}
                       </span>
+                      {weeklyRotation.skinIds.includes(skin.id) && (
+                        <span className="ml-1 rounded-md border border-amber-300/50 bg-amber-950/80 px-2 py-1 text-[10px] font-extrabold text-amber-200">
+                          Wochen-Shop
+                        </span>
+                      )}
                     </div>
                     {isEquipped && (
                       <div className="absolute right-3 top-3 rounded-md bg-cyan-300 px-2.5 py-1 text-[11px] font-black text-[#08101c]">
@@ -263,6 +271,11 @@ export function SkinsLocker({
                     >
                       {board.rarityLabel}
                     </span>
+                    {weeklyRotation.boardIds.includes(board.id) && (
+                      <span className="rounded border border-amber-300/40 bg-amber-950/50 px-1.5 py-0.5 text-[9px] font-bold text-amber-200">
+                        Wochen-Shop
+                      </span>
+                    )}
                     <span className="font-mono text-xs font-extrabold text-white">
                       {board.price === 0
                         ? 'Basis'
@@ -359,7 +372,14 @@ export function SkinsLocker({
                   </div>
                   <div className="p-4">
                     <div className="flex items-baseline justify-between gap-2">
-                      <h3 className="text-base font-extrabold text-white">{skin.name}</h3>
+                      <h3 className="text-base font-extrabold text-white">
+                        {skin.name}
+                        {weeklyRotation.skinIds.includes(skin.id) && (
+                          <span className="ml-1 rounded border border-amber-300/40 bg-amber-950/50 px-1.5 py-0.5 align-middle text-[9px] font-bold text-amber-200">
+                            Wochen-Shop
+                          </span>
+                        )}
+                      </h3>
                       <span className="font-mono text-xs font-bold text-amber-200 tabular-nums shrink-0">
                         {skin.price === 0 ? 'Kostenlos' : formatNormalCoins(skin.price)}
                       </span>

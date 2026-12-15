@@ -5,7 +5,7 @@
   "outputDirectory": "dist",
   "rewrites": [
     {
-      "source": "/((?!models/|assets/|src/|.*\\.glb$|.*\\.gltf$).*)",
+      "source": "/((?!api/|models/|assets/|src/|.*\\.glb$|.*\\.gltf$).*)",
       "destination": "/index.html"
     }
   ]

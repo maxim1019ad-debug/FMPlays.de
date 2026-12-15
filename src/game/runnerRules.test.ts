@@ -371,6 +371,25 @@ test('generateTrackWave spawns trains with roof coins, winter ice-rails, and kee
   assert.ok(sawRoofCoin, 'Expected coins spawning cleanly on train roofs');
   assert.ok(sawIceRail, 'Expected winter ice-rail boosts in Winter Wonderland waves');
 
+  for (const mode of ['classic', 'no-coin'] as const) {
+    for (let seed = 1; seed <= 120; seed++) {
+      const generated = generateTrackWave(
+        -60,
+        seed * 17,
+        seed * 100 + 1,
+        createSeededRng(seed),
+        { mode, isWinterMap: true },
+      );
+      assert.equal(
+        generated.obstacles.some(
+          (obstacle) => obstacle.kind.startsWith('barrier-') && obstacle.minY >= TRAIN_TOP_Y,
+        ),
+        false,
+        `Train roofs must not spawn barriers (mode=${mode}, seed=${seed})`,
+      );
+    }
+  }
+
   for (let i = 0; i < 20; i++) {
     const tWave = generateTrackWave(-60, i * 20 + 25, i * 100 + 1, rngA, {
       mode: 'no-coin',

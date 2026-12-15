@@ -357,6 +357,7 @@ export function SubwayRunnerGame({
         snowParticlesEnabled: portalSettings.snowfallEnabled,
         winterMusicEnabled: portalSettings.winterMusicEnabled,
         speedLimit: gameSettings.speedLimit,
+        spawnRateMultiplier: liveEvents.spawnRateMultiplier,
         keybindings: gameSettings.keybindings,
         liveEvents,
         spawnDelaySec: roomRef.current ? spawn.spawnDelaySec : 0,
