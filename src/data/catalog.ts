@@ -1,0 +1,299 @@
+const subwayCoverThumb = new URL(
+  '../assets/images/subway_surfers_cover_1797110354367.jpg',
+  import.meta.url,
+).href;
+
+export interface MainGameItem {
+  id: string;
+  title: string;
+  statusLabel: string;
+  genre: string;
+  studio: string;
+  thumbnail: string;
+  description: string;
+  roadmapTarget: string;
+  highlights: string[];
+}
+
+export type CurrencyKind = 'coins' | 'fm';
+
+export interface SkinOutfitItem {
+  id: string;
+  name: string;
+  rarityLabel: string;
+  description: string;
+  /** Currency required to unlock: 'coins' (normale Spiel-Münzen) or 'fm' (seltene FM Münzen) */
+  currency: CurrencyKind;
+  price: number;
+  /** True for exclusive event unlocks (e.g. Heiligabend Mega-Geschenk) */
+  eventExclusive?: boolean;
+  accentHex: string;
+  auraHex?: string;
+  /** Node name inside /subway_surfers_characters.glb for standard skins, or procedural premium */
+  modelNodeName: string;
+  image: string;
+}
+
+export interface HoverboardItem {
+  id: string;
+  name: string;
+  rarityLabel: string;
+  description: string;
+  currency: CurrencyKind;
+  price: number;
+  eventExclusive?: boolean;
+  deckHex: number;
+  railHex: number;
+  trailHex: number;
+  accentHex: string;
+}
+
+export interface ChangelogEntry {
+  version: string;
+  dateLabel: string;
+  title: string;
+  items: string[];
+}
+
+export const CHANGELOG_V12: ChangelogEntry = {
+  version: 'V1.2',
+  dateLabel: 'Update Heute',
+  title: 'Winter-Wonderland & Mega-Multiplayer',
+  items: [
+    'Winter Wonderland (Nordpol-Express), Eis-Schienen, Mystery-Geschenke & Nordlichter',
+    '24-Kapitel-Story-Adventskalender & Live-Heiligabend-Countdown (24.12.2026)',
+    '4 Modi: Klassik, No-Coin (MM:SS.ms), Last Runner Standing (Podium & Spectator), Speed-Rush',
+    'Physik-Fix: Zug-Rampen, Rollen auf Zugdächern, Münzen auf Zügen & echtes 3D-Hoverboard-Surfen',
+    'Strenge Währungstrennung (Münzen vs. seltene FM Münzen) + Anti-Cheat-Prüfsumme',
+  ],
+};
+
+export const MAIN_GAME: MainGameItem = {
+  id: 'subway-surfers-fm',
+  title: 'Subway Surfers: FM Winter V1.2',
+  statusLabel: 'V1.2',
+  genre: 'Endless Runner & Mega-Multiplayer',
+  studio: 'FMPlays',
+  thumbnail: subwayCoverThumb,
+  description:
+    'Rase durch Winter Wonderland (Nordpol-Express), Berlin, Barcelona, Paris, New York, London & München. Surfe auf legendären Hoverboards, meistere Zugdächer, sammle Mystery-Boxen und tritt gegen bis zu 100+ Runner in Last Runner Standing an.',
+  roadmapTarget: 'Jetzt spielbar · Tägliche Updates',
+  highlights: [
+    '7 Maps inkl. Winter Wonderland (Eis-Schienen, Aurora & Nordpol-Express) + Strand in Barcelona',
+    '4 Modi: Klassik, No-Coin-Modus (Timer + Best), Last Runner Standing & Speed-Rush',
+    'Skalierbarer Mega-Multiplayer mit Ghost-Culling, Podium, Spectator-Kamera & Emotes (1/2/3)',
+  ],
+};
+
+export const SKINS_CATALOG: SkinOutfitItem[] = [
+  {
+    id: 'old-school',
+    name: 'Old School',
+    rarityLabel: 'Klassiker',
+    description:
+      'Der originale Old-School-Subway-Runner mit klassischem Street-Look und roter Kappe.',
+    currency: 'coins',
+    price: 0,
+    accentHex: '#ffffff',
+    modelNodeName: 'Object_4',
+    image: '',
+  },
+  {
+    id: 'street-classic',
+    name: 'Street Classic',
+    rarityLabel: 'Standard',
+    description:
+      'Klassischer Metro-Runner für deinen Alltagslauf durch Berlin und Barcelona.',
+    currency: 'coins',
+    price: 300,
+    accentHex: '#e4e4d7',
+    modelNodeName: 'Object_2',
+    image: '',
+  },
+  {
+    id: 'freestyle-retro',
+    name: 'Retro Freestyle',
+    rarityLabel: 'Selten',
+    description:
+      'Urbaner Retro-Charakter im Original-Subway-Stil für schnelle Gleiswechsel.',
+    currency: 'coins',
+    price: 450,
+    accentHex: '#d4d4d8',
+    modelNodeName: 'Object_3',
+    image: '',
+  },
+  {
+    id: 'metro-guard',
+    name: 'Metro Guard',
+    rarityLabel: 'Spezial',
+    description:
+      'Der klassische Bahn-Aufseher jetzt selbst als spielbarer Runner auf den Gleisen.',
+    currency: 'coins',
+    price: 650,
+    accentHex: '#a1a1aa',
+    modelNodeName: 'Object_5',
+    image: '',
+  },
+  // === PREMIUM FM MÜNZEN SHOP (Roblox / Fortnite Vibe) ===
+  {
+    id: 'cyber-santa',
+    name: 'Cyber-Santa',
+    rarityLabel: 'Premium · Episch',
+    description:
+      'Futuristischer Weihnachtsmann mit leuchtendem Neon-Mantel, Visier und Holo-Bart (Roblox/Fortnite-Style).',
+    currency: 'fm',
+    price: 180,
+    accentHex: '#ef4444',
+    auraHex: '#22d3ee',
+    modelNodeName: 'procedural',
+    image: '',
+  },
+  {
+    id: 'frost-ninja',
+    name: 'Frost-Ninja',
+    rarityLabel: 'Premium · Episch',
+    description:
+      'Eiskalter Schatten-Ninja mit kristallblauer Rüstung, Stirnband und frostiger Aura.',
+    currency: 'fm',
+    price: 220,
+    accentHex: '#38bdf8',
+    auraHex: '#bae6fd',
+    modelNodeName: 'procedural',
+    image: '',
+  },
+  {
+    id: 'yeti-streetwear',
+    name: 'Yeti-Streetwear',
+    rarityLabel: 'Premium · Legendär',
+    description:
+      'Schnee-Yeti im stylischen Winter-Hoodie mit Goldkette und eisigen Sneakern.',
+    currency: 'fm',
+    price: 260,
+    accentHex: '#93c5fd',
+    auraHex: '#facc15',
+    modelNodeName: 'procedural',
+    image: '',
+  },
+  {
+    id: 'neon-hoodie-runner',
+    name: 'Neon-Hoodie-Runner',
+    rarityLabel: 'Premium · Episch',
+    description:
+      'Leuchtender Cyber-Hoodie mit reaktiven Neon-Streifen und getönter Arena-Maske.',
+    currency: 'fm',
+    price: 200,
+    accentHex: '#ec4899',
+    auraHex: '#a855f7',
+    modelNodeName: 'procedural',
+    image: '',
+  },
+  {
+    id: 'galaxy-knight',
+    name: 'Galaxy-Knight',
+    rarityLabel: 'Premium · Mythisch',
+    description:
+      'Kosmischer Ritter mit Sternennebel-Rüstung, Plasma-Helm und violettem Licht-Schweif.',
+    currency: 'fm',
+    price: 350,
+    accentHex: '#a855f7',
+    auraHex: '#38bdf8',
+    modelNodeName: 'procedural',
+    image: '',
+  },
+  {
+    id: 'heiligabend-legendaer',
+    name: 'Heiligabend-Legendär',
+    rarityLabel: 'Heiligabend-Exklusiv',
+    description:
+      'Nur über das Heiligabend-Mega-Geschenk (24.12., 18:00 Uhr) freischaltbar: Gold-Eis-Krone & Polarlicht-Rüstung.',
+    currency: 'fm',
+    price: 9999,
+    eventExclusive: true,
+    accentHex: '#facc15',
+    auraHex: '#38bdf8',
+    modelNodeName: 'procedural',
+    image: '',
+  },
+];
+
+export const HOVERBOARDS_CATALOG: HoverboardItem[] = [
+  {
+    id: 'standard-board',
+    name: 'FM Standard-Board',
+    rarityLabel: 'Basis',
+    description: 'Zuverlässiges Allround-Hoverboard mit blauem Plasma-Antrieb.',
+    currency: 'coins',
+    price: 0,
+    deckHex: 0x0f172a,
+    railHex: 0x38bdf8,
+    trailHex: 0x38bdf8,
+    accentHex: '#38bdf8',
+  },
+  {
+    id: 'sled-board',
+    name: 'Schlitten-Board',
+    rarityLabel: 'Premium · Winter',
+    description:
+      'Rot-goldenes Weihnachtsschlitten-Hoverboard mit funkelnden Kufen und Turbo-Spur.',
+    currency: 'fm',
+    price: 120,
+    deckHex: 0xdc2626,
+    railHex: 0xfacc15,
+    trailHex: 0xfbbf24,
+    accentHex: '#ef4444',
+  },
+  {
+    id: 'candy-cane-board',
+    name: 'Candy-Cane-Board',
+    rarityLabel: 'Premium · Winter',
+    description:
+      'Zuckerstangen-Design in Rot-Weiß mit süßem Glitzer-Trail beim Surfen.',
+    currency: 'fm',
+    price: 140,
+    deckHex: 0xf8fafc,
+    railHex: 0xef4444,
+    trailHex: 0xf43f5e,
+    accentHex: '#f43f5e',
+  },
+  {
+    id: 'ice-crystal-board',
+    name: 'Eiskristall-Board',
+    rarityLabel: 'Legendär · Eis',
+    description:
+      'Funkelndes Eiskristall-Hoverboard mit Gletscher-Aura und Frost-Schockwelle.',
+    currency: 'fm',
+    price: 240,
+    deckHex: 0x7dd3fc,
+    railHex: 0xe0f2fe,
+    trailHex: 0x22d3ee,
+    accentHex: '#22d3ee',
+  },
+];
+
+export function getHoverboardById(boardId: string): HoverboardItem {
+  return HOVERBOARDS_CATALOG.find((b) => b.id === boardId) ?? HOVERBOARDS_CATALOG[0];
+}
+
+export type RankTierName = 'Bronze' | 'Silber' | 'Gold' | 'Diamant' | 'FM-Champion';
+
+export function getRankTier(rankPoints: number): {
+  name: RankTierName;
+  colorHex: string;
+  minPoints: number;
+  nextPoints: number | null;
+} {
+  const pts = Math.max(0, Math.floor(rankPoints));
+  if (pts >= 2500) {
+    return { name: 'FM-Champion', colorHex: '#22d3ee', minPoints: 2500, nextPoints: null };
+  }
+  if (pts >= 1400) {
+    return { name: 'Diamant', colorHex: '#a855f7', minPoints: 1400, nextPoints: 2500 };
+  }
+  if (pts >= 700) {
+    return { name: 'Gold', colorHex: '#facc15', minPoints: 700, nextPoints: 1400 };
+  }
+  if (pts >= 250) {
+    return { name: 'Silber', colorHex: '#cbd5e1', minPoints: 250, nextPoints: 700 };
+  }
+  return { name: 'Bronze', colorHex: '#d97706', minPoints: 0, nextPoints: 250 };
+}
