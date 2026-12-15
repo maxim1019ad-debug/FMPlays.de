@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   AlertTriangle,
+  Activity,
   Ban,
   CheckCircle2,
+  Cpu,
   RefreshCw,
   Shield,
+  Sparkles,
   Users,
   UserX,
   Wifi,
@@ -14,21 +17,66 @@ import {
   adminBanUser,
   adminKickPlayer,
   adminSetUserRole,
+  executeAdminCommand,
   fetchAdminOverview,
+  requestAiAutopilotReview,
   type AdminOverviewResponse,
   type ServerAccountProfile,
 } from '../portal/apiClient';
 import type { UserRole } from '../utils/portalLogic';
+import type {
+  AdminCommandAction,
+  AdminRuntimeConfig,
+} from '../utils/adminRuntimeConfig';
+import {
+  clearClientErrors,
+  getClientErrorSnapshot,
+  subscribeToClientErrors,
+  type ClientErrorSnapshot,
+} from '../utils/errorMonitor';
 
 interface AdminDashboardModalProps {
   authUser: ServerAccountProfile | null;
+  onApplyAutoFix: () => void;
+  onApplyAdminConfig: (config: AdminRuntimeConfig) => void;
 }
 
-export function AdminDashboardModal({ authUser }: AdminDashboardModalProps) {
+function describeAdminAction(action: AdminCommandAction): string {
+  switch (action.type) {
+    case 'set-graphics-quality':
+      return `Grafikqualität → ${action.value}`;
+    case 'set-snowfall':
+      return `Schneefall → ${action.enabled ? 'an' : 'aus'}`;
+    case 'set-event':
+      return `${action.event} → ${action.enabled ? 'an' : 'aus'}`;
+    case 'set-spawn-rate':
+      return `Spawn-Rate → ${action.value}×`;
+    case 'set-winter-override':
+      return `Winter-Event → ${action.value}`;
+    case 'set-announcement':
+      return `Ankündigung → ${action.value || '(entfernt)'}`;
+  }
+}
+
+export function AdminDashboardModal({
+  authUser,
+  onApplyAutoFix,
+  onApplyAdminConfig,
+}: AdminDashboardModalProps) {
   const [overview, setOverview] = useState<AdminOverviewResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [actionNotice, setActionNotice] = useState<string | null>(null);
+  const [activePanel, setActivePanel] = useState<'overview' | 'autopilot'>('overview');
+  const [monitor, setMonitor] = useState<ClientErrorSnapshot>(() => getClientErrorSnapshot());
+  const [aiReview, setAiReview] = useState<{ coder: string; reviewer: string; secondCheck: string } | null>(null);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [adminCommand, setAdminCommand] = useState('');
+  const [commandLoading, setCommandLoading] = useState(false);
+  const [commandResult, setCommandResult] = useState<{
+    summary: string;
+    actions: AdminCommandAction[];
+  } | null>(null);
 
   const isAdmin = authUser?.role === 'admin';
 
@@ -54,6 +102,44 @@ export function AdminDashboardModal({ authUser }: AdminDashboardModalProps) {
     }, 6000);
     return () => window.clearInterval(timer);
   }, [isAdmin, loadOverview]);
+
+  useEffect(() => subscribeToClientErrors(setMonitor), []);
+
+  const handleAutoFix = async () => {
+    onApplyAutoFix();
+    setActionNotice('Grafik-Safe-Mode aktiviert: niedrige Grafikqualität, kurze Sichtweite und Schneefall deaktiviert.');
+    setError(null);
+    setAiLoading(true);
+    try {
+      const result = await requestAiAutopilotReview({
+        fps: monitor.fps,
+        errors: monitor.errors.slice(-20),
+      });
+      setAiReview(result);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'KI-Prüfung fehlgeschlagen.');
+    } finally {
+      setAiLoading(false);
+    }
+  };
+
+  const handleAdminCommand = async () => {
+    if (!adminCommand.trim()) return;
+    setCommandLoading(true);
+    setError(null);
+    setCommandResult(null);
+    try {
+      const result = await executeAdminCommand(adminCommand);
+      onApplyAdminConfig(result.config);
+      setCommandResult({ summary: result.summary, actions: result.actions });
+      setActionNotice('Admin-Befehl gespeichert und sofort angewendet.');
+      setAdminCommand('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Admin-Befehl konnte nicht ausgeführt werden.');
+    } finally {
+      setCommandLoading(false);
+    }
+  };
 
   if (!isAdmin) {
     return (
@@ -136,6 +222,26 @@ export function AdminDashboardModal({ authUser }: AdminDashboardModalProps) {
         </div>
       )}
 
+      <nav className="flex flex-wrap gap-2" aria-label="Admin-Dashboard Bereiche">
+        <button
+          type="button"
+          onClick={() => setActivePanel('overview')}
+          className={`rounded-lg px-3 py-2 text-xs font-bold ${activePanel === 'overview' ? 'bg-sky-400 text-[#08101c]' : 'border border-sky-400/25 bg-[#0d1726] text-slate-200'}`}
+        >
+          Übersicht
+        </button>
+        <button
+          type="button"
+          onClick={() => setActivePanel('autopilot')}
+          className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-bold ${activePanel === 'autopilot' ? 'bg-amber-300 text-[#08101c]' : 'border border-amber-300/30 bg-[#0d1726] text-amber-100'}`}
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          KI Auto-Pilot &amp; Wächter
+        </button>
+      </nav>
+
+      {activePanel === 'overview' ? (
+      <>
       {/* Live Metrics */}
       <section className="grid gap-4 sm:grid-cols-3">
         <div className="rounded-2xl border border-sky-400/25 bg-[#0d1726] p-5">
@@ -326,6 +432,132 @@ export function AdminDashboardModal({ authUser }: AdminDashboardModalProps) {
           </table>
         </div>
       </section>
+      </>
+      ) : (
+        <section className="space-y-5 rounded-2xl border border-amber-300/25 bg-[#0d1726] p-5">
+          <div className="space-y-3 rounded-xl border border-fuchsia-400/25 bg-[#08101c] p-4">
+            <div>
+              <h2 className="text-sm font-extrabold text-white">Admin-Befehl ausführen</h2>
+              <p className="mt-1 text-xs text-slate-400">
+                Freitext für Grafik, Schneefall, Wintermodus, erlaubte Live-Events, Spawn-Rate und Portal-Ankündigung.
+                Die Aktion wird serverseitig geprüft und gespeichert.
+              </p>
+            </div>
+            <textarea
+              value={adminCommand}
+              onChange={(event) => setAdminCommand(event.target.value.slice(0, 500))}
+              onKeyDown={(event) => {
+                if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
+                  event.preventDefault();
+                  void handleAdminCommand();
+                }
+              }}
+              maxLength={500}
+              rows={3}
+              placeholder="z. B. „Aktiviere doppelte Münzen und setze die Spawn-Rate auf 1,2.“"
+              aria-label="Admin-Freitextbefehl"
+              className="w-full resize-y rounded-xl border border-sky-400/25 bg-[#0d1726] p-3 text-sm text-white placeholder:text-slate-500 focus:border-sky-300 focus:outline-none"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] text-slate-500">Nur freigegebene Konfigurationen; keine Code- oder Shell-Ausführung.</span>
+              <button
+                type="button"
+                onClick={() => void handleAdminCommand()}
+                disabled={commandLoading || !adminCommand.trim()}
+                className="inline-flex items-center gap-2 rounded-xl bg-fuchsia-400 px-4 py-2.5 text-xs font-extrabold text-[#08101c] hover:bg-fuchsia-300 disabled:opacity-50"
+              >
+                <Sparkles className={`h-4 w-4 ${commandLoading ? 'animate-pulse' : ''}`} />
+                {commandLoading ? 'Prüfe & wende an…' : 'Befehl ausführen'}
+              </button>
+            </div>
+            {commandResult && (
+              <div role="status" className="rounded-xl border border-emerald-400/30 bg-emerald-950/30 p-3">
+                <p className="text-sm font-bold text-emerald-200">{commandResult.summary}</p>
+                <ul className="mt-2 space-y-1 text-xs text-slate-200">
+                  {commandResult.actions.map((action, index) => (
+                    <li key={`${action.type}-${index}`}>✓ {describeAdminAction(action)}</li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+
+          <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="flex items-center gap-2 text-lg font-extrabold text-white">
+                <Activity className="h-5 w-5 text-amber-300" />
+                Live-Fehlerwächter
+              </h2>
+              <p className="mt-1 text-xs text-slate-400">
+                Browserfehler und unbehandelte Promises werden lokal erfasst. Der Fix aktiviert einen reversiblen Grafik-Safe-Mode.
+              </p>
+            </div>
+            <div className={`flex items-center gap-2 rounded-xl border px-4 py-3 ${monitor.fps > 0 && monitor.fps < 30 ? 'border-red-400/40 bg-red-950/40 text-red-200' : 'border-emerald-400/30 bg-emerald-950/30 text-emerald-200'}`}>
+              <Cpu className="h-4 w-4" />
+              <span className="font-mono text-lg font-black">{monitor.fps || '—'} FPS</span>
+            </div>
+          </header>
+
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={() => void handleAutoFix()}
+              disabled={aiLoading}
+              className="inline-flex items-center gap-2 rounded-xl bg-amber-300 px-4 py-2.5 text-xs font-extrabold text-[#08101c] hover:bg-amber-200 disabled:opacity-60"
+            >
+              <Sparkles className={`h-4 w-4 ${aiLoading ? 'animate-pulse' : ''}`} />
+              {aiLoading ? 'Prüfe mit KI-Team…' : '1-Klick-Auto-Fix'}
+            </button>
+            <button
+              type="button"
+              onClick={clearClientErrors}
+              className="rounded-xl border border-slate-600 bg-[#08101c] px-4 py-2.5 text-xs font-bold text-slate-200 hover:bg-[#142237]"
+            >
+              Fehlerliste leeren
+            </button>
+          </div>
+
+          <div className="space-y-2">
+            <h3 className="text-xs font-bold uppercase text-slate-300">
+              Gesammelte Fehler ({monitor.errors.length})
+            </h3>
+            {monitor.errors.length === 0 ? (
+              <p className="rounded-xl border border-emerald-400/20 bg-emerald-950/20 p-3 text-xs text-emerald-200">
+                Keine Browserfehler seit dem Laden dieser Seite erfasst.
+              </p>
+            ) : (
+              <ul className="max-h-72 space-y-2 overflow-y-auto">
+                {[...monitor.errors].reverse().map((entry) => (
+                  <li key={entry.id} className="rounded-xl border border-red-400/20 bg-red-950/20 p-3">
+                    <div className="flex flex-wrap justify-between gap-2 text-[10px] font-bold text-red-200">
+                      <span>{entry.type}</span>
+                      <time dateTime={new Date(entry.time).toISOString()}>
+                        {new Date(entry.time).toLocaleTimeString('de-DE')}
+                      </time>
+                    </div>
+                    <p className="mt-1 break-words text-xs text-slate-200">{entry.message}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+
+          {aiReview && (
+            <div className="grid gap-3 lg:grid-cols-3">
+              {([
+                ['Coder · Gemini', aiReview.coder],
+                ['Reviewer · Groq', aiReview.reviewer],
+                ['Zweit-Check · OpenRouter', aiReview.secondCheck],
+              ] as const).map(([title, text]) => (
+                <article key={title} className="rounded-xl border border-sky-400/20 bg-[#08101c] p-3">
+                  <h3 className="text-xs font-extrabold text-sky-200">{title}</h3>
+                  <p className="mt-2 whitespace-pre-wrap break-words text-xs leading-relaxed text-slate-300">{text || 'Keine Antwort erhalten.'}</p>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
     </main>
   );
 }

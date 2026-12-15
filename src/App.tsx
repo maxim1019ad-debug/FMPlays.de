@@ -20,6 +20,11 @@ import {
   type UpgradeId,
 } from './data/maps';
 import { MultiplayerClient } from './game/multiplayerClient';
+import {
+  getSeasonalEventSnapshot,
+  getWeeklyQuestProgress,
+  recordWeeklyQuestProgress,
+} from './game/eventEngine';
 import { DEFAULT_LIVE_EVENTS, type LiveEventsConfig } from './game/runnerRules';
 import {
   buyOrEquipServerBoard,
@@ -29,10 +34,16 @@ import {
   claimServerAdventDay,
   claimServerChristmasGift,
   consumeServerItem,
+  fetchAdminRuntimeConfig,
   fetchCurrentAccount,
+  getStoredAdminRuntimeConfig,
   logoutAccount,
+  getOfflineSessionAccount,
+  isOfflineAccount,
   redeemServerCode,
   submitServerRunReport,
+  storeAdminRuntimeConfig,
+  syncOfflineAccountFromPortalState,
   type ServerAccountProfile,
 } from './portal/apiClient';
 import {
@@ -69,6 +80,11 @@ import {
   type PortalState,
   type SubwayGameSettings,
 } from './utils/portalLogic';
+import { startGlobalErrorMonitor } from './utils/errorMonitor';
+import {
+  normalizeAdminRuntimeConfig,
+  type AdminRuntimeConfig,
+} from './utils/adminRuntimeConfig';
 
 type AppScreen = 'portal' | 'lobby' | 'playing';
 
@@ -156,7 +172,17 @@ export default function App() {
   const authUserRef = useRef(authUser);
   authUserRef.current = authUser;
 
-  const [liveEvents, setLiveEvents] = useState<LiveEventsConfig>({ ...DEFAULT_LIVE_EVENTS });
+  const [adminRuntimeConfig, setAdminRuntimeConfig] = useState<AdminRuntimeConfig>(
+    () => getStoredAdminRuntimeConfig(),
+  );
+  const [liveEvents, setLiveEvents] = useState<LiveEventsConfig>(() => ({
+    ...DEFAULT_LIVE_EVENTS,
+    ...(adminRuntimeConfig.liveEventsOverride ? adminRuntimeConfig.liveEvents : {}),
+    spawnRateMultiplier: adminRuntimeConfig.gameplayOverride
+      ? adminRuntimeConfig.spawnRateMultiplier
+      : 1,
+  }));
+  const [seasonSnapshot, setSeasonSnapshot] = useState(() => getSeasonalEventSnapshot());
   const [mpConnected, setMpConnected] = useState(false);
   const [mpSelfId, setMpSelfId] = useState<string | null>(null);
   const [mpRoom, setMpRoom] = useState<RoomSnapshot | null>(null);
@@ -178,6 +204,19 @@ export default function App() {
   const syncAccountFromServer = useCallback((acc: ServerAccountProfile) => {
     setAuthUser(acc);
     setPortalState((prev) => mergeServerAccountIntoPortalState(prev, acc));
+  }, []);
+
+  useEffect(() => startGlobalErrorMonitor(), []);
+
+  useEffect(() => {
+    const account = getOfflineSessionAccount();
+    if (account) syncAccountFromServer(account);
+  }, [syncAccountFromServer]);
+
+  useEffect(() => {
+    const updateEvents = () => setSeasonSnapshot(getSeasonalEventSnapshot());
+    const timer = window.setInterval(updateEvents, 1000);
+    return () => window.clearInterval(timer);
   }, []);
 
   useEffect(() => {
@@ -239,7 +278,8 @@ export default function App() {
     } catch {
       // ignore
     }
-  }, [portalState]);
+    if (authUser) syncOfflineAccountFromPortalState(authUser.id, portalState);
+  }, [authUser, portalState]);
 
   useEffect(() => {
     if (screen !== 'playing') {
@@ -262,6 +302,13 @@ export default function App() {
 
   const activeSkin = getSkinById(portalState.activeSkinId);
   const activeBoard = getBoardById(portalState.activeBoardId);
+  const winterActive =
+    adminRuntimeConfig.winterOverride === 'on' ||
+    (adminRuntimeConfig.winterOverride === 'auto' && seasonSnapshot.winterActive);
+  const snowfallEnabled =
+    portalState.portalSettings.snowfallEnabled &&
+    (!adminRuntimeConfig.settingsOverride || adminRuntimeConfig.snowfallEnabled) &&
+    (winterActive || !seasonSnapshot.winterActive);
 
   const handleToggleLiveEvent = (key: keyof LiveEventsConfig) => {
     setLiveEvents((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -316,6 +363,8 @@ export default function App() {
 
   const handleSubmitRunReport = useCallback(
     (report: RunCompletionReport) => {
+      recordWeeklyQuestProgress(getSeasonalEventSnapshot().rotation, report);
+      setSeasonSnapshot(getSeasonalEventSnapshot());
       setPortalState((prev) => {
         const res = creditValidatedRunRewards(prev, report);
         return res.accepted ? res.state : prev;
@@ -376,12 +425,14 @@ export default function App() {
     day: number,
   ): Promise<{ ok: boolean; error?: string }> => {
     if (authUser) {
-      try {
-        const res = await claimServerAdventDay(day);
-        syncAccountFromServer(res.account);
-        return { ok: true };
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : 'Fehler beim Abholen.' };
+      if (!isOfflineAccount(authUser.id)) {
+        try {
+          const res = await claimServerAdventDay(day);
+          syncAccountFromServer(res.account);
+          return { ok: true };
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : 'Fehler beim Abholen.' };
+        }
       }
     }
     const res = claimAdventDayReward(portalStateRef.current, day);
@@ -393,12 +444,14 @@ export default function App() {
 
   const handleClaimMegaGift = async (): Promise<{ ok: boolean; error?: string }> => {
     if (authUser) {
-      try {
-        const res = await claimServerChristmasGift();
-        syncAccountFromServer(res.account);
-        return { ok: true };
-      } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : 'Fehler beim Abholen.' };
+      if (!isOfflineAccount(authUser.id)) {
+        try {
+          const res = await claimServerChristmasGift();
+          syncAccountFromServer(res.account);
+          return { ok: true };
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : 'Fehler beim Abholen.' };
+        }
       }
     }
     const res = claimChristmasMegaGift(portalStateRef.current);
@@ -412,12 +465,14 @@ export default function App() {
     code: string,
   ): Promise<{ ok: boolean; message: string }> => {
     if (authUser) {
-      try {
-        const res = await redeemServerCode(code);
-        syncAccountFromServer(res.account);
-        return { ok: true, message: res.message };
-      } catch (err) {
-        return { ok: false, message: err instanceof Error ? err.message : 'Code ungültig.' };
+      if (!isOfflineAccount(authUser.id)) {
+        try {
+          const res = await redeemServerCode(code);
+          syncAccountFromServer(res.account);
+          return { ok: true, message: res.message };
+        } catch (err) {
+          return { ok: false, message: err instanceof Error ? err.message : 'Code ungültig.' };
+        }
       }
     }
     const res = redeemFrostVaultCode(portalStateRef.current, code);
@@ -477,6 +532,46 @@ export default function App() {
     );
   }, []);
 
+  const handleApplyAdminConfig = useCallback((next: AdminRuntimeConfig) => {
+    const config = normalizeAdminRuntimeConfig(next);
+    setAdminRuntimeConfig(config);
+    setLiveEvents((previous) => ({
+      ...previous,
+      ...(config.liveEventsOverride ? config.liveEvents : {}),
+      ...(config.gameplayOverride
+        ? { spawnRateMultiplier: config.spawnRateMultiplier }
+        : {}),
+    }));
+    if (config.settingsOverride) {
+      handleUpdatePortalSettings({
+        graphicsQuality: config.graphicsQuality,
+        snowfallEnabled: config.snowfallEnabled,
+      });
+    }
+  }, [handleUpdatePortalSettings]);
+
+  useEffect(() => {
+    let active = true;
+    void fetchAdminRuntimeConfig()
+      .then((config) => {
+        if (active) handleApplyAdminConfig(config);
+      })
+      .catch((error) => {
+        console.error('[FMPlays Admin Config] Failed to sync runtime config:', error);
+      });
+    return () => {
+      active = false;
+    };
+  }, [handleApplyAdminConfig]);
+
+  useEffect(() => {
+    try {
+      storeAdminRuntimeConfig(adminRuntimeConfig);
+    } catch (error) {
+      console.error('[FMPlays Admin Config] Failed to store runtime config:', error);
+    }
+  }, [adminRuntimeConfig]);
+
   const handleCreateRoom = (isStreamerLobby: boolean, prize: StreamerPrizeConfig | null) => {
     setMpError(null);
     mpClient.createRoom(
@@ -527,7 +622,7 @@ export default function App() {
     <div className="relative min-h-screen w-full overflow-x-hidden bg-[#08101c] text-white flex flex-col">
       {screen !== 'playing' && (
         <SnowfallOverlay
-          enabled={portalState.portalSettings.snowfallEnabled}
+          enabled={snowfallEnabled}
           lowQuality={portalState.portalSettings.graphicsQuality === 'low'}
         />
       )}
@@ -560,6 +655,33 @@ export default function App() {
 
       {screen === 'portal' && (
         <>
+          {adminRuntimeConfig.announcement && (
+            <section className="mx-auto mt-4 w-full max-w-[1440px] px-4 sm:px-6" aria-label="Admin-Ankündigung">
+              <p className="rounded-xl border border-fuchsia-400/30 bg-fuchsia-950/30 px-4 py-3 text-sm font-semibold text-fuchsia-100">
+                {adminRuntimeConfig.announcement}
+              </p>
+            </section>
+          )}
+          <section className="mx-auto mt-4 w-full max-w-[1440px] px-4 sm:px-6" aria-label="Saison- und Wochen-Event">
+            <div className="flex flex-col gap-2 rounded-xl border border-cyan-400/25 bg-[#0d1726]/95 px-4 py-3 text-xs sm:flex-row sm:items-center sm:justify-between">
+              <p className="font-bold text-cyan-100">
+                {winterActive ? 'Winter-Event aktiv' : 'FMPlays Saison-Planer'}
+                {!seasonSnapshot.newYearCountdown.expired && (
+                  <span className="ml-2 font-mono text-amber-200">
+                    Silvester-Countdown: {seasonSnapshot.newYearCountdown.days}T{' '}
+                    {String(seasonSnapshot.newYearCountdown.hours).padStart(2, '0')}:
+                    {String(seasonSnapshot.newYearCountdown.minutes).padStart(2, '0')}:
+                    {String(seasonSnapshot.newYearCountdown.seconds).padStart(2, '0')}
+                  </span>
+                )}
+              </p>
+              <p className="text-slate-300">
+                Wochen-Quest: {seasonSnapshot.rotation.quest.title} ·{' '}
+                {Math.floor(getWeeklyQuestProgress(seasonSnapshot.rotation))}/
+                {seasonSnapshot.rotation.quest.target}
+              </p>
+            </div>
+          </section>
           {effectiveTab === 'advent' ? (
             <AdventCalendarModal
               portalState={portalState}
@@ -577,6 +699,7 @@ export default function App() {
               onBuyKeyPack={handleBuyKeyPack}
               onBuyHoverboardPack={handleBuyHoverboardPack}
               onGoToHome={() => setActiveTab('home')}
+              weeklyRotation={seasonSnapshot.rotation}
             />
           ) : effectiveTab === 'settings' ? (
             <PortalSettings
@@ -591,7 +714,14 @@ export default function App() {
               onBackToPortal={() => setActiveTab('home')}
             />
           ) : effectiveTab === 'admin' ? (
-            <AdminDashboardModal authUser={authUser} />
+            <AdminDashboardModal
+              authUser={authUser}
+              onApplyAdminConfig={handleApplyAdminConfig}
+              onApplyAutoFix={() => {
+                handleUpdatePortalSettings({ graphicsQuality: 'low', snowfallEnabled: false });
+                handleUpdateGameSettings({ viewDistance: 'near' });
+              }}
+            />
           ) : (
             <GamesHub
               searchQuery={searchQuery}
