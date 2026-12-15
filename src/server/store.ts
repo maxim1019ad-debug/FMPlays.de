@@ -92,7 +92,11 @@ export interface PublicAccountView {
   signatureValid: boolean;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), '.data');
+const DATA_DIR = process.env.FMPLAYS_DATA_DIR
+  ? path.resolve(process.env.FMPLAYS_DATA_DIR)
+  : process.env.VERCEL
+    ? '/tmp/fmplays'
+    : path.resolve(process.cwd(), '.data');
 const STORE_PATH = path.join(DATA_DIR, 'fmplays-v12.json');
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const ONLINE_WINDOW_MS = 90_000;
@@ -265,18 +269,14 @@ export class ServerAccountStore {
     if (requestedRole === 'streamer') {
       role = 'streamer';
     } else if (requestedRole === 'admin') {
-      const envCode = process.env.ADMIN_SETUP_CODE?.trim();
-      if (envCode) {
-        if (setupCode?.trim() !== envCode) {
-          return { ok: false, error: 'Ungültiger Server-Admin-Code.' };
-        }
-        role = 'admin';
-      } else if (!this.hasAnyAdmin()) {
-        // First account bootstrap when no ADMIN_SETUP_CODE is configured
-        role = 'admin';
-      } else {
-        return { ok: false, error: 'Admin-Konto existiert bereits. Wende dich an einen Admin.' };
+      const envCode = (process.env.ADMIN_SETUP_CODE || process.env.ADMIN_SETUP)?.trim();
+      if (!envCode) {
+        return { ok: false, error: 'Admin-Erstellung ist serverseitig nicht konfiguriert.' };
       }
+      if (setupCode?.trim() !== envCode) {
+        return { ok: false, error: 'Ungültiger Server-Admin-Code.' };
+      }
+      role = 'admin';
     }
 
     const { hash, salt } = hashPassword(password);
@@ -389,21 +389,16 @@ export class ServerAccountStore {
   claimAdmin(accountId: string, setupCode?: string): { ok: boolean; error?: string } {
     const acc = this.accounts.get(accountId);
     if (!acc) return { ok: false, error: 'Konto nicht gefunden.' };
-    const envCode = process.env.ADMIN_SETUP_CODE?.trim();
-    if (envCode) {
-      if (setupCode?.trim() !== envCode) {
-        return { ok: false, error: 'Ungültiger Server-Admin-Code.' };
-      }
-      acc.role = 'admin';
-      this.persist();
-      return { ok: true };
+    const envCode = (process.env.ADMIN_SETUP_CODE || process.env.ADMIN_SETUP)?.trim();
+    if (!envCode) {
+      return { ok: false, error: 'Admin-Erstellung ist serverseitig nicht konfiguriert.' };
     }
-    if (!this.hasAnyAdmin()) {
-      acc.role = 'admin';
-      this.persist();
-      return { ok: true };
+    if (setupCode?.trim() !== envCode) {
+      return { ok: false, error: 'Ungültiger Server-Admin-Code.' };
     }
-    return { ok: false, error: 'Es existiert bereits ein Admin. Bitte einen Admin um Freischaltung.' };
+    acc.role = 'admin';
+    this.persist();
+    return { ok: true };
   }
 
   saveAndSign(acc: ServerAccountRecord): PublicAccountView {

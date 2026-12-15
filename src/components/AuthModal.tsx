@@ -20,7 +20,6 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<UserRole>('player');
   const [setupCode, setSetupCode] = useState('');
-  const [hasAdmin, setHasAdmin] = useState(true);
   const [serverSetupCodeConfigured, setServerSetupCodeConfigured] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +29,6 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
     setError(null);
     void fetchBootstrapStatus()
       .then((res) => {
-        setHasAdmin(res.hasAdmin);
         setServerSetupCodeConfigured(res.serverSetupCodeConfigured);
       })
       .catch(() => {
@@ -90,7 +88,7 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
                 FM Plays Konto
               </h2>
               <p className="text-xs text-sky-200/75">
-                Server-gesicherte Wallets, Freunde &amp; Rang-Speicher
+                Server-Konto mit sicherem Offline-Fallback für Spieler und Streamer
               </p>
             </div>
           </div>
@@ -150,7 +148,7 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
             <input
               id="auth-username"
               type="text"
-              minLength={2}
+              minLength={3}
               maxLength={18}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
@@ -207,7 +205,7 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
                 </button>
               </div>
 
-              {(!hasAdmin || serverSetupCodeConfigured) && (
+              {serverSetupCodeConfigured && (
                 <div>
                   <button
                     type="button"
