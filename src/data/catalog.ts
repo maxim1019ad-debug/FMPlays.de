@@ -102,18 +102,18 @@ export const MAIN_GAME: MainGameItem = {
 export const GTA_FM_GAME: MainGameItem = {
   id: 'gta-fm',
   title: 'GTA FM – Etappe 1',
-  statusLabel: 'V1.4',
+  statusLabel: 'Admin-Beta',
   genre: 'Open-World Stadt-Action',
   studio: 'FMPlays',
   thumbnail: '',
   description:
-    'Der erste spielbare Stadtblock von GTA FM: Erkunde Neon Bay zu Fuß, drehe die Kamera, entdecke fünf Orte und schalte das Radio ein. Fahrzeuge, Story-Missionen und weitere Stadtteile folgen in den nächsten V1.4-Etappen.',
-  roadmapTarget: 'Etappe 1 · V1.4',
+    'GTA FM ist aktuell eine geschlossene Admin-Beta: Nur verifizierte Admins betreten den Stadtblock „Neon Bay“. Im Fokus steht jetzt die stabile Physik-Basis mit Testfahrzeug – Autorennen, Motorräder, Sounds und Kartenausbau bauen später darauf auf.',
+  roadmapTarget: 'Admin-Beta · Physik-Basis',
   highlights: [
-    'Spielbarer Startblock „Neon Bay“ mit Häuserblocks, Straßen, Autos und Hafen-Promenade',
-    'Flüssige Steuerung: WASD/Pfeile, Shift-Sprint, Maus-Kamera und Zoom',
-    '5 interaktive Spots: Garage, Diner, Kontakt-HQ, Radio-Tower & Hafen-Aussicht',
-    'Stadt-Sounds, Schritte, Radio-Jingles sowie Lautstärke- und Mute-Schalter',
+    'Nur für Admins spielbar: Zugang über Anmeldung und serverseitige Admin-Prüfung',
+    'Fahrzeug-Physik: Trägheit, Beschleunigung, Bremsen, Lenken, Drift, Gravitation, Bodenhaftung & Kollisionen',
+    'Testfahrzeug in Neon Bay: mit E ein- und aussteigen, saubere Chase-Kamera & Tempomat-HUD',
+    'Startblock „Neon Bay“ mit 5 interaktiven Orten, Radio, Sound und Grafikstufen bleibt erhalten',
   ],
 };
 

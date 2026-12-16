@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   CalendarHeart,
   Gift,
+  Lock,
   Play,
   Settings,
   ShoppingBag,
@@ -27,6 +28,8 @@ interface GamesHubProps {
   room: RoomSnapshot | null;
   playerName: string;
   streamerMode: boolean;
+  gtaFmAdmin: boolean;
+  onOpenAuth: () => void;
   onOpenLobby: () => void;
   onOpenGtaFm: () => void;
   onOpenAdvent: () => void;
@@ -48,6 +51,8 @@ export function GamesHub({
   room,
   playerName,
   streamerMode,
+  gtaFmAdmin,
+  onOpenAuth,
   onOpenLobby,
   onOpenGtaFm,
   onOpenAdvent,
@@ -105,7 +110,7 @@ export function GamesHub({
               Update {PORTAL_VERSION} · GTA FM Etappe 1 &amp; Willkommen, {streamerMode ? 'Streamer' : playerName || 'Runner'}
             </h1>
             <p className="text-sm leading-relaxed text-slate-300">
-              <strong className="text-white">GTA FM Etappe 1</strong> startet mit dem spielbaren Stadtblock „Neon Bay“, Sound &amp; Radio.{' '}
+              <strong className="text-white">GTA FM Etappe 1</strong> läuft aktuell als Admin-Beta mit Physik-Basis auf dem Stadtblock „Neon Bay“ (nur für Admins).{' '}
               <strong className="text-white">Subway Surfers: FM Winter {PORTAL_VERSION}</strong> bringt Silvester-Event, Grafik-Upgrade, Training-Sandbox, Silvester-Geschenk und Roblox-Style Map-Builder.{' '}
               <span className="text-sky-300">Mega-Multiplayer läuft jetzt stabil über HTTP + Neon-DB, ganz ohne WebSockets.</span>
             </p>
@@ -294,7 +299,7 @@ export function GamesHub({
               Aktive Spiele in FM Plays {PORTAL_VERSION}
             </h2>
             <span className="text-xs font-medium text-sky-300/80">
-              GTA FM Etappe 1 · Subway Surfers · tägliche Updates
+              GTA FM (Admin-Beta) · Subway Surfers · tägliche Updates
             </span>
           </div>
 
@@ -327,7 +332,7 @@ export function GamesHub({
                       Neu · {GTA_FM_GAME.statusLabel}
                     </span>
                     <span className="rounded-md border border-amber-300/40 bg-[#08101c]/80 px-2 py-0.5 text-[10px] font-bold text-amber-200">
-                      Etappe 1 · Stadt-Startblock
+                      Admin-Beta · Physik-Basis
                     </span>
                   </div>
                   <h3 className="font-display text-2xl font-extrabold tracking-tight text-white drop-shadow">
@@ -349,15 +354,42 @@ export function GamesHub({
                     </li>
                   ))}
                 </ul>
-                <button
-                  type="button"
-                  onClick={onOpenGtaFm}
-                  data-testid="play-gta-fm-btn"
-                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-fuchsia-500 to-amber-400 px-5 py-3 text-sm font-extrabold text-[#08101c] transition-opacity hover:opacity-90"
-                >
-                  <Play className="h-4 w-4 fill-current" />
-                  GTA FM starten (Etappe 1)
-                </button>
+                {gtaFmAdmin ? (
+                  <button
+                    type="button"
+                    onClick={onOpenGtaFm}
+                    data-testid="play-gta-fm-btn"
+                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-fuchsia-500 to-amber-400 px-5 py-3 text-sm font-extrabold text-[#08101c] transition-opacity hover:opacity-90"
+                  >
+                    <Play className="h-4 w-4 fill-current" />
+                    GTA FM starten (Admin-Beta)
+                  </button>
+                ) : (
+                  <div className="space-y-2" data-testid="gta-fm-admin-locked">
+                    <p className="flex items-start gap-2 rounded-xl border border-amber-400/40 bg-amber-950/40 px-3 py-2 text-[11px] font-semibold leading-snug text-amber-100">
+                      <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
+                      GTA FM ist aktuell nur für Admins spielbar. Die Freigabe wird serverseitig geprüft.
+                    </p>
+                    <button
+                      type="button"
+                      disabled
+                      aria-disabled="true"
+                      data-testid="play-gta-fm-btn"
+                      className="flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-slate-600/60 bg-[#0d1726] px-5 py-3 text-sm font-extrabold text-slate-400"
+                    >
+                      <Lock className="h-4 w-4" />
+                      Nur für Admins
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onOpenAuth}
+                      data-testid="gta-fm-admin-login-btn"
+                      className="w-full rounded-xl border border-amber-400/40 bg-amber-950/30 px-4 py-2 text-xs font-extrabold text-amber-200 hover:bg-amber-900/40"
+                    >
+                      Als Admin anmelden
+                    </button>
+                  </div>
+                )}
               </div>
             </article>
           )}

@@ -7,9 +7,12 @@ import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import {
   ArrowLeft,
+  Car,
   Check,
   Compass,
   Gauge,
+  Loader2,
+  Lock,
   MapPin,
   Radio,
   Volume2,
@@ -17,17 +20,24 @@ import {
   X,
 } from 'lucide-react';
 import {
+  GTA_BLOCK_BOUNDS,
   GTA_BUILDINGS,
   GTA_COLLIDERS,
   GTA_FM_VERSION,
+  GTA_PHYSICS_WORLD,
   GTA_PROPS,
   GTA_RADIO_STATIONS,
   GTA_SPOTS,
+  GTA_TEST_VEHICLE_COLOR,
+  collidesAtGta,
   computeGtaCameraPosition,
   createInitialGtaPlayerState,
+  createInitialGtaTestVehicleState,
   getGtaGraphicsProfile,
+  getGtaTestVehicleCollider,
   getNearestGtaSpot,
   interactWithGtaSpot,
+  isNearGtaTestVehicle,
   loadStoredGtaProgress,
   resolveGtaQualityTier,
   saveStoredGtaProgress,
@@ -37,6 +47,15 @@ import {
   type GtaSpot,
 } from '../data/gtaFm';
 import { GtaFmAudio } from '../game/gtaFmAudio';
+import {
+  GTA_TEST_CAR_CONFIG,
+  getVehicleSpeedKmh,
+  shortestAngleDelta,
+  smoothChaseCamera,
+  stepVehicle,
+  type VehicleState,
+} from '../game/gtaFmPhysics';
+import { verifyGtaFmAccess } from '../portal/apiClient';
 import {
   createAsphaltTexture,
   createAwningTexture,
@@ -57,6 +76,8 @@ import {
 import type { GraphicsQuality, PortalSettings as PortalSettingsConfig } from '../utils/portalLogic';
 
 interface GtaFmGameProps {
+  /** ID des serverseitig verifizierten Admin-Kontos (GTA FM ist aktuell Admin-Beta). */
+  adminAccountId: string;
   playerName: string;
   audioEnabled: boolean;
   audioVolume: number;
@@ -284,22 +305,29 @@ function buildCar(colorHex: number, shadows: boolean, glowPlaneMat?: THREE.Mater
 
   const wheelGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.28, 18);
   const rimGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.3, 12);
+  const wheels: Array<{ pivot: THREE.Group; spin: THREE.Group; front: boolean }> = [];
   for (const [wx, wz] of [
     [-0.92, 1.3],
     [0.92, 1.3],
     [-0.92, -1.3],
     [0.92, -1.3],
   ]) {
+    const pivot = new THREE.Group();
+    pivot.position.set(wx, 0.36, wz);
+    const spin = new THREE.Group();
     const tire = new THREE.Mesh(wheelGeo, tireMat);
     tire.rotation.z = Math.PI / 2;
-    tire.position.set(wx, 0.36, wz);
     tire.castShadow = shadows;
-    group.add(tire);
+    spin.add(tire);
     const rim = new THREE.Mesh(rimGeo, rimMat);
     rim.rotation.z = Math.PI / 2;
-    rim.position.set(wx, 0.36, wz);
-    group.add(rim);
+    spin.add(rim);
+    pivot.add(spin);
+    group.add(pivot);
+    wheels.push({ pivot, spin, front: wz > 0 });
   }
+  group.userData.wheels = wheels;
+  group.userData.tailMat = tailMat;
 
   addRoundedBox(group, 0.42, 0.14, 0.07, 0.03, headMat, -0.6, 0.76, 2.03);
   addRoundedBox(group, 0.42, 0.14, 0.07, 0.03, headMat, 0.6, 0.76, 2.03);
@@ -579,6 +607,7 @@ function buildStreetSign(line1: string, line2: string, texture: THREE.Texture) {
 }
 
 export function GtaFmGame({
+  adminAccountId,
   playerName,
   audioEnabled,
   audioVolume,
@@ -592,12 +621,29 @@ export function GtaFmGame({
   const audioRef = useRef<GtaFmAudio | null>(null);
   const progressRef = useRef<GtaProgress>(loadStoredGtaProgress());
   const stateRef = useRef<GtaPlayerState>(createInitialGtaPlayerState());
+  const vehicleRef = useRef<VehicleState>(createInitialGtaTestVehicleState());
+  const drivingRef = useRef(false);
+  const nearVehicleRef = useRef(false);
   const nearestSpotRef = useRef<GtaSpot | null>(null);
   const dialogueOpenRef = useRef(false);
   const interactHandlerRef = useRef<() => void>(() => {});
+  const speedValueRef = useRef<HTMLSpanElement | null>(null);
+  const gearValueRef = useRef<HTMLSpanElement | null>(null);
+  const cameraRigRef = useRef({
+    yaw: 0,
+    pitch: 0.32,
+    distance: 7.6,
+    dragging: false,
+    lastX: 0,
+    lastY: 0,
+  });
 
+  const [accessState, setAccessState] = useState<'checking' | 'granted' | 'denied'>('checking');
+  const [accessError, setAccessError] = useState<string | null>(null);
   const [progress, setProgress] = useState<GtaProgress>(progressRef.current);
   const [nearbySpot, setNearbySpot] = useState<GtaSpot | null>(null);
+  const [nearVehicle, setNearVehicle] = useState(false);
+  const [driving, setDriving] = useState(false);
   const [dialogue, setDialogue] = useState<DialogueState | null>(null);
   const [muted, setMuted] = useState(!audioEnabled);
   const [volume, setVolume] = useState(Math.max(0, Math.min(1, audioVolume)));
@@ -609,6 +655,53 @@ export function GtaFmGame({
   dialogueOpenRef.current = dialogue !== null;
   const activeStation = GTA_RADIO_STATIONS[radioStationIndex] ?? GTA_RADIO_STATIONS[0];
   const qualityTier = resolveGtaQualityTier(graphicsQuality, lowSpecMode);
+
+  // GTA FM ist aktuell nur für Admins spielbar: Freigabe kommt vom Server (kein Offline-Bypass).
+  useEffect(() => {
+    let cancelled = false;
+    const deniedMessage = 'GTA FM ist aktuell nur für Admins spielbar.';
+    if (!adminAccountId || adminAccountId.startsWith('local_')) {
+      setAccessState('denied');
+      setAccessError(deniedMessage);
+      return;
+    }
+    const verify = async (initial: boolean) => {
+      if (initial) setAccessState('checking');
+      try {
+        const res = await verifyGtaFmAccess();
+        if (cancelled) return;
+        if (
+          res.allowed === true &&
+          res.role === 'admin' &&
+          res.accountId === adminAccountId &&
+          !res.accountId.startsWith('local_')
+        ) {
+          setAccessState('granted');
+          setAccessError(null);
+        } else {
+          setAccessState('denied');
+          setAccessError(deniedMessage);
+        }
+      } catch (error) {
+        if (cancelled) return;
+        setAccessState('denied');
+        setAccessError(
+          error instanceof Error
+            ? `Admin-Prüfung fehlgeschlagen: ${error.message}`
+            : deniedMessage,
+        );
+      }
+    };
+    void verify(true);
+    const timer = window.setInterval(() => void verify(false), 45_000);
+    const onFocus = () => void verify(false);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [adminAccountId]);
 
   useEffect(() => {
     const audio = new GtaFmAudio();
@@ -664,9 +757,89 @@ export function GtaFmGame({
     [onUpdatePortalSettings],
   );
 
+  const enterVehicle = useCallback(() => {
+    if (drivingRef.current) return;
+    drivingRef.current = true;
+    nearVehicleRef.current = false;
+    setDriving(true);
+    setNearVehicle(false);
+    setDialogue(null);
+    nearestSpotRef.current = null;
+    setNearbySpot(null);
+    const rig = cameraRigRef.current;
+    rig.yaw = vehicleRef.current.yaw + Math.PI;
+    rig.pitch = 0.34;
+    rig.distance = 9.4;
+    audioRef.current?.unlock();
+  }, []);
+
+  const exitVehicle = useCallback(() => {
+    if (!drivingRef.current) return;
+    const vehicle = vehicleRef.current;
+    const sin = Math.sin(vehicle.yaw);
+    const cos = Math.cos(vehicle.yaw);
+    // Ausstieg seitlich (links/rechts) oder hinter dem Fahrzeug, immer auf freiem Grund.
+    const candidates: Array<[number, number]> = [
+      [vehicle.x + cos * 2.15, vehicle.z - sin * 2.15],
+      [vehicle.x - cos * 2.15, vehicle.z + sin * 2.15],
+      [vehicle.x - sin * 2.3, vehicle.z - cos * 2.3],
+      [vehicle.x + sin * 2.3, vehicle.z + cos * 2.3],
+    ];
+    const blockingColliders = [...GTA_COLLIDERS, getGtaTestVehicleCollider(vehicle)];
+    const minX = GTA_BLOCK_BOUNDS.minX + 0.6;
+    const maxX = GTA_BLOCK_BOUNDS.maxX - 0.6;
+    const minZ = GTA_BLOCK_BOUNDS.minZ + 0.6;
+    const maxZ = GTA_BLOCK_BOUNDS.maxZ - 0.6;
+    let exitX = Math.max(minX, Math.min(maxX, candidates[0][0]));
+    let exitZ = Math.max(minZ, Math.min(maxZ, candidates[0][1]));
+    for (const [cx, cz] of candidates) {
+      if (cx < minX || cx > maxX || cz < minZ || cz > maxZ) continue;
+      if (!collidesAtGta(cx, cz, blockingColliders)) {
+        exitX = cx;
+        exitZ = cz;
+        break;
+      }
+    }
+    vehicleRef.current = {
+      ...vehicle,
+      vx: 0,
+      vz: 0,
+      vy: 0,
+      yawRate: 0,
+      steer: 0,
+      speedForward: 0,
+      slip: 0,
+      gear: 'N',
+    };
+    stateRef.current = {
+      ...stateRef.current,
+      x: exitX,
+      z: exitZ,
+      vx: 0,
+      vz: 0,
+      yaw: vehicle.yaw,
+      moving: false,
+      sprinting: false,
+    };
+    drivingRef.current = false;
+    setDriving(false);
+    const rig = cameraRigRef.current;
+    rig.yaw = vehicle.yaw + Math.PI;
+    rig.pitch = 0.32;
+    rig.distance = 7.6;
+  }, []);
+
   const handleInteract = useCallback(() => {
     if (dialogueOpenRef.current) {
       setDialogue(null);
+      return;
+    }
+    if (drivingRef.current) {
+      exitVehicle();
+      return;
+    }
+    if (isNearGtaTestVehicle(stateRef.current.x, stateRef.current.z, vehicleRef.current)) {
+      enterVehicle();
       return;
     }
     const spot = nearestSpotRef.current;
@@ -686,10 +859,11 @@ export function GtaFmGame({
     } else if (result.firstVisit) {
       audio?.playSpotDiscovered();
     }
-  }, []);
+  }, [enterVehicle, exitVehicle]);
   interactHandlerRef.current = handleInteract;
 
   useEffect(() => {
+    if (accessState !== 'granted') return;
     const container = mountRef.current;
     if (!container) return;
 
@@ -1474,6 +1648,38 @@ export function GtaFmGame({
       }
     }
 
+    // ---------------- Testfahrzeug (Physik-Basis) ----------------
+    const testVehicle = buildCar(
+      GTA_TEST_VEHICLE_COLOR,
+      shadows,
+      profile.lightCones ? carGlowMat : undefined,
+    );
+    testVehicle.position.set(vehicleRef.current.x, vehicleRef.current.y, vehicleRef.current.z);
+    testVehicle.rotation.y = vehicleRef.current.yaw;
+    scene.add(testVehicle);
+    const testVehicleLabelTex = track(
+      createLabelTexture('TESTFAHRZEUG', 'E · Physik-Basis', GTA_TEST_VEHICLE_COLOR),
+    );
+    const testVehicleLabel = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: testVehicleLabelTex,
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    testVehicleLabel.position.set(0, 2.65, 0);
+    testVehicleLabel.scale.set(3.0, 0.84, 1);
+    testVehicle.add(testVehicleLabel);
+    const testVehicleWheels = (testVehicle.userData.wheels ?? []) as Array<{
+      pivot: THREE.Group;
+      spin: THREE.Group;
+      front: boolean;
+    }>;
+    const testVehicleTailMat = testVehicle.userData.tailMat as
+      | THREE.MeshStandardMaterial
+      | undefined;
+
     // ---------------- Spot markers ----------------
     const spotMarkerMap = new Map<
       string,
@@ -1674,14 +1880,8 @@ export function GtaFmGame({
     }
 
     // ---------------- Input & camera state ----------------
-    const camState = {
-      yaw: 0,
-      pitch: 0.32,
-      distance: 7.6,
-      dragging: false,
-      lastX: 0,
-      lastY: 0,
-    };
+    // Kamera-Zustand liegt in einem Ref und überlebt Grafikstufen-Wechsel.
+    const camState = cameraRigRef.current;
     const targetVec = new THREE.Vector3();
     const desiredCam = new THREE.Vector3();
     camera.position.set(0, 4.4, 34);
@@ -1767,7 +1967,7 @@ export function GtaFmGame({
 
     const isPressed = (...codes: string[]) => codes.some((code) => keys.has(code));
 
-    const drawMinimap = (playerState: GtaPlayerState, time: number) => {
+    const drawMinimap = (view: { x: number; z: number; yaw: number }, time: number) => {
       if (!minimap || !mctx) return;
       const size = 164;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -1836,12 +2036,17 @@ export function GtaFmGame({
         mctx.fill();
       }
 
-      // player arrow
-      const [px, py] = toMap(playerState.x, playerState.z);
-      const headingX = Math.sin(playerState.yaw);
-      const headingZ = Math.cos(playerState.yaw);
-      const perpX = Math.cos(playerState.yaw);
-      const perpZ = -Math.sin(playerState.yaw);
+      // Testfahrzeug
+      const [tvx, tvy] = toMap(vehicleRef.current.x, vehicleRef.current.z);
+      mctx.fillStyle = '#ff4d6d';
+      mctx.fillRect(tvx - 2.2, tvy - 2.2, 4.4, 4.4);
+
+      // player / vehicle arrow
+      const [px, py] = toMap(view.x, view.z);
+      const headingX = Math.sin(view.yaw);
+      const headingZ = Math.cos(view.yaw);
+      const perpX = Math.cos(view.yaw);
+      const perpZ = -Math.sin(view.yaw);
       const tipX = px + headingX * 7.5;
       const tipY = py + headingZ * 7.5;
       mctx.beginPath();
@@ -1868,54 +2073,115 @@ export function GtaFmGame({
       lastTime = now;
       elapsed += dt;
 
-      const input = {
-        forward: isPressed('KeyW', 'ArrowUp'),
-        back: isPressed('KeyS', 'ArrowDown'),
-        left: isPressed('KeyA', 'ArrowLeft'),
-        right: isPressed('KeyD', 'ArrowRight'),
-        sprint: isPressed('ShiftLeft', 'ShiftRight'),
-        cameraYaw: camState.yaw,
-      };
-      const next = stepGtaPlayer(stateRef.current, input, dt, GTA_COLLIDERS);
-      stateRef.current = next;
+      const drivingNow = drivingRef.current;
+      if (drivingNow) {
+        const vehicleInput = {
+          throttle: isPressed('KeyW', 'ArrowUp') ? 1 : 0,
+          brake: isPressed('KeyS', 'ArrowDown') ? 1 : 0,
+          steer:
+            (isPressed('KeyA', 'ArrowLeft') ? 1 : 0) -
+            (isPressed('KeyD', 'ArrowRight') ? 1 : 0),
+          handbrake: isPressed('Space'),
+        };
+        vehicleRef.current = stepVehicle(
+          vehicleRef.current,
+          vehicleInput,
+          dt,
+          GTA_TEST_CAR_CONFIG,
+          GTA_PHYSICS_WORLD,
+        );
+      } else {
+        const input = {
+          forward: isPressed('KeyW', 'ArrowUp'),
+          back: isPressed('KeyS', 'ArrowDown'),
+          left: isPressed('KeyA', 'ArrowLeft'),
+          right: isPressed('KeyD', 'ArrowRight'),
+          sprint: isPressed('ShiftLeft', 'ShiftRight'),
+          cameraYaw: camState.yaw,
+        };
+        const dynamicColliders = [...GTA_COLLIDERS, getGtaTestVehicleCollider(vehicleRef.current)];
+        stateRef.current = stepGtaPlayer(stateRef.current, input, dt, dynamicColliders);
+      }
+      const next = stateRef.current;
+      const vehicle = vehicleRef.current;
+      const focusX = drivingNow ? vehicle.x : next.x;
+      const focusZ = drivingNow ? vehicle.z : next.z;
 
-      // Smooth mesh yaw toward movement direction
-      let yawDiff = next.yaw - visualYaw;
-      while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
-      while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
-      visualYaw += yawDiff * Math.min(1, dt * 14);
+      // Spieler-Mesh (zu Fuß) inkl. Lauf-Animation & Kontaktschatten
+      player.group.visible = !drivingNow;
+      blobShadow.visible = !drivingNow;
+      if (!drivingNow) {
+        // Smooth mesh yaw toward movement direction
+        let yawDiff = next.yaw - visualYaw;
+        while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+        while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+        visualYaw += yawDiff * Math.min(1, dt * 14);
 
-      const onSidewalk = Math.abs(next.x) > 4.2 || Math.abs(next.z) > 4.2;
-      const groundLevel = onSidewalk ? 0.18 : 0.02;
-      player.group.position.set(next.x, groundLevel - 0.17, next.z);
-      player.group.rotation.y = visualYaw;
-      const speed = Math.hypot(next.vx, next.vz);
-      const swing = next.moving ? Math.sin(next.bobTime * 4.9) * Math.min(1, speed / 4) : 0;
-      player.legLeft.rotation.x = swing * 0.82;
-      player.legRight.rotation.x = -swing * 0.82;
-      player.armLeft.rotation.x = -swing * 0.62;
-      player.armRight.rotation.x = swing * 0.62;
-      player.torso.position.y = 1.2 + Math.abs(swing) * 0.035 + (next.moving ? 0 : Math.sin(elapsed * 2) * 0.012);
-      player.torso.rotation.x = next.sprinting && next.moving ? 0.14 : 0.03 * speed * 0.1;
-      player.headGroup.position.y = 1.82 + Math.abs(swing) * 0.02;
-      blobShadow.position.set(next.x, groundLevel + 0.025, next.z);
-      const shadowScale = 1 - Math.min(0.25, next.sprinting ? 0.12 : 0);
-      blobShadow.scale.set(shadowScale, shadowScale, 1);
+        const onSidewalk = Math.abs(next.x) > 4.2 || Math.abs(next.z) > 4.2;
+        const groundLevel = onSidewalk ? 0.18 : 0.02;
+        player.group.position.set(next.x, groundLevel - 0.17, next.z);
+        player.group.rotation.y = visualYaw;
+        const speed = Math.hypot(next.vx, next.vz);
+        const swing = next.moving ? Math.sin(next.bobTime * 4.9) * Math.min(1, speed / 4) : 0;
+        player.legLeft.rotation.x = swing * 0.82;
+        player.legRight.rotation.x = -swing * 0.82;
+        player.armLeft.rotation.x = -swing * 0.62;
+        player.armRight.rotation.x = swing * 0.62;
+        player.torso.position.y = 1.2 + Math.abs(swing) * 0.035 + (next.moving ? 0 : Math.sin(elapsed * 2) * 0.012);
+        player.torso.rotation.x = next.sprinting && next.moving ? 0.14 : 0.03 * speed * 0.1;
+        player.headGroup.position.y = 1.82 + Math.abs(swing) * 0.02;
+        blobShadow.position.set(next.x, groundLevel + 0.025, next.z);
+        const shadowScale = 1 - Math.min(0.25, next.sprinting ? 0.12 : 0);
+        blobShadow.scale.set(shadowScale, shadowScale, 1);
 
-      // Footsteps
-      if (speed > 0.6) {
-        stepAccumulator += speed * dt;
-        const stride = next.sprinting ? 2.35 : 1.7;
-        if (stepAccumulator >= stride) {
-          stepAccumulator = 0;
-          audioRef.current?.playFootstep(next.sprinting);
+        // Footsteps
+        if (speed > 0.6) {
+          stepAccumulator += speed * dt;
+          const stride = next.sprinting ? 2.35 : 1.7;
+          if (stepAccumulator >= stride) {
+            stepAccumulator = 0;
+            audioRef.current?.playFootstep(next.sprinting);
+          }
+        } else {
+          stepAccumulator = Math.min(stepAccumulator, 0.8);
         }
       } else {
-        stepAccumulator = Math.min(stepAccumulator, 0.8);
+        stepAccumulator = 0;
       }
 
-      // Spot proximity
-      const nearest = getNearestGtaSpot(next.x, next.z, GTA_SPOTS);
+      // Testfahrzeug-Mesh: Position, Ausrichtung, Räder, Bremslichter
+      testVehicle.position.set(vehicle.x, vehicle.y, vehicle.z);
+      testVehicle.rotation.y = vehicle.yaw;
+      for (const wheel of testVehicleWheels) {
+        if (wheel.front) wheel.pivot.rotation.y = vehicle.steer;
+        wheel.spin.rotation.x = vehicle.wheelSpin;
+      }
+      if (testVehicleTailMat) {
+        const brakingNow = isPressed('KeyS', 'ArrowDown') || isPressed('Space');
+        testVehicleTailMat.emissiveIntensity = brakingNow ? 5.2 : 2;
+      }
+      testVehicleLabel.visible = !drivingNow;
+
+      // Einsteigen anbieten, wenn der Spieler zu Fuß nah am Testfahrzeug ist
+      const nearVeh = !drivingNow && isNearGtaTestVehicle(next.x, next.z, vehicle);
+      if (nearVeh !== nearVehicleRef.current) {
+        nearVehicleRef.current = nearVeh;
+        setNearVehicle(nearVeh);
+      }
+
+      // HUD-Werte (direkt im DOM, keine React-Rerenders pro Frame)
+      if (speedValueRef.current) {
+        speedValueRef.current.textContent = String(Math.round(getVehicleSpeedKmh(vehicle)));
+      }
+      if (gearValueRef.current) {
+        gearValueRef.current.textContent = drivingNow ? vehicle.gear : 'N';
+      }
+
+      // Spot proximity (während der Fahrt deaktiviert)
+      let nearest: GtaSpot | null = null;
+      if (!drivingNow) {
+        nearest = getNearestGtaSpot(next.x, next.z, GTA_SPOTS);
+      }
       const nearestId = nearest?.id ?? null;
       const currentNearestId = nearestSpotRef.current?.id ?? null;
       if (nearestId !== currentNearestId) {
@@ -1979,8 +2245,8 @@ export function GtaFmGame({
           let y = drops[base + 1] - drops[base + 3] * dt;
           if (y < 0) {
             y = 15 + Math.random() * 4;
-            drops[base] = next.x + (Math.random() - 0.5) * 46;
-            drops[base + 2] = next.z + (Math.random() - 0.5) * 46;
+            drops[base] = focusX + (Math.random() - 0.5) * 46;
+            drops[base + 2] = focusZ + (Math.random() - 0.5) * 46;
           }
           drops[base + 1] = y;
           const px = drops[base];
@@ -1996,8 +2262,16 @@ export function GtaFmGame({
         rain.geo.attributes.position.needsUpdate = true;
       }
 
-      // Camera follow
-      targetVec.set(next.x, 1.75, next.z);
+      // Kamera: freier Orbit zu Fuß, sanft mitlenkende Chase-Cam beim Fahren
+      if (drivingNow) {
+        if (!camState.dragging) {
+          const desiredYaw = vehicle.yaw + Math.PI;
+          camState.yaw += shortestAngleDelta(camState.yaw, desiredYaw) * (1 - Math.exp(-3.4 * dt));
+        }
+        targetVec.set(vehicle.x, vehicle.y + 1.35, vehicle.z);
+      } else {
+        targetVec.set(next.x, 1.75, next.z);
+      }
       const camPos = computeGtaCameraPosition(
         { x: targetVec.x, y: targetVec.y, z: targetVec.z },
         camState.yaw,
@@ -2005,10 +2279,27 @@ export function GtaFmGame({
         camState.distance,
       );
       desiredCam.set(camPos.x, Math.max(1.15, camPos.y), camPos.z);
-      camera.position.lerp(desiredCam, 1 - Math.exp(-9 * dt));
+      const smoothedCamera = smoothChaseCamera(
+        { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+        { x: desiredCam.x, y: desiredCam.y, z: desiredCam.z },
+        dt,
+        { damping: 10, minHeight: 1.15 },
+      );
+      camera.position.set(smoothedCamera.x, smoothedCamera.y, smoothedCamera.z);
       camera.lookAt(targetVec.x, targetVec.y + 0.25, targetVec.z);
+      const targetFov = drivingNow ? 60 + Math.min(9, getVehicleSpeedKmh(vehicle) * 0.07) : 58;
+      const nextFov = camera.fov + (targetFov - camera.fov) * (1 - Math.exp(-4 * dt));
+      if (Math.abs(nextFov - camera.fov) > 0.01) {
+        camera.fov = nextFov;
+        camera.updateProjectionMatrix();
+      }
 
-      drawMinimap(next, elapsed);
+      drawMinimap(
+        drivingNow
+          ? { x: vehicle.x, z: vehicle.z, yaw: vehicle.yaw }
+          : { x: next.x, z: next.z, yaw: next.yaw },
+        elapsed,
+      );
 
       if (composer) composer.render();
       else renderer.render(scene, camera);
@@ -2046,7 +2337,7 @@ export function GtaFmGame({
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [graphicsQuality, lowSpecMode]);
+  }, [graphicsQuality, lowSpecMode, accessState]);
 
   const qualityButtonClass = (active: boolean) =>
     `rounded-md px-2 py-1 text-[10px] font-extrabold uppercase tracking-wide transition-colors ${
@@ -2054,6 +2345,58 @@ export function GtaFmGame({
         ? 'bg-sky-400 text-[#08101c]'
         : 'border border-sky-400/20 bg-[#0b1524] text-slate-300 hover:text-white'
     }`;
+
+  if (accessState !== 'granted') {
+    return (
+      <div
+        data-testid="gta-fm-access-gate"
+        className="relative flex h-[100dvh] w-full flex-col items-center justify-center overflow-hidden bg-[#050814] px-4 text-white"
+      >
+        <div
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(circle at 30% 20%, rgba(244,63,94,0.18), transparent 45%), radial-gradient(circle at 75% 75%, rgba(56,189,248,0.16), transparent 50%)',
+          }}
+        />
+        <div className="relative w-full max-w-md rounded-2xl border border-sky-400/25 bg-gradient-to-b from-[#0c1730]/95 to-[#060b17]/95 p-6 text-center shadow-2xl backdrop-blur-md">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-amber-400/40 bg-amber-950/40 text-amber-300">
+            {accessState === 'checking' ? (
+              <Loader2 className="h-6 w-6 animate-spin" />
+            ) : (
+              <Lock className="h-6 w-6" />
+            )}
+          </div>
+          <p className="mt-4 font-mono text-[10px] font-black uppercase tracking-[0.2em] text-amber-300">
+            GTA FM · Admin-Beta
+          </p>
+          <h1 className="mt-1.5 font-display text-2xl font-extrabold tracking-tight text-white">
+            {accessState === 'checking' ? 'Admin-Zugang wird geprüft …' : 'Kein Admin-Zugang'}
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed text-slate-300">
+            {accessState === 'checking'
+              ? 'Der Server prüft deine Admin-Sitzung, bevor Neon Bay geladen wird.'
+              : 'GTA FM ist aktuell nur für Admins spielbar. Melde dich mit einem verifizierten Admin-Konto an.'}
+          </p>
+          {accessState === 'denied' && accessError && (
+            <p className="mt-3 break-words rounded-xl border border-rose-400/30 bg-rose-950/40 px-3 py-2 text-[11px] font-semibold text-rose-200">
+              {accessError}
+            </p>
+          )}
+          {accessState === 'denied' && (
+            <button
+              type="button"
+              onClick={onExit}
+              data-testid="gta-fm-gate-exit-btn"
+              className="mt-5 inline-flex items-center gap-2 rounded-xl border border-sky-400/30 bg-[#122033] px-4 py-2.5 text-xs font-extrabold text-slate-200 hover:bg-[#1a2c46] hover:text-white"
+            >
+              <ArrowLeft className="h-4 w-4" /> Zurück zum Portal
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -2079,8 +2422,8 @@ export function GtaFmGame({
             <div className="relative border-b border-sky-400/15 px-4 py-3">
               <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-fuchsia-500 via-amber-400 to-cyan-400" />
               <div className="flex items-center justify-between gap-2">
-                <span className="font-mono text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">
-                  GTA FM · Etappe 1 · {GTA_FM_VERSION}
+                <span className="font-mono text-[10px] font-black uppercase tracking-[0.14em] text-amber-300">
+                  GTA FM · {GTA_FM_VERSION} · Beta
                 </span>
                 <span className="rounded border border-cyan-400/40 bg-cyan-400/10 px-1.5 py-0.5 font-mono text-[9px] font-bold text-cyan-200">
                   {getGtaGraphicsProfile(graphicsQuality, lowSpecMode).label}
@@ -2090,7 +2433,7 @@ export function GtaFmGame({
                 NEON BAY
               </h1>
               <p className="mt-1 text-[11px] font-semibold text-slate-400">
-                Hafenblock · {playerName || 'Runner'}
+                Admin-Beta · Hafenblock · {playerName || 'Runner'}
               </p>
             </div>
 
@@ -2267,12 +2610,24 @@ export function GtaFmGame({
                 className="block h-[164px] w-[164px] rounded-full"
               />
             </div>
-            <div className="max-w-[320px] rounded-xl border border-sky-400/15 bg-[#08101c]/70 px-3 py-1.5 text-[10px] leading-relaxed text-slate-300 backdrop-blur">
-              <span className="font-mono font-bold text-white">WASD</span> Bewegen ·{' '}
-              <span className="font-mono font-bold text-white">Shift</span> Sprint ·{' '}
-              <span className="font-mono font-bold text-white">Maus</span> Kamera ·{' '}
-              <span className="font-mono font-bold text-white">Rad</span> Zoom ·{' '}
-              <span className="font-mono font-bold text-white">E</span> Interagieren
+            <div className="max-w-[340px] rounded-xl border border-sky-400/15 bg-[#08101c]/70 px-3 py-1.5 text-[10px] leading-relaxed text-slate-300 backdrop-blur">
+              {driving ? (
+                <>
+                  <span className="font-mono font-bold text-white">W/S</span> Gas &amp; Bremse ·{' '}
+                  <span className="font-mono font-bold text-white">A/D</span> Lenken ·{' '}
+                  <span className="font-mono font-bold text-white">Space</span> Handbremse ·{' '}
+                  <span className="font-mono font-bold text-white">Maus</span> Kamera ·{' '}
+                  <span className="font-mono font-bold text-white">E</span> Aussteigen
+                </>
+              ) : (
+                <>
+                  <span className="font-mono font-bold text-white">WASD</span> Bewegen ·{' '}
+                  <span className="font-mono font-bold text-white">Shift</span> Sprint ·{' '}
+                  <span className="font-mono font-bold text-white">Maus</span> Kamera ·{' '}
+                  <span className="font-mono font-bold text-white">Rad</span> Zoom ·{' '}
+                  <span className="font-mono font-bold text-white">E</span> Interagieren
+                </>
+              )}
             </div>
           </div>
 
@@ -2311,7 +2666,58 @@ export function GtaFmGame({
               </div>
             )}
 
-            {!dialogue && nearbySpot && (
+            {!dialogue && driving && (
+              <div
+                data-testid="gta-fm-speed-hud"
+                className="pointer-events-none w-full max-w-xl rounded-2xl border border-fuchsia-400/40 bg-[#060b17]/92 px-4 py-3 shadow-2xl backdrop-blur-md"
+              >
+                <div className="flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-fuchsia-300">
+                      <Car className="h-3.5 w-3.5" /> Testfahrzeug · Physik-Basis
+                    </p>
+                    <p className="mt-0.5 text-[10px] leading-snug text-slate-400">
+                      W/S Gas &amp; Bremse · A/D Lenken · Space Handbremse · E Aussteigen
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-end gap-2">
+                    <span
+                      ref={speedValueRef}
+                      data-testid="gta-fm-speed-value"
+                      className="font-mono text-2xl font-black leading-none text-white"
+                    >
+                      0
+                    </span>
+                    <span className="pb-0.5 text-[10px] font-bold text-slate-400">km/h</span>
+                    <span
+                      ref={gearValueRef}
+                      data-testid="gta-fm-gear-value"
+                      className="mb-0.5 rounded-md border border-sky-400/40 bg-sky-400/10 px-1.5 py-0.5 font-mono text-[11px] font-black text-sky-200"
+                    >
+                      N
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {!dialogue && !driving && nearVehicle && (
+              <button
+                type="button"
+                onClick={handleInteract}
+                data-testid="gta-fm-test-car-btn"
+                className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-fuchsia-300/60 bg-[#060b17]/92 px-4 py-2.5 text-xs font-extrabold text-white shadow-2xl backdrop-blur-md transition-transform hover:scale-[1.02] hover:bg-[#122033] sm:text-sm"
+              >
+                <span className="rounded-lg bg-fuchsia-400 px-2 py-0.5 font-mono text-[11px] font-black text-[#08101c]">
+                  E
+                </span>
+                <span>Testfahrzeug besteigen</span>
+                <span className="text-slate-500">·</span>
+                <span className="text-fuchsia-300">Physik-Basis</span>
+              </button>
+            )}
+
+            {!dialogue && !driving && !nearVehicle && nearbySpot && (
               <button
                 type="button"
                 onClick={handleInteract}

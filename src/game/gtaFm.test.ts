@@ -3,20 +3,28 @@ import test from 'node:test';
 import {
   GTA_BLOCK_BOUNDS,
   GTA_COLLIDERS,
+  GTA_PHYSICS_WORLD,
   GTA_RADIO_STATIONS,
   GTA_SPAWN,
   GTA_SPOTS,
+  GTA_TEST_VEHICLE_SPAWN,
   collidesAtGta,
   computeGtaCameraPosition,
   createInitialGtaPlayerState,
   createInitialGtaProgress,
+  createInitialGtaTestVehicleState,
   getGtaGraphicsProfile,
+  getGtaGroundHeight,
+  getGtaTestVehicleCollider,
   getNearestGtaSpot,
   interactWithGtaSpot,
+  isNearGtaTestVehicle,
   normalizeGtaProgress,
   resolveGtaQualityTier,
   stepGtaPlayer,
 } from '../data/gtaFm';
+import { GTA_TEST_CAR_CONFIG, stepVehicle } from './gtaFmPhysics.ts';
+import { isGtaFmAdmin } from '../utils/portalLogic';
 
 function baseInput(overrides: Partial<Parameters<typeof stepGtaPlayer>[1]> = {}) {
   return {
@@ -142,6 +150,76 @@ test('GTA FM quality profiles scale effects from low-spec to high cleanly', () =
   assert.equal(high.rain, true);
   assert.ok(high.bloomStrength > 0);
   assert.equal(high.shadowMapSize > normal.shadowMapSize, true);
+});
+
+test('GTA FM test vehicle spawns free, is solid on foot and drives on the street', () => {
+  const vehicle = createInitialGtaTestVehicleState();
+  assert.equal(vehicle.x, GTA_TEST_VEHICLE_SPAWN.x);
+  assert.equal(vehicle.z, GTA_TEST_VEHICLE_SPAWN.z);
+  assert.equal(vehicle.onGround, true);
+  assert.ok(Math.abs(vehicle.y - GTA_PHYSICS_WORLD.groundHeightAt(vehicle.x, vehicle.z)) < 1e-6);
+  assert.equal(getGtaGroundHeight(0, 0), 0.02);
+  assert.equal(getGtaGroundHeight(8, 12), 0.18);
+  assert.equal(getGtaGroundHeight(0, 12), 0.02);
+
+  for (const collider of GTA_PHYSICS_WORLD.colliders) {
+    for (const offset of GTA_TEST_CAR_CONFIG.collisionOffsets) {
+      const px = vehicle.x + Math.sin(vehicle.yaw) * offset;
+      const pz = vehicle.z + Math.cos(vehicle.yaw) * offset;
+      const cx = Math.max(collider.minX, Math.min(collider.maxX, px));
+      const cz = Math.max(collider.minZ, Math.min(collider.maxZ, pz));
+      assert.ok(
+        Math.hypot(px - cx, pz - cz) >= GTA_TEST_CAR_CONFIG.collisionRadius - 0.01,
+        `Test vehicle spawn overlaps ${collider.id}`,
+      );
+    }
+  }
+
+  assert.equal(collidesAtGta(vehicle.x, vehicle.z), false);
+  assert.equal(collidesAtGta(vehicle.x, vehicle.z, [getGtaTestVehicleCollider(vehicle)]), true);
+  assert.equal(collidesAtGta(GTA_SPAWN.x, GTA_SPAWN.z, [getGtaTestVehicleCollider(vehicle)]), false);
+  assert.equal(isNearGtaTestVehicle(GTA_SPAWN.x, GTA_SPAWN.z, vehicle), false);
+  assert.equal(isNearGtaTestVehicle(vehicle.x, vehicle.z + 2.2, vehicle), true);
+
+  let driven = vehicle;
+  for (let i = 0; i < 90; i++) {
+    driven = stepVehicle(driven, { throttle: 1 }, 1 / 60, GTA_TEST_CAR_CONFIG, GTA_PHYSICS_WORLD);
+  }
+  assert.ok(driven.z < vehicle.z - 5, 'test vehicle should drive north along the street');
+  assert.equal(driven.collided, false);
+});
+
+test('GTA FM admin gate only accepts verified server admin accounts', () => {
+  assert.equal(isGtaFmAdmin(null), false);
+  assert.equal(isGtaFmAdmin(undefined), false);
+  assert.equal(
+    isGtaFmAdmin({ id: 'usr_1', role: 'player', banned: false, signatureValid: true }),
+    false,
+  );
+  assert.equal(
+    isGtaFmAdmin({ id: 'usr_2', role: 'streamer', banned: false, signatureValid: true }),
+    false,
+  );
+  assert.equal(
+    isGtaFmAdmin({ id: 'usr_3', role: 'admin', banned: false, signatureValid: true }),
+    true,
+  );
+  assert.equal(
+    isGtaFmAdmin({ id: 'usr_4', role: 'admin', banned: true, signatureValid: true }),
+    false,
+  );
+  assert.equal(
+    isGtaFmAdmin({ id: 'usr_5', role: 'admin', banned: false, signatureValid: false }),
+    false,
+  );
+  assert.equal(
+    isGtaFmAdmin({ id: 'usr_6', role: 'admin', banned: false }),
+    false,
+  );
+  assert.equal(
+    isGtaFmAdmin({ id: 'local_deadbeef', role: 'admin', banned: false, signatureValid: true }),
+    false,
+  );
 });
 
 test('third-person camera orbits behind the player target at fixed distance', () => {

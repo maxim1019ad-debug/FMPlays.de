@@ -452,6 +452,18 @@ export async function claimAdminRole(setupCode?: string): Promise<{ account: Ser
   });
 }
 
+/**
+ * Serverseitige Admin-Prüfung für GTA FM. Kein Offline-Fallback:
+ * Ohne gültige Admin-Sitzung wird der Zugriff immer verweigert.
+ */
+export async function verifyGtaFmAccess(): Promise<{
+  allowed: true;
+  accountId: string;
+  role: 'admin';
+}> {
+  return apiFetch('/api/gta-fm/access');
+}
+
 export async function submitServerRunReport(payload: {
   modeId: GameModeId;
   durationSec: number;

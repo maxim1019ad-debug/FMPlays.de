@@ -340,6 +340,22 @@ export async function handleAdminClaim(
   return handleAdminVerify(req, res);
 }
 
+/** GTA FM ist aktuell eine reine Admin-Beta: serverseitige Freigabe mit Rollen- & Integritätsprüfung. */
+export async function handleGtaFmAccess(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'GET');
+    const store = await loadAccountStore();
+    const account = await requireAdmin(req, store);
+    if (!store.isSignatureValid(account)) {
+      throw new ApiHttpError(403, 'ACCOUNT_INTEGRITY_FAILED', 'Konto-Integritätsprüfung fehlgeschlagen.');
+    }
+    sendJson(res, 200, { allowed: true, accountId: account.id, role: account.role });
+  });
+}
+
 export async function handleCurrentAccount(
   req: VercelApiRequest,
   res: ServerResponse,
@@ -1567,6 +1583,7 @@ const API_ROUTES: Record<string, ApiRouteHandler> = {
   '/api/admin/ban': handleAdminBan,
   '/api/admin/role': handleAdminRole,
   '/api/admin/kick': handleAdminKick,
+  '/api/gta-fm/access': handleGtaFmAccess,
   '/api/config': handlePublicConfig,
   '/api/runtime-config': handleRuntimeConfig,
   '/api/user/sync': handleUserSync,

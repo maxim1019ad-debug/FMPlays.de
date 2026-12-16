@@ -78,6 +78,7 @@ import {
   getBoardById,
   getGraphicsTierConfig,
   getSkinById,
+  isGtaFmAdmin,
   parsePortalState,
   parseTabParam,
   readStoredPortalStateRaw,
@@ -308,8 +309,18 @@ export default function App() {
     mpClient.identify(modeLabel);
   }, [screen, portalState.selectedModeId, authUser?.id, mpClient]);
 
+  const isAdminUser = authUser?.role === 'admin';
   const effectiveTab: NavTab =
-    activeTab === 'admin' && authUser?.role !== 'admin' ? 'home' : activeTab;
+    activeTab === 'admin' && !isAdminUser ? 'home' : activeTab;
+  const gtaFmAdmin = isGtaFmAdmin(authUser);
+
+  // GTA FM ist aktuell eine Admin-Beta: sofort raus, wenn die Admin-Sitzung endet.
+  useEffect(() => {
+    if (screen === 'gta-fm' && !gtaFmAdmin) {
+      setScreen('portal');
+      setActiveTab('home');
+    }
+  }, [screen, gtaFmAdmin]);
 
   const activeSkin = getSkinById(portalState.activeSkinId);
   const activeBoard = getBoardById(portalState.activeBoardId);
@@ -658,6 +669,9 @@ export default function App() {
   const handleLogout = () => {
     void logoutAccount();
     setAuthUser(null);
+    if (screen === 'gta-fm') {
+      setScreen('portal');
+    }
     if (activeTab === 'admin') {
       setActiveTab('home');
     }
@@ -801,8 +815,12 @@ export default function App() {
               room={mpRoom}
               playerName={portalState.playerName}
               streamerMode={portalState.portalSettings.streamerMode}
+              gtaFmAdmin={gtaFmAdmin}
+              onOpenAuth={() => setAuthOpen(true)}
               onOpenLobby={() => setScreen('lobby')}
-              onOpenGtaFm={() => setScreen('gta-fm')}
+              onOpenGtaFm={() => {
+                if (isGtaFmAdmin(authUserRef.current)) setScreen('gta-fm');
+              }}
               onOpenAdvent={() => setActiveTab('advent')}
               onOpenSilvester={() => setActiveTab('silvester')}
               onOpenBuilder={() => setActiveTab('builder')}
@@ -901,9 +919,10 @@ export default function App() {
         />
       )}
 
-      {screen === 'gta-fm' && (
+      {screen === 'gta-fm' && gtaFmAdmin && authUser && (
         <GtaFmGame
-          playerName={authUser?.username || portalState.playerName || 'Runner'}
+          adminAccountId={authUser.id}
+          playerName={authUser.username || portalState.playerName || 'Runner'}
           audioEnabled={portalState.portalSettings.audioEnabled}
           audioVolume={portalState.portalSettings.audioVolume}
           graphicsQuality={portalState.portalSettings.graphicsQuality}

@@ -4,6 +4,13 @@
  * Stadtteile auf (Spots, Kollisionen und Bewegung sind reine, testbare Logik).
  */
 
+import {
+  buildVehicleAabb,
+  createVehicleState,
+  type PhysicsWorld,
+  type VehicleState,
+} from '../game/gtaFmPhysics.ts';
+
 export type GtaSpotKind = 'garage' | 'diner' | 'mission' | 'radio' | 'viewpoint';
 
 export interface GtaCollider {
@@ -664,4 +671,46 @@ export function saveStoredGtaProgress(progress: GtaProgress): void {
   } catch {
     // ignore storage quota errors
   }
+}
+
+/** Bodenhöhe: Straßen liegen bei 0,02 m, Gehwege/Bordsteine bei 0,18 m. */
+export function getGtaGroundHeight(x: number, z: number): number {
+  return Math.abs(x) <= 4.2 || Math.abs(z) <= 4.2 ? 0.02 : 0.18;
+}
+
+/** Physik-Welt für Fahrzeuge: statische Kollider, Block-Grenzen und Bodenhöhen. */
+export const GTA_PHYSICS_WORLD: PhysicsWorld = {
+  colliders: GTA_COLLIDERS,
+  bounds: GTA_BLOCK_BOUNDS,
+  groundHeightAt: getGtaGroundHeight,
+};
+
+/** Parkplatz des Testfahrzeugs (frei, direkt vor dem Spieler-Spawn). */
+export const GTA_TEST_VEHICLE_SPAWN = { x: 0, z: 20, yaw: Math.PI } as const;
+export const GTA_TEST_VEHICLE_COLOR = 0xff4d6d;
+
+export function createInitialGtaTestVehicleState(): VehicleState {
+  const spawn = GTA_TEST_VEHICLE_SPAWN;
+  return createVehicleState(
+    spawn.x,
+    spawn.z,
+    spawn.yaw,
+    getGtaGroundHeight(spawn.x, spawn.z),
+  );
+}
+
+export function isNearGtaTestVehicle(
+  x: number,
+  z: number,
+  vehicle: Pick<VehicleState, 'x' | 'z'>,
+  radius = 2.9,
+): boolean {
+  return Math.hypot(vehicle.x - x, vehicle.z - z) <= radius;
+}
+
+/** Achsenparalleler Kollider des Testfahrzeugs für die On-Foot-Kollision. */
+export function getGtaTestVehicleCollider(
+  vehicle: Pick<VehicleState, 'x' | 'z' | 'yaw'>,
+): GtaCollider {
+  return buildVehicleAabb('test-vehicle', vehicle);
 }

@@ -1158,6 +1158,17 @@ async function main(): Promise<void> {
     await routeVercelApiRequest(req as unknown as VercelApiRequest, res as unknown as ServerResponse);
   });
 
+  // GTA FM Admin-Beta: serverseitige Freigabe nur für verifizierte Admin-Konten.
+  app.get('/api/gta-fm/access', (req, res) => {
+    const acc = requireVerifiedAccount(req, res);
+    if (!acc) return;
+    if (acc.role !== 'admin' || acc.banned) {
+      res.status(403).json({ error: 'Nur Administratoren erlaubt.', code: 'ADMIN_REQUIRED' });
+      return;
+    }
+    res.json({ allowed: true, accountId: acc.id, role: 'admin' });
+  });
+
   // Multiplayer läuft über HTTP + Neon-DB (keine WebSockets nötig).
   app.all(['/api/rooms', '/api/rooms/*'], async (req, res) => {
     await routeVercelApiRequest(req as unknown as VercelApiRequest, res as unknown as ServerResponse);
