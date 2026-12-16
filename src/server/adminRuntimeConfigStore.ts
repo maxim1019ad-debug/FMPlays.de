@@ -9,12 +9,12 @@ import {
 
 const DATA_DIR = process.env.FMPLAYS_DATA_DIR
   ? path.resolve(process.env.FMPLAYS_DATA_DIR)
-  : process.env.VERCEL
-    ? '/tmp/fmplays'
-    : path.resolve(process.cwd(), '.data');
+  : path.resolve(process.cwd(), '.data');
+const isProduction = Boolean(process.env.VERCEL) || process.env.NODE_ENV === 'production';
 const CONFIG_PATH = path.join(DATA_DIR, 'admin-runtime-config.json');
 
 function loadConfig(): AdminRuntimeConfig {
+  if (isProduction) return { ...DEFAULT_ADMIN_RUNTIME_CONFIG };
   try {
     if (!fs.existsSync(CONFIG_PATH)) return { ...DEFAULT_ADMIN_RUNTIME_CONFIG };
     const saved: unknown = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
@@ -36,6 +36,9 @@ export function getAdminRuntimeConfig(): AdminRuntimeConfig {
 }
 
 export function saveAdminRuntimeConfig(config: AdminRuntimeConfig): AdminRuntimeConfig {
+  if (isProduction) {
+    throw new Error('Die Admin-Konfiguration kann in Production nur in der Datenbank gespeichert werden.');
+  }
   const tmpPath = `${CONFIG_PATH}.tmp`;
   fs.mkdirSync(DATA_DIR, { recursive: true });
   fs.writeFileSync(tmpPath, JSON.stringify(config, null, 2), 'utf8');

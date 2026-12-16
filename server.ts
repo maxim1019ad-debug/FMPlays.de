@@ -514,9 +514,7 @@ async function main(): Promise<void> {
   app.get('/api/auth/bootstrap-status', (_req, res) => {
     res.json({
       hasAdmin: store.hasAnyAdmin(),
-      serverSetupCodeConfigured: Boolean(
-        (process.env.ADMIN_SETUP_CODE || process.env.ADMIN_PASSWORD || process.env.ADMIN_SETUP)?.trim(),
-      ),
+      serverSetupCodeConfigured: Boolean(process.env.ADMIN_SETUP_CODE?.trim()),
     });
   });
 
