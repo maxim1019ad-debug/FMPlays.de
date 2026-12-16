@@ -1579,7 +1579,11 @@ async function main(): Promise<void> {
     const distDir = path.resolve(import.meta.dirname, 'dist');
     if (fs.existsSync(distDir)) {
       app.use(express.static(distDir));
-      app.get('*', (_req, res) => {
+      app.get('*', (req, res) => {
+        if (req.path === '/api' || req.path.startsWith('/api/')) {
+          res.status(404).json({ error: 'API route not found.' });
+          return;
+        }
         res.sendFile(path.join(distDir, 'index.html'));
       });
     }
