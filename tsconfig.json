@@ -23,5 +23,11 @@
     "allowImportingTsExtensions": true,
     "noEmit": true
   },
-  "exclude": ["dist"]
+  "include": [
+    "src",
+    "api",
+    "server.ts",
+    "vite.config.ts"
+  ],
+  "exclude": ["dist", "node_modules"]
 }
