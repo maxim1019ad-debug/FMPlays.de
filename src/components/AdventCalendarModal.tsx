@@ -97,7 +97,7 @@ export function AdventCalendarModal({
           <div className="space-y-2 max-w-2xl">
             <div className="inline-flex items-center gap-2 text-xs font-extrabold tracking-wider text-sky-300 uppercase">
               <Snowflake className="h-4 w-4" />
-              <span>24-Kapitel-Story-Adventskalender · V1.3</span>
+              <span>24-Kapitel-Story-Adventskalender · V1.4</span>
             </div>
             <h1 className="font-display text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
               Die Jagd nach dem gestohlenen Weihnachtsexpress

@@ -1504,7 +1504,7 @@ export function SubwayRunnerGame({
                 </div>
                 <div>
                   <h2 className="text-base font-extrabold text-white">
-                    Subway Surfers V1.3 · FM Menü
+                    Subway Surfers V1.4 · FM Menü
                   </h2>
                   <p className="text-xs text-slate-400">
                     Grafik-Upgrade, Low-Spec, Training-Sandbox, Tasten, Maps &amp; Modi

@@ -68,21 +68,52 @@ export const CHANGELOG_V13: ChangelogEntry = {
   ],
 };
 
+export const CHANGELOG_V14: ChangelogEntry = {
+  version: 'V1.4',
+  dateLabel: 'Update Heute',
+  title: 'GTA FM Etappe 1 (Stadt-Startblock) & stabiler HTTP-Multiplayer',
+  items: [
+    'GTA FM Etappe 1: spielbarer Stadt-Startblock „Neon Bay“ mit WASD-/Pfeil-Steuerung, Sprint, 3D-Kamera, Kollisionen & 5 interaktiven Orten',
+    'GTA FM Sound: Stadt-Atmosphäre, Schritte, Interaktions-Sounds, Radio-Jingles + Lautstärke- & Mute-Schalter',
+    'Multiplayer auf Vercel gefixt: Räume laufen über HTTP-API + Neon-DB (ohne WebSockets/wss://) mit sauberen Fehlermeldungen',
+    'Lobby-, Host- und Sync-Fixes: Beitreten, Verlassen, Host-Wechsel, Emotes, Schneesturm, Kick & Payout zuverlässig',
+    'Alle V1.3-Features bleiben erhalten: Subway Surfers, Silvester, Adventskalender, Map-Builder, Profile, Login & Admin',
+  ],
+};
+
 export const MAIN_GAME: MainGameItem = {
   id: 'subway-surfers-fm',
-  title: 'Subway Surfers: FM Winter V1.3',
-  statusLabel: 'V1.3',
+  title: 'Subway Surfers: FM Winter V1.4',
+  statusLabel: 'V1.4',
   genre: 'Endless Runner & Mega-Multiplayer',
   studio: 'FMPlays',
   thumbnail: subwayCoverThumb,
   description:
-    'Rase durch Winter Wonderland (Nordpol-Express), Berlin, Barcelona, Paris, New York, London & München. Meistere die neue Training-Sandbox, feiere Silvester mit Feuerwerk & Geschenk und baue eigene Maps für jedes FMPlays-Game im Roblox-Style Map-Builder.',
+    'Rase durch Winter Wonderland (Nordpol-Express), Berlin, Barcelona, Paris, New York, London & München. Meistere die Training-Sandbox, feiere Silvester mit Feuerwerk & Geschenk und baue eigene Maps im Roblox-Style Map-Builder. Neu in V1.4: stabiler HTTP-Multiplayer.',
   roadmapTarget: 'Jetzt spielbar · Tägliche Updates',
   highlights: [
     '7 Maps inkl. Winter Wonderland (Eis-Schienen, Aurora & Nordpol-Express) + Strand in Barcelona',
     '5 Modi: Klassik, No-Coin-Modus, Last Runner Standing, Speed-Rush & freie Training-Sandbox',
     'Grafik-Upgrade mit Speed-FX, Grind-Funken & Hoverboard-Trails + Low-Spec-Schalter für 60 FPS',
     'Silvester-Geschenk & Roblox-Style Map-Builder für jedes Game auf FMPlays.de',
+  ],
+};
+
+export const GTA_FM_GAME: MainGameItem = {
+  id: 'gta-fm',
+  title: 'GTA FM – Etappe 1',
+  statusLabel: 'V1.4',
+  genre: 'Open-World Stadt-Action',
+  studio: 'FMPlays',
+  thumbnail: '',
+  description:
+    'Der erste spielbare Stadtblock von GTA FM: Erkunde Neon Bay zu Fuß, drehe die Kamera, entdecke fünf Orte und schalte das Radio ein. Fahrzeuge, Story-Missionen und weitere Stadtteile folgen in den nächsten V1.4-Etappen.',
+  roadmapTarget: 'Etappe 1 · V1.4',
+  highlights: [
+    'Spielbarer Startblock „Neon Bay“ mit Häuserblocks, Straßen, Autos und Hafen-Promenade',
+    'Flüssige Steuerung: WASD/Pfeile, Shift-Sprint, Maus-Kamera und Zoom',
+    '5 interaktive Spots: Garage, Diner, Kontakt-HQ, Radio-Tower & Hafen-Aussicht',
+    'Stadt-Sounds, Schritte, Radio-Jingles sowie Lautstärke- und Mute-Schalter',
   ],
 };
 

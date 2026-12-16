@@ -4,6 +4,7 @@ import { AdventCalendarModal } from './components/AdventCalendarModal';
 import { AuthModal } from './components/AuthModal';
 import { FriendsModal } from './components/FriendsModal';
 import { GamesHub } from './components/GamesHub';
+import { GtaFmGame } from './components/GtaFmGame';
 import { MapBuilder } from './components/MapBuilder';
 import { MultiplayerModal } from './components/MultiplayerModal';
 import { PortalSettings } from './components/PortalSettings';
@@ -93,7 +94,7 @@ import {
   type AdminRuntimeConfig,
 } from './utils/adminRuntimeConfig';
 
-type AppScreen = 'portal' | 'lobby' | 'playing';
+type AppScreen = 'portal' | 'lobby' | 'playing' | 'gta-fm';
 
 function mergeServerAccountIntoPortalState(
   prev: PortalState,
@@ -299,9 +300,11 @@ export default function App() {
     const modeLabel =
       screen === 'playing'
         ? `Subway Surfers (${portalState.selectedModeId})`
-        : screen === 'lobby'
-          ? 'Subway Lobby'
-          : 'FM Plays Portal';
+        : screen === 'gta-fm'
+          ? 'GTA FM (Etappe 1)'
+          : screen === 'lobby'
+            ? 'Subway Lobby'
+            : 'FM Plays Portal';
     mpClient.identify(modeLabel);
   }, [screen, portalState.selectedModeId, authUser?.id, mpClient]);
 
@@ -666,7 +669,7 @@ export default function App() {
         lowSpecMode ? 'low-spec-active' : ''
       }`}
     >
-      {screen !== 'playing' && (
+      {screen !== 'playing' && screen !== 'gta-fm' && (
         <SnowfallOverlay
           enabled={snowfallEnabled}
           lowQuality={lowSpecMode || portalState.portalSettings.graphicsQuality === 'low'}
@@ -675,7 +678,7 @@ export default function App() {
         />
       )}
 
-      {screen !== 'playing' && (
+      {screen !== 'playing' && screen !== 'gta-fm' && (
         <TopNav
           activeTab={effectiveTab}
           onSelectTab={(tab) => {
@@ -799,6 +802,7 @@ export default function App() {
               playerName={portalState.playerName}
               streamerMode={portalState.portalSettings.streamerMode}
               onOpenLobby={() => setScreen('lobby')}
+              onOpenGtaFm={() => setScreen('gta-fm')}
               onOpenAdvent={() => setActiveTab('advent')}
               onOpenSilvester={() => setActiveTab('silvester')}
               onOpenBuilder={() => setActiveTab('builder')}
@@ -891,6 +895,21 @@ export default function App() {
           onConsumeKey={handleConsumeKey}
           onExitToLobby={() => setScreen('lobby')}
           onExitToPortal={() => {
+            setScreen('portal');
+            setActiveTab('home');
+          }}
+        />
+      )}
+
+      {screen === 'gta-fm' && (
+        <GtaFmGame
+          playerName={authUser?.username || portalState.playerName || 'Runner'}
+          audioEnabled={portalState.portalSettings.audioEnabled}
+          audioVolume={portalState.portalSettings.audioVolume}
+          graphicsQuality={portalState.portalSettings.graphicsQuality}
+          lowSpecMode={lowSpecMode}
+          onUpdatePortalSettings={handleUpdatePortalSettings}
+          onExit={() => {
             setScreen('portal');
             setActiveTab('home');
           }}

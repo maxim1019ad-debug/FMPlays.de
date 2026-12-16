@@ -1,5 +1,6 @@
 import 'dotenv/config';
-import http from 'node:http';
+import http, { type ServerResponse } from 'node:http';
+import { routeVercelApiRequest, type VercelApiRequest } from './src/server/vercelApi.ts';
 import path from 'node:path';
 import fs from 'node:fs';
 import express, { type Express, type Request, type Response } from 'express';
@@ -418,8 +419,9 @@ async function main(): Promise<void> {
       .then((database) => res.json({
         ok: true,
         database,
-        websocketAvailable: !process.env.VERCEL,
-        version: 'V1.3',
+        websocketAvailable: false,
+        transport: 'http',
+        version: 'V1.4',
         rooms: rooms.size,
       }))
       .catch(() => res.status(503).json({
@@ -940,32 +942,8 @@ async function main(): Promise<void> {
   });
 
   // === ADMIN DASHBOARD ENDPOINTS (STRICTLY ADMIN ONLY, ZERO COIN CHEATS) ===
-  app.get('/api/admin/overview', (req, res) => {
-    const acc = requireAuth(req, res);
-    if (!acc) return;
-    if (acc.role !== 'admin') {
-      res.status(403).json({ error: 'Nur Administratoren erlaubt.' });
-      return;
-    }
-    const overview = store.getAdminOverview();
-    const activeLobbies = Array.from(rooms.values()).map((r) => ({
-      code: r.code,
-      mapId: r.mapId,
-      modeId: r.modeId,
-      status: r.status,
-      isStreamerLobby: r.isStreamerLobby,
-      streamerName: r.streamerName,
-      prizeLabel: r.prize?.label ?? null,
-      playerCount: r.players.size,
-      players: Array.from(r.players.values()).map((p) => ({
-        id: p.id,
-        accountId: p.accountId,
-        name: p.name,
-        isHost: p.isHost,
-        alive: p.alive,
-      })),
-    }));
-    res.json({ ...overview, activeLobbies });
+  app.get('/api/admin/overview', async (req, res) => {
+    await routeVercelApiRequest(req as unknown as VercelApiRequest, res as unknown as ServerResponse);
   });
 
   app.get('/api/admin/runtime-config', (req, res) => {
@@ -1176,41 +1154,13 @@ async function main(): Promise<void> {
     res.json({ ok: true });
   });
 
-  app.post('/api/admin/kick', (req, res) => {
-    const acc = requireAuth(req, res);
-    if (!acc) return;
-    if (acc.role !== 'admin') {
-      res.status(403).json({ error: 'Nur Administratoren erlaubt.' });
-      return;
-    }
-    const roomCode = normalizeRoomCode(String(req.body?.roomCode ?? ''));
-    const playerId = String(req.body?.playerId ?? '');
-    const room = rooms.get(roomCode);
-    if (!room) {
-      res.status(404).json({ error: 'Lobby nicht gefunden.' });
-      return;
-    }
-    const target = room.players.get(playerId);
-    if (!target) {
-      res.status(404).json({ error: 'Spieler nicht in dieser Lobby.' });
-      return;
-    }
-    sendJson(target.ws, {
-      type: 'room:kicked',
-      message: 'Du wurdest von einem Administrator aus der Lobby entfernt.',
-    });
-    leaveCurrentRoom(target.ws);
-    res.json({ ok: true });
+  app.post('/api/admin/kick', async (req, res) => {
+    await routeVercelApiRequest(req as unknown as VercelApiRequest, res as unknown as ServerResponse);
   });
 
-  app.get('/api/rooms/:code', (req, res) => {
-    const code = normalizeRoomCode(String(req.params.code || ''));
-    const room = rooms.get(code);
-    if (!room) {
-      res.status(404).json({ error: 'Raum nicht gefunden' });
-      return;
-    }
-    res.json(serializeRoom(room));
+  // Multiplayer läuft über HTTP + Neon-DB (keine WebSockets nötig).
+  app.all(['/api/rooms', '/api/rooms/*'], async (req, res) => {
+    await routeVercelApiRequest(req as unknown as VercelApiRequest, res as unknown as ServerResponse);
   });
 
   app.all('/api/*', (_req, res) => {
@@ -1570,7 +1520,7 @@ async function main(): Promise<void> {
 
   if (!process.env.VERCEL) {
     server.listen(PORT, '0.0.0.0', () => {
-      console.log(`[FMPlays V1.3 Server] Listening on http://0.0.0.0:${PORT}`);
+      console.log(`[FMPlays V1.4 Server] Listening on http://0.0.0.0:${PORT}`);
     });
   }
 }

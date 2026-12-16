@@ -1,6 +1,6 @@
 {
   "name": "FMPlays",
-  "description": "FMPlays V1.3 – Silvester-Event 3D-Gaming-Plattform mit Subway Surfers (Grafik-Upgrade, Training-Sandbox, Winter Wonderland, Berlin, Barcelona, Paris, New York, London, München), Silvester-Geschenk, Roblox-Style Map-Builder, 24-Kapitel-Adventskalender, Streamer-Mega-Lobbys & Anti-Cheat.",
+  "description": "FMPlays V1.4 – 3D-Gaming-Plattform mit GTA FM Etappe 1 (spielbarer Stadt-Startblock Neon Bay mit Sound, Radio & Interaktionen), stabilem HTTP-/Neon-Multiplayer ohne WebSockets sowie allen V1.3-Features: Subway Surfers, Silvester-Event, Training-Sandbox, Map-Builder, Adventskalender, Streamer-Mega-Lobbys & Anti-Cheat.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

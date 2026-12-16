@@ -98,6 +98,12 @@ export async function ensureDatabaseSchema(): Promise<boolean> {
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
         CREATE INDEX IF NOT EXISTS error_reports_created_at_idx ON error_reports(created_at DESC);
+        CREATE TABLE IF NOT EXISTS multiplayer_rooms (
+          code VARCHAR(16) PRIMARY KEY,
+          state JSONB NOT NULL,
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        );
+        CREATE INDEX IF NOT EXISTS multiplayer_rooms_updated_at_idx ON multiplayer_rooms(updated_at DESC);
         INSERT INTO system_config (config_key, config_value)
         VALUES (
           'gameplayConfig',

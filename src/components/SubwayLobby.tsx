@@ -424,7 +424,7 @@ export function SubwayLobby({
 
             <section className="rounded-2xl border border-sky-400/25 bg-[#0d1726] p-5 space-y-3">
               <h2 className="text-sm font-extrabold uppercase tracking-wider text-sky-200">
-                Steuerung &amp; V1.3 Features
+                Steuerung &amp; V1.4 Features
               </h2>
               <ul className="space-y-2 text-xs text-slate-300">
                 <li className="flex items-center justify-between rounded-xl bg-[#08101c] px-3 py-2">

@@ -28,8 +28,26 @@ import {
   applyAdminCommandActions,
   type AdminRuntimeConfig,
 } from '../utils/adminRuntimeConfig.ts';
-import { normalizeRoomCode } from '../utils/multiplayerProtocol.ts';
-import { ServerAccountStore } from './store.ts';
+import { normalizeRoomCode, type StreamerPrizeConfig } from '../utils/multiplayerProtocol.ts';
+import { ServerAccountStore, type ServerAccountRecord } from './store.ts';
+import {
+  RoomServiceError,
+  countActiveRooms,
+  createRoom,
+  getRoomForClient,
+  isRoomPersistenceAvailable,
+  joinRoom,
+  kickRoomPlayer,
+  leaveRoom,
+  listActiveRooms,
+  sendRoomEmote,
+  startRoomMatch,
+  triggerRoomBlizzard,
+  updatePlayerState,
+  updateRoomConfig,
+  type RoomAccountContext,
+  type PayoutReward,
+} from './roomService.ts';
 import {
   checkDatabaseConnection,
   ensureDatabaseSchema,
@@ -373,8 +391,9 @@ export async function handleHealth(
       ok: true,
       database,
       websocketAvailable: false,
-      version: 'V1.3',
-      rooms: 0,
+      transport: 'http',
+      version: 'V1.4',
+      rooms: await countActiveRooms(),
     });
   });
 }
@@ -824,7 +843,40 @@ export async function handleAdminOverview(
     const store = await loadAccountStore();
     await requireAdmin(req, store);
     const overview = store.getAdminOverview();
-    sendJson(res, 200, { ...overview, activeLobbies: [] });
+    let activeLobbies: Array<{
+      code: string;
+      mapId: string;
+      modeId: string;
+      status: string;
+      isStreamerLobby: boolean;
+      streamerName: string | null;
+      prizeLabel: string | null;
+      playerCount: number;
+      players: Array<{ id: string; accountId: string | null; name: string; isHost: boolean; alive: boolean }>;
+    }> = [];
+    try {
+      const rooms = await listActiveRooms();
+      activeLobbies = rooms.map((room) => ({
+        code: room.code,
+        mapId: room.mapId,
+        modeId: room.modeId,
+        status: room.status,
+        isStreamerLobby: room.isStreamerLobby,
+        streamerName: room.streamerName ?? null,
+        prizeLabel: room.prize?.label ?? null,
+        playerCount: room.players.length,
+        players: room.players.map((p) => ({
+          id: p.id,
+          accountId: null,
+          name: p.name,
+          isHost: p.isHost,
+          alive: p.alive,
+        })),
+      }));
+    } catch {
+      activeLobbies = [];
+    }
+    sendJson(res, 200, { ...overview, activeLobbies });
   });
 }
 
@@ -1099,8 +1151,105 @@ export async function handleAdminKick(
     if (!roomCode || !playerId) {
       throw new ApiHttpError(400, 'INVALID_KICK_REQUEST', 'Lobby-Code und Spieler-ID sind erforderlich.');
     }
-    throw new ApiHttpError(404, 'ROOM_NOT_FOUND', 'Lobby nicht gefunden.');
+    try {
+      await kickRoomPlayer(
+        roomCode,
+        playerId,
+        'Du wurdest von einem Administrator aus der Lobby entfernt.',
+      );
+    } catch (error) {
+      rethrowRoomError(error);
+    }
+    sendJson(res, 200, { ok: true });
   });
+}
+
+function rethrowRoomError(error: unknown): never {
+  if (error instanceof RoomServiceError) {
+    throw new ApiHttpError(error.status, error.code, error.message);
+  }
+  throw error;
+}
+
+function toRoomAccount(account: ServerAccountRecord | null | undefined): RoomAccountContext | null {
+  if (!account) return null;
+  return {
+    id: account.id,
+    username: account.username,
+    role: account.role,
+    rankPoints: account.rankPoints,
+    activeSkinId: account.activeSkinId,
+    activeBoardId: account.activeBoardId,
+  };
+}
+
+function readPlayerIdFromRequest(req: VercelApiRequest, body: JsonBody): string {
+  const headerValue = req.headers['x-mp-player-id'];
+  const fromHeader = Array.isArray(headerValue) ? headerValue[0] : headerValue;
+  const raw = typeof body.playerId === 'string' && body.playerId.trim()
+    ? body.playerId
+    : typeof fromHeader === 'string'
+      ? fromHeader
+      : '';
+  return raw.trim().slice(0, 80);
+}
+
+async function applyPayoutRewards(rewards: PayoutReward[]): Promise<void> {
+  if (rewards.length === 0) return;
+  try {
+    const store = await loadAccountStore();
+    let changed = false;
+    for (const reward of rewards) {
+      if (!reward.accountId) continue;
+      const acc = store.getAccountById(reward.accountId);
+      if (!acc || !store.isSignatureValid(acc)) continue;
+      acc.rankPoints += Math.min(300, Math.max(0, reward.rankPoints));
+      const prize = reward.prize;
+      if (prize && reward.rank === 1) {
+        if (prize.type === 'coins') {
+          acc.coins += Math.min(2500, Math.max(0, prize.amount));
+        } else if (prize.type === 'fm_coins') {
+          acc.fmCoins += Math.min(250, Math.max(0, prize.amount));
+        } else if (prize.type === 'rank_points') {
+          acc.rankPoints += Math.min(300, Math.max(0, prize.amount));
+        } else if (prize.type === 'board' && prize.itemId) {
+          if (!acc.ownedBoardIds.includes(prize.itemId)) acc.ownedBoardIds.push(prize.itemId);
+        } else if (prize.type === 'badge') {
+          if (!acc.badges.includes('Streamer-Event Champion')) {
+            acc.badges.push('Streamer-Event Champion');
+          }
+        }
+      }
+      store.saveAndSign(acc);
+      changed = true;
+    }
+    if (changed) await store.persistToDatabase();
+  } catch (error) {
+    console.error('[FMPlays Rooms] Failed to apply multiplayer payout rewards:', errorMessage(error));
+  }
+}
+
+function parsePrizeInput(raw: unknown): StreamerPrizeConfig | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  if (typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const p = raw as Record<string, unknown>;
+  const type = p.type;
+  if (
+    type !== 'coins' &&
+    type !== 'fm_coins' &&
+    type !== 'board' &&
+    type !== 'badge' &&
+    type !== 'rank_points'
+  ) {
+    return null;
+  }
+  return {
+    type,
+    amount: Number.isFinite(Number(p.amount)) ? Number(p.amount) : 1,
+    itemId: typeof p.itemId === 'string' ? p.itemId : undefined,
+    label: typeof p.label === 'string' ? p.label.slice(0, 80) : '',
+  };
 }
 
 export async function handleRoomList(
@@ -1109,7 +1258,27 @@ export async function handleRoomList(
 ): Promise<void> {
   await runApiHandler(req, res, async () => {
     requireMethod(req, 'GET');
-    sendJson(res, 200, { rooms: [], websocketAvailable: false });
+    if (!isRoomPersistenceAvailable()) {
+      throw new ApiHttpError(
+        503,
+        'DATABASE_URL_MISSING',
+        'Multiplayer benötigt eine Datenverbindung: DATABASE_URL muss in der Vercel-Umgebung gesetzt sein.',
+      );
+    }
+    const rooms = await listActiveRooms();
+    sendJson(res, 200, {
+      rooms: rooms.map((room) => ({
+        code: room.code,
+        mapId: room.mapId,
+        modeId: room.modeId,
+        status: room.status,
+        isStreamerLobby: room.isStreamerLobby,
+        totalCount: room.totalCount,
+      })),
+      websocketAvailable: false,
+      transport: 'http',
+      version: 'V1.4',
+    });
   });
 }
 
@@ -1129,7 +1298,228 @@ export async function handleRoomGet(
     }
     const code = normalizeRoomCode(decodedCode.split('/')[0] ?? '');
     if (!code) throw new ApiHttpError(400, 'INVALID_ROOM_CODE', 'Ungültiger Raumcode.');
-    throw new ApiHttpError(404, 'ROOM_NOT_FOUND', 'Raum nicht gefunden');
+    try {
+      const url = new URL(req.url ?? '/', 'http://localhost');
+      const playerId = url.searchParams.get('playerId')?.trim().slice(0, 80) || null;
+      const after = Number(url.searchParams.get('after') ?? 0);
+      const payload = await getRoomForClient(code, playerId, Number.isFinite(after) ? Math.max(0, Math.floor(after)) : 0);
+      sendJson(res, 200, payload);
+    } catch (error) {
+      rethrowRoomError(error);
+    }
+  });
+}
+
+export async function handleRoomsRequest(
+  req: VercelApiRequest,
+  res: ServerResponse,
+  pathname: string,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    if (!isRoomPersistenceAvailable()) {
+      throw new ApiHttpError(
+        503,
+        'DATABASE_URL_MISSING',
+        'Multiplayer benötigt eine Datenverbindung: DATABASE_URL muss in der Vercel-Umgebung gesetzt sein.',
+      );
+    }
+    const subPath = pathname === '/api/rooms' ? '' : pathname.slice('/api/rooms/'.length);
+    const segments = subPath.split('/').filter(Boolean);
+    const rawCodePart = segments[0] ?? '';
+    let decodedCode = rawCodePart;
+    try {
+      decodedCode = decodeURIComponent(rawCodePart);
+    } catch {
+      decodedCode = rawCodePart;
+    }
+    const code = normalizeRoomCode(decodedCode);
+    const action = segments[1] ?? '';
+
+    if (segments.length === 0) {
+      if (req.method === 'GET') {
+        const rooms = await listActiveRooms();
+        sendJson(res, 200, {
+          rooms: rooms.map((room) => ({
+            code: room.code,
+            mapId: room.mapId,
+            modeId: room.modeId,
+            status: room.status,
+            isStreamerLobby: room.isStreamerLobby,
+            totalCount: room.totalCount,
+          })),
+          websocketAvailable: false,
+          transport: 'http',
+          version: 'V1.4',
+        });
+        return;
+      }
+      if (req.method === 'POST') {
+        const body = await readJsonBody(req);
+        const store = await loadAccountStore();
+        const account = store.getAccountByToken(getAuthToken(req));
+        try {
+          const created = await createRoom(
+            {
+              playerName: body.playerName,
+              skinId: body.skinId,
+              boardId: body.boardId,
+              mapId: body.mapId,
+              modeId: body.modeId,
+              isStreamerLobby: body.isStreamerLobby,
+              prize: parsePrizeInput(body.prize) ?? null,
+            },
+            toRoomAccount(account),
+          );
+          if (account) {
+            try {
+              store.updatePresence(account.id, 'Lobby (Multiplayer)', created.room.code);
+              await store.persistToDatabase();
+            } catch {
+              // Presence is best-effort and must never block room creation.
+            }
+          }
+          sendJson(res, 200, created);
+        } catch (error) {
+          rethrowRoomError(error);
+        }
+        return;
+      }
+      throw new ApiHttpError(405, 'METHOD_NOT_ALLOWED', `Methode ${req.method ?? 'unbekannt'} nicht erlaubt.`);
+    }
+
+    if (!code) throw new ApiHttpError(400, 'INVALID_ROOM_CODE', 'Ungültiger Raumcode.');
+
+    if (segments.length === 1 && req.method === 'GET') {
+      const url = new URL(req.url ?? '/', 'http://localhost');
+      const playerId = url.searchParams.get('playerId')?.trim().slice(0, 80) || null;
+      const after = Number(url.searchParams.get('after') ?? 0);
+      try {
+        const payload = await getRoomForClient(
+          code,
+          playerId,
+          Number.isFinite(after) ? Math.max(0, Math.floor(after)) : 0,
+        );
+        sendJson(res, 200, payload);
+      } catch (error) {
+        rethrowRoomError(error);
+      }
+      return;
+    }
+
+    if (req.method !== 'POST') {
+      throw new ApiHttpError(405, 'METHOD_NOT_ALLOWED', `Methode ${req.method ?? 'unbekannt'} nicht erlaubt.`);
+    }
+    const body = await readJsonBody(req);
+    const playerId = readPlayerIdFromRequest(req, body);
+
+    if (action === 'join') {
+      const store = await loadAccountStore();
+      const account = store.getAccountByToken(getAuthToken(req));
+      try {
+        const joined = await joinRoom(
+          code,
+          {
+            playerName: body.playerName,
+            skinId: body.skinId,
+            boardId: body.boardId,
+            playerId,
+          },
+          toRoomAccount(account),
+        );
+        if (account) {
+          try {
+            store.updatePresence(account.id, 'Lobby (Multiplayer)', code);
+            await store.persistToDatabase();
+          } catch {
+            // Presence is best-effort and must never block joining.
+          }
+        }
+        sendJson(res, 200, joined);
+      } catch (error) {
+        rethrowRoomError(error);
+      }
+      return;
+    }
+
+    if (action === 'leave') {
+      if (!playerId) {
+        sendJson(res, 200, { ok: true });
+        return;
+      }
+      const result = await leaveRoom(code, playerId);
+      sendJson(res, 200, result);
+      return;
+    }
+
+    if (!playerId) {
+      throw new ApiHttpError(400, 'PLAYER_ID_REQUIRED', 'Spieler-ID fehlt.');
+    }
+
+    if (action === 'config') {
+      const token = getAuthToken(req);
+      let role: RoomAccountContext['role'] | null = null;
+      if (token) {
+        const store = await loadAccountStore();
+        role = store.getAccountByToken(token)?.role ?? null;
+      }
+      try {
+        const result = await updateRoomConfig(code, playerId, {
+          mapId: body.mapId,
+          modeId: body.modeId,
+          prize: parsePrizeInput(body.prize),
+          role,
+        });
+        sendJson(res, 200, result);
+      } catch (error) {
+        rethrowRoomError(error);
+      }
+      return;
+    }
+
+    if (action === 'start') {
+      try {
+        const result = await startRoomMatch(code, playerId);
+        sendJson(res, 200, result);
+      } catch (error) {
+        rethrowRoomError(error);
+      }
+      return;
+    }
+
+    if (action === 'state') {
+      try {
+        const result = await updatePlayerState(code, playerId, body);
+        if (result.rewards.length > 0) {
+          await applyPayoutRewards(result.rewards);
+        }
+        sendJson(res, 200, { ok: true, finished: result.finished, room: result.room });
+      } catch (error) {
+        rethrowRoomError(error);
+      }
+      return;
+    }
+
+    if (action === 'emote') {
+      try {
+        const result = await sendRoomEmote(code, playerId, body.emote);
+        sendJson(res, 200, result);
+      } catch (error) {
+        rethrowRoomError(error);
+      }
+      return;
+    }
+
+    if (action === 'blizzard') {
+      try {
+        const result = await triggerRoomBlizzard(code, playerId);
+        sendJson(res, 200, result);
+      } catch (error) {
+        rethrowRoomError(error);
+      }
+      return;
+    }
+
+    throw new ApiHttpError(404, 'API_ROUTE_NOT_FOUND', 'Unbekannte Raum-Aktion.');
   });
 }
 
@@ -1193,7 +1583,6 @@ const API_ROUTES: Record<string, ApiRouteHandler> = {
   '/api/friends': handleFriendsList,
   '/api/friends/add': handleFriendAdd,
   '/api/friends/remove': handleFriendRemove,
-  '/api/rooms': handleRoomList,
   '/api/ai-autopilot': handleAiAutopilot,
   '/api/_internal/ai-autopilot': handleAiAutopilot,
 };
@@ -1246,13 +1635,13 @@ export async function routeVercelApiRequest(
     res.end();
     return;
   }
+  if (pathname === '/api/rooms' || pathname.startsWith('/api/rooms/')) {
+    await handleRoomsRequest(req, res, pathname);
+    return;
+  }
   const handler = API_ROUTES[pathname];
   if (handler) {
     await handler(req, res);
-    return;
-  }
-  if (pathname.startsWith('/api/rooms/')) {
-    await handleRoomGet(req, res);
     return;
   }
   sendJson(res, 404, {

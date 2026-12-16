@@ -1,13 +1,13 @@
 import type { GameModeId, MapId } from '../data/maps';
 import { getAuthToken } from '../portal/apiClient';
-import type {
-  ClientToServerMessage,
-  EmoteSymbol,
-  PodiumEntry,
-  RemotePlayerState,
-  RoomSnapshot,
-  ServerToClientMessage,
-  StreamerPrizeConfig,
+import {
+  normalizeRoomCode,
+  type ClientToServerMessage,
+  type EmoteSymbol,
+  type PodiumEntry,
+  type RemotePlayerState,
+  type RoomSnapshot,
+  type StreamerPrizeConfig,
 } from '../utils/multiplayerProtocol';
 
 export interface MultiplayerListener {
@@ -28,19 +28,75 @@ export interface MultiplayerListener {
   onConnectionChange?: (connected: boolean) => void;
 }
 
+interface RoomPollResponse {
+  room: RoomSnapshot;
+  events: Array<{ id: number; type: string; payload: Record<string, unknown> }>;
+  cursor: number;
+  youAreInRoom: boolean;
+  kickedMessage?: string;
+}
+
+interface CreateRoomResponse {
+  playerId: string;
+  room: RoomSnapshot;
+  cursor: number;
+}
+
+interface JoinRoomResponse {
+  playerId: string;
+  room: RoomSnapshot;
+  cursor: number;
+}
+
+class MultiplayerHttpError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'MultiplayerHttpError';
+  }
+}
+
+const POLL_INTERVAL_MS = 750;
+const STATE_SEND_INTERVAL_MS = 140;
+const REQUEST_TIMEOUT_MS = 9000;
+
+/**
+ * HTTP/Neon multiplayer client (no WebSockets).
+ * Uses the existing /api/rooms endpoints for room actions, state sync and polling.
+ */
 export class MultiplayerClient {
-  private ws: WebSocket | null = null;
   private listener: MultiplayerListener;
   private selfId: string | null = null;
   private currentRoom: RoomSnapshot | null = null;
-  private closedByUser = false;
-  private reconnectTimer: number | null = null;
-  private pendingQueue: ClientToServerMessage[] = [];
-  private lastSendMs = 0;
-  private lastJoinProfile: { playerName: string; skinId: string; boardId: string } | null = null;
-  private pendingRejoinCode: string | null = null;
-  private websocketAvailability: Promise<boolean> | null = null;
-  private connectionCheck: Promise<void> | null = null;
+  private roomCode: string | null = null;
+  private eventCursor = 0;
+  private connected = false;
+  private disposed = false;
+  private connectRequested = false;
+  private availabilityCheck: Promise<void> | null = null;
+  private availabilityTimer: number | null = null;
+  private pollTimer: number | null = null;
+  private pollInFlight = false;
+  private pollFailures = 0;
+  private rejoinInFlight = false;
+  private lastSnapshotKey = '';
+  private lastJoinProfile: {
+    playerName: string;
+    skinId: string;
+    boardId: string;
+  } | null = null;
+  private pendingStatePayload: Omit<
+    Extract<ClientToServerMessage, { type: 'player:state' }>,
+    'type'
+  > | null = null;
+  private stateForcePending = false;
+  private stateInFlight = false;
+  private stateFlushTimer: number | null = null;
+  private lastStateSentAt = 0;
+  private modeLabel = 'Portal';
 
   constructor(listener: MultiplayerListener = {}) {
     this.listener = listener;
@@ -59,161 +115,99 @@ export class MultiplayerClient {
   }
 
   isConnected(): boolean {
-    return this.ws?.readyState === WebSocket.OPEN;
+    return this.connected;
   }
 
   connect(): void {
-    if (typeof window === 'undefined') return;
-    if (
-      this.ws &&
-      (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)
-    ) {
-      return;
-    }
-    if (this.connectionCheck) return;
-
-    this.closedByUser = false;
-    this.connectionCheck = this.isWebSocketAvailable()
-      .then((available) => {
-        if (available && !this.closedByUser) this.openWebSocket();
-      })
-      .finally(() => {
-        this.connectionCheck = null;
-      });
-  }
-
-  private isWebSocketAvailable(): Promise<boolean> {
-    if (!this.websocketAvailability) {
-      this.websocketAvailability = fetch('/api/health')
-        .then((response) => response.json() as Promise<{ websocketAvailable?: boolean }>)
-        .then((status) => status.websocketAvailable === true)
-        .catch(() => false);
-    }
-    return this.websocketAvailability;
-  }
-
-  private openWebSocket(): void {
-    const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${proto}//${window.location.host}/ws`;
-    const ws = new WebSocket(wsUrl);
-    this.ws = ws;
-
-    ws.onopen = () => {
-      this.listener.onConnectionChange?.(true);
-      const token = getAuthToken();
-      if (token) {
-        ws.send(JSON.stringify({ type: 'auth:identify', token }));
-      }
-      while (this.pendingQueue.length > 0 && ws.readyState === WebSocket.OPEN) {
-        const msg = this.pendingQueue.shift();
-        if (msg) ws.send(JSON.stringify(msg));
-      }
-      if (this.pendingRejoinCode && this.lastJoinProfile) {
-        const code = this.pendingRejoinCode;
-        this.pendingRejoinCode = null;
-        ws.send(
-          JSON.stringify({
-            type: 'room:join',
-            code,
-            playerName: this.lastJoinProfile.playerName,
-            skinId: this.lastJoinProfile.skinId,
-            boardId: this.lastJoinProfile.boardId,
-            token: getAuthToken(),
-          }),
-        );
-      }
-    };
-
-    ws.onmessage = (ev) => {
-      let msg: ServerToClientMessage;
-      try {
-        msg = JSON.parse(String(ev.data)) as ServerToClientMessage;
-      } catch {
-        return;
-      }
-      if (msg.type === 'welcome') {
-        this.selfId = msg.playerId;
-        this.listener.onWelcome?.(msg.playerId);
-      } else if (msg.type === 'room:state') {
-        this.currentRoom = msg.room;
-        this.listener.onRoomState?.(msg.room);
-      } else if (msg.type === 'room:started') {
-        this.currentRoom = msg.room;
-        this.listener.onRoomStarted?.(msg.room);
-      } else if (msg.type === 'player:update') {
-        if (this.currentRoom) {
-          this.currentRoom.aliveCount = msg.aliveCount;
-          this.currentRoom.totalCount = msg.totalCount;
-          const idx = this.currentRoom.players.findIndex((p) => p.id === msg.player.id);
-          if (idx >= 0) {
-            this.currentRoom.players[idx] = msg.player;
-          } else {
-            this.currentRoom.players.push(msg.player);
-          }
-        }
-        this.listener.onPeerUpdate?.(msg.player, msg.aliveCount, msg.totalCount);
-      } else if (msg.type === 'room:blizzard') {
-        if (this.currentRoom) {
-          this.currentRoom.blizzardActiveUntil = msg.untilMs;
-          this.currentRoom.blizzardCooldownUntil = msg.cooldownUntilMs;
-        }
-        this.listener.onBlizzard?.(msg.untilMs, msg.cooldownUntilMs, msg.triggeredBy);
-      } else if (msg.type === 'room:emote') {
-        if (this.currentRoom) {
-          const p = this.currentRoom.players.find((pl) => pl.id === msg.playerId);
-          if (p) {
-            p.emote = msg.emote;
-            p.emoteAt = msg.emoteAt;
-          }
-        }
-        this.listener.onEmote?.(msg.playerId, msg.emote, msg.emoteAt);
-      } else if (msg.type === 'room:payout') {
-        this.listener.onPayout?.({
-          winnerId: msg.winnerId,
-          winnerName: msg.winnerName,
-          prizeLabel: msg.prizeLabel,
-          podium: msg.podium,
-        });
-      } else if (msg.type === 'room:kicked') {
-        this.pendingRejoinCode = null;
-        this.currentRoom = null;
-        this.listener.onRoomState?.(null);
-        this.listener.onKicked?.(msg.message);
-      } else if (msg.type === 'room:error') {
-        this.listener.onError?.(msg.message);
-      }
-    };
-
-    ws.onclose = () => {
-      this.listener.onConnectionChange?.(false);
-      if (!this.closedByUser && this.currentRoom) {
-        this.pendingRejoinCode = this.currentRoom.code;
-        this.currentRoom = null;
-        this.listener.onRoomState?.(null);
-      }
-      if (!this.closedByUser && this.reconnectTimer === null) {
-        this.reconnectTimer = window.setTimeout(() => {
-          this.reconnectTimer = null;
-          this.connect();
-        }, 1800);
-      }
-    };
-  }
-
-  private send(msg: ClientToServerMessage): void {
-    if (!this.ws || this.ws.readyState === WebSocket.CLOSED) {
-      this.connect();
-    }
-    if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-      this.ws.send(JSON.stringify(msg));
-    } else {
-      this.pendingQueue.push(msg);
-    }
+    if (typeof window === 'undefined' || this.disposed) return;
+    this.connectRequested = true;
+    if (this.availabilityCheck) return;
+    this.availabilityCheck = this.checkAvailability().finally(() => {
+      this.availabilityCheck = null;
+    });
   }
 
   identify(modeLabel: string): void {
+    this.modeLabel = modeLabel;
+  }
+
+  private setConnected(next: boolean): void {
+    if (this.connected === next) return;
+    this.connected = next;
+    this.listener.onConnectionChange?.(next);
+  }
+
+  private async checkAvailability(): Promise<void> {
+    try {
+      const res = await this.request<{ rooms?: unknown[] }>('/api/rooms', { method: 'GET' });
+      if (this.disposed) return;
+      void res;
+      this.setConnected(true);
+      if (this.connectRequested && this.roomCode && !this.pollTimer) {
+        this.startPolling();
+      }
+    } catch {
+      if (this.disposed) return;
+      this.setConnected(false);
+      if (this.availabilityTimer === null) {
+        this.availabilityTimer = window.setTimeout(() => {
+          this.availabilityTimer = null;
+          if (!this.disposed && this.connectRequested) this.connect();
+        }, 3000);
+      }
+    }
+  }
+
+  private async request<T>(path: string, init: RequestInit): Promise<T> {
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    const headers = new Headers(init.headers);
+    headers.set('Content-Type', 'application/json');
     const token = getAuthToken();
-    this.send({ type: 'auth:identify', token, modeLabel });
+    if (token) headers.set('Authorization', `Bearer ${token}`);
+    if (this.selfId) headers.set('x-mp-player-id', this.selfId);
+    try {
+      let res: Response;
+      try {
+        res = await fetch(path, { ...init, headers, signal: controller.signal });
+      } catch {
+        throw new MultiplayerHttpError(0, 'NETWORK_ERROR', 'Server nicht erreichbar. Bitte Verbindung prüfen.');
+      }
+      let data: Record<string, unknown> | null = null;
+      try {
+        data = (await res.json()) as Record<string, unknown>;
+      } catch {
+        data = null;
+      }
+      if (!res.ok) {
+        const message =
+          typeof data?.error === 'string' && data.error.trim()
+            ? data.error
+            : `Serverfehler (HTTP ${res.status}).`;
+        throw new MultiplayerHttpError(
+          res.status,
+          typeof data?.code === 'string' ? data.code : '',
+          message,
+        );
+      }
+      if (!data) {
+        throw new MultiplayerHttpError(res.status, 'INVALID_RESPONSE', 'Ungültige Server-Antwort.');
+      }
+      return data as T;
+    } finally {
+      window.clearTimeout(timeout);
+    }
+  }
+
+  private errorMessage(error: unknown): string {
+    if (error instanceof MultiplayerHttpError) {
+      if (error.status === 0) return error.message;
+      return error.message;
+    }
+    if (error instanceof Error && error.name === 'AbortError') {
+      return 'Zeitüberschreitung beim Raum-Server. Bitte erneut versuchen.';
+    }
+    return 'Raum-Aktion fehlgeschlagen. Bitte erneut versuchen.';
   }
 
   createRoom(
@@ -226,74 +220,441 @@ export class MultiplayerClient {
     prize: StreamerPrizeConfig | null = null,
   ): void {
     this.lastJoinProfile = { playerName, skinId, boardId };
-    this.pendingRejoinCode = null;
-    this.send({
-      type: 'room:create',
-      playerName,
-      skinId,
-      boardId,
-      mapId,
-      modeId,
-      isStreamerLobby,
-      prize,
-      token: getAuthToken(),
-    });
+    void this.doCreateRoom(playerName, skinId, boardId, mapId, modeId, isStreamerLobby, prize);
+  }
+
+  private async doCreateRoom(
+    playerName: string,
+    skinId: string,
+    boardId: string,
+    mapId: MapId,
+    modeId: GameModeId,
+    isStreamerLobby: boolean,
+    prize: StreamerPrizeConfig | null,
+  ): Promise<void> {
+    try {
+      const res = await this.request<CreateRoomResponse>('/api/rooms', {
+        method: 'POST',
+        body: JSON.stringify({
+          playerName,
+          skinId,
+          boardId,
+          mapId,
+          modeId,
+          isStreamerLobby,
+          prize,
+        }),
+      });
+      if (this.disposed) return;
+      this.adoptRoom(res.playerId, res.room, res.cursor);
+      this.setConnected(true);
+    } catch (error) {
+      if (this.disposed) return;
+      if (error instanceof MultiplayerHttpError && error.status === 0) this.setConnected(false);
+      this.listener.onError?.(this.errorMessage(error));
+    }
   }
 
   joinRoom(code: string, playerName: string, skinId: string, boardId: string): void {
     this.lastJoinProfile = { playerName, skinId, boardId };
-    this.pendingRejoinCode = null;
-    this.send({
-      type: 'room:join',
-      code,
-      playerName,
-      skinId,
-      boardId,
-      token: getAuthToken(),
+    void this.doJoinRoom(code, playerName, skinId, boardId);
+  }
+
+  private async doJoinRoom(
+    rawCode: string,
+    playerName: string,
+    skinId: string,
+    boardId: string,
+    options: { silentError?: boolean } = {},
+  ): Promise<boolean> {
+    const code = normalizeRoomCode(rawCode);
+    if (!code) {
+      this.listener.onError?.('Bitte gib einen gültigen Lobby-Code ein.');
+      return false;
+    }
+    try {
+      const res = await this.request<JoinRoomResponse>(
+        `/api/rooms/${encodeURIComponent(code)}/join`,
+        {
+          method: 'POST',
+          body: JSON.stringify({ playerName, skinId, boardId, playerId: this.selfId }),
+        },
+      );
+      if (this.disposed) return false;
+      const previousCode = this.roomCode;
+      if (previousCode && previousCode !== res.room.code) {
+        this.stopPolling();
+      }
+      this.adoptRoom(res.playerId, res.room, res.cursor);
+      this.setConnected(true);
+      return true;
+    } catch (error) {
+      if (this.disposed) return false;
+      if (error instanceof MultiplayerHttpError && error.status === 0) this.setConnected(false);
+      if (!options.silentError) {
+        this.listener.onError?.(this.errorMessage(error));
+      }
+      return false;
+    }
+  }
+
+  private adoptRoom(playerId: string, room: RoomSnapshot, cursor: number): void {
+    const isNewPlayer = this.selfId !== playerId;
+    this.selfId = playerId;
+    this.roomCode = room.code;
+    this.currentRoom = room;
+    this.eventCursor = cursor;
+    this.pollFailures = 0;
+    this.rejoinInFlight = false;
+    this.lastSnapshotKey = this.snapshotKey(room);
+    if (isNewPlayer) this.listener.onWelcome?.(playerId);
+    this.listener.onRoomState?.(this.cloneRoom(room));
+    this.startPolling();
+  }
+
+  private snapshotKey(room: RoomSnapshot): string {
+    return JSON.stringify({
+      c: room.code,
+      h: room.hostId,
+      m: room.mapId,
+      g: room.modeId,
+      s: room.status,
+      p: room.prize,
+      w: room.previousWinnerName,
+      b: room.blizzardActiveUntil,
+      pl: room.players.map((p) => [
+        p.id,
+        p.name,
+        p.skinId,
+        p.boardId,
+        p.isHost,
+        p.hasIceCrown,
+        p.alive,
+        Math.round(p.x * 100),
+        Math.round(p.y * 100),
+        p.lane,
+        Math.round(p.distance * 10),
+        Math.round(p.score),
+        p.coins,
+        p.stumble,
+        p.jetpack,
+        p.hoverboard,
+        p.emote,
+        p.emoteAt,
+        p.finishedReason,
+      ]),
     });
   }
 
+  private cloneRoom(room: RoomSnapshot): RoomSnapshot {
+    return { ...room, players: room.players.map((p) => ({ ...p })) };
+  }
+
+  private startPolling(): void {
+    if (this.pollTimer !== null || this.disposed) return;
+    const tick = () => {
+      this.pollTimer = null;
+      if (this.disposed || !this.roomCode) return;
+      void this.pollRoom().finally(() => {
+        if (!this.disposed && this.roomCode) {
+          const delay = POLL_INTERVAL_MS + Math.min(this.pollFailures, 3) * 500;
+          this.pollTimer = window.setTimeout(tick, delay);
+        }
+      });
+    };
+    this.pollTimer = window.setTimeout(tick, 120);
+  }
+
+  private stopPolling(): void {
+    if (this.pollTimer !== null) {
+      window.clearTimeout(this.pollTimer);
+      this.pollTimer = null;
+    }
+  }
+
+  private async pollRoom(): Promise<void> {
+    const code = this.roomCode;
+    if (!code || this.pollInFlight) return;
+    this.pollInFlight = true;
+    try {
+      const playerId = this.selfId ?? '';
+      const res = await this.request<RoomPollResponse>(
+        `/api/rooms/${encodeURIComponent(code)}?playerId=${encodeURIComponent(playerId)}&after=${this.eventCursor}`,
+        { method: 'GET' },
+      );
+      if (this.disposed || this.roomCode !== code) return;
+      this.pollFailures = 0;
+      this.setConnected(true);
+
+      if (res.kickedMessage) {
+        this.handleKicked(res.kickedMessage);
+        return;
+      }
+
+      if (!res.youAreInRoom) {
+        if (!this.rejoinInFlight && this.lastJoinProfile) {
+          this.rejoinInFlight = true;
+          const rejoined = await this.doJoinRoom(
+            code,
+            this.lastJoinProfile.playerName,
+            this.lastJoinProfile.skinId,
+            this.lastJoinProfile.boardId,
+            { silentError: true },
+          );
+          this.rejoinInFlight = false;
+          if (rejoined) return;
+        }
+        if (this.roomCode === code) {
+          this.clearRoom();
+          this.listener.onError?.('Du bist nicht mehr in dieser Lobby.');
+        }
+        return;
+      }
+
+      this.eventCursor = Math.max(this.eventCursor, res.cursor);
+
+      const previousRoom = this.currentRoom;
+      const wasRunning = previousRoom?.status === 'running';
+      const room = res.room;
+
+      for (const event of res.events) {
+        this.handleEvent(event, room);
+        if (!this.roomCode) return;
+      }
+
+      const key = this.snapshotKey(room);
+      const changed = key !== this.lastSnapshotKey;
+      const justStarted = room.status === 'running' && !wasRunning;
+      this.currentRoom = room;
+      this.lastSnapshotKey = key;
+
+      if (justStarted) {
+        this.listener.onRoomStarted?.(this.cloneRoom(room));
+      } else if (changed && this.roomCode === code) {
+        this.listener.onRoomState?.(this.cloneRoom(room));
+        const selfId = this.selfId;
+        for (const player of room.players) {
+          if (player.id === selfId) continue;
+          this.listener.onPeerUpdate?.(player, room.aliveCount, room.totalCount);
+        }
+      }
+    } catch (error) {
+      if (this.disposed) return;
+      this.pollFailures += 1;
+      if (error instanceof MultiplayerHttpError && error.status === 404) {
+        if (this.roomCode === code) {
+          this.clearRoom();
+          this.listener.onError?.('Raum wurde nicht gefunden oder ist geschlossen.');
+        }
+        return;
+      }
+      if (error instanceof MultiplayerHttpError && error.status === 0) {
+        this.setConnected(false);
+      } else if (this.pollFailures >= 2) {
+        this.setConnected(false);
+      }
+    } finally {
+      this.pollInFlight = false;
+    }
+  }
+
+  private handleEvent(
+    event: { id: number; type: string; payload: Record<string, unknown> },
+    room: RoomSnapshot | null,
+  ): void {
+    if (event.type === 'room:blizzard') {
+      const untilMs = Number(event.payload.untilMs ?? 0);
+      const cooldownUntilMs = Number(event.payload.cooldownUntilMs ?? 0);
+      const triggeredBy = String(event.payload.triggeredBy ?? 'Streamer');
+      this.listener.onBlizzard?.(untilMs, cooldownUntilMs, triggeredBy);
+      return;
+    }
+    if (event.type === 'room:emote') {
+      const playerId = String(event.payload.playerId ?? '');
+      const emote = event.payload.emote as EmoteSymbol;
+      const emoteAt = Number(event.payload.emoteAt ?? Date.now());
+      if (room) {
+        const p = room.players.find((pl) => pl.id === playerId);
+        if (p) {
+          p.emote = emote;
+          p.emoteAt = emoteAt;
+        }
+      }
+      this.listener.onEmote?.(playerId, emote, emoteAt);
+      return;
+    }
+    if (event.type === 'room:payout') {
+      const podium = Array.isArray(event.payload.podium)
+        ? (event.payload.podium as PodiumEntry[])
+        : [];
+      this.listener.onPayout?.({
+        winnerId: String(event.payload.winnerId ?? ''),
+        winnerName: String(event.payload.winnerName ?? ''),
+        prizeLabel: String(event.payload.prizeLabel ?? ''),
+        podium,
+      });
+      return;
+    }
+    if (event.type === 'room:kicked') {
+      this.handleKicked(String(event.payload.message ?? 'Du wurdest aus der Lobby entfernt.'));
+    }
+  }
+
+  private handleKicked(message: string): void {
+    this.clearRoom();
+    this.listener.onKicked?.(message);
+  }
+
+  private clearRoom(): void {
+    this.stopPolling();
+    this.roomCode = null;
+    this.currentRoom = null;
+    this.eventCursor = 0;
+    this.lastSnapshotKey = '';
+    this.pendingStatePayload = null;
+    this.stateForcePending = false;
+    this.listener.onRoomState?.(null);
+  }
+
   updateConfig(mapId: MapId, modeId: GameModeId, prize?: StreamerPrizeConfig | null): void {
-    this.send({ type: 'room:config', mapId, modeId, prize });
+    const code = this.roomCode;
+    if (!code || !this.selfId) return;
+    void this.request<{ room: RoomSnapshot }>(`/api/rooms/${encodeURIComponent(code)}/config`, {
+      method: 'POST',
+      body: JSON.stringify({ playerId: this.selfId, mapId, modeId, prize }),
+    })
+      .then((res) => {
+        if (this.roomCode !== code || !res.room) return;
+        this.currentRoom = res.room;
+        this.lastSnapshotKey = this.snapshotKey(res.room);
+        this.listener.onRoomState?.(this.cloneRoom(res.room));
+      })
+      .catch((error) => {
+        this.listener.onError?.(this.errorMessage(error));
+      });
   }
 
   startMatch(): void {
-    this.send({ type: 'room:start' });
+    const code = this.roomCode;
+    if (!code || !this.selfId) return;
+    void this.request<{ room: RoomSnapshot }>(`/api/rooms/${encodeURIComponent(code)}/start`, {
+      method: 'POST',
+      body: JSON.stringify({ playerId: this.selfId }),
+    })
+      .then((res) => {
+        if (this.roomCode !== code || !res.room) return;
+        this.currentRoom = res.room;
+        this.lastSnapshotKey = this.snapshotKey(res.room);
+        this.listener.onRoomStarted?.(this.cloneRoom(res.room));
+      })
+      .catch((error) => {
+        this.listener.onError?.(this.errorMessage(error));
+      });
   }
 
   triggerBlizzard(): void {
-    this.send({ type: 'streamer:blizzard' });
+    const code = this.roomCode;
+    if (!code || !this.selfId) return;
+    void this.request(`/api/rooms/${encodeURIComponent(code)}/blizzard`, {
+      method: 'POST',
+      body: JSON.stringify({ playerId: this.selfId }),
+    }).catch((error) => {
+      this.listener.onError?.(this.errorMessage(error));
+    });
   }
 
   sendEmote(emote: EmoteSymbol): void {
-    this.send({ type: 'player:emote', emote });
+    const code = this.roomCode;
+    if (!code || !this.selfId) return;
+    void this.request(`/api/rooms/${encodeURIComponent(code)}/emote`, {
+      method: 'POST',
+      body: JSON.stringify({ playerId: this.selfId, emote }),
+    }).catch(() => {
+      // Emotes are non-critical; do not interrupt the run on network hiccups.
+    });
   }
 
   leaveRoom(): void {
-    this.pendingRejoinCode = null;
-    this.currentRoom = null;
-    this.send({ type: 'room:leave' });
-    this.listener.onRoomState?.(null);
+    const code = this.roomCode;
+    const playerId = this.selfId;
+    this.lastJoinProfile = null;
+    this.clearRoom();
+    if (code && playerId) {
+      void this.request(`/api/rooms/${encodeURIComponent(code)}/leave`, {
+        method: 'POST',
+        body: JSON.stringify({ playerId }),
+        keepalive: true,
+      }).catch(() => {
+        // Leaving is best-effort; stale players are pruned server-side.
+      });
+    }
   }
 
   sendPlayerState(
     payload: Omit<Extract<ClientToServerMessage, { type: 'player:state' }>, 'type'>,
     force = false,
   ): void {
-    if (!this.currentRoom) return;
-    const now = performance.now();
-    if (!force && now - this.lastSendMs < 65) return;
-    this.lastSendMs = now;
-    this.send({ type: 'player:state', ...payload });
+    if (!this.currentRoom || !this.roomCode || !this.selfId) return;
+    this.pendingStatePayload = payload;
+    if (force) this.stateForcePending = true;
+    this.scheduleStateFlush();
+  }
+
+  private scheduleStateFlush(): void {
+    if (this.stateInFlight || this.stateFlushTimer !== null) return;
+    const elapsed = performance.now() - this.lastStateSentAt;
+    const wait = this.stateForcePending
+      ? 0
+      : Math.max(0, STATE_SEND_INTERVAL_MS - elapsed);
+    this.stateFlushTimer = window.setTimeout(() => {
+      this.stateFlushTimer = null;
+      void this.flushState();
+    }, wait);
+  }
+
+  private async flushState(): Promise<void> {
+    const code = this.roomCode;
+    const playerId = this.selfId;
+    const payload = this.pendingStatePayload;
+    if (!code || !playerId || !payload || this.stateInFlight || this.disposed) return;
+    this.pendingStatePayload = null;
+    this.stateForcePending = false;
+    this.stateInFlight = true;
+    this.lastStateSentAt = performance.now();
+    try {
+      await this.request(`/api/rooms/${encodeURIComponent(code)}/state`, {
+        method: 'POST',
+        body: JSON.stringify({ playerId, ...payload }),
+      });
+    } catch {
+      // Keep gameplay smooth: state sync errors are retried with the next tick.
+    } finally {
+      this.stateInFlight = false;
+      if (this.pendingStatePayload && this.roomCode === code) {
+        this.scheduleStateFlush();
+      }
+    }
   }
 
   dispose(): void {
-    this.closedByUser = true;
-    if (this.reconnectTimer !== null) {
-      window.clearTimeout(this.reconnectTimer);
-      this.reconnectTimer = null;
+    this.disposed = true;
+    this.connectRequested = false;
+    this.stopPolling();
+    if (this.availabilityTimer !== null) {
+      window.clearTimeout(this.availabilityTimer);
+      this.availabilityTimer = null;
     }
-    this.ws?.close();
-    this.ws = null;
+    if (this.stateFlushTimer !== null) {
+      window.clearTimeout(this.stateFlushTimer);
+      this.stateFlushTimer = null;
+    }
+    this.roomCode = null;
+    this.currentRoom = null;
+    this.pendingStatePayload = null;
+  }
+
+  /** Exposed for diagnostics: current presence label, no WebSocket involved. */
+  getModeLabel(): string {
+    return this.modeLabel;
   }
 }

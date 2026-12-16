@@ -11,7 +11,7 @@ import {
   Users,
 } from 'lucide-react';
 import { getChristmasCountdown, getUnlockedAdventMaxDay } from '../data/adventCalendar';
-import { CHANGELOG_V13, MAIN_GAME, getRankTier } from '../data/catalog';
+import { CHANGELOG_V14, GTA_FM_GAME, MAIN_GAME, getRankTier } from '../data/catalog';
 import { getSilvesterStatus } from '../data/silvester';
 import type { RoomSnapshot } from '../utils/multiplayerProtocol';
 import { PORTAL_VERSION, formatDurationMs, matchesGameSearch } from '../utils/portalLogic';
@@ -28,6 +28,7 @@ interface GamesHubProps {
   playerName: string;
   streamerMode: boolean;
   onOpenLobby: () => void;
+  onOpenGtaFm: () => void;
   onOpenAdvent: () => void;
   onOpenSilvester: () => void;
   onOpenBuilder: () => void;
@@ -48,6 +49,7 @@ export function GamesHub({
   playerName,
   streamerMode,
   onOpenLobby,
+  onOpenGtaFm,
   onOpenAdvent,
   onOpenSilvester,
   onOpenBuilder,
@@ -69,6 +71,8 @@ export function GamesHub({
   const newYear = silvesterStatus.newYearCountdown;
 
   const mainMatches = matchesGameSearch(MAIN_GAME, searchQuery);
+  const gtaMatches = matchesGameSearch(GTA_FM_GAME, searchQuery);
+  const anyGameMatches = mainMatches || gtaMatches;
   const rankTier = getRankTier(rankPoints);
   const maxAdventDay = getUnlockedAdventMaxDay();
 
@@ -98,11 +102,12 @@ export function GamesHub({
             </div>
 
             <h1 className="font-display text-2xl font-extrabold tracking-tight text-white sm:text-4xl text-balance">
-              Silvester-Update {PORTAL_VERSION} · Willkommen, {streamerMode ? 'Streamer' : playerName || 'Runner'}
+              Update {PORTAL_VERSION} · GTA FM Etappe 1 &amp; Willkommen, {streamerMode ? 'Streamer' : playerName || 'Runner'}
             </h1>
             <p className="text-sm leading-relaxed text-slate-300">
-              Erlebe <strong className="text-white">Subway Surfers: FM Winter V1.3</strong> mit Silvester-Feuerwerk, Grafik-Upgrade, neuer Training-Sandbox, Silvester-Geschenk und Roblox-Style Map-Builder für jedes Game.{' '}
-              <span className="text-sky-300">Adventskalender, Mega-Multiplayer &amp; 7 Maps bleiben natürlich dabei.</span>
+              <strong className="text-white">GTA FM Etappe 1</strong> startet mit dem spielbaren Stadtblock „Neon Bay“, Sound &amp; Radio.{' '}
+              <strong className="text-white">Subway Surfers: FM Winter {PORTAL_VERSION}</strong> bringt Silvester-Event, Grafik-Upgrade, Training-Sandbox, Silvester-Geschenk und Roblox-Style Map-Builder.{' '}
+              <span className="text-sky-300">Mega-Multiplayer läuft jetzt stabil über HTTP + Neon-DB, ganz ohne WebSockets.</span>
             </p>
 
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
@@ -280,20 +285,20 @@ export function GamesHub({
         </div>
       </section>
 
-      {/* Main Content Grid: ONLY Subway Surfers Tile + Compact Changelog V1.3 */}
+      {/* Main Content Grid: Active Games (GTA FM Etappe 1 + Subway Surfers) + Compact Changelog V1.4 */}
       <section className="grid gap-6 lg:grid-cols-12" aria-label="Aktive Spiele & Update Heute">
-        {/* Left: Active Game Catalog (ONLY Subway Surfers V1.3) */}
+        {/* Left: Active Game Catalog */}
         <div className="lg:col-span-7 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-lg font-extrabold text-white">
-              Aktives Spiel in FM Plays {PORTAL_VERSION}
+              Aktive Spiele in FM Plays {PORTAL_VERSION}
             </h2>
             <span className="text-xs font-medium text-sky-300/80">
-              Tägliche Updates &amp; bald neue Games wie FM Motocross
+              GTA FM Etappe 1 · Subway Surfers · tägliche Updates
             </span>
           </div>
 
-          {!mainMatches ? (
+          {!anyGameMatches ? (
             <div className="flex min-h-[240px] flex-col items-center justify-center rounded-2xl border border-sky-400/20 bg-[#0d1726] p-8 text-center">
               <p className="text-base font-bold text-white">
                 Kein Spiel für „{searchQuery}“ gefunden
@@ -306,7 +311,58 @@ export function GamesHub({
                 Suche zurücksetzen
               </button>
             </div>
-          ) : (
+          ) : null}
+
+          {gtaMatches && (
+            <article
+              data-testid="game-tile-gta-fm"
+              className="group overflow-hidden rounded-2xl border border-fuchsia-400/40 bg-gradient-to-br from-[#1a0f2e] via-[#10182e] to-[#0d1726] shadow-xl"
+            >
+              <div className="relative h-36 overflow-hidden bg-gradient-to-br from-[#2a0b45] via-[#12224a] to-[#08101c] p-4 sm:p-5">
+                <div className="absolute -right-6 -top-8 h-36 w-36 rounded-full bg-amber-400/25 blur-2xl" />
+                <div className="absolute right-16 top-6 h-20 w-20 rounded-full bg-fuchsia-400/30 blur-xl" />
+                <div className="relative flex h-full flex-col justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="rounded-md bg-gradient-to-r from-fuchsia-500 to-amber-400 px-2 py-0.5 text-[11px] font-black text-[#08101c] uppercase">
+                      Neu · {GTA_FM_GAME.statusLabel}
+                    </span>
+                    <span className="rounded-md border border-amber-300/40 bg-[#08101c]/80 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+                      Etappe 1 · Stadt-Startblock
+                    </span>
+                  </div>
+                  <h3 className="font-display text-2xl font-extrabold tracking-tight text-white drop-shadow">
+                    {GTA_FM_GAME.title}
+                  </h3>
+                </div>
+              </div>
+              <div className="p-5 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-fuchsia-300 uppercase">{GTA_FM_GAME.genre}</span>
+                  <span className="font-mono text-[11px] text-slate-400">{GTA_FM_GAME.roadmapTarget}</span>
+                </div>
+                <p className="text-xs leading-relaxed text-slate-300">{GTA_FM_GAME.description}</p>
+                <ul className="grid gap-1.5 text-xs text-slate-300 sm:grid-cols-2">
+                  {GTA_FM_GAME.highlights.map((hl) => (
+                    <li key={hl} className="flex items-start gap-2">
+                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" />
+                      <span>{hl}</span>
+                    </li>
+                  ))}
+                </ul>
+                <button
+                  type="button"
+                  onClick={onOpenGtaFm}
+                  data-testid="play-gta-fm-btn"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-fuchsia-500 to-amber-400 px-5 py-3 text-sm font-extrabold text-[#08101c] transition-opacity hover:opacity-90"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  GTA FM starten (Etappe 1)
+                </button>
+              </div>
+            </article>
+          )}
+
+          {mainMatches && (
             <article
               data-testid="game-tile-subway"
               className="group overflow-hidden rounded-2xl border border-sky-400/30 bg-[#0d1726] shadow-xl sm:grid sm:grid-cols-12"
@@ -389,30 +445,30 @@ export function GamesHub({
           )}
         </div>
 
-        {/* Right: Compact UPDATE HEUTE / Changelog V1.3 */}
+        {/* Right: Compact UPDATE HEUTE / Changelog V1.4 */}
         <aside className="lg:col-span-5 space-y-4">
           <div
-            data-testid="changelog-v13-card"
+            data-testid="changelog-v14-card"
             className="rounded-2xl border border-sky-400/25 bg-[#0d1726] p-5 space-y-3.5"
           >
             <div className="flex items-center justify-between gap-2 border-b border-sky-400/15 pb-3">
               <div className="flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-cyan-300" />
                 <h2 className="font-display text-base font-extrabold text-white">
-                  {CHANGELOG_V13.dateLabel} · Changelog {CHANGELOG_V13.version}
+                  {CHANGELOG_V14.dateLabel} · Changelog {CHANGELOG_V14.version}
                 </h2>
               </div>
               <span className="rounded-md border border-cyan-400/40 bg-cyan-400/15 px-2 py-0.5 font-mono text-[10px] font-black text-cyan-200">
-                {CHANGELOG_V13.version}
+                {CHANGELOG_V14.version}
               </span>
             </div>
 
             <p className="text-xs font-extrabold text-sky-300 uppercase">
-              {CHANGELOG_V13.title}
+              {CHANGELOG_V14.title}
             </p>
 
             <ul className="space-y-2 text-xs leading-relaxed text-slate-300">
-              {CHANGELOG_V13.items.map((item) => (
+              {CHANGELOG_V14.items.map((item) => (
                 <li
                   key={item}
                   className="rounded-xl border border-sky-400/15 bg-[#08101c] px-3 py-2"
@@ -423,8 +479,9 @@ export function GamesHub({
             </ul>
 
             <div className="rounded-xl border border-sky-400/20 bg-[#08101c] p-3 text-xs text-slate-300">
-              <strong className="text-white">Ausblick:</strong> Tägliche Updates &amp; bald neue Games wie{' '}
-              <span className="font-bold text-sky-300">FM Motocross</span>.
+              <strong className="text-white">Ausblick:</strong> In den nächsten V1.4-Etappen folgen{' '}
+              <span className="font-bold text-fuchsia-300">Fahrzeuge, Story-Missionen &amp; weitere Stadtteile</span>{' '}
+              für GTA FM.
             </div>
           </div>
         </aside>

@@ -92,10 +92,10 @@ import {
   withIntegritySignature,
 } from './portalLogic';
 
-test('MAIN_GAME is Subway Surfers: FM Winter V1.3 with Winter Wonderland & 7 city maps', () => {
-  assert.equal(MAIN_GAME.title, 'Subway Surfers: FM Winter V1.3');
-  assert.equal(MAIN_GAME.statusLabel, 'V1.3');
-  assert.equal(PORTAL_VERSION, 'V1.3');
+test('MAIN_GAME is Subway Surfers: FM Winter V1.4 with Winter Wonderland & 7 city maps', () => {
+  assert.equal(MAIN_GAME.title, 'Subway Surfers: FM Winter V1.4');
+  assert.equal(MAIN_GAME.statusLabel, 'V1.4');
+  assert.equal(PORTAL_VERSION, 'V1.4');
   assert.equal(MAPS_CATALOG.length, 7);
   assert.deepEqual(
     MAPS_CATALOG.map((m) => m.id),
