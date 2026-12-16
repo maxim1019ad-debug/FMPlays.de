@@ -2,7 +2,7 @@ import 'dotenv/config';
 import http from 'node:http';
 import path from 'node:path';
 import fs from 'node:fs';
-import express, { type Request, type Response } from 'express';
+import express, { type Express, type Request, type Response } from 'express';
 import { WebSocketServer, WebSocket } from 'ws';
 import {
   computeStaggeredStartAssignment,
@@ -46,6 +46,15 @@ import {
   validateRunPlausibility,
 } from './src/utils/portalLogic.ts';
 import { ServerAccountStore, type ServerAccountRecord } from './src/server/store.ts';
+import { analyzeDiagnostics, interpretAdminCommand } from './api/ai-autopilot.ts';
+import {
+  applyAdminCommandActions,
+  type AdminRuntimeConfig,
+} from './src/utils/adminRuntimeConfig.ts';
+import {
+  getAdminRuntimeConfig,
+  saveAdminRuntimeConfig,
+} from './src/server/adminRuntimeConfigStore.ts';
 
 interface ServerPlayer extends RemotePlayerState {
   ws: WebSocket;
@@ -80,6 +89,20 @@ const clientRoomMap = new Map<WebSocket, { roomCode: string; playerId: string }>
 const socketAccountMap = new Map<WebSocket, { accountId: string | null; playerId: string }>();
 
 let nextClientSeq = 1;
+let application: Express | null = null;
+let initialization: Promise<void> | null = null;
+const aiRequestTimes = new Map<string, number>();
+
+export async function handleVercelRequest(req: Request, res: Response): Promise<void> {
+  if (!initialization) {
+    throw new Error('FMPlays API wurde nicht initialisiert.');
+  }
+  await initialization;
+  if (!application) {
+    throw new Error('FMPlays API ist nicht verfügbar.');
+  }
+  application(req, res);
+}
 
 function extractBearerToken(req: Request): string | null {
   const header = req.headers.authorization;
@@ -327,10 +350,21 @@ function leaveCurrentRoom(ws: WebSocket): void {
 
 async function main(): Promise<void> {
   const app = express();
-  app.use(express.json());
+  application = app;
+  app.use((req, res, next) => {
+    if (process.env.VERCEL && req.body !== undefined) {
+      next();
+      return;
+    }
+    express.json()(req, res, next);
+  });
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, version: 'V1.2', rooms: rooms.size });
+  });
+
+  app.get('/api/runtime-config', (_req, res) => {
+    res.json({ config: getAdminRuntimeConfig() });
   });
 
   // === AUTH ENDPOINTS ===
@@ -373,7 +407,12 @@ async function main(): Promise<void> {
   });
 
   app.get('/api/auth/bootstrap-status', (_req, res) => {
-    res.json({ hasAdmin: store.hasAnyAdmin(), serverSetupCodeConfigured: Boolean(process.env.ADMIN_SETUP_CODE?.trim()) });
+    res.json({
+      hasAdmin: store.hasAnyAdmin(),
+      serverSetupCodeConfigured: Boolean(
+        (process.env.ADMIN_SETUP_CODE || process.env.ADMIN_SETUP)?.trim(),
+      ),
+    });
   });
 
   app.post('/api/auth/claim-admin', (req, res) => {
@@ -387,6 +426,32 @@ async function main(): Promise<void> {
     }
     res.json({ account: store.toPublicView(acc) });
   });
+
+  const handleAiAutopilot = async (req: Request, res: Response) => {
+    const acc = requireAuth(req, res);
+    if (!acc) return;
+    if (acc.role !== 'admin') {
+      res.status(403).json({ error: 'Nur Administratoren erlaubt.' });
+      return;
+    }
+    const now = Date.now();
+    const previousRequest = aiRequestTimes.get(acc.id) ?? 0;
+    if (now - previousRequest < 30_000) {
+      res.status(429).json({ error: 'Bitte warte 30 Sekunden zwischen KI-Analysen.' });
+      return;
+    }
+    aiRequestTimes.set(acc.id, now);
+
+    try {
+      const report = await analyzeDiagnostics(req.body?.diagnostics);
+      res.json(report);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'KI-Analyse fehlgeschlagen.';
+      res.status(502).json({ error: message });
+    }
+  };
+  app.post('/api/ai-autopilot', handleAiAutopilot);
+  app.post('/api/_internal/ai-autopilot', handleAiAutopilot);
 
   // === PROFILE & VALIDATED ECONOMY ENDPOINTS ===
   app.post('/api/profile/consume-item', (req, res) => {
@@ -781,6 +846,61 @@ async function main(): Promise<void> {
     res.json({ ...overview, activeLobbies });
   });
 
+  app.get('/api/admin/runtime-config', (req, res) => {
+    const acc = requireAuth(req, res);
+    if (!acc) return;
+    if (acc.role !== 'admin') {
+      res.status(403).json({ error: 'Nur Administratoren erlaubt.' });
+      return;
+    }
+    res.json({ config: getAdminRuntimeConfig() });
+  });
+
+  app.post('/api/admin/command', async (req, res) => {
+    const acc = requireAuth(req, res);
+    if (!acc) return;
+    if (acc.role !== 'admin') {
+      res.status(403).json({ error: 'Nur Administratoren erlaubt.' });
+      return;
+    }
+    const now = Date.now();
+    const previousRequest = aiRequestTimes.get(acc.id) ?? 0;
+    if (now - previousRequest < 10_000) {
+      res.status(429).json({ error: 'Bitte warte kurz, bevor du den nächsten Admin-Befehl sendest.' });
+      return;
+    }
+    aiRequestTimes.set(acc.id, now);
+
+    let interpreted: Awaited<ReturnType<typeof interpretAdminCommand>>;
+    try {
+      interpreted = await interpretAdminCommand(req.body?.command);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Admin-Befehl konnte nicht ausgeführt werden.';
+      const status = message.startsWith('Der Befehl muss')
+        ? 400
+        : message.startsWith('Admin-Befehle benötigen')
+          ? 503
+          : message.startsWith('Nicht unterstützt') || message.includes('abgelehnt')
+            ? 422
+            : 502;
+      res.status(status).json({ error: message });
+      return;
+    }
+
+    const config: AdminRuntimeConfig = applyAdminCommandActions(
+      getAdminRuntimeConfig(),
+      interpreted.actions,
+    );
+    try {
+      saveAdminRuntimeConfig(config);
+    } catch (error) {
+      console.error('[FMPlays Admin Config] Failed to save command result:', error);
+      res.status(500).json({ error: 'Konfiguration konnte nicht gespeichert werden; Änderungen wurden nicht angewendet.' });
+      return;
+    }
+    res.json({ ...interpreted, config });
+  });
+
   app.post('/api/admin/ban', (req, res) => {
     const acc = requireAuth(req, res);
     if (!acc || acc.role !== 'admin') {
@@ -871,6 +991,10 @@ async function main(): Promise<void> {
       return;
     }
     res.json(serializeRoom(room));
+  });
+
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'API-Endpunkt nicht gefunden.' });
   });
 
   const server = http.createServer(app);
@@ -1189,16 +1313,18 @@ async function main(): Promise<void> {
     });
   });
 
-  const wsHeartbeat = setInterval(() => {
-    for (const client of wss.clients) {
-      if (client.readyState === WebSocket.OPEN) {
-        client.ping();
+  if (!process.env.VERCEL) {
+    const wsHeartbeat = setInterval(() => {
+      for (const client of wss.clients) {
+        if (client.readyState === WebSocket.OPEN) {
+          client.ping();
+        }
       }
-    }
-  }, 20_000);
-  wss.on('close', () => {
-    clearInterval(wsHeartbeat);
-  });
+    }, 20_000);
+    wss.on('close', () => {
+      clearInterval(wsHeartbeat);
+    });
+  }
 
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
@@ -1218,9 +1344,11 @@ async function main(): Promise<void> {
     }
   }
 
-  server.listen(PORT, '0.0.0.0', () => {
-    console.log(`[FMPlays V1.2 Server] Listening on http://0.0.0.0:${PORT}`);
-  });
+  if (!process.env.VERCEL) {
+    server.listen(PORT, '0.0.0.0', () => {
+      console.log(`[FMPlays V1.2 Server] Listening on http://0.0.0.0:${PORT}`);
+    });
+  }
 }
 
-void main();
+initialization = main();

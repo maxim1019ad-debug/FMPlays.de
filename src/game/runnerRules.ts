@@ -66,6 +66,7 @@ export interface LiveEventsConfig {
   nightMode: boolean;
   moreTrains: boolean;
   blizzardActive?: boolean;
+  spawnRateMultiplier?: number;
 }
 
 export const DEFAULT_LIVE_EVENTS: LiveEventsConfig = {
@@ -74,6 +75,7 @@ export const DEFAULT_LIVE_EVENTS: LiveEventsConfig = {
   nightMode: false,
   moreTrains: false,
   blizzardActive: false,
+  spawnRateMultiplier: 1,
 };
 
 export interface RunnerPhysicsState {
@@ -999,24 +1001,6 @@ export function generateTrackWave(
         spec.depth = trainDepth;
         obstacles.push(spec);
       }
-      // Roof roll challenge on longer parked train!
-      if (setLen >= 3 && rng() < 0.65) {
-        obstacles.push(
-          createObstacleSpec(
-            nextId++,
-            'barrier-high',
-            rampLane,
-            firstTrainZ - Math.floor(setLen / 2) * (trainDepth + 0.28),
-            0,
-            undefined,
-            true,
-            true,
-            0,
-            1,
-            TRAIN_TOP_Y + 1.05,
-          ),
-        );
-      }
       longestSetDepth = setLen * (trainDepth + 0.28) + RAMP_DEPTH;
       for (const baitLane of [lanes[1], lanes[2]]) {
         for (let k = 0; k < 4; k++) {
@@ -1162,24 +1146,6 @@ export function generateTrackWave(
         }
       }
 
-      if (!isMoving && carCount >= 3 && addRampToParked && rng() < 0.55) {
-        obstacles.push(
-          createObstacleSpec(
-            nextId++,
-            'barrier-high',
-            lanes[i],
-            leadZ - Math.floor(carCount / 2) * (trainDepth + 0.28),
-            0,
-            undefined,
-            true,
-            true,
-            0,
-            1,
-            TRAIN_TOP_Y + 1.05,
-          ),
-        );
-      }
-
       longestSetDepth = Math.max(
         longestSetDepth,
         carCount * (trainDepth + 0.28) + (addRampToParked ? RAMP_DEPTH : 0),
@@ -1313,25 +1279,6 @@ export function generateTrackWave(
       obstacles.push(spec);
     }
     longestSetDepth = RAMP_DEPTH + carCount * (trainDepth + 0.28);
-
-    // Spawn elevated barrier-high on long train roofs so players roll on roofs!
-    if (carCount >= 3 && rng() < 0.72) {
-      obstacles.push(
-        createObstacleSpec(
-          nextId++,
-          'barrier-high',
-          rampLane,
-          firstTrainZ - Math.floor(carCount / 2) * (trainDepth + 0.28),
-          0,
-          undefined,
-          true,
-          true,
-          0,
-          1,
-          TRAIN_TOP_Y + 1.05,
-        ),
-      );
-    }
 
     for (let c = 0; c < carCount * 3; c++) {
       coins.push({

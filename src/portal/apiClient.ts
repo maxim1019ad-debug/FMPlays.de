@@ -1,5 +1,21 @@
-import type { GameModeId, UpgradeId, UpgradeLevels } from '../data/maps';
-import type { AdventMissionProgress, UserRole } from '../utils/portalLogic';
+import {
+  DEFAULT_UPGRADE_LEVELS,
+  type GameModeId,
+  type UpgradeId,
+  type UpgradeLevels,
+} from '../data/maps';
+import {
+  DEFAULT_ADVENT_PROGRESS,
+  type AdventMissionProgress,
+  type PortalState,
+  type UserRole,
+} from '../utils/portalLogic';
+import {
+  DEFAULT_ADMIN_RUNTIME_CONFIG,
+  normalizeAdminRuntimeConfig,
+  type AdminCommandAction,
+  type AdminRuntimeConfig,
+} from '../utils/adminRuntimeConfig';
 
 export interface ServerAccountProfile {
   id: string;
@@ -87,6 +103,182 @@ export interface AdminOverviewResponse {
 
 // Keep auth token strictly in JS memory (never localStorage) for security
 let inMemoryToken: string | null = null;
+const LOCAL_ACCOUNTS_KEY = 'fmplays-local-accounts-v1';
+const LOCAL_SESSION_KEY = 'fmplays-local-session-v1';
+const LOCAL_ADMIN_CONFIG_KEY = 'fmplays-admin-runtime-config-v1';
+
+interface LocalAccountRecord {
+  salt: string;
+  passwordHash: string;
+  account: ServerAccountProfile;
+}
+
+class ApiUnavailableError extends Error {}
+
+function isApiUnavailable(error: unknown): error is ApiUnavailableError {
+  return error instanceof ApiUnavailableError;
+}
+
+function readLocalAccounts(): Record<string, LocalAccountRecord> {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_ACCOUNTS_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed as Record<string, LocalAccountRecord>
+      : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveLocalAccounts(accounts: Record<string, LocalAccountRecord>): void {
+  try {
+    window.localStorage.setItem(LOCAL_ACCOUNTS_KEY, JSON.stringify(accounts));
+  } catch {
+    throw new Error('Lokales Konto konnte nicht gespeichert werden. Prüfe den verfügbaren Browser-Speicher.');
+  }
+}
+
+function isLocalAccountId(id: string): boolean {
+  return id.startsWith('local_');
+}
+
+function sanitizeLocalAccount(account: ServerAccountProfile, id: string): ServerAccountProfile {
+  return {
+    ...account,
+    id,
+    role: account.role === 'streamer' ? 'streamer' : 'player',
+  };
+}
+
+function randomHex(byteCount: number): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(byteCount));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+async function hashLocalPassword(password: string, saltHex: string): Promise<string> {
+  const salt = Uint8Array.from(saltHex.match(/.{2}/g) ?? [], (byte) => Number.parseInt(byte, 16));
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt, iterations: 210_000, hash: 'SHA-256' },
+    key,
+    256,
+  );
+  return Array.from(new Uint8Array(bits), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function createLocalAccount(username: string, role: UserRole): ServerAccountProfile {
+  const now = Date.now();
+  return {
+    id: `local_${randomHex(12)}`,
+    username: username.trim().replace(/\s+/g, ' ').slice(0, 18),
+    friendId: `FM-${Math.floor(1000 + Math.random() * 8999)}`,
+    role,
+    banned: false,
+    createdAt: now,
+    lastSeenAt: now,
+    currentMode: 'Portal',
+    currentRoomCode: null,
+    coins: 400,
+    fmCoins: 0,
+    keys: 3,
+    hoverboards: 4,
+    rankPoints: 0,
+    runsPlayed: 0,
+    bestScore: 0,
+    bestNoCoinTimeSec: 0,
+    bestNoCoinDistance: 0,
+    totalDistance: 0,
+    activeSkinId: 'old-school',
+    ownedSkinIds: ['old-school'],
+    activeBoardId: 'standard-board',
+    ownedBoardIds: ['standard-board'],
+    upgradeLevels: { ...DEFAULT_UPGRADE_LEVELS },
+    badges: [],
+    redeemedCodes: [],
+    adventClaimedDays: [],
+    adventProgress: { ...DEFAULT_ADVENT_PROGRESS },
+    christmasGiftClaimed: false,
+    friends: [],
+    signatureValid: true,
+  };
+}
+
+function setLocalSession(id: string | null): void {
+  try {
+    if (id) window.localStorage.setItem(LOCAL_SESSION_KEY, id);
+    else window.localStorage.removeItem(LOCAL_SESSION_KEY);
+  } catch {
+    // The local account itself remains usable for this page session.
+  }
+}
+
+export function getOfflineSessionAccount(): ServerAccountProfile | null {
+  try {
+    const id = window.localStorage.getItem(LOCAL_SESSION_KEY);
+    if (!id || !isLocalAccountId(id)) return null;
+    const account = readLocalAccounts()[id]?.account;
+    return account ? sanitizeLocalAccount(account, id) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function isOfflineAccount(id: string): boolean {
+  return isLocalAccountId(id);
+}
+
+export function getStoredAdminRuntimeConfig(): AdminRuntimeConfig {
+  try {
+    const raw = window.localStorage.getItem(LOCAL_ADMIN_CONFIG_KEY);
+    return raw ? normalizeAdminRuntimeConfig(JSON.parse(raw)) : { ...DEFAULT_ADMIN_RUNTIME_CONFIG };
+  } catch {
+    return { ...DEFAULT_ADMIN_RUNTIME_CONFIG };
+  }
+}
+
+export function storeAdminRuntimeConfig(config: AdminRuntimeConfig): void {
+  try {
+    window.localStorage.setItem(LOCAL_ADMIN_CONFIG_KEY, JSON.stringify(config));
+  } catch {
+    throw new Error('Admin-Konfiguration konnte nicht im Browser gespeichert werden.');
+  }
+}
+
+export function syncOfflineAccountFromPortalState(id: string, state: PortalState): void {
+  if (!isLocalAccountId(id)) return;
+  const accounts = readLocalAccounts();
+  const record = accounts[id];
+  if (!record) return;
+  record.account = {
+    ...record.account,
+    coins: state.coins,
+    fmCoins: state.fmCoins,
+    keys: state.keys,
+    hoverboards: state.hoverboards,
+    rankPoints: state.rankPoints,
+    runsPlayed: state.totalRuns,
+    bestScore: state.bestScore,
+    bestNoCoinTimeSec: state.bestNoCoinTimeSec,
+    bestNoCoinDistance: state.bestNoCoinDistance,
+    totalDistance: state.totalDistance,
+    activeSkinId: state.activeSkinId,
+    ownedSkinIds: [...state.ownedSkinIds],
+    activeBoardId: state.activeBoardId,
+    ownedBoardIds: [...state.ownedBoardIds],
+    upgradeLevels: { ...state.upgradeLevels },
+    badges: [...state.badges],
+    redeemedCodes: [...state.redeemedCodes],
+    adventClaimedDays: [...state.adventClaimedDays],
+    adventProgress: { ...state.adventProgress },
+    christmasGiftClaimed: state.christmasGiftClaimed,
+    username: state.playerName,
+    friendId: state.friendId,
+  };
+  accounts[id] = record;
+  saveLocalAccounts(accounts);
+}
 
 export function getAuthToken(): string | null {
   return inMemoryToken;
@@ -102,7 +294,17 @@ async function apiFetch<T>(url: string, init: RequestInit = {}): Promise<T> {
   if (inMemoryToken) {
     headers.set('Authorization', `Bearer ${inMemoryToken}`);
   }
-  const res = await fetch(url, { ...init, headers });
+  let res: Response;
+  try {
+    res = await fetch(url, { ...init, headers });
+  } catch (error) {
+    if (error instanceof TypeError) throw new ApiUnavailableError('API ist nicht erreichbar.');
+    throw error;
+  }
+  const isJson = res.headers.get('content-type')?.includes('application/json') ?? false;
+  if (res.status === 404 || res.status === 405 || !isJson) {
+    throw new ApiUnavailableError('API-Endpunkt ist auf diesem Deployment nicht verfügbar.');
+  }
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok) {
     throw new Error(data.error || `Serverfehler (${res.status})`);
@@ -114,7 +316,12 @@ export async function fetchBootstrapStatus(): Promise<{
   hasAdmin: boolean;
   serverSetupCodeConfigured: boolean;
 }> {
-  return apiFetch('/api/auth/bootstrap-status');
+  try {
+    return await apiFetch('/api/auth/bootstrap-status');
+  } catch (error) {
+    if (isApiUnavailable(error)) return { hasAdmin: true, serverSetupCodeConfigured: false };
+    throw error;
+  }
 }
 
 export async function registerAccount(
@@ -123,30 +330,65 @@ export async function registerAccount(
   role: UserRole = 'player',
   setupCode?: string,
 ): Promise<{ token: string; account: ServerAccountProfile; hasAdmin: boolean }> {
-  const res = await apiFetch<{ token: string; account: ServerAccountProfile; hasAdmin: boolean }>(
-    '/api/auth/register',
-    {
-      method: 'POST',
-      body: JSON.stringify({ username, password, role, setupCode }),
-    },
-  );
-  inMemoryToken = res.token;
-  return res;
+  try {
+    const res = await apiFetch<{ token: string; account: ServerAccountProfile; hasAdmin: boolean }>(
+      '/api/auth/register',
+      {
+        method: 'POST',
+        body: JSON.stringify({ username, password, role, setupCode }),
+      },
+    );
+    inMemoryToken = res.token;
+    setLocalSession(null);
+    return res;
+  } catch (error) {
+    if (!isApiUnavailable(error)) throw error;
+    if (role === 'admin') {
+      throw new Error('Admin-Konten können aus Sicherheitsgründen nur über den Server-Setup-Code erstellt werden.');
+    }
+    const cleanName = username.trim().replace(/\s+/g, ' ').slice(0, 18);
+    if (cleanName.length < 3) throw new Error('Benutzername muss mindestens 3 Zeichen haben.');
+    if (password.length < 6) throw new Error('Passwort muss mindestens 6 Zeichen lang sein.');
+    const accounts = readLocalAccounts();
+    if (Object.values(accounts).some((entry) => entry.account.username.toLowerCase() === cleanName.toLowerCase())) {
+      throw new Error('Dieser Benutzername ist bereits vergeben.');
+    }
+    const account = createLocalAccount(cleanName, role);
+    const salt = randomHex(16);
+    accounts[account.id] = { salt, passwordHash: await hashLocalPassword(password, salt), account };
+    saveLocalAccounts(accounts);
+    setLocalSession(account.id);
+    return { token: '', account, hasAdmin: false };
+  }
 }
 
 export async function loginAccount(
   username: string,
   password: string,
 ): Promise<{ token: string; account: ServerAccountProfile; hasAdmin: boolean }> {
-  const res = await apiFetch<{ token: string; account: ServerAccountProfile; hasAdmin: boolean }>(
-    '/api/auth/login',
-    {
-      method: 'POST',
-      body: JSON.stringify({ username, password }),
-    },
-  );
-  inMemoryToken = res.token;
-  return res;
+  try {
+    const res = await apiFetch<{ token: string; account: ServerAccountProfile; hasAdmin: boolean }>(
+      '/api/auth/login',
+      {
+        method: 'POST',
+        body: JSON.stringify({ username, password }),
+      },
+    );
+    inMemoryToken = res.token;
+    setLocalSession(null);
+    return res;
+  } catch (error) {
+    if (!isApiUnavailable(error)) throw error;
+    const match = Object.entries(readLocalAccounts()).find(
+      ([, entry]) => entry.account.username.toLowerCase() === username.trim().toLowerCase(),
+    );
+    if (!match || await hashLocalPassword(password, match[1].salt) !== match[1].passwordHash) {
+      throw new Error('Ungültiger Benutzername oder falsches Passwort.');
+    }
+    const [id, record] = match;
+    setLocalSession(id);
+    return { token: '', account: sanitizeLocalAccount(record.account, id), hasAdmin: false };
+  }
 }
 
 export async function logoutAccount(): Promise<void> {
@@ -156,13 +398,21 @@ export async function logoutAccount(): Promise<void> {
     // ignore
   }
   inMemoryToken = null;
+  setLocalSession(null);
 }
 
 export async function fetchCurrentAccount(): Promise<{
   account: ServerAccountProfile;
   hasAdmin: boolean;
 }> {
-  return apiFetch('/api/auth/me');
+  try {
+    return await apiFetch('/api/auth/me');
+  } catch (error) {
+    if (!isApiUnavailable(error)) throw error;
+    const account = getOfflineSessionAccount();
+    if (!account) throw error;
+    return { account, hasAdmin: false };
+  }
 }
 
 export async function claimAdminRole(setupCode?: string): Promise<{ account: ServerAccountProfile }> {
@@ -312,4 +562,44 @@ export async function adminKickPlayer(
     method: 'POST',
     body: JSON.stringify({ roomCode, playerId }),
   });
+}
+
+export async function requestAiAutopilotReview(diagnostics: {
+  fps: number;
+  errors: Array<{ type: string; message: string; time: number }>;
+}): Promise<{ coder: string; reviewer: string; secondCheck: string }> {
+  return apiFetch('/api/ai-autopilot', {
+    method: 'POST',
+    body: JSON.stringify({ diagnostics }),
+  });
+}
+
+export async function fetchAdminRuntimeConfig(): Promise<AdminRuntimeConfig> {
+  try {
+    const response = await apiFetch<{ config: AdminRuntimeConfig }>('/api/runtime-config');
+    const config = normalizeAdminRuntimeConfig(response.config);
+    storeAdminRuntimeConfig(config);
+    return config;
+  } catch (error) {
+    if (isApiUnavailable(error)) return getStoredAdminRuntimeConfig();
+    throw error;
+  }
+}
+
+export async function executeAdminCommand(command: string): Promise<{
+  summary: string;
+  actions: AdminCommandAction[];
+  config: AdminRuntimeConfig;
+}> {
+  const result = await apiFetch<{
+    summary: string;
+    actions: AdminCommandAction[];
+    config: AdminRuntimeConfig;
+  }>('/api/admin/command', {
+    method: 'POST',
+    body: JSON.stringify({ command }),
+  });
+  const config = normalizeAdminRuntimeConfig(result.config);
+  storeAdminRuntimeConfig(config);
+  return { ...result, config };
 }
