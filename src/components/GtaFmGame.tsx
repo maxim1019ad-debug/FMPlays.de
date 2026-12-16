@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import {
   ArrowLeft,
   Check,
   Compass,
+  Gauge,
   MapPin,
   Radio,
   Volume2,
@@ -19,9 +25,11 @@ import {
   GTA_SPOTS,
   computeGtaCameraPosition,
   createInitialGtaPlayerState,
+  getGtaGraphicsProfile,
   getNearestGtaSpot,
   interactWithGtaSpot,
   loadStoredGtaProgress,
+  resolveGtaQualityTier,
   saveStoredGtaProgress,
   stepGtaPlayer,
   type GtaPlayerState,
@@ -29,6 +37,23 @@ import {
   type GtaSpot,
 } from '../data/gtaFm';
 import { GtaFmAudio } from '../game/gtaFmAudio';
+import {
+  createAsphaltTexture,
+  createAwningTexture,
+  createBillboardTexture,
+  createBlobShadowTexture,
+  createConcreteTexture,
+  createEnvironmentTexture,
+  createFacadeTextures,
+  createLabelTexture,
+  createNeonSignTexture,
+  createPierTexture,
+  createRadialGlowTexture,
+  createSidewalkTexture,
+  createStorefrontTexture,
+  createStreetSignTexture,
+  hexToCss,
+} from '../game/gtaFmSceneTextures';
 import type { GraphicsQuality, PortalSettings as PortalSettingsConfig } from '../utils/portalLogic';
 
 interface GtaFmGameProps {
@@ -61,52 +86,6 @@ const MOVEMENT_KEYS = new Set([
   'Space',
 ]);
 
-function createWindowTexture(baseHex: number, accentHex: number): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const base = new THREE.Color(baseHex);
-    ctx.fillStyle = `#${base.getHexString()}`;
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    // subtle facade bands
-    ctx.fillStyle = 'rgba(0,0,0,0.18)';
-    for (let y = 0; y < canvas.height; y += 32) {
-      ctx.fillRect(0, y, canvas.width, 4);
-    }
-
-    const accent = new THREE.Color(accentHex);
-    const cols = 4;
-    const rows = 8;
-    const cellW = canvas.width / cols;
-    const cellH = canvas.height / rows;
-    for (let row = 0; row < rows; row++) {
-      for (let col = 0; col < cols; col++) {
-        const lit = Math.random() > 0.42;
-        if (lit) {
-          const warm = Math.random() > 0.5 ? accent : new THREE.Color(0xffe2a8);
-          ctx.fillStyle = `#${warm.getHexString()}`;
-          ctx.globalAlpha = 0.75 + Math.random() * 0.25;
-        } else {
-          ctx.fillStyle = '#0b1220';
-          ctx.globalAlpha = 0.85;
-        }
-        const x = col * cellW + 4;
-        const y = row * cellH + 7;
-        ctx.fillRect(x, y, cellW - 8, cellH - 14);
-      }
-    }
-    ctx.globalAlpha = 1;
-  }
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.wrapS = THREE.RepeatWrapping;
-  texture.wrapT = THREE.RepeatWrapping;
-  texture.colorSpace = THREE.SRGBColorSpace;
-  return texture;
-}
-
 function addBox(
   parent: THREE.Object3D,
   w: number,
@@ -116,11 +95,487 @@ function addBox(
   x: number,
   y: number,
   z: number,
+  cast = false,
+  receive = false,
 ): THREE.Mesh {
   const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
   mesh.position.set(x, y, z);
+  mesh.castShadow = cast;
+  mesh.receiveShadow = receive;
   parent.add(mesh);
   return mesh;
+}
+
+function addRoundedBox(
+  parent: THREE.Object3D,
+  w: number,
+  h: number,
+  d: number,
+  radius: number,
+  material: THREE.Material,
+  x: number,
+  y: number,
+  z: number,
+  cast = false,
+  receive = false,
+): THREE.Mesh {
+  const mesh = new THREE.Mesh(new RoundedBoxGeometry(w, h, d, 3, radius), material);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = cast;
+  mesh.receiveShadow = receive;
+  parent.add(mesh);
+  return mesh;
+}
+
+function buildPlayerModel(shadows: boolean) {
+  const group = new THREE.Group();
+  const hoodieMat = new THREE.MeshStandardMaterial({
+    color: 0x2563eb,
+    roughness: 0.55,
+    metalness: 0.08,
+    emissive: 0x0a2a66,
+    emissiveIntensity: 0.35,
+  });
+  const hoodieDark = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, roughness: 0.65 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x151c2c, roughness: 0.8 });
+  const skinMat = new THREE.MeshStandardMaterial({ color: 0xf2c18b, roughness: 0.65 });
+  const shoeMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 });
+  const soleMat = new THREE.MeshStandardMaterial({ color: 0x0b1220, roughness: 0.7 });
+  const neonMat = new THREE.MeshStandardMaterial({
+    color: 0x38bdf8,
+    emissive: 0x38bdf8,
+    emissiveIntensity: 1.8,
+    roughness: 0.25,
+  });
+  const backpackMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 });
+
+  // Torso (hoodie)
+  const torso = addRoundedBox(group, 0.64, 0.78, 0.4, 0.16, hoodieMat, 0, 1.2, 0, shadows);
+  addBox(group, 0.66, 0.09, 0.42, neonMat, 0, 1.32, 0, false);
+  addRoundedBox(group, 0.4, 0.26, 0.06, 0.05, hoodieDark, 0, 1.02, 0.205);
+  // Hood collar
+  const hood = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.075, 8, 18), hoodieDark);
+  hood.rotation.x = Math.PI / 2;
+  hood.position.set(0, 1.6, -0.04);
+  group.add(hood);
+  // Backpack with LED strip
+  addRoundedBox(group, 0.44, 0.54, 0.24, 0.08, backpackMat, 0, 1.22, -0.34, shadows);
+  addBox(group, 0.32, 0.05, 0.03, neonMat, 0, 1.28, -0.47, false);
+
+  // Head
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 1.82, 0);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 20, 16), skinMat);
+  head.castShadow = shadows;
+  headGroup.add(head);
+  // Beanie cap
+  const cap = new THREE.Mesh(
+    new THREE.SphereGeometry(0.255, 20, 12, 0, Math.PI * 2, 0, Math.PI * 0.52),
+    new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.7 }),
+  );
+  cap.position.y = 0.045;
+  headGroup.add(cap);
+  const capBand = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.255, 0.26, 0.09, 20),
+    new THREE.MeshStandardMaterial({ color: 0xbe123c, roughness: 0.6 }),
+  );
+  capBand.position.y = 0.07;
+  headGroup.add(capBand);
+  // Neon visor
+  addRoundedBox(headGroup, 0.34, 0.09, 0.06, 0.025, neonMat, 0, 0.03, 0.215);
+  // Headphones
+  const cupMat = new THREE.MeshStandardMaterial({
+    color: 0x0f172a,
+    roughness: 0.4,
+    metalness: 0.5,
+    emissive: 0x22d3ee,
+    emissiveIntensity: 0.8,
+  });
+  for (const side of [-1, 1]) {
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.09, 0.08, 14), cupMat);
+    cup.rotation.z = Math.PI / 2;
+    cup.position.set(side * 0.255, 0.02, 0);
+    headGroup.add(cup);
+  }
+  group.add(headGroup);
+
+  // Legs (pivot at hips)
+  const makeLeg = (side: number) => {
+    const hip = new THREE.Group();
+    hip.position.set(side * 0.16, 0.9, 0);
+    const leg = new THREE.Mesh(new THREE.CapsuleGeometry(0.12, 0.5, 5, 10), pantsMat);
+    leg.position.y = -0.32;
+    leg.castShadow = shadows;
+    hip.add(leg);
+    addRoundedBox(hip, 0.2, 0.14, 0.36, 0.055, shoeMat, 0, -0.64, 0.07, shadows);
+    addBox(hip, 0.21, 0.045, 0.38, soleMat, 0, -0.71, 0.07);
+    group.add(hip);
+    return hip;
+  };
+  const legLeft = makeLeg(-1);
+  const legRight = makeLeg(1);
+
+  // Arms (pivot at shoulders)
+  const makeArm = (side: number) => {
+    const shoulder = new THREE.Group();
+    shoulder.position.set(side * 0.42, 1.47, 0);
+    const arm = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.44, 5, 10), hoodieMat);
+    arm.position.y = -0.26;
+    arm.castShadow = shadows;
+    shoulder.add(arm);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 10), skinMat);
+    hand.position.y = -0.54;
+    shoulder.add(hand);
+    shoulder.rotation.z = side * 0.1;
+    group.add(shoulder);
+    return shoulder;
+  };
+  const armLeft = makeArm(-1);
+  const armRight = makeArm(1);
+
+  return { group, torso, headGroup, legLeft, legRight, armLeft, armRight };
+}
+
+function buildCar(colorHex: number, shadows: boolean, glowPlaneMat?: THREE.Material) {
+  const group = new THREE.Group();
+  const paint = new THREE.MeshStandardMaterial({
+    color: colorHex,
+    roughness: 0.24,
+    metalness: 0.72,
+    envMapIntensity: 1.4,
+  });
+  const darkTrim = new THREE.MeshStandardMaterial({ color: 0x0a0f1b, roughness: 0.7, metalness: 0.3 });
+  const glassMat = new THREE.MeshStandardMaterial({
+    color: 0x0b1626,
+    roughness: 0.06,
+    metalness: 0.92,
+    envMapIntensity: 1.8,
+  });
+  const tireMat = new THREE.MeshStandardMaterial({ color: 0x090c13, roughness: 0.92 });
+  const rimMat = new THREE.MeshStandardMaterial({
+    color: 0xb8c2d6,
+    roughness: 0.22,
+    metalness: 0.92,
+  });
+  const headMat = new THREE.MeshStandardMaterial({
+    color: 0xfff4cf,
+    emissive: 0xfff0bd,
+    emissiveIntensity: 2.4,
+    toneMapped: false,
+  });
+  const tailMat = new THREE.MeshStandardMaterial({
+    color: 0xff4d5e,
+    emissive: 0xff2440,
+    emissiveIntensity: 2,
+    toneMapped: false,
+  });
+
+  addRoundedBox(group, 1.94, 0.5, 4.05, 0.17, paint, 0, 0.72, 0, shadows);
+  addRoundedBox(group, 1.7, 0.5, 2.0, 0.16, glassMat, 0, 1.15, -0.14, shadows);
+  addRoundedBox(group, 1.56, 0.09, 1.66, 0.04, paint, 0, 1.43, -0.16, shadows);
+  addRoundedBox(group, 1.9, 0.2, 0.2, 0.06, darkTrim, 0, 0.5, 2.0);
+  addRoundedBox(group, 1.9, 0.2, 0.2, 0.06, darkTrim, 0, 0.5, -2.0);
+  // side skirts
+  addBox(group, 0.08, 0.16, 2.6, darkTrim, -0.97, 0.46, 0);
+  addBox(group, 0.08, 0.16, 2.6, darkTrim, 0.97, 0.46, 0);
+  // mirrors
+  addBox(group, 0.16, 0.08, 0.12, paint, -1.02, 1.06, 0.62);
+  addBox(group, 0.16, 0.08, 0.12, paint, 1.02, 1.06, 0.62);
+
+  const wheelGeo = new THREE.CylinderGeometry(0.35, 0.35, 0.28, 18);
+  const rimGeo = new THREE.CylinderGeometry(0.2, 0.2, 0.3, 12);
+  for (const [wx, wz] of [
+    [-0.92, 1.3],
+    [0.92, 1.3],
+    [-0.92, -1.3],
+    [0.92, -1.3],
+  ]) {
+    const tire = new THREE.Mesh(wheelGeo, tireMat);
+    tire.rotation.z = Math.PI / 2;
+    tire.position.set(wx, 0.36, wz);
+    tire.castShadow = shadows;
+    group.add(tire);
+    const rim = new THREE.Mesh(rimGeo, rimMat);
+    rim.rotation.z = Math.PI / 2;
+    rim.position.set(wx, 0.36, wz);
+    group.add(rim);
+  }
+
+  addRoundedBox(group, 0.42, 0.14, 0.07, 0.03, headMat, -0.6, 0.76, 2.03);
+  addRoundedBox(group, 0.42, 0.14, 0.07, 0.03, headMat, 0.6, 0.76, 2.03);
+  addRoundedBox(group, 0.46, 0.12, 0.07, 0.03, tailMat, -0.58, 0.78, -2.03);
+  addRoundedBox(group, 0.46, 0.12, 0.07, 0.03, tailMat, 0.58, 0.78, -2.03);
+  // license plate
+  addBox(
+    group,
+    0.5,
+    0.14,
+    0.03,
+    new THREE.MeshBasicMaterial({ color: 0xdfe7f5, toneMapped: false }),
+    0,
+    0.62,
+    -2.09,
+  );
+
+  if (glowPlaneMat) {
+    const beam = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 4.6), glowPlaneMat);
+    beam.rotation.x = -Math.PI / 2;
+    beam.position.set(0, 0.06, 3.7);
+    group.add(beam);
+    const under = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.2, 5.2),
+      new THREE.MeshBasicMaterial({
+        map: (glowPlaneMat as THREE.MeshBasicMaterial).map,
+        color: colorHex,
+        transparent: true,
+        opacity: 0.35,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        toneMapped: false,
+      }),
+    );
+    under.rotation.x = -Math.PI / 2;
+    under.position.set(0, 0.045, 0);
+    group.add(under);
+  }
+  return group;
+}
+
+function createLightConeMaterial(colorHex: number, strength: number): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    blending: THREE.AdditiveBlending,
+    toneMapped: false,
+    uniforms: {
+      uColor: { value: new THREE.Color(colorHex) },
+      uStrength: { value: strength },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      void main() {
+        vUv = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform float uStrength;
+      varying vec2 vUv;
+      void main() {
+        float alpha = pow(clamp(vUv.y, 0.0, 1.0), 1.9) * uStrength;
+        gl_FragColor = vec4(uColor, alpha);
+      }
+    `,
+  });
+}
+
+function buildLamp(
+  rotationY: number,
+  shadows: boolean,
+  lightCones: boolean,
+  coneMat: THREE.ShaderMaterial,
+) {
+  const group = new THREE.Group();
+  const metal = new THREE.MeshStandardMaterial({ color: 0x1f293d, roughness: 0.45, metalness: 0.75 });
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 0.42, 12), metal);
+  base.position.y = 0.21;
+  group.add(base);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.1, 4.6, 10), metal);
+  pole.position.y = 2.5;
+  pole.castShadow = shadows;
+  group.add(pole);
+  addRoundedBox(group, 1.4, 0.08, 0.09, 0.03, metal, 0.62, 4.86, 0);
+  addRoundedBox(group, 0.72, 0.13, 0.32, 0.05, metal, 1.24, 4.8, 0);
+  const panel = addBox(
+    group,
+    0.56,
+    0.04,
+    0.22,
+    new THREE.MeshStandardMaterial({
+      color: 0xffe2ad,
+      emissive: 0xffd28a,
+      emissiveIntensity: 2.6,
+      toneMapped: false,
+    }),
+    1.24,
+    4.72,
+    0,
+  );
+  void panel;
+  if (lightCones) {
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(2.3, 4.8, 18, 1, true), coneMat);
+    cone.position.set(1.24, 2.34, 0);
+    group.add(cone);
+  }
+  group.rotation.y = rotationY;
+  return group;
+}
+
+function buildPalm(shadows: boolean) {
+  const group = new THREE.Group();
+  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5b3a22, roughness: 0.95 });
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.24, 3.9, 9), trunkMat);
+  trunk.position.y = 1.95;
+  trunk.rotation.z = 0.04;
+  trunk.castShadow = shadows;
+  group.add(trunk);
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x1c8a4b, roughness: 0.72 });
+  const leafDark = new THREE.MeshStandardMaterial({ color: 0x116235, roughness: 0.78 });
+  for (let i = 0; i < 7; i++) {
+    const leaf = new THREE.Mesh(
+      new THREE.SphereGeometry(0.55, 10, 8),
+      i % 2 === 0 ? leafMat : leafDark,
+    );
+    leaf.scale.set(2.4, 0.16, 0.62);
+    const angle = (i / 7) * Math.PI * 2;
+    leaf.position.set(Math.cos(angle) * 0.95, 3.98, Math.sin(angle) * 0.95);
+    leaf.rotation.y = -angle;
+    leaf.rotation.z = 0.32;
+    leaf.castShadow = shadows;
+    group.add(leaf);
+  }
+  const crown = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), leafDark);
+  crown.position.y = 3.92;
+  group.add(crown);
+  return group;
+}
+
+function buildTrafficLight(rotationY: number) {
+  const group = new THREE.Group();
+  const metal = new THREE.MeshStandardMaterial({ color: 0x1b2335, roughness: 0.5, metalness: 0.7 });
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 3.9, 10), metal);
+  pole.position.y = 1.95;
+  group.add(pole);
+  addRoundedBox(group, 1.5, 0.08, 0.08, 0.02, metal, 0.68, 3.75, 0);
+  addRoundedBox(group, 0.36, 1.05, 0.32, 0.08, new THREE.MeshStandardMaterial({ color: 0x0a1120, roughness: 0.7 }), 1.28, 3.15, 0);
+  const lensGeo = new THREE.SphereGeometry(0.1, 12, 10);
+  const red = new THREE.Mesh(
+    lensGeo,
+    new THREE.MeshStandardMaterial({ color: 0x3b0a10, emissive: 0xff2d45, emissiveIntensity: 0.15 }),
+  );
+  red.position.set(1.28, 3.46, 0.17);
+  group.add(red);
+  const amber = new THREE.Mesh(
+    lensGeo,
+    new THREE.MeshStandardMaterial({ color: 0x3b2a08, emissive: 0xffb020, emissiveIntensity: 0.12 }),
+  );
+  amber.position.set(1.28, 3.15, 0.17);
+  group.add(amber);
+  const green = new THREE.Mesh(
+    lensGeo,
+    new THREE.MeshStandardMaterial({
+      color: 0x4ade80,
+      emissive: 0x22ff88,
+      emissiveIntensity: 2.6,
+      toneMapped: false,
+    }),
+  );
+  green.position.set(1.28, 2.84, 0.17);
+  group.add(green);
+  group.rotation.y = rotationY;
+  return group;
+}
+
+function buildBench() {
+  const group = new THREE.Group();
+  const wood = new THREE.MeshStandardMaterial({ color: 0x7a4a2c, roughness: 0.8 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0x1b2335, roughness: 0.45, metalness: 0.75 });
+  addRoundedBox(group, 1.9, 0.1, 0.56, 0.03, wood, 0, 0.52, 0);
+  addRoundedBox(group, 1.9, 0.46, 0.09, 0.03, wood, 0, 0.88, -0.25);
+  for (const x of [-0.76, 0.76]) {
+    addBox(group, 0.1, 0.5, 0.5, metal, x, 0.25, 0);
+    addBox(group, 0.08, 0.6, 0.08, metal, x, 0.72, -0.26);
+  }
+  return group;
+}
+
+function buildHydrant() {
+  const group = new THREE.Group();
+  const red = new THREE.MeshStandardMaterial({ color: 0xd13a3a, roughness: 0.55, metalness: 0.25 });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.18, 0.62, 12), red);
+  body.position.y = 0.31;
+  group.add(body);
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.15, 12, 8), red);
+  cap.position.y = 0.66;
+  group.add(cap);
+  for (const x of [-0.2, 0.2]) {
+    const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.14, 10), red);
+    nozzle.rotation.z = Math.PI / 2;
+    nozzle.position.set(x, 0.45, 0);
+    group.add(nozzle);
+  }
+  return group;
+}
+
+function buildBin() {
+  const group = new THREE.Group();
+  const mat = new THREE.MeshStandardMaterial({ color: 0x24503f, roughness: 0.6, metalness: 0.3 });
+  const body = new THREE.Mesh(new THREE.CylinderGeometry(0.26, 0.22, 0.78, 12), mat);
+  body.position.y = 0.39;
+  group.add(body);
+  const lid = new THREE.Mesh(new THREE.TorusGeometry(0.25, 0.045, 8, 16), mat);
+  lid.rotation.x = Math.PI / 2;
+  lid.position.y = 0.8;
+  group.add(lid);
+  return group;
+}
+
+function buildPlanter() {
+  const group = new THREE.Group();
+  const concrete = new THREE.MeshStandardMaterial({ color: 0x3a4256, roughness: 0.95 });
+  addRoundedBox(group, 1.5, 0.55, 1.5, 0.08, concrete, 0, 0.28, 0);
+  const soil = addBox(group, 1.25, 0.08, 1.25, new THREE.MeshStandardMaterial({ color: 0x1f160f, roughness: 1 }), 0, 0.57, 0);
+  void soil;
+  const bushMat = new THREE.MeshStandardMaterial({ color: 0x1c7a45, roughness: 0.8 });
+  const bushLight = new THREE.MeshStandardMaterial({ color: 0x2aa35d, roughness: 0.75 });
+  const offsets: Array<[number, number, number, number]> = [
+    [0, 0.95, 0, 0.46],
+    [-0.34, 0.82, 0.24, 0.32],
+    [0.32, 0.85, -0.2, 0.34],
+    [0.18, 0.8, 0.32, 0.26],
+    [-0.2, 0.82, -0.3, 0.28],
+  ];
+  offsets.forEach(([x, y, z, r], i) => {
+    const bush = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), i % 2 === 0 ? bushMat : bushLight);
+    bush.position.set(x, y, z);
+    group.add(bush);
+  });
+  // tiny warm fairy lights in the bush
+  const lights = new THREE.MeshStandardMaterial({
+    color: 0xffe2a8,
+    emissive: 0xffc36b,
+    emissiveIntensity: 2.4,
+    toneMapped: false,
+  });
+  for (const [x, y, z] of [
+    [-0.22, 1.06, 0.18],
+    [0.28, 1.02, -0.08],
+    [0.04, 1.12, 0.24],
+  ]) {
+    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), lights);
+    dot.position.set(x, y, z);
+    group.add(dot);
+  }
+  return group;
+}
+
+function buildStreetSign(line1: string, line2: string, texture: THREE.Texture) {
+  const group = new THREE.Group();
+  const metal = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.7 });
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 2.9, 8), metal);
+  pole.position.y = 1.45;
+  group.add(pole);
+  const sign = new THREE.Mesh(
+    new THREE.BoxGeometry(1.45, 0.48, 0.04),
+    new THREE.MeshBasicMaterial({ map: texture, toneMapped: false }),
+  );
+  sign.position.y = 2.7;
+  group.add(sign);
+  void line1;
+  void line2;
+  return group;
 }
 
 export function GtaFmGame({
@@ -133,6 +588,7 @@ export function GtaFmGame({
   onExit,
 }: GtaFmGameProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const minimapRef = useRef<HTMLCanvasElement | null>(null);
   const audioRef = useRef<GtaFmAudio | null>(null);
   const progressRef = useRef<GtaProgress>(loadStoredGtaProgress());
   const stateRef = useRef<GtaPlayerState>(createInitialGtaPlayerState());
@@ -152,6 +608,7 @@ export function GtaFmGame({
 
   dialogueOpenRef.current = dialogue !== null;
   const activeStation = GTA_RADIO_STATIONS[radioStationIndex] ?? GTA_RADIO_STATIONS[0];
+  const qualityTier = resolveGtaQualityTier(graphicsQuality, lowSpecMode);
 
   useEffect(() => {
     const audio = new GtaFmAudio();
@@ -194,6 +651,19 @@ export function GtaFmGame({
     [onUpdatePortalSettings],
   );
 
+  const handleQualityChange = useCallback(
+    (tier: 'low' | 'normal' | 'high') => {
+      if (tier === 'low') {
+        onUpdatePortalSettings({ graphicsQuality: 'low', lowSpecMode: false });
+      } else if (tier === 'normal') {
+        onUpdatePortalSettings({ graphicsQuality: 'medium', lowSpecMode: false });
+      } else {
+        onUpdatePortalSettings({ graphicsQuality: 'high', lowSpecMode: false });
+      }
+    },
+    [onUpdatePortalSettings],
+  );
+
   const handleInteract = useCallback(() => {
     if (dialogueOpenRef.current) {
       setDialogue(null);
@@ -223,379 +693,998 @@ export function GtaFmGame({
     const container = mountRef.current;
     if (!container) return;
 
-    const shadowsEnabled =
-      !lowSpecMode && graphicsQuality !== 'low' && graphicsQuality !== 'medium';
+    const profile = getGtaGraphicsProfile(graphicsQuality, lowSpecMode);
+    const shadows = profile.shadows;
+    const textures: THREE.Texture[] = [];
+    const track = <T extends THREE.Texture>(texture: T): T => {
+      textures.push(texture);
+      return texture;
+    };
+
     const renderer = new THREE.WebGLRenderer({
-      antialias: !lowSpecMode,
+      antialias: profile.antialias,
       powerPreference: 'high-performance',
     });
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, lowSpecMode ? 1 : 1.75));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profile.pixelRatioCap));
     renderer.setSize(container.clientWidth || 1280, container.clientHeight || 720);
-    renderer.shadowMap.enabled = shadowsEnabled;
+    renderer.shadowMap.enabled = shadows;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.12;
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x070b18);
-    scene.fog = new THREE.FogExp2(0x070b18, 0.0115);
+    scene.background = new THREE.Color(0x050814);
+    scene.fog = new THREE.FogExp2(0x121a36, profile.tier === 'low' ? 0.013 : 0.0095);
+
+    const envTexture = track(createEnvironmentTexture());
+    scene.environment = envTexture;
+    if ('environmentIntensity' in scene) {
+      (scene as unknown as { environmentIntensity: number }).environmentIntensity =
+        profile.environmentIntensity;
+    }
 
     const camera = new THREE.PerspectiveCamera(
-      60,
+      58,
       (container.clientWidth || 1280) / (container.clientHeight || 720),
       0.1,
-      400,
+      520,
     );
 
-    const hemi = new THREE.HemisphereLight(0x7aa2ff, 0x1a1024, 1.2);
-    scene.add(hemi);
-    const sun = new THREE.DirectionalLight(0xffb37a, 1.6);
-    sun.position.set(28, 46, 22);
-    if (shadowsEnabled) {
-      sun.castShadow = true;
-      sun.shadow.mapSize.set(1024, 1024);
-      sun.shadow.camera.left = -55;
-      sun.shadow.camera.right = 55;
-      sun.shadow.camera.top = 55;
-      sun.shadow.camera.bottom = -55;
-      sun.shadow.camera.far = 140;
+    // ---------------- Sky dome, stars, moon ----------------
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        uTop: { value: new THREE.Color(0x030612) },
+        uMid: { value: new THREE.Color(0x111a3d) },
+        uHorizon: { value: new THREE.Color(0x7a3560) },
+        uGlow: { value: new THREE.Color(0xff8a5c) },
+      },
+      vertexShader: `
+        varying vec3 vWorldDir;
+        void main() {
+          vec4 world = modelMatrix * vec4(position, 1.0);
+          vWorldDir = normalize(world.xyz);
+          gl_Position = projectionMatrix * viewMatrix * world;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uTop;
+        uniform vec3 uMid;
+        uniform vec3 uHorizon;
+        uniform vec3 uGlow;
+        varying vec3 vWorldDir;
+        void main() {
+          float h = clamp(vWorldDir.y, -0.2, 1.0);
+          vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.24, h));
+          col = mix(col, uTop, smoothstep(0.18, 0.72, h));
+          float sunGlow = pow(max(0.0, dot(normalize(vWorldDir.xz), normalize(vec2(0.35, -1.0)))), 6.0);
+          col += uGlow * sunGlow * smoothstep(0.42, 0.0, h) * 0.55;
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    const sky = new THREE.Mesh(new THREE.SphereGeometry(280, 32, 18), skyMat);
+    sky.frustumCulled = false;
+    scene.add(sky);
+
+    // Stars
+    {
+      const starCount = profile.tier === 'low' ? 140 : 380;
+      const positions = new Float32Array(starCount * 3);
+      let seed = 12345;
+      const rnd = () => {
+        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+        return seed / 0xffffffff;
+      };
+      for (let i = 0; i < starCount; i++) {
+        const theta = rnd() * Math.PI * 2;
+        const phi = Math.acos(0.12 + rnd() * 0.88);
+        const r = 245;
+        positions[i * 3] = Math.sin(phi) * Math.cos(theta) * r;
+        positions[i * 3 + 1] = Math.cos(phi) * r;
+        positions[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * r;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const mat = new THREE.PointsMaterial({
+        color: 0xcfe0ff,
+        size: 1.6,
+        sizeAttenuation: false,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+        fog: false,
+      });
+      scene.add(new THREE.Points(geo, mat));
     }
-    scene.add(sun);
 
-    // Ground + asphalt
-    const ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(140, 140),
-      new THREE.MeshStandardMaterial({ color: 0x0d1424, roughness: 1, metalness: 0 }),
-    );
+    // Moon + glow
+    {
+      const moon = new THREE.Mesh(
+        new THREE.SphereGeometry(7.5, 24, 24),
+        new THREE.MeshBasicMaterial({ color: 0xffedc8, toneMapped: false, fog: false }),
+      );
+      moon.position.set(-78, 74, -150);
+      scene.add(moon);
+      const moonGlow = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: track(createRadialGlowTexture(0xffe2b0, 0.9)),
+          transparent: true,
+          opacity: 0.55,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          toneMapped: false,
+          fog: false,
+        }),
+      );
+      moonGlow.position.copy(moon.position);
+      moonGlow.scale.set(56, 56, 1);
+      scene.add(moonGlow);
+    }
+
+    // ---------------- Lights ----------------
+    const hemi = new THREE.HemisphereLight(0x94b0ff, 0x1c1226, profile.tier === 'low' ? 0.85 : 0.6);
+    scene.add(hemi);
+    const moonLight = new THREE.DirectionalLight(0x9fb8ff, profile.tier === 'low' ? 1.3 : 1.05);
+    moonLight.position.set(-32, 54, -30);
+    if (shadows) {
+      moonLight.castShadow = true;
+      moonLight.shadow.mapSize.set(profile.shadowMapSize, profile.shadowMapSize);
+      moonLight.shadow.camera.left = -52;
+      moonLight.shadow.camera.right = 52;
+      moonLight.shadow.camera.top = 52;
+      moonLight.shadow.camera.bottom = -52;
+      moonLight.shadow.camera.near = 4;
+      moonLight.shadow.camera.far = 150;
+      moonLight.shadow.bias = -0.0006;
+      moonLight.shadow.normalBias = 0.03;
+    }
+    scene.add(moonLight);
+    const warmRim = new THREE.DirectionalLight(0xff8f5c, 0.32);
+    warmRim.position.set(46, 18, 24);
+    scene.add(warmRim);
+
+    // ---------------- Ground, roads, sidewalks ----------------
+    const concreteTex = track(createConcreteTexture());
+    concreteTex.repeat.set(16, 16);
+    const groundMat = new THREE.MeshStandardMaterial({
+      map: concreteTex,
+      color: 0x8fa0c4,
+      roughness: 0.92,
+      metalness: 0.05,
+    });
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(150, 150), groundMat);
     ground.rotation.x = -Math.PI / 2;
-    ground.receiveShadow = shadowsEnabled;
+    ground.receiveShadow = shadows;
     scene.add(ground);
 
-    const roadMat = new THREE.MeshStandardMaterial({ color: 0x1b2334, roughness: 0.92 });
-    const roadH = new THREE.Mesh(new THREE.PlaneGeometry(78, 8), roadMat);
+    const asphaltTex = track(createAsphaltTexture());
+    asphaltTex.repeat.set(11, 1.2);
+    const roadMat = new THREE.MeshStandardMaterial({
+      map: asphaltTex,
+      color: 0xb9c4dc,
+      roughness: 0.38,
+      metalness: 0.45,
+      envMapIntensity: 1.25,
+    });
+    const asphaltTexV = track(createAsphaltTexture());
+    asphaltTexV.repeat.set(1.2, 11);
+    const roadMatV = new THREE.MeshStandardMaterial({
+      map: asphaltTexV,
+      color: 0xb9c4dc,
+      roughness: 0.38,
+      metalness: 0.45,
+      envMapIntensity: 1.25,
+    });
+    const roadH = new THREE.Mesh(new THREE.PlaneGeometry(80, 8.4), roadMat);
     roadH.rotation.x = -Math.PI / 2;
     roadH.position.set(0, 0.02, 0);
-    roadH.receiveShadow = shadowsEnabled;
+    roadH.receiveShadow = shadows;
     scene.add(roadH);
-    const roadV = new THREE.Mesh(new THREE.PlaneGeometry(8, 78), roadMat);
+    const roadV = new THREE.Mesh(new THREE.PlaneGeometry(8.4, 80), roadMatV);
     roadV.rotation.x = -Math.PI / 2;
     roadV.position.set(0, 0.021, 0);
-    roadV.receiveShadow = shadowsEnabled;
+    roadV.receiveShadow = shadows;
     scene.add(roadV);
 
-    // Sidewalks
-    const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x2a3145, roughness: 0.95 });
-    addBox(scene, 78, 0.14, 3, sidewalkMat, 0, 0.07, 5.6);
-    addBox(scene, 78, 0.14, 3, sidewalkMat, 0, 0.07, -5.6);
-    addBox(scene, 3, 0.14, 78, sidewalkMat, 5.6, 0.07, 0);
-    addBox(scene, 3, 0.14, 78, sidewalkMat, -5.6, 0.07, 0);
-
-    // Lane markings
-    const lineMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
-    for (let i = -36; i <= 36; i += 5) {
-      if (Math.abs(i) < 6) continue;
-      addBox(scene, 1.5, 0.02, 0.16, lineMat, i, 0.05, 0);
-      addBox(scene, 0.16, 0.02, 1.5, lineMat, 0, 0.05, i);
+    // Sidewalks with curbs
+    const sidewalkTex = track(createSidewalkTexture());
+    sidewalkTex.repeat.set(14, 1.2);
+    const sidewalkMat = new THREE.MeshStandardMaterial({
+      map: sidewalkTex,
+      color: 0xaeb9d2,
+      roughness: 0.82,
+      metalness: 0.08,
+    });
+    const sidewalkTexV = track(createSidewalkTexture());
+    sidewalkTexV.repeat.set(1.2, 12);
+    const sidewalkMatV = new THREE.MeshStandardMaterial({
+      map: sidewalkTexV,
+      color: 0xaeb9d2,
+      roughness: 0.82,
+      metalness: 0.08,
+    });
+    const curbMat = new THREE.MeshStandardMaterial({
+      color: 0x8a94ab,
+      roughness: 0.7,
+      metalness: 0.15,
+    });
+    const sidewalkDepth = 5.6;
+    const sidewalkOffset = 4.2 + sidewalkDepth / 2;
+    addBox(scene, 80, 0.18, sidewalkDepth, sidewalkMat, 0, 0.09, sidewalkOffset, false, shadows);
+    addBox(scene, 80, 0.18, sidewalkDepth, sidewalkMat, 0, 0.09, -sidewalkOffset, false, shadows);
+    addBox(scene, sidewalkDepth, 0.18, 80 - sidewalkDepth * 2, sidewalkMatV, sidewalkOffset, 0.09, 0, false, shadows);
+    addBox(scene, sidewalkDepth, 0.18, 80 - sidewalkDepth * 2, sidewalkMatV, -sidewalkOffset, 0.09, 0, false, shadows);
+    // Curbs (road edge highlight)
+    const curbLongGeo = new THREE.BoxGeometry(80, 0.22, 0.24);
+    for (const z of [4.18, -4.18]) {
+      const curb = new THREE.Mesh(curbLongGeo, curbMat);
+      curb.position.set(0, 0.11, z);
+      curb.receiveShadow = shadows;
+      scene.add(curb);
     }
-    const stripeMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
-    for (let i = -3; i <= 3; i += 1) {
-      if (Math.abs(i) < 0.6) continue;
-      addBox(scene, 0.5, 0.02, 1.4, stripeMat, i * 1.15, 0.05, 4.8);
-      addBox(scene, 0.5, 0.02, 1.4, stripeMat, i * 1.15, 0.05, -4.8);
-      addBox(scene, 1.4, 0.02, 0.5, stripeMat, 4.8, 0.05, i * 1.15);
-      addBox(scene, 1.4, 0.02, 0.5, stripeMat, -4.8, 0.05, i * 1.15);
+    const curbLongGeoV = new THREE.BoxGeometry(0.24, 0.22, 80);
+    for (const x of [4.18, -4.18]) {
+      const curb = new THREE.Mesh(curbLongGeoV, curbMat);
+      curb.position.set(x, 0.11, 0);
+      curb.receiveShadow = shadows;
+      scene.add(curb);
     }
 
-    // Harbor water in the north
-    const water = new THREE.Mesh(
-      new THREE.PlaneGeometry(150, 30),
-      new THREE.MeshStandardMaterial({
-        color: 0x0a2a45,
-        roughness: 0.25,
-        metalness: 0.7,
-        emissive: 0x052138,
-        emissiveIntensity: 0.6,
-      }),
-    );
+    // Road markings
+    const yellowMat = new THREE.MeshBasicMaterial({ color: 0xf2c14e, toneMapped: false });
+    const whiteMat = new THREE.MeshBasicMaterial({ color: 0xe8eef8, toneMapped: false });
+    const markY = 0.05;
+    for (let i = -38; i <= 38; i += 2.4) {
+      if (Math.abs(i) < 5.6) continue;
+      addBox(scene, 1.3, 0.02, 0.12, yellowMat, i, markY, 0.16);
+      addBox(scene, 1.3, 0.02, 0.12, yellowMat, i, markY, -0.16);
+      addBox(scene, 0.12, 0.02, 1.3, yellowMat, 0.16, markY, i);
+      addBox(scene, 0.12, 0.02, 1.3, yellowMat, -0.16, markY, i);
+    }
+    // Outer lane dashes
+    for (let i = -38; i <= 38; i += 3.6) {
+      if (Math.abs(i) < 6.5) continue;
+      addBox(scene, 1.5, 0.02, 0.1, whiteMat, i, markY, 2.1);
+      addBox(scene, 1.5, 0.02, 0.1, whiteMat, i, markY, -2.1);
+      addBox(scene, 0.1, 0.02, 1.5, whiteMat, 2.1, markY, i);
+      addBox(scene, 0.1, 0.02, 1.5, whiteMat, -2.1, markY, i);
+    }
+    // Crosswalks on all four intersection approaches
+    for (let i = -3; i <= 3; i++) {
+      if (Math.abs(i) < 0.5) continue;
+      addBox(scene, 0.55, 0.02, 1.6, whiteMat, i * 1.08, markY, 5.05);
+      addBox(scene, 0.55, 0.02, 1.6, whiteMat, i * 1.08, markY, -5.05);
+      addBox(scene, 1.6, 0.02, 0.55, whiteMat, 5.05, markY, i * 1.08);
+      addBox(scene, 1.6, 0.02, 0.55, whiteMat, -5.05, markY, i * 1.08);
+    }
+    // Stop lines
+    addBox(scene, 7.5, 0.02, 0.22, whiteMat, 0, markY, 6.2);
+    addBox(scene, 7.5, 0.02, 0.22, whiteMat, 0, markY, -6.2);
+    addBox(scene, 0.22, 0.02, 7.5, whiteMat, 6.2, markY, 0);
+    addBox(scene, 0.22, 0.02, 7.5, whiteMat, -6.2, markY, 0);
+    // Manhole covers
+    const manholeMat = new THREE.MeshStandardMaterial({
+      color: 0x1a2233,
+      roughness: 0.5,
+      metalness: 0.75,
+    });
+    for (const [mx, mz] of [
+      [-11, 1.6],
+      [14, -1.8],
+      [1.7, 18],
+      [-1.8, -15],
+    ]) {
+      const cover = new THREE.Mesh(new THREE.CylinderGeometry(0.44, 0.44, 0.03, 18), manholeMat);
+      cover.position.set(mx, 0.045, mz);
+      scene.add(cover);
+    }
+
+    // Wet puddles reflecting the neon environment
+    if (profile.extraDetails) {
+      const puddleMat = new THREE.MeshStandardMaterial({
+        color: 0x0b1730,
+        roughness: 0.04,
+        metalness: 0.95,
+        transparent: true,
+        opacity: 0.62,
+        envMapIntensity: 1.6,
+      });
+      const puddlePositions: Array<[number, number, number, number]> = [
+        [-8, 2.6, 2.8, 1.3],
+        [11, -3.1, 3.4, 1.5],
+        [2.9, 13, 1.4, 2.8],
+        [-2.8, -19, 1.3, 3.1],
+        [20, 2.9, 2.2, 1.0],
+        [-19, -2.5, 2.4, 1.1],
+        [0.9, -32, 2.6, 1.2],
+      ];
+      for (const [px, pz, sx, sz] of puddlePositions) {
+        const puddle = new THREE.Mesh(new THREE.CircleGeometry(1, 24), puddleMat);
+        puddle.rotation.x = -Math.PI / 2;
+        puddle.scale.set(sx, sz, 1);
+        puddle.position.set(px, 0.048, pz);
+        scene.add(puddle);
+      }
+    }
+
+    // ---------------- Waterfront (pier, water, clock tower) ----------------
+    const waterMat = new THREE.MeshStandardMaterial({
+      color: 0x071c35,
+      roughness: 0.12,
+      metalness: 0.85,
+      emissive: 0x0a2a4a,
+      emissiveIntensity: 0.35,
+      envMapIntensity: 1.5,
+    });
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(240, 60), waterMat);
     water.rotation.x = -Math.PI / 2;
-    water.position.set(0, 0.01, -55);
+    water.position.set(0, 0.015, -70);
     scene.add(water);
 
-    // Buildings with procedural lit-window facades
-    const windowTextureCache = new Map<string, THREE.CanvasTexture>();
-    for (const b of GTA_BUILDINGS) {
-      const key = `${b.colorHex}-${b.accentHex}`;
-      let texture = windowTextureCache.get(key);
-      if (!texture) {
-        texture = createWindowTexture(b.colorHex, b.accentHex);
-        windowTextureCache.set(key, texture);
-      }
-      texture.repeat.set(Math.max(1, Math.round(b.width / 7)), Math.max(1, Math.round(b.height / 5)));
-      const material = new THREE.MeshStandardMaterial({
-        map: texture,
-        color: 0xffffff,
-        roughness: 0.85,
-        metalness: 0.1,
-        emissive: 0xffffff,
-        emissiveMap: texture,
-        emissiveIntensity: 0.4,
-      });
-      const mesh = addBox(scene, b.width, b.height, b.depth, material, b.x, b.height / 2 + 0.1, b.z);
-      mesh.castShadow = shadowsEnabled;
-      mesh.receiveShadow = shadowsEnabled;
-
-      const accentMat = new THREE.MeshStandardMaterial({
-        color: b.accentHex,
-        emissive: b.accentHex,
-        emissiveIntensity: 1.1,
-        roughness: 0.4,
-      });
-      addBox(scene, b.width + 0.5, 0.32, b.depth + 0.5, accentMat, b.x, b.height + 0.25, b.z);
-      // Rooftop unit for silhouette variety
-      addBox(
-        scene,
-        b.width * 0.28,
-        1.2,
-        b.depth * 0.28,
-        new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.9 }),
-        b.x - b.width * 0.2,
-        b.height + 1.0,
-        b.z + b.depth * 0.15,
-      );
+    // Quay wall along the water edge
+    const quayMat = new THREE.MeshStandardMaterial({ color: 0x252d42, roughness: 0.85 });
+    addBox(scene, 80, 1.2, 0.7, quayMat, 0, 0.4, -40.2);
+    // Railing along the quay
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x3a465e, roughness: 0.4, metalness: 0.8 });
+    for (let x = -36; x <= 36; x += 3) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.05, 8), railMat);
+      post.position.set(x, 1.0, -40.2);
+      scene.add(post);
     }
+    addBox(scene, 74, 0.07, 0.07, railMat, 0, 1.5, -40.2);
+    addBox(scene, 74, 0.05, 0.05, railMat, 0, 1.05, -40.2);
 
-    // Props
-    for (const prop of GTA_PROPS) {
-      if (prop.kind === 'lamp') {
-        const group = new THREE.Group();
-        const pole = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.07, 0.09, 4.2, 8),
-          new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.5, metalness: 0.6 }),
-        );
-        pole.position.y = 2.1;
-        group.add(pole);
-        const bulb = new THREE.Mesh(
-          new THREE.SphereGeometry(0.22, 12, 12),
+    // Wooden pier extending into the bay
+    const pierTex = track(createPierTexture());
+    pierTex.repeat.set(3, 5);
+    const pierMat = new THREE.MeshStandardMaterial({
+      map: pierTex,
+      color: 0xb08a6a,
+      roughness: 0.85,
+    });
+    addBox(scene, 9, 0.22, 15, pierMat, 0, 0.42, -47.5, false, shadows);
+    for (const x of [-4.4, 4.4]) {
+      for (let z = -41; z >= -54; z -= 3.2) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 1.25, 8), railMat);
+        post.position.set(x, 0.98, z);
+        scene.add(post);
+        const lamp = new THREE.Mesh(
+          new THREE.SphereGeometry(0.11, 10, 8),
           new THREE.MeshStandardMaterial({
-            color: 0xffd28a,
-            emissive: 0xffb347,
-            emissiveIntensity: 1.6,
+            color: 0xffe2b0,
+            emissive: 0xffc070,
+            emissiveIntensity: 2.8,
+            toneMapped: false,
           }),
         );
-        bulb.position.y = 4.25;
-        group.add(bulb);
-        group.position.set(prop.x, 0.14, prop.z);
-        scene.add(group);
-      } else if (prop.kind === 'palm') {
-        const group = new THREE.Group();
-        const trunk = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.14, 0.22, 3.6, 8),
-          new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.9 }),
+        lamp.position.set(x, 1.67, z);
+        scene.add(lamp);
+      }
+    }
+    // Moored boat
+    {
+      const boat = new THREE.Group();
+      const hullMat = new THREE.MeshStandardMaterial({ color: 0xe5e9f2, roughness: 0.4, metalness: 0.2 });
+      addRoundedBox(boat, 2.6, 0.8, 6.4, 0.3, hullMat, 0, 0.35, 0, shadows);
+      addRoundedBox(boat, 1.9, 0.9, 2.4, 0.2, hullMat, 0, 1.05, -0.8, shadows);
+      addBox(boat, 1.7, 0.45, 0.08, new THREE.MeshStandardMaterial({ color: 0x0b1626, roughness: 0.1, metalness: 0.8 }), 0, 1.15, 0.42);
+      const bowLight = new THREE.Mesh(
+        new THREE.SphereGeometry(0.1, 8, 8),
+        new THREE.MeshStandardMaterial({ color: 0x67e8f9, emissive: 0x22d3ee, emissiveIntensity: 2.5, toneMapped: false }),
+      );
+      bowLight.position.set(0, 0.95, 3.0);
+      boat.add(bowLight);
+      const stripeMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.4, metalness: 0.4 });
+      addBox(boat, 2.64, 0.16, 6.3, stripeMat, 0, 0.48, 0);
+      boat.position.set(9.5, 0.05, -46);
+      boat.rotation.y = 0.25;
+      scene.add(boat);
+    }
+
+    // Clock tower across the bay for depth
+    {
+      const towerGroup = new THREE.Group();
+      const stone = new THREE.MeshStandardMaterial({ color: 0x1a2338, roughness: 0.85 });
+      addRoundedBox(towerGroup, 6, 30, 6, 0.3, stone, 0, 15, 0);
+      addRoundedBox(towerGroup, 7.4, 1.2, 7.4, 0.2, stone, 0, 30.4, 0);
+      addRoundedBox(towerGroup, 5, 5.5, 5, 0.25, stone, 0, 33.6, 0);
+      const spire = new THREE.Mesh(new THREE.ConeGeometry(3.6, 11, 4), stone);
+      spire.position.y = 42;
+      spire.rotation.y = Math.PI / 4;
+      towerGroup.add(spire);
+      for (const face of [
+        [0, 0, 3.06, 0],
+        [0, 0, -3.06, Math.PI],
+        [3.06, 0, 0, Math.PI / 2],
+        [-3.06, 0, 0, -Math.PI / 2],
+      ]) {
+        const clockFace = new THREE.Mesh(
+          new THREE.CircleGeometry(1.8, 24),
+          new THREE.MeshBasicMaterial({ color: 0xffe0a0, toneMapped: false }),
         );
-        trunk.position.y = 1.8;
-        group.add(trunk);
-        const leafMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.75 });
-        for (let i = 0; i < 5; i++) {
-          const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.5, 10, 8), leafMat);
-          leaf.scale.set(2.4, 0.18, 0.7);
-          leaf.position.set(
-            Math.cos((i / 5) * Math.PI * 2) * 0.85,
-            3.65,
-            Math.sin((i / 5) * Math.PI * 2) * 0.85,
+        clockFace.position.set(face[0], 33.6, face[2]);
+        clockFace.rotation.y = face[3];
+        towerGroup.add(clockFace);
+        const hand = new THREE.Mesh(
+          new THREE.BoxGeometry(0.14, 1.2, 0.05),
+          new THREE.MeshBasicMaterial({ color: 0x1a1408, toneMapped: false }),
+        );
+        hand.position.set(face[0], 33.9, face[2]);
+        hand.rotation.y = face[3];
+        towerGroup.add(hand);
+      }
+      const tip = new THREE.Mesh(
+        new THREE.SphereGeometry(0.36, 10, 8),
+        new THREE.MeshStandardMaterial({ color: 0xff4055, emissive: 0xff2244, emissiveIntensity: 2.4, toneMapped: false }),
+      );
+      tip.position.y = 47.8;
+      towerGroup.add(tip);
+      towerGroup.position.set(8, 0, -78);
+      scene.add(towerGroup);
+    }
+
+    // ---------------- Buildings ----------------
+    const storefrontTextures = new Map<string, THREE.Texture>();
+    const signLookup: Record<string, { variant: 'garage' | 'diner' | 'hq' | 'radio'; title: string; sub: string }> = {
+      'fm-garage': { variant: 'garage', title: 'FM GARAGE', sub: 'Tuning & Fahrzeuge · Etappe 2' },
+      'liberty-diner': { variant: 'diner', title: 'LIBERTY DINER', sub: 'Open 24h · Kaffee & Burger' },
+      'contact-hq': { variant: 'hq', title: 'KONTAKT HQ', sub: 'Missionen · Neon Bay' },
+      'radio-tower-base': { variant: 'radio', title: 'RADIO FM', sub: '98.4 · 101.2 · 104.6' },
+    };
+    const awningCache = new Map<string, THREE.Texture>();
+    const getAwning = (a: number, b: number) => {
+      const key = `${a}-${b}`;
+      let tex = awningCache.get(key);
+      if (!tex) {
+        tex = track(createAwningTexture(a, b));
+        awningCache.set(key, tex);
+      }
+      return tex;
+    };
+
+    GTA_BUILDINGS.forEach((b, index) => {
+      const facades = createFacadeTextures({
+        baseHex: b.colorHex,
+        accentHex: b.accentHex,
+        seed: 17 + index * 97,
+        storefront: false,
+      });
+      track(facades.map);
+      track(facades.emissiveMap);
+      const repX = Math.max(1, Math.round(b.width / 7.5));
+      const repY = Math.max(1, Math.round(b.height / 5.5));
+      facades.map.repeat.set(repX, repY);
+      facades.emissiveMap.repeat.set(repX, repY);
+      const facadeMat = new THREE.MeshStandardMaterial({
+        map: facades.map,
+        emissiveMap: facades.emissiveMap,
+        emissive: new THREE.Color(0xffffff),
+        emissiveIntensity: profile.tier === 'low' ? 0.85 : 0.78,
+        roughness: 0.8,
+        metalness: 0.12,
+        envMapIntensity: 0.7,
+      });
+      const box = new THREE.Mesh(new THREE.BoxGeometry(b.width, b.height, b.depth), facadeMat);
+      box.position.set(b.x, b.height / 2 + 0.15, b.z);
+      box.castShadow = shadows;
+      box.receiveShadow = shadows;
+      scene.add(box);
+
+      // Plinth + roof slab
+      const plinthMat = new THREE.MeshStandardMaterial({ color: 0x0d1422, roughness: 0.8, metalness: 0.2 });
+      addBox(scene, b.width + 0.3, 0.9, b.depth + 0.3, plinthMat, b.x, 0.45, b.z, false, shadows);
+      const roofMat = new THREE.MeshStandardMaterial({ color: 0x161f33, roughness: 0.85, metalness: 0.25 });
+      addBox(scene, b.width + 0.6, 0.4, b.depth + 0.6, roofMat, b.x, b.height + 0.35, b.z, false, shadows);
+
+      // Neon roofline & corner strips
+      const neon = new THREE.MeshBasicMaterial({ color: b.accentHex, toneMapped: false });
+      const frontZ = b.z > 0 ? b.z - b.depth / 2 : b.z + b.depth / 2;
+      const frontDir = b.z > 0 ? -1 : 1;
+      const frontRot = b.z > 0 ? Math.PI : 0;
+      addBox(scene, b.width + 0.66, 0.1, 0.14, neon, b.x, b.height + 0.6, b.z - b.depth / 2 - 0.02);
+      addBox(scene, b.width + 0.66, 0.1, 0.14, neon, b.x, b.height + 0.6, b.z + b.depth / 2 + 0.02);
+      addBox(scene, 0.16, Math.min(b.height * 0.55, 7), 0.16, neon, b.x - b.width / 2 + 0.35, b.height * 0.62, frontZ + frontDir * 0.08);
+      addBox(scene, 0.16, Math.min(b.height * 0.55, 7), 0.16, neon, b.x + b.width / 2 - 0.35, b.height * 0.62, frontZ + frontDir * 0.08);
+      if (b.height > 11) {
+        addBox(scene, b.width + 0.1, 0.14, 0.14, neon, b.x, b.height * 0.66, frontZ + frontDir * 0.06);
+      }
+
+      // Rooftop details
+      const roofUnit = new THREE.MeshStandardMaterial({ color: 0x111a2c, roughness: 0.85, metalness: 0.3 });
+      if (profile.extraDetails) {
+        addBox(scene, b.width * 0.26, 1.3, b.depth * 0.24, roofUnit, b.x - b.width * 0.2, b.height + 1.2, b.z + b.depth * 0.15, shadows);
+        addBox(scene, b.width * 0.16, 0.8, b.depth * 0.18, roofUnit, b.x + b.width * 0.24, b.height + 0.95, b.z - b.depth * 0.18, shadows);
+        if (b.height > 12) {
+          const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 2.1, 14), roofUnit);
+          tank.position.set(b.x + b.width * 0.05, b.height + 1.8, b.z + b.depth * 0.05);
+          tank.castShadow = shadows;
+          scene.add(tank);
+          const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 4.6, 8), roofUnit);
+          antenna.position.set(b.x - b.width * 0.28, b.height + 2.9, b.z - b.depth * 0.25);
+          scene.add(antenna);
+        }
+      }
+
+      const spec = signLookup[b.id];
+      if (spec) {
+        // Custom storefront + awning + neon sign
+        let storeTex = storefrontTextures.get(spec.variant);
+        if (!storeTex) {
+          storeTex = track(createStorefrontTexture(spec.variant, b.accentHex));
+          storefrontTextures.set(spec.variant, storeTex);
+        }
+        const storePlane = new THREE.Mesh(
+          new THREE.PlaneGeometry(11.2, 4.3),
+          new THREE.MeshBasicMaterial({ map: storeTex, toneMapped: false }),
+        );
+        storePlane.position.set(b.x, 2.35, frontZ + frontDir * 0.06);
+        storePlane.rotation.y = frontRot;
+        scene.add(storePlane);
+
+        // awning
+        const awningTex = getAwning(
+          spec.variant === 'diner' ? 0xf43f5e : b.accentHex,
+          spec.variant === 'diner' ? 0xfef3c7 : 0x0b1220,
+        );
+        const awning = new THREE.Mesh(
+          new THREE.BoxGeometry(11.8, 0.16, 1.35),
+          new THREE.MeshStandardMaterial({ map: awningTex, roughness: 0.8, metalness: 0.05 }),
+        );
+        awning.position.set(b.x, 4.75, frontZ + frontDir * 0.72);
+        awning.rotation.x = frontDir * 0.14;
+        awning.castShadow = shadows;
+        scene.add(awning);
+        addBox(
+          scene,
+          11.8,
+          0.05,
+          0.06,
+          new THREE.MeshBasicMaterial({ color: b.accentHex, toneMapped: false }),
+          b.x,
+          4.62,
+          frontZ + frontDir * 1.36,
+        );
+
+        // Neon sign
+        const signTex = track(createNeonSignTexture(spec.title, spec.sub, b.accentHex));
+        const sign = new THREE.Mesh(
+          new THREE.PlaneGeometry(8.2, 2.6),
+          new THREE.MeshBasicMaterial({ map: signTex, transparent: true, toneMapped: false }),
+        );
+        sign.position.set(b.x, b.height - 1.75, frontZ + frontDir * 0.14);
+        sign.rotation.y = frontRot;
+        scene.add(sign);
+
+        if (profile.extraDetails) {
+          const light = new THREE.PointLight(b.accentHex, profile.tier === 'low' ? 0 : 26, 17, 2);
+          light.position.set(b.x, 4.4, frontZ + frontDir * 2.2);
+          scene.add(light);
+        }
+      }
+    });
+
+    // Rooftop billboards
+    {
+      const billboardTex = track(createBillboardTexture());
+      const billboardMat = new THREE.MeshBasicMaterial({ map: billboardTex, toneMapped: false });
+      const frameMat = new THREE.MeshStandardMaterial({ color: 0x1b2335, roughness: 0.5, metalness: 0.7 });
+      const makeBillboard = (x: number, y: number, z: number, rotationY: number, w: number, h: number) => {
+        const group = new THREE.Group();
+        const board = new THREE.Mesh(new THREE.PlaneGeometry(w, h), billboardMat);
+        board.position.z = 0.06;
+        group.add(board);
+        addBox(group, w + 0.5, h + 0.5, 0.16, frameMat, 0, 0, -0.02);
+        addBox(group, 0.2, 3.2, 0.2, frameMat, -w * 0.3, -(h / 2) - 1.4, -0.2);
+        addBox(group, 0.2, 3.2, 0.2, frameMat, w * 0.3, -(h / 2) - 1.4, -0.2);
+        addBox(group, w + 0.7, 0.12, 0.4, new THREE.MeshBasicMaterial({ color: 0xf472b6, toneMapped: false }), 0, h / 2 + 0.3, 0.2);
+        group.position.set(x, y, z);
+        group.rotation.y = rotationY;
+        scene.add(group);
+      };
+      makeBillboard(-21, 19.4, 28.5, Math.PI, 10.5, 5.2);
+      makeBillboard(19, 17.4, -28.5, 0, 8.4, 4.2);
+    }
+
+    // ---------------- Street props ----------------
+    const coneMat = createLightConeMaterial(0xffd9a0, 0.24);
+    const glowWarm = track(createRadialGlowTexture(0xffd9a0, 0.85));
+    const carGlowMat = new THREE.MeshBasicMaterial({
+      map: glowWarm,
+      transparent: true,
+      opacity: 0.5,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+
+    for (const prop of GTA_PROPS) {
+      if (prop.kind === 'lamp') {
+        const lamp = buildLamp(
+          prop.x > 0 ? Math.PI : 0,
+          shadows,
+          profile.lightCones,
+          coneMat,
+        );
+        lamp.position.set(prop.x, 0.18, prop.z);
+        scene.add(lamp);
+        if (profile.extraDetails) {
+          const glow = new THREE.Sprite(
+            new THREE.SpriteMaterial({
+              map: glowWarm,
+              transparent: true,
+              opacity: 0.55,
+              blending: THREE.AdditiveBlending,
+              depthWrite: false,
+              toneMapped: false,
+            }),
           );
-          leaf.rotation.y = (i / 5) * Math.PI * 2;
-          leaf.rotation.z = 0.28;
-          group.add(leaf);
+          glow.position.set(prop.x + (prop.x > 0 ? -1.24 : 1.24), 4.95, prop.z);
+          glow.scale.set(3.4, 3.4, 1);
+          scene.add(glow);
         }
-        group.position.set(prop.x, 0.14, prop.z);
-        scene.add(group);
+      } else if (prop.kind === 'palm') {
+        const palm = buildPalm(shadows);
+        palm.position.set(prop.x, 0.18, prop.z);
+        palm.rotation.y = prop.x * 1.7 + prop.z;
+        scene.add(palm);
       } else if (prop.kind === 'car') {
-        const group = new THREE.Group();
-        const bodyColor = prop.colorHex ?? 0xf43f5e;
-        const bodyMat = new THREE.MeshStandardMaterial({
-          color: bodyColor,
-          roughness: 0.35,
-          metalness: 0.55,
-        });
-        const body = addBox(group, 1.9, 0.55, 4.0, bodyMat, 0, 0.72, 0);
-        body.castShadow = shadowsEnabled;
-        const cabin = addBox(
-          group,
-          1.62,
-          0.52,
-          1.9,
-          new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.15, metalness: 0.6 }),
-          0,
-          1.24,
-          -0.15,
-        );
-        cabin.castShadow = shadowsEnabled;
-        const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0b0f18, roughness: 0.85 });
-        const wheelGeo = new THREE.CylinderGeometry(0.34, 0.34, 0.26, 12);
-        for (const [wx, wz] of [
-          [-0.95, 1.25],
-          [0.95, 1.25],
-          [-0.95, -1.25],
-          [0.95, -1.25],
-        ]) {
-          const wheel = new THREE.Mesh(wheelGeo, wheelMat);
-          wheel.rotation.z = Math.PI / 2;
-          wheel.position.set(wx, 0.36, wz);
-          group.add(wheel);
-        }
-        const headMat = new THREE.MeshStandardMaterial({
-          color: 0xfff7cc,
-          emissive: 0xffe28a,
-          emissiveIntensity: 1.5,
-        });
-        addBox(group, 0.38, 0.16, 0.08, headMat, -0.62, 0.78, 2.02);
-        addBox(group, 0.38, 0.16, 0.08, headMat, 0.62, 0.78, 2.02);
-        const tailMat = new THREE.MeshStandardMaterial({
-          color: 0xff4d5e,
-          emissive: 0xff2d45,
-          emissiveIntensity: 1.2,
-        });
-        addBox(group, 0.38, 0.14, 0.08, tailMat, -0.62, 0.8, -2.02);
-        addBox(group, 0.38, 0.14, 0.08, tailMat, 0.62, 0.8, -2.02);
-        group.position.set(prop.x, 0.02, prop.z);
-        group.rotation.y = prop.rotation ?? 0;
-        scene.add(group);
+        const car = buildCar(prop.colorHex ?? 0xf43f5e, shadows, profile.lightCones ? carGlowMat : undefined);
+        car.position.set(prop.x, 0.04, prop.z);
+        car.rotation.y = prop.rotation ?? 0;
+        scene.add(car);
       } else if (prop.kind === 'tower') {
         const towerMat = new THREE.MeshStandardMaterial({
           color: prop.colorHex ?? 0x22d3ee,
           emissive: prop.colorHex ?? 0x22d3ee,
-          emissiveIntensity: 0.9,
-          metalness: 0.5,
-          roughness: 0.35,
+          emissiveIntensity: 1.3,
+          metalness: 0.6,
+          roughness: 0.3,
         });
-        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.7, 26, 8), towerMat);
-        mast.position.set(prop.x, 6.2 + 13, prop.z);
+        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.62, 24, 10), towerMat);
+        mast.position.set(prop.x, 6.2 + 12, prop.z);
         scene.add(mast);
-        for (const ringY of [12, 18, 24]) {
+        for (const ringY of [11, 17, 23, 28]) {
           const ring = new THREE.Mesh(
-            new THREE.TorusGeometry(1.0 - (ringY - 12) * 0.04, 0.07, 6, 20),
+            new THREE.TorusGeometry(1.15 - (ringY - 11) * 0.045, 0.07, 8, 24),
             towerMat,
           );
           ring.rotation.x = Math.PI / 2;
           ring.position.set(prop.x, ringY, prop.z);
           scene.add(ring);
         }
-        const beacon = new THREE.Mesh(
-          new THREE.SphereGeometry(0.4, 12, 12),
-          new THREE.MeshStandardMaterial({
-            color: 0xff3b5c,
-            emissive: 0xff2244,
-            emissiveIntensity: 2,
+        const beaconMat = new THREE.MeshStandardMaterial({
+          color: 0xff3b5c,
+          emissive: 0xff2244,
+          emissiveIntensity: 2.6,
+          toneMapped: false,
+        });
+        const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 12), beaconMat);
+        beacon.position.set(prop.x, 30.9, prop.z);
+        scene.add(beacon);
+        const beaconGlow = new THREE.Sprite(
+          new THREE.SpriteMaterial({
+            map: track(createRadialGlowTexture(0xff3355, 0.95)),
+            transparent: true,
+            opacity: 0.75,
+            blending: THREE.AdditiveBlending,
+            depthWrite: false,
+            toneMapped: false,
           }),
         );
-        beacon.position.set(prop.x, 32.5, prop.z);
-        scene.add(beacon);
+        beaconGlow.position.set(prop.x, 30.9, prop.z);
+        beaconGlow.scale.set(5.2, 5.2, 1);
+        scene.add(beaconGlow);
+      } else if (prop.kind === 'bench') {
+        if (!profile.extraDetails) continue;
+        const bench = buildBench();
+        bench.position.set(prop.x, 0.18, prop.z);
+        bench.rotation.y = prop.rotation ?? 0;
+        scene.add(bench);
+      } else if (prop.kind === 'hydrant') {
+        if (!profile.extraDetails) continue;
+        const hydrant = buildHydrant();
+        hydrant.position.set(prop.x, 0.18, prop.z);
+        scene.add(hydrant);
+      } else if (prop.kind === 'bin') {
+        if (!profile.extraDetails) continue;
+        const bin = buildBin();
+        bin.position.set(prop.x, 0.18, prop.z);
+        scene.add(bin);
+      } else if (prop.kind === 'planter') {
+        if (!profile.extraDetails) continue;
+        const planter = buildPlanter();
+        planter.position.set(prop.x, 0.18, prop.z);
+        scene.add(planter);
+      } else if (prop.kind === 'trafficLight') {
+        if (!profile.extraDetails) continue;
+        const traffic = buildTrafficLight(prop.rotation ?? 0);
+        traffic.position.set(prop.x, 0.18, prop.z);
+        scene.add(traffic);
       }
     }
 
-    // Spot markers
-    const spotMarkers = new Map<
+    // Street name signs
+    if (profile.extraDetails) {
+      const signAveTex = track(createStreetSignTexture('NEON AVE', '98.4 FM'));
+      const signHarborTex = track(createStreetSignTexture('HARBOR ST', '→ Pier'));
+      const signs: Array<[number, number, THREE.Texture]> = [
+        [-7.2, 8.3, signAveTex],
+        [7.2, -8.3, signAveTex],
+        [-8.6, -9.4, signHarborTex],
+        [8.6, 9.8, signHarborTex],
+      ];
+      for (const [sx, sz, tex] of signs) {
+        const sign = buildStreetSign('', '', tex);
+        sign.position.set(sx, 0.18, sz);
+        sign.rotation.y = sx > 0 ? -Math.PI / 2 : Math.PI / 2;
+        scene.add(sign);
+      }
+    }
+
+    // Distant skyline silhouettes for depth
+    if (profile.skylineDensity > 0) {
+      const skyFacades = createFacadeTextures({
+        baseHex: 0x0c1428,
+        accentHex: 0x38bdf8,
+        seed: 909,
+        litRatio: 0.3,
+        storefront: false,
+      });
+      track(skyFacades.map);
+      track(skyFacades.emissiveMap);
+      const skyMatStd = new THREE.MeshStandardMaterial({
+        map: skyFacades.map,
+        emissiveMap: skyFacades.emissiveMap,
+        emissive: 0xffffff,
+        emissiveIntensity: 0.55,
+        roughness: 0.9,
+        metalness: 0.1,
+        fog: true,
+      });
+      const count = profile.skylineDensity === 2 ? 34 : 18;
+      let s = 4321;
+      const rnd = () => {
+        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+        return s / 0xffffffff;
+      };
+      for (let i = 0; i < count; i++) {
+        const angle = (i / count) * Math.PI * 2 + rnd() * 0.12;
+        const dist = 56 + rnd() * 30;
+        const px = Math.cos(angle) * dist;
+        const pz = Math.sin(angle) * dist;
+        if (pz < -36 && Math.abs(px) < 34) continue; // keep the bay open
+        const w = 8 + rnd() * 8;
+        const d = 8 + rnd() * 8;
+        const h = 10 + rnd() * 30;
+        const building = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), skyMatStd);
+        building.position.set(px, h / 2, pz);
+        scene.add(building);
+        if (rnd() > 0.6) {
+          const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.2, 6, 6), skyMatStd);
+          spire.position.set(px, h + 3, pz);
+          scene.add(spire);
+        }
+      }
+    }
+
+    // ---------------- Spot markers ----------------
+    const spotMarkerMap = new Map<
       string,
-      { group: THREE.Group; ring: THREE.Mesh; crystal: THREE.Mesh; glow: THREE.Mesh }
+      {
+        group: THREE.Group;
+        ring: THREE.Mesh;
+        ringOuter: THREE.Mesh;
+        glow: THREE.Mesh;
+        beam: THREE.Mesh;
+        crystal: THREE.Mesh;
+        label: THREE.Sprite;
+        light: THREE.PointLight;
+        baseColor: number;
+      }
     >();
     for (const spot of GTA_SPOTS) {
       const group = new THREE.Group();
-      group.position.set(spot.x, 0.16, spot.z);
-      const ringMat = new THREE.MeshBasicMaterial({ color: spot.accentHex });
-      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.15, 0.075, 8, 32), ringMat);
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.y = 0.06;
-      group.add(ring);
-      const glowMat = new THREE.MeshBasicMaterial({
-        color: spot.accentHex,
-        transparent: true,
-        opacity: 0.2,
-        side: THREE.DoubleSide,
-      });
-      const glow = new THREE.Mesh(new THREE.CircleGeometry(1.12, 32), glowMat);
+      const spotOnSidewalk = Math.abs(spot.x) > 4.2 || Math.abs(spot.z) > 4.2;
+      group.position.set(spot.x, spotOnSidewalk ? 0.18 : 0.02, spot.z);
+
+      const padGlowTex = track(createRadialGlowTexture(spot.accentHex, 1));
+      const glow = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.6, 3.6),
+        new THREE.MeshBasicMaterial({
+          map: padGlowTex,
+          transparent: true,
+          opacity: 0.7,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+          toneMapped: false,
+        }),
+      );
       glow.rotation.x = -Math.PI / 2;
       glow.position.y = 0.04;
       group.add(glow);
+
+      const ringMat = new THREE.MeshBasicMaterial({ color: spot.accentHex, toneMapped: false });
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.055, 8, 40), ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.07;
+      group.add(ring);
+
+      const ringOuterMat = new THREE.MeshBasicMaterial({
+        color: spot.accentHex,
+        transparent: true,
+        opacity: 0.55,
+        toneMapped: false,
+      });
+      const ringOuter = new THREE.Mesh(new THREE.TorusGeometry(1.72, 0.03, 6, 40), ringOuterMat);
+      ringOuter.rotation.x = -Math.PI / 2;
+      ringOuter.position.y = 0.06;
+      group.add(ringOuter);
+
+      const beamMat = createLightConeMaterial(spot.accentHex, 0.34);
+      const beam = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.1, 0.95, 3.1, 20, 1, true),
+        beamMat,
+      );
+      beam.position.y = 1.6;
+      group.add(beam);
+
       const crystalMat = new THREE.MeshStandardMaterial({
         color: spot.accentHex,
         emissive: spot.accentHex,
-        emissiveIntensity: 1.4,
-        roughness: 0.2,
-        metalness: 0.3,
+        emissiveIntensity: 1.8,
+        roughness: 0.15,
+        metalness: 0.45,
       });
-      const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.32), crystalMat);
-      crystal.position.y = 2.3;
+      const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.34, 0), crystalMat);
+      crystal.position.y = 2.35;
       group.add(crystal);
-      const light = new THREE.PointLight(spot.accentHex, 1.4, 7);
-      light.position.y = 1.4;
+
+      const labelTex = track(
+        createLabelTexture(spot.name, `${spot.kind} · E`, spot.accentHex),
+      );
+      const label = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: labelTex,
+          transparent: true,
+          depthWrite: false,
+          toneMapped: false,
+        }),
+      );
+      label.position.y = 3.5;
+      label.scale.set(3.6, 1.02, 1);
+      group.add(label);
+
+      const light = new THREE.PointLight(spot.accentHex, 9, 9, 2);
+      light.position.y = 1.6;
       group.add(light);
+
       scene.add(group);
-      spotMarkers.set(spot.id, { group, ring, crystal, glow });
+      spotMarkerMap.set(spot.id, {
+        group,
+        ring,
+        ringOuter,
+        glow,
+        beam,
+        crystal,
+        label,
+        light,
+        baseColor: spot.accentHex,
+      });
     }
 
-    // Player model
-    const playerGroup = new THREE.Group();
-    const jacketMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.55 });
-    const pantsMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
-    const skinMat = new THREE.MeshStandardMaterial({ color: 0xf2c18b, roughness: 0.7 });
-    const backpackMat = new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.6 });
-
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.3, 0.62, 6, 12), jacketMat);
-    torso.position.y = 1.12;
-    torso.castShadow = shadowsEnabled;
-    playerGroup.add(torso);
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 16), skinMat);
-    head.position.y = 1.78;
-    head.castShadow = shadowsEnabled;
-    playerGroup.add(head);
-    const cap = new THREE.Mesh(
-      new THREE.SphereGeometry(0.26, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2),
-      backpackMat,
-    );
-    cap.position.y = 1.84;
-    playerGroup.add(cap);
-    const backpack = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.5, 0.2), backpackMat);
-    backpack.position.set(0, 1.15, -0.32);
-    playerGroup.add(backpack);
-
-    const legLeft = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.62, 0.2), pantsMat);
-    legLeft.position.set(-0.16, 0.48, 0);
-    legLeft.castShadow = shadowsEnabled;
-    playerGroup.add(legLeft);
-    const legRight = new THREE.Mesh(new THREE.BoxGeometry(0.17, 0.62, 0.2), pantsMat);
-    legRight.position.set(0.16, 0.48, 0);
-    legRight.castShadow = shadowsEnabled;
-    playerGroup.add(legRight);
-    const armLeft = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.52, 0.15), jacketMat);
-    armLeft.position.set(-0.4, 1.16, 0);
-    playerGroup.add(armLeft);
-    const armRight = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.52, 0.15), jacketMat);
-    armRight.position.set(0.4, 1.16, 0);
-    playerGroup.add(armRight);
-    scene.add(playerGroup);
+    // ---------------- Player ----------------
+    const player = buildPlayerModel(shadows);
+    scene.add(player.group);
 
     const blobShadow = new THREE.Mesh(
-      new THREE.CircleGeometry(0.56, 20),
-      new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.38 }),
+      new THREE.PlaneGeometry(1.7, 1.7),
+      new THREE.MeshBasicMaterial({
+        map: track(createBlobShadowTexture()),
+        transparent: true,
+        opacity: shadows ? 0.45 : 0.75,
+        depthWrite: false,
+      }),
     );
     blobShadow.rotation.x = -Math.PI / 2;
-    blobShadow.position.y = 0.03;
+    blobShadow.position.y = 0.035;
     scene.add(blobShadow);
 
-    // Camera orbit state
+    // ---------------- Atmosphere: dust + rain ----------------
+    const dust = (() => {
+      if (profile.tier === 'low') return null;
+      const count = 90;
+      const positions = new Float32Array(count * 3);
+      let s = 777;
+      const rnd = () => {
+        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+        return s / 0xffffffff;
+      };
+      for (let i = 0; i < count; i++) {
+        positions[i * 3] = (rnd() - 0.5) * 70;
+        positions[i * 3 + 1] = 0.8 + rnd() * 9;
+        positions[i * 3 + 2] = (rnd() - 0.5) * 70;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const mat = new THREE.PointsMaterial({
+        color: 0xffd9a0,
+        size: 0.13,
+        transparent: true,
+        opacity: 0.55,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        sizeAttenuation: true,
+      });
+      const points = new THREE.Points(geo, mat);
+      scene.add(points);
+      return points;
+    })();
+
+    const rain = (() => {
+      if (!profile.rain) return null;
+      const count = 520;
+      const positions = new Float32Array(count * 6);
+      const drops = new Float32Array(count * 4); // x, y, z, speed
+      let s = 2024;
+      const rnd = () => {
+        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+        return s / 0xffffffff;
+      };
+      for (let i = 0; i < count; i++) {
+        drops[i * 4] = (rnd() - 0.5) * 46;
+        drops[i * 4 + 1] = rnd() * 18;
+        drops[i * 4 + 2] = (rnd() - 0.5) * 46;
+        drops[i * 4 + 3] = 15 + rnd() * 10;
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const mat = new THREE.LineBasicMaterial({
+        color: 0x9fc4ff,
+        transparent: true,
+        opacity: 0.26,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+      });
+      const lines = new THREE.LineSegments(geo, mat);
+      lines.frustumCulled = false;
+      scene.add(lines);
+      return { lines, drops, positions, geo, count };
+    })();
+
+    // ---------------- Post-processing ----------------
+    let composer: EffectComposer | null = null;
+    let bloomPass: UnrealBloomPass | null = null;
+    const width = container.clientWidth || 1280;
+    const height = container.clientHeight || 720;
+    if (profile.bloom) {
+      composer = new EffectComposer(renderer);
+      composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profile.pixelRatioCap));
+      composer.setSize(width, height);
+      composer.addPass(new RenderPass(scene, camera));
+      bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), profile.bloomStrength, 0.6, 0.78);
+      composer.addPass(bloomPass);
+      composer.addPass(new OutputPass());
+    }
+
+    // ---------------- Input & camera state ----------------
     const camState = {
       yaw: 0,
-      pitch: 0.34,
-      distance: 7.4,
+      pitch: 0.32,
+      distance: 7.6,
       dragging: false,
       lastX: 0,
       lastY: 0,
     };
     const targetVec = new THREE.Vector3();
     const desiredCam = new THREE.Vector3();
-    camera.position.set(0, 4, 34);
+    camera.position.set(0, 4.4, 34);
     camera.lookAt(0, 1.7, 26);
 
     const keys = new Set<string>();
@@ -603,6 +1692,10 @@ export function GtaFmGame({
     let lastTime = performance.now();
     let stepAccumulator = 0;
     let elapsed = 0;
+    let currentVisitedKey = '';
+    let visualYaw = stateRef.current.yaw;
+    const minimap = minimapRef.current;
+    const mctx = minimap ? minimap.getContext('2d') : null;
 
     const unlockAudio = () => {
       const audio = audioRef.current;
@@ -638,8 +1731,8 @@ export function GtaFmGame({
       const dy = event.clientY - camState.lastY;
       camState.lastX = event.clientX;
       camState.lastY = event.clientY;
-      camState.yaw -= dx * 0.0055;
-      camState.pitch = Math.max(0.1, Math.min(1.05, camState.pitch + dy * 0.004));
+      camState.yaw -= dx * 0.0052;
+      camState.pitch = Math.max(0.1, Math.min(0.92, camState.pitch + dy * 0.0038));
     };
     const onPointerUp = (event: PointerEvent) => {
       camState.dragging = false;
@@ -649,7 +1742,7 @@ export function GtaFmGame({
     };
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
-      camState.distance = Math.max(4.2, Math.min(12, camState.distance + event.deltaY * 0.004));
+      camState.distance = Math.max(4.4, Math.min(12.5, camState.distance + event.deltaY * 0.004));
     };
     const onContextMenu = (event: Event) => event.preventDefault();
     const onResize = () => {
@@ -658,6 +1751,7 @@ export function GtaFmGame({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
+      composer?.setSize(w, h);
     };
 
     window.addEventListener('keydown', onKeyDown);
@@ -672,6 +1766,101 @@ export function GtaFmGame({
     window.addEventListener('resize', onResize);
 
     const isPressed = (...codes: string[]) => codes.some((code) => keys.has(code));
+
+    const drawMinimap = (playerState: GtaPlayerState, time: number) => {
+      if (!minimap || !mctx) return;
+      const size = 164;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      if (minimap.width !== Math.round(size * dpr)) {
+        minimap.width = Math.round(size * dpr);
+        minimap.height = Math.round(size * dpr);
+      }
+      mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      mctx.clearRect(0, 0, size, size);
+      const pad = 10;
+      const mapRange = 84;
+      const toMap = (x: number, z: number): [number, number] => [
+        pad + ((x + mapRange / 2) / mapRange) * (size - pad * 2),
+        pad + ((z + mapRange / 2) / mapRange) * (size - pad * 2),
+      ];
+
+      // background
+      const bg = mctx.createRadialGradient(size / 2, size / 2, 10, size / 2, size / 2, size / 1.6);
+      bg.addColorStop(0, 'rgba(17,28,52,0.92)');
+      bg.addColorStop(1, 'rgba(5,9,18,0.92)');
+      mctx.fillStyle = bg;
+      mctx.beginPath();
+      mctx.arc(size / 2, size / 2, size / 2 - 1, 0, Math.PI * 2);
+      mctx.fill();
+
+      // water at north edge
+      const [, waterY] = toMap(0, -38);
+      mctx.fillStyle = 'rgba(12,54,92,0.75)';
+      mctx.fillRect(0, 0, size, waterY);
+
+      // roads
+      const [rx1, rz1] = toMap(-38, -4);
+      const [rx2, rz2] = toMap(38, 4);
+      mctx.fillStyle = 'rgba(70,86,120,0.85)';
+      mctx.fillRect(rx1, rz1, rx2 - rx1, rz2 - rz1);
+      const [vx1, vz1] = toMap(-4, -38);
+      const [vx2, vz2] = toMap(4, 38);
+      mctx.fillRect(vx1, vz1, vx2 - vx1, vz2 - vz1);
+
+      // buildings
+      for (const b of GTA_BUILDINGS) {
+        const [bx1, bz1] = toMap(b.x - b.width / 2, b.z - b.depth / 2);
+        const [bx2, bz2] = toMap(b.x + b.width / 2, b.z + b.depth / 2);
+        mctx.fillStyle = 'rgba(24,36,62,0.95)';
+        mctx.fillRect(bx1, bz1, bx2 - bx1, bz2 - bz1);
+        mctx.strokeStyle = `${hexToCss(b.accentHex)}88`;
+        mctx.lineWidth = 1;
+        mctx.strokeRect(bx1 + 0.5, bz1 + 0.5, bx2 - bx1 - 1, bz2 - bz1 - 1);
+      }
+
+      // spots
+      for (const spot of GTA_SPOTS) {
+        const [sx, sy] = toMap(spot.x, spot.z);
+        const visited = progressRef.current.visitedSpotIds.includes(spot.id);
+        const isNearby = nearestSpotRef.current?.id === spot.id;
+        if (isNearby) {
+          mctx.beginPath();
+          mctx.arc(sx, sy, 7 + Math.sin(time * 5) * 1.4, 0, Math.PI * 2);
+          mctx.strokeStyle = '#ffffff';
+          mctx.lineWidth = 1.4;
+          mctx.stroke();
+        }
+        mctx.beginPath();
+        mctx.arc(sx, sy, 3.6, 0, Math.PI * 2);
+        mctx.fillStyle = visited ? '#34d399' : hexToCss(spot.accentHex);
+        mctx.fill();
+      }
+
+      // player arrow
+      const [px, py] = toMap(playerState.x, playerState.z);
+      const headingX = Math.sin(playerState.yaw);
+      const headingZ = Math.cos(playerState.yaw);
+      const perpX = Math.cos(playerState.yaw);
+      const perpZ = -Math.sin(playerState.yaw);
+      const tipX = px + headingX * 7.5;
+      const tipY = py + headingZ * 7.5;
+      mctx.beginPath();
+      mctx.moveTo(tipX, tipY);
+      mctx.lineTo(px - headingX * 4 + perpX * 4.4, py - headingZ * 4 + perpZ * 4.4);
+      mctx.lineTo(px - headingX * 4 - perpX * 4.4, py - headingZ * 4 - perpZ * 4.4);
+      mctx.closePath();
+      mctx.fillStyle = '#ffffff';
+      mctx.shadowColor = '#38bdf8';
+      mctx.shadowBlur = 8;
+      mctx.fill();
+      mctx.shadowBlur = 0;
+
+      // north marker
+      mctx.fillStyle = 'rgba(191,219,254,0.9)';
+      mctx.font = '700 10px "JetBrains Mono", monospace';
+      mctx.textAlign = 'center';
+      mctx.fillText('N', size / 2, 13);
+    };
 
     const animate = (now: number) => {
       rafId = window.requestAnimationFrame(animate);
@@ -690,18 +1879,30 @@ export function GtaFmGame({
       const next = stepGtaPlayer(stateRef.current, input, dt, GTA_COLLIDERS);
       stateRef.current = next;
 
-      playerGroup.position.set(next.x, 0.16, next.z);
-      playerGroup.rotation.y = next.yaw;
-      const swing = next.moving ? Math.sin(next.bobTime * 4.6) : 0;
-      legLeft.rotation.x = swing * 0.75;
-      legRight.rotation.x = -swing * 0.75;
-      armLeft.rotation.x = -swing * 0.55;
-      armRight.rotation.x = swing * 0.55;
-      torso.position.y = 1.12 + Math.abs(swing) * 0.035;
-      blobShadow.position.set(next.x, 0.035, next.z);
+      // Smooth mesh yaw toward movement direction
+      let yawDiff = next.yaw - visualYaw;
+      while (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+      while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+      visualYaw += yawDiff * Math.min(1, dt * 14);
 
-      // Footsteps sound
+      const onSidewalk = Math.abs(next.x) > 4.2 || Math.abs(next.z) > 4.2;
+      const groundLevel = onSidewalk ? 0.18 : 0.02;
+      player.group.position.set(next.x, groundLevel - 0.17, next.z);
+      player.group.rotation.y = visualYaw;
       const speed = Math.hypot(next.vx, next.vz);
+      const swing = next.moving ? Math.sin(next.bobTime * 4.9) * Math.min(1, speed / 4) : 0;
+      player.legLeft.rotation.x = swing * 0.82;
+      player.legRight.rotation.x = -swing * 0.82;
+      player.armLeft.rotation.x = -swing * 0.62;
+      player.armRight.rotation.x = swing * 0.62;
+      player.torso.position.y = 1.2 + Math.abs(swing) * 0.035 + (next.moving ? 0 : Math.sin(elapsed * 2) * 0.012);
+      player.torso.rotation.x = next.sprinting && next.moving ? 0.14 : 0.03 * speed * 0.1;
+      player.headGroup.position.y = 1.82 + Math.abs(swing) * 0.02;
+      blobShadow.position.set(next.x, groundLevel + 0.025, next.z);
+      const shadowScale = 1 - Math.min(0.25, next.sprinting ? 0.12 : 0);
+      blobShadow.scale.set(shadowScale, shadowScale, 1);
+
+      // Footsteps
       if (speed > 0.6) {
         stepAccumulator += speed * dt;
         const stride = next.sprinting ? 2.35 : 1.7;
@@ -722,41 +1923,95 @@ export function GtaFmGame({
         setNearbySpot(nearest);
       }
 
-      // Animate spot markers
+      // Spot marker animation
+      const visitedKey = progressRef.current.visitedSpotIds.join(',');
+      const visitedChanged = visitedKey !== currentVisitedKey;
+      if (visitedChanged) currentVisitedKey = visitedKey;
       let idx = 0;
       for (const spot of GTA_SPOTS) {
-        const marker = spotMarkers.get(spot.id);
+        const marker = spotMarkerMap.get(spot.id);
         if (!marker) continue;
         const visited = progressRef.current.visitedSpotIds.includes(spot.id);
-        marker.crystal.position.y = 2.25 + Math.sin(elapsed * 2 + idx * 1.3) * 0.18;
-        marker.crystal.rotation.y = elapsed * 1.2 + idx;
-        marker.ring.rotation.z = elapsed * 0.5 * (idx % 2 === 0 ? 1 : -1);
-        const ringMat = marker.ring.material as THREE.MeshBasicMaterial;
-        const glowMat = marker.glow.material as THREE.MeshBasicMaterial;
-        const crystalMat = marker.crystal.material as THREE.MeshStandardMaterial;
-        const targetColor = visited ? 0x34d399 : spot.accentHex;
-        ringMat.color.setHex(targetColor);
-        glowMat.color.setHex(targetColor);
-        glowMat.opacity = visited ? 0.1 : 0.22;
-        crystalMat.emissive.setHex(targetColor);
-        crystalMat.emissiveIntensity = visited ? 0.65 : 1.4;
+        const isNearby = nearestId === spot.id;
+        const color = visited ? 0x34d399 : marker.baseColor;
+        if (visitedChanged) {
+          (marker.ring.material as THREE.MeshBasicMaterial).color.setHex(color);
+          (marker.ringOuter.material as THREE.MeshBasicMaterial).color.setHex(color);
+          (marker.beam.material as THREE.ShaderMaterial).uniforms.uColor.value.setHex(color);
+          (marker.crystal.material as THREE.MeshStandardMaterial).color.setHex(color);
+          (marker.crystal.material as THREE.MeshStandardMaterial).emissive.setHex(color);
+          (marker.glow.material as THREE.MeshBasicMaterial).color.setHex(color);
+          marker.light.color.setHex(color);
+          marker.light.intensity = visited ? 4 : 9;
+          marker.label.material.color.setHex(visited ? 0x9ff5cf : 0xffffff);
+        }
+        marker.crystal.position.y = 2.35 + Math.sin(elapsed * 2.1 + idx * 1.3) * 0.2;
+        marker.crystal.rotation.y = elapsed * 1.3 + idx;
+        marker.ring.rotation.z = elapsed * 0.45 * (idx % 2 === 0 ? 1 : -1);
+        marker.ringOuter.rotation.z = -elapsed * 0.3 * (idx % 2 === 0 ? 1 : -1);
+        const pulse = isNearby ? 1 + Math.sin(elapsed * 6) * 0.06 : 1;
+        marker.ring.scale.set(pulse, pulse, 1);
+        (marker.beam.material as THREE.ShaderMaterial).uniforms.uStrength.value = isNearby
+          ? 0.5
+          : visited
+            ? 0.16
+            : 0.34;
+        (marker.glow.material as THREE.MeshBasicMaterial).opacity = isNearby ? 0.95 : visited ? 0.3 : 0.7;
+        marker.label.position.y = 3.5 + Math.sin(elapsed * 1.8 + idx) * 0.08;
         idx++;
       }
 
-      // Third-person camera follow
-      targetVec.set(next.x, 1.7, next.z);
+      // Water shimmer
+      waterMat.emissiveIntensity = 0.3 + Math.sin(elapsed * 0.9) * 0.08;
+
+      // Dust drift
+      if (dust) {
+        dust.rotation.y = elapsed * 0.015;
+        dust.position.y = Math.sin(elapsed * 0.4) * 0.15;
+      }
+
+      // Rain update
+      if (rain) {
+        const drops = rain.drops;
+        const positions = rain.positions;
+        for (let i = 0; i < rain.count; i++) {
+          const base = i * 4;
+          let y = drops[base + 1] - drops[base + 3] * dt;
+          if (y < 0) {
+            y = 15 + Math.random() * 4;
+            drops[base] = next.x + (Math.random() - 0.5) * 46;
+            drops[base + 2] = next.z + (Math.random() - 0.5) * 46;
+          }
+          drops[base + 1] = y;
+          const px = drops[base];
+          const pz = drops[base + 2];
+          const p = i * 6;
+          positions[p] = px;
+          positions[p + 1] = y;
+          positions[p + 2] = pz;
+          positions[p + 3] = px - 0.06;
+          positions[p + 4] = y + 0.65;
+          positions[p + 5] = pz;
+        }
+        rain.geo.attributes.position.needsUpdate = true;
+      }
+
+      // Camera follow
+      targetVec.set(next.x, 1.75, next.z);
       const camPos = computeGtaCameraPosition(
         { x: targetVec.x, y: targetVec.y, z: targetVec.z },
         camState.yaw,
         camState.pitch,
         camState.distance,
       );
-      desiredCam.set(camPos.x, Math.max(1.1, camPos.y), camPos.z);
-      const lerpFactor = 1 - Math.exp(-9 * dt);
-      camera.position.lerp(desiredCam, lerpFactor);
-      camera.lookAt(targetVec);
+      desiredCam.set(camPos.x, Math.max(1.15, camPos.y), camPos.z);
+      camera.position.lerp(desiredCam, 1 - Math.exp(-9 * dt));
+      camera.lookAt(targetVec.x, targetVec.y + 0.25, targetVec.z);
 
-      renderer.render(scene, camera);
+      drawMinimap(next, elapsed);
+
+      if (composer) composer.render();
+      else renderer.render(scene, camera);
     };
     rafId = window.requestAnimationFrame(animate);
 
@@ -772,7 +2027,9 @@ export function GtaFmGame({
       renderer.domElement.removeEventListener('pointercancel', onPointerUp);
       renderer.domElement.removeEventListener('wheel', onWheel);
       renderer.domElement.removeEventListener('contextmenu', onContextMenu);
-      for (const texture of windowTextureCache.values()) texture.dispose();
+      bloomPass?.dispose();
+      composer?.dispose();
+      for (const texture of textures) texture.dispose();
       scene.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         if (mesh.geometry) mesh.geometry.dispose();
@@ -789,95 +2046,156 @@ export function GtaFmGame({
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lowSpecMode, graphicsQuality]);
+  }, [graphicsQuality, lowSpecMode]);
+
+  const qualityButtonClass = (active: boolean) =>
+    `rounded-md px-2 py-1 text-[10px] font-extrabold uppercase tracking-wide transition-colors ${
+      active
+        ? 'bg-sky-400 text-[#08101c]'
+        : 'border border-sky-400/20 bg-[#0b1524] text-slate-300 hover:text-white'
+    }`;
 
   return (
     <div
       data-testid="gta-fm-game"
-      className="relative h-[100dvh] w-full overflow-hidden bg-[#070b18] text-white select-none"
+      className="relative h-[100dvh] w-full overflow-hidden bg-[#050814] text-white select-none"
     >
       <div ref={mountRef} className="absolute inset-0 cursor-grab active:cursor-grabbing" />
 
-      {/* HUD */}
-      <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3 sm:p-5">
-        <div className="flex items-start justify-between gap-3">
-          <div className="pointer-events-auto max-w-[280px] rounded-2xl border border-sky-400/30 bg-[#08101c]/85 p-3.5 sm:p-4 backdrop-blur">
-            <div className="flex items-center gap-2">
-              <span className="rounded-md bg-gradient-to-r from-fuchsia-500 to-amber-400 px-2 py-0.5 text-[10px] font-black text-[#08101c] uppercase">
-                GTA FM · Etappe 1 · {GTA_FM_VERSION}
-              </span>
-            </div>
-            <h1 className="mt-2 font-display text-lg sm:text-xl font-extrabold leading-tight text-white">
-              Neon Bay · Hafenblock
-            </h1>
-            <p className="mt-0.5 text-[11px] text-slate-400">
-              Spieler: {playerName || 'Runner'} · Startbereich für Fahrzeuge, Story &amp; neue Stadtteile
-            </p>
+      {/* Cinematic vignette */}
+      <div
+        className="pointer-events-none absolute inset-0"
+        style={{
+          background:
+            'radial-gradient(ellipse at center, rgba(0,0,0,0) 52%, rgba(2,4,12,0.42) 100%)',
+        }}
+      />
 
-            <div className="mt-3 flex items-center justify-between text-[11px] font-bold text-sky-200 uppercase">
-              <span className="flex items-center gap-1.5">
-                <Compass className="h-3.5 w-3.5" /> Orte erkundet
-              </span>
-              <span className="font-mono text-white">
-                {progress.visitedSpotIds.length}/{GTA_SPOTS.length}
-              </span>
-            </div>
-            <ul className="mt-2 space-y-1">
-              {GTA_SPOTS.map((spot) => {
-                const visited = progress.visitedSpotIds.includes(spot.id);
-                return (
-                  <li
-                    key={spot.id}
-                    className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold ${
-                      nearbySpot?.id === spot.id
-                        ? 'border-sky-300/70 bg-[#152946] text-white'
-                        : 'border-sky-400/15 bg-[#0b1524] text-slate-300'
-                    }`}
-                  >
-                    <span className="flex items-center gap-1.5 truncate">
-                      <span
-                        className="h-2 w-2 shrink-0 rounded-full"
-                        style={{ backgroundColor: `#${spot.accentHex.toString(16).padStart(6, '0')}` }}
-                      />
-                      <span className="truncate">{spot.name}</span>
-                    </span>
-                    {visited ? (
-                      <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                    ) : (
-                      <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-500" />
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-            {progress.activeMissionId === 'first-contact' && (
-              <p className="mt-2 rounded-lg border border-amber-400/40 bg-amber-950/40 px-2.5 py-1.5 text-[11px] font-bold text-amber-200">
-                Aktive Story: Paket zur Hafen-Promenade bringen (Etappe 2)
+      <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3 sm:p-5">
+        {/* Top row */}
+        <div className="flex items-start justify-between gap-3">
+          {/* Location / objective card */}
+          <div className="pointer-events-auto w-[250px] sm:w-[280px] overflow-hidden rounded-2xl border border-sky-400/25 bg-gradient-to-b from-[#0c1730]/92 to-[#060b17]/92 shadow-2xl backdrop-blur-md">
+            <div className="relative border-b border-sky-400/15 px-4 py-3">
+              <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-fuchsia-500 via-amber-400 to-cyan-400" />
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">
+                  GTA FM · Etappe 1 · {GTA_FM_VERSION}
+                </span>
+                <span className="rounded border border-cyan-400/40 bg-cyan-400/10 px-1.5 py-0.5 font-mono text-[9px] font-bold text-cyan-200">
+                  {getGtaGraphicsProfile(graphicsQuality, lowSpecMode).label}
+                </span>
+              </div>
+              <h1 className="mt-1.5 font-display text-xl font-extrabold leading-none tracking-tight text-white">
+                NEON BAY
+              </h1>
+              <p className="mt-1 text-[11px] font-semibold text-slate-400">
+                Hafenblock · {playerName || 'Runner'}
               </p>
-            )}
+            </div>
+
+            <div className="px-4 py-3">
+              <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-sky-200">
+                <span className="flex items-center gap-1.5">
+                  <Compass className="h-3.5 w-3.5" /> Orte erkundet
+                </span>
+                <span className="font-mono text-white">
+                  {progress.visitedSpotIds.length}/{GTA_SPOTS.length}
+                </span>
+              </div>
+              <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[#13203a]">
+                <div
+                  className="h-full rounded-full bg-gradient-to-r from-sky-400 via-cyan-300 to-emerald-400 transition-all"
+                  style={{ width: `${(progress.visitedSpotIds.length / GTA_SPOTS.length) * 100}%` }}
+                />
+              </div>
+              <ul className="mt-2.5 space-y-1">
+                {GTA_SPOTS.map((spot) => {
+                  const visited = progress.visitedSpotIds.includes(spot.id);
+                  const near = nearbySpot?.id === spot.id;
+                  return (
+                    <li
+                      key={spot.id}
+                      className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                        near
+                          ? 'border-sky-300/60 bg-[#142747] text-white'
+                          : 'border-sky-400/10 bg-[#0a1324]/80 text-slate-300'
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full shadow-[0_0_8px_currentColor]"
+                          style={{ backgroundColor: hexToCss(spot.accentHex), color: hexToCss(spot.accentHex) }}
+                        />
+                        <span className="truncate">{spot.name}</span>
+                      </span>
+                      {visited ? (
+                        <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      ) : (
+                        <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+              {progress.activeMissionId === 'first-contact' && (
+                <p className="mt-2.5 rounded-lg border border-amber-400/40 bg-amber-950/40 px-2.5 py-2 text-[11px] font-bold leading-snug text-amber-200">
+                  Story aktiv: Paket zur Hafen-Promenade bringen (Etappe 2)
+                </p>
+              )}
+            </div>
           </div>
 
+          {/* Right stack: exit, graphics, sound, radio */}
           <div className="pointer-events-auto flex flex-col items-end gap-2">
             <button
               type="button"
               onClick={onExit}
               data-testid="gta-fm-exit-btn"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/30 bg-[#08101c]/90 px-3 py-2 text-xs font-bold text-slate-200 hover:bg-[#122033] hover:text-white"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-400/25 bg-[#08101c]/85 px-3 py-2 text-xs font-bold text-slate-200 backdrop-blur hover:bg-[#122033] hover:text-white"
             >
               <ArrowLeft className="h-4 w-4" />
               Zurück zum Portal
             </button>
 
-            <div className="w-[210px] rounded-2xl border border-sky-400/30 bg-[#08101c]/90 p-3 backdrop-blur">
+            <div className="w-[218px] rounded-2xl border border-sky-400/25 bg-[#08101c]/88 p-3 shadow-2xl backdrop-blur-md">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-[11px] font-bold text-sky-200 uppercase">Sound</span>
+                <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-sky-200">
+                  <Gauge className="h-3.5 w-3.5" /> Grafik
+                </span>
+                <span className="font-mono text-[9px] text-slate-400">Qualität</span>
+              </div>
+              <div className="mt-1.5 grid grid-cols-3 gap-1">
+                {(
+                  [
+                    ['low', 'Low'],
+                    ['normal', 'Normal'],
+                    ['high', 'High'],
+                  ] as const
+                ).map(([tier, label]) => (
+                  <button
+                    key={tier}
+                    type="button"
+                    data-testid={`gta-fm-quality-${tier}`}
+                    onClick={() => handleQualityChange(tier)}
+                    className={qualityButtonClass(qualityTier === tier)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-3 h-px bg-sky-400/15" />
+
+              <div className="mt-3 flex items-center justify-between gap-2">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-sky-200">Sound</span>
                 <button
                   type="button"
                   onClick={handleToggleMute}
                   data-testid="gta-fm-mute-btn"
                   aria-pressed={muted}
                   aria-label={muted ? 'Sound einschalten' : 'Sound stummschalten'}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-extrabold ${
+                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[10px] font-extrabold ${
                     muted
                       ? 'border-rose-400/50 bg-rose-950/60 text-rose-200'
                       : 'border-emerald-400/40 bg-emerald-950/40 text-emerald-200'
@@ -900,17 +2218,31 @@ export function GtaFmGame({
                   data-testid="gta-fm-volume-slider"
                   className="h-1.5 w-full accent-sky-400"
                 />
-                <span className="w-9 shrink-0 text-right font-mono text-[10px] text-slate-300">
+                <span className="w-8 shrink-0 text-right font-mono text-[10px] text-slate-300">
                   {Math.round(volume * 100)}%
                 </span>
               </div>
-              <div className="mt-2.5 flex items-center gap-2 rounded-lg border border-sky-400/15 bg-[#0b1524] px-2.5 py-1.5">
+
+              <div className="mt-3 flex items-center gap-2 rounded-xl border border-sky-400/15 bg-[#0b1524] px-2.5 py-2">
                 <Radio className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <p className="truncate text-[11px] font-bold text-white">{activeStation.name}</p>
                   <p className="truncate text-[10px] text-slate-400">
                     {activeStation.frequency} MHz · {activeStation.tagline}
                   </p>
+                </div>
+                <div className="flex h-4 items-end gap-[2px]">
+                  {[0, 1, 2, 3].map((bar) => (
+                    <span
+                      key={bar}
+                      className="w-[3px] rounded-sm bg-cyan-300"
+                      style={{
+                        height: `${[40, 95, 65, 80][bar]}%`,
+                        opacity: muted ? 0.25 : 0.9,
+                        animation: muted ? 'none' : `pulse ${0.7 + bar * 0.18}s ease-in-out infinite alternate`,
+                      }}
+                    />
+                  ))}
                 </div>
               </div>
               {!audioUnlocked && (
@@ -922,58 +2254,81 @@ export function GtaFmGame({
           </div>
         </div>
 
-        <div className="flex flex-col items-center gap-2">
-          {dialogue && (
-            <div
-              data-testid="gta-fm-dialogue"
-              className="pointer-events-auto w-full max-w-xl rounded-2xl border bg-[#08101c]/95 p-4 shadow-2xl backdrop-blur"
-              style={{
-                borderColor: `#${dialogue.accentHex.toString(16).padStart(6, '0')}88`,
-              }}
-            >
-              <div className="flex items-start justify-between gap-3">
-                <h2 className="font-display text-base sm:text-lg font-extrabold text-white">
-                  {dialogue.title}
-                </h2>
-                <button
-                  type="button"
-                  onClick={() => setDialogue(null)}
-                  aria-label="Dialog schließen"
-                  className="rounded-lg border border-slate-700 bg-[#122033] p-1.5 text-slate-300 hover:text-white"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-              <p className="mt-2 text-xs sm:text-sm leading-relaxed text-slate-200">{dialogue.body}</p>
-              <p className="mt-2 text-[10px] font-bold text-sky-300/80 uppercase">
-                [E] oder Button zum Schließen
-              </p>
+        {/* Bottom row */}
+        <div className="flex items-end justify-between gap-3">
+          {/* Minimap + controls */}
+          <div className="pointer-events-auto hidden flex-col items-start gap-2 sm:flex">
+            <div className="relative rounded-full border border-sky-400/30 bg-[#060b17]/85 p-1 shadow-2xl backdrop-blur-md">
+              <canvas
+                ref={minimapRef}
+                width={164}
+                height={164}
+                aria-label="Minikarte Neon Bay"
+                className="block h-[164px] w-[164px] rounded-full"
+              />
             </div>
-          )}
-
-          {!dialogue && nearbySpot && (
-            <button
-              type="button"
-              onClick={handleInteract}
-              data-testid="gta-fm-interact-btn"
-              className="pointer-events-auto flex items-center gap-2 rounded-xl border border-sky-300/60 bg-[#08101c]/90 px-4 py-2.5 text-xs sm:text-sm font-extrabold text-white shadow-xl backdrop-blur hover:bg-[#122033]"
-            >
-              <span className="rounded-md bg-sky-400 px-1.5 py-0.5 font-mono text-[11px] font-black text-[#08101c]">
-                E
-              </span>
-              <span>
-                {nearbySpot.prompt} · {nearbySpot.name}
-              </span>
-            </button>
-          )}
-
-          <div className="rounded-xl border border-sky-400/15 bg-[#08101c]/75 px-3 py-1.5 text-center text-[10px] sm:text-[11px] text-slate-300 backdrop-blur">
-            <span className="font-mono font-bold text-white">WASD / Pfeile</span> Bewegen ·{' '}
-            <span className="font-mono font-bold text-white">Shift</span> Sprint ·{' '}
-            <span className="font-mono font-bold text-white">Maus ziehen</span> Kamera ·{' '}
-            <span className="font-mono font-bold text-white">Mausrad</span> Zoom ·{' '}
-            <span className="font-mono font-bold text-white">E</span> Interagieren
+            <div className="max-w-[320px] rounded-xl border border-sky-400/15 bg-[#08101c]/70 px-3 py-1.5 text-[10px] leading-relaxed text-slate-300 backdrop-blur">
+              <span className="font-mono font-bold text-white">WASD</span> Bewegen ·{' '}
+              <span className="font-mono font-bold text-white">Shift</span> Sprint ·{' '}
+              <span className="font-mono font-bold text-white">Maus</span> Kamera ·{' '}
+              <span className="font-mono font-bold text-white">Rad</span> Zoom ·{' '}
+              <span className="font-mono font-bold text-white">E</span> Interagieren
+            </div>
           </div>
+
+          <div className="flex flex-1 flex-col items-center gap-2">
+            {dialogue && (
+              <div
+                data-testid="gta-fm-dialogue"
+                className="pointer-events-auto w-full max-w-xl overflow-hidden rounded-2xl border bg-[#060b17]/95 shadow-2xl backdrop-blur-md"
+                style={{ borderColor: `${hexToCss(dialogue.accentHex)}99` }}
+              >
+                <div
+                  className="h-1 w-full"
+                  style={{ backgroundColor: hexToCss(dialogue.accentHex) }}
+                />
+                <div className="p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <h2 className="font-display text-base font-extrabold text-white sm:text-lg">
+                      {dialogue.title}
+                    </h2>
+                    <button
+                      type="button"
+                      onClick={() => setDialogue(null)}
+                      aria-label="Dialog schließen"
+                      className="rounded-lg border border-slate-700 bg-[#122033] p-1.5 text-slate-300 hover:text-white"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  </div>
+                  <p className="mt-2 text-xs leading-relaxed text-slate-200 sm:text-sm">
+                    {dialogue.body}
+                  </p>
+                  <p className="mt-2 text-[10px] font-bold uppercase tracking-wider text-sky-300/80">
+                    [E] oder Button zum Schließen
+                  </p>
+                </div>
+              </div>
+            )}
+
+            {!dialogue && nearbySpot && (
+              <button
+                type="button"
+                onClick={handleInteract}
+                data-testid="gta-fm-interact-btn"
+                className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-sky-300/50 bg-[#060b17]/92 px-4 py-2.5 text-xs font-extrabold text-white shadow-2xl backdrop-blur-md transition-transform hover:scale-[1.02] hover:bg-[#122033] sm:text-sm"
+              >
+                <span className="rounded-lg bg-sky-400 px-2 py-0.5 font-mono text-[11px] font-black text-[#08101c]">
+                  E
+                </span>
+                <span>{nearbySpot.prompt}</span>
+                <span className="text-slate-500">·</span>
+                <span style={{ color: hexToCss(nearbySpot.accentHex) }}>{nearbySpot.name}</span>
+              </button>
+            )}
+          </div>
+
+          <div className="hidden w-[164px] sm:block" aria-hidden="true" />
         </div>
       </div>
     </div>

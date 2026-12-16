@@ -10,9 +10,11 @@ import {
   computeGtaCameraPosition,
   createInitialGtaPlayerState,
   createInitialGtaProgress,
+  getGtaGraphicsProfile,
   getNearestGtaSpot,
   interactWithGtaSpot,
   normalizeGtaProgress,
+  resolveGtaQualityTier,
   stepGtaPlayer,
 } from '../data/gtaFm';
 
@@ -116,6 +118,30 @@ test('GTA FM interactions mark spots visited, start first mission and cycle radi
   });
   assert.deepEqual(normalized.visitedSpotIds, ['garage']);
   assert.equal(normalized.radioStationIndex, GTA_RADIO_STATIONS.length - 1);
+});
+
+test('GTA FM quality profiles scale effects from low-spec to high cleanly', () => {
+  assert.equal(resolveGtaQualityTier('low', false), 'low');
+  assert.equal(resolveGtaQualityTier('high', true), 'low');
+  assert.equal(resolveGtaQualityTier('medium', false), 'normal');
+  assert.equal(resolveGtaQualityTier('high', false), 'high');
+  assert.equal(resolveGtaQualityTier('ultra', false), 'high');
+
+  const low = getGtaGraphicsProfile('low', false);
+  const normal = getGtaGraphicsProfile('medium', false);
+  const high = getGtaGraphicsProfile('high', false);
+
+  assert.equal(low.bloom, false);
+  assert.equal(low.shadows, false);
+  assert.equal(low.rain, false);
+  assert.equal(low.skylineDensity, 0);
+  assert.equal(normal.shadows, true);
+  assert.equal(normal.bloom, false);
+  assert.equal(normal.pixelRatioCap > low.pixelRatioCap, true);
+  assert.equal(high.bloom, true);
+  assert.equal(high.rain, true);
+  assert.ok(high.bloomStrength > 0);
+  assert.equal(high.shadowMapSize > normal.shadowMapSize, true);
 });
 
 test('third-person camera orbits behind the player target at fixed distance', () => {

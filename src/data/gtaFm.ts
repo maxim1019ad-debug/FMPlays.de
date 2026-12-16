@@ -43,11 +43,99 @@ export interface GtaSpot {
 
 export interface GtaProp {
   id: string;
-  kind: 'car' | 'lamp' | 'palm' | 'tower';
+  kind:
+    | 'car'
+    | 'lamp'
+    | 'palm'
+    | 'tower'
+    | 'bench'
+    | 'hydrant'
+    | 'planter'
+    | 'bin'
+    | 'trafficLight'
+    | 'meter';
   x: number;
   z: number;
   rotation?: number;
   colorHex?: number;
+}
+
+export type GtaQualityTier = 'low' | 'normal' | 'high';
+
+export interface GtaGraphicsProfile {
+  tier: GtaQualityTier;
+  label: string;
+  pixelRatioCap: number;
+  antialias: boolean;
+  shadows: boolean;
+  shadowMapSize: number;
+  bloom: boolean;
+  bloomStrength: number;
+  rain: boolean;
+  lightCones: boolean;
+  environmentIntensity: number;
+  skylineDensity: 0 | 1 | 2;
+  extraDetails: boolean;
+}
+
+/** Ordnet die Portal-Grafikstufe einer GTA-FM-Qualitätsstufe zu. */
+export function resolveGtaQualityTier(quality: string, lowSpecMode: boolean): GtaQualityTier {
+  if (lowSpecMode || quality === 'low') return 'low';
+  if (quality === 'medium') return 'normal';
+  return 'high';
+}
+
+export function getGtaGraphicsProfile(quality: string, lowSpecMode: boolean): GtaGraphicsProfile {
+  const tier = resolveGtaQualityTier(quality, lowSpecMode);
+  if (tier === 'low') {
+    return {
+      tier,
+      label: 'Low-Spec',
+      pixelRatioCap: 1,
+      antialias: false,
+      shadows: false,
+      shadowMapSize: 512,
+      bloom: false,
+      bloomStrength: 0,
+      rain: false,
+      lightCones: false,
+      environmentIntensity: 0.22,
+      skylineDensity: 0,
+      extraDetails: false,
+    };
+  }
+  if (tier === 'normal') {
+    return {
+      tier,
+      label: 'Normal',
+      pixelRatioCap: 1.35,
+      antialias: true,
+      shadows: true,
+      shadowMapSize: 1024,
+      bloom: false,
+      bloomStrength: 0,
+      rain: false,
+      lightCones: true,
+      environmentIntensity: 0.36,
+      skylineDensity: 1,
+      extraDetails: true,
+    };
+  }
+  return {
+    tier,
+    label: 'High',
+    pixelRatioCap: 2,
+    antialias: true,
+    shadows: true,
+    shadowMapSize: 2048,
+    bloom: true,
+    bloomStrength: 0.58,
+    rain: true,
+    lightCones: true,
+    environmentIntensity: 0.5,
+    skylineDensity: 2,
+    extraDetails: true,
+  };
 }
 
 export interface GtaRadioStation {
@@ -195,6 +283,8 @@ export const GTA_PROPS: GtaProp[] = [
   { id: 'car-1', kind: 'car', x: -2.4, z: 14, rotation: 0, colorHex: 0xf43f5e },
   { id: 'car-2', kind: 'car', x: 2.4, z: -16, rotation: Math.PI, colorHex: 0x38bdf8 },
   { id: 'car-3', kind: 'car', x: -15, z: 2.4, rotation: Math.PI / 2, colorHex: 0xfacc15 },
+  { id: 'car-4', kind: 'car', x: 2.5, z: 30, rotation: 0, colorHex: 0x8b5cf6 },
+  { id: 'car-5', kind: 'car', x: -2.5, z: -30, rotation: Math.PI, colorHex: 0x22c55e },
   { id: 'tower', kind: 'tower', x: 26.5, z: -23, colorHex: 0x22d3ee },
   { id: 'lamp-1', kind: 'lamp', x: -6.2, z: 6.2 },
   { id: 'lamp-2', kind: 'lamp', x: 6.2, z: 6.2 },
@@ -206,6 +296,22 @@ export const GTA_PROPS: GtaProp[] = [
   { id: 'palm-2', kind: 'palm', x: 10.5, z: 6.8 },
   { id: 'palm-3', kind: 'palm', x: -10.5, z: -6.8 },
   { id: 'palm-4', kind: 'palm', x: 10.5, z: -6.8 },
+  { id: 'bench-1', kind: 'bench', x: -8.4, z: 4.8, rotation: 0 },
+  { id: 'bench-2', kind: 'bench', x: 8.4, z: 4.8, rotation: Math.PI },
+  { id: 'bench-3', kind: 'bench', x: -8.4, z: -4.8, rotation: 0 },
+  { id: 'bench-4', kind: 'bench', x: 8.4, z: -4.8, rotation: Math.PI },
+  { id: 'hydrant-1', kind: 'hydrant', x: -6.9, z: 10.5 },
+  { id: 'hydrant-2', kind: 'hydrant', x: 6.9, z: -12.5 },
+  { id: 'bin-1', kind: 'bin', x: 7.1, z: 12.1 },
+  { id: 'bin-2', kind: 'bin', x: -7.1, z: -12.1 },
+  { id: 'planter-1', kind: 'planter', x: -9.6, z: 14.5 },
+  { id: 'planter-2', kind: 'planter', x: 9.6, z: 14.5 },
+  { id: 'planter-3', kind: 'planter', x: -9.6, z: -14.5 },
+  { id: 'planter-4', kind: 'planter', x: 9.6, z: -14.5 },
+  { id: 'traffic-nw', kind: 'trafficLight', x: -5.2, z: -5.2, rotation: Math.PI / 2 },
+  { id: 'traffic-ne', kind: 'trafficLight', x: 5.2, z: -5.2, rotation: Math.PI },
+  { id: 'traffic-sw', kind: 'trafficLight', x: -5.2, z: 5.2, rotation: 0 },
+  { id: 'traffic-se', kind: 'trafficLight', x: 5.2, z: 5.2, rotation: -Math.PI / 2 },
 ];
 
 export const GTA_SPOTS: GtaSpot[] = [
