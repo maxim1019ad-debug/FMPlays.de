@@ -1085,6 +1085,77 @@ export async function handleAiAutopilot(
   });
 }
 
+type ApiRouteHandler = (req: VercelApiRequest, res: ServerResponse) => Promise<void>;
+
+const API_ROUTES: Record<string, ApiRouteHandler> = {
+  '/api/health': handleHealth,
+  '/api/auth/register': handleRegister,
+  '/api/auth/login': handleLogin,
+  '/api/auth/logout': handleLogout,
+  '/api/auth/me': handleCurrentAccount,
+  '/api/auth/bootstrap-status': handleBootstrapStatus,
+  '/api/auth/claim-admin': handleAdminClaim,
+  '/api/admin/claim': handleAdminClaim,
+  '/api/admin/verify': handleAdminVerify,
+  '/api/admin/overview': handleAdminOverview,
+  '/api/admin/runtime-config': handleAdminRuntimeConfig,
+  '/api/admin/command': handleAdminAutopilot,
+  '/api/admin/autopilot': handleAdminAutopilot,
+  '/api/admin/errors': handleAdminErrors,
+  '/api/admin/ban': handleAdminBan,
+  '/api/admin/role': handleAdminRole,
+  '/api/admin/kick': handleAdminKick,
+  '/api/config': handlePublicConfig,
+  '/api/runtime-config': handleRuntimeConfig,
+  '/api/user/sync': handleUserSync,
+  '/api/profile/run-report': handleRunReport,
+  '/api/profile/consume-item': handleConsumeItem,
+  '/api/profile/redeem-code': handleRedeemCode,
+  '/api/profile/shop/skin': handleShopSkin,
+  '/api/profile/shop/board': handleShopBoard,
+  '/api/profile/shop/upgrade': handleShopUpgrade,
+  '/api/profile/shop/pack': handleShopPack,
+  '/api/profile/advent/claim': handleAdventClaim,
+  '/api/profile/christmas-gift': handleChristmasGift,
+  '/api/friends': handleFriendsList,
+  '/api/friends/add': handleFriendAdd,
+  '/api/friends/remove': handleFriendRemove,
+  '/api/ai-autopilot': handleAiAutopilot,
+  '/api/_internal/ai-autopilot': handleAiAutopilot,
+};
+
+export async function routeVercelApiRequest(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  let pathname = url.pathname.replace(/\/+$/, '') || '/';
+  if (pathname !== '/api' && !pathname.startsWith('/api/')) {
+    pathname = `/api${pathname.startsWith('/') ? pathname : `/${pathname}`}`;
+  }
+  if (req.method === 'OPTIONS') {
+    res.statusCode = 204;
+    res.setHeader('Allow', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.end();
+    return;
+  }
+  const handler = API_ROUTES[pathname];
+  if (handler) {
+    await handler(req, res);
+    return;
+  }
+  if (pathname.startsWith('/api/rooms/')) {
+    await handleRoomGet(req, res);
+    return;
+  }
+  sendJson(res, 404, {
+    error: `API-Endpunkt ${req.method ?? 'GET'} ${req.url ?? ''} nicht gefunden.`,
+    code: 'API_ROUTE_NOT_FOUND',
+  });
+}
+
 function getErrorCode(error: unknown): string {
   if (error && typeof error === 'object' && 'code' in error && typeof error.code === 'string') {
     return error.code;
