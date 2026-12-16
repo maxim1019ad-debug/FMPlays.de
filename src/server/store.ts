@@ -104,6 +104,88 @@ function serializeDatabaseProfile(account: ServerAccountRecord): string {
   return JSON.stringify(profile);
 }
 
+function toFiniteNumber(value: unknown, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+}
+
+function toStringValue(value: unknown, fallback: string): string {
+  return typeof value === 'string' ? value : fallback;
+}
+
+function toStringArray(value: unknown, fallback: string[] = []): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === 'string')
+    : [...fallback];
+}
+
+function toIntegerArray(value: unknown): number[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is number => typeof item === 'number' && Number.isInteger(item))
+    : [];
+}
+
+function normalizeLoadedAccount(
+  profileInput: unknown,
+  credentials: { username: string; passwordHash: string; salt: string; role: string },
+): ServerAccountRecord | null {
+  if (!profileInput || typeof profileInput !== 'object' || Array.isArray(profileInput)) return null;
+  const profile = profileInput as Record<string, unknown>;
+  if (typeof profile.id !== 'string' || !profile.id) return null;
+  const now = Date.now();
+  const upgradeLevels: UpgradeLevels = { ...DEFAULT_UPGRADE_LEVELS };
+  if (profile.upgradeLevels && typeof profile.upgradeLevels === 'object' && !Array.isArray(profile.upgradeLevels)) {
+    const savedLevels = profile.upgradeLevels as Record<string, unknown>;
+    for (const key of Object.keys(upgradeLevels) as Array<keyof UpgradeLevels>) {
+      const level = Number(savedLevels[key]);
+      if (Number.isFinite(level) && level >= 1) upgradeLevels[key] = Math.floor(level);
+    }
+  }
+  const adventProgress: AdventMissionProgress = {
+    ...DEFAULT_ADVENT_PROGRESS,
+    ...(profile.adventProgress && typeof profile.adventProgress === 'object' && !Array.isArray(profile.adventProgress)
+      ? profile.adventProgress as Partial<AdventMissionProgress>
+      : {}),
+  };
+  const role: UserRole = credentials.role === 'admin' || credentials.role === 'streamer'
+    ? credentials.role
+    : 'player';
+  return {
+    id: profile.id,
+    username: credentials.username,
+    friendId: toStringValue(profile.friendId, `FM-${Math.floor(1000 + Math.random() * 8999)}`),
+    passwordHash: credentials.passwordHash,
+    salt: credentials.salt,
+    role,
+    banned: Boolean(profile.banned),
+    createdAt: toFiniteNumber(profile.createdAt, now),
+    lastSeenAt: toFiniteNumber(profile.lastSeenAt, now),
+    currentMode: toStringValue(profile.currentMode, 'Portal'),
+    currentRoomCode: typeof profile.currentRoomCode === 'string' ? profile.currentRoomCode : null,
+    coins: toFiniteNumber(profile.coins, 400),
+    fmCoins: toFiniteNumber(profile.fmCoins, 0),
+    keys: toFiniteNumber(profile.keys, 3),
+    hoverboards: toFiniteNumber(profile.hoverboards, 4),
+    rankPoints: toFiniteNumber(profile.rankPoints, 0),
+    runsPlayed: toFiniteNumber(profile.runsPlayed, 0),
+    bestScore: toFiniteNumber(profile.bestScore, 0),
+    bestNoCoinTimeSec: toFiniteNumber(profile.bestNoCoinTimeSec, 0),
+    bestNoCoinDistance: toFiniteNumber(profile.bestNoCoinDistance, 0),
+    totalDistance: toFiniteNumber(profile.totalDistance, 0),
+    activeSkinId: toStringValue(profile.activeSkinId, 'old-school'),
+    ownedSkinIds: toStringArray(profile.ownedSkinIds, ['old-school']),
+    activeBoardId: toStringValue(profile.activeBoardId, 'standard-board'),
+    ownedBoardIds: toStringArray(profile.ownedBoardIds, ['standard-board']),
+    upgradeLevels,
+    badges: toStringArray(profile.badges),
+    redeemedCodes: toStringArray(profile.redeemedCodes),
+    adventClaimedDays: toIntegerArray(profile.adventClaimedDays),
+    adventProgress,
+    christmasGiftClaimed: Boolean(profile.christmasGiftClaimed),
+    friends: toStringArray(profile.friends),
+    hmacSignature: toStringValue(profile.hmacSignature, ''),
+  };
+}
+
 const DATA_DIR = process.env.FMPLAYS_DATA_DIR
   ? path.resolve(process.env.FMPLAYS_DATA_DIR)
   : path.resolve(process.cwd(), '.data');
@@ -136,23 +218,21 @@ export class ServerAccountStore {
       username: string;
       password_hash: string;
       role: UserRole;
-      profile: ServerAccountRecord;
+      profile: unknown;
     }>('SELECT id, username, password_hash, role, profile FROM users');
     for (const row of users) {
-      const profile = row.profile;
-      if (!profile || typeof profile.id !== 'string') continue;
       const [salt, passwordHash] = row.password_hash.split(':', 2);
       if (!salt || !passwordHash) continue;
-      const account: ServerAccountRecord = {
-        ...profile,
+      const account = normalizeLoadedAccount(row.profile, {
         username: row.username,
         passwordHash,
         salt,
         role: row.role,
-      };
+      });
+      if (!account) continue;
       this.accounts.set(account.id, account);
       this.databaseUserIds.set(account.id, row.id);
-      this.databaseProfiles.set(account.id, JSON.stringify(profile));
+      this.databaseProfiles.set(account.id, JSON.stringify(row.profile));
     }
     const sessions = await queryDatabase<{
       token: string;

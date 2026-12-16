@@ -1,4 +1,4 @@
-import type { GraphicsQuality } from './portalLogic';
+import type { GraphicsQuality } from './portalLogic.ts';
 
 export type AdminLiveEventKey = 'turboPhase' | 'doubleCoins' | 'nightMode' | 'moreTrains';
 

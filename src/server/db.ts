@@ -45,16 +45,29 @@ export async function ensureDatabaseSchema(): Promise<boolean> {
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
-        ALTER TABLE users ADD COLUMN IF NOT EXISTS profile JSONB NOT NULL DEFAULT '{}'::jsonb;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS username VARCHAR(64);
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS username_lower VARCHAR(64);
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash TEXT NOT NULL DEFAULT '';
         ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'player';
         ALTER TABLE users ADD COLUMN IF NOT EXISTS coins INTEGER NOT NULL DEFAULT 400;
         ALTER TABLE users ADD COLUMN IF NOT EXISTS fm_points INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS unlocked_skins JSONB NOT NULL DEFAULT '["default"]'::jsonb;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS equipped_skin VARCHAR(64) NOT NULL DEFAULT 'default';
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS quest_progress JSONB NOT NULL DEFAULT '{}'::jsonb;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS stats JSONB NOT NULL DEFAULT '{"highScore": 0, "runs": 0, "totalCoins": 0}'::jsonb;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS profile JSONB NOT NULL DEFAULT '{}'::jsonb;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+        UPDATE users SET username_lower = LOWER(username) WHERE username_lower IS NULL OR username_lower = '';
+        CREATE UNIQUE INDEX IF NOT EXISTS users_username_key ON users(username);
+        CREATE UNIQUE INDEX IF NOT EXISTS users_username_lower_key ON users(username_lower);
         CREATE TABLE IF NOT EXISTS sessions (
           token VARCHAR(128) PRIMARY KEY,
           user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
           expires_at TIMESTAMPTZ NOT NULL,
           created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+        ALTER TABLE sessions ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
         CREATE INDEX IF NOT EXISTS sessions_expires_at_idx ON sessions(expires_at);
         CREATE TABLE IF NOT EXISTS system_config (
           config_key VARCHAR(64) PRIMARY KEY,
@@ -62,6 +75,8 @@ export async function ensureDatabaseSchema(): Promise<boolean> {
           updated_by VARCHAR(64),
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
+        ALTER TABLE system_config ADD COLUMN IF NOT EXISTS updated_by VARCHAR(64);
+        ALTER TABLE system_config ADD COLUMN IF NOT EXISTS updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
         CREATE TABLE IF NOT EXISTS autopilot_logs (
           id SERIAL PRIMARY KEY,
           admin_username VARCHAR(64) NOT NULL,

@@ -3,13 +3,14 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
-  "routes": [
+  "rewrites": [
     {
-      "handle": "filesystem"
+      "source": "/api/(.*)",
+      "destination": "/api"
     },
     {
-      "src": "^/(?!api(?:/|$)|models/|assets/|src/|.*\\.glb$|.*\\.gltf$).*$",
-      "dest": "/index.html"
+      "source": "/((?!api/|models/|assets/|src/|.*\\.glb$|.*\\.gltf$).*)",
+      "destination": "/index.html"
     }
   ]
 }

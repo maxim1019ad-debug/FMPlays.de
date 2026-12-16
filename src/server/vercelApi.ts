@@ -95,7 +95,12 @@ export function requireMethod(req: VercelApiRequest, method: string): void {
 }
 
 export async function readJsonBody(req: VercelApiRequest): Promise<JsonBody> {
-  let raw = req.body;
+  let raw: unknown;
+  try {
+    raw = req.body;
+  } catch {
+    throw new ApiHttpError(400, 'INVALID_JSON', 'Request-Body enthält kein gültiges JSON.');
+  }
   if (raw === undefined) {
     const chunks: Buffer[] = [];
     for await (const chunk of req) {
@@ -351,7 +356,15 @@ export async function handleHealth(
     if (!hasDatabaseUrl()) {
       throw new ApiHttpError(503, 'DATABASE_URL_MISSING', 'Datenbankverbindung fehlt: DATABASE_URL muss gesetzt sein.');
     }
-    const database = await checkDatabaseConnection();
+    let database = false;
+    try {
+      database = await checkDatabaseConnection();
+    } catch (error) {
+      console.error('[FMPlays API] Database health check failed:', errorMessage(error));
+    }
+    if (!database) {
+      throw new ApiHttpError(503, 'DATABASE_UNAVAILABLE', 'Datenbank ist derzeit nicht erreichbar.');
+    }
     sendJson(res, 200, {
       ok: true,
       database,
@@ -1048,14 +1061,31 @@ export async function handleAdminKick(
   });
 }
 
+export async function handleRoomList(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'GET');
+    sendJson(res, 200, { rooms: [], websocketAvailable: false });
+  });
+}
+
 export async function handleRoomGet(
   req: VercelApiRequest,
   res: ServerResponse,
 ): Promise<void> {
   await runApiHandler(req, res, async () => {
     requireMethod(req, 'GET');
-    const url = new URL(req.url ?? '/', 'http://localhost');
-    const code = normalizeRoomCode(decodeURIComponent(url.pathname.split('/').pop() ?? ''));
+    const pathname = extractApiPathname(req);
+    const codePart = pathname.startsWith('/api/rooms/') ? pathname.slice('/api/rooms/'.length) : '';
+    let decodedCode = codePart;
+    try {
+      decodedCode = decodeURIComponent(codePart);
+    } catch {
+      decodedCode = codePart;
+    }
+    const code = normalizeRoomCode(decodedCode.split('/')[0] ?? '');
     if (!code) throw new ApiHttpError(400, 'INVALID_ROOM_CODE', 'Ungültiger Raumcode.');
     throw new ApiHttpError(404, 'ROOM_NOT_FOUND', 'Raum nicht gefunden');
   });
@@ -1120,19 +1150,51 @@ const API_ROUTES: Record<string, ApiRouteHandler> = {
   '/api/friends': handleFriendsList,
   '/api/friends/add': handleFriendAdd,
   '/api/friends/remove': handleFriendRemove,
+  '/api/rooms': handleRoomList,
   '/api/ai-autopilot': handleAiAutopilot,
   '/api/_internal/ai-autopilot': handleAiAutopilot,
 };
+
+function readHeader(req: VercelApiRequest, name: string): string | null {
+  const value = req.headers[name];
+  if (Array.isArray(value)) return value[0] ?? null;
+  return typeof value === 'string' ? value : null;
+}
+
+function normalizePathname(pathname: string): string {
+  return pathname.replace(/\/+$/, '') || '/';
+}
+
+function extractApiPathname(req: VercelApiRequest): string {
+  const url = new URL(req.url ?? '/', 'http://localhost');
+  let pathname = normalizePathname(url.pathname);
+  if (pathname === '/api' || pathname === '/api/index') {
+    for (const headerName of ['x-vercel-original-url', 'x-original-url', 'x-rewrite-url', 'x-forwarded-uri']) {
+      const candidate = readHeader(req, headerName);
+      if (!candidate) continue;
+      try {
+        const candidatePath = normalizePathname(new URL(candidate, 'http://localhost').pathname);
+        if (candidatePath.startsWith('/api/')) {
+          pathname = candidatePath;
+          break;
+        }
+      } catch {
+        // Ignore malformed rewrite headers and keep the request pathname.
+      }
+    }
+  }
+  if (pathname === '/api/index') pathname = '/api';
+  if (pathname !== '/api' && !pathname.startsWith('/api/')) {
+    pathname = normalizePathname(`/api${pathname.startsWith('/') ? pathname : `/${pathname}`}`);
+  }
+  return pathname;
+}
 
 export async function routeVercelApiRequest(
   req: VercelApiRequest,
   res: ServerResponse,
 ): Promise<void> {
-  const url = new URL(req.url ?? '/', 'http://localhost');
-  let pathname = url.pathname.replace(/\/+$/, '') || '/';
-  if (pathname !== '/api' && !pathname.startsWith('/api/')) {
-    pathname = `/api${pathname.startsWith('/') ? pathname : `/${pathname}`}`;
-  }
+  const pathname = extractApiPathname(req);
   if (req.method === 'OPTIONS') {
     res.statusCode = 204;
     res.setHeader('Allow', 'GET, POST, OPTIONS');
