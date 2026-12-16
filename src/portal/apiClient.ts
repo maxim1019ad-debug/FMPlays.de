@@ -323,7 +323,7 @@ async function apiFetch<T>(url: string, init: RequestInit = {}): Promise<T> {
   const serverMessage = typeof data?.error === 'string' && data.error.trim()
     ? data.error
     : responseSnippet || res.statusText || 'Keine Fehlermeldung im Server-Response.';
-  const detail = responseErrorMessage(res.status, res.statusText, data?.code || '', serverMessage);
+  const detail = `${url}: ${responseErrorMessage(res.status, res.statusText, data?.code || '', serverMessage)}`;
   if (!res.ok) {
     if (res.status === 404 || res.status === 405 || !isJson) {
       throw new ApiUnavailableError(detail);
