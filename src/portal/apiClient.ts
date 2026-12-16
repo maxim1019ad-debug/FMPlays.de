@@ -120,6 +120,12 @@ function isApiUnavailable(error: unknown): error is ApiUnavailableError {
   return error instanceof ApiUnavailableError;
 }
 
+function responseErrorMessage(status: number, statusText: string, code: string, message: string): string {
+  const statusLabel = `HTTP ${status}${statusText ? ` ${statusText}` : ''}`;
+  const codeLabel = code ? ` [${code}]` : '';
+  return `${statusLabel}${codeLabel}: ${message}`;
+}
+
 function readLocalAccounts(): Record<string, LocalAccountRecord> {
   try {
     const raw = window.localStorage.getItem(LOCAL_ACCOUNTS_KEY);
@@ -304,13 +310,27 @@ async function apiFetch<T>(url: string, init: RequestInit = {}): Promise<T> {
     throw error;
   }
   const isJson = res.headers.get('content-type')?.includes('application/json') ?? false;
-  if (res.status === 404 || res.status === 405 || !isJson) {
-    throw new ApiUnavailableError('API-Endpunkt ist auf diesem Deployment nicht verfügbar.');
+  const responseText = await res.text();
+  let data: (T & { error?: string; code?: string }) | undefined;
+  if (isJson && responseText) {
+    try {
+      data = JSON.parse(responseText) as T & { error?: string; code?: string };
+    } catch {
+      data = undefined;
+    }
   }
-  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  const responseSnippet = responseText.trim().replace(/\s+/g, ' ').slice(0, 500);
+  const serverMessage = typeof data?.error === 'string' && data.error.trim()
+    ? data.error
+    : responseSnippet || res.statusText || 'Keine Fehlermeldung im Server-Response.';
+  const detail = responseErrorMessage(res.status, res.statusText, data?.code || '', serverMessage);
   if (!res.ok) {
-    throw new Error(data.error || `Serverfehler (${res.status})`);
+    if (res.status === 404 || res.status === 405 || !isJson) {
+      throw new ApiUnavailableError(detail);
+    }
+    throw new Error(detail);
   }
+  if (!isJson || !data) throw new ApiUnavailableError(detail);
   return data;
 }
 
@@ -423,7 +443,7 @@ export async function fetchCurrentAccount(): Promise<{
 }
 
 export async function claimAdminRole(setupCode?: string): Promise<{ account: ServerAccountProfile }> {
-  return apiFetch('/api/admin/claim', {
+  return apiFetch('/api/admin/verify', {
     method: 'POST',
     body: JSON.stringify({ setupCode }),
   });

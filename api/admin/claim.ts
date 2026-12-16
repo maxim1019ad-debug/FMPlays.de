@@ -1,6 +1,6 @@
-import type { Request, Response } from 'express';
-import { handleVercelRequest } from '../../server.ts';
+import type { ServerResponse } from 'node:http';
+import { handleAdminVerify, type VercelApiRequest } from '../../src/server/vercelApi.ts';
 
-export default function handler(req: Request, res: Response): Promise<void> {
-  return handleVercelRequest(req, res);
+export default function handler(req: VercelApiRequest, res: ServerResponse): Promise<void> {
+  return handleAdminVerify(req, res);
 }
