@@ -103,6 +103,7 @@ export interface AdminOverviewResponse {
 
 // Keep auth token strictly in JS memory (never localStorage) for security
 let inMemoryToken: string | null = null;
+const allowOfflineMode = !import.meta.env.PROD;
 const LOCAL_ACCOUNTS_KEY = 'fmplays-local-accounts-v1';
 const LOCAL_SESSION_KEY = 'fmplays-local-session-v1';
 const LOCAL_ADMIN_CONFIG_KEY = 'fmplays-admin-runtime-config-v1';
@@ -215,6 +216,7 @@ function setLocalSession(id: string | null): void {
 }
 
 export function getOfflineSessionAccount(): ServerAccountProfile | null {
+  if (!allowOfflineMode) return null;
   try {
     const id = window.localStorage.getItem(LOCAL_SESSION_KEY);
     if (!id || !isLocalAccountId(id)) return null;
@@ -319,7 +321,9 @@ export async function fetchBootstrapStatus(): Promise<{
   try {
     return await apiFetch('/api/auth/bootstrap-status');
   } catch (error) {
-    if (isApiUnavailable(error)) return { hasAdmin: true, serverSetupCodeConfigured: false };
+    if (isApiUnavailable(error) && allowOfflineMode) {
+      return { hasAdmin: true, serverSetupCodeConfigured: false };
+    }
     throw error;
   }
 }
@@ -343,6 +347,7 @@ export async function registerAccount(
     return res;
   } catch (error) {
     if (!isApiUnavailable(error)) throw error;
+    if (!allowOfflineMode) throw error;
     if (role === 'admin') {
       throw new Error('Admin-Konten können aus Sicherheitsgründen nur über den Server-Setup-Code erstellt werden.');
     }
@@ -379,6 +384,7 @@ export async function loginAccount(
     return res;
   } catch (error) {
     if (!isApiUnavailable(error)) throw error;
+    if (!allowOfflineMode) throw error;
     const match = Object.entries(readLocalAccounts()).find(
       ([, entry]) => entry.account.username.toLowerCase() === username.trim().toLowerCase(),
     );
@@ -409,6 +415,7 @@ export async function fetchCurrentAccount(): Promise<{
     return await apiFetch('/api/auth/me');
   } catch (error) {
     if (!isApiUnavailable(error)) throw error;
+    if (!allowOfflineMode) throw error;
     const account = getOfflineSessionAccount();
     if (!account) throw error;
     return { account, hasAdmin: false };
@@ -634,7 +641,7 @@ export async function fetchAdminRuntimeConfig(): Promise<AdminRuntimeConfig> {
     storeAdminRuntimeConfig(config);
     return config;
   } catch (error) {
-    if (isApiUnavailable(error)) return getStoredAdminRuntimeConfig();
+    if (isApiUnavailable(error) && allowOfflineMode) return getStoredAdminRuntimeConfig();
     throw error;
   }
 }

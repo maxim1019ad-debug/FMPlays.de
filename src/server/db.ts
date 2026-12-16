@@ -1,6 +1,6 @@
 import { Pool, type PoolClient, type QueryResultRow } from 'pg';
 
-const connectionString = process.env.DATABASE_URL?.trim() || process.env.POSTGRES_URL?.trim();
+const connectionString = process.env.DATABASE_URL?.trim();
 const isProduction = process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
 
 let pool: Pool | null = null;
@@ -13,7 +13,7 @@ export function hasDatabaseUrl(): boolean {
 export async function ensureDatabaseSchema(): Promise<boolean> {
   if (!connectionString) {
     if (isProduction) {
-      throw new Error('Datenbankverbindung fehlt: DATABASE_URL oder POSTGRES_URL muss gesetzt sein.');
+      throw new Error('Datenbankverbindung fehlt: DATABASE_URL muss gesetzt sein.');
     }
     return false;
   }
@@ -90,7 +90,7 @@ export async function ensureDatabaseSchema(): Promise<boolean> {
 
 export function getPool(): Pool {
   if (!connectionString) {
-    throw new Error('Datenbankverbindung fehlt: DATABASE_URL oder POSTGRES_URL muss gesetzt sein.');
+    throw new Error('Datenbankverbindung fehlt: DATABASE_URL muss gesetzt sein.');
   }
   if (!pool) {
     const url = new URL(connectionString);

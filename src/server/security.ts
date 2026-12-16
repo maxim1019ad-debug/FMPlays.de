@@ -41,7 +41,7 @@ export async function initializeServerSecret(): Promise<void> {
     cachedSecret = configured;
     return;
   }
-  if (process.env.DATABASE_URL?.trim() || process.env.POSTGRES_URL?.trim()) {
+  if (process.env.DATABASE_URL?.trim()) {
     const { queryDatabase, withDatabaseTransaction } = await import('./db.ts');
     const existing = await queryDatabase<{ config_value: string }>(
       `SELECT config_value #>> '{}' AS config_value

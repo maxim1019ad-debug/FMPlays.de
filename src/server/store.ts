@@ -106,9 +106,8 @@ function serializeDatabaseProfile(account: ServerAccountRecord): string {
 
 const DATA_DIR = process.env.FMPLAYS_DATA_DIR
   ? path.resolve(process.env.FMPLAYS_DATA_DIR)
-  : process.env.VERCEL && !hasDatabaseUrl()
-    ? '/tmp/fmplays'
-    : path.resolve(process.cwd(), '.data');
+  : path.resolve(process.cwd(), '.data');
+const isProduction = Boolean(process.env.VERCEL) || process.env.NODE_ENV === 'production';
 const STORE_PATH = path.join(DATA_DIR, 'fmplays-v12.json');
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const ONLINE_WINDOW_MS = 90_000;
@@ -122,7 +121,7 @@ export class ServerAccountStore {
   private revokedSessionTokens = new Set<string>();
 
   constructor() {
-    if (!hasDatabaseUrl()) this.loadFromDisk();
+    if (!hasDatabaseUrl() && !isProduction) this.loadFromDisk();
   }
 
   async loadFromDatabase(): Promise<void> {
@@ -269,6 +268,9 @@ export class ServerAccountStore {
 
   persist(): void {
     if (hasDatabaseUrl()) return;
+    if (isProduction) {
+      throw new Error('Kontodaten können in Production nur mit DATABASE_URL gespeichert werden.');
+    }
     try {
       fs.mkdirSync(DATA_DIR, { recursive: true });
       const payload: StoreFileSchema = {
@@ -537,9 +539,7 @@ export class ServerAccountStore {
   }
 
   private isValidAdminSetupCode(candidate?: string): boolean {
-    const configured = process.env.ADMIN_SETUP_CODE?.trim()
-      || process.env.ADMIN_PASSWORD?.trim()
-      || process.env.ADMIN_SETUP?.trim();
+    const configured = process.env.ADMIN_SETUP_CODE?.trim();
     if (!configured || !candidate) return false;
     const expected = Buffer.from(configured);
     const actual = Buffer.from(candidate.trim());
