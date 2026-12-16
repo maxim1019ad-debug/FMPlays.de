@@ -192,6 +192,17 @@ export function TopNav({
 
         {/* Zone 3: Dual Currencies, Streamer Toggle & Account */}
         <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+          {isAdmin && (
+            <button
+              type="button"
+              onClick={() => onSelectTab('admin')}
+              className="inline-flex items-center gap-1 rounded-lg border border-amber-300/70 bg-amber-300 px-2.5 py-1.5 text-[11px] font-black text-[#08101c] shadow-[0_0_16px_rgba(252,211,77,0.22)] hover:bg-amber-200 sm:px-3"
+            >
+              <Shield className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Admin-Dashboard</span>
+              <span className="sm:hidden">Admin</span>
+            </button>
+          )}
           {/* Streamer-Modus Switch */}
           <button
             type="button"

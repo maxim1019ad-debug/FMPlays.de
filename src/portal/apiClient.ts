@@ -416,7 +416,7 @@ export async function fetchCurrentAccount(): Promise<{
 }
 
 export async function claimAdminRole(setupCode?: string): Promise<{ account: ServerAccountProfile }> {
-  return apiFetch('/api/auth/claim-admin', {
+  return apiFetch('/api/admin/claim', {
     method: 'POST',
     body: JSON.stringify({ setupCode }),
   });
@@ -574,10 +574,63 @@ export async function requestAiAutopilotReview(diagnostics: {
   });
 }
 
+export interface AdminWatcherStatus {
+  database: boolean;
+  registeredPlayers: number;
+  errors: Array<{
+    id: number;
+    source: string;
+    message: string;
+    fps: number | null;
+    createdAt: string;
+  }>;
+  autopilotLogs: Array<Record<string, unknown>>;
+}
+
+export async function fetchAdminWatcherStatus(): Promise<AdminWatcherStatus> {
+  return apiFetch('/api/admin/errors');
+}
+
+export async function reportClientErrors(payload: {
+  fps: number;
+  errors: Array<{ type: string; message: string; stack?: string }>;
+}): Promise<{ ok: boolean }> {
+  return apiFetch('/api/admin/errors', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function fetchAdminRuntimeConfig(): Promise<AdminRuntimeConfig> {
   try {
-    const response = await apiFetch<{ config: AdminRuntimeConfig }>('/api/runtime-config');
+    const response = await apiFetch<{ config: Record<string, unknown> }>('/api/config');
     const config = normalizeAdminRuntimeConfig(response.config);
+    if (response.config.winterMode === true) {
+      config.winterOverride = 'on';
+    } else if (response.config.winterMode === false && config.winterOverride !== 'auto') {
+      config.winterOverride = 'off';
+    }
+    if (
+      typeof response.config.coinSpawnMultiplier === 'number' &&
+      Number.isFinite(response.config.coinSpawnMultiplier) &&
+      response.config.coinSpawnMultiplier >= 0.6 &&
+      response.config.coinSpawnMultiplier <= 2
+    ) {
+      config.spawnRateMultiplier = response.config.coinSpawnMultiplier;
+      config.gameplayOverride = true;
+    }
+    if (typeof response.config.activeEvent === 'string') {
+      config.liveEvents = {
+        ...config.liveEvents,
+        doubleCoins: response.config.activeEvent === 'doubleCoins',
+      };
+      config.liveEventsOverride = true;
+    }
+    if (response.config.safeModeGraphics === true) {
+      config.graphicsQuality = 'low';
+      config.settingsOverride = true;
+      config.snowfallEnabled = false;
+    }
     storeAdminRuntimeConfig(config);
     return config;
   } catch (error) {
@@ -590,12 +643,16 @@ export async function executeAdminCommand(command: string): Promise<{
   summary: string;
   actions: AdminCommandAction[];
   config: AdminRuntimeConfig;
+  provider: string;
+  logs: Array<Record<string, unknown>>;
 }> {
   const result = await apiFetch<{
     summary: string;
     actions: AdminCommandAction[];
     config: AdminRuntimeConfig;
-  }>('/api/admin/command', {
+    provider: string;
+    logs: Array<Record<string, unknown>>;
+  }>('/api/admin/autopilot', {
     method: 'POST',
     body: JSON.stringify({ command }),
   });

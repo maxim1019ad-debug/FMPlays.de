@@ -19,7 +19,9 @@ import {
   adminSetUserRole,
   executeAdminCommand,
   fetchAdminOverview,
+  fetchAdminWatcherStatus,
   requestAiAutopilotReview,
+  type AdminWatcherStatus,
   type AdminOverviewResponse,
   type ServerAccountProfile,
 } from '../portal/apiClient';
@@ -77,6 +79,9 @@ export function AdminDashboardModal({
     summary: string;
     actions: AdminCommandAction[];
   } | null>(null);
+  const [watcherStatus, setWatcherStatus] = useState<AdminWatcherStatus | null>(null);
+  const [safeModeEnabled, setSafeModeEnabled] = useState(false);
+  const [autopilotLogs, setAutopilotLogs] = useState<Array<Record<string, unknown>>>([]);
 
   const isAdmin = authUser?.role === 'admin';
 
@@ -87,6 +92,9 @@ export function AdminDashboardModal({
     try {
       const data = await fetchAdminOverview();
       setOverview(data);
+      const watcher = await fetchAdminWatcherStatus();
+      setWatcherStatus(watcher);
+      setAutopilotLogs(watcher.autopilotLogs);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Admin-Daten konnten nicht geladen werden.');
     } finally {
@@ -131,11 +139,30 @@ export function AdminDashboardModal({
     try {
       const result = await executeAdminCommand(adminCommand);
       onApplyAdminConfig(result.config);
+      setAutopilotLogs(result.logs);
       setCommandResult({ summary: result.summary, actions: result.actions });
       setActionNotice('Admin-Befehl gespeichert und sofort angewendet.');
       setAdminCommand('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Admin-Befehl konnte nicht ausgeführt werden.');
+    } finally {
+      setCommandLoading(false);
+    }
+  };
+
+  const runQuickCommand = async (command: string): Promise<boolean> => {
+    setCommandLoading(true);
+    setError(null);
+    try {
+      const result = await executeAdminCommand(command);
+      onApplyAdminConfig(result.config);
+      setAutopilotLogs(result.logs);
+      setCommandResult({ summary: result.summary, actions: result.actions });
+      setActionNotice('Schnellbefehl gespeichert und live angewendet.');
+      return true;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Schnellbefehl fehlgeschlagen.');
+      return false;
     } finally {
       setCommandLoading(false);
     }
@@ -497,6 +524,63 @@ export function AdminDashboardModal({
               <span className="font-mono text-lg font-black">{monitor.fps || '—'} FPS</span>
             </div>
           </header>
+
+          <div className="grid gap-3 sm:grid-cols-3">
+            <div className="rounded-xl border border-sky-400/25 bg-[#08101c] p-3 text-xs">
+              <span className="text-slate-400">Neon-Datenbank</span>
+              <p className={`mt-1 font-extrabold ${watcherStatus?.database ? 'text-emerald-300' : 'text-red-300'}`}>
+                {watcherStatus?.database ? 'Verbunden' : 'Nicht verbunden'}
+              </p>
+            </div>
+            <div className="rounded-xl border border-sky-400/25 bg-[#08101c] p-3 text-xs">
+              <span className="text-slate-400">Registrierte Spieler</span>
+              <p className="mt-1 font-mono text-lg font-black text-white">{watcherStatus?.registeredPlayers ?? '—'}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const nextEnabled = !safeModeEnabled;
+                void runQuickCommand(nextEnabled ? 'Aktiviere den Grafik-Safe-Mode mit performanter Grafik.' : 'Aktiviere Normalmodus.')
+                  .then((success) => {
+                    if (success) setSafeModeEnabled(nextEnabled);
+                  });
+              }}
+              className={`rounded-xl border p-3 text-left text-xs font-extrabold ${safeModeEnabled ? 'border-amber-300/50 bg-amber-950/30 text-amber-200' : 'border-sky-400/25 bg-[#08101c] text-slate-200'}`}
+            >
+              Auto-Safe-Mode: {safeModeEnabled ? 'Ein' : 'Aus'}
+            </button>
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <button type="button" disabled={commandLoading} onClick={() => void runQuickCommand('Aktiviere Wintermodus mit Schnee.')} className="rounded-lg border border-sky-300/30 bg-sky-950/30 px-3 py-2 text-xs font-bold text-sky-100 disabled:opacity-50">Wintermodus</button>
+            <button type="button" disabled={commandLoading} onClick={() => void runQuickCommand('Aktiviere doppelte Coins.')} className="rounded-lg border border-amber-300/30 bg-amber-950/30 px-3 py-2 text-xs font-bold text-amber-100 disabled:opacity-50">2× Coins</button>
+            <button type="button" disabled={commandLoading} onClick={() => void runQuickCommand('Aktiviere Normalmodus.')} className="rounded-lg border border-slate-500/40 bg-slate-900 px-3 py-2 text-xs font-bold text-slate-200 disabled:opacity-50">Normalmodus</button>
+          </div>
+
+          {watcherStatus?.errors?.length ? (
+            <div className="rounded-xl border border-red-400/25 bg-red-950/20 p-3">
+              <h3 className="text-xs font-extrabold text-red-200">Letzte Fehlerberichte</h3>
+              <ul className="mt-2 space-y-1 text-xs text-slate-300">
+                {watcherStatus.errors.slice(0, 5).map((entry) => (
+                  <li key={entry.id}>{entry.source}: {entry.message} {entry.fps !== null ? `(${entry.fps} FPS)` : ''}</li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+
+          <div className="rounded-xl border border-sky-400/20 bg-[#08101c] p-3">
+            <h3 className="text-xs font-extrabold text-slate-200">Auto-Pilot-Verlauf (letzte 20)</h3>
+            {autopilotLogs.length ? (
+              <ul className="mt-2 max-h-48 space-y-2 overflow-y-auto">
+                {autopilotLogs.map((entry, index) => (
+                  <li key={String(entry.id ?? index)} className="border-t border-slate-800 pt-2 text-xs">
+                    <p className="font-semibold text-slate-200">{String(entry.aiSummary ?? 'Admin-Befehl ausgeführt')}</p>
+                    <p className="mt-0.5 text-slate-400">{String(entry.commandText ?? '')} · {String(entry.providerUsed ?? '')}</p>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className="mt-2 text-xs text-slate-500">Noch keine Auto-Pilot-Befehle in dieser Sitzung geladen.</p>}
+          </div>
 
           <div className="flex flex-wrap gap-2">
             <button
