@@ -1,6 +1,6 @@
 import type { ServerResponse } from 'node:http';
-import { handleAdminVerify, type VercelApiRequest } from '../../src/server/vercelApi.ts';
+import { handleAdminClaim, type VercelApiRequest } from '../../src/server/vercelApi.ts';
 
 export default function handler(req: VercelApiRequest, res: ServerResponse): Promise<void> {
-  return handleAdminVerify(req, res);
+  return handleAdminClaim(req, res);
 }

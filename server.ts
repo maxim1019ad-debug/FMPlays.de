@@ -46,16 +46,18 @@ import {
   validateRunPlausibility,
 } from './src/utils/portalLogic.ts';
 import { ServerAccountStore, type ServerAccountRecord } from './src/server/store.ts';
-import { checkDatabaseConnection, ensureDatabaseSchema, hasDatabaseUrl, queryDatabase, withDatabaseTransaction } from './src/server/db.ts';
+import { checkDatabaseConnection, ensureDatabaseSchema, hasDatabaseUrl, queryDatabase } from './src/server/db.ts';
 import { initializeServerSecret } from './src/server/security.ts';
-import { analyzeDiagnostics, interpretAdminCommand } from './api/ai-autopilot.ts';
+import { analyzeDiagnostics, interpretAdminCommand } from './src/server/aiAutopilot.ts';
 import {
   applyAdminCommandActions,
   type AdminRuntimeConfig,
 } from './src/utils/adminRuntimeConfig.ts';
 import {
-  getAdminRuntimeConfig,
-  saveAdminRuntimeConfig,
+  loadAutopilotLogs,
+  readAdminRuntimeConfig,
+  readPublicRuntimeConfig,
+  saveAdminRuntimeConfigPersistent,
 } from './src/server/adminRuntimeConfigStore.ts';
 
 interface ServerPlayer extends RemotePlayerState {
@@ -94,47 +96,6 @@ let nextClientSeq = 1;
 let application: Express | null = null;
 let initialization: Promise<void> | null = null;
 const aiRequestTimes = new Map<string, number>();
-
-async function readRuntimeConfig(): Promise<AdminRuntimeConfig> {
-  if (!hasDatabaseUrl()) return getAdminRuntimeConfig();
-  const rows = await queryDatabase<{ config_value: AdminRuntimeConfig }>(
-    `SELECT config_value FROM system_config WHERE config_key = 'adminRuntimeConfig'`,
-  );
-  return rows[0]?.config_value ?? getAdminRuntimeConfig();
-}
-
-async function readPublicConfig(): Promise<AdminRuntimeConfig & {
-  winterMode: boolean;
-  season: string;
-  activeEvent: string;
-  coinSpawnMultiplier: number;
-  obstacleSpeedMultiplier: number;
-  safeModeGraphics: boolean;
-}> {
-  const runtime = await readRuntimeConfig();
-  if (!hasDatabaseUrl()) {
-    return {
-      ...runtime,
-      winterMode: runtime.winterOverride === 'on',
-      season: 'winter',
-      activeEvent: runtime.liveEvents.doubleCoins ? 'doubleCoins' : '',
-      coinSpawnMultiplier: runtime.liveEvents.doubleCoins ? 2 : runtime.spawnRateMultiplier,
-      obstacleSpeedMultiplier: 1,
-      safeModeGraphics: runtime.graphicsQuality === 'low',
-    };
-  }
-  const rows = await queryDatabase<{ config_value: Record<string, unknown> }>(
-    `SELECT config_value FROM system_config WHERE config_key = 'gameplayConfig'`,
-  );
-  return { ...runtime, ...(rows[0]?.config_value ?? {}) } as AdminRuntimeConfig & {
-    winterMode: boolean;
-    season: string;
-    activeEvent: string;
-    coinSpawnMultiplier: number;
-    obstacleSpeedMultiplier: number;
-    safeModeGraphics: boolean;
-  };
-}
 
 export async function handleVercelRequest(req: Request, res: Response): Promise<void> {
   if (!initialization) {
@@ -466,13 +427,13 @@ async function main(): Promise<void> {
   });
 
   app.get('/api/runtime-config', (_req, res) => {
-    void readRuntimeConfig()
+    void readAdminRuntimeConfig()
       .then((config) => res.json({ config }))
       .catch(() => res.status(503).json({ error: 'Systemkonfiguration konnte nicht geladen werden.' }));
   });
 
   app.get('/api/config', (_req, res) => {
-    void readPublicConfig()
+    void readPublicRuntimeConfig()
       .then((config) => res.json({ config }))
       .catch(() => res.status(503).json({ error: 'Systemkonfiguration konnte nicht geladen werden.' }));
   });
@@ -486,6 +447,11 @@ async function main(): Promise<void> {
   // === AUTH ENDPOINTS ===
   app.post('/api/auth/register', (req, res) => {
     const { username, password, role, setupCode } = req.body ?? {};
+    const adminAttempt = role === 'admin' || (typeof setupCode === 'string' && Boolean(setupCode.trim()));
+    if (adminAttempt && !process.env.ADMIN_SETUP_CODE?.trim()) {
+      res.status(503).json({ error: 'Admin-Verifizierung ist nicht konfiguriert: ADMIN_SETUP_CODE fehlt in der Server-Umgebung.' });
+      return;
+    }
     const result = store.register(
       String(username ?? ''),
       String(password ?? ''),
@@ -529,9 +495,13 @@ async function main(): Promise<void> {
     });
   });
 
-  app.post('/api/auth/claim-admin', (req, res) => {
+  const handleClaimAdmin = (req: Request, res: Response) => {
     const acc = requireAuth(req, res);
     if (!acc) return;
+    if (!process.env.ADMIN_SETUP_CODE?.trim()) {
+      res.status(503).json({ error: 'Admin-Verifizierung ist nicht konfiguriert: ADMIN_SETUP_CODE fehlt in der Server-Umgebung.' });
+      return;
+    }
     const { setupCode } = req.body ?? {};
     const result = store.claimAdmin(acc.id, typeof setupCode === 'string' ? setupCode : undefined);
     if (!result.ok) {
@@ -539,18 +509,9 @@ async function main(): Promise<void> {
       return;
     }
     res.json({ account: store.toPublicView(acc) });
-  });
-
-  app.post('/api/admin/claim', (req, res) => {
-    const acc = requireAuth(req, res);
-    if (!acc) return;
-    const result = store.claimAdmin(acc.id, typeof req.body?.setupCode === 'string' ? req.body.setupCode : undefined);
-    if (!result.ok) {
-      res.status(403).json({ error: result.error });
-      return;
-    }
-    res.json({ account: store.toPublicView(acc) });
-  });
+  };
+  app.post('/api/auth/claim-admin', handleClaimAdmin);
+  app.post('/api/admin/claim', handleClaimAdmin);
 
   const handleAiAutopilot = async (req: Request, res: Response) => {
     const acc = requireAuth(req, res);
@@ -978,7 +939,9 @@ async function main(): Promise<void> {
       res.status(403).json({ error: 'Nur Administratoren erlaubt.' });
       return;
     }
-    res.json({ config: getAdminRuntimeConfig() });
+    void readAdminRuntimeConfig()
+      .then((config) => res.json({ config }))
+      .catch(() => res.status(503).json({ error: 'Systemkonfiguration konnte nicht geladen werden.' }));
   });
 
   app.post(['/api/admin/command', '/api/admin/autopilot'], async (req, res) => {
@@ -1013,57 +976,23 @@ async function main(): Promise<void> {
     }
 
     const config: AdminRuntimeConfig = applyAdminCommandActions(
-      await readRuntimeConfig(),
+      await readAdminRuntimeConfig(),
       interpreted.actions,
     );
     try {
-      if (hasDatabaseUrl()) {
-        await withDatabaseTransaction(async (client) => {
-          await client.query(
-            `INSERT INTO system_config (config_key, config_value, updated_by, updated_at)
-             VALUES ('adminRuntimeConfig', $1::jsonb, $2, NOW())
-             ON CONFLICT (config_key) DO UPDATE SET
-               config_value = EXCLUDED.config_value, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
-            [JSON.stringify(config), acc.username],
-          );
-          await client.query(
-            `INSERT INTO system_config (config_key, config_value, updated_by, updated_at)
-             VALUES ('gameplayConfig', $1::jsonb, $2, NOW())
-             ON CONFLICT (config_key) DO UPDATE SET
-               config_value = EXCLUDED.config_value, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
-            [JSON.stringify({
-              winterMode: config.winterOverride === 'on',
-              season: config.winterOverride === 'on' ? 'winter' : 'spring',
-              activeEvent: config.liveEvents.doubleCoins ? 'doubleCoins' : '',
-              coinSpawnMultiplier: config.liveEvents.doubleCoins ? 2 : config.spawnRateMultiplier,
-              obstacleSpeedMultiplier: 1,
-              announcement: config.announcement,
-              safeModeGraphics: config.graphicsQuality === 'low',
-            }), acc.username],
-          );
-          await client.query(
-            `INSERT INTO autopilot_logs
-              (admin_username, command_text, parsed_actions, ai_summary, provider_used, status)
-             VALUES ($1, $2, $3::jsonb, $4, $5, 'applied')`,
-            [acc.username, String(req.body?.command ?? '').slice(0, 500), JSON.stringify(interpreted.actions), interpreted.summary, interpreted.provider],
-          );
-        });
-      } else {
-        saveAdminRuntimeConfig(config);
-      }
+      await saveAdminRuntimeConfigPersistent(config, acc.username, {
+        adminUsername: acc.username,
+        commandText: String(req.body?.command ?? ''),
+        actions: interpreted.actions,
+        summary: interpreted.summary,
+        provider: interpreted.provider,
+      });
     } catch (error) {
       console.error('[FMPlays Admin Config] Failed to save command result:', error);
       res.status(500).json({ error: 'Konfiguration konnte nicht gespeichert werden; Änderungen wurden nicht angewendet.' });
       return;
     }
-    const logs = hasDatabaseUrl()
-      ? await queryDatabase(
-          `SELECT id, admin_username AS "adminUsername", command_text AS "commandText",
-                  parsed_actions AS "parsedActions", ai_summary AS "aiSummary",
-                  provider_used AS "providerUsed", status, created_at AS "createdAt"
-           FROM autopilot_logs ORDER BY created_at DESC LIMIT 20`,
-        )
-      : [];
+    const logs = await loadAutopilotLogs();
     res.json({ ...interpreted, config, logs });
   });
 
@@ -1155,7 +1084,8 @@ async function main(): Promise<void> {
 
   app.post('/api/admin/ban', (req, res) => {
     const acc = requireAuth(req, res);
-    if (!acc || acc.role !== 'admin') {
+    if (!acc) return;
+    if (acc.role !== 'admin') {
       res.status(403).json({ error: 'Nur Administratoren erlaubt.' });
       return;
     }
@@ -1189,7 +1119,8 @@ async function main(): Promise<void> {
 
   app.post('/api/admin/role', (req, res) => {
     const acc = requireAuth(req, res);
-    if (!acc || acc.role !== 'admin') {
+    if (!acc) return;
+    if (acc.role !== 'admin') {
       res.status(403).json({ error: 'Nur Administratoren erlaubt.' });
       return;
     }
@@ -1211,7 +1142,8 @@ async function main(): Promise<void> {
 
   app.post('/api/admin/kick', (req, res) => {
     const acc = requireAuth(req, res);
-    if (!acc || acc.role !== 'admin') {
+    if (!acc) return;
+    if (acc.role !== 'admin') {
       res.status(403).json({ error: 'Nur Administratoren erlaubt.' });
       return;
     }

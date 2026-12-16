@@ -1,12 +1,53 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { normalizeModeId } from '../data/maps.ts';
-import { validateRunPlausibility } from '../utils/portalLogic.ts';
+import {
+  HOVERBOARD_PACK_AMOUNT,
+  HOVERBOARD_PACK_COST_COINS,
+  KEY_PACK_AMOUNT,
+  KEY_PACK_COST_COINS,
+  UPGRADES_CATALOG,
+  getUpgradeCost,
+  normalizeModeId,
+  type UpgradeId,
+} from '../data/maps.ts';
+import { HOVERBOARDS_CATALOG, SKINS_CATALOG } from '../data/catalog.ts';
+import {
+  ADVENT_CHAPTERS,
+  FROST_VAULT_CODES,
+  getChristmasCountdown,
+  getUnlockedAdventMaxDay,
+} from '../data/adventCalendar.ts';
+import {
+  isAdventMissionComplete,
+  validateRunPlausibility,
+} from '../utils/portalLogic.ts';
+import {
+  applyAdminCommandActions,
+  type AdminRuntimeConfig,
+} from '../utils/adminRuntimeConfig.ts';
+import { normalizeRoomCode } from '../utils/multiplayerProtocol.ts';
 import { ServerAccountStore } from './store.ts';
-import { checkDatabaseConnection, ensureDatabaseSchema, hasDatabaseUrl } from './db.ts';
+import {
+  checkDatabaseConnection,
+  ensureDatabaseSchema,
+  hasDatabaseUrl,
+  queryDatabase,
+} from './db.ts';
 import { initializeServerSecret } from './security.ts';
+import { analyzeDiagnostics, interpretAdminCommand } from './aiAutopilot.ts';
+import {
+  loadAutopilotLogs,
+  readAdminRuntimeConfig,
+  readPublicRuntimeConfig,
+  saveAdminRuntimeConfigPersistent,
+} from './adminRuntimeConfigStore.ts';
 
 export type VercelApiRequest = IncomingMessage & { body?: unknown };
 export type JsonBody = Record<string, unknown>;
+
+const SESSION_COOKIE_NAME = 'fmplays_token';
+const SESSION_MAX_AGE_SEC = 7 * 24 * 60 * 60;
+const adminCommandTimes = new Map<string, number>();
+const aiRequestTimes = new Map<string, number>();
 
 export class ApiHttpError extends Error {
   constructor(
@@ -42,7 +83,9 @@ export async function runApiHandler(
     const code = error instanceof ApiHttpError ? error.code : getErrorCode(error);
     const message = redactSensitiveDetails(errorMessage(error));
     console.error(`[FMPlays API] ${req.method} ${req.url} failed (${code}):`, message);
-    sendJson(res, status, { error: message, code });
+    if (!res.headersSent) {
+      sendJson(res, status, { error: message, code });
+    }
   }
 }
 
@@ -90,6 +133,12 @@ export async function loadAccountStore(): Promise<ServerAccountStore> {
   return store;
 }
 
+function requireDatabaseForProduction(): void {
+  if (process.env.VERCEL && !hasDatabaseUrl()) {
+    throw new ApiHttpError(503, 'DATABASE_URL_MISSING', 'Datenbankverbindung fehlt: DATABASE_URL muss in der Vercel-Umgebung gesetzt sein.');
+  }
+}
+
 export function getBearerToken(req: VercelApiRequest): string | null {
   const authorization = req.headers.authorization;
   if (typeof authorization !== 'string') return null;
@@ -97,12 +146,69 @@ export function getBearerToken(req: VercelApiRequest): string | null {
   return match?.[1]?.trim() || null;
 }
 
+function parseCookieHeader(header: string | string[] | undefined): Record<string, string> {
+  if (!header) return {};
+  const raw = Array.isArray(header) ? header.join('; ') : header;
+  const cookies: Record<string, string> = {};
+  for (const part of raw.split(';')) {
+    const index = part.indexOf('=');
+    if (index < 0) continue;
+    const key = part.slice(0, index).trim();
+    if (!key) continue;
+    const value = part.slice(index + 1).trim();
+    try {
+      cookies[key] = decodeURIComponent(value);
+    } catch {
+      cookies[key] = value;
+    }
+  }
+  return cookies;
+}
+
+export function getAuthToken(req: VercelApiRequest): string | null {
+  const bearer = getBearerToken(req);
+  if (bearer) return bearer;
+  const cookies = parseCookieHeader(req.headers.cookie);
+  for (const name of [SESSION_COOKIE_NAME, 'fmplays_session', 'token']) {
+    const value = cookies[name]?.trim();
+    if (value) return value;
+  }
+  return null;
+}
+
+function setSessionCookie(res: ServerResponse, token: string): void {
+  const secure = Boolean(process.env.VERCEL) || process.env.NODE_ENV === 'production';
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_MAX_AGE_SEC}${secure ? '; Secure' : ''}`,
+  );
+}
+
+function clearSessionCookie(res: ServerResponse): void {
+  const secure = Boolean(process.env.VERCEL) || process.env.NODE_ENV === 'production';
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? '; Secure' : ''}`,
+  );
+}
+
 export async function requireAccount(
   req: VercelApiRequest,
   store: ServerAccountStore,
 ) {
-  const account = store.getAccountByToken(getBearerToken(req));
+  const account = store.getAccountByToken(getAuthToken(req));
   if (!account) throw new ApiHttpError(401, 'UNAUTHENTICATED', 'Bitte melde dich erneut an.');
+  return account;
+}
+
+async function requireAdmin(
+  req: VercelApiRequest,
+  store: ServerAccountStore,
+) {
+  const account = await requireAccount(req, store);
+  if (account.role !== 'admin') {
+    throw new ApiHttpError(403, 'ADMIN_REQUIRED', 'Nur Administratoren erlaubt.');
+  }
   return account;
 }
 
@@ -131,6 +237,7 @@ export async function handleRegister(
     );
     if (!result.ok) throw new ApiHttpError(400, 'REGISTRATION_REJECTED', result.error);
     await store.persistToDatabase();
+    setSessionCookie(res, result.token);
     sendJson(res, 200, {
       token: result.token,
       account: result.account,
@@ -150,6 +257,7 @@ export async function handleLogin(
     const result = store.login(String(body.username ?? ''), String(body.password ?? ''));
     if (!result.ok) throw new ApiHttpError(401, 'LOGIN_REJECTED', result.error);
     await store.persistToDatabase();
+    setSessionCookie(res, result.token);
     sendJson(res, 200, {
       token: result.token,
       account: result.account,
@@ -198,6 +306,13 @@ export async function handleAdminVerify(
   });
 }
 
+export async function handleAdminClaim(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  return handleAdminVerify(req, res);
+}
+
 export async function handleCurrentAccount(
   req: VercelApiRequest,
   res: ServerResponse,
@@ -219,9 +334,10 @@ export async function handleLogout(
   await runApiHandler(req, res, async () => {
     requireMethod(req, 'POST');
     const store = await loadAccountStore();
-    const token = getBearerToken(req);
+    const token = getAuthToken(req);
     if (token) store.revokeSession(token);
     await store.persistToDatabase();
+    clearSessionCookie(res);
     sendJson(res, 200, { ok: true });
   });
 }
@@ -357,6 +473,615 @@ export async function handleRunReport(
     const updated = store.saveAndSign(account);
     await store.persistToDatabase();
     sendJson(res, 200, { account: updated });
+  });
+}
+
+export async function handleRedeemCode(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'POST');
+    const body = await readJsonBody(req);
+    const store = await loadAccountStore();
+    const account = await requireAccount(req, store);
+    const code = String(body.code ?? '').trim().toUpperCase();
+    const reward = FROST_VAULT_CODES[code];
+    if (!reward) throw new ApiHttpError(404, 'INVALID_CODE', `Code "${code}" ist ungültig.`);
+    if (account.redeemedCodes.includes(code)) {
+      throw new ApiHttpError(409, 'CODE_ALREADY_REDEEMED', `Code "${code}" wurde bereits eingelöst (1x pro Account).`);
+    }
+    account.coins += reward.coins;
+    account.fmCoins += reward.fmCoins;
+    account.hoverboards += reward.hoverboards;
+    account.keys += reward.keys;
+    account.redeemedCodes.push(code);
+    const updated = store.saveAndSign(account);
+    await store.persistToDatabase();
+    sendJson(res, 200, {
+      account: updated,
+      message: `${reward.title}: +${reward.fmCoins} FM, +${reward.coins} Münzen, +${reward.hoverboards} Boards!`,
+    });
+  });
+}
+
+export async function handleShopSkin(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'POST');
+    const body = await readJsonBody(req);
+    const store = await loadAccountStore();
+    const account = await requireAccount(req, store);
+    const skinId = String(body.skinId ?? '');
+    const skin = SKINS_CATALOG.find((s) => s.id === skinId);
+    if (!skin) throw new ApiHttpError(404, 'SKIN_NOT_FOUND', 'Skin nicht gefunden.');
+    if (account.ownedSkinIds.includes(skin.id)) {
+      account.activeSkinId = skin.id;
+      const updated = store.saveAndSign(account);
+      await store.persistToDatabase();
+      sendJson(res, 200, { account: updated });
+      return;
+    }
+    if (skin.eventExclusive) {
+      throw new ApiHttpError(403, 'SKIN_EVENT_EXCLUSIVE', 'Dieser Skin ist Heiligabend-exklusiv!');
+    }
+    if (skin.currency === 'fm') {
+      if (account.fmCoins < skin.price) throw new ApiHttpError(400, 'NOT_ENOUGH_FM', 'Zu wenig seltene FM Münzen.');
+      account.fmCoins -= skin.price;
+    } else {
+      if (account.coins < skin.price) throw new ApiHttpError(400, 'NOT_ENOUGH_COINS', 'Zu wenig Spiel-Münzen.');
+      account.coins -= skin.price;
+    }
+    account.ownedSkinIds.push(skin.id);
+    account.activeSkinId = skin.id;
+    const updated = store.saveAndSign(account);
+    await store.persistToDatabase();
+    sendJson(res, 200, { account: updated });
+  });
+}
+
+export async function handleShopBoard(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'POST');
+    const body = await readJsonBody(req);
+    const store = await loadAccountStore();
+    const account = await requireAccount(req, store);
+    const boardId = String(body.boardId ?? '');
+    const board = HOVERBOARDS_CATALOG.find((b) => b.id === boardId);
+    if (!board) throw new ApiHttpError(404, 'BOARD_NOT_FOUND', 'Hoverboard nicht gefunden.');
+    if (account.ownedBoardIds.includes(board.id)) {
+      account.activeBoardId = board.id;
+      const updated = store.saveAndSign(account);
+      await store.persistToDatabase();
+      sendJson(res, 200, { account: updated });
+      return;
+    }
+    if (board.currency === 'fm') {
+      if (account.fmCoins < board.price) throw new ApiHttpError(400, 'NOT_ENOUGH_FM', 'Zu wenig seltene FM Münzen.');
+      account.fmCoins -= board.price;
+    } else {
+      if (account.coins < board.price) throw new ApiHttpError(400, 'NOT_ENOUGH_COINS', 'Zu wenig Spiel-Münzen.');
+      account.coins -= board.price;
+    }
+    account.ownedBoardIds.push(board.id);
+    account.activeBoardId = board.id;
+    const updated = store.saveAndSign(account);
+    await store.persistToDatabase();
+    sendJson(res, 200, { account: updated });
+  });
+}
+
+export async function handleShopUpgrade(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'POST');
+    const body = await readJsonBody(req);
+    const store = await loadAccountStore();
+    const account = await requireAccount(req, store);
+    const upgradeId = String(body.upgradeId ?? '') as UpgradeId;
+    const spec = UPGRADES_CATALOG.find((u) => u.id === upgradeId);
+    if (!spec) throw new ApiHttpError(404, 'UPGRADE_NOT_FOUND', 'Upgrade nicht gefunden.');
+    const lvl = account.upgradeLevels[upgradeId] ?? 1;
+    const cost = getUpgradeCost(spec, lvl);
+    if (cost === null || account.coins < cost) {
+      throw new ApiHttpError(400, 'UPGRADE_REJECTED', 'Upgrade nicht möglich oder zu wenig Münzen.');
+    }
+    account.coins -= cost;
+    account.upgradeLevels[upgradeId] = lvl + 1;
+    const updated = store.saveAndSign(account);
+    await store.persistToDatabase();
+    sendJson(res, 200, { account: updated });
+  });
+}
+
+export async function handleShopPack(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'POST');
+    const body = await readJsonBody(req);
+    const store = await loadAccountStore();
+    const account = await requireAccount(req, store);
+    const kind = String(body.kind ?? '');
+    if (kind === 'keys') {
+      if (account.coins < KEY_PACK_COST_COINS) throw new ApiHttpError(400, 'NOT_ENOUGH_COINS', 'Zu wenig Spiel-Münzen.');
+      account.coins -= KEY_PACK_COST_COINS;
+      account.keys += KEY_PACK_AMOUNT;
+    } else if (kind === 'hoverboards') {
+      if (account.coins < HOVERBOARD_PACK_COST_COINS) throw new ApiHttpError(400, 'NOT_ENOUGH_COINS', 'Zu wenig Spiel-Münzen.');
+      account.coins -= HOVERBOARD_PACK_COST_COINS;
+      account.hoverboards += HOVERBOARD_PACK_AMOUNT;
+    } else {
+      throw new ApiHttpError(400, 'UNKNOWN_PACK', 'Unbekanntes Paket.');
+    }
+    const updated = store.saveAndSign(account);
+    await store.persistToDatabase();
+    sendJson(res, 200, { account: updated });
+  });
+}
+
+export async function handleAdventClaim(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'POST');
+    const body = await readJsonBody(req);
+    const store = await loadAccountStore();
+    const account = await requireAccount(req, store);
+    const day = Number(body.day ?? 0);
+    const maxDay = getUnlockedAdventMaxDay(new Date());
+    if (day < 1 || day > 24 || day > maxDay) {
+      throw new ApiHttpError(403, 'ADVENT_LOCKED', `Türchen ${day} öffnet erst am ${day}. Dezember.`);
+    }
+    if (account.adventClaimedDays.includes(day)) {
+      throw new ApiHttpError(409, 'ADVENT_ALREADY_CLAIMED', 'Bereits abgeholt.');
+    }
+    const chapter = ADVENT_CHAPTERS.find((c) => c.day === day);
+    if (!chapter) throw new ApiHttpError(404, 'ADVENT_CHAPTER_NOT_FOUND', 'Kapitel nicht gefunden.');
+    if (!isAdventMissionComplete(chapter, account.adventProgress)) {
+      throw new ApiHttpError(400, 'ADVENT_MISSION_INCOMPLETE', 'Mission dieses Kapitels noch nicht erfüllt.');
+    }
+    const r = chapter.reward;
+    account.coins += r.coins ?? 0;
+    account.fmCoins += r.fmCoins ?? 0;
+    account.hoverboards += r.hoverboards ?? 0;
+    account.keys += r.keys ?? 0;
+    if (r.unlockBoardId && !account.ownedBoardIds.includes(r.unlockBoardId)) {
+      account.ownedBoardIds.push(r.unlockBoardId);
+    }
+    if (r.unlockSkinId && !account.ownedSkinIds.includes(r.unlockSkinId)) {
+      account.ownedSkinIds.push(r.unlockSkinId);
+    }
+    if (r.badgeLabel && !account.badges.includes(r.badgeLabel)) {
+      account.badges.push(r.badgeLabel);
+    }
+    account.adventClaimedDays.push(day);
+    const updated = store.saveAndSign(account);
+    await store.persistToDatabase();
+    sendJson(res, 200, { account: updated });
+  });
+}
+
+export async function handleChristmasGift(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'POST');
+    const store = await loadAccountStore();
+    const account = await requireAccount(req, store);
+    const cd = getChristmasCountdown(Date.now());
+    if (!cd.expired) {
+      throw new ApiHttpError(403, 'CHRISTMAS_GIFT_LOCKED', 'Heiligabend-Mega-Geschenk öffnet am 24.12.2026 um 18:00 Uhr!');
+    }
+    if (account.christmasGiftClaimed) {
+      throw new ApiHttpError(409, 'CHRISTMAS_GIFT_CLAIMED', 'Bereits abgeholt.');
+    }
+    account.fmCoins += 300;
+    account.coins += 1000;
+    if (!account.ownedSkinIds.includes('heiligabend-legendaer')) {
+      account.ownedSkinIds.push('heiligabend-legendaer');
+    }
+    if (!account.ownedBoardIds.includes('ice-crystal-board')) {
+      account.ownedBoardIds.push('ice-crystal-board');
+    }
+    account.activeSkinId = 'heiligabend-legendaer';
+    account.activeBoardId = 'ice-crystal-board';
+    account.christmasGiftClaimed = true;
+    const updated = store.saveAndSign(account);
+    await store.persistToDatabase();
+    sendJson(res, 200, { account: updated });
+  });
+}
+
+export async function handleFriendsList(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'GET');
+    const store = await loadAccountStore();
+    const account = await requireAccount(req, store);
+    store.updatePresence(account.id, account.currentMode || 'Portal', account.currentRoomCode);
+    await store.persistToDatabase();
+    sendJson(res, 200, { friends: store.getFriendSummaries(account) });
+  });
+}
+
+export async function handleFriendAdd(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'POST');
+    const body = await readJsonBody(req);
+    const store = await loadAccountStore();
+    const account = await requireAccount(req, store);
+    const targetQuery = String(body.query ?? '').trim();
+    const target = store.findByFriendIdOrUsername(targetQuery);
+    if (!target) throw new ApiHttpError(404, 'PLAYER_NOT_FOUND', `Spieler "${targetQuery}" nicht gefunden.`);
+    if (target.id === account.id) {
+      throw new ApiHttpError(400, 'SELF_FRIEND', 'Du kannst dich nicht selbst hinzufügen.');
+    }
+    if (!account.friends.includes(target.id)) account.friends.push(target.id);
+    if (!target.friends.includes(account.id)) {
+      target.friends.push(account.id);
+      store.saveAndSign(target);
+    }
+    store.saveAndSign(account);
+    await store.persistToDatabase();
+    sendJson(res, 200, { friends: store.getFriendSummaries(account) });
+  });
+}
+
+export async function handleFriendRemove(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'POST');
+    const body = await readJsonBody(req);
+    const store = await loadAccountStore();
+    const account = await requireAccount(req, store);
+    const friendId = String(body.id ?? '');
+    account.friends = account.friends.filter((id) => id !== friendId);
+    store.saveAndSign(account);
+    await store.persistToDatabase();
+    sendJson(res, 200, { friends: store.getFriendSummaries(account) });
+  });
+}
+
+export async function handleAdminOverview(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'GET');
+    const store = await loadAccountStore();
+    await requireAdmin(req, store);
+    const overview = store.getAdminOverview();
+    sendJson(res, 200, { ...overview, activeLobbies: [] });
+  });
+}
+
+export async function handleAdminRuntimeConfig(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'GET');
+    const store = await loadAccountStore();
+    await requireAdmin(req, store);
+    requireDatabaseForProduction();
+    const config = await readAdminRuntimeConfig();
+    sendJson(res, 200, { config });
+  });
+}
+
+export async function handleRuntimeConfig(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'GET');
+    requireDatabaseForProduction();
+    const config = await readAdminRuntimeConfig();
+    sendJson(res, 200, { config });
+  });
+}
+
+export async function handlePublicConfig(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'GET');
+    requireDatabaseForProduction();
+    const config = await readPublicRuntimeConfig();
+    sendJson(res, 200, { config });
+  });
+}
+
+export async function handleUserSync(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'POST');
+    const store = await loadAccountStore();
+    const account = await requireAccount(req, store);
+    sendJson(res, 200, { account: store.toPublicView(account) });
+  });
+}
+
+export async function handleAdminAutopilot(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'POST');
+    const body = await readJsonBody(req);
+    const store = await loadAccountStore();
+    const account = await requireAdmin(req, store);
+    const now = Date.now();
+    const previousRequest = adminCommandTimes.get(account.id) ?? 0;
+    if (now - previousRequest < 10_000) {
+      throw new ApiHttpError(429, 'RATE_LIMITED', 'Bitte warte kurz, bevor du den nächsten Admin-Befehl sendest.');
+    }
+    adminCommandTimes.set(account.id, now);
+
+    let interpreted: Awaited<ReturnType<typeof interpretAdminCommand>>;
+    try {
+      interpreted = await interpretAdminCommand(body.command);
+    } catch (error) {
+      const message = errorMessage(error);
+      const status = message.startsWith('Der Befehl muss')
+        ? 400
+        : message.startsWith('Admin-Befehle benötigen')
+          ? 503
+          : message.startsWith('Nicht unterstützt') || message.includes('abgelehnt')
+            ? 422
+            : 502;
+      throw new ApiHttpError(status, 'ADMIN_COMMAND_REJECTED', message);
+    }
+
+    requireDatabaseForProduction();
+    const config: AdminRuntimeConfig = applyAdminCommandActions(
+      await readAdminRuntimeConfig(),
+      interpreted.actions,
+    );
+    try {
+      await saveAdminRuntimeConfigPersistent(config, account.username, {
+        adminUsername: account.username,
+        commandText: String(body.command ?? ''),
+        actions: interpreted.actions,
+        summary: interpreted.summary,
+        provider: interpreted.provider,
+      });
+    } catch (error) {
+      console.error('[FMPlays Admin Config] Failed to save command result:', error);
+      throw new ApiHttpError(500, 'ADMIN_CONFIG_SAVE_FAILED', 'Konfiguration konnte nicht gespeichert werden; Änderungen wurden nicht angewendet.');
+    }
+    const logs = await loadAutopilotLogs();
+    sendJson(res, 200, { ...interpreted, config, logs });
+  });
+}
+
+export async function handleAdminErrorsList(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'GET');
+    const store = await loadAccountStore();
+    await requireAdmin(req, store);
+    if (!hasDatabaseUrl()) {
+      sendJson(res, 200, {
+        database: false,
+        registeredPlayers: store.getAdminOverview().totalAccounts,
+        errors: [],
+        autopilotLogs: [],
+      });
+      return;
+    }
+    try {
+      const database = await checkDatabaseConnection();
+      const [errors, counts, autopilotLogs] = await Promise.all([
+        queryDatabase(
+          `SELECT id, source, message, fps, stack, user_agent AS "userAgent", created_at AS "createdAt"
+           FROM error_reports ORDER BY created_at DESC LIMIT 20`,
+        ),
+        queryDatabase<{ count: string }>('SELECT COUNT(*)::text AS count FROM users'),
+        loadAutopilotLogs(),
+      ]);
+      sendJson(res, 200, {
+        database,
+        registeredPlayers: Number(counts[0]?.count ?? 0),
+        errors,
+        autopilotLogs,
+      });
+    } catch (error) {
+      console.error('[FMPlays Error Watcher] Failed to load reports:', error);
+      throw new ApiHttpError(503, 'ERROR_REPORTS_UNAVAILABLE', 'Fehlerberichte konnten nicht geladen werden.');
+    }
+  });
+}
+
+export async function handleAdminErrorReport(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'POST');
+    const body = await readJsonBody(req);
+    const store = await loadAccountStore();
+    await requireAccount(req, store);
+    if (!hasDatabaseUrl()) {
+      throw new ApiHttpError(503, 'DATABASE_URL_MISSING', 'Fehlerberichte benötigen eine konfigurierte Datenbank.');
+    }
+    const items = Array.isArray(body.errors) ? body.errors.slice(-10) : [];
+    const fps = typeof body.fps === 'number' && Number.isFinite(body.fps)
+      ? Math.max(0, Math.min(240, Math.round(body.fps)))
+      : null;
+    if (items.length === 0 && !(fps !== null && fps < 20)) {
+      throw new ApiHttpError(400, 'NO_CRITICAL_ERRORS', 'Es wurden keine kritischen Fehler oder FPS-Einbrüche gemeldet.');
+    }
+    try {
+      for (const rawItem of items) {
+        const item = rawItem && typeof rawItem === 'object' ? rawItem as Record<string, unknown> : {};
+        const message = typeof item.message === 'string'
+          ? item.message.replace(/https?:\/\/\S+/gi, '[URL]').slice(0, 1000)
+          : 'Unbekannter Runtime-Fehler';
+        await queryDatabase(
+          `INSERT INTO error_reports (source, message, fps, stack, user_agent)
+           SELECT $1, $2, $3, $4, $5
+           WHERE NOT EXISTS (
+             SELECT 1 FROM error_reports WHERE source = $1 AND message = $2
+               AND created_at > NOW() - INTERVAL '5 minutes'
+           )`,
+          [
+            String(item.type ?? 'client').slice(0, 64),
+            message,
+            fps,
+            typeof item.stack === 'string' ? item.stack.slice(0, 4000) : null,
+            String(req.headers['user-agent'] ?? '').slice(0, 500),
+          ],
+        );
+      }
+      if (fps !== null && fps < 20) {
+        await queryDatabase(
+          `INSERT INTO error_reports (source, message, fps, user_agent)
+           SELECT 'fps-monitor', 'Dauerhafter FPS-Einbruch erkannt', $1, $2
+           WHERE NOT EXISTS (
+             SELECT 1 FROM error_reports WHERE source = 'fps-monitor'
+               AND created_at > NOW() - INTERVAL '5 minutes'
+           )`,
+          [fps, String(req.headers['user-agent'] ?? '').slice(0, 500)],
+        );
+      }
+      sendJson(res, 200, { ok: true });
+    } catch (error) {
+      console.error('[FMPlays Error Watcher] Failed to save report:', error);
+      throw new ApiHttpError(503, 'ERROR_REPORT_SAVE_FAILED', 'Fehlerbericht konnte nicht gespeichert werden.');
+    }
+  });
+}
+
+export async function handleAdminErrors(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  if (req.method === 'POST') return handleAdminErrorReport(req, res);
+  return handleAdminErrorsList(req, res);
+}
+
+export async function handleAdminBan(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'POST');
+    const body = await readJsonBody(req);
+    const store = await loadAccountStore();
+    const account = await requireAdmin(req, store);
+    const targetId = String(body.targetId ?? '');
+    const banned = Boolean(body.banned);
+    const target = store.getAccountById(targetId);
+    if (!target) throw new ApiHttpError(404, 'ACCOUNT_NOT_FOUND', 'Konto nicht gefunden.');
+    if (target.id === account.id) {
+      throw new ApiHttpError(400, 'SELF_BAN', 'Du kannst dich nicht selbst sperren.');
+    }
+    target.banned = banned;
+    store.saveAndSign(target);
+    await store.persistToDatabase();
+    sendJson(res, 200, { ok: true });
+  });
+}
+
+export async function handleAdminRole(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'POST');
+    const body = await readJsonBody(req);
+    const store = await loadAccountStore();
+    await requireAdmin(req, store);
+    const targetId = String(body.targetId ?? '');
+    const nextRole = body.role;
+    if (nextRole !== 'player' && nextRole !== 'streamer' && nextRole !== 'admin') {
+      throw new ApiHttpError(400, 'INVALID_ROLE', 'Ungültige Rolle.');
+    }
+    const target = store.getAccountById(targetId);
+    if (!target) throw new ApiHttpError(404, 'ACCOUNT_NOT_FOUND', 'Konto nicht gefunden.');
+    target.role = nextRole;
+    store.saveAndSign(target);
+    await store.persistToDatabase();
+    sendJson(res, 200, { ok: true });
+  });
+}
+
+export async function handleAdminKick(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'POST');
+    const body = await readJsonBody(req);
+    const store = await loadAccountStore();
+    await requireAdmin(req, store);
+    const roomCode = normalizeRoomCode(String(body.roomCode ?? ''));
+    const playerId = String(body.playerId ?? '');
+    if (!roomCode || !playerId) {
+      throw new ApiHttpError(400, 'INVALID_KICK_REQUEST', 'Lobby-Code und Spieler-ID sind erforderlich.');
+    }
+    throw new ApiHttpError(404, 'ROOM_NOT_FOUND', 'Lobby nicht gefunden.');
+  });
+}
+
+export async function handleRoomGet(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'GET');
+    const url = new URL(req.url ?? '/', 'http://localhost');
+    const code = normalizeRoomCode(decodeURIComponent(url.pathname.split('/').pop() ?? ''));
+    if (!code) throw new ApiHttpError(400, 'INVALID_ROOM_CODE', 'Ungültiger Raumcode.');
+    throw new ApiHttpError(404, 'ROOM_NOT_FOUND', 'Raum nicht gefunden');
+  });
+}
+
+export async function handleAiAutopilot(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'POST');
+    const body = await readJsonBody(req);
+    const store = await loadAccountStore();
+    const account = await requireAdmin(req, store);
+    const now = Date.now();
+    const previousRequest = aiRequestTimes.get(account.id) ?? 0;
+    if (now - previousRequest < 30_000) {
+      throw new ApiHttpError(429, 'RATE_LIMITED', 'Bitte warte 30 Sekunden zwischen KI-Analysen.');
+    }
+    aiRequestTimes.set(account.id, now);
+    try {
+      const report = await analyzeDiagnostics(body.diagnostics);
+      sendJson(res, 200, report);
+    } catch (error) {
+      throw new ApiHttpError(502, 'AI_ANALYSIS_FAILED', errorMessage(error));
+    }
   });
 }
 

@@ -1,18 +1,26 @@
 import { Pool, type PoolClient, type QueryResultRow } from 'pg';
 
-const connectionString = process.env.DATABASE_URL?.trim();
-const isProduction = process.env.VERCEL === '1' || process.env.NODE_ENV === 'production';
-
 let pool: Pool | null = null;
+let poolConnectionString: string | null = null;
 let schemaPromise: Promise<void> | null = null;
 
+function getConnectionString(): string | undefined {
+  const value = process.env.DATABASE_URL?.trim();
+  return value || undefined;
+}
+
+function isProductionRuntime(): boolean {
+  return Boolean(process.env.VERCEL) || process.env.NODE_ENV === 'production';
+}
+
 export function hasDatabaseUrl(): boolean {
-  return Boolean(connectionString);
+  return Boolean(getConnectionString());
 }
 
 export async function ensureDatabaseSchema(): Promise<boolean> {
+  const connectionString = getConnectionString();
   if (!connectionString) {
-    if (isProduction) {
+    if (isProductionRuntime()) {
       throw new Error('Datenbankverbindung fehlt: DATABASE_URL muss gesetzt sein.');
     }
     return false;
@@ -38,6 +46,9 @@ export async function ensureDatabaseSchema(): Promise<boolean> {
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
         ALTER TABLE users ADD COLUMN IF NOT EXISTS profile JSONB NOT NULL DEFAULT '{}'::jsonb;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS role VARCHAR(20) NOT NULL DEFAULT 'player';
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS coins INTEGER NOT NULL DEFAULT 400;
+        ALTER TABLE users ADD COLUMN IF NOT EXISTS fm_points INTEGER NOT NULL DEFAULT 0;
         CREATE TABLE IF NOT EXISTS sessions (
           token VARCHAR(128) PRIMARY KEY,
           user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -89,10 +100,11 @@ export async function ensureDatabaseSchema(): Promise<boolean> {
 }
 
 export function getPool(): Pool {
+  const connectionString = getConnectionString();
   if (!connectionString) {
     throw new Error('Datenbankverbindung fehlt: DATABASE_URL muss gesetzt sein.');
   }
-  if (!pool) {
+  if (!pool || poolConnectionString !== connectionString) {
     const url = new URL(connectionString);
     pool = new Pool({
       connectionString,
@@ -103,6 +115,7 @@ export function getPool(): Pool {
         ? { rejectUnauthorized: false }
         : undefined,
     });
+    poolConnectionString = connectionString;
   }
   return pool;
 }
@@ -133,7 +146,7 @@ export async function withDatabaseTransaction<T>(
 }
 
 export async function checkDatabaseConnection(): Promise<boolean> {
-  if (!connectionString) return false;
+  if (!hasDatabaseUrl()) return false;
   await getPool().query('SELECT 1');
   return true;
 }
