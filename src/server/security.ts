@@ -35,6 +35,44 @@ export function getServerSecret(): string {
   }
 }
 
+export async function initializeServerSecret(): Promise<void> {
+  const configured = process.env.SESSION_SECRET?.trim();
+  if (configured && configured !== 'REPLACE_WITH_LONG_RANDOM_SECRET') {
+    cachedSecret = configured;
+    return;
+  }
+  if (process.env.DATABASE_URL?.trim() || process.env.POSTGRES_URL?.trim()) {
+    const { queryDatabase, withDatabaseTransaction } = await import('./db.ts');
+    const existing = await queryDatabase<{ config_value: string }>(
+      `SELECT config_value #>> '{}' AS config_value
+       FROM system_config WHERE config_key = 'sessionSecret'`,
+    );
+    if (existing[0]?.config_value && existing[0].config_value.length >= 32) {
+      cachedSecret = existing[0].config_value;
+      return;
+    }
+    const generated = crypto.randomBytes(32).toString('hex');
+    await withDatabaseTransaction(async (client) => {
+      await client.query(
+        `INSERT INTO system_config (config_key, config_value)
+         VALUES ('sessionSecret', to_jsonb($1::text))
+         ON CONFLICT (config_key) DO NOTHING`,
+        [generated],
+      );
+    });
+    const saved = await queryDatabase<{ config_value: string }>(
+      `SELECT config_value #>> '{}' AS config_value
+       FROM system_config WHERE config_key = 'sessionSecret'`,
+    );
+    if (!saved[0]?.config_value) throw new Error('Datenbankgeheimnis konnte nicht initialisiert werden.');
+    cachedSecret = saved[0].config_value;
+    return;
+  }
+  if (process.env.VERCEL || process.env.NODE_ENV === 'production') {
+    throw new Error('SESSION_SECRET oder eine persistente Datenbank wird in Production benötigt.');
+  }
+}
+
 export function hashPassword(password: string): { hash: string; salt: string } {
   const salt = crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(password, salt, 64).toString('hex');

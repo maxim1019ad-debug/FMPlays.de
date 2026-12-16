@@ -46,6 +46,8 @@ import {
   validateRunPlausibility,
 } from './src/utils/portalLogic.ts';
 import { ServerAccountStore, type ServerAccountRecord } from './src/server/store.ts';
+import { checkDatabaseConnection, ensureDatabaseSchema, hasDatabaseUrl, queryDatabase, withDatabaseTransaction } from './src/server/db.ts';
+import { initializeServerSecret } from './src/server/security.ts';
 import { analyzeDiagnostics, interpretAdminCommand } from './api/ai-autopilot.ts';
 import {
   applyAdminCommandActions,
@@ -92,6 +94,47 @@ let nextClientSeq = 1;
 let application: Express | null = null;
 let initialization: Promise<void> | null = null;
 const aiRequestTimes = new Map<string, number>();
+
+async function readRuntimeConfig(): Promise<AdminRuntimeConfig> {
+  if (!hasDatabaseUrl()) return getAdminRuntimeConfig();
+  const rows = await queryDatabase<{ config_value: AdminRuntimeConfig }>(
+    `SELECT config_value FROM system_config WHERE config_key = 'adminRuntimeConfig'`,
+  );
+  return rows[0]?.config_value ?? getAdminRuntimeConfig();
+}
+
+async function readPublicConfig(): Promise<AdminRuntimeConfig & {
+  winterMode: boolean;
+  season: string;
+  activeEvent: string;
+  coinSpawnMultiplier: number;
+  obstacleSpeedMultiplier: number;
+  safeModeGraphics: boolean;
+}> {
+  const runtime = await readRuntimeConfig();
+  if (!hasDatabaseUrl()) {
+    return {
+      ...runtime,
+      winterMode: runtime.winterOverride === 'on',
+      season: 'winter',
+      activeEvent: runtime.liveEvents.doubleCoins ? 'doubleCoins' : '',
+      coinSpawnMultiplier: runtime.liveEvents.doubleCoins ? 2 : runtime.spawnRateMultiplier,
+      obstacleSpeedMultiplier: 1,
+      safeModeGraphics: runtime.graphicsQuality === 'low',
+    };
+  }
+  const rows = await queryDatabase<{ config_value: Record<string, unknown> }>(
+    `SELECT config_value FROM system_config WHERE config_key = 'gameplayConfig'`,
+  );
+  return { ...runtime, ...(rows[0]?.config_value ?? {}) } as AdminRuntimeConfig & {
+    winterMode: boolean;
+    season: string;
+    activeEvent: string;
+    coinSpawnMultiplier: number;
+    obstacleSpeedMultiplier: number;
+    safeModeGraphics: boolean;
+  };
+}
 
 export async function handleVercelRequest(req: Request, res: Response): Promise<void> {
   if (!initialization) {
@@ -349,6 +392,9 @@ function leaveCurrentRoom(ws: WebSocket): void {
 }
 
 async function main(): Promise<void> {
+  await ensureDatabaseSchema();
+  await initializeServerSecret();
+  await store.loadFromDatabase();
   const app = express();
   application = app;
   app.use((req, res, next) => {
@@ -359,12 +405,71 @@ async function main(): Promise<void> {
     express.json()(req, res, next);
   });
 
+  app.use('/api', (_req, res, next) => {
+    if (!hasDatabaseUrl()) {
+      next();
+      return;
+    }
+    const sendJson = res.json.bind(res);
+    res.json = ((body: unknown) => {
+      void store.persistToDatabase().then(
+        () => sendJson(body),
+        (error: unknown) => {
+          console.error('[FMPlays DB] Persisting request state failed:', error);
+          if (!res.headersSent) {
+            res.status(503);
+            sendJson({ error: 'Daten konnten nicht dauerhaft gespeichert werden. Bitte erneut versuchen.' });
+          }
+        },
+      );
+      return res;
+    }) as Response['json'];
+    next();
+  });
+
+  app.use('/api', (req, res, next) => {
+    if (!hasDatabaseUrl()) {
+      next();
+      return;
+    }
+    void store.loadFromDatabase().then(
+      () => next(),
+      (error: unknown) => {
+        console.error('[FMPlays DB] Loading request state failed:', error);
+        res.status(503).json({ error: 'Datenbank ist vorübergehend nicht verfügbar. Bitte erneut versuchen.' });
+      },
+    );
+  });
+
+  app.options('/api/*', (_req, res) => {
+    res.setHeader('Allow', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    res.status(204).end();
+  });
+
   app.get('/api/health', (_req, res) => {
-    res.json({ ok: true, version: 'V1.2', rooms: rooms.size });
+    void checkDatabaseConnection()
+      .then((database) => res.json({ ok: true, database, version: 'V1.3', rooms: rooms.size }))
+      .catch(() => res.status(503).json({ ok: false, database: false, error: 'Datenbankverbindung nicht verfügbar.' }));
   });
 
   app.get('/api/runtime-config', (_req, res) => {
-    res.json({ config: getAdminRuntimeConfig() });
+    void readRuntimeConfig()
+      .then((config) => res.json({ config }))
+      .catch(() => res.status(503).json({ error: 'Systemkonfiguration konnte nicht geladen werden.' }));
+  });
+
+  app.get('/api/config', (_req, res) => {
+    void readPublicConfig()
+      .then((config) => res.json({ config }))
+      .catch(() => res.status(503).json({ error: 'Systemkonfiguration konnte nicht geladen werden.' }));
+  });
+
+  app.post('/api/user/sync', (req, res) => {
+    const acc = requireVerifiedAccount(req, res);
+    if (!acc) return;
+    res.json({ account: store.toPublicView(acc) });
   });
 
   // === AUTH ENDPOINTS ===
@@ -410,7 +515,7 @@ async function main(): Promise<void> {
     res.json({
       hasAdmin: store.hasAnyAdmin(),
       serverSetupCodeConfigured: Boolean(
-        (process.env.ADMIN_SETUP_CODE || process.env.ADMIN_SETUP)?.trim(),
+        (process.env.ADMIN_SETUP_CODE || process.env.ADMIN_PASSWORD || process.env.ADMIN_SETUP)?.trim(),
       ),
     });
   });
@@ -420,6 +525,17 @@ async function main(): Promise<void> {
     if (!acc) return;
     const { setupCode } = req.body ?? {};
     const result = store.claimAdmin(acc.id, typeof setupCode === 'string' ? setupCode : undefined);
+    if (!result.ok) {
+      res.status(403).json({ error: result.error });
+      return;
+    }
+    res.json({ account: store.toPublicView(acc) });
+  });
+
+  app.post('/api/admin/claim', (req, res) => {
+    const acc = requireAuth(req, res);
+    if (!acc) return;
+    const result = store.claimAdmin(acc.id, typeof req.body?.setupCode === 'string' ? req.body.setupCode : undefined);
     if (!result.ok) {
       res.status(403).json({ error: result.error });
       return;
@@ -856,7 +972,7 @@ async function main(): Promise<void> {
     res.json({ config: getAdminRuntimeConfig() });
   });
 
-  app.post('/api/admin/command', async (req, res) => {
+  app.post(['/api/admin/command', '/api/admin/autopilot'], async (req, res) => {
     const acc = requireAuth(req, res);
     if (!acc) return;
     if (acc.role !== 'admin') {
@@ -888,17 +1004,144 @@ async function main(): Promise<void> {
     }
 
     const config: AdminRuntimeConfig = applyAdminCommandActions(
-      getAdminRuntimeConfig(),
+      await readRuntimeConfig(),
       interpreted.actions,
     );
     try {
-      saveAdminRuntimeConfig(config);
+      if (hasDatabaseUrl()) {
+        await withDatabaseTransaction(async (client) => {
+          await client.query(
+            `INSERT INTO system_config (config_key, config_value, updated_by, updated_at)
+             VALUES ('adminRuntimeConfig', $1::jsonb, $2, NOW())
+             ON CONFLICT (config_key) DO UPDATE SET
+               config_value = EXCLUDED.config_value, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+            [JSON.stringify(config), acc.username],
+          );
+          await client.query(
+            `INSERT INTO system_config (config_key, config_value, updated_by, updated_at)
+             VALUES ('gameplayConfig', $1::jsonb, $2, NOW())
+             ON CONFLICT (config_key) DO UPDATE SET
+               config_value = EXCLUDED.config_value, updated_by = EXCLUDED.updated_by, updated_at = NOW()`,
+            [JSON.stringify({
+              winterMode: config.winterOverride === 'on',
+              season: config.winterOverride === 'on' ? 'winter' : 'spring',
+              activeEvent: config.liveEvents.doubleCoins ? 'doubleCoins' : '',
+              coinSpawnMultiplier: config.liveEvents.doubleCoins ? 2 : config.spawnRateMultiplier,
+              obstacleSpeedMultiplier: 1,
+              announcement: config.announcement,
+              safeModeGraphics: config.graphicsQuality === 'low',
+            }), acc.username],
+          );
+          await client.query(
+            `INSERT INTO autopilot_logs
+              (admin_username, command_text, parsed_actions, ai_summary, provider_used, status)
+             VALUES ($1, $2, $3::jsonb, $4, $5, 'applied')`,
+            [acc.username, String(req.body?.command ?? '').slice(0, 500), JSON.stringify(interpreted.actions), interpreted.summary, interpreted.provider],
+          );
+        });
+      } else {
+        saveAdminRuntimeConfig(config);
+      }
     } catch (error) {
       console.error('[FMPlays Admin Config] Failed to save command result:', error);
       res.status(500).json({ error: 'Konfiguration konnte nicht gespeichert werden; Änderungen wurden nicht angewendet.' });
       return;
     }
-    res.json({ ...interpreted, config });
+    const logs = hasDatabaseUrl()
+      ? await queryDatabase(
+          `SELECT id, admin_username AS "adminUsername", command_text AS "commandText",
+                  parsed_actions AS "parsedActions", ai_summary AS "aiSummary",
+                  provider_used AS "providerUsed", status, created_at AS "createdAt"
+           FROM autopilot_logs ORDER BY created_at DESC LIMIT 20`,
+        )
+      : [];
+    res.json({ ...interpreted, config, logs });
+  });
+
+  app.get('/api/admin/errors', async (req, res) => {
+    const acc = requireAuth(req, res);
+    if (!acc) return;
+    if (acc.role !== 'admin') {
+      res.status(403).json({ error: 'Nur Administratoren erlaubt.' });
+      return;
+    }
+    if (!hasDatabaseUrl()) {
+      res.json({ database: false, registeredPlayers: store.getAdminOverview().totalAccounts, errors: [], autopilotLogs: [] });
+      return;
+    }
+    try {
+      const [errors, counts, autopilotLogs] = await Promise.all([
+        queryDatabase(
+          `SELECT id, source, message, fps, stack, user_agent AS "userAgent", created_at AS "createdAt"
+           FROM error_reports ORDER BY created_at DESC LIMIT 20`,
+        ),
+        queryDatabase<{ count: string }>('SELECT COUNT(*)::text AS count FROM users'),
+        queryDatabase(
+          `SELECT id, admin_username AS "adminUsername", command_text AS "commandText",
+                  parsed_actions AS "parsedActions", ai_summary AS "aiSummary",
+                  provider_used AS "providerUsed", status, created_at AS "createdAt"
+           FROM autopilot_logs ORDER BY created_at DESC LIMIT 20`,
+        ),
+      ]);
+      res.json({ database: true, registeredPlayers: Number(counts[0]?.count ?? 0), errors, autopilotLogs });
+    } catch (error) {
+      console.error('[FMPlays Error Watcher] Failed to load reports:', error);
+      res.status(503).json({ error: 'Fehlerberichte konnten nicht geladen werden.' });
+    }
+  });
+
+  app.post('/api/admin/errors', async (req, res) => {
+    const acc = requireAuth(req, res);
+    if (!acc) return;
+    if (!hasDatabaseUrl()) {
+      res.status(503).json({ error: 'Fehlerberichte benötigen eine konfigurierte Datenbank.' });
+      return;
+    }
+    const items = Array.isArray(req.body?.errors) ? req.body.errors.slice(-10) : [];
+    const fps = typeof req.body?.fps === 'number' && Number.isFinite(req.body.fps)
+      ? Math.max(0, Math.min(240, Math.round(req.body.fps)))
+      : null;
+    if (items.length === 0 && !(fps !== null && fps < 20)) {
+      res.status(400).json({ error: 'Es wurden keine kritischen Fehler oder FPS-Einbrüche gemeldet.' });
+      return;
+    }
+    try {
+      for (const item of items) {
+        const message = typeof item?.message === 'string'
+          ? item.message.replace(/https?:\/\/\S+/gi, '[URL]').slice(0, 1000)
+          : 'Unbekannter Runtime-Fehler';
+        await queryDatabase(
+          `INSERT INTO error_reports (source, message, fps, stack, user_agent)
+           SELECT $1, $2, $3, $4, $5
+           WHERE NOT EXISTS (
+             SELECT 1 FROM error_reports WHERE source = $1 AND message = $2
+               AND created_at > NOW() - INTERVAL '5 minutes'
+           )`,
+          [
+            String(item?.type ?? 'client').slice(0, 64),
+            message,
+            fps,
+            typeof item?.stack === 'string' ? item.stack.slice(0, 4000) : null,
+            String(req.headers['user-agent'] ?? '').slice(0, 500),
+          ],
+        );
+      }
+      if (fps !== null && fps < 20) {
+        await queryDatabase(
+          `INSERT INTO error_reports (source, message, fps, user_agent)
+           SELECT 'fps-monitor', 'Dauerhafter FPS-Einbruch erkannt', $1, $2
+           WHERE NOT EXISTS (
+             SELECT 1 FROM error_reports WHERE source = 'fps-monitor'
+               AND created_at > NOW() - INTERVAL '5 minutes'
+           )`,
+          [fps, String(req.headers['user-agent'] ?? '').slice(0, 500)],
+        );
+      }
+      res.json({ ok: true });
+    } catch (error) {
+      console.error('[FMPlays Error Watcher] Failed to save report:', error);
+      res.status(503).json({ error: 'Fehlerbericht konnte nicht gespeichert werden.' });
+    }
   });
 
   app.post('/api/admin/ban', (req, res) => {

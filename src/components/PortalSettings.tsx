@@ -20,6 +20,7 @@ import {
 import { HOVERBOARDS_CATALOG, SKINS_CATALOG, getRankTier } from '../data/catalog';
 import { UPGRADES_CATALOG } from '../data/maps';
 import type { ServerAccountProfile } from '../portal/apiClient';
+import { claimAdminRole } from '../portal/apiClient';
 import {
   PORTAL_VERSION,
   formatDurationMs,
@@ -40,6 +41,7 @@ interface PortalSettingsProps {
   onOpenAuth: () => void;
   onLogout: () => void;
   onOpenAdmin: () => void;
+  onAccountUpdate: (account: ServerAccountProfile) => void;
   onResetAll: () => void;
   onBackToPortal: () => void;
 }
@@ -83,12 +85,16 @@ export function PortalSettings({
   onOpenAuth,
   onLogout,
   onOpenAdmin,
+  onAccountUpdate,
   onResetAll,
   onBackToPortal,
 }: PortalSettingsProps) {
   const [nameInput, setNameInput] = useState(portalState.playerName);
   const [nameSaved, setNameSaved] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  const [adminSetupCode, setAdminSetupCode] = useState('');
+  const [adminClaimStatus, setAdminClaimStatus] = useState<string | null>(null);
+  const [adminClaimLoading, setAdminClaimLoading] = useState(false);
 
   const activeSkin =
     SKINS_CATALOG.find((s) => s.id === portalState.activeSkinId) ?? SKINS_CATALOG[0];
@@ -238,6 +244,50 @@ export function PortalSettings({
                   {nameSaved ? 'Gespeichert' : 'Speichern'}
                 </button>
               </div>
+            )}
+
+            {authUser && authUser.role !== 'admin' && (
+              <form
+                className="rounded-xl border border-amber-400/35 bg-amber-950/20 p-4"
+                onSubmit={async (event) => {
+                  event.preventDefault();
+                  setAdminClaimStatus(null);
+                  setAdminClaimLoading(true);
+                  try {
+                    const result = await claimAdminRole(adminSetupCode);
+                    onAccountUpdate(result.account);
+                    setAdminClaimStatus('Admin-Rechte erfolgreich aktiviert.');
+                    setAdminSetupCode('');
+                  } catch (error) {
+                    setAdminClaimStatus(error instanceof Error ? error.message : 'Admin-Verifizierung fehlgeschlagen.');
+                  } finally {
+                    setAdminClaimLoading(false);
+                  }
+                }}
+              >
+                <h3 className="flex items-center gap-2 text-sm font-extrabold text-amber-100">
+                  <KeyRound className="h-4 w-4 text-amber-300" />
+                  Admin-Rechte freischalten (Setup-Code)
+                </h3>
+                <div className="mt-3 flex flex-wrap gap-2">
+                  <input
+                    type="password"
+                    value={adminSetupCode}
+                    onChange={(event) => setAdminSetupCode(event.target.value)}
+                    aria-label="Admin-Setup-Code"
+                    placeholder="Admin-Setup-Code eingeben"
+                    className="h-10 min-w-[220px] flex-1 rounded-lg border border-amber-400/35 bg-[#08101c] px-3 text-sm text-white"
+                  />
+                  <button
+                    type="submit"
+                    disabled={adminClaimLoading || !adminSetupCode.trim()}
+                    className="rounded-lg bg-amber-300 px-4 py-2 text-xs font-extrabold text-[#08101c] disabled:opacity-50"
+                  >
+                    {adminClaimLoading ? 'Prüfe…' : 'Als Admin verifizieren'}
+                  </button>
+                </div>
+                {adminClaimStatus && <p role="status" className="mt-2 text-xs text-amber-100">{adminClaimStatus}</p>}
+              </form>
             )}
 
             {/* Dual Wallet & Inventory (Strictly read-only; no coin cheats!) */}

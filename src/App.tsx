@@ -710,6 +710,7 @@ export default function App() {
               onOpenAuth={() => setAuthOpen(true)}
               onLogout={handleLogout}
               onOpenAdmin={() => setActiveTab('admin')}
+              onAccountUpdate={syncAccountFromServer}
               onResetAll={() => setPortalState({ ...DEFAULT_PORTAL_STATE })}
               onBackToPortal={() => setActiveTab('home')}
             />

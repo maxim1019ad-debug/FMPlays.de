@@ -1,7 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Lock, LogIn, ShieldCheck, Sparkles, UserPlus, X } from 'lucide-react';
 import {
-  fetchBootstrapStatus,
   loginAccount,
   registerAccount,
   type ServerAccountProfile,
@@ -20,20 +19,12 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
   const [password, setPassword] = useState('');
   const [role, setRole] = useState<UserRole>('player');
   const [setupCode, setSetupCode] = useState('');
-  const [serverSetupCodeConfigured, setServerSetupCodeConfigured] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setError(null);
-    void fetchBootstrapStatus()
-      .then((res) => {
-        setServerSetupCodeConfigured(res.serverSetupCodeConfigured);
-      })
-      .catch(() => {
-        // ignore
-      });
   }, [open]);
 
   useEffect(() => {
@@ -205,8 +196,11 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
                 </button>
               </div>
 
-              {serverSetupCodeConfigured && (
-                <div>
+              <div className="rounded-lg border border-amber-400/30 bg-amber-950/20 p-3">
+                  <p className="text-xs font-extrabold text-amber-100">Admin-Konto einrichten / Admin-Code eingeben</p>
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    Optional: Mit gültigem Setup-Code wird dieses Konto als Admin registriert.
+                  </p>
                   <button
                     type="button"
                     onClick={() => setRole(role === 'admin' ? 'player' : 'admin')}
@@ -223,17 +217,15 @@ export function AuthModal({ open, onClose, onAuthenticated }: AuthModalProps) {
                     <span>{role === 'admin' ? 'Aktiv' : 'Optional'}</span>
                   </button>
 
-                  {role === 'admin' && serverSetupCodeConfigured && (
-                    <input
-                      type="password"
-                      value={setupCode}
-                      onChange={(e) => setSetupCode(e.target.value)}
-                      placeholder="Server Admin-Setup-Code..."
-                      className="mt-2 h-9 w-full rounded-lg border border-amber-400/40 bg-[#0d1726] px-3 text-xs text-white focus:border-amber-300 focus:outline-none"
-                    />
-                  )}
+                  <input
+                    type="password"
+                    value={setupCode}
+                    onChange={(e) => setSetupCode(e.target.value)}
+                    placeholder="Admin-Setup-Code (optional)"
+                    aria-label="Admin-Setup-Code"
+                    className="mt-2 h-9 w-full rounded-lg border border-amber-400/40 bg-[#0d1726] px-3 text-xs text-white focus:border-amber-300 focus:outline-none"
+                  />
                 </div>
-              )}
             </div>
           )}
 

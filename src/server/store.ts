@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { AdventMissionProgress, UserRole } from '../utils/portalLogic.ts';
@@ -10,6 +11,12 @@ import {
   verifyAccountSignature,
   verifyPassword,
 } from './security.ts';
+import {
+  hasDatabaseUrl,
+  queryDatabase,
+  withDatabaseTransaction,
+} from './db.ts';
+import type { PoolClient } from 'pg';
 
 export interface ServerAccountRecord {
   id: string;
@@ -92,9 +99,14 @@ export interface PublicAccountView {
   signatureValid: boolean;
 }
 
+function serializeDatabaseProfile(account: ServerAccountRecord): string {
+  const { passwordHash: _passwordHash, salt: _salt, ...profile } = account;
+  return JSON.stringify(profile);
+}
+
 const DATA_DIR = process.env.FMPLAYS_DATA_DIR
   ? path.resolve(process.env.FMPLAYS_DATA_DIR)
-  : process.env.VERCEL
+  : process.env.VERCEL && !hasDatabaseUrl()
     ? '/tmp/fmplays'
     : path.resolve(process.cwd(), '.data');
 const STORE_PATH = path.join(DATA_DIR, 'fmplays-v12.json');
@@ -105,9 +117,138 @@ export class ServerAccountStore {
   private accounts = new Map<string, ServerAccountRecord>();
   private sessions = new Map<string, SessionRecord>();
   private liveSocketPresence = new Map<string, { lastSeenAt: number; mode: string; roomCode: string | null }>();
+  private databaseUserIds = new Map<string, number>();
+  private databaseProfiles = new Map<string, string>();
+  private revokedSessionTokens = new Set<string>();
 
   constructor() {
-    this.loadFromDisk();
+    if (!hasDatabaseUrl()) this.loadFromDisk();
+  }
+
+  async loadFromDatabase(): Promise<void> {
+    if (!hasDatabaseUrl()) return;
+    this.accounts.clear();
+    this.sessions.clear();
+    this.databaseUserIds.clear();
+    this.databaseProfiles.clear();
+    this.revokedSessionTokens.clear();
+    const users = await queryDatabase<{
+      id: number;
+      username: string;
+      password_hash: string;
+      role: UserRole;
+      profile: ServerAccountRecord;
+    }>('SELECT id, username, password_hash, role, profile FROM users');
+    for (const row of users) {
+      const profile = row.profile;
+      if (!profile || typeof profile.id !== 'string') continue;
+      const [salt, passwordHash] = row.password_hash.split(':', 2);
+      if (!salt || !passwordHash) continue;
+      const account: ServerAccountRecord = {
+        ...profile,
+        username: row.username,
+        passwordHash,
+        salt,
+        role: row.role,
+      };
+      this.accounts.set(account.id, account);
+      this.databaseUserIds.set(account.id, row.id);
+      this.databaseProfiles.set(account.id, JSON.stringify(profile));
+    }
+    const sessions = await queryDatabase<{
+      token: string;
+      user_id: number;
+      expires_at: Date;
+      created_at: Date;
+    }>('SELECT token, user_id, expires_at, created_at FROM sessions WHERE expires_at > NOW()');
+    const accountIdByUserId = new Map(
+      Array.from(this.databaseUserIds, ([accountId, dbId]) => [dbId, accountId]),
+    );
+    for (const session of sessions) {
+      const accountId = accountIdByUserId.get(session.user_id);
+      if (!accountId) continue;
+      this.sessions.set(session.token, {
+        token: session.token,
+        accountId,
+        createdAt: session.created_at.getTime(),
+        expiresAt: session.expires_at.getTime(),
+      });
+    }
+  }
+
+  async persistToDatabase(client?: PoolClient): Promise<void> {
+    if (!hasDatabaseUrl()) return;
+    const savedProfiles = new Map<string, string>();
+    let revokedTokensToClear: string[] = [];
+    const persist = async (tx: PoolClient) => {
+      for (const account of this.accounts.values()) {
+        const serializedProfile = serializeDatabaseProfile(account);
+        if (this.databaseProfiles.get(account.id) === serializedProfile) continue;
+        const values = [
+          account.username,
+          account.username.toLowerCase(),
+          `${account.salt}:${account.passwordHash}`,
+          account.role,
+          account.coins,
+          account.fmCoins,
+          JSON.stringify(account.ownedSkinIds),
+          account.activeSkinId,
+          JSON.stringify(account.adventProgress),
+          JSON.stringify({
+            highScore: account.bestScore,
+            runs: account.runsPlayed,
+            totalCoins: account.coins,
+          }),
+          serializedProfile,
+        ];
+        const previousProfile = this.databaseProfiles.get(account.id);
+        const result = await tx.query<{ id: number }>(
+          `INSERT INTO users
+            (username, username_lower, password_hash, role, coins, fm_points, unlocked_skins,
+             equipped_skin, quest_progress, stats, profile, updated_at)
+           VALUES ($1, $2, $3, $4, $5, $6, $7::jsonb, $8, $9::jsonb, $10::jsonb, $11::jsonb, NOW())
+           ON CONFLICT (username_lower) DO UPDATE SET
+             username = EXCLUDED.username, password_hash = EXCLUDED.password_hash,
+             role = EXCLUDED.role, coins = EXCLUDED.coins, fm_points = EXCLUDED.fm_points,
+             unlocked_skins = EXCLUDED.unlocked_skins, equipped_skin = EXCLUDED.equipped_skin,
+             quest_progress = EXCLUDED.quest_progress, stats = EXCLUDED.stats,
+             profile = EXCLUDED.profile, updated_at = NOW()
+           WHERE users.profile = $12::jsonb
+           RETURNING id`,
+          [...values, previousProfile ?? null],
+        );
+        if (!result.rows[0]) {
+          throw new Error(previousProfile !== undefined
+            ? `Kontodaten für ${account.username} wurden parallel geändert. Bitte Konto neu laden.`
+            : 'Benutzername wurde parallel registriert. Bitte erneut anmelden.');
+        }
+        this.databaseUserIds.set(account.id, result.rows[0].id);
+        savedProfiles.set(account.id, serializedProfile);
+      }
+      if (this.revokedSessionTokens.size) {
+        revokedTokensToClear = [...this.revokedSessionTokens];
+        await tx.query('DELETE FROM sessions WHERE token = ANY($1::varchar[])', [revokedTokensToClear]);
+      }
+      await tx.query('DELETE FROM sessions WHERE expires_at <= NOW()');
+      for (const session of this.sessions.values()) {
+        const userId = this.databaseUserIds.get(session.accountId);
+        if (!userId || session.expiresAt <= Date.now()) continue;
+        await tx.query(
+          `INSERT INTO sessions (token, user_id, expires_at, created_at)
+           VALUES ($1, $2, to_timestamp($3 / 1000.0), to_timestamp($4 / 1000.0))
+           ON CONFLICT (token) DO UPDATE SET
+             user_id = EXCLUDED.user_id, expires_at = EXCLUDED.expires_at,
+             created_at = EXCLUDED.created_at`,
+          [session.token, userId, session.expiresAt, session.createdAt],
+        );
+      }
+    };
+    if (client) await persist(client);
+    else await withDatabaseTransaction(persist);
+    for (const [accountId, profile] of savedProfiles) {
+      this.databaseProfiles.set(accountId, profile);
+    }
+    for (const token of revokedTokensToClear) this.revokedSessionTokens.delete(token);
   }
 
   private loadFromDisk(): void {
@@ -127,6 +268,7 @@ export class ServerAccountStore {
   }
 
   persist(): void {
+    if (hasDatabaseUrl()) return;
     try {
       fs.mkdirSync(DATA_DIR, { recursive: true });
       const payload: StoreFileSchema = {
@@ -268,12 +410,8 @@ export class ServerAccountStore {
     let role: UserRole = 'player';
     if (requestedRole === 'streamer') {
       role = 'streamer';
-    } else if (requestedRole === 'admin') {
-      const envCode = (process.env.ADMIN_SETUP_CODE || process.env.ADMIN_SETUP)?.trim();
-      if (!envCode) {
-        return { ok: false, error: 'Admin-Erstellung ist serverseitig nicht konfiguriert.' };
-      }
-      if (setupCode?.trim() !== envCode) {
+    } else if (requestedRole === 'admin' || setupCode?.trim()) {
+      if (!this.isValidAdminSetupCode(setupCode)) {
         return { ok: false, error: 'Ungültiger Server-Admin-Code.' };
       }
       role = 'admin';
@@ -356,6 +494,7 @@ export class ServerAccountStore {
 
   revokeSession(token: string): void {
     this.sessions.delete(token);
+    this.revokedSessionTokens.add(token);
   }
 
   getAccountByToken(token: string | null | undefined): ServerAccountRecord | null {
@@ -389,16 +528,22 @@ export class ServerAccountStore {
   claimAdmin(accountId: string, setupCode?: string): { ok: boolean; error?: string } {
     const acc = this.accounts.get(accountId);
     if (!acc) return { ok: false, error: 'Konto nicht gefunden.' };
-    const envCode = (process.env.ADMIN_SETUP_CODE || process.env.ADMIN_SETUP)?.trim();
-    if (!envCode) {
-      return { ok: false, error: 'Admin-Erstellung ist serverseitig nicht konfiguriert.' };
-    }
-    if (setupCode?.trim() !== envCode) {
+    if (!this.isValidAdminSetupCode(setupCode)) {
       return { ok: false, error: 'Ungültiger Server-Admin-Code.' };
     }
     acc.role = 'admin';
     this.persist();
     return { ok: true };
+  }
+
+  private isValidAdminSetupCode(candidate?: string): boolean {
+    const configured = process.env.ADMIN_SETUP_CODE?.trim()
+      || process.env.ADMIN_PASSWORD?.trim()
+      || process.env.ADMIN_SETUP?.trim();
+    if (!configured || !candidate) return false;
+    const expected = Buffer.from(configured);
+    const actual = Buffer.from(candidate.trim());
+    return expected.length === actual.length && crypto.timingSafeEqual(expected, actual);
   }
 
   saveAndSign(acc: ServerAccountRecord): PublicAccountView {
