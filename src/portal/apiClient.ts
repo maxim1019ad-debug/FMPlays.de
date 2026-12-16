@@ -603,8 +603,34 @@ export async function reportClientErrors(payload: {
 
 export async function fetchAdminRuntimeConfig(): Promise<AdminRuntimeConfig> {
   try {
-    const response = await apiFetch<{ config: AdminRuntimeConfig }>('/api/config');
+    const response = await apiFetch<{ config: Record<string, unknown> }>('/api/config');
     const config = normalizeAdminRuntimeConfig(response.config);
+    if (response.config.winterMode === true) {
+      config.winterOverride = 'on';
+    } else if (response.config.winterMode === false && config.winterOverride !== 'auto') {
+      config.winterOverride = 'off';
+    }
+    if (
+      typeof response.config.coinSpawnMultiplier === 'number' &&
+      Number.isFinite(response.config.coinSpawnMultiplier) &&
+      response.config.coinSpawnMultiplier >= 0.6 &&
+      response.config.coinSpawnMultiplier <= 2
+    ) {
+      config.spawnRateMultiplier = response.config.coinSpawnMultiplier;
+      config.gameplayOverride = true;
+    }
+    if (typeof response.config.activeEvent === 'string') {
+      config.liveEvents = {
+        ...config.liveEvents,
+        doubleCoins: response.config.activeEvent === 'doubleCoins',
+      };
+      config.liveEventsOverride = true;
+    }
+    if (response.config.safeModeGraphics === true) {
+      config.graphicsQuality = 'low';
+      config.settingsOverride = true;
+      config.snowfallEnabled = false;
+    }
     storeAdminRuntimeConfig(config);
     return config;
   } catch (error) {
