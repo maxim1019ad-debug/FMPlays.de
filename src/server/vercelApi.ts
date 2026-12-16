@@ -80,6 +80,9 @@ export async function readJsonBody(req: VercelApiRequest): Promise<JsonBody> {
 }
 
 export async function loadAccountStore(): Promise<ServerAccountStore> {
+  if (process.env.VERCEL && !hasDatabaseUrl()) {
+    throw new ApiHttpError(503, 'DATABASE_URL_MISSING', 'Datenbankverbindung fehlt: DATABASE_URL muss in der Vercel-Umgebung gesetzt sein.');
+  }
   await ensureDatabaseSchema();
   await initializeServerSecret();
   const store = new ServerAccountStore();
@@ -110,8 +113,16 @@ export async function handleRegister(
   await runApiHandler(req, res, async () => {
     requireMethod(req, 'POST');
     const body = await readJsonBody(req);
-    const store = await loadAccountStore();
     const role = body.role === 'streamer' || body.role === 'admin' ? body.role : 'player';
+    const adminAttempt = role === 'admin' || (typeof body.setupCode === 'string' && Boolean(body.setupCode.trim()));
+    if (adminAttempt && !process.env.ADMIN_SETUP_CODE?.trim()) {
+      throw new ApiHttpError(
+        503,
+        'ADMIN_SETUP_CODE_MISSING',
+        'Admin-Verifizierung ist nicht konfiguriert: ADMIN_SETUP_CODE fehlt in der Vercel-Umgebung.',
+      );
+    }
+    const store = await loadAccountStore();
     const result = store.register(
       String(body.username ?? ''),
       String(body.password ?? ''),
@@ -168,6 +179,13 @@ export async function handleAdminVerify(
   await runApiHandler(req, res, async () => {
     requireMethod(req, 'POST');
     const body = await readJsonBody(req);
+    if (!process.env.ADMIN_SETUP_CODE?.trim()) {
+      throw new ApiHttpError(
+        503,
+        'ADMIN_SETUP_CODE_MISSING',
+        'Admin-Verifizierung ist nicht konfiguriert: ADMIN_SETUP_CODE fehlt in der Vercel-Umgebung.',
+      );
+    }
     const store = await loadAccountStore();
     const account = await requireAccount(req, store);
     const result = store.claimAdmin(

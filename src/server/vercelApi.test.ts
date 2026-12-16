@@ -3,6 +3,8 @@ import test from 'node:test';
 import type { ServerResponse } from 'node:http';
 import {
   ApiHttpError,
+  handleAdminVerify,
+  handleLogin,
   runApiHandler,
   type VercelApiRequest,
 } from './vercelApi.ts';
@@ -37,6 +39,60 @@ test('serverless API responses preserve HTTP status, server message and code', a
     error: 'Ungültiger Benutzername oder falsches Passwort.',
     code: 'LOGIN_REJECTED',
   });
+});
+
+test('admin verification reports missing ADMIN_SETUP_CODE separately', async () => {
+  const previousCode = process.env.ADMIN_SETUP_CODE;
+  const req = {
+    method: 'POST',
+    url: '/api/admin/verify',
+    headers: {},
+    body: { setupCode: 'provided-code' },
+  } as VercelApiRequest;
+  const res = createResponse();
+  delete process.env.ADMIN_SETUP_CODE;
+  try {
+    await handleAdminVerify(req, res);
+    assert.equal(res.statusCode, 503);
+    assert.deepEqual(JSON.parse(res.body), {
+      error: 'Admin-Verifizierung ist nicht konfiguriert: ADMIN_SETUP_CODE fehlt in der Vercel-Umgebung.',
+      code: 'ADMIN_SETUP_CODE_MISSING',
+    });
+  } finally {
+    if (previousCode === undefined) delete process.env.ADMIN_SETUP_CODE;
+    else process.env.ADMIN_SETUP_CODE = previousCode;
+  }
+});
+
+test('login reports missing DATABASE_URL and does not depend on admin setup configuration', async () => {
+  const previousVercel = process.env.VERCEL;
+  const previousDatabaseUrl = process.env.DATABASE_URL;
+  const previousCode = process.env.ADMIN_SETUP_CODE;
+  const req = {
+    method: 'POST',
+    url: '/api/auth/login',
+    headers: {},
+    body: { username: 'admin', password: 'password' },
+  } as VercelApiRequest;
+  const res = createResponse();
+  process.env.VERCEL = '1';
+  delete process.env.DATABASE_URL;
+  delete process.env.ADMIN_SETUP_CODE;
+  try {
+    await handleLogin(req, res);
+    assert.equal(res.statusCode, 503);
+    assert.deepEqual(JSON.parse(res.body), {
+      error: 'Datenbankverbindung fehlt: DATABASE_URL muss in der Vercel-Umgebung gesetzt sein.',
+      code: 'DATABASE_URL_MISSING',
+    });
+  } finally {
+    if (previousVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = previousVercel;
+    if (previousDatabaseUrl === undefined) delete process.env.DATABASE_URL;
+    else process.env.DATABASE_URL = previousDatabaseUrl;
+    if (previousCode === undefined) delete process.env.ADMIN_SETUP_CODE;
+    else process.env.ADMIN_SETUP_CODE = previousCode;
+  }
 });
 
 test('serverless API responses expose database error codes while redacting the connection URL', async () => {
