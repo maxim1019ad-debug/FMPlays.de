@@ -91,6 +91,14 @@ const SKIN_THEMES: Record<string, SkinVisualTheme> = {
     visorColor: 0xfef08a,
     hatStyle: 'crown',
   },
+  'silvester-koenig': {
+    suitPrimary: 0x7f1d1d,
+    suitSecondary: 0x111827,
+    armorMetal: 0xfacc15,
+    accentGlow: 0xf43f5e,
+    visorColor: 0xfde047,
+    hatStyle: 'crown',
+  },
 };
 
 export function getSkinVisualTheme(skinId: string): SkinVisualTheme {
@@ -1771,10 +1779,35 @@ export function createHoverboardMesh(boardId = 'standard-board'): THREE.Group {
   const isSled = boardId === 'sled-board';
   const isCandy = boardId === 'candy-cane-board';
   const isIce = boardId === 'ice-crystal-board';
+  const isFirework = boardId === 'feuerwerk-board';
 
-  const deckColor = isSled ? 0xdc2626 : isCandy ? 0xf8fafc : isIce ? 0x7dd3fc : 0x0f172a;
-  const railColor = isSled ? 0xfacc15 : isCandy ? 0xef4444 : isIce ? 0xe0f2fe : 0x38bdf8;
-  const glowColor = isSled ? 0xfbbf24 : isCandy ? 0xf43f5e : isIce ? 0x22d3ee : 0x0ea5e9;
+  const deckColor = isFirework
+    ? 0x1e1b4b
+    : isSled
+      ? 0xdc2626
+      : isCandy
+        ? 0xf8fafc
+        : isIce
+          ? 0x7dd3fc
+          : 0x0f172a;
+  const railColor = isFirework
+    ? 0xfacc15
+    : isSled
+      ? 0xfacc15
+      : isCandy
+        ? 0xef4444
+        : isIce
+          ? 0xe0f2fe
+          : 0x38bdf8;
+  const glowColor = isFirework
+    ? 0xf43f5e
+    : isSled
+      ? 0xfbbf24
+      : isCandy
+        ? 0xf43f5e
+        : isIce
+          ? 0x22d3ee
+          : 0x0ea5e9;
 
   const boardMat = new THREE.MeshStandardMaterial({
     color: deckColor,
@@ -1861,6 +1894,20 @@ export function createHoverboardMesh(boardId = 'standard-board'): THREE.Group {
       stripe.position.set(0, 0.085, z);
       group.add(stripe);
     }
+  } else if (isFirework) {
+    for (const [sx, sz] of [
+      [-0.26, -0.72],
+      [0.26, -0.72],
+      [-0.26, 0.72],
+      [0.26, 0.72],
+    ]) {
+      const spark = new THREE.Mesh(new THREE.OctahedronGeometry(0.075, 0), glowMat);
+      spark.position.set(sx, 0.16, sz);
+      group.add(spark);
+    }
+    const stripe = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.05, 1.5), glowMat);
+    stripe.position.set(0, 0.085, 0);
+    group.add(stripe);
   } else if (isIce) {
     for (const [cx, cz] of [
       [-0.3, -0.55],

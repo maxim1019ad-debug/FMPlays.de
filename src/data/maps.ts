@@ -7,7 +7,83 @@ export type MapId =
   | 'muenchen'
   | 'barcelona';
 
-export type GameModeId = 'classic' | 'no-coin' | 'last-runner' | 'speed-rush';
+export type GameModeId = 'classic' | 'no-coin' | 'last-runner' | 'speed-rush' | 'training';
+
+export type TrainingBoostKind =
+  | 'hoverboard'
+  | 'jetpack-short'
+  | 'jetpack-long'
+  | 'magnet'
+  | 'sneakers'
+  | 'multiplier'
+  | 'ice-boost'
+  | 'all';
+
+export interface TrainingConfig {
+  /** Grundtempo in m/s (8–44) */
+  speed: number;
+  /** Schwerkraft in m/s² (10–80, Standard 35) */
+  gravity: number;
+  /** Sprungkraft-Multiplikator (0.6–2.2) */
+  jumpMultiplier: number;
+  /** Hindernisse/Züge spawnen */
+  obstaclesEnabled: boolean;
+  /** Münzen spawnen */
+  coinsEnabled: boolean;
+  /** Power-Ups, Schlüssel & Mystery-Boxen spawnen */
+  powerUpsEnabled: boolean;
+  /** Spawn-Rate-Multiplikator (0.5–2.0) */
+  spawnRateMultiplier: number;
+  /** Unverwundbar: keine Crashes, kein Stolpern, keine Wände */
+  godMode: boolean;
+}
+
+export const DEFAULT_TRAINING_CONFIG: TrainingConfig = {
+  speed: 18,
+  gravity: 35,
+  jumpMultiplier: 1.15,
+  obstaclesEnabled: true,
+  coinsEnabled: true,
+  powerUpsEnabled: true,
+  spawnRateMultiplier: 1,
+  godMode: false,
+};
+
+export function normalizeTrainingConfig(raw: unknown): TrainingConfig {
+  const input = raw && typeof raw === 'object' ? (raw as Partial<TrainingConfig>) : {};
+  const clamp = (value: unknown, fallback: number, min: number, max: number): number =>
+    typeof value === 'number' && Number.isFinite(value)
+      ? Math.max(min, Math.min(max, value))
+      : fallback;
+  return {
+    speed: Number(clamp(input.speed, DEFAULT_TRAINING_CONFIG.speed, 8, 44).toFixed(1)),
+    gravity: Number(clamp(input.gravity, DEFAULT_TRAINING_CONFIG.gravity, 10, 80).toFixed(1)),
+    jumpMultiplier: Number(
+      clamp(input.jumpMultiplier, DEFAULT_TRAINING_CONFIG.jumpMultiplier, 0.6, 2.2).toFixed(2),
+    ),
+    obstaclesEnabled:
+      typeof input.obstaclesEnabled === 'boolean'
+        ? input.obstaclesEnabled
+        : DEFAULT_TRAINING_CONFIG.obstaclesEnabled,
+    coinsEnabled:
+      typeof input.coinsEnabled === 'boolean'
+        ? input.coinsEnabled
+        : DEFAULT_TRAINING_CONFIG.coinsEnabled,
+    powerUpsEnabled:
+      typeof input.powerUpsEnabled === 'boolean'
+        ? input.powerUpsEnabled
+        : DEFAULT_TRAINING_CONFIG.powerUpsEnabled,
+    spawnRateMultiplier: Number(
+      clamp(
+        input.spawnRateMultiplier,
+        DEFAULT_TRAINING_CONFIG.spawnRateMultiplier,
+        0.5,
+        2,
+      ).toFixed(2),
+    ),
+    godMode: typeof input.godMode === 'boolean' ? input.godMode : DEFAULT_TRAINING_CONFIG.godMode,
+  };
+}
 
 export type PowerUpKind =
   | 'jetpack-short'
@@ -226,6 +302,8 @@ export interface GameModeSpec {
   allowMagnet: boolean;
   allowRevives: boolean;
   isMultiplayerFocus?: boolean;
+  /** Sandbox/Training: keine Rewards, keine Rangliste, freie Einstellungen */
+  isSandbox?: boolean;
 }
 
 export const GAME_MODES: GameModeSpec[] = [
@@ -270,6 +348,17 @@ export const GAME_MODES: GameModeSpec[] = [
     allowMagnet: true,
     allowRevives: true,
   },
+  {
+    id: 'training',
+    name: 'Training (Sandbox)',
+    shortLabel: 'Training',
+    description:
+      'Freie Sandbox: Tempo, Schwerkraft, Sprunghöhe, Hindernisse/Münzen/Power-Ups, God-Mode, Respawn und alle Boosts testen — ohne Rewards oder Risiko.',
+    allowCoinsToCollect: true,
+    allowMagnet: true,
+    allowRevives: false,
+    isSandbox: true,
+  },
 ];
 
 export function normalizeModeId(modeId: string | null | undefined): GameModeId {
@@ -277,7 +366,8 @@ export function normalizeModeId(modeId: string | null | undefined): GameModeId {
     modeId === 'classic' ||
     modeId === 'no-coin' ||
     modeId === 'last-runner' ||
-    modeId === 'speed-rush'
+    modeId === 'speed-rush' ||
+    modeId === 'training'
   ) {
     return modeId;
   }

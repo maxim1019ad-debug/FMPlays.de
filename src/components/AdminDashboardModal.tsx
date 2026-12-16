@@ -219,7 +219,7 @@ export function AdminDashboardModal({
           </div>
           <div>
             <h1 className="font-display text-2xl font-extrabold text-white">
-              FM Plays Admin-Dashboard · V1.2
+              FM Plays Admin-Dashboard · V1.3
             </h1>
             <p className="text-xs text-amber-200/80">
               Live-Moderation, Online-Monitoring &amp; Streamer-Lobbys (Anti-Cheat aktiv · Kein Münz-Generator)

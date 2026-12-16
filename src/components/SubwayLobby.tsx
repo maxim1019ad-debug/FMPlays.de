@@ -152,7 +152,7 @@ export function SubwayLobby({
                 {MAIN_GAME.title}
               </h1>
               <p className="mt-1 text-xs sm:text-sm text-slate-300">
-                Wähle aus 7 Maps (inkl. Winter Wonderland &amp; Barcelona), 4 Modi, deinem Skin &amp; Hoverboard oder starte eine Mega-Lobby.
+                Wähle aus 7 Maps (inkl. Winter Wonderland &amp; Barcelona), 5 Modi (inkl. Training-Sandbox), deinem Skin &amp; Hoverboard oder starte eine Mega-Lobby.
               </p>
             </div>
           </div>
@@ -214,7 +214,7 @@ export function SubwayLobby({
                 : 'border border-sky-400/20 bg-[#08101c] text-slate-300 hover:text-white'
             }`}
           >
-            7 Maps &amp; 4 Spielmodi
+            7 Maps &amp; 5 Spielmodi
           </button>
           <button
             type="button"
@@ -261,7 +261,7 @@ export function SubwayLobby({
             {/* 4 Modes */}
             <section className="rounded-2xl border border-sky-400/25 bg-[#0d1726] p-5">
               <h2 className="text-sm font-extrabold uppercase tracking-wider text-sky-200">
-                1. Spielmodus wählen (4 Modi)
+                1. Spielmodus wählen (5 Modi)
               </h2>
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 {GAME_MODES.map((mode) => {
@@ -424,7 +424,7 @@ export function SubwayLobby({
 
             <section className="rounded-2xl border border-sky-400/25 bg-[#0d1726] p-5 space-y-3">
               <h2 className="text-sm font-extrabold uppercase tracking-wider text-sky-200">
-                Steuerung &amp; V1.2 Fixes
+                Steuerung &amp; V1.3 Features
               </h2>
               <ul className="space-y-2 text-xs text-slate-300">
                 <li className="flex items-center justify-between rounded-xl bg-[#08101c] px-3 py-2">

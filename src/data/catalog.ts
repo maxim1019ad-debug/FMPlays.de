@@ -55,33 +55,34 @@ export interface ChangelogEntry {
   items: string[];
 }
 
-export const CHANGELOG_V12: ChangelogEntry = {
-  version: 'V1.2',
+export const CHANGELOG_V13: ChangelogEntry = {
+  version: 'V1.3',
   dateLabel: 'Update Heute',
-  title: 'Winter-Wonderland & Mega-Multiplayer',
+  title: 'Silvester-Event, Grafik-Upgrade, Training-Sandbox & Map-Builder',
   items: [
-    'Winter Wonderland (Nordpol-Express), Eis-Schienen, Mystery-Geschenke & Nordlichter',
-    '24-Kapitel-Story-Adventskalender & Live-Heiligabend-Countdown (24.12.2026)',
-    '4 Modi: Klassik, No-Coin (MM:SS.ms), Last Runner Standing (Podium & Spectator), Speed-Rush',
-    'Physik-Fix: Zug-Rampen, Rollen auf Zugdächern, Münzen auf Zügen & echtes 3D-Hoverboard-Surfen',
-    'Strenge Währungstrennung (Münzen vs. seltene FM Münzen) + Anti-Cheat-Prüfsumme',
+    'Silvester-Vibe: Jahreswechsel-Countdown, Feuerwerk, Konfetti & festliche Akzente + Low-Spec-Schalter',
+    'Subway Surfers Grafik-Upgrade: bessere Lichtstimmung, Speed-FX, Sprung-/Grind-Funken & Hoverboard-Trails',
+    'Neue Training-Sandbox: Tempo, Schwerkraft, Sprungkraft, Spawns, God-Mode, Respawn & alle Boosts testen',
+    'Silvester-Geschenk (ab 31.12.2026): exklusiver Skin, Feuerwerk-Board, 1500 Münzen, 350 FM, 5 Boards & 3 Schlüssel',
+    'Roblox-Style Map-Builder für jedes Game: Teile setzen, verschieben, drehen, löschen, speichern, laden & testen',
   ],
 };
 
 export const MAIN_GAME: MainGameItem = {
   id: 'subway-surfers-fm',
-  title: 'Subway Surfers: FM Winter V1.2',
-  statusLabel: 'V1.2',
+  title: 'Subway Surfers: FM Winter V1.3',
+  statusLabel: 'V1.3',
   genre: 'Endless Runner & Mega-Multiplayer',
   studio: 'FMPlays',
   thumbnail: subwayCoverThumb,
   description:
-    'Rase durch Winter Wonderland (Nordpol-Express), Berlin, Barcelona, Paris, New York, London & München. Surfe auf legendären Hoverboards, meistere Zugdächer, sammle Mystery-Boxen und tritt gegen bis zu 100+ Runner in Last Runner Standing an.',
+    'Rase durch Winter Wonderland (Nordpol-Express), Berlin, Barcelona, Paris, New York, London & München. Meistere die neue Training-Sandbox, feiere Silvester mit Feuerwerk & Geschenk und baue eigene Maps für jedes FMPlays-Game im Roblox-Style Map-Builder.',
   roadmapTarget: 'Jetzt spielbar · Tägliche Updates',
   highlights: [
     '7 Maps inkl. Winter Wonderland (Eis-Schienen, Aurora & Nordpol-Express) + Strand in Barcelona',
-    '4 Modi: Klassik, No-Coin-Modus (Timer + Best), Last Runner Standing & Speed-Rush',
-    'Skalierbarer Mega-Multiplayer mit Ghost-Culling, Podium, Spectator-Kamera & Emotes (1/2/3)',
+    '5 Modi: Klassik, No-Coin-Modus, Last Runner Standing, Speed-Rush & freie Training-Sandbox',
+    'Grafik-Upgrade mit Speed-FX, Grind-Funken & Hoverboard-Trails + Low-Spec-Schalter für 60 FPS',
+    'Silvester-Geschenk & Roblox-Style Map-Builder für jedes Game auf FMPlays.de',
   ],
 };
 
@@ -214,6 +215,20 @@ export const SKINS_CATALOG: SkinOutfitItem[] = [
     modelNodeName: 'procedural',
     image: '',
   },
+  {
+    id: 'silvester-koenig',
+    name: 'Silvester-König',
+    rarityLabel: 'Silvester-Exklusiv',
+    description:
+      'Nur über das Silvester-Geschenk freischaltbar: Gold-Rot-Mantel, Feuerwerks-Krone und leuchtende Funken-Aura.',
+    currency: 'fm',
+    price: 9999,
+    eventExclusive: true,
+    accentHex: '#facc15',
+    auraHex: '#f43f5e',
+    modelNodeName: 'procedural',
+    image: '',
+  },
 ];
 
 export const HOVERBOARDS_CATALOG: HoverboardItem[] = [
@@ -267,6 +282,20 @@ export const HOVERBOARDS_CATALOG: HoverboardItem[] = [
     railHex: 0xe0f2fe,
     trailHex: 0x22d3ee,
     accentHex: '#22d3ee',
+  },
+  {
+    id: 'feuerwerk-board',
+    name: 'Feuerwerk-Board',
+    rarityLabel: 'Silvester-Exklusiv',
+    description:
+      'Gold-rotes Show-Board mit Feuerwerks-Raketen an den Kufen und Funken-Trail — nur aus dem Silvester-Geschenk.',
+    currency: 'fm',
+    price: 9999,
+    eventExclusive: true,
+    deckHex: 0x1e1b4b,
+    railHex: 0xfacc15,
+    trailHex: 0xf43f5e,
+    accentHex: '#f43f5e',
   },
 ];
 

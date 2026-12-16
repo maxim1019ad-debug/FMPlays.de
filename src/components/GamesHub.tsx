@@ -11,7 +11,8 @@ import {
   Users,
 } from 'lucide-react';
 import { getChristmasCountdown, getUnlockedAdventMaxDay } from '../data/adventCalendar';
-import { CHANGELOG_V12, MAIN_GAME, getRankTier } from '../data/catalog';
+import { CHANGELOG_V13, MAIN_GAME, getRankTier } from '../data/catalog';
+import { getSilvesterStatus } from '../data/silvester';
 import type { RoomSnapshot } from '../utils/multiplayerProtocol';
 import { PORTAL_VERSION, formatDurationMs, matchesGameSearch } from '../utils/portalLogic';
 
@@ -22,11 +23,14 @@ interface GamesHubProps {
   bestNoCoinTimeSec: number;
   rankPoints: number;
   adventClaimedCount: number;
+  silvesterGiftClaimed: boolean;
   room: RoomSnapshot | null;
   playerName: string;
   streamerMode: boolean;
   onOpenLobby: () => void;
   onOpenAdvent: () => void;
+  onOpenSilvester: () => void;
+  onOpenBuilder: () => void;
   onOpenShop: () => void;
   onOpenMultiplayer: () => void;
   onOpenSettings: () => void;
@@ -39,22 +43,30 @@ export function GamesHub({
   bestNoCoinTimeSec,
   rankPoints,
   adventClaimedCount,
+  silvesterGiftClaimed,
   room,
   playerName,
   streamerMode,
   onOpenLobby,
   onOpenAdvent,
+  onOpenSilvester,
+  onOpenBuilder,
   onOpenShop,
   onOpenMultiplayer,
   onOpenSettings,
 }: GamesHubProps) {
   const [imgError, setImgError] = useState(false);
   const [countdown, setCountdown] = useState(() => getChristmasCountdown());
+  const [silvesterStatus, setSilvesterStatus] = useState(() => getSilvesterStatus());
 
   useEffect(() => {
-    const t = window.setInterval(() => setCountdown(getChristmasCountdown()), 1000);
+    const t = window.setInterval(() => {
+      setCountdown(getChristmasCountdown());
+      setSilvesterStatus(getSilvesterStatus());
+    }, 1000);
     return () => window.clearInterval(t);
   }, []);
+  const newYear = silvesterStatus.newYearCountdown;
 
   const mainMatches = matchesGameSearch(MAIN_GAME, searchQuery);
   const rankTier = getRankTier(rankPoints);
@@ -81,16 +93,16 @@ export function GamesHub({
                 Rang: {rankTier.name} ({rankPoints} RP)
               </span>
               <span className="text-xs font-medium text-sky-200/75">
-                60 FPS WebGL · Tägliche Updates
+                60 FPS WebGL · Grafik-Upgrade · Low-Spec-Schalter
               </span>
             </div>
 
             <h1 className="font-display text-2xl font-extrabold tracking-tight text-white sm:text-4xl text-balance">
-              Winter-Update {PORTAL_VERSION} · Willkommen, {streamerMode ? 'Streamer' : playerName || 'Runner'}
+              Silvester-Update {PORTAL_VERSION} · Willkommen, {streamerMode ? 'Streamer' : playerName || 'Runner'}
             </h1>
             <p className="text-sm leading-relaxed text-slate-300">
-              Erlebe <strong className="text-white">Subway Surfers: FM Winter V1.2</strong> mit Nordpol-Express, 24-Kapitel-Story-Adventskalender und skalierbarem Mega-Multiplayer für 100+ Spieler.{' '}
-              <span className="text-sky-300">Tägliche Updates &amp; bald neue Games wie FM Motocross.</span>
+              Erlebe <strong className="text-white">Subway Surfers: FM Winter V1.3</strong> mit Silvester-Feuerwerk, Grafik-Upgrade, neuer Training-Sandbox, Silvester-Geschenk und Roblox-Style Map-Builder für jedes Game.{' '}
+              <span className="text-sky-300">Adventskalender, Mega-Multiplayer &amp; 7 Maps bleiben natürlich dabei.</span>
             </p>
 
             <div className="flex flex-wrap items-center gap-2.5 pt-1">
@@ -111,6 +123,24 @@ export function GamesHub({
               >
                 <CalendarHeart className="h-4 w-4 text-amber-300" />
                 Adventskalender ({adventClaimedCount}/{maxAdventDay})
+              </button>
+              <button
+                type="button"
+                onClick={onOpenSilvester}
+                data-testid="portal-silvester-btn"
+                className="inline-flex items-center gap-2 rounded-xl border border-rose-400/45 bg-gradient-to-r from-rose-950/60 to-amber-950/50 px-4 py-2.5 text-xs font-extrabold text-amber-100 hover:from-rose-900/60 hover:to-amber-900/50"
+              >
+                <Gift className="h-4 w-4 text-amber-300" />
+                {silvesterGiftClaimed ? 'Silvester-Event · Abgeholt' : 'Silvester-Geschenk'}
+              </button>
+              <button
+                type="button"
+                onClick={onOpenBuilder}
+                data-testid="portal-builder-btn"
+                className="inline-flex items-center gap-2 rounded-xl border border-cyan-400/35 bg-[#122033] px-4 py-2.5 text-xs font-bold text-cyan-100 hover:bg-[#192d47]"
+              >
+                <Sparkles className="h-4 w-4 text-cyan-300" />
+                {silvesterGiftClaimed ? 'Map-Builder' : 'Map-Builder (gesperrt)'}
               </button>
               <button
                 type="button"
@@ -142,57 +172,117 @@ export function GamesHub({
             </div>
           </div>
 
-          {/* Live Heiligabend Countdown Card */}
-          <div className="rounded-2xl border border-amber-400/35 bg-[#08101c]/90 p-4 sm:min-w-[320px] space-y-3">
-            <div className="flex items-center justify-between text-xs font-extrabold text-amber-300">
-              <span className="flex items-center gap-1.5">
-                <Gift className="h-4 w-4" />
-                Heiligabend-Countdown
-              </span>
-              <span className="font-mono text-[11px] text-slate-400">24.12.2026 · 18:00</span>
+          {/* Live Silvester- & Heiligabend-Countdown Cards */}
+          <div className="flex flex-col gap-3 sm:min-w-[320px]">
+            <div className="rounded-2xl border border-rose-400/40 bg-gradient-to-br from-[#2a0b1e]/80 via-[#1b1330]/80 to-[#08101c]/95 p-4 space-y-3">
+              <div className="flex items-center justify-between text-xs font-extrabold text-amber-300">
+                <span className="flex items-center gap-1.5">
+                  <Sparkles className="h-4 w-4" />
+                  Silvester-Countdown
+                </span>
+                <span className="font-mono text-[11px] text-slate-400">31.12.2026</span>
+              </div>
+              {newYear.expired ? (
+                <p className="rounded-xl border border-emerald-400/40 bg-emerald-950/40 px-3 py-2.5 text-center text-sm font-extrabold text-emerald-200">
+                  Frohes neues Jahr 2027!
+                </p>
+              ) : (
+                <div className="grid grid-cols-4 gap-2 text-center" data-testid="hub-silvester-countdown-grid">
+                  {[
+                    { label: 'Tage', value: newYear.days },
+                    { label: 'Std', value: newYear.hours },
+                    { label: 'Min', value: newYear.minutes },
+                    { label: 'Sek', value: newYear.seconds },
+                  ].map((unit) => (
+                    <div
+                      key={unit.label}
+                      className="rounded-xl border border-amber-400/25 bg-[#08101c] py-2"
+                    >
+                      <span className="block font-mono text-xl font-black text-white tabular-nums">
+                        {String(unit.value).padStart(2, '0')}
+                      </span>
+                      <span className="text-[10px] font-bold text-amber-300/80 uppercase">
+                        {unit.label}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <p className="text-[11px] leading-snug text-slate-400">
+                Silvester-Geschenk: <strong className="text-amber-200">Silvester-König</strong> Skin,
+                Feuerwerk-Board, 1.500 Münzen, 350 FM &amp; <strong className="text-rose-200">Map-Builder-Freischaltung</strong>.
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={onOpenSilvester}
+                  data-testid="hub-silvester-btn"
+                  className="flex-1 rounded-xl bg-gradient-to-r from-amber-400 to-rose-400 px-3 py-2.5 text-[11px] font-black text-[#08101c] hover:opacity-90"
+                >
+                  {silvesterGiftClaimed ? 'Silvester-Event ansehen' : 'Zum Silvester-Geschenk'}
+                </button>
+                <button
+                  type="button"
+                  onClick={onOpenBuilder}
+                  data-testid="hub-builder-btn"
+                  className="rounded-xl border border-sky-400/30 bg-[#122033] px-3 py-2.5 text-[11px] font-extrabold text-sky-100 hover:bg-[#192d47]"
+                >
+                  {silvesterGiftClaimed ? 'Map-Builder' : 'Builder (gesperrt)'}
+                </button>
+              </div>
             </div>
 
-            {countdown.expired ? (
-              <button
-                type="button"
-                onClick={onOpenAdvent}
-                className="w-full rounded-xl bg-amber-400 px-4 py-3 text-xs font-black text-[#08101c] hover:bg-amber-300"
-              >
-                Heiligabend-Mega-Geschenk jetzt öffnen!
-              </button>
-            ) : (
-              <div className="grid grid-cols-4 gap-2 text-center" data-testid="hub-countdown-grid">
-                {[
-                  { label: 'Tage', value: countdown.days },
-                  { label: 'Std', value: countdown.hours },
-                  { label: 'Min', value: countdown.minutes },
-                  { label: 'Sek', value: countdown.seconds },
-                ].map((unit) => (
-                  <div
-                    key={unit.label}
-                    className="rounded-xl border border-sky-400/20 bg-[#0d1726] py-2"
-                  >
-                    <span className="block font-mono text-xl font-black text-white tabular-nums">
-                      {String(unit.value).padStart(2, '0')}
-                    </span>
-                    <span className="text-[10px] font-bold text-sky-300/80 uppercase">
-                      {unit.label}
-                    </span>
-                  </div>
-                ))}
+            <div className="rounded-2xl border border-amber-400/35 bg-[#08101c]/90 p-4 space-y-3">
+              <div className="flex items-center justify-between text-xs font-extrabold text-amber-300">
+                <span className="flex items-center gap-1.5">
+                  <Gift className="h-4 w-4" />
+                  Heiligabend-Countdown
+                </span>
+                <span className="font-mono text-[11px] text-slate-400">24.12.2026 · 18:00</span>
               </div>
-            )}
 
-            <p className="text-[11px] leading-snug text-slate-400">
-              Mega-Geschenk: <strong className="text-amber-200">Heiligabend-Legendär</strong> Skin, Eiskristall-Board &amp; +300 FM Münzen.
-            </p>
+              {countdown.expired ? (
+                <button
+                  type="button"
+                  onClick={onOpenAdvent}
+                  className="w-full rounded-xl bg-amber-400 px-4 py-3 text-xs font-black text-[#08101c] hover:bg-amber-300"
+                >
+                  Heiligabend-Mega-Geschenk jetzt öffnen!
+                </button>
+              ) : (
+                <div className="grid grid-cols-4 gap-2 text-center" data-testid="hub-countdown-grid">
+                  {[
+                    { label: 'Tage', value: countdown.days },
+                    { label: 'Std', value: countdown.hours },
+                    { label: 'Min', value: countdown.minutes },
+                    { label: 'Sek', value: countdown.seconds },
+                  ].map((unit) => (
+                    <div
+                      key={unit.label}
+                      className="rounded-xl border border-sky-400/20 bg-[#0d1726] py-2"
+                    >
+                      <span className="block font-mono text-xl font-black text-white tabular-nums">
+                        {String(unit.value).padStart(2, '0')}
+                      </span>
+                      <span className="text-[10px] font-bold text-sky-300/80 uppercase">
+                        {unit.label}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <p className="text-[11px] leading-snug text-slate-400">
+                Mega-Geschenk: <strong className="text-amber-200">Heiligabend-Legendär</strong> Skin, Eiskristall-Board &amp; +300 FM Münzen.
+              </p>
+            </div>
           </div>
         </div>
       </section>
 
-      {/* Main Content Grid: ONLY Subway Surfers Tile + Compact Changelog V1.2 */}
+      {/* Main Content Grid: ONLY Subway Surfers Tile + Compact Changelog V1.3 */}
       <section className="grid gap-6 lg:grid-cols-12" aria-label="Aktive Spiele & Update Heute">
-        {/* Left: Active Game Catalog (ONLY Subway Surfers V1.2) */}
+        {/* Left: Active Game Catalog (ONLY Subway Surfers V1.3) */}
         <div className="lg:col-span-7 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="font-display text-lg font-extrabold text-white">
@@ -299,30 +389,30 @@ export function GamesHub({
           )}
         </div>
 
-        {/* Right: Compact UPDATE HEUTE / Changelog V1.2 */}
+        {/* Right: Compact UPDATE HEUTE / Changelog V1.3 */}
         <aside className="lg:col-span-5 space-y-4">
           <div
-            data-testid="changelog-v12-card"
+            data-testid="changelog-v13-card"
             className="rounded-2xl border border-sky-400/25 bg-[#0d1726] p-5 space-y-3.5"
           >
             <div className="flex items-center justify-between gap-2 border-b border-sky-400/15 pb-3">
               <div className="flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-cyan-300" />
                 <h2 className="font-display text-base font-extrabold text-white">
-                  {CHANGELOG_V12.dateLabel} · Changelog {CHANGELOG_V12.version}
+                  {CHANGELOG_V13.dateLabel} · Changelog {CHANGELOG_V13.version}
                 </h2>
               </div>
               <span className="rounded-md border border-cyan-400/40 bg-cyan-400/15 px-2 py-0.5 font-mono text-[10px] font-black text-cyan-200">
-                {CHANGELOG_V12.version}
+                {CHANGELOG_V13.version}
               </span>
             </div>
 
             <p className="text-xs font-extrabold text-sky-300 uppercase">
-              {CHANGELOG_V12.title}
+              {CHANGELOG_V13.title}
             </p>
 
             <ul className="space-y-2 text-xs leading-relaxed text-slate-300">
-              {CHANGELOG_V12.items.map((item) => (
+              {CHANGELOG_V13.items.map((item) => (
                 <li
                   key={item}
                   className="rounded-xl border border-sky-400/15 bg-[#08101c] px-3 py-2"

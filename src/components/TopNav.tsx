@@ -1,6 +1,8 @@
 import {
   CalendarHeart,
   EyeOff,
+  Gauge,
+  Gift,
   KeyRound,
   LogIn,
   Radio,
@@ -9,6 +11,7 @@ import {
   Shield,
   ShoppingBag,
   Snowflake,
+  Sparkles,
   Users,
   X,
 } from 'lucide-react';
@@ -33,6 +36,7 @@ interface TopNavProps {
   authUser: ServerAccountProfile | null;
   streamerMode: boolean;
   onToggleStreamerMode: () => void;
+  onToggleLowSpec: () => void;
   onOpenFriends: () => void;
   onOpenAuth: () => void;
 }
@@ -83,13 +87,17 @@ export function TopNav({
   authUser,
   streamerMode,
   onToggleStreamerMode,
+  onToggleLowSpec,
   onOpenFriends,
   onOpenAuth,
 }: TopNavProps) {
   const isAdmin = authUser?.role === 'admin';
+  const lowSpecMode = portalState.portalSettings.lowSpecMode;
   const navItems: Array<{ id: NavTab; label: string }> = [
     { id: 'home', label: 'Spiele' },
     { id: 'advent', label: 'Adventskalender' },
+    { id: 'silvester', label: 'Silvester' },
+    { id: 'builder', label: 'Builder' },
     { id: 'shop', label: 'Shop' },
     { id: 'friends', label: 'Freunde' },
     { id: 'settings', label: 'Einstellungen' },
@@ -146,6 +154,8 @@ export function TopNav({
                   }`}
                 >
                   {item.id === 'advent' && <CalendarHeart className="h-3.5 w-3.5" />}
+                  {item.id === 'silvester' && <Gift className="h-3.5 w-3.5" />}
+                  {item.id === 'builder' && <Sparkles className="h-3.5 w-3.5" />}
                   {item.id === 'shop' && <ShoppingBag className="h-3.5 w-3.5" />}
                   {item.id === 'friends' && <Users className="h-3.5 w-3.5" />}
                   {item.id === 'settings' && <Settings className="h-3.5 w-3.5" />}
@@ -203,6 +213,23 @@ export function TopNav({
               <span className="sm:hidden">Admin</span>
             </button>
           )}
+          {/* Low-Spec Performance Switch */}
+          <button
+            type="button"
+            onClick={onToggleLowSpec}
+            data-testid="topnav-lowspec-toggle"
+            aria-pressed={lowSpecMode}
+            title="Low-Spec-Modus: erzwungt Low-Grafik, schaltet Schnee, Feuerwerk & Partikel ab"
+            className={`hidden md:inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-extrabold transition-colors whitespace-nowrap shrink-0 ${
+              lowSpecMode
+                ? 'border-amber-300 bg-amber-400 text-[#08101c]'
+                : 'border-amber-400/30 bg-[#08101c] text-amber-200/80 hover:text-amber-100'
+            }`}
+          >
+            <Gauge className="h-3.5 w-3.5" />
+            <span>{lowSpecMode ? 'Low-Spec AN' : 'Low-Spec'}</span>
+          </button>
+
           {/* Streamer-Modus Switch */}
           <button
             type="button"

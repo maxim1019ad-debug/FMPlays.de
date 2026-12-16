@@ -3,12 +3,16 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { clone as cloneSkeleton } from 'three/addons/utils/SkeletonUtils.js';
 import { getHoverboardById } from '../data/catalog';
 import {
+  DEFAULT_TRAINING_CONFIG,
   getMapById,
   getMagnetRadius,
   getModeById,
   getPowerUpDuration,
+  normalizeTrainingConfig,
   type GameModeId,
   type MapId,
+  type TrainingBoostKind,
+  type TrainingConfig,
   type UpgradeLevels,
 } from '../data/maps';
 import {
@@ -153,6 +157,7 @@ export interface RunnerHudSnapshot {
   hoverboardUses: number;
   mysteryBoxes: number;
   spectatingTargetName: string | null;
+  trainingGodMode: boolean;
   liveX: number;
   liveY: number;
   liveLane: number;
@@ -180,6 +185,7 @@ export interface EngineRunConfig {
   spawnDelaySec?: number;
   spawnLane?: LaneIndex;
   hasIceCrown?: boolean;
+  trainingConfig?: TrainingConfig;
 }
 
 export interface SubwayRunnerCallbacks {
@@ -323,6 +329,7 @@ export class SubwayRunnerEngine {
   private spawnRateMultiplier = 1.0;
   private baseSpeed = BASE_RUN_SPEED;
   private staggerCountdownSec = 0;
+  private trainingConfig: TrainingConfig = { ...DEFAULT_TRAINING_CONFIG };
 
   private magnetMaxTimer = 0;
   private sneakersMaxTimer = 0;
@@ -442,6 +449,9 @@ export class SubwayRunnerEngine {
     this.baseSpeed =
       initialConfig.baseSpeed ??
       (this.modeId === 'speed-rush' ? SPEED_RUSH_BASE_SPEED : BASE_RUN_SPEED);
+    this.trainingConfig = normalizeTrainingConfig(
+      initialConfig.trainingConfig ?? DEFAULT_TRAINING_CONFIG,
+    );
     this.hasIceCrown = Boolean(initialConfig.hasIceCrown);
     this.callbacks = callbacks;
 
@@ -672,6 +682,13 @@ export class SubwayRunnerEngine {
     const tier = getGraphicsTierConfig(this.graphicsQuality);
     const targetRatio = this.isSoftwareGl ? 0.75 : Math.min(dpr, tier.maxPixelRatio);
     this.renderer.setPixelRatio(targetRatio);
+    // V1.3 Licht- & Farbstimmung pro Grafikstufe
+    this.renderer.toneMappingExposure = 0.92 + tier.environmentIntensity * 0.12;
+    if (this.scene) {
+      this.scene.environmentIntensity = tier.environmentIntensity;
+    }
+    if (this.keyLight) this.keyLight.intensity = 2.15 + tier.environmentIntensity * 0.55;
+    if (this.hemiLight) this.hemiLight.intensity = 1.1 + tier.environmentIntensity * 0.3;
 
     const shadowsOn = !this.isSoftwareGl && tier.shadowsEnabled;
     this.renderer.shadowMap.enabled = shadowsOn;
@@ -1124,11 +1141,121 @@ export class SubwayRunnerEngine {
     if (config.baseSpeed !== undefined) {
       this.baseSpeed = config.baseSpeed;
     }
+    if (config.trainingConfig) {
+      const prev = this.trainingConfig;
+      const next = normalizeTrainingConfig(config.trainingConfig);
+      const spawnLayoutChanged =
+        prev.obstaclesEnabled !== next.obstaclesEnabled ||
+        prev.coinsEnabled !== next.coinsEnabled ||
+        prev.powerUpsEnabled !== next.powerUpsEnabled;
+      this.trainingConfig = next;
+      if (
+        spawnLayoutChanged &&
+        this.modeId === 'training' &&
+        (this.phase === 'playing' || this.phase === 'paused')
+      ) {
+        this.clearWorldEntities();
+        this.nextSpawnZ = -42;
+        for (let i = 0; i < 4; i++) {
+          this.spawnNextWave();
+        }
+      }
+    }
 
     if (envNeedsRebuild) {
       this.rebuildActiveMapEnvironment();
     }
     this.pushHud(true);
+  }
+
+  private isTrainingMode(): boolean {
+    return this.modeId === 'training';
+  }
+
+  private isGodModeActive(): boolean {
+    return this.modeId === 'training' && this.trainingConfig.godMode;
+  }
+
+  /** Kostenlose Test-Boosts im Training-Modus (verbrauchen keine Vorräte). */
+  applyTrainingBoost(kind: TrainingBoostKind): void {
+    if ((this.phase !== 'playing' && this.phase !== 'paused') || !this.isTrainingMode()) return;
+    const applyOne = (boost: Exclude<TrainingBoostKind, 'all'>): void => {
+      const dur = getPowerUpDuration(
+        boost === 'hoverboard'
+          ? 'hoverboard'
+          : boost === 'ice-boost'
+            ? 'sneakers'
+            : boost,
+        this.upgradeLevels,
+      );
+      switch (boost) {
+        case 'hoverboard': {
+          this.hoverboardActive = true;
+          this.hoverboardTimer = dur;
+          this.hoverboardMaxTimer = dur;
+          this.hoverboardMesh.visible = true;
+          this.physics = { ...this.physics, hoverboardCooldownTimer: 0 };
+          const boardSpec = getHoverboardById(this.activeBoardId);
+          this.spawnBurst(this.physics.x, this.physics.y + 0.2, 0, boardSpec.trailHex, 16);
+          this.setBanner(`${boardSpec.name} aktiv! (Training)`, 1.8);
+          break;
+        }
+        case 'jetpack-short':
+        case 'jetpack-long': {
+          const isLong = boost === 'jetpack-long';
+          this.physics = {
+            ...this.physics,
+            jetpackTimer: dur,
+            jetpackVariant: isLong ? 'long' : 'short',
+            jetpackMaxTimer: dur,
+            grounded: false,
+          };
+          this.setBanner(isLong ? `XL-Jetpack (${Math.round(dur)}s)!` : `Jetpack (${Math.round(dur)}s)!`, 1.6);
+          break;
+        }
+        case 'magnet':
+          this.magnetMaxTimer = dur;
+          this.physics = { ...this.physics, magnetTimer: dur };
+          this.setBanner(`Münz-Magnet (${Math.round(dur)}s)!`, 1.6);
+          break;
+        case 'sneakers':
+          this.sneakersMaxTimer = dur;
+          this.physics = { ...this.physics, sneakersTimer: dur };
+          this.setBanner(`Super-Sneakers (${Math.round(dur)}s)!`, 1.6);
+          break;
+        case 'multiplier':
+          this.multiplierMaxTimer = dur;
+          this.physics = { ...this.physics, multiplierTimer: dur };
+          this.setBanner(`2x Multiplikator (${Math.round(dur)}s)!`, 1.6);
+          break;
+        case 'ice-boost':
+          this.physics = { ...this.physics, iceBoostTimer: ICE_BOOST_DURATION };
+          this.setBanner('Eis-Boost aktiv! (Training)', 1.6);
+          break;
+      }
+    };
+
+    if (kind === 'all') {
+      (['hoverboard', 'jetpack-long', 'magnet', 'sneakers', 'multiplier', 'ice-boost'] as const).forEach(
+        applyOne,
+      );
+    } else {
+      applyOne(kind);
+    }
+    this.sound.unlock();
+    this.sound.playPowerUp();
+    this.spawnBurst(this.physics.x, this.physics.y + 0.8, 0, 0xfbbf24, 14, 1.1, 1.2);
+    this.pushHud(true);
+  }
+
+  /** Sofortiger Respawn in der Training-Sandbox (ohne Rewards/Keys). */
+  respawnTraining(): void {
+    if (!this.isTrainingMode()) return;
+    this.beforeRespawn();
+  }
+
+  private beforeRespawn(): void {
+    this.startRun();
   }
 
   setMuted(muted: boolean): void {
@@ -1375,7 +1502,11 @@ export class SubwayRunnerEngine {
 
     this.runRng = overrideConfig?.seed ? createSeededRng(overrideConfig.seed) : Math.random;
     const startSpeed =
-      this.modeId === 'speed-rush' ? SPEED_RUSH_BASE_SPEED : this.baseSpeed;
+      this.modeId === 'training'
+        ? this.trainingConfig.speed
+        : this.modeId === 'speed-rush'
+          ? SPEED_RUSH_BASE_SPEED
+          : this.baseSpeed;
     const startLane: LaneIndex = overrideConfig?.spawnLane ?? 0;
     this.physics = createInitialRunnerState(startSpeed, true, startLane);
 
@@ -1423,13 +1554,17 @@ export class SubwayRunnerEngine {
     this.setBanner(
       this.staggerCountdownSec > 0
         ? `Multiplayer Start-Schutz (${this.staggerCountdownSec.toFixed(1)}s)`
-        : this.modeId === 'no-coin'
-          ? 'No-Coin-Modus · Keine Münze berühren (0 Revives)!'
-          : this.modeId === 'speed-rush'
-            ? 'Speed-Rush · Vollgas von Sekunde 1!'
-            : this.modeId === 'last-runner'
-              ? 'Last Runner Standing · Bleib am längsten am Leben!'
-              : 'Graffiti-Alarm! Renn vor dem Bodyguard weg!',
+        : this.modeId === 'training'
+          ? this.trainingConfig.godMode
+            ? 'Training-Sandbox · God-Mode aktiv (unverwundbar)!'
+            : 'Training-Sandbox · Alles frei einstellbar im FM-Menü!'
+          : this.modeId === 'no-coin'
+            ? 'No-Coin-Modus · Keine Münze berühren (0 Revives)!'
+            : this.modeId === 'speed-rush'
+              ? 'Speed-Rush · Vollgas von Sekunde 1!'
+              : this.modeId === 'last-runner'
+                ? 'Last Runner Standing · Bleib am längsten am Leben!'
+                : 'Graffiti-Alarm! Renn vor dem Bodyguard weg!',
       2.4,
     );
     this.phase = 'playing';
@@ -1550,6 +1685,7 @@ export class SubwayRunnerEngine {
       hoverboardUses: this.hoverboardUses,
       mysteryBoxes: this.mysteryBoxes,
       spectatingTargetName: this.spectatingTargetName,
+      trainingGodMode: this.isGodModeActive(),
       liveX: this.physics.x,
       liveY: this.physics.y,
       liveLane: this.physics.targetLane,
@@ -1594,6 +1730,42 @@ export class SubwayRunnerEngine {
         spawnRateMultiplier: this.spawnRateMultiplier,
       },
     );
+
+    if (this.modeId === 'training') {
+      const tc = this.trainingConfig;
+      if (!tc.obstaclesEnabled) wave.obstacles.length = 0;
+      if (!tc.coinsEnabled) wave.coins.length = 0;
+      if (!tc.powerUpsEnabled) wave.powerUps.length = 0;
+      if (!tc.obstaclesEnabled && !tc.coinsEnabled && !tc.powerUpsEnabled) {
+        wave.nextZOffset = 22;
+      } else {
+        const rate = Math.max(0.5, Math.min(2, tc.spawnRateMultiplier));
+        wave.nextZOffset = Math.max(12, wave.nextZOffset / rate);
+      }
+      if (tc.powerUpsEnabled && wave.powerUps.length === 0) {
+        const kinds = ['jetpack-short', 'jetpack-long', 'magnet', 'sneakers', 'multiplier'] as const;
+        wave.powerUps.push({
+          id: wave.nextId++,
+          kind: kinds[Math.floor(Math.random() * kinds.length)],
+          lane: 0,
+          y: 0.95,
+          z: this.nextSpawnZ + 5.5,
+          collected: false,
+        });
+      }
+      if (tc.coinsEnabled && wave.coins.length === 0) {
+        for (let c = 0; c < 5; c++) {
+          wave.coins.push({
+            id: wave.nextId++,
+            lane: 0,
+            y: 0.85,
+            z: this.nextSpawnZ + 3 - c * 2.2,
+            collected: false,
+          });
+        }
+      }
+    }
+
     this.nextEntityId = wave.nextId;
     this.nextSpawnZ -= wave.nextZOffset;
 
@@ -1856,8 +2028,16 @@ export class SubwayRunnerEngine {
 
   private moveLane(delta: -1 | 1): void {
     const activeSpecs = this.obstacles.map((o) => o.spec);
+    const beforeShift = this.physics;
     const result = tryShiftLaneWithStumble(this.physics, delta, activeSpecs);
     this.physics = result.state;
+
+    if (result.kind !== 'moved' && this.isGodModeActive()) {
+      const nextLane = Math.max(-1, Math.min(1, beforeShift.targetLane + delta)) as LaneIndex;
+      this.physics = { ...beforeShift, targetLane: nextLane };
+      this.sound.playLaneSwitch();
+      return;
+    }
 
     if (result.kind === 'moved') {
       this.sound.playLaneSwitch();
@@ -1931,9 +2111,13 @@ export class SubwayRunnerEngine {
   }
 
   private doJump(): void {
+    const grounded = this.physics.grounded;
     this.physics = triggerJump(this.physics);
     this.sound.playJump();
     this.squashY = 1.18;
+    if (grounded) {
+      this.spawnBurst(this.physics.x, this.physics.y + 0.12, 0, 0x7dd3fc, 9, 0.85, 1.1);
+    }
   }
 
   private doSlide(): void {
@@ -2226,10 +2410,14 @@ export class SubwayRunnerEngine {
     const supportY = computeSupportHeight(this.physics, activeSpecs);
 
     const laneResp = Math.max(0.75, Math.min(1.6, 0.72 + this.swipeSensitivity * 0.17));
+    const trainingActive = this.isTrainingMode();
     this.physics = stepRunnerPhysics(this.physics, dt, {
       supportY,
       modeId: this.modeId,
-      maxSpeedLimit: this.speedLimit,
+      fixedSpeed: trainingActive ? this.trainingConfig.speed : null,
+      maxSpeedLimit: trainingActive ? null : this.speedLimit,
+      gravity: trainingActive ? this.trainingConfig.gravity : undefined,
+      jumpMultiplier: trainingActive ? this.trainingConfig.jumpMultiplier : undefined,
       laneResponsiveness: laneResp,
       turboActive: this.liveEvents.turboPhase,
     });
@@ -2319,6 +2507,56 @@ export class SubwayRunnerEngine {
         0.95,
         0.5,
       );
+    }
+
+    // === V1.3 GRAFIK-UPGRADE: SPEED-LINEN, GRIND-FUNKEN & LUFT-TRAIL ===
+    const fxTier = getGraphicsTierConfig(this.graphicsQuality);
+    if (!this.isSoftwareGl && fxTier.particlesEnabled) {
+      if (effectiveSpeed > 21 && Math.random() < dt * 22) {
+        this.spawnBurst(
+          this.physics.x + (Math.random() - 0.5) * 1.9,
+          this.physics.y + 0.4 + Math.random() * 1.2,
+          0.95,
+          0x7dd3fc,
+          1,
+          1.5,
+          0.1,
+        );
+      }
+      const onTrainRoof = this.physics.grounded && this.physics.y >= TRAIN_TOP_Y - 0.25;
+      if (onTrainRoof && Math.random() < dt * (isActivelySliding ? 46 : 20)) {
+        this.spawnBurst(
+          this.physics.x + (Math.random() - 0.5) * 0.5,
+          this.physics.y + 0.08,
+          0.35,
+          isActivelySliding ? 0xfde68a : 0xfbbf24,
+          2,
+          0.85,
+          1.6,
+        );
+      }
+      if (!this.physics.grounded && this.physics.jetpackTimer <= 0 && Math.random() < dt * 28) {
+        this.spawnBurst(
+          this.physics.x + (Math.random() - 0.5) * 0.35,
+          this.physics.y + 0.25,
+          0.3,
+          0xbae6fd,
+          1,
+          0.6,
+          -0.4,
+        );
+      }
+      if (this.hoverboardActive && Math.random() < dt * 26) {
+        this.spawnBurst(
+          this.physics.x + (Math.random() - 0.5) * 0.3,
+          this.physics.y + 0.2,
+          0.65,
+          0xfef9c3,
+          1,
+          0.7,
+          0.6,
+        );
+      }
     }
 
     // === OBSTACLES ADVANCE & POST-STEP SUPPORT SYNC ===
@@ -2426,6 +2664,7 @@ export class SubwayRunnerEngine {
           coyoteTimer: COYOTE_DURATION,
         };
       } else if (outcome === 'stumble') {
+        if (this.isGodModeActive()) continue;
         this.physics = {
           ...this.physics,
           stumbleTimer: 4.5,
@@ -2441,6 +2680,8 @@ export class SubwayRunnerEngine {
         if (this.hoverboardActive) {
           this.absorbCrashWithHoverboard('Hoverboard-Schockwelle! Alle Züge weggefegt!');
           break;
+        } else if (this.isGodModeActive()) {
+          // God-Mode im Training: einfach durchgleiten
         } else {
           fatalReason =
             entry.spec.kind === 'train'
@@ -2988,12 +3229,14 @@ export class SubwayRunnerEngine {
     this.camera.position.y += (desiredY - this.camera.position.y) * damp;
     this.camera.position.z += (desiredZ - this.camera.position.z) * damp;
 
-    const targetFov =
+    const targetFov = Math.min(
+      88,
       60 +
-      ((this.physics.speed - 16) / 20) * 10 +
-      (this.hoverboardActive ? 4 : 0) +
-      (this.physics.iceBoostTimer > 0 ? 5 : 0) +
-      (this.physics.jetpackTimer > 0 ? 7 : 0);
+        ((this.physics.speed - 16) / 20) * 12 +
+        (this.hoverboardActive ? 5 : 0) +
+        (this.physics.iceBoostTimer > 0 ? 5 : 0) +
+        (this.physics.jetpackTimer > 0 ? 7 : 0),
+    );
     if (Math.abs(this.camera.fov - targetFov) > 0.05) {
       this.camera.fov += (targetFov - this.camera.fov) * damp;
       this.camera.updateProjectionMatrix();

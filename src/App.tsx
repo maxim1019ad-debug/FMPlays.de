@@ -4,8 +4,10 @@ import { AdventCalendarModal } from './components/AdventCalendarModal';
 import { AuthModal } from './components/AuthModal';
 import { FriendsModal } from './components/FriendsModal';
 import { GamesHub } from './components/GamesHub';
+import { MapBuilder } from './components/MapBuilder';
 import { MultiplayerModal } from './components/MultiplayerModal';
 import { PortalSettings } from './components/PortalSettings';
+import { SilvesterHub } from './components/SilvesterHub';
 import { SkinsLocker } from './components/SkinsLocker';
 import { SnowfallOverlay } from './components/SnowfallOverlay';
 import { SubwayLobby } from './components/SubwayLobby';
@@ -15,10 +17,13 @@ import type { HoverboardItem, SkinOutfitItem } from './data/catalog';
 import {
   normalizeMapId,
   normalizeModeId,
+  normalizeTrainingConfig,
   type GameModeId,
   type MapId,
+  type TrainingConfig,
   type UpgradeId,
 } from './data/maps';
+import { getSilvesterStatus } from './data/silvester';
 import { MultiplayerClient } from './game/multiplayerClient';
 import {
   getSeasonalEventSnapshot,
@@ -33,6 +38,7 @@ import {
   buyServerUpgrade,
   claimServerAdventDay,
   claimServerChristmasGift,
+  claimServerSilvesterGift,
   consumeServerItem,
   fetchAdminRuntimeConfig,
   fetchCurrentAccount,
@@ -63,6 +69,7 @@ import {
   buyUpgrade,
   claimAdventDayReward,
   claimChristmasMegaGift,
+  claimSilvesterGift,
   consumeHoverboardFromState,
   consumeKeyForRevive,
   creditKeys,
@@ -114,6 +121,7 @@ function mergeServerAccountIntoPortalState(
     adventClaimedDays: acc.adventClaimedDays,
     adventProgress: acc.adventProgress,
     christmasGiftClaimed: acc.christmasGiftClaimed,
+    silvesterGiftClaimed: acc.silvesterGiftClaimed,
     playerName: acc.username,
     friendId: acc.friendId,
   });
@@ -305,10 +313,15 @@ export default function App() {
   const winterActive =
     adminRuntimeConfig.winterOverride === 'on' ||
     (adminRuntimeConfig.winterOverride === 'auto' && seasonSnapshot.winterActive);
+  const lowSpecMode = portalState.portalSettings.lowSpecMode;
+  const silvesterStatus = getSilvesterStatus();
   const snowfallEnabled =
     portalState.portalSettings.snowfallEnabled &&
+    !lowSpecMode &&
     (!adminRuntimeConfig.settingsOverride || adminRuntimeConfig.snowfallEnabled) &&
     (winterActive || !seasonSnapshot.winterActive);
+  const festiveFxEnabled =
+    !lowSpecMode && (winterActive || silvesterStatus.festiveSeason || silvesterStatus.unlocked);
 
   const handleToggleLiveEvent = (key: keyof LiveEventsConfig) => {
     setLiveEvents((prev) => ({ ...prev, [key]: !prev[key] }));
@@ -363,6 +376,7 @@ export default function App() {
 
   const handleSubmitRunReport = useCallback(
     (report: RunCompletionReport) => {
+      if (report.modeId === 'training') return;
       recordWeeklyQuestProgress(getSeasonalEventSnapshot().rotation, report);
       setSeasonSnapshot(getSeasonalEventSnapshot());
       setPortalState((prev) => {
@@ -460,6 +474,34 @@ export default function App() {
     }
     return { ok: res.ok, error: res.error };
   };
+
+  const handleClaimSilvesterGift = async (): Promise<{ ok: boolean; error?: string }> => {
+    if (authUser) {
+      if (!isOfflineAccount(authUser.id)) {
+        try {
+          const res = await claimServerSilvesterGift();
+          syncAccountFromServer(res.account);
+          return { ok: true };
+        } catch (err) {
+          return { ok: false, error: err instanceof Error ? err.message : 'Fehler beim Abholen.' };
+        }
+      }
+    }
+    const res = claimSilvesterGift(portalStateRef.current);
+    if (res.ok) {
+      setPortalState(res.state);
+    }
+    return { ok: res.ok, error: res.error };
+  };
+
+  const handleUpdateTrainingConfig = useCallback((next: Partial<TrainingConfig>) => {
+    setPortalState((prev) =>
+      withIntegritySignature({
+        ...prev,
+        trainingConfig: normalizeTrainingConfig({ ...prev.trainingConfig, ...next }),
+      }),
+    );
+  }, []);
 
   const handleRedeemCode = async (
     code: string,
@@ -619,11 +661,17 @@ export default function App() {
   };
 
   return (
-    <div className="relative min-h-screen w-full overflow-x-hidden bg-[#08101c] text-white flex flex-col">
+    <div
+      className={`relative min-h-screen w-full overflow-x-hidden bg-[#08101c] text-white flex flex-col ${
+        lowSpecMode ? 'low-spec-active' : ''
+      }`}
+    >
       {screen !== 'playing' && (
         <SnowfallOverlay
           enabled={snowfallEnabled}
-          lowQuality={portalState.portalSettings.graphicsQuality === 'low'}
+          lowQuality={lowSpecMode || portalState.portalSettings.graphicsQuality === 'low'}
+          festiveFx={festiveFxEnabled}
+          silvesterIntense={silvesterStatus.partyWindowActive}
         />
       )}
 
@@ -647,6 +695,9 @@ export default function App() {
             handleUpdatePortalSettings({
               streamerMode: !portalState.portalSettings.streamerMode,
             })
+          }
+          onToggleLowSpec={() =>
+            handleUpdatePortalSettings({ lowSpecMode: !portalState.portalSettings.lowSpecMode })
           }
           onOpenFriends={() => setFriendsOpen(true)}
           onOpenAuth={() => setAuthOpen(true)}
@@ -690,6 +741,18 @@ export default function App() {
               onRedeemCode={handleRedeemCode}
               onPlaySubway={() => setScreen('lobby')}
             />
+          ) : effectiveTab === 'silvester' ? (
+            <SilvesterHub
+              portalState={portalState}
+              onClaimGift={handleClaimSilvesterGift}
+              onOpenBuilder={() => setActiveTab('builder')}
+              onOpenLobby={() => setScreen('lobby')}
+            />
+          ) : effectiveTab === 'builder' ? (
+            <MapBuilder
+              unlocked={portalState.silvesterGiftClaimed}
+              onGoSilvester={() => setActiveTab('silvester')}
+            />
           ) : effectiveTab === 'shop' ? (
             <SkinsLocker
               portalState={portalState}
@@ -731,11 +794,14 @@ export default function App() {
               bestNoCoinTimeSec={portalState.bestNoCoinTimeSec}
               rankPoints={portalState.rankPoints}
               adventClaimedCount={portalState.adventClaimedDays.length}
+              silvesterGiftClaimed={portalState.silvesterGiftClaimed}
               room={mpRoom}
               playerName={portalState.playerName}
               streamerMode={portalState.portalSettings.streamerMode}
               onOpenLobby={() => setScreen('lobby')}
               onOpenAdvent={() => setActiveTab('advent')}
+              onOpenSilvester={() => setActiveTab('silvester')}
+              onOpenBuilder={() => setActiveTab('builder')}
               onOpenShop={() => setActiveTab('shop')}
               onOpenMultiplayer={() => {
                 setMpError(null);
@@ -800,6 +866,7 @@ export default function App() {
           bestNoCoinTimeSec={portalState.bestNoCoinTimeSec}
           portalSettings={portalState.portalSettings}
           gameSettings={portalState.gameSettings}
+          trainingConfig={portalState.trainingConfig}
           liveEvents={liveEvents}
           room={mpRoom}
           selfId={mpSelfId}
@@ -813,6 +880,7 @@ export default function App() {
           onSelectMode={handleSelectMode}
           onUpdatePortalSettings={handleUpdatePortalSettings}
           onUpdateGameSettings={handleUpdateGameSettings}
+          onUpdateTrainingConfig={handleUpdateTrainingConfig}
           onOpenMultiplayer={() => {
             setMpError(null);
             setMultiplayerOpen(true);

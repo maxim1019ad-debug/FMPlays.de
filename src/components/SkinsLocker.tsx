@@ -85,7 +85,7 @@ export function SkinsLocker({
       <header className="flex flex-col gap-4 border-b border-sky-400/20 pb-5 lg:flex-row lg:items-end lg:justify-between">
         <div className="min-w-0">
           <span className="font-mono text-xs font-bold tracking-wider text-cyan-300 uppercase">
-            FM Plays Premium- &amp; Standard-Shop · V1.2
+            FM Plays Premium- &amp; Standard-Shop · V1.3
           </span>
           <h1 className="mt-1 font-display text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
             Skins, Legendäre Hoverboards &amp; Upgrades

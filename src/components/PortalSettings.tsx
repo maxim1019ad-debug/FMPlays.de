@@ -2,6 +2,7 @@ import { useState } from 'react';
 import {
   ArrowLeft,
   Check,
+  Gauge,
   KeyRound,
   LogIn,
   LogOut,
@@ -403,8 +404,48 @@ export function PortalSettings({
           <div className="rounded-2xl border border-sky-400/25 bg-[#0d1726] p-5 space-y-5">
             <h2 className="flex items-center gap-2 text-base font-extrabold text-white">
               <Sliders className="h-4 w-4 text-sky-400" />
-              Grafik (60 FPS) &amp; Winter-Optionen
+              Grafik (60 FPS), Low-Spec &amp; Silvester-Optionen
             </h2>
+
+            {/* Low-Spec Performance Switch */}
+            <div
+              className={`flex items-center justify-between gap-3 rounded-xl border px-3.5 py-3 ${
+                portalState.portalSettings.lowSpecMode
+                  ? 'border-amber-300/70 bg-amber-950/40'
+                  : 'border-sky-400/15 bg-[#08101c]'
+              }`}
+            >
+              <div>
+                <span className="flex items-center gap-2 text-xs font-extrabold text-slate-100">
+                  <Gauge
+                    className={`h-4 w-4 ${
+                      portalState.portalSettings.lowSpecMode ? 'text-amber-300' : 'text-sky-300'
+                    }`}
+                  />
+                  Low-Spec-Modus (Performance-Schalter)
+                </span>
+                <p className="mt-1 text-[11px] leading-snug text-slate-400">
+                  Erzwingt niedrige Grafikstufe, weniger Pixel, keine Schatten/Partikel und schaltet
+                  Schnee, Feuerwerk, Konfetti &amp; Glitzer-Animationen ab.
+                </p>
+              </div>
+              <button
+                type="button"
+                data-testid="toggle-lowspec-btn"
+                onClick={() =>
+                  onUpdatePortalSettings({
+                    lowSpecMode: !portalState.portalSettings.lowSpecMode,
+                  })
+                }
+                className={`shrink-0 rounded-lg px-3 py-1.5 text-xs font-extrabold ${
+                  portalState.portalSettings.lowSpecMode
+                    ? 'bg-amber-400 text-[#08101c]'
+                    : 'border border-slate-700 bg-[#122033] text-slate-300'
+                }`}
+              >
+                {portalState.portalSettings.lowSpecMode ? 'AN' : 'Aus'}
+              </button>
+            </div>
 
             {/* Graphics Quality */}
             <div>
@@ -414,12 +455,16 @@ export function PortalSettings({
               </span>
               <div className="mt-2 space-y-2">
                 {GRAPHICS_OPTIONS.map((opt) => {
-                  const active = portalState.portalSettings.graphicsQuality === opt.id;
+                  const active =
+                    !portalState.portalSettings.lowSpecMode &&
+                    portalState.portalSettings.graphicsQuality === opt.id;
                   return (
                     <button
                       key={opt.id}
                       type="button"
-                      onClick={() => onUpdatePortalSettings({ graphicsQuality: opt.id })}
+                      onClick={() =>
+                        onUpdatePortalSettings({ graphicsQuality: opt.id, lowSpecMode: false })
+                      }
                       data-testid={`graphics-tier-${opt.id}`}
                       className={`w-full rounded-xl border p-3 text-left transition-colors ${
                         active

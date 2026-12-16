@@ -50,6 +50,7 @@ export interface ServerAccountRecord {
   adventClaimedDays: number[];
   adventProgress: AdventMissionProgress;
   christmasGiftClaimed: boolean;
+  silvesterGiftClaimed: boolean;
   friends: string[];
   hmacSignature: string;
 }
@@ -95,6 +96,7 @@ export interface PublicAccountView {
   adventClaimedDays: number[];
   adventProgress: AdventMissionProgress;
   christmasGiftClaimed: boolean;
+  silvesterGiftClaimed: boolean;
   friends: string[];
   signatureValid: boolean;
 }
@@ -181,6 +183,7 @@ function normalizeLoadedAccount(
     adventClaimedDays: toIntegerArray(profile.adventClaimedDays),
     adventProgress,
     christmasGiftClaimed: Boolean(profile.christmasGiftClaimed),
+    silvesterGiftClaimed: Boolean(profile.silvesterGiftClaimed),
     friends: toStringArray(profile.friends),
     hmacSignature: toStringValue(profile.hmacSignature, ''),
   };
@@ -427,6 +430,7 @@ export class ServerAccountStore {
       adventClaimedDays: [...acc.adventClaimedDays],
       adventProgress: { ...acc.adventProgress },
       christmasGiftClaimed: acc.christmasGiftClaimed,
+      silvesterGiftClaimed: acc.silvesterGiftClaimed,
       friends: [...acc.friends],
       signatureValid,
     };
@@ -534,6 +538,7 @@ export class ServerAccountStore {
       adventClaimedDays: [],
       adventProgress: { ...DEFAULT_ADVENT_PROGRESS },
       christmasGiftClaimed: false,
+      silvesterGiftClaimed: false,
       friends: [],
       hmacSignature: '',
     };

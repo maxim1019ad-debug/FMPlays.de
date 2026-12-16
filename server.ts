@@ -42,6 +42,10 @@ import {
   getUnlockedAdventMaxDay,
 } from './src/data/adventCalendar.ts';
 import {
+  SILVESTER_GIFT_REWARDS,
+  getSilvesterStatus,
+} from './src/data/silvester.ts';
+import {
   isAdventMissionComplete,
   validateRunPlausibility,
 } from './src/utils/portalLogic.ts';
@@ -862,6 +866,38 @@ async function main(): Promise<void> {
     res.json({ account: store.saveAndSign(acc) });
   });
 
+  app.post('/api/profile/silvester-gift', (req, res) => {
+    const acc = requireVerifiedAccount(req, res);
+    if (!acc) return;
+    const status = getSilvesterStatus(Date.now());
+    if (!status.unlocked) {
+      res.status(403).json({ error: 'Das Silvester-Geschenk öffnet am 31.12.2026 um 00:00 Uhr!' });
+      return;
+    }
+    if (acc.silvesterGiftClaimed) {
+      res.status(409).json({ error: 'Silvester-Geschenk bereits abgeholt.' });
+      return;
+    }
+    const r = SILVESTER_GIFT_REWARDS;
+    acc.coins += r.coins;
+    acc.fmCoins += r.fmCoins;
+    acc.hoverboards += r.hoverboards;
+    acc.keys += r.keys;
+    if (!acc.ownedSkinIds.includes(r.unlockSkinId)) {
+      acc.ownedSkinIds.push(r.unlockSkinId);
+    }
+    if (!acc.ownedBoardIds.includes(r.unlockBoardId)) {
+      acc.ownedBoardIds.push(r.unlockBoardId);
+    }
+    if (!acc.badges.includes(r.badgeLabel)) {
+      acc.badges.push(r.badgeLabel);
+    }
+    acc.activeSkinId = r.unlockSkinId;
+    acc.activeBoardId = r.unlockBoardId;
+    acc.silvesterGiftClaimed = true;
+    res.json({ account: store.saveAndSign(acc) });
+  });
+
   // === FRIENDS & ONLINE PRESENCE ENDPOINTS ===
   app.get('/api/friends', (req, res) => {
     const acc = requireAuth(req, res);
@@ -1534,7 +1570,7 @@ async function main(): Promise<void> {
 
   if (!process.env.VERCEL) {
     server.listen(PORT, '0.0.0.0', () => {
-      console.log(`[FMPlays V1.2 Server] Listening on http://0.0.0.0:${PORT}`);
+      console.log(`[FMPlays V1.3 Server] Listening on http://0.0.0.0:${PORT}`);
     });
   }
 }

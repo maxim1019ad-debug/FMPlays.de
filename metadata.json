@@ -1,6 +1,6 @@
 {
   "name": "FMPlays",
-  "description": "FMPlays V1.2 – Winter-Edition 3D-Gaming-Plattform mit Subway Surfers (Winter Wonderland, Berlin, Barcelona, Paris, New York, London, München), 24-Kapitel-Adventskalender, Streamer-Mega-Lobbys & Anti-Cheat.",
+  "description": "FMPlays V1.3 – Silvester-Event 3D-Gaming-Plattform mit Subway Surfers (Grafik-Upgrade, Training-Sandbox, Winter Wonderland, Berlin, Barcelona, Paris, New York, London, München), Silvester-Geschenk, Roblox-Style Map-Builder, 24-Kapitel-Adventskalender, Streamer-Mega-Lobbys & Anti-Cheat.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

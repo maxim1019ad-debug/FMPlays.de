@@ -75,6 +75,100 @@
   animation: fairy-twinkle 2.6s ease-in-out infinite;
 }
 
+@keyframes silvester-burst-pop {
+  0% {
+    opacity: 0;
+    transform: scale(0.15);
+  }
+  12% {
+    opacity: 1;
+    transform: scale(0.9);
+  }
+  55% {
+    opacity: 0.85;
+    transform: scale(1.15);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
+
+.silvester-burst {
+  position: absolute;
+  border-radius: 9999px;
+  animation: silvester-burst-pop 6.4s ease-out infinite;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.silvester-ray {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 3px;
+  height: 34%;
+  margin-left: -1.5px;
+  margin-top: -34%;
+  transform-origin: 50% 100%;
+  border-radius: 9999px;
+  box-shadow: 0 0 10px currentColor;
+  opacity: 0.85;
+}
+
+@keyframes silvester-confetti-fall {
+  0% {
+    transform: translate3d(0, -8vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  8% {
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(var(--confetti-tilt, 12deg), 108vh, 0) rotate(720deg);
+    opacity: 0;
+  }
+}
+
+.silvester-confetti {
+  position: absolute;
+  top: 0;
+  width: 7px;
+  height: 12px;
+  border-radius: 2px;
+  opacity: 0;
+  animation-name: silvester-confetti-fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+
+@keyframes silvester-shimmer {
+  0%, 100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+.silvester-shimmer-text {
+  background: linear-gradient(90deg, #fde047, #fb7185, #38bdf8, #fde047);
+  background-size: 300% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: silvester-shimmer 5s ease-in-out infinite;
+}
+
+.low-spec-active .fairy-bulb,
+.low-spec-active .silvester-burst,
+.low-spec-active .silvester-confetti,
+.low-spec-active .winter-snowflake {
+  display: none !important;
+  animation: none !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

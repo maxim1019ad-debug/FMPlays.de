@@ -313,6 +313,7 @@ export interface StepPhysicsOptions {
   fixedSpeed?: number | null;
   maxSpeedLimit?: number | null;
   jumpMultiplier?: number;
+  gravity?: number;
   laneResponsiveness?: number;
   turboActive?: boolean;
 }
@@ -327,6 +328,11 @@ export function stepRunnerPhysics(
 
   const supportY = options.supportY ?? 0;
   const isSpeedRush = options.modeId === 'speed-rush';
+  const isTraining = options.modeId === 'training';
+  const gravity =
+    options.gravity && Number.isFinite(options.gravity) && options.gravity > 0
+      ? options.gravity
+      : GRAVITY;
 
   let {
     targetLane,
@@ -385,7 +391,7 @@ export function stepRunnerPhysics(
   guardDistance += (desiredGuardDist - guardDistance) * (1 - Math.exp(-3.4 * safeDt));
 
   const modeBase = isSpeedRush ? SPEED_RUSH_BASE_SPEED : BASE_RUN_SPEED;
-  const modeMax = isSpeedRush ? SPEED_RUSH_MAX_SPEED : MAX_RUN_SPEED;
+  const modeMax = isTraining ? 46.0 : isSpeedRush ? SPEED_RUSH_MAX_SPEED : MAX_RUN_SPEED;
   const modeRamp = isSpeedRush ? SPEED_RUSH_RAMP_PER_SEC : SPEED_RAMP_PER_SEC;
 
   const speedCap =
@@ -459,7 +465,7 @@ export function stepRunnerPhysics(
     }
 
     if (!grounded) {
-      vy -= GRAVITY * safeDt;
+      vy -= gravity * safeDt;
       y += vy * safeDt;
       if (y <= supportY) {
         y = supportY;

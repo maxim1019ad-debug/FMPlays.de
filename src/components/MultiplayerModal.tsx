@@ -74,7 +74,7 @@ function buildPrizeConfig(
     return { type, amount: 1, itemId: board.id, label: `Event-Board: ${board.name}` };
   }
   if (type === 'badge') {
-    return { type, amount: 1, label: 'Champion-Abzeichen (Winter V1.2)' };
+    return { type, amount: 1, label: 'Champion-Abzeichen (Silvester V1.3)' };
   }
   const rp = Math.max(25, Math.min(300, amount));
   return { type: 'rank_points', amount: rp, label: `+${rp} Bonus Rang-Punkte` };

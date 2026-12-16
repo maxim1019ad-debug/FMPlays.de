@@ -47,6 +47,7 @@ export interface ServerAccountProfile {
   adventClaimedDays: number[];
   adventProgress: AdventMissionProgress;
   christmasGiftClaimed: boolean;
+  silvesterGiftClaimed: boolean;
   friends: string[];
   signatureValid: boolean;
 }
@@ -207,6 +208,7 @@ function createLocalAccount(username: string, role: UserRole): ServerAccountProf
     adventClaimedDays: [],
     adventProgress: { ...DEFAULT_ADVENT_PROGRESS },
     christmasGiftClaimed: false,
+    silvesterGiftClaimed: false,
     friends: [],
     signatureValid: true,
   };
@@ -281,6 +283,7 @@ export function syncOfflineAccountFromPortalState(id: string, state: PortalState
     adventClaimedDays: [...state.adventClaimedDays],
     adventProgress: { ...state.adventProgress },
     christmasGiftClaimed: state.christmasGiftClaimed,
+    silvesterGiftClaimed: state.silvesterGiftClaimed,
     username: state.playerName,
     friendId: state.friendId,
   };
@@ -538,6 +541,12 @@ export async function claimServerAdventDay(
 
 export async function claimServerChristmasGift(): Promise<{ account: ServerAccountProfile }> {
   return apiFetch('/api/profile/christmas-gift', {
+    method: 'POST',
+  });
+}
+
+export async function claimServerSilvesterGift(): Promise<{ account: ServerAccountProfile }> {
+  return apiFetch('/api/profile/silvester-gift', {
     method: 'POST',
   });
 }

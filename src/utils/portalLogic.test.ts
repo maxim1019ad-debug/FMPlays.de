@@ -17,6 +17,7 @@ import {
   getRankTier,
 } from '../data/catalog';
 import {
+  DEFAULT_TRAINING_CONFIG,
   GAME_MODES,
   HOVERBOARD_PACK_AMOUNT,
   HOVERBOARD_PACK_COST_COINS,
@@ -27,7 +28,23 @@ import {
   getPowerUpDuration,
   normalizeMapId,
   normalizeModeId,
+  normalizeTrainingConfig,
 } from '../data/maps';
+import {
+  SILVESTER_GIFT_REWARDS,
+  SILVESTER_GIFT_UNLOCK_MS,
+  getSilvesterStatus,
+} from '../data/silvester';
+import {
+  BUILDER_COLS,
+  BUILDER_ROWS,
+  createEmptyMap,
+  createSampleMap,
+  getBuilderGame,
+  normalizeCustomMap,
+  normalizeCustomMaps,
+  resolveBuilderTestStep,
+} from '../data/mapBuilder';
 import {
   MAX_VISIBLE_GHOST_PEERS,
   MULTIPLAYER_SPAWN_STAGGER_SEC,
@@ -39,8 +56,11 @@ import {
   type RemotePlayerState,
 } from './multiplayerProtocol';
 import {
+  DEFAULT_GAME_SETTINGS,
   DEFAULT_KEYBINDINGS,
+  DEFAULT_PORTAL_SETTINGS,
   DEFAULT_PORTAL_STATE,
+  DEFAULT_ADVENT_PROGRESS,
   PORTAL_VERSION,
   buyHoverboardPack,
   buyKeyPack,
@@ -50,6 +70,8 @@ import {
   canBuySkin,
   claimAdventDayReward,
   claimChristmasMegaGift,
+  claimSilvesterGift,
+  computeLegacyV12IntegrityHash,
   consumeHoverboardFromState,
   consumeKeyForRevive,
   creditKeys,
@@ -70,10 +92,10 @@ import {
   withIntegritySignature,
 } from './portalLogic';
 
-test('MAIN_GAME is Subway Surfers: FM Winter V1.2 with Winter Wonderland & 7 city maps', () => {
-  assert.equal(MAIN_GAME.title, 'Subway Surfers: FM Winter V1.2');
-  assert.equal(MAIN_GAME.statusLabel, 'V1.2');
-  assert.equal(PORTAL_VERSION, 'V1.2');
+test('MAIN_GAME is Subway Surfers: FM Winter V1.3 with Winter Wonderland & 7 city maps', () => {
+  assert.equal(MAIN_GAME.title, 'Subway Surfers: FM Winter V1.3');
+  assert.equal(MAIN_GAME.statusLabel, 'V1.3');
+  assert.equal(PORTAL_VERSION, 'V1.3');
   assert.equal(MAPS_CATALOG.length, 7);
   assert.deepEqual(
     MAPS_CATALOG.map((m) => m.id),
@@ -86,6 +108,13 @@ test('MAIN_GAME is Subway Surfers: FM Winter V1.2 with Winter Wonderland & 7 cit
   const noCoinMode = GAME_MODES.find((m) => m.id === 'no-coin')!;
   assert.equal(noCoinMode.allowCoinsToCollect, false);
   assert.equal(noCoinMode.allowRevives, false);
+
+  const trainingMode = GAME_MODES.find((m) => m.id === 'training')!;
+  assert.equal(normalizeModeId('training'), 'training');
+  assert.equal(trainingMode.isSandbox, true);
+  assert.equal(trainingMode.allowRevives, false);
+  assert.equal(parseTabParam('silvester'), 'silvester');
+  assert.equal(parseTabParam('builder'), 'builder');
 });
 
 test('currency formatting, duration timer formatting, and keybindings work cleanly', () => {
@@ -394,6 +423,190 @@ test('scalable mega-multiplayer ghost culling caps visible peers at 8 and ranks 
   assert.equal(placement.totalCount, 120);
   assert.equal(placement.aliveCount, 100);
   assert.ok(placement.rank >= 1 && placement.rank <= 100);
+});
+
+test('V1.3 silvester gift unlocks builder rewards, respects date lock and blocks double-claim', () => {
+  const beforeUnlock = SILVESTER_GIFT_UNLOCK_MS - 60_000;
+  assert.equal(getSilvesterStatus(beforeUnlock).unlocked, false);
+  const locked = claimSilvesterGift(DEFAULT_PORTAL_STATE, beforeUnlock);
+  assert.equal(locked.ok, false);
+  assert.equal(locked.state.silvesterGiftClaimed, false);
+
+  const afterUnlock = SILVESTER_GIFT_UNLOCK_MS + 5_000;
+  const status = getSilvesterStatus(afterUnlock);
+  assert.equal(status.unlocked, true);
+  assert.equal(status.newYearCountdown.expired, false);
+
+  const claimed = claimSilvesterGift(DEFAULT_PORTAL_STATE, afterUnlock);
+  assert.equal(claimed.ok, true);
+  assert.equal(claimed.state.silvesterGiftClaimed, true);
+  assert.equal(claimed.state.coins, DEFAULT_PORTAL_STATE.coins + SILVESTER_GIFT_REWARDS.coins);
+  assert.equal(claimed.state.fmCoins, DEFAULT_PORTAL_STATE.fmCoins + SILVESTER_GIFT_REWARDS.fmCoins);
+  assert.equal(claimed.state.hoverboards, DEFAULT_PORTAL_STATE.hoverboards + SILVESTER_GIFT_REWARDS.hoverboards);
+  assert.equal(claimed.state.keys, DEFAULT_PORTAL_STATE.keys + SILVESTER_GIFT_REWARDS.keys);
+  assert.ok(claimed.state.ownedSkinIds.includes('silvester-koenig'));
+  assert.ok(claimed.state.ownedBoardIds.includes('feuerwerk-board'));
+  assert.equal(claimed.state.activeSkinId, 'silvester-koenig');
+  assert.equal(claimed.state.activeBoardId, 'feuerwerk-board');
+  assert.ok(claimed.state.badges.includes('Silvester 2026/27'));
+  assert.equal(verifyStateIntegrity(claimed.state), true);
+
+  const second = claimSilvesterGift(claimed.state, afterUnlock);
+  assert.equal(second.ok, false);
+  assert.equal(second.state, claimed.state);
+
+  // Manipuliertes silvesterGiftClaimed ohne gültige Signatur wird zurückgesetzt
+  const tampered = { ...DEFAULT_PORTAL_STATE, silvesterGiftClaimed: true };
+  const parsed = parsePortalState(JSON.stringify(tampered));
+  assert.equal(parsed.silvesterGiftClaimed, false);
+  assert.equal(verifyStateIntegrity(parsed), true);
+});
+
+test('V1.2 localStorage saves migrate losslessly to V1.3 with training config & low-spec defaults', () => {
+  const legacyCore = {
+    coins: 777,
+    fmCoins: 12,
+    keys: 2,
+    hoverboards: 3,
+    activeSkinId: 'old-school',
+    ownedSkinIds: ['old-school'],
+    activeBoardId: 'standard-board',
+    ownedBoardIds: ['standard-board'],
+    selectedMapId: 'winter-wonderland' as const,
+    selectedModeId: 'classic' as const,
+    upgradeLevels: { ...DEFAULT_PORTAL_STATE.upgradeLevels },
+    bestScore: 500,
+    bestNoCoinTimeSec: 12.5,
+    bestNoCoinDistance: 100,
+    totalRuns: 3,
+    totalDistance: 1000,
+    rankPoints: 10,
+    badges: [],
+    redeemedCodes: ['FROST26'],
+    adventClaimedDays: [1],
+    adventProgress: { ...DEFAULT_ADVENT_PROGRESS },
+    christmasGiftClaimed: false,
+    playerName: 'Legacy',
+    friendId: 'FM-1234',
+    portalSettings: { ...DEFAULT_PORTAL_SETTINGS },
+    gameSettings: { ...DEFAULT_GAME_SETTINGS, keybindings: { ...DEFAULT_KEYBINDINGS } },
+  };
+  const legacyHash = computeLegacyV12IntegrityHash(legacyCore);
+  assert.ok(legacyHash.startsWith('v12_'));
+  const legacyRaw = {
+    ...legacyCore,
+    portalSettings: {
+      generalSensitivity: 2.5,
+      graphicsQuality: 'high',
+      audioEnabled: true,
+      audioVolume: 0.85,
+      snowfallEnabled: true,
+      winterMusicEnabled: true,
+      streamerMode: false,
+    },
+    integrityHash: legacyHash,
+  };
+  const migrated = parsePortalState(JSON.stringify(legacyRaw));
+  assert.equal(migrated.coins, 777);
+  assert.equal(migrated.fmCoins, 12);
+  assert.equal(migrated.playerName, 'Legacy');
+  assert.equal(migrated.silvesterGiftClaimed, false);
+  assert.equal(migrated.trainingConfig.speed, DEFAULT_TRAINING_CONFIG.speed);
+  assert.equal(migrated.portalSettings.lowSpecMode, false);
+  assert.equal(verifyStateIntegrity(migrated), true);
+  assert.ok(migrated.integrityHash.startsWith('v13_'));
+
+  // Low-Spec & Training-Einstellungen überleben Speichern/Laden
+  const customized = withIntegritySignature({
+    ...migrated,
+    portalSettings: { ...migrated.portalSettings, lowSpecMode: true },
+    trainingConfig: { ...migrated.trainingConfig, godMode: true, speed: 33, gravity: 22 },
+  });
+  const roundTrip = parsePortalState(JSON.stringify(customized));
+  assert.equal(roundTrip.portalSettings.lowSpecMode, true);
+  assert.equal(roundTrip.trainingConfig.godMode, true);
+  assert.equal(roundTrip.trainingConfig.speed, 33);
+  assert.equal(roundTrip.trainingConfig.gravity, 22);
+});
+
+test('training config clamps values and training runs are excluded from rewards', () => {
+  const clamped = normalizeTrainingConfig({
+    speed: 999,
+    gravity: -5,
+    jumpMultiplier: 99,
+    spawnRateMultiplier: 0.01,
+    godMode: true,
+  });
+  assert.equal(clamped.speed, 44);
+  assert.equal(clamped.gravity, 10);
+  assert.equal(clamped.jumpMultiplier, 2.2);
+  assert.equal(clamped.spawnRateMultiplier, 0.5);
+  assert.equal(clamped.godMode, true);
+
+  assert.equal(
+    validateRunPlausibility({
+      modeId: 'training',
+      durationSec: 60,
+      distance: 800,
+      coinsEarned: 50,
+      fmDropsEarned: 0,
+      maxSpeedKmh: 110,
+    }).valid,
+    false,
+  );
+  const report = creditValidatedRunRewards(DEFAULT_PORTAL_STATE, {
+    modeId: 'training',
+    durationSec: 60,
+    distance: 800,
+    score: 8000,
+    coinsEarned: 50,
+    fmDropsEarned: 0,
+    maxSpeedKmh: 110,
+  });
+  assert.equal(report.accepted, false);
+  assert.equal(report.state.coins, DEFAULT_PORTAL_STATE.coins);
+});
+
+test('map builder schema validates, saves per game and resolves test steps for every game', () => {
+  const empty = createEmptyMap('subway-surfers-fm');
+  assert.equal(empty.cols, BUILDER_COLS);
+  assert.equal(empty.rows, BUILDER_ROWS);
+  assert.equal(empty.objects.filter((o) => o.type === 'start').length, 1);
+  assert.equal(empty.objects.filter((o) => o.type === 'finish').length, 1);
+
+  const sample = createSampleMap('fm-motocross');
+  assert.equal(sample.gameId, 'fm-motocross');
+  assert.ok(sample.objects.length >= 10);
+  assert.equal(getBuilderGame('unbekannt').id, 'subway-surfers-fm');
+  assert.equal(getBuilderGame('fm-motocross').name, 'FM Motocross');
+
+  const normalized = normalizeCustomMap({
+    id: 'map_1',
+    name: '  Teststrecke  ',
+    gameId: 'fm-obby',
+    cols: BUILDER_COLS,
+    rows: BUILDER_ROWS,
+    objects: [
+      { id: 'a', type: 'start', x: 1, y: 1, rot: 0 },
+      { id: 'b', type: 'coin', x: 2, y: 1, rot: 0 },
+      { id: 'c', type: 'coin', x: 2, y: 1, rot: 0 }, // doppelte Zelle fliegt raus
+      { id: 'd', type: 'unknown', x: 3, y: 1, rot: 0 }, // unbekannter Typ fliegt raus
+      { id: 'e', type: 'finish', x: 99, y: 1, rot: 0 }, // außerhalb des Rasters
+      { id: 'f', type: 'block', x: 3, y: 1, rot: 2 },
+    ],
+    schemaVersion: 1,
+    updatedAt: 123,
+  });
+  assert.ok(normalized);
+  assert.equal(normalized!.name, 'Teststrecke');
+  assert.equal(normalized!.objects.length, 3);
+  assert.equal(normalizeCustomMaps([normalized, normalized, { id: '' }]).length, 1);
+  assert.equal(normalizeCustomMap({ id: 'x', gameId: 'nope' }), null);
+
+  // Test-Schritte: Block blockiert, Münze sammelt, Ziel gewinnt
+  assert.equal(resolveBuilderTestStep(normalized!.objects, 3, 1, 12, 9).blocked, true);
+  assert.equal(resolveBuilderTestStep(normalized!.objects, 2, 1, 12, 9).collectedId, 'b');
+  assert.equal(resolveBuilderTestStep(normalized!.objects, 5, 1, 12, 9).blocked, false);
 });
 
 test('graphics tiers disable shadows and particles on low/medium and enable full effects on high/ultra', () => {

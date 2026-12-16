@@ -14,6 +14,11 @@ import {
   type SkinOutfitItem,
 } from '../data/catalog.ts';
 import {
+  SILVESTER_GIFT_REWARDS,
+  getSilvesterStatus,
+} from '../data/silvester.ts';
+import {
+  DEFAULT_TRAINING_CONFIG,
   DEFAULT_UPGRADE_LEVELS,
   HOVERBOARD_PACK_AMOUNT,
   HOVERBOARD_PACK_COST_COINS,
@@ -23,15 +28,25 @@ import {
   getUpgradeCost,
   normalizeMapId,
   normalizeModeId,
+  normalizeTrainingConfig,
   type GameModeId,
   type MapId,
+  type TrainingConfig,
   type UpgradeId,
   type UpgradeLevels,
 } from '../data/maps.ts';
 
-export const PORTAL_VERSION = 'V1.2';
+export const PORTAL_VERSION = 'V1.3';
 
-export type NavTab = 'home' | 'advent' | 'shop' | 'friends' | 'settings' | 'admin';
+export type NavTab =
+  | 'home'
+  | 'advent'
+  | 'silvester'
+  | 'builder'
+  | 'shop'
+  | 'friends'
+  | 'settings'
+  | 'admin';
 export type GraphicsQuality = 'low' | 'medium' | 'high' | 'ultra';
 export type ViewDistanceTier = 'near' | 'medium' | 'far';
 export type UserRole = 'player' | 'streamer' | 'admin';
@@ -191,6 +206,8 @@ export interface PortalSettings {
   snowfallEnabled: boolean;
   winterMusicEnabled: boolean;
   streamerMode: boolean;
+  /** Performance-Schalter: erzwingt Low-Grafik, wenig Partikel & statische Overlays */
+  lowSpecMode: boolean;
 }
 
 export interface SubwayGameSettings {
@@ -236,6 +253,9 @@ export interface PortalState {
   adventClaimedDays: number[];
   adventProgress: AdventMissionProgress;
   christmasGiftClaimed: boolean;
+  /** Silvester-Geschenk abgeholt = Map-Builder freigeschaltet */
+  silvesterGiftClaimed: boolean;
+  trainingConfig: TrainingConfig;
   playerName: string;
   friendId: string;
   portalSettings: PortalSettings;
@@ -263,6 +283,7 @@ export const DEFAULT_PORTAL_SETTINGS: PortalSettings = {
   snowfallEnabled: true,
   winterMusicEnabled: true,
   streamerMode: false,
+  lowSpecMode: false,
 };
 
 export const DEFAULT_GAME_SETTINGS: SubwayGameSettings = {
@@ -275,6 +296,23 @@ export const DEFAULT_GAME_SETTINGS: SubwayGameSettings = {
 function generateGuestFriendId(): string {
   const num = Math.floor(1000 + Math.random() * 8999);
   return `FM-${num}`;
+}
+
+function computeIntegrityDigest(canonical: string, pepper: string, prefix: string): string {
+  // Deterministic double-round FNV-1a + Murmur-mix checksum (pure sync, Node & Browser compatible)
+  let h1 = 0x811c9dc5;
+  let h2 = 0x9e3779b9;
+  const input = `${pepper}:${canonical}`;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 ^= ch;
+    h1 = Math.imul(h1, 0x01000193);
+    h2 ^= ch + (i * 31);
+    h2 = Math.imul(h2, 0x85ebca6b);
+  }
+  const part1 = (h1 >>> 0).toString(16).padStart(8, '0');
+  const part2 = (h2 >>> 0).toString(16).padStart(8, '0');
+  return `${prefix}_${part1}${part2}`;
 }
 
 export function computeStateIntegrityHash(
@@ -293,23 +331,44 @@ export function computeStateIntegrityHash(
     codes: [...state.redeemedCodes].sort(),
     adv: [...state.adventClaimedDays].sort((a, b) => a - b),
     cg: state.christmasGiftClaimed,
+    sg: state.silvesterGiftClaimed,
   });
+  return computeIntegrityDigest(canonical, 'FMPLAYS_V13_INTEGRITY_GUARD', 'v13');
+}
 
-  // Deterministic double-round FNV-1a + Murmur-mix checksum (pure sync, Node & Browser compatible)
-  let h1 = 0x811c9dc5;
-  let h2 = 0x9e3779b9;
-  const pepper = 'FMPLAYS_V12_INTEGRITY_GUARD';
-  const input = `${pepper}:${canonical}`;
-  for (let i = 0; i < input.length; i++) {
-    const ch = input.charCodeAt(i);
-    h1 ^= ch;
-    h1 = Math.imul(h1, 0x01000193);
-    h2 ^= ch + (i * 31);
-    h2 = Math.imul(h2, 0x85ebca6b);
-  }
-  const part1 = (h1 >>> 0).toString(16).padStart(8, '0');
-  const part2 = (h2 >>> 0).toString(16).padStart(8, '0');
-  return `v12_${part1}${part2}`;
+/** V1.2-Signatur für die Migration bestehender localStorage-Spielstände. */
+export function computeLegacyV12IntegrityHash(
+  state: Pick<
+    PortalState,
+    | 'coins'
+    | 'fmCoins'
+    | 'keys'
+    | 'hoverboards'
+    | 'ownedSkinIds'
+    | 'ownedBoardIds'
+    | 'bestScore'
+    | 'bestNoCoinTimeSec'
+    | 'rankPoints'
+    | 'redeemedCodes'
+    | 'adventClaimedDays'
+    | 'christmasGiftClaimed'
+  >,
+): string {
+  const canonical = JSON.stringify({
+    c: state.coins,
+    fm: state.fmCoins,
+    k: state.keys,
+    hb: state.hoverboards,
+    skins: [...state.ownedSkinIds].sort(),
+    boards: [...state.ownedBoardIds].sort(),
+    bs: state.bestScore,
+    bnc: state.bestNoCoinTimeSec,
+    rp: state.rankPoints,
+    codes: [...state.redeemedCodes].sort(),
+    adv: [...state.adventClaimedDays].sort((a, b) => a - b),
+    cg: state.christmasGiftClaimed,
+  });
+  return computeIntegrityDigest(canonical, 'FMPLAYS_V12_INTEGRITY_GUARD', 'v12');
 }
 
 export function withIntegritySignature(
@@ -339,6 +398,8 @@ export function withIntegritySignature(
     adventClaimedDays: rest.adventClaimedDays,
     adventProgress: rest.adventProgress,
     christmasGiftClaimed: Boolean(rest.christmasGiftClaimed),
+    silvesterGiftClaimed: Boolean(rest.silvesterGiftClaimed),
+    trainingConfig: normalizeTrainingConfig(rest.trainingConfig ?? DEFAULT_TRAINING_CONFIG),
     playerName: rest.playerName,
     friendId: rest.friendId,
     portalSettings: rest.portalSettings,
@@ -378,6 +439,8 @@ const RAW_DEFAULT_STATE: Omit<PortalState, 'integrityHash'> = {
   adventClaimedDays: [],
   adventProgress: { ...DEFAULT_ADVENT_PROGRESS },
   christmasGiftClaimed: false,
+  silvesterGiftClaimed: false,
+  trainingConfig: { ...DEFAULT_TRAINING_CONFIG },
   playerName: 'Runner',
   friendId: 'FM-1024',
   portalSettings: { ...DEFAULT_PORTAL_SETTINGS },
@@ -602,6 +665,9 @@ export function validateRunPlausibility(input: RunPlausibilityInput): Plausibili
   const fm = Number.isFinite(input.fmDropsEarned) ? input.fmDropsEarned : -1;
   const spd = Number.isFinite(input.maxSpeedKmh) ? input.maxSpeedKmh : -1;
 
+  if (input.modeId === 'training') {
+    return { valid: false, reason: 'Training-Sandbox zählt nicht für Rewards oder Ranglisten' };
+  }
   if (dist < 0 || coins < 0 || fm < 0 || spd < 0) {
     return { valid: false, reason: 'Negative Werte blockiert' };
   }
@@ -819,6 +885,51 @@ export function claimChristmasMegaGift(
   };
 }
 
+export function claimSilvesterGift(
+  state: PortalState,
+  nowMs: number = Date.now(),
+): { state: PortalState; ok: boolean; error?: string } {
+  const status = getSilvesterStatus(nowMs);
+  if (!status.unlocked) {
+    return {
+      state,
+      ok: false,
+      error: 'Das Silvester-Geschenk öffnet am 31.12.2026 um 00:00 Uhr!',
+    };
+  }
+  if (state.silvesterGiftClaimed) {
+    return { state, ok: false, error: 'Silvester-Geschenk bereits abgeholt.' };
+  }
+
+  const r = SILVESTER_GIFT_REWARDS;
+  const nextSkins = state.ownedSkinIds.includes(r.unlockSkinId)
+    ? state.ownedSkinIds
+    : [...state.ownedSkinIds, r.unlockSkinId];
+  const nextBoards = state.ownedBoardIds.includes(r.unlockBoardId)
+    ? state.ownedBoardIds
+    : [...state.ownedBoardIds, r.unlockBoardId];
+  const nextBadges = state.badges.includes(r.badgeLabel)
+    ? state.badges
+    : [...state.badges, r.badgeLabel];
+
+  return {
+    ok: true,
+    state: withIntegritySignature({
+      ...state,
+      fmCoins: state.fmCoins + r.fmCoins,
+      coins: state.coins + r.coins,
+      hoverboards: state.hoverboards + r.hoverboards,
+      keys: state.keys + r.keys,
+      ownedSkinIds: nextSkins,
+      activeSkinId: r.unlockSkinId,
+      ownedBoardIds: nextBoards,
+      activeBoardId: r.unlockBoardId,
+      badges: nextBadges,
+      silvesterGiftClaimed: true,
+    }),
+  };
+}
+
 export function redeemFrostVaultCode(
   state: PortalState,
   rawCode: string,
@@ -862,6 +973,8 @@ export function matchesGameSearch(game: MainGameItem, query: string): boolean {
 
 export function parseTabParam(raw: string | null): NavTab {
   if (raw === 'advent') return 'advent';
+  if (raw === 'silvester') return 'silvester';
+  if (raw === 'builder') return 'builder';
   if (raw === 'shop') return 'shop';
   if (raw === 'friends') return 'friends';
   if (raw === 'settings') return 'settings';
@@ -876,6 +989,7 @@ export function parsePortalState(raw: string | null): PortalState {
       friendId: generateGuestFriendId(),
       upgradeLevels: { ...DEFAULT_UPGRADE_LEVELS },
       adventProgress: { ...DEFAULT_ADVENT_PROGRESS },
+      trainingConfig: { ...DEFAULT_TRAINING_CONFIG },
       portalSettings: { ...DEFAULT_PORTAL_SETTINGS },
       gameSettings: {
         ...DEFAULT_GAME_SETTINGS,
@@ -1020,6 +1134,8 @@ export function parsePortalState(raw: string | null): PortalState {
     };
 
     const christmasGiftClaimed = Boolean(parsed.christmasGiftClaimed);
+    const silvesterGiftClaimed = Boolean(parsed.silvesterGiftClaimed);
+    const trainingConfig: TrainingConfig = normalizeTrainingConfig(parsed.trainingConfig);
 
     const playerName =
       typeof parsed.playerName === 'string' && parsed.playerName.trim().length > 0
@@ -1060,6 +1176,8 @@ export function parsePortalState(raw: string | null): PortalState {
           : DEFAULT_PORTAL_SETTINGS.winterMusicEnabled,
       streamerMode:
         typeof ps.streamerMode === 'boolean' ? ps.streamerMode : DEFAULT_PORTAL_SETTINGS.streamerMode,
+      lowSpecMode:
+        typeof ps.lowSpecMode === 'boolean' ? ps.lowSpecMode : DEFAULT_PORTAL_SETTINGS.lowSpecMode,
     };
 
     const gs = parsed.gameSettings ?? ({} as Partial<SubwayGameSettings>);
@@ -1112,6 +1230,8 @@ export function parsePortalState(raw: string | null): PortalState {
       adventClaimedDays,
       adventProgress,
       christmasGiftClaimed,
+      silvesterGiftClaimed,
+      trainingConfig,
       playerName,
       friendId,
       portalSettings,
@@ -1119,9 +1239,15 @@ export function parsePortalState(raw: string | null): PortalState {
       integrityHash: typeof parsed.integrityHash === 'string' ? parsed.integrityHash : '',
     };
 
-    // If localStorage values were modified outside the portal without a matching signature, reset currency/unlocks safely
+    // V1.3-Signatur prüfen; bestehende V1.2-Spielstände werden verlustfrei migriert.
     if (!verifyStateIntegrity(candidate)) {
-      return cloneDefault();
+      const legacyValid =
+        typeof parsed.integrityHash === 'string' &&
+        parsed.integrityHash === computeLegacyV12IntegrityHash(candidate);
+      if (!legacyValid) {
+        return cloneDefault();
+      }
+      return withIntegritySignature(candidate);
     }
 
     return candidate;

@@ -175,6 +175,29 @@ test('speed limit and turboActive option control runner speed accurately', () =>
   assert.ok(turbo.speed > normal.speed, 'Turbo live event should raise target speed');
 });
 
+test('training sandbox options control fixed speed, gravity and jump multiplier', () => {
+  let trainingFast = createInitialRunnerState(20);
+  for (let i = 0; i < 80; i++) {
+    trainingFast = stepRunnerPhysics(trainingFast, 0.05, {
+      modeId: 'training',
+      fixedSpeed: 40,
+    });
+  }
+  assert.ok(trainingFast.speed > 39.5, `Expected training fixed speed near 40, got ${trainingFast.speed}`);
+
+  let lowGravity = triggerJump(createInitialRunnerState());
+  let highGravity = triggerJump(createInitialRunnerState());
+  lowGravity = stepRunnerPhysics(lowGravity, 0.05, { gravity: 12 });
+  highGravity = stepRunnerPhysics(highGravity, 0.05, { gravity: 70 });
+  assert.ok(lowGravity.y > highGravity.y, 'Lower gravity should reach a higher jump arc');
+
+  let normalJump = triggerJump(createInitialRunnerState());
+  let boostedJump = triggerJump(createInitialRunnerState());
+  normalJump = stepRunnerPhysics(normalJump, 0.05, { jumpMultiplier: 1 });
+  boostedJump = stepRunnerPhysics(boostedJump, 0.05, { jumpMultiplier: 1.8 });
+  assert.ok(boostedJump.vy > normalJump.vy, 'Jump multiplier should increase launch velocity');
+});
+
 test('hoverboard cooldown timer and jetpack variants count down properly', () => {
   let state: RunnerPhysicsState = {
     ...createInitialRunnerState(),

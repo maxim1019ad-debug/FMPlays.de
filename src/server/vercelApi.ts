@@ -17,6 +17,10 @@ import {
   getUnlockedAdventMaxDay,
 } from '../data/adventCalendar.ts';
 import {
+  SILVESTER_GIFT_REWARDS,
+  getSilvesterStatus,
+} from '../data/silvester.ts';
+import {
   isAdventMissionComplete,
   validateRunPlausibility,
 } from '../utils/portalLogic.ts';
@@ -716,6 +720,44 @@ export async function handleChristmasGift(
   });
 }
 
+export async function handleSilvesterGift(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    requireMethod(req, 'POST');
+    const store = await loadAccountStore();
+    const account = await requireAccount(req, store);
+    const status = getSilvesterStatus(Date.now());
+    if (!status.unlocked) {
+      throw new ApiHttpError(403, 'SILVESTER_GIFT_LOCKED', 'Das Silvester-Geschenk öffnet am 31.12.2026 um 00:00 Uhr!');
+    }
+    if (account.silvesterGiftClaimed) {
+      throw new ApiHttpError(409, 'SILVESTER_GIFT_CLAIMED', 'Silvester-Geschenk bereits abgeholt.');
+    }
+    const r = SILVESTER_GIFT_REWARDS;
+    account.coins += r.coins;
+    account.fmCoins += r.fmCoins;
+    account.hoverboards += r.hoverboards;
+    account.keys += r.keys;
+    if (!account.ownedSkinIds.includes(r.unlockSkinId)) {
+      account.ownedSkinIds.push(r.unlockSkinId);
+    }
+    if (!account.ownedBoardIds.includes(r.unlockBoardId)) {
+      account.ownedBoardIds.push(r.unlockBoardId);
+    }
+    if (!account.badges.includes(r.badgeLabel)) {
+      account.badges.push(r.badgeLabel);
+    }
+    account.activeSkinId = r.unlockSkinId;
+    account.activeBoardId = r.unlockBoardId;
+    account.silvesterGiftClaimed = true;
+    const updated = store.saveAndSign(account);
+    await store.persistToDatabase();
+    sendJson(res, 200, { account: updated });
+  });
+}
+
 export async function handleFriendsList(
   req: VercelApiRequest,
   res: ServerResponse,
@@ -1147,6 +1189,7 @@ const API_ROUTES: Record<string, ApiRouteHandler> = {
   '/api/profile/shop/pack': handleShopPack,
   '/api/profile/advent/claim': handleAdventClaim,
   '/api/profile/christmas-gift': handleChristmasGift,
+  '/api/profile/silvester-gift': handleSilvesterGift,
   '/api/friends': handleFriendsList,
   '/api/friends/add': handleFriendAdd,
   '/api/friends/remove': handleFriendRemove,

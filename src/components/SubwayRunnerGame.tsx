@@ -30,12 +30,15 @@ import {
 } from 'lucide-react';
 import type { HoverboardItem, SkinOutfitItem } from '../data/catalog';
 import {
+  DEFAULT_TRAINING_CONFIG,
   GAME_MODES,
   MAPS_CATALOG,
   getMapById,
   getModeById,
   type GameModeId,
   type MapId,
+  type TrainingBoostKind,
+  type TrainingConfig,
   type UpgradeLevels,
 } from '../data/maps';
 import type { MultiplayerClient } from '../game/multiplayerClient';
@@ -99,6 +102,7 @@ interface SubwayRunnerGameProps {
   bestNoCoinTimeSec: number;
   portalSettings: PortalSettings;
   gameSettings: SubwayGameSettings;
+  trainingConfig: TrainingConfig;
   liveEvents: LiveEventsConfig;
   room: RoomSnapshot | null;
   selfId: string | null;
@@ -117,6 +121,7 @@ interface SubwayRunnerGameProps {
   onSelectMode: (modeId: GameModeId) => void;
   onUpdatePortalSettings: (next: Partial<PortalSettings>) => void;
   onUpdateGameSettings: (next: Partial<SubwayGameSettings>) => void;
+  onUpdateTrainingConfig: (next: Partial<TrainingConfig>) => void;
   onOpenMultiplayer: () => void;
   onSubmitRunReport: (report: RunCompletionReport) => void;
   onCollectKey: () => void;
@@ -174,6 +179,7 @@ export function SubwayRunnerGame({
   bestNoCoinTimeSec,
   portalSettings,
   gameSettings,
+  trainingConfig = DEFAULT_TRAINING_CONFIG,
   liveEvents = DEFAULT_LIVE_EVENTS,
   room,
   selfId,
@@ -187,6 +193,7 @@ export function SubwayRunnerGame({
   onSelectMode,
   onUpdatePortalSettings,
   onUpdateGameSettings,
+  onUpdateTrainingConfig,
   onOpenMultiplayer,
   onSubmitRunReport,
   onCollectKey,
@@ -306,6 +313,7 @@ export function SubwayRunnerGame({
     hoverboardUses: 0,
     mysteryBoxes: 0,
     spectatingTargetName: null,
+    trainingGodMode: false,
     liveX: 0,
     liveY: 0,
     liveLane: 0,
@@ -350,7 +358,7 @@ export function SubwayRunnerGame({
         upgradeLevels,
         boardId: activeBoard.id,
         seed: roomRef.current?.seed,
-        graphicsQuality: portalSettings.graphicsQuality,
+        graphicsQuality: portalSettings.lowSpecMode ? 'low' : portalSettings.graphicsQuality,
         viewDistance: gameSettings.viewDistance,
         sensitivity: gameSettings.sensitivity,
         audioEnabled: portalSettings.audioEnabled && !muted,
@@ -363,6 +371,7 @@ export function SubwayRunnerGame({
         spawnDelaySec: roomRef.current ? spawn.spawnDelaySec : 0,
         spawnLane: roomRef.current ? spawn.spawnLane : 0,
         hasIceCrown,
+        trainingConfig,
       };
     },
     [
@@ -371,6 +380,7 @@ export function SubwayRunnerGame({
       upgradeLevels,
       activeBoard.id,
       portalSettings.graphicsQuality,
+      portalSettings.lowSpecMode,
       portalSettings.audioEnabled,
       portalSettings.snowfallEnabled,
       portalSettings.winterMusicEnabled,
@@ -380,6 +390,7 @@ export function SubwayRunnerGame({
       gameSettings.keybindings,
       muted,
       liveEvents,
+      trainingConfig,
       getMySpawnAssignment,
       hasIceCrown,
     ],
@@ -388,6 +399,8 @@ export function SubwayRunnerGame({
   const submitReportOnce = useCallback((snapshot: RunnerHudSnapshot) => {
     if (reportedThisRunRef.current) return;
     reportedThisRunRef.current = true;
+    // Training-Sandbox ist rein lokal: keine Coins, FM, Keys oder Ranglisten-Rewards.
+    if (snapshot.modeId === 'training') return;
     const prev = submittedTotalsRef.current;
     const isContinuation = prev.hasSubmittedOnce;
     const deltaDuration = Math.max(0.5, Number((snapshot.runTimeSec - prev.durationSec).toFixed(2)));
@@ -740,6 +753,20 @@ export function SubwayRunnerGame({
     handleStartOrRestart();
   }, [handleStartOrRestart]);
 
+  const handleTrainingRespawn = useCallback(() => {
+    setBindingTarget(null);
+    setModMenuOpen(false);
+    reportedThisRunRef.current = true;
+    engineRef.current?.startRun(buildRunConfig(effectiveMapId, 'training'));
+  }, [buildRunConfig, effectiveMapId]);
+
+  const handleTrainingBoost = useCallback((kind: TrainingBoostKind) => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+    engineRef.current?.applyTrainingBoost(kind);
+  }, []);
+
   const handleInGameMapSelect = useCallback(
     (mapId: MapId) => {
       if (isGuestInRoom) return;
@@ -918,6 +945,15 @@ export function SubwayRunnerGame({
                     <span className="block font-mono text-[11px] font-bold text-amber-300 tabular-nums">
                       Best: {formatDurationMs(displayedNoCoinBest)}
                     </span>
+                  </div>
+                )}
+
+                {effectiveModeId === 'training' && (
+                  <div
+                    data-testid="training-hud-badge"
+                    className="rounded-lg border border-emerald-400/60 bg-[#08101c]/95 px-3 py-1 text-[11px] font-extrabold text-emerald-200 shadow-lg"
+                  >
+                    🧪 Training-Sandbox {hud.trainingGodMode ? '· God-Mode AN' : '· God-Mode AUS'}
                   </div>
                 )}
 
@@ -1403,7 +1439,9 @@ export function SubwayRunnerGame({
                 <AlertTriangle className="inline h-3.5 w-3.5 mr-1.5" />
                 {effectiveModeId === 'no-coin'
                   ? 'No-Coin-Modus: Keine Wiederbelebung möglich!'
-                  : 'Last Runner Standing: Ausgeschieden!'}
+                  : effectiveModeId === 'training'
+                    ? 'Training-Sandbox: Kein Einsatz – starte jederzeit kostenlos neu!'
+                    : 'Last Runner Standing: Ausgeschieden!'}
               </div>
             )}
 
@@ -1466,10 +1504,10 @@ export function SubwayRunnerGame({
                 </div>
                 <div>
                   <h2 className="text-base font-extrabold text-white">
-                    Subway Surfers V1.2 · FM Menü
+                    Subway Surfers V1.3 · FM Menü
                   </h2>
                   <p className="text-xs text-slate-400">
-                    Grafik-Qualität (60 FPS), Schnee, Glöckchen-Musik, Tasten &amp; Maps
+                    Grafik-Upgrade, Low-Spec, Training-Sandbox, Tasten, Maps &amp; Modi
                   </p>
                 </div>
               </div>
@@ -1524,13 +1562,16 @@ export function SubwayRunnerGame({
                 </div>
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {GRAPHICS_QUALITY_OPTIONS.map((opt) => {
-                    const active = portalSettings.graphicsQuality === opt.id;
+                    const active =
+                      !portalSettings.lowSpecMode && portalSettings.graphicsQuality === opt.id;
                     return (
                       <button
                         key={opt.id}
                         type="button"
                         data-testid={`fm-menu-graphics-${opt.id}`}
-                        onClick={() => onUpdatePortalSettings({ graphicsQuality: opt.id })}
+                        onClick={() =>
+                          onUpdatePortalSettings({ graphicsQuality: opt.id, lowSpecMode: false })
+                        }
                         className={`rounded-xl border p-2.5 text-left ${
                           active
                             ? 'border-sky-300 bg-[#152946] text-white'
@@ -1544,7 +1585,26 @@ export function SubwayRunnerGame({
                   })}
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 pt-1">
+                <div className="grid grid-cols-2 gap-2 pt-1 sm:grid-cols-3">
+                  <button
+                    type="button"
+                    data-testid="fm-menu-lowspec-toggle"
+                    onClick={() =>
+                      onUpdatePortalSettings({ lowSpecMode: !portalSettings.lowSpecMode })
+                    }
+                    className={`flex items-center justify-between rounded-xl border px-3 py-2 text-xs font-bold ${
+                      portalSettings.lowSpecMode
+                        ? 'border-amber-300 bg-amber-400 text-[#08101c]'
+                        : 'border-slate-700 bg-[#0d1726] text-slate-300'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <Gauge className="h-3.5 w-3.5" />
+                      Low-Spec
+                    </span>
+                    <span>{portalSettings.lowSpecMode ? 'AN' : 'Aus'}</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() =>
@@ -1610,6 +1670,201 @@ export function SubwayRunnerGame({
                     })}
                   </div>
                 </div>
+              </div>
+
+              {/* V1.3 Training-Sandbox */}
+              <div
+                data-testid="fm-menu-training-section"
+                className="rounded-xl border border-emerald-400/30 bg-[#08101c] p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-slate-200 uppercase">
+                    <Sparkles className="h-4 w-4 text-emerald-400" />
+                    Training-Sandbox (frei einstellbar)
+                  </div>
+                  {effectiveModeId === 'training' ? (
+                    <span className="rounded-lg border border-emerald-400/40 bg-emerald-950/50 px-2.5 py-1 text-[10px] font-extrabold text-emerald-200">
+                      Aktiv · {hud.trainingGodMode ? 'God-Mode AN' : 'God-Mode AUS'}
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isGuestInRoom}
+                      onClick={() => handleInGameModeSelect('training')}
+                      data-testid="fm-menu-start-training-btn"
+                      className="rounded-lg bg-emerald-400 px-3 py-1.5 text-[11px] font-extrabold text-[#08101c] hover:bg-emerald-300 disabled:opacity-50"
+                    >
+                      Training starten
+                    </button>
+                  )}
+                </div>
+
+                {effectiveModeId === 'training' ? (
+                  <>
+                    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                      <div className="rounded-xl border border-emerald-400/20 bg-[#0d1726] p-3">
+                        <div className="flex items-center justify-between text-[11px] font-bold text-slate-200">
+                          <span>Tempo</span>
+                          <span className="font-mono text-emerald-300">
+                            {trainingConfig.speed.toFixed(1)} m/s ·{' '}
+                            {Math.round(trainingConfig.speed * 3.6)} km/h
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={8}
+                          max={44}
+                          step={0.5}
+                          value={trainingConfig.speed}
+                          onChange={(e) =>
+                            onUpdateTrainingConfig({ speed: Number(e.target.value) })
+                          }
+                          aria-label="Training Tempo"
+                          data-testid="training-speed-slider"
+                          className="mt-2 w-full accent-emerald-400 cursor-pointer"
+                        />
+                      </div>
+                      <div className="rounded-xl border border-emerald-400/20 bg-[#0d1726] p-3">
+                        <div className="flex items-center justify-between text-[11px] font-bold text-slate-200">
+                          <span>Schwerkraft</span>
+                          <span className="font-mono text-emerald-300">
+                            {trainingConfig.gravity.toFixed(0)} m/s²
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={10}
+                          max={80}
+                          step={1}
+                          value={trainingConfig.gravity}
+                          onChange={(e) =>
+                            onUpdateTrainingConfig({ gravity: Number(e.target.value) })
+                          }
+                          aria-label="Training Schwerkraft"
+                          data-testid="training-gravity-slider"
+                          className="mt-2 w-full accent-emerald-400 cursor-pointer"
+                        />
+                      </div>
+                      <div className="rounded-xl border border-emerald-400/20 bg-[#0d1726] p-3">
+                        <div className="flex items-center justify-between text-[11px] font-bold text-slate-200">
+                          <span>Sprungkraft</span>
+                          <span className="font-mono text-emerald-300">
+                            {trainingConfig.jumpMultiplier.toFixed(2)}x
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0.6}
+                          max={2.2}
+                          step={0.05}
+                          value={trainingConfig.jumpMultiplier}
+                          onChange={(e) =>
+                            onUpdateTrainingConfig({ jumpMultiplier: Number(e.target.value) })
+                          }
+                          aria-label="Training Sprungkraft"
+                          data-testid="training-jump-slider"
+                          className="mt-2 w-full accent-emerald-400 cursor-pointer"
+                        />
+                      </div>
+                      <div className="rounded-xl border border-emerald-400/20 bg-[#0d1726] p-3">
+                        <div className="flex items-center justify-between text-[11px] font-bold text-slate-200">
+                          <span>Spawn-Rate</span>
+                          <span className="font-mono text-emerald-300">
+                            {trainingConfig.spawnRateMultiplier.toFixed(1)}x
+                          </span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0.5}
+                          max={2}
+                          step={0.1}
+                          value={trainingConfig.spawnRateMultiplier}
+                          onChange={(e) =>
+                            onUpdateTrainingConfig({
+                              spawnRateMultiplier: Number(e.target.value),
+                            })
+                          }
+                          aria-label="Training Spawn-Rate"
+                          data-testid="training-spawnrate-slider"
+                          className="mt-2 w-full accent-emerald-400 cursor-pointer"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      {([
+                        ['godMode', 'God-Mode', trainingConfig.godMode],
+                        ['obstaclesEnabled', 'Hindernisse', trainingConfig.obstaclesEnabled],
+                        ['coinsEnabled', 'Münzen', trainingConfig.coinsEnabled],
+                        ['powerUpsEnabled', 'Power-Ups', trainingConfig.powerUpsEnabled],
+                      ] as Array<[keyof TrainingConfig, string, boolean]>).map(([key, label, on]) => (
+                        <button
+                          key={key}
+                          type="button"
+                          data-testid={`training-toggle-${key}`}
+                          onClick={() => onUpdateTrainingConfig({ [key]: !on })}
+                          className={`flex items-center justify-between rounded-xl border px-3 py-2 text-[11px] font-extrabold ${
+                            on
+                              ? 'border-emerald-300 bg-emerald-950/60 text-emerald-200'
+                              : 'border-slate-700 bg-[#0d1726] text-slate-400'
+                          }`}
+                        >
+                          <span>{label}</span>
+                          <span>{on ? 'AN' : 'Aus'}</span>
+                        </button>
+                      ))}
+                    </div>
+
+                    <div>
+                      <span className="block text-[11px] font-bold uppercase tracking-wide text-slate-300">
+                        Boosts &amp; Mod-Effekte testen (kostenlos)
+                      </span>
+                      <div className="mt-1.5 flex flex-wrap gap-1.5">
+                        {([
+                          ['hoverboard', 'Hoverboard'],
+                          ['jetpack-short', 'Jetpack'],
+                          ['jetpack-long', 'XL-Jetpack'],
+                          ['magnet', 'Magnet'],
+                          ['sneakers', 'Sneakers'],
+                          ['multiplier', '2x Score'],
+                          ['ice-boost', 'Eis-Boost'],
+                          ['all', 'Alle Boosts'],
+                        ] as Array<[TrainingBoostKind, string]>).map(([kind, label]) => (
+                          <button
+                            key={kind}
+                            type="button"
+                            onClick={() => handleTrainingBoost(kind)}
+                            data-testid={`training-boost-${kind}`}
+                            className="rounded-lg border border-purple-400/35 bg-purple-950/30 px-2.5 py-1.5 text-[11px] font-bold text-purple-100 hover:bg-purple-900/40"
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 border-t border-emerald-400/15 pt-2.5">
+                      <button
+                        type="button"
+                        onClick={handleTrainingRespawn}
+                        data-testid="training-respawn-btn"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-400 px-3 py-2 text-[11px] font-extrabold text-[#08101c] hover:bg-emerald-300"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Respawn
+                      </button>
+                      <span className="text-[11px] text-slate-400">
+                        Änderungen wirken sofort. Respawn setzt Strecke &amp; Timer zurück.
+                      </span>
+                    </div>
+                  </>
+                ) : (
+                  <p className="text-[11px] leading-relaxed text-slate-400">
+                    Eigener Sandbox-Modus: Speed, Schwerkraft, Sprunghöhe, Hindernisse/Münzen/
+                    Power-Ups an/aus, Spawn-Rate, God-Mode, Respawn und alle Boosts testen – ohne
+                    Rewards oder Risiko.
+                  </p>
+                )}
               </div>
 
               {/* Sensitivity & Speed Limit */}
