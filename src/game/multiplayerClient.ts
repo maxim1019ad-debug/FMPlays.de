@@ -39,6 +39,8 @@ export class MultiplayerClient {
   private lastSendMs = 0;
   private lastJoinProfile: { playerName: string; skinId: string; boardId: string } | null = null;
   private pendingRejoinCode: string | null = null;
+  private websocketAvailability: Promise<boolean> | null = null;
+  private connectionCheck: Promise<void> | null = null;
 
   constructor(listener: MultiplayerListener = {}) {
     this.listener = listener;
@@ -68,8 +70,29 @@ export class MultiplayerClient {
     ) {
       return;
     }
+    if (this.connectionCheck) return;
 
     this.closedByUser = false;
+    this.connectionCheck = this.isWebSocketAvailable()
+      .then((available) => {
+        if (available && !this.closedByUser) this.openWebSocket();
+      })
+      .finally(() => {
+        this.connectionCheck = null;
+      });
+  }
+
+  private isWebSocketAvailable(): Promise<boolean> {
+    if (!this.websocketAvailability) {
+      this.websocketAvailability = fetch('/api/health')
+        .then((response) => response.json() as Promise<{ websocketAvailable?: boolean }>)
+        .then((status) => status.websocketAvailable === true)
+        .catch(() => false);
+    }
+    return this.websocketAvailability;
+  }
+
+  private openWebSocket(): void {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${proto}//${window.location.host}/ws`;
     const ws = new WebSocket(wsUrl);

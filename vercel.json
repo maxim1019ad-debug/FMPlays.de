@@ -8,11 +8,7 @@
       "handle": "filesystem"
     },
     {
-      "src": "^/api(?:/.*)?$",
-      "status": 404
-    },
-    {
-      "src": "^/(?!models/|assets/|src/|.*\\.glb$|.*\\.gltf$).*$",
+      "src": "^/(?!api(?:/|$)|models/|assets/|src/|.*\\.glb$|.*\\.gltf$).*$",
       "dest": "/index.html"
     }
   ]

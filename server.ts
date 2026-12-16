@@ -450,8 +450,19 @@ async function main(): Promise<void> {
 
   app.get('/api/health', (_req, res) => {
     void checkDatabaseConnection()
-      .then((database) => res.json({ ok: true, database, version: 'V1.3', rooms: rooms.size }))
-      .catch(() => res.status(503).json({ ok: false, database: false, error: 'Datenbankverbindung nicht verfügbar.' }));
+      .then((database) => res.json({
+        ok: true,
+        database,
+        websocketAvailable: !process.env.VERCEL,
+        version: 'V1.3',
+        rooms: rooms.size,
+      }))
+      .catch(() => res.status(503).json({
+        ok: false,
+        database: false,
+        websocketAvailable: !process.env.VERCEL,
+        error: 'Datenbankverbindung nicht verfügbar.',
+      }));
   });
 
   app.get('/api/runtime-config', (_req, res) => {
