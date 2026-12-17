@@ -2412,6 +2412,98 @@ export function GtaFmGame({
       scene.add(mast);
     }
 
+    // ---------------- Speedway-Paddock, Team-Zelte & Tribüne (Ausbau Etappe 2) ----------------
+    {
+      const steelMat = new THREE.MeshStandardMaterial({ color: 0x7d868b, roughness: 0.5, metalness: 0.65, envMapIntensity: 0.8 });
+      const darkSteel = new THREE.MeshStandardMaterial({ color: 0x4a5257, roughness: 0.55, metalness: 0.55 });
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0xa07f5a, roughness: 0.86, metalness: 0.02 });
+
+      // Tribüne im Infield Süd (Blick auf die Südbahn): 4 PBR-Betonstufen mit Holzbänken
+      const standMinX = 64;
+      const standMaxX = 92;
+      const standW = standMaxX - standMinX;
+      const standCX = (standMinX + standMaxX) / 2;
+      const standBaseY = 0.036;
+      for (let row = 0; row < 4; row++) {
+        const h = (row + 1) * 0.44;
+        const zRow = 182.4 - row * 1.3;
+        addTiledBox(scene, standW, h, 1.3, concreteMat, standCX, standBaseY + h / 2, zRow, 2.0, shadows, true);
+        const topY = standBaseY + h;
+        addRoundedBox(scene, standW - 1, 0.1, 0.5, 0.03, woodMat, standCX, topY + 0.36, zRow + 0.25, shadows, true);
+        addRoundedBox(scene, standW - 1, 0.42, 0.08, 0.03, woodMat, standCX, topY + 0.66, zRow - 0.18, shadows, true);
+        for (const lx of [-12, -4, 4, 12]) {
+          addBox(scene, 0.08, 0.4, 0.08, darkSteel, standCX + lx, topY + 0.2, zRow + 0.25);
+        }
+      }
+      // Schutzwand zur Bahn
+      addTiledBox(scene, standW + 1, 1.0, 0.35, concreteMat, standCX, standBaseY + 0.5, 183.35, 2.0, shadows, true);
+      // Stahltragewerk + Wellblechdach
+      for (const px of [-13.5, -4.5, 4.5, 13.5]) {
+        for (const pz of [176.2, 182.4]) {
+          addRoundedBox(scene, 0.22, 5.6, 0.22, 0.03, steelMat, standCX + px, standBaseY + 2.8, pz, shadows);
+        }
+      }
+      addTiledBox(scene, standW + 3, 0.18, 8.0, corrugatedMat, standCX, standBaseY + 5.7, 179.4, 2.2, shadows, true);
+      addRoundedBox(scene, standW + 3, 0.22, 0.22, 0.04, steelMat, standCX, standBaseY + 5.55, 175.5, shadows);
+      addRoundedBox(scene, standW + 3, 0.22, 0.22, 0.04, steelMat, standCX, standBaseY + 5.55, 183.3, shadows);
+      // Gemaltes Tribünen-Schild
+      const standSignTex = track(createPaintedSignTexture('NEON BAY SPEEDWAY', 'TRIBÜNE · KURVE 4', 0xc98a3c, 640, 160));
+      const standSign = new THREE.Mesh(
+        new THREE.PlaneGeometry(11.5, 2.6),
+        new THREE.MeshStandardMaterial({ map: standSignTex, transparent: true, roughness: 0.82, metalness: 0.04 }),
+      );
+      standSign.position.set(standCX, standBaseY + 7.35, 183.58);
+      scene.add(standSign);
+      addRoundedBox(scene, 12.0, 2.9, 0.16, 0.05, darkSteel, standCX, standBaseY + 7.35, 183.44, shadows);
+
+      // Paddock-Zelte hinter der Boxenmauer (gedeckte Stofffarben, Stahlgestänge, Rückwand, Werkbank)
+      const tentColors = [0x3f6b6b, 0xb8843c, 0x9c4438, 0x6e7f8c, 0x7a6a52];
+      const tentCenters = [46, 57, 68, 79];
+      tentCenters.forEach((tx, index) => {
+        const fabric = new THREE.MeshStandardMaterial({ color: tentColors[index % tentColors.length], roughness: 0.86, metalness: 0.02 });
+        addRoundedBox(scene, 9.0, 0.18, 6.0, 0.06, fabric, tx, 3.25, 166.8, shadows, true);
+        addBox(scene, 8.6, 2.7, 0.08, fabric, tx, 1.55, 164.0, shadows);
+        addBox(scene, 0.08, 2.7, 5.2, fabric, tx - 4.3, 1.55, 166.9, shadows);
+        addBox(scene, 0.08, 2.7, 5.2, fabric, tx + 4.3, 1.55, 166.9, shadows);
+        for (const [lx, lz] of [[-4.3, 164.0], [4.3, 164.0], [-4.3, 169.7], [4.3, 169.7]]) {
+          addBox(scene, 0.12, 3.3, 0.12, steelMat, tx + lx, 1.65, lz, shadows);
+        }
+        // Werkbank + Werkzeugkisten
+        addTiledBox(scene, 3.4, 0.9, 0.8, concreteMat, tx - 1.4, 0.486, 164.6, 2.0, shadows, true);
+        addRoundedBox(scene, 3.5, 0.1, 0.95, 0.03, woodMat, tx - 1.4, 0.98, 164.6, shadows);
+        addBox(scene, 0.9, 0.5, 0.55, darkSteel, tx + 2.2, 0.29, 164.6, shadows);
+        addBox(scene, 1.8, 0.35, 0.5, new THREE.MeshStandardMaterial({ color: 0x8a5a3a, roughness: 0.85 }), tx + 0.4, 0.2, 164.6, shadows);
+        // Team-Banner an der Vorderkante
+        const teamTex = track(createPaintedSignTexture(`TEAM ${String(index + 1).padStart(2, '0')}`, 'NEON BAY PADDOCK', tentColors[index % tentColors.length], 512, 176));
+        const teamSign = new THREE.Mesh(
+          new THREE.PlaneGeometry(4.2, 1.3),
+          new THREE.MeshStandardMaterial({ map: teamTex, transparent: true, roughness: 0.85, metalness: 0.03 }),
+        );
+        teamSign.position.set(tx, 2.7, 169.88);
+        scene.add(teamSign);
+      });
+
+      // Starter-Kontrollturm am Paddock-Ende (Blick auf Start/Ziel)
+      const towerX = 92.8;
+      const towerZ = 163.0;
+      addTiledBox(scene, 4.6, 5.8, 4.6, concreteMat, towerX, 2.94, towerZ, 2.4, shadows, true);
+      const controlGlass = makePbrMaterial(
+        { color: 0x9fb6c2, roughness: 0.25, metalness: 0.35, envMapIntensity: 0.9 },
+        'sidewalk',
+        { roughness: 0.6, normalScale: 0.5 },
+      );
+      addRoundedBox(scene, 5.4, 1.9, 5.4, 0.08, controlGlass, towerX, 6.6, towerZ, shadows, true);
+      addTiledBox(scene, 6.2, 0.24, 6.2, corrugatedMat, towerX, 7.75, towerZ, 2.2, shadows, true);
+      const controlLabel = track(createPaintedSignTexture('RACE CONTROL', 'NEON BAY SPEEDWAY', 0x4f7a86, 512, 160));
+      const controlSign = new THREE.Mesh(
+        new THREE.PlaneGeometry(4.4, 1.35),
+        new THREE.MeshStandardMaterial({ map: controlLabel, transparent: true, roughness: 0.85, metalness: 0.03 }),
+      );
+      controlSign.position.set(towerX, 4.6, towerZ - 2.36);
+      controlSign.rotation.y = Math.PI;
+      scene.add(controlSign);
+    }
+
     // ---------------- Waterfront (pier, water, clock tower) ----------------
     // Ruhiges Bucht-Wasser ohne Leuchtfarbe: Reflexion kommt aus HDRI und Himmel.
     const waterMat = new THREE.MeshStandardMaterial({

@@ -108,6 +108,8 @@ export const GTA_ENV_GROUND_PATCHES: GtaEnvGroundPatch[] = [
   { id: 'speedway-infield-grass', material: 'grass', minX: 16.2, maxX: 111.8, minZ: 152.2, maxZ: 183.8, y: 0.03 },
   // Beton-Apron vor dem Paddock (Boxengasse)
   { id: 'speedway-pit-apron', material: 'concrete', minX: 37, maxX: 91, minZ: 155.8, maxZ: 160, y: 0.036 },
+  // Betonfläche unter der neuen Tribüne im Infield
+  { id: 'speedway-fan-zone', material: 'concrete', minX: 62.5, maxX: 94.5, minZ: 174.6, maxZ: 183.6, y: 0.036 },
   // Grünstreifen zwischen Drift-Gelände und Speedway
   { id: 'speedway-median-grass', material: 'grass', minX: -8.8, maxX: 6.6, minZ: 143, maxZ: 196, y: 0.028 },
   // Grünstreifen hinter der südlichen und östlichen Leitplanke
@@ -204,6 +206,18 @@ addLamp(-72.6, 150.5, ARM_EAST, 'normal', 'lampCurved');
 addLamp(-7.4, 150.5, ARM_WEST, 'normal', 'lampCurved');
 addLamp(-72.6, 188.5, ARM_EAST, 'normal', 'lampCurved');
 addLamp(-7.4, 188.5, ARM_WEST, 'normal', 'lampCurved');
+// Waterfront-Promenade an der Bucht (Bogenlampen mit Arm zum Wasser)
+for (const x of [-120, -100, -68, -44, -16, 16, 44, 68, 100, 120]) {
+  addLamp(x, -37.0, ARM_NORTH, x % 3 === 0 ? 'normal' : 'all', 'lampCurved');
+}
+// Stadtparks: je eine Laterne pro Park an der Rasenkante
+for (const [x, z, arm] of [
+  [-32, 41.4, ARM_SOUTH], [36, 50.4, ARM_NORTH],
+  [-32, 71.4, ARM_SOUTH], [36, 88.4, ARM_SOUTH],
+  [-32, 110.4, ARM_SOUTH], [26, 120.2, ARM_NORTH],
+] as const) {
+  addLamp(x, z, arm, 'normal', 'lampCurved');
+}
 
 export const GTA_ENV_LAMPS: GtaEnvPlacement[] = lamps;
 
@@ -360,8 +374,7 @@ for (const [model, x, z, density] of [
   ['treeDetailed', 107, 156, 'all'],
   ['treeDefault', 22, 181, 'normal'],
   ['treePine', 34, 181.5, 'normal'],
-  ['treeOak', 93, 181.5, 'normal'],
-  ['treeDetailed', 104, 181.5, 'normal'],
+    ['treeOak', 99, 181.2, 'normal'], ['treeDetailed', 104, 181.5, 'normal'],
 ] as const) {
   addGreenery(model, x, z, density, { height: treeHeights[model] });
 }
@@ -428,7 +441,7 @@ const smallNature: Array<[string, number, number, GtaEnvDensity]> = [
   ['bush', 19, 160, 'normal'], ['bush', 30, 154, 'normal'], ['bushDetailed', 50, 154, 'all'],
   ['bushDetailed', 80, 154, 'all'], ['bush', 96, 154, 'normal'], ['bush', 109, 170, 'normal'],
   ['bush', 18, 174, 'normal'], ['bushLarge', 30, 178, 'normal'], ['bushLarge', 60, 183, 'normal'],
-  ['bushLarge', 90, 183, 'normal'], ['grassLarge', 24, 168, 'normal'], ['grassLarge', 46, 153.5, 'high'],
+  ['bushLarge', 96, 183, 'normal'], ['grassLarge', 24, 168, 'normal'], ['grassLarge', 46, 153.5, 'high'],
   ['grassLarge', 72, 153.5, 'high'], ['grassLarge', 98, 170, 'normal'], ['flowerPurple', 20, 168, 'normal'],
   ['flowerYellow', 104, 164, 'normal'], ['rockSmall', 26, 180, 'normal'], ['rockSmall', 108, 178, 'high'],
   // Süd- und Oststreifen
@@ -443,6 +456,17 @@ const smallNature: Array<[string, number, number, GtaEnvDensity]> = [
   ['bushLarge', -116, 168, 'high'], ['bush', -118, 187, 'normal'],
 ];
 for (const [model, x, z, density] of smallNature) addGreenery(model, x, z, density);
+
+// Zusätzliche Blumen und Büsche an den Rändern der sechs Stadtparks
+const parkFlowers: Array<[string, number, number, GtaEnvDensity]> = [
+  ['flowerYellow', -42, 41.2, 'normal'], ['flowerPurple', -12, 50.4, 'normal'], ['bush', -42, 50, 'normal'], ['bushDetailed', -11.5, 42, 'normal'],
+  ['flowerPurple', 42.5, 41.2, 'normal'], ['flowerYellow', 14, 50.4, 'normal'], ['bushDetailed', 42.6, 50.2, 'normal'], ['bush', 14, 41.4, 'normal'],
+  ['flowerYellow', -42, 71.4, 'normal'], ['flowerPurple', -13, 71.6, 'normal'], ['bush', -42.4, 88.4, 'normal'], ['bushDetailed', -13.2, 88.2, 'normal'],
+  ['flowerPurple', 42.4, 71.4, 'normal'], ['flowerYellow', 14, 71.6, 'normal'], ['bush', 42.4, 88.4, 'normal'], ['bushDetailed', 14, 88.2, 'normal'],
+  ['flowerYellow', -42, 110.6, 'high'], ['flowerPurple', -14, 120.2, 'normal'], ['bush', 13, 110.8, 'normal'],
+  ['flowerPurple', 41, 110.8, 'normal'], ['flowerYellow', 14, 119.8, 'high'],
+];
+for (const [model, x, z, density] of parkFlowers) addGreenery(model, x, z, density);
 
 // Grüne Randstreifen: Büsche, Gras und Steine
 for (const side of [-1, 1] as const) {
@@ -567,7 +591,10 @@ export const GTA_ENV_TIRE_STACKS: GtaEnvTireStack[] = [
   { x: 36, z: 177, tires: 3, density: 'normal' },
   { x: 96, z: 177, tires: 2, density: 'high' },
   { x: 45, z: 178.4, tires: 2, density: 'normal' },
-  { x: 83, z: 178.4, tires: 2, density: 'normal' },
+  { x: 56, z: 179, tires: 2, density: 'normal' },
+  // Paddock neben den Team-Zelten
+  { x: 40.6, z: 166.6, tires: 3, density: 'normal' },
+  { x: 89.2, z: 166.6, tires: 2, density: 'normal' },
   // Grünstreifen hinter der Leitplanke
   { x: 10.5, z: 195.0, tires: 2, density: 'normal' },
   { x: 62, z: 195.0, tires: 2, density: 'normal' },

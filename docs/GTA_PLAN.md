@@ -2,6 +2,12 @@
 
 Ziel: GTA FM soll wie ein kleines Open-World-Spiel wirken, ohne dass Grafik oder Sounds von Hand „gemalt“ werden müssen. Alles basiert auf Daten, prozeduraler Erzeugung, CC0-Assets und WebAudio.
 
+## Stand v1.7 – Ausbau Etappe 2 (umgesetzt)
+- **Speedway-Tribüne** im Infield Süd (x 64..92, z 176..183): 4 PBR-Betonstufen mit Holzbänken, Stahlstützen, Wellblechdach und gemaltem Schild „NEON BAY SPEEDWAY · TRIBÜNE · KURVE 4“; eigene Betonfläche `speedway-fan-zone`.
+- **Paddock**: 4 Team-Zelte hinter der Boxenmauer (gedeckte Stofffarben, Stahlgestänge, Rück-/Seitenwände, Werkbänke, Werkzeugkisten, Team-Banner), zwei zusätzliche Reifenstapel neben den Zelten sowie ein **Race-Control-Turm** aus Beton, Glasaufsatz und Wellblechdach am Paddock-Ende (x 92.8, z 163) mit Schild.
+- **Promenade & Parks**: 10 Bogenlampen entlang der Waterfront-Promenade, je eine Parklaterne in den sechs Stadtparks, zusätzliche Blumen/Büsche an den Rasenkanten.
+- Bestehende Infield-Bepflanzung (Baum, Busch) und ein Reifenstapel wurden aus der Tribünenfläche verschoben.
+
 ## Stand v1.7 – Umgebungs-Upgrade (umgesetzt)
 - **Echte CC0-GLB-Umgebung statt KI-Klötze**: `src/data/gtaFmAssets.ts` und `src/data/gtaFmEnvironment.ts` listen alle lokalen Assets; `src/game/gtaFmModels.ts` lädt zusätzlich Kenney City Kit Roads (`roads/`: Straßenlaternen, Leitkegel, Bauabsperrung, Bauzaun, Schilder, Ampel, Container, Strommast) und Kenney Nature Kit (`nature/`: Palmen, Laubbäume, Kiefern, Büsche, Gras, Blumen, Holzzäune, Schilder, Steine) und färbt Laub/Holz auf gedeckte Naturtöne. Stadt-Gebäude nutzen GLB-Modelle für alle `GTA_BUILDINGS` (inkl. Industriehalle, Depot, Paddock); die alten Skyline-Boxen sind entfernt.
 - **Dichte & Kulissen**: ~45 zusätzliche GLB-Kulissen-Gebäude außerhalb von `GTA_BLOCK_BOUNDS` (Süd-Reihe, Ost-/Westrand, gegenüber der Bucht), Laternen, Straßenbäume, Park-Grün, Büsche, Blumen, Zäune, Schilder, Kegel, Barrieren, Bauzäune, Mülldeponie-Container, Strommasten und gelbe Poller. Dichte nach Grafikstufe: Low = nur `all`, Normal = `all`+`normal`, High = alles. Reifenstapel an Drift-Gelände, Boxengasse und Grünstreifen als ein `InstancedMesh` aus Torus-Reifen.
