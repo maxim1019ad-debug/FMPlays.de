@@ -2,6 +2,10 @@
 
 Ziel: GTA FM soll wie ein kleines Open-World-Spiel wirken, ohne dass Grafik oder Sounds von Hand „gemalt“ werden müssen. Alles basiert auf Daten, prozeduraler Erzeugung, CC0-Assets und WebAudio.
 
+## Stand v1.7 (umgesetzt)
+- **NPC-Verkehr „Südring“** (v1.7): zwei Ringe auf denselben Straßen (z = 80/132, x = -80/80) in je einer Fahrtrichtung im Rechtsverkehr; 4/6/8 Autos je nach Grafikstufe (Low/Normal/High), GLB-Modelle der bestehenden CC0-Autos mit Lackfarbe, prozeduraler Fallback. Reine Logik in `src/game/gtaTraffic.ts` (`createGtaTrafficCars`, `stepGtaTraffic`, `getGtaTrafficColliders`): Autos bremsen vor Kurven, vor anderen Autos und vor dem Spieler (zu Fuß oder im Fahrzeug), Spurwechsel gibt es nicht. Verkehrsautos sind für das Spielerfahrzeug harte Kollider (Auffahrschutz); zu Fuß sind sie Ghost (kein Blockieren). Auf der Minimap erscheinen die Autos als farbige Punkte.
+- **Kurierfahrt / Liefermission** (v1.7): am Kontakt-HQ annehmen (Taste E/Button) → 3 Stopps in Reihenfolge: Hafen-Promenade (0,-28) → East Mall (80,100) → Speedway-Einfahrt (64,136), Radius 7 m, Zeitlimit 150 s. HUD (Desktop unter der Orts-Karte, Handy-Banner oben) mit Stopp, Timer, Distanz und Bestzeit; Toast bei Start/Stopp; 3D-Zielmarker (Lichtsäule, Ringe, Schild mit Stoppnamen) und pulsierende Raute auf der Minimap; Ergebnis-Overlay bei Erfolg (Lieferzeit, Bestzeit, „Neue Bestzeit!“) und Fehlschlag (Zeit abgelaufen, Stopps geschafft); Bestzeit lokal in `fmplays_gta_fm_delivery_v17`; Sounds `playDeliveryStop/Complete/Failed`. Logik in `src/data/gtaFm.ts` (`GTA_DELIVERY_STOPS`, `startGtaDelivery`, `stepGtaDelivery`, `getGtaDeliveryStop`, `formatGtaDeliveryTime`, Storage-Helfer), Tests in `src/game/gtaFm.test.ts`.
+
 ## Stand v1.6 (umgesetzt)
 - **Motorrad/Motocross „MX 450“** (v1.6): eigenes Fahrzeugprofil (`kind: 'bike'`, RWD, Einzylinder-Soundprofil `single`, 118 kg, 42 m/s, Radstand 1.48, Grip 9.6, Handbremse 1.9), CC0-Modell `cars/green-motocross-bike.glb` (mint.gg, ~19.600 Dreiecke, PBR, targetWidth 0.92), Bike-Kamera-Rigs (Chase näher, Helm-Cam), Schräglage beim Fahren; Auswahl im Panel/Mobile-Menü.
 - **Checkpoint-Rennen „Neon Bay Speedway“** (v1.6): 2 Runden, 8 Tore (`[1,2,3,0,1,2,3,0]`), Startaufstellung (54, 148, yaw π/2), 3 s Countdown mit Eingabesperre, Renn-HUD (Runde, Checkpoint, Zeit, Bestzeit), 3D-Tore mit Lichtsäulen und Labels (nächstes Tor gelb pulsierend), Ergebnis-Overlay (Gesamtzeit, Beste Runde, Top-5), Taste `R` + Buttons „Rennen“/„Neustarten“; Logik in `src/data/gtaFm.ts` (`stepGtaRace`, `startGtaRace`, `getGtaRaceCheckpointGate`), Tests in `gtaFm.test.ts`.
@@ -61,6 +65,6 @@ Ziel: GTA FM soll wie ein kleines Open-World-Spiel wirken, ohne dass Grafik oder
 1. ~~Road-Graph + District-Datenmodell, Stadt daraus generieren, Kollisionen/Spawns ableiten.~~ (v1.5: Stadt + Süd-Zone)
 2. ~~Prozedurale Texturen/Neon + WebAudio-Motor/Reifen/Crash + Radio-Synth.~~ (v1.5)
 3. ~~Motorräder/Motocross + Checkpoint-Rennen mit Bestenliste.~~ (v1.6: MX 450, Speedway-Rennen, `/api/gta-fm/leaderboard` + Neon-Tabelle `gta_fm_race_times`)
-4. NPC-Verkehr + weitere Missionstypen (Lieferung, Verfolgung) + Heat/Polizei-Grundlage.
+4. ~~NPC-Verkehr + Lieferung (Kurierfahrt).~~ (v1.7: Südring-Verkehr, Kurierfahrt am Kontakt-HQ) → offen: Verfolgungsmission, Heat/Polizei-Grundlage, mehr Verkehrsstraßen (x = 0 / z = 0 sind durch parkende Autos blockiert).
 5. GTA-Ghost-Multiplayer + Checkpoint-Rennen mit Lobby-Liste/Schnellbeitritt/Auto-Rejoin.
 6. Asset-Pass mit CC0-GLB-Kits, LOD/Chunks, Handy-Feinschliff.

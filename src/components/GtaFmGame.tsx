@@ -20,6 +20,7 @@ import {
   Lock,
   MapPin,
   Maximize2,
+  Package,
   Radio,
   RotateCw,
   Settings,
@@ -38,6 +39,9 @@ import {
   GTA_CITY_ROAD_MAX_Z,
   GTA_COLLIDERS,
   GTA_CONNECTORS,
+  GTA_DELIVERY_MISSION_ID,
+  GTA_DELIVERY_STOPS,
+  GTA_DELIVERY_TIME_LIMIT_SEC,
   GTA_DRIFT_YARD,
   GTA_FM_VERSION,
   GTA_LEADERBOARD_MAX_ENTRIES,
@@ -60,11 +64,14 @@ import {
   addLocalGtaLeaderboardEntry,
   collidesAtGta,
   computeGtaCameraPosition,
+  createGtaDeliveryState,
   createGtaRaceState,
   createGtaTrackState,
   createInitialGtaPlayerState,
   createInitialGtaTestVehicleState,
+  formatGtaDeliveryTime,
   formatGtaLapTime,
+  getGtaDeliveryStop,
   getGtaGraphicsProfile,
   getGtaGroundHeight,
   getGtaRaceCheckpointGate,
@@ -74,19 +81,26 @@ import {
   interactWithGtaSpot,
   isNearGtaTestVehicle,
   loadLocalGtaLeaderboard,
+  loadStoredGtaDeliveryBestMs,
   loadStoredGtaBestLap,
   loadStoredGtaProgress,
   loadStoredGtaVehicleId,
   normalizeGtaLeaderboardEntries,
   resolveGtaQualityTier,
   saveStoredGtaBestLap,
+  saveStoredGtaDeliveryBestMs,
   saveStoredGtaProgress,
   saveStoredGtaVehicleId,
+  startGtaDelivery,
   startGtaRace,
+  stepGtaDelivery,
   stepGtaPlayer,
   stepGtaRace,
   stepGtaTrackLap,
   type GtaCameraMode,
+  type GtaDeliveryPhase,
+  type GtaDeliveryState,
+  type GtaDeliveryStop,
   type GtaLeaderboardEntry,
   type GtaPlayerState,
   type GtaProgress,
@@ -112,6 +126,12 @@ import {
   stepVehicle,
   type VehicleState,
 } from '../game/gtaFmPhysics';
+import {
+  createGtaTrafficCars,
+  getGtaTrafficColliders,
+  stepGtaTraffic,
+  type GtaTrafficCar,
+} from '../game/gtaTraffic';
 import {
   fetchGtaFmLeaderboard,
   submitGtaFmRaceTime,
@@ -174,6 +194,15 @@ interface RaceSubmitState {
   status: 'idle' | 'sending' | 'saved' | 'local';
   rank: number | null;
   message: string | null;
+}
+
+interface DeliveryUiState {
+  phase: GtaDeliveryPhase;
+  stopIndex: number;
+  remaining: number;
+  totalTime: number | null;
+  bestMs: number | null;
+  isBest: boolean;
 }
 
 const IDLE_RACE_UI: RaceUiState = {
@@ -809,6 +838,23 @@ export function GtaFmGame({
   const raceTimeRef = useRef<HTMLSpanElement | null>(null);
   const raceStartRef = useRef<() => void>(() => {});
   const raceFinishRef = useRef<(state: GtaRaceState) => void>(() => {});
+  const deliveryRef = useRef<GtaDeliveryState>(createGtaDeliveryState());
+  const deliveryTimeRef = useRef<HTMLSpanElement | null>(null);
+  const deliveryDistanceRef = useRef<HTMLSpanElement | null>(null);
+  const deliveryStopRef = useRef<(state: GtaDeliveryState) => void>(() => {});
+  const deliveryFinishRef = useRef<(state: GtaDeliveryState) => void>(() => {});
+  const deliveryFailRef = useRef<(state: GtaDeliveryState) => void>(() => {});
+  const deliveryToastTimerRef = useRef<number | null>(null);
+  const [deliveryUi, setDeliveryUi] = useState<DeliveryUiState>(() => ({
+    phase: 'idle',
+    stopIndex: 0,
+    remaining: GTA_DELIVERY_TIME_LIMIT_SEC,
+    totalTime: null,
+    bestMs: loadStoredGtaDeliveryBestMs(),
+    isBest: false,
+  }));
+  const [deliveryResultOpen, setDeliveryResultOpen] = useState(false);
+  const [deliveryToast, setDeliveryToast] = useState<string | null>(null);
   const [raceUi, setRaceUi] = useState<RaceUiState>(IDLE_RACE_UI);
   const [raceSubmit, setRaceSubmit] = useState<RaceSubmitState>({
     status: 'idle',
@@ -1087,6 +1133,115 @@ export function GtaFmGame({
   );
   raceFinishRef.current = handleRaceFinished;
 
+  const showDeliveryToast = useCallback((text: string) => {
+    setDeliveryToast(text);
+    if (deliveryToastTimerRef.current !== null) window.clearTimeout(deliveryToastTimerRef.current);
+    deliveryToastTimerRef.current = window.setTimeout(() => {
+      setDeliveryToast(null);
+      deliveryToastTimerRef.current = null;
+    }, 2200);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (deliveryToastTimerRef.current !== null) window.clearTimeout(deliveryToastTimerRef.current);
+    };
+  }, []);
+
+  const handleStartDelivery = useCallback(() => {
+    deliveryRef.current = startGtaDelivery();
+    setDeliveryUi({
+      phase: 'active',
+      stopIndex: 0,
+      remaining: GTA_DELIVERY_TIME_LIMIT_SEC,
+      totalTime: null,
+      bestMs: loadStoredGtaDeliveryBestMs(),
+      isBest: false,
+    });
+    setDeliveryResultOpen(false);
+    const nextProgress: GtaProgress = {
+      ...progressRef.current,
+      activeMissionId: GTA_DELIVERY_MISSION_ID,
+    };
+    progressRef.current = nextProgress;
+    setProgress(nextProgress);
+    saveStoredGtaProgress(nextProgress);
+    showDeliveryToast(
+      `Kurierfahrt gestartet · ${GTA_DELIVERY_STOPS.length} Stopps · ${GTA_DELIVERY_TIME_LIMIT_SEC} s`,
+    );
+    audioRef.current?.unlock();
+    audioRef.current?.playMissionAccept();
+  }, [showDeliveryToast]);
+
+  const handleDeliveryStop = useCallback(
+    (state: GtaDeliveryState) => {
+      const stop = GTA_DELIVERY_STOPS[state.stopIndex - 1];
+      setDeliveryUi((prev) => ({ ...prev, stopIndex: state.stopIndex, remaining: state.remaining }));
+      if (stop) showDeliveryToast(`Stopp geliefert: ${stop.name}`);
+      audioRef.current?.playDeliveryStop();
+    },
+    [showDeliveryToast],
+  );
+  deliveryStopRef.current = handleDeliveryStop;
+
+  const handleDeliveryFinished = useCallback((state: GtaDeliveryState) => {
+    const totalTime = state.totalTime ?? state.elapsed;
+    const totalMs = Math.max(0, Math.round(totalTime * 1000));
+    const previousBest = loadStoredGtaDeliveryBestMs();
+    const isBest = previousBest === null || totalMs < previousBest;
+    if (isBest) saveStoredGtaDeliveryBestMs(totalMs);
+    const bestMs = isBest ? totalMs : previousBest;
+    setDeliveryUi({
+      phase: 'finished',
+      stopIndex: state.stopIndex,
+      remaining: 0,
+      totalTime,
+      bestMs,
+      isBest,
+    });
+    setDeliveryResultOpen(true);
+    const nextProgress: GtaProgress = { ...progressRef.current, activeMissionId: null };
+    progressRef.current = nextProgress;
+    setProgress(nextProgress);
+    saveStoredGtaProgress(nextProgress);
+    audioRef.current?.playDeliveryComplete();
+  }, []);
+  deliveryFinishRef.current = handleDeliveryFinished;
+
+  const handleDeliveryFailed = useCallback((state: GtaDeliveryState) => {
+    setDeliveryUi((prev) => ({
+      ...prev,
+      phase: 'failed',
+      remaining: 0,
+      totalTime: null,
+      stopIndex: state.stopIndex,
+      isBest: false,
+    }));
+    setDeliveryResultOpen(true);
+    const nextProgress: GtaProgress = { ...progressRef.current, activeMissionId: null };
+    progressRef.current = nextProgress;
+    setProgress(nextProgress);
+    saveStoredGtaProgress(nextProgress);
+    audioRef.current?.playDeliveryFailed();
+  }, []);
+  deliveryFailRef.current = handleDeliveryFailed;
+
+  const handleCloseDeliveryResult = useCallback(() => {
+    setDeliveryResultOpen(false);
+    const phase = deliveryRef.current.phase;
+    if (phase === 'finished' || phase === 'failed') {
+      deliveryRef.current = createGtaDeliveryState();
+      setDeliveryUi({
+        phase: 'idle',
+        stopIndex: 0,
+        remaining: GTA_DELIVERY_TIME_LIMIT_SEC,
+        totalTime: null,
+        bestMs: loadStoredGtaDeliveryBestMs(),
+        isBest: false,
+      });
+    }
+  }, []);
+
   useEffect(() => {
     if (accessState !== 'granted') return;
     void refreshLeaderboard();
@@ -1212,18 +1367,31 @@ export function GtaFmGame({
     progressRef.current = result.progress;
     setProgress(result.progress);
     saveStoredGtaProgress(result.progress);
-    setDialogue({ title: result.title, body: result.body, accentHex: spot.accentHex });
+    let body = result.body;
+    let startedDelivery = false;
+    if (spot.kind === 'mission') {
+      if (deliveryRef.current.phase !== 'active') {
+        handleStartDelivery();
+        startedDelivery = true;
+        body = `Kurierfahrt gestartet! Bringe die Pakete zu ${GTA_DELIVERY_STOPS.map((s) => s.name).join(' → ')}. Zeitlimit: ${GTA_DELIVERY_TIME_LIMIT_SEC} Sekunden. Tipp: Mit einem Fahrzeug bist du schneller als zu Fuß.`;
+      } else {
+        const stopNow = getGtaDeliveryStop(deliveryRef.current);
+        body = `Die Kurierfahrt läuft bereits. Nächster Stopp: ${stopNow?.name ?? '–'} – noch ${Math.max(0, Math.ceil(deliveryRef.current.remaining))} Sekunden.`;
+      }
+    }
+    setDialogue({ title: result.title, body, accentHex: spot.accentHex });
     const audio = audioRef.current;
     audio?.playInteract();
     if (result.radioStation) {
       setRadioStationIndex(result.progress.radioStationIndex);
       audio?.playRadioTune(result.radioStation);
     } else if (spot.kind === 'mission') {
-      audio?.playMissionAccept();
+      // handleStartDelivery spielt den Mission-Sound; bei laufender Fahrt reicht der Interaktions-Ton.
+      if (!startedDelivery) audio?.playInteract();
     } else if (result.firstVisit) {
       audio?.playSpotDiscovered();
     }
-  }, [enterVehicle, exitVehicle]);
+  }, [enterVehicle, exitVehicle, handleStartDelivery]);
   interactHandlerRef.current = handleInteract;
 
   const resetTouchState = useCallback(() => {
@@ -2015,6 +2183,61 @@ export function GtaFmGame({
       raceGateMarkers.push({ gateIndex: gate.index, mat, labelMat, label });
     }
 
+    // Kurierfahrt-Zielmarker (v1.7): Lichtsäule, Ringe und Schild am nächsten Lieferstopp.
+    const deliveryMarker = new THREE.Group();
+    const deliveryBeam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.14, 1.6, 9, 20, 1, true),
+      createLightConeMaterial(0xfbbf24, 0.42),
+    );
+    deliveryBeam.position.y = 4.5;
+    deliveryMarker.add(deliveryBeam);
+    const deliveryRingMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, toneMapped: false });
+    const deliveryRing = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.08, 8, 44), deliveryRingMat);
+    deliveryRing.rotation.x = -Math.PI / 2;
+    deliveryRing.position.y = 0.08;
+    deliveryMarker.add(deliveryRing);
+    const deliveryRingOuterMat = new THREE.MeshBasicMaterial({
+      color: 0xf59e0b,
+      transparent: true,
+      opacity: 0.55,
+      toneMapped: false,
+    });
+    const deliveryRingOuter = new THREE.Mesh(
+      new THREE.TorusGeometry(2.8, 0.04, 6, 44),
+      deliveryRingOuterMat,
+    );
+    deliveryRingOuter.rotation.x = -Math.PI / 2;
+    deliveryRingOuter.position.y = 0.07;
+    deliveryMarker.add(deliveryRingOuter);
+    let deliveryLabelTex: THREE.Texture | null = null;
+    let deliveryLabelId = '';
+    const deliveryLabelMat = new THREE.SpriteMaterial({
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const deliveryLabel = new THREE.Sprite(deliveryLabelMat);
+    deliveryLabel.position.y = 6.6;
+    deliveryLabel.scale.set(4.2, 1.18, 1);
+    deliveryMarker.add(deliveryLabel);
+    const ensureDeliveryLabel = (stop: GtaDeliveryStop, index: number) => {
+      if (deliveryLabelId === stop.id) return;
+      deliveryLabelId = stop.id;
+      const nextTex = createLabelTexture(
+        stop.name,
+        `Kurierfahrt · Stopp ${index + 1}/${GTA_DELIVERY_STOPS.length}`,
+        stop.accentHex,
+      );
+      textures.push(nextTex);
+      const oldTex = deliveryLabelTex;
+      deliveryLabelTex = nextTex;
+      deliveryLabelMat.map = nextTex;
+      deliveryLabelMat.needsUpdate = true;
+      oldTex?.dispose();
+    };
+    deliveryMarker.visible = false;
+    scene.add(deliveryMarker);
+
     // Barrieren: Reifenwälle, Beton-Inseln, Leitplanken (Kollider liegen in GTA_COLLIDERS)
     const tireWallTex = track(createTireWallTexture());
     tireWallTex.repeat.set(5, 1);
@@ -2718,6 +2941,20 @@ export function GtaFmGame({
       setGoFlash(false);
     };
 
+    // ---------------- NPC-Verkehr auf dem Südring (v1.7) ----------------
+    const trafficCount = profile.tier === 'low' ? 4 : profile.tier === 'normal' ? 6 : 8;
+    const trafficCars: GtaTrafficCar[] = createGtaTrafficCars(trafficCount);
+    const trafficVisuals = new Map<string, THREE.Group>();
+    for (const car of trafficCars) {
+      const visual = new THREE.Group();
+      visual.position.set(car.x, 0.04, car.z);
+      visual.rotation.y = car.yaw;
+      const fallback = buildCar(car.colorHex, shadows, profile.lightCones ? carGlowMat : undefined);
+      visual.add(fallback);
+      scene.add(visual);
+      trafficVisuals.set(car.id, visual);
+    }
+
     // ---------------- CC0-Modelle (Kenney GLB + Fahrzeuge) nachladen und einsetzen ----------------
     void modelLibrary.loadAll().then(() => {
       if (disposed) return;
@@ -2735,6 +2972,15 @@ export function GtaFmGame({
         const visual = carVisuals.get(prop.id);
         if (!visual) continue;
         const carModel = modelLibrary.createCarFor(prop.id, shadows, prop.colorHex);
+        if (!carModel) continue;
+        for (const child of [...visual.children]) visual.remove(child);
+        visual.add(carModel.group);
+      }
+
+      for (const car of trafficCars) {
+        const visual = trafficVisuals.get(car.id);
+        if (!visual) continue;
+        const carModel = modelLibrary.createCarFor(car.modelKey, shadows, car.colorHex);
         if (!carModel) continue;
         for (const child of [...visual.children]) visual.remove(child);
         visual.add(carModel.group);
@@ -3172,6 +3418,31 @@ export function GtaFmGame({
         mctx.fill();
       }
 
+      // NPC-Verkehr
+      for (const car of trafficCars) {
+        const [tcx, tcy] = toMap(car.x, car.z);
+        mctx.fillStyle = hexToCss(car.colorHex);
+        mctx.fillRect(tcx - 1.6, tcy - 1.6, 3.2, 3.2);
+      }
+
+      // Nächster Kurierfahrt-Stopp (pulsierende Raute)
+      const deliveryStopNow = getGtaDeliveryStop(deliveryRef.current);
+      if (deliveryStopNow) {
+        const [dsx, dsy] = toMap(deliveryStopNow.x, deliveryStopNow.z);
+        const diamond = 5.5 + Math.sin(time * 5) * 1.3;
+        mctx.beginPath();
+        mctx.moveTo(dsx, dsy - diamond);
+        mctx.lineTo(dsx + diamond, dsy);
+        mctx.lineTo(dsx, dsy + diamond);
+        mctx.lineTo(dsx - diamond, dsy);
+        mctx.closePath();
+        mctx.fillStyle = hexToCss(deliveryStopNow.accentHex);
+        mctx.fill();
+        mctx.strokeStyle = '#ffffff';
+        mctx.lineWidth = 1.2;
+        mctx.stroke();
+      }
+
       // Spielerfahrzeug
       const [tvx, tvy] = toMap(vehicleRef.current.x, vehicleRef.current.z);
       mctx.fillStyle = hexToCss(activeVehicleSpec.accentHex);
@@ -3225,6 +3496,19 @@ export function GtaFmGame({
       const touchDrive = inputBlocked
         ? { throttle: 0, brake: 0, steer: 0 }
         : mapJoystickToDrive(touchMoveRef.current);
+      // NPC-Verkehr bewegen (bremst vor Kurven, anderen Autos und dem Spieler).
+      const trafficObstacle = drivingNow
+        ? { x: vehicleRef.current.x, z: vehicleRef.current.z, radius: 1.3 }
+        : { x: stateRef.current.x, z: stateRef.current.z, radius: 0.5 };
+      const trafficNext = stepGtaTraffic(trafficCars, dt, [trafficObstacle]);
+      for (let i = 0; i < trafficCars.length; i++) trafficCars[i] = trafficNext[i];
+      for (const car of trafficCars) {
+        const visual = trafficVisuals.get(car.id);
+        if (!visual) continue;
+        visual.position.set(car.x, 0.04, car.z);
+        visual.rotation.y = car.yaw;
+      }
+
       let vehicleAccel = 0;
       if (drivingNow) {
         const raceLocked = raceStateRef.current.phase === 'countdown';
@@ -3246,12 +3530,17 @@ export function GtaFmGame({
           vehicleRef.current = { ...vehicleRef.current, vx: 0, vz: 0, yawRate: 0, steer: 0 };
         }
         const previousForward = vehicleRef.current.speedForward;
+        // Verkehrsautos sind für das Spielerfahrzeug feste Kollider (Auffahrschutz).
+        const drivingWorld = {
+          ...GTA_PHYSICS_WORLD,
+          colliders: [...GTA_PHYSICS_WORLD.colliders, ...getGtaTrafficColliders(trafficCars)],
+        };
         const steppedVehicle = stepVehicle(
           vehicleRef.current,
           vehicleInput,
           dt,
           activeVehicleSpec.config,
-          GTA_PHYSICS_WORLD,
+          drivingWorld,
         );
         vehicleAccel = (steppedVehicle.speedForward - previousForward) / Math.max(dt, 1e-3);
         vehicleRef.current = steppedVehicle;
@@ -3338,6 +3627,55 @@ export function GtaFmGame({
       const vehicle = vehicleRef.current;
       const focusX = drivingNow ? vehicle.x : next.x;
       const focusZ = drivingNow ? vehicle.z : next.z;
+
+      // Kurierfahrt: Timer, Stopps in Reihenfolge, Ziel oder Zeit abgelaufen.
+      if (deliveryRef.current.phase === 'active') {
+        const deliveryStep = stepGtaDelivery(deliveryRef.current, { x: focusX, z: focusZ }, dt);
+        deliveryRef.current = deliveryStep.state;
+        if (deliveryStep.events.stopReached) deliveryStopRef.current(deliveryStep.state);
+        if (deliveryStep.events.finished) deliveryFinishRef.current(deliveryStep.state);
+        if (deliveryStep.events.failed) deliveryFailRef.current(deliveryStep.state);
+      }
+      if (deliveryTimeRef.current) {
+        const deliveryNow = deliveryRef.current;
+        deliveryTimeRef.current.textContent = formatGtaLapTime(
+          deliveryNow.phase === 'active'
+            ? deliveryNow.remaining
+            : deliveryNow.phase === 'finished'
+              ? deliveryNow.totalTime
+              : null,
+        );
+      }
+      if (deliveryDistanceRef.current) {
+        const stopNow = getGtaDeliveryStop(deliveryRef.current);
+        deliveryDistanceRef.current.textContent = stopNow
+          ? `${Math.round(Math.hypot(stopNow.x - focusX, stopNow.z - focusZ))} m`
+          : '--';
+      }
+      // Kurierfahrt-Zielmarker: Lichtsäule pulsiert am aktiven Stopp.
+      {
+        const stopNow = getGtaDeliveryStop(deliveryRef.current);
+        deliveryMarker.visible = stopNow !== null;
+        if (stopNow) {
+          const stopIdx = Math.max(
+            0,
+            GTA_DELIVERY_STOPS.findIndex((stop) => stop.id === stopNow.id),
+          );
+          ensureDeliveryLabel(stopNow, stopIdx);
+          deliveryMarker.position.set(stopNow.x, 0.02, stopNow.z);
+          const beamMat = deliveryBeam.material as THREE.ShaderMaterial;
+          beamMat.uniforms.uColor.value.setHex(stopNow.accentHex);
+          beamMat.uniforms.uStrength.value = 0.36 + Math.sin(elapsed * 4) * 0.1;
+          deliveryRingMat.color.setHex(stopNow.accentHex);
+          deliveryRingOuterMat.color.setHex(stopNow.accentHex);
+          deliveryRing.rotation.z = elapsed * 0.5;
+          deliveryRingOuter.rotation.z = -elapsed * 0.35;
+          const markerPulse = 1 + Math.sin(elapsed * 5) * 0.05;
+          deliveryRing.scale.set(markerPulse, markerPulse, 1);
+          deliveryLabelMat.opacity = 0.85 + Math.sin(elapsed * 5) * 0.15;
+          deliveryLabel.position.y = 6.6 + Math.sin(elapsed * 2) * 0.12;
+        }
+      }
 
       // Spieler-Mesh (zu Fuß) inkl. Lauf-Animation & Kontaktschatten
       player.group.visible = !drivingNow;
@@ -3698,6 +4036,7 @@ export function GtaFmGame({
           ? nearbySpot.prompt
           : 'Interagieren';
   const touchInteractionEnabled = Boolean(dialogue || driving || nearVehicle || nearbySpot);
+  const raceHudVisible = raceUi.phase === 'countdown' || raceUi.phase === 'racing';
 
   if (accessState !== 'granted') {
     return (
@@ -3774,8 +4113,9 @@ export function GtaFmGame({
       <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3 sm:p-5">
         {/* Top row */}
         <div className="flex items-start justify-between gap-3">
-          {/* Location / objective card */}
-          <div className="pointer-events-auto w-[250px] sm:w-[280px] overflow-hidden rounded-2xl border border-sky-400/25 bg-gradient-to-b from-[#0c1730]/92 to-[#060b17]/92 shadow-2xl backdrop-blur-md">
+          {/* Location / objective card + Kurierfahrt-HUD */}
+          <div className="flex w-[250px] flex-col gap-2 sm:w-[280px]">
+          <div className="pointer-events-auto overflow-hidden rounded-2xl border border-sky-400/25 bg-gradient-to-b from-[#0c1730]/92 to-[#060b17]/92 shadow-2xl backdrop-blur-md">
             <div className="relative border-b border-sky-400/15 px-4 py-3">
               <div className="absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-fuchsia-500 via-amber-400 to-cyan-400" />
               <div className="flex items-center justify-between gap-2">
@@ -3838,12 +4178,57 @@ export function GtaFmGame({
                   );
                 })}
               </ul>
-              {progress.activeMissionId === 'first-contact' && (
+              {progress.activeMissionId === GTA_DELIVERY_MISSION_ID && deliveryUi.phase !== 'active' && (
                 <p className="mt-2.5 rounded-lg border border-amber-400/40 bg-amber-950/40 px-2.5 py-2 text-[11px] font-bold leading-snug text-amber-200">
-                  Story aktiv: Paket zur Hafen-Promenade bringen (Etappe 2)
+                  Kurierfahrt unterbrochen – am Kontakt-HQ neu starten.
                 </p>
               )}
             </div>
+          </div>
+          {deliveryUi.phase === 'active' && (
+            <div
+              data-testid="gta-fm-delivery-hud"
+              className="pointer-events-auto overflow-hidden rounded-2xl border border-amber-300/45 bg-gradient-to-b from-[#1a1408]/94 to-[#0b1524]/94 shadow-2xl backdrop-blur-md"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-amber-400/20 px-3 py-2">
+                <span className="flex items-center gap-1.5 font-mono text-[10px] font-black uppercase tracking-[0.12em] text-amber-300">
+                  <Package className="h-3.5 w-3.5" /> Kurierfahrt
+                </span>
+                <span className="font-mono text-[10px] font-bold text-slate-300">
+                  Stopp {Math.min(deliveryUi.stopIndex + 1, GTA_DELIVERY_STOPS.length)}/
+                  {GTA_DELIVERY_STOPS.length}
+                </span>
+              </div>
+              <div className="px-3 py-2">
+                <p className="text-[11px] font-extrabold text-white">
+                  Nächster Stopp: {getGtaDeliveryStop(deliveryUi)?.name ?? '–'}
+                </p>
+                <div className="mt-1.5 flex items-center justify-between gap-2 font-mono text-[10px]">
+                  <span className="flex items-center gap-1 text-slate-300">
+                    <Timer className="h-3 w-3 text-amber-300" />
+                    <span
+                      ref={deliveryTimeRef}
+                      data-testid="gta-fm-delivery-time"
+                      className="text-sm font-black text-white"
+                    >
+                      {formatGtaLapTime(deliveryUi.remaining)}
+                    </span>
+                  </span>
+                  <span
+                    ref={deliveryDistanceRef}
+                    data-testid="gta-fm-delivery-distance"
+                    className="font-bold text-cyan-200"
+                  >
+                    --
+                  </span>
+                </div>
+                <div className="mt-1 flex items-center justify-between text-[9px] font-bold text-slate-400">
+                  <span>Mit Auto schneller als zu Fuß</span>
+                  <span>Best {formatGtaDeliveryTime(deliveryUi.bestMs)}</span>
+                </div>
+              </div>
+            </div>
+          )}
           </div>
 
           {/* Right stack: exit, graphics, sound, radio */}
@@ -4263,6 +4648,39 @@ export function GtaFmGame({
             </div>
           </div>
 
+          {deliveryUi.phase === 'active' && (
+            <div
+              data-testid="gta-fm-delivery-hud-compact"
+              className={`pointer-events-none absolute left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-xl border border-amber-300/45 bg-[#060b17]/90 px-3 py-1.5 shadow-2xl backdrop-blur-md ${
+                raceHudVisible ? 'top-28' : 'top-14'
+              }`}
+            >
+              <Package className="h-3.5 w-3.5 text-amber-300" />
+              <span className="text-[10px] font-extrabold text-amber-100">
+                Stopp {Math.min(deliveryUi.stopIndex + 1, GTA_DELIVERY_STOPS.length)}/{GTA_DELIVERY_STOPS.length}
+              </span>
+              <span className="text-[10px] font-bold text-white">
+                {getGtaDeliveryStop(deliveryUi)?.name ?? '–'}
+              </span>
+              <span className="text-slate-500">·</span>
+              <Timer className="h-3 w-3 text-cyan-300" />
+              <span
+                ref={deliveryTimeRef}
+                data-testid="gta-fm-delivery-time"
+                className="font-mono text-[11px] font-black text-white"
+              >
+                {formatGtaLapTime(deliveryUi.remaining)}
+              </span>
+              <span
+                ref={deliveryDistanceRef}
+                data-testid="gta-fm-delivery-distance"
+                className="font-mono text-[10px] font-bold text-cyan-200"
+              >
+                --
+              </span>
+            </div>
+          )}
+
           {!dialogue && driving && (
             <div
               data-testid="gta-fm-speed-hud"
@@ -4441,6 +4859,17 @@ export function GtaFmGame({
         </div>
       )}
 
+      {deliveryToast && (
+        <div
+          data-testid="gta-fm-delivery-toast"
+          className={`pointer-events-none absolute left-1/2 z-30 -translate-x-1/2 whitespace-nowrap rounded-xl border border-amber-300/50 bg-[#060b17]/94 px-3.5 py-2 text-[11px] font-extrabold text-amber-100 shadow-2xl backdrop-blur-md ${
+            compactHud ? 'top-1/3' : 'top-24'
+          }`}
+        >
+          {deliveryToast}
+        </div>
+      )}
+
       {(raceUi.phase === 'countdown' || raceUi.phase === 'racing') && (
         <div
           data-testid="gta-fm-race-hud"
@@ -4605,6 +5034,91 @@ export function GtaFmGame({
                 className="flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-sky-400/30 bg-[#122033] px-3 py-2 text-xs font-extrabold text-slate-100 hover:bg-[#1a2c46]"
               >
                 <Trophy className="h-4 w-4 text-amber-300" /> Bestenliste
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {deliveryResultOpen && (deliveryUi.phase === 'finished' || deliveryUi.phase === 'failed') && (
+        <div
+          data-testid="gta-fm-delivery-result"
+          className="pointer-events-auto absolute inset-0 z-40 flex items-center justify-center bg-[#030610]/70 p-3 backdrop-blur-sm"
+        >
+          <div className="max-h-[92dvh] w-full max-w-sm overflow-y-auto rounded-2xl border border-amber-300/45 bg-[#081221]/96 p-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="font-mono text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">
+                  Kontakt-HQ · Kurierfahrt
+                </p>
+                <h2 className="font-display text-xl font-extrabold text-white">
+                  {deliveryUi.phase === 'finished' ? 'Lieferung abgeschlossen!' : 'Zeit abgelaufen'}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={handleCloseDeliveryResult}
+                data-testid="gta-fm-delivery-result-close"
+                aria-label="Ergebnis schließen"
+                className="rounded-lg border border-slate-700 bg-[#122033] p-1.5 text-slate-300 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            {deliveryUi.phase === 'finished' ? (
+              <>
+                <div className="mt-3 grid grid-cols-2 gap-2">
+                  <div className="rounded-xl border border-sky-400/20 bg-[#0b1524] p-2.5">
+                    <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                      Lieferzeit
+                    </p>
+                    <p
+                      data-testid="gta-fm-delivery-result-total"
+                      className="font-mono text-2xl font-black text-white"
+                    >
+                      {formatGtaLapTime(deliveryUi.totalTime)}
+                    </p>
+                  </div>
+                  <div className="rounded-xl border border-sky-400/20 bg-[#0b1524] p-2.5">
+                    <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">
+                      Bestzeit
+                    </p>
+                    <p className="font-mono text-2xl font-black text-cyan-200">
+                      {formatGtaDeliveryTime(deliveryUi.bestMs)}
+                    </p>
+                  </div>
+                </div>
+                <p className="mt-2 text-[11px] font-semibold text-slate-300">
+                  {GTA_DELIVERY_STOPS.length} Stopps · {GTA_DELIVERY_TIME_LIMIT_SEC} s Zeitlimit ·{' '}
+                  {deliveryUi.isBest ? 'Neue Bestzeit!' : 'Bestzeit bleibt stehen.'}
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="mt-3 text-sm font-semibold text-slate-200">
+                  Die {GTA_DELIVERY_TIME_LIMIT_SEC} Sekunden sind um. {deliveryUi.stopIndex} von{' '}
+                  {GTA_DELIVERY_STOPS.length} Stopps waren geliefert.
+                </p>
+                <p className="mt-2 text-[11px] font-semibold text-slate-400">
+                  Tipp: Nimm ein Auto – BMR 336i, Volt E oder MX 450 stehen am Autohändler.
+                </p>
+              </>
+            )}
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleStartDelivery}
+                data-testid="gta-fm-delivery-again-btn"
+                className="flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-amber-300/50 bg-amber-400/20 px-3 py-2 text-xs font-extrabold text-amber-100 hover:bg-amber-400/30"
+              >
+                <Package className="h-4 w-4" /> Nochmal liefern
+              </button>
+              <button
+                type="button"
+                onClick={handleCloseDeliveryResult}
+                className="flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-sky-400/30 bg-[#122033] px-3 py-2 text-xs font-extrabold text-slate-100 hover:bg-[#1a2c46]"
+              >
+                Schließen
               </button>
             </div>
           </div>
@@ -4800,9 +5314,11 @@ export function GtaFmGame({
                     );
                   })}
                 </ul>
-                {progress.activeMissionId === 'first-contact' && (
+                {progress.activeMissionId === GTA_DELIVERY_MISSION_ID && (
                   <p className="mt-2 rounded-lg border border-amber-400/40 bg-amber-950/40 px-2 py-1.5 text-[10px] font-bold leading-snug text-amber-200">
-                    Story aktiv: Paket zur Hafen-Promenade bringen
+                    {deliveryUi.phase === 'active'
+                      ? `Kurierfahrt läuft · Stopp ${Math.min(deliveryUi.stopIndex + 1, GTA_DELIVERY_STOPS.length)}/${GTA_DELIVERY_STOPS.length} · ${getGtaDeliveryStop(deliveryUi)?.name ?? '–'}`
+                      : 'Kurierfahrt unterbrochen – am Kontakt-HQ neu starten.'}
                   </p>
                 )}
               </div>

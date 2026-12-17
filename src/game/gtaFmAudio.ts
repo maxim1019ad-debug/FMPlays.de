@@ -731,6 +731,32 @@ export class GtaFmAudio {
     });
   }
 
+  /** Kurzes Doppel-Blip, wenn ein Paket an der Kurierfahrt-Haltestelle abgegeben wurde. */
+  playDeliveryStop(): void {
+    if (this.muted) return;
+    this.tone(783.99, 987.77, 0.11, 'triangle', 0.13);
+    window.setTimeout(() => this.tone(987.77, 1174.66, 0.14, 'sine', 0.11), 90);
+  }
+
+  /** Fanfare nach der letzten Lieferung der Kurierfahrt. */
+  playDeliveryComplete(): void {
+    if (this.muted) return;
+    const notes = [659.25, 783.99, 987.77, 1318.51];
+    notes.forEach((note, index) => {
+      window.setTimeout(() => {
+        this.tone(note, note * 1.01, 0.22, 'triangle', 0.14);
+        this.tone(note * 2, note * 2, 0.15, 'sine', 0.05);
+      }, index * 120);
+    });
+  }
+
+  /** Tiefer Fehlton, wenn das Zeitlimit der Kurierfahrt abgelaufen ist. */
+  playDeliveryFailed(): void {
+    if (this.muted) return;
+    this.tone(330, 196, 0.28, 'sawtooth', 0.1);
+    window.setTimeout(() => this.tone(196, 130.81, 0.34, 'triangle', 0.12), 220);
+  }
+
   private tone(
     startFreq: number,
     endFreq: number,

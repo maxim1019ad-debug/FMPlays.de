@@ -184,7 +184,7 @@ export interface GtaInputState {
   cameraYaw: number;
 }
 
-export const GTA_FM_VERSION = 'v1.6';
+export const GTA_FM_VERSION = 'v1.7';
 export const GTA_FM_PROGRESS_KEY = 'fmplays_gta_fm_v14_progress';
 export const GTA_VEHICLE_STORAGE_KEY = 'fmplays_gta_fm_vehicle_v15';
 export const GTA_BEST_LAP_STORAGE_KEY = 'fmplays_gta_fm_best_lap_v15';
@@ -620,11 +620,11 @@ export const GTA_SPOTS: GtaSpot[] = [
     id: 'mission-board',
     kind: 'mission',
     name: 'Kontakt-HQ',
-    prompt: 'Mission annehmen',
-    description: 'Erster Story-Kontakt für GTA FM.',
-    dialogueTitle: 'Kontakt-HQ · Erste Mission',
+    prompt: 'Kurierfahrt annehmen',
+    description: 'Kurierfahrt: 3 Pakete durch Neon Bay liefern – mit Zeitlimit und Bestzeit.',
+    dialogueTitle: 'Kontakt-HQ · Kurierfahrt',
     dialogueBody:
-      'Ein anonymer Kontakt schickt eine Nachricht: „Liefere das Paket zur Hafen-Promenade.“ Die Story-Missionen werden ab Etappe 2 spielbar.',
+      'Ein anonymer Kontakt schickt eine Nachricht: „Drei Pakete, drei Stopps: Hafen-Promenade, East Mall und Speedway-Einfahrt. Du hast 150 Sekunden – der Timer läuft, sobald du zusagst. Ein Auto ist schneller als deine Füße.“',
     accentHex: 0xfacc15,
     x: -14,
     z: -8.8,
@@ -1230,6 +1230,157 @@ export function addLocalGtaLeaderboardEntry(
   ]);
   saveLocalGtaLeaderboard(next);
   return next;
+}
+
+// ---------------------------------------------------------------------------
+// Kurierfahrt (Liefermission, v1.7)
+// ---------------------------------------------------------------------------
+
+export const GTA_DELIVERY_MISSION_ID = 'first-contact';
+export const GTA_DELIVERY_TIME_LIMIT_SEC = 150;
+export const GTA_DELIVERY_STORAGE_KEY = 'fmplays_gta_fm_delivery_v17';
+
+export interface GtaDeliveryStop {
+  id: string;
+  name: string;
+  x: number;
+  z: number;
+  radius: number;
+  accentHex: number;
+}
+
+/** Drei Lieferstopps auf freien Fahrbahnen/Zufahrten: Hafen → East Mall → Speedway. */
+export const GTA_DELIVERY_STOPS: readonly GtaDeliveryStop[] = [
+  { id: 'harbor', name: 'Hafen-Promenade', x: 0, z: -28, radius: 7, accentHex: 0x38bdf8 },
+  { id: 'east-mall', name: 'East Mall', x: 80, z: 100, radius: 7, accentHex: 0xf472b6 },
+  { id: 'speedway', name: 'Speedway-Einfahrt', x: 64, z: 136, radius: 7, accentHex: 0xfacc15 },
+];
+
+export type GtaDeliveryPhase = 'idle' | 'active' | 'finished' | 'failed';
+
+export interface GtaDeliveryState {
+  phase: GtaDeliveryPhase;
+  /** Verbleibende Sekunden im Zeitlimit. */
+  remaining: number;
+  /** Verstrichene Sekunden seit dem Start. */
+  elapsed: number;
+  /** Index des nächsten Stopps in GTA_DELIVERY_STOPS. */
+  stopIndex: number;
+  totalTime: number | null;
+}
+
+export interface GtaDeliveryStepEvents {
+  stopReached: boolean;
+  finished: boolean;
+  failed: boolean;
+  stopIndex: number;
+}
+
+export function createGtaDeliveryState(): GtaDeliveryState {
+  return {
+    phase: 'idle',
+    remaining: GTA_DELIVERY_TIME_LIMIT_SEC,
+    elapsed: 0,
+    stopIndex: 0,
+    totalTime: null,
+  };
+}
+
+export function startGtaDelivery(): GtaDeliveryState {
+  return {
+    phase: 'active',
+    remaining: GTA_DELIVERY_TIME_LIMIT_SEC,
+    elapsed: 0,
+    stopIndex: 0,
+    totalTime: null,
+  };
+}
+
+/** Nächster Lieferstopp (null, wenn keine Kurierfahrt aktiv ist). */
+export function getGtaDeliveryStop(
+  state: Pick<GtaDeliveryState, 'phase' | 'stopIndex'>,
+): GtaDeliveryStop | null {
+  if (state.phase !== 'active') return null;
+  return GTA_DELIVERY_STOPS[state.stopIndex] ?? null;
+}
+
+/**
+ * Reine Mission-Logik: Timer läuft, Stopps zählen in Reihenfolge, bei 0 Sekunden
+ * ist die Kurierfahrt fehlgeschlagen. `dt` ist die Frame-Zeit in Sekunden.
+ */
+export function stepGtaDelivery(
+  state: GtaDeliveryState,
+  position: { x: number; z: number },
+  dt: number,
+): { state: GtaDeliveryState; events: GtaDeliveryStepEvents } {
+  const events: GtaDeliveryStepEvents = {
+    stopReached: false,
+    finished: false,
+    failed: false,
+    stopIndex: state.stopIndex,
+  };
+  const safeDt = Number.isFinite(dt) ? Math.max(0, Math.min(dt, 0.1)) : 0;
+  if (state.phase !== 'active' || safeDt === 0) return { state, events };
+
+  const remaining = Math.max(0, state.remaining - safeDt);
+  const elapsed = state.elapsed + safeDt;
+  const stop = GTA_DELIVERY_STOPS[state.stopIndex];
+  if (stop) {
+    const dx = position.x - stop.x;
+    const dz = position.z - stop.z;
+    if (dx * dx + dz * dz <= stop.radius * stop.radius) {
+      events.stopReached = true;
+      const nextIndex = state.stopIndex + 1;
+      events.stopIndex = nextIndex;
+      if (nextIndex >= GTA_DELIVERY_STOPS.length) {
+        events.finished = true;
+        return {
+          state: { phase: 'finished', remaining, elapsed, stopIndex: nextIndex, totalTime: elapsed },
+          events,
+        };
+      }
+      return {
+        state: { ...state, remaining, elapsed, stopIndex: nextIndex },
+        events,
+      };
+    }
+  }
+  if (remaining <= 0) {
+    events.failed = true;
+    return {
+      state: { ...state, phase: 'failed', remaining: 0, elapsed },
+      events,
+    };
+  }
+  return { state: { ...state, remaining, elapsed }, events };
+}
+
+export function formatGtaDeliveryTime(ms: number | null | undefined): string {
+  if (ms === null || ms === undefined || !Number.isFinite(ms) || ms < 0) {
+    return '--:--.--';
+  }
+  return formatGtaLapTime(ms / 1000);
+}
+
+export function loadStoredGtaDeliveryBestMs(): number | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(GTA_DELIVERY_STORAGE_KEY);
+    if (!raw) return null;
+    const value = Number(raw);
+    return Number.isFinite(value) && value > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveStoredGtaDeliveryBestMs(totalMs: number): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(GTA_DELIVERY_STORAGE_KEY, String(Math.round(totalMs)));
+  } catch {
+    // ignore storage quota errors
+  }
 }
 
 export type GtaCameraMode = 'chase' | 'far' | 'hood';

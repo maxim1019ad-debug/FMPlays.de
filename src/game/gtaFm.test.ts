@@ -7,6 +7,8 @@ import {
   GTA_CITY_ROAD_MAX_Z,
   GTA_COLLIDERS,
   GTA_CONNECTORS,
+  GTA_DELIVERY_STOPS,
+  GTA_DELIVERY_TIME_LIMIT_SEC,
   GTA_DRIFT_YARD,
   GTA_PHYSICS_WORLD,
   GTA_RACE_CHECKPOINTS,
@@ -25,12 +27,15 @@ import {
   GTA_VEHICLES,
   collidesAtGta,
   computeGtaCameraPosition,
+  createGtaDeliveryState,
   createGtaRaceState,
   createGtaTrackState,
   createInitialGtaPlayerState,
   createInitialGtaProgress,
   createInitialGtaTestVehicleState,
+  formatGtaDeliveryTime,
   formatGtaLapTime,
+  getGtaDeliveryStop,
   getGtaGraphicsProfile,
   getGtaGroundHeight,
   getGtaRaceCheckpointGate,
@@ -46,7 +51,9 @@ import {
   normalizeGtaVehicleId,
   resolveGtaQualityTier,
   sortGtaLeaderboardEntries,
+  startGtaDelivery,
   startGtaRace,
+  stepGtaDelivery,
   stepGtaPlayer,
   stepGtaRace,
   stepGtaTrackLap,
@@ -539,4 +546,93 @@ test('race leaderboard validates, sorts and normalizes entries', () => {
   assert.equal(fallback.length, 1);
   assert.equal(fallback[0].vehicleId, 'bmr336i');
   assert.ok(fallback[0].username.length <= 24);
+});
+
+test('delivery mission runs timer, counts stops in order and finishes or fails', () => {
+  assert.equal(GTA_DELIVERY_STOPS.length, 3);
+  for (const stop of GTA_DELIVERY_STOPS) {
+    assert.equal(
+      collidesAtGta(stop.x, stop.z, GTA_COLLIDERS, 1.0),
+      false,
+      `stop ${stop.id} must be reachable by car`,
+    );
+    assert.equal(getGtaGroundHeight(stop.x, stop.z), 0.02);
+  }
+  const missionSpot = GTA_SPOTS.find((s) => s.kind === 'mission')!;
+  assert.equal(missionSpot.prompt, 'Kurierfahrt annehmen');
+
+  const idle = createGtaDeliveryState();
+  assert.equal(idle.phase, 'idle');
+  assert.equal(getGtaDeliveryStop(idle), null);
+  const idleStep = stepGtaDelivery(idle, { x: GTA_DELIVERY_STOPS[0].x, z: GTA_DELIVERY_STOPS[0].z }, 0.05);
+  assert.equal(idleStep.state.phase, 'idle');
+  assert.equal(idleStep.events.stopReached, false);
+
+  let state = startGtaDelivery();
+  assert.equal(state.phase, 'active');
+  assert.equal(state.remaining, GTA_DELIVERY_TIME_LIMIT_SEC);
+  assert.equal(getGtaDeliveryStop(state)?.id, GTA_DELIVERY_STOPS[0].id);
+
+  // Am Kontakt-HQ warten: Timer läuft, der erste Stopp zählt noch nicht.
+  const nearHq = { x: missionSpot.x, z: missionSpot.z };
+  for (let i = 0; i < 20; i++) state = stepGtaDelivery(state, nearHq, 0.05).state;
+  assert.equal(state.phase, 'active');
+  assert.equal(state.stopIndex, 0);
+  assert.ok(Math.abs(state.remaining - (GTA_DELIVERY_TIME_LIMIT_SEC - 1)) < 1e-6);
+  assert.ok(state.elapsed > 0.99 && state.elapsed < 1.01);
+
+  // Falscher Stopp (Hafen ausgelassen, direkt zur East Mall) zählt nicht.
+  const wrongStop = stepGtaDelivery(state, { x: GTA_DELIVERY_STOPS[1].x, z: GTA_DELIVERY_STOPS[1].z }, 0.05);
+  assert.equal(wrongStop.events.stopReached, false);
+  state = wrongStop.state;
+
+  const reach = (index: number) => {
+    const stop = GTA_DELIVERY_STOPS[index];
+    for (let i = 0; i < 10; i++) {
+      const res = stepGtaDelivery(state, { x: stop.x, z: stop.z }, 0.05);
+      state = res.state;
+      if (res.events.stopReached) {
+        // Derselbe Radius zählt nicht doppelt.
+        const again = stepGtaDelivery(state, { x: stop.x, z: stop.z }, 0.05);
+        assert.equal(again.events.stopReached, false, `stop ${stop.id} must only count once`);
+        state = again.state;
+        return res.events;
+      }
+    }
+    return null;
+  };
+  const first = reach(0);
+  assert.ok(first && first.stopReached && !first.finished);
+  assert.equal(state.stopIndex, 1);
+  assert.equal(getGtaDeliveryStop(state)?.id, GTA_DELIVERY_STOPS[1].id);
+  const second = reach(1);
+  assert.ok(second && second.stopReached && !second.finished);
+  assert.equal(state.stopIndex, 2);
+  const third = reach(2);
+  assert.ok(third && third.stopReached && third.finished);
+  assert.equal(state.phase, 'finished');
+  assert.equal(state.stopIndex, GTA_DELIVERY_STOPS.length);
+  assert.ok(state.totalTime !== null && state.totalTime > 0);
+  assert.equal(getGtaDeliveryStop(state), null);
+
+  const afterFinish = stepGtaDelivery(state, { x: GTA_DELIVERY_STOPS[2].x, z: GTA_DELIVERY_STOPS[2].z }, 0.05);
+  assert.equal(afterFinish.state.phase, 'finished');
+  assert.equal(afterFinish.events.stopReached, false);
+
+  // Zeit abgelaufen → failed.
+  let failed = startGtaDelivery();
+  let failedEvent = false;
+  for (let i = 0; i < 40 * 60 && !failedEvent; i++) {
+    const res = stepGtaDelivery(failed, nearHq, 0.1);
+    failed = res.state;
+    failedEvent = res.events.failed;
+  }
+  assert.equal(failedEvent, true);
+  assert.equal(failed.phase, 'failed');
+  assert.equal(failed.remaining, 0);
+  assert.equal(failed.totalTime, null);
+  assert.equal(getGtaDeliveryStop(failed), null);
+
+  assert.equal(formatGtaDeliveryTime(65230), '01:05.23');
+  assert.equal(formatGtaDeliveryTime(null), '--:--.--');
 });
