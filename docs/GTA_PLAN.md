@@ -2,6 +2,14 @@
 
 Ziel: GTA FM soll wie ein kleines Open-World-Spiel wirken, ohne dass Grafik oder Sounds von Hand „gemalt“ werden müssen. Alles basiert auf Daten, prozeduraler Erzeugung, CC0-Assets und WebAudio.
 
+## Stand v1.5 (umgesetzt)
+- **Stadt + Süd-Zone**: Straßenraster x = [−80, 0, 80], z = [0, 80, 132]; Süd-Zone (z 142..196) mit Industriehalle/Depot, Drift-Gelände (x −70..−10, z 148..190, Reifenwälle, Beton-Inseln) und Neon Bay Speedway (Ring 104 × 40 m, Infield-Kollider, Leitplanken, Flutlichter, Gantry).
+- **Fahrzeuge**: BMR 336i (BMW-E36-Klasse, RWD, driftfreudig, `cars/bmr-336i.glb`) und Volt E (Tesla-Stil, AWD, sofortiges Drehmoment, Rekuperation, CC0 `cars/white-electric-car.glb`). Auswahl im Panel/Mobile-Menü, gespeichert in `fmplays_gta_fm_vehicle_v15`.
+- **Physik/Kamera**: eigene Configs in `gtaFmPhysics.ts`; Kamera-Modi `chase`/`far`/`hood` (Taste C) über `getDriveCameraRig`.
+- **Speedway**: 4 Tore in Reihenfolge (Start/Ziel → K1 → K2 → K3), Rundenzeit + Bestzeit (`fmplays_gta_fm_best_lap_v15`).
+- **Sound**: WebAudio-Profile `inline6` (Sechszylinder, Pops/Fehlzündungen) und `electric` (Surren, Rekuperation), Reifenquietschen, Bremsen, Crash, Stadt-Atmosphäre, Mute/Volume.
+- **Grafik**: Low/Normal/High bleibt; neue prozedurale Texturen für Startlinie, Streifen, Reifenwälle, Container, Drift-Pad.
+
 ## 1. Stadt data-driven
 - Stadt als Datenmodell statt fester Geometrie: `districts` (z. B. Downtown, Hafen, Hügel), `roadNodes`, `roadEdges` mit Spuren, Tempolimit, Gehwegen und Zonen.
 - Gebäude als Prefab-Kits: wenige Grundformen (Turm, Block, Halle, Tankstelle, Lagerhaus) werden mit Parametern (Höhe, Breite, Farbe, Dachtyp, Schild) instanziert.
@@ -47,8 +55,8 @@ Ziel: GTA FM soll wie ein kleines Open-World-Spiel wirken, ohne dass Grafik oder
 - Ziel: 30 fps auf Mid-Range-Handys im Low/Medium-Profil, 60 fps auf Desktop.
 
 ## 8. Reihenfolge (Roadmap)
-1. Road-Graph + District-Datenmodell, Stadt daraus generieren, Kollisionen/Spawns ableiten.
-2. Prozedurale Texturen/Neon + WebAudio-Motor/Reifen/Crash + Radio-Synth.
-3. NPC-Verkehr + 3–5 Missionstypen + Heat/Polizei-Grundlage.
+1. ~~Road-Graph + District-Datenmodell, Stadt daraus generieren, Kollisionen/Spawns ableiten.~~ (v1.5: Stadt + Süd-Zone)
+2. ~~Prozedurale Texturen/Neon + WebAudio-Motor/Reifen/Crash + Radio-Synth.~~ (v1.5)
+3. Motorräder/Motocross + NPC-Verkehr + 3–5 Missionstypen (Checkpoint-Rennen, Lieferung) + Heat/Polizei-Grundlage.
 4. GTA-Ghost-Multiplayer + Checkpoint-Rennen mit Lobby-Liste/Schnellbeitritt/Auto-Rejoin.
 5. Asset-Pass mit CC0-GLB-Kits, LOD/Chunks, Handy-Feinschliff, Neon-Bestenlisten.

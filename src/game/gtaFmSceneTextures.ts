@@ -672,3 +672,159 @@ export function createPierTexture(): THREE.CanvasTexture {
   });
   return canvasTexture(canvas, { repeat: true });
 }
+
+/** Schachbrettmuster für Start/Ziel-Linien. */
+export function createCheckeredTexture(): THREE.CanvasTexture {
+  const canvas = makeCanvas(256, 64, (ctx, w, h) => {
+    const cols = 16;
+    const rows = 4;
+    const cw = w / cols;
+    const ch = h / rows;
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        ctx.fillStyle = (x + y) % 2 === 0 ? '#f8fafc' : '#0b101b';
+        ctx.fillRect(x * cw, y * ch, cw, ch);
+      }
+    }
+  });
+  const texture = canvasTexture(canvas, { repeat: true });
+  texture.anisotropy = 8;
+  return texture;
+}
+
+/** Streifen für Curbs und Leitplanken (z. B. Rot/Weiß). */
+export function createStripeTexture(colorAHex: number, colorBHex: number): THREE.CanvasTexture {
+  const a = hexToCss(colorAHex);
+  const b = hexToCss(colorBHex);
+  const canvas = makeCanvas(256, 64, (ctx, w, h) => {
+    const stripes = 8;
+    const sw = w / stripes;
+    for (let i = 0; i < stripes; i++) {
+      ctx.fillStyle = i % 2 === 0 ? a : b;
+      ctx.fillRect(i * sw, 0, sw, h);
+    }
+    const shade = ctx.createLinearGradient(0, 0, 0, h);
+    shade.addColorStop(0, 'rgba(255,255,255,0.16)');
+    shade.addColorStop(1, 'rgba(0,0,0,0.4)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(0, 0, w, h);
+  });
+  const texture = canvasTexture(canvas, { repeat: true });
+  texture.anisotropy = 8;
+  return texture;
+}
+
+/** Reifenwall-Textur: dunkle Gummiringe für Barrieren am Drift-Gelände. */
+export function createTireWallTexture(): THREE.CanvasTexture {
+  const rand = createSeededRandom(909);
+  const canvas = makeCanvas(256, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#0b0d12';
+    ctx.fillRect(0, 0, w, h);
+    const cols = 8;
+    const rows = 3;
+    const cw = w / cols;
+    const ch = h / rows;
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const cx = col * cw + cw / 2 + (row % 2 === 0 ? 0 : cw / 2);
+        const cy = row * ch + ch / 2;
+        const r = Math.min(cw, ch) * 0.42;
+        ctx.fillStyle = '#171b24';
+        ctx.beginPath();
+        ctx.arc(cx, cy, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(148,163,184,0.32)';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = '#07090d';
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * 0.42, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = `rgba(255,255,255,${0.04 + rand() * 0.05})`;
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(cx, cy, r * 0.72, 0.4, 2.4);
+        ctx.stroke();
+      }
+    }
+  });
+  const texture = canvasTexture(canvas, { repeat: true });
+  texture.anisotropy = 8;
+  return texture;
+}
+
+/** Wellblech-Textur für Schiffscontainer. */
+export function createContainerTexture(colorHex: number): THREE.CanvasTexture {
+  const base = new THREE.Color(colorHex);
+  const r = Math.round(base.r * 255);
+  const g = Math.round(base.g * 255);
+  const b = Math.round(base.b * 255);
+  const canvas = makeCanvas(256, 128, (ctx, w, h) => {
+    ctx.fillStyle = `rgb(${r}, ${g}, ${b})`;
+    ctx.fillRect(0, 0, w, h);
+    for (let x = 0; x < w; x += 12) {
+      ctx.fillStyle = 'rgba(255,255,255,0.12)';
+      ctx.fillRect(x, 0, 3, h);
+      ctx.fillStyle = 'rgba(0,0,0,0.26)';
+      ctx.fillRect(x + 6, 0, 4, h);
+    }
+    ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+    ctx.lineWidth = 6;
+    ctx.strokeRect(3, 3, w - 6, h - 6);
+    ctx.fillStyle = 'rgba(255,255,255,0.14)';
+    ctx.fillRect(10, 20, w - 20, 4);
+  });
+  const texture = canvasTexture(canvas, { repeat: true });
+  texture.anisotropy = 8;
+  return texture;
+}
+
+/** Transparentes Boden-Dekal für das Drift-Gelände (Ringe, Achsen, Schrift). */
+export function createDriftPadTexture(): THREE.CanvasTexture {
+  const canvas = makeCanvas(1024, 1024, (ctx, w, h) => {
+    ctx.clearRect(0, 0, w, h);
+    const cx = w / 2;
+    const cy = h / 2;
+    ctx.strokeStyle = 'rgba(251,191,36,0.72)';
+    ctx.lineWidth = 10;
+    for (const radius of [200, 330, 445]) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.setLineDash([28, 22]);
+    ctx.strokeStyle = 'rgba(248,250,252,0.5)';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 138, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.strokeStyle = 'rgba(248,250,252,0.38)';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 480, cy);
+    ctx.lineTo(cx + 480, cy);
+    ctx.moveTo(cx, cy - 480);
+    ctx.lineTo(cx, cy + 480);
+    ctx.stroke();
+    ctx.save();
+    ctx.translate(cx, cy - 345);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(251,191,36,0.86)';
+    ctx.font = '900 88px "Bricolage Grotesque", "Arial Black", sans-serif';
+    ctx.fillText('DRIFT YARD', 0, 0);
+    ctx.restore();
+    ctx.save();
+    ctx.translate(cx, cy + 345);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(248,250,252,0.55)';
+    ctx.font = '800 46px "JetBrains Mono", monospace';
+    ctx.fillText('NEON BAY INDUSTRIAL', 0, 0);
+    ctx.restore();
+  });
+  const texture = canvasTexture(canvas);
+  texture.anisotropy = 8;
+  return texture;
+}

@@ -61,6 +61,8 @@ export const GTA_CAR_MODEL_FILES: Record<string, string> = {
   'car-9': 'cars/longnote.glb',
   // Gratis-Starterauto: BMR 336i (90er-Limousine, PBR-Texturen, ~19.900 Dreiecke)
   player: 'cars/bmr-336i.glb',
+  // Wählbares Elektroauto: Volt E (Tesla-Stil, PBR-Texturen, ~18.800 Dreiecke)
+  'player-tesla': 'cars/white-electric-car.glb',
 };
 
 export interface GtaCarWheelRef {
@@ -289,12 +291,12 @@ export class GtaModelLibrary {
     return group;
   }
 
-  /** Erstellt ein Auto für Prop-ID oder `player`. Der BMR 336i bekommt echte E36-Maße. */
+  /** Erstellt ein Auto für Prop-ID oder Spielerfahrzeug. BMR 336i und Volt E bekommen echte Straßen-Maße. */
   createCarFor(key: string, shadows: boolean, paintHex?: number): GtaCarModel | null {
     const file = GTA_CAR_MODEL_FILES[key];
     const source = file ? this.models.get(file) : undefined;
     if (!source) return null;
-    const targetWidth = key === 'player' ? 1.82 : 2.0;
+    const targetWidth = key === 'player' ? 1.82 : key === 'player-tesla' ? 1.86 : 2.0;
     return createCarFromModel(source, shadows, targetWidth, paintHex);
   }
 }

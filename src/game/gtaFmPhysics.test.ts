@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  GTA_BMR336I_CONFIG,
+  GTA_TESLA_CONFIG,
   GTA_TEST_CAR_CONFIG,
   createVehicleState,
+  getDriveCameraRig,
   getLocalVelocity,
   getVehicleSpeedKmh,
   normalizeVehicleInput,
@@ -10,6 +13,7 @@ import {
   smoothChaseCamera,
   stepVehicle,
   type PhysicsWorld,
+  type VehicleConfig,
   type VehicleInput,
   type VehicleState,
 } from './gtaFmPhysics.ts';
@@ -247,4 +251,84 @@ test('chase camera smoothing is framerate independent, converges and never sinks
   assert.ok(Math.abs(a.x - b2.x) < 1e-6, 'one 30fps step should match two 60fps steps');
 
   assert.ok(Math.abs(shortestAngleDelta(3.1, -3.1) - (Math.PI * 2 - 6.2)) < 1e-6);
+});
+
+test('Tesla-style EV has instant torque and more grip than the E36 drift car', () => {
+  const step = (state: VehicleState, input: Partial<VehicleInput>, config: VehicleConfig, steps: number) => {
+    let next = state;
+    for (let i = 0; i < steps; i++) {
+      next = stepVehicle(next, input, 1 / 60, config, openWorld);
+    }
+    return next;
+  };
+  const timeTo100 = (config: VehicleConfig) => {
+    let car = createVehicleState(0, 0, 0, 0);
+    for (let i = 0; i < 600; i++) {
+      car = stepVehicle(car, { throttle: 1 }, 1 / 60, config, openWorld);
+      if (getVehicleSpeedKmh(car) >= 100) return i / 60;
+    }
+    return Infinity;
+  };
+  const e36To100 = timeTo100(GTA_BMR336I_CONFIG);
+  const teslaTo100 = timeTo100(GTA_TESLA_CONFIG);
+  assert.ok(Number.isFinite(e36To100) && Number.isFinite(teslaTo100));
+  assert.ok(teslaTo100 < e36To100 - 0.6, `Tesla should launch harder (${teslaTo100.toFixed(2)}s vs ${e36To100.toFixed(2)}s)`);
+
+  const e36After2s = step(createVehicleState(0, 0, 0, 0), { throttle: 1 }, GTA_BMR336I_CONFIG, 120);
+  const teslaAfter2s = step(createVehicleState(0, 0, 0, 0), { throttle: 1 }, GTA_TESLA_CONFIG, 120);
+  assert.ok(getVehicleSpeedKmh(teslaAfter2s) > getVehicleSpeedKmh(e36After2s) + 20);
+
+  // Gleiche Eingangsgeschwindigkeit, Handbremse + Lenken: der E36 schliddert deutlich stärker.
+  const driftLateral = (config: VehicleConfig) => {
+    let car: VehicleState = { ...createVehicleState(0, 0, 0, 0), vz: 18, speedForward: 18 };
+    let maxLateral = 0;
+    for (let i = 0; i < 45; i++) {
+      car = stepVehicle(car, { throttle: 0.4, steer: 1, handbrake: true }, 1 / 60, config, openWorld);
+      maxLateral = Math.max(maxLateral, Math.abs(getLocalVelocity(car).lateral));
+    }
+    return maxLateral;
+  };
+  const e36Drift = driftLateral(GTA_BMR336I_CONFIG);
+  const teslaDrift = driftLateral(GTA_TESLA_CONFIG);
+  assert.ok(e36Drift > teslaDrift * 1.15, `E36 should drift more (${e36Drift.toFixed(2)} vs ${teslaDrift.toFixed(2)})`);
+
+  // Rekuperation: Der Tesla segelt ohne Gas schneller ab als der BMR.
+  const coastDown = (config: VehicleConfig) => {
+    let car: VehicleState = { ...createVehicleState(0, 0, 0, 0), vz: 28, speedForward: 28 };
+    car = step(car, {}, config, 60);
+    return getVehicleSpeedKmh(car);
+  };
+  assert.ok(coastDown(GTA_TESLA_CONFIG) < coastDown(GTA_BMR336I_CONFIG) - 3);
+
+  // Top-Speed: Elektro-Limousine zieht oben raus weiter als der E36-Klassiker.
+  const longWorld: PhysicsWorld = {
+    ...openWorld,
+    bounds: { minX: -2000, maxX: 2000, minZ: -2000, maxZ: 2000 },
+  };
+  const topSpeed = (config: VehicleConfig) => {
+    let car = createVehicleState(0, 0, 0, 0);
+    for (let i = 0; i < 480; i++) car = stepVehicle(car, { throttle: 1 }, 1 / 60, config, longWorld);
+    return getVehicleSpeedKmh(car);
+  };
+  assert.ok(topSpeed(GTA_TESLA_CONFIG) > topSpeed(GTA_BMR336I_CONFIG) + 15);
+  assert.ok(getVehicleSpeedKmh(e36After2s) > 55);
+});
+
+test('drive camera rigs scale dynamically with speed and drift for all views', () => {
+  const slow = getDriveCameraRig('chase', 0, 0);
+  const fast = getDriveCameraRig('chase', 160, 0.8);
+  assert.ok(fast.distance > slow.distance + 2, 'chase cam pulls back with speed and drift');
+  assert.ok(fast.fov > slow.fov);
+  assert.equal(slow.hideVehicle, false);
+
+  const far = getDriveCameraRig('far', 60, 0);
+  const chase = getDriveCameraRig('chase', 60, 0);
+  assert.ok(far.distance > chase.distance);
+  assert.ok(far.damping < chase.damping, 'far cam follows softer than chase cam');
+
+  const hood = getDriveCameraRig('hood', 100, 0.5);
+  assert.equal(hood.hideVehicle, true);
+  assert.ok(hood.forwardOffset > 0.5 && hood.height > 0.8);
+  assert.ok(hood.distance === 0);
+  assert.ok(getDriveCameraRig('hood', 200, 0).fov > getDriveCameraRig('hood', 0, 0).fov);
 });

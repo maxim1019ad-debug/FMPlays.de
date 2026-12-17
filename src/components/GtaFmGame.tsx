@@ -9,9 +9,11 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import {
   ArrowLeft,
+  Camera,
   Car,
   Check,
   Compass,
+  Flag,
   Gauge,
   Hand,
   Loader2,
@@ -27,9 +29,14 @@ import {
   X,
 } from 'lucide-react';
 import {
+  GTA_BARRIERS,
   GTA_BLOCK_BOUNDS,
   GTA_BUILDINGS,
+  GTA_CAMERA_MODES,
+  GTA_CITY_ROAD_MAX_Z,
   GTA_COLLIDERS,
+  GTA_CONNECTORS,
+  GTA_DRIFT_YARD,
   GTA_FM_VERSION,
   GTA_PHYSICS_WORLD,
   GTA_PROPS,
@@ -37,35 +44,49 @@ import {
   GTA_ROAD_HALF_WIDTH,
   GTA_ROAD_X,
   GTA_ROAD_Z,
+  GTA_SOUTH_ZONE,
+  GTA_SPEEDWAY,
   GTA_SPOTS,
-  GTA_TEST_VEHICLE_COLOR,
+  GTA_VEHICLES,
   collidesAtGta,
   computeGtaCameraPosition,
+  createGtaTrackState,
   createInitialGtaPlayerState,
   createInitialGtaTestVehicleState,
+  formatGtaLapTime,
   getGtaGraphicsProfile,
   getGtaGroundHeight,
   getGtaTestVehicleCollider,
+  getGtaVehicleSpec,
   getNearestGtaSpot,
   interactWithGtaSpot,
   isNearGtaTestVehicle,
+  loadStoredGtaBestLap,
   loadStoredGtaProgress,
+  loadStoredGtaVehicleId,
   resolveGtaQualityTier,
+  saveStoredGtaBestLap,
   saveStoredGtaProgress,
+  saveStoredGtaVehicleId,
   stepGtaPlayer,
+  stepGtaTrackLap,
+  type GtaCameraMode,
   type GtaPlayerState,
   type GtaProgress,
   type GtaSpot,
+  type GtaTrackState,
+  type GtaVehicleId,
+  type GtaVehicleSpec,
 } from '../data/gtaFm';
 import { GtaFmAudio } from '../game/gtaFmAudio';
-import { GtaModelLibrary } from '../game/gtaFmModels';
+import { GtaModelLibrary, type GtaCarWheelRef } from '../game/gtaFmModels';
 import {
   computeJoystickVector,
   mapJoystickToDrive,
   mapJoystickToWalk,
 } from '../game/gtaTouchControls';
 import {
-  GTA_TEST_CAR_CONFIG,
+  getDriveCameraRig,
   getVehicleSpeedKmh,
   shortestAngleDelta,
   smoothChaseCamera,
@@ -78,7 +99,10 @@ import {
   createAwningTexture,
   createBillboardTexture,
   createBlobShadowTexture,
+  createCheckeredTexture,
   createConcreteTexture,
+  createContainerTexture,
+  createDriftPadTexture,
   createEnvironmentTexture,
   createFacadeTextures,
   createLabelTexture,
@@ -87,7 +111,9 @@ import {
   createRadialGlowTexture,
   createSidewalkTexture,
   createStorefrontTexture,
+  createStripeTexture,
   createStreetSignTexture,
+  createTireWallTexture,
   hexToCss,
 } from '../game/gtaFmSceneTextures';
 import type { GraphicsQuality, PortalSettings as PortalSettingsConfig } from '../utils/portalLogic';
@@ -459,6 +485,51 @@ function buildLamp(
   return group;
 }
 
+/** Flutlicht-Mast für Drift-Gelände und Speedway. */
+function buildFloodlight(
+  shadows: boolean,
+  lightCones: boolean,
+  coneMat: THREE.ShaderMaterial,
+  glowMat: THREE.Material,
+) {
+  const group = new THREE.Group();
+  const metal = new THREE.MeshStandardMaterial({ color: 0x1f293d, roughness: 0.45, metalness: 0.75 });
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.22, 9.2, 10), metal);
+  pole.position.y = 4.6;
+  pole.castShadow = shadows;
+  group.add(pole);
+  addRoundedBox(group, 2.5, 0.26, 0.52, 0.06, metal, 0, 9.2, 0, shadows);
+  const panelMat = new THREE.MeshStandardMaterial({
+    color: 0xf0f6ff,
+    emissive: 0xdbeafe,
+    emissiveIntensity: 3.1,
+    toneMapped: false,
+  });
+  for (let i = 0; i < 4; i++) {
+    addBox(group, 0.46, 0.05, 0.38, panelMat, -0.84 + i * 0.56, 9.04, 0);
+  }
+  if (lightCones) {
+    const cone = new THREE.Mesh(new THREE.ConeGeometry(5.4, 9.2, 20, 1, true), coneMat);
+    cone.position.set(0, 4.6, 0);
+    group.add(cone);
+  }
+  const glow = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: (glowMat as THREE.MeshBasicMaterial).map,
+      color: 0xcfe2ff,
+      transparent: true,
+      opacity: 0.7,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  glow.position.set(0, 9.1, 0);
+  glow.scale.set(6.4, 6.4, 1);
+  group.add(glow);
+  return group;
+}
+
 function buildPalm(shadows: boolean) {
   const group = new THREE.Group();
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x5b3a22, roughness: 0.95 });
@@ -677,6 +748,14 @@ export function GtaFmGame({
   const [touchSeen, setTouchSeen] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [qualityOverride, setQualityOverride] = useState<GraphicsQuality | null>(null);
+  const [vehicleId, setVehicleId] = useState<GtaVehicleId>(() => loadStoredGtaVehicleId());
+  const vehicleIdRef = useRef<GtaVehicleId>(vehicleId);
+  const vehicleSwapRef = useRef<GtaVehicleId | null>(null);
+  const [cameraMode, setCameraMode] = useState<GtaCameraMode>('chase');
+  const cameraModeRef = useRef<GtaCameraMode>('chase');
+  const lapStateRef = useRef<GtaTrackState>(createGtaTrackState(loadStoredGtaBestLap()));
+  const lapTimeRef = useRef<HTMLSpanElement | null>(null);
+  const bestLapRef = useRef<HTMLSpanElement | null>(null);
 
   const [radioStationIndex, setRadioStationIndex] = useState(
     progressRef.current.radioStationIndex,
@@ -694,6 +773,9 @@ export function GtaFmGame({
       ? 'low'
       : graphicsQuality);
   const qualityTier = resolveGtaQualityTier(effectiveGraphicsQuality, lowSpecMode);
+  const selectedVehicle = getGtaVehicleSpec(vehicleId);
+  const cameraModeLabel =
+    GTA_CAMERA_MODES.find((mode) => mode.id === cameraMode)?.label ?? 'Verfolger';
 
   // GTA FM ist aktuell nur für Admins spielbar: Freigabe kommt vom Server (kein Offline-Bypass).
   useEffect(() => {
@@ -793,6 +875,28 @@ export function GtaFmGame({
     [onUpdatePortalSettings],
   );
 
+  const handleSelectVehicle = useCallback((nextId: GtaVehicleId) => {
+    if (nextId === vehicleIdRef.current) return;
+    vehicleIdRef.current = nextId;
+    vehicleSwapRef.current = nextId;
+    setVehicleId(nextId);
+    saveStoredGtaVehicleId(nextId);
+    audioRef.current?.unlock();
+    audioRef.current?.playInteract();
+  }, []);
+
+  const cycleCameraMode = useCallback(() => {
+    const currentIndex = GTA_CAMERA_MODES.findIndex((mode) => mode.id === cameraModeRef.current);
+    const next = GTA_CAMERA_MODES[(currentIndex + 1) % GTA_CAMERA_MODES.length].id;
+    cameraModeRef.current = next;
+    setCameraMode(next);
+    const rig = cameraRigRef.current;
+    rig.pitch = next === 'far' ? 0.42 : 0.3;
+    rig.distance = next === 'far' ? 12.6 : 8.8;
+  }, []);
+  const cycleCameraRef = useRef(cycleCameraMode);
+  cycleCameraRef.current = cycleCameraMode;
+
   const handleToggleFullscreen = useCallback(() => {
     if (typeof document === 'undefined') return;
     if (document.fullscreenElement) {
@@ -825,9 +929,11 @@ export function GtaFmGame({
     nearestSpotRef.current = null;
     setNearbySpot(null);
     const rig = cameraRigRef.current;
+    const mode = cameraModeRef.current;
     rig.yaw = vehicleRef.current.yaw + Math.PI;
-    rig.pitch = 0.34;
-    rig.distance = 9.4;
+    rig.pitch = mode === 'far' ? 0.42 : 0.34;
+    rig.distance = mode === 'far' ? 12.6 : 9.4;
+    lapStateRef.current = createGtaTrackState(lapStateRef.current.bestLapTime);
     audioRef.current?.unlock();
   }, []);
 
@@ -843,7 +949,10 @@ export function GtaFmGame({
       [vehicle.x - sin * 2.3, vehicle.z - cos * 2.3],
       [vehicle.x + sin * 2.3, vehicle.z + cos * 2.3],
     ];
-    const blockingColliders = [...GTA_COLLIDERS, getGtaTestVehicleCollider(vehicle)];
+    const blockingColliders = [
+      ...GTA_COLLIDERS,
+      getGtaTestVehicleCollider(vehicle, getGtaVehicleSpec(vehicleIdRef.current).config),
+    ];
     const minX = GTA_BLOCK_BOUNDS.minX + 0.6;
     const maxX = GTA_BLOCK_BOUNDS.maxX - 0.6;
     const minZ = GTA_BLOCK_BOUNDS.minZ + 0.6;
@@ -1279,13 +1388,15 @@ export function GtaFmGame({
       roadH.receiveShadow = shadows;
       scene.add(roadH);
     }
+    // Vertikale Stadtstraßen enden an der Südachse (z = 132) vor dem Industriegebiet.
+    const verticalRoadEndZ = GTA_CITY_ROAD_MAX_Z - GTA_ROAD_HALF_WIDTH;
     for (const rx of GTA_ROAD_X) {
       const roadV = new THREE.Mesh(
-        new THREE.PlaneGeometry(GTA_ROAD_HALF_WIDTH * 2, cityMaxZ - cityMinZ),
+        new THREE.PlaneGeometry(GTA_ROAD_HALF_WIDTH * 2, verticalRoadEndZ - cityMinZ),
         roadMatV,
       );
       roadV.rotation.x = -Math.PI / 2;
-      roadV.position.set(rx, 0.021, roadMidZ);
+      roadV.position.set(rx, 0.021, (cityMinZ + verticalRoadEndZ) / 2);
       roadV.receiveShadow = shadows;
       scene.add(roadV);
     }
@@ -1337,7 +1448,7 @@ export function GtaFmGame({
       }
     }
     for (const rx of GTA_ROAD_X) {
-      for (const [a, b] of splitByCrossings(cityMinZ, cityMaxZ, GTA_ROAD_Z)) {
+      for (const [a, b] of splitByCrossings(cityMinZ, verticalRoadEndZ, GTA_ROAD_Z)) {
         const mid = (a + b) / 2;
         addBox(scene, sidewalkDepth, 0.18, b - a, sidewalkMatV, rx + sidewalkOffset, 0.09, mid, false, shadows);
         addBox(scene, sidewalkDepth, 0.18, b - a, sidewalkMatV, rx - sidewalkOffset, 0.09, mid, false, shadows);
@@ -1372,12 +1483,12 @@ export function GtaFmGame({
       }
     }
     for (const rx of GTA_ROAD_X) {
-      for (let z = cityMinZ + 2; z <= cityMaxZ - 2; z += 2.4) {
+      for (let z = cityMinZ + 2; z <= verticalRoadEndZ - 2; z += 2.4) {
         if (nearAnyLine(z, GTA_ROAD_Z, 5.6)) continue;
         pushMark(yellowGeos, 0.12, 1.3, rx + 0.16, z);
         pushMark(yellowGeos, 0.12, 1.3, rx - 0.16, z);
       }
-      for (let z = cityMinZ + 2; z <= cityMaxZ - 2; z += 3.6) {
+      for (let z = cityMinZ + 2; z <= verticalRoadEndZ - 2; z += 3.6) {
         if (nearAnyLine(z, GTA_ROAD_Z, 6.5)) continue;
         pushMark(whiteGeos, 0.1, 1.5, rx + 2.1, z);
         pushMark(whiteGeos, 0.1, 1.5, rx - 2.1, z);
@@ -1451,6 +1562,329 @@ export function GtaFmGame({
         puddle.position.set(px, 0.048, pz);
         scene.add(puddle);
       }
+    }
+
+    // ---------------- Süd-Zone: Industrie, Drift-Gelände & Neon Bay Speedway ----------------
+    const southPadTex = track(createAsphaltTexture());
+    southPadTex.repeat.set(26, 6);
+    const southPadMat = new THREE.MeshStandardMaterial({
+      map: southPadTex,
+      color: 0x9aa6bf,
+      roughness: 0.52,
+      metalness: 0.32,
+      envMapIntensity: 0.95,
+    });
+    const southPad = new THREE.Mesh(
+      new THREE.PlaneGeometry(
+        GTA_SOUTH_ZONE.maxX - GTA_SOUTH_ZONE.minX,
+        GTA_SOUTH_ZONE.maxZ - GTA_SOUTH_ZONE.minZ,
+      ),
+      southPadMat,
+    );
+    southPad.rotation.x = -Math.PI / 2;
+    southPad.position.set(
+      (GTA_SOUTH_ZONE.minX + GTA_SOUTH_ZONE.maxX) / 2,
+      0.018,
+      (GTA_SOUTH_ZONE.minZ + GTA_SOUTH_ZONE.maxZ) / 2,
+    );
+    southPad.receiveShadow = shadows;
+    scene.add(southPad);
+
+    // Zufahrten von der Südachse (z = 132) zu Drift-Gelände und Speedway
+    const connectorTex = track(createAsphaltTexture());
+    connectorTex.repeat.set(2, 4);
+    const connectorMat = new THREE.MeshStandardMaterial({
+      map: connectorTex,
+      color: 0xb9c4dc,
+      roughness: 0.4,
+      metalness: 0.42,
+      envMapIntensity: 1.15,
+    });
+    const connectorMarks: THREE.BufferGeometry[] = [];
+    for (const connector of GTA_CONNECTORS) {
+      const lane = new THREE.Mesh(
+        new THREE.PlaneGeometry(connector.maxX - connector.minX, connector.maxZ - connector.minZ),
+        connectorMat,
+      );
+      lane.rotation.x = -Math.PI / 2;
+      lane.position.set(
+        (connector.minX + connector.maxX) / 2,
+        0.022,
+        (connector.minZ + connector.maxZ) / 2,
+      );
+      lane.receiveShadow = shadows;
+      scene.add(lane);
+      const cx = (connector.minX + connector.maxX) / 2;
+      for (let z = 137.2; z < 146; z += 2.2) {
+        const g = new THREE.BoxGeometry(0.14, 0.02, 1.1);
+        g.translate(cx, 0.05, z + 0.55);
+        connectorMarks.push(g);
+      }
+    }
+    addMergedMarks(connectorMarks, yellowMat);
+
+    // Drift-Gelände
+    const driftMinX = GTA_DRIFT_YARD.minX;
+    const driftMaxX = GTA_DRIFT_YARD.maxX;
+    const driftMinZ = GTA_DRIFT_YARD.minZ;
+    const driftMaxZ = GTA_DRIFT_YARD.maxZ;
+    const driftCenterX = (driftMinX + driftMaxX) / 2;
+    const driftCenterZ = (driftMinZ + driftMaxZ) / 2;
+    const driftTex = track(createAsphaltTexture());
+    driftTex.repeat.set(12, 8);
+    const driftMat = new THREE.MeshStandardMaterial({
+      map: driftTex,
+      color: 0xb4bfd6,
+      roughness: 0.44,
+      metalness: 0.36,
+      envMapIntensity: 1.1,
+    });
+    const driftPadMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(driftMaxX - driftMinX, driftMaxZ - driftMinZ),
+      driftMat,
+    );
+    driftPadMesh.rotation.x = -Math.PI / 2;
+    driftPadMesh.position.set(driftCenterX, 0.03, driftCenterZ);
+    driftPadMesh.receiveShadow = shadows;
+    scene.add(driftPadMesh);
+    const driftDecal = new THREE.Mesh(
+      new THREE.PlaneGeometry(driftMaxX - driftMinX - 3, driftMaxZ - driftMinZ - 3),
+      new THREE.MeshBasicMaterial({
+        map: track(createDriftPadTexture()),
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+        opacity: 0.92,
+      }),
+    );
+    driftDecal.rotation.x = -Math.PI / 2;
+    driftDecal.position.set(driftCenterX, 0.043, driftCenterZ);
+    scene.add(driftDecal);
+    const driftMarks: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < 3; i++) {
+      const g = new THREE.BoxGeometry(1.4, 0.02, 0.5);
+      g.translate(-47 + i * 3.4, 0.05, 146.2);
+      driftMarks.push(g);
+    }
+    addMergedMarks(driftMarks, yellowMat);
+
+    // Speedway: vier Asphaltbahnen + dunkles Infield
+    const spOuter = GTA_SPEEDWAY.outer;
+    const spInner = GTA_SPEEDWAY.inner;
+    const trackTex = track(createAsphaltTexture());
+    trackTex.repeat.set(16, 1.4);
+    const trackMat = new THREE.MeshStandardMaterial({
+      map: trackTex,
+      color: 0xa7b3cc,
+      roughness: 0.36,
+      metalness: 0.44,
+      envMapIntensity: 1.22,
+    });
+    const outerW = spOuter.maxX - spOuter.minX;
+    const outerD = spOuter.maxZ - spOuter.minZ;
+    const laneD = spInner.minZ - spOuter.minZ;
+    const laneW = spInner.minX - spOuter.minX;
+    const sideD = spInner.maxZ - spInner.minZ;
+    const spCenterX = (spOuter.minX + spOuter.maxX) / 2;
+    const spCenterZ = (spOuter.minZ + spOuter.maxZ) / 2;
+    const innerW = spInner.maxX - spInner.minX;
+    const innerD = spInner.maxZ - spInner.minZ;
+    const addTrackStrip = (w: number, d: number, x: number, z: number) => {
+      const strip = new THREE.Mesh(new THREE.PlaneGeometry(w, d), trackMat);
+      strip.rotation.x = -Math.PI / 2;
+      strip.position.set(x, 0.024, z);
+      strip.receiveShadow = shadows;
+      scene.add(strip);
+    };
+    addTrackStrip(outerW, laneD, spCenterX, spOuter.minZ + laneD / 2);
+    addTrackStrip(outerW, laneD, spCenterX, spOuter.maxZ - laneD / 2);
+    addTrackStrip(laneW, sideD, spOuter.minX + laneW / 2, spCenterZ);
+    addTrackStrip(laneW, sideD, spOuter.maxX - laneW / 2, spCenterZ);
+    const infieldPad = new THREE.Mesh(
+      new THREE.PlaneGeometry(innerW, innerD),
+      new THREE.MeshStandardMaterial({ color: 0x0e1627, roughness: 0.86, metalness: 0.2 }),
+    );
+    infieldPad.rotation.x = -Math.PI / 2;
+    infieldPad.position.set((spInner.minX + spInner.maxX) / 2, 0.027, spCenterZ);
+    infieldPad.receiveShadow = shadows;
+    scene.add(infieldPad);
+
+    // Streckenmarkierungen: Randlinien (weiß) + gestrichelte Mittellinie (gelb)
+    const trackWhiteMarks: THREE.BufferGeometry[] = [];
+    const trackYellowMarks: THREE.BufferGeometry[] = [];
+    const pushTrackMark = (
+      list: THREE.BufferGeometry[],
+      w: number,
+      d: number,
+      x: number,
+      z: number,
+    ) => {
+      const g = new THREE.BoxGeometry(w, 0.02, d);
+      g.translate(x, 0.05, z);
+      list.push(g);
+    };
+    pushTrackMark(trackWhiteMarks, outerW - 0.8, 0.16, spCenterX, spOuter.minZ + 0.45);
+    pushTrackMark(trackWhiteMarks, outerW - 0.8, 0.16, spCenterX, spOuter.maxZ - 0.45);
+    pushTrackMark(trackWhiteMarks, 0.16, outerD - 1, spOuter.minX + 0.45, spCenterZ);
+    pushTrackMark(trackWhiteMarks, 0.16, outerD - 1, spOuter.maxX - 0.45, spCenterZ);
+    pushTrackMark(trackWhiteMarks, innerW + 0.6, 0.16, spCenterX, spInner.minZ - 0.4);
+    pushTrackMark(trackWhiteMarks, innerW + 0.6, 0.16, spCenterX, spInner.maxZ + 0.4);
+    pushTrackMark(trackWhiteMarks, 0.16, innerD, spInner.minX - 0.4, spCenterZ);
+    pushTrackMark(trackWhiteMarks, 0.16, innerD, spInner.maxX + 0.4, spCenterZ);
+    for (let x = spInner.minX + 2; x <= spInner.maxX - 2; x += 4) {
+      pushTrackMark(trackYellowMarks, 1.8, 0.1, x, GTA_SPEEDWAY.startLine.z);
+      pushTrackMark(trackYellowMarks, 1.8, 0.1, x, spInner.maxZ + 4.2);
+    }
+    for (let z = spInner.minZ + 2; z <= spInner.maxZ - 2; z += 4) {
+      pushTrackMark(trackYellowMarks, 0.1, 1.8, spOuter.minX + 4.2, z);
+      pushTrackMark(trackYellowMarks, 0.1, 1.8, spOuter.maxX - 4.2, z);
+    }
+    addMergedMarks(trackWhiteMarks, whiteMat);
+    addMergedMarks(trackYellowMarks, yellowMat);
+
+    // Start/Ziel-Linie + Gantry mit Neon-Schild
+    const checkerTex = track(createCheckeredTexture());
+    const startLine = new THREE.Mesh(
+      new THREE.PlaneGeometry(1.8, laneD - 0.6),
+      new THREE.MeshBasicMaterial({ map: checkerTex, toneMapped: false }),
+    );
+    startLine.rotation.x = -Math.PI / 2;
+    startLine.position.set(GTA_SPEEDWAY.startLine.x, 0.053, GTA_SPEEDWAY.startLine.z);
+    scene.add(startLine);
+    const gantryMat = new THREE.MeshStandardMaterial({ color: 0x1c2740, roughness: 0.45, metalness: 0.72 });
+    for (const gz of [spOuter.minZ - 0.2, spOuter.maxZ + 0.2]) {
+      addBox(scene, 0.5, 7.4, 0.5, gantryMat, GTA_SPEEDWAY.startLine.x, 3.7, gz, shadows);
+    }
+    addBox(scene, 0.62, 0.7, outerD + 1.1, gantryMat, GTA_SPEEDWAY.startLine.x, 7.35, spCenterZ, shadows);
+    const speedwaySignTex = track(
+      createNeonSignTexture('NEON BAY SPEEDWAY', 'START · ZIEL', 0x38bdf8, 640, 160),
+    );
+    for (const side of [-1, 1]) {
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(12.5, 3.05),
+        new THREE.MeshBasicMaterial({ map: speedwaySignTex, transparent: true, toneMapped: false }),
+      );
+      sign.position.set(GTA_SPEEDWAY.startLine.x + side * 0.33, 5.75, spCenterZ);
+      sign.rotation.y = side < 0 ? -Math.PI / 2 : Math.PI / 2;
+      scene.add(sign);
+    }
+
+    // Barrieren: Reifenwälle, Beton-Inseln, Leitplanken (Kollider liegen in GTA_COLLIDERS)
+    const tireWallTex = track(createTireWallTexture());
+    tireWallTex.repeat.set(5, 1);
+    const tireWallMat = new THREE.MeshStandardMaterial({
+      map: tireWallTex,
+      roughness: 0.92,
+      metalness: 0.04,
+    });
+    const guardStripeTex = track(createStripeTexture(0xe11d48, 0xf8fafc));
+    guardStripeTex.repeat.set(22, 1);
+    const guardrailMat = new THREE.MeshStandardMaterial({
+      map: guardStripeTex,
+      roughness: 0.42,
+      metalness: 0.58,
+      envMapIntensity: 1.1,
+    });
+    const concreteMat = new THREE.MeshStandardMaterial({
+      color: 0xcbd5e1,
+      roughness: 0.82,
+      metalness: 0.08,
+    });
+    const concreteStripeTex = track(createStripeTexture(0xf59e0b, 0x111827));
+    concreteStripeTex.repeat.set(2, 1);
+    const concreteStripeMat = new THREE.MeshStandardMaterial({
+      map: concreteStripeTex,
+      roughness: 0.7,
+      metalness: 0.1,
+    });
+    for (const barrier of GTA_BARRIERS) {
+      const w = barrier.maxX - barrier.minX;
+      const d = barrier.maxZ - barrier.minZ;
+      const bx = (barrier.minX + barrier.maxX) / 2;
+      const bz = (barrier.minZ + barrier.maxZ) / 2;
+      addBox(
+        scene,
+        w,
+        barrier.height,
+        d,
+        barrier.kind === 'tire' ? tireWallMat : barrier.kind === 'guardrail' ? guardrailMat : concreteMat,
+        bx,
+        0.02 + barrier.height / 2,
+        bz,
+        shadows,
+        true,
+      );
+      if (barrier.kind === 'concrete') {
+        addBox(scene, w + 0.06, 0.16, d + 0.06, concreteStripeMat, bx, 0.02 + barrier.height + 0.06, bz);
+      } else if (barrier.kind === 'guardrail') {
+        addBox(scene, w + 0.04, 0.1, d + 0.04, gantryMat, bx, 0.02 + barrier.height + 0.08, bz);
+      }
+    }
+
+    // Container im Infield (durch die Infield-Barriere geschützt) für Industrie-Look
+    const containerMats = [
+      new THREE.MeshStandardMaterial({
+        map: track(createContainerTexture(0x0ea5e9)),
+        roughness: 0.6,
+        metalness: 0.35,
+        envMapIntensity: 0.9,
+      }),
+      new THREE.MeshStandardMaterial({
+        map: track(createContainerTexture(0xf59e0b)),
+        roughness: 0.6,
+        metalness: 0.35,
+        envMapIntensity: 0.9,
+      }),
+      new THREE.MeshStandardMaterial({
+        map: track(createContainerTexture(0xdc2626)),
+        roughness: 0.6,
+        metalness: 0.35,
+        envMapIntensity: 0.9,
+      }),
+    ];
+    for (const [cx2, cz2, matIndex] of [
+      [spInner.minX + 11, spInner.minZ + 10, 0],
+      [spInner.minX + 11, spInner.maxZ - 11, 1],
+      [spInner.maxX - 11, spInner.maxZ - 10, 2],
+    ] as const) {
+      addBox(scene, 8.6, 2.6, 2.5, containerMats[matIndex], cx2, 0.02 + 1.3, cz2, shadows, true);
+    }
+    addBox(scene, 8.6, 2.6, 2.5, containerMats[0], spInner.maxX - 11, 0.02 + 1.3, spInner.minZ + 10, shadows, true);
+    addBox(scene, 8.6, 2.6, 2.5, containerMats[1], spInner.maxX - 11, 0.02 + 3.92, spInner.minZ + 10, shadows, true);
+
+    // Flutlicht-Masten rund um Drift-Gelände und Speedway
+    const southConeMat = createLightConeMaterial(0xdbeafe, 0.14);
+    const southGlowMat = new THREE.MeshBasicMaterial({
+      map: track(createRadialGlowTexture(0xdbeafe, 0.85)),
+      transparent: true,
+      opacity: 0.5,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const floodlightSpots: Array<[number, number, number]> = [
+      [-73.2, 151, -Math.PI / 2],
+      [-73.2, 187, -Math.PI / 2],
+      [-7.4, 150, Math.PI / 2],
+      [-7.4, 189, Math.PI / 2],
+      [4.6, 145.5, -Math.PI / 2],
+      [4.6, 190.5, -Math.PI / 2],
+      [122.6, 145.5, Math.PI / 2],
+      [122.6, 190.5, Math.PI / 2],
+    ];
+    for (const [fx, fz, rotY] of floodlightSpots) {
+      const mast = buildFloodlight(shadows, profile.lightCones, southConeMat, southGlowMat);
+      mast.position.set(fx, 0.02, fz);
+      mast.rotation.y = rotY;
+      scene.add(mast);
+    }
+    if (profile.tier === 'high') {
+      const driftLight = new THREE.PointLight(0xcfe2ff, 38, 56, 2);
+      driftLight.position.set(driftCenterX, 10.5, driftCenterZ);
+      scene.add(driftLight);
+      const speedwayLight = new THREE.PointLight(0xcfe2ff, 44, 64, 2);
+      speedwayLight.position.set(spCenterX, 11, spCenterZ);
+      scene.add(speedwayLight);
     }
 
     // ---------------- Waterfront (pier, water, clock tower) ----------------
@@ -1915,6 +2349,13 @@ export function GtaFmGame({
         const px = Math.cos(angle) * dist;
         const pz = Math.sin(angle) * dist;
         if (pz < -36 && Math.abs(px) < 56) continue; // keep the bay open
+        if (
+          pz > -40 &&
+          pz < GTA_BLOCK_BOUNDS.maxZ + 14 &&
+          Math.abs(px) < GTA_BLOCK_BOUNDS.maxX + 14
+        ) {
+          continue; // Stadt- und Südzone nicht mit Kulissen zubauen
+        }
         const w = 12 + rnd() * 14;
         const d = 12 + rnd() * 14;
         const h = 16 + rnd() * 46;
@@ -1929,18 +2370,23 @@ export function GtaFmGame({
       }
     }
 
-    // ---------------- Testfahrzeug (Physik-Basis) ----------------
-    const testVehicle = buildCar(
-      GTA_TEST_VEHICLE_COLOR,
-      shadows,
-      profile.lightCones ? carGlowMat : undefined,
-    );
+    // ---------------- Spielerfahrzeug (umschaltbar: BMR 336i / Volt E) ----------------
+    const interactGlyph = device.isMobile ? 'Tippen' : 'E';
+    const modelLibrary = new GtaModelLibrary();
+    let activeVehicleSpec: GtaVehicleSpec = getGtaVehicleSpec(vehicleIdRef.current);
+    let playerModelLoaded = false;
+    const testVehicle = new THREE.Group();
+    const vehicleBody = new THREE.Group();
+    testVehicle.add(vehicleBody);
     testVehicle.position.set(vehicleRef.current.x, vehicleRef.current.y, vehicleRef.current.z);
     testVehicle.rotation.y = vehicleRef.current.yaw;
     scene.add(testVehicle);
-    const interactGlyph = device.isMobile ? 'Tippen' : 'E';
-    const testVehicleLabelTex = track(
-      createLabelTexture('BMR 336i', `${interactGlyph} · Gratis-Auto`, GTA_TEST_VEHICLE_COLOR),
+    let testVehicleLabelTex = track(
+      createLabelTexture(
+        activeVehicleSpec.name,
+        `${interactGlyph} · ${activeVehicleSpec.modelLabel}`,
+        activeVehicleSpec.accentHex,
+      ),
     );
     const testVehicleLabel = new THREE.Sprite(
       new THREE.SpriteMaterial({
@@ -1951,18 +2397,77 @@ export function GtaFmGame({
       }),
     );
     testVehicleLabel.position.set(0, 2.65, 0);
-    testVehicleLabel.scale.set(3.0, 0.84, 1);
+    testVehicleLabel.scale.set(3.4, 0.95, 1);
     testVehicle.add(testVehicleLabel);
-    let testVehicleWheels = (testVehicle.userData.wheels ?? []) as Array<{
-      pivot: THREE.Object3D;
-      spin: THREE.Object3D;
-      front: boolean;
-    }>;
-    let testVehicleTailMat: THREE.MeshStandardMaterial | null | undefined =
-      testVehicle.userData.tailMat as THREE.MeshStandardMaterial | undefined;
+    let testVehicleWheels: GtaCarWheelRef[] = [];
+    let testVehicleTailMat: THREE.MeshStandardMaterial | null | undefined = null;
 
-    // ---------------- CC0-Modelle (Kenney GLB) nachladen und einsetzen ----------------
-    const modelLibrary = new GtaModelLibrary();
+    const buildFallbackVehicleBody = (spec: GtaVehicleSpec) => {
+      for (const child of [...vehicleBody.children]) vehicleBody.remove(child);
+      const fallback = buildCar(spec.paintHex, shadows, profile.lightCones ? carGlowMat : undefined);
+      vehicleBody.add(fallback);
+      testVehicleWheels = (fallback.userData.wheels ?? []) as GtaCarWheelRef[];
+      testVehicleTailMat = fallback.userData.tailMat as THREE.MeshStandardMaterial | undefined;
+    };
+    const setPlayerVehicleLabel = (spec: GtaVehicleSpec) => {
+      const nextTex = createLabelTexture(
+        spec.name,
+        `${interactGlyph} · ${spec.modelLabel}`,
+        spec.accentHex,
+      );
+      textures.push(nextTex);
+      const oldTex = testVehicleLabelTex;
+      testVehicleLabelTex = nextTex;
+      const labelMat = testVehicleLabel.material as THREE.SpriteMaterial;
+      labelMat.map = nextTex;
+      labelMat.needsUpdate = true;
+      oldTex.dispose();
+    };
+    const applyPlayerVehicleVisual = (spec: GtaVehicleSpec, refreshLabel: boolean) => {
+      const model = playerModelLoaded ? modelLibrary.createCarFor(spec.modelKey, shadows) : null;
+      if (model) {
+        for (const child of [...vehicleBody.children]) vehicleBody.remove(child);
+        vehicleBody.add(model.group);
+        testVehicleWheels = model.wheels;
+        testVehicleTailMat = model.tailMat ?? null;
+      } else {
+        buildFallbackVehicleBody(spec);
+      }
+      if (refreshLabel) setPlayerVehicleLabel(spec);
+    };
+    applyPlayerVehicleVisual(activeVehicleSpec, false);
+
+    const switchPlayerVehicle = (nextId: GtaVehicleId) => {
+      const spec = getGtaVehicleSpec(nextId);
+      activeVehicleSpec = spec;
+      if (drivingRef.current) {
+        const v = vehicleRef.current;
+        vehicleRef.current = {
+          ...v,
+          vx: 0,
+          vz: 0,
+          vy: 0,
+          yawRate: 0,
+          steer: 0,
+          speedForward: 0,
+          slip: 0,
+          gear: 'N',
+        };
+        const rig = cameraRigRef.current;
+        rig.yaw = v.yaw + Math.PI;
+        lapStateRef.current = createGtaTrackState(lapStateRef.current.bestLapTime);
+      } else {
+        vehicleRef.current = createInitialGtaTestVehicleState();
+        const rig = cameraRigRef.current;
+        rig.yaw = vehicleRef.current.yaw + Math.PI;
+        rig.pitch = 0.32;
+        rig.distance = 7.6;
+      }
+      audioRef.current?.stopEngine(true);
+      applyPlayerVehicleVisual(spec, true);
+    };
+
+    // ---------------- CC0-Modelle (Kenney GLB + Fahrzeuge) nachladen und einsetzen ----------------
     void modelLibrary.loadAll().then(() => {
       if (disposed) return;
 
@@ -1984,16 +2489,9 @@ export function GtaFmGame({
         visual.add(carModel.group);
       }
 
-      const playerCarModel = modelLibrary.createCarFor('player', shadows);
-      if (playerCarModel) {
-        for (const child of [...testVehicle.children]) {
-          if (child === testVehicleLabel) continue;
-          testVehicle.remove(child);
-        }
-        testVehicle.add(playerCarModel.group);
-        testVehicleWheels = playerCarModel.wheels;
-        testVehicleTailMat = playerCarModel.tailMat ?? null;
-      }
+      playerModelLoaded = true;
+      activeVehicleSpec = getGtaVehicleSpec(vehicleIdRef.current);
+      applyPlayerVehicleVisual(activeVehicleSpec, true);
     });
 
     // ---------------- Spot markers ----------------
@@ -2226,6 +2724,10 @@ export function GtaFmGame({
       unlockAudio();
       if (event.repeat) return;
       keys.add(event.code);
+      if (event.code === 'KeyC') {
+        cycleCameraRef.current();
+        return;
+      }
       if (event.code === 'KeyE' || event.code === 'Enter') {
         interactHandlerRef.current();
       }
@@ -2269,7 +2771,7 @@ export function GtaFmGame({
     };
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
-      camState.distance = Math.max(4.4, Math.min(12.5, camState.distance + event.deltaY * 0.004));
+      camState.distance = Math.max(4.4, Math.min(16.5, camState.distance + event.deltaY * 0.004));
     };
     const onContextMenu = (event: Event) => event.preventDefault();
     const onResize = () => {
@@ -2305,9 +2807,9 @@ export function GtaFmGame({
       mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       mctx.clearRect(0, 0, size, size);
       const pad = 10;
-      const mapRange = 280;
-      const mapMinX = -140;
-      const mapMinZ = -98;
+      const mapRange = 300;
+      const mapMinX = -150;
+      const mapMinZ = -96;
       const toMap = (x: number, z: number): [number, number] => [
         pad + ((x - mapMinX) / mapRange) * (size - pad * 2),
         pad + ((z - mapMinZ) / mapRange) * (size - pad * 2),
@@ -2327,8 +2829,43 @@ export function GtaFmGame({
       mctx.fillStyle = 'rgba(12,54,92,0.75)';
       mctx.fillRect(0, 0, size, waterY);
 
-      // roads (Straßenraster der ganzen Stadt)
+      // Süd-Zone (Industrie, Drift-Gelände, Speedway)
+      {
+        const [sx1, sz1] = toMap(GTA_SOUTH_ZONE.minX, GTA_SOUTH_ZONE.minZ);
+        const [sx2, sz2] = toMap(GTA_SOUTH_ZONE.maxX, GTA_SOUTH_ZONE.maxZ);
+        mctx.fillStyle = 'rgba(26,34,54,0.9)';
+        mctx.fillRect(sx1, sz1, sx2 - sx1, sz2 - sz1);
+        const [dx1, dz1] = toMap(GTA_DRIFT_YARD.minX, GTA_DRIFT_YARD.minZ);
+        const [dx2, dz2] = toMap(GTA_DRIFT_YARD.maxX, GTA_DRIFT_YARD.maxZ);
+        mctx.fillStyle = 'rgba(120,90,26,0.55)';
+        mctx.fillRect(dx1, dz1, dx2 - dx1, dz2 - dz1);
+        mctx.strokeStyle = 'rgba(251,191,36,0.85)';
+        mctx.lineWidth = 1;
+        mctx.strokeRect(dx1 + 0.5, dz1 + 0.5, dx2 - dx1 - 1, dz2 - dz1 - 1);
+        const [ox1, oz1] = toMap(GTA_SPEEDWAY.outer.minX, GTA_SPEEDWAY.outer.minZ);
+        const [ox2, oz2] = toMap(GTA_SPEEDWAY.outer.maxX, GTA_SPEEDWAY.outer.maxZ);
+        const [ix1, iz1] = toMap(GTA_SPEEDWAY.inner.minX, GTA_SPEEDWAY.inner.minZ);
+        const [ix2, iz2] = toMap(GTA_SPEEDWAY.inner.maxX, GTA_SPEEDWAY.inner.maxZ);
+        mctx.fillStyle = 'rgba(88,106,146,0.95)';
+        mctx.fillRect(ox1, oz1, ox2 - ox1, oz2 - oz1);
+        mctx.fillStyle = 'rgba(14,22,39,0.98)';
+        mctx.fillRect(ix1, iz1, ix2 - ix1, iz2 - iz1);
+        mctx.strokeStyle = 'rgba(56,189,248,0.8)';
+        mctx.lineWidth = 1;
+        mctx.strokeRect(ox1 + 0.5, oz1 + 0.5, ox2 - ox1 - 1, oz2 - oz1 - 1);
+        const [fx1, fz1] = toMap(GTA_SPEEDWAY.startLine.x - 0.9, GTA_SPEEDWAY.startLine.z);
+        const [fx2, fz2] = toMap(GTA_SPEEDWAY.startLine.x + 0.9, GTA_SPEEDWAY.startLine.z + 4.2);
+        mctx.fillStyle = '#f8fafc';
+        mctx.fillRect(fx1, fz1, Math.max(1.2, fx2 - fx1), Math.max(1.5, fz2 - fz1));
+      }
+
+      // roads (Straßenraster der Stadt; vertikale Straßen enden an der Südachse)
       mctx.fillStyle = 'rgba(70,86,120,0.85)';
+      for (const connector of GTA_CONNECTORS) {
+        const [cx1, cz1] = toMap(connector.minX, connector.minZ);
+        const [cx2, cz2] = toMap(connector.maxX, connector.maxZ);
+        mctx.fillRect(cx1, cz1, Math.max(1, cx2 - cx1), cz2 - cz1);
+      }
       for (const rz of GTA_ROAD_Z) {
         const [x1, z1] = toMap(GTA_BLOCK_BOUNDS.minX, rz - GTA_ROAD_HALF_WIDTH);
         const [x2, z2] = toMap(GTA_BLOCK_BOUNDS.maxX, rz + GTA_ROAD_HALF_WIDTH);
@@ -2336,7 +2873,7 @@ export function GtaFmGame({
       }
       for (const rx of GTA_ROAD_X) {
         const [x1, z1] = toMap(rx - GTA_ROAD_HALF_WIDTH, GTA_BLOCK_BOUNDS.minZ);
-        const [x2, z2] = toMap(rx + GTA_ROAD_HALF_WIDTH, GTA_BLOCK_BOUNDS.maxZ);
+        const [x2, z2] = toMap(rx + GTA_ROAD_HALF_WIDTH, GTA_CITY_ROAD_MAX_Z);
         mctx.fillRect(x1, z1, Math.max(1.5, x2 - x1), z2 - z1);
       }
 
@@ -2369,9 +2906,9 @@ export function GtaFmGame({
         mctx.fill();
       }
 
-      // Testfahrzeug
+      // Spielerfahrzeug
       const [tvx, tvy] = toMap(vehicleRef.current.x, vehicleRef.current.z);
-      mctx.fillStyle = '#ff4d6d';
+      mctx.fillStyle = hexToCss(activeVehicleSpec.accentHex);
       mctx.fillRect(tvx - 2.2, tvy - 2.2, 4.4, 4.4);
 
       // player / vehicle arrow
@@ -2406,6 +2943,12 @@ export function GtaFmGame({
       lastTime = now;
       elapsed += dt;
 
+      if (vehicleSwapRef.current) {
+        const nextVehicleId = vehicleSwapRef.current;
+        vehicleSwapRef.current = null;
+        if (nextVehicleId !== activeVehicleSpec.id) switchPlayerVehicle(nextVehicleId);
+      }
+
       const drivingNow = drivingRef.current;
       const inputBlocked = uiBlockedRef.current;
       const keyDown = (...codes: string[]) =>
@@ -2416,6 +2959,7 @@ export function GtaFmGame({
       const touchDrive = inputBlocked
         ? { throttle: 0, brake: 0, steer: 0 }
         : mapJoystickToDrive(touchMoveRef.current);
+      let vehicleAccel = 0;
       if (drivingNow) {
         const keyboardThrottle = keyDown('KeyW', 'ArrowUp') ? 1 : 0;
         const keyboardBrake = keyDown('KeyS', 'ArrowDown') ? 1 : 0;
@@ -2428,14 +2972,22 @@ export function GtaFmGame({
           steer: Math.abs(keyboardSteer) > 0 ? keyboardSteer : touchDrive.steer,
           handbrake: keyDown('Space') || touchHandbrakeRef.current,
         };
+        const previousForward = vehicleRef.current.speedForward;
         const steppedVehicle = stepVehicle(
           vehicleRef.current,
           vehicleInput,
           dt,
-          GTA_TEST_CAR_CONFIG,
+          activeVehicleSpec.config,
           GTA_PHYSICS_WORLD,
         );
+        vehicleAccel = (steppedVehicle.speedForward - previousForward) / Math.max(dt, 1e-3);
         vehicleRef.current = steppedVehicle;
+        const lapBefore = lapStateRef.current.lapCount;
+        const nextLapState = stepGtaTrackLap(lapStateRef.current, steppedVehicle, elapsed);
+        lapStateRef.current = nextLapState;
+        if (nextLapState.lapCount > lapBefore && nextLapState.bestLapTime !== null) {
+          saveStoredGtaBestLap(nextLapState.bestLapTime);
+        }
         const audio = audioRef.current;
         if (audio) {
           audio.updateEngine({
@@ -2444,9 +2996,13 @@ export function GtaFmGame({
             brake: Math.max(vehicleInput.brake, vehicleInput.handbrake ? 1 : 0),
             slip: steppedVehicle.slip,
             gear: steppedVehicle.gear,
+            profile: activeVehicleSpec.soundProfile,
           });
           if (steppedVehicle.collided && steppedVehicle.lastImpactSpeed > 2.5) {
             audio.playCrash(Math.min(1, steppedVehicle.lastImpactSpeed / 14));
+          }
+          if (nextLapState.lapCount > lapBefore && nextLapState.bestLapTime !== null) {
+            audio.playSpotDiscovered();
           }
         }
       } else {
@@ -2458,7 +3014,10 @@ export function GtaFmGame({
           sprint: keyDown('ShiftLeft', 'ShiftRight') || touchWalk.sprint || touchSprintRef.current,
           cameraYaw: camState.yaw,
         };
-        const dynamicColliders = [...GTA_COLLIDERS, getGtaTestVehicleCollider(vehicleRef.current)];
+        const dynamicColliders = [
+          ...GTA_COLLIDERS,
+          getGtaTestVehicleCollider(vehicleRef.current, activeVehicleSpec.config),
+        ];
         stateRef.current = stepGtaPlayer(stateRef.current, input, dt, dynamicColliders);
       }
       const next = stateRef.current;
@@ -2508,12 +3067,26 @@ export function GtaFmGame({
         stepAccumulator = 0;
       }
 
-      // Testfahrzeug-Mesh: Position, Ausrichtung, Räder, Bremslichter
+      // Spielerfahrzeug-Mesh: Position, Ausrichtung, Räder, Federung/Roll-Neigung, Bremslichter
+      const cameraModeNow = cameraModeRef.current;
       testVehicle.position.set(vehicle.x, vehicle.y, vehicle.z);
       testVehicle.rotation.y = vehicle.yaw;
+      testVehicle.visible = !(drivingNow && cameraModeNow === 'hood');
       for (const wheel of testVehicleWheels) {
         if (wheel.front) wheel.pivot.rotation.y = vehicle.steer;
         wheel.spin.rotation.x = vehicle.wheelSpin;
+      }
+      {
+        // Karosserie neigt sich beim Bremsen/Beschleunigen und lehnt sich in Kurven nach außen.
+        const targetPitch = drivingNow ? Math.max(-0.055, Math.min(0.07, -vehicleAccel * 0.006)) : 0;
+        const targetRoll = drivingNow
+          ? Math.max(-0.1, Math.min(0.1, -vehicle.yawRate * vehicle.speedForward * 0.0045))
+          : 0;
+        const bodySmooth = 1 - Math.exp(-8 * dt);
+        vehicleBody.rotation.x += (targetPitch - vehicleBody.rotation.x) * bodySmooth;
+        vehicleBody.rotation.z += (targetRoll - vehicleBody.rotation.z) * bodySmooth;
+        const bounce = drivingNow ? Math.min(0.05, Math.abs(vehicleAccel) * 0.0025) : 0;
+        vehicleBody.position.y += (bounce - vehicleBody.position.y) * bodySmooth;
       }
       if (testVehicleTailMat) {
         const brakingNow =
@@ -2522,7 +3095,7 @@ export function GtaFmGame({
       }
       testVehicleLabel.visible = !drivingNow;
 
-      // Einsteigen anbieten, wenn der Spieler zu Fuß nah am Testfahrzeug ist
+      // Einsteigen anbieten, wenn der Spieler zu Fuß nah am Spielerfahrzeug ist
       const nearVeh = !drivingNow && isNearGtaTestVehicle(next.x, next.z, vehicle);
       if (nearVeh !== nearVehicleRef.current) {
         nearVehicleRef.current = nearVeh;
@@ -2535,6 +3108,15 @@ export function GtaFmGame({
       }
       if (gearValueRef.current) {
         gearValueRef.current.textContent = drivingNow ? vehicle.gear : 'N';
+      }
+      const lapNow = lapStateRef.current;
+      if (lapTimeRef.current) {
+        lapTimeRef.current.textContent = formatGtaLapTime(
+          lapNow.lapActive && drivingNow ? lapNow.currentLapTime : null,
+        );
+      }
+      if (bestLapRef.current) {
+        bestLapRef.current.textContent = formatGtaLapTime(lapNow.bestLapTime);
       }
 
       // Spot proximity (während der Fahrt deaktiviert)
@@ -2622,32 +3204,72 @@ export function GtaFmGame({
         rain.geo.attributes.position.needsUpdate = true;
       }
 
-      // Kamera: freier Orbit zu Fuß, sanft mitlenkende Chase-Cam beim Fahren
-      if (drivingNow) {
-        if (!camState.dragging) {
-          const desiredYaw = vehicle.yaw + Math.PI;
-          camState.yaw += shortestAngleDelta(camState.yaw, desiredYaw) * (1 - Math.exp(-3.4 * dt));
-        }
-        targetVec.set(vehicle.x, vehicle.y + 1.35, vehicle.z);
+      // Kamera: zu Fuß Orbit; beim Fahren dynamische Verfolger-/Weit-/Hauben-Kamera.
+      let targetFov = 58;
+      if (drivingNow && cameraModeNow === 'hood') {
+        const hoodRig = getDriveCameraRig('hood', getVehicleSpeedKmh(vehicle), vehicle.slip);
+        const sin = Math.sin(vehicle.yaw);
+        const cos = Math.cos(vehicle.yaw);
+        const hoodX = vehicle.x + sin * hoodRig.forwardOffset;
+        const hoodY = vehicle.y + hoodRig.height;
+        const hoodZ = vehicle.z + cos * hoodRig.forwardOffset;
+        const smoothedHood = smoothChaseCamera(
+          { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+          { x: hoodX, y: hoodY, z: hoodZ },
+          dt,
+          { damping: hoodRig.damping, minHeight: 0.6 },
+        );
+        camera.position.set(smoothedHood.x, smoothedHood.y, smoothedHood.z);
+        camera.lookAt(hoodX + sin * 14, hoodY - 0.22, hoodZ + cos * 14);
+        targetFov = hoodRig.fov + Math.min(10, getVehicleSpeedKmh(vehicle) * 0.05);
       } else {
-        targetVec.set(next.x, 1.75, next.z);
+        const speedKmhNow = drivingNow ? getVehicleSpeedKmh(vehicle) : 0;
+        const rig = getDriveCameraRig(
+          drivingNow ? cameraModeNow : 'chase',
+          speedKmhNow,
+          drivingNow ? vehicle.slip : 0,
+        );
+        if (drivingNow) {
+          if (!camState.dragging) {
+            // Kamera blickt beim Driften zwischen Fahrzeugrichtung und Fahrtrichtung.
+            const speedAbs = Math.hypot(vehicle.vx, vehicle.vz);
+            const travelYaw = speedAbs > 3 ? Math.atan2(vehicle.vx, vehicle.vz) : vehicle.yaw;
+            const driftBlend = Math.min(1, vehicle.slip * 1.15) * 0.5;
+            const viewYaw = vehicle.yaw + shortestAngleDelta(vehicle.yaw, travelYaw) * driftBlend;
+            const desiredYaw = viewYaw + Math.PI;
+            camState.yaw +=
+              shortestAngleDelta(camState.yaw, desiredYaw) * (1 - Math.exp(-rig.yawResponse * dt));
+          }
+          targetVec.set(vehicle.x, vehicle.y + rig.height, vehicle.z);
+        } else {
+          targetVec.set(next.x, 1.75, next.z);
+        }
+        const baseDistance = cameraModeNow === 'far' ? 12.6 : 8.8;
+        const basePitch = cameraModeNow === 'far' ? 0.42 : 0.3;
+        const camDistance = drivingNow
+          ? camState.distance + Math.max(0, rig.distance - baseDistance)
+          : camState.distance;
+        const camPitch = Math.max(
+          0.08,
+          Math.min(0.92, camState.pitch + (drivingNow ? rig.pitch - basePitch : 0)),
+        );
+        const camPos = computeGtaCameraPosition(
+          { x: targetVec.x, y: targetVec.y, z: targetVec.z },
+          camState.yaw,
+          camPitch,
+          camDistance,
+        );
+        desiredCam.set(camPos.x, Math.max(1.15, camPos.y), camPos.z);
+        const smoothedCamera = smoothChaseCamera(
+          { x: camera.position.x, y: camera.position.y, z: camera.position.z },
+          { x: desiredCam.x, y: desiredCam.y, z: desiredCam.z },
+          dt,
+          { damping: drivingNow ? rig.damping : 10, minHeight: 1.15 },
+        );
+        camera.position.set(smoothedCamera.x, smoothedCamera.y, smoothedCamera.z);
+        camera.lookAt(targetVec.x, targetVec.y + 0.25, targetVec.z);
+        targetFov = drivingNow ? rig.fov + Math.min(9, speedKmhNow * 0.05) : 58;
       }
-      const camPos = computeGtaCameraPosition(
-        { x: targetVec.x, y: targetVec.y, z: targetVec.z },
-        camState.yaw,
-        camState.pitch,
-        camState.distance,
-      );
-      desiredCam.set(camPos.x, Math.max(1.15, camPos.y), camPos.z);
-      const smoothedCamera = smoothChaseCamera(
-        { x: camera.position.x, y: camera.position.y, z: camera.position.z },
-        { x: desiredCam.x, y: desiredCam.y, z: desiredCam.z },
-        dt,
-        { damping: 10, minHeight: 1.15 },
-      );
-      camera.position.set(smoothedCamera.x, smoothedCamera.y, smoothedCamera.z);
-      camera.lookAt(targetVec.x, targetVec.y + 0.25, targetVec.z);
-      const targetFov = drivingNow ? 60 + Math.min(9, getVehicleSpeedKmh(vehicle) * 0.07) : 58;
       const nextFov = camera.fov + (targetFov - camera.fov) * (1 - Math.exp(-4 * dt));
       if (Math.abs(nextFov - camera.fov) > 0.01) {
         camera.fov = nextFov;
@@ -2706,6 +3328,12 @@ export function GtaFmGame({
     `rounded-md px-2 py-1 text-[10px] font-extrabold uppercase tracking-wide transition-colors ${
       active
         ? 'bg-sky-400 text-[#08101c]'
+        : 'border border-sky-400/20 bg-[#0b1524] text-slate-300 hover:text-white'
+    }`;
+  const vehicleButtonClass = (active: boolean) =>
+    `rounded-lg px-2 py-1.5 text-left text-[10px] font-extrabold uppercase leading-tight tracking-wide transition-colors ${
+      active
+        ? 'bg-emerald-400 text-[#08101c] shadow-[0_0_16px_rgba(52,211,153,0.35)]'
         : 'border border-sky-400/20 bg-[#0b1524] text-slate-300 hover:text-white'
     }`;
   const touchInteractionLabel = dialogue
@@ -2810,7 +3438,7 @@ export function GtaFmGame({
                 NEON BAY
               </h1>
               <p className="mt-1 text-[11px] font-semibold text-slate-400">
-                Admin-Beta · Hafenblock · {playerName || 'Runner'}
+                Admin-Beta · Stadt · Drift · Speedway · {playerName || 'Runner'}
               </p>
             </div>
 
@@ -2878,8 +3506,48 @@ export function GtaFmGame({
               Zurück zum Portal
             </button>
 
-            <div className="w-[218px] rounded-2xl border border-sky-400/25 bg-[#08101c]/88 p-3 shadow-2xl backdrop-blur-md">
+            <div className="w-[236px] rounded-2xl border border-sky-400/25 bg-[#08101c]/88 p-3 shadow-2xl backdrop-blur-md">
               <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-sky-200">
+                  <Car className="h-3.5 w-3.5" /> Fahrzeug
+                </span>
+                <span className="font-mono text-[9px] text-slate-400">Wählbar</span>
+              </div>
+              <div className="mt-1.5 grid grid-cols-2 gap-1">
+                {GTA_VEHICLES.map((vehicleOption) => (
+                  <button
+                    key={vehicleOption.id}
+                    type="button"
+                    data-testid={`gta-fm-vehicle-${vehicleOption.id}`}
+                    onClick={() => handleSelectVehicle(vehicleOption.id)}
+                    aria-pressed={selectedVehicle.id === vehicleOption.id}
+                    className={vehicleButtonClass(selectedVehicle.id === vehicleOption.id)}
+                  >
+                    <span className="block">{vehicleOption.name}</span>
+                    <span className="block truncate text-[8px] font-bold normal-case opacity-80">
+                      {vehicleOption.modelLabel}
+                    </span>
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1.5 text-[10px] leading-snug text-slate-400">{selectedVehicle.tagline}</p>
+              <button
+                type="button"
+                onClick={cycleCameraMode}
+                data-testid="gta-fm-camera-btn"
+                className="mt-2 flex w-full items-center justify-between gap-2 rounded-xl border border-sky-400/20 bg-[#0b1524] px-2.5 py-1.5 text-[10px] font-extrabold text-slate-200 hover:text-white"
+              >
+                <span className="flex items-center gap-1.5">
+                  <Camera className="h-3.5 w-3.5 text-cyan-300" /> Kamera: {cameraModeLabel}
+                </span>
+                <span className="rounded border border-sky-400/30 px-1.5 py-0.5 font-mono text-[9px] text-sky-300">
+                  C
+                </span>
+              </button>
+
+              <div className="mt-3 h-px bg-sky-400/15" />
+
+              <div className="mt-3 flex items-center justify-between gap-2">
                 <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-sky-200">
                   <Gauge className="h-3.5 w-3.5" /> Grafik
                 </span>
@@ -2993,6 +3661,7 @@ export function GtaFmGame({
                   <span className="font-mono font-bold text-white">W/S</span> Gas &amp; Bremse ·{' '}
                   <span className="font-mono font-bold text-white">A/D</span> Lenken ·{' '}
                   <span className="font-mono font-bold text-white">Space</span> Handbremse ·{' '}
+                  <span className="font-mono font-bold text-white">C</span> Kamera-Ansicht ·{' '}
                   <span className="font-mono font-bold text-white">Maus</span> Kamera ·{' '}
                   <span className="font-mono font-bold text-white">E</span> Aussteigen
                 </>
@@ -3051,10 +3720,12 @@ export function GtaFmGame({
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-fuchsia-300">
-                      <Car className="h-3.5 w-3.5" /> BMR 336i · Gratis-Auto
+                      <Car className="h-3.5 w-3.5" /> {selectedVehicle.name} ·{' '}
+                      {selectedVehicle.modelLabel}
                     </p>
                     <p className="mt-0.5 text-[10px] leading-snug text-slate-400">
-                      W/S Gas &amp; Bremse · A/D Lenken · Space Handbremse · E Aussteigen
+                      {selectedVehicle.drivetrainLabel} · W/S Gas &amp; Bremse · A/D Lenken · Space
+                      Handbremse · C Kamera · E Aussteigen
                     </p>
                   </div>
                   <div className="flex shrink-0 items-end gap-2">
@@ -3075,6 +3746,20 @@ export function GtaFmGame({
                     </span>
                   </div>
                 </div>
+                <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 border-t border-fuchsia-400/15 pt-1.5 font-mono text-[10px] text-slate-300">
+                  <span className="flex items-center gap-1 font-bold uppercase tracking-wider text-cyan-300">
+                    <Flag className="h-3 w-3" /> Speedway
+                  </span>
+                  <span className="text-slate-400">Runde</span>
+                  <span ref={lapTimeRef} data-testid="gta-fm-lap-time">
+                    --:--.--
+                  </span>
+                  <span className="text-slate-600">·</span>
+                  <span className="text-slate-400">Best</span>
+                  <span ref={bestLapRef} data-testid="gta-fm-best-lap" className="text-cyan-200">
+                    {formatGtaLapTime(lapStateRef.current.bestLapTime)}
+                  </span>
+                </div>
               </div>
             )}
 
@@ -3088,9 +3773,9 @@ export function GtaFmGame({
                 <span className="rounded-lg bg-fuchsia-400 px-2 py-0.5 font-mono text-[11px] font-black text-[#08101c]">
                   E
                 </span>
-                <span>BMR 336i einsteigen</span>
+                <span>{selectedVehicle.name} einsteigen</span>
                 <span className="text-slate-500">·</span>
-                <span className="text-fuchsia-300">Reihensechszylinder</span>
+                <span className="text-fuchsia-300">{selectedVehicle.modelLabel}</span>
               </button>
             )}
 
@@ -3200,6 +3885,9 @@ export function GtaFmGame({
             >
               <div className="flex items-center gap-2">
                 <Car className="h-3.5 w-3.5 text-fuchsia-300" />
+                <span className="text-[9px] font-extrabold uppercase tracking-wide text-fuchsia-200">
+                  {selectedVehicle.name}
+                </span>
                 <span
                   ref={speedValueRef}
                   data-testid="gta-fm-speed-value"
@@ -3214,6 +3902,23 @@ export function GtaFmGame({
                   className="rounded-md border border-sky-400/40 bg-sky-400/10 px-1.5 py-0.5 font-mono text-[10px] font-black text-sky-200"
                 >
                   N
+                </span>
+                <span className="h-4 w-px bg-fuchsia-400/25" />
+                <Flag className="h-3 w-3 text-cyan-300" />
+                <span
+                  ref={lapTimeRef}
+                  data-testid="gta-fm-lap-time"
+                  className="font-mono text-[10px] font-bold text-cyan-200"
+                >
+                  --:--.--
+                </span>
+                <span className="font-mono text-[9px] text-slate-500">Best</span>
+                <span
+                  ref={bestLapRef}
+                  data-testid="gta-fm-best-lap"
+                  className="font-mono text-[9px] text-slate-300"
+                >
+                  {formatGtaLapTime(lapStateRef.current.bestLapTime)}
                 </span>
               </div>
             </div>
@@ -3452,6 +4157,48 @@ export function GtaFmGame({
 
               <div className="rounded-xl border border-sky-400/15 bg-[#0a1324]/85 p-2">
                 <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-sky-200">
+                    <Car className="h-3.5 w-3.5" /> Fahrzeug
+                  </span>
+                  <span className="font-mono text-[9px] text-slate-400">Wählbar</span>
+                </div>
+                <div className="mt-1.5 grid grid-cols-2 gap-1">
+                  {GTA_VEHICLES.map((vehicleOption) => (
+                    <button
+                      key={vehicleOption.id}
+                      type="button"
+                      data-testid={`gta-fm-vehicle-${vehicleOption.id}`}
+                      onClick={() => handleSelectVehicle(vehicleOption.id)}
+                      aria-pressed={selectedVehicle.id === vehicleOption.id}
+                      className={`${vehicleButtonClass(selectedVehicle.id === vehicleOption.id)} min-h-9 text-xs`}
+                    >
+                      <span className="block">{vehicleOption.name}</span>
+                      <span className="block truncate text-[8px] font-bold normal-case opacity-80">
+                        {vehicleOption.modelLabel}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                <p className="mt-1.5 text-[10px] leading-snug text-slate-400">
+                  {selectedVehicle.tagline}
+                </p>
+                <button
+                  type="button"
+                  onClick={cycleCameraMode}
+                  data-testid="gta-fm-camera-btn"
+                  className="mt-2 flex min-h-8 w-full items-center justify-between gap-2 rounded-lg border border-sky-400/20 bg-[#0b1524] px-2.5 py-1.5 text-[10px] font-extrabold text-slate-200 hover:text-white"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <Camera className="h-3.5 w-3.5 text-cyan-300" /> Kamera: {cameraModeLabel}
+                  </span>
+                  <span className="rounded border border-sky-400/30 px-1.5 py-0.5 font-mono text-[9px] text-sky-300">
+                    C
+                  </span>
+                </button>
+
+                <div className="mt-2 h-px bg-sky-400/15" />
+
+                <div className="mt-2 flex items-center justify-between gap-2">
                   <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-sky-200">
                     <Gauge className="h-3.5 w-3.5" /> Grafik
                   </span>

@@ -67,6 +67,10 @@ export interface VehicleConfig {
   collisionOffsets: [number, number];
   yawInertia: number;
   fixedStep: number;
+  /** Leistungsabfall zum Top-Speed (0..1). Standard 0.4; Elektroautos ziehen fast flach durch. */
+  topEndPowerDrop?: number;
+  /** Motorbremse / Rekuperation in m/s², wenn Gas und Bremse losgelassen sind. */
+  engineBraking?: number;
 }
 
 export interface VehicleInput {
@@ -113,24 +117,27 @@ export interface ChaseCameraPose {
   z: number;
 }
 
-/** Standard-Testfahrzeug (kompakter Coupé-Prototyp für die Physik-Basis). */
-export const GTA_TEST_CAR_CONFIG: VehicleConfig = {
+/**
+ * BMR 336i (BMW-E36-Klasse): hecklastiger Sauger mit Drift-Grip.
+ * Etwas trägeres Ansprechverhalten, dafür bricht das Heck mit der Handbremse willig aus.
+ */
+export const GTA_BMR336I_CONFIG: VehicleConfig = {
   mass: 1280,
-  engineAcceleration: 10.4,
+  engineAcceleration: 11.4,
   reverseAcceleration: 4.8,
   brakeDeceleration: 16.5,
   handbrakeDeceleration: 8.5,
-  maxForwardSpeed: 34,
+  maxForwardSpeed: 50,
   maxReverseSpeed: 9,
-  dragCoefficient: 0.0092,
-  rollingResistance: 0.45,
+  dragCoefficient: 0.0034,
+  rollingResistance: 0.8,
   wheelbase: 2.65,
   maxSteeringAngle: 0.56,
   steeringRate: 3.2,
   steeringReturnRate: 4.6,
   maxLateralAccel: 8.6,
   lateralGrip: 8.2,
-  handbrakeLateralGrip: 1.7,
+  handbrakeLateralGrip: 1.6,
   yawResponse: 11,
   restitution: 0.16,
   collisionFriction: 0.24,
@@ -140,6 +147,45 @@ export const GTA_TEST_CAR_CONFIG: VehicleConfig = {
   collisionOffsets: [-1.2, 1.2],
   yawInertia: 1.1,
   fixedStep: 1 / 120,
+  topEndPowerDrop: 0.35,
+  engineBraking: 0.15,
+};
+
+/** Bestehendes Testfahrzeug = BMR 336i (Alias, damit alte Tests/Aufrufer stabil bleiben). */
+export const GTA_TEST_CAR_CONFIG: VehicleConfig = GTA_BMR336I_CONFIG;
+
+/**
+ * Volt E (Tesla-Stil): schwerer Elektro-Allradler mit sofortigem Drehmoment.
+ * Hoher Anzug ab 0 km/h, flaches Drehmomentband, viel Quergrip und Rekuperation.
+ */
+export const GTA_TESLA_CONFIG: VehicleConfig = {
+  mass: 2120,
+  engineAcceleration: 16.8,
+  reverseAcceleration: 5.8,
+  brakeDeceleration: 18,
+  handbrakeDeceleration: 9.5,
+  maxForwardSpeed: 58,
+  maxReverseSpeed: 9,
+  dragCoefficient: 0.003,
+  rollingResistance: 0.45,
+  wheelbase: 2.9,
+  maxSteeringAngle: 0.5,
+  steeringRate: 3.4,
+  steeringReturnRate: 5,
+  maxLateralAccel: 10.6,
+  lateralGrip: 10.2,
+  handbrakeLateralGrip: 3.3,
+  yawResponse: 10.6,
+  restitution: 0.13,
+  collisionFriction: 0.28,
+  gravity: 9.81,
+  maxStepHeight: 0.25,
+  collisionRadius: 0.97,
+  collisionOffsets: [-1.35, 1.35],
+  yawInertia: 1.15,
+  fixedStep: 1 / 120,
+  topEndPowerDrop: 0.14,
+  engineBraking: 2.2,
 };
 
 export function clamp(value: number, min: number, max: number): number {
@@ -403,12 +449,13 @@ function stepVehicleSub(
       longitudinalAccel -= config.brakeDeceleration * input.brake;
     } else {
       if (input.throttle > 0) {
-        if (forwardSpeed < -0.6) {
-          longitudinalAccel += config.brakeDeceleration * input.throttle;
-        } else {
-          const powerDrop = 1 - 0.4 * clamp(forwardSpeed / config.maxForwardSpeed, 0, 1);
-          longitudinalAccel += config.engineAcceleration * input.throttle * powerDrop;
-        }
+                if (forwardSpeed < -0.6) {
+            longitudinalAccel += config.brakeDeceleration * input.throttle;
+          } else {
+            const drop = config.topEndPowerDrop ?? 0.4;
+            const powerDrop = 1 - drop * clamp(forwardSpeed / config.maxForwardSpeed, 0, 1);
+            longitudinalAccel += config.engineAcceleration * input.throttle * powerDrop;
+          }
       }
       if (input.brake > 0) {
         if (forwardSpeed > 0.6) {
@@ -446,6 +493,17 @@ function stepVehicleSub(
     } else {
       forwardSpeed = 0;
     }
+  }
+
+  // Motorbremse / Rekuperation (Elektroauto verlangsamt beim Segeln deutlich).
+  if (
+    state.onGround &&
+    (config.engineBraking ?? 0) > 0 &&
+    input.throttle === 0 &&
+    input.brake === 0 &&
+    !input.handbrake
+  ) {
+    forwardSpeed = moveToward(forwardSpeed, 0, (config.engineBraking ?? 0) * dt);
   }
 
   // Handbremse blockiert Hinterräder und bremst stark.
@@ -635,4 +693,72 @@ export function smoothChaseCamera(
 /** Kürzeste Winkeldifferenz zwischen zwei Winkeln in rad. */
 export function shortestAngleDelta(from: number, to: number): number {
   return normalizeAngle(to - from);
+}
+
+export type VehicleCameraMode = 'chase' | 'far' | 'hood';
+
+export interface DriveCameraRig {
+  /** Abstand hinter dem Fahrzeug (0 bei Hauben-Kamera). */
+  distance: number;
+  /** Basis-Neigung (rad) für die Verfolgerkamera. */
+  pitch: number;
+  /** Basis-Sichtfeld in Grad (wächst mit Tempo). */
+  fov: number;
+  /** Glättungsrate der Kameraposition. */
+  damping: number;
+  /** Wie schnell die Kamera dem Gierwinkel folgt. */
+  yawResponse: number;
+  /** Vorwärtsversatz der Kamera (Hauben-Kamera). */
+  forwardOffset: number;
+  /** Kamerahöhe über dem Fahrzeug (Hauben-Kamera / Look-Ziel). */
+  height: number;
+  /** Fahrzeug-Mesh ausblenden (Hauben-Kamera). */
+  hideVehicle: boolean;
+}
+
+/**
+ * Kamera-Rig pro Ansicht: Verfolger zieht bei Tempo und Drift dynamisch zurück,
+ * die weite Ansicht bleibt weiter weg, die Hauben-Kamera sitzt fest am Fahrzeug.
+ */
+export function getDriveCameraRig(
+  mode: VehicleCameraMode,
+  speedKmh: number,
+  slip: number,
+): DriveCameraRig {
+  const speedNorm = clamp(Number.isFinite(speedKmh) ? speedKmh / 200 : 0, 0, 1);
+  const slipClamped = clamp(Number.isFinite(slip) ? slip : 0, 0, 1);
+  if (mode === 'hood') {
+    return {
+      distance: 0,
+      pitch: 0,
+      fov: 66 + speedNorm * 12,
+      damping: 26,
+      yawResponse: 20,
+      forwardOffset: 0.92,
+      height: 1.2,
+      hideVehicle: true,
+    };
+  }
+  if (mode === 'far') {
+    return {
+      distance: 12.8 + speedNorm * 2.6 + slipClamped * 1.4,
+      pitch: 0.42 + speedNorm * 0.03,
+      fov: 62 + speedNorm * 7,
+      damping: 7,
+      yawResponse: 3,
+      forwardOffset: 0,
+      height: 1.4,
+      hideVehicle: false,
+    };
+  }
+  return {
+    distance: 8.8 + speedNorm * 2.2 + slipClamped * 1.6,
+    pitch: 0.3 + speedNorm * 0.03,
+    fov: 60 + speedNorm * 8,
+    damping: 9.5,
+    yawResponse: 4.4,
+    forwardOffset: 0,
+    height: 1.35,
+    hideVehicle: false,
+  };
 }

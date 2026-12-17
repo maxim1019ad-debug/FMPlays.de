@@ -5,9 +5,12 @@
  */
 
 import {
+  GTA_BMR336I_CONFIG,
+  GTA_TESLA_CONFIG,
   buildVehicleAabb,
   createVehicleState,
   type PhysicsWorld,
+  type VehicleConfig,
   type VehicleState,
 } from '../game/gtaFmPhysics.ts';
 
@@ -180,8 +183,10 @@ export interface GtaInputState {
   cameraYaw: number;
 }
 
-export const GTA_FM_VERSION = 'v1.4';
+export const GTA_FM_VERSION = 'v1.5';
 export const GTA_FM_PROGRESS_KEY = 'fmplays_gta_fm_v14_progress';
+export const GTA_VEHICLE_STORAGE_KEY = 'fmplays_gta_fm_vehicle_v15';
+export const GTA_BEST_LAP_STORAGE_KEY = 'fmplays_gta_fm_best_lap_v15';
 
 export const GTA_PLAYER_RADIUS = 0.45;
 export const GTA_WALK_SPEED = 4.3;
@@ -191,13 +196,15 @@ export const GTA_BLOCK_BOUNDS = {
   minX: -124,
   maxX: 124,
   minZ: -37,
-  maxZ: 124,
+  maxZ: 196,
 };
 
 /** Straßenraster: vertikale Straßen (x) und horizontale Straßen (z). */
 export const GTA_ROAD_X: readonly number[] = [-80, 0, 80];
-export const GTA_ROAD_Z: readonly number[] = [0, 80];
+export const GTA_ROAD_Z: readonly number[] = [0, 80, 132];
 export const GTA_ROAD_HALF_WIDTH = 4.2;
+/** Die vertikalen Stadtstraßen enden an der Südachse (z = 132) vor dem Industriegebiet. */
+export const GTA_CITY_ROAD_MAX_Z = 132;
 
 /** Spieler startet direkt vor dem BMR-Autohändler (FM Garage). */
 export const GTA_SPAWN: { x: number; z: number; yaw: number } = {
@@ -504,6 +511,39 @@ export const GTA_BUILDINGS: GtaBuilding[] = [
     colorHex: 0x283349,
     accentHex: 0xfb7185,
   },
+  // ---- Industrie- & Speedway-Zone im Süden (z 142..196) ----
+  {
+    id: 'industrial-warehouse-west',
+    x: -98,
+    z: 162,
+    width: 30,
+    depth: 26,
+    height: 12,
+    colorHex: 0x2b3147,
+    accentHex: 0xf59e0b,
+    label: 'Industriehalle West',
+  },
+  {
+    id: 'industrial-depot-south',
+    x: -98,
+    z: 186,
+    width: 26,
+    depth: 12,
+    height: 8,
+    colorHex: 0x33324a,
+    accentHex: 0xfbbf24,
+  },
+  {
+    id: 'speedway-paddock',
+    x: 64,
+    z: 168,
+    width: 46,
+    depth: 16,
+    height: 8,
+    colorHex: 0x1f2a44,
+    accentHex: 0x38bdf8,
+    label: 'Speedway Paddock',
+  },
 ];
 
 export const GTA_PROPS: GtaProp[] = [
@@ -644,7 +684,286 @@ export const GTA_RADIO_STATIONS: GtaRadioStation[] = [
   },
 ];
 
-/** Kollisionen: Gebäude + parkende Autos (Spieler wird als Kreis behandelt). */
+// ---------------------------------------------------------------------------
+// Süd-Zone: Industrie, Drift-Gelände und Neon Bay Speedway
+// ---------------------------------------------------------------------------
+
+/** Asphaltierte Süd-Zone (Industriegebiet + Drift + Rennstrecke) hinter der Südachse. */
+export const GTA_SOUTH_ZONE = {
+  minX: GTA_BLOCK_BOUNDS.minX,
+  maxX: GTA_BLOCK_BOUNDS.maxX,
+  minZ: 142,
+  maxZ: GTA_BLOCK_BOUNDS.maxZ,
+} as const;
+
+/** Zufahrten von der Südachse (z = 132) zum Drift-Gelände und zum Speedway. */
+export const GTA_CONNECTORS = [
+  { id: 'connector-drift', minX: -46, maxX: -34, minZ: 127.8, maxZ: 148 },
+  { id: 'connector-speedway', minX: 59, maxX: 69, minZ: 127.8, maxZ: 148 },
+] as const;
+
+/** Industrie- und Drift-Gelände im Südwesten. */
+export const GTA_DRIFT_YARD = {
+  id: 'drift-yard',
+  name: 'Industrial Drift Yard',
+  minX: -70,
+  maxX: -10,
+  minZ: 148,
+  maxZ: 190,
+} as const;
+
+/** Rechteckiger Rundkurs im Südosten (Breite 8,4 m, Centerline-Rechteck 104 × 40 m). */
+export const GTA_SPEEDWAY = {
+  id: 'neon-bay-speedway',
+  name: 'Neon Bay Speedway',
+  halfWidth: 4.2,
+  outer: { minX: 7.8, maxX: 120.2, minZ: 143.8, maxZ: 192.2 },
+  inner: { minX: 16.2, maxX: 111.8, minZ: 152.2, maxZ: 183.8 },
+  startLine: { x: 64, z: 148 },
+} as const;
+
+export type GtaBarrierKind = 'tire' | 'guardrail' | 'concrete';
+
+export interface GtaBarrier {
+  id: string;
+  kind: GtaBarrierKind;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  height: number;
+}
+
+/** Reifenwälle, Beton-Inseln und Leitplanken mit Lücken für die Zufahrten. */
+export const GTA_BARRIERS: GtaBarrier[] = [
+  // Drift-Gelände: Reifenwälle rundherum, Einfahrt im Norden (x -46..-34)
+  { id: 'drift-wall-n-west', kind: 'tire', minX: -70, maxX: -46, minZ: 147, maxZ: 148, height: 1.1 },
+  { id: 'drift-wall-n-east', kind: 'tire', minX: -34, maxX: -10, minZ: 147, maxZ: 148, height: 1.1 },
+  { id: 'drift-wall-south', kind: 'tire', minX: -70, maxX: -10, minZ: 190, maxZ: 191, height: 1.1 },
+  { id: 'drift-wall-west', kind: 'tire', minX: -71, maxX: -70, minZ: 147, maxZ: 191, height: 1.1 },
+  { id: 'drift-wall-east', kind: 'tire', minX: -10, maxX: -9, minZ: 147, maxZ: 191, height: 1.1 },
+  // Beton-Inseln mitten auf dem Platz: Slalom- und Donut-Ziele
+  { id: 'drift-island-west', kind: 'concrete', minX: -52, maxX: -46, minZ: 166, maxZ: 172, height: 1.0 },
+  { id: 'drift-island-east', kind: 'concrete', minX: -34, maxX: -28, minZ: 166, maxZ: 172, height: 1.0 },
+  // Speedway: Leitplanken außen, Einfahrt im Norden (x 59..69)
+  { id: 'speedway-outer-n-west', kind: 'guardrail', minX: 7.8, maxX: 59, minZ: 142.8, maxZ: 143.8, height: 1.3 },
+  { id: 'speedway-outer-n-east', kind: 'guardrail', minX: 69, maxX: 120.2, minZ: 142.8, maxZ: 143.8, height: 1.3 },
+  { id: 'speedway-outer-south', kind: 'guardrail', minX: 7.8, maxX: 120.2, minZ: 192.2, maxZ: 193.2, height: 1.3 },
+  { id: 'speedway-outer-west', kind: 'guardrail', minX: 6.8, maxX: 7.8, minZ: 142.8, maxZ: 193.2, height: 1.3 },
+  { id: 'speedway-outer-east', kind: 'guardrail', minX: 120.2, maxX: 121.2, minZ: 142.8, maxZ: 193.2, height: 1.3 },
+];
+
+/** Torfolge für eine Speedway-Runde: Start/Ziel (Ost) → Kurve 1 (Süd) → Kurve 2 (West) → Kurve 3 (Nord). */
+export interface GtaTrackGate {
+  index: number;
+  x: number;
+  z: number;
+  radius: number;
+  dirX: number;
+  dirZ: number;
+}
+
+export const GTA_TRACK_GATES: GtaTrackGate[] = [
+  { index: 0, x: 64, z: 148, radius: 7, dirX: 1, dirZ: 0 },
+  { index: 1, x: 116, z: 168, radius: 7, dirX: 0, dirZ: 1 },
+  { index: 2, x: 64, z: 188, radius: 7, dirX: -1, dirZ: 0 },
+  { index: 3, x: 12, z: 168, radius: 7, dirX: 0, dirZ: -1 },
+];
+
+export interface GtaTrackState {
+  nextGateIndex: number;
+  lapActive: boolean;
+  lapStartTime: number;
+  currentLapTime: number;
+  lastLapTime: number | null;
+  bestLapTime: number | null;
+  lapCount: number;
+}
+
+export function createGtaTrackState(bestLapTime: number | null = null): GtaTrackState {
+  return {
+    nextGateIndex: 0,
+    lapActive: false,
+    lapStartTime: 0,
+    currentLapTime: 0,
+    lastLapTime: null,
+    bestLapTime:
+      typeof bestLapTime === 'number' && Number.isFinite(bestLapTime) && bestLapTime > 0
+        ? bestLapTime
+        : null,
+    lapCount: 0,
+  };
+}
+
+/** Reine Rundenlogik: Tore in Reihenfolge und mit passender Fahrtrichtung durchfahren. */
+export function stepGtaTrackLap(
+  state: GtaTrackState,
+  vehicle: { x: number; z: number; vx: number; vz: number },
+  timeSec: number,
+): GtaTrackState {
+  const now = Number.isFinite(timeSec) ? timeSec : 0;
+  const gate = GTA_TRACK_GATES[state.nextGateIndex] ?? GTA_TRACK_GATES[0];
+  const dx = vehicle.x - gate.x;
+  const dz = vehicle.z - gate.z;
+  const inGate = dx * dx + dz * dz <= gate.radius * gate.radius;
+  const forwardAlong = vehicle.vx * gate.dirX + vehicle.vz * gate.dirZ;
+  if (!inGate || forwardAlong < 1.5) {
+    return {
+      ...state,
+      currentLapTime: state.lapActive ? Math.max(0, now - state.lapStartTime) : 0,
+    };
+  }
+
+  let { lapActive, lapStartTime, lastLapTime, bestLapTime, lapCount } = state;
+  if (state.nextGateIndex === 0) {
+    if (lapActive) {
+      const lapTime = now - lapStartTime;
+      if (lapTime >= 3) {
+        lastLapTime = lapTime;
+        bestLapTime = bestLapTime === null || lapTime < bestLapTime ? lapTime : bestLapTime;
+        lapCount += 1;
+      }
+    }
+    lapActive = true;
+    lapStartTime = now;
+  }
+  const nextGateIndex = (state.nextGateIndex + 1) % GTA_TRACK_GATES.length;
+  return {
+    nextGateIndex,
+    lapActive,
+    lapStartTime,
+    currentLapTime: lapActive ? Math.max(0, now - lapStartTime) : 0,
+    lastLapTime,
+    bestLapTime,
+    lapCount,
+  };
+}
+
+export function formatGtaLapTime(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0) {
+    return '--:--.--';
+  }
+  const totalCentis = Math.max(0, Math.round(seconds * 100));
+  const mins = Math.floor(totalCentis / 6000);
+  const restSeconds = (totalCentis % 6000) / 100;
+  return `${String(mins).padStart(2, '0')}:${restSeconds.toFixed(2).padStart(5, '0')}`;
+}
+
+export function loadStoredGtaBestLap(): number | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(GTA_BEST_LAP_STORAGE_KEY);
+    if (!raw) return null;
+    const value = Number(raw);
+    return Number.isFinite(value) && value > 0 ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveStoredGtaBestLap(seconds: number): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(GTA_BEST_LAP_STORAGE_KEY, String(seconds));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Fahrzeuge, Kamera-Ansichten und Speicherung
+// ---------------------------------------------------------------------------
+
+export type GtaVehicleId = 'bmr336i' | 'tesla';
+export type GtaVehicleSoundProfile = 'inline6' | 'electric';
+
+export interface GtaVehicleSpec {
+  id: GtaVehicleId;
+  name: string;
+  /** Vorbild-Klasse für die Anzeige (z. B. BMW-E36-Klasse, Tesla-Stil). */
+  modelLabel: string;
+  tagline: string;
+  description: string;
+  accentHex: number;
+  paintHex: number;
+  /** Schlüssel in GTA_CAR_MODEL_FILES / GtaModelLibrary. */
+  modelKey: string;
+  soundProfile: GtaVehicleSoundProfile;
+  drivetrainLabel: string;
+  config: VehicleConfig;
+}
+
+export const GTA_VEHICLES: readonly GtaVehicleSpec[] = [
+  {
+    id: 'bmr336i',
+    name: 'BMR 336i',
+    modelLabel: 'BMW-E36-Klasse',
+    tagline: 'Reihensechszylinder · Heckantrieb · Drift-Maschine',
+    description:
+      'Klassischer 90er-Sportler mit Heckantrieb: drehfreudiger Sauger, kerniger Auspuff und ein Heck, das mit der Handbremse willig ausbricht.',
+    accentHex: 0x22c55e,
+    paintHex: 0x2f7d5b,
+    modelKey: 'player',
+    soundProfile: 'inline6',
+    drivetrainLabel: 'RWD · 6-Zylinder',
+    config: GTA_BMR336I_CONFIG,
+  },
+  {
+    id: 'tesla',
+    name: 'Volt E',
+    modelLabel: 'Tesla-Stil · Elektro',
+    tagline: 'Sofortiges Drehmoment · E-Motor · Allrad-Grip',
+    description:
+      'Moderne Elektro-Limousine im Tesla-Stil: volles Drehmoment ab 0 km/h, leises futuristisches Surren, starke Rekuperation und viel Grip in Kurven.',
+    accentHex: 0x60a5fa,
+    paintHex: 0xf1f5f9,
+    modelKey: 'player-tesla',
+    soundProfile: 'electric',
+    drivetrainLabel: 'AWD · E-Motor',
+    config: GTA_TESLA_CONFIG,
+  },
+];
+
+export function normalizeGtaVehicleId(raw: unknown): GtaVehicleId {
+  return raw === 'tesla' ? 'tesla' : 'bmr336i';
+}
+
+export function getGtaVehicleSpec(id: unknown): GtaVehicleSpec {
+  const normalized = normalizeGtaVehicleId(id);
+  return GTA_VEHICLES.find((v) => v.id === normalized) ?? GTA_VEHICLES[0];
+}
+
+export function loadStoredGtaVehicleId(): GtaVehicleId {
+  if (typeof window === 'undefined') return 'bmr336i';
+  try {
+    return normalizeGtaVehicleId(window.localStorage.getItem(GTA_VEHICLE_STORAGE_KEY));
+  } catch {
+    return 'bmr336i';
+  }
+}
+
+export function saveStoredGtaVehicleId(id: GtaVehicleId): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(GTA_VEHICLE_STORAGE_KEY, id);
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+export type GtaCameraMode = 'chase' | 'far' | 'hood';
+
+export const GTA_CAMERA_MODES: readonly { id: GtaCameraMode; label: string }[] = [
+  { id: 'chase', label: 'Verfolger' },
+  { id: 'far', label: 'Weit' },
+  { id: 'hood', label: 'Motorhaube' },
+];
+
+export function normalizeGtaCameraMode(raw: unknown): GtaCameraMode {
+  return raw === 'far' || raw === 'hood' ? raw : 'chase';
+}
+
+/** Kollisionen: Gebäude + parkende Autos + Barrieren (Spieler wird als Kreis behandelt). */
 export const GTA_COLLIDERS: GtaCollider[] = [
   ...GTA_BUILDINGS.map((b) => ({
     id: b.id,
@@ -667,6 +986,22 @@ export const GTA_COLLIDERS: GtaCollider[] = [
       height: 1.5,
     };
   }),
+  ...GTA_BARRIERS.map((b) => ({
+    id: b.id,
+    minX: b.minX,
+    maxX: b.maxX,
+    minZ: b.minZ,
+    maxZ: b.maxZ,
+    height: b.height,
+  })),
+  {
+    id: 'speedway-infield',
+    minX: GTA_SPEEDWAY.inner.minX,
+    maxX: GTA_SPEEDWAY.inner.maxX,
+    minZ: GTA_SPEEDWAY.inner.minZ,
+    maxZ: GTA_SPEEDWAY.inner.maxZ,
+    height: 1.2,
+  },
 ];
 
 export function createInitialGtaPlayerState(): GtaPlayerState {
@@ -897,12 +1232,24 @@ export function saveStoredGtaProgress(progress: GtaProgress): void {
   }
 }
 
-/** Bodenhöhe: Straßen liegen bei 0,02 m, Gehwege/Bordsteine bei 0,18 m. */
+/** Bodenhöhe: Straßen, Anbindungen, Drift-Gelände und Speedway liegen bei 0,02 m, Gehwege bei 0,18 m. */
 export function getGtaGroundHeight(x: number, z: number): number {
-  const nearRoad =
-    GTA_ROAD_X.some((rx) => Math.abs(x - rx) <= GTA_ROAD_HALF_WIDTH) ||
-    GTA_ROAD_Z.some((rz) => Math.abs(z - rz) <= GTA_ROAD_HALF_WIDTH);
-  return nearRoad ? 0.02 : 0.18;
+  if (z >= GTA_SOUTH_ZONE.minZ && z <= GTA_SOUTH_ZONE.maxZ) return 0.02;
+  for (const connector of GTA_CONNECTORS) {
+    if (
+      x >= connector.minX &&
+      x <= connector.maxX &&
+      z >= connector.minZ &&
+      z <= connector.maxZ
+    ) {
+      return 0.02;
+    }
+  }
+  const nearHorizontalRoad = GTA_ROAD_Z.some((rz) => Math.abs(z - rz) <= GTA_ROAD_HALF_WIDTH);
+  const nearVerticalRoad =
+    z <= GTA_CITY_ROAD_MAX_Z + GTA_ROAD_HALF_WIDTH &&
+    GTA_ROAD_X.some((rx) => Math.abs(x - rx) <= GTA_ROAD_HALF_WIDTH);
+  return nearHorizontalRoad || nearVerticalRoad ? 0.02 : 0.18;
 }
 
 /** Physik-Welt für Fahrzeuge: statische Kollider, Block-Grenzen und Bodenhöhen. */
@@ -938,6 +1285,7 @@ export function isNearGtaTestVehicle(
 /** Achsenparalleler Kollider des Testfahrzeugs für die On-Foot-Kollision. */
 export function getGtaTestVehicleCollider(
   vehicle: Pick<VehicleState, 'x' | 'z' | 'yaw'>,
+  config: VehicleConfig = GTA_BMR336I_CONFIG,
 ): GtaCollider {
-  return buildVehicleAabb('test-vehicle', vehicle);
+  return buildVehicleAabb('test-vehicle', vehicle, config);
 }
