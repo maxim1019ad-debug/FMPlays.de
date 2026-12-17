@@ -108,13 +108,13 @@ export const GTA_FM_GAME: MainGameItem = {
   studio: 'FMPlays',
   thumbnail: '',
   description:
-    'GTA FM ist aktuell eine geschlossene Admin-Beta: Nur verifizierte Admins betreten Neon Bay. Die Stadt hat breite Straßen mit Markierungen, Hochhäuser, NPC-Verkehr auf dem Südring, Industriehalle, ein Drift-Gelände und den Neon-Bay-Speedway mit Rundenzeit und Checkpoint-Rennen samt Bestenliste. Wählbar sind der BMR 336i (BMW-E36-Klasse, Heckantrieb, Drift), der Volt E (Tesla-Stil, sofortiges Drehmoment) und die MX 450 (Motocross, leicht und handlich). Am Kontakt-HQ startet die Kurierfahrt: 3 Pakete in 150 Sekunden durch die Stadt liefern.',
+    'GTA FM ist aktuell eine geschlossene Admin-Beta: Nur verifizierte Admins betreten Neon Bay. Die Stadt hat breite Straßen mit Markierungen, Hochhäuser, NPC-Verkehr auf dem Südring und den Innenstraßen x = 0 / z = 0 (parkende Autos stehen in Parkbuchten), Industriehalle, ein Drift-Gelände und den Neon-Bay-Speedway mit Rundenzeit und Checkpoint-Rennen samt Bestenliste. Wählbar sind der BMR 336i (BMW-E36-Klasse, Heckantrieb, Drift), der Volt E (Tesla-Stil, sofortiges Drehmoment) und die MX 450 (Motocross, leicht und handlich). Am Kontakt-HQ startet die Kurierfahrt: 3 Pakete in 150 Sekunden durch die Stadt liefern.',
   roadmapTarget: 'Admin-Beta · Stadt, Verkehr, Missionen, Drift, Speedway & Rennen',
   highlights: [
     'Nur für Admins spielbar: Zugang über Anmeldung und serverseitige Admin-Prüfung',
-    'Neon Bay: Straßenraster mit Markierungen, Gehwegen, Kreuzungen, Hochhäusern, HDRI-Nachtlicht, Industriehalle, Drift-Gelände & Speedway',
+                'Neon Bay: Straßenraster mit Markierungen, Gehwegen, Kreuzungen und echten CC0-GLB-Gebäuden; PBR-Texturen (Asphalt, Gehweg, Beton, Gras), Sonnenuntergangs-HDRI, Umgebungs-Assets (Laternen, Bäume, Zäune, Schilder, Leitplanken, Reifenstapel), Industriehalle, Drift-Gelände & Speedway',
     'Drei Fahrzeuge im Menü wählbar: BMR 336i (BMW-E36-Klasse, Heckantrieb, Drift), Volt E (Tesla-Stil, E-Antrieb, Allrad-Grip) und MX 450 (Motocross, Einzylinder, 118 kg)',
-    'NPC-Verkehr: Autos fahren im Rechtsverkehr über den Südring, bremsen vor Kurven, anderen Autos und dem Spieler',
+    'NPC-Verkehr: Autos fahren im Rechtsverkehr über den Südring und die Innenringe (x = 0, z = 0), bremsen vor Kurven, anderen Autos und dem Spieler; parkende Autos stehen in Parkbuchten',
     'Kurierfahrt am Kontakt-HQ: 3 Lieferstopps (Hafen-Promenade, East Mall, Speedway), 150 s Zeitlimit, HUD mit Timer & Distanz, 3D-Zielmarker und lokale Bestzeit',
     'Checkpoint-Rennen auf dem Speedway: 2 Runden, 8 Checkpoints, Countdown, Rundenzeit & Bestenliste (Server mit Neon-DB, lokaler Fallback)',
     'Realistische Fahrphysik: Beschleunigung, Bremsen, Trägheit, Grip/Drift, Federung, Kollisionen mit Gebäuden & Leitplanken',

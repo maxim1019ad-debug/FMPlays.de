@@ -1,10 +1,11 @@
 /**
- * GTA FM – NPC-Verkehr (v1.7).
+ * GTA FM – NPC-Verkehr.
  *
- * Reine, deterministische Verkehrslogik auf dem Südring (z = 80 und z = 132,
- * x = -80 und x = 80). Die Fahrzeuge fahren rechts (Rechtsverkehr) in je einer
- * Richtung um den Block, bremsen vor Kurven, vor anderen Autos und vor dem
- * Spieler (zu Fuß oder im Fahrzeug). Kein Three.js, kein DOM – in Spiel und
+ * Reine, deterministische Verkehrslogik auf dem Straßenraster von Neon Bay:
+ * Südring (z = 80 und z = 132, x = -80 und x = 80) sowie die Innenringe auf
+ * den Straßen x = 0 und z = 0. Die Fahrzeuge fahren rechts (Rechtsverkehr) in
+ * je einer Richtung um den Block, bremsen vor Kurven, vor anderen Autos und vor
+ * dem Spieler (zu Fuß oder im Fahrzeug). Kein Three.js, kein DOM – in Spiel und
  * Tests identisch nutzbar.
  */
 
@@ -22,11 +23,12 @@ export interface GtaTrafficRoute {
 }
 
 /**
- * Zwei Ringe auf denselben Straßen, je eine Fahrtrichtung:
- * - clockwise: Osten (z = 82) → Süden (x = 78) → Westen (z = 130) → Norden (x = -78)
- * - counterclockwise: Westen (z = 78) → Süden (x = -82) → Osten (z = 134) → Norden (x = 82)
- * Alle Spuren liegen 2 m neben der Straßenmitte (rechte Fahrspur) und halten
- * Abstand zu den parkenden Autos an den Straßen x = 0 und z = 0.
+ * Sechs Ringe auf dem Straßenraster, je Block eine Fahrtrichtung:
+ * - Südring (z = 80/132, x = -80/80): Osten (z = 82) → Süden (x = 78) → Westen (z = 130) → Norden (x = -78) bzw. umgekehrt.
+ * - Innenring Ost (x = 0..80, z = 0..80): Osten (z = 2) → Süden (x = 78) → Westen (z = 78) → Norden (x = 2) bzw. umgekehrt.
+ * - Innenring West (x = -80..0, z = 0..80): Osten (z = 2) → Süden (x = -2) → Westen (z = 78) → Norden (x = -78) bzw. umgekehrt.
+ * Alle Spuren liegen 2 m neben der Straßenmitte (rechte Fahrspur). Die parkenden
+ * Autos stehen in Parkbuchten hinter dem Fahrbahnrand und blockieren keine Spur.
  */
 export const GTA_TRAFFIC_ROUTES: readonly GtaTrafficRoute[] = [
   {
@@ -47,6 +49,46 @@ export const GTA_TRAFFIC_ROUTES: readonly GtaTrafficRoute[] = [
       { x: -82, z: 78 },
       { x: -82, z: 134 },
       { x: 82, z: 134 },
+    ],
+  },
+  {
+    id: 'inner-east-cw',
+    name: 'Innenring Ost · im Uhrzeigersinn',
+    waypoints: [
+      { x: 2, z: 2 },
+      { x: 78, z: 2 },
+      { x: 78, z: 78 },
+      { x: 2, z: 78 },
+    ],
+  },
+  {
+    id: 'inner-east-ccw',
+    name: 'Innenring Ost · gegen den Uhrzeigersinn',
+    waypoints: [
+      { x: 82, z: -2 },
+      { x: -2, z: -2 },
+      { x: -2, z: 82 },
+      { x: 82, z: 82 },
+    ],
+  },
+  {
+    id: 'inner-west-cw',
+    name: 'Innenring West · im Uhrzeigersinn',
+    waypoints: [
+      { x: -78, z: 2 },
+      { x: -2, z: 2 },
+      { x: -2, z: 78 },
+      { x: -78, z: 78 },
+    ],
+  },
+  {
+    id: 'inner-west-ccw',
+    name: 'Innenring West · gegen den Uhrzeigersinn',
+    waypoints: [
+      { x: -82, z: -2 },
+      { x: -82, z: 82 },
+      { x: 2, z: 82 },
+      { x: 2, z: -2 },
     ],
   },
 ];
@@ -94,16 +136,26 @@ interface GtaTrafficSeed {
   cruiseSpeed: number;
 }
 
-/** Feste Startaufstellung: abwechselnd im und gegen den Uhrzeigersinn. */
+/**
+ * Feste Startaufstellung: erst ein Auto je Ring (Low-Spec), dann das zweite je Ring.
+ * So ist auf jeder Grafikstufe jeder Ring (inkl. x = 0 und z = 0) befahren.
+ */
 export const GTA_TRAFFIC_SEEDS: readonly GtaTrafficSeed[] = [
+  // Südring
   { routeIndex: 0, segmentIndex: 0, progress: 0.35, colorHex: 0xf43f5e, modelKey: 'car-2', cruiseSpeed: 8.5 },
   { routeIndex: 1, segmentIndex: 0, progress: 0.45, colorHex: 0x8b5cf6, modelKey: 'car-3', cruiseSpeed: 8.6 },
-  { routeIndex: 0, segmentIndex: 1, progress: 0.6, colorHex: 0xfacc15, modelKey: 'car-4', cruiseSpeed: 8.0 },
-  { routeIndex: 1, segmentIndex: 1, progress: 0.55, colorHex: 0x0ea5e9, modelKey: 'car-9', cruiseSpeed: 8.2 },
+  // Innenringe (Straßen x = 0 und z = 0)
+  { routeIndex: 2, segmentIndex: 0, progress: 0.55, colorHex: 0xfacc15, modelKey: 'car-4', cruiseSpeed: 8.0 },
+  { routeIndex: 3, segmentIndex: 0, progress: 0.35, colorHex: 0x38bdf8, modelKey: 'car-7', cruiseSpeed: 8.4 },
+  { routeIndex: 4, segmentIndex: 0, progress: 0.5, colorHex: 0xec4899, modelKey: 'car-1', cruiseSpeed: 8.3 },
+  { routeIndex: 5, segmentIndex: 3, progress: 0.35, colorHex: 0x14b8a6, modelKey: 'car-6', cruiseSpeed: 8.7 },
+  // Zweite Welle (Normal/High)
   { routeIndex: 0, segmentIndex: 2, progress: 0.25, colorHex: 0x22c55e, modelKey: 'car-5', cruiseSpeed: 9.0 },
-  { routeIndex: 1, segmentIndex: 2, progress: 0.6, colorHex: 0xf59e0b, modelKey: 'car-2', cruiseSpeed: 9.2 },
-  { routeIndex: 0, segmentIndex: 3, progress: 0.7, colorHex: 0x38bdf8, modelKey: 'car-7', cruiseSpeed: 8.4 },
-  { routeIndex: 1, segmentIndex: 3, progress: 0.35, colorHex: 0xdc2626, modelKey: 'car-5', cruiseSpeed: 8.8 },
+  { routeIndex: 1, segmentIndex: 2, progress: 0.22, colorHex: 0xf59e0b, modelKey: 'car-2', cruiseSpeed: 9.2 },
+  { routeIndex: 2, segmentIndex: 2, progress: 0.69, colorHex: 0x0ea5e9, modelKey: 'car-9', cruiseSpeed: 8.2 },
+  { routeIndex: 3, segmentIndex: 2, progress: 0.57, colorHex: 0xdc2626, modelKey: 'car-5', cruiseSpeed: 8.8 },
+  { routeIndex: 4, segmentIndex: 2, progress: 0.5, colorHex: 0xa855f7, modelKey: 'car-8', cruiseSpeed: 8.1 },
+  { routeIndex: 5, segmentIndex: 1, progress: 0.39, colorHex: 0xf97316, modelKey: 'car-3', cruiseSpeed: 8.9 },
 ];
 
 export const GTA_TRAFFIC_ACCELERATION = 4.2;

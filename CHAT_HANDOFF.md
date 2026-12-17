@@ -8,7 +8,21 @@
 3. Vercel Hobby: weiterhin nur eine gebündelte Serverless Function (`api/index.ts`).
 4. Nichts Bestehendes kaputt machen: Login, Neon-DB, Profile, Admin, V1.3, V1.4, Hill Climb.
 
-## Diese Runde umgesetzt (v1.7)
+## Letzte Runde umgesetzt: Umgebungs-Upgrade (CC0-GLB, PBR, Sonnenuntergang)
+- **Assets lokal** (`public/assets/gta/`): Poly Haven PBR-Sets `tex/{asphalt,sidewalk,concrete,grass,facade,brick,corrugated}_{color,normal,rough}.webp` (Farbe 1024 px, Normal/Rough 512 px, zusammen ~1,7 MB), HDRI `hdri/industrial_sunset_02_puresky_1k.hdr` (1,05 MB, altes `shanghai_bund_1k.hdr` entfernt), Kenney City Kit Roads `roads/` (12 GLBs + `Textures/colormap.png`, 220 KB) und Kenney Nature Kit `nature/` (19 GLBs, 268 KB). Lizenzen: `NOTICE-polyhaven.txt`, `LICENSE-kenney-roads.txt`, `LICENSE-kenney-nature.txt`, `README.txt`.
+- **Daten** (`src/data/gtaFmAssets.ts`, `src/data/gtaFmEnvironment.ts`): `GTA_BUILDING_MODEL_FILES` (inkl. `industrial-warehouse-west`, `industrial-depot-south`, `speedway-paddock`), `GTA_SCENERY_BUILDING_FILES`, `GTA_ENV_PROP_MODEL_FILES`, `GTA_PBR_TEXTURE_SETS`, `GTA_HDRI_FILE`; `GTA_ENV_BUILDINGS` (~45 Kulissen außerhalb `GTA_BLOCK_BOUNDS`), `GTA_ENV_GROUND_PATCHES` (Infield-/Median-/Verge-Gras, Paddock-Apron, 6 Stadtpark-Rasen), `GTA_ENV_LAMPS`, `GTA_ENV_GREENERY`, `GTA_ENV_PROPS`, `GTA_ENV_TIRE_STACKS` (Drift-Stapel außerhalb der Fahrfläche), `GTA_ENV_BOLLARDS` (`bollard`-Einträge in `GTA_ENV_PROPS` haben kein GLB und werden in `GtaFmGame` als Zylinder gebaut).
+- **Modelle/PBR** (`src/game/gtaFmModels.ts`, `src/game/gtaFmPbr.ts`): `GtaModelLibrary.loadAll()` lädt Gebäude-, Kulissen-, Umgebungs- und Auto-GLBs; `createSceneryBuilding`, `createEnvProp` (Zielmaße, Schatten, Naturfarben statt Kenney-Türkis), `GtaPbrLibrary.apply` setzt Color/Normal/Roughness-Maps (geteilte Texturen bei Repeat 1; Flächen mit Weltkachel-UVs).
+- **Szene** (`GtaFmGame.tsx`): Gras-Grundfläche + Pflaster-Stadtblöcke + Promenade; Straßen/Buchten/Drift/Speedway/Zufahrten mit PBR-Asphalt; Gehwege/Bordsteine mit PBR-Sidewalk/Beton; Süd-Zone heller Beton + Boden-Patches; Gebäude nur noch GLB-Fallback aus Beton, PBR-Sockel, gemalte Ladenfronten/Markisen/Schilder (natürliche Akzentfarben); Reklametafeln gemalt; Sky-Shader Sonnenuntergang + Sonnenscheibe Nordwest, HDRI, warme Sonne mit Schatten (folgt Fokuspunkt), kühles Fülllicht, `FogExp2`; Barrieren (Torus-Reifen-InstancedMesh, Doppelholm-Leitplanken, Betonblöcke), Container mit Wellblech-PBR, Flutlights ohne Lichtkegel, Funkmast als Stahlgittermast; alte Skyline-Boxen, Pfützen, Regen, Rooftop-Boxen, Neonstreifen, Unterboden-Glow, Planter-Fairy-Lights und Radio-Beacon-Glow entfernt; Parkautomaten-Farben auf gedeckte Töne umgestellt; `profile.rain` → `profile.atmosphereParticles`.
+- **Profil** (`src/data/gtaFm.ts`): `atmosphereParticles` (Low false, Normal/High true), `environmentIntensity` 0,28/0,4/0,5, High-Bloom 0,24.
+- **Tests/Doku**: neu `src/game/gtaFmEnvironment.test.ts` (6 Tests: GLB-Mapping, lokale Dateien, Textur-/HDRI-Budget, Kulissen außerhalb der Stadt, Props nicht auf Fahrspuren/Speedway/Drift/Parkbuchten, Boden-Patches); `gtaFm.test.ts` angepasst; `catalog.ts`, `docs/GTA_PLAN.md`, `public/assets/gta/README.txt`, `NOTICE-polyhaven.txt` aktualisiert.
+
+## Runde davor umgesetzt: Verkehr auf x = 0 und z = 0 (v1.7-Erweiterung)
+- **Parkbuchten** (`src/data/gtaFm.ts`): `GTA_PARKING_BAY_DEPTH = 2.6`, `GTA_PARKING_BAYS` (12 Buchten an x = 0 / z = 0, in den Gehweg vertieft, komplett hinter dem Fahrbahnrand bei 4,2 m), `getGtaParkingBayRect`, `getGtaParkingBayCenter`, `isInGtaParkingBay`; `getGtaGroundHeight` liefert in Buchten 0,02 m. Alle 9 parkenden Autos (`car-1`..`car-9`, via `parkedCarProp`) stehen in Buchten; der Gratis-BMR (`GTA_TEST_VEHICLE_SPAWN`) steht in der Bucht `park-z0s-w16` bei (-16, 5.5) auf dem Parkstreifen vor der FM Garage.
+- **NPC-Verkehr** (`src/game/gtaTraffic.ts`): `GTA_TRAFFIC_ROUTES` hat jetzt 6 Ringe: Südring cw/ccw + `inner-east-cw/ccw` und `inner-west-cw/ccw` auf x = 0 und z = 0 (Spurmitte 2 m neben der Straßenmitte). 12 Seeds (erst ein Auto je Ring, dann ein zweites), im Spiel 6 (Low) / 9 (Normal) / 12 (High) Autos; so ist jeder Ring auf jeder Grafikstufe befahren. Kein Spurwechsel, Bremslogik unverändert.
+- **3D** (`GtaFmGame.tsx`): Gehwege werden an den Buchten unterbrochen; Buchten bekommen Asphaltfläche auf Straßenniveau, äußeren Bordstein und weiße Randlinien.
+- **Tests**: `gtaTraffic.test.ts` prüft 6 Ringe, Befahrung von x = 0 und z = 0, freie Spuren (inkl. aller Parkbuchten/Buchtenlage) und fahrende Autos (gefahrene Strecke statt Netto-Abstand); `gtaFm.test.ts` prüft Parkbuchten, Nicht-Überlappung und dass alle Autos in Buchten stehen.
+
+## Vorherige Runde umgesetzt (v1.7)
 - **Version**: `GTA_FM_VERSION = 'v1.7'` in `src/data/gtaFm.ts`.
 - **NPC-Verkehr** (`src/game/gtaTraffic.ts`, neu; Test `src/game/gtaTraffic.test.ts`, neu)
   - Zwei Ringe auf freien Straßen (Rechtsverkehr, Spur 2 m neben der Mitte): `south-ring-cw` [(-78,82),(78,82),(78,130),(-78,130)] und `south-ring-ccw` [(82,78),(-82,78),(-82,134),(82,134)]. Die Straßen x=0 und z=0 bleiben außen vor, weil dort parkende Autos die Spuren blockieren.
@@ -25,14 +39,16 @@
 - **Doku/UI**: `src/data/catalog.ts` (Beschreibung, Roadmap-Ziel und Highlights um Verkehr & Kurierfahrt erweitert).
 
 ## Verifikation
-- `npx tsc --noEmit` grün.
-- `node --import tsx --test "src/**/*.test.ts"` → 82/82 grün (77 alte + 4 Verkehrstests + 1 Kurierfahrt-Test).
+- Umgebungs-Upgrade: `npx tsc --noEmit` grün, `node --import tsx --test "src/**/*.test.ts"` → 90/90 grün (84 alte + 6 neue Umgebungs-Tests), `npm run build` grün (weiterhin eine Function `api/index.ts`). Browser-Check (Preview, High, Admin `gtatestadmin`, Dev-Server Port 3005): GTA FM geladen, alle 128 `/assets/gta/`-Requests erfolgreich (21 PBR-Texturen, 1 HDRI, 24 Roads, 19 Nature, 27 City-GLBs, 9 Autos; keine 404/CORS-Fehler); Stadt-Spawn zeigt GLB-Gebäude, gemalte Ladenfronten/Schilder, PBR-Asphalt/Gehweg, Poller, Kegel, Bäume in gedecktem Grün, weiche Schatten, Sonnenuntergangsdunst; zusätzlich mit temporärem Spawn an der Speedway geprüft (PBR-Asphalt, Leitplanke mit Pfosten, Gras-Infield, Kulissen-Gebäude, Schatten) und danach `GTA_SPAWN` wieder auf (-13, 8.6, π) zurückgesetzt. Nicht im Browser geprüft: Low-/Normal-Stufe nach dem Umbau, komplette Runde über Drift/Speedway, Handy-Ansicht, Screenshots der Container/Tore im Detail.
+- Vorherige Runde: `npx tsc --noEmit` grün.
+- `node --import tsx --test "src/**/*.test.ts"` → 84/84 grün (82 alte + 2 neue Parkbuchten-/Spurtests).
 - `npm run build` grün (nur eine Function, Vite-Bundle gebaut).
-- Browser-Check (Preview, Low-Spec, Admin `gtatestadmin`): GTA FM v1.7 geladen; NPC-Autos auf Minimap als farbige Punkte auf dem Südring sichtbar; am Kontakt-HQ „Kurierfahrt annehmen“ geklickt → Dialog „Kurierfahrt gestartet! … Hafen-Promenade → East Mall → Speedway-Einfahrt … 150 Sekunden“, HUD „KURIERFAHRT · Stopp 1/3 · Hafen-Promenade · 02:28.65 · 25 m · Best --:--.--“; zu Fuß zum Hafen gelaufen → 3D-Lichtmarker + Schild „Hafen-Promenade · KURIERFAHRT · STOPP 1/3“ sichtbar; Stopp ausgelöst → HUD „Stopp 2/3 · East Mall · 02:11.55 · 146 m“, Minimap-Raute umgezogen; Konsole ohne App-Fehler (nur Vite-HMR-WebSocket-Timeout + WebGL-ReadPixels-Warnungen).
+- Browser-Check dieser Runde (Preview, High, Admin `gtatestadmin`, Dev-Server Port 3005): GTA FM v1.7 geladen (2 Canvas, keine App-Fehler in der Konsole; nur 401 vor Login, HMR-WebSocket-Fehler und 503er Dev-API-Fallbacks); Minimap zeigt farbige Verkehrspunkte auch auf x = 0 / z = 0; in 3D fährt ein pinkes NPC-Auto auf der Straße z = 0 an der Parkbucht vorbei, in der der grüne BMR 336i steht. Nicht im Browser geprüft: alle 12 Buchten im Detail (nur eine Kameraposition bei Spawn), Kurven/Kreuzungen der Innenringe, Low-/Normal-Stufe.
+- Browser-Check vorherige Runde (Preview, Low-Spec, Admin `gtatestadmin`): GTA FM v1.7 geladen; NPC-Autos auf Minimap als farbige Punkte auf dem Südring sichtbar; am Kontakt-HQ „Kurierfahrt annehmen“ geklickt → Dialog „Kurierfahrt gestartet! … Hafen-Promenade → East Mall → Speedway-Einfahrt … 150 Sekunden“, HUD „KURIERFAHRT · Stopp 1/3 · Hafen-Promenade · 02:28.65 · 25 m · Best --:--.--“; zu Fuß zum Hafen gelaufen → 3D-Lichtmarker + Schild „Hafen-Promenade · KURIERFAHRT · STOPP 1/3“ sichtbar; Stopp ausgelöst → HUD „Stopp 2/3 · East Mall · 02:11.55 · 146 m“, Minimap-Raute umgezogen; Konsole ohne App-Fehler (nur Vite-HMR-WebSocket-Timeout + WebGL-ReadPixels-Warnungen).
 - Nicht geprüft: Ergebnis-Overlay im Browser (Erfolg/Fehlschlag nur per Logik-Tests), kompletter 2-Stopp-Restlauf, Verkehrsauto aus der Nähe im 3D (nur Minimap + Logik-Tests), hörbarer Sound, Handy-Ansicht, echte Neon-DB.
 
 ## Nächste Schritte / Offen
-1. GTA FM: Verfolgungsmission, Heat/Polizei-Grundlage (Fahndungsstufe, Polizei nutzt Verkehrslogik), mehr Verkehrsstraßen (x = 0 / z = 0 sind durch parkende Autos blockiert – ggf. Parkbuchten/Spuren anpassen).
+1. GTA FM: Verfolgungsmission, Heat/Polizei-Grundlage (Fahndungsstufe, Polizei nutzt Verkehrslogik), Ampel-/Kreuzungslogik für den Verkehr (Kreuzungen auf x = 0 / z = 0 haben noch keine Vorfahrtregel).
 2. GTA-Multiplayer als Ghost-Multiplayer über die bestehenden HTTP-Räume (`docs/GTA_PLAN.md`).
 3. Browser-Check auf dem Handy (Touch-Steuerung, Mobile-Menü) und komplette Kurierfahrt/2-Runden-Rennen im Browser (prüft Overlays + POST aus dem Client).
 4. Admin-Beta-Gate erst öffnen, wenn alles sauber läuft.
@@ -45,9 +61,9 @@
 - Push-Ziel: `main` (Vercel deployt automatisch; nur eine Serverless Function `api/index.ts`).
 
 ## Wichtige Dateien
-- GTA: `src/components/GtaFmGame.tsx`, `src/data/gtaFm.ts`, `src/game/gtaTraffic.ts`, `src/game/gtaFmPhysics.ts`, `src/game/gtaFmAudio.ts`, `src/game/gtaFmModels.ts`, `src/game/gtaFmSceneTextures.ts`, `public/assets/gta/`, `docs/GTA_PLAN.md`
+- GTA: `src/components/GtaFmGame.tsx`, `src/data/gtaFm.ts`, `src/data/gtaFmAssets.ts`, `src/data/gtaFmEnvironment.ts`, `src/game/gtaTraffic.ts`, `src/game/gtaFmPhysics.ts`, `src/game/gtaFmAudio.ts`, `src/game/gtaFmModels.ts`, `src/game/gtaFmPbr.ts`, `src/game/gtaFmSceneTextures.ts`, `public/assets/gta/`, `docs/GTA_PLAN.md`
 - GTA-Bestenliste: `src/server/gtaLeaderboard.ts`, `server.ts` (Dev-Routen), `src/server/vercelApi.ts`, `src/portal/apiClient.ts`
-- Tests GTA: `src/game/gtaFm.test.ts`, `src/game/gtaFmPhysics.test.ts`, `src/game/gtaTraffic.test.ts`, `src/server/gtaLeaderboard.test.ts`
+- Tests GTA: `src/game/gtaFm.test.ts`, `src/game/gtaFmPhysics.test.ts`, `src/game/gtaTraffic.test.ts`, `src/game/gtaFmEnvironment.test.ts`, `src/server/gtaLeaderboard.test.ts`
 - Katalog: `src/data/catalog.ts`
 - Auth/Portal (unverändert): `server.ts`, `src/server/vercelApi.ts`, `src/server/store.ts`, `src/portal/apiClient.ts`, `src/App.tsx`
 

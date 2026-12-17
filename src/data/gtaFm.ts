@@ -82,7 +82,8 @@ export interface GtaGraphicsProfile {
   shadowMapSize: number;
   bloom: boolean;
   bloomStrength: number;
-  rain: boolean;
+  /** Dezente Staub-/Pollenpartikel im Sonnenlicht (ersetzt den früheren Regen). */
+  atmosphereParticles: boolean;
   lightCones: boolean;
   environmentIntensity: number;
   skylineDensity: 0 | 1 | 2;
@@ -108,9 +109,9 @@ export function getGtaGraphicsProfile(quality: string, lowSpecMode: boolean): Gt
       shadowMapSize: 512,
       bloom: false,
       bloomStrength: 0,
-      rain: false,
+      atmosphereParticles: false,
       lightCones: false,
-      environmentIntensity: 0.22,
+      environmentIntensity: 0.28,
       skylineDensity: 0,
       extraDetails: false,
     };
@@ -125,9 +126,9 @@ export function getGtaGraphicsProfile(quality: string, lowSpecMode: boolean): Gt
       shadowMapSize: 1024,
       bloom: false,
       bloomStrength: 0,
-      rain: false,
+      atmosphereParticles: true,
       lightCones: true,
-      environmentIntensity: 0.36,
+      environmentIntensity: 0.4,
       skylineDensity: 1,
       extraDetails: true,
     };
@@ -140,8 +141,8 @@ export function getGtaGraphicsProfile(quality: string, lowSpecMode: boolean): Gt
     shadows: true,
     shadowMapSize: 2048,
     bloom: true,
-    bloomStrength: 0.58,
-    rain: true,
+    bloomStrength: 0.24,
+    atmosphereParticles: true,
     lightCones: true,
     environmentIntensity: 0.5,
     skylineDensity: 2,
@@ -548,16 +549,127 @@ export const GTA_BUILDINGS: GtaBuilding[] = [
   },
 ];
 
+// ---------------------------------------------------------------------------
+// Parkbuchten an den Straßen x = 0 und z = 0 (halten die NPC-Spuren frei)
+// ---------------------------------------------------------------------------
+
+/** Tiefe einer Parkbucht: vom Fahrbahnrand bis zum Gehweg (Meter). */
+export const GTA_PARKING_BAY_DEPTH = 2.6;
+
+export interface GtaParkingBay {
+  id: string;
+  /** 'vertical': an einer Nord-Süd-Straße (Straßenmitte x = roadCoord), Bucht entlang z. */
+  orientation: 'vertical' | 'horizontal';
+  /** Straßenmitte quer zur Straße (x bei vertical, z bei horizontal). */
+  roadCoord: number;
+  /** Straßenseite: +1 = Osten (vertical) bzw. Süden (horizontal), -1 = Westen bzw. Norden. */
+  side: 1 | -1;
+  /** Mitte der Bucht entlang der Straße (z bei vertical, x bei horizontal). */
+  center: number;
+  /** Länge der Bucht entlang der Straße in Metern. */
+  length: number;
+}
+
+export interface GtaParkingBayRect {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+}
+
+/**
+ * Parkbuchten auf den Straßen x = 0 und z = 0. Sie sind in den Gehweg vertieft und
+ * liegen vollständig hinter dem Fahrbahnrand (4,2 m neben der Straßenmitte).
+ * Die Fahrspuren (Mitte 2 m neben der Straßenmitte) bleiben damit frei.
+ */
+export const GTA_PARKING_BAYS: readonly GtaParkingBay[] = [
+  // Straße x = 0, Westseite (Norden = -z)
+  { id: 'park-x0w-n29', orientation: 'vertical', roadCoord: 0, side: -1, center: -29, length: 6 },
+  { id: 'park-x0w-14', orientation: 'vertical', roadCoord: 0, side: -1, center: 14, length: 6 },
+  { id: 'park-x0w-100', orientation: 'vertical', roadCoord: 0, side: -1, center: 100, length: 6 },
+  // Straße x = 0, Ostseite
+  { id: 'park-x0e-n18', orientation: 'vertical', roadCoord: 0, side: 1, center: -18, length: 6 },
+  { id: 'park-x0e-30', orientation: 'vertical', roadCoord: 0, side: 1, center: 30, length: 6 },
+  { id: 'park-x0e-60', orientation: 'vertical', roadCoord: 0, side: 1, center: 60, length: 6 },
+  // Straße z = 0, Südseite: Parkstreifen vor der FM Garage (3 Buchten)
+  { id: 'park-z0s-w16', orientation: 'horizontal', roadCoord: 0, side: 1, center: -16, length: 6 },
+  { id: 'park-z0s-w22', orientation: 'horizontal', roadCoord: 0, side: 1, center: -22, length: 6 },
+  { id: 'park-z0s-w28', orientation: 'horizontal', roadCoord: 0, side: 1, center: -28, length: 6 },
+  // Straße z = 0, Nordseite
+  { id: 'park-z0n-w34', orientation: 'horizontal', roadCoord: 0, side: -1, center: -34, length: 6 },
+  { id: 'park-z0n-w50', orientation: 'horizontal', roadCoord: 0, side: -1, center: -50, length: 6 },
+  { id: 'park-z0n-e50', orientation: 'horizontal', roadCoord: 0, side: -1, center: 50, length: 6 },
+];
+
+export function getGtaParkingBayRect(bay: GtaParkingBay): GtaParkingBayRect {
+  const inner = GTA_ROAD_HALF_WIDTH;
+  const outer = GTA_ROAD_HALF_WIDTH + GTA_PARKING_BAY_DEPTH;
+  if (bay.orientation === 'vertical') {
+    const x1 = bay.roadCoord + bay.side * inner;
+    const x2 = bay.roadCoord + bay.side * outer;
+    return {
+      minX: Math.min(x1, x2),
+      maxX: Math.max(x1, x2),
+      minZ: bay.center - bay.length / 2,
+      maxZ: bay.center + bay.length / 2,
+    };
+  }
+  const z1 = bay.roadCoord + bay.side * inner;
+  const z2 = bay.roadCoord + bay.side * outer;
+  return {
+    minX: bay.center - bay.length / 2,
+    maxX: bay.center + bay.length / 2,
+    minZ: Math.min(z1, z2),
+    maxZ: Math.max(z1, z2),
+  };
+}
+
+/** Mittelpunkt einer Parkbucht und passende Parkrichtung (Rechtsverkehr). */
+export function getGtaParkingBayCenter(bay: GtaParkingBay): { x: number; z: number; rotation: number } {
+  const rect = getGtaParkingBayRect(bay);
+  return {
+    x: (rect.minX + rect.maxX) / 2,
+    z: (rect.minZ + rect.maxZ) / 2,
+    rotation:
+      bay.orientation === 'vertical'
+        ? bay.side > 0
+          ? 0
+          : Math.PI
+        : bay.side > 0
+          ? Math.PI / 2
+          : -Math.PI / 2,
+  };
+}
+
+export function isInGtaParkingBay(
+  x: number,
+  z: number,
+  bays: readonly GtaParkingBay[] = GTA_PARKING_BAYS,
+): boolean {
+  return bays.some((bay) => {
+    const rect = getGtaParkingBayRect(bay);
+    return x >= rect.minX && x <= rect.maxX && z >= rect.minZ && z <= rect.maxZ;
+  });
+}
+
+function parkedCarProp(id: string, bayId: string, colorHex: number): GtaProp {
+  const bay = GTA_PARKING_BAYS.find((entry) => entry.id === bayId);
+  if (!bay) throw new Error(`Unbekannte Parkbucht: ${bayId}`);
+  const center = getGtaParkingBayCenter(bay);
+  return { id, kind: 'car', x: center.x, z: center.z, rotation: center.rotation, colorHex };
+}
+
 export const GTA_PROPS: GtaProp[] = [
-  { id: 'car-1', kind: 'car', x: -2.4, z: 14, rotation: 0, colorHex: 0xf43f5e },
-  { id: 'car-2', kind: 'car', x: 2.4, z: -16, rotation: Math.PI, colorHex: 0x38bdf8 },
-  { id: 'car-3', kind: 'car', x: -34, z: 2.4, rotation: Math.PI / 2, colorHex: 0xfacc15 },
-  { id: 'car-4', kind: 'car', x: 2.5, z: 30, rotation: 0, colorHex: 0x8b5cf6 },
-  { id: 'car-5', kind: 'car', x: -2.5, z: -30, rotation: Math.PI, colorHex: 0x22c55e },
-  { id: 'car-6', kind: 'car', x: 2.4, z: 60, rotation: 0, colorHex: 0xdc2626 },
-  { id: 'car-7', kind: 'car', x: -2.4, z: 100, rotation: Math.PI, colorHex: 0x0ea5e9 },
-  { id: 'car-8', kind: 'car', x: -50, z: 2.4, rotation: Math.PI / 2, colorHex: 0xf59e0b },
-  { id: 'car-9', kind: 'car', x: 50, z: -2.4, rotation: -Math.PI / 2, colorHex: 0x64748b },
+  // Gedeckte, natürliche Autolacke für die Parkbuchten (kein Neon-Look)
+  parkedCarProp('car-1', 'park-x0w-14', 0x8a3b37),
+  parkedCarProp('car-2', 'park-x0e-n18', 0x4f6b7a),
+  parkedCarProp('car-3', 'park-z0n-w34', 0xb59a5a),
+  parkedCarProp('car-4', 'park-x0e-30', 0x55506b),
+  parkedCarProp('car-5', 'park-x0w-n29', 0x4f6b4f),
+  parkedCarProp('car-6', 'park-x0e-60', 0xa24a3c),
+  parkedCarProp('car-7', 'park-x0w-100', 0x5c7482),
+  parkedCarProp('car-8', 'park-z0n-w50', 0xb0823f),
+  parkedCarProp('car-9', 'park-z0n-e50', 0x6f7478),
   { id: 'tower', kind: 'tower', x: 26.5, z: -23, colorHex: 0x22d3ee },
   { id: 'lamp-1', kind: 'lamp', x: -6.2, z: 6.2 },
   { id: 'lamp-2', kind: 'lamp', x: 6.2, z: 6.2 },
@@ -1664,9 +1776,10 @@ export function saveStoredGtaProgress(progress: GtaProgress): void {
   }
 }
 
-/** Bodenhöhe: Straßen, Anbindungen, Drift-Gelände und Speedway liegen bei 0,02 m, Gehwege bei 0,18 m. */
+/** Bodenhöhe: Straßen, Parkbuchten, Anbindungen, Drift-Gelände und Speedway liegen bei 0,02 m, Gehwege bei 0,18 m. */
 export function getGtaGroundHeight(x: number, z: number): number {
   if (z >= GTA_SOUTH_ZONE.minZ && z <= GTA_SOUTH_ZONE.maxZ) return 0.02;
+  if (isInGtaParkingBay(x, z)) return 0.02;
   for (const connector of GTA_CONNECTORS) {
     if (
       x >= connector.minX &&
@@ -1691,8 +1804,8 @@ export const GTA_PHYSICS_WORLD: PhysicsWorld = {
   groundHeightAt: getGtaGroundHeight,
 };
 
-/** Parkplatz des Gratis-Autos BMR 336i direkt vor dem Autohändler. */
-export const GTA_TEST_VEHICLE_SPAWN = { x: -16, z: 2.4, yaw: -Math.PI / 2 } as const;
+/** Parkbucht des Gratis-Autos BMR 336i direkt vor dem Autohändler (Straße z = 0, Südseite). */
+export const GTA_TEST_VEHICLE_SPAWN = { x: -16, z: 5.5, yaw: -Math.PI / 2 } as const;
 export const GTA_TEST_VEHICLE_COLOR = 0x2f7d5b;
 
 export function createInitialGtaTestVehicleState(): VehicleState {

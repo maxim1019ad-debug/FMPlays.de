@@ -10,13 +10,17 @@ import {
   GTA_DELIVERY_STOPS,
   GTA_DELIVERY_TIME_LIMIT_SEC,
   GTA_DRIFT_YARD,
+  GTA_PARKING_BAY_DEPTH,
+  GTA_PARKING_BAYS,
   GTA_PHYSICS_WORLD,
+  GTA_PROPS,
   GTA_RACE_CHECKPOINTS,
   GTA_RACE_COUNTDOWN_SEC,
   GTA_RACE_LAPS,
   GTA_RACE_START_GRID,
   GTA_RACE_TOTAL_CHECKPOINTS,
   GTA_RADIO_STATIONS,
+  GTA_ROAD_HALF_WIDTH,
   GTA_ROAD_Z,
   GTA_SOUTH_ZONE,
   GTA_SPEEDWAY,
@@ -38,11 +42,13 @@ import {
   getGtaDeliveryStop,
   getGtaGraphicsProfile,
   getGtaGroundHeight,
+  getGtaParkingBayRect,
   getGtaRaceCheckpointGate,
   getGtaTestVehicleCollider,
   getGtaVehicleSpec,
   getNearestGtaSpot,
   interactWithGtaSpot,
+  isInGtaParkingBay,
   isNearGtaTestVehicle,
   isPlausibleGtaRaceResult,
   normalizeGtaCameraMode,
@@ -176,15 +182,18 @@ test('GTA FM quality profiles scale effects from low-spec to high cleanly', () =
 
   assert.equal(low.bloom, false);
   assert.equal(low.shadows, false);
-  assert.equal(low.rain, false);
+  assert.equal(low.atmosphereParticles, false);
   assert.equal(low.skylineDensity, 0);
   assert.equal(normal.shadows, true);
   assert.equal(normal.bloom, false);
+  assert.equal(normal.atmosphereParticles, true);
   assert.equal(normal.pixelRatioCap > low.pixelRatioCap, true);
   assert.equal(high.bloom, true);
-  assert.equal(high.rain, true);
+  assert.equal(high.atmosphereParticles, true);
   assert.ok(high.bloomStrength > 0);
   assert.equal(high.shadowMapSize > normal.shadowMapSize, true);
+  assert.equal(high.environmentIntensity > normal.environmentIntensity, true);
+  assert.equal(normal.environmentIntensity > low.environmentIntensity, true);
 });
 
 test('GTA FM test vehicle spawns free, is solid on foot and drives on the street', () => {
@@ -215,6 +224,7 @@ test('GTA FM test vehicle spawns free, is solid on foot and drives on the street
   assert.equal(collidesAtGta(GTA_SPAWN.x, GTA_SPAWN.z, [getGtaTestVehicleCollider(vehicle)]), false);
   assert.equal(isNearGtaTestVehicle(GTA_SPAWN.x, GTA_SPAWN.z, vehicle), false);
   assert.equal(isNearGtaTestVehicle(vehicle.x, vehicle.z + 2.2, vehicle), true);
+  assert.equal(isInGtaParkingBay(vehicle.x, vehicle.z), true, 'Gratis-BMR steht in der Parkbucht');
 
   let driven = vehicle;
   for (let i = 0; i < 90; i++) {
@@ -266,6 +276,56 @@ test('third-person camera orbits behind the player target at fixed distance', ()
   const dz = cam.z - target.z;
   const horizontal = Math.hypot(dx, dz);
   assert.ok(Math.abs(horizontal - Math.cos(0.3) * 7) < 1e-6);
+});
+
+test('parking bays on x=0 and z=0 keep the lanes free for NPC traffic', () => {
+  assert.ok(GTA_PARKING_BAYS.length >= 9);
+  const rects = GTA_PARKING_BAYS.map((bay) => ({ bay, rect: getGtaParkingBayRect(bay) }));
+  for (const { bay, rect } of rects) {
+    assert.equal(bay.roadCoord, 0, `${bay.id} liegt an der Straße x=0 oder z=0`);
+    const nearEdge =
+      bay.orientation === 'vertical'
+        ? Math.min(Math.abs(rect.minX), Math.abs(rect.maxX))
+        : Math.min(Math.abs(rect.minZ), Math.abs(rect.maxZ));
+    const farEdge =
+      bay.orientation === 'vertical'
+        ? Math.max(Math.abs(rect.minX), Math.abs(rect.maxX))
+        : Math.max(Math.abs(rect.minZ), Math.abs(rect.maxZ));
+    assert.ok(nearEdge >= GTA_ROAD_HALF_WIDTH - 1e-6, `${bay.id} beginnt erst hinter dem Fahrbahnrand`);
+    assert.ok(farEdge <= GTA_ROAD_HALF_WIDTH + GTA_PARKING_BAY_DEPTH + 1e-6);
+    assert.equal(
+      getGtaGroundHeight((rect.minX + rect.maxX) / 2, (rect.minZ + rect.maxZ) / 2),
+      0.02,
+      `${bay.id} liegt auf Straßenniveau`,
+    );
+  }
+  // Buchten überlappen sich nicht (gemeinsame Kanten sind erlaubt).
+  for (let i = 0; i < rects.length; i++) {
+    for (let j = i + 1; j < rects.length; j++) {
+      const a = rects[i].rect;
+      const b = rects[j].rect;
+      const overlapX = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX);
+      const overlapZ = Math.min(a.maxZ, b.maxZ) - Math.max(a.minZ, b.minZ);
+      assert.equal(overlapX > 1e-6 && overlapZ > 1e-6, false, `${rects[i].bay.id} überlappt ${rects[j].bay.id}`);
+    }
+  }
+  // Jedes parkende Auto steht vollständig in einer Bucht.
+  const parkedCars = GTA_PROPS.filter((prop) => prop.kind === 'car');
+  assert.equal(parkedCars.length, 9);
+  for (const car of parkedCars) {
+    const collider = GTA_COLLIDERS.find((entry) => entry.id === car.id);
+    assert.ok(collider, `${car.id} hat einen Kollider`);
+    const insideBay = rects.some(
+      ({ rect }) =>
+        collider.minX >= rect.minX - 1e-6 &&
+        collider.maxX <= rect.maxX + 1e-6 &&
+        collider.minZ >= rect.minZ - 1e-6 &&
+        collider.maxZ <= rect.maxZ + 1e-6,
+    );
+    assert.equal(insideBay, true, `${car.id} muss vollständig in einer Parkbucht stehen`);
+  }
+  assert.equal(isInGtaParkingBay(GTA_TEST_VEHICLE_SPAWN.x, GTA_TEST_VEHICLE_SPAWN.z), true);
+  assert.equal(getGtaGroundHeight(GTA_TEST_VEHICLE_SPAWN.x, GTA_TEST_VEHICLE_SPAWN.z), 0.02);
 });
 
 test('south zone adds drift yard, speedway and barriers with free access lanes', () => {

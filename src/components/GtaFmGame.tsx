@@ -45,6 +45,7 @@ import {
   GTA_DRIFT_YARD,
   GTA_FM_VERSION,
   GTA_LEADERBOARD_MAX_ENTRIES,
+  GTA_PARKING_BAYS,
   GTA_PHYSICS_WORLD,
   GTA_PROPS,
   GTA_RACE_COUNTDOWN_SEC,
@@ -74,6 +75,7 @@ import {
   getGtaDeliveryStop,
   getGtaGraphicsProfile,
   getGtaGroundHeight,
+  getGtaParkingBayRect,
   getGtaRaceCheckpointGate,
   getGtaTestVehicleCollider,
   getGtaVehicleSpec,
@@ -102,6 +104,7 @@ import {
   type GtaDeliveryState,
   type GtaDeliveryStop,
   type GtaLeaderboardEntry,
+  type GtaParkingBay,
   type GtaPlayerState,
   type GtaProgress,
   type GtaRacePhase,
@@ -111,8 +114,26 @@ import {
   type GtaVehicleId,
   type GtaVehicleSpec,
 } from '../data/gtaFm';
+import { GTA_HDRI_FILE, type GtaPbrSetName } from '../data/gtaFmAssets';
+import {
+  GTA_ENV_BOLLARDS,
+  GTA_ENV_BUILDINGS,
+  GTA_ENV_GREENERY,
+  GTA_ENV_GROUND_PATCHES,
+  GTA_ENV_LAMPS,
+  GTA_ENV_PROPS,
+  GTA_ENV_TIRE_STACKS,
+  type GtaEnvDensity,
+  type GtaEnvPlacement,
+} from '../data/gtaFmEnvironment';
 import { GtaFmAudio } from '../game/gtaFmAudio';
 import { GtaModelLibrary, type GtaCarWheelRef } from '../game/gtaFmModels';
+import {
+  GtaPbrLibrary,
+  tileBoxGeometryUv,
+  tileUvAttribute,
+  type GtaPbrApplyOptions,
+} from '../game/gtaFmPbr';
 import {
   computeJoystickVector,
   mapJoystickToDrive,
@@ -140,23 +161,20 @@ import {
 import {
   createAsphaltTexture,
   createAwningTexture,
-  createBillboardTexture,
   createBlobShadowTexture,
   createCheckeredTexture,
   createConcreteTexture,
-  createContainerTexture,
   createDriftPadTexture,
-  createEnvironmentTexture,
-  createFacadeTextures,
+  createGrassTexture,
   createLabelTexture,
-  createNeonSignTexture,
+  createPaintedBillboardTexture,
+  createPaintedSignTexture,
+  createPaintedStorefrontTexture,
   createPierTexture,
   createRadialGlowTexture,
   createSidewalkTexture,
-  createStorefrontTexture,
-  createStripeTexture,
   createStreetSignTexture,
-  createTireWallTexture,
+  createSunsetEnvironmentTexture,
   hexToCss,
 } from '../game/gtaFmSceneTextures';
 import type { GraphicsQuality, PortalSettings as PortalSettingsConfig } from '../utils/portalLogic';
@@ -268,6 +286,116 @@ function addRoundedBox(
   mesh.receiveShadow = receive;
   parent.add(mesh);
   return mesh;
+}
+
+/** Box mit gekachelten UVs in Weltmaßen (für PBR-Texturen mit Repeat = 1). */
+function addTiledBox(
+  parent: THREE.Object3D,
+  w: number,
+  h: number,
+  d: number,
+  material: THREE.Material,
+  x: number,
+  y: number,
+  z: number,
+  tileMeters: number,
+  cast = false,
+  receive = false,
+): THREE.Mesh {
+  const geometry = new THREE.BoxGeometry(w, h, d);
+  tileBoxGeometryUv(geometry, w, h, d, tileMeters);
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.position.set(x, y, z);
+  mesh.castShadow = cast;
+  mesh.receiveShadow = receive;
+  parent.add(mesh);
+  return mesh;
+}
+
+/** Plane mit gekachelten UVs in Weltmaßen; liegt flach (XZ) und zeigt nach oben. */
+function addTiledPlane(
+  parent: THREE.Object3D,
+  w: number,
+  d: number,
+  tileMeters: number,
+  material: THREE.Material,
+  x: number,
+  y: number,
+  z: number,
+  receive = true,
+): THREE.Mesh {
+  const geometry = new THREE.PlaneGeometry(w, d);
+  const uv = geometry.getAttribute('uv') as THREE.BufferAttribute;
+  tileUvAttribute(uv, w / tileMeters, d / tileMeters);
+  const mesh = new THREE.Mesh(geometry, material);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(x, y, z);
+  mesh.receiveShadow = receive;
+  parent.add(mesh);
+  return mesh;
+}
+
+/** Sichtbarkeit der Umgebungs-Dichte nach Leistungsstufe (Low = sparsam, High = alles). */
+function envDensityVisible(density: GtaEnvDensity | undefined, level: number): boolean {
+  if (!density || density === 'all') return true;
+  if (density === 'normal') return level >= 1;
+  return level >= 2;
+}
+
+/** Bodenhöhe für Umgebungs-Props aus der Lage (Gehweg, Süd-Zone, Grünfläche, Pflaster). */
+function envGroundY(x: number, z: number): number {
+  if (z >= 142) {
+    for (const patch of GTA_ENV_GROUND_PATCHES) {
+      if (
+        patch.material === 'grass' &&
+        x >= patch.minX &&
+        x <= patch.maxX &&
+        z >= patch.minZ &&
+        z <= patch.maxZ
+      ) {
+        return patch.y + 0.004;
+      }
+    }
+    return 0.026;
+  }
+  // Gehwege entlang der Stadtstraßen (Breite 5,6 m ab Straßenrand)
+  if (x >= GTA_BLOCK_BOUNDS.minX && x <= GTA_BLOCK_BOUNDS.maxX) {
+    for (const rz of GTA_ROAD_Z) {
+      const dz = Math.abs(z - rz);
+      if (dz >= 4.0 && dz <= 9.9 && z <= 141.9 && z >= -40) return 0.18;
+    }
+  }
+  if (z >= GTA_BLOCK_BOUNDS.minZ && z <= GTA_CITY_ROAD_MAX_Z + GTA_ROAD_HALF_WIDTH + 5.7) {
+    for (const rx of GTA_ROAD_X) {
+      const dx = Math.abs(x - rx);
+      if (dx >= 4.0 && dx <= 9.9) return 0.18;
+    }
+  }
+  if (z <= 141.9 && z >= GTA_BLOCK_BOUNDS.minZ && x >= GTA_BLOCK_BOUNDS.minX && x <= GTA_BLOCK_BOUNDS.maxX) {
+    for (const patch of GTA_ENV_GROUND_PATCHES) {
+      if (
+        patch.id.startsWith('park-lawn') &&
+        x >= patch.minX &&
+        x <= patch.maxX &&
+        z >= patch.minZ &&
+        z <= patch.maxZ
+      ) {
+        return patch.y + 0.003;
+      }
+    }
+    return 0.012;
+  }
+  return 0.012;
+}
+
+/** Setzt Schatten für neu hinzugefügte GLB-Props und optional Natur-Materialwerte. */
+function markShadows(root: THREE.Object3D, cast: boolean, receive: boolean): void {
+  root.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    mesh.castShadow = cast;
+    mesh.receiveShadow = receive;
+  });
 }
 
 function buildPlayerModel(shadows: boolean) {
@@ -521,14 +649,9 @@ function createLightConeMaterial(colorHex: number, strength: number): THREE.Shad
   });
 }
 
-function buildLamp(
-  rotationY: number,
-  shadows: boolean,
-  lightCones: boolean,
-  coneMat: THREE.ShaderMaterial,
-) {
+function buildLamp(rotationY: number, shadows: boolean) {
   const group = new THREE.Group();
-  const metal = new THREE.MeshStandardMaterial({ color: 0x1f293d, roughness: 0.45, metalness: 0.75 });
+  const metal = new THREE.MeshStandardMaterial({ color: 0x5c6468, roughness: 0.5, metalness: 0.65 });
   const base = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.24, 0.42, 12), metal);
   base.position.y = 0.21;
   group.add(base);
@@ -538,73 +661,49 @@ function buildLamp(
   group.add(pole);
   addRoundedBox(group, 1.4, 0.08, 0.09, 0.03, metal, 0.62, 4.86, 0);
   addRoundedBox(group, 0.72, 0.13, 0.32, 0.05, metal, 1.24, 4.8, 0);
-  const panel = addBox(
+  addBox(
     group,
     0.56,
     0.04,
     0.22,
-    new THREE.MeshStandardMaterial({
-      color: 0xffe2ad,
-      emissive: 0xffd28a,
-      emissiveIntensity: 2.6,
-      toneMapped: false,
-    }),
+    new THREE.MeshStandardMaterial({ color: 0xd8d2c0, roughness: 0.4, metalness: 0.15 }),
     1.24,
     4.72,
     0,
   );
-  void panel;
-  if (lightCones) {
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(2.3, 4.8, 18, 1, true), coneMat);
-    cone.position.set(1.24, 2.34, 0);
-    group.add(cone);
-  }
   group.rotation.y = rotationY;
   return group;
 }
 
-/** Flutlicht-Mast für Drift-Gelände und Speedway. */
-function buildFloodlight(
-  shadows: boolean,
-  lightCones: boolean,
-  coneMat: THREE.ShaderMaterial,
-  glowMat: THREE.Material,
-) {
+/** Flutlicht-Mast für Drift-Gelände und Speedway: Stahlmast mit Traverse und ausgeschalteten Scheinwerfern. */
+function buildFloodlight(shadows: boolean) {
   const group = new THREE.Group();
-  const metal = new THREE.MeshStandardMaterial({ color: 0x1f293d, roughness: 0.45, metalness: 0.75 });
-  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.22, 9.2, 10), metal);
-  pole.position.y = 4.6;
+  const metal = new THREE.MeshStandardMaterial({ color: 0x6a7276, roughness: 0.5, metalness: 0.65 });
+  const concreteBase = new THREE.MeshStandardMaterial({ color: 0x9c9890, roughness: 0.9 });
+  const base = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.4, 0.9), concreteBase);
+  base.position.y = 0.2;
+  base.castShadow = shadows;
+  group.add(base);
+  const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.2, 9.2, 10), metal);
+  pole.position.y = 4.9;
   pole.castShadow = shadows;
   group.add(pole);
-  addRoundedBox(group, 2.5, 0.26, 0.52, 0.06, metal, 0, 9.2, 0, shadows);
-  const panelMat = new THREE.MeshStandardMaterial({
-    color: 0xf0f6ff,
-    emissive: 0xdbeafe,
-    emissiveIntensity: 3.1,
-    toneMapped: false,
-  });
+  addRoundedBox(group, 2.7, 0.16, 0.16, 0.04, metal, 0, 9.35, 0, shadows);
+  addRoundedBox(group, 2.5, 0.26, 0.42, 0.05, metal, 0, 9.62, 0, shadows);
+  const lampBody = new THREE.MeshStandardMaterial({ color: 0x3c4246, roughness: 0.55, metalness: 0.5 });
+  const lampGlass = new THREE.MeshStandardMaterial({ color: 0xbfc4c2, roughness: 0.25, metalness: 0.15, envMapIntensity: 0.8 });
   for (let i = 0; i < 4; i++) {
-    addBox(group, 0.46, 0.05, 0.38, panelMat, -0.84 + i * 0.56, 9.04, 0);
+    const lx = -0.84 + i * 0.56;
+    addBox(group, 0.44, 0.26, 0.3, lampBody, lx, 9.6, 0.02, shadows);
+    addBox(group, 0.38, 0.06, 0.2, lampGlass, lx, 9.46, 0.06);
   }
-  if (lightCones) {
-    const cone = new THREE.Mesh(new THREE.ConeGeometry(5.4, 9.2, 20, 1, true), coneMat);
-    cone.position.set(0, 4.6, 0);
-    group.add(cone);
+  // Streben für den Gittermast-Look
+  for (const side of [-1, 1]) {
+    const brace = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.6, 0.06), metal);
+    brace.position.set(side * 0.32, 8.0, 0);
+    brace.rotation.z = side * 0.22;
+    group.add(brace);
   }
-  const glow = new THREE.Sprite(
-    new THREE.SpriteMaterial({
-      map: (glowMat as THREE.MeshBasicMaterial).map,
-      color: 0xcfe2ff,
-      transparent: true,
-      opacity: 0.7,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      toneMapped: false,
-    }),
-  );
-  glow.position.set(0, 9.1, 0);
-  glow.scale.set(6.4, 6.4, 1);
-  group.add(glow);
   return group;
 }
 
@@ -616,8 +715,8 @@ function buildPalm(shadows: boolean) {
   trunk.rotation.z = 0.04;
   trunk.castShadow = shadows;
   group.add(trunk);
-  const leafMat = new THREE.MeshStandardMaterial({ color: 0x1c8a4b, roughness: 0.72 });
-  const leafDark = new THREE.MeshStandardMaterial({ color: 0x116235, roughness: 0.78 });
+  const leafMat = new THREE.MeshStandardMaterial({ color: 0x4f6b3a, roughness: 0.85 });
+  const leafDark = new THREE.MeshStandardMaterial({ color: 0x3d5730, roughness: 0.88 });
   for (let i = 0; i < 7; i++) {
     const leaf = new THREE.Mesh(
       new THREE.SphereGeometry(0.55, 10, 8),
@@ -661,10 +760,9 @@ function buildTrafficLight(rotationY: number) {
   const green = new THREE.Mesh(
     lensGeo,
     new THREE.MeshStandardMaterial({
-      color: 0x4ade80,
-      emissive: 0x22ff88,
-      emissiveIntensity: 2.6,
-      toneMapped: false,
+      color: 0x6f9a6a,
+      emissive: 0x3f7a4a,
+      emissiveIntensity: 0.4,
     }),
   );
   green.position.set(1.28, 2.84, 0.17);
@@ -719,40 +817,24 @@ function buildBin() {
 
 function buildPlanter() {
   const group = new THREE.Group();
-  const concrete = new THREE.MeshStandardMaterial({ color: 0x3a4256, roughness: 0.95 });
-  addRoundedBox(group, 1.5, 0.55, 1.5, 0.08, concrete, 0, 0.28, 0);
-  const soil = addBox(group, 1.25, 0.08, 1.25, new THREE.MeshStandardMaterial({ color: 0x1f160f, roughness: 1 }), 0, 0.57, 0);
-  void soil;
-  const bushMat = new THREE.MeshStandardMaterial({ color: 0x1c7a45, roughness: 0.8 });
-  const bushLight = new THREE.MeshStandardMaterial({ color: 0x2aa35d, roughness: 0.75 });
+  const concrete = new THREE.MeshStandardMaterial({ color: 0x9a958c, roughness: 0.92, metalness: 0.02 });
+  addRoundedBox(group, 1.5, 0.55, 1.5, 0.08, concrete, 0, 0.28, 0, true, true);
+  addBox(group, 1.25, 0.08, 1.25, new THREE.MeshStandardMaterial({ color: 0x4a3a2a, roughness: 1 }), 0, 0.57, 0);
+  const bushMat = new THREE.MeshStandardMaterial({ color: 0x4f6b3a, roughness: 0.88 });
+  const bushLight = new THREE.MeshStandardMaterial({ color: 0x627d48, roughness: 0.86 });
   const offsets: Array<[number, number, number, number]> = [
-    [0, 0.95, 0, 0.46],
-    [-0.34, 0.82, 0.24, 0.32],
-    [0.32, 0.85, -0.2, 0.34],
-    [0.18, 0.8, 0.32, 0.26],
-    [-0.2, 0.82, -0.3, 0.28],
+    [0, 0.9, 0, 0.42],
+    [-0.34, 0.8, 0.24, 0.3],
+    [0.32, 0.82, -0.2, 0.32],
+    [0.18, 0.78, 0.32, 0.25],
+    [-0.2, 0.8, -0.3, 0.27],
   ];
   offsets.forEach(([x, y, z, r], i) => {
     const bush = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), i % 2 === 0 ? bushMat : bushLight);
     bush.position.set(x, y, z);
+    bush.castShadow = true;
     group.add(bush);
   });
-  // tiny warm fairy lights in the bush
-  const lights = new THREE.MeshStandardMaterial({
-    color: 0xffe2a8,
-    emissive: 0xffc36b,
-    emissiveIntensity: 2.4,
-    toneMapped: false,
-  });
-  for (const [x, y, z] of [
-    [-0.22, 1.06, 0.18],
-    [0.28, 1.02, -0.08],
-    [0.04, 1.12, 0.24],
-  ]) {
-    const dot = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), lights);
-    dot.position.set(x, y, z);
-    group.add(dot);
-  }
   return group;
 }
 
@@ -1540,7 +1622,7 @@ export function GtaFmGame({
     renderer.shadowMap.enabled = shadows;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.12;
+    renderer.toneMappingExposure = 0.95;
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -1548,19 +1630,20 @@ export function GtaFmGame({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x050814);
-    scene.fog = new THREE.FogExp2(0x121a36, profile.tier === 'low' ? 0.013 : 0.0095);
+    // Natürliche Sonnenuntergangs-Stimmung: warmer Dunst über der Bucht.
+    scene.background = new THREE.Color(0xd9c3aa);
+    scene.fog = new THREE.FogExp2(0xd7c0a6, profile.tier === 'low' ? 0.0052 : profile.tier === 'normal' ? 0.0045 : 0.0038);
 
-    const envTexture = track(createEnvironmentTexture());
+    const envTexture = track(createSunsetEnvironmentTexture());
     scene.environment = envTexture;
     if ('environmentIntensity' in scene) {
       (scene as unknown as { environmentIntensity: number }).environmentIntensity =
         profile.environmentIntensity;
     }
-    // Realistische Nachtreﬂektionen: CC0-HDRI (Poly Haven „Shanghai Bund“) ersetzt die
-    // prozedurale Umgebung, sobald geladen. Bei Fehler bleibt die alte Umgebung aktiv.
+    // Echte Sonnenuntergangs-Reflexionen: CC0-HDRI (Poly Haven „Industrial Sunset“) ersetzt
+    // die prozedurale Umgebung, sobald geladen. Bei Fehler bleibt der Verlauf aktiv.
     void new RGBELoader()
-      .loadAsync('/assets/gta/hdri/shanghai_bund_1k.hdr')
+      .loadAsync(GTA_HDRI_FILE)
       .then((hdr) => {
         if (disposed) {
           hdr.dispose();
@@ -1569,12 +1652,6 @@ export function GtaFmGame({
         hdr.mapping = THREE.EquirectangularReflectionMapping;
         textures.push(hdr);
         scene.environment = hdr;
-        if ('environmentIntensity' in scene) {
-          (scene as unknown as { environmentIntensity: number }).environmentIntensity = Math.max(
-            profile.environmentIntensity,
-            profile.tier === 'low' ? 0.55 : profile.tier === 'normal' ? 0.78 : 0.95,
-          );
-        }
       })
       .catch(() => {
         // prozedurale Umgebung bleibt aktiv
@@ -1587,16 +1664,18 @@ export function GtaFmGame({
       520,
     );
 
-    // ---------------- Sky dome, stars, moon ----------------
+    // ---------------- Sky dome (Sonnenuntergang mit Sonne über der Bucht im Nordwesten) ----------------
+    const sunDir = new THREE.Vector3(-0.42, 0.1, -1.0).normalize();
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       fog: false,
       uniforms: {
-        uTop: { value: new THREE.Color(0x030612) },
-        uMid: { value: new THREE.Color(0x111a3d) },
-        uHorizon: { value: new THREE.Color(0x7a3560) },
-        uGlow: { value: new THREE.Color(0xff8a5c) },
+        uTop: { value: new THREE.Color(0x2f5c8f) },
+        uMid: { value: new THREE.Color(0x7fa2c2) },
+        uHorizon: { value: new THREE.Color(0xf1c792) },
+        uGlow: { value: new THREE.Color(0xffcf98) },
+        uSunDir: { value: sunDir },
       },
       vertexShader: `
         varying vec3 vWorldDir;
@@ -1611,13 +1690,18 @@ export function GtaFmGame({
         uniform vec3 uMid;
         uniform vec3 uHorizon;
         uniform vec3 uGlow;
+        uniform vec3 uSunDir;
         varying vec3 vWorldDir;
         void main() {
-          float h = clamp(vWorldDir.y, -0.2, 1.0);
+          vec3 dir = normalize(vWorldDir);
+          float h = clamp(dir.y, -0.1, 1.0);
           vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.24, h));
-          col = mix(col, uTop, smoothstep(0.18, 0.72, h));
-          float sunGlow = pow(max(0.0, dot(normalize(vWorldDir.xz), normalize(vec2(0.35, -1.0)))), 6.0);
-          col += uGlow * sunGlow * smoothstep(0.42, 0.0, h) * 0.55;
+          col = mix(col, uTop, smoothstep(0.2, 0.78, h));
+          float s = max(0.0, dot(dir, uSunDir));
+          col += uGlow * pow(s, 8.0) * 0.32 * smoothstep(-0.06, 0.16, dir.y);
+          col += vec3(1.0, 0.88, 0.66) * smoothstep(0.9990, 0.9997, s) * 1.5;
+          // unter dem Horizont in warmen Dunst ersetzen
+          col = mix(uHorizon * 0.82, col, smoothstep(-0.03, 0.02, dir.y));
           gl_FragColor = vec4(col, 1.0);
         }
       `,
@@ -1626,97 +1710,100 @@ export function GtaFmGame({
     sky.frustumCulled = false;
     scene.add(sky);
 
-    // Stars
-    {
-      const starCount = profile.tier === 'low' ? 140 : 380;
-      const positions = new Float32Array(starCount * 3);
-      let seed = 12345;
-      const rnd = () => {
-        seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-        return seed / 0xffffffff;
-      };
-      for (let i = 0; i < starCount; i++) {
-        const theta = rnd() * Math.PI * 2;
-        const phi = Math.acos(0.12 + rnd() * 0.88);
-        const r = 245;
-        positions[i * 3] = Math.sin(phi) * Math.cos(theta) * r;
-        positions[i * 3 + 1] = Math.cos(phi) * r;
-        positions[i * 3 + 2] = Math.sin(phi) * Math.sin(theta) * r;
-      }
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-      const mat = new THREE.PointsMaterial({
-        color: 0xcfe0ff,
-        size: 1.6,
-        sizeAttenuation: false,
-        transparent: true,
-        opacity: 0.85,
-        depthWrite: false,
-        fog: false,
-      });
-      scene.add(new THREE.Points(geo, mat));
-    }
-
-    // Moon + glow
-    {
-      const moon = new THREE.Mesh(
-        new THREE.SphereGeometry(7.5, 24, 24),
-        new THREE.MeshBasicMaterial({ color: 0xffedc8, toneMapped: false, fog: false }),
-      );
-      moon.position.set(-78, 74, -150);
-      scene.add(moon);
-      const moonGlow = new THREE.Sprite(
-        new THREE.SpriteMaterial({
-          map: track(createRadialGlowTexture(0xffe2b0, 0.9)),
-          transparent: true,
-          opacity: 0.55,
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          toneMapped: false,
-          fog: false,
-        }),
-      );
-      moonGlow.position.copy(moon.position);
-      moonGlow.scale.set(56, 56, 1);
-      scene.add(moonGlow);
-    }
-
-    // ---------------- Lights ----------------
-    const hemi = new THREE.HemisphereLight(0x94b0ff, 0x1c1226, profile.tier === 'low' ? 0.85 : 0.6);
+    // ---------------- Lights: warme Sonne + k├╝hler Himmel + weiches F├╝lllicht ----------------
+    const hemi = new THREE.HemisphereLight(0xbfd4e8, 0x6b5b4a, profile.tier === 'low' ? 0.7 : 0.55);
     scene.add(hemi);
-    const moonLight = new THREE.DirectionalLight(0x9fb8ff, profile.tier === 'low' ? 1.3 : 1.05);
-    moonLight.position.set(-32, 54, -30);
+    const sunOffset = new THREE.Vector3(-58, 46, -72);
+    const sunLight = new THREE.DirectionalLight(
+      0xffd2a0,
+      profile.tier === 'low' ? 1.6 : profile.tier === 'normal' ? 1.85 : 2.0,
+    );
+    sunLight.position.copy(sunOffset);
     if (shadows) {
-      moonLight.castShadow = true;
-      moonLight.shadow.mapSize.set(profile.shadowMapSize, profile.shadowMapSize);
-      moonLight.shadow.camera.left = -52;
-      moonLight.shadow.camera.right = 52;
-      moonLight.shadow.camera.top = 52;
-      moonLight.shadow.camera.bottom = -52;
-      moonLight.shadow.camera.near = 4;
-      moonLight.shadow.camera.far = 150;
-      moonLight.shadow.bias = -0.0006;
-      moonLight.shadow.normalBias = 0.03;
+      sunLight.castShadow = true;
+      sunLight.shadow.mapSize.set(profile.shadowMapSize, profile.shadowMapSize);
+      sunLight.shadow.camera.left = -58;
+      sunLight.shadow.camera.right = 58;
+      sunLight.shadow.camera.top = 58;
+      sunLight.shadow.camera.bottom = -58;
+      sunLight.shadow.camera.near = 4;
+      sunLight.shadow.camera.far = 210;
+      sunLight.shadow.bias = -0.0005;
+      sunLight.shadow.normalBias = 0.04;
     }
-    scene.add(moonLight);
-    const warmRim = new THREE.DirectionalLight(0xff8f5c, 0.32);
-    warmRim.position.set(46, 18, 24);
-    scene.add(warmRim);
+    scene.add(sunLight);
+    scene.add(sunLight.target);
+    const fillLight = new THREE.DirectionalLight(0x9cb6d8, 0.25);
+    fillLight.position.set(46, 22, 40);
+    scene.add(fillLight);
 
-    // ---------------- Ground, roads, sidewalks ----------------
-    const concreteTex = track(createConcreteTexture());
-    concreteTex.repeat.set(34, 34);
-    const groundMat = new THREE.MeshStandardMaterial({
-      map: concreteTex,
-      color: 0x8fa0c4,
-      roughness: 0.92,
-      metalness: 0.05,
+    // ---------------- Ground, roads, sidewalks (echte PBR-Texturen, lokal gekachelt) ----------------
+    const pbr = new GtaPbrLibrary();
+    const pbrTargets: Array<{
+      mat: THREE.MeshStandardMaterial;
+      set: GtaPbrSetName;
+      opts?: GtaPbrApplyOptions;
+    }> = [];
+    const makePbrMaterial = (
+      params: THREE.MeshStandardMaterialParameters,
+      set: GtaPbrSetName,
+      opts?: GtaPbrApplyOptions,
+    ) => {
+      const mat = new THREE.MeshStandardMaterial(params);
+      pbrTargets.push({ mat, set, opts });
+      return mat;
+    };
+    void pbr.loadAll().then(() => {
+      if (disposed) return;
+      for (const target of pbrTargets) pbr.apply(target.mat, target.set, target.opts);
     });
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(340, 340), groundMat);
-    ground.rotation.x = -Math.PI / 2;
-    ground.position.set(0, 0, 42);
-    ground.receiveShadow = shadows;
-    scene.add(ground);
+
+    const grassFallback = track(createGrassTexture());
+    const asphaltFallback = track(createAsphaltTexture());
+    const sidewalkFallback = track(createSidewalkTexture());
+    const concreteFallback = track(createConcreteTexture());
+    const grassMat = makePbrMaterial(
+      { map: grassFallback, color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.4 },
+      'grass',
+      { roughness: 1, normalScale: 0.8 },
+    );
+    const asphaltMat = makePbrMaterial(
+      { map: asphaltFallback, color: 0xdedede, roughness: 1, metalness: 0.02, envMapIntensity: 0.8 },
+      'asphalt',
+      { roughness: 0.95, normalScale: 1.0 },
+    );
+    const sidewalkMat = makePbrMaterial(
+      { map: sidewalkFallback, color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.45 },
+      'sidewalk',
+      { roughness: 1, normalScale: 0.8 },
+    );
+    const concreteMat = makePbrMaterial(
+      { map: concreteFallback, color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.4 },
+      'concrete',
+      { roughness: 1, normalScale: 0.8 },
+    );
+    const brickMat = makePbrMaterial(
+      { color: 0xffffff, roughness: 1, metalness: 0, envMapIntensity: 0.4 },
+      'brick',
+      { roughness: 1, normalScale: 0.8 },
+    );
+    const corrugatedMat = makePbrMaterial(
+      { color: 0xffffff, roughness: 0.9, metalness: 0.25, envMapIntensity: 0.7 },
+      'corrugated',
+      { roughness: 0.9, metalness: 0.25, normalScale: 1.0 },
+    );
+    const curbMat = concreteMat;
+    const groundMat = grassMat;
+    const wallMat = makePbrMaterial(
+      { color: 0xd8d2c6, roughness: 0.95, metalness: 0.02, envMapIntensity: 0.35 },
+      'brick',
+      { roughness: 1, normalScale: 0.7 },
+    );
+
+    // Große Grasfläche unter allem; Stadtblöcke und Promenade liegen als Pflaster darüber.
+    addTiledPlane(scene, 440, 440, 5, grassMat, 0, 0.004, 20);
+    addTiledPlane(scene, 248, 179.4, 3.4, concreteMat, 0, 0.009, 52.3);
+    addTiledPlane(scene, 248, 3.0, 2.4, sidewalkMat, 0, 0.015, -38.1);
 
     const cityMinX = GTA_BLOCK_BOUNDS.minX;
     const cityMaxX = GTA_BLOCK_BOUNDS.maxX;
@@ -1724,69 +1811,25 @@ export function GtaFmGame({
     const cityMaxZ = GTA_BLOCK_BOUNDS.maxZ;
     const roadMidX = (cityMinX + cityMaxX) / 2;
     const roadMidZ = (cityMinZ + cityMaxZ) / 2;
-    const asphaltTex = track(createAsphaltTexture());
-    asphaltTex.repeat.set(34, 1.2);
-    const roadMat = new THREE.MeshStandardMaterial({
-      map: asphaltTex,
-      color: 0xb9c4dc,
-      roughness: 0.38,
-      metalness: 0.45,
-      envMapIntensity: 1.25,
-    });
-    const asphaltTexV = track(createAsphaltTexture());
-    asphaltTexV.repeat.set(1.2, 22);
-    const roadMatV = new THREE.MeshStandardMaterial({
-      map: asphaltTexV,
-      color: 0xb9c4dc,
-      roughness: 0.38,
-      metalness: 0.45,
-      envMapIntensity: 1.25,
-    });
     for (const rz of GTA_ROAD_Z) {
-      const roadH = new THREE.Mesh(
-        new THREE.PlaneGeometry(cityMaxX - cityMinX, GTA_ROAD_HALF_WIDTH * 2),
-        roadMat,
-      );
-      roadH.rotation.x = -Math.PI / 2;
-      roadH.position.set(roadMidX, 0.02, rz);
-      roadH.receiveShadow = shadows;
-      scene.add(roadH);
+      addTiledPlane(scene, cityMaxX - cityMinX, GTA_ROAD_HALF_WIDTH * 2, 5, asphaltMat, roadMidX, 0.02, rz);
     }
     // Vertikale Stadtstraßen enden an der Südachse (z = 132) vor dem Industriegebiet.
     const verticalRoadEndZ = GTA_CITY_ROAD_MAX_Z - GTA_ROAD_HALF_WIDTH;
     for (const rx of GTA_ROAD_X) {
-      const roadV = new THREE.Mesh(
-        new THREE.PlaneGeometry(GTA_ROAD_HALF_WIDTH * 2, verticalRoadEndZ - cityMinZ),
-        roadMatV,
+      addTiledPlane(
+        scene,
+        GTA_ROAD_HALF_WIDTH * 2,
+        verticalRoadEndZ - cityMinZ,
+        5,
+        asphaltMat,
+        rx,
+        0.021,
+        (cityMinZ + verticalRoadEndZ) / 2,
       );
-      roadV.rotation.x = -Math.PI / 2;
-      roadV.position.set(rx, 0.021, (cityMinZ + verticalRoadEndZ) / 2);
-      roadV.receiveShadow = shadows;
-      scene.add(roadV);
     }
 
     // Sidewalks with curbs
-    const sidewalkTex = track(createSidewalkTexture());
-    sidewalkTex.repeat.set(14, 1.2);
-    const sidewalkMat = new THREE.MeshStandardMaterial({
-      map: sidewalkTex,
-      color: 0xaeb9d2,
-      roughness: 0.82,
-      metalness: 0.08,
-    });
-    const sidewalkTexV = track(createSidewalkTexture());
-    sidewalkTexV.repeat.set(1.2, 12);
-    const sidewalkMatV = new THREE.MeshStandardMaterial({
-      map: sidewalkTexV,
-      color: 0xaeb9d2,
-      roughness: 0.82,
-      metalness: 0.08,
-    });
-    const curbMat = new THREE.MeshStandardMaterial({
-      color: 0x8a94ab,
-      roughness: 0.7,
-      metalness: 0.15,
-    });
     const sidewalkDepth = 5.6;
     const sidewalkOffset = GTA_ROAD_HALF_WIDTH + sidewalkDepth / 2;
     // Teilt eine Straßenlänge an Kreuzungen, damit Gehwege nicht über Querstraßen laufen.
@@ -1802,28 +1845,77 @@ export function GtaFmGame({
       }
       return segments;
     };
+    // Parkbuchten: unterbrechen den Gehweg auf der jeweiligen Straßenseite.
+    const bayEntries = GTA_PARKING_BAYS.map((bay) => ({ bay, rect: getGtaParkingBayRect(bay) }));
+    const bayIntervalsOn = (
+      orientation: GtaParkingBay['orientation'],
+      roadCoord: number,
+      side: GtaParkingBay['side'],
+    ): Array<[number, number]> =>
+      bayEntries
+        .filter(
+          ({ bay }) =>
+            bay.orientation === orientation && bay.roadCoord === roadCoord && bay.side === side,
+        )
+        .map(({ bay }) => [bay.center - bay.length / 2, bay.center + bay.length / 2]);
+    const subtractIntervals = (
+      segments: Array<[number, number]>,
+      cuts: Array<[number, number]>,
+    ): Array<[number, number]> => {
+      let remaining = segments;
+      for (const [cutStart, cutEnd] of cuts) {
+        const next: Array<[number, number]> = [];
+        for (const [start, end] of remaining) {
+          if (cutEnd <= start || cutStart >= end) {
+            next.push([start, end]);
+            continue;
+          }
+          if (cutStart - start > 0.6) next.push([start, cutStart]);
+          if (end - cutEnd > 0.6) next.push([cutEnd, end]);
+        }
+        remaining = next;
+      }
+      return remaining;
+    };
     for (const rz of GTA_ROAD_Z) {
-      for (const [a, b] of splitByCrossings(cityMinX, cityMaxX, GTA_ROAD_X)) {
-        const mid = (a + b) / 2;
-        addBox(scene, b - a, 0.18, sidewalkDepth, sidewalkMat, mid, 0.09, rz + sidewalkOffset, false, shadows);
-        addBox(scene, b - a, 0.18, sidewalkDepth, sidewalkMat, mid, 0.09, rz - sidewalkOffset, false, shadows);
-        addBox(scene, b - a, 0.22, 0.24, curbMat, mid, 0.11, rz + GTA_ROAD_HALF_WIDTH - 0.02);
-        addBox(scene, b - a, 0.22, 0.24, curbMat, mid, 0.11, rz - GTA_ROAD_HALF_WIDTH + 0.02);
+      const segments = splitByCrossings(cityMinX, cityMaxX, GTA_ROAD_X);
+      for (const side of [1, -1] as const) {
+        for (const [a, b] of subtractIntervals(segments, bayIntervalsOn('horizontal', rz, side))) {
+          const mid = (a + b) / 2;
+          addTiledBox(scene, b - a, 0.18, sidewalkDepth, sidewalkMat, mid, 0.09, rz + side * sidewalkOffset, 2.4, false, shadows);
+          addTiledBox(scene, b - a, 0.22, 0.24, curbMat, mid, 0.11, rz + side * (GTA_ROAD_HALF_WIDTH - 0.02), 2.0);
+        }
       }
     }
     for (const rx of GTA_ROAD_X) {
-      for (const [a, b] of splitByCrossings(cityMinZ, verticalRoadEndZ, GTA_ROAD_Z)) {
-        const mid = (a + b) / 2;
-        addBox(scene, sidewalkDepth, 0.18, b - a, sidewalkMatV, rx + sidewalkOffset, 0.09, mid, false, shadows);
-        addBox(scene, sidewalkDepth, 0.18, b - a, sidewalkMatV, rx - sidewalkOffset, 0.09, mid, false, shadows);
-        addBox(scene, 0.24, 0.22, b - a, curbMat, rx + GTA_ROAD_HALF_WIDTH - 0.02, 0.11, mid);
-        addBox(scene, 0.24, 0.22, b - a, curbMat, rx - GTA_ROAD_HALF_WIDTH + 0.02, 0.11, mid);
+      const segments = splitByCrossings(cityMinZ, verticalRoadEndZ, GTA_ROAD_Z);
+      for (const side of [1, -1] as const) {
+        for (const [a, b] of subtractIntervals(segments, bayIntervalsOn('vertical', rx, side))) {
+          const mid = (a + b) / 2;
+          addTiledBox(scene, sidewalkDepth, 0.18, b - a, sidewalkMat, rx + side * sidewalkOffset, 0.09, mid, 2.4, false, shadows);
+          addTiledBox(scene, 0.24, 0.22, b - a, curbMat, rx + side * (GTA_ROAD_HALF_WIDTH - 0.02), 0.11, mid, 2.0);
+        }
+      }
+    }
+    // Parkbuchten: Asphaltfläche auf Straßenniveau und Bordstein am äußeren Rand.
+    for (const { bay, rect } of bayEntries) {
+      const width = rect.maxX - rect.minX;
+      const depth = rect.maxZ - rect.minZ;
+      const midX = (rect.minX + rect.maxX) / 2;
+      const midZ = (rect.minZ + rect.maxZ) / 2;
+      addTiledPlane(scene, width, depth, 5, asphaltMat, midX, 0.022, midZ);
+      if (bay.orientation === 'horizontal') {
+        const outerZ = bay.side > 0 ? rect.maxZ : rect.minZ;
+        addTiledBox(scene, width, 0.22, 0.24, curbMat, midX, 0.11, outerZ + bay.side * 0.12, 2.0, false, shadows);
+      } else {
+        const outerX = bay.side > 0 ? rect.maxX : rect.minX;
+        addTiledBox(scene, 0.24, 0.22, depth, curbMat, outerX + bay.side * 0.12, 0.11, midZ, 2.0);
       }
     }
 
     // Road markings
-    const yellowMat = new THREE.MeshBasicMaterial({ color: 0xf2c14e, toneMapped: false });
-    const whiteMat = new THREE.MeshBasicMaterial({ color: 0xe8eef8, toneMapped: false });
+    const yellowMat = new THREE.MeshStandardMaterial({ color: 0xd9b25c, roughness: 0.9, metalness: 0.02 });
+    const whiteMat = new THREE.MeshStandardMaterial({ color: 0xd8d2c2, roughness: 0.9, metalness: 0.02 });
     const markY = 0.05;
     const yellowGeos: THREE.BufferGeometry[] = [];
     const whiteGeos: THREE.BufferGeometry[] = [];
@@ -1858,6 +1950,24 @@ export function GtaFmGame({
         pushMark(whiteGeos, 0.1, 1.5, rx - 2.1, z);
       }
     }
+    // Parkbuchten-Markierung: weiße Linien an den Rändern, offen zur Fahrbahn.
+    for (const { bay, rect } of bayEntries) {
+      const width = rect.maxX - rect.minX;
+      const depth = rect.maxZ - rect.minZ;
+      const midX = (rect.minX + rect.maxX) / 2;
+      const midZ = (rect.minZ + rect.maxZ) / 2;
+      if (bay.orientation === 'horizontal') {
+        const outerZ = bay.side > 0 ? rect.maxZ : rect.minZ;
+        pushMark(whiteGeos, width - 0.12, 0.1, midX, outerZ - bay.side * 0.11);
+        pushMark(whiteGeos, 0.12, depth - 0.12, rect.minX + 0.12, midZ);
+        pushMark(whiteGeos, 0.12, depth - 0.12, rect.maxX - 0.12, midZ);
+      } else {
+        const outerX = bay.side > 0 ? rect.maxX : rect.minX;
+        pushMark(whiteGeos, 0.1, depth - 0.12, outerX - bay.side * 0.11, midZ);
+        pushMark(whiteGeos, width - 0.12, 0.12, midX, rect.minZ + 0.12);
+        pushMark(whiteGeos, width - 0.12, 0.12, midX, rect.maxZ - 0.12);
+      }
+    }
     // Zebrastreifen + Haltelinien an jeder Kreuzung
     for (const rx of GTA_ROAD_X) {
       for (const rz of GTA_ROAD_Z) {
@@ -1885,9 +1995,9 @@ export function GtaFmGame({
     addMergedMarks(whiteGeos, whiteMat);
     // Manhole covers
     const manholeMat = new THREE.MeshStandardMaterial({
-      color: 0x1a2233,
-      roughness: 0.5,
-      metalness: 0.75,
+      color: 0x3a3a38,
+      roughness: 0.55,
+      metalness: 0.7,
     });
     for (const [mx, mz] of [
       [-11, 1.6],
@@ -1900,84 +2010,51 @@ export function GtaFmGame({
       scene.add(cover);
     }
 
-    // Wet puddles reflecting the neon environment
-    if (profile.extraDetails) {
-      const puddleMat = new THREE.MeshStandardMaterial({
-        color: 0x0b1730,
-        roughness: 0.04,
-        metalness: 0.95,
-        transparent: true,
-        opacity: 0.62,
-        envMapIntensity: 1.6,
-      });
-      const puddlePositions: Array<[number, number, number, number]> = [
-        [-8, 2.6, 2.8, 1.3],
-        [11, -3.1, 3.4, 1.5],
-        [2.9, 13, 1.4, 2.8],
-        [-2.8, -19, 1.3, 3.1],
-        [20, 2.9, 2.2, 1.0],
-        [-19, -2.5, 2.4, 1.1],
-        [0.9, -32, 2.6, 1.2],
-      ];
-      for (const [px, pz, sx, sz] of puddlePositions) {
-        const puddle = new THREE.Mesh(new THREE.CircleGeometry(1, 24), puddleMat);
-        puddle.rotation.x = -Math.PI / 2;
-        puddle.scale.set(sx, sz, 1);
-        puddle.position.set(px, 0.048, pz);
-        scene.add(puddle);
-      }
-    }
-
     // ---------------- Süd-Zone: Industrie, Drift-Gelände & Neon Bay Speedway ----------------
-    const southPadTex = track(createAsphaltTexture());
-    southPadTex.repeat.set(26, 6);
-    const southPadMat = new THREE.MeshStandardMaterial({
-      map: southPadTex,
-      color: 0x9aa6bf,
-      roughness: 0.52,
-      metalness: 0.32,
-      envMapIntensity: 0.95,
-    });
-    const southPad = new THREE.Mesh(
-      new THREE.PlaneGeometry(
-        GTA_SOUTH_ZONE.maxX - GTA_SOUTH_ZONE.minX,
-        GTA_SOUTH_ZONE.maxZ - GTA_SOUTH_ZONE.minZ,
-      ),
-      southPadMat,
-    );
-    southPad.rotation.x = -Math.PI / 2;
-    southPad.position.set(
+    // Heller Betonboden der Süd-Zone (ersetzt die dunkle Einfarben-Fläche)
+    const southPadW = GTA_SOUTH_ZONE.maxX - GTA_SOUTH_ZONE.minX;
+    const southPadD = GTA_SOUTH_ZONE.maxZ - GTA_SOUTH_ZONE.minZ;
+    addTiledPlane(
+      scene,
+      southPadW,
+      southPadD,
+      3.4,
+      concreteMat,
       (GTA_SOUTH_ZONE.minX + GTA_SOUTH_ZONE.maxX) / 2,
       0.018,
       (GTA_SOUTH_ZONE.minZ + GTA_SOUTH_ZONE.maxZ) / 2,
     );
-    southPad.receiveShadow = shadows;
-    scene.add(southPad);
+
+    // Grünflächen und Beton-Apron der Süd-Zone (Boden-Patches)
+    for (const patch of GTA_ENV_GROUND_PATCHES) {
+      const w = patch.maxX - patch.minX;
+      const d = patch.maxZ - patch.minZ;
+      addTiledPlane(
+        scene,
+        w,
+        d,
+        patch.material === 'grass' ? 4 : 2.4,
+        patch.material === 'grass' ? grassMat : sidewalkMat,
+        (patch.minX + patch.maxX) / 2,
+        patch.y,
+        (patch.minZ + patch.maxZ) / 2,
+        true,
+      );
+    }
 
     // Zufahrten von der Südachse (z = 132) zu Drift-Gelände und Speedway
-    const connectorTex = track(createAsphaltTexture());
-    connectorTex.repeat.set(2, 4);
-    const connectorMat = new THREE.MeshStandardMaterial({
-      map: connectorTex,
-      color: 0xb9c4dc,
-      roughness: 0.4,
-      metalness: 0.42,
-      envMapIntensity: 1.15,
-    });
     const connectorMarks: THREE.BufferGeometry[] = [];
     for (const connector of GTA_CONNECTORS) {
-      const lane = new THREE.Mesh(
-        new THREE.PlaneGeometry(connector.maxX - connector.minX, connector.maxZ - connector.minZ),
-        connectorMat,
-      );
-      lane.rotation.x = -Math.PI / 2;
-      lane.position.set(
+      addTiledPlane(
+        scene,
+        connector.maxX - connector.minX,
+        connector.maxZ - connector.minZ,
+        5,
+        asphaltMat,
         (connector.minX + connector.maxX) / 2,
         0.022,
         (connector.minZ + connector.maxZ) / 2,
       );
-      lane.receiveShadow = shadows;
-      scene.add(lane);
       const cx = (connector.minX + connector.maxX) / 2;
       for (let z = 137.2; z < 146; z += 2.2) {
         const g = new THREE.BoxGeometry(0.14, 0.02, 1.1);
@@ -1994,23 +2071,7 @@ export function GtaFmGame({
     const driftMaxZ = GTA_DRIFT_YARD.maxZ;
     const driftCenterX = (driftMinX + driftMaxX) / 2;
     const driftCenterZ = (driftMinZ + driftMaxZ) / 2;
-    const driftTex = track(createAsphaltTexture());
-    driftTex.repeat.set(12, 8);
-    const driftMat = new THREE.MeshStandardMaterial({
-      map: driftTex,
-      color: 0xb4bfd6,
-      roughness: 0.44,
-      metalness: 0.36,
-      envMapIntensity: 1.1,
-    });
-    const driftPadMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(driftMaxX - driftMinX, driftMaxZ - driftMinZ),
-      driftMat,
-    );
-    driftPadMesh.rotation.x = -Math.PI / 2;
-    driftPadMesh.position.set(driftCenterX, 0.03, driftCenterZ);
-    driftPadMesh.receiveShadow = shadows;
-    scene.add(driftPadMesh);
+    addTiledPlane(scene, driftMaxX - driftMinX, driftMaxZ - driftMinZ, 5, asphaltMat, driftCenterX, 0.03, driftCenterZ);
     const driftDecal = new THREE.Mesh(
       new THREE.PlaneGeometry(driftMaxX - driftMinX - 3, driftMaxZ - driftMinZ - 3),
       new THREE.MeshBasicMaterial({
@@ -2032,18 +2093,9 @@ export function GtaFmGame({
     }
     addMergedMarks(driftMarks, yellowMat);
 
-    // Speedway: vier Asphaltbahnen + dunkles Infield
+    // Speedway: vier Asphaltbahnen + Infield (Beton-Apron mit Gras-Patch)
     const spOuter = GTA_SPEEDWAY.outer;
     const spInner = GTA_SPEEDWAY.inner;
-    const trackTex = track(createAsphaltTexture());
-    trackTex.repeat.set(16, 1.4);
-    const trackMat = new THREE.MeshStandardMaterial({
-      map: trackTex,
-      color: 0xa7b3cc,
-      roughness: 0.36,
-      metalness: 0.44,
-      envMapIntensity: 1.22,
-    });
     const outerW = spOuter.maxX - spOuter.minX;
     const outerD = spOuter.maxZ - spOuter.minZ;
     const laneD = spInner.minZ - spOuter.minZ;
@@ -2054,24 +2106,14 @@ export function GtaFmGame({
     const innerW = spInner.maxX - spInner.minX;
     const innerD = spInner.maxZ - spInner.minZ;
     const addTrackStrip = (w: number, d: number, x: number, z: number) => {
-      const strip = new THREE.Mesh(new THREE.PlaneGeometry(w, d), trackMat);
-      strip.rotation.x = -Math.PI / 2;
-      strip.position.set(x, 0.024, z);
-      strip.receiveShadow = shadows;
-      scene.add(strip);
+      addTiledPlane(scene, w, d, 5, asphaltMat, x, 0.024, z);
     };
     addTrackStrip(outerW, laneD, spCenterX, spOuter.minZ + laneD / 2);
     addTrackStrip(outerW, laneD, spCenterX, spOuter.maxZ - laneD / 2);
     addTrackStrip(laneW, sideD, spOuter.minX + laneW / 2, spCenterZ);
     addTrackStrip(laneW, sideD, spOuter.maxX - laneW / 2, spCenterZ);
-    const infieldPad = new THREE.Mesh(
-      new THREE.PlaneGeometry(innerW, innerD),
-      new THREE.MeshStandardMaterial({ color: 0x0e1627, roughness: 0.86, metalness: 0.2 }),
-    );
-    infieldPad.rotation.x = -Math.PI / 2;
-    infieldPad.position.set((spInner.minX + spInner.maxX) / 2, 0.027, spCenterZ);
-    infieldPad.receiveShadow = shadows;
-    scene.add(infieldPad);
+    void innerW;
+    void innerD;
 
     // Streckenmarkierungen: Randlinien (weiß) + gestrichelte Mittellinie (gelb)
     const trackWhiteMarks: THREE.BufferGeometry[] = [];
@@ -2106,28 +2148,37 @@ export function GtaFmGame({
     addMergedMarks(trackWhiteMarks, whiteMat);
     addMergedMarks(trackYellowMarks, yellowMat);
 
-    // Start/Ziel-Linie + Gantry mit Neon-Schild
+    // Start/Ziel-Linie + Stahl-Gantry mit gemaltem Schild (kein Neon)
     const checkerTex = track(createCheckeredTexture());
     const startLine = new THREE.Mesh(
       new THREE.PlaneGeometry(1.8, laneD - 0.6),
-      new THREE.MeshBasicMaterial({ map: checkerTex, toneMapped: false }),
+      new THREE.MeshStandardMaterial({ map: checkerTex, roughness: 0.85, metalness: 0.05 }),
     );
     startLine.rotation.x = -Math.PI / 2;
     startLine.position.set(GTA_SPEEDWAY.startLine.x, 0.053, GTA_SPEEDWAY.startLine.z);
     scene.add(startLine);
-    const gantryMat = new THREE.MeshStandardMaterial({ color: 0x1c2740, roughness: 0.45, metalness: 0.72 });
+    const gantryMat = new THREE.MeshStandardMaterial({
+      color: 0x5c666d,
+      roughness: 0.55,
+      metalness: 0.62,
+      envMapIntensity: 0.8,
+    });
     for (const gz of [spOuter.minZ - 0.2, spOuter.maxZ + 0.2]) {
-      addBox(scene, 0.5, 7.4, 0.5, gantryMat, GTA_SPEEDWAY.startLine.x, 3.7, gz, shadows);
+      addRoundedBox(scene, 0.55, 7.4, 0.55, 0.05, gantryMat, GTA_SPEEDWAY.startLine.x, 3.7, gz, shadows);
+      addTiledBox(scene, 1.0, 0.5, 1.0, concreteMat, GTA_SPEEDWAY.startLine.x, 0.27, gz, 2.0, false, shadows);
     }
-    addBox(scene, 0.62, 0.7, outerD + 1.1, gantryMat, GTA_SPEEDWAY.startLine.x, 7.35, spCenterZ, shadows);
+    addRoundedBox(scene, 0.62, 0.7, outerD + 1.1, 0.06, gantryMat, GTA_SPEEDWAY.startLine.x, 7.35, spCenterZ, shadows);
     const speedwaySignTex = track(
-      createNeonSignTexture('NEON BAY SPEEDWAY', 'START · ZIEL', 0x38bdf8, 640, 160),
+      createPaintedSignTexture('NEON BAY SPEEDWAY', 'START · ZIEL', 0xc98a3c, 640, 160),
     );
+    const speedwaySignMat = new THREE.MeshStandardMaterial({
+      map: speedwaySignTex,
+      transparent: true,
+      roughness: 0.8,
+      metalness: 0.05,
+    });
     for (const side of [-1, 1]) {
-      const sign = new THREE.Mesh(
-        new THREE.PlaneGeometry(12.5, 3.05),
-        new THREE.MeshBasicMaterial({ map: speedwaySignTex, transparent: true, toneMapped: false }),
-      );
+      const sign = new THREE.Mesh(new THREE.PlaneGeometry(12.5, 3.05), speedwaySignMat);
       sign.position.set(GTA_SPEEDWAY.startLine.x + side * 0.33, 5.75, spCenterZ);
       sign.rotation.y = side < 0 ? -Math.PI / 2 : Math.PI / 2;
       scene.add(sign);
@@ -2142,14 +2193,13 @@ export function GtaFmGame({
     }> = [];
     for (const gate of GTA_TRACK_GATES) {
       const isFinishGate = gate.index === 0;
-      const accent = isFinishGate ? 0xf472b6 : 0x38bdf8;
+      const accent = isFinishGate ? 0xd9a441 : 0x5a949a;
       const mat = new THREE.MeshStandardMaterial({
         color: accent,
         emissive: accent,
-        emissiveIntensity: 1.0,
-        roughness: 0.35,
-        metalness: 0.3,
-        toneMapped: false,
+        emissiveIntensity: 0.28,
+        roughness: 0.55,
+        metalness: 0.25,
       });
       const perpX = gate.dirZ;
       const perpZ = -gate.dirX;
@@ -2173,8 +2223,7 @@ export function GtaFmGame({
         map: labelTex,
         transparent: true,
         depthWrite: false,
-        toneMapped: false,
-        opacity: 0.55,
+        opacity: 0.78,
       });
       const label = new THREE.Sprite(labelMat);
       label.position.set(gate.x, 6.4, gate.z);
@@ -2187,20 +2236,19 @@ export function GtaFmGame({
     const deliveryMarker = new THREE.Group();
     const deliveryBeam = new THREE.Mesh(
       new THREE.CylinderGeometry(0.14, 1.6, 9, 20, 1, true),
-      createLightConeMaterial(0xfbbf24, 0.42),
+      createLightConeMaterial(0xf2c27a, 0.22),
     );
     deliveryBeam.position.y = 4.5;
     deliveryMarker.add(deliveryBeam);
-    const deliveryRingMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24, toneMapped: false });
+    const deliveryRingMat = new THREE.MeshBasicMaterial({ color: 0xe2b15c });
     const deliveryRing = new THREE.Mesh(new THREE.TorusGeometry(2.2, 0.08, 8, 44), deliveryRingMat);
     deliveryRing.rotation.x = -Math.PI / 2;
     deliveryRing.position.y = 0.08;
     deliveryMarker.add(deliveryRing);
     const deliveryRingOuterMat = new THREE.MeshBasicMaterial({
-      color: 0xf59e0b,
+      color: 0xc98a3c,
       transparent: true,
-      opacity: 0.55,
-      toneMapped: false,
+      opacity: 0.5,
     });
     const deliveryRingOuter = new THREE.Mesh(
       new THREE.TorusGeometry(2.8, 0.04, 6, 44),
@@ -2214,7 +2262,6 @@ export function GtaFmGame({
     const deliveryLabelMat = new THREE.SpriteMaterial({
       transparent: true,
       depthWrite: false,
-      toneMapped: false,
     });
     const deliveryLabel = new THREE.Sprite(deliveryLabelMat);
     deliveryLabel.position.y = 6.6;
@@ -2238,99 +2285,116 @@ export function GtaFmGame({
     deliveryMarker.visible = false;
     scene.add(deliveryMarker);
 
-    // Barrieren: Reifenwälle, Beton-Inseln, Leitplanken (Kollider liegen in GTA_COLLIDERS)
-    const tireWallTex = track(createTireWallTexture());
-    tireWallTex.repeat.set(5, 1);
-    const tireWallMat = new THREE.MeshStandardMaterial({
-      map: tireWallTex,
-      roughness: 0.92,
+    // Barrieren: echte Reifen (InstancedMesh), verzinkte Leitplanken mit Pfosten, Betonblöcke mit PBR
+    const guardrailMat = new THREE.MeshStandardMaterial({
+      color: 0xaab1b4,
+      roughness: 0.42,
+      metalness: 0.72,
+      envMapIntensity: 0.95,
+    });
+    const barrierBandMat = new THREE.MeshStandardMaterial({
+      color: 0xa8513f,
+      roughness: 0.82,
       metalness: 0.04,
     });
-    const guardStripeTex = track(createStripeTexture(0xe11d48, 0xf8fafc));
-    guardStripeTex.repeat.set(22, 1);
-    const guardrailMat = new THREE.MeshStandardMaterial({
-      map: guardStripeTex,
-      roughness: 0.42,
-      metalness: 0.58,
-      envMapIntensity: 1.1,
+    const tireGeometry = new THREE.TorusGeometry(0.34, 0.15, 8, 14);
+    const tireMaterial = new THREE.MeshStandardMaterial({
+      color: 0x1b1b1d,
+      roughness: 0.92,
+      metalness: 0.02,
     });
-    const concreteMat = new THREE.MeshStandardMaterial({
-      color: 0xcbd5e1,
-      roughness: 0.82,
-      metalness: 0.08,
-    });
-    const concreteStripeTex = track(createStripeTexture(0xf59e0b, 0x111827));
-    concreteStripeTex.repeat.set(2, 1);
-    const concreteStripeMat = new THREE.MeshStandardMaterial({
-      map: concreteStripeTex,
-      roughness: 0.7,
-      metalness: 0.1,
-    });
+    const tireTransforms: Array<{ x: number; y: number; z: number; rotY: number; s: number }> = [];
+    const tireSpacing = profile.tier === 'low' ? 1.9 : 1.25;
+    const tireRows = profile.tier === 'low' ? 1 : 2;
+    const tireLayers = profile.tier === 'low' ? 2 : profile.tier === 'normal' ? 2 : 3;
     for (const barrier of GTA_BARRIERS) {
       const w = barrier.maxX - barrier.minX;
       const d = barrier.maxZ - barrier.minZ;
       const bx = (barrier.minX + barrier.maxX) / 2;
       const bz = (barrier.minZ + barrier.maxZ) / 2;
-      addBox(
-        scene,
-        w,
-        barrier.height,
-        d,
-        barrier.kind === 'tire' ? tireWallMat : barrier.kind === 'guardrail' ? guardrailMat : concreteMat,
-        bx,
-        0.02 + barrier.height / 2,
-        bz,
-        shadows,
-        true,
-      );
-      if (barrier.kind === 'concrete') {
-        addBox(scene, w + 0.06, 0.16, d + 0.06, concreteStripeMat, bx, 0.02 + barrier.height + 0.06, bz);
+      const alongX = w >= d;
+      const length = alongX ? w : d;
+      if (barrier.kind === 'tire') {
+        const count = Math.max(1, Math.floor(length / tireSpacing));
+        const step = length / count;
+        for (let i = 0; i < count; i++) {
+          const along = -length / 2 + step * (i + 0.5);
+          for (let row = 0; row < tireRows; row++) {
+            const lateral = tireRows === 1 ? 0 : (row - 0.5) * 0.42;
+            for (let layer = 0; layer < tireLayers; layer++) {
+              tireTransforms.push({
+                x: alongX ? bx + along : bx + lateral,
+                y: 0.2 + layer * 0.31,
+                z: alongX ? bz + lateral : bz + along,
+                rotY: (i + layer) * 0.7,
+                s: 1,
+              });
+            }
+          }
+        }
       } else if (barrier.kind === 'guardrail') {
-        addBox(scene, w + 0.04, 0.1, d + 0.04, gantryMat, bx, 0.02 + barrier.height + 0.08, bz);
+        // Doppelter Stahlholm auf Pfosten (W-Profil-Look)
+        const railH = barrier.height;
+        const railT = 0.09;
+        const beamW = 0.26;
+        for (const frac of [0.42, 0.78]) {
+          if (alongX) {
+            addRoundedBox(scene, w, beamW, railT, 0.03, guardrailMat, bx, 0.02 + railH * frac, bz, shadows, true);
+          } else {
+            addRoundedBox(scene, railT, beamW, d, 0.03, guardrailMat, bx, 0.02 + railH * frac, bz, shadows, true);
+          }
+        }
+        const postCount = Math.max(1, Math.round(length / 2.4));
+        for (let i = 0; i <= postCount; i++) {
+          const along = -length / 2 + (length * i) / postCount;
+          const px = alongX ? bx + along : bx;
+          const pz = alongX ? bz : bz + along;
+          addRoundedBox(scene, 0.13, railH + 0.02, 0.13, 0.02, guardrailMat, px, 0.02 + railH / 2, pz, shadows, true);
+        }
+      } else {
+        addTiledBox(scene, w, barrier.height, d, concreteMat, bx, 0.02 + barrier.height / 2, bz, 2.0, shadows, true);
+        addBox(scene, w + 0.03, 0.16, d + 0.03, barrierBandMat, bx, 0.02 + barrier.height * 0.78, bz);
       }
     }
-
-    // Container im Infield (durch die Infield-Barriere geschützt) für Industrie-Look
-    const containerMats = [
-      new THREE.MeshStandardMaterial({
-        map: track(createContainerTexture(0x0ea5e9)),
-        roughness: 0.6,
-        metalness: 0.35,
-        envMapIntensity: 0.9,
-      }),
-      new THREE.MeshStandardMaterial({
-        map: track(createContainerTexture(0xf59e0b)),
-        roughness: 0.6,
-        metalness: 0.35,
-        envMapIntensity: 0.9,
-      }),
-      new THREE.MeshStandardMaterial({
-        map: track(createContainerTexture(0xdc2626)),
-        roughness: 0.6,
-        metalness: 0.35,
-        envMapIntensity: 0.9,
-      }),
-    ];
-    for (const [cx2, cz2, matIndex] of [
-      [spInner.minX + 11, spInner.minZ + 10, 0],
-      [spInner.minX + 11, spInner.maxZ - 11, 1],
-      [spInner.maxX - 11, spInner.maxZ - 10, 2],
-    ] as const) {
-      addBox(scene, 8.6, 2.6, 2.5, containerMats[matIndex], cx2, 0.02 + 1.3, cz2, shadows, true);
+    if (tireTransforms.length > 0) {
+      const tires = new THREE.InstancedMesh(tireGeometry, tireMaterial, tireTransforms.length);
+      const dummy = new THREE.Object3D();
+      tireTransforms.forEach((t, i) => {
+        dummy.position.set(t.x, t.y, t.z);
+        dummy.rotation.set(Math.PI / 2, t.rotY, 0);
+        dummy.scale.setScalar(t.s);
+        dummy.updateMatrix();
+        tires.setMatrixAt(i, dummy.matrix);
+      });
+      tires.instanceMatrix.needsUpdate = true;
+      tires.castShadow = shadows;
+      tires.receiveShadow = shadows;
+      scene.add(tires);
     }
-    addBox(scene, 8.6, 2.6, 2.5, containerMats[0], spInner.maxX - 11, 0.02 + 1.3, spInner.minZ + 10, shadows, true);
-    addBox(scene, 8.6, 2.6, 2.5, containerMats[1], spInner.maxX - 11, 0.02 + 3.92, spInner.minZ + 10, shadows, true);
 
-    // Flutlicht-Masten rund um Drift-Gelände und Speedway
-    const southConeMat = createLightConeMaterial(0xdbeafe, 0.14);
-    const southGlowMat = new THREE.MeshBasicMaterial({
-      map: track(createRadialGlowTexture(0xdbeafe, 0.85)),
-      transparent: true,
-      opacity: 0.5,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      toneMapped: false,
-    });
+    // Container im Infield: Wellblech-PBR mit Rahmen (RoundedBox)
+    const containerMats = [
+      makePbrMaterial({ color: 0x4f7a86, roughness: 0.9, metalness: 0.25, envMapIntensity: 0.7 }, 'corrugated', { roughness: 0.9, metalness: 0.25, normalScale: 1.0 }),
+      makePbrMaterial({ color: 0xc09a5a, roughness: 0.9, metalness: 0.25, envMapIntensity: 0.7 }, 'corrugated', { roughness: 0.9, metalness: 0.25, normalScale: 1.0 }),
+      makePbrMaterial({ color: 0xa65b4a, roughness: 0.9, metalness: 0.25, envMapIntensity: 0.7 }, 'corrugated', { roughness: 0.9, metalness: 0.25, normalScale: 1.0 }),
+    ];
+    const containerFrameMat = new THREE.MeshStandardMaterial({ color: 0x2c3236, roughness: 0.6, metalness: 0.5 });
+    const addContainer = (cx2: number, cz2: number, matIndex: number, baseY = 0.036) => {
+      const body = addRoundedBox(scene, 8.6, 2.6, 2.5, 0.08, containerMats[matIndex], cx2, baseY + 1.3, cz2, shadows, true);
+      void body;
+      for (const sx of [-4.28, 4.28]) {
+        addBox(scene, 0.12, 2.62, 2.54, containerFrameMat, cx2 + sx, baseY + 1.3, cz2, shadows);
+      }
+      addBox(scene, 8.64, 0.1, 2.54, containerFrameMat, cx2, baseY + 2.58, cz2, shadows);
+      addBox(scene, 8.64, 0.1, 2.54, containerFrameMat, cx2, baseY + 0.05, cz2);
+    };
+    addContainer(spInner.minX + 11, spInner.minZ + 10, 0);
+    addContainer(spInner.minX + 11, spInner.maxZ - 11, 1);
+    addContainer(spInner.maxX - 11, spInner.maxZ - 10, 2);
+    addContainer(spInner.maxX - 11, spInner.minZ + 10, 0);
+    addContainer(spInner.maxX - 11, spInner.minZ + 10, 1, 0.036 + 2.62);
+
+    // Flutlicht-Masten rund um Drift-Gelände und Speedway (tagsüber aus, reine Metall-Optik)
     const floodlightSpots: Array<[number, number, number]> = [
       [-73.2, 151, -Math.PI / 2],
       [-73.2, 187, -Math.PI / 2],
@@ -2342,39 +2406,29 @@ export function GtaFmGame({
       [122.6, 190.5, Math.PI / 2],
     ];
     for (const [fx, fz, rotY] of floodlightSpots) {
-      const mast = buildFloodlight(shadows, profile.lightCones, southConeMat, southGlowMat);
-      mast.position.set(fx, 0.02, fz);
+      const mast = buildFloodlight(shadows);
+      mast.position.set(fx, 0.03, fz);
       mast.rotation.y = rotY;
       scene.add(mast);
     }
-    if (profile.tier === 'high') {
-      const driftLight = new THREE.PointLight(0xcfe2ff, 38, 56, 2);
-      driftLight.position.set(driftCenterX, 10.5, driftCenterZ);
-      scene.add(driftLight);
-      const speedwayLight = new THREE.PointLight(0xcfe2ff, 44, 64, 2);
-      speedwayLight.position.set(spCenterX, 11, spCenterZ);
-      scene.add(speedwayLight);
-    }
 
     // ---------------- Waterfront (pier, water, clock tower) ----------------
+    // Ruhiges Bucht-Wasser ohne Leuchtfarbe: Reflexion kommt aus HDRI und Himmel.
     const waterMat = new THREE.MeshStandardMaterial({
-      color: 0x071c35,
-      roughness: 0.12,
-      metalness: 0.85,
-      emissive: 0x0a2a4a,
-      emissiveIntensity: 0.35,
-      envMapIntensity: 1.5,
+      color: 0x3d5666,
+      roughness: 0.14,
+      metalness: 0.55,
+      envMapIntensity: 1.15,
     });
     const water = new THREE.Mesh(new THREE.PlaneGeometry(340, 60), waterMat);
     water.rotation.x = -Math.PI / 2;
     water.position.set(0, 0.015, -70);
     scene.add(water);
 
-    // Quay wall along the water edge
-    const quayMat = new THREE.MeshStandardMaterial({ color: 0x252d42, roughness: 0.85 });
-    addBox(scene, 320, 1.2, 0.7, quayMat, 0, 0.4, -40.2);
+    // Quay wall along the water edge (Beton)
+    addTiledBox(scene, 320, 1.2, 0.7, concreteMat, 0, 0.4, -40.2, 2.4, false, true);
     // Railing along the quay
-    const railMat = new THREE.MeshStandardMaterial({ color: 0x3a465e, roughness: 0.4, metalness: 0.8 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0x4a5258, roughness: 0.45, metalness: 0.7 });
     for (let x = -156; x <= 156; x += 4) {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.05, 8), railMat);
       post.position.set(x, 1.0, -40.2);
@@ -2392,20 +2446,13 @@ export function GtaFmGame({
       roughness: 0.85,
     });
     addBox(scene, 9, 0.22, 15, pierMat, 0, 0.42, -47.5, false, shadows);
+    const pierLampMat = new THREE.MeshStandardMaterial({ color: 0xe8dcc4, roughness: 0.5, metalness: 0.2 });
     for (const x of [-4.4, 4.4]) {
       for (let z = -41; z >= -54; z -= 3.2) {
         const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 1.25, 8), railMat);
         post.position.set(x, 0.98, z);
         scene.add(post);
-        const lamp = new THREE.Mesh(
-          new THREE.SphereGeometry(0.11, 10, 8),
-          new THREE.MeshStandardMaterial({
-            color: 0xffe2b0,
-            emissive: 0xffc070,
-            emissiveIntensity: 2.8,
-            toneMapped: false,
-          }),
-        );
+        const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), pierLampMat);
         lamp.position.set(x, 1.67, z);
         scene.add(lamp);
       }
@@ -2413,17 +2460,11 @@ export function GtaFmGame({
     // Moored boat
     {
       const boat = new THREE.Group();
-      const hullMat = new THREE.MeshStandardMaterial({ color: 0xe5e9f2, roughness: 0.4, metalness: 0.2 });
+      const hullMat = new THREE.MeshStandardMaterial({ color: 0xdedbd2, roughness: 0.55, metalness: 0.1 });
       addRoundedBox(boat, 2.6, 0.8, 6.4, 0.3, hullMat, 0, 0.35, 0, shadows);
       addRoundedBox(boat, 1.9, 0.9, 2.4, 0.2, hullMat, 0, 1.05, -0.8, shadows);
-      addBox(boat, 1.7, 0.45, 0.08, new THREE.MeshStandardMaterial({ color: 0x0b1626, roughness: 0.1, metalness: 0.8 }), 0, 1.15, 0.42);
-      const bowLight = new THREE.Mesh(
-        new THREE.SphereGeometry(0.1, 8, 8),
-        new THREE.MeshStandardMaterial({ color: 0x67e8f9, emissive: 0x22d3ee, emissiveIntensity: 2.5, toneMapped: false }),
-      );
-      bowLight.position.set(0, 0.95, 3.0);
-      boat.add(bowLight);
-      const stripeMat = new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.4, metalness: 0.4 });
+      addBox(boat, 1.7, 0.45, 0.08, new THREE.MeshStandardMaterial({ color: 0x1c2a32, roughness: 0.1, metalness: 0.8 }), 0, 1.15, 0.42);
+      const stripeMat = new THREE.MeshStandardMaterial({ color: 0x9a5a3e, roughness: 0.55, metalness: 0.2 });
       addBox(boat, 2.64, 0.16, 6.3, stripeMat, 0, 0.48, 0);
       boat.position.set(9.5, 0.05, -46);
       boat.rotation.y = 0.25;
@@ -2433,7 +2474,7 @@ export function GtaFmGame({
     // Clock tower across the bay for depth
     {
       const towerGroup = new THREE.Group();
-      const stone = new THREE.MeshStandardMaterial({ color: 0x1a2338, roughness: 0.85 });
+      const stone = new THREE.MeshStandardMaterial({ color: 0x7d766a, roughness: 0.9, metalness: 0.04 });
       addRoundedBox(towerGroup, 6, 30, 6, 0.3, stone, 0, 15, 0);
       addRoundedBox(towerGroup, 7.4, 1.2, 7.4, 0.2, stone, 0, 30.4, 0);
       addRoundedBox(towerGroup, 5, 5.5, 5, 0.25, stone, 0, 33.6, 0);
@@ -2441,33 +2482,23 @@ export function GtaFmGame({
       spire.position.y = 42;
       spire.rotation.y = Math.PI / 4;
       towerGroup.add(spire);
+      const clockMat = new THREE.MeshStandardMaterial({ color: 0xe8d9b8, roughness: 0.6, metalness: 0.05 });
+      const handMat = new THREE.MeshStandardMaterial({ color: 0x2a241c, roughness: 0.6, metalness: 0.2 });
       for (const face of [
         [0, 0, 3.06, 0],
         [0, 0, -3.06, Math.PI],
         [3.06, 0, 0, Math.PI / 2],
         [-3.06, 0, 0, -Math.PI / 2],
       ]) {
-        const clockFace = new THREE.Mesh(
-          new THREE.CircleGeometry(1.8, 24),
-          new THREE.MeshBasicMaterial({ color: 0xffe0a0, toneMapped: false }),
-        );
+        const clockFace = new THREE.Mesh(new THREE.CircleGeometry(1.8, 24), clockMat);
         clockFace.position.set(face[0], 33.6, face[2]);
         clockFace.rotation.y = face[3];
         towerGroup.add(clockFace);
-        const hand = new THREE.Mesh(
-          new THREE.BoxGeometry(0.14, 1.2, 0.05),
-          new THREE.MeshBasicMaterial({ color: 0x1a1408, toneMapped: false }),
-        );
+        const hand = new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.2, 0.05), handMat);
         hand.position.set(face[0], 33.9, face[2]);
         hand.rotation.y = face[3];
         towerGroup.add(hand);
       }
-      const tip = new THREE.Mesh(
-        new THREE.SphereGeometry(0.36, 10, 8),
-        new THREE.MeshStandardMaterial({ color: 0xff4055, emissive: 0xff2244, emissiveIntensity: 2.4, toneMapped: false }),
-      );
-      tip.position.y = 47.8;
-      towerGroup.add(tip);
       towerGroup.position.set(8, 0, -78);
       scene.add(towerGroup);
     }
@@ -2492,40 +2523,16 @@ export function GtaFmGame({
     };
 
     const buildingVisuals = new Map<string, THREE.Mesh>();
-    GTA_BUILDINGS.forEach((b, index) => {
-      // Erweiterte Distrikte bekommen echte GLB-Modelle; die Canvas-Fassade bleibt
-      // als Fallback nur für die Kernstadt (spart Texturen auf Handys).
-      let facadeMat: THREE.MeshStandardMaterial;
-      if (index < 8) {
-        const facades = createFacadeTextures({
-          baseHex: b.colorHex,
-          accentHex: b.accentHex,
-          seed: 17 + index * 97,
-          storefront: false,
-        });
-        track(facades.map);
-        track(facades.emissiveMap);
-        const repX = Math.max(1, Math.round(b.width / 7.5));
-        const repY = Math.max(1, Math.round(b.height / 5.5));
-        facades.map.repeat.set(repX, repY);
-        facades.emissiveMap.repeat.set(repX, repY);
-        facadeMat = new THREE.MeshStandardMaterial({
-          map: facades.map,
-          emissiveMap: facades.emissiveMap,
-          emissive: new THREE.Color(0xffffff),
-          emissiveIntensity: profile.tier === 'low' ? 0.85 : 0.78,
-          roughness: 0.8,
-          metalness: 0.12,
-          envMapIntensity: 0.7,
-        });
-      } else {
-        facadeMat = new THREE.MeshStandardMaterial({
-          color: b.colorHex,
-          roughness: 0.82,
-          metalness: 0.14,
-          envMapIntensity: 0.6,
-        });
-      }
+    // Natürliche gedeckte Akzentfarben für Ladenfronten und Schilder (kein Neon).
+    const naturalAccents: Record<string, number> = {
+      'fm-garage': 0xb8843c,
+      'liberty-diner': 0x9c4438,
+      'contact-hq': 0x4f5a63,
+      'radio-tower-base': 0x3f6b6b,
+    };
+    GTA_BUILDINGS.forEach((b) => {
+      // Fallback-Box (nur sichtbar, bis das GLB-Modell geladen ist): PBR-Beton statt Einfarbenfläche.
+      const facadeMat = concreteMat;
       const box = new THREE.Mesh(new THREE.BoxGeometry(b.width, b.height, b.depth), facadeMat);
       box.position.set(b.x, b.height / 2 + 0.15, b.z);
       box.castShadow = shadows;
@@ -2533,104 +2540,61 @@ export function GtaFmGame({
       scene.add(box);
       buildingVisuals.set(b.id, box);
 
-      // Plinth + roof slab
-      const plinthMat = new THREE.MeshStandardMaterial({ color: 0x0d1422, roughness: 0.8, metalness: 0.2 });
-      addBox(scene, b.width + 0.3, 0.9, b.depth + 0.3, plinthMat, b.x, 0.45, b.z, false, shadows);
-      const roofMat = new THREE.MeshStandardMaterial({ color: 0x161f33, roughness: 0.85, metalness: 0.25 });
-      addBox(scene, b.width + 0.6, 0.4, b.depth + 0.6, roofMat, b.x, b.height + 0.35, b.z, false, shadows);
-
-      // Neon roofline & corner strips
-      const neon = new THREE.MeshBasicMaterial({ color: b.accentHex, toneMapped: false });
+      // Betonsockel (PBR) statt dunkler Plinth-Box; keine Neon-Dachlinien oder Dachkästen mehr.
+      addTiledBox(scene, b.width + 0.3, 0.9, b.depth + 0.3, concreteMat, b.x, 0.45, b.z, 2.4, false, shadows);
       const frontZ = b.z > 0 ? b.z - b.depth / 2 : b.z + b.depth / 2;
       const frontDir = b.z > 0 ? -1 : 1;
       const frontRot = b.z > 0 ? Math.PI : 0;
-      addBox(scene, b.width + 0.66, 0.1, 0.14, neon, b.x, b.height + 0.6, b.z - b.depth / 2 - 0.02);
-      addBox(scene, b.width + 0.66, 0.1, 0.14, neon, b.x, b.height + 0.6, b.z + b.depth / 2 + 0.02);
-      addBox(scene, 0.16, Math.min(b.height * 0.55, 7), 0.16, neon, b.x - b.width / 2 + 0.35, b.height * 0.62, frontZ + frontDir * 0.08);
-      addBox(scene, 0.16, Math.min(b.height * 0.55, 7), 0.16, neon, b.x + b.width / 2 - 0.35, b.height * 0.62, frontZ + frontDir * 0.08);
-      if (b.height > 11) {
-        addBox(scene, b.width + 0.1, 0.14, 0.14, neon, b.x, b.height * 0.66, frontZ + frontDir * 0.06);
-      }
-
-      // Rooftop details
-      const roofUnit = new THREE.MeshStandardMaterial({ color: 0x111a2c, roughness: 0.85, metalness: 0.3 });
-      if (profile.extraDetails) {
-        addBox(scene, b.width * 0.26, 1.3, b.depth * 0.24, roofUnit, b.x - b.width * 0.2, b.height + 1.2, b.z + b.depth * 0.15, shadows);
-        addBox(scene, b.width * 0.16, 0.8, b.depth * 0.18, roofUnit, b.x + b.width * 0.24, b.height + 0.95, b.z - b.depth * 0.18, shadows);
-        if (b.height > 12) {
-          const tank = new THREE.Mesh(new THREE.CylinderGeometry(1.1, 1.1, 2.1, 14), roofUnit);
-          tank.position.set(b.x + b.width * 0.05, b.height + 1.8, b.z + b.depth * 0.05);
-          tank.castShadow = shadows;
-          scene.add(tank);
-          const antenna = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 4.6, 8), roofUnit);
-          antenna.position.set(b.x - b.width * 0.28, b.height + 2.9, b.z - b.depth * 0.25);
-          scene.add(antenna);
-        }
-      }
 
       const spec = signLookup[b.id];
       if (spec) {
-        // Custom storefront + awning + neon sign
+        const accentHex = naturalAccents[b.id] ?? b.accentHex;
+        // Gemalte Ladenfront + Markise + gemaltes Schild (Tageslicht, keine Leuchtreklame)
         let storeTex = storefrontTextures.get(spec.variant);
         if (!storeTex) {
-          storeTex = track(createStorefrontTexture(spec.variant, b.accentHex));
+          storeTex = track(createPaintedStorefrontTexture(spec.variant, accentHex));
           storefrontTextures.set(spec.variant, storeTex);
         }
         const storePlane = new THREE.Mesh(
-          new THREE.PlaneGeometry(11.2, 4.3),
-          new THREE.MeshBasicMaterial({ map: storeTex, toneMapped: false }),
+          new THREE.PlaneGeometry(11.2, 4.1),
+          new THREE.MeshStandardMaterial({ map: storeTex, roughness: 0.85, metalness: 0.04 }),
         );
-        storePlane.position.set(b.x, 2.35, frontZ + frontDir * 0.06);
+        storePlane.position.set(b.x, 2.6, frontZ + frontDir * 0.2);
         storePlane.rotation.y = frontRot;
+        storePlane.receiveShadow = true;
         scene.add(storePlane);
 
-        // awning
+        // Markise mit natürlichen Stofffarben
         const awningTex = getAwning(
-          spec.variant === 'diner' ? 0xf43f5e : b.accentHex,
-          spec.variant === 'diner' ? 0xfef3c7 : 0x0b1220,
+          spec.variant === 'diner' ? 0x9c4438 : accentHex,
+          spec.variant === 'diner' ? 0xe6d5b8 : 0x2b2620,
         );
         const awning = new THREE.Mesh(
           new THREE.BoxGeometry(11.8, 0.16, 1.35),
-          new THREE.MeshStandardMaterial({ map: awningTex, roughness: 0.8, metalness: 0.05 }),
+          new THREE.MeshStandardMaterial({ map: awningTex, roughness: 0.85, metalness: 0.03 }),
         );
-        awning.position.set(b.x, 4.75, frontZ + frontDir * 0.72);
+        awning.position.set(b.x, 4.75, frontZ + frontDir * 0.78);
         awning.rotation.x = frontDir * 0.14;
         awning.castShadow = shadows;
         scene.add(awning);
-        addBox(
-          scene,
-          11.8,
-          0.05,
-          0.06,
-          new THREE.MeshBasicMaterial({ color: b.accentHex, toneMapped: false }),
-          b.x,
-          4.62,
-          frontZ + frontDir * 1.36,
-        );
 
-        // Neon sign
-        const signTex = track(createNeonSignTexture(spec.title, spec.sub, b.accentHex));
+        // Gemaltes Schild
+        const signTex = track(createPaintedSignTexture(spec.title, spec.sub, accentHex));
         const sign = new THREE.Mesh(
           new THREE.PlaneGeometry(8.2, 2.6),
-          new THREE.MeshBasicMaterial({ map: signTex, transparent: true, toneMapped: false }),
+          new THREE.MeshStandardMaterial({ map: signTex, transparent: true, roughness: 0.8, metalness: 0.05 }),
         );
-        sign.position.set(b.x, b.height - 1.75, frontZ + frontDir * 0.14);
+        sign.position.set(b.x, b.height - 1.75, frontZ + frontDir * 0.2);
         sign.rotation.y = frontRot;
         scene.add(sign);
-
-        if (profile.extraDetails) {
-          const light = new THREE.PointLight(b.accentHex, profile.tier === 'low' ? 0 : 26, 17, 2);
-          light.position.set(b.x, 4.4, frontZ + frontDir * 2.2);
-          scene.add(light);
-        }
       }
     });
 
     // Rooftop billboards
     {
-      const billboardTex = track(createBillboardTexture());
-      const billboardMat = new THREE.MeshBasicMaterial({ map: billboardTex, toneMapped: false });
-      const frameMat = new THREE.MeshStandardMaterial({ color: 0x1b2335, roughness: 0.5, metalness: 0.7 });
+      const billboardTex = track(createPaintedBillboardTexture());
+      const billboardMat = new THREE.MeshStandardMaterial({ map: billboardTex, roughness: 0.85, metalness: 0.04 });
+      const frameMat = new THREE.MeshStandardMaterial({ color: 0x4c5459, roughness: 0.55, metalness: 0.6 });
       const makeBillboard = (x: number, y: number, z: number, rotationY: number, w: number, h: number) => {
         const group = new THREE.Group();
         const board = new THREE.Mesh(new THREE.PlaneGeometry(w, h), billboardMat);
@@ -2639,7 +2603,7 @@ export function GtaFmGame({
         addBox(group, w + 0.5, h + 0.5, 0.16, frameMat, 0, 0, -0.02);
         addBox(group, 0.2, 3.2, 0.2, frameMat, -w * 0.3, -(h / 2) - 1.4, -0.2);
         addBox(group, 0.2, 3.2, 0.2, frameMat, w * 0.3, -(h / 2) - 1.4, -0.2);
-        addBox(group, w + 0.7, 0.12, 0.4, new THREE.MeshBasicMaterial({ color: 0xf472b6, toneMapped: false }), 0, h / 2 + 0.3, 0.2);
+        addBox(group, w + 0.7, 0.12, 0.4, frameMat, 0, h / 2 + 0.3, 0.2);
         group.position.set(x, y, z);
         group.rotation.y = rotationY;
         scene.add(group);
@@ -2648,97 +2612,60 @@ export function GtaFmGame({
       makeBillboard(19, 17.4, -28.5, 0, 8.4, 4.2);
     }
 
-    // ---------------- Street props ----------------
-    const coneMat = createLightConeMaterial(0xffd9a0, 0.24);
-    const glowWarm = track(createRadialGlowTexture(0xffd9a0, 0.85));
-    const carGlowMat = new THREE.MeshBasicMaterial({
-      map: glowWarm,
-      transparent: true,
-      opacity: 0.5,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      toneMapped: false,
-    });
-
+    // ---------------- Street props (prozedurale Fallbacks, bis die GLB-Modelle geladen sind) ----------------
     const carVisuals = new Map<string, THREE.Group>();
+    const streetLampVisuals: Array<{ fallback: THREE.Group; x: number; z: number; rotation: number }> = [];
+    const palmVisuals: Array<{ fallback: THREE.Group; x: number; z: number; rotation: number }> = [];
+    const planterPositions: Array<{ x: number; z: number }> = [];
+    const trafficLightVisuals: Array<{ fallback: THREE.Group; x: number; z: number; rotation: number }> = [];
     for (const prop of GTA_PROPS) {
       if (prop.kind === 'lamp') {
-        const lamp = buildLamp(
-          prop.x > 0 ? Math.PI : 0,
-          shadows,
-          profile.lightCones,
-          coneMat,
-        );
+        const rotationY = prop.x > 0 ? Math.PI : 0;
+        const lamp = buildLamp(rotationY, shadows);
         lamp.position.set(prop.x, 0.18, prop.z);
         scene.add(lamp);
-        if (profile.extraDetails) {
-          const glow = new THREE.Sprite(
-            new THREE.SpriteMaterial({
-              map: glowWarm,
-              transparent: true,
-              opacity: 0.55,
-              blending: THREE.AdditiveBlending,
-              depthWrite: false,
-              toneMapped: false,
-            }),
-          );
-          glow.position.set(prop.x + (prop.x > 0 ? -1.24 : 1.24), 4.95, prop.z);
-          glow.scale.set(3.4, 3.4, 1);
-          scene.add(glow);
-        }
+        streetLampVisuals.push({ fallback: lamp, x: prop.x, z: prop.z, rotation: rotationY });
       } else if (prop.kind === 'palm') {
         const palm = buildPalm(shadows);
         palm.position.set(prop.x, 0.18, prop.z);
         palm.rotation.y = prop.x * 1.7 + prop.z;
         scene.add(palm);
+        palmVisuals.push({ fallback: palm, x: prop.x, z: prop.z, rotation: prop.x * 1.7 + prop.z });
       } else if (prop.kind === 'car') {
-        const car = buildCar(prop.colorHex ?? 0xf43f5e, shadows, profile.lightCones ? carGlowMat : undefined);
+        const car = buildCar(prop.colorHex ?? 0xf43f5e, shadows);
         car.position.set(prop.x, 0.04, prop.z);
         car.rotation.y = prop.rotation ?? 0;
         scene.add(car);
         carVisuals.set(prop.id, car);
       } else if (prop.kind === 'tower') {
-        const towerMat = new THREE.MeshStandardMaterial({
-          color: prop.colorHex ?? 0x22d3ee,
-          emissive: prop.colorHex ?? 0x22d3ee,
-          emissiveIntensity: 1.3,
-          metalness: 0.6,
-          roughness: 0.3,
-        });
-        const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.62, 24, 10), towerMat);
-        mast.position.set(prop.x, 6.2 + 12, prop.z);
-        scene.add(mast);
-        for (const ringY of [11, 17, 23, 28]) {
-          const ring = new THREE.Mesh(
-            new THREE.TorusGeometry(1.15 - (ringY - 11) * 0.045, 0.07, 8, 24),
-            towerMat,
-          );
-          ring.rotation.x = Math.PI / 2;
-          ring.position.set(prop.x, ringY, prop.z);
-          scene.add(ring);
+        // Stahlgittermast mit Warnfarbe oben (natürlicher Funkmast statt Neon-Zylinder)
+        const steel = new THREE.MeshStandardMaterial({ color: 0x8a9195, roughness: 0.5, metalness: 0.6 });
+        const redPaint = new THREE.MeshStandardMaterial({ color: 0x9a4136, roughness: 0.72, metalness: 0.2 });
+        addTiledBox(scene, 2.4, 0.7, 2.4, concreteMat, prop.x, 6.55, prop.z, 2.0, false, shadows);
+        for (const [sx, sz] of [[-0.42, -0.42], [0.42, -0.42], [-0.42, 0.42], [0.42, 0.42]]) {
+          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.08, 24, 6), steel);
+          leg.position.set(prop.x + sx, 6.9 + 12, prop.z + sz);
+          leg.castShadow = shadows;
+          scene.add(leg);
         }
-        const beaconMat = new THREE.MeshStandardMaterial({
-          color: 0xff3b5c,
-          emissive: 0xff2244,
-          emissiveIntensity: 2.6,
-          toneMapped: false,
-        });
-        const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 12), beaconMat);
-        beacon.position.set(prop.x, 30.9, prop.z);
-        scene.add(beacon);
-        const beaconGlow = new THREE.Sprite(
-          new THREE.SpriteMaterial({
-            map: track(createRadialGlowTexture(0xff3355, 0.95)),
-            transparent: true,
-            opacity: 0.75,
-            blending: THREE.AdditiveBlending,
-            depthWrite: false,
-            toneMapped: false,
+        for (let y = 8.4; y < 30.5; y += 2.4) {
+          const rail = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.07, 0.9), y > 24 ? redPaint : steel);
+          rail.position.set(prop.x, y, prop.z);
+          scene.add(rail);
+        }
+        addBox(scene, 0.12, 5.4, 0.12, steel, prop.x, 32.1, prop.z, shadows);
+        const beacon = new THREE.Mesh(
+          new THREE.SphereGeometry(0.22, 12, 10),
+          new THREE.MeshStandardMaterial({
+            color: 0xb54a3c,
+            roughness: 0.45,
+            metalness: 0.1,
+            emissive: 0x7a2d22,
+            emissiveIntensity: 0.35,
           }),
         );
-        beaconGlow.position.set(prop.x, 30.9, prop.z);
-        beaconGlow.scale.set(5.2, 5.2, 1);
-        scene.add(beaconGlow);
+        beacon.position.set(prop.x, 34.9, prop.z);
+        scene.add(beacon);
       } else if (prop.kind === 'bench') {
         if (!profile.extraDetails) continue;
         const bench = buildBench();
@@ -2760,11 +2687,13 @@ export function GtaFmGame({
         const planter = buildPlanter();
         planter.position.set(prop.x, 0.18, prop.z);
         scene.add(planter);
+        planterPositions.push({ x: prop.x, z: prop.z });
       } else if (prop.kind === 'trafficLight') {
         if (!profile.extraDetails) continue;
         const traffic = buildTrafficLight(prop.rotation ?? 0);
         traffic.position.set(prop.x, 0.18, prop.z);
         scene.add(traffic);
+        trafficLightVisuals.push({ fallback: traffic, x: prop.x, z: prop.z, rotation: prop.rotation ?? 0 });
       }
     }
 
@@ -2786,58 +2715,6 @@ export function GtaFmGame({
       }
     }
 
-    // Distant skyline silhouettes for depth
-    if (profile.skylineDensity > 0) {
-      const skyFacades = createFacadeTextures({
-        baseHex: 0x0c1428,
-        accentHex: 0x38bdf8,
-        seed: 909,
-        litRatio: 0.3,
-        storefront: false,
-      });
-      track(skyFacades.map);
-      track(skyFacades.emissiveMap);
-      const skyMatStd = new THREE.MeshStandardMaterial({
-        map: skyFacades.map,
-        emissiveMap: skyFacades.emissiveMap,
-        emissive: 0xffffff,
-        emissiveIntensity: 0.55,
-        roughness: 0.9,
-        metalness: 0.1,
-        fog: true,
-      });
-      const count = profile.skylineDensity === 2 ? 56 : 28;
-      let s = 4321;
-      const rnd = () => {
-        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-        return s / 0xffffffff;
-      };
-      for (let i = 0; i < count; i++) {
-        const angle = (i / count) * Math.PI * 2 + rnd() * 0.12;
-        const dist = 148 + rnd() * 40;
-        const px = Math.cos(angle) * dist;
-        const pz = Math.sin(angle) * dist;
-        if (pz < -36 && Math.abs(px) < 56) continue; // keep the bay open
-        if (
-          pz > -40 &&
-          pz < GTA_BLOCK_BOUNDS.maxZ + 14 &&
-          Math.abs(px) < GTA_BLOCK_BOUNDS.maxX + 14
-        ) {
-          continue; // Stadt- und Südzone nicht mit Kulissen zubauen
-        }
-        const w = 12 + rnd() * 14;
-        const d = 12 + rnd() * 14;
-        const h = 16 + rnd() * 46;
-        const building = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), skyMatStd);
-        building.position.set(px, h / 2, pz);
-        scene.add(building);
-        if (rnd() > 0.6) {
-          const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.2, 6, 6), skyMatStd);
-          spire.position.set(px, h + 3, pz);
-          scene.add(spire);
-        }
-      }
-    }
 
     // ---------------- Spielerfahrzeug (umschaltbar: BMR 336i / Volt E) ----------------
     const interactGlyph = device.isMobile ? 'Tippen' : 'E';
@@ -2873,7 +2750,7 @@ export function GtaFmGame({
 
     const buildFallbackVehicleBody = (spec: GtaVehicleSpec) => {
       for (const child of [...vehicleBody.children]) vehicleBody.remove(child);
-      const fallback = buildCar(spec.paintHex, shadows, profile.lightCones ? carGlowMat : undefined);
+      const fallback = buildCar(spec.paintHex, shadows);
       vehicleBody.add(fallback);
       testVehicleWheels = (fallback.userData.wheels ?? []) as GtaCarWheelRef[];
       testVehicleTailMat = fallback.userData.tailMat as THREE.MeshStandardMaterial | undefined;
@@ -2941,15 +2818,15 @@ export function GtaFmGame({
       setGoFlash(false);
     };
 
-    // ---------------- NPC-Verkehr auf dem Südring (v1.7) ----------------
-    const trafficCount = profile.tier === 'low' ? 4 : profile.tier === 'normal' ? 6 : 8;
+    // ---------------- NPC-Verkehr auf Südring und Innenringen (x = 0 / z = 0) ----------------
+    const trafficCount = profile.tier === 'low' ? 6 : profile.tier === 'normal' ? 9 : 12;
     const trafficCars: GtaTrafficCar[] = createGtaTrafficCars(trafficCount);
     const trafficVisuals = new Map<string, THREE.Group>();
     for (const car of trafficCars) {
       const visual = new THREE.Group();
       visual.position.set(car.x, 0.04, car.z);
       visual.rotation.y = car.yaw;
-      const fallback = buildCar(car.colorHex, shadows, profile.lightCones ? carGlowMat : undefined);
+      const fallback = buildCar(car.colorHex, shadows);
       visual.add(fallback);
       scene.add(visual);
       trafficVisuals.set(car.id, visual);
@@ -2986,6 +2863,119 @@ export function GtaFmGame({
         visual.add(carModel.group);
       }
 
+      // ---- GLB-Umgebung: Stadt-Laternen, Ampeln, Planter-Pflanzen, Kulissen & Props ----
+      const tierLevel = profile.skylineDensity; // 0 = low, 1 = normal, 2 = high
+      for (const lamp of streetLampVisuals) {
+        const model = modelLibrary.createEnvProp('lampCurvedDouble', shadows, { height: 6.9 });
+        if (!model) continue;
+        model.position.set(lamp.x, 0.18, lamp.z);
+        model.rotation.y = lamp.rotation;
+        lamp.fallback.visible = false;
+        scene.add(model);
+      }
+      for (const palm of palmVisuals) {
+        const model = modelLibrary.createEnvProp('palmTall', shadows, { height: 5.8 });
+        if (!model) continue;
+        model.position.set(palm.x, 0.18, palm.z);
+        model.rotation.y = palm.rotation;
+        palm.fallback.visible = false;
+        scene.add(model);
+      }
+      for (const tl of trafficLightVisuals) {
+        const model = modelLibrary.createEnvProp('trafficLight', shadows, { height: 4.8 });
+        if (!model) continue;
+        model.position.set(tl.x, 0.18, tl.z);
+        model.rotation.y = tl.rotation;
+        tl.fallback.visible = false;
+        scene.add(model);
+      }
+      // Planter-Grün aus echten GLB-Büschen
+      let planterIndex = 0;
+      for (const p of planterPositions) {
+        const bush = modelLibrary.createEnvProp(planterIndex % 2 === 0 ? 'bushDetailed' : 'bush', shadows, { height: 0.95 });
+        if (bush) {
+          bush.position.set(p.x, 0.72, p.z);
+          bush.rotation.y = planterIndex * 1.7;
+          scene.add(bush);
+        }
+        planterIndex++;
+      }
+      // Kulissen-Gebäude außerhalb der Stadtgrenzen (nach Leistungsstufe)
+      for (const gb of GTA_ENV_BUILDINGS) {
+        if (!envDensityVisible(gb.density, tierLevel)) continue;
+        const model = modelLibrary.createSceneryBuilding(gb, shadows);
+        if (model) scene.add(model);
+      }
+      // Straßenlaternen der Umgebung (Einzel- oder Doppelarm)
+      for (const lamp of GTA_ENV_LAMPS) {
+        if (!envDensityVisible(lamp.density, tierLevel)) continue;
+        const model = modelLibrary.createEnvProp(lamp.model, shadows, { height: 7.2 });
+        if (!model) continue;
+        model.position.set(lamp.x, envGroundY(lamp.x, lamp.z), lamp.z);
+        model.rotation.y = lamp.rotation ?? 0;
+        scene.add(model);
+      }
+      const placeEnv = (placement: GtaEnvPlacement) => {
+        const model = modelLibrary.createEnvProp(placement.model, shadows, {
+          ...(placement.height !== undefined ? { height: placement.height } : {}),
+          ...(placement.width !== undefined ? { width: placement.width } : {}),
+          ...(placement.depth !== undefined ? { depth: placement.depth } : {}),
+        });
+        if (!model) return;
+        model.position.set(placement.x, placement.y ?? envGroundY(placement.x, placement.z), placement.z);
+        model.rotation.y = placement.rotation ?? 0;
+        scene.add(model);
+      };
+      for (const plant of GTA_ENV_GREENERY) {
+        if (!envDensityVisible(plant.density, tierLevel)) continue;
+        placeEnv(plant);
+      }
+      for (const prop of GTA_ENV_PROPS) {
+        if (prop.model === 'bollard') continue; // Poller werden unten als Zylinder gebaut
+        if (!envDensityVisible(prop.density, tierLevel)) continue;
+        placeEnv(prop);
+      }
+      // Gelbe Poller vor Garage und Diner: abgerundete Zylinder mit Kappe
+      const bollardMat = new THREE.MeshStandardMaterial({ color: 0xc29a45, roughness: 0.55, metalness: 0.25 });
+      const bollardCapMat = new THREE.MeshStandardMaterial({ color: 0x2e2c28, roughness: 0.7, metalness: 0.15 });
+      for (const b of GTA_ENV_BOLLARDS) {
+        const y = envGroundY(b.x, b.z);
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.11, 0.86, 12), bollardMat);
+        post.position.set(b.x, y + 0.43, b.z);
+        post.castShadow = shadows;
+        post.receiveShadow = true;
+        scene.add(post);
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(0.095, 12, 8), bollardCapMat);
+        cap.position.set(b.x, y + 0.88, b.z);
+        cap.castShadow = shadows;
+        scene.add(cap);
+      }
+      // Reifenstapel an Drift-Gelände, Boxengasse und Grünstreifen (InstancedMesh aus Torus-Reifen)
+      const stackTires: Array<{ x: number; y: number; z: number; rotY: number }> = [];
+      for (const stack of GTA_ENV_TIRE_STACKS) {
+        if (!envDensityVisible(stack.density, tierLevel)) continue;
+        const baseY = envGroundY(stack.x, stack.z);
+        const count = profile.tier === 'low' ? Math.min(2, stack.tires) : stack.tires;
+        for (let i = 0; i < count; i++) {
+          stackTires.push({ x: stack.x, y: baseY + 0.17 + i * 0.305, z: stack.z, rotY: (stack.x * 0.7 + i * 0.45) % Math.PI });
+        }
+      }
+      if (stackTires.length > 0) {
+        const stackMesh = new THREE.InstancedMesh(tireGeometry, tireMaterial, stackTires.length);
+        const dummy = new THREE.Object3D();
+        stackTires.forEach((t, i) => {
+          dummy.position.set(t.x, t.y, t.z);
+          dummy.rotation.set(Math.PI / 2, t.rotY, 0);
+          dummy.scale.setScalar(1.0);
+          dummy.updateMatrix();
+          stackMesh.setMatrixAt(i, dummy.matrix);
+        });
+        stackMesh.instanceMatrix.needsUpdate = true;
+        stackMesh.castShadow = shadows;
+        stackMesh.receiveShadow = true;
+        scene.add(stackMesh);
+      }
+
       playerModelLoaded = true;
       activeVehicleSpec = getGtaVehicleSpec(vehicleIdRef.current);
       applyPlayerVehicleVisual(activeVehicleSpec, true);
@@ -3017,17 +3007,16 @@ export function GtaFmGame({
         new THREE.MeshBasicMaterial({
           map: padGlowTex,
           transparent: true,
-          opacity: 0.7,
+          opacity: 0.32,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
-          toneMapped: false,
         }),
       );
       glow.rotation.x = -Math.PI / 2;
       glow.position.y = 0.04;
       group.add(glow);
 
-      const ringMat = new THREE.MeshBasicMaterial({ color: spot.accentHex, toneMapped: false });
+      const ringMat = new THREE.MeshBasicMaterial({ color: spot.accentHex });
       const ring = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.055, 8, 40), ringMat);
       ring.rotation.x = -Math.PI / 2;
       ring.position.y = 0.07;
@@ -3036,15 +3025,14 @@ export function GtaFmGame({
       const ringOuterMat = new THREE.MeshBasicMaterial({
         color: spot.accentHex,
         transparent: true,
-        opacity: 0.55,
-        toneMapped: false,
+        opacity: 0.45,
       });
       const ringOuter = new THREE.Mesh(new THREE.TorusGeometry(1.72, 0.03, 6, 40), ringOuterMat);
       ringOuter.rotation.x = -Math.PI / 2;
       ringOuter.position.y = 0.06;
       group.add(ringOuter);
 
-      const beamMat = createLightConeMaterial(spot.accentHex, 0.34);
+      const beamMat = createLightConeMaterial(spot.accentHex, 0.16);
       const beam = new THREE.Mesh(
         new THREE.CylinderGeometry(0.1, 0.95, 3.1, 20, 1, true),
         beamMat,
@@ -3055,9 +3043,9 @@ export function GtaFmGame({
       const crystalMat = new THREE.MeshStandardMaterial({
         color: spot.accentHex,
         emissive: spot.accentHex,
-        emissiveIntensity: 1.8,
-        roughness: 0.15,
-        metalness: 0.45,
+        emissiveIntensity: 0.4,
+        roughness: 0.35,
+        metalness: 0.35,
       });
       const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.34, 0), crystalMat);
       crystal.position.y = 2.35;
@@ -3071,14 +3059,13 @@ export function GtaFmGame({
           map: labelTex,
           transparent: true,
           depthWrite: false,
-          toneMapped: false,
         }),
       );
       label.position.y = 3.5;
       label.scale.set(3.6, 1.02, 1);
       group.add(label);
 
-      const light = new THREE.PointLight(spot.accentHex, 9, 9, 2);
+      const light = new THREE.PointLight(spot.accentHex, 3, 7, 2);
       light.position.y = 1.6;
       group.add(light);
 
@@ -3113,9 +3100,9 @@ export function GtaFmGame({
     blobShadow.position.y = 0.035;
     scene.add(blobShadow);
 
-    // ---------------- Atmosphere: dust + rain ----------------
+    // ---------------- Atmosphere: dezente Staub-/Pollenpartikel im Sonnenlicht ----------------
     const dust = (() => {
-      if (profile.tier === 'low') return null;
+      if (!profile.atmosphereParticles) return null;
       const count = 90;
       const positions = new Float32Array(count * 3);
       let s = 777;
@@ -3131,10 +3118,10 @@ export function GtaFmGame({
       const geo = new THREE.BufferGeometry();
       geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
       const mat = new THREE.PointsMaterial({
-        color: 0xffd9a0,
-        size: 0.13,
+        color: 0xffe2bd,
+        size: 0.11,
         transparent: true,
-        opacity: 0.55,
+        opacity: 0.34,
         blending: THREE.AdditiveBlending,
         depthWrite: false,
         sizeAttenuation: true,
@@ -3142,37 +3129,6 @@ export function GtaFmGame({
       const points = new THREE.Points(geo, mat);
       scene.add(points);
       return points;
-    })();
-
-    const rain = (() => {
-      if (!profile.rain) return null;
-      const count = 520;
-      const positions = new Float32Array(count * 6);
-      const drops = new Float32Array(count * 4); // x, y, z, speed
-      let s = 2024;
-      const rnd = () => {
-        s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
-        return s / 0xffffffff;
-      };
-      for (let i = 0; i < count; i++) {
-        drops[i * 4] = (rnd() - 0.5) * 46;
-        drops[i * 4 + 1] = rnd() * 18;
-        drops[i * 4 + 2] = (rnd() - 0.5) * 46;
-        drops[i * 4 + 3] = 15 + rnd() * 10;
-      }
-      const geo = new THREE.BufferGeometry();
-      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-      const mat = new THREE.LineBasicMaterial({
-        color: 0x9fc4ff,
-        transparent: true,
-        opacity: 0.26,
-        depthWrite: false,
-        blending: THREE.AdditiveBlending,
-      });
-      const lines = new THREE.LineSegments(geo, mat);
-      lines.frustumCulled = false;
-      scene.add(lines);
-      return { lines, drops, positions, geo, count };
     })();
 
     // ---------------- Post-processing ----------------
@@ -3185,7 +3141,7 @@ export function GtaFmGame({
       composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profile.pixelRatioCap));
       composer.setSize(width, height);
       composer.addPass(new RenderPass(scene, camera));
-      bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), profile.bloomStrength, 0.6, 0.78);
+      bloomPass = new UnrealBloomPass(new THREE.Vector2(width, height), profile.bloomStrength, 0.45, 0.9);
       composer.addPass(bloomPass);
       composer.addPass(new OutputPass());
     }
@@ -3393,9 +3349,9 @@ export function GtaFmGame({
       for (const b of GTA_BUILDINGS) {
         const [bx1, bz1] = toMap(b.x - b.width / 2, b.z - b.depth / 2);
         const [bx2, bz2] = toMap(b.x + b.width / 2, b.z + b.depth / 2);
-        mctx.fillStyle = 'rgba(24,36,62,0.95)';
+        mctx.fillStyle = 'rgba(58,58,56,0.95)';
         mctx.fillRect(bx1, bz1, bx2 - bx1, bz2 - bz1);
-        mctx.strokeStyle = `${hexToCss(b.accentHex)}88`;
+        mctx.strokeStyle = 'rgba(214,202,180,0.55)';
         mctx.lineWidth = 1;
         mctx.strokeRect(bx1 + 0.5, bz1 + 0.5, bx2 - bx1 - 1, bz2 - bz1 - 1);
       }
@@ -3792,12 +3748,12 @@ export function GtaFmGame({
         const raceHighlight = raceNow.phase === 'racing' || raceNow.phase === 'countdown';
         for (const marker of raceGateMarkers) {
           const active = raceHighlight && nextRaceGate !== null && marker.gateIndex === nextRaceGate.index;
-          const baseColor = marker.gateIndex === 0 ? 0xf472b6 : 0x38bdf8;
-          const color = active ? 0xfacc15 : baseColor;
+          const baseColor = marker.gateIndex === 0 ? 0xd9a441 : 0x5a949a;
+          const color = active ? 0xf2c14e : baseColor;
           marker.mat.color.setHex(color);
           marker.mat.emissive.setHex(color);
-          marker.mat.emissiveIntensity = active ? 2.6 + Math.sin(elapsed * 7) * 0.8 : 0.75;
-          marker.labelMat.opacity = active ? 1 : 0.55;
+          marker.mat.emissiveIntensity = active ? 1.1 + Math.sin(elapsed * 7) * 0.3 : 0.28;
+          marker.labelMat.opacity = active ? 1 : 0.78;
           const pulse = active ? 1 + Math.sin(elapsed * 6) * 0.06 : 1;
           marker.label.scale.set(3.4 * pulse, 0.95 * pulse, 1);
         }
@@ -3834,7 +3790,7 @@ export function GtaFmGame({
           (marker.crystal.material as THREE.MeshStandardMaterial).emissive.setHex(color);
           (marker.glow.material as THREE.MeshBasicMaterial).color.setHex(color);
           marker.light.color.setHex(color);
-          marker.light.intensity = visited ? 4 : 9;
+          marker.light.intensity = visited ? 1.5 : 3;
           marker.label.material.color.setHex(visited ? 0x9ff5cf : 0xffffff);
         }
         marker.crystal.position.y = 2.35 + Math.sin(elapsed * 2.1 + idx * 1.3) * 0.2;
@@ -3844,17 +3800,17 @@ export function GtaFmGame({
         const pulse = isNearby ? 1 + Math.sin(elapsed * 6) * 0.06 : 1;
         marker.ring.scale.set(pulse, pulse, 1);
         (marker.beam.material as THREE.ShaderMaterial).uniforms.uStrength.value = isNearby
-          ? 0.5
+          ? 0.3
           : visited
-            ? 0.16
-            : 0.34;
-        (marker.glow.material as THREE.MeshBasicMaterial).opacity = isNearby ? 0.95 : visited ? 0.3 : 0.7;
+            ? 0.08
+            : 0.16;
+        (marker.glow.material as THREE.MeshBasicMaterial).opacity = isNearby ? 0.55 : visited ? 0.18 : 0.32;
         marker.label.position.y = 3.5 + Math.sin(elapsed * 1.8 + idx) * 0.08;
         idx++;
       }
 
-      // Water shimmer
-      waterMat.emissiveIntensity = 0.3 + Math.sin(elapsed * 0.9) * 0.08;
+      // Water shimmer (Roughness statt Emissive: echte HDRI-Reflexionen)
+      waterMat.roughness = 0.14 + Math.sin(elapsed * 0.7) * 0.025;
 
       // Dust drift
       if (dust) {
@@ -3862,31 +3818,10 @@ export function GtaFmGame({
         dust.position.y = Math.sin(elapsed * 0.4) * 0.15;
       }
 
-      // Rain update
-      if (rain) {
-        const drops = rain.drops;
-        const positions = rain.positions;
-        for (let i = 0; i < rain.count; i++) {
-          const base = i * 4;
-          let y = drops[base + 1] - drops[base + 3] * dt;
-          if (y < 0) {
-            y = 15 + Math.random() * 4;
-            drops[base] = focusX + (Math.random() - 0.5) * 46;
-            drops[base + 2] = focusZ + (Math.random() - 0.5) * 46;
-          }
-          drops[base + 1] = y;
-          const px = drops[base];
-          const pz = drops[base + 2];
-          const p = i * 6;
-          positions[p] = px;
-          positions[p + 1] = y;
-          positions[p + 2] = pz;
-          positions[p + 3] = px - 0.06;
-          positions[p + 4] = y + 0.65;
-          positions[p + 5] = pz;
-        }
-        rain.geo.attributes.position.needsUpdate = true;
-      }
+      // Sonne folgt dem Fokuspunkt: weiche Schatten bleiben immer im Blickfeld.
+      sunLight.position.set(focusX + sunOffset.x, sunOffset.y, focusZ + sunOffset.z);
+      sunLight.target.position.set(focusX, 0, focusZ);
+      sunLight.target.updateMatrixWorld();
 
       // Kamera: zu Fuß Orbit; beim Fahren dynamische Verfolger-/Weit-/Hauben-Kamera.
       let targetFov = 58;
@@ -3995,6 +3930,7 @@ export function GtaFmGame({
       renderer.domElement.removeEventListener('contextmenu', onContextMenu);
       bloomPass?.dispose();
       composer?.dispose();
+      pbr.dispose();
       for (const texture of textures) texture.dispose();
       scene.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
