@@ -6,6 +6,7 @@
 
 import {
   GTA_BMR336I_CONFIG,
+  GTA_MOTOCROSS_CONFIG,
   GTA_TESLA_CONFIG,
   buildVehicleAabb,
   createVehicleState,
@@ -183,10 +184,11 @@ export interface GtaInputState {
   cameraYaw: number;
 }
 
-export const GTA_FM_VERSION = 'v1.5';
+export const GTA_FM_VERSION = 'v1.6';
 export const GTA_FM_PROGRESS_KEY = 'fmplays_gta_fm_v14_progress';
 export const GTA_VEHICLE_STORAGE_KEY = 'fmplays_gta_fm_vehicle_v15';
 export const GTA_BEST_LAP_STORAGE_KEY = 'fmplays_gta_fm_best_lap_v15';
+export const GTA_LEADERBOARD_STORAGE_KEY = 'fmplays_gta_fm_leaderboard_v16';
 
 export const GTA_PLAYER_RADIUS = 0.45;
 export const GTA_WALK_SPEED = 4.3;
@@ -874,8 +876,9 @@ export function saveStoredGtaBestLap(seconds: number): void {
 // Fahrzeuge, Kamera-Ansichten und Speicherung
 // ---------------------------------------------------------------------------
 
-export type GtaVehicleId = 'bmr336i' | 'tesla';
-export type GtaVehicleSoundProfile = 'inline6' | 'electric';
+export type GtaVehicleId = 'bmr336i' | 'tesla' | 'motocross';
+export type GtaVehicleSoundProfile = 'inline6' | 'electric' | 'single';
+export type GtaVehicleKind = 'car' | 'bike';
 
 export interface GtaVehicleSpec {
   id: GtaVehicleId;
@@ -890,6 +893,8 @@ export interface GtaVehicleSpec {
   modelKey: string;
   soundProfile: GtaVehicleSoundProfile;
   drivetrainLabel: string;
+  /** Fahrzeugart: bestimmt Kamera-Rig (Auto oder Motorrad). */
+  kind: GtaVehicleKind;
   config: VehicleConfig;
 }
 
@@ -906,6 +911,7 @@ export const GTA_VEHICLES: readonly GtaVehicleSpec[] = [
     modelKey: 'player',
     soundProfile: 'inline6',
     drivetrainLabel: 'RWD · 6-Zylinder',
+    kind: 'car',
     config: GTA_BMR336I_CONFIG,
   },
   {
@@ -920,12 +926,30 @@ export const GTA_VEHICLES: readonly GtaVehicleSpec[] = [
     modelKey: 'player-tesla',
     soundProfile: 'electric',
     drivetrainLabel: 'AWD · E-Motor',
+    kind: 'car',
     config: GTA_TESLA_CONFIG,
+  },
+  {
+    id: 'motocross',
+    name: 'MX 450',
+    modelLabel: 'Motocross · Dirt Bike',
+    tagline: 'Leicht · Einzylinder · Wheelie & Drift',
+    description:
+      'Leichte Motocross-Maschine mit Einzylinder: extrem handlich, starkes Drehmoment unten, kurze Übersetzung und ein Heck, das mit der Handbremse ausbricht.',
+    accentHex: 0x84cc16,
+    paintHex: 0x22c55e,
+    modelKey: 'player-motocross',
+    soundProfile: 'single',
+    drivetrainLabel: 'RWD · Einzylinder · 118 kg',
+    kind: 'bike',
+    config: GTA_MOTOCROSS_CONFIG,
   },
 ];
 
 export function normalizeGtaVehicleId(raw: unknown): GtaVehicleId {
-  return raw === 'tesla' ? 'tesla' : 'bmr336i';
+  if (raw === 'tesla') return 'tesla';
+  if (raw === 'motocross') return 'motocross';
+  return 'bmr336i';
 }
 
 export function getGtaVehicleSpec(id: unknown): GtaVehicleSpec {
@@ -949,6 +973,263 @@ export function saveStoredGtaVehicleId(id: GtaVehicleId): void {
   } catch {
     // ignore storage quota errors
   }
+}
+
+// ---------------------------------------------------------------------------
+// Checkpoint-Rennen auf dem Speedway + Bestenliste
+// ---------------------------------------------------------------------------
+
+export const GTA_RACE_TRACK_ID = 'speedway';
+export const GTA_RACE_LAPS = 2;
+export const GTA_RACE_COUNTDOWN_SEC = 3;
+/** Startaufstellung: 10 m vor der Start/Ziel-Linie (x = 64), Blick nach Osten (+X). */
+export const GTA_RACE_START_GRID = { x: 54, z: 148, yaw: Math.PI / 2 } as const;
+/** Torfolge für das Rennen: pro Runde K1 → K2 → K3 → Start/Ziel, insgesamt 2 Runden. */
+export const GTA_RACE_CHECKPOINTS: readonly number[] = [1, 2, 3, 0, 1, 2, 3, 0];
+export const GTA_RACE_TOTAL_CHECKPOINTS = GTA_RACE_CHECKPOINTS.length;
+/** Plausibilitätsgrenzen für Bestenlisten-Einträge (Millisekunden). */
+export const GTA_RACE_MIN_TOTAL_MS = 10_000;
+export const GTA_RACE_MAX_TOTAL_MS = 15 * 60 * 1000;
+export const GTA_RACE_MIN_LAP_MS = 4_000;
+export const GTA_LEADERBOARD_MAX_ENTRIES = 10;
+
+export type GtaRacePhase = 'idle' | 'countdown' | 'racing' | 'finished';
+
+export interface GtaRaceState {
+  phase: GtaRacePhase;
+  /** Verbleibende Sekunden im Countdown (nur bei phase = 'countdown'). */
+  countdown: number;
+  /** Laufende Rennzeit in Sekunden. */
+  elapsed: number;
+  /** Index des nächsten Checkpoints in GTA_RACE_CHECKPOINTS. */
+  checkpointIndex: number;
+  /** Aktuelle Runde (1-basiert). */
+  lap: number;
+  /** Rennzeit beim Start der aktuellen Runde. */
+  lapStartTime: number;
+  lastLapTime: number | null;
+  bestLapTime: number | null;
+  totalTime: number | null;
+  vehicleId: GtaVehicleId;
+}
+
+export interface GtaRaceStepEvents {
+  /** Neue Countdown-Zahl (2, 1) oder 0 für GO; null wenn unverändert. */
+  countdownTick: number | null;
+  go: boolean;
+  checkpointPassed: boolean;
+  lapCompleted: boolean;
+  finished: boolean;
+}
+
+export function createGtaRaceState(): GtaRaceState {
+  return {
+    phase: 'idle',
+    countdown: 0,
+    elapsed: 0,
+    checkpointIndex: 0,
+    lap: 1,
+    lapStartTime: 0,
+    lastLapTime: null,
+    bestLapTime: null,
+    totalTime: null,
+    vehicleId: 'bmr336i',
+  };
+}
+
+export function startGtaRace(vehicleId: GtaVehicleId): GtaRaceState {
+  return {
+    phase: 'countdown',
+    countdown: GTA_RACE_COUNTDOWN_SEC,
+    elapsed: 0,
+    checkpointIndex: 0,
+    lap: 1,
+    lapStartTime: 0,
+    lastLapTime: null,
+    bestLapTime: null,
+    totalTime: null,
+    vehicleId,
+  };
+}
+
+/** Nächstes Tor, das im Rennen durchfahren werden muss (null außerhalb eines Rennens). */
+export function getGtaRaceCheckpointGate(state: GtaRaceState): GtaTrackGate | null {
+  if (state.phase !== 'racing' && state.phase !== 'countdown') return null;
+  const gateIndex = GTA_RACE_CHECKPOINTS[state.checkpointIndex];
+  return gateIndex === undefined ? null : GTA_TRACK_GATES[gateIndex] ?? null;
+}
+
+/**
+ * Reine Rennlogik: Countdown → Rennen → Ziel. Tore müssen in Reihenfolge und mit
+ * passender Fahrtrichtung durchfahren werden. `dt` ist die Frame-Zeit in Sekunden.
+ */
+export function stepGtaRace(
+  state: GtaRaceState,
+  vehicle: { x: number; z: number; vx: number; vz: number },
+  dt: number,
+): { state: GtaRaceState; events: GtaRaceStepEvents } {
+  const events: GtaRaceStepEvents = {
+    countdownTick: null,
+    go: false,
+    checkpointPassed: false,
+    lapCompleted: false,
+    finished: false,
+  };
+  const safeDt = Number.isFinite(dt) ? Math.max(0, Math.min(dt, 0.1)) : 0;
+  if (state.phase === 'idle' || state.phase === 'finished' || safeDt === 0) {
+    return { state, events };
+  }
+
+  if (state.phase === 'countdown') {
+    const nextCountdown = state.countdown - safeDt;
+    if (nextCountdown > 0) {
+      const before = Math.ceil(state.countdown);
+      const after = Math.ceil(nextCountdown);
+      if (after !== before) events.countdownTick = after;
+      return { state: { ...state, countdown: nextCountdown }, events };
+    }
+    events.go = true;
+    events.countdownTick = 0;
+    return {
+      state: {
+        ...state,
+        phase: 'racing',
+        countdown: 0,
+        elapsed: 0,
+        lapStartTime: 0,
+      },
+      events,
+    };
+  }
+
+  // phase === 'racing'
+  const next: GtaRaceState = { ...state, elapsed: state.elapsed + safeDt };
+  const gateIndex = GTA_RACE_CHECKPOINTS[next.checkpointIndex];
+  const gate = gateIndex === undefined ? undefined : GTA_TRACK_GATES[gateIndex];
+  if (gate) {
+    const dx = vehicle.x - gate.x;
+    const dz = vehicle.z - gate.z;
+    const inGate = dx * dx + dz * dz <= gate.radius * gate.radius;
+    const forwardAlong = vehicle.vx * gate.dirX + vehicle.vz * gate.dirZ;
+    if (inGate && forwardAlong >= 1.5) {
+      events.checkpointPassed = true;
+      next.checkpointIndex = state.checkpointIndex + 1;
+      if (next.checkpointIndex % GTA_TRACK_GATES.length === 0) {
+        const lapTime = Math.max(0, next.elapsed - state.lapStartTime);
+        next.lastLapTime = lapTime;
+        next.bestLapTime =
+          state.bestLapTime === null || lapTime < state.bestLapTime ? lapTime : state.bestLapTime;
+        next.lapStartTime = next.elapsed;
+        events.lapCompleted = true;
+      }
+      if (next.checkpointIndex >= GTA_RACE_CHECKPOINTS.length) {
+        next.phase = 'finished';
+        next.totalTime = next.elapsed;
+        next.lap = GTA_RACE_LAPS;
+        events.finished = true;
+      } else {
+        next.lap = Math.min(GTA_RACE_LAPS, Math.floor(next.checkpointIndex / GTA_TRACK_GATES.length) + 1);
+      }
+    }
+  }
+  return { state: next, events };
+}
+
+export interface GtaLeaderboardEntry {
+  id: string;
+  username: string;
+  vehicleId: GtaVehicleId;
+  totalMs: number;
+  bestLapMs: number | null;
+  createdAt: number;
+}
+
+export interface GtaRaceResultInput {
+  totalMs: number;
+  bestLapMs: number | null;
+  laps: number;
+}
+
+/** Prüft, ob ein Rennergebnis plausibel ist (Schutz vor offensichtlich manipulierten Zeiten). */
+export function isPlausibleGtaRaceResult(input: GtaRaceResultInput): boolean {
+  const { totalMs, bestLapMs, laps } = input;
+  if (!Number.isInteger(totalMs) || totalMs < GTA_RACE_MIN_TOTAL_MS || totalMs > GTA_RACE_MAX_TOTAL_MS) {
+    return false;
+  }
+  if (laps !== GTA_RACE_LAPS) return false;
+  if (bestLapMs !== null) {
+    if (!Number.isInteger(bestLapMs)) return false;
+    if (bestLapMs < GTA_RACE_MIN_LAP_MS || bestLapMs > totalMs) return false;
+  }
+  return true;
+}
+
+/** Sortiert Bestenlisten-Einträge: schnellste Gesamtzeit zuerst, bei Gleichstand der ältere Eintrag. */
+export function sortGtaLeaderboardEntries(entries: readonly GtaLeaderboardEntry[]): GtaLeaderboardEntry[] {
+  return [...entries].sort((a, b) => a.totalMs - b.totalMs || a.createdAt - b.createdAt);
+}
+
+/** Validiert und normalisiert Bestenlisten-Einträge (z. B. aus localStorage oder API). */
+export function normalizeGtaLeaderboardEntries(raw: unknown): GtaLeaderboardEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const entries: GtaLeaderboardEntry[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const row = item as Record<string, unknown>;
+    const totalMs = Number(row.totalMs);
+    const rawBestLap = row.bestLapMs;
+    const bestLapMs =
+      rawBestLap === null || rawBestLap === undefined ? null : Number(rawBestLap);
+    const laps = row.laps === undefined ? GTA_RACE_LAPS : Number(row.laps);
+    if (!isPlausibleGtaRaceResult({ totalMs, bestLapMs, laps })) continue;
+    const vehicleId = normalizeGtaVehicleId(row.vehicleId);
+    const username =
+      typeof row.username === 'string' && row.username.trim()
+        ? row.username.trim().slice(0, 24)
+        : 'Admin';
+    const createdAt = Number.isFinite(Number(row.createdAt)) ? Number(row.createdAt) : 0;
+    const id =
+      typeof row.id === 'string' && row.id.trim()
+        ? row.id.trim().slice(0, 64)
+        : `local-${createdAt}-${totalMs}`;
+    entries.push({ id, username, vehicleId, totalMs, bestLapMs, createdAt });
+  }
+  return sortGtaLeaderboardEntries(entries).slice(0, GTA_LEADERBOARD_MAX_ENTRIES);
+}
+
+export function loadLocalGtaLeaderboard(): GtaLeaderboardEntry[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(GTA_LEADERBOARD_STORAGE_KEY);
+    if (!raw) return [];
+    return normalizeGtaLeaderboardEntries(JSON.parse(raw));
+  } catch {
+    return [];
+  }
+}
+
+export function saveLocalGtaLeaderboard(entries: readonly GtaLeaderboardEntry[]): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(
+      GTA_LEADERBOARD_STORAGE_KEY,
+      JSON.stringify(sortGtaLeaderboardEntries(entries).slice(0, GTA_LEADERBOARD_MAX_ENTRIES)),
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+/** Fügt einen lokalen Eintrag hinzu (Fallback, wenn der Server nicht erreichbar ist). */
+export function addLocalGtaLeaderboardEntry(
+  entry: Omit<GtaLeaderboardEntry, 'id'> & { id?: string },
+): GtaLeaderboardEntry[] {
+  const next = normalizeGtaLeaderboardEntries([
+    ...loadLocalGtaLeaderboard(),
+    { ...entry, id: entry.id ?? `local-${entry.createdAt}-${entry.totalMs}` },
+  ]);
+  saveLocalGtaLeaderboard(next);
+  return next;
 }
 
 export type GtaCameraMode = 'chase' | 'far' | 'hood';

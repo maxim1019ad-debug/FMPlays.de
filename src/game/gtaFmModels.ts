@@ -63,6 +63,8 @@ export const GTA_CAR_MODEL_FILES: Record<string, string> = {
   player: 'cars/bmr-336i.glb',
   // Wählbares Elektroauto: Volt E (Tesla-Stil, PBR-Texturen, ~18.800 Dreiecke)
   'player-tesla': 'cars/white-electric-car.glb',
+  // Wählbares Motorrad: MX 450 (Motocross / Dirt Bike, PBR-Texturen, ~19.600 Dreiecke)
+  'player-motocross': 'cars/green-motocross-bike.glb',
 };
 
 export interface GtaCarWheelRef {
@@ -135,7 +137,9 @@ function applyCarLook(root: THREE.Object3D, shadows: boolean, paintHex?: number)
         let physical = upgradedPaint.get(material) as THREE.MeshPhysicalMaterial | undefined;
         if (!physical) {
           physical = new THREE.MeshPhysicalMaterial();
-          physical.copy(material);
+          // Nur die Standard-PBR-Felder übernehmen: MeshPhysicalMaterial.copy() erwartet
+          // eine Physical-Quelle und wirft sonst bei den Physical-only-Feldern (three 0.187).
+          THREE.MeshStandardMaterial.prototype.copy.call(physical, material);
           if (paintHex !== undefined) physical.color.setHex(paintHex);
           physical.clearcoat = 1;
           physical.clearcoatRoughness = 0.06;
@@ -291,12 +295,19 @@ export class GtaModelLibrary {
     return group;
   }
 
-  /** Erstellt ein Auto für Prop-ID oder Spielerfahrzeug. BMR 336i und Volt E bekommen echte Straßen-Maße. */
+  /** Erstellt ein Auto für Prop-ID oder Spielerfahrzeug. BMR 336i, Volt E und MX 450 bekommen echte Straßen-Maße. */
   createCarFor(key: string, shadows: boolean, paintHex?: number): GtaCarModel | null {
     const file = GTA_CAR_MODEL_FILES[key];
     const source = file ? this.models.get(file) : undefined;
     if (!source) return null;
-    const targetWidth = key === 'player' ? 1.82 : key === 'player-tesla' ? 1.86 : 2.0;
+    const targetWidth =
+      key === 'player'
+        ? 1.82
+        : key === 'player-tesla'
+          ? 1.86
+          : key === 'player-motocross'
+            ? 0.92
+            : 2.0;
     return createCarFromModel(source, shadows, targetWidth, paintHex);
   }
 }

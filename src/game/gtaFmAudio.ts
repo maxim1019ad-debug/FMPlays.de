@@ -5,7 +5,8 @@ import type { GtaRadioStation, GtaVehicleSoundProfile } from '../data/gtaFm';
  * - Stadt-Atmosphäre (Verkehrsrauschen, ferne Autos), Schritte, Interaktionen, Radio-Jingles.
  * - BMR 336i: kerniger Reihensechszylinder mit Gangwechseln und Auspuff-Fehlzündungen.
  * - Volt E: leises, futuristisches E-Motor-Surren mit Rekuperations-Brummen.
- * - Reifenquietschen beim Driften/Bremsen, Bremsen-Quietschen, Crashs.
+ * - MX 450 (Motocross): röhriger Einzylinder-Thumper mit kurzen Gängen und Pops.
+ * - Reifenquietschen beim Driften/Bremsen, Bremsen-Quietschen, Crashs, Renn-Signale.
  * Alles läuft über einen Master-Gain, damit Lautstärke- und Mute-Schalter sofort greifen.
  */
 
@@ -238,7 +239,8 @@ export class GtaFmAudio {
    * Motorsound-Kette starten:
    * - inline6: Reihensechszylinder (2 Sägezähne + Sub), Ansaugrauschen, Tiefpass.
    * - electric: E-Motor (Sinus-Grundton + Dreieck-Oberton + Sub), Inverter-Fiepen, Tiefpass.
-   * Beide haben einen Reifen-/Bremsen-Rauschzweig.
+   * - single: Einzylinder-Thumper (Sägezahn + Rechteck-Oberton + Sub), röhriger Tiefpass.
+   * Alle haben einen Reifen-/Bremsen-Rauschzweig.
    */
   startEngine(profile: GtaVehicleSoundProfile = 'inline6'): void {
     const ctx = this.ctx;
@@ -251,28 +253,29 @@ export class GtaFmAudio {
     }
 
     const legacy = profile === 'inline6';
+    const single = profile === 'single';
     const osc = ctx.createOscillator();
-    osc.type = legacy ? 'sawtooth' : 'sine';
-    osc.frequency.value = legacy ? 42 : 160;
+    osc.type = legacy || single ? 'sawtooth' : 'sine';
+    osc.frequency.value = legacy ? 42 : single ? 55 : 160;
     const oscGain = ctx.createGain();
     oscGain.gain.value = 1;
 
     const osc2 = ctx.createOscillator();
-    osc2.type = legacy ? 'sawtooth' : 'triangle';
-    osc2.frequency.value = legacy ? 84 : 400;
+    osc2.type = legacy ? 'sawtooth' : single ? 'square' : 'triangle';
+    osc2.frequency.value = legacy ? 84 : single ? 110 : 400;
     const osc2Gain = ctx.createGain();
-    osc2Gain.gain.value = legacy ? 0.24 : 0.16;
+    osc2Gain.gain.value = legacy ? 0.24 : single ? 0.3 : 0.16;
 
     const sub = ctx.createOscillator();
     sub.type = legacy ? 'square' : 'sine';
-    sub.frequency.value = legacy ? 21 : 48;
+    sub.frequency.value = legacy ? 21 : single ? 27 : 48;
     const subGain = ctx.createGain();
-    subGain.gain.value = legacy ? 0.42 : 0.2;
+    subGain.gain.value = legacy ? 0.42 : single ? 0.38 : 0.2;
 
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.value = legacy ? 420 : 2200;
-    filter.Q.value = legacy ? 1.1 : 2.2;
+    filter.frequency.value = legacy ? 420 : single ? 640 : 2200;
+    filter.Q.value = legacy ? 1.1 : single ? 1.5 : 2.2;
 
     const gain = ctx.createGain();
     gain.gain.value = 0.0001;
@@ -298,8 +301,8 @@ export class GtaFmAudio {
       intakeSrc.loop = true;
       intakeFilter = ctx.createBiquadFilter();
       intakeFilter.type = 'bandpass';
-      intakeFilter.frequency.value = legacy ? 520 : 2400;
-      intakeFilter.Q.value = legacy ? 0.7 : 3.2;
+      intakeFilter.frequency.value = legacy ? 520 : single ? 780 : 2400;
+      intakeFilter.Q.value = legacy ? 0.7 : single ? 1.1 : 3.2;
       intakeGain = ctx.createGain();
       intakeGain.gain.value = 0.0001;
       intakeSrc.connect(intakeFilter);
@@ -477,6 +480,60 @@ export class GtaFmAudio {
       }
       this.lastGearIndex = gearIndex;
       this.prevRpm = rpm;
+    } else if (profile === 'single') {
+      // Einzylinder-Thumper: kurze Gänge, hohe Drehzahl, röhriger Sound mit Pops.
+      const gearBases = [0, 22, 45, 70, 95];
+      const gearSpans = [22, 23, 25, 25, 35];
+      let gearIndex = 0;
+      for (let i = 0; i < gearBases.length; i++) {
+        if (speed >= gearBases[i]) gearIndex = i;
+      }
+      const gearNorm = clamp01((speed - gearBases[gearIndex]) / gearSpans[gearIndex]);
+      const idleRpm = 1500;
+      const redline = 9500;
+      const rpm =
+        params.gear === 'R'
+          ? 2200 + speed * 70
+          : idleRpm + gearNorm * (redline - idleRpm) + throttle * 420;
+      // Viertakt-Einzylinder zündet einmal pro zwei Umdrehungen.
+      const firingHz = (rpm / 60) * 0.5;
+
+      nodes.osc.frequency.setTargetAtTime(firingHz, now, 0.05);
+      nodes.osc2.frequency.setTargetAtTime(firingHz * 2.02, now, 0.05);
+      nodes.sub.frequency.setTargetAtTime(firingHz * 0.5, now, 0.05);
+      nodes.filter.frequency.setTargetAtTime(520 + rpm * 0.16 + throttle * 900, now, 0.07);
+      nodes.oscGain.gain.setTargetAtTime(1, now, 0.04);
+      nodes.osc2Gain.gain.setTargetAtTime(0.28 + throttle * 0.26, now, 0.07);
+      nodes.subGain.gain.setTargetAtTime(0.36 + throttle * 0.2, now, 0.07);
+      const load = clamp01(gearNorm * 0.7 + throttle * 0.4);
+      nodes.gain.gain.setTargetAtTime(
+        Math.min(0.24, 0.06 + load * 0.1 + (throttle > 0.1 ? 0.025 : 0)),
+        now,
+        0.07,
+      );
+
+      if (nodes.intakeGain && nodes.intakeFilter) {
+        nodes.intakeFilter.frequency.setTargetAtTime(620 + rpm * 0.12, now, 0.09);
+        nodes.intakeGain.gain.setTargetAtTime(
+          Math.min(0.1, 0.01 + throttle * 0.06 + gearNorm * 0.02),
+          now,
+          0.07,
+        );
+      }
+
+      // Schalten: kurzer Pop. Gas weg bei hoher Drehzahl: Fehlzündung (Knallen).
+      if (gearIndex > this.lastGearIndex && throttle > 0.2 && speed > 12 && now - this.lastPopAt > 0.22) {
+        this.playExhaustPop(0.7);
+      } else if (
+        this.prevThrottle > 0.45 &&
+        throttle < 0.08 &&
+        this.prevRpm > 4500 &&
+        now - this.lastPopAt > 0.3
+      ) {
+        this.playExhaustPop(0.85);
+      }
+      this.lastGearIndex = gearIndex;
+      this.prevRpm = rpm;
     } else {
       // Elektro: weiches, hohes Motor-Surren, das mit Tempo und Last ansteigt.
       const speedNorm = clamp01(speed / 200);
@@ -643,6 +700,35 @@ export class GtaFmAudio {
   playUnlockChime(): void {
     if (this.muted) return;
     this.tone(440, 660, 0.12, 'sine', 0.12);
+  }
+
+  /** Countdown-Piep (3-2-1) oder langes GO-Signal für das Speedway-Rennen. */
+  playRaceBeep(final = false): void {
+    if (this.muted) return;
+    if (final) {
+      this.tone(880, 1320, 0.32, 'square', 0.12);
+      this.tone(1320, 1760, 0.3, 'triangle', 0.1);
+    } else {
+      this.tone(520, 520, 0.14, 'square', 0.1);
+    }
+  }
+
+  /** Kurzer Checkpoint-Blip während des Rennens. */
+  playRaceCheckpoint(): void {
+    if (this.muted) return;
+    this.tone(988, 1319, 0.12, 'triangle', 0.12);
+  }
+
+  /** Kleine Ziel-Fanfare nach der letzten Runde. */
+  playRaceFinish(): void {
+    if (this.muted) return;
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((note, index) => {
+      window.setTimeout(() => {
+        this.tone(note, note * 1.01, 0.2, 'triangle', 0.14);
+        this.tone(note * 2, note * 2, 0.14, 'sine', 0.05);
+      }, index * 110);
+    });
   }
 
   private tone(

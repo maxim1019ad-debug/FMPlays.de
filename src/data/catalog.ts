@@ -73,7 +73,7 @@ export const CHANGELOG_V14: ChangelogEntry = {
   dateLabel: 'Update Heute',
   title: 'GTA FM Etappe 1 (Stadt-Startblock) & stabiler HTTP-Multiplayer',
   items: [
-    'GTA FM Stadt, Drift & Speedway (Admin-Beta): BMR 336i (E36-Klasse) & Volt E (Tesla-Stil) im Menü wählbar, Drift-Gelände, Speedway mit Rundenzeit, Kamera-Ansichten & Auspuff-/E-Motor-Sounds',
+    'GTA FM Stadt, Drift & Speedway (Admin-Beta): BMR 336i (E36-Klasse), Volt E (Tesla-Stil) & MX 450 (Motocross) im Menü wählbar, Drift-Gelände, Speedway mit Rundenzeit, Checkpoint-Rennen mit Bestenliste, Kamera-Ansichten & Motorsounds',
     'GTA FM Etappe 1: spielbarer Stadt-Startblock „Neon Bay“ mit WASD-/Pfeil-Steuerung, Sprint, 3D-Kamera, Kollisionen & 5 interaktiven Orten',
     'GTA FM Sound: Stadt-Atmosphäre, Schritte, Interaktions-Sounds, Radio-Jingles + Lautstärke- & Mute-Schalter',
     'Multiplayer auf Vercel gefixt: Räume laufen über HTTP-API + Neon-DB (ohne WebSockets/wss://) mit sauberen Fehlermeldungen',
@@ -108,15 +108,16 @@ export const GTA_FM_GAME: MainGameItem = {
   studio: 'FMPlays',
   thumbnail: '',
   description:
-    'GTA FM ist aktuell eine geschlossene Admin-Beta: Nur verifizierte Admins betreten Neon Bay. Die Stadt hat breite Straßen mit Markierungen, Hochhäuser, Industriehalle, ein Drift-Gelände und den Neon-Bay-Speedway mit Rundenzeit. Wählbar sind der BMR 336i (BMW-E36-Klasse, Heckantrieb, Drift) und der Volt E (Tesla-Stil, sofortiges Drehmoment).',
-  roadmapTarget: 'Admin-Beta · Stadt, Drift & Speedway',
+    'GTA FM ist aktuell eine geschlossene Admin-Beta: Nur verifizierte Admins betreten Neon Bay. Die Stadt hat breite Straßen mit Markierungen, Hochhäuser, Industriehalle, ein Drift-Gelände und den Neon-Bay-Speedway mit Rundenzeit und Checkpoint-Rennen samt Bestenliste. Wählbar sind der BMR 336i (BMW-E36-Klasse, Heckantrieb, Drift), der Volt E (Tesla-Stil, sofortiges Drehmoment) und die MX 450 (Motocross, leicht und handlich).',
+  roadmapTarget: 'Admin-Beta · Stadt, Drift, Speedway & Rennen',
   highlights: [
     'Nur für Admins spielbar: Zugang über Anmeldung und serverseitige Admin-Prüfung',
     'Neon Bay: Straßenraster mit Markierungen, Gehwegen, Kreuzungen, Hochhäusern, HDRI-Nachtlicht, Industriehalle, Drift-Gelände & Speedway',
-    'Zwei Fahrzeuge im Menü wählbar: BMR 336i (BMW-E36-Klasse, Heckantrieb, Drift) und Volt E (Tesla-Stil, E-Antrieb, Allrad-Grip)',
+    'Drei Fahrzeuge im Menü wählbar: BMR 336i (BMW-E36-Klasse, Heckantrieb, Drift), Volt E (Tesla-Stil, E-Antrieb, Allrad-Grip) und MX 450 (Motocross, Einzylinder, 118 kg)',
+    'Checkpoint-Rennen auf dem Speedway: 2 Runden, 8 Checkpoints, Countdown, Rundenzeit & Bestenliste (Server mit Neon-DB, lokaler Fallback)',
     'Realistische Fahrphysik: Beschleunigung, Bremsen, Trägheit, Grip/Drift, Federung, Kollisionen mit Gebäuden & Leitplanken',
-    'Kamera-Ansichten: dynamische Verfolger-Cam, weite Cam und Hauben-Cam (Taste C), dazu Speedway-Rundenzeit mit Bestzeit',
-    'Sound: kerniger Sechszylinder mit Auspuff-Pops, futuristisches E-Motor-Surren, Reifenquietschen, Bremsen & Crashs mit Mute-/Lautstärke-Regler',
+    'Kamera-Ansichten: dynamische Verfolger-Cam, weite Cam und Hauben-/Helm-Cam (Taste C), dazu Speedway-Rundenzeit mit Bestzeit',
+    'Sound: kerniger Sechszylinder mit Auspuff-Pops, futuristisches E-Motor-Surren, röhriger Einzylinder-Thumper, Reifenquietschen, Bremsen & Crashs mit Mute-/Lautstärke-Regler',
     'Grafikstufen Low / Normal / High im Spiel umschaltbar; Handy & Desktop mit Touch-Steuerung',
   ],
 };

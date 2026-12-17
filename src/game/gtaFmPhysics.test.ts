@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   GTA_BMR336I_CONFIG,
+  GTA_MOTOCROSS_CONFIG,
   GTA_TESLA_CONFIG,
   GTA_TEST_CAR_CONFIG,
   createVehicleState,
@@ -312,6 +313,54 @@ test('Tesla-style EV has instant torque and more grip than the E36 drift car', (
   };
   assert.ok(topSpeed(GTA_TESLA_CONFIG) > topSpeed(GTA_BMR336I_CONFIG) + 15);
   assert.ok(getVehicleSpeedKmh(e36After2s) > 55);
+});
+
+test('motocross bike is light and agile with lower top speed than the cars', () => {
+  const longWorld: PhysicsWorld = {
+    ...openWorld,
+    bounds: { minX: -2000, maxX: 2000, minZ: -2000, maxZ: 2000 },
+  };
+  const run = (config: VehicleConfig, steps: number, input: Partial<VehicleInput> = { throttle: 1 }) => {
+    let car = createVehicleState(0, 0, 0, 0);
+    for (let i = 0; i < steps; i++) car = stepVehicle(car, input, 1 / 60, config, longWorld);
+    return car;
+  };
+  const bike2s = run(GTA_MOTOCROSS_CONFIG, 120);
+  const e362s = run(GTA_BMR336I_CONFIG, 120);
+  assert.ok(
+    getVehicleSpeedKmh(bike2s) > getVehicleSpeedKmh(e362s),
+    `bike should launch faster than the E36 (${getVehicleSpeedKmh(bike2s).toFixed(1)} vs ${getVehicleSpeedKmh(e362s).toFixed(1)})`,
+  );
+  const bikeTop = getVehicleSpeedKmh(run(GTA_MOTOCROSS_CONFIG, 600));
+  const teslaTop = getVehicleSpeedKmh(run(GTA_TESLA_CONFIG, 600));
+  assert.ok(
+    bikeTop < teslaTop - 20,
+    `bike top speed (${bikeTop.toFixed(1)}) should be clearly lower than Tesla (${teslaTop.toFixed(1)})`,
+  );
+  assert.ok(bikeTop > 110, `bike should still reach highway speed (${bikeTop.toFixed(1)})`);
+
+  // Agiler: bei gleicher Geschwindigkeit dreht das Motorrad deutlich stärker ein.
+  const turn = (config: VehicleConfig) => {
+    let car: VehicleState = { ...createVehicleState(0, 0, 0, 0), vz: 15, speedForward: 15 };
+    for (let i = 0; i < 60; i++) {
+      car = stepVehicle(car, { throttle: 0.3, steer: 1 }, 1 / 60, config, longWorld);
+    }
+    return Math.abs(car.yaw);
+  };
+  assert.ok(
+    turn(GTA_MOTOCROSS_CONFIG) > turn(GTA_BMR336I_CONFIG),
+    'bike should turn tighter than the E36',
+  );
+
+  // Motorrad-Kamera: näher dran, Helm-Kamera sitzt vorne auf Kopfhöhe.
+  const bikeChase = getDriveCameraRig('chase', 60, 0, 'bike');
+  const carChase = getDriveCameraRig('chase', 60, 0, 'car');
+  assert.ok(bikeChase.distance < carChase.distance);
+  assert.equal(bikeChase.hideVehicle, false);
+  const helmet = getDriveCameraRig('hood', 80, 0, 'bike');
+  assert.equal(helmet.hideVehicle, true);
+  assert.ok(helmet.forwardOffset < 0.5 && helmet.height > 1.3);
+  assert.ok(getDriveCameraRig('far', 60, 0, 'bike').distance < getDriveCameraRig('far', 60, 0, 'car').distance);
 });
 
 test('drive camera rigs scale dynamically with speed and drift for all views', () => {

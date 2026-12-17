@@ -24,6 +24,8 @@ import {
   RotateCw,
   Settings,
   Smartphone,
+  Timer,
+  Trophy,
   Volume2,
   VolumeX,
   X,
@@ -38,8 +40,14 @@ import {
   GTA_CONNECTORS,
   GTA_DRIFT_YARD,
   GTA_FM_VERSION,
+  GTA_LEADERBOARD_MAX_ENTRIES,
   GTA_PHYSICS_WORLD,
   GTA_PROPS,
+  GTA_RACE_COUNTDOWN_SEC,
+  GTA_RACE_LAPS,
+  GTA_RACE_START_GRID,
+  GTA_RACE_TOTAL_CHECKPOINTS,
+  GTA_RACE_TRACK_ID,
   GTA_RADIO_STATIONS,
   GTA_ROAD_HALF_WIDTH,
   GTA_ROAD_X,
@@ -47,32 +55,43 @@ import {
   GTA_SOUTH_ZONE,
   GTA_SPEEDWAY,
   GTA_SPOTS,
+  GTA_TRACK_GATES,
   GTA_VEHICLES,
+  addLocalGtaLeaderboardEntry,
   collidesAtGta,
   computeGtaCameraPosition,
+  createGtaRaceState,
   createGtaTrackState,
   createInitialGtaPlayerState,
   createInitialGtaTestVehicleState,
   formatGtaLapTime,
   getGtaGraphicsProfile,
   getGtaGroundHeight,
+  getGtaRaceCheckpointGate,
   getGtaTestVehicleCollider,
   getGtaVehicleSpec,
   getNearestGtaSpot,
   interactWithGtaSpot,
   isNearGtaTestVehicle,
+  loadLocalGtaLeaderboard,
   loadStoredGtaBestLap,
   loadStoredGtaProgress,
   loadStoredGtaVehicleId,
+  normalizeGtaLeaderboardEntries,
   resolveGtaQualityTier,
   saveStoredGtaBestLap,
   saveStoredGtaProgress,
   saveStoredGtaVehicleId,
+  startGtaRace,
   stepGtaPlayer,
+  stepGtaRace,
   stepGtaTrackLap,
   type GtaCameraMode,
+  type GtaLeaderboardEntry,
   type GtaPlayerState,
   type GtaProgress,
+  type GtaRacePhase,
+  type GtaRaceState,
   type GtaSpot,
   type GtaTrackState,
   type GtaVehicleId,
@@ -93,7 +112,11 @@ import {
   stepVehicle,
   type VehicleState,
 } from '../game/gtaFmPhysics';
-import { verifyGtaFmAccess } from '../portal/apiClient';
+import {
+  fetchGtaFmLeaderboard,
+  submitGtaFmRaceTime,
+  verifyGtaFmAccess,
+} from '../portal/apiClient';
 import {
   createAsphaltTexture,
   createAwningTexture,
@@ -136,6 +159,32 @@ interface DialogueState {
   body: string;
   accentHex: number;
 }
+
+interface RaceUiState {
+  phase: GtaRacePhase;
+  countdown: number;
+  lap: number;
+  checkpointIndex: number;
+  lastLapTime: number | null;
+  bestLapTime: number | null;
+  totalTime: number | null;
+}
+
+interface RaceSubmitState {
+  status: 'idle' | 'sending' | 'saved' | 'local';
+  rank: number | null;
+  message: string | null;
+}
+
+const IDLE_RACE_UI: RaceUiState = {
+  phase: 'idle',
+  countdown: 0,
+  lap: 1,
+  checkpointIndex: 0,
+  lastLapTime: null,
+  bestLapTime: null,
+  totalTime: null,
+};
 
 const MOVEMENT_KEYS = new Set([
   'KeyW',
@@ -756,6 +805,23 @@ export function GtaFmGame({
   const lapStateRef = useRef<GtaTrackState>(createGtaTrackState(loadStoredGtaBestLap()));
   const lapTimeRef = useRef<HTMLSpanElement | null>(null);
   const bestLapRef = useRef<HTMLSpanElement | null>(null);
+  const raceStateRef = useRef<GtaRaceState>(createGtaRaceState());
+  const raceTimeRef = useRef<HTMLSpanElement | null>(null);
+  const raceStartRef = useRef<() => void>(() => {});
+  const raceFinishRef = useRef<(state: GtaRaceState) => void>(() => {});
+  const [raceUi, setRaceUi] = useState<RaceUiState>(IDLE_RACE_UI);
+  const [raceSubmit, setRaceSubmit] = useState<RaceSubmitState>({
+    status: 'idle',
+    rank: null,
+    message: null,
+  });
+  const [resultOpen, setResultOpen] = useState(false);
+  const [goFlash, setGoFlash] = useState(false);
+  const [leaderboard, setLeaderboard] = useState<GtaLeaderboardEntry[]>(() => loadLocalGtaLeaderboard());
+  const [leaderboardPersistent, setLeaderboardPersistent] = useState(false);
+  const [leaderboardOpen, setLeaderboardOpen] = useState(false);
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
 
   const [radioStationIndex, setRadioStationIndex] = useState(
     progressRef.current.radioStationIndex,
@@ -897,6 +963,135 @@ export function GtaFmGame({
   const cycleCameraRef = useRef(cycleCameraMode);
   cycleCameraRef.current = cycleCameraMode;
 
+  const refreshLeaderboard = useCallback(async () => {
+    setLeaderboardLoading(true);
+    setLeaderboardError(null);
+    try {
+      const res = await fetchGtaFmLeaderboard();
+      setLeaderboard(normalizeGtaLeaderboardEntries(res.entries));
+      setLeaderboardPersistent(Boolean(res.persistent));
+    } catch (error) {
+      setLeaderboard(loadLocalGtaLeaderboard());
+      setLeaderboardPersistent(false);
+      setLeaderboardError(
+        error instanceof Error ? error.message : 'Bestenliste konnte nicht geladen werden.',
+      );
+    } finally {
+      setLeaderboardLoading(false);
+    }
+  }, []);
+
+  const resetRaceUi = useCallback(() => {
+    raceStateRef.current = createGtaRaceState();
+    setRaceUi(IDLE_RACE_UI);
+    setRaceSubmit({ status: 'idle', rank: null, message: null });
+    setResultOpen(false);
+    setGoFlash(false);
+  }, []);
+
+  const handleStartRace = useCallback(() => {
+    if (!drivingRef.current) return;
+    const grid = GTA_RACE_START_GRID;
+    vehicleRef.current = {
+      ...vehicleRef.current,
+      x: grid.x,
+      z: grid.z,
+      y: getGtaGroundHeight(grid.x, grid.z),
+      vx: 0,
+      vz: 0,
+      vy: 0,
+      yaw: grid.yaw,
+      yawRate: 0,
+      steer: 0,
+      speedForward: 0,
+      slip: 0,
+      gear: 'N',
+      collided: false,
+      lastImpactSpeed: 0,
+      landed: false,
+    };
+    const rig = cameraRigRef.current;
+    rig.yaw = grid.yaw + Math.PI;
+    rig.pitch = 0.3;
+    rig.distance = 8.8;
+    raceStateRef.current = startGtaRace(vehicleIdRef.current);
+    setRaceUi({
+      phase: 'countdown',
+      countdown: GTA_RACE_COUNTDOWN_SEC,
+      lap: 1,
+      checkpointIndex: 0,
+      lastLapTime: null,
+      bestLapTime: null,
+      totalTime: null,
+    });
+    setRaceSubmit({ status: 'idle', rank: null, message: null });
+    setResultOpen(false);
+    setGoFlash(false);
+    setLeaderboardOpen(false);
+    setMobileMenuOpen(false);
+    audioRef.current?.unlock();
+    audioRef.current?.playRaceBeep(false);
+  }, []);
+  raceStartRef.current = handleStartRace;
+
+  const handleRaceFinished = useCallback(
+    async (state: GtaRaceState) => {
+      const totalTime = state.totalTime ?? state.elapsed;
+      const totalMs = Math.round(totalTime * 1000);
+      const bestLapMs = state.bestLapTime !== null ? Math.round(state.bestLapTime * 1000) : null;
+      const vehicleId = state.vehicleId;
+      const username = playerName || 'Admin';
+      const createdAt = Date.now();
+      const localEntry: GtaLeaderboardEntry = {
+        id: `local-${createdAt}-${totalMs}`,
+        username,
+        vehicleId,
+        totalMs,
+        bestLapMs,
+        createdAt,
+      };
+      const localEntries = addLocalGtaLeaderboardEntry(localEntry);
+      setLeaderboard(localEntries);
+      setResultOpen(true);
+      setRaceSubmit({ status: 'sending', rank: null, message: null });
+      try {
+        const res = await submitGtaFmRaceTime({
+          trackId: GTA_RACE_TRACK_ID,
+          vehicleId,
+          totalMs,
+          bestLapMs,
+          laps: GTA_RACE_LAPS,
+        });
+        const entries = normalizeGtaLeaderboardEntries(res.entries);
+        setLeaderboard(entries);
+        setLeaderboardPersistent(Boolean(res.persistent));
+        const rankIndex = res.entry ? entries.findIndex((entry) => entry.id === res.entry?.id) : -1;
+        setRaceSubmit({
+          status: 'saved',
+          rank: rankIndex >= 0 ? rankIndex + 1 : null,
+          message: res.persistent
+            ? null
+            : 'Lokal gespeichert – Server-Bestenliste ist ohne Datenbank nicht verfügbar.',
+        });
+      } catch {
+        setLeaderboard(localEntries);
+        setLeaderboardPersistent(false);
+        setRaceSubmit({
+          status: 'local',
+          rank: null,
+          message: 'Lokal gespeichert – Server-Bestenliste nicht erreichbar.',
+        });
+      }
+    },
+    [playerName],
+  );
+  raceFinishRef.current = handleRaceFinished;
+
+  useEffect(() => {
+    if (accessState !== 'granted') return;
+    void refreshLeaderboard();
+  }, [accessState, refreshLeaderboard]);
+
   const handleToggleFullscreen = useCallback(() => {
     if (typeof document === 'undefined') return;
     if (document.fullscreenElement) {
@@ -990,12 +1185,13 @@ export function GtaFmGame({
     };
     drivingRef.current = false;
     setDriving(false);
+    resetRaceUi();
     audioRef.current?.stopEngine();
     const rig = cameraRigRef.current;
     rig.yaw = vehicle.yaw + Math.PI;
     rig.pitch = 0.32;
     rig.distance = 7.6;
-  }, []);
+  }, [resetRaceUi]);
 
   const handleInteract = useCallback(() => {
     if (dialogueOpenRef.current) {
@@ -1769,6 +1965,56 @@ export function GtaFmGame({
       scene.add(sign);
     }
 
+    // Checkpoint-Tore für das Speedway-Rennen: Lichtsäulen + Schild an K1, K2, K3 und Ziel.
+    const raceGateMarkers: Array<{
+      gateIndex: number;
+      mat: THREE.MeshStandardMaterial;
+      labelMat: THREE.SpriteMaterial;
+      label: THREE.Sprite;
+    }> = [];
+    for (const gate of GTA_TRACK_GATES) {
+      const isFinishGate = gate.index === 0;
+      const accent = isFinishGate ? 0xf472b6 : 0x38bdf8;
+      const mat = new THREE.MeshStandardMaterial({
+        color: accent,
+        emissive: accent,
+        emissiveIntensity: 1.0,
+        roughness: 0.35,
+        metalness: 0.3,
+        toneMapped: false,
+      });
+      const perpX = gate.dirZ;
+      const perpZ = -gate.dirX;
+      const halfSpan = 4.5;
+      for (const side of [-1, 1]) {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.16, 5.2, 8), mat);
+        post.position.set(gate.x + perpX * halfSpan * side, 2.6, gate.z + perpZ * halfSpan * side);
+        scene.add(post);
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.42, 0.22, 10), mat);
+        base.position.set(post.position.x, 0.11, post.position.z);
+        scene.add(base);
+      }
+      const labelTex = track(
+        createLabelTexture(
+          isFinishGate ? 'ZIEL' : `K${gate.index}`,
+          isFinishGate ? 'START · ZIEL' : 'CHECKPOINT',
+          accent,
+        ),
+      );
+      const labelMat = new THREE.SpriteMaterial({
+        map: labelTex,
+        transparent: true,
+        depthWrite: false,
+        toneMapped: false,
+        opacity: 0.55,
+      });
+      const label = new THREE.Sprite(labelMat);
+      label.position.set(gate.x, 6.4, gate.z);
+      label.scale.set(3.4, 0.95, 1);
+      scene.add(label);
+      raceGateMarkers.push({ gateIndex: gate.index, mat, labelMat, label });
+    }
+
     // Barrieren: Reifenwälle, Beton-Inseln, Leitplanken (Kollider liegen in GTA_COLLIDERS)
     const tireWallTex = track(createTireWallTexture());
     tireWallTex.repeat.set(5, 1);
@@ -2465,6 +2711,11 @@ export function GtaFmGame({
       }
       audioRef.current?.stopEngine(true);
       applyPlayerVehicleVisual(spec, true);
+      raceStateRef.current = createGtaRaceState();
+      setRaceUi(IDLE_RACE_UI);
+      setRaceSubmit({ status: 'idle', rank: null, message: null });
+      setResultOpen(false);
+      setGoFlash(false);
     };
 
     // ---------------- CC0-Modelle (Kenney GLB + Fahrzeuge) nachladen und einsetzen ----------------
@@ -2731,6 +2982,9 @@ export function GtaFmGame({
       if (event.code === 'KeyE' || event.code === 'Enter') {
         interactHandlerRef.current();
       }
+      if (event.code === 'KeyR') {
+        raceStartRef.current();
+      }
     };
     const onKeyUp = (event: KeyboardEvent) => {
       keys.delete(event.code);
@@ -2857,6 +3111,18 @@ export function GtaFmGame({
         const [fx2, fz2] = toMap(GTA_SPEEDWAY.startLine.x + 0.9, GTA_SPEEDWAY.startLine.z + 4.2);
         mctx.fillStyle = '#f8fafc';
         mctx.fillRect(fx1, fz1, Math.max(1.2, fx2 - fx1), Math.max(1.5, fz2 - fz1));
+        // Nächstes Renn-Checkpoint-Tor gelb markieren
+        const nextRaceGate = getGtaRaceCheckpointGate(raceStateRef.current);
+        if (nextRaceGate) {
+          const [gx, gy] = toMap(nextRaceGate.x, nextRaceGate.z);
+          mctx.beginPath();
+          mctx.arc(gx, gy, 4 + Math.sin(time * 6) * 1.2, 0, Math.PI * 2);
+          mctx.fillStyle = '#facc15';
+          mctx.fill();
+          mctx.strokeStyle = '#ffffff';
+          mctx.lineWidth = 1.2;
+          mctx.stroke();
+        }
       }
 
       // roads (Straßenraster der Stadt; vertikale Straßen enden an der Südachse)
@@ -2961,17 +3227,24 @@ export function GtaFmGame({
         : mapJoystickToDrive(touchMoveRef.current);
       let vehicleAccel = 0;
       if (drivingNow) {
+        const raceLocked = raceStateRef.current.phase === 'countdown';
         const keyboardThrottle = keyDown('KeyW', 'ArrowUp') ? 1 : 0;
         const keyboardBrake = keyDown('KeyS', 'ArrowDown') ? 1 : 0;
         const keyboardSteer =
           (keyDown('KeyA', 'ArrowLeft') ? 1 : 0) -
           (keyDown('KeyD', 'ArrowRight') ? 1 : 0);
-        const vehicleInput = {
-          throttle: Math.max(keyboardThrottle, touchDrive.throttle),
-          brake: Math.max(keyboardBrake, touchDrive.brake),
-          steer: Math.abs(keyboardSteer) > 0 ? keyboardSteer : touchDrive.steer,
-          handbrake: keyDown('Space') || touchHandbrakeRef.current,
-        };
+        const vehicleInput = raceLocked
+          ? { throttle: 0, brake: 0, steer: 0, handbrake: true }
+          : {
+              throttle: Math.max(keyboardThrottle, touchDrive.throttle),
+              brake: Math.max(keyboardBrake, touchDrive.brake),
+              steer: Math.abs(keyboardSteer) > 0 ? keyboardSteer : touchDrive.steer,
+              handbrake: keyDown('Space') || touchHandbrakeRef.current,
+            };
+        if (raceLocked) {
+          // Während des Countdowns bleibt das Fahrzeug auf der Startaufstellung stehen.
+          vehicleRef.current = { ...vehicleRef.current, vx: 0, vz: 0, yawRate: 0, steer: 0 };
+        }
         const previousForward = vehicleRef.current.speedForward;
         const steppedVehicle = stepVehicle(
           vehicleRef.current,
@@ -2987,6 +3260,47 @@ export function GtaFmGame({
         lapStateRef.current = nextLapState;
         if (nextLapState.lapCount > lapBefore && nextLapState.bestLapTime !== null) {
           saveStoredGtaBestLap(nextLapState.bestLapTime);
+        }
+        // Checkpoint-Rennen auf dem Speedway: Countdown, Tore, Runden, Ziel.
+        const raceBefore = raceStateRef.current;
+        if (raceBefore.phase === 'countdown' || raceBefore.phase === 'racing') {
+          const raceStep = stepGtaRace(raceBefore, steppedVehicle, dt);
+          raceStateRef.current = raceStep.state;
+          const raceEvents = raceStep.events;
+          if (raceEvents.countdownTick !== null) {
+            audioRef.current?.playRaceBeep(raceEvents.countdownTick === 0);
+            if (raceEvents.countdownTick > 0) {
+              setRaceUi((prev) => ({ ...prev, countdown: raceEvents.countdownTick ?? prev.countdown }));
+            }
+          }
+          if (raceEvents.go) {
+            setRaceUi((prev) => ({ ...prev, phase: 'racing', countdown: 0 }));
+            setGoFlash(true);
+            window.setTimeout(() => setGoFlash(false), 950);
+          }
+          if (raceEvents.checkpointPassed && !raceEvents.finished) {
+            audioRef.current?.playRaceCheckpoint();
+            setRaceUi((prev) => ({
+              ...prev,
+              checkpointIndex: raceStep.state.checkpointIndex,
+              lap: raceStep.state.lap,
+              lastLapTime: raceStep.state.lastLapTime,
+              bestLapTime: raceStep.state.bestLapTime,
+            }));
+          }
+          if (raceEvents.finished) {
+            audioRef.current?.playRaceFinish();
+            setRaceUi({
+              phase: 'finished',
+              countdown: 0,
+              lap: GTA_RACE_LAPS,
+              checkpointIndex: GTA_RACE_TOTAL_CHECKPOINTS,
+              lastLapTime: raceStep.state.lastLapTime,
+              bestLapTime: raceStep.state.bestLapTime,
+              totalTime: raceStep.state.totalTime,
+            });
+            raceFinishRef.current(raceStep.state);
+          }
         }
         const audio = audioRef.current;
         if (audio) {
@@ -3078,9 +3392,13 @@ export function GtaFmGame({
       }
       {
         // Karosserie neigt sich beim Bremsen/Beschleunigen und lehnt sich in Kurven nach außen.
+        // Das Motorrad legt sich in Kurven deutlich stärker in die Schräge.
+        const isBike = activeVehicleSpec.kind === 'bike';
         const targetPitch = drivingNow ? Math.max(-0.055, Math.min(0.07, -vehicleAccel * 0.006)) : 0;
+        const rollLimit = isBike ? 0.3 : 0.1;
+        const rollScale = isBike ? 0.011 : 0.0045;
         const targetRoll = drivingNow
-          ? Math.max(-0.1, Math.min(0.1, -vehicle.yawRate * vehicle.speedForward * 0.0045))
+          ? Math.max(-rollLimit, Math.min(rollLimit, -vehicle.yawRate * vehicle.speedForward * rollScale))
           : 0;
         const bodySmooth = 1 - Math.exp(-8 * dt);
         vehicleBody.rotation.x += (targetPitch - vehicleBody.rotation.x) * bodySmooth;
@@ -3117,6 +3435,34 @@ export function GtaFmGame({
       }
       if (bestLapRef.current) {
         bestLapRef.current.textContent = formatGtaLapTime(lapNow.bestLapTime);
+      }
+      if (raceTimeRef.current) {
+        const raceNow = raceStateRef.current;
+        raceTimeRef.current.textContent = formatGtaLapTime(
+          raceNow.phase === 'racing'
+            ? raceNow.elapsed
+            : raceNow.phase === 'finished'
+              ? raceNow.totalTime
+              : null,
+        );
+      }
+
+      // Checkpoint-Tore: das nächste Tor leuchtet gelb und pulsiert.
+      {
+        const raceNow = raceStateRef.current;
+        const nextRaceGate = getGtaRaceCheckpointGate(raceNow);
+        const raceHighlight = raceNow.phase === 'racing' || raceNow.phase === 'countdown';
+        for (const marker of raceGateMarkers) {
+          const active = raceHighlight && nextRaceGate !== null && marker.gateIndex === nextRaceGate.index;
+          const baseColor = marker.gateIndex === 0 ? 0xf472b6 : 0x38bdf8;
+          const color = active ? 0xfacc15 : baseColor;
+          marker.mat.color.setHex(color);
+          marker.mat.emissive.setHex(color);
+          marker.mat.emissiveIntensity = active ? 2.6 + Math.sin(elapsed * 7) * 0.8 : 0.75;
+          marker.labelMat.opacity = active ? 1 : 0.55;
+          const pulse = active ? 1 + Math.sin(elapsed * 6) * 0.06 : 1;
+          marker.label.scale.set(3.4 * pulse, 0.95 * pulse, 1);
+        }
       }
 
       // Spot proximity (während der Fahrt deaktiviert)
@@ -3207,7 +3553,12 @@ export function GtaFmGame({
       // Kamera: zu Fuß Orbit; beim Fahren dynamische Verfolger-/Weit-/Hauben-Kamera.
       let targetFov = 58;
       if (drivingNow && cameraModeNow === 'hood') {
-        const hoodRig = getDriveCameraRig('hood', getVehicleSpeedKmh(vehicle), vehicle.slip);
+        const hoodRig = getDriveCameraRig(
+          'hood',
+          getVehicleSpeedKmh(vehicle),
+          vehicle.slip,
+          activeVehicleSpec.kind,
+        );
         const sin = Math.sin(vehicle.yaw);
         const cos = Math.cos(vehicle.yaw);
         const hoodX = vehicle.x + sin * hoodRig.forwardOffset;
@@ -3228,6 +3579,7 @@ export function GtaFmGame({
           drivingNow ? cameraModeNow : 'chase',
           speedKmhNow,
           drivingNow ? vehicle.slip : 0,
+          activeVehicleSpec.kind,
         );
         if (drivingNow) {
           if (!camState.dragging) {
@@ -3513,7 +3865,7 @@ export function GtaFmGame({
                 </span>
                 <span className="font-mono text-[9px] text-slate-400">Wählbar</span>
               </div>
-              <div className="mt-1.5 grid grid-cols-2 gap-1">
+              <div className="mt-1.5 grid grid-cols-3 gap-1">
                 {GTA_VEHICLES.map((vehicleOption) => (
                   <button
                     key={vehicleOption.id}
@@ -3544,6 +3896,40 @@ export function GtaFmGame({
                   C
                 </span>
               </button>
+
+              <div className="mt-2 grid grid-cols-2 gap-1">
+                <button
+                  type="button"
+                  onClick={handleStartRace}
+                  disabled={!driving}
+                  data-testid="gta-fm-race-start-btn"
+                  title={driving ? 'Checkpoint-Rennen auf dem Speedway starten (R)' : 'Erst einsteigen'}
+                  className={`flex items-center justify-center gap-1.5 rounded-xl border px-2 py-1.5 text-[10px] font-extrabold transition-colors ${
+                    driving
+                      ? 'border-amber-300/50 bg-amber-400/15 text-amber-100 hover:bg-amber-400/25'
+                      : 'cursor-not-allowed border-slate-700/60 bg-[#0b1524] text-slate-500'
+                  }`}
+                >
+                  <Flag className="h-3.5 w-3.5" />
+                  {raceUi.phase === 'countdown' || raceUi.phase === 'racing' ? 'Neu starten' : 'Rennen'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLeaderboardOpen(true);
+                    void refreshLeaderboard();
+                  }}
+                  data-testid="gta-fm-leaderboard-btn"
+                  className="flex items-center justify-center gap-1.5 rounded-xl border border-sky-400/25 bg-[#0b1524] px-2 py-1.5 text-[10px] font-extrabold text-sky-100 hover:bg-[#122033]"
+                >
+                  <Trophy className="h-3.5 w-3.5 text-amber-300" /> Bestenliste
+                </button>
+              </div>
+              <p className="mt-1.5 text-[9px] leading-snug text-slate-400">
+                {driving
+                  ? `Speedway-Rennen · ${GTA_RACE_LAPS} Runden · Taste R`
+                  : 'Rennen: erst einsteigen, dann R drücken.'}
+              </p>
 
               <div className="mt-3 h-px bg-sky-400/15" />
 
@@ -3725,7 +4111,7 @@ export function GtaFmGame({
                     </p>
                     <p className="mt-0.5 text-[10px] leading-snug text-slate-400">
                       {selectedVehicle.drivetrainLabel} · W/S Gas &amp; Bremse · A/D Lenken · Space
-                      Handbremse · C Kamera · E Aussteigen
+                      Handbremse · C Kamera · R Rennen · E Aussteigen
                     </p>
                   </div>
                   <div className="flex shrink-0 items-end gap-2">
@@ -4055,6 +4441,272 @@ export function GtaFmGame({
         </div>
       )}
 
+      {(raceUi.phase === 'countdown' || raceUi.phase === 'racing') && (
+        <div
+          data-testid="gta-fm-race-hud"
+          className={`pointer-events-none absolute left-1/2 z-30 -translate-x-1/2 rounded-2xl border border-amber-300/50 bg-[#060b17]/92 px-3.5 py-2 shadow-2xl backdrop-blur-md ${
+            compactHud ? 'top-14' : 'top-3'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-0.5 font-mono text-[10px] font-bold text-slate-200">
+            <Flag className="h-3.5 w-3.5 text-amber-300" />
+            <span className="uppercase tracking-wider text-amber-200">Speedway-Rennen</span>
+            <span className="text-slate-500">·</span>
+            <span>
+              Runde {raceUi.lap}/{GTA_RACE_LAPS}
+            </span>
+            <span className="text-slate-500">·</span>
+            <span>
+              Checkpoint {Math.min(raceUi.checkpointIndex + 1, GTA_RACE_TOTAL_CHECKPOINTS)}/
+              {GTA_RACE_TOTAL_CHECKPOINTS}
+            </span>
+            <span className="text-slate-500">·</span>
+            <Timer className="h-3.5 w-3.5 text-cyan-300" />
+            <span ref={raceTimeRef} data-testid="gta-fm-race-time" className="text-sm font-black text-white">
+              --:--.--
+            </span>
+            <span className="text-slate-500">·</span>
+            <span className="text-slate-400">Best</span>
+            <span className="text-cyan-200">{formatGtaLapTime(raceUi.bestLapTime)}</span>
+          </div>
+        </div>
+      )}
+
+      {raceUi.phase === 'countdown' && (
+        <div
+          data-testid="gta-fm-race-countdown"
+          className="pointer-events-none absolute inset-0 z-30 flex flex-col items-center justify-center"
+        >
+          <p className="font-mono text-xs font-black uppercase tracking-[0.3em] text-amber-200">
+            Bereit machen
+          </p>
+          <p className="font-display text-8xl font-black text-white drop-shadow-[0_0_30px_rgba(250,204,21,0.65)]">
+            {Math.max(1, Math.ceil(raceUi.countdown))}
+          </p>
+          <p className="mt-1 text-xs font-bold text-slate-200">
+            Speedway · {GTA_RACE_LAPS} Runden · {GTA_RACE_TOTAL_CHECKPOINTS} Checkpoints
+          </p>
+        </div>
+      )}
+
+      {goFlash && raceUi.phase === 'racing' && (
+        <div className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center">
+          <p className="font-display text-7xl font-black text-emerald-300 drop-shadow-[0_0_30px_rgba(52,211,153,0.7)]">
+            GO!
+          </p>
+        </div>
+      )}
+
+      {resultOpen && raceUi.phase === 'finished' && (
+        <div
+          data-testid="gta-fm-race-result"
+          className="pointer-events-auto absolute inset-0 z-40 flex items-center justify-center bg-[#030610]/70 p-3 backdrop-blur-sm"
+        >
+          <div className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-amber-300/40 bg-[#081221]/96 p-4 shadow-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="font-mono text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">
+                  Neon Bay Speedway
+                </p>
+                <h2 className="font-display text-xl font-extrabold text-white">Rennen beendet!</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setResultOpen(false)}
+                data-testid="gta-fm-race-result-close"
+                aria-label="Ergebnis schließen"
+                className="rounded-lg border border-slate-700 bg-[#122033] p-1.5 text-slate-300 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <div className="rounded-xl border border-sky-400/20 bg-[#0b1524] p-2.5">
+                <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Gesamtzeit</p>
+                <p
+                  data-testid="gta-fm-race-result-total"
+                  className="font-mono text-2xl font-black text-white"
+                >
+                  {formatGtaLapTime(raceUi.totalTime)}
+                </p>
+              </div>
+              <div className="rounded-xl border border-sky-400/20 bg-[#0b1524] p-2.5">
+                <p className="text-[9px] font-bold uppercase tracking-wider text-slate-400">Beste Runde</p>
+                <p className="font-mono text-2xl font-black text-cyan-200">
+                  {formatGtaLapTime(raceUi.bestLapTime)}
+                </p>
+              </div>
+            </div>
+            <p className="mt-2 text-[11px] font-semibold text-slate-300">
+              {selectedVehicle.name} · {GTA_RACE_LAPS} Runden · {GTA_RACE_TOTAL_CHECKPOINTS} Checkpoints
+            </p>
+            <p
+              data-testid="gta-fm-race-submit-status"
+              className="mt-2 rounded-lg border border-sky-400/20 bg-[#0b1524] px-2.5 py-2 text-[11px] font-bold text-slate-200"
+            >
+              {raceSubmit.status === 'sending' && 'Speichere Zeit in der Bestenliste …'}
+              {raceSubmit.status === 'saved' &&
+                (raceSubmit.rank
+                  ? `Platz #${raceSubmit.rank} in der Bestenliste!`
+                  : 'Zeit in der Bestenliste gespeichert.')}
+              {raceSubmit.status === 'saved' && raceSubmit.message && (
+                <span className="mt-1 block text-[10px] font-semibold text-amber-200">
+                  {raceSubmit.message}
+                </span>
+              )}
+              {raceSubmit.status === 'local' &&
+                (raceSubmit.message ?? 'Lokal gespeichert – Server-Bestenliste nicht erreichbar.')}
+              {raceSubmit.status === 'idle' && 'Ergebnis wird gespeichert …'}
+            </p>
+            {leaderboard.length > 0 && (
+              <div className="mt-3">
+                <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-amber-200">
+                  <Trophy className="h-3.5 w-3.5" /> Bestenliste
+                </p>
+                <ol className="mt-1.5 space-y-1">
+                  {leaderboard.slice(0, 5).map((entry, index) => (
+                    <li
+                      key={entry.id}
+                      className="flex items-center justify-between gap-2 rounded-lg border border-sky-400/10 bg-[#0a1324]/80 px-2.5 py-1 text-[11px] font-semibold text-slate-200"
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span className="w-4 shrink-0 font-mono text-[10px] font-black text-amber-300">
+                          {index + 1}.
+                        </span>
+                        <span className="truncate">{entry.username}</span>
+                        <span className="shrink-0 text-[9px] text-slate-500">
+                          {getGtaVehicleSpec(entry.vehicleId).name}
+                        </span>
+                      </span>
+                      <span className="shrink-0 font-mono text-[11px] font-black text-cyan-200">
+                        {formatGtaLapTime(entry.totalMs / 1000)}
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
+            <div className="mt-3 grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={handleStartRace}
+                data-testid="gta-fm-race-again-btn"
+                className="flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-amber-300/50 bg-amber-400/20 px-3 py-2 text-xs font-extrabold text-amber-100 hover:bg-amber-400/30"
+              >
+                <Flag className="h-4 w-4" /> Nochmal fahren
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setResultOpen(false);
+                  setLeaderboardOpen(true);
+                  void refreshLeaderboard();
+                }}
+                className="flex min-h-10 items-center justify-center gap-1.5 rounded-xl border border-sky-400/30 bg-[#122033] px-3 py-2 text-xs font-extrabold text-slate-100 hover:bg-[#1a2c46]"
+              >
+                <Trophy className="h-4 w-4 text-amber-300" /> Bestenliste
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {leaderboardOpen && (
+        <div
+          data-testid="gta-fm-leaderboard-modal"
+          className="pointer-events-auto absolute inset-0 z-50 flex items-center justify-center bg-[#030610]/78 p-3 backdrop-blur-md"
+        >
+          <div className="flex max-h-[88dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-amber-300/35 bg-[#081221]/97 shadow-2xl">
+            <div className="flex items-start justify-between gap-3 border-b border-sky-400/15 px-4 py-3">
+              <div>
+                <p className="font-mono text-[10px] font-black uppercase tracking-[0.18em] text-amber-300">
+                  Neon Bay Speedway
+                </p>
+                <h2 className="flex items-center gap-2 font-display text-lg font-extrabold text-white">
+                  <Trophy className="h-5 w-5 text-amber-300" /> Bestenliste
+                </h2>
+                <p className="mt-0.5 text-[10px] font-semibold text-slate-400">
+                  {GTA_RACE_LAPS} Runden · {GTA_RACE_TOTAL_CHECKPOINTS} Checkpoints ·{' '}
+                  {leaderboardPersistent ? 'Server (Neon)' : 'Lokal auf diesem Gerät'}
+                </p>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void refreshLeaderboard()}
+                  disabled={leaderboardLoading}
+                  data-testid="gta-fm-leaderboard-refresh"
+                  aria-label="Bestenliste aktualisieren"
+                  className="rounded-lg border border-sky-400/25 bg-[#0b1524] p-1.5 text-slate-300 hover:text-white disabled:opacity-50"
+                >
+                  <RotateCw className={`h-4 w-4 ${leaderboardLoading ? 'animate-spin' : ''}`} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLeaderboardOpen(false)}
+                  data-testid="gta-fm-leaderboard-close"
+                  aria-label="Bestenliste schließen"
+                  className="rounded-lg border border-slate-700 bg-[#122033] p-1.5 text-slate-300 hover:text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+            <div className="overflow-y-auto px-4 py-3">
+              {leaderboardError && (
+                <p className="mb-2 rounded-lg border border-amber-400/30 bg-amber-950/40 px-2.5 py-1.5 text-[10px] font-semibold text-amber-200">
+                  Server nicht erreichbar – lokale Bestenliste aktiv.
+                </p>
+              )}
+              {leaderboard.length === 0 ? (
+                <p className="rounded-xl border border-sky-400/15 bg-[#0a1324]/80 px-3 py-4 text-center text-xs font-semibold text-slate-300">
+                  Noch keine Zeiten. Starte ein Rennen auf dem Speedway und setze die erste Bestzeit!
+                </p>
+              ) : (
+                <ol data-testid="gta-fm-leaderboard-list" className="space-y-1">
+                  {leaderboard.slice(0, GTA_LEADERBOARD_MAX_ENTRIES).map((entry, index) => (
+                    <li
+                      key={entry.id}
+                      className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold ${
+                        index === 0
+                          ? 'border-amber-300/50 bg-amber-400/10 text-white'
+                          : 'border-sky-400/10 bg-[#0a1324]/80 text-slate-200'
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-2">
+                        <span
+                          className={`w-5 shrink-0 font-mono text-[11px] font-black ${
+                            index === 0
+                              ? 'text-amber-300'
+                              : index < 3
+                                ? 'text-cyan-300'
+                                : 'text-slate-400'
+                          }`}
+                        >
+                          {index + 1}.
+                        </span>
+                        <span className="truncate">{entry.username}</span>
+                        <span className="shrink-0 rounded border border-sky-400/20 px-1 py-0.5 text-[8px] font-bold uppercase tracking-wide text-slate-400">
+                          {getGtaVehicleSpec(entry.vehicleId).name}
+                        </span>
+                      </span>
+                      <span className="flex shrink-0 flex-col items-end leading-tight">
+                        <span className="font-mono text-[12px] font-black text-cyan-200">
+                          {formatGtaLapTime(entry.totalMs / 1000)}
+                        </span>
+                        <span className="font-mono text-[8px] text-slate-500">
+                          Best {formatGtaLapTime(entry.bestLapMs !== null ? entry.bestLapMs / 1000 : null)}
+                        </span>
+                      </span>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {rotateBlocked && (
         <div
           data-testid="gta-fm-rotate-overlay"
@@ -4162,7 +4814,7 @@ export function GtaFmGame({
                   </span>
                   <span className="font-mono text-[9px] text-slate-400">Wählbar</span>
                 </div>
-                <div className="mt-1.5 grid grid-cols-2 gap-1">
+                <div className="mt-1.5 grid grid-cols-3 gap-1">
                   {GTA_VEHICLES.map((vehicleOption) => (
                     <button
                       key={vehicleOption.id}
@@ -4195,6 +4847,40 @@ export function GtaFmGame({
                     C
                   </span>
                 </button>
+
+                <div className="mt-2 grid grid-cols-2 gap-1">
+                  <button
+                    type="button"
+                    onClick={handleStartRace}
+                    disabled={!driving}
+                    data-testid="gta-fm-race-start-btn"
+                    className={`flex min-h-9 items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-[10px] font-extrabold ${
+                      driving
+                        ? 'border-amber-300/50 bg-amber-400/15 text-amber-100'
+                        : 'border-slate-700/60 bg-[#0b1524] text-slate-500'
+                    }`}
+                  >
+                    <Flag className="h-3.5 w-3.5" />
+                    {raceUi.phase === 'countdown' || raceUi.phase === 'racing' ? 'Neu starten' : 'Rennen'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      setLeaderboardOpen(true);
+                      void refreshLeaderboard();
+                    }}
+                    data-testid="gta-fm-leaderboard-btn"
+                    className="flex min-h-9 items-center justify-center gap-1.5 rounded-lg border border-sky-400/25 bg-[#0b1524] px-2 py-1.5 text-[10px] font-extrabold text-sky-100"
+                  >
+                    <Trophy className="h-3.5 w-3.5 text-amber-300" /> Bestenliste
+                  </button>
+                </div>
+                <p className="mt-1.5 text-[9px] leading-snug text-slate-400">
+                  {driving
+                    ? `Speedway-Rennen · ${GTA_RACE_LAPS} Runden · startet an der Startlinie`
+                    : 'Rennen: erst einsteigen, dann Rennen starten.'}
+                </p>
 
                 <div className="mt-2 h-px bg-sky-400/15" />
 

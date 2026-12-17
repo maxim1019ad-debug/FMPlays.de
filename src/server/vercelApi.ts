@@ -62,6 +62,12 @@ import {
   readPublicRuntimeConfig,
   saveAdminRuntimeConfigPersistent,
 } from './adminRuntimeConfigStore.ts';
+import {
+  insertGtaRaceTime,
+  listGtaLeaderboard,
+  parseGtaRaceSubmission,
+} from './gtaLeaderboard.ts';
+import { GTA_RACE_TRACK_ID } from '../data/gtaFm.ts';
 
 export type VercelApiRequest = IncomingMessage & { body?: unknown };
 export type JsonBody = Record<string, unknown>;
@@ -353,6 +359,50 @@ export async function handleGtaFmAccess(
       throw new ApiHttpError(403, 'ACCOUNT_INTEGRITY_FAILED', 'Konto-Integritätsprüfung fehlgeschlagen.');
     }
     sendJson(res, 200, { allowed: true, accountId: account.id, role: account.role });
+  });
+}
+
+/**
+ * GTA FM Bestenliste für den Speedway: nur für verifizierte Admins.
+ * GET liefert die Top-Zeiten, POST speichert ein neues Rennergebnis.
+ */
+export async function handleGtaFmLeaderboard(
+  req: VercelApiRequest,
+  res: ServerResponse,
+): Promise<void> {
+  await runApiHandler(req, res, async () => {
+    if (req.method !== 'GET' && req.method !== 'POST') {
+      throw new ApiHttpError(405, 'METHOD_NOT_ALLOWED', `Methode ${req.method ?? 'unbekannt'} nicht erlaubt.`);
+    }
+    const store = await loadAccountStore();
+    const account = await requireAdmin(req, store);
+    if (!store.isSignatureValid(account)) {
+      throw new ApiHttpError(403, 'ACCOUNT_INTEGRITY_FAILED', 'Konto-Integritätsprüfung fehlgeschlagen.');
+    }
+    if (req.method === 'GET') {
+      if (!hasDatabaseUrl()) {
+        sendJson(res, 200, { entries: [], persistent: false, trackId: GTA_RACE_TRACK_ID });
+        return;
+      }
+      const entries = await listGtaLeaderboard(GTA_RACE_TRACK_ID);
+      sendJson(res, 200, { entries, persistent: true, trackId: GTA_RACE_TRACK_ID });
+      return;
+    }
+    const body = await readJsonBody(req);
+    const parsed = parseGtaRaceSubmission(body);
+    if (!parsed.ok) {
+      throw new ApiHttpError(400, 'INVALID_RACE_RESULT', parsed.error);
+    }
+    if (!hasDatabaseUrl()) {
+      throw new ApiHttpError(
+        503,
+        'DATABASE_URL_MISSING',
+        'Bestenliste benötigt eine Datenbankverbindung: DATABASE_URL muss in der Vercel-Umgebung gesetzt sein.',
+      );
+    }
+    const entry = await insertGtaRaceTime(account.id, account.username, parsed.value);
+    const entries = await listGtaLeaderboard(GTA_RACE_TRACK_ID);
+    sendJson(res, 200, { entry, entries, persistent: true, trackId: GTA_RACE_TRACK_ID });
   });
 }
 
@@ -1589,6 +1639,7 @@ const API_ROUTES: Record<string, ApiRouteHandler> = {
   '/api/admin/role': handleAdminRole,
   '/api/admin/kick': handleAdminKick,
   '/api/gta-fm/access': handleGtaFmAccess,
+  '/api/gta-fm/leaderboard': handleGtaFmLeaderboard,
   '/api/config': handlePublicConfig,
   '/api/runtime-config': handleRuntimeConfig,
   '/api/user/sync': handleUserSync,

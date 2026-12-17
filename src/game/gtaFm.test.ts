@@ -9,6 +9,11 @@ import {
   GTA_CONNECTORS,
   GTA_DRIFT_YARD,
   GTA_PHYSICS_WORLD,
+  GTA_RACE_CHECKPOINTS,
+  GTA_RACE_COUNTDOWN_SEC,
+  GTA_RACE_LAPS,
+  GTA_RACE_START_GRID,
+  GTA_RACE_TOTAL_CHECKPOINTS,
   GTA_RADIO_STATIONS,
   GTA_ROAD_Z,
   GTA_SOUTH_ZONE,
@@ -20,6 +25,7 @@ import {
   GTA_VEHICLES,
   collidesAtGta,
   computeGtaCameraPosition,
+  createGtaRaceState,
   createGtaTrackState,
   createInitialGtaPlayerState,
   createInitialGtaProgress,
@@ -27,16 +33,22 @@ import {
   formatGtaLapTime,
   getGtaGraphicsProfile,
   getGtaGroundHeight,
+  getGtaRaceCheckpointGate,
   getGtaTestVehicleCollider,
   getGtaVehicleSpec,
   getNearestGtaSpot,
   interactWithGtaSpot,
   isNearGtaTestVehicle,
+  isPlausibleGtaRaceResult,
   normalizeGtaCameraMode,
+  normalizeGtaLeaderboardEntries,
   normalizeGtaProgress,
   normalizeGtaVehicleId,
   resolveGtaQualityTier,
+  sortGtaLeaderboardEntries,
+  startGtaRace,
   stepGtaPlayer,
+  stepGtaRace,
   stepGtaTrackLap,
 } from '../data/gtaFm';
 import { GTA_TEST_CAR_CONFIG, stepVehicle } from './gtaFmPhysics.ts';
@@ -302,22 +314,33 @@ test('south zone adds drift yard, speedway and barriers with free access lanes',
   }
 });
 
-test('vehicle catalog offers E36-class BMR and Tesla-style EV with distinct sound and physics', () => {
-  assert.equal(GTA_VEHICLES.length, 2);
+test('vehicle catalog offers E36-class BMR, Tesla-style EV and motocross bike with distinct sound and physics', () => {
+  assert.equal(GTA_VEHICLES.length, 3);
   const bmr = getGtaVehicleSpec('bmr336i');
   const tesla = getGtaVehicleSpec('tesla');
+  const motocross = getGtaVehicleSpec('motocross');
   assert.equal(bmr.name, 'BMR 336i');
   assert.equal(bmr.soundProfile, 'inline6');
   assert.equal(bmr.modelKey, 'player');
+  assert.equal(bmr.kind, 'car');
   assert.equal(tesla.soundProfile, 'electric');
   assert.equal(tesla.modelKey, 'player-tesla');
+  assert.equal(tesla.kind, 'car');
   assert.match(tesla.modelLabel, /Tesla/i);
   assert.match(bmr.modelLabel, /E36/i);
+  assert.equal(motocross.soundProfile, 'single');
+  assert.equal(motocross.modelKey, 'player-motocross');
+  assert.equal(motocross.kind, 'bike');
+  assert.match(motocross.modelLabel, /Motocross/i);
+  assert.ok(motocross.config.mass < bmr.config.mass, 'bike is much lighter than the cars');
+  assert.ok(motocross.config.maxForwardSpeed < bmr.config.maxForwardSpeed);
+  assert.ok(motocross.config.maxSteeringAngle > bmr.config.maxSteeringAngle);
   assert.ok(tesla.config.engineAcceleration > bmr.config.engineAcceleration);
   assert.ok(tesla.config.lateralGrip > bmr.config.lateralGrip);
   assert.ok((tesla.config.engineBraking ?? 0) > (bmr.config.engineBraking ?? 0));
   assert.equal(normalizeGtaVehicleId('tesla'), 'tesla');
   assert.equal(normalizeGtaVehicleId('bmr336i'), 'bmr336i');
+  assert.equal(normalizeGtaVehicleId('motocross'), 'motocross');
   assert.equal(normalizeGtaVehicleId('hack'), 'bmr336i');
   assert.equal(getGtaVehicleSpec('unbekannt').id, 'bmr336i');
   assert.equal(GTA_CAMERA_MODES.length, 3);
@@ -382,4 +405,138 @@ test('speedway lap logic counts gates in order and remembers the best lap', () =
   assert.equal(formatGtaLapTime(72.345), '01:12.35');
   assert.equal(formatGtaLapTime(null), '--:--.--');
   assert.equal(createGtaTrackState(12.5).bestLapTime, 12.5);
+});
+
+test('speedway checkpoint race runs countdown, gates in order and finishes after two laps', () => {
+  assert.equal(GTA_RACE_LAPS, 2);
+  assert.equal(GTA_RACE_TOTAL_CHECKPOINTS, 8);
+  assert.deepEqual(GTA_RACE_CHECKPOINTS, [1, 2, 3, 0, 1, 2, 3, 0]);
+  // Startaufstellung liegt frei auf der Nordgeraden vor der Startlinie.
+  assert.equal(collidesAtGta(GTA_RACE_START_GRID.x, GTA_RACE_START_GRID.z, GTA_COLLIDERS, 0.6), false);
+  assert.equal(getGtaGroundHeight(GTA_RACE_START_GRID.x, GTA_RACE_START_GRID.z), 0.02);
+
+  // Außerhalb eines Rennens passiert nichts.
+  const idle = createGtaRaceState();
+  assert.equal(idle.phase, 'idle');
+  assert.equal(getGtaRaceCheckpointGate(idle), null);
+  const idleStep = stepGtaRace(idle, { x: 64, z: 148, vx: 10, vz: 0 }, 0.05);
+  assert.equal(idleStep.state.phase, 'idle');
+  assert.equal(idleStep.events.checkpointPassed, false);
+
+  let race = startGtaRace('motocross');
+  assert.equal(race.phase, 'countdown');
+  assert.equal(race.countdown, GTA_RACE_COUNTDOWN_SEC);
+  assert.equal(getGtaRaceCheckpointGate(race)?.index, 1);
+
+  // Countdown läuft ab: Ticks 2, 1, 0 (GO).
+  const ticks: number[] = [];
+  let goEvents = 0;
+  for (let i = 0; i < 300 && race.phase === 'countdown'; i++) {
+    const res = stepGtaRace(race, { x: GTA_RACE_START_GRID.x, z: GTA_RACE_START_GRID.z, vx: 0, vz: 0 }, 1 / 60);
+    race = res.state;
+    if (res.events.countdownTick !== null) ticks.push(res.events.countdownTick);
+    if (res.events.go) goEvents += 1;
+  }
+  assert.equal(race.phase, 'racing');
+  assert.equal(goEvents, 1);
+  assert.deepEqual(ticks, [2, 1, 0]);
+  assert.equal(race.elapsed, 0);
+
+  const advance = (seconds: number) => {
+    const steps = Math.round(seconds / 0.05);
+    for (let i = 0; i < steps; i++) {
+      race = stepGtaRace(race, { x: 0, z: 0, vx: 0, vz: 0 }, 0.05).state;
+    }
+  };
+  const passGate = (index: number, reverse = false) => {
+    const gate = GTA_TRACK_GATES[index];
+    const dir = reverse ? -1 : 1;
+    const res = stepGtaRace(
+      race,
+      { x: gate.x, z: gate.z, vx: gate.dirX * 12 * dir, vz: gate.dirZ * 12 * dir },
+      0.05,
+    );
+    race = res.state;
+    return res.events;
+  };
+
+  // Falsche Reihenfolge und falsche Richtung zählen nicht.
+  assert.equal(passGate(2).checkpointPassed, false);
+  assert.equal(passGate(1, true).checkpointPassed, false);
+  assert.equal(race.checkpointIndex, 0);
+
+  // Runde 1: K1 → K2 → K3 → Start/Ziel.
+  advance(10);
+  assert.equal(passGate(1).checkpointPassed, true);
+  assert.equal(race.checkpointIndex, 1);
+  assert.equal(race.lap, 1);
+  advance(8);
+  assert.equal(passGate(2).checkpointPassed, true);
+  advance(8);
+  assert.equal(passGate(3).checkpointPassed, true);
+  advance(8);
+  const lap1 = passGate(0);
+  assert.equal(lap1.checkpointPassed, true);
+  assert.equal(lap1.lapCompleted, true);
+  assert.equal(lap1.finished, false);
+  assert.equal(race.checkpointIndex, 4);
+  assert.equal(race.lap, 2);
+  assert.ok(race.lastLapTime !== null && race.lastLapTime > 30);
+  assert.equal(race.bestLapTime, race.lastLapTime);
+  assert.equal(getGtaRaceCheckpointGate(race)?.index, 1);
+
+  // Runde 2: schneller → neue Bestrunde, danach Ziel.
+  advance(6);
+  passGate(1);
+  advance(6);
+  passGate(2);
+  advance(6);
+  passGate(3);
+  advance(6);
+  const finish = passGate(0);
+  assert.equal(finish.finished, true);
+  assert.equal(finish.lapCompleted, true);
+  assert.equal(race.phase, 'finished');
+  assert.equal(race.lap, GTA_RACE_LAPS);
+  assert.equal(race.checkpointIndex, GTA_RACE_TOTAL_CHECKPOINTS);
+  assert.ok(race.totalTime !== null && race.totalTime > 50);
+  assert.ok(race.lastLapTime !== null && race.bestLapTime !== null);
+  assert.ok(race.bestLapTime <= race.lastLapTime);
+  assert.equal(getGtaRaceCheckpointGate(race), null);
+
+  // Nach dem Ziel bleibt der Zustand stehen.
+  const afterFinish = stepGtaRace(race, { x: 64, z: 148, vx: 10, vz: 0 }, 0.05);
+  assert.equal(afterFinish.state.phase, 'finished');
+  assert.equal(afterFinish.events.checkpointPassed, false);
+});
+
+test('race leaderboard validates, sorts and normalizes entries', () => {
+  assert.equal(isPlausibleGtaRaceResult({ totalMs: 45_000, bestLapMs: 21_000, laps: 2 }), true);
+  assert.equal(isPlausibleGtaRaceResult({ totalMs: 45_000, bestLapMs: null, laps: 2 }), true);
+  assert.equal(isPlausibleGtaRaceResult({ totalMs: 5_000, bestLapMs: 2_000, laps: 2 }), false);
+  assert.equal(isPlausibleGtaRaceResult({ totalMs: 45_000, bestLapMs: 21_000, laps: 1 }), false);
+  assert.equal(isPlausibleGtaRaceResult({ totalMs: 45_000, bestLapMs: 50_000, laps: 2 }), false);
+  assert.equal(isPlausibleGtaRaceResult({ totalMs: 45_000.5, bestLapMs: 21_000, laps: 2 }), false);
+  assert.equal(isPlausibleGtaRaceResult({ totalMs: 20 * 60 * 1000, bestLapMs: 21_000, laps: 2 }), false);
+
+  const entries = normalizeGtaLeaderboardEntries([
+    { id: 'b', username: 'Zoe', vehicleId: 'tesla', totalMs: 48_000, bestLapMs: 23_000, createdAt: 2 },
+    { id: 'a', username: 'Max', vehicleId: 'motocross', totalMs: 44_000, bestLapMs: 21_000, createdAt: 3 },
+    { id: 'c', username: 'Alt', vehicleId: 'bmr336i', totalMs: 44_000, bestLapMs: null, createdAt: 1 },
+    { id: 'bad', username: 'Cheat', vehicleId: 'tesla', totalMs: 100, bestLapMs: null, createdAt: 4 },
+    { id: 'bad2', username: 'Cheat2', vehicleId: 'tesla', totalMs: 50_000, bestLapMs: 60_000, createdAt: 5 },
+  ]);
+  assert.deepEqual(entries.map((entry) => entry.id), ['c', 'a', 'b']);
+  assert.equal(entries[1].vehicleId, 'motocross');
+  assert.equal(entries[0].bestLapMs, null);
+  assert.equal(normalizeGtaLeaderboardEntries('quatsch').length, 0);
+  assert.equal(normalizeGtaLeaderboardEntries(null).length, 0);
+  assert.equal(sortGtaLeaderboardEntries(entries)[0].id, 'c');
+  // Unbekannte Fahrzeug-IDs fallen auf den BMR 336i zurück, Username wird begrenzt.
+  const fallback = normalizeGtaLeaderboardEntries([
+    { username: '  EinSehrLangerBenutzernameDerGekuerztWird  ', vehicleId: 'ufo', totalMs: 50_000, bestLapMs: 24_000, createdAt: 9 },
+  ]);
+  assert.equal(fallback.length, 1);
+  assert.equal(fallback[0].vehicleId, 'bmr336i');
+  assert.ok(fallback[0].username.length <= 24);
 });

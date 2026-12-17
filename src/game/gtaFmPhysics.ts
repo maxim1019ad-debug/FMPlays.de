@@ -188,6 +188,41 @@ export const GTA_TESLA_CONFIG: VehicleConfig = {
   engineBraking: 2.2,
 };
 
+/**
+ * MX 450 (Motocross / Dirt Bike): leichte Einzylinder-Maschine mit kurzer Übersetzung.
+ * Sehr handlich und drehfreudig, starkes Drehmoment unten, niedriger Top-Speed und
+ * ein Heck, das mit der Handbremse (Fußbremse) willig ausbricht.
+ */
+export const GTA_MOTOCROSS_CONFIG: VehicleConfig = {
+  mass: 118,
+  engineAcceleration: 14.2,
+  reverseAcceleration: 4.2,
+  brakeDeceleration: 17.5,
+  handbrakeDeceleration: 7.5,
+  maxForwardSpeed: 42,
+  maxReverseSpeed: 6,
+  dragCoefficient: 0.0042,
+  rollingResistance: 0.9,
+  wheelbase: 1.48,
+  maxSteeringAngle: 0.62,
+  steeringRate: 4.4,
+  steeringReturnRate: 6.2,
+  maxLateralAccel: 11.8,
+  lateralGrip: 9.6,
+  handbrakeLateralGrip: 1.9,
+  yawResponse: 14,
+  restitution: 0.12,
+  collisionFriction: 0.22,
+  gravity: 9.81,
+  maxStepHeight: 0.34,
+  collisionRadius: 0.5,
+  collisionOffsets: [-0.65, 0.65],
+  yawInertia: 1.6,
+  fixedStep: 1 / 120,
+  topEndPowerDrop: 0.55,
+  engineBraking: 0.9,
+};
+
 export function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
 }
@@ -696,6 +731,7 @@ export function shortestAngleDelta(from: number, to: number): number {
 }
 
 export type VehicleCameraMode = 'chase' | 'far' | 'hood';
+export type DriveCameraVehicleKind = 'car' | 'bike';
 
 export interface DriveCameraRig {
   /** Abstand hinter dem Fahrzeug (0 bei Hauben-Kamera). */
@@ -724,9 +760,47 @@ export function getDriveCameraRig(
   mode: VehicleCameraMode,
   speedKmh: number,
   slip: number,
+  vehicleKind: DriveCameraVehicleKind = 'car',
 ): DriveCameraRig {
   const speedNorm = clamp(Number.isFinite(speedKmh) ? speedKmh / 200 : 0, 0, 1);
   const slipClamped = clamp(Number.isFinite(slip) ? slip : 0, 0, 1);
+  if (vehicleKind === 'bike') {
+    // Motorrad: näher dran, flacherer Blickwinkel; die Hauben-Kamera wird zum Helm-Blick.
+    if (mode === 'hood') {
+      return {
+        distance: 0,
+        pitch: 0,
+        fov: 68 + speedNorm * 12,
+        damping: 28,
+        yawResponse: 22,
+        forwardOffset: 0.28,
+        height: 1.52,
+        hideVehicle: true,
+      };
+    }
+    if (mode === 'far') {
+      return {
+        distance: 11.6 + speedNorm * 2.4 + slipClamped * 1.2,
+        pitch: 0.4 + speedNorm * 0.03,
+        fov: 64 + speedNorm * 7,
+        damping: 7.5,
+        yawResponse: 3.4,
+        forwardOffset: 0,
+        height: 1.5,
+        hideVehicle: false,
+      };
+    }
+    return {
+      distance: 7.0 + speedNorm * 2.0 + slipClamped * 1.4,
+      pitch: 0.27 + speedNorm * 0.03,
+      fov: 64 + speedNorm * 8,
+      damping: 10.5,
+      yawResponse: 5.2,
+      forwardOffset: 0,
+      height: 1.45,
+      hideVehicle: false,
+    };
+  }
   if (mode === 'hood') {
     return {
       distance: 0,
