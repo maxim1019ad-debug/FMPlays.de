@@ -113,6 +113,7 @@ export const GTA_FM_GAME: MainGameItem = {
     'Nur für Admins spielbar: Zugang über Anmeldung und serverseitige Admin-Prüfung',
     'Fahrzeug-Physik: Trägheit, Beschleunigung, Bremsen, Lenken, Drift, Gravitation, Bodenhaftung & Kollisionen',
     'Testfahrzeug in Neon Bay: mit E ein- und aussteigen, saubere Chase-Kamera & Tempomat-HUD',
+    'Handy & Desktop: automatische Geräteerkennung, auf dem Handy Touch-Joystick, Aktions-Buttons & Wisch-Kamera',
     'Startblock „Neon Bay“ mit 5 interaktiven Orten, Radio, Sound und Grafikstufen bleibt erhalten',
   ],
 };

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -11,10 +11,15 @@ import {
   Check,
   Compass,
   Gauge,
+  Hand,
   Loader2,
   Lock,
   MapPin,
+  Maximize2,
   Radio,
+  RotateCw,
+  Settings,
+  Smartphone,
   Volume2,
   VolumeX,
   X,
@@ -48,6 +53,11 @@ import {
 } from '../data/gtaFm';
 import { GtaFmAudio } from '../game/gtaFmAudio';
 import {
+  computeJoystickVector,
+  mapJoystickToDrive,
+  mapJoystickToWalk,
+} from '../game/gtaTouchControls';
+import {
   GTA_TEST_CAR_CONFIG,
   getVehicleSpeedKmh,
   shortestAngleDelta,
@@ -74,6 +84,7 @@ import {
   hexToCss,
 } from '../game/gtaFmSceneTextures';
 import type { GraphicsQuality, PortalSettings as PortalSettingsConfig } from '../utils/portalLogic';
+import { useDeviceProfile } from '../utils/useDeviceProfile';
 
 interface GtaFmGameProps {
   /** ID des serverseitig verifizierten Admin-Kontos (GTA FM ist aktuell Admin-Beta). */
@@ -637,6 +648,14 @@ export function GtaFmGame({
     lastX: 0,
     lastY: 0,
   });
+  const device = useDeviceProfile();
+  const joystickBaseRef = useRef<HTMLDivElement | null>(null);
+  const joystickKnobRef = useRef<HTMLDivElement | null>(null);
+  const joystickPointerRef = useRef<number | null>(null);
+  const touchMoveRef = useRef({ x: 0, y: 0, magnitude: 0, active: false });
+  const touchSprintRef = useRef(false);
+  const touchHandbrakeRef = useRef(false);
+  const uiBlockedRef = useRef(false);
 
   const [accessState, setAccessState] = useState<'checking' | 'granted' | 'denied'>('checking');
   const [accessError, setAccessError] = useState<string | null>(null);
@@ -647,14 +666,27 @@ export function GtaFmGame({
   const [dialogue, setDialogue] = useState<DialogueState | null>(null);
   const [muted, setMuted] = useState(!audioEnabled);
   const [volume, setVolume] = useState(Math.max(0, Math.min(1, audioVolume)));
-  const [audioUnlocked, setAudioUnlocked] = useState(false);
+    const [audioUnlocked, setAudioUnlocked] = useState(false);
+  const [touchSeen, setTouchSeen] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [qualityOverride, setQualityOverride] = useState<GraphicsQuality | null>(null);
+
   const [radioStationIndex, setRadioStationIndex] = useState(
     progressRef.current.radioStationIndex,
   );
 
   dialogueOpenRef.current = dialogue !== null;
   const activeStation = GTA_RADIO_STATIONS[radioStationIndex] ?? GTA_RADIO_STATIONS[0];
-  const qualityTier = resolveGtaQualityTier(graphicsQuality, lowSpecMode);
+  const showTouchControls = device.isMobile || touchSeen;
+  const compactHud = showTouchControls;
+  const rotateBlocked = device.isMobile && !device.isLandscape;
+  // Handys starten automatisch mit der leichten Grafikstufe; im Menü ist mehr möglich.
+  const effectiveGraphicsQuality: GraphicsQuality =
+    qualityOverride ??
+    (device.isMobile && (graphicsQuality === 'high' || graphicsQuality === 'ultra')
+      ? 'low'
+      : graphicsQuality);
+  const qualityTier = resolveGtaQualityTier(effectiveGraphicsQuality, lowSpecMode);
 
   // GTA FM ist aktuell nur für Admins spielbar: Freigabe kommt vom Server (kein Offline-Bypass).
   useEffect(() => {
@@ -746,16 +778,35 @@ export function GtaFmGame({
 
   const handleQualityChange = useCallback(
     (tier: 'low' | 'normal' | 'high') => {
-      if (tier === 'low') {
-        onUpdatePortalSettings({ graphicsQuality: 'low', lowSpecMode: false });
-      } else if (tier === 'normal') {
-        onUpdatePortalSettings({ graphicsQuality: 'medium', lowSpecMode: false });
-      } else {
-        onUpdatePortalSettings({ graphicsQuality: 'high', lowSpecMode: false });
-      }
+      const mapped: GraphicsQuality =
+        tier === 'low' ? 'low' : tier === 'normal' ? 'medium' : 'high';
+      setQualityOverride(mapped);
+      onUpdatePortalSettings({ graphicsQuality: mapped, lowSpecMode: false });
     },
     [onUpdatePortalSettings],
   );
+
+  const handleToggleFullscreen = useCallback(() => {
+    if (typeof document === 'undefined') return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {});
+      return;
+    }
+    const root = document.documentElement;
+    if (typeof root.requestFullscreen !== 'function') return;
+    void root
+      .requestFullscreen()
+      .then(() => {
+        const orientation =
+          typeof screen !== 'undefined'
+            ? (screen.orientation as ScreenOrientation & {
+                lock?: (mode: string) => Promise<void>;
+              })
+            : null;
+        orientation?.lock?.('landscape').catch(() => {});
+      })
+      .catch(() => {});
+  }, []);
 
   const enterVehicle = useCallback(() => {
     if (drivingRef.current) return;
@@ -862,12 +913,135 @@ export function GtaFmGame({
   }, [enterVehicle, exitVehicle]);
   interactHandlerRef.current = handleInteract;
 
+  const resetTouchState = useCallback(() => {
+    joystickPointerRef.current = null;
+    touchMoveRef.current = { x: 0, y: 0, magnitude: 0, active: false };
+    touchSprintRef.current = false;
+    touchHandbrakeRef.current = false;
+    const knob = joystickKnobRef.current;
+    if (knob) knob.style.transform = 'translate(-50%, -50%) translate3d(0px, 0px, 0)';
+  }, []);
+
+  useEffect(() => {
+    uiBlockedRef.current = mobileMenuOpen || rotateBlocked;
+    if (mobileMenuOpen || rotateBlocked || !showTouchControls) resetTouchState();
+  }, [mobileMenuOpen, rotateBlocked, showTouchControls, resetTouchState]);
+
+  useEffect(() => () => resetTouchState(), [resetTouchState]);
+
+  const updateJoystickFromPointer = useCallback((clientX: number, clientY: number) => {
+    const base = joystickBaseRef.current;
+    if (!base) return;
+    const rect = base.getBoundingClientRect();
+    const rawX = clientX - (rect.left + rect.width / 2);
+    const rawY = clientY - (rect.top + rect.height / 2);
+    // Knob ist 56 px groß; der Mittelpunkt darf bis an den Rand wandern.
+    const maxRadius = Math.max(8, rect.width / 2 - 28 - 4);
+    const vector = computeJoystickVector(rawX, rawY, maxRadius);
+    touchMoveRef.current = {
+      x: vector.x,
+      y: vector.y,
+      magnitude: vector.magnitude,
+      active: vector.active,
+    };
+    const knob = joystickKnobRef.current;
+    if (knob) {
+      const rawLength = Math.hypot(rawX, rawY);
+      const factor = rawLength > maxRadius ? maxRadius / rawLength : 1;
+      knob.style.transform = `translate(-50%, -50%) translate3d(${rawX * factor}px, ${rawY * factor}px, 0)`;
+    }
+  }, []);
+
+  const handleJoystickPointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (joystickPointerRef.current !== null) return;
+      joystickPointerRef.current = event.pointerId;
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // Pointer Capture ist optional.
+      }
+      updateJoystickFromPointer(event.clientX, event.clientY);
+    },
+    [updateJoystickFromPointer],
+  );
+
+  const handleJoystickPointerMove = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (joystickPointerRef.current !== event.pointerId) return;
+      event.preventDefault();
+      updateJoystickFromPointer(event.clientX, event.clientY);
+    },
+    [updateJoystickFromPointer],
+  );
+
+  const handleJoystickPointerEnd = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (joystickPointerRef.current !== null && joystickPointerRef.current !== event.pointerId) {
+        return;
+      }
+      joystickPointerRef.current = null;
+      touchMoveRef.current = { x: 0, y: 0, magnitude: 0, active: false };
+      const knob = joystickKnobRef.current;
+      if (knob) knob.style.transform = 'translate(-50%, -50%) translate3d(0px, 0px, 0)';
+    },
+    [],
+  );
+
+  const handleSprintPointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLButtonElement>) => {
+      event.preventDefault();
+      event.stopPropagation();
+      touchSprintRef.current = true;
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // Pointer Capture ist optional.
+      }
+    },
+    [],
+  );
+  const releaseSprint = useCallback(() => {
+    touchSprintRef.current = false;
+  }, []);
+
+  const handleHandbrakePointerDown = useCallback(
+    (event: ReactPointerEvent<HTMLButtonElement>) => {
+      event.preventDefault();
+      event.stopPropagation();
+      touchHandbrakeRef.current = true;
+      try {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      } catch {
+        // Pointer Capture ist optional.
+      }
+    },
+    [],
+  );
+  const releaseHandbrake = useCallback(() => {
+    touchHandbrakeRef.current = false;
+  }, []);
+
+  const handleRootPointerDownCapture = useCallback(
+    (event: ReactPointerEvent<HTMLDivElement>) => {
+      if (event.pointerType === 'touch' && !touchSeen) setTouchSeen(true);
+      const audio = audioRef.current;
+      if (audio && !audio.isUnlocked) {
+        audio.unlock();
+        setAudioUnlocked(audio.isUnlocked);
+      }
+    },
+    [touchSeen],
+  );
+
   useEffect(() => {
     if (accessState !== 'granted') return;
     const container = mountRef.current;
     if (!container) return;
 
-    const profile = getGtaGraphicsProfile(graphicsQuality, lowSpecMode);
+    const profile = getGtaGraphicsProfile(effectiveGraphicsQuality, lowSpecMode);
     const shadows = profile.shadows;
     const textures: THREE.Texture[] = [];
     const track = <T extends THREE.Texture>(texture: T): T => {
@@ -888,6 +1062,7 @@ export function GtaFmGame({
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
+    renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
@@ -1657,8 +1832,9 @@ export function GtaFmGame({
     testVehicle.position.set(vehicleRef.current.x, vehicleRef.current.y, vehicleRef.current.z);
     testVehicle.rotation.y = vehicleRef.current.yaw;
     scene.add(testVehicle);
+    const interactGlyph = device.isMobile ? 'Tippen' : 'E';
     const testVehicleLabelTex = track(
-      createLabelTexture('TESTFAHRZEUG', 'E · Physik-Basis', GTA_TEST_VEHICLE_COLOR),
+      createLabelTexture('TESTFAHRZEUG', `${interactGlyph} · Physik-Basis`, GTA_TEST_VEHICLE_COLOR),
     );
     const testVehicleLabel = new THREE.Sprite(
       new THREE.SpriteMaterial({
@@ -1753,7 +1929,7 @@ export function GtaFmGame({
       group.add(crystal);
 
       const labelTex = track(
-        createLabelTexture(spot.name, `${spot.kind} · E`, spot.accentHex),
+        createLabelTexture(spot.name, `${spot.kind} · ${interactGlyph}`, spot.accentHex),
       );
       const label = new THREE.Sprite(
         new THREE.SpriteMaterial({
@@ -1905,6 +2081,7 @@ export function GtaFmGame({
     };
 
     const onKeyDown = (event: KeyboardEvent) => {
+      if (uiBlockedRef.current) return;
       if (MOVEMENT_KEYS.has(event.code)) event.preventDefault();
       unlockAudio();
       if (event.repeat) return;
@@ -1918,15 +2095,23 @@ export function GtaFmGame({
     };
     const onWindowBlur = () => keys.clear();
 
+    let dragPointerId: number | null = null;
     const onPointerDown = (event: PointerEvent) => {
+      if (dragPointerId !== null) return;
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
       unlockAudio();
+      dragPointerId = event.pointerId;
       camState.dragging = true;
       camState.lastX = event.clientX;
       camState.lastY = event.clientY;
-      renderer.domElement.setPointerCapture(event.pointerId);
+      try {
+        renderer.domElement.setPointerCapture(event.pointerId);
+      } catch {
+        // Pointer Capture ist optional.
+      }
     };
     const onPointerMove = (event: PointerEvent) => {
-      if (!camState.dragging) return;
+      if (!camState.dragging || dragPointerId !== event.pointerId) return;
       const dx = event.clientX - camState.lastX;
       const dy = event.clientY - camState.lastY;
       camState.lastX = event.clientX;
@@ -1935,6 +2120,8 @@ export function GtaFmGame({
       camState.pitch = Math.max(0.1, Math.min(0.92, camState.pitch + dy * 0.0038));
     };
     const onPointerUp = (event: PointerEvent) => {
+      if (dragPointerId !== null && dragPointerId !== event.pointerId) return;
+      dragPointerId = null;
       camState.dragging = false;
       if (renderer.domElement.hasPointerCapture(event.pointerId)) {
         renderer.domElement.releasePointerCapture(event.pointerId);
@@ -2074,14 +2261,26 @@ export function GtaFmGame({
       elapsed += dt;
 
       const drivingNow = drivingRef.current;
+      const inputBlocked = uiBlockedRef.current;
+      const keyDown = (...codes: string[]) =>
+        !inputBlocked && codes.some((code) => keys.has(code));
+      const touchWalk = inputBlocked
+        ? { forward: false, back: false, left: false, right: false, sprint: false }
+        : mapJoystickToWalk(touchMoveRef.current);
+      const touchDrive = inputBlocked
+        ? { throttle: 0, brake: 0, steer: 0 }
+        : mapJoystickToDrive(touchMoveRef.current);
       if (drivingNow) {
+        const keyboardThrottle = keyDown('KeyW', 'ArrowUp') ? 1 : 0;
+        const keyboardBrake = keyDown('KeyS', 'ArrowDown') ? 1 : 0;
+        const keyboardSteer =
+          (keyDown('KeyA', 'ArrowLeft') ? 1 : 0) -
+          (keyDown('KeyD', 'ArrowRight') ? 1 : 0);
         const vehicleInput = {
-          throttle: isPressed('KeyW', 'ArrowUp') ? 1 : 0,
-          brake: isPressed('KeyS', 'ArrowDown') ? 1 : 0,
-          steer:
-            (isPressed('KeyA', 'ArrowLeft') ? 1 : 0) -
-            (isPressed('KeyD', 'ArrowRight') ? 1 : 0),
-          handbrake: isPressed('Space'),
+          throttle: Math.max(keyboardThrottle, touchDrive.throttle),
+          brake: Math.max(keyboardBrake, touchDrive.brake),
+          steer: Math.abs(keyboardSteer) > 0 ? keyboardSteer : touchDrive.steer,
+          handbrake: keyDown('Space') || touchHandbrakeRef.current,
         };
         vehicleRef.current = stepVehicle(
           vehicleRef.current,
@@ -2092,11 +2291,11 @@ export function GtaFmGame({
         );
       } else {
         const input = {
-          forward: isPressed('KeyW', 'ArrowUp'),
-          back: isPressed('KeyS', 'ArrowDown'),
-          left: isPressed('KeyA', 'ArrowLeft'),
-          right: isPressed('KeyD', 'ArrowRight'),
-          sprint: isPressed('ShiftLeft', 'ShiftRight'),
+          forward: keyDown('KeyW', 'ArrowUp') || touchWalk.forward,
+          back: keyDown('KeyS', 'ArrowDown') || touchWalk.back,
+          left: keyDown('KeyA', 'ArrowLeft') || touchWalk.left,
+          right: keyDown('KeyD', 'ArrowRight') || touchWalk.right,
+          sprint: keyDown('ShiftLeft', 'ShiftRight') || touchWalk.sprint || touchSprintRef.current,
           cameraYaw: camState.yaw,
         };
         const dynamicColliders = [...GTA_COLLIDERS, getGtaTestVehicleCollider(vehicleRef.current)];
@@ -2157,7 +2356,8 @@ export function GtaFmGame({
         wheel.spin.rotation.x = vehicle.wheelSpin;
       }
       if (testVehicleTailMat) {
-        const brakingNow = isPressed('KeyS', 'ArrowDown') || isPressed('Space');
+        const brakingNow =
+          keyDown('KeyS', 'ArrowDown') || keyDown('Space') || touchDrive.brake > 0.2 || touchHandbrakeRef.current;
         testVehicleTailMat.emissiveIntensity = brakingNow ? 5.2 : 2;
       }
       testVehicleLabel.visible = !drivingNow;
@@ -2308,6 +2508,8 @@ export function GtaFmGame({
 
     return () => {
       window.cancelAnimationFrame(rafId);
+      camState.dragging = false;
+      dragPointerId = null;
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', onWindowBlur);
@@ -2337,7 +2539,7 @@ export function GtaFmGame({
       }
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [graphicsQuality, lowSpecMode, accessState]);
+  }, [effectiveGraphicsQuality, lowSpecMode, accessState, device.isMobile]);
 
   const qualityButtonClass = (active: boolean) =>
     `rounded-md px-2 py-1 text-[10px] font-extrabold uppercase tracking-wide transition-colors ${
@@ -2345,6 +2547,16 @@ export function GtaFmGame({
         ? 'bg-sky-400 text-[#08101c]'
         : 'border border-sky-400/20 bg-[#0b1524] text-slate-300 hover:text-white'
     }`;
+  const touchInteractionLabel = dialogue
+    ? 'Weiter'
+    : driving
+      ? 'Aussteigen'
+      : nearVehicle
+        ? 'Einsteigen'
+        : nearbySpot
+          ? nearbySpot.prompt
+          : 'Interagieren';
+  const touchInteractionEnabled = Boolean(dialogue || driving || nearVehicle || nearbySpot);
 
   if (accessState !== 'granted') {
     return (
@@ -2401,9 +2613,12 @@ export function GtaFmGame({
   return (
     <div
       data-testid="gta-fm-game"
-      className="relative h-[100dvh] w-full overflow-hidden bg-[#050814] text-white select-none"
+      data-device={device.kind}
+      data-controls={showTouchControls ? 'touch' : 'keyboard'}
+      onPointerDownCapture={handleRootPointerDownCapture}
+      className="relative h-[100dvh] w-full overflow-hidden overscroll-none bg-[#050814] text-white select-none"
     >
-      <div ref={mountRef} className="absolute inset-0 cursor-grab active:cursor-grabbing" />
+      <div ref={mountRef} className="absolute inset-0 touch-none cursor-grab active:cursor-grabbing" />
 
       {/* Cinematic vignette */}
       <div
@@ -2414,6 +2629,7 @@ export function GtaFmGame({
         }}
       />
 
+      {!compactHud && (
       <div className="pointer-events-none absolute inset-0 flex flex-col justify-between p-3 sm:p-5">
         {/* Top row */}
         <div className="flex items-start justify-between gap-3">
@@ -2426,7 +2642,7 @@ export function GtaFmGame({
                   GTA FM · {GTA_FM_VERSION} · Beta
                 </span>
                 <span className="rounded border border-cyan-400/40 bg-cyan-400/10 px-1.5 py-0.5 font-mono text-[9px] font-bold text-cyan-200">
-                  {getGtaGraphicsProfile(graphicsQuality, lowSpecMode).label}
+                  {getGtaGraphicsProfile(effectiveGraphicsQuality, lowSpecMode).label}
                 </span>
               </div>
               <h1 className="mt-1.5 font-display text-xl font-extrabold leading-none tracking-tight text-white">
@@ -2737,6 +2953,455 @@ export function GtaFmGame({
           <div className="hidden w-[164px] sm:block" aria-hidden="true" />
         </div>
       </div>
+      )}
+
+      {compactHud && (
+        <>
+          {/* Kompakte Handy-HUD oben */}
+          <div
+            className="pointer-events-none absolute inset-x-0 top-0 z-20 flex items-start justify-between gap-2"
+            style={{
+              paddingTop: 'max(0.5rem, env(safe-area-inset-top))',
+              paddingLeft: 'max(0.5rem, env(safe-area-inset-left))',
+              paddingRight: 'max(0.5rem, env(safe-area-inset-right))',
+            }}
+          >
+            <div className="pointer-events-auto flex min-w-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={onExit}
+                data-testid="gta-fm-exit-btn"
+                aria-label="Zurück zum Portal"
+                className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-sky-400/25 bg-[#08101c]/85 text-slate-200 backdrop-blur hover:bg-[#122033] hover:text-white"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+              <div className="min-w-0 rounded-xl border border-sky-400/25 bg-gradient-to-b from-[#0c1730]/92 to-[#060b17]/92 px-2.5 py-1.5 shadow-2xl backdrop-blur-md">
+                <div className="flex items-center gap-2">
+                  <p className="truncate font-mono text-[9px] font-black uppercase tracking-[0.12em] text-amber-300">
+                    GTA FM · NEON BAY
+                  </p>
+                  <span className="shrink-0 rounded border border-cyan-400/40 bg-cyan-400/10 px-1 py-px font-mono text-[8px] font-bold text-cyan-200">
+                    {getGtaGraphicsProfile(effectiveGraphicsQuality, lowSpecMode).label}
+                  </span>
+                </div>
+                <div className="mt-1 flex items-center gap-1.5">
+                  <span className="flex items-center gap-1 text-[10px] font-extrabold leading-none text-white">
+                    <Compass className="h-3 w-3 text-sky-300" />
+                    Orte {progress.visitedSpotIds.length}/{GTA_SPOTS.length}
+                  </span>
+                  <span className="h-1 w-14 overflow-hidden rounded-full bg-[#13203a]">
+                    <span
+                      className="block h-full rounded-full bg-gradient-to-r from-sky-400 via-cyan-300 to-emerald-400"
+                      style={{
+                        width: `${(progress.visitedSpotIds.length / GTA_SPOTS.length) * 100}%`,
+                      }}
+                    />
+                  </span>
+                  <span className="truncate text-[10px] font-semibold text-slate-400">
+                    {playerName || 'Runner'}
+                  </span>
+                </div>
+              </div>
+            </div>
+            <div className="pointer-events-auto flex shrink-0 items-center gap-1.5">
+              <button
+                type="button"
+                onClick={handleToggleMute}
+                aria-label={muted ? 'Sound einschalten' : 'Sound stummschalten'}
+                aria-pressed={muted}
+                className={`inline-flex h-10 w-10 items-center justify-center rounded-xl border backdrop-blur ${
+                  muted
+                    ? 'border-rose-400/50 bg-rose-950/70 text-rose-200'
+                    : 'border-emerald-400/40 bg-emerald-950/60 text-emerald-200'
+                }`}
+              >
+                {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen((open) => !open)}
+                data-testid="gta-fm-mobile-menu-btn"
+                aria-label="GTA FM Menü öffnen"
+                className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-sky-400/30 bg-[#08101c]/85 px-3 text-xs font-extrabold text-slate-100 backdrop-blur hover:bg-[#122033]"
+              >
+                <Settings className="h-4 w-4" />
+                Menü
+              </button>
+            </div>
+          </div>
+
+          {!dialogue && driving && (
+            <div
+              data-testid="gta-fm-speed-hud"
+              className="pointer-events-none absolute left-1/2 z-20 -translate-x-1/2 rounded-2xl border border-fuchsia-400/40 bg-[#060b17]/88 px-3 py-1.5 shadow-2xl backdrop-blur-md"
+              style={{ bottom: 'max(0.85rem, env(safe-area-inset-bottom))' }}
+            >
+              <div className="flex items-center gap-2">
+                <Car className="h-3.5 w-3.5 text-fuchsia-300" />
+                <span
+                  ref={speedValueRef}
+                  data-testid="gta-fm-speed-value"
+                  className="font-mono text-xl font-black leading-none text-white"
+                >
+                  0
+                </span>
+                <span className="text-[9px] font-bold text-slate-400">km/h</span>
+                <span
+                  ref={gearValueRef}
+                  data-testid="gta-fm-gear-value"
+                  className="rounded-md border border-sky-400/40 bg-sky-400/10 px-1.5 py-0.5 font-mono text-[10px] font-black text-sky-200"
+                >
+                  N
+                </span>
+              </div>
+            </div>
+          )}
+
+          {dialogue && (
+            <div
+              data-testid="gta-fm-dialogue"
+              className="pointer-events-auto absolute left-1/2 top-1/2 z-30 w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border bg-[#060b17]/95 shadow-2xl backdrop-blur-md"
+              style={{ borderColor: `${hexToCss(dialogue.accentHex)}99` }}
+            >
+              <div className="h-1 w-full" style={{ backgroundColor: hexToCss(dialogue.accentHex) }} />
+              <div className="p-3.5">
+                <div className="flex items-start justify-between gap-3">
+                  <h2 className="font-display text-base font-extrabold text-white">
+                    {dialogue.title}
+                  </h2>
+                  <button
+                    type="button"
+                    onClick={() => setDialogue(null)}
+                    aria-label="Dialog schließen"
+                    className="rounded-lg border border-slate-700 bg-[#122033] p-1.5 text-slate-300 hover:text-white"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+                <p className="mt-1.5 max-h-[28dvh] overflow-y-auto text-xs leading-relaxed text-slate-200">
+                  {dialogue.body}
+                </p>
+                <p className="mt-2 text-[10px] font-bold uppercase tracking-wider text-sky-300/80">
+                  Button „Weiter“ zum Schließen
+                </p>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+
+      {compactHud && showTouchControls && !mobileMenuOpen && !rotateBlocked && (
+        <div
+          data-testid="gta-fm-touch-controls"
+          className="pointer-events-none absolute inset-0 z-20"
+        >
+          <div
+            ref={joystickBaseRef}
+            data-testid="gta-fm-joystick"
+            aria-label={driving ? 'Joystick: Gas, Bremse und Lenkung' : 'Joystick: Bewegen'}
+            className="pointer-events-auto absolute h-36 w-36 touch-none rounded-full border border-sky-400/35 bg-[#060b17]/50 shadow-2xl backdrop-blur-sm"
+            style={{
+              left: 'max(0.85rem, env(safe-area-inset-left))',
+              bottom: 'max(0.85rem, env(safe-area-inset-bottom))',
+            }}
+            onPointerDown={handleJoystickPointerDown}
+            onPointerMove={handleJoystickPointerMove}
+            onPointerUp={handleJoystickPointerEnd}
+            onPointerCancel={handleJoystickPointerEnd}
+            onLostPointerCapture={handleJoystickPointerEnd}
+          >
+            <div className="pointer-events-none absolute inset-2 rounded-full border border-dashed border-sky-300/15" />
+            <div className="pointer-events-none absolute inset-x-0 top-2.5 text-center font-mono text-[8px] font-bold uppercase tracking-[0.14em] text-sky-200/70">
+              {driving ? 'Gas · Lenken' : 'Bewegen'}
+            </div>
+            <div
+              ref={joystickKnobRef}
+              className="pointer-events-none absolute left-1/2 top-1/2 h-14 w-14 rounded-full border border-sky-300/70 bg-sky-400/30 shadow-[0_0_20px_rgba(56,189,248,0.35)]"
+              style={{ transform: 'translate(-50%, -50%) translate3d(0px, 0px, 0)' }}
+            />
+          </div>
+
+          <div
+            className="pointer-events-auto absolute flex flex-col items-end gap-2"
+            style={{
+              right: 'max(0.85rem, env(safe-area-inset-right))',
+              bottom: 'max(0.85rem, env(safe-area-inset-bottom))',
+            }}
+          >
+            {driving ? (
+              <button
+                type="button"
+                data-testid="gta-fm-touch-handbrake"
+                aria-label="Handbremse halten"
+                onPointerDown={handleHandbrakePointerDown}
+                onPointerUp={releaseHandbrake}
+                onPointerCancel={releaseHandbrake}
+                onLostPointerCapture={releaseHandbrake}
+                className="flex h-14 w-14 touch-none flex-col items-center justify-center gap-0.5 rounded-full border border-amber-300/60 bg-amber-500/20 text-[7px] font-black uppercase leading-none tracking-wide text-amber-100 shadow-xl active:scale-95 active:bg-amber-400/35"
+              >
+                <Hand className="h-4 w-4" />
+                Handbremse
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="gta-fm-touch-sprint"
+                aria-label="Sprint halten"
+                onPointerDown={handleSprintPointerDown}
+                onPointerUp={releaseSprint}
+                onPointerCancel={releaseSprint}
+                onLostPointerCapture={releaseSprint}
+                className="flex h-14 w-14 touch-none flex-col items-center justify-center gap-0.5 rounded-full border border-cyan-300/50 bg-cyan-500/15 text-[8px] font-black uppercase leading-none tracking-wide text-cyan-100 shadow-xl active:scale-95 active:bg-cyan-400/30"
+              >
+                <span className="text-base leading-none">»</span>
+                Sprint
+              </button>
+            )}
+            <button
+              type="button"
+              data-testid="gta-fm-touch-interact"
+              disabled={!touchInteractionEnabled}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={() => {
+                if (touchInteractionEnabled) handleInteract();
+              }}
+              className={`flex min-h-14 min-w-[118px] touch-none items-center justify-center gap-2 rounded-2xl border px-4 py-2 text-xs font-extrabold shadow-2xl transition active:scale-95 ${
+                touchInteractionEnabled
+                  ? driving || nearVehicle
+                    ? 'border-fuchsia-300/70 bg-fuchsia-500/25 text-white'
+                    : 'border-sky-300/60 bg-sky-500/20 text-white'
+                  : 'border-slate-600/50 bg-[#08101c]/60 text-slate-500'
+              }`}
+            >
+              {dialogue ? (
+                <Check className="h-4 w-4" />
+              ) : driving || nearVehicle ? (
+                <Car className="h-4 w-4" />
+              ) : nearbySpot ? (
+                <MapPin className="h-4 w-4" />
+              ) : (
+                <Hand className="h-4 w-4" />
+              )}
+              <span>{touchInteractionLabel}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {rotateBlocked && (
+        <div
+          data-testid="gta-fm-rotate-overlay"
+          className="absolute inset-0 z-50 flex flex-col items-center justify-center gap-3 bg-[#030610]/92 px-6 text-center backdrop-blur-md"
+        >
+          <div className="relative flex h-16 w-16 items-center justify-center rounded-2xl border border-sky-400/40 bg-sky-400/10 text-sky-200">
+            <Smartphone className="h-8 w-8 rotate-90 animate-pulse" />
+            <RotateCw className="absolute -right-2 -top-2 h-5 w-5 text-amber-300" />
+          </div>
+          <h2 className="font-display text-xl font-extrabold text-white">Handy quer halten</h2>
+          <p className="max-w-xs text-sm leading-relaxed text-slate-300">
+            Dreh dein Handy ins Querformat, um GTA FM mit Joystick und Touch-Buttons zu spielen.
+          </p>
+          <p className="font-mono text-[10px] font-bold uppercase tracking-[0.16em] text-sky-300/80">
+            Gerät erkannt: {device.isTablet ? 'Tablet' : 'Handy'}
+          </p>
+        </div>
+      )}
+
+      {compactHud && mobileMenuOpen && (
+        <div
+          data-testid="gta-fm-mobile-menu"
+          className="absolute inset-0 z-40 flex items-center justify-center bg-[#030610]/82 p-2.5 backdrop-blur-md sm:p-4"
+        >
+          <div
+            className="gta-mobile-menu-scroll flex max-h-full w-full max-w-lg touch-pan-y flex-col overflow-y-auto rounded-2xl border border-sky-400/30 bg-[#081221]/95 p-2.5 shadow-2xl"
+            style={{
+              paddingTop: 'max(0.6rem, env(safe-area-inset-top))',
+              paddingBottom: 'max(0.6rem, env(safe-area-inset-bottom))',
+            }}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <p className="font-mono text-[9px] font-black uppercase tracking-[0.18em] text-amber-300">
+                  GTA FM · {GTA_FM_VERSION} · Admin-Beta
+                </p>
+                <h2 className="font-display text-lg font-extrabold leading-tight text-white">
+                  Neon Bay · Menü
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                data-testid="gta-fm-mobile-menu-close"
+                aria-label="Menü schließen"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-sky-400/25 bg-[#0b1524] text-slate-200 hover:text-white"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="mt-2 grid gap-2.5 landscape:grid-cols-2">
+              <div className="rounded-xl border border-sky-400/15 bg-[#0a1324]/85 p-2">
+                <div className="flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-sky-200">
+                  <span className="flex items-center gap-1.5">
+                    <Compass className="h-3.5 w-3.5" /> Orte erkundet
+                  </span>
+                  <span className="font-mono text-white">
+                    {progress.visitedSpotIds.length}/{GTA_SPOTS.length}
+                  </span>
+                </div>
+                <ul className="mt-1.5 space-y-0.5">
+                  {GTA_SPOTS.map((spot) => {
+                    const visited = progress.visitedSpotIds.includes(spot.id);
+                    const near = nearbySpot?.id === spot.id;
+                    return (
+                      <li
+                        key={spot.id}
+                        className={`flex items-center justify-between gap-2 rounded-lg border px-2 py-0.5 text-[11px] font-semibold ${
+                          near
+                            ? 'border-sky-300/60 bg-[#142747] text-white'
+                            : 'border-sky-400/10 bg-[#0a1324]/70 text-slate-300'
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span
+                            className="h-2 w-2 shrink-0 rounded-full shadow-[0_0_8px_currentColor]"
+                            style={{
+                              backgroundColor: hexToCss(spot.accentHex),
+                              color: hexToCss(spot.accentHex),
+                            }}
+                          />
+                          <span className="truncate">{spot.name}</span>
+                        </span>
+                        {visited ? (
+                          <Check className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                        ) : (
+                          <MapPin className="h-3.5 w-3.5 shrink-0 text-slate-500" />
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+                {progress.activeMissionId === 'first-contact' && (
+                  <p className="mt-2 rounded-lg border border-amber-400/40 bg-amber-950/40 px-2 py-1.5 text-[10px] font-bold leading-snug text-amber-200">
+                    Story aktiv: Paket zur Hafen-Promenade bringen
+                  </p>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-sky-400/15 bg-[#0a1324]/85 p-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-sky-200">
+                    <Gauge className="h-3.5 w-3.5" /> Grafik
+                  </span>
+                  <span className="font-mono text-[9px] text-slate-400">Qualität</span>
+                </div>
+                <div className="mt-1.5 grid grid-cols-3 gap-1">
+                  {(
+                    [
+                      ['low', 'Low'],
+                      ['normal', 'Normal'],
+                      ['high', 'High'],
+                    ] as const
+                  ).map(([tier, label]) => (
+                    <button
+                      key={tier}
+                      type="button"
+                      data-testid={`gta-fm-quality-${tier}`}
+                      onClick={() => handleQualityChange(tier)}
+                      className={`${qualityButtonClass(qualityTier === tier)} min-h-9 text-xs`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="mt-2 h-px bg-sky-400/15" />
+
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-sky-200">
+                    Sound
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleToggleMute}
+                    data-testid="gta-fm-mute-btn"
+                    aria-pressed={muted}
+                    aria-label={muted ? 'Sound einschalten' : 'Sound stummschalten'}
+                    className={`inline-flex min-h-8 items-center gap-1.5 rounded-lg border px-2 py-1 text-[10px] font-extrabold ${
+                      muted
+                        ? 'border-rose-400/50 bg-rose-950/60 text-rose-200'
+                        : 'border-emerald-400/40 bg-emerald-950/40 text-emerald-200'
+                    }`}
+                  >
+                    {muted ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
+                    {muted ? 'Stumm' : 'An'}
+                  </button>
+                </div>
+                <div className="mt-2 flex items-center gap-2">
+                  <Volume2 className="h-3.5 w-3.5 shrink-0 text-slate-400" />
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={volume}
+                    onChange={(e) => handleVolumeChange(Number(e.target.value))}
+                    aria-label="GTA FM Lautstärke"
+                    data-testid="gta-fm-volume-slider"
+                    className="h-6 w-full accent-sky-400"
+                  />
+                  <span className="w-8 shrink-0 text-right font-mono text-[10px] text-slate-300">
+                    {Math.round(volume * 100)}%
+                  </span>
+                </div>
+
+                <div className="mt-2 flex items-center gap-2 rounded-xl border border-sky-400/15 bg-[#0b1524] px-2.5 py-1.5">
+                  <Radio className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-[11px] font-bold text-white">{activeStation.name}</p>
+                    <p className="truncate text-[10px] text-slate-400">
+                      {activeStation.frequency} MHz · {activeStation.tagline}
+                    </p>
+                  </div>
+                </div>
+
+                {typeof document !== 'undefined' &&
+                  typeof document.documentElement.requestFullscreen === 'function' && (
+                    <button
+                      type="button"
+                      onClick={handleToggleFullscreen}
+                      data-testid="gta-fm-fullscreen-btn"
+                      className="mt-2 inline-flex min-h-8 w-full items-center justify-center gap-2 rounded-xl border border-sky-400/30 bg-[#122033] px-3 py-1.5 text-xs font-extrabold text-slate-100 hover:bg-[#1a2c46]"
+                    >
+                      <Maximize2 className="h-4 w-4" />
+                      Vollbild
+                    </button>
+                  )}
+              </div>
+            </div>
+
+            <p className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] leading-snug text-slate-400">
+              <span className="font-mono font-bold text-white">Joystick</span> Bewegen/Lenken ·
+              <span className="font-mono font-bold text-white">Wischen</span> Kamera ·{' '}
+              <span className="font-mono font-bold text-white">Buttons</span> Sprint, Handbremse,
+              Aktion
+            </p>
+            <p className="mt-1 text-[10px] font-semibold text-sky-300/80">
+              {device.isMobile
+                ? `Gerät erkannt: ${device.isTablet ? 'Tablet' : 'Handy'}${
+                    device.isIOS ? ' (iOS)' : device.isAndroid ? ' (Android)' : ''
+                  } · Touch-Steuerung aktiv`
+                : 'Gerät erkannt: Desktop · Touch-Steuerung nach erster Berührung aktiv'}
+            </p>
+            {!audioUnlocked && (
+              <p className="mt-1 text-[10px] leading-snug text-amber-200/90">
+                Tippe für Stadt-Sound und Radio.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

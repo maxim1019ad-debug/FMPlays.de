@@ -16,6 +16,10 @@
     font-family: var(--font-sans);
   }
 
+  body {
+    overscroll-behavior: none;
+  }
+
   button,
   a,
   input,
@@ -39,6 +43,24 @@
 
 .text-balance {
   text-wrap: balance;
+}
+
+.gta-mobile-menu-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(56, 189, 248, 0.4) transparent;
+}
+
+.gta-mobile-menu-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+
+.gta-mobile-menu-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.gta-mobile-menu-scroll::-webkit-scrollbar-thumb {
+  border-radius: 9999px;
+  background: rgba(56, 189, 248, 0.4);
 }
 
 @keyframes snowfall-fall {
