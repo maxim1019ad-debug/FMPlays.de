@@ -185,7 +185,7 @@ test('GTA FM test vehicle spawns free, is solid on foot and drives on the street
   for (let i = 0; i < 90; i++) {
     driven = stepVehicle(driven, { throttle: 1 }, 1 / 60, GTA_TEST_CAR_CONFIG, GTA_PHYSICS_WORLD);
   }
-  assert.ok(driven.z < vehicle.z - 5, 'test vehicle should drive north along the street');
+  assert.ok(driven.x < vehicle.x - 5, 'test vehicle should drive west along the street');
   assert.equal(driven.collided, false);
 });
 

@@ -371,9 +371,9 @@ export function createStorefrontTexture(
       ctx.fillStyle = accent;
       ctx.fillRect(26, 26, w - 52, 8);
       ctx.fillStyle = '#bfe8ff';
-      ctx.font = '800 50px "Bricolage Grotesque", sans-serif';
+      ctx.font = '800 40px "Bricolage Grotesque", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('FM GARAGE', w / 2, h * 0.5);
+      ctx.fillText('BMR AUTOHANDEL', w / 2, h * 0.5);
       ctx.restore();
       // warning stripes
       for (let i = 0; i < 12; i++) {

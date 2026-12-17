@@ -19,9 +19,13 @@ export class GtaFmAudio {
   private disposed = false;
   private engineNodes: {
     osc: OscillatorNode;
+    osc2: OscillatorNode;
     sub: OscillatorNode;
     filter: BiquadFilterNode;
     gain: GainNode;
+    intakeSrc: AudioBufferSourceNode | null;
+    intakeFilter: BiquadFilterNode | null;
+    intakeGain: GainNode | null;
     tireSrc: AudioBufferSourceNode | null;
     tireFilter: BiquadFilterNode | null;
     tireGain: GainNode | null;
@@ -210,7 +214,7 @@ export class GtaFmAudio {
     this.ambienceStarted = false;
   }
 
-  /** Startet den Motor-Synth (Sägezahn + Sub-Oszillator durch Tiefpass). */
+  /** Startet den Motor-Synth: Reihensechszylinder-Grundton (2 Sägezähne + Sub), Ansaugrauschen und Tiefpass. */
   startEngine(): void {
     const ctx = this.ctx;
     const master = this.masterGain;
@@ -219,25 +223,52 @@ export class GtaFmAudio {
 
     const osc = ctx.createOscillator();
     osc.type = 'sawtooth';
-    osc.frequency.value = 52;
+    osc.frequency.value = 42;
+    const osc2 = ctx.createOscillator();
+    osc2.type = 'sawtooth';
+    osc2.frequency.value = 84;
+    const osc2Gain = ctx.createGain();
+    osc2Gain.gain.value = 0.24;
     const sub = ctx.createOscillator();
     sub.type = 'square';
-    sub.frequency.value = 26;
+    sub.frequency.value = 21;
     const subGain = ctx.createGain();
-    subGain.gain.value = 0.5;
+    subGain.gain.value = 0.42;
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
     filter.frequency.value = 420;
-    filter.Q.value = 1.4;
+    filter.Q.value = 1.1;
     const gain = ctx.createGain();
     gain.gain.value = 0.0001;
     osc.connect(filter);
+    osc2.connect(osc2Gain);
+    osc2Gain.connect(filter);
     sub.connect(subGain);
     subGain.connect(filter);
     filter.connect(gain);
     gain.connect(master);
     osc.start();
+    osc2.start();
     sub.start();
+
+    let intakeSrc: AudioBufferSourceNode | null = null;
+    let intakeFilter: BiquadFilterNode | null = null;
+    let intakeGain: GainNode | null = null;
+    if (this.noiseBuffer) {
+      intakeSrc = ctx.createBufferSource();
+      intakeSrc.buffer = this.noiseBuffer;
+      intakeSrc.loop = true;
+      intakeFilter = ctx.createBiquadFilter();
+      intakeFilter.type = 'bandpass';
+      intakeFilter.frequency.value = 520;
+      intakeFilter.Q.value = 0.7;
+      intakeGain = ctx.createGain();
+      intakeGain.gain.value = 0.0001;
+      intakeSrc.connect(intakeFilter);
+      intakeFilter.connect(intakeGain);
+      intakeGain.connect(master);
+      intakeSrc.start();
+    }
 
     let tireSrc: AudioBufferSourceNode | null = null;
     let tireFilter: BiquadFilterNode | null = null;
@@ -258,7 +289,19 @@ export class GtaFmAudio {
       tireSrc.start();
     }
 
-    this.engineNodes = { osc, sub, filter, gain, tireSrc, tireFilter, tireGain };
+    this.engineNodes = {
+      osc,
+      osc2,
+      sub,
+      filter,
+      gain,
+      intakeSrc,
+      intakeFilter,
+      intakeGain,
+      tireSrc,
+      tireFilter,
+      tireGain,
+    };
   }
 
   stopEngine(): void {
@@ -271,20 +314,27 @@ export class GtaFmAudio {
       if (ctx) {
         nodes.gain.gain.cancelScheduledValues(now);
         nodes.gain.gain.setTargetAtTime(0.0001, now, 0.04);
+        nodes.intakeGain?.gain.setTargetAtTime(0.0001, now, 0.04);
         nodes.tireGain?.gain.setTargetAtTime(0.0001, now, 0.04);
       }
       const stopAt = now + 0.35;
       nodes.osc.stop(stopAt);
+      nodes.osc2.stop(stopAt);
       nodes.sub.stop(stopAt);
+      nodes.intakeSrc?.stop(stopAt);
       nodes.tireSrc?.stop(stopAt);
     } catch {
       // schon gestoppt
     }
     window.setTimeout(() => {
       nodes.osc.disconnect();
+      nodes.osc2.disconnect();
       nodes.sub.disconnect();
       nodes.filter.disconnect();
       nodes.gain.disconnect();
+      nodes.intakeSrc?.disconnect();
+      nodes.intakeFilter?.disconnect();
+      nodes.intakeGain?.disconnect();
       nodes.tireSrc?.disconnect();
       nodes.tireFilter?.disconnect();
       nodes.tireGain?.disconnect();
@@ -292,8 +342,8 @@ export class GtaFmAudio {
   }
 
   /**
-   * Aktualisiert Motor-Drehzahl, Last, Reifen und Driftgeräusch pro Frame.
-   * Die Gänge werden aus der Geschwindigkeit simuliert (0–25, 25–55, 55–95, 95+ km/h).
+   * Motorsound des BMR 336i (Reihensechszylinder): 3 Zündungen pro Umdrehung,
+   * 5-Gang-Simulation mit Drehzahlabfall beim Schalten, Ansaugrauschen und Reifen.
    */
   updateEngine(params: {
     speedKmh: number;
@@ -309,20 +359,44 @@ export class GtaFmAudio {
     if (!nodes) return;
 
     const speed = Math.max(0, params.speedKmh);
-    const gearBase = [0, 25, 55, 95];
-    const gearSpan = [25, 30, 40, 60];
-    const gearIndex = speed < 25 ? 0 : speed < 55 ? 1 : speed < 95 ? 2 : 3;
-    const gearNorm = Math.max(0, Math.min(1, (speed - gearBase[gearIndex]) / gearSpan[gearIndex]));
     const throttle = Math.max(0, Math.min(1, params.throttle));
-    const load = Math.max(0.09, gearNorm * 0.78 + throttle * 0.18) + (throttle > 0.1 ? 0.05 : 0);
-    const rpmFreq = 42 + load * 190 + (params.gear === 'R' ? 10 : 0);
+    const gearBases = [0, 35, 70, 110, 150];
+    const gearSpans = [35, 35, 40, 40, 60];
+    let gearIndex = 0;
+    for (let i = 0; i < gearBases.length; i++) {
+      if (speed >= gearBases[i]) gearIndex = i;
+    }
+    const gearNorm = Math.max(0, Math.min(1, (speed - gearBases[gearIndex]) / gearSpans[gearIndex]));
+    const idleRpm = 850;
+    const redline = 6600;
+    const rpm =
+      params.gear === 'R'
+        ? 1400 + speed * 55
+        : idleRpm + gearNorm * (redline - idleRpm) + throttle * 260;
+    // Reihensechszylinder, Viertakt: 3 Zündungen pro Kurbelwellenumdrehung.
+    const firingHz = (rpm / 60) * 3;
     const now = ctx.currentTime;
-    const smooth = 0.05;
+    const smooth = 0.07;
 
-    nodes.osc.frequency.setTargetAtTime(rpmFreq, now, smooth);
-    nodes.sub.frequency.setTargetAtTime(rpmFreq * 0.5, now, smooth);
-    nodes.filter.frequency.setTargetAtTime(360 + load * 2100 + throttle * 500, now, smooth);
-    nodes.gain.gain.setTargetAtTime(Math.min(0.2, 0.045 + throttle * 0.07 + gearNorm * 0.04), now, 0.06);
+    nodes.osc.frequency.setTargetAtTime(firingHz, now, smooth);
+    nodes.osc2.frequency.setTargetAtTime(firingHz * 2.01, now, smooth);
+    nodes.sub.frequency.setTargetAtTime(firingHz * 0.5, now, smooth);
+    nodes.filter.frequency.setTargetAtTime(380 + rpm * 0.24 + throttle * 700, now, 0.08);
+    const load = Math.max(0, Math.min(1, gearNorm * 0.75 + throttle * 0.35));
+    nodes.gain.gain.setTargetAtTime(
+      Math.min(0.2, 0.045 + load * 0.085 + (throttle > 0.1 ? 0.02 : 0)),
+      now,
+      0.08,
+    );
+
+    if (nodes.intakeGain && nodes.intakeFilter) {
+      nodes.intakeFilter.frequency.setTargetAtTime(430 + rpm * 0.14, now, 0.1);
+      nodes.intakeGain.gain.setTargetAtTime(
+        Math.min(0.09, 0.008 + throttle * 0.055 + gearNorm * 0.02),
+        now,
+        0.08,
+      );
+    }
 
     if (nodes.tireGain && nodes.tireFilter && nodes.tireSrc) {
       const slip = Math.max(0, Math.min(1, params.slip));

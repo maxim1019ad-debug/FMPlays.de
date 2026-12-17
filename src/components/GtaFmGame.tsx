@@ -6,6 +6,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import {
   ArrowLeft,
   Car,
@@ -1083,6 +1084,28 @@ export function GtaFmGame({
       (scene as unknown as { environmentIntensity: number }).environmentIntensity =
         profile.environmentIntensity;
     }
+    // Realistische Nachtreﬂektionen: CC0-HDRI (Poly Haven „Shanghai Bund“) ersetzt die
+    // prozedurale Umgebung, sobald geladen. Bei Fehler bleibt die alte Umgebung aktiv.
+    void new RGBELoader()
+      .loadAsync('/assets/gta/hdri/shanghai_bund_1k.hdr')
+      .then((hdr) => {
+        if (disposed) {
+          hdr.dispose();
+          return;
+        }
+        hdr.mapping = THREE.EquirectangularReflectionMapping;
+        textures.push(hdr);
+        scene.environment = hdr;
+        if ('environmentIntensity' in scene) {
+          (scene as unknown as { environmentIntensity: number }).environmentIntensity = Math.max(
+            profile.environmentIntensity,
+            profile.tier === 'low' ? 0.55 : profile.tier === 'normal' ? 0.78 : 0.95,
+          );
+        }
+      })
+      .catch(() => {
+        // prozedurale Umgebung bleibt aktiv
+      });
 
     const camera = new THREE.PerspectiveCamera(
       58,
@@ -1549,7 +1572,7 @@ export function GtaFmGame({
     // ---------------- Buildings ----------------
     const storefrontTextures = new Map<string, THREE.Texture>();
     const signLookup: Record<string, { variant: 'garage' | 'diner' | 'hq' | 'radio'; title: string; sub: string }> = {
-      'fm-garage': { variant: 'garage', title: 'FM GARAGE', sub: 'Tuning & Fahrzeuge · Etappe 2' },
+      'fm-garage': { variant: 'garage', title: 'BMR AUTOHANDEL', sub: '336i GRATIS · Sechszylinder' },
       'liberty-diner': { variant: 'diner', title: 'LIBERTY DINER', sub: 'Open 24h · Kaffee & Burger' },
       'contact-hq': { variant: 'hq', title: 'KONTAKT HQ', sub: 'Missionen · Neon Bay' },
       'radio-tower-base': { variant: 'radio', title: 'RADIO FM', sub: '98.4 · 101.2 · 104.6' },
@@ -1917,7 +1940,7 @@ export function GtaFmGame({
     scene.add(testVehicle);
     const interactGlyph = device.isMobile ? 'Tippen' : 'E';
     const testVehicleLabelTex = track(
-      createLabelTexture('TESTFAHRZEUG', `${interactGlyph} · Physik-Basis`, GTA_TEST_VEHICLE_COLOR),
+      createLabelTexture('BMR 336i', `${interactGlyph} · Gratis-Auto`, GTA_TEST_VEHICLE_COLOR),
     );
     const testVehicleLabel = new THREE.Sprite(
       new THREE.SpriteMaterial({
@@ -3028,7 +3051,7 @@ export function GtaFmGame({
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-fuchsia-300">
-                      <Car className="h-3.5 w-3.5" /> Testfahrzeug · Physik-Basis
+                      <Car className="h-3.5 w-3.5" /> BMR 336i · Gratis-Auto
                     </p>
                     <p className="mt-0.5 text-[10px] leading-snug text-slate-400">
                       W/S Gas &amp; Bremse · A/D Lenken · Space Handbremse · E Aussteigen
@@ -3065,9 +3088,9 @@ export function GtaFmGame({
                 <span className="rounded-lg bg-fuchsia-400 px-2 py-0.5 font-mono text-[11px] font-black text-[#08101c]">
                   E
                 </span>
-                <span>Testfahrzeug besteigen</span>
+                <span>BMR 336i einsteigen</span>
                 <span className="text-slate-500">·</span>
-                <span className="text-fuchsia-300">Physik-Basis</span>
+                <span className="text-fuchsia-300">Reihensechszylinder</span>
               </button>
             )}
 

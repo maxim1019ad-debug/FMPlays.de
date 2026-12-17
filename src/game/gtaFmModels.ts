@@ -49,7 +49,8 @@ export const GTA_BUILDING_MODEL_FILES: Record<string, string> = {
 
 /** Ordnet parkende Autos (Prop-IDs) und das Spielerfahrzeug GLB-Modellen zu. */
 export const GTA_CAR_MODEL_FILES: Record<string, string> = {
-  'car-1': 'cars/quickstep.glb',
+  // Ausstellungsauto beim BMR-Autohändler:
+  'car-1': 'cars/bluehour.glb',
   'car-2': 'cars/windshift.glb',
   'car-3': 'cars/longnote.glb',
   'car-4': 'cars/skipjack.glb',
@@ -58,7 +59,8 @@ export const GTA_CAR_MODEL_FILES: Record<string, string> = {
   'car-7': 'cars/quickstep.glb',
   'car-8': 'cars/windshift.glb',
   'car-9': 'cars/longnote.glb',
-  player: 'cars/bluehour.glb',
+  // Gratis-Starterauto: BMR 336i (90er-Limousine, PBR-Texturen, ~19.900 Dreiecke)
+  player: 'cars/bmr-336i.glb',
 };
 
 export interface GtaCarWheelRef {
@@ -113,7 +115,7 @@ function applyBuildingLook(root: THREE.Object3D, shadows: boolean): void {
  */
 function applyCarLook(root: THREE.Object3D, shadows: boolean, paintHex?: number): THREE.MeshStandardMaterial | undefined {
   let tailMat: THREE.MeshStandardMaterial | undefined;
-  const recolored = new Map<THREE.Material, THREE.Material>();
+  const upgradedPaint = new Map<THREE.Material, THREE.Material>();
   root.traverse((obj) => {
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
@@ -122,16 +124,25 @@ function applyCarLook(root: THREE.Object3D, shadows: boolean, paintHex?: number)
     const sourceMaterials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
     const nextMaterials = sourceMaterials.map((source) => {
       if (!source) return source;
-      let material = source as THREE.MeshStandardMaterial;
+      const material = source as THREE.MeshStandardMaterial;
       const name = (material.name || '').toLowerCase();
-      if (paintHex !== undefined && name.includes('paint')) {
-        let copy = recolored.get(material);
-        if (!copy) {
-          copy = material.clone();
-          (copy as THREE.MeshStandardMaterial).color.setHex(paintHex);
-          recolored.set(material, copy);
+      if (material.map) {
+        material.map.anisotropy = Math.max(material.map.anisotropy, 8);
+      }
+      if (name.includes('paint')) {
+        let physical = upgradedPaint.get(material) as THREE.MeshPhysicalMaterial | undefined;
+        if (!physical) {
+          physical = new THREE.MeshPhysicalMaterial();
+          physical.copy(material);
+          if (paintHex !== undefined) physical.color.setHex(paintHex);
+          physical.clearcoat = 1;
+          physical.clearcoatRoughness = 0.06;
+          physical.roughness = Math.min(physical.roughness, 0.3);
+          physical.metalness = Math.max(physical.metalness, 0.4);
+          physical.envMapIntensity = 1.5;
+          upgradedPaint.set(material, physical);
         }
-        material = copy as THREE.MeshStandardMaterial;
+        return physical;
       }
       if (!material.emissive) return material;
       if (name.includes('headlight')) {
@@ -147,11 +158,7 @@ function applyCarLook(root: THREE.Object3D, shadows: boolean, paintHex?: number)
         material.emissive.setHex(0xffa726);
         material.emissiveIntensity = 0.7;
       }
-      if (name.includes('paint')) {
-        material.roughness = Math.min(material.roughness, 0.28);
-        material.metalness = Math.max(material.metalness, 0.45);
-        material.envMapIntensity = 1.5;
-      } else if (name.includes('glass')) {
+      if (name.includes('glass')) {
         material.roughness = Math.min(material.roughness, 0.08);
         material.envMapIntensity = 1.8;
       } else if (name.includes('chrome')) {
@@ -163,6 +170,9 @@ function applyCarLook(root: THREE.Object3D, shadows: boolean, paintHex?: number)
         material.envMapIntensity = 1.2;
       } else if (name.includes('tyre')) {
         material.roughness = Math.max(material.roughness, 0.9);
+      } else if (!name) {
+        // Einzel-Mesh-PBR-Modelle wie der BMR 336i: Texturen bleiben, Reflexionen steigen.
+        material.envMapIntensity = 1.35;
       }
       return material;
     });
@@ -279,11 +289,12 @@ export class GtaModelLibrary {
     return group;
   }
 
-  /** Erstellt ein Auto für Prop-ID oder `player`. */
+  /** Erstellt ein Auto für Prop-ID oder `player`. Der BMR 336i bekommt echte E36-Maße. */
   createCarFor(key: string, shadows: boolean, paintHex?: number): GtaCarModel | null {
     const file = GTA_CAR_MODEL_FILES[key];
     const source = file ? this.models.get(file) : undefined;
     if (!source) return null;
-    return createCarFromModel(source, shadows, 2.0, paintHex);
+    const targetWidth = key === 'player' ? 1.82 : 2.0;
+    return createCarFromModel(source, shadows, targetWidth, paintHex);
   }
 }

@@ -199,9 +199,10 @@ export const GTA_ROAD_X: readonly number[] = [-80, 0, 80];
 export const GTA_ROAD_Z: readonly number[] = [0, 80];
 export const GTA_ROAD_HALF_WIDTH = 4.2;
 
+/** Spieler startet direkt vor dem BMR-Autohändler (FM Garage). */
 export const GTA_SPAWN: { x: number; z: number; yaw: number } = {
-  x: 0,
-  z: 26,
+  x: -13,
+  z: 8.6,
   yaw: Math.PI,
 };
 
@@ -508,7 +509,7 @@ export const GTA_BUILDINGS: GtaBuilding[] = [
 export const GTA_PROPS: GtaProp[] = [
   { id: 'car-1', kind: 'car', x: -2.4, z: 14, rotation: 0, colorHex: 0xf43f5e },
   { id: 'car-2', kind: 'car', x: 2.4, z: -16, rotation: Math.PI, colorHex: 0x38bdf8 },
-  { id: 'car-3', kind: 'car', x: -15, z: 2.4, rotation: Math.PI / 2, colorHex: 0xfacc15 },
+  { id: 'car-3', kind: 'car', x: -34, z: 2.4, rotation: Math.PI / 2, colorHex: 0xfacc15 },
   { id: 'car-4', kind: 'car', x: 2.5, z: 30, rotation: 0, colorHex: 0x8b5cf6 },
   { id: 'car-5', kind: 'car', x: -2.5, z: -30, rotation: Math.PI, colorHex: 0x22c55e },
   { id: 'car-6', kind: 'car', x: 2.4, z: 60, rotation: 0, colorHex: 0xdc2626 },
@@ -548,12 +549,12 @@ export const GTA_SPOTS: GtaSpot[] = [
   {
     id: 'garage',
     kind: 'garage',
-    name: 'FM Garage',
-    prompt: 'Garage untersuchen',
-    description: 'Werkstatt für zukünftige Fahrzeuge (Etappe 2).',
-    dialogueTitle: 'FM Garage',
+    name: 'BMR Autohändler',
+    prompt: 'Autohaus ansehen',
+    description: 'Autohandel am Broadway – hier steht dein gratis BMR 336i.',
+    dialogueTitle: 'BMR Autohandel',
     dialogueBody:
-      'Der Rolltor ist noch halb geschlossen. Der Mechaniker winkt: „Fahrzeuge und Tuning kommen in Etappe 2 von GTA FM – der Lift steht schon bereit.“',
+      'Der Händler drückt dir den Schlüssel in die Hand: „Der BMR 336i gehört dir – gratis zum Start von Neon Bay. Reihensechszylinder, Heckantrieb, 90er-Limousine. Stell ihn vorher gut ab.“',
     accentHex: 0x38bdf8,
     x: -16,
     z: 8.6,
@@ -911,9 +912,9 @@ export const GTA_PHYSICS_WORLD: PhysicsWorld = {
   groundHeightAt: getGtaGroundHeight,
 };
 
-/** Parkplatz des Testfahrzeugs (frei, direkt vor dem Spieler-Spawn). */
-export const GTA_TEST_VEHICLE_SPAWN = { x: 0, z: 20, yaw: Math.PI } as const;
-export const GTA_TEST_VEHICLE_COLOR = 0xff4d6d;
+/** Parkplatz des Gratis-Autos BMR 336i direkt vor dem Autohändler. */
+export const GTA_TEST_VEHICLE_SPAWN = { x: -16, z: 2.4, yaw: -Math.PI / 2 } as const;
+export const GTA_TEST_VEHICLE_COLOR = 0x2f7d5b;
 
 export function createInitialGtaTestVehicleState(): VehicleState {
   const spawn = GTA_TEST_VEHICLE_SPAWN;
