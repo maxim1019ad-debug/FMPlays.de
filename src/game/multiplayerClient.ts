@@ -1,12 +1,16 @@
 import type { GameModeId, MapId } from '../data/maps';
 import { getAuthToken } from '../portal/apiClient';
 import {
+  normalizeOpenRooms,
   normalizeRoomCode,
+  normalizeStoredRoomMembership,
   type ClientToServerMessage,
   type EmoteSymbol,
+  type OpenRoomSummary,
   type PodiumEntry,
   type RemotePlayerState,
   type RoomSnapshot,
+  type StoredRoomMembership,
   type StreamerPrizeConfig,
 } from '../utils/multiplayerProtocol';
 
@@ -26,6 +30,8 @@ export interface MultiplayerListener {
   onKicked?: (message: string) => void;
   onError?: (message: string) => void;
   onConnectionChange?: (connected: boolean) => void;
+  /** Nach Reload automatisch wieder in die letzte Lobby eingetreten. */
+  onRestored?: (room: RoomSnapshot) => void;
 }
 
 interface RoomPollResponse {
@@ -62,6 +68,35 @@ class MultiplayerHttpError extends Error {
 const POLL_INTERVAL_MS = 750;
 const STATE_SEND_INTERVAL_MS = 140;
 const REQUEST_TIMEOUT_MS = 9000;
+const MEMBERSHIP_STORAGE_KEY = 'fmplays-mp-room-v1';
+
+function readStoredMembership(): StoredRoomMembership | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(MEMBERSHIP_STORAGE_KEY);
+    return raw ? normalizeStoredRoomMembership(JSON.parse(raw)) : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredMembership(membership: StoredRoomMembership): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(MEMBERSHIP_STORAGE_KEY, JSON.stringify(membership));
+  } catch {
+    // Speichern ist optional; die Lobby funktioniert auch ohne Auto-Rejoin.
+  }
+}
+
+function clearStoredMembership(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(MEMBERSHIP_STORAGE_KEY);
+  } catch {
+    // ignore
+  }
+}
 
 /**
  * HTTP/Neon multiplayer client (no WebSockets).
@@ -97,6 +132,8 @@ export class MultiplayerClient {
   private stateFlushTimer: number | null = null;
   private lastStateSentAt = 0;
   private modeLabel = 'Portal';
+  private restoredAttempted = false;
+  private lifecycleBound = false;
 
   constructor(listener: MultiplayerListener = {}) {
     this.listener = listener;
@@ -121,9 +158,102 @@ export class MultiplayerClient {
   connect(): void {
     if (typeof window === 'undefined' || this.disposed) return;
     this.connectRequested = true;
+    if (!this.lifecycleBound) {
+      window.addEventListener('online', this.handleOnline);
+      document.addEventListener('visibilitychange', this.handleVisibilityChange);
+      this.lifecycleBound = true;
+    }
     if (this.availabilityCheck) return;
     this.availabilityCheck = this.checkAvailability().finally(() => {
       this.availabilityCheck = null;
+    });
+  }
+
+  private handleOnline = (): void => {
+    if (this.disposed || !this.connectRequested) return;
+    this.connect();
+    this.pollNow();
+  };
+
+  private handleVisibilityChange = (): void => {
+    if (this.disposed || !this.connectRequested) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      if (this.roomCode) this.pollNow();
+      else void this.tryRestoreMembership();
+    }
+  };
+
+  private pollNow(): void {
+    if (this.disposed || !this.roomCode) return;
+    this.pollFailures = 0;
+    this.stopPolling();
+    this.startPolling();
+  }
+
+  /** Stellt nach Reload/App-Neustart die letzte Lobby-Mitgliedschaft wieder her. */
+  private async tryRestoreMembership(): Promise<void> {
+    if (this.disposed || this.roomCode || this.restoredAttempted) return;
+    const stored = readStoredMembership();
+    if (!stored) {
+      this.restoredAttempted = true;
+      return;
+    }
+    this.lastJoinProfile = {
+      playerName: stored.playerName,
+      skinId: stored.skinId,
+      boardId: stored.boardId,
+    };
+    const previousSelfId = this.selfId;
+    this.selfId = stored.playerId;
+    try {
+      const res = await this.request<JoinRoomResponse>(
+        `/api/rooms/${encodeURIComponent(stored.roomCode)}/join`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            playerName: stored.playerName,
+            skinId: stored.skinId,
+            boardId: stored.boardId,
+            playerId: stored.playerId,
+          }),
+        },
+      );
+      if (this.disposed || this.roomCode) return;
+      this.restoredAttempted = true;
+      this.adoptRoom(res.playerId, res.room, res.cursor);
+      this.setConnected(true);
+      this.listener.onRestored?.(this.cloneRoom(res.room));
+    } catch (error) {
+      if (this.disposed) return;
+      this.selfId = previousSelfId;
+      if (
+        error instanceof MultiplayerHttpError &&
+        (error.status === 404 || error.status === 400 || error.status === 403 || error.status === 409)
+      ) {
+        clearStoredMembership();
+        this.restoredAttempted = true;
+        this.lastJoinProfile = null;
+        return;
+      }
+      if (error instanceof MultiplayerHttpError && error.status === 0) this.setConnected(false);
+      if (this.availabilityTimer === null) {
+        this.availabilityTimer = window.setTimeout(() => {
+          this.availabilityTimer = null;
+          if (!this.disposed && this.connectRequested) void this.tryRestoreMembership();
+        }, 4000);
+      }
+    }
+  }
+
+  private persistMembership(): void {
+    if (!this.roomCode || !this.selfId || !this.lastJoinProfile) return;
+    writeStoredMembership({
+      roomCode: this.roomCode,
+      playerId: this.selfId,
+      playerName: this.lastJoinProfile.playerName,
+      skinId: this.lastJoinProfile.skinId,
+      boardId: this.lastJoinProfile.boardId,
+      savedAt: Date.now(),
     });
   }
 
@@ -145,6 +275,8 @@ export class MultiplayerClient {
       this.setConnected(true);
       if (this.connectRequested && this.roomCode && !this.pollTimer) {
         this.startPolling();
+      } else if (this.connectRequested && !this.roomCode) {
+        void this.tryRestoreMembership();
       }
     } catch {
       if (this.disposed) return;
@@ -169,7 +301,12 @@ export class MultiplayerClient {
     try {
       let res: Response;
       try {
-        res = await fetch(path, { ...init, headers, signal: controller.signal });
+        res = await fetch(path, {
+          credentials: 'same-origin',
+          ...init,
+          headers,
+          signal: controller.signal,
+        });
       } catch {
         throw new MultiplayerHttpError(0, 'NETWORK_ERROR', 'Server nicht erreichbar. Bitte Verbindung prüfen.');
       }
@@ -307,6 +444,7 @@ export class MultiplayerClient {
     this.pollFailures = 0;
     this.rejoinInFlight = false;
     this.lastSnapshotKey = this.snapshotKey(room);
+    this.persistMembership();
     if (isNewPlayer) this.listener.onWelcome?.(playerId);
     this.listener.onRoomState?.(this.cloneRoom(room));
     this.startPolling();
@@ -513,7 +651,16 @@ export class MultiplayerClient {
     this.lastSnapshotKey = '';
     this.pendingStatePayload = null;
     this.stateForcePending = false;
+    clearStoredMembership();
     this.listener.onRoomState?.(null);
+  }
+
+  /** Offene Lobbys für die Lobby-Liste / „Schnell beitreten“ laden. */
+  async fetchOpenRooms(): Promise<OpenRoomSummary[]> {
+    const res = await this.request<{ rooms?: unknown[] }>('/api/rooms', { method: 'GET' });
+    if (this.disposed) return [];
+    this.setConnected(true);
+    return normalizeOpenRooms(res.rooms);
   }
 
   updateConfig(mapId: MapId, modeId: GameModeId, prize?: StreamerPrizeConfig | null): void {
@@ -639,6 +786,11 @@ export class MultiplayerClient {
   dispose(): void {
     this.disposed = true;
     this.connectRequested = false;
+    if (this.lifecycleBound && typeof window !== 'undefined') {
+      window.removeEventListener('online', this.handleOnline);
+      document.removeEventListener('visibilitychange', this.handleVisibilityChange);
+      this.lifecycleBound = false;
+    }
     this.stopPolling();
     if (this.availabilityTimer !== null) {
       window.clearTimeout(this.availabilityTimer);

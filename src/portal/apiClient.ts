@@ -102,7 +102,8 @@ export interface AdminOverviewResponse {
   }>;
 }
 
-// Keep auth token strictly in JS memory (never localStorage) for security
+// Das Token bleibt im JS-Speicher; die dauerhafte Geräte-Sitzung läuft über ein
+// HttpOnly-Cookie und wird beim App-Start über /api/auth/me wiederhergestellt.
 let inMemoryToken: string | null = null;
 const allowOfflineMode = !import.meta.env.PROD;
 const LOCAL_ACCOUNTS_KEY = 'fmplays-local-accounts-v1';
@@ -307,7 +308,7 @@ async function apiFetch<T>(url: string, init: RequestInit = {}): Promise<T> {
   }
   let res: Response;
   try {
-    res = await fetch(url, { ...init, headers });
+    res = await fetch(url, { credentials: 'same-origin', ...init, headers });
   } catch (error) {
     if (error instanceof TypeError) throw new ApiUnavailableError('API ist nicht erreichbar.');
     throw error;

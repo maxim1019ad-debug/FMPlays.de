@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Check,
   Copy,
@@ -7,11 +7,13 @@ import {
   LogOut,
   Play,
   Radio,
+  RefreshCw,
   Snowflake,
   Users,
   Wifi,
   WifiOff,
   X,
+  Zap,
 } from 'lucide-react';
 import { HOVERBOARDS_CATALOG } from '../data/catalog';
 import {
@@ -26,6 +28,8 @@ import type { ServerAccountProfile } from '../portal/apiClient';
 import {
   normalizeRoomCode,
   sanitizePlayerName,
+  selectBestOpenRoom,
+  type OpenRoomSummary,
   type RoomSnapshot,
   type StreamerPrizeConfig,
   type StreamerPrizeType,
@@ -45,6 +49,7 @@ interface MultiplayerModalProps {
   authUser: ServerAccountProfile | null;
   initialRoomCode?: string;
   onChangePlayerName: (name: string) => void;
+  onListOpenRooms: () => Promise<OpenRoomSummary[]>;
   onCreateRoom: (isStreamerLobby: boolean, prize: StreamerPrizeConfig | null) => void;
   onJoinRoom: (code: string) => void;
   onUpdateRoomConfig: (
@@ -94,6 +99,7 @@ export function MultiplayerModal({
   authUser,
   initialRoomCode = '',
   onChangePlayerName,
+  onListOpenRooms,
   onCreateRoom,
   onJoinRoom,
   onUpdateRoomConfig,
@@ -106,8 +112,37 @@ export function MultiplayerModal({
   const [prizeType, setPrizeType] = useState<StreamerPrizeType>('coins');
   const [prizeAmount, setPrizeAmount] = useState<number>(300);
   const [prizeBoardId, setPrizeBoardId] = useState<string>('sled-board');
+  const [openRooms, setOpenRooms] = useState<OpenRoomSummary[]>([]);
+  const [roomsLoading, setRoomsLoading] = useState(false);
+  const [roomsError, setRoomsError] = useState<string | null>(null);
+  const [roomsUpdatedAt, setRoomsUpdatedAt] = useState(0);
 
   const canAwardFmCoins = authUser?.role === 'streamer' || authUser?.role === 'admin';
+
+  const loadOpenRooms = useCallback(async () => {
+    setRoomsLoading(true);
+    try {
+      const list = await onListOpenRooms();
+      setOpenRooms(list);
+      setRoomsError(null);
+      setRoomsUpdatedAt(Date.now());
+    } catch (err) {
+      setRoomsError(
+        err instanceof Error ? err.message : 'Offene Lobbys konnten nicht geladen werden.',
+      );
+    } finally {
+      setRoomsLoading(false);
+    }
+  }, [onListOpenRooms]);
+
+  useEffect(() => {
+    if (!open || room) return;
+    void loadOpenRooms();
+    const timer = window.setInterval(() => void loadOpenRooms(), 5000);
+    return () => window.clearInterval(timer);
+  }, [open, room, loadOpenRooms]);
+
+  const bestOpenRoom = useMemo(() => selectBestOpenRoom(openRooms), [openRooms]);
 
   useEffect(() => {
     setCreateStreamerLobby(streamerMode);
@@ -220,6 +255,127 @@ export function MultiplayerModal({
                   placeholder="z.B. FrostRunner"
                   className="mt-1.5 h-10 w-full rounded-xl border border-sky-400/25 bg-[#08101c] px-3 text-sm font-semibold text-white placeholder:text-slate-500 focus:border-sky-300 focus:outline-none"
                 />
+              </div>
+
+              {/* Offene Lobbys + Schnellbeitritt */}
+              <div
+                data-testid="open-rooms-panel"
+                className="rounded-xl border border-sky-400/20 bg-[#08101c] p-4 space-y-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-sky-200">
+                      <Users className="h-4 w-4" /> Offene Lobbys
+                    </span>
+                    <p className="mt-0.5 text-[11px] text-slate-400">
+                      {roomsLoading && openRooms.length === 0
+                        ? 'Suche offene Lobbys...'
+                        : openRooms.length > 0
+                          ? `${openRooms.length} Lobby${openRooms.length === 1 ? '' : 's'} online${
+                              roomsUpdatedAt
+                                ? ` · Stand ${new Date(roomsUpdatedAt).toLocaleTimeString('de-DE', {
+                                    hour: '2-digit',
+                                    minute: '2-digit',
+                                    second: '2-digit',
+                                  })}`
+                                : ''
+                            }`
+                          : 'Noch keine offene Lobby – erstelle unten eine neue.'}
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void loadOpenRooms()}
+                      disabled={roomsLoading}
+                      aria-label="Offene Lobbys aktualisieren"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-sky-400/25 bg-[#0d1726] px-2.5 text-[11px] font-bold text-slate-200 hover:bg-[#122033] disabled:opacity-50"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${roomsLoading ? 'animate-spin' : ''}`} />
+                      Aktualisieren
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (bestOpenRoom) onJoinRoom(bestOpenRoom.code);
+                      }}
+                      disabled={!bestOpenRoom}
+                      data-testid="quick-join-btn"
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-sky-400 px-3 text-[11px] font-extrabold text-[#08101c] hover:bg-sky-300 disabled:cursor-not-allowed disabled:bg-slate-700 disabled:text-slate-400"
+                    >
+                      <Zap className="h-3.5 w-3.5" />
+                      Schnell beitreten
+                    </button>
+                  </div>
+                </div>
+
+                {roomsError && (
+                  <p className="rounded-lg border border-amber-400/25 bg-amber-950/30 px-2.5 py-1.5 text-[11px] text-amber-200">
+                    {roomsError}
+                  </p>
+                )}
+
+                {openRooms.length > 0 && (
+                  <ul
+                    data-testid="open-rooms-list"
+                    className="max-h-44 space-y-1.5 overflow-y-auto pr-0.5"
+                  >
+                    {openRooms.map((openRoom) => {
+                      const map = getMapById(openRoom.mapId);
+                      const mode = getModeById(openRoom.modeId);
+                      const joinable =
+                        openRoom.status === 'waiting' && openRoom.totalCount < 200;
+                      return (
+                        <li
+                          key={openRoom.code}
+                          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-sky-400/15 bg-[#0d1726] px-3 py-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="font-mono text-sm font-black tracking-widest text-white">
+                                {openRoom.code}
+                              </span>
+                              {openRoom.isStreamerLobby && (
+                                <span className="rounded bg-fuchsia-500/25 px-1.5 py-0.5 text-[9px] font-bold text-fuchsia-200">
+                                  STREAMER
+                                </span>
+                              )}
+                              {openRoom.status === 'running' && (
+                                <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-200">
+                                  LÄUFT
+                                </span>
+                              )}
+                              {openRoom.status === 'finished' && (
+                                <span className="rounded bg-slate-500/25 px-1.5 py-0.5 text-[9px] font-bold text-slate-300">
+                                  BEENDET
+                                </span>
+                              )}
+                            </div>
+                            <p className="mt-0.5 truncate text-[11px] text-slate-400">
+                              {map.name} · {mode.name} · {openRoom.totalCount} Runner
+                              {openRoom.prizeLabel ? ` · Preis: ${openRoom.prizeLabel}` : ''}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => onJoinRoom(openRoom.code)}
+                            disabled={!joinable}
+                            data-testid={`open-room-join-${openRoom.code}`}
+                            className="rounded-lg border border-sky-400/35 bg-[#122033] px-3 py-1.5 text-[11px] font-bold text-white hover:bg-[#192d47] disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            {joinable
+                              ? 'Beitreten'
+                              : openRoom.status === 'running'
+                                ? 'Läuft'
+                                : openRoom.status === 'finished'
+                                  ? 'Beendet'
+                                  : 'Voll'}
+                          </button>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                )}
               </div>
 
               {/* Streamer & Event Host Options */}

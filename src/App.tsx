@@ -219,8 +219,26 @@ export default function App() {
   useEffect(() => startGlobalErrorMonitor(), []);
 
   useEffect(() => {
-    const account = getOfflineSessionAccount();
-    if (account) syncAccountFromServer(account);
+    let active = true;
+    const offlineAccount = getOfflineSessionAccount();
+    if (offlineAccount) {
+      syncAccountFromServer(offlineAccount);
+      return () => {
+        active = false;
+      };
+    }
+    // Geräte-Sitzung wiederherstellen: Wenn das HttpOnly-Cookie gültig ist,
+    // bleibt man nach Reload oder erneutem Öffnen automatisch angemeldet.
+    void fetchCurrentAccount()
+      .then((res) => {
+        if (active) syncAccountFromServer(res.account);
+      })
+      .catch(() => {
+        // Keine gültige Sitzung auf diesem Gerät – normal als Gast weiter.
+      });
+    return () => {
+      active = false;
+    };
   }, [syncAccountFromServer]);
 
   useEffect(() => {
@@ -270,6 +288,18 @@ export default function App() {
         setMpRoom(null);
         setMpError(message);
         setScreen('lobby');
+      },
+      onRestored: (room) => {
+        setMpRoom({ ...room, players: [...room.players] });
+        setMpError(null);
+        setMultiplayerOpen(false);
+        if (room.status === 'running') {
+          setPodiumPayload(null);
+          setScreen('playing');
+          setRoomStartTick((prev) => prev + 1);
+        } else {
+          setScreen('lobby');
+        }
       },
       onError: (msg) => {
         setMpError(msg);
@@ -651,6 +681,8 @@ export default function App() {
     );
   };
 
+  const handleListOpenRooms = useCallback(() => mpClient.fetchOpenRooms(), [mpClient]);
+
   const handleUpdateRoomConfig = (
     mapId: MapId,
     modeId: GameModeId,
@@ -972,6 +1004,7 @@ export default function App() {
         authUser={authUser}
         initialRoomCode={inviteRoomCode}
         onChangePlayerName={handleChangePlayerName}
+        onListOpenRooms={handleListOpenRooms}
         onCreateRoom={handleCreateRoom}
         onJoinRoom={handleJoinRoom}
         onUpdateRoomConfig={handleUpdateRoomConfig}

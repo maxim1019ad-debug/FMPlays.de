@@ -67,7 +67,7 @@ export type VercelApiRequest = IncomingMessage & { body?: unknown };
 export type JsonBody = Record<string, unknown>;
 
 const SESSION_COOKIE_NAME = 'fmplays_token';
-const SESSION_MAX_AGE_SEC = 7 * 24 * 60 * 60;
+const SESSION_MAX_AGE_SEC = 30 * 24 * 60 * 60;
 const adminCommandTimes = new Map<string, number>();
 const aiRequestTimes = new Map<string, number>();
 
@@ -364,6 +364,8 @@ export async function handleCurrentAccount(
     requireMethod(req, 'GET');
     const store = await loadAccountStore();
     const account = await requireAccount(req, store);
+    const token = getAuthToken(req);
+    if (token) setSessionCookie(res, token);
     store.updatePresence(account.id, account.currentMode || 'Portal', account.currentRoomCode);
     await store.persistToDatabase();
     sendJson(res, 200, { account: store.toPublicView(account), hasAdmin: store.hasAnyAdmin() });
@@ -1361,6 +1363,9 @@ export async function handleRoomsRequest(
             modeId: room.modeId,
             status: room.status,
             isStreamerLobby: room.isStreamerLobby,
+            streamerName: room.streamerName ?? null,
+            prizeLabel: room.prize?.label ?? null,
+            aliveCount: room.aliveCount,
             totalCount: room.totalCount,
           })),
           websocketAvailable: false,

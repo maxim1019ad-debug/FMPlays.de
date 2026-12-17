@@ -113,14 +113,62 @@ export async function handleVercelRequest(req: Request, res: Response): Promise<
   application(req, res);
 }
 
+const SESSION_COOKIE_NAME = 'fmplays_token';
+const SESSION_MAX_AGE_SEC = 30 * 24 * 60 * 60;
+
+function parseCookieHeader(header: string | undefined): Record<string, string> {
+  const cookies: Record<string, string> = {};
+  if (!header) return cookies;
+  for (const part of header.split(';')) {
+    const index = part.indexOf('=');
+    if (index < 0) continue;
+    const key = part.slice(0, index).trim();
+    const value = part.slice(index + 1).trim();
+    if (!key) continue;
+    try {
+      cookies[key] = decodeURIComponent(value);
+    } catch {
+      cookies[key] = value;
+    }
+  }
+  return cookies;
+}
+
 function extractBearerToken(req: Request): string | null {
   const header = req.headers.authorization;
   if (!header || !header.startsWith('Bearer ')) return null;
   return header.slice(7).trim() || null;
 }
 
+function extractAuthToken(req: Request): string | null {
+  const bearer = extractBearerToken(req);
+  if (bearer) return bearer;
+  const cookies = parseCookieHeader(req.headers.cookie);
+  for (const name of [SESSION_COOKIE_NAME, 'fmplays_session', 'token']) {
+    const value = cookies[name]?.trim();
+    if (value) return value;
+  }
+  return null;
+}
+
+function setSessionCookie(res: Response, token: string): void {
+  const secure = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_MAX_AGE_SEC}${secure ? '; Secure' : ''}`,
+  );
+}
+
+function clearSessionCookie(res: Response): void {
+  const secure = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+  res.setHeader(
+    'Set-Cookie',
+    `${SESSION_COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secure ? '; Secure' : ''}`,
+  );
+}
+
 function requireAuth(req: Request, res: Response): ServerAccountRecord | null {
-  const token = extractBearerToken(req);
+  const token = extractAuthToken(req);
   const acc = store.getAccountByToken(token);
   if (!acc) {
     res.status(401).json({ error: 'Nicht angemeldet oder Sitzung abgelaufen.' });
@@ -468,6 +516,7 @@ async function main(): Promise<void> {
       res.status(400).json({ error: result.error });
       return;
     }
+    setSessionCookie(res, result.token);
     res.json({ token: result.token, account: result.account, hasAdmin: store.hasAnyAdmin() });
   });
 
@@ -478,18 +527,22 @@ async function main(): Promise<void> {
       res.status(401).json({ error: result.error });
       return;
     }
+    setSessionCookie(res, result.token);
     res.json({ token: result.token, account: result.account, hasAdmin: store.hasAnyAdmin() });
   });
 
   app.post('/api/auth/logout', (req, res) => {
-    const token = extractBearerToken(req);
+    const token = extractAuthToken(req);
     if (token) store.revokeSession(token);
+    clearSessionCookie(res);
     res.json({ ok: true });
   });
 
   app.get('/api/auth/me', (req, res) => {
     const acc = requireAuth(req, res);
     if (!acc) return;
+    const token = extractAuthToken(req);
+    if (token) setSessionCookie(res, token);
     store.updatePresence(acc.id, acc.currentMode || 'Portal', acc.currentRoomCode);
     res.json({ account: store.toPublicView(acc), hasAdmin: store.hasAnyAdmin() });
   });

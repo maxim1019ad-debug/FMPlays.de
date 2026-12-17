@@ -194,7 +194,7 @@ const DATA_DIR = process.env.FMPLAYS_DATA_DIR
   : path.resolve(process.cwd(), '.data');
 const isProduction = Boolean(process.env.VERCEL) || process.env.NODE_ENV === 'production';
 const STORE_PATH = path.join(DATA_DIR, 'fmplays-v12.json');
-const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const ONLINE_WINDOW_MS = 90_000;
 
 export class ServerAccountStore {
@@ -588,12 +588,15 @@ export class ServerAccountStore {
     if (!token) return null;
     const sess = this.sessions.get(token);
     if (!sess) return null;
-    if (sess.expiresAt < Date.now()) {
+    const now = Date.now();
+    if (sess.expiresAt < now) {
       this.sessions.delete(token);
       return null;
     }
     const acc = this.accounts.get(sess.accountId);
     if (!acc || acc.banned) return null;
+    // Gleitende Sitzung: wer das Gerät nutzt, bleibt angemeldet.
+    sess.expiresAt = now + SESSION_TTL_MS;
     return acc;
   }
 

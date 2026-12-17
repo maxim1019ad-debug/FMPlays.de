@@ -1,4 +1,4 @@
-import type { GameModeId, MapId } from '../data/maps.ts';
+import { normalizeMapId, normalizeModeId, type GameModeId, type MapId } from '../data/maps.ts';
 
 export type EmoteSymbol = '🎅' | '❄️' | '🔥';
 
@@ -274,4 +274,88 @@ export function normalizeRoomCode(raw: string): string {
 export function sanitizePlayerName(raw: string): string {
   const cleaned = raw.trim().replace(/\s+/g, ' ').slice(0, 18);
   return cleaned || 'Runner';
+}
+
+export interface OpenRoomSummary {
+  code: string;
+  mapId: MapId;
+  modeId: GameModeId;
+  status: RoomStatus;
+  isStreamerLobby: boolean;
+  streamerName?: string | null;
+  prizeLabel?: string | null;
+  aliveCount?: number;
+  totalCount: number;
+}
+
+/** Bereinigt die Antwort von GET /api/rooms für die Lobby-Liste. */
+export function normalizeOpenRooms(raw: unknown): OpenRoomSummary[] {
+  if (!Array.isArray(raw)) return [];
+  const result: OpenRoomSummary[] = [];
+  const seen = new Set<string>();
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const r = entry as Record<string, unknown>;
+    const code = normalizeRoomCode(typeof r.code === 'string' ? r.code : '');
+    if (code.length < 4 || seen.has(code)) continue;
+    const totalCount = Number.isFinite(Number(r.totalCount))
+      ? Math.max(0, Math.floor(Number(r.totalCount)))
+      : 0;
+    const aliveCount = Number.isFinite(Number(r.aliveCount))
+      ? Math.max(0, Math.floor(Number(r.aliveCount)))
+      : totalCount;
+    seen.add(code);
+    result.push({
+      code,
+      mapId: normalizeMapId(typeof r.mapId === 'string' ? r.mapId : undefined),
+      modeId: normalizeModeId(typeof r.modeId === 'string' ? r.modeId : undefined),
+      status: r.status === 'running' || r.status === 'finished' ? r.status : 'waiting',
+      isStreamerLobby: Boolean(r.isStreamerLobby),
+      streamerName: typeof r.streamerName === 'string' ? r.streamerName : null,
+      prizeLabel: typeof r.prizeLabel === 'string' ? r.prizeLabel : null,
+      aliveCount,
+      totalCount,
+    });
+  }
+  return result;
+}
+
+/** Wählt für „Schnell beitreten“ die beste offene, wartende Lobby. */
+export function selectBestOpenRoom(rooms: readonly OpenRoomSummary[]): OpenRoomSummary | null {
+  const joinable = rooms.filter((room) => room.status === 'waiting' && room.totalCount < 200);
+  if (joinable.length === 0) return null;
+  return [...joinable].sort((a, b) => {
+    if (b.totalCount !== a.totalCount) return b.totalCount - a.totalCount;
+    if (a.isStreamerLobby !== b.isStreamerLobby) return a.isStreamerLobby ? 1 : -1;
+    return a.code.localeCompare(b.code);
+  })[0];
+}
+
+export interface StoredRoomMembership {
+  roomCode: string;
+  playerId: string;
+  playerName: string;
+  skinId: string;
+  boardId: string;
+  savedAt: number;
+}
+
+/** Prüft eine lokal gespeicherte Lobby-Mitgliedschaft (für Auto-Rejoin nach Reload). */
+export function normalizeStoredRoomMembership(raw: unknown): StoredRoomMembership | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const data = raw as Record<string, unknown>;
+  const roomCode = normalizeRoomCode(typeof data.roomCode === 'string' ? data.roomCode : '');
+  const playerId = typeof data.playerId === 'string' ? data.playerId.trim().slice(0, 80) : '';
+  if (roomCode.length < 4 || !playerId) return null;
+  return {
+    roomCode,
+    playerId,
+    playerName: sanitizePlayerName(typeof data.playerName === 'string' ? data.playerName : ''),
+    skinId: typeof data.skinId === 'string' && data.skinId.trim() ? data.skinId.trim().slice(0, 48) : 'old-school',
+    boardId:
+      typeof data.boardId === 'string' && data.boardId.trim()
+        ? data.boardId.trim().slice(0, 48)
+        : 'standard-board',
+    savedAt: Number.isFinite(Number(data.savedAt)) ? Number(data.savedAt) : 0,
+  };
 }
