@@ -5,6 +5,7 @@ import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   ArrowLeft,
   Car,
@@ -32,6 +33,9 @@ import {
   GTA_PHYSICS_WORLD,
   GTA_PROPS,
   GTA_RADIO_STATIONS,
+  GTA_ROAD_HALF_WIDTH,
+  GTA_ROAD_X,
+  GTA_ROAD_Z,
   GTA_SPOTS,
   GTA_TEST_VEHICLE_COLOR,
   collidesAtGta,
@@ -39,6 +43,7 @@ import {
   createInitialGtaPlayerState,
   createInitialGtaTestVehicleState,
   getGtaGraphicsProfile,
+  getGtaGroundHeight,
   getGtaTestVehicleCollider,
   getNearestGtaSpot,
   interactWithGtaSpot,
@@ -52,6 +57,7 @@ import {
   type GtaSpot,
 } from '../data/gtaFm';
 import { GtaFmAudio } from '../game/gtaFmAudio';
+import { GtaModelLibrary } from '../game/gtaFmModels';
 import {
   computeJoystickVector,
   mapJoystickToDrive,
@@ -874,6 +880,7 @@ export function GtaFmGame({
     };
     drivingRef.current = false;
     setDriving(false);
+    audioRef.current?.stopEngine();
     const rig = cameraRigRef.current;
     rig.yaw = vehicle.yaw + Math.PI;
     rig.pitch = 0.32;
@@ -1040,6 +1047,7 @@ export function GtaFmGame({
     if (accessState !== 'granted') return;
     const container = mountRef.current;
     if (!container) return;
+    let disposed = false;
 
     const profile = getGtaGraphicsProfile(effectiveGraphicsQuality, lowSpecMode);
     const shadows = profile.shadows;
@@ -1201,20 +1209,27 @@ export function GtaFmGame({
 
     // ---------------- Ground, roads, sidewalks ----------------
     const concreteTex = track(createConcreteTexture());
-    concreteTex.repeat.set(16, 16);
+    concreteTex.repeat.set(34, 34);
     const groundMat = new THREE.MeshStandardMaterial({
       map: concreteTex,
       color: 0x8fa0c4,
       roughness: 0.92,
       metalness: 0.05,
     });
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(150, 150), groundMat);
+    const ground = new THREE.Mesh(new THREE.PlaneGeometry(340, 340), groundMat);
     ground.rotation.x = -Math.PI / 2;
+    ground.position.set(0, 0, 42);
     ground.receiveShadow = shadows;
     scene.add(ground);
 
+    const cityMinX = GTA_BLOCK_BOUNDS.minX;
+    const cityMaxX = GTA_BLOCK_BOUNDS.maxX;
+    const cityMinZ = GTA_BLOCK_BOUNDS.minZ;
+    const cityMaxZ = GTA_BLOCK_BOUNDS.maxZ;
+    const roadMidX = (cityMinX + cityMaxX) / 2;
+    const roadMidZ = (cityMinZ + cityMaxZ) / 2;
     const asphaltTex = track(createAsphaltTexture());
-    asphaltTex.repeat.set(11, 1.2);
+    asphaltTex.repeat.set(34, 1.2);
     const roadMat = new THREE.MeshStandardMaterial({
       map: asphaltTex,
       color: 0xb9c4dc,
@@ -1223,7 +1238,7 @@ export function GtaFmGame({
       envMapIntensity: 1.25,
     });
     const asphaltTexV = track(createAsphaltTexture());
-    asphaltTexV.repeat.set(1.2, 11);
+    asphaltTexV.repeat.set(1.2, 22);
     const roadMatV = new THREE.MeshStandardMaterial({
       map: asphaltTexV,
       color: 0xb9c4dc,
@@ -1231,16 +1246,26 @@ export function GtaFmGame({
       metalness: 0.45,
       envMapIntensity: 1.25,
     });
-    const roadH = new THREE.Mesh(new THREE.PlaneGeometry(80, 8.4), roadMat);
-    roadH.rotation.x = -Math.PI / 2;
-    roadH.position.set(0, 0.02, 0);
-    roadH.receiveShadow = shadows;
-    scene.add(roadH);
-    const roadV = new THREE.Mesh(new THREE.PlaneGeometry(8.4, 80), roadMatV);
-    roadV.rotation.x = -Math.PI / 2;
-    roadV.position.set(0, 0.021, 0);
-    roadV.receiveShadow = shadows;
-    scene.add(roadV);
+    for (const rz of GTA_ROAD_Z) {
+      const roadH = new THREE.Mesh(
+        new THREE.PlaneGeometry(cityMaxX - cityMinX, GTA_ROAD_HALF_WIDTH * 2),
+        roadMat,
+      );
+      roadH.rotation.x = -Math.PI / 2;
+      roadH.position.set(roadMidX, 0.02, rz);
+      roadH.receiveShadow = shadows;
+      scene.add(roadH);
+    }
+    for (const rx of GTA_ROAD_X) {
+      const roadV = new THREE.Mesh(
+        new THREE.PlaneGeometry(GTA_ROAD_HALF_WIDTH * 2, cityMaxZ - cityMinZ),
+        roadMatV,
+      );
+      roadV.rotation.x = -Math.PI / 2;
+      roadV.position.set(rx, 0.021, roadMidZ);
+      roadV.receiveShadow = shadows;
+      scene.add(roadV);
+    }
 
     // Sidewalks with curbs
     const sidewalkTex = track(createSidewalkTexture());
@@ -1265,59 +1290,101 @@ export function GtaFmGame({
       metalness: 0.15,
     });
     const sidewalkDepth = 5.6;
-    const sidewalkOffset = 4.2 + sidewalkDepth / 2;
-    addBox(scene, 80, 0.18, sidewalkDepth, sidewalkMat, 0, 0.09, sidewalkOffset, false, shadows);
-    addBox(scene, 80, 0.18, sidewalkDepth, sidewalkMat, 0, 0.09, -sidewalkOffset, false, shadows);
-    addBox(scene, sidewalkDepth, 0.18, 80 - sidewalkDepth * 2, sidewalkMatV, sidewalkOffset, 0.09, 0, false, shadows);
-    addBox(scene, sidewalkDepth, 0.18, 80 - sidewalkDepth * 2, sidewalkMatV, -sidewalkOffset, 0.09, 0, false, shadows);
-    // Curbs (road edge highlight)
-    const curbLongGeo = new THREE.BoxGeometry(80, 0.22, 0.24);
-    for (const z of [4.18, -4.18]) {
-      const curb = new THREE.Mesh(curbLongGeo, curbMat);
-      curb.position.set(0, 0.11, z);
-      curb.receiveShadow = shadows;
-      scene.add(curb);
+    const sidewalkOffset = GTA_ROAD_HALF_WIDTH + sidewalkDepth / 2;
+    // Teilt eine Straßenlänge an Kreuzungen, damit Gehwege nicht über Querstraßen laufen.
+    const splitByCrossings = (min: number, max: number, crossings: readonly number[]) => {
+      const cuts = crossings
+        .flatMap((c) => [c - GTA_ROAD_HALF_WIDTH, c + GTA_ROAD_HALF_WIDTH])
+        .filter((v) => v > min && v < max)
+        .sort((a, b) => a - b);
+      const edges = [min, ...cuts, max];
+      const segments: Array<[number, number]> = [];
+      for (let i = 0; i < edges.length - 1; i++) {
+        if (edges[i + 1] - edges[i] > 0.6) segments.push([edges[i], edges[i + 1]]);
+      }
+      return segments;
+    };
+    for (const rz of GTA_ROAD_Z) {
+      for (const [a, b] of splitByCrossings(cityMinX, cityMaxX, GTA_ROAD_X)) {
+        const mid = (a + b) / 2;
+        addBox(scene, b - a, 0.18, sidewalkDepth, sidewalkMat, mid, 0.09, rz + sidewalkOffset, false, shadows);
+        addBox(scene, b - a, 0.18, sidewalkDepth, sidewalkMat, mid, 0.09, rz - sidewalkOffset, false, shadows);
+        addBox(scene, b - a, 0.22, 0.24, curbMat, mid, 0.11, rz + GTA_ROAD_HALF_WIDTH - 0.02);
+        addBox(scene, b - a, 0.22, 0.24, curbMat, mid, 0.11, rz - GTA_ROAD_HALF_WIDTH + 0.02);
+      }
     }
-    const curbLongGeoV = new THREE.BoxGeometry(0.24, 0.22, 80);
-    for (const x of [4.18, -4.18]) {
-      const curb = new THREE.Mesh(curbLongGeoV, curbMat);
-      curb.position.set(x, 0.11, 0);
-      curb.receiveShadow = shadows;
-      scene.add(curb);
+    for (const rx of GTA_ROAD_X) {
+      for (const [a, b] of splitByCrossings(cityMinZ, cityMaxZ, GTA_ROAD_Z)) {
+        const mid = (a + b) / 2;
+        addBox(scene, sidewalkDepth, 0.18, b - a, sidewalkMatV, rx + sidewalkOffset, 0.09, mid, false, shadows);
+        addBox(scene, sidewalkDepth, 0.18, b - a, sidewalkMatV, rx - sidewalkOffset, 0.09, mid, false, shadows);
+        addBox(scene, 0.24, 0.22, b - a, curbMat, rx + GTA_ROAD_HALF_WIDTH - 0.02, 0.11, mid);
+        addBox(scene, 0.24, 0.22, b - a, curbMat, rx - GTA_ROAD_HALF_WIDTH + 0.02, 0.11, mid);
+      }
     }
 
     // Road markings
     const yellowMat = new THREE.MeshBasicMaterial({ color: 0xf2c14e, toneMapped: false });
     const whiteMat = new THREE.MeshBasicMaterial({ color: 0xe8eef8, toneMapped: false });
     const markY = 0.05;
-    for (let i = -38; i <= 38; i += 2.4) {
-      if (Math.abs(i) < 5.6) continue;
-      addBox(scene, 1.3, 0.02, 0.12, yellowMat, i, markY, 0.16);
-      addBox(scene, 1.3, 0.02, 0.12, yellowMat, i, markY, -0.16);
-      addBox(scene, 0.12, 0.02, 1.3, yellowMat, 0.16, markY, i);
-      addBox(scene, 0.12, 0.02, 1.3, yellowMat, -0.16, markY, i);
+    const yellowGeos: THREE.BufferGeometry[] = [];
+    const whiteGeos: THREE.BufferGeometry[] = [];
+    const pushMark = (list: THREE.BufferGeometry[], w: number, d: number, x: number, z: number) => {
+      const geo = new THREE.BoxGeometry(w, 0.02, d);
+      geo.translate(x, markY, z);
+      list.push(geo);
+    };
+    const nearAnyLine = (value: number, lines: readonly number[], margin: number) =>
+      lines.some((line) => Math.abs(value - line) < margin);
+    for (const rz of GTA_ROAD_Z) {
+      for (let x = cityMinX + 2; x <= cityMaxX - 2; x += 2.4) {
+        if (nearAnyLine(x, GTA_ROAD_X, 5.6)) continue;
+        pushMark(yellowGeos, 1.3, 0.12, x, rz + 0.16);
+        pushMark(yellowGeos, 1.3, 0.12, x, rz - 0.16);
+      }
+      for (let x = cityMinX + 2; x <= cityMaxX - 2; x += 3.6) {
+        if (nearAnyLine(x, GTA_ROAD_X, 6.5)) continue;
+        pushMark(whiteGeos, 1.5, 0.1, x, rz + 2.1);
+        pushMark(whiteGeos, 1.5, 0.1, x, rz - 2.1);
+      }
     }
-    // Outer lane dashes
-    for (let i = -38; i <= 38; i += 3.6) {
-      if (Math.abs(i) < 6.5) continue;
-      addBox(scene, 1.5, 0.02, 0.1, whiteMat, i, markY, 2.1);
-      addBox(scene, 1.5, 0.02, 0.1, whiteMat, i, markY, -2.1);
-      addBox(scene, 0.1, 0.02, 1.5, whiteMat, 2.1, markY, i);
-      addBox(scene, 0.1, 0.02, 1.5, whiteMat, -2.1, markY, i);
+    for (const rx of GTA_ROAD_X) {
+      for (let z = cityMinZ + 2; z <= cityMaxZ - 2; z += 2.4) {
+        if (nearAnyLine(z, GTA_ROAD_Z, 5.6)) continue;
+        pushMark(yellowGeos, 0.12, 1.3, rx + 0.16, z);
+        pushMark(yellowGeos, 0.12, 1.3, rx - 0.16, z);
+      }
+      for (let z = cityMinZ + 2; z <= cityMaxZ - 2; z += 3.6) {
+        if (nearAnyLine(z, GTA_ROAD_Z, 6.5)) continue;
+        pushMark(whiteGeos, 0.1, 1.5, rx + 2.1, z);
+        pushMark(whiteGeos, 0.1, 1.5, rx - 2.1, z);
+      }
     }
-    // Crosswalks on all four intersection approaches
-    for (let i = -3; i <= 3; i++) {
-      if (Math.abs(i) < 0.5) continue;
-      addBox(scene, 0.55, 0.02, 1.6, whiteMat, i * 1.08, markY, 5.05);
-      addBox(scene, 0.55, 0.02, 1.6, whiteMat, i * 1.08, markY, -5.05);
-      addBox(scene, 1.6, 0.02, 0.55, whiteMat, 5.05, markY, i * 1.08);
-      addBox(scene, 1.6, 0.02, 0.55, whiteMat, -5.05, markY, i * 1.08);
+    // Zebrastreifen + Haltelinien an jeder Kreuzung
+    for (const rx of GTA_ROAD_X) {
+      for (const rz of GTA_ROAD_Z) {
+        for (let i = -3; i <= 3; i++) {
+          if (Math.abs(i) < 0.5) continue;
+          pushMark(whiteGeos, 0.55, 1.6, rx + i * 1.08, rz + 5.05);
+          pushMark(whiteGeos, 0.55, 1.6, rx + i * 1.08, rz - 5.05);
+          pushMark(whiteGeos, 1.6, 0.55, rx + 5.05, rz + i * 1.08);
+          pushMark(whiteGeos, 1.6, 0.55, rx - 5.05, rz + i * 1.08);
+        }
+        pushMark(whiteGeos, 7.5, 0.22, rx, rz + 6.2);
+        pushMark(whiteGeos, 7.5, 0.22, rx, rz - 6.2);
+        pushMark(whiteGeos, 0.22, 7.5, rx + 6.2, rz);
+        pushMark(whiteGeos, 0.22, 7.5, rx - 6.2, rz);
+      }
     }
-    // Stop lines
-    addBox(scene, 7.5, 0.02, 0.22, whiteMat, 0, markY, 6.2);
-    addBox(scene, 7.5, 0.02, 0.22, whiteMat, 0, markY, -6.2);
-    addBox(scene, 0.22, 0.02, 7.5, whiteMat, 6.2, markY, 0);
-    addBox(scene, 0.22, 0.02, 7.5, whiteMat, -6.2, markY, 0);
+    const addMergedMarks = (geos: THREE.BufferGeometry[], mat: THREE.Material) => {
+      if (geos.length === 0) return;
+      const merged = mergeGeometries(geos, false);
+      for (const geo of geos) geo.dispose();
+      if (!merged) return;
+      scene.add(new THREE.Mesh(merged, mat));
+    };
+    addMergedMarks(yellowGeos, yellowMat);
+    addMergedMarks(whiteGeos, whiteMat);
     // Manhole covers
     const manholeMat = new THREE.MeshStandardMaterial({
       color: 0x1a2233,
@@ -1372,23 +1439,23 @@ export function GtaFmGame({
       emissiveIntensity: 0.35,
       envMapIntensity: 1.5,
     });
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(240, 60), waterMat);
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(340, 60), waterMat);
     water.rotation.x = -Math.PI / 2;
     water.position.set(0, 0.015, -70);
     scene.add(water);
 
     // Quay wall along the water edge
     const quayMat = new THREE.MeshStandardMaterial({ color: 0x252d42, roughness: 0.85 });
-    addBox(scene, 80, 1.2, 0.7, quayMat, 0, 0.4, -40.2);
+    addBox(scene, 320, 1.2, 0.7, quayMat, 0, 0.4, -40.2);
     // Railing along the quay
     const railMat = new THREE.MeshStandardMaterial({ color: 0x3a465e, roughness: 0.4, metalness: 0.8 });
-    for (let x = -36; x <= 36; x += 3) {
+    for (let x = -156; x <= 156; x += 4) {
       const post = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 1.05, 8), railMat);
       post.position.set(x, 1.0, -40.2);
       scene.add(post);
     }
-    addBox(scene, 74, 0.07, 0.07, railMat, 0, 1.5, -40.2);
-    addBox(scene, 74, 0.05, 0.05, railMat, 0, 1.05, -40.2);
+    addBox(scene, 312, 0.07, 0.07, railMat, 0, 1.5, -40.2);
+    addBox(scene, 312, 0.05, 0.05, railMat, 0, 1.05, -40.2);
 
     // Wooden pier extending into the bay
     const pierTex = track(createPierTexture());
@@ -1498,33 +1565,47 @@ export function GtaFmGame({
       return tex;
     };
 
+    const buildingVisuals = new Map<string, THREE.Mesh>();
     GTA_BUILDINGS.forEach((b, index) => {
-      const facades = createFacadeTextures({
-        baseHex: b.colorHex,
-        accentHex: b.accentHex,
-        seed: 17 + index * 97,
-        storefront: false,
-      });
-      track(facades.map);
-      track(facades.emissiveMap);
-      const repX = Math.max(1, Math.round(b.width / 7.5));
-      const repY = Math.max(1, Math.round(b.height / 5.5));
-      facades.map.repeat.set(repX, repY);
-      facades.emissiveMap.repeat.set(repX, repY);
-      const facadeMat = new THREE.MeshStandardMaterial({
-        map: facades.map,
-        emissiveMap: facades.emissiveMap,
-        emissive: new THREE.Color(0xffffff),
-        emissiveIntensity: profile.tier === 'low' ? 0.85 : 0.78,
-        roughness: 0.8,
-        metalness: 0.12,
-        envMapIntensity: 0.7,
-      });
+      // Erweiterte Distrikte bekommen echte GLB-Modelle; die Canvas-Fassade bleibt
+      // als Fallback nur für die Kernstadt (spart Texturen auf Handys).
+      let facadeMat: THREE.MeshStandardMaterial;
+      if (index < 8) {
+        const facades = createFacadeTextures({
+          baseHex: b.colorHex,
+          accentHex: b.accentHex,
+          seed: 17 + index * 97,
+          storefront: false,
+        });
+        track(facades.map);
+        track(facades.emissiveMap);
+        const repX = Math.max(1, Math.round(b.width / 7.5));
+        const repY = Math.max(1, Math.round(b.height / 5.5));
+        facades.map.repeat.set(repX, repY);
+        facades.emissiveMap.repeat.set(repX, repY);
+        facadeMat = new THREE.MeshStandardMaterial({
+          map: facades.map,
+          emissiveMap: facades.emissiveMap,
+          emissive: new THREE.Color(0xffffff),
+          emissiveIntensity: profile.tier === 'low' ? 0.85 : 0.78,
+          roughness: 0.8,
+          metalness: 0.12,
+          envMapIntensity: 0.7,
+        });
+      } else {
+        facadeMat = new THREE.MeshStandardMaterial({
+          color: b.colorHex,
+          roughness: 0.82,
+          metalness: 0.14,
+          envMapIntensity: 0.6,
+        });
+      }
       const box = new THREE.Mesh(new THREE.BoxGeometry(b.width, b.height, b.depth), facadeMat);
       box.position.set(b.x, b.height / 2 + 0.15, b.z);
       box.castShadow = shadows;
       box.receiveShadow = shadows;
       scene.add(box);
+      buildingVisuals.set(b.id, box);
 
       // Plinth + roof slab
       const plinthMat = new THREE.MeshStandardMaterial({ color: 0x0d1422, roughness: 0.8, metalness: 0.2 });
@@ -1653,6 +1734,7 @@ export function GtaFmGame({
       toneMapped: false,
     });
 
+    const carVisuals = new Map<string, THREE.Group>();
     for (const prop of GTA_PROPS) {
       if (prop.kind === 'lamp') {
         const lamp = buildLamp(
@@ -1688,6 +1770,7 @@ export function GtaFmGame({
         car.position.set(prop.x, 0.04, prop.z);
         car.rotation.y = prop.rotation ?? 0;
         scene.add(car);
+        carVisuals.set(prop.id, car);
       } else if (prop.kind === 'tower') {
         const towerMat = new THREE.MeshStandardMaterial({
           color: prop.colorHex ?? 0x22d3ee,
@@ -1797,7 +1880,7 @@ export function GtaFmGame({
         metalness: 0.1,
         fog: true,
       });
-      const count = profile.skylineDensity === 2 ? 34 : 18;
+      const count = profile.skylineDensity === 2 ? 56 : 28;
       let s = 4321;
       const rnd = () => {
         s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
@@ -1805,13 +1888,13 @@ export function GtaFmGame({
       };
       for (let i = 0; i < count; i++) {
         const angle = (i / count) * Math.PI * 2 + rnd() * 0.12;
-        const dist = 56 + rnd() * 30;
+        const dist = 148 + rnd() * 40;
         const px = Math.cos(angle) * dist;
         const pz = Math.sin(angle) * dist;
-        if (pz < -36 && Math.abs(px) < 34) continue; // keep the bay open
-        const w = 8 + rnd() * 8;
-        const d = 8 + rnd() * 8;
-        const h = 10 + rnd() * 30;
+        if (pz < -36 && Math.abs(px) < 56) continue; // keep the bay open
+        const w = 12 + rnd() * 14;
+        const d = 12 + rnd() * 14;
+        const h = 16 + rnd() * 46;
         const building = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), skyMatStd);
         building.position.set(px, h / 2, pz);
         scene.add(building);
@@ -1847,14 +1930,48 @@ export function GtaFmGame({
     testVehicleLabel.position.set(0, 2.65, 0);
     testVehicleLabel.scale.set(3.0, 0.84, 1);
     testVehicle.add(testVehicleLabel);
-    const testVehicleWheels = (testVehicle.userData.wheels ?? []) as Array<{
-      pivot: THREE.Group;
-      spin: THREE.Group;
+    let testVehicleWheels = (testVehicle.userData.wheels ?? []) as Array<{
+      pivot: THREE.Object3D;
+      spin: THREE.Object3D;
       front: boolean;
     }>;
-    const testVehicleTailMat = testVehicle.userData.tailMat as
-      | THREE.MeshStandardMaterial
-      | undefined;
+    let testVehicleTailMat: THREE.MeshStandardMaterial | null | undefined =
+      testVehicle.userData.tailMat as THREE.MeshStandardMaterial | undefined;
+
+    // ---------------- CC0-Modelle (Kenney GLB) nachladen und einsetzen ----------------
+    const modelLibrary = new GtaModelLibrary();
+    void modelLibrary.loadAll().then(() => {
+      if (disposed) return;
+
+      for (const b of GTA_BUILDINGS) {
+        const model = modelLibrary.createBuildingFor(b, shadows);
+        if (!model) continue;
+        const box = buildingVisuals.get(b.id);
+        if (box) box.visible = false;
+        scene.add(model);
+      }
+
+      for (const prop of GTA_PROPS) {
+        if (prop.kind !== 'car') continue;
+        const visual = carVisuals.get(prop.id);
+        if (!visual) continue;
+        const carModel = modelLibrary.createCarFor(prop.id, shadows, prop.colorHex);
+        if (!carModel) continue;
+        for (const child of [...visual.children]) visual.remove(child);
+        visual.add(carModel.group);
+      }
+
+      const playerCarModel = modelLibrary.createCarFor('player', shadows);
+      if (playerCarModel) {
+        for (const child of [...testVehicle.children]) {
+          if (child === testVehicleLabel) continue;
+          testVehicle.remove(child);
+        }
+        testVehicle.add(playerCarModel.group);
+        testVehicleWheels = playerCarModel.wheels;
+        testVehicleTailMat = playerCarModel.tailMat ?? null;
+      }
+    });
 
     // ---------------- Spot markers ----------------
     const spotMarkerMap = new Map<
@@ -2165,10 +2282,12 @@ export function GtaFmGame({
       mctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       mctx.clearRect(0, 0, size, size);
       const pad = 10;
-      const mapRange = 84;
+      const mapRange = 280;
+      const mapMinX = -140;
+      const mapMinZ = -98;
       const toMap = (x: number, z: number): [number, number] => [
-        pad + ((x + mapRange / 2) / mapRange) * (size - pad * 2),
-        pad + ((z + mapRange / 2) / mapRange) * (size - pad * 2),
+        pad + ((x - mapMinX) / mapRange) * (size - pad * 2),
+        pad + ((z - mapMinZ) / mapRange) * (size - pad * 2),
       ];
 
       // background
@@ -2185,14 +2304,18 @@ export function GtaFmGame({
       mctx.fillStyle = 'rgba(12,54,92,0.75)';
       mctx.fillRect(0, 0, size, waterY);
 
-      // roads
-      const [rx1, rz1] = toMap(-38, -4);
-      const [rx2, rz2] = toMap(38, 4);
+      // roads (Straßenraster der ganzen Stadt)
       mctx.fillStyle = 'rgba(70,86,120,0.85)';
-      mctx.fillRect(rx1, rz1, rx2 - rx1, rz2 - rz1);
-      const [vx1, vz1] = toMap(-4, -38);
-      const [vx2, vz2] = toMap(4, 38);
-      mctx.fillRect(vx1, vz1, vx2 - vx1, vz2 - vz1);
+      for (const rz of GTA_ROAD_Z) {
+        const [x1, z1] = toMap(GTA_BLOCK_BOUNDS.minX, rz - GTA_ROAD_HALF_WIDTH);
+        const [x2, z2] = toMap(GTA_BLOCK_BOUNDS.maxX, rz + GTA_ROAD_HALF_WIDTH);
+        mctx.fillRect(x1, z1, x2 - x1, Math.max(1.5, z2 - z1));
+      }
+      for (const rx of GTA_ROAD_X) {
+        const [x1, z1] = toMap(rx - GTA_ROAD_HALF_WIDTH, GTA_BLOCK_BOUNDS.minZ);
+        const [x2, z2] = toMap(rx + GTA_ROAD_HALF_WIDTH, GTA_BLOCK_BOUNDS.maxZ);
+        mctx.fillRect(x1, z1, Math.max(1.5, x2 - x1), z2 - z1);
+      }
 
       // buildings
       for (const b of GTA_BUILDINGS) {
@@ -2282,13 +2405,27 @@ export function GtaFmGame({
           steer: Math.abs(keyboardSteer) > 0 ? keyboardSteer : touchDrive.steer,
           handbrake: keyDown('Space') || touchHandbrakeRef.current,
         };
-        vehicleRef.current = stepVehicle(
+        const steppedVehicle = stepVehicle(
           vehicleRef.current,
           vehicleInput,
           dt,
           GTA_TEST_CAR_CONFIG,
           GTA_PHYSICS_WORLD,
         );
+        vehicleRef.current = steppedVehicle;
+        const audio = audioRef.current;
+        if (audio) {
+          audio.updateEngine({
+            speedKmh: getVehicleSpeedKmh(steppedVehicle),
+            throttle: vehicleInput.throttle,
+            brake: Math.max(vehicleInput.brake, vehicleInput.handbrake ? 1 : 0),
+            slip: steppedVehicle.slip,
+            gear: steppedVehicle.gear,
+          });
+          if (steppedVehicle.collided && steppedVehicle.lastImpactSpeed > 2.5) {
+            audio.playCrash(Math.min(1, steppedVehicle.lastImpactSpeed / 14));
+          }
+        }
       } else {
         const input = {
           forward: keyDown('KeyW', 'ArrowUp') || touchWalk.forward,
@@ -2316,8 +2453,8 @@ export function GtaFmGame({
         while (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
         visualYaw += yawDiff * Math.min(1, dt * 14);
 
-        const onSidewalk = Math.abs(next.x) > 4.2 || Math.abs(next.z) > 4.2;
-        const groundLevel = onSidewalk ? 0.18 : 0.02;
+        const groundLevel = getGtaGroundHeight(next.x, next.z);
+        const onSidewalk = groundLevel > 0.1;
         player.group.position.set(next.x, groundLevel - 0.17, next.z);
         player.group.rotation.y = visualYaw;
         const speed = Math.hypot(next.vx, next.vz);
@@ -2507,6 +2644,7 @@ export function GtaFmGame({
     rafId = window.requestAnimationFrame(animate);
 
     return () => {
+      disposed = true;
       window.cancelAnimationFrame(rafId);
       camState.dragging = false;
       dragPointerId = null;

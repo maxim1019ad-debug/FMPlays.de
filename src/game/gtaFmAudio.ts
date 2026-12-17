@@ -17,6 +17,16 @@ export class GtaFmAudio {
   private muted = false;
   private ambienceStarted = false;
   private disposed = false;
+  private engineNodes: {
+    osc: OscillatorNode;
+    sub: OscillatorNode;
+    filter: BiquadFilterNode;
+    gain: GainNode;
+    tireSrc: AudioBufferSourceNode | null;
+    tireFilter: BiquadFilterNode | null;
+    tireGain: GainNode | null;
+  } | null = null;
+  private lastCrashAt = 0;
 
   get isUnlocked(): boolean {
     return Boolean(this.ctx && this.ctx.state === 'running');
@@ -200,6 +210,158 @@ export class GtaFmAudio {
     this.ambienceStarted = false;
   }
 
+  /** Startet den Motor-Synth (Sägezahn + Sub-Oszillator durch Tiefpass). */
+  startEngine(): void {
+    const ctx = this.ctx;
+    const master = this.masterGain;
+    if (!ctx || !master || this.engineNodes) return;
+    if (ctx.state !== 'running' && ctx.state !== 'suspended') return;
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.value = 52;
+    const sub = ctx.createOscillator();
+    sub.type = 'square';
+    sub.frequency.value = 26;
+    const subGain = ctx.createGain();
+    subGain.gain.value = 0.5;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 420;
+    filter.Q.value = 1.4;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.0001;
+    osc.connect(filter);
+    sub.connect(subGain);
+    subGain.connect(filter);
+    filter.connect(gain);
+    gain.connect(master);
+    osc.start();
+    sub.start();
+
+    let tireSrc: AudioBufferSourceNode | null = null;
+    let tireFilter: BiquadFilterNode | null = null;
+    let tireGain: GainNode | null = null;
+    if (this.noiseBuffer) {
+      tireSrc = ctx.createBufferSource();
+      tireSrc.buffer = this.noiseBuffer;
+      tireSrc.loop = true;
+      tireFilter = ctx.createBiquadFilter();
+      tireFilter.type = 'bandpass';
+      tireFilter.frequency.value = 1400;
+      tireFilter.Q.value = 0.9;
+      tireGain = ctx.createGain();
+      tireGain.gain.value = 0.0001;
+      tireSrc.connect(tireFilter);
+      tireFilter.connect(tireGain);
+      tireGain.connect(master);
+      tireSrc.start();
+    }
+
+    this.engineNodes = { osc, sub, filter, gain, tireSrc, tireFilter, tireGain };
+  }
+
+  stopEngine(): void {
+    const nodes = this.engineNodes;
+    if (!nodes) return;
+    this.engineNodes = null;
+    const ctx = this.ctx;
+    const now = ctx ? ctx.currentTime : 0;
+    try {
+      if (ctx) {
+        nodes.gain.gain.cancelScheduledValues(now);
+        nodes.gain.gain.setTargetAtTime(0.0001, now, 0.04);
+        nodes.tireGain?.gain.setTargetAtTime(0.0001, now, 0.04);
+      }
+      const stopAt = now + 0.35;
+      nodes.osc.stop(stopAt);
+      nodes.sub.stop(stopAt);
+      nodes.tireSrc?.stop(stopAt);
+    } catch {
+      // schon gestoppt
+    }
+    window.setTimeout(() => {
+      nodes.osc.disconnect();
+      nodes.sub.disconnect();
+      nodes.filter.disconnect();
+      nodes.gain.disconnect();
+      nodes.tireSrc?.disconnect();
+      nodes.tireFilter?.disconnect();
+      nodes.tireGain?.disconnect();
+    }, 450);
+  }
+
+  /**
+   * Aktualisiert Motor-Drehzahl, Last, Reifen und Driftgeräusch pro Frame.
+   * Die Gänge werden aus der Geschwindigkeit simuliert (0–25, 25–55, 55–95, 95+ km/h).
+   */
+  updateEngine(params: {
+    speedKmh: number;
+    throttle: number;
+    brake: number;
+    slip: number;
+    gear: 'D' | 'R' | 'N';
+  }): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running' || this.muted) return;
+    if (!this.engineNodes) this.startEngine();
+    const nodes = this.engineNodes;
+    if (!nodes) return;
+
+    const speed = Math.max(0, params.speedKmh);
+    const gearBase = [0, 25, 55, 95];
+    const gearSpan = [25, 30, 40, 60];
+    const gearIndex = speed < 25 ? 0 : speed < 55 ? 1 : speed < 95 ? 2 : 3;
+    const gearNorm = Math.max(0, Math.min(1, (speed - gearBase[gearIndex]) / gearSpan[gearIndex]));
+    const throttle = Math.max(0, Math.min(1, params.throttle));
+    const load = Math.max(0.09, gearNorm * 0.78 + throttle * 0.18) + (throttle > 0.1 ? 0.05 : 0);
+    const rpmFreq = 42 + load * 190 + (params.gear === 'R' ? 10 : 0);
+    const now = ctx.currentTime;
+    const smooth = 0.05;
+
+    nodes.osc.frequency.setTargetAtTime(rpmFreq, now, smooth);
+    nodes.sub.frequency.setTargetAtTime(rpmFreq * 0.5, now, smooth);
+    nodes.filter.frequency.setTargetAtTime(360 + load * 2100 + throttle * 500, now, smooth);
+    nodes.gain.gain.setTargetAtTime(Math.min(0.2, 0.045 + throttle * 0.07 + gearNorm * 0.04), now, 0.06);
+
+    if (nodes.tireGain && nodes.tireFilter && nodes.tireSrc) {
+      const slip = Math.max(0, Math.min(1, params.slip));
+      const tire =
+        slip * 0.9 +
+        (params.brake > 0.2 && speed > 8 ? 0.25 : 0) +
+        Math.min(0.2, speed / 400);
+      nodes.tireGain.gain.setTargetAtTime(Math.min(0.16, tire * 0.11), now, 0.06);
+      nodes.tireFilter.frequency.setTargetAtTime(1100 + speed * 10 + slip * 900, now, 0.08);
+      nodes.tireSrc.playbackRate.setTargetAtTime(0.8 + speed / 160, now, 0.1);
+    }
+  }
+
+  /** Kurzes Aufprallgeräusch (Noise-Burst + tiefer Thump) bei Kollisionen. */
+  playCrash(intensity = 1): void {
+    const ctx = this.ctx;
+    const master = this.masterGain;
+    const buffer = this.noiseBuffer;
+    if (!ctx || !master || !buffer || ctx.state !== 'running' || this.muted) return;
+    const now = ctx.currentTime;
+    if (now - this.lastCrashAt < 0.18) return;
+    this.lastCrashAt = now;
+    const clamped = Math.max(0.15, Math.min(1, intensity));
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(1900, now);
+    filter.frequency.exponentialRampToValueAtTime(240, now + 0.25);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(Math.min(0.5, 0.18 + clamped * 0.32), now);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.3);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(master);
+    src.start(now, Math.random() * 1.2, 0.32);
+    this.tone(95, 38, 0.22, 'sine', Math.min(0.3, 0.12 + clamped * 0.16));
+  }
+
   playFootstep(sprinting = false): void {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running' || this.muted) return;
@@ -289,6 +451,7 @@ export class GtaFmAudio {
 
   dispose(): void {
     this.disposed = true;
+    this.stopEngine();
     this.stopAmbience();
     if (this.ctx) {
       void this.ctx.close().catch(() => {});
