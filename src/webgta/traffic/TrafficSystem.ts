@@ -6,11 +6,14 @@ import type { DamageInfo, DamageTarget, TargetRegistry } from '../player/targets
 import type { VfxSystem } from '../vfx/VfxSystem';
 import type { RoadGraph } from '../world/roadGraph';
 import { CarVisuals } from './carVisuals';
+import { loadTrafficCarModels } from './carModelLoader';
 import { LaneNavigator } from './laneNav';
 import { PedestrianSim, type Pedestrian } from './pedestrianSim';
 import { PedestrianVisuals } from './pedestrianVisuals';
 import { CarSim, type NpcCar } from './trafficSim';
 import {
+  TRAFFIC_CAR_KINDS,
+  TRAFFIC_CAR_SPECS,
   TRAFFIC_PRESETS,
   type PlayerVehicleInfo,
   type TrafficCarKind,
@@ -152,6 +155,23 @@ export class TrafficSystem implements TrafficEventSink {
         }),
       );
     }
+  }
+
+  /** Lädt echte CC0-Fahrzeugmodelle für die NPC-Autos und ersetzt die Platzhalter-Geometrien. */
+  async loadRealCarModels(): Promise<void> {
+    const models = await loadTrafficCarModels(TRAFFIC_CAR_SPECS, TRAFFIC_CAR_KINDS);
+    if (this.disposed) {
+      for (const geo of Object.values(models)) {
+        if (!geo) continue;
+        geo.body.dispose();
+        geo.glass.dispose();
+        geo.dark.dispose();
+        geo.wheels.dispose();
+        geo.far.dispose();
+      }
+      return;
+    }
+    this.carVisuals.applyRealModels(models);
   }
 
   private applyPresetVisuals(): void {

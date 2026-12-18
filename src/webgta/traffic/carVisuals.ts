@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import type { RealCarGeometry } from './carModelLoader';
 import type { NpcCar } from './trafficSim';
 import { TRAFFIC_CAR_KINDS, TRAFFIC_CAR_SPECS, type TrafficCarKind } from './trafficTypes';
 
@@ -285,6 +286,37 @@ export class CarVisuals {
       geometries,
       farCount: 0,
     };
+  }
+
+  /**
+   * Ersetzt die im Code gebauten Platzhalter-Geometrien durch echte CC0-GLBs.
+   * Die InstancedMesh-Struktur (Namen, Anzahl) bleibt unverändert.
+   */
+  applyRealModels(models: Partial<Record<TrafficCarKind, RealCarGeometry>>): void {
+    if (this.disposed) return;
+    for (const kind of TRAFFIC_CAR_KINDS) {
+      const model = models[kind];
+      const kv = this.kinds.get(kind);
+      if (!model || !kv) continue;
+      const p = kv.parts;
+      const swap = (mesh: THREE.InstancedMesh, geo: THREE.BufferGeometry, old: THREE.BufferGeometry): void => {
+        mesh.geometry = geo;
+        const idx = kv.geometries.indexOf(old);
+        if (idx >= 0) kv.geometries.splice(idx, 1);
+        old.dispose();
+        kv.geometries.push(geo);
+      };
+      swap(p.body, model.body, p.body.geometry);
+      swap(p.glass, model.glass, p.glass.geometry);
+      swap(p.dark, model.dark, p.dark.geometry);
+      swap(p.wheels, model.wheels, p.wheels.geometry);
+      swap(kv.farMesh, model.far, kv.farMesh.geometry);
+      kv.farGeometry = model.far;
+      if (model.wheelOffsets.length === 4) {
+        kv.wheelOffsets.length = 0;
+        for (const off of model.wheelOffsets) kv.wheelOffsets.push({ x: off.x, y: off.y, z: off.z });
+      }
+    }
   }
 
   setShadows(shadows: boolean): void {

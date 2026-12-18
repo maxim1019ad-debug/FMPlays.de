@@ -55,7 +55,7 @@ const VAN_SPEC: VehicleSpec = {
   name: 'Neon Van',
   classId: 'suv',
   classLabel: 'Van',
-  glb: '/assets/webgta/vehicles/kenney/van.glb',
+  glb: '/assets/webgta/vehicles/grab3d/1990s-minivan.glb',
   bodyColor: 0xd9d9d4,
   length: 5.2,
   halfWidth: 1.01,
@@ -418,6 +418,8 @@ async function boot(): Promise<void> {
       },
     },
   });
+  // NPC-Fahrzeuge aus denselben echten CC0-GLBs zeichnen (Instancing, Fallback bleibt Boxen).
+  void traffic.loadRealCarModels();
 
   // HUD, Minimap, Menüs und Touch-Steuerung kommen aus ui/ – das kleine Spieler-HUD wird ausgeblendet.
   player.hud.root.style.display = 'none';
