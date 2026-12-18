@@ -420,22 +420,26 @@ async function runDesktop(browser) {
   });
   check('save: „Weiter" setzt Position, Preset, Lautstärke und Tutorial', cont1.playing && Math.abs(cont1.x - 12) < 1 && Math.abs(cont1.z - 22) < 1 && cont1.preset === 'low' && cont1.volume === 0.4 && cont1.tutorial, cont1);
 
-  // Save-Inhalt in localStorage ändern und „Weiter" erneut prüfen (bekannter Fehler H2)
+  // Save-Inhalt in localStorage ändern und „Weiter" erneut prüfen (H2: auf neuem main behoben)
   await page.evaluate(() => {
     const s = JSON.parse(localStorage.getItem('nebelhafen.save.v1'));
     s.player.x = 12; s.player.z = 22; s.player.health = 61; s.player.armor = 17; s.player.cash = 1234;
     s.weapons.active = 'smg'; s.weapons.owned = ['fists', 'pistol', 'smg']; s.weapons.slots.smg = { magazine: 7, reserve: 50 };
-    s.wanted = { level: 2, heat: 30, inPursuit: true };
+    s.wanted = { level: 2, heat: 0.3, inPursuit: true };
     s.time = { hours: 9.5, day: 2 };
+    s.vehicle = { id: null, name: null, health: 0, x: 0, y: 0, z: 0, heading: 0 };
     localStorage.setItem('nebelhafen.save.v1', JSON.stringify(s));
   });
+  // Wichtig: waehrend des Spielens speichert die Seite beim pagehide automatisch und wuerde
+  // die Aenderung ueberschreiben – deshalb vor dem Neuladen pausieren.
+  await page.keyboard.press('Escape'); await sleep(700);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await waitReady(page);
   await page.click('.wg-start-continue'); await sleep(2500);
   const cont2 = await stateOf(page, () => {
     const w = window.__webgta; const c = w.player.controller;
     return {
-      actual: { stats: c.getStats(), weapon: w.player.combat.getHudState(), wantedLevel: w.police.getDebugState().level, hours: +w.getState().hours.toFixed(1) },
+      actual: { stats: c.getStats(), weapon: w.player.combat.getHudState(), wantedLevel: w.police.getDebugState().level, hours: +w.getState().hours.toFixed(1), player: [+c.position.x.toFixed(1), +c.position.z.toFixed(1)] },
       hud: { cash: document.querySelector('.wg-cash')?.textContent, health: document.querySelector('.wg-bar--health .wg-bar-value')?.textContent, weapon: document.querySelector('.wg-weapon__name')?.textContent, ammo: document.querySelector('.wg-weapon__ammo')?.textContent, stars: document.querySelectorAll('.wg-wanted__stars .is-active').length },
     };
   });
@@ -443,13 +447,13 @@ async function runDesktop(browser) {
   check(
     'save: „Weiter" stellt auch die Simulation wieder her (Leben, Rüstung, Geld, Waffe, Munition, Fahndung)',
     'Save',
-    cont2.actual.stats.cash === 1234 && cont2.actual.stats.health === 61 && cont2.actual.stats.armor === 17 && cont2.actual.weapon.weaponId === 'smg' && cont2.actual.weapon.magazine === 7 && cont2.actual.wantedLevel === 2,
+    cont2.actual.stats.cash === 1234 && cont2.actual.stats.health === 61 && cont2.actual.stats.armor === 17 && cont2.actual.weapon.weaponId === 'smg' && cont2.actual.weapon.magazine === 7 && cont2.actual.weapon.reserve === 50 && cont2.actual.wantedLevel === 2 && Math.abs(cont2.actual.player[0] - 12) < 1 && Math.abs(cont2.actual.player[1] - 22) < 1,
     cont2,
   );
   checks[checks.length - 1].expected = 'Simulation übernimmt gespeicherte Werte (Geld 1234, Leben 61, Rüstung 17, SMG 7/50, 2 Sterne)';
   checks[checks.length - 1].actual = cont2;
 
-  // 7. Neustart + frisches Spiel: HUD vs. echte Simulation (bekannter Fehler H1/M1)
+  // 7. Neustart + frisches Spiel: HUD vs. echte Simulation (H1/M1: auf neuem main behoben)
   await page.keyboard.press('Escape'); await sleep(600);
   await page.click('.wg-pause-restart'); await sleep(300);
   await page.click('.wg-confirm-yes'); await sleep(1800);
@@ -457,17 +461,17 @@ async function runDesktop(browser) {
     const w = window.__webgta; const c = w.player.controller;
     return {
       playing: w.ui.isPlaying, player: { x: +c.position.x.toFixed(1), z: +c.position.z.toFixed(1) }, hours: +w.getState().hours.toFixed(2),
-      combatWeapon: w.player.combat.getHudState().weaponId, hudWeapon: document.querySelector('.wg-weapon__name')?.textContent,
+      combatWeapon: w.player.combat.getHudState().weaponId, combatMag: w.player.combat.getHudState().magazine, combatReserve: w.player.combat.getHudState().reserve, armor: c.getStats().armor, hudWeapon: document.querySelector('.wg-weapon__name')?.textContent, hudArmor: document.querySelector('.wg-bar--armor .wg-bar-value')?.textContent,
       hudCash: document.querySelector('.wg-cash')?.textContent, hudWeaponAmmo: document.querySelector('.wg-weapon__ammo')?.textContent,
       saveWeapon: JSON.parse(localStorage.getItem('nebelhafen.save.v1') ?? '{}').weapons?.active,
     };
   });
   check('restart: Neustart setzt Position, Zeit und HUD zurück', fresh.playing && Math.abs(fresh.player.x + 24) < 1.5 && Math.abs(fresh.player.z - 10) < 1.5 && fresh.hudCash === '$500' && fresh.hours < 18, fresh);
   check(
-    'restart: HUD-Waffe entspricht der echten Waffe im Kampfsystem (Fäuste)',
+    'restart: HUD-Waffe entspricht der echten Waffe im Kampfsystem (Kestrel 9 / Pistole 12/24)',
     'Neustart',
-    fresh.hudWeapon === 'Fäuste' && fresh.combatWeapon === 'fists',
-    { hudWeapon: fresh.hudWeapon, combatWeapon: fresh.combatWeapon, saveWeapon: fresh.saveWeapon },
+    fresh.hudWeapon === 'Kestrel 9' && fresh.combatWeapon === 'pistol' && fresh.combatMag === 12 && fresh.combatReserve === 24 && fresh.armor === 0 && fresh.hudArmor === '0',
+    { hudWeapon: fresh.hudWeapon, combatWeapon: fresh.combatWeapon, combatMag: fresh.combatMag, combatReserve: fresh.combatReserve, armor: fresh.armor, hudArmor: fresh.hudArmor, saveWeapon: fresh.saveWeapon },
   );
   // Erster Schuss im frischen Spiel
   await page.mouse.move(512, 320); await page.mouse.down(); await sleep(200); await page.mouse.up(); await sleep(1200);
@@ -478,7 +482,7 @@ async function runDesktop(browser) {
   checks[checks.length - 2].firstShot = firstShot;
   await shot(page, '26-frisch-schuss.png');
 
-  // Neustart aus dem Fahrzeug (bekannter Fehler H1)
+  // Neustart aus dem Fahrzeug (H1: auf neuem main behoben)
   await page.evaluate(() => { const w = window.__webgta; w.player.controller.teleport(-22.5, 0.16, 8.2, Math.PI); });
   await sleep(1400);
   await page.keyboard.press('f'); await sleep(1300);
@@ -542,12 +546,60 @@ async function runDesktop(browser) {
     info('performance: 60-s-Fahrtest', 'Performance', 'Übersprungen (WEBGTA_SKIP_LEAK=1).');
   }
 
-  // 9. Missionen + realistische Assets (nur Status, falls noch nicht gepusht)
+  // 9. Missionen (auf neuem main vorhanden: Nachtkurier, Küstenjagd, Schmutzige Fracht)
   const missions = await page.evaluate(() => ({ hasModule: !!window.__webgta.missions, debugKeys: Object.keys(window.__webgta).filter((k) => /mission/i.test(k)) }));
-  const missionsDir = fs.existsSync(path.resolve(__dirname, '..', 'src', 'webgta', 'missions'));
-  if (missions.hasModule || missionsDir) info('missions: Missionsmodul vorhanden', 'Missionen', missions);
-  else info('missions: noch nicht vorhanden', 'Missionen', 'Kein src/webgta/missions und kein window.__webgta.missions – Missionen noch nicht testbar.');
-  info('assets: Welt-Assets', 'Assets', load.assets + (load.assetsFailed?.length ? ' – Fehlgeschlagen: ' + load.assetsFailed.join(', ') : ' – keine fehlgeschlagen'));
+  check('missions: Missionsmodul vorhanden (window.__webgta.missions)', 'Missionen', missions.hasModule === true, missions);
+  if (missions.hasModule) {
+    const mstate = () => stateOf(page, () => {
+      const w = window.__webgta; const m = w.missions.getDebugState(); const v = w.getState().vehicle;
+      return {
+        activeId: m.activeId, statuses: m.statuses, cp: m.checkpointIndex, timeLeft: m.timeLeftSec, retry: m.retryMissionId,
+        vehicle: v.activeId, cash: w.player.controller.getStats().cash,
+        hud: { missionHidden: document.querySelector('.wg-mission')?.hidden, title: document.querySelector('.wg-mission__title')?.textContent, msg: document.querySelector('.wg-mission__msg')?.textContent, timer: document.querySelector('.wg-mission__timer')?.textContent },
+        toasts: Array.from(document.querySelectorAll('.wg-toast')).map((t) => t.textContent),
+      };
+    });
+    const tpCar = async (x, z) => {
+      await page.evaluate(({ x, z }) => { const w = window.__webgta; const a = w.missions.vehicles.active; if (a) a.physics.reset(x, z, 0); }, { x, z });
+      await sleep(2400);
+    };
+    await page.evaluate(() => { const w = window.__webgta; w.missions.cancelMission(); const a = w.missions.vehicles.active; if (a) w.missions.vehicles.exitVehicle(); w.player.controller.teleport(-156.5, 0.3, -78, 0); });
+    await sleep(1800);
+    const nearDelivery = await mstate();
+    check('missions: Startmarker zeigt Hinweis „E drücken: Nachtkurier starten“', 'Missionen', nearDelivery.toasts.some((t) => /E drücken: „Nachtkurier“ starten/.test(t)), nearDelivery.toasts);
+    const cashBefore = nearDelivery.cash;
+    await page.keyboard.press('e'); await sleep(2200);
+    const delStart = await mstate();
+    check('missions: E startet „Nachtkurier“ (Fahrzeug da, HUD + Timer sichtbar)', 'Missionen', delStart.activeId === 'delivery' && delStart.vehicle !== null && delStart.hud.missionHidden === false && delStart.timeLeft > 0 && /Paket ausliefern/.test(delStart.hud.msg ?? ''), delStart);
+    await shot(page, '32-mission-gestartet.png');
+    // Ziele per Debug-Teleport des aktiven Missionsfahrzeugs anfahren (Checkpoint-Logik läuft normal).
+    await tpCar(-160, 240); const cp1 = await mstate();
+    check('missions: Checkpoint 1/3 (Eisenkai) zählt und zeigt Fortschritt', 'Missionen', cp1.cp === 1 && cp1.activeId === 'delivery' && /Checkpoint 1\/3/.test(cp1.hud.msg ?? ''), cp1.hud);
+    await tpCar(160, 320); const cp2 = await mstate();
+    check('missions: Checkpoint 2/3 (Lagunenallee) zählt', 'Missionen', cp2.cp === 2 && /Checkpoint 2\/3/.test(cp2.hud.msg ?? ''), cp2.hud);
+    await page.screenshot({ path: path.resolve(__dirname, 'screenshots', '32-mission-checkpoint.png') });
+    await tpCar(280, 280); const delDone = await mstate();
+    const reward = delDone.cash - cashBefore;
+    check('missions: Ziel erreicht → Mission abgeschlossen, Belohnung gutgeschrieben, Save aktualisiert', 'Missionen', delDone.activeId === null && delDone.statuses.delivery === 'completed' && reward >= 300 && reward <= 600 && delDone.hud.missionHidden === true && delDone.toasts.some((t) => /Mission geschafft: Nachtkurier/.test(t)), { reward, cashBefore, cashAfter: delDone.cash, toasts: delDone.toasts });
+    await page.screenshot({ path: path.resolve(__dirname, 'screenshots', '33-mission-fertig.png') });
+    // Rennen starten und per Fahrzeugzerstörung scheitern lassen, dann Schnell-Neustart per E.
+    await page.evaluate(() => { const w = window.__webgta; const a = w.missions.vehicles.active; if (a) w.missions.vehicles.exitVehicle(); w.player.controller.teleport(200, 0.3, 462, 0); });
+    await sleep(1800);
+    await page.keyboard.press('e'); await sleep(2200);
+    const raceStart = await mstate();
+    check('missions: E startet „Küstenjagd“ (Rennen, 8 Checkpoints, Timer)', 'Missionen', raceStart.activeId === 'race' && raceStart.vehicle !== null && raceStart.hud.missionHidden === false && /8 Checkpoints/.test(raceStart.hud.msg ?? ''), raceStart.hud);
+    await page.evaluate(() => { const w = window.__webgta; const a = w.missions.vehicles.active; if (a) a.physics.applyDamage(500); });
+    await sleep(2600);
+    const raceFail = await mstate();
+    check('missions: Fehlschlag „Fahrzeug zerstört“ zeigt Meldung und Retry-Hinweis', 'Missionen', raceFail.activeId === null && raceFail.statuses.race === 'failed' && raceFail.retry === 'race' && raceFail.toasts.some((t) => /Mission fehlgeschlagen: Fahrzeug zerstört/.test(t)), { statuses: raceFail.statuses, retry: raceFail.retry, toasts: raceFail.toasts });
+    await page.screenshot({ path: path.resolve(__dirname, 'screenshots', '35-mission-fehlgeschlagen.png') });
+    await page.keyboard.press('e'); await sleep(2200);
+    const raceRetry = await mstate();
+    check('missions: E im Retry-Fenster startet die Mission direkt neu', 'Missionen', raceRetry.activeId === 'race' && raceRetry.statuses.race === 'active' && raceRetry.timeLeft > 0, { activeId: raceRetry.activeId, timeLeft: raceRetry.timeLeft });
+    await page.evaluate(() => { const w = window.__webgta; w.missions.cancelMission(); const a = w.missions.vehicles.active; if (a) w.missions.vehicles.exitVehicle(); });
+    await sleep(500);
+  }
+  check('assets: alle Welt-Assets geladen, keine fehlgeschlagen', 'Assets', load.assets > 0 && (load.assetsFailed?.length ?? 0) === 0, { assets: load.assets, failed: load.assetsFailed });
 
   const errors = {
     consoleErrors: logs.consoleErrors.slice(0, 10),

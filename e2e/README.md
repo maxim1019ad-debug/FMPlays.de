@@ -2,7 +2,8 @@
 
 Wiederholbarer Playwright-Test für `/webgta` (`web-gta.html`). Er spielt den kompletten Ablauf
 durch: Laden, Startmenü, Bewegung, Fahrzeug, Kampf, Verkehr, Menü/Save, Neustart, Touch-Steuerung
-(844×390 und 390×844) und Performance/Speicher. Screenshots landen in `e2e/screenshots/`,
+(844×390 und 390×844), Performance/Speicher, Missionen (Start, Checkpoints, Abschluss, Fehlschlag,
+Schnell-Neustart) und Assets. Screenshots landen in `e2e/screenshots/`,
 alle Checks in `e2e/results/last-run.json`.
 
 ## Voraussetzungen
@@ -30,7 +31,7 @@ WEBGTA_SKIP_LEAK=1 node e2e/webgta-e2e.mjs
 ```
 
 Exit-Code 0 = alle Checks grün, 1 = mindestens ein Check rot (inklusive der bewusst
-fehlschlagenden Checks für die bekannten Fehler aus `docs/WEB_GTA_TESTBERICHT.md`).
+fehlschlagenden Checks für die noch offenen Fehler H3, M2 und K1 aus `docs/WEB_GTA_TESTBERICHT.md`).
 
 ## Hinweise
 
