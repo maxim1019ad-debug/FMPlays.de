@@ -198,6 +198,8 @@ export class PoliceSystem {
 
   // Wiederverwendeter Zustand (keine Allokation im Frame)
   private time = 0;
+  /** Straßennässe 0..1 (Regen): Polizei fährt vorsichtiger. */
+  private wetness = 0;
   private poseX = 0;
   private poseY = 0;
   private poseZ = 0;
@@ -517,7 +519,7 @@ export class PoliceSystem {
       if (car.propRamCooldown > 0) car.propRamCooldown -= step;
 
       if (car.mode === 'wreck') {
-        car.physics.step(step, car.input, this.colliders);
+        car.physics.step(step, car.input, this.colliders, { wetness: this.wetness });
         car.wreckTimer -= step;
         if (car.wreckTimer <= 0) this.deactivateCar(car);
         continue;
@@ -530,7 +532,7 @@ export class PoliceSystem {
         car.input.steer = 0;
         car.input.handbrake = true;
         car.input.nitro = false;
-        car.physics.step(step, car.input, this.colliders);
+        car.physics.step(step, car.input, this.colliders, { wetness: this.wetness });
         continue;
       }
 
@@ -540,13 +542,18 @@ export class PoliceSystem {
         this.thinkCar(car);
       }
 
-      car.physics.step(step, car.input, this.colliders);
+      car.physics.step(step, car.input, this.colliders, { wetness: this.wetness });
       this.handleStuck(car, step);
       this.ramProps(car);
       this.checkRamPlayerVehicle(car);
     }
 
     this.separateCars();
+  }
+
+  /** Straßennässe 0..1 aus dem Wetter (Regen = weniger Tempo, längere Bremswege). */
+  setWeatherWetness(wetness: number): void {
+    this.wetness = Number.isFinite(wetness) ? Math.min(1, Math.max(0, wetness)) : 0;
   }
 
   private refreshPose(): void {
@@ -736,6 +743,8 @@ export class PoliceSystem {
   private driveToward(car: PoliceCar, targetX: number, targetZ: number, targetSpeed: number): void {
     const p = car.physics;
     const input = car.input;
+    // Bei Regen und auf losem Untergrund langsamer fahren (gleiche Physik wie Spieler).
+    targetSpeed *= (1 - 0.16 * this.wetness) * (p.offRoad ? 0.85 : 1);
     const res = steeringToTarget(p.heading, p.x, p.z, targetX, targetZ);
     if (res.dist < 0.05) return;
     input.steer = res.steer;

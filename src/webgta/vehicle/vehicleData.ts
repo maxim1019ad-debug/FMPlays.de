@@ -3,6 +3,8 @@
  * Alle Werte sind reine Daten (ohne Three-Abhängigkeit) und damit testbar.
  */
 
+import type { VehicleProfileId } from './vehicleClasses';
+
 export type VehicleClassId = 'sedan' | 'sport' | 'muscle' | 'suv' | 'taxi' | 'police';
 
 export interface VehicleSpec {
@@ -10,6 +12,8 @@ export interface VehicleSpec {
   name: string;
   classId: VehicleClassId;
   classLabel: string;
+  /** Fahrzeugklasse für Fahrphysik/Sound (siehe vehicleClasses.ts). */
+  profileId?: VehicleProfileId;
   /** Pfad zum CC0-GLB unter public/ (leer = nur prozeduraler Bau). */
   glb: string;
   /** Lackfarbe der Karosserie (einfärbbar). */
@@ -45,6 +49,7 @@ export interface VehicleSpec {
 export const VEHICLE_SPECS: Readonly<Record<string, VehicleSpec>> = {
   kestrel240: {
     id: 'kestrel240',
+    profileId: 'sedan',
     name: 'Kestrel 240',
     classId: 'sedan',
     classLabel: '90er-Limousine',
@@ -74,6 +79,7 @@ export const VEHICLE_SPECS: Readonly<Record<string, VehicleSpec>> = {
   },
   viperaRS: {
     id: 'viperaRS',
+    profileId: 'sport',
     name: 'Vipera RS',
     classId: 'sport',
     classLabel: 'Sportwagen',
@@ -103,6 +109,7 @@ export const VEHICLE_SPECS: Readonly<Record<string, VehicleSpec>> = {
   },
   bronto440: {
     id: 'bronto440',
+    profileId: 'muscle',
     name: 'Bronto 440',
     classId: 'muscle',
     classLabel: 'Muscle Car',
@@ -132,6 +139,7 @@ export const VEHICLE_SPECS: Readonly<Record<string, VehicleSpec>> = {
   },
   terraHauler: {
     id: 'terraHauler',
+    profileId: 'suv',
     name: 'Terra Hauler',
     classId: 'suv',
     classLabel: 'SUV',
@@ -161,6 +169,7 @@ export const VEHICLE_SPECS: Readonly<Record<string, VehicleSpec>> = {
   },
   cityCab90: {
     id: 'cityCab90',
+    profileId: 'taxi',
     name: 'City Cab 90',
     classId: 'taxi',
     classLabel: 'Taxi',
@@ -190,6 +199,7 @@ export const VEHICLE_SPECS: Readonly<Record<string, VehicleSpec>> = {
   },
   precinct9: {
     id: 'precinct9',
+    profileId: 'sedan',
     name: 'Precinct 9',
     classId: 'police',
     classLabel: 'Polizeiauto',

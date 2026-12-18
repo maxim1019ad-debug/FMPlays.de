@@ -20,6 +20,8 @@ interface EngineUpdate {
   siren: boolean;
   /** Fahrzeugart für die Motor-Variante (Standard: Auto). */
   engineKind?: 'car' | 'truck';
+  /** Tonhöhe aus dem Fahrzeugklassen-Profil (1 = neutral). */
+  tone?: number;
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -234,6 +236,44 @@ export class VehicleAudio {
     this.damage = clamp(1 - (Number.isFinite(healthRatio) ? healthRatio : 1), 0, 1);
   }
 
+  /** Kurzes Schaltgeräusch (Getriebe-Klack + kurzer Drehzahl-Einbruch) über die vorhandenen Puffer. */
+  playShift(): void {
+    const ctx = this.ctx;
+    const master = this.master;
+    if (!ctx || !master || !this.started || this.disposed) return;
+    const now = ctx.currentTime;
+    const buffer = this.noiseBuffer;
+    if (buffer) {
+      const source = ctx.createBufferSource();
+      source.buffer = buffer;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 320;
+      filter.Q.value = 1.6;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.12, now + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+      source.connect(filter).connect(gain).connect(master);
+      source.start(now);
+      source.stop(now + 0.13);
+    }
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(190, now);
+    osc.frequency.exponentialRampToValueAtTime(95, now + 0.09);
+    const thump = ctx.createGain();
+    thump.gain.setValueAtTime(0.0001, now);
+    thump.gain.exponentialRampToValueAtTime(0.09, now + 0.01);
+    thump.gain.exponentialRampToValueAtTime(0.0001, now + 0.1);
+    osc.connect(thump).connect(master);
+    osc.start(now);
+    osc.stop(now + 0.12);
+    // Kurzer Einbruch des Motorpegels wie beim Kuppeln.
+    this.engineGain?.gain.setTargetAtTime(0.01, now, 0.015);
+    this.sampleEngineGain?.gain.setTargetAtTime(0.05, now, 0.015);
+  }
+
   /** Wird jeden Frame aufgerufen. */
   update(dt: number, state: EngineUpdate): void {
     const ctx = this.ctx;
@@ -258,7 +298,8 @@ export class VehicleAudio {
     const sampleSiren = this.sampleSirenSource !== null;
 
     if (!sampleEngine && this.oscMain && this.oscSub && this.engineFilter && this.engineGain) {
-      const baseFreq = rpm / 30;
+      const tone = clamp(state.tone ?? 1, 0.5, 1.8);
+      const baseFreq = (rpm / 30) * tone;
       // Bei Schaden läuft der Motor unrund (leichte Drehzahl-Schwankung).
       const jitter = damaged ? (Math.random() - 0.5) * baseFreq * 0.05 * this.damage : 0;
       this.oscMain.frequency.setTargetAtTime(Math.max(10, baseFreq + jitter), now, 0.025);
@@ -357,7 +398,8 @@ export class VehicleAudio {
       }
     }
     if (this.sampleEngineSource && this.sampleEngineGain) {
-      const rate = clamp(rpm / 1900, 0.55, 3.0);
+      const tone = clamp(state.tone ?? 1, 0.5, 1.8);
+      const rate = clamp((rpm / 1900) * tone, 0.55, 3.6);
       this.sampleEngineSource.playbackRate.setTargetAtTime(rate, now, 0.05);
       this.sampleEngineFilter?.frequency.setTargetAtTime(380 + load * 1700 + rpm * 0.1 + (state.nitro ? 500 : 0), now, 0.05);
       this.sampleEngineGain.gain.setTargetAtTime(

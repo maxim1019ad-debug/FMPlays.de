@@ -219,7 +219,7 @@ nächsten Missionsstart.
   hell auf. Der Teleport kostet kein Leben und keinen Schaden; die Mission läuft danach normal
   weiter. Das Navi führt dich dann wie gewohnt vom Start zum Ziel. Das geht auch bei Kapitel- und
   Beat-Zielen und wenn du im Story-Modus zurück ins freie Spiel gehst.
-- **Spielversion:** Im Start- und Pausenmenü steht die Version **v1.9**.
+- **Spielversion:** Im Start- und Pausenmenü steht die Version **v2.0**.
 - **Taste B** öffnet und schließt die große Karte.
 
 ## Begehbare Gebäude
@@ -347,6 +347,17 @@ Im Pausenmenü siehst du deine **Statistik** und **12 Erfolge**, zum Beispiel:
 - Stammgast: einen Hotdog gegessen
 - Kalter Krieger: 10 Ziele ausgeschaltet
 - Geldregen: mindestens 2000 $ in der Kasse
+
+## Fahren und Fahrzeugklassen (v2.0)
+
+- **Untergrund:** Dein Auto erkennt den Boden an seiner Position. Auf Asphalt hast du den meisten Grip. Auf Schotter/Sand (Strand) und Gras rutscht es schneller und wird langsamer. Über Bordsteine und Gehwege rumpelt es leicht und bremst. Auf Nässe (Regen) werden Straßen spürbar rutschiger und Bremswege länger. Ganz selten liegen kleine Eisflächen auf Straßen oder Gehwegen: dort haftet fast nichts mehr. Das Wetter wechselst du im Menü oder mit F7.
+- **Motor und Automatikgetriebe:** Der Motor hat eine Drehmomentkurve. Das Automatikgetriebe schaltet je nach Tempo hoch und runter. Beim Schalten gibt es eine kurze Pause und ein Schaltgeräusch. Die Motordrehzahl und die Tonhöhe hängen vom Gang und von der Fahrzeugklasse ab.
+- **ABS:** Bei einer Vollbremsung wird die Bremskraft so begrenzt, dass die Reifen nicht blockieren. Du kannst dabei weiter lenken.
+- **Traktionskontrolle (TC):** Auf nassem, losem oder glattem Boden drehen die Räder nicht endlos durch. Der Antrieb wird automatisch angepasst.
+- **Handbremse (Leertaste / Handbremsen-Knopf):** Sie löst die Hinterachse. So brich das Heck für einen Drift aus. Beim Driften entstehen Reifenspuren und Rauch.
+- **Lenkung:** Bei hohem Tempo schlägt die Lenkung weniger ein. Bei niedrigem Tempo bist du wendiger.
+- **Klassen:** Jedes Fahrzeug gehört zu einer Klasse mit eigenen Werten für Masse, Leistung, Höchstgeschwindigkeit, Grip, Federung, Bremsen, Lenkung und Sound: Kompakt, Limousine, Kombi, Coupé, Sport, Hyper, Klassiker, Muscle, SUV, Offroad, Pickup, Van, Taxi und Stretch-Limousine. Sport und Hyper sind sehr schnell, brechen aber leichter aus. Offroad, SUV und Pickup halten auf Schotter und Gras besser. Van und Stretch-Limousine sind schwer und träge.
+- **Verkehr und Polizei:** NPC-Autos und Polizei nutzen dieselben Untergrund- und Klassenregeln. Bei Regen fahren sie vorsichtiger.
 
 ## Polizei und Fahndung
 

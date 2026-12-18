@@ -72,6 +72,7 @@ const VAN_SPEC: VehicleSpec = {
   name: 'Neon Van',
   classId: 'suv',
   classLabel: 'Van',
+  profileId: 'van',
   glb: '/assets/webgta/vehicles/grab3d/1990s-minivan.glb',
   bodyColor: 0xd9d9d4,
   length: 5.2,
@@ -964,7 +965,9 @@ async function boot(): Promise<void> {
       // Wetter weich fortschreiben (nur wenn die Simulation läuft, also nicht im Pause-Menü).
       const weatherState = renderer.stepWeather(dt);
       world.setWeather(weatherState);
-      vehicles.manager.setWeatherRain(weatherState.rain);
+      vehicles.manager.setWeatherRain(weatherState.rain, weatherState.wetness);
+      police.setWeatherWetness(weatherState.wetness);
+      traffic.setWeatherWetness(weatherState.wetness);
       weatherSaveTimer += dt;
       if (weatherSaveTimer >= 5) {
         weatherSaveTimer = 0;

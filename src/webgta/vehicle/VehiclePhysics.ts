@@ -5,6 +5,8 @@ import {
   type VehiclePerformance,
   type VehicleTuning,
 } from './tuning';
+import { resolveVehicleProfile, type VehicleClassProfile } from './vehicleClasses';
+import { surfaceAt, surfaceFactors, type SurfaceKind } from './surface';
 
 /** Einfache achsenparallele Kollisionsbox der Stadt (XZ-Ebene). */
 export interface ColliderBox {
@@ -23,6 +25,14 @@ export interface VehicleInputState {
   steer: number;
   handbrake: boolean;
   nitro: boolean;
+}
+
+/** Umgebung für den Physikschritt (Wetter). */
+export interface VehicleStepEnv {
+  /** Straßennässe 0..1 (Regen). */
+  wetness?: number;
+  /** Optionaler fester Untergrund (Tests/Debug); sonst Erkennung an der Position. */
+  surface?: SurfaceKind | null;
 }
 
 export interface VehicleImpact {
@@ -45,16 +55,27 @@ export const IDLE_INPUT: VehicleInputState = {
 
 const FRONT_CIRCLE_OFFSET_FACTOR = 0.3;
 const IMPACT_MIN_SPEED = 2.5;
+const IDLE_RPM = 850;
+const REDLINE_RPM = 6800;
+const SHIFT_TIME = 0.28;
+
+/** Drehmomentkurve über die Drehzahl (0 = Leerlauf, 1 = roter Bereich). */
+export function torqueCurve(rpmFraction: number): number {
+  const x = clamp(rpmFraction, 0, 1);
+  return 0.6 + 1.3 * x - 1.0 * x * x;
+}
 
 /**
- * Leichtgewichtige Arcade-Fahrphysik (deterministisch, fester Schritt):
- * - Längswert vLong: Gas, Bremse, Rückwärtsgang, Rollwiderstand.
- * - Querwert vLat: Grip (Handbremse = wenig Grip auf der Hinterachse → Drift).
- * - Lenkwinkel sinkt mit Tempo, Lenkung gleitet, im Stand kein Drehen.
- * - Kollision gegen AABB-Boxen mit Geschwindigkeitsbegrenzung und Schaden.
+ * Leichtgewichtige Arcade-Fahrphysik mit realistischeren Anteilen (deterministisch, fester Schritt):
+ * - Untergrund je Position (Asphalt, Bordstein, Schotter/Sand, Gras, selten Eis) + Regen-Nässe.
+ * - Motor mit Drehmomentkurve, Automatikgetriebe (Schaltpunkte, Schaltpause) und Gang-/Drehzahlanzeige.
+ * - ABS (Bremskraft begrenzt, Lenkung bleibt erhalten) und Traktionskontrolle (Antrieb begrenzt).
+ * - Quergrip/Drift, Handbremse, tempabhängige Lenkung, Kollision gegen AABB-Boxen.
  */
 export class VehiclePhysics {
   readonly spec: VehicleSpec;
+  /** Klassenprofil (Masse, Leistung, Grip, Federung, Bremsen, Lenkung, Sound). */
+  readonly profile: VehicleClassProfile;
 
   /** Tuning-Optik/Hupe dieses Fahrzeugs (Standard = Serie). */
   tuning: VehicleTuning = { ...DEFAULT_TUNING };
@@ -83,15 +104,37 @@ export class VehiclePhysics {
   reversing = false;
   nitroActive = false;
   offRoad = false;
+  absActive = false;
+  tcActive = false;
+  /** Aktueller Gang: -1 = Rückwärts, 1..gearCount = Vorwärtsgang. */
+  gear = 1;
+  rpm = IDLE_RPM;
+  /** true während der kurzen Schaltpause. */
+  shifting = false;
+  /** Zählt jeden Gangwechsel (für Schaltgeräusch/Events). */
+  shiftCount = 0;
+  /** Erkannter Untergrund an der aktuellen Position. */
+  surface: SurfaceKind = 'asphalt';
+  /** Aktueller Quergrip-Faktor des Untergrunds (inkl. Nässe). */
+  surfaceGrip = 1;
+  /** true, wenn das Auto auf Bordstein/Gehweg fährt. */
+  onCurb = false;
+  /** 0..1: wie locker der Untergrund ist (Staub, Splitt, Sand). */
+  surfaceLoose = 0;
+  /** Nässe 0..1, falls kein Env übergeben wird. */
+  weatherWetness = 0;
 
   /** Aufpralle des letzten Schritts (wird nicht neu allokiert). */
   readonly impacts: VehicleImpact[] = [];
 
   private nitroCooldown = 0;
   private collisionCooldown = 0;
+  private shiftTimer = 0;
+  private lastAccel = 0;
 
   constructor(spec: VehicleSpec) {
     this.spec = spec;
+    this.profile = resolveVehicleProfile(spec);
     this.health = spec.maxHealth;
   }
 
@@ -110,11 +153,22 @@ export class VehiclePhysics {
     this.braking = false;
     this.reversing = false;
     this.nitroActive = false;
+    this.absActive = false;
+    this.tcActive = false;
+    this.gear = 1;
+    this.rpm = IDLE_RPM;
+    this.shifting = false;
+    this.shiftTimer = 0;
+    this.surface = 'asphalt';
+    this.surfaceGrip = 1;
+    this.onCurb = false;
+    this.surfaceLoose = 0;
     this.destroyed = false;
     this.health = this.spec.maxHealth;
     this.nitro = 1;
     this.nitroCooldown = 0;
     this.collisionCooldown = 0;
+    this.lastAccel = 0;
     this.impacts.length = 0;
   }
 
@@ -123,15 +177,41 @@ export class VehiclePhysics {
     return this.lastAccel;
   }
 
-  private lastAccel = 0;
-
-  step(dt: number, input: VehicleInputState, colliders: readonly ColliderBox[]): void {
+  step(
+    dt: number,
+    input: VehicleInputState,
+    colliders: readonly ColliderBox[],
+    env?: VehicleStepEnv,
+  ): void {
     this.impacts.length = 0;
     if (!Number.isFinite(dt) || dt <= 0) return;
     const spec = this.spec;
+    const profile = this.profile;
     const safeDt = clamp(dt, 0.0001, 0.05);
     const perf = this.performance;
-    const effMaxSpeed = spec.maxSpeed * perf.topSpeedMul;
+
+    // ---------------------------------------------------------- Untergrund / Wetter
+    const wetness = clamp(
+      Number.isFinite(env?.wetness) ? (env!.wetness as number) : this.weatherWetness,
+      0,
+      1,
+    );
+    const forced = env?.surface ?? null;
+    const sample = forced
+      ? { kind: forced, ...surfaceFactors(forced, wetness) }
+      : surfaceAt(this.x, this.z, wetness);
+    this.surface = sample.kind;
+    this.surfaceGrip = sample.gripMul;
+    this.onCurb = sample.bump;
+    this.surfaceLoose = sample.loose;
+    this.offRoad = sample.kind !== 'asphalt' && sample.kind !== 'curb';
+    // Offroader/SUV greifen auf Schotter/Sand/Gras deutlich besser.
+    const offRoadBonus =
+      sample.kind === 'gravel' || sample.kind === 'grass' ? profile.offRoadGrip : 1;
+    const gripSurface = sample.gripMul * offRoadBonus;
+    const tractionSurface = sample.tractionMul * (sample.kind === 'gravel' || sample.kind === 'grass' ? Math.sqrt(offRoadBonus) : 1);
+
+    const effMaxSpeed = spec.maxSpeed * perf.topSpeedMul * profile.topSpeedMul * sample.topSpeedMul;
     const nitroThrust = 1.8 * perf.nitroThrustMul;
     const nitroTop = 1.14 * perf.nitroTopMul;
 
@@ -150,13 +230,12 @@ export class VehiclePhysics {
     let vLat = this.vx * -cosH + this.vz * sinH;
     const absLong = Math.abs(vLong);
 
-    // ---------------------------------------------------------- Lenkung
+    // ---------------------------------------------------------- Lenkung (tempabhängig)
     const speedFrac = clamp(absLong / effMaxSpeed, 0, 1);
-    const maxSteer = lerp(0.58, 0.13, Math.pow(speedFrac, 0.65)) * spec.steering * perf.steerMul;
+    const steerFactor = spec.steering * perf.steerMul * profile.steerMul;
+    const maxSteer = lerp(0.58, 0.13, Math.pow(speedFrac, 0.65)) * steerFactor;
     const targetSteer = steerInput * maxSteer;
-    // Etwas knackigere Lenkung (Rate 4,2 → 2,0 statt 3,4 → 1,7): reagiert bei Tastatur und
-    // Touch direkter, ohne bei hohem Tempo zu nervös zu werden.
-    const steerRate = lerp(4.2, 2.0, speedFrac);
+    const steerRate = lerp(4.2, 2.0, speedFrac) * (0.85 + 0.15 * profile.steerMul);
     this.steer = moveToward(this.steer, targetSteer, steerRate * safeDt);
     if (steerInput === 0) {
       this.steer = moveToward(this.steer, 0, steerRate * 1.35 * safeDt);
@@ -175,22 +254,44 @@ export class VehiclePhysics {
       this.nitro = Math.min(1, this.nitro + 0.055 * perf.nitroRegenMul * safeDt);
     }
 
+    // ---------------------------------------------------------- Automatikgetriebe
+    const gearInfo = this.updateGear(safeDt, absLong, effMaxSpeed, throttle);
+    const torque = gearInfo.shifting ? 0.35 : torqueCurve(gearInfo.rpmFrac);
+
     // ---------------------------------------------------------- Längsrichtung
     const topSpeed = effMaxSpeed * (this.nitroActive ? nitroTop : 1);
-    const brakePower = spec.brake * perf.brakeMul;
+    // ABS: Bremskraft wird auf die Haftgrenze begrenzt, das Auto bleibt lenkbar.
+    const absLimit = 11.5 * perf.brakeMul * profile.brakeMul * sample.tractionMul;
+    const brakeFull = spec.brake * perf.brakeMul * profile.brakeMul * (0.72 + 0.28 * sample.tractionMul);
+    const brakePower = Math.min(brakeFull, absLimit * 1.05);
     let accel = 0;
+    let absActive = false;
+    let tcActive = false;
     this.braking = false;
     this.reversing = false;
+
+    // Traktionsgrenze für den Antrieb (TC begrenzt Durchdrehen auf losem Boden/Nässe).
+    let tractionLimit =
+      spec.accel * perf.accelMul * profile.powerMul * tractionSurface * (this.nitroActive ? 1.7 : 1.12);
+    if (Math.abs(vLat) > 2.5) {
+      tractionLimit *= clamp(1 - Math.abs(vLat) / 22, 0.45, 1);
+    }
 
     if (throttle > 0) {
       if (vLong < -0.6) {
         // Bremsassistenz beim Rollen rückwärts.
-        accel += brakePower * throttle;
+        accel += Math.min(brakeFull, absLimit) * throttle;
         this.braking = true;
       } else {
-        const power = spec.accel * perf.accelMul * (this.nitroActive ? nitroThrust : 1);
+        const power = spec.accel * perf.accelMul * profile.powerMul * (this.nitroActive ? nitroThrust : 1);
         const curve = Math.max(0, 1 - Math.max(vLong, 0) / topSpeed);
-        accel += power * throttle * (0.32 + 0.68 * curve);
+        const wantAccel = power * throttle * torque * (0.32 + 0.68 * curve);
+        if (wantAccel > tractionLimit && throttle > 0.05) {
+          tcActive = true;
+          accel += tractionLimit;
+        } else {
+          accel += wantAccel;
+        }
       }
     }
     if (brake > 0) {
@@ -198,23 +299,33 @@ export class VehiclePhysics {
         // Bremsassistenz: kräftig verzögern, kein sofortiges Umkehren.
         accel -= brakePower * brake;
         this.braking = true;
+        if (spec.brake * perf.brakeMul * profile.brakeMul * brake > absLimit * 1.05 && vLong > 2) {
+          absActive = true;
+        }
       } else {
         this.reversing = true;
         const reverseFrac = clamp(Math.abs(Math.min(vLong, 0)) / spec.reverseSpeed, 0, 1);
-        accel -= spec.accel * perf.accelMul * 0.55 * brake * (1 - reverseFrac);
+        const wantRev = spec.accel * perf.accelMul * profile.powerMul * 0.55 * brake * (1 - reverseFrac) * torque;
+        const revLimit = spec.accel * perf.accelMul * profile.powerMul * tractionSurface * 1.12;
+        accel -= Math.min(wantRev, revLimit);
+        if (wantRev > revLimit && brake > 0.05) tcActive = true;
       }
     }
     if (handbrake) {
-      accel -= Math.sign(vLong) * brakePower * 0.22;
+      accel -= Math.sign(vLong) * brakeFull * 0.22;
       if (vLong > 0.6) this.braking = true;
     }
 
-    // Rollwiderstand (konstant) bremst bis auf 0, plus geschwindigkeitsabhängige Dämpfung.
+    // Rollwiderstand (untergrundabhängig) bremst bis auf 0, plus geschwindigkeitsabhängige Dämpfung.
     const prevLong = vLong;
     let nextLong = vLong + accel * safeDt;
     const dragLoss = spec.drag * Math.abs(nextLong) * safeDt;
     if (throttle === 0 && brake === 0) {
-      nextLong = moveToward(nextLong, 0, (spec.rolling + spec.drag * Math.abs(nextLong)) * safeDt);
+      nextLong = moveToward(
+        nextLong,
+        0,
+        (spec.rolling * sample.rollingMul + spec.drag * Math.abs(nextLong)) * safeDt,
+      );
     } else {
       nextLong = moveToward(nextLong, 0, dragLoss);
     }
@@ -223,34 +334,43 @@ export class VehiclePhysics {
     if (handbrake && throttle === 0 && ((prevLong > 0 && nextLong < 0) || (prevLong < 0 && nextLong > 0))) {
       nextLong = 0;
     }
-    nextLong = clamp(nextLong, -spec.reverseSpeed, effMaxSpeed * (this.nitroActive ? Math.max(1.16, nitroTop) : 1.16));
+    nextLong = clamp(
+      nextLong,
+      -spec.reverseSpeed * (0.7 + 0.3 * sample.tractionMul),
+      effMaxSpeed * (this.nitroActive ? Math.max(1.16, nitroTop) : 1.16),
+    );
     this.lastAccel = (nextLong - vLong) / safeDt;
     vLong = nextLong;
+    this.absActive = absActive;
+    this.tcActive = tcActive;
 
     // ---------------------------------------------------------- Querrichtung / Drift
-    let gripRate = spec.grip * perf.gripMul;
+    let gripRate = spec.grip * perf.gripMul * profile.gripMul * gripSurface;
     if (handbrake) gripRate *= 0.2;
     // Bei sehr niedrigem Tempo stabilisieren (kein Rutschen im Stand).
-    if (absLong < 1.2) gripRate = Math.max(gripRate, spec.grip * perf.gripMul * 3);
+    if (absLong < 1.2) gripRate = Math.max(gripRate, spec.grip * perf.gripMul * profile.gripMul * 3);
     vLat *= Math.exp(-gripRate * safeDt);
     vLat = clamp(vLat, -26, 26);
 
     // ---------------------------------------------------------- Gieren
+    const driftFactor = spec.driftFactor * (0.6 + 0.4 * profile.driftFactor);
     let yawRate = 0;
     if (absLong > 0.45) {
       let yawGain = 1;
       if (handbrake && absLong > 3) {
-        yawGain = 1.4 * spec.driftFactor;
+        yawGain = 1.4 * driftFactor;
       } else {
-        yawGain = 1 + clamp(Math.abs(vLat) / 26, 0, 0.3) * (spec.driftFactor - 1);
+        yawGain = 1 + clamp(Math.abs(vLat) / 26, 0, 0.3) * (driftFactor - 1);
       }
-      yawRate = -(vLong / spec.wheelBase) * Math.tan(this.steer) * yawGain;
-      // Querbeschleunigungsgrenze: mit Handbremse darf das Heck weiter ausbrechen.
-      const maxYaw = handbrake ? 2.1 : clamp((13.5 * perf.steerMul) / Math.max(absLong, 1), 0, 2.4 * perf.steerMul);
+      // Auf glattem Grund (Eis/Nässe) folgt das Auto dem Lenkrad träger.
+      const surfaceSteer = 0.55 + 0.45 * clamp(gripSurface, 0, 1);
+      yawRate = -(vLong / spec.wheelBase) * Math.tan(this.steer) * yawGain * surfaceSteer;
+      const maxYaw = handbrake
+        ? 2.1
+        : clamp((13.5 * perf.steerMul * profile.steerMul * surfaceSteer) / Math.max(absLong, 1), 0, 2.4 * perf.steerMul * profile.steerMul);
       yawRate = clamp(yawRate, -maxYaw, maxYaw);
     }
     this.heading += yawRate * safeDt;
-    // Heading auf [-PI, PI] halten (stabil für Interpolation/Tests).
     if (this.heading > Math.PI) this.heading -= Math.PI * 2;
     if (this.heading < -Math.PI) this.heading += Math.PI * 2;
 
@@ -281,9 +401,71 @@ export class VehiclePhysics {
     this.speed = Math.hypot(this.vx, this.vz);
     const lateralSlip = clamp(Math.abs(this.vLat) / 9, 0, 1);
     const handbrakeSlip = handbrake && this.speed > 5 ? 0.35 : 0;
-    this.slip = clamp(lateralSlip + handbrakeSlip, 0, 1);
+    const looseSlip = sample.loose * clamp(this.speed / 25, 0, 0.25);
+    this.slip = clamp(lateralSlip + handbrakeSlip + looseSlip, 0, 1);
     this.drifting =
       !this.destroyed && this.speed > 5 && (Math.abs(this.vLat) > 2.2 || (handbrake && this.speed > 7));
+
+    // Gang/Drehzahl nach der Bewegung nachführen (Anzeige/Audio).
+    this.updateGearRpmOnly(this.speed, effMaxSpeed, throttle);
+  }
+
+  /** Gangwechsel mit Hysterese; liefert Drehzahlanteil und Schaltpause für das Drehmoment. */
+  private updateGear(
+    dt: number,
+    speed: number,
+    topSpeed: number,
+    throttle: number,
+  ): { rpmFrac: number; shifting: boolean } {
+    const gearCount = Math.max(1, Math.round(this.spec.gearCount));
+    let shifting = false;
+    if (this.shiftTimer > 0) {
+      this.shiftTimer -= dt;
+      shifting = true;
+    }
+    const ratio = clamp(speed / Math.max(1, topSpeed), 0, 1.25);
+    let targetGear = this.gear;
+    if (this.vLong < -0.8) {
+      targetGear = -1;
+    } else if (this.gear < 1) {
+      targetGear = 1;
+    } else if (this.shiftTimer <= 0) {
+      if (ratio * gearCount >= this.gear) {
+        // Schaltpunkt hoch: Ende des aktuellen Gangbands.
+        if (this.gear < gearCount) targetGear = this.gear + 1;
+      } else {
+        const downThreshold = (this.gear - 1) / gearCount - 0.05;
+        if (this.gear > 1 && ratio < downThreshold) targetGear = this.gear - 1;
+      }
+    }
+    if (targetGear !== this.gear) {
+      this.gear = targetGear;
+      this.shiftCount += 1;
+      this.shiftTimer = SHIFT_TIME;
+      shifting = true;
+    }
+    this.shifting = shifting;
+    const rpmFrac = this.rpmFraction(ratio, gearCount, speed);
+    const targetRpm = IDLE_RPM + rpmFrac * (REDLINE_RPM - IDLE_RPM) * 0.92 + clamp(throttle, 0, 1) * 220;
+    this.rpm = lerp(this.rpm, targetRpm, 1 - Math.exp(-dt * 14));
+    return { rpmFrac, shifting };
+  }
+
+  private updateGearRpmOnly(speed: number, topSpeed: number, throttle: number): void {
+    const gearCount = Math.max(1, Math.round(this.spec.gearCount));
+    const ratio = clamp(speed / Math.max(1, topSpeed), 0, 1.25);
+    const rpmFrac = this.rpmFraction(ratio, gearCount, speed);
+    const targetRpm = IDLE_RPM + rpmFrac * (REDLINE_RPM - IDLE_RPM) * 0.92 + clamp(throttle, 0, 1) * 220;
+    this.rpm = lerp(this.rpm, targetRpm, 0.22);
+  }
+
+  private rpmFraction(ratio: number, gearCount: number, speed: number): number {
+    if (this.gear <= 0) {
+      return clamp(speed / Math.max(1, this.spec.reverseSpeed), 0, 1) * 0.8;
+    }
+    const lo = (this.gear - 1) / gearCount;
+    const hi = this.gear / gearCount;
+    return clamp((ratio - lo) / Math.max(0.01, hi - lo), 0, 1);
   }
 
   /** Schaden von außen (z. B. Waffen). Löst bei 0 HP die Explosion aus. */
@@ -301,6 +483,8 @@ export class VehiclePhysics {
     this.braking = false;
     this.drifting = false;
     this.slip = 0;
+    this.absActive = false;
+    this.tcActive = false;
     this.vx *= 0.15;
     this.vz *= 0.15;
   }
@@ -378,9 +562,6 @@ export class VehiclePhysics {
           this.vz *= 0.985;
           if (strength > IMPACT_MIN_SPEED && this.collisionCooldown <= 0 && !this.destroyed) {
             this.collisionCooldown = 0.28;
-            // Aufprallschaden: Faktor 1,5 statt 2,4, max. 36 statt 55. Ein Volltreffer bei
-            // 100 km/h kostet ~30 HP (vorher ~55), leichte Rempler ~2–4 HP. So überlebt man
-            // ein Rennen mit 1–2 Fehlern, ohne dass Unfälle harmlos werden.
             const damage = clamp((strength - 2) * 1.5 * (spec.mass / 1400), 0, 36);
             this.health = Math.max(0, this.health - damage);
             const impact: VehicleImpact = {
@@ -402,14 +583,14 @@ export class VehiclePhysics {
   }
 }
 
-/** Reine Hilfsfunktion: Drehzahl aus Geschwindigkeit und Gang (für Motor/Audio). */
+/** Reine Hilfsfunktion: Drehzahl aus Geschwindigkeit und Gang (für Motor/Audio/Tests). */
 export function computeRpm(
   speed: number,
   maxSpeed: number,
   gearCount: number,
   throttle: number,
-  idleRpm = 850,
-  redlineRpm = 6800,
+  idleRpm = IDLE_RPM,
+  redlineRpm = REDLINE_RPM,
 ): { rpm: number; gear: number } {
   const ratio = clamp(Math.abs(speed) / Math.max(1, maxSpeed), 0, 1.1);
   const gearFloat = Math.min(gearCount - 1, Math.floor(ratio * gearCount));

@@ -303,6 +303,11 @@ export class TrafficSystem implements TrafficEventSink {
     return this.preset;
   }
 
+  /** Straßennässe 0..1 aus dem Wetter an die Verkehrssimulation weitergeben. */
+  setWeatherWetness(wetness: number): void {
+    this.cars.setWeatherWetness(wetness);
+  }
+
   // ------------------------------------------------------------------ Simulation (fester Schritt)
 
   fixedUpdate(dt: number): void {

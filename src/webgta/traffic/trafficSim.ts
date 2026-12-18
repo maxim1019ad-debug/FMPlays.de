@@ -1,4 +1,5 @@
 import { mulberry32 } from '../gfx/noise';
+import { profileForTrafficKind } from '../vehicle/vehicleClasses';
 import { getSignalGroupColor, type Lane, type RoadGraph } from '../world/roadGraph';
 import { bezierPos, bezierTangent, type LaneConnection, type LaneNavigator } from './laneNav';
 import type { Pedestrian } from './pedestrianSim';
@@ -108,6 +109,8 @@ export class CarSim {
   private nextId = 1;
   private activeCount = 0;
   private limit = MAX_CARS_CAPACITY;
+  /** Straßennässe 0..1 (Regen): vorsichtigeres Fahren, längere Bremswege. */
+  private wetness = 0;
 
   // Scratch-Objekte (keine Allokation im Frame).
   private readonly ptA = { x: 0, z: 0 };
@@ -179,6 +182,11 @@ export class CarSim {
 
   get activeCars(): number {
     return this.activeCount;
+  }
+
+  /** Nässe 0..1 aus dem Wetter (Regen lässt NPCs langsamer und sanfter fahren). */
+  setWeatherWetness(wetness: number): void {
+    this.wetness = Number.isFinite(wetness) ? Math.min(1, Math.max(0, wetness)) : 0;
   }
 
   /** Setzt die maximale Anzahl aktiver Autos (Preset). Zuviele werden von hinten entladen. */
@@ -394,6 +402,8 @@ export class CarSim {
     }
 
     let target = car.lane ? car.lane.speedLimit * car.speedFactor : 12;
+    // Regen: langsamer und mit mehr Abstand (angepasstes Klassenprofil).
+    if (this.wetness > 0) target *= 1 - 0.18 * this.wetness;
     if (car.state === 'flee') {
       car.fleeTimer -= 0.1;
       target *= 1.25;
@@ -668,11 +678,17 @@ export class CarSim {
   // ------------------------------------------------------------------ Bewegung
 
   private moveDrive(car: NpcCar, dt: number): void {
+    // Fahrwerte aus dem Klassenprofil (gleiche Profile wie Spielerfahrzeuge) + Nässe.
+    const profile = profileForTrafficKind(car.kind);
+    const wetMul = 1 - 0.22 * this.wetness;
+    const massFactor = Math.min(1.15, Math.max(0.6, 1400 / Math.max(700, profile.mass)));
+    const accel = ACCEL * profile.powerMul * massFactor * wetMul;
+    const brake = BRAKE * (0.8 + 0.2 * profile.brakeMul) * wetMul;
     // Geschwindigkeit an Zielgeschwindigkeit annähern.
     if (car.speed < car.targetSpeed) {
-      car.speed = Math.min(car.targetSpeed, car.speed + ACCEL * dt);
+      car.speed = Math.min(car.targetSpeed, car.speed + accel * dt);
     } else {
-      car.speed = Math.max(car.targetSpeed, car.speed - BRAKE * dt);
+      car.speed = Math.max(car.targetSpeed, car.speed - brake * dt);
     }
     if (car.speed < 0.01) car.speed = 0;
 

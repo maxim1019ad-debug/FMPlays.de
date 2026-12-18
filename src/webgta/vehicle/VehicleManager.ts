@@ -51,6 +51,8 @@ interface VehicleEntry {
   explodedHandled: boolean;
   prevNitro: boolean;
   prevBrake: boolean;
+  prevShiftCount: number;
+  prevGear: number;
   throttleInput: number;
   rpm: number;
   gear: number;
@@ -82,6 +84,7 @@ export class VehicleManager {
   private footHeading = 0;
   private readonly driveInput = new DrivingInputProcessor();
   private rainIntensity = 0;
+  private weatherWetness = 0;
   private disposed = false;
   /** Innenansicht (Cockpit) aktiv? */
   private interiorView = false;
@@ -144,6 +147,8 @@ export class VehicleManager {
       explodedHandled: false,
       prevNitro: false,
       prevBrake: false,
+      prevShiftCount: 0,
+      prevGear: 1,
       throttleInput: 0,
       rpm: 850,
       gear: 1,
@@ -402,9 +407,11 @@ export class VehicleManager {
     }
   }
 
-  /** Regenstärke 0..1 (für Scheibenwischer am Spielerauto). */
-  setWeatherRain(rain: number): void {
+  /** Regenstärke 0..1 (für Scheibenwischer am Spielerauto); Nässe der Straße 0..1. */
+  setWeatherRain(rain: number, wetness?: number): void {
     this.rainIntensity = Number.isFinite(rain) ? clamp(rain, 0, 1) : 0;
+    const wet = Number.isFinite(wetness) ? (wetness as number) : this.rainIntensity;
+    this.weatherWetness = clamp(wet, 0, 1);
   }
 
   // ------------------------------------------------------------ Fester Physikschritt
@@ -415,7 +422,7 @@ export class VehicleManager {
       const isPlayer = entry === this.active;
       const input = isPlayer ? this.readDrivingInput(dt, entry) : IDLE_INPUT;
       entry.throttleInput = isPlayer ? input.throttle : 0;
-      entry.physics.step(dt, input, this.colliders);
+      entry.physics.step(dt, input, this.colliders, { wetness: this.weatherWetness });
 
       // Aufpralle: Funken, Schaden-Event, Aufprallsound.
       for (const impact of entry.physics.impacts) {
@@ -501,10 +508,16 @@ export class VehicleManager {
     const active = this.active;
     if (active) {
       const p = active.physics;
-      // Motorsound aus Geschwindigkeit und Gang.
-      const { rpm, gear } = computeRpm(p.speed, p.spec.maxSpeed, p.spec.gearCount, active.throttleInput);
-      active.gear = gear;
-      active.rpm = lerp(active.rpm, rpm, 1 - Math.exp(-safeDt * 8));
+      // Motorsound aus echtem Gang/Drehzahl der Physik (Automatikgetriebe).
+      const fallback = computeRpm(p.speed, p.spec.maxSpeed, p.spec.gearCount, active.throttleInput);
+      const rpm = p.rpm > 0 ? p.rpm : fallback.rpm;
+      active.gear = p.gear;
+      active.rpm = lerp(active.rpm, rpm, 1 - Math.exp(-safeDt * 12));
+      if (p.shiftCount !== active.prevShiftCount) {
+        active.prevShiftCount = p.shiftCount;
+        this.audio.playShift();
+      }
+      active.prevGear = p.gear;
       if (shouldRenderInterior(true, this.interiorView, this.photoMode)) {
         const spec = p.spec;
         const eye = interiorEyeOffset(spec);
@@ -537,6 +550,7 @@ export class VehicleManager {
         nitro: p.nitroActive,
         siren: p.spec.hasLightbar && !p.destroyed,
         engineKind: p.spec.id === 'terraHauler' || /truck|lkw|hauler/i.test(p.spec.name) ? 'truck' : 'car',
+        tone: p.profile.engineTone,
       });
     } else {
       this.audio.update(safeDt, {
@@ -702,6 +716,11 @@ export class VehicleManager {
     drifting: boolean;
     gear: number;
     rpm: number;
+    surface: string;
+    profile: string;
+    absActive: boolean;
+    tcActive: boolean;
+    shifting: boolean;
     vehicles: number;
     onFoot: boolean;
     carView: 'exterior' | 'interior';
@@ -718,6 +737,11 @@ export class VehicleManager {
       drifting: active?.physics.drifting ?? false,
       gear: active?.gear ?? 0,
       rpm: active?.rpm ?? 0,
+      surface: active?.physics.surface ?? 'asphalt',
+      profile: active?.physics.profile.id ?? '',
+      absActive: active?.physics.absActive ?? false,
+      tcActive: active?.physics.tcActive ?? false,
+      shifting: active?.physics.shifting ?? false,
       vehicles: this.vehicles.length,
       onFoot: this.onFoot,
       carView: this.interiorView ? 'interior' : 'exterior',
