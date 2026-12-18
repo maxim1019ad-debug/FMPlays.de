@@ -106,7 +106,7 @@ export const VEHICLE_SPECS: Readonly<Record<string, VehicleSpec>> = {
     name: 'Bronto 440',
     classId: 'muscle',
     classLabel: 'Muscle Car',
-    glb: '/assets/webgta/vehicles/kenney/race.glb',
+    glb: '/assets/webgta/vehicles/grab3d/muscle-car.glb',
     bodyColor: 0xe0661a,
     length: 4.6,
     halfWidth: 1.0,

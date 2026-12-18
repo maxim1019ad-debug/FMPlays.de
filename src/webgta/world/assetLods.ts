@@ -407,7 +407,7 @@ export function lodKeyFor(modelKey: string): string | null {
   if (modelKey === 'real-tree') return 'tree-lod';
   if (modelKey.startsWith('real-bush')) return 'bush-lod';
   if (modelKey === 'real-rock' || modelKey === 'real-boulder') return 'rock-lod';
-  if (modelKey === 'palm-a' || modelKey === 'palm-b') return 'palm-lod';
+  if (modelKey === 'palm-a' || modelKey === 'palm-b' || modelKey === 'real-palm') return 'palm-lod';
   if (modelKey.startsWith('bld-') && !modelKey.endsWith('-lod')) return `${modelKey}-lod`;
   return null;
 }

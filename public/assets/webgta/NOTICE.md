@@ -7,8 +7,8 @@ Es werden keine echten Marken, Logos oder Fahrzeugnamen verwendet. Fahrzeuge und
 
 | Bereich | Quelle | Autor | Lizenz |
 |---|---|---|---|
-| Fahrzeuge (realistisch) | Grab3D – Cozy Retro Cars Kit | Grab3D | CC0 1.0 |
-| Fahrzeuge (Low-Poly) | Kenney Car Kit 3.1 | Kenney (www.kenney.nl) | CC0 1.0 |
+| Fahrzeuge (realistisch) | Grab3D – Cozy Retro Cars Kit, Cozy Cars Kit, Cozy Construction Kit | Grab3D | CC0 1.0 |
+| Palme (realistisch) | Grab3D – Cozy Nature Kit (Light-Variante) | Grab3D | CC0 1.0 |
 | Straßen, Laternen, Ampeln, Schilder | Kenney City Kit (Roads) 2.2 | Kenney (www.kenney.nl) | CC0 1.0 |
 | Hochhäuser, Geschäfte | Kenney City Kit (Commercial) 2.1 | Kenney (www.kenney.nl) | CC0 1.0 |
 | Wohnhäuser | Kenney City Kit (Suburban) 2.0 | Kenney (www.kenney.nl) | CC0 1.0 |
@@ -97,11 +97,13 @@ Es werden keine echten Marken, Logos oder Fahrzeugnamen verwendet. Fahrzeuge und
 | `nature/tree_small.glb` | https://kenney.nl/assets/nature-kit | Kenney (www.kenney.nl) | CC0 1.0 |
 | `vehicles/grab3d/1990s-police-car.glb` | https://grab3d.com/models/vehicles/1990s-police-car/ | Grab3D | CC0 1.0 |
 | `vehicles/grab3d/1990s-sedan.glb` | https://grab3d.com/models/vehicles/1990s-sedan/ | Grab3D | CC0 1.0 |
+| `vehicles/grab3d/1990s-minivan.glb` | https://grab3d.com/models/vehicles/1990s-minivan/ | Grab3D | CC0 1.0 |
+| `vehicles/grab3d/delivery-truck.glb` | https://grab3d.com/models/vehicles/delivery-truck/ | Grab3D | CC0 1.0 |
+| `vehicles/grab3d/muscle-car.glb` | https://grab3d.com/models/vehicles/muscle-car/ | Grab3D | CC0 1.0 |
 | `vehicles/grab3d/1990s-sports-car.glb` | https://grab3d.com/models/vehicles/1990s-sports-car/ | Grab3D | CC0 1.0 |
 | `vehicles/grab3d/1990s-suv.glb` | https://grab3d.com/models/vehicles/1990s-suv/ | Grab3D | CC0 1.0 |
 | `vehicles/grab3d/1990s-taxi.glb` | https://grab3d.com/models/vehicles/1990s-taxi/ | Grab3D | CC0 1.0 |
-| `vehicles/kenney/race.glb` | https://kenney.nl/assets/car-kit | Kenney (www.kenney.nl) | CC0 1.0 |
-| `vehicles/kenney/van.glb` | https://kenney.nl/assets/car-kit | Kenney (www.kenney.nl) | CC0 1.0 |
+| `real3/models/palm_tree.glb` | https://grab3d.com/models/nature/palm-tree/ | Grab3D | CC0 1.0 |
 
 ## Echte Gebäude-Modelle (`buildings/`)
 
@@ -153,7 +155,8 @@ Modell gefunden; diese beiden Gebäudetypen bleiben prozedural (siehe `src/webgt
 ## Hinweise
 
 - Die Kenney-Pakete wurden als ZIP geladen und nur die benötigten GLB-Dateien entpackt. Die beiliegende `License.txt` der Pakete bestätigt CC0.
-- Grab3D: Die Modelle wurden einzeln als GLB geladen. Die Lizenz (`LICENSE.txt`) bestätigt CC0 1.0. Die Modelle sind prozedural erstellt, ohne generative KI für Geometrie oder Texturen.
+- Grab3D: Die Modelle wurden einzeln als GLB geladen (Runde 1: 5 Fahrzeuge; Runde 3: `muscle-car`, `1990s-minivan`, `delivery-truck`, `palm_tree` aus der Light-Variante). Die Modellseiten bestätigen CC0 1.0. Die Modelle sind prozedural erstellt, ohne generative KI für Geometrie oder Texturen.
+- Die früheren Low-Poly-Fahrzeuge von Kenney (`vehicles/kenney/race.glb`, `van.glb`) wurden durch die Grab3D-Modelle ersetzt und entfernt.
 - Poly Haven und ambientCG stehen komplett unter CC0 1.0.
 - HDRI-Dateien wurden von Poly Haven in 1k als `.hdr` geladen und nur umbenannt (`sky_day_1k.hdr`, `sky_night_1k.hdr`).
 - PBR-Texturen (2K-WebP) und echte Modelle liegen unter `real/` und `real2/` (siehe `real/NOTICE.md`, `real2/NOTICE.md`).

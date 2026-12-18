@@ -512,8 +512,7 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     const pick = (list: readonly string[]): string => list[Math.abs(h) % list.length]!;
     if (key === 'tree_default' || key === 'tree_oak' || key === 'tree_detailed') return 'real-tree';
     if (key === 'tree_small') return 'real-tree';
-    if (key === 'tree_palm') return 'palm-a';
-    if (key === 'tree_palmTall') return 'palm-b';
+    if (key === 'tree_palm' || key === 'tree_palmTall') return 'real-palm';
     if (key === 'bush') return pick(['real-bush-a', 'real-bush-b', 'real-bush-c', 'real-bush-d']);
     if (key === 'rock') return pick(['real-rock', 'real-boulder']);
     return key;
@@ -547,6 +546,7 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
       if (realKey !== veg.key && assets.get(realKey)) {
         modelKey = realKey;
         if (veg.key === 'tree_small') height *= 0.62;
+        if (veg.key === 'tree_palmTall') height *= 1.08;
         if (modelKey === 'palm-b') height *= 0.92;
         if (veg.key === 'bush') height *= 0.9;
         if (modelKey === 'real-bush-d') height *= 0.55;
@@ -596,7 +596,7 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
         }
         if (x < b.x0 + 0.5 || x > b.x1 - 0.5 || z < b.z0 + 0.5 || z > b.z1 - 0.5) continue;
         const palm = isPalmDistrict || rng() < 0.45;
-        const model = palm ? (rng() < 0.5 ? 'palm-a' : 'palm-b') : 'real-tree';
+        const model = palm ? (assets.get('real-palm') ? 'real-palm' : 'palm-a') : 'real-tree';
         const height = palm ? 7.2 + rng() * 3.2 : 6.2 + rng() * 2.6;
         pushVegetation(model, x, z, height, rng() * Math.PI * 2, baseY);
       }

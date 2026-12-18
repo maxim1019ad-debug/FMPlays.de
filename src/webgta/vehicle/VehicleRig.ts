@@ -161,6 +161,8 @@ export class VehicleRig {
   private readonly overlayGroup = new THREE.Group();
   /** Zusätzliche Detail-Optik (Grill, Linsen, Schilder, Auspuff, Spiegel, Spoiler, Innenraum). */
   private readonly detailGroup = new THREE.Group();
+  /** Nummernschilder (fiktiv) – auch bei echten GLB-Modellen ergänzt. */
+  private readonly plateGroup = new THREE.Group();
 
   private readonly bodyMaterial: THREE.MeshPhysicalMaterial;
   private readonly glassMaterial: THREE.MeshPhysicalMaterial;
@@ -212,6 +214,8 @@ export class VehicleRig {
     this.bodyRoll.add(this.overlayGroup);
     this.overlayGroup.name = 'Lights';
     this.detailGroup.name = 'Details';
+    this.plateGroup.name = 'Plates';
+    this.bodyRoll.add(this.plateGroup);
 
     const halfW = spec.halfWidth;
     const halfL = spec.halfLength;
@@ -429,6 +433,7 @@ export class VehicleRig {
     this.buildDetailOverlay(headY);
     // Detail- und Leuchten-Meshes je Material bündeln (aus ~46 werden ~12 Draw Calls).
     mergeMeshesByMaterial(this.detailGroup, (geo) => this.trackGeometry(geo));
+    mergeMeshesByMaterial(this.plateGroup, (geo) => this.trackGeometry(geo));
     mergeMeshesByMaterial(this.overlayGroup, (geo) => this.trackGeometry(geo));
 
     // Start: prozeduraler Bau, bis ein GLB-Template geladen ist.
@@ -539,10 +544,15 @@ export class VehicleRig {
       add(pipeGeo, chrome, px * spec.halfWidth, 0.25, -spec.halfLength - 0.04, Math.PI / 2);
       add(pipeHoleGeo, darkTrim, px * spec.halfWidth, 0.25, -spec.halfLength - 0.165, Math.PI / 2);
     }
-    // Nummernschilder vorn und hinten (fiktiv)
+    // Nummernschilder vorn und hinten (fiktiv) – eigene Gruppe, bleibt auch bei echten Modellen.
     const plateGeo = this.trackGeometry(new THREE.PlaneGeometry(0.54, 0.13));
-    add(plateGeo, plateMat, 0, 0.42, spec.halfLength + 0.065);
-    add(plateGeo, plateMat, 0, 0.45, -spec.halfLength - 0.06, 0, Math.PI);
+    for (const plate of [
+      add(plateGeo, plateMat, 0, 0.42, spec.halfLength + 0.065),
+      add(plateGeo, plateMat, 0, 0.45, -spec.halfLength - 0.06, 0, Math.PI),
+    ]) {
+      this.detailGroup.remove(plate);
+      this.plateGroup.add(plate);
+    }
     // Seitenspiegel (Wagenfarbe) + Arme
     const mirrorGeo = boxGeo(0.17, 0.1, 0.21);
     const armGeo = boxGeo(0.1, 0.04, 0.06);
@@ -592,6 +602,7 @@ export class VehicleRig {
   private buildProcedural(): void {
     this.clearVisual();
     this.hasTemplate = false;
+    this.detailGroup.visible = true;
     const spec = this.spec;
     const W = spec.halfWidth * 2;
     const L = spec.halfLength * 2;
@@ -746,6 +757,9 @@ export class VehicleRig {
     const spec = this.spec;
     this.clearVisual();
     this.hasTemplate = true;
+    // Echte GLB-Modelle bringen Grill, Spoiler, Spiegel, Griffe, Auspuff und Innenraum mit:
+    // die im Code gebauten Zusatzteile ausblenden, nur die Nummernschilder bleiben.
+    this.detailGroup.visible = false;
 
     const model = template.source.clone(true);
     model.name = `GLB_${spec.id}`;
@@ -1117,7 +1131,7 @@ export class VehicleRig {
     this.lodFar = far;
     // Ferne Fahrzeuge: Innenraum-/Anbau-Details komplett ausblenden (viele kleine Meshes,
     // die sonst Draw Calls und Schattenwurf kosten).
-    this.detailGroup.visible = !far;
+    this.detailGroup.visible = !far && !this.hasTemplate;
     this.overlayGroup.visible = !far;
     this.wiperGroup.visible = this.wiperActive && !far;
     this.lightbarGroup.visible = this.spec.hasLightbar && !far;

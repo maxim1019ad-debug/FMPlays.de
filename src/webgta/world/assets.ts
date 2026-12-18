@@ -111,6 +111,8 @@ const BASE_MODEL_FILES: Record<string, { path: string; category: ModelTemplate['
   'real2-flower': { path: 'real2/models/flower_gazania/flower_gazania_1k.gltf', category: 'nature' },
   'real2-barrier': { path: 'real2/models/concrete_road_barrier/concrete_road_barrier_1k.gltf', category: 'prop' },
   'real2-trashbag': { path: 'real2/models/trashbag/trashbag_1k.gltf', category: 'prop' },
+  // Runde 3: echte Grab3D-Palme (CC0) unter real3/, ersetzt die prozeduralen Palmen.
+  'real-palm': { path: 'real3/models/palm_tree.glb', category: 'nature' },
 };
 
 /** Echte Gebäude-Modelle (Mint, CC0) unter buildings/ – Schlüssel `bld-<typ>`. */
@@ -208,7 +210,7 @@ function buildTemplate(key: string, category: ModelTemplate['category'], gltf: {
     part.geometry.computeBoundingSphere();
     const material = part.material as THREE.MeshStandardMaterial;
     const adjust = material.clone();
-    const isReal = markedReal || key.startsWith('real-') || key.startsWith('real2-') || key.startsWith('palm-');
+    const isReal = markedReal || key.startsWith('real-') || key.startsWith('real2-') || key.startsWith('real3-') || key.startsWith('palm-');
     if (adjust.map) {
       adjust.map.colorSpace = THREE.SRGBColorSpace;
       adjust.map.anisotropy = Math.max(adjust.map.anisotropy, 4);
@@ -306,7 +308,7 @@ export class AssetLibrary {
 
     const workers = Array.from({ length: Math.max(1, Math.min(concurrency, entries.length)) }, () => worker());
     await Promise.all(workers);
-    // Prozedurale Palmen (CC0, zur Laufzeit gebaut) als gleichwertige Vorlagen ergänzen.
+    // Prozedurale Palmen (CC0, zur Laufzeit gebaut) nur als Fallback, falls das echte Palmen-GLB fehlt.
     try {
       for (const palm of createPalmTemplates()) {
         if (!this.templates.has(palm.key)) this.templates.set(palm.key, palm);
