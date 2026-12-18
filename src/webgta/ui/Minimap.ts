@@ -3,19 +3,36 @@ import type { MinimapData, MinimapRoad } from './minimapData';
 export interface MinimapOptions {
   /** Kantenlänge in CSS-Pixeln (quadratisch). */
   size?: number;
-  /** Maximale Neuzeichnungen pro Sekunde (Standard 8). */
+  /** Maximale Neuzeichnungen pro Sekunde (Standard 10). */
   maxFps?: number;
   onRequestData?: () => MinimapData | null;
 }
 
 const DEFAULT_SIZE = 164;
-const DEFAULT_MAX_FPS = 8;
+const DEFAULT_MAX_FPS = 10;
 const VIEW_SPAN_METERS = 200;
+const PRERENDER_SIZE = 1600;
+const CORNER_RADIUS = 14;
+const PACKAGE_RANGE = 60;
+const DASH_PATTERN = [6, 5];
+
+const ROAD_STYLE: Record<string, { width: number; color: string }> = {
+  ring: { width: 9.5, color: '#ffd166' },
+  arterial: { width: 6.2, color: '#e6edf7' },
+  collector: { width: 3.2, color: '#93a3b8' },
+};
+
+const DISTRICT_LABEL_ALPHA = 0.62;
 
 /**
- * Canvas-2D-Minimap: Straßenverlauf, Distrikt-Farben, Wasser, POIs, Spielerpfeil,
- * Missionsziel (gelb), Fahndungs-Sterne und Norden. Zeichnet höchstens 8-mal pro Sekunde
- * und nur, wenn sich etwas geändert hat. Ohne Weltdaten erscheint ein Platzhalter.
+ * Canvas-2D-Minimap im GTA-Stil:
+ * - Das Stadtbild (Distrikte, Wasser mit heller Kante, Strand, Grünflächen, Gebäude-Blöcke,
+ *   Straßen mit Hierarchie, Stege, Wahrzeichen, Distriktnamen) wird EINMAL in ein
+ *   Offscreen-Canvas (1600×1600, 1 px/m) vorgerendert und beim Zeichnen nur als Ausschnitt
+ *   kopiert.
+ * - Dynamisch sind nur Marker: Spielerpfeil/Auto mit Blickrichtung, Missionsziel (gelb),
+ *   Läden (orange/violett/pink), Taxi (türkis), Pakete (grün), POIs und Fahndungsring.
+ * - Zeichnet höchstens 10-mal pro Sekunde und nur bei Änderungen; keine Allokationen pro Frame.
  */
 export class Minimap {
   readonly canvas: HTMLCanvasElement;
@@ -26,10 +43,16 @@ export class Minimap {
 
   private data: MinimapData | null = null;
   private provider: (() => MinimapData | null) | null = null;
+  private prerender: HTMLCanvasElement | null = null;
+  private preMinX = -800;
+  private preMinZ = -800;
+  private preSpanX = 1600;
+  private preSpanZ = 1600;
 
   private playerX = 0;
   private playerZ = 0;
   private playerHeading = 0;
+  private inVehicle = false;
 
   private targetActive = false;
   private targetX = 0;
@@ -47,6 +70,7 @@ export class Minimap {
 
   private lastDrawMs = -Infinity;
   private dirty = true;
+  private lastDistrictLabel = '';
 
   constructor(canvas: HTMLCanvasElement, options: MinimapOptions = {}) {
     this.canvas = canvas;
@@ -76,7 +100,9 @@ export class Minimap {
   }
 
   setData(data: MinimapData | null): void {
+    if (this.data === data) return;
     this.data = data;
+    this.prerender = null;
     this.dirty = true;
   }
 
@@ -94,6 +120,13 @@ export class Minimap {
     this.playerX = x;
     this.playerZ = z;
     this.playerHeading = heading;
+    this.dirty = true;
+  }
+
+  /** Zeigt statt des Pfeils ein Fahrzeug-Symbol (wenn der Spieler im Auto sitzt). */
+  setInVehicle(inVehicle: boolean): void {
+    if (inVehicle === this.inVehicle) return;
+    this.inVehicle = inVehicle;
     this.dirty = true;
   }
 
@@ -148,6 +181,7 @@ export class Minimap {
       const provided = this.provider();
       if (provided) {
         this.data = provided;
+        this.prerender = null;
         this.dirty = true;
       }
     }
@@ -158,214 +192,396 @@ export class Minimap {
     const ctx = this.ctx;
     if (!ctx) return;
 
-    ctx.save();
-    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     const size = this.size;
     const half = size / 2;
-
+    ctx.save();
+    ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
     ctx.clearRect(0, 0, size, size);
-    ctx.fillStyle = 'rgba(6, 10, 20, 0.92)';
+    ctx.fillStyle = '#0a1220';
     ctx.fillRect(0, 0, size, size);
+
+    // Runde Ecke als Clip (wie ein echtes GTA-Minimap-Rad).
+    ctx.save();
+    this.roundRectPath(ctx, 0, 0, size, size, CORNER_RADIUS);
+    ctx.clip();
 
     if (!this.data) {
       this.drawPlaceholder(ctx, size);
-      this.drawOverlay(ctx, size);
+      ctx.restore();
+      this.drawOverlay(ctx, size, null);
       ctx.restore();
       return;
     }
 
+    const pre = this.ensurePrerender(this.data);
     const scale = size / VIEW_SPAN_METERS;
     const sx = (x: number): number => half + (x - this.playerX) * scale;
     const sy = (z: number): number => half + (z - this.playerZ) * scale;
 
-    // Distrikte
-    ctx.globalAlpha = 0.62;
-    for (const district of this.data.districts) {
-      this.fillRect(ctx, district.x0, district.z0, district.x1, district.z1, sx, sy, size, district.fill);
-    }
-    ctx.globalAlpha = 1;
-
-    // Wasser + Strand
-    const water = this.data.water;
-    if (water) {
-      this.fillRect(ctx, water.x0, water.z0, water.x1, water.z1, sx, sy, size, water.color);
-      if (water.beach) {
-        this.fillRect(
-          ctx,
-          water.beach.x0,
-          water.beach.z0,
-          water.beach.x1,
-          water.beach.z1,
-          sx,
-          sy,
-          size,
-          water.beach.color,
-        );
-      }
+    if (pre) {
+      const ppmX = pre.width / this.preSpanX;
+      const ppmY = pre.height / this.preSpanZ;
+      const srcW = VIEW_SPAN_METERS * ppmX;
+      const srcH = VIEW_SPAN_METERS * ppmY;
+      const srcX = (this.playerX - this.preMinX) * ppmX - srcW / 2;
+      const srcY = (this.playerZ - this.preMinZ) * ppmY - srcH / 2;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(pre, srcX, srcY, srcW, srcH, 0, 0, size, size);
     }
 
-    // Stege
-    if (this.data.piers) {
-      ctx.fillStyle = 'rgba(148, 120, 92, 0.85)';
-      for (const pier of this.data.piers) {
-        const x0 = sx(pier.x - pier.halfWidth);
-        const x1 = sx(pier.x + pier.halfWidth);
-        const y0 = sy(pier.z0);
-        const y1 = sy(pier.z1);
-        ctx.fillRect(x0, y0, Math.max(1, x1 - x0), y1 - y0);
-      }
-    }
-
-    // Straßen: erst dunkles Casing, dann farbige Fahrbahn.
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-    const roads = this.data.roads;
-    ctx.beginPath();
-    for (const road of roads) this.traceRoad(ctx, road, sx, sy, scale, 2);
-    ctx.strokeStyle = 'rgba(2, 6, 14, 0.8)';
-    ctx.stroke();
-
-    for (const road of roads) {
-      ctx.beginPath();
-      this.traceRoad(ctx, road, sx, sy, scale, 0);
-      ctx.strokeStyle = road.color ?? this.roadColor(road.kind);
-      ctx.stroke();
-    }
-
-    // POIs
+    // POIs (dezent)
     if (this.data.pois) {
       const poiColors = this.data.colors?.poi;
-      const margin = 3;
       for (const poi of this.data.pois) {
         const px = sx(poi.x);
         const py = sy(poi.z);
-        if (px < margin || py < margin || px > size - margin || py > size - margin) continue;
+        if (px < 4 || py < 4 || px > size - 4 || py > size - 4) continue;
         ctx.beginPath();
-        ctx.arc(px, py, 2.4, 0, Math.PI * 2);
+        ctx.arc(px, py, 2.3, 0, Math.PI * 2);
         ctx.fillStyle = (poi.kind && poiColors?.[poi.kind]) || '#ffffff';
         ctx.fill();
-        ctx.strokeStyle = 'rgba(4, 8, 16, 0.9)';
         ctx.lineWidth = 1;
+        ctx.strokeStyle = 'rgba(4, 8, 16, 0.9)';
         ctx.stroke();
       }
     }
 
-    // Läden (eigene Farbe, nicht gelb wie die Missionsziele)
+    // Läden (orange/violett/pink, mit hellem Kern)
     for (const shop of this.shops) {
       const px = sx(shop.x);
       const py = sy(shop.z);
-      if (px < 4 || py < 4 || px > size - 4 || py > size - 4) continue;
+      if (px < 5 || py < 5 || px > size - 5 || py > size - 5) continue;
+      this.drawDot(ctx, px, py, 3.8, shop.color);
       ctx.beginPath();
-      ctx.arc(px, py, 3.2, 0, Math.PI * 2);
-      ctx.fillStyle = shop.color;
+      ctx.arc(px, py, 1.3, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
       ctx.fill();
-      ctx.lineWidth = 1.2;
-      ctx.strokeStyle = 'rgba(4, 8, 16, 0.95)';
-      ctx.stroke();
     }
 
-    // Taxistand (türkis)
+    // Taxistand (türkis, Raute)
     if (this.taxiStand) {
       const px = sx(this.taxiStand.x);
       const py = sy(this.taxiStand.z);
-      if (px >= 5 && py >= 5 && px <= size - 5 && py <= size - 5) {
-        ctx.beginPath();
-        ctx.arc(px, py, 3.6, 0, Math.PI * 2);
-        ctx.fillStyle = this.taxiStand.color;
-        ctx.fill();
-        ctx.lineWidth = 1.2;
-        ctx.strokeStyle = 'rgba(4, 8, 16, 0.95)';
-        ctx.stroke();
+      if (px >= 6 && py >= 6 && px <= size - 6 && py <= size - 6) {
+        this.drawDiamond(ctx, px, py, 4.2, this.taxiStand.color, 'rgba(4, 8, 16, 0.95)', 1.4);
       }
     }
 
-    // Kiezpakete nur in der Nähe (60 m), dezent grün
+    // Kiezpakete nur in der Nähe (60 m), grün
+    const rangeSq = PACKAGE_RANGE * PACKAGE_RANGE;
     for (let i = 0; i < this.packages.length; i += 1) {
       const paket = this.packages[i]!;
       const dx = paket.x - this.playerX;
       const dz = paket.z - this.playerZ;
-      if (dx * dx + dz * dz > 60 * 60) continue;
+      if (dx * dx + dz * dz > rangeSq) continue;
       const px = sx(paket.x);
       const py = sy(paket.z);
-      if (px < 3 || py < 3 || px > size - 3 || py > size - 3) continue;
+      if (px < 4 || py < 4 || px > size - 4 || py > size - 4) continue;
       ctx.beginPath();
-      ctx.arc(px, py, 2, 0, Math.PI * 2);
+      ctx.arc(px, py, 2.3, 0, Math.PI * 2);
       ctx.fillStyle = '#7dffb2';
       ctx.fill();
+      ctx.lineWidth = 1;
+      ctx.strokeStyle = 'rgba(4, 20, 10, 0.9)';
+      ctx.stroke();
     }
 
     // Taxi-Ziel (orange, eigener Diamant)
     if (this.taxiTargetActive) {
       let tx = sx(this.taxiTargetX);
       let ty = sy(this.taxiTargetZ);
-      const margin = 9;
+      const margin = 10;
       const clamped = tx < margin || ty < margin || tx > size - margin || ty > size - margin;
       tx = Math.max(margin, Math.min(size - margin, tx));
       ty = Math.max(margin, Math.min(size - margin, ty));
-      ctx.save();
-      ctx.translate(tx, ty);
-      ctx.rotate(Math.PI / 4);
-      ctx.fillStyle = clamped ? '#ff9f43' : '#ffb347';
-      ctx.strokeStyle = 'rgba(20, 10, 0, 0.9)';
-      ctx.lineWidth = 2;
-      const s = clamped ? 3.6 : 4.6;
-      ctx.fillRect(-s, -s, s * 2, s * 2);
-      ctx.strokeRect(-s, -s, s * 2, s * 2);
-      ctx.restore();
+      this.drawDiamond(ctx, tx, ty, clamped ? 4.0 : 5.0, clamped ? '#ff9f43' : '#ffb347', 'rgba(20, 10, 0, 0.92)', 2);
     }
 
     // Missionsziel (gelb)
     if (this.targetActive) {
       let tx = sx(this.targetX);
       let ty = sy(this.targetZ);
-      const margin = 9;
+      const margin = 10;
       const clamped = tx < margin || ty < margin || tx > size - margin || ty > size - margin;
       tx = Math.max(margin, Math.min(size - margin, tx));
       ty = Math.max(margin, Math.min(size - margin, ty));
-      ctx.save();
-      ctx.translate(tx, ty);
-      ctx.rotate(Math.PI / 4);
-      ctx.fillStyle = '#ffd23f';
-      ctx.strokeStyle = 'rgba(20, 12, 0, 0.9)';
-      ctx.lineWidth = 2;
-      const s = clamped ? 4.2 : 5.2;
-      ctx.fillRect(-s, -s, s * 2, s * 2);
-      ctx.strokeRect(-s, -s, s * 2, s * 2);
-      ctx.restore();
+      this.drawDiamond(ctx, tx, ty, clamped ? 4.6 : 5.8, '#ffd23f', 'rgba(20, 12, 0, 0.92)', 2.2);
     }
 
-    // Spielerpfeil
-    this.drawPlayerArrow(ctx, half, half);
+    // Fahndungsbereich (Ring um den Spieler)
+    if (this.wantedLevel > 0) {
+      const radius = (26 + this.wantedLevel * 9) * scale;
+      ctx.beginPath();
+      ctx.arc(half, half, radius, 0, Math.PI * 2);
+      ctx.fillStyle = this.wantedPursuit ? 'rgba(255, 70, 90, 0.10)' : 'rgba(255, 170, 60, 0.08)';
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = this.wantedPursuit ? 'rgba(255, 90, 110, 0.8)' : 'rgba(255, 180, 70, 0.7)';
+      ctx.setLineDash(DASH_PATTERN);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
 
-    this.drawOverlay(ctx, size);
+    // Spieler: Auto-Symbol im Fahrzeug, sonst Pfeil mit Blickrichtung
+    if (this.inVehicle) this.drawVehicleIcon(ctx, half, half);
+    else this.drawPlayerArrow(ctx, half, half);
+
+    ctx.restore();
+
+    this.drawOverlay(ctx, size, this.data);
     ctx.restore();
   }
 
   dispose(): void {
     this.data = null;
     this.provider = null;
+    this.prerender = null;
   }
 
-  // ------------------------------------------------------------ Zeichnen
+  // ------------------------------------------------------------ Vorgerendertes Stadtbild
 
-  private fillRect(
-    ctx: CanvasRenderingContext2D,
-    x0: number,
-    z0: number,
-    x1: number,
-    z1: number,
-    sx: (x: number) => number,
-    sy: (z: number) => number,
-    size: number,
-    color: string,
-  ): void {
-    const px0 = Math.max(0, sx(Math.min(x0, x1)));
-    const py0 = Math.max(0, sy(Math.min(z0, z1)));
-    const px1 = Math.min(size, sx(Math.max(x0, x1)));
-    const py1 = Math.min(size, sy(Math.max(z0, z1)));
-    if (px1 <= px0 || py1 <= py0) return;
+  private ensurePrerender(data: MinimapData): HTMLCanvasElement | null {
+    if (this.prerender) return this.prerender;
+    if (typeof document === 'undefined') return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = PRERENDER_SIZE;
+    canvas.height = PRERENDER_SIZE;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+
+    const world = data.world;
+    const minX = world?.minX ?? -800;
+    const minZ = world?.minZ ?? -800;
+    const maxX = world?.maxX ?? 800;
+    const maxZ = world?.maxZ ?? 800;
+    this.preMinX = minX;
+    this.preMinZ = minZ;
+    this.preSpanX = Math.max(1, maxX - minX);
+    this.preSpanZ = Math.max(1, maxZ - minZ);
+    const px = (x: number): number => ((x - minX) / this.preSpanX) * canvas.width;
+    const pz = (z: number): number => ((z - minZ) / this.preSpanZ) * canvas.height;
+    const sx = canvas.width / this.preSpanX;
+    const sz = canvas.height / this.preSpanZ;
+
+    // Hintergrund
+    ctx.fillStyle = data.colors?.background ?? '#0a1220';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Distrikte (Flächenfarbe, danach leicht abdunkeln für klaren dunklen Look)
+    for (const district of data.districts) {
+      ctx.fillStyle = district.fill;
+      ctx.fillRect(px(district.x0), pz(district.z0), (district.x1 - district.x0) * sx, (district.z1 - district.z0) * sz);
+    }
+    ctx.fillStyle = 'rgba(8, 14, 26, 0.42)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    // Grünflächen / Parks / Plätze
+    if (data.areas) {
+      for (const area of data.areas) {
+        const ax = px(area.x0);
+        const az = pz(area.z0);
+        const aw = (area.x1 - area.x0) * sx;
+        const ah = (area.z1 - area.z0) * sz;
+        if (area.kind === 'plaza') ctx.fillStyle = '#5b6676';
+        else if (area.kind === 'forest') ctx.fillStyle = '#24482f';
+        else ctx.fillStyle = '#2f6b40';
+        ctx.fillRect(ax, az, aw, ah);
+        if (area.kind !== 'plaza') {
+          // Dezente Baum-Punkte in Grünflächen
+          ctx.fillStyle = 'rgba(120, 200, 130, 0.28)';
+          const step = 14;
+          for (let gx = ax + 7; gx < ax + aw - 4; gx += step) {
+            for (let gz = az + 7; gz < az + ah - 4; gz += step) {
+              ctx.beginPath();
+              ctx.arc(gx, gz, 2.2, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+      }
+    }
+
+    // Strand (Sandfarbe) + nasser Streifen
+    const water = data.water;
+    if (water?.beach) {
+      const b = water.beach;
+      ctx.fillStyle = b.color;
+      ctx.fillRect(px(b.x0), pz(b.z0), (b.x1 - b.x0) * sx, (b.z1 - b.z0) * sz);
+      ctx.fillStyle = 'rgba(150, 120, 70, 0.35)';
+      const wetH = 8 * sz;
+      ctx.fillRect(px(b.x0), pz(b.z1) - wetH, (b.x1 - b.x0) * sx, wetH);
+    }
+
+    // Wasser mit heller Kante und Wellenlinien
+    if (water) {
+      const wx = px(water.x0);
+      const wz = pz(water.z0);
+      const ww = (water.x1 - water.x0) * sx;
+      const wh = (water.z1 - water.z0) * sz;
+      const grad = ctx.createLinearGradient(0, wz, 0, wz + wh);
+      grad.addColorStop(0, '#2a7fae');
+      grad.addColorStop(0.25, '#1c628f');
+      grad.addColorStop(1, '#123f63');
+      ctx.fillStyle = grad;
+      ctx.fillRect(wx, wz, ww, wh);
+      // Wellenlinien
+      ctx.strokeStyle = 'rgba(160, 225, 255, 0.10)';
+      ctx.lineWidth = 2;
+      for (let i = 1; i <= 5; i += 1) {
+        const y = wz + (wh * i) / 6;
+        ctx.beginPath();
+        ctx.moveTo(wx, y);
+        for (let x = wx; x <= wx + ww; x += 40) {
+          ctx.lineTo(x + 20, y - 4);
+          ctx.lineTo(x + 40, y);
+        }
+        ctx.stroke();
+      }
+      // Helle Wasserlinie
+      ctx.strokeStyle = '#8fe6ff';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(wx, wz);
+      ctx.lineTo(wx + ww, wz);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(wx, wz + 4);
+      ctx.lineTo(wx + ww, wz + 4);
+      ctx.stroke();
+    }
+
+    // Stege
+    if (data.piers) {
+      ctx.fillStyle = '#9a8468';
+      for (const pier of data.piers) {
+        ctx.fillRect(px(pier.x - pier.halfWidth), pz(pier.z0), pier.halfWidth * 2 * sx, (pier.z1 - pier.z0) * sz);
+      }
+    }
+
+    // Gebäude-Blöcke (dezent, nach Typ leicht unterschiedlich)
+    if (data.buildings) {
+      for (const b of data.buildings) {
+        const kind = b.kind ?? '';
+        if (kind === 'container') ctx.fillStyle = 'rgba(170, 105, 80, 0.75)';
+        else if (kind.startsWith('skyscraper')) ctx.fillStyle = 'rgba(96, 140, 196, 0.85)';
+        else if (kind.startsWith('house')) ctx.fillStyle = 'rgba(92, 112, 92, 0.8)';
+        else if (kind.startsWith('industrial') || kind === 'tank' || kind === 'chimney' || kind === 'water-tower') {
+          ctx.fillStyle = 'rgba(118, 126, 136, 0.8)';
+        } else ctx.fillStyle = 'rgba(80, 104, 134, 0.82)';
+        ctx.fillRect(px(b.x - b.w / 2), pz(b.z - b.d / 2), Math.max(1.5, b.w * sx), Math.max(1.5, b.d * sz));
+      }
+    }
+
+    // Straßen: erst dunkles Casing, dann Hierarchie (Sammelstraßen → Hauptstraßen → Ring)
+    const roads = data.roads;
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    const trace = (road: MinimapRoad, extra: number): void => {
+      const style = ROAD_STYLE[road.kind ?? ''] ?? ROAD_STYLE.collector!;
+      ctx.lineWidth = style.width + extra;
+      ctx.beginPath();
+      ctx.moveTo(px(road.x0), pz(road.z0));
+      ctx.lineTo(px(road.x1), pz(road.z1));
+      ctx.stroke();
+    };
+    ctx.strokeStyle = 'rgba(4, 8, 16, 0.9)';
+    for (const road of roads) trace(road, 2.6);
+    const order: Array<[string, string]> = [
+      ['collector', ROAD_STYLE.collector!.color],
+      ['arterial', ROAD_STYLE.arterial!.color],
+      ['ring', ROAD_STYLE.ring!.color],
+    ];
+    for (const [kind, color] of order) {
+      ctx.strokeStyle = color;
+      for (const road of roads) {
+        if ((road.kind ?? 'collector') !== kind) continue;
+        trace(road, 0);
+      }
+    }
+
+    // Wahrzeichen (kleine Symbole)
+    if (data.landmarks) {
+      for (const lm of data.landmarks) {
+        const lx = px(lm.x);
+        const lz = pz(lm.z);
+        ctx.beginPath();
+        ctx.arc(lx, lz, 4, 0, Math.PI * 2);
+        ctx.fillStyle = lm.kind === 'crane' ? '#ff9a4d' : lm.kind === 'lighthouse' ? '#ff6a6a' : lm.kind === 'ferris' ? '#ff6fd0' : '#ffe08a';
+        ctx.fill();
+        ctx.lineWidth = 1.5;
+        ctx.strokeStyle = 'rgba(6, 10, 20, 0.9)';
+        ctx.stroke();
+      }
+    }
+
+    // Distriktnamen
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = '700 30px "Segoe UI", system-ui, sans-serif';
+    for (const district of data.districts) {
+      const cx = px((district.x0 + district.x1) / 2);
+      const cz = pz((district.z0 + district.z1) / 2);
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = 'rgba(4, 8, 16, 0.55)';
+      ctx.strokeText(district.name.toUpperCase(), cx, cz);
+      ctx.fillStyle = `rgba(234, 242, 255, ${DISTRICT_LABEL_ALPHA})`;
+      ctx.fillText(district.name.toUpperCase(), cx, cz);
+    }
+
+    this.prerender = canvas;
+    return canvas;
+  }
+
+  // ------------------------------------------------------------ Zeichnen (dynamisch)
+
+  private roundRectPath(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+    const radius = Math.min(r, w / 2, h / 2);
+    ctx.beginPath();
+    ctx.moveTo(x + radius, y);
+    ctx.lineTo(x + w - radius, y);
+    ctx.arcTo(x + w, y, x + w, y + radius, radius);
+    ctx.lineTo(x + w, y + h - radius);
+    ctx.arcTo(x + w, y + h, x + w - radius, y + h, radius);
+    ctx.lineTo(x + radius, y + h);
+    ctx.arcTo(x, y + h, x, y + h - radius, radius);
+    ctx.lineTo(x, y + radius);
+    ctx.arcTo(x, y, x + radius, y, radius);
+    ctx.closePath();
+  }
+
+  private drawDot(ctx: CanvasRenderingContext2D, x: number, y: number, radius: number, color: string): void {
+    ctx.beginPath();
+    ctx.arc(x, y, radius, 0, Math.PI * 2);
     ctx.fillStyle = color;
-    ctx.fillRect(px0, py0, px1 - px0, py1 - py0);
+    ctx.fill();
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = 'rgba(4, 8, 16, 0.95)';
+    ctx.stroke();
+  }
+
+  private drawDiamond(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    half: number,
+    fill: string,
+    stroke: string,
+    lineWidth: number,
+  ): void {
+    ctx.beginPath();
+    ctx.moveTo(x, y - half);
+    ctx.lineTo(x + half, y);
+    ctx.lineTo(x, y + half);
+    ctx.lineTo(x - half, y);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.lineWidth = lineWidth;
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
   }
 
   private drawPlaceholder(ctx: CanvasRenderingContext2D, size: number): void {
@@ -403,79 +619,125 @@ export class Minimap {
     ctx.fillText('Karte lädt …', size / 2, size * 0.9);
   }
 
-  private traceRoad(
-    ctx: CanvasRenderingContext2D,
-    road: MinimapRoad,
-    sx: (x: number) => number,
-    sy: (z: number) => number,
-    scale: number,
-    extra: number,
-  ): void {
-    ctx.lineWidth = Math.max(1.4, (road.width ?? 9) * scale) + extra;
-    ctx.moveTo(sx(road.x0), sy(road.z0));
-    ctx.lineTo(sx(road.x1), sy(road.z1));
-  }
-
-  private roadColor(kind: string | undefined): string {
-    switch (kind) {
-      case 'ring':
-      case 'highway':
-        return 'rgba(251, 191, 36, 0.78)';
-      case 'arterial':
-        return 'rgba(214, 226, 245, 0.82)';
-      case 'collector':
-        return 'rgba(154, 163, 173, 0.8)';
-      case 'bridge':
-        return 'rgba(148, 197, 255, 0.85)';
-      default:
-        return 'rgba(200, 212, 230, 0.78)';
-    }
-  }
-
   private drawPlayerArrow(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
-    const sin = Math.sin(this.playerHeading);
-    const cos = Math.cos(this.playerHeading);
-    const fx = sin;
-    const fy = cos;
-    const rx = cos;
-    const ry = -sin;
-    const tipX = cx + fx * 8.5;
-    const tipY = cy + fy * 8.5;
-    const backX = cx - fx * 5;
-    const backY = cy - fy * 5;
-
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(Math.PI - this.playerHeading);
+    // Schatten
     ctx.beginPath();
-    ctx.moveTo(tipX, tipY);
-    ctx.lineTo(backX + rx * 5, backY + ry * 5);
-    ctx.lineTo(cx - fx * 1.5, cy - fy * 1.5);
-    ctx.lineTo(backX - rx * 5, backY - ry * 5);
+    ctx.moveTo(0, -7.5);
+    ctx.lineTo(6.2, 6.8);
+    ctx.lineTo(0, 3.2);
+    ctx.lineTo(-6.2, 6.8);
+    ctx.closePath();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    ctx.fill();
+    // Pfeil
+    ctx.beginPath();
+    ctx.moveTo(0, -9.2);
+    ctx.lineTo(5.4, 5.6);
+    ctx.lineTo(0, 2.4);
+    ctx.lineTo(-5.4, 5.6);
     ctx.closePath();
     ctx.fillStyle = '#38d9ff';
-    ctx.strokeStyle = 'rgba(3, 10, 22, 0.95)';
-    ctx.lineWidth = 2;
     ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = 'rgba(3, 10, 22, 0.95)';
     ctx.stroke();
+    // Helle Kante vorne
+    ctx.beginPath();
+    ctx.moveTo(0, -8.2);
+    ctx.lineTo(0, 1.4);
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)';
+    ctx.stroke();
+    ctx.restore();
   }
 
-  private drawOverlay(ctx: CanvasRenderingContext2D, size: number): void {
-    // Norden oben links
-    ctx.fillStyle = 'rgba(8, 12, 24, 0.74)';
-    ctx.beginPath();
-    ctx.arc(14, 14, 9, 0, Math.PI * 2);
+  private drawVehicleIcon(ctx: CanvasRenderingContext2D, cx: number, cy: number): void {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(Math.PI - this.playerHeading);
+    // Schatten
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+    this.roundRectPath(ctx, -4.6, -6.6, 9.2, 14.2, 3);
     ctx.fill();
+    // Karosserie
+    this.roundRectPath(ctx, -4.2, -7.2, 8.4, 14.4, 3);
+    ctx.fillStyle = '#eaf6ff';
+    ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(3, 10, 22, 0.95)';
+    ctx.stroke();
+    // Windschutzscheibe + Dach
+    this.roundRectPath(ctx, -2.8, -4.4, 5.6, 4.2, 1.4);
+    ctx.fillStyle = '#1b2c44';
+    ctx.fill();
+    this.roundRectPath(ctx, -2.8, 1.0, 5.6, 4.2, 1.4);
+    ctx.fillStyle = '#38d9ff';
+    ctx.fill();
+    // Fahrtrichtung vorne (kleine Spitze)
+    ctx.beginPath();
+    ctx.moveTo(0, -9.4);
+    ctx.lineTo(2.6, -6.6);
+    ctx.lineTo(-2.6, -6.6);
+    ctx.closePath();
+    ctx.fillStyle = '#38d9ff';
+    ctx.fill();
+    ctx.restore();
+  }
+
+  private drawOverlay(ctx: CanvasRenderingContext2D, size: number, data: MinimapData | null): void {
+    // Nordpfeil oben links
+    const nx = 17;
+    const ny = 17;
+    ctx.beginPath();
+    ctx.arc(nx, ny, 11, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(8, 14, 26, 0.82)';
+    ctx.fill();
+    ctx.lineWidth = 1.2;
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.5)';
+    ctx.stroke();
     ctx.fillStyle = '#eaf2ff';
-    ctx.font = '700 10px "Segoe UI", system-ui, sans-serif';
+    ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('N', 14, 14.5);
+    ctx.fillText('N', nx, ny + 0.5);
     ctx.beginPath();
-    ctx.moveTo(14, 25);
-    ctx.lineTo(10, 32);
-    ctx.lineTo(14, 30);
-    ctx.lineTo(18, 32);
+    ctx.moveTo(nx, ny - 15.5);
+    ctx.lineTo(nx - 3.4, ny - 10.5);
+    ctx.lineTo(nx + 3.4, ny - 10.5);
     ctx.closePath();
-    ctx.fillStyle = 'rgba(56, 217, 255, 0.9)';
+    ctx.fillStyle = '#38d9ff';
     ctx.fill();
+
+    // Distriktname unten mittig (nur wenn Daten vorhanden)
+    if (data) {
+      let label = '';
+      for (const district of data.districts) {
+        if (this.playerX >= district.x0 && this.playerX <= district.x1 && this.playerZ >= district.z0 && this.playerZ <= district.z1) {
+          label = district.name;
+          break;
+        }
+      }
+      if (label !== this.lastDistrictLabel) this.lastDistrictLabel = label;
+      if (label) {
+        ctx.font = '700 9.5px "Segoe UI", system-ui, sans-serif';
+        const textW = ctx.measureText(label).width;
+        const pillW = textW + 14;
+        const pillH = 16;
+        const pillX = (size - pillW) / 2;
+        const pillY = size - pillH - 6;
+        this.roundRectPath(ctx, pillX, pillY, pillW, pillH, 8);
+        ctx.fillStyle = 'rgba(6, 12, 24, 0.72)';
+        ctx.fill();
+        ctx.fillStyle = 'rgba(234, 242, 255, 0.92)';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, size / 2, pillY + pillH / 2 + 0.5);
+      }
+    }
 
     // Fahndungs-Sterne oben rechts
     if (this.wantedLevel > 0) {
@@ -494,9 +756,10 @@ export class Minimap {
       ctx.fillRect(bx, by, barW * Math.max(0, Math.min(1, this.wantedHeat)), 3);
     }
 
-    // Rahmen
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.36)';
+    // Dünne Rahmenlinie (rund)
+    this.roundRectPath(ctx, 0.75, 0.75, size - 1.5, size - 1.5, CORNER_RADIUS - 0.75);
     ctx.lineWidth = 1.5;
-    ctx.strokeRect(0.75, 0.75, size - 1.5, size - 1.5);
+    ctx.strokeStyle = 'rgba(140, 200, 255, 0.45)';
+    ctx.stroke();
   }
 }

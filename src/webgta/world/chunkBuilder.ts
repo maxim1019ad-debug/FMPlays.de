@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   GRID_COORDS,
+  LANDMARK_COLLIDERS,
   PIERS,
   SIDEWALK_HEIGHT,
   WATERLINE_Z,
@@ -324,8 +325,10 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
         const tl = length * (0.35 + rand() * 0.3);
         detailBuilder.addGroundQuad(tx, tz, alongX ? tl : 0.16, alongX ? 0.16 : tl, 0.003, 0x24262a, 0, 0);
       }
-      // Pfützen (glatt, spiegeln die HDRI-Umgebung)
-      const puddles = 2 + Math.floor(rand() * 3);
+    }
+    // Pfützen (glatt, spiegeln die HDRI-Umgebung) – auf Low eine kleine Pfütze je Straße.
+    {
+      const puddles = detailed ? 2 + Math.floor(rand() * 3) : 1;
       for (let i = 0; i < puddles; i += 1) {
         const [qx, qz] = toWorld((rand() - 0.5) * (length - 6), (rand() * 2 - 1) * (width * 0.5 - 1.4));
         const rx = 1.0 + rand() * 2.4;
@@ -348,7 +351,13 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     const r = Math.round(((mark.color >> 16) & 255) * wear);
     const g = Math.round(((mark.color >> 8) & 255) * wear);
     const b = Math.round((mark.color & 255) * wear);
-    markingBuilder.addGroundQuad(mark.x, mark.z, mark.sx, mark.sz, 0.022, (r << 16) | (g << 8) | b);
+    markingBuilder.addGroundQuad(mark.x, mark.z, mark.sx, mark.sz, 0.022, (r << 16) | (g << 8) | b, 0, mark.yaw ?? 0);
+  }
+
+  // Kollider der Wahrzeichen (Kräne, Leuchtturm, Rettungstürme) – passend zur Darstellung.
+  for (const lm of LANDMARK_COLLIDERS) {
+    if (chunkIndexFromCoord(lm.x0) !== cx || chunkIndexFromCoord(lm.z0) !== cz) continue;
+    addCollider(lm.x0, lm.x1, 0.05, lm.height, lm.z0, lm.z1, 'wall');
   }
 
   // ---------------------------------------------------------------- Blöcke
@@ -360,12 +369,13 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
       addRealBuilding(buildingBuilders, spec, district, baseY, signRequests);
       addCollider(spec.x - spec.w / 2, spec.x + spec.w / 2, baseY, baseY + spec.h, spec.z - spec.d / 2, spec.z + spec.d / 2, 'building');
       // Graffiti und Plakate an der Straßenseite (+Z), fiktive Motive.
-      if (detailed && !farLod && spec.w > 6 && spec.h > 4) {
+      if (!farLod && spec.w > 6 && spec.h > 4) {
         const seed = (Math.round(spec.x * 7.3) * 73856093) ^ (Math.round(spec.z * 11.9) * 19349663) ^ 0x51ed;
         const r = mulberry32(seed);
         const cosY = Math.cos(spec.yaw);
         const sinY = Math.sin(spec.yaw);
         const toWorld = (lx: number, lz: number): [number, number] => [spec.x + lx * cosY + lz * sinY, spec.z - lx * sinY + lz * cosY];
+        if (detailed) {
         if (r() < 0.32) {
           const w = Math.min(3.8, spec.w * 0.5);
           const gx = (r() - 0.5) * Math.max(0, spec.w - w - 1.2);
@@ -395,8 +405,10 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
           // Deckel halb offen (leicht gekippt und versetzt)
           concreteBuilder.addBox(p[0] + Math.cos(binYaw) * 0.16, baseY + 0.96, p[1] - Math.sin(binYaw) * 0.16, 0.54, 0.07, 0.44, 0x24523c, binYaw);
         }
+        }
         // Grosse Werbetafel auf dem Dach (fiktive Plakate, Sign-Atlas-frei im Decal-Atlas).
-        if (spec.h > 10 && r() < 0.22) {
+        // Auch auf Low, damit die Stadt nicht kahl wirkt (nur Decal-Atlas + wenige Boxen).
+        if (spec.h > 10 && r() < (detailed ? 0.22 : 0.16)) {
           const bx = spec.x;
           const bz = spec.z;
           const signW = 8.4;
@@ -436,6 +448,26 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     return key;
   };
 
+  const pushVegetation = (modelKeyIn: string, x: number, z: number, height: number, yaw: number, baseY: number): void => {
+    let modelKey = modelKeyIn;
+    // Low nutzt die leichten Vegetations-LODs auch im Nahbereich (Mittelklasse-Handy).
+    if (farLod || quality === 0) {
+      const lodKey = lodKeyFor(modelKey);
+      if (lodKey && assets.get(lodKey)) modelKey = lodKey;
+    }
+    const template = assets.get(modelKey);
+    if (!template || template.parts.length === 0) return;
+    let batch = vegetationBatches.get(modelKey);
+    if (!batch) {
+      batch = { model: modelKey, matrices: [] };
+      vegetationBatches.set(modelKey, batch);
+    }
+    const y = getGroundHeight(x, z) + 0.01;
+    batch.matrices.push(
+      composeMatrix(x, Number.isFinite(y) ? y : baseY, z, yaw, height * template.aspectX, height, height * template.aspectZ),
+    );
+  };
+
   const addVegetation = (plan: BlockPlan, baseY: number): void => {
     for (const veg of plan.vegetation) {
       let modelKey = veg.key;
@@ -449,22 +481,54 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
         if (modelKey === 'real-bush-d') height *= 0.55;
         if (modelKey.startsWith('real-bush')) height = Math.max(0.55, height);
       }
-      // Low nutzt die leichten Vegetations-LODs auch im Nahbereich (Mittelklasse-Handy).
-      if (farLod || quality === 0) {
-        const lodKey = lodKeyFor(modelKey);
-        if (lodKey && assets.get(lodKey)) modelKey = lodKey;
+      pushVegetation(modelKey, veg.x, veg.z, height, veg.yaw, baseY);
+    }
+  };
+
+  /** Allee-Bäume/Palmen am Gehwegrand entlang der Hauptstraßen (Wohnviertel & Strand). */
+  const addAvenueTrees = (plan: BlockPlan, baseY: number): void => {
+    const blockDistrict = plan.district;
+    if (blockDistrict !== 'residential' && blockDistrict !== 'beach') return;
+    if (plan.kind === 'promenade' || plan.kind === 'harborQuay') return;
+    const b = plan.bounds;
+    const isPalmDistrict = blockDistrict === 'beach';
+    const seed = ((plan.bx * 73856093) ^ (plan.bz * 19349663) ^ 0x51a7) >>> 0;
+    const rng = mulberry32(seed);
+    const sides: Array<{ edge: 'w' | 'e' | 'n' | 's'; half: number }> = [
+      { edge: 'w', half: roadWidthAt(b.x0) / 2 },
+      { edge: 'e', half: roadWidthAt(b.x1) / 2 },
+      { edge: 'n', half: roadWidthAt(b.z0) / 2 },
+      { edge: 's', half: roadWidthAt(b.z1) / 2 },
+    ];
+    for (const side of sides) {
+      // Nur an Hauptstraßen (14 m, halbe Breite 7 m) – nicht am Ring (20 m).
+      if (Math.abs(side.half - 7) > 0.1) continue;
+      const count = 2;
+      for (let i = 0; i < count; i += 1) {
+        const along = b.x0 + 18 + i * 40 + (rng() - 0.5) * 8;
+        const alongZ = b.z0 + 18 + i * 40 + (rng() - 0.5) * 8;
+        const off = side.half + 1.0;
+        let x: number;
+        let z: number;
+        if (side.edge === 'w') {
+          x = b.x0 + off;
+          z = alongZ;
+        } else if (side.edge === 'e') {
+          x = b.x1 - off;
+          z = alongZ;
+        } else if (side.edge === 'n') {
+          x = along;
+          z = b.z0 + off;
+        } else {
+          x = along;
+          z = b.z1 - off;
+        }
+        if (x < b.x0 + 0.5 || x > b.x1 - 0.5 || z < b.z0 + 0.5 || z > b.z1 - 0.5) continue;
+        const palm = isPalmDistrict || rng() < 0.45;
+        const model = palm ? (rng() < 0.5 ? 'palm-a' : 'palm-b') : 'real-tree';
+        const height = palm ? 7.2 + rng() * 3.2 : 6.2 + rng() * 2.6;
+        pushVegetation(model, x, z, height, rng() * Math.PI * 2, baseY);
       }
-      const template = assets.get(modelKey);
-      if (!template || template.parts.length === 0) continue;
-      let batch = vegetationBatches.get(modelKey);
-      if (!batch) {
-        batch = { model: modelKey, matrices: [] };
-        vegetationBatches.set(modelKey, batch);
-      }
-      const y = getGroundHeight(veg.x, veg.z) + 0.01;
-      batch.matrices.push(
-        composeMatrix(veg.x, Number.isFinite(y) ? y : baseY, veg.z, veg.yaw, height * template.aspectX, height, height * template.aspectZ),
-      );
     }
   };
 
@@ -534,21 +598,25 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
         concreteBuilder.addBox((x0 + x1) / 2, 0.42, 659.6, x1 - x0, 0.52, 0.3, COL.promenadeRail);
         // Sandstrand z 660..720 (fällt zum Wasser ab)
         sandBuilder.addSlopedQuadZ(x0, x1, 660, 720, 0.05, -0.38, 0xffffff, 7);
+        // Nasser, dunklerer Sandstreifen an der Wasserlinie (klare Kante zum Wasser)
+        sandBuilder.addSlopedQuadZ(x0, x1, 710, 720, -0.298, -0.37, 0xc2ad84, 7);
       }
       addBenches(plan, 0.16);
       addVegetation(plan, 0.16);
-      // Lichtinsel auf der Strandpromenade (nur High/Medium, additiv, 0 Draw Calls extra).
-      if (plan.bz === 18 && detailed && !farLod) {
+      // Lichtinsel auf der Strandpromenade (additiv, 0 Draw Calls extra; auch auf Low).
+      if (plan.bz === 18 && !farLod) {
         const mid = (x0 + x1) / 2;
         lampGlowBuilder.addDisc(mid, 651, 13, 7.5, 0.2, 0xffc98a, 20, 26, 0, 0.04);
-        lampGlowBuilder.addDisc(mid - 44, 651, 9, 5.5, 0.2, 0x8fd4ff, 18, 18, 0, 0.04);
-        lampGlowBuilder.addDisc(mid + 44, 651, 9, 5.5, 0.2, 0xff9ad2, 18, 18, 0, 0.04);
+        if (detailed) {
+          lampGlowBuilder.addDisc(mid - 44, 651, 9, 5.5, 0.2, 0x8fd4ff, 18, 18, 0, 0.04);
+          lampGlowBuilder.addDisc(mid + 44, 651, 9, 5.5, 0.2, 0xff9ad2, 18, 18, 0, 0.04);
+        }
       }
-      // Stranddetails: Liegen und Sonnenschirme auf dem Sand
-      if (plan.bz === 18 && detailed) {
+      // Stranddetails: Liegen und Sonnenschirme auf dem Sand (auch auf Low, dann weniger)
+      if (plan.bz === 18) {
         const beachRng = mulberry32((plan.bx * 7919 + plan.bz * 104729 + 0xbeac) >>> 0);
         const umbrellaColors = [0xe04a3a, 0x2f8fc4, 0xf0b42a, 0x3da36a, 0xd85aa8];
-        const loungers = 4 + Math.floor(beachRng() * 3);
+        const loungers = detailed ? 4 + Math.floor(beachRng() * 3) : 2;
         for (let i = 0; i < loungers; i += 1) {
           const lx = x0 + 12 + beachRng() * (x1 - x0 - 24);
           const lz = 666 + beachRng() * 26;
@@ -579,12 +647,14 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
         // Kaikante (Wand zur Bucht)
         concreteBuilder.addBox((x0 + x1) / 2, -0.3, WATERLINE_Z - 0.3, x1 - x0, 1.1, 0.6, COL.quayWall);
       }
-      // Lichtinsel am Hafenkai (warm + kühl, nur High/Medium).
-      if (plan.bz === 18 && detailed && !farLod) {
+      // Lichtinsel am Hafenkai (warm + kühl; auch auf Low, dort nur die Hauptinsel).
+      if (plan.bz === 18 && !farLod) {
         const mid = (x0 + x1) / 2;
         lampGlowBuilder.addDisc(mid, 684, 15, 9, 0.2, 0xffb066, 20, 30, 0, 0.04);
-        lampGlowBuilder.addDisc(mid - 42, 684, 10, 6, 0.2, 0x7fd0ff, 18, 20, 0, 0.04);
-        lampGlowBuilder.addDisc(mid + 42, 684, 10, 6, 0.2, 0xff7a52, 18, 20, 0, 0.04);
+        if (detailed) {
+          lampGlowBuilder.addDisc(mid - 42, 684, 10, 6, 0.2, 0x7fd0ff, 18, 20, 0, 0.04);
+          lampGlowBuilder.addDisc(mid + 42, 684, 10, 6, 0.2, 0xff7a52, 18, 20, 0, 0.04);
+        }
       }
       // Stege
       for (const pier of PIERS) {
@@ -691,9 +761,38 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
       else if (plan.surface === 'asphalt') roadBuilder.addGroundQuad(lotCX, lotCZ, lotW, lotD, planBaseY, 0xffffff, 7);
     }
 
+    // --- Parkwege, Blumenbeete und zusätzliche Bänke in Parks/Plätzen
+    if (plan.kind === 'park' || plan.kind === 'beachPark' || plan.kind === 'plaza') {
+      const pathTint = plan.kind === 'plaza' ? 0xc8c2b4 : 0xd9cfb6;
+      const pathY = planBaseY + 0.012;
+      concreteBuilder.addGroundQuad(lotCX, lotCZ, lotW - 3, 2.4, pathY, pathTint);
+      concreteBuilder.addGroundQuad(lotCX, lotCZ, 2.4, lotD - 3, pathY, pathTint);
+      // Zwei einfache Holzbänke am Weg (günstig, ohne Kollider)
+      for (const s of [-1, 1]) {
+        const bx = lotCX + s * 10;
+        const bz = lotCZ + 2.2;
+        concreteBuilder.addBox(bx, planBaseY + 0.46, bz, 1.9, 0.1, 0.5, COL.benchWood);
+        concreteBuilder.addBox(bx, planBaseY + 0.78, bz + 0.24, 1.9, 0.42, 0.1, COL.benchWood);
+        concreteBuilder.addBox(bx - 0.7, planBaseY + 0.22, bz, 0.12, 0.44, 0.46, COL.benchMetal);
+        concreteBuilder.addBox(bx + 0.7, planBaseY + 0.22, bz, 0.12, 0.44, 0.46, COL.benchMetal);
+      }
+      if (plan.kind === 'plaza') {
+        // Blumenbeete rund um das Denkmal (farbige Flächen, günstig)
+        const bedColors = [0xd85a7a, 0xe8b23a, 0x7a5ad8, 0xe86a3a];
+        for (let i = 0; i < 4; i += 1) {
+          const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+          const fx = lotCX + Math.cos(a) * 13;
+          const fz = lotCZ + Math.sin(a) * 13;
+          concreteBuilder.addGroundQuad(fx, fz, 3.2, 3.2, pathY + 0.004, 0x4f6a3a);
+          concreteBuilder.addGroundQuad(fx, fz, 2.4, 2.4, pathY + 0.008, bedColors[i]!);
+        }
+      }
+    }
+
     // --- Gebäude, Vegetation, Bänke, Rampe
     addBuildingsToBatch(plan.buildings, planBaseY);
     addVegetation(plan, planBaseY);
+    addAvenueTrees(plan, planBaseY);
     addBenches(plan, planBaseY);
     addRampGeometry(plan);
 
@@ -873,26 +972,31 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
   }
 
   // ---------------------------------------------------------------- Leitplanken an der Ringautobahn
-  if (detailed) {
+  {
     const ringHalf = 10;
     const rails: { edge: number; fixed: 'x' | 'z'; sign: number }[] = [];
     for (const coord of [-560, 560]) {
       if (coord >= bounds.x0 - 0.01 && coord < bounds.x1 + 0.01) rails.push({ edge: coord + Math.sign(coord) * (ringHalf + 1.0), fixed: 'z', sign: Math.sign(coord) });
       if (coord >= bounds.z0 - 0.01 && coord < bounds.z1 + 0.01) rails.push({ edge: coord + Math.sign(coord) * (ringHalf + 1.0), fixed: 'x', sign: Math.sign(coord) });
     }
+    const step = detailed ? 4 : 8;
     for (const rail of rails) {
       const start = rail.fixed === 'z' ? bounds.z0 : bounds.x0;
       const end = rail.fixed === 'z' ? bounds.z1 : bounds.x1;
-      for (let s = start + 1; s < end - 1; s += 4) {
-        const mid = s + 2;
+      for (let s = start + 1; s < end - 1; s += step) {
+        const mid = s + step / 2;
         if (rail.fixed === 'z') {
-          detailBuilder.addBox(rail.edge, 0.72, mid, 0.14, 0.3, 3.9, 0xb9bfc5);
-          detailBuilder.addBox(rail.edge, 0.46, mid, 0.1, 0.16, 3.9, 0x8f969c);
-          detailBuilder.addBox(rail.edge, 0.42, s, 0.12, 0.84, 0.12, 0x5c6268);
+          detailBuilder.addBox(rail.edge, 0.72, mid, 0.14, 0.3, step - 0.1, 0xb9bfc5);
+          if (detailed) {
+            detailBuilder.addBox(rail.edge, 0.46, mid, 0.1, 0.16, 3.9, 0x8f969c);
+            detailBuilder.addBox(rail.edge, 0.42, s, 0.12, 0.84, 0.12, 0x5c6268);
+          }
         } else {
-          detailBuilder.addBox(mid, 0.72, rail.edge, 3.9, 0.3, 0.14, 0xb9bfc5);
-          detailBuilder.addBox(mid, 0.46, rail.edge, 3.9, 0.16, 0.1, 0x8f969c);
-          detailBuilder.addBox(s, 0.42, rail.edge, 0.12, 0.84, 0.12, 0x5c6268);
+          detailBuilder.addBox(mid, 0.72, rail.edge, step - 0.1, 0.3, 0.14, 0xb9bfc5);
+          if (detailed) {
+            detailBuilder.addBox(mid, 0.46, rail.edge, 3.9, 0.16, 0.1, 0x8f969c);
+            detailBuilder.addBox(s, 0.42, rail.edge, 0.12, 0.84, 0.12, 0x5c6268);
+          }
         }
       }
     }
@@ -941,8 +1045,8 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
         // Pfosten-Kollider (dünn, aber dick genug für Fahrzeuge)
         addCollider(px - 0.16, px + 0.16, 0.16, 5.0, pz - 0.16, pz + 0.16, 'wall');
         // Straßenschild an der ersten Ecke jeder Kreuzung (ein Schild je Kreuzung,
-        // Name je Chunk fest → nur ein Material/InstancedMesh pro Chunk).
-        if (detailed && !farLod && corner === corners[0]) {
+        // Name je Chunk fest → nur ein Material/InstancedMesh pro Chunk; auch auf Low).
+        if (!farLod && corner === corners[0]) {
           const name = STREET_SIGN_NAMES[Math.abs(cx * 7 + cz * 13) % STREET_SIGN_NAMES.length]!;
           const sx = gx + corner.sx * (halfX + 1.4);
           const sz = gz + corner.sz * (halfZ + 1.4);

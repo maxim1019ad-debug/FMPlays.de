@@ -1,6 +1,7 @@
 import {
   DISTRICTS,
   DISTRICT_IDS,
+  LANDMARKS,
   PIERS,
   POIS,
   ROADS,
@@ -9,6 +10,7 @@ import {
   WORLD_HALF,
   WORLD_SIZE,
   districtAt,
+  getBlockPlan,
   type PoiKind,
   type PointOfInterest,
   type RoadKind,
@@ -66,6 +68,23 @@ export interface MinimapWater {
   beach: { x0: number; z0: number; x1: number; z1: number; color: string } | null;
 }
 
+export interface MinimapBuilding {
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  /** Gebäudetyp (z. B. skyscraper-a, house-b, container). */
+  kind: string;
+}
+
+export interface MinimapArea {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  kind: 'park' | 'beachPark' | 'forest' | 'plaza';
+}
+
 export interface MinimapData {
   world: { size: number; half: number; minX: number; minZ: number; maxX: number; maxZ: number; waterlineZ: number };
   districts: MinimapDistrict[];
@@ -74,6 +93,12 @@ export interface MinimapData {
   piers: { x: number; z0: number; z1: number; halfWidth: number }[];
   ramps: { id: string; x: number; z: number; yaw: number; length: number; width: number }[];
   pois: PointOfInterest[];
+  /** Gebäude-Blöcke für das vorgerenderte Stadtbild der Minimap. */
+  buildings: MinimapBuilding[];
+  /** Grünflächen/Parks/Plätze für das vorgerenderte Stadtbild. */
+  areas: MinimapArea[];
+  /** Markante Wahrzeichen (Kräne, Leuchtturm, Rettungstürme, Riesenrad). */
+  landmarks: { id: string; kind: string; x: number; z: number }[];
   colors: {
     background: string;
     roadRing: string;
@@ -128,6 +153,24 @@ export function buildMinimapData(): MinimapData {
     };
   });
 
+  // Gebäude, Container und Grünflächen aus den Blockplänen (einmalig, deterministisch).
+  const buildings: MinimapBuilding[] = [];
+  const areas: MinimapArea[] = [];
+  for (let bx = 0; bx < 20; bx += 1) {
+    for (let bz = 0; bz < 20; bz += 1) {
+      const plan = getBlockPlan(bx, bz);
+      for (const b of plan.buildings) buildings.push({ x: b.x, z: b.z, w: b.w, d: b.d, kind: b.key });
+      for (const c of plan.containers) buildings.push({ x: c.x, z: c.z, w: 6.1, d: 2.5, kind: 'container' });
+      if (plan.kind === 'park' || plan.kind === 'beachPark' || plan.kind === 'forest' || plan.kind === 'plaza') {
+        areas.push({ x0: plan.lot.x0, z0: plan.lot.z0, x1: plan.lot.x1, z1: plan.lot.z1, kind: plan.kind });
+      }
+    }
+  }
+  const landmarks = [
+    ...LANDMARKS.map((lm) => ({ id: lm.id, kind: lm.kind as string, x: lm.x, z: lm.z })),
+    { id: 'ferris-wheel', kind: 'ferris', x: 430, z: 672 },
+  ];
+
   return {
     world: {
       size: WORLD_SIZE,
@@ -151,6 +194,9 @@ export function buildMinimapData(): MinimapData {
     piers: PIERS.map((p) => ({ ...p })),
     ramps: STUNT_RAMPS.map((r) => ({ id: r.id, x: r.x, z: r.z, yaw: r.yaw, length: r.length, width: r.width })),
     pois: POIS.map((p) => ({ ...p })),
+    buildings,
+    areas,
+    landmarks,
     colors: {
       background: '#0d1520',
       roadRing: ROAD_COLORS.ring,

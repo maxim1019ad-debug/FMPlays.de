@@ -245,6 +245,67 @@ function buildBushLod(key: string): ModelTemplate {
   };
 }
 
+function buildPalmLod(key: string): ModelTemplate {
+  // Leichte Palme: 5-seitiger Stamm + 7 Wedel als einfache Blätter (Vertex-Farben, 1 Draw Call).
+  const parts: THREE.BufferGeometry[] = [];
+  const trunk = new THREE.CylinderGeometry(0.028, 0.045, 0.82, 5, 1, true);
+  trunk.translate(0, 0.41, 0);
+  trunk.deleteAttribute('uv');
+  parts.push(colorize(trunk, 0x7a6448));
+  const frondCount = 7;
+  for (let f = 0; f < frondCount; f += 1) {
+    const a = (f / frondCount) * Math.PI * 2 + 0.3;
+    const cos = Math.cos(a);
+    const sin = Math.sin(a);
+    const px = -sin;
+    const pz = cos;
+    const w = 0.055;
+    const pts: Array<[number, number, number]> = [
+      [cos * 0.02 + px * w * 0.4, 0.84, sin * 0.02 + pz * w * 0.4],
+      [cos * 0.02 - px * w * 0.4, 0.84, sin * 0.02 - pz * w * 0.4],
+      [cos * 0.2 - px * w, 0.86, sin * 0.2 - pz * w],
+      [cos * 0.2 + px * w, 0.86, sin * 0.2 + pz * w],
+      [cos * 0.36, 0.72, sin * 0.36],
+    ];
+    const pos: number[] = [];
+    const idx: number[] = [];
+    const pushTri = (i0: number, i1: number, i2: number): void => {
+      const base = pos.length / 3;
+      for (const i of [i0, i1, i2]) pos.push(pts[i]![0], pts[i]![1], pts[i]![2]);
+      idx.push(base, base + 1, base + 2);
+    };
+    pushTri(0, 1, 2);
+    pushTri(0, 2, 3);
+    pushTri(3, 2, 4);
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    parts.push(colorize(g, f % 2 === 0 ? 0x4f7a3a : 0x5d8a42));
+  }
+  const merged = mergeGeometries(parts, false);
+  for (const g of parts) g.dispose();
+  if (!merged) throw new Error('Palm-LOD konnte nicht gebaut werden.');
+  merged.computeBoundingSphere();
+  merged.computeBoundingBox();
+  const material = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.86,
+    metalness: 0.0,
+    envMapIntensity: 0.35,
+    side: THREE.DoubleSide,
+  });
+  const templateParts: TemplatePart[] = [{ geometry: merged, material }];
+  return {
+    key,
+    category: 'nature',
+    parts: templateParts,
+    aspectX: 0.72,
+    aspectZ: 0.72,
+    triangles: templateParts.reduce((sum, part) => sum + triangleCount(part.geometry), 0),
+  };
+}
+
 function buildRockLod(key: string): ModelTemplate {
   const g = new THREE.DodecahedronGeometry(0.5, 0);
   g.scale(1.1, 0.7, 0.9);
@@ -294,6 +355,7 @@ export function applyTemplateLods(templates: Map<string, ModelTemplate>): void {
   if (!templates.has('tree-lod')) templates.set('tree-lod', buildTreeLod('tree-lod'));
   if (!templates.has('bush-lod')) templates.set('bush-lod', buildBushLod('bush-lod'));
   if (!templates.has('rock-lod')) templates.set('rock-lod', buildRockLod('rock-lod'));
+  if (!templates.has('palm-lod')) templates.set('palm-lod', buildPalmLod('palm-lod'));
 }
 
 /** Liefert den Schlüssel einer leichten Fern-Vorlage für ein Modell (oder null). */
@@ -301,5 +363,6 @@ export function lodKeyFor(modelKey: string): string | null {
   if (modelKey === 'real-tree') return 'tree-lod';
   if (modelKey.startsWith('real-bush')) return 'bush-lod';
   if (modelKey === 'real-rock' || modelKey === 'real-boulder') return 'rock-lod';
+  if (modelKey === 'palm-a' || modelKey === 'palm-b') return 'palm-lod';
   return null;
 }

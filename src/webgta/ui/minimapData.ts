@@ -69,6 +69,22 @@ export interface MinimapPoi {
   z: number;
 }
 
+export interface MinimapBuilding {
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+  kind?: string;
+}
+
+export interface MinimapArea {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  kind?: string;
+}
+
 export interface MinimapData {
   world?: {
     size?: number;
@@ -84,6 +100,12 @@ export interface MinimapData {
   water?: MinimapWater;
   piers?: readonly MinimapPier[];
   pois?: readonly MinimapPoi[];
+  /** Optional: Gebäude-Blöcke für das vorgerenderte Stadtbild. */
+  buildings?: readonly MinimapBuilding[];
+  /** Optional: Grünflächen/Parks/Plätze. */
+  areas?: readonly MinimapArea[];
+  /** Optional: markante Wahrzeichen. */
+  landmarks?: readonly { id: string; kind: string; x: number; z: number }[];
   colors?: {
     background?: string;
     poi?: Readonly<Record<string, string>>;

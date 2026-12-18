@@ -274,7 +274,7 @@ export class Hud {
     if (this.touchLayout === active) return;
     this.touchLayout = active;
     this.root.classList.toggle('wg-hud--touch', active);
-    this.minimap.resize(active ? 112 : 164);
+    this.minimap.resize(active ? 124 : 164);
   }
 
   showTutorial(text: string, durationSec = 12): void {
@@ -347,6 +347,7 @@ export class Hud {
     if (this.lastInVehicle !== inVehicle) {
       this.lastInVehicle = inVehicle;
       this.vehicleEl.hidden = !inVehicle;
+      this.minimap.setInVehicle(inVehicle);
     }
     if (!inVehicle) return;
     const speed = Math.round(speedKmh);

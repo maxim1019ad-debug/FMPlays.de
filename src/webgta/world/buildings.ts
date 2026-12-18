@@ -1,5 +1,5 @@
 import { mulberry32 } from '../gfx/noise';
-import type { BuildingSpec, DistrictId } from './cityPlan';
+import { LANDMARKS, type BuildingSpec, type DistrictId } from './cityPlan';
 import { GeoBuilder } from './geo';
 import type { FacadeMaterialKey, SignKey } from './materials';
 
@@ -551,20 +551,30 @@ function addTower(sp: BuildingSpec, b: BuildingBuilders, baseY: number, district
   const crownY = baseY + plinthH + bodyH;
   const crownH = 3.2;
   wallBox(b[facade.key], sp.x, crownY + crownH / 2, sp.z, sp.w - 2.2, crownH, sp.d - 2.2, sp.yaw, facade.tileW, facade.tileH, uOff + 0.37, vOff + 0.21);
-  // Neon-Kranz unter der Krone
+  // Neon-Kranz unter der Krone (doppelt: kräftiger Rahmen + dünne Konturlinie)
   const neonColor = NEON_COLORS[Math.floor(rng() * NEON_COLORS.length)]!;
+  const neonColor2 = NEON_COLORS[Math.floor(rng() * NEON_COLORS.length)]!;
   wallBox(b.neon, sp.x, crownY - 0.35, sp.z, sp.w + 0.24, 0.22, sp.d + 0.24, sp.yaw, 1, 1, 0, 0, neonColor);
-  if (sp.h > 68) {
-    // Senkrechter Lichtstreifen an einer Ecke
-    const p = worldPoint(l, sp.w / 2 + 0.14, baseY + plinthH + bodyH / 2, sp.d / 2 + 0.14);
-    wallBox(b.neon, p[0], p[1], p[2], 0.22, bodyH, 0.22, sp.yaw, 1, 1, 0, 0, neonColor);
+  wallBox(b.neon, sp.x, crownY + crownH + 0.12, sp.z, sp.w - 2.0, 0.16, sp.d - 2.0, sp.yaw, 1, 1, 0, 0, neonColor2);
+  if (sp.h > 60) {
+    // Senkrechte Lichtstreifen an den Ecken (Skyline-Neon, nachts mit Bloom)
+    const corners: Array<[number, number]> = [
+      [sp.w / 2 + 0.14, sp.d / 2 + 0.14],
+      [-sp.w / 2 - 0.14, sp.d / 2 + 0.14],
+    ];
+    if (sp.h > 90) corners.push([sp.w / 2 + 0.14, -sp.d / 2 - 0.14]);
+    for (const [ox, oz] of corners) {
+      const p = worldPoint(l, ox, baseY + plinthH + bodyH / 2, oz);
+      wallBox(b.neon, p[0], p[1], p[2], 0.22, bodyH, 0.22, sp.yaw, 1, 1, 0, 0, neonColor);
+    }
   }
   addFacadeDepth(b, sp, l, baseY + plinthH, bodyH, facade.tileW, facade.tileH, rng, 'tower');
   addRoofDetails(b, sp, l, crownY + crownH, 'tower', rng, true);
-  // Antennen-/Aussichtsspitze auf sehr hohen Türmen
-  if (sp.h > 92) {
-    b.metal.addCylinder(sp.x, crownY + crownH + 0.5, sp.z, 1.0, 0.2, 14, 8, 0xb9bec5, 3);
-    b.neon.addCylinder(sp.x, crownY + crownH + 14.5, sp.z, 0.28, 0.08, 1.0, 6, 0xff2a2a, 0);
+  // Antennen-/Aussichtsspitze auf hohen Türmen (Skyline-Silhouette)
+  if (sp.h > 82) {
+    const spireH = sp.h > 110 ? 18 : 12;
+    b.metal.addCylinder(sp.x, crownY + crownH + 0.5, sp.z, 1.0, 0.2, spireH, 8, 0xb9bec5, 3);
+    b.neon.addCylinder(sp.x, crownY + crownH + 0.5 + spireH + 0.4, sp.z, 0.28, 0.08, 1.0, 6, 0xff2a2a, 0);
   }
   // Baukran auf einigen hohen Türmen (Wahrzeichen)
   if (sp.h > 74 && rng() < 0.35) {
@@ -578,7 +588,7 @@ function addTower(sp: BuildingSpec, b: BuildingBuilders, baseY: number, district
       const p = worldPoint(l, 0, billboardY, sp.d / 2 + 0.35);
       addBillboard(b, signs, label, p[0], p[1], p[2], sp.yaw, Math.min(14, sp.w * 0.7), 3.2);
     }
-  } else if (rng() < 0.35) {
+  } else if (rng() < 0.55) {
     const label: SignKey = rng() < 0.6 ? 'neon-heights' : rng() < 0.5 ? 'grand-lagoon' : 'eisenkai';
     const billboardY = baseY + sp.h - 2.0;
     const p = worldPoint(l, 0, billboardY, sp.d / 2 + 0.35);
@@ -639,7 +649,7 @@ function addMidrise(sp: BuildingSpec, b: BuildingBuilders, baseY: number, distri
     }
   }
   addRoofDetails(b, sp, l, baseY + sp.h, 'midrise', rng, true);
-  if (rng() < 0.28) {
+  if (rng() < (district === 'downtown' ? 0.45 : 0.28)) {
     const label: SignKey = district === 'industrial' ? 'eisenkai' : district === 'beach' ? 'grand-lagoon' : 'neon-heights';
     const p = worldPoint(l, 0, baseY + sp.h + 3.4, -sp.d / 2 + 1.2);
     addBillboard(b, signs, label, p[0], p[1], p[2], sp.yaw + Math.PI, Math.min(11, sp.w * 0.62), 2.6);
@@ -730,9 +740,17 @@ function addHouse(sp: BuildingSpec, b: BuildingBuilders, baseY: number, district
   const wallH = sp.h - 0.6;
   wallBox(b[facadeKey], sp.x, baseY + 0.6 + wallH / 2, sp.z, sp.w, wallH, sp.d, sp.yaw, tile, isBeach ? 13 : tile, rng() * 3, rng() * 3);
   addHouseWindows(b, sp, l, baseY, Math.max(1, Math.round(wallH / 2.9)), rng);
-  // Haustür
+  // Haustür + kleiner Vorbau (Bungalow-Charakter)
   const door = worldPoint(l, 0, baseY + 1.15, sp.d / 2 + 0.06);
   wallBox(b.metal, door[0], door[1], door[2], 1.05, 2.2, 0.1, sp.yaw, 2, 2, 0, 0, 0x4a3524);
+  const porch = worldPoint(l, 0, baseY + 0.12, sp.d / 2 + 0.95);
+  wallBox(b.concrete, porch[0], porch[1], porch[2], 3.2, 0.16, 1.7, sp.yaw, 2, 2, 0, 0, 0xcfc8b8);
+  for (const s of [-1.35, 1.35]) {
+    const post = worldPoint(l, s, baseY + 1.35, sp.d / 2 + 1.65);
+    wallBox(b.concrete, post[0], post[1], post[2], 0.16, 2.5, 0.16, sp.yaw, 2, 2, 0, 0, 0xe8e2d4);
+  }
+  const porchRoof = worldPoint(l, 0, baseY + 2.62, sp.d / 2 + 0.95);
+  slabQuad(b.roof, porchRoof[0], porchRoof[1], porchRoof[2], 3.6, 1.9, sp.yaw, 3, 0x8a5a44);
   const roofBase = baseY + sp.h;
   if (isBeach) {
     // Flachdach mit Terrasse und Attika
@@ -743,8 +761,20 @@ function addHouse(sp: BuildingSpec, b: BuildingBuilders, baseY: number, district
     const pS = worldPoint(l, 0, top, sp.d / 2 - 0.14);
     wallBox(b.concrete, pN[0], top, pN[2], sp.w + 0.3, 0.8, 0.28, sp.yaw, 3, 3, 0, 0, 0x8a8880);
     wallBox(b.concrete, pS[0], top, pS[2], sp.w + 0.3, 0.8, 0.28, sp.yaw, 3, 3, 0, 0, 0x8a8880);
+    // Hotel-Balkon mit Glasgeländer zur Straße (+Z)
+    const balY = baseY + Math.min(sp.h * 0.55, 6.2);
+    const bal = worldPoint(l, 0, balY, sp.d / 2 + 0.75);
+    wallBox(b.concrete, bal[0], bal[1], bal[2], sp.w * 0.72, 0.16, 1.4, sp.yaw, 2, 2, 0, 0, 0xd8d2c4);
+    const rail = worldPoint(l, 0, balY + 0.62, sp.d / 2 + 1.42);
+    wallBox(b.windowGlass, rail[0], rail[1], rail[2], sp.w * 0.72, 1.05, 0.07, sp.yaw, 1, 1, 0, 0);
     addRoofDetails(b, sp, l, roofBase, 'beach-house', rng, true);
     return;
+  }
+  // Solarpanel auf dem Dach (nur Wohnviertel, günstig)
+  if (rng() < 0.45) {
+    const sx = (rng() - 0.5) * sp.w * 0.4;
+    const panel = worldPoint(l, sx, roofBase + Math.min(3.4, 1.8 + sp.d * 0.16) * 0.55 + 0.16, sp.d * 0.22);
+    wallBox(b.metal, panel[0], panel[1], panel[2], 2.2, 0.08, 1.4, sp.yaw, 1, 1, 0, 0, 0x1c2a44);
   }
   // Satteldach mit Ziegeln (First entlang X)
   const ridgeH = Math.min(3.4, 1.8 + sp.d * 0.16);
@@ -843,6 +873,14 @@ function addIndustrial(sp: BuildingSpec, b: BuildingBuilders, baseY: number, dis
     const p = worldPoint(l, 0, baseY + sp.h - 2.2, sp.d / 2 + 0.3);
     wallBox(b.neon, p[0], p[1], p[2], Math.min(9, sp.w * 0.5), 0.9, 0.18, sp.yaw, 1, 1, 0, 0, 0xff8a3d);
   }
+  // Rohrleitungen an der Seitenwand (Industrie-Look)
+  const pipeY = baseY + Math.min(3.2, sp.h * 0.45);
+  const pipeA = worldPoint(l, sp.w / 2 + 0.35, pipeY, 0);
+  b.metal.addCylinder(pipeA[0], baseY, pipeA[2], 0.22, 0.22, sp.h * 0.72, 6, 0x8a8f96, 2);
+  const pipeB = worldPoint(l, sp.w / 2 + 0.35, pipeY, sp.d * 0.3);
+  b.metal.addCylinder(pipeB[0], baseY, pipeB[2], 0.16, 0.16, sp.h * 0.55, 6, 0xb06a3a, 2);
+  const pipeC = worldPoint(l, 0, pipeY, sp.d / 2 + 0.3);
+  wallBox(b.metal, pipeC[0], pipeC[1], pipeC[2], sp.w * 0.7, 0.24, 0.24, sp.yaw, 2, 2, 0, 0, 0x8a8f96);
   void district;
 }
 
@@ -920,10 +958,70 @@ function addRooftopCrane(b: BuildingBuilders, l: Local, sp: BuildingSpec, roofY:
 export function addLandmarks(cx: number, cz: number, b: BuildingBuilders, signs?: SignRequest[]): void {
   // Riesenrad am Strand (Lagunenbucht), sichtbar von der Promenade.
   if (cx === 7 && cz === 9) addFerrisWheel(b, 430, 672, 0.0);
-  // Hafenkran am Kai (Eisenkai), Ausleger über dem Wasser.
-  if (cx === 3 && cz === 9) addHarborCrane(b, -320, 688, 0.16);
   // Beleuchtetes Stadtschild "NEON BAY" an der Einfallstrasse (Nordring, Blick in die Stadt).
   if (cx === 5 && cz === 1) addCityGatewaySign(b, signs);
+  // Weitere Wahrzeichen aus dem Stadtplan (Kräne, Leuchtturm, Rettungstürme).
+  for (const lm of LANDMARKS) {
+    const lcx = Math.floor((lm.x + 800) / 160);
+    const lcz = Math.floor((lm.z + 800) / 160);
+    if (lcx !== cx || lcz !== cz) continue;
+    if (lm.kind === 'crane') addHarborCrane(b, lm.x, lm.z, lm.yaw);
+    else if (lm.kind === 'lighthouse') addLighthouse(b, lm.x, lm.z, 0.05);
+    else addLifeguardTower(b, lm.x, lm.z, 0.05);
+  }
+}
+
+/** Leuchtturm am Strand (weiß-rot gestreift, Laterne mit Neonlicht). */
+function addLighthouse(b: BuildingBuilders, x: number, z: number, baseY: number): void {
+  // Sockel
+  b.concrete.addCylinder(x, baseY, z, 3.1, 2.7, 1.2, 12, 0xb8b4aa, 3);
+  // Turm in drei Abschnitten (weiß / rot / weiß)
+  const sections: Array<[number, number, number, number]> = [
+    [2.4, 2.0, 6.5, 0xf2f0ea],
+    [2.0, 1.7, 5.5, 0xc93a32],
+    [1.7, 1.45, 5.5, 0xf2f0ea],
+  ];
+  let y = baseY + 1.2;
+  for (const [rb, rt, h, color] of sections) {
+    b.concrete.addCylinder(x, y, z, rb, rt, h, 12, color, 3);
+    y += h;
+  }
+  // Galerie + Laternenraum
+  b.metal.addCylinder(x, y, z, 2.2, 2.2, 0.35, 12, 0x2f343a, 2);
+  b.metal.addCylinder(x, y + 0.35, z, 1.35, 1.35, 0.9, 10, 0x1d2228, 2);
+  b.neon.addCylinder(x, y + 1.25, z, 1.5, 1.5, 1.1, 10, 0xfff0b0, 0);
+  b.metal.addCylinder(x, y + 2.35, z, 1.7, 0.25, 1.5, 10, 0xb03a32, 2);
+  b.neon.addCylinder(x, y + 3.85, z, 0.2, 0.08, 0.8, 6, 0xff2a2a, 0);
+}
+
+/** Rettungsturm am Strand (Holzplattform, Kabine, Rampe, Flagge). */
+function addLifeguardTower(b: BuildingBuilders, x: number, z: number, baseY: number): void {
+  const wood = 0xb98a54;
+  const woodDark = 0x8a6238;
+  const deckY = baseY + 2.3;
+  for (const [sx, sz] of [
+    [-1.3, -1.3],
+    [1.3, -1.3],
+    [1.3, 1.3],
+    [-1.3, 1.3],
+  ] as const) {
+    addBeam(b.concrete, x + sx, baseY, z + sz, x + sx * 0.85, deckY, z + sz * 0.85, 0.2, 0.2, woodDark, 2);
+  }
+  // Plattform + Geländer
+  wallBox(b.concrete, x, deckY + 0.08, z, 3.6, 0.16, 3.6, 0, 2, 2, 0, 0, wood);
+  for (const side of [-1, 1]) {
+    wallBox(b.concrete, x, deckY + 0.55, z + side * 1.72, 3.6, 0.08, 0.08, 0, 2, 2, 0, 0, woodDark);
+    wallBox(b.concrete, x + side * 1.72, deckY + 0.55, z, 0.08, 0.08, 3.6, 0, 2, 2, 0, 0, woodDark);
+  }
+  // Kabine
+  wallBox(b.concrete, x, deckY + 1.25, z - 0.2, 2.4, 2.1, 2.2, 0, 2, 2, 0, 0, 0xf0e6d2);
+  slabQuad(b.roof, x, deckY + 2.42, z - 0.2, 2.9, 2.7, 0, 2, 0xc93a32);
+  wallBox(b.windowGlass, x, deckY + 1.45, z + 0.92, 1.5, 0.9, 0.08, 0, 1, 1, 0, 0);
+  // Rampe zum Strand
+  addBeam(b.concrete, x, baseY + 0.1, z + 3.4, x, deckY, z + 1.8, 1.2, 0.12, wood, 2);
+  // Flagge
+  addBeam(b.metal, x + 1.5, deckY, z - 1.5, x + 1.5, deckY + 3.2, z - 1.5, 0.08, 0.08, 0xd8dde2, 1);
+  wallBox(b.neon, x + 1.95, deckY + 2.85, z - 1.5, 0.9, 0.55, 0.05, 0, 1, 1, 0, 0, 0xffd23f);
 }
 
 /** Große Schildbrücke über der Einfallstrasse: Stahlportal + Leuchtschild "NEON BAY". */

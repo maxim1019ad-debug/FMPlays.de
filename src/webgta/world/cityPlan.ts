@@ -295,15 +295,66 @@ export interface MarkingQuad {
   sx: number;
   sz: number;
   color: number;
+  /** Optionale Drehung um Y (Radiant), z. B. für Abbiegepfeile. */
+  yaw?: number;
 }
 
 export const MARKING_WHITE = 0xf1f0e6;
 export const MARKING_YELLOW = 0xf0c232;
+/** Busspur-Farbe auf Hauptstraßen (gedecktes Terrakotta, hebt sich vom Asphalt ab). */
+export const MARKING_BUS = 0x7a3a2c;
 
-function pushMarking(rect: Rect, color: number, clip: Rect, out: MarkingQuad[]): void {
+function pushMarking(rect: Rect, color: number, clip: Rect, out: MarkingQuad[], yaw = 0): void {
   const c = clipRect(rect, clip);
   if (!c) return;
-  out.push({ x: (c.x0 + c.x1) / 2, z: (c.z0 + c.z1) / 2, sx: c.x1 - c.x0, sz: c.z1 - c.z0, color });
+  if (yaw === 0) {
+    out.push({ x: (c.x0 + c.x1) / 2, z: (c.z0 + c.z1) / 2, sx: c.x1 - c.x0, sz: c.z1 - c.z0, color });
+  } else {
+    out.push({ x: (c.x0 + c.x1) / 2, z: (c.z0 + c.z1) / 2, sx: c.x1 - c.x0, sz: c.z1 - c.z0, color, yaw });
+  }
+}
+
+/**
+ * Abbiege-/Geradeauspfeil auf der Fahrbahn: Schaft + zwei schräge Kopfstreben.
+ * `axis` ist die Fahrtrichtung (x = Ost/West, z = Nord/Süd), `dir` das Vorzeichen.
+ */
+function addLaneArrow(
+  axis: RoadAxis,
+  dir: 1 | -1,
+  x: number,
+  z: number,
+  clip: Rect,
+  out: MarkingQuad[],
+): void {
+  const shaftLen = 2.4;
+  const halfW = 0.17;
+  const headLen = 1.15;
+  const headOff = 0.36;
+  if (axis === 'x') {
+    pushMarking({ x0: x - shaftLen / 2, x1: x + shaftLen / 2, z0: z - halfW, z1: z + halfW }, MARKING_WHITE, clip, out);
+    const tip = x + dir * (shaftLen / 2);
+    for (const side of [-1, 1]) {
+      pushMarking(
+        { x0: tip - headLen / 2, x1: tip + headLen / 2, z0: z + side * headOff - halfW, z1: z + side * headOff + halfW },
+        MARKING_WHITE,
+        clip,
+        out,
+        side * dir * (Math.PI / 4),
+      );
+    }
+  } else {
+    pushMarking({ x0: x - halfW, x1: x + halfW, z0: z - shaftLen / 2, z1: z + shaftLen / 2 }, MARKING_WHITE, clip, out);
+    const tip = z + dir * (shaftLen / 2);
+    for (const side of [-1, 1]) {
+      pushMarking(
+        { x0: x + side * headOff - halfW, x1: x + side * headOff + halfW, z0: tip - headLen / 2, z1: tip + headLen / 2 },
+        MARKING_WHITE,
+        clip,
+        out,
+        -side * dir * (Math.PI / 4),
+      );
+    }
+  }
 }
 
 function addDashedLine(
@@ -395,6 +446,18 @@ export function getMarkingsInChunk(cx: number, cz: number): MarkingQuad[] {
           addDashedLine(road.axis, lineCoord + sign * offset, zoneStart, zoneEnd, 7, 2.6, 0.13, MARKING_WHITE, clip, out);
         }
       }
+      // Busspur auf Hauptstraßen: äußere Spur je Richtung farbig hinterlegt.
+      if (road.kind === 'arterial') {
+        const laneW = road.halfWidth / road.lanesPerDirection;
+        for (const sign of [-1, 1]) {
+          const off = sign * (road.halfWidth - laneW / 2);
+          if (road.axis === 'x') {
+            pushMarking({ x0: zoneStart, x1: zoneEnd, z0: lineCoord + off - 1.5, z1: lineCoord + off + 1.5 }, MARKING_BUS, clip, out);
+          } else {
+            pushMarking({ x0: lineCoord + off - 1.5, x1: lineCoord + off + 1.5, z0: zoneStart, z1: zoneEnd }, MARKING_BUS, clip, out);
+          }
+        }
+      }
     }
   }
 
@@ -437,6 +500,32 @@ export function getMarkingsInChunk(cx: number, cz: number): MarkingQuad[] {
         const bandZ1 = bandZ0 + 2.4;
         for (let x = gx - hx + 0.7; x + 0.55 <= gx + hx - 0.7; x += 1.15) {
           pushMarking({ x0: x, x1: x + 0.55, z0: bandZ0, z1: bandZ1 }, MARKING_WHITE, clip, out);
+        }
+      }
+
+      // Abbiege-/Geradeauspfeile vor der Haltelinie (alle signalisierten Zufahrten).
+      const arrowGap = 7.6;
+      for (const axis of ['x', 'z'] as const) {
+        const roadWidth = axis === 'x' ? roadWidthAt(gz) : roadWidthAt(gx);
+        if (roadWidth <= 0) continue;
+        const kind = roadKindAt(axis === 'x' ? gz : gx);
+        const lanes = kind === 'collector' ? 1 : 2;
+        const laneW = roadWidth / 2 / lanes;
+        for (const dir of [1, -1] as const) {
+          for (let lane = 0; lane < lanes; lane += 1) {
+            const lateral = laneW * (lane + 0.5);
+            if (axis === 'x') {
+              const ax = dir > 0 ? gx - hx - arrowGap : gx + hx + arrowGap;
+              const az = gz + dir * lateral;
+              if (ax < clip.x0 - 3 || ax > clip.x1 + 3) continue;
+              addLaneArrow('x', dir, ax, az, clip, out);
+            } else {
+              const az = dir > 0 ? gz - hz - arrowGap : gz + hz + arrowGap;
+              const ax = gx - dir * lateral;
+              if (az < clip.z0 - 3 || az > clip.z1 + 3) continue;
+              addLaneArrow('z', dir, ax, az, clip, out);
+            }
+          }
         }
       }
     }
@@ -628,6 +717,48 @@ export const PIERS: readonly PierDef[] = [
   { x: -400, z0: PROMENADE_START_Z, z1: 770, halfWidth: 6 },
 ];
 
+/* ------------------------------------------------------------------ Wahrzeichen (Kollider) */
+
+export type LandmarkKind = 'crane' | 'lighthouse' | 'lifeguard';
+
+export interface LandmarkDef {
+  id: string;
+  kind: LandmarkKind;
+  x: number;
+  z: number;
+  yaw: number;
+}
+
+/** Zusätzliche markante Bauwerke (nur Darstellung + passender Kollider, keine POI-Verschiebung). */
+export const LANDMARKS: readonly LandmarkDef[] = [
+  { id: 'crane-eisenkai', kind: 'crane', x: -320, z: 688, yaw: 0.16 },
+  { id: 'crane-kai-mitte', kind: 'crane', x: -160, z: 690, yaw: -0.12 },
+  { id: 'crane-kai-west', kind: 'crane', x: -480, z: 688, yaw: 0.08 },
+  { id: 'lighthouse', kind: 'lighthouse', x: 520, z: 702, yaw: 0 },
+  { id: 'lifeguard-west', kind: 'lifeguard', x: 120, z: 690, yaw: 0 },
+  { id: 'lifeguard-ost', kind: 'lifeguard', x: 440, z: 690, yaw: 0 },
+];
+
+export interface LandmarkColliderDef {
+  id: string;
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+  height: number;
+}
+
+/** Feste Kollider der Wahrzeichen (müssen zur Darstellung in buildings.ts passen). */
+export const LANDMARK_COLLIDERS: readonly LandmarkColliderDef[] = LANDMARKS.map((lm) => {
+  const half = lm.kind === 'crane' ? 5.2 : lm.kind === 'lighthouse' ? 3.2 : 1.8;
+  const halfZ = lm.kind === 'crane' ? 4.7 : half;
+  const height = lm.kind === 'crane' ? 20 : lm.kind === 'lighthouse' ? 22 : 4.5;
+  // Rettungsturm: Rampe reicht 3,4 m nach Süden (+Z).
+  const z0 = lm.kind === 'lifeguard' ? lm.z - 2.2 : lm.z - halfZ;
+  const z1 = lm.kind === 'lifeguard' ? lm.z + 3.6 : lm.z + halfZ;
+  return { id: lm.id, x0: lm.x - half, x1: lm.x + half, z0, z1, height };
+});
+
 export function isOnPier(x: number, z: number): boolean {
   if (z < PROMENADE_START_Z || z > 790) return false;
   for (const pier of PIERS) {
@@ -785,7 +916,7 @@ const FORCED_BLOCKS: Readonly<Record<string, ForcedBlock>> = {
   '13,6': { kind: 'park' },
   '6,12': { kind: 'warehouse', landmark: { name: 'Polizei Hafenwache', model: 'industrial-b', height: 16 } },
   '12,12': { kind: 'commercial', landmark: { name: 'Rettungswache Lagune', model: 'commercial-b', height: 17 } },
-  '13,13': { kind: 'commercial', landmark: { name: 'Grand Lagoon Hotel', model: 'commercial-g', height: 58 } },
+  '13,13': { kind: 'commercial', landmark: { name: 'Grand Lagoon Hotel', model: 'commercial-g', height: 74 } },
   '5,14': { kind: 'yard' },
   '12,15': { kind: 'parking' },
   '14,12': { kind: 'parking' },
@@ -1046,9 +1177,9 @@ export function getBlockPlan(bx: number, bz: number): BlockPlan {
     const cells = subdivide(lot, 2, 2, 3.5);
     for (const cell of cells) {
       if (rng() < 0.12) continue;
-      if (rng() < 0.56) {
+      if (rng() < 0.62) {
         const model = TOWER_MODELS[Math.floor(rng() * TOWER_MODELS.length)]!;
-        addBuilding(placeInCell(cell, model, 54 + rng() * 74, 0.86, rng));
+        addBuilding(placeInCell(cell, model, 58 + rng() * 88, 0.86, rng));
       } else {
         const model = MIDRISE_MODELS[4 + Math.floor(rng() * 4)]!;
         addBuilding(placeInCell(cell, model, 22 + rng() * 26, 0.86, rng));
