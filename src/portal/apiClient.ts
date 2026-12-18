@@ -453,58 +453,6 @@ export async function claimAdminRole(setupCode?: string): Promise<{ account: Ser
   });
 }
 
-/**
- * Serverseitige Admin-Prüfung für GTA FM. Kein Offline-Fallback:
- * Ohne gültige Admin-Sitzung wird der Zugriff immer verweigert.
- */
-export async function verifyGtaFmAccess(): Promise<{
-  allowed: true;
-  accountId: string;
-  role: 'admin';
-}> {
-  return apiFetch('/api/gta-fm/access');
-}
-
-export interface GtaFmLeaderboardResponse {
-  entries: Array<{
-    id: string;
-    username: string;
-    vehicleId: string;
-    totalMs: number;
-    bestLapMs: number | null;
-    createdAt: number;
-  }>;
-  persistent: boolean;
-  trackId: string;
-  entry?: {
-    id: string;
-    username: string;
-    vehicleId: string;
-    totalMs: number;
-    bestLapMs: number | null;
-    createdAt: number;
-  };
-}
-
-/** Lädt die Speedway-Bestenliste (nur Admin-Sitzung, kein Offline-Fallback). */
-export async function fetchGtaFmLeaderboard(): Promise<GtaFmLeaderboardResponse> {
-  return apiFetch('/api/gta-fm/leaderboard');
-}
-
-/** Speichert ein Speedway-Rennergebnis in der Bestenliste. */
-export async function submitGtaFmRaceTime(payload: {
-  trackId: string;
-  vehicleId: string;
-  totalMs: number;
-  bestLapMs: number | null;
-  laps: number;
-}): Promise<GtaFmLeaderboardResponse> {
-  return apiFetch('/api/gta-fm/leaderboard', {
-    method: 'POST',
-    body: JSON.stringify(payload),
-  });
-}
-
 export async function submitServerRunReport(payload: {
   modeId: GameModeId;
   durationSec: number;

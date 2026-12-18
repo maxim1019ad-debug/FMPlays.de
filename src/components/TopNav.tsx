@@ -97,7 +97,7 @@ export function TopNav({
     { id: 'home', label: 'Spiele' },
     { id: 'advent', label: 'Adventskalender' },
     { id: 'silvester', label: 'Silvester' },
-    { id: 'builder', label: 'Builder' },
+    ...(isAdmin ? [{ id: 'builder' as const, label: 'Builder' }] : []),
     { id: 'shop', label: 'Shop' },
     { id: 'friends', label: 'Freunde' },
     { id: 'settings', label: 'Einstellungen' },

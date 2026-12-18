@@ -1,7 +1,0 @@
-Kenney City Kit (Commercial)
-Source: https://kenney.nl/assets/city-kit-commercial
-Licence: CC0-1.0 (see LICENSE)
-
-- [Kenney (www.kenney.nl)](https://kenney.nl/assets/city-kit-commercial) · [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/)
-
-overview.glb places every model on one grid so you can see the whole pack, and models.json indexes them; corevault made both from the GLB files, which are unchanged. The OBJ, DAE and STL copies and the 2D renders are not included; previews/cover.webp is Kenney's sample render, cropped to leave out the logo.

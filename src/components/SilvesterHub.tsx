@@ -16,6 +16,7 @@ import { PORTAL_VERSION, type PortalState } from '../utils/portalLogic';
 
 interface SilvesterHubProps {
   portalState: PortalState;
+  isAdmin: boolean;
   onClaimGift: () => Promise<{ ok: boolean; error?: string }>;
   onOpenBuilder: () => void;
   onOpenLobby: () => void;
@@ -69,6 +70,7 @@ function CountdownGrid({
 
 export function SilvesterHub({
   portalState,
+  isAdmin,
   onClaimGift,
   onOpenBuilder,
   onOpenLobby,
@@ -96,7 +98,9 @@ export function SilvesterHub({
     if (res.ok) {
       setFeedback({
         ok: true,
-        text: 'Silvester-Geschenk abgeholt! Map-Builder ist jetzt freigeschaltet.',
+        text: isAdmin
+          ? 'Silvester-Geschenk abgeholt! Map-Builder ist jetzt freigeschaltet.'
+          : 'Silvester-Geschenk abgeholt!',
       });
     } else if (res.error) {
       setFeedback({ ok: false, text: res.error });
@@ -131,24 +135,30 @@ export function SilvesterHub({
             </h1>
             <p className="text-sm leading-relaxed text-slate-300">
               Feuerwerk, Konfetti und Jahreswechsel-Countdown auf FMPlays.de: Hol dir das fette
-              Silvester-Geschenk mit exklusivem Skin, Feuerwerk-Board, Coins &amp; FM Münzen und
-              schalte damit den <strong className="text-white">Roblox-Style Map-Builder</strong> für
-              jedes Game frei.
+              Silvester-Geschenk mit exklusivem Skin, Feuerwerk-Board, Coins &amp; FM Münzen
+              {isAdmin ? (
+                <>
+                  {' '}und schalte damit den <strong className="text-white">Roblox-Style Map-Builder</strong> für
+                  jedes Game frei.
+                </>
+              ) : '.'}
             </p>
             <div className="flex flex-wrap gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={onOpenBuilder}
-                data-testid="silvester-open-builder-btn"
-                className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold transition-colors ${
-                  claimed
-                    ? 'bg-sky-400 text-[#08101c] hover:bg-sky-300'
-                    : 'border border-sky-400/30 bg-[#122033] text-sky-200 hover:bg-[#192d47]'
-                }`}
-              >
-                {claimed ? <Sparkles className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
-                {claimed ? 'Map-Builder öffnen' : 'Map-Builder (gesperrt)'}
-              </button>
+              {isAdmin && (
+                <button
+                  type="button"
+                  onClick={onOpenBuilder}
+                  data-testid="silvester-open-builder-btn"
+                  className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold transition-colors ${
+                    claimed
+                      ? 'bg-sky-400 text-[#08101c] hover:bg-sky-300'
+                      : 'border border-sky-400/30 bg-[#122033] text-sky-200 hover:bg-[#192d47]'
+                  }`}
+                >
+                  {claimed ? <Sparkles className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
+                  {claimed ? 'Map-Builder öffnen' : 'Map-Builder'}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onOpenLobby}
@@ -210,8 +220,8 @@ export function SilvesterHub({
                 </h2>
                 <p className="mt-1 max-w-xl text-xs leading-relaxed text-slate-300">
                   Einmalig pro Account abholbar – ab dem 31.12.2026 um 00:00 Uhr. Enthält den
-                  exklusiven Silvester-Skin, das Feuerwerk-Board, satte Vorräte und schaltet den
-                  Map-Builder dauerhaft frei.
+                  exklusiven Silvester-Skin, das Feuerwerk-Board und satte Vorräte.
+                  {isAdmin ? ' Zusätzlich schaltet es den Map-Builder dauerhaft frei.' : ''}
                 </p>
               </div>
               <span
@@ -234,7 +244,7 @@ export function SilvesterHub({
                 { label: 'Spiel-Münzen', value: `+${r.coins.toLocaleString('de-DE')}`, accent: 'text-amber-200' },
                 { label: 'FM Münzen', value: `+${r.fmCoins} FM`, accent: 'text-cyan-200' },
                 { label: 'Boards & Keys', value: `+${r.hoverboards} Boards · +${r.keys} Keys`, accent: 'text-purple-200' },
-                { label: 'Badge & Builder', value: `${r.badgeLabel} · Map-Builder`, accent: 'text-emerald-200' },
+                { label: isAdmin ? 'Badge & Builder' : 'Badge', value: isAdmin ? `${r.badgeLabel} · Map-Builder` : r.badgeLabel, accent: 'text-emerald-200' },
               ].map((item) => (
                 <div
                   key={item.label}
@@ -257,22 +267,26 @@ export function SilvesterHub({
                     <Check className="mt-0.5 h-5 w-5 shrink-0 text-emerald-400" />
                     <div>
                       <p className="text-sm font-extrabold text-emerald-200">
-                        Silvester-Geschenk abgeholt – Map-Builder ist freigeschaltet!
+                        {isAdmin
+                          ? 'Silvester-Geschenk abgeholt – Map-Builder ist freigeschaltet!'
+                          : 'Silvester-Geschenk abgeholt!'}
                       </p>
                       <p className="text-xs text-emerald-100/75">
                         Alle Belohnungen wurden deinem Konto gutgeschrieben.
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={onOpenBuilder}
-                    data-testid="silvester-builder-cta"
-                    className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-400 px-3.5 py-2 text-xs font-extrabold text-[#08101c] hover:bg-emerald-300"
-                  >
-                    <Sparkles className="h-4 w-4" />
-                    Builder starten
-                  </button>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={onOpenBuilder}
+                      data-testid="silvester-builder-cta"
+                      className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl bg-emerald-400 px-3.5 py-2 text-xs font-extrabold text-[#08101c] hover:bg-emerald-300"
+                    >
+                      <Sparkles className="h-4 w-4" />
+                      Builder starten
+                    </button>
+                  )}
                 </div>
               ) : unlocked ? (
                 <button
@@ -285,7 +299,9 @@ export function SilvesterHub({
                   <Gift className="h-5 w-5" />
                   {claiming
                     ? 'Geschenk wird geöffnet...'
-                    : 'Silvester-Geschenk jetzt abholen (inkl. Map-Builder-Freischaltung)'}
+                    : isAdmin
+                      ? 'Silvester-Geschenk jetzt abholen (inkl. Map-Builder-Freischaltung)'
+                      : 'Silvester-Geschenk jetzt abholen'}
                 </button>
               ) : (
                 <div className="rounded-xl border border-sky-400/25 bg-[#08101c] p-4">
@@ -301,7 +317,7 @@ export function SilvesterHub({
                       {String(status.giftUnlockCountdown.minutes).padStart(2, '0')}:
                       {String(status.giftUnlockCountdown.seconds).padStart(2, '0')}
                     </strong>{' '}
-                    – danach kannst du das Geschenk und den Map-Builder freischalten.
+                    – danach kannst du das Geschenk{isAdmin ? ' und den Map-Builder' : ''} abholen.
                   </p>
                   <button
                     type="button"
@@ -333,6 +349,7 @@ export function SilvesterHub({
 
         {/* Unlock Steps & Map Builder Teaser */}
         <aside className="lg:col-span-5 space-y-4">
+          {isAdmin && (
           <div className="rounded-2xl border border-sky-400/25 bg-[#0d1726] p-5 space-y-3.5">
             <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-sky-200">
               <Unlock className="h-4 w-4" />
@@ -369,6 +386,7 @@ export function SilvesterHub({
               </li>
             </ol>
           </div>
+          )}
 
           <div className="rounded-2xl border border-fuchsia-400/25 bg-[#0d1726] p-5 space-y-2.5">
             <h2 className="flex items-center gap-2 text-sm font-extrabold uppercase tracking-wider text-fuchsia-200">

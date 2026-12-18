@@ -104,17 +104,6 @@ export async function ensureDatabaseSchema(): Promise<boolean> {
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         );
         CREATE INDEX IF NOT EXISTS multiplayer_rooms_updated_at_idx ON multiplayer_rooms(updated_at DESC);
-        CREATE TABLE IF NOT EXISTS gta_fm_race_times (
-          id SERIAL PRIMARY KEY,
-          account_ref VARCHAR(64) NOT NULL,
-          username VARCHAR(64) NOT NULL,
-          track_id VARCHAR(32) NOT NULL DEFAULT 'speedway',
-          vehicle_id VARCHAR(24) NOT NULL,
-          total_ms INTEGER NOT NULL,
-          best_lap_ms INTEGER,
-          created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-        );
-        CREATE INDEX IF NOT EXISTS gta_fm_race_times_track_idx ON gta_fm_race_times(track_id, total_ms ASC, created_at ASC);
         INSERT INTO system_config (config_key, config_value)
         VALUES (
           'gameplayConfig',

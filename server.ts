@@ -59,17 +59,6 @@ import {
   type AdminRuntimeConfig,
 } from './src/utils/adminRuntimeConfig.ts';
 import {
-  GTA_LEADERBOARD_MAX_ENTRIES,
-  GTA_RACE_TRACK_ID,
-  sortGtaLeaderboardEntries,
-  type GtaLeaderboardEntry,
-} from './src/data/gtaFm.ts';
-import {
-  insertGtaRaceTime,
-  listGtaLeaderboard,
-  parseGtaRaceSubmission,
-} from './src/server/gtaLeaderboard.ts';
-import {
   loadAutopilotLogs,
   readAdminRuntimeConfig,
   readPublicRuntimeConfig,
@@ -1220,81 +1209,6 @@ async function main(): Promise<void> {
 
   app.post('/api/admin/kick', async (req, res) => {
     await routeVercelApiRequest(req as unknown as VercelApiRequest, res as unknown as ServerResponse);
-  });
-
-  // GTA FM Admin-Beta: serverseitige Freigabe nur für verifizierte Admin-Konten.
-  app.get('/api/gta-fm/access', (req, res) => {
-    const acc = requireVerifiedAccount(req, res);
-    if (!acc) return;
-    if (acc.role !== 'admin' || acc.banned) {
-      res.status(403).json({ error: 'Nur Administratoren erlaubt.', code: 'ADMIN_REQUIRED' });
-      return;
-    }
-    res.json({ allowed: true, accountId: acc.id, role: 'admin' });
-  });
-
-  // GTA FM Bestenliste (Speedway): im Dev-Server mit In-Memory-Fallback ohne DB.
-  const devGtaLeaderboard: GtaLeaderboardEntry[] = [];
-  const requireGtaAdmin = (req: Request, res: Response): ServerAccountRecord | null => {
-    const acc = requireVerifiedAccount(req, res);
-    if (!acc) return null;
-    if (acc.role !== 'admin' || acc.banned) {
-      res.status(403).json({ error: 'Nur Administratoren erlaubt.', code: 'ADMIN_REQUIRED' });
-      return null;
-    }
-    return acc;
-  };
-  app.get('/api/gta-fm/leaderboard', async (req, res) => {
-    const acc = requireGtaAdmin(req, res);
-    if (!acc) return;
-    if (hasDatabaseUrl()) {
-      try {
-        const entries = await listGtaLeaderboard(GTA_RACE_TRACK_ID);
-        res.json({ entries, persistent: true, trackId: GTA_RACE_TRACK_ID });
-      } catch {
-        res.status(500).json({ error: 'Bestenliste konnte nicht geladen werden.' });
-      }
-      return;
-    }
-    res.json({
-      entries: sortGtaLeaderboardEntries(devGtaLeaderboard).slice(0, GTA_LEADERBOARD_MAX_ENTRIES),
-      persistent: false,
-      trackId: GTA_RACE_TRACK_ID,
-    });
-  });
-  app.post('/api/gta-fm/leaderboard', async (req, res) => {
-    const acc = requireGtaAdmin(req, res);
-    if (!acc) return;
-    const parsed = parseGtaRaceSubmission((req.body ?? {}) as Record<string, unknown>);
-    if (!parsed.ok) {
-      res.status(400).json({ error: parsed.error, code: 'INVALID_RACE_RESULT' });
-      return;
-    }
-    if (hasDatabaseUrl()) {
-      try {
-        const entry = await insertGtaRaceTime(acc.id, acc.username, parsed.value);
-        const entries = await listGtaLeaderboard(GTA_RACE_TRACK_ID);
-        res.json({ entry, entries, persistent: true, trackId: GTA_RACE_TRACK_ID });
-      } catch {
-        res.status(500).json({ error: 'Bestenliste konnte nicht gespeichert werden.' });
-      }
-      return;
-    }
-    const entry: GtaLeaderboardEntry = {
-      id: `dev-${Date.now()}-${devGtaLeaderboard.length}`,
-      username: acc.username,
-      vehicleId: parsed.value.vehicleId,
-      totalMs: parsed.value.totalMs,
-      bestLapMs: parsed.value.bestLapMs,
-      createdAt: Date.now(),
-    };
-    devGtaLeaderboard.push(entry);
-    res.json({
-      entry,
-      entries: sortGtaLeaderboardEntries(devGtaLeaderboard).slice(0, GTA_LEADERBOARD_MAX_ENTRIES),
-      persistent: false,
-      trackId: GTA_RACE_TRACK_ID,
-    });
   });
 
   // Multiplayer läuft über HTTP + Neon-DB (keine WebSockets nötig).

@@ -2,7 +2,7 @@
 
 ## Antworten
 - Deutsch, kurz und direkt.
-- Nur das umsetzen, was gefragt ist; bestehende Features (Login, Neon-DB, Profile, Admin, V1.4, GTA Admin-Beta) nicht kaputt machen.
+- Nur das umsetzen, was gefragt ist; bestehende Features (Login, Neon-DB, Profile, Admin, V1.4, Web GTA) nicht kaputt machen.
 
 ## Rahmenbedingungen
 - Vercel Hobby: nur **eine** Serverless Function (`api/index.ts`). Keine zusätzlichen Functions/WebSockets.

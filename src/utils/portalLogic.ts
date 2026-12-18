@@ -51,27 +51,6 @@ export type GraphicsQuality = 'low' | 'medium' | 'high' | 'ultra';
 export type ViewDistanceTier = 'near' | 'medium' | 'far';
 export type UserRole = 'player' | 'streamer' | 'admin';
 
-/**
- * Strikte Admin-Prüfung für den GTA-FM-Bereich (aktuell Admin-Beta).
- * Nur echte, vom Server signierte Admin-Konten kommen durch – lokale Offline-Konten,
- * gesperrte Konten und nicht verifizierte Profile werden immer abgelehnt.
- */
-export interface GtaFmAdminCandidate {
-  id: string;
-  role: UserRole;
-  banned?: boolean;
-  signatureValid?: boolean;
-}
-
-export function isGtaFmAdmin(account: GtaFmAdminCandidate | null | undefined): boolean {
-  if (!account) return false;
-  if (account.role !== 'admin') return false;
-  if (account.banned) return false;
-  if (account.signatureValid !== true) return false;
-  if (!account.id || account.id.startsWith('local_')) return false;
-  return true;
-}
-
 export interface GraphicsTierConfig {
   quality: GraphicsQuality;
   label: string;

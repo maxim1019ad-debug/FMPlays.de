@@ -30,12 +30,12 @@ export interface ModelTemplate {
 
 export const MODEL_BASE = '/assets/webgta';
 
-/** Vorhandene Kenney-Colormaps (gleiche CC0-Kits, schon im Repo) als Ersatz für fehlende Texturen. */
+/** Kenney-Colormaps (CC0) im Web-GTA-Ordner als Ersatz für die in den GLBs referenzierten Texturen. */
 const COLORMAP_FALLBACKS: Readonly<Record<string, string>> = {
-  'city/commercial/': '/assets/gta/city/Textures/colormap.png',
-  'city/suburban/': '/assets/gta/city-suburban/Textures/colormap.png',
-  'city/industrial/': '/assets/gta/city-industrial/Textures/colormap.png',
-  'city/roads/': '/assets/gta/roads/Textures/colormap.png',
+  'city/commercial/': '/assets/webgta/colormaps/commercial.png',
+  'city/suburban/': '/assets/webgta/colormaps/suburban.png',
+  'city/industrial/': '/assets/webgta/colormaps/industrial.png',
+  'city/roads/': '/assets/webgta/colormaps/roads.png',
 };
 
 const BASE_MODEL_FILES: Record<string, { path: string; category: ModelTemplate['category']; real?: boolean }> = {
@@ -270,8 +270,8 @@ export class AssetLibrary {
 
   /**
    * Lädt alle Modelle mit begrenzter Parallelität. Wirft nie – fehlgeschlagene Modelle landen in `failed`.
-   * Die Kenney-GLBs verweisen auf eine relative `Textures/colormap.png`, die im webgta-Ordner fehlt.
-   * Sie liegt aber (gleiches CC0-Kit) unter /assets/gta/… – der URL-Modifier biegt den Pfad dorthin um.
+   * Die Kenney-GLBs verweisen auf eine relative `Textures/colormap.png`, die im Kit-Ordner fehlt.
+   * Sie liegt als Kopie (gleiches CC0-Kit) unter /assets/webgta/colormaps/… – der URL-Modifier biegt den Pfad dorthin um.
    */
   async loadAll(base = MODEL_BASE, concurrency = 8): Promise<void> {
     const manager = new THREE.LoadingManager();

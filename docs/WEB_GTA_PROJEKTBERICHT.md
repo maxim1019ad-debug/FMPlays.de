@@ -5,7 +5,7 @@ Web-GTA-Titel; 42 ändern `src/webgta/` oder `web-gta.html`) · Nichts erfunden,
 steht.
 
 Web GTA entstand in vielen Chats nacheinander auf dem bestehenden FMPlays.de-Repo. Vor Web GTA
-gab es dort bereits das Portal, Subway Runner, Auth/Admin, Vercel-Umbau und GTA FM v1.7
+gab es dort bereits das Portal, Subway Runner, Auth/Admin und den Vercel-Umbau
 (Commits `c816000` bis `94f7642`). Web GTA beginnt mit `1c134de` am 18.12.2026.
 
 ## Phase 1 + 2: Grundgerüst und Engine

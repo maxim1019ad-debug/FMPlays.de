@@ -4,7 +4,6 @@ import { AdventCalendarModal } from './components/AdventCalendarModal';
 import { AuthModal } from './components/AuthModal';
 import { FriendsModal } from './components/FriendsModal';
 import { GamesHub } from './components/GamesHub';
-import { GtaFmGame } from './components/GtaFmGame';
 import { MapBuilder } from './components/MapBuilder';
 import { MultiplayerModal } from './components/MultiplayerModal';
 import { PortalSettings } from './components/PortalSettings';
@@ -78,7 +77,6 @@ import {
   getBoardById,
   getGraphicsTierConfig,
   getSkinById,
-  isGtaFmAdmin,
   parsePortalState,
   parseTabParam,
   readStoredPortalStateRaw,
@@ -95,7 +93,7 @@ import {
   type AdminRuntimeConfig,
 } from './utils/adminRuntimeConfig';
 
-type AppScreen = 'portal' | 'lobby' | 'playing' | 'gta-fm';
+type AppScreen = 'portal' | 'lobby' | 'playing';
 
 function mergeServerAccountIntoPortalState(
   prev: PortalState,
@@ -331,26 +329,15 @@ export default function App() {
     const modeLabel =
       screen === 'playing'
         ? `Subway Surfers (${portalState.selectedModeId})`
-        : screen === 'gta-fm'
-          ? 'GTA FM (Etappe 1)'
-          : screen === 'lobby'
-            ? 'Subway Lobby'
-            : 'FM Plays Portal';
+        : screen === 'lobby'
+          ? 'Subway Lobby'
+          : 'FM Plays Portal';
     mpClient.identify(modeLabel);
   }, [screen, portalState.selectedModeId, authUser?.id, mpClient]);
 
   const isAdminUser = authUser?.role === 'admin';
   const effectiveTab: NavTab =
-    activeTab === 'admin' && !isAdminUser ? 'home' : activeTab;
-  const gtaFmAdmin = isGtaFmAdmin(authUser);
-
-  // GTA FM ist aktuell eine Admin-Beta: sofort raus, wenn die Admin-Sitzung endet.
-  useEffect(() => {
-    if (screen === 'gta-fm' && !gtaFmAdmin) {
-      setScreen('portal');
-      setActiveTab('home');
-    }
-  }, [screen, gtaFmAdmin]);
+    (activeTab === 'admin' || activeTab === 'builder') && !isAdminUser ? 'home' : activeTab;
 
   const activeSkin = getSkinById(portalState.activeSkinId);
   const activeBoard = getBoardById(portalState.activeBoardId);
@@ -701,10 +688,7 @@ export default function App() {
   const handleLogout = () => {
     void logoutAccount();
     setAuthUser(null);
-    if (screen === 'gta-fm') {
-      setScreen('portal');
-    }
-    if (activeTab === 'admin') {
+    if (activeTab === 'admin' || activeTab === 'builder') {
       setActiveTab('home');
     }
   };
@@ -715,7 +699,7 @@ export default function App() {
         lowSpecMode ? 'low-spec-active' : ''
       }`}
     >
-      {screen !== 'playing' && screen !== 'gta-fm' && (
+      {screen !== 'playing' && (
         <SnowfallOverlay
           enabled={snowfallEnabled}
           lowQuality={lowSpecMode || portalState.portalSettings.graphicsQuality === 'low'}
@@ -724,7 +708,7 @@ export default function App() {
         />
       )}
 
-      {screen !== 'playing' && screen !== 'gta-fm' && (
+      {screen !== 'playing' && (
         <TopNav
           activeTab={effectiveTab}
           onSelectTab={(tab) => {
@@ -793,13 +777,14 @@ export default function App() {
           ) : effectiveTab === 'silvester' ? (
             <SilvesterHub
               portalState={portalState}
+              isAdmin={isAdminUser}
               onClaimGift={handleClaimSilvesterGift}
               onOpenBuilder={() => setActiveTab('builder')}
               onOpenLobby={() => setScreen('lobby')}
             />
           ) : effectiveTab === 'builder' ? (
             <MapBuilder
-              unlocked={portalState.silvesterGiftClaimed}
+              unlocked={isAdminUser}
               onGoSilvester={() => setActiveTab('silvester')}
             />
           ) : effectiveTab === 'shop' ? (
@@ -847,12 +832,9 @@ export default function App() {
               room={mpRoom}
               playerName={portalState.playerName}
               streamerMode={portalState.portalSettings.streamerMode}
-              gtaFmAdmin={gtaFmAdmin}
+              showBuilder={isAdminUser}
               onOpenAuth={() => setAuthOpen(true)}
               onOpenLobby={() => setScreen('lobby')}
-              onOpenGtaFm={() => {
-                if (isGtaFmAdmin(authUserRef.current)) setScreen('gta-fm');
-              }}
               onOpenAdvent={() => setActiveTab('advent')}
               onOpenSilvester={() => setActiveTab('silvester')}
               onOpenBuilder={() => setActiveTab('builder')}
@@ -945,22 +927,6 @@ export default function App() {
           onConsumeKey={handleConsumeKey}
           onExitToLobby={() => setScreen('lobby')}
           onExitToPortal={() => {
-            setScreen('portal');
-            setActiveTab('home');
-          }}
-        />
-      )}
-
-      {screen === 'gta-fm' && gtaFmAdmin && authUser && (
-        <GtaFmGame
-          adminAccountId={authUser.id}
-          playerName={authUser.username || portalState.playerName || 'Runner'}
-          audioEnabled={portalState.portalSettings.audioEnabled}
-          audioVolume={portalState.portalSettings.audioVolume}
-          graphicsQuality={portalState.portalSettings.graphicsQuality}
-          lowSpecMode={lowSpecMode}
-          onUpdatePortalSettings={handleUpdatePortalSettings}
-          onExit={() => {
             setScreen('portal');
             setActiveTab('home');
           }}

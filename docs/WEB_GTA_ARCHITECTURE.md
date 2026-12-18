@@ -4,7 +4,7 @@ Stand: 18. Dezember 2026 · Route `/webgta` (Datei `web-gta.html`) · Code unter
 
 Web GTA ist ein eigenständiges Open-World-Browserspiel im GTA-Stil. Es läuft komplett im Browser
 (Three.js/WebGL2, Web Audio, LocalStorage), ohne Backend und ohne eigene Serverless Function.
-Das FMPlays-Portal (Startseite, Subway Runner, Auth, Admin, GTA FM v1.7) bleibt unverändert.
+Das FMPlays-Portal (Startseite, Subway Runner, Auth, Admin) bleibt unverändert.
 
 ## 1. Ziel des Spiels
 
@@ -17,7 +17,7 @@ Radio mit drei Sendern, Tag-/Nacht-Zyklus und Wetter. Fortschritt wird lokal ges
 
 | Option | Ergebnis |
 | --- | --- |
-| GTA FM v1.7 ersetzen | Verworfen – laufendes Admin-Feature mit Bestenliste, Verkehr, Kurierfahrt ginge verloren. |
+| Eigenständiges Spiel neben dem Portal | Gewählt – das bestehende FMPlays-Portal bleibt unverändert. |
 | Neues Spiel in `App.tsx` einhängen | Verworfen – der Portal-Bundle (React, Auth, Subway) würde mitgeladen. |
 | **Eigene Multi-Page-Route `/webgta`** | **Gewählt** – eigener Vite-Entry (`web-gta.html` + `src/webgta/main.ts`), eigener Bundle, Vercel-Rewrite `/webgta` → `/web-gta.html` vor dem SPA-Catch-all. |
 

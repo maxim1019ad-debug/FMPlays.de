@@ -15,7 +15,7 @@ import {
   Users,
 } from 'lucide-react';
 import { getChristmasCountdown, getUnlockedAdventMaxDay } from '../data/adventCalendar';
-import { CHANGELOG_V14, GTA_FM_GAME, MAIN_GAME, getRankTier } from '../data/catalog';
+import { CHANGELOG_V14, MAIN_GAME, getRankTier } from '../data/catalog';
 import { getSilvesterStatus } from '../data/silvester';
 import type { RoomSnapshot } from '../utils/multiplayerProtocol';
 import { PORTAL_VERSION, formatDurationMs, matchesGameSearch } from '../utils/portalLogic';
@@ -31,10 +31,9 @@ interface GamesHubProps {
   room: RoomSnapshot | null;
   playerName: string;
   streamerMode: boolean;
-  gtaFmAdmin: boolean;
+  showBuilder: boolean;
   onOpenAuth: () => void;
   onOpenLobby: () => void;
-  onOpenGtaFm: () => void;
   onOpenAdvent: () => void;
   onOpenSilvester: () => void;
   onOpenBuilder: () => void;
@@ -54,10 +53,9 @@ export function GamesHub({
   room,
   playerName,
   streamerMode,
-  gtaFmAdmin,
+  showBuilder,
   onOpenAuth,
   onOpenLobby,
-  onOpenGtaFm,
   onOpenAdvent,
   onOpenSilvester,
   onOpenBuilder,
@@ -79,8 +77,7 @@ export function GamesHub({
   const newYear = silvesterStatus.newYearCountdown;
 
   const mainMatches = matchesGameSearch(MAIN_GAME, searchQuery);
-  const gtaMatches = matchesGameSearch(GTA_FM_GAME, searchQuery);
-  const anyGameMatches = mainMatches || gtaMatches;
+  const anyGameMatches = mainMatches;
   const rankTier = getRankTier(rankPoints);
   const maxAdventDay = getUnlockedAdventMaxDay();
 
@@ -181,11 +178,10 @@ export function GamesHub({
             </div>
 
             <h1 className="font-display text-2xl font-extrabold tracking-tight text-white sm:text-4xl text-balance">
-              Update {PORTAL_VERSION} · GTA FM Etappe 1 &amp; Willkommen, {streamerMode ? 'Streamer' : playerName || 'Runner'}
+              Update {PORTAL_VERSION} · Willkommen, {streamerMode ? 'Streamer' : playerName || 'Runner'}
             </h1>
             <p className="text-sm leading-relaxed text-slate-300">
-              <strong className="text-white">GTA FM Etappe 1</strong> läuft aktuell als Admin-Beta mit Physik-Basis auf dem Stadtblock „Neon Bay“ (nur für Admins).{' '}
-              <strong className="text-white">Subway Surfers: FM Winter {PORTAL_VERSION}</strong> bringt Silvester-Event, Grafik-Upgrade, Training-Sandbox, Silvester-Geschenk und Roblox-Style Map-Builder.{' '}
+              <strong className="text-white">Subway Surfers: FM Winter {PORTAL_VERSION}</strong> bringt Silvester-Event, Grafik-Upgrade, Training-Sandbox und Silvester-Geschenk.{' '}
               <span className="text-sky-300">Mega-Multiplayer läuft jetzt stabil über HTTP + Neon-DB, ganz ohne WebSockets.</span>
             </p>
 
@@ -217,15 +213,17 @@ export function GamesHub({
                 <Gift className="h-4 w-4 text-amber-300" />
                 {silvesterGiftClaimed ? 'Silvester-Event · Abgeholt' : 'Silvester-Geschenk'}
               </button>
-              <button
-                type="button"
-                onClick={onOpenBuilder}
-                data-testid="portal-builder-btn"
-                className="inline-flex items-center gap-2 rounded-xl border border-cyan-400/35 bg-[#122033] px-4 py-2.5 text-xs font-bold text-cyan-100 hover:bg-[#192d47]"
-              >
-                <Sparkles className="h-4 w-4 text-cyan-300" />
-                {silvesterGiftClaimed ? 'Map-Builder' : 'Map-Builder (gesperrt)'}
-              </button>
+              {showBuilder && (
+                <button
+                  type="button"
+                  onClick={onOpenBuilder}
+                  data-testid="portal-builder-btn"
+                  className="inline-flex items-center gap-2 rounded-xl border border-cyan-400/35 bg-[#122033] px-4 py-2.5 text-xs font-bold text-cyan-100 hover:bg-[#192d47]"
+                >
+                  <Sparkles className="h-4 w-4 text-cyan-300" />
+                  Map-Builder
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onOpenShop}
@@ -305,14 +303,16 @@ export function GamesHub({
                 >
                   {silvesterGiftClaimed ? 'Silvester-Event ansehen' : 'Zum Silvester-Geschenk'}
                 </button>
-                <button
-                  type="button"
-                  onClick={onOpenBuilder}
-                  data-testid="hub-builder-btn"
-                  className="rounded-xl border border-sky-400/30 bg-[#122033] px-3 py-2.5 text-[11px] font-extrabold text-sky-100 hover:bg-[#192d47]"
-                >
-                  {silvesterGiftClaimed ? 'Map-Builder' : 'Builder (gesperrt)'}
-                </button>
+                {showBuilder && (
+                  <button
+                    type="button"
+                    onClick={onOpenBuilder}
+                    data-testid="hub-builder-btn"
+                    className="rounded-xl border border-sky-400/30 bg-[#122033] px-3 py-2.5 text-[11px] font-extrabold text-sky-100 hover:bg-[#192d47]"
+                  >
+                    Map-Builder
+                  </button>
+                )}
               </div>
             </div>
 
@@ -364,7 +364,7 @@ export function GamesHub({
         </div>
       </section>
 
-      {/* Main Content Grid: Active Games (GTA FM Etappe 1 + Subway Surfers) + Compact Changelog V1.4 */}
+      {/* Main Content Grid: Active Games (Subway Surfers) + Compact Changelog V1.4 */}
       <section className="grid gap-6 lg:grid-cols-12" aria-label="Aktive Spiele & Update Heute">
         {/* Left: Active Game Catalog */}
         <div className="lg:col-span-7 space-y-4">
@@ -373,7 +373,7 @@ export function GamesHub({
               Aktive Spiele in FM Plays {PORTAL_VERSION}
             </h2>
             <span className="text-xs font-medium text-sky-300/80">
-              GTA FM (Admin-Beta) · Subway Surfers · tägliche Updates
+              Subway Surfers · Web GTA · tägliche Updates
             </span>
           </div>
 
@@ -391,82 +391,6 @@ export function GamesHub({
               </button>
             </div>
           ) : null}
-
-          {gtaMatches && (
-            <article
-              data-testid="game-tile-gta-fm"
-              className="group overflow-hidden rounded-2xl border border-fuchsia-400/40 bg-gradient-to-br from-[#1a0f2e] via-[#10182e] to-[#0d1726] shadow-xl"
-            >
-              <div className="relative h-36 overflow-hidden bg-gradient-to-br from-[#2a0b45] via-[#12224a] to-[#08101c] p-4 sm:p-5">
-                <div className="absolute -right-6 -top-8 h-36 w-36 rounded-full bg-amber-400/25 blur-2xl" />
-                <div className="absolute right-16 top-6 h-20 w-20 rounded-full bg-fuchsia-400/30 blur-xl" />
-                <div className="relative flex h-full flex-col justify-between">
-                  <div className="flex items-center gap-2">
-                    <span className="rounded-md bg-gradient-to-r from-fuchsia-500 to-amber-400 px-2 py-0.5 text-[11px] font-black text-[#08101c] uppercase">
-                      Neu · {GTA_FM_GAME.statusLabel}
-                    </span>
-                    <span className="rounded-md border border-amber-300/40 bg-[#08101c]/80 px-2 py-0.5 text-[10px] font-bold text-amber-200">
-                      Admin-Beta · Physik-Basis
-                    </span>
-                  </div>
-                  <h3 className="font-display text-2xl font-extrabold tracking-tight text-white drop-shadow">
-                    {GTA_FM_GAME.title}
-                  </h3>
-                </div>
-              </div>
-              <div className="p-5 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-xs font-bold text-fuchsia-300 uppercase">{GTA_FM_GAME.genre}</span>
-                  <span className="font-mono text-[11px] text-slate-400">{GTA_FM_GAME.roadmapTarget}</span>
-                </div>
-                <p className="text-xs leading-relaxed text-slate-300">{GTA_FM_GAME.description}</p>
-                <ul className="grid gap-1.5 text-xs text-slate-300 sm:grid-cols-2">
-                  {GTA_FM_GAME.highlights.map((hl) => (
-                    <li key={hl} className="flex items-start gap-2">
-                      <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400" />
-                      <span>{hl}</span>
-                    </li>
-                  ))}
-                </ul>
-                {gtaFmAdmin ? (
-                  <button
-                    type="button"
-                    onClick={onOpenGtaFm}
-                    data-testid="play-gta-fm-btn"
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-fuchsia-500 to-amber-400 px-5 py-3 text-sm font-extrabold text-[#08101c] transition-opacity hover:opacity-90"
-                  >
-                    <Play className="h-4 w-4 fill-current" />
-                    GTA FM starten (Admin-Beta)
-                  </button>
-                ) : (
-                  <div className="space-y-2" data-testid="gta-fm-admin-locked">
-                    <p className="flex items-start gap-2 rounded-xl border border-amber-400/40 bg-amber-950/40 px-3 py-2 text-[11px] font-semibold leading-snug text-amber-100">
-                      <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
-                      GTA FM ist aktuell nur für Admins spielbar. Die Freigabe wird serverseitig geprüft.
-                    </p>
-                    <button
-                      type="button"
-                      disabled
-                      aria-disabled="true"
-                      data-testid="play-gta-fm-btn"
-                      className="flex w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl border border-slate-600/60 bg-[#0d1726] px-5 py-3 text-sm font-extrabold text-slate-400"
-                    >
-                      <Lock className="h-4 w-4" />
-                      Nur für Admins
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onOpenAuth}
-                      data-testid="gta-fm-admin-login-btn"
-                      className="w-full rounded-xl border border-amber-400/40 bg-amber-950/30 px-4 py-2 text-xs font-extrabold text-amber-200 hover:bg-amber-900/40"
-                    >
-                      Als Admin anmelden
-                    </button>
-                  </div>
-                )}
-              </div>
-            </article>
-          )}
 
           {mainMatches && (
             <article
@@ -586,8 +510,7 @@ export function GamesHub({
 
             <div className="rounded-xl border border-sky-400/20 bg-[#08101c] p-3 text-xs text-slate-300">
               <strong className="text-white">Ausblick:</strong> In den nächsten V1.4-Etappen folgen{' '}
-              <span className="font-bold text-fuchsia-300">Fahrzeuge, Story-Missionen &amp; weitere Stadtteile</span>{' '}
-              für GTA FM.
+              <span className="font-bold text-fuchsia-300">weitere Subway-Inhalte &amp; Web-GTA-Updates</span>.
             </div>
           </div>
         </aside>

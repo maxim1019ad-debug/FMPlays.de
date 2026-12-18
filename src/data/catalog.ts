@@ -71,11 +71,8 @@ export const CHANGELOG_V13: ChangelogEntry = {
 export const CHANGELOG_V14: ChangelogEntry = {
   version: 'V1.4',
   dateLabel: 'Update Heute',
-  title: 'GTA FM Etappe 1 (Stadt-Startblock) & stabiler HTTP-Multiplayer',
+  title: 'Stabiler HTTP-Multiplayer & alle V1.3-Features',
   items: [
-    'GTA FM Stadt, Drift & Speedway (Admin-Beta): BMR 336i (E36-Klasse), Volt E (Tesla-Stil) & MX 450 (Motocross) im Menü wählbar, Drift-Gelände, Speedway mit Rundenzeit, Checkpoint-Rennen mit Bestenliste, Kamera-Ansichten & Motorsounds',
-    'GTA FM Etappe 1: spielbarer Stadt-Startblock „Neon Bay“ mit WASD-/Pfeil-Steuerung, Sprint, 3D-Kamera, Kollisionen & 5 interaktiven Orten',
-    'GTA FM Sound: Stadt-Atmosphäre, Schritte, Interaktions-Sounds, Radio-Jingles + Lautstärke- & Mute-Schalter',
     'Multiplayer auf Vercel gefixt: Räume laufen über HTTP-API + Neon-DB (ohne WebSockets/wss://) mit sauberen Fehlermeldungen',
     'Lobby-, Host- und Sync-Fixes: Beitreten, Verlassen, Host-Wechsel, Emotes, Schneesturm, Kick & Payout zuverlässig',
     'Alle V1.3-Features bleiben erhalten: Subway Surfers, Silvester, Adventskalender, Map-Builder, Profile, Login & Admin',
@@ -97,30 +94,6 @@ export const MAIN_GAME: MainGameItem = {
     '5 Modi: Klassik, No-Coin-Modus, Last Runner Standing, Speed-Rush & freie Training-Sandbox',
     'Grafik-Upgrade mit Speed-FX, Grind-Funken & Hoverboard-Trails + Low-Spec-Schalter für 60 FPS',
     'Silvester-Geschenk & Roblox-Style Map-Builder für jedes Game auf FMPlays.de',
-  ],
-};
-
-export const GTA_FM_GAME: MainGameItem = {
-  id: 'gta-fm',
-  title: 'GTA FM – Neon Bay (Admin-Beta)',
-  statusLabel: 'Admin-Beta',
-  genre: 'Open-World Stadt-Action',
-  studio: 'FMPlays',
-  thumbnail: '',
-  description:
-    'GTA FM ist aktuell eine geschlossene Admin-Beta: Nur verifizierte Admins betreten Neon Bay. Die Stadt hat breite Straßen mit Markierungen, Hochhäuser, NPC-Verkehr auf dem Südring und den Innenstraßen x = 0 / z = 0 (parkende Autos stehen in Parkbuchten), Industriehalle, ein Drift-Gelände und den Neon-Bay-Speedway mit Rundenzeit und Checkpoint-Rennen samt Bestenliste. Wählbar sind der BMR 336i (BMW-E36-Klasse, Heckantrieb, Drift), der Volt E (Tesla-Stil, sofortiges Drehmoment) und die MX 450 (Motocross, leicht und handlich). Am Kontakt-HQ startet die Kurierfahrt: 3 Pakete in 150 Sekunden durch die Stadt liefern.',
-  roadmapTarget: 'Admin-Beta · Stadt, Verkehr, Missionen, Drift, Speedway & Rennen',
-  highlights: [
-    'Nur für Admins spielbar: Zugang über Anmeldung und serverseitige Admin-Prüfung',
-                'Neon Bay: Straßenraster mit Markierungen, Gehwegen, Kreuzungen und echten CC0-GLB-Gebäuden; PBR-Texturen (Asphalt, Gehweg, Beton, Gras), Sonnenuntergangs-HDRI, Umgebungs-Assets (Laternen, Bäume, Zäune, Schilder, Leitplanken, Reifenstapel), Industriehalle, Drift-Gelände & Speedway',
-    'Drei Fahrzeuge im Menü wählbar: BMR 336i (BMW-E36-Klasse, Heckantrieb, Drift), Volt E (Tesla-Stil, E-Antrieb, Allrad-Grip) und MX 450 (Motocross, Einzylinder, 118 kg)',
-    'NPC-Verkehr: Autos fahren im Rechtsverkehr über den Südring und die Innenringe (x = 0, z = 0), bremsen vor Kurven, anderen Autos und dem Spieler; parkende Autos stehen in Parkbuchten',
-    'Kurierfahrt am Kontakt-HQ: 3 Lieferstopps (Hafen-Promenade, East Mall, Speedway), 150 s Zeitlimit, HUD mit Timer & Distanz, 3D-Zielmarker und lokale Bestzeit',
-    'Checkpoint-Rennen auf dem Speedway: 2 Runden, 8 Checkpoints, Countdown, Rundenzeit & Bestenliste (Server mit Neon-DB, lokaler Fallback)',
-    'Realistische Fahrphysik: Beschleunigung, Bremsen, Trägheit, Grip/Drift, Federung, Kollisionen mit Gebäuden & Leitplanken',
-    'Kamera-Ansichten: dynamische Verfolger-Cam, weite Cam und Hauben-/Helm-Cam (Taste C), dazu Speedway-Rundenzeit mit Bestzeit',
-    'Sound: kerniger Sechszylinder mit Auspuff-Pops, futuristisches E-Motor-Surren, röhriger Einzylinder-Thumper, Reifenquietschen, Bremsen & Crashs mit Mute-/Lautstärke-Regler',
-    'Grafikstufen Low / Normal / High im Spiel umschaltbar; Handy & Desktop mit Touch-Steuerung',
   ],
 };
 

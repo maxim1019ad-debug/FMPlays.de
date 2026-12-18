@@ -131,7 +131,7 @@ Heuristische Suche (Dateiname/Pfad in `src/webgta`, `web-gta.html`, `e2e/`): 17 
 **Asset-Pfade unter `/webgta`**
 
 - `web-gta.html` selbst lädt das Bundle; im Build: `<script type="module" src="/assets/web-gta-CS9mGB3M.js">`, `/assets/RGBELoader-…js`, `/assets/web-gta-….css`.
-- Spielcode nutzt **root-absolute** Pfade, keine relativen: `MODEL_BASE = '/assets/webgta'` (`world/assets.ts`), `realAssets.ts` Standard `'/assets/webgta'`, diverse `glb: '/assets/webgta/vehicles/…'` in `vehicleData.ts`/`main.ts`; HDRI über `${import.meta.env.BASE_URL}assets/webgta/hdri/…`. Zusätzlich Fallbacks auf `/assets/gta/…/colormap.png`.
+- Spielcode nutzt **root-absolute** Pfade, keine relativen: `MODEL_BASE = '/assets/webgta'` (`world/assets.ts`), `realAssets.ts` Standard `'/assets/webgta'`, diverse `glb: '/assets/webgta/vehicles/…'` in `vehicleData.ts`/`main.ts`; HDRI über `${import.meta.env.BASE_URL}assets/webgta/hdri/…`. Zusätzlich Fallbacks auf `/assets/webgta/colormaps/…png`.
 - Das funktioniert auf Vercel unter `/webgta`, weil die Assets in `dist/assets/…` (Domain-Wurzel) liegen und der Rewrite nur `/webgta` → `/web-gta.html` macht. **Keine falschen absoluten Pfade gefunden**, die auf `/webgta/assets/…` zeigen. Es sind aber keine relativen Pfade (ein späteres Verschieben in einen Unterordner würde brechen).
 - `dist/web-gta.html` ist 8,13 kB, enthält Lade-CSS inline, Favicon als data-URL, kein externes Asset.
 
@@ -162,7 +162,7 @@ Log: `WebSocket server error: Port 24678 is already in use` (anderer Prozess/Cha
 - `public/images/webgta-card.jpg` vorhanden (107.632 Bytes). ✅
 - `public/robots.txt`: `Allow: /`, `Sitemap: https://fmplays.de/sitemap.xml`. `public/sitemap.xml` Zeile 10: `<loc>https://fmplays.de/webgta</loc>`. ✅
 - `web-gta.html`: `lang="de"`, `<title>Web GTA – Neon Bay | FMPlays.de</title>`, Description, Canonical `https://fmplays.de/webgta`, Open Graph (`og:type`, `og:site_name`, `og:locale de_DE`, `og:url`, `og:title`, `og:description`, `og:image` = `/images/webgta-card.jpg`, Breite 960/Höhe 618, `og:image:alt`), Twitter Card. ✅
-- Andere Spiele: `index.html`-Meta und GamesHub kompilieren, Typecheck + Build grün; `subway_surfers_cover…jpg` ist im Build enthalten. Banner/Darstellung nicht im Browser angesehen (nur Kompilierung/HTTP geprüft) — für GTA FM v1.8/Subway Surfers also kein sichtbarer Regressionsnachweis.
+- Andere Spiele: `index.html`-Meta und GamesHub kompilieren, Typecheck + Build grün; `subway_surfers_cover…jpg` ist im Build enthalten. Banner/Darstellung nicht im Browser angesehen (nur Kompilierung/HTTP geprüft) — für Subway Surfers also kein sichtbarer Regressionsnachweis.
 
 ## 5. Doku-Konsistenz
 
