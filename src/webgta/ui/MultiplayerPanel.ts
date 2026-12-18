@@ -652,7 +652,7 @@ export class MultiplayerPanel {
       <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-mp-btn" data-mp-action="create"${dis}>Privaten Raum erstellen</button>
       ${statusText ? `<p class="wg-mp-status" role="status">${statusText}</p>` : ''}
       ${this.renderErrorHtml()}
-      <p class="wg-mp-note">Im WLAN klappt die Verbindung direkt. Für Mobilfunk (unterschiedliche Netze) muss der Betreiber TURN aktivieren.</p>
+      <p class="wg-mp-note">Im WLAN klappt die Verbindung direkt. Im Mobilfunk (LTE/5G) nutzt das Spiel TURN-Relais; klappt es nicht, bitte WLAN probieren.</p>
       <button type="button" class="wg-menu-btn wg-mp-btn wg-mp-back" data-mp-action="back">Zurück</button>`;
   }
 

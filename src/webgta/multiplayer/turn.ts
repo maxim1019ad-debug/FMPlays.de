@@ -1,7 +1,13 @@
 /**
- * Holt optionale TURN-Daten (z. B. Metered Open Relay) von der eigenen API: GET /api?mp=turn.
- * Sind dort keine Umgebungsvariablen gesetzt, bleibt die Liste leer und PeerJS nutzt
- * seine Standard-Konfiguration (STUN) – das Spiel läuft dann direkt im WLAN.
+ * ICE-Server für den Web-GTA-Multiplayer.
+ *
+ * Reihenfolge beim Zusammenbauen:
+ * 1. Server-Daten von GET /api?mp=turn (z. B. eigene Metered-Zugangsdaten),
+ * 2. feste öffentliche TURN-Server (Metered Open Relay, offene Zugangsdaten),
+ * 3. feste STUN-Server (Google, Cloudflare, Twilio).
+ *
+ * Doppelte URLs werden entfernt. Ist /api leer oder nicht erreichbar, bleiben
+ * die festen TURN- und STUN-Server übrig, damit PeerJS nie ohne ICE-Konfiguration startet.
  */
 
 export interface IceServerLike {
@@ -37,6 +43,70 @@ export function parseTurnResponse(raw: unknown): IceServerLike[] {
   return out;
 }
 
+/**
+ * Feste öffentliche TURN-Server ohne eigenes Konto.
+ * Quelle: Metered Open Relay (https://www.metered.ca/tools/openrelay), offene
+ * Zugangsdaten openrelayproject/openrelayproject, Ports 80/443 (UDP, TCP, TLS).
+ * Hinweis (Stand 18.12.2026): openrelay.metered.ca zeigt aktuell auf 192.0.2.1
+ * (nicht erreichbar). Die Einträge schaden nicht und greifen automatisch, sobald
+ * der Dienst wieder erreichbar ist; zuverlässig ist nur ein eigener TURN-Zugang
+ * über /api?mp=turn.
+ */
+export const FIXED_TURN_SERVERS: readonly IceServerLike[] = [
+  {
+    urls: [
+      'turn:openrelay.metered.ca:80',
+      'turn:openrelay.metered.ca:80?transport=tcp',
+      'turn:openrelay.metered.ca:443',
+      'turn:openrelay.metered.ca:443?transport=tcp',
+      'turns:openrelay.metered.ca:443?transport=tcp',
+    ],
+    username: 'openrelayproject',
+    credential: 'openrelayproject',
+  },
+];
+
+/** Übliche kostenlose STUN-Server als letzter Teil der ICE-Liste. */
+export const FIXED_STUN_SERVERS: readonly IceServerLike[] = [
+  { urls: 'stun:stun.l.google.com:19302' },
+  { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
+  { urls: 'stun:global.stun.twilio.com:3478' },
+];
+
+/**
+ * Baut die endgültige ICE-Server-Liste: Server → feste TURN → feste STUN.
+ * Jede URL wird einzeln übernommen, doppelte URLs (ohne Groß/Klein) entfernt.
+ * Die erste Quelle gewinnt (z. B. Zugangsdaten vom Server vor den festen).
+ */
+export function buildIceServers(
+  serverIceServers: readonly IceServerLike[] = [],
+  fixedTurn: readonly IceServerLike[] = FIXED_TURN_SERVERS,
+  fixedStun: readonly IceServerLike[] = FIXED_STUN_SERVERS,
+): IceServerLike[] {
+  const seen = new Set<string>();
+  const out: IceServerLike[] = [];
+  const add = (server: IceServerLike): void => {
+    const raw = typeof server.urls === 'string' ? [server.urls] : server.urls;
+    for (const url of raw) {
+      if (typeof url !== 'string') continue;
+      const clean = url.trim();
+      if (!/^(stun|turns?):\S+$/i.test(clean)) continue;
+      const key = clean.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const entry: IceServerLike = { urls: clean };
+      if (server.username) entry.username = server.username;
+      if (server.credential) entry.credential = server.credential;
+      out.push(entry);
+    }
+  };
+  for (const server of serverIceServers) add(server);
+  for (const server of fixedTurn) add(server);
+  for (const server of fixedStun) add(server);
+  return out;
+}
+
 export interface FetchLike {
   (input: string, init?: { signal?: AbortSignal }): Promise<{ ok: boolean; json(): Promise<unknown> }>;
 }
@@ -63,4 +133,13 @@ export async function fetchTurnIceServers(
   } finally {
     if (timer !== null) clearTimeout(timer);
   }
+}
+
+/** Lädt die Server-Liste und ergänzt sie um feste TURN- und STUN-Server. */
+export async function loadIceServers(
+  fetchImpl?: FetchLike,
+  timeoutMs = 4000,
+): Promise<IceServerLike[]> {
+  const serverIceServers = await fetchTurnIceServers(fetchImpl, timeoutMs);
+  return buildIceServers(serverIceServers);
 }

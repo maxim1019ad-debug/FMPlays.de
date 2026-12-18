@@ -230,7 +230,7 @@ export class ClientRoom {
     if (!this.welcomed) {
       if (now - this.createdAt > WELCOME_TIMEOUT_MS) {
         this.closed = true;
-        this.opts.onClosed('Der Host hat nicht geantwortet. Bitte nochmal versuchen.', 'timeout');
+        this.opts.onClosed('Der Host hat nicht geantwortet. Verbindung über Mobilfunk fehlgeschlagen, bitte WLAN probieren. Bitte nochmal versuchen.', 'timeout');
       }
       return;
     }

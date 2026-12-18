@@ -8,7 +8,7 @@ import {
   type JoinVia,
 } from './protocol.ts';
 import type { PublicRoomInfo } from './publicRooms.ts';
-import type { IceServerLike } from './turn.ts';
+import { buildIceServers, type IceServerLike } from './turn.ts';
 import type { MultiplayerTransport, TransportCallbacks, TransportRole } from './transport.ts';
 
 /** Feste Peer-ID des Hosts pro Raumcode (PeerJS Cloud als Vermittler, kein Konto nötig). */
@@ -17,6 +17,10 @@ export const HOST_ID_PREFIX = 'fmp-webgta-v1-';
 export const PEER_CONNECT_TIMEOUT_MS = 10000;
 /** Wie lange ein Client auf den Host wartet (Verbindungsaufbau). */
 export const HOST_CONNECT_TIMEOUT_MS = 10000;
+/** Zusatz-Hinweis bei Verbindungsfehlern (Mobilfunk/NAT ohne Relay). */
+export const MOBILE_HINT = 'Verbindung über Mobilfunk fehlgeschlagen, bitte WLAN probieren.';
+/** localStorage-Schlüssel: erzwingt ICE-Relay (nur für Diagnose/Tests). */
+export const MP_FORCE_RELAY_KEY = 'webgta-mp-force-relay';
 
 export function hostPeerIdForCode(code: string): string {
   return `${HOST_ID_PREFIX}${code.toLowerCase()}`;
@@ -36,12 +40,12 @@ export function peerErrorMessage(error: { type?: string }): string {
     case 'browser-incompatible':
       return 'Dieser Browser unterstützt kein WebRTC. Bitte Chrome oder Firefox nutzen.';
     case 'webrtc':
-      return 'Direkte Verbindung fehlgeschlagen. Bitte Netzwerk prüfen.';
+      return `Direkte Verbindung fehlgeschlagen. ${MOBILE_HINT}`;
     case 'invalid-id':
     case 'invalid-version':
       return 'Verbindung abgelehnt. Bitte Seite neu laden.';
     default:
-      return 'Verbindung fehlgeschlagen. Bitte nochmal versuchen.';
+      return `Verbindung fehlgeschlagen. ${MOBILE_HINT} Bitte nochmal versuchen.`;
   }
 }
 
@@ -50,12 +54,44 @@ export function isSignalingError(type: string | undefined): boolean {
   return type === 'network' || type === 'server-error' || type === 'socket-error' || type === 'socket-closed';
 }
 
-function peerOptions(iceServers: readonly IceServerLike[]): PeerOptions {
-  const options: PeerOptions = { debug: 0 };
-  if (iceServers.length > 0) {
-    options.config = { iceServers: iceServers as RTCIceServer[] };
+/** true, wenn per ?iceRelay=1 oder localStorage ICE-Relay erzwungen wird. */
+export function isForceRelayEnabled(): boolean {
+  try {
+    if (typeof location !== 'undefined' && /[?&]iceRelay=1(?:&|$)/.test(location.search)) return true;
+    if (typeof localStorage !== 'undefined' && localStorage.getItem(MP_FORCE_RELAY_KEY) === '1') return true;
+  } catch {
+    // Zugriff gesperrt – normal fortfahren
+  }
+  return false;
+}
+
+/**
+ * PeerJS-Optionen mit vollständiger ICE-Liste (Server → feste TURN → STUN).
+ * Auch bei leerer Eingabe werden die festen TURN- und STUN-Server gesetzt.
+ */
+export function buildPeerOptions(
+  iceServers: readonly IceServerLike[],
+  forceRelay = isForceRelayEnabled(),
+): PeerOptions {
+  const merged = buildIceServers(iceServers);
+  const config: RTCConfiguration = { iceServers: merged as RTCIceServer[] };
+  if (forceRelay) config.iceTransportPolicy = 'relay';
+  const options: PeerOptions = { debug: 0, config };
+  const urls = merged.map((server) => (typeof server.urls === 'string' ? server.urls : server.urls.join(', ')));
+  if (typeof console !== 'undefined') {
+    console.info(`[WebGTA][MP] ICE-Server (${merged.length})${forceRelay ? ' · relay erzwungen' : ''}: ${urls.join(', ')}`);
+  }
+  if (typeof globalThis !== 'undefined') {
+    (globalThis as { __WEBGTA_MP_ICE__?: unknown }).__WEBGTA_MP_ICE__ = {
+      iceServers: merged.map((server) => ({ ...server })),
+      iceTransportPolicy: config.iceTransportPolicy ?? 'all',
+    };
   }
   return options;
+}
+
+function peerOptions(iceServers: readonly IceServerLike[]): PeerOptions {
+  return buildPeerOptions(iceServers);
 }
 
 class PeerTransport implements MultiplayerTransport {
@@ -273,7 +309,7 @@ function waitForConnectionOpen(
       fn();
     };
     const timer = setTimeout(() => {
-      finish(() => reject(new Error('Host nicht erreichbar. Prüfe den Code und das Netzwerk.')));
+      finish(() => reject(new Error(`Verbindung zum Host fehlgeschlagen. Prüfe den Code und das Netzwerk. ${MOBILE_HINT}`)));
     }, timeoutMs);
     const onOpen = (): void => {
       finish(() => resolve());

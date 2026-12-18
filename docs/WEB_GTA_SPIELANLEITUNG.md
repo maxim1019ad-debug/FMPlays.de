@@ -219,7 +219,7 @@ nächsten Missionsstart.
   hell auf. Der Teleport kostet kein Leben und keinen Schaden; die Mission läuft danach normal
   weiter. Das Navi führt dich dann wie gewohnt vom Start zum Ziel. Das geht auch bei Kapitel- und
   Beat-Zielen und wenn du im Story-Modus zurück ins freie Spiel gehst.
-- **Spielversion:** Im Start- und Pausenmenü steht die Version **v2.1**.
+- **Spielversion:** Im Start- und Pausenmenü steht die Version **v2.2**.
 - **Taste B** öffnet und schließt die große Karte.
 
 ## Begehbare Gebäude
@@ -561,8 +561,34 @@ selbst.
 - Fällt der Host unerwartet weg (z. B. Tab zu), übernimmt automatisch ein anderer Spieler den Raum
   und die anderen verbinden sich neu. In öffentlichen Räumen passiert das auch, wenn der Host den Raum
   verlässt. Schließt der Host einen privaten Raum bewusst, endet die Runde für alle.
-- Im WLAN klappt die Verbindung meist direkt. Für Mobilfunk mit unterschiedlichen Netzen muss TURN
-  auf dem Server aktiviert sein, sonst findet ihr euch nicht.
+- Im WLAN klappt die Verbindung meist direkt. Im Mobilfunk (LTE/5G, oft unterwegs oder mit
+  CGNAT) klappt die direkte Verbindung zwischen zwei Handys meist nicht. Dann braucht das Spiel
+  einen **TURN-Server** (Relais).
+
+**Multiplayer im Mobilfunk (LTE/5G):**
+
+- Das Spiel nutzt automatisch diese ICE-Server in dieser Reihenfolge:
+  1. TURN/STUN-Daten vom Server (`/api?mp=turn`), falls in Vercel `METERED_DOMAIN` und
+     `METERED_API_KEY` gesetzt sind,
+  2. feste öffentliche TURN-Server als Fallback (Metered Open Relay, offene Zugangsdaten,
+     UDP/TCP Ports 80 und 443 sowie TLS 443),
+  3. feste STUN-Server (Google, Cloudflare, Twilio).
+- Doppelte Server werden entfernt. PeerJS startet für private Räume und öffentliche Server immer
+  mit dieser Liste.
+- Wichtig: Der feste Open-Relay-Fallback ist bei der Prüfung am 18.12.2026 nicht erreichbar
+  (`openrelay.metered.ca` zeigt auf `192.0.2.1`, die offenen Zugangsdaten sind seit 2026
+  abgeschaltet). Für zuverlässiges Mobilfunk-Spiel braucht Max weiterhin eigene Metered-Daten
+  in Vercel oder einen eigenen TURN-Server; ohne funktionierendes Relais bleibt es bei
+  „Verbindung über Mobilfunk fehlgeschlagen, bitte WLAN probieren.“.
+- Das Spiel wartet nicht endlos: Vermittlung und Verbindungsaufbau brechen nach ca. 10 Sekunden
+  mit einer klaren Meldung ab. Bei kurzen Netzaussetzern verbindet sich die Sitzung automatisch neu
+  (Reconnect bzw. Host-Wechsel).
+- **Diagnose `relay` erzwingen:** Hängt man an die Web-GTA-Adresse `?iceRelay=1` an (z. B.
+  `https://fmplays.de/webgta?iceRelay=1`) und öffnet die Browser-Konsole, sieht man die
+  ICE-Server-Liste und es werden nur Relay-Verbindungen über TURN zugelassen. Klappt damit keine
+  Verbindung, ist der TURN-Server nicht erreichbar (Firewall oder Server aus).
+- Tipp für Max am Handy: Mit WLAN und Mobilfunk testen. Zwei Spieler im selben WLAN finden sich
+  direkt. Klappt es nur im WLAN, liegt es am fehlenden TURN-Relais im Mobilfunknetz.
 
 **Handy-Tipp:** Das Code-Feld ist groß und die Tastatur verdeckt den Beitreten-Knopf nicht. Dreh das
 Handy bei Bedarf quer.

@@ -37,7 +37,7 @@ import {
 import { generateRoomCode, isValidRoomCode, normalizeRoomCode } from './roomCode.ts';
 import { MultiplayerSession, type SessionSnapshot } from './session.ts';
 import type { MultiplayerTransport } from './transport.ts';
-import { fetchTurnIceServers } from './turn.ts';
+import { loadIceServers } from './turn.ts';
 
 export type MultiplayerPhase = 'idle' | 'connecting' | 'lobby' | 'playing';
 
@@ -192,7 +192,7 @@ export class MultiplayerManager {
       hostInBackground: typeof document !== 'undefined' && document.hidden,
     });
     try {
-      const iceServers = await fetchTurnIceServers();
+      const iceServers = await loadIceServers();
       if (seq !== this.opSeq) return;
       let lastError: unknown = new Error('Raum konnte nicht erstellt werden.');
       for (let attempt = 0; attempt < 3; attempt += 1) {
@@ -254,7 +254,7 @@ export class MultiplayerManager {
       maxPlayers: MAX_PLAYERS,
     });
     try {
-      const iceServers = await fetchTurnIceServers();
+      const iceServers = await loadIceServers();
       if (seq !== this.opSeq) return;
       const transport = await openClientTransport(code, profile, iceServers);
       if (seq !== this.opSeq) {
@@ -296,7 +296,7 @@ export class MultiplayerManager {
       publicRoomId: room.id,
     });
     try {
-      const iceServers = await fetchTurnIceServers();
+      const iceServers = await loadIceServers();
       if (seq !== this.opSeq) return;
 
       // 1) Läuft schon ein Host? Dann als Client beitreten.
@@ -618,7 +618,7 @@ export class MultiplayerManager {
       chat: this.view.chat,
     });
     this.notify(recoverStatusText(willHost), 'info');
-    const iceServers = await fetchTurnIceServers();
+    const iceServers = await loadIceServers();
     if (seq !== this.opSeq || this.disposed) return;
 
     if (willHost) {
