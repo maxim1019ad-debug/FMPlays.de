@@ -116,9 +116,8 @@ export class WantedSystem {
   /** Fügt Hitze hinzu (Verbrechen) und setzt die Ruhezeit neu. */
   addHeat(amount: number, reason = ''): void {
     if (!Number.isFinite(amount) || amount <= 0) return;
-    const before = this.heatValue;
     this.heatValue = Math.min(WANTED_MAX_HEAT, this.heatValue + amount);
-    if (this.heatValue <= before) return;
+    // Auch bei bereits vollem Hitze-Deckel (100) setzt ein neues Verbrechen die Ruhezeit neu.
     this.cooldownAtValue = this.clock + WANTED_COOLDOWN_SECONDS;
     this.lastReason = reason;
     this.recomputeLevel();
@@ -135,6 +134,7 @@ export class WantedSystem {
     this.clock += step;
     if (this.heatValue <= 0) {
       this.heatValue = 0;
+      this.cooldownAtValue = 0;
       if (this.levelValue !== 0) {
         this.recomputeLevel();
         this.emitIfChanged(reason);

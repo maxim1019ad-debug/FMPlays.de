@@ -203,12 +203,15 @@ export class PlayerController {
     this.position.z = this.moveOut.z;
 
     // Vertikal: Schwerkraft, Bodenkontakt.
+    const prevFeetY = this.position.y;
     this.velocity.y -= T.gravity * step;
     this.position.y += this.velocity.y * step;
+    // Für die Bodenerkennung die höhere der beiden Fußhöhen nutzen, sonst tunnelt der
+    // Spieler bei großen Zeitschritten durch erhöhte Böden (Stege, Rampen, Gehwege).
     let groundY = findGroundY(
       this.position.x,
       this.position.z,
-      this.position.y,
+      Math.max(prevFeetY, this.position.y),
       T.radius,
       T.stepHeight,
       this.colliders,
@@ -247,15 +250,16 @@ export class PlayerController {
 
   /** Schaden am Spieler: Panzerung fängt zuerst ab, dann Gesundheit. */
   applyDamage(amount: number, sourceId: string, hitPosition?: { x: number; y: number; z: number }): void {
-    if (this.dead || amount <= 0) return;
+    if (this.dead || !Number.isFinite(amount) || amount <= 0) return;
     let remaining = amount;
     if (this.armor > 0) {
       const absorbed = Math.min(this.armor, remaining);
       this.armor -= absorbed;
       remaining -= absorbed;
     }
-    const dealt = Math.min(this.health, amount);
+    const healthBefore = this.health;
     this.health = Math.max(0, this.health - remaining);
+    const dealt = healthBefore - this.health;
 
     const pos = hitPosition ?? { x: this.position.x, y: this.position.y + 1.2, z: this.position.z };
     this.bus?.emit('onDamage', {
@@ -271,13 +275,16 @@ export class PlayerController {
       this.dead = true;
       this.deadTimer = T.respawnDelay;
       this.sprinting = false;
+      this.aiming = false;
+      this.moving = false;
       this.velocity.set(0, 0, 0);
     }
     this.emitStatsIfChanged(true);
   }
 
   addCash(amount: number): void {
-    this.cash = Math.max(0, this.cash + amount);
+    if (!Number.isFinite(amount)) return;
+    this.cash = Math.max(0, Math.round(this.cash + amount));
     this.emitStatsIfChanged(true);
   }
 
@@ -288,7 +295,8 @@ export class PlayerController {
     this.dead = false;
     this.deadTimer = 0;
     this.velocity.set(0, 0, 0);
-    this.health = clamp(stats.health, 0, T.maxHealth);
+    // Mindestens 1 HP: ein als 0 gespeicherter Tod darf nicht als lebender Spieler erscheinen.
+    this.health = clamp(stats.health, 1, T.maxHealth);
     this.armor = clamp(stats.armor, 0, T.maxArmor);
     this.stamina = clamp(stats.stamina, 0, T.maxStamina);
     this.cash = Math.max(0, Math.round(Number.isFinite(stats.cash) ? stats.cash : 0));
@@ -296,6 +304,7 @@ export class PlayerController {
   }
 
   heal(amount: number): void {
+    if (!Number.isFinite(amount) || amount <= 0) return;
     this.health = Math.min(T.maxHealth, this.health + amount);
     this.emitStatsIfChanged(true);
   }
@@ -312,6 +321,10 @@ export class PlayerController {
     this.grounded = true;
     this.crouching = false;
     this.sprinting = false;
+    this.aiming = false;
+    this.moving = false;
+    this.jumpBuffer = 0;
+    this.coyote = 0;
     this.bus?.emit('onPlayerRespawn', {
       position: { x: this.spawn.x, y: this.spawn.y, z: this.spawn.z },
       reason,

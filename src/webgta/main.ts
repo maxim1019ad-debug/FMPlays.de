@@ -981,8 +981,13 @@ async function boot(): Promise<void> {
     for (const slot of slots) {
       player.combat.setAmmo(slot.id, slot.magazine, slot.reserve);
     }
+    const fallback = weapons.owned.includes('pistol') ? 'pistol' : 'fists';
     if (player.combat.weaponId !== active) {
       player.combat.equip(active);
+    }
+    // Falls die gespeicherte aktive Waffe nicht im Besitz ist, auf eine besessene Waffe wechseln.
+    if (player.combat.weaponId !== active) {
+      player.combat.equip(fallback);
     }
   };
 
@@ -1072,7 +1077,8 @@ async function boot(): Promise<void> {
     const level = Math.round(Math.max(0, Math.min(5, state.wanted.level)));
     let heat = Math.max(0, Math.min(1, state.wanted.heat)) * 100;
     if (heat < 0.5 && level > 0) heat = WANTED_THRESHOLDS[level] ?? 0;
-    police.wantedAdapter.load({ heat, cooldownAt: level > 0 ? 6 : 0 });
+    // cooldownAt ist eine absolute Uhrzeit im WantedSystem (nicht relativ).
+    police.wantedAdapter.load({ heat, cooldownAt: level > 0 ? police.wantedSystem.time + 6 : 0 });
 
     // Fahrzeugzustand: gespeichertes Auto am Ort mit Zustand wieder aufbauen und betreten.
     if (state.vehicle.id || state.vehicle.name) {
@@ -1258,6 +1264,8 @@ async function boot(): Promise<void> {
     save,
     ui,
     root: appElement,
+    // E im offenen Laden-Panel oder am Laden darf keinen Mission-Start/Neustart auslösen.
+    isInteractionBlocked: () => shops?.isPanelOpen === true || shops?.nearShop !== null,
   });
 
   // Nebenjobs im freien Spiel: Taxi "Nachtfahrt" + Kiezpakete (Priorität Mission > Laden > Taxi).

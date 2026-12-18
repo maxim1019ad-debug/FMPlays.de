@@ -116,6 +116,7 @@ export class Extras {
   private lastPackageText = '';
   private lastTargetSet = false;
   private nearMissionStart = false;
+  private missionActive = false;
   private nearMissionTimer = 0;
   private disposed = false;
 
@@ -272,11 +273,12 @@ export class Extras {
     const standDx = px - TAXI_STAND.x;
     const standDz = pz - TAXI_STAND.z;
     this.nearStand = standDx * standDx + standDz * standDz <= TAXI_STAND.radius * TAXI_STAND.radius;
-    // Missionsstart-Nähe nur 4×/s abfragen (getDebugState alloziert) – Priorität bleibt erhalten.
+    // Missionsstatus/-nähe nur 4×/s abfragen (getDebugState alloziert) – Priorität bleibt erhalten.
     this.nearMissionTimer -= step;
     if (this.nearMissionTimer <= 0) {
       this.nearMissionTimer = 0.25;
       this.nearMissionStart = this.isNearMissionStart();
+      this.missionActive = this.isMissionActive();
     }
 
     this.collectNearbyPackages(px, pz, onFoot, activeVehicle);
@@ -464,7 +466,7 @@ export class Extras {
   private updateHint(onFoot: boolean, activeVehicle: VehicleEntryRef | null): void {
     let text = '';
     if (this.nearStand && !this.job.active) {
-      if (this.isMissionActive()) {
+      if (this.missionActive) {
         text = 'Taxi-Job pausiert – Mission läuft';
       } else if (this.isShopBusy() || this.nearMissionStart) {
         text = '';

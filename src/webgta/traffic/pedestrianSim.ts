@@ -543,6 +543,12 @@ export class PedestrianSim {
     if (ped.state === 'down') {
       ped.stateTimer -= dt;
       if (ped.stateTimer <= 0) {
+        // Tödlich getroffene Personen bleiben liegen und verschwinden, statt mit 0 HP
+        // wieder aufzustehen und erneut als lebendes Ziel zu gelten.
+        if (ped.health <= 0) {
+          this.despawn(ped);
+          return;
+        }
         // Aufstehen und zurück zum Gehweg gehen.
         if (ped.loop) {
           nearestOnLoop(ped.loop, ped.x, ped.z, this.loopPoint);

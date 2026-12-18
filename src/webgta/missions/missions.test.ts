@@ -292,6 +292,53 @@ test('Lieferung: Paket zerstört, Auto unter 30 % HP und Zeit abgelaufen', () =>
   assert.equal(core.lastFailReason, 'timeout');
 });
 
+test('Nachtkurier und Rennen: zu Fuß kein Checkpoint-Fortschritt (Auto-HP-Grenze nicht umgehbar)', () => {
+  const delivery = MISSION_DEFS.delivery;
+  const core = new MissionCore();
+  core.start('delivery');
+  const out: MissionSignal[] = [];
+  const finish = delivery.checkpoints[delivery.checkpoints.length - 1]!;
+  core.tick(0.1, snap({ x: finish.x, z: finish.z, vehicleActive: false }), out);
+  assert.equal(core.isActive, true, 'Lieferung darf zu Fuß nicht abgeschlossen werden');
+  assert.equal(core.checkpointIndex, 0);
+  for (const cp of delivery.checkpoints) {
+    core.tick(0.1, snap({ x: cp.x, z: cp.z, vehicleActive: false }), out);
+  }
+  assert.equal(core.checkpointIndex, 0, 'zu Fuß zählt kein Checkpoint');
+  assert.equal(core.isActive, true);
+  for (const cp of delivery.checkpoints) {
+    core.tick(0.1, snap({ x: cp.x, z: cp.z, vehicleActive: true }), out);
+  }
+  assert.equal(core.getStatus('delivery'), 'completed');
+
+  const race = new MissionCore();
+  race.start('race');
+  out.length = 0;
+  const raceCp = MISSION_DEFS.race.checkpoints[0]!;
+  race.tick(0.1, snap({ x: raceCp.x, z: raceCp.z, vehicleActive: false }), out);
+  assert.equal(race.checkpointIndex, 0, 'Rennen: Checkpoint zählt nur im Fahrzeug');
+  assert.equal(race.isActive, true);
+  race.tick(0.1, snap({ x: raceCp.x, z: raceCp.z, vehicleActive: true }), out);
+  assert.equal(race.checkpointIndex, 1);
+});
+
+test('Timer steht nach einem Fehlschlag still und die Mission bleibt wiederholbar', () => {
+  const core = new MissionCore();
+  const race = MISSION_DEFS.race;
+  assert.equal(core.start('race'), true);
+  const out: MissionSignal[] = [];
+  core.tick(10, snap({ x: 999, z: 999 }), out);
+  assert.ok(core.timeLeftSec > 0);
+  core.tick(race.timeLimitSec + 1, snap({ x: 999, z: 999 }), out);
+  assert.equal(core.isActive, false);
+  assert.equal(core.getStatus('race'), 'failed');
+  assert.equal(core.timeLeftSec, 0, 'Timer steht nach dem Fehlschlag auf 0');
+  core.tick(5, snap({ x: 999, z: 999 }), out);
+  assert.equal(core.timeLeftSec, 0, 'Timer läuft nach dem Fehlschlag nicht weiter');
+  assert.equal(core.start('race'), true);
+  assert.equal(core.timeLeftSec, race.timeLimitSec, 'Neustart setzt den Timer zurück');
+});
+
 test('Spielstand stellt erledigte und offene Missionen wieder her', () => {
   const core = new MissionCore();
   core.reset(['race', 'escape', 'unbekannt']);

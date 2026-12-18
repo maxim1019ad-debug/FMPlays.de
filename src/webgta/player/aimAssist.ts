@@ -75,7 +75,9 @@ export function pickAimAssistTarget(
     const angle = Math.acos(Math.max(-1, Math.min(1, dot)));
     if (angle > maxAngle) continue;
     // Wand zwischen Auge und Ziel? Dann keine Hilfe.
-    const wallT = rayBoxes(origin.x, origin.y, origin.z, dx * inv, dy * inv, dz * inv, boxes, Math.max(0, dist - target.radius * 0.6));
+    // Nur bis kurz vor die Zieloberfläche prüfen: eine Wand direkt hinter dem Ziel
+    // (z. B. NPC mit Rücken zur Wand) darf die Hilfe nicht blockieren.
+    const wallT = rayBoxes(origin.x, origin.y, origin.z, dx * inv, dy * inv, dz * inv, boxes, Math.max(0, dist - target.radius - 0.02));
     if (Number.isFinite(wallT)) continue;
     const score = angle + dist * 0.0015;
     if (score < bestScore) {

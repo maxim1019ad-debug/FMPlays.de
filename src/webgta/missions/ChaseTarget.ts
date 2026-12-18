@@ -338,7 +338,10 @@ export class ChaseTarget {
         if (dist > 1) {
           const nx = this.targetX - (dx / dist) * 9;
           const nz = this.targetZ - (dz / dist) * 9;
+          // Ramm-Schaden darf durch das Freifahren nicht geheilt werden (reset setzt HP voll).
+          const keepHealth = p.health;
           p.reset(nx, nz, Math.atan2(dx, dz));
+          p.health = Math.min(keepHealth, p.spec.maxHealth);
         }
         this.stuckTimer = STUCK_LIMIT;
       }

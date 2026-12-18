@@ -106,6 +106,27 @@ test('0 HP löst Explosion aus und stoppt das Auto', () => {
   assert.ok(p.speed < 1, 'Wrack fährt weiter');
 });
 
+test('Überlappende Box (Bordstein): Auto wird nur so weit hinausgeschoben, nicht katapultiert', () => {
+  const p = new VehiclePhysics(getVehicleSpec('kestrel240'));
+  p.reset(0, 3, 0);
+  const curb = [{ minX: -50, maxX: 50, minZ: 0, maxZ: 10 }];
+  p.step(DT, coast, curb);
+  // Drei überlappende Kreise schieben nacheinander aus der Box (z ≈ -1,99) – nicht drei
+  // volle Penetrationen mit veralteten Koordinaten (alt: z ≈ -6,15).
+  assert.ok(p.z < 0, `nicht aus der Box geschoben: z=${p.z}`);
+  assert.ok(p.z > -3, `zu weit katapultiert: z=${p.z}`);
+});
+
+test('NaN-Schaden und ungültige Schrittweite lassen den Zustand heil', () => {
+  const p = new VehiclePhysics(getVehicleSpec('kestrel240'));
+  p.reset(0, 0, 0);
+  p.applyDamage(Number.NaN);
+  assert.ok(Number.isFinite(p.health), 'health wurde NaN');
+  assert.equal(p.health, getVehicleSpec('kestrel240').maxHealth);
+  p.step(Number.NaN, gas, []);
+  assert.ok(Number.isFinite(p.x) && Number.isFinite(p.z), 'Position wurde NaN');
+});
+
 test('Drehzahl steigt mit Gang und Tempo', () => {
   const low = computeRpm(0, 40, 5, 0);
   const high = computeRpm(39, 40, 5, 1);

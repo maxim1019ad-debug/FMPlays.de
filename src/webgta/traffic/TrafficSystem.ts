@@ -117,6 +117,9 @@ export class TrafficSystem implements TrafficEventSink {
     const seed = options.seed ?? 20261;
     this.cars = new CarSim(options.graph, this.navigator, seed, this);
     this.pedestrians = new PedestrianSim(seed + 17, this);
+    // Preset-Grenze sofort anwenden (sonst gilt bis zum ersten Preset-Wechsel die Pool-Grenze 52/110).
+    this.cars.setLimit(this.cfg.maxCars, this.focusX, this.focusZ);
+    this.pedestrians.setLimit(this.cfg.maxPeds, this.focusX, this.focusZ);
 
     if (this.bridge) {
       this.cars.setPlayerDamageHandler((amount, x, z) => {

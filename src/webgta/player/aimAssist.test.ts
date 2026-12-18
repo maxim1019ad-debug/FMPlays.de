@@ -50,6 +50,17 @@ test('Zielhilfe ignoriert tote Ziele, Ziele ausserhalb des Kegels und Ziele hint
   assert.equal(free.target.id, 'behindWall');
 });
 
+test('Zielhilfe: Ziel dicht an einer Wand (Wand knapp hinter der Zielmitte) bleibt waehlbar', () => {
+  const origin = new THREE.Vector3(0, 1.6, 0);
+  const forward = new THREE.Vector3(0, 0, 1);
+  const target = makeTarget('nearWall', 0, 1.6, 10);
+  // Wand beginnt bei z = 9,65 (0,35 m vor der Zielmitte); das Ziel ragt noch davor.
+  const wall = boxFromCenter(0, 2, 9.8, 8, 4, 0.3);
+  const hit = pickAimAssistTarget(origin, forward, [target], [wall], 50, 0.2);
+  assert.ok(hit, 'Wand direkt am Ziel darf die Zielhilfe nicht blockieren');
+  assert.equal(hit.target.id, 'nearWall');
+});
+
 test('Zielhilfe: Touch staerker als Maus, abschaltbar, kein Vollauto-Aim', () => {
   const origin = new THREE.Vector3(0, 1.6, 0);
   const forward = new THREE.Vector3(0, 0, 1);

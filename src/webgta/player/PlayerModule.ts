@@ -259,6 +259,7 @@ export class PlayerModule {
       moveZ = 0;
       sprint = false;
       jumpPressed = false;
+      aimHeld = false;
       fireHeld = false;
       firePressed = false;
       reloadPressed = false;

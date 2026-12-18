@@ -37,6 +37,7 @@ export class AchievementManager {
   private readonly onUnlock?: (achievement: AchievementDef) => void;
   private readonly unsubscribers: Array<() => void> = [];
   private wantedPeak: number;
+  private lastSaveState: unknown;
   private evaluating = false;
   private disposed = false;
 
@@ -44,6 +45,7 @@ export class AchievementManager {
     this.save = options.save;
     this.bus = options.bus;
     this.onUnlock = options.onUnlock;
+    this.lastSaveState = this.save.state;
     this.wantedPeak = Math.max(0, Math.round(this.save.state.wanted.level));
     this.wireEvents();
     // Beim Laden still abgleichen (keine Meldungen, keine Doppel-Freischaltung).
@@ -73,7 +75,12 @@ export class AchievementManager {
   // ------------------------------------------------------------ intern
 
   private wireEvents(): void {
-    this.unsubscribers.push(this.save.subscribe(() => this.evaluate(true)));
+    this.unsubscribers.push(
+      this.save.subscribe(() => {
+        this.syncSaveState();
+        this.evaluate(true);
+      }),
+    );
     this.unsubscribers.push(
       this.bus.on('onMissionUpdate', (payload) => {
         if (payload.status === 'completed') {
@@ -86,6 +93,7 @@ export class AchievementManager {
     );
     this.unsubscribers.push(
       this.bus.on('onWantedChange', ({ level }) => {
+        this.syncSaveState();
         const safe = Math.max(0, Math.min(5, Math.round(level)));
         if (safe > this.wantedPeak) this.wantedPeak = safe;
         if (safe === 0) {
@@ -98,6 +106,14 @@ export class AchievementManager {
     this.unsubscribers.push(this.bus.on('onPlayerStatsChange', () => this.evaluate(true)));
     this.unsubscribers.push(this.bus.on('onWeaponChange', () => this.evaluate(true)));
     this.unsubscribers.push(this.bus.on('onDamage', () => this.evaluate(true)));
+  }
+
+  /** Neuer Save-Zustand (Neues Spiel / Laden): Fahndungs-Spitze beginnt beim gespeicherten Stand. */
+  private syncSaveState(): void {
+    const state: unknown = this.save.state;
+    if (state === this.lastSaveState) return;
+    this.lastSaveState = state;
+    this.wantedPeak = Math.max(0, Math.round(this.save.state.wanted.level));
   }
 
   private evaluate(announce: boolean): void {

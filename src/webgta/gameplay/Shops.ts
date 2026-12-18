@@ -122,6 +122,8 @@ export class Shops {
   private options: ShopOption[] = [];
   private selectedIndex = 0;
   private refreshTimer = 0;
+  private hintTimer = 0;
+  private renderedKey = '';
   private elapsed = 0;
   private disposed = false;
 
@@ -129,16 +131,21 @@ export class Shops {
     if (!this.openShopId) return;
     if (event.code === 'ArrowUp' || event.code === 'ArrowDown') {
       event.preventDefault();
+      event.stopPropagation();
       if (this.options.length === 0) return;
       const dir = event.code === 'ArrowDown' ? 1 : -1;
       this.selectedIndex = (this.selectedIndex + dir + this.options.length) % this.options.length;
       this.renderPanel();
     } else if (event.code === 'Enter') {
       event.preventDefault();
+      event.stopPropagation();
+      // Gedrückt gehaltene Enter-Taste darf nicht mehrfach kaufen.
+      if (event.repeat) return;
       this.activateSelected();
     } else if (event.code === 'Escape') {
       // Panel schließen; die Pause öffnet erst, wenn kein Panel offen ist (GameUi prüft isPanelOpen).
       event.preventDefault();
+      event.stopPropagation();
       this.closePanel();
     }
   };
@@ -267,6 +274,7 @@ export class Shops {
     if (!this.openShopId) return;
     this.openShopId = null;
     this.panelEl.hidden = true;
+    this.renderedKey = '';
   }
 
   update(dt: number): void {
@@ -292,7 +300,10 @@ export class Shops {
         nearestDist = dist;
       }
     }
-    this.nearShopId = nearest ? nearest.id : null;
+    const nextNearShopId = nearest ? nearest.id : null;
+    if (nextNearShopId !== this.nearShopId) this.hintTimer = 0;
+    this.nearShopId = nextNearShopId;
+    if (this.hintTimer > 0) this.hintTimer -= step;
 
     if (this.openShopId) {
       const openDef = SHOP_BY_ID[this.openShopId];
@@ -398,6 +409,9 @@ export class Shops {
       if (!this.hintEl.hidden) this.hintEl.hidden = true;
       return;
     }
+    // Text nur 5×/s neu berechnen (getShopOptions/buildContext allozieren pro Aufruf).
+    if (this.hintTimer > 0) return;
+    this.hintTimer = 0.2;
     const def = SHOP_BY_ID[this.nearShopId];
     const options = getShopOptions(def.id, this.buildContext());
     const primary = options.find((option) => option.enabled) ?? options[0];
@@ -427,12 +441,24 @@ export class Shops {
     const ctx = this.buildContext();
     this.options = getShopOptions(def.id, ctx);
     if (this.selectedIndex >= this.options.length) this.selectedIndex = 0;
-    this.titleEl.textContent = def.name;
-    this.subEl.textContent = `${def.district} · Bargeld ${formatCash(ctx.cash)}`;
-    this.renderPanel();
+    if (this.titleEl.textContent !== def.name) this.titleEl.textContent = def.name;
+    const subText = `${def.district} · Bargeld ${formatCash(ctx.cash)}`;
+    if (this.subEl.textContent !== subText) this.subEl.textContent = subText;
+    // Liste nur neu aufbauen, wenn sich Inhalt oder Auswahl ändert. Sonst wird bei jedem
+    // 0,25-s-Refresh das DOM ersetzt und Klicks/Taps auf Touch gehen verloren.
+    let key = `${this.selectedIndex}`;
+    for (const option of this.options) {
+      key += `|${option.id}:${option.enabled ? 1 : 0}:${option.price}:${option.label}:${option.detail}:${option.reason ?? ''}`;
+    }
+    if (key !== this.renderedKey) this.renderPanel();
   }
 
   private renderPanel(): void {
+    let key = `${this.selectedIndex}`;
+    for (const option of this.options) {
+      key += `|${option.id}:${option.enabled ? 1 : 0}:${option.price}:${option.label}:${option.detail}:${option.reason ?? ''}`;
+    }
+    this.renderedKey = key;
     this.listEl.replaceChildren();
     for (let i = 0; i < this.options.length; i += 1) {
       const option = this.options[i]!;

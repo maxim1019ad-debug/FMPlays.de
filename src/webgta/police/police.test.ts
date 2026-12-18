@@ -72,6 +72,26 @@ test('Fahndung: addHeat deckelt bei 100', () => {
   assert.equal(wanted.level, 5);
 });
 
+test('Fahndung: neues Verbrechen bei 100 Hitze setzt die Ruhezeit neu', () => {
+  const wanted = new WantedSystem();
+  wanted.addHeat(100, 'Voll');
+  wanted.update(5, false);
+  assert.equal(wanted.heat, 100);
+  wanted.addHeat(5, 'Nochmal');
+  assert.ok(Math.abs(wanted.cooldownAt - (wanted.time + WANTED_COOLDOWN_SECONDS)) < 1e-6);
+  wanted.update(2, false);
+  assert.equal(wanted.heat, 100);
+});
+
+test('Fahndung: bei Hitze 0 wird die Ruhezeit zurueckgesetzt', () => {
+  const wanted = new WantedSystem();
+  wanted.addHeat(10, 'Leicht');
+  for (let i = 0; i < 200; i += 1) wanted.update(0.1, false);
+  assert.equal(wanted.heat, 0);
+  assert.equal(wanted.level, 0);
+  assert.equal(wanted.cooldownAt, 0);
+});
+
 test('Polizei-Konfiguration: Low hat weniger Einheiten', () => {
   const low = getPoliceConfig('low');
   const high = getPoliceConfig('high');
@@ -102,6 +122,8 @@ test('Straßengraph: Route und Spawnpunkt', () => {
 
 test('Lenkhilfe und Winkel-Faltung', () => {
   assert.ok(Math.abs(wrapAngle(3 * Math.PI) - Math.PI) < 1e-9);
+  assert.equal(wrapAngle(Number.POSITIVE_INFINITY), 0);
+  assert.equal(wrapAngle(Number.NaN), 0);
   // Ziel direkt voraus (+Z) → kein Lenkausschlag.
   const straight = steeringToTarget(0, 0, 0, 0, 10);
   assert.ok(Math.abs(straight.steer) < 1e-9);

@@ -116,6 +116,7 @@ export class VehiclePhysics {
 
   step(dt: number, input: VehicleInputState, colliders: readonly ColliderBox[]): void {
     this.impacts.length = 0;
+    if (!Number.isFinite(dt) || dt <= 0) return;
     const spec = this.spec;
     const safeDt = clamp(dt, 0.0001, 0.05);
 
@@ -271,7 +272,7 @@ export class VehiclePhysics {
 
   /** Schaden von außen (z. B. Waffen). Löst bei 0 HP die Explosion aus. */
   applyDamage(amount: number): void {
-    if (this.destroyed || amount <= 0) return;
+    if (this.destroyed || !Number.isFinite(amount) || amount <= 0) return;
     this.health = Math.max(0, this.health - amount);
     if (this.health <= 0) {
       this.detonate();
@@ -299,9 +300,12 @@ export class VehiclePhysics {
     // Drei Kollisionskreise (vorne, Mitte, hinten): mit nur zwei Kreisen blieben dünne
     // Pfosten/Laternen zwischen den Kreisen „hängen“ und das Auto war rückwärts festgefahren.
     for (let c = -1; c <= 1; c += 1) {
-      const cx = this.x + fx * offset * c;
-      const cz = this.z + fz * offset * c;
       for (let i = 0; i < colliders.length; i += 1) {
+        // Kreiszentrum jeweils aus der AKTUELLEN Position berechnen: sonst würden mehrere
+        // Kreise desselben Fahrzeugs denselben Box-Überlapp mit veralteten Koordinaten
+        // mehrfach vollständig hinausschieben (Auto wird über die Box katapultiert).
+        const cx = this.x + fx * offset * c;
+        const cz = this.z + fz * offset * c;
         const box = colliders[i]!;
         if (cx + radius < box.minX || cx - radius > box.maxX || cz + radius < box.minZ || cz - radius > box.maxZ) {
           continue;

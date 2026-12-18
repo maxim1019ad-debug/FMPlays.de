@@ -207,7 +207,7 @@ export class TargetRegistry {
     direction?: Vec3Like,
   ): DamageInfo | null {
     const target = this.get(targetId);
-    if (!target || !target.alive || amount <= 0) return null;
+    if (!target || !target.alive || !Number.isFinite(amount) || amount <= 0) return null;
     const dealt = Math.min(target.health, amount);
     target.health = Math.max(0, target.health - amount);
     const killed = target.health <= 0;

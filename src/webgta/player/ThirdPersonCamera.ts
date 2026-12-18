@@ -79,9 +79,9 @@ export class ThirdPersonCamera {
     const sens = this.tuning.sensitivity;
     this.yaw -= dx * sens;
     this.pitch -= dy * sens;
-    // Yaw auf [-PI, PI] halten.
-    if (this.yaw > Math.PI) this.yaw -= Math.PI * 2;
-    if (this.yaw < -Math.PI) this.yaw += Math.PI * 2;
+    // Yaw auf [-PI, PI] halten (auch bei sehr großen Maus-Deltas).
+    const twoPi = Math.PI * 2;
+    this.yaw = ((((this.yaw + Math.PI) % twoPi) + twoPi) % twoPi) - Math.PI;
     this.pitch = Math.max(this.tuning.minPitch, Math.min(this.tuning.maxPitch, this.pitch));
   }
 
@@ -140,8 +140,8 @@ export class ThirdPersonCamera {
     let t = range;
     const wallT = rayBoxes(ox, oy, oz, this.dir.x, this.dir.y, this.dir.z, boxes, range);
     if (Number.isFinite(wallT)) t = wallT;
-    // Minimaler Abstand, damit man nicht in die eigene Figur schiesst.
-    t = Math.max(1.2, t);
+    // Minimaler Abstand nur ohne Wand; vor einer Wand bleibt der Trefferpunkt an der Wand.
+    if (!Number.isFinite(wallT)) t = Math.max(1.2, t);
     return out.set(ox + this.dir.x * t, oy + this.dir.y * t, oz + this.dir.z * t);
   }
 
@@ -196,7 +196,7 @@ export class ThirdPersonCamera {
     let allowed = baseDist * this.distanceScale;
     const wallT = rayBoxes(sx, sy, sz, backX, backY, backZ, boxes, allowed + CAMERA_SKIN);
     if (Number.isFinite(wallT)) {
-      allowed = Math.max(0.3, wallT - CAMERA_SKIN);
+      allowed = Math.max(0.05, wallT - CAMERA_SKIN);
     }
     // Hineinzoomen sofort, herauszoomen weich (verhindert Zucken an Kanten).
     if (allowed < this.currentDistance) {

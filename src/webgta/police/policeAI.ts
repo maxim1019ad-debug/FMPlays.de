@@ -193,6 +193,7 @@ export function pickLaneSpawn(
 
 /** Faltet einen Winkel auf [-PI, PI]. */
 export function wrapAngle(angle: number): number {
+  if (!Number.isFinite(angle)) return 0;
   let value = angle;
   while (value > Math.PI) value -= Math.PI * 2;
   while (value < -Math.PI) value += Math.PI * 2;

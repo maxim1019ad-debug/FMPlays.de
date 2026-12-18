@@ -341,6 +341,8 @@ export class CarSim {
           // Gestaffelte KI: verschiedene Autos denken in verschiedenen Frames.
           car.aiTimer = 0.085 + (car.slot % 7) * 0.011;
           this.think(car, timeSeconds, player, playerPos, peds);
+          // think() kann das Auto bei fehlender Folgespur entladen haben.
+          if (!car.active) continue;
         }
         if (car.state === 'breakout') {
           this.moveBreakout(car, safeDt);

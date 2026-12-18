@@ -5,7 +5,7 @@ import type { WeaponId, WebGtaEvents } from '../core/events';
 import type { VfxSystem } from '../vfx/VfxSystem';
 import { applyAimAssistDirection } from './aimAssist';
 import { rayBoxes, type WorldBox } from './collision';
-import { ProjectilePool } from './ProjectilePool';
+import { ProjectilePool, type ProjectileCallbacks } from './ProjectilePool';
 import {
   AMMO_PICKUP_AMOUNTS,
   DEG_TO_RAD,
@@ -93,6 +93,15 @@ export class CombatSystem {
   private bloom = 0;
   private aiming = false;
   private moonShotCounter = 0;
+  private readonly projectileCallbacks: ProjectileCallbacks = {
+    onTargetHit: (_targetId, killed) => {
+      this.callbacks.onHitMarker(killed);
+      this.audio?.playImpact(0.8, false);
+    },
+    onImpact: (_x, _y, _z, hitTarget) => {
+      if (!hitTarget) this.audio?.playImpact(0.5, false);
+    },
+  };
 
   constructor(options: {
     bus: EventBus<WebGtaEvents> | null;
@@ -226,8 +235,6 @@ export class CombatSystem {
 
   update(dt: number, input: CombatInput, ctx: CombatFrameContext): void {
     const step = Math.min(Math.max(dt, 0), 0.05);
-    const def = WEAPONS[this.current];
-    this.aiming = input.aimHeld && isGun(this.current);
 
     // Waffenwahl
     if (input.weaponSlot >= 1 && input.weaponSlot <= 4) {
@@ -246,6 +253,10 @@ export class CombatSystem {
       }
     }
 
+    // Definition erst nach dem Waffenwechsel lesen (sonst gilt noch die alte Waffe).
+    const def = WEAPONS[this.current];
+    this.aiming = input.aimHeld && isGun(this.current);
+
     // Nachladen
     if (input.reloadPressed) this.startReload();
     if (this.reloadTimer > 0) {
@@ -259,16 +270,7 @@ export class CombatSystem {
     this.bloom = Math.max(0, this.bloom - bloomDecay);
 
     // Projektile bewegen und prüfen (auch ohne Schuss in diesem Frame).
-    this.projectiles.update(step, this.boxes, this.targets, this.vfx, {
-      onTargetHit: (targetId, killed) => {
-        void targetId;
-        this.callbacks.onHitMarker(killed);
-        this.audio?.playImpact(0.8, false);
-      },
-      onImpact: (_x, _y, _z, hitTarget) => {
-        if (!hitTarget) this.audio?.playImpact(0.5, false);
-      },
-    });
+    this.projectiles.update(step, this.boxes, this.targets, this.vfx, this.projectileCallbacks);
 
     if (this.cooldown > 0 || this.reloadTimer > 0) return;
 

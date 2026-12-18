@@ -67,6 +67,8 @@ export interface MissionSystemOptions {
   root?: HTMLElement;
   /** Optionaler Zufallsgenerator (Tests/Debug). */
   random?: () => number;
+  /** Optional: blockiert E-Start/Neustart, solange z. B. ein Laden-Panel offen ist. */
+  isInteractionBlocked?: () => boolean;
 }
 
 interface SnappedStart {
@@ -95,6 +97,7 @@ export class MissionSystem {
   private readonly save: SaveManager;
   private readonly ui: MissionUiBridge;
   private readonly random: () => number;
+  private readonly isInteractionBlocked: () => boolean;
 
   private readonly core = new MissionCore();
   private readonly markers: MissionMarkers;
@@ -144,6 +147,7 @@ export class MissionSystem {
     this.save = options.save;
     this.ui = options.ui;
     this.random = options.random ?? Math.random;
+    this.isInteractionBlocked = options.isInteractionBlocked ?? (() => false);
 
     if (options.root) {
       const hint = document.createElement('button');
@@ -154,7 +158,7 @@ export class MissionSystem {
         event.preventDefault();
         event.stopPropagation();
         const id = this.promptNearId;
-        if (!id || this.core.isActive) return;
+        if (!id || this.core.isActive || this.isInteractionBlocked()) return;
         this.startMission(id);
       });
       options.root.appendChild(hint);
@@ -217,7 +221,8 @@ export class MissionSystem {
       this.opponents.stop();
     }
     this.chaseTarget.stop();
-    this.heistCarId = null;
+    // heistCarId bewusst behalten: ein noch vorhandener Vipera RS wird beim Wiederherstellen
+    // wiederverwendet und nicht durch ein zweites Auto am Startort doppelt.
     this.heistAlarm = false;
     this.heistEntered = false;
     const saved = this.save.state.missions;
@@ -698,7 +703,7 @@ export class MissionSystem {
       this.hideMissionHint();
     }
 
-    if (this.input.wasPressed('interact')) {
+    if (this.input.wasPressed('interact') && !this.isInteractionBlocked()) {
       if (this.retryMissionId !== null) {
         const retryId = this.retryMissionId;
         this.retryMissionId = null;
@@ -858,7 +863,9 @@ export class MissionSystem {
       this.heistAlarm = false;
       this.heistEntered = false;
     }
-    this.cleanupActive(id);
+    // Bei Heisse Ware bleibt der Vipera RS bekannt, damit ein Neustart denselben Wagen
+    // zurücksetzt statt einen zweiten am Startort zu spawnen.
+    this.cleanupActive(id, id === 'heist');
     this.retryMissionId = id;
     this.retryTimer = RETRY_WINDOW_SEC;
     this.bus.emit('onMissionUpdate', {
@@ -876,10 +883,10 @@ export class MissionSystem {
     });
   }
 
-  private cleanupActive(_id: MissionId): void {
+  private cleanupActive(_id: MissionId, keepHeistCar = false): void {
     this.opponents.stop();
     this.chaseTarget.stop();
-    this.heistCarId = null;
+    if (!keepHeistCar) this.heistCarId = null;
     this.markers.hideCheckpoint();
     this.markers.setStartsVisible(true);
     this.activeMessage = '';
@@ -922,7 +929,13 @@ export class MissionSystem {
       this.player.controller.respawn('mission');
     }
     if (this.vehicles.active) {
-      this.vehicles.exitVehicle();
+      const exited = this.vehicles.exitVehicle();
+      if (!exited && this.vehicles.active) {
+        // Kein freier Platz zum Aussteigen (z. B. Auto in einer Ecke festgefahren):
+        // Fahrzeug trotzdem abkoppeln, sonst bleibt das alte Auto aktiv und die Mission
+        // misst weiter dessen Position statt der des Spielers am Startpunkt.
+        this.vehicles.active = null;
+      }
     }
     this.player.setOnFoot(true);
     this.player.controller.teleport(start.x, start.y, start.z, start.yaw);
@@ -942,8 +955,15 @@ export class MissionSystem {
         this.failFromEvent('wasted');
       }),
       this.bus.on('onVehicleExplode', ({ vehicleId }) => {
+        if (!this.core.isActive) return;
+        if (this.core.activeId === 'heist') {
+          // Nur der Vipera RS zählt; ein anderes Auto auf der Anfahrt darf die Mission nicht beenden.
+          if (vehicleId !== this.heistCarId) return;
+          this.failFromEvent('vehicle_destroyed');
+          return;
+        }
         const active = this.vehicles.active;
-        if (!this.core.isActive || !active || active.id !== vehicleId) return;
+        if (!active || active.id !== vehicleId) return;
         this.failFromEvent('vehicle_destroyed');
       }),
       this.bus.on('onVehicleDamage', ({ vehicleId, amount }) => {

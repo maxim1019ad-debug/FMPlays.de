@@ -317,6 +317,21 @@ test('Heisse Ware: Einsteigen, Garage, falsches Auto, Zerstörung und Zeitlimit'
   assert.equal(core.getStatus('heist'), 'open');
 });
 
+test('Heisse Ware: Zerstörung eines anderen Autos beendet die Mission nicht', () => {
+  const core = new MissionCore();
+  assert.equal(core.start('heist'), true);
+  const out: MissionSignal[] = [];
+  // Spieler fährt ein anderes Auto, das zerstört wird – der Vipera RS ist noch intakt.
+  core.tick(0.2, snap({ heistCarEntered: false, vehicleDestroyed: true, heistCarDestroyed: false }), out);
+  assert.equal(core.isActive, true, 'Heisse Ware läuft weiter, solange der Vipera RS lebt');
+  assert.equal(core.getStatus('heist'), 'active');
+  // Wird der Vipera RS zerstört (auch ohne besetzt zu sein), scheitert die Mission.
+  out.length = 0;
+  core.tick(0.2, snap({ heistCarEntered: false, vehicleDestroyed: false, heistCarDestroyed: true }), out);
+  assert.equal(core.getStatus('heist'), 'failed');
+  assert.equal(core.lastFailReason, 'vehicle_destroyed');
+});
+
 test('Neue Missionen: erledigt/Statistik im Spielstand, Wiederherstellung nach Neuladen', () => {
   const storage = new MemoryStorage();
   const bus = new EventBus<WebGtaEvents>();

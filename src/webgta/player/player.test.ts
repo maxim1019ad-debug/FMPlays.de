@@ -16,7 +16,7 @@ import {
 } from './playerConfig.ts';
 import { PlayerController } from './PlayerController.ts';
 import { ProjectilePool } from './ProjectilePool.ts';
-import { TargetRegistry, type DamageInfo } from './targets.ts';
+import { TargetRegistry, type DamageInfo, type DamageTarget } from './targets.ts';
 
 test('Spieler laeuft vom Startpunkt frei los und die Weltgrenze deckt die Stadt ab', () => {
   assert.ok(PLAYER_TUNING.worldLimit >= 780, 'Weltgrenze muss bis an den Stadtrand reichen');
@@ -95,6 +95,41 @@ test('Kollision: Strahl gegen Box, Kreis wird herausgeschoben, Stufe ist begehba
   assert.equal(findGroundY(0, 1, 0, 0.36, 0.32, [wall]), 0);
 });
 
+test('Spieler faellt bei grossem Zeitschritt nicht durch erhoehte Boeden', () => {
+  const platform = boxFromCenter(0, 1, 0, 8, 2, 8); // Oberkante y = 2
+  const controller = new PlayerController({
+    bus: null,
+    colliders: [platform],
+    spawn: { x: 0, y: 6, z: 0, yaw: 0 },
+  });
+  const idle = { moveX: 0, moveZ: 0, sprint: false, jumpPressed: false, crouchHeld: false, aimHeld: false };
+  for (let i = 0; i < 40; i += 1) controller.update(0.05, idle, 0);
+  assert.equal(controller.grounded, true);
+  assert.ok(Math.abs(controller.position.y - 2) < 1e-6, `Spieler landet auf der Plattform (y=${controller.position.y})`);
+});
+
+test('Spieler-Schaden: Panzerung faengt ab, Event meldet echten Lebensverlust, NaN wird ignoriert', () => {
+  const controller = new PlayerController({
+    bus: null,
+    colliders: [],
+    spawn: { x: 0, y: 0, z: 0, yaw: 0 },
+  });
+  controller.armor = 50;
+  controller.applyDamage(60, 'test');
+  assert.equal(controller.armor, 0);
+  assert.equal(controller.health, 90);
+  controller.applyDamage(Number.NaN, 'test');
+  assert.equal(controller.health, 90);
+  controller.heal(Number.NaN);
+  assert.equal(controller.health, 90);
+  controller.addCash(Number.NaN);
+  assert.equal(controller.cash, PLAYER_TUNING.startCash);
+  // Gespeicherter Tod (0 HP) darf nach dem Laden nicht als lebender Spieler mit 0 HP starten.
+  controller.restoreStats({ health: 0, armor: 0, stamina: 50, cash: 10 });
+  assert.equal(controller.dead, false);
+  assert.ok(controller.health >= 1);
+});
+
 test('TargetRegistry: Treffer per Strahl, Schaden über onDamage, Ausschalten', () => {
   const bus = new EventBus<WebGtaEvents>();
   const events: WebGtaEvents['onDamage'][] = [];
@@ -132,9 +167,27 @@ test('TargetRegistry: Treffer per Strahl, Schaden über onDamage, Ausschalten', 
   assert.equal(registry.raycast(0, 1, 0, 0, 0, 1, 50), null, 'totes Ziel wird nicht mehr getroffen');
   assert.equal(registry.applyDamage('npc-1', 10, 'player', { x: 0, y: 1, z: 5 }), null);
 
+  // Nicht-endlicher Schaden darf nichts veraendern.
+  registry.register(makeTarget('npc-nan', 0, 1, 5));
+  assert.equal(registry.applyDamage('npc-nan', Number.NaN, 'player', { x: 0, y: 1, z: 5 }), null);
+  assert.equal(registry.get('npc-nan')!.health, 100);
+  registry.unregister('npc-nan');
+
   unregister();
   assert.equal(registry.count, 0);
 });
+
+function makeTarget(id: string, x: number, y: number, z: number): DamageTarget {
+  return {
+    id,
+    kind: 'npc',
+    health: 100,
+    maxHealth: 100,
+    alive: true,
+    center: new THREE.Vector3(x, y, z),
+    radius: 0.5,
+  };
+}
 
 test('Projektil-Pool trifft Ziel mit Zwischenstrahl auch bei großem Zeitschritt', () => {
   const registry = new TargetRegistry(null);

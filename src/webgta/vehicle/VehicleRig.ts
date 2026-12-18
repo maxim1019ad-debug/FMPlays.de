@@ -1067,6 +1067,10 @@ export class VehicleRig {
       this.bodyMaterial.clearcoat = 0.1;
       this.bodyMaterial.clearcoatNormalScale.set(0, 0);
     } else {
+      // Nach Reparatur/Reset die ursprüngliche Lackfarbe wiederherstellen.
+      if (!this.bodyMaterial.map) {
+        this.bodyMaterial.color.setHex(this.paintColor ?? this.spec.bodyColor);
+      }
       this.bodyMaterial.roughness = lerp(0.3, 0.72, soot) * (1 - 0.18 * wet);
       this.bodyMaterial.clearcoat = 1.0;
       this.bodyMaterial.clearcoatRoughness = lerp(0.035, 0.014, wet);

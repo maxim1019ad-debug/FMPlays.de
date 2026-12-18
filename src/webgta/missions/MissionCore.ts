@@ -270,7 +270,9 @@ export class MissionCore {
       this.fail(id, 'timeout', out);
       return;
     }
-    if (snapshot.vehicleActive && snapshot.vehicleDestroyed) {
+    // Heisse Ware scheitert nur, wenn der Vipera RS zerstört wird (unten über
+    // heistCarDestroyed) – ein anderes Auto auf der Anfahrt darf die Mission nicht beenden.
+    if (id !== 'heist' && snapshot.vehicleActive && snapshot.vehicleDestroyed) {
       this.fail(id, 'vehicle_destroyed', out);
       return;
     }
@@ -328,6 +330,10 @@ export class MissionCore {
       }
       return;
     }
+
+    // Rennen und Nachtkurier finden mit dem Fahrzeug statt: zu Fuß ruht der Checkpoint-Fortschritt
+    // (sonst lässt sich z. B. die Lieferung mit beschädigtem Auto zu Fuß abschließen).
+    if ((def.kind === 'delivery' || def.kind === 'race') && !snapshot.vehicleActive) return;
 
     if (this.checkpointIndex >= total) return;
     const target = def.checkpoints[this.checkpointIndex]!;
@@ -423,6 +429,8 @@ export class MissionCore {
   private fail(id: MissionId, reason: MissionFailReason, out: MissionSignal[]): void {
     this.statuses[id] = 'failed';
     this.activeId = null;
+    // Timer steht nach dem Fehlschlag still.
+    this.timeLeftSec = 0;
     this.lastFailReason = reason;
     this.lastReward = 0;
     out.push({

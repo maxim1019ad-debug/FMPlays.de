@@ -25,6 +25,24 @@ test('Fusskamera: Wand hinter dem Spieler verkuerzt die Distanz und clippt nicht
   assert.ok(free.camera.position.z < cam.camera.position.z - 1);
 });
 
+test('Fusskamera: Wand direkt hinter dem Spieler wird nicht durchdrungen, Zielpunkt bleibt an der Wand', () => {
+  const cam = new ThirdPersonCamera(makeCamera());
+  cam.setYaw(0); // Blick nach +Z, Kamera liegt bei -Z
+  const wall = boxFromCenter(0, 2.5, -0.15, 10, 5, 0.2); // Vorderkante bei z = -0.05
+  for (let i = 0; i < 10; i += 1) cam.update(0.016, 0, 0, 0, false, false, false, [wall]);
+  assert.ok(cam.camera.position.z > -0.25, 'Kamera darf nicht in die nahe Wand ragen');
+
+  const outAim = new THREE.Vector3();
+  const behind = new THREE.Vector3();
+  const free = new ThirdPersonCamera(makeCamera());
+  free.setYaw(0);
+  free.update(0.016, 0, 0, 0, false, false, false, []);
+  free.getAimPoint(outAim, 50, []);
+  free.getAimPoint(behind, 50, [{ minX: -10, maxX: 10, minY: -5, maxY: 5, minZ: 2, maxZ: 2.4 }]);
+  assert.ok(outAim.z > 40, 'Ohne Wand reicht der Zielpunkt weit nach vorn');
+  assert.ok(behind.z < 2.5, 'Mit Wand stoppt der Zielpunkt an der Wand statt dahinter');
+});
+
 test('Fusskamera: Schulterwechsel beim Zielen ist weich und FOV bekommt Sprint-Kick', () => {
   const cam = new ThirdPersonCamera(makeCamera());
   cam.setYaw(0);

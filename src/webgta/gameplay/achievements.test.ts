@@ -203,6 +203,26 @@ test('Fahndung entkommen: ab 3 Sternen auf 0', () => {
   assert.equal(save.hasAchievement('escapeWanted'), true);
 });
 
+test('Fahndung entkommen: Neustart uebernimmt die alte Sterne-Spitze nicht', () => {
+  const { save, bus } = setup();
+  bus.emit('onWantedChange', { level: 3, previousLevel: 0, heat: 50, inPursuit: true, reason: 'test' });
+  assert.equal(save.hasAchievement('escapeWanted'), false);
+
+  // Neues Spiel: Fortschritt zurueck, laufende Fahndung endet nicht als "entkommen".
+  save.resetProgress();
+  save.save('manual');
+  bus.emit('onWantedChange', { level: 1, previousLevel: 0, heat: 12, inPursuit: true, reason: 'test' });
+  bus.emit('onWantedChange', { level: 0, previousLevel: 1, heat: 0, inPursuit: false, reason: 'test' });
+  assert.equal(save.hasAchievement('escapeWanted'), false);
+
+  // Auch ohne save() zwischen Reset und Ereignis darf die alte Spitze nicht durchschlagen.
+  bus.emit('onWantedChange', { level: 3, previousLevel: 0, heat: 50, inPursuit: true, reason: 'test' });
+  save.resetProgress();
+  bus.emit('onWantedChange', { level: 1, previousLevel: 0, heat: 12, inPursuit: true, reason: 'test' });
+  bus.emit('onWantedChange', { level: 0, previousLevel: 1, heat: 0, inPursuit: false, reason: 'test' });
+  assert.equal(save.hasAchievement('escapeWanted'), false);
+});
+
 test('Nach dem Laden: bereits freigeschaltete Erfolge werden nicht erneut gemeldet', () => {
   const storage = new MemoryStorage();
   const first = setup(storage);
