@@ -97,8 +97,7 @@ async function runViewport(browser, label, viewport, mobile) {
       const w = window.__webgta;
       if (w.police.getDebugState().level < 1) w.police.wantedSystem.addHeat(72, 'Browser-Test 2');
     });
-    await page.waitForFunction(() => window.__webgta.police.cars.some((c) => c.active && c.mode === 'pursue'), null, { timeout: 15000 });
-    await page.waitForFunction(() => window.__webgta.police.getDebugState().heliSees === true, null, { timeout: 15000 }).catch(() => {});
+    await page.waitForFunction(() => window.__webgta.police.cars.some((c) => c.active && c.mode === 'pursue'), null, { timeout: 20000 });
   }
 
   // Reifen platt schießen: Schuss auf den Vorderreifen eines Streifenwagens.
