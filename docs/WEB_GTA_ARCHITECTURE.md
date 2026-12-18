@@ -1,201 +1,408 @@
-# Web GTA – Architektur & Datenfluss
+# Web GTA – Architektur, Steuerung & Betrieb
 
-Eigenständiges Open-World-Browsergame im GTA-Stil auf **`/webgta`** (Datei `web-gta.html`).
-100 % client-side, kein Backend, keine zusätzlichen Serverless Functions.
-Das bestehende FMPlays-Portal (Startseite, Subway Runner, Auth, Admin, GTA FM v1.7) bleibt unverändert.
+Stand: 18. Dezember 2026 · Route `/webgta` (Datei `web-gta.html`) · Code unter `src/webgta/`
 
-## Entscheidung: eigene Seite statt Ersetzen
+Web GTA ist ein eigenständiges Open-World-Browserspiel im GTA-Stil. Es läuft komplett im Browser
+(Three.js/WebGL2, Web Audio, LocalStorage), ohne Backend und ohne eigene Serverless Function.
+Das FMPlays-Portal (Startseite, Subway Runner, Auth, Admin, GTA FM v1.7) bleibt unverändert.
+
+## 1. Ziel des Spiels
+
+Spieler landen in **Neon Bay** (vier Distrikte: Neon Heights, Palmenhain, Eisenkai, Lagunenbucht)
+und können frei spielen: zu Fuß und mit Fahrzeugen durch die Stadt, Waffen und Kampf, Verkehr und
+Polizei mit Fahndung, fünf Missionen, drei Läden, Taxi-Job „Nachtfahrt“, 25 Kiezpakete, 12 Erfolge,
+Radio mit drei Sendern, Tag-/Nacht-Zyklus und Wetter. Fortschritt wird lokal gespeichert.
+
+## 2. Entscheidung: eigene Seite statt Ersetzen
 
 | Option | Ergebnis |
 | --- | --- |
 | GTA FM v1.7 ersetzen | Verworfen – laufendes Admin-Feature mit Bestenliste, Verkehr, Kurierfahrt ginge verloren. |
 | Neues Spiel in `App.tsx` einhängen | Verworfen – der Portal-Bundle (React, Auth, Subway) würde mitgeladen. |
-| **Eigene Multi-Page-Route `/webgta`** | **Gewählt** – eigener Vite-Entry (`web-gta.html` + `src/webgta/main.ts`), eigener schlanker Bundle, Vercel-Rewrite `/webgta` → `/web-gta.html` vor dem SPA-Catch-all. |
+| **Eigene Multi-Page-Route `/webgta`** | **Gewählt** – eigener Vite-Entry (`web-gta.html` + `src/webgta/main.ts`), eigener Bundle, Vercel-Rewrite `/webgta` → `/web-gta.html` vor dem SPA-Catch-all. |
 
 `vite.config.ts` baut beide Seiten (`index.html` und `web-gta.html`) nach `dist/`.
-`vercel.json` hat zwei neue Rewrites (`/webgta`, `/webgta/`), die API- und Catch-all-Regeln bleiben gleich.
+`vercel.json` hat zwei Rewrites (`/webgta`, `/webgta/`), die API- und Catch-all-Regeln bleiben gleich.
 Es gibt weiterhin nur **eine** Serverless Function (`api/index.ts`).
 
-## Ordnerstruktur (Zielbild aller Phasen)
+## 3. Ordnerstruktur
 
 ```
-web-gta.html                       Einstiegspunkt /webgta (Canvas + HUD-Overlay + Ladefehler)
-tsconfig.webgta.json               Strict-Mode-Typecheck nur für src/webgta
-docs/WEB_GTA_ARCHITECTURE.md       Diese Datei (Architektur & Datenfluss)
+web-gta.html                       Einstiegspunkt /webgta (Canvas, Ladeanzeige, WebGL-Fehler, Vorab-CSS)
+tsconfig.webgta.json               Strenger Typecheck nur für src/webgta (strict, noUnused*, noEmit)
+docs/WEB_GTA_ARCHITECTURE.md       Diese Datei (Architektur, Steuerung, Save, Betrieb)
+docs/WEB_GTA_SPIELANLEITUNG.md     Spieler-Anleitung (einfaches Deutsch)
+docs/WEB_GTA_FEATURES.md           Feature-Liste „Was ist drin“ + offene Grenzen
+docs/WEB_GTA_PERFORMANCE.md        Messungen, Presets, LOD, Draw-Call-Runden
+docs/WEB_GTA_TESTBERICHT.md        Browser-Testbericht (End-to-End, Fehlerliste, Messwerte)
+docs/WEB_GTA_PROJEKTBERICHT.md     Chronologischer Projektbericht mit Commit-Hashes
+e2e/README.md, e2e/webgta-*.mjs    Playwright-Testskripte + Screenshots
 src/webgta/
-  main.ts                          Bootstrap: Renderer, Loop, Showcase, HUD-Verdrahtung
-  styles.css                       Komplettes HUD-/Overlay-CSS (kein UI-Framework)
-  core/                            Phase 2
-    EventBus.ts                    Typisierte Pub/Sub-Brücke (on/once/off/emit)
-    events.ts                      WebGtaEvents – zentrale Event-Verträge
-    GameLoop.ts                    Fixed-Timestep (1/60 s) + Delta-Clamping + Zeitlupe
-    InputManager.ts                Tastatur, Maus, Pointer-Lock, Rad → Action-Map
-    AudioEngine.ts                 Web Audio: Motor, Reifen, Sirene, Schüsse, UI, Ambience
-  gfx/                             Phase 2
-    noise.ts                       Deterministisches Rauschen (PRNG, Value-Noise, FBM)
-    dayCycle.ts                    Reine Funktion Uhrzeit → Licht, Nebel, Himmel, Nachtfaktor
-    GraphicsPresets.ts             Low / Medium / High + Geräteerkennung
-    ProceduralTextures.ts          Canvas-PBR-Generator (Asphalt, Gehweg, Fassade, Gras, Neon)
-    SkyDome.ts                     Prozeduraler Sky-Shader (Verlauf, Sonne, Mond, Wolken, Sterne)
-    PostProcessing.ts              EffectComposer + UnrealBloomPass + OutputPass
-    GameRenderer.ts                WebGL2-Renderer, Licht, Schatten, Nebel, Preset-Umschaltung
-  demo/                            Phase 2 (nur Engine-Vorschau, wird ab Phase 3 von der Welt ersetzt)
-    ShowcaseScene.ts               Beispielblock mit PBR-Materialien, Laternen, Neon
-    ShowcaseControls.ts            Orbit-Kamera (Maus/Touch), Zoom
-  world/                           Phase 3: Chunk-Stadt, Distrikte, Straßen, Ampfen, Props, Kollision
-  player/                          Phase 3: On-Foot-Controller, Rig, Third-Person-Kamera
-  vehicles/                        Phase 4: Arcade-Sim, Fahrzeug-Rigs, Drift, Schaden, Explosion
-  ai/                              Phase 4: Waypoint-Graph, Verkehr, Fußgänger, Staggered Updates
-  combat/                          Phase 5: Waffen, Ballistik, Schaden, Pickups
-  wanted/                          Phase 5: Fahndung 0–5, Polizei-KI, Busted/Wasted
-  missions/                        Phase 5: datengetriebene Missionen (JSON), Checkpoint-Marker
-  vfx/                             Phase 3–5: Object-Pool-Partikel (Rauch, Funken, Skids, Regen)
-  ui/                              Phase 5: HUD, Minimap (Canvas), Waffenrad, Menüs
-  save/                            Phase 5: LocalStorage (Geld, Waffen, Garage, Missionen, Settings)
-  data/                            Phase 3–5: missions.json, Stadt- und Fahrzeugdaten
+  main.ts                          Bootstrap: Renderer, Welt, Module, Loop, UI, Debug-Handle window.__webgta
+  styles.css                       Globale Styles/Lade-Overlay
+  core/                            EventBus, events, GameLoop, InputManager, AudioEngine, PerfMeter, analogInput
+  gfx/                             GameRenderer, GraphicsPresets, PostProcessing, SkyDome, dayCycle, weather,
+                                   Environment, Materials, ProceduralTextures, noise
+  vfx/                             VfxSystem, ParticlePool, DebrisPool, MeshPools, RainSystem, NightLights,
+                                   Atmosphere, textures
+  world/                           World, cityPlan, chunkBuilder, buildings, props, palm, roadGraph, colliders,
+                                   decals, materials, assets, realAssets, assetLods, atlasBatch, minimapData,
+                                   streamer, geo, types
+  vehicle/                         VehicleManager, VehiclePhysics, VehicleRig, VehicleShowcase, VehicleAssets,
+                                   VehicleEffects, vehicleData, carTextures, drivingInput
+  render/                          camera.ts (Third-Person-Orbitkamera mit Federung/Kollisionsschutz)
+  player/                          PlayerModule, PlayerController, PlayerRig, ThirdPersonCamera, CombatSystem,
+                                   ProjectilePool, targets, aimAssist, AmmoPickups, collision, playerConfig,
+                                   PlayerHud, TouchControls (Spieler-Overlay), player.css
+  traffic/                         TrafficSystem, trafficSim, trafficTypes, laneNav, carVisuals, pedestrianSim,
+                                   pedestrianVisuals
+  police/                          PoliceSystem, policeAI, policeModel, wanted
+  ui/                              GameUi, Hud, Minimap, Menus, TouchControls, content, minimapData, ui.css
+  save/                            SaveManager
+  audio/                           GameAudio (Koordinator), RadioAudio, HornAudio, SfxAudio, VehicleAudio,
+                                   AmbientAudio
+  missions/                        MissionSystem, MissionCore, MissionMarkers, RaceOpponents, ChaseTarget,
+                                   navigation, types
+  gameplay/                        Shops + shopData, Extras + extrasData, Achievements + achievementsData, CSS
+  demo/                            ShowcaseScene, ShowcaseControls (Engine-Vorschau aus Phase 2, von der Welt abgelöst)
 ```
 
-## Schichten & Datenfluss
+## 4. Module und Schnittstellen (je Ordner)
+
+### `core/`
+- **EventBus.ts / events.ts**: typisierte Pub/Sub-Brücke (`on`, `once`, `off`, `emit`, `clear`).
+  `WebGtaEvents` enthält u. a. `onVehicleEnter/Exit`, `onWantedChange`, `onWantedOutcome`,
+  `onMissionUpdate`, `onWeaponFire`, `onDamage`, `onTimeChange`, `onPlayerStatsChange`,
+  `onPlayerRespawn`, `onPickup`, `onNotification`, `onPresetChange`.
+- **GameLoop.ts**: Fixed-Step 1/60 s, max. 5 Schritte pro Frame, Delta-Clamp 0,1 s, `timeScale`,
+  FPS-Limit je Preset (Low 30, sonst 60), Pause bei Tab-Wechsel.
+- **InputManager.ts**: Tastatur/Maus/Pointer-Lock/Rad → Action-Map (`DEFAULT_BINDINGS`), virtuelle
+  Aktionen für Touch (`setVirtualAction` puffert kurze Taps bis `endFrame()`), analoge Achsen
+  (`setVirtualAxes`), `isTouchCapable()` erkennt Touch auch ohne mobilen User-Agent.
+- **AudioEngine.ts**: Web-Audio-Synthese (Motor, Reifen, Sirene, Schüsse, UI, Ambience, Busse für
+  Master/Radio/SFX), `unlock()` nach Nutzer-Geste.
+- **PerfMeter.ts**: Frame-Zeiten-Ringpuffer, FPS/Avg/p95/Max, `renderer.info`, Render-Scale;
+  Debug-Overlay nur per **F9** (`window.__webgta.perf`).
+- **analogInput.ts**: Normalisierung des analogen Joysticks (Totzone, 360°-Vektor).
+
+### `gfx/`
+- **GameRenderer.ts**: WebGL2-Renderer, Licht, Schatten, Nebel, Post-Pipeline, `applyPreset()`.
+- **GraphicsPresets.ts**: Low/Medium/High (`GRAPHICS_PRESETS`) + Geräteerkennung
+  (`readDeviceInfo`, `detectDefaultPreset`).
+- **PostProcessing.ts**: RenderPass → UnrealBloomPass → OutputPass (Low ohne Composer).
+- **SkyDome.ts / dayCycle.ts**: prozeduraler Himmel (Sonne, Mond, Wolken, Sterne) und reine
+  Tag-/Nacht-Funktion `evaluateDayCycle(hours)` (Tag = 1200 s).
+- **weather.ts**: `WeatherSystem` (klar/bewölkt/Regen, weiche Übergänge, Nässe, Wind, Automatik),
+  `applyWeatherToDayState()`.
+- **Environment.ts / Materials.ts / ProceduralTextures.ts / noise.ts**: HDRI-Umgebung, PBR-Materialien,
+  Canvas-Texturen (Asphalt, Gehweg, Fassaden, Gras, Neon), deterministisches Rauschen.
+
+### `vfx/`
+- **VfxSystem.ts**: Fassade für Partikel, Rauch, Funken, Explosionen, Mündungsfeuer, Tracer, Skids.
+- **ParticlePool.ts / DebrisPool.ts / MeshPools.ts**: vorab erzeugte Pools (keine Allokation im Frame).
+- **RainSystem.ts / NightLights.ts / Atmosphere.ts**: Regen, Nachtlichter, Vögel/Flugzeugblinker etc.
+
+### `world/`
+- **World** (`world.ts`, Exporte in `index.ts`): `World.create(...)`, `update(dt, elapsed, focusX, focusZ)`,
+  `setPreset()`, `dispose()`, `colliders`, `graph`, `minimap`, `props`, `getGroundHeight()`, `ram()`.
+- **cityPlan.ts**: Daten der Stadt (Distrikte, Straßen, Blöcke, POIs, Rampen, Promenade, Wasser).
+- **chunkBuilder.ts / streamer.ts / atlasBatch.ts / assetLods.ts**: 160-m-Chunks, Streaming nach
+  Preset-Radius, Texturatlas für Schilder/Decals, LODs für Vegetation/Props.
+- **roadGraph.ts**: Knoten, Kanten, Spuren, Ampelschaltung (`getSignalPhase`).
+- **colliders.ts**: AABB-Kollision (`queryAABB`, `queryCircle`, `resolveCircle`).
+- **props.ts**: zerstörbare Props (`DestructiblePropSystem`, `ram`).
+- **buildings.ts / palm.ts / decals.ts / materials.ts / assets.ts / realAssets.ts / geo.ts / minimapData.ts**:
+  Gebäude, Palmen, Decals, Materialien, CC0-Assets, Minimap-Daten.
+
+### `vehicle/`
+- **VehicleManager.ts**: aktives Fahrzeug, Ein-/Aussteigen, Spawn, Kavern, LOD (`updateLodOnly`),
+  `getDrivingInputState()`, `damageActive()`.
+- **VehiclePhysics.ts**: Arcade-Fahrphysik (Gas, Bremse, Lenkung, Grip, Drift, Handbremse, Nitro,
+  Schaden, Zerstörung).
+- **VehicleRig.ts / VehicleAssets.ts / carTextures.ts**: prozedurale und GLB-Fahrzeugmodelle,
+  gebündelte Meshes, LOD, Licht-Overlays.
+- **VehicleShowcase.ts**: geparkte Fahrzeuge der Stadt.
+- **VehicleEffects.ts**: Rauch, Funken, Skids, Explosion.
+- **vehicleData.ts**: `VEHICLE_SPECS` (u. a. Kestrel 240, City Cab 90, Vipera RS, Terra Hauler, Polizei).
+- **drivingInput.ts**: Tastatur/Joystick → Lenkung, Gas, Bremse.
+
+### `render/`
+- **camera.ts**: `ThirdPersonCamera` (kritisch gedämpfte Federn, Kollisionsschutz per AABB/Mesh,
+  dynamischer FOV bei Sprint/Nitro, Auto-Ausrichtung beim Fahren). Wird von Fahrzeug-Showcase und
+  `player/ThirdPersonCamera`-Tests genutzt.
+
+### `player/`
+- **PlayerModule.ts**: Fassade für Spieler, Kamera, Kampf, HUD, Zielhilfe (`setAimAssistEnabled`),
+  Touch-Overlay.
+- **PlayerController.ts**: Bewegung zu Fuß (WASD, Sprint mit Ausdauer, Sprung, Ducken), Leben,
+  Rüstung, Geld, Respawn (`hospital`/`police`/`mission`).
+- **PlayerRig.ts**: Spielermodell.
+- **ThirdPersonCamera.ts**: Kamera zu Fuß, sanfte Zielhilfe für Touch (`assistToward`).
+- **CombatSystem.ts / ProjectilePool.ts / targets.ts / aimAssist.ts**: Waffen (Fäuste, Kestrel 9,
+  Vesper MK-2, Bellwether 12), Munition, Nachladen, Zielhilfe (`computeAimAssist`, Touch stärker als
+  Maus, kein Vollauto-Aim), Zielregister.
+- **AmmoPickups.ts**: Munitions-Pickups mit Respawn.
+- **collision.ts / playerConfig.ts**: Kollisionshelfer, Startwerte/Waffenkonfiguration.
+- **PlayerHud.ts**: leichtes Spieler-HUD (Leben, Panzer, Ausdauer, Geld, Waffe, Fadenkreuz).
+- **TouchControls.ts**: ältere Spieler-Touch-Overlay-Klasse (von `PlayerModule` gehalten); die
+  sichtbare Touch-Steuerung im Spiel ist `ui/TouchControls.ts`.
+
+### `traffic/`
+- **TrafficSystem.ts**: NPC-Autos auf dem Spurgraph, Fußgänger, Panik, Kavern
+  (`hijackNearestVehicle`), Schaden, Zeugen, `setPreset()`, `dispose()`.
+- **trafficSim.ts / laneNav.ts / trafficTypes.ts**: Fahrlogik, Spurwechsel-Navigation, Presets
+  (`TRAFFIC_PRESETS`), Fahrzeugarten.
+- **carVisuals.ts**: gebündelte InstancedMeshes für NPC-Autos (Nah-LOD + Fern-LOD).
+- **pedestrianSim.ts / pedestrianVisuals.ts**: Fußgänger-Simulation und Instanced-Darstellung.
+
+### `police/`
+- **PoliceSystem.ts**: Fahndung, Polizeiautos/-beamte, Absperrungen, Sirene, Verhaftung
+  (`triggerBusted`), `loadWanted()`, `setPreset()`, `dispose()`.
+- **wanted.ts**: `WantedSystem` (Hitze 0..100, Sterne 0..5, Abkühlung, Adapter für Save/HUD).
+- **policeAI.ts**: Routen, Spawnpunkte, Lenkung.
+- **policeModel.ts**: gebündelte Polizeimodelle (Beamte, Absperrungen).
+
+### `ui/`
+- **GameUi.ts**: Fassade für HUD, Minimap, Menüs, Touch-Steuerung, Start/Pause/Neustart/Weiter,
+  Preset-/Lautstärke-/Touch-/Zielhilfe-Einstellungen, Speichern.
+- **Hud.ts**: HUD (Leben, Rüstung, Geld, Waffe/Munition, Fahndungssterne, Fahrzeugtempo/Nitro,
+  Missionsanzeige, Tutorial, Toasts, Pause- und „?“-Hilfe-Button).
+- **Minimap.ts**: Canvas-Minimap (Straßen, Distrikte, POIs, Missionsmarker, Läden, Taxi, Pakete).
+- **Menus.ts**: Start- und Pausenmenü (Spielen/Weiter, Neustart mit Bestätigung, Einstellungen,
+  Statistik, Erfolge, aufklappbare Steuerungs-Hilfe).
+- **TouchControls.ts**: sichtbare Touch-Steuerung: analoger Joystick links, Buttons rechts (Gas,
+  Bremse, Handbremse, Nitro/Sprint, Sprung, EIN/AUS, Waffe, Feuer, Nachladen, Zielen), Wischgeste
+  für Kamera.
+- **content.ts**: zentrale Texte (Tutorials, `CONTROL_HELP`, Toasts, Button-Labels).
+- **minimapData.ts / ui.css**: Minimap-Typen, komplettes UI-CSS.
+
+### `save/`
+- **SaveManager.ts**: LocalStorage-Spielstand (`nebelhafen.save.v1`), Validierung/Sanitizing,
+  Abschnitts-API (`updatePlayer`, `updateWeapons`, `updateWanted`, `updateVehicle`, `updateTime`,
+  `updateMissions`, `updatePickups`, `updateStats`, `updateSettings`, `setAchievement`),
+  `attachToBus(bus)`, Autosave (30 s), `resetProgress()` (behält Einstellungen).
+
+### `audio/`
+- **GameAudio.ts**: Koordinator für Hupe, Radio, Ambience, Zusatz-Effekte; Tasten im Auto:
+  H = Hupe, R = Sender weiter, M = stumm; Touch-Buttons `HUPE` und `RADIO` im Fahrzeug; dauerhafte
+  Radio-Anzeige.
+- **RadioAudio.ts**: 3 fiktive Sender per Web-Audio-Sequencer (Neonwelle 98.6 Synthwave,
+  Hafenloft 87.9 Lo-Fi, Stahl & Strom 104.5 Rock), Crossfade, Menü-Musik.
+- **HornAudio.ts / SfxAudio.ts / VehicleAudio.ts / AmbientAudio.ts**: Hupe, Effekte, Motor/Reifen,
+  Stadt-Ambience.
+
+### `missions/`
+- **MissionSystem.ts**: Marker, Start per E, Fahrzeug-Spawn, HUD/Timer, Checkpoints, Belohnung,
+  Fehlschlag, Schnell-Neustart, Save-Sync.
+- **MissionCore.ts**: reine Missions-Zustandsmaschine (ohne Three/DOM).
+- **MissionMarkers.ts / RaceOpponents.ts / ChaseTarget.ts / navigation.ts**: 3D-Marker, Renngegner,
+  Zielwagen (Schattenfahrt), Routenberechnung.
+- **types.ts**: `MISSION_DEFS` (5 Missionen), Belohnungen, Zeiten, Startpunkte, Checkpoints.
+
+### `gameplay/`
+- **Shops.ts / shopData.ts**: drei Läden (Schrauberei Kalle, Eisen & Oel, Kuestenwurst), Marker,
+  Nähe-Hinweis, Panel (E öffnet, Pfeiltasten/Enter oder Klick, ESC schließt), reine Kauf-Logik.
+- **Extras.ts / extrasData.ts**: Taxi-Job „Nachtfahrt“ am Taxistand Neon Heights (City Cab 90) und
+  25 Kiezpakete (automatisch einsammeln), reine Logik `TaxiJob`, `KiezpaketeState`.
+- **Achievements.ts / achievementsData.ts**: 12 Erfolge, Ableitung aus Save-Werten + Events,
+  Toast beim Freischalten, Statistik fürs Pausenmenü.
+
+### `demo/`
+- **ShowcaseScene.ts / ShowcaseControls.ts**: Engine-Vorschau aus Phase 2 (Beispielblock,
+  Orbit-Kamera). Wird von der echten Welt abgelöst und nur noch für Vorschau/Tests gehalten.
+
+## 5. Schichten & Datenfluss
 
 ```
-           ┌──────────────────────────── Eingabe ────────────────────────────┐
-           │  InputManager (Keyboard, Maus, Pointer-Lock, Rad, Touch-UI)    │
-           └───────────────┬─────────────────────────────────────────────────┘
-                           │ Action-Zustände (isDown / wasPressed / Maus-Delta)
-                           ▼
-   ┌─────────────────── GameLoop (rAF) ───────────────────┐
-   │  feste Schritte 1/60 s        variable Render-Schritte │
-   └───────┬───────────────────────────────┬───────────────┘
-           │ fixedUpdate(dt)               │ update(dt, alpha) / render()
-           ▼                               ▼
- ┌───────────────────┐          ┌──────────────────────────────┐
- │ Simulation        │          │ Darstellung                  │
- │ Player, Vehicles, │          │ GameRenderer + PostProcessor │
- │ AI, Combat,       │          │ SkyDome, Partikel-Pools      │
- │ Wanted, Missions  │          │ (liest nur Weltzustand)      │
- └─────────┬─────────┘          └──────────────▲───────────────┘
-           │ Events                            │ Zustand pro Frame
-           ▼                                   │
- ┌───────────────────┐     Abos      ┌────────┴──────────────┐
- │ EventBus          │──────────────▶│ HUD, Minimap, Audio,  │
- │ (typisiert)       │◀──────────────│ Save (LocalStorage)   │
- └───────────────────┘   Befehle     └───────────────────────┘
+InputManager (Tastatur, Maus, Touch-Buttons, Joystick)
+        │ Action-Zustände / Achsen
+        ▼
+GameLoop (rAF): fixedUpdate 1/60 s  ──►  Simulation (Player, Vehicles, Traffic, Police, Missions, Shops, Extras)
+        │ update(dt) / render()                │ Events
+        ▼                                      ▼
+GameRenderer + Post + VFX  ◄── Weltzustand ── EventBus ──► HUD, Minimap, Audio, Save, Achievements
 ```
 
-### Regeln
+Regeln:
+1. Simulation läuft im Fixed-Step; kein Rendering-Code in `fixedUpdate`.
+2. Der EventBus transportiert Fakten; HUD/Audio/Save hören zu und schreiben nicht in die Simulation.
+3. Kurzlebige Objekte (Kugeln, Partikel, Funken, Skids, Hülsen) laufen über Pools.
+4. Presets steuern Pixelverhältnis, Schatten, Bloom, Nebel, Sichtweite, Verkehrsdichte, Texturgröße.
+5. Alles besitzt `dispose()` (Geometrien, Materialien, Texturen, Listener, Audio-Nodes).
+6. Eingabe-Priorität für **E**: Mission > Laden > Taxi-Job.
 
-1. **Simulation ist deterministisch pro Fixed-Step.** Kein Rendering-Code in `fixedUpdate`.
-2. **EventBus transportiert nur Fakten** (`onVehicleEnter`, `onWantedChange`, `onMissionUpdate`,
-   `onWeaponFire`, `onDamage`, `onTimeChange` …). Direkte Kopplung zwischen Systemen läuft über
-   schmale Interfaces, nicht über den Bus.
-3. **Audio & HUD hören zu**, sie schreiben nie in die Simulation zurück (Ausnahme: explizite
-   UI-Befehle wie „Mission starten“).
-4. **Object Pools** für alles Kurzlebige (Kugeln, Partikel, Funken, Skids, Hülsen, Verkehr).
-5. **Presets** steuern Pixelverhältnis, Schatten, Bloom, Nebel, Sichtweite, Verkehrsdichte und
-   Texturgröße. Low schaltet Schatten/Bloom ab, High aktiviert volles Bloom.
-6. **Alles Besitzt eine `dispose()`-Methode** (Geometrien, Materialien, Texturen, Shader, Nodes,
-   Event-Listener, Audio-Voice-Nodes), damit Preset-Wechsel und Seitenwechsel keine Leaks erzeugen.
-7. **LocalStorage-Schlüssel** bekommen das Präfix `webgta.` (Phase 5: `webgta.save.v1`,
-   `webgta.settings.v1`).
+## 6. Steuerung (final)
 
-## Phase-2-Module im Detail
+### Zu Fuß (Desktop)
+| Aktion | Taste |
+| --- | --- |
+| Laufen | W A S D (oder Pfeiltasten) |
+| Sprint | Shift |
+| Sprung | Leertaste |
+| Ducken | C / Strg |
+| Kamera | Maus (Doppelklick sperrt den Zeiger; sonst rechte Maustaste halten) |
+| Interagieren / Mission starten / Laden öffnen | E |
+| Fahrzeug ein-/aussteigen | F |
+| Waffe ziehen / wechseln | Q oder 1–4 |
+| Schießen / Zielen | Linke / Rechte Maustaste |
+| Nachladen | R |
+| Hilfe / Tutorial | H |
+| Pause | ESC / P |
 
-### `core/EventBus.ts` + `core/events.ts`
-- `EventBus<WebGtaEvents>` mit `on`, `once`, `off`, `emit`, `clear`, `listenerCount`.
-- Listener-Fehler werden isoliert geloggt und brechen den Rest der Zustellung nicht ab.
-- `WebGtaEvents` enthält die Pflicht-Events der Spezifikation plus Erweiterungen für spätere Phasen.
+### Im Fahrzeug (Desktop)
+| Aktion | Taste |
+| --- | --- |
+| Gas / Bremse (rückwärts) | W / S |
+| Lenken | A / D |
+| Handbremse | Leertaste |
+| Nitro | Shift / N |
+| Ein-/Aussteigen | F |
+| Hupe | H |
+| Radio-Sender weiter (aus → 1 → 2 → 3 → aus) | R |
+| Radio stumm / an | M |
+| Pause | ESC / P |
 
-### `core/GameLoop.ts`
-- Fester Physikschritt (`1/60 s`), Akkumulator, maximal 5 Schritte pro Frame (Rest wird verworfen,
-  kein „Spiral of Death“).
-- Delta-Clamping: ein Frame zählt höchstens `0.1 s` (Tab-Wechsel, Standby).
-- `timeScale` für Slow-Motion (Busted/Wasted in Phase 5), `alpha` für Interpolation.
-- FPS als geglätteter exponentieller Mittelwert; `advance(seconds)` ist synchron und ohne DOM testbar.
+### Touch (Handy)
+- **Joystick links (analog)**: zu Fuß 360°-Laufen, im Auto Lenkung plus Gas/Bremse je nach
+  Auslenkung.
+- **Szene wischen**: Kamera drehen.
+- **Buttons rechts**: Gas, Bremse, Handbremse, Nitro/Sprint, Sprung, EIN/AUS (Einsteigen,
+  Interagieren, Mission/Laden/Taxi), Waffe, Feuer, Nachladen, Zielen.
+- **Im Auto zusätzlich**: Buttons `HUPE` und `RADIO` rechts oben.
+- **Oben links**: Pause-Button und `?`-Hilfe-Button.
+- Touch-Steuerung ist in den Einstellungen auf `Auto` / `An` / `Aus` stellbar; `Auto` erkennt
+  Touch-Geräte auch über groben Zeiger/Touchpunkte, nicht nur über den User-Agent.
 
-### `core/InputManager.ts`
-- Aktionskarte (`forward`, `backward`, `left`, `right`, `sprint`, `jump`, `crouch`, `interact`,
-  `enterVehicle`, `handbrake`, `reload`, `fire`, `aim`, `horn`, `weapon1..4`, `nextWeapon`, `pause`).
-- `isDown(action)`, `wasPressed(action)` (nur im laufenden Frame), `consumeMouseDelta()`,
-  `consumeWheel()`, `endFrame()` am Ende jedes Render-Frames.
-- Pointer-Lock auf Anfrage; ohne Lock dreht die Kamera nur bei gedrückter rechter Maustaste.
-- `blur` / `visibilitychange` / `disable()` setzen alle Tasten zurück (keine „klebenden“ Tasten).
+## 7. Spielinhalte (Kurzreferenz)
 
-### `core/AudioEngine.ts`
-- Reine Web-Audio-Synthese, keine Audiodateien: Rauschpuffer (2 s) + Oszillatoren + Filter + Hüllkurven.
-- `unlock()` wird durch eine Nutzer-Geste aufgerufen (Autoplay-Regel der Browser).
-- Stimmen: `createEngineVoice()` (Drehzahl/Last), `createTireVoice()` (Quietschen),
-  `createSirenVoice()` (Wail/Yelp mit Nähe, Stereo-Pan und Doppler-ähnlicher Tonhöhe).
-- Einmal-Effekte: Schüsse (Pistole/SMG/Schrotflinte), Explosion, Einschlag, Treffer,
-  UI-Klick, Pickup, Fahndungs-Alarm.
-- Ambience: Wind- und Regenbett mit steuerbarer Lautstärke.
-- `dispose()` stoppt alle Quellen und schließt den `AudioContext`.
+- **Startwerte**: 500 $, Leben 100, Rüstung 0, Kestrel 9 mit 12/24 Schuss, Start zu Fuß neben dem
+  Kestrel 240.
+- **Missionen** (`MISSION_ORDER`): Küstenjagd (Rennen, Start Parkplatz Lagunenbucht, 8 Checkpoints,
+  200 s, Preisgeld 800/650/500 $), Schmutzige Fracht (Flucht, Start Hafenkai Eisenkai, 3 Sterne,
+  Tarnort Aurora Park, 180 s, 650 $), Nachtkurier (Lieferung, Start Kurierstand Neon Heights,
+  3 Checkpoints, 75 s, 300–500 $ je Paketzustand), Schattenfahrt (Verfolgung, Start Amselgasse,
+  140 s, 700 $), Heisse Ware (Autoklau Vipera RS, Start Parkbucht Eisenkai, 2 Sterne, Tiefgarage
+  Lagunenbucht, 120 s, 750 $). Start per E am gelben Marker; zu Fuß wird ein passendes Fahrzeug
+  gespawnt und bestiegen.
+- **Läden** (E am Marker, Panel mit Pfeiltasten/Enter oder Klick):
+  - Schrauberei Kalle (Eisenkai): Reparieren 50–150 $ (je Schaden), Umlackieren 100 $ (unter 50
+    Hitze einen Stern weniger).
+  - Eisen & Oel (Palmenhain): Munition 20/35/40 $ (Pistole/SMG/Schrotflinte), Vesper MK-2 350 $,
+    Bellwether 12 600 $.
+  - Kuestenwurst (Lagunenbucht): Hotdog 15 $ (Leben auf 100 %).
+- **Taxi „Nachtfahrt“**: Taxistand Neon Heights, City Cab 90, E startet die Fahrt zu einem von
+  7 Zielen (60–90 s Zeitlimit). Belohnung: 120–200 $ Grundgeld + bis 50 $ Zeitbonus + bis 40 $
+  Trinkgeld + 25 $ für unfallfreie Fahrt. Abbruch bei Zeitablauf, zerstörtem/verlassenem Taxi,
+  Verhaftung oder Ausscheiden.
+- **Kiezpakete**: 25 feste Pakete (7 Neon Heights, 6 Palmenhain, 7 Eisenkai, 5 Lagunenbucht),
+  automatisch einsammeln (1,8 m zu Fuß / 3 m im Auto), je 25 $, alle zusammen +500 $.
+- **Erfolge**: 12 (Erster Job, Stadtbekannt, Paketsammler, Taxi-Tycoon, Sauberer Fahrer,
+  Fahndung entkommen, Erste Waffe, Tuner, Schrauber, Stammgast, Kalter Krieger, Geldregen),
+  sichtbar im Pausenmenü mit Statistik.
+- **Fahndung**: Hitze 0..100, Sterne ab 10/25/45/65/85. Ohne Polizeisicht kühlt es nach 6 s Ruhe
+  mit 2,0 Hitze/s ab. Verhaftung nach 2,5 s in Polizeinähe: Geldstrafe `max(100, Sterne × 100) $`,
+  halbe Waffen-Reserve weg, Teleport zur Polizeiwache, Fahndung 0. Ausscheiden (Leben 0): Respawn
+  am Krankenhaus/Startpunkt, keine Geldstrafe, Fahndung 0.
+- **Radio**: Neonwelle 98.6 (Synthwave), Hafenloft 87.9 (Lo-Fi), Stahl & Strom 104.5 (Rock);
+  R schaltet weiter, M stumm; zu Fuß in Autonähe leise hörbar.
+- **Wetter**: klar/bewölkt/Regen mit Automatik, weiche Übergänge, nasse Straßen; im eigenen
+  LocalStorage-Schlüssel gespeichert.
 
-### `gfx/dayCycle.ts`
-- Reine Funktion `evaluateDayCycle(hours)` → `DayCycleState` (Sonnen-/Mondrichtung, Lichtfarben,
-  Himmel-Farben, Nebelfarbe/-dichte, Nachtfaktor, Fenster-Glow, Sterne, Belichtung, Phase).
-- Paletten: Nacht, Morgengrauen, Morgen, Mittag, Golden Hour, Dämmerung, Neon-Nacht.
-- `advanceTime(hours, dtSeconds)` mit Standard-Tag = 1200 s (20 Minuten).
+## 8. Save-Format und LocalStorage-Schlüssel
 
-### `gfx/ProceduralTextures.ts`
-- `TextureLibrary` erzeugt und cacht `CanvasTexture`-Sets (`map`, `normalMap`, `roughnessMap`,
-  optional `emissiveMap`): Asphalt (Körnung, Risse, Ölflecken), Gehwegplatten mit Fugen,
-  Fassaden (Fenster, Balkone, Ladenfronten, Neon, Emissive-Fenster für die Nacht), Gras.
-- Normal-Maps entstehen aus Höhenkarten per Sobel-Filter; Roughness-Maps unterscheiden Glas,
-  Metall, Beton, Öl.
-- Markierungen: Zebrastreifen und Fahrbahnlinien als Alpha-Texturen.
-- Alle Texturen laufen über `texture.dispose()` der Bibliothek.
+| Schlüssel | Inhalt |
+| --- | --- |
+| `nebelhafen.save.v1` | Kompletter Spielstand (Version 1, JSON). Name aus Kompatibilitätsgründen beibehalten. |
+| `webgta.settings.v1` | Legacy-/Spiegel-Einstellungen `{ preset }` (Abwärtskompatibilität, wird mitgeschrieben). |
+| `webgta.weather.v1` | Optionaler Wetterstand `{ kind, auto }` (getrennt vom Spielstand). |
 
-### `gfx/SkyDome.ts`, `gfx/PostProcessing.ts`, `gfx/GameRenderer.ts`
-- Sky-Dome: prozeduraler Shader mit Zenit/Horizont-Verlauf, Sonnenscheibe + Glow, Mond mit Hof,
-  ziehenden FBM-Wolken und Sternen bei Nacht; folgt der Kamera, kein Tiefenschreiben.
-- Post: `RenderPass → UnrealBloomPass → OutputPass` (ACESFilmic über `OutputPass`, sRGB-Ausgabe).
-  Low rendert direkt ohne Composer. Bloom wird über HDR-Emissive (Intensität > 1) gespeist.
-- Licht: `HemisphereLight` + `DirectionalLight` (Sonne am Tag, Mond in der Nacht) mit
-  `PCFSoftShadowMap`, Shadow-Kamera folgt dem Fokuspunkt mit texel-snapped Zentrum.
-- Nebel: `FogExp2`, Farbe und Dichte kommen aus `DayCycleState`.
-- `applyPreset()` tauscht Pixelverhältnis, Schattenauflösung, Bloom und Nebeldichte zur Laufzeit.
+`GameSave` (Version 1):
+- `version`, `savedAt`
+- `player`: `x, y, z, heading, health, armor, cash, stamina`
+- `weapons`: `active`, `owned[]`, `slots.{fists,pistol,smg,shotgun}.{magazine,reserve}`
+- `wanted`: `level` (0..5), `heat` (0..1 normalisiert), `inPursuit`
+- `vehicle`: `id, name, health, x, y, z, heading, color`
+- `time`: `hours, day`
+- `missions`: `completed[], failed[], active, checkpointIndex, timeLeftSec, packageCondition`
+- `pickups`: `collected[]` (Kiezpaket-IDs `kiezpaket-01`..`kiezpaket-25`)
+- `stats`: `playTimeSec, distanceM, shotsFired, missionsCompleted, bustedCount, wastedCount,
+  taxiJobs, repairs, repaints, hotdogs, kills`
+- `settings`: `preset` (`low`/`medium`/`high`), `volume` (0..1), `touchControls`
+  (`auto`/`on`/`off`), `aimAssist` (bool, Standard `true`)
+- `achievements`: `{ [id]: true }`
 
-## Performance-Leitlinien (ab Phase 3)
+Verhalten: Fehlende Felder werden mit Startwerten gefüllt (`sanitizeSave`), defekte oder falsche
+Versionen werden zurückgesetzt (Status `corrupt`/`version`). Gespeichert wird beim Pausieren, alle
+30 s (Autosave), beim Verlassen/Neuladen (`pagehide`) und bei Missions-/Fahndungsereignissen.
+Im Startmenü erscheint bei vorhandenem Spielstand „Weiter“. „Neustart“ setzt den Fortschritt zurück,
+behält aber die Einstellungen.
 
-- `InstancedMesh` für Laternen, Bäume, Ampeln, Bänke, Hydranten, Mülltonnen.
-- Frustum Culling pro Chunk; Sichtweite je Preset.
-- Staggered AI: Verkehr und Fußgänger werden in Gruppen über Frames verteilt aktualisiert.
-- Partikel, Kugeln, Funken, Skids als vorab erzeugte Pools (keine Allokation im Frame).
-- Texturgrößen: Low 256–512 px, Medium 512 px, High 512–1024 px; Anisotropie nach Preset.
-- Mobile: PixRatio auf ≤ 1,5 (Medium) bzw. 1,0 (Low) begrenzt, Antialias nur Medium/High.
+## 9. Presets und Performance
 
-## Integration, Namen & finale Steuerung
+- **Presets**: Low / Medium / High (`gfx/GraphicsPresets.ts`). Auto-Erkennung beim ersten Start
+  (Handy mit kleinem Schirm → Low, starkes großes Touch-Gerät → Medium, Desktop → High, schwacher
+  Desktop → Medium). Manuelles Preset gewinnt und wird in `webgta.settings.v1` und im Save
+  gespeichert.
+- **Werte** (Auszug): Chunk-Radius 1/2/2, FPS-Limit 30/60/60, Pixel-Ratio-Cap 1,0/1,5/2,0,
+  Schatten aus/1024 px @ 20 Hz/2048 px @ 30 Hz, Bloom aus/halb/voll, HDRI nein/ja/ja,
+  Texturen 512/1024/2048, Verkehr 0,35/0,65/1,0, Partikel 250/600/1400, Regen aus/an/an.
+- **Dynamische Auflösung** 0,6–1,0 (Low/Medium/High mit unterschiedlicher Untergrenze).
+- **Bündelung**: Welt über Texturatlas + Chunk-Batches (Schilder/Neon, Decals, Vegetation,
+  Grundfläche), NPC- und Polizeiautos als InstancedMeshes, Fahrzeug-Rigs materialweise verschmolzen,
+  Fußgänger instanced, Partikel als Points.
+- **Messung**: `core/PerfMeter.ts`, Debug `window.__webgta.perf`, Overlay per F9. Details und
+  Messreihen in `docs/WEB_GTA_PERFORMANCE.md`.
 
-- **Stadt:** Neon Bay mit den Distrikten Neon Heights, Palmenhain, Eisenkai und Lagunenbucht.
-- **Startauto:** Kestrel 240 (fiktiv, keine echten Marken). NPC-Vans werden beim Kavern als eigener
-  Van (`neonVan`, `kenney/van.glb`) statt als SUV aufgebaut; die Lackfarbe des NPC-Autos wird übernommen.
-- **Waffen:** Fäuste, Kestrel 9 (Pistole), Vesper MK-2 (SMG), Bellwether 12 (Schrotflinte).
-- **Radiosender:** Neonwelle 98.6, Hafenloft 87.9, Stahl & Strom 104.5.
-- **Missionen:** Küstenjagd (Rennen), Schmutzige Fracht (Flucht), Nachtkurier (Lieferung), Schattenfahrt (Verfolgung), Heisse Ware (Autoklau).
-- **Startwerte:** Geld 500 $, Leben 100, Rüstung 0, Kestrel 9 mit 12 im Magazin + 24 Reserve.
-- **Steuerung (Desktop):** WASD laufen/lenken, Maus Kamera, F ein-/aussteigen, E Interaktion /
-  Mission starten, Q oder 1–4 Waffe wechseln, Linksklick schießen, Rechtsklick zielen,
-  R nachladen (zu Fuß) bzw. Radiosender weiter (im Auto), H Hilfe (zu Fuß) bzw. Hupe (im Auto),
-  M Radio stumm (im Auto), Shift/N Nitro (im Auto) bzw. Sprint (zu Fuß), Leertaste Sprung bzw.
-  Handbremse, C/Strg ducken, ESC/P Pause.
-- **Steuerung (Touch):** Joystick links, Wischen für Kamera, Buttons rechts; im Auto erscheint
-  zusätzlich der Hupe-Button `HUPE` oberhalb der Buttons. Die dauerhafte Radio-Anzeige zeigt
-  Sender oder „Radio aus“.
-- **Speicherstand:** `SaveManager` speichert Spielerposition/-werte, Waffen inkl. Munition,
-  Fahndung (Hitze 0..1 normalisiert, Wiederherstellung über `police.wantedAdapter`),
-  Missionen (offen/erledigt), Fahrzeugzustand, Uhrzeit, Preset und Lautstärke. Fehlende Felder
-  werden mit Startwerten gefüllt. Der LocalStorage-Schlüssel `nebelhafen.save.v1` bleibt aus
-  Kompatibilitätsgründen bestehen.
-- **Kamera:** Weicher 0,4-s-Übergang zwischen Fuß- und Fahrzeugkamera beim Ein-/Aussteigen.
+## 10. Build, Deploy und lokale Entwicklung
 
-## Deployment
-
-- `npm run build` = `tsc --noEmit` + `tsc -p tsconfig.webgta.json --noEmit` + `vite build`.
-- `dist/` enthält `index.html` (FMPlays-Portal) und `web-gta.html` (Web GTA) + Assets.
-- Vercel-Rewrites: `/api/(.*)` → `/api`, `/webgta`/`/webgta/` → `/web-gta.html`, danach SPA-Fallback.
-- Vercel-Headers: `/assets/webgta/(.*)` langfristig cachebar (`max-age=31536000, immutable`), `/images/(.*)` 7 Tage, `/web-gta.html` sowie `/webgta`/`/webgta/` kurz (`max-age=0, must-revalidate`). Kompression macht Vercel automatisch.
-- `server.ts` leitet `/webgta` und `/webgta/` auch lokal (Dev und Prod) auf `web-gta.html` um.
-- SEO: `web-gta.html` hat Titel, Description, Canonical, Open Graph und Twitter Card; `public/robots.txt` und `public/sitemap.xml` verweisen auf `/webgta`.
-- Startseite: prominenter Web-GTA-Banner ganz oben in `GamesHub.tsx` (Button „Jetzt spielen“ → `/webgta`), Vorschaubild `public/images/webgta-card.jpg`.
-- Ladeanzeige: schlankes Vorab-CSS in `web-gta.html`, damit die Ladeanzeige vor dem Spiel-JS sichtbar ist; `src/webgta/main.ts` blendet sie beim Start aus.
+- **Befehle**:
+  - `npm run dev` – Dev-Server (`tsx server.ts`, Port 3000 bzw. `PORT`).
+  - `npm run build` – `tsc --noEmit` + `tsc -p tsconfig.webgta.json --noEmit` + `vite build`.
+  - `npm test` – `node --import tsx --test "src/**/*.test.ts"`.
+  - `npm run typecheck:webgta` – `tsc -p tsconfig.webgta.json --noEmit`.
+- **Lokal**: `server.ts` leitet `/webgta` und `/webgta/` auf `web-gta.html` um (wie auf Vercel).
+- **Vercel**: `vercel.json` mit `framework: vite`, `buildCommand: npm run build`,
+  `outputDirectory: dist`. Rewrites: `/api/(.*)` → `/api`, `/webgta` und `/webgta/` →
+  `/web-gta.html`, danach SPA-Catch-all auf `/index.html` (API, Models, Assets, `src/`, GLB/GLTF
+  ausgenommen). Weiterhin nur **eine** Function (`api/index.ts`).
+- **Cache-Header**: `/assets/webgta/(.*)` → `public, max-age=31536000, immutable`;
+  `/images/(.*)` → 7 Tage; `/web-gta.html`, `/webgta`, `/webgta/` → `max-age=0, must-revalidate`.
+- **SEO/Startseite**: `web-gta.html` mit Titel, Description, Canonical, Open Graph, Twitter Card;
+  `public/robots.txt` und `public/sitemap.xml` verweisen auf `/webgta`; Banner auf der Startseite
+  (`GamesHub.tsx`) und Vorschaubild `public/images/webgta-card.jpg`; schlankes Vorab-CSS für die
+  Ladeanzeige in `web-gta.html`.
 - Keine Function, keine Edge-Route, keine Environment-Variablen für Web GTA.
+
+## 11. Tests und E2E
+
+- **Unit-/Logiktests**: `npm test` (Node-Test-Runner mit `tsx`), aktuell **247 Tests** grün
+  (Stand 18.12.2026). Abgedeckt u. a. EventBus, GameLoop, Input-Bindings/Touch-Puffer,
+  Tag-/Nacht-Zyklus, Wetter, Presets, Welt/Ampeln/Props/Atlas, Fahrphysik, Fahrzeugeingabe,
+  Spieler/Kamera/Zielhilfe, Verkehrsvisuals, Polizei/Fahndung, Missionen (alle 5), Save,
+  Audio/Radio, Läden, Extras (Taxi/Pakete), Erfolge.
+- **Strict-Typecheck**: `npx tsc -p tsconfig.webgta.json --noEmit` (nur `src/webgta`, strict,
+  `noUnusedLocals`, `noUnusedParameters`, `noImplicitReturns`).
+- **E2E**: `e2e/webgta-e2e.mjs` (Playwright, Desktop + Touch 844×390/390×844 + Missionen) und
+  `e2e/webgta-fixes.mjs`; Anleitung in `e2e/README.md`. Screenshots unter `e2e/screenshots/`,
+  Ergebnisse unter `e2e/results/last-run.json`. Der Test nutzt `window.__webgta` nur lesend bzw.
+  für reproduzierbare Ausgangslagen (Teleport). Im Headless-Software-Renderer der VM läuft das Spiel
+  mit ca. 2 fps; echte Geräte-FPS sind damit nicht messbar.
+
+## 12. Bekannte offene Punkte
+
+- Echte Handy-/Desktop-FPS wurden nicht gemessen (nur Software-GL); Ziele High/Medium 60 FPS,
+  Low 30 FPS sind auf echter Hardware noch zu bestätigen.
+- Draw-Call-Ziele in der Innenstadt (High ~320 / Low ~110) sind noch nicht erreicht; Hauptposten
+  sind Nicht-Welt-Objekte (Showcase-Fahrzeuge, Verkehr, VFX) und Fassadenmaterialien je Chunk.
+- Antialiasing wird beim Renderer-Start festgelegt; ein Wechsel Low → High zur Laufzeit schaltet
+  MSAA nicht nachträglich ein. Texturgröße wird beim Preset-Wechsel nicht neu geladen.
+- Kein Vibrationsfeedback auf Handys; Lenk-Empfindlichkeit nicht einstellbar; Scheibenwischer
+  fehlen; NPC-Bremslichter sind konstant; Wetter liegt im eigenen Schlüssel `webgta.weather.v1`
+  statt im Spielstand.
+- Der Browser-Testbericht (`docs/WEB_GTA_TESTBERICHT.md`) beschreibt den Stand vor den späteren
+  Runden (Touch-Taps, Touch-Erkennung, Zielhilfe, Erfolge, neue Missionen, analoge Touch-Steuerung,
+  Welt-Bündelung). Einige dort offene Punkte (H3, M2, K1, K2, K3) wurden inzwischen im Code
+  behoben; ein vollständiger neuer Browser-Durchlauf auf dem aktuellen Stand steht aus.
+- Audio ist im Headless-Browser nicht hörbar prüfbar; echte Handys wurden nur emuliert getestet.
+- Zwei parallele Chats ändern aktuell `ui/*`, `e2e/` und Screenshots; `docs/WEB_GTA_TESTBERICHT_2.md`
+  und weitere E2E-Skripte können dort entstehen.

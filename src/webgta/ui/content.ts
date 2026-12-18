@@ -25,10 +25,10 @@ export const TUTORIAL_DESKTOP =
   'Hilfe: H (zu Fuß) · Pause: ESC';
 
 export const TUTORIAL_TOUCH =
-  'Laufen/Lenken: Joystick links · Kamera: über die Szene wischen · ' +
-  'Gas, Bremse, Nitro, Handbremse, Sprung, Schießen, Nachladen, Zielen: Buttons rechts · ' +
-  'Ein-/Aussteigen & Interagieren/Mission: EIN/AUS · Hupe im Auto: Button HUPE rechts · ' +
-  'Waffe wechseln: WAFFE · Pause: Button oben links';
+  'Laufen/Lenken: Joystick links (analog) · Kamera: über die Szene wischen · ' +
+  'Gas, Bremse, Nitro/Sprint, Handbremse, Sprung, Schießen, Nachladen, Zielen: Buttons rechts · ' +
+  'Ein-/Aussteigen & Interagieren/Mission: EIN/AUS · Waffe wechseln: WAFFE · ' +
+  'Im Auto: Buttons HUPE und RADIO rechts · Hilfe: ? oben links · Pause: Button oben links';
 
 export const TUTORIAL_DURATION_SEC = 12;
 
@@ -77,17 +77,31 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
   {
     title: 'Handy (Touch)',
     rows: [
-      ['Joystick links', 'Laufen und Lenken'],
+      ['Joystick links', 'Laufen (360°) / im Auto lenken'],
       ['Szene wischen', 'Kamera drehen'],
-      ['Buttons rechts', 'Gas, Bremse, Handbremse, Nitro, Sprung, Ein/Aus, Waffe, Feuer, Nachladen, Zielen'],
-      ['HUPE (im Auto)', 'Button rechts oben'],
+      ['Buttons rechts', 'Gas, Bremse, Handbremse, Nitro/Sprint, Sprung, EIN/AUS, Waffe, Feuer, Nachladen, Zielen'],
+      ['HUPE / RADIO (im Auto)', 'Buttons rechts oben'],
+      ['Hilfe / Pause', '? bzw. Button oben links'],
+    ],
+  },
+  {
+    title: 'Freies Spiel',
+    rows: [
+      ['Missionen', 'E am gelben Marker (5 Stück)'],
+      ['Läden', 'E am Marker: Werkstatt, Waffenladen, Imbiss'],
+      ['Taxi „Nachtfahrt“', 'E am Taxistand Neon Heights (City Cab 90)'],
+      ['Kiezpakete', '25 Stück – einfach einsammeln'],
+      ['Erfolge / Statistik', 'Pausenmenü (ESC / P)'],
+      ['Zielhilfe', 'Pausenmenü: An / Aus'],
+      ['Radio (im Auto)', 'R = Sender, M = stumm'],
+      ['Speichern', 'automatisch · „Weiter“ im Startmenü'],
     ],
   },
   {
     title: 'System',
     rows: [
       ['Pause', 'ESC / P / Button oben links'],
-      ['Tutorial', 'H (zu Fuß)'],
+      ['Hilfe / Tutorial', 'H (zu Fuß) / ? oben links'],
       ['Mission starten', 'E am gelben Marker'],
     ],
   },
