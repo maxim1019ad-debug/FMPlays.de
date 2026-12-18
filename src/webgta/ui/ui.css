@@ -1635,3 +1635,75 @@
     margin-top: 8px;
   }
 }
+
+/* Startmenü kompakt für mittlere Fensterhöhen (z. B. 1024x640): ohne Scrollen. */
+@media (max-height: 700px) {
+  .wg-menu-panel--start {
+    width: min(760px, 94vw);
+    padding: 12px 16px;
+  }
+
+  .wg-menu-panel--start .wg-menu-logo {
+    font-size: 24px;
+  }
+
+  .wg-menu-panel--start .wg-menu-sub {
+    margin-top: 2px;
+    font-size: 12px;
+    letter-spacing: 0.24em;
+  }
+
+  .wg-menu-panel--start .wg-menu-tagline {
+    margin: 2px 0 8px;
+    font-size: 11px;
+  }
+
+  .wg-menu-panel--start .wg-menu-actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+
+  .wg-menu-panel--start .wg-menu-actions .wg-menu-btn {
+    flex: 1 1 160px;
+    min-height: 40px;
+    padding: 8px 12px;
+    font-size: 13px;
+  }
+
+  .wg-menu-panel--start .wg-menu-save-note {
+    margin: -2px 0 8px;
+    font-size: 10px;
+  }
+
+  .wg-menu-panel--start .wg-menu-settings {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px 10px;
+    padding-top: 8px;
+    align-items: start;
+  }
+
+  .wg-menu-panel--start .wg-menu-field {
+    gap: 3px;
+  }
+
+  .wg-menu-panel--start .wg-menu-row .wg-menu-btn {
+    min-height: 34px;
+    min-width: 34px;
+    padding: 5px 6px;
+    font-size: 11px;
+  }
+
+  .wg-menu-panel--start .wg-aimassist-btn,
+  .wg-menu-panel--start .wg-vibration-btn {
+    min-height: 34px;
+    padding: 5px 6px;
+    font-size: 11px;
+  }
+
+  .wg-menu-panel--start .wg-menu-slider {
+    height: 20px;
+  }
+}

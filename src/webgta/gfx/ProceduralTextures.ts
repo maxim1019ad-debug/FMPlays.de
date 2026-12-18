@@ -933,23 +933,28 @@ function createNeonSignCanvas(text: string, color: string): HTMLCanvasElement {
   ctx.strokeStyle = 'rgba(255,255,255,0.75)';
   ctx.stroke();
 
-  const fontSize = Math.min(96, Math.round((width - 70) / Math.max(4, text.length) * 1.75));
+  // Schriftgröße an der gemessenen Textbreite ausrichten, damit auch lange Namen
+  // (z. B. "NEON BAY") mit Rand vollständig sichtbar bleiben.
+  const maxTextWidth = width - 96;
+  ctx.font = '900 96px "Arial Black", "Helvetica Neue", Arial, sans-serif';
+  const measured = ctx.measureText(text).width || 1;
+  const fontSize = Math.max(26, Math.min(96, Math.floor((96 * maxTextWidth) / measured)));
   ctx.font = `900 ${fontSize}px "Arial Black", "Helvetica Neue", Arial, sans-serif`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  // Mehrfacher Glow: außen farbig, innen weißglühend.
+  // Dezenter Glow: außen farbig, innen hell – die Buchstaben bleiben klar lesbar.
   ctx.shadowColor = color;
-  ctx.shadowBlur = 34;
-  ctx.fillStyle = color;
-  ctx.fillText(text, width / 2, height / 2 + 3);
   ctx.shadowBlur = 16;
-  ctx.fillText(text, width / 2, height / 2 + 3);
+  ctx.fillStyle = color;
+  ctx.fillText(text, width / 2, height / 2 + 3, maxTextWidth);
+  ctx.shadowBlur = 8;
+  ctx.fillText(text, width / 2, height / 2 + 3, maxTextWidth);
   ctx.shadowBlur = 0;
   const core = ctx.createLinearGradient(0, height / 2 - fontSize / 2, 0, height / 2 + fontSize / 2);
   core.addColorStop(0, '#ffffff');
   core.addColorStop(1, '#ffe6f6');
   ctx.fillStyle = core;
-  ctx.fillText(text, width / 2, height / 2 + 3);
+  ctx.fillText(text, width / 2, height / 2 + 3, maxTextWidth);
   return canvas;
 }
 

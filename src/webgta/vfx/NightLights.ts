@@ -159,7 +159,7 @@ export class NightLights {
     const s = Math.min(Math.max(strength, 0), 1);
     if (s <= 0.01) return;
     // Immer etwas sichtbar, nachts/bei Regen deutlich stärker.
-    const brightness = (0.22 + this.nightFactor * 0.95) * s;
+    const brightness = (0.12 + this.nightFactor * 0.5) * s;
     const length = 10.5 + this.nightFactor * 2.5;
     const width = 3.4;
     const sinH = Math.sin(heading);
@@ -172,7 +172,7 @@ export class NightLights {
     const i = this.beamCount;
     this.beamMesh.setMatrixAt(i, this.dummy.matrix);
     // Warmweiß, in der Dämmerung etwas kühler.
-    this.color.setRGB(brightness * 1.0, brightness * 0.94, brightness * 0.8);
+    this.color.setRGB(brightness * 1.0, brightness * 0.88, brightness * 0.68);
     this.beamMesh.setColorAt(i, this.color);
     this.beamCount += 1;
   }
@@ -188,11 +188,11 @@ export class NightLights {
     const blink = Math.sin(this.elapsed * 7.5 + phaseOffset);
     const red = blink > 0 ? 1 : 0.12;
     const blue = blink <= 0 ? 1 : 0.12;
-    const brightness = (0.35 + this.nightFactor * 1.45) * 1.9;
+    const brightness = (0.22 + this.nightFactor * 0.7) * 1.15;
     // Leicht hinter/über dem Dachzentrum auf dem Boden, in zwei Hälften versetzt.
     this.dummy.position.set(x - cosH * 0.25, 0.05, z + sinH * 0.25);
     this.dummy.rotation.set(0, heading, 0);
-    this.dummy.scale.set(6.2, 1, 7.4);
+    this.dummy.scale.set(5.2, 1, 6.2);
     this.dummy.updateMatrix();
     const i = this.glowCount;
     this.glowMesh.setMatrixAt(i, this.dummy.matrix);

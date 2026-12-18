@@ -73,9 +73,9 @@ export class RainSystem {
     this.geometry.setAttribute('position', this.posAttr);
     this.geometry.setDrawRange(0, 0);
     this.material = new THREE.LineBasicMaterial({
-      color: new THREE.Color(0.62, 0.72, 0.9),
+      color: new THREE.Color(0.5, 0.6, 0.8),
       transparent: true,
-      opacity: 0.32,
+      opacity: 0.2,
       depthWrite: false,
       toneMapped: true,
       fog: true,
@@ -191,7 +191,7 @@ export class RainSystem {
     }
 
     this.object.position.set(camera.position.x, camera.position.y, camera.position.z);
-    this.material.opacity = 0.2 + 0.2 * this.intensity;
+    this.material.opacity = 0.09 + 0.11 * this.intensity;
 
     const half = RAIN_AREA / 2;
     for (let i = 0; i < visible; i += 1) {
@@ -252,7 +252,7 @@ export class RainSystem {
       this.rippleMatrix.setPosition(this.rippleX[i]!, y, z);
       this.rippleMesh.setMatrixAt(i, this.rippleMatrix);
       const fade = Math.sin(Math.min(1, t) * Math.PI) * (1 - t * 0.4);
-      const bright = fade * this.intensity * 1.5;
+      const bright = fade * this.intensity * 0.65;
       this.rippleMesh.setColorAt(i, this.rippleColor.setRGB(bright * 0.75, bright * 0.85, bright * 1.05));
     }
     this.rippleMesh.instanceMatrix.needsUpdate = true;

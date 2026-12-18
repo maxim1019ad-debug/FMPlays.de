@@ -198,14 +198,17 @@ test('Chunk-Streamer: lädt im Radius, entlädt außerhalb und ruft dispose()', 
     dispose: (chunk) => disposed.push(chunk.key),
   });
   streamer.update(0, 0, 1, 9, 999);
-  assert.equal(streamer.loadedCount, 5); // Kreuz aus Mitte + 4 Nachbarn (Ecken sind weiter als 1.35 Chunks)
-  assert.equal(streamer.has(5, 5), true);
+  // Volles 3×3-Quadrat inklusive der vier diagonalen Chunks (wichtig für Low).
+  assert.equal(streamer.loadedCount, 9);
+  for (const dx of [-1, 0, 1]) {
+    for (const dz of [-1, 0, 1]) assert.equal(streamer.has(5 + dx, 5 + dz), true, `Chunk ${5 + dx},${5 + dz} fehlt`);
+  }
   // Fokus weit nach Osten schieben → alte Chunks werden entladen
   streamer.update(700, -700, 1, 9, 999);
-  assert.equal(streamer.loadedCount, 3); // Ecke oben rechts
+  assert.equal(streamer.loadedCount, 4); // 2×2-Ecke oben rechts (reduziert durch Weltrand)
   assert.equal(streamer.has(9, 0), true);
   assert.equal(streamer.has(5, 5), false);
-  assert.equal(disposed.length, 5);
+  assert.equal(disposed.length, 9);
   // Budget: nur ein Chunk pro Aufruf
   built.length = 0;
   streamer.update(0, 0, 1, 9, 1);

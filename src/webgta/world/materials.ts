@@ -350,7 +350,7 @@ export function createWorldMaterials(
       color: 0xffffff,
       vertexColors: true,
       transparent: true,
-      opacity: 0.3,
+      opacity: 0.16,
       blending: THREE.AdditiveBlending,
       depthWrite: false,
       toneMapped: true,
@@ -685,9 +685,9 @@ export function createWorldMaterials(
       // Nachts wird das Schaufenster warm, am Tag bleibt nur ein leises Restlicht.
       shopWindow.color.setRGB(0.9 - value * 0.45, 0.82 - value * 0.42, 0.72 - value * 0.38);
       // Neonflächen und Leuchtschilder werden nachts kräftiger (HDR > 1 für Bloom).
-      signAtlas.color.setScalar(0.72 + value * 0.68);
-      // Straßenlaternen: Lichtkegel am Boden nur nachts/Dämmerung sichtbar.
-      lampGlow.opacity = Math.max(0, value - 0.12) * 0.9;
+      signAtlas.color.setScalar(0.68 + value * 0.36);
+      // Straßenlaternen: dezente, warme Lichtkegel am Boden (nicht ausgebrannt).
+      lampGlow.opacity = Math.max(0, value - 0.12) * 0.42;
       lampGlow.visible = lampGlow.opacity > 0.01;
     },
     setWeather(wetness: number, cloudiness: number, rain: number): void {
@@ -704,7 +704,7 @@ export function createWorldMaterials(
       water.envMapIntensity = 1.75 + pour * 0.4 - cloud * 0.3;
       water.normalScale.setScalar(0.72 + cloud * 0.1 + pour * 0.14);
       water.color.setRGB(0.055 * (1 - cloud * 0.28), 0.357 * (1 - cloud * 0.22), 0.459 * (1 - cloud * 0.18));
-      foam.opacity = 0.42 + cloud * 0.12 + pour * 0.22;
+      foam.opacity = 0.32 + cloud * 0.08 + pour * 0.12;
     },
     updateWater(timeSeconds: number, wind = 0.2): void {
       const speed = 0.6 + Math.max(0, Math.min(1, wind)) * 1.6;

@@ -63,7 +63,7 @@ function worldPoint(l: Local, lx: number, ly: number, lz: number): [number, numb
 }
 
 /** Quader mit 4 Fassadenflächen; UVs in Metern, um uOff/vOff versetzt (kein sichtbares Kachelraster). */
-function wallBox(
+export function wallBox(
   b: GeoBuilder,
   cx: number,
   cy: number,
@@ -82,7 +82,8 @@ function wallBox(
   const hy = h / 2;
   const hz = d / 2;
   const l = localAt(cx, cz, yaw);
-  const p = (lx: number, ly: number, lz: number): [number, number, number] => worldPoint(l, lx, ly, lz);
+  // cy ist die absolute Mittelhöhe in der Welt; worldPoint setzt nur lokale Höhen um.
+  const p = (lx: number, ly: number, lz: number): [number, number, number] => worldPoint(l, lx, cy + ly, lz);
   const uvFor = (ly: number, u: number): [number, number] => [
     u / tileW + uOff,
     (cy + ly) / tileH + vOff,

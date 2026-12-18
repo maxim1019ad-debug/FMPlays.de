@@ -255,7 +255,7 @@ export function applyWeatherToDayState(state: DayCycleState, weather: WeatherSta
     skyZenith,
     skyHorizon,
     fogColor,
-    fogDensity: state.fogDensity * (1 + 0.9 * cloud + 0.6 * rain),
+    fogDensity: state.fogDensity * (1 + 0.55 * cloud + 0.35 * rain),
     cloudTop,
     cloudBottom,
     cloudCoverage: clamp(state.cloudCoverage + cloud * 0.5 - (1 - cloud) * 0.04, 0.12, 1),

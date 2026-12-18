@@ -88,7 +88,8 @@ export class ChunkStreamer<T> {
     const half = ((maxIndex + 1) * chunkSize) / 2;
     const focusCx = Math.max(0, Math.min(maxIndex, Math.floor((focusX + half) / chunkSize)));
     const focusCz = Math.max(0, Math.min(maxIndex, Math.floor((focusZ + half) / chunkSize)));
-    const limit = radius + 0.35;
+    // Radius 1 lädt das komplette 3×3-Quadrat inklusive der vier diagonalen Chunks (√2 ≈ 1.414).
+    const limit = radius === 1 ? Math.SQRT2 + 0.05 : radius + 0.35;
 
     // 1) Entladen, was außerhalb des Radius liegt.
     let unloaded = 0;

@@ -606,10 +606,10 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
       // Lichtinsel auf der Strandpromenade (additiv, 0 Draw Calls extra; auch auf Low).
       if (plan.bz === 18 && !farLod) {
         const mid = (x0 + x1) / 2;
-        lampGlowBuilder.addDisc(mid, 651, 13, 7.5, 0.2, 0xffc98a, 20, 26, 0, 0.04);
+        lampGlowBuilder.addDisc(mid, 651, 7.5, 4.2, 0.2, 0xffb066, 20, 15, 0, 0.04);
         if (detailed) {
-          lampGlowBuilder.addDisc(mid - 44, 651, 9, 5.5, 0.2, 0x8fd4ff, 18, 18, 0, 0.04);
-          lampGlowBuilder.addDisc(mid + 44, 651, 9, 5.5, 0.2, 0xff9ad2, 18, 18, 0, 0.04);
+          lampGlowBuilder.addDisc(mid - 44, 651, 5, 3, 0.2, 0x6fb8e8, 18, 10, 0, 0.04);
+          lampGlowBuilder.addDisc(mid + 44, 651, 5, 3, 0.2, 0xe07ab0, 18, 10, 0, 0.04);
         }
       }
       // Stranddetails: Liegen und Sonnenschirme auf dem Sand (auch auf Low, dann weniger)
@@ -650,10 +650,10 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
       // Lichtinsel am Hafenkai (warm + kühl; auch auf Low, dort nur die Hauptinsel).
       if (plan.bz === 18 && !farLod) {
         const mid = (x0 + x1) / 2;
-        lampGlowBuilder.addDisc(mid, 684, 15, 9, 0.2, 0xffb066, 20, 30, 0, 0.04);
+        lampGlowBuilder.addDisc(mid, 684, 8.5, 4.6, 0.2, 0xffb066, 20, 17, 0, 0.04);
         if (detailed) {
-          lampGlowBuilder.addDisc(mid - 42, 684, 10, 6, 0.2, 0x7fd0ff, 18, 20, 0, 0.04);
-          lampGlowBuilder.addDisc(mid + 42, 684, 10, 6, 0.2, 0xff7a52, 18, 20, 0, 0.04);
+          lampGlowBuilder.addDisc(mid - 42, 684, 5.5, 3.2, 0.2, 0x6fb8e8, 18, 11, 0, 0.04);
+          lampGlowBuilder.addDisc(mid + 42, 684, 5.5, 3.2, 0.2, 0xff7a52, 18, 11, 0, 0.04);
         }
       }
       // Stege
@@ -908,8 +908,8 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
       concreteBuilder.addBox(m.x, planBaseY + 0.9 + m.height + 0.35, m.z, size * 0.6, 0.7, size * 0.6, COL.monument);
       // Lichtinsel um das Denkmal (nur High/Medium)
       if (detailed && !farLod) {
-        lampGlowBuilder.addDisc(m.x, m.z, 11, 11, planBaseY + 0.03, 0xffd09a, 20, 22, 0, 0.04);
-        lampGlowBuilder.addDisc(m.x - 12, m.z, 7, 7, planBaseY + 0.03, 0x8fd4ff, 16, 14, 0, 0.04);
+        lampGlowBuilder.addDisc(m.x, m.z, 6.5, 6.5, planBaseY + 0.03, 0xffb066, 20, 13, 0, 0.04);
+        lampGlowBuilder.addDisc(m.x - 12, m.z, 4, 4, planBaseY + 0.03, 0x6fb8e8, 16, 8, 0, 0.04);
       }
       addCollider(m.x - size / 2 - 0.6, m.x + size / 2 + 0.6, planBaseY, planBaseY + 0.8, m.z - size / 2 - 0.6, m.z + size / 2 + 0.6, 'wall');
       addCollider(m.x - size * 0.2, m.x + size * 0.2, planBaseY, planBaseY + 1 + m.height + 0.7, m.z - size * 0.2, m.z + size * 0.2, 'wall');
@@ -944,7 +944,7 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
       if (!farLod) {
         const headX = lamp.x + Math.cos(lamp.yaw) * 1.1;
         const headZ = lamp.z - Math.sin(lamp.yaw) * 1.1;
-        lampGlowBuilder.addDisc(headX, headZ, 4.6, 4.6, getGroundHeight(headX, headZ) + 0.035, 0xffd2a0, 18, 9.2, 0, 0.06);
+        lampGlowBuilder.addDisc(headX, headZ, 3.0, 3.0, getGroundHeight(headX, headZ) + 0.035, 0xffb066, 18, 6.0, 0, 0.06);
       }
     }
     for (const trash of plan.trash) destructibles.push({ kind: trash.kind, x: trash.x, z: trash.z, yaw: trash.yaw, baseY: getGroundHeight(trash.x, trash.z) });
