@@ -700,19 +700,26 @@ wieder da. Alte Spielstände (`nebelhafen.save.v1`) laden weiter.
 | Spiegelungen auf nassem Asphalt | aus | aus | an | an |
 | Kontaktschatten unter Autos | aus | aus | an | an |
 | Wolken / Himmel | einfach | mittel | voll | voll |
+| HDRI-Licht (Tag / Sonnenuntergang / Nacht / Regen) | aus, nur Umgebungsfarbe | an (1k) | an (1k) | an (1k) |
+| Umgebungsreflexionen (Lack, Glas, Wasser, nasse Straße) | schwach (0,45×) | mittel (0,75×) | voll (1,0×) | stark (1,2×) |
+| God-Rays am Sonnenuntergang | aus | aus | an | an |
 | Sichtweite | 240 m | 380 m | 700 m | 950 m |
 | LOD / Detail der Stadt | leicht, 1 Chunk | mittel, 2 Chunks | voll, 2 Chunks | voll, 3 Chunks |
 | Verkehr / Fußgänger | wenig | mittel | viel | am meisten |
 | Partikel (Rauch, Funken) | 220 | 600 | 1400 | 2400 |
 | Texturgröße / Texturfilter | 512 px / 1× | 1024 px / 4× | 2048 px / 8× | 2048 px / 16× |
+| Neuer Asphalt (Asphalt031) | ja (512 px) | ja (1024 px) | ja (2048 px) | ja (2048 px) |
 | Bildraten-Ziel | 30 FPS | 60 FPS | 60 FPS | 60 FPS |
 
 **Niedrig** ist für mittlere Handys gedacht und soll dort flüssig laufen (Ziel: 30+ FPS).
 Alles Teure ist aus: keine Schatten, kein Bloom, kein SSAO, keine Spiegelungen, kein Regen,
-kleine Texturen und wenig Verkehr. Die Stadt bleibt trotzdem schön anzusehen.
+kleine Texturen und wenig Verkehr. Statt vier HDRI-Dateien (zusammen ca. 5,5 MB) wird nur eine
+leichte Umgebungsfarbe passend zu Tageszeit und Wetter genutzt – das spart Ladezeit und Speicher.
+Die Stadt bleibt trotzdem schön anzusehen.
 
 **Mittel** ist der gute Kompromiss und Standard am Handy: Schatten in kleiner Auflösung,
-halbes Bloom, leichte Farbfilter, Regen mit nassen Straßen, 1024-px-Texturen.
+halbes Bloom, leichte Farbfilter, Regen mit nassen Straßen, 1024-px-Texturen und HDRI-Licht
+(1k) mit sanften Reflexionen auf Autos, Glas und Wasser.
 
 **Hoch** ist der Standard am PC und bringt den vollen Neon-Bay-Look: ACES-Tonemapping,
 Bloom auf Neon und Laternen, Farbfilter (warme Straßenlaternen, Magenta/Cyan-Neon),
@@ -721,7 +728,11 @@ SSAO, hochwertiger Himmel mit Wolken und Sonnenuntergang, dichterer Nebel in der
 Spiegelungen auf nassem Asphalt bei Regen, glänzende nasse Straßen, mehr Fensterlichter und
 Leuchtreklamen an der Skyline, Lichtkegel der Straßenlaternen und Autoscheinwerfer sowie
 Abgase, Reifenrauch und Funken bei Unfällen. Die Skyline bekommt nachts stärker leuchtende
-Fenster und Neonzeichen.
+Fenster und Neonzeichen. Neu in v2.5: echtes HDRI-Licht passend zu Tageszeit und Wetter
+(Tag, Sonnenuntergang, Nacht mit Stadtlicht, Regen/Bewölkt) mit kräftigeren Spiegelungen auf
+Autolack, Scheiben, Schaufenstern, nassem Glas und Wasser, feinere Wellen und ein zweiter
+Schaum-Saum an der Wasserlinie, leichte Sonnenstrahlen (God-Rays) beim Sonnenuntergang sowie
+rauerer Asphalt (ambientCG Asphalt031).
 
 **Ultra** ist nur für starke PCs: Schatten in 4096 px, SSAO in voller Stärke, kräftigeres
 Bloom, mehr Verkehr und Fußgänger, weitere Sicht (950 m, 3 Chunks), dichterer Nebel und
@@ -744,6 +755,13 @@ Vergleichsbilder (jeweils Hochformat 390×844 und Querformat 844×390, alle vier
 | Mittel | `docs/webgta-grafik-mittel-390x844.png` | `docs/webgta-grafik-mittel-844x390.png` |
 | Hoch | `docs/webgta-grafik-hoch-390x844.png` | `docs/webgta-grafik-hoch-844x390.png` |
 | Ultra | `docs/webgta-grafik-ultra-390x844.png` | `docs/webgta-grafik-ultra-844x390.png` |
+
+Vergleich vorher/nachher (Grafik-Runde 2, v2.5): `docs/webgta-vorher-hoch-390x844.png`,
+`docs/webgta-vorher-hoch-844x390.png`, `docs/webgta-vorher-niedrig-390x844.png`,
+`docs/webgta-vorher-niedrig-844x390.png` und dazu `docs/webgta-nachher-hoch-*.png`,
+`docs/webgta-nachher-niedrig-*.png`. Die vier HDRI-Lichtstimmungen als Screenshots:
+`docs/webgta-hdri-tag-*.png`, `docs/webgta-hdri-sonnenuntergang-*.png`,
+`docs/webgta-hdri-regen-*.png`.
 
 ## Tipps
 

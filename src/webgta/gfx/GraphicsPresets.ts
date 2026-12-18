@@ -43,8 +43,14 @@ export interface GraphicsPreset {
   minResolutionScale: number;
   /** Wolken-/Himmel-Detailstufe (1 = volle 4 FBM-Oktaven). */
   skyDetail: number;
-  /** Echte HDRI-Umgebung laden (Low: prozeduraler Sky-Fallback). */
+  /** Echte HDRI-Umgebung laden (Low: einfache Environment-Farbe statt HDRI). */
   hdri: boolean;
+  /** Multiplikator auf die Umgebungsreflexion (scene.environmentIntensity, HDRI). */
+  envIntensity: number;
+  /** Multiplikator auf envMapIntensity der Welt-/Fahrzeugmaterialien (Lack, Glas, nass). */
+  materialReflection: number;
+  /** Leichte God-Rays / Sonnenstrahlen am tief stehenden Sonnenuntergang (nur Hoch/Ultra). */
+  godRays: boolean;
   trafficDensity: number;
   pedestrianDensity: number;
   particleBudget: number;
@@ -90,6 +96,9 @@ export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPresetName, GraphicsPrese
     minResolutionScale: 0.6,
     skyDetail: 0.35,
     hdri: false,
+    envIntensity: 1,
+    materialReflection: 0.45,
+    godRays: false,
     trafficDensity: 0.35,
     pedestrianDensity: 0.3,
     particleBudget: 220,
@@ -99,7 +108,7 @@ export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPresetName, GraphicsPrese
     atmosphere: false,
     reflections: false,
     contactShadows: false,
-    summary: 'Alles Teure aus: keine Schatten, kein Bloom, kein SSAO, 512-px-Texturen, wenig Verkehr, 30 FPS – für mittlere Handys.',
+    summary: 'Alles Teure aus: keine Schatten, kein Bloom, kein SSAO, keine HDRI (nur Umgebungsfarbe), 512-px-Texturen, wenig Verkehr, 30 FPS – für mittlere Handys.',
   },
   medium: {
     name: 'medium',
@@ -129,6 +138,9 @@ export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPresetName, GraphicsPrese
     minResolutionScale: 0.65,
     skyDetail: 0.7,
     hdri: true,
+    envIntensity: 0.9,
+    materialReflection: 0.75,
+    godRays: false,
     trafficDensity: 0.65,
     pedestrianDensity: 0.6,
     particleBudget: 600,
@@ -138,7 +150,7 @@ export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPresetName, GraphicsPrese
     atmosphere: true,
     reflections: false,
     contactShadows: false,
-    summary: 'Guter Kompromiss: Schatten 1024 px, halbes Bloom, leichte Farbfilter, 1024-px-Texturen, mittlere Details – Standard am Handy.',
+    summary: 'Guter Kompromiss: Schatten 1024 px, halbes Bloom, leichte Farbfilter, HDRI (1k) mit sanften Reflexionen, 1024-px-Texturen, mittlere Details – Standard am Handy.',
   },
   high: {
     name: 'high',
@@ -168,6 +180,9 @@ export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPresetName, GraphicsPrese
     minResolutionScale: 0.75,
     skyDetail: 1,
     hdri: true,
+    envIntensity: 1.05,
+    materialReflection: 1,
+    godRays: true,
     trafficDensity: 1,
     pedestrianDensity: 1,
     particleBudget: 1400,
@@ -207,6 +222,9 @@ export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPresetName, GraphicsPrese
     minResolutionScale: 0.85,
     skyDetail: 1,
     hdri: true,
+    envIntensity: 1.15,
+    materialReflection: 1.2,
+    godRays: true,
     trafficDensity: 1.25,
     pedestrianDensity: 1.25,
     particleBudget: 2400,

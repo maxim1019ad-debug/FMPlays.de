@@ -83,6 +83,16 @@ test('Presets: vier Stufen Niedrig/Mittel/Hoch/Ultra mit klaren Schaltern', () =
   assert.ok(ultra.pixelRatioCap >= high.pixelRatioCap && high.pixelRatioCap > medium.pixelRatioCap);
   assert.ok(ultra.skyDetail >= high.skyDetail && high.skyDetail > medium.skyDetail);
   assert.ok(ultra.fogDensityScale >= high.fogDensityScale);
+  // Umgebungsreflexion: Niedrig ohne HDRI am schwächsten, Ultra am stärksten; God-Rays nur Hoch/Ultra.
+  assert.ok(low.materialReflection < medium.materialReflection);
+  assert.ok(medium.materialReflection < high.materialReflection);
+  assert.ok(ultra.materialReflection > high.materialReflection);
+  assert.ok(ultra.envIntensity > high.envIntensity);
+  assert.ok(high.envIntensity > medium.envIntensity);
+  assert.equal(low.godRays, false);
+  assert.equal(medium.godRays, false);
+  assert.equal(high.godRays, true);
+  assert.equal(ultra.godRays, true);
   assert.equal(getPreset('medium').name, 'medium');
   assert.equal(getPreset('ultra').name, 'ultra');
   assert.equal(isValidPresetName('ultra'), true);

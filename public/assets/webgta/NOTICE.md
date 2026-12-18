@@ -14,7 +14,8 @@ Es werden keine echten Marken, Logos oder Fahrzeugnamen verwendet. Fahrzeuge und
 | Wohnhäuser | Kenney City Kit (Suburban) 2.0 | Kenney (www.kenney.nl) | CC0 1.0 |
 | Industriegebäude | Kenney City Kit (Industrial) 1.0 | Kenney (www.kenney.nl) | CC0 1.0 |
 | Bäume, Büsche, Felsen | Kenney Nature Kit 2.1 | Kenney (www.kenney.nl) | CC0 1.0 |
-| Himmel (HDRI, 1k) | Poly Haven | Greg Zaal; Andreas Mischok | CC0 1.0 |
+| Himmel (HDRI, 1k, 4 Karten) | Poly Haven | Greg Zaal; Andreas Mischok; Jarod Guest | CC0 1.0 |
+| Boden-Textur Asphalt031 (2K-WebP) | ambientCG | ambientCG / Lennart Demes | CC0 1.0 |
 | Gebäude-Modelle (realistisch, 31 Stück) | Mint – Free 3D Models | Mint (mint.gg) | CC0 1.0 |
 
 ## Dateien
@@ -81,7 +82,10 @@ Es werden keine echten Marken, Logos oder Fahrzeugnamen verwendet. Fahrzeuge und
 | `city/suburban/building-type-i.glb` | https://kenney.nl/assets/city-kit-suburban | Kenney (www.kenney.nl) | CC0 1.0 |
 | `city/suburban/building-type-j.glb` | https://kenney.nl/assets/city-kit-suburban | Kenney (www.kenney.nl) | CC0 1.0 |
 | `hdri/sky_day_1k.hdr` | https://polyhaven.com/a/kloofendal_43d_clear_puresky | Greg Zaal (Poly Haven) | CC0 1.0 |
+| `hdri/sky_sunset_1k.hdr` | https://polyhaven.com/a/venice_sunset | Greg Zaal (Poly Haven) | CC0 1.0 |
 | `hdri/sky_night_1k.hdr` | https://polyhaven.com/a/blaubeuren_night | Andreas Mischok (Poly Haven) | CC0 1.0 |
+| `hdri/sky_overcast_1k.hdr` | https://polyhaven.com/a/kloppenheim_05_puresky | Greg Zaal; Jarod Guest (Poly Haven) | CC0 1.0 |
+| `real/textures/Asphalt031/` (Color, NormalGL, Roughness) | https://ambientcg.com/view?id=Asphalt031 | ambientCG (Lennart Demes) | CC0 1.0 |
 | `nature/grass.glb` | https://kenney.nl/assets/nature-kit | Kenney (www.kenney.nl) | CC0 1.0 |
 | `nature/plant_bush.glb` | https://kenney.nl/assets/nature-kit | Kenney (www.kenney.nl) | CC0 1.0 |
 | `nature/rock_largeA.glb` | https://kenney.nl/assets/nature-kit | Kenney (www.kenney.nl) | CC0 1.0 |
@@ -158,7 +162,8 @@ Modell gefunden; diese beiden Gebäudetypen bleiben prozedural (siehe `src/webgt
 - Grab3D: Die Modelle wurden einzeln als GLB geladen (Runde 1: 5 Fahrzeuge; Runde 3: `muscle-car`, `1990s-minivan`, `delivery-truck`, `palm_tree` aus der Light-Variante). Die Modellseiten bestätigen CC0 1.0. Die Modelle sind prozedural erstellt, ohne generative KI für Geometrie oder Texturen.
 - Die früheren Low-Poly-Fahrzeuge von Kenney (`vehicles/kenney/race.glb`, `van.glb`) wurden durch die Grab3D-Modelle ersetzt und entfernt.
 - Poly Haven und ambientCG stehen komplett unter CC0 1.0.
-- HDRI-Dateien wurden von Poly Haven in 1k als `.hdr` geladen und nur umbenannt (`sky_day_1k.hdr`, `sky_night_1k.hdr`).
+- HDRI-Dateien wurden von Poly Haven in 1k als `.hdr` geladen und nur umbenannt (`sky_day_1k.hdr`, `sky_sunset_1k.hdr`, `sky_night_1k.hdr`, `sky_overcast_1k.hdr`). Gesamtgröße ca. 5,5 MB; auf Stufe Niedrig wird keine HDRI geladen.
+- `real/textures/Asphalt031/` ist neu in Runde 2 (Grafik): die drei 2K-JPG von ambientCG wurden auf 2K-WebP (Qualität 84) umgewandelt und ersetzen als Fahrbahnbelag die frühere Asphalt012 (bleibt als Fallback im Ordner).
 - PBR-Texturen (2K-WebP) und echte Modelle liegen unter `real/` und `real2/` (siehe `real/NOTICE.md`, `real2/NOTICE.md`).
 - Gebäude-Modelle unter `buildings/` stammen von Mint (mint.gg), stehen unter CC0 1.0 und wurden einzeln ohne Login als GLB geladen; die Texturen wurden lokal verkleinert (siehe oben).
 

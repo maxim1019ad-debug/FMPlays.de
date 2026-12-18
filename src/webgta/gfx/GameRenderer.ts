@@ -144,12 +144,13 @@ export class GameRenderer {
     this.sky.setDetail(preset.skyDetail);
     this.scene.add(this.sky.mesh);
 
-    // HDRI-Umgebung (Tag/Nacht) mit sauberem Sky-Fallback, asynchron geladen.
-    // Low überspringt die 1k-HDRIs und backt nur den prozeduralen Himmel.
+    // HDRI-Umgebung (Tag/Sonnenuntergang/Nacht/Regen-Bewölkt) mit sauberem Sky-Fallback,
+    // asynchron geladen. Low überspringt die 1k-HDRIs und nutzt eine einfache Environment-Farbe.
     this.environment = new EnvironmentMap(this.renderer, { hdri: preset.hdri });
+    this.environment.setPreset({ hdri: preset.hdri, envIntensity: preset.envIntensity });
     void this.environment.load().then(() => {
       if (this.disposed) return;
-      this.environment.applyTo(this.scene, this.state.nightFactor);
+      this.applyEnvironment();
       this.invalidateShadows();
     });
 
@@ -219,6 +220,12 @@ export class GameRenderer {
     antialias: boolean;
     renderDistance: number;
     fogDensity: number;
+    /** Aktive HDRI-Karte (null = Niedrig ohne HDRI). */
+    environment: string | null;
+    /** true, wenn echte HDRIs geladen sind. */
+    hdri: boolean;
+    envIntensity: number;
+    materialReflection: number;
   } {
     return {
       preset: this.currentPreset.name,
@@ -235,6 +242,10 @@ export class GameRenderer {
       antialias: this.currentPreset.antialias,
       renderDistance: this.camera.far,
       fogDensity: Math.round(this.fog.density * 100000) / 100000,
+      environment: this.environment.activeKind,
+      hdri: this.environment.usesHdri && this.environment.hasHdri,
+      envIntensity: this.currentPreset.envIntensity,
+      materialReflection: this.currentPreset.materialReflection,
     };
   }
 
@@ -336,6 +347,8 @@ export class GameRenderer {
     this.currentPreset = preset;
     this.resolutionScale = Math.max(this.resolutionScale, preset.minResolutionScale);
     this.sky.setDetail(preset.skyDetail);
+    this.sky.setGodRays(preset.godRays);
+    this.environment.setPreset({ hdri: preset.hdri, envIntensity: preset.envIntensity });
 
     this.renderer.setPixelRatio(this.clippedPixelRatio());
     this.renderer.setSize(this.width, this.height, false);
@@ -405,7 +418,7 @@ export class GameRenderer {
     this.sky.followCamera(this.camera);
     this.sky.update(this.state, elapsedSeconds, this.weather.state.wind);
     this.rain.setWind(this.weather.state.wind);
-    this.environment.applyTo(this.scene, this.state.nightFactor, this.weather.state.gloom);
+    this.applyEnvironment();
 
     const vfxStep = Math.min(Math.max(dt, 0), 0.1);
     const viewportHeightPx = Math.max(1, Math.round(this.height * this.renderer.getPixelRatio()));
@@ -525,6 +538,14 @@ export class GameRenderer {
     shadow.bias = -0.00035;
     shadow.normalBias = Math.max(0.02, 0.09 / Math.max(1, preset.shadowMapSize / 1024));
     shadow.radius = preset.shadowMapSize >= 4096 ? 3.2 : preset.shadowMapSize >= 2048 ? 2.6 : 2.2;
+  }
+
+  /** Umgebungskarte nach Tageszeit und Wetter anwenden (Tag/Sonnenuntergang/Nacht/Regen). */
+  private applyEnvironment(): void {
+    this.environment.applyTo(this.scene, this.state.nightFactor, this.weather.state.gloom, {
+      sunAltitude: this.state.sunAltitude,
+      rain: this.weather.state.rain,
+    });
   }
 
   private applyDayState(state: DayCycleState): void {

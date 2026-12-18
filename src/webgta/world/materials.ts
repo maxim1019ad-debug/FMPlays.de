@@ -76,6 +76,8 @@ export interface WorldMaterials {
   lampGlow: THREE.MeshBasicMaterial;
   /** Gischt-/Schaumstreifen an der Wasserlinie (scrollende Textur). */
   foam: THREE.MeshBasicMaterial;
+  /** Breiterer, weicherer Schaum-Saum vor der Wasserlinie (zweite Welle). */
+  foamWide: THREE.MeshBasicMaterial;
   /** Graffiti und Plakate gemeinsam in EINEM Texturatlas (ein Aufruf je Chunk). */
   decalAtlas: THREE.MeshStandardMaterial;
   decalCell(type: 'graffiti' | 'poster' | 'sign' | 'billboard', variant: number | string): AtlasUV | null;
@@ -89,6 +91,8 @@ export interface WorldMaterials {
   setWeather(wetness: number, cloudiness: number, rain: number): void;
   /** Setzt die Textur-Anisotropie der Material-Texturen (Grafikstufe). */
   setAnisotropy(value: number): void;
+  /** Skaliert alle Umgebungsreflexionen (envMapIntensity) je Grafikstufe (0.45 … 1.2). */
+  setReflectionScale(scale: number): void;
   updateWater(timeSeconds: number, wind?: number): void;
   dispose(): void;
 }
@@ -180,9 +184,9 @@ function createGlowTexture(): THREE.CanvasTexture {
 }
 
 /** Kachelbare Schaum-/Gischt-Textur (helle Streifen, oben/unten ausblendend). */
-function createFoamTexture(): THREE.CanvasTexture {
-  const width = 256;
-  const height = 64;
+function createFoamTexture(seed = 73, softness = 0): THREE.CanvasTexture {
+  const width = 512;
+  const height = 128;
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
@@ -193,10 +197,14 @@ function createFoamTexture(): THREE.CanvasTexture {
       for (let x = 0; x < width; x += 1) {
         const u = x / width;
         const v = y / height;
-        const bands = Math.abs(Math.sin(v * Math.PI * 2.6 + Math.sin(u * Math.PI * 6) * 0.45));
-        const noise = fbm2D(u * 12, v * 4, 3, 73, 2, 0.55, 12);
-        const edge = Math.pow(Math.sin(v * Math.PI), 0.65);
-        const a = Math.max(0, Math.min(1, (bands * 0.75 + noise * 0.55 - 0.32) * edge * 0.95));
+        const bands = Math.abs(
+          Math.sin(v * Math.PI * (softness > 0 ? 1.8 : 2.6) + Math.sin(u * Math.PI * 6) * 0.45),
+        );
+        const noise = fbm2D(u * 16, v * 6, 4, seed, 2, 0.55, 14);
+        const fine = fbm2D(u * 46, v * 18, 2, seed + 7, 2, 0.5, 10);
+        const edge = Math.pow(Math.sin(v * Math.PI), softness > 0 ? 1.25 : 0.65);
+        const foam = bands * 0.68 + noise * 0.5 + fine * 0.22 - 0.34;
+        const a = Math.max(0, Math.min(1, foam * edge * (softness > 0 ? 0.8 : 0.98)));
         const i = (y * width + x) * 4;
         image.data[i] = 235;
         image.data[i + 1] = 244;
@@ -216,7 +224,7 @@ function createFoamTexture(): THREE.CanvasTexture {
 }
 
 function createWaterNormalTexture(): THREE.CanvasTexture {
-  const size = 256;
+  const size = 512;
   const canvas = document.createElement('canvas');
   canvas.width = size;
   canvas.height = size;
@@ -229,11 +237,13 @@ function createWaterNormalTexture(): THREE.CanvasTexture {
       const v = y / size;
       // Zwei gekreuzte Wellenzüge + FBM-Rauschen, kachelbar über ganze Perioden.
       const wave =
-        Math.sin((u * 4 + v * 2) * Math.PI * 2) * 0.45 +
-        Math.sin((u * 3 - v * 5) * Math.PI * 2 + 1.3) * 0.32 +
-        Math.sin((u * 7 + v * 3) * Math.PI * 2 + 0.4) * 0.16;
+        Math.sin((u * 4 + v * 2) * Math.PI * 2) * 0.42 +
+        Math.sin((u * 3 - v * 5) * Math.PI * 2 + 1.3) * 0.3 +
+        Math.sin((u * 7 + v * 3) * Math.PI * 2 + 0.4) * 0.15 +
+        Math.sin((u * 2 - v * 9) * Math.PI * 2 + 2.1) * 0.1;
       const ripple = fbm2D(u * 8, v * 8, 3, 41, 2, 0.55, 8);
-      const h = Math.max(0, Math.min(1, 0.5 + wave * 0.18 + (ripple - 0.5) * 0.35));
+      const chop = fbm2D(u * 24, v * 24, 2, 17, 2, 0.5, 12);
+      const h = Math.max(0, Math.min(1, 0.5 + wave * 0.17 + (ripple - 0.5) * 0.32 + (chop - 0.5) * 0.14));
       const i = (y * size + x) * 4;
       const b = Math.round(h * 255);
       image.data[i] = b;
@@ -243,7 +253,7 @@ function createWaterNormalTexture(): THREE.CanvasTexture {
     }
   }
   ctx.putImageData(image, 0, 0);
-  const normalCanvas = heightCanvasToNormalCanvas(canvas, 3.2);
+  const normalCanvas = heightCanvasToNormalCanvas(canvas, 4.0);
   const texture = new THREE.CanvasTexture(normalCanvas);
   texture.colorSpace = THREE.NoColorSpace;
   texture.wrapS = THREE.RepeatWrapping;
@@ -266,7 +276,8 @@ export function createWorldMaterials(
   };
   const getReal = (name: Parameters<RealTextureStore['get']>[0]): RealTextureSet | undefined => real?.get(name);
 
-  const asphaltSet: PbrLike = getReal('Asphalt012') ?? textures.asphalt(1);
+  // Rauere, feinkörnigere Asphalt-PBR (ambientCG Asphalt031, CC0) als Fahrbahnbelag.
+  const asphaltSet: PbrLike = getReal('Asphalt031') ?? getReal('Asphalt012') ?? textures.asphalt(1);
   const sidewalkSet: PbrLike = getReal('PavingStones128') ?? textures.sidewalk(1);
   const grassSet: PbrLike = getReal('Grass004') ?? textures.grass(1);
   const concreteSet: PbrLike = getReal('Concrete034') ?? textures.sidewalk(2);
@@ -329,7 +340,7 @@ export function createWorldMaterials(
   );
 
   // Schaum/Gischt an der Wasserlinie: gekachelte Prozedur-Textur, scrollt mit der Zeit.
-  const foamTexture = createFoamTexture();
+  const foamTexture = createFoamTexture(73, 0);
   ownedTextures.push(foamTexture);
   const foam = track(
     new THREE.MeshBasicMaterial({
@@ -337,6 +348,20 @@ export function createWorldMaterials(
       color: 0xe8f1f2,
       transparent: true,
       opacity: 0.55,
+      depthWrite: false,
+      toneMapped: true,
+      side: THREE.DoubleSide,
+    }),
+  );
+  // Zweiter, breiterer Schaum-Saum weiter draußen auf dem Wasser (weicher, langsamer).
+  const foamWideTexture = createFoamTexture(131, 1);
+  ownedTextures.push(foamWideTexture);
+  const foamWide = track(
+    new THREE.MeshBasicMaterial({
+      map: foamWideTexture,
+      color: 0xdcecef,
+      transparent: true,
+      opacity: 0.34,
       depthWrite: false,
       toneMapped: true,
       side: THREE.DoubleSide,
@@ -641,7 +666,33 @@ export function createWorldMaterials(
     }),
   );
 
-  const hasRealTextures = Boolean(getReal('Asphalt012') && getReal('Facade021A'));
+  const hasRealTextures = Boolean((getReal('Asphalt031') || getReal('Asphalt012')) && getReal('Facade021A'));
+
+  // ---------------------------------------------------------------- Umgebungsreflexion je Grafikstufe
+  // Basislage aller envMapIntensity-Werte merken; Wasser, Pfütze und Schaum werden in
+  // setWeather/applyReflectionScale separat skaliert.
+  const envBases = new Map<THREE.Material, number>();
+  for (const material of owned) {
+    if (material === (water as THREE.Material) || material === (puddle as THREE.Material) || material === (foam as THREE.Material) || material === (foamWide as THREE.Material)) {
+      continue;
+    }
+    const std = material as THREE.MeshStandardMaterial;
+    if (typeof std.envMapIntensity === 'number') envBases.set(material, std.envMapIntensity);
+  }
+  let reflectionScale = 1;
+  let lastWet = 0;
+  let lastCloud = 0;
+  let lastPour = 0;
+  const applyReflectionScale = (): void => {
+    for (const [material, base] of envBases) {
+      (material as THREE.MeshStandardMaterial).envMapIntensity = base * reflectionScale;
+    }
+    // Nasse Schaufenster und Autoglas spiegeln stärker; Pfützen und Wasser folgen der Stufe.
+    shopWindow.envMapIntensity = 1.1 * reflectionScale * (1 + lastWet * 0.7);
+    shopWindow.roughness = 0.32 - lastWet * 0.14;
+    puddle.envMapIntensity = (0.5 + lastWet * 2.05) * reflectionScale;
+    water.envMapIntensity = (1.75 + lastPour * 0.4 - lastCloud * 0.3) * reflectionScale;
+  };
 
   return {
     base,
@@ -667,6 +718,7 @@ export function createWorldMaterials(
     puddle,
     lampGlow,
     foam,
+    foamWide,
     decalAtlas,
     decalCell: (type, variant) => {
       if (type === 'sign') return streetSignCells[String(variant)] ?? null;
@@ -696,17 +748,26 @@ export function createWorldMaterials(
       const wet = Math.max(0, Math.min(1, wetness));
       const cloud = Math.max(0, Math.min(1, cloudiness));
       const pour = Math.max(0, Math.min(1, rain));
+      lastWet = wet;
+      lastCloud = cloud;
+      lastPour = pour;
       // Pfützen: klar nur dezente Reste, im Regen spiegelnd und sichtbar.
       puddle.opacity = 0.07 + wet * 0.8;
       puddle.roughness = 0.14 - wet * 0.115;
       puddle.clearcoatRoughness = 0.1 - wet * 0.08;
-      puddle.envMapIntensity = 0.5 + wet * 2.05;
       // Wasser: bei Regen glatter/reflektierender, bei Bewölkung dunkler und unruhiger.
       water.roughness = 0.07 - pour * 0.03;
-      water.envMapIntensity = 1.75 + pour * 0.4 - cloud * 0.3;
       water.normalScale.setScalar(0.72 + cloud * 0.1 + pour * 0.14);
       water.color.setRGB(0.055 * (1 - cloud * 0.28), 0.357 * (1 - cloud * 0.22), 0.459 * (1 - cloud * 0.18));
       foam.opacity = 0.32 + cloud * 0.08 + pour * 0.12;
+      foamWide.opacity = 0.2 + cloud * 0.05 + pour * 0.1;
+      applyReflectionScale();
+    },
+    setReflectionScale(scale: number): void {
+      const next = Math.max(0.2, Math.min(2, Number.isFinite(scale) ? scale : 1));
+      if (Math.abs(next - reflectionScale) < 0.001) return;
+      reflectionScale = next;
+      applyReflectionScale();
     },
     setAnisotropy(value: number): void {
       const aniso = Math.max(1, Math.round(Number.isFinite(value) ? value : 1));
@@ -719,7 +780,12 @@ export function createWorldMaterials(
     updateWater(timeSeconds: number, wind = 0.2): void {
       const speed = 0.6 + Math.max(0, Math.min(1, wind)) * 1.6;
       waterNormal.offset.set(timeSeconds * 0.011 * speed, timeSeconds * 0.018 * speed);
+      // Leichtes Anschwellen der Wellen (kein neuer Draw Call, nur Uniform-Wert).
+      const swell = 1 + 0.09 * Math.sin(timeSeconds * 0.85) + Math.max(0, Math.min(1, wind)) * 0.08;
+      const wave = 0.72 + Math.max(0, Math.min(1, wind)) * 0.16 + lastCloud * 0.1 + lastPour * 0.14;
+      water.normalScale.setScalar(wave * swell);
       foamTexture.offset.set(timeSeconds * 0.012 * speed, Math.sin(timeSeconds * 0.22) * 0.012);
+      foamWideTexture.offset.set(-timeSeconds * 0.006 * speed, 0.35 + Math.sin(timeSeconds * 0.16) * 0.02);
     },
     dispose(): void {
       for (const material of owned) material.dispose();

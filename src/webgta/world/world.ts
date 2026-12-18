@@ -112,6 +112,7 @@ export class World {
     this.realTextures = store;
     this.materials = createWorldMaterials(this.options.textures, store);
     this.materials.setWindowGlow(0.3);
+    this.materials.setReflectionScale(preset.materialReflection);
 
     // Assets laden (mit Fortschritt für das Ladeoverlay).
     const loadPromise = this.assets.loadAll(this.options.assetBase ?? MODEL_BASE, 8);
@@ -201,6 +202,17 @@ export class World {
     this.globalGeometries.push(foamGeometry);
     this.globalMeshes.push(foam);
     this.root.add(foam);
+
+    // Breiterer, weicherer Schaum-Saum davor (Wasser-Schaukante, 1 zusätzlicher Draw Call).
+    const foamWideGeometry = new THREE.PlaneGeometry(WORLD_HALF * 4, 26);
+    foamWideGeometry.rotateX(-Math.PI / 2);
+    foamWideGeometry.translate(0, -0.324, WATERLINE_Z + 10.5);
+    const foamWide = new THREE.Mesh(foamWideGeometry, this.materials.foamWide);
+    foamWide.name = 'BayFoamWide';
+    foamWide.renderOrder = 1;
+    this.globalGeometries.push(foamWideGeometry);
+    this.globalMeshes.push(foamWide);
+    this.root.add(foamWide);
   }
 
   private buildBoundaryColliders(): void {
@@ -240,6 +252,7 @@ export class World {
     // Textur-Anisotropie wirkt sofort auf alle geladenen Straßen-/Gebäude-Texturen.
     this.realTextures?.setAnisotropy(cfg.anisotropy);
     this.materials?.setAnisotropy(cfg.anisotropy);
+    this.materials?.setReflectionScale(cfg.materialReflection);
     this.options.textures.setAnisotropy(cfg.anisotropy);
     const detailChanged = !!this.resources && this.resources.preset !== preset;
     if (this.resources) this.resources.preset = preset;

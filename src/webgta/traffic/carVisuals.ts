@@ -114,6 +114,8 @@ export class CarVisuals {
   private readonly wheelWorld = new THREE.Matrix4();
   private readonly tmpColor = new THREE.Color();
   private readonly lastNear = new Uint8Array(MAX_CARS);
+  private readonly envBases = new Map<THREE.Material, number>();
+  private reflectionScale = 1;
   private shadows = false;
   private disposed = false;
 
@@ -122,14 +124,14 @@ export class CarVisuals {
     this.glassMat = new THREE.MeshStandardMaterial({
       color: 0x0e141c,
       metalness: 0.4,
-      roughness: 0.12,
-      envMapIntensity: 1.2,
+      roughness: 0.1,
+      envMapIntensity: 1.6,
       // Leicht durchsichtig, damit die Fahrer-Silhouette hinter der Scheibe sichtbar ist.
       transparent: true,
       opacity: 0.55,
       depthWrite: false,
     });
-    this.wheelMat = new THREE.MeshStandardMaterial({ color: 0x101114, roughness: 0.85, metalness: 0.1 });
+    this.wheelMat = new THREE.MeshStandardMaterial({ color: 0x101114, roughness: 0.85, metalness: 0.1, envMapIntensity: 0.5 });
     this.headMat = new THREE.MeshStandardMaterial({
       color: 0xfff2d0,
       emissive: new THREE.Color(0xfff0c8),
@@ -158,11 +160,14 @@ export class CarVisuals {
     this.paintMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       metalness: 0.45,
-      roughness: 0.35,
-      envMapIntensity: 1.0,
+      roughness: 0.3,
+      envMapIntensity: 1.35,
     });
     this.driverMat = new THREE.MeshStandardMaterial({ color: 0x1c2028, roughness: 0.85, metalness: 0.05 });
-    this.farMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0.3 });
+    this.farMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.32, envMapIntensity: 1.1 });
+    for (const material of [this.glassMat, this.wheelMat, this.paintMat, this.farMat]) {
+      this.envBases.set(material, material.envMapIntensity);
+    }
 
     for (const kind of TRAFFIC_CAR_KINDS) {
       const kv = this.buildKind(kind);
@@ -338,6 +343,16 @@ export class CarVisuals {
         kv.wheelOffsets.length = 0;
         for (const off of model.wheelOffsets) kv.wheelOffsets.push({ x: off.x, y: off.y, z: off.z });
       }
+    }
+  }
+
+  /** Skaliert die Umgebungsreflexion (Lack, Glas, Fern-LOD) je Grafikstufe. */
+  setReflectionScale(scale: number): void {
+    const next = Math.max(0.2, Math.min(2, Number.isFinite(scale) ? scale : 1));
+    if (Math.abs(next - this.reflectionScale) < 0.001) return;
+    this.reflectionScale = next;
+    for (const [material, base] of this.envBases) {
+      (material as THREE.MeshStandardMaterial).envMapIntensity = base * next;
     }
   }
 

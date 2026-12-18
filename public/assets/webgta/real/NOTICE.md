@@ -16,6 +16,7 @@ Jeweils Color, NormalGL und Roughness; bei Fassaden zusätzlich eine aus der Far
 | Ordner | Quelle-URL | Autor | Lizenz |
 |---|---|---|---|
 | `textures/Asphalt012/` | https://ambientcg.com/view?id=Asphalt012 | ambientCG (Lennart Demes) | CC0 1.0 |
+| `textures/Asphalt031/` (neu, Fahrbahnbelag) | https://ambientcg.com/view?id=Asphalt031 | ambientCG (Lennart Demes) | CC0 1.0 |
 | `textures/PavingStones128/` | https://ambientcg.com/view?id=PavingStones128 | ambientCG (Lennart Demes) | CC0 1.0 |
 | `textures/Concrete034/` | https://ambientcg.com/view?id=Concrete034 | ambientCG (Lennart Demes) | CC0 1.0 |
 | `textures/Facade021A/` (+ `Emissive.webp`) | https://ambientcg.com/view?id=Facade021A | ambientCG (Lennart Demes) | CC0 1.0 |

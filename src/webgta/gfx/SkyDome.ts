@@ -28,6 +28,7 @@ uniform float uStarVisibility;
 uniform float uCloudCoverage;
 uniform float uWind;
 uniform float uDetail;
+uniform float uRays;
 
 varying vec3 vDirection;
 
@@ -89,6 +90,22 @@ void main() {
   float lensGlow = pow(sunDot, 6.0) * 0.26 + pow(sunDot, 2.5) * 0.08;
   float sunGlow = sunHalo * uSunDisc + (pow(sunDot, 5.0) * horizonMask * 0.42 + lensGlow * horizonMask) * uSunDisc;
   color += uSunColor * (sunDisc * 7.5 + sunGlow) * (1.0 - uNight * 0.82);
+
+  // Leichte God-Rays bei tief stehender Sonne (nur Hoch/Ultra, sehr günstig: 1 Winkelprobe).
+  if (uRays > 0.01) {
+    float lowSun = smoothstep(0.5, 0.02, abs(sunDirNorm.y)) * (1.0 - uNight);
+    vec3 tangent = normalize(cross(sunDirNorm, vec3(0.0, 1.0, 0.001)));
+    vec3 bitan = cross(sunDirNorm, tangent);
+    vec2 rayUv = vec2(dot(dir, tangent), dot(dir, bitan));
+    float rayAngle = atan(rayUv.y, rayUv.x);
+    float rayRadius = length(rayUv);
+    float rayNoise =
+      0.5 + 0.5 * sin(rayAngle * 9.0 + uTime * 0.14) * sin(rayAngle * 5.0 - uTime * 0.09 + 1.7);
+    float rayStreaks = pow(rayNoise, 3.0);
+    float rayFalloff =
+      pow(sunDot, 5.0) * smoothstep(0.01, 0.32, rayRadius) * (1.0 - smoothstep(0.3, 0.8, rayRadius));
+    color += uSunColor * rayStreaks * rayFalloff * lowSun * uRays * 0.55;
+  }
 
   // Mond: Scheibe + kühler Hof mit leichtem Ring
   float moonDot = max(dot(dir, normalize(uMoonDir)), 0.0);
@@ -202,6 +219,7 @@ export class SkyDome {
         uCloudCoverage: { value: 0.45 },
         uWind: { value: 1 },
         uDetail: { value: 1 },
+        uRays: { value: 0 },
       },
       side: THREE.BackSide,
       depthTest: false,
@@ -239,6 +257,11 @@ export class SkyDome {
   /** Detailstufe der Wolken (1 = vier FBM-Oktaven, <1 = günstigere Variante). */
   setDetail(detail: number): void {
     this.material.uniforms.uDetail!.value = Math.max(0, Math.min(1, detail));
+  }
+
+  /** Leichte God-Rays am Sonnenuntergang ein-/ausschalten (Hoch/Ultra). */
+  setGodRays(enabled: boolean): void {
+    this.material.uniforms.uRays!.value = enabled ? 1 : 0;
   }
 
   /** Kugel mittig auf die Kamera setzen, damit der Himmel nie abgeschnitten wird. */

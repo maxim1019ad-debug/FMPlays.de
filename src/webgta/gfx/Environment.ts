@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
 import { evaluateDayCycle, type DayCycleState } from './dayCycle';
-import { lerp } from './noise';
+import {
+  ENVIRONMENT_KINDS,
+  environmentHdriUrl,
+  environmentIntensity,
+  environmentSwitchDip,
+  lowEnvironmentColor,
+  selectEnvironment,
+  type EnvironmentKind,
+} from './environmentSelect';
 import { SkyDome } from './SkyDome';
-
-/** HDRI-Dateien (Poly Haven, CC0) unter public/assets/webgta/hdri/. */
-const HDRI_URLS = {
-  day: `${import.meta.env.BASE_URL}assets/webgta/hdri/sky_day_1k.hdr`,
-  night: `${import.meta.env.BASE_URL}assets/webgta/hdri/sky_night_1k.hdr`,
-};
 
 interface EnvSlot {
   target: THREE.WebGLRenderTarget;
@@ -16,21 +18,32 @@ interface EnvSlot {
   hdri: boolean;
 }
 
+export interface EnvironmentApplyOptions {
+  sunAltitude?: number;
+  rain?: number;
+}
+
 /**
- * Umgebungskarte für Reflexionen (Autolack, Glas, nasse Straße).
- * Lädt Tag- und Nacht-HDRI über RGBELoader und backt sie per PMREMGenerator.
- * Fehlt eine HDRI, wird sie sauber durch einen PMREM-Bake des prozeduralen Sky-Domes ersetzt.
+ * Umgebungskarte für Reflexionen (Autolack, Glas, Schaufenster, Wasser, nasse Straßen).
+ * Lädt bis zu vier CC0-HDRIs von Poly Haven (Tag, Sonnenuntergang, Nacht, Regen/Bewölkt)
+ * über RGBELoader und backt sie einmalig per PMREMGenerator.
+ * Fehlt eine HDRI, ersetzt sie sauber ein PMREM-Bake des prozeduralen Sky-Domes.
+ * Auf Stufe Niedrig (`hdri: false`) wird keine HDRI geladen: dort gilt eine einfache,
+ * tageszeitabhängige Environment-Farbe (1×1-Textur).
  */
 export class EnvironmentMap {
   private readonly pmrem: THREE.PMREMGenerator;
-  private day: EnvSlot | null = null;
-  private night: EnvSlot | null = null;
+  private readonly slots: Partial<Record<EnvironmentKind, EnvSlot>> = {};
   private loading: Promise<void> | null = null;
   private disposed = false;
-  private activeSlot: EnvSlot | null = null;
+  private useHdri: boolean;
+  private presetScale = 1;
+  private activeKey = '';
   private appliedIntensity = -1;
   private lastNightFactor = -1;
-  private readonly useHdri: boolean;
+  private lastKind: EnvironmentKind | null = null;
+  private lowTexture: THREE.DataTexture | null = null;
+  private pendingLoad = false;
 
   constructor(renderer: THREE.WebGLRenderer, options: { hdri?: boolean } = {}) {
     this.pmrem = new THREE.PMREMGenerator(renderer);
@@ -40,51 +53,76 @@ export class EnvironmentMap {
 
   /** true, sobald mindestens eine Umgebung (HDRI oder Fallback) bereitsteht. */
   get isReady(): boolean {
-    return this.day !== null || this.night !== null;
+    return ENVIRONMENT_KINDS.some((kind) => this.slots[kind] !== undefined) || (!this.useHdri && this.lowTexture !== null);
   }
 
-  /** true, wenn beide Karten echte HDRIs sind. */
+  /** true, wenn alle vier Karten echte HDRIs sind. */
   get hasHdri(): boolean {
-    return this.day?.hdri === true && this.night?.hdri === true;
+    return ENVIRONMENT_KINDS.every((kind) => this.slots[kind]?.hdri === true);
+  }
+
+  /** Aktuell verwendete Karte (null = Niedrig ohne HDRI). */
+  get activeKind(): EnvironmentKind | null {
+    return this.lastKind;
+  }
+
+  get usesHdri(): boolean {
+    return this.useHdri;
   }
 
   /**
-   * Lädt beide HDRIs parallel. Ein Fehler pro Datei führt nur für diese Tageszeit
+   * Lädt die vier HDRIs parallel. Ein Fehler pro Datei führt nur für diese Karte
    * zum prozeduralen Fallback. Mehrfache Aufrufe teilen sich denselben Ladevorgang.
+   * Auf Niedrig wird nur die 1×1-Ersatzfarbe angelegt (keine HDRI, kein PMREM-Bake).
    */
   load(): Promise<void> {
     if (this.disposed) return Promise.resolve();
     if (this.loading) return this.loading;
+    if (!this.useHdri) {
+      this.ensureLowTexture();
+      this.resetApplied();
+      return Promise.resolve();
+    }
+    this.pendingLoad = false;
+    const loader = new RGBELoader();
+    const base = import.meta.env.BASE_URL;
+    const jobs = ENVIRONMENT_KINDS.map(
+      async (kind) => ({ kind, slot: await this.bakeEquirectangular(loader, environmentHdriUrl(kind, base)) }),
+    );
     this.loading = (async () => {
-      if (!this.useHdri) {
-        // Low: keine 1k-HDRIs laden/baken – der prozedurale Sky-Dome reicht als Reflexionsquelle.
-        this.day = this.bakeProcedural(evaluateDayCycle(12.5));
-        this.night = this.bakeProcedural(evaluateDayCycle(0));
-        this.lastNightFactor = -1;
-        return;
-      }
-      const loader = new RGBELoader();
-      const [dayResult, nightResult] = await Promise.allSettled([
-        this.bakeEquirectangular(loader, HDRI_URLS.day),
-        this.bakeEquirectangular(loader, HDRI_URLS.night),
-      ]);
+      const results = await Promise.all(jobs);
       if (this.disposed) {
-        for (const result of [dayResult, nightResult]) {
-          if (result.status === 'fulfilled' && result.value) result.value.target.dispose();
-        }
+        for (const { slot } of results) slot?.target.dispose();
         return;
       }
-      this.day =
-        dayResult.status === 'fulfilled' && dayResult.value
-          ? dayResult.value
-          : this.bakeProcedural(evaluateDayCycle(12.5));
-      this.night =
-        nightResult.status === 'fulfilled' && nightResult.value
-          ? nightResult.value
-          : this.bakeProcedural(evaluateDayCycle(0));
-      this.lastNightFactor = -1;
-    })();
+      for (const { kind, slot } of results) {
+        this.slots[kind]?.target.dispose();
+        this.slots[kind] = slot ?? this.bakeProcedural(fallbackState(kind));
+      }
+      this.resetApplied();
+    })().finally(() => {
+      this.loading = null;
+    });
     return this.loading;
+  }
+
+  private resetApplied(): void {
+    this.activeKey = '';
+    this.appliedIntensity = -1;
+  }
+
+  private ensureLowTexture(): THREE.DataTexture {
+    if (!this.lowTexture) {
+      const data = new Uint8Array([150, 184, 240, 255]);
+      const texture = new THREE.DataTexture(data, 1, 1, THREE.RGBAFormat);
+      texture.mapping = THREE.EquirectangularReflectionMapping;
+      texture.colorSpace = THREE.LinearSRGBColorSpace;
+      texture.magFilter = THREE.LinearFilter;
+      texture.minFilter = THREE.LinearFilter;
+      texture.needsUpdate = true;
+      this.lowTexture = texture;
+    }
+    return this.lowTexture;
   }
 
   private async bakeEquirectangular(loader: RGBELoader, url: string): Promise<EnvSlot | null> {
@@ -115,32 +153,85 @@ export class EnvironmentMap {
   }
 
   /**
-   * Wählt Tag-/Nacht-Umgebung nach Nachtfaktor und setzt sie auf die Szene.
-   * Um den Umschaltpunkt (Dämmerung) wird die Intensität weich abgesenkt, damit der
-   * Wechsel der Karte nicht als harter Reflexionssprung sichtbar ist. Bewölkung/Regen
-   * (`gloom` 0..1) dämpft die Umgebungsreflexion zusätzlich.
+   * Grafikstufe wechseln: HDRI an/aus (Niedrig ↔ höher) und Reflexionsstärke setzen.
+   * Beim Wechsel auf eine Stufe mit HDRI werden die Karten nachgeladen, falls noch nicht da.
+   */
+  setPreset(options: { hdri: boolean; envIntensity: number }): void {
+    if (this.disposed) return;
+    this.presetScale = Math.max(0.2, Math.min(2, options.envIntensity));
+    const nextHdri = options.hdri;
+    if (nextHdri !== this.useHdri) {
+      this.useHdri = nextHdri;
+      this.resetApplied();
+      if (this.useHdri) {
+        if (!this.pendingLoad && ENVIRONMENT_KINDS.some((kind) => !this.slots[kind])) {
+          this.pendingLoad = true;
+          void this.load();
+        }
+      } else {
+        this.ensureLowTexture();
+      }
+    }
+    // Intensität im nächsten applyTo neu setzen (Preset-Skalierung).
+    this.appliedIntensity = -1;
+  }
+
+  /**
+   * Wählt die Umgebungskarte nach Tageszeit und Wetter und setzt sie auf die Szene.
+   * - Niedrig: einfache Environment-Farbe (1×1-Textur), kein HDRI.
+   * - Sonst: Tag / Sonnenuntergang / Nacht / Regen-Bewölkt aus `selectEnvironment`.
+   * Um die Umschaltpunkte wird die Intensität weich abgesenkt (kein harter Sprung).
    * Gibt true zurück, wenn sich die Umgebung geändert hat.
    */
-  applyTo(scene: THREE.Scene, nightFactor: number, gloom = 0): boolean {
+  applyTo(scene: THREE.Scene, nightFactor: number, gloom = 0, options: EnvironmentApplyOptions = {}): boolean {
     if (this.disposed || !this.isReady) return false;
-    const nf = THREE.MathUtils.clamp(nightFactor, 0, 1);
-    const useNight = nf > 0.5;
-    const slot = (useNight ? this.night : this.day) ?? this.day ?? this.night;
-    if (!slot) return false;
-    // Nachts etwas schwächer, damit Neon und Scheinwerfer dominieren.
-    const base = lerp(0.95, 0.5, nf);
-    // Weicher Dip genau am Kartenwechsel (0.5): Reflexionen blenden kurz aus/ein.
-    const switchDip = 1 - 0.55 * Math.exp(-(((nf - 0.5) / 0.11) ** 2));
-    const weatherDim = 1 - THREE.MathUtils.clamp(gloom, 0, 1) * 0.38;
-    const intensity = base * switchDip * weatherDim;
-    const changed = this.activeSlot !== slot || Math.abs(intensity - this.appliedIntensity) > 0.004;
+    const nf = THREE.MathUtils.clamp(Number.isFinite(nightFactor) ? nightFactor : 0, 0, 1);
+    const sunAltitude = options.sunAltitude;
+    const rain = THREE.MathUtils.clamp(options.rain ?? 0, 0, 1);
+    const kind = selectEnvironment({ nightFactor: nf, sunAltitude, gloom, hdri: this.useHdri });
+    this.lastNightFactor = nightFactor;
+
+    if (kind === null) {
+      // Niedrig: einfache Environment-Farbe statt HDRI.
+      const color = lowEnvironmentColor(nf, sunAltitude, gloom);
+      const texture = this.ensureLowTexture();
+      const data = texture.image.data as Uint8Array;
+      data[0] = Math.round(color.r * 255);
+      data[1] = Math.round(color.g * 255);
+      data[2] = Math.round(color.b * 255);
+      data[3] = 255;
+      texture.needsUpdate = true;
+      const intensity = environmentIntensity(null, nf, gloom) * this.presetScale;
+      const key = 'low';
+      const changed = this.activeKey !== key || Math.abs(intensity - this.appliedIntensity) > 0.004;
+      this.lastKind = null;
+      if (changed) {
+        this.activeKey = key;
+        this.appliedIntensity = intensity;
+        if (scene.environment !== texture) scene.environment = texture;
+        scene.environmentIntensity = intensity;
+      }
+      return changed;
+    }
+
+    const slot = this.slots[kind];
+    if (!slot) {
+      // Karte noch nicht geladen (z. B. direkt nach Hochschalten von Niedrig): alten Zustand lassen.
+      return false;
+    }
+    const base = environmentIntensity(kind, nf, gloom);
+    const dip = environmentSwitchDip(nf, sunAltitude, gloom);
+    // Regen dämpft zusätzlich ein wenig, Sonnenuntergang bleibt warm und kräftig.
+    const intensity = base * dip * (1 - rain * 0.08) * this.presetScale;
+    const key = `${kind}`;
+    const changed = this.activeKey !== key || Math.abs(intensity - this.appliedIntensity) > 0.004;
+    this.lastKind = kind;
     if (changed) {
-      this.activeSlot = slot;
+      this.activeKey = key;
       this.appliedIntensity = intensity;
-      scene.environment = slot.target.texture;
+      if (scene.environment !== slot.target.texture) scene.environment = slot.target.texture;
       scene.environmentIntensity = intensity;
     }
-    this.lastNightFactor = nightFactor;
     return changed;
   }
 
@@ -151,11 +242,27 @@ export class EnvironmentMap {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.day?.target.dispose();
-    this.night?.target.dispose();
-    this.day = null;
-    this.night = null;
-    this.activeSlot = null;
+    for (const kind of ENVIRONMENT_KINDS) {
+      this.slots[kind]?.target.dispose();
+      delete this.slots[kind];
+    }
+    this.lowTexture?.dispose();
+    this.lowTexture = null;
+    this.activeKey = '';
     this.pmrem.dispose();
+  }
+}
+
+function fallbackState(kind: EnvironmentKind): DayCycleState {
+  switch (kind) {
+    case 'night':
+      return evaluateDayCycle(0);
+    case 'sunset':
+      return evaluateDayCycle(17.5);
+    case 'overcast':
+      return evaluateDayCycle(11);
+    case 'day':
+    default:
+      return evaluateDayCycle(12.5);
   }
 }

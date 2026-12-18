@@ -105,8 +105,18 @@ src/webgta/
   Tag-/Nacht-Funktion `evaluateDayCycle(hours)` (Tag = 1200 s).
 - **weather.ts**: `WeatherSystem` (klar/bewölkt/Regen, weiche Übergänge, Nässe, Wind, Automatik),
   `applyWeatherToDayState()`.
-- **Environment.ts / Materials.ts / ProceduralTextures.ts / noise.ts**: HDRI-Umgebung, PBR-Materialien,
-  Canvas-Texturen (Asphalt, Gehweg, Fassaden, Gras, Neon), deterministisches Rauschen.
+- **Environment.ts / environmentSelect.ts**: HDRI-Umgebung mit vier Poly-Haven-CC0-Karten (1k:
+  Tag, Sonnenuntergang, Nacht, Regen/Bewölkt, zusammen ca. 5,5 MB, PMREM). `environmentSelect.ts`
+  ist die reine, getestete Auswahl (`selectEnvironment`, `environmentIntensity`,
+  `environmentSwitchDip`, `lowEnvironmentColor`): Niedrig → kein HDRI (1×1-Umgebungsfarbe),
+  Nacht → night, Regen/starke Bewölkung (gloom ≥ 0.45) → overcast, tiefe Sonne → sunset, sonst day.
+  Fehlt eine Datei, backt `EnvironmentMap` den Sky-Dome als Fallback. `setPreset()` schaltet HDRI
+  zur Laufzeit an/aus und skaliert `scene.environmentIntensity` (`envIntensity` 1 / 0,9 / 1,05 / 1,15).
+- **Materials.ts / ProceduralTextures.ts / noise.ts**: PBR-Materialien (Autolack mit Klarlack,
+  Glas, Emissive/Bloom-Layer), Canvas-Texturen (Asphalt, Gehweg, Fassaden, Gras, Neon),
+  deterministisches Rauschen.
+- **SkyDome.ts**: zusätzlich `setGodRays(enabled)` für leichte Sonnenstrahlen bei tief stehender
+  Sonne (nur Hoch/Ultra); Wolken, Sonne, Mond und Sterne wie bisher.
 
 ### `vfx/`
 - **VfxSystem.ts**: Fassade für Partikel, Rauch, Funken, Explosionen, Mündungsfeuer, Tracer, Skids.
@@ -453,6 +463,14 @@ behält aber die Einstellungen.
 - **Werte** (Auszug): Chunk-Radius 1/2/2, FPS-Limit 30/60/60, Pixel-Ratio-Cap 1,0/1,5/2,0,
   Schatten aus/1024 px @ 20 Hz/2048 px @ 30 Hz, Bloom aus/halb/voll, HDRI nein/ja/ja,
   Texturen 512/1024/2048, Verkehr 0,35/0,65/1,0, Partikel 250/600/1400, Regen aus/an/an.
+- **Grafik-Runde 2 (v2.5)**: `envIntensity` 1 / 0,9 / 1,05 / 1,15 und `materialReflection`
+  0,45 / 0,75 / 1,0 / 1,2 skalieren die Umgebungsreflexion je Stufe (`WorldMaterials.
+  setReflectionScale`, `CarVisuals.setReflectionScale`: Autolack, Glas, Schaufenster, Pfützen,
+  Wasser). God-Rays nur Hoch/Ultra. Wasser: 512-px-Normalmap mit mehr Wellenzügen, leichte
+  Wellen-Dynamik in `updateWater`, zweiter breiterer Schaum-Saum (`foamWide`, `BayFoamWide`).
+  Fahrbahn nutzt die neue ambientCG-Textur `Asphalt031` (Fallback `Asphalt012`).
+  Debug: `getState().graphics` meldet `environment` (day/sunset/night/overcast/null), `hdri`,
+  `envIntensity`, `materialReflection`. E2E: `e2e/webgta-hdri.mjs` (HDRI-Auswahl + Screenshots).
 - **Dynamische Auflösung** 0,6–1,0 (Low/Medium/High mit unterschiedlicher Untergrenze).
 - **Bündelung**: Welt über Texturatlas + Chunk-Batches (Schilder/Neon, Decals, Vegetation,
   Grundfläche), NPC- und Polizeiautos als InstancedMeshes, Fahrzeug-Rigs materialweise verschmolzen,

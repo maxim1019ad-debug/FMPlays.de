@@ -2,6 +2,18 @@
 
 > Dieser Stand wird bei jeder Chat-Übergabe aktualisiert. Ein neuer Chat liest zuerst `AGENTS.md` und diese Datei und führt die Übergabe-Regel genauso fort.
 
+## Letzte Runde umgesetzt: Grafik-Runde 2 – HDRI, Reflexionen, Materialien (v2.5)
+- **Neue HDRIs (Poly Haven, CC0, 1k, gesamt ca. 5,5 MB):** `public/assets/webgta/hdri/sky_sunset_1k.hdr` (venice_sunset) und `sky_overcast_1k.hdr` (kloppenheim_05_puresky); dazu weiter `sky_day_1k.hdr` und `sky_night_1k.hdr`. In `public/assets/webgta/NOTICE.md` dokumentiert.
+- **Umgebungsauswahl:** neu `src/webgta/gfx/environmentSelect.ts` (rein, getestet: `selectEnvironment({nightFactor, sunAltitude, gloom, hdri})` → `day|sunset|night|overcast|null`; Nacht → night, Regen/Bewölkt (gloom ≥ 0,45) → overcast, tiefe Sonne → sunset, sonst day; Low (`hdri:false`) → null = 1×1-Umgebungsfarbe). `Environment.ts` lädt vier PMREM-Karten, Fallback Sky-Bake je Karte, `setPreset()` schaltet HDRI zur Laufzeit an/aus, `scene.environmentIntensity` aus `envIntensity` (1 / 0,9 / 1,05 / 1,15).
+- **Reflexionen:** neues Preset-Feld `materialReflection` (0,45 / 0,75 / 1,0 / 1,2) + `godRays` (Hoch/Ultra). `WorldMaterials.setReflectionScale()` skaliert envMapIntensity (Fahrbahn, Fassaden, Fenster, Schaufenster, Pfützen, Wasser), `CarVisuals.setReflectionScale()` skaliert NPC-Autolack/Glas. Nasse Schaufenster spiegeln stärker.
+- **Wasser/Schaum:** 512-px-Wassernormalmap mit mehr Wellenzügen, leichte Wellen-Dynamik in `updateWater`, zweiter breiterer Schaum-Saum (`foamWide` / `BayFoamWide`), bessere Schaumtextur (512×128).
+- **Himmel:** leichte God-Rays bei tief stehender Sonne (`SkyDome.setGodRays`, nur Hoch/Ultra).
+- **Neue Textur:** `public/assets/webgta/real/textures/Asphalt031/` (ambientCG Asphalt031, CC0, 2K-WebP) als Fahrbahnbelag, Fallback Asphalt012; in `realAssets.ts` und `NOTICE.md`/`real/NOTICE.md` ergänzt.
+- **Version:** `WEBGTA_VERSION = 'v2.5'` (`ui/content.ts`, main hatte v2.4 durch den Polizei-Chat), Start-/Pausenmenü zeigen v2.5; `e2e/webgta-grafik.mjs` und `e2e/webgta-polizei.mjs` erwarten v2.5.
+- **Tests:** `npx tsc -p tsconfig.webgta.json --noEmit` grün, `npm run build` grün, `npm test` grün (neu: `gfx/environmentSelect.test.ts`, `gfx/Materials.test.ts`). Browser: `e2e/webgta-hdri.mjs` 18/18 grün (390x844 & 844x390, alle vier HDRIs HTTP 200, Tag/Sonnenuntergang/Nacht/Regen, Niedrig ohne HDRI, keine JS-Fehler), `e2e/webgta-grafik.mjs` 38/38 grün. Screenshots `docs/webgta-vorher-{hoch,niedrig}-*.png`, `docs/webgta-nachher-{hoch,niedrig}-*.png`, `docs/webgta-hdri-{tag,sonnenuntergang,regen}-*.png`.
+- **Offen:** echte Handy-FPS/Messung auf Gerät; Browser-Screenshots liefen mit Software-Renderer und ohne Raster-Texturen (WebP/PNG im Test abgekürzt, HDRIs echt geladen).
+
+
 ## Letzte Runde umgesetzt: Polizei-Ausbau (v2.4, auf main)
 - **Neue Module** `src/webgta/police/`: `evade.ts` (Sichtkegel, Flucht-Plan, Heli hält Fahndung), `onFoot.ts` (Aussteigen, Sprint, Schießen, Ecken-Ausweichen, Busted-Timer), `PoliceHeli.ts` (Code-Modell mit Rotor, Kufen, Suchscheinwerfer), `improvements.test.ts`; `src/webgta/vehicle/tires.ts` (Plattfuß: Reifen-Treffer, Tempo/Antrieb/Seitenzug).
 - **Polizei** (`police/PoliceSystem.ts`): Beamte steigen aus Streifenwagen aus und jagen zu Fuß (sprinten kurz, weichen Ecken aus), schießen ab 2 Sternen, sind tötbar (Ragdoll + Waffen-Drop mit Munition), Busted unverändert über Timer. Heli ab 4 Sternen hält die Fahndung oben, bis der Spieler untertaucht (Gebäude/Deckung/Auto wechseln). Sichtkontakt erhöht Hitze langsam (0,55/s), schnelle Flucht ohne Heli kühlt 2,2× schneller. Sichtkegel auf der Minimap. Reifen platt schießen bei Polizei- und Spielerautos (Fahrphysik: langsamer, Seitenzug, Qualm/Funken, plattes Rad sichtbar).
@@ -9,6 +21,7 @@
 - **Screenshots**: `docs/webgta-polizei-390x844.png`, `docs/webgta-polizei-844x390.png`; Browser-Test `e2e/webgta-polizei.mjs` (Cloud-Browser geprüft: v2.4, 4★, Heli, Kegel, Reifen platt, Beamte zu Fuß, Busted).
 - **Checks**: `npx tsc -p tsconfig.webgta.json --noEmit` grün, `npm test` 495/495 grün, `npm run build` grün.
 - **Offen**: Traffic-NPC-Autos (nicht Polizei/Spielerautos) bekommen keine platten Reifen; Heli nur Code-Modell (kein GLB-Asset); echte Handy-FPS nicht gemessen.
+
 
 ## Letzte Runde umgesetzt: In-Game-Handy (ab v2.3)
 - **Neue Module** `src/webgta/phone/`: `phoneState.ts` (reiner Zustand: 7 Apps, Nachrichten-Skripte, Kontakte, Badge, Wegpunkt, Auto-Rufen-Planung, Transaktionen, Sanitize), `PhoneUi.ts` + `phone.css` (Smartphone-Panel, Homescreen + Apps Karte/Missionen/Nachrichten/Auto rufen/Kontakte/Einstellungen/Bank, ESC/Zurück, 390x844 & 844x390), `phoneState.test.ts`.

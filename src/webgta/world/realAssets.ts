@@ -15,6 +15,7 @@ export interface RealTextureSet {
 
 export const REAL_TEXTURE_NAMES = [
   'Asphalt012',
+  'Asphalt031',
   'PavingStones128',
   'Concrete034',
   'Facade021A',

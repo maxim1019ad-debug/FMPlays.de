@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { EventBus } from '../core/EventBus';
 import type { WebGtaEvents } from '../core/events';
-import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
+import { GRAPHICS_PRESETS, type GraphicsPresetName } from '../gfx/GraphicsPresets';
 import type { DamageInfo, DamageTarget, TargetRegistry } from '../player/targets';
 import type { VfxSystem } from '../vfx/VfxSystem';
 import type { RoadGraph } from '../world/roadGraph';
@@ -176,6 +176,7 @@ export class TrafficSystem implements TrafficEventSink {
 
   private applyPresetVisuals(): void {
     this.carVisuals.setShadows(this.cfg.shadows);
+    this.carVisuals.setReflectionScale(GRAPHICS_PRESETS[this.preset].materialReflection);
     this.pedVisuals.setShadows(this.cfg.shadows);
   }
 
