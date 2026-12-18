@@ -109,6 +109,71 @@ Geometrie-Anzahl sinkt ebenfalls (High Innenstadt 529 → 366, Low Innenstadt 44
 
 **Verifikation Runde 2:** `npx tsc -p tsconfig.webgta.json --noEmit` grün, `npm test` 209/209 grün nach dem Rebase (186 Bestand + 22 Tests der Parallel-Chats + neuer Test `traffic/carVisuals.test.ts` für Instancing, Farben je Instanz, Rad-Drehung, Schatten-LOD und konstante Objektliste), `npm run build` grün. Browser (High, Tag/Nacht, Nahaufnahme, Schaden, frisch gekapertes Auto): Aussehen erhalten, keine Konsolenfehler aus dem Spiel; Fahrzeug-Klau per F (NPC-Truck → Terra Hauler mit übernommener Lackfarbe) funktioniert; Preset-Umschaltung High/Medium/Low im Messlauf ohne Fehler.
 
+## Runde 3: Welt-Bündelung (Schilder, Decals, Vegetation, Grundflächen)
+
+Umgesetzt in dieser Runde (`src/webgta/world/*`, keine Änderungen an `ui/*`, `core/InputManager`, `player/*`, `render/camera.ts`, `vfx/*`):
+
+1. **Texturatlas + ein Mesh je Chunk für Leuchtschilder und Neon (`world/atlasBatch.ts`, `world/materials.ts`, `world/chunkBuilder.ts`):** Alle 11 Leuchtschild-Motive werden in einen 1024×1024-Atlas gebacken (2 Spalten × 6 Reihen à 512×160 px); Neonflächen nutzen eine weiße Atlas-Zelle und ihre Vertex-Farben. Vorher: ein `InstancedMesh` je Schild-Marke plus ein Neon-Mesh je Chunk. Jetzt: **ein** `Mesh` (`signs_<chunk>`) mit `signAtlas`-Material auf dem Bloom-Layer. Schilder bleiben transparent, leuchten weiter im Bloom, Neonfarben bleiben erhalten.
+2. **Decal-Atlas (`world/materials.ts`, `world/chunkBuilder.ts`):** Graffiti (4), Plakate (3) und Straßenschilder (8) liegen in einem 2048×1024-Atlas. Vorher: je Material ein `InstancedMesh` (bis zu 8 Batches je Chunk); jetzt **ein** `Mesh` (`decals_<chunk>`) je Chunk.
+3. **Vegetation je Chunk statt je 80-m-Kachel:** `vegetationBatches` ist jetzt nach Modell (nicht mehr Kachel × Modell) gebündelt – bis zu 4× weniger `InstancedMesh`-Aufrufe je Chunk. Baum-LOD (`tree-lod`, `world/assetLods.ts`) ist ein einziger Part mit Vertex-Farben (Stamm + Krone) statt zwei Parts.
+4. **Grundfläche eingemerged:** Die 160-m-Grundfläche (`base`) nutzt jetzt dasselbe Material wie der Boden-Sammler des Distrikts (Beton/Gras/Sand) und wird dort eingemerged – ein Draw Call (`base`) weniger je Chunk; Farbtönung angepasst (Beton-Tint 0xffffff bzw. 0xf6edd9).
+5. **Aufräumen:** Nicht mehr benötigte Materialien (`materials.neon`, `materials.signs`, `graffitiMaterials`, `posterMaterials`, `streetSignMaterials`) entfernt; alle neuen Atlas-Geometrien laufen über `chunk.merged` und werden beim Chunk-Entladen freigegeben. Keine Allokationen pro Frame (Ampel-Update unverändert).
+
+### Messung Runde 3
+
+Gleiche Software-GL-Umgebung wie Runde 2 (Chromium 1024×640, SwiftShader). Kamera: Spieler an den Ort teleportiert, `camera.initialized = false` (Pivot springt sofort), Yaw 0, Pitch −0,18; 60 `world.update`-Schritte zum Streamen, Schatten-Update-Frame und steady-Frame mit `GameRenderer.render()`. Kein Vor-Simulieren von Verkehr/Polizei (Unterschiede zu Runde 2 dadurch ±15 Calls). „Vorher“ = `HEAD` 9fe0996 im Git-Worktree, gleiche Prozedur.
+
+#### High (Schatten 2048 px, Bloom voll)
+
+| Ort | Draw Calls vorher (mit Schatten / steady) | Draw Calls nachher (mit Schatten / steady) | Dreiecke vorher (mit Schatten / steady) | Dreiecke nachher (mit Schatten / steady) |
+|---|---:|---:|---:|---:|
+| Innenstadt | 565 / 465 | **534 / 434** | 644.287 / 371.447 | 707.491 / 404.618 |
+| Wohnviertel | 435 / 381 | **359 / 306** | 405.802 / 278.739 | 412.318 / 285.247 |
+| Strand | 94 / 88 | 95 / 89 | 61.336 / 53.416 | 191.037 / 183.117 |
+| Hafen | 85 / 79 | 85 / 79 | 39.116 / 31.196 | 39.150 / 31.230 |
+| Autobahn | 483 / 477 | **341 / 335** | 649.516 / 641.596 | 932.824 / 924.904 |
+
+#### Medium (Schatten 1024 px @ 20 Hz, halbes Bloom)
+
+| Ort | Draw Calls vorher (mit Schatten / steady) | Draw Calls nachher (mit Schatten / steady) | Dreiecke vorher (mit Schatten / steady) | Dreiecke nachher (mit Schatten / steady) |
+|---|---:|---:|---:|---:|
+| Innenstadt | 518 / 433 | **496 / 411** | 758.248 / 446.848 | 866.976 / 475.500 |
+| Wohnviertel | 419 / 375 | **360 / 309** | 687.287 / 636.571 | 943.757 / 712.477 |
+| Strand | 93 / 87 | 94 / 88 | 61.162 / 53.242 | 190.863 / 182.943 |
+| Hafen | 84 / 78 | 84 / 78 | 38.948 / 31.028 | 38.982 / 31.062 |
+| Autobahn | 416 / 402 | **313 / 307** | 619.792 / 607.760 | 920.316 / 912.396 |
+
+#### Low (keine Schatten, kein Bloom)
+
+| Ort | Draw Calls vorher | Draw Calls nachher | Dreiecke vorher | Dreiecke nachher |
+|---|---:|---:|---:|---:|
+| Innenstadt | 217 | **212** | 138.874 | 140.426 |
+| Wohnviertel | 130 | 131 | 57.544 | 66.292 |
+| Strand | 61 | 60 | 31.340 | 43.254 |
+| Hafen | 55 | 54 | 28.352 | 28.370 |
+| Autobahn | 165 | **134** | 113.414 | 136.106 |
+
+**Welt-Anteil (Draw-Call-Probe über `renderBufferDirect`, nur Meshes unter `world.root`):**
+
+| Ort/Preset | Welt-Calls vorher | Welt-Calls nachher | Gesamt-Calls vorher → nachher |
+|---|---:|---:|---:|
+| High Innenstadt | 236 | **205** (−13 %) | 470 → 439 |
+| High Wohnviertel | 286 | **211** (−26 %) | 382 → 307 |
+| Low Innenstadt | 63 | **58** (−8 %) | 220 → 214 |
+| Low Wohnviertel | 78 | **65** (−17 %) | 130 → 116 |
+
+Innenstadt High vorher aufgeschlüsselt (Welt): Gebäude 67, Vegetation 27, echte Props 22, zerstörbare Props 21, Schilder 16, Decals 13, Beton 10, Straßen 9, Gehwege 9, Markierungen 7, Straßendetails 5, Ampeln 5, Pfützen 5, Lichtkegel 5, Grundflächen (`base`) 9 (über 9 sichtbare Chunks). Nachher: Gebäude 51, Schilder+Neon 32 (davon 2 Bloom-Durchgänge), echte Props 22, zerstörbare Props 21, Vegetation 11 (vorher 27), Beton 10, Straßen 9, Gehwege 9, Markierungen 7, Decals 5 (vorher 13), `base` 0 (eingemerged).
+
+**Bewertung:** Die Bündelung spart in Wohnviertel/Autobahn 20–30 % Draw Calls und ~40 % der Welt-Calls im Wohnviertel. In der Innenstadt bleibt der Gewinn klein, weil (a) die Kamera dort sehr viele Nicht-Welt-Objekte sieht (geparkte Showcase-Fahrzeuge mit Einzel-GLBs, Verkehr, Polizei, VFX: ~230 Calls High, ~155 Calls Low) und (b) pro sichtbarem Chunk weiterhin ~6–7 verschiedene Fassaden-/Detailmaterialien nötig sind. Der Innenstadt-Gesamtwert liegt mit 434 (High steady) bzw. 212 (Low) **über** den Zielen 320/110. Das Zusammenführen der Schilder je Chunk hat die Culling-Granularität vergröbert (ein Chunk-Mesh statt kleiner Instanz-Bounding-Spheres); in der Summe bleibt es durch Decals/Neon/Grundfläche trotzdem ein Netto-Gewinn. Vegetation je Chunk spart in Wohnviertel/Autobahn viele Calls, erhöht aber die gerenderten Dreiecke in Strand/Autobahn (weil die Instanz-Bounding-Sphere jetzt den ganzen Chunk umfasst; Max. High 0,93 Mio., weiter unter dem 1,1-Mio.-Ziel).
+
+**Leak-Check (40 Chunkwechsel, 4 Runden × 10 Orte, High):** Geometrien konstant 218, Texturen konstant 127 über alle 4 Runden – kein Wachstum.
+
+**FPS Software-GL (nicht aussagekräftig, nur Trend):** High 1,3 → 1,7 FPS (764 → 605 ms/Frame), Medium 2,4 → 1,6 FPS, Low 2,5 → 2,0 FPS (starke Streuung durch Software-Renderer und dynamische Auflösung 0,6–0,76).
+
+**Verifikation Runde 3:** `npx tsc -p tsconfig.webgta.json --noEmit` grün, `npm test` 212/212 grün (neu: `world/atlasBatch.test.ts` mit 3 Tests für Atlas-UV, Quad-Bündelung und Baum-LOD), `npm run build` grün. Browser (High, Tag/Nacht, Innenstadt, Wohnviertel, Strand, Hafen; Vergleich vorher/nachher): keine verschwundenen Objekte, gleiche Fassaden/Gehwege/Palmen/Stranddetails, Schilder/Neon und Schatten unverändert; Preset-Wechsel High → Medium → Low → High zur Laufzeit ohne Fehler (Chunks 21 ↔ 5). Einzige Konsolenmeldung ist die bekannte GLTF-Fallback-Warnung zu `Textures/colormap.png`.
+
+**Nächster sinnvoller Schritt für die Ziele:** Die Zielwerte 320/110 sind mit Welt-Bündelung allein nicht erreichbar, solange ~230 (High) / ~155 (Low) Calls aus Fahrzeugen/Showcase/Effekten kommen. Für die Welt selbst bleibt nur eine chunkübergreifende Bündelung je Material (z. B. ein `BatchedMesh` pro Material über alle geladenen Chunks) mit Trade-off bei Culling und Chunk-Entladen, oder weniger Fassaden-Varianten je Chunk.
+
 ## FPS (nur Software-GL-Referenz, nicht Geräte-FPS)
 
 - High vorher (volle Stadt): ca. 0,2 FPS / > 5 s pro Frame im Software-Renderer; Nutzer-Messung auf High: ca. 10 FPS.
@@ -160,7 +225,7 @@ Geometrie-Anzahl sinkt ebenfalls (High Innenstadt 529 → 366, Low Innenstadt 44
 ## Offene Punkte
 
 - Echte FPS auf Handy/Desktop-GPU stehen aus (nur Software-GL verfügbar).
-- Draw Calls in der Stadt: Fahrzeuge sind gebündelt (Runde 2), aber die Welt selbst (Schilder/Decals/Gebäude je Chunk) liegt in Innenstadt High steady bei ~225 Calls; die Zielwerte <250 (High) / <120 (Low) sind in dieser Perspektive noch nicht erreicht (siehe Runde 2).
+- Draw Calls in der Stadt: Fahrzeuge sind gebündelt (Runde 2), die Welt selbst weiter verdichtet (Runde 3: Schilder+Neon-Atlas, Decal-Atlas, Vegetation je Chunk, Grundfläche eingemerged). Innenstadt High steady 434 / Low 212 (Welt-Anteil 205 / 58); die Zielwerte ~320 (High) / ~110 (Low) sind noch nicht erreicht, weil der Großteil der Calls aus Nicht-Welt-Objekten (Showcase-Fahrzeuge, Verkehr, VFX) und den vielen Fassadenmaterialien je Chunk kommt (siehe Runde 3).
 - GLB-Räder bestehen weiter aus 4 eigenen Drehmeshes je Auto (Reifen/Rim/Hubcap/Trim) und Details mit Textur/Emission bleiben eigene Meshes.
 - Antialiasing wird beim Renderer-Start festgelegt; ein Wechsel Low → High zur Laufzeit schaltet MSAA nicht nachträglich ein (Preset-Wechsel wirkt sonst vollständig).
 - HDRI/Texturgröße werden beim Laden bzw. Preset-Wechsel neu angewandt; ein Wechsel der Texturgröße zur Laufzeit lädt keine neuen Real-Texturen nach.

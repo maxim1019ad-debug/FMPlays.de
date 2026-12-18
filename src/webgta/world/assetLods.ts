@@ -172,6 +172,21 @@ function lowPolyBoulder(aspectX: number, aspectZ: number, key: string): Template
   return [{ geometry: g, material: mat(key === 'real-boulder' ? 0x77736c : 0x8a8880, 0.95, 0.02, true) }];
 }
 
+function colorize(geometry: THREE.BufferGeometry, color: number): THREE.BufferGeometry {
+  const flat = geometry.getIndex() ? geometry.toNonIndexed() : geometry;
+  if (flat !== geometry) geometry.dispose();
+  const count = flat.getAttribute('position').count;
+  const c = new THREE.Color(color).convertSRGBToLinear();
+  const colors = new Float32Array(count * 3);
+  for (let i = 0; i < count; i += 1) {
+    colors[i * 3] = c.r;
+    colors[i * 3 + 1] = c.g;
+    colors[i * 3 + 2] = c.b;
+  }
+  flat.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  return flat;
+}
+
 function buildTreeLod(key: string): ModelTemplate {
   const trunk = new THREE.CylinderGeometry(0.032, 0.06, 0.56, 6, 1, true);
   trunk.translate(0, 0.28, 0);
@@ -188,12 +203,22 @@ function buildTreeLod(key: string): ModelTemplate {
     blob.translate(x, y, z);
     crownParts.push(blob);
   }
-  const crown = mergeParts(crownParts);
-  if (!crown) throw new Error('Tree-LOD konnte nicht gebaut werden.');
-  const parts: TemplatePart[] = [
-    { geometry: trunk, material: mat(0x584531, 0.95, 0.02) },
-    { geometry: crown, material: mat(0x4c6a38, 0.9, 0.0, true) },
-  ];
+  // Stamm und Krone zu EINER Geometrie mit Vertex-Farben (1 Draw Call statt 2).
+  const colored: THREE.BufferGeometry[] = [colorize(trunk, 0x584531)];
+  for (const blob of crownParts) colored.push(colorize(blob, 0x4c6a38));
+  const merged = mergeGeometries(colored, false);
+  for (const g of colored) g.dispose();
+  if (!merged) throw new Error('Tree-LOD konnte nicht gebaut werden.');
+  merged.computeBoundingSphere();
+  merged.computeBoundingBox();
+  const material = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    roughness: 0.91,
+    metalness: 0.0,
+    envMapIntensity: 0.4,
+    flatShading: true,
+  });
+  const parts: TemplatePart[] = [{ geometry: merged, material }];
   const template: ModelTemplate = {
     key,
     category: 'nature',

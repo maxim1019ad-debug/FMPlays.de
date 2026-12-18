@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   GRID_COORDS,
   PIERS,
@@ -31,6 +32,7 @@ import { enableBloom } from '../gfx/Materials';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
 import { lodKeyFor } from './assetLods';
 import { STREET_SIGN_NAMES } from './decals';
+import { buildAtlasQuads, type AtlasQuad } from './atlasBatch';
 import { mulberry32 } from '../gfx/noise';
 
 /**
@@ -190,7 +192,6 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
   const root = new THREE.Group();
   root.name = `chunk_${key}`;
 
-  const baseBuilder = new GeoBuilder();
   const roadBuilder = new GeoBuilder();
   const sidewalkBuilder = new GeoBuilder();
   const grassBuilder = new GeoBuilder();
@@ -218,7 +219,8 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
   const signRequests: SignRequest[] = [];
   const decalRequests: DecalRequest[] = [];
 
-  const vegetationBatches = new Map<string, { tile: string; model: string; matrices: THREE.Matrix4[] }>();
+  // Vegetation wird je Chunk und Modell gebündelt (nicht mehr je 80-m-Kachel).
+  const vegetationBatches = new Map<string, { model: string; matrices: THREE.Matrix4[] }>();
   const propBatches = new Map<string, { model: string; matrices: THREE.Matrix4[] }>();
 
   const addPropInstance = (modelKey: string, matrix: THREE.Matrix4): boolean => {
@@ -245,18 +247,26 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
   ): string => colliders.add({ minX: x0, maxX: x1, minY: y0, maxY: y1, minZ: z0, maxZ: z1 }, kind, key);
 
   // ---------------------------------------------------------------- Grundfläche
+  // Die Grundfläche nutzt dasselbe Material wie der passende Boden-Sammler des Distrikts
+  // (Beton/Gras/Sand) und wird dort mit eingemerged – spart einen Draw Call je Chunk.
   const baseZ0 = bounds.z0;
   const baseZ1 = Math.min(bounds.z1, WATERLINE_Z);
   if (baseZ1 > baseZ0 + 0.01) {
-    const tint = GROUND_TINT[district];
-    baseBuilder.addQuadPoints(
+    const [baseP0, baseP1, baseP2, baseP3] = [
       [bounds.x0, -0.05, baseZ1],
       [bounds.x1, -0.05, baseZ1],
       [bounds.x1, -0.05, baseZ0],
       [bounds.x0, -0.05, baseZ0],
-      tint,
-      8,
-    );
+    ] as [number, number, number][];
+    if (district === 'residential') {
+      grassBuilder.addQuadPoints(baseP0!, baseP1!, baseP2!, baseP3!, GROUND_TINT[district], 8);
+    } else if (district === 'beach') {
+      sandBuilder.addQuadPoints(baseP0!, baseP1!, baseP2!, baseP3!, GROUND_TINT[district], 8);
+    } else {
+      // Betonmaterial ist dunkler als der alte Grundflächen-Ton → Tint ausgleichen.
+      const tint = district === 'downtown' ? 0xffffff : 0xf6edd9;
+      concreteBuilder.addQuadPoints(baseP0!, baseP1!, baseP2!, baseP3!, tint, 8);
+    }
   }
 
   // ---------------------------------------------------------------- Straßen & Markierungen
@@ -405,12 +415,10 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
       }
       const template = assets.get(modelKey);
       if (!template || template.parts.length === 0) continue;
-      const tile = plan.key;
-      const batchKey = `${tile}|${modelKey}`;
-      let batch = vegetationBatches.get(batchKey);
+      let batch = vegetationBatches.get(modelKey);
       if (!batch) {
-        batch = { tile, model: modelKey, matrices: [] };
-        vegetationBatches.set(batchKey, batch);
+        batch = { model: modelKey, matrices: [] };
+        vegetationBatches.set(modelKey, batch);
       }
       const y = getGroundHeight(veg.x, veg.z) + 0.01;
       batch.matrices.push(
@@ -847,7 +855,6 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     mesh.receiveShadow = true;
     root.add(mesh);
   };
-  addMergedMesh(baseBuilder, materials.base[district], 'base', false);
   addMergedMesh(roadBuilder, materials.road, 'roads', false);
   addMergedMesh(sidewalkBuilder, materials.sidewalk, 'sidewalk', false);
   addMergedMesh(grassBuilder, materials.grass, 'grass', false);
@@ -884,63 +891,67 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
   addMergedMesh(buildingBuilders.windowGlass, materials.windowGlass, 'bld_glass', false);
   addMergedMesh(buildingBuilders.windowLit, materials.windowLit, 'bld_winlit', false);
   addMergedMesh(buildingBuilders.shopWindow, materials.shopWindow, 'bld_shop', false);
-  addMergedMesh(buildingBuilders.neon, materials.neon, 'bld_neon', false);
-  // Neon und Schaufenster beleuchten im Bloom-Pass mit (Layer 1, Low rendert ohne Post).
+  // Warme Fenster beleuchten im Bloom-Pass mit (Layer 1, Low rendert ohne Post).
   for (const child of root.children) {
-    if (child.name === `bld_neon_${key}` || child.name === `bld_winlit_${key}`) enableBloom(child);
+    if (child.name === `bld_winlit_${key}`) enableBloom(child);
   }
-  // Leuchtschilder je Material des Chunks als ein InstancedMesh (weniger Draw Calls).
-  const signBatches = new Map<string, { label: string; material: THREE.Material; matrices: THREE.Matrix4[] }>();
-  for (const sign of signRequests) {
-    const material = materials.signs[sign.label];
-    let batch = signBatches.get(sign.label);
-    if (!batch) {
-      batch = { label: sign.label, material, matrices: [] };
-      signBatches.set(sign.label, batch);
+  // Leuchtschilder + Neonflächen: beide über denselben Texturatlas in EINEM Mesh
+  // (Neon nutzt die weiße Atlas-Zelle + Vertex-Farbe). Bloom bleibt über den Layer erhalten.
+  {
+    const signQuads: AtlasQuad[] = signRequests.map((sign) => ({
+      x: sign.x,
+      y: sign.y,
+      z: sign.z,
+      yaw: sign.yaw,
+      w: sign.w,
+      h: sign.h,
+      uv: materials.signAtlasCell(sign.label),
+    }));
+    const signGeo = buildAtlasQuads(signQuads);
+    const neonGeo = buildingBuilders.neon.build();
+    if (neonGeo) {
+      const white = materials.signAtlasWhiteCell;
+      const wu = (white[0] + white[2]) / 2;
+      const wv = (white[1] + white[3]) / 2;
+      const uvAttr = neonGeo.getAttribute('uv');
+      for (let i = 0; i < uvAttr.count; i += 1) uvAttr.setXY(i, wu, wv);
+      uvAttr.needsUpdate = true;
     }
-    batch.matrices.push(composeMatrix(sign.x, sign.y, sign.z, sign.yaw, sign.w, sign.h, 1));
+    let glowGeo: THREE.BufferGeometry | null = signGeo;
+    if (signGeo && neonGeo) {
+      glowGeo = mergeGeometries([signGeo, neonGeo], false);
+      signGeo.dispose();
+      neonGeo.dispose();
+    } else if (!glowGeo && neonGeo) {
+      glowGeo = neonGeo;
+    }
+    if (glowGeo) {
+      merged.push(glowGeo);
+      const mesh = new THREE.Mesh(glowGeo, materials.signAtlas);
+      mesh.name = `signs_${key}`;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      enableBloom(mesh);
+      root.add(mesh);
+    }
   }
-  for (const batch of signBatches.values()) {
-    const mesh = new THREE.InstancedMesh(materials.signPlane, batch.material, batch.matrices.length);
-    mesh.name = `sign_${batch.label}_${key}`;
-    for (let i = 0; i < batch.matrices.length; i += 1) mesh.setMatrixAt(i, batch.matrices[i]!);
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.castShadow = false;
-    mesh.receiveShadow = false;
-    mesh.computeBoundingSphere();
-    enableBloom(mesh);
-    instanced.push(mesh);
-    root.add(mesh);
-  }
-  // Graffiti, Plakate und Straßenschilder: je Material ein InstancedMesh.
-  const decalBatches = new Map<
-    string,
-    { type: DecalRequest['type']; material: THREE.Material; matrices: THREE.Matrix4[] }
-  >();
+  // Graffiti, Plakate und Straßenschilder: alle über denselben Atlas in EINEM Mesh je Chunk.
+  const decalQuads: AtlasQuad[] = [];
   for (const decal of decalRequests) {
-    let material: THREE.Material | undefined;
-    if (decal.type === 'graffiti') material = materials.graffitiMaterials[Number(decal.variant) % materials.graffitiMaterials.length];
-    else if (decal.type === 'poster') material = materials.posterMaterials[Number(decal.variant) % materials.posterMaterials.length];
-    else material = materials.streetSignMaterials[String(decal.variant)];
-    if (!material) continue;
-    const batchKey = `${decal.type}|${material.uuid}`;
-    let batch = decalBatches.get(batchKey);
-    if (!batch) {
-      batch = { type: decal.type, material, matrices: [] };
-      decalBatches.set(batchKey, batch);
-    }
-    batch.matrices.push(composeMatrix(decal.x, decal.y, decal.z, decal.yaw, decal.w, decal.h, 1));
+    const uv = materials.decalCell(decal.type, decal.variant);
+    if (!uv) continue;
+    decalQuads.push({ x: decal.x, y: decal.y, z: decal.z, yaw: decal.yaw, w: decal.w, h: decal.h, uv });
   }
-  for (const batch of decalBatches.values()) {
-    const mesh = new THREE.InstancedMesh(materials.signPlane, batch.material, batch.matrices.length);
-    mesh.name = `decal_${batch.type}_${key}`;
-    for (let i = 0; i < batch.matrices.length; i += 1) mesh.setMatrixAt(i, batch.matrices[i]!);
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.castShadow = false;
-    mesh.receiveShadow = batch.type !== 'sign';
-    mesh.computeBoundingSphere();
-    instanced.push(mesh);
-    root.add(mesh);
+  if (decalQuads.length > 0) {
+    const decalGeo = buildAtlasQuads(decalQuads);
+    if (decalGeo) {
+      merged.push(decalGeo);
+      const mesh = new THREE.Mesh(decalGeo, materials.decalAtlas);
+      mesh.name = `decals_${key}`;
+      mesh.castShadow = false;
+      mesh.receiveShadow = true;
+      root.add(mesh);
+    }
   }
 
   // ---------------------------------------------------------------- Instanzen: echte Props (Bänke, Hydranten, Pflanzkübel)
@@ -966,7 +977,7 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     if (!template || batch.matrices.length === 0) continue;
     for (const part of template.parts) {
       const mesh = new THREE.InstancedMesh(part.geometry, part.material, batch.matrices.length);
-      mesh.name = `veg_${batch.model}_${batch.tile}`;
+      mesh.name = `veg_${batch.model}_${key}`;
       for (let i = 0; i < batch.matrices.length; i += 1) mesh.setMatrixAt(i, batch.matrices[i]!);
       mesh.instanceMatrix.needsUpdate = true;
       mesh.castShadow = !farLod;

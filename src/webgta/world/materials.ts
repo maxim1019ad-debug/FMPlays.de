@@ -4,6 +4,7 @@ import { heightCanvasToNormalCanvas, type TextureLibrary } from '../gfx/Procedur
 import { DISTRICT_IDS, type DistrictId } from './cityPlan';
 import type { RealTextureSet, RealTextureStore } from './realAssets';
 import { createDecalTextures, type DecalTextureSet } from './decals';
+import { pixelRectToUv, type AtlasUV } from './atlasBatch';
 
 /**
  * Gemeinsame Materialien der Welt. Sie werden EINMAL erzeugt, von allen Chunks geteilt
@@ -55,9 +56,14 @@ export interface WorldMaterials {
   facades: Record<FacadeMaterialKey, THREE.MeshStandardMaterial>;
   windowGlass: THREE.MeshStandardMaterial;
   windowLit: THREE.MeshStandardMaterial;
-  /** Selbstleuchtende Neonflächen (Vertex-Farben, HDR-artig, ohne Beleuchtung). */
-  neon: THREE.MeshBasicMaterial;
-  signs: Record<SignKey, THREE.MeshBasicMaterial>;
+  /**
+   * Alle Leuchtschilder UND Neonflächen in EINEM Texturatlas (Vertex-Farben, Bloom-Layer).
+   * Ein Material, ein Aufruf je Chunk statt je Schild/Marke.
+   */
+  signAtlas: THREE.MeshBasicMaterial;
+  signAtlasCell(label: SignKey): AtlasUV;
+  /** Weiße, voll deckende Atlas-Zelle für Neonflächen (nur Vertex-Farbe zählt). */
+  signAtlasWhiteCell: AtlasUV;
   signPlane: THREE.PlaneGeometry;
   /** Warm beleuchtete Schaufenster im Erdgeschoss (Emissive über windowGlow). */
   shopWindow: THREE.MeshStandardMaterial;
@@ -69,11 +75,9 @@ export interface WorldMaterials {
   lampGlow: THREE.MeshBasicMaterial;
   /** Gischt-/Schaumstreifen an der Wasserlinie (scrollende Textur). */
   foam: THREE.MeshBasicMaterial;
-  /** Graffiti (transparent) und Plakate an Fassaden. */
-  graffitiMaterials: THREE.MeshStandardMaterial[];
-  posterMaterials: THREE.MeshStandardMaterial[];
-  /** Straßenschilder (fiktive Namen, nachts leicht sichtbar). */
-  streetSignMaterials: Record<string, THREE.MeshBasicMaterial>;
+  /** Graffiti und Plakate gemeinsam in EINEM Texturatlas (ein Aufruf je Chunk). */
+  decalAtlas: THREE.MeshStandardMaterial;
+  decalCell(type: 'graffiti' | 'poster' | 'sign', variant: number | string): AtlasUV | null;
   /** true, wenn mindestens die Kern-PBR-Texturen echt geladen wurden. */
   hasRealTextures: boolean;
   fallbackUnitBox: THREE.BoxGeometry;
@@ -460,27 +464,50 @@ export function createWorldMaterials(
       emissiveIntensity: 0,
     }),
   );
-  const neon = track(
+
+  // Leuchtschilder-Atlas: 2 Spalten × 6 Reihen à 512×160 px.
+  const signCols = 2;
+  const signCellW = 512;
+  const signCellH = 160;
+  const signRows = Math.ceil(SIGN_DEFS.length / signCols);
+  const signAtlasW = signCols * signCellW;
+  const signAtlasH = 1024;
+  const signCanvas = document.createElement('canvas');
+  signCanvas.width = signAtlasW;
+  signCanvas.height = signAtlasH;
+  const signCtx = signCanvas.getContext('2d');
+  const signCells = {} as Record<SignKey, AtlasUV>;
+  SIGN_DEFS.forEach(([key, text, color], index) => {
+    const source = textures.neonSign(text, color);
+    const x = (index % signCols) * signCellW;
+    const y = Math.floor(index / signCols) * signCellH;
+    signCtx?.drawImage(source.image as CanvasImageSource, x, y, signCellW, signCellH);
+    // 1 px Innenabstand, damit die Lineare Filterung nicht in die Nachbarzelle greift.
+    signCells[key] = pixelRectToUv(x + 1, y + 1, signCellW - 2, signCellH - 2, signAtlasW, signAtlasH);
+  });
+  // Weißer Block für Neonflächen (an den Rändern transparent, damit keine Nachbarzelle blutet).
+  if (signCtx) {
+    signCtx.fillStyle = '#ffffff';
+    signCtx.fillRect(768, signRows * signCellH, 240, 56);
+  }
+  const signAtlasTex = new THREE.CanvasTexture(signCanvas);
+  signAtlasTex.colorSpace = THREE.SRGBColorSpace;
+  signAtlasTex.anisotropy = 4;
+  signAtlasTex.wrapS = THREE.ClampToEdgeWrapping;
+  signAtlasTex.wrapT = THREE.ClampToEdgeWrapping;
+  signAtlasTex.needsUpdate = true;
+  ownedTextures.push(signAtlasTex);
+  const signAtlas = track(
     new THREE.MeshBasicMaterial({
-      color: 0xffffff,
+      map: signAtlasTex,
       vertexColors: true,
+      transparent: true,
       toneMapped: false,
+      side: THREE.DoubleSide,
+      depthWrite: false,
     }),
   );
-
-  const signs = {} as Record<SignKey, THREE.MeshBasicMaterial>;
-  for (const [key, text, color] of SIGN_DEFS) {
-    const map = textures.neonSign(text, color);
-    signs[key] = track(
-      new THREE.MeshBasicMaterial({
-        map,
-        transparent: true,
-        toneMapped: false,
-        side: THREE.DoubleSide,
-        depthWrite: false,
-      }),
-    );
-  }
+  const signAtlasWhiteCell = pixelRectToUv(776, signRows * signCellH + 8, 224, 40, signAtlasW, signAtlasH);
   const signPlane = new THREE.PlaneGeometry(1, 1);
   ownedGeometries.push(signPlane);
 
@@ -537,40 +564,57 @@ export function createWorldMaterials(
     }),
   );
 
-  const graffitiMaterials = decals.graffiti.map((tex) =>
-    track(
-      new THREE.MeshStandardMaterial({
-        map: tex,
-        transparent: true,
-        depthWrite: false,
-        roughness: 0.82,
-        metalness: 0,
-        envMapIntensity: 0.3,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
-      }),
-    ),
+  // Graffiti + Plakate in EINEM Atlas: 4 Spalten × 2 Reihen à 512×512 px (2048×1024).
+  const decalAtlasW = 2048;
+  const decalAtlasH = 1024;
+  const decalCanvas = document.createElement('canvas');
+  decalCanvas.width = decalAtlasW;
+  decalCanvas.height = decalAtlasH;
+  const decalCtx = decalCanvas.getContext('2d');
+  const graffitiCells: AtlasUV[] = decals.graffiti.map((tex, index) => {
+    const x = index * 512;
+    const y = 0;
+    const w = 512;
+    const h = 256;
+    decalCtx?.drawImage(tex.image as CanvasImageSource, x, y, w, h);
+    return pixelRectToUv(x + 1, y + 1, w - 2, h - 2, decalAtlasW, decalAtlasH);
+  });
+  const posterCells: AtlasUV[] = decals.posters.map((tex, index) => {
+    const x = index * 512 + 128;
+    const y = 512 + 64;
+    const w = 256;
+    const h = 384;
+    decalCtx?.drawImage(tex.image as CanvasImageSource, x, y, w, h);
+    return pixelRectToUv(x + 1, y + 1, w - 2, h - 2, decalAtlasW, decalAtlasH);
+  });
+  // Straßenschilder: 4 Spalten × 2 Reihen à 512×128 px im Bereich y=256..512.
+  const streetSignCells: Record<string, AtlasUV> = {};
+  Object.entries(decals.streetSigns).forEach(([name, tex], index) => {
+    const x = (index % 4) * 512;
+    const y = 256 + Math.floor(index / 4) * 128;
+    decalCtx?.drawImage(tex.image as CanvasImageSource, x, y, 512, 128);
+    streetSignCells[name] = pixelRectToUv(x + 1, y + 1, 510, 126, decalAtlasW, decalAtlasH);
+  });
+  const decalAtlasTex = new THREE.CanvasTexture(decalCanvas);
+  decalAtlasTex.colorSpace = THREE.SRGBColorSpace;
+  decalAtlasTex.anisotropy = 4;
+  decalAtlasTex.wrapS = THREE.ClampToEdgeWrapping;
+  decalAtlasTex.wrapT = THREE.ClampToEdgeWrapping;
+  decalAtlasTex.needsUpdate = true;
+  ownedTextures.push(decalAtlasTex);
+  const decalAtlas = track(
+    new THREE.MeshStandardMaterial({
+      map: decalAtlasTex,
+      transparent: true,
+      depthWrite: false,
+      roughness: 0.82,
+      metalness: 0,
+      envMapIntensity: 0.3,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    }),
   );
-  const posterMaterials = decals.posters.map((tex) =>
-    track(
-      new THREE.MeshStandardMaterial({
-        map: tex,
-        roughness: 0.78,
-        metalness: 0,
-        envMapIntensity: 0.35,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-        polygonOffsetUnits: -2,
-      }),
-    ),
-  );
-  const streetSignMaterials: Record<string, THREE.MeshBasicMaterial> = {};
-  for (const [name, tex] of Object.entries(decals.streetSigns)) {
-    streetSignMaterials[name] = track(
-      new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, toneMapped: true, transparent: true }),
-    );
-  }
 
   const fallbackUnitBox = new THREE.BoxGeometry(1, 1, 1);
   fallbackUnitBox.translate(0, 0.5, 0);
@@ -600,17 +644,22 @@ export function createWorldMaterials(
     facades,
     windowGlass,
     windowLit,
-    neon,
-    signs,
+    signAtlas,
+    signAtlasCell: (label: SignKey) => signCells[label],
+    signAtlasWhiteCell,
     signPlane,
     shopWindow,
     streetDetail,
     puddle,
     lampGlow,
     foam,
-    graffitiMaterials,
-    posterMaterials,
-    streetSignMaterials,
+    decalAtlas,
+    decalCell: (type, variant) => {
+      if (type === 'sign') return streetSignCells[String(variant)] ?? null;
+      const index = Math.abs(Math.floor(Number(variant) || 0));
+      if (type === 'graffiti') return graffitiCells[index % graffitiCells.length] ?? null;
+      return posterCells[index % posterCells.length] ?? null;
+    },
     hasRealTextures,
     fallbackUnitBox,
     signalBulb,
@@ -623,11 +672,7 @@ export function createWorldMaterials(
       // Nachts wird das Schaufenster warm, am Tag bleibt nur ein leises Restlicht.
       shopWindow.color.setRGB(0.9 - value * 0.45, 0.82 - value * 0.42, 0.72 - value * 0.38);
       // Neonflächen und Leuchtschilder werden nachts kräftiger (HDR > 1 für Bloom).
-      const neonBoost = 0.7 + value * 0.75;
-      neon.color.setScalar(neonBoost);
-      for (const key of Object.keys(signs) as SignKey[]) {
-        signs[key].color.setScalar(0.72 + value * 0.62);
-      }
+      signAtlas.color.setScalar(0.72 + value * 0.68);
       // Straßenlaternen: Lichtkegel am Boden nur nachts/Dämmerung sichtbar.
       lampGlow.opacity = Math.max(0, value - 0.12) * 0.9;
       lampGlow.visible = lampGlow.opacity > 0.01;
