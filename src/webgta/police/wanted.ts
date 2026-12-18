@@ -1,0 +1,186 @@
+import type { EventBus } from '../core/EventBus';
+import type { WebGtaEvents } from '../core/events';
+
+/**
+ * Fahndungssystem (rein simulativer Zustand, ohne Three/DOM):
+ * - Hitze 0..100, Sterne 0..5 gemäß Schwellen
+ * - Verbrechen erhöhen die Hitze (addHeat), nach einer Ruhephase ohne Sicht sinkt sie langsam
+ * - liefert das gespeicherte wanted-Objekt { heat, cooldownAt } und eine Adapter-Schnittstelle
+ *   für Save/HUD; Änderungen werden als `onWantedChange` auf dem EventBus veröffentlicht.
+ */
+
+export interface WantedState {
+  /** 0..100 */
+  heat: number;
+  /** Spielzeit (s), ab der die Hitze wieder sinken darf. */
+  cooldownAt: number;
+}
+
+export interface WantedSnapshot extends WantedState {
+  level: number;
+  inPursuit: boolean;
+}
+
+/** Untergrenze je Sternstufe: 0, 1★ ab 10, 2★ ab 25, 3★ ab 45, 4★ ab 65, 5★ ab 85. */
+export const WANTED_THRESHOLDS: readonly number[] = [0, 10, 25, 45, 65, 85];
+export const WANTED_MAX_HEAT = 100;
+export const WANTED_MAX_LEVEL = 5;
+/** Ruhezeit ohne Verbrechen und ohne Polizeisicht, bevor die Hitze sinkt. */
+export const WANTED_COOLDOWN_SECONDS = 6;
+/** Abkühlrate in Hitze-Punkten pro Sekunde. */
+export const WANTED_COOL_RATE = 1.5;
+
+export function starsForHeat(heat: number): number {
+  const safe = Math.max(0, Math.min(WANTED_MAX_HEAT, Number.isFinite(heat) ? heat : 0));
+  let level = 0;
+  for (let i = 1; i < WANTED_THRESHOLDS.length; i += 1) {
+    if (safe >= WANTED_THRESHOLDS[i]!) level = i;
+  }
+  return level;
+}
+
+/** Kleine Adapter-Schnittstelle für Save/HUD-Chats. */
+export interface WantedAdapter {
+  getState(): WantedState;
+  save(): WantedState;
+  load(state: Partial<WantedState> | null | undefined): void;
+}
+
+export class WantedSystem {
+  readonly adapter: WantedAdapter;
+
+  private heatValue = 0;
+  private cooldownAtValue = 0;
+  private levelValue = 0;
+  private clock = 0;
+  private lastEmittedHeat = -1;
+  private lastEmittedLevel = 0;
+  private lastReason = '';
+  private readonly bus: EventBus<WebGtaEvents> | null;
+
+  constructor(bus: EventBus<WebGtaEvents> | null = null) {
+    this.bus = bus;
+    this.adapter = {
+      getState: () => this.getState(),
+      save: () => this.getSaveData(),
+      load: (state) => this.load(state),
+    };
+  }
+
+  get heat(): number {
+    return this.heatValue;
+  }
+
+  get level(): number {
+    return this.levelValue;
+  }
+
+  get cooldownAt(): number {
+    return this.cooldownAtValue;
+  }
+
+  get inPursuit(): boolean {
+    return this.levelValue > 0;
+  }
+
+  get time(): number {
+    return this.clock;
+  }
+
+  /** Aktuelles wanted-Objekt für HUD/Save. */
+  getState(): WantedState {
+    return { heat: this.heatValue, cooldownAt: this.cooldownAtValue };
+  }
+
+  getSaveData(): WantedState {
+    return this.getState();
+  }
+
+  /** Lädt gespeicherte Werte (z. B. aus webgta.save.v1) und sendet bei Änderung ein Event. */
+  load(state: Partial<WantedState> | null | undefined): void {
+    if (!state) return;
+    const heat = typeof state.heat === 'number' && Number.isFinite(state.heat) ? state.heat : 0;
+    const cooldownAt =
+      typeof state.cooldownAt === 'number' && Number.isFinite(state.cooldownAt) ? state.cooldownAt : 0;
+    this.heatValue = Math.max(0, Math.min(WANTED_MAX_HEAT, heat));
+    this.cooldownAtValue = Math.max(0, cooldownAt);
+    this.levelValue = starsForHeat(this.heatValue);
+    this.lastEmittedHeat = -1;
+    this.lastEmittedLevel = 0;
+    this.emitIfChanged('Geladen', true);
+  }
+
+  /** Fügt Hitze hinzu (Verbrechen) und setzt die Ruhezeit neu. */
+  addHeat(amount: number, reason = ''): void {
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    const before = this.heatValue;
+    this.heatValue = Math.min(WANTED_MAX_HEAT, this.heatValue + amount);
+    if (this.heatValue <= before) return;
+    this.cooldownAtValue = this.clock + WANTED_COOLDOWN_SECONDS;
+    this.lastReason = reason;
+    this.recomputeLevel();
+    this.emitIfChanged(reason);
+  }
+
+  /**
+   * Pro Frame aufrufen. `inSight` = Polizei sieht den Spieler (dann kühlt nichts ab).
+   * Hitze sinkt erst nach Ablauf der Ruhezeit und nur ohne Sicht.
+   */
+  update(dt: number, inSight = false, reason = ''): void {
+    if (!Number.isFinite(dt) || dt <= 0) return;
+    const step = Math.min(dt, 0.25);
+    this.clock += step;
+    if (this.heatValue <= 0) {
+      this.heatValue = 0;
+      if (this.levelValue !== 0) {
+        this.recomputeLevel();
+        this.emitIfChanged(reason);
+      }
+      return;
+    }
+    if (inSight) {
+      // Sicht hält die Ruhezeit aufrecht, damit die Hitze nicht während der Jagd sinkt.
+      this.cooldownAtValue = Math.max(this.cooldownAtValue, this.clock + WANTED_COOLDOWN_SECONDS);
+      return;
+    }
+    if (this.clock < this.cooldownAtValue) return;
+    this.heatValue = Math.max(0, this.heatValue - WANTED_COOL_RATE * step);
+    this.lastReason = reason;
+    this.recomputeLevel();
+    this.emitIfChanged(reason);
+  }
+
+  /** Setzt die Fahndung zurück (Verhaftung, Tod, Cheat/Debug). */
+  reset(reason = ''): void {
+    const hadSomething =
+      this.heatValue !== 0 || this.cooldownAtValue !== 0 || this.levelValue !== 0;
+    this.heatValue = 0;
+    this.cooldownAtValue = 0;
+    this.levelValue = 0;
+    if (hadSomething) {
+      this.lastReason = reason;
+      this.emitIfChanged(reason, true);
+    }
+  }
+
+  private recomputeLevel(): void {
+    this.levelValue = starsForHeat(this.heatValue);
+  }
+
+  private emitIfChanged(reason: string, force = false): void {
+    const roundedHeat = Math.round(this.heatValue * 10) / 10;
+    const levelChanged = this.levelValue !== this.lastEmittedLevel;
+    const heatChanged = Math.abs(roundedHeat - this.lastEmittedHeat) >= 0.5;
+    if (!force && !levelChanged && !heatChanged) return;
+    const previousLevel = this.lastEmittedLevel;
+    this.lastEmittedLevel = this.levelValue;
+    this.lastEmittedHeat = roundedHeat;
+    this.bus?.emit('onWantedChange', {
+      level: this.levelValue,
+      previousLevel,
+      heat: roundedHeat,
+      inPursuit: this.levelValue > 0,
+      reason: reason || this.lastReason,
+    });
+  }
+}

@@ -21,6 +21,7 @@ import {
 } from './gfx/GraphicsPresets';
 import type { WorldBox } from './player/collision';
 import { PlayerModule } from './player/PlayerModule';
+import { PoliceSystem } from './police';
 import { VehicleShowcase } from './vehicle/VehicleShowcase';
 import { World } from './world';
 import './styles.css';
@@ -155,6 +156,7 @@ async function boot(): Promise<void> {
   refreshPlayerBoxes(spawnPoint.x, spawnPoint.z);
 
   let vehicles: VehicleShowcase;
+  let police: PoliceSystem;
   const player = new PlayerModule({
     scene: renderer.scene,
     camera: renderer.camera,
@@ -171,6 +173,11 @@ async function boot(): Promise<void> {
     parentElement: appElement,
     spawn: { x: spawnPoint.x, y: spawnGround, z: spawnPoint.z, yaw: Math.PI },
     onEnterVehicle: () => {
+      if (police.tryHijackVehicle(vehicles.manager)) {
+        player.touch.reset();
+        player.setOnFoot(false);
+        return;
+      }
       let best: (typeof vehicles.manager.vehicles)[number] | null = null;
       let bestDist = VEHICLE_ENTER_RANGE;
       for (const entry of vehicles.manager.vehicles) {
@@ -203,6 +210,18 @@ async function boot(): Promise<void> {
     vehicles.manager.exitVehicle();
   }
   player.setOnFoot(true);
+
+  // Polizei, Fahndung und Verhaftung.
+  police = new PoliceSystem({
+    scene: renderer.scene,
+    bus,
+    audio,
+    vfx: renderer.vfx,
+    world,
+    player,
+    vehicles: vehicles.manager,
+    preset: renderer.preset.name,
+  });
 
   // Nach dem Aussteigen den Spieler an die freie Stelle neben dem Auto setzen.
   bus.on('onVehicleExit', ({ vehicleId }) => {
@@ -316,6 +335,7 @@ async function boot(): Promise<void> {
       if (!isValidPresetName(name)) return;
       renderer.applyPreset(name);
       world.setPreset(name);
+      police.setPreset(name);
       storePreset(name);
       syncPresetUi();
       void unlockAudio().then(() => audio.playUiClick(760));
@@ -383,6 +403,7 @@ async function boot(): Promise<void> {
         syncTimeUi();
       }
       vehicles.fixedUpdate(dt);
+      police.fixedUpdate(dt);
     },
     update(dt) {
       elapsedSeconds += dt;
@@ -403,6 +424,7 @@ async function boot(): Promise<void> {
         world.update(dt, elapsedSeconds, pos.x, pos.z);
         renderer.updateShadowFollow(player.focusPoint);
       }
+      police.update(dt);
       if (debugCamera) {
         renderer.camera.position.set(debugCamera.px, debugCamera.py, debugCamera.pz);
         renderer.camera.lookAt(debugCamera.tx, debugCamera.ty, debugCamera.tz);
@@ -458,7 +480,10 @@ async function boot(): Promise<void> {
       triangles: renderer.renderer.info.render.triangles,
       vehicle: vehicles.getDebugState(),
       world: world.getState(),
+      police: police.getDebugState(),
     }),
+    police,
+    wanted: () => police.wanted,
     getWorldState: () => world.getState(),
     ramProps: (x: number, z: number, dirX: number, dirZ: number, strength: number, radius = 2.4) =>
       world.ram(x, z, dirX, dirZ, strength, radius),
@@ -480,6 +505,7 @@ async function boot(): Promise<void> {
       if (!isValidPresetName(name)) return;
       renderer.applyPreset(name);
       world.setPreset(name);
+      police.setPreset(name);
       storePreset(name);
       syncPresetUi();
     },
@@ -495,6 +521,7 @@ async function boot(): Promise<void> {
     window.removeEventListener('resize', resize);
     window.removeEventListener('orientationchange', resize);
     document.removeEventListener('visibilitychange', onVisibility);
+    police.dispose();
     player.dispose();
     vehicles.dispose();
     world.dispose();
