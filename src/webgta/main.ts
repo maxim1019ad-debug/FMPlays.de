@@ -23,6 +23,7 @@ import type { WorldBox } from './player/collision';
 import { PlayerModule } from './player/PlayerModule';
 import { PoliceSystem } from './police';
 import { SaveManager } from './save/SaveManager';
+import { TrafficSystem, type PlayerVehicleInfo, type TrafficCarKind } from './traffic';
 import { GameUi } from './ui/GameUi';
 import { VehicleShowcase } from './vehicle/VehicleShowcase';
 import { World } from './world';
@@ -31,6 +32,15 @@ import './styles.css';
 const SETTINGS_KEY = 'webgta.settings.v1';
 /** Reichweite, in der der Spieler ein Fahrzeug mit F betreten kann. */
 const VEHICLE_ENTER_RANGE = 5;
+/** Zuordnung NPC-Fahrzeugart → Fahrzeug-Spec des Spielermoduls (fürs Kavern). */
+const NPC_KIND_TO_SPEC: Record<TrafficCarKind, string> = {
+  sedan: 'kestrel240',
+  taxi: 'cityCab90',
+  suv: 'bronto440',
+  sport: 'viperaRS',
+  van: 'bronto440',
+  truck: 'terraHauler',
+};
 
 function byId<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -159,6 +169,21 @@ async function boot(): Promise<void> {
 
   let vehicles: VehicleShowcase;
   let police: PoliceSystem;
+  let traffic: TrafficSystem;
+  // Verkehr & Fußgänger: schmale Brücke zum Spielerauto/Spieler (Fahrzeuge, Position, Schaden).
+  const playerVehicleInfo: PlayerVehicleInfo = {
+    id: '',
+    x: 0,
+    z: 0,
+    heading: 0,
+    vx: 0,
+    vz: 0,
+    speed: 0,
+    halfWidth: 1,
+    halfLength: 2.3,
+    destroyed: false,
+  };
+  const playerPositionInfo = { x: 0, z: 0 };
   const player = new PlayerModule({
     scene: renderer.scene,
     camera: renderer.camera,
@@ -193,6 +218,27 @@ async function boot(): Promise<void> {
           bestDist = dist;
         }
       }
+      // NPC-Auto in der Nähe? Dann Verkehrsfahrzeug kavern (nächstes gewinnt).
+      const npcInfo = traffic.getVehicleAt(player.controller.position.x, player.controller.position.z, VEHICLE_ENTER_RANGE + 0.8);
+      if (npcInfo) {
+        const npcDist = Math.hypot(npcInfo.x - player.controller.position.x, npcInfo.z - player.controller.position.z);
+        if (npcDist < bestDist) {
+          const hijacked = traffic.hijackNearestVehicle(player.controller.position.x, player.controller.position.z, VEHICLE_ENTER_RANGE + 0.8);
+          if (hijacked) {
+            const entry = vehicles.manager.spawnVehicle(NPC_KIND_TO_SPEC[hijacked.kind], hijacked.x, hijacked.z, hijacked.heading);
+            if (vehicles.manager.enterVehicle(entry)) {
+              player.touch.reset();
+              player.setOnFoot(false);
+              bus.emit('onNotification', {
+                text: `${hijacked.label} übernommen.`,
+                tone: 'info',
+                durationMs: 1800,
+              });
+              return;
+            }
+          }
+        }
+      }
       if (best && vehicles.manager.enterVehicle(best)) {
         player.touch.reset();
         player.setOnFoot(false);
@@ -223,6 +269,51 @@ async function boot(): Promise<void> {
     player,
     vehicles: vehicles.manager,
     preset: renderer.preset.name,
+  });
+
+  // Verkehr & Fußgänger (NPC-Autos auf dem Straßengraph, Fußgänger auf Gehwegen).
+  traffic = new TrafficSystem({
+    scene: renderer.scene,
+    graph: world.graph,
+    vfx: renderer.vfx,
+    bus,
+    preset: renderer.preset.name,
+    camera: renderer.camera,
+    targets: player.targets,
+    player: {
+      getPlayerVehicle: () => {
+        const active = vehicles.manager.active;
+        if (!active || active.physics.destroyed) return null;
+        const p = active.physics;
+        playerVehicleInfo.id = active.id;
+        playerVehicleInfo.x = p.x;
+        playerVehicleInfo.z = p.z;
+        playerVehicleInfo.heading = p.heading;
+        playerVehicleInfo.vx = p.vx;
+        playerVehicleInfo.vz = p.vz;
+        playerVehicleInfo.speed = p.speed;
+        playerVehicleInfo.halfWidth = p.spec.halfWidth;
+        playerVehicleInfo.halfLength = p.spec.halfLength;
+        playerVehicleInfo.destroyed = p.destroyed;
+        return playerVehicleInfo;
+      },
+      damagePlayerVehicle: (amount) => {
+        const active = vehicles.manager.active;
+        if (active && !active.physics.destroyed) active.physics.applyDamage(amount);
+      },
+      getPlayerPosition: () => {
+        const active = vehicles.manager.active;
+        if (active && !active.physics.destroyed) {
+          playerPositionInfo.x = active.physics.x;
+          playerPositionInfo.z = active.physics.z;
+        } else {
+          const pos = player.controller.position;
+          playerPositionInfo.x = pos.x;
+          playerPositionInfo.z = pos.z;
+        }
+        return playerPositionInfo;
+      },
+    },
   });
 
   // HUD, Minimap, Menüs und Touch-Steuerung kommen aus ui/ – das kleine Spieler-HUD
@@ -272,6 +363,7 @@ async function boot(): Promise<void> {
   let lastEmittedHour = Math.floor(hours);
   let lastEmittedPhase = dayState.phase;
   let hudAccumulator = 0;
+  let sirenTimer = 0;
 
   // Fokus für die Schattenkamera: Startpunkt des Spielers.
   renderer.updateShadowFollow(player.focusPoint);
@@ -343,6 +435,7 @@ async function boot(): Promise<void> {
       renderer.applyPreset(name);
       world.setPreset(name);
       police.setPreset(name);
+      traffic.setPreset(name);
       storePreset(name);
       syncPresetUi();
       void unlockAudio().then(() => audio.playUiClick(760));
@@ -413,6 +506,7 @@ async function boot(): Promise<void> {
       }
       vehicles.fixedUpdate(dt);
       police.fixedUpdate(dt);
+      traffic.fixedUpdate(dt);
     },
     update(dt) {
       elapsedSeconds += dt;
@@ -434,6 +528,16 @@ async function boot(): Promise<void> {
         renderer.updateShadowFollow(player.focusPoint);
       }
       police.update(dt);
+      traffic.update(dt);
+      // Sirene bei laufender Fahndung: Fußgänger in der Nähe geraten in Panik.
+      sirenTimer -= dt;
+      if (sirenTimer <= 0 && police.getDebugState().inPursuit) {
+        sirenTimer = 0.8;
+        const activeForSiren = vehicles.manager.active;
+        const bx = activeForSiren && !activeForSiren.physics.destroyed ? activeForSiren.physics.x : player.controller.position.x;
+        const bz = activeForSiren && !activeForSiren.physics.destroyed ? activeForSiren.physics.z : player.controller.position.z;
+        traffic.reportSiren(bx, bz, 75);
+      }
       if (debugCamera) {
         renderer.camera.position.set(debugCamera.px, debugCamera.py, debugCamera.pz);
         renderer.camera.lookAt(debugCamera.tx, debugCamera.ty, debugCamera.tz);
@@ -510,6 +614,7 @@ async function boot(): Promise<void> {
       renderer.applyPreset(name);
       world.setPreset(name);
       police.setPreset(name);
+      traffic.setPreset(name);
       storePreset(name);
       syncPresetUi();
     },
@@ -551,9 +656,11 @@ async function boot(): Promise<void> {
       drawCalls: renderer.renderer.info.render.calls,
       triangles: renderer.renderer.info.render.triangles,
       vehicle: vehicles.getDebugState(),
+      traffic: traffic.getDebugState(),
       world: world.getState(),
       police: police.getDebugState(),
     }),
+    trafficSystem: traffic,
     police,
     wanted: () => police.wanted,
     getWorldState: () => world.getState(),
@@ -578,6 +685,7 @@ async function boot(): Promise<void> {
       renderer.applyPreset(name);
       world.setPreset(name);
       police.setPreset(name);
+      traffic.setPreset(name);
       storePreset(name);
       syncPresetUi();
     },
@@ -597,6 +705,7 @@ async function boot(): Promise<void> {
     window.removeEventListener('resize', resize);
     window.removeEventListener('orientationchange', resize);
     document.removeEventListener('visibilitychange', onVisibility);
+    traffic.dispose();
     police.dispose();
     player.dispose();
     ui?.dispose();
@@ -612,6 +721,7 @@ async function boot(): Promise<void> {
 
   // Bus-Verdrahtung für HUD/Telemetrie (Demonstration der Event-Verträge).
   bus.on('onPresetChange', ({ preset }) => {
+    traffic.setPreset(preset);
     if (presetButtons.some((button) => button.dataset.preset === preset)) {
       qualityEl.textContent = renderer.preset.label;
     }

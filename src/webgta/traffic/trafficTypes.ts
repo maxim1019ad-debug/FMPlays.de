@@ -1,0 +1,219 @@
+import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
+
+/**
+ * Reine Daten & Schnittstellen für Verkehr und Fußgänger (ohne Three/DOM).
+ * Fiktive Fahrzeugarten und -farben, keine echten Marken.
+ */
+
+export type TrafficCarKind = 'sedan' | 'taxi' | 'suv' | 'sport' | 'van' | 'truck';
+
+export interface TrafficCarSpec {
+  id: TrafficCarKind;
+  label: string;
+  /** Länge in Metern (entlang +Z bei heading 0). */
+  length: number;
+  width: number;
+  height: number;
+  wheelBase: number;
+  mass: number;
+  maxHealth: number;
+  /** Lackfarben (fiktive Palette). */
+  colors: readonly number[];
+}
+
+export const TRAFFIC_CAR_SPECS: Readonly<Record<TrafficCarKind, TrafficCarSpec>> = {
+  sedan: {
+    id: 'sedan',
+    label: 'Limousine',
+    length: 4.6,
+    width: 1.84,
+    height: 1.44,
+    wheelBase: 2.72,
+    mass: 1400,
+    maxHealth: 100,
+    colors: [0x8a9099, 0x2f5d8a, 0x7a2a2a, 0xd8d5cc, 0x23262b, 0xb9bcc2, 0x365d45],
+  },
+  taxi: {
+    id: 'taxi',
+    label: 'Taxi',
+    length: 4.78,
+    width: 1.86,
+    height: 1.52,
+    wheelBase: 2.84,
+    mass: 1500,
+    maxHealth: 110,
+    colors: [0xe8b21a, 0xd9a514],
+  },
+  suv: {
+    id: 'suv',
+    label: 'SUV',
+    length: 4.72,
+    width: 1.98,
+    height: 1.84,
+    wheelBase: 2.76,
+    mass: 2050,
+    maxHealth: 140,
+    colors: [0x2e4a35, 0x1d2024, 0x8f8270, 0x2a3f5c],
+  },
+  sport: {
+    id: 'sport',
+    label: 'Sportwagen',
+    length: 4.3,
+    width: 1.9,
+    height: 1.2,
+    wheelBase: 2.52,
+    mass: 1250,
+    maxHealth: 90,
+    colors: [0xb5202c, 0xd8c21c, 0x1f8fa8, 0xd96a16, 0x1b1d21],
+  },
+  van: {
+    id: 'van',
+    label: 'Van',
+    length: 5.2,
+    width: 2.02,
+    height: 2.16,
+    wheelBase: 3.1,
+    mass: 2200,
+    maxHealth: 130,
+    colors: [0xd9d9d4, 0x9aa0a8, 0x2c5b84, 0x6b7a5a],
+  },
+  truck: {
+    id: 'truck',
+    label: 'LKW',
+    length: 7.2,
+    width: 2.44,
+    height: 3.0,
+    wheelBase: 4.2,
+    mass: 5200,
+    maxHealth: 220,
+    colors: [0xd6d6d2, 0x8b9199, 0x2a4c78, 0x8a3a2a],
+  },
+};
+
+export const TRAFFIC_CAR_KINDS: readonly TrafficCarKind[] = ['sedan', 'taxi', 'suv', 'sport', 'van', 'truck'];
+
+/** Relative Häufigkeit der Fahrzeugarten beim Spawn. */
+export const TRAFFIC_CAR_WEIGHTS: readonly number[] = [0.3, 0.14, 0.2, 0.12, 0.16, 0.08];
+
+export interface TrafficPresetConfig {
+  maxCars: number;
+  maxPeds: number;
+  /** Autos erscheinen in diesem Abstand um den Fokus (außerhalb der Chunk-Sichtweite). */
+  carSpawnMin: number;
+  carSpawnMax: number;
+  carDespawn: number;
+  pedSpawnMin: number;
+  pedSpawnMax: number;
+  pedDespawn: number;
+  /** Ab dieser Entfernung zur Kamera werden Autos als einfache Instanz gezeichnet. */
+  carFarLod: number;
+  /** Ab dieser Entfernung zum Fokus werden Fußgänger ausgeblendet. */
+  pedDrawDistance: number;
+  shadows: boolean;
+}
+
+export const TRAFFIC_PRESETS: Readonly<Record<GraphicsPresetName, TrafficPresetConfig>> = {
+  low: {
+    maxCars: 18,
+    maxPeds: 38,
+    carSpawnMin: 114,
+    carSpawnMax: 142,
+    carDespawn: 158,
+    pedSpawnMin: 22,
+    pedSpawnMax: 88,
+    pedDespawn: 104,
+    carFarLod: 42,
+    pedDrawDistance: 62,
+    shadows: false,
+  },
+  medium: {
+    maxCars: 34,
+    maxPeds: 72,
+    carSpawnMin: 172,
+    carSpawnMax: 204,
+    carDespawn: 224,
+    pedSpawnMin: 26,
+    pedSpawnMax: 128,
+    pedDespawn: 148,
+    carFarLod: 60,
+    pedDrawDistance: 84,
+    shadows: true,
+  },
+  high: {
+    maxCars: 52,
+    maxPeds: 110,
+    carSpawnMin: 262,
+    carSpawnMax: 300,
+    carDespawn: 330,
+    pedSpawnMin: 30,
+    pedSpawnMax: 180,
+    pedDespawn: 205,
+    carFarLod: 82,
+    pedDrawDistance: 110,
+    shadows: true,
+  },
+};
+
+/** Fahrerseitige Kollisionsinfo des Spielerautos (vom Fahrzeug-Modul geliefert). */
+export interface PlayerVehicleInfo {
+  id: string;
+  x: number;
+  z: number;
+  heading: number;
+  vx: number;
+  vz: number;
+  speed: number;
+  halfWidth: number;
+  halfLength: number;
+  destroyed: boolean;
+}
+
+/**
+ * Schmale Brücke zum Spielerfahrzeug (main.ts verdrahtet VehicleManager/ThirdPersonCamera).
+ * NPCs können so mit dem Spielerauto kollidieren und Schaden an es weitergeben.
+ */
+export interface TrafficPlayerBridge {
+  getPlayerVehicle(): PlayerVehicleInfo | null;
+  damagePlayerVehicle(amount: number, x: number, z: number): void;
+  /** Position des Spielers (im Auto oder zu Fuß), für Fußgänger-Ausweichen und Sicht-Fokus. */
+  getPlayerPosition(): { x: number; z: number } | null;
+}
+
+/** Ereignis-Empfänger der Simulation (VFX/HUD hängen hier, die Simulation bleibt Three-frei). */
+export interface TrafficEventSink {
+  carCollision(x: number, z: number, strength: number): void;
+  carDamage(carId: string, health: number, maxHealth: number, amount: number, x: number, z: number): void;
+  carExplode(carId: string, x: number, z: number): void;
+  carHonk(x: number, z: number): void;
+  pedHit(pedId: string, x: number, z: number, dirX: number, dirZ: number, severe: boolean, amount: number): void;
+}
+
+export const NOOP_TRAFFIC_SINK: TrafficEventSink = {
+  carCollision: () => {},
+  carDamage: () => {},
+  carExplode: () => {},
+  carHonk: () => {},
+  pedHit: () => {},
+};
+
+/** Sichtbare Looks für Fußgänger (Haut, Oberteil, Hose, Haare, Körpergröße). */
+export interface PedLook {
+  skin: number;
+  top: number;
+  bottom: number;
+  hair: number;
+  height: number;
+}
+
+export const PED_LOOKS: readonly PedLook[] = [
+  { skin: 0xd9a07a, top: 0x3b6ea5, bottom: 0x2a2f3a, hair: 0x2b1d14, height: 1.0 },
+  { skin: 0xb97a55, top: 0xa63a3a, bottom: 0x3a3f4a, hair: 0x14100c, height: 0.96 },
+  { skin: 0xf0c3a0, top: 0x4f8a5b, bottom: 0x4a4034, hair: 0x8a6a3a, height: 1.04 },
+  { skin: 0x8a5a3c, top: 0xd9c7a0, bottom: 0x2f3542, hair: 0x0e0c0a, height: 0.98 },
+  { skin: 0xc98f68, top: 0x6a4fa3, bottom: 0x343a44, hair: 0x3b2a1a, height: 0.93 },
+  { skin: 0xe0b48f, top: 0x2f2f34, bottom: 0x4a5a6a, hair: 0xb8a070, height: 1.02 },
+  { skin: 0xa96f4a, top: 0xd98a2b, bottom: 0x2b3038, hair: 0x1a1410, height: 0.97 },
+  { skin: 0xf2cdb0, top: 0x3a8a8a, bottom: 0x52463a, hair: 0x5a3a24, height: 1.05 },
+  { skin: 0x7a4e34, top: 0xb0b4ba, bottom: 0x2e323c, hair: 0x101010, height: 1.0 },
+  { skin: 0xd0a080, top: 0x8a2f5a, bottom: 0x30343e, hair: 0x6a4a2a, height: 0.95 },
+];
