@@ -1182,8 +1182,26 @@ async function boot(): Promise<void> {
     onUnlock: () => audio.playPickup(),
   });
 
+  const roundInput = (value: number): number => Math.round(value * 1000) / 1000;
+  const readInputDebug = () => {
+    const axes = input.getVirtualAxes();
+    const driving = vehicles.manager.getDrivingInputState();
+    return {
+      joystickX: roundInput(axes.x),
+      joystickY: roundInput(axes.y),
+      steer: roundInput(driving.steer),
+      throttle: roundInput(driving.throttle),
+      brake: roundInput(driving.brake),
+      forward: input.isDown('forward'),
+      backward: input.isDown('backward'),
+      left: input.isDown('left'),
+      right: input.isDown('right'),
+    };
+  };
+
   // Kleine Debug-Schnittstelle für die Konsole (nur lesend/Steuerung, kein Spielzustand).
   (window as unknown as { __webgta?: unknown }).__webgta = {
+    getInput: readInputDebug,
     getState: () => ({
       phase: dayState.phase,
       hours: dayState.timeHours,
@@ -1203,6 +1221,7 @@ async function boot(): Promise<void> {
       drawCalls: renderer.renderer.info.render.calls,
       triangles: renderer.renderer.info.render.triangles,
       vehicle: vehicles.getDebugState(),
+      input: readInputDebug(),
       traffic: traffic.getDebugState(),
       world: world.getState(),
       police: police.getDebugState(),

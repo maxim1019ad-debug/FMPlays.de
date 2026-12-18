@@ -3,6 +3,7 @@ import type { AudioEngine } from '../core/AudioEngine';
 import type { EventBus } from '../core/EventBus';
 import type { WebGtaEvents } from '../core/events';
 import type { InputManager } from '../core/InputManager';
+import { combinePlayerMove } from '../core/analogInput';
 import type { VfxSystem } from '../vfx/VfxSystem';
 import { computeAimAssist, type AimAssistResult } from './aimAssist';
 import { AmmoPickups } from './AmmoPickups';
@@ -211,10 +212,17 @@ export class PlayerModule {
     }
     this.camera.addLook(lookX, lookY);
 
-    // Bewegungs-Eingabe zusammenführen (Tastatur + Touch-Joystick).
-    let moveX = (input.isDown('right') ? 1 : 0) - (input.isDown('left') ? 1 : 0);
-    let moveZ = (input.isDown('forward') ? 1 : 0) - (input.isDown('backward') ? 1 : 0);
-    let sprint = input.isDown('sprint');
+    // Bewegungs-Eingabe zusammenführen: Tastatur digital, Touch-Joystick analog (360°).
+    const axes = input.getVirtualAxes();
+    const combined = combinePlayerMove(
+      (input.isDown('right') ? 1 : 0) - (input.isDown('left') ? 1 : 0),
+      (input.isDown('forward') ? 1 : 0) - (input.isDown('backward') ? 1 : 0),
+      axes.x,
+      axes.y,
+    );
+    let moveX = combined.x;
+    let moveZ = combined.z;
+    let sprint = input.isDown('sprint') || combined.sprint;
     let jumpPressed = input.wasPressed('jump');
     let crouchHeld = input.isDown('crouch');
     let aimHeld = input.isDown('aim');

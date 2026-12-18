@@ -680,6 +680,11 @@
   pointer-events: none;
 }
 
+/* Beim Loslassen gleitet der Knopf sanft zur Mitte zurück, beim Ziehen folgt er direkt. */
+.wg-ctl__stick:not(.is-active) .wg-ctl__knob {
+  transition: transform 0.12s ease-out;
+}
+
 .wg-ctl__buttons {
   right: max(12px, env(safe-area-inset-right));
   bottom: max(14px, env(safe-area-inset-bottom));

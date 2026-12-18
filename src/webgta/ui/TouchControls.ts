@@ -1,4 +1,5 @@
 import type { InputAction, InputManager } from '../core/InputManager';
+import { normalizeStick } from '../core/analogInput';
 import { TOUCH_BUTTON_LABELS } from './content';
 
 export interface TouchControlsOptions {
@@ -29,7 +30,6 @@ const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
   { id: 'aim', label: TOUCH_BUTTON_LABELS.aim, actions: ['aim'], className: 'wg-ctl-btn--aim', ariaLabel: 'Zielen' },
 ];
 
-const STICK_ACTION_THRESHOLD = 0.38;
 const LOOK_SENSITIVITY_MULTIPLIER = 2.2;
 
 /**
@@ -59,7 +59,6 @@ export class TouchControls {
   private stickMaxDistance = 44;
   private stickX = 0;
   private stickY = 0;
-  private stickActions: InputAction[] = [];
 
   // Buttons: Pointer-ID → Aktion(en) + Element + Quellen-ID
   private readonly buttonPointers = new Map<
@@ -185,31 +184,12 @@ export class TouchControls {
     const dx = clientX - this.stickCenterX;
     const dy = clientY - this.stickCenterY;
     const max = this.stickMaxDistance;
-    const dist = Math.hypot(dx, dy);
-    const clamped = dist > max ? max / dist : 1;
-    const kx = dx * clamped;
-    const ky = dy * clamped;
-    this.stickX = Math.max(-1, Math.min(1, kx / max));
-    this.stickY = Math.max(-1, Math.min(1, ky / max));
-    this.knobEl.style.transform = `translate(${kx.toFixed(1)}px, ${ky.toFixed(1)}px)`;
-
-    this.input.setVirtualAxes(this.stickX, -this.stickY);
-
-    const desired: InputAction[] = [];
-    if (this.stickY < -STICK_ACTION_THRESHOLD) desired.push('forward');
-    else if (this.stickY > STICK_ACTION_THRESHOLD) desired.push('backward');
-    if (this.stickX < -STICK_ACTION_THRESHOLD) desired.push('left');
-    else if (this.stickX > STICK_ACTION_THRESHOLD) desired.push('right');
-
-    // Aktionen, die nicht mehr gewünscht sind, loslassen.
-    for (const action of this.stickActions) {
-      if (!desired.includes(action)) this.input.setVirtualAction(action, 'stick', false);
-    }
-    // Neue Aktionen drücken.
-    for (const action of desired) {
-      if (!this.stickActions.includes(action)) this.input.setVirtualAction(action, 'stick', true);
-    }
-    this.stickActions = desired;
+    // Analoger Vektor: x rechts (+), y vorwärts (+); Knopf folgt der Auslenkung.
+    const vec = normalizeStick(dx, dy, max);
+    this.stickX = vec.x;
+    this.stickY = vec.y;
+    this.knobEl.style.transform = `translate(${(vec.x * max).toFixed(1)}px, ${(-vec.y * max).toFixed(1)}px)`;
+    this.input.setVirtualAxes(vec.x, vec.y);
   }
 
   private resetStick(): void {
@@ -219,10 +199,6 @@ export class TouchControls {
     this.stickY = 0;
     this.knobEl.style.transform = 'translate(0px, 0px)';
     this.input.setVirtualAxes(0, 0);
-    for (const action of this.stickActions) {
-      this.input.setVirtualAction(action, 'stick', false);
-    }
-    this.stickActions = [];
   }
 
   // ------------------------------------------------------------ Buttons
@@ -292,7 +268,7 @@ export class TouchControls {
   // ------------------------------------------------------------ Aufräumen
 
   private releaseAll(): void {
-    if (this.stickPointerId !== null || this.stickActions.length > 0 || this.stickX !== 0 || this.stickY !== 0) {
+    if (this.stickPointerId !== null || this.stickX !== 0 || this.stickY !== 0) {
       this.resetStick();
     }
     for (const [pointerId, entry] of this.buttonPointers) {

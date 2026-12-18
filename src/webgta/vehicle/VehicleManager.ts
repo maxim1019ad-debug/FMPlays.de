@@ -6,6 +6,7 @@ import type { VehicleAudio } from '../audio/VehicleAudio';
 import type { ThirdPersonCamera } from '../render/camera';
 import type { VehicleEffects } from './VehicleEffects';
 import { VehiclePhysics, IDLE_INPUT, computeRpm, type ColliderBox, type VehicleInputState } from './VehiclePhysics';
+import { DrivingInputProcessor, type RawDrivingInput } from './drivingInput';
 import { VehicleRig, type RigVisualState } from './VehicleRig';
 import type { VehicleTemplateCache } from './VehicleAssets';
 import { clamp, getVehicleSpec, lerp } from './vehicleData';
@@ -66,6 +67,7 @@ export class VehicleManager {
   private readonly playerPos = new THREE.Vector3();
   private onFoot = false;
   private footHeading = 0;
+  private readonly driveInput = new DrivingInputProcessor();
   private disposed = false;
 
   private readonly tempA = new THREE.Vector3();
@@ -145,6 +147,7 @@ export class VehicleManager {
     if (entry.physics.destroyed) return false;
     this.active = entry;
     this.onFoot = false;
+    this.driveInput.reset();
     this.camera.snapBehind(entry.physics.heading);
     this.bus?.emit('onVehicleEnter', {
       vehicleId: entry.id,
@@ -199,6 +202,7 @@ export class VehicleManager {
         this.footHeading = entry.physics.heading;
         this.onFoot = true;
         this.active = null;
+        this.driveInput.reset();
         this.audio.silenceEngine();
         this.bus?.emit('onVehicleExit', { vehicleId: entry.id, playerId: 'player' });
         return true;
@@ -248,18 +252,24 @@ export class VehicleManager {
 
   // ------------------------------------------------------------ Eingabe
 
-  private readDrivingInput(): VehicleInputState {
-    const forward = this.input.isDown('forward');
-    const backward = this.input.isDown('backward');
-    const left = this.input.isDown('left');
-    const right = this.input.isDown('right');
-    return {
-      throttle: forward && !backward ? 1 : 0,
-      brake: backward && !forward ? 1 : 0,
-      steer: (right ? 1 : 0) - (left ? 1 : 0),
+  private readDrivingInput(dt: number, entry: VehicleEntry): VehicleInputState {
+    const axes = this.input.getVirtualAxes();
+    const raw: RawDrivingInput = {
+      forward: this.input.isDown('forward'),
+      backward: this.input.isDown('backward'),
+      left: this.input.isDown('left'),
+      right: this.input.isDown('right'),
+      stickX: axes.x,
+      stickY: axes.y,
       handbrake: this.input.isDown('handbrake'),
       nitro: this.input.isDown('sprint'),
     };
+    return this.driveInput.update(dt, raw, entry.physics.speed, entry.physics.spec.maxSpeed);
+  }
+
+  /** Aktuelle geglättete Fahr-Eingabe (für Debug/Anzeige). */
+  getDrivingInputState(): { steer: number; throttle: number; brake: number } {
+    return { steer: this.driveInput.steer, throttle: this.driveInput.throttle, brake: this.driveInput.brake };
   }
 
   // ------------------------------------------------------------ Fester Physikschritt
@@ -268,7 +278,7 @@ export class VehicleManager {
     if (this.disposed) return;
     for (const entry of this.vehicles) {
       const isPlayer = entry === this.active;
-      const input = isPlayer ? this.readDrivingInput() : IDLE_INPUT;
+      const input = isPlayer ? this.readDrivingInput(dt, entry) : IDLE_INPUT;
       entry.throttleInput = isPlayer ? input.throttle : 0;
       entry.physics.step(dt, input, this.colliders);
 
@@ -402,8 +412,8 @@ export class VehicleManager {
 
     // Blinker: blinkt beim Lenken und läuft kurz nach.
     if (isPlayer && !p.destroyed) {
-      const steerInput = (this.input.isDown('right') ? 1 : 0) - (this.input.isDown('left') ? 1 : 0);
-      if (steerInput !== 0) {
+      const steerInput = this.driveInput.steer;
+      if (Math.abs(steerInput) > 0.15) {
         entry.indicator = steerInput > 0 ? 1 : -1;
         entry.indicatorHold = 0.55;
       } else if (entry.indicatorHold > 0) {
