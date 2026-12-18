@@ -29,6 +29,7 @@ import type { AssetLibrary } from './assets';
 import type { SignalColor, SignalGroup } from './types';
 import { enableBloom } from '../gfx/Materials';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
+import { lodKeyFor } from './assetLods';
 import { STREET_SIGN_NAMES } from './decals';
 import { mulberry32 } from '../gfx/noise';
 
@@ -47,6 +48,8 @@ export interface ChunkResources {
   propSystem: DestructiblePropSystem;
   /** Grafik-Preset: Low spart Mikro-Details, Pfützen, Graffiti und Straßenmüll. */
   preset?: GraphicsPresetName;
+  /** Fern-Chunk: leichte Vegetations-LODs, keine Mikro-Props, keine Schatten. */
+  lod?: 'near' | 'far';
 }
 
 interface DecalRequest {
@@ -197,7 +200,10 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
   const detailBuilder = new GeoBuilder();
   const puddleBuilder = new GeoBuilder();
   const lampGlowBuilder = new GeoBuilder();
-  const detailed = (res.preset ?? 'high') !== 'low';
+  const presetName = res.preset ?? 'high';
+  const detailed = presetName !== 'low';
+  const quality = presetName === 'low' ? 0 : presetName === 'medium' ? 1 : 2;
+  const farLod = res.lod === 'far';
 
   const merged: THREE.BufferGeometry[] = [];
   const instanced: THREE.InstancedMesh[] = [];
@@ -323,7 +329,7 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
   for (let ri = 0; ri < roadRects.length; ri += 1) {
     const rect = roadRects[ri]!;
     roadBuilder.addGroundQuad((rect.x0 + rect.x1) / 2, (rect.z0 + rect.z1) / 2, rect.x1 - rect.x0, rect.z1 - rect.z0, 0, 0xffffff, 7);
-    addRoadSurfaceDetails(rect, ri);
+    if (!farLod) addRoadSurfaceDetails(rect, ri);
   }
   for (const mark of getMarkingsInChunk(cx, cz)) {
     // Abgenutzte Markierungen: leichte Helligkeitsschwankung je Fläche (Reifenabrieb, Schmutz).
@@ -344,7 +350,7 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
       addRealBuilding(buildingBuilders, spec, district, baseY, signRequests);
       addCollider(spec.x - spec.w / 2, spec.x + spec.w / 2, baseY, baseY + spec.h, spec.z - spec.d / 2, spec.z + spec.d / 2, 'building');
       // Graffiti und Plakate an der Straßenseite (+Z), fiktive Motive.
-      if (detailed && spec.w > 6 && spec.h > 4) {
+      if (detailed && !farLod && spec.w > 6 && spec.h > 4) {
         const seed = (Math.round(spec.x * 7.3) * 73856093) ^ (Math.round(spec.z * 11.9) * 19349663) ^ 0x51ed;
         const r = mulberry32(seed);
         const cosY = Math.cos(spec.yaw);
@@ -391,6 +397,11 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
         if (veg.key === 'bush') height *= 0.9;
         if (modelKey === 'real-bush-d') height *= 0.55;
         if (modelKey.startsWith('real-bush')) height = Math.max(0.55, height);
+      }
+      // Low nutzt die leichten Vegetations-LODs auch im Nahbereich (Mittelklasse-Handy).
+      if (farLod || quality === 0) {
+        const lodKey = lodKeyFor(modelKey);
+        if (lodKey && assets.get(lodKey)) modelKey = lodKey;
       }
       const template = assets.get(modelKey);
       if (!template || template.parts.length === 0) continue;
@@ -602,8 +613,8 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     const flowerTpl = assets.get('real2-flower');
     const trashTpl = assets.get('real2-trashbag');
     const barrierTpl = assets.get('real2-barrier');
-    const grassSpots = detailed ? 7 : 3;
-    if (grassTpl && grassTpl.parts.length > 0) {
+    const grassSpots = quality === 2 ? 7 : quality === 1 ? 4 : 2;
+    if (!farLod && grassTpl && grassTpl.parts.length > 0) {
       let placed = 0;
       let guard = 0;
       while (placed < grassSpots && guard < grassSpots * 4) {
@@ -623,8 +634,8 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
         placed += 1;
       }
     }
-    if (flowerTpl && flowerTpl.parts.length > 0 && (plan.kind === 'park' || plan.kind === 'plaza' || plan.kind === 'beachPark')) {
-      const flowers = detailed ? 6 : 3;
+    if (!farLod && quality > 0 && flowerTpl && flowerTpl.parts.length > 0 && (plan.kind === 'park' || plan.kind === 'plaza' || plan.kind === 'beachPark')) {
+      const flowers = quality === 2 ? 6 : 3;
       for (let i = 0; i < flowers; i += 1) {
         const fx = lot.x0 + 3 + microRng() * Math.max(1, lotW - 6);
         const fz = lot.z0 + 3 + microRng() * Math.max(1, lotD - 6);
@@ -637,7 +648,7 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
         );
       }
     }
-    if (detailed && trashTpl && trashTpl.parts.length > 0 && microRng() < 0.42) {
+    if (!farLod && detailed && trashTpl && trashTpl.parts.length > 0 && microRng() < 0.42) {
       const tx = lot.x0 + 1.6 + microRng() * Math.max(1, lotW - 3.2);
       const tz = lot.z1 - 1.4;
       const ty = getGroundHeight(tx, tz);
@@ -649,7 +660,7 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
         );
       }
     }
-    if (detailed && barrierTpl && barrierTpl.parts.length > 0 && (plan.ramps.length > 0 || microRng() < 0.12)) {
+    if (!farLod && detailed && barrierTpl && barrierTpl.parts.length > 0 && (plan.ramps.length > 0 || microRng() < 0.12)) {
       const bx = plan.ramps.length > 0 ? plan.ramps[0]!.x + plan.ramps[0]!.length * 0.8 : lot.x0 + 2.5;
       const bz = plan.ramps.length > 0 ? plan.ramps[0]!.z + 3.4 : lot.z1 - 2.2;
       const by = getGroundHeight(bx, bz);
@@ -664,7 +675,7 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
 
     // Straßenmöbel aus echten Modellen: Hydrant am Blockrand, Pflanzkübel in Parks/Plätzen.
     const hydrantTemplate = assets.get('real-hydrant');
-    if (hydrantTemplate && hydrantTemplate.parts.length > 0) {
+    if (!farLod && hydrantTemplate && hydrantTemplate.parts.length > 0) {
       const hx = b.x0 + 2.4;
       const hz = b.z0 + 2.4;
       const hy = getGroundHeight(hx, hz) + 0.01;
@@ -675,7 +686,7 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
       );
     }
     const planterTemplate = assets.get('real-planter');
-    if (planterTemplate && planterTemplate.parts.length > 0 && (plan.kind === 'park' || plan.kind === 'plaza' || plan.kind === 'beachPark')) {
+    if (!farLod && quality > 0 && planterTemplate && planterTemplate.parts.length > 0 && (plan.kind === 'park' || plan.kind === 'plaza' || plan.kind === 'beachPark')) {
       const p1x = lot.x0 + 3.2;
       const p1z = lot.z0 + 3.2;
       const p2x = lot.x1 - 3.2;
@@ -734,9 +745,11 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
       const lampBaseY = getGroundHeight(lamp.x, lamp.z);
       destructibles.push({ kind: 'lamp', x: lamp.x, z: lamp.z, yaw: lamp.yaw, baseY: lampBaseY });
       // Warmer Lichtkegel der Laterne auf dem Boden (Additive, nachts über setWindowGlow).
-      const headX = lamp.x + Math.cos(lamp.yaw) * 1.1;
-      const headZ = lamp.z - Math.sin(lamp.yaw) * 1.1;
-      lampGlowBuilder.addDisc(headX, headZ, 4.6, 4.6, getGroundHeight(headX, headZ) + 0.035, 0xffd2a0, 18, 9.2, 0, 0.06);
+      if (!farLod) {
+        const headX = lamp.x + Math.cos(lamp.yaw) * 1.1;
+        const headZ = lamp.z - Math.sin(lamp.yaw) * 1.1;
+        lampGlowBuilder.addDisc(headX, headZ, 4.6, 4.6, getGroundHeight(headX, headZ) + 0.035, 0xffd2a0, 18, 9.2, 0, 0.06);
+      }
     }
     for (const trash of plan.trash) destructibles.push({ kind: trash.kind, x: trash.x, z: trash.z, yaw: trash.yaw, baseY: getGroundHeight(trash.x, trash.z) });
     for (const fence of plan.fences) destructibles.push({ kind: 'fence', x: fence.x, z: fence.z, yaw: fence.yaw, baseY: planBaseY });
@@ -810,14 +823,14 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
         }
         // Pfosten-Kollider (dünn, aber dick genug für Fahrzeuge)
         addCollider(px - 0.16, px + 0.16, 0.16, 5.0, pz - 0.16, pz + 0.16, 'wall');
-        // Straßenschild an der ersten Ecke jeder Kreuzung
-        if (detailed && corner === corners[0]) {
-          const name = STREET_SIGN_NAMES[Math.abs(Math.round((gx * 7 + gz * 13) / 8)) % STREET_SIGN_NAMES.length]!;
+        // Straßenschild an der ersten Ecke jeder Kreuzung (ein Schild je Kreuzung,
+        // Name je Chunk fest → nur ein Material/InstancedMesh pro Chunk).
+        if (detailed && !farLod && corner === corners[0]) {
+          const name = STREET_SIGN_NAMES[Math.abs(cx * 7 + cz * 13) % STREET_SIGN_NAMES.length]!;
           const sx = gx + corner.sx * (halfX + 1.4);
           const sz = gz + corner.sz * (halfZ + 1.4);
           concreteBuilder.addBox(sx, 0.16 + 1.9, sz, 0.08, 3.8, 0.08, COL.signPole);
           decalRequests.push({ type: 'sign', variant: name, x: sx, y: 0.16 + 3.1, z: sz + 0.06, yaw: 0, w: 1.9, h: 0.48 });
-          decalRequests.push({ type: 'sign', variant: STREET_SIGN_NAMES[(Math.abs(Math.round((gx * 7 + gz * 13) / 8)) + 3) % STREET_SIGN_NAMES.length]!, x: sx + 0.06, y: 0.16 + 3.1, z: sz, yaw: -Math.PI / 2, w: 1.9, h: 0.48 });
         }
       }
     }
@@ -876,31 +889,57 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
   for (const child of root.children) {
     if (child.name === `bld_neon_${key}` || child.name === `bld_winlit_${key}`) enableBloom(child);
   }
+  // Leuchtschilder je Material des Chunks als ein InstancedMesh (weniger Draw Calls).
+  const signBatches = new Map<string, { label: string; material: THREE.Material; matrices: THREE.Matrix4[] }>();
   for (const sign of signRequests) {
-    const mesh = new THREE.Mesh(materials.signPlane, materials.signs[sign.label]);
-    mesh.name = `sign_${sign.label}_${key}`;
-    mesh.position.set(sign.x, sign.y, sign.z);
-    mesh.rotation.y = sign.yaw;
-    mesh.scale.set(sign.w, sign.h, 1);
+    const material = materials.signs[sign.label];
+    let batch = signBatches.get(sign.label);
+    if (!batch) {
+      batch = { label: sign.label, material, matrices: [] };
+      signBatches.set(sign.label, batch);
+    }
+    batch.matrices.push(composeMatrix(sign.x, sign.y, sign.z, sign.yaw, sign.w, sign.h, 1));
+  }
+  for (const batch of signBatches.values()) {
+    const mesh = new THREE.InstancedMesh(materials.signPlane, batch.material, batch.matrices.length);
+    mesh.name = `sign_${batch.label}_${key}`;
+    for (let i = 0; i < batch.matrices.length; i += 1) mesh.setMatrixAt(i, batch.matrices[i]!);
+    mesh.instanceMatrix.needsUpdate = true;
     mesh.castShadow = false;
     mesh.receiveShadow = false;
+    mesh.computeBoundingSphere();
     enableBloom(mesh);
+    instanced.push(mesh);
     root.add(mesh);
   }
-  // Graffiti, Plakate und Straßenschilder
+  // Graffiti, Plakate und Straßenschilder: je Material ein InstancedMesh.
+  const decalBatches = new Map<
+    string,
+    { type: DecalRequest['type']; material: THREE.Material; matrices: THREE.Matrix4[] }
+  >();
   for (const decal of decalRequests) {
     let material: THREE.Material | undefined;
     if (decal.type === 'graffiti') material = materials.graffitiMaterials[Number(decal.variant) % materials.graffitiMaterials.length];
     else if (decal.type === 'poster') material = materials.posterMaterials[Number(decal.variant) % materials.posterMaterials.length];
     else material = materials.streetSignMaterials[String(decal.variant)];
     if (!material) continue;
-    const mesh = new THREE.Mesh(materials.signPlane, material);
-    mesh.name = `decal_${decal.type}_${key}`;
-    mesh.position.set(decal.x, decal.y, decal.z);
-    mesh.rotation.y = decal.yaw;
-    mesh.scale.set(decal.w, decal.h, 1);
+    const batchKey = `${decal.type}|${material.uuid}`;
+    let batch = decalBatches.get(batchKey);
+    if (!batch) {
+      batch = { type: decal.type, material, matrices: [] };
+      decalBatches.set(batchKey, batch);
+    }
+    batch.matrices.push(composeMatrix(decal.x, decal.y, decal.z, decal.yaw, decal.w, decal.h, 1));
+  }
+  for (const batch of decalBatches.values()) {
+    const mesh = new THREE.InstancedMesh(materials.signPlane, batch.material, batch.matrices.length);
+    mesh.name = `decal_${batch.type}_${key}`;
+    for (let i = 0; i < batch.matrices.length; i += 1) mesh.setMatrixAt(i, batch.matrices[i]!);
+    mesh.instanceMatrix.needsUpdate = true;
     mesh.castShadow = false;
-    mesh.receiveShadow = decal.type !== 'sign';
+    mesh.receiveShadow = batch.type !== 'sign';
+    mesh.computeBoundingSphere();
+    instanced.push(mesh);
     root.add(mesh);
   }
 
@@ -930,7 +969,7 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
       mesh.name = `veg_${batch.model}_${batch.tile}`;
       for (let i = 0; i < batch.matrices.length; i += 1) mesh.setMatrixAt(i, batch.matrices[i]!);
       mesh.instanceMatrix.needsUpdate = true;
-      mesh.castShadow = true;
+      mesh.castShadow = !farLod;
       mesh.receiveShadow = true;
       mesh.computeBoundingSphere();
       instanced.push(mesh);

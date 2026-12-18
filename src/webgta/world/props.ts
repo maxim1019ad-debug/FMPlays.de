@@ -129,14 +129,14 @@ export class PropLibrary {
 
   private buildVisual(kind: DestructibleKind, assets: AssetLibrary): PropVisual {
     const fallback = buildProcedural(kind);
-    const template =
-      kind === 'lamp'
-        ? assets.get('real-lamp') ?? assets.get('lamp')
-        : kind === 'dumpster'
-          ? assets.get('dumpster')
-          : kind === 'trashcan'
-            ? assets.get('real-trashcan')
-            : undefined;
+    // Laternen und Mülltonnen sind als leichte Prozedur-Modelle (~150–250 Dreiecke)
+    // deutlich günstiger als die Poly-Haven-Originale (4k–8k) und werden hundertfach instanziert.
+    const lightKind = kind === 'lamp' || kind === 'trashcan';
+    const template = lightKind
+      ? undefined
+      : kind === 'dumpster'
+        ? assets.get('dumpster')
+        : undefined;
     if (template && template.parts.length > 0) {
       const def = PROP_DEFS[kind];
       const source = template.parts[0]!;

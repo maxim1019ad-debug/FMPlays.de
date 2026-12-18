@@ -146,7 +146,9 @@ export class World {
       keyOf: chunkKey,
     });
 
-    this.setViewDistance(GRAPHICS_PRESETS[this.options.preset ?? 'medium'].chunkViewDistance);
+    const initialPreset = GRAPHICS_PRESETS[this.options.preset ?? 'medium'];
+    this.setViewDistance(initialPreset.chunkViewDistance);
+    this.setChunkRadius(initialPreset.chunkRadius);
     // Erste Ansicht komplett und synchron aufbauen (Ladeoverlay ist noch sichtbar).
     this.streamer.update(this.focusX, this.focusZ, this.radiusChunks, CHUNKS_PER_SIDE - 1, 999, this.focusX, this.focusZ);
     this.updateSignals(0);
@@ -156,7 +158,11 @@ export class World {
   }
 
   private buildChunk(cx: number, cz: number): LoadedChunk {
-    const chunk = buildChunk(cx, cz, this.resources);
+    // Chunks weiter als ~1 Chunk vom Fokus entfernt nutzen leichte Vegetations-LODs.
+    const focusCx = Math.floor((this.focusX + WORLD_HALF) / CHUNK_SIZE);
+    const focusCz = Math.floor((this.focusZ + WORLD_HALF) / CHUNK_SIZE);
+    const far = Math.hypot(cx - focusCx, cz - focusCz) > 1.15;
+    const chunk = buildChunk(cx, cz, { ...this.resources, lod: far ? 'far' : 'near' });
     this.root.add(chunk.root);
     return chunk;
   }
@@ -214,16 +220,39 @@ export class World {
   setViewDistance(meters: number): void {
     this.viewDistance = Math.max(CHUNK_SIZE, meters);
     const radius = meters <= 130 ? 1 : meters <= 300 ? 2 : 3;
-    if (radius !== this.radiusChunks) {
-      this.radiusChunks = radius;
+    this.setChunkRadius(radius);
+  }
+
+  /** Chunk-Radius direkt setzen (Preset kann enger streamen als die Sichtweite). */
+  setChunkRadius(radius: number): void {
+    const clamped = Math.max(1, Math.min(6, Math.round(radius)));
+    if (clamped !== this.radiusChunks) {
+      this.radiusChunks = clamped;
       this.streamer?.invalidate();
     }
   }
 
   /** Grafik-Preset wechseln (Sichtweite/Chunk-Radius, Detailgrad der Chunks). */
   setPreset(preset: GraphicsPresetName): void {
-    this.setViewDistance(GRAPHICS_PRESETS[preset].chunkViewDistance);
+    const cfg = GRAPHICS_PRESETS[preset];
+    this.setViewDistance(cfg.chunkViewDistance);
+    this.setChunkRadius(cfg.chunkRadius);
+    const detailChanged = !!this.resources && this.resources.preset !== preset;
     if (this.resources) this.resources.preset = preset;
+    if (detailChanged && this.streamer) {
+      // Detailgrad (Low/Medium/High) steckt in der gebackenen Geometrie → Chunks neu aufbauen.
+      this.streamer.disposeAll();
+      this.streamer.invalidate();
+      this.streamer.update(
+        this.focusX,
+        this.focusZ,
+        this.radiusChunks,
+        CHUNKS_PER_SIDE - 1,
+        999,
+        this.focusX,
+        this.focusZ,
+      );
+    }
   }
 
   get viewDistanceMeters(): number {

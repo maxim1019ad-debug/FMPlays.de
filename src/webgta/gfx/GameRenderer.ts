@@ -25,15 +25,13 @@ export interface GameRendererOptions {
   onPresetChange?: (preset: GraphicsPreset) => void;
   /** Start-Uhrzeit (0..24), Standard 17,5 = Golden Hour. */
   startHours?: number;
-  /** Automatisches Herabstufen bei anhaltend niedrigen FPS (Standard true). */
+  /** Dynamische Auflösung bei anhaltend langsamen Frames (Standard true). */
   adaptiveQuality?: boolean;
 }
 
-const PRESET_ORDER: readonly GraphicsPresetName[] = ['low', 'medium', 'high'];
-/** Unter dieser Bildrate wird nach einigen Sekunden ein Preset herabgestuft. */
-const MIN_TARGET_FPS = 26;
-const PERF_WINDOW_SECONDS = 4;
-const PERF_WARMUP_SECONDS = 3;
+const PERF_WARMUP_SECONDS = 1.2;
+/** Wie oft die Auflösungsskalierung nachjustiert wird (Sekunden). */
+const RESOLUTION_ADJUST_INTERVAL = 0.6;
 
 /**
  * Zentrale Render-Schicht: WebGL2-Renderer, Kamera, Szene, Tag-/Nacht-Licht,
@@ -68,10 +66,11 @@ export class GameRenderer {
   private state: DayCycleState;
   private readonly onPresetChange?: (preset: GraphicsPreset) => void;
   private readonly shadowFocus = new THREE.Vector3();
-  private readonly adaptiveQuality: boolean;
   private width = 1;
   private height = 1;
   private disposed = false;
+  /** Dynamische Auflösungsskalierung (0.6..1.0), multipliziert den Pixel-Ratio. */
+  private resolutionScale = 1;
 
   // Schatten nur bei Bedarf neu rendern (statische Welt).
   private readonly lastShadowDir = new THREE.Vector3(1, 1, 1);
@@ -80,17 +79,19 @@ export class GameRenderer {
   private lastShadowCenterX = Number.NaN;
   private lastShadowCenterZ = Number.NaN;
 
-  // Adaptive Qualität: echte Frame-Zeit (nicht das Loop-dt).
+  // Adaptive Auflösung: echte Frame-Zeit (nicht das Loop-dt).
   private lastFrameClock = 0;
   private perfWarmup = PERF_WARMUP_SECONDS;
-  private perfSeconds = 0;
-  private perfFrames = 0;
+  private perfEmaSeconds = 0;
+  private resolutionTimer = 0;
+  private lastShadowUpdateMs = -1e9;
+  private readonly adaptiveResolution: boolean;
 
   constructor(options: GameRendererOptions) {
     const preset = getPreset(options.preset ?? 'medium');
     this.currentPreset = preset;
     this.onPresetChange = options.onPresetChange;
-    this.adaptiveQuality = options.adaptiveQuality ?? true;
+    this.adaptiveResolution = options.adaptiveQuality ?? true;
 
     this.renderer = new THREE.WebGLRenderer({
       canvas: options.canvas,
@@ -100,6 +101,9 @@ export class GameRenderer {
       depth: true,
       powerPreference: 'high-performance',
     });
+    // Statistik pro Frame manuell zurücksetzen, damit Post-Processing-Pässe
+    // (Bloom + Output) in Draw Calls/Dreiecken mitgezählt werden.
+    this.renderer.info.autoReset = false;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1;
@@ -131,10 +135,12 @@ export class GameRenderer {
     this.scene.add(this.keyLight.target);
 
     this.sky = new SkyDome();
+    this.sky.setDetail(preset.skyDetail);
     this.scene.add(this.sky.mesh);
 
     // HDRI-Umgebung (Tag/Nacht) mit sauberem Sky-Fallback, asynchron geladen.
-    this.environment = new EnvironmentMap(this.renderer);
+    // Low überspringt die 1k-HDRIs und backt nur den prozeduralen Himmel.
+    this.environment = new EnvironmentMap(this.renderer, { hdri: preset.hdri });
     void this.environment.load().then(() => {
       if (this.disposed) return;
       this.environment.applyTo(this.scene, this.state.nightFactor);
@@ -187,6 +193,11 @@ export class GameRenderer {
     return this.state;
   }
 
+  /** Aktuelle Render-Skalierung (dynamische Auflösung 0.6..1.0). */
+  get renderScale(): number {
+    return this.resolutionScale;
+  }
+
   /** Aktualisiert den Basis-Tag-/Nacht-Zustand; Wetter wird weich darübergeblendet. */
   setDayState(state: DayCycleState): void {
     this.baseState = state;
@@ -215,6 +226,7 @@ export class GameRenderer {
   invalidateShadows(): void {
     if (this.disposed || !this.currentPreset.shadows) return;
     this.renderer.shadowMap.needsUpdate = true;
+    this.lastShadowUpdateMs = typeof performance !== 'undefined' ? performance.now() : 0;
   }
 
   /** Aktualisiert die Schattenkamera, sodass sie dem Fokuspunkt (Spieler/Fahrzeug) folgt. */
@@ -247,6 +259,11 @@ export class GameRenderer {
     const colorChanged = Math.abs(this.lastShadowColor.r - this.keyLight.color.r) + Math.abs(this.lastShadowColor.g - this.keyLight.color.g) + Math.abs(this.lastShadowColor.b - this.keyLight.color.b) > 0.02;
     const intensityChanged = Math.abs(this.lastShadowIntensity - this.keyLight.intensity) > 0.04;
     if (centerMoved || dirChanged || colorChanged || intensityChanged) {
+      const nowMs = typeof performance !== 'undefined' ? performance.now() : 0;
+      const hz = preset.shadowUpdateHz;
+      const timeReady = hz <= 0 || nowMs - this.lastShadowUpdateMs >= 1000 / hz - 1;
+      if (!timeReady) return;
+      this.lastShadowUpdateMs = nowMs;
       this.lastShadowCenterX = snappedX;
       this.lastShadowCenterZ = snappedZ;
       this.lastShadowDir.copy(this.sceneDir());
@@ -268,9 +285,12 @@ export class GameRenderer {
     const preset = GRAPHICS_PRESETS[name];
     if (preset.name === this.currentPreset.name) return;
     this.currentPreset = preset;
+    this.resolutionScale = Math.max(this.resolutionScale, preset.minResolutionScale);
+    this.sky.setDetail(preset.skyDetail);
 
     this.renderer.setPixelRatio(this.clippedPixelRatio());
     this.renderer.setSize(this.width, this.height, false);
+    if (this.post) this.post.setSize(this.width, this.height);
 
     // Schatten
     this.renderer.shadowMap.enabled = preset.shadows;
@@ -305,8 +325,8 @@ export class GameRenderer {
     this.camera.updateProjectionMatrix();
     this.applyDayState(this.state);
     this.perfWarmup = 1.2;
-    this.perfSeconds = 0;
-    this.perfFrames = 0;
+    this.perfEmaSeconds = 0;
+    this.resolutionTimer = 0;
     this.onPresetChange?.(preset);
   }
 
@@ -327,6 +347,7 @@ export class GameRenderer {
   /** Zeichnet einen Frame. `elapsedSeconds` treibt Wolken und Flimmern. */
   render(dt: number, elapsedSeconds: number): void {
     if (this.disposed) return;
+    this.renderer.info.reset();
     this.trackFrameTime();
 
     this.applyRainIntensity();
@@ -348,37 +369,51 @@ export class GameRenderer {
     }
   }
 
-  /** Misst die echte Frame-Zeit und stuft das Preset bei anhaltend niedrigen FPS herab. */
+  /**
+   * Misst die echte Frame-Zeit und skaliert die Render-Auflösung dynamisch
+   * zwischen `minResolutionScale` und 1.0. Das gewählte Preset bleibt unverändert.
+   */
   private trackFrameTime(): void {
-    if (!this.adaptiveQuality) return;
+    if (!this.adaptiveResolution) return;
     const now = typeof performance !== 'undefined' ? performance.now() : 0;
     if (this.lastFrameClock > 0) {
       const frameSeconds = (now - this.lastFrameClock) / 1000;
       // Sehr lange Frames (Tab-Wechsel, Haltezeit) nicht mitzählen.
-      if (frameSeconds > 0.002 && frameSeconds < 0.25) {
+      if (frameSeconds > 0.002 && frameSeconds < 1.5) {
         if (this.perfWarmup > 0) {
           this.perfWarmup -= frameSeconds;
         } else {
-          this.perfSeconds += frameSeconds;
-          this.perfFrames += 1;
-          if (this.perfSeconds >= PERF_WINDOW_SECONDS) {
-            const fps = this.perfFrames / this.perfSeconds;
-            this.perfSeconds = 0;
-            this.perfFrames = 0;
-            if (fps < MIN_TARGET_FPS) {
-              const index = PRESET_ORDER.indexOf(this.currentPreset.name);
-              if (index > 0) {
-                this.applyPreset(PRESET_ORDER[index - 1]!);
-              } else {
-                // Schon auf Low: weiter messen, aber seltener.
-                this.perfWarmup = 2;
-              }
-            }
+          this.perfEmaSeconds = this.perfEmaSeconds === 0 ? frameSeconds : this.perfEmaSeconds * 0.9 + frameSeconds * 0.1;
+          this.resolutionTimer += frameSeconds;
+          if (this.resolutionTimer >= RESOLUTION_ADJUST_INTERVAL) {
+            this.resolutionTimer = 0;
+            this.adjustResolution();
           }
         }
       }
     }
     this.lastFrameClock = now;
+  }
+
+  private adjustResolution(): void {
+    const preset = this.currentPreset;
+    const targetMs = preset.maxFps > 0 ? 1000 / preset.maxFps : 16.7;
+    const frameMs = this.perfEmaSeconds * 1000;
+    let next = this.resolutionScale;
+    if (frameMs > targetMs * 1.18) next -= 0.08;
+    else if (frameMs < targetMs * 0.85) next += 0.05;
+    next = Math.max(preset.minResolutionScale, Math.min(1, next));
+    if (Math.abs(next - this.resolutionScale) >= 0.02) {
+      this.resolutionScale = next;
+      this.applyResolution();
+    }
+  }
+
+  private applyResolution(): void {
+    if (this.disposed) return;
+    this.renderer.setPixelRatio(this.clippedPixelRatio());
+    this.renderer.setSize(this.width, this.height, false);
+    this.post?.setSize(this.width, this.height);
   }
 
   dispose(): void {
@@ -402,7 +437,7 @@ export class GameRenderer {
 
   private clippedPixelRatio(): number {
     const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-    return Math.min(dpr, this.currentPreset.pixelRatioCap);
+    return Math.min(dpr, this.currentPreset.pixelRatioCap) * this.resolutionScale;
   }
 
   private configureShadow(preset: GraphicsPreset): void {

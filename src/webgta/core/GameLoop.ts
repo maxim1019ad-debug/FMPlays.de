@@ -7,6 +7,8 @@ export interface GameLoopOptions {
   maxFixedSteps?: number;
   /** Zeitfaktor für Slow-Motion (0 = Pause, 1 = normal). */
   timeScale?: number;
+  /** Bildratenlimit (0 = unbegrenzt, z. B. 30 auf Low). */
+  maxFps?: number;
   /** Austauschbare Zeitquelle (Standard performance.now). */
   now?: () => number;
   /** rAF-Ersatz für Tests. */
@@ -51,12 +53,15 @@ export class GameLoop {
   private _frameCount = 0;
   private _fps = 0;
   private _frameTimeMs = 0;
+  private _maxFps = 0;
+  private lastRenderTimestampMs = Number.NEGATIVE_INFINITY;
 
   constructor(options: GameLoopOptions = {}) {
     this.fixedStep = options.fixedStep ?? DEFAULT_FIXED_STEP;
     this.maxFrameDelta = options.maxFrameDelta ?? DEFAULT_MAX_FRAME_DELTA;
     this.maxFixedSteps = Math.max(1, Math.floor(options.maxFixedSteps ?? DEFAULT_MAX_FIXED_STEPS));
     this._timeScale = options.timeScale ?? 1;
+    this._maxFps = Math.max(0, options.maxFps ?? 0);
     this.now = options.now ?? (() => performance.now());
     this.requestFrame =
       options.requestFrame ??
@@ -112,6 +117,16 @@ export class GameLoop {
     return this._frameTimeMs;
   }
 
+  /** Bildratenlimit in Frames pro Sekunde (0 = unbegrenzt). */
+  get maxFps(): number {
+    return this._maxFps;
+  }
+
+  set maxFps(value: number) {
+    this._maxFps = Number.isFinite(value) ? Math.max(0, Math.min(240, value)) : 0;
+    this.lastRenderTimestampMs = Number.NEGATIVE_INFINITY;
+  }
+
   setCallbacks(callbacks: GameLoopCallbacks): void {
     this.callbacks = callbacks;
   }
@@ -122,6 +137,7 @@ export class GameLoop {
     this.paused = false;
     this.accumulator = 0;
     this.lastTimeMs = this.now();
+    this.lastRenderTimestampMs = Number.NEGATIVE_INFINITY;
     const tick = (timestampMs: number) => {
       if (!this.running) return;
       this.frameHandle = this.requestFrame(tick);
@@ -147,12 +163,14 @@ export class GameLoop {
     if (!this.paused) return;
     this.paused = false;
     this.lastTimeMs = this.now();
+    this.lastRenderTimestampMs = Number.NEGATIVE_INFINITY;
     this.accumulator = 0;
   }
 
   /** Nach einem Tab-Wechsel: Uhr zurücksetzen, damit kein Riesenschritt entsteht. */
   resetClock(): void {
     this.lastTimeMs = this.now();
+    this.lastRenderTimestampMs = Number.NEGATIVE_INFINITY;
     this.accumulator = 0;
   }
 
@@ -195,6 +213,13 @@ export class GameLoop {
   }
 
   private tick(timestampMs: number): void {
+    // Bildratenlimit: Frames überspringen, solange das Intervall nicht erreicht ist.
+    // lastTimeMs bleibt stehen, damit die Delta-Zeit beim nächsten Frame korrekt ist.
+    if (this._maxFps > 0) {
+      const interval = 1000 / this._maxFps;
+      if (timestampMs - this.lastRenderTimestampMs < interval - 0.75) return;
+    }
+    this.lastRenderTimestampMs = timestampMs;
     const rawDelta = (timestampMs - this.lastTimeMs) / 1000;
     this.lastTimeMs = timestampMs;
     if (!Number.isFinite(rawDelta) || rawDelta < 0) {

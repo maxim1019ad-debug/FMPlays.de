@@ -316,6 +316,18 @@ export class VehicleManager {
 
   // ------------------------------------------------------------ Render-/Frame-Update
 
+  /** Nur LOD/Schatten der geparkten Fahrzeuge aktualisieren (wenn der Spieler zu Fuß unterwegs ist). */
+  updateLodOnly(camPos: THREE.Vector3): void {
+    if (this.disposed) return;
+    for (const entry of this.vehicles) {
+      const p = entry.physics;
+      const distSq = (p.x - camPos.x) ** 2 + (p.z - camPos.z) ** 2;
+      const far = distSq > 62 * 62;
+      entry.rig.setLod(far);
+      if (far) entry.rig.setSpotEnabled(false);
+    }
+  }
+
   update(dt: number): void {
     if (this.disposed) return;
     const safeDt = clamp(dt, 0.0001, 0.08);

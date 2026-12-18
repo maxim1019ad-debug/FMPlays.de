@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createPalmTemplates } from './palm';
+import { applyTemplateLods } from './assetLods';
 
 /**
  * Lädt die CC0-GLB-Assets (Kenney) aus /assets/webgta/ und normalisiert sie zu Vorlagen:
@@ -175,7 +176,6 @@ function buildTemplate(key: string, category: ModelTemplate['category'], gltf: {
     if (adjust.map) {
       adjust.map.colorSpace = THREE.SRGBColorSpace;
       adjust.map.anisotropy = Math.max(adjust.map.anisotropy, 4);
-      adjust.map.anisotropy = Math.max(adjust.map.anisotropy, 8);
     }
     for (const tex of [adjust.normalMap, adjust.roughnessMap, adjust.emissiveMap]) {
       if (tex) tex.anisotropy = Math.max(tex.anisotropy, 4);
@@ -271,6 +271,12 @@ export class AssetLibrary {
     } catch (error) {
       console.warn('[WebGTA] Prozedurale Palmen konnten nicht erzeugt werden – Kenney-Fallback aktiv.', error);
     }
+    // Schwere Modelle durch leichte Varianten ersetzen und Fern-LODs ergänzen.
+    try {
+      applyTemplateLods(this.templates);
+    } catch (error) {
+      console.warn('[WebGTA] Asset-LODs konnten nicht erzeugt werden:', error);
+    }
     this.loading = false;
   }
 
@@ -278,8 +284,17 @@ export class AssetLibrary {
     for (const template of this.templates.values()) {
       for (const part of template.parts) {
         part.geometry.dispose();
-        if (Array.isArray(part.material)) for (const m of part.material) m.dispose();
-        else part.material.dispose();
+        const materials = Array.isArray(part.material) ? part.material : [part.material];
+        for (const material of materials) {
+          const std = material as THREE.MeshStandardMaterial;
+          std.map?.dispose();
+          std.normalMap?.dispose();
+          std.roughnessMap?.dispose();
+          std.metalnessMap?.dispose();
+          std.emissiveMap?.dispose();
+          std.aoMap?.dispose();
+          material.dispose();
+        }
       }
     }
     this.templates.clear();

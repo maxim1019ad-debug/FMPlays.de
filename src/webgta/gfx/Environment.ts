@@ -30,10 +30,12 @@ export class EnvironmentMap {
   private activeSlot: EnvSlot | null = null;
   private appliedIntensity = -1;
   private lastNightFactor = -1;
+  private readonly useHdri: boolean;
 
-  constructor(renderer: THREE.WebGLRenderer) {
+  constructor(renderer: THREE.WebGLRenderer, options: { hdri?: boolean } = {}) {
     this.pmrem = new THREE.PMREMGenerator(renderer);
     this.pmrem.compileEquirectangularShader();
+    this.useHdri = options.hdri ?? true;
   }
 
   /** true, sobald mindestens eine Umgebung (HDRI oder Fallback) bereitsteht. */
@@ -54,6 +56,13 @@ export class EnvironmentMap {
     if (this.disposed) return Promise.resolve();
     if (this.loading) return this.loading;
     this.loading = (async () => {
+      if (!this.useHdri) {
+        // Low: keine 1k-HDRIs laden/baken – der prozedurale Sky-Dome reicht als Reflexionsquelle.
+        this.day = this.bakeProcedural(evaluateDayCycle(12.5));
+        this.night = this.bakeProcedural(evaluateDayCycle(0));
+        this.lastNightFactor = -1;
+        return;
+      }
       const loader = new RGBELoader();
       const [dayResult, nightResult] = await Promise.allSettled([
         this.bakeEquirectangular(loader, HDRI_URLS.day),

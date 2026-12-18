@@ -5,6 +5,7 @@ import { EventBus } from './core/EventBus';
 import type { WebGtaEvents } from './core/events';
 import { GameLoop } from './core/GameLoop';
 import { InputManager } from './core/InputManager';
+import { PerfMeter } from './core/PerfMeter';
 import { MissionSystem } from './missions/MissionSystem';
 import {
   advanceTime,
@@ -172,11 +173,18 @@ async function boot(): Promise<void> {
   loadingText.textContent = 'Prozedurale Texturen werden erzeugt …';
 
   const device = readDeviceInfo();
-  const initialPreset: GraphicsPresetName = readStoredPreset() ?? detectDefaultPreset(device);
+  const storedPreset = readStoredPreset();
+  const initialPreset: GraphicsPresetName = storedPreset ?? detectDefaultPreset(device);
   const bus = new EventBus<WebGtaEvents>();
   const input = new InputManager(window, { pointerLockElement: canvas });
   const audio = new AudioEngine();
   const save = new SaveManager();
+  // Ohne manuell gespeichertes Preset das erkannte Start-Preset in die Einstellungen schreiben,
+  // damit automatische Spielstände es nicht später durch den Standardwert („medium“) ersetzen.
+  if (storedPreset === null) {
+    save.updateSettings({ preset: initialPreset });
+    save.save('settings');
+  }
 
   let renderer: GameRenderer;
   try {
@@ -620,6 +628,9 @@ async function boot(): Promise<void> {
       event.preventDefault();
       renderer.weather.setAuto(!renderer.weather.state.auto);
       storeWeather(renderer.weather.serialize());
+    } else if (event.code === 'F9' && !event.repeat) {
+      event.preventDefault();
+      perf.toggleOverlay();
     }
   };
   const onDebugKeyUp = (event: KeyboardEvent): void => {
@@ -707,6 +718,8 @@ async function boot(): Promise<void> {
   let vehicleColliderTimer = 0;
 
   const loop = new GameLoop();
+  loop.maxFps = renderer.preset.maxFps;
+  const perf = new PerfMeter();
   let ui: GameUi | null = null;
   let gameAudio: GameAudio | null = null;
   let missions: MissionSystem | null = null;
@@ -748,6 +761,8 @@ async function boot(): Promise<void> {
         vehicles.update(dt);
       } else {
         player.update(dt);
+        // Auch zu Fuß die LOD-Stufe der geparkten Fahrzeuge aktualisieren.
+        vehicles.manager.updateLodOnly(renderer.camera.position);
       }
       // Debug-Kamera streamt die Chunks um ihren Blickpunkt (nur für Tests/Screenshots).
       const playerPos = player.controller.position;
@@ -791,6 +806,7 @@ async function boot(): Promise<void> {
         renderer.camera.lookAt(debugCamera.tx, debugCamera.ty, debugCamera.tz);
       }
       ui?.update(dt, performance.now());
+      perf.updateOverlay(dt);
 
       hudAccumulator += dt;
       if (hudAccumulator >= 0.1) {
@@ -826,7 +842,21 @@ async function boot(): Promise<void> {
       }
     },
     render() {
-      renderer.render(loop.timeScale >= 0 ? loop.fixedStep : 0, elapsedSeconds);
+      try {
+        renderer.render(loop.timeScale >= 0 ? loop.fixedStep : 0, elapsedSeconds);
+      } catch (error) {
+        (window as unknown as { __webgtaRenderError?: string }).__webgtaRenderError = String(
+          (error as Error)?.stack ?? error,
+        );
+        throw error;
+      }
+      const info = renderer.renderer.info;
+      perf.sample(performance.now(), info.render, info.memory, {
+        renderScale: renderer.renderScale,
+        pixelRatio: renderer.renderer.getPixelRatio(),
+        width: window.innerWidth,
+        height: window.innerHeight,
+      });
       input.endFrame();
     },
   });
@@ -836,8 +866,26 @@ async function boot(): Promise<void> {
   };
   window.addEventListener('resize', resize);
   window.addEventListener('orientationchange', resize);
+  // Tab-Wechsel: Schleife sauber pausieren (kein Weiterrechnen im Hintergrund) und
+  // beim Zurückkehren ohne Riesenschritt fortsetzen. Spiel-Pause im Menü bleibt erhalten.
+  let hiddenPaused = false;
   const onVisibility = (): void => {
-    if (!document.hidden) loop.resetClock();
+    if (document.hidden) {
+      if (loop.isRunning && !loop.isPaused && ui?.isPlaying) {
+        loop.pause();
+        hiddenPaused = true;
+      }
+    } else if (hiddenPaused) {
+      hiddenPaused = false;
+      if (ui?.isPlaying) {
+        loop.resume();
+      } else {
+        loop.resetClock();
+      }
+      renderer.invalidateShadows();
+    } else {
+      loop.resetClock();
+    }
   };
   document.addEventListener('visibilitychange', onVisibility);
 
@@ -1120,6 +1168,14 @@ async function boot(): Promise<void> {
     setTimeFastForward: (factor: number) => {
       timeFastForward = Number.isFinite(factor) ? Math.max(1, Math.min(240, factor)) : 1;
     },
+    renderer,
+    world,
+    perf: {
+      snapshot: () => perf.snapshot(),
+      reset: () => perf.reset(),
+      toggleOverlay: () => perf.toggleOverlay(),
+      isOverlayVisible: () => perf.overlayVisible,
+    },
     vfx: renderer.vfx,
     rain: renderer.rain,
     nightLights: renderer.nightLights,
@@ -1134,6 +1190,7 @@ async function boot(): Promise<void> {
 
   const cleanup = (): void => {
     loop.stop();
+    perf.dispose();
     storeWeather(renderer.weather.serialize());
     window.removeEventListener('keydown', onDebugKeyDown);
     window.removeEventListener('keyup', onDebugKeyUp);
@@ -1158,6 +1215,7 @@ async function boot(): Promise<void> {
 
   // Bus-Verdrahtung für HUD/Telemetrie (Demonstration der Event-Verträge).
   bus.on('onPresetChange', ({ preset }) => {
+    loop.maxFps = preset === 'low' ? 30 : 60;
     traffic.setPreset(preset);
     if (presetButtons.some((button) => button.dataset.preset === preset)) {
       qualityEl.textContent = renderer.preset.label;

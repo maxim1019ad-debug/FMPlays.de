@@ -40,6 +40,26 @@ test('Geräteerkennung wählt ein sinnvolles Start-Preset', () => {
   assert.equal(detectDefaultPreset({ ...base, mobile: false, deviceMemoryGb: 4 }), 'medium');
   assert.equal(detectDefaultPreset({ ...base, mobile: true }), 'medium');
   assert.equal(detectDefaultPreset({ ...base, mobile: true, hardwareConcurrency: 4, deviceMemoryGb: 3 }), 'low');
+  // Kleine Handy-Bildschirme starten immer auf Low (auch mit vielen Kernen).
+  assert.equal(detectDefaultPreset({ ...base, mobile: true, smallScreen: true }), 'low');
+  assert.equal(detectDefaultPreset({ ...base, mobile: false, smallScreen: true }), 'medium');
+});
+
+test('Presets: Handy-/Desktop-Schalter (Chunk-Radius, FPS-Limit, Auflösung, Schatten)', () => {
+  const low = GRAPHICS_PRESETS.low;
+  const medium = GRAPHICS_PRESETS.medium;
+  const high = GRAPHICS_PRESETS.high;
+  assert.equal(low.maxFps, 30);
+  assert.equal(medium.maxFps, 60);
+  assert.equal(high.maxFps, 60);
+  assert.ok(low.chunkRadius < medium.chunkRadius);
+  assert.ok(low.minResolutionScale >= 0.6 && high.minResolutionScale <= 1);
+  assert.equal(low.hdri, false);
+  assert.equal(high.hdri, true);
+  assert.equal(low.antialias, false);
+  assert.ok(medium.shadowMapSize < high.shadowMapSize);
+  assert.ok(low.textureSize < medium.textureSize && medium.textureSize < high.textureSize);
+  assert.ok(low.skyDetail < high.skyDetail);
 });
 
 test('Rauschhelfer sind deterministisch und bleiben im gültigen Bereich', () => {

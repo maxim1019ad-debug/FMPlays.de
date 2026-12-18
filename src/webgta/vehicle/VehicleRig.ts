@@ -824,6 +824,13 @@ export class VehicleRig {
   setLod(far: boolean): void {
     if (this.lodFar === far) return;
     this.lodFar = far;
+    // Ferne Fahrzeuge: Innenraum-/Anbau-Details komplett ausblenden (viele kleine Meshes,
+    // die sonst Draw Calls und Schattenwurf kosten).
+    this.detailGroup.visible = !far;
+    this.overlayGroup.visible = !far;
+    this.lightbarGroup.visible = this.spec.hasLightbar && !far;
+    this.roofSignGroup.visible = this.spec.hasRoofSign && !far;
+    if (far) this.headSpot.visible = false;
     for (const mesh of this.allBodyMeshes) mesh.castShadow = !far;
     for (const mesh of this.shadowMeshes) mesh.castShadow = !far;
   }

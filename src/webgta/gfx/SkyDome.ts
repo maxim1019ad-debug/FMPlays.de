@@ -27,6 +27,7 @@ uniform float uSunDisc;
 uniform float uStarVisibility;
 uniform float uCloudCoverage;
 uniform float uWind;
+uniform float uDetail;
 
 varying vec3 vDirection;
 
@@ -99,6 +100,11 @@ void main() {
   vec2 cloudUv = dir.xz / (max(h, 0.0) + 0.24) * 1.35;
   cloudUv += vec2(uTime * 0.013, uTime * 0.0055) * uWind;
   float cloudNoise = cloudFbm(cloudUv);
+  if (uDetail < 0.99) {
+    // Handy/Medium: günstigere Wolkenberechnung mit zwei statt vier Oktaven.
+    float simpleCloud = valueNoise(cloudUv) * 0.62 + valueNoise(cloudUv * 2.07 + vec2(13.7, 7.3)) * 0.31;
+    cloudNoise = mix(simpleCloud, cloudNoise, clamp((uDetail - 0.35) / 0.64, 0.0, 1.0));
+  }
   float threshold = mix(0.74, 0.47, clamp((uCloudCoverage - 0.3) / 0.3, 0.0, 1.0));
   float cloud = smoothstep(threshold, threshold + 0.24, cloudNoise);
   float cloudFade = smoothstep(0.0, 0.16, h) * (1.0 - smoothstep(0.85, 1.0, h) * 0.35);
@@ -150,6 +156,7 @@ export class SkyDome {
         uStarVisibility: { value: 0 },
         uCloudCoverage: { value: 0.45 },
         uWind: { value: 1 },
+        uDetail: { value: 1 },
       },
       side: THREE.BackSide,
       depthTest: false,
@@ -182,6 +189,11 @@ export class SkyDome {
     u.uStarVisibility!.value = state.starVisibility;
     u.uCloudCoverage!.value = state.cloudCoverage;
     u.uWind!.value = 0.45 + Math.min(Math.max(wind, 0), 1) * 1.8;
+  }
+
+  /** Detailstufe der Wolken (1 = vier FBM-Oktaven, <1 = günstigere Variante). */
+  setDetail(detail: number): void {
+    this.material.uniforms.uDetail!.value = Math.max(0, Math.min(1, detail));
   }
 
   /** Kugel mittig auf die Kamera setzen, damit der Himmel nie abgeschnitten wird. */
