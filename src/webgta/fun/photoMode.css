@@ -1,0 +1,89 @@
+/* Fotomodus: blendet Spiel-UI aus und zeigt nur einen ruhigen Hinweis. */
+
+.webgta-app.wg-photo-mode .wg-ui-root,
+.webgta-app.wg-photo-mode .wg-shop-hint,
+.webgta-app.wg-photo-mode .wg-shop-panel,
+.webgta-app.wg-photo-mode .wg-extra-hint,
+.webgta-app.wg-photo-mode .wg-extra-job,
+.webgta-app.wg-photo-mode .wg-extra-packages,
+.webgta-app.wg-photo-mode .wg-audio-radio,
+.webgta-app.wg-photo-mode .wg-audio-radio-badge,
+.webgta-app.wg-photo-mode .wg-audio-horn-btn,
+.webgta-app.wg-photo-mode .wg-audio-radio-btn,
+.webgta-app.wg-photo-mode .webgta-hud {
+  display: none !important;
+}
+
+.wg-photo-hint {
+  position: absolute;
+  left: 50%;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 24px);
+  padding: 8px 10px 8px 14px;
+  border-radius: 999px;
+  background: rgba(7, 11, 22, 0.62);
+  border: 1px solid rgba(125, 211, 252, 0.24);
+  color: #dbe7fa;
+  font: 600 12px/1.35 "Segoe UI", system-ui, -apple-system, sans-serif;
+  letter-spacing: 0.02em;
+  text-align: center;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.wg-photo-hint[hidden] {
+  display: none !important;
+}
+
+.wg-photo-exit {
+  appearance: none;
+  flex: 0 0 auto;
+  pointer-events: auto;
+  border: 1px solid rgba(125, 211, 252, 0.4);
+  background: rgba(15, 23, 42, 0.82);
+  color: #eaf2ff;
+  font: 700 11px/1 "Segoe UI", system-ui, -apple-system, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 8px 12px;
+  min-height: 34px;
+  border-radius: 999px;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.wg-photo-exit:hover {
+  border-color: rgba(56, 217, 255, 0.75);
+  background: rgba(8, 47, 73, 0.8);
+}
+
+/* Kamera-Knopf im HUD (neben Pause und Hilfe). */
+.wg-photo-btn {
+  width: 44px;
+  height: 44px;
+  font-size: 17px;
+  line-height: 1;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.wg-photo-btn:hover {
+  border-color: rgba(56, 217, 255, 0.7);
+  background: rgba(8, 47, 73, 0.75);
+}
+
+@media (max-width: 420px) {
+  .wg-photo-hint {
+    flex-wrap: wrap;
+    justify-content: center;
+    border-radius: 16px;
+  }
+}

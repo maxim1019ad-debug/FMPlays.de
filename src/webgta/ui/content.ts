@@ -95,6 +95,7 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Zielhilfe', 'Pausenmenü: An / Aus'],
       ['Radio (im Auto)', 'R = Sender, M = stumm'],
       ['Speichern', 'automatisch · „Weiter“ im Startmenü'],
+      ['Geheimcodes', 'Es gibt ein paar – im Spiel tippen'],
     ],
   },
   {

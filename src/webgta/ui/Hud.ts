@@ -18,6 +18,8 @@ export interface HudOptions {
   onPause: () => void;
   /** Hilfe/Tutorial erneut anzeigen (auch per Touch-Button). */
   onHelp?: () => void;
+  /** Fotomodus starten/beenden (Kamera-Knopf im HUD, auch per Touch). */
+  onPhotoMode?: () => void;
 }
 
 interface ToastEntry {
@@ -152,6 +154,17 @@ export class Hud {
       event.preventDefault();
       options.onHelp?.();
     });
+    if (options.onPhotoMode) {
+      const photoBtn = make('button', 'wg-icon-btn wg-photo-btn', topLeft);
+      photoBtn.type = 'button';
+      photoBtn.setAttribute('aria-label', 'Fotomodus');
+      photoBtn.title = 'Fotomodus (F10)';
+      photoBtn.textContent = '📷';
+      photoBtn.addEventListener('click', (event) => {
+        event.preventDefault();
+        options.onPhotoMode?.();
+      });
+    }
 
     // --- Oben mittig: Mission + Tutorial
     const topCenter = make('div', 'wg-hud__topcenter', this.root);

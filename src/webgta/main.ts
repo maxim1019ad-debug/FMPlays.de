@@ -34,6 +34,9 @@ import { Extras } from './gameplay/Extras';
 import { AchievementManager } from './gameplay/Achievements';
 import { computeMenuStats } from './gameplay/achievementsData';
 import { GameUi } from './ui/GameUi';
+import { CHEAT_DEFS, CheatDetector, type CheatDef, type CheatId } from './fun/cheatCodes';
+import { PhotoMode } from './fun/photoMode';
+import './fun/photoMode.css';
 import { VehicleShowcase } from './vehicle/VehicleShowcase';
 import type { ColliderBox } from './vehicle/VehiclePhysics';
 import { VEHICLE_SPECS, type VehicleSpec } from './vehicle/vehicleData';
@@ -145,6 +148,23 @@ async function boot(): Promise<void> {
   const presetButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('button[data-preset]'));
   const hud = byId<HTMLDivElement>('webgta-hud');
   const appElement = byId<HTMLDivElement>('webgta-app');
+  let photoMode: PhotoMode | null = null;
+  // Dezenter Hinweis im Fotomodus (außerhalb der ausgeblendeten UI) + Beenden-Knopf für Touch.
+  const photoHint = document.createElement('div');
+  photoHint.className = 'wg-photo-hint';
+  photoHint.hidden = true;
+  const photoHintText = document.createElement('span');
+  photoHintText.textContent = 'Fotomodus: Ziehen = drehen, Rad = zoomen, ESC/F10 = beenden';
+  const photoExitBtn = document.createElement('button');
+  photoExitBtn.type = 'button';
+  photoExitBtn.className = 'wg-photo-exit';
+  photoExitBtn.textContent = 'Beenden';
+  photoExitBtn.addEventListener('click', (event) => {
+    event.preventDefault();
+    photoMode?.exit();
+  });
+  photoHint.append(photoHintText, photoExitBtn);
+  appElement.appendChild(photoHint);
 
   // WebGL2-Verfügbarkeit früh und verständlich prüfen.
   const probe = canvas.getContext('webgl2');
@@ -522,6 +542,15 @@ async function boot(): Promise<void> {
   };
   syncTimeUi();
 
+  const setTimeOfDay = (value: number, stopAuto = true): void => {
+    if (stopAuto) autoCycle = false;
+    hours = ((value % 24) + 24) % 24;
+    dayState = evaluateDayCycle(hours);
+    renderer.setDayState(dayState);
+    emitTimeIfChanged();
+    syncTimeUi();
+  };
+
   const unlockAudio = async (): Promise<boolean> => {
     const ready = await audio.unlock();
     if (ready) {
@@ -720,6 +749,7 @@ async function boot(): Promise<void> {
   let achievements: AchievementManager | null = null;
   loop.setCallbacks({
     fixedUpdate(dt) {
+      if (photoMode?.active) return;
       if (autoCycle) {
         hours = advanceTime(hours, dt * timeFastForward);
         dayState = evaluateDayCycle(hours);
@@ -736,6 +766,10 @@ async function boot(): Promise<void> {
       missions?.fixedUpdate(dt);
     },
     update(dt) {
+      if (photoMode?.active) {
+        photoMode.update();
+        return;
+      }
       elapsedSeconds += dt;
       if (autoCycle) {
         renderer.setDayState(dayState);
@@ -842,7 +876,7 @@ async function boot(): Promise<void> {
     },
     render() {
       try {
-        renderer.render(loop.timeScale >= 0 ? loop.fixedStep : 0, elapsedSeconds);
+        renderer.render(photoMode?.active ? 0 : loop.timeScale >= 0 ? loop.fixedStep : 0, elapsedSeconds);
       } catch (error) {
         (window as unknown as { __webgtaRenderError?: string }).__webgtaRenderError = String(
           (error as Error)?.stack ?? error,
@@ -1080,8 +1114,62 @@ async function boot(): Promise<void> {
     onJoystickMode: (mode) => {
       vehicles.manager.setJoystickMode(mode);
     },
+    onPhotoMode: () => {
+      if (!photoMode || !ui) return;
+      if (photoMode.active) {
+        photoMode.exit();
+      } else if (ui.isPlaying && !ui.isPaused && !ui.menus.isOpen()) {
+        photoMode.enter();
+      }
+    },
   });
   ui.setMinimapData(world.minimap);
+
+  // Fotomodus: Kamera um Spieler oder aktives Auto, blendet HUD/Audio/Eingaben aus.
+  const photoFocus = new THREE.Vector3();
+  let photoMutedBefore = false;
+  photoMode = new PhotoMode({
+    camera: renderer.camera,
+    getFocus: () => {
+      const active = vehicles.manager.active;
+      if (active && !active.physics.destroyed) {
+        photoFocus.set(active.physics.x, 1.15, active.physics.z);
+      } else {
+        const pos = player.controller.position;
+        photoFocus.set(pos.x, pos.y + 1.4, pos.z);
+      }
+      return photoFocus;
+    },
+    getBoxes: () => refreshPlayerBoxes(photoFocus.x, photoFocus.z),
+    getGroundHeight: (x, z) => world.getGroundHeight(x, z),
+    onStateChange: (active) => {
+      appElement.classList.toggle('wg-photo-mode', active);
+      photoHint.hidden = !active;
+      if (active) {
+        photoMutedBefore = audio.isMuted;
+        audio.setMuted(true);
+        input.exitPointerLock();
+        input.setEnabled(false);
+        input.resetState();
+        ui?.hud.setAiming(false);
+        ui?.hud.setVisible(false);
+        ui?.touch.setVisible(false);
+        ui?.touch.setEnabled(false);
+      } else {
+        audio.setMuted(photoMutedBefore);
+        input.setEnabled(ui?.isPlaying ?? false);
+        input.resetState();
+        cameraBlendPending = false;
+        cameraBlendT = 1;
+        if (ui) {
+          ui.hud.setVisible(ui.isPlaying);
+          const showTouch = ui.isPlaying && ui.isTouchVisible;
+          ui.touch.setVisible(showTouch);
+          ui.touch.setEnabled(showTouch);
+        }
+      }
+    },
+  });
 
   // Läden (Werkstatt, Waffenladen, Imbiss): Marker, Hinweis, Kaufpanel, Speichern.
   shops = new Shops({
@@ -1113,7 +1201,7 @@ async function boot(): Promise<void> {
     lowQuality: device.mobile || renderer.preset.name === 'low',
     getUiMode: () => ({
       startMenu: ui?.menus.isStartOpen() ?? false,
-      paused: ui?.isPaused ?? false,
+      paused: (ui?.isPaused ?? false) || photoMode?.active === true,
     }),
   });
 
@@ -1166,6 +1254,241 @@ async function boot(): Promise<void> {
     bus,
     onUnlock: () => audio.playPickup(),
   });
+
+  // ---------------------------------------------------------------- Geheimcodes & Fotomodus-Eingabe
+
+  let lastCheat: CheatId | null = null;
+
+  const notifyCheat = (text: string, tone: 'success' | 'warning' = 'success'): void => {
+    bus.emit('onNotification', { text, tone, durationMs: 2400 });
+  };
+
+  const pickCheatVehicle = () => {
+    const active = vehicles.manager.active;
+    if (active) return active;
+    const starter = vehicles.manager.vehicles.find((entry) => entry.physics.spec.id === 'kestrel240');
+    if (starter) return starter;
+    return vehicles.manager.vehicles.find((entry) => !entry.physics.destroyed) ?? null;
+  };
+
+  const applyCheat = (def: CheatDef): boolean => {
+    switch (def.id) {
+      case 'GELD': {
+        player.controller.addCash(1000);
+        save.updatePlayer({ cash: player.controller.cash });
+        notifyCheat('Geheimcode aktiv: +1000 $');
+        return true;
+      }
+      case 'STERNE': {
+        // Über den Adapter: setzt Hitze/Sterne zurück und sendet onWantedChange (HUD, Save).
+        police.wantedAdapter.load({ heat: 0, cooldownAt: 0 });
+        notifyCheat('Geheimcode aktiv: Fahndung gelöscht');
+        return true;
+      }
+      case 'REGEN': {
+        renderer.weather.setWeather('rain', { immediate: true });
+        world.setWeather(renderer.stepWeather(0));
+        persistWeather();
+        notifyCheat('Geheimcode aktiv: Regen');
+        return true;
+      }
+      case 'SONNE': {
+        renderer.weather.setWeather('clear', { immediate: true });
+        world.setWeather(renderer.stepWeather(0));
+        persistWeather();
+        notifyCheat('Geheimcode aktiv: Sonne');
+        return true;
+      }
+      case 'ZEIT': {
+        setTimeOfDay(hours + 6, false);
+        save.updateTime({ hours: dayState.timeHours, day: Math.floor(elapsedSeconds / 1200) + 1 });
+        notifyCheat('Geheimcode aktiv: +6 Stunden');
+        return true;
+      }
+      case 'REPARATUR': {
+        const target = pickCheatVehicle();
+        if (!target) {
+          notifyCheat('Kein Fahrzeug in der Nähe.', 'warning');
+          return false;
+        }
+        const p = target.physics;
+        p.health = p.spec.maxHealth;
+        p.destroyed = false;
+        p.nitro = 1;
+        target.explodedHandled = false;
+        notifyCheat(`Geheimcode aktiv: ${p.spec.name} repariert`);
+        return true;
+      }
+      case 'NITRO': {
+        const target = pickCheatVehicle();
+        if (!target) {
+          notifyCheat('Kein Fahrzeug in der Nähe.', 'warning');
+          return false;
+        }
+        target.physics.nitro = 1;
+        notifyCheat('Geheimcode aktiv: Nitro voll');
+        return true;
+      }
+      default:
+        return false;
+    }
+  };
+
+  const triggerCheat = (def: CheatDef): void => {
+    lastCheat = def.id;
+    const ok = applyCheat(def);
+    if (ok) audio.playPickup();
+  };
+
+  const isTypingTarget = (): boolean => {
+    const el = document.activeElement as HTMLElement | null;
+    if (!el) return false;
+    if (el.isContentEditable) return true;
+    const tag = el.tagName;
+    return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+  };
+
+  const cheatDetector = new CheatDetector(() => {
+    if (!ui || !ui.isPlaying || ui.isPaused || ui.menus.isOpen()) return true;
+    if (photoMode?.active === true) return true;
+    return isTypingTarget();
+  });
+
+  const onPhotoCheatKeyDown = (event: KeyboardEvent): void => {
+    if (event.code === 'F10') {
+      event.preventDefault();
+      if (!photoMode) return;
+      if (photoMode.active) {
+        event.stopPropagation();
+        cheatDetector.reset();
+        photoMode.exit();
+      } else if (!event.repeat && ui && ui.isPlaying && !ui.isPaused && !ui.menus.isOpen()) {
+        cheatDetector.reset();
+        photoMode.enter();
+      }
+      return;
+    }
+    if (photoMode?.active) {
+      // ESC beendet nur den Fotomodus und darf nicht die Pause öffnen; P wird geschluckt.
+      if (event.code === 'Escape' || event.code === 'KeyP') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (!event.repeat && event.code === 'Escape') {
+          cheatDetector.reset();
+          photoMode.exit();
+        }
+        return;
+      }
+      if (event.repeat) return;
+      if (event.code === 'Equal' || event.code === 'NumpadAdd') {
+        event.preventDefault();
+        photoMode.zoom(-1);
+      } else if (event.code === 'Minus' || event.code === 'NumpadSubtract') {
+        event.preventDefault();
+        photoMode.zoom(1);
+      } else if (event.code === 'ArrowLeft') {
+        event.preventDefault();
+        photoMode.rotate(-60, 0);
+      } else if (event.code === 'ArrowRight') {
+        event.preventDefault();
+        photoMode.rotate(60, 0);
+      } else if (event.code === 'ArrowUp') {
+        event.preventDefault();
+        photoMode.rotate(0, -40);
+      } else if (event.code === 'ArrowDown') {
+        event.preventDefault();
+        photoMode.rotate(0, 40);
+      }
+      return;
+    }
+    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    const now = performance.now();
+    const pStartsCheat = event.code === 'KeyP' && cheatDetector.isLeadingToCheat(event.key, now);
+    const def = cheatDetector.feed(event.key, now);
+    if (def) triggerCheat(def);
+    if (pStartsCheat) {
+      // P ist hier Teil eines Codes (REPARATUR) und darf nicht die Pause öffnen.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    }
+  };
+
+  // Fotomodus-Ziehen/Wischen, Pinch-Zoom und Mausrad auf dem Canvas.
+  let photoDragging = false;
+  let photoLastX = 0;
+  let photoLastY = 0;
+  let photoPinchDistance = 0;
+  const photoPointers = new Map<number, { x: number; y: number }>();
+  const photoPointerDistance = (): number => {
+    const pts = Array.from(photoPointers.values());
+    if (pts.length < 2) return 0;
+    return Math.hypot(pts[0]!.x - pts[1]!.x, pts[0]!.y - pts[1]!.y);
+  };
+  const onPhotoPointerDown = (event: PointerEvent): void => {
+    if (!photoMode?.active) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    photoPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (photoPointers.size === 1) {
+      photoDragging = true;
+      photoLastX = event.clientX;
+      photoLastY = event.clientY;
+    } else {
+      photoDragging = false;
+      photoPinchDistance = photoPointerDistance();
+    }
+    try {
+      canvas.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer-Capture ist optional.
+    }
+  };
+  const onPhotoPointerMove = (event: PointerEvent): void => {
+    if (!photoMode?.active) return;
+    const last = photoPointers.get(event.pointerId);
+    if (!last) return;
+    last.x = event.clientX;
+    last.y = event.clientY;
+    if (photoPointers.size >= 2) {
+      const dist = photoPointerDistance();
+      if (photoPinchDistance > 0 && dist > 0) photoMode.zoomByFactor(dist / photoPinchDistance);
+      photoPinchDistance = dist;
+      return;
+    }
+    if (!photoDragging) return;
+    const dx = event.clientX - photoLastX;
+    const dy = event.clientY - photoLastY;
+    photoLastX = event.clientX;
+    photoLastY = event.clientY;
+    if (dx !== 0 || dy !== 0) photoMode.rotate(dx, dy);
+  };
+  const onPhotoPointerUp = (event: PointerEvent): void => {
+    if (!photoPointers.has(event.pointerId)) return;
+    photoPointers.delete(event.pointerId);
+    if (photoPointers.size === 0) {
+      photoDragging = false;
+      photoPinchDistance = 0;
+    } else if (photoPointers.size === 1) {
+      const remaining = Array.from(photoPointers.values())[0]!;
+      photoDragging = true;
+      photoLastX = remaining.x;
+      photoLastY = remaining.y;
+      photoPinchDistance = 0;
+    } else {
+      photoPinchDistance = photoPointerDistance();
+    }
+  };
+  const onPhotoWheel = (event: WheelEvent): void => {
+    if (!photoMode?.active) return;
+    event.preventDefault();
+    photoMode.zoom(Math.sign(event.deltaY));
+  };
+  window.addEventListener('keydown', onPhotoCheatKeyDown, { capture: true });
+  canvas.addEventListener('pointerdown', onPhotoPointerDown);
+  canvas.addEventListener('pointermove', onPhotoPointerMove);
+  canvas.addEventListener('pointerup', onPhotoPointerUp);
+  canvas.addEventListener('pointercancel', onPhotoPointerUp);
+  canvas.addEventListener('lostpointercapture', onPhotoPointerUp);
+  canvas.addEventListener('wheel', onPhotoWheel, { passive: false });
 
   const roundInput = (value: number): number => Math.round(value * 1000) / 1000;
   const readInputDebug = () => {
@@ -1230,12 +1553,22 @@ async function boot(): Promise<void> {
       debugCamera = null;
     },
     setTime: (value: number) => {
-      autoCycle = false;
-      hours = ((value % 24) + 24) % 24;
-      dayState = evaluateDayCycle(hours);
-      renderer.setDayState(dayState);
-      emitTimeIfChanged();
-      syncTimeUi();
+      setTimeOfDay(value, true);
+    },
+    photoMode: {
+      enter: () => photoMode?.enter() ?? false,
+      exit: () => photoMode?.exit() ?? false,
+      isActive: () => photoMode?.active === true,
+    },
+    cheats: {
+      list: CHEAT_DEFS.map((def) => def.code),
+      last: () => lastCheat,
+      trigger: (code: string) => {
+        const def = CHEAT_DEFS.find((entry) => entry.code === code.toUpperCase());
+        if (!def) return false;
+        triggerCheat(def);
+        return true;
+      },
     },
     setPreset: (name: GraphicsPresetName) => {
       if (!isValidPresetName(name)) return;
@@ -1288,6 +1621,13 @@ async function boot(): Promise<void> {
     if (ui?.isPlaying) save.save('auto');
     window.removeEventListener('keydown', onDebugKeyDown);
     window.removeEventListener('keyup', onDebugKeyUp);
+    window.removeEventListener('keydown', onPhotoCheatKeyDown, { capture: true });
+    canvas.removeEventListener('pointerdown', onPhotoPointerDown);
+    canvas.removeEventListener('pointermove', onPhotoPointerMove);
+    canvas.removeEventListener('pointerup', onPhotoPointerUp);
+    canvas.removeEventListener('pointercancel', onPhotoPointerUp);
+    canvas.removeEventListener('lostpointercapture', onPhotoPointerUp);
+    canvas.removeEventListener('wheel', onPhotoWheel);
     window.removeEventListener('resize', resize);
     window.removeEventListener('orientationchange', resize);
     document.removeEventListener('visibilitychange', onVisibility);

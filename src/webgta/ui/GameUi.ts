@@ -42,6 +42,8 @@ export interface GameUiOptions {
   onSteeringSensitivity?(value: SteeringSensitivity): void;
   /** Joystick-Modus (analog/digital) weitergeben. */
   onJoystickMode?(mode: JoystickMode): void;
+  /** Fotomodus starten/beenden (HUD-Kamera-Knopf). */
+  onPhotoMode?(): void;
 }
 
 /**
@@ -77,6 +79,7 @@ export class GameUi {
   private readonly onSteeringSensitivityCallback?: (value: SteeringSensitivity) => void;
   private readonly onJoystickModeCallback?: (mode: JoystickMode) => void;
   private readonly haptics = new Haptics();
+  private readonly onPhotoModeCallback?: () => void;
 
   private readonly unsubscribers: Array<() => void> = [];
   private playing = false;
@@ -137,6 +140,7 @@ export class GameUi {
     this.onAimAssistCallback = options.onAimAssist;
     this.onSteeringSensitivityCallback = options.onSteeringSensitivity;
     this.onJoystickModeCallback = options.onJoystickMode;
+    this.onPhotoModeCallback = options.onPhotoMode;
     this.touchDevice =
       options.touchDevice ??
       (typeof window !== 'undefined' &&
@@ -159,6 +163,7 @@ export class GameUi {
       bus: options.bus,
       onPause: () => this.pause(),
       onHelp: () => this.showTutorial(),
+      onPhotoMode: options.onPhotoMode ? () => this.onPhotoModeCallback?.() : undefined,
     });
     this.touch = new TouchControls({
       root: options.root,
