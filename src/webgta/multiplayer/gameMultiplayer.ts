@@ -75,6 +75,7 @@ interface Avatar {
   markerMaterial: THREE.MeshBasicMaterial;
   label: ReturnType<typeof createNameLabel>;
   visible: boolean;
+  lastState: DriverState | null;
 }
 
 export interface RemoteAvatarsOptions {
@@ -136,6 +137,7 @@ export class RemoteAvatars {
         continue;
       }
       if (!avatar.visible) this.setAvatarVisible(avatar, true);
+      avatar.lastState = state;
       const groundY = this.getGroundHeight(state.x, state.z);
       if (state.inCar) {
         this.ensureRig(avatar, sanitizeVehicle(state.model), sanitizeColor(state.color));
@@ -178,6 +180,31 @@ export class RemoteAvatars {
     }
   }
 
+  /** Nur für Tests/Diagnose: sichtbare fremde Spieler mit Position/Zustand. */
+  getDebugState(): Array<{
+    id: string;
+    name: string;
+    visible: boolean;
+    inCar: boolean;
+    x: number;
+    z: number;
+    h: number;
+    model: string;
+    color: number;
+  }> {
+    return Array.from(this.avatars.values()).map((avatar) => ({
+      id: avatar.id,
+      name: avatar.name,
+      visible: avatar.visible,
+      inCar: avatar.lastState?.inCar ?? false,
+      x: avatar.lastState?.x ?? 0,
+      z: avatar.lastState?.z ?? 0,
+      h: avatar.lastState?.h ?? 0,
+      model: avatar.lastState?.model ?? '',
+      color: avatar.lastState?.color ?? 0,
+    }));
+  }
+
   clear(): void {
     for (const [id, avatar] of this.avatars) {
       this.removeAvatar(id, avatar);
@@ -210,6 +237,7 @@ export class RemoteAvatars {
       markerMaterial,
       label,
       visible: true,
+      lastState: null,
     };
     this.avatars.set(id, avatar);
     return avatar;

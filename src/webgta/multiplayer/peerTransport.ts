@@ -6,6 +6,10 @@ import type { MultiplayerTransport, TransportCallbacks, TransportRole } from './
 
 /** Feste Peer-ID des Hosts pro Raumcode (PeerJS Cloud als Vermittler, kein Konto nötig). */
 export const HOST_ID_PREFIX = 'fmp-webgta-v1-';
+/** Wie lange auf den PeerJS-Vermittlungsserver gewartet wird. */
+export const PEER_CONNECT_TIMEOUT_MS = 10000;
+/** Wie lange ein Client auf den Host wartet (Verbindungsaufbau). */
+export const HOST_CONNECT_TIMEOUT_MS = 10000;
 
 export function hostPeerIdForCode(code: string): string {
   return `${HOST_ID_PREFIX}${code.toLowerCase()}`;
@@ -25,10 +29,18 @@ export function peerErrorMessage(error: { type?: string }): string {
     case 'browser-incompatible':
       return 'Dieser Browser unterstützt kein WebRTC. Bitte Chrome oder Firefox nutzen.';
     case 'webrtc':
-      return 'WebRTC-Verbindung fehlgeschlagen. Bitte Netzwerk prüfen.';
+      return 'Direkte Verbindung fehlgeschlagen. Bitte Netzwerk prüfen.';
+    case 'invalid-id':
+    case 'invalid-version':
+      return 'Verbindung abgelehnt. Bitte Seite neu laden.';
     default:
       return 'Verbindung fehlgeschlagen. Bitte nochmal versuchen.';
   }
+}
+
+/** Fehler der reinen Signalisierung: bestehende Direktverbindungen laufen weiter. */
+export function isSignalingError(type: string | undefined): boolean {
+  return type === 'network' || type === 'server-error' || type === 'socket-error' || type === 'socket-closed';
 }
 
 function peerOptions(iceServers: readonly IceServerLike[]): PeerOptions {
@@ -45,9 +57,15 @@ class PeerTransport implements MultiplayerTransport {
   private local: string;
   private readonly peer: Peer;
   private readonly connections = new Map<string, DataConnection>();
-  private callbacks: TransportCallbacks = {};
+  private callbacks: TransportCallbacks | null = null;
   private closed = false;
   private readonly closeTimers = new Set<ReturnType<typeof setTimeout>>();
+  // Puffer: Nachrichten/Öffnungen, die eintreffen, bevor die Sitzung Callbacks gesetzt hat.
+  // Ohne Puffer gehen z. B. "welcome" oder "kicked" direkt nach dem Verbindungsaufbau verloren.
+  private pendingOpens: Array<{ peerId: string; metadata: unknown }> = [];
+  private pendingMessages: Array<{ peerId: string; data: unknown }> = [];
+  private pendingCloses: string[] = [];
+  private readonly notifiedClose = new Set<string>();
 
   constructor(role: TransportRole, peer: Peer, localId: string, hostId: string | null) {
     this.role = role;
@@ -66,37 +84,61 @@ class PeerTransport implements MultiplayerTransport {
 
   setCallbacks(callbacks: TransportCallbacks): void {
     this.callbacks = callbacks;
+    const opens = this.pendingOpens.splice(0);
+    const messages = this.pendingMessages.splice(0);
+    const closes = this.pendingCloses.splice(0);
+    for (const open of opens) callbacks.onPeerOpen?.(open.peerId, open.metadata);
+    for (const message of messages) callbacks.onMessage?.(message.peerId, message.data);
+    for (const peerId of closes) callbacks.onPeerClose?.(peerId);
   }
 
   emitError(message: string, fatal: boolean): void {
     if (this.closed) return;
-    this.callbacks.onError?.(message, fatal);
+    this.callbacks?.onError?.(message, fatal);
   }
 
   attachConnection(connection: DataConnection): void {
     const peerId = connection.peer;
+    const existing = this.connections.get(peerId);
+    if (existing && existing !== connection) {
+      // Doppelverbindung zum selben Peer: alte schließen, neue gilt.
+      try {
+        existing.close();
+      } catch {
+        // schon zu
+      }
+    }
     this.connections.set(peerId, connection);
+    this.notifiedClose.delete(peerId);
+
+    let opened = false;
     const announceOpen = (): void => {
-      if (this.closed) return;
-      this.callbacks.onPeerOpen?.(peerId, connection.metadata);
+      if (this.closed || opened) return;
+      opened = true;
+      if (this.callbacks) this.callbacks.onPeerOpen?.(peerId, connection.metadata);
+      else this.pendingOpens.push({ peerId, metadata: connection.metadata });
     };
+    const announceClose = (): void => {
+      if (this.connections.get(peerId) === connection) this.connections.delete(peerId);
+      if (this.closed || !opened || this.notifiedClose.has(peerId)) return;
+      this.notifiedClose.add(peerId);
+      if (this.callbacks) this.callbacks.onPeerClose?.(peerId);
+      else this.pendingCloses.push(peerId);
+    };
+
     connection.on('data', (data: unknown) => {
       if (this.closed) return;
-      this.callbacks.onMessage?.(peerId, data);
+      if (this.callbacks) this.callbacks.onMessage?.(peerId, data);
+      else this.pendingMessages.push({ peerId, data });
     });
-    connection.on('close', () => {
-      if (this.connections.get(peerId) === connection) this.connections.delete(peerId);
-      if (this.closed) return;
-      this.callbacks.onPeerClose?.(peerId);
-    });
+    connection.on('close', announceClose);
     connection.on('error', () => {
-      // Fehler auf einer einzelnen Datenverbindung schließt sie meist selbst.
-      if (this.connections.get(peerId) === connection) this.connections.delete(peerId);
+      // Fehler auf einer einzelnen Datenverbindung: Peer gilt als weg, nicht als Geist behalten.
+      announceClose();
     });
+    connection.on('open', announceOpen);
     if (connection.open) {
       announceOpen();
-    } else {
-      connection.on('open', announceOpen);
     }
   }
 
@@ -128,13 +170,23 @@ class PeerTransport implements MultiplayerTransport {
     // Kurz warten, damit eine letzte Nachricht (z. B. "kicked") noch rausgeht.
     const timer = setTimeout(() => {
       this.closeTimers.delete(timer);
-      this.connections.delete(peerId);
+      if (this.connections.get(peerId) === connection) this.connections.delete(peerId);
       try {
         connection.close();
       } catch {
         // schon zu
       }
     }, 150);
+    this.closeTimers.add(timer);
+  }
+
+  /** Lässt bereits gesendete Nachrichten noch raus und schließt dann. */
+  closeGracefully(delayMs = 180): void {
+    if (this.closed) return;
+    const timer = setTimeout(() => {
+      this.closeTimers.delete(timer);
+      this.close();
+    }, delayMs);
     this.closeTimers.add(timer);
   }
 
@@ -151,6 +203,9 @@ class PeerTransport implements MultiplayerTransport {
       }
     }
     this.connections.clear();
+    this.pendingOpens = [];
+    this.pendingMessages = [];
+    this.pendingCloses = [];
     try {
       this.peer.destroy();
     } catch {
@@ -163,41 +218,89 @@ class PeerTransport implements MultiplayerTransport {
   }
 }
 
-function waitForOpen(peer: Peer, timeoutMs = 12000): Promise<string> {
+function waitForOpen(peer: Peer, timeoutMs: number): Promise<string> {
   return new Promise((resolve, reject) => {
     let settled = false;
+    const cleanup = (): void => {
+      peer.off('open', onOpen);
+      peer.off('error', onError);
+    };
+    const finish = (fn: () => void): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      cleanup();
+      fn();
+    };
     const timer = setTimeout(() => {
-      if (settled) return;
-      settled = true;
-      reject(new Error('Der Vermittlungsserver antwortet nicht. Bitte Internet prüfen.'));
+      finish(() => reject(new Error('Der Vermittlungsserver antwortet nicht. Bitte Internet prüfen.')));
     }, timeoutMs);
-    peer.on('open', (id: string) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      resolve(id);
-    });
-    peer.on('error', (error) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      reject(new Error(peerErrorMessage(error)));
-    });
+    const onOpen = (id: string): void => {
+      finish(() => resolve(id));
+    };
+    const onError = (error: { type?: string }): void => {
+      finish(() => reject(new Error(peerErrorMessage(error))));
+    };
+    peer.on('open', onOpen);
+    peer.on('error', onError);
   });
 }
 
-/** Öffnet einen Host-Transport für den Raumcode (PeerJS-ID = fmp-webgta-v1-<code>). */
-export async function openHostTransport(
-  roomCode: string,
-  iceServers: readonly IceServerLike[] = [],
-): Promise<MultiplayerTransport> {
-  const hostId = hostPeerIdForCode(roomCode);
-  const peer = new Peer(hostId, peerOptions(iceServers));
-  const transport = new PeerTransport('host', peer, hostId, null);
-  peer.on('connection', (connection: DataConnection) => {
-    transport.attachConnection(connection);
+function waitForConnectionOpen(
+  connection: DataConnection,
+  peer: Peer,
+  timeoutMs: number,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    const cleanup = (): void => {
+      connection.off('open', onOpen);
+      connection.off('error', onError);
+      peer.off('error', onPeerError);
+    };
+    const finish = (fn: () => void): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      cleanup();
+      fn();
+    };
+    const timer = setTimeout(() => {
+      finish(() => reject(new Error('Host nicht erreichbar. Prüfe den Code und das Netzwerk.')));
+    }, timeoutMs);
+    const onOpen = (): void => {
+      finish(() => resolve());
+    };
+    const onError = (error: { type?: string }): void => {
+      finish(() => reject(new Error(peerErrorMessage(error))));
+    };
+    const onPeerError = (error: { type?: string }): void => {
+      // Während des Verbindungsaufbaus ist jeder Peer-Fehler ein Abbruchgrund.
+      finish(() => reject(new Error(peerErrorMessage(error))));
+    };
+    if (connection.open) {
+      finish(() => resolve());
+      return;
+    }
+    connection.on('open', onOpen);
+    connection.on('error', onError);
+    peer.on('error', onPeerError);
   });
-  peer.on('error', (error) => {
+}
+
+function attachPeerErrorHandling(peer: Peer, transport: PeerTransport): void {
+  peer.on('error', (error: { type?: string }) => {
+    if (transport.isClosed()) return;
+    if (isSignalingError(error.type)) {
+      // Signalisierung weg: direkte Datenverbindungen laufen weiter, nur neu verbinden.
+      transport.emitError('Vermittlungsserver kurz nicht erreichbar. Verbindung läuft weiter.', false);
+      try {
+        peer.reconnect();
+      } catch {
+        // ignorieren
+      }
+      return;
+    }
     transport.emitError(peerErrorMessage(error), true);
   });
   peer.on('disconnected', () => {
@@ -208,8 +311,29 @@ export async function openHostTransport(
       // Signalisierung kurz weg – Datenverbindungen laufen weiter.
     }
   });
+}
+
+export interface OpenTransportOptions {
+  timeoutMs?: number;
+  /** Feste eigene Peer-ID (für sauberes Wiederverbinden unter gleicher Spieler-ID). */
+  localId?: string;
+}
+
+/** Öffnet einen Host-Transport für den Raumcode (PeerJS-ID = fmp-webgta-v1-<code>). */
+export async function openHostTransport(
+  roomCode: string,
+  iceServers: readonly IceServerLike[] = [],
+  options: OpenTransportOptions = {},
+): Promise<MultiplayerTransport> {
+  const hostId = hostPeerIdForCode(roomCode);
+  const peer = new Peer(hostId, peerOptions(iceServers));
+  const transport = new PeerTransport('host', peer, hostId, null);
+  peer.on('connection', (connection: DataConnection) => {
+    transport.attachConnection(connection);
+  });
+  attachPeerErrorHandling(peer, transport);
   try {
-    await waitForOpen(peer);
+    await waitForOpen(peer, options.timeoutMs ?? PEER_CONNECT_TIMEOUT_MS);
   } catch (error) {
     transport.close();
     throw new Error(error instanceof Error ? error.message : 'Verbindung fehlgeschlagen.');
@@ -222,56 +346,27 @@ export async function openClientTransport(
   roomCode: string,
   profile: DriverProfile,
   iceServers: readonly IceServerLike[] = [],
+  options: OpenTransportOptions = {},
 ): Promise<MultiplayerTransport> {
   const hostId = hostPeerIdForCode(roomCode);
-  const peer = new Peer(peerOptions(iceServers));
+  const peer = options.localId
+    ? new Peer(options.localId, peerOptions(iceServers))
+    : new Peer(peerOptions(iceServers));
   let transport: PeerTransport | null = null;
+  const timeoutMs = options.timeoutMs ?? HOST_CONNECT_TIMEOUT_MS;
   try {
-    const localId = await waitForOpen(peer);
-    transport = new PeerTransport('client', peer, localId, hostId);
+    const localId = await waitForOpen(peer, timeoutMs);
+    const readyTransport = new PeerTransport('client', peer, localId, hostId);
+    transport = readyTransport;
     peer.on('connection', (connection: DataConnection) => {
-      transport?.attachConnection(connection);
+      readyTransport.attachConnection(connection);
     });
-    peer.on('error', (error) => {
-      transport?.emitError(peerErrorMessage(error), true);
-    });
-    peer.on('disconnected', () => {
-      if (!transport || transport.isClosed()) return;
-      try {
-        peer.reconnect();
-      } catch {
-        // ignorieren
-      }
-    });
-    const readyTransport = transport;
-    await new Promise<void>((resolve, reject) => {
-      const timer = setTimeout(() => {
-        reject(new Error('Host nicht erreichbar. Prüfe den Code und das Netzwerk.'));
-      }, 12000);
-      const connection = peer.connect(hostId, { reliable: true, metadata: encodeHello(profile) });
-      const onOpen = (): void => {
-        clearTimeout(timer);
-        readyTransport.attachConnection(connection);
-        resolve();
-      };
-      if (connection.open) {
-        onOpen();
-        return;
-      }
-      connection.on('open', onOpen);
-      connection.on('error', () => {
-        clearTimeout(timer);
-        reject(new Error('Verbindung zum Host fehlgeschlagen.'));
-      });
-      const onPeerError = (error: { type?: string }): void => {
-        if (error.type === 'peer-unavailable') {
-          clearTimeout(timer);
-          reject(new Error('Raum nicht gefunden. Prüfe den Code.'));
-        }
-      };
-      peer.on('error', onPeerError);
-    });
-    return transport;
+    attachPeerErrorHandling(peer, readyTransport);
+    // Listener sofort anhängen (nicht erst bei "open"), damit "welcome"/"kicked" nicht verloren gehen.
+    const connection = peer.connect(hostId, { metadata: encodeHello(profile) });
+    readyTransport.attachConnection(connection);
+    await waitForConnectionOpen(connection, peer, timeoutMs);
+    return readyTransport;
   } catch (error) {
     transport?.close();
     try {

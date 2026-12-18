@@ -2074,6 +2074,7 @@ async function boot(): Promise<void> {
     }),
     trafficSystem: traffic,
     police,
+    multiplayer: () => multiplayer?.getDebugState() ?? null,
     missions,
     story,
     navigation: {

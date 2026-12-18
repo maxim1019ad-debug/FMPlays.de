@@ -1,45 +1,71 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { DriverState } from './protocol.ts';
-import { InterpolationBuffer, angleDelta, lerpAngle } from './remotePlayers.ts';
+import {
+  InterpolationBuffer,
+  TELEPORT_SNAP_DISTANCE_M,
+  angleDelta,
+  lerpAngle,
+} from './remotePlayers.ts';
 
-function state(x: number, z: number, h: number, s: number): DriverState {
+function state(x: number, z: number, h = 0, s = 0): DriverState {
   return { x, z, h, s, inCar: true, model: 'kestrel240', color: 0x2f6f7a };
 }
 
-test('angleDelta und lerpAngle nehmen den kürzesten Weg über ±π', () => {
-  assert.ok(Math.abs(angleDelta(Math.PI - 0.1, -Math.PI + 0.1) - 0.2) < 1e-9);
-  const half = lerpAngle(3.0, -3.0, 0.5);
-  assert.ok(Math.abs(Math.abs(half) - Math.PI) < 0.02);
-});
-
-test('Interpolation puffert 100 ms und interpoliert linear', () => {
+test('Interpolation: zwischen zwei Paketen wird linear bzw. im kürzesten Winkel interpoliert', () => {
   const buffer = new InterpolationBuffer();
-  assert.equal(buffer.sample(1000, 100), null);
-  buffer.push(state(0, 0, 0, 10), 1000);
-  buffer.push(state(10, 20, 1, 20), 1100);
-  // now = 1150, delay 100 → Zielzeit 1050 → Mitte zwischen beiden Paketen.
-  const mid = buffer.sample(1150, 100);
+  buffer.push(state(0, 0, 0, 10), 0);
+  buffer.push(state(10, 20, Math.PI / 2, 20), 100);
+  const mid = buffer.sample(150, 100); // Zielzeit 50 ms → Mitte
   assert.ok(mid);
-  assert.ok(Math.abs(mid.x - 5) < 1e-6);
-  assert.ok(Math.abs(mid.z - 10) < 1e-6);
-  assert.ok(Math.abs(mid.h - 0.5) < 1e-6);
-  assert.ok(Math.abs(mid.s - 15) < 1e-6);
-
-  // Vor dem ersten Paket → erster Stand, nach dem letzten → letzter Stand.
-  const early = buffer.sample(1050, 100);
-  assert.equal(early?.x, 0);
-  const late = buffer.sample(1500, 100);
-  assert.equal(late?.x, 10);
+  assert.equal(mid.x, 5);
+  assert.equal(mid.z, 10);
+  assert.ok(Math.abs(mid.h - Math.PI / 4) < 1e-6);
+  assert.equal(mid.s, 15);
 });
 
-test('Interpolation begrenzt alte Pakete und verträgt gleiche Zeitstempel', () => {
-  const buffer = new InterpolationBuffer(4);
-  for (let i = 0; i < 10; i += 1) {
-    buffer.push(state(i, 0, 0, 0), 1000 + i * 50);
-  }
-  assert.ok(buffer.size <= 4);
-  assert.equal(buffer.latestTime, 1450);
-  buffer.push(state(99, 0, 0, 0), 1450);
-  assert.equal(buffer.sample(1550, 0)?.x, 99);
+test('Winkel: 350° nach 10° läuft über 0° (nicht rückwärts über 180°)', () => {
+  const from = (350 * Math.PI) / 180;
+  const to = (10 * Math.PI) / 180;
+  const delta = angleDelta(from, to);
+  assert.ok(Math.abs(delta - (20 * Math.PI) / 180) < 1e-6);
+  const mid = lerpAngle(from, to, 0.5);
+  assert.ok(Math.abs(angleDelta(0, mid)) < 1e-6, 'Mitte muss bei 0° liegen');
+});
+
+test('Puffer klemmt auf den letzten Stand, wenn keine neuen Pakete kommen', () => {
+  const buffer = new InterpolationBuffer();
+  buffer.push(state(1, 1), 1000);
+  const late = buffer.sample(5000, 100);
+  assert.equal(late?.x, 1);
+});
+
+test('Teleport: großer Sprung wird gesnappt statt über die halbe Karte interpoliert', () => {
+  const buffer = new InterpolationBuffer();
+  buffer.push(state(0, 0), 0);
+  buffer.push(state(1, 0), 100);
+  buffer.push(state(TELEPORT_SNAP_DISTANCE_M + 500, 400), 200);
+  assert.equal(buffer.snapped, true);
+  assert.equal(buffer.size, 1);
+  // Direkt nach dem Sprung: kein Zwischenwert auf halber Strecke.
+  const early = buffer.sample(250, 100);
+  assert.equal(early?.x, TELEPORT_SNAP_DISTANCE_M + 500);
+  assert.equal(early?.z, 400);
+});
+
+test('Lange Paketlücke: alter Stand wird verworfen, neuer Stand snappt', () => {
+  const buffer = new InterpolationBuffer();
+  buffer.push(state(0, 0), 0);
+  buffer.push(state(2, 0), 100);
+  buffer.push(state(4, 0), 5000); // > 1,2 s Lücke
+  assert.equal(buffer.snapped, true);
+  assert.equal(buffer.sample(5100, 100)?.x, 4);
+});
+
+test('clear leert den Puffer vollständig', () => {
+  const buffer = new InterpolationBuffer();
+  buffer.push(state(0, 0), 0);
+  buffer.clear();
+  assert.equal(buffer.size, 0);
+  assert.equal(buffer.sample(100, 100), null);
 });

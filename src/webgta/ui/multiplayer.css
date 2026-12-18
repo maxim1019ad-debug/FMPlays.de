@@ -8,7 +8,8 @@
   align-items: flex-start;
   justify-content: center;
   padding: max(12px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
-    max(12px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+    max(28px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  scroll-padding-bottom: 42vh;
   background: radial-gradient(circle at 50% 30%, rgba(18, 32, 62, 0.8), rgba(3, 6, 14, 0.92));
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
@@ -116,10 +117,17 @@
 .wg-mp-codeinput {
   flex: 1 1 0;
   min-width: 0;
+  min-height: 48px;
+  font-size: 18px;
   text-transform: uppercase;
   letter-spacing: 0.22em;
   font-weight: 800;
   font-family: var(--wg-mono, ui-monospace, monospace);
+  scroll-margin-bottom: 42vh;
+}
+
+.wg-mp-codeinput:focus {
+  scroll-margin-bottom: 42vh;
 }
 
 .wg-mp-btn {

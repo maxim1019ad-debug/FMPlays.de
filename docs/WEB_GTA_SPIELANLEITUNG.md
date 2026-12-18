@@ -402,6 +402,55 @@ Jeder Code bestätigt sich mit einem Ton und einem Hinweis „Geheimcode aktiv: 
 werden nicht gespeichert, nur ihre Wirkung bleibt. Die vollständige Liste und Details stehen in
 [docs/WEB_GTA_GEHEIMCODES.md](WEB_GTA_GEHEIMCODES.md).
 
+## Multiplayer
+
+Du kannst mit bis zu 4 Spielern zusammen in Neon Bay fahren. Jeder spielt auf seinem eigenen Gerät
+(PC, Tablet oder Handy). Verkehr, Fußgänger, Polizei und Missionen laufen bei jedem selbst.
+
+**Raum erstellen:**
+
+1. Öffne im Startmenü oder im Pausenmenü **„Multiplayer“**.
+2. Wähle deinen **Namen**, dein **Auto** und deinen **Lack**.
+3. Tippe auf **„Raum erstellen“**. Oben im Panel erscheint ein **6-stelliger Raumcode** (z. B. K7M2QX).
+4. Gib den Code an deine Freunde weiter oder tippe auf **„Link kopieren“** bzw. am Handy auf **„Teilen“**.
+
+**Raum beitreten:**
+
+1. Öffne **„Multiplayer“** und tippe den 6-stelligen Code ein (Groß/Klein ist egal).
+2. Tippe auf **„Beitreten“**. Du landest in der Lobby.
+3. Alternativ öffnest du den Einladungslink – dann wird der Code automatisch eingetragen und du
+   trittst direkt bei.
+
+**Lobby:**
+
+- Der Host sieht den Code und alle Spieler. Er kann Spieler mit **„Entfernen“** rauswerfen.
+- Alle anderen drücken **„Bereit“**. Der Host kann starten, sobald alle bereit sind.
+- Der Host-Tab muss offen bleiben. Ist er im Hintergrund, pausiert das Spiel für alle.
+
+**Im Spiel:**
+
+- Jeder startet am selben Punkt im gewählten Auto.
+- Fremde Spieler siehst du als Auto in ihrem Lack mit **Namensschild** darüber. Zu Fuß erscheinen sie
+  als farbiger Marker mit Namen.
+- Dein Auto wird etwa 12-mal pro Sekunde gesendet und beim anderen weich dargestellt.
+- Oben links zeigt eine kleine Anzeige **„MP 2/4 · 42 ms“** die Verbindung (Host bzw. Latenz).
+- **„Multiplayer beenden“** bringt dich zurück in den Einzelspieler. Dein Fortschritt bleibt erhalten.
+- Verlässt ein Spieler den Raum, verschwindet sein Auto bei den anderen.
+
+**Wenn etwas nicht klappt:**
+
+- **„Raum nicht gefunden“**: Code prüfen. Der Host muss den Raum geöffnet haben.
+- **„Der Raum ist voll“**: Es sind schon 4 Spieler drin.
+- **„Das Spiel läuft bereits“**: Der Host hat schon gestartet. Bitte neu erstellen.
+- **„Keine Verbindung zum Vermittlungsserver“** oder Timeout: Internet prüfen und nochmal versuchen.
+- Fällt der Host unerwartet weg (z. B. Tab zu), übernimmt automatisch ein anderer Spieler den Raum
+  und die anderen verbinden sich neu. Schließt der Host den Raum bewusst, endet die Runde für alle.
+- Im WLAN klappt die Verbindung meist direkt. Für Mobilfunk mit unterschiedlichen Netzen muss TURN
+  auf dem Server aktiviert sein, sonst findet ihr euch nicht.
+
+**Handy-Tipp:** Das Code-Feld ist groß und die Tastatur verdeckt den Beitreten-Knopf nicht. Dreh das
+Handy bei Bedarf quer.
+
 ## Speichern
 
 Das Spiel speichert automatisch: in der Pause, alle 30 Sekunden, beim Verlassen der Seite und in

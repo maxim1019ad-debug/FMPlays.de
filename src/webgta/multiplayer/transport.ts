@@ -28,5 +28,7 @@ export interface MultiplayerTransport {
   send(peerId: string, data: unknown): void;
   broadcast(data: unknown): void;
   closePeer(peerId: string): void;
+  /** Schließt die Verbindung erst nach kurzer Wartezeit (letzte Nachricht kann noch rausgehen). */
+  closeGracefully?(delayMs?: number): void;
   close(): void;
 }

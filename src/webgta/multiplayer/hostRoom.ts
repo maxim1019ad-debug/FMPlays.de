@@ -12,12 +12,21 @@ import {
   type PlayerInfo,
 } from './protocol.ts';
 
+export interface HostRoomResume {
+  /** Spielerliste beim Übernehmen (inkl. neuem Host unter seiner neuen Peer-ID). */
+  players?: ReadonlyArray<PlayerInfo>;
+  /** Läuft das Spiel schon? */
+  started?: boolean;
+}
+
 export interface HostRoomOptions {
   code: string;
   hostId: string;
   hostProfile: DriverProfile;
   maxPlayers?: number;
   now?: () => number;
+  /** Nur beim Host-Wechsel: bestehenden Raum mit diesen Spielern weiterführen. */
+  resume?: HostRoomResume;
   send(peerId: string, message: HostMessage): void;
   broadcast(message: HostMessage): void;
   closePeer(peerId: string): void;
@@ -52,14 +61,35 @@ export class HostRoom {
     this.code = options.code;
     this.hostId = options.hostId;
     this.maxPlayers = Math.max(2, Math.min(HARD_MAX_PLAYERS, Math.floor(options.maxPlayers ?? 4)));
-    this.players.set(this.hostId, {
+    const now = this.now();
+    const host: PlayerInfo = {
       id: this.hostId,
       name: options.hostProfile.name,
       model: options.hostProfile.model,
       color: options.hostProfile.color,
       ready: true,
-    });
-    this.lastSeen.set(this.hostId, this.now());
+    };
+    const resume = options.resume;
+    if (resume?.players && resume.players.length > 0) {
+      this.players.set(this.hostId, host);
+      this.lastSeen.set(this.hostId, now);
+      for (const player of resume.players) {
+        if (player.id === this.hostId) continue;
+        if (this.players.size >= this.maxPlayers) break;
+        this.players.set(player.id, {
+          id: player.id,
+          name: player.name,
+          model: player.model,
+          color: player.color,
+          ready: true,
+        });
+        this.lastSeen.set(player.id, now);
+      }
+      this.started = resume.started === true;
+    } else {
+      this.players.set(this.hostId, host);
+      this.lastSeen.set(this.hostId, now);
+    }
   }
 
   isStarted(): boolean {
@@ -100,7 +130,12 @@ export class HostRoom {
   /** Neuer Peer verbindet sich (Hello steckt im Metadatum). Liefert true, wenn er aufgenommen wurde. */
   handlePeerOpen(peerId: string, hello: unknown): boolean {
     if (this.closed) return false;
-    if (this.players.has(peerId)) return true;
+    if (this.players.has(peerId)) {
+      // Doppelter Verbindungsversuch desselben Peers: nicht doppelt aufnehmen, aber neu begrüßen.
+      this.lastSeen.set(peerId, this.now());
+      this.sendWelcome(peerId);
+      return true;
+    }
     const profile = parseHello(hello);
     if (!profile) {
       this.reject(peerId, 'Ungültige Verbindung.');
@@ -122,14 +157,7 @@ export class HostRoom {
       ready: false,
     });
     this.lastSeen.set(peerId, this.now());
-    this.opts.send(peerId, {
-      t: 'welcome',
-      v: PROTOCOL_VERSION,
-      you: peerId,
-      code: this.code,
-      players: this.getPlayers(),
-      started: false,
-    });
+    this.sendWelcome(peerId);
     this.broadcastRoom();
     return true;
   }
@@ -244,6 +272,17 @@ export class HostRoom {
     for (const id of this.players.keys()) {
       if (id !== this.hostId) this.lastSeen.delete(id);
     }
+  }
+
+  private sendWelcome(peerId: string): void {
+    this.opts.send(peerId, {
+      t: 'welcome',
+      v: PROTOCOL_VERSION,
+      you: peerId,
+      code: this.code,
+      players: this.getPlayers(),
+      started: this.started,
+    });
   }
 
   private reject(peerId: string, reason: string): void {

@@ -25,6 +25,16 @@ export const INTERPOLATION_DELAY_MS = 100;
 export const NAME_MAX_LENGTH = 16;
 export const REASON_MAX_LENGTH = 120;
 
+/** Warum eine Sitzung beendet wurde (steuert Reconnect/Host-Wechsel in der Oberfläche). */
+export type ClosedCode =
+  | 'left'
+  | 'kicked'
+  | 'host-closed'
+  | 'host-lost'
+  | 'timeout'
+  | 'error'
+  | 'rejected';
+
 /** Die 7 wählbaren Fahrzeuge (6 aus VEHICLE_SPECS + Neon Van). */
 export const MULTIPLAYER_VEHICLE_IDS = [
   'kestrel240',

@@ -10,6 +10,11 @@ export interface TimedSample {
   state: DriverState;
 }
 
+/** Ab dieser Distanz zwischen zwei Paketen gilt es als Sprung (Respawn, Teleport) → sofort übernehmen. */
+export const TELEPORT_SNAP_DISTANCE_M = 30;
+/** Nach dieser Lücke ohne Paket nicht mehr starr am alten Stand kleben → neuer Stand snappt. */
+export const STALE_GAP_MS = 1200;
+
 /** Kürzeste Winkel-Differenz auf [-π, π]. */
 export function angleDelta(from: number, to: number): number {
   let delta = (to - from) % (Math.PI * 2);
@@ -26,9 +31,14 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
+export function distanceBetween(a: DriverState, b: DriverState): number {
+  return Math.hypot(a.x - b.x, a.z - b.z);
+}
+
 export class InterpolationBuffer {
   private samples: TimedSample[] = [];
   private readonly maxSamples: number;
+  private lastSnapTime: number | null = null;
 
   constructor(maxSamples = 24) {
     this.maxSamples = Math.max(4, maxSamples);
@@ -44,16 +54,33 @@ export class InterpolationBuffer {
 
   push(state: DriverState, receivedAt: number): void {
     const copy: DriverState = { ...state };
-    // Gleiche Zeit (z. B. zwei Pakete im selben Frame): ersetzen statt doppelt speichern.
     const last = this.samples[this.samples.length - 1];
-    if (last && receivedAt <= last.t) {
-      last.t = receivedAt;
-      last.state = copy;
+    const time = Number.isFinite(receivedAt) ? receivedAt : (last?.t ?? 0);
+    if (last) {
+      const jumped = distanceBetween(last.state, copy) > TELEPORT_SNAP_DISTANCE_M;
+      const stale = time - last.t > STALE_GAP_MS;
+      if (jumped || stale) {
+        // Kein Durchinterpolieren über die halbe Karte: alten Puffer verwerfen und snappen.
+        this.samples = [];
+        this.lastSnapTime = time;
+      }
+    }
+    const prev = this.samples[this.samples.length - 1];
+    // Gleiche/ältere Zeit (z. B. zwei Pakete im selben Frame): letzten Stand ersetzen.
+    if (prev && time <= prev.t) {
+      prev.t = Math.max(prev.t, time);
+      prev.state = copy;
     } else {
-      this.samples.push({ t: receivedAt, state: copy });
+      this.samples.push({ t: time, state: copy });
     }
     while (this.samples.length > this.maxSamples) this.samples.shift();
-    this.prune(receivedAt - 2000);
+    this.prune(time - 2000);
+  }
+
+  /** Wurde zuletzt ein Sprung erkannt (für Tests/Diagnose)? */
+  get snapped(): boolean {
+    if (this.lastSnapTime === null) return false;
+    return this.samples.length > 0 && this.samples[0]!.t === this.lastSnapTime;
   }
 
   /**
@@ -65,8 +92,8 @@ export class InterpolationBuffer {
     const target = now - delayMs;
     const first = this.samples[0]!;
     const last = this.samples[this.samples.length - 1]!;
-    if (target <= first.t) return first.state;
-    if (target >= last.t) return last.state;
+    if (target <= first.t) return { ...first.state };
+    if (target >= last.t) return { ...last.state };
     for (let i = 0; i < this.samples.length - 1; i += 1) {
       const a = this.samples[i]!;
       const b = this.samples[i + 1]!;
@@ -84,11 +111,12 @@ export class InterpolationBuffer {
         };
       }
     }
-    return last.state;
+    return { ...last.state };
   }
 
   clear(): void {
     this.samples = [];
+    this.lastSnapTime = null;
   }
 
   private prune(before: number): void {

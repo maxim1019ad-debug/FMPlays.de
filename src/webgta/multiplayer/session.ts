@@ -1,9 +1,10 @@
 import { ClientRoom } from './clientRoom.ts';
-import { HostRoom } from './hostRoom.ts';
+import { HostRoom, type HostRoomResume } from './hostRoom.ts';
 import {
   MAX_PLAYERS,
   PROTOCOL_VERSION,
   encodeMessage,
+  type ClosedCode,
   type DriverProfile,
   type DriverState,
   type HostMessage,
@@ -30,7 +31,7 @@ export interface SessionEvents {
   /** Fehler beim Verbindungsaufbau oder im Betrieb (Meldung für die Oberfläche). */
   onError?(message: string): void;
   /** Sitzung ist beendet (Verlassen, Kick, Host weg, Timeout, Fehler). */
-  onClosed?(reason: string): void;
+  onClosed?(reason: string, code: ClosedCode): void;
 }
 
 export interface SessionOptions {
@@ -40,6 +41,8 @@ export interface SessionOptions {
   events?: SessionEvents;
   maxPlayers?: number;
   now?: () => number;
+  /** Nur beim Host-Wechsel: Raum mit bestehenden Spielern und laufendem Spiel weiterführen. */
+  resume?: HostRoomResume;
 }
 
 /**
@@ -77,12 +80,14 @@ export class MultiplayerSession {
         hostProfile: options.profile,
         maxPlayers: this.maxPlayers,
         now: this.now,
+        resume: options.resume,
         send: (peerId, message) => this.transport.send(peerId, encodeMessage(message)),
         broadcast: (message) => this.transport.broadcast(encodeMessage(message)),
         closePeer: (peerId) => this.transport.closePeer(peerId),
         onClientState: (peerId, state) => this.events.onRemoteState?.(peerId, state),
         onChange: () => this.emitUpdate(),
       });
+      if (options.resume?.started) this.phase = 'playing';
     } else {
       this.clientRoom = new ClientRoom({
         code: this.code,
@@ -100,15 +105,15 @@ export class MultiplayerSession {
           this.emitUpdate(true);
         },
         onRemoteState: (id, state) => this.events.onRemoteState?.(id, state),
-        onKicked: (reason) => this.finishClosed(reason),
-        onClosed: (reason) => this.finishClosed(reason),
+        onKicked: (reason) => this.finishClosed(reason, 'kicked'),
+        onClosed: (reason, code) => this.finishClosed(reason, code),
       });
     }
 
     this.transport.setCallbacks({
       onError: (message, fatal) => {
         this.events.onError?.(message);
-        if (fatal) this.finishClosed(message);
+        if (fatal) this.finishClosed(message, 'error');
       },
       onPeerOpen: (peerId, metadata) => {
         if (this.hostRoom) {
@@ -125,6 +130,7 @@ export class MultiplayerSession {
         }
       },
       onMessage: (peerId, data) => {
+        if (this.closed) return;
         if (this.hostRoom) {
           this.hostRoom.handleMessage(peerId, data);
         } else {
@@ -222,19 +228,22 @@ export class MultiplayerSession {
     if (this.closed) return;
     if (this.hostRoom) {
       this.hostRoom.close('Der Host hat den Raum geschlossen.');
+      // Kurz warten, damit "closed" noch bei allen Clients ankommt.
+      if (this.transport.closeGracefully) this.transport.closeGracefully(200);
+      else this.transport.close();
     } else {
       this.clientRoom?.leave();
+      this.transport.close();
     }
-    this.transport.close();
-    this.finishClosed(reason);
+    this.finishClosed(reason, 'left');
   }
 
-  private finishClosed(reason: string): void {
+  private finishClosed(reason: string, code: ClosedCode): void {
     if (this.closed) return;
     this.closed = true;
     this.phase = 'closed';
     const safeReason = reason || 'Verbindung getrennt.';
-    this.events.onClosed?.(safeReason);
+    this.events.onClosed?.(safeReason, code);
     this.emitUpdate(true);
   }
 

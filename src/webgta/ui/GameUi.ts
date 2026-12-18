@@ -621,7 +621,7 @@ export class GameUi {
 
   /** Multiplayer-Sitzung wurde beendet (Verlassen, Kick, Host weg, Fehler). */
   handleMultiplayerEnded(reason: string, wasPlaying: boolean): void {
-    this.mpPanel?.close();
+    if (wasPlaying) this.mpPanel?.close();
     if (wasPlaying) {
       // Zurück in den Einzelspieler: Spiel pausiert, Pausenmenü offen.
       this.playing = false;
@@ -639,6 +639,17 @@ export class GameUi {
       const text = reason === 'Raum verlassen.' ? 'Multiplayer beendet – weiter im Einzelspieler.' : `Multiplayer beendet: ${reason}`;
       this.hud.addToast(text, 'info', 3200);
       this.hud.setVisible(true);
+    } else if (reason === 'Raum verlassen.') {
+      // Eigenes Verlassen: Panel zu und zurück ins vorherige Menü, keine Fehlermeldung.
+      this.mpPanel?.close();
+      if (this.mpReturn === 'start' && !this.playing) {
+        this.menus.showStart(this.save.hasSave());
+      } else if (!this.playing) {
+        this.menus.showPause();
+      }
+    } else if (this.mpPanel?.isOpen()) {
+      // Z. B. Raum voll, Raum schon gestartet, Host weg: Meldung im Panel stehen lassen.
+      this.mpPanel.showError(reason);
     } else if (this.mpReturn === 'start' && !this.playing) {
       this.menus.showStart(this.save.hasSave());
     } else if (!this.playing) {

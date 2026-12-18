@@ -5,6 +5,7 @@ import {
   STATE_INTERVAL_MS,
   fromSnapshotEntry,
   parseHostMessage,
+  type ClosedCode,
   type ClientMessage,
   type DriverProfile,
   type DriverState,
@@ -22,8 +23,11 @@ export interface ClientRoomOptions {
   /** Zustand eines fremden Spielers aus einem Host-Schnappschuss. */
   onRemoteState(id: string, state: DriverState): void;
   onKicked(reason: string): void;
-  onClosed(reason: string): void;
+  onClosed(reason: string, code: ClosedCode): void;
 }
+
+/** Wie lange ein frisch verbundener Client auf das Welcome des Hosts wartet. */
+export const WELCOME_TIMEOUT_MS = 8000;
 
 /**
  * Reine Client-Logik: wartet auf Welcome, schickt Bereit/Fahrzeugwahl, sendet den eigenen
@@ -168,34 +172,35 @@ export class ClientRoom {
       }
       case 'closed': {
         this.closed = true;
-        this.opts.onClosed(message.reason);
+        this.opts.onClosed(message.reason, 'host-closed');
         return;
       }
     }
   }
 
   /** Verbindung zum Host wurde auf Transportebene geschlossen. */
-  handleHostConnectionClosed(now = this.now()): void {
+  handleHostConnectionClosed(): void {
     if (this.closed) return;
     this.closed = true;
-    this.opts.onClosed(
-      this.welcomed ? 'Verbindung zum Host verloren.' : 'Host nicht erreichbar. Prüfe den Code.',
-    );
-    void now;
+    if (this.welcomed) {
+      this.opts.onClosed('Verbindung zum Host verloren.', 'host-lost');
+    } else {
+      this.opts.onClosed('Host nicht erreichbar. Bitte nochmal versuchen.', 'timeout');
+    }
   }
 
   tick(now = this.now()): void {
     if (this.closed) return;
     if (!this.welcomed) {
-      if (now - this.createdAt > PEER_TIMEOUT_MS) {
+      if (now - this.createdAt > WELCOME_TIMEOUT_MS) {
         this.closed = true;
-        this.opts.onClosed('Host antwortet nicht. Prüfe den Code und das Netzwerk.');
+        this.opts.onClosed('Der Host hat nicht geantwortet. Bitte nochmal versuchen.', 'timeout');
       }
       return;
     }
     if (now - this.lastHostSeen > PEER_TIMEOUT_MS) {
       this.closed = true;
-      this.opts.onClosed('Verbindung zum Host verloren.');
+      this.opts.onClosed('Verbindung zum Host verloren.', 'host-lost');
       return;
     }
     if (this.started && this.localState && now - this.lastStateAt >= STATE_INTERVAL_MS) {
