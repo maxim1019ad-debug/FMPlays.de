@@ -4,6 +4,15 @@ import { BLOOM_LAYER, enableBloom } from '../gfx/Materials';
 import { getFlakeNormalMap, getLensNormalMap, getPlateTexture, getRainBeadNormalMap, getTreadNormalMap } from './carTextures';
 import type { VehicleTemplate, WheelKey } from './VehicleAssets';
 import { clamp, lerp, type VehicleSpec } from './vehicleData';
+import {
+  DEFAULT_TUNING,
+  PAINT_FINISH_VALUES,
+  RIM_HEX,
+  TIRE_VISUAL,
+  WINDOW_TINT_VALUES,
+  type PaintFinish,
+  type VehicleTuning,
+} from './tuning';
 
 const upgradedMaterials = new WeakSet<THREE.Material>();
 
@@ -177,6 +186,14 @@ export class VehicleRig {
   private readonly ownedMaterials: THREE.Material[] = [];
   private readonly ownedGeometries: THREE.BufferGeometry[] = [];
   private readonly shadowMeshes: THREE.Mesh[] = [];
+  /** Felgen-Materialien (prozedural oder geklonte GLB-Felgen) für die Felgenfarbe. */
+  private readonly rimMaterials: THREE.MeshStandardMaterial[] = [];
+  /** Tuning-Anbauteile (Heckflügel, Frontspoiler, Dachgepäck) getrennt vom Detail-Overlay. */
+  private readonly kitGroup = new THREE.Group();
+  private readonly kitWing = new THREE.Group();
+  private readonly kitFrontLip = new THREE.Group();
+  private readonly kitRoofRack = new THREE.Group();
+  private finish: PaintFinish = DEFAULT_TUNING.finish;
 
   private readonly wheels: WheelRig[] = [];
   private readonly lightbarGroup = new THREE.Group();
@@ -429,6 +446,12 @@ export class VehicleRig {
     this.wiperGroup.visible = false;
     this.bodyRoll.add(this.wiperGroup);
 
+    // Tuning-Anbauteile (Heckflügel, Frontspoiler, Dachgepäck): sichtbar per Tuning, für GLB und prozedural.
+    this.kitGroup.name = 'TuningKits';
+    this.kitGroup.add(this.kitWing, this.kitFrontLip, this.kitRoofRack);
+    this.bodyRoll.add(this.kitGroup);
+    this.buildTuningKits();
+
     // Detail-Optik (unabhängig vom Template): Grill, Schilder, Auspuff, Spiegel, Spoiler, Innenraum.
     this.buildDetailOverlay(headY);
     // Detail- und Leuchten-Meshes je Material bündeln (aus ~46 werden ~12 Draw Calls).
@@ -473,6 +496,99 @@ export class VehicleRig {
     this.paintColor = color;
     this.bodyMaterial.color.setHex(color);
     this.bodyMaterial.needsUpdate = true;
+  }
+
+  /** Führt die gespeicherte Lackfarbe zurück auf die Werksfarbe. */
+  resetBodyColor(): void {
+    this.paintColor = null;
+    if (!this.bodyMaterial.map) this.bodyMaterial.color.setHex(this.spec.bodyColor);
+    this.bodyMaterial.needsUpdate = true;
+  }
+
+  /** Wendet das Werkstatt-Tuning optisch an (Lack, Scheiben, Felgen, Reifen, Anbauteile). */
+  applyTuning(rawTuning: VehicleTuning): void {
+    const tuning: VehicleTuning = { ...DEFAULT_TUNING, ...rawTuning };
+    this.finish = tuning.finish;
+    if (tuning.color !== null) this.setBodyColor(tuning.color);
+    else this.resetBodyColor();
+    this.applyPaintFinish();
+
+    const tint = WINDOW_TINT_VALUES[tuning.tint] ?? WINDOW_TINT_VALUES.medium;
+    this.glassMaterial.opacity = tint.opacity;
+    this.glassMaterial.color.setHex(tint.color);
+    this.glassMaterial.needsUpdate = true;
+
+    const rimHex = RIM_HEX[tuning.rims] ?? RIM_HEX.silver;
+    for (const material of this.rimMaterials) {
+      material.color.setHex(rimHex);
+      material.metalness = tuning.rims === 'white' || tuning.rims === 'red' ? 0.55 : 1.0;
+      material.roughness = tuning.rims === 'white' || tuning.rims === 'red' ? 0.3 : 0.14;
+      material.needsUpdate = true;
+    }
+
+    const tire = TIRE_VISUAL[tuning.tires] ?? TIRE_VISUAL.standard;
+    for (const wheel of this.wheels) {
+      wheel.steerPivot.scale.set(tire.width, tire.size, tire.size);
+    }
+
+    this.kitWing.visible = tuning.bodyKit === 'wing';
+    this.kitFrontLip.visible = tuning.bodyKit === 'frontLip';
+    this.kitRoofRack.visible = tuning.bodyKit === 'roofRack';
+  }
+
+  private applyPaintFinish(): void {
+    const f = PAINT_FINISH_VALUES[this.finish] ?? PAINT_FINISH_VALUES.gloss;
+    this.bodyMaterial.metalness = f.metalness;
+    this.bodyMaterial.roughness = f.roughness;
+    this.bodyMaterial.clearcoat = f.clearcoat;
+    this.bodyMaterial.clearcoatRoughness = f.clearcoatRoughness;
+    this.bodyMaterial.envMapIntensity = f.envMapIntensity;
+    this.bodyMaterial.needsUpdate = true;
+  }
+
+  /** Baut die 3 wählbaren Anbauteile als echte Meshes am Karosserie-Knoten. */
+  private buildTuningKits(): void {
+    const spec = this.spec;
+    const W = spec.halfWidth * 2;
+    const L = spec.halfLength * 2;
+    const H = spec.height;
+    const dark = new THREE.MeshStandardMaterial({ color: 0x111317, roughness: 0.62, metalness: 0.45, envMapIntensity: 0.7 });
+    this.ownedMaterials.push(dark);
+    const add = (group: THREE.Group, geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number): void => {
+      const mesh = new THREE.Mesh(this.trackGeometry(geo), mat);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      group.add(mesh);
+    };
+
+    // Heckflügel: Flügelblatt in Wagenfarbe, Endplatten und Stützen dunkel.
+    const wingZ = -spec.halfLength * 0.86;
+    const wingY = H * 0.86;
+    add(this.kitWing, new THREE.BoxGeometry(W * 0.86, 0.06, 0.36), this.bodyMaterial, 0, wingY, wingZ);
+    for (const side of [1, -1]) {
+      add(this.kitWing, new THREE.BoxGeometry(0.05, 0.2, 0.4), dark, side * W * 0.44, wingY + 0.02, wingZ);
+      add(this.kitWing, new THREE.BoxGeometry(0.07, 0.24, 0.12), dark, side * W * 0.28, wingY - 0.15, wingZ);
+    }
+
+    // Frontspoiler: Splitter + zwei kleine Leitbleche.
+    const lipZ = spec.halfLength + 0.1;
+    add(this.kitFrontLip, new THREE.BoxGeometry(W * 0.98, 0.05, 0.34), dark, 0, 0.24, lipZ);
+    for (const side of [1, -1]) {
+      add(this.kitFrontLip, new THREE.BoxGeometry(0.05, 0.16, 0.28), this.bodyMaterial, side * W * 0.42, 0.34, lipZ - 0.02);
+    }
+
+    // Dachgepäckträger: zwei Längsreling + drei Querträger.
+    const rackY = H + 0.05;
+    for (const side of [1, -1]) {
+      add(this.kitRoofRack, new THREE.BoxGeometry(0.06, 0.06, L * 0.42), dark, side * W * 0.34, rackY, -L * 0.04);
+    }
+    for (const z of [-L * 0.13, -L * 0.04, L * 0.05]) {
+      add(this.kitRoofRack, new THREE.BoxGeometry(W * 0.74, 0.05, 0.06), dark, 0, rackY + 0.015, z);
+    }
+    this.kitGroup.visible = true;
+    this.kitWing.visible = false;
+    this.kitFrontLip.visible = false;
+    this.kitRoofRack.visible = false;
   }
 
   // ------------------------------------------------------------ Detail-Optik (für alle Modelle)
@@ -603,6 +719,7 @@ export class VehicleRig {
     this.clearVisual();
     this.hasTemplate = false;
     this.detailGroup.visible = true;
+    this.rimMaterials.length = 0;
     const spec = this.spec;
     const W = spec.halfWidth * 2;
     const L = spec.halfLength * 2;
@@ -725,6 +842,7 @@ export class VehicleRig {
     });
     const hubMat = new THREE.MeshStandardMaterial({ color: 0x24272c, roughness: 0.28, metalness: 0.9, envMapIntensity: 1.4 });
     this.ownedMaterials.push(tireMat, rimMat, hubMat);
+    this.rimMaterials.push(rimMat);
 
     const layout: { key: WheelKey; x: number; z: number; front: boolean }[] = [
       { key: 'fl', x: trackHalf, z: axleZ, front: true },
@@ -760,6 +878,7 @@ export class VehicleRig {
     // Echte GLB-Modelle bringen Grill, Spoiler, Spiegel, Griffe, Auspuff und Innenraum mit:
     // die im Code gebauten Zusatzteile ausblenden, nur die Nummernschilder bleiben.
     this.detailGroup.visible = false;
+    this.rimMaterials.length = 0;
 
     const model = template.source.clone(true);
     model.name = `GLB_${spec.id}`;
@@ -803,8 +922,21 @@ export class VehicleRig {
         this.allBodyMeshes.push(object);
       } else {
         const mats = Array.isArray(object.material) ? object.material : [object.material];
-        for (const mat of mats) {
-          if (mat instanceof THREE.MeshStandardMaterial) upgradeCarPartMaterial(mat, `${name} ${matName}`);
+        const label = `${name} ${matName}`;
+        const isRim = /rim|alloy|hub|spoke|felge/.test(label) && !/tire|tyre|rubber/.test(label);
+        for (let mi = 0; mi < mats.length; mi += 1) {
+          const mat = mats[mi]!;
+          if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
+          upgradeCarPartMaterial(mat, label);
+          if (isRim) {
+            // Eigene Kopie je Fahrzeug: Felgenfarbe darf andere Autos (NPC/andere Modelle) nicht ändern.
+            const clone = mat.clone();
+            clone.name = `${mat.name}_rimTuning`;
+            this.ownedMaterials.push(clone);
+            this.rimMaterials.push(clone);
+            if (Array.isArray(object.material)) object.material[mi] = clone;
+            else object.material = clone;
+          }
         }
         object.castShadow = object.castShadow || /wheel|tire|tyre/.test(name) || /wheel|tire|tyre/.test(matName);
         this.shadowMeshes.push(object);
@@ -1081,15 +1213,17 @@ export class VehicleRig {
       this.bodyMaterial.clearcoat = 0.1;
       this.bodyMaterial.clearcoatNormalScale.set(0, 0);
     } else {
-      // Nach Reparatur/Reset die ursprüngliche Lackfarbe wiederherstellen.
+      // Nach Reparatur/Reset die ursprüngliche Lackfarbe und Lackart wiederherstellen.
+      const finish = PAINT_FINISH_VALUES[this.finish] ?? PAINT_FINISH_VALUES.gloss;
       if (!this.bodyMaterial.map) {
         this.bodyMaterial.color.setHex(this.paintColor ?? this.spec.bodyColor);
       }
-      this.bodyMaterial.roughness = lerp(0.3, 0.72, soot) * (1 - 0.18 * wet);
-      this.bodyMaterial.clearcoat = 1.0;
-      this.bodyMaterial.clearcoatRoughness = lerp(0.035, 0.014, wet);
-      this.bodyMaterial.envMapIntensity = 1.7 + wet * 0.5;
-      this.bodyMaterial.clearcoatNormalScale.set(0.55 * wet, 0.55 * wet);
+      this.bodyMaterial.metalness = finish.metalness;
+      this.bodyMaterial.roughness = lerp(finish.roughness, 0.72, soot) * (1 - 0.18 * wet);
+      this.bodyMaterial.clearcoat = finish.clearcoat;
+      this.bodyMaterial.clearcoatRoughness = lerp(finish.clearcoatRoughness, finish.clearcoatRoughness * 0.4, wet);
+      this.bodyMaterial.envMapIntensity = finish.envMapIntensity + wet * 0.5;
+      this.bodyMaterial.clearcoatNormalScale.set(finish.beadScale * wet, finish.beadScale * wet);
     }
 
     // Scheibenwischer: wischen nur, wenn aktiv (Regen) und nicht im Fern-LOD.
@@ -1132,6 +1266,7 @@ export class VehicleRig {
     // Ferne Fahrzeuge: Innenraum-/Anbau-Details komplett ausblenden (viele kleine Meshes,
     // die sonst Draw Calls und Schattenwurf kosten).
     this.detailGroup.visible = !far && !this.hasTemplate;
+    this.kitGroup.visible = !far;
     this.overlayGroup.visible = !far;
     this.wiperGroup.visible = this.wiperActive && !far;
     this.lightbarGroup.visible = this.spec.hasLightbar && !far;

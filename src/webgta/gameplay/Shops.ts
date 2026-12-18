@@ -10,8 +10,18 @@ import { starsForHeat } from '../police/wanted';
 import type { SaveManager } from '../save/SaveManager';
 import type { Minimap } from '../ui/Minimap';
 import type { VehicleManager } from '../vehicle/VehicleManager';
+import { describeTuning, sanitizeTuning } from '../vehicle/tuning';
 import type { VfxSystem } from '../vfx/VfxSystem';
 import type { World } from '../world';
+import {
+  WORKSHOP_CATEGORIES,
+  evaluateWorkshopAction,
+  getWorkshopActions,
+  type WorkshopAction,
+  type WorkshopCategoryId,
+  type WorkshopContext,
+  type WorkshopEffect,
+} from './workshopData';
 import {
   SHOPS,
   SHOP_BY_ID,
@@ -117,6 +127,17 @@ export class Shops {
   private readonly listEl: HTMLDivElement;
   private readonly closeBtn: HTMLButtonElement;
 
+  // Großes Werkstatt-Panel (nur für 'workshop').
+  private readonly wsEl: HTMLDivElement;
+  private readonly wsSubEl: HTMLDivElement;
+  private readonly wsTabsEl: HTMLDivElement;
+  private readonly wsBodyEl: HTMLDivElement;
+  private readonly wsMsgEl: HTMLDivElement;
+  private readonly wsCloseBtn: HTMLButtonElement;
+  private readonly wsTabButtons = new Map<WorkshopCategoryId, HTMLButtonElement>();
+  private wsCategory: WorkshopCategoryId = 'paint';
+  private wsKey = '';
+
   private nearShopId: ShopId | null = null;
   private openShopId: ShopId | null = null;
   private options: ShopOption[] = [];
@@ -129,6 +150,15 @@ export class Shops {
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
     if (!this.openShopId) return;
+    if (this.openShopId === 'workshop') {
+      // Großes Panel bedient man per Tipp/Klick; nur Escape schließt.
+      if (event.code === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        this.closePanel();
+      }
+      return;
+    }
     if (event.code === 'ArrowUp' || event.code === 'ArrowDown') {
       event.preventDefault();
       event.stopPropagation();
@@ -256,6 +286,68 @@ export class Shops {
     this.panelEl.append(head, this.listEl, foot);
     options.root.appendChild(this.panelEl);
 
+    // Großes Werkstatt-Panel: Kopf mit Schließen-Knopf, Kategorie-Reiter, scrollbare Aktionsliste.
+    this.wsEl = document.createElement('div');
+    this.wsEl.className = 'wg-shop-panel wg-workshop';
+    this.wsEl.hidden = true;
+    this.wsEl.setAttribute('role', 'dialog');
+    this.wsEl.setAttribute('aria-label', 'Werkstatt Schrauberei Kalle');
+
+    const wsHead = document.createElement('div');
+    wsHead.className = 'wg-workshop__head';
+    const wsTitleWrap = document.createElement('div');
+    wsTitleWrap.className = 'wg-workshop__titlewrap';
+    const wsTitle = document.createElement('div');
+    wsTitle.className = 'wg-shop-panel__title';
+    wsTitle.textContent = 'Schrauberei Kalle';
+    this.wsSubEl = document.createElement('div');
+    this.wsSubEl.className = 'wg-shop-panel__sub wg-workshop__sub';
+    wsTitleWrap.append(wsTitle, this.wsSubEl);
+    this.wsCloseBtn = document.createElement('button');
+    this.wsCloseBtn.type = 'button';
+    this.wsCloseBtn.className = 'wg-shop-close wg-workshop__close';
+    this.wsCloseBtn.textContent = 'Schließen';
+    this.wsCloseBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.closePanel();
+    });
+    wsHead.append(wsTitleWrap, this.wsCloseBtn);
+
+    this.wsTabsEl = document.createElement('div');
+    this.wsTabsEl.className = 'wg-workshop__tabs';
+    this.wsTabsEl.setAttribute('role', 'tablist');
+    for (const category of WORKSHOP_CATEGORIES) {
+      const tab = document.createElement('button');
+      tab.type = 'button';
+      tab.className = 'wg-workshop__tab';
+      tab.textContent = category.label;
+      tab.setAttribute('role', 'tab');
+      tab.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        this.wsCategory = category.id;
+        this.refreshWorkshop(true);
+      });
+      this.wsTabButtons.set(category.id, tab);
+      this.wsTabsEl.appendChild(tab);
+    }
+
+    this.wsBodyEl = document.createElement('div');
+    this.wsBodyEl.className = 'wg-workshop__body';
+
+    const wsFoot = document.createElement('div');
+    wsFoot.className = 'wg-workshop__foot';
+    wsFoot.textContent = 'Tuning wird pro Auto gespeichert · Preise in $ · ESC schließt';
+
+    // Eigene Meldungszeile im Panel: bleibt auch über dem HUD lesbar (z. B. "Zu wenig Geld").
+    this.wsMsgEl = document.createElement('div');
+    this.wsMsgEl.className = 'wg-workshop__msg';
+    this.wsMsgEl.setAttribute('aria-live', 'polite');
+
+    this.wsEl.append(wsHead, this.wsTabsEl, this.wsMsgEl, this.wsBodyEl, wsFoot);
+    options.root.appendChild(this.wsEl);
+
     window.addEventListener('keydown', this.handleKeyDown);
   }
 
@@ -274,7 +366,9 @@ export class Shops {
     if (!this.openShopId) return;
     this.openShopId = null;
     this.panelEl.hidden = true;
+    this.wsEl.hidden = true;
     this.renderedKey = '';
+    this.wsKey = '';
   }
 
   update(dt: number): void {
@@ -321,7 +415,8 @@ export class Shops {
 
     if (this.input.wasPressed('interact')) {
       if (this.openShopId) {
-        this.activateSelected();
+        // Das große Werkstatt-Panel bedient man per Tipp; E soll dort nichts kaufen.
+        if (this.openShopId !== 'workshop') this.activateSelected();
       } else if (this.nearShopId) {
         this.openPanel(this.nearShopId);
       }
@@ -345,6 +440,7 @@ export class Shops {
     for (const material of this.beamMaterials) material.dispose();
     this.hintEl.remove();
     this.panelEl.remove();
+    this.wsEl.remove();
   }
 
   // ------------------------------------------------------------ intern
@@ -429,14 +525,31 @@ export class Shops {
     this.openShopId = shopId;
     this.selectedIndex = 0;
     this.refreshTimer = 0.25;
-    this.panelEl.hidden = false;
     this.hintEl.hidden = true;
+    if (shopId === 'workshop') {
+      this.panelEl.hidden = true;
+      this.wsEl.hidden = false;
+      this.wsKey = '';
+      // Gespeichertes Tuning auf das Ziel-Auto anwenden (z. B. nach Fahrzeugwechsel).
+      const vehicle = this.targetVehicle();
+      if (vehicle) {
+        const saved = this.save.state.garage.tuning[vehicle.physics.spec.id];
+        if (saved) this.vehicles.setTuning(vehicle, saved);
+      }
+    } else {
+      this.wsEl.hidden = true;
+      this.panelEl.hidden = false;
+    }
     this.refreshPanel();
     this.audio.playUiClick(660);
   }
 
   private refreshPanel(): void {
     if (!this.openShopId) return;
+    if (this.openShopId === 'workshop') {
+      this.refreshWorkshop(false);
+      return;
+    }
     const def = SHOP_BY_ID[this.openShopId];
     const ctx = this.buildContext();
     this.options = getShopOptions(def.id, ctx);
@@ -583,6 +696,252 @@ export class Shops {
         { x: x + Math.cos(angle) * 1.4, y: 0.7, z: z + Math.sin(angle) * 1.4 },
         { count: 2, size: 0.9, life: 1.0, rise: 0.7, brightness: 0.85, speed: 1.3, color: [r, g, b] },
       );
+    }
+  }
+
+  // ------------------------------------------------------------ Großes Werkstatt-Panel
+
+  private buildWorkshopContext(): WorkshopContext {
+    const vehicle = this.targetVehicle();
+    const active = this.vehicles.active;
+    return {
+      cash: this.player.controller.cash,
+      vehicle: vehicle
+        ? {
+            specId: vehicle.physics.spec.id,
+            name: vehicle.physics.spec.name,
+            health: vehicle.physics.health,
+            maxHealth: vehicle.physics.spec.maxHealth,
+            color: vehicle.rig.bodyColor,
+            tuning: { ...vehicle.physics.tuning },
+          }
+        : null,
+      ownedVehicles: [...this.save.state.garage.owned],
+      currentSpecId: active && !active.physics.destroyed ? active.physics.spec.id : null,
+      wantedHeat: this.police.wanted.heat,
+    };
+  }
+
+  private refreshWorkshop(force: boolean): void {
+    if (this.openShopId !== 'workshop') return;
+    const ctx = this.buildWorkshopContext();
+    const actions = getWorkshopActions(this.wsCategory, ctx);
+    const vehicle = ctx.vehicle;
+    const carPart = vehicle
+      ? `${vehicle.name}: ${describeTuning(vehicle.tuning)}`
+      : 'Kein Auto in Reichweite';
+    const subText = `Eisenkai · Bargeld ${formatCash(ctx.cash)} · ${carPart}`;
+    if (this.wsSubEl.textContent !== subText) this.wsSubEl.textContent = subText;
+
+    for (const [id, tab] of this.wsTabButtons) {
+      const on = id === this.wsCategory;
+      if (tab.classList.contains('is-active') !== on) {
+        tab.classList.toggle('is-active', on);
+        tab.setAttribute('aria-selected', on ? 'true' : 'false');
+      }
+    }
+
+    let key = `${this.wsCategory}|${vehicle ? `${vehicle.health}:${vehicle.color}` : 'none'}|${ctx.cash}|${ctx.ownedVehicles.join(',')}`;
+    for (const action of actions) {
+      key += `|${action.id}:${action.enabled ? 1 : 0}:${action.current ? 1 : 0}:${action.price}:${action.label}:${action.detail}`;
+    }
+    if (!force && key === this.wsKey) return;
+    this.wsKey = key;
+    this.renderWorkshop(actions);
+  }
+
+  private renderWorkshop(actions: readonly WorkshopAction[]): void {
+    const grid = this.wsCategory === 'paint' || this.wsCategory === 'tires' || this.wsCategory === 'windows' || this.wsCategory === 'body';
+    this.wsBodyEl.classList.toggle('is-grid', grid);
+    this.wsBodyEl.replaceChildren();
+
+    let lastGroup = '';
+    const addGroupLabel = (text: string): void => {
+      if (text === lastGroup) return;
+      lastGroup = text;
+      const label = document.createElement('div');
+      label.className = 'wg-workshop__group';
+      label.textContent = text;
+      this.wsBodyEl.appendChild(label);
+    };
+
+    for (const action of actions) {
+      if (this.wsCategory === 'paint') {
+        addGroupLabel(action.id.startsWith('finish:') ? 'Lackart (Preis je Umlackieren)' : 'Farbton (22 Töne)');
+      } else if (this.wsCategory === 'tires') {
+        addGroupLabel(action.id.startsWith('tires:') ? 'Reifen' : 'Felgenfarbe');
+      } else if (this.wsCategory === 'windows') {
+        addGroupLabel('Scheibentönung');
+      } else if (this.wsCategory === 'body') {
+        addGroupLabel('Spoiler & Anbauteile');
+      } else if (this.wsCategory === 'vehicles') {
+        addGroupLabel(action.id.startsWith('drive:') ? 'Im Besitz – fahren' : 'Kaufen');
+      }
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'wg-workshop__item';
+      if (action.current) btn.classList.add('is-current');
+      if (!action.enabled) btn.classList.add('is-disabled');
+      if (action.swatch !== undefined) {
+        const swatch = document.createElement('span');
+        swatch.className = 'wg-workshop__swatch';
+        swatch.style.background = `#${action.swatch.toString(16).padStart(6, '0')}`;
+        btn.appendChild(swatch);
+      }
+      const main = document.createElement('span');
+      main.className = 'wg-workshop__item-main';
+      const row = document.createElement('span');
+      row.className = 'wg-workshop__item-row';
+      const label = document.createElement('span');
+      label.textContent = action.label;
+      const price = document.createElement('span');
+      price.className = 'wg-workshop__price';
+      price.textContent = action.current ? '✓' : action.enabled ? formatCash(action.price) : '—';
+      row.append(label, price);
+      const detail = document.createElement('span');
+      detail.className = 'wg-workshop__item-detail';
+      detail.textContent = action.enabled ? action.detail : (action.reason ?? action.detail);
+      main.append(row, detail);
+      btn.appendChild(main);
+      btn.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        this.activateWorkshopAction(action.id);
+      });
+      this.wsBodyEl.appendChild(btn);
+    }
+  }
+
+  private setWorkshopMessage(text: string, tone: 'ok' | 'warn'): void {
+    this.wsMsgEl.textContent = text;
+    this.wsMsgEl.classList.toggle('is-warn', tone === 'warn');
+  }
+
+  private activateWorkshopAction(actionId: string): void {
+    const result = evaluateWorkshopAction(this.wsCategory, actionId, this.buildWorkshopContext());
+    if (!result.ok) {
+      this.audio.playUiClick(180);
+      this.setWorkshopMessage(result.message, 'warn');
+      this.notify(result.message, 'warning');
+      this.refreshWorkshop(true);
+      return;
+    }
+    this.applyWorkshopEffect(result.effect);
+    this.audio.playPickup();
+    if (result.effect.sound === 'repair') this.audio.playImpact(0.6, true);
+    this.setWorkshopMessage(result.message, 'ok');
+    this.notify(result.message, 'success');
+    this.refreshWorkshop(true);
+  }
+
+  private applyWorkshopEffect(effect: WorkshopEffect): void {
+    const controller = this.player.controller;
+    if (effect.cashDelta !== 0) controller.addCash(effect.cashDelta);
+
+    const vehicle = this.targetVehicle();
+    if (vehicle && (effect.tuning || effect.vehicleHealth !== undefined)) {
+      const physics = vehicle.physics;
+      if (effect.vehicleHealth !== undefined) {
+        physics.health = Math.max(1, Math.min(physics.spec.maxHealth, effect.vehicleHealth));
+      }
+      if (effect.tuning) {
+        this.vehicles.setTuning(vehicle, effect.tuning);
+        this.save.setVehicleTuning(physics.spec.id, effect.tuning);
+        if (effect.sound === 'spray') {
+          this.spawnSpray(physics.x, physics.z, effect.paintColor ?? vehicle.rig.bodyColor);
+        }
+      }
+      this.save.updateVehicle({
+        id: vehicle.id,
+        name: physics.spec.name,
+        health: physics.health,
+        x: physics.x,
+        y: 0,
+        z: physics.z,
+        heading: physics.heading,
+        color: vehicle.rig.bodyColor,
+      });
+    }
+
+    if (effect.wantedHeat !== undefined) {
+      this.police.wantedAdapter.load({ heat: effect.wantedHeat, cooldownAt: 0 });
+      this.save.updateWanted({
+        level: starsForHeat(effect.wantedHeat),
+        heat: effect.wantedHeat / 100,
+        inPursuit: effect.wantedHeat > 0,
+      });
+    }
+
+    if (effect.boughtVehicle) this.save.addOwnedVehicle(effect.boughtVehicle);
+    if (effect.switchVehicle) this.switchVehicleAtWorkshop(effect.switchVehicle);
+
+    // Zähler für Erfolge (Tuner, Schrauber).
+    const stats = this.save.state.stats;
+    if (effect.stat === 'repair') this.save.updateStats({ repairs: stats.repairs + 1 });
+    else if (effect.stat === 'repaint') this.save.updateStats({ repaints: stats.repaints + 1 });
+
+    this.save.updatePlayer({ cash: controller.cash, health: controller.health });
+    this.save.save('manual');
+  }
+
+  /** Freien Parkplatz rund um die Werkstatt finden (keine Kollision, kein anderes Auto). */
+  private findParkSpot(cx: number, cz: number, exclude: VehicleEntryRef): { x: number; z: number; heading: number } {
+    const heading = SHOP_BY_ID.workshop.yaw;
+    const offsets: Array<[number, number]> = [
+      [8, 4], [8, -4], [12, 0], [12, 8], [12, -8], [8, 8], [8, -8], [14, 4], [14, -4],
+    ];
+    for (const [dx, dz] of offsets) {
+      const x = cx + dx;
+      const z = cz + dz;
+      if (this.world.colliders.queryCircle(x, z, 2.6).length > 0) continue;
+      let blocked = false;
+      for (const entry of this.vehicles.vehicles) {
+        if (entry === exclude || entry.physics.destroyed) continue;
+        if (Math.hypot(entry.physics.x - x, entry.physics.z - z) < 6) {
+          blocked = true;
+          break;
+        }
+      }
+      if (!blocked) return { x, z, heading };
+    }
+    return { x: cx + 9, z: cz + 5, heading };
+  }
+
+  /** Fahrzeug in der Werkstatt wechseln: altes Auto parken, neues herbringen und einsteigen. */
+  private switchVehicleAtWorkshop(specId: string): void {
+    const def = SHOP_BY_ID.workshop;
+    const old = this.targetVehicle();
+    let x = this.player.controller.position.x;
+    let z = this.player.controller.position.z;
+    let heading = def.yaw;
+    if (old) {
+      x = old.physics.x;
+      z = old.physics.z;
+      heading = old.physics.heading;
+    }
+    const savedTuning = sanitizeTuning(this.save.state.garage.tuning[specId]);
+
+    if (old && old.physics.spec.id !== specId) {
+      const spot = this.findParkSpot(def.x, def.z, old);
+      old.physics.reset(spot.x, spot.z, spot.heading);
+      old.physics.health = old.physics.spec.maxHealth;
+      old.rig.root.position.set(spot.x, 0, spot.z);
+      old.rig.root.rotation.y = spot.heading;
+    }
+
+    let target = this.vehicles.vehicles.find(
+      (entry) => entry.physics.spec.id === specId && !entry.physics.destroyed,
+    );
+    if (target && target !== old) {
+      target.physics.reset(x, z, heading);
+      this.vehicles.setTuning(target, savedTuning);
+    } else if (!target) {
+      target = this.vehicles.spawnVehicle(specId, x, z, heading, savedTuning);
+    }
+    if (target) {
+      this.vehicles.enterVehicle(target);
+      this.player.setOnFoot(false);
     }
   }
 

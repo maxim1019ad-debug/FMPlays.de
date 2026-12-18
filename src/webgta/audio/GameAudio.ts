@@ -265,7 +265,15 @@ export class GameAudio {
     const hornWanted = inVehicle && (this.hornHeld || this.hornButtonHeld || this.input.isDown('horn'));
     if (hornWanted && !this.horn.isPlaying) {
       const spec = active.physics.spec;
-      const kind: HornKind = spec.id === 'terraHauler' || /truck|lkw|hauler/i.test(spec.name) ? 'truck' : 'car';
+      const tone = active.physics.tuning?.horn ?? 'standard';
+      const kind: HornKind =
+        tone === 'deep'
+          ? 'truck'
+          : tone === 'high'
+            ? 'carHigh'
+            : spec.id === 'terraHauler' || /truck|lkw|hauler/i.test(spec.name)
+              ? 'truck'
+              : 'car';
       this.horn.start(kind);
     } else if (!hornWanted && this.horn.isPlaying) {
       this.horn.stop();

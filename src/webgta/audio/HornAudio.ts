@@ -11,9 +11,10 @@ import { getSample, preloadSamples, type SampleName } from './SampleLibrary';
 const HORN_SAMPLES: Readonly<Record<HornKind, SampleName>> = {
   car: 'horn_car_1',
   truck: 'horn_truck_1',
+  carHigh: 'horn_car_2',
 };
 
-export type HornKind = 'car' | 'truck';
+export type HornKind = 'car' | 'truck' | 'carHigh';
 
 export interface HornConfig {
   readonly freqA: number;
@@ -46,6 +47,16 @@ export const HORN_CONFIG: Readonly<Record<HornKind, HornConfig>> = {
     gain: 0.19,
     attack: 0.03,
     release: 0.12,
+  },
+  carHigh: {
+    freqA: 520,
+    freqB: 660,
+    detuneA: 6,
+    detuneB: -4,
+    filterHz: 2600,
+    gain: 0.13,
+    attack: 0.015,
+    release: 0.08,
   },
 };
 
