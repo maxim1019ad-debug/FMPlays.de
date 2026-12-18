@@ -71,6 +71,20 @@ Stand: 18. Dezember 2026 · Spielseite: `/webgta` (Datei `web-gta.html`)
 - Start per E an gelben Markern, automatischer Fahrzeug-Spawn, HUD mit Timer und Checkpoints.
 - Fehlschlag mit Grund, Schnell-Neustart per E, Belohnung und Fortschritt im Save.
 
+## Begehbare Gebäude und Autohaus
+- **8 begehbare Gebäude** mit eigener kleiner Innenraum-Szene (Stadt wird drinnen nicht gerendert):
+  Schrauberei Kalle (Eisenkai), Eisen & Oel (Palmenhain), Kuestenwurst (Lagunenbucht), Autohaus
+  Neon Bay (Neon Heights, Skyline-Allee), Neon Heights Tower Lobby, Café Palmenhof (Palmenhain),
+  Kneipe Zum Rostigen Anker (Hafen), 24/7 Späti Palmenhain.
+- Türen mit Schild in der Stadt und Schild-Symbole auf der Minimap. **E** betreten/verlassen (am
+  Handy großer Button), Überblendung, drinnen nur zu Fuß (kein Auto), "Verlassen"-Button.
+- Jeder Raum hat Boden, Wände, Decke, Licht, Fenster zur Straße, Theke, eigene Möbel und einen NPC.
+  Die Theke öffnet per E/Button das bestehende Ladenpanel (Werkstatt, Waffen, Imbiss) bzw. das Autohaus.
+- Echte Sounds: Tür auf/zu (`door_open`/`door_close`), Schritte drinnen auf hartem Boden.
+- **Autohaus Neon Bay** (Inhaber Herr Brandt): 6 echte Autos als Ausstellung mit Preisschildern
+  davor. Kaufen legt das Auto in die Garage im Spielstand, Verkaufen bringt 60 % des Kaufpreises.
+  Das letzte Auto darf nicht verkauft werden. Eine Probefahrt gibt es nicht.
+
 ## Läden (Geld ausgeben)
 
 - **Schrauberei Kalle** (Eisenkai): Reparatur 50–150 $, Umlackieren 100 $ (unter 50 Hitze −1 Stern).
@@ -173,7 +187,7 @@ nennt noch 261 Tests.
   zwei Arme am aktiven Auto; NPC-Bremslichter als zusätzliches Emissive-Overlay im Instancing.
   Das orange „Glow-Band“ im Nachtbild der Innenstadt ist der beabsichtigte Neon-Werbestreifen über
   der Ladenfront im Sign-Atlas/Bloom, kein Fehler.
-- **Geld ausgeben** geht über die drei Läden (Reparatur, Lack, Munition, Waffen, Hotdog); weitere
+- **Geld ausgeben** geht über die drei Läden (Reparatur, Lack, Munition, Waffen, Hotdog) und das Autohaus (Autos kaufen/verkaufen); weitere
   Ausgaben (Immobilien, Kleidung, Tuning-Teile) gibt es nicht.
 - **Draw-Call-Ziele** in der Innenstadt (High ~320 / Low ~110) sind noch nicht erreicht.
 - **Antialiasing** wird beim Start festgelegt; Low → High zur Laufzeit schaltet MSAA nicht nach.

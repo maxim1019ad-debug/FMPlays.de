@@ -1,0 +1,1169 @@
+import * as THREE from 'three';
+import { SfxAudio } from '../audio/SfxAudio';
+import type { AudioEngine } from '../core/AudioEngine';
+import type { EventBus } from '../core/EventBus';
+import type { WebGtaEvents } from '../core/events';
+import type { InputManager } from '../core/InputManager';
+import { boxFromCenter, type WorldBox } from '../player/collision';
+import type { PlayerModule } from '../player/PlayerModule';
+import type { SaveManager } from '../save/SaveManager';
+import type { Minimap } from '../ui/Minimap';
+import type { VehicleManager } from '../vehicle/VehicleManager';
+import type { World } from '../world';
+import type { Autohaus } from './Autohaus';
+import type { Shops } from './Shops';
+import {
+  INTERIORS,
+  INTERIOR_BY_ID,
+  InteriorSession,
+  doorExitPosition,
+  findNearbyDoor,
+  interiorSpawn,
+  type InteriorDef,
+  type InteriorId,
+  type InteriorTheme,
+} from './interiorData';
+import './interiors.css';
+
+export interface InteriorsOptions {
+  worldScene: THREE.Scene;
+  camera: THREE.Camera;
+  renderer: { renderInterior(scene: THREE.Scene, dt: number, elapsed: number): void };
+  bus: EventBus<WebGtaEvents>;
+  input: InputManager;
+  audio: AudioEngine;
+  player: PlayerModule;
+  vehicles: VehicleManager;
+  save: SaveManager;
+  world: World;
+  minimap: Minimap;
+  root: HTMLElement;
+  shops: Shops;
+  autohaus: Autohaus;
+  /** true, wenn die Touch-Steuerung sichtbar ist (große Buttons am Handy). */
+  isTouchUi?: () => boolean;
+}
+
+interface RoomPalette {
+  floor: number;
+  wall: number;
+  ceiling: number;
+  accent: number;
+  counter: number;
+  counterTop: number;
+  light: number;
+  uniform: number;
+  skin: number;
+  tile?: boolean;
+}
+
+const PALETTES: Readonly<Record<InteriorTheme, RoomPalette>> = {
+  garage: {
+    floor: 0x4a4e55, wall: 0x6b7078, ceiling: 0x3a3d42, accent: 0xff8a3d,
+    counter: 0x3b3f45, counterTop: 0xff8a3d, light: 0xfff0dc, uniform: 0x2c5f9e, skin: 0xe0b089,
+  },
+  gunshop: {
+    floor: 0x2a2c33, wall: 0x3c3f4a, ceiling: 0x22242a, accent: 0xb388ff,
+    counter: 0x2b2733, counterTop: 0xb388ff, light: 0xe8ddff, uniform: 0x4a3a6b, skin: 0xd9a982,
+  },
+  imbiss: {
+    floor: 0xded6cc, wall: 0xf3e6ea, ceiling: 0xf7f0f2, accent: 0xff6fb5,
+    counter: 0x37a6a6, counterTop: 0xffd9e8, light: 0xfff3f6, uniform: 0xff6fb5, skin: 0xe6b590,
+  },
+  showroom: {
+    floor: 0xd9dde3, wall: 0x1b2430, ceiling: 0x10161e, accent: 0x35d7ff,
+    counter: 0x17202b, counterTop: 0x35d7ff, light: 0xe6f7ff, uniform: 0x1c2a3a, skin: 0xe2b592, tile: true,
+  },
+  lobby: {
+    floor: 0xe6e0d4, wall: 0x3c3a45, ceiling: 0x2a2830, accent: 0xffd27a,
+    counter: 0x4a4034, counterTop: 0xffd27a, light: 0xfff2d6, uniform: 0x5a4a3a, skin: 0xdcae86, tile: true,
+  },
+  cafe: {
+    floor: 0x8a5a36, wall: 0xf1dfc4, ceiling: 0xe8d3b2, accent: 0xf6b26b,
+    counter: 0x6f4426, counterTop: 0xf6b26b, light: 0xffe9c9, uniform: 0x2f7d5b, skin: 0xe4b48d,
+  },
+  bar: {
+    floor: 0x4a2f22, wall: 0x7a2f2a, ceiling: 0x2c1a14, accent: 0xff5a5f,
+    counter: 0x3b2418, counterTop: 0xffb347, light: 0xffd2a6, uniform: 0x8a2f3a, skin: 0xdcab86,
+  },
+  store: {
+    floor: 0xeef1f2, wall: 0xf7f8f8, ceiling: 0xf2f4f5, accent: 0x2fbf71,
+    counter: 0x2fbf71, counterTop: 0xffffff, light: 0xffffff, uniform: 0x2fbf71, skin: 0xe2b18a, tile: true,
+  },
+};
+
+const sharedWindowTextures = new Map<string, THREE.CanvasTexture>();
+
+function makeTextTexture(
+  lines: readonly { text: string; size: number; color: string; weight?: number }[],
+  options: { width?: number; height?: number; bg?: string; border?: string } = {},
+): THREE.CanvasTexture {
+  const width = options.width ?? 512;
+  const height = options.height ?? 160;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = options.bg ?? 'rgba(7, 11, 22, 0.94)';
+    ctx.fillRect(0, 0, width, height);
+    if (options.border) {
+      ctx.strokeStyle = options.border;
+      ctx.lineWidth = Math.max(4, width * 0.018);
+      ctx.strokeRect(5, 5, width - 10, height - 10);
+    }
+    const total = lines.reduce((sum, line) => sum + line.size * 1.35, 0);
+    let y = (height - total) / 2;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    for (const line of lines) {
+      ctx.fillStyle = line.color;
+      ctx.font = `${line.weight ?? 800} ${line.size}px "Segoe UI", system-ui, sans-serif`;
+      y += line.size * 0.2;
+      ctx.fillText(line.text, width / 2, y, width - 24);
+      y += line.size * 1.15;
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 4;
+  return texture;
+}
+
+/** Fensterbild "Blick auf die Straße": Himmel, Skyline, Fahrbahn, Licher (einmal je Variante). */
+function streetWindowTexture(variant: number): THREE.CanvasTexture {
+  const key = `street-${variant}`;
+  const cached = sharedWindowTextures.get(key);
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const skies: ReadonlyArray<readonly [string, string, string]> = [
+      ['#0b1430', '#243d6b', '#ff9f6b'],
+      ['#101a3a', '#3a2f6b', '#ff5fa2'],
+      ['#12243a', '#2f6b7a', '#ffd27a'],
+    ];
+    const [top, mid, low] = skies[variant % skies.length]!;
+    const grad = ctx.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, top);
+    grad.addColorStop(0.55, mid);
+    grad.addColorStop(0.82, low);
+    grad.addColorStop(1, '#1a1410');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 512, 256);
+    // Skyline
+    const buildings: ReadonlyArray<readonly [number, number, number, number, string]> = [
+      [0, 150, 62, 110, '#0d1422'], [58, 110, 48, 150, '#121b2c'], [104, 140, 70, 120, '#0f1726'],
+      [170, 88, 54, 172, '#141d30'], [222, 130, 66, 130, '#101827'], [286, 100, 58, 160, '#131c2e'],
+      [342, 146, 72, 114, '#0e1624'], [410, 118, 62, 142, '#121b2c'], [470, 150, 50, 110, '#0d1422'],
+    ];
+    for (const [x, y, w, h, color] of buildings) {
+      ctx.fillStyle = color;
+      ctx.fillRect(x, y, w, h);
+      for (let wy = y + 10; wy < 245; wy += 14) {
+        for (let wx = x + 6; wx < x + w - 6; wx += 12) {
+          if ((wx + wy + variant * 7) % 5 === 0) continue;
+          ctx.fillStyle = (wx + wy) % 3 === 0 ? '#ffd88a' : '#7fd8ff';
+          ctx.fillRect(wx, wy, 5, 7);
+        }
+      }
+    }
+    // Straße
+    ctx.fillStyle = '#15181f';
+    ctx.fillRect(0, 226, 512, 30);
+    ctx.fillStyle = 'rgba(255, 210, 120, 0.55)';
+    for (let x = 12; x < 512; x += 46) ctx.fillRect(x, 240, 22, 3);
+    // Scheinwerfer / Laternen
+    for (const lx of [60, 180, 320, 450]) {
+      const glow = ctx.createRadialGradient(lx, 215, 2, lx, 215, 26);
+      const pink = (lx + variant) % 2 === 0;
+      glow.addColorStop(0, pink ? 'rgba(255, 110, 190, 0.9)' : 'rgba(120, 220, 255, 0.9)');
+      glow.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(lx - 26, 189, 52, 52);
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  sharedWindowTextures.set(key, texture);
+  return texture;
+}
+
+interface BuiltInterior {
+  scene: THREE.Scene;
+  colliders: WorldBox[];
+  /** Vorderseite der Theke (Interaktionspunkt). */
+  counterFrontZ: number;
+}
+
+function addBox(
+  parent: THREE.Object3D,
+  width: number,
+  height: number,
+  depth: number,
+  x: number,
+  y: number,
+  z: number,
+  material: THREE.Material,
+  name?: string,
+): THREE.Mesh {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth), material);
+  mesh.position.set(x, y, z);
+  if (name) mesh.name = name;
+  parent.add(mesh);
+  return mesh;
+}
+
+function solid(colliders: WorldBox[], x: number, z: number, width: number, depth: number, height = 1.2): void {
+  colliders.push(boxFromCenter(x, height / 2, z, width, height, depth));
+}
+
+function buildNpc(palette: RoomPalette, name: string): THREE.Group {
+  const group = new THREE.Group();
+  group.name = `NPC_${name}`;
+  const skin = new THREE.MeshStandardMaterial({ color: palette.skin, roughness: 0.8 });
+  const cloth = new THREE.MeshStandardMaterial({ color: palette.uniform, roughness: 0.75 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1b1e24, roughness: 0.85 });
+  const hair = new THREE.MeshStandardMaterial({ color: 0x2a1c14, roughness: 0.9 });
+  // Beine, Rumpf, Arme, Kopf
+  addBox(group, 0.46, 0.82, 0.3, 0, 0.41, 0, dark);
+  addBox(group, 0.6, 0.7, 0.34, 0, 1.17, 0, cloth);
+  addBox(group, 0.16, 0.62, 0.18, -0.38, 1.18, 0, cloth);
+  addBox(group, 0.16, 0.62, 0.18, 0.38, 1.18, 0, cloth);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 16, 12), skin);
+  head.position.set(0, 1.73, 0);
+  group.add(head);
+  addBox(group, 0.34, 0.1, 0.32, 0, 1.9, 0, hair);
+  // Schürze / Krawatte als Akzent
+  addBox(group, 0.24, 0.5, 0.02, 0, 1.15, 0.18, new THREE.MeshStandardMaterial({ color: palette.accent, roughness: 0.6 }));
+  return group;
+}
+
+function buildRoom(def: InteriorDef): BuiltInterior {
+  const palette = PALETTES[def.theme];
+  const w = def.width;
+  const d = def.depth;
+  const h = def.height;
+  const halfW = w / 2;
+  const halfD = d / 2;
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x05070c);
+  // Leichter Nebel nur für Tiefe (Innenraum ist klein).
+  scene.fog = new THREE.Fog(0x05070c, 22, 46);
+  const colliders: WorldBox[] = [];
+
+  const standard = (color: number, roughness = 0.78, metalness = 0.05): THREE.MeshStandardMaterial =>
+    new THREE.MeshStandardMaterial({ color, roughness, metalness });
+
+  const floorMat = standard(palette.floor, palette.tile ? 0.35 : 0.85);
+  if (palette.tile) {
+    // Schachbrett-/Fliesenmuster als Canvas-Textur.
+    const canvas = document.createElement('canvas');
+    canvas.width = 128;
+    canvas.height = 128;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const base = `#${palette.floor.toString(16).padStart(6, '0')}`;
+      ctx.fillStyle = base;
+      ctx.fillRect(0, 0, 128, 128);
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.16)';
+      ctx.fillRect(0, 0, 64, 64);
+      ctx.fillRect(64, 64, 64, 64);
+      ctx.strokeStyle = 'rgba(0, 0, 0, 0.22)';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(1, 1, 126, 126);
+    }
+    const tex = new THREE.CanvasTexture(canvas);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(w / 4, d / 4);
+    floorMat.map = tex;
+  }
+  const wallMat = standard(palette.wall, 0.9);
+  const ceilingMat = standard(palette.ceiling, 0.95);
+  const accentMat = standard(palette.accent, 0.45, 0.25);
+  const counterMat = standard(palette.counter, 0.6, 0.1);
+  const counterTopMat = standard(palette.counterTop, 0.4, 0.3);
+  const darkMat = standard(0x12151b, 0.7, 0.2);
+  const metalMat = standard(0x9aa3ad, 0.35, 0.75);
+
+  // Boden, Decke, Wände
+  addBox(scene, w, 0.1, d, 0, -0.05, 0, floorMat, 'Floor');
+  addBox(scene, w, 0.1, d, 0, h + 0.05, 0, ceilingMat, 'Ceiling');
+  addBox(scene, w + 0.4, h, 0.2, 0, h / 2, -halfD - 0.1, wallMat, 'WallBack');
+  addBox(scene, w + 0.4, h, 0.2, 0, h / 2, halfD + 0.1, wallMat, 'WallFront');
+  addBox(scene, 0.2, h, d + 0.4, -halfW - 0.1, h / 2, 0, wallMat, 'WallLeft');
+  addBox(scene, 0.2, h, d + 0.4, halfW + 0.1, h / 2, 0, wallMat, 'WallRight');
+  // Sockelleisten + Akzentstreifen
+  addBox(scene, w, 0.16, 0.06, 0, 0.08, -halfD + 0.03, accentMat);
+  addBox(scene, 0.06, 0.16, d, -halfW + 0.03, 0.08, 0, accentMat);
+  addBox(scene, 0.06, 0.16, d, halfW - 0.03, 0.08, 0, accentMat);
+  addBox(scene, w, 0.08, 0.05, 0, h * 0.32, -halfD + 0.04, accentMat);
+
+  // Wände als Kollision
+  colliders.push({ minX: -halfW - 0.5, maxX: halfW + 0.5, minY: 0, maxY: h, minZ: -halfD - 0.5, maxZ: -halfD + 0.05 });
+  colliders.push({ minX: -halfW - 0.5, maxX: halfW + 0.5, minY: 0, maxY: h, minZ: halfD - 0.05, maxZ: halfD + 0.5 });
+  colliders.push({ minX: -halfW - 0.5, maxX: -halfW + 0.05, minY: 0, maxY: h, minZ: -halfD - 0.5, maxZ: halfD + 0.5 });
+  colliders.push({ minX: halfW - 0.05, maxX: halfW + 0.5, minY: 0, maxY: h, minZ: -halfD - 0.5, maxZ: halfD + 0.5 });
+
+  // Fenster zur Straße an der linken Wand
+  const windowTex = streetWindowTexture(INTERIORS.findIndex((entry) => entry.id === def.id));
+  const windowW = Math.min(d * 0.52, 6.4);
+  const windowH = Math.min(h * 0.52, 2.4);
+  const windowMat = new THREE.MeshBasicMaterial({ map: windowTex, toneMapped: false });
+  const windowMesh = new THREE.Mesh(new THREE.PlaneGeometry(windowW, windowH), windowMat);
+  windowMesh.name = 'StreetWindow';
+  windowMesh.position.set(-halfW + 0.04, h * 0.56, -d * 0.06);
+  windowMesh.rotation.y = Math.PI / 2;
+  scene.add(windowMesh);
+  const frameMat = standard(0x1b2028, 0.6, 0.4);
+  addBox(scene, 0.12, 0.12, windowW + 0.24, -halfW + 0.1, h * 0.56 + windowH / 2 + 0.06, -d * 0.06, frameMat);
+  addBox(scene, 0.12, 0.12, windowW + 0.24, -halfW + 0.1, h * 0.56 - windowH / 2 - 0.06, -d * 0.06, frameMat);
+  addBox(scene, 0.12, windowH + 0.24, 0.12, -halfW + 0.1, h * 0.56, -d * 0.06 - windowW / 2 - 0.06, frameMat);
+  addBox(scene, 0.12, windowH + 0.24, 0.12, -halfW + 0.1, h * 0.56, -d * 0.06 + windowW / 2 + 0.06, frameMat);
+
+  // Innentür zur Straße (Ausgang) an der Vorderwand
+  addBox(scene, 1.3, 2.2, 0.08, 0, 1.1, halfD - 0.04, standard(0x2a2f38, 0.6, 0.2), 'ExitDoor');
+  addBox(scene, 0.1, 2.36, 0.12, -0.7, 1.18, halfD - 0.08, accentMat);
+  addBox(scene, 0.1, 2.36, 0.12, 0.7, 1.18, halfD - 0.08, accentMat);
+  addBox(scene, 1.5, 0.1, 0.12, 0, 2.36, halfD - 0.08, accentMat);
+  const exitSignTex = makeTextTexture([{ text: 'AUSGANG', size: 54, color: '#ffffff' }], {
+    width: 256,
+    height: 72,
+    bg: 'rgba(10, 14, 22, 0.95)',
+    border: `#${palette.accent.toString(16).padStart(6, '0')}`,
+  });
+  const exitSign = new THREE.Mesh(
+    new THREE.PlaneGeometry(1.2, 0.34),
+    new THREE.MeshBasicMaterial({ map: exitSignTex, toneMapped: false }),
+  );
+  exitSign.position.set(0, 2.62, halfD - 0.06);
+  exitSign.rotation.y = Math.PI;
+  scene.add(exitSign);
+
+  // Deckenleuchten + Licht
+  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+  const mainLight = new THREE.PointLight(palette.light, 22, 0, 2);
+  mainLight.position.set(0, h - 0.7, 0.4);
+  scene.add(mainLight);
+  const counterLight = new THREE.PointLight(palette.accent, 9, 12, 2);
+  counterLight.position.set(0, h - 1.1, -halfD + 3.2);
+  scene.add(counterLight);
+  const panelMat = new THREE.MeshBasicMaterial({ color: palette.light, toneMapped: false });
+  for (const pz of [-d * 0.22, d * 0.2]) {
+    addBox(scene, Math.min(w * 0.42, 5), 0.06, 0.34, -w * 0.12, h - 0.04, pz, panelMat);
+    addBox(scene, Math.min(w * 0.42, 5), 0.06, 0.34, w * 0.2, h - 0.04, pz, panelMat);
+  }
+
+  // Theke + NPC dahinter
+  const counterZ = -halfD + 2.3;
+  const counterWidth = 4.6;
+  addBox(scene, counterWidth, 1.02, 0.92, 0, 0.51, counterZ, counterMat, 'Counter');
+  addBox(scene, counterWidth + 0.24, 0.1, 1.08, 0, 1.07, counterZ, counterTopMat, 'CounterTop');
+  solid(colliders, 0, counterZ, counterWidth + 0.24, 1.1, 1.12);
+  const npc = buildNpc(palette, def.npcName);
+  npc.position.set(0, 0, -halfD + 1.28);
+  scene.add(npc);
+
+  // Schild mit Name des Gebäudes an der Rückwand
+  const nameTex = makeTextTexture(
+    [
+      { text: def.name.toUpperCase(), size: 44, color: '#f2f7ff' },
+      { text: `${def.npcName} · ${def.npcRole}`, size: 26, color: `#${palette.accent.toString(16).padStart(6, '0')}`, weight: 700 },
+    ],
+    { width: 640, height: 160, bg: 'rgba(8, 12, 20, 0.92)', border: `#${palette.accent.toString(16).padStart(6, '0')}` },
+  );
+  const nameMesh = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.6, 1.15),
+    new THREE.MeshBasicMaterial({ map: nameTex, toneMapped: false }),
+  );
+  nameMesh.position.set(0, h - 1.0, -halfD + 0.12);
+  scene.add(nameMesh);
+
+  // Themen-Möbel
+  const addProp = (width: number, height: number, depth: number, x: number, z: number, material: THREE.Material, y = height / 2, collide = true): THREE.Mesh => {
+    const mesh = addBox(scene, width, height, depth, x, y, z, material);
+    if (collide) solid(colliders, x, z, width, depth, height);
+    return mesh;
+  };
+
+  switch (def.theme) {
+    case 'garage': {
+      // Werkbank + Werkzeugwand rechts
+      addProp(0.9, 0.95, 3.4, halfW - 0.75, -1.6, standard(0x5b4a3a, 0.7, 0.1));
+      addBox(scene, 0.1, 1.3, 3.4, halfW - 0.14, 2.0, -1.6, standard(0x2c3036, 0.6, 0.4));
+      for (let i = 0; i < 7; i += 1) {
+        addBox(scene, 0.08, 0.34 + (i % 3) * 0.1, 0.1, halfW - 0.22, 2.0 + (i % 2) * 0.2 - 0.15, -3.0 + i * 0.45, i % 2 === 0 ? metalMat : accentMat);
+      }
+      // Reifenstapel links
+      const tireMat = standard(0x16181c, 0.95, 0);
+      for (let stack = 0; stack < 2; stack += 1) {
+        for (let i = 0; i < 3; i += 1) {
+          const tire = new THREE.Mesh(new THREE.CylinderGeometry(0.38, 0.38, 0.24, 18), tireMat);
+          tire.position.set(-halfW + 1.25 + stack * 1.05, 0.12 + i * 0.25, 0.6);
+          scene.add(tire);
+        }
+      }
+      solid(colliders, -halfW + 1.75, 0.6, 2.2, 0.9, 0.9);
+      // Werkzeugwagen + Ölfässer
+      addProp(0.8, 1.1, 1.1, -halfW + 1.1, -3.2, accentMat);
+      const barrelMat = standard(0x2f5f8a, 0.5, 0.5);
+      for (let i = 0; i < 2; i += 1) {
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.95, 16), barrelMat);
+        barrel.position.set(halfW - 1.4 - i * 0.85, 0.48, 2.2);
+        scene.add(barrel);
+      }
+      solid(colliders, halfW - 1.8, 2.2, 1.9, 0.85, 1.0);
+      break;
+    }
+    case 'gunshop': {
+      // Waffenregale rechts
+      addBox(scene, 0.12, 2.3, 3.6, halfW - 0.16, 1.9, -1.4, standard(0x1c1a24, 0.7, 0.2));
+      for (let row = 0; row < 3; row += 1) {
+        const shelf = addProp(0.34, 0.08, 3.4, halfW - 0.35, -1.4, standard(0x2a2636, 0.6, 0.2), 1.1 + row * 0.55, false);
+        void shelf;
+        for (let i = 0; i < 6; i += 1) {
+          const gun = addBox(scene, 0.08, 0.16, 0.46 + (i % 2) * 0.16, halfW - 0.42, 1.22 + row * 0.55, -2.9 + i * 0.56, i % 3 === 0 ? accentMat : darkMat);
+          gun.rotation.x = 0.08;
+        }
+      }
+      solid(colliders, halfW - 0.45, -1.4, 0.7, 3.6, 2.0);
+      // Munitionskisten links
+      const crateMat = standard(0x3f5a3a, 0.8, 0.1);
+      addProp(1.2, 0.6, 1.0, -halfW + 1.1, -2.8, crateMat);
+      addProp(1.0, 0.5, 0.9, -halfW + 1.0, -2.8, crateMat, 0.85);
+      addProp(1.1, 0.6, 1.0, -halfW + 1.1, -1.4, crateMat);
+      // Vitrine auf der Theke
+      addBox(scene, 1.6, 0.5, 0.5, 1.2, 1.36, counterZ, new THREE.MeshStandardMaterial({ color: 0xa78bfa, roughness: 0.15, metalness: 0.2, transparent: true, opacity: 0.45 }));
+      break;
+    }
+    case 'imbiss': {
+      // Grill + Menütafel hinter der Theke
+      addBox(scene, 1.6, 0.5, 0.6, -1.4, 1.25, -halfD + 0.55, metalMat);
+      const grillGlow = new THREE.MeshBasicMaterial({ color: 0xff7a3d, toneMapped: false });
+      addBox(scene, 1.3, 0.08, 0.4, -1.4, 1.53, -halfD + 0.55, grillGlow);
+      for (let i = 0; i < 5; i += 1) {
+        addBox(scene, 0.12, 0.1, 0.32, -1.85 + i * 0.22, 1.62, -halfD + 0.55, standard(0xb5452f, 0.7, 0.05));
+      }
+      addBox(scene, 1.5, 0.7, 0.5, 1.4, 1.35, -halfD + 0.45, standard(0xe8e8ea, 0.4, 0.2));
+      // Sitzgelegenheiten rechts
+      const tableMat = standard(0xffffff, 0.5, 0.1);
+      const seatMat = standard(0x37a6a6, 0.6, 0.1);
+      addProp(0.8, 0.08, 0.8, halfW - 2.2, 0.6, tableMat, 0.78);
+      addBox(scene, 0.12, 0.74, 0.12, halfW - 2.2, 0.38, 0.6, metalMat);
+      solid(colliders, halfW - 2.2, 0.6, 0.9, 0.9, 0.85);
+      addProp(0.55, 0.5, 0.55, halfW - 3.0, 0.6, seatMat);
+      addProp(0.55, 0.5, 0.55, halfW - 1.4, 0.6, seatMat);
+      addProp(0.7, 0.08, 0.7, halfW - 2.0, 2.9, tableMat, 0.78);
+      solid(colliders, halfW - 2.0, 2.9, 0.8, 0.8, 0.85);
+      addProp(0.55, 0.5, 0.55, halfW - 2.8, 2.9, seatMat);
+      const menuTex = makeTextTexture(
+        [
+          { text: 'KUESTENWURST', size: 46, color: '#fff4fa' },
+          { text: 'Hotdog 15 $ · Imbiss am Meer', size: 28, color: '#ff9fcb', weight: 700 },
+        ],
+        { width: 560, height: 150, bg: 'rgba(16, 22, 34, 0.94)', border: '#ff6fb5' },
+      );
+      const menu = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.86), new THREE.MeshBasicMaterial({ map: menuTex, toneMapped: false }));
+      menu.position.set(0, h - 0.55, -halfD + 0.16);
+      scene.add(menu);
+      break;
+    }
+    case 'showroom': {
+      // Podeste + Lounge + Empfangstresen-Akzent
+      addBox(scene, 5.2, 0.18, 0.9, 0, 1.16, counterZ, new THREE.MeshBasicMaterial({ color: 0x0d1a22, toneMapped: false }));
+      addBox(scene, 4.8, 0.05, 0.6, 0, 1.26, counterZ, new THREE.MeshBasicMaterial({ color: 0x35d7ff, toneMapped: false }));
+      const podiumMat = standard(0x10161e, 0.35, 0.3);
+      addBox(scene, 2.6, 0.2, 2.6, -halfW + 4.2, 0.1, 1.6, podiumMat);
+      addBox(scene, 2.6, 0.12, 2.6, halfW - 3.2, 0.06, 2.2, podiumMat);
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0x35d7ff, toneMapped: false });
+      const ring = new THREE.Mesh(new THREE.RingGeometry(1.5, 1.62, 40), ringMat);
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.set(halfW - 3.2, 0.13, 2.2);
+      scene.add(ring);
+      // Info-Stand + Neon-Bodenlinie
+      addProp(0.6, 1.25, 0.6, halfW - 1.0, 0.2, standard(0x1c2a3a, 0.5, 0.3));
+      addBox(scene, w * 0.6, 0.03, 0.12, 0, 0.02, 1.2, new THREE.MeshBasicMaterial({ color: 0x35d7ff, toneMapped: false }));
+      break;
+    }
+    case 'lobby': {
+      // Aufzugstüren rechts
+      addBox(scene, 0.16, 2.6, 1.3, halfW - 0.1, 1.3, -1.6, metalMat);
+      addBox(scene, 0.16, 2.6, 1.3, halfW - 0.1, 1.3, 0.2, metalMat);
+      addBox(scene, 0.2, 2.8, 0.14, halfW - 0.12, 1.4, -0.95, accentMat);
+      addBox(scene, 0.2, 2.8, 0.14, halfW - 0.12, 1.4, 0.9, accentMat);
+      // Sofas + Tisch links
+      const sofaMat = standard(0x2d3142, 0.85, 0.05);
+      addProp(1.0, 0.75, 2.6, -halfW + 1.3, -0.6, sofaMat);
+      addProp(0.85, 0.42, 1.1, -halfW + 2.7, -0.6, standard(0x5a4632, 0.6, 0.1));
+      solid(colliders, -halfW + 2.7, -0.6, 1.0, 1.2, 0.5);
+      // Pflanzen
+      const potMat = standard(0x3a3f47, 0.7, 0.1);
+      const leafMat = standard(0x2e8b4a, 0.8, 0.0);
+      for (const [px, pz] of [[-halfW + 1.2, 2.9], [halfW - 2.6, -3.0]] as const) {
+        const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.26, 0.6, 14), potMat);
+        pot.position.set(px, 0.3, pz);
+        scene.add(pot);
+        const leaves = new THREE.Mesh(new THREE.ConeGeometry(0.6, 1.6, 10), leafMat);
+        leaves.position.set(px, 1.4, pz);
+        scene.add(leaves);
+        solid(colliders, px, pz, 0.75, 0.75, 1.2);
+      }
+      // Kronleuchter
+      const chandelier = new THREE.Mesh(new THREE.SphereGeometry(0.42, 18, 12), new THREE.MeshBasicMaterial({ color: 0xffe2a8, toneMapped: false }));
+      chandelier.position.set(0, h - 1.1, 0.8);
+      scene.add(chandelier);
+      const chLight = new THREE.PointLight(0xffd27a, 12, 16, 2);
+      chLight.position.set(0, h - 1.2, 0.8);
+      scene.add(chLight);
+      const lobbyTex = makeTextTexture(
+        [
+          { text: 'NEON HEIGHTS TOWER', size: 52, color: '#ffe3a6' },
+          { text: 'EMPFANG · ETAGEN 1–48', size: 26, color: '#e8e2d6', weight: 700 },
+        ],
+        { width: 680, height: 170, bg: 'rgba(12, 10, 16, 0.94)', border: '#ffd27a' },
+      );
+      const lobbySign = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 1.2), new THREE.MeshBasicMaterial({ map: lobbyTex, toneMapped: false }));
+      lobbySign.position.set(0, h - 0.95, -halfD + 0.14);
+      scene.add(lobbySign);
+      break;
+    }
+    case 'cafe': {
+      // Kaffeemaschine + Vitrine auf der Theke
+      addBox(scene, 0.7, 0.55, 0.55, -1.2, 1.38, counterZ, metalMat);
+      addBox(scene, 1.3, 0.45, 0.5, 0.8, 1.33, counterZ, new THREE.MeshStandardMaterial({ color: 0xbfe4f2, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.5 }));
+      for (let i = 0; i < 4; i += 1) {
+        const pastry = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 8), standard(0xc98a3a, 0.7, 0.0));
+        pastry.position.set(0.35 + i * 0.3, 1.6, counterZ);
+        scene.add(pastry);
+      }
+      // Tische + Stühle
+      const woodMat = standard(0x6f4426, 0.6, 0.1);
+      const seatMat = standard(0x2f7d5b, 0.75, 0.05);
+      for (const [tx, tz] of [[halfW - 2.4, -0.6], [halfW - 2.4, 2.2]] as const) {
+        const top = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.6, 0.08, 20), woodMat);
+        top.position.set(tx, 0.76, tz);
+        scene.add(top);
+        addBox(scene, 0.12, 0.72, 0.12, tx, 0.36, tz, metalMat);
+        solid(colliders, tx, tz, 1.3, 1.3, 0.85);
+        addProp(0.5, 0.48, 0.5, tx - 1.0, tz, seatMat);
+        addProp(0.5, 0.48, 0.5, tx + 1.0, tz, seatMat);
+      }
+      // Menütafel
+      const cafeTex = makeTextTexture(
+        [
+          { text: 'CAFÉ PALMENHOF', size: 50, color: '#fff4e2' },
+          { text: 'Kaffee · Kuchen · Frühstück', size: 28, color: '#f6b26b', weight: 700 },
+        ],
+        { width: 620, height: 160, bg: 'rgba(30, 20, 12, 0.94)', border: '#f6b26b' },
+      );
+      const cafeSign = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 1.0), new THREE.MeshBasicMaterial({ map: cafeTex, toneMapped: false }));
+      cafeSign.position.set(0, h - 0.62, -halfD + 0.14);
+      scene.add(cafeSign);
+      // Hängelampen
+      for (const lx of [-1.6, 1.6]) {
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 12, 10), new THREE.MeshBasicMaterial({ color: 0xffd9a0, toneMapped: false }));
+        bulb.position.set(lx, h - 0.85, 1.4);
+        scene.add(bulb);
+      }
+      break;
+    }
+    case 'bar': {
+      // Barhocker vor der Theke
+      const stoolMat = standard(0x8a2f3a, 0.6, 0.1);
+      for (let i = 0; i < 4; i += 1) {
+        const sx = -1.65 + i * 1.1;
+        const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.1, 14), stoolMat);
+        seat.position.set(sx, 0.72, counterZ + 0.95);
+        scene.add(seat);
+        addBox(scene, 0.08, 0.68, 0.08, sx, 0.34, counterZ + 0.95, metalMat);
+        solid(colliders, sx, counterZ + 0.95, 0.45, 0.45, 0.8);
+      }
+      // Flaschenregal hinter der Theke
+      addBox(scene, 4.4, 2.1, 0.14, 0, 1.65, -halfD + 0.16, standard(0x2a1810, 0.8, 0.1));
+      const bottleColors = [0x3fa34d, 0xd9a441, 0xc0392b, 0x2e86c1, 0xe8e8ea, 0x8e44ad];
+      for (let row = 0; row < 3; row += 1) {
+        addBox(scene, 4.2, 0.06, 0.3, 0, 1.1 + row * 0.56, -halfD + 0.28, standard(0x1c100b, 0.7, 0.1));
+        for (let i = 0; i < 15; i += 1) {
+          if ((i * 7 + row * 3) % 5 === 0) continue;
+          const bottle = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.05, 0.06, 0.34, 8),
+            standard(bottleColors[(i + row) % bottleColors.length]!, 0.3, 0.2),
+          );
+          bottle.position.set(-1.95 + i * 0.28, 1.3 + row * 0.56, -halfD + 0.3);
+          scene.add(bottle);
+        }
+      }
+      // Fässer + Dartboard
+      const barrelMat = standard(0x5a3a22, 0.8, 0.1);
+      for (let i = 0; i < 2; i += 1) {
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.0, 16), barrelMat);
+        barrel.position.set(-halfW + 1.0, 0.5, 0.3 + i * 1.1);
+        scene.add(barrel);
+      }
+      solid(colliders, -halfW + 1.0, 0.85, 1.0, 2.2, 1.0);
+      const board = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.06, 20), standard(0x1c1c1c, 0.8, 0.1));
+      board.rotation.z = Math.PI / 2;
+      board.position.set(halfW - 0.2, 1.9, 0.3);
+      scene.add(board);
+      const bull = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.07, 16), standard(0xc0392b, 0.7, 0.1));
+      bull.rotation.z = Math.PI / 2;
+      bull.position.set(halfW - 0.22, 1.9, 0.3);
+      scene.add(bull);
+      // Theken-Neonschild
+      const barTex = makeTextTexture(
+        [
+          { text: 'ZUM ROSTIGEN ANKER', size: 46, color: '#ffb3b5' },
+          { text: 'KNEIPE AM HAFEN', size: 26, color: '#ffd27a', weight: 700 },
+        ],
+        { width: 700, height: 160, bg: 'rgba(16, 8, 8, 0.94)', border: '#ff5a5f' },
+      );
+      const barSign = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.05), new THREE.MeshBasicMaterial({ map: barTex, toneMapped: false }));
+      barSign.position.set(0, h - 0.72, -halfD + 0.14);
+      scene.add(barSign);
+      break;
+    }
+    case 'store': {
+      // Regale links und rechts mit bunten Produkten
+      const shelfMat = standard(0xe4e8ea, 0.6, 0.1);
+      const productColors = [0xe74c3c, 0xf1c40f, 0x3498db, 0x2ecc71, 0x9b59b6, 0xe67e22, 0x1abc9c, 0xff6fa8];
+      for (const side of [-1, 1] as const) {
+        const sx = side * (halfW - 0.9);
+        addBox(scene, 0.7, 2.0, 4.2, sx, 1.0, -0.8, shelfMat);
+        solid(colliders, sx, -0.8, 0.8, 4.2, 2.0);
+        for (let row = 0; row < 4; row += 1) {
+          addBox(scene, 0.06, 0.05, 4.1, sx - side * 0.38, 0.42 + row * 0.44, -0.8, standard(0xb8c0c5, 0.5, 0.3));
+          for (let i = 0; i < 11; i += 1) {
+            const product = addBox(
+              scene,
+              0.16,
+              0.26,
+              0.26,
+              sx - side * 0.42,
+              0.6 + row * 0.44,
+              -2.65 + i * 0.37,
+              standard(productColors[(i + row * 3 + (side > 0 ? 2 : 0)) % productColors.length]!, 0.55, 0.05),
+            );
+            void product;
+          }
+        }
+      }
+      // Kühlschrank rechts hinten
+      addBox(scene, 0.8, 2.0, 1.2, halfW - 0.6, 1.0, 2.6, standard(0x8fd8ff, 0.2, 0.2));
+      solid(colliders, halfW - 0.6, 2.6, 0.9, 1.3, 2.0);
+      // Kasse auf der Theke
+      addBox(scene, 0.55, 0.4, 0.45, 1.2, 1.32, counterZ, darkMat);
+      addBox(scene, 0.4, 0.28, 0.04, 1.2, 1.65, counterZ - 0.1, new THREE.MeshBasicMaterial({ color: 0x7dffb2, toneMapped: false }));
+      const storeTex = makeTextTexture(
+        [
+          { text: '24/7 SPÄTI', size: 68, color: '#7dffb2' },
+          { text: 'OFFEN RUND UM DIE UHR', size: 28, color: '#f2fff7', weight: 700 },
+        ],
+        { width: 640, height: 180, bg: 'rgba(8, 22, 14, 0.94)', border: '#2fbf71' },
+      );
+      const storeSign = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 1.05), new THREE.MeshBasicMaterial({ map: storeTex, toneMapped: false }));
+      storeSign.position.set(0, h - 0.6, -halfD + 0.14);
+      scene.add(storeSign);
+      break;
+    }
+  }
+
+  return { scene, colliders, counterFrontZ: counterZ + 1.05 };
+}
+
+/**
+ * Begehbare Gebäude in Neon Bay: Türen in der Stadt, Innenräume als eigene kleine Szene,
+ * Übergang mit Überblendung, Theken öffnen die bestehenden Ladenpanels oder das Autohaus.
+ */
+export class Interiors {
+  private readonly opts: InteriorsOptions;
+  private readonly session = new InteriorSession();
+  private readonly sfx: SfxAudio;
+  private readonly built = new Map<InteriorId, BuiltInterior>();
+  private readonly doorGroup = new THREE.Group();
+  private readonly doorTextures: THREE.CanvasTexture[] = [];
+  private readonly doorMaterials: THREE.Material[] = [];
+  private readonly activeColliders: WorldBox[] = [];
+
+  private currentDef: InteriorDef | null = null;
+  private nearDoorDef: InteriorDef | null = null;
+  private nearExit = false;
+  private nearCounter = false;
+  private transition: { kind: 'enter' | 'leave'; target: InteriorId; elapsed: number; switched: boolean } | null = null;
+  private elapsed = 0;
+  private disposed = false;
+  private hintText = '';
+
+  private readonly fadeEl: HTMLDivElement;
+  private readonly hintEl: HTMLButtonElement;
+  private readonly exitBtn: HTMLButtonElement;
+  private readonly bannerEl: HTMLDivElement;
+  private readonly bannerTitleEl: HTMLDivElement;
+  private readonly bannerSubEl: HTMLDivElement;
+
+  constructor(options: InteriorsOptions) {
+    this.opts = options;
+    this.sfx = new SfxAudio(options.audio);
+    this.doorGroup.name = 'InteriorDoors';
+    options.worldScene.add(this.doorGroup);
+
+    for (const def of INTERIORS) {
+      this.doorTextures.push(this.buildDoor(def));
+    }
+    options.minimap.setInteriors(
+      INTERIORS.map((def) => ({ x: def.doorX, z: def.doorZ, color: def.accent, label: def.shortName })),
+    );
+
+    // Überblendung
+    this.fadeEl = document.createElement('div');
+    this.fadeEl.className = 'wg-interior-fade';
+    this.fadeEl.hidden = true;
+    options.root.appendChild(this.fadeEl);
+
+    // Hinweis / Aktions-Button (PC: E-Hinweis, Handy: großer Button)
+    this.hintEl = document.createElement('button');
+    this.hintEl.type = 'button';
+    this.hintEl.className = 'wg-interior-hint';
+    this.hintEl.hidden = true;
+    this.hintEl.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.triggerHintAction();
+    });
+    options.root.appendChild(this.hintEl);
+
+    // "Verlassen"-Button (drinnen immer sichtbar)
+    this.exitBtn = document.createElement('button');
+    this.exitBtn.type = 'button';
+    this.exitBtn.className = 'wg-interior-exit';
+    this.exitBtn.textContent = 'Verlassen';
+    this.exitBtn.hidden = true;
+    this.exitBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.leave();
+    });
+    options.root.appendChild(this.exitBtn);
+
+    // Namensbanner drinnen
+    this.bannerEl = document.createElement('div');
+    this.bannerEl.className = 'wg-interior-banner';
+    this.bannerEl.hidden = true;
+    this.bannerTitleEl = document.createElement('div');
+    this.bannerTitleEl.className = 'wg-interior-banner__title';
+    this.bannerSubEl = document.createElement('div');
+    this.bannerSubEl.className = 'wg-interior-banner__sub';
+    this.bannerEl.append(this.bannerTitleEl, this.bannerSubEl);
+    options.root.appendChild(this.bannerEl);
+  }
+
+  get isInside(): boolean {
+    return this.session.isInside;
+  }
+
+  get insideId(): InteriorId | null {
+    return this.session.insideId;
+  }
+
+  /** Aktive Innenraum-Szene (null, solange der Spieler draußen ist). */
+  get activeScene(): THREE.Scene | null {
+    if (!this.currentDef) return null;
+    return this.built.get(this.currentDef.id)?.scene ?? null;
+  }
+
+  /** Kollisionsboxen des aktiven Innenraums (leer draußen). */
+  get colliders(): readonly WorldBox[] {
+    return this.activeColliders;
+  }
+
+  /** Gebäude, dessen Tür gerade in Reichweite ist (für andere E-Aktionen). */
+  get nearDoor(): InteriorDef | null {
+    return this.nearDoorDef;
+  }
+
+  get isTransitioning(): boolean {
+    return this.transition !== null;
+  }
+
+  /** Minimap-/HUD-Pose: drinnen bleibt der Spieler auf der Minimap an der Tür stehen. */
+  getDisplayPose(x: number, z: number, heading: number, out: { x: number; z: number; heading: number }): void {
+    if (this.currentDef) {
+      out.x = this.currentDef.doorX;
+      out.z = this.currentDef.doorZ;
+      out.heading = heading;
+    } else {
+      out.x = x;
+      out.z = z;
+      out.heading = heading;
+    }
+  }
+
+  /** Betreten (nur zu Fuß, nicht im Fahrzeug). */
+  enter(id: InteriorId): boolean {
+    if (this.disposed || this.transition || this.session.isInside) return false;
+    if (this.opts.vehicles.active) return false;
+    const def = INTERIOR_BY_ID[id];
+    if (!def) return false;
+    this.transition = { kind: 'enter', target: id, elapsed: 0, switched: false };
+    this.nearDoorDef = null;
+    this.hideHint();
+    return true;
+  }
+
+  /** Verlassen (drinnen). */
+  leave(): boolean {
+    if (this.disposed || this.transition || !this.session.isInside || !this.currentDef) return false;
+    this.transition = { kind: 'leave', target: this.currentDef.id, elapsed: 0, switched: false };
+    this.hideHint();
+    return true;
+  }
+
+  /** Sofort verlassen ohne Überblendung (Neustart / Spielstand laden). */
+  forceLeave(): void {
+    if (!this.session.isInside) {
+      this.transition = null;
+      this.fadeEl.hidden = true;
+      return;
+    }
+    const def = this.currentDef;
+    if (def) this.performLeave(def, false);
+    this.transition = null;
+    this.fadeEl.hidden = true;
+  }
+
+  update(dt: number): void {
+    if (this.disposed) return;
+    const step = Math.min(Math.max(dt, 0), 0.1);
+    this.elapsed += step;
+
+    // Türen pulsieren dezent.
+    const pulse = 1 + Math.sin(this.elapsed * 2.4) * 0.04;
+    this.doorGroup.children.forEach((group, index) => {
+      const ring = group.getObjectByName('DoorRing');
+      if (ring) ring.scale.set(pulse + (index % 3) * 0.015, 1, pulse + (index % 3) * 0.015);
+    });
+
+    if (this.transition) {
+      this.updateTransition(step);
+      return;
+    }
+
+    if (this.session.isInside) {
+      this.updateInside(step);
+    } else {
+      this.updateOutside(step);
+    }
+  }
+
+  // ------------------------------------------------------------ Außen
+
+  private updateOutside(_step: number): void {
+    // Neustart/Save-Laden kann den Spieler aus einem Innenraum holen.
+    if (this.currentDef && !this.session.isInside) this.restoreWorldRig();
+
+    let near: InteriorDef | null = null;
+    if (!this.opts.vehicles.active && !this.opts.player.controller.dead) {
+      const pos = this.opts.player.controller.position;
+      near = findNearbyDoor(pos.x, pos.z);
+    }
+    this.nearDoorDef = near;
+    this.nearExit = false;
+    this.nearCounter = false;
+
+    if (!near) {
+      this.hideHint();
+      return;
+    }
+    const touch = this.isTouchUi();
+    this.hintEl.classList.toggle('is-touch', touch);
+    this.exitBtn.classList.toggle('is-touch', touch);
+    const text = touch ? `${near.name} betreten` : `E: ${near.name} betreten`;
+    this.showHint(text);
+    if (this.opts.input.wasPressed('interact') && !this.isPanelOpen()) {
+      this.enter(near.id);
+    }
+  }
+
+  // ------------------------------------------------------------ Innen
+
+  private updateInside(_step: number): void {
+    const def = this.currentDef;
+    if (!def) return;
+    const built = this.built.get(def.id);
+    if (!built) return;
+    const pos = this.opts.player.controller.position;
+    const spawn = interiorSpawn(def);
+
+    this.nearExit = Math.hypot(pos.x - spawn.x, pos.z - spawn.z) <= 1.75;
+    this.nearCounter = Math.hypot(pos.x, pos.z - built.counterFrontZ) <= 2.5;
+
+    const panelOpen = this.isPanelOpen();
+    this.exitBtn.classList.toggle('is-touch', this.isTouchUi());
+    if (this.exitBtn.hidden !== panelOpen) this.exitBtn.hidden = panelOpen;
+    const hasCounter = def.shopId !== undefined || def.autohaus === true;
+    const touch = this.isTouchUi();
+
+    if (!panelOpen) {
+      if (this.nearCounter && hasCounter) {
+        const label = def.autohaus ? `${def.npcName} sprechen` : 'Theke';
+        this.showHint(touch ? label : `E: ${label}`);
+      } else if (this.nearExit) {
+        this.showHint(touch ? 'Verlassen' : 'E: Verlassen');
+      } else {
+        this.hideHint();
+      }
+      if (this.opts.input.wasPressed('interact')) {
+        if (this.nearCounter && hasCounter) {
+          this.openCounter(def);
+        } else if (this.nearExit) {
+          this.leave();
+        }
+      }
+      return;
+    }
+
+    // Panel offen: E wählt im Autohaus die markierte Aktion (Läden machen das selbst).
+    this.hideHint();
+    if (this.opts.autohaus.isPanelOpen && this.opts.input.wasPressed('interact')) {
+      this.opts.autohaus.activateSelected();
+    }
+  }
+
+  private openCounter(def: InteriorDef): void {
+    if (def.shopId) {
+      this.opts.shops.openShop(def.shopId);
+      return;
+    }
+    if (def.autohaus) this.opts.autohaus.openPanel();
+  }
+
+  // ------------------------------------------------------------ Übergang
+
+  private updateTransition(step: number): void {
+    const transition = this.transition;
+    if (!transition) return;
+    const HALF = 0.26;
+    transition.elapsed += step;
+    if (!transition.switched && transition.elapsed >= HALF) {
+      transition.switched = true;
+      if (transition.kind === 'enter') {
+        const def = INTERIOR_BY_ID[transition.target];
+        if (def) this.performEnter(def);
+      } else {
+        const def = this.currentDef;
+        if (def) this.performLeave(def, true);
+      }
+    }
+    const total = HALF * 2;
+    const t = Math.min(1, transition.elapsed / total);
+    // 0 → 1 (erste Hälfte), dann 1 → 0.
+    const opacity = t < 0.5 ? t * 2 : (1 - t) * 2;
+    if (!this.fadeEl.hidden || opacity > 0) {
+      this.fadeEl.hidden = false;
+      this.fadeEl.style.opacity = String(Math.max(0, Math.min(1, opacity)).toFixed(3));
+    }
+    if (transition.elapsed >= total) {
+      this.fadeEl.hidden = true;
+      this.fadeEl.style.opacity = '0';
+      this.transition = null;
+    }
+  }
+
+  private performEnter(def: InteriorDef): void {
+    let built = this.built.get(def.id);
+    if (!built) {
+      built = buildRoom(def);
+      this.built.set(def.id, built);
+    }
+    this.session.enter(def.id);
+    this.currentDef = def;
+    this.activeColliders.length = 0;
+    for (const box of built.colliders) this.activeColliders.push(box);
+
+    // Spielerfigur in die Innenraum-Szene holen, Stadt bleibt versteckt.
+    built.scene.add(this.opts.player.rig.root);
+    const spawn = interiorSpawn(def);
+    this.opts.player.controller.teleport(spawn.x, spawn.y, spawn.z, spawn.yaw);
+    this.opts.player.camera.setYaw(spawn.yaw);
+    // Im Spielstand steht der Spieler vor der Tür (nicht an den Innenraum-Koordinaten).
+    const exit = doorExitPosition(def);
+    this.opts.save.updatePlayer({
+      x: exit.x,
+      y: this.opts.world.getGroundHeight(exit.x, exit.z),
+      z: exit.z,
+      heading: exit.yaw,
+    });
+    this.opts.save.save('manual');
+
+    this.opts.shops.setInteriorMode(true);
+    this.opts.shops.closePanel();
+    this.opts.autohaus.closePanel();
+    this.sfx.playDoor(true);
+
+    this.exitBtn.hidden = false;
+    this.bannerTitleEl.textContent = def.name;
+    this.bannerSubEl.textContent = `${def.npcName} · ${def.npcRole}`;
+    this.bannerEl.hidden = false;
+    this.hideHint();
+  }
+
+  private performLeave(def: InteriorDef, playSound: boolean): void {
+    const exit = doorExitPosition(def);
+    this.restoreWorldRig();
+    this.opts.shops.setInteriorMode(false);
+    this.opts.shops.closePanel();
+    this.opts.autohaus.closePanel();
+    this.opts.save.updatePlayer({ x: exit.x, y: this.opts.world.getGroundHeight(exit.x, exit.z), z: exit.z, heading: exit.yaw });
+    this.opts.player.controller.teleport(exit.x, this.opts.world.getGroundHeight(exit.x, exit.z), exit.z, exit.yaw);
+    this.opts.player.camera.setYaw(exit.yaw);
+    this.session.leave();
+    this.currentDef = null;
+    this.activeColliders.length = 0;
+    this.nearExit = false;
+    this.nearCounter = false;
+    this.exitBtn.hidden = true;
+    this.bannerEl.hidden = true;
+    this.hideHint();
+    if (playSound) this.sfx.playDoor(false);
+  }
+
+  private restoreWorldRig(): void {
+    const rig = this.opts.player.rig.root;
+    if (rig.parent !== this.opts.worldScene) this.opts.worldScene.add(rig);
+  }
+
+  // ------------------------------------------------------------ DOM-Hinweise
+
+  private triggerHintAction(): void {
+    if (this.transition) return;
+    if (this.session.isInside) {
+      if (this.isPanelOpen()) return;
+      const def = this.currentDef;
+      if (!def) return;
+      if (this.nearCounter && (def.shopId || def.autohaus)) this.openCounter(def);
+      else if (this.nearExit) this.leave();
+      return;
+    }
+    if (this.nearDoorDef) this.enter(this.nearDoorDef.id);
+  }
+
+  private isPanelOpen(): boolean {
+    return this.opts.shops.isPanelOpen || this.opts.autohaus.isPanelOpen;
+  }
+
+  private isTouchUi(): boolean {
+    return this.opts.isTouchUi?.() === true || this.opts.root.classList.contains('wg-touch-mode');
+  }
+
+  private showHint(text: string): void {
+    if (this.hintText !== text) {
+      this.hintText = text;
+      this.hintEl.textContent = text;
+    }
+    if (this.hintEl.hidden) this.hintEl.hidden = false;
+  }
+
+  private hideHint(): void {
+    if (!this.hintEl.hidden) this.hintEl.hidden = true;
+  }
+
+  // ------------------------------------------------------------ Türen in der Stadt
+
+  private buildDoor(def: InteriorDef): THREE.CanvasTexture {
+    const groundY = this.opts.world.getGroundHeight(def.doorX, def.doorZ);
+    const group = new THREE.Group();
+    group.name = `InteriorDoor_${def.id}`;
+    group.position.set(def.doorX, groundY, def.doorZ);
+    group.rotation.y = def.doorYaw;
+
+    const accent = new THREE.Color(def.color);
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x141a24, roughness: 0.6, metalness: 0.4 });
+    const glowMat = new THREE.MeshBasicMaterial({ color: accent, toneMapped: false });
+    this.doorMaterials.push(postMat, glowMat);
+
+    const postGeo = new THREE.BoxGeometry(0.28, 2.9, 0.32);
+    const lintelGeo = new THREE.BoxGeometry(2.2, 0.32, 0.4);
+    for (const side of [-1, 1]) {
+      const post = new THREE.Mesh(postGeo, postMat);
+      post.position.set(side * 0.86, 1.45, 0);
+      group.add(post);
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.7, 0.34), glowMat);
+      strip.position.set(side * 0.7, 1.4, 0.02);
+      group.add(strip);
+    }
+    const lintel = new THREE.Mesh(lintelGeo, postMat);
+    lintel.position.set(0, 3.0, 0);
+    group.add(lintel);
+    const topStrip = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.07, 0.42), glowMat);
+    topStrip.position.set(0, 2.86, 0.02);
+    group.add(topStrip);
+
+    // Türblatt (dunkel mit Lichtspalt)
+    const doorMat = new THREE.MeshStandardMaterial({ color: 0x0b111c, roughness: 0.5, metalness: 0.3, emissive: accent, emissiveIntensity: 0.12 });
+    this.doorMaterials.push(doorMat);
+    const door = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 2.5), doorMat);
+    door.position.set(0, 1.27, 0.02);
+    group.add(door);
+
+    // Schild über der Tür
+    const tex = makeTextTexture(
+      [
+        { text: def.name, size: 40, color: '#f2f7ff' },
+        { text: 'E · BETRETEN', size: 26, color: `#${def.color.toString(16).padStart(6, '0')}`, weight: 700 },
+      ],
+      { width: 560, height: 150, bg: 'rgba(7, 11, 22, 0.94)', border: `#${def.color.toString(16).padStart(6, '0')}` },
+    );
+    this.doorTextures.push(tex);
+    const signMat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide, toneMapped: false });
+    this.doorMaterials.push(signMat);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(2.9, 0.8), signMat);
+    sign.position.set(0, 3.55, 0.04);
+    group.add(sign);
+
+    // Ring am Boden
+    const ringMat = new THREE.MeshBasicMaterial({ color: accent, transparent: true, opacity: 0.85, side: THREE.DoubleSide, toneMapped: false, depthWrite: false });
+    this.doorMaterials.push(ringMat);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(1.9, 2.12, 36), ringMat);
+    ring.name = 'DoorRing';
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(0, 0.04, 0.4);
+    group.add(ring);
+
+    this.doorGroup.add(group);
+    return tex;
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.forceLeave();
+    for (const built of this.built.values()) {
+      built.scene.traverse((object) => {
+        if (object instanceof THREE.Mesh) {
+          object.geometry.dispose();
+          const materials = Array.isArray(object.material) ? object.material : [object.material];
+          for (const material of materials) {
+            const map = (material as THREE.MeshStandardMaterial).map as THREE.Texture | undefined;
+            const sharedMaps: THREE.Texture[] = Array.from(sharedWindowTextures.values());
+            if (map && !sharedMaps.includes(map)) map.dispose();
+            material.dispose();
+          }
+        }
+      });
+    }
+    this.built.clear();
+    this.doorGroup.removeFromParent();
+    for (const material of this.doorMaterials) material.dispose();
+    for (const texture of this.doorTextures) texture.dispose();
+    for (const texture of sharedWindowTextures.values()) texture.dispose();
+    sharedWindowTextures.clear();
+    this.fadeEl.remove();
+    this.hintEl.remove();
+    this.exitBtn.remove();
+    this.bannerEl.remove();
+    this.sfx.dispose();
+  }
+}

@@ -1,0 +1,400 @@
+import { VEHICLE_OFFERS, vehiclePrice } from '../vehicle/tuning';
+import type { ShopId } from './shopData';
+
+/**
+ * Reine Daten und Logik für begehbare Gebäude und das Autohaus "Autohaus Neon Bay"
+ * (ohne Three/DOM, damit testbar). Die 3D-/DOM-Umsetzung liegt in Interiors.ts und Autohaus.ts.
+ */
+
+export type InteriorId =
+  | 'workshop'
+  | 'weaponShop'
+  | 'foodStand'
+  | 'autohaus'
+  | 'lobby'
+  | 'cafe'
+  | 'harborBar'
+  | 'shop247';
+
+export type InteriorTheme = 'garage' | 'gunshop' | 'imbiss' | 'showroom' | 'lobby' | 'cafe' | 'bar' | 'store';
+
+export interface InteriorDef {
+  id: InteriorId;
+  /** Name am Schild / auf der Minimap. */
+  name: string;
+  /** Kurzname für das Schild auf der Minimap. */
+  shortName: string;
+  district: string;
+  /** Türposition in der Welt (auf dem Gehweg / der Promenade). */
+  doorX: number;
+  doorZ: number;
+  /** Blickrichtung der Tür nach draußen (Spieler schaut beim Verlassen in diese Richtung). */
+  doorYaw: number;
+  /** Radius in Metern, in dem der Betreten-Hinweis erscheint. */
+  radius: number;
+  color: number;
+  accent: string;
+  /** Öffnet an der Theke das bestehende Ladenpanel (Werkstatt, Waffen, Imbiss). */
+  shopId?: ShopId;
+  /** Öffnet an der Theke das Autohaus-Panel. */
+  autohaus?: boolean;
+  npcName: string;
+  npcRole: string;
+  npcLine: string;
+  theme: InteriorTheme;
+  /** Innenraum-Maße in Metern. */
+  width: number;
+  depth: number;
+  height: number;
+}
+
+export const AUTOHAUS_ID: InteriorId = 'autohaus';
+export const AUTOHAUS_NAME = 'Autohaus Neon Bay';
+export const AUTOHAUS_OWNER = 'Herr Brandt';
+/** Verkauf bringt 60 % des Kaufpreises. */
+export const SELL_RATE = 0.6;
+/** Abstand vor der Tür, an dem der Spieler nach dem Verlassen steht. */
+export const DOOR_EXIT_OFFSET = 1.3;
+
+export const INTERIORS: readonly InteriorDef[] = [
+  {
+    id: 'workshop',
+    name: 'Schrauberei Kalle',
+    shortName: 'Kalle',
+    district: 'Eisenkai',
+    doorX: -234,
+    doorZ: 200,
+    doorYaw: Math.PI / 2,
+    radius: 3.4,
+    color: 0xff8a3d,
+    accent: '#ff8a3d',
+    shopId: 'workshop',
+    npcName: 'Kalle',
+    npcRole: 'Werkstattmeister',
+    npcLine: '„Stell dein Auto rein – Tuning, Lack und Reparatur laufen über die Theke.“',
+    theme: 'garage',
+    width: 15,
+    depth: 12,
+    height: 4.4,
+  },
+  {
+    id: 'weaponShop',
+    name: 'Eisen & Oel',
+    shortName: 'E&O',
+    district: 'Palmenhain',
+    doorX: 246,
+    doorZ: -196,
+    doorYaw: -Math.PI / 2,
+    radius: 3.4,
+    color: 0xb388ff,
+    accent: '#b388ff',
+    shopId: 'weaponShop',
+    npcName: 'Herr Voss',
+    npcRole: 'Waffenhändler',
+    npcLine: '„Munition und Waffen gibt es an der Theke.“',
+    theme: 'gunshop',
+    width: 13,
+    depth: 11,
+    height: 3.4,
+  },
+  {
+    id: 'foodStand',
+    name: 'Kuestenwurst',
+    shortName: 'Wurst',
+    district: 'Lagunenbucht',
+    doorX: 300,
+    doorZ: 648,
+    doorYaw: Math.PI,
+    radius: 3.4,
+    color: 0xff6fb5,
+    accent: '#ff6fb5',
+    shopId: 'foodStand',
+    npcName: 'Frau Petersen',
+    npcRole: 'Imbiss-Chefin',
+    npcLine: '„Der Grill läuft – Hotdogs gibt es an der Theke.“',
+    theme: 'imbiss',
+    width: 12,
+    depth: 10,
+    height: 3.2,
+  },
+  {
+    id: 'autohaus',
+    name: AUTOHAUS_NAME,
+    shortName: 'Autohaus',
+    district: 'Neon Heights · Skyline-Allee',
+    doorX: -150.4,
+    doorZ: -280,
+    doorYaw: -Math.PI / 2,
+    radius: 3.6,
+    color: 0x35d7ff,
+    accent: '#35d7ff',
+    autohaus: true,
+    npcName: AUTOHAUS_OWNER,
+    npcRole: 'Inhaber',
+    npcLine: '„Willkommen bei Autohaus Neon Bay. Die Ausstellung steht vor der Tür.“',
+    theme: 'showroom',
+    width: 16,
+    depth: 13,
+    height: 4.6,
+  },
+  {
+    id: 'lobby',
+    name: 'Neon Heights Tower',
+    shortName: 'Lobby',
+    district: 'Neon Heights',
+    doorX: -169.5,
+    doorZ: -200,
+    doorYaw: Math.PI / 2,
+    radius: 3.4,
+    color: 0xffd27a,
+    accent: '#ffd27a',
+    npcName: 'Frau Yilmaz',
+    npcRole: 'Empfang',
+    npcLine: '„Willkommen im Neon Heights Tower. Der Aufzug ist gerade außer Betrieb.“',
+    theme: 'lobby',
+    width: 14,
+    depth: 12,
+    height: 4.8,
+  },
+  {
+    id: 'cafe',
+    name: 'Café Palmenhof',
+    shortName: 'Café',
+    district: 'Palmenhain',
+    doorX: 168.8,
+    doorZ: -180,
+    doorYaw: -Math.PI / 2,
+    radius: 3.2,
+    color: 0xf6b26b,
+    accent: '#f6b26b',
+    npcName: 'Luca',
+    npcRole: 'Barista',
+    npcLine: '„Frischer Kaffee und Kuchen – setz dich gern.“',
+    theme: 'cafe',
+    width: 13,
+    depth: 11,
+    height: 3.4,
+  },
+  {
+    id: 'harborBar',
+    name: 'Kneipe Zum Rostigen Anker',
+    shortName: 'Kneipe',
+    district: 'Eisenkai · Hafen',
+    doorX: -200,
+    doorZ: 648,
+    doorYaw: Math.PI,
+    radius: 3.4,
+    color: 0xff5a5f,
+    accent: '#ff5a5f',
+    npcName: 'Wirtin Ria',
+    npcRole: 'Wirtin',
+    npcLine: '„Setz dich an die Theke, der Anker hat immer offen.“',
+    theme: 'bar',
+    width: 13,
+    depth: 11,
+    height: 3.6,
+  },
+  {
+    id: 'shop247',
+    name: '24/7 Späti Palmenhain',
+    shortName: '24/7',
+    district: 'Palmenhain',
+    doorX: 40,
+    doorZ: -86.2,
+    doorYaw: 0,
+    radius: 3.2,
+    color: 0x7dffb2,
+    accent: '#7dffb2',
+    npcName: 'Tim',
+    npcRole: 'Kassierer',
+    npcLine: '„Offen rund um die Uhr – Regale sind links und rechts.“',
+    theme: 'store',
+    width: 13,
+    depth: 11,
+    height: 3.2,
+  },
+];
+
+export const INTERIOR_BY_ID: Readonly<Record<InteriorId, InteriorDef>> = Object.fromEntries(
+  INTERIORS.map((def) => [def.id, def]),
+) as Record<InteriorId, InteriorDef>;
+
+/** Position vor der Tür nach dem Verlassen. */
+export function doorExitPosition(def: InteriorDef): { x: number; z: number; yaw: number } {
+  return {
+    x: def.doorX + Math.sin(def.doorYaw) * DOOR_EXIT_OFFSET,
+    z: def.doorZ + Math.cos(def.doorYaw) * DOOR_EXIT_OFFSET,
+    yaw: def.doorYaw,
+  };
+}
+
+/** Nächstes Gebäude, dessen Tür in Reichweite ist (null = keine Tür in der Nähe). */
+export function findNearbyDoor(x: number, z: number): InteriorDef | null {
+  let best: InteriorDef | null = null;
+  let bestDist = Infinity;
+  for (const def of INTERIORS) {
+    const dist = Math.hypot(def.doorX - x, def.doorZ - z);
+    if (dist <= def.radius && dist < bestDist) {
+      best = def;
+      bestDist = dist;
+    }
+  }
+  return best;
+}
+
+/** Innenraum-Startpunkt: direkt an der Innentür, Blick in den Raum (-z). */
+export function interiorSpawn(def: InteriorDef): { x: number; y: number; z: number; yaw: number } {
+  return { x: 0, y: 0, z: def.depth / 2 - 2.4, yaw: Math.PI };
+}
+
+/** Reiner Innen/Außen-Zustand: drinnen ist immer genau ein Gebäude aktiv. */
+export class InteriorSession {
+  private current: InteriorId | null = null;
+
+  get insideId(): InteriorId | null {
+    return this.current;
+  }
+
+  get isInside(): boolean {
+    return this.current !== null;
+  }
+
+  enter(id: InteriorId): boolean {
+    if (this.current !== null) return false;
+    if (!INTERIOR_BY_ID[id]) return false;
+    this.current = id;
+    return true;
+  }
+
+  leave(): InteriorId | null {
+    const previous = this.current;
+    this.current = null;
+    return previous;
+  }
+}
+
+/* ------------------------------------------------------------------ Autohaus */
+
+/** Verkaufspreis: 60 % des Kaufpreises, kaufmännisch gerundet. */
+export function sellPrice(price: number): number {
+  if (!Number.isFinite(price) || price <= 0) return 0;
+  return Math.round(price * SELL_RATE);
+}
+
+export interface AutohausContext {
+  cash: number;
+  /** Fahrzeuge in der Garage (Spec-IDs). */
+  owned: readonly string[];
+}
+
+export interface AutohausAction {
+  id: string;
+  kind: 'buy' | 'sell';
+  specId: string;
+  label: string;
+  detail: string;
+  price: number;
+  enabled: boolean;
+  reason?: string;
+}
+
+/** Alle kaufbaren und verkaufbaren Autos mit Preisen und Verfügbarkeit. */
+export function getAutohausActions(ctx: AutohausContext): AutohausAction[] {
+  const actions: AutohausAction[] = [];
+  const safeCash = Number.isFinite(ctx.cash) ? ctx.cash : 0;
+
+  for (const offer of VEHICLE_OFFERS) {
+    if (ctx.owned.includes(offer.specId)) continue;
+    const price = vehiclePrice(offer.specId) ?? offer.price;
+    const affordable = safeCash >= price;
+    actions.push({
+      id: `buy:${offer.specId}`,
+      kind: 'buy',
+      specId: offer.specId,
+      label: `${offer.name} kaufen`,
+      detail: `${offer.classLabel} · landet in deiner Garage`,
+      price,
+      enabled: affordable,
+      reason: affordable ? undefined : 'Zu wenig Geld',
+    });
+  }
+
+  for (const offer of VEHICLE_OFFERS) {
+    if (!ctx.owned.includes(offer.specId)) continue;
+    const price = vehiclePrice(offer.specId) ?? offer.price;
+    const payout = sellPrice(price);
+    const lastCar = ctx.owned.length <= 1;
+    actions.push({
+      id: `sell:${offer.specId}`,
+      kind: 'sell',
+      specId: offer.specId,
+      label: `${offer.name} verkaufen`,
+      detail: lastCar ? 'Das letzte Auto darf nicht verkauft werden' : `60 % des Kaufpreises · +${payout} $`,
+      price: payout,
+      enabled: !lastCar,
+      reason: lastCar ? 'Das letzte Auto darf nicht verkauft werden' : undefined,
+    });
+  }
+
+  return actions;
+}
+
+export interface AutohausEffect {
+  /** Positiv beim Verkauf, negativ beim Kauf. */
+  cashDelta: number;
+  addOwned?: string;
+  removeOwned?: string;
+  sound: 'buy' | 'sell';
+}
+
+export type AutohausResult =
+  | { ok: true; message: string; effect: AutohausEffect }
+  | { ok: false; message: string };
+
+/** Prüft eine Autohaus-Aktion (Geld, Garage, letztes Auto) und liefert die Wirkung. */
+export function evaluateAutohausAction(actionId: string, ctx: AutohausContext): AutohausResult {
+  const actions = getAutohausActions(ctx);
+  const action = actions.find((candidate) => candidate.id === actionId);
+  if (!action) return { ok: false, message: 'Unbekannte Aktion' };
+  if (!action.enabled) return { ok: false, message: action.reason ?? 'Nicht verfügbar' };
+  if (action.kind === 'buy') {
+    if (ctx.owned.includes(action.specId)) return { ok: false, message: 'Schon in der Garage' };
+    if (ctx.cash < action.price) return { ok: false, message: 'Zu wenig Geld' };
+    return {
+      ok: true,
+      message: `${action.label.replace(/ kaufen$/, '')} gekauft – ab in die Garage (${action.price} $)`,
+      effect: { cashDelta: -action.price, addOwned: action.specId, sound: 'buy' },
+    };
+  }
+  if (ctx.owned.length <= 1) return { ok: false, message: 'Das letzte Auto darf nicht verkauft werden' };
+  if (!ctx.owned.includes(action.specId)) return { ok: false, message: 'Auto nicht im Besitz' };
+  return {
+    ok: true,
+    message: `${action.label.replace(/ verkaufen$/, '')} verkauft (+${action.price} $)`,
+    effect: { cashDelta: action.price, removeOwned: action.specId, sound: 'sell' },
+  };
+}
+
+export interface AutohausDisplayCar {
+  specId: string;
+  x: number;
+  z: number;
+  heading: number;
+}
+
+/** Ausstellung vor dem Autohaus: 6 echte Autos auf dem Parkplatz an der Skyline-Allee. */
+export const AUTOHAUS_DISPLAY_IDS: readonly string[] = [
+  'kestrel240',
+  'cityCab90',
+  'viperaRS',
+  'bronto440',
+  'terraHauler',
+  'neonVan',
+];
+
+export const AUTOHAUS_DISPLAY: readonly AutohausDisplayCar[] = AUTOHAUS_DISPLAY_IDS.map((specId, index) => ({
+  specId,
+  x: -136,
+  z: -296 + index * 8,
+  heading: -Math.PI / 2,
+}));

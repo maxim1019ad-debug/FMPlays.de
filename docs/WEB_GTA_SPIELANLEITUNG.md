@@ -10,7 +10,7 @@ Du bist frei. Du musst keine Mission machen. Du kannst:
 - zu Fuß durch die Stadt laufen und Autos klauen,
 - mit Autos fahren, driften und Nitro nutzen,
 - fünf Missionen spielen,
-- in drei Läden einkaufen,
+- Läden und Gebäude betreten und in drei Läden einkaufen,
 - Taxi fahren und 25 Pakete suchen,
 - Erfolge sammeln,
 - Radio hören und die Hupe benutzen.
@@ -95,16 +95,33 @@ Marker bedeuten:
 - **Gelber Diamant:** Mission (Start oder Ziel)
 - **Orange, violett oder pink:** Läden (Werkstatt, Waffenladen, Imbiss)
 - **Türkis:** Taxistand
+- **Schild mit Kurzname** (z. B. „Autohaus“, „Kalle“, „Kneipe“): Türen von begehbaren Gebäuden
 - **Oranger Diamant:** Taxiziel während einer Fahrt
 - **Grün:** Kiezpakete in deiner Nähe (bis 60 m)
 - **Farbiger Ring um dich:** Fahndung. Rot zeigt die Verfolgung, orange die Suche.
 
 Eine größere Karte im Pausenmenü gibt es nicht. Die Minimap ist die einzige Karte.
 
+## Begehbare Gebäude
+
+In Neon Bay kannst du acht Gebäude betreten. Geh zu einer Tür (Schild auf der Karte) und drücke
+**E** – am Handy tippst du auf den großen Knopf **„… betreten“**. Drinnen läufst du zu Fuß; Autos
+bleiben draußen. Mit **E** an der Theke öffnest du das Ladenmenü oder sprichst mit Herrn Brandt im
+Autohaus. Der Knopf **„Verlassen“** oder die Tür mit **E** bringt dich zurück vor die Tür.
+
+Gebäude: Schrauberei Kalle, Eisen & Oel, Kuestenwurst, **Autohaus Neon Bay** (Herr Brandt,
+Skyline-Allee in Neon Heights), Neon Heights Tower (Lobby), Café Palmenhof, Kneipe Zum Rostigen
+Anker am Hafen und der 24/7 Späti in Palmenhain.
+
+**Autohaus Neon Bay:** Vor dem Haus stehen 6 Autos mit Preisschildern. Bei Herrn Brandt kannst du
+Autos kaufen (sie landen in deiner Garage) und Autos verkaufen (du bekommst 60 % des Kaufpreises).
+Dein letztes Auto kannst du nicht verkaufen. Eine Probefahrt gibt es nicht.
+
 ## Läden und Preise
 
-Läden haben farbige Marker auf der Karte. Geh hin und drücke **E**. Im Menü wählst du mit den
-Pfeiltasten oder mit dem Finger und bestätigst mit Enter oder Klick.
+Läden erkennst du an ihrer Tür mit Schild auf der Karte. Geh hinein und sprich an der Theke mit
+**E** (am Handy: Knopf antippen). Im Menü wählst du mit den Pfeiltasten oder mit dem Finger und
+bestätigst mit Enter oder Klick.
 
 **Schrauberei Kalle (Eisenkai)** – Werkstatt:
 - Auto reparieren: 50–150 $ (je nach Schaden)

@@ -897,6 +897,22 @@ export class SaveManager {
     }
   }
 
+  /**
+   * Verkauft ein Fahrzeug aus der Garage (Autohaus). Das letzte Auto bleibt immer drin.
+   * Entfernt auch das Tuning, damit ein Rückkauf nicht die alte Abstimmung erbt.
+   */
+  removeOwnedVehicle(specId: string): boolean {
+    if (!this.current.garage.owned.includes(specId)) return false;
+    if (this.current.garage.owned.length <= 1) return false;
+    this.current.garage.owned = this.current.garage.owned.filter((id) => id !== specId);
+    if (specId in this.current.garage.tuning) {
+      const tuning = { ...this.current.garage.tuning };
+      delete tuning[specId];
+      this.current.garage.tuning = tuning;
+    }
+    return true;
+  }
+
   /** Speichert das Tuning eines Fahrzeugs (Spec-ID). */
   setVehicleTuning(specId: string, tuning: VehicleTuning): void {
     if (!garageSpecIds().includes(specId)) return;

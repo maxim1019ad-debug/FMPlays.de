@@ -12,6 +12,35 @@
 - **Browser-Check** (Preview-Browser, Software-GL ~1,6 fps, nur Story-UI/Layout geprüft): 390x844 und 844x390 – Startmenü (Buttons 44 px, kein horizontales Scrollen), „Story fortsetzen“, Kapitelkarte→Dialog/Radio, Missions-Panel, Free-Roam-Pill, 2 Fehlversuche→„Mission überspringen“, beide Entscheidungen, Ende „Kronzeuge“, Enden-Galerie, „Story neu spielen“; Konsole ohne App-Fehler. Screenshots: `docs/webgta-story-*.png`.
 - **Nicht im Browser geprüft**: echte Missionen im Story-Durchlauf (Start per Knopf + Fahren; im Browser wurde der Abschluss per Bus-Event simuliert), Cutscene-Kamera-Bildwirkung im Detail, Touch-Bedienung auf echtem Handy, echte FPS/Performance.
 
+## Runde davor: Autohaus "Autohaus Neon Bay" + begehbare Gebäude
+- **Neu**: `src/webgta/gameplay/interiorData.ts` (reine Daten/Logik: 8 Gebäude, `InteriorSession`,
+  Autohaus-Kauf/Verkauf mit 60 %, `AUTOHAUS_DISPLAY`), `Interiors.ts` (Türen in der Stadt, Schilder
+  auf der Minimap, Innenräume als eigene Three.js-Szene bei Bedarf, Überblendung, E/Buttons,
+  Innenraum-Kollision, Tür-/Schritt-Sounds, Theke öffnet Panels), `Autohaus.ts` (Ausstellung mit
+  6 echten CC0-Autos + Preisschildern, Panel, `removeOwnedVehicle`), `interiors.css`, `interiors.test.ts`.
+- **Geändert**: `main.ts` (Innenmodus: Stadt wird nicht gerendert/simuliert, Spieler-Kollision/Boden
+  aus dem Raum, kein Auto drinnen, UI-Pose an der Tür, Debug `__webgta.interiors/autohaus`),
+  `Shops.ts` (`doorMode`, `openShop`, `setInteriorMode`; Panels öffnen an der Theke), `SaveManager.ts`
+  (`removeOwnedVehicle`: letztes Auto bleibt, Tuning wird entfernt), `Minimap.ts` (`setInteriors` +
+  Schild-Symbole), `GameAudio.ts` (`isInterior`: harte Schritte, keine Stadt-Ambience/Radio-Nähe),
+  `GameRenderer.ts` (`renderInterior`). Doku: `WEB_GTA_ARCHITECTURE.md`, `WEB_GTA_FEATURES.md`,
+  `WEB_GTA_SPIELANLEITUNG.md`; Screenshots `docs/webgta-autohaus-*.png`, `docs/webgta-innenraum-844.png`.
+- **Gebäude**: Schrauberei Kalle (-234, 200), Eisen & Oel (246, -196), Kuestenwurst (300, 648),
+  Autohaus Neon Bay (-150.4, -280; Ausstellung auf dem Parkplatz x=-136, z=-296..-256), Lobby
+  (-169.5, -200), Café Palmenhof (168.8, -180), Kneipe Zum Rostigen Anker (-200, 648), 24/7 Späti
+  (40, -86.2). Keine Probefahrt (bewusst weggelassen). Keine neuen Binärdateien (0 MB).
+- **Checks**: `npx tsc -p tsconfig.webgta.json --noEmit` grün, `npm run build` grün,
+  `npm test` 327/327 grün. Browser (Cloud-Browser, Dev-Server 3029, 390x844 und 844x390):
+  Autohaus betreten per E + per großem Button, Theke öffnet Panel, Vipera gekauft (Geld −4000,
+  Garage + Vipera, gespeichert), verkauft (+2400), letztes Auto gesperrt, Verlassen per Button und
+  per Tür, Werkstatt/Waffenladen/Imbiss-Panel an der Theke offen + ESC schließt, Kneipe/Lobby/Café/
+  24/7 betreten/verlassen, F drinnen ohne Auto, „Weiter“ stellt Geld/Garage wieder her, Truhen-
+  Positionen aller Türen kollisionsfrei. Nicht prüfbar: hörbarer Sound (headless), echte Handys,
+  echte FPS (VM-Software-GL ~2–14 fps).
+- **Hinweis**: Alte E2E-Skripte (`e2e/webgta-features.mjs`, `webgta-mobile.mjs`), die am Laden-Marker
+  direkt das Panel erwarten, sind veraltet: E an der Tür betritt jetzt zuerst den Laden, das Panel
+  öffnet an der Theke.
+
 ## Aktueller Auftrag (neu, Stand dieser Runde)
 **Web GTA** – neues, eigenständiges Open-World-Browsergame im GTA-Stil auf **`/webgta`** (Phase 1 + 2 abgeschlossen, Phasen 3–5 offen bis „weiter“).
 - Eigenständige Seite `web-gta.html` + `src/webgta/` (eigener Vite-Entry, eigener schlanker Bundle). GTA FM v1.7 bleibt unverändert.

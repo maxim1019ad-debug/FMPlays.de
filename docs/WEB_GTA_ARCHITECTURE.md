@@ -68,7 +68,9 @@ src/webgta/
                                    AmbientAudio
   missions/                        MissionSystem, MissionCore, MissionMarkers, RaceOpponents, ChaseTarget,
                                    navigation, types
-  gameplay/                        Shops + shopData, Extras + extrasData, Achievements + achievementsData, CSS
+  gameplay/                        Shops + shopData, Extras + extrasData, Achievements + achievementsData, CSS,
+                                   Interiors + interiorData + interiors.css (begehbare Gebäude),
+                                   Autohaus + Autohaus.ts (Ausstellung, Kaufen/Verkaufen)
   demo/                            ShowcaseScene, ShowcaseControls (Engine-Vorschau aus Phase 2, von der Welt abgelöst)
 ```
 
@@ -239,8 +241,20 @@ Läden, Taxi, Paketen und Fahndung.
 - **types.ts**: `MISSION_DEFS` (5 Missionen), Belohnungen, Zeiten, Startpunkte, Checkpoints.
 
 ### `gameplay/`
-- **Shops.ts / shopData.ts**: drei Läden (Schrauberei Kalle, Eisen & Oel, Kuestenwurst), Marker,
-  Nähe-Hinweis, Panel (E öffnet, Pfeiltasten/Enter oder Klick, ESC schließt), reine Kauf-Logik.
+- **Shops.ts / shopData.ts**: drei Läden (Schrauberei Kalle, Eisen & Oel, Kuestenwurst). Seit den
+  begehbaren Gebäuden öffnen sich die Panels an der Theke im Innenraum (`openShop(shopId)`,
+  `setInteriorMode`); die reine Kauf-Logik bleibt unverändert.
+- **Interiors.ts / interiorData.ts**: begehbare Gebäude (8 Stück: Schrauberei Kalle, Eisen & Oel,
+  Kuestenwurst, Autohaus Neon Bay, Neon Heights Tower Lobby, Café Palmenhof, Kneipe Zum Rostigen
+  Anker, 24/7 Späti). Türen mit Schild in der Stadt + Schild-Symbole auf der Minimap, Betreten mit
+  E oder großem Button am Handy, Überblendung, eigener Innenraum als kleine Three.js-Szene (Boden,
+  Wände, Decke, Licht, Fenster zur Straße, Theke, Möbel, NPC; Stadt wird drinnen nicht gerendert und
+  nicht simuliert), Laufen zu Fuß mit Innenraum-Kollision, Verlassen per Button oder Tür, Tür- und
+  Schrittsound (echte Aufnahmen), Theke öffnet Ladenpanel oder Autohaus. Drinnen ist kein Auto fahrbar.
+- **Autohaus.ts**: "Autohaus Neon Bay" (Inhaber Herr Brandt) an der Skyline-Allee in Neon Heights.
+  Davor 6 echte CC0-Autos mit Preisschildern. Panel an der Theke: Kaufen (Auto landet in der Garage
+  im Spielstand), Verkaufen zu 60 % des Kaufpreises, das letzte Auto darf nicht verkauft werden.
+  Keine Probefahrt (bewusst weggelassen).
 - **Extras.ts / extrasData.ts**: Taxi-Job „Nachtfahrt“ am Taxistand Neon Heights (City Cab 90) und
   25 Kiezpakete (automatisch einsammeln), reine Logik `TaxiJob`, `KiezpaketeState`.
 - **Achievements.ts / achievementsData.ts**: 12 Erfolge, Ableitung aus Save-Werten + Events,
@@ -359,7 +373,14 @@ AE/OE/UE); gesperrt in Pause, Menü, Fotomodus und Eingabefeldern. Liste und Wir
   140 s, 700 $), Heisse Ware (Autoklau Vipera RS, Start Parkbucht Eisenkai, 2 Sterne, Tiefgarage
   Lagunenbucht, 120 s, 750 $). Start per E am gelben Marker; zu Fuß wird ein passendes Fahrzeug
   gespawnt und bestiegen.
-- **Läden** (E am Marker, Panel mit Pfeiltasten/Enter oder Klick):
+- **Begehbare Gebäude** (Tür mit E betreten, am Handy großer "Betreten"-Button; drinnen zu Fuß,
+  "Verlassen"-Button oder Tür mit E; Theke mit E/Button öffnet das Ladenpanel bzw. Autohaus):
+  Schrauberei Kalle, Eisen & Oel, Kuestenwurst, Autohaus Neon Bay, Neon Heights Tower (Lobby),
+  Café Palmenhof, Kneipe Zum Rostigen Anker (Hafen), 24/7 Späti Palmenhain.
+- **Autohaus Neon Bay** (Herr Brandt, Skyline-Allee/Neon Heights): 6 Ausstellungsautos mit
+  Preisschildern; Kaufen (Garage im Spielstand) und Verkaufen (60 % des Kaufpreises, letztes Auto
+  bleibt). Keine Probefahrt.
+- **Läden** (Panel an der Theke im Laden, Pfeiltasten/Enter oder Klick):
   - Schrauberei Kalle (Eisenkai): Reparieren 50–150 $ (je Schaden), Umlackieren 100 $ (unter 50
     Hitze einen Stern weniger).
   - Eisen & Oel (Palmenhain): Munition 20/35/40 $ (Pistole/SMG/Schrotflinte), Vesper MK-2 350 $,
@@ -463,8 +484,9 @@ behält aber die Einstellungen.
 
 ## 11. Tests und E2E
 
-- **Unit-/Logiktests**: `npm test` (Node-Test-Runner mit `tsx`), aktuell **296 Tests** grün
-  (Stand 18.12.2026, `npm test`; der ältere Release-Check nennt 261). Abgedeckt u. a. EventBus,
+- **Unit-/Logiktests**: `npm test` (Node-Test-Runner mit `tsx`), aktuell **327 Tests** grün
+  (Stand 18.12.2026, `npm test`; inkl. `gameplay/interiors.test.ts`: Betreten/Verlassen, Autohaus
+  Kaufen/Verkaufen/letztes Auto, Speichern der Garage). Abgedeckt u. a. EventBus,
   GameLoop, Input-Bindings/Touch-Puffer, Tag-/Nacht-Zyklus, Wetter, Presets, Welt/Ampeln/Props/
   Atlas, Fahrphysik, Fahrzeugeingabe (inkl. Lenk-Empfindlichkeit/Joystick-Modus), Spieler/Kamera/
   Zielhilfe, Verkehrsvisuals, Polizei/Fahndung, Missionen (alle 5), Save (inkl. Einstellungen,

@@ -62,6 +62,7 @@ export class Minimap {
   private wantedHeat = 0;
   private wantedPursuit = false;
   private shops: readonly { x: number; z: number; color: string }[] = [];
+  private interiors: readonly { x: number; z: number; color: string; label: string }[] = [];
   private taxiStand: { x: number; z: number; color: string } | null = null;
   private taxiTargetActive = false;
   private taxiTargetX = 0;
@@ -141,6 +142,12 @@ export class Minimap {
   /** Läden (Werkstatt, Waffenladen, Imbiss) als dezente Punkte in eigener Farbe. */
   setShops(shops: readonly { x: number; z: number; color: string }[]): void {
     this.shops = shops;
+    this.dirty = true;
+  }
+
+  /** Begehbare Gebäude: Schild-Symbole mit Kurzname an der Tür. */
+  setInteriors(interiors: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.interiors = interiors;
     this.dirty = true;
   }
 
@@ -256,6 +263,33 @@ export class Minimap {
       ctx.beginPath();
       ctx.arc(px, py, 1.3, 0, Math.PI * 2);
       ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.fill();
+    }
+
+    // Begehbare Gebäude: kleines Schild mit Kurzname an der Tür.
+    for (const interior of this.interiors) {
+      const px = sx(interior.x);
+      const py = sy(interior.z);
+      if (px < 12 || py < 8 || px > size - 12 || py > size - 8) continue;
+      ctx.font = '700 8px "Segoe UI", system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const textW = Math.max(14, ctx.measureText(interior.label).width + 8);
+      const x0 = Math.round(px - textW / 2);
+      const y0 = Math.round(py - 13);
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') ctx.roundRect(x0, y0, textW, 11, 2.5);
+      else ctx.rect(x0, y0, textW, 11);
+      ctx.fillStyle = 'rgba(6, 10, 20, 0.9)';
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = interior.color;
+      ctx.stroke();
+      ctx.fillStyle = '#f2f7ff';
+      ctx.fillText(interior.label, px, y0 + 5.8);
+      ctx.beginPath();
+      ctx.arc(px, py, 2.2, 0, Math.PI * 2);
+      ctx.fillStyle = interior.color;
       ctx.fill();
     }
 

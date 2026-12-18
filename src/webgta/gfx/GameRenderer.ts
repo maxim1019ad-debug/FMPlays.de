@@ -371,6 +371,17 @@ export class GameRenderer {
   }
 
   /**
+   * Zeichnet eine eigene kleine Szene (z. B. Innenraum eines Gebäudes) mit derselben Kamera.
+   * Die Stadt, Partikel, Regen und Post-Processing werden dabei nicht gerendert.
+   */
+  renderInterior(scene: THREE.Scene, _dt: number, _elapsedSeconds: number): void {
+    if (this.disposed) return;
+    this.renderer.info.reset();
+    this.trackFrameTime();
+    this.renderer.render(scene, this.camera);
+  }
+
+  /**
    * Misst die echte Frame-Zeit und skaliert die Render-Auflösung dynamisch
    * zwischen `minResolutionScale` und 1.0. Das gewählte Preset bleibt unverändert.
    */

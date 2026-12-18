@@ -51,6 +51,11 @@ export interface ShopsOptions {
   world: World;
   minimap: Minimap;
   root: HTMLElement;
+  /**
+   * true = die Läden sind jetzt begehbare Gebäude (Türen + Theke in Interiors.ts).
+   * Dann entfallen die alten Außen-Marker; die Panels öffnen über openShop() an der Theke.
+   */
+  doorMode?: boolean;
 }
 
 interface ShopMarker {
@@ -138,6 +143,8 @@ export class Shops {
   private wsCategory: WorkshopCategoryId = 'paint';
   private wsKey = '';
 
+  private readonly doorMode: boolean;
+  private interiorMode = false;
   private nearShopId: ShopId | null = null;
   private openShopId: ShopId | null = null;
   private options: ShopOption[] = [];
@@ -190,6 +197,7 @@ export class Shops {
     this.police = options.police;
     this.save = options.save;
     this.world = options.world;
+    this.doorMode = options.doorMode === true;
 
     this.ringGeometry = new THREE.TorusGeometry(2.4, 0.16, 8, 36);
     this.ringGeometry.rotateX(Math.PI / 2);
@@ -197,7 +205,7 @@ export class Shops {
     this.beamGeometry.translate(0, 4.5, 0);
     this.signGeometry = new THREE.PlaneGeometry(4.4, 1.4);
 
-    for (const def of SHOPS) {
+    for (const def of this.doorMode ? [] : SHOPS) {
       const color = new THREE.Color(def.color);
       const ringMat = new THREE.MeshBasicMaterial({ toneMapped: false, fog: false });
       ringMat.color.copy(color);
@@ -242,7 +250,9 @@ export class Shops {
       this.markers.push({ def, group, ring, phase: this.markers.length * 1.3 });
     }
 
-    options.minimap.setShops(SHOPS.map((def) => ({ x: def.x, z: def.z, color: def.accent })));
+    if (!this.doorMode) {
+      options.minimap.setShops(SHOPS.map((def) => ({ x: def.x, z: def.z, color: def.accent })));
+    }
 
     // DOM: Nähe-Hinweis (auch antippbar) + Auswahlpanel.
     this.hintEl = document.createElement('button');
@@ -361,6 +371,24 @@ export class Shops {
     return this.openShopId !== null;
   }
 
+  /**
+   * Öffnet ein Ladenpanel von der Theke im Innenraum (ohne Nähe-Prüfung).
+   * Im Innenraum bleibt das Panel offen, bis der Spieler es schließt.
+   */
+  openShop(shopId: ShopId): void {
+    if (this.openShopId === shopId) return;
+    this.openPanel(shopId);
+  }
+
+  /** true, solange der Spieler in einem Gebäude ist (dann keine Außen-Nähe/Hinweise). */
+  setInteriorMode(inside: boolean): void {
+    if (this.interiorMode === inside) return;
+    this.interiorMode = inside;
+    this.nearShopId = null;
+    this.hintTimer = 0;
+    if (this.hintEl) this.hintEl.hidden = true;
+  }
+
   /** Schließt ein offenes Panel (z. B. bei Neustart). */
   closePanel(): void {
     if (!this.openShopId) return;
@@ -383,6 +411,13 @@ export class Shops {
       marker.ring.scale.set(scale, 1, scale);
     }
 
+    if (this.doorMode && !this.interiorMode) {
+      // Begehbare Läden: E an der Tür öffnet den Innenraum (Interiors.ts), nicht das Panel.
+      this.nearShopId = null;
+      if (this.hintEl && !this.hintEl.hidden) this.hintEl.hidden = true;
+      return;
+    }
+
     const px = this.playerX();
     const pz = this.playerZ();
     let nearest: ShopDef | null = null;
@@ -400,11 +435,14 @@ export class Shops {
     if (this.hintTimer > 0) this.hintTimer -= step;
 
     if (this.openShopId) {
-      const openDef = SHOP_BY_ID[this.openShopId];
-      const dist = Math.hypot(openDef.x - px, openDef.z - pz);
-      if (dist > openDef.radius + PANEL_CLOSE_MARGIN) {
-        this.closePanel();
-      } else {
+      if (!this.interiorMode) {
+        const openDef = SHOP_BY_ID[this.openShopId];
+        const dist = Math.hypot(openDef.x - px, openDef.z - pz);
+        if (dist > openDef.radius + PANEL_CLOSE_MARGIN) {
+          this.closePanel();
+        }
+      }
+      if (this.openShopId) {
         this.refreshTimer -= step;
         if (this.refreshTimer <= 0) {
           this.refreshTimer = 0.25;

@@ -28,6 +28,8 @@ export interface GameAudioOptions {
   getUiMode?: () => { startMenu: boolean; paused: boolean };
   /** Low-End-Gerät: weniger Stimmen und Effekte. */
   lowQuality?: boolean;
+  /** true, solange der Spieler in einem Gebäude ist (harter Boden, keine Stadt-Ambience). */
+  isInterior?: () => boolean;
 }
 
 /** Bodenbelag für Schritte nach Stadtlage. */
@@ -65,6 +67,7 @@ export class GameAudio {
   private touchDevice: boolean;
   private readonly lowQuality: boolean;
   private readonly getUiMode: (() => { startMenu: boolean; paused: boolean }) | null;
+  private readonly isInteriorCheck: (() => boolean) | null;
 
   private readonly horn: HornAudio;
   private readonly radio: RadioAudio;
@@ -108,6 +111,7 @@ export class GameAudio {
     this.touchDevice = options.touchDevice ?? false;
     this.lowQuality = options.lowQuality ?? false;
     this.getUiMode = options.getUiMode ?? null;
+    this.isInteriorCheck = options.isInterior ?? null;
 
     this.horn = new HornAudio(this.audio);
     this.radio = new RadioAudio(this.audio);
@@ -240,16 +244,21 @@ export class GameAudio {
     const active = this.vehicles.manager.active;
     const inVehicle = active !== null;
     const controller = this.player.controller;
+    const interior = this.isInteriorCheck?.() === true;
 
     // --- Umgebung: Stadt, Wind (Tempo), Regen (renderer.rain), Meer (Nähe Wasserlinie)
+    // Im Gebäude: keine Stadt-Ambience (drinnen ist es ruhig).
     const speed = active ? Math.abs(active.physics.speed) : 0;
     const pz = active ? active.physics.z : controller.position.z;
     const dayState = this.renderer.dayState;
     const nightFactor = clamp(dayState?.nightFactor ?? 0, 0, 1);
-    this.ambient.update(step, speed, this.renderer.rain.currentIntensity, Math.max(0, WATERLINE_Z - pz), {
-      nightFactor,
-      dayFactor: 1 - nightFactor,
-    });
+    this.ambient.update(
+      step,
+      speed,
+      interior ? 0 : this.renderer.rain.currentIntensity,
+      interior ? 999 : Math.max(0, WATERLINE_Z - pz),
+      interior ? { nightFactor: 0, dayFactor: 0 } : { nightFactor, dayFactor: 1 - nightFactor },
+    );
 
     // --- Motorsound: Schadensgrad für Fehlzündungen mitgeben.
     if (active) {
@@ -302,7 +311,9 @@ export class GameAudio {
         if (moveSpeed > 0.6) {
           this.stepTimer -= step;
           if (this.stepTimer <= 0) {
-            const surface = surfaceAt(controller.position.x, controller.position.z);
+            const surface: FootstepSurface = interior
+              ? 'hard'
+              : surfaceAt(controller.position.x, controller.position.z);
             this.sfx.playFootstep(surface, clamp(0.55 + moveSpeed / 9, 0.5, 1.1));
             const stride = controller.sprinting ? 2.5 : 1.9;
             this.stepTimer = clamp(stride / moveSpeed, 0.24, 0.62);
@@ -395,7 +406,7 @@ export class GameAudio {
     const inVehicle = active !== null;
     let near = false;
     const vehicleList = this.vehicles.manager.vehicles;
-    if (!inVehicle && vehicleList) {
+    if (!inVehicle && vehicleList && this.isInteriorCheck?.() !== true) {
       const pos = this.player.controller.position;
       for (const entry of vehicleList) {
         if (entry.physics.destroyed) continue;

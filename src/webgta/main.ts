@@ -33,6 +33,8 @@ import { SaveManager, createDefaultSave, type GameSave, type WeaponsSave } from 
 import { activePlayTimeDelta, travelDelta } from './save/playStats';
 import { TrafficSystem, type PlayerVehicleInfo, type TrafficCarKind } from './traffic';
 import { Shops } from './gameplay/Shops';
+import { Autohaus } from './gameplay/Autohaus';
+import { Interiors } from './gameplay/Interiors';
 import { Extras } from './gameplay/Extras';
 import { AchievementManager } from './gameplay/Achievements';
 import { computeMenuStats } from './gameplay/achievementsData';
@@ -248,9 +250,17 @@ async function boot(): Promise<void> {
   // ---------------------------------------------------------------- Spieler zu Fuss
 
   // Kollisionsboxen der Welt im Umkreis des Spielers (wiederverwendetes Array, kein Frame-Alloc).
+  // In begehbaren Gebäuden kommen stattdessen die Boxen des Innenraums (siehe Interiors.ts).
   const playerBoxes: WorldBox[] = [];
+  let interiors: Interiors | null = null;
+  let autohaus: Autohaus | null = null;
   const refreshPlayerBoxes = (fx: number, fz: number): WorldBox[] => {
     playerBoxes.length = 0;
+    if (interiors?.isInside) {
+      const insideBoxes = interiors.colliders;
+      for (let i = 0; i < insideBoxes.length; i += 1) playerBoxes.push(insideBoxes[i]!);
+      return playerBoxes;
+    }
     const boxes = world.colliders.queryAABB(fx - 75, fz - 75, fx + 75, fz + 75);
     for (let i = 0; i < boxes.length; i += 1) playerBoxes.push(boxes[i]!);
     return playerBoxes;
@@ -289,13 +299,16 @@ async function boot(): Promise<void> {
     vfx: renderer.vfx,
     colliders: playerBoxes,
     dynamicColliders: () => {
+      if (interiors?.isInside) return refreshPlayerBoxes(0, 0);
       const pos = player.controller.position;
       return refreshPlayerBoxes(pos.x, pos.z);
     },
-    groundHeight: (x, z) => world.getGroundHeight(x, z),
+    groundHeight: (x, z) => (interiors?.isInside ? 0 : world.getGroundHeight(x, z)),
     parentElement: appElement,
     spawn: { x: spawnPoint.x, y: spawnGround, z: spawnPoint.z, yaw: spawnPoint.yaw },
     onEnterVehicle: () => {
+      // Drinnen ist kein Auto fahrbar.
+      if (interiors?.isInside) return;
       if (police.tryHijackVehicle(vehicles.manager)) {
         player.setOnFoot(false);
         return;
@@ -439,6 +452,8 @@ async function boot(): Promise<void> {
   const cameraBlendTargetQuat = new THREE.Quaternion();
   const cameraPrePos = new THREE.Vector3();
   const cameraPreQuat = new THREE.Quaternion();
+  /** Anzeige-Pose für Minimap/HUD (drinnen: Türposition in der Stadt). */
+  const displayPose = { x: 0, z: 0, heading: 0 };
 
   // Nach dem Aussteigen den Spieler an die freie Stelle neben dem Auto setzen.
   bus.on('onVehicleExit', ({ vehicleId }) => {
@@ -767,6 +782,8 @@ async function boot(): Promise<void> {
   loop.setCallbacks({
     fixedUpdate(dt) {
       if (photoMode?.active) return;
+      // Im Gebäude steht die Stadt still (keine Fahrzeuge, Polizei, Verkehr, Missionen).
+      if (interiors?.isInside) return;
       if (autoCycle) {
         hours = advanceTime(hours, dt * timeFastForward);
         dayState = evaluateDayCycle(hours);
@@ -785,6 +802,31 @@ async function boot(): Promise<void> {
     update(dt) {
       if (photoMode?.active) {
         photoMode.update();
+        return;
+      }
+      if (interiors?.isInside) {
+        // Innenraum: nur der Spieler zu Fuß, die Innenraum-Szene und die UI laufen.
+        elapsedSeconds += dt;
+        player.update(dt);
+        shops?.update(dt);
+        autohaus?.update(dt);
+        interiors.update(dt);
+        gameAudio?.update(dt);
+        ui?.update(dt, performance.now());
+        perf.updateOverlay(dt);
+        hudAccumulator += dt;
+        if (hudAccumulator >= 0.1) {
+          hudAccumulator = 0;
+          fpsEl.textContent = String(Math.round(loop.fps));
+          frameEl.textContent = `${loop.frameTimeMs.toFixed(1)} ms`;
+          syncTimeUi();
+          if (ui) {
+            ui.setTelemetry(false, 0, 0, 0);
+            const pos = player.controller.position;
+            interiors.getDisplayPose(pos.x, pos.z, player.camera.yaw, displayPose);
+            ui.setPlayerPose(displayPose.x, displayPose.z, displayPose.heading);
+          }
+        }
         return;
       }
       elapsedSeconds += dt;
@@ -841,6 +883,8 @@ async function boot(): Promise<void> {
       missions?.update(dt);
       shops?.update(dt);
       extras?.update(dt);
+      interiors?.update(dt);
+      autohaus?.update(dt);
       // Statistik: aktive Spielzeit und Distanz (nur im laufenden Spiel; Pause/Fotomodus zählen nicht).
       {
         const statsX = activeVehicle && !activeVehicle.physics.destroyed ? activeVehicle.physics.x : playerPos.x;
@@ -913,7 +957,12 @@ async function boot(): Promise<void> {
     },
     render() {
       try {
-        renderer.render(photoMode?.active ? 0 : loop.timeScale >= 0 ? loop.fixedStep : 0, elapsedSeconds);
+        const interiorScene = interiors?.isInside ? interiors.activeScene : null;
+        if (interiorScene) {
+          renderer.renderInterior(interiorScene, loop.timeScale >= 0 ? loop.fixedStep : 0, elapsedSeconds);
+        } else {
+          renderer.render(photoMode?.active ? 0 : loop.timeScale >= 0 ? loop.fixedStep : 0, elapsedSeconds);
+        }
       } catch (error) {
         (window as unknown as { __webgtaRenderError?: string }).__webgtaRenderError = String(
           (error as Error)?.stack ?? error,
@@ -1024,6 +1073,7 @@ async function boot(): Promise<void> {
 
   /** Neues Spiel / Neustart: Startwerte aus SaveManager auf Spieler, Waffen, Auto, Fahndung, Zeit anwenden. */
   const resetToNewGameState = (): void => {
+    interiors?.forceLeave();
     leaveVehicle();
     resetStartCar();
     const fresh = createDefaultSave();
@@ -1062,11 +1112,13 @@ async function boot(): Promise<void> {
     story?.syncFromSave();
     save.updateMissions({ active: null, checkpointIndex: 0 });
     shops?.closePanel();
+    autohaus?.closePanel();
     extras?.syncFromSave();
   };
 
   /** „Weiter“: gespeicherten Stand vollständig wiederherstellen. */
   const restoreFromSave = (state: GameSave): void => {
+    interiors?.forceLeave();
     leaveVehicle();
 
     const hasPlayerPos = Number.isFinite(state.player.x) && Number.isFinite(state.player.z);
@@ -1150,7 +1202,7 @@ async function boot(): Promise<void> {
       syncPresetUi();
     },
     touchDevice: touchCapable,
-    isPanelOpen: () => shops?.isPanelOpen === true,
+    isPanelOpen: () => shops?.isPanelOpen === true || autohaus?.isPanelOpen === true,
     onStartNew: () => {
       statsPrevX = null;
       statsPrevZ = null;
@@ -1321,6 +1373,38 @@ async function boot(): Promise<void> {
     world,
     minimap: ui.hud.minimap,
     root: appElement,
+    // Die 3 Läden sind jetzt begehbare Gebäude: Panels öffnen an der Theke im Innenraum.
+    doorMode: true,
+  });
+
+  // Autohaus "Autohaus Neon Bay" (Herr Brandt): Ausstellung + Kaufen/Verkaufen.
+  autohaus = new Autohaus({
+    scene: renderer.scene,
+    bus,
+    audio,
+    player,
+    save,
+    world,
+    root: appElement,
+  });
+
+  // Begehbare Gebäude: Türen in der Stadt, Innenräume als eigene Szene, Theken öffnen Panels.
+  interiors = new Interiors({
+    worldScene: renderer.scene,
+    camera: renderer.camera,
+    renderer,
+    bus,
+    input,
+    audio,
+    player,
+    vehicles: vehicles.manager,
+    save,
+    world,
+    minimap: ui.hud.minimap,
+    root: appElement,
+    shops,
+    autohaus,
+    isTouchUi: () => ui?.isTouchVisible === true,
   });
 
   // Komplettes Audio (Hupe, Radio, Ambience, Zusatz-Effekte) – nutzt die bestehende AudioEngine.
@@ -1335,6 +1419,7 @@ async function boot(): Promise<void> {
     root: appElement,
     touchDevice: touchCapable,
     lowQuality: device.mobile || renderer.preset.name === 'low',
+    isInterior: () => interiors?.isInside === true,
     getUiMode: () => ({
       startMenu: ui?.menus.isStartOpen() ?? false,
       paused: (ui?.isPaused ?? false) || photoMode?.active === true,
@@ -1352,8 +1437,13 @@ async function boot(): Promise<void> {
     save,
     ui,
     root: appElement,
-    // E im offenen Laden-Panel oder am Laden darf keinen Mission-Start/Neustart auslösen.
-    isInteractionBlocked: () => shops?.isPanelOpen === true || shops?.nearShop !== null,
+    // E im offenen Laden-Panel, an einer Tür oder im Gebäude darf keinen Mission-Start auslösen.
+    isInteractionBlocked: () =>
+      shops?.isPanelOpen === true ||
+      autohaus?.isPanelOpen === true ||
+      shops?.nearShop !== null ||
+      interiors?.nearDoor !== null ||
+      interiors?.isInside === true,
   });
 
   // Story-Modus: 3 Kapitel, 2 Entscheidungen, 3 Enden. Speichert nur an Beat-Grenzen.
@@ -1396,7 +1486,11 @@ async function boot(): Promise<void> {
       }
       return false;
     },
-    isShopBusy: () => shops !== null && (shops.isPanelOpen || shops.nearShop !== null),
+    isShopBusy: () =>
+      (shops !== null && (shops.isPanelOpen || shops.nearShop !== null)) ||
+      autohaus?.isPanelOpen === true ||
+      interiors?.nearDoor !== null ||
+      interiors?.isInside === true,
   });
 
   // Erfolge: leitet sich aus Save-Werten und vorhandenen Events ab, meldet einmalig per Toast.
@@ -1690,6 +1784,8 @@ async function boot(): Promise<void> {
     missions,
     story,
     shops,
+    autohaus,
+    interiors,
     extras,
     achievements,
     getAchievements: () => achievements?.getDebugState() ?? null,
@@ -1787,6 +1883,8 @@ async function boot(): Promise<void> {
     police.dispose();
     missions?.dispose();
     story?.dispose();
+    interiors?.dispose();
+    autohaus?.dispose();
     shops?.dispose();
     extras?.dispose();
     achievements?.dispose();
