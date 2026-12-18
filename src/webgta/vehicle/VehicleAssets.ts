@@ -1,0 +1,170 @@
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import type { VehicleSpec } from './vehicleData';
+
+export type WheelKey = 'fl' | 'fr' | 'rl' | 'rr';
+
+export interface WheelMeta {
+  key: WheelKey;
+  nodeName: string;
+  /** Drehzentrum in unskalierten Modell-Koordinaten. */
+  pivot: THREE.Vector3;
+  /** Lokale Position des Rad-Knotens relativ zum Drehzentrum. */
+  nodeOffset: THREE.Vector3;
+  /** Radradius in skalierten Metern. */
+  radius: number;
+}
+
+export interface VehicleTemplate {
+  key: string;
+  /** Skalierungsfaktor, damit das Modell die Ziel-Länge des Fahrzeugs erreicht. */
+  scale: number;
+  /** Verschiebung, damit die Reifen unten (y = 0) und die Mitte bei x/z = 0 liegen. */
+  offset: THREE.Vector3;
+  source: THREE.Group;
+  wheels: WheelMeta[];
+  bodyNodeNames: string[];
+  windowNodeNames: string[];
+  /** Knoten, die ausgeblendet werden (eigene Lichtbalken/Dachschilder ersetzen sie). */
+  hideNodeNames: string[];
+  /** Maße in skalierten Metern. */
+  width: number;
+  height: number;
+  length: number;
+}
+
+function materialName(mesh: THREE.Mesh): string {
+  const material = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+  return material?.name ?? '';
+}
+
+function isHiddenNode(name: string): boolean {
+  const lower = name.toLowerCase();
+  return lower.includes('lightbar') || lower.includes('roof_sign') || lower.includes('roofsign');
+}
+
+/**
+ * Lädt CC0-GLB-Fahrzeuge einmalig, normalisiert sie (Länge, Standhöhe, Mitte)
+ * und ermittelt Radzentren, Radradius und Karosserie-/Scheiben-Knoten.
+ * Schlägt das Laden fehl, bleibt das Template null und die Fahrzeuge werden prozedural gebaut.
+ */
+export class VehicleTemplateCache {
+  private readonly loader = new GLTFLoader();
+  private readonly templates = new Map<string, VehicleTemplate>();
+  private readonly pending = new Map<string, Promise<VehicleTemplate | null>>();
+
+  get(url: string): VehicleTemplate | null {
+    return this.templates.get(url) ?? null;
+  }
+
+  load(url: string, spec: VehicleSpec): Promise<VehicleTemplate | null> {
+    const existing = this.templates.get(url);
+    if (existing) return Promise.resolve(existing);
+    const running = this.pending.get(url);
+    if (running) return running;
+    const task = this.loadInternal(url, spec)
+      .then((template) => {
+        if (template) this.templates.set(url, template);
+        this.pending.delete(url);
+        return template;
+      })
+      .catch((error: unknown) => {
+        console.warn(`[WebGTA] Fahrzeugmodell ${url} konnte nicht geladen werden, nutze prozeduralen Bau.`, error);
+        this.pending.delete(url);
+        return null;
+      });
+    this.pending.set(url, task);
+    return task;
+  }
+
+  private async loadInternal(url: string, spec: VehicleSpec): Promise<VehicleTemplate | null> {
+    const gltf = await this.loader.loadAsync(url);
+    const source = gltf.scene;
+    source.updateMatrixWorld(true);
+
+    const bounds = new THREE.Box3().setFromObject(source);
+    const size = bounds.getSize(new THREE.Vector3());
+    if (!Number.isFinite(size.z) || size.z <= 0.01) return null;
+
+    const scale = spec.length / size.z;
+    const center = bounds.getCenter(new THREE.Vector3());
+    const offset = new THREE.Vector3(-center.x * scale, -bounds.min.y * scale, -center.z * scale);
+
+    // Radknoten finden und Drehzentren (unskaliert) bestimmen.
+    const wheelNodes: { name: string; object: THREE.Object3D; box: THREE.Box3 }[] = [];
+    source.traverse((object) => {
+      const lower = object.name.toLowerCase();
+      if (object instanceof THREE.Mesh && (lower.includes('wheel') || lower.includes('tire') || lower.includes('tyre'))) {
+        if (lower.includes('spare')) return;
+        // Nur den obersten Radknoten nehmen (nicht zusätzlich Reifen-Meshes darunter).
+        let parent = object.parent;
+        let nested = false;
+        while (parent && parent !== source) {
+          const pn = parent.name.toLowerCase();
+          if (pn.includes('wheel') || pn.includes('tire') || pn.includes('tyre')) {
+            nested = true;
+            break;
+          }
+          parent = parent.parent;
+        }
+        if (nested) return;
+        const box = new THREE.Box3().setFromObject(object);
+        wheelNodes.push({ name: object.name, object, box });
+      }
+    });
+
+    const wheels: WheelMeta[] = [];
+    const centerX = center.x;
+    const centerZ = center.z;
+    for (const entry of wheelNodes) {
+      const wc = entry.box.getCenter(new THREE.Vector3());
+      const dx = wc.x - centerX;
+      const dz = wc.z - centerZ;
+      const key: WheelKey = dz > 0 ? (dx >= 0 ? 'fl' : 'fr') : dx >= 0 ? 'rl' : 'rr';
+      if (wheels.some((w) => w.key === key)) continue;
+      const boxSize = entry.box.getSize(new THREE.Vector3());
+      const nodeOffset = entry.object.position.clone().sub(wc);
+      wheels.push({
+        key,
+        nodeName: entry.name,
+        pivot: wc,
+        nodeOffset,
+        radius: Math.max(0.2, (boxSize.y / 2) * scale),
+      });
+    }
+
+    // Karosserie- und Scheiben-Knoten anhand von Name/Material erkennen.
+    const bodyNodeNames: string[] = [];
+    const windowNodeNames: string[] = [];
+    const hideNodeNames: string[] = [];
+    source.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      const name = object.name;
+      const lower = name.toLowerCase();
+      const mat = materialName(object).toLowerCase();
+      if (isHiddenNode(lower) || isHiddenNode(mat)) {
+        hideNodeNames.push(name);
+        return;
+      }
+      if (lower.includes('window') || lower.includes('glass') || mat.includes('window') || mat.includes('glass')) {
+        windowNodeNames.push(name);
+      } else if (lower.includes('_body') || lower === 'body' || mat.includes('body')) {
+        bodyNodeNames.push(name);
+      }
+    });
+
+    return {
+      key: url,
+      scale,
+      offset,
+      source,
+      wheels,
+      bodyNodeNames,
+      windowNodeNames,
+      hideNodeNames,
+      width: size.x * scale,
+      height: size.y * scale,
+      length: size.z * scale,
+    };
+  }
+}

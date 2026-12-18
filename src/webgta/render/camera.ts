@@ -1,0 +1,220 @@
+import * as THREE from 'three';
+import { clamp } from '../vehicle/vehicleData';
+
+interface Spring1D {
+  v: number;
+}
+
+/** Kritisch gedämpfte Feder (Game Programming Gems 4) – kein Überschwingen. */
+export function smoothDamp(current: number, target: number, velocity: Spring1D, smoothTime: number, dt: number): number {
+  const st = Math.max(0.0001, smoothTime);
+  const omega = 2 / st;
+  const x = omega * dt;
+  const exp = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+  const change = current - target;
+  const temp = (velocity.v + omega * change) * dt;
+  velocity.v = (velocity.v - omega * temp) * exp;
+  return target + (change + temp) * exp;
+}
+
+export interface CameraUpdateOptions {
+  /** Blickrichtung des Fahrzeugs/Spielers (Rotation um Y). */
+  heading: number;
+  /** Aktuelles Tempo in m/s. */
+  speed: number;
+  /** Höchstgeschwindigkeit für die Vorausschau. */
+  maxSpeed: number;
+  /** Im Fahrzeug: Vorausschau, Auto-Ausrichtung, FOV. */
+  driving: boolean;
+  /** Sprint (zu Fuß) oder Nitro (im Auto). */
+  sprint: boolean;
+  nitro: boolean;
+}
+
+const BASE_FOV = 62;
+const MIN_DISTANCE = 3.2;
+const MAX_DISTANCE = 11;
+const WALL_MARGIN = 0.35;
+
+function angleDifference(target: number, current: number): number {
+  let diff = (target - current) % (Math.PI * 2);
+  if (diff > Math.PI) diff -= Math.PI * 2;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return diff;
+}
+
+/**
+ * Third-Person-Orbit-Kamera:
+ * - Maus-Deltas (Pointer-Lock oder rechte Maustaste) drehen die Kamera.
+ * - Kritisch gedämpfte Federn für Zielpunkt, Abstand und FOV.
+ * - Raycast-Kollisionsschutz: sofort reinziehen, langsam herausfahren.
+ * - Dynamischer FOV-Boost bei Sprint/Nitro, Blick etwas voraus beim Fahren.
+ */
+export class ThirdPersonCamera {
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly collisionTargets: THREE.Object3D[] = [];
+
+  private azimuth = Math.PI;
+  private polar = 1.16;
+  private targetAzimuth = Math.PI;
+  private targetPolar = 1.16;
+  private userDistance = 6.4;
+  private targetDistance = 6.4;
+  private currentDistance = 6.4;
+
+  private readonly pivot = new THREE.Vector3();
+  private readonly dampedPivot = new THREE.Vector3();
+  private readonly desiredPos = new THREE.Vector3();
+  private readonly lookTarget = new THREE.Vector3();
+  private readonly tempForward = new THREE.Vector3();
+  private readonly tempDir = new THREE.Vector3();
+
+  private readonly pivotVel = { x: { v: 0 }, y: { v: 0 }, z: { v: 0 } };
+  private readonly distVel: Spring1D = { v: 0 };
+  private readonly fovVel: Spring1D = { v: 0 };
+  private fov = BASE_FOV;
+  private sinceUserLook = 10;
+  private sinceUserZoom = 10;
+  private hasPivot = false;
+
+  constructor(camera: THREE.PerspectiveCamera) {
+    this.camera = camera;
+    this.camera.fov = BASE_FOV;
+    this.camera.updateProjectionMatrix();
+  }
+
+  getCamera(): THREE.PerspectiveCamera {
+    return this.camera;
+  }
+
+  /** Aktueller geglätteter Fokuspunkt (für Schattenkamera). */
+  getFocus(): THREE.Vector3 {
+    return this.dampedPivot;
+  }
+
+  /** Wand-/Gebäude-Meshes für den Kollisionsschutz. */
+  setCollisionTargets(objects: THREE.Object3D[]): void {
+    this.collisionTargets.length = 0;
+    for (const object of objects) this.collisionTargets.push(object);
+  }
+
+  addLookDelta(dx: number, dy: number, sensitivity = 0.0024): void {
+    if (dx === 0 && dy === 0) return;
+    this.targetAzimuth -= dx * sensitivity;
+    this.targetPolar = clamp(this.targetPolar - dy * sensitivity * 0.85, 0.2, 1.36);
+    this.sinceUserLook = 0;
+  }
+
+  addZoom(delta: number): void {
+    if (delta === 0) return;
+    this.userDistance = clamp(this.userDistance + delta * 0.7, MIN_DISTANCE, MAX_DISTANCE);
+    this.sinceUserZoom = 0;
+  }
+
+  /** Setzt die Ausrichtung direkt hinter das Fahrzeug (z. B. beim Einsteigen). */
+  snapBehind(heading: number): void {
+    this.targetAzimuth = heading + Math.PI;
+    this.azimuth = this.targetAzimuth;
+    this.sinceUserLook = 10;
+  }
+
+  update(dt: number, focus: THREE.Vector3, options: CameraUpdateOptions): void {
+    const safeDt = clamp(dt, 0.0001, 0.08);
+    this.sinceUserLook += safeDt;
+    this.sinceUserZoom += safeDt;
+    const speedFrac = options.driving ? clamp(options.speed / Math.max(1, options.maxSpeed), 0, 1.2) : clamp(options.speed / 8, 0, 1);
+
+    // Blick etwas voraus beim Fahren.
+    const sinH = Math.sin(options.heading);
+    const cosH = Math.cos(options.heading);
+    const lookAhead = options.driving ? clamp(options.speed * 0.16, 0, 6.5) : clamp(options.speed * 0.12, 0, 1.2);
+    this.pivot.set(focus.x + sinH * lookAhead, focus.y + (options.driving ? 1.25 : 1.55), focus.z + cosH * lookAhead);
+
+    if (!this.hasPivot) {
+      this.hasPivot = true;
+      this.dampedPivot.copy(this.pivot);
+      this.azimuth = this.targetAzimuth;
+      this.polar = this.targetPolar;
+    }
+
+    // Zielpunkt kritisch gedämpft nachführen.
+    this.dampedPivot.x = smoothDamp(this.dampedPivot.x, this.pivot.x, this.pivotVel.x, 0.09, safeDt);
+    this.dampedPivot.y = smoothDamp(this.dampedPivot.y, this.pivot.y, this.pivotVel.y, 0.12, safeDt);
+    this.dampedPivot.z = smoothDamp(this.dampedPivot.z, this.pivot.z, this.pivotVel.z, 0.09, safeDt);
+
+    // Orbit-Winkel weich nachführen.
+    const orbitSmooth = 1 - Math.exp(-safeDt * 16);
+    this.azimuth += angleDifference(this.targetAzimuth, this.azimuth) * orbitSmooth;
+    this.polar += (this.targetPolar - this.polar) * orbitSmooth;
+
+    // Beim Fahren richtet sich die Kamera nach kurzer Zeit wieder hinter dem Auto aus.
+    if (options.driving && this.sinceUserLook > 1.4 && options.speed > 2) {
+      const behind = options.heading + Math.PI;
+      const rate = 1 - Math.exp(-safeDt * clamp(options.speed / 9, 0.2, 1.6));
+      const drift = angleDifference(behind, this.targetAzimuth);
+      this.targetAzimuth += drift * rate * 0.85;
+    }
+
+    // Abstand: etwas weiter bei Tempo, Zoom per Rad wird langsam zurückgesetzt.
+    if (this.sinceUserZoom > 3) {
+      this.userDistance = smoothDamp(this.userDistance, options.driving ? 6.4 : 5.6, this.distVel, 1.6, safeDt);
+    }
+    this.targetDistance = this.userDistance + speedFrac * (options.driving ? 0.9 : 0);
+
+    const sinPolar = Math.sin(this.polar);
+    const dirX = sinPolar * Math.sin(this.azimuth);
+    const dirY = Math.cos(this.polar);
+    const dirZ = sinPolar * Math.cos(this.azimuth);
+    this.tempDir.set(dirX, dirY, dirZ).normalize();
+
+    // Raycast-Kollisionsschutz gegen Wände.
+    let allowedDistance = this.targetDistance;
+    if (this.collisionTargets.length > 0) {
+      this.raycaster.set(this.dampedPivot, this.tempDir);
+      this.raycaster.near = 0.05;
+      this.raycaster.far = this.targetDistance + WALL_MARGIN;
+      const hits = this.raycaster.intersectObjects(this.collisionTargets, true);
+      if (hits.length > 0) {
+        const hit = hits[0]!;
+        allowedDistance = clamp(hit.distance - WALL_MARGIN, 0.8, this.targetDistance);
+      }
+    }
+    if (allowedDistance < this.currentDistance) {
+      // Sofort reinziehen, damit die Kamera nicht in der Wand steckt.
+      this.currentDistance = allowedDistance;
+    } else {
+      // Langsam herausfahren.
+      this.currentDistance = smoothDamp(this.currentDistance, allowedDistance, this.distVel, 0.75, safeDt);
+    }
+    if (this.currentDistance > this.targetDistance) this.currentDistance = this.targetDistance;
+
+    this.desiredPos.copy(this.dampedPivot).addScaledVector(this.tempDir, this.currentDistance);
+    if (this.desiredPos.y < 0.45) this.desiredPos.y = 0.45;
+    this.camera.position.copy(this.desiredPos);
+
+    // Blickziel leicht vor dem Zielpunkt (Fahrzeug bleibt unten im Bild).
+    this.tempForward.set(sinH, 0, cosH);
+    this.lookTarget.copy(this.dampedPivot).addScaledVector(this.tempForward, options.driving ? 1.6 : 0.4);
+    this.camera.lookAt(this.lookTarget);
+
+    // Dynamischer FOV-Boost.
+    let fovTarget = BASE_FOV;
+    if (options.driving) {
+      fovTarget += speedFrac * 6.5;
+      if (options.nitro) fovTarget += 8;
+    } else if (options.sprint) {
+      fovTarget += 4;
+    }
+    this.fov = smoothDamp(this.fov, fovTarget, this.fovVel, 0.28, safeDt);
+    if (Math.abs(this.camera.fov - this.fov) > 0.01) {
+      this.camera.fov = this.fov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  dispose(): void {
+    this.collisionTargets.length = 0;
+    this.hasPivot = false;
+  }
+}

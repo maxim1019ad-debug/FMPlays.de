@@ -6,6 +6,7 @@ import { GameLoop } from './core/GameLoop';
 import { InputManager } from './core/InputManager';
 import { ShowcaseControls } from './demo/ShowcaseControls';
 import { ShowcaseScene } from './demo/ShowcaseScene';
+import { VehicleShowcase } from './vehicle/VehicleShowcase';
 import {
   advanceTime,
   evaluateDayCycle,
@@ -119,6 +120,7 @@ function boot(): void {
   loadingText.textContent = 'Szene, Licht und Schatten werden aufgebaut …';
   const showcase = new ShowcaseScene(renderer);
   const controls = new ShowcaseControls(renderer.camera, canvas);
+  const vehicles = new VehicleShowcase({ renderer, input, audioEngine: audio, bus, controls });
 
   let hours = 17.5;
   let autoCycle = true;
@@ -263,6 +265,7 @@ function boot(): void {
         autoCycle = !autoCycle;
         syncTimeUi();
       }
+      vehicles.fixedUpdate(dt);
     },
     update(dt) {
       elapsedSeconds += dt;
@@ -272,6 +275,7 @@ function boot(): void {
       }
       showcase.update(dayState);
       controls.update(dt);
+      vehicles.update(dt);
 
       hudAccumulator += dt;
       if (hudAccumulator >= 0.2) {
@@ -322,6 +326,7 @@ function boot(): void {
       textures: renderer.textures.textureCount,
       drawCalls: renderer.renderer.info.render.calls,
       triangles: renderer.renderer.info.render.triangles,
+      vehicle: vehicles.getDebugState(),
     }),
     setTime: (value: number) => {
       autoCycle = false;
@@ -340,6 +345,7 @@ function boot(): void {
     },
     vfx: renderer.vfx,
     rain: renderer.rain,
+    damageVehicle: (amount: number) => vehicles.damageActive(amount),
     getDayPhase,
   };
 
@@ -349,6 +355,7 @@ function boot(): void {
     window.removeEventListener('orientationchange', resize);
     document.removeEventListener('visibilitychange', onVisibility);
     controls.dispose();
+    vehicles.dispose();
     showcase.dispose();
     renderer.dispose();
     input.dispose();
