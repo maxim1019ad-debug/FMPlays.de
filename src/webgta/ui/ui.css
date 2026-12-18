@@ -270,6 +270,126 @@
   background: linear-gradient(90deg, #38bdf8, #7dd3fc);
 }
 
+.wg-bar--oxygen span {
+  width: 100%;
+  background: linear-gradient(90deg, #60a5fa, #a5f3fc);
+}
+
+.wg-bar--oxygen.is-low span {
+  background: linear-gradient(90deg, #f97316, #fbbf24);
+}
+
+.wg-medkits {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding-top: 4px;
+  border-top: 1px solid rgba(148, 163, 184, 0.18);
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #9fb0c8;
+}
+
+.wg-medkits__cross {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  border-radius: 4px;
+  background: #e11d48;
+  color: #fff;
+  font-weight: 800;
+  font-size: 12px;
+  line-height: 1;
+}
+
+.wg-medkits__count {
+  font-family: var(--wg-mono, ui-monospace, monospace);
+  font-size: 12px;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.wg-medkits__key {
+  margin-left: auto;
+  font-family: var(--wg-mono, ui-monospace, monospace);
+  color: #7dffb2;
+}
+
+.wg-medkits.is-empty {
+  opacity: 0.55;
+}
+
+.wg-medkits.is-empty .wg-medkits__cross {
+  background: #64748b;
+}
+
+/* Wasted / Busted (GTA-Stil) */
+.wg-outcome {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(1.08);
+  transition: opacity 0.25s ease, transform 0.35s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  background: radial-gradient(circle at 50% 50%, rgba(5, 7, 15, 0.35), rgba(5, 7, 15, 0.72));
+  z-index: 20;
+}
+
+.wg-outcome.is-visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.wg-outcome__title {
+  font-family: Impact, "Arial Black", "Segoe UI", system-ui, sans-serif;
+  font-style: italic;
+  font-weight: 900;
+  font-size: clamp(56px, 16vw, 148px);
+  letter-spacing: 0.04em;
+  line-height: 0.95;
+  text-transform: uppercase;
+  text-shadow: 0 4px 0 rgba(0, 0, 0, 0.65), 0 0 34px rgba(0, 0, 0, 0.75);
+}
+
+.wg-outcome.is-wasted .wg-outcome__title {
+  color: #e11d48;
+  -webkit-text-stroke: 2px rgba(34, 4, 10, 0.85);
+}
+
+.wg-outcome.is-busted .wg-outcome__title {
+  color: #3b82f6;
+  -webkit-text-stroke: 2px rgba(6, 14, 40, 0.85);
+}
+
+.wg-outcome__sub {
+  padding: 5px 14px;
+  border-radius: 999px;
+  background: rgba(7, 11, 22, 0.82);
+  border: 1px solid rgba(234, 242, 255, 0.25);
+  color: #eaf2ff;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+}
+
+@media (max-height: 460px) {
+  .wg-outcome__title {
+    font-size: clamp(44px, 12vh, 92px);
+  }
+  .wg-outcome__sub {
+    font-size: 11px;
+  }
+}
+
 .wg-bar-value {
   font-family: var(--wg-mono, ui-monospace, monospace);
   font-size: 10px;
@@ -745,12 +865,36 @@
   border-color: rgba(56, 217, 255, 0.55);
 }
 
+.wg-ctl-btn--heal {
+  grid-column: 2;
+  grid-row: 5;
+  border-color: rgba(52, 211, 153, 0.65);
+  background: rgba(52, 211, 153, 0.16);
+}
+
+.wg-ctl-btn--parachute {
+  grid-column: 3;
+  grid-row: 5;
+  border-color: rgba(255, 210, 63, 0.65);
+  background: rgba(255, 210, 63, 0.14);
+}
+
+.wg-ctl-btn--heal.is-active {
+  background: rgba(52, 211, 153, 0.45);
+  border-color: #34d399;
+}
+
+.wg-ctl-btn--parachute.is-active {
+  background: rgba(255, 210, 63, 0.45);
+  border-color: #ffd23f;
+}
+
 .wg-ctl-btn--fire {
-  grid-column: 2 / span 2;
+  grid-column: 2;
   grid-row: 4;
   background: rgba(255, 63, 164, 0.24);
   border-color: rgba(255, 63, 164, 0.6);
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .wg-ctl-btn--fire.is-active {
@@ -768,13 +912,13 @@
 }
 
 .wg-ctl-btn--dive {
-  grid-column: 1;
-  grid-row: 5;
+  grid-column: 3;
+  grid-row: 4;
   border-color: rgba(56, 189, 248, 0.55);
 }
 
 .wg-ctl-btn--cover {
-  grid-column: 2 / span 2;
+  grid-column: 1;
   grid-row: 5;
   border-color: rgba(255, 179, 71, 0.62);
   font-size: 10px;
@@ -1385,6 +1529,35 @@
 }
 
 @media (max-height: 460px) {
+  /* Kompakte Statusleiste (Sauerstoff + Medkits), damit sie nicht in die Touch-Knoepfe ragt. */
+  .wg-hud__topright {
+    gap: 2px;
+    padding: 5px 8px 6px;
+    /* Leicht verkleinert, damit die Statusleiste nicht in die oberste Touch-Reihe ragt. */
+    transform: scale(0.86);
+    transform-origin: top right;
+  }
+
+  .wg-cash {
+    font-size: 15px;
+  }
+
+  .wg-bar-label {
+    display: none;
+  }
+
+  .wg-weapon {
+    padding-top: 2px;
+  }
+
+  .wg-medkits {
+    padding-top: 2px;
+  }
+
+  .wg-wanted__stars {
+    font-size: 13px;
+  }
+
   .wg-menu-panel {
     padding: 14px 16px;
     width: min(560px, 94vw);
@@ -1433,10 +1606,27 @@
   }
 
   .wg-ctl__buttons {
-    grid-template-columns: repeat(3, 56px);
-    grid-template-rows: repeat(5, 44px);
-    gap: 5px;
+    grid-template-columns: repeat(4, 56px);
+    grid-template-rows: repeat(4, 44px);
+    gap: 4px;
   }
+
+  /* Querformat: 4 Spalten x 4 Reihen, alle 15 Knoepfe >= 44 px. */
+  .wg-ctl-btn--reload { grid-column: 1; grid-row: 1; }
+  .wg-ctl-btn--aim { grid-column: 2; grid-row: 1; }
+  .wg-ctl-btn--nitro { grid-column: 3; grid-row: 1; }
+  .wg-ctl-btn--view { grid-column: 4; grid-row: 1; }
+  .wg-ctl-btn--action { grid-column: 1; grid-row: 2; }
+  .wg-ctl-btn--jump { grid-column: 2; grid-row: 2; }
+  .wg-ctl-btn--handbrake { grid-column: 3; grid-row: 2; }
+  .wg-ctl-btn--dive { grid-column: 4; grid-row: 2; }
+  .wg-ctl-btn--weapon { grid-column: 1; grid-row: 3; }
+  .wg-ctl-btn--brake { grid-column: 2; grid-row: 3; }
+  .wg-ctl-btn--gas { grid-column: 3; grid-row: 3; }
+  .wg-ctl-btn--cover { grid-column: 4; grid-row: 3; }
+  .wg-ctl-btn--fire { grid-column: 1; grid-row: 4; }
+  .wg-ctl-btn--heal { grid-column: 2; grid-row: 4; }
+  .wg-ctl-btn--parachute { grid-column: 3; grid-row: 4; }
 
   .wg-hud--touch .wg-cover-indicator {
     bottom: calc(max(8px, env(safe-area-inset-bottom)) + 250px);
@@ -1671,7 +1861,7 @@
 /* Hochformat (Handy 390x844): Kopfzeile frei halten, Mission/Tutorial/Job darunter. */
 @media (max-width: 720px) {
   .wg-hud__topcenter {
-    top: calc(max(10px, env(safe-area-inset-top)) + 108px);
+    top: calc(max(10px, env(safe-area-inset-top)) + 148px);
     width: calc(100vw - 20px);
   }
 
@@ -1684,7 +1874,7 @@
   }
 
   .wg-extra-job {
-    top: calc(max(10px, env(safe-area-inset-top)) + 112px);
+    top: calc(max(10px, env(safe-area-inset-top)) + 152px);
     width: calc(100vw - 20px);
     max-width: calc(100vw - 20px);
     box-sizing: border-box;

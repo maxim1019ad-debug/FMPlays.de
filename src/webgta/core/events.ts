@@ -69,7 +69,14 @@ export interface WebGtaEvents {
 
   // Spieler
   onPlayerRespawn: { position: Vec3Like; reason: 'hospital' | 'police' | 'mission' };
-  onPlayerStatsChange: { health: number; armor: number; stamina: number; cash: number };
+  onPlayerStatsChange: {
+    health: number;
+    armor: number;
+    stamina: number;
+    cash: number;
+    oxygen?: number;
+    medkits?: number;
+  };
 
   // Zeit & Grafik
   onTimeChange: { hours: number; phase: DayPhase; nightFactor: number; day: number };

@@ -1651,7 +1651,8 @@ export class PoliceSystem {
     const position = { x: this.poseX, y: this.poseY, z: this.poseZ };
     this.wantedSystem.reset('Tot');
     this.deactivateAllUnits();
-    this.bus.emit('onWantedOutcome', { outcome: 'wasted', position, fine: 0 });
+    // "Wasted" (inkl. Geldverlust) meldet der PlayerController selbst.
+    void position;
   }
 
   private deactivateAllUnits(): void {

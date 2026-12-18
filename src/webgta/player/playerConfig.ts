@@ -27,7 +27,40 @@ export const PLAYER_TUNING = {
   startHealth: 100,
   startArmor: 0,
   startCash: 500,
-  respawnDelay: 1.6,
+  respawnDelay: 3.2,
+  /** Langsame Regeneration nur bis zu diesem Anteil der maximalen Gesundheit. */
+  regenCap: 50,
+  regenRate: 2.5,
+  regenDelay: 5.5,
+  /** Sturzschaden ab dieser Fallhoehe (Meter). */
+  fallSafeHeight: 4.2,
+  fallDamagePerMeter: 9,
+  maxFallDamage: 120,
+  /** Sauerstoff im Wasser. */
+  maxOxygen: 100,
+  oxygenDrain: 7,
+  oxygenRegen: 24,
+  drownDamagePerSec: 12,
+  /** Wasseroberflaeche der Welt (siehe world/cityPlan.ts WATER_LEVEL). */
+  waterLevel: -0.35,
+  /** Medkits: Heilmenge, Inventar-Grenze. */
+  medkitHeal: 60,
+  maxMedkits: 9,
+  /** Ragdoll: ab diesem Treffer-Schaden kurz taumeln. */
+  ragdollHitThreshold: 25,
+  /** Fallschirm. */
+  parachuteMinHeight: 6,
+  parachuteDescentSpeed: 4.0,
+  parachuteSpeed: 5.6,
+  parachuteDeployMaxVy: 2,
+  /** Wasted: Anteil des Bargelds, der beim Tod verloren geht. */
+  wastedCashLoss: 0.1,
+  /** Ueberfahrenwerden: Schaden pro m/s Fahrgeschwindigkeit + Grundschaden. */
+  vehicleHitBase: 12,
+  vehicleHitPerSpeed: 1.8,
+  vehicleHitMax: 65,
+  vehicleHitMinSpeed: 3.2,
+  vehicleHitCooldown: 1.1,
   /** Weltgrenze: die Stadt ist 1600 x 1600 m (Rand bei +-800), Ringautobahn bei +-560. */
   worldLimit: 800,
 };

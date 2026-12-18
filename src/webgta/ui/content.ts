@@ -23,13 +23,14 @@ export const TUTORIAL_DESKTOP =
   'Mission/Interaktion: E · Deckung: G · Tauchen: C/Strg halten · Waffe ziehen: Q oder 1–4 · ' +
   'Schießen: Linksklick · Zielen: Rechtsklick · ' +
   'Nachladen: R (zu Fuß) · Hupe: H (im Auto) · Radio-Sender: R (im Auto) · Radio stumm: M (im Auto) · ' +
-  'Ansicht innen/außen: V (im Auto) · Hilfe: H (zu Fuß) · Foto: F10 · Pause: ESC';
+  'Ansicht innen/außen: V (im Auto) · Medkit: M · Fallschirm: K · Hilfe: H (zu Fuß) · Foto: F10 · Pause: ESC';
 
 export const TUTORIAL_TOUCH =
   'Laufen/Lenken: Joystick links (analog) · Kamera: über die Szene wischen · ' +
   'Gas, Bremse, Nitro/Sprint, Handbremse, Sprung, Schießen, Nachladen, Zielen: Buttons rechts · ' +
   'Ein-/Aussteigen & Interagieren/Mission: EIN/AUS · Waffe wechseln: WAFFE · ' +
   'Deckung: Button DECKUNG · Tauchen/Ducken: Button TAUCHEN · ' +
+  'Medkit: Button MEDKIT · Fallschirm: Button SCHIRM · ' +
   'Im Auto: Buttons HUPE und RADIO rechts · Ansicht innen/außen: Button ANSICHT · ' +
   'Hilfe: ? oben links · Foto: Kamera-Knopf · Pause: Button oben links';
 
@@ -54,6 +55,8 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Waffe ziehen / wechseln', 'Q oder 1–4'],
       ['Schießen / Zielen', 'Linke / Rechte Maustaste'],
       ['Nachladen', 'R'],
+      ['Medkit benutzen', 'M'],
+      ['Fallschirm öffnen', 'K (in der Luft ab 6 m)'],
       ['Hilfe / Tutorial', 'H (zu Fuß)'],
     ],
   },
@@ -85,7 +88,7 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
     rows: [
       ['Joystick links', 'Laufen (360°) / im Auto lenken'],
       ['Szene wischen', 'Kamera drehen'],
-      ['Buttons rechts', 'Gas, Bremse, Handbremse, Nitro/Sprint, Sprung, EIN/AUS, Waffe, Feuer, Nachladen, Zielen, DECKUNG, TAUCHEN'],
+      ['Buttons rechts', 'Gas, Bremse, Handbremse, Nitro/Sprint, Sprung, EIN/AUS, Waffe, Feuer, Nachladen, Zielen, DECKUNG, TAUCHEN, MEDKIT, SCHIRM'],
       ['HUPE / RADIO (im Auto)', 'Buttons rechts oben'],
       ['Ansicht innen / außen (im Auto)', 'Button ANSICHT rechts unten'],
       ['Hilfe / Pause', '? bzw. Button oben links'],
@@ -174,4 +177,6 @@ export const TOUCH_BUTTON_LABELS = {
   view: 'Ansicht',
   dive: 'Tauchen',
   cover: 'Deckung',
+  heal: 'Medkit',
+  parachute: 'Schirm',
 } as const;

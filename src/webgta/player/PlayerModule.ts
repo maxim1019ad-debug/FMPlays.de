@@ -12,12 +12,22 @@ import { CombatSystem, type CombatInput } from './CombatSystem';
 import type { WorldBox } from './collision';
 import { coverContactAt, type CoverFireMode } from './cover';
 import { WATER_TUNING } from './water';
-import { PlayerController, type PlayerInputState } from './PlayerController';
+import { MedPacks } from './MedPacks';
+import { ParachuteVisual } from './ParachuteVisual';
+import { PlayerController, type PlayerInputState, type RespawnSpot } from './PlayerController';
+import { RagdollMotion } from './Survival';
 import { PlayerHud } from './PlayerHud';
 import { PlayerRig } from './PlayerRig';
 import { PLAYER_START, PLAYER_TUNING, isGun } from './playerConfig';
 import { TargetRegistry } from './targets';
 import { ThirdPersonCamera } from './ThirdPersonCamera';
+
+export interface VehicleHazard {
+  x: number;
+  z: number;
+  radius: number;
+  speed: number;
+}
 
 export interface PlayerModuleOptions {
   scene: THREE.Scene;
@@ -33,6 +43,12 @@ export interface PlayerModuleOptions {
   groundHeight?: (x: number, z: number, feetY: number) => number;
   /** Optionale zusaetzliche Deckungsflaechen (z. B. Autos) zusaetzlich zu den Welt-Boxen. */
   coverBoxes?: () => readonly WorldBox[];
+  /** Optionale Respawn-Punkte (Krankenhaus/Revier). */
+  respawnSpot?: (reason: 'hospital' | 'police' | 'mission') => RespawnSpot | null;
+  /** Optionale Fahrzeuge in der Nähe (fuer Schaden beim Ueberfahrenwerden). */
+  vehicleHazards?: () => readonly VehicleHazard[];
+  /** Optionale (freie) Medkit-Standorte in der Stadt. */
+  medkitPositions?: ReadonlyArray<{ x: number; z: number }>;
   parentElement?: HTMLElement;
   spawn?: { x: number; y: number; z: number; yaw: number };
   onInteract?: () => void;
@@ -62,6 +78,18 @@ const PICKUP_POSITIONS = [
   { x: 40, y: 0.03, z: 14 },
 ];
 
+/** Medkit-Standorte in der Stadt (Klinik, Tankstellen-Ecken, Hinterhoefe). */
+const MEDKIT_POSITIONS = [
+  { x: -280, z: -280 },
+  { x: -288, z: -266 },
+  { x: -24, z: 24 },
+  { x: 0, z: -80 },
+  { x: 80, z: 80 },
+  { x: -240, z: 240 },
+  { x: 240, z: -240 },
+  { x: 200, z: 200 },
+];
+
 /**
  * Fassade des Spieler-Moduls zu Fuss: Controller, Rig, Third-Person-Kamera, Kampfsystem,
  * Munitions-Pickups, HUD und Touch-Steuerung. Andere Module (Fahrzeuge, NPCs, Polizei)
@@ -75,6 +103,9 @@ export class PlayerModule {
   readonly combat: CombatSystem;
   readonly targets: TargetRegistry;
   readonly pickups: AmmoPickups;
+  readonly medPacks: MedPacks;
+  readonly parachuteVisual: ParachuteVisual;
+  readonly ragdoll = new RagdollMotion();
   readonly hud: PlayerHud;
 
   /** Wird jeden Frame mit Deckungs-/Wasserstatus aufgerufen (HUD, Unterwasser-Sound). */
@@ -92,6 +123,8 @@ export class PlayerModule {
   private disposed = false;
   private touchActive = false;
   private aimAssistEnabled = true;
+  private hazardCooldown = 0;
+  private wasDead = false;
   private readonly onPointerDownTouch = (event: PointerEvent): void => {
     if (event.pointerType === 'touch') this.touchActive = true;
   };
@@ -121,6 +154,7 @@ export class PlayerModule {
       spawn,
       groundHeight: options.groundHeight,
       coverBoxes: options.coverBoxes,
+      respawnSpot: options.respawnSpot,
     });
     this.rig = new PlayerRig();
     this.scene.add(this.rig.root);
@@ -153,6 +187,15 @@ export class PlayerModule {
     this.pickups = new AmmoPickups(PICKUP_POSITIONS);
     this.scene.add(this.pickups.group);
 
+    this.medPacks = new MedPacks(options.medkitPositions ?? MEDKIT_POSITIONS, (x, z) => {
+      if (options.groundHeight) return options.groundHeight(x, z, 5);
+      return 0;
+    });
+    this.scene.add(this.medPacks.group);
+
+    this.parachuteVisual = new ParachuteVisual();
+    this.scene.add(this.parachuteVisual.group);
+
     const parent = options.parentElement ?? document.body;
     this.hud = new PlayerHud(parent);
 
@@ -161,6 +204,10 @@ export class PlayerModule {
           if (event.targetKind === 'player') {
             this.rig.flinch(Math.min(1.4, event.amount / 25));
             this.options.audio?.playHurt();
+            // Starker Treffer: kurz ragdoll-artig taumeln.
+            if (event.amount >= PLAYER_TUNING.ragdollHitThreshold && !this.controller.dead) {
+              this.ragdoll.trigger(Math.min(1.1, event.amount / 45));
+            }
           }
         })
       : () => undefined;
@@ -200,6 +247,7 @@ export class PlayerModule {
     this.combat.projectiles.mesh.visible = enabled;
     if (!enabled) {
       this.controller.exitCover();
+      this.parachuteVisual.update(0, false, 0, 0, 0, 0);
       this.emitStatus(false, 100, -1);
     }
   }
@@ -227,6 +275,11 @@ export class PlayerModule {
   /** Externe Schadensquelle (Polizei, Fahrzeuge, Explosionen). */
   applyPlayerDamage(amount: number, sourceId: string, position?: { x: number; y: number; z: number }): void {
     this.controller.applyDamage(amount, sourceId, position);
+  }
+
+  private groundBelow(x: number, z: number): number {
+    if (this.options.groundHeight) return this.options.groundHeight(x, z, this.controller.position.y);
+    return 0;
   }
 
   update(dt: number): void {
@@ -282,11 +335,34 @@ export class PlayerModule {
     else if (input.wasPressed('weapon3')) weaponSlot = 3;
     else if (input.wasPressed('weapon4')) weaponSlot = 4;
     const wheel = this.onFoot ? input.consumeWheel() : 0;
+    const healPressed = input.wasPressed('heal');
+    const parachutePressed = input.wasPressed('parachute');
 
     if (this.onFoot) {
       if (!this.controller.dead) {
         if (input.wasPressed('interact')) this.options.onInteract?.();
         if (input.wasPressed('enterVehicle')) this.options.onEnterVehicle?.();
+        if (healPressed) {
+          if (this.controller.useMedkit()) {
+            this.options.audio?.playPickup();
+            this.hud.showToast(`Medkit benutzt · Leben ${Math.round(this.controller.health)}`);
+          } else if (this.controller.medkits <= 0) {
+            this.hud.showToast('Kein Medkit im Inventar');
+          } else if (this.controller.health >= PLAYER_TUNING.maxHealth) {
+            this.hud.showToast('Leben ist schon voll');
+          }
+        }
+        if (parachutePressed) {
+          if (this.controller.tryDeployParachute(this.groundBelow(this.controller.position.x, this.controller.position.z))) {
+            // Absprung mit Fallschirm: kurzer ragdoll-artiger Taumel, dann oeffnet der Schirm.
+            this.ragdoll.trigger(0.55);
+            this.options.audio?.playPickup();
+            this.hud.showToast('Fallschirm offen – lenken mit WASD / Joystick');
+          } else if (!this.controller.parachuteDeployed) {
+            if (this.controller.grounded) this.hud.showToast('Fallschirm nur in der Luft (ab 6 m Höhe)');
+            else this.hud.showToast('Zu niedrig für den Fallschirm');
+          }
+        }
       }
     } else {
       moveX = 0;
@@ -294,6 +370,19 @@ export class PlayerModule {
       sprint = false;
       jumpPressed = false;
       crouchHeld = false;
+      aimHeld = false;
+      fireHeld = false;
+      firePressed = false;
+      reloadPressed = false;
+      nextWeaponPressed = false;
+      weaponSlot = 0;
+    }
+    // Waehrend eines Ragdoll-Taumels keine eigene Bewegung (am Fallschirm darf gelenkt werden).
+    if (this.ragdoll.tumbling && !this.controller.parachuteDeployed) {
+      moveX = 0;
+      moveZ = 0;
+      sprint = false;
+      jumpPressed = false;
       aimHeld = false;
       fireHeld = false;
       firePressed = false;
@@ -343,10 +432,58 @@ export class PlayerModule {
     const blindFire = coverFireMode === 'blind' && (fireHeld || firePressed);
     const swimming = this.controller.inWater;
 
-    // Rig-Transform + prozedurale Animation.
+    // Tod: Ragdoll-Taumel ausloesen; nach dem Respawn alles zuruecksetzen.
+    if (this.controller.dead && !this.wasDead) {
+      this.wasDead = true;
+      this.ragdoll.trigger(1.25);
+    } else if (!this.controller.dead) {
+      if (this.wasDead) {
+        this.wasDead = false;
+        this.ragdoll.cancel();
+      }
+      // Sanfte Landung mit Fallschirm: kurzer Auslauf-Ragdoll mit Aufstehen.
+      if (this.controller.parachuteLanded) {
+        this.ragdoll.trigger(0.5);
+        this.options.audio?.playPickup();
+        this.hud.showToast('Sanft gelandet');
+      }
+    }
+
+    // Autos in der Naehe: Ueberfahrenwerden verursacht Schaden + Ragdoll.
+    this.hazardCooldown = Math.max(0, this.hazardCooldown - step);
+    if (this.onFoot && !this.controller.dead && this.hazardCooldown <= 0 && this.options.vehicleHazards) {
+      const hazards = this.options.vehicleHazards();
+      const pos = this.controller.position;
+      for (let i = 0; i < hazards.length; i += 1) {
+        const h = hazards[i]!;
+        if (h.speed <= PLAYER_TUNING.vehicleHitMinSpeed) continue;
+        const dx = pos.x - h.x;
+        const dz = pos.z - h.z;
+        const reach = h.radius + 0.55;
+        if (dx * dx + dz * dz > reach * reach) continue;
+        const dmg = Math.min(
+          PLAYER_TUNING.vehicleHitMax,
+          PLAYER_TUNING.vehicleHitBase + h.speed * PLAYER_TUNING.vehicleHitPerSpeed,
+        );
+        this.controller.applyDamage(dmg, 'vehicle', { x: h.x, y: pos.y + 1.0, z: h.z });
+        this.controller.knockback(dx, dz, 4.5 + h.speed * 0.35);
+        this.ragdoll.trigger(1.15, dx, dz);
+        this.hazardCooldown = PLAYER_TUNING.vehicleHitCooldown;
+        this.options.audio?.playHurt();
+        break;
+      }
+    }
+
+    // Rig-Transform + Ragdoll-Offset + prozedurale Animation.
+    this.ragdoll.update(step);
+    const rag = this.ragdoll.snapshot;
     const hudState = this.combat.getHudState();
-    this.rig.root.position.copy(this.controller.position);
-    this.rig.root.rotation.y = this.controller.facingYaw;
+    this.rig.root.position.set(
+      this.controller.position.x + rag.offsetX,
+      this.controller.position.y + rag.offsetY,
+      this.controller.position.z + rag.offsetZ,
+    );
+    this.rig.root.rotation.set(rag.rotX, this.controller.facingYaw + rag.rotY, rag.rotZ, 'YXZ');
     const speed = Math.hypot(this.controller.velocity.x, this.controller.velocity.z);
     this.rig.update(step, {
       speed,
@@ -366,8 +503,22 @@ export class PlayerModule {
       blindFire,
       swimming,
       underwater: this.controller.underwater,
+      ragdoll: rag.weight,
+      ragdollTime: rag.time,
+      getUp: rag.getUp,
+      parachute: this.controller.parachuteDeployed && !this.controller.dead,
     });
     this.rig.root.updateMatrixWorld(true);
+
+    // Sichtbarer Fallschirm ueber dem Spieler.
+    this.parachuteVisual.update(
+      step,
+      this.onFoot && this.controller.parachuteDeployed && !this.controller.dead,
+      this.controller.position.x,
+      this.controller.position.y,
+      this.controller.position.z,
+      this.controller.facingYaw,
+    );
 
     // Blickbasis für Kampfsystem.
     this.controller.getEyePosition(this.eye);
@@ -400,6 +551,8 @@ export class PlayerModule {
       this.onFoot &&
       !this.controller.dead &&
       !swimming &&
+      !this.ragdoll.tumbling &&
+      !this.controller.parachuteDeployed &&
       coverFireMode !== 'blind' &&
       isGun(this.combat.weaponId)
         ? computeAimAssist(this.eye, this.forward, this.targets.getTargets(), this.colliders, {
@@ -425,7 +578,12 @@ export class PlayerModule {
       );
     }
 
-    const combatEnabled = this.onFoot && !this.controller.dead && !swimming;
+    const combatEnabled =
+      this.onFoot &&
+      !this.controller.dead &&
+      !swimming &&
+      !this.ragdoll.tumbling &&
+      !this.controller.parachuteDeployed;
     const combatInput: CombatInput = {
       fireHeld: combatEnabled && fireHeld,
       firePressed: combatEnabled && firePressed,
@@ -479,6 +637,9 @@ export class PlayerModule {
     this.pickups.update(step, this.controller, this.combat, this.bus, this.options.audio, (_kind, label) => {
       this.hud.showToast(label);
     });
+    this.medPacks.update(step, this.controller, this.bus, this.options.audio, (label) => {
+      this.hud.showToast(label);
+    });
 
     this.hud.update(step, this.controller.getStats(), this.combat.getHudState(), this.controller.dead);
   }
@@ -493,10 +654,14 @@ export class PlayerModule {
     this.scene.remove(this.rig.root);
     this.scene.remove(this.combat.projectiles.mesh);
     this.scene.remove(this.pickups.group);
+    this.scene.remove(this.medPacks.group);
+    this.scene.remove(this.parachuteVisual.group);
     this.combat.clear();
     this.combat.projectiles.dispose();
     this.rig.dispose();
     this.pickups.dispose();
+    this.medPacks.dispose();
+    this.parachuteVisual.dispose();
     this.hud.dispose();
     this.targets.clear();
   }

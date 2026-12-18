@@ -97,6 +97,11 @@ export class Hud {
   private readonly oxygenEl: HTMLDivElement;
   private readonly oxygenFill: HTMLSpanElement;
   private readonly oxygenValue: HTMLSpanElement;
+  private readonly medkitEl: HTMLDivElement;
+  private readonly medkitCountEl: HTMLElement;
+  private readonly outcomeEl: HTMLDivElement;
+  private readonly outcomeTitleEl: HTMLDivElement;
+  private readonly outcomeSubEl: HTMLDivElement;
   private readonly coverEl: HTMLDivElement;
   private readonly coverTextEl: HTMLSpanElement;
   private readonly coverArrowL: HTMLSpanElement;
@@ -125,6 +130,8 @@ export class Hud {
   private lastOxygenPct = -1;
   private lastOxygenLow = false;
   private oxygenVisible = false;
+  private lastMedkits = Number.NaN;
+  private outcomeTimer = 0;
   private lastCoverKey = '';
   private lastUnderwater = false;
   private lastWaterLinePct = -1;
@@ -248,6 +255,16 @@ export class Hud {
     this.oxygenValue = make('span', 'wg-oxygen__value', this.oxygenEl);
     this.oxygenValue.textContent = '100';
 
+    // Medkit-Chip (Inventar, heilen mit M / Touch MEDKIT)
+    this.medkitEl = make('div', 'wg-medkits', topRight);
+    const medkitCross = make('span', 'wg-medkits__cross', this.medkitEl);
+    medkitCross.textContent = '+';
+    make('span', 'wg-medkits__label', this.medkitEl).textContent = 'Medkit';
+    this.medkitCountEl = make('b', 'wg-medkits__count', this.medkitEl);
+    this.medkitCountEl.textContent = '0';
+    const medkitKey = make('span', 'wg-medkits__key', this.medkitEl);
+    medkitKey.textContent = '[M]';
+
     this.wantedEl = make('div', 'wg-wanted', topRight);
     const starsWrap = make('span', 'wg-wanted__stars', this.wantedEl);
     for (let i = 0; i < 5; i += 1) {
@@ -296,6 +313,12 @@ export class Hud {
 
     this.toastsEl = make('div', 'wg-toasts', this.root);
     this.toastsEl.setAttribute('aria-live', 'polite');
+
+    // GTA-Stil Overlay fuer "Wasted" und "Busted".
+    this.outcomeEl = make('div', 'wg-outcome', this.root);
+    this.outcomeEl.setAttribute('aria-live', 'assertive');
+    this.outcomeTitleEl = make('div', 'wg-outcome__title', this.outcomeEl);
+    this.outcomeSubEl = make('div', 'wg-outcome__sub', this.outcomeEl);
 
     this.applyInitialState();
     this.wireEvents();
@@ -362,14 +385,31 @@ export class Hud {
     }
     for (const toast of this.toasts) toast.el.remove();
     this.toasts.length = 0;
+    this.hideOutcome();
     this.setCover(false, 0, false);
     this.setOxygen(100, 100, false, false);
     this.setWaterOverlay(false, -1);
   }
 
+  /** Zeigt das grosse "Wasted"/"Busted"-Overlay (GTA-Stil). */
+  showOutcome(kind: 'wasted' | 'busted', subtitle: string): void {
+    this.outcomeEl.classList.remove('is-wasted', 'is-busted', 'is-visible');
+    // Reflow erzwingen, damit die Animation bei schnell aufeinanderfolgenden Ausloesungen neu startet.
+    void this.outcomeEl.offsetWidth;
+    this.outcomeEl.classList.add(`is-${kind}`, 'is-visible');
+    this.outcomeTitleEl.textContent = kind === 'busted' ? 'BUSTED' : 'WASTED';
+    this.outcomeSubEl.textContent = subtitle;
+    this.outcomeTimer = 2.8;
+  }
+
+  private hideOutcome(): void {
+    this.outcomeTimer = 0;
+    this.outcomeEl.classList.remove('is-visible');
+  }
+
   /** Übernimmt Spieler-, Waffen- und Fahndungswerte aus einem Spielstand (Start/Weiter/Neustart). */
   applySaveState(state: GameSave): void {
-    this.setStats(state.player.health, state.player.armor, state.player.cash);
+    this.setStats(state.player.health, state.player.armor, state.player.cash, state.player.medkits ?? 0);
     const active = state.weapons.active;
     const slot = state.weapons.slots[active];
     this.setWeapon(active, slot?.magazine ?? 0, slot?.reserve ?? 0);
@@ -493,6 +533,12 @@ export class Hud {
       if (this.tutorialRemaining <= 0) this.hideTutorial();
     }
 
+    // Wasted/Busted-Overlay
+    if (this.outcomeTimer > 0) {
+      this.outcomeTimer -= safeDt;
+      if (this.outcomeTimer <= 0) this.hideOutcome();
+    }
+
     // Toasts
     if (this.toasts.length > 0) {
       for (let i = this.toasts.length - 1; i >= 0; i -= 1) {
@@ -561,8 +607,8 @@ export class Hud {
     const bus = this.bus;
 
     this.unsubscribers.push(
-      bus.on('onPlayerStatsChange', ({ health, armor, cash }) => {
-        this.setStats(health, armor, cash);
+      bus.on('onPlayerStatsChange', ({ health, armor, cash, medkits }) => {
+        this.setStats(health, armor, cash, medkits ?? (this.lastMedkits >= 0 ? this.lastMedkits : 0));
       }),
     );
 
@@ -590,10 +636,12 @@ export class Hud {
     this.unsubscribers.push(
       bus.on('onWantedOutcome', ({ outcome, fine }) => {
         if (outcome === 'busted') {
-          this.addToast(TOAST_TEXTS.busted, 'danger', 3600);
+          this.showOutcome('busted', fine > 0 ? `Polizeiwache · Strafe -$${Math.round(fine)}` : 'Polizeiwache');
+          this.addToast(TOAST_TEXTS.busted, 'danger', 2600);
         } else {
+          this.showOutcome('wasted', fine > 0 ? `Krankenhaus · -$${Math.round(fine)}` : 'Krankenhaus');
           const text = fine > 0 ? `${TOAST_TEXTS.wasted} · -$${Math.round(fine)}` : TOAST_TEXTS.wasted;
-          this.addToast(text, 'warning', 3600);
+          this.addToast(text, 'warning', 2600);
         }
       }),
     );
@@ -645,14 +693,16 @@ export class Hud {
     this.healthValue.textContent = '100';
     this.armorFill.style.width = '0%';
     this.armorValue.textContent = '0';
+    this.medkitCountEl.textContent = '0';
     this.wantedHeatFill.style.width = '0%';
     for (const star of this.wantedStarEls) star.classList.remove('is-active');
     this.wantedEl.classList.remove('is-pursuit');
   }
 
-  private setStats(health: number, armor: number, cash: number): void {
+  private setStats(health: number, armor: number, cash: number, medkits = this.lastMedkits): void {
     const h = Math.round(Math.max(0, Math.min(100, health)));
     const a = Math.round(Math.max(0, Math.min(100, armor)));
+    const m = Math.round(Math.max(0, Number.isFinite(medkits) ? medkits : 0));
     const c = Math.round(cash);
     if (c !== this.lastCash) {
       this.lastCash = c;
@@ -668,6 +718,11 @@ export class Hud {
       this.lastArmor = a;
       this.armorFill.style.width = `${a}%`;
       this.armorValue.textContent = String(a);
+    }
+    if (m !== this.lastMedkits) {
+      this.lastMedkits = m;
+      this.medkitCountEl.textContent = String(m);
+      this.medkitEl.classList.toggle('is-empty', m <= 0);
     }
   }
 

@@ -31,6 +31,8 @@ const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
   { id: 'view', label: TOUCH_BUTTON_LABELS.view, actions: ['cameraView'], className: 'wg-ctl-btn--view', ariaLabel: 'Ansicht innen / außen wechseln' },
   { id: 'dive', label: TOUCH_BUTTON_LABELS.dive, actions: ['crouch'], className: 'wg-ctl-btn--dive', ariaLabel: 'Tauchen / Ducken' },
   { id: 'cover', label: TOUCH_BUTTON_LABELS.cover, actions: ['cover'], className: 'wg-ctl-btn--cover', ariaLabel: 'Deckung' },
+  { id: 'heal', label: TOUCH_BUTTON_LABELS.heal, actions: ['heal'], className: 'wg-ctl-btn--heal', ariaLabel: 'Medkit benutzen' },
+  { id: 'parachute', label: TOUCH_BUTTON_LABELS.parachute, actions: ['parachute'], className: 'wg-ctl-btn--parachute', ariaLabel: 'Fallschirm öffnen' },
 ];
 
 const LOOK_SENSITIVITY_MULTIPLIER = 2.2;

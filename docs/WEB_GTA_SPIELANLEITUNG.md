@@ -38,6 +38,8 @@ Es gibt Tag und Nacht und manchmal Regen.
 | Schießen | Linke Maustaste |
 | Zielen | Rechte Maustaste |
 | Nachladen | R |
+| Medkit benutzen | M |
+| Fallschirm öffnen (in der Luft ab 6 m) | K |
 | Hilfe | H |
 | Fotomodus | F10 oder Kamera-Knopf im HUD |
 | Pause | ESC oder P |
@@ -61,8 +63,8 @@ Es gibt Tag und Nacht und manchmal Regen.
   bremst.
 - **Wischen auf dem Bild**: Kamera drehen.
 - **Knöpfe rechts**: Gas, Bremse, Handbremse, Nitro/Sprint, Sprung, EIN/AUS, Waffe, Feuer,
-  Nachladen, Zielen. Darunter: **TAUCHEN** (im Wasser halten = abtauchen, an Land = ducken) und
-  **DECKUNG** (an/aus).
+  Nachladen, Zielen. Darunter: **TAUCHEN** (im Wasser halten = abtauchen, an Land = ducken),
+  **DECKUNG** (an/aus), **MEDKIT** und **SCHIRM** (alle Knöpfe mindestens 44 px groß).
 - **Deckungswechsel am Handy**: In Deckung Joystick in Richtung der nächsten Deckung drücken und
   **Nitro/Sprint** halten.
 - **Im Auto**: oben rechts erscheinen **HUPE** und **RADIO**.
@@ -216,13 +218,56 @@ Oben im HUD siehst du Sterne. Sie zeigen, wie sehr die Polizei dich sucht:
 - Lass dich in der Werkstatt umlackieren (unter 50 Hitze: ein Stern weniger).
 - Bei „Schmutzige Fracht“ hilft der Tarnort bei Aurora Park besonders schnell.
 
-**Wenn du verhaftet wirst:**
+**Wenn du verhaftet wirst (BUSTED):**
+- Auf dem Bildschirm erscheint **BUSTED**.
 - Du zahlst eine Geldstrafe von mindestens 100 $ (100 $ pro Stern).
 - Du verlierst die Hälfte deiner Munitionsreserve.
 - Du wachst an der Polizeiwache auf. Die Fahndung ist weg.
 
-Wenn dein Leben auf 0 fällt, wachst du am Krankenhaus wieder auf. Du verlierst kein Geld, die
-Fahndung ist weg.
+Wenn dein Leben auf 0 fällt, erscheint **WASTED** und du wachst im Krankenhaus wieder auf.
+Du verlierst 10 % deines Bargelds, die Fahndung ist weg.
+
+## Leben, Rüstung und Medkits
+
+Oben rechts im HUD siehst du dein **Leben** (grün) und deine **Rüstung** (blau).
+Rüstung fängt Schaden zuerst ab, erst danach sinkt das Leben.
+
+Schaden nimmst du durch **Kugeln**, **Autos**, **Stürze** aus großer Höhe und **Wasser**
+(dort sinkt der Sauerstoff, siehe Abschnitt Schwimmen und Tauchen).
+
+Leben heilt nur langsam von allein: erst nach einigen Sekunden ohne Schaden und nur bis
+**50 %**. Darüber brauchst du ein Medkit.
+
+**Medkits** findest du in der Stadt, zum Beispiel an der Klinik (Neon Medical Center), an
+Tankstellen-Ecken und in Hinterhöfen. Lauf einfach drüber. Das HUD zeigt, wie viele Medkits
+du hast. Mit **M** (am Handy: Knopf **MEDKIT**) heilst du **60 Leben**. Dein Medkit-Vorrat
+wird gespeichert.
+
+## Fallschirm
+
+Es gibt zwei leuchtende **Absprungpunkte** (Helikopter-Plattformen), zum Beispiel an der
+Kreuzung bei (0, -80) und bei (240, 240). Lauf zu Fuß auf die blaue Plattform. Du wirst
+in die Höhe gehoben und fällst. Öffne den Fallschirm mit **K** (am Handy: Knopf **SCHIRM**).
+Das geht nur in der Luft und ab **6 m Höhe**.
+
+Mit offenem Schirm sinkst du langsam und kannst mit **WASD** bzw. dem Joystick lenken.
+Die Landung ist sicher. Springst du ohne Schirm aus großer Höhe, nimmst du Sturzschaden.
+
+## Ragdoll
+
+Bei einem starken Treffer, beim Tod, beim Überfahrenwerden und beim Absprung mit dem
+Fallschirm taumelt deine Figur kurz wie ein Ragdoll (physikalisches Fallen und Rollen)
+und steht danach wieder auf.
+
+## Wasted und Busted
+
+Wenn dein Leben auf 0 fällt, erscheint **WASTED**. Du wachst im **Krankenhaus**
+(Neon Medical Center) mit vollem Leben auf. Dabei verlierst du **10 % deines Bargelds**
+und die Fahndung ist weg.
+
+Wenn die Polizei dich stellt und festnimmt (zu Fuß oder im Auto, wenn du langsam bist),
+erscheint **BUSTED**. Du wachst an der **Polizeiwache** auf. Die Strafe beträgt mindestens
+100 $ (100 $ pro Stern), und du verlierst die Hälfte deiner Munitionsreserve.
 
 ## Radio und Hupe
 

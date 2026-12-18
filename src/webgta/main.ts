@@ -35,6 +35,7 @@ import { TrafficSystem, type PlayerVehicleInfo, type TrafficCarKind } from './tr
 import { Shops } from './gameplay/Shops';
 import { Autohaus } from './gameplay/Autohaus';
 import { Interiors } from './gameplay/Interiors';
+import { ParachuteLaunch } from './gameplay/ParachuteLaunch';
 import { Extras } from './gameplay/Extras';
 import { AchievementManager } from './gameplay/Achievements';
 import { computeMenuStats } from './gameplay/achievementsData';
@@ -48,7 +49,7 @@ import { VehicleShowcase } from './vehicle/VehicleShowcase';
 import type { ColliderBox } from './vehicle/VehiclePhysics';
 import { VEHICLE_SPECS, type VehicleSpec } from './vehicle/vehicleData';
 import { defaultTuning, sanitizeTuning } from './vehicle/tuning';
-import { World } from './world';
+import { POIS, World } from './world';
 import './styles.css';
 
 const SETTINGS_KEY = 'webgta.settings.v1';
@@ -273,6 +274,55 @@ async function boot(): Promise<void> {
   const spawnGround = world.getGroundHeight(spawnPoint.x, spawnPoint.z);
   refreshPlayerBoxes(spawnPoint.x, spawnPoint.z);
 
+  // Freien Platz (ohne Kollision) rund um einen Ankerpunkt suchen (Medkits, Absprungpunkte).
+  const findFreeSpotNear = (ax: number, az: number, minR = 0, maxR = 14): { x: number; y: number; z: number } => {
+    for (let radius = minR; radius <= maxR; radius += 1.5) {
+      for (let a = 0; a < 12; a += 1) {
+        const angle = (a / 12) * Math.PI * 2 + radius * 0.37;
+        const x = ax + Math.cos(angle) * radius;
+        const z = az + Math.sin(angle) * radius;
+        if (world.colliders.queryCircle(x, z, 0.8).length === 0) {
+          const y = world.getGroundHeight(x, z);
+          if (y > -0.2) return { x, y, z };
+        }
+      }
+    }
+    return { x: ax, y: world.getGroundHeight(ax, az), z: az };
+  };
+  const findPoiSpot = (kind: 'hospital' | 'police'): { x: number; y: number; z: number } | null => {
+    for (const poi of POIS) {
+      if (poi.kind !== kind) continue;
+      return findFreeSpotNear(poi.x, poi.z, 3, 46);
+    }
+    return null;
+  };
+  // Medkits an Klinik, Tankstellen-Ecken und Hinterhoefen (jeweils auf freiem Boden).
+  const medkitPositions = [
+    { x: -280, z: -280 },
+    { x: -274, z: -266 },
+    { x: -24, z: 24 },
+    { x: 0, z: -80 },
+    { x: 80, z: 80 },
+    { x: -240, z: 240 },
+    { x: 240, z: -240 },
+    { x: 200, z: 200 },
+  ].map((anchor) => {
+    const spot = findFreeSpotNear(anchor.x, anchor.z, 0, 8);
+    return { x: spot.x, z: spot.z };
+  });
+  // Absprungpunkte (Helikopter-Plattformen) fuer den Fallschirm.
+  const parachuteLaunch = new ParachuteLaunch(
+    [
+      { x: 0, z: -80 },
+      { x: 240, z: 240 },
+    ].map((anchor) => {
+      const spot = findFreeSpotNear(anchor.x, anchor.z, 0, 6);
+      return { x: spot.x, z: spot.z };
+    }),
+    (x, z) => world.getGroundHeight(x, z),
+  );
+  renderer.scene.add(parachuteLaunch.group);
+
   let vehicles: VehicleShowcase;
   let police: PoliceSystem;
   let traffic: TrafficSystem;
@@ -335,6 +385,26 @@ async function boot(): Promise<void> {
     },
     groundHeight: (x, z) => (interiors?.isInside ? 0 : world.getGroundHeight(x, z)),
     coverBoxes: refreshCoverBoxes,
+    respawnSpot: (reason) => (reason === 'hospital' ? findPoiSpot('hospital') : null),
+    medkitPositions,
+    vehicleHazards: () => {
+      const hazards: Array<{ x: number; z: number; radius: number; speed: number }> = [];
+      for (const entry of vehicles.manager.vehicles) {
+        if (entry.physics.destroyed) continue;
+        const spec = entry.physics.spec;
+        hazards.push({
+          x: entry.physics.x,
+          z: entry.physics.z,
+          radius: Math.max(spec.halfWidth + 0.3, spec.halfLength * 0.55),
+          speed: entry.physics.speed,
+        });
+      }
+      for (const car of traffic.getCarList()) {
+        if (!car.active || car.state === 'wreck') continue;
+        hazards.push({ x: car.x, z: car.z, radius: Math.max(1.0, car.spec.length * 0.45), speed: car.speed });
+      }
+      return hazards;
+    },
     parentElement: appElement,
     spawn: { x: spawnPoint.x, y: spawnGround, z: spawnPoint.z, yaw: spawnPoint.yaw },
     onEnterVehicle: () => {
@@ -881,6 +951,10 @@ async function boot(): Promise<void> {
         vehicles.update(dt);
       } else {
         player.update(dt);
+        // Absprungpunkte: Betreten hebt den Spieler fuer den Fallschirm in die Hoehe.
+        parachuteLaunch.update(dt, player, !vehicles.manager.active, (text) => {
+          bus.emit('onNotification', { text, tone: 'info', durationMs: 2400 });
+        });
         // Auch zu Fuß die LOD-Stufe der geparkten Fahrzeuge aktualisieren.
         vehicles.manager.updateLodOnly(renderer.camera.position);
       }
@@ -980,7 +1054,7 @@ async function boot(): Promise<void> {
             const pos = player.controller.position;
             const yaw = player.camera.yaw;
             ui.setPlayerPose(pos.x, pos.z, yaw);
-            save.updatePlayer({ x: pos.x, y: pos.y, z: pos.z, heading: yaw });
+            save.updatePlayer({ x: pos.x, y: pos.y, z: pos.z, heading: yaw, medkits: player.controller.medkits });
           }
           save.updateTime({ hours: dayState.timeHours, day: Math.floor(elapsedSeconds / 1200) + 1 });
         }
@@ -1816,6 +1890,15 @@ async function boot(): Promise<void> {
       traffic: traffic.getDebugState(),
       world: world.getState(),
       police: police.getDebugState(),
+      survival: {
+        health: player.controller.health,
+        armor: player.controller.armor,
+        oxygen: Math.round(player.controller.oxygen),
+        medkits: player.controller.medkits,
+        parachute: player.controller.parachuteDeployed,
+        inWater: player.controller.inWater,
+        dead: player.controller.dead,
+      },
     }),
     trafficSystem: traffic,
     police,
@@ -1925,6 +2008,7 @@ async function boot(): Promise<void> {
     autohaus?.dispose();
     shops?.dispose();
     extras?.dispose();
+    parachuteLaunch.dispose();
     achievements?.dispose();
     player.dispose();
     ui?.dispose();

@@ -13,6 +13,14 @@ import {
 } from './cover';
 import { PLAYER_TUNING as T } from './playerConfig';
 import {
+  applyArmorFirst,
+  canDeployParachute,
+  fallDamageFor,
+  regenerateHealth,
+  useMedkit,
+  wastedCashLoss,
+} from './Survival';
+import {
   WATER_TUNING,
   isHeadUnderwater,
   isWaterAt,
@@ -45,6 +53,14 @@ export interface PlayerStats {
   armor: number;
   stamina: number;
   cash: number;
+  oxygen: number;
+  medkits: number;
+}
+
+export interface RespawnSpot {
+  x: number;
+  y: number;
+  z: number;
 }
 
 function lerpAngle(current: number, target: number, amount: number): number {
@@ -88,6 +104,12 @@ export class PlayerController {
   diving = false;
   /** Sauerstoff 0..100. */
   oxygen = WATER_TUNING.oxygenMax;
+  /** Medkits im Inventar (max. T.maxMedkits). */
+  medkits = 0;
+  /** Fallschirm ist offen. */
+  parachuteDeployed = false;
+  /** Gerade sanft mit Fallschirm gelandet (fuer Ragdoll im Modul). */
+  parachuteLanded = false;
 
   health = T.startHealth;
   armor = T.startArmor;
@@ -105,8 +127,12 @@ export class PlayerController {
   private readonly groundHeightFn: ((x: number, z: number, feetY: number) => number) | null;
   private readonly isWaterFn: (x: number, z: number) => boolean;
   private readonly coverBoxesFn: (() => readonly WorldBox[]) | null;
+  private readonly respawnSpotFn: ((reason: 'hospital' | 'police' | 'mission') => RespawnSpot | null) | null;
   private height = T.standHeight;
   private lastStatsKey = '';
+  private timeSinceDamage = 999;
+  /** Hoechster Punkt seit dem letzten Bodenkontakt (fuer Sturzs chaden). */
+  private airPeakY = 0;
   private coverDashTarget: CoverInfo | null = null;
   private coverDashTargetX = 0;
   private coverDashTargetZ = 0;
@@ -124,6 +150,8 @@ export class PlayerController {
     isWater?: (x: number, z: number) => boolean;
     /** Optionale zusaetzliche Deckungsflaechen (z. B. Autos), zusaetzlich zu den Kollisionsboxen. */
     coverBoxes?: () => readonly WorldBox[];
+    /** Optionale Respawn-Punkte (z. B. Krankenhaus). */
+    respawnSpot?: (reason: 'hospital' | 'police' | 'mission') => RespawnSpot | null;
   }) {
     this.bus = options.bus;
     this.colliders = options.colliders;
@@ -131,8 +159,10 @@ export class PlayerController {
     this.groundHeightFn = options.groundHeight ?? null;
     this.isWaterFn = options.isWater ?? isWaterAt;
     this.coverBoxesFn = options.coverBoxes ?? null;
+    this.respawnSpotFn = options.respawnSpot ?? null;
     this.position.set(options.spawn.x, options.spawn.y, options.spawn.z);
     this.facingYaw = options.spawn.yaw;
+    this.airPeakY = options.spawn.y;
     this.emitStatsIfChanged(true);
   }
 
@@ -162,8 +192,58 @@ export class PlayerController {
     this.velocity.set(0, 0, 0);
     this.facingYaw = yaw;
     this.grounded = true;
+    this.airPeakY = y;
+    this.parachuteDeployed = false;
+    this.parachuteLanded = false;
     this.exitCover();
     this.resetWaterState();
+  }
+
+  /** Hebt den Spieler an (z. B. Absprungpunkt/Helikopter) – er faellt kopfuber los. */
+  launchAirborne(x: number, y: number, z: number, yaw = this.facingYaw): void {
+    this.position.set(x, y, z);
+    this.velocity.set(0, 0, 0);
+    this.facingYaw = yaw;
+    this.grounded = false;
+    this.crouching = false;
+    this.parachuteDeployed = false;
+    this.parachuteLanded = false;
+    this.exitCover();
+    this.resetWaterState();
+    this.airPeakY = y;
+  }
+
+  /** Oeffnet den Fallschirm, wenn Mindesthoehe und Fallzustand passen. */
+  tryDeployParachute(groundY: number): boolean {
+    const heightAboveGround = this.position.y - groundY;
+    if (
+      !canDeployParachute({
+        grounded: this.grounded,
+        dead: this.dead,
+        deployed: this.parachuteDeployed,
+        heightAboveGround,
+        vy: this.velocity.y,
+        minHeight: T.parachuteMinHeight,
+        maxVy: T.parachuteDeployMaxVy,
+      })
+    ) {
+      return false;
+    }
+    this.parachuteDeployed = true;
+    this.velocity.y = Math.max(this.velocity.y, -T.parachuteDescentSpeed);
+    this.airPeakY = this.position.y;
+    return true;
+  }
+
+  /** Kurzer Rueckstoss (z. B. wenn ein Auto den Spieler trifft). */
+  knockback(dirX: number, dirZ: number, strength: number): void {
+    if (!Number.isFinite(strength) || strength <= 0) return;
+    const len = Math.hypot(dirX, dirZ);
+    if (len < 0.001) return;
+    this.velocity.x += (dirX / len) * strength;
+    this.velocity.z += (dirZ / len) * strength;
+    this.grounded = false;
+    this.velocity.y = Math.max(this.velocity.y, 1.6);
   }
 
   /** Deckung verlassen. */
@@ -218,15 +298,27 @@ export class PlayerController {
 
   update(dt: number, input: PlayerInputState, cameraYaw: number): void {
     const step = Math.min(Math.max(dt, 0), 0.05);
+    this.timeSinceDamage += step;
 
     if (this.dead) {
       this.deadTimer -= step;
       this.velocity.x = 0;
       this.velocity.z = 0;
+      this.parachuteDeployed = false;
       this.exitCover();
       if (this.deadTimer <= 0) this.respawn('hospital');
       this.emitStatsIfChanged(false);
       return;
+    }
+
+    this.parachuteLanded = false;
+    // Regeneration: langsam und nur bis zum Teil-Limit (nicht unter Wasser).
+    if (!this.inWater) {
+      this.health = regenerateHealth(this.health, this.timeSinceDamage, step, {
+        cap: T.regenCap,
+        rate: T.regenRate,
+        delay: T.regenDelay,
+      });
     }
 
     const coverPressed = input.coverPressed === true;
@@ -418,11 +510,12 @@ export class PlayerController {
         this.stamina > T.minStaminaToSprint;
       sprinting = canSprint;
       let speed = T.walkSpeed;
-      if (this.crouching) speed = T.crouchSpeed;
+      if (this.parachuteDeployed) speed = T.parachuteSpeed;
+      else if (this.crouching) speed = T.crouchSpeed;
       else if (this.aiming) speed = T.aimSpeed;
       else if (sprinting) speed = T.sprintSpeed;
       // Rückwärts etwas langsamer (fühlt sich besser an).
-      if (input.moveZ < -0.1) speed *= 0.8;
+      if (input.moveZ < -0.1 && !this.parachuteDeployed) speed *= 0.8;
       targetVx = hasInput ? moveX * speed : 0;
       targetVz = hasInput ? moveZ * speed : 0;
     }
@@ -458,9 +551,10 @@ export class PlayerController {
       else this.jumpBuffer = Math.max(0, this.jumpBuffer - step);
       if (this.grounded) this.coyote = 0.1;
       else this.coyote = Math.max(0, this.coyote - step);
-      if (this.jumpBuffer > 0 && this.coyote > 0 && !this.crouching && !inCover) {
+      if (this.jumpBuffer > 0 && this.coyote > 0 && !this.crouching && !inCover && !this.parachuteDeployed) {
         this.velocity.y = T.jumpSpeed;
         this.grounded = false;
+        this.airPeakY = this.position.y;
         this.jumpBuffer = 0;
         this.coyote = 0;
       }
@@ -527,9 +621,14 @@ export class PlayerController {
         this.drownAccumulator = 0;
       }
     } else {
-      // Vertikal: Schwerkraft, Bodenkontakt.
+      // Vertikal: Schwerkraft, Fallschirm-Sinkflug, Bodenkontakt.
       const prevFeetY = this.position.y;
-      this.velocity.y -= T.gravity * step;
+      if (this.parachuteDeployed) {
+        const sinkBlend = 1 - Math.exp(-4 * step);
+        this.velocity.y += (-T.parachuteDescentSpeed - this.velocity.y) * sinkBlend;
+      } else {
+        this.velocity.y -= T.gravity * step;
+      }
       this.position.y += this.velocity.y * step;
       // Für die Bodenerkennung die höhere der beiden Fußhöhen nutzen, sonst tunnelt der
       // Spieler bei großen Zeitschritten durch erhöhte Böden (Stege, Rampen, Gehwege).
@@ -546,15 +645,43 @@ export class PlayerController {
         if (worldY > groundY) groundY = worldY;
       }
       if (this.position.y <= groundY && this.velocity.y <= 0) {
+        // Landung: Sturzschaden nur ohne Fallschirm und ab sicherer Fallhoehe.
+        if (!this.grounded) {
+          const fallDistance = this.airPeakY - groundY;
+          if (this.parachuteDeployed) {
+            this.parachuteDeployed = false;
+            this.parachuteLanded = true;
+            this.velocity.x *= 0.35;
+            this.velocity.z *= 0.35;
+          } else {
+            const fallDamage = fallDamageFor(
+              fallDistance,
+              T.fallSafeHeight,
+              T.fallDamagePerMeter,
+              T.maxFallDamage,
+            );
+            if (fallDamage > 0) {
+              this.position.y = groundY;
+              this.velocity.y = 0;
+              this.grounded = true;
+              this.airPeakY = groundY;
+              this.applyDamage(fallDamage, 'fall');
+              if (this.dead) return;
+            }
+          }
+        }
         this.position.y = groundY;
         this.velocity.y = 0;
         this.grounded = true;
+        this.airPeakY = groundY;
       } else if (this.position.y > groundY + 0.02) {
         this.grounded = false;
+        this.airPeakY = Math.max(this.airPeakY, this.position.y);
       }
       // Auf Stufen hochziehen (z. B. Gehwegkante), solange man am Boden ist.
       if (this.grounded && groundY > this.position.y) {
         this.position.y = groundY;
+        this.airPeakY = groundY;
       }
       this.inWater = false;
       this.underwater = false;
@@ -610,15 +737,11 @@ export class PlayerController {
   /** Schaden am Spieler: Panzerung fängt zuerst ab, dann Gesundheit. */
   applyDamage(amount: number, sourceId: string, hitPosition?: { x: number; y: number; z: number }): void {
     if (this.dead || !Number.isFinite(amount) || amount <= 0) return;
-    let remaining = amount;
-    if (this.armor > 0) {
-      const absorbed = Math.min(this.armor, remaining);
-      this.armor -= absorbed;
-      remaining -= absorbed;
-    }
-    const healthBefore = this.health;
-    this.health = Math.max(0, this.health - remaining);
-    const dealt = healthBefore - this.health;
+    const result = applyArmorFirst(this.health, this.armor, amount);
+    this.armor = result.armor;
+    this.health = result.health;
+    const dealt = result.healthLost;
+    this.timeSinceDamage = 0;
 
     const pos = hitPosition ?? { x: this.position.x, y: this.position.y + 1.2, z: this.position.z };
     this.bus?.emit('onDamage', {
@@ -630,16 +753,44 @@ export class PlayerController {
       position: pos,
     });
 
-    if (this.health <= 0) {
-      this.dead = true;
-      this.deadTimer = T.respawnDelay;
-      this.sprinting = false;
-      this.aiming = false;
-      this.moving = false;
-      this.exitCover();
-      this.velocity.set(0, 0, 0);
-    }
+    if (this.health <= 0) this.die();
     this.emitStatsIfChanged(true);
+  }
+
+  /** Tod: Wasted-Overlay, Geldverlust, Respawn-Timer, Wunsch nach Krankenhaus. */
+  private die(): void {
+    this.dead = true;
+    this.deadTimer = T.respawnDelay;
+    this.sprinting = false;
+    this.aiming = false;
+    this.moving = false;
+    this.parachuteDeployed = false;
+    this.exitCover();
+    this.velocity.set(0, 0, 0);
+    const loss = wastedCashLoss(this.cash, T.wastedCashLoss);
+    if (loss > 0) this.cash -= loss;
+    const position = { x: this.position.x, y: this.position.y, z: this.position.z };
+    this.bus?.emit('onWantedOutcome', { outcome: 'wasted', position, fine: loss });
+  }
+
+  /** Medkit benutzen (Taste M / Touch-Knopf). */
+  useMedkit(): boolean {
+    if (this.dead) return false;
+    const result = useMedkit(this.health, this.medkits, T.maxHealth, T.medkitHeal);
+    if (!result.used) return false;
+    this.health = result.health;
+    this.medkits = result.medkits;
+    this.emitStatsIfChanged(true);
+    return true;
+  }
+
+  /** Medkit aufsammeln (Inventar-Grenze beachten). */
+  addMedkit(count = 1): boolean {
+    if (!Number.isFinite(count) || count <= 0) return false;
+    if (this.medkits >= T.maxMedkits) return false;
+    this.medkits = Math.min(T.maxMedkits, this.medkits + Math.floor(count));
+    this.emitStatsIfChanged(true);
+    return true;
   }
 
   addCash(amount: number): void {
@@ -649,17 +800,28 @@ export class PlayerController {
   }
 
   /** Übernimmt gespeicherte Spielerwerte (Weiter/Neuladen) und hebt den Tod auf. */
-  restoreStats(stats: { health: number; armor: number; stamina: number; cash: number }): void {
+  restoreStats(stats: {
+    health: number;
+    armor: number;
+    stamina: number;
+    cash: number;
+    medkits?: number;
+  }): void {
     const clamp = (value: number, min: number, max: number): number =>
       Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : min;
     this.dead = false;
     this.deadTimer = 0;
     this.velocity.set(0, 0, 0);
+    this.parachuteDeployed = false;
+    this.parachuteLanded = false;
+    this.resetWaterState();
+    this.timeSinceDamage = 999;
     // Mindestens 1 HP: ein als 0 gespeicherter Tod darf nicht als lebender Spieler erscheinen.
     this.health = clamp(stats.health, 1, T.maxHealth);
     this.armor = clamp(stats.armor, 0, T.maxArmor);
     this.stamina = clamp(stats.stamina, 0, T.maxStamina);
     this.cash = Math.max(0, Math.round(Number.isFinite(stats.cash) ? stats.cash : 0));
+    this.medkits = Math.round(clamp(stats.medkits ?? 0, 0, T.maxMedkits));
     this.emitStatsIfChanged(true);
   }
 
@@ -675,10 +837,20 @@ export class PlayerController {
     this.health = T.startHealth;
     this.armor = T.startArmor;
     this.stamina = T.maxStamina;
-    this.position.set(this.spawn.x, this.spawn.y, this.spawn.z);
+    this.parachuteDeployed = false;
+    this.parachuteLanded = false;
+    this.timeSinceDamage = 999;
+    let spot: RespawnSpot | null = null;
+    if (this.respawnSpotFn) spot = this.respawnSpotFn(reason);
+    if (spot) {
+      this.position.set(spot.x, spot.y, spot.z);
+    } else {
+      this.position.set(this.spawn.x, this.spawn.y, this.spawn.z);
+    }
     this.velocity.set(0, 0, 0);
     this.facingYaw = this.spawn.yaw;
     this.grounded = true;
+    this.airPeakY = this.position.y;
     this.crouching = false;
     this.sprinting = false;
     this.aiming = false;
@@ -688,18 +860,27 @@ export class PlayerController {
     this.exitCover();
     this.resetWaterState();
     this.bus?.emit('onPlayerRespawn', {
-      position: { x: this.spawn.x, y: this.spawn.y, z: this.spawn.z },
+      position: { x: this.position.x, y: this.position.y, z: this.position.z },
       reason,
     });
     this.emitStatsIfChanged(true);
   }
 
   getStats(): PlayerStats {
-    return { health: this.health, armor: this.armor, stamina: this.stamina, cash: this.cash };
+    return {
+      health: this.health,
+      armor: this.armor,
+      stamina: this.stamina,
+      cash: this.cash,
+      oxygen: this.oxygen,
+      medkits: this.medkits,
+    };
   }
 
   private emitStatsIfChanged(force: boolean): void {
-    const key = `${Math.round(this.health * 10)}|${Math.round(this.armor * 10)}|${Math.round(this.stamina)}|${this.cash}`;
+    const key =
+      `${Math.round(this.health * 10)}|${Math.round(this.armor * 10)}|${Math.round(this.stamina)}|` +
+      `${this.cash}|${Math.round(this.oxygen)}|${this.medkits}`;
     if (!force && key === this.lastStatsKey) return;
     this.lastStatsKey = key;
     this.bus?.emit('onPlayerStatsChange', {
@@ -707,6 +888,8 @@ export class PlayerController {
       armor: this.armor,
       stamina: this.stamina,
       cash: this.cash,
+      oxygen: this.oxygen,
+      medkits: this.medkits,
     });
   }
 }

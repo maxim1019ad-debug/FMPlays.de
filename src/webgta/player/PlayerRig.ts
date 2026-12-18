@@ -30,6 +30,14 @@ export interface RigAnimState {
   swimming?: boolean;
   /** Unter Wasser (Kopf unter der Oberflaeche). */
   underwater?: boolean;
+  /** Ragdoll-Gewicht 0..1 (Taumeln/Sturz). */
+  ragdoll?: number;
+  /** Zeit fuer die Taumel-Animation (Sekunden). */
+  ragdollTime?: number;
+  /** 0..1 Fortschritt der Aufstehen-Animation. */
+  getUp?: number;
+  /** Fallschirm offen (Arme hoch, Beine angezogen). */
+  parachute?: boolean;
 }
 
 /**
@@ -430,6 +438,58 @@ export class PlayerRig {
     this.armR.rotation.y = -aim * 0.18;
     this.forearmL.rotation.x = foreLX;
     this.forearmR.rotation.x = foreRX;
+
+    // Fallschirm: beide Arme hoch ueber den Kopf, Beine leicht angewinkelt.
+    if (state.parachute) {
+      this.armL.rotation.x = -2.55;
+      this.armR.rotation.x = -2.55;
+      this.armL.rotation.z = 0.42;
+      this.armR.rotation.z = -0.42;
+      this.armL.rotation.y = 0;
+      this.armR.rotation.y = 0;
+      this.forearmL.rotation.x = -0.12;
+      this.forearmR.rotation.x = -0.12;
+      this.legL.rotation.x = -0.32;
+      this.legR.rotation.x = 0.22;
+      this.shinL.rotation.x = 0.55;
+      this.shinR.rotation.x = 0.45;
+      this.body.rotation.x += 0.12;
+    }
+
+    // Ragdoll-artiges Taumeln und Aufstehen (ueberblendet die normale Haltung).
+    const rag = THREE.MathUtils.clamp(state.ragdoll ?? 0, 0, 1);
+    if (rag > 0.001) {
+      const rt = state.ragdollTime ?? 0;
+      const wob = Math.sin(rt * 9.1);
+      const wob2 = Math.cos(rt * 7.3);
+      this.body.rotation.x = THREE.MathUtils.lerp(this.body.rotation.x, 0.4 + wob * 0.8, rag);
+      this.body.rotation.z = THREE.MathUtils.lerp(this.body.rotation.z, wob2 * 0.95, rag);
+      this.body.position.y = THREE.MathUtils.lerp(this.body.position.y, -0.2, rag);
+      this.torso.rotation.x = THREE.MathUtils.lerp(this.torso.rotation.x, wob * 0.4, rag);
+      this.torso.rotation.z = THREE.MathUtils.lerp(this.torso.rotation.z, wob2 * 0.35, rag);
+      this.head.rotation.x = THREE.MathUtils.lerp(this.head.rotation.x, Math.sin(rt * 11) * 0.45, rag);
+      this.armL.rotation.x = THREE.MathUtils.lerp(this.armL.rotation.x, -0.4 + Math.sin(rt * 12) * 1.2, rag);
+      this.armR.rotation.x = THREE.MathUtils.lerp(this.armR.rotation.x, -0.4 - Math.sin(rt * 10.5) * 1.15, rag);
+      this.armL.rotation.z = THREE.MathUtils.lerp(this.armL.rotation.z, 0.85 + wob * 0.3, rag);
+      this.armR.rotation.z = THREE.MathUtils.lerp(this.armR.rotation.z, -0.85 - wob2 * 0.3, rag);
+      this.forearmL.rotation.x = THREE.MathUtils.lerp(this.forearmL.rotation.x, -0.5 + wob2 * 0.5, rag);
+      this.forearmR.rotation.x = THREE.MathUtils.lerp(this.forearmR.rotation.x, -0.5 + wob * 0.5, rag);
+      this.legL.rotation.x = THREE.MathUtils.lerp(this.legL.rotation.x, 0.25 + wob * 0.9, rag);
+      this.legR.rotation.x = THREE.MathUtils.lerp(this.legR.rotation.x, 0.25 - wob * 0.9, rag);
+      this.shinL.rotation.x = THREE.MathUtils.lerp(this.shinL.rotation.x, 0.35 + Math.max(0, wob2) * 0.8, rag);
+      this.shinR.rotation.x = THREE.MathUtils.lerp(this.shinR.rotation.x, 0.35 + Math.max(0, -wob2) * 0.8, rag);
+    }
+    // Aufstehen: aus der geduckten Haltung wieder aufrichten.
+    const getUp = THREE.MathUtils.clamp(state.getUp ?? 1, 0, 1);
+    if (getUp < 1) {
+      this.body.position.y -= 0.5 * (1 - getUp);
+      this.body.rotation.x += 0.55 * (1 - getUp);
+      this.legL.rotation.x -= 0.8 * (1 - getUp);
+      this.legR.rotation.x -= 0.8 * (1 - getUp);
+      this.shinL.rotation.x += 1.5 * (1 - getUp);
+      this.shinR.rotation.x += 1.5 * (1 - getUp);
+    }
+
     // Waffe neigt sich beim Sprinten und Nachladen sichtbar.
     this.weaponMount.rotation.x = 0.32 * sprint * (1 - aim) + 0.55 * reload;
     this.weaponMount.rotation.z = -0.18 * reload;

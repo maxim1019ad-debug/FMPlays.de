@@ -58,6 +58,8 @@ export interface PlayerSave {
   armor: number;
   cash: number;
   stamina: number;
+  /** Medkits im Inventar (additiv, fehlt in alten Spielstaenden = 0). */
+  medkits: number;
 }
 
 export interface WeaponSlotSave {
@@ -358,6 +360,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
       armor: 0,
       cash: 500,
       stamina: 100,
+      medkits: 0,
     },
     weapons: {
       active: 'fists',
@@ -446,6 +449,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     armor: clampNumber(playerRaw.armor, base.player.armor, 0, 100),
     cash: Math.round(clampNumber(playerRaw.cash, base.player.cash, 0, 1e12)),
     stamina: clampNumber(playerRaw.stamina, base.player.stamina, 0, 100),
+    medkits: Math.round(clampNumber(playerRaw.medkits, 0, 0, 9)),
   };
 
   const weaponsRaw = asRecord(root.weapons);
@@ -1112,8 +1116,14 @@ export class SaveManager {
    */
   attachToBus(bus: EventBus<WebGtaEvents>): () => void {
     const offs: Array<() => void> = [
-      bus.on('onPlayerStatsChange', ({ health, armor, stamina, cash }) => {
-        this.updatePlayer({ health, armor, stamina, cash });
+      bus.on('onPlayerStatsChange', ({ health, armor, stamina, cash, medkits }) => {
+        this.updatePlayer({
+          health,
+          armor,
+          stamina,
+          cash,
+          ...(medkits !== undefined ? { medkits } : {}),
+        });
       }),
       bus.on('onWeaponChange', ({ weaponId, ammoInMagazine, reserveAmmo }) => {
         const owned = this.current.weapons.owned.includes(weaponId)
@@ -1312,6 +1322,7 @@ function sanitizePlayerPatch(patch: Partial<PlayerSave>): Partial<PlayerSave> {
   if (patch.armor !== undefined) out.armor = clampNumber(patch.armor, 0, 0, 100);
   if (patch.cash !== undefined) out.cash = Math.round(clampNumber(patch.cash, 0, 0, 1e12));
   if (patch.stamina !== undefined) out.stamina = clampNumber(patch.stamina, 100, 0, 100);
+  if (patch.medkits !== undefined) out.medkits = Math.round(clampNumber(patch.medkits, 0, 0, 9));
   return out;
 }
 
