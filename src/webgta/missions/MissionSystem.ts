@@ -3,7 +3,7 @@ import type { WebGtaEvents } from '../core/events';
 import type { InputManager } from '../core/InputManager';
 import type { PlayerModule } from '../player/PlayerModule';
 import type { PoliceSystem } from '../police/PoliceSystem';
-import type { SaveManager } from '../save/SaveManager';
+import type { MissionsSave, SaveManager } from '../save/SaveManager';
 import type { VehicleManager } from '../vehicle/VehicleManager';
 import type { World } from '../world';
 import { ChaseTarget } from './ChaseTarget';
@@ -233,12 +233,33 @@ export class MissionSystem {
           this.opponents.stop();
         }
         if (def.kind === 'shadow') {
-          this.chaseTarget.reset();
+          const tx = saved.shadowTargetX;
+          const tz = saved.shadowTargetZ;
+          if (typeof tx === 'number' && Number.isFinite(tx) && typeof tz === 'number' && Number.isFinite(tz)) {
+            const heading =
+              typeof saved.shadowTargetHeading === 'number' && Number.isFinite(saved.shadowTargetHeading)
+                ? saved.shadowTargetHeading
+                : SHADOW_TARGET_START_YAW;
+            this.chaseTarget.restore(tx, tz, heading, saved.shadowTargetArrived);
+          } else {
+            this.chaseTarget.reset();
+          }
         } else {
           this.chaseTarget.stop();
         }
         if (def.kind === 'heist') {
-          this.prepareHeistCar();
+          // War der Spieler beim Speichern im Vipera RS, ist dieser schon aus dem Fahrzeug-Save
+          // gespawnt und aktiv – dann übernehmen statt ein zweites Auto am Start zu setzen.
+          const active = this.vehicles.active;
+          if (active && !active.physics.destroyed && active.physics.spec.id === HEIST_CAR_SPEC_ID) {
+            this.heistCarId = active.id;
+            active.rig.setBodyColor(HEIST_CAR_COLOR);
+            this.heistEntered = true;
+            // Fahndung wurde aus dem Save geladen; kein neuer Alarm nötig.
+            this.heistAlarm = true;
+          } else {
+            this.prepareHeistCar();
+          }
         } else {
           this.heistCarId = null;
         }
@@ -286,7 +307,6 @@ export class MissionSystem {
         const specId = def.kind === 'race' ? SPAWNED_VEHICLE_FOR_RACE : SPAWNED_VEHICLE_FOR_JOB;
         const entry = this.vehicles.spawnVehicle(specId, start.x, start.z, start.yaw);
         if (this.vehicles.enterVehicle(entry)) {
-          this.player.touch.reset();
           this.player.setOnFoot(false);
         }
       }
@@ -298,6 +318,10 @@ export class MissionSystem {
       checkpointIndex: 0,
       timeLeftSec: this.core.timeLeftSec,
       packageCondition: this.core.packageCondition,
+      shadowTargetX: null,
+      shadowTargetZ: null,
+      shadowTargetHeading: null,
+      shadowTargetArrived: false,
     });
     this.retryMissionId = null;
     this.retryTimer = 0;
@@ -696,6 +720,7 @@ export class MissionSystem {
         checkpointIndex: this.core.checkpointIndex,
         timeLeftSec: this.core.timeLeftSec,
         packageCondition: this.core.packageCondition,
+        ...this.shadowTargetSavePatch(id),
       });
       this.emitProgress(id, def.checkpoints.length);
     }
@@ -706,6 +731,17 @@ export class MissionSystem {
     } else if (id === 'shadow') {
       this.chaseTarget.update(dt, poseX, poseZ);
     }
+  }
+
+  /** Zielwagen-Position für die Schattenfahrt im Spielstand mitschreiben. */
+  private shadowTargetSavePatch(id: MissionId): Partial<MissionsSave> {
+    if (id !== 'shadow') return {};
+    return {
+      shadowTargetX: this.chaseTarget.x,
+      shadowTargetZ: this.chaseTarget.z,
+      shadowTargetHeading: this.chaseTarget.heading,
+      shadowTargetArrived: this.chaseTarget.stopped,
+    };
   }
 
   private emitProgress(id: MissionId, checkpointTotal: number): void {
@@ -752,6 +788,7 @@ export class MissionSystem {
           checkpointIndex: sig.checkpointIndex,
           timeLeftSec: sig.timeLeftSec,
           packageCondition: this.core.packageCondition,
+          ...this.shadowTargetSavePatch(sig.missionId),
         });
         this.bus.emit('onMissionUpdate', {
           missionId: sig.missionId,

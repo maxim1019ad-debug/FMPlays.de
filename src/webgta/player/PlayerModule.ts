@@ -15,7 +15,6 @@ import { PlayerRig } from './PlayerRig';
 import { PLAYER_START, PLAYER_TUNING, isGun } from './playerConfig';
 import { TargetRegistry } from './targets';
 import { ThirdPersonCamera } from './ThirdPersonCamera';
-import { TouchControls } from './TouchControls';
 
 export interface PlayerModuleOptions {
   scene: THREE.Scene;
@@ -59,7 +58,6 @@ export class PlayerModule {
   readonly targets: TargetRegistry;
   readonly pickups: AmmoPickups;
   readonly hud: PlayerHud;
-  readonly touch: TouchControls;
 
   private readonly scene: THREE.Scene;
   private readonly input: InputManager;
@@ -134,7 +132,6 @@ export class PlayerModule {
 
     const parent = options.parentElement ?? document.body;
     this.hud = new PlayerHud(parent);
-    this.touch = new TouchControls(parent);
 
     this.unsubscribeDamage = this.bus
       ? this.bus.on('onDamage', (event) => {
@@ -173,9 +170,6 @@ export class PlayerModule {
     this.onFoot = enabled;
     this.rig.root.visible = enabled;
     this.combat.projectiles.mesh.visible = enabled;
-    if (!enabled) {
-      this.touch.reset();
-    }
   }
 
   /** Externe Schadensquelle (Polizei, Fahrzeuge, Explosionen). */
@@ -187,7 +181,6 @@ export class PlayerModule {
     if (this.disposed) return;
     const step = Math.min(Math.max(dt, 0), 0.05);
     const input = this.input;
-    const touch = this.touch;
 
     // Kollisionsboxen der Welt regelmaessig aktualisieren (nur Array-Inhalt, keine neue Referenz).
     if (this.dynamicColliders) {
@@ -200,9 +193,9 @@ export class PlayerModule {
       }
     }
 
-    // Blick: Maus (Pointer-Lock/Rechtsklick) + Touch-Drag.
-    let lookX = touch.lookDx;
-    let lookY = touch.lookDy;
+    // Blick: Maus (Pointer-Lock/Rechtsklick); Touch-Wischen läuft über den InputManager.
+    let lookX = 0;
+    let lookY = 0;
     if (this.onFoot && !this.controller.dead) {
       const mouse = input.consumeMouseDelta();
       lookX += mouse.x;
@@ -238,17 +231,6 @@ export class PlayerModule {
     const wheel = this.onFoot ? input.consumeWheel() : 0;
 
     if (this.onFoot) {
-      moveX += touch.moveX;
-      moveZ += touch.moveY;
-      // Volles Auslenken des Joysticks nach vorn sprintet.
-      if (touch.moveY > 0.92) sprint = true;
-      jumpPressed = jumpPressed || touch.jumpPressed;
-      crouchHeld = crouchHeld || touch.crouchHeld;
-      aimHeld = aimHeld || touch.aimHeld;
-      fireHeld = fireHeld || touch.fireHeld;
-      firePressed = firePressed || touch.firePressed;
-      reloadPressed = reloadPressed || touch.reloadPressed;
-      nextWeaponPressed = nextWeaponPressed || touch.swapPressed;
       if (!this.controller.dead) {
         if (input.wasPressed('interact')) this.options.onInteract?.();
         if (input.wasPressed('enterVehicle')) this.options.onEnterVehicle?.();
@@ -388,7 +370,6 @@ export class PlayerModule {
     });
 
     this.hud.update(step, this.controller.getStats(), this.combat.getHudState(), this.controller.dead);
-    touch.endFrame();
   }
 
   dispose(): void {
@@ -406,7 +387,6 @@ export class PlayerModule {
     this.rig.dispose();
     this.pickups.dispose();
     this.hud.dispose();
-    this.touch.dispose();
     this.targets.clear();
   }
 }

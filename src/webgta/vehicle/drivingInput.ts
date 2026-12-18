@@ -1,10 +1,12 @@
 import {
   applyDeadzone,
+  applyJoystickMode,
   clamp01,
   clampSigned,
   shapeSteerInput,
   shapeTriggerInput,
 } from '../core/analogInput';
+import type { JoystickMode, SteeringSensitivity } from '../save/SaveManager';
 import type { VehicleInputState } from './VehiclePhysics';
 
 export interface RawDrivingInput {
@@ -42,6 +44,8 @@ export class DrivingInputProcessor {
   private steerValue = 0;
   private throttleValue = 0;
   private brakeValue = 0;
+  private sensitivity: SteeringSensitivity = 'normal';
+  private joystickMode: JoystickMode = 'analog';
   private readonly out: VehicleInputState = { throttle: 0, brake: 0, steer: 0, handbrake: false, nitro: false };
 
   get steer(): number {
@@ -54,6 +58,24 @@ export class DrivingInputProcessor {
 
   get brake(): number {
     return this.brakeValue;
+  }
+
+  /** Lenk-Empfindlichkeit: sanft (niedrig), normal oder direkt (hoch). */
+  setSensitivity(sensitivity: SteeringSensitivity): void {
+    this.sensitivity = sensitivity;
+  }
+
+  getSensitivity(): SteeringSensitivity {
+    return this.sensitivity;
+  }
+
+  /** Joystick analog (dosiert) oder digital (D-Pad-Verhalten). */
+  setJoystickMode(mode: JoystickMode): void {
+    this.joystickMode = mode;
+  }
+
+  getJoystickMode(): JoystickMode {
+    return this.joystickMode;
   }
 
   reset(): void {
@@ -69,13 +91,22 @@ export class DrivingInputProcessor {
 
   update(dt: number, raw: RawDrivingInput, speed = 0, maxSpeed = 1): VehicleInputState {
     const step = Math.max(0, Math.min(0.1, Number.isFinite(dt) ? dt : 0));
-    const stickX = applyDeadzone(raw.stickX, STICK_DEADZONE);
-    const stickY = applyDeadzone(raw.stickY, STICK_DEADZONE);
+    const rawStick = applyJoystickMode(
+      applyDeadzone(raw.stickX, STICK_DEADZONE),
+      applyDeadzone(raw.stickY, STICK_DEADZONE),
+      this.joystickMode,
+    );
+    const stickX = rawStick.x;
+    const stickY = rawStick.y;
 
     // Lenkung: Joystick analog geformt, Tastatur digital (-1/0/+1). Ungenutzt → 0.
     const keySteer = (raw.right ? 1 : 0) - (raw.left ? 1 : 0);
     const speedFrac = maxSpeed > 0 ? clamp01(speed / maxSpeed) : 0;
-    const steerTarget = clampSigned(shapeSteerInput(stickX, speedFrac) + keySteer);
+    const sensitivityScale =
+      this.sensitivity === 'low' ? 0.72 : this.sensitivity === 'high' ? 1.25 : 1;
+    const steerTarget = clampSigned(
+      shapeSteerInput(stickX, speedFrac) * sensitivityScale + keySteer * sensitivityScale,
+    );
     const steerTau = steerTarget === 0 || Math.sign(steerTarget) !== Math.sign(this.steerValue)
       ? STEER_RELEASE_TAU
       : STEER_ATTACK_TAU;

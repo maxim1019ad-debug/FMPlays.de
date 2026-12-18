@@ -179,6 +179,11 @@ export class VehicleRig {
   private readonly wheels: WheelRig[] = [];
   private readonly lightbarGroup = new THREE.Group();
   private readonly roofSignGroup = new THREE.Group();
+  /** Scheibenwischer (nur Spielerauto bei Regen, einfache angedeutete Arme). */
+  private readonly wiperGroup = new THREE.Group();
+  private readonly wiperArms: THREE.Group[] = [];
+  private wiperActive = false;
+  private wiperPhase = 0;
   private readonly headSpot: THREE.SpotLight;
   private readonly allBodyMeshes: THREE.Mesh[] = [];
 
@@ -398,6 +403,23 @@ export class VehicleRig {
     for (const side of [1, -1]) {
       this.exhaustOffsets.push(new THREE.Vector3(side * 0.36, 0.26, -halfL - 0.02));
     }
+
+    // Scheibenwischer: zwei schmale Arme an der Frontscheibe, die bei Regen wischen.
+    this.wiperGroup.name = 'Wipers';
+    const wiperMat = new THREE.MeshStandardMaterial({ color: 0x0a0b0d, roughness: 0.75, metalness: 0.2 });
+    this.ownedMaterials.push(wiperMat);
+    const wiperGeo = this.trackGeometry(new THREE.BoxGeometry(0.035, 0.52, 0.018));
+    wiperGeo.translate(0, 0.26, 0);
+    for (const side of [1, -1]) {
+      const pivot = new THREE.Group();
+      pivot.position.set(side * halfW * 0.38, H * 0.56, halfL * 0.26);
+      pivot.rotation.x = -0.3;
+      pivot.add(new THREE.Mesh(wiperGeo, wiperMat));
+      this.wiperGroup.add(pivot);
+      this.wiperArms.push(pivot);
+    }
+    this.wiperGroup.visible = false;
+    this.bodyRoll.add(this.wiperGroup);
 
     // Detail-Optik (unabhängig vom Template): Grill, Schilder, Auspuff, Spiegel, Spoiler, Innenraum.
     this.buildDetailOverlay(headY);
@@ -1043,10 +1065,26 @@ export class VehicleRig {
       this.bodyMaterial.clearcoat = 1.0;
     }
 
+    // Scheibenwischer: wischen nur, wenn aktiv (Regen) und nicht im Fern-LOD.
+    this.wiperGroup.visible = this.wiperActive && !this.lodFar;
+    if (this.wiperActive) {
+      this.wiperPhase += safeDt * 8.5;
+      const sweep = Math.sin(this.wiperPhase) * 0.55;
+      for (let i = 0; i < this.wiperArms.length; i += 1) {
+        const base = i === 0 ? -0.55 : 0.55;
+        this.wiperArms[i]!.rotation.z = base + sweep;
+      }
+    }
+
     // LOD: Details und Schattenwurf bei weiter Entfernung sparen.
     this.overlayGroup.visible = !this.lodFar;
     this.lightbarGroup.visible = spec.hasLightbar && !this.lodFar;
     this.roofSignGroup.visible = spec.hasRoofSign && !this.lodFar;
+  }
+
+  /** Schaltet die Scheibenwischer an/aus (sichtbar nur bei Regen am Spielerauto). */
+  setWipers(active: boolean): void {
+    this.wiperActive = active;
   }
 
   /** Aktiviert/deaktiviert das echte SpotLight (nur für das Spielerauto). */
@@ -1063,6 +1101,7 @@ export class VehicleRig {
     // die sonst Draw Calls und Schattenwurf kosten).
     this.detailGroup.visible = !far;
     this.overlayGroup.visible = !far;
+    this.wiperGroup.visible = this.wiperActive && !far;
     this.lightbarGroup.visible = this.spec.hasLightbar && !far;
     this.roofSignGroup.visible = this.spec.hasRoofSign && !far;
     if (far) this.headSpot.visible = false;

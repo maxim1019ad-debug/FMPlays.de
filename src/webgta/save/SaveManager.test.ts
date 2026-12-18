@@ -4,6 +4,7 @@ import { EventBus } from '../core/EventBus.ts';
 import type { WebGtaEvents } from '../core/events.ts';
 import {
   LEGACY_SETTINGS_KEY,
+  LEGACY_WEATHER_KEY,
   SAVE_KEY,
   SAVE_VERSION,
   SaveManager,
@@ -189,6 +190,85 @@ test('EventBus-Anbindung pflegt Spielstand und speichert nach Missionen', () => 
   off();
   bus.emit('onPlayerStatsChange', { health: 50, armor: 0, stamina: 10, cash: 1 });
   assert.equal(manager.state.player.cash, 900);
+});
+
+test('Wetter liegt im Spielstand und wird wiederhergestellt; alter Schlüssel wird einmalig übernommen', () => {
+  const storage = new MemoryStorage();
+  // Alter Stand: kein weather-Feld, dafür der frühere eigene Schlüssel.
+  const oldSave = createDefaultSave(1000) as unknown as Record<string, unknown>;
+  delete oldSave.weather;
+  storage.setItem(SAVE_KEY, JSON.stringify(oldSave));
+  storage.setItem(LEGACY_WEATHER_KEY, JSON.stringify({ kind: 'rain', auto: false }));
+
+  const manager = new SaveManager({ storage, browserTimer: false });
+  assert.equal(manager.status, 'ok');
+  assert.equal(manager.state.weather.kind, 'rain');
+  assert.equal(manager.state.weather.auto, false);
+  assert.equal(storage.getItem(LEGACY_WEATHER_KEY), null, 'alter Schlüssel wird entfernt');
+
+  manager.updateWeather({ kind: 'cloudy', auto: true });
+  manager.save('manual');
+  const raw = JSON.parse(storage.getItem(SAVE_KEY) ?? '{}') as { weather?: { kind: string; auto: boolean } };
+  assert.deepEqual(raw.weather, { kind: 'cloudy', auto: true });
+
+  // Ein zweiter alter Schlüssel darf das gespeicherte Wetter nicht mehr überschreiben.
+  storage.setItem(LEGACY_WEATHER_KEY, JSON.stringify({ kind: 'rain', auto: true }));
+  const reloaded = new SaveManager({ storage, browserTimer: false });
+  assert.equal(reloaded.state.weather.kind, 'cloudy');
+  assert.equal(reloaded.state.weather.auto, true);
+  assert.equal(storage.getItem(LEGACY_WEATHER_KEY), null);
+});
+
+test('Neue Einstellungen: Lenkung, Joystick, Vibration werden gespeichert und fehlende Felder aufgefüllt', () => {
+  const touchDefault = createDefaultSave(0, { vibration: true });
+  assert.equal(touchDefault.settings.vibration, true);
+  assert.equal(touchDefault.settings.steeringSensitivity, 'normal');
+  assert.equal(touchDefault.settings.joystickMode, 'analog');
+  assert.equal(createDefaultSave(0).settings.vibration, false, 'Desktop-Standard aus');
+
+  const storage = new MemoryStorage();
+  const manager = new SaveManager({ storage, browserTimer: false, defaultSettings: { vibration: true } });
+  assert.equal(manager.state.settings.vibration, true);
+  manager.updateSettings({ steeringSensitivity: 'low', joystickMode: 'digital', vibration: false });
+  manager.save('manual');
+
+  const reloaded = new SaveManager({ storage, browserTimer: false, defaultSettings: { vibration: true } });
+  assert.equal(reloaded.state.settings.steeringSensitivity, 'low');
+  assert.equal(reloaded.state.settings.joystickMode, 'digital');
+  assert.equal(reloaded.state.settings.vibration, false);
+
+  // Altes Save ohne neue Felder: Startwerte (Vibration je Gerät) statt undefined.
+  const old = sanitizeSave({ settings: { preset: 'high', volume: 0.5 } }, { vibration: true });
+  assert.equal(old.settings.vibration, true);
+  assert.equal(old.settings.steeringSensitivity, 'normal');
+  assert.equal(old.settings.joystickMode, 'analog');
+  assert.equal(old.weather.kind, 'clear');
+  const bad = sanitizeSave({ settings: { steeringSensitivity: 'extrem', joystickMode: 'gyro', vibration: 'ja' }, weather: { kind: 'sturm', auto: 'nein' } });
+  assert.equal(bad.settings.steeringSensitivity, 'normal');
+  assert.equal(bad.settings.joystickMode, 'analog');
+  assert.equal(bad.settings.vibration, false);
+  assert.equal(bad.weather.kind, 'clear');
+  assert.equal(bad.weather.auto, true);
+});
+
+test('Schattenfahrt-Zielzustand bleibt über Speichern und Laden erhalten', () => {
+  const storage = new MemoryStorage();
+  const manager = new SaveManager({ storage, browserTimer: false });
+  manager.updateMissions({
+    active: 'shadow',
+    timeLeftSec: 88,
+    shadowTargetX: -90.5,
+    shadowTargetZ: -240,
+    shadowTargetHeading: 1.57,
+    shadowTargetArrived: false,
+  });
+  manager.save('pause');
+  const reloaded = new SaveManager({ storage, browserTimer: false });
+  assert.equal(reloaded.state.missions.active, 'shadow');
+  assert.equal(reloaded.state.missions.shadowTargetX, -90.5);
+  assert.equal(reloaded.state.missions.shadowTargetZ, -240);
+  assert.equal(reloaded.state.missions.shadowTargetHeading, 1.57);
+  assert.equal(reloaded.state.missions.shadowTargetArrived, false);
 });
 
 test('resetProgress löscht Fortschritt, behält aber Einstellungen', () => {

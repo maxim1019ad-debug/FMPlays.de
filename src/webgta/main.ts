@@ -41,8 +41,6 @@ import { World } from './world';
 import './styles.css';
 
 const SETTINGS_KEY = 'webgta.settings.v1';
-/** Optionaler Wetterstand (getrennt vom Spielstand, damit SaveManager unverändert bleibt). */
-const WEATHER_KEY = 'webgta.weather.v1';
 /** Reichweite, in der der Spieler ein Fahrzeug mit F betreten kann. */
 const VEHICLE_ENTER_RANGE = 5;
 /** Zuordnung NPC-Fahrzeugart → Fahrzeug-Spec des Spielermoduls (fürs Kavern). */
@@ -122,23 +120,6 @@ function storePreset(preset: GraphicsPresetName): void {
   }
 }
 
-function readStoredWeather(): unknown {
-  try {
-    const raw = window.localStorage.getItem(WEATHER_KEY);
-    return raw ? (JSON.parse(raw) as unknown) : null;
-  } catch {
-    return null;
-  }
-}
-
-function storeWeather(snapshot: unknown): void {
-  try {
-    window.localStorage.setItem(WEATHER_KEY, JSON.stringify(snapshot));
-  } catch {
-    // Speichern ist optional.
-  }
-}
-
 function showFatalError(message: string): void {
   const loading = document.getElementById('webgta-loading');
   const error = document.getElementById('webgta-error');
@@ -188,7 +169,7 @@ async function boot(): Promise<void> {
   const bus = new EventBus<WebGtaEvents>();
   const input = new InputManager(window, { pointerLockElement: canvas });
   const audio = new AudioEngine();
-  const save = new SaveManager();
+  const save = new SaveManager({ defaultSettings: { vibration: touchCapable } });
   // Ohne manuell gespeichertes Preset das erkannte Start-Preset in die Einstellungen schreiben,
   // damit automatische Spielstände es nicht später durch den Standardwert („medium“) ersetzen.
   if (storedPreset === null) {
@@ -214,10 +195,8 @@ async function boot(): Promise<void> {
     return;
   }
 
-  // Optional gespeicherten Wetterstand wiederherstellen (sonst klar mit Automatik).
-  if (!renderer.weather.restoreSnapshot(readStoredWeather())) {
-    renderer.weather.restore('clear', true);
-  }
+  // Gespeicherten Wetterstand aus dem Spielstand wiederherstellen (sonst klar mit Automatik).
+  renderer.weather.restore(save.state.weather.kind, save.state.weather.auto);
 
   loadingText.textContent = 'Stadt, Straßen und Assets werden geladen …';
   let world: World;
@@ -289,7 +268,6 @@ async function boot(): Promise<void> {
     spawn: { x: spawnPoint.x, y: spawnGround, z: spawnPoint.z, yaw: spawnPoint.yaw },
     onEnterVehicle: () => {
       if (police.tryHijackVehicle(vehicles.manager)) {
-        player.touch.reset();
         player.setOnFoot(false);
         return;
       }
@@ -320,7 +298,6 @@ async function boot(): Promise<void> {
               entry.physics.health = entry.physics.spec.maxHealth * ratio;
             }
             if (vehicles.manager.enterVehicle(entry)) {
-              player.touch.reset();
               player.setOnFoot(false);
               bus.emit('onNotification', {
                 text: `${hijacked.label} gekapert!`,
@@ -333,7 +310,6 @@ async function boot(): Promise<void> {
         }
       }
       if (best && vehicles.manager.enterVehicle(best)) {
-        player.touch.reset();
         player.setOnFoot(false);
       } else {
         bus.emit('onNotification', {
@@ -419,10 +395,8 @@ async function boot(): Promise<void> {
     },
   });
 
-  // HUD, Minimap, Menüs und Touch-Steuerung kommen aus ui/ – das kleine Spieler-HUD
-  // und die einfache Spieler-Touch-Leiste werden ausgeblendet/entfernt.
+  // HUD, Minimap, Menüs und Touch-Steuerung kommen aus ui/ – das kleine Spieler-HUD wird ausgeblendet.
   player.hud.root.style.display = 'none';
-  player.touch.dispose();
 
   // Kamera-Übergang weich zwischen zu Fuß und Fahrzeug.
   let cameraBlendPending = false;
@@ -505,6 +479,11 @@ async function boot(): Promise<void> {
 
   // Fokus für die Schattenkamera: Startpunkt des Spielers.
   renderer.updateShadowFollow(player.focusPoint);
+
+  const persistWeather = (): void => {
+    save.updateWeather(renderer.weather.serialize());
+    save.save('settings');
+  };
 
   const emitTimeIfChanged = (): void => {
     const hourFloor = Math.floor(dayState.timeHours);
@@ -634,11 +613,11 @@ async function boot(): Promise<void> {
     } else if (event.code === 'F7' && !event.repeat) {
       event.preventDefault();
       renderer.weather.cycleWeather({ keepAuto: false });
-      storeWeather(renderer.weather.serialize());
+      persistWeather();
     } else if (event.code === 'F8' && !event.repeat) {
       event.preventDefault();
       renderer.weather.setAuto(!renderer.weather.state.auto);
-      storeWeather(renderer.weather.serialize());
+      persistWeather();
     } else if (event.code === 'F9' && !event.repeat) {
       event.preventDefault();
       perf.toggleOverlay();
@@ -765,10 +744,11 @@ async function boot(): Promise<void> {
       // Wetter weich fortschreiben (nur wenn die Simulation läuft, also nicht im Pause-Menü).
       const weatherState = renderer.stepWeather(dt);
       world.setWeather(weatherState);
+      vehicles.manager.setWeatherRain(weatherState.rain);
       weatherSaveTimer += dt;
       if (weatherSaveTimer >= 5) {
         weatherSaveTimer = 0;
-        storeWeather(renderer.weather.serialize());
+        save.updateWeather(renderer.weather.serialize());
       }
       cameraPrePos.copy(renderer.camera.position);
       cameraPreQuat.copy(renderer.camera.quaternion);
@@ -962,7 +942,6 @@ async function boot(): Promise<void> {
     if (!vehicles.manager.active) return;
     vehicles.manager.exitVehicle();
     if (vehicles.manager.active) vehicles.manager.active = null;
-    player.touch.reset();
     player.setOnFoot(true);
   };
 
@@ -993,7 +972,7 @@ async function boot(): Promise<void> {
     hours = 17.5;
     autoCycle = true;
     renderer.weather.restore('clear', true);
-    storeWeather(renderer.weather.serialize());
+    save.updateWeather({ kind: 'clear', auto: true });
     elapsedSeconds = 0;
     lastEmittedHour = -1;
     lastEmittedPhase = dayState.phase;
@@ -1026,6 +1005,7 @@ async function boot(): Promise<void> {
     elapsedSeconds = Math.max(0, state.time.day - 1) * 1200;
     lastEmittedHour = -1;
     lastEmittedPhase = dayState.phase;
+    renderer.weather.restore(state.weather.kind, state.weather.auto);
     dayState = evaluateDayCycle(hours);
     renderer.setDayState(dayState);
     emitTimeIfChanged();
@@ -1051,7 +1031,6 @@ async function boot(): Promise<void> {
           entry.rig.setBodyColor(state.vehicle.color);
         }
         if (vehicles.manager.enterVehicle(entry)) {
-          player.touch.reset();
           player.setOnFoot(false);
         }
       }
@@ -1094,6 +1073,12 @@ async function boot(): Promise<void> {
     },
     onAimAssist: (enabled) => {
       player.setAimAssistEnabled(enabled);
+    },
+    onSteeringSensitivity: (value) => {
+      vehicles.manager.setSteeringSensitivity(value);
+    },
+    onJoystickMode: (mode) => {
+      vehicles.manager.setJoystickMode(mode);
     },
   });
   ui.setMinimapData(world.minimap);
@@ -1265,12 +1250,12 @@ async function boot(): Promise<void> {
     getWeather: () => ({ ...renderer.weather.state, label: WEATHER_LABELS[renderer.weather.state.kind] }),
     setWeather: (kind: WeatherKind, options?: { immediate?: boolean; keepAuto?: boolean }) => {
       renderer.weather.setWeather(kind, options);
-      storeWeather(renderer.weather.serialize());
+      persistWeather();
       return { ...renderer.weather.state, label: WEATHER_LABELS[renderer.weather.state.kind] };
     },
     setWeatherAuto: (enabled: boolean) => {
       renderer.weather.setAuto(enabled);
-      storeWeather(renderer.weather.serialize());
+      persistWeather();
     },
     setTimeFastForward: (factor: number) => {
       timeFastForward = Number.isFinite(factor) ? Math.max(1, Math.min(240, factor)) : 1;
@@ -1299,7 +1284,8 @@ async function boot(): Promise<void> {
   const cleanup = (): void => {
     loop.stop();
     perf.dispose();
-    storeWeather(renderer.weather.serialize());
+    save.updateWeather(renderer.weather.serialize());
+    if (ui?.isPlaying) save.save('auto');
     window.removeEventListener('keydown', onDebugKeyDown);
     window.removeEventListener('keyup', onDebugKeyUp);
     window.removeEventListener('resize', resize);

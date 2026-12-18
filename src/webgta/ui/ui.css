@@ -957,7 +957,9 @@
 
 .wg-preset-btn.is-active,
 .wg-touchmode-btn.is-active,
-.wg-ctlmode-btn.is-active {
+.wg-ctlmode-btn.is-active,
+.wg-steer-btn.is-active,
+.wg-joystick-btn.is-active {
   border-color: #ff3fa4;
   background: linear-gradient(180deg, rgba(255, 63, 164, 0.32), rgba(255, 63, 164, 0.1));
   color: #fff;
@@ -971,7 +973,8 @@
   cursor: pointer;
 }
 
-.wg-aimassist-btn {
+.wg-aimassist-btn,
+.wg-vibration-btn {
   width: 100%;
   min-height: 44px;
 }
@@ -981,6 +984,13 @@
   background: linear-gradient(180deg, rgba(52, 211, 153, 0.32), rgba(52, 211, 153, 0.1));
   color: #fff;
   box-shadow: 0 0 12px rgba(52, 211, 153, 0.25);
+}
+
+.wg-vibration-btn.is-active {
+  border-color: rgba(56, 217, 255, 0.75);
+  background: linear-gradient(180deg, rgba(56, 217, 255, 0.28), rgba(56, 217, 255, 0.08));
+  color: #fff;
+  box-shadow: 0 0 12px rgba(56, 217, 255, 0.22);
 }
 
 /* Pausenmenü: Einstellungen, Statistik und Erfolge */
@@ -1377,7 +1387,8 @@
     font-size: 11px;
   }
 
-  .wg-menu-panel--pause .wg-aimassist-btn {
+  .wg-menu-panel--pause .wg-aimassist-btn,
+  .wg-menu-panel--pause .wg-vibration-btn {
     min-height: 44px;
     padding: 6px;
     font-size: 11px;
@@ -1432,6 +1443,13 @@
   .wg-menu-panel--start .wg-menu-row .wg-menu-btn {
     min-height: 44px;
     padding: 6px;
+    font-size: 11px;
+  }
+
+  .wg-menu-panel--start .wg-aimassist-btn,
+  .wg-menu-panel--start .wg-vibration-btn {
+    min-height: 32px;
+    padding: 5px 6px;
     font-size: 11px;
   }
 

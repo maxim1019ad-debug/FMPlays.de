@@ -4,7 +4,8 @@ import type { WebGtaEvents } from '../core/events';
 import type { GameLoop } from '../core/GameLoop';
 import type { InputManager } from '../core/InputManager';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
-import type { GameSave, SaveManager, TouchMode } from '../save/SaveManager';
+import { Haptics } from '../core/haptics';
+import type { GameSave, JoystickMode, SaveManager, SteeringSensitivity, TouchMode } from '../save/SaveManager';
 import {
   MISSION_START_HINT,
   TUTORIAL_DESKTOP,
@@ -37,6 +38,10 @@ export interface GameUiOptions {
   onRestart?(): void;
   /** Zielhilfe an/aus an das Spielermodul weitergeben. */
   onAimAssist?(enabled: boolean): void;
+  /** Lenk-Empfindlichkeit an das Fahrzeugmodul weitergeben. */
+  onSteeringSensitivity?(value: SteeringSensitivity): void;
+  /** Joystick-Modus (analog/digital) weitergeben. */
+  onJoystickMode?(mode: JoystickMode): void;
 }
 
 /**
@@ -69,6 +74,9 @@ export class GameUi {
   private readonly onContinueCallback?: (state: GameSave) => void;
   private readonly onRestartCallback?: () => void;
   private readonly onAimAssistCallback?: (enabled: boolean) => void;
+  private readonly onSteeringSensitivityCallback?: (value: SteeringSensitivity) => void;
+  private readonly onJoystickModeCallback?: (mode: JoystickMode) => void;
+  private readonly haptics = new Haptics();
 
   private readonly unsubscribers: Array<() => void> = [];
   private playing = false;
@@ -127,6 +135,8 @@ export class GameUi {
     this.onContinueCallback = options.onContinue;
     this.onRestartCallback = options.onRestart;
     this.onAimAssistCallback = options.onAimAssist;
+    this.onSteeringSensitivityCallback = options.onSteeringSensitivity;
+    this.onJoystickModeCallback = options.onJoystickMode;
     this.touchDevice =
       options.touchDevice ??
       (typeof window !== 'undefined' &&
@@ -164,6 +174,9 @@ export class GameUi {
       onVolume: (volume) => this.changeVolume(volume),
       onTouchMode: (mode) => this.changeTouchMode(mode),
       onAimAssist: (enabled) => this.changeAimAssist(enabled),
+      onSteeringSensitivity: (value) => this.changeSteeringSensitivity(value),
+      onJoystickMode: (mode) => this.changeJoystickMode(mode),
+      onVibration: (enabled) => this.changeVibration(enabled),
       onUiSound: () => {
         this.unlockAudio();
         this.audio.playUiClick(660);
@@ -173,11 +186,26 @@ export class GameUi {
     this.menus.setSettings(settings);
     this.audio.setVolume(settings.volume);
     this.onAimAssistCallback?.(settings.aimAssist);
+    this.onSteeringSensitivityCallback?.(settings.steeringSensitivity);
+    this.onJoystickModeCallback?.(settings.joystickMode);
+    this.haptics.setEnabled(settings.vibration);
     this.applyTouchMode(settings.touchControls);
     this.unsubscribers.push(this.save.attachToBus(this.bus));
     this.unsubscribers.push(
       this.bus.on('onPresetChange', () => {
         this.syncSettingsUi();
+      }),
+    );
+    // Vibrationsfeedback: starker Crash, Verhaftung, Mission geschafft (mit Cooldown).
+    this.unsubscribers.push(
+      this.bus.on('onDamage', ({ targetKind, amount }) => {
+        if (targetKind === 'vehicle' && amount >= 8) this.haptics.trigger('crash');
+      }),
+      this.bus.on('onWantedOutcome', ({ outcome }) => {
+        if (outcome === 'busted') this.haptics.trigger('busted');
+      }),
+      this.bus.on('onMissionUpdate', ({ status }) => {
+        if (status === 'completed') this.haptics.trigger('success');
       }),
     );
 
@@ -229,6 +257,9 @@ export class GameUi {
     this.menus.setSettings(loaded.state.settings);
     this.audio.setVolume(loaded.state.settings.volume);
     this.onAimAssistCallback?.(loaded.state.settings.aimAssist);
+    this.onSteeringSensitivityCallback?.(loaded.state.settings.steeringSensitivity);
+    this.onJoystickModeCallback?.(loaded.state.settings.joystickMode);
+    this.haptics.setEnabled(loaded.state.settings.vibration);
     this.applyTouchMode(loaded.state.settings.touchControls);
     this.hud.resetTransient();
     // Erst Spielstand wiederherstellen, dann Preset anwenden (Polizei-Preset feuert onWantedChange)
@@ -357,6 +388,27 @@ export class GameUi {
     this.menus.setSettings(this.save.state.settings);
   }
 
+  private changeSteeringSensitivity(value: SteeringSensitivity): void {
+    this.save.updateSettings({ steeringSensitivity: value });
+    this.save.save('settings');
+    this.onSteeringSensitivityCallback?.(value);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeJoystickMode(mode: JoystickMode): void {
+    this.save.updateSettings({ joystickMode: mode });
+    this.save.save('settings');
+    this.onJoystickModeCallback?.(mode);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeVibration(enabled: boolean): void {
+    this.save.updateSettings({ vibration: enabled });
+    this.save.save('settings');
+    this.haptics.setEnabled(enabled);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
   private applyTouchMode(mode: TouchMode): void {
     this.touchVisible = mode === 'on' || (mode === 'auto' && this.touchDevice);
     this.hud.setTouchLayout(this.touchVisible);
@@ -371,6 +423,7 @@ export class GameUi {
 
   private syncSettingsUi(): void {
     this.menus.setSettings(this.save.state.settings);
+    this.haptics.setEnabled(this.save.state.settings.vibration);
   }
 
   // ------------------------------------------------------------ Frame-Update

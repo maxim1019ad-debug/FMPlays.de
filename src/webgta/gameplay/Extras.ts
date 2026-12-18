@@ -386,7 +386,6 @@ export class Extras {
       taxi.rig.root.position.set(TAXI_STAND.vehicleX, 0, TAXI_STAND.vehicleZ);
       taxi.rig.root.rotation.y = TAXI_STAND.vehicleHeading;
       if (!this.vehicles.enterVehicle(taxi)) return;
-      this.player.touch.reset();
       this.player.setOnFoot(false);
       active = this.vehicles.active;
     }

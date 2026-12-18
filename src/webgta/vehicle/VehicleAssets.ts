@@ -48,10 +48,23 @@ function isHiddenNode(name: string): boolean {
  * und ermittelt Radzentren, Radradius und Karosserie-/Scheiben-Knoten.
  * Schlägt das Laden fehl, bleibt das Template null und die Fahrzeuge werden prozedural gebaut.
  */
+/** 1×1 weiße PNG als Data-URL: fängt die fehlende Kenney-Car-Kit-Textur ohne Netz-Fehler ab. */
+const BLANK_TEXTURE_URL =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl2nXcAAAAASUVORK5CYII=';
+
 export class VehicleTemplateCache {
-  private readonly loader = new GLTFLoader();
+  private readonly loader: GLTFLoader;
   private readonly templates = new Map<string, VehicleTemplate>();
   private readonly pending = new Map<string, Promise<VehicleTemplate | null>>();
+
+  constructor() {
+    // Die Kenney-Fahrzeug-GLBs verweisen auf eine externe Textures/colormap.png, die nicht
+    // im Repo liegt. Statt einer fehlgeschlagenen Anfrage (Konsole/Warnung) eine leere Textur
+    // liefern; loadInternal entfernt die Map danach, damit die Lackfarbe der Spec erhalten bleibt.
+    const manager = new THREE.LoadingManager();
+    manager.setURLModifier((url) => (url.endsWith('Textures/colormap.png') ? BLANK_TEXTURE_URL : url));
+    this.loader = new GLTFLoader(manager);
+  }
 
   get(url: string): VehicleTemplate | null {
     return this.templates.get(url) ?? null;
@@ -81,6 +94,21 @@ export class VehicleTemplateCache {
     const gltf = await this.loader.loadAsync(url);
     const source = gltf.scene;
     source.updateMatrixWorld(true);
+    // Ersatz-Textur der Kenney-Modelle wieder entfernen (Aussehen bleibt die einfarbige Lackierung).
+    source.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return;
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      for (const material of materials) {
+        if (
+          material instanceof THREE.MeshStandardMaterial &&
+          material.map &&
+          (material.map.name === 'colormap' || material.map.source.data === null || material.map.source.data === undefined || material.map.image === undefined)
+        ) {
+          material.map = null;
+          material.needsUpdate = true;
+        }
+      }
+    });
 
     const bounds = new THREE.Box3().setFromObject(source);
     const size = bounds.getSize(new THREE.Vector3());

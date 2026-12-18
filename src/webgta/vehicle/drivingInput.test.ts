@@ -133,6 +133,25 @@ test('Vollgas aus dem Stand: Eingabe bleibt sofort 1, Physik unverändert', () =
   assert.ok(Math.abs(viaProcessor.speed - direct.speed) < 1e-6);
 });
 
+test('Lenk-Empfindlichkeit und Joystick-Modus wirken auf die Eingabe', () => {
+  const soft = new DrivingInputProcessor();
+  soft.setSensitivity('low');
+  const direct = new DrivingInputProcessor();
+  direct.setSensitivity('high');
+  const softHold = run(soft, raw({ stickX: 1 }), 1.0, 0, 40);
+  const directHold = run(direct, raw({ stickX: 1 }), 1.0, 0, 40);
+  assert.ok(softHold.steer > 0.6 && softHold.steer < 0.8, `sanfte Lenkung: ${softHold.steer}`);
+  assert.ok(directHold.steer > 0.99, `direkte Lenkung: ${directHold.steer}`);
+
+  // Digital: halbe Auslenkung zählt nicht, volle wird zu 1/0.
+  const digital = new DrivingInputProcessor();
+  digital.setJoystickMode('digital');
+  assert.equal(run(digital, raw({ stickX: 0.3 }), 0.5, 0, 40).steer, 0, 'unter Schwelle kein Lenkeinschlag');
+  assert.ok(run(digital, raw({ stickX: 0.7 }), 1.0, 0, 40).steer > 0.99, 'über Schwelle voller Einschlag');
+  assert.equal(digital.getJoystickMode(), 'digital');
+  assert.equal(digital.getSensitivity(), 'normal');
+});
+
 test('Dosiertes Joystick-Gas beschleunigt langsamer als Vollgas', () => {
   const spec = getVehicleSpec('kestrel240');
   const half = new VehiclePhysics(spec);

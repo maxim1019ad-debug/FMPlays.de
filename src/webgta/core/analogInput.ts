@@ -59,6 +59,24 @@ export function shapeTriggerInput(value: number): number {
   return Math.pow(v, 1.2);
 }
 
+/**
+ * Joystick-Modus: analog = volle Auslenkung, digital = wie ein D-Pad (nur 0 / ±1 ab Schwelle).
+ */
+export function applyJoystickMode(
+  x: number,
+  y: number,
+  mode: 'analog' | 'digital',
+  threshold = 0.45,
+): { x: number; y: number } {
+  const sx = clampSigned(x);
+  const sy = clampSigned(y);
+  if (mode !== 'digital') return { x: sx, y: sy };
+  return {
+    x: Math.abs(sx) >= threshold ? Math.sign(sx) : 0,
+    y: Math.abs(sy) >= threshold ? Math.sign(sy) : 0,
+  };
+}
+
 export interface PlayerMoveInput {
   x: number;
   z: number;
@@ -73,9 +91,16 @@ export const SPRINT_STICK_THRESHOLD = 0.92;
  * Kombiniert digitale Tastatur-/Button-Eingaben (je -1, 0, +1) mit dem analogen
  * Joystick zu einer Bewegung. Betrag < 1 bedeutet langsameres Gehen.
  */
-export function combinePlayerMove(keyX: number, keyZ: number, stickX: number, stickY: number): PlayerMoveInput {
-  let x = keyX + clampSigned(stickX);
-  let z = keyZ + clampSigned(stickY);
+export function combinePlayerMove(
+  keyX: number,
+  keyZ: number,
+  stickX: number,
+  stickY: number,
+  joystickMode: 'analog' | 'digital' = 'analog',
+): PlayerMoveInput {
+  const stick = applyJoystickMode(stickX, stickY, joystickMode);
+  let x = keyX + stick.x;
+  let z = keyZ + stick.y;
   const len = Math.hypot(x, z);
   if (len > 1) {
     x /= len;

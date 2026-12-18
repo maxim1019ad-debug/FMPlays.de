@@ -1,14 +1,24 @@
 import type { EventBus } from '../core/EventBus';
 import type { WeaponId, WebGtaEvents } from '../core/events';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
+import { isWeatherKind, type WeatherKind } from '../gfx/weather';
 
 /** LocalStorage-Schlüssel laut Inhalte-Plan. */
 export const SAVE_KEY = 'nebelhafen.save.v1';
 export const SAVE_VERSION = 1;
 /** Bisheriger Einstellungs-Schlüssel (Preset) – bleibt für Abwärtskompatibilität erhalten. */
 export const LEGACY_SETTINGS_KEY = 'webgta.settings.v1';
+/** Früherer separater Wetter-Schlüssel; wird beim Laden einmalig ins Save übernommen. */
+export const LEGACY_WEATHER_KEY = 'webgta.weather.v1';
 
 export type TouchMode = 'auto' | 'on' | 'off';
+export type SteeringSensitivity = 'low' | 'normal' | 'high';
+export type JoystickMode = 'analog' | 'digital';
+
+export interface WeatherSave {
+  kind: WeatherKind;
+  auto: boolean;
+}
 
 export interface PlayerSave {
   x: number;
@@ -64,6 +74,11 @@ export interface MissionsSave {
   timeLeftSec: number;
   /** Paketzustand der aktiven Lieferung (0..100). */
   packageCondition: number;
+  /** Schattenfahrt: Position des Zielwagens (null = nicht gespeichert / neu starten). */
+  shadowTargetX: number | null;
+  shadowTargetZ: number | null;
+  shadowTargetHeading: number | null;
+  shadowTargetArrived: boolean;
 }
 
 export interface PickupsSave {
@@ -95,6 +110,12 @@ export interface SettingsSave {
   touchControls: TouchMode;
   /** Zielhilfe an/aus (Standard an). */
   aimAssist: boolean;
+  /** Lenk-Empfindlichkeit (Standard normal). */
+  steeringSensitivity: SteeringSensitivity;
+  /** Joystick analog oder digital (Standard analog). */
+  joystickMode: JoystickMode;
+  /** Vibrationsfeedback (Standard an auf Touch, aus auf Desktop). */
+  vibration: boolean;
 }
 
 export interface GameSave {
@@ -109,6 +130,8 @@ export interface GameSave {
   pickups: PickupsSave;
   stats: StatsSave;
   settings: SettingsSave;
+  /** Wetterstand (früher eigener Schlüssel webgta.weather.v1). */
+  weather: WeatherSave;
   /** Einmal freigeschaltete Erfolge, z. B. { firstJob: true }. */
   achievements: Record<string, boolean>;
 }
@@ -135,6 +158,8 @@ export interface SaveManagerOptions {
   autoSaveMs?: number;
   /** Standard: nur im Browser einen Timer erlauben. */
   browserTimer?: boolean;
+  /** Startwerte für Einstellungen, die im Spielstand fehlen (z. B. Vibration je Gerät). */
+  defaultSettings?: Partial<SettingsSave>;
 }
 
 const WEAPON_IDS: readonly WeaponId[] = ['fists', 'pistol', 'smg', 'shotgun'];
@@ -150,6 +175,11 @@ const MAX_WEAPON_AMMO = 999;
 
 function clampNumber(value: unknown, fallback: number, min: number, max: number): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, value));
+}
+
+function clampNullable(value: unknown, min: number, max: number): number | null {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return null;
   return Math.min(max, Math.max(min, value));
 }
 
@@ -181,12 +211,45 @@ export function isValidTouchMode(value: unknown): value is TouchMode {
   return value === 'auto' || value === 'on' || value === 'off';
 }
 
+export function isValidSteeringSensitivity(value: unknown): value is SteeringSensitivity {
+  return value === 'low' || value === 'normal' || value === 'high';
+}
+
+export function isValidJoystickMode(value: unknown): value is JoystickMode {
+  return value === 'analog' || value === 'digital';
+}
+
 function isPresetName(value: unknown): value is GraphicsPresetName {
   return value === 'low' || value === 'medium' || value === 'high';
 }
 
+function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
+  const base: SettingsSave = {
+    preset: 'medium',
+    volume: 0.7,
+    touchControls: 'auto',
+    aimAssist: true,
+    steeringSensitivity: 'normal',
+    joystickMode: 'analog',
+    vibration: false,
+  };
+  if (!overrides) return base;
+  if (isPresetName(overrides.preset)) base.preset = overrides.preset;
+  if (typeof overrides.volume === 'number' && Number.isFinite(overrides.volume)) {
+    base.volume = Math.max(0, Math.min(1, overrides.volume));
+  }
+  if (isValidTouchMode(overrides.touchControls)) base.touchControls = overrides.touchControls;
+  if (typeof overrides.aimAssist === 'boolean') base.aimAssist = overrides.aimAssist;
+  if (isValidSteeringSensitivity(overrides.steeringSensitivity)) {
+    base.steeringSensitivity = overrides.steeringSensitivity;
+  }
+  if (isValidJoystickMode(overrides.joystickMode)) base.joystickMode = overrides.joystickMode;
+  if (typeof overrides.vibration === 'boolean') base.vibration = overrides.vibration;
+  return base;
+}
+
 /** Startwerte für einen neuen Spielstand (Neon Bay). */
-export function createDefaultSave(nowMs = 0): GameSave {
+export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsSave>): GameSave {
   return {
     version: SAVE_VERSION,
     savedAt: nowMs,
@@ -220,6 +283,10 @@ export function createDefaultSave(nowMs = 0): GameSave {
       checkpointIndex: 0,
       timeLeftSec: 0,
       packageCondition: 100,
+      shadowTargetX: null,
+      shadowTargetZ: null,
+      shadowTargetHeading: null,
+      shadowTargetArrived: false,
     },
     pickups: { collected: [] },
     stats: {
@@ -235,7 +302,8 @@ export function createDefaultSave(nowMs = 0): GameSave {
       hotdogs: 0,
       kills: 0,
     },
-    settings: { preset: 'medium', volume: 0.7, touchControls: 'auto', aimAssist: true },
+    settings: defaultSettingsWith(defaultSettings),
+    weather: { kind: 'clear', auto: true },
     achievements: {},
   };
 }
@@ -312,6 +380,10 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     checkpointIndex: Math.round(clampNumber(missionsRaw.checkpointIndex, 0, 0, 1000)),
     timeLeftSec: clampNumber(missionsRaw.timeLeftSec, 0, 0, 3600),
     packageCondition: clampNumber(missionsRaw.packageCondition, 100, 0, 100),
+    shadowTargetX: clampNullable(missionsRaw.shadowTargetX, -100000, 100000),
+    shadowTargetZ: clampNullable(missionsRaw.shadowTargetZ, -100000, 100000),
+    shadowTargetHeading: clampNullable(missionsRaw.shadowTargetHeading, -Math.PI * 4, Math.PI * 4),
+    shadowTargetArrived: missionsRaw.shadowTargetArrived === true,
   };
 
   const pickupsRaw = asRecord(root.pickups);
@@ -335,22 +407,27 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   };
 
   const settingsRaw = asRecord(root.settings);
+  const fallback = defaultSettingsWith(fallbackSettings);
   const settings: SettingsSave = {
-    preset: isPresetName(settingsRaw.preset)
-      ? settingsRaw.preset
-      : isPresetName(fallbackSettings?.preset)
-        ? fallbackSettings.preset
-        : base.settings.preset,
-    volume: clampNumber(settingsRaw.volume, fallbackSettings?.volume ?? base.settings.volume, 0, 1),
+    preset: isPresetName(settingsRaw.preset) ? settingsRaw.preset : fallback.preset,
+    volume: clampNumber(settingsRaw.volume, fallback.volume, 0, 1),
     touchControls: isValidTouchMode(settingsRaw.touchControls)
       ? settingsRaw.touchControls
-      : (fallbackSettings?.touchControls ?? base.settings.touchControls),
-    aimAssist:
-      typeof settingsRaw.aimAssist === 'boolean'
-        ? settingsRaw.aimAssist
-        : typeof fallbackSettings?.aimAssist === 'boolean'
-          ? fallbackSettings.aimAssist
-          : base.settings.aimAssist,
+      : fallback.touchControls,
+    aimAssist: typeof settingsRaw.aimAssist === 'boolean' ? settingsRaw.aimAssist : fallback.aimAssist,
+    steeringSensitivity: isValidSteeringSensitivity(settingsRaw.steeringSensitivity)
+      ? settingsRaw.steeringSensitivity
+      : fallback.steeringSensitivity,
+    joystickMode: isValidJoystickMode(settingsRaw.joystickMode)
+      ? settingsRaw.joystickMode
+      : fallback.joystickMode,
+    vibration: typeof settingsRaw.vibration === 'boolean' ? settingsRaw.vibration : fallback.vibration,
+  };
+
+  const weatherRaw = asRecord(root.weather);
+  const weather: WeatherSave = {
+    kind: isWeatherKind(weatherRaw.kind) ? weatherRaw.kind : base.weather.kind,
+    auto: typeof weatherRaw.auto === 'boolean' ? weatherRaw.auto : base.weather.auto,
   };
 
   const achievements = cleanAchievementRecord(root.achievements);
@@ -367,6 +444,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     pickups,
     stats,
     settings,
+    weather,
     achievements,
   };
 }
@@ -421,6 +499,7 @@ export class SaveManager {
   private readonly now: () => number;
   private readonly autoSaveMs: number;
   private readonly browserTimer: boolean;
+  private readonly defaultSettings?: Partial<SettingsSave>;
   private current: GameSave;
   private timer: ReturnType<typeof setInterval> | null = null;
   private autoSaveActive = false;
@@ -432,8 +511,9 @@ export class SaveManager {
     this.now = options.now ?? (() => Date.now());
     this.autoSaveMs = Math.max(1000, options.autoSaveMs ?? 30000);
     this.browserTimer = options.browserTimer ?? true;
+    this.defaultSettings = options.defaultSettings;
     this.storage = options.storage ?? resolveBrowserStorage() ?? createMemoryStorage();
-    this.current = createDefaultSave(this.now());
+    this.current = createDefaultSave(this.now(), this.defaultSettings);
     const loaded = this.load();
     this.current = loaded.state;
   }
@@ -472,8 +552,9 @@ export class SaveManager {
     }
     if (raw === null) {
       this.lastStatus = 'missing';
-      const state = createDefaultSave(this.now());
+      const state = createDefaultSave(this.now(), this.defaultSettings);
       this.applyLegacySettings(state);
+      this.applyLegacyWeather(state, true);
       return { status: 'missing', state, message: 'Kein Spielstand vorhanden.' };
     }
     let parsed: unknown;
@@ -482,30 +563,37 @@ export class SaveManager {
     } catch {
       this.clearStorage();
       this.lastStatus = 'corrupt';
-      const state = createDefaultSave(this.now());
+      const state = createDefaultSave(this.now(), this.defaultSettings);
       this.applyLegacySettings(state);
+      this.applyLegacyWeather(state, true);
       return { status: 'corrupt', state, message: 'Spielstand war beschädigt und wurde zurückgesetzt.' };
     }
     if (!isRecord(parsed)) {
       this.clearStorage();
       this.lastStatus = 'corrupt';
-      const state = createDefaultSave(this.now());
+      const state = createDefaultSave(this.now(), this.defaultSettings);
       this.applyLegacySettings(state);
+      this.applyLegacyWeather(state, true);
       return { status: 'corrupt', state, message: 'Spielstand war beschädigt und wurde zurückgesetzt.' };
     }
     if (parsed.version !== SAVE_VERSION) {
       // Unbekannte Version: neu starten.
       this.clearStorage();
       this.lastStatus = 'version';
-      const state = createDefaultSave(this.now());
+      const state = createDefaultSave(this.now(), this.defaultSettings);
       this.applyLegacySettings(state);
+      this.applyLegacyWeather(state, true);
       return {
         status: 'version',
         state,
         message: 'Spielstand hat eine unbekannte Version und wurde zurückgesetzt.',
       };
     }
-    const state = sanitizeSave(parsed);
+    const state = sanitizeSave(parsed, this.defaultSettings);
+    // Altes Wetter nur übernehmen, wenn der Spielstand noch kein gültiges Wetterfeld hat.
+    const savedWeather = asRecord(parsed.weather);
+    const hasWeather = isWeatherKind(savedWeather.kind);
+    this.applyLegacyWeather(state, !hasWeather);
     this.lastStatus = 'ok';
     return { status: 'ok', state, message: 'Spielstand geladen.' };
   }
@@ -539,13 +627,14 @@ export class SaveManager {
   /** Setzt Fortschritt zurück, behält aber die Einstellungen. */
   resetProgress(): void {
     const settings = { ...this.current.settings };
-    this.current = createDefaultSave(this.now());
+    this.current = createDefaultSave(this.now(), this.defaultSettings);
     this.current.settings = settings;
   }
 
   clear(): void {
-    this.current = createDefaultSave(this.now());
+    this.current = createDefaultSave(this.now(), this.defaultSettings);
     this.applyLegacySettings(this.current);
+    this.applyLegacyWeather(this.current, true);
     this.lastStatus = 'missing';
     this.clearStorage();
   }
@@ -670,6 +759,31 @@ export class SaveManager {
         100,
       );
     }
+    if (patch.shadowTargetX !== undefined) {
+      this.current.missions.shadowTargetX = clampNullable(patch.shadowTargetX, -100000, 100000);
+    }
+    if (patch.shadowTargetZ !== undefined) {
+      this.current.missions.shadowTargetZ = clampNullable(patch.shadowTargetZ, -100000, 100000);
+    }
+    if (patch.shadowTargetHeading !== undefined) {
+      this.current.missions.shadowTargetHeading = clampNullable(
+        patch.shadowTargetHeading,
+        -Math.PI * 4,
+        Math.PI * 4,
+      );
+    }
+    if (patch.shadowTargetArrived !== undefined) {
+      this.current.missions.shadowTargetArrived = patch.shadowTargetArrived === true;
+    }
+  }
+
+  updateWeather(patch: Partial<WeatherSave>): void {
+    if (patch.kind !== undefined && isWeatherKind(patch.kind)) {
+      this.current.weather.kind = patch.kind;
+    }
+    if (patch.auto !== undefined && typeof patch.auto === 'boolean') {
+      this.current.weather.auto = patch.auto;
+    }
   }
 
   updatePickups(patch: Partial<PickupsSave>): void {
@@ -743,6 +857,15 @@ export class SaveManager {
     if (patch.aimAssist !== undefined && typeof patch.aimAssist === 'boolean') {
       this.current.settings.aimAssist = patch.aimAssist;
     }
+    if (patch.steeringSensitivity !== undefined && isValidSteeringSensitivity(patch.steeringSensitivity)) {
+      this.current.settings.steeringSensitivity = patch.steeringSensitivity;
+    }
+    if (patch.joystickMode !== undefined && isValidJoystickMode(patch.joystickMode)) {
+      this.current.settings.joystickMode = patch.joystickMode;
+    }
+    if (patch.vibration !== undefined && typeof patch.vibration === 'boolean') {
+      this.current.settings.vibration = patch.vibration;
+    }
     this.mirrorLegacySettings();
   }
 
@@ -799,6 +922,12 @@ export class SaveManager {
       bus.on('onMissionUpdate', ({ missionId, status, checkpointIndex, timeLeftSec }) => {
         const m = this.current.missions;
         if (status === 'started' || status === 'checkpoint') {
+          if (m.active !== missionId) {
+            m.shadowTargetX = null;
+            m.shadowTargetZ = null;
+            m.shadowTargetHeading = null;
+            m.shadowTargetArrived = false;
+          }
           m.active = missionId;
           m.checkpointIndex = checkpointIndex;
           if (typeof timeLeftSec === 'number' && Number.isFinite(timeLeftSec)) {
@@ -809,6 +938,10 @@ export class SaveManager {
           m.active = null;
           m.checkpointIndex = 0;
           m.timeLeftSec = 0;
+          m.shadowTargetX = null;
+          m.shadowTargetZ = null;
+          m.shadowTargetHeading = null;
+          m.shadowTargetArrived = false;
           this.updateStats({ missionsCompleted: m.completed.length });
           this.save('mission');
         } else if (status === 'failed') {
@@ -816,11 +949,19 @@ export class SaveManager {
           if (m.active === missionId) m.active = null;
           m.checkpointIndex = 0;
           m.timeLeftSec = 0;
+          m.shadowTargetX = null;
+          m.shadowTargetZ = null;
+          m.shadowTargetHeading = null;
+          m.shadowTargetArrived = false;
           this.save('mission');
         } else if (status === 'cancelled') {
           if (m.active === missionId) m.active = null;
           m.checkpointIndex = 0;
           m.timeLeftSec = 0;
+          m.shadowTargetX = null;
+          m.shadowTargetZ = null;
+          m.shadowTargetHeading = null;
+          m.shadowTargetArrived = false;
         }
       }),
     ];
@@ -884,6 +1025,36 @@ export class SaveManager {
   private mirrorLegacySettings(): void {
     try {
       this.storage.setItem(LEGACY_SETTINGS_KEY, JSON.stringify({ preset: this.current.settings.preset }));
+    } catch {
+      // Optional.
+    }
+  }
+
+  /**
+   * Übernimmt den früheren separaten Wetter-Schlüssel einmalig in den Spielstand und entfernt ihn.
+   * `apply` = false entfernt den alten Schlüssel nur (Spielstand hat schon ein Wetterfeld).
+   */
+  private applyLegacyWeather(state: GameSave, apply: boolean): void {
+    let raw: string | null = null;
+    try {
+      raw = this.storage.getItem(LEGACY_WEATHER_KEY);
+    } catch {
+      return;
+    }
+    if (raw === null) return;
+    if (apply) {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (isRecord(parsed) && isWeatherKind(parsed.kind)) {
+          state.weather.kind = parsed.kind;
+          state.weather.auto = parsed.auto !== false;
+        }
+      } catch {
+        // Defekter alter Wetterstand wird ignoriert.
+      }
+    }
+    try {
+      this.storage.removeItem(LEGACY_WEATHER_KEY);
     } catch {
       // Optional.
     }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { EventBus } from '../core/EventBus';
 import type { WebGtaEvents } from '../core/events';
 import type { InputManager } from '../core/InputManager';
+import type { JoystickMode, SteeringSensitivity } from '../save/SaveManager';
 import type { VehicleAudio } from '../audio/VehicleAudio';
 import type { ThirdPersonCamera } from '../render/camera';
 import type { VehicleEffects } from './VehicleEffects';
@@ -68,6 +69,7 @@ export class VehicleManager {
   private onFoot = false;
   private footHeading = 0;
   private readonly driveInput = new DrivingInputProcessor();
+  private rainIntensity = 0;
   private disposed = false;
 
   private readonly tempA = new THREE.Vector3();
@@ -272,6 +274,21 @@ export class VehicleManager {
     return { steer: this.driveInput.steer, throttle: this.driveInput.throttle, brake: this.driveInput.brake };
   }
 
+  /** Lenk-Empfindlichkeit aus den Einstellungen anwenden. */
+  setSteeringSensitivity(sensitivity: SteeringSensitivity): void {
+    this.driveInput.setSensitivity(sensitivity);
+  }
+
+  /** Joystick-Modus (analog/digital) aus den Einstellungen anwenden. */
+  setJoystickMode(mode: JoystickMode): void {
+    this.driveInput.setJoystickMode(mode);
+  }
+
+  /** Regenstärke 0..1 (für Scheibenwischer am Spielerauto). */
+  setWeatherRain(rain: number): void {
+    this.rainIntensity = Number.isFinite(rain) ? clamp(rain, 0, 1) : 0;
+  }
+
   // ------------------------------------------------------------ Fester Physikschritt
 
   fixedUpdate(dt: number): void {
@@ -409,6 +426,7 @@ export class VehicleManager {
     rig.root.position.set(p.x, 0, p.z);
     rig.root.rotation.y = p.heading;
     rig.setSpotEnabled(isPlayer && !p.destroyed);
+    rig.setWipers(isPlayer && !p.destroyed && this.rainIntensity > 0.25);
 
     // Blinker: blinkt beim Lenken und läuft kurz nach.
     if (isPlayer && !p.destroyed) {

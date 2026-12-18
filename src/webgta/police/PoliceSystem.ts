@@ -1610,7 +1610,6 @@ export class PoliceSystem {
     this.player.controller.teleport(spot.x, spot.y, spot.z, Math.PI);
     this.player.camera.setYaw(Math.PI);
     this.player.setOnFoot(true);
-    this.player.touch.reset();
 
     this.wantedSystem.reset('Verhaftet');
     this.deactivateAllUnits();

@@ -132,8 +132,7 @@ src/webgta/
   `player/ThirdPersonCamera`-Tests genutzt.
 
 ### `player/`
-- **PlayerModule.ts**: Fassade für Spieler, Kamera, Kampf, HUD, Zielhilfe (`setAimAssistEnabled`),
-  Touch-Overlay.
+- **PlayerModule.ts**: Fassade für Spieler, Kamera, Kampf, HUD, Zielhilfe (`setAimAssistEnabled`).
 - **PlayerController.ts**: Bewegung zu Fuß (WASD, Sprint mit Ausdauer, Sprung, Ducken), Leben,
   Rüstung, Geld, Respawn (`hospital`/`police`/`mission`).
 - **PlayerRig.ts**: Spielermodell.
@@ -144,15 +143,16 @@ src/webgta/
 - **AmmoPickups.ts**: Munitions-Pickups mit Respawn.
 - **collision.ts / playerConfig.ts**: Kollisionshelfer, Startwerte/Waffenkonfiguration.
 - **PlayerHud.ts**: leichtes Spieler-HUD (Leben, Panzer, Ausdauer, Geld, Waffe, Fadenkreuz).
-- **TouchControls.ts**: ältere Spieler-Touch-Overlay-Klasse (von `PlayerModule` gehalten); die
-  sichtbare Touch-Steuerung im Spiel ist `ui/TouchControls.ts`.
+  Die sichtbare Touch-Steuerung im Spiel ist `ui/TouchControls.ts`; die alte,
+  ungenutzte `player/TouchControls.ts` wurde entfernt.
 
 ### `traffic/`
 - **TrafficSystem.ts**: NPC-Autos auf dem Spurgraph, Fußgänger, Panik, Kavern
   (`hijackNearestVehicle`), Schaden, Zeugen, `setPreset()`, `dispose()`.
 - **trafficSim.ts / laneNav.ts / trafficTypes.ts**: Fahrlogik, Spurwechsel-Navigation, Presets
   (`TRAFFIC_PRESETS`), Fahrzeugarten.
-- **carVisuals.ts**: gebündelte InstancedMeshes für NPC-Autos (Nah-LOD + Fern-LOD).
+- **carVisuals.ts**: gebündelte InstancedMeshes für NPC-Autos (Nah-LOD + Fern-LOD), inklusive
+  zusätzlichem `brake`-Overlay, das nur bei bremsenden Autos sichtbar ist.
 - **pedestrianSim.ts / pedestrianVisuals.ts**: Fußgänger-Simulation und Instanced-Darstellung.
 
 ### `police/`
@@ -164,12 +164,13 @@ src/webgta/
 
 ### `ui/`
 - **GameUi.ts**: Fassade für HUD, Minimap, Menüs, Touch-Steuerung, Start/Pause/Neustart/Weiter,
-  Preset-/Lautstärke-/Touch-/Zielhilfe-Einstellungen, Speichern.
+  Preset-/Lautstärke-/Touch-/Zielhilfe-/Lenk-/Joystick-/Vibrationseinstellungen, Haptics, Speichern.
 - **Hud.ts**: HUD (Leben, Rüstung, Geld, Waffe/Munition, Fahndungssterne, Fahrzeugtempo/Nitro,
   Missionsanzeige, Tutorial, Toasts, Pause- und „?“-Hilfe-Button).
 - **Minimap.ts**: Canvas-Minimap (Straßen, Distrikte, POIs, Missionsmarker, Läden, Taxi, Pakete).
-- **Menus.ts**: Start- und Pausenmenü (Spielen/Weiter, Neustart mit Bestätigung, Einstellungen,
-  Statistik, Erfolge, aufklappbare Steuerungs-Hilfe).
+- **Menus.ts**: Start- und Pausenmenü (Spielen/Weiter, Neustart mit Bestätigung, Einstellungen
+  inkl. Lenk-Empfindlichkeit, Joystick-Modus und Vibration, Statistik, Erfolge, aufklappbare
+  Steuerungs-Hilfe).
 - **TouchControls.ts**: sichtbare Touch-Steuerung: analoger Joystick links, Buttons rechts (Gas,
   Bremse, Handbremse, Nitro/Sprint, Sprung, EIN/AUS, Waffe, Feuer, Nachladen, Zielen), Wischgeste
   für Kamera.
@@ -179,8 +180,9 @@ src/webgta/
 ### `save/`
 - **SaveManager.ts**: LocalStorage-Spielstand (`nebelhafen.save.v1`), Validierung/Sanitizing,
   Abschnitts-API (`updatePlayer`, `updateWeapons`, `updateWanted`, `updateVehicle`, `updateTime`,
-  `updateMissions`, `updatePickups`, `updateStats`, `updateSettings`, `setAchievement`),
-  `attachToBus(bus)`, Autosave (30 s), `resetProgress()` (behält Einstellungen).
+  `updateWeather`, `updateMissions`, `updatePickups`, `updateStats`, `updateSettings`, `setAchievement`),
+  `attachToBus(bus)`, Autosave (30 s), `resetProgress()` (behält Einstellungen). Ein alter
+  Wetter-Schlüssel `webgta.weather.v1` wird beim Laden einmalig übernommen und danach entfernt.
 
 ### `audio/`
 - **GameAudio.ts**: Koordinator für Hupe, Radio, Ambience, Zusatz-Effekte; Tasten im Auto:
@@ -305,8 +307,8 @@ Regeln:
   am Krankenhaus/Startpunkt, keine Geldstrafe, Fahndung 0.
 - **Radio**: Neonwelle 98.6 (Synthwave), Hafenloft 87.9 (Lo-Fi), Stahl & Strom 104.5 (Rock);
   R schaltet weiter, M stumm; zu Fuß in Autonähe leise hörbar.
-- **Wetter**: klar/bewölkt/Regen mit Automatik, weiche Übergänge, nasse Straßen; im eigenen
-  LocalStorage-Schlüssel gespeichert.
+- **Wetter**: klar/bewölkt/Regen mit Automatik, weiche Übergänge, nasse Straßen, Scheibenwischer
+  am aktiven Auto; im Spielstand (`weather: { kind, auto }`) gespeichert.
 
 ## 8. Save-Format und LocalStorage-Schlüssel
 
@@ -314,7 +316,7 @@ Regeln:
 | --- | --- |
 | `nebelhafen.save.v1` | Kompletter Spielstand (Version 1, JSON). Name aus Kompatibilitätsgründen beibehalten. |
 | `webgta.settings.v1` | Legacy-/Spiegel-Einstellungen `{ preset }` (Abwärtskompatibilität, wird mitgeschrieben). |
-| `webgta.weather.v1` | Optionaler Wetterstand `{ kind, auto }` (getrennt vom Spielstand). |
+| `webgta.weather.v1` | Nur noch Alt-Schlüssel: wird beim Laden einmalig in den Spielstand übernommen und entfernt. |
 
 `GameSave` (Version 1):
 - `version`, `savedAt`
@@ -323,12 +325,16 @@ Regeln:
 - `wanted`: `level` (0..5), `heat` (0..1 normalisiert), `inPursuit`
 - `vehicle`: `id, name, health, x, y, z, heading, color`
 - `time`: `hours, day`
-- `missions`: `completed[], failed[], active, checkpointIndex, timeLeftSec, packageCondition`
+- `missions`: `completed[], failed[], active, checkpointIndex, timeLeftSec, packageCondition`,
+  für Schattenfahrt `shadowTargetX/shadowTargetZ/shadowTargetHeading/shadowTargetArrived`
+- `weather`: `kind` (`clear`/`cloudy`/`rain`), `auto` (bool)
 - `pickups`: `collected[]` (Kiezpaket-IDs `kiezpaket-01`..`kiezpaket-25`)
 - `stats`: `playTimeSec, distanceM, shotsFired, missionsCompleted, bustedCount, wastedCount,
   taxiJobs, repairs, repaints, hotdogs, kills`
 - `settings`: `preset` (`low`/`medium`/`high`), `volume` (0..1), `touchControls`
-  (`auto`/`on`/`off`), `aimAssist` (bool, Standard `true`)
+  (`auto`/`on`/`off`), `aimAssist` (bool, Standard `true`), `steeringSensitivity`
+  (`low`/`normal`/`high`, Standard `normal`), `joystickMode` (`analog`/`digital`, Standard `analog`),
+  `vibration` (bool, Standard per Option `defaultSettings`: an auf Touch, aus auf Desktop)
 - `achievements`: `{ [id]: true }`
 
 Verhalten: Fehlende Felder werden mit Startwerten gefüllt (`sanitizeSave`), defekte oder falsche
@@ -350,8 +356,10 @@ behält aber die Einstellungen.
 - **Bündelung**: Welt über Texturatlas + Chunk-Batches (Schilder/Neon, Decals, Vegetation,
   Grundfläche), NPC- und Polizeiautos als InstancedMeshes, Fahrzeug-Rigs materialweise verschmolzen,
   Fußgänger instanced, Partikel als Points.
-- **Messung**: `core/PerfMeter.ts`, Debug `window.__webgta.perf`, Overlay per F9. Details und
-  Messreihen in `docs/WEB_GTA_PERFORMANCE.md`.
+- **Messung**: `core/PerfMeter.ts`, Debug `window.__webgta.perf`, Overlay per F9. `GameRenderer`
+  setzt `renderer.info.autoReset = false` und ruft `info.reset()` am Frame-Start, damit High mit
+  Post-Processing echte Werte liefert (Browser-Check: 450 Calls / 822.095 Dreiecke, identisch in
+  `getState` und `perf`). Details und Messreihen in `docs/WEB_GTA_PERFORMANCE.md`.
 
 ## 10. Build, Deploy und lokale Entwicklung
 
@@ -375,7 +383,7 @@ behält aber die Einstellungen.
 
 ## 11. Tests und E2E
 
-- **Unit-/Logiktests**: `npm test` (Node-Test-Runner mit `tsx`), aktuell **247 Tests** grün
+- **Unit-/Logiktests**: `npm test` (Node-Test-Runner mit `tsx`), aktuell **252 Tests** grün
   (Stand 18.12.2026). Abgedeckt u. a. EventBus, GameLoop, Input-Bindings/Touch-Puffer,
   Tag-/Nacht-Zyklus, Wetter, Presets, Welt/Ampeln/Props/Atlas, Fahrphysik, Fahrzeugeingabe,
   Spieler/Kamera/Zielhilfe, Verkehrsvisuals, Polizei/Fahndung, Missionen (alle 5), Save,
@@ -396,9 +404,9 @@ behält aber die Einstellungen.
   sind Nicht-Welt-Objekte (Showcase-Fahrzeuge, Verkehr, VFX) und Fassadenmaterialien je Chunk.
 - Antialiasing wird beim Renderer-Start festgelegt; ein Wechsel Low → High zur Laufzeit schaltet
   MSAA nicht nachträglich ein. Texturgröße wird beim Preset-Wechsel nicht neu geladen.
-- Kein Vibrationsfeedback auf Handys; Lenk-Empfindlichkeit nicht einstellbar; Scheibenwischer
-  fehlen; NPC-Bremslichter sind konstant; Wetter liegt im eigenen Schlüssel `webgta.weather.v1`
-  statt im Spielstand.
+- Vibration, Scheibenwischer und NPC-Bremslichter sind einfach gehalten (siehe Features). Das
+  orange „Glow-Band“ im Nachtbild der Innenstadt ist der beabsichtigte Neon-Werbestreifen über der
+  Ladenfront (`world/buildings.ts`) im Sign-Atlas/Bloom und kein Fehler.
 - Der Browser-Testbericht (`docs/WEB_GTA_TESTBERICHT.md`) beschreibt den Stand vor den späteren
   Runden (Touch-Taps, Touch-Erkennung, Zielhilfe, Erfolge, neue Missionen, analoge Touch-Steuerung,
   Welt-Bündelung). Einige dort offene Punkte (H3, M2, K1, K2, K3) wurden inzwischen im Code

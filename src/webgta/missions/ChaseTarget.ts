@@ -177,6 +177,48 @@ export class ChaseTarget {
     this.targetZ = first.z;
   }
 
+  /**
+   * Stellt einen gespeicherten Zielwagen wieder her (Position, Blickrichtung, Routenfortschritt).
+   * Wird beim Laden einer laufenden Schattenfahrt genutzt.
+   */
+  restore(x: number, z: number, heading: number, arrived = false): void {
+    this.physics.reset(x, z, heading);
+    let bestIndex = 0;
+    let bestDist = Infinity;
+    for (let i = 0; i < this.route.length; i += 1) {
+      const point = this.route[i]!;
+      const dx = point.x - x;
+      const dz = point.z - z;
+      const dist = dx * dx + dz * dz;
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIndex = i;
+      }
+    }
+    this.routeIndex = bestIndex;
+    this.thinkTimer = 0;
+    this.stuckTimer = STUCK_LIMIT;
+    this.ramCooldown = 0;
+    this.arrived = arrived;
+    this.active = true;
+    this.input.throttle = 0;
+    this.input.brake = 0;
+    this.input.steer = 0;
+    this.input.handbrake = false;
+    this.input.nitro = false;
+    this.visual.vLong = 0;
+    this.visual.speed = 0;
+    this.visual.steer = 0;
+    this.rig.root.position.set(x, 0, z);
+    this.rig.root.rotation.y = heading;
+    this.rig.root.visible = true;
+    this.rig.setSpotEnabled(true);
+    this.rig.setBodyColor(this.color);
+    const next = this.route[Math.min(this.routeIndex, this.route.length - 1)];
+    this.targetX = this.routeIndex < this.route.length && next ? next.x : this.destX;
+    this.targetZ = this.routeIndex < this.route.length && next ? next.z : this.destZ;
+  }
+
   /** Stoppt und blendet den Zielwagen aus (Mission beendet/abgebrochen). */
   stop(): void {
     this.active = false;

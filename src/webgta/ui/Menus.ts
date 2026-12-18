@@ -1,6 +1,6 @@
 import { ACHIEVEMENT_TOTAL } from '../gameplay/achievementsData';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
-import type { TouchMode } from '../save/SaveManager';
+import type { JoystickMode, SteeringSensitivity, TouchMode } from '../save/SaveManager';
 import { CONTROL_HELP, GAME_SUBTITLE, GAME_TAGLINE, GAME_TITLE } from './content';
 
 export interface MenuSettings {
@@ -8,6 +8,9 @@ export interface MenuSettings {
   volume: number;
   touchControls: TouchMode;
   aimAssist: boolean;
+  steeringSensitivity: SteeringSensitivity;
+  joystickMode: JoystickMode;
+  vibration: boolean;
 }
 
 export interface MenuStats {
@@ -38,6 +41,9 @@ export interface MenusCallbacks {
   onVolume(volume: number): void;
   onTouchMode(mode: TouchMode): void;
   onAimAssist(enabled: boolean): void;
+  onSteeringSensitivity(value: SteeringSensitivity): void;
+  onJoystickMode(mode: JoystickMode): void;
+  onVibration(enabled: boolean): void;
   /** Optionaler Klick-Sound für Menü-Buttons. */
   onUiSound?(): void;
 }
@@ -75,6 +81,17 @@ const TOUCH_LABELS: ReadonlyArray<[TouchMode, string]> = [
   ['off', 'Aus'],
 ];
 
+const STEER_LABELS: ReadonlyArray<[SteeringSensitivity, string]> = [
+  ['low', 'Niedrig'],
+  ['normal', 'Normal'],
+  ['high', 'Hoch'],
+];
+
+const JOYSTICK_LABELS: ReadonlyArray<[JoystickMode, string]> = [
+  ['analog', 'Analog'],
+  ['digital', 'Digital'],
+];
+
 function presetButtonsHtml(): string {
   return PRESET_LABELS.map(
     ([id, label]) =>
@@ -86,6 +103,20 @@ function touchButtonsHtml(): string {
   return TOUCH_LABELS.map(
     ([id, label]) =>
       `<button type="button" class="wg-menu-btn wg-touchmode-btn" data-wg-touch="${id}">${label}</button>`,
+  ).join('');
+}
+
+function steerButtonsHtml(): string {
+  return STEER_LABELS.map(
+    ([id, label]) =>
+      `<button type="button" class="wg-menu-btn wg-steer-btn" data-wg-steer="${id}">${label}</button>`,
+  ).join('');
+}
+
+function joystickButtonsHtml(): string {
+  return JOYSTICK_LABELS.map(
+    ([id, label]) =>
+      `<button type="button" class="wg-menu-btn wg-joystick-btn" data-wg-joystick="${id}">${label}</button>`,
   ).join('');
 }
 
@@ -107,6 +138,18 @@ function settingsHtml(): string {
       <div class="wg-menu-field">
         <span class="wg-menu-label">Zielhilfe</span>
         <button type="button" class="wg-menu-btn wg-aimassist-btn" role="switch" aria-checked="true" data-wg-aimassist><span class="wg-aimassist-state">An</span></button>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Lenk-Empfindlichkeit</span>
+        <div class="wg-menu-row" role="group" aria-label="Lenk-Empfindlichkeit">${steerButtonsHtml()}</div>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Joystick</span>
+        <div class="wg-menu-row" role="group" aria-label="Joystick-Modus">${joystickButtonsHtml()}</div>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Vibration</span>
+        <button type="button" class="wg-menu-btn wg-vibration-btn" role="switch" aria-checked="false" data-wg-vibration><span class="wg-vibration-state">Aus</span></button>
       </div>
     </div>`;
 }
@@ -331,6 +374,22 @@ export class Menus {
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
     }
+    for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-steer]'))) {
+      const active = btn.dataset.wgSteer === settings.steeringSensitivity;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
+    for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-joystick]'))) {
+      const active = btn.dataset.wgJoystick === settings.joystickMode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
+    for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-vibration]'))) {
+      btn.classList.toggle('is-active', settings.vibration);
+      btn.setAttribute('aria-checked', String(settings.vibration));
+      const label = btn.querySelector<HTMLSpanElement>('.wg-vibration-state');
+      if (label) label.textContent = settings.vibration ? 'An' : 'Aus';
+    }
     const percent = Math.round(settings.volume * 100);
     for (const slider of Array.from(this.root.querySelectorAll<HTMLInputElement>('.wg-vol-slider'))) {
       if (Number(slider.value) !== percent) slider.value = String(percent);
@@ -428,6 +487,27 @@ export class Menus {
       const aimBtn = target.closest<HTMLButtonElement>('[data-wg-aimassist]');
       if (aimBtn) {
         callbacks.onAimAssist(aimBtn.getAttribute('aria-checked') !== 'true');
+        return;
+      }
+      const steerBtn = target.closest<HTMLButtonElement>('[data-wg-steer]');
+      if (steerBtn) {
+        const value = steerBtn.dataset.wgSteer;
+        if (value === 'low' || value === 'normal' || value === 'high') {
+          callbacks.onSteeringSensitivity(value);
+        }
+        return;
+      }
+      const joystickBtn = target.closest<HTMLButtonElement>('[data-wg-joystick]');
+      if (joystickBtn) {
+        const value = joystickBtn.dataset.wgJoystick;
+        if (value === 'analog' || value === 'digital') {
+          callbacks.onJoystickMode(value);
+        }
+        return;
+      }
+      const vibrationBtn = target.closest<HTMLButtonElement>('[data-wg-vibration]');
+      if (vibrationBtn) {
+        callbacks.onVibration(vibrationBtn.getAttribute('aria-checked') !== 'true');
       }
     });
 

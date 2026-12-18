@@ -77,11 +77,14 @@ Stand: 18. Dezember 2026 · Spielseite: `/webgta` (Datei `web-gta.html`)
   Missionsanzeige, Tutorial, Toasts, Pause- und „?“-Hilfe-Button.
 - Minimap mit Straßen, Distrikten, POIs, Missionsmarkern, Läden, Taxi-Ziel und Paketen.
 - Startmenü: Spielen, Weiter, Grafik, Lautstärke, Touch-Steuerung, Zielhilfe, Steuerungs-Hilfe.
-- Pausenmenü: Weiter, Neustart (mit Bestätigung), Einstellungen, Statistik, Erfolge, Hilfe.
+- Pausenmenü: Weiter, Neustart (mit Bestätigung), Einstellungen (inkl. Lenk-Empfindlichkeit
+  Niedrig/Normal/Hoch, Joystick Analog/Digital, Vibration An/Aus), Statistik, Erfolge, Hilfe.
 - Touch-Steuerung: analoger Joystick links (360° zu Fuß, Lenkung + Gas/Bremse im Auto), Buttons
   rechts (Gas, Bremse, Handbremse, Nitro/Sprint, Sprung, EIN/AUS, Waffe, Feuer, Nachladen, Zielen),
   im Auto zusätzlich HUPE und RADIO, oben links Pause und „?“.
-- Speichern in LocalStorage (`nebelhafen.save.v1`), Autosave alle 30 s, „Weiter“ im Startmenü.
+- Speichern in LocalStorage (`nebelhafen.save.v1`, inkl. Wetter), Autosave alle 30 s, „Weiter“ im Startmenü.
+- Vibrationsfeedback bei starkem Crash, Verhaftung und Missionserfolg (nur auf Geräten mit
+  `navigator.vibrate`, Standard an auf Touch, aus auf Desktop).
 
 ## Audio
 
@@ -107,11 +110,10 @@ Stand: 18. Dezember 2026 · Spielseite: `/webgta` (Datei `web-gta.html`)
 
 - **Echte Handy-FPS nicht gemessen**: Alle Messungen liefen im Software-Renderer der VM. Echte
   Geräte-FPS (Ziel: High/Medium 60, Low 30) stehen noch aus.
-- **Kein Vibrationsfeedback** auf Handys.
-- **Lenk-Empfindlichkeit nicht einstellbar** (nur Grafik, Lautstärke, Touch-Modus, Zielhilfe).
-- **Scheibenwischer fehlen** bei Regen.
-- **NPC-Bremslichter sind konstant** (kein Bremslicht-Verhalten bei NPC-Autos).
-- **Wetter im eigenen Save-Key** `webgta.weather.v1`, nicht im Spielstand `nebelhafen.save.v1`.
+- **Vibration, Scheibenwischer und NPC-Bremslichter sind bewusst einfach gehalten**: Vibration nur
+  auf Geräten mit `navigator.vibrate`; Scheibenwischer nur zwei Arme am aktiven Auto; NPC-Bremslichter
+  als zusätzliches Emissive-Overlay im Instancing. Das orange „Glow-Band“ im Nachtbild der Innenstadt
+  ist der beabsichtigte Neon-Werbestreifen über der Ladenfront im Sign-Atlas/Bloom, kein Fehler.
 - **Geld ausgeben** geht über die drei Läden (Reparatur, Lack, Munition, Waffen, Hotdog); weitere
   Ausgaben (Immobilien, Kleidung, Tuning-Teile) gibt es nicht.
 - **Draw-Call-Ziele** in der Innenstadt (High ~320 / Low ~110) sind noch nicht erreicht.
