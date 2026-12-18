@@ -20,6 +20,7 @@ import {
   type GraphicsPresetName,
 } from './gfx/GraphicsPresets';
 import type { WorldBox } from './player/collision';
+import { PLAYER_START } from './player/playerConfig';
 import { PlayerModule } from './player/PlayerModule';
 import { PoliceSystem } from './police';
 import { SaveManager } from './save/SaveManager';
@@ -163,7 +164,7 @@ async function boot(): Promise<void> {
     return playerBoxes;
   };
 
-  const spawnPoint = world.spawnPoint;
+  const spawnPoint = PLAYER_START;
   const spawnGround = world.getGroundHeight(spawnPoint.x, spawnPoint.z);
   refreshPlayerBoxes(spawnPoint.x, spawnPoint.z);
 
@@ -198,7 +199,7 @@ async function boot(): Promise<void> {
     },
     groundHeight: (x, z) => world.getGroundHeight(x, z),
     parentElement: appElement,
-    spawn: { x: spawnPoint.x, y: spawnGround, z: spawnPoint.z, yaw: Math.PI },
+    spawn: { x: spawnPoint.x, y: spawnGround, z: spawnPoint.z, yaw: spawnPoint.yaw },
     onEnterVehicle: () => {
       if (police.tryHijackVehicle(vehicles.manager)) {
         player.touch.reset();

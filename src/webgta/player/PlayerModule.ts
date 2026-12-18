@@ -10,7 +10,7 @@ import type { WorldBox } from './collision';
 import { PlayerController, type PlayerInputState } from './PlayerController';
 import { PlayerHud } from './PlayerHud';
 import { PlayerRig } from './PlayerRig';
-import { PLAYER_TUNING } from './playerConfig';
+import { PLAYER_START, PLAYER_TUNING } from './playerConfig';
 import { TargetRegistry } from './targets';
 import { ThirdPersonCamera } from './ThirdPersonCamera';
 import { TouchControls } from './TouchControls';
@@ -33,7 +33,7 @@ export interface PlayerModuleOptions {
   onEnterVehicle?: () => void;
 }
 
-const DEFAULT_SPAWN = { x: 0, y: 0, z: 2.6, yaw: Math.PI };
+const DEFAULT_SPAWN = { x: PLAYER_START.x, y: 0.16, z: PLAYER_START.z, yaw: PLAYER_START.yaw };
 
 const PICKUP_POSITIONS = [
   { x: -6.2, y: 0.16, z: -3.4 },

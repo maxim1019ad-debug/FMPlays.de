@@ -28,8 +28,15 @@ export const PLAYER_TUNING = {
   startArmor: 50,
   startCash: 500,
   respawnDelay: 1.6,
-  worldLimit: 84,
+  /** Weltgrenze: die Stadt ist 1600 x 1600 m (Rand bei +-800), Ringautobahn bei +-560. */
+  worldLimit: 800,
 };
+
+/**
+ * Startpunkt des Spielers zu Fuss: auf dem Gehweg direkt neben dem Startauto
+ * an der Stadtmitte (Marktweg / Neon Bay Boulevard, Naehe zentraler Platz).
+ */
+export const PLAYER_START = { x: -24, z: 10, yaw: Math.PI };
 
 export type GunKind = 'pistol' | 'smg' | 'shotgun';
 

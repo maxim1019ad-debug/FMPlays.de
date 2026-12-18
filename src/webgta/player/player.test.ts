@@ -11,9 +11,35 @@ import {
   computeSpreadAngle,
   createInitialWeaponStates,
   DEG_TO_RAD,
+  PLAYER_START,
+  PLAYER_TUNING,
 } from './playerConfig.ts';
+import { PlayerController } from './PlayerController.ts';
 import { ProjectilePool } from './ProjectilePool.ts';
 import { TargetRegistry, type DamageInfo } from './targets.ts';
+
+test('Spieler laeuft vom Startpunkt frei los und die Weltgrenze deckt die Stadt ab', () => {
+  assert.ok(PLAYER_TUNING.worldLimit >= 780, 'Weltgrenze muss bis an den Stadtrand reichen');
+  assert.ok(Math.abs(PLAYER_START.x) < PLAYER_TUNING.worldLimit);
+  assert.ok(Math.abs(PLAYER_START.z) < PLAYER_TUNING.worldLimit);
+  const controller = new PlayerController({
+    bus: null,
+    colliders: [],
+    spawn: { x: PLAYER_START.x, y: 0.16, z: PLAYER_START.z, yaw: PLAYER_START.yaw },
+  });
+  const input = {
+    moveX: 0,
+    moveZ: 1,
+    sprint: true,
+    jumpPressed: false,
+    crouchHeld: false,
+    aimHeld: false,
+  };
+  // Kamera schaut nach -Z, W laeuft in Blickrichtung.
+  for (let i = 0; i < 10; i += 1) controller.update(0.05, input, Math.PI);
+  assert.ok(controller.position.z < PLAYER_START.z - 1.5, 'Spieler muss sich frei bewegen koennen');
+  assert.ok(controller.sprinting, 'Sprinten mit Ausdauer muss aktiv sein');
+});
 
 test('Waffenplan: 4 Slots in Reihenfolge Fäuste, Pistole, SMG, Schrotflinte', () => {
   assert.deepEqual(WEAPON_ORDER, ['fists', 'pistol', 'smg', 'shotgun']);
