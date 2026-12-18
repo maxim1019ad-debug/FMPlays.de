@@ -19,7 +19,7 @@ Du bist frei. Du musst keine Mission machen. Du kannst:
 - Erfolge sammeln,
 - Radio hören und die Hupe benutzen.
 
-Die Stadt hat vier Viertel: **Neon Heights**, **Palmenhain**, **Eisenkai** und **Lagunenbucht**.
+Die Stadt hat sieben Viertel: die vier inneren **Neon Heights**, **Palmenhain**, **Eisenkai** und **Lagunenbucht** sowie außen herum die drei neuen **Altstadt Kronenviertel** (Norden), **Lindenpark** (Westen) und **Neon Strip** (Osten).
 Es gibt Tag und Nacht und manchmal Regen.
 
 ## Steuerung am PC
@@ -224,12 +224,12 @@ nächsten Missionsstart.
   hell auf. Der Teleport kostet kein Leben und keinen Schaden; die Mission läuft danach normal
   weiter. Das Navi führt dich dann wie gewohnt vom Start zum Ziel. Das geht auch bei Kapitel- und
   Beat-Zielen und wenn du im Story-Modus zurück ins freie Spiel gehst.
-- **Spielversion:** Im Start- und Pausenmenü steht die Version **v2.8**.
+- **Spielversion:** Im Start- und Pausenmenü steht die Version **v2.9**.
 - **Taste B** öffnet und schließt die große Karte.
 
 ## Begehbare Gebäude
 
-In Neon Bay kannst du acht Gebäude betreten. Geh zu einer Tür (Schild auf der Karte) und drücke
+In Neon Bay kannst du 13 Gebäude betreten. Geh zu einer Tür (Schild auf der Karte) und drücke
 **E** – am Handy tippst du auf den großen Knopf **„… betreten“**. Drinnen läufst du zu Fuß; Autos
 bleiben draußen. Mit **E** an der Theke öffnest du das Ladenmenü oder sprichst mit Herrn Brandt im
 Autohaus. Der Knopf **„Verlassen“** oder die Tür mit **E** bringt dich zurück vor die Tür.
@@ -932,3 +932,43 @@ Vergleich vorher/nachher (Grafik-Runde 2, v2.5): `docs/webgta-vorher-hoch-390x84
 - Drücke **H** für das Handy oder **?** oben links, wenn du die Steuerung vergessen hast.
 
 Vergleich vorher/nachher der Luft- und Wasserfahrzeuge (v2.8): `docs/webgta-airwater-boot-390x844.png`, `docs/webgta-airwater-heli-390x844.png`, `docs/webgta-airwater-boot-844x390.png`, `docs/webgta-airwater-heli-844x390.png`.
+
+## Neue Stadtteile (v2.9)
+
+Die Karte ist im Außenband um drei Viertel gewachsen. Alle drei sind über neue Straßen an die
+Innenstadt und den Ring angeschlossen (Navi und Handy-Karte kennen sie):
+
+| Viertel | Wo | Charakter | Straßen |
+| --- | --- | --- | --- |
+| **Altstadt Kronenviertel** | Norden (z < −560) | alte Gassen und Giebelhäuser mit Läden, Hochhäuser, Marktplatz, Kopfsteinpflaster-Optik, warme Laternen | Nordwall, Kronenring, Lindenallee |
+| **Lindenpark** | Westen (x < −560) | ruhiges Wohnviertel mit Reihenhäusern, Park mit Teich und Brunnen, Stadion | Westwall, Lindenallee |
+| **Neon Strip** | Osten (x > 560) | Vergnügungsmeile mit viel Neon, Casino, altem Kino, Riesenrad | Neon-Strip-Allee, Ostufer-Allee |
+
+Jedes Viertel hat eigene Geräusche (Sound-Ortslogik: Altstadt mit Markt und Stimmen, Lindenpark
+ruhig mit Wind, Neon Strip mit Musik und Stimmen), eigene Schilder, Farben in der Karte, eigene
+Fußgänger und eigene Ansprechpartner.
+
+### Wahrzeichen und Orte zum Entdecken
+
+- **Kronenturm** (Altstadt, Block 11,1): hoher Aussichtsturm mit Licht – von oben siehst du die ganze Stadt.
+- **Marktplatz Altstadt** (Block 9,1): Brunnen, Marktstände, Bäckerin Frieda.
+- **Lindenpark** (Block 1,9): Teich mit Brunnen, Bänken, Wegen und Gärtner Hendrik.
+- **Lindenstadion** (Block 1,5): großes Stadion mit Flutlicht und Kollision.
+- **Riesenrad „Neonrad“** (Block 18,4): leuchtet abends pink und blau, mit Kollision.
+- **Baustellen** (Altstadt, Lindenpark, Neon Strip): Absperrgitter, Container, Erdhügel und Schild „Baustelle“.
+- Jedes Viertel hat außerdem Bushaltestellen, Straßenkioske, mehr Schilder, Ampeln, Zebrastreifen und Laternen. Bei niedriger Grafik werden die Kleinteile (Kioske, Details) eingespart.
+
+### Neue begehbare Gebäude (5)
+
+| Gebäude | Viertel | NPCs |
+| --- | --- | --- |
+| **Restaurant Krone & Kelle** | Altstadt (Block 7,1) | Lina Bauer, Kalle Wirth |
+| **Polizeiwache Altstadt** | Altstadt (Block 12,1) | Wachmeisterin Birgit Hansen, Emre Demir |
+| **Tankstelle Lindenhof** (Shop) | Lindenpark (Block 1,10) | Mehmet Aslan, Helga Sommer |
+| **Casino Neon Bay** | Neon Strip (Block 18,8) | Marco Ferrari, Selma Roth |
+| **Lichtspielhaus** (altes Kino) | Neon Strip (Block 18,10) | Eda Kaya, Jonas Reiter |
+
+Die Türen liegen auf dem Gehweg vor dem Gebäude. Rein gehst du mit **E** (am Handy mit dem Knopf
+„… betreten“), drinnen sprichst du wie gewohnt mit den NPCs.
+
+**Screenshots (Handy):** `docs/webgta-stadtteile-390x844.png`, `docs/webgta-stadtteile-844x390.png`.

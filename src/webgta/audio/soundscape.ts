@@ -20,7 +20,15 @@ export type SoundPlace =
   | 'store'
   | 'shop'
   | 'lobby'
-  | 'safehouse';
+  | 'safehouse'
+  | 'altstadt'
+  | 'wohnpark'
+  | 'neonstrip'
+  | 'restaurant'
+  | 'police'
+  | 'gas'
+  | 'casino'
+  | 'cinema';
 
 export type AmbientLayerId =
   | 'city_day'
@@ -79,6 +87,14 @@ export const SOUND_PLACE_LABEL: Readonly<Record<SoundPlace, string>> = {
   shop: 'Geschäft',
   lobby: 'Lobby',
   safehouse: 'Wohnung',
+  altstadt: 'Altstadt Kronenviertel',
+  wohnpark: 'Lindenpark',
+  neonstrip: 'Neon Strip',
+  restaurant: 'Restaurant',
+  police: 'Polizeiwache',
+  gas: 'Tankstelle',
+  casino: 'Casino',
+  cinema: 'Kino',
 };
 
 export interface SoundscapeInput {
@@ -161,7 +177,10 @@ const MARKET_ANCHORS = [
   { x: 0, z: 0 },
   { x: 300, z: 648 },
   { x: 168, z: -180 },
+  { x: -40, z: -680 },
+  { x: 660, z: -120 },
 ];
+const STRIP_POINT = { x: 660, z: -100 };
 const PARK_POINT = { x: 280, z: -280 };
 const SPAWN_POINT = { x: 9.2, z: -88 };
 
@@ -210,6 +229,16 @@ export function placeAt(
       case 'lobby':
       case 'autohaus':
         return 'lobby';
+      case 'restaurant':
+        return 'restaurant';
+      case 'policeStation':
+        return 'police';
+      case 'gasStation':
+        return 'gas';
+      case 'casino':
+        return 'casino';
+      case 'cinema':
+        return 'cinema';
     }
   }
   // Hafen (Eisenkai, Süden) und Lagune (Osten, Süden) liegen an der Wasserlinie.
@@ -219,6 +248,10 @@ export function placeAt(
     return 'harbor';
   }
   if (z >= 560 && x >= 0) return 'lagoon';
+  // Neue Stadtteile im Außenband.
+  if (z < -560) return 'altstadt';
+  if (x < -560 && z < 560) return 'wohnpark';
+  if (x > 560 && z < 560) return 'neonstrip';
   if (x < 0 && z > 0) {
     if (nearestAnchor(HARBOR_ANCHORS, x, z).d <= 130) return 'harbor';
     return 'industrial';
@@ -240,7 +273,7 @@ export function layerAnchor(
 ): { x: number; z: number } {
   switch (layer) {
     case 'pub_music':
-      return KIEZ_POINT;
+      return listenerX > 450 ? STRIP_POINT : KIEZ_POINT;
     case 'harbor_crane':
     case 'harbor_water': {
       const n = nearestAnchor(HARBOR_ANCHORS, listenerX, listenerZ);
@@ -292,6 +325,22 @@ function basePlaceLayers(place: SoundPlace): AmbientLayerId[] {
       return ['lobby_hum', 'voices'];
     case 'safehouse':
       return ['quiet_air', 'voices'];
+    case 'altstadt':
+      return ['market', 'voices', 'laughs', 'subway', 'checkout'];
+    case 'wohnpark':
+      return ['quiet_air', 'voices', 'wind'];
+    case 'neonstrip':
+      return ['pub_music', 'voices', 'laughs', 'checkout', 'subway'];
+    case 'restaurant':
+      return ['cafe_murmur', 'voices', 'cafe_cups'];
+    case 'police':
+      return ['lobby_hum', 'voices'];
+    case 'gas':
+      return ['store_hum', 'checkout', 'voices'];
+    case 'casino':
+      return ['pub_music', 'bar_crowd', 'voices', 'laughs'];
+    case 'cinema':
+      return ['lobby_hum', 'voices', 'laughs'];
   }
 }
 
@@ -303,7 +352,12 @@ function isInteriorPlace(place: SoundPlace): boolean {
     place === 'store' ||
     place === 'shop' ||
     place === 'lobby' ||
-    place === 'safehouse'
+    place === 'safehouse' ||
+    place === 'restaurant' ||
+    place === 'police' ||
+    place === 'gas' ||
+    place === 'casino' ||
+    place === 'cinema'
   );
 }
 
@@ -315,8 +369,17 @@ export function selectMusicMood(
   musicEnabled: boolean,
 ): MusicMood | null {
   if (!musicEnabled) return null;
-  if (place === 'bar' || place === 'kiez') return 'kiez';
-  if (place === 'workshop' || place === 'cafe' || place === 'store' || place === 'shop' || place === 'lobby') {
+  if (place === 'bar' || place === 'kiez' || place === 'neonstrip' || place === 'casino' || place === 'cinema') return 'kiez';
+  if (
+    place === 'workshop' ||
+    place === 'cafe' ||
+    place === 'store' ||
+    place === 'shop' ||
+    place === 'lobby' ||
+    place === 'restaurant' ||
+    place === 'police' ||
+    place === 'gas'
+  ) {
     return null;
   }
   if (place === 'quiet' || place === 'safehouse' || place === 'lagoon') return 'quiet';

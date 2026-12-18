@@ -33,8 +33,8 @@ function counterFrontZ(interiorId: InteriorId): number {
   return -INTERIOR_BY_ID[interiorId].depth / 2 + 3.35;
 }
 
-test('Fußgänger draußen bleiben unverändert: 15 Figuren, keine ID-Kollision mit innen', () => {
-  assert.equal(NPCS.length, 15);
+test('Fußgänger draußen: 15 alte + 3 neue Figuren, keine ID-Kollision mit innen', () => {
+  assert.equal(NPCS.length, 18);
   const outdoorIds = new Set(NPCS.map((npc) => npc.id));
   for (const npc of INTERIOR_NPCS) {
     assert.equal(outdoorIds.has(npc.id), false, `ID doppelt: ${npc.id}`);
@@ -45,8 +45,8 @@ test('Fußgänger draußen bleiben unverändert: 15 Figuren, keine ID-Kollision 
   assert.equal(isKnownInteriorNpcId('gibt-es-nicht'), false);
 });
 
-test('Jedes der 8 Gebäude hat 1 bis 3 Innenraum-NPCs', () => {
-  assert.equal(INTERIORS.length, 8);
+test('Jedes der 13 Gebäude (8 alte + 5 neue) hat 1 bis 3 Innenraum-NPCs', () => {
+  assert.equal(INTERIORS.length, 13);
   for (const def of INTERIORS) {
     const npcs = getInteriorNpcsFor(def.id);
     assert.ok(npcs.length >= 1 && npcs.length <= 3, `${def.id}: ${npcs.length} NPCs`);

@@ -95,11 +95,50 @@ export const DISTRICTS: Readonly<Record<DistrictId, DistrictDef>> = {
     accent: '#2ee6c5',
     fallbackBuilding: 0xe8dcc0,
   },
+  altstadt: {
+    id: 'altstadt',
+    name: 'Altstadt Kronenviertel',
+    tagline: 'Geschäftsviertel mit Hochhäusern, Marktplatz und Altstadthäusern',
+    bounds: { x0: -800, z0: -800, x1: 800, z1: -560 },
+    mapFill: '#6b4f3a',
+    accent: '#ffc76b',
+    fallbackBuilding: 0xb08a6a,
+  },
+  wohnpark: {
+    id: 'wohnpark',
+    name: 'Lindenpark',
+    tagline: 'Wohnviertel mit Reihenhäusern, Stadtpark und Stadion',
+    bounds: { x0: -800, z0: -560, x1: -560, z1: 560 },
+    mapFill: '#4d7a4e',
+    accent: '#b6e388',
+    fallbackBuilding: 0xc9b18a,
+  },
+  neonstrip: {
+    id: 'neonstrip',
+    name: 'Neon Strip',
+    tagline: 'Vergnügungsmeile mit Casino, Kino und Riesenrad',
+    bounds: { x0: 560, z0: -560, x1: 800, z1: 560 },
+    mapFill: '#4a2a6b',
+    accent: '#ff5fd2',
+    fallbackBuilding: 0x6a4a8a,
+  },
 };
 
-export const DISTRICT_IDS: readonly DistrictId[] = ['downtown', 'residential', 'industrial', 'beach'];
+export const DISTRICT_IDS: readonly DistrictId[] = [
+  'downtown',
+  'residential',
+  'industrial',
+  'beach',
+  'altstadt',
+  'wohnpark',
+  'neonstrip',
+];
 
+/** Stadtteil an einer Weltposition (Innenstadt ±560, Außenband: Nord = Altstadt, West = Lindenpark, Ost = Neon Strip). */
 export function districtAt(x: number, z: number): DistrictId {
+  if (z < -RING_COORD) return 'altstadt';
+  if (x < -RING_COORD) return z >= RING_COORD ? 'industrial' : 'wohnpark';
+  if (x > RING_COORD) return z >= RING_COORD ? 'beach' : 'neonstrip';
   if (x < 0) return z < 0 ? 'downtown' : 'industrial';
   return z < 0 ? 'residential' : 'beach';
 }
@@ -157,11 +196,36 @@ const ROAD_NAMES_Z: Readonly<Record<number, string>> = {
 
 export const RING_ROAD_NAME = 'Ringautobahn A1';
 
+/** Zusätzliche Rasterlinien im Außenband (neue Stadtteile): x = ±640/720 (Nord-Süd), z = -640/-720 (Ost-West). */
+export const EXTRA_ROAD_COORDS: readonly number[] = [-720, -640, 640, 720];
+const ROAD_NAMES_X_EXT: Readonly<Record<number, string>> = {
+  [-720]: 'Nordwall',
+  [-640]: 'Kronenring',
+};
+const ROAD_NAMES_Z_EXT: Readonly<Record<number, string>> = {
+  [-720]: 'Westwall',
+  [-640]: 'Lindenallee',
+  640: 'Neon-Strip-Allee',
+  720: 'Ostufer-Allee',
+};
+
 function kindAtCoord(coord: number): RoadKind | null {
-  if (Math.abs(coord) >= RING_COORD - 0.01) return 'ring';
+  if (Math.abs(coord) === RING_COORD) return 'ring';
   if (ARTERIAL_COORDS.includes(coord)) return 'arterial';
   if (COLLECTOR_COORDS.includes(coord)) return 'collector';
   return null;
+}
+
+/** Straßenart der Nord-Süd-Straße bei x = coord (inkl. Außenband). */
+function verticalKindAt(coord: number): RoadKind | null {
+  if (Math.abs(coord) === 640 || Math.abs(coord) === 720) return 'collector';
+  return kindAtCoord(coord);
+}
+
+/** Straßenart der Ost-West-Straße bei z = coord (Außenband nur im Norden: z = -640/-720). */
+function horizontalKindAt(coord: number): RoadKind | null {
+  if (coord === -720 || coord === -640) return 'collector';
+  return kindAtCoord(coord);
 }
 
 function roadWidthForKind(kind: RoadKind): number {
@@ -170,24 +234,57 @@ function roadWidthForKind(kind: RoadKind): number {
   return COLLECTOR_WIDTH;
 }
 
-/** Breite der Straße, die auf der Rasterlinie `coord` verläuft (0, wenn dort keine Straße ist). */
+export interface RoadSpan {
+  from: number;
+  to: number;
+  width: number;
+  kind: RoadKind;
+}
+
+/** Verlauf der Nord-Süd-Straße bei x (Außenband bis z = 560). */
+export function verticalSpan(x: number): RoadSpan | null {
+  const kind = verticalKindAt(x);
+  if (!kind) return null;
+  return { from: -WORLD_HALF, to: RING_COORD, width: roadWidthForKind(kind), kind };
+}
+
+/** Verlauf der Ost-West-Straße bei z (Außenband nur nördlich, x bis ±800). */
+export function horizontalSpan(z: number): RoadSpan | null {
+  const kind = horizontalKindAt(z);
+  if (!kind) return null;
+  return { from: -WORLD_HALF, to: WORLD_HALF, width: roadWidthForKind(kind), kind };
+}
+
+export function verticalRoadWidthAt(x: number): number {
+  return verticalSpan(x)?.width ?? 0;
+}
+
+export function horizontalRoadWidthAt(z: number): number {
+  return horizontalSpan(z)?.width ?? 0;
+}
+
+/** Breite der Straße auf der Rasterlinie `coord` (Maximum aus Nord-Süd- und Ost-West-Achse; 0 = keine Straße). */
 export function roadWidthAt(coord: number): number {
-  const kind = kindAtCoord(coord);
-  return kind ? roadWidthForKind(kind) : 0;
+  return Math.max(verticalRoadWidthAt(coord), horizontalRoadWidthAt(coord));
 }
 
 export function roadKindAt(coord: number): RoadKind | null {
-  return kindAtCoord(coord);
+  return verticalKindAt(coord) ?? horizontalKindAt(coord);
 }
 
 function buildRoads(): RoadDef[] {
   const roads: RoadDef[] = [];
-  const add = (axis: RoadAxis, coord: number, kind: RoadKind, suffix = ''): void => {
+  const add = (axis: RoadAxis, coord: number, kind: RoadKind, from: number, to: number): void => {
     const width = roadWidthForKind(kind);
     const lanesPerDirection = kind === 'collector' ? 1 : 2;
-    const name = kind === 'ring' ? RING_ROAD_NAME : axis === 'x' ? ROAD_NAMES_X[coord] ?? 'Seitenstraße' : ROAD_NAMES_Z[coord] ?? 'Seitenstraße';
+    const name =
+      kind === 'ring'
+        ? RING_ROAD_NAME
+        : axis === 'x'
+          ? ROAD_NAMES_X[coord] ?? ROAD_NAMES_X_EXT[coord] ?? 'Seitenstraße'
+          : ROAD_NAMES_Z[coord] ?? ROAD_NAMES_Z_EXT[coord] ?? 'Seitenstraße';
     roads.push({
-      id: `${kind}-${axis}-${coord}${suffix}`,
+      id: `${kind}-${axis}-${coord}`,
       name,
       axis,
       coord,
@@ -197,25 +294,76 @@ function buildRoads(): RoadDef[] {
       lanesPerDirection,
       laneWidth: width / 2 / lanesPerDirection,
       speedLimit: kind === 'ring' ? 27 : kind === 'arterial' ? 16 : 11,
-      from: -RING_COORD,
-      to: RING_COORD,
+      from,
+      to,
     });
   };
   const gridInner = [...ARTERIAL_COORDS, ...COLLECTOR_COORDS].sort((a, b) => a - b);
   for (const coord of gridInner) {
     const kind = kindAtCoord(coord);
     if (!kind) continue;
-    add('z', coord, kind); // Nord-Süd-Straße bei x = coord
-    add('x', coord, kind); // Ost-West-Straße bei z = coord
+    // Nord-Süd-Straßen laufen bis in die Altstadt (z = -800), Ost-West-Straßen bis an den West-/Ostrand.
+    add('z', coord, kind, -WORLD_HALF, RING_COORD);
+    add('x', coord, kind, -WORLD_HALF, WORLD_HALF);
   }
-  add('z', RING_COORD, 'ring');
-  add('z', -RING_COORD, 'ring');
-  add('x', RING_COORD, 'ring');
-  add('x', -RING_COORD, 'ring');
+  for (const coord of [-720, -640]) {
+    add('x', coord, 'collector', -WORLD_HALF, WORLD_HALF);
+    add('z', coord, 'collector', -WORLD_HALF, RING_COORD);
+  }
+  for (const coord of [640, 720]) {
+    add('z', coord, 'collector', -WORLD_HALF, RING_COORD);
+  }
+  add('z', RING_COORD, 'ring', -WORLD_HALF, RING_COORD);
+  add('z', -RING_COORD, 'ring', -WORLD_HALF, RING_COORD);
+  add('x', RING_COORD, 'ring', -WORLD_HALF, WORLD_HALF);
+  add('x', -RING_COORD, 'ring', -WORLD_HALF, WORLD_HALF);
   return roads;
 }
 
 export const ROADS: readonly RoadDef[] = buildRoads();
+
+/** Alle Straßen-Koordinaten beider Achsen inkl. Außenband, sortiert. */
+export const ALL_ROAD_COORDS: readonly number[] = [...new Set([...GRID_COORDS, ...EXTRA_ROAD_COORDS])].sort((a, b) => a - b);
+
+/** Alle echten Kreuzungen (Schnittpunkte zweier Straßenachsen inkl. Außenband). */
+export const INTERSECTIONS: readonly Vec2[] = (() => {
+  const out: Vec2[] = [];
+  for (const x of ALL_ROAD_COORDS) {
+    const vs = verticalSpan(x);
+    if (!vs) continue;
+    for (const z of ALL_ROAD_COORDS) {
+      const hs = horizontalSpan(z);
+      if (!hs) continue;
+      if (z < vs.from - 0.01 || z > vs.to + 0.01) continue;
+      if (x < hs.from - 0.01 || x > hs.to + 0.01) continue;
+      out.push({ x, z });
+    }
+  }
+  return out;
+})();
+
+/** Koordinaten der Kreuzungen entlang einer Straße (sortiert). */
+export function crossingsForRoad(road: RoadDef): number[] {
+  const out: number[] = [];
+  if (road.axis === 'x') {
+    for (const x of ALL_ROAD_COORDS) {
+      const vs = verticalSpan(x);
+      if (!vs) continue;
+      if (road.coord < vs.from - 0.01 || road.coord > vs.to + 0.01) continue;
+      if (x < road.from - 0.01 || x > road.to + 0.01) continue;
+      out.push(x);
+    }
+  } else {
+    for (const z of ALL_ROAD_COORDS) {
+      const hs = horizontalSpan(z);
+      if (!hs) continue;
+      if (road.coord < hs.from - 0.01 || road.coord > hs.to + 0.01) continue;
+      if (z < road.from - 0.01 || z > road.to + 0.01) continue;
+      out.push(z);
+    }
+  }
+  return out.sort((a, b) => a - b);
+}
 
 /* ------------------------------------------------------------------ Chunks & Blöcke */
 
@@ -384,10 +532,12 @@ function addDashedLine(
 
 /** Ist das Straßenkreuz an (x, z) ampelgeregelt? (Seitenstraße × Seitenstraße ohne Ampel.) */
 export function isSignalizedIntersection(gx: number, gz: number): boolean {
-  const kx = kindAtCoord(gx);
-  const kz = kindAtCoord(gz);
-  if (!kx || !kz) return false;
-  return !(kx === 'collector' && kz === 'collector');
+  const v = verticalSpan(gx);
+  const h = horizontalSpan(gz);
+  if (!v || !h) return false;
+  if (gz < v.from - 0.01 || gz > v.to + 0.01) return false;
+  if (gx < h.from - 0.01 || gx > h.to + 0.01) return false;
+  return !(v.kind === 'collector' && h.kind === 'collector');
 }
 
 /**
@@ -404,11 +554,14 @@ export function getMarkingsInChunk(cx: number, cz: number): MarkingQuad[] {
     } else if (road.coord + road.halfWidth < clip.x0 || road.coord - road.halfWidth > clip.x1) {
       continue;
     }
-    for (let i = 0; i < GRID_COORDS.length - 1; i += 1) {
-      const a = GRID_COORDS[i]!;
-      const b = GRID_COORDS[i + 1]!;
-      const zoneStart = a + roadWidthAt(a) / 2 + CROSS_PAD;
-      const zoneEnd = b - roadWidthAt(b) / 2 - CROSS_PAD;
+    const crossings = crossingsForRoad(road);
+    for (let i = 0; i < crossings.length - 1; i += 1) {
+      const a = crossings[i]!;
+      const b = crossings[i + 1]!;
+      const crossHalfA = (road.axis === 'x' ? verticalRoadWidthAt(a) : horizontalRoadWidthAt(a)) / 2;
+      const crossHalfB = (road.axis === 'x' ? verticalRoadWidthAt(b) : horizontalRoadWidthAt(b)) / 2;
+      const zoneStart = a + crossHalfA + CROSS_PAD;
+      const zoneEnd = b - crossHalfB - CROSS_PAD;
       if (zoneEnd - zoneStart < 3) continue;
       const lineCoord = road.coord;
       // Grob vorsortieren, damit nicht jeder Chunk alle 30 Straßen komplett durchrechnet.
@@ -462,13 +615,14 @@ export function getMarkingsInChunk(cx: number, cz: number): MarkingQuad[] {
   }
 
   // Kreuzungen: Haltelinien + Zebrastreifen (pro Intersection einmal, auf den Chunk geclippt).
-  for (const gx of GRID_COORDS) {
-    if (gx < clip.x0 - 20 || gx > clip.x1 + 20) continue;
-    for (const gz of GRID_COORDS) {
-      if (gz < clip.z0 - 20 || gz > clip.z1 + 20) continue;
+  for (const inter of INTERSECTIONS) {
+    const gx = inter.x;
+    const gz = inter.z;
+    if (gx < clip.x0 - 20 || gx > clip.x1 + 20 || gz < clip.z0 - 20 || gz > clip.z1 + 20) continue;
+    {
       if (!isSignalizedIntersection(gx, gz)) continue;
-      const hx = roadWidthAt(gx) / 2;
-      const hz = roadWidthAt(gz) / 2;
+      const hx = verticalRoadWidthAt(gx) / 2;
+      const hz = horizontalRoadWidthAt(gz) / 2;
 
       // Ost-Zufahrt (Verkehr fährt nach Westen): Haltelinie + Zebra östlich der Kreuzung.
       for (const sign of [-1, 1]) {
@@ -506,9 +660,9 @@ export function getMarkingsInChunk(cx: number, cz: number): MarkingQuad[] {
       // Abbiege-/Geradeauspfeile vor der Haltelinie (alle signalisierten Zufahrten).
       const arrowGap = 7.6;
       for (const axis of ['x', 'z'] as const) {
-        const roadWidth = axis === 'x' ? roadWidthAt(gz) : roadWidthAt(gx);
+        const roadWidth = axis === 'x' ? horizontalRoadWidthAt(gz) : verticalRoadWidthAt(gx);
         if (roadWidth <= 0) continue;
-        const kind = roadKindAt(axis === 'x' ? gz : gx);
+        const kind = axis === 'x' ? horizontalSpan(gz)?.kind ?? null : verticalSpan(gx)?.kind ?? null;
         const lanes = kind === 'collector' ? 1 : 2;
         const laneW = roadWidth / 2 / lanes;
         for (const dir of [1, -1] as const) {
@@ -535,7 +689,7 @@ export function getMarkingsInChunk(cx: number, cz: number): MarkingQuad[] {
 
 /* ------------------------------------------------------------------ Wichtige Orte (Minimap / Missionen) */
 
-export type PoiKind = 'center' | 'hospital' | 'police' | 'rescue' | 'park' | 'beach' | 'harbor' | 'landmark' | 'stunt';
+export type PoiKind = 'center' | 'hospital' | 'police' | 'rescue' | 'park' | 'beach' | 'harbor' | 'landmark' | 'stunt' | 'market' | 'fun';
 
 export interface PointOfInterest {
   id: string;
@@ -656,6 +810,69 @@ export const POIS: readonly PointOfInterest[] = [
     z: 200,
     description: 'Sprungschanze am Parkplatz an der Lagunenstraße.',
   },
+  {
+    id: 'marktplatz-altstadt',
+    name: 'Marktplatz Altstadt',
+    kind: 'market',
+    district: 'altstadt',
+    x: -40,
+    z: -680,
+    description: 'Marktplatz im Kronenviertel mit Brunnen, Ständen und Altstadthäusern.',
+  },
+  {
+    id: 'kronenturm',
+    name: 'Kronenturm – Aussichtsturm',
+    kind: 'landmark',
+    district: 'altstadt',
+    x: 120,
+    z: -680,
+    description: 'Aussichtsturm im Kronenviertel mit Blick über ganz Neon Bay.',
+  },
+  {
+    id: 'lindenpark',
+    name: 'Lindenpark mit Teich',
+    kind: 'park',
+    district: 'wohnpark',
+    x: -680,
+    z: -40,
+    description: 'Stadtpark in Lindenpark mit Teich, Brunnen und Reihenhäusern ringsum.',
+  },
+  {
+    id: 'lindenstadion',
+    name: 'Lindenstadion',
+    kind: 'landmark',
+    district: 'wohnpark',
+    x: -680,
+    z: -360,
+    description: 'Fußballstadion im Wohnviertel Lindenpark.',
+  },
+  {
+    id: 'neonrad',
+    name: 'Neonrad – Riesenrad',
+    kind: 'fun',
+    district: 'neonstrip',
+    x: 680,
+    z: -440,
+    description: 'Leuchtendes Riesenrad am Anfang der Vergnügungsmeile Neon Strip.',
+  },
+  {
+    id: 'casino-neon-bay',
+    name: 'Casino Neon Bay',
+    kind: 'fun',
+    district: 'neonstrip',
+    x: 680,
+    z: -120,
+    description: 'Spielbank an der Neon-Strip-Allee.',
+  },
+  {
+    id: 'lichtspielhaus',
+    name: 'Lichtspielhaus – altes Kino',
+    kind: 'fun',
+    district: 'neonstrip',
+    x: 680,
+    z: 40,
+    description: 'Traditionskino an der Vergnügungsmeile mit begehbarem Foyer.',
+  },
 ];
 
 /* ------------------------------------------------------------------ Stunt-Rampen */
@@ -719,7 +936,7 @@ export const PIERS: readonly PierDef[] = [
 
 /* ------------------------------------------------------------------ Wahrzeichen (Kollider) */
 
-export type LandmarkKind = 'crane' | 'lighthouse' | 'lifeguard';
+export type LandmarkKind = 'crane' | 'lighthouse' | 'lifeguard' | 'observation' | 'stadium' | 'ferris';
 
 export interface LandmarkDef {
   id: string;
@@ -737,6 +954,10 @@ export const LANDMARKS: readonly LandmarkDef[] = [
   { id: 'lighthouse', kind: 'lighthouse', x: 520, z: 702, yaw: 0 },
   { id: 'lifeguard-west', kind: 'lifeguard', x: 120, z: 690, yaw: 0 },
   { id: 'lifeguard-ost', kind: 'lifeguard', x: 440, z: 690, yaw: 0 },
+  // Neue Wahrzeichen der Außenbezirke (Altstadt, Lindenpark, Neon Strip).
+  { id: 'kronenturm', kind: 'observation', x: 120, z: -680, yaw: 0 },
+  { id: 'lindenstadion', kind: 'stadium', x: -680, z: -360, yaw: 0 },
+  { id: 'neonrad', kind: 'ferris', x: 680, z: -440, yaw: 0 },
 ];
 
 export interface LandmarkColliderDef {
@@ -750,9 +971,11 @@ export interface LandmarkColliderDef {
 
 /** Feste Kollider der Wahrzeichen (müssen zur Darstellung in buildings.ts passen). */
 export const LANDMARK_COLLIDERS: readonly LandmarkColliderDef[] = LANDMARKS.map((lm) => {
-  const half = lm.kind === 'crane' ? 5.2 : lm.kind === 'lighthouse' ? 3.2 : 1.8;
-  const halfZ = lm.kind === 'crane' ? 4.7 : half;
-  const height = lm.kind === 'crane' ? 20 : lm.kind === 'lighthouse' ? 22 : 4.5;
+  const half =
+    lm.kind === 'crane' ? 5.2 : lm.kind === 'lighthouse' ? 3.2 : lm.kind === 'observation' ? 4.5 : lm.kind === 'stadium' ? 29 : lm.kind === 'ferris' ? 9 : 1.8;
+  const halfZ = lm.kind === 'crane' ? 4.7 : lm.kind === 'stadium' ? 23 : lm.kind === 'ferris' ? 4.5 : half;
+  const height =
+    lm.kind === 'crane' ? 20 : lm.kind === 'lighthouse' ? 22 : lm.kind === 'observation' ? 46 : lm.kind === 'stadium' ? 17 : lm.kind === 'ferris' ? 38 : 4.5;
   // Rettungsturm: Rampe reicht 3,4 m nach Süden (+Z).
   const z0 = lm.kind === 'lifeguard' ? lm.z - 2.2 : lm.z - halfZ;
   const z1 = lm.kind === 'lifeguard' ? lm.z + 3.6 : lm.z + halfZ;
@@ -771,14 +994,12 @@ export function isOnPier(x: number, z: number): boolean {
 
 /** Ist (x, z) auf einer Fahrbahn (nicht Gehweg/Block)? */
 export function isOnRoad(x: number, z: number): boolean {
-  const insideRing = Math.abs(x) <= RING_COORD && Math.abs(z) <= RING_COORD;
-  if (!insideRing) return false;
   const gx = Math.round(x / 80) * 80;
   const gz = Math.round(z / 80) * 80;
-  const wx = roadWidthAt(gx);
-  const wz = roadWidthAt(gz);
-  if (wx > 0 && Math.abs(x - gx) <= wx / 2 + 0.25) return true;
-  if (wz > 0 && Math.abs(z - gz) <= wz / 2 + 0.25) return true;
+  const vs = verticalSpan(gx);
+  if (vs && z >= vs.from - 0.25 && z <= vs.to + 0.25 && Math.abs(x - gx) <= vs.width / 2 + 0.25) return true;
+  const hs = horizontalSpan(gz);
+  if (hs && x >= hs.from - 0.25 && x <= hs.to + 0.25 && Math.abs(z - gz) <= hs.width / 2 + 0.25) return true;
   return false;
 }
 
@@ -804,6 +1025,8 @@ export function getGroundHeight(x: number, z: number): number {
   }
   if (isOnRoad(x, z)) return 0;
   if (Math.abs(x) <= RING_COORD && Math.abs(z) <= RING_COORD) return SIDEWALK_HEIGHT;
+  // Außenband der neuen Stadtteile (Altstadt, Lindenpark, Neon Strip) liegt auf Gehwegniveau.
+  if (z < RING_COORD) return SIDEWALK_HEIGHT;
   return OUTER_GROUND_HEIGHT;
 }
 
@@ -825,7 +1048,14 @@ export type BlockKind =
   | 'harborYard'
   | 'harborQuay'
   | 'forest'
-  | 'businessPark';
+  | 'businessPark'
+  | 'oldTown'
+  | 'rowHouses'
+  | 'neonBlock'
+  | 'market'
+  | 'parkPond'
+  | 'open'
+  | 'construction';
 
 export type LotSurface = 'concrete' | 'grass' | 'sand' | 'asphalt' | 'none';
 
@@ -896,6 +1126,10 @@ export interface BlockPlan {
   fences: FenceSpec[];
   ramps: StuntRamp[];
   monument: { x: number; z: number; size: number; height: number } | null;
+  /** Teich in einem Park (Lindenpark) oder null. */
+  pond: { x: number; z: number; rx: number; rz: number } | null;
+  /** Baustelle mit Absperrung (Straßenleben). */
+  construction: boolean;
   parkingSpots: VehicleBarrierSpec[];
   /** true, wenn dieser Block im Außenband (außerhalb des Rings) liegt. */
   outer: boolean;
@@ -920,6 +1154,24 @@ const FORCED_BLOCKS: Readonly<Record<string, ForcedBlock>> = {
   '5,14': { kind: 'yard' },
   '12,15': { kind: 'parking' },
   '14,12': { kind: 'parking' },
+  // ---- Altstadt Kronenviertel (Nordband) ----
+  '9,1': { kind: 'market' },
+  '10,1': { kind: 'towers' },
+  '11,1': { kind: 'open' },
+  '7,1': { kind: 'commercial', landmark: { name: 'Restaurant Krone & Kelle', model: 'commercial-b', height: 14 } },
+  '12,1': { kind: 'commercial', landmark: { name: 'Polizeiwache Altstadt', model: 'commercial-f', height: 22 } },
+  '8,0': { kind: 'commercial', landmark: { name: 'Kontorhaus Kronenviertel', model: 'commercial-e', height: 40 } },
+  '13,1': { kind: 'construction' },
+  // ---- Lindenpark (Westband) ----
+  '1,9': { kind: 'parkPond' },
+  '1,5': { kind: 'open' },
+  '1,10': { kind: 'commercial', landmark: { name: 'Tankstelle Lindenhof', model: 'commercial-a', height: 9 } },
+  '1,12': { kind: 'construction' },
+  // ---- Neon Strip (Ostband) ----
+  '18,4': { kind: 'open' },
+  '18,8': { kind: 'commercial', landmark: { name: 'Casino Neon Bay', model: 'commercial-g', height: 34 } },
+  '18,10': { kind: 'commercial', landmark: { name: 'Lichtspielhaus', model: 'commercial-b', height: 17 } },
+  '18,6': { kind: 'construction' },
 };
 
 const TOWER_MODELS = ['skyscraper-a', 'skyscraper-b', 'skyscraper-c'];
@@ -953,16 +1205,20 @@ const INDUSTRIAL_MODELS = ['industrial-a', 'industrial-b', 'industrial-c', 'indu
 const CONTAINER_COLORS = [0xb5522e, 0x2e6f8a, 0x9a8f6a, 0x7a3030, 0x4f6a4a, 0x8a8f96];
 
 function blockLot(bounds: Rect): { lot: Rect; sides: { west: boolean; east: boolean; north: boolean; south: boolean; roadHalf: { west: number; east: number; north: number; south: number } } } {
-  const westHalf = roadWidthAt(bounds.x0) / 2;
-  const eastHalf = roadWidthAt(bounds.x1) / 2;
-  const northHalf = roadWidthAt(bounds.z0) / 2;
-  const southHalf = roadWidthAt(bounds.z1) / 2;
-  // Straßen existieren nur innerhalb des Rings (|coord| <= 560).
-  const inRange = (c: number): boolean => Math.abs(c) <= RING_COORD + 0.01;
-  const w = inRange(bounds.x0) && westHalf > 0 ? westHalf + SIDEWALK_WIDTH : 0;
-  const e = inRange(bounds.x1) && eastHalf > 0 ? eastHalf + SIDEWALK_WIDTH : 0;
-  const n = inRange(bounds.z0) && northHalf > 0 ? northHalf + SIDEWALK_WIDTH : 0;
-  const s = inRange(bounds.z1) && southHalf > 0 ? southHalf + SIDEWALK_WIDTH : 0;
+  const spansZ = (vs: RoadSpan | null): boolean => !!vs && vs.from <= bounds.z0 + 0.01 && vs.to >= bounds.z1 - 0.01;
+  const spansX = (hs: RoadSpan | null): boolean => !!hs && hs.from <= bounds.x0 + 0.01 && hs.to >= bounds.x1 - 0.01;
+  const westSpan = spansZ(verticalSpan(bounds.x0)) ? verticalSpan(bounds.x0) : null;
+  const eastSpan = spansZ(verticalSpan(bounds.x1)) ? verticalSpan(bounds.x1) : null;
+  const northSpan = spansX(horizontalSpan(bounds.z0)) ? horizontalSpan(bounds.z0) : null;
+  const southSpan = spansX(horizontalSpan(bounds.z1)) ? horizontalSpan(bounds.z1) : null;
+  const westHalf = westSpan ? westSpan.width / 2 : 0;
+  const eastHalf = eastSpan ? eastSpan.width / 2 : 0;
+  const northHalf = northSpan ? northSpan.width / 2 : 0;
+  const southHalf = southSpan ? southSpan.width / 2 : 0;
+  const w = westHalf > 0 ? westHalf + SIDEWALK_WIDTH : 0;
+  const e = eastHalf > 0 ? eastHalf + SIDEWALK_WIDTH : 0;
+  const n = northHalf > 0 ? northHalf + SIDEWALK_WIDTH : 0;
+  const s = southHalf > 0 ? southHalf + SIDEWALK_WIDTH : 0;
   return {
     lot: { x0: bounds.x0 + w, x1: bounds.x1 - e, z0: bounds.z0 + n, z1: bounds.z1 - s },
     sides: { west: w > 0, east: e > 0, north: n > 0, south: s > 0, roadHalf: { west: westHalf, east: eastHalf, north: northHalf, south: southHalf } },
@@ -1034,11 +1290,33 @@ function seedForBlock(bx: number, bz: number): number {
   return ((bx + 17) * 73856093) ^ ((bz + 31) * 19349663) ^ 0x9e3779b9;
 }
 
-function outerKind(district: DistrictId, bx: number, bz: number): BlockKind {
+function outerKind(district: DistrictId, bx: number, bz: number, rng: () => number): BlockKind {
   // Südband: z >= 560 (Blockreihe 17..19)
   if (bz >= 17) {
     if (bx >= 10) return bz === 17 ? 'beachPark' : 'promenade';
     return bz === 17 ? 'harborYard' : 'harborQuay';
+  }
+  const r = rng();
+  if (district === 'altstadt') {
+    if (r < 0.32) return 'towers';
+    if (r < 0.56) return 'commercial';
+    if (r < 0.86) return 'oldTown';
+    if (r < 0.94) return 'parking';
+    return 'plaza';
+  }
+  if (district === 'wohnpark') {
+    if (r < 0.5) return 'rowHouses';
+    if (r < 0.72) return 'houses';
+    if (r < 0.9) return 'park';
+    if (r < 0.95) return 'parking';
+    return 'commercial';
+  }
+  if (district === 'neonstrip') {
+    if (r < 0.46) return 'neonBlock';
+    if (r < 0.68) return 'commercial';
+    if (r < 0.86) return 'parking';
+    if (r < 0.95) return 'plaza';
+    return 'construction';
   }
   if (district === 'residential') return 'forest';
   if (district === 'beach') return 'beachPark';
@@ -1077,7 +1355,13 @@ function surfaceForKind(kind: BlockKind, district: DistrictId): LotSurface {
     case 'towers':
     case 'commercial':
     case 'plaza':
+    case 'oldTown':
+    case 'neonBlock':
+    case 'market':
+    case 'open':
       return 'concrete';
+    case 'construction':
+      return 'none';
     case 'parking':
     case 'warehouse':
     case 'containers':
@@ -1086,7 +1370,9 @@ function surfaceForKind(kind: BlockKind, district: DistrictId): LotSurface {
     case 'harborQuay':
       return 'concrete';
     case 'houses':
+    case 'rowHouses':
     case 'park':
+    case 'parkPond':
     case 'beachPark':
     case 'forest':
     case 'businessPark':
@@ -1116,7 +1402,7 @@ export function getBlockPlan(bx: number, bz: number): BlockPlan {
   const key = `${bx},${bz}`;
   const rng = mulberry32(seedForBlock(bx, bz));
   const forced = FORCED_BLOCKS[key];
-  const kind: BlockKind = forced ? forced.kind : outer ? outerKind(district, bx, bz) : insideKind(district, rng);
+  const kind: BlockKind = forced ? forced.kind : outer ? outerKind(district, bx, bz, rng) : insideKind(district, rng);
 
   const plan: BlockPlan = {
     bx,
@@ -1137,6 +1423,8 @@ export function getBlockPlan(bx: number, bz: number): BlockPlan {
     fences: [],
     ramps: [],
     monument: null,
+    pond: null,
+    construction: kind === 'construction',
     parkingSpots: [],
     outer,
   };
@@ -1200,6 +1488,47 @@ export function getBlockPlan(bx: number, bz: number): BlockPlan {
       const model = HOUSE_MODELS[Math.floor(rng() * HOUSE_MODELS.length)]!;
       addBuilding(placeInCell(cell, model, 7 + rng() * 4.5, 0.78, rng));
     });
+  } else if (kind === 'oldTown') {
+    // Altstadthäuser mit Läden im Erdgeschoss (Geschäftshäuser + Giebelhäuser).
+    const cells = subdivide(lot, 2, 2, 2.2);
+    const models = ['commercial-a', 'commercial-b', 'commercial-c', 'commercial-d', 'house-a', 'house-b', 'house-c', 'house-d'];
+    cells.forEach((cell, index) => {
+      if (index === 3 && rng() < 0.6) return;
+      const model = models[Math.floor(rng() * models.length)]!;
+      addBuilding(placeInCell(cell, model, 8 + rng() * 9, 0.86, rng));
+    });
+  } else if (kind === 'rowHouses') {
+    // Reihenhäuser: zwei Reihen mit je vier schmalen Häusern.
+    const cells = subdivide(lot, 2, 4, 1.4);
+    for (const cell of cells) {
+      const model = HOUSE_MODELS[Math.floor(rng() * HOUSE_MODELS.length)]!;
+      addBuilding(placeInCell(cell, model, 6.5 + rng() * 3.5, 0.9, rng));
+    }
+  } else if (kind === 'neonBlock') {
+    // Vergnügungsmeile: dichte Häuser mit viel Neon (Schilder setzt der Chunk-Builder).
+    const cells = subdivide(lot, 2, 2, 2.6);
+    for (const cell of cells) {
+      if (rng() < 0.1) continue;
+      const model = MIDRISE_MODELS[Math.floor(rng() * MIDRISE_MODELS.length)]!;
+      addBuilding(placeInCell(cell, model, 13 + rng() * 24, 0.88, rng));
+    }
+  } else if (kind === 'market') {
+    // Marktplatz: offene Fläche mit Brunnen (Stände setzt der Chunk-Builder).
+    const cxLot = (lot.x0 + lot.x1) / 2;
+    const czLot = (lot.z0 + lot.z1) / 2;
+    plan.monument = { x: cxLot, z: czLot, size: 4.2, height: 5.2 };
+    blocked.push({ x0: cxLot - 4, x1: cxLot + 4, z0: czLot - 4, z1: czLot + 4 });
+  } else if (kind === 'parkPond') {
+    // Lindenpark: Teich in der Mitte, Brunnen im Teich.
+    const cxLot = (lot.x0 + lot.x1) / 2;
+    const czLot = (lot.z0 + lot.z1) / 2;
+    plan.pond = { x: cxLot, z: czLot, rx: Math.min(15, lotW * 0.3), rz: Math.min(12, lotD * 0.28) };
+    blocked.push({ x0: cxLot - plan.pond.rx - 2, x1: cxLot + plan.pond.rx + 2, z0: czLot - plan.pond.rz - 2, z1: czLot + plan.pond.rz + 2 });
+    plan.monument = { x: cxLot, z: czLot, size: 2.8, height: 3.4 };
+  } else if (kind === 'open') {
+    // Freie Fläche für Wahrzeichen (Aussichtsturm, Stadion, Riesenrad).
+  } else if (kind === 'construction') {
+    // Baustelle: nur Absperrung und Material, kein Gebäude.
   } else if (kind === 'parking') {
     if (!ramp && rng() < 0.6) {
       const cells = subdivide(lot, 2, 2, 3);
@@ -1319,7 +1648,32 @@ export function getBlockPlan(bx: number, bz: number): BlockPlan {
   };
 
   const leafy = ['tree_default', 'tree_oak', 'tree_detailed', 'tree_detailed'];
-  if (kind === 'park' || kind === 'beachPark') {
+  if (kind === 'parkPond') {
+    addVegetation(8, leafy, 6.5, 10, 1.8);
+    addVegetation(3, ['tree_palm', 'tree_palmTall'], 7.5, 10.5, 1.8);
+    addVegetation(5, ['bush'], 1.0, 1.6, 1.0);
+    const cxLot = (lot.x0 + lot.x1) / 2;
+    const czLot = (lot.z0 + lot.z1) / 2;
+    plan.benches.push(
+      { x: cxLot - 14, z: czLot + 13, yaw: 0 },
+      { x: cxLot + 14, z: czLot - 13, yaw: Math.PI },
+      { x: cxLot + 14, z: czLot + 13, yaw: Math.PI },
+    );
+  } else if (kind === 'market') {
+    addVegetation(3, leafy, 6, 8.5, 1.8);
+    const cxLot = (lot.x0 + lot.x1) / 2;
+    const czLot = (lot.z0 + lot.z1) / 2;
+    plan.benches.push(
+      { x: cxLot - 12, z: czLot - 12, yaw: 0 },
+      { x: cxLot + 12, z: czLot + 12, yaw: Math.PI },
+    );
+  } else if (kind === 'rowHouses') {
+    addVegetation(3, leafy, 5.5, 8.5, 1.4);
+  } else if (kind === 'oldTown') {
+    addVegetation(2, leafy, 5.5, 8, 1.5);
+  } else if (kind === 'neonBlock') {
+    if (rng() < 0.4) addVegetation(1, ['tree_palm'], 7, 9, 1.5);
+  } else if (kind === 'park' || kind === 'beachPark') {
     if (district === 'beach' || kind === 'beachPark') {
       addVegetation(6, ['tree_palm', 'tree_palmTall'], 7.5, 11, 1.8);
       addVegetation(2, leafy, 6, 9, 1.8);
@@ -1403,7 +1757,12 @@ export function getBlockPlan(bx: number, bz: number): BlockPlan {
     }
   };
 
-  if (kind === 'containers' || kind === 'yard' || kind === 'harborYard') {
+  if (kind === 'construction') {
+    // Baustelle: Absperrgitter rundum, mittig offen für Fahrzeuge.
+    plan.fences.push({ x: (lot.x0 + lot.x1) / 2, z: lot.z0 + 0.5, yaw: 0 });
+    plan.fences.push({ x: (lot.x0 + lot.x1) / 2, z: lot.z1 - 0.5, yaw: 0 });
+    plan.trash.push({ x: lot.x0 + 1.6, z: lot.z0 + 1.6, yaw: rng() * Math.PI, kind: 'dumpster' });
+  } else if (kind === 'containers' || kind === 'yard' || kind === 'harborYard') {
     addFenceRun(rng() < 0.5 ? 'west' : 'north', true);
   } else if (kind === 'warehouse') {
     addFenceRun('south', true);

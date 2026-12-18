@@ -1,4 +1,13 @@
-import { GRID_COORDS, ROADS, isSignalizedIntersection, roadWidthAt, type RoadDef } from './cityPlan';
+import {
+  ALL_ROAD_COORDS,
+  GRID_COORDS,
+  ROADS,
+  crossingsForRoad,
+  horizontalSpan,
+  isSignalizedIntersection,
+  verticalSpan,
+  type RoadDef,
+} from './cityPlan';
 import type { RoadAxis, RoadKind, SignalColor, SignalGroup, Vec2 } from './types';
 
 /**
@@ -94,7 +103,7 @@ export function nodeIdAt(gx: number, gz: number): string {
 }
 
 function nodesPerAxis(): number {
-  return GRID_COORDS.length;
+  return ALL_ROAD_COORDS.length;
 }
 
 function offsetForNode(gxIndex: number, gzIndex: number): number {
@@ -181,33 +190,43 @@ function buildRoadGraph(): RoadGraph {
   const nodes: RoadGraphNode[] = [];
   const nodeById = new Map<string, RoadGraphNode>();
   const n = nodesPerAxis();
-  for (let ix = 0; ix < n; ix += 1) {
-    const gx = GRID_COORDS[ix]!;
-    for (let iz = 0; iz < n; iz += 1) {
-      const gz = GRID_COORDS[iz]!;
+  const coords = ALL_ROAD_COORDS;
+  // Knoten = alle echten Kreuzungen (Innenstadt + Außenband der neuen Stadtteile).
+  for (let ix = 0; ix < coords.length; ix += 1) {
+    const gx = coords[ix]!;
+    const vs = verticalSpan(gx);
+    if (!vs) continue;
+    for (let iz = 0; iz < coords.length; iz += 1) {
+      const gz = coords[iz]!;
+      const hs = horizontalSpan(gz);
+      if (!hs) continue;
+      if (gz < vs.from - 0.01 || gz > vs.to + 0.01) continue;
+      if (gx < hs.from - 0.01 || gx > hs.to + 0.01) continue;
       const node: RoadGraphNode = {
         id: nodeIdAt(gx, gz),
-        index: ix * n + iz,
+        index: ix * coords.length + iz,
         x: gx,
         z: gz,
         signalized: isSignalizedIntersection(gx, gz),
         offset: offsetForNode(ix, iz),
         edgeIds: [],
-        halfWidthX: roadWidthAt(gx) / 2,
-        halfWidthZ: roadWidthAt(gz) / 2,
+        halfWidthX: vs.width / 2,
+        halfWidthZ: hs.width / 2,
       };
       nodes.push(node);
       nodeById.set(node.id, node);
     }
   }
+  void n;
 
   const edges: RoadEdge[] = [];
   const edgeById = new Map<string, RoadEdge>();
 
   for (const road of ROADS) {
-    for (let i = 0; i < n - 1; i += 1) {
-      const a = GRID_COORDS[i]!;
-      const b = GRID_COORDS[i + 1]!;
+    const crossings = crossingsForRoad(road);
+    for (let ci = 0; ci < crossings.length - 1; ci += 1) {
+      const a = crossings[ci]!;
+      const b = crossings[ci + 1]!;
       if (a < road.from - 0.01 || b > road.to + 0.01) continue;
       const fromX = road.axis === 'x' ? a : road.coord;
       const fromZ = road.axis === 'x' ? road.coord : a;
@@ -222,7 +241,10 @@ function buildRoadGraph(): RoadGraph {
       const fromHalfAlong = road.axis === 'x' ? fromNode.halfWidthX : fromNode.halfWidthZ;
       const toHalfAlong = road.axis === 'x' ? toNode.halfWidthX : toNode.halfWidthZ;
 
-      const id = `${road.id}:${i}`;
+      // Kanten-IDs der Innenstadt bleiben wie bisher (Index in GRID_COORDS), Außenband nutzt „n…“.
+      const gridIndex = GRID_COORDS.indexOf(a);
+      const idx = gridIndex >= 0 ? `${gridIndex}` : `n${coords.indexOf(a)}`;
+      const id = `${road.id}:${idx}`;
       const lanesForward = buildLanes(id, road, fromX, fromZ, toX, toZ, fromHalfAlong, toHalfAlong, fromId, toId, 0, 'f');
       const lanesBackward = buildLanes(id, road, toX, toZ, fromX, fromZ, toHalfAlong, fromHalfAlong, toId, fromId, road.lanesPerDirection, 'b');
       const edge: RoadEdge = {

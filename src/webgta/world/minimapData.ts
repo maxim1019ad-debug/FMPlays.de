@@ -161,14 +161,15 @@ export function buildMinimapData(): MinimapData {
       const plan = getBlockPlan(bx, bz);
       for (const b of plan.buildings) buildings.push({ x: b.x, z: b.z, w: b.w, d: b.d, kind: b.key });
       for (const c of plan.containers) buildings.push({ x: c.x, z: c.z, w: 6.1, d: 2.5, kind: 'container' });
-      if (plan.kind === 'park' || plan.kind === 'beachPark' || plan.kind === 'forest' || plan.kind === 'plaza') {
-        areas.push({ x0: plan.lot.x0, z0: plan.lot.z0, x1: plan.lot.x1, z1: plan.lot.z1, kind: plan.kind });
+      if (plan.kind === 'park' || plan.kind === 'beachPark' || plan.kind === 'forest' || plan.kind === 'plaza' || plan.kind === 'parkPond' || plan.kind === 'market') {
+        const areaKind = plan.kind === 'parkPond' ? 'park' : plan.kind === 'market' ? 'plaza' : plan.kind;
+        areas.push({ x0: plan.lot.x0, z0: plan.lot.z0, x1: plan.lot.x1, z1: plan.lot.z1, kind: areaKind });
       }
     }
   }
   const landmarks = [
     ...LANDMARKS.map((lm) => ({ id: lm.id, kind: lm.kind as string, x: lm.x, z: lm.z })),
-    { id: 'ferris-wheel', kind: 'ferris', x: 430, z: 672 },
+    { id: 'ferris-wheel-strand', kind: 'ferris', x: 430, z: 672 },
   ];
 
   return {
@@ -214,6 +215,8 @@ export function buildMinimapData(): MinimapData {
         harbor: '#ffb347',
         landmark: '#ffd27a',
         stunt: '#ff5fd2',
+        market: '#ffb86b',
+        fun: '#ff6fd0',
       },
     },
     districtAt(x: number, z: number): MinimapDistrict {

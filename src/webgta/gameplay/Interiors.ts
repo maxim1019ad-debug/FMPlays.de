@@ -131,6 +131,26 @@ const PALETTES: Readonly<Record<InteriorTheme, RoomPalette>> = {
     floor: 0xeef1f2, wall: 0xf7f8f8, ceiling: 0xf2f4f5, accent: 0x2fbf71,
     counter: 0x2fbf71, counterTop: 0xffffff, light: 0xffffff, uniform: 0x2fbf71, skin: 0xe2b18a, tile: true,
   },
+  restaurant: {
+    floor: 0x8a5a36, wall: 0xf1dfc4, ceiling: 0xe8d3b2, accent: 0xffb86b,
+    counter: 0x6f4426, counterTop: 0xffb86b, light: 0xffe9c9, uniform: 0x8a2f3a, skin: 0xe4b48d,
+  },
+  police: {
+    floor: 0xc8ccd2, wall: 0x3a4658, ceiling: 0x2a323e, accent: 0x4d8cff,
+    counter: 0x2f3a4a, counterTop: 0x4d8cff, light: 0xe6f0ff, uniform: 0x1f3a6b, skin: 0xdcae86, tile: true,
+  },
+  gas: {
+    floor: 0xd8dde0, wall: 0xf2f4f0, ceiling: 0xf4f6f2, accent: 0x7dffb2,
+    counter: 0x2f8a5a, counterTop: 0xffffff, light: 0xffffff, uniform: 0x2f8a5a, skin: 0xe2b18a, tile: true,
+  },
+  casino: {
+    floor: 0x3a1f3a, wall: 0x2a1830, ceiling: 0x1a1020, accent: 0xffd23f,
+    counter: 0x3a2a14, counterTop: 0xffd23f, light: 0xfff0c0, uniform: 0x5a1f4a, skin: 0xd9a982,
+  },
+  cinema: {
+    floor: 0x3a2a2a, wall: 0x4a1f1f, ceiling: 0x241414, accent: 0xff8a5c,
+    counter: 0x5a2a1a, counterTop: 0xff8a5c, light: 0xffe2c8, uniform: 0x8a2f1a, skin: 0xe4b48d,
+  },
 };
 
 const sharedWindowTextures = new Map<string, THREE.CanvasTexture>();
@@ -765,6 +785,151 @@ function buildRoom(def: InteriorDef): BuiltInterior {
       const storeSign = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 1.05), new THREE.MeshBasicMaterial({ map: storeTex, toneMapped: false }));
       storeSign.position.set(0, h - 0.6, -halfD + 0.14);
       scene.add(storeSign);
+      break;
+    }
+    case 'restaurant': {
+      const woodMat = standard(0x6f4426, 0.6, 0.1);
+      const clothMat = standard(0xb03a2e, 0.8, 0.05);
+      for (const [tx, tz] of [[halfW - 3.0, -1.2], [halfW - 3.0, 1.8], [halfW - 6.4, 0.3]] as const) {
+        const top = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.08, 20), woodMat);
+        top.position.set(tx, 0.76, tz);
+        scene.add(top);
+        addBox(scene, 0.12, 0.72, 0.12, tx, 0.36, tz, metalMat);
+        solid(colliders, tx, tz, 1.3, 1.3, 0.85);
+        addProp(0.5, 0.5, 0.5, tx - 1.0, tz, clothMat);
+        addProp(0.5, 0.5, 0.5, tx + 1.0, tz, clothMat);
+        // Kerze auf dem Tisch
+        addBox(scene, 0.06, 0.16, 0.06, tx, 0.9, tz, new THREE.MeshBasicMaterial({ color: 0xffd28a, toneMapped: false }));
+      }
+      // Weinregal an der rechten Wand
+      addBox(scene, 0.24, 1.9, 3.4, halfW - 0.2, 1.7, -1.4, standard(0x3a2414, 0.8, 0.1));
+      solid(colliders, halfW - 0.3, -1.4, 0.5, 3.5, 2.0);
+      const restTex = makeTextTexture(
+        [
+          { text: 'KRONE & KELLE', size: 52, color: '#fff4e2' },
+          { text: 'Altstadt-Küche · Tagesmenü', size: 28, color: '#ffb86b', weight: 700 },
+        ],
+        { width: 620, height: 160, bg: 'rgba(28, 16, 10, 0.94)', border: '#ffb86b' },
+      );
+      const restSign = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 1.0), new THREE.MeshBasicMaterial({ map: restTex, toneMapped: false }));
+      restSign.position.set(0, h - 0.62, -halfD + 0.14);
+      scene.add(restSign);
+      break;
+    }
+    case 'police': {
+      // Schreibtische mit Monitoren + Wandtafel + Gewahrsamszelle
+      for (const [dx2, dz2] of [[-3.6, 0.6], [-0.8, 1.4]] as const) {
+        addProp(1.8, 0.78, 0.9, dx2, dz2, standard(0x5a4632, 0.7, 0.1));
+        addBox(scene, 0.6, 0.4, 0.08, dx2, 1.0, dz2 - 0.2, standard(0x1c222c, 0.5, 0.3));
+        addBox(scene, 0.5, 0.3, 0.03, dx2, 1.0, dz2 - 0.14, new THREE.MeshBasicMaterial({ color: 0x4d8cff, toneMapped: false }));
+      }
+      // Tafel mit Dienstplan
+      addBox(scene, 2.6, 1.4, 0.08, 3.4, 2.2, -halfD + 0.2, standard(0x1f2a3a, 0.6, 0.2));
+      for (let i = 0; i < 5; i += 1) addBox(scene, 2.2, 0.08, 0.03, 3.4, 2.7 - i * 0.24, -halfD + 0.26, standard(0x8fb6ff, 0.6, 0.1));
+      // Gewahrsamsbank/Zelle rechts
+      for (let i = 0; i < 5; i += 1) addBox(scene, 0.1, 2.4, 0.1, halfW - 3.2 + i * 0.55, 1.2, -0.4, metalMat);
+      addBox(scene, 2.6, 0.12, 0.12, halfW - 2.1, 2.3, -0.4, metalMat);
+      solid(colliders, halfW - 2.1, -0.4, 2.4, 0.5, 2.4);
+      const polTex = makeTextTexture(
+        [
+          { text: 'POLIZEI ALTSTADT', size: 52, color: '#e6f0ff' },
+          { text: 'Wache · Anzeigen · Fundbüro', size: 28, color: '#4d8cff', weight: 700 },
+        ],
+        { width: 640, height: 160, bg: 'rgba(10, 20, 38, 0.94)', border: '#4d8cff' },
+      );
+      const polSign = new THREE.Mesh(new THREE.PlaneGeometry(3.8, 1.0), new THREE.MeshBasicMaterial({ map: polTex, toneMapped: false }));
+      polSign.position.set(0, h - 0.62, -halfD + 0.14);
+      scene.add(polSign);
+      break;
+    }
+    case 'gas': {
+      // Shop-Regale + Kühlbox + Kasse
+      const shelfMat = standard(0xe4e8ea, 0.6, 0.1);
+      const productColors = [0xe74c3c, 0xf1c40f, 0x3498db, 0x2ecc71, 0x9b59b6, 0xe67e22];
+      for (const side of [-1, 1] as const) {
+        const sx = side * (halfW - 0.9);
+        addBox(scene, 0.7, 2.0, 3.6, sx, 1.0, -1.0, shelfMat);
+        solid(colliders, sx, -1.0, 0.8, 3.6, 2.0);
+        for (let row = 0; row < 4; row += 1) {
+          for (let i = 0; i < 8; i += 1) {
+            addBox(scene, 0.16, 0.26, 0.26, sx - side * 0.42, 0.6 + row * 0.44, -2.5 + i * 0.42, standard(productColors[(i + row * 2 + (side > 0 ? 1 : 0)) % productColors.length]!, 0.55, 0.05));
+          }
+        }
+      }
+      addBox(scene, 0.8, 2.0, 1.2, halfW - 0.6, 1.0, 2.6, standard(0x8fd8ff, 0.2, 0.2));
+      solid(colliders, halfW - 0.6, 2.6, 0.9, 1.3, 2.0);
+      addBox(scene, 0.55, 0.4, 0.45, 1.2, 1.32, counterZ, darkMat);
+      addBox(scene, 0.4, 0.28, 0.04, 1.2, 1.65, counterZ - 0.1, new THREE.MeshBasicMaterial({ color: 0x7dffb2, toneMapped: false }));
+      const gasTex = makeTextTexture(
+        [
+          { text: 'TANKSTELLE LINDENHOF', size: 44, color: '#eafff2' },
+          { text: 'Shop · Kaffee · Snacks', size: 28, color: '#7dffb2', weight: 700 },
+        ],
+        { width: 680, height: 160, bg: 'rgba(8, 22, 14, 0.94)', border: '#2fbf71' },
+      );
+      const gasSign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.0), new THREE.MeshBasicMaterial({ map: gasTex, toneMapped: false }));
+      gasSign.position.set(0, h - 0.6, -halfD + 0.14);
+      scene.add(gasSign);
+      break;
+    }
+    case 'casino': {
+      // Roulette-Tisch in der Mitte, Spielautomaten an der Wand, Goldlicht
+      const roulette = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 0.9, 22), standard(0x2f6b3a, 0.55, 0.15));
+      roulette.position.set(0, 0.45, 0.8);
+      scene.add(roulette);
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.1, 22), standard(0x5a2a14, 0.4, 0.3));
+      wheel.position.set(0, 0.94, 0.8);
+      scene.add(wheel);
+      solid(colliders, 0, 0.8, 3.0, 3.0, 1.0);
+      const machineColors = [0xff4fd8, 0x35d7ff, 0xffd23f, 0x7dff8a];
+      for (let i = 0; i < 5; i += 1) {
+        const mx = -halfW + 1.6 + i * 1.25;
+        addBox(scene, 1.0, 2.0, 0.8, mx, 1.0, -1.4, standard(0x1c1424, 0.5, 0.2));
+        addBox(scene, 0.8, 0.6, 0.04, mx, 1.5, -0.98, new THREE.MeshBasicMaterial({ color: machineColors[i % machineColors.length]!, toneMapped: false }));
+      }
+      solid(colliders, -halfW + 4.2, -1.4, 6.2, 0.9, 2.0);
+      const chand = new THREE.PointLight(0xffd23f, 14, 18, 2);
+      chand.position.set(0, h - 1.1, 0.8);
+      scene.add(chand);
+      const casTex = makeTextTexture(
+        [
+          { text: 'CASINO NEON BAY', size: 54, color: '#fff4c2' },
+          { text: 'Roulette · Automaten · Glücksspiel ab 18', size: 26, color: '#ffd23f', weight: 700 },
+        ],
+        { width: 700, height: 170, bg: 'rgba(26, 8, 30, 0.94)', border: '#ffd23f' },
+      );
+      const casSign = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 1.15), new THREE.MeshBasicMaterial({ map: casTex, toneMapped: false }));
+      casSign.position.set(0, h - 0.7, -halfD + 0.14);
+      scene.add(casSign);
+      break;
+    }
+    case 'cinema': {
+      // Popcorntheke, Filmplakate und Sitzreihen im Foyer
+      addBox(scene, 1.1, 0.5, 0.5, -1.2, 1.36, counterZ, new THREE.MeshStandardMaterial({ color: 0xffe9c9, roughness: 0.4, metalness: 0.1, transparent: true, opacity: 0.75 }));
+      for (let i = 0; i < 5; i += 1) {
+        addBox(scene, 0.3, 0.34, 0.3, -1.6 + i * 0.36, 1.74, counterZ, standard(0xf2d06b, 0.8, 0.0));
+      }
+      const posterColors = [0xff8a5c, 0x35d7ff, 0xff4fd8, 0x7dff8a];
+      for (let i = 0; i < 4; i += 1) {
+        addBox(scene, 1.1, 1.7, 0.06, -halfW + 1.4 + i * 1.4, 2.0, -halfD + 0.14, standard(0x16121a, 0.7, 0.1));
+        addBox(scene, 0.9, 1.4, 0.03, -halfW + 1.4 + i * 1.4, 2.0, -halfD + 0.19, new THREE.MeshBasicMaterial({ color: posterColors[i]!, toneMapped: false }));
+      }
+      const seatMat = standard(0x8a2f1a, 0.8, 0.05);
+      for (let r = 0; r < 2; r += 1) {
+        for (let i = 0; i < 3; i += 1) {
+          addProp(0.6, 0.55, 0.6, halfW - 2.0 - r * 0.9, 0.4 + i * 0.9, seatMat);
+        }
+      }
+      const cinTex = makeTextTexture(
+        [
+          { text: 'LICHTSPIELHAUS', size: 58, color: '#fff0e2' },
+          { text: 'Kino seit 1958 · Saal 1 & 2', size: 28, color: '#ff8a5c', weight: 700 },
+        ],
+        { width: 640, height: 170, bg: 'rgba(26, 10, 10, 0.94)', border: '#ff8a5c' },
+      );
+      const cinSign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.1), new THREE.MeshBasicMaterial({ map: cinTex, toneMapped: false }));
+      cinSign.position.set(0, h - 0.68, -halfD + 0.14);
+      scene.add(cinSign);
       break;
     }
   }

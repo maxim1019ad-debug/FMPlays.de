@@ -36,7 +36,18 @@ export type SignKey =
   | 'turbowash'
   | 'orbit'
   | 'mondbar'
-  | 'neon-bay';
+  | 'neon-bay'
+  | 'altstadt'
+  | 'lindenpark'
+  | 'neonstrip'
+  | 'casino'
+  | 'kino'
+  | 'restaurant'
+  | 'tankstelle'
+  | 'polizei-altstadt'
+  | 'stadion'
+  | 'haltestelle'
+  | 'baustelle';
 
 export interface WorldMaterials {
   /** Grundfläche je Distrikt (Beton / Gras / Sand). */
@@ -117,6 +128,17 @@ const SIGN_DEFS: ReadonlyArray<readonly [SignKey, string, string]> = [
   ['orbit', 'ORBIT DINER', '#ff5a6e'],
   ['mondbar', 'MONO BAR', '#ff4fd8'],
   ['neon-bay', 'NEON BAY', '#35d7ff'],
+  ['altstadt', 'ALTSTADT KRONENVIERTEL', '#ffc76b'],
+  ['lindenpark', 'LINDENPARK', '#b6e388'],
+  ['neonstrip', 'NEON STRIP', '#ff5fd2'],
+  ['casino', 'CASINO NEON BAY', '#ffd23f'],
+  ['kino', 'LICHTSPIELHAUS', '#ff8a5c'],
+  ['restaurant', 'KRONE & KELLE', '#ffb86b'],
+  ['tankstelle', 'TANKSTELLE LINDENHOF', '#7dffb2'],
+  ['polizei-altstadt', 'POLIZEI ALTSTADT', '#4d8cff'],
+  ['stadion', 'LINDENSTADION', '#8fd8ff'],
+  ['haltestelle', 'HALTESTELLE', '#ffd166'],
+  ['baustelle', 'BAUSTELLE', '#ff8a3d'],
 ];
 
 const WARM_EMISSIVE = 0xffd9a8;
@@ -301,6 +323,9 @@ export function createWorldMaterials(
     residential: grass,
     industrial: concreteGround,
     beach: sand,
+    altstadt: concreteGround,
+    wohnpark: grass,
+    neonstrip: concreteGround,
   };
 
   const concrete = track(
@@ -500,7 +525,7 @@ export function createWorldMaterials(
   const signCellH = 160;
   const signRows = Math.ceil(SIGN_DEFS.length / signCols);
   const signAtlasW = signCols * signCellW;
-  const signAtlasH = 1024;
+  const signAtlasH = signRows * signCellH + 64;
   const signCanvas = document.createElement('canvas');
   signCanvas.width = signAtlasW;
   signCanvas.height = signAtlasH;

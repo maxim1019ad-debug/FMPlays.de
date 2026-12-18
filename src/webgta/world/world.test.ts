@@ -29,15 +29,21 @@ import { SIGNAL_TIMING, getOutgoingLanes, getRoadGraph, getSignalGroupColor, get
 import { ChunkStreamer } from './streamer';
 import { AssetLibrary } from './assets';
 
-test('Stadtplan: 1600 m, 4 Distrikte, Raster und Ringautobahn', () => {
+test('Stadtplan: 1600 m, 7 Distrikte (4 alt + 3 neu), Raster und Ringautobahn', () => {
   assert.equal(WORLD_SIZE, 1600);
   assert.equal(CHUNK_SIZE * CHUNKS_PER_SIDE, 1600);
-  assert.equal(DISTRICT_IDS.length, 4);
+  assert.equal(DISTRICT_IDS.length, 7);
   assert.notEqual(DISTRICTS.downtown.mapFill, DISTRICTS.beach.mapFill);
   assert.equal(districtAt(-100, -100), 'downtown');
   assert.equal(districtAt(100, -100), 'residential');
   assert.equal(districtAt(-100, 100), 'industrial');
   assert.equal(districtAt(100, 100), 'beach');
+  // Neue Stadtteile im Außenband: Nord = Altstadt, West = Lindenpark, Ost = Neon Strip.
+  assert.equal(districtAt(0, -700), 'altstadt');
+  assert.equal(districtAt(-700, 0), 'wohnpark');
+  assert.equal(districtAt(700, -100), 'neonstrip');
+  assert.equal(roadWidthAt(640), 8);
+  assert.equal(roadWidthAt(-720), 8);
   // Ringautobahn (20 m) und Hauptstraßen (14 m) / Seitenstraßen (8 m)
   assert.equal(roadWidthAt(560), 20);
   assert.equal(roadWidthAt(0), 14);
@@ -117,7 +123,8 @@ test('Stadtplan: Straßenflächen und Markierungen je Chunk', () => {
 
 test('Straßengraph: Knoten, Kanten, Spuren mit Waypoints, Haltelinien und Ampeln', () => {
   const graph = getRoadGraph();
-  assert.equal(graph.nodes.length, GRID_COORDS.length * GRID_COORDS.length);
+  assert.ok(graph.nodes.length > GRID_COORDS.length * GRID_COORDS.length, 'Knoten inkl. Außenband');
+  assert.ok(graph.nodeById.has('n_640_-400'), 'Kreuzung im neuen Stadtteil');
   assert.ok(graph.edges.length > 300);
   // Jede Kante hat Spuren in beide Richtungen mit 3 Waypoints
   for (const edge of graph.edges) {
@@ -220,7 +227,7 @@ test('Chunk-Streamer: lädt im Radius, entlädt außerhalb und ruft dispose()', 
 
 test('Minimap-Daten: Straßen, Distrikt-Farben und wichtige Orte', () => {
   const data = getMinimapData();
-  assert.equal(data.districts.length, 4);
+  assert.equal(data.districts.length, 7);
   assert.ok(data.roads.length >= 30);
   assert.ok(data.roads.every((r) => r.width > 0 && r.color.startsWith('#')));
   assert.equal(data.world.size, 1600);
@@ -308,7 +315,10 @@ test('Zerstörbare Props: Rammstoß lässt Laterne umfallen, Kollider wechselt, 
   assert.equal(WATERLINE_Z, 720);
 });
 
-test('Terrain: Außenbezirk nördlich des Rings bleibt auf Bodenhöhe', () => {
-  assert.equal(getGroundHeight(-700, -700), 0.02);
-  assert.equal(districtAt(-700, -700), 'downtown');
+test('Terrain: neuer Stadtteil im Außenband liegt auf Gehwegniveau, alter Südrand bleibt flach', () => {
+  assert.equal(getGroundHeight(-700, -700), 0.16);
+  assert.equal(districtAt(-700, -700), 'altstadt');
+  assert.equal(getGroundHeight(-700, 600), 0.02);
+  assert.equal(districtAt(-700, 600), 'industrial');
+  assert.equal(getGroundHeight(680, -440), 0.16);
 });

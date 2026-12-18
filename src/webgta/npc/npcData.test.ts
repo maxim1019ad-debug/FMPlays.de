@@ -5,9 +5,9 @@ import { KIEZPAKETE } from '../gameplay/extrasData';
 import { validateNpcDialogue } from './dialogueState';
 import { NPCS, NPCS_BY_ID, getNpcById, isKnownNpcId, isNpcEvening } from './npcData';
 
-test('Neon Bay hat 10 bis 15 verschiedene Fußgänger-NPCs', () => {
-  assert.ok(NPCS.length >= 10 && NPCS.length <= 15, `Anzahl ${NPCS.length}`);
-  assert.equal(NPCS.length, 15);
+test('Neon Bay hat 18 verschiedene Fußgänger-NPCs (15 alt + 3 neu)', () => {
+  assert.ok(NPCS.length >= 10 && NPCS.length <= 20, `Anzahl ${NPCS.length}`);
+  assert.equal(NPCS.length, 18);
   assert.equal(new Set(NPCS.map((npc) => npc.id)).size, NPCS.length, 'IDs doppelt');
   assert.equal(new Set(NPCS.map((npc) => npc.name)).size, NPCS.length, 'Namen doppelt');
   assert.equal(new Set(NPCS.map((npc) => npc.role)).size, NPCS.length, 'Berufe doppelt');
@@ -20,7 +20,13 @@ test('Neon Bay hat 10 bis 15 verschiedene Fußgänger-NPCs', () => {
     assert.ok(['walk', 'crossing', 'group', 'idle'].includes(npc.mode), `${npc.id}: Modus ungültig`);
     assert.ok(['none', 'cap', 'beanie', 'backpack', 'bag'].includes(npc.accessory), `${npc.id}: Accessoire ungültig`);
     assert.ok(npc.speed >= 1.0 && npc.speed <= 2.0, `${npc.id}: Tempo unplausibel`);
-    assert.ok(npc.block[0] >= 3 && npc.block[0] <= 16 && npc.block[1] >= 3 && npc.block[1] <= 16, `${npc.id}: Block außerhalb`);
+    assert.ok(npc.block[0] >= 0 && npc.block[0] <= 19 && npc.block[1] >= 0 && npc.block[1] <= 19, `${npc.id}: Block außerhalb`);
+    // Neue Figuren stehen in den Außenbezirken, alte bleiben in der Innenstadt.
+    if (['frieda', 'hendrik', 'vince'].includes(npc.id)) {
+      assert.ok(npc.block[0] < 3 || npc.block[0] > 16 || npc.block[1] < 3, `${npc.id}: nicht im Außenbezirk`);
+    } else {
+      assert.ok(npc.block[0] >= 3 && npc.block[0] <= 16 && npc.block[1] >= 3 && npc.block[1] <= 16, `${npc.id}: Block außerhalb`);
+    }
   }
   assert.equal(getNpcById('rico')?.name, 'Rico Santos');
   assert.equal(NPCS_BY_ID['lena']?.name, 'Lena Kowalski');

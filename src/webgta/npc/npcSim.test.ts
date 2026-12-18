@@ -161,11 +161,17 @@ test('Gespräch hält NPC fest und dreht ihn zum Spieler, danach geht es weiter'
   assert.equal(sim.talkingNpcId, null);
 });
 
-test('Alle 15 NPCs starten auf gültigen Positionen in der Nähe der Innenstadt', () => {
+test('Alle 18 NPCs starten auf gültigen Positionen: 15 in der Innenstadt, 3 in den Außenbezirken', () => {
   const sim = new NpcSim(NPCS);
-  assert.equal(sim.agents.length, 15);
+  assert.equal(sim.agents.length, 18);
+  const outerIds = new Set(['frieda', 'hendrik', 'vince']);
   for (const agent of sim.agents) {
     assert.ok(Number.isFinite(agent.x) && Number.isFinite(agent.z));
-    assert.ok(Math.abs(agent.x) < 200 && Math.abs(agent.z) < 200, `${agent.def.id} zu weit weg`);
+    if (outerIds.has(agent.def.id)) {
+      assert.ok(Math.abs(agent.x) <= 800 && Math.abs(agent.z) <= 800, `${agent.def.id} in der Welt`);
+      assert.ok(Math.abs(agent.x) > 600 || Math.abs(agent.z) > 600, `${agent.def.id} im Außenbezirk`);
+    } else {
+      assert.ok(Math.abs(agent.x) < 200 && Math.abs(agent.z) < 200, `${agent.def.id} zu weit weg`);
+    }
   }
 });

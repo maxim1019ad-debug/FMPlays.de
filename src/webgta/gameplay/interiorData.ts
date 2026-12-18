@@ -14,9 +14,27 @@ export type InteriorId =
   | 'lobby'
   | 'cafe'
   | 'harborBar'
-  | 'shop247';
+  | 'shop247'
+  | 'restaurant'
+  | 'policeStation'
+  | 'gasStation'
+  | 'casino'
+  | 'cinema';
 
-export type InteriorTheme = 'garage' | 'gunshop' | 'imbiss' | 'showroom' | 'lobby' | 'cafe' | 'bar' | 'store';
+export type InteriorTheme =
+  | 'garage'
+  | 'gunshop'
+  | 'imbiss'
+  | 'showroom'
+  | 'lobby'
+  | 'cafe'
+  | 'bar'
+  | 'store'
+  | 'restaurant'
+  | 'police'
+  | 'gas'
+  | 'casino'
+  | 'cinema';
 
 export interface InteriorDef {
   id: InteriorId;
@@ -212,6 +230,101 @@ export const INTERIORS: readonly InteriorDef[] = [
     width: 13,
     depth: 11,
     height: 3.2,
+  },
+  {
+    id: 'restaurant',
+    name: 'Restaurant Krone & Kelle',
+    shortName: 'Krone',
+    district: 'Altstadt · Kronenviertel',
+    doorX: -169.2,
+    doorZ: -680,
+    doorYaw: Math.PI / 2,
+    radius: 3.4,
+    color: 0xffb86b,
+    accent: '#ffb86b',
+    npcName: 'Sonja Lindqvist',
+    npcRole: 'Kellnerin',
+    npcLine: '„Nimm Platz, die Küche hat bis Mitternacht offen.“',
+    theme: 'restaurant',
+    width: 15,
+    depth: 12,
+    height: 4.2,
+  },
+  {
+    id: 'policeStation',
+    name: 'Polizeiwache Altstadt',
+    shortName: 'Polizei',
+    district: 'Altstadt · Kronenviertel',
+    doorX: 169.2,
+    doorZ: -680,
+    doorYaw: -Math.PI / 2,
+    radius: 3.4,
+    color: 0x4d8cff,
+    accent: '#4d8cff',
+    npcName: 'Wachtmeisterin Berg',
+    npcRole: 'Wachdienst',
+    npcLine: '„Anzeigen und Führerscheine bitte an die Theke.“',
+    theme: 'police',
+    width: 14,
+    depth: 12,
+    height: 4.0,
+  },
+  {
+    id: 'gasStation',
+    name: 'Tankstelle Lindenhof',
+    shortName: 'Tanke',
+    district: 'Lindenpark',
+    doorX: -646.2,
+    doorZ: 40,
+    doorYaw: Math.PI / 2,
+    radius: 3.4,
+    color: 0x7dffb2,
+    accent: '#7dffb2',
+    npcName: 'Onur Yildirim',
+    npcRole: 'Pächter',
+    npcLine: '„Sprit gibt es draußen an der Säule, im Shop Snacks und Kaffee.“',
+    theme: 'gas',
+    width: 13,
+    depth: 11,
+    height: 3.6,
+  },
+  {
+    id: 'casino',
+    name: 'Casino Neon Bay',
+    shortName: 'Casino',
+    district: 'Neon Strip · Vergnügungsmeile',
+    doorX: 646.2,
+    doorZ: -120,
+    doorYaw: -Math.PI / 2,
+    radius: 3.6,
+    color: 0xffd23f,
+    accent: '#ffd23f',
+    npcName: 'Marco Ferrari',
+    npcRole: 'Saalchef',
+    npcLine: '„Willkommen im Casino Neon Bay – setz dich, die Karten liegen bereit.“',
+    theme: 'casino',
+    width: 17,
+    depth: 13,
+    height: 5.0,
+  },
+  {
+    id: 'cinema',
+    name: 'Lichtspielhaus',
+    shortName: 'Kino',
+    district: 'Neon Strip · Vergnügungsmeile',
+    doorX: 646.2,
+    doorZ: 40,
+    doorYaw: -Math.PI / 2,
+    radius: 3.4,
+    color: 0xff8a5c,
+    accent: '#ff8a5c',
+    npcName: 'Eda Kaya',
+    npcRole: 'Kassiererin',
+    npcLine: '„Popcorn links, Kinokassen an der Theke – der Saal läuft gleich.“',
+    theme: 'cinema',
+    width: 15,
+    depth: 12,
+    height: 4.4,
   },
 ];
 

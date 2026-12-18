@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
-  GRID_COORDS,
+  INTERSECTIONS,
   LANDMARK_COLLIDERS,
   PIERS,
   SIDEWALK_HEIGHT,
@@ -9,14 +9,16 @@ import {
   chunkBounds,
   chunkIndexFromCoord,
   chunkKey,
-  chunkOfPoint,
   districtAt,
   getBlockPlansInChunk,
   getGroundHeight,
   getMarkingsInChunk,
   getRoadRectsInChunk,
+  horizontalRoadWidthAt,
   isSignalizedIntersection,
   roadWidthAt,
+  verticalRoadWidthAt,
+  LANDMARKS,
   type BlockPlan,
   type BuildingSpec,
   type DistrictId,
@@ -97,17 +99,24 @@ export interface LoadedChunk {
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
+let pondWaterMat: THREE.MeshStandardMaterial | null = null;
 const SIDEWALK_TINT: Record<DistrictId, number> = {
   downtown: 0xd6dae0,
   residential: 0xd8d2c0,
   industrial: 0xc8c4b8,
   beach: 0xf0e6cc,
+  altstadt: 0xd8cbb4,
+  wohnpark: 0xd8d2c0,
+  neonstrip: 0xcfc4dc,
 };
 const GROUND_TINT: Record<DistrictId, number> = {
   downtown: 0xb8bcc2,
   residential: 0xc8d6b0,
   industrial: 0xb0aca2,
   beach: 0xffffff,
+  altstadt: 0xc4b8a8,
+  wohnpark: 0xc8d6b0,
+  neonstrip: 0xb4aac4,
 };
 
 const COL = {
@@ -294,13 +303,13 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
       [bounds.x1, -0.05, baseZ0],
       [bounds.x0, -0.05, baseZ0],
     ] as [number, number, number][];
-    if (district === 'residential') {
+    if (district === 'residential' || district === 'wohnpark') {
       grassBuilder.addQuadPoints(baseP0!, baseP1!, baseP2!, baseP3!, GROUND_TINT[district], 8);
     } else if (district === 'beach') {
       sandBuilder.addQuadPoints(baseP0!, baseP1!, baseP2!, baseP3!, GROUND_TINT[district], 8);
     } else {
       // Betonmaterial ist dunkler als der alte Grundflächen-Ton → Tint ausgleichen.
-      const tint = district === 'downtown' ? 0xffffff : 0xf6edd9;
+      const tint = district === 'downtown' || district === 'altstadt' || district === 'neonstrip' ? 0xffffff : 0xf6edd9;
       concreteBuilder.addQuadPoints(baseP0!, baseP1!, baseP2!, baseP3!, tint, 8);
     }
   }
@@ -393,6 +402,21 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
   for (const lm of LANDMARK_COLLIDERS) {
     if (chunkIndexFromCoord(lm.x0) !== cx || chunkIndexFromCoord(lm.z0) !== cz) continue;
     addCollider(lm.x0, lm.x1, 0.05, lm.height, lm.z0, lm.z1, 'wall');
+  }
+  // Lichtinseln an den neuen Wahrzeichen (Aussichtsturm, Stadion, Riesenrad) – additiv, nachts sichtbar.
+  for (const lm of LANDMARKS) {
+    if (lm.kind !== 'observation' && lm.kind !== 'stadium' && lm.kind !== 'ferris') continue;
+    if (chunkIndexFromCoord(lm.x) !== cx || chunkIndexFromCoord(lm.z) !== cz || farLod) continue;
+    const baseY = Math.max(0.16, getGroundHeight(lm.x, lm.z));
+    if (lm.kind === 'stadium') {
+      lampGlowBuilder.addDisc(lm.x, lm.z, 30, 24, baseY + 0.04, 0xd8f0ff, 24, 22, 0, 0.05);
+      lampGlowBuilder.addDisc(lm.x - 22, lm.z, 6, 6, baseY + 0.05, 0xffd27a, 16, 9, 0, 0.04);
+      lampGlowBuilder.addDisc(lm.x + 22, lm.z, 6, 6, baseY + 0.05, 0xffd27a, 16, 9, 0, 0.04);
+    } else if (lm.kind === 'observation') {
+      lampGlowBuilder.addDisc(lm.x, lm.z, 9, 9, baseY + 0.04, 0xffc76b, 20, 14, 0, 0.05);
+    } else {
+      lampGlowBuilder.addDisc(lm.x, lm.z, 13, 7, baseY + 0.04, 0xff5fd2, 20, 16, 0, 0.05);
+    }
   }
 
   // ---------------------------------------------------------------- Blöcke
@@ -656,7 +680,8 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
   };
 
   for (const plan of getBlockPlansInChunk(cx, cz)) {
-    const planBaseY = plan.outer ? 0.04 : SIDEWALK_HEIGHT;
+    // Außenband der neuen Stadtteile (z < 560) liegt auf Gehwegniveau, der alte Südrand auf 0,04 m.
+    const planBaseY = plan.outer && plan.bounds.z0 >= 560 ? 0.04 : SIDEWALK_HEIGHT;
 
     // --- Promenade (Strand) und Kai (Hafen) im Südband
     if (plan.kind === 'promenade') {
@@ -837,15 +862,18 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     const lotCX = (lot.x0 + lot.x1) / 2;
     const lotCZ = (lot.z0 + lot.z1) / 2;
     if (lotW > 0.5 && lotD > 0.5) {
-      if (plan.surface === 'concrete') concreteBuilder.addGroundQuad(lotCX, lotCZ, lotW, lotD, planBaseY, district === 'downtown' ? 0xb4b8c0 : 0xd2cdc0);
+      if (plan.surface === 'concrete') {
+        const lotTint = district === 'downtown' ? 0xb4b8c0 : district === 'altstadt' ? 0xc8b8a2 : district === 'neonstrip' ? 0xb0a8c4 : 0xd2cdc0;
+        concreteBuilder.addGroundQuad(lotCX, lotCZ, lotW, lotD, planBaseY, lotTint);
+      }
       else if (plan.surface === 'grass') grassBuilder.addGroundQuad(lotCX, lotCZ, lotW, lotD, planBaseY, 0xffffff, 7);
       else if (plan.surface === 'sand') sandBuilder.addGroundQuad(lotCX, lotCZ, lotW, lotD, planBaseY, 0xffffff, 7);
       else if (plan.surface === 'asphalt') roadBuilder.addGroundQuad(lotCX, lotCZ, lotW, lotD, planBaseY, 0xffffff, 7);
     }
 
     // --- Parkwege, Blumenbeete und zusätzliche Bänke in Parks/Plätzen
-    if (plan.kind === 'park' || plan.kind === 'beachPark' || plan.kind === 'plaza') {
-      const pathTint = plan.kind === 'plaza' ? 0xc8c2b4 : 0xd9cfb6;
+    if (plan.kind === 'park' || plan.kind === 'beachPark' || plan.kind === 'plaza' || plan.kind === 'parkPond' || plan.kind === 'market') {
+      const pathTint = plan.kind === 'plaza' || plan.kind === 'market' ? 0xc8c2b4 : 0xd9cfb6;
       const pathY = planBaseY + 0.012;
       concreteBuilder.addGroundQuad(lotCX, lotCZ, lotW - 3, 2.4, pathY, pathTint);
       concreteBuilder.addGroundQuad(lotCX, lotCZ, 2.4, lotD - 3, pathY, pathTint);
@@ -877,6 +905,70 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     addAvenueTrees(plan, planBaseY);
     addBenches(plan, planBaseY);
     addRampGeometry(plan);
+
+    // --- Stadtleben der neuen Stadtteile: Marktstände, Teich, Baustelle
+    const lifeRng = mulberry32(((plan.bx * 73856093) ^ (plan.bz * 19349663) ^ 0x5fa1) >>> 0);
+    if (plan.kind === 'market') {
+      const stallColors = [0xd9534f, 0xf0ad4e, 0x5bc0de, 0x6fbf73, 0xb07ad8];
+      const count = detailed ? 6 : 4;
+      for (let i = 0; i < count; i += 1) {
+        const a = (i / count) * Math.PI * 2 + 0.35;
+        const sx = lotCX + Math.cos(a) * 16;
+        const sz = lotCZ + Math.sin(a) * 16;
+        const yaw = -a + Math.PI / 2;
+        const col = stallColors[i % stallColors.length]!;
+        concreteBuilder.addBox(sx, planBaseY + 0.5, sz, 2.8, 1.0, 1.2, 0x8a6a44, yaw);
+        concreteBuilder.addBox(sx, planBaseY + 1.08, sz, 3.0, 0.12, 1.4, 0xe8dcc0, yaw);
+        for (const s of [-1.2, 1.2]) {
+          concreteBuilder.addBox(sx + Math.cos(yaw) * s, planBaseY + 1.7, sz - Math.sin(yaw) * s, 0.1, 1.4, 0.1, 0x5a4632, yaw);
+        }
+        concreteBuilder.addBox(sx, planBaseY + 2.45, sz, 3.3, 0.16, 1.9, col, yaw);
+        addCollider(sx - 1.5, sx + 1.5, planBaseY, planBaseY + 1.3, sz - 0.7, sz + 0.7, 'wall');
+      }
+      if (!farLod) lampGlowBuilder.addDisc(lotCX, lotCZ, 18, 18, planBaseY + 0.035, 0xffc76b, 22, 14, 0, 0.045);
+    }
+    if (plan.kind === 'parkPond' && plan.pond) {
+      const pond = plan.pond;
+      const pondGeo = new THREE.CircleGeometry(1, 28);
+      pondGeo.rotateX(-Math.PI / 2);
+      // Eigenes, helles Teich-Material (die Meeres-Wasserfläche ist dunkler und für Wellen-Shader gedacht).
+      if (!pondWaterMat) {
+        pondWaterMat = new THREE.MeshStandardMaterial({ color: 0x3f95c8, roughness: 0.1, metalness: 0.3, transparent: true, opacity: 0.88, envMapIntensity: 1.2 });
+      }
+      const pondMesh = new THREE.Mesh(pondGeo, pondWaterMat);
+      pondMesh.name = `pond_${key}`;
+      pondMesh.position.set(pond.x, planBaseY + 0.08, pond.z);
+      pondMesh.scale.set(pond.rx, 1, pond.rz);
+      root.add(pondMesh);
+      // Steinerne Umrandung + flache Teich-Kollision (niemand läuft ins Wasser).
+      // Umrandung liegt unter dem Wasserspiegel, damit der Teich sichtbar bleibt.
+      concreteBuilder.addBox(pond.x, planBaseY + 0.02, pond.z, pond.rx * 2 + 1.4, 0.08, pond.rz * 2 + 1.4, 0xb9b2a4, 0);
+      addCollider(pond.x - pond.rx, pond.x + pond.rx, planBaseY, planBaseY + 0.7, pond.z - pond.rz, pond.z + pond.rz, 'wall');
+      if (!farLod) lampGlowBuilder.addDisc(pond.x, pond.z, pond.rx * 0.9, pond.rz * 0.9, planBaseY + 0.08, 0x6fb8e8, 22, 8, 0, 0.03);
+    }
+    if (plan.construction) {
+      const dirtW = Math.max(8, lotW - 4);
+      const dirtD = Math.max(8, lotD - 4);
+      concreteBuilder.addGroundQuad(lotCX, lotCZ, dirtW, dirtD, planBaseY + 0.012, 0x7a5a3a);
+      const barriers = detailed ? 10 : 5;
+      for (let i = 0; i < barriers; i += 1) {
+        const t = i / barriers;
+        const horiz = i % 2 === 0;
+        const bx2 = horiz ? lot.x0 + 4 + t * (lotW - 8) : i < barriers / 2 ? lot.x0 + 1.5 : lot.x1 - 1.5;
+        const bz2 = horiz ? (i < barriers / 2 ? lot.z0 + 1.5 : lot.z1 - 1.5) : lot.z0 + 4 + t * (lotD - 8);
+        concreteBuilder.addBox(bx2, planBaseY + 0.55, bz2, horiz ? 2.2 : 0.18, 1.0, horiz ? 0.18 : 2.2, i % 4 < 2 ? 0xd9433a : 0xf2f0e8, 0);
+      }
+      concreteBuilder.addBox(lotCX - 6, planBaseY + 0.7, lotCZ + 4, 7, 1.4, 5, 0x8a6a44, 0.3);
+      concreteBuilder.addBox(lotCX + 7, planBaseY + 0.9, lotCZ - 5, 3.6, 1.8, 2.4, 0x2f6f8a, 0);
+      addCollider(lotCX + 5.2, lotCX + 8.8, planBaseY, planBaseY + 1.8, lotCZ - 6.2, lotCZ - 3.8, 'wall');
+      for (let i = 0; i < (detailed ? 3 : 1); i += 1) {
+        concreteBuilder.addBox(lotCX + 2, planBaseY + 0.35 + i * 0.5, lotCZ + 8, 4.2, 0.5, 0.5, 0x9a9a94, 0.05 * i);
+      }
+      if (!farLod) {
+        lampGlowBuilder.addDisc(lotCX, lotCZ, 9, 7, planBaseY + 0.04, 0xffb066, 18, 8, 0, 0.04);
+        signRequests.push({ label: 'baustelle', x: lotCX, y: planBaseY + 2.2, z: lot.z0 + 2.6, yaw: 0, w: 2.4, h: 0.65 });
+      }
+    }
 
     // --- Mikro-Details: Grasbüschel, Blumen, Unkraut, Müllbeutel, Betonabsperrung
     const microRng = mulberry32(((plan.bx * 2654435761) ^ (plan.bz * 40503) ^ 0x3c6e) >>> 0);
@@ -1031,8 +1123,70 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     }
     for (const trash of plan.trash) destructibles.push({ kind: trash.kind, x: trash.x, z: trash.z, yaw: trash.yaw, baseY: getGroundHeight(trash.x, trash.z) });
     for (const fence of plan.fences) destructibles.push({ kind: 'fence', x: fence.x, z: fence.z, yaw: fence.yaw, baseY: planBaseY });
-    // Kabel zwischen Laternen in Wohnstrassen (dünne dunkle Spannseile, Teil des Detail-Merges).
-    if (district === 'residential' && detailed && !farLod && planLamps.length > 1) {
+    // Stadtteil-Charakter: Schilder, Neonkrone, Kiosk und Bushaltestelle (günstig, deterministisch je Block).
+    if (!farLod) {
+      if (plan.buildings.length > 0) {
+        const first = plan.buildings[0]!;
+        const signLabel =
+          plan.district === 'altstadt'
+            ? 'altstadt'
+            : plan.district === 'wohnpark'
+              ? 'lindenpark'
+              : plan.district === 'neonstrip'
+                ? lifeRng() < 0.4
+                  ? 'neonstrip'
+                  : lifeRng() < 0.5
+                    ? 'casino'
+                    : 'kino'
+                : null;
+        if (signLabel) {
+          const sw = Math.min(first.w * 0.62, 8.5);
+          signRequests.push({
+            label: signLabel,
+            x: first.x + Math.sin(first.yaw) * (first.d / 2 + 0.09),
+            y: planBaseY + Math.min(first.h - 1.2, 5.2),
+            z: first.z + Math.cos(first.yaw) * (first.d / 2 + 0.09),
+            yaw: first.yaw,
+            w: sw,
+            h: 1.5,
+          });
+          if (plan.district === 'neonstrip' && detailed) {
+            const neonCols = [0xff4fd8, 0x35d7ff, 0xffd23f, 0x7dff8a];
+            const nc = neonCols[Math.floor(lifeRng() * neonCols.length)]!;
+            buildingBuilders.neon.addBox(first.x, planBaseY + first.h + 0.22, first.z, first.w * 0.72, 0.24, first.d * 0.72, nc, first.yaw);
+          }
+        }
+      }
+      // Bushaltestelle am Nord- oder Südgehweg (nur Mittel/Hoch, nicht auf Low).
+      if (detailed && lifeRng() < 0.16 && (hasN || hasS)) {
+        const north = hasN;
+        const half = north ? roadHalfN : roadHalfS;
+        const stripEdge = north ? b.z0 + half : b.z1 - half;
+        const sz = north ? stripEdge + 2.0 : stripEdge - 2.0;
+        const sx = lotCX + 10;
+        concreteBuilder.addBox(sx, planBaseY + 2.5, sz, 4.2, 0.12, 1.5, 0x2c3238, 0);
+        for (const s of [-1.8, 1.8]) {
+          concreteBuilder.addBox(sx + s, planBaseY + 1.25, sz + (north ? 0.55 : -0.55), 0.12, 2.5, 0.12, 0x3a4148, 0);
+        }
+        concreteBuilder.addBox(sx, planBaseY + 1.5, sz + (north ? 0.62 : -0.62), 3.9, 1.7, 0.08, 0x7fb6c8, 0);
+        concreteBuilder.addBox(sx, planBaseY + 0.5, sz, 2.6, 0.1, 0.45, 0xb98a54, 0);
+        concreteBuilder.addBox(sx + 2.6, planBaseY + 1.6, sz, 0.08, 3.2, 0.08, 0x252a30, 0);
+        signRequests.push({ label: 'haltestelle', x: sx + 2.6, y: planBaseY + 3.1, z: sz + (north ? 0.08 : -0.08), yaw: 0, w: 1.4, h: 0.42 });
+        addCollider(sx - 2.0, sx + 2.0, planBaseY, planBaseY + 1.6, sz - 0.1, sz + 0.1, 'wall');
+      }
+      // Straßenkiosk am Gehweg (nur Mittel/Hoch).
+      if (detailed && lifeRng() < 0.1 && (hasN || hasW)) {
+        const kx = hasN ? lotCX - 12 : (b.x0 + roadHalfW + lot.x0) / 2 + 0.4;
+        const kz = hasN ? (b.z0 + roadHalfN + lot.z0) / 2 : lotCZ - 12;
+        concreteBuilder.addBox(kx, planBaseY + 1.2, kz, 2.2, 2.4, 2.0, 0x2f4a5a, 0);
+        concreteBuilder.addBox(kx, planBaseY + 2.5, kz, 2.6, 0.14, 2.4, 0xd9534f, 0);
+        concreteBuilder.addBox(kx, planBaseY + 1.5, kz + 1.02, 1.6, 0.8, 0.06, 0x9fd8e8, 0);
+        concreteBuilder.addBox(kx, planBaseY + 2.1, kz + 1.06, 1.9, 0.45, 0.06, 0xffd23f, 0);
+        addCollider(kx - 1.1, kx + 1.1, planBaseY, planBaseY + 2.4, kz - 1.0, kz + 1.0, 'wall');
+      }
+    }
+    // Kabel zwischen Laternen in Wohnstraßen und Altstadt (dünne dunkle Spannseile, Teil des Detail-Merges).
+    if ((district === 'residential' || district === 'wohnpark' || district === 'altstadt') && detailed && !farLod && planLamps.length > 1) {
       for (let i = 0; i < planLamps.length - 1; i += 1) {
         const a = planLamps[i]!;
         const c = planLamps[i + 1]!;
@@ -1085,15 +1239,14 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
   }
 
   // ---------------------------------------------------------------- Ampeln
-  for (const gx of GRID_COORDS) {
-    if (chunkIndexFromCoord(gx) !== cx) continue;
-    for (const gz of GRID_COORDS) {
-      if (chunkIndexFromCoord(gz) !== cz) continue;
-      const owner = chunkOfPoint(gx, gz);
-      if (owner.cx !== cx || owner.cz !== cz) continue;
+  for (const inter of INTERSECTIONS) {
+    const gx = inter.x;
+    const gz = inter.z;
+    {
+      if (chunkIndexFromCoord(gx) !== cx || chunkIndexFromCoord(gz) !== cz) continue;
       if (!isSignalizedIntersection(gx, gz)) continue;
-      const halfX = roadWidthAt(gx) / 2;
-      const halfZ = roadWidthAt(gz) / 2;
+      const halfX = verticalRoadWidthAt(gx) / 2;
+      const halfZ = horizontalRoadWidthAt(gz) / 2;
       const nodeId = nodeIdAt(gx, gz);
       const corners: { sx: number; sz: number; fx: number; fz: number; group: SignalGroup }[] = [
         { sx: 1, sz: 1, fx: 1, fz: 0, group: 'ew' },

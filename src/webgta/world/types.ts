@@ -1,6 +1,13 @@
 /** Gemeinsame, Three-unabhängige Datentypen der Web-GTA-Welt. */
 
-export type DistrictId = 'downtown' | 'residential' | 'industrial' | 'beach';
+export type DistrictId =
+  | 'downtown'
+  | 'residential'
+  | 'industrial'
+  | 'beach'
+  | 'altstadt'
+  | 'wohnpark'
+  | 'neonstrip';
 
 /** 'x' = Straße verläuft entlang der X-Achse (Ost-West), 'z' = entlang der Z-Achse (Nord-Süd). */
 export type RoadAxis = 'x' | 'z';

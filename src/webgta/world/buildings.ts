@@ -254,12 +254,14 @@ function pickFacade(kind: StyleKind, district: DistrictId, rng: () => number): F
     return { key: 'officeAlt', tileW: 11, tileH: 15 };
   }
   if (kind === 'midrise') {
-    if (district === 'downtown') {
+    if (district === 'downtown' || district === 'neonstrip' || district === 'altstadt') {
       const roll = rng();
+      if (district === 'altstadt' && roll < 0.35) return { key: 'brick', tileW: 8, tileH: 9 };
       if (roll < 0.4) return { key: 'office', tileW: 11, tileH: 15 };
       if (roll < 0.75) return { key: 'modern', tileW: 12, tileH: 15 };
       return { key: 'officeAlt', tileW: 11, tileH: 15 };
     }
+    if (district === 'wohnpark') return rng() < 0.6 ? { key: 'residential', tileW: 12, tileH: 13 } : { key: 'modern', tileW: 12, tileH: 14 };
     if (district === 'industrial') return { key: 'office', tileW: 11, tileH: 15 };
     return rng() < 0.5 ? { key: 'modern', tileW: 12, tileH: 15 } : { key: 'residential', tileW: 12, tileH: 13 };
   }
@@ -621,7 +623,7 @@ function addMidrise(sp: BuildingSpec, b: BuildingBuilders, baseY: number, distri
   wallBox(b.concrete, pW[0], top, pW[2], 0.3, parapetH, sp.d + 0.2, sp.yaw, 3.2, 3.2, rng(), rng(), 0x4a4d50);
   wallBox(b.concrete, pE[0], top, pE[2], 0.3, parapetH, sp.d + 0.2, sp.yaw, 3.2, 3.2, rng(), rng(), 0x4a4d50);
   // Leuchtreklame an der Fassade
-  if (district === 'downtown' || rng() < 0.4) {
+  if (district === 'downtown' || district === 'neonstrip' || rng() < 0.4) {
     const color = NEON_COLORS[Math.floor(rng() * NEON_COLORS.length)]!;
     const sideSign = rng() < 0.5;
     const p = worldPoint(l, sideSign ? sp.w / 2 + 0.22 : 0, baseY + sp.h * 0.62, sideSign ? 0 : sp.d / 2 + 0.22);
@@ -650,8 +652,19 @@ function addMidrise(sp: BuildingSpec, b: BuildingBuilders, baseY: number, distri
     }
   }
   addRoofDetails(b, sp, l, baseY + sp.h, 'midrise', rng, true);
-  if (rng() < (district === 'downtown' ? 0.45 : 0.28)) {
-    const label: SignKey = district === 'industrial' ? 'eisenkai' : district === 'beach' ? 'grand-lagoon' : 'neon-heights';
+  if (rng() < (district === 'downtown' || district === 'neonstrip' ? 0.45 : 0.28)) {
+    const label: SignKey =
+      district === 'industrial'
+        ? 'eisenkai'
+        : district === 'beach'
+          ? 'grand-lagoon'
+          : district === 'altstadt'
+            ? 'altstadt'
+            : district === 'wohnpark'
+              ? 'lindenpark'
+              : district === 'neonstrip'
+                ? 'neonstrip'
+                : 'neon-heights';
     const p = worldPoint(l, 0, baseY + sp.h + 3.4, -sp.d / 2 + 1.2);
     addBillboard(b, signs, label, p[0], p[1], p[2], sp.yaw + Math.PI, Math.min(11, sp.w * 0.62), 2.6);
   }
@@ -659,8 +672,14 @@ function addMidrise(sp: BuildingSpec, b: BuildingBuilders, baseY: number, distri
 
 function signForName(name: string): SignKey | null {
   if (name.includes('Medical')) return 'neon-medical';
+  if (name.includes('Polizeiwache Altstadt')) return 'polizei-altstadt';
   if (name.includes('Revier') || name.includes('Polizei')) return 'polizei';
   if (name.includes('Grand Lagoon')) return 'grand-lagoon';
+  if (name.includes('Krone & Kelle')) return 'restaurant';
+  if (name.includes('Tankstelle')) return 'tankstelle';
+  if (name.includes('Casino')) return 'casino';
+  if (name.includes('Lichtspielhaus')) return 'kino';
+  if (name.includes('Kontorhaus')) return 'altstadt';
   return null;
 }
 
@@ -968,8 +987,62 @@ export function addLandmarks(cx: number, cz: number, b: BuildingBuilders, signs?
     if (lcx !== cx || lcz !== cz) continue;
     if (lm.kind === 'crane') addHarborCrane(b, lm.x, lm.z, lm.yaw);
     else if (lm.kind === 'lighthouse') addLighthouse(b, lm.x, lm.z, 0.05);
+    else if (lm.kind === 'observation') addObservationTower(b, lm.x, lm.z, 0.16);
+    else if (lm.kind === 'stadium') addStadium(b, lm.x, lm.z, 0.16);
+    else if (lm.kind === 'ferris') addFerrisWheel(b, lm.x, lm.z, 0.16);
     else addLifeguardTower(b, lm.x, lm.z, 0.05);
   }
+}
+
+/** Kronenturm: hoher Aussichtsturm mit verglastem Korb, Neonring und Antenne (Altstadt). */
+function addObservationTower(b: BuildingBuilders, x: number, z: number, baseY: number): void {
+  b.concrete.addCylinder(x, baseY, z, 4.2, 3.4, 1.4, 14, 0xb8b0a2, 3);
+  b.concrete.addCylinder(x, baseY + 1.4, z, 2.6, 2.0, 28, 14, 0xd8d2c6, 3);
+  // Drei Stützstreben
+  for (let i = 0; i < 3; i += 1) {
+    const a = (i * Math.PI * 2) / 3;
+    addBeam(b.metal, x + Math.cos(a) * 3.4, baseY, z + Math.sin(a) * 3.4, x + Math.cos(a) * 1.3, baseY + 13, z + Math.sin(a) * 1.3, 0.32, 0.32, 0x4a5058, 2);
+  }
+  // Aussichtskorb (Glas + Metallring + Neon)
+  b.metal.addCylinder(x, baseY + 29.4, z, 4.8, 4.8, 0.5, 16, 0x2f343a, 2);
+  b.windowGlass.addCylinder(x, baseY + 31.2, z, 4.3, 4.3, 3.0, 16, 0x35d7ff, 1);
+  b.metal.addCylinder(x, baseY + 33.0, z, 5.0, 3.6, 0.6, 16, 0x3a4048, 2);
+  b.neon.addCylinder(x, baseY + 34.1, z, 4.5, 4.5, 0.45, 16, 0xffc76b, 0);
+  b.neon.addCylinder(x, baseY + 12.0, z, 2.9, 2.9, 0.3, 14, 0xffc76b, 0);
+  // Antenne mit Flugbefeuerung
+  b.metal.addCylinder(x, baseY + 34.4, z, 0.32, 0.12, 11, 6, 0x8a9098, 2);
+  b.neon.addCylinder(x, baseY + 45.6, z, 0.5, 0.5, 0.6, 8, 0xff2a2a, 0);
+}
+
+/** Lindenstadion: Rasen, Tribünen, Dächer, Flutlicht und Tore (Lindenpark). */
+function addStadium(b: BuildingBuilders, x: number, z: number, baseY: number): void {
+  wallBox(b.concrete, x, baseY + 0.08, z, 54, 0.16, 42, 0, 3, 3, 0, 0, 0x3f7a45);
+  // Spielfeldlinien
+  for (const off of [-20, 20]) wallBox(b.concrete, x, baseY + 0.17, z + off, 52, 0.02, 0.16, 0, 1, 1, 0, 0, 0xf2f4f6);
+  wallBox(b.concrete, x, baseY + 0.17, z, 0.16, 0.02, 40, 0, 1, 1, 0, 0, 0xf2f4f6);
+  // Tribünen ringsum
+  wallBox(b.concrete, x, baseY + 2.6, z - 24, 58, 5.2, 6, 0, 3, 3, 0, 0, 0xc8c4bc);
+  wallBox(b.concrete, x, baseY + 2.6, z + 24, 58, 5.2, 6, 0, 3, 3, 0, 0, 0xc8c4bc);
+  wallBox(b.concrete, x - 25, baseY + 2.6, z, 6, 5.2, 42, 0, 3, 3, 0, 0, 0xc8c4bc);
+  wallBox(b.concrete, x + 25, baseY + 2.6, z, 6, 5.2, 42, 0, 3, 3, 0, 0, 0xc8c4bc);
+  // Dächer
+  wallBox(b.roof, x, baseY + 5.6, z - 24, 61, 0.5, 7.5, 0, 3, 3, 0, 0, 0x2f6f8a);
+  wallBox(b.roof, x, baseY + 5.6, z + 24, 61, 0.5, 7.5, 0, 3, 3, 0, 0, 0x2f6f8a);
+  wallBox(b.roof, x - 25, baseY + 5.6, z, 7.5, 0.5, 43, 0, 3, 3, 0, 0, 0x2f6f8a);
+  wallBox(b.roof, x + 25, baseY + 5.6, z, 7.5, 0.5, 43, 0, 3, 3, 0, 0, 0x2f6f8a);
+  // LED-Banden
+  wallBox(b.neon, x, baseY + 4.2, z - 20.92, 54, 0.32, 0.12, 0, 1, 1, 0, 0, 0x8fd8ff);
+  wallBox(b.neon, x, baseY + 4.2, z + 20.92, 54, 0.32, 0.12, 0, 1, 1, 0, 0, 0x8fd8ff);
+  // Flutlichttürme
+  for (const sx of [-28, 28]) {
+    for (const sz of [-26, 26]) {
+      addBeam(b.metal, x + sx, baseY, z + sz, x + sx, baseY + 18, z + sz, 0.5, 0.5, 0x3a4048, 2);
+      wallBox(b.neon, x + sx, baseY + 18.3, z + sz, 3.2, 1.4, 0.5, 0, 1, 1, 0, 0, 0xfff2c8);
+    }
+  }
+  // Tore
+  wallBox(b.metal, x - 27.2, baseY + 2.2, z, 0.3, 2.6, 7.4, 0, 2, 2, 0, 0, 0xf2f4f6);
+  wallBox(b.metal, x + 27.2, baseY + 2.2, z, 0.3, 2.6, 7.4, 0, 2, 2, 0, 0, 0xf2f4f6);
 }
 
 /** Leuchtturm am Strand (weiß-rot gestreift, Laterne mit Neonlicht). */

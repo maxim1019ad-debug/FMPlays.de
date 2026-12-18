@@ -981,6 +981,168 @@ export const NPCS: readonly NpcDef[] = [
       },
     },
   },
+  {
+    id: 'frieda',
+    name: 'Frieda Mahler',
+    role: 'Bäckerin in der Altstadt',
+    district: 'Altstadt Kronenviertel',
+    bio: 'Steht morgens am Marktplatz und verkauft Brötchen an Handwerker und Pendler.',
+    model: 2,
+    tint: 0xfff0dc,
+    height: 1.66,
+    accent: 0xffc76b,
+    skin: 0xf0c3a0,
+    cloth: 0xd8a24a,
+    accessory: 'none',
+    accentColor: 0xb07a2a,
+    block: [10, 1],
+    mode: 'idle',
+    corner: 0,
+    startProgress: 0,
+    speed: 1.2,
+    dialogue: {
+      start: 'start',
+      nodes: {
+        start: {
+          text: 'Guten Morgen! Ich bin Frieda, meine Backstube steht gleich am Marktplatz. Riechst du die frischen Brötchen?',
+          options: [
+            { label: 'Wie ist das Leben in der Altstadt?', next: 'story' },
+            { label: 'Hast du ein Gerücht gehört?', next: 'rumor' },
+            { label: 'Was sollte ich hier sehen?', next: 'hint' },
+          ],
+        },
+        story: {
+          text: 'Die Altstadt ist morgens ruhig und abends voll. Die Hochhäuser im Kronenviertel sind neu, die Gassen und der Marktplatz sind alt geblieben.',
+          options: [
+            { label: 'Und die Gerüchte?', next: 'rumor' },
+            { label: 'Zurück zum Anfang.', next: 'start' },
+          ],
+        },
+        rumor: {
+          text: 'Im Restaurant Krone & Kelle gegenüber soll die Küche bis Mitternacht offen sein. Angeblich trifft sich dort nachts die halbe Stadt.',
+          options: [
+            { label: 'Was lohnt sich hier?', next: 'hint' },
+            { label: 'Zurück zum Anfang.', next: 'start' },
+          ],
+        },
+        hint: {
+          text: 'Kauf ein Brötchen bei mir, lauf über den Marktplatz und steig auf den Kronenturm. Von oben siehst du die Altstadt, den Ring und den Neon Strip.',
+          options: [
+            { label: 'Danke, Frieda.', next: 'story' },
+            { label: 'Bis später.', next: 'start' },
+          ],
+        },
+      },
+    },
+  },
+  {
+    id: 'hendrik',
+    name: 'Hendrik Lohmann',
+    role: 'Gärtner im Lindenpark',
+    district: 'Lindenpark',
+    bio: 'Pflegt die Beete am Teich und fegt im Herbst die Wege rund um den Park.',
+    model: 0,
+    tint: 0xe8f0d8,
+    height: 1.8,
+    accent: 0xb6e388,
+    skin: 0xd9a07a,
+    cloth: 0x4f8a5b,
+    accessory: 'beanie',
+    accentColor: 0x4f7a3a,
+    block: [1, 9],
+    mode: 'walk',
+    corner: 1,
+    startProgress: 0.3,
+    speed: 1.25,
+    dialogue: {
+      start: 'start',
+      nodes: {
+        start: {
+          text: 'Hallo! Ich bin Hendrik, ich kümmere mich um den Lindenpark. Der Teich braucht jeden Tag Pflege.',
+          options: [
+            { label: 'Was machst du hier so?', next: 'story' },
+            { label: 'Hast du etwas gehört?', next: 'rumor' },
+            { label: 'Wo lohnt sich ein Spaziergang?', next: 'hint' },
+          ],
+        },
+        story: {
+          text: 'Morgens gieße ich die Beete, mittags sitze ich am Brunnen. Die Reihenhäuser ringsum sind alle bewohnt, nur die Ecke am Stadion ist laut.',
+          options: [
+            { label: 'Und die Gerüchte?', next: 'rumor' },
+            { label: 'Zurück zum Anfang.', next: 'start' },
+          ],
+        },
+        rumor: {
+          text: 'Im Lindenstadion soll bald ein großes Spiel steigen. Bei so viel Andrang stehen angeblich sogar die Straßen am Ring still.',
+          options: [
+            { label: 'Wo lohnt sich ein Spaziergang?', next: 'hint' },
+            { label: 'Zurück zum Anfang.', next: 'start' },
+          ],
+        },
+        hint: {
+          text: 'Geh einmal um den Teich und dann zur Tankstelle Lindenhof an der Ostseite. Dort gibt es Kaffee und den besten Blick auf die Reihenhäuser.',
+          options: [
+            { label: 'Danke, Hendrik.', next: 'story' },
+            { label: 'Bis später.', next: 'start' },
+          ],
+        },
+      },
+    },
+  },
+  {
+    id: 'vince',
+    name: 'Vince Kowal',
+    role: 'Türsteher am Casino Neon Bay',
+    district: 'Neon Strip',
+    bio: 'Steht vor dem Casino, begrüßt Gäste und schaut sich jedes Auto auf der Meile an.',
+    model: 3,
+    tint: 0xffe0f0,
+    height: 1.86,
+    accent: 0xff5fd2,
+    skin: 0xb97a55,
+    cloth: 0x2f1f3a,
+    accessory: 'none',
+    accentColor: 0xffd23f,
+    block: [18, 8],
+    mode: 'idle',
+    corner: 0,
+    startProgress: 0,
+    speed: 1.2,
+    dialogue: {
+      start: 'start',
+      nodes: {
+        start: {
+          text: 'Abend! Ich bin Vince vom Casino Neon Bay. Drinnen leuchtet es heller als draußen, willst du rein?',
+          options: [
+            { label: 'Was geht hier abends ab?', next: 'story' },
+            { label: 'Hast du ein Gerücht gehört?', next: 'rumor' },
+            { label: 'Was sollte ich auf dem Strip sehen?', next: 'hint' },
+          ],
+        },
+        story: {
+          text: 'Der Neon Strip lebt nachts. Erst kommen die Gäste ins Kino, dann ins Casino, und gegen Mitternacht stehen alle unterm Riesenrad.',
+          options: [
+            { label: 'Und die Gerüchte?', next: 'rumor' },
+            { label: 'Zurück zum Anfang.', next: 'start' },
+          ],
+        },
+        rumor: {
+          text: 'Angeblich fährt nachts ein schneller Wagen ohne Licht über die Neon-Strip-Allee. Die Polizei von der Altstadt schaut schon genauer hin.',
+          options: [
+            { label: 'Was sollte ich sehen?', next: 'hint' },
+            { label: 'Zurück zum Anfang.', next: 'start' },
+          ],
+        },
+        hint: {
+          text: 'Schau im Lichtspielhaus vorbei und fahr danach mit dem Auto die Neon-Strip-Allee hinauf bis zum Riesenrad. Nachts ist das die beste Strecke der Stadt.',
+          options: [
+            { label: 'Danke, Vince.', next: 'story' },
+            { label: 'Bis später.', next: 'start' },
+          ],
+        },
+      },
+    },
+  },
 ];
 
 export const NPCS_BY_ID: Readonly<Record<string, NpcDef>> = Object.fromEntries(
