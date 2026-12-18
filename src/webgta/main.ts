@@ -8,6 +8,8 @@ import { InputManager, isTouchCapable } from './core/InputManager';
 import { PerfMeter } from './core/PerfMeter';
 import { MissionSystem } from './missions/MissionSystem';
 import { MISSION_DEFS, MISSION_ORDER } from './missions/types';
+import { JobsSystem } from './jobs/JobsSystem';
+import { JOB_DEFS, JOB_ORDER, isJobId, type JobId } from './jobs/jobTypes';
 import { getCurrentBeat, getCurrentChapter } from './story/storyState';
 import type { PhoneCarCallResult, PhoneMapModel, PhoneMissionModel } from './phone/PhoneUi';
 import { PHONE_CAR_CALL_DELAY_MS, planCarCall } from './phone/phoneState';
@@ -984,6 +986,7 @@ async function boot(): Promise<void> {
   let shops: Shops | null = null;
   let npcs: NpcSystem | null = null;
   let extras: Extras | null = null;
+  let jobs: JobsSystem | null = null;
   let achievements: AchievementManager | null = null;
   // Letzte Position für die Distanz-Statistik (null = noch kein Frame).
   let statsPrevX: number | null = null;
@@ -1008,6 +1011,7 @@ async function boot(): Promise<void> {
       traffic.fixedUpdate(dt);
       train?.fixedUpdate(dt);
       missions?.fixedUpdate(dt);
+      jobs?.fixedUpdate(dt);
     },
     update(dt) {
       if (photoMode?.active) {
@@ -1156,6 +1160,7 @@ async function boot(): Promise<void> {
       traffic.update(dt);
       npcs?.update(dt);
       missions?.update(dt);
+      jobs?.update(dt);
       // Navigation: Route, 3D-Marker und HUD-Zustand (Story, Missionen, freies Spiel).
       if (navi) {
         const navVehicle = vehicles.manager.active;
@@ -1456,6 +1461,7 @@ async function boot(): Promise<void> {
     shops?.closePanel();
     autohaus?.closePanel();
     extras?.syncFromSave();
+    jobs?.syncFromSave();
     npcs?.syncFromSave();
   };
 
@@ -1524,6 +1530,7 @@ async function boot(): Promise<void> {
     missions?.syncFromSave();
     story?.syncFromSave();
     extras?.syncFromSave();
+    jobs?.syncFromSave();
     npcs?.syncFromSave();
   };
 
@@ -1560,6 +1567,14 @@ async function boot(): Promise<void> {
         z: mdbg?.starts[id]?.z ?? 0,
         done: completed.includes(id),
         active: mdbg?.activeId === id,
+      })),
+      jobs: JOB_ORDER.map((id) => ({
+        id,
+        title: JOB_DEFS[id].title,
+        x: JOB_DEFS[id].start.x,
+        z: JOB_DEFS[id].start.z,
+        color: JOB_DEFS[id].accent,
+        active: jobs?.getDebugState().activeId === id,
       })),
     };
   };
@@ -1618,6 +1633,29 @@ async function boot(): Promise<void> {
           break;
       }
     }
+    const jobDbg = jobs?.getDebugState() ?? null;
+    const jobInfo = jobs?.getActiveInfo() ?? null;
+    const phoneJobs = JOB_ORDER.map((id) => ({
+      id,
+      title: JOB_DEFS[id].title,
+      tagline: JOB_DEFS[id].tagline,
+      category: JOB_DEFS[id].category as string,
+      status: (jobDbg?.statuses[id] ?? 'open') as 'open' | 'active' | 'completed',
+      rewardLabel: JOB_DEFS[id].rewardLabel,
+      bestTimeSec: jobDbg?.bestTimes[id] ?? null,
+      completedCount: jobDbg?.completedCounts[id] ?? 0,
+    }));
+    const activeJob = jobInfo
+      ? {
+          id: jobInfo.id,
+          title: JOB_DEFS[jobInfo.id].title,
+          objective: jobInfo.targetLabel || null,
+          progressText: jobInfo.message,
+          progressFrac: jobInfo.progressFrac,
+          timeLeftSec: jobInfo.timeLeftSec > 0 ? jobInfo.timeLeftSec : null,
+          alarm: jobInfo.alarmTriggered,
+        }
+      : null;
     return {
       activeTitle,
       activeObjective,
@@ -1630,6 +1668,8 @@ async function boot(): Promise<void> {
       storyBeatLabel,
       storyProgressText: `${storyState.completedBeats.length} Schritte erledigt`,
       canTeleport: storyActive,
+      jobs: phoneJobs,
+      activeJob,
     };
   };
 
@@ -1712,6 +1752,13 @@ async function boot(): Promise<void> {
       save.save('phone');
     },
     onCallCar: (specId) => callGarageCar(specId),
+    onStartJob: (jobId) => {
+      if (!isJobId(jobId)) return;
+      jobs?.startJob(jobId as JobId);
+    },
+    onCancelJob: () => {
+      jobs?.cancelJob();
+    },
     getPhoneMapModel: () => buildPhoneMapModel(),
     getPhoneMissionModel: () => buildPhoneMissionModel(),
     isPanelOpen: () =>
@@ -2033,6 +2080,9 @@ async function boot(): Promise<void> {
     // Aktive Mission hat immer Vorrang (laufender Checkpoint / Zielwagen / Vipera RS).
     const missionActive = missions?.getDebugState().activeId ?? null;
     if (missionActive !== null) return missions?.getNavigationTarget() ?? null;
+    // Aktiver Nebenjob / Heist hat Vorrang vor Wegpunkt und freiem Ziel.
+    const jobTarget = jobs?.getNavigationTarget() ?? null;
+    if (jobTarget) return jobTarget;
     // Manueller Wegpunkt aus der Handy-Karte (vor Story-/freiem Ziel; löschbar in der Karte).
     const waypoint = save.state.phone.waypoint;
     if (waypoint) {
@@ -2175,6 +2225,39 @@ async function boot(): Promise<void> {
       (shops !== null && (shops.isPanelOpen || shops.nearShop !== null)) ||
       autohaus?.isPanelOpen === true ||
       interiors?.isBusy === true,
+  });
+
+  // Nebenjobs, Straßenrennen und Heist "Neon-Bank" (ab v2.6): Marker, Handy-Start, Belohnung.
+  jobs = new JobsSystem({
+    scene: renderer.scene,
+    bus,
+    input,
+    world,
+    player,
+    vehicles: vehicles.manager,
+    police,
+    save,
+    root: appElement,
+    getHours: () => dayState.timeHours,
+    isMissionActive: () => missions?.getDebugState().activeId !== null,
+    isNearMissionStart: () => {
+      const state = missions?.getDebugState();
+      if (!state || state.activeId !== null) return false;
+      const active = vehicles.manager.active;
+      const px = active && !active.physics.destroyed ? active.physics.x : player.controller.position.x;
+      const pz = active && !active.physics.destroyed ? active.physics.z : player.controller.position.z;
+      for (const start of Object.values(state.starts)) {
+        if (start && Math.hypot(px - start.x, pz - start.z) <= 8) return true;
+      }
+      return false;
+    },
+    isShopBusy: () =>
+      (shops !== null && (shops.isPanelOpen || shops.nearShop !== null)) ||
+      autohaus?.isPanelOpen === true ||
+      interiors?.isBusy === true,
+    onPhoneRefresh: () => ui?.phoneUi?.refresh(),
+    onMapMarkers: (markers) => ui?.setJobMarkers(markers),
+    onMapTarget: (x, z, active, color) => ui?.setJobTarget(x, z, active, color),
   });
 
   // Fußgänger-NPCs in Neon Bay: Figuren, Dialoge, Reaktionen, Tipps (Client, additiv).
@@ -2543,6 +2626,7 @@ async function boot(): Promise<void> {
     autohaus,
     interiors,
     extras,
+    jobs,
     npcs,
     achievements,
     getAchievements: () => achievements?.getDebugState() ?? null,
@@ -2662,6 +2746,7 @@ async function boot(): Promise<void> {
     autohaus?.dispose();
     shops?.dispose();
     extras?.dispose();
+    jobs?.dispose();
     npcs?.dispose();
     parachuteLaunch.dispose();
     achievements?.dispose();

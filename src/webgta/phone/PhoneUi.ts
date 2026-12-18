@@ -52,6 +52,28 @@ export interface PhoneMapModel {
   targetX: number | null;
   targetZ: number | null;
   missions: Array<{ id: string; title: string; x: number; z: number; done: boolean; active: boolean }>;
+  jobs?: Array<{ id: string; title: string; x: number; z: number; color: string; active: boolean }>;
+}
+
+export interface PhoneJobModel {
+  id: string;
+  title: string;
+  tagline: string;
+  category: string;
+  status: 'open' | 'active' | 'completed';
+  rewardLabel: string;
+  bestTimeSec: number | null;
+  completedCount: number;
+}
+
+export interface PhoneActiveJobModel {
+  id: string;
+  title: string;
+  objective: string | null;
+  progressText: string;
+  progressFrac: number | null;
+  timeLeftSec: number | null;
+  alarm: boolean;
 }
 
 export interface PhoneMissionModel {
@@ -66,6 +88,8 @@ export interface PhoneMissionModel {
   storyBeatLabel: string;
   storyProgressText: string;
   canTeleport: boolean;
+  jobs?: PhoneJobModel[];
+  activeJob?: PhoneActiveJobModel | null;
 }
 
 export interface PhoneCarCallResult {
@@ -85,6 +109,8 @@ export interface PhoneUiOptions {
   onSetWaypoint(x: number, z: number, label: string): void;
   onClearWaypoint(): void;
   onTeleportToStart(): void;
+  onStartJob?(jobId: string): void;
+  onCancelJob?(): void;
   onCallCar(specId: string | null): PhoneCarCallResult;
   onVolume(volume: number): void;
   onSfxVolume?(volume: number): void;
@@ -117,6 +143,11 @@ export function formatPhoneCash(value: number): string {
   const sign = rounded < 0 ? '-' : '';
   const digits = String(Math.abs(rounded)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
   return `${sign}$${digits}`;
+}
+
+export function formatPhoneTime(seconds: number): string {
+  const safe = Math.max(0, Math.ceil(Number.isFinite(seconds) ? seconds : 0));
+  return `${Math.floor(safe / 60)}:${String(safe % 60).padStart(2, '0')}`;
 }
 
 function formatTime(at: number): string {
@@ -295,6 +326,9 @@ export class PhoneUi {
       unreadCount(phone),
       id.missions.completed.length,
       id.missions.active ?? '',
+      id.jobs.active?.id ?? '',
+      id.jobs.active?.stage ?? '',
+      Object.values(id.jobs.completed).reduce((sum, n) => sum + n, 0),
       id.story.chapterIndex,
       id.story.beatIndex,
       id.npcs.met.length,
@@ -641,6 +675,11 @@ export class PhoneUi {
     for (const mission of model.missions) {
       addMarker(mission.x, mission.z, '★', `Mission: ${mission.title}`, 'mission');
     }
+    const mapJobs = model.jobs ?? [];
+    for (const job of mapJobs) {
+      addMarker(job.x, job.z, '◆', `Job: ${job.title}`, 'mission');
+    }
+    this.minimap.setJobMarkers(mapJobs.map((job) => ({ x: job.x, z: job.z, color: job.color, label: job.title })));
     for (const def of SAFEHOUSES) {
       addMarker(def.doorX, def.doorZ, '⌂', `Wohnung: ${def.name}`, 'home');
     }
@@ -698,6 +737,9 @@ export class PhoneUi {
     };
     for (const mission of model.missions) {
       addRow('★', `Mission: ${mission.title}`, mission.done ? 'Erledigt' : mission.active ? 'Läuft gerade' : 'Startpunkt', mission.x, mission.z, `Mission: ${mission.title}`);
+    }
+    for (const job of mapJobs) {
+      addRow('◆', `Job: ${job.title}`, job.active ? 'Läuft gerade' : 'Startpunkt', job.x, job.z, `Job: ${job.title}`);
     }
     for (const def of SAFEHOUSES) {
       const owned = this.save.state.safehouses.owned.includes(def.id);
@@ -804,6 +846,33 @@ export class PhoneUi {
     }
     wrap.appendChild(active);
 
+    // Aktiver Nebenjob / Heist (ab v2.6) mit Abbruch-Knopf.
+    const jobs = model.jobs ?? [];
+    const activeJob = model.activeJob ?? null;
+    if (activeJob) {
+      const jobCard = el('section', 'wg-phone-card wg-phone-card--job');
+      jobCard.appendChild(el('p', 'wg-phone-section-title', 'Aktiver Job'));
+      jobCard.appendChild(el('strong', 'wg-phone-card__title', activeJob.title));
+      if (activeJob.objective) jobCard.appendChild(el('p', 'wg-phone-card__text', activeJob.objective));
+      const progress = el('div', 'wg-phone-progress');
+      const fill = el('span', undefined);
+      fill.style.width = `${Math.round(Math.max(0, Math.min(1, activeJob.progressFrac ?? 0)) * 100)}%`;
+      progress.appendChild(fill);
+      jobCard.appendChild(progress);
+      const timer = activeJob.timeLeftSec !== null ? ` · Restzeit ${Math.max(0, Math.ceil(activeJob.timeLeftSec))} s` : '';
+      jobCard.appendChild(el('p', 'wg-phone-card__meta', `${activeJob.progressText}${timer}`));
+      const cancelBtn = el('button', 'wg-phone-btn wg-phone-btn--danger', 'Job abbrechen');
+      cancelBtn.type = 'button';
+      cancelBtn.dataset.action = 'job-cancel';
+      cancelBtn.addEventListener('click', () => {
+        this.opts.onUiSound?.();
+        this.opts.onCancelJob?.();
+        this.render();
+      });
+      jobCard.appendChild(cancelBtn);
+      wrap.appendChild(jobCard);
+    }
+
     wrap.appendChild(el('p', 'wg-phone-section-title', 'Alle Missionen'));
     const list = el('div', 'wg-phone-list');
     const save = this.save.state;
@@ -823,6 +892,40 @@ export class PhoneUi {
       list.appendChild(row);
     }
     wrap.appendChild(list);
+
+    // Nebenjobs, Rennen & Heist "Neon-Bank" (ab v2.6): Status, Bestzeit und Start-Knopf.
+    if (jobs.length > 0) {
+      wrap.appendChild(el('p', 'wg-phone-section-title', 'Nebenjobs, Rennen & Heist'));
+      const jobList = el('div', 'wg-phone-list');
+      for (const job of jobs) {
+        const card = el('div', `wg-phone-job wg-phone-job--${job.category}`);
+        card.dataset.job = job.id;
+        const head = el('div', 'wg-phone-job__head');
+        const icon = el('span', 'wg-phone-row__icon', job.status === 'completed' ? '✓' : job.category === 'race' ? '⚑' : job.category === 'heist' ? '✦' : job.category === 'illegal' ? '☾' : '◆');
+        const body = el('span', 'wg-phone-row__body');
+        const subParts = [
+          job.status === 'active' ? 'Läuft gerade' : job.status === 'completed' ? `Erledigt (${job.completedCount}×)` : 'Offen',
+          job.tagline,
+          job.rewardLabel,
+        ];
+        if (job.bestTimeSec !== null) subParts.push(`Bestzeit ${formatPhoneTime(job.bestTimeSec)}`);
+        body.append(el('strong', 'wg-phone-row__title', job.title), el('span', 'wg-phone-row__sub', subParts.join(' · ')));
+        head.append(icon, body);
+        card.appendChild(head);
+        const startBtn = el('button', 'wg-phone-btn wg-phone-btn--primary wg-phone-job__start', job.status === 'active' ? 'Läuft' : 'Starten');
+        startBtn.type = 'button';
+        startBtn.dataset.action = 'job-start';
+        startBtn.dataset.jobStart = job.id;
+        startBtn.addEventListener('click', () => {
+          this.opts.onUiSound?.();
+          this.opts.onStartJob?.(job.id);
+          this.close();
+        });
+        card.appendChild(startBtn);
+        jobList.appendChild(card);
+      }
+      wrap.appendChild(jobList);
+    }
     return wrap;
   }
 

@@ -1,0 +1,112 @@
+/* Nebenjobs, Rennen und Heist "Neon-Bank": Hinweis und Job-Panel (eigene Datei). */
+
+.wg-job-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 22%;
+  transform: translateX(-50%);
+  z-index: 29;
+  appearance: none;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(92, 255, 168, 0.6);
+  background: rgba(6, 20, 14, 0.9);
+  color: #eafff3;
+  font-family: var(--wg-font, "Segoe UI", system-ui, sans-serif);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  max-width: calc(100vw - 28px);
+  text-align: center;
+}
+
+.wg-job-hint[hidden] {
+  display: none;
+}
+
+.wg-job-panel {
+  --job-accent: #5cffa8;
+  position: absolute;
+  top: max(74px, calc(env(safe-area-inset-top) + 64px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 28;
+  min-width: 220px;
+  max-width: calc(100vw - 150px);
+  padding: 7px 12px 8px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--job-accent) 60%, transparent);
+  border-color: var(--job-accent);
+  background: rgba(6, 14, 12, 0.82);
+  color: #f0fff8;
+  font-family: var(--wg-font, "Segoe UI", system-ui, sans-serif);
+  text-align: center;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.wg-job-panel[hidden] {
+  display: none;
+}
+
+.wg-job-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wg-job-panel__title {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--job-accent);
+}
+
+.wg-job-panel__timer {
+  font-family: var(--wg-mono, ui-monospace, monospace);
+  font-weight: 700;
+  font-size: 15px;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.wg-job-panel__timer.is-low {
+  color: #ff5d7a;
+}
+
+.wg-job-panel__msg {
+  margin-top: 1px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #eaf2ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wg-job-panel__stage {
+  margin-top: 2px;
+  font-size: 10px;
+  color: rgba(220, 240, 230, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 720px) and (orientation: portrait) {
+  .wg-job-hint {
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 140px + 124px + 6px + 96px + 12px);
+  }
+
+  .wg-job-panel {
+    max-width: calc(100vw - 24px);
+  }
+}

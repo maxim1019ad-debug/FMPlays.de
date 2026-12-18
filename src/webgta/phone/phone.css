@@ -869,3 +869,44 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Nebenjobs, Rennen & Heist in der Missionen-App (ab v2.6) */
+.wg-phone-btn--danger {
+  border-color: rgba(255, 93, 122, 0.7);
+  background: rgba(60, 12, 22, 0.9);
+  color: #ffd7de;
+}
+
+.wg-phone-job {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(120, 160, 190, 0.28);
+  background: rgba(10, 18, 30, 0.72);
+}
+
+.wg-phone-job--race {
+  border-color: rgba(255, 210, 63, 0.45);
+}
+
+.wg-phone-job--illegal {
+  border-color: rgba(179, 136, 255, 0.45);
+}
+
+.wg-phone-job--heist {
+  border-color: rgba(92, 255, 168, 0.5);
+}
+
+.wg-phone-job__head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.wg-phone-job__start {
+  min-height: 44px;
+  width: 100%;
+}

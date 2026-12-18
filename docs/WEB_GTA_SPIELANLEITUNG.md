@@ -191,6 +191,7 @@ schaust. Im Auto wird daraus ein Auto-Symbol. Oben links ist der Nordpfeil. Die 
 Marker bedeuten:
 
 - **Gelber Diamant:** Mission (Start oder Ziel)
+- **Kleine farbige Raute:** Nebenjob, Rennen oder Heist (Startort, Farbe je Job). Das aktive Job-Ziel ist eine größere Raute in derselben Farbe
 - **Orange, violett oder pink:** Läden (Werkstatt, Waffenladen, Imbiss)
 - **Türkis:** Taxistand
 - **Schild mit Kurzname** (z. B. „Autohaus“, „Kalle“, „Kneipe“): Türen von begehbaren Gebäuden
@@ -223,7 +224,7 @@ nächsten Missionsstart.
   hell auf. Der Teleport kostet kein Leben und keinen Schaden; die Mission läuft danach normal
   weiter. Das Navi führt dich dann wie gewohnt vom Start zum Ziel. Das geht auch bei Kapitel- und
   Beat-Zielen und wenn du im Story-Modus zurück ins freie Spiel gehst.
-- **Spielversion:** Im Start- und Pausenmenü steht die Version **v2.6**.
+- **Spielversion:** Im Start- und Pausenmenü steht die Version **v2.7**.
 - **Taste B** öffnet und schließt die große Karte.
 
 ## Begehbare Gebäude
@@ -365,6 +366,52 @@ Du bekommst:
 - 25 $ Extra, wenn du keinen Unfall baust.
 
 Der Job endet, wenn die Zeit abläuft, das Taxi kaputt ist, du aussteigst oder verhaftet wirst.
+
+## Nebenjobs, Straßenrennen und Heist „Neon-Bank“ (ab v2.7)
+
+Acht neue Aufgaben warten in Neon Bay: vier Nebenjobs, drei Straßenrennen und der große Heist
+**Neon-Bank**. Jeder Eintrag startet auf zwei Wegen: Geh zu einem der farbigen Rauten-Marker auf
+Karte/Minimap und drücke **E** (am Handy den großen Knopf), oder öffne das Handy und tippe in der
+**Missionen-App** unter **„Nebenjobs, Rennen & Heist“** auf **Starten**. Die Missionen-App zeigt
+auch den aktiven Job mit Ziel, Restzeit und dem Knopf **Job abbrechen**. Der Fortschritt
+(erledigte Jobs, Bestzeiten, laufender Job) wird im Spielstand `nebelhafen.save.v1` gespeichert.
+Das Navi führt dich wie gewohnt mit Route und Zielmarker. Ein Job scheitert bei Zeitablauf, Tod,
+Verhaftung, zu hoher Fahndung, zerstörtem Fahrzeug oder wenn du das Job-Fahrzeug verlässt.
+
+| Aufgabe | Startort | Ablauf | Belohnung |
+| --- | --- | --- | --- |
+| **Nachtfahrt-Kette** (Taxi) | Taxi-Zentrale Eisenkai | 5 Fahrten: Fahrgast an der Straße abholen (anhalten, 1,2 s warten), zum Ziel bringen. Trinkgeld bei schneller Fahrt, Kette komplett gibt $250 Extra | bis $750 (70 $ + bis 60 $ Trinkgeld pro Fahrt + 250 $ Kettenbonus) |
+| **Stadtkurier** | Kurierdepot Neon Heights | Am Depot Paket holen, dann 4 Pakete in der Stadt ausliefern – die Uhr läuft (240 s). Fährt mit dem Roller (City Roller); bei fehlendem Zweirad greift ein Ersatzwagen | bis $640 (110 $ + bis 50 $ Zeitbonus pro Paket) |
+| **Abschleppdienst** | Abschlepphof Eisenkai | Mit Kasten-LKW/Transporter zum liegengebliebenen Auto fahren, 2 s anhängen und zur Schrauberei Kalle bringen | $450 |
+| **Mitternachtsbeute** (illegal) | 24/7 Späti Palmenhain | **Nur nachts (21–5 Uhr):** geduckt (C/Strg) zur Hintertür schleichen, 1,5 s warten, 3 s Beute nehmen und zum Hehlertreff Amselgasse fliehen. Zu lange auffällig herumstehen löst Alarm aus. Ohne Fahndung gibt es $150 Bonus | $650 + $150 Bonus ($800) |
+| **Stadtkurs** | Lagunenallee | Startampel (3 s), 8 Checkpoints durch die Innenstadt, 4 Konkurrenten | Platz 1: $1000 · Platz 2: $750 · Platz 3: $500 |
+| **Hafenrundkurs** | Hafenkai | Startampel, 7 Checkpoints am Hafen, 4 Konkurrenten | Platz 1: $1000 · Platz 2: $750 · Platz 3: $500 |
+| **Kiez-Sprint** | Amselgasse | Startampel, 6 Checkpoints in Neon Heights, 4 Konkurrenten | Platz 1: $1000 · Platz 2: $750 · Platz 3: $500 |
+| **Neon-Bank** (Heist) | Neon-Bank Palmenhain | 7 Abschnitte (siehe unten), wiederholbar | $5000 + Vipera RS für die Garage |
+
+**Rennen:** Bei der Startampel zählt es von 3 herunter, bei Grün geht es los. Die Platzierung wird
+gegen die 4 Konkurrenten ermittelt, die Bestzeit je Strecke gespeichert und in der Missionen-App
+angezeigt. Platz 4 und 5 geben kein Preisgeld. Alle Rennen sind wiederholbar.
+
+**Heist „Neon-Bank“ – die 7 Abschnitte:**
+1. **Fluchtauto besorgen:** Fluchtauto am Parkplatz holen und zur Neon-Bank bringen.
+2. **Verkleidung:** Verkleidung am Café Palmenhof abholen (1,5 s).
+3. **Werkzeug:** Werkzeug bei der Schrauberei Kalle holen (1,5 s).
+4. **Planung vor Ort:** 3 s an der Neon-Bank warten – danach geht der Alarm los (Fahndung bis 3 Sterne, Heli).
+5. **Beute:** 4 s am Tresor warten, während die Fahndung läuft.
+6. **Flucht:** Mit dem Fluchtauto zum Übergabeort in die Lagunenbucht fahren (Fahndungsspitze mit Heli).
+7. **Übergabe:** 2 s am Kontakt warten. Danach ist die Fahndung beendet und die Belohnung wird ausgezahlt.
+
+Der Heist lässt sich jederzeit über **Job abbrechen** im Handy beenden; Abbruch, Scheitern und
+Erfolg setzen die Fahndung zurück. Bei Erfolg gibt es **$5000** und den **Vipera RS** zusätzlich für
+die Garage. Alle Belohnungen landen als Bargeld und als Transaktion in der **Bank-App** des Handys.
+
+Screenshots (Handy Missionen-App, Taxi, Rennen, Bank, Heist; hoch und quer):
+`docs/webgta-jobs-390x844-phone-missions.png`, `docs/webgta-jobs-390x844-taxi-start.png`,
+`docs/webgta-jobs-390x844-bank.png`, `docs/webgta-jobs-390x844-race-ampel.png`,
+`docs/webgta-jobs-390x844-heist-start.png`, `docs/webgta-jobs-390x844-heist-cancel.png`,
+`docs/webgta-jobs-844x390-phone-missions.png`, `docs/webgta-jobs-844x390-taxi-start.png`,
+`docs/webgta-jobs-844x390-heist-start.png`.
 
 ## Kiezpakete
 

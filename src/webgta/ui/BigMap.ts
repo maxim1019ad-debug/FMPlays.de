@@ -118,6 +118,14 @@ export class BigMap {
     this.minimap.setRoute(points);
   }
 
+  setJobMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.minimap.setJobMarkers(markers);
+  }
+
+  setJobTarget(x: number, z: number, active: boolean, color = '#5cffa8'): void {
+    this.minimap.setJobTarget(x, z, active, color);
+  }
+
   /** Zeichnet die Karte (nur wenn offen). */
   update(nowMs: number): void {
     if (!this.open || this.disposed) return;

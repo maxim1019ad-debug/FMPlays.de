@@ -730,6 +730,17 @@ export class Hud {
   }
 
   /** Ungelesene Handy-Nachrichten als Badge am Handy-Knopf zeigen. */
+  /** Nebenjobs, Rennen und Heist: Startorte und aktives Ziel auf Minimap + großer Karte. */
+  setJobMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.minimap.setJobMarkers(markers);
+    this.bigMap.setJobMarkers(markers);
+  }
+
+  setJobTarget(x: number, z: number, active: boolean, color = '#5cffa8'): void {
+    this.minimap.setJobTarget(x, z, active, color);
+    this.bigMap.setJobTarget(x, z, active, color);
+  }
+
   setPhoneBadge(count: number): void {
     const safe = Math.max(0, Math.floor(Number.isFinite(count) ? count : 0));
     this.phoneBadgeEl.hidden = safe === 0;

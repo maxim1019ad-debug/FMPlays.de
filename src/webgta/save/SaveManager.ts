@@ -19,6 +19,11 @@ import {
   sanitizeStoryState,
   type StoryState,
 } from '../story/storyState';
+import {
+  createDefaultJobsSave,
+  sanitizeJobsSave,
+  type JobsSaveData,
+} from '../jobs/jobTypes';
 
 /** LocalStorage-Schlüssel laut Inhalte-Plan. */
 export const SAVE_KEY = 'nebelhafen.save.v1';
@@ -237,6 +242,8 @@ export interface GameSave {
   safehouses: SafehouseSave;
   /** NPC-Gespräche (additiv, fehlt in alten Spielständen). */
   npcs: NpcSave;
+  /** Nebenjobs, Rennen und Heist "Neon-Bank": Fortschritt, Bestzeiten, aktiver Job (additiv, ab v2.6). */
+  jobs: JobsSaveData;
   /** In-Game-Handy: Nachrichten, Kontakte, Wegpunkt, Konto-Umsätze (additiv). */
   phone: PhoneSave;
 }
@@ -508,6 +515,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     story: createDefaultStoryState(),
     safehouses: { owned: [], last: null },
     npcs: { met: [], completed: [], gifts: [] },
+    jobs: createDefaultJobsSave(),
     phone: createDefaultPhoneSave(),
   };
 }
@@ -748,6 +756,9 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     gifts: cleanNpcIds(npcsRaw.gifts),
   };
 
+  // Nebenjobs/Rennen/Heist (additiv): alte Spielstände ohne jobs bekommen Standardwerte.
+  const jobs: JobsSaveData = sanitizeJobsSave(root.jobs);
+
   // Handy (additiv): alte Spielstände ohne phone bekommen leere Listen.
   const phone: PhoneSave = sanitizePhoneSave(root.phone);
 
@@ -771,6 +782,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     story,
     safehouses,
     npcs,
+    jobs,
     phone,
   };
 }
@@ -1160,6 +1172,11 @@ export class SaveManager {
     if (patch.shadowTargetArrived !== undefined) {
       this.current.missions.shadowTargetArrived = patch.shadowTargetArrived === true;
     }
+  }
+
+  /** Aktualisiert den Job-Fortschritt (Nebenjobs, Rennen, Heist) additiv. */
+  updateJobs(jobs: Partial<JobsSaveData>): void {
+    this.current.jobs = sanitizeJobsSave({ ...this.current.jobs, ...jobs });
   }
 
   /** Übernimmt den Story-Zustand (wird nur an Beat-Grenzen aufgerufen). */

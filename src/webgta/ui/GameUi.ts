@@ -97,6 +97,9 @@ export interface GameUiOptions {
   onClearWaypoint?(): void;
   /** Handy-App „Auto rufen“: Garagenauto an die nächste Straße holen. */
   onCallCar?(specId: string | null): PhoneCarCallResult;
+  /** Handy-Missionen-App: Nebenjob/Rennen/Heist starten bzw. abbrechen (ab v2.6). */
+  onStartJob?(jobId: string): void;
+  onCancelJob?(): void;
   /** Daten für die Handy-Karte (Spieler, Missionen, Ziel). */
   getPhoneMapModel?(): PhoneMapModel;
   /** Daten für die Handy-App „Missionen/Story“. */
@@ -338,6 +341,7 @@ export class GameUi {
           targetX: null,
           targetZ: null,
           missions: [],
+          jobs: [],
         },
       getMissionModel: () =>
         options.getPhoneMissionModel?.() ?? {
@@ -352,10 +356,14 @@ export class GameUi {
           storyBeatLabel: 'Keine Story aktiv.',
           storyProgressText: '',
           canTeleport: false,
+          jobs: [],
+          activeJob: null,
         },
       onSetWaypoint: (x, z, label) => options.onSetWaypoint?.(x, z, label),
       onClearWaypoint: () => options.onClearWaypoint?.(),
       onTeleportToStart: () => this.onTeleportToTargetCallback?.(),
+      onStartJob: (jobId) => options.onStartJob?.(jobId),
+      onCancelJob: () => options.onCancelJob?.(),
       onCallCar: (specId) => {
         const result = options.onCallCar?.(specId) ?? {
           ok: false,
@@ -1013,6 +1021,15 @@ export class GameUi {
   }
 
   /** Route für Minimap und große Karte. */
+  /** Nebenjobs/Rennen/Heist: Startorte und aktives Ziel auf Minimap + großer Karte. */
+  setJobMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.hud.setJobMarkers(markers);
+  }
+
+  setJobTarget(x: number, z: number, active: boolean, color?: string): void {
+    this.hud.setJobTarget(x, z, active, color);
+  }
+
   setNaviRoute(points: readonly { x: number; z: number }[] | null): void {
     this.hud.setNaviRoute(points);
     this.phone?.setNaviRoute(points);

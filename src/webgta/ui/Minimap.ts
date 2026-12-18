@@ -85,6 +85,11 @@ export class Minimap {
   private taxiTargetX = 0;
   private taxiTargetZ = 0;
   private packages: readonly { x: number; z: number }[] = [];
+  private jobMarkers: readonly { x: number; z: number; color: string; label: string }[] = [];
+  private jobTargetActive = false;
+  private jobTargetX = 0;
+  private jobTargetZ = 0;
+  private jobTargetColor = '#5cffa8';
 
   private route: readonly { x: number; z: number }[] | null = null;
   private viewSpan: number;
@@ -196,6 +201,24 @@ export class Minimap {
   }
 
   /** Kiezpakete (werden nur in der Nähe von 60 m gezeichnet). */
+  /** Nebenjobs, Rennen und Heist: farbige Punkte an den Startorten. */
+  setJobMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.jobMarkers = markers;
+    this.dirty = true;
+  }
+
+  /** Aktives Job-Ziel (eigene Farbe, nicht gelb wie Missionen). */
+  setJobTarget(x: number, z: number, active: boolean, color = '#5cffa8'): void {
+    if (x === this.jobTargetX && z === this.jobTargetZ && active === this.jobTargetActive && color === this.jobTargetColor) {
+      return;
+    }
+    this.jobTargetX = x;
+    this.jobTargetZ = z;
+    this.jobTargetActive = active;
+    this.jobTargetColor = color;
+    this.dirty = true;
+  }
+
   setPackages(packages: readonly { x: number; z: number }[]): void {
     this.packages = packages;
     this.dirty = true;
@@ -426,6 +449,22 @@ export class Minimap {
       ctx.lineWidth = 1;
       ctx.strokeStyle = 'rgba(4, 20, 10, 0.9)';
       ctx.stroke();
+    }
+
+    // Job-Startorte (Nebenjobs, Rennen, Heist): kleine farbige Rauten
+    for (const job of this.jobMarkers) {
+      const px = sx(job.x);
+      const py = sy(job.z);
+      if (px < 5 || py < 5 || px > size - 5 || py > size - 5) continue;
+      this.drawDiamond(ctx, px, py, 3.4, job.color, 'rgba(4, 8, 16, 0.95)', 1.3);
+    }
+
+    // Aktives Job-Ziel (eigene Farbe, geklemmt am Rand)
+    if (this.jobTargetActive) {
+      const margin = 10;
+      const jx = Math.max(margin, Math.min(size - margin, sx(this.jobTargetX)));
+      const jy = Math.max(margin, Math.min(size - margin, sy(this.jobTargetZ)));
+      this.drawDiamond(ctx, jx, jy, 5.4, this.jobTargetColor, 'rgba(4, 16, 10, 0.92)', 2.2);
     }
 
     // Taxi-Ziel (orange, eigener Diamant)
