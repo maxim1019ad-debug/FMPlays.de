@@ -1635,6 +1635,14 @@ async function main(): Promise<void> {
     });
   }
 
+  // Lokale Entwicklung/Preview: /webgta und /webgta/ wie auf Vercel auf web-gta.html zeigen.
+  app.use((req, _res, next) => {
+    if (req.path === '/webgta' || req.path === '/webgta/') {
+      req.url = '/web-gta.html';
+    }
+    next();
+  });
+
   const isProd = process.env.NODE_ENV === 'production';
   if (!isProd) {
     const { createServer: createViteServer } = await import('vite');

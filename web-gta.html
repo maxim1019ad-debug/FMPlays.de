@@ -7,15 +7,145 @@
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <meta name="theme-color" content="#05070f" />
+    <title>Web GTA – Neon Bay | FMPlays.de</title>
     <meta
       name="description"
-      content="Web GTA – eigenständiges Open-World-Browsergame im GTA-Stil. Läuft komplett im Browser, ohne Backend."
+      content="Web GTA: Offene Welt, echte Grafik, direkt im Browser. Spiele Neon Bay kostenlos auf FMPlays.de – ohne Download, auf PC und Handy."
     />
-    <title>Web GTA – Neon Bay</title>
+    <link rel="canonical" href="https://fmplays.de/webgta" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="FMPlays.de" />
+    <meta property="og:locale" content="de_DE" />
+    <meta property="og:url" content="https://fmplays.de/webgta" />
+    <meta property="og:title" content="Web GTA – Neon Bay | FMPlays.de" />
+    <meta
+      property="og:description"
+      content="Offene Welt. Echte Grafik. Direkt im Browser. Spiele Web GTA kostenlos auf FMPlays.de – ohne Download."
+    />
+    <meta property="og:image" content="https://fmplays.de/images/webgta-card.jpg" />
+    <meta property="og:image:width" content="960" />
+    <meta property="og:image:height" content="618" />
+    <meta property="og:image:alt" content="Web GTA: Auto auf einer Straße in Neon Bay" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Web GTA – Neon Bay | FMPlays.de" />
+    <meta
+      name="twitter:description"
+      content="Offene Welt. Echte Grafik. Direkt im Browser. Spiele Web GTA kostenlos auf FMPlays.de – ohne Download."
+    />
+    <meta name="twitter:image" content="https://fmplays.de/images/webgta-card.jpg" />
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8C%86%3C/text%3E%3C/svg%3E"
     />
+    <!-- Schlankes Vorab-CSS: Ladeanzeige ist sofort sichtbar, bevor das Spiel-JS/CSS geladen ist.
+         Wird von src/webgta/styles.css mit gleichen Selektoren überschrieben. -->
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #05070f;
+        color: #eaf2ff;
+        font-family: "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+      .webgta-app {
+        position: fixed;
+        inset: 0;
+        overflow: hidden;
+      }
+      .webgta-canvas {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      .webgta-loading,
+      .webgta-error {
+        position: absolute;
+        inset: 0;
+        z-index: 20;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: radial-gradient(circle at 50% 35%, #12203e 0%, #05070f 70%);
+        padding: 20px;
+      }
+      .webgta-loading[hidden],
+      .webgta-error[hidden] {
+        display: none;
+      }
+      .wg-loader-card {
+        width: min(380px, 92vw);
+        text-align: center;
+        background: rgba(8, 13, 26, 0.86);
+        border: 1px solid rgba(125, 211, 252, 0.22);
+        border-radius: 18px;
+        padding: 26px 24px;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+      }
+      .wg-loader-title {
+        margin: 0 0 8px;
+        font-size: 26px;
+        font-weight: 800;
+        letter-spacing: 0.14em;
+        background: linear-gradient(90deg, #38d9ff, #a78bfa 55%, #ff3fa4);
+        -webkit-background-clip: text;
+        background-clip: text;
+        color: transparent;
+      }
+      .wg-loader-sub {
+        margin: 0 0 12px;
+        font-size: 13px;
+        font-weight: 700;
+        letter-spacing: 0.34em;
+        color: #eaf2ff;
+      }
+      .wg-loader-text {
+        margin: 0 0 16px;
+        color: #9fb0c8;
+        font-size: 13px;
+        line-height: 1.5;
+      }
+      .wg-loader-tip {
+        margin: 14px 0 0;
+        color: rgba(159, 176, 200, 0.85);
+        font-size: 11px;
+        line-height: 1.5;
+      }
+      .wg-loader-bar {
+        height: 4px;
+        border-radius: 999px;
+        background: rgba(148, 163, 184, 0.2);
+        overflow: hidden;
+      }
+      .wg-loader-bar span {
+        display: block;
+        width: 40%;
+        height: 100%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, #38d9ff, #ff3fa4);
+        animation: wg-loader-slide 1.15s ease-in-out infinite;
+      }
+      @keyframes wg-loader-slide {
+        0% {
+          transform: translateX(-110%);
+        }
+        100% {
+          transform: translateX(260%);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .wg-loader-bar span {
+          animation: none;
+          width: 100%;
+        }
+      }
+    </style>
   </head>
   <body class="webgta-body">
     <div id="webgta-app" class="webgta-app">
@@ -86,7 +216,7 @@
       <!-- Spiel-UI: HUD, Minimap, Menüs, Touch-Steuerung (wird von src/webgta/ui/ aufgebaut). -->
       <div id="wg-ui-root" class="wg-ui-root"></div>
 
-      <div id="webgta-loading" class="webgta-loading">
+      <div id="webgta-loading" class="webgta-loading" role="status" aria-live="polite">
         <div class="wg-loader-card">
           <p class="wg-loader-title">WEB GTA</p>
           <p class="wg-loader-sub">NEON BAY</p>

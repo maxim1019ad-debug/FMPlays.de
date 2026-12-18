@@ -193,4 +193,9 @@ src/webgta/
 - `npm run build` = `tsc --noEmit` + `tsc -p tsconfig.webgta.json --noEmit` + `vite build`.
 - `dist/` enthält `index.html` (FMPlays-Portal) und `web-gta.html` (Web GTA) + Assets.
 - Vercel-Rewrites: `/api/(.*)` → `/api`, `/webgta`/`/webgta/` → `/web-gta.html`, danach SPA-Fallback.
+- Vercel-Headers: `/assets/webgta/(.*)` langfristig cachebar (`max-age=31536000, immutable`), `/images/(.*)` 7 Tage, `/web-gta.html` sowie `/webgta`/`/webgta/` kurz (`max-age=0, must-revalidate`). Kompression macht Vercel automatisch.
+- `server.ts` leitet `/webgta` und `/webgta/` auch lokal (Dev und Prod) auf `web-gta.html` um.
+- SEO: `web-gta.html` hat Titel, Description, Canonical, Open Graph und Twitter Card; `public/robots.txt` und `public/sitemap.xml` verweisen auf `/webgta`.
+- Startseite: prominenter Web-GTA-Banner ganz oben in `GamesHub.tsx` (Button „Jetzt spielen“ → `/webgta`), Vorschaubild `public/images/webgta-card.jpg`.
+- Ladeanzeige: schlankes Vorab-CSS in `web-gta.html`, damit die Ladeanzeige vor dem Spiel-JS sichtbar ist; `src/webgta/main.ts` blendet sie beim Start aus.
 - Keine Function, keine Edge-Route, keine Environment-Variablen für Web GTA.

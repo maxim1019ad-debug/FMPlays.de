@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import {
+  ArrowRight,
   CalendarHeart,
+  Check,
+  Gamepad2,
   Gift,
   Lock,
   Play,
@@ -83,6 +86,77 @@ export function GamesHub({
 
   return (
     <main className="relative z-20 mx-auto w-full min-w-0 max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8 space-y-7">
+      {/* Web GTA – prominenter Banner ganz oben */}
+      <section
+        aria-label="Web GTA"
+        data-testid="webgta-banner"
+        className="relative overflow-hidden rounded-2xl border border-cyan-400/35 bg-gradient-to-br from-[#0b1a33] via-[#0a1226] to-[#08101c] shadow-xl"
+      >
+        <div className="pointer-events-none absolute -left-16 -top-20 h-64 w-64 rounded-full bg-cyan-400/20 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-24 left-1/3 h-64 w-64 rounded-full bg-fuchsia-500/20 blur-3xl" />
+        <div className="relative grid lg:grid-cols-12">
+          <div className="order-2 flex flex-col justify-center gap-3 p-5 sm:p-7 lg:order-1 lg:col-span-7">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-gradient-to-r from-cyan-400 to-fuchsia-400 px-2.5 py-0.5 text-[11px] font-black uppercase text-[#08101c]">
+                <Sparkles className="h-3.5 w-3.5" />
+                Neu
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-cyan-400/35 bg-[#08101c]/80 px-2 py-0.5 text-[10px] font-bold text-cyan-200">
+                <Gamepad2 className="h-3.5 w-3.5" />
+                Open World · Browser
+              </span>
+            </div>
+
+            <h2 className="font-display text-3xl font-extrabold tracking-tight text-white sm:text-5xl">
+              Web GTA
+            </h2>
+            <p className="text-base font-bold leading-snug text-cyan-100 sm:text-xl">
+              Offene Welt. Echte Grafik. Direkt im Browser.
+            </p>
+            <p className="max-w-xl text-xs leading-relaxed text-slate-300 sm:text-sm">
+              Fahre durch Neon Bay, erledige Missionen, entdecke Nebenjobs und Shops – mit Tag- und
+              Nachtwechsel, Verkehr und Radio. Läuft auf PC und Handy.
+            </p>
+
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-1 text-xs font-semibold text-slate-200">
+              <span className="inline-flex items-center gap-1.5">
+                <Check className="h-4 w-4 text-emerald-400" />
+                Kostenlos spielen, ohne Download
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-slate-400">
+                Kein Login nötig
+              </span>
+            </div>
+
+            <div className="pt-2">
+              <a
+                href="/webgta"
+                data-testid="webgta-play-btn"
+                className="inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-400 to-fuchsia-400 px-6 py-3 text-base font-extrabold text-[#08101c] shadow-lg shadow-cyan-500/20 transition-transform hover:scale-[1.02] active:scale-[0.99] sm:w-auto"
+              >
+                <Play className="h-5 w-5 fill-current" />
+                Jetzt spielen
+                <ArrowRight className="h-4 w-4" />
+              </a>
+            </div>
+          </div>
+
+          <div className="relative order-1 min-h-[190px] overflow-hidden sm:min-h-[260px] lg:order-2 lg:col-span-5 lg:min-h-[320px]">
+            <img
+              src="/images/webgta-card.jpg"
+              alt="Web GTA: Auto auf einer Straße in Neon Bay mit Verkehr und Stadtkulisse"
+              className="absolute inset-0 h-full w-full object-cover"
+              loading="lazy"
+              decoding="async"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#08101c] via-[#08101c]/20 to-transparent lg:bg-gradient-to-r lg:from-[#08101c] lg:via-[#08101c]/10 lg:to-transparent" />
+            <span className="absolute bottom-3 right-3 rounded-md border border-cyan-300/40 bg-[#08101c]/85 px-2 py-0.5 font-mono text-[10px] font-bold text-cyan-200">
+              Neon Bay · Open World
+            </span>
+          </div>
+        </div>
+      </section>
+
       {/* Winter Header + Heiligabend Live Countdown */}
       <section className="rounded-2xl border border-sky-400/25 bg-gradient-to-br from-[#0e2038] via-[#0b1628] to-[#08101c] p-5 sm:p-7 shadow-xl">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
