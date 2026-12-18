@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EventBus } from '../core/EventBus.ts';
+import { MISSION_DEFS } from '../missions/types.ts';
 import type { WebGtaEvents } from '../core/events.ts';
 import { SaveManager, sanitizeSave, type StorageLike } from '../save/SaveManager.ts';
 import { AchievementManager } from './Achievements.ts';
@@ -99,7 +100,8 @@ test('Erster Job: erste Mission schaltet frei, Toast und Sound einmalig, kein Do
 test('Stadtbekannt: alle vorhandenen Missionen erledigt', () => {
   const { save, bus, achievements } = setup();
   const target = getMissionTarget();
-  const ids = ['race', 'escape', 'delivery', 'extra1', 'extra2'].slice(0, target);
+  const ids = Object.keys(MISSION_DEFS).slice(0, target);
+  assert.equal(ids.length, target);
   for (const id of ids) {
     bus.emit('onMissionUpdate', {
       missionId: id,
