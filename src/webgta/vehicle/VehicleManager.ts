@@ -18,6 +18,7 @@ import { DrivingInputProcessor, type RawDrivingInput } from './drivingInput';
 import { VehicleRig, type RigVisualState } from './VehicleRig';
 import type { VehicleTemplateCache } from './VehicleAssets';
 import { clamp, getVehicleSpec, lerp } from './vehicleData';
+import { computePerformance, defaultTuning, sanitizeTuning, type VehicleTuning } from './tuning';
 
 export interface VehicleManagerOptions {
   scene: THREE.Scene;
@@ -107,7 +108,7 @@ export class VehicleManager {
 
   // ------------------------------------------------------------ Fahrzeuge anlegen
 
-  spawnVehicle(specId: string, x: number, z: number, heading: number): VehicleEntry {
+  spawnVehicle(specId: string, x: number, z: number, heading: number, tuning?: VehicleTuning): VehicleEntry {
     const spec = getVehicleSpec(specId);
     const physics = new VehiclePhysics(spec);
     physics.reset(x, z, heading);
@@ -136,6 +137,7 @@ export class VehicleManager {
       gear: 1,
     };
     this.vehicles.push(entry);
+    this.setTuning(entry, tuning ?? defaultTuning());
 
     // CC0-GLB im Hintergrund laden und die prozedurale Karosserie ersetzen, sobald verfügbar.
     if (spec.glb) {
@@ -143,10 +145,20 @@ export class VehicleManager {
         if (!template || this.disposed) return;
         if (this.vehicles.includes(entry) && !entry.rig.usesTemplate) {
           entry.rig.applyTemplate(template);
+          // Nach dem Modellwechsel Optik/Tuning erneut anwenden (Räder/Felgen sind neu).
+          entry.rig.applyTuning(entry.physics.tuning);
         }
       });
     }
     return entry;
+  }
+
+  /** Setzt Tuning (Leistung + Optik) für ein Fahrzeug; NPC-Autos bleiben bei Serie. */
+  setTuning(entry: VehicleEntry, tuning: VehicleTuning): void {
+    const clean = sanitizeTuning(tuning);
+    entry.physics.tuning = clean;
+    entry.physics.performance = computePerformance(clean, entry.physics.spec.maxSpeed);
+    entry.rig.applyTuning(clean);
   }
 
   // ------------------------------------------------------------ Ein-/Aussteigen

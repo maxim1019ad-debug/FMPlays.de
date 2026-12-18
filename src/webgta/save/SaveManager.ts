@@ -2,6 +2,8 @@ import type { EventBus } from '../core/EventBus';
 import type { WeaponId, WebGtaEvents } from '../core/events';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
 import { isWeatherKind, type WeatherKind } from '../gfx/weather';
+import { GARAGE_VEHICLE_IDS, sanitizeTuning, type VehicleTuning } from '../vehicle/tuning';
+import { VEHICLE_SPECS } from '../vehicle/vehicleData';
 
 /** LocalStorage-Schlüssel laut Inhalte-Plan. */
 export const SAVE_KEY = 'nebelhafen.save.v1';
@@ -140,6 +142,15 @@ export interface SettingsSave {
   vibration: boolean;
 }
 
+export interface GarageSave {
+  /** Gekaufte Fahrzeuge (Spec-IDs). Das Startauto ist immer dabei. */
+  owned: string[];
+  /** Tuning je Fahrzeug (Spec-ID → Tuning). NPC-Autos haben kein Tuning. */
+  tuning: Record<string, VehicleTuning>;
+}
+
+export const START_OWNED_VEHICLE = 'kestrel240';
+
 export interface GameSave {
   version: number;
   savedAt: number;
@@ -156,6 +167,8 @@ export interface GameSave {
   weather: WeatherSave;
   /** Einmal freigeschaltete Erfolge, z. B. { firstJob: true }. */
   achievements: Record<string, boolean>;
+  /** Garage: gekaufte Fahrzeuge + Tuning je Fahrzeug (fehlt in alten Spielständen). */
+  garage: GarageSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -362,6 +375,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     settings: defaultSettingsWith(defaultSettings),
     weather: { kind: 'clear', auto: true },
     achievements: {},
+    garage: { owned: [START_OWNED_VEHICLE], tuning: {} },
   };
 }
 
@@ -498,6 +512,32 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
 
   const achievements = cleanAchievementRecord(root.achievements);
 
+  // Garage: alte Spielstände haben kein garage-Feld → Startauto (und ggf. das gespeicherte Auto) übernehmen.
+  const garageRaw = asRecord(root.garage);
+  const knownSpecIds = garageSpecIds();
+  const ownedSet = new Set<string>([START_OWNED_VEHICLE]);
+  if (Array.isArray(garageRaw.owned)) {
+    for (const item of garageRaw.owned) {
+      if (typeof item === 'string' && knownSpecIds.includes(item)) ownedSet.add(item);
+    }
+  }
+  if (typeof vehicle.name === 'string') {
+    for (const spec of Object.values(VEHICLE_SPECS)) {
+      if (spec.name === vehicle.name) ownedSet.add(spec.id);
+    }
+  }
+  if (typeof vehicle.id === 'string') {
+    const baseId = vehicle.id.split('_')[0] ?? '';
+    if (knownSpecIds.includes(baseId)) ownedSet.add(baseId);
+  }
+  const tuningRaw = asRecord(garageRaw.tuning);
+  const tuning: Record<string, VehicleTuning> = {};
+  for (const [specId, value] of Object.entries(tuningRaw)) {
+    if (!knownSpecIds.includes(specId)) continue;
+    tuning[specId] = sanitizeTuning(value);
+  }
+  const garage: GarageSave = { owned: [...ownedSet], tuning };
+
   return {
     version: SAVE_VERSION,
     savedAt: clampNumber(root.savedAt, 0, 0, 1e15),
@@ -512,7 +552,13 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     settings,
     weather,
     achievements,
+    garage,
   };
+}
+
+function garageSpecIds(): string[] {
+  const ids = new Set<string>([...GARAGE_VEHICLE_IDS, ...Object.keys(VEHICLE_SPECS)]);
+  return [...ids];
 }
 
 function cleanAchievementRecord(value: unknown): Record<string, boolean> {
@@ -765,6 +811,43 @@ export class SaveManager {
       this.current.wanted.heat = clampNumber(patch.heat, this.current.wanted.heat, 0, 1);
     }
     if (patch.inPursuit !== undefined) this.current.wanted.inPursuit = patch.inPursuit === true;
+  }
+
+  updateGarage(patch: Partial<GarageSave>): void {
+    const known = garageSpecIds();
+    if (patch.owned !== undefined) {
+      const owned = new Set<string>([START_OWNED_VEHICLE]);
+      for (const id of patch.owned) {
+        if (known.includes(id)) owned.add(id);
+      }
+      this.current.garage.owned = [...owned];
+    }
+    if (patch.tuning !== undefined) {
+      const tuning: Record<string, VehicleTuning> = {};
+      for (const [specId, value] of Object.entries(patch.tuning)) {
+        if (known.includes(specId)) tuning[specId] = sanitizeTuning(value);
+      }
+      this.current.garage.tuning = tuning;
+    }
+  }
+
+  /** Fügt ein Fahrzeug (Spec-ID) zur Garage hinzu, falls noch nicht vorhanden. */
+  addOwnedVehicle(specId: string): void {
+    if (!garageSpecIds().includes(specId)) return;
+    if (!this.current.garage.owned.includes(specId)) {
+      this.current.garage.owned = [...this.current.garage.owned, specId];
+    }
+  }
+
+  /** Speichert das Tuning eines Fahrzeugs (Spec-ID). */
+  setVehicleTuning(specId: string, tuning: VehicleTuning): void {
+    if (!garageSpecIds().includes(specId)) return;
+    this.current.garage.tuning = { ...this.current.garage.tuning, [specId]: sanitizeTuning(tuning) };
+  }
+
+  /** Neues Spiel: nur das Startauto, kein Tuning. */
+  resetGarage(): void {
+    this.current.garage = { owned: [START_OWNED_VEHICLE], tuning: {} };
   }
 
   updateVehicle(vehicle: VehicleSave | null): void {

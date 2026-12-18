@@ -41,6 +41,7 @@ import './fun/photoMode.css';
 import { VehicleShowcase } from './vehicle/VehicleShowcase';
 import type { ColliderBox } from './vehicle/VehiclePhysics';
 import { VEHICLE_SPECS, type VehicleSpec } from './vehicle/vehicleData';
+import { defaultTuning, sanitizeTuning } from './vehicle/tuning';
 import { World } from './world';
 import './styles.css';
 
@@ -997,6 +998,7 @@ async function boot(): Promise<void> {
   const resetStartCar = (): void => {
     const starter = vehicles.manager.vehicles.find((entry) => entry.physics.spec.id === 'kestrel240');
     if (!starter) return;
+    vehicles.manager.setTuning(starter, defaultTuning());
     starter.physics.reset(START_CAR_POS.x, START_CAR_POS.z, START_CAR_POS.heading);
     starter.physics.health = starter.physics.spec.maxHealth;
     starter.rig.root.position.set(START_CAR_POS.x, 0, START_CAR_POS.z);
@@ -1031,6 +1033,7 @@ async function boot(): Promise<void> {
     save.updateWeapons({ active: 'pistol', owned: ['fists', 'pistol'], slots: fresh.weapons.slots });
     applyWeaponsFromSave(save.state.weapons);
     save.updateVehicle(null);
+    save.resetGarage();
     save.updateWanted({ level: 0, heat: 0, inPursuit: false });
     police.wantedAdapter.load({ heat: 0, cooldownAt: 0 });
     save.updateTime({ hours: 17.5, day: 1 });
@@ -1089,7 +1092,14 @@ async function boot(): Promise<void> {
       if (specId) {
         const vx = Number.isFinite(state.vehicle.x) ? state.vehicle.x : px;
         const vz = Number.isFinite(state.vehicle.z) ? state.vehicle.z : pz;
-        const entry = vehicles.manager.spawnVehicle(specId, vx, vz, state.vehicle.heading);
+        // Tuning des Fahrzeugs aus dem Spielstand laden (alte Spielstände: Serie + gespeicherte Farbe).
+        const tuning = sanitizeTuning(state.garage.tuning[specId]);
+        if (tuning.color === null && typeof state.vehicle.color === 'number' && state.vehicle.color > 0) {
+          tuning.color = state.vehicle.color;
+        }
+        const entry = vehicles.manager.spawnVehicle(specId, vx, vz, state.vehicle.heading, tuning);
+        save.addOwnedVehicle(specId);
+        entry.rig.applyTuning(tuning);
         const maxHealth = entry.physics.spec.maxHealth;
         const savedHealth = state.vehicle.health > 0 ? state.vehicle.health : maxHealth;
         entry.physics.health = Math.max(1, Math.min(maxHealth, savedHealth));

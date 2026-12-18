@@ -1,4 +1,10 @@
 import { clamp, lerp, moveToward, type VehicleSpec } from './vehicleData';
+import {
+  DEFAULT_PERFORMANCE,
+  DEFAULT_TUNING,
+  type VehiclePerformance,
+  type VehicleTuning,
+} from './tuning';
 
 /** Einfache achsenparallele Kollisionsbox der Stadt (XZ-Ebene). */
 export interface ColliderBox {
@@ -49,6 +55,11 @@ const IMPACT_MIN_SPEED = 2.5;
  */
 export class VehiclePhysics {
   readonly spec: VehicleSpec;
+
+  /** Tuning-Optik/Hupe dieses Fahrzeugs (Standard = Serie). */
+  tuning: VehicleTuning = { ...DEFAULT_TUNING };
+  /** Aus dem Tuning berechnete Fahrwerte (Standard = alle 1 = Serienverhalten). */
+  performance: VehiclePerformance = { ...DEFAULT_PERFORMANCE };
 
   x = 0;
   z = 0;
@@ -119,6 +130,10 @@ export class VehiclePhysics {
     if (!Number.isFinite(dt) || dt <= 0) return;
     const spec = this.spec;
     const safeDt = clamp(dt, 0.0001, 0.05);
+    const perf = this.performance;
+    const effMaxSpeed = spec.maxSpeed * perf.topSpeedMul;
+    const nitroThrust = 1.8 * perf.nitroThrustMul;
+    const nitroTop = 1.14 * perf.nitroTopMul;
 
     const throttle = this.destroyed ? 0 : clamp(input.throttle, 0, 1);
     const brake = this.destroyed ? 0 : clamp(input.brake, 0, 1);
@@ -136,8 +151,8 @@ export class VehiclePhysics {
     const absLong = Math.abs(vLong);
 
     // ---------------------------------------------------------- Lenkung
-    const speedFrac = clamp(absLong / spec.maxSpeed, 0, 1);
-    const maxSteer = lerp(0.58, 0.13, Math.pow(speedFrac, 0.65)) * spec.steering;
+    const speedFrac = clamp(absLong / effMaxSpeed, 0, 1);
+    const maxSteer = lerp(0.58, 0.13, Math.pow(speedFrac, 0.65)) * spec.steering * perf.steerMul;
     const targetSteer = steerInput * maxSteer;
     // Etwas knackigere Lenkung (Rate 4,2 → 2,0 statt 3,4 → 1,7): reagiert bei Tastatur und
     // Touch direkter, ohne bei hohem Tempo zu nervös zu werden.
@@ -151,17 +166,18 @@ export class VehiclePhysics {
     const wantNitro = !this.destroyed && input.nitro && this.nitro > 0.02 && vLong > 1 && this.nitroCooldown <= 0;
     this.nitroActive = wantNitro;
     if (this.nitroActive) {
-      this.nitro = Math.max(0, this.nitro - 0.26 * safeDt);
+      this.nitro = Math.max(0, this.nitro - 0.26 * perf.nitroDrainMul * safeDt);
       if (this.nitro <= 0) {
         this.nitroActive = false;
-        this.nitroCooldown = 1.2;
+        this.nitroCooldown = 1.2 * perf.nitroCooldownMul;
       }
     } else {
-      this.nitro = Math.min(1, this.nitro + 0.055 * safeDt);
+      this.nitro = Math.min(1, this.nitro + 0.055 * perf.nitroRegenMul * safeDt);
     }
 
     // ---------------------------------------------------------- Längsrichtung
-    const topSpeed = spec.maxSpeed * (this.nitroActive ? 1.14 : 1);
+    const topSpeed = effMaxSpeed * (this.nitroActive ? nitroTop : 1);
+    const brakePower = spec.brake * perf.brakeMul;
     let accel = 0;
     this.braking = false;
     this.reversing = false;
@@ -169,10 +185,10 @@ export class VehiclePhysics {
     if (throttle > 0) {
       if (vLong < -0.6) {
         // Bremsassistenz beim Rollen rückwärts.
-        accel += spec.brake * throttle;
+        accel += brakePower * throttle;
         this.braking = true;
       } else {
-        const power = spec.accel * (this.nitroActive ? 1.8 : 1);
+        const power = spec.accel * perf.accelMul * (this.nitroActive ? nitroThrust : 1);
         const curve = Math.max(0, 1 - Math.max(vLong, 0) / topSpeed);
         accel += power * throttle * (0.32 + 0.68 * curve);
       }
@@ -180,16 +196,16 @@ export class VehiclePhysics {
     if (brake > 0) {
       if (vLong > 0.6) {
         // Bremsassistenz: kräftig verzögern, kein sofortiges Umkehren.
-        accel -= spec.brake * brake;
+        accel -= brakePower * brake;
         this.braking = true;
       } else {
         this.reversing = true;
         const reverseFrac = clamp(Math.abs(Math.min(vLong, 0)) / spec.reverseSpeed, 0, 1);
-        accel -= spec.accel * 0.55 * brake * (1 - reverseFrac);
+        accel -= spec.accel * perf.accelMul * 0.55 * brake * (1 - reverseFrac);
       }
     }
     if (handbrake) {
-      accel -= Math.sign(vLong) * spec.brake * 0.22;
+      accel -= Math.sign(vLong) * brakePower * 0.22;
       if (vLong > 0.6) this.braking = true;
     }
 
@@ -207,15 +223,15 @@ export class VehiclePhysics {
     if (handbrake && throttle === 0 && ((prevLong > 0 && nextLong < 0) || (prevLong < 0 && nextLong > 0))) {
       nextLong = 0;
     }
-    nextLong = clamp(nextLong, -spec.reverseSpeed, spec.maxSpeed * 1.16);
+    nextLong = clamp(nextLong, -spec.reverseSpeed, effMaxSpeed * (this.nitroActive ? Math.max(1.16, nitroTop) : 1.16));
     this.lastAccel = (nextLong - vLong) / safeDt;
     vLong = nextLong;
 
     // ---------------------------------------------------------- Querrichtung / Drift
-    let gripRate = spec.grip;
+    let gripRate = spec.grip * perf.gripMul;
     if (handbrake) gripRate *= 0.2;
     // Bei sehr niedrigem Tempo stabilisieren (kein Rutschen im Stand).
-    if (absLong < 1.2) gripRate = Math.max(gripRate, spec.grip * 3);
+    if (absLong < 1.2) gripRate = Math.max(gripRate, spec.grip * perf.gripMul * 3);
     vLat *= Math.exp(-gripRate * safeDt);
     vLat = clamp(vLat, -26, 26);
 
@@ -230,7 +246,7 @@ export class VehiclePhysics {
       }
       yawRate = -(vLong / spec.wheelBase) * Math.tan(this.steer) * yawGain;
       // Querbeschleunigungsgrenze: mit Handbremse darf das Heck weiter ausbrechen.
-      const maxYaw = handbrake ? 2.1 : clamp(13.5 / Math.max(absLong, 1), 0, 2.4);
+      const maxYaw = handbrake ? 2.1 : clamp((13.5 * perf.steerMul) / Math.max(absLong, 1), 0, 2.4 * perf.steerMul);
       yawRate = clamp(yawRate, -maxYaw, maxYaw);
     }
     this.heading += yawRate * safeDt;
@@ -246,7 +262,7 @@ export class VehiclePhysics {
     const nCos = Math.cos(this.heading);
 
     // Geschwindigkeitsbegrenzung (Sicherheitsnetz).
-    const maxAllowed = spec.maxSpeed * 1.2;
+    const maxAllowed = effMaxSpeed * Math.max(1.2, nitroTop);
     const speedSq = this.vx * this.vx + this.vz * this.vz;
     if (speedSq > maxAllowed * maxAllowed) {
       const scale = maxAllowed / Math.sqrt(speedSq);
