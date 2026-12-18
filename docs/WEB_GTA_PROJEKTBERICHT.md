@@ -180,3 +180,15 @@ gab es dort bereits das Portal, Subway Runner, Auth/Admin, Vercel-Umbau und GTA 
 - `npm test` → **296/296 grün** (18.12.2026, erneut ausgeführt).
 - Kein Code geändert, nur `docs/*.md` und `README.md`.
 - Browser-/Handy-Test in dieser Runde nicht durchgeführt.
+
+## Abschlussrunde (18.12.2026)
+
+- `docs/WEB_GTA_ABSCHLUSS.md` neu: kurzer Abschlussbericht für Max (Was ist Web GTA, was kann
+  man machen, Steuerung, Fixes der letzten Runde, aktuelle Zahlen, offene Punkte, Doku-Links).
+- Checks auf `main` @ `2915add`: `npx tsc -p tsconfig.webgta.json --noEmit` grün,
+  `npm run build` grün, `npm test` **296/296 grün**.
+- Größen: `public/assets/webgta/` 53 MB (54.242.199 Bytes), `dist/` 103 MB (106.796.713 Bytes).
+- Auf `origin/main` fehlen (Stand dieser Runde): `docs/WEB_GTA_TESTBERICHT_3.md`,
+  `docs/WEB_GTA_SMOKETEST.md`, `docs/WEB_GTA_NACHKONTROLLE.md`. `docs/WEB_GTA_ARCHITEKTUR.md`
+  existiert nicht; die Architektur-Doku heißt `docs/WEB_GTA_ARCHITECTURE.md`.
+- Kein Code geändert, nur `docs/WEB_GTA_ABSCHLUSS.md` neu und dieser Bericht ergänzt.
