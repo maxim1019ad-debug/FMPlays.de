@@ -29,6 +29,8 @@ const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
   { id: 'reload', label: TOUCH_BUTTON_LABELS.reload, actions: ['reload'], className: 'wg-ctl-btn--reload', ariaLabel: 'Nachladen' },
   { id: 'aim', label: TOUCH_BUTTON_LABELS.aim, actions: ['aim'], className: 'wg-ctl-btn--aim', ariaLabel: 'Zielen' },
   { id: 'view', label: TOUCH_BUTTON_LABELS.view, actions: ['cameraView'], className: 'wg-ctl-btn--view', ariaLabel: 'Ansicht innen / außen wechseln' },
+  { id: 'dive', label: TOUCH_BUTTON_LABELS.dive, actions: ['crouch'], className: 'wg-ctl-btn--dive', ariaLabel: 'Tauchen / Ducken' },
+  { id: 'cover', label: TOUCH_BUTTON_LABELS.cover, actions: ['cover'], className: 'wg-ctl-btn--cover', ariaLabel: 'Deckung' },
 ];
 
 const LOOK_SENSITIVITY_MULTIPLIER = 2.2;

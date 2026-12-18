@@ -5,6 +5,7 @@ import type { WeaponId, WebGtaEvents } from '../core/events';
 import type { VfxSystem } from '../vfx/VfxSystem';
 import { applyAimAssistDirection } from './aimAssist';
 import { rayBoxes, type WorldBox } from './collision';
+import { coverSpreadMultiplier, type CoverFireMode } from './cover';
 import { ProjectilePool, type ProjectileCallbacks } from './ProjectilePool';
 import {
   AMMO_PICKUP_AMOUNTS,
@@ -40,6 +41,8 @@ export interface CombatFrameContext {
   moveFactor: number;
   /** Optionale sanfte Zielhilfe: Zielpunkt + Stärke 0..1 (ändert Schaden/Streuung nicht). */
   aimAssist?: { point: THREE.Vector3; strength: number } | null;
+  /** Deckungsmodus: frei, gezielt ueber die Deckung oder blind (mehr Streuung). */
+  coverMode?: CoverFireMode;
 }
 
 export interface CombatCallbacks {
@@ -307,8 +310,14 @@ export class CombatSystem {
       this.aimForward.copy(ctx.forward);
     }
 
-    // Zielrichtung mit Streuung.
-    const spreadRad = computeSpreadAngle(def, this.aiming, this.bloom, ctx.moveFactor);
+    // Zielrichtung mit Streuung (aus der Deckung: blind schlechter als gezielt, beide schlechter als frei).
+    const spreadRad = computeSpreadAngle(
+      def,
+      this.aiming,
+      this.bloom,
+      ctx.moveFactor,
+      coverSpreadMultiplier(ctx.coverMode ?? 'none'),
+    );
     this.bloom = Math.min(MAX_BLOOM, this.bloom + def.spreadBloom);
 
     let anyHit = false;

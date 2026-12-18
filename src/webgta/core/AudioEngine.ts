@@ -42,6 +42,12 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+/** Lowpass-Grenzfrequenz fuer Unterwasser-Daempfung (0 = normal, 1 = voll unter Wasser). */
+export function underwaterCutoffHz(amount: number): number {
+  const a = clamp(Number.isFinite(amount) ? amount : 0, 0, 1);
+  return 20000 * Math.pow(0.026, a);
+}
+
 function createNoiseBuffer(ctx: AudioContext): AudioBuffer {
   const length = Math.floor(ctx.sampleRate * NOISE_SECONDS);
   const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
@@ -66,6 +72,8 @@ function createDistortionCurve(amount: number): Float32Array<ArrayBuffer> {
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private master: GainNode | null = null;
+  private underwaterFilter: BiquadFilterNode | null = null;
+  private underwaterAmount = 0;
   private sfxBus: GainNode | null = null;
   private musicBus: GainNode | null = null;
   private ambienceBus: GainNode | null = null;
@@ -198,6 +206,27 @@ export class AudioEngine {
   setSfxVolume(volume: number): void {
     this.sfxVolume = clamp(volume, 0, 1);
     this.applyBusGains();
+  }
+
+  /** Unterwasser-Daempfung 0 (normal) .. 1 (unter Wasser, dumpfer Lowpass). */
+  setUnderwater(amount: number): void {
+    const next = clamp(Number.isFinite(amount) ? amount : 0, 0, 1);
+    if (Math.abs(next - this.underwaterAmount) < 0.01) return;
+    this.underwaterAmount = next;
+    this.applyUnderwaterFilter();
+  }
+
+  get underwaterLevel(): number {
+    return this.underwaterAmount;
+  }
+
+  private applyUnderwaterFilter(): void {
+    const ctx = this.ctx;
+    const filter = this.underwaterFilter;
+    if (!ctx || !filter) return;
+    const now = ctx.currentTime;
+    filter.frequency.setTargetAtTime(underwaterCutoffHz(this.underwaterAmount), now, 0.08);
+    filter.Q.setTargetAtTime(0.4 + this.underwaterAmount * 1.2, now, 0.08);
   }
 
   // ---------------------------------------------------------------- Einmal-Effekte
@@ -920,6 +949,7 @@ export class AudioEngine {
     const ctx = this.ctx;
     this.ctx = null;
     this.master = null;
+    this.underwaterFilter = null;
     this.sfxBus = null;
     this.musicBus = null;
     this.ambienceBus = null;
@@ -940,7 +970,12 @@ export class AudioEngine {
     compressor.ratio.value = 6;
     compressor.attack.value = 0.004;
     compressor.release.value = 0.18;
-    this.master.connect(compressor).connect(ctx.destination);
+    // Unterwasser-Filter: normal offen (20 kHz), unter Wasser dumpfer Lowpass.
+    this.underwaterFilter = ctx.createBiquadFilter();
+    this.underwaterFilter.type = 'lowpass';
+    this.underwaterFilter.frequency.value = underwaterCutoffHz(this.underwaterAmount);
+    this.underwaterFilter.Q.value = 0.4 + this.underwaterAmount * 1.2;
+    this.master.connect(this.underwaterFilter).connect(compressor).connect(ctx.destination);
 
     this.sfxBus = ctx.createGain();
     this.sfxBus.gain.value = this.sfxVolume;

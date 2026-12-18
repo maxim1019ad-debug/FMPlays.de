@@ -691,7 +691,7 @@
   bottom: max(14px, env(safe-area-inset-bottom));
   display: grid;
   grid-template-columns: repeat(3, 62px);
-  grid-template-rows: repeat(4, 50px);
+  grid-template-rows: repeat(5, 50px);
   gap: 6px;
   pointer-events: none;
 }
@@ -765,6 +765,152 @@
 .wg-ctl-btn--handbrake {
   font-size: 7.5px;
   letter-spacing: 0;
+}
+
+.wg-ctl-btn--dive {
+  grid-column: 1;
+  grid-row: 5;
+  border-color: rgba(56, 189, 248, 0.55);
+}
+
+.wg-ctl-btn--cover {
+  grid-column: 2 / span 2;
+  grid-row: 5;
+  border-color: rgba(255, 179, 71, 0.62);
+  font-size: 10px;
+}
+
+/* Deckungsanzeige (unten mittig über der Fahrzeuganzeige) */
+.wg-cover-indicator {
+  position: absolute;
+  left: 50%;
+  bottom: 74px;
+  transform: translateX(-50%) translateY(6px);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 10px;
+  background: rgba(7, 11, 22, 0.72);
+  border: 1px solid rgba(255, 179, 71, 0.55);
+  color: #ffd9a0;
+  font-family: var(--wg-mono, ui-monospace, monospace);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.wg-cover-indicator.is-active {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.wg-cover-indicator.is-blind {
+  border-color: rgba(255, 93, 122, 0.7);
+  color: #ffb3c1;
+}
+
+.wg-cover-indicator__arrow {
+  color: var(--wg-cyan, #38d9ff);
+  font-size: 11px;
+}
+
+.wg-hud--touch .wg-cover-indicator {
+  bottom: calc(max(14px, env(safe-area-inset-bottom)) + 286px);
+}
+
+/* Sauerstoffanzeige (oben rechts unter den Statuswerten) */
+.wg-oxygen {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 1px;
+}
+
+.wg-oxygen[hidden] {
+  display: none !important;
+}
+
+.wg-oxygen__label {
+  font-size: 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #9fb0c8;
+  width: 60px;
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.wg-oxygen__bar {
+  flex: 1 1 auto;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+
+.wg-oxygen__bar span {
+  display: block;
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38d9ff, #7aa7ff);
+  transition: width 0.18s ease;
+}
+
+.wg-oxygen.is-low .wg-oxygen__bar span {
+  background: linear-gradient(90deg, #ff5d7a, #ff8a6b);
+}
+
+.wg-oxygen__value {
+  font-family: var(--wg-mono, ui-monospace, monospace);
+  font-size: 11px;
+  font-weight: 700;
+  color: #eaf2ff;
+  width: 24px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Wasserlinie und Unterwasser-Filter */
+.wg-water-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.25s ease;
+  background:
+    radial-gradient(120% 90% at 50% 45%, rgba(20, 120, 170, 0.08) 0%, rgba(6, 48, 82, 0.34) 100%),
+    linear-gradient(180deg, rgba(56, 189, 248, 0.12), rgba(2, 26, 48, 0.28));
+  box-shadow: inset 0 0 140px 30px rgba(2, 42, 74, 0.6);
+}
+
+.wg-water-overlay.is-underwater {
+  opacity: 1;
+}
+
+.wg-water-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 3px;
+  opacity: 0;
+  pointer-events: none;
+  background: linear-gradient(90deg, rgba(125, 211, 252, 0), rgba(186, 240, 255, 0.85) 20%, rgba(186, 240, 255, 0.85) 80%, rgba(125, 211, 252, 0));
+  box-shadow: 0 0 14px rgba(56, 217, 255, 0.55), 0 0 28px rgba(56, 217, 255, 0.25);
+  transition: opacity 0.2s ease;
+}
+
+.wg-water-line.is-visible {
+  opacity: 0.85;
 }
 
 /* HUD-Anpassung, wenn Touch-Steuerung sichtbar ist (Minimap über dem Joystick) */
@@ -1288,8 +1434,12 @@
 
   .wg-ctl__buttons {
     grid-template-columns: repeat(3, 56px);
-    grid-template-rows: repeat(4, 44px);
+    grid-template-rows: repeat(5, 44px);
     gap: 5px;
+  }
+
+  .wg-hud--touch .wg-cover-indicator {
+    bottom: calc(max(8px, env(safe-area-inset-bottom)) + 250px);
   }
 
   .wg-ctl-btn {
@@ -1580,6 +1730,17 @@
 
 /* Querformat (Handy 844x390): Radio/Hupe neben die Kopfzeile, Panels in den freien Bereich. */
 @media (max-height: 460px) {
+  /* Kompakte Statusleiste, damit die fuenfte Touch-Reihe (DECKUNG/TAUCHEN) nicht ueberlappt. */
+  .wg-hud__topright {
+    padding: 5px 10px 6px;
+    gap: 2px;
+  }
+
+  .wg-ctl__buttons {
+    bottom: max(8px, env(safe-area-inset-bottom));
+    gap: 4px;
+  }
+
   .wg-audio-horn-btn {
     right: 82px !important;
     top: 134px !important;

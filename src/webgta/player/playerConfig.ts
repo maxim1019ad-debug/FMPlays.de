@@ -216,14 +216,16 @@ export function createInitialWeaponStates(): Record<WeaponId, WeaponState> {
   };
 }
 
-/** Streuungswinkel in Radiant aus Hüfte/Ziel, Bloom und Bewegung. */
+/** Streuungswinkel in Radiant aus Hüfte/Ziel, Bloom und Bewegung (optional Deckungsfaktor). */
 export function computeSpreadAngle(
   weapon: WeaponDefinition,
   aiming: boolean,
   bloom: number,
   moveFactor: number,
+  spreadMultiplier = 1,
 ): number {
   const base = aiming ? weapon.spreadAim : weapon.spreadHip;
   const movement = (aiming ? 0.4 : 1) * Math.min(1, moveFactor) * (weapon.kind === 'melee' ? 0 : 0.8);
-  return (base + bloom + movement) * DEG_TO_RAD;
+  const factor = Number.isFinite(spreadMultiplier) && spreadMultiplier > 0 ? spreadMultiplier : 1;
+  return (base + bloom + movement) * DEG_TO_RAD * factor;
 }

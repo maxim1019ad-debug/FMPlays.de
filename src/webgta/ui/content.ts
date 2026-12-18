@@ -20,7 +20,8 @@ export const WEAPON_LABELS: Readonly<Record<WeaponId, string>> = {
 
 export const TUTORIAL_DESKTOP =
   'Laufen: WASD · Kamera: Maus (Doppelklick sperrt den Zeiger) · Fahrzeug ein/aus: F · ' +
-  'Mission/Interaktion: E · Waffe ziehen: Q oder 1–4 · Schießen: Linksklick · Zielen: Rechtsklick · ' +
+  'Mission/Interaktion: E · Deckung: G · Tauchen: C/Strg halten · Waffe ziehen: Q oder 1–4 · ' +
+  'Schießen: Linksklick · Zielen: Rechtsklick · ' +
   'Nachladen: R (zu Fuß) · Hupe: H (im Auto) · Radio-Sender: R (im Auto) · Radio stumm: M (im Auto) · ' +
   'Ansicht innen/außen: V (im Auto) · Hilfe: H (zu Fuß) · Foto: F10 · Pause: ESC';
 
@@ -28,6 +29,7 @@ export const TUTORIAL_TOUCH =
   'Laufen/Lenken: Joystick links (analog) · Kamera: über die Szene wischen · ' +
   'Gas, Bremse, Nitro/Sprint, Handbremse, Sprung, Schießen, Nachladen, Zielen: Buttons rechts · ' +
   'Ein-/Aussteigen & Interagieren/Mission: EIN/AUS · Waffe wechseln: WAFFE · ' +
+  'Deckung: Button DECKUNG · Tauchen/Ducken: Button TAUCHEN · ' +
   'Im Auto: Buttons HUPE und RADIO rechts · Ansicht innen/außen: Button ANSICHT · ' +
   'Hilfe: ? oben links · Foto: Kamera-Knopf · Pause: Button oben links';
 
@@ -43,7 +45,9 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Laufen', 'W A S D / Pfeiltasten'],
       ['Sprint', 'Shift'],
       ['Sprung', 'Leertaste'],
-      ['Ducken', 'C / Strg'],
+      ['Ducken / Tauchen', 'C / Strg'],
+      ['Deckung', 'G'],
+      ['Deckungswechsel', 'in Deckung Sprint + Richtung'],
       ['Kamera', 'Maus (Doppelklick = Zeiger sperren)'],
       ['Interagieren / Mission starten', 'E'],
       ['Fahrzeug ein/aus', 'F'],
@@ -81,7 +85,7 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
     rows: [
       ['Joystick links', 'Laufen (360°) / im Auto lenken'],
       ['Szene wischen', 'Kamera drehen'],
-      ['Buttons rechts', 'Gas, Bremse, Handbremse, Nitro/Sprint, Sprung, EIN/AUS, Waffe, Feuer, Nachladen, Zielen'],
+      ['Buttons rechts', 'Gas, Bremse, Handbremse, Nitro/Sprint, Sprung, EIN/AUS, Waffe, Feuer, Nachladen, Zielen, DECKUNG, TAUCHEN'],
       ['HUPE / RADIO (im Auto)', 'Buttons rechts oben'],
       ['Ansicht innen / außen (im Auto)', 'Button ANSICHT rechts unten'],
       ['Hilfe / Pause', '? bzw. Button oben links'],
@@ -168,4 +172,6 @@ export const TOUCH_BUTTON_LABELS = {
   reload: 'Nachladen',
   aim: 'Zielen',
   view: 'Ansicht',
+  dive: 'Tauchen',
+  cover: 'Deckung',
 } as const;

@@ -276,6 +276,36 @@ async function boot(): Promise<void> {
   let vehicles: VehicleShowcase;
   let police: PoliceSystem;
   let traffic: TrafficSystem;
+
+  // Autos (eigene und Verkehr) als zusaetzliche Deckungsflaechen nahe dem Spieler.
+  const extraCoverBoxes: WorldBox[] = [];
+  const carCoverBox = (x: number, z: number, heading: number, halfW: number, halfL: number): void => {
+    const c = Math.abs(Math.cos(heading));
+    const s = Math.abs(Math.sin(heading));
+    const ex = halfW * c + halfL * s;
+    const ez = halfW * s + halfL * c;
+    extraCoverBoxes.push({ minX: x - ex, maxX: x + ex, minY: 0, maxY: 1.35, minZ: z - ez, maxZ: z + ez });
+  };
+  const refreshCoverBoxes = (): WorldBox[] => {
+    extraCoverBoxes.length = 0;
+    const pos = player.controller.position;
+    if (vehicles) {
+      for (const entry of vehicles.manager.vehicles) {
+        const p = entry.physics;
+        if (p.destroyed) continue;
+        if (Math.hypot(p.x - pos.x, p.z - pos.z) > 25) continue;
+        carCoverBox(p.x, p.z, p.heading, p.spec.halfWidth, p.spec.halfLength);
+      }
+    }
+    if (traffic) {
+      for (const car of traffic.getCarList()) {
+        if (!car.active) continue;
+        if (Math.hypot(car.x - pos.x, car.z - pos.z) > 25) continue;
+        carCoverBox(car.x, car.z, car.heading, 0.95, 2.2);
+      }
+    }
+    return extraCoverBoxes;
+  };
   // Verkehr & Fußgänger: schmale Brücke zum Spielerauto/Spieler (Fahrzeuge, Position, Schaden).
   const playerVehicleInfo: PlayerVehicleInfo = {
     id: '',
@@ -304,6 +334,7 @@ async function boot(): Promise<void> {
       return refreshPlayerBoxes(pos.x, pos.z);
     },
     groundHeight: (x, z) => (interiors?.isInside ? 0 : world.getGroundHeight(x, z)),
+    coverBoxes: refreshCoverBoxes,
     parentElement: appElement,
     spawn: { x: spawnPoint.x, y: spawnGround, z: spawnPoint.z, yaw: spawnPoint.yaw },
     onEnterVehicle: () => {
@@ -1253,6 +1284,13 @@ async function boot(): Promise<void> {
     },
   });
   ui.setMinimapData(world.minimap);
+  // Deckungs-/Wasserstatus an HUD und Unterwasser-Sound weitergeben.
+  player.onStatus = (status) => {
+    ui?.hud.setCover(status.inCover, status.coverLean, status.blindFire);
+    ui?.hud.setOxygen(status.oxygen, status.maxOxygen, status.swimming || status.underwater, status.underwater);
+    ui?.hud.setWaterOverlay(status.underwater, status.waterLineY);
+    audio.setUnderwater(status.underwater ? 1 : 0);
+  };
   // Ansicht innen/außen (Taste V / Touch-Knopf) im Save sichern und Menü nachziehen.
   bus.on('onCarViewChange', ({ view }) => {
     ui?.syncCarViewSetting(view);

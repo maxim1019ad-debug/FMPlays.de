@@ -7,7 +7,8 @@ Willkommen in **Neon Bay**! Du spielst direkt im Browser auf
 
 Du bist frei. Du musst keine Mission machen. Du kannst:
 
-- zu Fuß durch die Stadt laufen und Autos klauen,
+- zu Fuß durch die Stadt laufen, in Deckung gehen und Autos klauen,
+- in Lagunenbucht und Hafen schwimmen und tauchen,
 - mit Autos fahren, driften und Nitro nutzen,
 - fünf Missionen spielen,
 - Läden und Gebäude betreten und in drei Läden einkaufen,
@@ -27,7 +28,9 @@ Es gibt Tag und Nacht und manchmal Regen.
 | Laufen | W A S D |
 | Sprinten | Shift |
 | Springen | Leertaste |
-| Ducken | C oder Strg |
+| Ducken / Tauchen | C oder Strg (im Wasser halten = abtauchen) |
+| Deckung an / aus | G |
+| Deckungswechsel | In Deckung Shift + Richtung (Sprint/Dash zur nächsten Deckung) |
 | Kamera drehen | Maus (Doppelklick sperrt den Zeiger) |
 | Reden / Mission / Laden | E |
 | Auto ein- oder aussteigen | F |
@@ -58,7 +61,10 @@ Es gibt Tag und Nacht und manchmal Regen.
   bremst.
 - **Wischen auf dem Bild**: Kamera drehen.
 - **Knöpfe rechts**: Gas, Bremse, Handbremse, Nitro/Sprint, Sprung, EIN/AUS, Waffe, Feuer,
-  Nachladen, Zielen.
+  Nachladen, Zielen. Darunter: **TAUCHEN** (im Wasser halten = abtauchen, an Land = ducken) und
+  **DECKUNG** (an/aus).
+- **Deckungswechsel am Handy**: In Deckung Joystick in Richtung der nächsten Deckung drücken und
+  **Nitro/Sprint** halten.
 - **Im Auto**: oben rechts erscheinen **HUPE** und **RADIO**.
 - **Oben links**: Pause, **?** für die Hilfe und der **Kamera-Knopf** für den Fotomodus.
 
@@ -69,6 +75,32 @@ Tipp: In der Pause kannst du **Lenk-Empfindlichkeit** (Niedrig, Normal, Hoch), *
 der Fahrkamera. Beide Einstellungen findest du auch im Startmenü unter Einstellungen. Die Zielhilfe
 ist standardmäßig an und hilft besonders am Handy beim Treffen. Vibration ist nur auf Geräten an,
 die sie unterstützen (am Handy standardmäßig an, am PC aus).
+
+## Deckung, Schwimmen und Tauchen
+
+**Deckung:** Geh nah an eine Wand, Mauer, ein Auto oder eine Kiste und drücke **G** (am Handy
+**DECKUNG**). Du lehnst dich an und bleibst in Deckung, solange du dich seitlich bewegst. Über die
+Kante hinaus rutschst du wieder heraus. Mit **Sprung** oder erneut **G** verlässt du die Deckung.
+
+- **Seitlich schlittern:** In Deckung bewegst du dich nur seitlich an der Deckung entlang.
+- **Über die Schulter schauen:** Die Kamera schwenkt mit, wenn du seitlich an der Deckung schaust.
+- **Blind feuern:** In Deckung schießen, ohne zu zielen. Du schießt über die Deckung, triffst aber
+  schlechter.
+- **Gezielt feuern:** In Deckung **Zielen** halten und schießen. Du fährst seitlich aus der Deckung
+  und triffst besser als blind, aber schlechter als frei.
+- **Deckungswechsel:** In Deckung **Sprint** (Shift / am Handy Nitro/Sprint) halten und zur nächsten
+  Deckung in der Nähe drücken. Das kostet Ausdauer. Niedrige Deckungen (Autos, Kisten, Brustwehren)
+  ducken dich automatisch.
+
+**Schwimmen:** Lauf ins Wasser südlich der Promenade (Lagunenbucht) oder am Hafenkai (Eisenkai).
+Du schwimmst automatisch an der Oberfläche und gehst nicht unter. Schwimmen kostet Ausdauer,
+Sprinten im Wasser kostet mehr. An Ufern, Stegen und Kaimauern kletterst du beim Zuschwimmen
+automatisch an Land (oder mit **Sprung**).
+
+**Tauchen:** Halte im Wasser **C / Strg** (am Handy **TAUCHEN**) gedrückt, um abzutauchen. Oben
+rechts im HUD siehst du die **Sauerstoff**-Anzeige. Unter Wasser wird der Bildschirm blau gefiltert,
+die Wasserlinie ist sichtbar und der Ton wird dumpfer. Ist der Sauerstoff auf 0, nimmst du Schaden,
+bis du wieder auftauchst. Lässt du die Tauchtaste los, steigst du automatisch auf.
 
 ## Die 5 Missionen
 
@@ -256,6 +288,8 @@ Das Spiel wählt die Grafik automatisch. Wenn es ruckelt, stelle in der Pause au
 ## Tipps
 
 - Die Werkstatt senkt deine Fahndung, wenn du unter 50 Hitze umlackierst.
+- In Deckung nicht blind feuern, wenn es weit ist: **Zielen** halten trifft deutlich besser.
+- Beim Tauchen rechtzeitig auftauchen, bevor der Sauerstoff leer ist.
 - Am Handy hilft die Zielhilfe. Du kannst sie in der Pause ausschalten.
 - Bei „Nachtkurier“ fahr vorsichtig: Unfälle kosten Paketzustand und damit Geld.
 - Bei „Schattenfahrt“ reicht es, dranzubleiben. Du musst den Van nicht rammen.

@@ -59,6 +59,8 @@ export class ThirdPersonCamera {
   private sprintKick = 0;
   private wasSprinting = false;
   private initialized = false;
+  /** Seitlicher Deckungs-Lean (-1..1): Kamera schaut ueber die Schulter an der Deckung vorbei. */
+  private coverLean = 0;
 
   constructor(camera: THREE.PerspectiveCamera, tuning: Partial<ThirdPersonCameraTuning> = {}) {
     this.camera = camera;
@@ -81,6 +83,11 @@ export class ThirdPersonCamera {
 
   get lookSensitivityScale(): number {
     return this._lookSensitivityScale;
+  }
+
+  /** Deckungs-Lean setzen (-1..1), z. B. 0 ausserhalb der Deckung. */
+  setCoverLean(lean: number): void {
+    this.coverLean = Number.isFinite(lean) ? Math.max(-1, Math.min(1, lean)) : 0;
   }
 
   /** Maus-/Touch-Delta anwenden (Pixel). */
@@ -189,8 +196,10 @@ export class ThirdPersonCamera {
       : this.tuning.distance + (this.tuning.aimDistance - this.tuning.distance) * this.aimBlend;
 
     // Schulter-Offset (leicht nach rechts), beim Zielen weich etwas stärker.
+    // In Deckung schwenkt die Kamera mit dem Anlehnen seitlich ueber die Deckung.
     this.getRight(this.right);
-    const shoulder = this.tuning.shoulderOffset * (1 + 0.35 * this.aimBlend);
+    const shoulder =
+      this.tuning.shoulderOffset * (1 + 0.35 * this.aimBlend) + this.coverLean * 0.34;
     const sx = this.pivot.x + this.right.x * shoulder;
     const sy = this.pivot.y;
     const sz = this.pivot.z + this.right.z * shoulder;

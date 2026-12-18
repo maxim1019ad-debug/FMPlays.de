@@ -20,6 +20,16 @@ export interface RigAnimState {
   reloadProgress?: number;
   /** Schuss wird gerade abgegeben (Arme heben die Waffe auch im Laufen). */
   firing?: boolean;
+  /** In Deckung (anlehnen, seitlich schlittern). */
+  inCover?: boolean;
+  /** -1..1 seitliches Anlehnen in Deckung. */
+  coverLean?: number;
+  /** Blind ueber die Deckung feuern (Waffe bleibt tiefer). */
+  blindFire?: boolean;
+  /** Schwimmt/Taucht (liegende Haltung). */
+  swimming?: boolean;
+  /** Unter Wasser (Kopf unter der Oberflaeche). */
+  underwater?: boolean;
 }
 
 /**
@@ -56,6 +66,10 @@ export class PlayerRig {
   private aimBlend = 0;
   private sprintBlend = 0;
   private reloadBlend = 0;
+  private coverBlend = 0;
+  private coverLeanBlend = 0;
+  private blindBlend = 0;
+  private swimBlend = 0;
   private lastHeldWeapon: WeaponId = 'fists';
 
   constructor() {
@@ -286,6 +300,12 @@ export class PlayerRig {
     this.sprintBlend += ((state.sprinting ? 1 : 0) - this.sprintBlend) * Math.min(1, step * 10);
     this.reloadBlend += ((state.reloading ? 1 : 0) - this.reloadBlend) * Math.min(1, step * 11);
     this.deadBlend += ((state.dead ? 1 : 0) - this.deadBlend) * Math.min(1, step * 5);
+    const cover = state.inCover ? 1 : 0;
+    this.coverBlend += (cover - this.coverBlend) * Math.min(1, step * 12);
+    const leanTarget = state.inCover ? Math.max(-1, Math.min(1, state.coverLean ?? 0)) : 0;
+    this.coverLeanBlend += (leanTarget - this.coverLeanBlend) * Math.min(1, step * 12);
+    this.blindBlend += ((state.blindFire ? 1 : 0) - this.blindBlend) * Math.min(1, step * 14);
+    this.swimBlend += ((state.swimming ? 1 : 0) - this.swimBlend) * Math.min(1, step * 8);
 
     const moveAmount = state.grounded ? Math.min(1, state.speed / 4.2) : 0;
     const swing = Math.sin(this.phase) * moveAmount;
@@ -296,15 +316,30 @@ export class PlayerRig {
     const breath = Math.sin(this.breathe) * 0.012;
 
     // Körperhaltung: Ducken senkt die Hüfte, Sturz kippt den Körper nach vorn.
-    this.body.position.y = -0.42 * crouch - 0.02 * Math.abs(swing) * (1 - crouch);
-    this.body.rotation.x = 0.045 * sprint - 0.16 * crouch + 0.06 * aim + 1.42 * this.deadBlend;
-    this.body.rotation.z = Math.sin(this.phase * 0.5) * 0.025 * moveAmount + Math.sin(this.breathe * 0.9) * 0.01;
+    // Deckung: seitliches Anlehnen (Rig sichtbar schraeg) und Schwimmen: flache Haltung.
+    const lean = this.coverLeanBlend * this.coverBlend;
+    this.body.position.y = -0.42 * crouch - 0.02 * Math.abs(swing) * (1 - crouch) - 0.1 * this.swimBlend;
+    this.body.rotation.x =
+      0.045 * sprint -
+      0.16 * crouch +
+      0.06 * aim +
+      1.42 * this.deadBlend +
+      0.22 * this.blindBlend * this.coverBlend +
+      0.95 * this.swimBlend;
+    this.body.rotation.z =
+      Math.sin(this.phase * 0.5) * 0.025 * moveAmount +
+      Math.sin(this.breathe * 0.9) * 0.01 +
+      lean * 0.34;
+    this.body.position.x = -lean * 0.2;
     this.body.position.z = 0.18 * this.deadBlend;
 
     // Hüfte/Rumpf
     this.hips.rotation.y = swing * 0.12 * (1 - aim * 0.7);
     this.torso.rotation.x = breath + 0.12 * aim * (state.crouching ? 0.5 : 1);
-    this.torso.rotation.y = -swing * 0.16 * (1 - aim * 0.8) + (1 - aim) * (state.grounded ? 0 : 0.1);
+    this.torso.rotation.y =
+      -swing * 0.16 * (1 - aim * 0.8) +
+      (1 - aim) * (state.grounded ? 0 : 0.1) -
+      lean * 0.3;
     this.torso.rotation.z = -this.hitFlinch * 0.22 * Math.sin(this.breathe * 12) - this.hitFlinch * 0.12;
 
     // Kopf folgt der Blickhöhe
@@ -374,6 +409,11 @@ export class PlayerRig {
       armRX = THREE.MathUtils.lerp(armRX, -1.5, this.fireKick * 0.9);
       foreRX = THREE.MathUtils.lerp(foreRX, -0.1, this.fireKick);
     }
+    // Blind aus der Deckung: Waffe bleibt tiefer und wird seitlich ueber die Deckung gehalten.
+    const blind = this.blindBlend * this.coverBlend;
+    armRX = THREE.MathUtils.lerp(armRX, -0.92 - state.lookPitch * 0.25, blind * 0.75);
+    foreRX = THREE.MathUtils.lerp(foreRX, -0.22, blind * 0.75);
+    this.armR.rotation.z = -0.08 - (hasGun ? aim * 0.28 : 0) - blind * 0.22;
     // Rückstoß kickt den rechten Arm nach oben.
     armRX += this.fireKick * 0.32 * (hasGun ? 1 : 0.4);
     foreRX += this.fireKick * 0.12;
@@ -384,8 +424,8 @@ export class PlayerRig {
 
     this.armL.rotation.x = armLX;
     this.armR.rotation.x = armRX;
-    this.armL.rotation.z = 0.08 + aim * 0.22;
-    this.armR.rotation.z = -0.08 - (hasGun ? aim * 0.28 : 0);
+    this.armL.rotation.z = 0.08 + aim * 0.22 + blind * 0.2;
+    if (blind <= 0.01) this.armR.rotation.z = -0.08 - (hasGun ? aim * 0.28 : 0);
     this.armL.rotation.y = aim * 0.32;
     this.armR.rotation.y = -aim * 0.18;
     this.forearmL.rotation.x = foreLX;

@@ -94,6 +94,15 @@ export class Hud {
   private readonly hitmarkerEl: HTMLDivElement;
   private readonly vignetteEl: HTMLDivElement;
   private readonly damageArrowEl: HTMLDivElement;
+  private readonly oxygenEl: HTMLDivElement;
+  private readonly oxygenFill: HTMLSpanElement;
+  private readonly oxygenValue: HTMLSpanElement;
+  private readonly coverEl: HTMLDivElement;
+  private readonly coverTextEl: HTMLSpanElement;
+  private readonly coverArrowL: HTMLSpanElement;
+  private readonly coverArrowR: HTMLSpanElement;
+  private readonly waterOverlayEl: HTMLDivElement;
+  private readonly waterLineEl: HTMLDivElement;
 
   // Zwischenspeicher (nur bei Änderung ins DOM schreiben)
   private lastCash = Number.NaN;
@@ -113,6 +122,12 @@ export class Hud {
   private lastArrowAngle = Number.NaN;
   private lastAiming = false;
   private lastHitActive = false;
+  private lastOxygenPct = -1;
+  private lastOxygenLow = false;
+  private oxygenVisible = false;
+  private lastCoverKey = '';
+  private lastUnderwater = false;
+  private lastWaterLinePct = -1;
 
   // Laufzeit
   private tutorialRemaining = 0;
@@ -191,6 +206,12 @@ export class Hud {
     tutorialClose.textContent = 'OK';
     tutorialClose.addEventListener('click', () => this.hideTutorial());
 
+    // --- Unterwasser-Filter und Wasserlinie (liegen unter den HUD-Elementen)
+    this.waterOverlayEl = make('div', 'wg-water-overlay', this.root);
+    this.root.insertBefore(this.waterOverlayEl, this.root.firstChild);
+    this.waterLineEl = make('div', 'wg-water-line', this.root);
+    this.root.insertBefore(this.waterLineEl, this.waterOverlayEl.nextSibling);
+
     // --- Oben rechts: Status
     const topRight = make('div', 'wg-hud__topright', this.root);
     this.cashEl = make('span', 'wg-cash', topRight);
@@ -217,6 +238,15 @@ export class Hud {
     this.ammoMagEl.textContent = '∞';
     this.ammoReserveEl = make('em', undefined, ammoWrap);
     this.ammoReserveEl.textContent = '';
+
+    // Sauerstoff (nur beim Schwimmen/Tauchen sichtbar)
+    this.oxygenEl = make('div', 'wg-oxygen', topRight);
+    this.oxygenEl.hidden = true;
+    make('span', 'wg-oxygen__label', this.oxygenEl).textContent = 'Sauerstoff';
+    const oxygenBar = make('div', 'wg-oxygen__bar', this.oxygenEl);
+    this.oxygenFill = make('span', undefined, oxygenBar);
+    this.oxygenValue = make('span', 'wg-oxygen__value', this.oxygenEl);
+    this.oxygenValue.textContent = '100';
 
     this.wantedEl = make('div', 'wg-wanted', topRight);
     const starsWrap = make('span', 'wg-wanted__stars', this.wantedEl);
@@ -254,6 +284,15 @@ export class Hud {
     this.damageArrowEl = make('div', 'wg-dmg-arrow', this.root);
     const arrowShape = make('span', undefined, this.damageArrowEl);
     arrowShape.textContent = '▲';
+
+    // --- Deckungsanzeige (unten mittig)
+    this.coverEl = make('div', 'wg-cover-indicator', this.root);
+    this.coverArrowL = make('span', 'wg-cover-indicator__arrow', this.coverEl);
+    this.coverArrowL.textContent = '◀';
+    this.coverTextEl = make('span', 'wg-cover-indicator__text', this.coverEl);
+    this.coverTextEl.textContent = 'IN DECKUNG';
+    this.coverArrowR = make('span', 'wg-cover-indicator__arrow', this.coverEl);
+    this.coverArrowR.textContent = '▶';
 
     this.toastsEl = make('div', 'wg-toasts', this.root);
     this.toastsEl.setAttribute('aria-live', 'polite');
@@ -323,6 +362,9 @@ export class Hud {
     }
     for (const toast of this.toasts) toast.el.remove();
     this.toasts.length = 0;
+    this.setCover(false, 0, false);
+    this.setOxygen(100, 100, false, false);
+    this.setWaterOverlay(false, -1);
   }
 
   /** Übernimmt Spieler-, Waffen- und Fahndungswerte aus einem Spielstand (Start/Weiter/Neustart). */
@@ -340,6 +382,57 @@ export class Hud {
     if (this.lastAiming === aiming) return;
     this.lastAiming = aiming;
     this.crosshairEl.classList.toggle('is-visible', aiming);
+  }
+
+  /** Deckungsanzeige: aktiv, Anlehnseite (-1 links, +1 rechts) und blindes Feuern. */
+  setCover(inCover: boolean, lean = 0, blindFire = false): void {
+    const side = lean > 0.25 ? 1 : lean < -0.25 ? -1 : 0;
+    const key = inCover ? `${side}|${blindFire ? 1 : 0}` : 'off';
+    if (key === this.lastCoverKey) return;
+    this.lastCoverKey = key;
+    this.coverEl.classList.toggle('is-active', inCover);
+    this.coverEl.classList.toggle('is-blind', inCover && blindFire);
+    this.coverTextEl.textContent = !inCover ? 'IN DECKUNG' : blindFire ? 'DECKUNG · BLIND' : 'IN DECKUNG';
+    this.coverArrowL.classList.toggle('is-hot', side < 0);
+    this.coverArrowR.classList.toggle('is-hot', side > 0);
+    this.coverArrowL.style.opacity = side < 0 ? '1' : side > 0 ? '0.25' : '0.55';
+    this.coverArrowR.style.opacity = side > 0 ? '1' : side < 0 ? '0.25' : '0.55';
+  }
+
+  /** Sauerstoffanzeige: sichtbar beim Schwimmen/Tauchen. */
+  setOxygen(oxygen: number, max: number, visible: boolean, underwater = false): void {
+    if (visible !== this.oxygenVisible) {
+      this.oxygenVisible = visible;
+      this.oxygenEl.hidden = !visible;
+    }
+    if (!visible) return;
+    const safeMax = Math.max(1, max);
+    const pct = Math.round(Math.max(0, Math.min(1, oxygen / safeMax)) * 100);
+    const low = underwater && pct <= 25;
+    if (pct !== this.lastOxygenPct) {
+      this.lastOxygenPct = pct;
+      this.oxygenFill.style.width = `${pct}%`;
+      this.oxygenValue.textContent = String(Math.round(Math.max(0, oxygen)));
+    }
+    if (low !== this.lastOxygenLow) {
+      this.lastOxygenLow = low;
+      this.oxygenEl.classList.toggle('is-low', low);
+    }
+  }
+
+  /** Unterwasser-Filter und Wasserlinie (Bildschirm-Y 0..1, -1 = aus). */
+  setWaterOverlay(underwater: boolean, lineY: number): void {
+    if (underwater !== this.lastUnderwater) {
+      this.lastUnderwater = underwater;
+      this.waterOverlayEl.classList.toggle('is-underwater', underwater);
+    }
+    const showLine = !underwater && lineY >= 0 && lineY <= 1;
+    const pct = showLine ? Math.round(lineY * 1000) / 10 : -1;
+    if (pct !== this.lastWaterLinePct) {
+      this.lastWaterLinePct = pct;
+      if (showLine) this.waterLineEl.style.top = `${pct}%`;
+      this.waterLineEl.classList.toggle('is-visible', showLine);
+    }
   }
 
   /** Wird vom Spiel (z. B. Fahrzeugmodul) im HUD-Takt aufgerufen. */

@@ -21,6 +21,7 @@ export type InputAction =
   | 'weapon3'
   | 'weapon4'
   | 'cameraView'
+  | 'cover'
   | 'pause';
 
 /** Standardbelegung: KeyboardEvent.code bzw. Mouse-Button-Namen. */
@@ -46,6 +47,7 @@ export const DEFAULT_BINDINGS: Readonly<Record<InputAction, readonly string[]>> 
   weapon3: ['Digit3'],
   weapon4: ['Digit4'],
   cameraView: ['KeyV'],
+  cover: ['KeyG'],
   pause: ['Escape', 'KeyP'],
 };
 

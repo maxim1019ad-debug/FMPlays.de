@@ -2,7 +2,23 @@ import * as THREE from 'three';
 import type { EventBus } from '../core/EventBus';
 import type { WebGtaEvents } from '../core/events';
 import { findGroundY, resolveHorizontal, type HorizontalMoveResult, type WorldBox } from './collision';
+import {
+  COVER_TUNING,
+  coverContactAt,
+  coverStandPoint,
+  coverStandPointAlong,
+  findCover,
+  findNextCover,
+  type CoverInfo,
+} from './cover';
 import { PLAYER_TUNING as T } from './playerConfig';
+import {
+  WATER_TUNING,
+  isHeadUnderwater,
+  isWaterAt,
+  stepOxygen,
+  swimTargetFeetY,
+} from './water';
 
 export interface PlayerInputState {
   /** -1..1 (links/rechts relativ zur Kamera). */
@@ -13,6 +29,8 @@ export interface PlayerInputState {
   jumpPressed: boolean;
   crouchHeld: boolean;
   aimHeld: boolean;
+  /** Deckungstaste (PC: G, Touch: DECKUNG). */
+  coverPressed?: boolean;
 }
 
 export interface PlayerSpawn {
@@ -38,8 +56,9 @@ function lerpAngle(current: number, target: number, amount: number): number {
 
 /**
  * Spieler-Controller zu Fuss: WASD-Laufen relativ zur Kamera, Sprinten mit Ausdauer,
- * Springen, Ducken, Schwerkraft, Kollision gegen Welt-Boxen, Gesundheit/Panzerung/Geld
- * und Respawn nach dem Tod. Rein simulativ – rendert nicht.
+ * Springen, Ducken, Schwerkraft, Kollision gegen Welt-Boxen, Gesundheit/Panzerung/Geld,
+ * Respawn nach dem Tod, Deckungssystem (anlehnen, schlittern, Deckungswechsel) sowie
+ * Schwimmen und Tauchen mit Sauerstoff. Rein simulativ – rendert nicht.
  */
 export class PlayerController {
   readonly position = new THREE.Vector3();
@@ -52,6 +71,23 @@ export class PlayerController {
   aiming = false;
   dead = false;
   deadTimer = 0;
+
+  /** Deckung aktiv? */
+  inCover = false;
+  cover: CoverInfo | null = null;
+  /** -1..1: seitliches Anlehnen (Rig/Kamera), Zielwert geglaettet. */
+  coverLean = 0;
+  /** Deckungswechsel per Sprint/Dash laeuft. */
+  coverDashing = false;
+
+  /** Im Wasser (schwimmen oder tauchen). */
+  inWater = false;
+  /** Kopf unter der Wasseroberflaeche. */
+  underwater = false;
+  /** Tauchen gehalten (unter Wasser ziehen). */
+  diving = false;
+  /** Sauerstoff 0..100. */
+  oxygen = WATER_TUNING.oxygenMax;
 
   health = T.startHealth;
   armor = T.startArmor;
@@ -67,8 +103,16 @@ export class PlayerController {
   private jumpBuffer = 0;
   private coyote = 0;
   private readonly groundHeightFn: ((x: number, z: number, feetY: number) => number) | null;
+  private readonly isWaterFn: (x: number, z: number) => boolean;
+  private readonly coverBoxesFn: (() => readonly WorldBox[]) | null;
   private height = T.standHeight;
   private lastStatsKey = '';
+  private coverDashTarget: CoverInfo | null = null;
+  private coverDashTargetX = 0;
+  private coverDashTargetZ = 0;
+  private coverDashTimer = 0;
+  private drownAccumulator = 0;
+  private readonly coverBoxesCache: WorldBox[] = [];
 
   constructor(options: {
     bus: EventBus<WebGtaEvents> | null;
@@ -76,11 +120,17 @@ export class PlayerController {
     spawn: PlayerSpawn;
     /** Optionale Bodenhöhe der Welt (Straßen, Gehwege, Strand, Stege, Rampen). */
     groundHeight?: (x: number, z: number, feetY: number) => number;
+    /** Optionale Wasserflaeche (Standard: Bucht/Hafen suedlich der Wasserlinie). */
+    isWater?: (x: number, z: number) => boolean;
+    /** Optionale zusaetzliche Deckungsflaechen (z. B. Autos), zusaetzlich zu den Kollisionsboxen. */
+    coverBoxes?: () => readonly WorldBox[];
   }) {
     this.bus = options.bus;
     this.colliders = options.colliders;
     this.spawn = options.spawn;
     this.groundHeightFn = options.groundHeight ?? null;
+    this.isWaterFn = options.isWater ?? isWaterAt;
+    this.coverBoxesFn = options.coverBoxes ?? null;
     this.position.set(options.spawn.x, options.spawn.y, options.spawn.z);
     this.facingYaw = options.spawn.yaw;
     this.emitStatsIfChanged(true);
@@ -94,6 +144,14 @@ export class PlayerController {
     return T.radius;
   }
 
+  get waterSurfaceY(): number {
+    return WATER_TUNING.surfaceY;
+  }
+
+  get coverTopY(): number {
+    return this.cover ? this.cover.maxY : 0;
+  }
+
   getEyePosition(out: THREE.Vector3): THREE.Vector3 {
     return out.set(this.position.x, this.position.y + this.eyeHeight, this.position.z);
   }
@@ -104,6 +162,58 @@ export class PlayerController {
     this.velocity.set(0, 0, 0);
     this.facingYaw = yaw;
     this.grounded = true;
+    this.exitCover();
+    this.resetWaterState();
+  }
+
+  /** Deckung verlassen. */
+  exitCover(): void {
+    this.inCover = false;
+    this.cover = null;
+    this.coverDashing = false;
+    this.coverDashTarget = null;
+    this.coverDashTimer = 0;
+  }
+
+  private resetWaterState(): void {
+    this.inWater = false;
+    this.underwater = false;
+    this.diving = false;
+    this.oxygen = WATER_TUNING.oxygenMax;
+    this.drownAccumulator = 0;
+  }
+
+  private getCoverBoxes(): readonly WorldBox[] {
+    if (!this.coverBoxesFn) return this.colliders;
+    const extra = this.coverBoxesFn();
+    if (extra.length === 0) return this.colliders;
+    this.coverBoxesCache.length = 0;
+    for (let i = 0; i < this.colliders.length; i += 1) this.coverBoxesCache.push(this.colliders[i]!);
+    for (let i = 0; i < extra.length; i += 1) this.coverBoxesCache.push(extra[i]!);
+    return this.coverBoxesCache;
+  }
+
+  /** Versucht, aus der aktuellen Blick-/Laufrichtung in Deckung zu gehen. */
+  tryEnterCover(): boolean {
+    if (this.dead || this.inWater || !this.grounded || this.inCover) return false;
+    const boxes = this.getCoverBoxes();
+    const fx = Math.sin(this.facingYaw);
+    const fz = Math.cos(this.facingYaw);
+    const info = findCover(boxes, this.position.x, this.position.z, this.position.y, fx, fz, T.radius);
+    if (!info) return false;
+    this.inCover = true;
+    this.cover = info;
+    this.coverDashing = false;
+    this.coverDashTarget = null;
+    this.coverDashTimer = 0;
+    this.coverLean = 0;
+    const stand = coverStandPoint(info, this.position.x, this.position.z, T.radius);
+    this.position.x = stand.x;
+    this.position.z = stand.z;
+    this.velocity.x = 0;
+    this.velocity.z = 0;
+    this.facingYaw = Math.atan2(-info.normalX, -info.normalZ);
+    return true;
   }
 
   update(dt: number, input: PlayerInputState, cameraYaw: number): void {
@@ -113,15 +223,25 @@ export class PlayerController {
       this.deadTimer -= step;
       this.velocity.x = 0;
       this.velocity.z = 0;
+      this.exitCover();
       if (this.deadTimer <= 0) this.respawn('hospital');
       this.emitStatsIfChanged(false);
       return;
     }
 
-    const wantsCrouch = input.crouchHeld && this.grounded;
-    this.crouching = wantsCrouch;
-    this.height = this.crouching ? T.crouchHeight : T.standHeight;
-    this.aiming = input.aimHeld;
+    const coverPressed = input.coverPressed === true;
+
+    // Wasserstatus zuerst pruefen (Bucht/Hafen oder eigene Wasserflaeche).
+    let inWater = this.isWaterFn(this.position.x, this.position.z) && (this.inWater || this.position.y <= WATER_TUNING.surfaceY + 0.35);
+    if (!inWater) {
+      if (this.inWater) {
+        this.inWater = false;
+        this.underwater = false;
+        this.diving = false;
+      }
+    } else if (this.inCover) {
+      this.exitCover();
+    }
 
     // Bewegungsrichtung relativ zur Kamerablickrichtung.
     const fx = Math.sin(cameraYaw);
@@ -139,32 +259,191 @@ export class PlayerController {
     const hasInput = inputLen > 0.05;
     this.moving = hasInput;
 
-    // Sprinten nur mit Ausdauer, auf dem Boden, nicht geduckt und nicht beim Zielen.
-    const canSprint =
+    // ------------------------------------------------------------ Deckung
+    if (!inWater) {
+      if (coverPressed) {
+        if (this.inCover) this.exitCover();
+        else if (this.grounded && !this.coverDashing) this.tryEnterCover();
+      }
+      if (this.inCover && this.cover && !this.coverDashing) {
+        const c = coverContactAt(this.cover, this.position.x, this.position.z);
+        const maxDist = T.radius + COVER_TUNING.maxDistance * 1.8;
+        if (!c.onFace || c.distance > maxDist || c.distance < -0.3) {
+          this.exitCover();
+        } else {
+          this.cover.distance = Math.max(0, c.distance);
+          if (input.jumpPressed) {
+            this.exitCover();
+            this.jumpBuffer = 0.12;
+          } else if (hasInput && moveX * this.cover.normalX + moveZ * this.cover.normalZ > 0.6) {
+            // Deutlich von der Deckung weglaufen.
+            this.exitCover();
+          }
+        }
+      }
+    } else if (this.inCover) {
+      this.exitCover();
+    }
+
+    // Deckungswechsel per Sprint/Dash zur naechsten Deckung.
+    if (
+      !inWater &&
+      this.inCover &&
+      this.cover &&
+      !this.coverDashing &&
       input.sprint &&
       hasInput &&
-      !this.crouching &&
-      !this.aiming &&
-      this.grounded &&
-      this.stamina > T.minStaminaToSprint;
-    this.sprinting = canSprint;
+      this.stamina >= COVER_TUNING.dashStaminaCost
+    ) {
+      const next = findNextCover(
+        this.getCoverBoxes(),
+        this.position.x,
+        this.position.z,
+        this.position.y,
+        moveX,
+        moveZ,
+        this.cover,
+        T.radius,
+        COVER_TUNING.dashRange,
+      );
+      if (next) {
+        const stand = coverStandPointAlong(next, this.position.x, this.position.z, moveX, moveZ, T.radius);
+        this.coverDashing = true;
+        this.coverDashTarget = next;
+        this.coverDashTargetX = stand.x;
+        this.coverDashTargetZ = stand.z;
+        const dist = Math.hypot(stand.x - this.position.x, stand.z - this.position.z);
+        this.coverDashTimer = Math.max(0.12, dist / COVER_TUNING.dashSpeed);
+        this.stamina = Math.max(0, this.stamina - COVER_TUNING.dashStaminaCost);
+        this.staminaRegenDelay = T.staminaRegenDelay;
+      }
+    }
 
-    let speed = T.walkSpeed;
-    if (this.crouching) speed = T.crouchSpeed;
-    else if (this.aiming) speed = T.aimSpeed;
-    else if (this.sprinting) speed = T.sprintSpeed;
-    // Rückwärts etwas langsamer (fühlt sich besser an).
-    if (input.moveZ < -0.1) speed *= 0.8;
+    if (this.coverDashing && this.coverDashTarget) {
+      const dx = this.coverDashTargetX - this.position.x;
+      const dz = this.coverDashTargetZ - this.position.z;
+      const dist = Math.hypot(dx, dz);
+      this.coverDashTimer -= step;
+      if (dist < 0.2 || this.coverDashTimer <= 0) {
+        this.position.x = this.coverDashTargetX;
+        this.position.z = this.coverDashTargetZ;
+        this.cover = this.coverDashTarget;
+        this.coverDashTarget = null;
+        this.coverDashing = false;
+        this.facingYaw = Math.atan2(-this.cover.normalX, -this.cover.normalZ);
+        this.velocity.x = 0;
+        this.velocity.z = 0;
+      } else {
+        const travel = Math.min(dist, COVER_TUNING.dashSpeed * step);
+        this.position.x += (dx / dist) * travel;
+        this.position.z += (dz / dist) * travel;
+        this.velocity.x = (dx / dist) * COVER_TUNING.dashSpeed;
+        this.velocity.z = (dz / dist) * COVER_TUNING.dashSpeed;
+        this.facingYaw = Math.atan2(dx, dz);
+      }
+      this.grounded = true;
+      this.crouching = this.cover?.low === true;
+      this.height = this.crouching ? T.crouchHeight : T.standHeight;
+      this.aiming = input.aimHeld;
+      this.sprinting = true;
+      this.updateCoverLean(step, cameraYaw);
+      this.emitStatsIfChanged(false);
+      return;
+    }
 
-    const targetVx = hasInput ? moveX * speed : 0;
-    const targetVz = hasInput ? moveZ * speed : 0;
-    const response = this.grounded ? (hasInput ? 16 : 18) : 2.4;
+    this.aiming = input.aimHeld && !inWater;
+    let crouching = input.crouchHeld && this.grounded && !inWater;
+    if (this.inCover && this.cover && !inWater) {
+      crouching = this.cover.low || (input.crouchHeld && this.grounded);
+    }
+    if (inWater) crouching = false;
+    this.crouching = crouching;
+    this.height = this.crouching ? T.crouchHeight : T.standHeight;
+
+    // ------------------------------------------------------------ Schwimmen: an Land klettern
+    if (inWater && (hasInput || input.jumpPressed)) {
+      const dirX = hasInput ? moveX : Math.sin(this.facingYaw);
+      const dirZ = hasInput ? moveZ : Math.cos(this.facingYaw);
+      const probeDist = input.jumpPressed ? 1.35 : 1.0;
+      const probeX = this.position.x + dirX * probeDist;
+      const probeZ = this.position.z + dirZ * probeDist;
+      if (!this.isWaterFn(probeX, probeZ) && this.groundHeightFn) {
+        const gy = this.groundHeightFn(probeX, probeZ, this.position.y);
+        if (gy <= WATER_TUNING.surfaceY + WATER_TUNING.climbReach && gy >= WATER_TUNING.surfaceY - 0.6) {
+          // An Land klettern (Ufer, Strand, Kai, Steg).
+          this.position.set(probeX, gy, probeZ);
+          this.velocity.set(0, 0, 0);
+          inWater = false;
+          this.inWater = false;
+          this.underwater = false;
+          this.diving = false;
+          this.grounded = true;
+          this.oxygen = Math.min(WATER_TUNING.oxygenMax, this.oxygen + 5);
+        }
+      }
+    }
+
+    // ------------------------------------------------------------ Geschwindigkeit
+    const inCover = this.inCover && this.cover !== null && !inWater;
+    let sprinting = false;
+    let targetVx = 0;
+    let targetVz = 0;
+    let response = this.grounded ? (hasInput ? 16 : 18) : 2.4;
+
+    if (inWater) {
+      const canSwimSprint =
+        input.sprint && hasInput && this.stamina > WATER_TUNING.minStaminaToSprint;
+      sprinting = canSwimSprint;
+      let speed = canSwimSprint ? WATER_TUNING.swimSprintSpeed : WATER_TUNING.swimSpeed;
+      if (this.stamina <= 0) speed *= 0.65;
+      if (input.moveZ < -0.1) speed *= 0.8;
+      targetVx = hasInput ? moveX * speed : 0;
+      targetVz = hasInput ? moveZ * speed : 0;
+      response = 5.5;
+    } else if (inCover && this.cover) {
+      // Seitlich an der Deckung entlang schlittern (nur Tangente).
+      const slide = moveX * this.cover.tangentX + moveZ * this.cover.tangentZ;
+      const slideSpeed = COVER_TUNING.slideSpeed;
+      targetVx = this.cover.tangentX * slide * slideSpeed;
+      targetVz = this.cover.tangentZ * slide * slideSpeed;
+      response = 15;
+    } else {
+      // Sprinten nur mit Ausdauer, auf dem Boden, nicht geduckt und nicht beim Zielen.
+      const canSprint =
+        input.sprint &&
+        hasInput &&
+        !this.crouching &&
+        !this.aiming &&
+        this.grounded &&
+        this.stamina > T.minStaminaToSprint;
+      sprinting = canSprint;
+      let speed = T.walkSpeed;
+      if (this.crouching) speed = T.crouchSpeed;
+      else if (this.aiming) speed = T.aimSpeed;
+      else if (sprinting) speed = T.sprintSpeed;
+      // Rückwärts etwas langsamer (fühlt sich besser an).
+      if (input.moveZ < -0.1) speed *= 0.8;
+      targetVx = hasInput ? moveX * speed : 0;
+      targetVz = hasInput ? moveZ * speed : 0;
+    }
+    this.sprinting = sprinting;
+
     const blend = 1 - Math.exp(-response * step);
     this.velocity.x += (targetVx - this.velocity.x) * blend;
     this.velocity.z += (targetVz - this.velocity.z) * blend;
 
     // Ausdauer
-    if (this.sprinting) {
+    if (inWater) {
+      if (hasInput) {
+        const drain = sprinting ? WATER_TUNING.swimSprintDrain : WATER_TUNING.swimStaminaDrain;
+        this.stamina = Math.max(0, this.stamina - drain * step);
+        this.staminaRegenDelay = T.staminaRegenDelay;
+      } else if (this.staminaRegenDelay > 0) {
+        this.staminaRegenDelay -= step;
+      } else {
+        this.stamina = Math.min(T.maxStamina, this.stamina + T.staminaRegen * 0.5 * step);
+      }
+    } else if (this.sprinting) {
       this.stamina = Math.max(0, this.stamina - T.sprintDrain * step);
       this.staminaRegenDelay = T.staminaRegenDelay;
     } else if (this.staminaRegenDelay > 0) {
@@ -174,13 +453,18 @@ export class PlayerController {
     }
 
     // Springen mit kurzem Puffer (Taste kurz vor der Landung) und Coyote-Zeit.
-    if (input.jumpPressed) this.jumpBuffer = 0.12;
-    else this.jumpBuffer = Math.max(0, this.jumpBuffer - step);
-    if (this.grounded) this.coyote = 0.1;
-    else this.coyote = Math.max(0, this.coyote - step);
-    if (this.jumpBuffer > 0 && this.coyote > 0 && !this.crouching) {
-      this.velocity.y = T.jumpSpeed;
-      this.grounded = false;
+    if (!inWater) {
+      if (input.jumpPressed) this.jumpBuffer = 0.12;
+      else this.jumpBuffer = Math.max(0, this.jumpBuffer - step);
+      if (this.grounded) this.coyote = 0.1;
+      else this.coyote = Math.max(0, this.coyote - step);
+      if (this.jumpBuffer > 0 && this.coyote > 0 && !this.crouching && !inCover) {
+        this.velocity.y = T.jumpSpeed;
+        this.grounded = false;
+        this.jumpBuffer = 0;
+        this.coyote = 0;
+      }
+    } else {
       this.jumpBuffer = 0;
       this.coyote = 0;
     }
@@ -202,45 +486,120 @@ export class PlayerController {
     this.position.x = this.moveOut.x;
     this.position.z = this.moveOut.z;
 
-    // Vertikal: Schwerkraft, Bodenkontakt.
-    const prevFeetY = this.position.y;
-    this.velocity.y -= T.gravity * step;
-    this.position.y += this.velocity.y * step;
-    // Für die Bodenerkennung die höhere der beiden Fußhöhen nutzen, sonst tunnelt der
-    // Spieler bei großen Zeitschritten durch erhöhte Böden (Stege, Rampen, Gehwege).
-    let groundY = findGroundY(
-      this.position.x,
-      this.position.z,
-      Math.max(prevFeetY, this.position.y),
-      T.radius,
-      T.stepHeight,
-      this.colliders,
-    );
-    if (this.groundHeightFn) {
-      const worldY = this.groundHeightFn(this.position.x, this.position.z, this.position.y);
-      if (worldY > groundY) groundY = worldY;
-    }
-    if (this.position.y <= groundY && this.velocity.y <= 0) {
-      this.position.y = groundY;
-      this.velocity.y = 0;
-      this.grounded = true;
-    } else if (this.position.y > groundY + 0.02) {
-      this.grounded = false;
-    }
-    // Auf Stufen hochziehen (z. B. Gehwegkante), solange man am Boden ist.
-    if (this.grounded && groundY > this.position.y) {
-      this.position.y = groundY;
+    // In Deckung: an die Deckungsflaeche halten, ueber die Kante rutscht man heraus.
+    if (this.inCover && this.cover && !inWater) {
+      const c = coverContactAt(this.cover, this.position.x, this.position.z);
+      if (!c.onFace) {
+        this.exitCover();
+      } else {
+        const d = T.radius + COVER_TUNING.gap;
+        this.position.x = c.contactX + c.normalX * d;
+        this.position.z = c.contactZ + c.normalZ * d;
+        const vn = this.velocity.x * c.normalX + this.velocity.z * c.normalZ;
+        if (vn < 0) {
+          this.velocity.x -= vn * c.normalX;
+          this.velocity.z -= vn * c.normalZ;
+        }
+      }
     }
 
-    // Blickrichtung: beim Zielen/Schiessen zur Kamera, sonst in Laufrichtung.
-    if (this.aiming && hasInput === false) {
+    if (inWater) {
+      // Schwimmen/Tauchen: nicht untergehen, Hoehe weich zur Oberflaeche bzw. Tauchtiefe.
+      const wantDive = input.crouchHeld && !input.jumpPressed;
+      this.diving = wantDive;
+      const targetY = swimTargetFeetY(wantDive, WATER_TUNING.surfaceY);
+      this.position.y += (targetY - this.position.y) * (1 - Math.exp(-WATER_TUNING.verticalResponse * step));
+      this.velocity.y = 0;
+      this.grounded = false;
+      this.inWater = true;
+      this.underwater = isHeadUnderwater(this.position.y, this.eyeHeight, WATER_TUNING.surfaceY);
+      const ox = stepOxygen(this.oxygen, this.underwater, step, WATER_TUNING.surfaceY);
+      this.oxygen = ox.oxygen;
+      if (ox.damage > 0) {
+        this.drownAccumulator += ox.damage;
+        const tick = WATER_TUNING.drownDamagePerSec * WATER_TUNING.drownTickInterval;
+        while (this.drownAccumulator >= tick) {
+          this.drownAccumulator -= tick;
+          this.applyDamage(tick, 'drown');
+          if (this.dead) break;
+        }
+      } else {
+        this.drownAccumulator = 0;
+      }
+    } else {
+      // Vertikal: Schwerkraft, Bodenkontakt.
+      const prevFeetY = this.position.y;
+      this.velocity.y -= T.gravity * step;
+      this.position.y += this.velocity.y * step;
+      // Für die Bodenerkennung die höhere der beiden Fußhöhen nutzen, sonst tunnelt der
+      // Spieler bei großen Zeitschritten durch erhöhte Böden (Stege, Rampen, Gehwege).
+      let groundY = findGroundY(
+        this.position.x,
+        this.position.z,
+        Math.max(prevFeetY, this.position.y),
+        T.radius,
+        T.stepHeight,
+        this.colliders,
+      );
+      if (this.groundHeightFn) {
+        const worldY = this.groundHeightFn(this.position.x, this.position.z, this.position.y);
+        if (worldY > groundY) groundY = worldY;
+      }
+      if (this.position.y <= groundY && this.velocity.y <= 0) {
+        this.position.y = groundY;
+        this.velocity.y = 0;
+        this.grounded = true;
+      } else if (this.position.y > groundY + 0.02) {
+        this.grounded = false;
+      }
+      // Auf Stufen hochziehen (z. B. Gehwegkante), solange man am Boden ist.
+      if (this.grounded && groundY > this.position.y) {
+        this.position.y = groundY;
+      }
+      this.inWater = false;
+      this.underwater = false;
+      this.diving = false;
+      if (this.oxygen < WATER_TUNING.oxygenMax) {
+        this.oxygen = Math.min(WATER_TUNING.oxygenMax, this.oxygen + WATER_TUNING.oxygenRefill * step);
+      }
+    }
+
+    // Blickrichtung: in Deckung zur Deckung, beim Zielen zur Kamera, sonst in Laufrichtung.
+    if (inCover && this.inCover && this.cover) {
+      this.facingYaw = lerpAngle(
+        this.facingYaw,
+        Math.atan2(-this.cover.normalX, -this.cover.normalZ),
+        1 - Math.exp(-16 * step),
+      );
+    } else if (this.aiming && hasInput === false) {
       this.facingYaw = lerpAngle(this.facingYaw, cameraYaw, 1 - Math.exp(-18 * step));
     } else if (hasInput) {
       const targetYaw = Math.atan2(moveX, moveZ);
       this.facingYaw = lerpAngle(this.facingYaw, targetYaw, 1 - Math.exp(-14 * step));
     }
 
+    this.updateCoverLean(step, cameraYaw);
     this.emitStatsIfChanged(false);
+  }
+
+  private updateCoverLean(step: number, cameraYaw: number): void {
+    if (!this.inCover || !this.cover) {
+      this.coverLean *= Math.exp(-12 * step);
+      if (Math.abs(this.coverLean) < 0.001) this.coverLean = 0;
+      return;
+    }
+    const camFx = Math.sin(cameraYaw);
+    const camFz = Math.cos(cameraYaw);
+    const camRx = -Math.cos(cameraYaw);
+    const camRz = Math.sin(cameraYaw);
+    const along = this.cover.tangentX * camFx + this.cover.tangentZ * camFz;
+    const side =
+      Math.abs(along) > 0.25
+        ? Math.sign(along)
+        : Math.sign(this.cover.tangentX * camRx + this.cover.tangentZ * camRz) || 1;
+    const target = (this.cover.tangentX * side) * camRx + (this.cover.tangentZ * side) * camRz;
+    const clamped = Math.max(-1, Math.min(1, target));
+    this.coverLean += (clamped - this.coverLean) * (1 - Math.exp(-10 * step));
   }
 
   /** Zwingt den Spieler, in Kamerarichtung zu schauen (beim Zielen/Schiessen). */
@@ -277,6 +636,7 @@ export class PlayerController {
       this.sprinting = false;
       this.aiming = false;
       this.moving = false;
+      this.exitCover();
       this.velocity.set(0, 0, 0);
     }
     this.emitStatsIfChanged(true);
@@ -325,6 +685,8 @@ export class PlayerController {
     this.moving = false;
     this.jumpBuffer = 0;
     this.coyote = 0;
+    this.exitCover();
+    this.resetWaterState();
     this.bus?.emit('onPlayerRespawn', {
       position: { x: this.spawn.x, y: this.spawn.y, z: this.spawn.z },
       reason,

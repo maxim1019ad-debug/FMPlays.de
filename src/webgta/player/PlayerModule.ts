@@ -10,6 +10,8 @@ import { computeAimAssist, type AimAssistResult } from './aimAssist';
 import { AmmoPickups } from './AmmoPickups';
 import { CombatSystem, type CombatInput } from './CombatSystem';
 import type { WorldBox } from './collision';
+import { coverContactAt, type CoverFireMode } from './cover';
+import { WATER_TUNING } from './water';
 import { PlayerController, type PlayerInputState } from './PlayerController';
 import { PlayerHud } from './PlayerHud';
 import { PlayerRig } from './PlayerRig';
@@ -29,6 +31,8 @@ export interface PlayerModuleOptions {
   dynamicColliders?: () => readonly WorldBox[];
   /** Optionale Bodenhöhe der Welt (Straßen, Gehwege, Strand, Stege, Rampen). */
   groundHeight?: (x: number, z: number, feetY: number) => number;
+  /** Optionale zusaetzliche Deckungsflaechen (z. B. Autos) zusaetzlich zu den Welt-Boxen. */
+  coverBoxes?: () => readonly WorldBox[];
   parentElement?: HTMLElement;
   spawn?: { x: number; y: number; z: number; yaw: number };
   onInteract?: () => void;
@@ -36,6 +40,19 @@ export interface PlayerModuleOptions {
 }
 
 const DEFAULT_SPAWN = { x: PLAYER_START.x, y: 0.16, z: PLAYER_START.z, yaw: PLAYER_START.yaw };
+
+/** Status fuer HUD/Audio (Deckung, Sauerstoff, Unterwasser, Wasserlinie). */
+export interface PlayerStatus {
+  inCover: boolean;
+  coverLean: number;
+  blindFire: boolean;
+  swimming: boolean;
+  underwater: boolean;
+  oxygen: number;
+  maxOxygen: number;
+  /** Bildschirm-Y (0..1) der Wasserlinie oder -1, wenn nicht sichtbar. */
+  waterLineY: number;
+}
 
 const PICKUP_POSITIONS = [
   { x: -6.2, y: 0.16, z: -3.4 },
@@ -60,6 +77,9 @@ export class PlayerModule {
   readonly pickups: AmmoPickups;
   readonly hud: PlayerHud;
 
+  /** Wird jeden Frame mit Deckungs-/Wasserstatus aufgerufen (HUD, Unterwasser-Sound). */
+  onStatus: ((status: PlayerStatus) => void) | null = null;
+
   private readonly scene: THREE.Scene;
   private readonly input: InputManager;
   private readonly bus: EventBus<WebGtaEvents> | null;
@@ -81,6 +101,7 @@ export class PlayerModule {
   private readonly right = new THREE.Vector3();
   private readonly up = new THREE.Vector3();
   private readonly muzzle = new THREE.Vector3();
+  private readonly waterPoint = new THREE.Vector3();
 
   constructor(options: PlayerModuleOptions) {
     this.options = options;
@@ -99,6 +120,7 @@ export class PlayerModule {
       colliders: this.colliders,
       spawn,
       groundHeight: options.groundHeight,
+      coverBoxes: options.coverBoxes,
     });
     this.rig = new PlayerRig();
     this.scene.add(this.rig.root);
@@ -176,6 +198,30 @@ export class PlayerModule {
     this.onFoot = enabled;
     this.rig.root.visible = enabled;
     this.combat.projectiles.mesh.visible = enabled;
+    if (!enabled) {
+      this.controller.exitCover();
+      this.emitStatus(false, 100, -1);
+    }
+  }
+
+  get isUnderwater(): boolean {
+    return this.controller.underwater || this.camera.camera.position.y < WATER_TUNING.surfaceY - 0.05;
+  }
+
+  private emitStatus(blindFire: boolean, oxygen: number, waterLineY: number): void {
+    if (!this.onStatus) return;
+    const swimming = this.onFoot && this.controller.inWater;
+    const underwater = this.onFoot && this.isUnderwater;
+    this.onStatus({
+      inCover: this.onFoot && this.controller.inCover,
+      coverLean: this.controller.coverLean,
+      blindFire: blindFire && this.onFoot && this.controller.inCover,
+      swimming,
+      underwater,
+      oxygen,
+      maxOxygen: WATER_TUNING.oxygenMax,
+      waterLineY: swimming && !underwater ? waterLineY : -1,
+    });
   }
 
   /** Externe Schadensquelle (Polizei, Fahrzeuge, Explosionen). */
@@ -227,6 +273,7 @@ export class PlayerModule {
     let aimHeld = input.isDown('aim');
     let fireHeld = input.isDown('fire');
     let firePressed = input.wasPressed('fire');
+    const coverPressed = input.wasPressed('cover');
     let reloadPressed = input.wasPressed('reload');
     let nextWeaponPressed = input.wasPressed('nextWeapon');
     let weaponSlot = 0;
@@ -254,6 +301,7 @@ export class PlayerModule {
       nextWeaponPressed = false;
       weaponSlot = 0;
     }
+    const coverInput = this.onFoot && !this.controller.dead ? coverPressed : false;
 
     const length = Math.hypot(moveX, moveZ);
     if (length > 1) {
@@ -280,12 +328,20 @@ export class PlayerModule {
       jumpPressed,
       crouchHeld,
       aimHeld,
+      coverPressed: coverInput,
     };
 
     this.controller.update(step, moveInput, this.camera.yaw);
-    if (this.controller.aiming && this.onFoot) {
+    if (this.controller.aiming && this.onFoot && !this.controller.inCover) {
       this.controller.faceCamera(this.camera.yaw, step);
     }
+
+    const inCover = this.onFoot && this.controller.inCover && this.controller.cover !== null && !this.controller.inWater;
+    const hasGun = isGun(this.combat.weaponId);
+    const coverFireMode: CoverFireMode =
+      inCover && hasGun ? (this.controller.aiming ? 'aim' : 'blind') : 'none';
+    const blindFire = coverFireMode === 'blind' && (fireHeld || firePressed);
+    const swimming = this.controller.inWater;
 
     // Rig-Transform + prozedurale Animation.
     const hudState = this.combat.getHudState();
@@ -305,6 +361,11 @@ export class PlayerModule {
       reloading: hudState.reloading,
       reloadProgress: hudState.reloadProgress,
       firing: fireHeld || firePressed,
+      inCover,
+      coverLean: this.controller.coverLean,
+      blindFire,
+      swimming,
+      underwater: this.controller.underwater,
     });
     this.rig.root.updateMatrixWorld(true);
 
@@ -316,9 +377,31 @@ export class PlayerModule {
     this.up.crossVectors(this.right, this.forward).normalize();
     this.rig.getMuzzleWorldPosition(this.muzzle);
 
-    // Sanfte Zielhilfe: Touch stärker, Maus dezent; nur für Schusswaffen.
+    // Deckung: gezielt seitlich ausfahren oder blind ueber die Deckung schiessen.
+    if (inCover && this.controller.cover && hasGun) {
+      const cover = this.controller.cover;
+      if (this.controller.aiming) {
+        const side = this.controller.coverLean;
+        this.eye.x += cover.tangentX * side * 0.55 + cover.normalX * 0.35;
+        this.eye.z += cover.tangentZ * side * 0.55 + cover.normalZ * 0.35;
+      } else {
+        const c = coverContactAt(cover, this.controller.position.x, this.controller.position.z);
+        this.eye.set(
+          c.contactX + c.normalX * 0.18,
+          Math.max(this.controller.position.y + this.controller.eyeHeight, cover.maxY + 0.22),
+          c.contactZ + c.normalZ * 0.18,
+        );
+      }
+    }
+
+    // Sanfte Zielhilfe: Touch stärker, Maus dezent; nur für Schusswaffen, nicht blind/beim Schwimmen.
     const aimAssist: AimAssistResult | null =
-      this.aimAssistEnabled && this.onFoot && !this.controller.dead && isGun(this.combat.weaponId)
+      this.aimAssistEnabled &&
+      this.onFoot &&
+      !this.controller.dead &&
+      !swimming &&
+      coverFireMode !== 'blind' &&
+      isGun(this.combat.weaponId)
         ? computeAimAssist(this.eye, this.forward, this.targets.getTargets(), this.colliders, {
             enabled: true,
             touch: this.touchActive,
@@ -342,11 +425,12 @@ export class PlayerModule {
       );
     }
 
+    const combatEnabled = this.onFoot && !this.controller.dead && !swimming;
     const combatInput: CombatInput = {
-      fireHeld,
-      firePressed,
-      aimHeld: aimHeld && this.onFoot,
-      reloadPressed,
+      fireHeld: combatEnabled && fireHeld,
+      firePressed: combatEnabled && firePressed,
+      aimHeld: combatEnabled && aimHeld,
+      reloadPressed: combatEnabled && reloadPressed,
       weaponSlot,
       nextWeaponPressed,
       wheel,
@@ -359,8 +443,10 @@ export class PlayerModule {
       muzzle: this.muzzle,
       moveFactor: Math.min(1, speed / PLAYER_TUNING.walkSpeed),
       aimAssist: aimAssist ? { point: aimAssist.point, strength: aimAssist.strength } : null,
+      coverMode: coverFireMode,
     });
 
+    this.camera.setCoverLean(this.controller.inCover ? this.controller.coverLean : 0);
     this.camera.update(
       step,
       this.controller.position.x,
@@ -371,6 +457,24 @@ export class PlayerModule {
       this.controller.sprinting,
       this.colliders,
     );
+
+    // Wasserlinie auf dem Bildschirm projizieren (nur beim Schwimmen an der Oberflaeche).
+    let waterLineY = -1;
+    if (this.onFoot && this.controller.inWater && !this.isUnderwater) {
+      const cam = this.camera.camera;
+      this.camera.getForward(this.forward);
+      this.waterPoint.set(
+        cam.position.x + this.forward.x * 4,
+        WATER_TUNING.surfaceY,
+        cam.position.z + this.forward.z * 4,
+      );
+      this.waterPoint.project(cam);
+      if (this.waterPoint.z < 1) {
+        const y = (1 - this.waterPoint.y) / 2;
+        if (y > -0.25 && y < 1.25) waterLineY = Math.max(0, Math.min(1, y));
+      }
+    }
+    this.emitStatus(blindFire, this.controller.oxygen, waterLineY);
 
     this.pickups.update(step, this.controller, this.combat, this.bus, this.options.audio, (_kind, label) => {
       this.hud.showToast(label);
