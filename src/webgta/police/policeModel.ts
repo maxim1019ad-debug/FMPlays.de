@@ -1,22 +1,27 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /**
  * Leichtes, gepooltes Modell-Baukasten der Polizei:
- * - Beamte zu Fuss (einfache Low-Poly-Figur aus geteilten Geometrien/Materialien)
- * - Strassensperren mit rot-weißer Absperrplanke
+ * - Beamte zu Fuss (Low-Poly-Figur, je Material zu einem Mesh gebündelt: 3 statt 8 Draw Calls)
+ * - Strassensperren mit rot-weißer Absperrplanke (2 statt 4 Draw Calls)
  * Alles wird einmal erzeugt und von allen Einheiten geteilt; dispose() räumt alles ab.
  */
+function mergeOr(...parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const merged = mergeGeometries(parts, false);
+  if (!merged) return parts[0]!;
+  for (const part of parts) part.dispose();
+  return merged;
+}
+
 export class PoliceModelKit {
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
   private readonly textures: THREE.Texture[] = [];
 
-  private readonly torsoGeo: THREE.BufferGeometry;
-  private readonly vestGeo: THREE.BufferGeometry;
+  private readonly officerNavyGeo: THREE.BufferGeometry;
+  private readonly officerDarkGeo: THREE.BufferGeometry;
   private readonly headGeo: THREE.BufferGeometry;
-  private readonly capGeo: THREE.BufferGeometry;
-  private readonly legGeo: THREE.BufferGeometry;
-  private readonly armGeo: THREE.BufferGeometry;
   private readonly plankGeo: THREE.BufferGeometry;
   private readonly postGeo: THREE.BufferGeometry;
 
@@ -26,14 +31,26 @@ export class PoliceModelKit {
   private readonly plankMat: THREE.Material;
 
   constructor() {
-    this.torsoGeo = this.trackGeo(new THREE.BoxGeometry(0.5, 0.62, 0.28));
-    this.vestGeo = this.trackGeo(new THREE.BoxGeometry(0.54, 0.36, 0.32));
-    this.headGeo = this.trackGeo(new THREE.SphereGeometry(0.14, 10, 7));
-    this.capGeo = this.trackGeo(new THREE.BoxGeometry(0.32, 0.11, 0.34));
-    this.legGeo = this.trackGeo(new THREE.BoxGeometry(0.18, 0.74, 0.2));
-    this.armGeo = this.trackGeo(new THREE.BoxGeometry(0.14, 0.56, 0.16));
-    this.plankGeo = this.trackGeo(new THREE.BoxGeometry(5, 0.3, 0.12));
-    this.postGeo = this.trackGeo(new THREE.BoxGeometry(0.12, 1.05, 0.12));
+    // Figur je Material verschmelzen (Positionen sind bereits eingebaut).
+    const torso = new THREE.BoxGeometry(0.5, 0.62, 0.28).translate(0, 1.16, 0);
+    const armL = new THREE.BoxGeometry(0.14, 0.56, 0.16).translate(0.33, 1.15, 0.05);
+    const armR = new THREE.BoxGeometry(0.14, 0.56, 0.16).translate(-0.33, 1.15, 0.05);
+    this.officerNavyGeo = this.trackGeo(mergeOr(torso, armL, armR));
+
+    const vest = new THREE.BoxGeometry(0.54, 0.36, 0.32).translate(0, 1.2, 0);
+    const cap = new THREE.BoxGeometry(0.32, 0.11, 0.34).translate(0, 1.78, 0);
+    const legL = new THREE.BoxGeometry(0.18, 0.74, 0.2).translate(0.14, 0.37, 0);
+    const legR = new THREE.BoxGeometry(0.18, 0.74, 0.2).translate(-0.14, 0.37, 0);
+    this.officerDarkGeo = this.trackGeo(mergeOr(vest, cap, legL, legR));
+
+    this.headGeo = this.trackGeo(new THREE.SphereGeometry(0.14, 10, 7).translate(0, 1.62, 0));
+
+    const plankTop = new THREE.BoxGeometry(5, 0.3, 0.12).translate(0, 0.88, 0);
+    const plankLow = new THREE.BoxGeometry(5, 0.3, 0.12).translate(0, 0.48, 0);
+    this.plankGeo = this.trackGeo(mergeOr(plankTop, plankLow));
+    const postL = new THREE.BoxGeometry(0.12, 1.05, 0.12).translate(-2.2, 0.52, 0);
+    const postR = new THREE.BoxGeometry(0.12, 1.05, 0.12).translate(2.2, 0.52, 0);
+    this.postGeo = this.trackGeo(mergeOr(postL, postR));
 
     this.navyMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x1b2c55, roughness: 0.75, metalness: 0.05 }));
     this.darkMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x14171c, roughness: 0.8, metalness: 0.05 }));
@@ -85,23 +102,11 @@ export class PoliceModelKit {
   createOfficer(): THREE.Group {
     const group = new THREE.Group();
     group.name = 'PoliceOfficer';
-    const torso = new THREE.Mesh(this.torsoGeo, this.navyMat);
-    torso.position.y = 1.16;
-    const vest = new THREE.Mesh(this.vestGeo, this.darkMat);
-    vest.position.y = 1.2;
-    const head = new THREE.Mesh(this.headGeo, this.skinMat);
-    head.position.y = 1.62;
-    const cap = new THREE.Mesh(this.capGeo, this.darkMat);
-    cap.position.y = 1.78;
-    const legL = new THREE.Mesh(this.legGeo, this.darkMat);
-    legL.position.set(0.14, 0.37, 0);
-    const legR = new THREE.Mesh(this.legGeo, this.darkMat);
-    legR.position.set(-0.14, 0.37, 0);
-    const armL = new THREE.Mesh(this.armGeo, this.navyMat);
-    armL.position.set(0.33, 1.15, 0.05);
-    const armR = new THREE.Mesh(this.armGeo, this.navyMat);
-    armR.position.set(-0.33, 1.15, 0.05);
-    group.add(torso, vest, head, cap, legL, legR, armL, armR);
+    group.add(
+      new THREE.Mesh(this.officerNavyGeo, this.navyMat),
+      new THREE.Mesh(this.officerDarkGeo, this.darkMat),
+      new THREE.Mesh(this.headGeo, this.skinMat),
+    );
     group.visible = false;
     return group;
   }
@@ -110,15 +115,7 @@ export class PoliceModelKit {
   createBarrier(): THREE.Group {
     const group = new THREE.Group();
     group.name = 'PoliceBarrier';
-    const plankTop = new THREE.Mesh(this.plankGeo, this.plankMat);
-    plankTop.position.y = 0.88;
-    const plankLow = new THREE.Mesh(this.plankGeo, this.plankMat);
-    plankLow.position.y = 0.48;
-    const postL = new THREE.Mesh(this.postGeo, this.darkMat);
-    postL.position.set(-2.2, 0.52, 0);
-    const postR = new THREE.Mesh(this.postGeo, this.darkMat);
-    postR.position.set(2.2, 0.52, 0);
-    group.add(plankTop, plankLow, postL, postR);
+    group.add(new THREE.Mesh(this.plankGeo, this.plankMat), new THREE.Mesh(this.postGeo, this.darkMat));
     group.visible = false;
     return group;
   }

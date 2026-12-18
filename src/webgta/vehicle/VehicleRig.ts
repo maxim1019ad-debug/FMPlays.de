@@ -1,11 +1,97 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
-import { enableBloom } from '../gfx/Materials';
+import { BLOOM_LAYER, enableBloom } from '../gfx/Materials';
 import { getFlakeNormalMap, getLensNormalMap, getPlateTexture, getTreadNormalMap } from './carTextures';
 import type { VehicleTemplate, WheelKey } from './VehicleAssets';
 import { clamp, lerp, type VehicleSpec } from './vehicleData';
 
 const upgradedMaterials = new WeakSet<THREE.Material>();
+
+/** Matrix eines Knotens relativ zu einer Wurzel (nur lokale TRS-Matrizen). */
+function matrixRelativeTo(obj: THREE.Object3D, root: THREE.Object3D, out: THREE.Matrix4): THREE.Matrix4 {
+  obj.updateMatrix();
+  out.copy(obj.matrix);
+  let parent = obj.parent;
+  while (parent && parent !== root) {
+    parent.updateMatrix();
+    out.premultiply(parent.matrix);
+    parent = parent.parent;
+  }
+  if (parent === root) {
+    root.updateMatrix();
+    out.premultiply(root.matrix);
+  }
+  return out;
+}
+
+/** Kopiert und gleicht Attribute an, damit mehrere GLB-Teilgeometrien verschmolzen werden können. */
+function normalizedCloneForMerge(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
+  const base = geometry.clone();
+  let geo = base.index ? base.toNonIndexed() : base;
+  if (geo !== base) {
+    base.dispose();
+    if (geo === geometry) geo = geometry.clone();
+  }
+  for (const key of Object.keys(geo.attributes)) {
+    if (key !== 'position' && key !== 'normal' && key !== 'uv' && key !== 'color') geo.deleteAttribute(key);
+  }
+  if (!geo.attributes.normal) geo.computeVertexNormals();
+  if (!geo.attributes.uv) {
+    const count = geo.attributes.position.count;
+    geo.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+  }
+  return geo;
+}
+
+/**
+ * Verschmilzt direkte Mesh-Kinder einer Gruppe je Material zu einem Mesh.
+ * Spart viele Draw Calls (z. B. Grill, Spiegel, Auspuff, Linsen), ohne die Optik zu ändern.
+ */
+function mergeMeshesByMaterial(
+  group: THREE.Group,
+  track: (geometry: THREE.BufferGeometry) => THREE.BufferGeometry,
+): void {
+  const buckets = new Map<THREE.Material, THREE.Mesh[]>();
+  for (let i = 0; i < group.children.length; i += 1) {
+    const child = group.children[i]!;
+    if (!(child instanceof THREE.Mesh) || Array.isArray(child.material)) continue;
+    let list = buckets.get(child.material);
+    if (!list) {
+      list = [];
+      buckets.set(child.material, list);
+    }
+    list.push(child);
+  }
+  buckets.forEach((meshes, material) => {
+    if (meshes.length < 2) return;
+    const geos: THREE.BufferGeometry[] = [];
+    let castShadow = false;
+    let receiveShadow = false;
+    let renderOrder = 0;
+    let bloom = false;
+    for (const mesh of meshes) {
+      mesh.updateMatrix();
+      const geo = mesh.geometry.clone();
+      geo.applyMatrix4(mesh.matrix);
+      geos.push(geo);
+      castShadow = castShadow || mesh.castShadow;
+      receiveShadow = receiveShadow || mesh.receiveShadow;
+      renderOrder = Math.max(renderOrder, mesh.renderOrder);
+      if ((mesh.layers.mask & (1 << BLOOM_LAYER)) !== 0) bloom = true;
+    }
+    const merged = mergeGeometries(geos, false);
+    for (const geo of geos) geo.dispose();
+    if (!merged) return;
+    track(merged);
+    const mesh = new THREE.Mesh(merged, material);
+    mesh.castShadow = castShadow;
+    mesh.receiveShadow = receiveShadow;
+    mesh.renderOrder = renderOrder;
+    if (bloom) enableBloom(mesh);
+    for (const old of meshes) group.remove(old);
+    group.add(mesh);
+  });
+}
 
 /** Verbessert Reifen-, Chrom- und Metallmaterialien der Fahrzeugmodelle einmalig (geteilt). */
 function upgradeCarPartMaterial(material: THREE.MeshStandardMaterial, label: string): void {
@@ -315,6 +401,9 @@ export class VehicleRig {
 
     // Detail-Optik (unabhängig vom Template): Grill, Schilder, Auspuff, Spiegel, Spoiler, Innenraum.
     this.buildDetailOverlay(headY);
+    // Detail- und Leuchten-Meshes je Material bündeln (aus ~46 werden ~12 Draw Calls).
+    mergeMeshesByMaterial(this.detailGroup, (geo) => this.trackGeometry(geo));
+    mergeMeshesByMaterial(this.overlayGroup, (geo) => this.trackGeometry(geo));
 
     // Start: prozeduraler Bau, bis ein GLB-Template geladen ist.
     this.buildProcedural();
@@ -511,14 +600,12 @@ export class VehicleRig {
     bodyLower.position.y = 0.3 + bodyLowerH * 0.5;
     bodyLower.castShadow = true;
     group.add(bodyLower);
-    this.allBodyMeshes.push(bodyLower);
 
     const bodyShoulderGeo = this.trackGeometry(new THREE.BoxGeometry(W * 0.9, H * 0.14, L * 0.9));
     const shoulder = new THREE.Mesh(bodyShoulderGeo, this.bodyMaterial);
     shoulder.position.y = 0.3 + bodyLowerH + H * 0.05;
     shoulder.castShadow = true;
     group.add(shoulder);
-    this.allBodyMeshes.push(shoulder);
 
     // Kabine (getöntes Glas) + Dach
     const cabinLength = spec.classId === 'suv' ? L * 0.56 : spec.classId === 'sport' || spec.classId === 'muscle' ? L * 0.38 : L * 0.46;
@@ -533,7 +620,12 @@ export class VehicleRig {
     roof.position.set(0, 0.3 + bodyLowerH + cabinHeight - 0.03, cabinZ);
     roof.castShadow = true;
     group.add(roof);
-    this.allBodyMeshes.push(roof);
+
+    // Stoßstangen/Unterbau (dunkel) und Karosserie/Dach (Lack) je zu einem Mesh bündeln.
+    mergeMeshesByMaterial(group, (geo) => this.trackGeometry(geo));
+    for (const child of group.children) {
+      if (child instanceof THREE.Mesh && child.material === this.bodyMaterial) this.allBodyMeshes.push(child);
+    }
 
     // Räder prozedural je Klasse: Reifen mit Profil, Felge mit Speichen, Nabe
     const tireGeo = this.trackGeometry(new THREE.CylinderGeometry(wheelRadius, wheelRadius, wheelWidth, 24));
@@ -560,6 +652,26 @@ export class VehicleRig {
     const mergedSpokes = mergeGeometries(spokeParts, false);
     for (const part of spokeParts) part.dispose();
     const spokeGeo = this.trackGeometry(mergedSpokes ?? new THREE.BoxGeometry(wheelWidth * 0.3, wheelRadius, wheelRadius * 0.1));
+    // Lauffläche + Schultern bzw. Felge + Lippe + Speichen + Kappe je zu einer Geometrie verschmelzen
+    // (3 Meshes pro Rad statt 8).
+    const tireParts: THREE.BufferGeometry[] = [tireGeo.clone()];
+    const tireShA = shoulderGeo.clone();
+    tireShA.translate(wheelWidth * 0.32, 0, 0);
+    const tireShB = shoulderGeo.clone();
+    tireShB.translate(-wheelWidth * 0.32, 0, 0);
+    tireParts.push(tireShA, tireShB);
+    const mergedTire = mergeGeometries(tireParts, false);
+    for (const part of tireParts) part.dispose();
+    const tireMeshGeo = this.trackGeometry(mergedTire ?? tireGeo);
+    const rimParts: THREE.BufferGeometry[] = [rimGeo.clone()];
+    const rimLip = lipGeo.clone();
+    rimLip.translate(wheelWidth * 0.46, 0, 0);
+    const rimSpokes = spokeGeo.clone();
+    rimSpokes.translate(wheelWidth * 0.32, 0, 0);
+    rimParts.push(rimLip, rimSpokes, capGeo.clone());
+    const mergedRim = mergeGeometries(rimParts, false);
+    for (const part of rimParts) part.dispose();
+    const rimMeshGeo = this.trackGeometry(mergedRim ?? rimGeo);
     const tireMat = new THREE.MeshStandardMaterial({
       color: 0x0c0d10,
       roughness: 0.9,
@@ -588,20 +700,11 @@ export class VehicleRig {
       steerPivot.position.set(w.x, wheelRadius, w.z);
       const spinGroup = new THREE.Group();
       steerPivot.add(spinGroup);
-      const tire = new THREE.Mesh(tireGeo, tireMat);
+      const tire = new THREE.Mesh(tireMeshGeo, tireMat);
       tire.castShadow = true;
-      const rim = new THREE.Mesh(rimGeo, rimMat);
+      const rim = new THREE.Mesh(rimMeshGeo, rimMat);
       const hub = new THREE.Mesh(hubGeo, hubMat);
-      const cap = new THREE.Mesh(capGeo, rimMat);
-      const shoulderA = new THREE.Mesh(shoulderGeo, tireMat);
-      shoulderA.position.x = wheelWidth * 0.32;
-      const shoulderB = new THREE.Mesh(shoulderGeo, tireMat);
-      shoulderB.position.x = -wheelWidth * 0.32;
-      const lip = new THREE.Mesh(lipGeo, rimMat);
-      lip.position.x = wheelWidth * 0.46;
-      const spokes = new THREE.Mesh(spokeGeo, rimMat);
-      spokes.position.x = wheelWidth * 0.32;
-      spinGroup.add(tire, shoulderA, shoulderB, rim, lip, spokes, hub, cap);
+      spinGroup.add(tire, rim, hub);
       group.add(steerPivot);
       this.wheels.push({ key: w.key, steerPivot, spinGroup, radius: wheelRadius, front: w.front });
       const offset = new THREE.Vector3(w.x, 0, w.z);
@@ -668,6 +771,133 @@ export class VehicleRig {
       }
       object.receiveShadow = false;
     });
+
+    // GLB-Teile bündeln: Karosserie, Scheiben und einfarbige Details je zu einem Mesh
+    // (aus ~34 Einzelmeshes werden ~10 Draw Calls pro Fahrzeug).
+    const wheelRoots = new Set<THREE.Object3D>();
+    for (const meta of template.wheels) {
+      const wheelNode = model.getObjectByName(meta.nodeName);
+      if (wheelNode) wheelRoots.add(wheelNode);
+    }
+    const inWheelSubtree = (obj: THREE.Object3D): boolean => {
+      let cur: THREE.Object3D | null = obj;
+      while (cur && cur !== model) {
+        if (wheelRoots.has(cur)) return true;
+        cur = cur.parent;
+      }
+      return false;
+    };
+    const glbMeshes: THREE.Mesh[] = [];
+    model.traverse((obj) => {
+      if (obj instanceof THREE.Mesh) glbMeshes.push(obj);
+    });
+    const bodyParts: THREE.BufferGeometry[] = [];
+    const glassParts: THREE.BufferGeometry[] = [];
+    const detailParts: THREE.BufferGeometry[] = [];
+    const relMatrix = new THREE.Matrix4();
+    this.allBodyMeshes.length = 0;
+    for (const mesh of glbMeshes) {
+      if (!mesh.visible || inWheelSubtree(mesh) || Array.isArray(mesh.material)) continue;
+      const mat = mesh.material;
+      const isBody = mat === this.bodyMaterial;
+      const isGlass = mat === this.glassMaterial;
+      let mergeable = isBody || isGlass;
+      if (!mergeable && mat.type === 'MeshStandardMaterial') {
+        const std = mat as THREE.MeshStandardMaterial;
+        mergeable = !std.map && !std.transparent && std.emissive.r + std.emissive.g + std.emissive.b <= 0.01;
+      }
+      if (!mergeable) continue;
+      const geo = normalizedCloneForMerge(mesh.geometry);
+      matrixRelativeTo(mesh, model, relMatrix);
+      geo.applyMatrix4(relMatrix);
+      if (isBody) {
+        bodyParts.push(geo);
+      } else if (isGlass) {
+        glassParts.push(geo);
+      } else {
+        const color = (mat as THREE.MeshStandardMaterial).color;
+        const count = geo.attributes.position.count;
+        const colors = new Float32Array(count * 3);
+        for (let i = 0; i < count; i += 1) {
+          colors[i * 3] = color.r;
+          colors[i * 3 + 1] = color.g;
+          colors[i * 3 + 2] = color.b;
+        }
+        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        detailParts.push(geo);
+      }
+      mesh.removeFromParent();
+    }
+    const addMergedParts = (
+      parts: THREE.BufferGeometry[],
+      material: THREE.Material,
+      castShadow: boolean,
+      withColor = false,
+    ): THREE.Mesh | null => {
+      if (parts.length === 0) return null;
+      let merged: THREE.BufferGeometry | null = parts.length === 1 ? parts[0]! : null;
+      if (!merged) {
+        let total = 0;
+        for (const part of parts) total += part.attributes.position.count;
+        const positions = new Float32Array(total * 3);
+        const normals = new Float32Array(total * 3);
+        const uvs = new Float32Array(total * 2);
+        const colors = withColor ? new Float32Array(total * 3) : null;
+        let offset = 0;
+        for (const part of parts) {
+          const pos = part.attributes.position!;
+          const nor = part.attributes.normal;
+          const uv = part.attributes.uv;
+          const col = part.attributes.color;
+          for (let i = 0; i < pos.count; i += 1) {
+            const o = offset + i;
+            positions[o * 3] = pos.getX(i);
+            positions[o * 3 + 1] = pos.getY(i);
+            positions[o * 3 + 2] = pos.getZ(i);
+            if (nor) {
+              normals[o * 3] = nor.getX(i);
+              normals[o * 3 + 1] = nor.getY(i);
+              normals[o * 3 + 2] = nor.getZ(i);
+            }
+            if (uv) {
+              uvs[o * 2] = uv.getX(i);
+              uvs[o * 2 + 1] = uv.getY(i);
+            }
+            if (colors && col) {
+              colors[o * 3] = col.getX(i);
+              colors[o * 3 + 1] = col.getY(i);
+              colors[o * 3 + 2] = col.getZ(i);
+            }
+          }
+          offset += pos.count;
+        }
+        merged = new THREE.BufferGeometry();
+        merged.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+        merged.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+        merged.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+        if (colors) merged.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        for (const part of parts) part.dispose();
+      }
+      const tracked = this.trackGeometry(merged);
+      const mesh = new THREE.Mesh(tracked, material);
+      mesh.castShadow = castShadow;
+      mesh.receiveShadow = false;
+      model.add(mesh);
+      return mesh;
+    };
+    const mergedBody = addMergedParts(bodyParts, this.bodyMaterial, true);
+    if (mergedBody) this.allBodyMeshes.push(mergedBody);
+    addMergedParts(glassParts, this.glassMaterial, false);
+    const detailMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.55,
+      metalness: 0.35,
+      envMapIntensity: 1.0,
+    });
+    this.ownedMaterials.push(detailMat);
+    const mergedDetail = addMergedParts(detailParts, detailMat, true, true);
+    if (mergedDetail) this.shadowMeshes.push(mergedDetail);
 
     // Räder als eigene Knoten mit Dreh- und Lenkachse aufbauen.
     for (const meta of template.wheels) {

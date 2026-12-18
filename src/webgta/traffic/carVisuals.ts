@@ -4,63 +4,107 @@ import type { NpcCar } from './trafficSim';
 import { TRAFFIC_CAR_KINDS, TRAFFIC_CAR_SPECS, type TrafficCarKind } from './trafficTypes';
 
 /**
- * Darstellung der NPC-Autos mit zwei LOD-Stufen:
- * - Nah (< carFarLod): detaillierte, gepoolte Gruppen (Karosserie, Glas, Räder, Lichter, Taxischild).
- * - Fern: ein InstancedMesh je Fahrzeugart (zusammengefasste Karosserie + Kabine, Farbe je Instanz).
+ * Darstellung der NPC-Autos mit zwei LOD-Stufen und Instancing in beiden Stufen:
+ * - Nah (< carFarLod): je Fahrzeugart gebündelte InstancedMeshes (Lack, Glas, dunkle Anbauteile,
+ *   Räder, Scheinwerfer, Rücklichter, Taxischild). Jedes Teil ist eine verschmolzene Geometrie;
+ *   die Lackfarbe kommt je Instanz (instanceColor), die Räder drehen sich über die Instanzmatrix.
+ * - Fern: ein einziges zusammengeführtes Low-Mesh je Fahrzeugart (Karosserie + Kabine),
+ *   Farbe je Instanz, ohne eigenen Schatten-Draw-Call.
  * Es wird pro Frame nichts neu erzeugt.
  */
 
 const MAX_CARS = 52;
 
-interface NearVisual {
-  group: THREE.Group;
-  wheels: THREE.Mesh[];
-  bodyMeshes: THREE.Mesh[];
-  color: number;
+interface KindParts {
+  body: THREE.InstancedMesh;
+  glass: THREE.InstancedMesh;
+  dark: THREE.InstancedMesh;
+  wheels: THREE.InstancedMesh;
+  head: THREE.InstancedMesh;
+  tail: THREE.InstancedMesh;
+  sign: THREE.InstancedMesh | null;
+}
+
+interface KindCounts {
+  body: number;
+  glass: number;
+  dark: number;
+  wheels: number;
+  head: number;
+  tail: number;
+  sign: number;
+}
+
+interface WheelOffset {
+  x: number;
+  y: number;
+  z: number;
 }
 
 interface KindVisual {
   kind: TrafficCarKind;
-  template: THREE.Group;
-  geometries: THREE.BufferGeometry[];
+  parts: KindParts;
+  counts: KindCounts;
+  wheelOffsets: WheelOffset[];
   farMesh: THREE.InstancedMesh;
   farGeometry: THREE.BufferGeometry;
-  farPrevCount: number;
-  freeNear: THREE.Group[];
-  inUse: Map<number, NearVisual>; // car.slot -> Visual
+  geometries: THREE.BufferGeometry[];
+  farCount: number;
 }
 
-function box(
-  geometries: THREE.BufferGeometry[],
-  w: number,
-  h: number,
-  d: number,
-  x: number,
-  y: number,
-  z: number,
-  material: THREE.Material,
-  name: string,
-): THREE.Mesh {
+/** Box mit Verschiebung als eigenständige Geometrie (für Verschmelzen). */
+function translatedBox(w: number, h: number, d: number, x: number, y: number, z: number): THREE.BufferGeometry {
   const geo = new THREE.BoxGeometry(w, h, d);
-  geometries.push(geo);
-  const mesh = new THREE.Mesh(geo, material);
-  mesh.position.set(x, y, z);
+  geo.translate(x, y, z);
+  return geo;
+}
+
+function mergeOrFirst(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  if (parts.length === 1) return parts[0]!;
+  const merged = mergeGeometries(parts, false);
+  if (merged) {
+    for (const part of parts) part.dispose();
+    return merged;
+  }
+  // Fallback (sollte nicht auftreten): erste Geometrie behalten, Rest entsorgen.
+  for (let i = 1; i < parts.length; i += 1) parts[i]!.dispose();
+  return parts[0]!;
+}
+
+function makeInstanced(
+  geometry: THREE.BufferGeometry,
+  material: THREE.Material,
+  capacity: number,
+  name: string,
+): THREE.InstancedMesh {
+  const mesh = new THREE.InstancedMesh(geometry, material, capacity);
   mesh.name = name;
+  mesh.count = 0;
+  mesh.visible = false;
+  mesh.frustumCulled = false;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  // instanceColor von Anfang an anlegen (sonst kein Farb-Update vor dem ersten Render).
+  mesh.setColorAt(0, new THREE.Color(1, 1, 1));
+  if (mesh.instanceColor) mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
   return mesh;
 }
 
 export class CarVisuals {
   readonly root = new THREE.Group();
   private readonly kinds = new Map<TrafficCarKind, KindVisual>();
-  private readonly colorMaterials = new Map<number, THREE.MeshStandardMaterial>();
+  private readonly kindList: KindVisual[] = [];
   private readonly glassMat: THREE.MeshStandardMaterial;
   private readonly wheelMat: THREE.MeshStandardMaterial;
   private readonly headMat: THREE.MeshStandardMaterial;
   private readonly tailMat: THREE.MeshStandardMaterial;
   private readonly signMat: THREE.MeshStandardMaterial;
+  private readonly paintMat: THREE.MeshStandardMaterial;
   private readonly farMat: THREE.MeshStandardMaterial;
   private readonly dummy = new THREE.Object3D();
+  private readonly wheelLocal = new THREE.Matrix4();
+  private readonly wheelWorld = new THREE.Matrix4();
   private readonly tmpColor = new THREE.Color();
+  private readonly lastNear = new Uint8Array(MAX_CARS);
   private shadows = false;
   private disposed = false;
 
@@ -91,10 +135,19 @@ export class CarVisuals {
       emissiveIntensity: 0.9,
       roughness: 0.4,
     });
+    // Gemeinsames Lackmaterial mit per-Instanz-Farbe (weiß als Basis).
+    this.paintMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      metalness: 0.45,
+      roughness: 0.35,
+      envMapIntensity: 1.0,
+    });
     this.farMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0.3 });
 
     for (const kind of TRAFFIC_CAR_KINDS) {
-      this.kinds.set(kind, this.buildKind(kind));
+      const kv = this.buildKind(kind);
+      this.kinds.set(kind, kv);
+      this.kindList.push(kv);
     }
   }
 
@@ -103,10 +156,6 @@ export class CarVisuals {
     const L = spec.length;
     const W = spec.width;
     const H = spec.height;
-    const geometries: THREE.BufferGeometry[] = [];
-    const template = new THREE.Group();
-    template.name = `CarTemplate_${kind}`;
-    const placeholder = this.farMat;
 
     let wheelRadius = Math.max(0.3, Math.min(0.48, H * 0.21));
     if (kind === 'truck') wheelRadius = 0.5;
@@ -118,168 +167,126 @@ export class CarVisuals {
     const bodyLowerH = H * (isTruck ? 0.34 : 0.42);
     const floor = 0.3;
 
-    // Unterbau / Karosserie
+    const bodyParts: THREE.BufferGeometry[] = [];
+    const glassParts: THREE.BufferGeometry[] = [];
+    const darkParts: THREE.BufferGeometry[] = [];
+    const headParts: THREE.BufferGeometry[] = [];
+    const tailParts: THREE.BufferGeometry[] = [];
+
+    // Unterbau / Karosserie (Lack)
     if (isTruck) {
       // Fahrerhaus vorn
-      template.add(
-        box(geometries, W * 0.94, bodyLowerH + cabinHeight * 0.5, L * 0.24, 0, floor + (bodyLowerH + cabinHeight * 0.5) * 0.5, L * 0.3, placeholder, 'Body'),
+      bodyParts.push(
+        translatedBox(W * 0.94, bodyLowerH + cabinHeight * 0.5, L * 0.24, 0, floor + (bodyLowerH + cabinHeight * 0.5) * 0.5, L * 0.3),
       );
       // Ladefläche/Container hinten
-      template.add(
-        box(geometries, W, H * 0.72, L * 0.62, 0, floor + 0.1 + H * 0.36, -L * 0.17, placeholder, 'Body'),
-      );
+      bodyParts.push(translatedBox(W, H * 0.72, L * 0.62, 0, floor + 0.1 + H * 0.36, -L * 0.17));
       // Frontscheibe
-      template.add(
-        box(geometries, W * 0.8, cabinHeight * 0.62, 0.06, 0, floor + bodyLowerH + cabinHeight * 0.45, L * 0.42, this.glassMat, 'Glass'),
+      glassParts.push(
+        translatedBox(W * 0.8, cabinHeight * 0.62, 0.06, 0, floor + bodyLowerH + cabinHeight * 0.45, L * 0.42),
       );
     } else {
-      template.add(
-        box(geometries, W, bodyLowerH, L * 0.96, 0, floor + bodyLowerH * 0.5, 0, placeholder, 'Body'),
-      );
+      bodyParts.push(translatedBox(W, bodyLowerH, L * 0.96, 0, floor + bodyLowerH * 0.5, 0));
       const cabinLen = L * cabinFactor;
       const cabinY = floor + bodyLowerH + cabinHeight * 0.5 - 0.02;
       const cabinZ = kind === 'sport' ? -L * 0.07 : -L * 0.04;
-      template.add(box(geometries, W * 0.82, cabinHeight, cabinLen, 0, cabinY, cabinZ, this.glassMat, 'Glass'));
-      template.add(
-        box(geometries, W * 0.76, H * 0.07, cabinLen * 0.84, 0, cabinY + cabinHeight * 0.5, cabinZ, placeholder, 'Body'),
-      );
+      glassParts.push(translatedBox(W * 0.82, cabinHeight, cabinLen, 0, cabinY, cabinZ));
+      bodyParts.push(translatedBox(W * 0.76, H * 0.07, cabinLen * 0.84, 0, cabinY + cabinHeight * 0.5, cabinZ));
     }
 
-    // Stoßstangen
-    template.add(box(geometries, W * 0.96, 0.16, 0.16, 0, 0.38, L * 0.49, this.wheelMat, 'Bumper'));
-    template.add(box(geometries, W * 0.96, 0.16, 0.16, 0, 0.38, -L * 0.49, this.wheelMat, 'Bumper'));
-
-    // Räder
-    const wheelGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.24, 12);
-    wheelGeo.rotateZ(Math.PI / 2);
-    geometries.push(wheelGeo);
-    const axleZ = spec.wheelBase * 0.5;
-    const trackX = W * 0.5 - 0.1;
-    for (const z of [axleZ, -axleZ]) {
-      for (const x of [trackX, -trackX]) {
-        const wheel = new THREE.Mesh(wheelGeo, this.wheelMat);
-        wheel.position.set(x, wheelRadius, z);
-        wheel.name = 'Wheel';
-        template.add(wheel);
-      }
-    }
+    // Stoßstangen (dunkel)
+    darkParts.push(translatedBox(W * 0.96, 0.16, 0.16, 0, 0.38, L * 0.49));
+    darkParts.push(translatedBox(W * 0.96, 0.16, 0.16, 0, 0.38, -L * 0.49));
 
     // Scheinwerfer / Rücklichter
     const lightY = floor + bodyLowerH * 0.72;
     for (const x of [W * 0.5 - 0.3, -(W * 0.5 - 0.3)]) {
-      template.add(box(geometries, 0.32, 0.12, 0.07, x, lightY, L * 0.48, this.headMat, 'LightFront'));
-      template.add(box(geometries, 0.34, 0.11, 0.07, x, lightY + 0.04, -L * 0.48, this.tailMat, 'LightRear'));
-    }
-    if (kind === 'taxi') {
-      template.add(box(geometries, 0.5, 0.14, 0.2, 0, H + 0.02, -L * 0.04, this.signMat, 'Sign'));
+      headParts.push(translatedBox(0.32, 0.12, 0.07, x, lightY, L * 0.48));
+      tailParts.push(translatedBox(0.34, 0.11, 0.07, x, lightY + 0.04, -L * 0.48));
     }
 
-    template.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) {
-        obj.castShadow = this.shadows;
-        obj.receiveShadow = false;
-      }
-    });
+    const bodyGeo = mergeOrFirst(bodyParts);
+    const glassGeo = mergeOrFirst(glassParts);
+    const darkGeo = mergeOrFirst(darkParts);
+    const headGeo = mergeOrFirst(headParts);
+    const tailGeo = mergeOrFirst(tailParts);
+
+    // Radgeometrie (ein Rad, wird 4× je Auto instanziert und über die Matrix gedreht).
+    const wheelGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.24, 12);
+    wheelGeo.rotateZ(Math.PI / 2);
+
+    const geometries: THREE.BufferGeometry[] = [bodyGeo, glassGeo, darkGeo, headGeo, tailGeo, wheelGeo];
+    const parts: KindParts = {
+      body: makeInstanced(bodyGeo, this.paintMat, MAX_CARS, `NpcBody_${kind}`),
+      glass: makeInstanced(glassGeo, this.glassMat, MAX_CARS, `NpcGlass_${kind}`),
+      dark: makeInstanced(darkGeo, this.wheelMat, MAX_CARS, `NpcDark_${kind}`),
+      wheels: makeInstanced(wheelGeo, this.wheelMat, MAX_CARS * 4, `NpcWheels_${kind}`),
+      head: makeInstanced(headGeo, this.headMat, MAX_CARS, `NpcHead_${kind}`),
+      tail: makeInstanced(tailGeo, this.tailMat, MAX_CARS, `NpcTail_${kind}`),
+      sign: null,
+    };
+    this.root.add(parts.body, parts.glass, parts.dark, parts.wheels, parts.head, parts.tail);
+
+    if (kind === 'taxi') {
+      const signGeo = translatedBox(0.5, 0.14, 0.2, 0, H + 0.02, -L * 0.04);
+      geometries.push(signGeo);
+      parts.sign = makeInstanced(signGeo, this.signMat, MAX_CARS, `NpcSign_${kind}`);
+      this.root.add(parts.sign);
+    }
+
+    // Radpositionen relativ zum Auto.
+    const axleZ = spec.wheelBase * 0.5;
+    const trackX = W * 0.5 - 0.1;
+    const wheelOffsets: WheelOffset[] = [
+      { x: trackX, y: wheelRadius, z: axleZ },
+      { x: -trackX, y: wheelRadius, z: axleZ },
+      { x: trackX, y: wheelRadius, z: -axleZ },
+      { x: -trackX, y: wheelRadius, z: -axleZ },
+    ];
 
     // Einfaches Fern-LOD: Karosserie + Kabine zu einer Geometrie verschmolzen.
     const farParts: THREE.BufferGeometry[] = [];
-    const lower = new THREE.BoxGeometry(W, H * 0.46, L * 0.96);
-    lower.translate(0, floor + H * 0.23, 0);
-    farParts.push(lower);
+    farParts.push(translatedBox(W, H * 0.46, L * 0.96, 0, floor + H * 0.23, 0));
     if (isTruck) {
-      const cargo = new THREE.BoxGeometry(W, H * 0.7, L * 0.62);
-      cargo.translate(0, floor + 0.1 + H * 0.35, -L * 0.17);
-      farParts.push(cargo);
+      farParts.push(translatedBox(W, H * 0.7, L * 0.62, 0, floor + 0.1 + H * 0.35, -L * 0.17));
     } else {
-      const cabin = new THREE.BoxGeometry(W * 0.82, H * 0.36, L * (cabinFactor + 0.02));
-      cabin.translate(0, floor + H * 0.46 + H * 0.16, -L * 0.04);
-      farParts.push(cabin);
+      farParts.push(
+        translatedBox(W * 0.82, H * 0.36, L * (cabinFactor + 0.02), 0, floor + H * 0.46 + H * 0.16, -L * 0.04),
+      );
     }
-    const farGeometry = mergeGeometries(farParts, false) ?? lower;
-    if (farGeometry !== lower) lower.dispose();
-    for (const part of farParts) {
-      if (part !== farGeometry && part !== lower) part.dispose();
-    }
-    const farMesh = new THREE.InstancedMesh(farGeometry, this.farMat, MAX_CARS);
-    farMesh.name = `FarCars_${kind}`;
-    farMesh.count = MAX_CARS;
-    farMesh.frustumCulled = false;
-    farMesh.castShadow = this.shadows;
-    farMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    const zero = new THREE.Matrix4().makeScale(0, 0, 0);
-    for (let i = 0; i < MAX_CARS; i += 1) {
-      farMesh.setMatrixAt(i, zero);
-      farMesh.setColorAt(i, this.tmpColor.setRGB(1, 1, 1));
-    }
-    farMesh.instanceMatrix.needsUpdate = true;
-    if (farMesh.instanceColor) farMesh.instanceColor.needsUpdate = true;
+    const farGeometry = mergeOrFirst(farParts);
+    geometries.push(farGeometry);
+    const farMesh = makeInstanced(farGeometry, this.farMat, MAX_CARS, `FarCars_${kind}`);
+    // Ferne Autos werfen keinen eigenen Schatten (spart Shadow-Draw-Calls).
+    farMesh.castShadow = false;
     this.root.add(farMesh);
 
     return {
       kind,
-      template,
-      geometries,
+      parts,
+      counts: { body: 0, glass: 0, dark: 0, wheels: 0, head: 0, tail: 0, sign: 0 },
+      wheelOffsets,
       farMesh,
       farGeometry,
-      farPrevCount: 0,
-      freeNear: [],
-      inUse: new Map(),
+      geometries,
+      farCount: 0,
     };
-  }
-
-  private getColorMaterial(color: number): THREE.MeshStandardMaterial {
-    let mat = this.colorMaterials.get(color);
-    if (!mat) {
-      mat = new THREE.MeshStandardMaterial({ color, metalness: 0.45, roughness: 0.35, envMapIntensity: 1.0 });
-      this.colorMaterials.set(color, mat);
-    }
-    return mat;
-  }
-
-  private acquireNear(kv: KindVisual, car: NpcCar): NearVisual {
-    let visual = kv.inUse.get(car.slot);
-    if (visual) return visual;
-    let group = kv.freeNear.pop();
-    if (!group) {
-      group = kv.template.clone(true);
-      group.name = `NpcCar_${kv.kind}`;
-    }
-    group.visible = true;
-    this.root.add(group);
-    const wheels: THREE.Mesh[] = [];
-    const bodyMeshes: THREE.Mesh[] = [];
-    group.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh)) return;
-      if (obj.name === 'Wheel') wheels.push(obj);
-      else if (obj.name === 'Body') bodyMeshes.push(obj);
-    });
-    visual = { group, wheels, bodyMeshes, color: -1 };
-    kv.inUse.set(car.slot, visual);
-    return visual;
-  }
-
-  private releaseNear(kv: KindVisual, slot: number): void {
-    const visual = kv.inUse.get(slot);
-    if (!visual) return;
-    kv.inUse.delete(slot);
-    this.root.remove(visual.group);
-    visual.group.visible = false;
-    kv.freeNear.push(visual.group);
   }
 
   setShadows(shadows: boolean): void {
     if (this.shadows === shadows) return;
     this.shadows = shadows;
     for (const kv of this.kinds.values()) {
-      kv.farMesh.castShadow = shadows;
-      kv.template.traverse((obj) => {
-        if (obj instanceof THREE.Mesh) obj.castShadow = shadows;
-      });
-      for (const visual of kv.inUse.values()) {
-        visual.group.traverse((obj) => {
-          if (obj instanceof THREE.Mesh) obj.castShadow = shadows;
-        });
-      }
+      const meshes: THREE.InstancedMesh[] = [
+        kv.parts.body,
+        kv.parts.glass,
+        kv.parts.dark,
+        kv.parts.wheels,
+        kv.parts.head,
+        kv.parts.tail,
+      ];
+      if (kv.parts.sign) meshes.push(kv.parts.sign);
+      for (const mesh of meshes) mesh.castShadow = shadows;
     }
   }
 
@@ -287,89 +294,121 @@ export class CarVisuals {
   update(cars: readonly NpcCar[], camX: number, camZ: number, farLod: number): void {
     if (this.disposed) return;
     const farSq = farLod * farLod;
-    const farCounts = new Map<TrafficCarKind, number>();
-    for (const kind of TRAFFIC_CAR_KINDS) farCounts.set(kind, 0);
+    this.lastNear.fill(0);
+    for (let k = 0; k < this.kindList.length; k += 1) {
+      const kv = this.kindList[k]!;
+      const c = kv.counts;
+      c.body = 0;
+      c.glass = 0;
+      c.dark = 0;
+      c.wheels = 0;
+      c.head = 0;
+      c.tail = 0;
+      c.sign = 0;
+      kv.farCount = 0;
+    }
 
-    for (const car of cars) {
+    for (let i = 0; i < cars.length; i += 1) {
+      const car = cars[i]!;
       if (!car.active) continue;
       const kv = this.kinds.get(car.kind)!;
       const dx = car.x - camX;
       const dz = car.z - camZ;
       const near = dx * dx + dz * dz < farSq;
+      const color = car.spec.colors[car.colorIndex % car.spec.colors.length] ?? 0x888888;
+      const soot = Math.max(0, Math.min(1, car.soot));
+
       if (near) {
-        const visual = this.acquireNear(kv, car);
-        const color = car.spec.colors[car.colorIndex % car.spec.colors.length] ?? 0x888888;
-        if (visual.color !== color) {
-          visual.color = color;
-          const mat = this.getColorMaterial(color);
-          for (const mesh of visual.bodyMeshes) mesh.material = mat;
-          // Schaden → dunklerer, matterer Lack.
-          const soot = Math.max(0, Math.min(1, car.soot));
-          mat.roughness = 0.35 + soot * 0.5;
-          mat.color.setHex(color);
+        this.lastNear[car.slot] = 1;
+        this.dummy.position.set(car.x, 0, car.z);
+        this.dummy.rotation.set(0, car.heading, 0);
+        this.dummy.scale.set(1, 1, 1);
+        this.dummy.updateMatrix();
+        const m = this.dummy.matrix;
+        const c = kv.counts;
+        const p = kv.parts;
+
+        p.body.setMatrixAt(c.body, m);
+        this.tmpColor.setHex(color).multiplyScalar(1 - soot * 0.75);
+        p.body.setColorAt(c.body, this.tmpColor);
+        c.body += 1;
+
+        p.glass.setMatrixAt(c.glass, m);
+        c.glass += 1;
+        p.dark.setMatrixAt(c.dark, m);
+        c.dark += 1;
+        p.head.setMatrixAt(c.head, m);
+        c.head += 1;
+        p.tail.setMatrixAt(c.tail, m);
+        c.tail += 1;
+        if (p.sign) {
+          p.sign.setMatrixAt(c.sign, m);
+          c.sign += 1;
         }
-        visual.group.position.set(car.x, 0, car.z);
-        visual.group.rotation.y = car.heading;
-        for (const wheel of visual.wheels) wheel.rotation.x = car.wheelSpin;
-        visual.group.visible = true;
+
+        for (let w = 0; w < kv.wheelOffsets.length; w += 1) {
+          const off = kv.wheelOffsets[w]!;
+          this.wheelLocal.makeRotationX(car.wheelSpin);
+          this.wheelLocal.setPosition(off.x, off.y, off.z);
+          this.wheelWorld.multiplyMatrices(m, this.wheelLocal);
+          p.wheels.setMatrixAt(c.wheels, this.wheelWorld);
+          c.wheels += 1;
+        }
       } else {
-        // Nah-Visual freigeben und in die Instanzliste aufnehmen.
-        if (kv.inUse.has(car.slot)) this.releaseNear(kv, car.slot);
-        const idx = farCounts.get(car.kind)!;
+        const idx = kv.farCount;
         if (idx >= MAX_CARS) continue;
-        farCounts.set(car.kind, idx + 1);
+        kv.farCount = idx + 1;
         this.dummy.position.set(car.x, 0, car.z);
         this.dummy.rotation.set(0, car.heading, 0);
         this.dummy.scale.set(1, 1, 1);
         this.dummy.updateMatrix();
         kv.farMesh.setMatrixAt(idx, this.dummy.matrix);
-        const color = car.spec.colors[car.colorIndex % car.spec.colors.length] ?? 0x888888;
-        const soot = Math.max(0, Math.min(1, car.soot));
         this.tmpColor.setHex(color).multiplyScalar(1 - soot * 0.75);
         kv.farMesh.setColorAt(idx, this.tmpColor);
       }
     }
 
-    // Nicht mehr belegte Fern-Instanzen ausblenden.
-    for (const kind of TRAFFIC_CAR_KINDS) {
-      const kv = this.kinds.get(kind)!;
-      const count = farCounts.get(kind)!;
-      if (count > 0 || kv.farPrevCount > 0) {
-        const zero = this.dummy;
-        zero.position.set(0, 0, 0);
-        zero.rotation.set(0, 0, 0);
-        zero.scale.set(0, 0, 0);
-        zero.updateMatrix();
-        for (let i = count; i < kv.farPrevCount; i += 1) {
-          kv.farMesh.setMatrixAt(i, zero.matrix);
-        }
-        kv.farMesh.instanceMatrix.needsUpdate = true;
-        if (kv.farMesh.instanceColor) kv.farMesh.instanceColor.needsUpdate = true;
+    // Instanzanzahlen setzen und Puffer aktualisieren.
+    for (let k = 0; k < this.kindList.length; k += 1) {
+      const kv = this.kindList[k]!;
+      const c = kv.counts;
+      const p = kv.parts;
+      p.body.count = c.body;
+      p.body.visible = c.body > 0;
+      p.glass.count = c.glass;
+      p.glass.visible = c.glass > 0;
+      p.dark.count = c.dark;
+      p.dark.visible = c.dark > 0;
+      p.wheels.count = c.wheels;
+      p.wheels.visible = c.wheels > 0;
+      p.head.count = c.head;
+      p.head.visible = c.head > 0;
+      p.tail.count = c.tail;
+      p.tail.visible = c.tail > 0;
+      if (p.sign) {
+        p.sign.count = c.sign;
+        p.sign.visible = c.sign > 0;
       }
-      kv.farPrevCount = count;
-    }
-
-    // Nah-Visuals entfernter/entladener Autos freigeben.
-    for (const kv of this.kinds.values()) {
-      if (kv.inUse.size === 0) continue;
-      for (const slot of Array.from(kv.inUse.keys())) {
-        const car = cars[slot];
-        if (!car || !car.active) {
-          this.releaseNear(kv, slot);
-          continue;
-        }
-        const dx = car.x - camX;
-        const dz = car.z - camZ;
-        if (dx * dx + dz * dz >= farSq) this.releaseNear(kv, slot);
-      }
+      this.markDynamic(p.body);
+      this.markDynamic(p.glass);
+      this.markDynamic(p.dark);
+      this.markDynamic(p.wheels);
+      this.markDynamic(p.head);
+      this.markDynamic(p.tail);
+      if (p.sign) this.markDynamic(p.sign);
+      kv.farMesh.count = kv.farCount;
+      kv.farMesh.visible = kv.farCount > 0;
+      if (kv.farCount > 0) this.markDynamic(kv.farMesh);
     }
   }
 
+  private markDynamic(mesh: THREE.InstancedMesh): void {
+    mesh.instanceMatrix.needsUpdate = true;
+    if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+  }
+
   hasNearVisual(slot: number): boolean {
-    for (const kv of this.kinds.values()) {
-      if (kv.inUse.has(slot)) return true;
-    }
-    return false;
+    return slot >= 0 && slot < MAX_CARS && this.lastNear[slot] === 1;
   }
 
   dispose(): void {
@@ -377,24 +416,25 @@ export class CarVisuals {
     this.disposed = true;
     this.root.removeFromParent();
     for (const kv of this.kinds.values()) {
-      for (const visual of kv.inUse.values()) {
-        this.root.remove(visual.group);
-      }
-      kv.inUse.clear();
-      kv.freeNear.length = 0;
+      const p = kv.parts;
+      p.body.dispose();
+      p.glass.dispose();
+      p.dark.dispose();
+      p.wheels.dispose();
+      p.head.dispose();
+      p.tail.dispose();
+      p.sign?.dispose();
+      kv.farMesh.dispose();
       for (const geo of kv.geometries) geo.dispose();
       kv.geometries.length = 0;
-      kv.farMesh.dispose();
-      kv.farGeometry.dispose();
     }
     this.kinds.clear();
-    for (const mat of this.colorMaterials.values()) mat.dispose();
-    this.colorMaterials.clear();
     this.glassMat.dispose();
     this.wheelMat.dispose();
     this.headMat.dispose();
     this.tailMat.dispose();
     this.signMat.dispose();
+    this.paintMat.dispose();
     this.farMat.dispose();
     this.root.clear();
   }

@@ -56,7 +56,58 @@ Startkamera (erste Messung nach Instrumentierung, vor der Optimierung): 17.008.6
 
 Ziele: High unter 1,5 Mio. Dreiecke → **erreicht** (max. 1,05 Mio. inkl. Schatten und vollem Verkehr). Medium spürbar weniger → **erreicht** (ca. 0,21–0,96 Mio.). Low auf Mittelklasse-Handy → 46k–184k Dreiecke, 512-px-Texturen, keine Schatten/Bloom, 30 FPS, Auflösung bis 0,6 skalierbar.
 
-Draw Calls: Die Zahlen liegen bei vollem Verkehr über dem angepeilten ~400. Der Grund ist sichtbar: Die Welt selbst braucht pro Chunk nur noch wenige Dutzend Calls (Gebäude, Vegetation und Schilder sind gebündelt/instanced), aber jedes nahe NPC-Auto in `traffic/carVisuals.ts` ist eine Gruppe aus ~13 Einzelmeshes (52 Autos ≈ 600+ Calls). `traffic/*` gehört zum parallelen Missions-/Verkehrs-Chat und wurde hier nicht angefasst. Ohne diese Traffic-Nähe bzw. mit wenig Verkehr liegt High in der Stadt bei ca. 250–400 Calls (z. B. Wohnviertel steady 600 mit 52 Autos; World-Anteil ~70–170 Calls). Offener Punkt für den Traffic-Chat: nahe NPC-Autos je Fahrzeugart als InstancedMesh bündeln (analog zum bereits vorhandenen Fern-LOD).
+Draw Calls: Die Zahlen lagen bei vollem Verkehr vor der Fahrzeug-Bündelung (Runde 2, siehe unten) in der Stadt bei ca. 635 (High steady) bzw. 369 (Low). Der Grund war sichtbar: Jedes nahe NPC-Auto in `traffic/carVisuals.ts` war eine Gruppe aus ~13 Einzelmeshes, dazu kamen viele Einzelmeshes pro Fahrzeug-Rig (Polizei, geparkte GLB-Autos) und Polizei-Beamte/Sperren. Die Welt selbst braucht pro Chunk wenige Dutzend Calls, aber über 21 geladene Chunks summieren sich Schilder/Decals/Gebäude (Innenstadt High ~225 Calls).
+
+## Runde 2: Fahrzeug-Bündelung (NPC- und Polizeiautos)
+
+Umgesetzt in dieser Runde:
+
+1. **NPC-Autos (`traffic/carVisuals.ts`):** Nah-LOD ist jetzt ebenfalls instanced – je Fahrzeugart gibt es gebündelte InstancedMeshes für Lack (Karosserie+Dach, `instanceColor` für Farbe und Ruß), Glas, dunkle Anbauteile (Stoßstangen), Räder (4 Instanzen je Auto, Drehung über die Instanzmatrix), Scheinwerfer, Rücklichter und (nur Taxi) Dachschild. Keine Gruppen-Pools mehr; pro Fahrzeugart höchstens 6–7 Nah-Calls + 1 Fern-Call (statt 13 Einzelmeshes pro Auto). Das Fern-LOD bleibt ein einziges zusammengeführtes Low-Mesh je Art und wirft **keinen** Schatten mehr (`castShadow = false`). Pro Frame keine Allokationen.
+2. **Fahrzeug-Rigs (`vehicle/VehicleRig.ts`):** Prozedurale Meshes werden je Material verschmolzen: Karosserie (1), dunkler Unterbau/Stoßstangen (1), Details (5 statt ~30: dunkler Trim, Chrom, Innenraum, Kennzeichen, Lack-Spiegel/Spoiler), Leuchten-Overlays (7 statt 16), Räder 3 Meshes statt 8 (Reifen+Schultern, Felge+Lippe+Speichen+Kappe, Nabe). Damit haben auch alle 12 gepoolten Polizei-Rigs (`precinct9`) deutlich weniger Meshes; Blaulicht, Dachschild, Bremslicht, Blinker, Schaden, Kavern und LOD bleiben unverändert. Bei GLB-Templates werden Karosserie, Scheiben und einfarbige Details (ohne Textur/Emission) zu je einem Mesh verschmolzen (vertex-colors); aus ~34 GLB-Meshes werden ~10 sichtbare Meshes, Räder bleiben als eigene Dreh-/Lenkknoten erhalten.
+3. **Polizei (`police/policeModel.ts`):** Beamte zu Fuß sind 3 Meshes statt 8 (Uniform, dunkle Teile, Kopf), Absperrungen 2 statt 4 (Planken, Pfosten).
+4. **Fußgänger/Partikel:** Fußgänger waren bereits auf 6 InstancedMeshes gebündelt, Partikel auf ein `THREE.Points` – kein Handlungsbedarf.
+
+### Messung Runde 2 (gleiche Prozedur, Software-GL)
+
+Kamera: Third-Person hinter dem Spieler (Yaw 0, 5,6 m Abstand), 36 `world.update`-Schritte zum Streamen, Verkehr/Polizei auf festem Schritt hochsimuliert (bis mindestens 6/4/2 nahe Autos für High/Medium/Low oder max. 6000 Schritte), ein Frame mit Schatten-Update und ein steady-Frame. „Nah“ = innerhalb `carFarLod` (82/60/42 m). `n/m` = nahe/aktive Autos.
+
+#### High (Schatten 2048 px, Bloom voll)
+
+| Ort | Draw Calls vorher (mit Schatten / steady) | Draw Calls nachher (mit Schatten / steady) | Dreiecke vorher (mit Schatten / steady) | Dreiecke nachher (mit Schatten / steady) | Autos nah/gesamt |
+|---|---:|---:|---:|---:|---:|
+| Innenstadt | 935 / 635 | **646 / 460** (−31 % / −28 %) | 659.484 / 343.959 | **654.646 / 346.609** | 6/52 |
+| Wohnviertel | 529 / 376 | **478 / 380** | 348.555 / 280.471 | **335.895 / 275.299** | 6/52 |
+| Strand | 149 / 71 | **143 / 71** | 261.616 / 64.344 | **247.504 / 57.720** | 0/36 |
+| Hafen | 97 / 61 | **91 / 61** | 94.128 / 38.152 | **80.376 / 31.888** | 0/51 |
+| Autobahn | 675 / 486 | **614 / 472** | 1.141.420 / 648.784 | **1.128.760 / 643.312** | 6/52 |
+
+#### Medium (Schatten 1024 px @ 20 Hz, halbes Bloom)
+
+| Ort | Draw Calls vorher (mit Schatten / steady) | Draw Calls nachher (mit Schatten / steady) | Dreiecke vorher (mit Schatten / steady) | Dreiecke nachher (mit Schatten / steady) | Autos nah/gesamt |
+|---|---:|---:|---:|---:|---:|
+| Innenstadt | 761 / 561 | **524 / 393** (−31 % / −30 %) | 624.605 / 273.428 | **615.615 / 270.390** | 4/34 |
+| Wohnviertel | 457 / 328 | **400 / 321** | 467.424 / 350.860 | **454.128 / 344.992** | 4/34 |
+| Strand | 142 / 70 | **136 / 70** | 235.756 / 63.978 | **221.404 / 57.114** | 0/26 |
+| Hafen | 95 / 60 | **89 / 60** | 92.488 / 37.984 | **77.992 / 30.976** | 0/20 |
+| Autobahn | 586 / 419 | **514 / 393** | 1.053.428 / 616.236 | **1.039.412 / 609.708** | 4/31 |
+
+#### Low (keine Schatten, kein Bloom)
+
+| Ort | Draw Calls vorher | Draw Calls nachher | Dreiecke vorher | Dreiecke nachher | Autos nah/gesamt |
+|---|---:|---:|---:|---:|---:|
+| Innenstadt | 369 | **209** (−43 %) | 120.926 | **115.860** | 2/15 |
+| Wohnviertel | 126 | **124** | 64.904 | **58.052** | 2/16 |
+| Strand | 45 | **44** | 42.376 | **35.176** | 0/12 |
+| Hafen | 38 | **36** | 35.608 | **28.312** | 0/8 |
+| Autobahn | 166 | **165** | 121.606 | **114.730** | 2/15 |
+
+Geometrie-Anzahl sinkt ebenfalls (High Innenstadt 529 → 366, Low Innenstadt 443 → 276), weil die Einzelmeshes und pro Farbe/getrennte Templates wegfallen. Bei Orten mit 0 nahen Autos (Strand/Hafen) kommen die kleinen Unterschiede nur aus dem Fern-LOD (kein Schatten) und der Fahrzeug-Rig-Bündelung.
+
+**Ziele-Check:** Die Fahrzeug- und Polizei-Bündelung spart in der Stadt mit vollem Verkehr 25–43 % Draw Calls (High/Medium/Low) und ca. 160–290 Calls je nach Preset, aber die Ziele „unter ~250 (High) / unter ~120 (Low) in der Stadt“ sind in dieser Kameraperspektive **nicht vollständig erreicht**. Der verbleibende Hauptposten ist die Welt selbst: Innenstadt High steady ~225 Calls (v. a. Leuchtschilder, Decals, Schilder und Gebäude-Merges je Chunk – Schilder allein ~60–136 Calls inkl. Bloom-Durchgang). Nächster sinnvoller Schritt wäre eine chunkübergreifende Instancing-/Atlas-Bündelung für Schilder/Decals/Gebäudeteile in `world/*`.
+
+**Leak-Check (40 Chunkwechsel, 10 Orte × 4 Runden, High):** Geometrien 260 und Texturen 127 bleiben über alle 4 Runden exakt konstant; Verkehr/Polizei-Pools wachsen nicht.
+
+**Verifikation Runde 2:** `npx tsc -p tsconfig.webgta.json --noEmit` grün, `npm test` 209/209 grün nach dem Rebase (186 Bestand + 22 Tests der Parallel-Chats + neuer Test `traffic/carVisuals.test.ts` für Instancing, Farben je Instanz, Rad-Drehung, Schatten-LOD und konstante Objektliste), `npm run build` grün. Browser (High, Tag/Nacht, Nahaufnahme, Schaden, frisch gekapertes Auto): Aussehen erhalten, keine Konsolenfehler aus dem Spiel; Fahrzeug-Klau per F (NPC-Truck → Terra Hauler mit übernommener Lackfarbe) funktioniert; Preset-Umschaltung High/Medium/Low im Messlauf ohne Fehler.
 
 ## FPS (nur Software-GL-Referenz, nicht Geräte-FPS)
 
@@ -103,12 +154,13 @@ Draw Calls: Die Zahlen liegen bei vollem Verkehr über dem angepeilten ~400. Der
 ## Checks
 
 - `npx tsc -p tsconfig.webgta.json --noEmit` → grün
-- `npm test` → 186/186 grün (177 Bestand + 3 neue Perf-/Preset-Tests + 6 Tests der Parallel-Chats nach dem Rebase)
+- `npm test` → 209/209 grün nach dem Rebase (186 Bestand + 22 Parallel-Chat-Tests + neuer Test `traffic/carVisuals.test.ts` für die Fahrzeug-Bündelung)
 - `npm run build` → grün
 
 ## Offene Punkte
 
 - Echte FPS auf Handy/Desktop-GPU stehen aus (nur Software-GL verfügbar).
-- Draw Calls bei voller Verkehrsdichte: nahe NPC-Autos in `traffic/carVisuals.ts` sind noch nicht gebündelt (fremder Bereich, siehe oben).
+- Draw Calls in der Stadt: Fahrzeuge sind gebündelt (Runde 2), aber die Welt selbst (Schilder/Decals/Gebäude je Chunk) liegt in Innenstadt High steady bei ~225 Calls; die Zielwerte <250 (High) / <120 (Low) sind in dieser Perspektive noch nicht erreicht (siehe Runde 2).
+- GLB-Räder bestehen weiter aus 4 eigenen Drehmeshes je Auto (Reifen/Rim/Hubcap/Trim) und Details mit Textur/Emission bleiben eigene Meshes.
 - Antialiasing wird beim Renderer-Start festgelegt; ein Wechsel Low → High zur Laufzeit schaltet MSAA nicht nachträglich ein (Preset-Wechsel wirkt sonst vollständig).
 - HDRI/Texturgröße werden beim Laden bzw. Preset-Wechsel neu angewandt; ein Wechsel der Texturgröße zur Laufzeit lädt keine neuen Real-Texturen nach.
