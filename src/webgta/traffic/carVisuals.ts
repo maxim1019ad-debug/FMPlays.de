@@ -182,11 +182,13 @@ export class CarVisuals {
     const W = spec.width;
     const H = spec.height;
 
+    const heavyKind = kind === 'truck' || kind === 'boxtruck' || kind === 'bus' || kind === 'coach' || kind === 'garbage' || kind === 'tipper';
     let wheelRadius = Math.max(0.3, Math.min(0.48, H * 0.21));
-    if (kind === 'truck') wheelRadius = 0.5;
+    if (heavyKind) wheelRadius = 0.5;
+    if (kind === 'tractor') wheelRadius = 0.42;
 
-    const isTruck = kind === 'truck';
-    const isVan = kind === 'van';
+    const isTruck = heavyKind;
+    const isVan = kind === 'van' || kind === 'pickup';
     const cabinFactor = kind === 'sport' ? 0.4 : kind === 'suv' ? 0.56 : isTruck ? 0.2 : isVan ? 0.66 : 0.48;
     const cabinHeight = H * (isTruck ? 0.36 : isVan ? 0.38 : 0.33);
     const bodyLowerH = H * (isTruck ? 0.34 : 0.42);

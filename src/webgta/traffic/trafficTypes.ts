@@ -5,7 +5,20 @@ import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
  * Fiktive Fahrzeugarten und -farben, keine echten Marken.
  */
 
-export type TrafficCarKind = 'sedan' | 'taxi' | 'suv' | 'sport' | 'van' | 'truck';
+export type TrafficCarKind =
+  | 'sedan'
+  | 'taxi'
+  | 'suv'
+  | 'sport'
+  | 'van'
+  | 'truck'
+  | 'pickup'
+  | 'boxtruck'
+  | 'bus'
+  | 'coach'
+  | 'garbage'
+  | 'tipper'
+  | 'tractor';
 
 export interface TrafficCarSpec {
   id: TrafficCarKind;
@@ -88,12 +101,105 @@ export const TRAFFIC_CAR_SPECS: Readonly<Record<TrafficCarKind, TrafficCarSpec>>
     maxHealth: 220,
     colors: [0xd6d6d2, 0x8b9199, 0x2a4c78, 0x8a3a2a],
   },
+  pickup: {
+    id: 'pickup',
+    label: 'Pickup',
+    length: 5.4,
+    width: 2.05,
+    height: 1.86,
+    wheelBase: 3.3,
+    mass: 2000,
+    maxHealth: 150,
+    colors: [0xb35a1f, 0x2f5d8a, 0x6b7a5a, 0x8a3a2a, 0xd8d5cc],
+  },
+  boxtruck: {
+    id: 'boxtruck',
+    label: 'Kasten-LKW',
+    length: 6.4,
+    width: 2.44,
+    height: 3.0,
+    wheelBase: 3.9,
+    mass: 6500,
+    maxHealth: 260,
+    colors: [0x2a6fb0, 0xd6d6d2, 0x8b9199, 0x7a2a2a],
+  },
+  bus: {
+    id: 'bus',
+    label: 'Stadtbus',
+    length: 12.3,
+    width: 2.56,
+    height: 3.2,
+    wheelBase: 6.0,
+    mass: 11000,
+    maxHealth: 300,
+    colors: [0x41a7ff, 0x2f8f6a, 0xd9d9d4],
+  },
+  coach: {
+    id: 'coach',
+    label: 'Reisebus',
+    length: 12.4,
+    width: 2.6,
+    height: 4.4,
+    wheelBase: 5.8,
+    mass: 13000,
+    maxHealth: 340,
+    colors: [0xd7263d, 0x1b4fa8, 0xf2c200, 0x2e8b3a],
+  },
+  garbage: {
+    id: 'garbage',
+    label: 'Müllwagen',
+    length: 8.6,
+    width: 2.7,
+    height: 3.4,
+    wheelBase: 4.6,
+    mass: 12000,
+    maxHealth: 340,
+    colors: [0x2e8b3a, 0x2a6f8a, 0x6e7480],
+  },
+  tipper: {
+    id: 'tipper',
+    label: 'Kipplaster',
+    length: 7.8,
+    width: 2.7,
+    height: 3.2,
+    wheelBase: 4.2,
+    mass: 10000,
+    maxHealth: 300,
+    colors: [0xff7f11, 0xf2c200, 0xd6d6d2, 0x8a3a2a],
+  },
+  tractor: {
+    id: 'tractor',
+    label: 'Traktor',
+    length: 4.0,
+    width: 2.1,
+    height: 3.0,
+    wheelBase: 2.3,
+    mass: 4500,
+    maxHealth: 220,
+    colors: [0x2e8b3a, 0xf2c200, 0xd7263d, 0x2a6fb0],
+  },
 };
 
-export const TRAFFIC_CAR_KINDS: readonly TrafficCarKind[] = ['sedan', 'taxi', 'suv', 'sport', 'van', 'truck'];
+export const TRAFFIC_CAR_KINDS: readonly TrafficCarKind[] = [
+  'sedan',
+  'taxi',
+  'suv',
+  'sport',
+  'van',
+  'truck',
+  'pickup',
+  'boxtruck',
+  'bus',
+  'coach',
+  'garbage',
+  'tipper',
+  'tractor',
+];
 
-/** Relative Häufigkeit der Fahrzeugarten beim Spawn. */
-export const TRAFFIC_CAR_WEIGHTS: readonly number[] = [0.3, 0.14, 0.2, 0.12, 0.16, 0.08];
+/** Relative Häufigkeit der Fahrzeugarten beim Spawn (Summe = 1). */
+export const TRAFFIC_CAR_WEIGHTS: readonly number[] = [
+  0.22, 0.11, 0.15, 0.08, 0.11, 0.06, 0.07, 0.06, 0.05, 0.025, 0.02, 0.025, 0.02,
+];
 
 export interface TrafficPresetConfig {
   maxCars: number;

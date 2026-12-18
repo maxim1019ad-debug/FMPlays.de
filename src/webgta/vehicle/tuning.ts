@@ -236,8 +236,9 @@ export interface VehicleOffer {
   price: number;
 }
 
-/** Kaufbare Fahrzeuge in der Werkstatt (Preise 800–4000 $).
- *  neonVan wird in main.ts zur Laufzeit als 7. Spec registriert. */
+/** Kaufbare Fahrzeuge in Autohaus und Werkstatt (Preise 300–10.500 $).
+ *  neonVan wird in main.ts zur Laufzeit als Spec registriert.
+ *  Auflieger (semiTrailer) und U-Bahn (ubahn) sind keine Kauf-Fahrzeuge. */
 export const VEHICLE_OFFERS: readonly VehicleOffer[] = [
   { specId: 'kestrel240', name: 'Kestrel 240', classLabel: '90er-Limousine', price: 800 },
   { specId: 'viperaRS', name: 'Vipera RS', classLabel: 'Sportwagen', price: 4000 },
@@ -246,6 +247,20 @@ export const VEHICLE_OFFERS: readonly VehicleOffer[] = [
   { specId: 'cityCab90', name: 'City Cab 90', classLabel: 'Taxi', price: 1400 },
   { specId: 'precinct9', name: 'Precinct 9', classLabel: 'Polizeiauto', price: 3200 },
   { specId: 'neonVan', name: 'Neon Van', classLabel: 'Van', price: 1200 },
+  { specId: 'falkeGP', name: 'Falke GP', classLabel: 'Superbike', price: 3800 },
+  { specId: 'roadRebel', name: 'Road Rebel', classLabel: 'Chopper', price: 2600 },
+  { specId: 'trailHog', name: 'Trail Hog', classLabel: 'Enduro', price: 2300 },
+  { specId: 'cityRoller', name: 'City Roller', classLabel: 'Roller', price: 900 },
+  { specId: 'stadtrad', name: 'Stadtrad', classLabel: 'Fahrrad', price: 300 },
+  { specId: 'kastenLkw', name: 'Kasten-LKW', classLabel: 'Kasten-LKW', price: 4500 },
+  { specId: 'sattelzug', name: 'Sattelzug', classLabel: 'Sattelzug', price: 9000 },
+  { specId: 'stadtbus', name: 'Stadtbus', classLabel: 'Stadtbus', price: 7500 },
+  { specId: 'reisebus', name: 'Reisebus', classLabel: 'Reisebus', price: 10500 },
+  { specId: 'pickup90', name: 'Pickup 90', classLabel: 'Pickup', price: 2800 },
+  { specId: 'muellwagen', name: 'Müllwagen', classLabel: 'Müllwagen', price: 8500 },
+  { specId: 'kipplaster', name: 'Kipplaster', classLabel: 'Kipplaster', price: 8000 },
+  { specId: 'traktor', name: 'Traktor', classLabel: 'Traktor', price: 4200 },
+  { specId: 'gabelstapler', name: 'Gabelstapler', classLabel: 'Gabelstapler', price: 2500 },
 ];
 
 /** Alle gültigen Fahrzeug-IDs für Garage/Save (inkl. Laufzeit-Van). */

@@ -9,7 +9,7 @@ import type { WeaponId } from '../core/events';
 export const GAME_TITLE = 'WEB GTA';
 export const GAME_SUBTITLE = 'NEON BAY';
 /** Spielversion (sichtbar im Start- und Pausenmenü); pro Update-Chat +0.1. */
-export const WEBGTA_VERSION = 'v2.5';
+export const WEBGTA_VERSION = 'v2.6';
 export const GAME_TAGLINE = 'Open-World-Action in Neon Bay';
 
 /** Fiktive Waffennamen – identisch mit player/playerConfig.ts. */
@@ -27,7 +27,8 @@ export const TUTORIAL_DESKTOP =
   'Mission/Interaktion/Reden (bei Fußgängern): E · Deckung: G · Waffe ziehen: Q oder 1–4 · ' +
   'Schießen: Linksklick · ' +
   'Nachladen: R (zu Fuß) · Hupe: H (im Auto) · Radio-Sender: R (im Auto) · Radio stumm: M (im Auto) · ' +
-  'Medkit: M · Fallschirm: K · Handy: H (zu Fuß) oder Handy-Knopf oben links · Foto: F10 · Pause: ESC';
+  'Medkit: M · Fallschirm: K · Handy: H (zu Fuß) oder Handy-Knopf oben links · Foto: F10 · ' +
+  'Sonderfunktion im Fahrzeug (Gabel, Mulde, Türen, Auflieger): X · U-Bahn an Stationen: F · Pause: ESC';
 
 export const TUTORIAL_TOUCH =
   'Laufen/Lenken: Joystick links (analog) · Kamera: rechte Bildschirmhälfte wischen (nicht auf Buttons) · ' +
@@ -80,6 +81,9 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Radio-Sender weiter', 'R'],
       ['Radio stumm / an', 'M'],
       ['Kamera umschalten', 'V – Nah / Mittel / Fern / Ego (Cockpit) / Kino'],
+      ['Sonderfunktion (Gabel, Mulde, Türen, Auflieger)', 'X'],
+      ['U-Bahn ein-/aussteigen (an Stationen, Türen offen)', 'F'],
+      ['Fahrrad treten', 'W / Gas – verbraucht Tritt-Ausdauer, Rollen erholt sie'],
     ],
   },
   {
@@ -202,4 +206,5 @@ export const TOUCH_BUTTON_LABELS = {
   cover: 'Deckung',
   heal: 'Medkit',
   parachute: 'Schirm',
+  vehicleAction: 'AKTION',
 } as const;

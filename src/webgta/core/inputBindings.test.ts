@@ -43,7 +43,7 @@ test('actionsForCode löst Mehrfachbelegungen korrekt auf', () => {
   assert.ok(space.includes('handbrake'));
   assert.deepEqual(actionsForCode('Mouse0'), ['fire']);
   assert.deepEqual(actionsForCode('Digit3'), ['weapon3']);
-  assert.deepEqual(actionsForCode('KeyX'), []);
+  assert.deepEqual(actionsForCode('KeyX'), ['vehicleAction']);
 });
 
 test('virtuelle Eingabe puffert kurze Touch-Taps bis endFrame', () => {

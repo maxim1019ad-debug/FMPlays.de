@@ -9,7 +9,9 @@ import type { TrafficCarKind, TrafficCarSpec } from './trafficTypes';
  * ein zentriertes Rad und eine vereinfachte Fern-LOD-Silhouette.
  */
 
-export const TRAFFIC_CAR_MODELS: Readonly<Record<TrafficCarKind, string>> = {
+/** Nur die sechs klassischen Arten laden echte GLBs; die neuen Nutz-/Spezialfahrzeuge
+ *  laufen absichtlich über die leichten prozeduralen Instancing-Formen (Handy-Ladezeit). */
+export const TRAFFIC_CAR_MODELS: Readonly<Partial<Record<TrafficCarKind, string>>> = {
   sedan: '/assets/webgta/vehicles/grab3d/1990s-sedan.glb',
   taxi: '/assets/webgta/vehicles/grab3d/1990s-taxi.glb',
   suv: '/assets/webgta/vehicles/grab3d/1990s-suv.glb',

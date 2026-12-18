@@ -24,6 +24,7 @@ export type InputAction =
   | 'cover'
   | 'heal'
   | 'parachute'
+  | 'vehicleAction'
   | 'pause';
 
 /** Standardbelegung: KeyboardEvent.code bzw. Mouse-Button-Namen. */
@@ -52,6 +53,7 @@ export const DEFAULT_BINDINGS: Readonly<Record<InputAction, readonly string[]>> 
   cover: ['KeyG'],
   heal: ['KeyM'],
   parachute: ['KeyK'],
+  vehicleAction: ['KeyX'],
   pause: ['Escape', 'KeyP'],
 };
 

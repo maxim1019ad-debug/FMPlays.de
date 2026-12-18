@@ -152,15 +152,19 @@ test('ABS hält das Auto beim Vollbremsen lenkbar, Traktionskontrolle begrenzt a
   assert.ok(p.surface === 'asphalt' || p.surface === 'curb');
 });
 
-test('Klassenprofile: 14 Klassen, jedes Fahrzeug hat ein gültiges Profil mit Werten', () => {
-  assert.equal(VEHICLE_PROFILE_IDS.length, 14);
+test('Klassenprofile: 29 Klassen, jedes Fahrzeug hat ein gültiges Profil mit Werten', () => {
+  assert.equal(VEHICLE_PROFILE_IDS.length, 29);
   for (const id of VEHICLE_PROFILE_IDS) {
     const profile = VEHICLE_CLASS_PROFILES[id];
     assert.ok(profile.label.length > 0, `${id} ohne Label`);
-    assert.ok(profile.mass > 500, `${id} Masse`);
-    assert.ok(profile.powerMul > 0.3 && profile.topSpeedMul > 0.3);
-    assert.ok(profile.gripMul > 0.3 && profile.brakeMul > 0.3 && profile.steerMul > 0.3);
-    assert.ok(profile.engineTone > 0.4 && profile.engineTone < 2);
+    assert.ok(profile.mass > 50, `${id} Masse`);
+    // Auflieger haben absichtlich keinen eigenen Antrieb (werden gezogen).
+    if (profile.family !== 'trailer') {
+      assert.ok(profile.powerMul > 0.3 && profile.topSpeedMul > 0.3, `${id} Antrieb`);
+    }
+    assert.ok(profile.gripMul > 0.3 && profile.brakeMul > 0.3);
+    assert.ok(profile.family === 'trailer' ? profile.steerMul > 0.05 : profile.steerMul >= 0.3, `${id} Lenkung`);
+    assert.ok(profile.engineTone > 0.4 && profile.engineTone < 2, `${id} Tonhöhe`);
   }
   for (const spec of Object.values(VEHICLE_SPECS)) {
     assert.ok(spec.profileId && isVehicleProfileId(spec.profileId), `${spec.id} ohne gültiges Profil`);
@@ -169,8 +173,11 @@ test('Klassenprofile: 14 Klassen, jedes Fahrzeug hat ein gültiges Profil mit We
   }
   const vanSpec: VehicleSpec = { ...getVehicleSpec('kestrel240'), id: 'neonVan', classId: 'suv', profileId: 'van' };
   assert.equal(resolveVehicleProfile(vanSpec).id, 'van');
-  for (const kind of ['sedan', 'taxi', 'suv', 'sport', 'van', 'truck']) {
-    assert.ok(profileForTrafficKind(kind).mass > 0);
+  for (const kind of [
+    'sedan', 'taxi', 'suv', 'sport', 'van', 'truck',
+    'pickup', 'boxtruck', 'bus', 'coach', 'garbage', 'tipper', 'tractor',
+  ] as const) {
+    assert.ok(profileForTrafficKind(kind).mass > 0, `${kind} ohne Verkehrsprofil`);
   }
 });
 

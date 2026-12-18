@@ -35,6 +35,7 @@ const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
   { id: 'cover', label: TOUCH_BUTTON_LABELS.cover, actions: ['cover'], className: 'wg-ctl-btn--cover', ariaLabel: 'Deckung' },
   { id: 'heal', label: TOUCH_BUTTON_LABELS.heal, actions: ['heal'], className: 'wg-ctl-btn--heal', ariaLabel: 'Medkit benutzen' },
   { id: 'parachute', label: TOUCH_BUTTON_LABELS.parachute, actions: ['parachute'], className: 'wg-ctl-btn--parachute', ariaLabel: 'Fallschirm öffnen' },
+  { id: 'vehicleAction', label: TOUCH_BUTTON_LABELS.vehicleAction, actions: ['vehicleAction'], className: 'wg-ctl-btn--vehicle-action', ariaLabel: 'Sonderfunktion: Gabel, Mulde, Türen, Auflieger' },
 ];
 
 const LOOK_SENSITIVITY_MULTIPLIER = 2.2;

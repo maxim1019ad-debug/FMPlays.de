@@ -41,6 +41,7 @@ import { findTireHit, type TireTarget } from './vehicle/tires';
 import { SaveManager, createDefaultSave, type GameSave, type WeaponsSave } from './save/SaveManager';
 import { activePlayTimeDelta, travelDelta } from './save/playStats';
 import { TrafficSystem, type PlayerVehicleInfo, type TrafficCarKind } from './traffic';
+import { TrainSystem } from './train';
 import { NpcSystem } from './npc/NpcSystem';
 import { Shops } from './gameplay/Shops';
 import { Autohaus } from './gameplay/Autohaus';
@@ -114,7 +115,14 @@ const NPC_KIND_TO_SPEC: Record<TrafficCarKind, string> = {
   suv: 'terraHauler',
   sport: 'viperaRS',
   van: VAN_SPEC_ID,
-  truck: 'terraHauler',
+  truck: 'kastenLkw',
+  pickup: 'pickup90',
+  boxtruck: 'kastenLkw',
+  bus: 'stadtbus',
+  coach: 'reisebus',
+  garbage: 'muellwagen',
+  tipper: 'kipplaster',
+  tractor: 'traktor',
 };
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -386,6 +394,7 @@ async function boot(): Promise<void> {
     destroyed: false,
   };
   const playerPositionInfo = { x: 0, z: 0, crouching: false };
+  let train: TrainSystem | null = null;
   const player = new PlayerModule({
     scene: renderer.scene,
     camera: renderer.camera,
@@ -444,9 +453,12 @@ async function boot(): Promise<void> {
       let bestDist = VEHICLE_ENTER_RANGE;
       for (const entry of vehicles.manager.vehicles) {
         if (entry.physics.destroyed) continue;
-        const dist = Math.hypot(
-          entry.physics.x - player.controller.position.x,
-          entry.physics.z - player.controller.position.z,
+        const dist = Math.max(
+          0,
+          Math.hypot(
+            entry.physics.x - player.controller.position.x,
+            entry.physics.z - player.controller.position.z,
+          ) - Math.max(0, entry.physics.spec.halfLength - 2.4),
         );
         if (dist <= bestDist) {
           best = entry;
@@ -597,6 +609,11 @@ async function boot(): Promise<void> {
           playerPositionInfo.x = active.physics.x;
           playerPositionInfo.z = active.physics.z;
           playerPositionInfo.crouching = false;
+        } else if (train?.isRiding) {
+          const rider = train.getRiderPose();
+          playerPositionInfo.x = rider.x;
+          playerPositionInfo.z = rider.z;
+          playerPositionInfo.crouching = false;
         } else {
           const pos = player.controller.position;
           playerPositionInfo.x = pos.x;
@@ -609,6 +626,9 @@ async function boot(): Promise<void> {
   });
   // NPC-Fahrzeuge aus denselben echten CC0-GLBs zeichnen (Instancing, Fallback bleibt Boxen).
   void traffic.loadRealCarModels();
+
+  // U-Bahn auf eigener Schiene außerhalb der Ringautobahn (4 Stationen, 2 Wagen).
+  train = new TrainSystem({ scene: renderer.scene, preset: renderer.preset.name });
 
   // HUD, Minimap, Menüs und Touch-Steuerung kommen aus ui/ – das kleine Spieler-HUD wird ausgeblendet.
   player.hud.root.style.display = 'none';
@@ -986,6 +1006,7 @@ async function boot(): Promise<void> {
       vehicles.fixedUpdate(dt);
       police.fixedUpdate(dt);
       traffic.fixedUpdate(dt);
+      train?.fixedUpdate(dt);
       missions?.fixedUpdate(dt);
     },
     update(dt) {
@@ -1040,8 +1061,51 @@ async function boot(): Promise<void> {
       cameraPrePos.copy(renderer.camera.position);
       cameraPreQuat.copy(renderer.camera.quaternion);
       const activeVehicle = vehicles.manager.active;
+      // U-Bahn ein-/aussteigen (F) an Stationen mit offenen Türen.
+      let ridingTrain = train?.isRiding === true;
+      if (!activeVehicle && train && input.wasPressed('enterVehicle')) {
+        if (!ridingTrain) {
+          const fpos = player.controller.position;
+          const prompt = train.getBoardPrompt(fpos.x, fpos.z);
+          if (prompt && train.board()) {
+            ridingTrain = true;
+            player.setOnFoot(false);
+            cameraBlendPending = true;
+            bus.emit('onNotification', {
+              text: `U-Bahn eingestiegen · ${prompt.station.name}`,
+              tone: 'info',
+              durationMs: 1800,
+            });
+          }
+        } else {
+          const exit = train.canExit() ? train.exitAtStation() : null;
+          if (exit) {
+            const ey = world.getGroundHeight(exit.x, exit.z);
+            player.controller.teleport(exit.x, ey, exit.z, exit.yaw);
+            player.camera.setYaw(exit.yaw);
+            player.setOnFoot(true);
+            cameraBlendPending = true;
+            ridingTrain = false;
+            save.updatePlayer({ x: exit.x, y: ey, z: exit.z, heading: exit.yaw });
+            bus.emit('onNotification', {
+              text: 'U-Bahn ausgestiegen',
+              tone: 'info',
+              durationMs: 1600,
+            });
+          } else {
+            bus.emit('onNotification', {
+              text: 'U-Bahn hält nur an Stationen mit offenen Türen',
+              tone: 'info',
+              durationMs: 1800,
+            });
+          }
+        }
+      }
       if (activeVehicle) {
         vehicles.update(dt);
+      } else if (ridingTrain) {
+        // Mitfahrt: der Zug bewegt den Spieler, keine Fußsteuerung.
+        vehicles.manager.updateLodOnly(renderer.camera.position);
       } else {
         player.update(dt);
         // Absprungpunkte: Betreten hebt den Spieler fuer den Fallschirm in die Hoehe.
@@ -1051,10 +1115,21 @@ async function boot(): Promise<void> {
         // Auch zu Fuß die LOD-Stufe der geparkten Fahrzeuge aktualisieren.
         vehicles.manager.updateLodOnly(renderer.camera.position);
       }
+      if (train) {
+        train.update(dt);
+        for (const ev of train.takeEvents()) {
+          bus.emit('onNotification', {
+            text: `U-Bahn: ${ev.type === 'arrive' ? 'Ankunft' : 'Abfahrt'} ${ev.station.name}`,
+            tone: 'info',
+            durationMs: 1700,
+          });
+        }
+      }
       // Debug-Kamera streamt die Chunks um ihren Blickpunkt (nur für Tests/Screenshots).
       const playerPos = player.controller.position;
-      const focusX = debugCamera ? debugCamera.px : activeVehicle ? activeVehicle.physics.x : playerPos.x;
-      const focusZ = debugCamera ? debugCamera.pz : activeVehicle ? activeVehicle.physics.z : playerPos.z;
+      const trainPose = train?.isRiding ? train.getRiderPose() : null;
+      const focusX = debugCamera ? debugCamera.px : trainPose ? trainPose.x : activeVehicle ? activeVehicle.physics.x : playerPos.x;
+      const focusZ = debugCamera ? debugCamera.pz : trainPose ? trainPose.z : activeVehicle ? activeVehicle.physics.z : playerPos.z;
       world.update(dt, elapsedSeconds, focusX, focusZ);
       shadowFocus.set(focusX, 0, focusZ);
       renderer.updateShadowFollow(shadowFocus);
@@ -1084,9 +1159,12 @@ async function boot(): Promise<void> {
       // Navigation: Route, 3D-Marker und HUD-Zustand (Story, Missionen, freies Spiel).
       if (navi) {
         const navVehicle = vehicles.manager.active;
-        const navPose = navVehicle && !navVehicle.physics.destroyed
-          ? { x: navVehicle.physics.x, z: navVehicle.physics.z, heading: navVehicle.physics.heading }
-          : { x: player.controller.position.x, z: player.controller.position.z, heading: player.camera.yaw };
+        const navTrain = train?.isRiding ? train.getRiderPose() : null;
+        const navPose = navTrain
+          ? { x: navTrain.x, z: navTrain.z, heading: navTrain.heading }
+          : navVehicle && !navVehicle.physics.destroyed
+            ? { x: navVehicle.physics.x, z: navVehicle.physics.z, heading: navVehicle.physics.heading }
+            : { x: player.controller.position.x, z: player.controller.position.z, heading: player.camera.yaw };
         navi.setTarget(resolveNaviTarget());
         navi.update(dt, navPose, renderer.camera);
       }
@@ -1144,6 +1222,11 @@ async function boot(): Promise<void> {
         renderer.camera.position.set(debugCamera.px, debugCamera.py, debugCamera.pz);
         renderer.camera.lookAt(debugCamera.tx, debugCamera.ty, debugCamera.tz);
       }
+      if (train?.isRiding) {
+        const cam = train.getRideCamera();
+        renderer.camera.position.set(cam.px, cam.py, cam.pz);
+        renderer.camera.lookAt(cam.tx, cam.ty, cam.tz);
+      }
       multiplayer?.update(dt);
       ui?.update(dt, performance.now());
       perf.updateOverlay(dt);
@@ -1160,6 +1243,20 @@ async function boot(): Promise<void> {
           if (active) {
             const p = active.physics;
             ui.setTelemetry(true, p.speed * 3.6, active.gear, p.nitro);
+            ui.setTrainInfo(null);
+            ui.setVehicleExtra({
+              pedalStamina: p.isBicycle ? p.pedalStamina : null,
+              actionLabel: p.actionHint,
+              actionActive: p.spec.hasLift
+                ? p.liftTarget > 0.5
+                : p.spec.hasTipper
+                  ? p.bedTiltTarget > 0.1
+                  : p.spec.doorCount
+                    ? p.doorsOpen
+                    : p.spec.trailerSpecId
+                      ? p.trailerCoupled
+                      : false,
+            });
             ui.setPlayerPose(p.x, p.z, p.heading);
             save.updateVehicle({
               id: active.id,
@@ -1173,10 +1270,28 @@ async function boot(): Promise<void> {
             });
           } else {
             ui.setTelemetry(false, 0, 0, 0);
-            const pos = player.controller.position;
-            const yaw = player.camera.yaw;
-            ui.setPlayerPose(pos.x, pos.z, yaw);
-            save.updatePlayer({ x: pos.x, y: pos.y, z: pos.z, heading: yaw, medkits: player.controller.medkits });
+            ui.setVehicleExtra(null);
+            if (train?.isRiding) {
+              const rp = train.getRiderPose();
+              const ry = world.getGroundHeight(rp.x, rp.z);
+              player.controller.teleport(rp.x, ry, rp.z, rp.heading);
+              ui.setPlayerPose(rp.x, rp.z, rp.heading);
+              const td = train.getDebugState();
+              const canExit = train.canExit();
+              ui.setTrainInfo(
+                canExit
+                  ? `U-Bahn · ${td.stationName} · Türen offen – [F] aussteigen`
+                  : `U-Bahn → ${td.nextStationName} · noch ${Math.max(0, Math.round(td.nextStationDistance))} m · [F] an Station`,
+              );
+              save.updatePlayer({ x: rp.x, y: ry, z: rp.z, heading: rp.heading, medkits: player.controller.medkits });
+            } else {
+              const pos = player.controller.position;
+              const yaw = player.camera.yaw;
+              ui.setPlayerPose(pos.x, pos.z, yaw);
+              const boardPrompt = train?.getBoardPrompt(pos.x, pos.z) ?? null;
+              ui.setTrainInfo(boardPrompt ? boardPrompt.text : null);
+              save.updatePlayer({ x: pos.x, y: pos.y, z: pos.z, heading: yaw, medkits: player.controller.medkits });
+            }
           }
           save.updateTime({ hours: dayState.timeHours, day: Math.floor(elapsedSeconds / 1200) + 1 });
         }
@@ -2397,6 +2512,7 @@ async function boot(): Promise<void> {
       drawCalls: renderer.renderer.info.render.calls,
       triangles: renderer.renderer.info.render.triangles,
       vehicle: vehicles.getDebugState(),
+      train: train?.getDebugState() ?? null,
       input: readInputDebug(),
       traffic: traffic.getDebugState(),
       world: world.getState(),
@@ -2412,6 +2528,7 @@ async function boot(): Promise<void> {
       },
     }),
     trafficSystem: traffic,
+    train,
     police,
     multiplayer: () => multiplayer?.getDebugState() ?? null,
     missions,
@@ -2434,6 +2551,13 @@ async function boot(): Promise<void> {
     getWorldState: () => world.getState(),
     ramProps: (x: number, z: number, dirX: number, dirZ: number, strength: number, radius = 2.4) =>
       world.ram(x, z, dirX, dirZ, strength, radius),
+    teleportPlayer: (x: number, z: number, yaw = 0) => {
+      if (vehicles.manager.active) vehicles.manager.exitVehicle();
+      const y = world.getGroundHeight(x, z);
+      player.controller.teleport(x, y, z, yaw);
+      player.camera.setYaw(yaw);
+      save.updatePlayer({ x, y, z, heading: yaw });
+    },
     setDebugCamera: (px: number, py: number, pz: number, tx: number, ty: number, tz: number) => {
       debugCamera = { px, py, pz, tx, ty, tz };
     },
@@ -2528,6 +2652,8 @@ async function boot(): Promise<void> {
     window.removeEventListener('orientationchange', resize);
     document.removeEventListener('visibilitychange', onVisibility);
     traffic.dispose();
+    train?.dispose();
+    train = null;
     police.dispose();
     missions?.dispose();
     story?.dispose();

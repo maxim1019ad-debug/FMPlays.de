@@ -139,6 +139,16 @@ export interface RigVisualState {
   healthFrac: number;
   lightbarOn: boolean;
   engineOn: boolean;
+  /** Zweirad-Schräglage in Radiant (negativ = rechts). */
+  lean?: number;
+  /** Gabelstapler-Hub 0..1. */
+  lift?: number;
+  /** Kipplaster-Mulde 0..1. */
+  bedTilt?: number;
+  /** Bustüren geöffnet. */
+  doorsOpen?: boolean;
+  /** Fahrrad: gerade am Treten. */
+  pedaling?: boolean;
 }
 
 interface WheelRig {
@@ -206,6 +216,17 @@ export class VehicleRig {
   private flatMask = 0;
   private readonly lightbarGroup = new THREE.Group();
   private readonly roofSignGroup = new THREE.Group();
+  /** Zweirad-Fahrerfigur mit Helm (statt Auto-Fahrer). */
+  private readonly riderGroup = new THREE.Group();
+  /** Sonderanbauteile (Gabel, Bustüren, Kupplung) unabhängig vom GLB. */
+  private readonly specialGroup = new THREE.Group();
+  private readonly liftGroup = new THREE.Group();
+  private readonly doorPanels: Array<{ mesh: THREE.Mesh; closedZ: number; openZ: number }> = [];
+  private readonly riderLegs: THREE.Object3D[] = [];
+  private tipperNode: THREE.Object3D | null = null;
+  private tipperBaseRotX = 0;
+  private readonly isTwoWheeler: boolean;
+  private isBikeBicycle = false;
   /** Innenraum (Armaturenbrett, Sitze, Türverkleidung, Rückspiegel) – nur bei Innenansicht sichtbar. */
   private readonly interiorGroup = new THREE.Group();
   /** Fahrerfigur (Rumpf, Kopf, Beine, Arme) – von außen durch die Scheiben sichtbar. */
@@ -242,6 +263,8 @@ export class VehicleRig {
 
   constructor(spec: VehicleSpec) {
     this.spec = spec;
+    this.isTwoWheeler = spec.category === 'bike' || spec.category === 'bicycle';
+    this.isBikeBicycle = spec.category === 'bicycle';
     this.root.name = `Vehicle_${spec.id}`;
     this.bodyRoll.name = 'BodyRoll';
     this.root.add(this.bodyRoll);
@@ -261,6 +284,11 @@ export class VehicleRig {
     this.bodyRoll.add(this.driverBodyGroup);
     this.steeringGroup.name = 'Steering';
     this.bodyRoll.add(this.steeringGroup);
+    this.riderGroup.name = 'Rider';
+    this.riderGroup.visible = false;
+    this.bodyRoll.add(this.riderGroup);
+    this.specialGroup.name = 'Special';
+    this.bodyRoll.add(this.specialGroup);
     this.interiorLight = new THREE.PointLight(0xffe2b8, 0, 4.5, 2);
     this.interiorLight.name = 'InteriorLight';
     this.interiorLight.visible = false;
@@ -483,12 +511,26 @@ export class VehicleRig {
     this.kitGroup.name = 'TuningKits';
     this.kitGroup.add(this.kitWing, this.kitFrontLip, this.kitRoofRack);
     this.bodyRoll.add(this.kitGroup);
-    this.buildTuningKits();
-
-    // Detail-Optik (unabhängig vom Template): Grill, Schilder, Auspuff, Spiegel, Spoiler, Innenraum.
-    this.buildDetailOverlay(headY);
-    // Fahrerfigur + Lenkrad (immer sichtbar, auch von außen durch die Scheiben).
-    this.buildCabin();
+    const carLike =
+      !spec.category ||
+      spec.category === 'car' ||
+      spec.category === 'pickup' ||
+      spec.category === 'truck' ||
+      spec.category === 'bus' ||
+      spec.category === 'construction';
+    if (carLike) {
+      this.buildTuningKits();
+      // Detail-Optik (unabhängig vom Template): Grill, Schilder, Auspuff, Spiegel, Spoiler, Innenraum.
+      this.buildDetailOverlay(headY);
+      // Fahrerfigur + Lenkrad (immer sichtbar, auch von außen durch die Scheiben).
+      this.buildCabin();
+    } else {
+      this.kitGroup.visible = false;
+    }
+    if (this.isTwoWheeler) {
+      this.buildTwoWheelerParts();
+    }
+    this.buildSpecialParts();
     // Detail- und Leuchten-Meshes je Material bündeln (aus ~46 werden ~12 Draw Calls).
     mergeMeshesByMaterial(this.detailGroup, (geo) => this.trackGeometry(geo));
     mergeMeshesByMaterial(this.plateGroup, (geo) => this.trackGeometry(geo));
@@ -566,9 +608,10 @@ export class VehicleRig {
       wheel.steerPivot.scale.set(tire.width, tire.size, tire.size);
     }
 
-    this.kitWing.visible = tuning.bodyKit === 'wing';
-    this.kitFrontLip.visible = tuning.bodyKit === 'frontLip';
-    this.kitRoofRack.visible = tuning.bodyKit === 'roofRack';
+    const allowKits = !this.isTwoWheeler && this.spec.category !== 'trailer' && this.spec.category !== 'train';
+    this.kitWing.visible = allowKits && tuning.bodyKit === 'wing';
+    this.kitFrontLip.visible = allowKits && tuning.bodyKit === 'frontLip';
+    this.kitRoofRack.visible = allowKits && tuning.bodyKit === 'roofRack';
   }
 
   private applyPaintFinish(): void {
@@ -624,6 +667,141 @@ export class VehicleRig {
     this.kitWing.visible = false;
     this.kitFrontLip.visible = false;
     this.kitRoofRack.visible = false;
+  }
+
+  // ------------------------------------------------------------ Zweirad & Sonderteile
+
+  /** Fahrerfigur für Motorrad/Roller/Fahrrad (Helm, Haltung je Stil). */
+  private buildTwoWheelerParts(): void {
+    const spec = this.spec;
+    const H = spec.height;
+    const hl = spec.halfLength;
+    const style = spec.bikeStyle ?? 'superbike';
+    this.driverBodyGroup.visible = false;
+    this.steeringGroup.visible = false;
+    const dark = new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.7, metalness: 0.35 });
+    const cloth = new THREE.MeshStandardMaterial({ color: 0x1f6f78, roughness: 0.86 });
+    const pants = new THREE.MeshStandardMaterial({ color: 0x232a36, roughness: 0.9 });
+    const skin = new THREE.MeshStandardMaterial({ color: 0xc98f66, roughness: 0.75 });
+    const helmet = new THREE.MeshStandardMaterial({ color: this.paintColor ?? spec.bodyColor, roughness: 0.22, metalness: 0.55, envMapIntensity: 1.6 });
+    const visor = new THREE.MeshStandardMaterial({ color: 0x0b1016, roughness: 0.08, metalness: 0.6, envMapIntensity: 2.0 });
+    const rearLight = new THREE.MeshStandardMaterial({ color: 0x4a0606, emissive: new THREE.Color(0xff1a10), emissiveIntensity: 1.4, roughness: 0.2 });
+    this.ownedMaterials.push(dark, cloth, pants, skin, helmet, visor, rearLight);
+
+    const box = (w: number, h: number, d: number): THREE.BoxGeometry => this.trackGeometry(new THREE.BoxGeometry(w, h, d));
+    const add = (
+      parent: THREE.Object3D,
+      geometry: THREE.BufferGeometry,
+      material: THREE.Material,
+      x: number,
+      y: number,
+      z: number,
+      rx = 0,
+      rz = 0,
+    ): THREE.Mesh => {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(x, y, z);
+      mesh.rotation.x = rx;
+      mesh.rotation.z = rz;
+      mesh.castShadow = false;
+      parent.add(mesh);
+      return mesh;
+    };
+
+    const g = this.riderGroup;
+    g.visible = true;
+    const seatY = H * (this.isBikeBicycle ? 0.58 : 0.52);
+    const seatZ = -hl * 0.16;
+    const lean = style === 'chopper' ? -0.24 : style === 'enduro' ? 0.06 : style === 'scooter' ? -0.02 : 0.3;
+    const barY = style === 'chopper' ? H * 1.0 : H * 0.84;
+    const barZ = hl * (style === 'chopper' ? 0.46 : 0.4);
+    const torsoY = seatY + 0.36;
+    const torsoZ = seatZ + 0.06 + lean * 0.25;
+
+    // Becken, Rumpf, Nacken, Kopf
+    add(g, box(0.34, 0.16, 0.28), pants, 0, seatY + 0.04, seatZ);
+    add(g, box(0.36, 0.52, 0.25), cloth, 0, torsoY, torsoZ, lean);
+    add(g, box(0.1, 0.1, 0.1), skin, 0, torsoY + 0.34, torsoZ + lean * 0.18 + 0.04);
+    const headY = torsoY + 0.48;
+    const headZ = torsoZ + lean * 0.3 + 0.06;
+    add(g, box(0.22, 0.22, 0.22), this.isBikeBicycle ? skin : helmet, 0, headY, headZ);
+    const helmetMesh = add(g, this.trackGeometry(new THREE.SphereGeometry(0.155, 14, 10)), this.isBikeBicycle ? helmet : helmet, 0, headY + 0.03, headZ - 0.01);
+    helmetMesh.scale.set(1, 0.95, 1.08);
+    add(g, box(0.2, 0.09, 0.05), visor, 0, headY + 0.02, headZ + 0.14);
+
+    // Arme reichen zur Stange (Chopper: hoch und weit, Sportler: flach)
+    for (const side of [1, -1]) {
+      const sx = side * 0.22;
+      add(g, box(0.11, 0.11, 0.62), cloth, sx, (torsoY + 0.2 + barY) / 2 - 0.05, (torsoZ + barZ) / 2, style === 'chopper' ? -0.85 : -0.42, side * 0.06);
+      add(g, box(0.09, 0.09, 0.09), skin, side * 0.26, barY - 0.02, barZ, 0, 0);
+    }
+
+    // Beine: Hüfte → Knie → Fußraste (Fahrrad: Pedalstellung, wippt beim Treten)
+    for (const side of [1, -1]) {
+      const leg = new THREE.Group();
+      leg.position.set(side * 0.12, seatY - 0.02, seatZ + 0.06);
+      const thigh = add(leg, box(0.13, 0.13, 0.46), pants, 0, 0.02, 0.22, 0.7);
+      const shin = add(leg, box(0.11, 0.42, 0.12), pants, 0, -0.16, 0.4, 0.05);
+      add(leg, box(0.12, 0.09, 0.24), dark, 0, -0.37, 0.44);
+      void thigh;
+      void shin;
+      g.add(leg);
+      if (this.isBikeBicycle) this.riderLegs.push(leg);
+    }
+
+    // Rücklicht am Heck
+    const tail = new THREE.Mesh(box(0.14, 0.07, 0.05), rearLight);
+    tail.position.set(0, H * 0.62, -hl - 0.01);
+    enableBloom(tail);
+    this.specialGroup.add(tail);
+    void dark;
+  }
+
+  /** Sonderanbauteile: Gabelstapler-Gabel, Bustüren, Sattelkupplung. */
+  private buildSpecialParts(): void {
+    const spec = this.spec;
+    const hl = spec.halfLength;
+    const dark = new THREE.MeshStandardMaterial({ color: 0x1b1f24, roughness: 0.5, metalness: 0.6, envMapIntensity: 1.0 });
+    const warn = new THREE.MeshStandardMaterial({ color: 0xf2c200, roughness: 0.55, metalness: 0.2 });
+    const doorGlass = new THREE.MeshStandardMaterial({ color: 0x16222c, roughness: 0.12, metalness: 0.4, transparent: true, opacity: 0.72, envMapIntensity: 1.4 });
+    this.ownedMaterials.push(dark, warn, doorGlass);
+
+    if (spec.hasLift) {
+      const mast = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.7, 1.9, 0.1)), dark);
+      mast.position.set(0, 1.15, hl + 0.12);
+      this.specialGroup.add(mast);
+      const backrest = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.78, 1.0, 0.07)), warn);
+      backrest.position.set(0, 1.0, hl + 0.2);
+      this.liftGroup.add(backrest);
+      for (const side of [1, -1]) {
+        const tine = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.11, 0.05, 1.05)), dark);
+        tine.position.set(side * 0.24, 0.16, hl + 0.7);
+        this.liftGroup.add(tine);
+      }
+      this.liftGroup.name = 'ForkLift';
+      this.specialGroup.add(this.liftGroup);
+    }
+
+    if (spec.doorCount && spec.doorCount > 0) {
+      const count = spec.doorCount;
+      for (let i = 0; i < count; i += 1) {
+        const t = count === 1 ? 0 : (i / (count - 1) - 0.5) * 1.1;
+        const closedZ = -hl * 0.42 + (-t + 0.5) * hl * 1.1;
+        const panel = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.05, 1.95, 1.1)), doorGlass);
+        panel.position.set(-spec.halfWidth - 0.01, 1.45, closedZ);
+        this.specialGroup.add(panel);
+        this.doorPanels.push({ mesh: panel, closedZ, openZ: closedZ - 1.2 });
+      }
+    }
+
+    if (spec.trailerSpecId) {
+      const plate = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.9, 0.1, 0.7)), dark);
+      plate.position.set(0, 0.98, -hl * 0.72);
+      this.specialGroup.add(plate);
+      const kingpin = new THREE.Mesh(this.trackGeometry(new THREE.CylinderGeometry(0.07, 0.07, 0.16, 10)), warn);
+      kingpin.position.set(0, 1.06, -hl * 0.82);
+      this.specialGroup.add(kingpin);
+    }
   }
 
   // ------------------------------------------------------------ Detail-Optik (für alle Modelle)
@@ -935,6 +1113,8 @@ export class VehicleRig {
     this.driverBodyGroup.visible = !interior;
     // Gesamtes Außenmodell (GLB oder prozedural: Karosserie, Scheiben, Anbauteile, Räder) ausblenden.
     this.modelContainer.visible = !interior;
+    this.riderGroup.visible = !interior && this.isTwoWheeler;
+    this.specialGroup.visible = !interior;
     for (const mesh of this.allBodyMeshes) mesh.visible = !interior;
     for (const mesh of this.glassMeshes) mesh.visible = !interior;
     this.overlayGroup.visible = !interior && !this.lodFar;
@@ -955,11 +1135,75 @@ export class VehicleRig {
 
   // ------------------------------------------------------------ Prozeduraler Fallback
 
+  /** Einfacher prozeduraler Zweirad-Fallback, falls das GLB nicht lädt. */
+  private buildBikeProcedural(): void {
+    const spec = this.spec;
+    const W = spec.halfWidth * 2;
+    const L = spec.halfLength * 2;
+    const H = spec.height;
+    const group = new THREE.Group();
+    group.name = 'ProceduralBike';
+    this.modelContainer.add(group);
+    const dark = new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.55, metalness: 0.5 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.9, metalness: 0.02 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0xd8dde3, roughness: 0.16, metalness: 1.0, envMapIntensity: 1.8 });
+    this.ownedMaterials.push(dark, tireMat, rimMat);
+    this.rimMaterials.push(rimMat);
+
+    const tank = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(W * 0.72, H * 0.22, L * 0.36)), this.bodyMaterial);
+    tank.position.set(0, H * 0.52, 0);
+    tank.castShadow = true;
+    this.allBodyMeshes.push(tank);
+    group.add(tank);
+    const seat = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(W * 0.5, 0.08, L * 0.32)), dark);
+    seat.position.set(0, H * 0.62, -L * 0.14);
+    group.add(seat);
+    const frame = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.08, 0.08, L * 0.62)), dark);
+    frame.position.set(0, H * 0.42, -L * 0.02);
+    group.add(frame);
+    const fork = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.07, H * 0.62, 0.07)), dark);
+    fork.position.set(0, H * 0.56, spec.halfLength * 0.34);
+    fork.rotation.x = 0.26;
+    group.add(fork);
+    const bar = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(W + 0.3, 0.04, 0.04)), dark);
+    bar.position.set(0, H * 0.88, spec.halfLength * 0.34);
+    group.add(bar);
+
+    const radius = this.isBikeBicycle ? 0.34 : clamp(H * 0.2, 0.24, 0.32);
+    const width = this.isBikeBicycle ? 0.07 : 0.15;
+    const axleZ = spec.wheelBase * 0.5;
+    const tireGeo = this.trackGeometry(new THREE.CylinderGeometry(radius, radius, width, 18));
+    tireGeo.rotateZ(Math.PI / 2);
+    const rimGeo = this.trackGeometry(new THREE.CylinderGeometry(radius * 0.6, radius * 0.6, width * 0.7, 12));
+    rimGeo.rotateZ(Math.PI / 2);
+    const layout: Array<{ key: WheelKey; z: number; front: boolean }> = [
+      { key: 'fl', z: axleZ, front: true },
+      { key: 'rl', z: -axleZ, front: false },
+    ];
+    for (const w of layout) {
+      const steerPivot = new THREE.Group();
+      steerPivot.position.set(0, radius, w.z);
+      const spinGroup = new THREE.Group();
+      steerPivot.add(spinGroup);
+      spinGroup.add(new THREE.Mesh(tireGeo, tireMat), new THREE.Mesh(rimGeo, rimMat));
+      group.add(steerPivot);
+      this.wheels.push({ key: w.key, steerPivot, spinGroup, radius, front: w.front, baseY: radius });
+      const offset = new THREE.Vector3(0, 0, w.z);
+      if (w.front) this.frontWheelOffsets.push(offset);
+      else this.rearWheelOffsets.push(offset);
+    }
+    for (const offset of this.exhaustOffsets) offset.set(0.2, 0.3, -spec.halfLength);
+  }
+
   private buildProcedural(): void {
     this.clearVisual();
     this.hasTemplate = false;
     this.detailGroup.visible = true;
     this.rimMaterials.length = 0;
+    if (this.isTwoWheeler) {
+      this.buildBikeProcedural();
+      return;
+    }
     const spec = this.spec;
     const W = spec.halfWidth * 2;
     const L = spec.halfLength * 2;
@@ -1185,6 +1429,26 @@ export class VehicleRig {
       object.receiveShadow = false;
     });
 
+    // Bewegliche Sonder-Knoten (Kippmulde, Gabel) merken und vom Verschmelzen ausnehmen.
+    this.tipperNode = null;
+    const specialRoots = new Set<THREE.Object3D>();
+    model.traverse((obj) => {
+      const lower = obj.name.toLowerCase();
+      if (lower.includes('tipper') && !this.tipperNode) {
+        this.tipperNode = obj;
+        this.tipperBaseRotX = obj.rotation.x;
+        specialRoots.add(obj);
+      }
+    });
+    const inSpecialSubtree = (obj: THREE.Object3D): boolean => {
+      let cur: THREE.Object3D | null = obj;
+      while (cur && cur !== model) {
+        if (specialRoots.has(cur)) return true;
+        cur = cur.parent;
+      }
+      return false;
+    };
+
     // GLB-Teile bündeln: Karosserie, Scheiben und einfarbige Details je zu einem Mesh
     // (aus ~34 Einzelmeshes werden ~10 Draw Calls pro Fahrzeug).
     const wheelRoots = new Set<THREE.Object3D>();
@@ -1210,7 +1474,7 @@ export class VehicleRig {
     const relMatrix = new THREE.Matrix4();
     this.allBodyMeshes.length = 0;
     for (const mesh of glbMeshes) {
-      if (!mesh.visible || inWheelSubtree(mesh) || Array.isArray(mesh.material)) continue;
+      if (!mesh.visible || inWheelSubtree(mesh) || inSpecialSubtree(mesh) || Array.isArray(mesh.material)) continue;
       const mat = mesh.material;
       const isBody = mat === this.bodyMaterial;
       const isGlass = mat === this.glassMaterial;
@@ -1381,6 +1645,8 @@ export class VehicleRig {
     this.allBodyMeshes.length = 0;
     this.shadowMeshes.length = 0;
     this.glassMeshes.length = 0;
+    this.tipperNode = null;
+    this.tipperBaseRotX = 0;
     for (const offset of this.exhaustOffsets) {
       // Exhaust-Positionen werden aus den Maßen neu berechnet (unten).
       offset.set(offset.x, 0.26, -this.spec.halfLength - 0.02);
@@ -1410,15 +1676,41 @@ export class VehicleRig {
 
     // Body-Roll (Neigen in Kurven, Nicken beim Beschleunigen/Bremsen).
     const steerNorm = clamp(state.steer / 0.58, -1, 1);
-    const targetRoll = -steerNorm * Math.min(1, speedFrac * 1.3) * 0.085;
-    const targetPitch = -clamp(state.accel / 16, -1, 1) * 0.04;
-    const smooth = 1 - Math.exp(-safeDt * 7);
+    let targetRoll = -steerNorm * Math.min(1, speedFrac * 1.3) * 0.085;
+    let targetPitch = -clamp(state.accel / 16, -1, 1) * 0.04;
+    if (this.isTwoWheeler) {
+      // Zweirad legt sich in Kurven (Schräglage kommt aus der Physik).
+      targetRoll = state.lean ?? -steerNorm * Math.min(1, speedFrac * 1.3) * 0.36;
+      targetPitch = 0;
+    }
+    const smooth = 1 - Math.exp(-safeDt * (this.isTwoWheeler ? 13 : 7));
     this.roll += (targetRoll - this.roll) * smooth;
     this.pitch += (targetPitch - this.pitch) * smooth;
     this.bodyRoll.rotation.z = this.roll;
     this.bodyRoll.rotation.x = this.pitch;
     // Leichtes Wanken bei starkem Drift.
-    this.bodyRoll.position.y = Math.sin(this.time * 9) * 0.008 * Math.min(1, speedFrac * 3);
+    this.bodyRoll.position.y = this.isTwoWheeler ? 0 : Math.sin(this.time * 9) * 0.008 * Math.min(1, speedFrac * 3);
+
+    // Sonderteile: Gabelhub, Bustüren, Kippmulde, Fahrrad-Pedalieren.
+    if (this.spec.hasLift) {
+      this.liftGroup.position.y = clamp(state.lift ?? 0, 0, 1) * 1.55;
+    }
+    if (this.doorPanels.length > 0) {
+      const open = state.doorsOpen === true;
+      for (const door of this.doorPanels) {
+        const shift = open ? door.openZ - door.closedZ : 0;
+        door.mesh.position.z += (door.closedZ + shift - door.mesh.position.z) * (1 - Math.exp(-safeDt * 10));
+      }
+    }
+    if (this.tipperNode) {
+      this.tipperNode.rotation.x = this.tipperBaseRotX - clamp(state.bedTilt ?? 0, 0, 1) * 0.62;
+    }
+    if (this.isBikeBicycle && this.riderLegs.length > 0) {
+      const phase = this.time * (state.pedaling ? 9 : 0);
+      for (let i = 0; i < this.riderLegs.length; i += 1) {
+        this.riderLegs[i]!.rotation.x = state.pedaling ? Math.sin(phase + i * Math.PI) * 0.34 : 0;
+      }
+    }
 
     // Bremslichter.
     const tailTarget = !state.engineOn ? 0.15 : state.braking || state.handbrake ? 4.4 : 1.2;

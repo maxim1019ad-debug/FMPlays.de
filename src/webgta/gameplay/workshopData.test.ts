@@ -74,9 +74,14 @@ test('Werkstatt-Katalog: Kategorien, Preise und Auswahl passen zum Auftrag', () 
   assert.equal(getWorkshopActions('horn', ctx).length, 3);
 
   const vehicles = getWorkshopActions('vehicles', ctx);
-  assert.equal(vehicles.length, 7);
-  assert.equal(VEHICLE_OFFERS.length, 7);
-  for (const offer of VEHICLE_OFFERS) assert.ok(offer.price >= 800 && offer.price <= 4000);
+  assert.equal(vehicles.length, VEHICLE_OFFERS.length);
+  assert.equal(VEHICLE_OFFERS.length, 21);
+  for (const offer of VEHICLE_OFFERS) assert.ok(offer.price >= 300 && offer.price <= 10500);
+  for (const id of ['falkeGP', 'sattelzug', 'stadtbus', 'gabelstapler', 'stadtrad']) {
+    assert.ok(VEHICLE_OFFERS.some((offer) => offer.specId === id), `${id} fehlt im Autohaus`);
+  }
+  // Auflieger und U-Bahn sind keine Kauf-Fahrzeuge.
+  assert.ok(!VEHICLE_OFFERS.some((offer) => offer.specId === 'semiTrailer' || offer.specId === 'ubahn'));
 });
 
 test('Werkstatt: Motor, Turbo, Bremsen und Reifen liefern die richtige Physik', () => {

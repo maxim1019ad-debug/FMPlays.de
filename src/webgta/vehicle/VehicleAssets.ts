@@ -57,6 +57,12 @@ export class VehicleTemplateCache {
   private readonly templates = new Map<string, VehicleTemplate>();
   private readonly pending = new Map<string, Promise<VehicleTemplate | null>>();
 
+  /** Cache-Schlüssel: gleiche GLB-Datei kann mit anderer Ziellänge genutzt werden (z. B. Motorrad). */
+  private keyFor(url: string, spec: VehicleSpec): string {
+    const hidden = spec.hideNodes && spec.hideNodes.length > 0 ? `|${spec.hideNodes.join(',')}` : '';
+    return `${url}|${spec.length}${hidden}`;
+  }
+
   constructor() {
     // Die Kenney-Fahrzeug-GLBs verweisen auf eine externe Textures/colormap.png, die nicht
     // im Repo liegt. Statt einer fehlgeschlagenen Anfrage (Konsole/Warnung) eine leere Textur
@@ -71,28 +77,39 @@ export class VehicleTemplateCache {
   }
 
   load(url: string, spec: VehicleSpec): Promise<VehicleTemplate | null> {
-    const existing = this.templates.get(url);
+    const key = this.keyFor(url, spec);
+    const existing = this.templates.get(key);
     if (existing) return Promise.resolve(existing);
-    const running = this.pending.get(url);
+    const running = this.pending.get(key);
     if (running) return running;
     const task = this.loadInternal(url, spec)
       .then((template) => {
-        if (template) this.templates.set(url, template);
-        this.pending.delete(url);
+        if (template) this.templates.set(key, template);
+        this.pending.delete(key);
         return template;
       })
       .catch((error: unknown) => {
         console.warn(`[WebGTA] Fahrzeugmodell ${url} konnte nicht geladen werden, nutze prozeduralen Bau.`, error);
-        this.pending.delete(url);
+        this.pending.delete(key);
         return null;
       });
-    this.pending.set(url, task);
+    this.pending.set(key, task);
     return task;
   }
 
   private async loadInternal(url: string, spec: VehicleSpec): Promise<VehicleTemplate | null> {
     const gltf = await this.loader.loadAsync(url);
     const source = gltf.scene;
+    // Eigene, nicht benötigte Modellteile ausblenden (z. B. eingebauter Auflieger des Sattelzugs).
+    if (spec.hideNodes && spec.hideNodes.length > 0) {
+      const hidden = spec.hideNodes.map((name) => name.toLowerCase());
+      const toRemove: THREE.Object3D[] = [];
+      source.traverse((object) => {
+        const lower = object.name.toLowerCase();
+        if (hidden.some((name) => lower === name || lower.startsWith(name))) toRemove.push(object);
+      });
+      for (const object of toRemove) object.parent?.remove(object);
+    }
     source.updateMatrixWorld(true);
     // Ersatz-Textur der Kenney-Modelle wieder entfernen (Aussehen bleibt die einfarbige Lackierung).
     source.traverse((object) => {

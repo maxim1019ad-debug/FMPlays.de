@@ -13,16 +13,19 @@ function drive(physics: VehiclePhysics, input: VehicleInputState, seconds: numbe
 const gas: VehicleInputState = { throttle: 1, brake: 0, steer: 0, handbrake: false, nitro: false };
 const coast: VehicleInputState = { throttle: 0, brake: 0, steer: 0, handbrake: false, nitro: false };
 
-test('Fahrzeugdaten: 6 Fahrzeuge in 5 Klassen, fiktive Namen', () => {
+test('Fahrzeugdaten: 22 Fahrzeuge in 14 Klassen, fiktive Namen', () => {
   const specs = Object.values(VEHICLE_SPECS);
-  assert.equal(specs.length, 6);
+  assert.equal(specs.length, 22);
   const classes = new Set(specs.map((s) => s.classId));
-  for (const id of ['sedan', 'sport', 'muscle', 'suv', 'taxi', 'police']) {
+  for (const id of [
+    'sedan', 'sport', 'muscle', 'suv', 'taxi', 'police',
+    'bike', 'bicycle', 'pickup', 'truck', 'bus', 'coach', 'construction', 'train',
+  ]) {
     assert.ok(classes.has(id as never), `Klasse ${id} fehlt`);
   }
   for (const spec of specs) {
     assert.ok(spec.name.length > 0);
-    assert.ok(spec.maxSpeed > 20);
+    assert.ok(spec.maxSpeed > 10);
   }
 });
 

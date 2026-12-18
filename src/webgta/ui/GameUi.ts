@@ -968,6 +968,16 @@ export class GameUi {
     this.hud.setTelemetry(inVehicle, speedKmh, gear, nitro);
   }
 
+  /** Zusatzanzeigen für neue Fahrzeugarten (Fahrrad-Tritt, Sonderfunktion). */
+  setVehicleExtra(extra: { pedalStamina: number | null; actionLabel: string; actionActive: boolean } | null): void {
+    this.hud.setVehicleExtra(extra);
+  }
+
+  /** U-Bahn-Hinweis beim Mitfahren. */
+  setTrainInfo(text: string | null): void {
+    this.hud.setTrainInfo(text);
+  }
+
   setPlayerPose(x: number, z: number, heading: number): void {
     this.hud.setPlayerPose(x, z, heading);
     this.phone?.setPlayerPose(x, z, heading);

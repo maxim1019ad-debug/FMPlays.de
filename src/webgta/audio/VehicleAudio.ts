@@ -19,7 +19,7 @@ interface EngineUpdate {
   nitro: boolean;
   siren: boolean;
   /** Fahrzeugart für die Motor-Variante (Standard: Auto). */
-  engineKind?: 'car' | 'truck';
+  engineKind?: 'car' | 'truck' | 'bike' | 'none';
   /** Tonhöhe aus dem Fahrzeugklassen-Profil (1 = neutral). */
   tone?: number;
 }
@@ -60,7 +60,7 @@ export class VehicleAudio {
   private sampleEngineSource: AudioBufferSourceNode | null = null;
   private sampleEngineFilter: BiquadFilterNode | null = null;
   private sampleEngineGain: GainNode | null = null;
-  private sampleEngineKind: 'car' | 'truck' | null = null;
+  private sampleEngineKind: 'car' | 'truck' | 'bike' | 'none' | null = null;
   private sampleTireSource: AudioBufferSourceNode | null = null;
   private sampleTireGain: GainNode | null = null;
   private sampleSirenSource: AudioBufferSourceNode | null = null;
@@ -293,7 +293,8 @@ export class VehicleAudio {
     }
 
     this.syncSampleLayers(ctx, now, state, rpm, load, slip, speed);
-    const sampleEngine = this.sampleEngineSource !== null;
+    const silent = (state.engineKind ?? 'car') === 'none';
+    const sampleEngine = this.sampleEngineSource !== null || silent;
     const sampleTire = this.sampleTireSource !== null;
     const sampleSiren = this.sampleSirenSource !== null;
 
@@ -370,36 +371,56 @@ export class VehicleAudio {
   ): void {
     const master = this.master;
     if (!master) return;
-    const kind: 'car' | 'truck' = state.engineKind ?? 'car';
+    const kind: 'car' | 'truck' | 'bike' | 'none' = state.engineKind ?? 'car';
     if (this.sampleEngineKind !== kind) {
       const carA = getSample(ctx, 'engine_car_1');
       const carB = getSample(ctx, 'engine_car_2');
-      const buffer = kind === 'truck' ? getSample(ctx, 'engine_truck') : Math.random() < 0.5 ? carA ?? carB : carB ?? carA;
-      if (buffer) {
+      if (kind === 'none') {
+        // Fahrrad: kein Motor, nur Reifenrollen (kein Sample-Layer).
         this.stopSampleNode(this.sampleEngineSource);
         this.sampleEngineSource?.disconnect();
         this.sampleEngineFilter?.disconnect();
         this.sampleEngineGain?.disconnect();
-        const source = ctx.createBufferSource();
-        source.buffer = buffer;
-        source.loop = true;
-        const filter = ctx.createBiquadFilter();
-        filter.type = 'lowpass';
-        filter.frequency.value = 900;
-        filter.Q.value = 0.7;
-        const gain = ctx.createGain();
-        gain.gain.value = 0;
-        source.connect(filter).connect(gain).connect(master);
-        source.start(now);
-        this.sampleEngineSource = source;
-        this.sampleEngineFilter = filter;
-        this.sampleEngineGain = gain;
+        this.sampleEngineSource = null;
+        this.sampleEngineFilter = null;
+        this.sampleEngineGain = null;
         this.sampleEngineKind = kind;
+      } else {
+        // Motorrad nutzt die Auto-Aufnahme mit hoher Tonhöhe; LKW/Bus die LKW-Aufnahme.
+        const buffer =
+          kind === 'truck'
+            ? getSample(ctx, 'engine_truck')
+            : Math.random() < 0.5
+              ? carA ?? carB
+              : carB ?? carA;
+        if (buffer) {
+          this.stopSampleNode(this.sampleEngineSource);
+          this.sampleEngineSource?.disconnect();
+          this.sampleEngineFilter?.disconnect();
+          this.sampleEngineGain?.disconnect();
+          const source = ctx.createBufferSource();
+          source.buffer = buffer;
+          source.loop = true;
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.value = 900;
+          filter.Q.value = 0.7;
+          const gain = ctx.createGain();
+          gain.gain.value = 0;
+          source.connect(filter).connect(gain).connect(master);
+          source.start(now);
+          this.sampleEngineSource = source;
+          this.sampleEngineFilter = filter;
+          this.sampleEngineGain = gain;
+          this.sampleEngineKind = kind;
+        }
       }
     }
-    if (this.sampleEngineSource && this.sampleEngineGain) {
-      const tone = clamp(state.tone ?? 1, 0.5, 1.8);
-      const rate = clamp((rpm / 1900) * tone, 0.55, 3.6);
+    if (kind === 'none') {
+      this.sampleEngineGain?.gain.setTargetAtTime(0, now, 0.05);
+    } else if (this.sampleEngineSource && this.sampleEngineGain) {
+      const tone = clamp(state.tone ?? 1, 0.5, 2.4);
+      const rate = clamp((rpm / 1900) * tone, 0.55, 4.2);
       this.sampleEngineSource.playbackRate.setTargetAtTime(rate, now, 0.05);
       this.sampleEngineFilter?.frequency.setTargetAtTime(380 + load * 1700 + rpm * 0.1 + (state.nitro ? 500 : 0), now, 0.05);
       this.sampleEngineGain.gain.setTargetAtTime(

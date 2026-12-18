@@ -93,6 +93,11 @@ export class Hud {
   private readonly speedEl: HTMLElement;
   private readonly gearEl: HTMLElement;
   private readonly nitroFill: HTMLSpanElement;
+  private readonly pedalRow: HTMLDivElement;
+  private readonly pedalFill: HTMLSpanElement;
+  private readonly pedalValue: HTMLSpanElement;
+  private readonly vehicleActionEl: HTMLDivElement;
+  private readonly trainEl: HTMLDivElement;
   private readonly missionEl: HTMLDivElement;
   private readonly missionTitleEl: HTMLElement;
   private readonly missionMsgEl: HTMLElement;
@@ -124,6 +129,10 @@ export class Hud {
   private readonly naviDistEl: HTMLElement;
   private readonly naviTurnEl: HTMLElement;
   private readonly naviTeleportBtn: HTMLButtonElement;
+  private lastPedalPct = -1;
+  private pedalVisible = false;
+  private lastActionKey = '';
+  private lastTrainText = '';
   private readonly teleportFadeEl: HTMLDivElement;
   private readonly bigMap: BigMap;
   private bigMapTarget = { x: Number.NaN, z: Number.NaN, active: false };
@@ -371,6 +380,19 @@ export class Hud {
     this.gearEl.textContent = 'Gang 1';
     const nitroBar = make('div', 'wg-nitro', this.vehicleEl);
     this.nitroFill = make('span', undefined, nitroBar);
+    // Fahrrad-Tritt-Ausdauer (nur beim Fahrrad sichtbar)
+    this.pedalRow = make('div', 'wg-vehicle__pedal', this.vehicleEl);
+    this.pedalRow.hidden = true;
+    make('span', 'wg-vehicle__pedal-label', this.pedalRow).textContent = 'Tritt';
+    const pedalBar = make('div', 'wg-bar wg-bar--pedal', this.pedalRow);
+    this.pedalFill = make('span', undefined, pedalBar);
+    this.pedalValue = make('span', 'wg-bar-value', this.pedalRow);
+    this.pedalValue.textContent = '100';
+    // Sonderfunktion (Gabel, Mulde, Türen, Auflieger): Hinweis-Chip
+    this.vehicleActionEl = make('div', 'wg-vehicle__action', this.vehicleEl);
+    this.vehicleActionEl.hidden = true;
+    this.trainEl = make('div', 'wg-train', this.root);
+    this.trainEl.hidden = true;
 
     // --- Zielkreuz, Treffermarker, Vignette, Richtungspfeil
     this.crosshairEl = make('div', 'wg-crosshair', this.root);
@@ -560,6 +582,13 @@ export class Hud {
       this.lastInVehicle = inVehicle;
       this.vehicleEl.hidden = !inVehicle;
       this.minimap.setInVehicle(inVehicle);
+      if (!inVehicle) {
+        this.pedalRow.hidden = true;
+        this.pedalVisible = false;
+        this.lastPedalPct = -1;
+        this.vehicleActionEl.hidden = true;
+        this.lastActionKey = '';
+      }
     }
     if (!inVehicle) return;
     const speed = Math.round(speedKmh);
@@ -576,6 +605,54 @@ export class Hud {
       this.lastNitro = nitroPct;
       this.nitroFill.style.width = `${nitroPct}%`;
     }
+  }
+
+  /** Zusatzanzeigen für neue Fahrzeugarten (Fahrrad-Ausdauer, Sonderfunktion). */
+  setVehicleExtra(extra: { pedalStamina: number | null; actionLabel: string; actionActive: boolean } | null): void {
+    if (!extra) {
+      if (this.pedalVisible) {
+        this.pedalVisible = false;
+        this.pedalRow.hidden = true;
+      }
+      if (this.lastActionKey !== '') {
+        this.lastActionKey = '';
+        this.vehicleActionEl.hidden = true;
+      }
+      return;
+    }
+    const hasPedal = extra.pedalStamina !== null;
+    if (hasPedal !== this.pedalVisible) {
+      this.pedalVisible = hasPedal;
+      this.pedalRow.hidden = !hasPedal;
+      this.lastPedalPct = -1;
+    }
+    if (hasPedal) {
+      const pct = Math.round(Math.max(0, Math.min(1, extra.pedalStamina ?? 0)) * 100);
+      if (pct !== this.lastPedalPct) {
+        this.lastPedalPct = pct;
+        this.pedalFill.style.width = `${pct}%`;
+        this.pedalValue.textContent = String(pct);
+        this.pedalRow.classList.toggle('is-low', pct <= 30);
+      }
+    }
+    const label = extra.actionLabel.trim();
+    const key = label ? `${label}|${extra.actionActive ? 'on' : 'off'}` : '';
+    if (key !== this.lastActionKey) {
+      this.lastActionKey = key;
+      this.vehicleActionEl.hidden = label.length === 0;
+      if (label) {
+        this.vehicleActionEl.textContent = `[X] ${label}${extra.actionActive ? ' · aktiv' : ''}`;
+      }
+    }
+  }
+
+  /** Statusanzeige beim Mitfahren in der U-Bahn (null = ausblenden). */
+  setTrainInfo(text: string | null): void {
+    const value = text ?? '';
+    if (value === this.lastTrainText) return;
+    this.lastTrainText = value;
+    this.trainEl.hidden = value.length === 0;
+    if (value) this.trainEl.textContent = value;
   }
 
   setPlayerPose(x: number, z: number, heading: number): void {

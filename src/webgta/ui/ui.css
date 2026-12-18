@@ -648,6 +648,57 @@
   transition: width 0.12s linear;
 }
 
+/* Fahrrad-Tritt-Ausdauer + Sonderfunktions-Hinweis im Fahrzeug-HUD */
+.wg-vehicle__pedal {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  align-self: center;
+}
+
+.wg-vehicle__pedal-label {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #9fb0c8;
+}
+
+.wg-bar--pedal {
+  width: 58px;
+}
+
+.wg-vehicle__pedal.is-low .wg-bar--pedal span {
+  background: linear-gradient(90deg, #f97316, #ef4444);
+}
+
+.wg-vehicle__action {
+  font-size: 10px;
+  font-weight: 700;
+  color: #ffd23f;
+  white-space: nowrap;
+  padding: 3px 7px;
+  border-radius: 8px;
+  background: rgba(255, 210, 63, 0.12);
+  border: 1px solid rgba(255, 210, 63, 0.38);
+}
+
+.wg-train {
+  position: absolute;
+  left: 50%;
+  top: max(12px, env(safe-area-inset-top));
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border-radius: 11px;
+  background: rgba(7, 11, 22, 0.74);
+  border: 1px solid rgba(255, 210, 63, 0.45);
+  color: #eaf2ff;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 12;
+}
+
 /* Zielkreuz, Treffermarker, Vignette, Richtungspfeil */
 .wg-crosshair {
   position: absolute;
@@ -870,7 +921,7 @@
   bottom: max(14px, env(safe-area-inset-bottom));
   display: grid;
   grid-template-columns: repeat(4, 54px);
-  grid-template-rows: repeat(4, 50px);
+  grid-template-rows: repeat(5, 50px);
   gap: 5px;
   pointer-events: none;
 }
@@ -947,6 +998,20 @@
   grid-row: 4;
   border-color: rgba(255, 210, 63, 0.65);
   background: rgba(255, 210, 63, 0.14);
+}
+
+/* Fünfte Reihe: AKTION (Gabel, Mulde, Türen, Auflieger) */
+.wg-ctl-btn--vehicle-action {
+  grid-column: 4;
+  grid-row: 5;
+  border-color: rgba(255, 210, 63, 0.7);
+  background: rgba(255, 210, 63, 0.16);
+  font-size: 8px;
+}
+
+.wg-ctl-btn--vehicle-action.is-active {
+  background: rgba(255, 210, 63, 0.45);
+  border-color: #ffd23f;
 }
 
 .wg-ctl-btn--heal.is-active {
@@ -1758,7 +1823,7 @@
 
   .wg-ctl__buttons {
     grid-template-columns: repeat(4, 56px);
-    grid-template-rows: repeat(4, 44px);
+    grid-template-rows: repeat(5, 44px);
     gap: 4px;
   }
 
@@ -1777,6 +1842,7 @@
   .wg-ctl-btn--fire { grid-column: 2; grid-row: 4; }
   .wg-ctl-btn--heal { grid-column: 3; grid-row: 4; }
   .wg-ctl-btn--parachute { grid-column: 4; grid-row: 4; }
+  .wg-ctl-btn--vehicle-action { grid-column: 3; grid-row: 5; }
 
   .wg-hud--touch .wg-cover-indicator {
     bottom: calc(max(8px, env(safe-area-inset-bottom)) + 250px);

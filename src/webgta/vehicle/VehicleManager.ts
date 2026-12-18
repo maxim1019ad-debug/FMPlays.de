@@ -22,7 +22,7 @@ import { DrivingInputProcessor, type RawDrivingInput } from './drivingInput';
 import { VehicleRig, type RigVisualState } from './VehicleRig';
 import { interiorEyeOffset, shouldRenderInterior } from './carView';
 import type { VehicleTemplateCache } from './VehicleAssets';
-import { clamp, getVehicleSpec, lerp } from './vehicleData';
+import { clamp, getVehicleSpec, lerp, type VehicleSpec } from './vehicleData';
 import { computePerformance, defaultTuning, sanitizeTuning, type VehicleTuning } from './tuning';
 
 export interface VehicleManagerOptions {
@@ -59,6 +59,8 @@ interface VehicleEntry {
   gear: number;
   /** Effekt-Takt für Qualm/Funken bei platten Reifen. */
   flatFxTimer: number;
+  /** Optionaler Auflieger (Sattelzug) mit eigener Darstellung. */
+  trailer?: { rig: VehicleRig };
 }
 
 const EXIT_CLEARANCE = 0.85;
@@ -134,6 +136,23 @@ export class VehicleManager {
     rig.root.position.set(x, 0, z);
     rig.root.rotation.y = heading;
     this.scene.add(rig.root);
+    let trailerRig: VehicleRig | undefined;
+    if (spec.trailerSpecId) {
+      const trailerSpec = getVehicleSpec(spec.trailerSpecId);
+      trailerRig = new VehicleRig(trailerSpec);
+      trailerRig.root.position.set(physics.trailerPose.x, 0, physics.trailerPose.z);
+      trailerRig.root.rotation.y = physics.trailerPose.heading;
+      this.scene.add(trailerRig.root);
+      if (trailerSpec.glb) {
+        void this.templates.load(trailerSpec.glb, trailerSpec).then((template) => {
+          if (!template || this.disposed) return;
+          if (!trailerRig!.usesTemplate) {
+            trailerRig!.applyTemplate(template);
+            trailerRig!.applyTuning(defaultTuning());
+          }
+        });
+      }
+    }
     const entry: VehicleEntry = {
       id: `${specId}_${this.vehicles.length}`,
       physics,
@@ -156,6 +175,7 @@ export class VehicleManager {
       rpm: 850,
       gear: 1,
       flatFxTimer: 0,
+      trailer: trailerRig ? { rig: trailerRig } : undefined,
     };
     this.vehicles.push(entry);
     this.setTuning(entry, tuning ?? defaultTuning());
@@ -187,6 +207,7 @@ export class VehicleManager {
   /** Startet im angegebenen Fahrzeug (Spieler sitzt am Steuer). */
   enterVehicle(entry: VehicleEntry): boolean {
     if (entry.physics.destroyed) return false;
+    if (entry.physics.isTrailer || entry.physics.spec.category === 'train') return false;
     this.active = entry;
     this.onFoot = false;
     this.driveInput.reset();
@@ -267,8 +288,12 @@ export class VehicleManager {
     let best: VehicleEntry | null = null;
     let bestDist = ENTER_RANGE;
     for (const entry of this.vehicles) {
-      if (entry.physics.destroyed) continue;
-      const dist = Math.hypot(entry.physics.x - this.playerPos.x, entry.physics.z - this.playerPos.z);
+      if (entry.physics.destroyed || entry.physics.isTrailer || entry.physics.spec.category === 'train') continue;
+      const dist = Math.max(
+        0,
+        Math.hypot(entry.physics.x - this.playerPos.x, entry.physics.z - this.playerPos.z) -
+          Math.max(0, entry.physics.spec.halfLength - 2.4),
+      );
       if (dist <= bestDist) {
         best = entry;
         bestDist = dist;
@@ -497,6 +522,20 @@ export class VehicleManager {
     if (this.input.wasPressed('cameraView') && this.active) {
       this.cycleCameraMode();
     }
+    // Sonderfunktion (Taste X / Touch-Knopf AKTION): Gabel, Mulde, Türen, Auflieger.
+    if (this.input.wasPressed('vehicleAction') && this.active) {
+      const entry = this.active;
+      if (entry.physics.triggerAction()) {
+        this.bus?.emit('onNotification', {
+          text: entry.physics.lastActionMessage,
+          tone: 'info',
+          durationMs: 1800,
+        });
+        if (entry.physics.isBicycle && entry.physics.lastActionMessage === 'Außer Puste – kurz rollen lassen') {
+          this.audio.playShift();
+        }
+      }
+    }
 
     for (const entry of this.vehicles) {
       const isPlayer = entry === this.active;
@@ -522,7 +561,8 @@ export class VehicleManager {
         this.audio.playShift();
       }
       active.prevGear = p.gear;
-      if (shouldRenderInterior(true, this.interiorView, this.photoMode)) {
+      const interiorAllowed = this.canUseInterior(p.spec);
+      if (shouldRenderInterior(true, this.interiorView && interiorAllowed, this.photoMode)) {
         const spec = p.spec;
         const eye = interiorEyeOffset(spec);
         this.camera.updateInterior(safeDt, p.x, p.z, p.heading, {
@@ -553,7 +593,7 @@ export class VehicleManager {
         slip: p.slip,
         nitro: p.nitroActive,
         siren: p.spec.hasLightbar && !p.destroyed,
-        engineKind: p.spec.id === 'terraHauler' || /truck|lkw|hauler/i.test(p.spec.name) ? 'truck' : 'car',
+        engineKind: this.engineKindFor(p.profile.family, p.spec.id, p.spec.name),
         tone: p.profile.engineTone,
       });
     } else {
@@ -574,6 +614,19 @@ export class VehicleManager {
         nitro: false,
       });
     }
+  }
+
+  private canUseInterior(spec: VehicleSpec): boolean {
+    const cat = spec.category;
+    return cat !== 'bike' && cat !== 'bicycle' && cat !== 'train' && cat !== 'trailer';
+  }
+
+  private engineKindFor(family: string | undefined, specId: string, name: string): 'car' | 'truck' | 'bike' | 'none' {
+    if (family === 'bicycle') return 'none';
+    if (family === 'bike') return 'bike';
+    if (family === 'truck' || family === 'bus' || family === 'construction' || family === 'train') return 'truck';
+    if (specId === 'terraHauler' || /truck|lkw|hauler/i.test(name)) return 'truck';
+    return 'car';
   }
 
   private updateVehicleVisual(entry: VehicleEntry, dt: number, isPlayer: boolean): void {
@@ -616,9 +669,39 @@ export class VehicleManager {
       healthFrac,
       lightbarOn: spec.hasLightbar && !p.destroyed,
       engineOn: !p.destroyed,
+      lean: p.lean,
+      lift: p.lift,
+      bedTilt: p.bedTilt,
+      doorsOpen: p.doorsOpen,
+      pedaling: p.pedaling,
     };
     rig.updateVisual(dt, state);
     rig.setFlatTires(p.tireMask);
+
+    // Auflieger (Sattelzug) mitbewegen und mitzeichnen.
+    const trailer = entry.trailer;
+    if (trailer) {
+      const pose = p.trailerPose;
+      trailer.rig.root.position.set(pose.x, 0, pose.z);
+      trailer.rig.root.rotation.y = pose.heading;
+      trailer.rig.setSpotEnabled(false);
+      trailer.rig.updateVisual(dt, {
+        vLong: p.vLong,
+        speed: p.speed,
+        steer: 0,
+        accel: 0,
+        braking: p.braking,
+        handbrake: false,
+        nitroActive: false,
+        indicator: 0,
+        healthFrac,
+        lightbarOn: false,
+        engineOn: !p.destroyed,
+      });
+      const tdx = pose.x - this.camera.getCamera().position.x;
+      const tdz = pose.z - this.camera.getCamera().position.z;
+      trailer.rig.setLod(tdx * tdx + tdz * tdz > 100 * 100);
+    }
 
     // Plattfuß: Qualm an platten Reifen (alle Spielerfahrzeuge).
     if (p.tireMask !== 0 && !p.destroyed && p.speed > 1.2) {
@@ -636,7 +719,7 @@ export class VehicleManager {
     }
 
     // Innenansicht nur am aktiven Spielerauto und nicht im Fotomodus.
-    const interiorActive = shouldRenderInterior(isPlayer, this.interiorView, this.photoMode);
+    const interiorActive = shouldRenderInterior(isPlayer, this.interiorView && this.canUseInterior(spec), this.photoMode);
     rig.setInteriorView(interiorActive);
 
     // LOD anhand der Kameradistanz (Innenansicht nie ausblenden).
@@ -745,9 +828,23 @@ export class VehicleManager {
     onFoot: boolean;
     carView: 'exterior' | 'interior';
     cameraMode: CarCameraMode;
+    category: string;
+    lean: number;
+    pedalStamina: number;
+    pedalExhausted: boolean;
+    pedaling: boolean;
+    lift: number;
+    bedTilt: number;
+    doorsOpen: boolean;
+    trailerCoupled: boolean;
+    trailerX: number;
+    trailerZ: number;
+    trailerHeading: number;
+    actionHint: string;
     list: Array<{ id: string; name: string; x: number; z: number; template: boolean; health: number }>;
   } {
     const active = this.active;
+    const ap = active?.physics;
     return {
       activeId: active?.id ?? null,
       activeName: active?.physics.spec.name ?? null,
@@ -766,6 +863,19 @@ export class VehicleManager {
       onFoot: this.onFoot,
       carView: this.interiorView ? 'interior' : 'exterior',
       cameraMode: this.cameraMode,
+      category: ap?.spec.category ?? 'car',
+      lean: ap?.lean ?? 0,
+      pedalStamina: ap?.pedalStamina ?? 1,
+      pedalExhausted: ap?.pedalExhausted ?? false,
+      pedaling: ap?.pedaling ?? false,
+      lift: ap?.lift ?? 0,
+      bedTilt: ap?.bedTilt ?? 0,
+      doorsOpen: ap?.doorsOpen ?? false,
+      trailerCoupled: ap?.trailerCoupled ?? false,
+      trailerX: ap?.trailerPose.x ?? 0,
+      trailerZ: ap?.trailerPose.z ?? 0,
+      trailerHeading: ap?.trailerPose.heading ?? 0,
+      actionHint: ap?.actionHint ?? '',
       list: this.vehicles.map((v) => ({
         id: v.id,
         name: v.physics.spec.name,
@@ -782,6 +892,7 @@ export class VehicleManager {
     this.disposed = true;
     for (const entry of this.vehicles) {
       entry.rig.dispose();
+      entry.trailer?.rig.dispose();
     }
     this.vehicles.length = 0;
     this.active = null;

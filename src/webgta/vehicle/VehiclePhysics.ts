@@ -1,4 +1,11 @@
-import { clamp, lerp, moveToward, type VehicleSpec } from './vehicleData';
+import { clamp, getVehicleSpec, lerp, moveToward, type VehicleSpec } from './vehicleData';
+import {
+  canCoupleTrailer,
+  stepPedalStamina,
+  stepTrailerPose,
+  twoWheelerLean,
+  type TrailerPose,
+} from './attachments';
 import {
   DEFAULT_PERFORMANCE,
   DEFAULT_TUNING,
@@ -135,6 +142,35 @@ export class VehiclePhysics {
   /** Platte Reifen als Bit-Maske (fl=1, fr=2, rl=4, rr=8); 0 = alle heil. */
   tireMask = 0;
 
+  // ------------------------------------------------------------ Neue Fahrzeugarten
+  /** Zweirad (Motorrad/Roller/Fahrrad): kippt in Kurven, schmaler. */
+  readonly isTwoWheeler: boolean;
+  readonly isBicycle: boolean;
+  readonly isTrailer: boolean;
+  /** Schräglage in Radiant (negativ = rechts), für Rig und Tests. */
+  lean = 0;
+  /** Fahrrad-Tritt-Ausdauer 0..1. */
+  pedalStamina = 1;
+  /** true, wenn die Tritt-Ausdauer leer ist und erst regenerieren muss. */
+  pedalExhausted = false;
+  /** true, wenn in diesem Schritt getreten wird. */
+  pedaling = false;
+  /** Gabelstapler-Hub 0..1 (weich nachgeführt). */
+  lift = 0;
+  liftTarget = 0;
+  /** Kipplaster-Mulde 0..1 (weich nachgeführt). */
+  bedTilt = 0;
+  bedTiltTarget = 0;
+  /** Bustüren geöffnet. */
+  doorsOpen = false;
+  /** Sattelzug: Auflieger angekuppelt? */
+  trailerCoupled = true;
+  /** Position des Aufliegers (auch abgekuppelt). */
+  readonly trailerPose: TrailerPose = { x: 0, z: 0, heading: 0 };
+  private readonly trailerHalfLength: number;
+  /** Meldung für UI/Notification der letzten Sonderfunktion. */
+  lastActionMessage = '';
+
   /** Aufpralle des letzten Schritts (wird nicht neu allokiert). */
   readonly impacts: VehicleImpact[] = [];
 
@@ -147,6 +183,22 @@ export class VehiclePhysics {
     this.spec = spec;
     this.profile = resolveVehicleProfile(spec);
     this.health = spec.maxHealth;
+    this.isTwoWheeler = spec.category === 'bike' || spec.category === 'bicycle';
+    this.isBicycle = spec.category === 'bicycle';
+    this.isTrailer = spec.category === 'trailer';
+    this.trailerHalfLength = spec.trailerSpecId ? getVehicleSpec(spec.trailerSpecId).halfLength : 0;
+    this.resetTrailer();
+  }
+
+  /** Setzt den Auflieger direkt hinter den Sattelzug. */
+  private resetTrailer(): void {
+    this.trailerCoupled = true;
+    if (!this.spec.trailerSpecId) return;
+    const hitchX = this.x - Math.sin(this.heading) * this.spec.halfLength;
+    const hitchZ = this.z - Math.cos(this.heading) * this.spec.halfLength;
+    this.trailerPose.heading = this.heading;
+    this.trailerPose.x = hitchX - Math.sin(this.heading) * this.trailerHalfLength;
+    this.trailerPose.z = hitchZ - Math.cos(this.heading) * this.trailerHalfLength;
   }
 
   reset(x: number, z: number, heading: number): void {
@@ -181,7 +233,64 @@ export class VehiclePhysics {
     this.nitroCooldown = 0;
     this.collisionCooldown = 0;
     this.lastAccel = 0;
+    this.lean = 0;
+    this.pedalStamina = 1;
+    this.pedalExhausted = false;
+    this.pedaling = false;
+    this.lift = 0;
+    this.liftTarget = 0;
+    this.bedTilt = 0;
+    this.bedTiltTarget = 0;
+    this.doorsOpen = false;
+    this.lastActionMessage = '';
+    this.resetTrailer();
     this.impacts.length = 0;
+  }
+
+  /**
+   * Sonderfunktion (Taste X / Touch-Knopf AKTION):
+   * Gabel heben/senken, Mulde kippen, Bustüren, Auflieger kuppeln/abkuppeln.
+   */
+  triggerAction(): boolean {
+    const spec = this.spec;
+    if (this.destroyed || this.isTrailer) return false;
+    if (spec.hasLift) {
+      this.liftTarget = this.liftTarget > 0.5 ? 0 : 1;
+      this.lastActionMessage = this.liftTarget > 0.5 ? 'Gabel hebt' : 'Gabel senkt';
+      return true;
+    }
+    if (spec.hasTipper) {
+      this.bedTiltTarget = this.bedTiltTarget > 0.5 ? 0 : 1;
+      this.lastActionMessage = this.bedTiltTarget > 0.5 ? 'Mulde kippt hoch' : 'Mulde fährt runter';
+      return true;
+    }
+    if (spec.doorCount && spec.doorCount > 0) {
+      this.doorsOpen = !this.doorsOpen;
+      this.lastActionMessage = this.doorsOpen ? 'Türen geöffnet' : 'Türen geschlossen';
+      return true;
+    }
+    if (spec.trailerSpecId) {
+      if (this.trailerCoupled) {
+        this.trailerCoupled = false;
+        this.lastActionMessage = 'Auflieger abgekuppelt';
+        return true;
+      }
+      const hitchX = this.x - Math.sin(this.heading) * spec.halfLength;
+      const hitchZ = this.z - Math.cos(this.heading) * spec.halfLength;
+      if (canCoupleTrailer(this.trailerPose, hitchX, hitchZ)) {
+        this.trailerCoupled = true;
+        this.lastActionMessage = 'Auflieger angekuppelt';
+        return true;
+      }
+      this.lastActionMessage = 'Zu weit weg zum Ankuppeln';
+      return false;
+    }
+    return false;
+  }
+
+  /** Hilfstext für die Sonderfunktion (leer = keine). */
+  get actionHint(): string {
+    return this.spec.actionHint ?? '';
   }
 
   /** Beschleunigung (m/s²) für die visuelle Nickbewegung der Karosserie. */
@@ -248,7 +357,18 @@ export class VehiclePhysics {
     const nitroThrust = 1.8 * perf.nitroThrustMul;
     const nitroTop = 1.14 * perf.nitroTopMul;
 
-    const throttle = this.destroyed ? 0 : clamp(input.throttle, 0, 1);
+    let throttle = this.destroyed ? 0 : clamp(input.throttle, 0, 1);
+    if (this.isBicycle) {
+      const pedalState = { stamina: this.pedalStamina, exhausted: this.pedalExhausted };
+      const pedal = stepPedalStamina(pedalState, safeDt, throttle);
+      this.pedalStamina = pedalState.stamina;
+      this.pedalExhausted = pedalState.exhausted;
+      this.pedaling = pedal.pedaling;
+      if (pedal.justExhausted) this.lastActionMessage = 'Außer Puste – kurz rollen lassen';
+      throttle *= pedal.powerScale;
+    } else {
+      this.pedaling = false;
+    }
     const brake = this.destroyed ? 0 : clamp(input.brake, 0, 1);
     const steerInput = this.destroyed ? 0 : clamp(input.steer, -1, 1);
     const handbrake = !this.destroyed && input.handbrake;
@@ -422,6 +542,16 @@ export class VehiclePhysics {
     if (this.heading > Math.PI) this.heading -= Math.PI * 2;
     if (this.heading < -Math.PI) this.heading += Math.PI * 2;
 
+    // Zweirad: Schräglage in Kurven (weich nachgeführt).
+    if (this.isTwoWheeler) {
+      const maxLean = this.isBicycle ? 0.2 : this.spec.bikeStyle === 'superbike' ? 0.46 : this.spec.bikeStyle === 'scooter' ? 0.28 : 0.36;
+      const speedRef = this.isBicycle ? 4 : 7;
+      const targetLean = twoWheelerLean(this.steer, Math.abs(vLong), maxLean, speedRef);
+      this.lean += (targetLean - this.lean) * (1 - Math.exp(-safeDt * 8));
+    } else {
+      this.lean = 0;
+    }
+
     // Weltgeschwindigkeit mit der ALTEN Blickrichtung zusammensetzen: die Drehung des
     // Fahrzeugs erzeugt dadurch Quergeschwindigkeit (vLat), die der Grip abbaut → Drift.
     this.vx = sinH * vLong + -cosH * vLat;
@@ -442,6 +572,15 @@ export class VehiclePhysics {
     this.x += this.vx * safeDt;
     this.z += this.vz * safeDt;
     this.resolveCollisions(colliders);
+
+    // Auflieger folgt der Sattelkupplung; Gabel/Mulde fahren weich zum Ziel.
+    if (spec.trailerSpecId && this.trailerCoupled) {
+      const hitchX = this.x - Math.sin(this.heading) * spec.halfLength;
+      const hitchZ = this.z - Math.cos(this.heading) * spec.halfLength;
+      stepTrailerPose(this.trailerPose, hitchX, hitchZ, this.trailerHalfLength);
+    }
+    if (spec.hasLift) this.lift = moveToward(this.lift, this.liftTarget, 0.45 * safeDt);
+    if (spec.hasTipper) this.bedTilt = moveToward(this.bedTilt, this.bedTiltTarget, 0.5 * safeDt);
 
     // ---------------------------------------------------------- Abgeleitete Werte
     this.vLong = this.vx * nSin + this.vz * nCos;

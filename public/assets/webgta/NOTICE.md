@@ -107,6 +107,19 @@ Es werden keine echten Marken, Logos oder Fahrzeugnamen verwendet. Fahrzeuge und
 | `vehicles/grab3d/1990s-sports-car.glb` | https://grab3d.com/models/vehicles/1990s-sports-car/ | Grab3D | CC0 1.0 |
 | `vehicles/grab3d/1990s-suv.glb` | https://grab3d.com/models/vehicles/1990s-suv/ | Grab3D | CC0 1.0 |
 | `vehicles/grab3d/1990s-taxi.glb` | https://grab3d.com/models/vehicles/1990s-taxi/ | Grab3D | CC0 1.0 |
+| `vehicles/grab3d/motorcycle.glb` | https://grab3d.com/models/vehicles/motorcycle/ (Light-Variante; dient als Basis für Superbike, Chopper und Enduro, Unterschiede über Länge, Farbe und Rig-Anbauten) | Grab3D | CC0 1.0 |
+| `vehicles/grab3d/scooter.glb` | https://grab3d.com/models/vehicles/scooter/ | Grab3D | CC0 1.0 |
+| `vehicles/grab3d/bicycle.glb` | https://grab3d.com/models/vehicles/bicycle/ (Light-Variante) | Grab3D | CC0 1.0 |
+| `vehicles/grab3d/semi-truck.glb` | https://grab3d.com/models/vehicles/semi-truck/ (Auflieger-Knoten im Rig ausgeblendet) | Grab3D | CC0 1.0 |
+| `vehicles/grab3d/truck-trailer.glb` | https://grab3d.com/models/vehicles/truck-trailer/ (Light-Variante) | Grab3D | CC0 1.0 |
+| `vehicles/grab3d/city-bus.glb` | https://grab3d.com/models/vehicles/city-bus/ | Grab3D | CC0 1.0 |
+| `vehicles/grab3d/double-decker-bus.glb` | https://grab3d.com/models/vehicles/double-decker-bus/ | Grab3D | CC0 1.0 |
+| `vehicles/grab3d/1990s-pickup-truck.glb` | https://grab3d.com/models/vehicles/1990s-pickup-truck/ | Grab3D | CC0 1.0 |
+| `vehicles/grab3d/garbage-truck.glb` | https://grab3d.com/models/vehicles/garbage-truck/ (Light-Variante) | Grab3D | CC0 1.0 |
+| `vehicles/grab3d/dump-truck.glb` | https://grab3d.com/models/vehicles/dump-truck/ | Grab3D | CC0 1.0 |
+| `vehicles/grab3d/tractor.glb` | https://grab3d.com/models/vehicles/tractor/ | Grab3D | CC0 1.0 |
+| `vehicles/grab3d/forklift.glb` | https://grab3d.com/models/vehicles/forklift/ (Light-Variante) | Grab3D | CC0 1.0 |
+| `vehicles/grab3d/subway-car.glb` | https://grab3d.com/models/vehicles/subway-car/ (Light-Variante) | Grab3D | CC0 1.0 |
 | `real3/models/palm_tree.glb` | https://grab3d.com/models/nature/palm-tree/ | Grab3D | CC0 1.0 |
 
 ## Echte Gebäude-Modelle (`buildings/`)

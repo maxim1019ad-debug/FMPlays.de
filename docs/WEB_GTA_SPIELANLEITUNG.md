@@ -43,6 +43,8 @@ Es gibt Tag und Nacht und manchmal Regen.
 | Wohnungstür: kaufen / betreten / verlassen | E |
 | Im Safehouse: schlafen / Waffenschrank | E an Bett oder Schrank |
 | Auto ein- oder aussteigen | F |
+| U-Bahn an einer Station ein- oder aussteigen (wenn Türen offen) | F |
+| Sonderfunktion im Fahrzeug (Gabel, Mulde, Türen, Auflieger) | X |
 | Waffe wechseln | Q oder 1–4 |
 | Schießen | Linke Maustaste |
 | Zielen | Rechte Maustaste |
@@ -105,7 +107,7 @@ aus – wie stark, stellst du in der Pause unter **Kamera-Rückzentrierung** ein
 - **Mit Fußgängern reden**: Geh nah an eine Person heran. Dann erscheint unten ein großer Knopf
   **„Reden mit …“** (mindestens 44 px hoch). Tippe ihn an. Im Gespräch sind die Touch-Knöpfe
   ausgeblendet, damit nichts überlappt. Wähle eine von 2 bis 3 Antworten oder tippe **Beenden**.
-- **Im Auto**: oben rechts erscheinen **HUPE** und **RADIO**.
+- **Im Auto**: oben rechts erscheinen **HUPE** und **RADIO**. Für Gabelstapler, Kipplaster, Busse und Sattelzug gibt es unten rechts den Knopf **AKTION** (entspricht Taste **X**). Die **U-Bahn** betrittst und verlässt du an Stationen mit **EIN/AUS** (entspricht **F**), sobald die Türen offen sind.
 - **Türen und Wohnungen**: In der Nähe einer Tür oder Wohnung erscheint unten ein großer Knopf
   (mindestens 44 px hoch). Tippe ihn an, um zu kaufen, zu betreten, zu schlafen oder zu verlassen.
   Im Safehouse gibt es oben rechts den Knopf **„Verlassen“**.
@@ -221,7 +223,7 @@ nächsten Missionsstart.
   hell auf. Der Teleport kostet kein Leben und keinen Schaden; die Mission läuft danach normal
   weiter. Das Navi führt dich dann wie gewohnt vom Start zum Ziel. Das geht auch bei Kapitel- und
   Beat-Zielen und wenn du im Story-Modus zurück ins freie Spiel gehst.
-- **Spielversion:** Im Start- und Pausenmenü steht die Version **v2.3**.
+- **Spielversion:** Im Start- und Pausenmenü steht die Version **v2.6**.
 - **Taste B** öffnet und schließt die große Karte.
 
 ## Begehbare Gebäude
@@ -397,6 +399,37 @@ Im Pausenmenü siehst du deine **Statistik** und **12 Erfolge**, zum Beispiel:
 - **Lenkung:** Bei hohem Tempo schlägt die Lenkung weniger ein. Bei niedrigem Tempo bist du wendiger.
 - **Klassen:** Jedes Fahrzeug gehört zu einer Klasse mit eigenen Werten für Masse, Leistung, Höchstgeschwindigkeit, Grip, Federung, Bremsen, Lenkung und Sound: Kompakt, Limousine, Kombi, Coupé, Sport, Hyper, Klassiker, Muscle, SUV, Offroad, Pickup, Van, Taxi und Stretch-Limousine. Sport und Hyper sind sehr schnell, brechen aber leichter aus. Offroad, SUV und Pickup halten auf Schotter und Gras besser. Van und Stretch-Limousine sind schwer und träge.
 - **Verkehr und Polizei:** NPC-Autos und Polizei nutzen dieselben Untergrund- und Klassenregeln. Bei Regen fahren sie vorsichtiger.
+
+## Neue Fahrzeuge (v2.6)
+
+Alle neuen Fahrzeuge stehen im **Autohaus** zum Kauf, die meisten auch als NPC-Verkehr. In der **Werkstatt** kannst du sie wie gewohnt lackieren und aufrüsten (mindestens Lack; Felgen und Tuning-Kits wo sinnvoll). Die Modelle sind echte **CC0-Modelle von Grab3D** (Quellen in `public/assets/webgta/NOTICE.md`).
+
+| Fahrzeug | Art | Besonderheit | Preis |
+| --- | --- | --- | --- |
+| Falke GP | Superbike | schnellster Antritt, legt sich stark in Kurven | 3.800 $ |
+| Road Rebel | Chopper | langer Radstand, bequemes Cruisen | 2.600 $ |
+| Trail Hog | Enduro | leicht, wendig, gut abseits der Straße | 2.300 $ |
+| City Roller | Roller | wendig für die Stadt, geringe Spitze | 900 $ |
+| Stadtrad | Fahrrad | trittst du mit eigener **Tritt-Ausdauer** (siehe unten) | 300 $ |
+| Kasten-LKW | Nutzfahrzeug | schwer, träge, robust | 4.500 $ |
+| Sattelzug | Nutzfahrzeug | mit **Auflieger**, per X ab- und ankuppeln | 9.000 $ |
+| Stadtbus | Bus | 3 Türen (X), 45 Plätze | 7.500 $ |
+| Reisebus | Reisebus | 2 Türen (X), 72 Plätze, hoch | 10.500 $ |
+| Pickup 90 | Pickup | offene Ladefläche, 2 Plätze | 2.800 $ |
+| Müllwagen | Nutzfahrzeug | schwer, für Transport-Missionen | 8.500 $ |
+| Kipplaster | Baustelle | Mulde per X hoch- und runterkippen | 8.000 $ |
+| Traktor | Baustelle | langsam, wendig, stark | 4.200 $ |
+| Gabelstapler | Baustelle | Gabel per X heben und senken | 2.500 $ |
+| U-Bahn | Schiene | nicht kaufbar, fährt auf eigener Ringstrecke um die Stadt | – |
+
+**So nutzt du die Besonderheiten:**
+
+- **Zweiräder (Superbike, Chopper, Enduro, Roller, Fahrrad):** Sie sind schmal, beschleunigen schnell und legen sich in Kurven schräg. Bei Sturz oder Kollision steigst du wie gewohnt mit **F** aus. Superbike, Chopper und Enduro teilen sich ein Modell und sind über Länge, Farbe und Fahrerhaltung unterschieden.
+- **Fahrrad-Ausdauer:** Die Leiste „Tritt“ im Fahrzeug-HUD zeigt deine Ausdauer. Beim Treten (Gas) sinkt sie, beim Rollen ohne Gas erholt sie sich. Ist sie leer, musst du kurz rollen lassen, bis du wieder treten kannst.
+- **Sattelzug:** Der Auflieger hängt automatisch dran. Mit **X** kuppelst du ihn ab. Fahr dann zurück und halte die Sattelkupplung nah an den Auflieger (Hinweis beachten), um mit **X** wieder anzukuppeln.
+- **Gabelstapler / Kipplaster:** Mit **X** hebst/senkst du die Gabel bzw. kippst die Mulde hoch und runter. Am Handy ist das der Knopf **AKTION**.
+- **Busse:** Mit **X** öffnest und schließt du die Türen.
+- **U-Bahn:** Rund um die Stadt fährt eine U-Bahn auf eigener ebenerdiger Schiene mit vier Stationen: **Nordbahnhof**, **Ostbahnhof**, **Südbahnhof**, **Westbahnhof** (jeweils in der Mitte der Nord-, Ost-, Süd- und Westseite außerhalb der Ringautobahn). Steh an einer Station, wenn der Zug hält und die Türen offen sind, und drücke **F**, um einzusteigen. Während der Fahrt siehst du im HUD die nächste Station und die Entfernung. An der nächsten Station hält der Zug, öffnet die Türen und du steigst mit **F** wieder aus. Die U-Bahn ist nicht kaufbar, kann aber für Missionen genutzt werden (du bist während der Fahrt sicher unterwegs).
 
 ## Polizei und Fahndung
 
