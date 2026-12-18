@@ -186,6 +186,9 @@ async function boot(): Promise<void> {
     coarsePointer,
     maxTouchPoints: typeof navigator !== 'undefined' ? navigator.maxTouchPoints : 0,
   });
+  photoHintText.textContent = touchCapable
+    ? 'Fotomodus: Ziehen = drehen, zwei Finger = zoomen'
+    : 'Fotomodus: Ziehen = drehen, Rad = zoomen, ESC/F10 = beenden';
   const bus = new EventBus<WebGtaEvents>();
   const input = new InputManager(window, { pointerLockElement: canvas });
   const audio = new AudioEngine();
@@ -1128,6 +1131,17 @@ async function boot(): Promise<void> {
   // Fotomodus: Kamera um Spieler oder aktives Auto, blendet HUD/Audio/Eingaben aus.
   const photoFocus = new THREE.Vector3();
   let photoMutedBefore = false;
+  // Fotomodus-Ziehen/Wischen, Pinch-Zoom: Zeigerzustand (wird beim Beenden geleert).
+  let photoDragging = false;
+  let photoLastX = 0;
+  let photoLastY = 0;
+  let photoPinchDistance = 0;
+  const photoPointers = new Map<number, { x: number; y: number }>();
+  const resetPhotoPointers = (): void => {
+    photoPointers.clear();
+    photoDragging = false;
+    photoPinchDistance = 0;
+  };
   photoMode = new PhotoMode({
     camera: renderer.camera,
     getFocus: () => {
@@ -1145,6 +1159,7 @@ async function boot(): Promise<void> {
     onStateChange: (active) => {
       appElement.classList.toggle('wg-photo-mode', active);
       photoHint.hidden = !active;
+      resetPhotoPointers();
       if (active) {
         photoMutedBefore = audio.isMuted;
         audio.setMuted(true);
@@ -1414,11 +1429,6 @@ async function boot(): Promise<void> {
   };
 
   // Fotomodus-Ziehen/Wischen, Pinch-Zoom und Mausrad auf dem Canvas.
-  let photoDragging = false;
-  let photoLastX = 0;
-  let photoLastY = 0;
-  let photoPinchDistance = 0;
-  const photoPointers = new Map<number, { x: number; y: number }>();
   const photoPointerDistance = (): number => {
     const pts = Array.from(photoPointers.values());
     if (pts.length < 2) return 0;

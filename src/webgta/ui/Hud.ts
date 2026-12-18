@@ -159,7 +159,9 @@ export class Hud {
       photoBtn.type = 'button';
       photoBtn.setAttribute('aria-label', 'Fotomodus');
       photoBtn.title = 'Fotomodus (F10)';
-      photoBtn.textContent = '📷';
+      // Eigenes Kamera-Symbol (SVG) statt Emoji: sieht auf jedem System gleich aus.
+      photoBtn.innerHTML =
+        '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h3l1.5-2h7L17 7h3a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.5"/></svg>';
       photoBtn.addEventListener('click', (event) => {
         event.preventDefault();
         options.onPhotoMode?.();
