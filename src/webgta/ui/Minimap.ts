@@ -1,5 +1,15 @@
 import type { MinimapData, MinimapRoad } from './minimapData';
 
+/** Sichtkegel einer Polizeieinheit (für die Minimap). */
+export interface MinimapSightCone {
+  x: number;
+  z: number;
+  heading: number;
+  halfAngle: number;
+  range: number;
+  kind?: string;
+}
+
 export interface MinimapOptions {
   /** Kantenlänge in CSS-Pixeln (quadratisch). */
   size?: number;
@@ -65,6 +75,8 @@ export class Minimap {
   private wantedLevel = 0;
   private wantedHeat = 0;
   private wantedPursuit = false;
+  private sightCones: readonly MinimapSightCone[] = [];
+  private sightKey = '';
   private shops: readonly { x: number; z: number; color: string }[] = [];
   private interiors: readonly { x: number; z: number; color: string; label: string }[] = [];
   private safehouses: readonly { x: number; z: number; color: string; label: string; last: boolean }[] = [];
@@ -202,6 +214,19 @@ export class Minimap {
     this.wantedLevel = level;
     this.wantedHeat = heat;
     this.wantedPursuit = inPursuit;
+    this.dirty = true;
+  }
+
+  /** Sichtkegel der Polizei (Autos, Beamte, Heli) auf der Minimap. */
+  setSightCones(cones: readonly MinimapSightCone[]): void {
+    let key = '';
+    for (let i = 0; i < cones.length; i += 1) {
+      const c = cones[i]!;
+      key += `${Math.round(c.x / 2)},${Math.round(c.z / 2)},${Math.round(c.heading * 10)},${Math.round(c.range)},${c.kind ?? ''};`;
+    }
+    if (key === this.sightKey) return;
+    this.sightKey = key;
+    this.sightCones = cones;
     this.dirty = true;
   }
 
@@ -439,6 +464,31 @@ export class Minimap {
       ctx.setLineDash(DASH_PATTERN);
       ctx.stroke();
       ctx.setLineDash([]);
+    }
+
+    // Sichtkegel der Polizei (nur bei aktiver Fahndung)
+    if (this.wantedLevel > 0 && this.sightCones.length > 0) {
+      ctx.save();
+      for (let i = 0; i < this.sightCones.length; i += 1) {
+        const cone = this.sightCones[i]!;
+        const cx = sx(cone.x);
+        const cy = sy(cone.z);
+        const radius = Math.max(6, cone.range * scale);
+        // Weltrichtung (sin h, cos h) → Kartenwinkel atan2(cos h, sin h).
+        const center = Math.atan2(Math.cos(cone.heading), Math.sin(cone.heading));
+        const half = Math.max(0.15, Math.min(Math.PI, cone.halfAngle));
+        const isHeli = cone.kind === 'heli';
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.arc(cx, cy, radius, center - half, center + half);
+        ctx.closePath();
+        ctx.fillStyle = isHeli ? 'rgba(170, 225, 255, 0.12)' : 'rgba(255, 70, 90, 0.14)';
+        ctx.fill();
+        ctx.lineWidth = 1;
+        ctx.strokeStyle = isHeli ? 'rgba(190, 235, 255, 0.5)' : 'rgba(255, 110, 130, 0.5)';
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     // Spieler: Auto-Symbol im Fahrzeug, sonst Pfeil mit Blickrichtung

@@ -6,7 +6,7 @@ import {
   TOAST_TEXTS,
   WEAPON_LABELS,
 } from './content';
-import { Minimap } from './Minimap';
+import { Minimap, type MinimapSightCone } from './Minimap';
 import type { MinimapData, MinimapDataProvider } from './minimapData';
 import { BigMap } from './BigMap';
 import type { NaviHudState } from '../nav/navTypes';
@@ -602,6 +602,11 @@ export class Hud {
   setMinimapData(data: MinimapData | null): void {
     this.minimap.setData(data);
     this.bigMap.setData(data);
+  }
+
+  /** Sichtkegel der Polizei auf der Minimap. */
+  setPoliceSight(cones: readonly MinimapSightCone[]): void {
+    this.minimap.setSightCones(cones);
   }
 
   /** Navi-Panel (Entfernung, Fahrtzeit, nächste Abbiegung) aktualisieren. */

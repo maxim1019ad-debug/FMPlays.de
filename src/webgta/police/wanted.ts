@@ -32,6 +32,18 @@ export const WANTED_COOLDOWN_SECONDS = 6;
  * 1 Stern in ~11 s ab, 3 Sterne in ~30 s, 5 Sterne in ~56 s – fair für Flucht und freies Spiel.
  */
 export const WANTED_COOL_RATE = 2.0;
+/** Zusätzliche Hitze pro Sekunde bei Sichtkontakt (nur wenn der Aufrufer sie aktiviert). */
+export const WANTED_SIGHT_HEAT_RATE = 0.55;
+
+/** Optionen für update(): Sichtkontakt, Heli-Verfolgung, schnelle Flucht. */
+export interface WantedUpdateOptions {
+  /** Hitze-Punkte pro Sekunde, solange die Polizei den Spieler sieht (0 = keine). */
+  sightHeatRate?: number;
+  /** true = Ruhezeit wird festgehalten (z. B. Helikopter verfolgt), Hitze kühlt nicht. */
+  holdCooldown?: boolean;
+  /** Faktor auf die Abkühlrate (z. B. 2,2 bei schneller Flucht). */
+  coolRateMul?: number;
+}
 
 export function starsForHeat(heat: number): number {
   const safe = Math.max(0, Math.min(WANTED_MAX_HEAT, Number.isFinite(heat) ? heat : 0));
@@ -128,7 +140,7 @@ export class WantedSystem {
    * Pro Frame aufrufen. `inSight` = Polizei sieht den Spieler (dann kühlt nichts ab).
    * Hitze sinkt erst nach Ablauf der Ruhezeit und nur ohne Sicht.
    */
-  update(dt: number, inSight = false, reason = ''): void {
+  update(dt: number, inSight = false, reason = '', options?: WantedUpdateOptions): void {
     if (!Number.isFinite(dt) || dt <= 0) return;
     const step = Math.min(dt, 0.25);
     this.clock += step;
@@ -141,13 +153,23 @@ export class WantedSystem {
       }
       return;
     }
-    if (inSight) {
-      // Sicht hält die Ruhezeit aufrecht, damit die Hitze nicht während der Jagd sinkt.
+    const hold = options?.holdCooldown === true;
+    if (inSight || hold) {
+      // Sicht (oder Heli-Verfolgung) hält die Ruhezeit aufrecht, damit die Hitze nicht während der Jagd sinkt.
       this.cooldownAtValue = Math.max(this.cooldownAtValue, this.clock + WANTED_COOLDOWN_SECONDS);
-      return;
     }
+    // Sichtkontakt erhöht die Hitze langsam (nur wenn der Aufrufer eine Rate vorgibt).
+    const sightRate = options?.sightHeatRate ?? 0;
+    if (inSight && sightRate > 0 && this.heatValue < WANTED_MAX_HEAT) {
+      this.heatValue = Math.min(WANTED_MAX_HEAT, this.heatValue + sightRate * step);
+      this.lastReason = reason || this.lastReason;
+      this.recomputeLevel();
+      this.emitIfChanged(reason);
+    }
+    if (inSight || hold) return;
     if (this.clock < this.cooldownAtValue) return;
-    this.heatValue = Math.max(0, this.heatValue - WANTED_COOL_RATE * step);
+    const mul = Math.max(0.1, Math.min(5, options?.coolRateMul ?? 1));
+    this.heatValue = Math.max(0, this.heatValue - WANTED_COOL_RATE * mul * step);
     this.lastReason = reason;
     this.recomputeLevel();
     this.emitIfChanged(reason);

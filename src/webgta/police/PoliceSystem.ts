@@ -12,8 +12,26 @@ import { getVehicleSpec } from '../vehicle/vehicleData';
 import type { VfxSystem } from '../vfx/VfxSystem';
 import { POIS, findNearestNode, type Lane, type RoadGraph, type World } from '../world';
 import { getPoliceConfig, findNodeRoute, pickLaneSpawn, pickNextLane, steeringToTarget, wrapAngle, type PoliceUnitConfig, type SpawnPoint } from './policeAI';
+import { PoliceHeli } from './PoliceHeli';
 import { PoliceModelKit } from './policeModel';
 import { WantedSystem, type WantedAdapter, type WantedState } from './wanted';
+import {
+  CAR_SIGHT_HALF_ANGLE,
+  HELI_SIGHT_RANGE,
+  OFFICER_SIGHT_HALF_ANGLE,
+  planEvade,
+  unitSeesPlayer,
+  type EvadePlan,
+} from './evade';
+import {
+  OFFICER_STOP_DISTANCE,
+  accumulateBustedTimer,
+  chooseDetour,
+  shouldDeployOfficer,
+  shouldOfficerShoot,
+  stepOfficerMovement,
+} from './onFoot';
+import { TIRE_IDS, findTireHit, tireWorldPosition, type TireTarget } from '../vehicle/tires';
 
 /** Verbrechen, die Hitze erzeugen (öffentliche Schnittstelle für andere Module, z. B. Verkehr/Fussgänger). */
 export type CrimeKind =
@@ -70,9 +88,14 @@ const CRIME_REASON: Readonly<Record<CrimeKind, string>> = {
 };
 
 const MAX_CARS = 12;
-const MAX_OFFICERS = 6;
+const MAX_OFFICERS = 12;
 const MAX_ROADBLOCK_SITES = 2;
 const BARRIERS_PER_SITE = 2;
+const MAX_WEAPON_DROPS = 4;
+const WEAPON_DROP_TIME = 35;
+const WEAPON_DROP_RADIUS = 2.1;
+/** Reichweite, in der ein Polizeiauto einen Beamten zum Aussteigen abstellen kann. */
+const CREW_EXIT_DELAY = 0.55;
 const OFFICER_HEALTH = 80;
 const BUSTED_DURATION = 2.5;
 const BUSTED_CAR_RANGE = 4.8;
@@ -116,6 +139,11 @@ interface PoliceCar {
   route: string[];
   routeIndex: number;
   goalNodeId: string;
+  /** Noch im Auto sitzende Beamte, die aussteigen können. */
+  crew: number;
+  crewTimer: number;
+  /** Effekt-Takt für Qualm/Funken bei platten Reifen. */
+  flatFxTimer: number;
 }
 
 interface PoliceOfficer {
@@ -131,6 +159,36 @@ interface PoliceOfficer {
   health: number;
   fireTimer: number;
   deadTimer: number;
+  /** Auto, aus dem der Beamte ausgestiegen ist (-1 = ohne Auto). */
+  fromCar: number;
+  /** Sprint-Ausdauer 0..1. */
+  stamina: number;
+  /** Ausweichrichtung an Ecken (Weltvektor) + Restzeit. */
+  detourX: number;
+  detourZ: number;
+  detourTimer: number;
+  lastX: number;
+  lastZ: number;
+  stuckTimer: number;
+}
+
+interface WeaponDrop {
+  group: THREE.Group;
+  active: boolean;
+  x: number;
+  y: number;
+  z: number;
+  timer: number;
+}
+
+/** Sichtkegel für die Minimap. */
+export interface PoliceSightCone {
+  x: number;
+  z: number;
+  heading: number;
+  halfAngle: number;
+  range: number;
+  kind: 'car' | 'officer' | 'heli';
 }
 
 export interface PoliceSystemOptions {
@@ -144,6 +202,8 @@ export interface PoliceSystemOptions {
   preset: GraphicsPresetName;
   /** Optionaler Zufallsgenerator (Tests/Debug). */
   random?: () => number;
+  /** Optional: true, wenn der Spieler untergetaucht ist (Gebäude/Deckung) – Heli sieht ihn dann nicht. */
+  isPlayerHidden?: () => boolean;
 }
 
 export interface PoliceDebugState {
@@ -159,6 +219,18 @@ export interface PoliceDebugState {
   bustedTimer: number;
   activeVehicleId: string | null;
   preset: string;
+  /** Helikopter aktiv (ab hoher Fahndung). */
+  heli: boolean;
+  /** Heli sieht den Spieler. */
+  heliSees: boolean;
+  /** Schnelle Flucht per Auto erkannt (Hitze sinkt schneller). */
+  fastEscape: boolean;
+  /** Spieler gilt als untergetaucht. */
+  hidden: boolean;
+  /** Autos mit platten Reifen. */
+  flatCars: number;
+  /** Beamte auf dem Weg (aktive, lebende). */
+  officersChasing: number;
 }
 
 /**
@@ -190,6 +262,29 @@ export class PoliceSystem {
   private readonly officers: PoliceOfficer[] = [];
   private readonly roadblocks: RoadblockSite[] = [];
   private readonly barriers: BarrierSlot[] = [];
+  private readonly weaponDrops: WeaponDrop[] = [];
+  private readonly heli: PoliceHeli;
+  private readonly isPlayerHidden: (() => boolean) | null;
+
+  // Fahndung: Sicht, Heli-Verfolgung, Flucht
+  private readonly evadePlan: EvadePlan = {
+    inSightForWanted: false,
+    sightHeatRate: 0,
+    holdCooldown: false,
+    coolRateMul: 1,
+    fastEscape: false,
+    heliHolds: false,
+  };
+  private heliSees = false;
+  private hiddenNow = false;
+  /** Letztes Auto, in dem der Heli den Spieler gesehen hat (Auto-Wechsel bricht die Sicht). */
+  private heliLastSeenVehicleId: string | null = null;
+  /** Kurze Zeit nach Autowechsel: Heli verliert den Spieler (Untertauchen). */
+  private vehicleSwitchGrace = 0;
+  /** Letzter bekannter Punkt für den Heli, wenn er den Spieler nicht sieht. */
+  private heliLastX = 0;
+  private heliLastZ = 0;
+  private readonly tireTargets: TireTarget[] = [];
 
   private readonly colliders: ColliderBox[] = [];
   private colliderTimer = 0;
@@ -249,14 +344,57 @@ export class PoliceSystem {
     this.random = options.random ?? Math.random;
     this.presetName = options.preset;
     this.config = getPoliceConfig(options.preset);
+    this.isPlayerHidden = options.isPlayerHidden ?? null;
     this.kit = new PoliceModelKit();
     this.wantedSystem = new WantedSystem(options.bus);
+    this.heli = new PoliceHeli(options.scene);
 
     this.buildCarPool();
     this.buildOfficerPool();
     this.buildRoadblocks();
     this.registerEvents();
     this.refreshPose();
+  }
+
+  /** Sichtkegel aller Einheiten für die Minimap (leer ohne Fahndung). */
+  getSightCones(): PoliceSightCone[] {
+    const cones: PoliceSightCone[] = [];
+    if (this.disposed || this.wantedSystem.level < 1) return cones;
+    for (let i = 0; i < this.cars.length; i += 1) {
+      const car = this.cars[i]!;
+      if (!car.active || (car.mode !== 'pursue' && car.mode !== 'roadblock')) continue;
+      cones.push({
+        x: car.physics.x,
+        z: car.physics.z,
+        heading: car.physics.heading,
+        halfAngle: CAR_SIGHT_HALF_ANGLE,
+        range: this.config.sightRange,
+        kind: 'car',
+      });
+    }
+    for (let i = 0; i < this.officers.length; i += 1) {
+      const officer = this.officers[i]!;
+      if (!officer.active || officer.deadTimer > 0) continue;
+      cones.push({
+        x: officer.x,
+        z: officer.z,
+        heading: officer.yaw,
+        halfAngle: OFFICER_SIGHT_HALF_ANGLE,
+        range: 30,
+        kind: 'officer',
+      });
+    }
+    if (this.heli.active) {
+      cones.push({
+        x: this.heli.x,
+        z: this.heli.z,
+        heading: this.heli.yaw,
+        halfAngle: 1.15,
+        range: Math.min(HELI_SIGHT_RANGE, 55),
+        kind: 'heli',
+      });
+    }
+    return cones;
   }
 
   // ------------------------------------------------------------ Öffentliche Schnittstelle
@@ -357,8 +495,16 @@ export class PoliceSystem {
     let roadblocks = 0;
     for (const site of this.roadblocks) if (site.active) roadblocks += 1;
     let officers = 0;
+    let chasing = 0;
     for (const officer of this.officers) {
-      if (officer.active && officer.deadTimer <= 0) officers += 1;
+      if (officer.active && officer.deadTimer <= 0) {
+        officers += 1;
+        chasing += 1;
+      }
+    }
+    let flatCars = 0;
+    for (const car of this.cars) {
+      if (car.active && car.mode !== 'wreck' && car.physics.tireMask !== 0) flatCars += 1;
     }
     return {
       level: this.wantedSystem.level,
@@ -373,6 +519,12 @@ export class PoliceSystem {
       bustedTimer: Math.round(this.bustedTimer * 100) / 100,
       activeVehicleId: this.activeVehicleId,
       preset: this.presetName,
+      heli: this.heli.active,
+      heliSees: this.heliSees,
+      fastEscape: this.evadePlan.fastEscape,
+      hidden: this.hiddenNow,
+      flatCars,
+      officersChasing: chasing,
     };
   }
 
@@ -419,6 +571,9 @@ export class PoliceSystem {
         route: [],
         routeIndex: 0,
         goalNodeId: '',
+        crew: 0,
+        crewTimer: 0,
+        flatFxTimer: 0,
       };
       this.cars.push(car);
     }
@@ -452,8 +607,21 @@ export class PoliceSystem {
         health: OFFICER_HEALTH,
         fireTimer: 0,
         deadTimer: 0,
+        fromCar: -1,
+        stamina: 1,
+        detourX: 0,
+        detourZ: 0,
+        detourTimer: 0,
+        lastX: 0,
+        lastZ: 0,
+        stuckTimer: 0,
       };
       this.officers.push(officer);
+    }
+    for (let i = 0; i < MAX_WEAPON_DROPS; i += 1) {
+      const group = this.kit.createWeaponDrop();
+      this.scene.add(group);
+      this.weaponDrops.push({ group, active: false, x: 0, y: 0, z: 0, timer: 0 });
     }
   }
 
@@ -473,6 +641,7 @@ export class PoliceSystem {
       this.bus.on('onWeaponFire', (event) => {
         if (event.weaponId === 'fists') return;
         this.reportCrime('shooting');
+        this.tryShootPoliceTires(event.origin, event.direction);
       }),
       this.bus.on('onDamage', (event) => {
         if (event.targetKind === 'player') {
@@ -497,6 +666,10 @@ export class PoliceSystem {
         }
       }),
       this.bus.on('onVehicleEnter', (event) => {
+        // Auto-Wechsel während Heli-Verfolgung: der Heli verliert kurz die Sicht (Untertauchen).
+        if (this.heliLastSeenVehicleId !== null && this.heliLastSeenVehicleId !== event.vehicleId) {
+          this.vehicleSwitchGrace = 9;
+        }
         this.activeVehicleId = event.vehicleId;
       }),
       this.bus.on('onVehicleExit', (event) => {
@@ -617,6 +790,9 @@ export class PoliceSystem {
         car.laneWp = 0;
         car.repathTimer = 0;
         car.route.length = 0;
+        // Neuer Einsatz: Beamte sitzen wieder im Auto und können aussteigen.
+        if (car.crew <= 0) car.crew = Math.min(this.config.crewPerCar[level] ?? 0, 3);
+        car.crewTimer = CREW_EXIT_DELAY;
       } else {
         this.thinkPatrol(car);
         return;
@@ -946,41 +1122,230 @@ export class PoliceSystem {
       this.playerDeadHandled = false;
     }
 
-    const inSight = this.isPlayerInSight();
-    this.wantedSystem.update(step, inSight);
+    this.hiddenNow = this.computeHidden();
+    this.updateHeli(step);
+    const sight = this.updateSight();
+    this.wantedSystem.update(step, sight.inSight, sight.heliHolds ? 'Helikopter verfolgt' : '', {
+      sightHeatRate: sight.sightHeatRate,
+      holdCooldown: sight.holdCooldown,
+      coolRateMul: sight.coolRateMul,
+    });
 
     this.updatePlayerCrimes(step);
     this.updateEscalation();
     this.manageUnits(step);
+    this.updateCrewDeploy(step);
     this.updateOfficers(step);
+    this.updateWeaponDrops(step);
     this.updateBusted(step);
     this.updateCarVisuals(step);
     this.updateSiren(step);
   }
 
-  private isPlayerInSight(): boolean {
-    if (this.wantedSystem.level < 1) return false;
-    // Ducken verkleinert den Sichtradius, Sprinten vergrößert ihn leicht.
-    const carSight = this.config.sightRange * this.poseStealth;
-    const sightSq = carSight * carSight;
+  /** Untergetaucht: im Gebäude, in Deckung oder (während des Autowechsels) nicht im verfolgten Auto. */
+  private computeHidden(): boolean {
+    if (this.isPlayerHidden?.() === true) return true;
+    if (this.poseOnFoot) return this.player.controller.inCover;
+    return false;
+  }
+
+  /**
+   * Sicht der Bodeneinheiten (Sichtkegel) + Heli und daraus den Flucht-Plan ableiten.
+   * Sichtkontakt hält die Fahndung hoch und erhöht sie langsam; schnelle Flucht beschleunigt
+   * das Abkühlen – außer ein Heli hält den Spieler im Blick.
+   */
+  private updateSight(): {
+    inSight: boolean;
+    heliHolds: boolean;
+    sightHeatRate: number;
+    holdCooldown: boolean;
+    coolRateMul: number;
+  } {
+    const level = this.wantedSystem.level;
+    let ground = false;
+    let nearest = Infinity;
+    const stealth = this.poseStealth;
+    if (level >= 1) {
+      for (let i = 0; i < this.cars.length; i += 1) {
+        const car = this.cars[i]!;
+        if (!car.active || (car.mode !== 'pursue' && car.mode !== 'roadblock')) continue;
+        const dx = car.physics.x - this.poseX;
+        const dz = car.physics.z - this.poseZ;
+        const dist = Math.hypot(dx, dz);
+        if (dist < nearest) nearest = dist;
+        if (
+          !ground &&
+          unitSeesPlayer(
+            {
+              x: car.physics.x,
+              z: car.physics.z,
+              heading: car.physics.heading,
+              halfAngle: CAR_SIGHT_HALF_ANGLE,
+              range: this.config.sightRange,
+            },
+            this.poseX,
+            this.poseZ,
+            stealth,
+          )
+        ) {
+          ground = true;
+        }
+      }
+      for (let i = 0; i < this.officers.length; i += 1) {
+        const officer = this.officers[i]!;
+        if (!officer.active || officer.deadTimer > 0) continue;
+        const dx = officer.x - this.poseX;
+        const dz = officer.z - this.poseZ;
+        const dist = Math.hypot(dx, dz);
+        if (dist < nearest) nearest = dist;
+        if (
+          !ground &&
+          unitSeesPlayer(
+            { x: officer.x, z: officer.z, heading: officer.yaw, halfAngle: OFFICER_SIGHT_HALF_ANGLE, range: 30 },
+            this.poseX,
+            this.poseZ,
+            stealth,
+          )
+        ) {
+          ground = true;
+        }
+      }
+      if (this.heli.active) {
+        const hd = Math.hypot(this.heli.x - this.poseX, this.heli.z - this.poseZ);
+        if (hd < nearest) nearest = hd;
+      }
+    }
+    const plan = planEvade({
+      level,
+      inSight: ground,
+      heliActive: this.heli.active,
+      heliSeesPlayer: this.heliSees,
+      playerOnFoot: this.poseOnFoot,
+      playerSpeed: this.poseSpeed,
+      nearestPursuerDist: nearest,
+      hidden: this.hiddenNow,
+    });
+    this.evadePlan.inSightForWanted = plan.inSightForWanted;
+    this.evadePlan.sightHeatRate = plan.sightHeatRate;
+    this.evadePlan.holdCooldown = plan.holdCooldown;
+    this.evadePlan.coolRateMul = plan.coolRateMul;
+    this.evadePlan.fastEscape = plan.fastEscape;
+    this.evadePlan.heliHolds = plan.heliHolds;
+    return {
+      inSight: plan.inSightForWanted,
+      heliHolds: plan.heliHolds,
+      sightHeatRate: plan.sightHeatRate,
+      holdCooldown: plan.holdCooldown,
+      coolRateMul: plan.coolRateMul,
+    };
+  }
+
+  /** Polizeihelikopter ab hoher Fahndungsstufe: kreist, leuchtet, hält die Fahndung oben. */
+  private updateHeli(step: number): void {
+    if (this.vehicleSwitchGrace > 0) this.vehicleSwitchGrace = Math.max(0, this.vehicleSwitchGrace - step);
+    const level = this.wantedSystem.level;
+    const want = level >= this.config.heliFromLevel && !this.player.controller.dead;
+    if (want && !this.heli.active) {
+      const ang = this.random() * Math.PI * 2;
+      this.heli.setActive(true, this.poseX + Math.cos(ang) * 60, this.poseY + 36, this.poseZ + Math.sin(ang) * 60);
+      this.heliLastX = this.poseX;
+      this.heliLastZ = this.poseZ;
+      this.heliSees = false;
+      this.bus.emit('onNotification', {
+        text: 'Polizeihelikopter im Anflug! Schnelles Fahren hilft jetzt nicht mehr – tauch unter!',
+        tone: 'warning',
+        durationMs: 3200,
+      });
+      this.audio?.playWantedAlert(level);
+    } else if (!want && this.heli.active) {
+      this.heli.setActive(false);
+      this.heliSees = false;
+    }
+    if (!this.heli.active) {
+      this.heliSees = false;
+      return;
+    }
+    // Ziel: Spieler, solange der Heli ihn sieht – sonst letzter bekannter Punkt (Suche).
+    const tx = this.heliSees ? this.poseX : this.heliLastX;
+    const tz = this.heliSees ? this.poseZ : this.heliLastZ;
+    const pos = this.heli.update(step, tx, this.poseY, tz);
+    const switchHidden = !this.poseOnFoot && this.vehicleSwitchGrace > 0;
+    const hidden = this.hiddenNow || switchHidden;
+    const d3 = Math.hypot(pos.x - this.poseX, pos.y - (this.poseY + 1), pos.z - this.poseZ);
+    this.heliSees = !hidden && d3 <= HELI_SIGHT_RANGE;
+    if (this.heliSees) {
+      this.heliLastX = this.poseX;
+      this.heliLastZ = this.poseZ;
+      this.heliLastSeenVehicleId = this.poseOnFoot ? this.heliLastSeenVehicleId : this.activeVehicleId;
+    }
+  }
+
+  /**
+   * Während der Spieler in einem Gebäude ist (Innenraum-Szene): Autos und Beamte pausieren,
+   * aber die Fahndung läuft weiter. Der Heli sieht den Spieler nicht mehr (untergetaucht) und
+   * die Suche kühlt nach der Ruhezeit ab. Danach fliegt der Heli ab, wenn die Stufe unter 4 fällt.
+   */
+  updateHidden(dt: number): void {
+    if (this.disposed) return;
+    const step = Math.min(Math.max(dt, 0), 0.12);
+    if (step <= 0) return;
+    this.time += step;
+    this.hiddenNow = true;
+    this.heliSees = false;
+    if (this.heli.active) this.heli.update(step, this.heliLastX, 0, this.heliLastZ);
+    const level = this.wantedSystem.level;
+    const plan = planEvade({
+      level,
+      inSight: false,
+      heliActive: this.heli.active,
+      heliSeesPlayer: false,
+      playerOnFoot: true,
+      playerSpeed: 0,
+      nearestPursuerDist: Infinity,
+      hidden: true,
+    });
+    this.evadePlan.inSightForWanted = plan.inSightForWanted;
+    this.evadePlan.sightHeatRate = plan.sightHeatRate;
+    this.evadePlan.holdCooldown = plan.holdCooldown;
+    this.evadePlan.coolRateMul = plan.coolRateMul;
+    this.evadePlan.fastEscape = plan.fastEscape;
+    this.evadePlan.heliHolds = plan.heliHolds;
+    this.wantedSystem.update(step, plan.inSightForWanted, 'Untergetaucht', {
+      sightHeatRate: plan.sightHeatRate,
+      holdCooldown: plan.holdCooldown,
+      coolRateMul: plan.coolRateMul,
+    });
+    if (this.heli.active && this.wantedSystem.level < this.config.heliFromLevel) {
+      this.heli.setActive(false);
+      this.heliSees = false;
+    }
+  }
+
+  /** "Reifen platt schießen": Kugeln auf Polizeiautos machen Reifen platt. */
+  private tryShootPoliceTires(origin: { x: number; y: number; z: number }, direction: { x: number; y: number; z: number }): void {
+    this.tireTargets.length = 0;
     for (let i = 0; i < this.cars.length; i += 1) {
       const car = this.cars[i]!;
-      if (!car.active) continue;
-      if (car.mode !== 'pursue' && car.mode !== 'roadblock') continue;
-      const dx = car.physics.x - this.poseX;
-      const dz = car.physics.z - this.poseZ;
-      if (dx * dx + dz * dz <= sightSq) return true;
+      if (!car.active || car.mode === 'wreck' || car.physics.destroyed) continue;
+      this.tireTargets.push({
+        index: car.index,
+        pose: { x: car.physics.x, z: car.physics.z, heading: car.physics.heading, spec: car.physics.spec },
+        flatMask: car.physics.tireMask,
+      });
     }
-    const officerSight = 30 * this.poseStealth;
-    const officerSightSq = officerSight * officerSight;
-    for (let i = 0; i < this.officers.length; i += 1) {
-      const officer = this.officers[i]!;
-      if (!officer.active || officer.deadTimer > 0) continue;
-      const dx = officer.x - this.poseX;
-      const dz = officer.z - this.poseZ;
-      if (dx * dx + dz * dz <= officerSightSq) return true;
-    }
-    return false;
+    if (this.tireTargets.length === 0) return;
+    const hit = findTireHit(origin.x, origin.y, origin.z, direction.x, direction.y, direction.z, this.tireTargets, 70);
+    if (!hit) return;
+    const car = this.cars[hit.index];
+    if (!car || !car.physics.punctureTire(hit.tire)) return;
+    this.vfx.spawnSpark(
+      { x: hit.x, y: hit.y, z: hit.z },
+      { count: 9, speed: 5.5, direction: { x: -direction.x, y: -direction.y, z: -direction.z }, spread: 0.8 },
+    );
+    this.vfx.spawnTireSmoke({ x: hit.x, y: hit.y, z: hit.z }, 0.9);
+    this.audio?.playImpact(0.7, false);
+    // Kleiner Extra-Schaden; zerstört der Schuss das Auto, wird es normal zum Wrack.
+    this.damageCar(car, 3, 'player');
   }
 
   private updatePlayerCrimes(_step: number): void {
@@ -1123,28 +1488,92 @@ export class PoliceSystem {
       else this.spawnTimer = 1.0;
     }
 
-    // Beamte zu Fuss (nur wenn der Spieler zu Fuss ist)
+    // Beamte zu Fuss: steigen aus Streifenwagen aus (updateCrewDeploy); zusätzlich rücken welche
+    // nach, wenn der Spieler zu Fuss ist. Ohne Fahndung räumen die Beamten das Feld.
+    if (level === 0) {
+      for (let i = 0; i < this.officers.length; i += 1) {
+        const officer = this.officers[i]!;
+        if (officer.active && officer.deadTimer <= 0) this.deactivateOfficer(officer);
+      }
+      return;
+    }
     const officerTarget = this.poseOnFoot ? Math.min(cfg.officersByLevel[level] ?? 0, cfg.maxOfficers) : 0;
     let officerCount = 0;
-    let farthestOfficer: PoliceOfficer | null = null;
-    let farthestOfficerDist = -1;
     for (let i = 0; i < this.officers.length; i += 1) {
       const officer = this.officers[i]!;
-      if (!officer.active || officer.deadTimer > 0) continue;
-      officerCount += 1;
-      const dx = officer.x - this.poseX;
-      const dz = officer.z - this.poseZ;
-      const distSq = dx * dx + dz * dz;
-      if (distSq > farthestOfficerDist) {
-        farthestOfficerDist = distSq;
-        farthestOfficer = officer;
-      }
+      if (officer.active && officer.deadTimer <= 0) officerCount += 1;
     }
-    if (officerCount > officerTarget) {
-      if (farthestOfficer) this.deactivateOfficer(farthestOfficer);
-    } else if (officerCount < officerTarget && this.officerSpawnTimer <= 0) {
+    if (officerCount < officerTarget && officerCount < cfg.maxOfficers && this.officerSpawnTimer <= 0) {
       this.officerSpawnTimer = cfg.simple ? 1.2 : 0.7;
       this.spawnOfficer();
+    }
+  }
+
+  private findFreeOfficer(): PoliceOfficer | null {
+    for (let i = 0; i < this.officers.length; i += 1) {
+      const officer = this.officers[i]!;
+      if (!officer.active) return officer;
+    }
+    return null;
+  }
+
+  /** Freie Stelle an der Seite (oder hinten) eines Polizeiautos zum Aussteigen. */
+  private pickCarExitSpot(car: PoliceCar): { x: number; z: number } | null {
+    const h = car.physics.heading;
+    const sinH = Math.sin(h);
+    const cosH = Math.cos(h);
+    // rechts = -X bei heading 0, links = +X
+    const spots: ReadonlyArray<readonly [number, number]> = [
+      [-cosH * 2.2, sinH * 2.2],
+      [cosH * 2.2, -sinH * 2.2],
+      [-sinH * 3.4, -cosH * 3.4],
+    ];
+    for (const [ox, oz] of spots) {
+      const x = car.physics.x + ox;
+      const z = car.physics.z + oz;
+      if (this.isFreeFootSpot(x, z)) return { x, z };
+    }
+    return null;
+  }
+
+  /**
+   * Beamte steigen aus Streifenwagen aus, wenn der Spieler zu Fuss unterwegs ist, das Auto steht
+   * oder der Spieler flieht. So jagen mehrere Beamte aus mehreren Autos gleichzeitig zu Fuss.
+   */
+  private updateCrewDeploy(step: number): void {
+    const level = this.wantedSystem.level;
+    if (level < 1) return;
+    for (let i = 0; i < this.cars.length; i += 1) {
+      const car = this.cars[i]!;
+      if (!car.active || car.mode === 'wreck' || car.mode === 'inactive') continue;
+      if (car.crew <= 0) continue;
+      const dist = Math.hypot(car.physics.x - this.poseX, car.physics.z - this.poseZ);
+      const canDeploy = shouldDeployOfficer({
+        crew: car.crew,
+        carSpeed: car.physics.speed,
+        dist,
+        playerOnFoot: this.poseOnFoot,
+        playerFleeing: this.poseSpeed > 7,
+      });
+      if (!canDeploy) {
+        car.crewTimer = Math.max(car.crewTimer, CREW_EXIT_DELAY * 0.6);
+        continue;
+      }
+      car.crewTimer -= step;
+      if (car.crewTimer > 0) continue;
+      const officer = this.findFreeOfficer();
+      if (!officer) return;
+      const spot = this.pickCarExitSpot(car);
+      if (!spot) {
+        car.crewTimer = 0.4;
+        continue;
+      }
+      this.activateOfficer(officer, spot.x, spot.z, car.physics.heading);
+      officer.fromCar = car.index;
+      car.crew -= 1;
+      car.crewTimer = CREW_EXIT_DELAY + this.random() * 0.35;
+      // Auto anhalten, damit die Beamten sicher aussteigen.
+      car.input.brake = 1;
     }
   }
 
@@ -1208,14 +1637,24 @@ export class PoliceSystem {
     car.input.steer = 0;
     car.input.handbrake = false;
     car.input.nitro = false;
+    car.flatFxTimer = 0;
+    const level = this.wantedSystem.level;
+    const crewTable = this.config.crewPerCar;
+    if (mode === 'pursue') car.crew = level > 0 ? Math.min(crewTable[level] ?? 0, 3) : 0;
+    else if (mode === 'roadblock') car.crew = level >= 2 ? 1 : 0;
+    else car.crew = 0;
+    car.crewTimer = CREW_EXIT_DELAY;
     car.rig.root.visible = true;
     car.rig.root.position.set(x, 0, z);
     car.rig.root.rotation.y = heading;
+    car.rig.setFlatTires(0);
   }
 
   private deactivateCar(car: PoliceCar): void {
     car.active = false;
     car.mode = 'inactive';
+    car.crew = 0;
+    car.crewTimer = 0;
     car.target.alive = false;
     car.target.health = 0;
     car.rig.root.visible = false;
@@ -1374,32 +1813,44 @@ export class PoliceSystem {
     return this.world.colliders.queryCircle(x, z, 0.55).length === 0;
   }
 
-  private activateOfficer(officer: PoliceOfficer, x: number, z: number): void {
+  private activateOfficer(officer: PoliceOfficer, x: number, z: number, yaw?: number): void {
     const y = this.world.getGroundHeight(x, z);
     officer.active = true;
     officer.health = OFFICER_HEALTH;
     officer.x = x;
     officer.y = y;
     officer.z = z;
-    officer.yaw = this.random() * Math.PI * 2;
+    officer.yaw = yaw ?? this.random() * Math.PI * 2;
     officer.fireTimer = 0.9 + this.random() * 0.9;
     officer.deadTimer = 0;
+    officer.fromCar = -1;
+    officer.stamina = 1;
+    officer.detourX = 0;
+    officer.detourZ = 0;
+    officer.detourTimer = 0;
+    officer.lastX = x;
+    officer.lastZ = z;
+    officer.stuckTimer = 0;
     officer.target.health = OFFICER_HEALTH;
     officer.target.maxHealth = OFFICER_HEALTH;
     officer.target.alive = true;
     officer.target.center.set(x, y + 1.15, z);
     officer.group.visible = true;
     officer.group.position.set(x, y, z);
-    officer.group.rotation.y = officer.yaw;
+    officer.group.rotation.set(0, officer.yaw, 0);
   }
 
   private deactivateOfficer(officer: PoliceOfficer): void {
     officer.active = false;
     officer.deadTimer = 0;
     officer.health = 0;
+    officer.fromCar = -1;
+    officer.detourTimer = 0;
+    officer.stuckTimer = 0;
     officer.target.alive = false;
     officer.target.health = 0;
     officer.group.visible = false;
+    officer.group.rotation.set(0, officer.yaw, 0);
   }
 
   // ------------------------------------------------------------ Schaden an Polizei
@@ -1469,63 +1920,165 @@ export class PoliceSystem {
       officer.deadTimer = 1.2;
       officer.target.alive = false;
       officer.health = 0;
+      officer.fireTimer = 999;
       const groundY = this.world.getGroundHeight(officer.x, officer.z);
       this.vfx.spawnSmoke({ x: officer.x, y: groundY + 0.6, z: officer.z }, { count: 3, size: 0.8, life: 1.2, brightness: 0.3 });
+      // Waffe fällt herunter und kann aufgehoben werden.
+      this.triggerWeaponDrop(
+        officer.x + (this.random() - 0.5) * 0.7,
+        officer.z + (this.random() - 0.5) * 0.7,
+      );
+      this.audio?.playImpact(0.6, false);
+    }
+  }
+
+  /** Lässt einen ausgeschalteten Beamten seine Waffe verlieren. */
+  private triggerWeaponDrop(x: number, z: number): void {
+    const groundY = this.world.getGroundHeight(x, z);
+    let drop: WeaponDrop | null = null;
+    for (let i = 0; i < this.weaponDrops.length; i += 1) {
+      if (!this.weaponDrops[i]!.active) {
+        drop = this.weaponDrops[i]!;
+        break;
+      }
+    }
+    if (!drop) drop = this.weaponDrops[0] ?? null;
+    if (!drop) return;
+    drop.active = true;
+    drop.x = x;
+    drop.y = groundY;
+    drop.z = z;
+    drop.timer = WEAPON_DROP_TIME;
+    drop.group.visible = true;
+    drop.group.position.set(x, groundY + 0.06, z);
+    drop.group.rotation.set(0, this.random() * Math.PI * 2, 0);
+  }
+
+  private updateWeaponDrops(step: number): void {
+    for (let i = 0; i < this.weaponDrops.length; i += 1) {
+      const drop = this.weaponDrops[i]!;
+      if (!drop.active) continue;
+      drop.timer -= step;
+      drop.group.rotation.y += step * 1.8;
+      if (drop.timer <= 0) {
+        drop.active = false;
+        drop.group.visible = false;
+        continue;
+      }
+      drop.group.visible = drop.timer > 3 || Math.floor(drop.timer * 6) % 2 === 0;
+      if (!this.poseOnFoot || this.player.controller.dead) continue;
+      const dx = this.poseX - drop.x;
+      const dz = this.poseZ - drop.z;
+      if (dx * dx + dz * dz > WEAPON_DROP_RADIUS * WEAPON_DROP_RADIUS) continue;
+      // Aufheben: Munition für alle Schusswaffen + ein Pistolenmagazin.
+      this.player.combat.addAllAmmo();
+      const pistol = this.player.combat.getAmmo('pistol');
+      this.player.combat.setAmmo('pistol', Math.max(pistol.magazine, 12), pistol.reserve + 6);
+      drop.active = false;
+      drop.group.visible = false;
+      this.bus.emit('onPickup', { kind: 'ammo', amount: 1, label: 'Polizei-Waffe' });
+      this.bus.emit('onNotification', {
+        text: 'Polizei-Waffe aufgehoben: Munition aufgefüllt',
+        tone: 'success',
+        durationMs: 2200,
+      });
+      this.audio?.playPickup();
     }
   }
 
   // ------------------------------------------------------------ Beamte zu Fuss
 
   private updateOfficers(step: number): void {
+    const level = this.wantedSystem.level;
+    const cfg = this.config;
     for (let i = 0; i < this.officers.length; i += 1) {
       const officer = this.officers[i]!;
       if (!officer.active) continue;
       if (officer.deadTimer > 0) {
+        // Ragdoll: Beamter kippt zur Seite und bleibt kurz liegen.
         officer.deadTimer -= step;
+        const fall = Math.min(1, (1.2 - Math.max(0, officer.deadTimer)) / 0.28);
+        const groundY = this.world.getGroundHeight(officer.x, officer.z);
+        officer.group.position.set(officer.x, groundY + 0.15 * fall, officer.z);
+        officer.group.rotation.z = fall * (Math.PI / 2);
         if (officer.deadTimer <= 0) this.deactivateOfficer(officer);
+        continue;
+      }
+      if (level < 1) {
+        this.deactivateOfficer(officer);
         continue;
       }
       const dx = this.poseX - officer.x;
       const dz = this.poseZ - officer.z;
       const dist = Math.hypot(dx, dz);
-
-      if (this.poseOnFoot) {
-        if (dist > 60) {
-          this.deactivateOfficer(officer);
-          continue;
+      const groundY = this.world.getGroundHeight(officer.x, officer.z);
+      officer.y = groundY;
+      if (dist > 75) {
+        this.deactivateOfficer(officer);
+        continue;
+      }
+      if (dist > 0.001) {
+        const targetYaw = Math.atan2(dx, dz);
+        officer.yaw = wrapAngle(officer.yaw + wrapAngle(targetYaw - officer.yaw) * Math.min(1, step * 9));
+      }
+      let moving = false;
+      if (dist > OFFICER_STOP_DISTANCE) {
+        moving = true;
+        // Kurz sprinten, wenn der Spieler in der Nähe ist, sonst laufen.
+        const move = stepOfficerMovement(dist, officer.stamina, cfg.simple, step);
+        officer.stamina = move.stamina;
+        const ux = dx / dist;
+        const uz = dz / dist;
+        let dirX = ux;
+        let dirZ = uz;
+        // Um Ecken: an Hindernissen seitlich ausweichen.
+        if (officer.detourTimer > 0) {
+          officer.detourTimer -= step;
+          dirX = officer.detourX + ux * 0.35;
+          dirZ = officer.detourZ + uz * 0.35;
+          const l = Math.hypot(dirX, dirZ) || 1;
+          dirX /= l;
+          dirZ /= l;
         }
-        if (dist > 0.001) {
-          const targetYaw = Math.atan2(dx, dz);
-          officer.yaw = wrapAngle(officer.yaw + wrapAngle(targetYaw - officer.yaw) * Math.min(1, step * 8));
-        }
-        if (dist > 5.2) {
-          const speed = dist > 10 ? 5.4 : 4.5;
-          const nx = officer.x + (dx / dist) * speed * step;
-          const nz = officer.z + (dz / dist) * speed * step;
-          const resolved = this.world.colliders.resolveCircle(nx, nz, 0.36, officer.y, 1.8);
-          officer.x = resolved.x;
-          officer.z = resolved.z;
-        }
-        const groundY = this.world.getGroundHeight(officer.x, officer.z);
-        officer.y = groundY;
-        officer.group.position.set(officer.x, officer.y, officer.z);
-        officer.group.rotation.y = officer.yaw;
-        officer.target.center.set(officer.x, officer.y + 1.15, officer.z);
-
-        if (dist < 17) {
-          officer.fireTimer -= step;
-          if (officer.fireTimer <= 0) {
-            officer.fireTimer = this.config.officerFireInterval * (0.8 + this.random() * 0.5);
-            this.officerShoot(officer, dist);
+        const nx = officer.x + dirX * move.speed * step;
+        const nz = officer.z + dirZ * move.speed * step;
+        const resolved = this.world.colliders.resolveCircle(nx, nz, 0.36, groundY, 1.8);
+        const moved = Math.hypot(resolved.x - officer.x, resolved.z - officer.z);
+        officer.x = resolved.x;
+        officer.z = resolved.z;
+        if (moved < move.speed * step * 0.35) {
+          officer.stuckTimer += step;
+          if (officer.stuckTimer > 0.25) {
+            officer.stuckTimer = 0;
+            const probe = 1.8;
+            const canLeft = this.isFreeFootSpot(officer.x + uz * probe, officer.z - ux * probe);
+            const canRight = this.isFreeFootSpot(officer.x - uz * probe, officer.z + ux * probe);
+            const detour = chooseDetour(dx, dz, canLeft, canRight);
+            officer.detourX = detour.x;
+            officer.detourZ = detour.z;
+            officer.detourTimer = 0.8;
           }
+        } else {
+          officer.stuckTimer = Math.max(0, officer.stuckTimer - step * 2);
         }
       } else {
-        // Spieler im Fahrzeug: Beamte bleiben kurz stehen und werden dann eingesammelt.
-        officer.fireTimer = 0.6;
-        const groundY = this.world.getGroundHeight(officer.x, officer.z);
-        officer.y = groundY;
-        officer.group.position.set(officer.x, officer.y, officer.z);
-        officer.target.center.set(officer.x, officer.y + 1.15, officer.z);
+        officer.stamina = Math.min(1, officer.stamina + step * 0.32);
+        officer.detourTimer = 0;
+      }
+      const bob = moving ? Math.abs(Math.sin(this.time * 11 + officer.index)) * 0.05 : 0;
+      officer.group.position.set(officer.x, officer.y + bob, officer.z);
+      officer.group.rotation.y = officer.yaw;
+      officer.target.center.set(officer.x, officer.y + 1.15, officer.z);
+
+      // Schießen nur bei höherer Fahndung (ab 2 Sternen), nicht auf Tuchfühlung.
+      if (shouldOfficerShoot(level, dist)) {
+        officer.fireTimer -= step;
+        if (officer.fireTimer <= 0) {
+          officer.fireTimer = cfg.officerFireInterval * (0.8 + this.random() * 0.5);
+          this.officerShoot(officer, dist);
+        }
+      } else {
+        officer.fireTimer = Math.max(officer.fireTimer, 0.55);
       }
     }
   }
@@ -1559,7 +2112,8 @@ export class PoliceSystem {
   // ------------------------------------------------------------ Verhaftung
 
   private updateBusted(step: number): void {
-    if (this.wantedSystem.level < 1 || this.player.controller.dead) {
+    const eligible = this.wantedSystem.level >= 1 && !this.player.controller.dead;
+    if (!eligible) {
       this.bustedTimer = Math.max(0, this.bustedTimer - step * 2);
       return;
     }
@@ -1588,12 +2142,9 @@ export class PoliceSystem {
       }
     }
     const slow = this.poseOnFoot ? this.poseSpeed < BUSTED_FOOT_SPEED : this.poseSpeed < BUSTED_CAR_SPEED;
-    if (near && slow) {
-      this.bustedTimer += step;
-      if (this.bustedTimer >= BUSTED_DURATION) this.triggerBusted();
-    } else {
-      this.bustedTimer = Math.max(0, this.bustedTimer - step * 1.5);
-    }
+    // Zu Fuß stellt ein herangelaufener Beamter den Spieler (Busted-Logik unverändert).
+    this.bustedTimer = accumulateBustedTimer(this.bustedTimer, step, eligible, near, slow);
+    if (this.bustedTimer >= BUSTED_DURATION) this.triggerBusted();
   }
 
   private triggerBusted(): void {
@@ -1687,6 +2238,19 @@ export class PoliceSystem {
     this.bustedTimer = 0;
     this.hadThreats = false;
     this.neutralizedHandled = false;
+    this.heli.setActive(false);
+    this.heliSees = false;
+    this.heliLastSeenVehicleId = null;
+    this.vehicleSwitchGrace = 0;
+    this.hiddenNow = false;
+    this.evadePlan.fastEscape = false;
+    this.evadePlan.heliHolds = false;
+    this.evadePlan.holdCooldown = false;
+    for (let i = 0; i < this.weaponDrops.length; i += 1) {
+      const drop = this.weaponDrops[i]!;
+      drop.active = false;
+      drop.group.visible = false;
+    }
     if (this.sirenVoice) {
       this.sirenVoice.stop();
       this.sirenVoice = null;
@@ -1706,6 +2270,26 @@ export class PoliceSystem {
       rig.root.position.set(p.x, 0, p.z);
       rig.root.rotation.y = p.heading;
       rig.setSpotEnabled(false);
+      rig.setFlatTires(p.tireMask);
+      // Plattfuß: Qualm und Funken am platten Reifen.
+      if (p.tireMask !== 0 && !p.destroyed && p.speed > 1.2) {
+        car.flatFxTimer -= step;
+        if (car.flatFxTimer <= 0) {
+          car.flatFxTimer = 0.09;
+          for (const tire of TIRE_IDS) {
+            if (!p.isTireFlat(tire)) continue;
+            const pos = tireWorldPosition({ x: p.x, z: p.z, heading: p.heading, spec: p.spec }, tire);
+            const gy = this.world.getGroundHeight(pos.x, pos.z);
+            this.vfx.spawnTireSmoke({ x: pos.x, y: gy + 0.14, z: pos.z }, Math.min(1, 0.35 + p.speed / 30));
+            if (this.random() < 0.22) {
+              this.vfx.spawnSpark(
+                { x: pos.x, y: gy + 0.08, z: pos.z },
+                { count: 2, speed: 3.2, direction: { x: 0, y: 1, z: 0 }, spread: 0.9 },
+              );
+            }
+          }
+        }
+      }
       const healthFrac = Math.max(0, p.health / p.spec.maxHealth);
       const lightsOn = (car.mode === 'pursue' || car.mode === 'roadblock') && !p.destroyed;
       rig.updateVisual(step, {
@@ -1788,9 +2372,15 @@ export class PoliceSystem {
       this.barriers[i]!.group.removeFromParent();
     }
     this.barriers.length = 0;
+    for (let i = 0; i < this.weaponDrops.length; i += 1) {
+      this.weaponDrops[i]!.group.removeFromParent();
+    }
+    this.weaponDrops.length = 0;
     this.roadblocks.length = 0;
     this.colliders.length = 0;
     this.avoidBuffer.length = 0;
+    this.tireTargets.length = 0;
+    this.heli.dispose();
     this.kit.dispose();
   }
 }

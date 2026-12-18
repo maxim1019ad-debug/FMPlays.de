@@ -7,6 +7,15 @@ import {
 } from './tuning';
 import { resolveVehicleProfile, type VehicleClassProfile } from './vehicleClasses';
 import { surfaceAt, surfaceFactors, type SurfaceKind } from './surface';
+import {
+  TIRE_BIT,
+  flatTireAccelMul,
+  flatTireCount,
+  flatTirePull,
+  flatTireRollingDrag,
+  flatTireTopSpeedMul,
+  type TireId,
+} from './tires';
 
 /** Einfache achsenparallele Kollisionsbox der Stadt (XZ-Ebene). */
 export interface ColliderBox {
@@ -123,6 +132,8 @@ export class VehiclePhysics {
   surfaceLoose = 0;
   /** Nässe 0..1, falls kein Env übergeben wird. */
   weatherWetness = 0;
+  /** Platte Reifen als Bit-Maske (fl=1, fr=2, rl=4, rr=8); 0 = alle heil. */
+  tireMask = 0;
 
   /** Aufpralle des letzten Schritts (wird nicht neu allokiert). */
   readonly impacts: VehicleImpact[] = [];
@@ -165,6 +176,7 @@ export class VehiclePhysics {
     this.surfaceLoose = 0;
     this.destroyed = false;
     this.health = this.spec.maxHealth;
+    this.tireMask = 0;
     this.nitro = 1;
     this.nitroCooldown = 0;
     this.collisionCooldown = 0;
@@ -175,6 +187,22 @@ export class VehiclePhysics {
   /** Beschleunigung (m/s²) für die visuelle Nickbewegung der Karosserie. */
   get longitudinalAccel(): number {
     return this.lastAccel;
+  }
+
+  /** Schießt einen Reifen platt. true = war vorher noch heil. */
+  punctureTire(tire: TireId): boolean {
+    const bit = TIRE_BIT[tire];
+    if ((this.tireMask & bit) !== 0) return false;
+    this.tireMask |= bit;
+    return true;
+  }
+
+  isTireFlat(tire: TireId): boolean {
+    return (this.tireMask & TIRE_BIT[tire]) !== 0;
+  }
+
+  get flatTireCount(): number {
+    return flatTireCount(this.tireMask);
   }
 
   step(
@@ -211,7 +239,12 @@ export class VehiclePhysics {
     const gripSurface = sample.gripMul * offRoadBonus;
     const tractionSurface = sample.tractionMul * (sample.kind === 'gravel' || sample.kind === 'grass' ? Math.sqrt(offRoadBonus) : 1);
 
-    const effMaxSpeed = spec.maxSpeed * perf.topSpeedMul * profile.topSpeedMul * sample.topSpeedMul;
+    // Plattfuß: weniger Topspeed, weniger Antrieb, mehr Rollwiderstand und Seitenzug.
+    const flatMask = this.tireMask & 15;
+    const flatCount = flatTireCount(flatMask);
+    const flatPull = flatTirePull(flatMask);
+    const effMaxSpeed =
+      spec.maxSpeed * perf.topSpeedMul * profile.topSpeedMul * sample.topSpeedMul * flatTireTopSpeedMul(flatMask);
     const nitroThrust = 1.8 * perf.nitroThrustMul;
     const nitroTop = 1.14 * perf.nitroTopMul;
 
@@ -262,7 +295,7 @@ export class VehiclePhysics {
     const topSpeed = effMaxSpeed * (this.nitroActive ? nitroTop : 1);
     // ABS: Bremskraft wird auf die Haftgrenze begrenzt, das Auto bleibt lenkbar.
     const absLimit = 11.5 * perf.brakeMul * profile.brakeMul * sample.tractionMul;
-    const brakeFull = spec.brake * perf.brakeMul * profile.brakeMul * (0.72 + 0.28 * sample.tractionMul);
+    const brakeFull = spec.brake * perf.brakeMul * profile.brakeMul * (0.72 + 0.28 * sample.tractionMul) * (flatCount > 0 ? 0.8 : 1);
     const brakePower = Math.min(brakeFull, absLimit * 1.05);
     let accel = 0;
     let absActive = false;
@@ -283,7 +316,8 @@ export class VehiclePhysics {
         accel += Math.min(brakeFull, absLimit) * throttle;
         this.braking = true;
       } else {
-        const power = spec.accel * perf.accelMul * profile.powerMul * (this.nitroActive ? nitroThrust : 1);
+        const power =
+          spec.accel * perf.accelMul * profile.powerMul * (this.nitroActive ? nitroThrust : 1) * flatTireAccelMul(flatMask);
         const curve = Math.max(0, 1 - Math.max(vLong, 0) / topSpeed);
         const wantAccel = power * throttle * torque * (0.32 + 0.68 * curve);
         if (wantAccel > tractionLimit && throttle > 0.05) {
@@ -319,6 +353,10 @@ export class VehiclePhysics {
     // Rollwiderstand (untergrundabhängig) bremst bis auf 0, plus geschwindigkeitsabhängige Dämpfung.
     const prevLong = vLong;
     let nextLong = vLong + accel * safeDt;
+    // Platte Reifen rollen deutlich schwerer.
+    if (flatCount > 0 && Math.abs(nextLong) > 0.15) {
+      nextLong = moveToward(nextLong, 0, flatTireRollingDrag(flatMask) * safeDt);
+    }
     const dragLoss = spec.drag * Math.abs(nextLong) * safeDt;
     if (throttle === 0 && brake === 0) {
       nextLong = moveToward(
@@ -350,6 +388,11 @@ export class VehiclePhysics {
     // Bei sehr niedrigem Tempo stabilisieren (kein Rutschen im Stand).
     if (absLong < 1.2) gripRate = Math.max(gripRate, spec.grip * perf.gripMul * profile.gripMul * 3);
     vLat *= Math.exp(-gripRate * safeDt);
+    // Plattfuß zieht das Auto zur Seite (rechte Reifen platt → nach rechts).
+    if (flatCount > 0 && flatPull !== 0 && absLong > 1.2) {
+      const pullDir = vLong >= 0 ? 1 : -1;
+      vLat += flatPull * 1.9 * pullDir * safeDt;
+    }
     vLat = clamp(vLat, -26, 26);
 
     // ---------------------------------------------------------- Gieren
@@ -369,6 +412,11 @@ export class VehiclePhysics {
         ? 2.1
         : clamp((13.5 * perf.steerMul * profile.steerMul * surfaceSteer) / Math.max(absLong, 1), 0, 2.4 * perf.steerMul * profile.steerMul);
       yawRate = clamp(yawRate, -maxYaw, maxYaw);
+    }
+    // Einseitig platte Reifen ziehen auch die Fahrtrichtung schief.
+    if (flatCount > 0 && flatPull !== 0 && absLong > 1.2) {
+      const pullDir = vLong >= 0 ? 1 : -1;
+      yawRate += -flatPull * 0.24 * pullDir * clamp(absLong / 12, 0, 1);
     }
     this.heading += yawRate * safeDt;
     if (this.heading > Math.PI) this.heading -= Math.PI * 2;

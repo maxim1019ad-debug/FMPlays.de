@@ -25,35 +25,43 @@ export interface PoliceUnitConfig {
   maxCars: number;
   maxOfficers: number;
   maxBarriers: number;
+  /** Beamte, die je Streifenwagen aussteigen können (Index 0..5). */
+  crewPerCar: readonly number[];
+  /** Ab dieser Sternstufe kommt der Polizeihelikopter. */
+  heliFromLevel: number;
   /** Einfache KI auf Low: langsameres Denken, kürzere Sicht, weniger Einheiten. */
   simple: boolean;
 }
 
 const FULL_CONFIG: PoliceUnitConfig = {
   carsByLevel: [1, 2, 3, 4, 6, 8],
-  officersByLevel: [0, 0, 0, 2, 4, 6],
+  officersByLevel: [0, 0, 1, 2, 3, 4],
   roadblocksByLevel: [0, 0, 0, 0, 1, 2],
   thinkInterval: 0.14,
   sightRange: 38,
   directRange: 28,
   officerFireInterval: 1.05,
   maxCars: 10,
-  maxOfficers: 6,
+  maxOfficers: 10,
   maxBarriers: 4,
+  crewPerCar: [0, 1, 1, 2, 2, 2],
+  heliFromLevel: 4,
   simple: false,
 };
 
 const LOW_CONFIG: PoliceUnitConfig = {
   carsByLevel: [1, 1, 2, 2, 3, 4],
-  officersByLevel: [0, 0, 0, 1, 2, 3],
+  officersByLevel: [0, 0, 1, 1, 2, 3],
   roadblocksByLevel: [0, 0, 0, 0, 1, 1],
   thinkInterval: 0.28,
   sightRange: 30,
   directRange: 16,
   officerFireInterval: 1.7,
   maxCars: 6,
-  maxOfficers: 4,
+  maxOfficers: 6,
   maxBarriers: 2,
+  crewPerCar: [0, 1, 1, 1, 2, 2],
+  heliFromLevel: 4,
   simple: true,
 };
 
@@ -61,15 +69,17 @@ const MEDIUM_CONFIG: PoliceUnitConfig = {
   // Medium liegt bewusst zwischen Low und High (vorher identisch mit High außer thinkInterval):
   // weniger Autos/Beamte/Sperren und etwas kürzere Sicht als High, aber klar mehr als Low.
   carsByLevel: [1, 1, 2, 3, 5, 6],
-  officersByLevel: [0, 0, 0, 1, 3, 4],
+  officersByLevel: [0, 0, 1, 2, 3, 4],
   roadblocksByLevel: [0, 0, 0, 0, 1, 1],
   thinkInterval: 0.18,
   sightRange: 34,
   directRange: 22,
   officerFireInterval: 1.35,
   maxCars: 8,
-  maxOfficers: 5,
+  maxOfficers: 8,
   maxBarriers: 3,
+  crewPerCar: [0, 1, 1, 2, 2, 2],
+  heliFromLevel: 4,
   simple: false,
 };
 

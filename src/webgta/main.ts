@@ -37,6 +37,7 @@ import type { WorldBox } from './player/collision';
 import { PLAYER_START } from './player/playerConfig';
 import { PlayerModule } from './player/PlayerModule';
 import { PoliceSystem, WANTED_THRESHOLDS } from './police';
+import { findTireHit, type TireTarget } from './vehicle/tires';
 import { SaveManager, createDefaultSave, type GameSave, type WeaponsSave } from './save/SaveManager';
 import { activePlayTimeDelta, travelDelta } from './save/playStats';
 import { TrafficSystem, type PlayerVehicleInfo, type TrafficCarKind } from './traffic';
@@ -506,6 +507,48 @@ async function boot(): Promise<void> {
     player,
     vehicles: vehicles.manager,
     preset: renderer.preset.name,
+    // Im Gebäude ist der Spieler für den Heli nicht sichtbar (Untertauchen).
+    isPlayerHidden: () => interiors?.isInside === true,
+  });
+
+  // Reifen platt schießen bei Spielerautos (Polizeiautos macht das PoliceSystem selbst).
+  const playerTireTargets: TireTarget[] = [];
+  bus.on('onWeaponFire', (event) => {
+    if (event.weaponId === 'fists') return;
+    playerTireTargets.length = 0;
+    const list = vehicles.manager.vehicles;
+    const activeEntry = vehicles.manager.active;
+    for (let i = 0; i < list.length; i += 1) {
+      const entry = list[i]!;
+      if (entry === activeEntry || entry.physics.destroyed) continue;
+      playerTireTargets.push({
+        index: i,
+        pose: { x: entry.physics.x, z: entry.physics.z, heading: entry.physics.heading, spec: entry.physics.spec },
+        flatMask: entry.physics.tireMask,
+      });
+    }
+    if (playerTireTargets.length === 0) return;
+    const hit = findTireHit(
+      event.origin.x,
+      event.origin.y,
+      event.origin.z,
+      event.direction.x,
+      event.direction.y,
+      event.direction.z,
+      playerTireTargets,
+      70,
+    );
+    if (!hit) return;
+    const entry = list[hit.index];
+    if (!entry || !entry.physics.punctureTire(hit.tire)) return;
+    renderer.vfx.spawnSpark(
+      { x: hit.x, y: hit.y, z: hit.z },
+      { count: 9, speed: 5.5, direction: { x: -event.direction.x, y: -event.direction.y, z: -event.direction.z }, spread: 0.8 },
+    );
+    renderer.vfx.spawnTireSmoke({ x: hit.x, y: hit.y, z: hit.z }, 0.9);
+    audio?.playImpact(0.7, false);
+    entry.rig.setFlatTires(entry.physics.tireMask);
+    bus.emit('onNotification', { text: 'Reifen platt!', tone: 'info', durationMs: 1600 });
   });
 
   // Verkehr & Fußgänger (NPC-Autos auf dem Straßengraph, Fußgänger auf Gehwegen).
@@ -947,6 +990,9 @@ async function boot(): Promise<void> {
         // Innenraum: nur der Spieler zu Fuß, die Innenraum-Szene und die UI laufen.
         elapsedSeconds += dt;
         player.update(dt);
+        // Im Gebäude untergetaucht: Fahndung/Heli-Suche laufen weiter, Autos und Beamte pausieren.
+        police.updateHidden(dt);
+        ui?.setPoliceSight(police.getSightCones());
         shops?.update(dt);
         autohaus?.update(dt);
         interiors.update(dt);
@@ -1024,6 +1070,7 @@ async function boot(): Promise<void> {
       story?.applyCamera(renderer.camera, dt);
       story?.update(dt);
       police.update(dt);
+      ui?.setPoliceSight(police.getSightCones());
       traffic.update(dt);
       npcs?.update(dt);
       missions?.update(dt);

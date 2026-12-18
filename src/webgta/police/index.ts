@@ -1,4 +1,28 @@
-export { PoliceSystem, type CrimeKind, type PoliceDebugState, type PoliceSystemOptions } from './PoliceSystem';
+export { PoliceSystem, type CrimeKind, type PoliceDebugState, type PoliceSightCone, type PoliceSystemOptions } from './PoliceSystem';
+export { PoliceHeli } from './PoliceHeli';
+export {
+  CAR_SIGHT_HALF_ANGLE,
+  EVADE_FAST_DISTANCE,
+  EVADE_FAST_SPEED,
+  FAST_ESCAPE_COOL_MUL,
+  HELI_FROM_LEVEL,
+  OFFICER_SIGHT_HALF_ANGLE,
+  planEvade,
+  unitSeesPlayer,
+  type EvadeInput,
+  type EvadePlan,
+  type SightUnit,
+} from './evade';
+export {
+  OFFICER_RUN_SPEED,
+  OFFICER_SPRINT_SPEED,
+  OFFICER_STOP_DISTANCE,
+  accumulateBustedTimer,
+  chooseDetour,
+  shouldDeployOfficer,
+  shouldOfficerShoot,
+  stepOfficerMovement,
+} from './onFoot';
 export {
   WantedSystem,
   WANTED_COOL_RATE,

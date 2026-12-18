@@ -939,6 +939,11 @@ export class GameUi {
     this.phone?.setMinimapData(data);
   }
 
+  /** Sichtkegel der Polizei auf der Minimap. */
+  setPoliceSight(cones: readonly { x: number; z: number; heading: number; halfAngle: number; range: number; kind?: string }[]): void {
+    this.hud.setPoliceSight(cones);
+  }
+
   setMinimapProvider(provider: MinimapDataProvider | null): void {
     this.hud.setMinimapProvider(provider);
   }

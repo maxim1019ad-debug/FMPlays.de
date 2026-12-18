@@ -17,6 +17,7 @@ import type { ThirdPersonCamera } from '../render/camera';
 import { nextCarCameraMode, recenterStrengthFactor } from '../render/cameraLogic';
 import type { VehicleEffects } from './VehicleEffects';
 import { VehiclePhysics, IDLE_INPUT, computeRpm, type ColliderBox, type VehicleInputState } from './VehiclePhysics';
+import { TIRE_IDS, tireWorldPosition } from './tires';
 import { DrivingInputProcessor, type RawDrivingInput } from './drivingInput';
 import { VehicleRig, type RigVisualState } from './VehicleRig';
 import { interiorEyeOffset, shouldRenderInterior } from './carView';
@@ -56,6 +57,8 @@ interface VehicleEntry {
   throttleInput: number;
   rpm: number;
   gear: number;
+  /** Effekt-Takt für Qualm/Funken bei platten Reifen. */
+  flatFxTimer: number;
 }
 
 const EXIT_CLEARANCE = 0.85;
@@ -152,6 +155,7 @@ export class VehicleManager {
       throttleInput: 0,
       rpm: 850,
       gear: 1,
+      flatFxTimer: 0,
     };
     this.vehicles.push(entry);
     this.setTuning(entry, tuning ?? defaultTuning());
@@ -614,6 +618,22 @@ export class VehicleManager {
       engineOn: !p.destroyed,
     };
     rig.updateVisual(dt, state);
+    rig.setFlatTires(p.tireMask);
+
+    // Plattfuß: Qualm an platten Reifen (alle Spielerfahrzeuge).
+    if (p.tireMask !== 0 && !p.destroyed && p.speed > 1.2) {
+      entry.flatFxTimer -= dt;
+      if (entry.flatFxTimer <= 0) {
+        entry.flatFxTimer = 0.09;
+        for (const tire of TIRE_IDS) {
+          if (!p.isTireFlat(tire)) continue;
+          const pos = tireWorldPosition({ x: p.x, z: p.z, heading: p.heading, spec: p.spec }, tire);
+          this.effects.spawnTireSmoke(pos.x, pos.y, pos.z, clamp(0.35 + p.speed / 30, 0, 1));
+        }
+      }
+    } else {
+      entry.flatFxTimer = 0;
+    }
 
     // Innenansicht nur am aktiven Spielerauto und nicht im Fotomodus.
     const interiorActive = shouldRenderInterior(isPlayer, this.interiorView, this.photoMode);

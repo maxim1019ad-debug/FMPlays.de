@@ -147,7 +147,12 @@ interface WheelRig {
   spinGroup: THREE.Object3D;
   radius: number;
   front: boolean;
+  /** Ruhehöhe des Rads (für Plattfuß-Absenkung). */
+  baseY: number;
 }
+
+/** Bit je Radname für die Plattfuß-Maske (fl=1, fr=2, rl=4, rr=8). */
+const WHEEL_FLAT_BIT: Readonly<Record<WheelKey, number>> = { fl: 1, fr: 2, rl: 4, rr: 8 };
 
 /**
  * Darstellung eines Fahrzeugs:
@@ -197,6 +202,8 @@ export class VehicleRig {
   private finish: PaintFinish = DEFAULT_TUNING.finish;
 
   private readonly wheels: WheelRig[] = [];
+  /** Platte Reifen als Bit-Maske (fl=1, fr=2, rl=4, rr=8). */
+  private flatMask = 0;
   private readonly lightbarGroup = new THREE.Group();
   private readonly roofSignGroup = new THREE.Group();
   /** Innenraum (Armaturenbrett, Sitze, Türverkleidung, Rückspiegel) – nur bei Innenansicht sichtbar. */
@@ -1095,7 +1102,7 @@ export class VehicleRig {
       const hub = new THREE.Mesh(hubGeo, hubMat);
       spinGroup.add(tire, rim, hub);
       group.add(steerPivot);
-      this.wheels.push({ key: w.key, steerPivot, spinGroup, radius: wheelRadius, front: w.front });
+      this.wheels.push({ key: w.key, steerPivot, spinGroup, radius: wheelRadius, front: w.front, baseY: steerPivot.position.y });
       const offset = new THREE.Vector3(w.x, 0, w.z);
       if (w.front) this.frontWheelOffsets.push(offset);
       else this.rearWheelOffsets.push(offset);
@@ -1318,7 +1325,7 @@ export class VehicleRig {
       parent.add(steerPivot);
       node.position.copy(meta.nodeOffset);
       spinGroup.add(node);
-      this.wheels.push({ key: meta.key, steerPivot, spinGroup, radius: meta.radius, front: meta.key === 'fl' || meta.key === 'fr' });
+      this.wheels.push({ key: meta.key, steerPivot, spinGroup, radius: meta.radius, front: meta.key === 'fl' || meta.key === 'fr', baseY: steerPivot.position.y });
       const offset = new THREE.Vector3(
         meta.pivot.x * template.scale + template.offset.x,
         0,
@@ -1356,7 +1363,7 @@ export class VehicleRig {
       steerPivot.add(spinGroup);
       spinGroup.add(new THREE.Mesh(tireGeo, tireMat));
       this.modelContainer.add(steerPivot);
-      this.wheels.push({ key: w.key, steerPivot, spinGroup, radius, front: w.front });
+      this.wheels.push({ key: w.key, steerPivot, spinGroup, radius, front: w.front, baseY: steerPivot.position.y });
       const offset = new THREE.Vector3(w.x, 0, w.z);
       if (w.front) this.frontWheelOffsets.push(offset);
       else this.rearWheelOffsets.push(offset);
@@ -1389,12 +1396,15 @@ export class VehicleRig {
     const spec = this.spec;
     const speedFrac = clamp(Math.abs(state.vLong) / spec.maxSpeed, 0, 1.2);
 
-    // Räder: drehen und vorn lenken.
+    // Räder: drehen und vorn lenken; platte Reifen hängen sichtbar tief.
     for (const wheel of this.wheels) {
       this.spinAngle = (wheel.spinGroup.rotation.x += (state.vLong / Math.max(0.2, wheel.radius)) * safeDt);
       if (wheel.front) {
         wheel.steerPivot.rotation.y = -state.steer;
       }
+      const flat = (this.flatMask & WHEEL_FLAT_BIT[wheel.key]) !== 0;
+      wheel.steerPivot.position.y = flat ? wheel.baseY - Math.min(0.14, wheel.radius * 0.3) : wheel.baseY;
+      wheel.spinGroup.scale.y = flat ? 0.64 : 1;
     }
     void this.spinAngle;
 
@@ -1477,6 +1487,11 @@ export class VehicleRig {
 
     // Sichtbarkeit: LOD und Innenansicht (blendet Außenkarosserie/Scheiben aus).
     this.applyInteriorVisibility();
+  }
+
+  /** Zeigt platte Reifen an (Bit-Maske fl=1, fr=2, rl=4, rr=8; 0 = alle heil). */
+  setFlatTires(mask: number): void {
+    this.flatMask = mask & 15;
   }
 
   /** Schaltet die Scheibenwischer an/aus (sichtbar nur bei Regen am Spielerauto). */

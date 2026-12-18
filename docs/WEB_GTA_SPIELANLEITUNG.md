@@ -404,10 +404,32 @@ Oben im HUD siehst du Sterne. Sie zeigen, wie sehr die Polizei dich sucht:
 
 - 1 Stern ab kleiner Hitze, 2 Sterne ab 25, 3 Sterne ab 45, 4 Sterne ab 65, 5 Sterne ab 85.
 - Schüsse auf Menschen oder Autos und Unfälle erhöhen die Hitze.
+- **Sichtkontakt:** Sieht die Polizei dich, sinkt die Hitze nicht. Stattdessen steigt sie langsam an (etwa 0,55 Hitze pro Sekunde). So kommen mit der Zeit mehr Sterne dazu – aber nicht sofort 5 Sterne.
+- **Sichtkegel auf der Minimap:** Bei Fahndung siehst du rot schraffierte Kegel. Sie zeigen, wohin Polizeiautos und Beamte gerade schauen (Reichweite ca. 38 m, ganz nah sehen sie dich auch von hinten). Der blasse helle Kegel gehört zum Helikopter.
 - Wenn die Polizei dich nicht sieht, dauert es 6 Sekunden. Danach sinkt die Hitze langsam.
 
+**Polizisten steigen aus und jagen zu Fuß:**
+- Polizeiautos halten bei dir an, wenn du zu Fuß unterwegs bist oder wegfährst. Dann steigen ein bis zwei Beamte aus (auf der Seite des Autos). Mehrere Autos bringen mehrere Beamte.
+- Beamte laufen hinter dir her, weichen an Ecken seitlich aus und sprinten über kurze Strecken (ca. 3 Sekunden, danach müssen sie kurz verschnaufen).
+- **Verhaften (BUSTED):** Kommt ein Beamter näher als etwa 3 Meter und du bleibst stehen (oder bist im Auto sehr langsam), läuft ein Timer. Nach 2,5 Sekunden wirst du verhaftet.
+- **Schießen:** Erst ab 2 Sternen schießen Beamte auf dich. Bei 1 Stern wollen sie dich nur festnehmen.
+- **Beamte sind angreifbar:** Sie haben 80 Leben. Mit genug Treffern fallen sie um (Ragdoll) und lassen ihre Waffe fallen. Lauf über die Waffe, um Munition aufzuheben.
+- Polizeiautos halten mehr aus (130 Leben). Du kannst sie auch kaputt schießen – dann explodieren sie.
+
+**Reifen platt schießen (Plattfuß):**
+- Schieße mit einer Schusswaffe auf die Reifen eines Autos (Polizeiautos und deine eigenen geparkten Autos). Platte Reifen hängen sichtbar tief und qualmen, Funken sprühen, es knackt.
+- Ein platter Reifen macht das Auto deutlich langsamer (ca. 20 % weniger pro Reifen, ab 4 Reifen nur noch etwa 42 % Höchsttempo) und es beschleunigt schwächer.
+- Ist nur eine Seite platt, zieht das Auto zu dieser Seite (rechte Reifen platt → nach rechts, linke → nach links). Lenke dagegen!
+- So bremst du auch flüchtende Polizeiautos aus. Ein Auto mit platten Reifen wird nicht repariert – steig in ein anderes um.
+
+**Flucht durch schnelles Wegfahren:**
+- Fahre schnell weg (über ca. 58 km/h), bis du außerhalb der Sichtkegel bist und mindestens 60 m Abstand zu allen Verfolgern hast. Dann sinkt die Fahndung mehr als doppelt so schnell.
+- **Helikopter ab 4 Sternen:** Ab 4 Sternen kommt ein Polizeihelikopter. Er kreist über dir, leuchtet dich mit seinem Suchscheinwerfer an und hält die Fahndung oben. Schnelles Wegfahren hilft dann nichts mehr – der Heli folgt dir.
+- **So entkommst du dem Heli:** Tauch unter! Geh in Deckung (Taste G), geh in ein Gebäude (z. B. Laden oder Wohnung) oder wechsle das Auto. Dann verliert der Heli die Sicht, sucht nur noch den letzten Punkt und die Fahndung sinkt nach 6 Sekunden Ruhezeit. Fällt sie unter 4 Sterne, fliegt der Heli weg.
+- Der einfache Heli ist aus Code gebaut (Rumpf, Rotor, Kufen, Suchscheinwerfer, blinkende Positionslichter), weil es kein Heli-Modell als Datei gibt.
+
 **So wirst du die Sterne los:**
-- Fahre weg und verstecke dich, bis die Sterne verschwinden.
+- Fahre schnell weg (ohne Heli) oder tauche vor dem Heli unter, bis die Sterne verschwinden.
 - Lass dich in der Werkstatt umlackieren (unter 50 Hitze: ein Stern weniger).
 - Bei „Schmutzige Fracht“ hilft der Tarnort bei Aurora Park besonders schnell.
 

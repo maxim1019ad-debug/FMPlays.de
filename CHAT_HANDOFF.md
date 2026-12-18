@@ -2,6 +2,14 @@
 
 > Dieser Stand wird bei jeder Chat-Übergabe aktualisiert. Ein neuer Chat liest zuerst `AGENTS.md` und diese Datei und führt die Übergabe-Regel genauso fort.
 
+## Letzte Runde umgesetzt: Polizei-Ausbau (v2.4, auf main)
+- **Neue Module** `src/webgta/police/`: `evade.ts` (Sichtkegel, Flucht-Plan, Heli hält Fahndung), `onFoot.ts` (Aussteigen, Sprint, Schießen, Ecken-Ausweichen, Busted-Timer), `PoliceHeli.ts` (Code-Modell mit Rotor, Kufen, Suchscheinwerfer), `improvements.test.ts`; `src/webgta/vehicle/tires.ts` (Plattfuß: Reifen-Treffer, Tempo/Antrieb/Seitenzug).
+- **Polizei** (`police/PoliceSystem.ts`): Beamte steigen aus Streifenwagen aus und jagen zu Fuß (sprinten kurz, weichen Ecken aus), schießen ab 2 Sternen, sind tötbar (Ragdoll + Waffen-Drop mit Munition), Busted unverändert über Timer. Heli ab 4 Sternen hält die Fahndung oben, bis der Spieler untertaucht (Gebäude/Deckung/Auto wechseln). Sichtkontakt erhöht Hitze langsam (0,55/s), schnelle Flucht ohne Heli kühlt 2,2× schneller. Sichtkegel auf der Minimap. Reifen platt schießen bei Polizei- und Spielerautos (Fahrphysik: langsamer, Seitenzug, Qualm/Funken, plattes Rad sichtbar).
+- **UI/Version**: `WEBGTA_VERSION = 'v2.4'` (Start/Pause), `Minimap.setSightCones`, `Hud/GameUi.setPoliceSight`; Doku `docs/WEB_GTA_SPIELANLEITUNG.md` Abschnitt Polizei/Fahndung.
+- **Screenshots**: `docs/webgta-polizei-390x844.png`, `docs/webgta-polizei-844x390.png`; Browser-Test `e2e/webgta-polizei.mjs` (Cloud-Browser geprüft: v2.4, 4★, Heli, Kegel, Reifen platt, Beamte zu Fuß, Busted).
+- **Checks**: `npx tsc -p tsconfig.webgta.json --noEmit` grün, `npm test` 495/495 grün, `npm run build` grün.
+- **Offen**: Traffic-NPC-Autos (nicht Polizei/Spielerautos) bekommen keine platten Reifen; Heli nur Code-Modell (kein GLB-Asset); echte Handy-FPS nicht gemessen.
+
 ## Letzte Runde umgesetzt: In-Game-Handy (ab v2.3)
 - **Neue Module** `src/webgta/phone/`: `phoneState.ts` (reiner Zustand: 7 Apps, Nachrichten-Skripte, Kontakte, Badge, Wegpunkt, Auto-Rufen-Planung, Transaktionen, Sanitize), `PhoneUi.ts` + `phone.css` (Smartphone-Panel, Homescreen + Apps Karte/Missionen/Nachrichten/Auto rufen/Kontakte/Einstellungen/Bank, ESC/Zurück, 390x844 & 844x390), `phoneState.test.ts`.
 - **Integration:** `main.ts` (H-Taste zu Fuß + HUD-Knopf „Handy“ mit Badge, Wegpunkt als Navi-Ziel, Auto rufen zur nächsten Straßenkreuzung mit 2,4 s Wartezeit, Missionen/Story-Modell, Teleport „Zum Start“ nutzt Story-Ziel), `GameUi.ts`/`Hud.ts`/`ui.css` (Handy-Overlay, Eingaben/Touch gesperrt, Top-Left-Knöpfe umbrechen auf Handy), `events.ts` (`onCashTransaction`), `SaveManager.ts` (additiv `phone`, `updatePhone`, SAVE_VERSION bleibt 2), Geldbuchungen in Shops/Autohaus/Interiors/MissionSystem/Extras + Strafen über `onWantedOutcome`.

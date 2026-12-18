@@ -111,6 +111,20 @@ export class PoliceModelKit {
     return group;
   }
 
+  /** Waffen-Drop eines ausgeschalteten Beamten (kleine Pistole als Kiste). */
+  createWeaponDrop(): THREE.Group {
+    const group = new THREE.Group();
+    group.name = 'PoliceWeaponDrop';
+    const gun = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.42, 0.12, 0.16)), this.darkMat);
+    gun.position.y = 0.08;
+    const grip = new THREE.Mesh(this.trackGeo(new THREE.BoxGeometry(0.12, 0.2, 0.14)), this.navyMat);
+    grip.position.set(-0.14, 0.14, 0);
+    grip.rotation.z = 0.25;
+    group.add(gun, grip);
+    group.visible = false;
+    return group;
+  }
+
   /** Erzeugt eine Absperrung quer zur Fahrbahn. */
   createBarrier(): THREE.Group {
     const group = new THREE.Group();
