@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { enableBloom } from '../gfx/Materials';
 import { DebrisPool } from './DebrisPool';
-import { ShockwavePool, TracerPool } from './MeshPools';
+import { BulletHolePool, ShellPool, ShockwavePool, TracerPool } from './MeshPools';
 import { ParticlePool } from './ParticlePool';
 import { createGlowTexture, createSmokeTexture } from './textures';
 
@@ -84,6 +84,8 @@ export class VfxSystem {
   readonly debris: DebrisPool;
   readonly tracers: TracerPool;
   readonly shockwaves: ShockwavePool;
+  readonly shells: ShellPool;
+  readonly bulletHoles: BulletHolePool;
 
   private readonly smokeTexture: THREE.Texture;
   private readonly glowTexture: THREE.Texture;
@@ -118,6 +120,8 @@ export class VfxSystem {
     this.debris = new DebrisPool(64);
     this.tracers = new TracerPool();
     this.shockwaves = new ShockwavePool();
+    this.shells = new ShellPool();
+    this.bulletHoles = new BulletHolePool();
 
     // Glühende Pools auf den Bloom-Layer legen (bleiben auf Layer 0 sichtbar).
     enableBloom(this.sparks.points);
@@ -131,6 +135,8 @@ export class VfxSystem {
     this.root.add(this.debris.mesh);
     this.root.add(this.tracers.object);
     this.root.add(this.shockwaves.group);
+    this.root.add(this.shells.mesh);
+    this.root.add(this.bulletHoles.mesh);
   }
 
   get activeParticles(): number {
@@ -353,6 +359,22 @@ export class VfxSystem {
     this.tracers.spawn(from.x, from.y, from.z, to.x, to.y, to.z);
   }
 
+  /** Hülse auswerfen: fliegt seitlich/rechts aus der Waffe und fällt zu Boden. */
+  spawnShell(pos: Vec3Like, direction: Vec3Like, right: Vec3Like): void {
+    if (this.disposed) return;
+    const speed = 2.2 + Math.random() * 0.8;
+    const vx = right.x * speed - direction.x * 0.5 + (Math.random() - 0.5) * 0.4;
+    const vy = 1.6 + Math.random() * 0.7;
+    const vz = right.z * speed - direction.z * 0.5 + (Math.random() - 0.5) * 0.4;
+    this.shells.spawn(pos.x + right.x * 0.12, pos.y + 0.02, pos.z + right.z * 0.12, vx, vy, vz);
+  }
+
+  /** Einschussloch an einer Wand (normal zeigt aus der Wand heraus). */
+  spawnBulletHole(pos: Vec3Like, normal: Vec3Like): void {
+    if (this.disposed) return;
+    this.bulletHoles.spawn(pos.x, pos.y, pos.z, normal.x, normal.y, normal.z);
+  }
+
   /** Trümmerwurf (z. B. Karambolage, Zerstörung). */
   spawnDebris(pos: Vec3Like, amount = 8, speed = 7): void {
     if (this.disposed) return;
@@ -375,6 +397,8 @@ export class VfxSystem {
     this.debris.update(dt);
     this.tracers.update(dt);
     this.shockwaves.update(dt, camera);
+    this.shells.update(dt);
+    this.bulletHoles.update(dt);
   }
 
   /** Entfernt alle aktiven Partikel (z. B. bei Szenenwechsel). */
@@ -385,6 +409,8 @@ export class VfxSystem {
     this.debris.clear();
     this.tracers.clear();
     this.shockwaves.clear();
+    this.shells.clear();
+    this.bulletHoles.clear();
   }
 
   dispose(): void {
@@ -396,6 +422,8 @@ export class VfxSystem {
     this.debris.dispose();
     this.tracers.dispose();
     this.shockwaves.dispose();
+    this.shells.dispose();
+    this.bulletHoles.dispose();
     this.smokeTexture.dispose();
     this.glowTexture.dispose();
     this.root.clear();

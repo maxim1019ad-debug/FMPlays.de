@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { rayBoxes, type WorldBox } from '../player/collision';
 import { clamp } from '../vehicle/vehicleData';
 
 interface Spring1D {
@@ -15,6 +16,16 @@ export function smoothDamp(current: number, target: number, velocity: Spring1D, 
   const temp = (velocity.v + omega * change) * dt;
   velocity.v = (velocity.v - omega * temp) * exp;
   return target + (change + temp) * exp;
+}
+
+/** Kollisionsbox der Stadt für die Fahrkamera (Y optional, Standard = hohe Wand). */
+export interface CameraCollisionBox {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  minY?: number;
+  maxY?: number;
 }
 
 export interface CameraUpdateOptions {
@@ -54,6 +65,7 @@ export class ThirdPersonCamera {
   private readonly camera: THREE.PerspectiveCamera;
   private readonly raycaster = new THREE.Raycaster();
   private readonly collisionTargets: THREE.Object3D[] = [];
+  private readonly collisionBoxes: WorldBox[] = [];
 
   private azimuth = Math.PI;
   private polar = 1.16;
@@ -97,6 +109,25 @@ export class ThirdPersonCamera {
   setCollisionTargets(objects: THREE.Object3D[]): void {
     this.collisionTargets.length = 0;
     for (const object of objects) this.collisionTargets.push(object);
+  }
+
+  /**
+   * Stadt-Kollisionsboxen für den Kamerashutz (schneller AABB-Strahl, keine Meshes nötig).
+   * Ersetzt die optionalen Mesh-Ziele, sobald mindestens eine Box gesetzt ist.
+   */
+  setCollisionBoxes(boxes: readonly CameraCollisionBox[]): void {
+    this.collisionBoxes.length = 0;
+    for (let i = 0; i < boxes.length; i += 1) {
+      const box = boxes[i]!;
+      this.collisionBoxes.push({
+        minX: box.minX,
+        maxX: box.maxX,
+        minZ: box.minZ,
+        maxZ: box.maxZ,
+        minY: box.minY ?? -5,
+        maxY: box.maxY ?? 200,
+      });
+    }
   }
 
   addLookDelta(dx: number, dy: number, sensitivity = 0.0024): void {
@@ -148,12 +179,14 @@ export class ThirdPersonCamera {
     this.azimuth += angleDifference(this.targetAzimuth, this.azimuth) * orbitSmooth;
     this.polar += (this.targetPolar - this.polar) * orbitSmooth;
 
-    // Beim Fahren richtet sich die Kamera nach kurzer Zeit wieder hinter dem Auto aus.
-    if (options.driving && this.sinceUserLook > 1.4 && options.speed > 2) {
+    // Beim Fahren richtet sich die Kamera nach kurzer Zeit sanft wieder hinter dem Auto aus.
+    if (options.driving && this.sinceUserLook > 1.0 && options.speed > 2) {
       const behind = options.heading + Math.PI;
-      const rate = 1 - Math.exp(-safeDt * clamp(options.speed / 9, 0.2, 1.6));
+      const rate = 1 - Math.exp(-safeDt * clamp(options.speed / 10, 0.25, 1.4));
       const drift = angleDifference(behind, this.targetAzimuth);
-      this.targetAzimuth += drift * rate * 0.85;
+      this.targetAzimuth += drift * rate * 0.9;
+      // Auch die Neigung langsam in die Standard-Fahrperspektive zurückführen.
+      this.targetPolar += (1.16 - this.targetPolar) * rate * 0.35;
     }
 
     // Abstand: etwas weiter bei Tempo, Zoom per Rad wird langsam zurückgesetzt.
@@ -168,9 +201,23 @@ export class ThirdPersonCamera {
     const dirZ = sinPolar * Math.cos(this.azimuth);
     this.tempDir.set(dirX, dirY, dirZ).normalize();
 
-    // Raycast-Kollisionsschutz gegen Wände.
+    // Kollisionsschutz gegen Wände: AABB-Strahl (Stadt) oder Mesh-Raycast (Showcase).
     let allowedDistance = this.targetDistance;
-    if (this.collisionTargets.length > 0) {
+    if (this.collisionBoxes.length > 0) {
+      const wallT = rayBoxes(
+        this.dampedPivot.x,
+        this.dampedPivot.y,
+        this.dampedPivot.z,
+        this.tempDir.x,
+        this.tempDir.y,
+        this.tempDir.z,
+        this.collisionBoxes,
+        this.targetDistance + WALL_MARGIN,
+      );
+      if (Number.isFinite(wallT)) {
+        allowedDistance = clamp(wallT - WALL_MARGIN, 0.8, this.targetDistance);
+      }
+    } else if (this.collisionTargets.length > 0) {
       this.raycaster.set(this.dampedPivot, this.tempDir);
       this.raycaster.near = 0.05;
       this.raycaster.far = this.targetDistance + WALL_MARGIN;
@@ -215,6 +262,7 @@ export class ThirdPersonCamera {
 
   dispose(): void {
     this.collisionTargets.length = 0;
+    this.collisionBoxes.length = 0;
     this.hasPivot = false;
   }
 }

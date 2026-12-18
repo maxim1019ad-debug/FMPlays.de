@@ -3,6 +3,7 @@ import type { AudioEngine } from '../core/AudioEngine';
 import type { EventBus } from '../core/EventBus';
 import type { WeaponId, WebGtaEvents } from '../core/events';
 import type { VfxSystem } from '../vfx/VfxSystem';
+import { applyAimAssistDirection } from './aimAssist';
 import { rayBoxes, type WorldBox } from './collision';
 import { ProjectilePool } from './ProjectilePool';
 import {
@@ -37,6 +38,8 @@ export interface CombatFrameContext {
   muzzle: THREE.Vector3;
   /** 0..1 – wie stark sich der Spieler bewegt (Streuung). */
   moveFactor: number;
+  /** Optionale sanfte Zielhilfe: Zielpunkt + Stärke 0..1 (ändert Schaden/Streuung nicht). */
+  aimAssist?: { point: THREE.Vector3; strength: number } | null;
 }
 
 export interface CombatCallbacks {
@@ -77,6 +80,7 @@ export class CombatSystem {
   private readonly callbacks: CombatCallbacks;
   private readonly states: Record<WeaponId, WeaponState>;
   private readonly shotDir = new THREE.Vector3();
+  private readonly aimForward = new THREE.Vector3();
   private readonly hitPoint = new THREE.Vector3();
   private readonly endPoint = new THREE.Vector3();
 
@@ -294,6 +298,13 @@ export class CombatSystem {
     }
     this.aiming = this.aiming && isGun(this.current);
 
+    // Sanfte Zielhilfe zieht die Basisrichtung leicht zum Ziel (vor der Streuung).
+    if (ctx.aimAssist && ctx.aimAssist.strength > 0) {
+      applyAimAssistDirection(ctx.forward, ctx.eye, ctx.aimAssist.point, ctx.aimAssist.strength, this.aimForward);
+    } else {
+      this.aimForward.copy(ctx.forward);
+    }
+
     // Zielrichtung mit Streuung.
     const spreadRad = computeSpreadAngle(def, this.aiming, this.bloom, ctx.moveFactor);
     this.bloom = Math.min(MAX_BLOOM, this.bloom + def.spreadBloom);
@@ -316,6 +327,11 @@ export class CombatSystem {
       this.vfx.spawnMuzzleFlash(ctx.muzzle, this.shotDir, { size: def.muzzleSize });
       if (def.id === 'shotgun' || def.id === 'smg') {
         this.vfx.spawnSmoke(ctx.muzzle, { count: 1, size: 0.35, life: 0.5, rise: 0.5, brightness: 0.35, speed: 0.4 });
+      } else {
+        this.vfx.spawnSmoke(ctx.muzzle, { count: 1, size: 0.22, life: 0.35, rise: 0.35, brightness: 0.3, speed: 0.3 });
+      }
+      if (typeof this.vfx.spawnShell === 'function') {
+        this.vfx.spawnShell(ctx.muzzle, this.shotDir, ctx.right);
       }
       if (def.sound) this.audio?.playGunshot(def.sound);
     } else {
@@ -339,7 +355,7 @@ export class CombatSystem {
   /** Berechnet eine gestreute Richtung in das Ausgabeziel (allokationsfrei). */
   private computeShotDirection(ctx: CombatFrameContext, spreadRad: number, out: THREE.Vector3): THREE.Vector3 {
     if (spreadRad <= 0.0001) {
-      return out.copy(ctx.forward);
+      return out.copy(this.aimForward);
     }
     // Gleichmäßig verteilter Punkt in der Kreisscheibe.
     const angle = Math.random() * Math.PI * 2;
@@ -347,7 +363,7 @@ export class CombatSystem {
     const ox = Math.cos(angle) * radius;
     const oy = Math.sin(angle) * radius;
     out
-      .copy(ctx.forward)
+      .copy(this.aimForward)
       .addScaledVector(ctx.right, ox)
       .addScaledVector(ctx.up, oy)
       .normalize();
@@ -451,6 +467,9 @@ export class CombatSystem {
         direction: { x: -this.shotDir.x, y: -this.shotDir.y, z: -this.shotDir.z },
         spread: 0.8,
       });
+      if (spawnEffects && typeof this.vfx.spawnBulletHole === 'function') {
+        this.vfx.spawnBulletHole(this.hitPoint, { x: -this.shotDir.x, y: -this.shotDir.y, z: -this.shotDir.z });
+      }
     } else {
       endT = range;
       this.endPoint.set(ox + this.shotDir.x * endT, oy + this.shotDir.y * endT, oz + this.shotDir.z * endT);

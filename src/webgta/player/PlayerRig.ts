@@ -14,6 +14,12 @@ export interface RigAnimState {
   /** Kamerablick nach oben/unten in Radiant. */
   lookPitch: number;
   dead: boolean;
+  /** Nachladen läuft (Waffe senkt sich, linke Hand greift zum Magazin). */
+  reloading?: boolean;
+  /** Fortschritt 0..1 des Nachladens. */
+  reloadProgress?: number;
+  /** Schuss wird gerade abgegeben (Arme heben die Waffe auch im Laufen). */
+  firing?: boolean;
 }
 
 /**
@@ -49,6 +55,7 @@ export class PlayerRig {
   private crouchBlend = 0;
   private aimBlend = 0;
   private sprintBlend = 0;
+  private reloadBlend = 0;
   private lastHeldWeapon: WeaponId = 'fists';
 
   constructor() {
@@ -277,6 +284,7 @@ export class PlayerRig {
     this.crouchBlend += ((state.crouching ? 1 : 0) - this.crouchBlend) * Math.min(1, step * 12);
     this.aimBlend += ((state.aiming ? 1 : 0) - this.aimBlend) * Math.min(1, step * 12);
     this.sprintBlend += ((state.sprinting ? 1 : 0) - this.sprintBlend) * Math.min(1, step * 10);
+    this.reloadBlend += ((state.reloading ? 1 : 0) - this.reloadBlend) * Math.min(1, step * 11);
     this.deadBlend += ((state.dead ? 1 : 0) - this.deadBlend) * Math.min(1, step * 5);
 
     const moveAmount = state.grounded ? Math.min(1, state.speed / 4.2) : 0;
@@ -341,16 +349,26 @@ export class PlayerRig {
     let foreRX = -0.18 - Math.max(0, swing) * 0.35 * moveAmount * (1 - aim);
     let foreLX = -0.18 - Math.max(0, -swing) * 0.35 * moveAmount * (1 - aim);
 
+    const reload = this.reloadBlend;
+    const reloadWave = Math.sin(Math.min(1, Math.max(0, state.reloadProgress ?? 0)) * Math.PI);
     if (hasGun) {
       const aimArmR = -1.38 - state.lookPitch * 0.85;
       const aimArmL = -1.22 - state.lookPitch * 0.8;
-      armRX = THREE.MathUtils.lerp(armRX, aimArmR, aim);
-      armLX = THREE.MathUtils.lerp(armLX, aimArmL, aim);
-      foreRX = THREE.MathUtils.lerp(foreRX, -0.16, aim);
-      foreLX = THREE.MathUtils.lerp(foreLX, -0.55, aim);
-      // Beim Sprinten Waffe etwas tiefer halten.
-      armRX += 0.35 * sprint * (1 - aim);
-      foreRX -= 0.4 * sprint * (1 - aim);
+      // Schießen im Laufen hebt die Waffe ebenfalls in Anschlag (etwas schwächer als Zielen).
+      const firePose = state.firing ? Math.min(1, this.fireKick * 1.8 + 0.35) * 0.65 : 0;
+      const raise = Math.max(aim, firePose);
+      armRX = THREE.MathUtils.lerp(armRX, aimArmR, raise);
+      armLX = THREE.MathUtils.lerp(armLX, aimArmL, raise);
+      foreRX = THREE.MathUtils.lerp(foreRX, -0.16, raise);
+      foreLX = THREE.MathUtils.lerp(foreLX, -0.55, raise);
+      // Beim Sprinten Waffe deutlich tiefer halten.
+      armRX += 0.55 * sprint * (1 - raise);
+      foreRX -= 0.55 * sprint * (1 - raise);
+      // Nachladen: Waffe kippt nach unten, linke Hand fährt zum Magazin.
+      armRX += 0.42 * reload;
+      foreRX -= 0.35 * reload;
+      armLX = THREE.MathUtils.lerp(armLX, -0.95, reload * 0.8);
+      foreLX = THREE.MathUtils.lerp(foreLX, -1.05 - reloadWave * 0.25, reload * 0.8);
     } else {
       // Faustschlag: rechter Arm fährt kurz nach vorn.
       armRX = THREE.MathUtils.lerp(armRX, -1.5, this.fireKick * 0.9);
@@ -372,6 +390,9 @@ export class PlayerRig {
     this.armR.rotation.y = -aim * 0.18;
     this.forearmL.rotation.x = foreLX;
     this.forearmR.rotation.x = foreRX;
+    // Waffe neigt sich beim Sprinten und Nachladen sichtbar.
+    this.weaponMount.rotation.x = 0.32 * sprint * (1 - aim) + 0.55 * reload;
+    this.weaponMount.rotation.z = -0.18 * reload;
 
     // Wählbare Waffe sichtbar schalten.
     if (state.heldWeapon !== this.lastHeldWeapon) {

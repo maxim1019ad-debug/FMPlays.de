@@ -4,13 +4,14 @@ import type { EventBus } from '../core/EventBus';
 import type { WebGtaEvents } from '../core/events';
 import type { InputManager } from '../core/InputManager';
 import type { VfxSystem } from '../vfx/VfxSystem';
+import { computeAimAssist, type AimAssistResult } from './aimAssist';
 import { AmmoPickups } from './AmmoPickups';
 import { CombatSystem, type CombatInput } from './CombatSystem';
 import type { WorldBox } from './collision';
 import { PlayerController, type PlayerInputState } from './PlayerController';
 import { PlayerHud } from './PlayerHud';
 import { PlayerRig } from './PlayerRig';
-import { PLAYER_START, PLAYER_TUNING } from './playerConfig';
+import { PLAYER_START, PLAYER_TUNING, isGun } from './playerConfig';
 import { TargetRegistry } from './targets';
 import { ThirdPersonCamera } from './ThirdPersonCamera';
 import { TouchControls } from './TouchControls';
@@ -69,6 +70,11 @@ export class PlayerModule {
   private colliderRefresh = 0;
   private onFoot = true;
   private disposed = false;
+  private touchActive = false;
+  private aimAssistEnabled = true;
+  private readonly onPointerDownTouch = (event: PointerEvent): void => {
+    if (event.pointerType === 'touch') this.touchActive = true;
+  };
 
   private readonly eye = new THREE.Vector3();
   private readonly forward = new THREE.Vector3();
@@ -137,6 +143,23 @@ export class PlayerModule {
           }
         })
       : () => undefined;
+
+    // Touch-Erkennung: grober Zeiger oder erste echte Touch-Geste.
+    if (typeof window !== 'undefined') {
+      this.touchActive =
+        window.matchMedia?.('(pointer: coarse)').matches === true ||
+        (typeof navigator !== 'undefined' && navigator.maxTouchPoints > 0);
+      window.addEventListener('pointerdown', this.onPointerDownTouch, { capture: true, passive: true });
+    }
+  }
+
+  /** Zielhilfe an/aus (Standard an; Touch stärker, Maus dezent). */
+  setAimAssistEnabled(enabled: boolean): void {
+    this.aimAssistEnabled = enabled;
+  }
+
+  get isAimAssistEnabled(): boolean {
+    return this.aimAssistEnabled;
   }
 
   /** Trefferpunkt für die Schattenkamera (Spielerposition). */
@@ -268,6 +291,7 @@ export class PlayerModule {
     }
 
     // Rig-Transform + prozedurale Animation.
+    const hudState = this.combat.getHudState();
     this.rig.root.position.copy(this.controller.position);
     this.rig.root.rotation.y = this.controller.facingYaw;
     const speed = Math.hypot(this.controller.velocity.x, this.controller.velocity.z);
@@ -281,6 +305,9 @@ export class PlayerModule {
       vy: this.controller.velocity.y,
       lookPitch: this.camera.pitch,
       dead: this.controller.dead,
+      reloading: hudState.reloading,
+      reloadProgress: hudState.reloadProgress,
+      firing: fireHeld || firePressed,
     });
     this.rig.root.updateMatrixWorld(true);
 
@@ -291,6 +318,32 @@ export class PlayerModule {
     // up = right × forward (senkrecht zur Blickrichtung).
     this.up.crossVectors(this.right, this.forward).normalize();
     this.rig.getMuzzleWorldPosition(this.muzzle);
+
+    // Sanfte Zielhilfe: Touch stärker, Maus dezent; nur für Schusswaffen.
+    const aimAssist: AimAssistResult | null =
+      this.aimAssistEnabled && this.onFoot && !this.controller.dead && isGun(this.combat.weaponId)
+        ? computeAimAssist(this.eye, this.forward, this.targets.getTargets(), this.colliders, {
+            enabled: true,
+            touch: this.touchActive,
+            aiming: this.controller.aiming,
+            firing: fireHeld || firePressed,
+          })
+        : null;
+    // Auf Touch zieht die Kamera leicht mit, solange der Spieler nicht selbst wischt.
+    if (
+      aimAssist &&
+      this.touchActive &&
+      (this.controller.aiming || fireHeld || firePressed) &&
+      lookX === 0 &&
+      lookY === 0
+    ) {
+      this.camera.assistToward(
+        aimAssist.point,
+        this.eye,
+        aimAssist.strength * (this.controller.aiming ? 1 : 0.65),
+        step,
+      );
+    }
 
     const combatInput: CombatInput = {
       fireHeld,
@@ -308,6 +361,7 @@ export class PlayerModule {
       up: this.up,
       muzzle: this.muzzle,
       moveFactor: Math.min(1, speed / PLAYER_TUNING.walkSpeed),
+      aimAssist: aimAssist ? { point: aimAssist.point, strength: aimAssist.strength } : null,
     });
 
     this.camera.update(
@@ -332,6 +386,9 @@ export class PlayerModule {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    if (typeof window !== 'undefined') {
+      window.removeEventListener('pointerdown', this.onPointerDownTouch, { capture: true });
+    }
     this.unsubscribeDamage();
     this.scene.remove(this.rig.root);
     this.scene.remove(this.combat.projectiles.mesh);

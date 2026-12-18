@@ -54,6 +54,9 @@ export class ThirdPersonCamera {
   private readonly desired = new THREE.Vector3();
   private recoilPitch = 0;
   private recoilYaw = 0;
+  private aimBlend = 0;
+  private sprintKick = 0;
+  private wasSprinting = false;
   private initialized = false;
 
   constructor(camera: THREE.PerspectiveCamera, tuning: Partial<ThirdPersonCameraTuning> = {}) {
@@ -86,6 +89,29 @@ export class ThirdPersonCamera {
   addRecoil(pitchKick: number, yawKick: number): void {
     this.recoilPitch = Math.min(0.35, this.recoilPitch + pitchKick);
     this.recoilYaw = Math.max(-0.2, Math.min(0.2, this.recoilYaw + yawKick));
+  }
+
+  /**
+   * Sanfte Zielhilfe für Touch: dreht die Kamera langsam in Richtung Zielpunkt.
+   * Wird nur aufgerufen, wenn der Spieler in diesem Frame nicht selbst wischt.
+   */
+  assistToward(target: THREE.Vector3, origin: THREE.Vector3, strength: number, dt: number): void {
+    if (strength <= 0) return;
+    const dx = target.x - origin.x;
+    const dy = target.y - origin.y;
+    const dz = target.z - origin.z;
+    const horiz = Math.hypot(dx, dz);
+    if (horiz < 0.001) return;
+    const step = Math.min(Math.max(dt, 0), 0.05);
+    const targetYaw = Math.atan2(dx, dz);
+    const targetPitch = Math.atan2(dy, horiz);
+    let dyaw = targetYaw - this.yaw;
+    while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    const rate = 1 - Math.exp(-strength * 5.5 * step);
+    this.yaw += dyaw * rate;
+    this.pitch += (targetPitch - this.pitch) * rate;
+    this.pitch = Math.max(this.tuning.minPitch, Math.min(this.tuning.maxPitch, this.pitch));
   }
 
   /** Aktuelle Blickrichtung der Kamera (inkl. Rückstoß), normalisiert. */
@@ -146,15 +172,15 @@ export class ThirdPersonCamera {
       this.pivot.z += (playerZ - this.pivot.z) * follow;
     }
 
-    const baseDist = aiming
-      ? this.tuning.aimDistance
-      : crouching
-        ? this.tuning.crouchDistance
-        : this.tuning.distance;
+    // Ziel-Blend weich führen (Schulterwechsel und Abstand ohne Sprung).
+    this.aimBlend += ((aiming ? 1 : 0) - this.aimBlend) * (1 - Math.exp(-11 * step));
+    const baseDist = crouching
+      ? this.tuning.crouchDistance + (this.tuning.aimDistance - this.tuning.crouchDistance) * this.aimBlend
+      : this.tuning.distance + (this.tuning.aimDistance - this.tuning.distance) * this.aimBlend;
 
-    // Schulter-Offset (leicht nach rechts), beim Zielen etwas stärker.
+    // Schulter-Offset (leicht nach rechts), beim Zielen weich etwas stärker.
     this.getRight(this.right);
-    const shoulder = this.tuning.shoulderOffset * (aiming ? 1.15 : 1);
+    const shoulder = this.tuning.shoulderOffset * (1 + 0.35 * this.aimBlend);
     const sx = this.pivot.x + this.right.x * shoulder;
     const sy = this.pivot.y;
     const sz = this.pivot.z + this.right.z * shoulder;
@@ -195,10 +221,13 @@ export class ThirdPersonCamera {
     const lookZ = sz + this.dir.z * 8;
     this.camera.lookAt(lookX, lookY, lookZ);
 
-    // Dynamischer FOV.
+    // Dynamischer FOV mit kurzem Kick beim Sprint-Start.
+    if (sprinting && !this.wasSprinting) this.sprintKick = 1;
+    this.wasSprinting = sprinting;
+    this.sprintKick = Math.max(0, this.sprintKick - step * 3.2);
     let targetFov = this.tuning.baseFov;
-    if (aiming) targetFov += this.tuning.aimFovDelta;
-    else if (sprinting) targetFov += this.tuning.sprintFovBoost;
+    targetFov += this.tuning.aimFovDelta * this.aimBlend;
+    if (sprinting) targetFov += this.tuning.sprintFovBoost + this.sprintKick * 2.5;
     const fovBlend = 1 - Math.exp(-9 * step);
     const nextFov = this.currentFov + (targetFov - this.currentFov) * fovBlend;
     if (Math.abs(nextFov - this.currentFov) > 0.02) {

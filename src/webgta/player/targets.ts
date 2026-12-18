@@ -82,6 +82,11 @@ export class TargetRegistry {
     return this.targets.find((entry) => entry.id === id) ?? null;
   }
 
+  /** Nur lesende Sicht auf alle registrierten Ziele (z. B. für die Zielhilfe). */
+  getTargets(): readonly DamageTarget[] {
+    return this.targets;
+  }
+
   clear(): void {
     this.targets.length = 0;
   }

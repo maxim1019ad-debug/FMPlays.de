@@ -10,4 +10,4 @@ export type {
 export { RainSystem } from './RainSystem';
 export { ParticlePool } from './ParticlePool';
 export { DebrisPool } from './DebrisPool';
-export { ShockwavePool, TracerPool } from './MeshPools';
+export { BulletHolePool, ShellPool, ShockwavePool, TracerPool } from './MeshPools';

@@ -63,6 +63,9 @@ export class PlayerController {
   private readonly spawn: PlayerSpawn;
   private readonly moveOut: HorizontalMoveResult = { x: 0, z: 0, blocked: false };
   private staminaRegenDelay = 0;
+  /** Kurze Sprung-Pufferzeit und Boden-Kulanz für ein direkteres Sprunggefühl. */
+  private jumpBuffer = 0;
+  private coyote = 0;
   private readonly groundHeightFn: ((x: number, z: number, feetY: number) => number) | null;
   private height = T.standHeight;
   private lastStatsKey = '';
@@ -170,10 +173,16 @@ export class PlayerController {
       this.stamina = Math.min(T.maxStamina, this.stamina + T.staminaRegen * step);
     }
 
-    // Springen
-    if (input.jumpPressed && this.grounded && !this.crouching) {
+    // Springen mit kurzem Puffer (Taste kurz vor der Landung) und Coyote-Zeit.
+    if (input.jumpPressed) this.jumpBuffer = 0.12;
+    else this.jumpBuffer = Math.max(0, this.jumpBuffer - step);
+    if (this.grounded) this.coyote = 0.1;
+    else this.coyote = Math.max(0, this.coyote - step);
+    if (this.jumpBuffer > 0 && this.coyote > 0 && !this.crouching) {
       this.velocity.y = T.jumpSpeed;
       this.grounded = false;
+      this.jumpBuffer = 0;
+      this.coyote = 0;
     }
 
     // Horizontale Bewegung + Kollision

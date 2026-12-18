@@ -154,6 +154,9 @@ export class ProjectilePool {
         const hz = oz + dz * wallT;
         vfx.spawnTracer({ x: ox, y: oy, z: oz }, { x: hx, y: hy, z: hz });
         vfx.spawnSpark({ x: hx, y: hy, z: hz }, { count: 4, speed: 4.5, direction: { x: -dx, y: -dy, z: -dz }, spread: 0.7 });
+        if (typeof vfx.spawnBulletHole === 'function') {
+          vfx.spawnBulletHole({ x: hx, y: hy, z: hz }, { x: -dx, y: -dy, z: -dz });
+        }
         callbacks.onImpact(hx, hy, hz, false);
         this.removeAt(i);
         continue;

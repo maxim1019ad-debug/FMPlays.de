@@ -716,6 +716,8 @@ async function boot(): Promise<void> {
       vehicleColliders.push(box);
     }
     vehicles.manager.setColliders(vehicleColliders);
+    // Fahrkamera gegen dieselben Stadt-Gebäude absichern (kein Clipping durch Wände).
+    vehicles.camera.setCollisionBoxes(vehicleColliders);
   };
   refreshVehicleColliders();
   let vehicleColliderTimer = 0;
