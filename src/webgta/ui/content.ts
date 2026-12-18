@@ -9,7 +9,7 @@ import type { WeaponId } from '../core/events';
 export const GAME_TITLE = 'WEB GTA';
 export const GAME_SUBTITLE = 'NEON BAY';
 /** Spielversion (sichtbar im Start- und Pausenmenü); pro Update-Chat +0.1. */
-export const WEBGTA_VERSION = 'v2.9';
+export const WEBGTA_VERSION = 'v3.0';
 export const GAME_TAGLINE = 'Open-World-Action in Neon Bay';
 
 /** Fiktive Waffennamen – identisch mit player/playerConfig.ts. */
@@ -18,6 +18,14 @@ export const WEAPON_LABELS: Readonly<Record<WeaponId, string>> = {
   pistol: 'Kestrel 9',
   smg: 'Vesper MK-2',
   shotgun: 'Bellwether 12',
+  knife: 'Klingenmesser',
+  bat: 'Stahlschläger',
+  revolver: 'Blackwood .44',
+  rifle: 'Falke AR',
+  sniper: 'Silberblick 7',
+  molotov: 'Molotowcocktail',
+  grenade: 'Handgranate',
+  flashbang: 'Blendgranate',
 };
 
 export const TUTORIAL_DESKTOP =
@@ -25,6 +33,7 @@ export const TUTORIAL_DESKTOP =
   'Ducken/Tauchen: C oder Strg · Kamera: Maus (Doppelklick sperrt den Zeiger) · Zielen (ADS): Rechtsklick · ' +
   'Kamera im Auto: V (Nah/Mittel/Fern/Ego/Kino) · Fahrzeug ein/aus: F · ' +
   'Mission/Interaktion/Reden (bei Fußgängern): E · Deckung: G · Waffe ziehen: Q oder 1–4 · ' +
+  'Waffenrad: Tab halten · Ausweichen: Z · Egoperspektive: V · Taschenlampe: L · Nachtsicht: N · ' +
   'Schießen: Linksklick · ' +
   'Nachladen: R (zu Fuß) · Hupe: H (im Auto) · Radio-Sender: R (im Auto) · Radio stumm: M (im Auto) · ' +
   'Medkit: M · Fallschirm: K · Handy: H (zu Fuß) oder Handy-Knopf oben links · Foto: F10 · ' +
@@ -37,6 +46,7 @@ export const TUTORIAL_TOUCH =
   'Laufen/Lenken: Joystick links (analog) · Kamera: rechte Bildschirmhälfte wischen (nicht auf Buttons) · ' +
   'Gas, Bremse, Sprint/Nitro, Handbremse, Sprung, Ducken, Schießen, Nachladen, Zielen: Buttons rechts · ' +
   'Ein-/Aussteigen & Interagieren/Mission: EIN/AUS · Reden mit Fußgängern: großer Knopf „Reden mit …“ · Waffe wechseln: WAFFE · ' +
+  'Waffenrad: Button RAD (oder Waffe antippen) · Ausweichen: Button AUSW · Licht: Button LICHT · ' +
   'Deckung: Button DECKUNG · Tauchen/Ducken: Button TAUCHEN · ' +
   'Medkit: Button MEDKIT · Fallschirm: Button SCHIRM · ' +
   'Im Auto: Buttons HUPE und RADIO rechts · Kamera Nah/Mittel/Fern/Ego/Kino: Button KAMERA · ' +
@@ -249,4 +259,7 @@ export const TOUCH_BUTTON_LABELS = {
   heal: 'Medkit',
   parachute: 'Schirm',
   vehicleAction: 'AKTION',
+  wheel: 'RAD',
+  dodge: 'AUSW',
+  light: 'LICHT',
 } as const;

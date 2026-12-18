@@ -1,7 +1,7 @@
 import './player.css';
 import type { CombatHudState } from './CombatSystem';
 import type { PlayerStats } from './PlayerController';
-import { WEAPONS, WEAPON_ORDER, isGun } from './playerConfig';
+import { WEAPONS, QUICK_SLOTS, isGun, isThrowable } from './playerConfig';
 
 /**
  * Leichtes Spieler-HUD: Gesundheit, Panzerung, Ausdauer, Geld, Waffenanzeige,
@@ -79,7 +79,7 @@ export class PlayerHud {
     this.pickupToast = q('.wg-ph-toast');
 
     const slotsEl = q('.wg-ph-slots');
-    for (const id of WEAPON_ORDER) {
+    for (const id of QUICK_SLOTS) {
       const slot = document.createElement('span');
       const def = WEAPONS[id];
       slot.className = 'wg-ph-slot';
@@ -135,7 +135,9 @@ export class PlayerHud {
     }
     const ammoText = isGun(weapon.weaponId)
       ? `${weapon.magazine} / ${weapon.reserve}`
-      : '∞';
+      : isThrowable(weapon.weaponId)
+        ? `${weapon.reserve} Stk · ${weapon.ammoType === 'throwable' ? 'Wurf' : weapon.ammoType}`
+        : '∞';
     if (ammoText !== this.lastAmmo) {
       this.lastAmmo = ammoText;
       this.ammoValue.textContent = ammoText;
@@ -148,6 +150,10 @@ export class PlayerHud {
     } else {
       // Hinweis anzeigen, wenn das Magazin leer ist und Reserve da ist.
       const emptyHint = isGun(weapon.weaponId) && weapon.magazine === 0 && weapon.reserve > 0;
+      if (!isGun(weapon.weaponId) && !weapon.reloading) {
+        this.reloadHint.classList.toggle('is-visible', isThrowable(weapon.weaponId) && weapon.reserve === 0);
+        if (isThrowable(weapon.weaponId) && weapon.reserve === 0) this.reloadHint.textContent = 'KEINE WURFWAFEN';
+      }
       this.reloadHint.classList.toggle('is-visible', emptyHint);
       if (emptyHint) this.reloadHint.textContent = 'NACHLADEN [R]';
     }

@@ -18,9 +18,12 @@ import { PlayerController, type PlayerInputState, type RespawnSpot } from './Pla
 import { RagdollMotion } from './Survival';
 import { PlayerHud } from './PlayerHud';
 import { PlayerRig } from './PlayerRig';
-import { PLAYER_START, PLAYER_TUNING, WEAPONS, isGun } from './playerConfig';
+import { PLAYER_START, PLAYER_TUNING, WEAPONS, isGun, isThrowable } from './playerConfig';
+import { emptyLoadout, hasEquipment, mitigateIncomingDamage, type EquipmentId, type Loadout } from './equipment';
 import { TargetRegistry } from './targets';
 import { ThirdPersonCamera } from './ThirdPersonCamera';
+import { Throwables } from './Throwables';
+import { WeaponWheel } from '../ui/WeaponWheel';
 
 export interface VehicleHazard {
   x: number;
@@ -53,6 +56,10 @@ export interface PlayerModuleOptions {
   spawn?: { x: number; y: number; z: number; yaw: number };
   onInteract?: () => void;
   onEnterVehicle?: () => void;
+  /** Optional: true, wenn der Spieler in einem Gebäude ist (Nachtsicht automatisch). */
+  isIndoors?: () => boolean;
+  /** Optional: Blendgranate explodiert (Polizei blenden). */
+  onFlash?: (x: number, y: number, z: number, radius: number, seconds: number) => void;
 }
 
 const DEFAULT_SPAWN = { x: PLAYER_START.x, y: 0.16, z: PLAYER_START.z, yaw: PLAYER_START.yaw };
@@ -64,6 +71,8 @@ export interface PlayerStatus {
   blindFire: boolean;
   swimming: boolean;
   underwater: boolean;
+  nightVision: boolean;
+  flashlight: boolean;
   oxygen: number;
   maxOxygen: number;
   /** Bildschirm-Y (0..1) der Wasserlinie oder -1, wenn nicht sichtbar. */
@@ -107,6 +116,8 @@ export class PlayerModule {
   readonly parachuteVisual: ParachuteVisual;
   readonly ragdoll = new RagdollMotion();
   readonly hud: PlayerHud;
+  readonly throwables: Throwables;
+  readonly weaponWheel: WeaponWheel;
 
   /** Wird jeden Frame mit Deckungs-/Wasserstatus aufgerufen (HUD, Unterwasser-Sound). */
   onStatus: ((status: PlayerStatus) => void) | null = null;
@@ -123,6 +134,13 @@ export class PlayerModule {
   private disposed = false;
   private touchActive = false;
   private aimAssistEnabled = true;
+  private equipment: EquipmentId[] = [];
+  private flashlightOn = false;
+  private nvOverride: boolean | null = null;
+  private firstPerson = false;
+  private readonly flashlight: THREE.SpotLight;
+  private readonly flashlightTarget = new THREE.Object3D();
+  private readonly nvOverlay: HTMLDivElement;
   private hazardCooldown = 0;
   private wasDead = false;
   private crouchMode: CrouchMode = 'hold';
@@ -182,9 +200,31 @@ export class PlayerModule {
         onHitMarker: (killed) => {
           this.hud.showHitMarker(killed);
         },
+        onThrow: (weaponId, origin, direction) =>
+          this.throwables.throwWeapon(weaponId, origin, direction),
+        onStealthTakedown: () => {
+          this.hud.showToast('Lautlos ausgeschaltet');
+        },
       },
     });
     this.scene.add(this.combat.projectiles.mesh);
+
+    // Wurfwaffen (Molotow, Granate, Blendgranate) + Bogenanzeige.
+    this.throwables = new Throwables({
+      audio: options.audio,
+      vfx: options.vfx,
+      boxes: this.colliders,
+      targets: this.targets,
+    });
+    this.scene.add(this.throwables.group);
+
+    // Taschenlampe (Lichtkegel am Auge entlang des Blicks).
+    this.flashlight = new THREE.SpotLight(0xfff1d0, 0, 26, 0.5, 0.55, 1.4);
+    this.flashlight.visible = false;
+    this.flashlightTarget.position.set(0, 1.6, -5);
+    this.scene.add(this.flashlight);
+    this.scene.add(this.flashlightTarget);
+    this.flashlight.target = this.flashlightTarget;
 
     this.pickups = new AmmoPickups(PICKUP_POSITIONS);
     this.scene.add(this.pickups.group);
@@ -200,6 +240,15 @@ export class PlayerModule {
 
     const parent = options.parentElement ?? document.body;
     this.hud = new PlayerHud(parent);
+
+    // Nachtsicht-Overlay (grüner Blick in dunklen Gebäuden).
+    this.nvOverlay = document.createElement('div');
+    this.nvOverlay.className = 'wg-ph-nv';
+    this.nvOverlay.setAttribute('aria-hidden', 'true');
+    parent.appendChild(this.nvOverlay);
+
+    // Waffenrad (PC Tab halten, Touch RAD-Knopf).
+    this.weaponWheel = new WeaponWheel({ parent, input: this.input, combat: this.combat });
 
     this.unsubscribeDamage = this.bus
       ? this.bus.on('onDamage', (event) => {
@@ -253,11 +302,37 @@ export class PlayerModule {
     return this.controller.position;
   }
 
+  /** Ausrüstung setzen (nach Ladenkauf/Spielstand): Helm, Taschenlampe, Nachtsicht usw. */
+  setEquipment(ids: readonly EquipmentId[]): void {
+    this.equipment = [...ids];
+    if (!hasEquipment(this.getLoadout(), 'flashlight')) this.flashlightOn = false;
+    if (!hasEquipment(this.getLoadout(), 'nightVision')) this.nvOverride = null;
+  }
+
+  getLoadout(): Loadout {
+    return { ...emptyLoadout(), equipment: this.equipment };
+  }
+
+  get hasNightVision(): boolean {
+    return this.equipment.includes('nightVision');
+  }
+
+  private refreshNightVision(): boolean {
+    if (!this.equipment.includes('nightVision')) return false;
+    const indoors = this.options.isIndoors?.() === true;
+    return this.nvOverride === null ? indoors : this.nvOverride;
+  }
+
+  private updateRigVisibility(): void {
+    this.rig.root.visible = this.onFoot && !this.firstPerson && !this.controller.dead;
+  }
+
   /** Zeigt/versteckt die Figur und sperrt die Steuerung (z. B. im Fahrzeug). */
   setOnFoot(enabled: boolean): void {
     this.onFoot = enabled;
-    this.rig.root.visible = enabled;
+    this.updateRigVisibility();
     this.combat.projectiles.mesh.visible = enabled;
+    this.throwables.group.visible = enabled;
     if (!enabled) {
       this.controller.exitCover();
       this.parachuteVisual.update(0, false, 0, 0, 0, 0);
@@ -279,15 +354,18 @@ export class PlayerModule {
       blindFire: blindFire && this.onFoot && this.controller.inCover,
       swimming,
       underwater,
+      nightVision: this.onFoot && this.refreshNightVision(),
+      flashlight: this.onFoot && this.flashlightOn && this.equipment.includes('flashlight'),
       oxygen,
       maxOxygen: WATER_TUNING.oxygenMax,
       waterLineY: swimming && !underwater ? waterLineY : -1,
     });
   }
 
-  /** Externe Schadensquelle (Polizei, Fahrzeuge, Explosionen). */
+  /** Externe Schadensquelle (Polizei, Fahrzeuge, Explosionen). Helm nimmt 20 % weg. */
   applyPlayerDamage(amount: number, sourceId: string, position?: { x: number; y: number; z: number }): void {
-    this.controller.applyDamage(amount, sourceId, position);
+    const mit = mitigateIncomingDamage(amount, this.equipment);
+    this.controller.applyDamage(mit.amount, sourceId, position);
   }
 
   private groundBelow(x: number, z: number): number {
@@ -356,6 +434,28 @@ export class PlayerModule {
     const wheel = this.onFoot ? input.consumeWheel() : 0;
     const healPressed = input.wasPressed('heal');
     const parachutePressed = input.wasPressed('parachute');
+    let dodgePressed = input.wasPressed('dodge');
+    const flashlightPressed = input.wasPressed('flashlight');
+    const nvPressed = input.wasPressed('nightVision');
+    const cameraTogglePressed = input.wasPressed('cameraView');
+
+    if (this.onFoot && !this.controller.dead) {
+      if (cameraTogglePressed) {
+        this.firstPerson = !this.firstPerson;
+        this.updateRigVisibility();
+        this.hud.showToast(this.firstPerson ? 'Egoperspektive' : 'Schulterkamera');
+      }
+      if (flashlightPressed && this.equipment.includes('flashlight')) {
+        this.flashlightOn = !this.flashlightOn;
+      } else if (flashlightPressed) {
+        this.hud.showToast('Keine Taschenlampe – im Waffenladen kaufen');
+      }
+      if (nvPressed && this.equipment.includes('nightVision')) {
+        const current = this.refreshNightVision();
+        this.nvOverride = !current;
+        this.hud.showToast(this.nvOverride ? 'Nachtsicht an' : 'Nachtsicht aus');
+      }
+    }
 
     if (this.onFoot) {
       if (!this.controller.dead) {
@@ -396,6 +496,7 @@ export class PlayerModule {
       reloadPressed = false;
       nextWeaponPressed = false;
       weaponSlot = 0;
+      dodgePressed = false;
     }
     // Waehrend eines Ragdoll-Taumels keine eigene Bewegung (am Fallschirm darf gelenkt werden).
     if (this.ragdoll.tumbling && !this.controller.parachuteDeployed) {
@@ -411,6 +512,7 @@ export class PlayerModule {
       weaponSlot = 0;
     }
     const coverInput = this.onFoot && !this.controller.dead ? coverPressed : false;
+    if (!this.onFoot || this.controller.dead) dodgePressed = false;
 
     const length = Math.hypot(moveX, moveZ);
     if (length > 1) {
@@ -440,6 +542,7 @@ export class PlayerModule {
       crouchHeld,
       aimHeld,
       coverPressed: coverInput,
+      dodgePressed,
     };
 
     this.controller.update(step, moveInput, this.camera.yaw);
@@ -626,11 +729,47 @@ export class PlayerModule {
       moveFactor: Math.min(1, speed / PLAYER_TUNING.walkSpeed),
       aimAssist: aimAssist ? { point: aimAssist.point, strength: aimAssist.strength } : null,
       coverMode: coverFireMode,
+      yaw: this.controller.facingYaw,
     });
 
+    // Wurfwaffen: Bogenanzeige + Flug/Explosion/Brand aktualisieren.
+    const throwing = this.onFoot && !this.controller.dead && isThrowable(this.combat.weaponId) && !this.ragdoll.tumbling;
+    this.throwables.updatePreview(
+      this.eye,
+      this.forward,
+      throwing && !this.controller.parachuteDeployed,
+    );
+    this.throwables.update(step, {
+      onExplosion: (x, y, z, radius) => {
+        const dx = this.controller.position.x - x;
+        const dz = this.controller.position.z - z;
+        const dist = Math.hypot(dx, dz);
+        const def = WEAPONS[this.combat.weaponId];
+        if (this.onFoot && dist < radius * 0.65) {
+          const base = Math.max(18, def.id === 'grenade' ? 80 : 26);
+          this.applyPlayerDamage(base * (1 - dist / (radius * 0.65)) * 0.6, 'explosion', { x, y, z });
+          this.ragdoll.trigger(0.9, dx, dz);
+        }
+      },
+      onFlash: (x, y, z, radius, seconds) => {
+        const dist = Math.hypot(this.controller.position.x - x, this.controller.position.z - z);
+        if (this.onFoot && dist < radius) {
+          this.hud.showToast('Blendgranate – Augen zu!');
+        }
+        this.options.onFlash?.(x, y, z, radius, seconds);
+      },
+      onHitTarget: (killed) => {
+        if (killed) this.hud.showHitMarker(true);
+      },
+    });
+
+    // Waffenrad (PC Tab halten, Touch RAD).
+    this.weaponWheel.update();
+
+    this.camera.setFirstPerson(this.onFoot && this.firstPerson);
     this.camera.setCoverLean(this.controller.inCover ? this.controller.coverLean : 0);
-    // Ziel-Zoom je Waffe (Scharfschütze 4× via aimZoom, andere dezent).
-    this.camera.setAimZoom(isGun(this.combat.weaponId) ? WEAPONS[this.combat.weaponId].aimZoom : 1);
+    // Ziel-Zoom je Waffe (inkl. Visier-Upgrade; Scharfschütze 4×/8×).
+    this.camera.setAimZoom(this.combat.getAimZoom());
     this.camera.update(
       step,
       this.controller.position.x,
@@ -658,7 +797,21 @@ export class PlayerModule {
         if (y > -0.25 && y < 1.25) waterLineY = Math.max(0, Math.min(1, y));
       }
     }
+    // Nachtsicht-Overlay + Taschenlampe.
+    const nvActive = this.onFoot && !this.controller.dead && this.refreshNightVision();
+    this.nvOverlay.classList.toggle('is-active', nvActive);
+    const torchOn = this.onFoot && this.controller.oxygen > 0 && this.flashlightOn && this.equipment.includes('flashlight');
+    this.flashlight.visible = torchOn;
+    if (torchOn) {
+      this.flashlight.position.copy(this.eye);
+      this.flashlightTarget.position.set(
+        this.eye.x + this.forward.x * 6,
+        this.eye.y + this.forward.y * 6,
+        this.eye.z + this.forward.z * 6,
+      );
+    }
     this.emitStatus(blindFire, this.controller.oxygen, waterLineY);
+    this.updateRigVisibility();
 
     this.pickups.update(step, this.controller, this.combat, this.bus, this.options.audio, (_kind, label) => {
       this.hud.showToast(label);
@@ -679,6 +832,12 @@ export class PlayerModule {
     this.unsubscribeDamage();
     this.scene.remove(this.rig.root);
     this.scene.remove(this.combat.projectiles.mesh);
+    this.scene.remove(this.throwables.group);
+    this.scene.remove(this.flashlight);
+    this.scene.remove(this.flashlightTarget);
+    this.throwables.dispose();
+    this.weaponWheel.dispose();
+    this.nvOverlay.remove();
     this.scene.remove(this.pickups.group);
     this.scene.remove(this.medPacks.group);
     this.scene.remove(this.parachuteVisual.group);

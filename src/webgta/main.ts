@@ -36,7 +36,8 @@ import {
   type GraphicsPresetName,
 } from './gfx/GraphicsPresets';
 import type { WorldBox } from './player/collision';
-import { PLAYER_START } from './player/playerConfig';
+import type { WeaponId } from './core/events';
+import { PLAYER_START, WEAPON_ORDER, WEAPONS } from './player/playerConfig';
 import { PlayerModule } from './player/PlayerModule';
 import { PoliceSystem, WANTED_THRESHOLDS } from './police';
 import { findTireHit, type TireTarget } from './vehicle/tires';
@@ -445,6 +446,8 @@ async function boot(): Promise<void> {
       return hazards;
     },
     parentElement: appElement,
+    isIndoors: () => interiors?.isInside === true,
+    onFlash: (x, _y, z, radius, seconds) => police?.flashAt(x, z, radius, seconds),
     spawn: { x: spawnPoint.x, y: spawnGround, z: spawnPoint.z, yaw: spawnPoint.yaw },
     onEnterVehicle: () => {
       // Drinnen ist kein Auto fahrbar.
@@ -1405,7 +1408,10 @@ async function boot(): Promise<void> {
 
   const applyWeaponsFromSave = (weapons: WeaponsSave): void => {
     // Kopie anlegen: setAmmo/equip lösen onWeaponChange aus, das den Spielstand mutiert.
-    const ids = ['fists', 'pistol', 'smg', 'shotgun'] as const;
+    const ids = WEAPON_ORDER;
+    // Ausrüstung + Upgrades zuerst, damit Magazin-/Reservegrenzen stimmen.
+    player.combat.setLoadout(save.loadout);
+    player.setEquipment(save.state.equipment.owned);
     player.combat.setOwned(weapons.owned);
     const active = weapons.active;
     const slots = ids.map((id) => {
@@ -1413,6 +1419,7 @@ async function boot(): Promise<void> {
       return { id, magazine: slot?.magazine ?? 0, reserve: slot?.reserve ?? 0 };
     });
     for (const slot of slots) {
+      if (!WEAPONS[slot.id]) continue;
       player.combat.setAmmo(slot.id, slot.magazine, slot.reserve);
     }
     const fallback = weapons.owned.includes('pistol') ? 'pistol' : 'fists';
@@ -1463,6 +1470,7 @@ async function boot(): Promise<void> {
       cash: fresh.player.cash,
     });
     save.updateWeapons({ active: 'pistol', owned: ['fists', 'pistol'], slots: fresh.weapons.slots });
+    save.updateEquipment({ owned: [], upgrades: {} });
     applyWeaponsFromSave(save.state.weapons);
     save.updateVehicle(null);
     save.resetGarage();
@@ -2613,6 +2621,37 @@ async function boot(): Promise<void> {
   // Kleine Debug-Schnittstelle für die Konsole (nur lesend/Steuerung, kein Spielzustand).
   (window as unknown as { __webgta?: unknown }).__webgta = {
     getInput: readInputDebug,
+    // Waffen-/Ausrüstungs-Debug für Browser-Tests (v2.8).
+    weapons: {
+      state: () => ({
+        ...player.combat.getHudState(),
+        owned: [...save.state.weapons.owned],
+        equipment: [...save.state.equipment.owned],
+        upgrades: { ...save.state.equipment.upgrades },
+        combo: player.combat.comboCount,
+        throwCount: player.throwables.activeCount,
+        fireZones: player.throwables.fireZoneCount,
+        armor: player.controller.armor,
+        firstPerson: player.camera.isFirstPerson,
+        wheelOpen: player.weaponWheel.isOpen,
+      }),
+      equip: (id: WeaponId) => player.combat.equip(id),
+      give: (id: WeaponId, reserve?: number) => {
+        const owned = save.state.weapons.owned.includes(id)
+          ? [...save.state.weapons.owned]
+          : [...save.state.weapons.owned, id];
+        save.updateWeapons({ owned });
+        player.combat.setOwned(owned);
+        const def = WEAPONS[id];
+        if (def && def.kind !== 'melee') {
+          const mag = def.kind === 'throwable' ? 0 : player.combat.effectiveMagazineSize(id);
+          player.combat.setAmmo(id, mag, reserve ?? def.startReserve);
+        }
+        player.combat.equip(id);
+      },
+      openWheel: () => player.weaponWheel.openWheel(true),
+      closeWheel: () => player.weaponWheel.closeWheel(),
+    },
     getState: () => ({
       phase: dayState.phase,
       hours: dayState.timeHours,

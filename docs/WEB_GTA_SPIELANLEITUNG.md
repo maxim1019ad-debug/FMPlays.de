@@ -26,6 +26,8 @@ Es gibt Tag und Nacht und manchmal Regen.
 
 **Zu Fuß:**
 
+> Neu ab **v2.8/v3.0**: Waffenrad (**Tab**), Ausweichen (**Z** / **Alt**), Egoperspektive (**V**), Taschenlampe (**L**), Nachtsicht (**N**).
+
 | Was | Taste |
 | --- | --- |
 | Laufen | W A S D |
@@ -34,6 +36,11 @@ Es gibt Tag und Nacht und manchmal Regen.
 | Klettern / Über Hindernis | Leertaste gegen Mauer, Geländer, Auto, Kiste oder Zaun |
 | Ducken / Schleichen / Tauchen | C oder Strg (halten; im Wasser halten = abtauchen; in der Pause auf „Umschalten“ stellbar) |
 | Deckung an / aus | G |
+| Ausweichen (kurzer Dash, halber Schaden) | Z oder Alt |
+| Egoperspektive / Schulteransicht umschalten | V |
+| Taschenlampe an / aus | L |
+| Nachtsichtgerät an / aus (in Gebäuden automatisch) | N |
+| Waffenrad (Radialmenü) | Tab halten und mit Maus wählen, oder Tab kurz tippen |
 | Deckungswechsel | In Deckung Shift + Richtung (Sprint/Dash zur nächsten Deckung) |
 | Kamera drehen | Maus (Doppelklick sperrt den Zeiger), volle 360°-Drehung mit sanftem Nachziehen |
 | Zielen (ADS) | Rechte Maustaste – Blick über die rechte Schulter, Fadenkreuz, Ziel-Zoom |
@@ -45,7 +52,7 @@ Es gibt Tag und Nacht und manchmal Regen.
 | Auto ein- oder aussteigen | F |
 | U-Bahn an einer Station ein- oder aussteigen (wenn Türen offen) | F |
 | Sonderfunktion im Fahrzeug (Gabel, Mulde, Türen, Auflieger) | X |
-| Waffe wechseln | Q oder 1–4 |
+| Waffe wechseln | Q, Mausrad oder 1–4 (Schnellplätze: Fäuste, Pistole, SMG, Schrotflinte); alle weiteren Waffen über das Waffenrad |
 | Schießen | Linke Maustaste |
 | Zielen | Rechte Maustaste |
 | Nachladen | R |
@@ -95,7 +102,8 @@ aus – wie stark, stellst du in der Pause unter **Kamera-Rückzentrierung** ein
   bremst.
 - **Rechte Bildschirmhälfte wischen**: Kamera 360° drehen (nicht auf den Touch-Knöpfen; links ist der Joystick).
 - **Knöpfe rechts**: Gas, Bremse, Handbremse, **Sprint** (zu Fuß) / Nitro (im Auto), **Sprung**,
-  **Ducken**, EIN/AUS, Waffe, Feuer, Nachladen, Zielen, **KAMERA** (mindestens 44 px, schaltet
+  **Ducken**, EIN/AUS, Waffe, Feuer, Nachladen, Zielen, **RAD** (Waffenrad), **AUSW** (Ausweichen),
+  **LICHT** (Taschenlampe), **KAMERA** (mindestens 44 px, schaltet
   Nah / Mittel / Fern / Ego / Kino). Dazu **TAUCHEN** (im Wasser
   halten = abtauchen, an Land = ducken), **DECKUNG** (an/aus), **MEDKIT** und **SCHIRM**. Alle
   Knöpfe sind mindestens 44 px groß. Der Sprint-Knopf sitzt in der rechten Spalte und ist mit dem
@@ -224,17 +232,18 @@ nächsten Missionsstart.
   hell auf. Der Teleport kostet kein Leben und keinen Schaden; die Mission läuft danach normal
   weiter. Das Navi führt dich dann wie gewohnt vom Start zum Ziel. Das geht auch bei Kapitel- und
   Beat-Zielen und wenn du im Story-Modus zurück ins freie Spiel gehst.
-- **Spielversion:** Im Start- und Pausenmenü steht die Version **v2.9**.
+- **Spielversion:** Im Start- und Pausenmenü steht die Version **v3.0**.
 - **Taste B** öffnet und schließt die große Karte.
 
 ## Begehbare Gebäude
 
-In Neon Bay kannst du 13 Gebäude betreten. Geh zu einer Tür (Schild auf der Karte) und drücke
+In Neon Bay kannst du 14 Gebäude betreten. Geh zu einer Tür (Schild auf der Karte) und drücke
 **E** – am Handy tippst du auf den großen Knopf **„… betreten“**. Drinnen läufst du zu Fuß; Autos
 bleiben draußen. Mit **E** an der Theke öffnest du das Ladenmenü oder sprichst mit Herrn Brandt im
 Autohaus. Der Knopf **„Verlassen“** oder die Tür mit **E** bringt dich zurück vor die Tür.
 
-Gebäude: Schrauberei Kalle, Eisen & Oel, Kuestenwurst, **Autohaus Neon Bay** (Herr Brandt,
+Gebäude: Schrauberei Kalle, Eisen & Oel, **Ammu-Neon** (Marktweg, neuer Waffenladen mit Schießstand),
+Kuestenwurst, **Autohaus Neon Bay** (Herr Brandt,
 Skyline-Allee in Neon Heights), Neon Heights Tower (Lobby), Café Palmenhof, Kneipe Zum Rostigen
 Anker am Hafen und der 24/7 Späti in Palmenhain.
 
@@ -243,7 +252,7 @@ Autos (sie landen in deiner Garage) und verkaufst Autos (du bekommst 60 % des Ka
 Dein letztes Auto kannst du nicht verkaufen. Eine Probefahrt gibt es nicht. Herr Brandt selbst
 steht im Schauraum und ist ein eigener Dialogpartner (Begrüßung, Autos, Tipps).
 
-**NPCs in den Gebäuden:** In jedem der 8 begehbaren Gebäude stehen Passanten und Angestellte
+**NPCs in den Gebäuden:** In jedem der 14 begehbaren Gebäude stehen Passanten und Angestellte
 mit eigenen Dialogen (1 bis 3 pro Raum), zum Beispiel Techniker Theo und Kundin Hanna in der
 Schrauberei Kalle, Kunde Dennis und Bruno in Eisen & Oel, Gäste bei Kuestenwurst, Verkäufer Jan
 und Interessentin Ines im Autohaus, Wartende in der Tower-Lobby, Stammgäste im Café Palmenhof,
@@ -335,6 +344,54 @@ Wohnungen und die letzte Wohnung stehen im Spielstand.
 
 **Meine Wohnungen:** Im Pausenmenü (ESC / P / Pause-Knopf) siehst du eine Übersicht **„Meine
 Wohnungen“** mit Name, Viertel, Preis und dem Hinweis, wo du kaufen oder **„Betreten“** kannst.
+
+## Waffen, Ausrüstung und Ammu-Neon (ab v2.8)
+
+**Neue Waffen** (jede mit eigenem Profil: Schaden, Feuerrate, Streuung, Magazin, Nachladezeit,
+Rückstoß, Reichweite, Munitionstyp) und eigenem Sound, Mündungsfeuer, Hülsen und Einschusslöchern:
+
+| Waffe | Art | Besonderheit |
+| --- | --- | --- |
+| Klingenmesser | Nahkampf | Schnell, Kombo mit Finisher, **Stealth-Takedown von hinten** |
+| Stahlschläger | Nahkampf | Schwerer Baseballschläger, weiter Schwung, starker Finisher |
+| Blackwood .44 | Revolver | Sehr starker Einzelschuss, kräftiger Rückstoß, 6 Schuss |
+| Falke AR | Sturmgewehr | Vollautomatisch, präzise auf mittlere Distanz |
+| Silberblick 7 | Präzisionsgewehr | Zielfernrohr mit starkem Zoom (4×, mit Visier-Upgrade 6×) |
+| Molotowcocktail | Wurfwaffe | Bogenanzeige beim Zielen, brennt eine Fläche |
+| Handgranate | Wurfwaffe | Bogenanzeige, explodiert nach kurzer Zündzeit im Umkreis |
+| Blendgranate | Wurfwaffe | Bogenanzeige, blendet Polizei/Gegner kurz (Feuer pausiert) |
+
+Dazu kommen die bekannten **Fäuste**, **Kestrel 9 (Pistole)**, **Vesper MK-2 (SMG)** und
+**Bellwether 12 (Schrotflinte)**. Mit **R** lädst du nach (mit Animation), Wurfwaffen haben
+kein Magazin (Anzahl steht im HUD als „Stk“). Der dritte Nahkampfschlag in Folge ist ein Finisher.
+Schleiche dich mit dem Messer von hinten an ein Ziel, das dich nicht bemerkt, und drücke Feuer
+für den lautlosen Takedown.
+
+**Schutz und Ausrüstung** (in Ammu-Neon kaufbar):
+- **Schutzweste** (250 $): füllt dein **Schild** sofort auf 100. Das Schild steht im HUD direkt neben dem Leben.
+- **Helm** (180 $): nimmt 20 % jedes eingehenden Schadens weg.
+- **Munitionsgurt** (220 $): +50 % maximale Munitionsreserve für alle Waffen.
+- **Munitionstaschen** (150 $): +60 % Munition bei jedem Munitions-Pickup.
+- **Taschenlampe** (90 $): Lichtkegel an/aus mit **L**.
+- **Nachtsichtgerät** (320 $): grüner Nachtsicht-Blick mit **N** (in dunklen Gebäuden automatisch).
+
+**Ammu-Neon** (Marktweg, grüne Tür mit Schild auf der Karte): begehbarer Laden mit Neon-Schild,
+Regalen, Vitrine, Theke und NPC **Mara Voss**. An der Theke kaufst du alle Waffen, Munition,
+Schutzausrüstung und **Upgrades** für deine Schusswaffen: **Visier** (+50 % Zoom), **Schalldämpfer**
+(leiser, kein Mündungsfeuer, weniger Fahndung), **Größeres Magazin** (+50 % Magazin) und **Griff**
+(−25 % Rückstoß, −20 % Streuung). Im Raum steht **Luca Berg** (Schießstand-Aufsicht) für Gespräche
+und Tipps. Hinten links ist der **Schießstand** mit drei Zielscheiben zum Testen (sie respawnen
+automatisch). Rechts vorne steht ein **Munitionsautomat**: für 15 $ füllt er ein Magazin der Waffe
+in der Hand nach.
+
+**Kampf-Feinschliff:** Zielen über die rechte Schulter oder in **Egoperspektive** (**V**),
+Deckung (**G**), **Ausweichen** (**Z**/Alt, am Handy **AUSW**), Nachladen mit Animation,
+**Waffenrad** (Tab halten am PC, **RAD** am Handy), Munitionsanzeige im HUD, Trefferfeedback
+(Funken, kleiner Rauch, Einschusslöcher) und Munition aufsammeln. Im Multiplayer bleiben Waffen
+host-sicher (keine Cheats).
+
+Screenshots: `docs/webgta-waffen-laden-390x844.png`, `docs/webgta-waffen-laden-844x390.png`,
+`docs/webgta-waffen-schiessstand-390x844.png`, `docs/webgta-waffen-schiessstand-844x390.png`.
 
 ## Läden und Preise
 
@@ -492,7 +549,7 @@ Oben im HUD siehst du Sterne. Sie zeigen, wie sehr die Polizei dich sucht:
 - Polizeiautos halten bei dir an, wenn du zu Fuß unterwegs bist oder wegfährst. Dann steigen ein bis zwei Beamte aus (auf der Seite des Autos). Mehrere Autos bringen mehrere Beamte.
 - Beamte laufen hinter dir her, weichen an Ecken seitlich aus und sprinten über kurze Strecken (ca. 3 Sekunden, danach müssen sie kurz verschnaufen).
 - **Verhaften (BUSTED):** Kommt ein Beamter näher als etwa 3 Meter und du bleibst stehen (oder bist im Auto sehr langsam), läuft ein Timer. Nach 2,5 Sekunden wirst du verhaftet.
-- **Schießen:** Erst ab 2 Sternen schießen Beamte auf dich. Bei 1 Stern wollen sie dich nur festnehmen.
+- **Schießen:** Erst ab 2 Sternen schießen Beamte auf dich. Bei 1 Stern wollen sie dich nur festnehmen. Ab **3 Sternen** bewaffnet sich die Polizei schwerer: **Schrotflinte**, **SMG** und **Sturmgewehr** (mit eigenen Sounds, Schaden und Feuerpausen). Stark angeschlagene Beamte ziehen sich auf Abstand zurück. Eine **Blendgranate** stoppt ihr Feuer kurz.
 - **Beamte sind angreifbar:** Sie haben 80 Leben. Mit genug Treffern fallen sie um (Ragdoll) und lassen ihre Waffe fallen. Lauf über die Waffe, um Munition aufzuheben.
 - Polizeiautos halten mehr aus (130 Leben). Du kannst sie auch kaputt schießen – dann explodieren sie.
 
@@ -521,8 +578,9 @@ Oben im HUD siehst du Sterne. Sie zeigen, wie sehr die Polizei dich sucht:
 
 ## Leben, Rüstung und Medkits
 
-Oben rechts im HUD siehst du dein **Leben** (grün) und deine **Rüstung** (blau).
-Rüstung fängt Schaden zuerst ab, erst danach sinkt das Leben.
+Oben rechts im HUD siehst du dein **Leben** (grün) und deinen **Schild / Rüstung** (blau).
+Das Schild fängt Schaden zuerst ab, erst danach sinkt das Leben. Die **Schutzweste** aus Ammu-Neon
+füllt das Schild auf 100, der **Helm** nimmt 20 % jedes Schadens weg.
 
 Schaden nimmst du durch **Kugeln**, **Autos**, **Stürze** aus großer Höhe und **Wasser**
 (dort sinkt der Sauerstoff, siehe Abschnitt Schwimmen und Tauchen).

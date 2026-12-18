@@ -71,6 +71,8 @@ export class ThirdPersonCamera {
   private initialized = false;
   /** Seitlicher Deckungs-Lean (-1..1): Kamera schaut ueber die Schulter an der Deckung vorbei. */
   private coverLean = 0;
+  /** Egoperspektive (erste Person) an/aus. */
+  private firstPerson = false;
 
   constructor(camera: THREE.PerspectiveCamera, tuning: Partial<ThirdPersonCameraTuning> = {}) {
     this.camera = camera;
@@ -125,6 +127,15 @@ export class ThirdPersonCamera {
 
   get lookSensitivityScale(): number {
     return this._lookSensitivityScale;
+  }
+
+  /** Egoperspektive umschalten (Kamera am Auge, Waffe/Figur ausgeblendet). */
+  setFirstPerson(enabled: boolean): void {
+    this.firstPerson = enabled === true;
+  }
+
+  get isFirstPerson(): boolean {
+    return this.firstPerson;
   }
 
   /** Deckungs-Lean setzen (-1..1), z. B. 0 ausserhalb der Deckung. */
@@ -245,6 +256,26 @@ export class ThirdPersonCamera {
       ? this.tuning.crouchDistance + (this.tuning.aimDistance - this.tuning.crouchDistance) * this.aimBlend
       : this.tuning.distance + (this.tuning.aimDistance - this.tuning.distance) * this.aimBlend;
 
+    // Blickrichtung inkl. Rückstoß.
+    this.getForward(this.dir);
+
+    if (this.firstPerson) {
+      const eyeY = playerY + (crouching ? 1.05 : 1.62);
+      this.camera.position.set(playerX, eyeY, playerZ);
+      this.camera.lookAt(playerX + this.dir.x * 8, eyeY + this.dir.y * 8, playerZ + this.dir.z * 8);
+      let targetFovFp = this.tuning.baseFov + 6;
+      const aimFovFp = aimFovTarget(this.tuning.baseFov, this._aimZoom);
+      targetFovFp += (aimFovFp - this.tuning.baseFov) * this.aimBlend;
+      const fovBlendFp = 1 - Math.exp(-9 * step);
+      const nextFovFp = this.currentFov + (targetFovFp - this.currentFov) * fovBlendFp;
+      if (Math.abs(nextFovFp - this.currentFov) > 0.02) {
+        this.currentFov = nextFovFp;
+        this.camera.fov = this.currentFov;
+        this.camera.updateProjectionMatrix();
+      }
+      return;
+    }
+
     // Schulter-Offset (leicht nach rechts), beim Zielen weich etwas stärker.
     // In Deckung schwenkt die Kamera mit dem Anlehnen seitlich ueber die Deckung.
     this.getRight(this.right);
@@ -255,8 +286,6 @@ export class ThirdPersonCamera {
     const sy = this.pivot.y;
     const sz = this.pivot.z + this.right.z * shoulder;
 
-    // Blickrichtung inkl. Rückstoß.
-    this.getForward(this.dir);
     // Kamera liegt hinter dem Zielpunkt entlang -dir.
     const backX = -this.dir.x;
     const backY = -this.dir.y;

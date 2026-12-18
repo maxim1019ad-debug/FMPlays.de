@@ -1,5 +1,6 @@
 import type { EventBus } from '../core/EventBus';
 import type { WebGtaEvents } from '../core/events';
+import { WEAPONS } from '../player/playerConfig';
 import { heatToSave, type GameSave } from '../save/SaveManager';
 import {
   MISSION_STATUS_LABELS,
@@ -1026,12 +1027,18 @@ export class Hud {
       this.weaponNameEl.textContent = name;
     }
     if (weaponId !== 'fists') this.lastReserve = reserve;
-    const key = weaponId === 'fists' ? 'fists' : `${magazine}/${reserve}`;
+    const def = WEAPONS[weaponId];
+    const melee = def?.kind === 'melee';
+    const throwable = def?.kind === 'throwable';
+    const key = melee ? weaponId : `${magazine}/${reserve}`;
     if (key !== this.lastAmmoKey) {
       this.lastAmmoKey = key;
-      if (weaponId === 'fists') {
+      if (melee) {
         this.ammoMagEl.textContent = '∞';
         this.ammoReserveEl.textContent = '';
+      } else if (throwable) {
+        this.ammoMagEl.textContent = String(Math.max(0, reserve));
+        this.ammoReserveEl.textContent = 'Stk';
       } else {
         this.ammoMagEl.textContent = String(Math.max(0, magazine));
         this.ammoReserveEl.textContent = `/ ${Math.max(0, reserve)}`;

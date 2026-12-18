@@ -8,6 +8,7 @@ import { boxFromCenter, findGroundY, rayBox, resolveHorizontal, type HorizontalM
 import {
   WEAPONS,
   WEAPON_ORDER,
+  QUICK_SLOTS,
   computeSpreadAngle,
   createInitialWeaponStates,
   DEG_TO_RAD,
@@ -41,8 +42,10 @@ test('Spieler laeuft vom Startpunkt frei los und die Weltgrenze deckt die Stadt 
   assert.ok(controller.sprinting, 'Sprinten mit Ausdauer muss aktiv sein');
 });
 
-test('Waffenplan: 4 Slots in Reihenfolge Fäuste, Pistole, SMG, Schrotflinte', () => {
-  assert.deepEqual(WEAPON_ORDER, ['fists', 'pistol', 'smg', 'shotgun']);
+test('Waffenplan: 4 Schnellplätze zuerst (Fäuste, Pistole, SMG, Schrotflinte), danach die neuen Waffen', () => {
+  assert.deepEqual(WEAPON_ORDER.slice(0, 4), ['fists', 'pistol', 'smg', 'shotgun']);
+  assert.equal(WEAPON_ORDER.length, 12);
+  assert.deepEqual(QUICK_SLOTS, ['fists', 'pistol', 'smg', 'shotgun']);
   assert.equal(WEAPONS.fists.slot, 1);
   assert.equal(WEAPONS.pistol.slot, 2);
   assert.equal(WEAPONS.smg.slot, 3);

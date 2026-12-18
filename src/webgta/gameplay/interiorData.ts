@@ -9,6 +9,7 @@ import type { ShopId } from './shopData';
 export type InteriorId =
   | 'workshop'
   | 'weaponShop'
+  | 'ammuNeon'
   | 'foodStand'
   | 'autohaus'
   | 'lobby'
@@ -24,6 +25,7 @@ export type InteriorId =
 export type InteriorTheme =
   | 'garage'
   | 'gunshop'
+  | 'ammuNeon'
   | 'imbiss'
   | 'showroom'
   | 'lobby'
@@ -114,6 +116,26 @@ export const INTERIORS: readonly InteriorDef[] = [
     width: 13,
     depth: 11,
     height: 3.4,
+  },
+  {
+    id: 'ammuNeon',
+    name: 'Ammu-Neon',
+    shortName: 'Ammu',
+    district: 'Marktweg · Neon Bay',
+    doorX: -24,
+    doorZ: 16,
+    doorYaw: Math.PI,
+    radius: 3.6,
+    color: 0x7dffb2,
+    accent: '#7dffb2',
+    shopId: 'weaponShop',
+    npcName: 'Mara Voss',
+    npcRole: 'Waffenmeisterin',
+    npcLine: '„Waffen, Munition, Upgrades und Schutzausrüstung gibt es an der Theke. Der Schießstand ist hinten links.“',
+    theme: 'ammuNeon',
+    width: 17,
+    depth: 14,
+    height: 3.6,
   },
   {
     id: 'foodStand',

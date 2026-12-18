@@ -1,6 +1,16 @@
 import { DEFAULT_SOUND_SETTINGS, sanitizeSoundSettings } from '../audio/soundscape';
 import type { EventBus } from '../core/EventBus';
 import type { WeaponId, WebGtaEvents } from '../core/events';
+import {
+  WEAPON_ORDER,
+} from '../player/playerConfig';
+import {
+  cleanEquipmentList,
+  cleanUpgradeMap,
+  type EquipmentId,
+  type Loadout,
+  type WeaponUpgradeId,
+} from '../player/equipment';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
 import { isSafehouseId, type SafehouseId } from '../gameplay/safehouseData';
 import { isWeatherKind, type WeatherKind } from '../gfx/weather';
@@ -91,6 +101,12 @@ export interface WeaponsSave {
   active: WeaponId;
   owned: WeaponId[];
   slots: Record<WeaponId, WeaponSlotSave>;
+}
+
+/** Ausrüstung + Waffen-Upgrades (additiv, ab v2.8; fehlt in alten Spielständen). */
+export interface EquipmentSave {
+  owned: EquipmentId[];
+  upgrades: Partial<Record<WeaponId, WeaponUpgradeId[]>>;
 }
 
 export interface WantedSave {
@@ -273,6 +289,8 @@ export interface GameSave {
   phone: PhoneSave;
   /** Luft- & Wasserfahrzeuge: Renn-Siege und Bestzeiten (additiv). */
   airwater: AirwaterSave;
+  /** Ausrüstung (Weste, Helm, Taschenlampe, Nachtsicht) + Waffen-Upgrades (additiv, ab v2.8). */
+  equipment: EquipmentSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -310,13 +328,21 @@ export interface SaveManagerOptions {
   defaultSettings?: Partial<SettingsSave>;
 }
 
-const WEAPON_IDS: readonly WeaponId[] = ['fists', 'pistol', 'smg', 'shotgun'];
+const WEAPON_IDS: readonly WeaponId[] = WEAPON_ORDER;
 
 const DEFAULT_WEAPON_SLOTS: Record<WeaponId, WeaponSlotSave> = {
   fists: { magazine: 0, reserve: 0 },
   pistol: { magazine: 12, reserve: 24 },
   smg: { magazine: 30, reserve: 90 },
   shotgun: { magazine: 6, reserve: 18 },
+  knife: { magazine: 0, reserve: 0 },
+  bat: { magazine: 0, reserve: 0 },
+  revolver: { magazine: 6, reserve: 18 },
+  rifle: { magazine: 30, reserve: 90 },
+  sniper: { magazine: 5, reserve: 15 },
+  molotov: { magazine: 0, reserve: 2 },
+  grenade: { magazine: 0, reserve: 2 },
+  flashbang: { magazine: 0, reserve: 2 },
 };
 
 const MAX_WEAPON_AMMO = 999;
@@ -505,6 +531,14 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
         pistol: { ...DEFAULT_WEAPON_SLOTS.pistol },
         smg: { ...DEFAULT_WEAPON_SLOTS.smg },
         shotgun: { ...DEFAULT_WEAPON_SLOTS.shotgun },
+        knife: { ...DEFAULT_WEAPON_SLOTS.knife },
+        bat: { ...DEFAULT_WEAPON_SLOTS.bat },
+        revolver: { ...DEFAULT_WEAPON_SLOTS.revolver },
+        rifle: { ...DEFAULT_WEAPON_SLOTS.rifle },
+        sniper: { ...DEFAULT_WEAPON_SLOTS.sniper },
+        molotov: { ...DEFAULT_WEAPON_SLOTS.molotov },
+        grenade: { ...DEFAULT_WEAPON_SLOTS.grenade },
+        flashbang: { ...DEFAULT_WEAPON_SLOTS.flashbang },
       },
     },
     wanted: { level: 0, heat: 0, inPursuit: false },
@@ -546,6 +580,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     jobs: createDefaultJobsSave(),
     phone: createDefaultPhoneSave(),
     airwater: createDefaultAirwaterSave(),
+    equipment: { owned: [], upgrades: {} },
   };
 }
 
@@ -793,6 +828,13 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   // Luft & Wasser (additiv): alte Spielstände ohne airwater bekommen leere Renndaten.
   const airwater: AirwaterSave = sanitizeAirwaterSave(root.airwater);
 
+  // Ausrüstung + Waffen-Upgrades (additiv): alte Spielstände bekommen leere Listen.
+  const equipmentRaw = asRecord(root.equipment);
+  const equipment: EquipmentSave = {
+    owned: cleanEquipmentList(equipmentRaw.owned),
+    upgrades: cleanUpgradeMap(equipmentRaw.upgrades),
+  };
+
   // Unbekannte Felder aus dem Spielstand erhalten (Pflicht-Migration / Vorwärtskompatibilität).
   return {
     ...(root as Partial<GameSave>),
@@ -816,6 +858,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     jobs,
     phone,
     airwater,
+    equipment,
   };
 }
 
@@ -1065,6 +1108,24 @@ export class SaveManager {
 
   setWeaponSlot(weaponId: WeaponId, magazine: number, reserve: number): void {
     this.updateWeapons({ slots: { [weaponId]: { magazine, reserve } } as WeaponsSave['slots'] });
+  }
+
+  /** Setzt Ausrüstung + Upgrades (additiv). */
+  updateEquipment(patch: { owned?: readonly EquipmentId[]; upgrades?: Partial<Record<WeaponId, readonly WeaponUpgradeId[]>> }): void {
+    if (patch.owned !== undefined) {
+      this.current.equipment.owned = cleanEquipmentList(patch.owned);
+    }
+    if (patch.upgrades !== undefined) {
+      this.current.equipment.upgrades = cleanUpgradeMap(patch.upgrades);
+    }
+  }
+
+  /** Aktueller Loadout (Ausrüstung + Upgrades) für Kampfsystem/Shop. */
+  get loadout(): Loadout {
+    return {
+      equipment: [...this.current.equipment.owned],
+      upgrades: { ...this.current.equipment.upgrades },
+    };
   }
 
   updateWanted(patch: Partial<WantedSave>): void {

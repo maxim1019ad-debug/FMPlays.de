@@ -1,10 +1,12 @@
 import * as THREE from 'three';
 import type { AudioEngine } from '../core/AudioEngine';
 import type { EventBus } from '../core/EventBus';
-import type { WebGtaEvents } from '../core/events';
+import type { WeaponId, WebGtaEvents } from '../core/events';
 import type { InputManager } from '../core/InputManager';
 import { enableBloom } from '../gfx/Materials';
 import type { PlayerModule } from '../player/PlayerModule';
+import { WEAPONS } from '../player/playerConfig';
+import type { EquipmentId, WeaponUpgradeId } from '../player/equipment';
 import type { PoliceSystem } from '../police';
 import { starsForHeat } from '../police/wanted';
 import type { SaveManager } from '../save/SaveManager';
@@ -85,7 +87,10 @@ function shopTxLabel(optionId: ShopOptionId): string {
     case 'eat':
       return 'Imbiss: Hotdog';
     default:
-      return 'Laden: Kauf';
+      if (optionId.startsWith('equip:')) return 'Waffenladen: Ausrüstung';
+      if (optionId.startsWith('upgrade:')) return 'Waffenladen: Upgrade';
+      if (optionId.startsWith('ammo:')) return 'Waffenladen: Munition';
+      return 'Waffenladen: Kauf';
   }
 }
 
@@ -166,6 +171,8 @@ export class Shops {
   private interiorMode = false;
   private nearShopId: ShopId | null = null;
   private openShopId: ShopId | null = null;
+  /** Angezeigter Ladenname (z. B. Ammu-Neon statt Eisen & Oel am selben Theken-Typ). */
+  private shopTitleOverride: string | null = null;
   private options: ShopOption[] = [];
   private selectedIndex = 0;
   private refreshTimer = 0;
@@ -394,8 +401,10 @@ export class Shops {
    * Öffnet ein Ladenpanel von der Theke im Innenraum (ohne Nähe-Prüfung).
    * Im Innenraum bleibt das Panel offen, bis der Spieler es schließt.
    */
-  openShop(shopId: ShopId): void {
-    if (this.openShopId === shopId) return;
+  openShop(shopId: ShopId, title?: string): void {
+    const nextTitle = title ?? null;
+    if (this.openShopId === shopId && this.shopTitleOverride === nextTitle) return;
+    this.shopTitleOverride = nextTitle;
     this.openPanel(shopId);
   }
 
@@ -412,6 +421,7 @@ export class Shops {
   closePanel(): void {
     if (!this.openShopId) return;
     this.openShopId = null;
+    this.shopTitleOverride = null;
     this.panelEl.hidden = true;
     this.wsEl.hidden = true;
     this.renderedKey = '';
@@ -533,12 +543,11 @@ export class Shops {
   private buildContext(): ShopContext {
     const vehicle = this.targetVehicle();
     const combat = this.player.combat;
-    const ammo = {
-      fists: combat.getAmmo('fists'),
-      pistol: combat.getAmmo('pistol'),
-      smg: combat.getAmmo('smg'),
-      shotgun: combat.getAmmo('shotgun'),
-    };
+    const ammo = {} as Record<WeaponId, { magazine: number; reserve: number }>;
+    for (const id of Object.keys(WEAPONS) as WeaponId[]) {
+      const state = combat.getAmmo(id);
+      ammo[id] = { magazine: state.magazine, reserve: state.reserve };
+    }
     return {
       cash: this.player.controller.cash,
       health: this.player.controller.health,
@@ -554,6 +563,9 @@ export class Shops {
       weaponId: combat.weaponId,
       owned: this.save.state.weapons.owned,
       ammo,
+      armor: this.player.controller.armor,
+      equipment: [...this.save.state.equipment.owned],
+      upgrades: { ...this.save.state.equipment.upgrades },
     };
   }
 
@@ -611,7 +623,8 @@ export class Shops {
     const ctx = this.buildContext();
     this.options = getShopOptions(def.id, ctx);
     if (this.selectedIndex >= this.options.length) this.selectedIndex = 0;
-    if (this.titleEl.textContent !== def.name) this.titleEl.textContent = def.name;
+    const title = this.shopTitleOverride ?? def.name;
+    if (this.titleEl.textContent !== title) this.titleEl.textContent = title;
     const subText = `${def.district} · Bargeld ${formatCash(ctx.cash)}`;
     if (this.subEl.textContent !== subText) this.subEl.textContent = subText;
     // Liste nur neu aufbauen, wenn sich Inhalt oder Auswahl ändert. Sonst wird bei jedem
@@ -739,6 +752,29 @@ export class Shops {
       this.player.combat.equip(effect.equip);
       this.save.updateWeapons({ active: effect.equip });
     }
+    if (effect.armor !== undefined) {
+      controller.armor = Math.max(0, Math.min(100, effect.armor));
+      this.save.updatePlayer({ armor: controller.armor });
+    }
+    if (effect.equipment) {
+      this.save.updateEquipment({ owned: [...effect.equipment] });
+      this.applyLoadout();
+    }
+    if (effect.upgrade) {
+      const prev = this.save.state.equipment.upgrades[effect.upgrade.weaponId] ?? [];
+      const next: Partial<Record<WeaponId, WeaponUpgradeId[]>> = {
+        ...this.save.state.equipment.upgrades,
+        [effect.upgrade.weaponId]: prev.includes(effect.upgrade.upgrade)
+          ? [...prev]
+          : [...prev, effect.upgrade.upgrade],
+      };
+      this.save.updateEquipment({ upgrades: next });
+      this.applyLoadout();
+      // Magazingröße kann sich ändern: aktuelles Magazin nicht über neue Grenze treiben.
+      const def = WEAPONS[effect.upgrade.weaponId];
+      const state = this.player.combat.getAmmo(effect.upgrade.weaponId);
+      this.player.combat.setAmmo(effect.upgrade.weaponId, Math.min(state.magazine, def.magazineSize), state.reserve);
+    }
 
     // Zähler für Erfolge (Tuner, Schrauber, Stammgast).
     const stats = this.save.state.stats;
@@ -748,6 +784,16 @@ export class Shops {
 
     this.save.updatePlayer({ cash: controller.cash, health: controller.health });
     this.save.save('manual');
+  }
+
+  /** Ausrüstung/Upgrades an Kampfsystem + Spielermodul weitergeben. */
+  private applyLoadout(): void {
+    const loadout = {
+      equipment: [...this.save.state.equipment.owned] as EquipmentId[],
+      upgrades: { ...this.save.state.equipment.upgrades } as Partial<Record<WeaponId, readonly WeaponUpgradeId[]>>,
+    };
+    this.player.combat.setLoadout(loadout);
+    this.player.setEquipment(loadout.equipment);
   }
 
   private spawnSpray(x: number, z: number, color: number): void {

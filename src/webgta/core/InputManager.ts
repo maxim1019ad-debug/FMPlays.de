@@ -25,6 +25,10 @@ export type InputAction =
   | 'heal'
   | 'parachute'
   | 'vehicleAction'
+  | 'weaponWheel'
+  | 'dodge'
+  | 'flashlight'
+  | 'nightVision'
   | 'pause';
 
 /** Standardbelegung: KeyboardEvent.code bzw. Mouse-Button-Namen. */
@@ -54,6 +58,10 @@ export const DEFAULT_BINDINGS: Readonly<Record<InputAction, readonly string[]>> 
   heal: ['KeyM'],
   parachute: ['KeyK'],
   vehicleAction: ['KeyX'],
+  weaponWheel: ['Tab'],
+  dodge: ['KeyZ', 'AltLeft'],
+  flashlight: ['KeyL'],
+  nightVision: ['KeyN'],
   pause: ['Escape', 'KeyP'],
 };
 
@@ -124,7 +132,8 @@ export class InputManager {
   private readonly handleKeyDown = (event: Event): void => {
     const e = event as KeyboardEvent;
     if (!this.enabled) return;
-    if (e.code === 'Tab') return;
+    // Tab ist das Waffenrad (PC); Fokuswechsel verhindern.
+    if (e.code === 'Tab') e.preventDefault();
     if (this.preventDefaultKeys && ['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
       e.preventDefault();
     }

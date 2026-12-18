@@ -47,6 +47,42 @@ export function shouldOfficerShoot(level: number, dist: number): boolean {
   return level >= OFFICER_SHOOT_FROM_LEVEL && dist <= OFFICER_SHOOT_RANGE && dist >= OFFICER_MIN_SHOOT_DISTANCE;
 }
 
+/** Bewaffnung der Polizei zu Fuß: ab 3 Sternen Schrotflinte, SMG und Sturmgewehr. */
+export type OfficerWeaponId = 'pistol' | 'shotgun' | 'smg' | 'rifle';
+
+export interface OfficerLoadout {
+  weaponId: OfficerWeaponId;
+  label: string;
+  /** Faktor auf das Schussintervall (kleiner = schneller). */
+  fireIntervalMul: number;
+  damageMin: number;
+  damageMax: number;
+  pellets: number;
+  /** Genauigkeits-Faktor auf die Trefferchance. */
+  hitChanceMul: number;
+  /** Abstand, ab dem der Beamte stehen bleibt und schießt. */
+  stopDistance: number;
+  /** Maximale Schussdistanz. */
+  shootRange: number;
+}
+
+const OFFICER_LOADOUTS: Readonly<Record<OfficerWeaponId, OfficerLoadout>> = {
+  pistol: { weaponId: 'pistol', label: 'Dienstpistole', fireIntervalMul: 1, damageMin: 5, damageMax: 9, pellets: 1, hitChanceMul: 1, stopDistance: OFFICER_STOP_DISTANCE, shootRange: OFFICER_SHOOT_RANGE },
+  shotgun: { weaponId: 'shotgun', label: 'Schrotflinte', fireIntervalMul: 2.1, damageMin: 4, damageMax: 7, pellets: 5, hitChanceMul: 0.85, stopDistance: 2.6, shootRange: 12 },
+  smg: { weaponId: 'smg', label: 'SMG', fireIntervalMul: 0.62, damageMin: 3, damageMax: 5, pellets: 1, hitChanceMul: 0.82, stopDistance: 3.6, shootRange: 15 },
+  rifle: { weaponId: 'rifle', label: 'Sturmgewehr', fireIntervalMul: 1.15, damageMin: 6, damageMax: 10, pellets: 1, hitChanceMul: 1.05, stopDistance: 6.5, shootRange: OFFICER_SHOOT_RANGE + 7 },
+};
+
+/** Wählt die Bewaffnung eines Beamten nach Fahndungsstufe aus (ab 3 Sternen schwerere Waffen). */
+export function officerWeaponForLevel(level: number, index: number): OfficerLoadout {
+  if (level < 3) return OFFICER_LOADOUTS.pistol;
+  const kind = ((index % 4) + 4) % 4;
+  if (kind === 1) return OFFICER_LOADOUTS.shotgun;
+  if (kind === 2) return OFFICER_LOADOUTS.smg;
+  if (kind === 3) return OFFICER_LOADOUTS.rifle;
+  return OFFICER_LOADOUTS.pistol;
+}
+
 export interface DeployInput {
   /** Verbleibende Beamte im Auto. */
   crew: number;

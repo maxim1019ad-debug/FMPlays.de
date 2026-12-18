@@ -76,6 +76,14 @@ export const PLAYER_TUNING = {
   vehicleHitMax: 65,
   vehicleHitMinSpeed: 3.2,
   vehicleHitCooldown: 1.1,
+  /** Ausweichen (Dodge): Tempo, Dauer, Kosten, Abklingzeit. */
+  dodgeSpeed: 9.6,
+  dodgeDuration: 0.3,
+  dodgeStaminaCost: 14,
+  dodgeCooldown: 0.85,
+  /** Nahkampf-Kombo: Zeitfenster für den nächsten Schlag und Finisher-Faktor. */
+  meleeComboWindow: 1.05,
+  meleeFinisherMultiplier: 1.75,
   /** Weltgrenze: die Stadt ist 1600 x 1600 m (Rand bei +-800), Ringautobahn bei +-560. */
   worldLimit: 800,
 };
@@ -86,15 +94,19 @@ export const PLAYER_TUNING = {
  */
 export const PLAYER_START = { x: -24, z: 10, yaw: Math.PI };
 
-export type GunKind = 'pistol' | 'smg' | 'shotgun';
+export type GunKind = 'pistol' | 'smg' | 'shotgun' | 'revolver' | 'rifle' | 'sniper';
+export type WeaponSoundKind = GunKind | 'melee' | 'throw';
+export type AmmoType = 'none' | 'melee' | '9mm' | '44' | 'smg9' | '556' | '762' | '12g' | 'throwable';
 
 export interface WeaponDefinition {
   id: WeaponId;
-  slot: 1 | 2 | 3 | 4;
+  slot: number;
   /** Fiktiver Anzeigename (keine echten Marken). */
   name: string;
   shortName: string;
-  kind: 'melee' | 'hitscan' | 'projectile';
+  kind: 'melee' | 'hitscan' | 'projectile' | 'throwable';
+  /** Munitionstyp (Anzeige/Shop-Gruppen, z. B. 9mm, 12g, Wurf). */
+  ammoType: AmmoType;
   /** Schaden pro Treffer (bei Schrotflinte pro Schrotkugel). */
   damage: number;
   /** Sekunden zwischen zwei Schüssen. */
@@ -119,30 +131,73 @@ export interface WeaponDefinition {
   pellets: number;
   /** Maximale Reichweite in Metern. */
   range: number;
-  /** Ziel-Zoom beim ADS (1 = Standard-Zoom, >1,5 = Zielfernrohr, z. B. Scharfschütze 4×). */
+  /** Ziel-Zoom beim ADS (1 = Standard-Zoom, >1,5 = Zielfernrohr). */
   aimZoom: number;
   /** Projektiltempo in m/s (nur für kind = 'projectile'). */
   projectileSpeed: number;
   automatic: boolean;
   /** Mündungsfeuer-Größe für den VFX-Pool. */
   muzzleSize: number;
-  /** Schussgeräusch-Typ für die AudioEngine (nur Schusswaffen). */
-  sound: GunKind | null;
+  /** Schussgeräusch-Typ für die AudioEngine. */
+  sound: WeaponSoundKind | null;
+  /** Nahkampf: Stealth-Takedown von hinten möglich (Messer). */
+  stealthTakedown?: boolean;
+  /** Nahkampf: Finisher-Schaden des dritten Schlags einer Kombo (Faktor). */
+  finisherMultiplier?: number;
+  /** Wurfwaffe: Brenndauer/Schaden (Molotow) in Sekunden. */
+  fuse?: number;
+  /** Wurfwaffe: Explosionsradius in Metern. */
+  blastRadius?: number;
+  /** Wurfwaffe: Explosionsschaden am Zentrum. */
+  blastDamage?: number;
+  /** Wurfwaffe: Blenddauer (Blendgranate) in Sekunden. */
+  blindSeconds?: number;
+  /** Beschreibung fürs Ladenmenü. */
+  description: string;
 }
 
 /**
- * Waffen nach Vorgabe: Slot 1 Faust, Slot 2 Pistole, Slot 3 SMG, Slot 4 Schrotflinte.
- * Die Waffen sind fiktiv benannt (Kestrel, Vesper, Bellwether).
+ * Waffenreihenfolge: die ersten vier sind die Schnellplätze 1–4 (Fäuste, Pistole, SMG,
+ * Schrotflinte, wie bisher). Danach folgen Messer, Baseballschläger, Revolver,
+ * Sturmgewehr, Scharfschützengewehr, Molotowcocktail, Handgranate, Blendgranate.
  */
-export const WEAPON_ORDER: readonly WeaponId[] = ['fists', 'pistol', 'smg', 'shotgun'];
+export const WEAPON_ORDER: readonly WeaponId[] = [
+  'fists',
+  'pistol',
+  'smg',
+  'shotgun',
+  'knife',
+  'bat',
+  'revolver',
+  'rifle',
+  'sniper',
+  'molotov',
+  'grenade',
+  'flashbang',
+];
+
+/** Schnellplätze 1–4 (Tasten 1–4). */
+export const QUICK_SLOTS: readonly WeaponId[] = ['fists', 'pistol', 'smg', 'shotgun'];
+
+const BASE = {
+  kind: 'hitscan' as const,
+  spreadBloom: 0.3,
+  spreadRecoveryPerSec: 6,
+  pellets: 1,
+  projectileSpeed: 0,
+  automatic: false,
+  muzzleSize: 0.42,
+};
 
 export const WEAPONS: Readonly<Record<WeaponId, WeaponDefinition>> = {
   fists: {
+    ...BASE,
     id: 'fists',
     slot: 1,
     name: 'Fäuste',
     shortName: 'FÄUSTE',
     kind: 'melee',
+    ammoType: 'melee',
     damage: 12,
     fireInterval: 0.38,
     reloadTime: 0,
@@ -155,20 +210,20 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDefinition>> = {
     spreadRecoveryPerSec: 0,
     recoilPitch: 0.6,
     recoilYaw: 0.3,
-    pellets: 1,
     range: 2.35,
     aimZoom: 1,
-    projectileSpeed: 0,
-    automatic: false,
     muzzleSize: 0,
     sound: null,
+    finisherMultiplier: 1.5,
+    description: 'Schnelle Schläge, dritter Schlag als Finisher.',
   },
   pistol: {
+    ...BASE,
     id: 'pistol',
     slot: 2,
     name: 'Kestrel 9',
     shortName: 'KESTREL 9',
-    kind: 'hitscan',
+    ammoType: '9mm',
     damage: 22,
     fireInterval: 0.2,
     reloadTime: 1.25,
@@ -181,20 +236,19 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDefinition>> = {
     spreadRecoveryPerSec: 5,
     recoilPitch: 1.5,
     recoilYaw: 0.5,
-    pellets: 1,
     range: 120,
     aimZoom: 1.25,
-    projectileSpeed: 0,
-    automatic: false,
-    muzzleSize: 0.42,
     sound: 'pistol',
+    description: 'Solide 9-mm-Pistole für jede Lage.',
   },
   smg: {
+    ...BASE,
     id: 'smg',
     slot: 3,
     name: 'Vesper MK-2',
     shortName: 'VESPER MK-2',
     kind: 'projectile',
+    ammoType: 'smg9',
     damage: 14,
     fireInterval: 0.085,
     reloadTime: 1.65,
@@ -204,23 +258,23 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDefinition>> = {
     spreadHip: 2.2,
     spreadAim: 0.8,
     spreadBloom: 0.28,
-    spreadRecoveryPerSec: 6,
     recoilPitch: 0.75,
     recoilYaw: 0.55,
-    pellets: 1,
     range: 140,
     aimZoom: 1.1,
     projectileSpeed: 150,
     automatic: true,
     muzzleSize: 0.38,
     sound: 'smg',
+    description: 'Maschinenpistole mit hoher Feuerrate.',
   },
   shotgun: {
+    ...BASE,
     id: 'shotgun',
     slot: 4,
     name: 'Bellwether 12',
     shortName: 'BELLWETHER 12',
-    kind: 'hitscan',
+    ammoType: '12g',
     damage: 11,
     fireInterval: 0.85,
     reloadTime: 2.1,
@@ -236,24 +290,266 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDefinition>> = {
     pellets: 8,
     range: 48,
     aimZoom: 1.15,
-    projectileSpeed: 0,
-    automatic: false,
     muzzleSize: 0.62,
     sound: 'shotgun',
+    description: 'Schrotflinte für kurze Distanz, 8 Kugeln pro Schuss.',
+  },
+  knife: {
+    ...BASE,
+    id: 'knife',
+    slot: 5,
+    name: 'Klingenmesser',
+    shortName: 'MESSER',
+    kind: 'melee',
+    ammoType: 'melee',
+    damage: 34,
+    fireInterval: 0.32,
+    reloadTime: 0,
+    magazineSize: 0,
+    startReserve: 0,
+    maxReserve: 0,
+    spreadHip: 0,
+    spreadAim: 0,
+    spreadBloom: 0,
+    spreadRecoveryPerSec: 0,
+    recoilPitch: 0.4,
+    recoilYaw: 0.2,
+    range: 2.1,
+    aimZoom: 1,
+    muzzleSize: 0,
+    sound: 'melee',
+    stealthTakedown: true,
+    finisherMultiplier: 1.9,
+    description: 'Schnelle Klinge. Von hinten ein lautloser Stealth-Takedown.',
+  },
+  bat: {
+    ...BASE,
+    id: 'bat',
+    slot: 6,
+    name: 'Stahlschläger',
+    shortName: 'SCHLÄGER',
+    kind: 'melee',
+    ammoType: 'melee',
+    damage: 46,
+    fireInterval: 0.62,
+    reloadTime: 0,
+    magazineSize: 0,
+    startReserve: 0,
+    maxReserve: 0,
+    spreadHip: 0,
+    spreadAim: 0,
+    spreadBloom: 0,
+    spreadRecoveryPerSec: 0,
+    recoilPitch: 0.9,
+    recoilYaw: 0.4,
+    range: 2.6,
+    aimZoom: 1,
+    muzzleSize: 0,
+    sound: 'melee',
+    finisherMultiplier: 2.1,
+    description: 'Schwerer Baseballschläger mit weitem Schwung und Finisher.',
+  },
+  revolver: {
+    ...BASE,
+    id: 'revolver',
+    slot: 7,
+    name: 'Blackwood .44',
+    shortName: 'BLACKWOOD',
+    ammoType: '44',
+    damage: 58,
+    fireInterval: 0.52,
+    reloadTime: 2.0,
+    magazineSize: 6,
+    startReserve: 18,
+    maxReserve: 60,
+    spreadHip: 1.1,
+    spreadAim: 0.3,
+    spreadBloom: 0.9,
+    spreadRecoveryPerSec: 5,
+    recoilPitch: 3.6,
+    recoilYaw: 0.9,
+    range: 90,
+    aimZoom: 1.3,
+    muzzleSize: 0.55,
+    sound: 'revolver',
+    description: 'Revolver mit starkem Einzelschuss und kräftigem Rückstoß.',
+  },
+  rifle: {
+    ...BASE,
+    id: 'rifle',
+    slot: 8,
+    name: 'Falke AR',
+    shortName: 'FALKE AR',
+    ammoType: '556',
+    damage: 26,
+    fireInterval: 0.105,
+    reloadTime: 1.9,
+    magazineSize: 30,
+    startReserve: 90,
+    maxReserve: 210,
+    spreadHip: 1.9,
+    spreadAim: 0.45,
+    spreadBloom: 0.32,
+    spreadRecoveryPerSec: 7,
+    recoilPitch: 1.35,
+    recoilYaw: 0.6,
+    range: 160,
+    aimZoom: 1.5,
+    automatic: true,
+    muzzleSize: 0.5,
+    sound: 'rifle',
+    description: 'Sturmgewehr: präzise auf mittlere Distanz, vollautomatisch.',
+  },
+  sniper: {
+    ...BASE,
+    id: 'sniper',
+    slot: 9,
+    name: 'Silberblick 7',
+    shortName: 'SILBERBLICK',
+    ammoType: '762',
+    damage: 140,
+    fireInterval: 1.25,
+    reloadTime: 2.6,
+    magazineSize: 5,
+    startReserve: 15,
+    maxReserve: 35,
+    spreadHip: 4.5,
+    spreadAim: 0.05,
+    spreadBloom: 1.6,
+    spreadRecoveryPerSec: 3.5,
+    recoilPitch: 5.5,
+    recoilYaw: 1.0,
+    range: 320,
+    aimZoom: 4.0,
+    muzzleSize: 0.68,
+    sound: 'sniper',
+    description: 'Präzisionsgewehr mit Zielfernrohr (4× Zoom) für weite Distanzen.',
+  },
+  molotov: {
+    ...BASE,
+    id: 'molotov',
+    slot: 10,
+    name: 'Molotowcocktail',
+    shortName: 'MOLOTOW',
+    kind: 'throwable',
+    ammoType: 'throwable',
+    damage: 0,
+    fireInterval: 0.8,
+    reloadTime: 0,
+    magazineSize: 0,
+    startReserve: 2,
+    maxReserve: 6,
+    spreadHip: 0,
+    spreadAim: 0,
+    spreadBloom: 0,
+    spreadRecoveryPerSec: 0,
+    recoilPitch: 0,
+    recoilYaw: 0,
+    range: 22,
+    aimZoom: 1,
+    muzzleSize: 0,
+    sound: 'throw',
+    fuse: 0,
+    blastRadius: 3.4,
+    blastDamage: 18,
+    description: 'Wurf mit Bogenanzeige: brennt eine Fläche für einige Sekunden.',
+  },
+  grenade: {
+    ...BASE,
+    id: 'grenade',
+    slot: 11,
+    name: 'Handgranate',
+    shortName: 'GRANATE',
+    kind: 'throwable',
+    ammoType: 'throwable',
+    damage: 0,
+    fireInterval: 0.9,
+    reloadTime: 0,
+    magazineSize: 0,
+    startReserve: 2,
+    maxReserve: 6,
+    spreadHip: 0,
+    spreadAim: 0,
+    spreadBloom: 0,
+    spreadRecoveryPerSec: 0,
+    recoilPitch: 0,
+    recoilYaw: 0,
+    range: 24,
+    aimZoom: 1,
+    muzzleSize: 0,
+    sound: 'throw',
+    fuse: 2.2,
+    blastRadius: 6.5,
+    blastDamage: 95,
+    description: 'Wurf mit Bogenanzeige: explodiert nach kurzer Zündzeit im Umkreis.',
+  },
+  flashbang: {
+    ...BASE,
+    id: 'flashbang',
+    slot: 12,
+    name: 'Blendgranate',
+    shortName: 'BLENDGRANATE',
+    kind: 'throwable',
+    ammoType: 'throwable',
+    damage: 0,
+    fireInterval: 0.8,
+    reloadTime: 0,
+    magazineSize: 0,
+    startReserve: 2,
+    maxReserve: 6,
+    spreadHip: 0,
+    spreadAim: 0,
+    spreadBloom: 0,
+    spreadRecoveryPerSec: 0,
+    recoilPitch: 0,
+    recoilYaw: 0,
+    range: 22,
+    aimZoom: 1,
+    muzzleSize: 0,
+    sound: 'throw',
+    fuse: 1.4,
+    blastRadius: 7,
+    blastDamage: 0,
+    blindSeconds: 3,
+    description: 'Wurf mit Bogenanzeige: blendet Gegner in der Nähe kurz.',
   },
 };
 
 /** Munitions-Pickup: Menge pro Waffe (Reserve). */
-export const AMMO_PICKUP_AMOUNTS: Readonly<Record<Exclude<WeaponId, 'fists'>, number>> = {
+export const AMMO_PICKUP_AMOUNTS: Readonly<Record<WeaponId, number>> = {
+  fists: 0,
   pistol: 24,
   smg: 60,
   shotgun: 12,
+  knife: 0,
+  bat: 0,
+  revolver: 12,
+  rifle: 45,
+  sniper: 6,
+  molotov: 1,
+  grenade: 1,
+  flashbang: 1,
 };
 
 export const DEG_TO_RAD = Math.PI / 180;
 
+export function isMelee(weaponId: WeaponId): boolean {
+  return WEAPONS[weaponId].kind === 'melee';
+}
+
+export function isThrowable(weaponId: WeaponId): boolean {
+  return WEAPONS[weaponId].kind === 'throwable';
+}
+
+/** Schusswaffe (Hitscan/Projektil) mit Magazin und Nachladen. */
 export function isGun(weaponId: WeaponId): weaponId is Exclude<WeaponId, 'fists'> {
-  return weaponId !== 'fists';
+  const kind = WEAPONS[weaponId].kind;
+  return kind === 'hitscan' || kind === 'projectile';
+}
+
+/** Alle Waffen mit Magazin/Reserve (Schusswaffen und Wurfwaffen). */
+export function usesAmmo(weaponId: WeaponId): boolean {
+  return isGun(weaponId) || isThrowable(weaponId);
 }
 
 export interface WeaponState {
@@ -262,12 +558,12 @@ export interface WeaponState {
 }
 
 export function createInitialWeaponStates(): Record<WeaponId, WeaponState> {
-  return {
-    fists: { magazine: 0, reserve: 0 },
-    pistol: { magazine: WEAPONS.pistol.magazineSize, reserve: WEAPONS.pistol.startReserve },
-    smg: { magazine: WEAPONS.smg.magazineSize, reserve: WEAPONS.smg.startReserve },
-    shotgun: { magazine: WEAPONS.shotgun.magazineSize, reserve: WEAPONS.shotgun.startReserve },
-  };
+  const states = {} as Record<WeaponId, WeaponState>;
+  for (const id of WEAPON_ORDER) {
+    const def = WEAPONS[id];
+    states[id] = { magazine: def.kind === 'throwable' ? 0 : def.magazineSize, reserve: def.startReserve };
+  }
+  return states;
 }
 
 /** Streuungswinkel in Radiant aus Hüfte/Ziel, Bloom und Bewegung (optional Deckungsfaktor). */
@@ -282,4 +578,41 @@ export function computeSpreadAngle(
   const movement = (aiming ? 0.4 : 1) * Math.min(1, moveFactor) * (weapon.kind === 'melee' ? 0 : 0.8);
   const factor = Number.isFinite(spreadMultiplier) && spreadMultiplier > 0 ? spreadMultiplier : 1;
   return (base + bloom + movement) * DEG_TO_RAD * factor;
+}
+
+/**
+ * Stealth-Takedown: Angreifer schaut in dieselbe Richtung wie das Ziel (steht also hinter ihm)
+ * und das Ziel ist nicht alarmiert. `attackerYaw`/`targetFacingYaw` wie Kamera-Yaw (sin/cos).
+ */
+export function isBehindTarget(
+  attackerYaw: number,
+  targetFacingYaw: number,
+  toleranceRad = 1.05,
+): boolean {
+  if (!Number.isFinite(attackerYaw) || !Number.isFinite(targetFacingYaw)) return false;
+  const diff = Math.atan2(Math.sin(attackerYaw - targetFacingYaw), Math.cos(attackerYaw - targetFacingYaw));
+  return Math.abs(diff) <= toleranceRad;
+}
+
+export function canStealthTakedown(
+  weaponId: WeaponId,
+  attackerYaw: number,
+  target: { facingYaw?: number; aware?: boolean; alive?: boolean },
+): boolean {
+  if (!WEAPONS[weaponId].stealthTakedown) return false;
+  if (target.alive === false || target.aware === true) return false;
+  if (typeof target.facingYaw !== 'number') return false;
+  return isBehindTarget(attackerYaw, target.facingYaw);
+}
+
+/** Nahkampf-Kombo: Schaden für den wievielten Schlag (0,1,2 = Finisher). */
+export function meleeComboDamage(weapon: WeaponDefinition, _comboIndex: number, isFinisher: boolean): number {
+  const base = weapon.damage;
+  if (!isFinisher) return base;
+  const mult = weapon.finisherMultiplier ?? 1.5;
+  return base * mult;
+}
+
+export function weaponSlotLabel(weaponId: WeaponId): string {
+  return WEAPONS[weaponId].shortName;
 }

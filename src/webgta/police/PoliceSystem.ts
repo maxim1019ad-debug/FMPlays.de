@@ -29,6 +29,9 @@ import {
   chooseDetour,
   shouldDeployOfficer,
   shouldOfficerShoot,
+  officerWeaponForLevel,
+  OFFICER_RUN_SPEED,
+  type OfficerLoadout,
   stepOfficerMovement,
 } from './onFoot';
 import { TIRE_IDS, findTireHit, tireWorldPosition, type TireTarget } from '../vehicle/tires';
@@ -2049,8 +2052,26 @@ export class PoliceSystem {
         const targetYaw = Math.atan2(dx, dz);
         officer.yaw = wrapAngle(officer.yaw + wrapAngle(targetYaw - officer.yaw) * Math.min(1, step * 9));
       }
+      // Bewaffnung nach Fahndungsstufe: ab 3 Sternen Schrotflinte, SMG oder Sturmgewehr.
+      const weapon = officerWeaponForLevel(level, officer.index);
+      officer.target.facingYaw = officer.yaw;
+      officer.target.aware = level > 0;
+      // Rueckzug: stark angeschlagene Beamte gehen auf Abstand.
+      const retreating = officer.health < OFFICER_HEALTH * 0.3 && dist < 11 && level < 4;
       let moving = false;
-      if (dist > OFFICER_STOP_DISTANCE) {
+      if (retreating) {
+        moving = true;
+        const ux = dx / Math.max(0.001, dist);
+        const uz = dz / Math.max(0.001, dist);
+        const back = OFFICER_STOP_DISTANCE + 8;
+        const nx = officer.x - ux * OFFICER_RUN_SPEED * step;
+        const nz = officer.z - uz * OFFICER_RUN_SPEED * step;
+        const resolved = this.world.colliders.resolveCircle(nx, nz, 0.36, groundY, 1.8);
+        if (Math.hypot(resolved.x - officer.x, resolved.z - officer.z) > 0.002 || dist > back) {
+          officer.x = resolved.x;
+          officer.z = resolved.z;
+        }
+      } else if (dist > weapon.stopDistance) {
         moving = true;
         // Kurz sprinten, wenn der Spieler in der Nähe ist, sonst laufen.
         const move = stepOfficerMovement(dist, officer.stamina, cfg.simple, step);
@@ -2099,11 +2120,11 @@ export class PoliceSystem {
       officer.target.center.set(officer.x, officer.y + 1.15, officer.z);
 
       // Schießen nur bei höherer Fahndung (ab 2 Sternen), nicht auf Tuchfühlung.
-      if (shouldOfficerShoot(level, dist)) {
+      if (shouldOfficerShoot(level, dist) && dist <= weapon.shootRange) {
         officer.fireTimer -= step;
         if (officer.fireTimer <= 0) {
-          officer.fireTimer = cfg.officerFireInterval * (0.8 + this.random() * 0.5);
-          this.officerShoot(officer, dist);
+          officer.fireTimer = cfg.officerFireInterval * weapon.fireIntervalMul * (0.8 + this.random() * 0.5);
+          this.officerShoot(officer, dist, weapon);
         }
       } else {
         officer.fireTimer = Math.max(officer.fireTimer, 0.55);
@@ -2111,7 +2132,7 @@ export class PoliceSystem {
     }
   }
 
-  private officerShoot(officer: PoliceOfficer, dist: number): void {
+  private officerShoot(officer: PoliceOfficer, dist: number, weapon: OfficerLoadout = officerWeaponForLevel(this.wantedSystem.level, officer.index)): void {
     const yaw = officer.yaw;
     const sin = Math.sin(yaw);
     const cos = Math.cos(yaw);
@@ -2123,17 +2144,43 @@ export class PoliceSystem {
     let hitChance = Math.max(0.2, Math.min(0.75, 1 - dist / 20));
     if (this.poseSpeed > 5) hitChance *= 0.6;
     if (this.config.simple) hitChance *= 0.75;
-    const hit = this.random() < hitChance;
-    const spread = hit ? 0 : 1.4;
-    const tx = this.poseX + (this.random() - 0.5) * spread;
-    const tz = this.poseZ + (this.random() - 0.5) * spread;
+    hitChance *= weapon.hitChanceMul;
+    const muzzleSize = weapon.weaponId === 'shotgun' ? 0.62 : weapon.weaponId === 'pistol' ? 0.38 : 0.5;
+    let hit = false;
+    for (let pellet = 0; pellet < weapon.pellets; pellet += 1) {
+      // Schrotflinte: nur ein Teil der Kugeln trifft auf größere Distanz.
+      const pelletHitChance = weapon.weaponId === 'shotgun' ? hitChance * Math.max(0.25, 1 - dist / 16) : hitChance;
+      const pelletHit = this.random() < pelletHitChance;
+      if (pelletHit) hit = true;
+      const spread = pelletHit ? 0.35 : 1.4;
+      const tx = this.poseX + (this.random() - 0.5) * spread;
+      const tz = this.poseZ + (this.random() - 0.5) * spread;
+      this.officerOffset.set(tx - mx, ty - my, tz - mz);
+      if (pellet === 0 || weapon.weaponId === 'shotgun') {
+        this.vfx.spawnMuzzleFlash({ x: mx, y: my, z: mz }, this.officerOffset, { size: muzzleSize });
+        this.vfx.spawnTracer({ x: mx, y: my, z: mz }, { x: tx, y: ty, z: tz });
+      }
+      if (pelletHit) {
+        const dmg = weapon.damageMin + this.random() * (weapon.damageMax - weapon.damageMin);
+        this.player.applyPlayerDamage(dmg, 'police', { x: tx, y: ty, z: tz });
+      }
+    }
+    this.audio?.playGunshot(weapon.weaponId);
+    void hit;
+  }
 
-    this.officerOffset.set(tx - mx, ty - my, tz - mz);
-    this.vfx.spawnMuzzleFlash({ x: mx, y: my, z: mz }, this.officerOffset, { size: 0.38 });
-    this.vfx.spawnTracer({ x: mx, y: my, z: mz }, { x: tx, y: ty, z: tz });
-    this.audio?.playGunshot('pistol');
-    if (hit) {
-      this.player.applyPlayerDamage(5 + this.random() * 4, 'police', { x: tx, y: ty, z: tz });
+  /** Blendgranate: blendet Beamte im Radius und stoppt ihr Feuer kurz. */
+  flashAt(x: number, z: number, radius: number, seconds: number): void {
+    const r2 = radius * radius;
+    for (let i = 0; i < this.officers.length; i += 1) {
+      const officer = this.officers[i]!;
+      if (!officer.active || officer.deadTimer > 0) continue;
+      const dx = officer.x - x;
+      const dz = officer.z - z;
+      if (dx * dx + dz * dz > r2) continue;
+      officer.fireTimer = Math.max(officer.fireTimer, seconds);
+      officer.stamina = 0;
+      officer.target.aware = true;
     }
   }
 

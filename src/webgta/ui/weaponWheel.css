@@ -1,0 +1,79 @@
+/* Waffenrad (Radialmenü) – PC (Tab halten) und Touch (RAD-Knopf). */
+.wg-wheel {
+  position: fixed;
+  z-index: 60;
+  left: 50%;
+  top: 50%;
+  width: min(300px, 82vw);
+  height: min(300px, 82vw);
+  max-height: 300px;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(7, 11, 22, 0.86) 0%, rgba(7, 11, 22, 0.72) 62%, rgba(7, 11, 22, 0.4) 100%);
+  border: 2px solid rgba(125, 255, 178, 0.55);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55);
+  font-family: var(--wg-font, "Segoe UI", system-ui, sans-serif);
+  color: #eaf2ff;
+  pointer-events: auto;
+}
+
+.wg-wheel[hidden] {
+  display: none;
+}
+
+.wg-wheel__center {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 34%;
+  text-align: center;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: #b9ffd6;
+  pointer-events: none;
+}
+
+.wg-wheel__items {
+  position: absolute;
+  inset: 0;
+}
+
+.wg-wheel__item {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  min-width: 54px;
+  min-height: 44px;
+  padding: 4px 6px;
+  border-radius: 12px;
+  border: 1px solid rgba(125, 255, 178, 0.45);
+  background: rgba(12, 20, 32, 0.92);
+  color: #eaf2ff;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.wg-wheel__item.is-highlight {
+  background: rgba(56, 217, 255, 0.32);
+  border-color: #7dffb2;
+  color: #fff;
+  transform: translate(-50%, -50%) scale(1.06);
+}
+
+.wg-wheel__item.is-current {
+  border-color: #ffd23f;
+}
+
+@media (max-width: 480px) {
+  .wg-wheel__item {
+    min-width: 48px;
+    min-height: 40px;
+    font-size: 8px;
+    padding: 3px 4px;
+  }
+}

@@ -989,6 +989,7 @@ export const INTERIOR_NPCS: readonly InteriorNpcDef[] = [
     }),
   },
 
+
   /* ------------------------------------------ Restaurant Krone & Kelle (Altstadt) */
   {
     id: 'in-rest-lina',
@@ -1384,6 +1385,55 @@ export const INTERIOR_NPCS: readonly InteriorNpcDef[] = [
       ]),
       hint: n('Wenn du vom Kino nach Süden läufst, kommst du direkt an die Vergnügungsmeile mit dem Casino. Nimm aber den Gehweg, die Straße ist dort ziemlich voll.', [
         ['Danke, Jonas.', 'story'],
+        ['Bis später.', 'start'],
+      ]),
+    }),
+  },
+  /* ------------------------------------------------------------- Ammu-Neon */
+  {
+    id: 'in-an-luca',
+    interior: 'ammuNeon',
+    name: 'Luca Berg',
+    role: 'Schießstand-Aufsicht',
+    district: 'Marktweg · Ammu-Neon',
+    bio: 'Putzt die Scheiben im Schießstand und kennt jede Waffe im Laden.',
+    x: 2.4,
+    z: 0.6,
+    facing: -Math.PI / 2,
+    pose: 'stand',
+    height: 1.8,
+    model: 3,
+    tint: 0xe6fff2,
+    accent: 0x7dffb2,
+    skin: 0xc98f68,
+    cloth: 0x24443a,
+    accessory: 'none',
+    accentColor: 0x7dffb2,
+    gift: {
+      kind: 'discount',
+      title: 'Rabatt-Hinweis: Ammu-Neon',
+      detail: 'Nenne an der Theke von Ammu-Neon den Namen Luca. Angeblich gibt es dann bessere Munitionspreise.',
+    },
+    dialogue: dlg({
+      start: n('Willkommen bei Ammu-Neon! Drüben im Schießstand kannst du jede neue Waffe testen. Suchst du einen Tipp oder willst du nur die Auslage ansehen?', [
+        ['Was gibt es Neues?', 'story'],
+        ['Hast du ein Gerücht gehört?', 'rumor'],
+        ['Gibt es einen Tipp für den Laden?', 'hint'],
+      ]),
+      story: n('Schrotflinte, SMG, Sturmgewehr, Präzisionsgewehr, Revolver, Wurfwaffen und Nahkampfzeug. Dazu Weste, Helm, Munitionsgurte und Nachtsicht. Die Theke verkauft auch Visier, Schalldämpfer, Magazine und Griffe.', [
+        ['Und die Empfehlung?', 'hint'],
+        ['Zurück zum Anfang.', 'start'],
+      ]),
+      rumor: n('In der Lagunen-Bucht plant jemand eine Mission mit schwerem Gerät. Wer ab drei Sternen Fahndung hat, bekommt es mit Schrotflinten und SMGs zu tun. Sei vorsichtig!', [
+        ['Wo ist die Mission?', 'hint'],
+        ['Zurück zum Anfang.', 'start'],
+      ]),
+      hint: n('Kauf erst eine Schutzweste, dann Munition. Am Munitionsautomaten rechts gibt es für 15 Dollar ein frisches Magazin. Und wenn du meinen Namen an der Theke nennst, gibt es vielleicht Rabatt.', [
+        ['Klingt gut.', 'gift'],
+        ['Danke, Luca.', 'start'],
+      ]),
+      gift: n('Sag an der Theke von Ammu-Neon: „Luca schickt mich.“ Mara brummt dann etwas, aber die Munition kostet weniger. Probier es aus!', [
+        ['Danke dir.', 'rumor'],
         ['Bis später.', 'start'],
       ]),
     }),

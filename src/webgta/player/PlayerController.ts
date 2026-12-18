@@ -40,6 +40,8 @@ export interface PlayerInputState {
   aimHeld: boolean;
   /** Deckungstaste (PC: G, Touch: DECKUNG). */
   coverPressed?: boolean;
+  /** Ausweichen (PC: Z). */
+  dodgePressed?: boolean;
 }
 
 export interface PlayerSpawn {
@@ -100,6 +102,11 @@ export class PlayerController {
   coverLean = 0;
   /** Deckungswechsel per Sprint/Dash laeuft. */
   coverDashing = false;
+  /** Ausweichen: Restzeit, Abklingzeit, Richtung. */
+  dodgeTimer = 0;
+  dodgeCooldown = 0;
+  dodgeDirX = 0;
+  dodgeDirZ = 0;
 
   /** Im Wasser (schwimmen oder tauchen). */
   inWater = false;
@@ -194,6 +201,11 @@ export class PlayerController {
 
   get coverTopY(): number {
     return this.cover ? this.cover.maxY : 0;
+  }
+
+  /** Ausweichen laeuft gerade (halber Schaden). */
+  get isDodging(): boolean {
+    return this.dodgeTimer > 0;
   }
 
   /** Fortschritt 0..1 der laufenden Kletterbewegung (0, wenn nicht am Klettern). */
@@ -330,6 +342,8 @@ export class PlayerController {
   update(dt: number, input: PlayerInputState, cameraYaw: number): void {
     const step = Math.min(Math.max(dt, 0), 0.05);
     this.timeSinceDamage += step;
+    this.dodgeCooldown = Math.max(0, this.dodgeCooldown - step);
+    if (this.dodgeTimer > 0) this.dodgeTimer = Math.max(0, this.dodgeTimer - step);
 
     if (this.dead) {
       this.deadTimer -= step;
@@ -580,9 +594,41 @@ export class PlayerController {
     }
     this.sprinting = sprinting;
 
+    // Ausweichen: kurzer Dash in Laufrichtung (ohne Eingabe nach hinten), kostet Ausdauer.
+    const dodgeRequested = input.dodgePressed === true;
+    if (
+      dodgeRequested &&
+      !inWater &&
+      this.grounded &&
+      !inCover &&
+      this.dodgeCooldown <= 0 &&
+      this.dodgeTimer <= 0 &&
+      this.stamina >= T.dodgeStaminaCost
+    ) {
+      let dx = hasInput ? moveX : -fx;
+      let dz = hasInput ? moveZ : -fz;
+      const len = Math.hypot(dx, dz) || 1;
+      dx /= len;
+      dz /= len;
+      this.dodgeDirX = dx;
+      this.dodgeDirZ = dz;
+      this.dodgeTimer = T.dodgeDuration;
+      this.dodgeCooldown = T.dodgeCooldown;
+      this.stamina = Math.max(0, this.stamina - T.dodgeStaminaCost);
+      this.staminaRegenDelay = T.staminaRegenDelay;
+      this.velocity.x = dx * T.dodgeSpeed;
+      this.velocity.z = dz * T.dodgeSpeed;
+    }
+
     const blend = 1 - Math.exp(-response * step);
-    this.velocity.x += (targetVx - this.velocity.x) * blend;
-    this.velocity.z += (targetVz - this.velocity.z) * blend;
+    if (this.dodgeTimer > 0) {
+      const fade = Math.max(0.3, this.dodgeTimer / T.dodgeDuration);
+      this.velocity.x = this.dodgeDirX * T.dodgeSpeed * fade;
+      this.velocity.z = this.dodgeDirZ * T.dodgeSpeed * fade;
+    } else {
+      this.velocity.x += (targetVx - this.velocity.x) * blend;
+      this.velocity.z += (targetVz - this.velocity.z) * blend;
+    }
 
     // Ausdauer
     if (inWater) {
@@ -820,7 +866,9 @@ export class PlayerController {
   /** Schaden am Spieler: Panzerung fängt zuerst ab, dann Gesundheit. */
   applyDamage(amount: number, sourceId: string, hitPosition?: { x: number; y: number; z: number }): void {
     if (this.dead || !Number.isFinite(amount) || amount <= 0) return;
-    const result = applyArmorFirst(this.health, this.armor, amount);
+    // Während des Ausweichens nur halber Schaden.
+    const effective = this.dodgeTimer > 0 ? amount * 0.5 : amount;
+    const result = applyArmorFirst(this.health, this.armor, effective);
     this.armor = result.armor;
     this.health = result.health;
     const dealt = result.healthLost;

@@ -6,7 +6,7 @@ import { getSample, preloadSamples, startBuffer, type SampleName } from '../audi
  * nicht geladen werden kann. Einmal-Effekte räumen sich selbst auf.
  */
 
-export type GunSoundKind = 'pistol' | 'smg' | 'shotgun';
+export type GunSoundKind = 'pistol' | 'smg' | 'shotgun' | 'revolver' | 'rifle' | 'sniper';
 export type SirenKind = 'wail' | 'yelp';
 
 export interface EngineVoice {
@@ -383,8 +383,11 @@ export class AudioEngine {
   playGunshot(kind: GunSoundKind = 'pistol'): void {
     const ctx = this.ctx;
     if (!ctx || !this.sfxBus || !this.noiseBuffer) return;
-    const sampleKey: SampleName = kind === 'smg' ? 'gun_smg' : kind === 'shotgun' ? 'gun_shotgun' : 'gun_pistol';
-    const sample = getSample(ctx, sampleKey);
+    const sampleKey: SampleName =
+      kind === 'smg' ? 'gun_smg' : kind === 'shotgun' ? 'gun_shotgun' : kind === 'pistol' ? 'gun_pistol' : 'gun_pistol';
+    // Neue Waffen nutzen eigene Synthese-Profile (echte Aufnahmen nur für Pistole/SMG/Schrotflinte).
+    const useSample = kind === 'pistol' || kind === 'smg' || kind === 'shotgun';
+    const sample = useSample ? getSample(ctx, sampleKey) : null;
     if (sample) {
       startBuffer(ctx, sample, this.sfxBus, { gain: 0.9, playbackRate: 0.97 + Math.random() * 0.06 });
       return;
@@ -394,6 +397,9 @@ export class AudioEngine {
       pistol: { noiseGain: 0.5, duration: 0.16, cutoff: 2600, thump: 150, thumpGain: 0.32 },
       smg: { noiseGain: 0.38, duration: 0.11, cutoff: 3200, thump: 190, thumpGain: 0.2 },
       shotgun: { noiseGain: 0.7, duration: 0.34, cutoff: 1400, thump: 90, thumpGain: 0.45 },
+      revolver: { noiseGain: 0.62, duration: 0.26, cutoff: 1900, thump: 110, thumpGain: 0.42 },
+      rifle: { noiseGain: 0.46, duration: 0.14, cutoff: 2800, thump: 170, thumpGain: 0.26 },
+      sniper: { noiseGain: 0.82, duration: 0.5, cutoff: 1100, thump: 70, thumpGain: 0.5 },
     }[kind];
 
     const source = ctx.createBufferSource();

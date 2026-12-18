@@ -1,5 +1,21 @@
 import type { WeaponId } from '../core/events';
-import { WEAPONS, isGun } from '../player/playerConfig';
+import {
+  EQUIPMENT,
+  EQUIPMENT_ORDER,
+  UPGRADE_ORDER,
+  WEAPON_BASE_PRICES,
+  WEAPON_UPGRADES,
+  effectiveMaxReserve,
+  hasEquipment,
+  hasUpgrade,
+  upgradeAvailable,
+  upgradePrice,
+  weaponAmmoPerPurchase,
+  weaponPurchasePrice,
+  type EquipmentId,
+  type WeaponUpgradeId,
+} from '../player/equipment';
+import { WEAPONS, isGun, isThrowable } from '../player/playerConfig';
 import { WANTED_THRESHOLDS, starsForHeat } from '../police/wanted';
 
 /**
@@ -9,7 +25,17 @@ import { WANTED_THRESHOLDS, starsForHeat } from '../police/wanted';
  */
 
 export type ShopId = 'workshop' | 'weaponShop' | 'foodStand';
-export type ShopOptionId = 'repair' | 'repaint' | 'ammo' | 'buySmg' | 'buyShotgun' | 'eat';
+export type ShopOptionId =
+  | 'repair'
+  | 'repaint'
+  | 'ammo'
+  | 'buySmg'
+  | 'buyShotgun'
+  | 'eat'
+  | `buy:${WeaponId}`
+  | `ammo:${WeaponId}`
+  | `upgrade:${WeaponId}:${WeaponUpgradeId}`
+  | `equip:${EquipmentId}`;
 
 export interface ShopDef {
   id: ShopId;
@@ -76,15 +102,24 @@ export const HOTDOG_PRICE = 15;
 /** Umlackieren senkt die Fahndung nur unterhalb dieser Hitze (0..100). */
 export const REPAINT_MAX_HEAT = 50;
 
-export const AMMO_PRICES: Readonly<Record<Exclude<WeaponId, 'fists'>, number>> = {
+export const AMMO_PRICES: Readonly<Record<WeaponId, number>> = {
+  fists: 0,
   pistol: 20,
   smg: 35,
   shotgun: 40,
+  knife: 0,
+  bat: 0,
+  revolver: 30,
+  rifle: 45,
+  sniper: 55,
+  molotov: 25,
+  grenade: 35,
+  flashbang: 30,
 };
 
+/** Legacy-Preise (SMG, Schrotflinte) + alle neuen Waffen. */
 export const WEAPON_PRICES: Readonly<Partial<Record<WeaponId, number>>> = {
-  smg: 350,
-  shotgun: 600,
+  ...WEAPON_BASE_PRICES,
 };
 
 /** Fiktive Lackfarben fürs Umlackieren (Reihenfolge = Wechselreihenfolge). */
@@ -134,6 +169,12 @@ export interface ShopContext {
   weaponId: WeaponId;
   owned: readonly WeaponId[];
   ammo: Readonly<Record<WeaponId, { magazine: number; reserve: number }>>;
+  /** Aktuelles Schild (Panzerung) 0..100 (optional, Standard 0). */
+  armor?: number;
+  /** Ausrüstung im Besitz (optional). */
+  equipment?: readonly EquipmentId[];
+  /** Waffen-Upgrades (optional). */
+  upgrades?: Partial<Record<WeaponId, readonly WeaponUpgradeId[]>>;
 }
 
 export interface ShopOption {
@@ -143,6 +184,46 @@ export interface ShopOption {
   price: number;
   enabled: boolean;
   reason?: string;
+  /** Gruppe im Ladenmenü (z. B. Waffen, Munition, Upgrades, Ausrüstung). */
+  group?: string;
+}
+
+function weaponPrice(weaponId: WeaponId): number {
+  if (weaponId === 'smg') return 350;
+  if (weaponId === 'shotgun') return 600;
+  return weaponPurchasePrice(weaponId);
+}
+
+function loadoutOf(ctx: ShopContext) {
+  return { equipment: ctx.equipment ?? [], upgrades: ctx.upgrades ?? {} };
+}
+
+function ammoOptionFor(weaponId: WeaponId, ctx: ShopContext, id: ShopOptionId, label: string): ShopOption {
+  const def = WEAPONS[weaponId];
+  const price = AMMO_PRICES[weaponId] ?? 0;
+  const state = ctx.ammo[weaponId];
+  const max = effectiveMaxReserve(def, loadoutOf(ctx));
+  if (state.reserve >= max) {
+    return {
+      id,
+      label,
+      detail: `${def.name}: Munition ist voll`,
+      price,
+      enabled: false,
+      reason: 'Munition ist voll',
+      group: 'Munition',
+    };
+  }
+  const amount = weaponAmmoPerPurchase(def);
+  const unit = isThrowable(weaponId) ? 'Stück' : 'Schuss';
+  return {
+    id,
+    label,
+    detail: `+${amount} ${unit} ${def.name} (${price} $)`,
+    price,
+    enabled: true,
+    group: 'Munition',
+  };
 }
 
 export function getShopOptions(shopId: ShopId, ctx: ShopContext): ShopOption[] {
@@ -202,6 +283,7 @@ export function getShopOptions(shopId: ShopId, ctx: ShopContext): ShopOption[] {
 
   if (shopId === 'weaponShop') {
     const weaponId = ctx.weaponId;
+    // 1) Munition für die Waffe in der Hand (bisheriges Verhalten).
     if (!isGun(weaponId) || !ctx.owned.includes(weaponId)) {
       options.push({
         id: 'ammo',
@@ -210,48 +292,122 @@ export function getShopOptions(shopId: ShopId, ctx: ShopContext): ShopOption[] {
         price: 0,
         enabled: false,
         reason: 'Keine Schusswaffe in der Hand',
+        group: 'Munition',
       });
     } else {
-      const def = WEAPONS[weaponId];
-      const price = AMMO_PRICES[weaponId];
-      const state = ctx.ammo[weaponId];
-      if (state.reserve >= def.maxReserve) {
+      options.push(ammoOptionFor(weaponId, ctx, 'ammo', 'Munition kaufen'));
+    }
+
+    // 2) Munition für weitere besessene Waffen (Schusswaffen + Wurfwaffen).
+    for (const id of Object.keys(WEAPONS) as WeaponId[]) {
+      if (!ctx.owned.includes(id)) continue;
+      if (isGun(id) || isThrowable(id)) {
+        if (id === weaponId && isGun(weaponId)) continue;
+        options.push(ammoOptionFor(id, ctx, `ammo:${id}`, `Munition ${WEAPONS[id].name}`));
+      }
+    }
+
+    // 3) Waffen kaufen (nicht im Besitz).
+    for (const id of Object.keys(WEAPONS) as WeaponId[]) {
+      if (id === 'fists' || ctx.owned.includes(id)) continue;
+      const def = WEAPONS[id];
+      const price = weaponPrice(id);
+      if (id === 'smg') {
         options.push({
-          id: 'ammo',
-          label: 'Munition kaufen',
-          detail: `${def.name}: Munition ist voll`,
+          id: 'buySmg',
+          label: 'Vesper MK-2 kaufen',
+          detail: `SMG inkl. ${def.magazineSize + def.startReserve} Schuss (${price} $)`,
           price,
-          enabled: false,
-          reason: 'Munition ist voll',
+          enabled: true,
+          group: 'Waffen',
+        });
+      } else if (id === 'shotgun') {
+        options.push({
+          id: 'buyShotgun',
+          label: 'Bellwether 12 kaufen',
+          detail: `Schrotflinte inkl. ${def.magazineSize + def.startReserve} Schuss (${price} $)`,
+          price,
+          enabled: true,
+          group: 'Waffen',
+        });
+      } else if (isThrowable(id)) {
+        options.push({
+          id: `buy:${id}`,
+          label: `${def.name} kaufen`,
+          detail: `${def.description} (${price} $)`,
+          price,
+          enabled: true,
+          group: 'Waffen',
         });
       } else {
         options.push({
-          id: 'ammo',
-          label: 'Munition kaufen',
-          detail: `+${def.magazineSize} Schuss ${def.name} (${price} $)`,
+          id: `buy:${id}`,
+          label: `${def.name} kaufen`,
+          detail: `${def.description} (${price} $)`,
           price,
           enabled: true,
+          group: 'Waffen',
         });
       }
     }
-    if (!ctx.owned.includes('smg')) {
-      const price = WEAPON_PRICES.smg ?? 0;
-      options.push({
-        id: 'buySmg',
-        label: 'Vesper MK-2 kaufen',
-        detail: `SMG inkl. ${WEAPONS.smg.magazineSize + WEAPONS.smg.startReserve} Schuss (${price} $)`,
-        price,
-        enabled: true,
-      });
+
+    // 4) Upgrades für besessene Schusswaffen.
+    const upgrades = ctx.upgrades ?? {};
+    for (const id of ctx.owned) {
+      if (!isGun(id)) continue;
+      for (const upgrade of UPGRADE_ORDER) {
+        if (!upgradeAvailable(id, upgrade)) continue;
+        const owned = upgrades[id]?.includes(upgrade) === true;
+        if (owned) continue;
+        const def = WEAPONS[id];
+        const price = upgradePrice(id, upgrade);
+        options.push({
+          id: `upgrade:${id}:${upgrade}`,
+          label: `${WEAPON_UPGRADES[upgrade].name} für ${def.name}`,
+          detail: `${WEAPON_UPGRADES[upgrade].description} (${price} $)`,
+          price,
+          enabled: true,
+          group: 'Upgrades',
+        });
+      }
     }
-    if (!ctx.owned.includes('shotgun')) {
-      const price = WEAPON_PRICES.shotgun ?? 0;
+
+    // 5) Ausrüstung: Schutzweste (Schild), Helm, Munitionsgurt, Taschen, Taschenlampe, Nachtsicht.
+    for (const equipId of EQUIPMENT_ORDER) {
+      const def = EQUIPMENT[equipId];
+      const owned = hasEquipment(loadoutOf(ctx), equipId);
+      if (equipId === 'vest') {
+        const armor = ctx.armor ?? 0;
+        if (armor >= 100) {
+          options.push({
+            id: 'equip:vest',
+            label: `${def.name} kaufen`,
+            detail: 'Schild ist schon voll',
+            price: def.price,
+            enabled: false,
+            reason: 'Schild ist schon voll',
+            group: 'Ausrüstung',
+          });
+        } else {
+          options.push({
+            id: 'equip:vest',
+            label: `${def.name} kaufen`,
+            detail: `${def.description} (${def.price} $)`,
+            price: def.price,
+            enabled: true,
+            group: 'Ausrüstung',
+          });
+        }
+        continue;
+      }
+      if (owned) continue;
       options.push({
-        id: 'buyShotgun',
-        label: 'Bellwether 12 kaufen',
-        detail: `Schrotflinte inkl. ${WEAPONS.shotgun.magazineSize + WEAPONS.shotgun.startReserve} Schuss (${price} $)`,
-        price,
+        id: `equip:${equipId}`,
+        label: `${def.name} kaufen`,
+        detail: `${def.description} (${def.price} $)`,
+        price: def.price,
         enabled: true,
+        group: 'Ausrüstung',
       });
     }
     return options;
@@ -283,12 +439,17 @@ export interface PurchaseEffect {
   /** Negativ = Geld wird abgezogen. */
   cashDelta: number;
   health?: number;
+  armor?: number;
   vehicleHealth?: number;
   vehicleColor?: number;
   wantedHeat?: number;
   owned?: WeaponId[];
   ammo?: { weaponId: WeaponId; magazine: number; reserve: number };
   equip?: WeaponId;
+  /** Neue Ausrüstung (komplette Liste inkl. neuem Teil). */
+  equipment?: EquipmentId[];
+  /** Neues Waffen-Upgrade. */
+  upgrade?: { weaponId: WeaponId; upgrade: WeaponUpgradeId };
   sound: 'repair' | 'spray' | 'buy' | 'eat';
 }
 
@@ -342,7 +503,8 @@ export function evaluatePurchase(
       if (!isGun(weaponId)) return { ok: false, message: 'Keine Schusswaffe in der Hand' };
       const def = WEAPONS[weaponId];
       const state = ctx.ammo[weaponId];
-      const newReserve = Math.min(def.maxReserve, state.reserve + def.magazineSize);
+      const max = effectiveMaxReserve(def, loadoutOf(ctx));
+      const newReserve = Math.min(max, state.reserve + def.magazineSize);
       const added = newReserve - state.reserve;
       if (added <= 0) return { ok: false, message: 'Munition ist voll' };
       return {
@@ -380,5 +542,93 @@ export function evaluatePurchase(
         effect: { cashDelta, health: ctx.maxHealth, sound: 'eat' },
       };
     }
+    default:
+      break;
   }
+
+  // Neue Optionen: buy:<weapon>, ammo:<weapon>, upgrade:<weapon>:<upgrade>, equip:<equip>
+  if (optionId.startsWith('buy:')) {
+    const weaponId = optionId.slice(4) as WeaponId;
+    const def = WEAPONS[weaponId];
+    if (!def || weaponId === 'fists') return { ok: false, message: 'Unbekannte Aktion' };
+    if (ctx.owned.includes(weaponId)) return { ok: false, message: 'Schon im Besitz' };
+    let magazine = def.magazineSize;
+    let reserve = def.startReserve;
+    if (isThrowable(weaponId)) {
+      magazine = 0;
+      reserve = 3;
+    }
+    return {
+      ok: true,
+      message: `${def.name} gekauft (${option.price} $)`,
+      effect: {
+        cashDelta,
+        owned: [...ctx.owned, weaponId],
+        ammo: { weaponId, magazine, reserve },
+        equip: weaponId,
+        sound: 'buy',
+      },
+    };
+  }
+  if (optionId.startsWith('ammo:')) {
+    const weaponId = optionId.slice(5) as WeaponId;
+    const def = WEAPONS[weaponId];
+    if (!def) return { ok: false, message: 'Unbekannte Aktion' };
+    const state = ctx.ammo[weaponId];
+    const max = effectiveMaxReserve(def, loadoutOf(ctx));
+    const amount = weaponAmmoPerPurchase(def);
+    const newReserve = Math.min(max, state.reserve + amount);
+    const added = newReserve - state.reserve;
+    if (added <= 0) return { ok: false, message: 'Munition ist voll' };
+    return {
+      ok: true,
+      message: `Munition gekauft: +${added} (${option.price} $)`,
+      effect: {
+        cashDelta,
+        ammo: { weaponId, magazine: state.magazine, reserve: newReserve },
+        sound: 'buy',
+      },
+    };
+  }
+  if (optionId.startsWith('upgrade:')) {
+    const [, weaponIdRaw, upgradeRaw] = optionId.split(':');
+    const weaponId = weaponIdRaw as WeaponId;
+    const upgrade = upgradeRaw as WeaponUpgradeId;
+    if (!WEAPONS[weaponId] || !WEAPON_UPGRADES[upgrade]) return { ok: false, message: 'Unbekannte Aktion' };
+    if (hasUpgrade(loadoutOf(ctx), weaponId, upgrade)) return { ok: false, message: 'Schon eingebaut' };
+    return {
+      ok: true,
+      message: `${WEAPON_UPGRADES[upgrade].name} für ${WEAPONS[weaponId].name} eingebaut (${option.price} $)`,
+      effect: {
+        cashDelta,
+        upgrade: { weaponId, upgrade },
+        sound: 'buy',
+      },
+    };
+  }
+  if (optionId.startsWith('equip:')) {
+    const equipId = optionId.slice(6) as EquipmentId;
+    const def = EQUIPMENT[equipId];
+    if (!def) return { ok: false, message: 'Unbekannte Aktion' };
+    const current = ctx.equipment ?? [];
+    const next = current.includes(equipId) ? [...current] : [...current, equipId];
+    return {
+      ok: true,
+      message: `${def.name} gekauft (${option.price} $)`,
+      effect: {
+        cashDelta,
+        equipment: next,
+        armor: equipId === 'vest' ? 100 : undefined,
+        sound: 'buy',
+      },
+    };
+  }
+  return { ok: false, message: 'Unbekannte Aktion' };
+}
+
+/** Preis für ein Magazin am Munitionsautomaten. */
+export const AMMO_MACHINE_PRICE = 15;
+
+export function ammoMachinePurchase(weaponId: WeaponId): boolean {
+  return isGun(weaponId);
 }

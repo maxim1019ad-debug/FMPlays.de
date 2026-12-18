@@ -42,6 +42,10 @@ export interface DamageTarget {
   onDamage?: (info: DamageInfo) => void;
   /** false = Treffer nur über Meshes statt Kugel (z. B. großes Fahrzeug). */
   useSphere?: boolean;
+  /** Blickrichtung des Ziels in Radiant (für Stealth-Takedown von hinten). */
+  facingYaw?: number;
+  /** true = Ziel ist alarmiert (Stealth-Takedown dann nicht möglich). */
+  aware?: boolean;
 }
 
 export interface TargetHit {

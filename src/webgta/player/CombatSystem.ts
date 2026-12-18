@@ -6,15 +6,32 @@ import type { VfxSystem } from '../vfx/VfxSystem';
 import { applyAimAssistDirection } from './aimAssist';
 import { rayBoxes, type WorldBox } from './collision';
 import { coverSpreadMultiplier, type CoverFireMode } from './cover';
+import {
+  emptyLoadout,
+  effectiveAimZoom,
+  effectiveMagazineSize,
+  effectiveMaxReserve,
+  effectivePickupAmount,
+  effectiveRecoil,
+  effectiveSpreadMultiplier,
+  hasSilencer,
+  type Loadout,
+} from './equipment';
 import { ProjectilePool, type ProjectileCallbacks } from './ProjectilePool';
 import {
   AMMO_PICKUP_AMOUNTS,
   DEG_TO_RAD,
+  PLAYER_TUNING,
   WEAPONS,
   WEAPON_ORDER,
+  canStealthTakedown,
   computeSpreadAngle,
   createInitialWeaponStates,
   isGun,
+  isThrowable,
+  meleeComboDamage,
+  usesAmmo,
+  type WeaponDefinition,
   type WeaponState,
 } from './playerConfig';
 import type { TargetRegistry } from './targets';
@@ -43,12 +60,18 @@ export interface CombatFrameContext {
   aimAssist?: { point: THREE.Vector3; strength: number } | null;
   /** Deckungsmodus: frei, gezielt ueber die Deckung oder blind (mehr Streuung). */
   coverMode?: CoverFireMode;
+  /** Blickrichtung des Spielers in Radiant (Standard aus forward). */
+  yaw?: number;
 }
 
 export interface CombatCallbacks {
   onRecoil: (pitchRad: number, yawRad: number) => void;
   onWeaponKick: (amount: number) => void;
   onHitMarker: (killed: boolean) => void;
+  /** Wurfwaffe werfen (Richtung normalisiert). true = geworfen. */
+  onThrow?: (weaponId: WeaponId, origin: THREE.Vector3, direction: THREE.Vector3) => boolean;
+  /** Lautloser Stealth-Takedown von hinten gelungen. */
+  onStealthTakedown?: (targetId: string) => void;
 }
 
 export interface CombatHudState {
@@ -61,6 +84,9 @@ export interface CombatHudState {
   reloadProgress: number;
   aiming: boolean;
   spreadBloom: number;
+  /** Munitionstyp (Anzeige, z. B. 9mm, 12g, Wurf). */
+  ammoType: string;
+  kind: WeaponDefinition['kind'];
 }
 
 const SOURCE_ID = 'player';
@@ -68,7 +94,8 @@ const MAX_BLOOM = 4.5;
 
 /**
  * Kampfsystem zu Fuss: Waffenwahl, Munition, Nachladen, Streuung, Rückstoß,
- * Hitscan (Raycast gegen Welt-Boxen + TargetRegistry) und Projektile mit Zwischenstrahl.
+ * Hitscan (Raycast gegen Welt-Boxen + TargetRegistry), Projektile mit Zwischenstrahl,
+ * Wurfwaffen, Nahkampf-Kombos und Stealth-Takedown.
  * Alle Treffer laufen über die gemeinsame TargetRegistry (onDamage-Event).
  */
 export class CombatSystem {
@@ -87,6 +114,7 @@ export class CombatSystem {
   private readonly hitPoint = new THREE.Vector3();
   private readonly endPoint = new THREE.Vector3();
 
+  private loadout: Loadout = emptyLoadout();
   private current: WeaponId = 'pistol';
   /** Freigeschaltete Waffen; null = alle (Standard für Tests/Showcase). */
   private owned: Set<WeaponId> | null = null;
@@ -96,6 +124,9 @@ export class CombatSystem {
   private bloom = 0;
   private aiming = false;
   private moonShotCounter = 0;
+  /** Nahkampf-Kombo: Index des nächsten Schlags (0,1,2) + Restzeit. */
+  private comboIndex = 0;
+  private comboTimer = 0;
   private readonly projectileCallbacks: ProjectileCallbacks = {
     onTargetHit: (_targetId, killed) => {
       this.callbacks.onHitMarker(killed);
@@ -132,19 +163,52 @@ export class CombatSystem {
     return this.reloadTimer > 0;
   }
 
+  get comboCount(): number {
+    return this.comboIndex;
+  }
+
+  /** Setzt Ausrüstung + Waffen-Upgrades (Ladenkauf / Spielstand). */
+  setLoadout(loadout: Loadout): void {
+    this.loadout = {
+      equipment: [...loadout.equipment],
+      upgrades: { ...loadout.upgrades },
+    };
+  }
+
+  getLoadout(): Loadout {
+    return this.loadout;
+  }
+
+  effectiveMagazineSize(weaponId: WeaponId = this.current): number {
+    return effectiveMagazineSize(WEAPONS[weaponId], this.loadout);
+  }
+
+  effectiveMaxReserve(weaponId: WeaponId = this.current): number {
+    return effectiveMaxReserve(WEAPONS[weaponId], this.loadout);
+  }
+
+  /** Aktueller Ziel-Zoom (inkl. Visier-Upgrade). */
+  getAimZoom(weaponId: WeaponId = this.current): number {
+    const def = WEAPONS[weaponId];
+    return isGun(weaponId) ? effectiveAimZoom(def, this.loadout) : 1;
+  }
+
   getHudState(): CombatHudState {
     const def = WEAPONS[this.current];
     const state = this.states[this.current];
+    const magSize = effectiveMagazineSize(def, this.loadout);
     return {
       weaponId: this.current,
       name: def.name,
       magazine: state.magazine,
       reserve: state.reserve,
-      magazineSize: def.magazineSize,
+      magazineSize: magSize,
       reloading: this.reloadTimer > 0,
       reloadProgress: this.reloadTotal > 0 ? 1 - this.reloadTimer / this.reloadTotal : 0,
       aiming: this.aiming,
       spreadBloom: this.bloom,
+      ammoType: def.ammoType,
+      kind: def.kind,
     };
   }
 
@@ -168,6 +232,11 @@ export class CombatSystem {
     return this.owned === null || this.owned.has(weaponId);
   }
 
+  /** Liste der aktuell besessenen Waffen in Menü-Reihenfolge (für das Waffenrad). */
+  ownedWeapons(): WeaponId[] {
+    return WEAPON_ORDER.filter((id) => this.isOwned(id));
+  }
+
   equip(weaponId: WeaponId): void {
     if (weaponId === this.current) return;
     if (!this.isOwned(weaponId)) return;
@@ -176,30 +245,47 @@ export class CombatSystem {
     this.reloadTotal = 0;
     this.cooldown = Math.max(this.cooldown, 0.12);
     this.bloom = 0;
+    this.comboIndex = 0;
+    this.comboTimer = 0;
     this.emitWeaponChange();
   }
 
-  /** Fügt allen Schusswaffen Reserve-Munition hinzu (Pickup). */
+  /** Fügt allen Schusswaffen/Wurfwaffen Reserve-Munition hinzu (Pickup). */
   addAllAmmo(): boolean {
     let added = false;
     for (const id of WEAPON_ORDER) {
-      if (!isGun(id)) continue;
+      if (!usesAmmo(id)) continue;
       const state = this.states[id];
       const def = WEAPONS[id];
+      const max = effectiveMaxReserve(def, this.loadout);
+      const amount = effectivePickupAmount(id, AMMO_PICKUP_AMOUNTS[id], this.loadout);
       const before = state.reserve;
-      state.reserve = Math.min(def.maxReserve, state.reserve + AMMO_PICKUP_AMOUNTS[id]);
+      state.reserve = Math.min(max, state.reserve + amount);
       if (state.reserve > before) added = true;
     }
     if (added) this.emitWeaponChange();
     return added;
   }
 
+  /** Munitionsautomat: füllt ein Magazin der aktuellen Schusswaffe auf. */
+  refillMagazine(): boolean {
+    if (!isGun(this.current)) return false;
+    const def = WEAPONS[this.current];
+    const state = this.states[this.current];
+    const max = effectiveMaxReserve(def, this.loadout);
+    const amount = def.magazineSize;
+    if (state.reserve >= max) return false;
+    state.reserve = Math.min(max, state.reserve + amount);
+    this.emitWeaponChange();
+    return true;
+  }
+
   /** Munitionsstand direkt setzen (für Tests/Save). */
   setAmmo(weaponId: WeaponId, magazine: number, reserve: number): void {
     const def = WEAPONS[weaponId];
     const state = this.states[weaponId];
-    state.magazine = Math.max(0, Math.min(def.magazineSize, magazine));
-    state.reserve = Math.max(0, Math.min(def.maxReserve, reserve));
+    state.magazine = Math.max(0, Math.min(effectiveMagazineSize(def, this.loadout), magazine));
+    state.reserve = Math.max(0, Math.min(effectiveMaxReserve(def, this.loadout), reserve));
     this.emitWeaponChange();
   }
 
@@ -218,7 +304,7 @@ export class CombatSystem {
     if (!isGun(this.current)) return;
     if (this.reloadTimer > 0) return;
     const state = this.states[this.current];
-    if (state.magazine >= def.magazineSize || state.reserve <= 0) return;
+    if (state.magazine >= effectiveMagazineSize(def, this.loadout) || state.reserve <= 0) return;
     this.reloadTotal = def.reloadTime;
     this.reloadTimer = def.reloadTime;
   }
@@ -227,7 +313,7 @@ export class CombatSystem {
     const def = WEAPONS[this.current];
     if (!isGun(this.current)) return;
     const state = this.states[this.current];
-    const need = def.magazineSize - state.magazine;
+    const need = effectiveMagazineSize(def, this.loadout) - state.magazine;
     const take = Math.min(need, state.reserve);
     state.magazine += take;
     state.reserve -= take;
@@ -239,7 +325,7 @@ export class CombatSystem {
   update(dt: number, input: CombatInput, ctx: CombatFrameContext): void {
     const step = Math.min(Math.max(dt, 0), 0.05);
 
-    // Waffenwahl
+    // Waffenwahl: Schnellplätze 1–4, Q/Mausrad (alle Waffen), Waffenrad über equip().
     if (input.weaponSlot >= 1 && input.weaponSlot <= 4) {
       const slotWeapon = WEAPON_ORDER[input.weaponSlot - 1];
       if (slotWeapon && this.isOwned(slotWeapon)) this.equip(slotWeapon);
@@ -247,8 +333,8 @@ export class CombatSystem {
       const index = WEAPON_ORDER.indexOf(this.current);
       const dir = input.wheel !== 0 ? Math.sign(input.wheel) : 1;
       const count = WEAPON_ORDER.length;
-      for (let step = 1; step <= count; step += 1) {
-        const next = WEAPON_ORDER[(((index + dir * step) % count) + count) % count];
+      for (let stepN = 1; stepN <= count; stepN += 1) {
+        const next = WEAPON_ORDER[(((index + dir * stepN) % count) + count) % count];
         if (next && this.isOwned(next)) {
           this.equip(next);
           break;
@@ -258,7 +344,7 @@ export class CombatSystem {
 
     // Definition erst nach dem Waffenwechsel lesen (sonst gilt noch die alte Waffe).
     const def = WEAPONS[this.current];
-    this.aiming = input.aimHeld && isGun(this.current);
+    this.aiming = input.aimHeld && def.kind !== 'melee';
 
     // Nachladen
     if (input.reloadPressed) this.startReload();
@@ -268,9 +354,12 @@ export class CombatSystem {
     }
 
     this.cooldown = Math.max(0, this.cooldown - step);
-    // Streuung (Bloom) läuft wieder ab.
-    const bloomDecay = WEAPONS[this.current].spreadRecoveryPerSec * step;
-    this.bloom = Math.max(0, this.bloom - bloomDecay);
+    // Streuung (Bloom) läuft wieder ab; Nahkampf-Kombo-Fenster ebenso.
+    this.bloom = Math.max(0, this.bloom - def.spreadRecoveryPerSec * step);
+    if (this.comboTimer > 0) {
+      this.comboTimer -= step;
+      if (this.comboTimer <= 0) this.comboIndex = 0;
+    }
 
     // Projektile bewegen und prüfen (auch ohne Schuss in diesem Frame).
     this.projectiles.update(step, this.boxes, this.targets, this.vfx, this.projectileCallbacks);
@@ -289,6 +378,10 @@ export class CombatSystem {
       }
       return;
     }
+    if (isThrowable(this.current) && state.reserve <= 0) {
+      if (input.firePressed) this.audio?.playUiClick(180);
+      return;
+    }
 
     this.fire(ctx);
   }
@@ -300,8 +393,10 @@ export class CombatSystem {
 
     if (isGun(this.current)) {
       state.magazine -= 1;
+    } else if (isThrowable(this.current)) {
+      state.reserve -= 1;
     }
-    this.aiming = this.aiming && isGun(this.current);
+    this.aiming = this.aiming && def.kind !== 'melee';
 
     // Sanfte Zielhilfe zieht die Basisrichtung leicht zum Ziel (vor der Streuung).
     if (ctx.aimAssist && ctx.aimAssist.strength > 0) {
@@ -316,13 +411,42 @@ export class CombatSystem {
       this.aiming,
       this.bloom,
       ctx.moveFactor,
-      coverSpreadMultiplier(ctx.coverMode ?? 'none'),
+      coverSpreadMultiplier(ctx.coverMode ?? 'none') * effectiveSpreadMultiplier(def.id, this.loadout),
     );
     this.bloom = Math.min(MAX_BLOOM, this.bloom + def.spreadBloom);
 
     let anyHit = false;
+    if (def.kind === 'throwable') {
+      this.computeShotDirection(ctx, 0, this.shotDir);
+      const thrown = this.callbacks.onThrow?.(def.id, ctx.eye, this.shotDir) ?? false;
+      if (thrown) {
+        anyHit = true;
+        this.audio?.playUiClick(240);
+        this.bus?.emit('onWeaponFire', {
+          weaponId: def.id,
+          ammoInMagazine: Infinity,
+          origin: { x: ctx.muzzle.x, y: ctx.muzzle.y, z: ctx.muzzle.z },
+          direction: { x: this.shotDir.x, y: this.shotDir.y, z: this.shotDir.z },
+          hit: false,
+        });
+        if (this.current === def.id) this.emitWeaponChange();
+      } else {
+        // Nichts geworfen (Limit): Munition zurückgeben.
+        state.reserve += 1;
+      }
+      return;
+    }
+
+    // Nahkampf-Kombo: dritter Schlag innerhalb des Fensters ist ein Finisher.
+    let isFinisher = false;
     if (def.kind === 'melee') {
-      anyHit = this.fireMelee(def.damage, def.range, ctx);
+      isFinisher = this.comboIndex === 2;
+      this.comboIndex = (this.comboIndex + 1) % 3;
+      this.comboTimer = PLAYER_TUNING.meleeComboWindow;
+    }
+
+    if (def.kind === 'melee') {
+      anyHit = this.fireMelee(def, isFinisher, ctx);
     } else if (def.kind === 'projectile') {
       anyHit = this.fireProjectile(def, spreadRad, def.damage, ctx);
     } else {
@@ -332,26 +456,31 @@ export class CombatSystem {
       }
     }
 
-    // Mündungsfeuer, Rauch, Sound (nur bei Schusswaffen)
+    // Mündungsfeuer, Rauch, Sound (nur bei Schusswaffen; Schalldämpfer unterdrückt den Blitz).
     if (def.kind !== 'melee') {
+      const silenced = hasSilencer(this.loadout, def.id);
       this.computeShotDirection(ctx, spreadRad, this.shotDir);
-      this.vfx.spawnMuzzleFlash(ctx.muzzle, this.shotDir, { size: def.muzzleSize });
-      if (def.id === 'shotgun' || def.id === 'smg') {
+      if (!silenced) this.vfx.spawnMuzzleFlash(ctx.muzzle, this.shotDir, { size: def.muzzleSize });
+      if (def.id === 'shotgun' || def.id === 'smg' || def.id === 'rifle') {
         this.vfx.spawnSmoke(ctx.muzzle, { count: 1, size: 0.35, life: 0.5, rise: 0.5, brightness: 0.35, speed: 0.4 });
       } else {
         this.vfx.spawnSmoke(ctx.muzzle, { count: 1, size: 0.22, life: 0.35, rise: 0.35, brightness: 0.3, speed: 0.3 });
       }
-      if (typeof this.vfx.spawnShell === 'function') {
+      if (!silenced && typeof this.vfx.spawnShell === 'function') {
         this.vfx.spawnShell(ctx.muzzle, this.shotDir, ctx.right);
       }
-      if (def.sound) this.audio?.playGunshot(def.sound);
+      if (def.sound && def.sound !== 'melee' && def.sound !== 'throw') {
+        this.audio?.playGunshot(def.sound);
+      }
     } else {
       this.audio?.playImpact(0.55, false);
+      if (def.sound === 'melee') this.audio?.playUiClick(320);
     }
 
-    // Rückstoß
-    this.callbacks.onRecoil(def.recoilPitch * DEG_TO_RAD, (Math.random() * 2 - 1) * def.recoilYaw * DEG_TO_RAD);
-    this.callbacks.onWeaponKick(def.kind === 'melee' ? 0.4 : def.id === 'shotgun' ? 1.3 : 0.8);
+    // Rückstoß (Griff-Upgrade reduziert ihn).
+    const recoil = effectiveRecoil(def, this.loadout);
+    this.callbacks.onRecoil(recoil.pitch * DEG_TO_RAD, (Math.random() * 2 - 1) * recoil.yaw * DEG_TO_RAD);
+    this.callbacks.onWeaponKick(def.kind === 'melee' ? 0.4 : def.id === 'shotgun' || def.id === 'sniper' ? 1.3 : 0.8);
 
     this.bus?.emit('onWeaponFire', {
       weaponId: def.id,
@@ -381,7 +510,25 @@ export class CombatSystem {
     return out;
   }
 
-  private fireMelee(damage: number, range: number, ctx: CombatFrameContext): boolean {
+  /** Kleine, nicht übertriebene Treffer-Reaktion: Staub/rote Funken am Trefferpunkt. */
+  private spawnHitFeedback(point: THREE.Vector3, dir: THREE.Vector3, targetKind: string, killed: boolean): void {
+    const back = { x: -dir.x, y: -dir.y, z: -dir.z };
+    if (targetKind === 'vehicle' || targetKind === 'prop') {
+      this.vfx.spawnSpark(point, { count: killed ? 10 : 7, speed: 5.5, direction: back, spread: 0.7 });
+      return;
+    }
+    this.vfx.spawnSpark(point, {
+      count: killed ? 7 : 4,
+      speed: 3.2,
+      life: 0.28,
+      color: [1.7, 0.32, 0.24],
+      direction: back,
+      spread: 0.8,
+    });
+    this.vfx.spawnSmoke(point, { count: 1, size: 0.24, life: 0.35, rise: 0.25, brightness: 0.22, speed: 0.25, color: [0.45, 0.16, 0.12] });
+  }
+
+  private fireMelee(def: WeaponDefinition, isFinisher: boolean, ctx: CombatFrameContext): boolean {
     this.computeShotDirection(ctx, 0, this.shotDir);
     const wallT = rayBoxes(
       ctx.eye.x,
@@ -391,9 +538,9 @@ export class CombatSystem {
       this.shotDir.y,
       this.shotDir.z,
       this.boxes,
-      range,
+      def.range,
     );
-    const maxT = Number.isFinite(wallT) ? wallT : range;
+    const maxT = Number.isFinite(wallT) ? wallT : def.range;
     const hit = this.targets.raycast(
       ctx.eye.x,
       ctx.eye.y,
@@ -409,7 +556,21 @@ export class CombatSystem {
       ctx.eye.y + this.shotDir.y * hit.t,
       ctx.eye.z + this.shotDir.z * hit.t,
     );
-    const dmg = damage * (hit.headshot ? 1.8 : 1);
+    const attackerYaw = typeof ctx.yaw === 'number' && Number.isFinite(ctx.yaw)
+      ? ctx.yaw
+      : Math.atan2(this.shotDir.x, this.shotDir.z);
+    const stealth = canStealthTakedown(def.id, attackerYaw, {
+      facingYaw: hit.target.facingYaw,
+      aware: hit.target.aware,
+      alive: hit.target.alive,
+    });
+    let dmg: number;
+    if (stealth) {
+      dmg = hit.target.health;
+      this.callbacks.onStealthTakedown?.(hit.target.id);
+    } else {
+      dmg = meleeComboDamage(def, this.comboIndex, isFinisher) * (hit.headshot ? 1.8 : 1);
+    }
     const info = this.targets.applyDamage(
       hit.target.id,
       dmg,
@@ -418,12 +579,7 @@ export class CombatSystem {
       { x: this.shotDir.x, y: this.shotDir.y, z: this.shotDir.z },
     );
     if (info) {
-      this.vfx.spawnSpark(this.hitPoint, {
-        count: 4,
-        speed: 3.5,
-        direction: { x: -this.shotDir.x, y: -this.shotDir.y, z: -this.shotDir.z },
-        spread: 0.6,
-      });
+      this.spawnHitFeedback(this.hitPoint, this.shotDir, hit.target.kind, info.killed);
       this.callbacks.onHitMarker(info.killed);
       return true;
     }
@@ -461,12 +617,7 @@ export class CombatSystem {
         { x: this.shotDir.x, y: this.shotDir.y, z: this.shotDir.z },
       );
       if (info) {
-        this.vfx.spawnSpark(this.hitPoint, {
-          count: spawnEffects ? 7 : 3,
-          speed: 5.5,
-          direction: { x: -this.shotDir.x, y: -this.shotDir.y, z: -this.shotDir.z },
-          spread: 0.7,
-        });
+        if (spawnEffects) this.spawnHitFeedback(this.hitPoint, this.shotDir, hit.target.kind, info.killed);
         if (spawnEffects) this.callbacks.onHitMarker(info.killed);
       }
     } else if (Number.isFinite(wallT)) {
@@ -502,7 +653,7 @@ export class CombatSystem {
   }
 
   private fireProjectile(
-    def: (typeof WEAPONS)[WeaponId],
+    def: WeaponDefinition,
     spreadRad: number,
     damage: number,
     ctx: CombatFrameContext,
@@ -531,5 +682,7 @@ export class CombatSystem {
     this.reloadTotal = 0;
     this.cooldown = 0;
     this.bloom = 0;
+    this.comboIndex = 0;
+    this.comboTimer = 0;
   }
 }

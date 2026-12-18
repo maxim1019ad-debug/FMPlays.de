@@ -10,7 +10,19 @@ export interface Vec3Like {
 
 export type MissionStatus = 'started' | 'checkpoint' | 'completed' | 'failed' | 'cancelled';
 
-export type WeaponId = 'fists' | 'pistol' | 'smg' | 'shotgun';
+export type WeaponId =
+  | 'fists'
+  | 'pistol'
+  | 'smg'
+  | 'shotgun'
+  | 'knife'
+  | 'bat'
+  | 'revolver'
+  | 'rifle'
+  | 'sniper'
+  | 'molotov'
+  | 'grenade'
+  | 'flashbang';
 
 export type WantedOutcome = 'none' | 'busted' | 'wasted';
 

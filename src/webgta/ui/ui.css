@@ -2787,3 +2787,8 @@
   line-height: 1.1;
   touch-action: manipulation;
 }
+
+/* Waffen & Ausrüstung (v2.8): RAD, AUSW, LICHT in Reihe 5 der Touch-Knöpfe. */
+.wg-ctl-btn--wheel { grid-column: 1; grid-row: 5; border-color: rgba(125, 255, 178, 0.6); }
+.wg-ctl-btn--dodge { grid-column: 2; grid-row: 5; }
+.wg-ctl-btn--light { grid-column: 3; grid-row: 5; }

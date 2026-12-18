@@ -6,7 +6,9 @@ import type { WebGtaEvents } from '../core/events';
 import type { InputManager } from '../core/InputManager';
 import { boxFromCenter, type WorldBox } from '../player/collision';
 import type { PlayerModule } from '../player/PlayerModule';
+import type { DamageTarget } from '../player/targets';
 import type { SaveManager } from '../save/SaveManager';
+import { AMMO_MACHINE_PRICE } from './shopData';
 import {
   chooseDialogueOption,
   currentDialogueGift,
@@ -106,6 +108,10 @@ const PALETTES: Readonly<Record<InteriorTheme, RoomPalette>> = {
   gunshop: {
     floor: 0x2a2c33, wall: 0x3c3f4a, ceiling: 0x22242a, accent: 0xb388ff,
     counter: 0x2b2733, counterTop: 0xb388ff, light: 0xe8ddff, uniform: 0x4a3a6b, skin: 0xd9a982,
+  },
+  ammuNeon: {
+    floor: 0x1c2228, wall: 0x2a3138, ceiling: 0x161b20, accent: 0x7dffb2,
+    counter: 0x1f2624, counterTop: 0x7dffb2, light: 0xe6fff2, uniform: 0x24443a, skin: 0xd8a685,
   },
   imbiss: {
     floor: 0xded6cc, wall: 0xf3e6ea, ceiling: 0xf7f0f2, accent: 0xff6fb5,
@@ -260,6 +266,13 @@ interface BuiltInteriorNpc {
   phase: number;
 }
 
+export interface RangeTargetDef {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+}
+
 interface BuiltInterior {
   scene: THREE.Scene;
   colliders: WorldBox[];
@@ -267,6 +280,10 @@ interface BuiltInterior {
   counterFrontZ: number;
   /** Dialog-NPCs im Raum (unabhängig von der Theke). */
   npcs: BuiltInteriorNpc[];
+  /** Schießstand-Scheiben (Ammu-Neon), inkl. Mesh zum Ein-/Ausblenden. */
+  range?: Array<{ def: RangeTargetDef; mesh: THREE.Mesh }>;
+  /** Munitionsautomat (Ammu-Neon): Position für die Interaktion. */
+  machine?: { x: number; z: number };
 }
 
 function addBox(
@@ -501,6 +518,9 @@ function buildRoom(def: InteriorDef): BuiltInterior {
   nameMesh.position.set(0, h - 1.0, -halfD + 0.12);
   scene.add(nameMesh);
 
+  let range: BuiltInterior['range'];
+  let machine: BuiltInterior['machine'];
+
   // Themen-Möbel
   const addProp = (width: number, height: number, depth: number, x: number, z: number, material: THREE.Material, y = height / 2, collide = true): THREE.Mesh => {
     const mesh = addBox(scene, width, height, depth, x, y, z, material);
@@ -556,6 +576,84 @@ function buildRoom(def: InteriorDef): BuiltInterior {
       addProp(1.1, 0.6, 1.0, -halfW + 1.1, -1.4, crateMat);
       // Vitrine auf der Theke
       addBox(scene, 1.6, 0.5, 0.5, 1.2, 1.36, counterZ, new THREE.MeshStandardMaterial({ color: 0xa78bfa, roughness: 0.15, metalness: 0.2, transparent: true, opacity: 0.45 }));
+      break;
+    }
+    case 'ammuNeon': {
+      // Auslage rechts: Regale mit Waffen und Ausrüstung, Neon-Rahmen.
+      addBox(scene, 0.12, 2.4, 5.2, halfW - 0.16, 1.8, 0.4, standard(0x131a20, 0.7, 0.2));
+      for (let row = 0; row < 4; row += 1) {
+        addProp(0.36, 0.08, 5.0, halfW - 0.38, 0.4, standard(0x1d2a2c, 0.6, 0.2), 1.2 + row * 0.45, false);
+        for (let i = 0; i < 7; i += 1) {
+          const gun = addBox(scene, 0.08, 0.16, 0.42 + (i % 2) * 0.18, halfW - 0.44, 1.32 + row * 0.45, -1.8 + i * 0.7, i % 3 === 0 ? accentMat : darkMat);
+          gun.rotation.x = 0.08;
+        }
+      }
+      solid(colliders, halfW - 0.45, 0.4, 0.7, 5.2, 2.0);
+      // Auslage links: Vitrine mit Schutzwesten und Helmen.
+      addProp(1.8, 0.95, 0.9, -halfW + 1.5, 1.4, standard(0x1a2a26, 0.55, 0.2));
+      addBox(scene, 1.7, 0.06, 0.8, -halfW + 1.5, 1.44, 1.4, new THREE.MeshBasicMaterial({ color: 0x7dffb2, toneMapped: false }));
+      addProp(0.5, 0.55, 0.3, -halfW + 1.2, 1.4, standard(0x24323a, 0.7, 0.1), 1.75, false);
+      addProp(0.42, 0.34, 0.42, -halfW + 1.9, 1.4, standard(0x2f3f38, 0.7, 0.1), 1.64, false);
+      // Schießstand hinten links: 3 Scheiben + Neon-Schild + Trennwand.
+      const boardTexCanvas = document.createElement('canvas');
+      boardTexCanvas.width = 128;
+      boardTexCanvas.height = 160;
+      const bctx = boardTexCanvas.getContext('2d');
+      if (bctx) {
+        bctx.fillStyle = '#f4f6f2';
+        bctx.fillRect(0, 0, 128, 160);
+        for (let r = 3; r >= 0; r -= 1) {
+          bctx.beginPath();
+          bctx.arc(64, 80, 14 + r * 14, 0, Math.PI * 2);
+          bctx.fillStyle = r % 2 === 0 ? '#d7263d' : '#f4f6f2';
+          bctx.fill();
+        }
+      }
+      const boardTex = new THREE.CanvasTexture(boardTexCanvas);
+      boardTex.colorSpace = THREE.SRGBColorSpace;
+      const boardMat = new THREE.MeshStandardMaterial({ map: boardTex, roughness: 0.8 });
+      const targetZ = -halfD + 0.7;
+      range = [];
+      const xs = [-6.6, -5.2, -3.8];
+      for (let i = 0; i < xs.length; i += 1) {
+        const tx = xs[i]!;
+        const board = addBox(scene, 0.78, 1.0, 0.08, tx, 1.5, targetZ, boardMat);
+        board.name = `RangeTarget_${i}`;
+        // Ständer
+        addBox(scene, 0.08, 1.0, 0.08, tx, 0.5, targetZ, metalMat);
+        range.push({ def: { id: `range_${i}`, x: tx, y: 1.5, z: targetZ + 0.06 }, mesh: board });
+      }
+      addBox(scene, 5.6, 2.6, 0.14, -5.2, 1.4, -halfD + 0.22, standard(0x10161a, 0.85, 0.1));
+      const rangeTex = makeTextTexture(
+        [
+          { text: 'SCHIESSSTAND', size: 44, color: '#07140c' },
+          { text: 'Zum Testen – Munition im Laden', size: 24, color: '#0b2314', weight: 700 },
+        ],
+        { width: 560, height: 140, bg: 'rgba(125, 255, 178, 0.96)', border: '#0b3a22' },
+      );
+      const rangeSign = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.8), new THREE.MeshBasicMaterial({ map: rangeTex, toneMapped: false }));
+      rangeSign.position.set(-5.2, h - 0.55, -halfD + 0.16);
+      scene.add(rangeSign);
+      // Munitionsautomat an der rechten Wand vorne.
+      const mX = halfW - 1.0;
+      const mZ = 2.9;
+      addProp(0.95, 1.9, 0.7, mX, mZ, standard(0x16241f, 0.55, 0.35));
+      addBox(scene, 0.6, 0.42, 0.04, mX, 1.48, mZ + 0.37, new THREE.MeshBasicMaterial({ color: 0x7dffb2, toneMapped: false }));
+      addBox(scene, 0.46, 0.16, 0.04, mX, 0.96, mZ + 0.37, new THREE.MeshBasicMaterial({ color: 0xffd23f, toneMapped: false }));
+      machine = { x: mX, z: mZ + 0.5 };
+      // Neon-Schild über der Theke.
+      const neonTex = makeTextTexture(
+        [
+          { text: 'AMMU-NEON', size: 60, color: '#07140c' },
+          { text: 'WAFFEN · MUNITION · SCHUTZ', size: 26, color: '#0b2314', weight: 700 },
+        ],
+        { width: 640, height: 160, bg: 'rgba(125, 255, 178, 0.96)', border: '#0b3a22' },
+      );
+      const neonSign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.0), new THREE.MeshBasicMaterial({ map: neonTex, toneMapped: false }));
+      neonSign.position.set(0, h - 0.55, -halfD + 0.14);
+      scene.add(neonSign);
+      // Vitrine auf der Theke.
+      addBox(scene, 1.6, 0.5, 0.5, 1.2, 1.36, counterZ, new THREE.MeshStandardMaterial({ color: 0x7dffb2, roughness: 0.15, metalness: 0.2, transparent: true, opacity: 0.4 }));
       break;
     }
     case 'imbiss': {
@@ -934,7 +1032,7 @@ function buildRoom(def: InteriorDef): BuiltInterior {
     }
   }
 
-  return { scene, colliders, counterFrontZ: counterZ + 1.05, npcs: roomNpcs };
+  return { scene, colliders, counterFrontZ: counterZ + 1.05, npcs: roomNpcs, range, machine };
 }
 
 /**
@@ -964,6 +1062,9 @@ export class Interiors {
   private nearSafehouseDef: SafehouseDef | null = null;
   private nearExit = false;
   private nearCounter = false;
+  private nearMachine = false;
+  /** Schießstand-Scheiben (nur drinnen in Ammu-Neon registriert). */
+  private rangeTargets: Array<{ target: DamageTarget; mesh: THREE.Mesh; timer: number; unregister: () => void }> = [];
   private nearSafehouseBed = false;
   private nearSafehouseLocker = false;
   private transition: {
@@ -1534,6 +1635,8 @@ export class Interiors {
 
     this.nearExit = Math.hypot(pos.x - spawn.x, pos.z - spawn.z) <= 1.75;
     this.nearCounter = Math.hypot(pos.x, pos.z - built.counterFrontZ) <= 2.5;
+    this.nearMachine = built.machine !== undefined && Math.hypot(pos.x - built.machine.x, pos.z - built.machine.z) <= 1.7;
+    this.updateRangeTargets(step);
 
     const panelOpen = this.isPanelOpenInternal();
     this.exitBtn.classList.toggle('is-touch', touch);
@@ -1543,7 +1646,7 @@ export class Interiors {
     if (!panelOpen) {
       // NPC-Dialog nur, wenn weder Theke noch Ausgang gerade E brauchen.
       const nearNpc =
-        !this.nearCounter && !this.nearExit
+        !this.nearCounter && !this.nearExit && !this.nearMachine
           ? findNearestInteriorNpc(def.id, pos.x, pos.z, INTERIOR_NPC_TALK_RANGE)
           : null;
       this.nearInteriorNpc = nearNpc ? nearNpc.npc : null;
@@ -1555,8 +1658,10 @@ export class Interiors {
             : 'E: Laden öffnen (Autos kaufen/verkaufen)'
           : touch
             ? 'Theke'
-            : 'E: Theke';
+            : 'E: Theke (Waffen, Munition, Upgrades, Ausrüstung)';
         this.showHint(label);
+      } else if (this.nearMachine) {
+        this.showHint(touch ? `Munitionsautomat (${AMMO_MACHINE_PRICE} $)` : `E: Munitionsautomat (+1 Magazin, ${AMMO_MACHINE_PRICE} $)`);
       } else if (this.nearExit) {
         this.showHint(touch ? 'Verlassen' : 'E: Verlassen');
       } else {
@@ -1565,6 +1670,8 @@ export class Interiors {
       if (this.opts.input.wasPressed('interact')) {
         if (this.nearCounter && hasCounter) {
           this.openCounter(def);
+        } else if (this.nearMachine) {
+          this.buyAmmoMachine();
         } else if (this.nearExit) {
           this.leave();
         } else if (this.nearInteriorNpc) {
@@ -1585,10 +1692,83 @@ export class Interiors {
 
   private openCounter(def: InteriorDef): void {
     if (def.shopId) {
-      this.opts.shops.openShop(def.shopId);
+      this.opts.shops.openShop(def.shopId, def.name);
       return;
     }
     if (def.autohaus) this.opts.autohaus.openPanel();
+  }
+
+  /** Munitionsautomat (Ammu-Neon): 1 Magazin für die Waffe in der Hand. */
+  private buyAmmoMachine(): void {
+    const controller = this.opts.player.controller;
+    const combat = this.opts.player.combat;
+    if (controller.cash < AMMO_MACHINE_PRICE) {
+      this.opts.bus.emit('onNotification', { text: 'Zu wenig Geld für den Munitionsautomaten', tone: 'warning', durationMs: 1800 });
+      return;
+    }
+    if (!combat.refillMagazine()) {
+      this.opts.bus.emit('onNotification', { text: 'Munition ist voll oder keine Schusswaffe in der Hand', tone: 'info', durationMs: 1800 });
+      return;
+    }
+    controller.addCash(-AMMO_MACHINE_PRICE);
+    this.opts.save.updatePlayer({ cash: controller.cash });
+    const ws = combat.getAmmo(combat.weaponId);
+    this.opts.save.setWeaponSlot(combat.weaponId, ws.magazine, ws.reserve);
+    this.opts.bus.emit('onCashTransaction', { label: 'Munitionsautomat', amount: -AMMO_MACHINE_PRICE, kind: 'purchase' });
+    this.opts.bus.emit('onNotification', { text: `Munition nachgefüllt (${AMMO_MACHINE_PRICE} $)`, tone: 'success', durationMs: 1800 });
+    this.sfx.playCheckout();
+    this.opts.save.save('manual');
+  }
+
+  /** Schießstand-Scheiben als Ziele registrieren (nur im Raum). */
+  private registerRangeTargets(built: BuiltInterior): void {
+    this.unregisterRangeTargets();
+    if (!built.range) return;
+    for (const entry of built.range) {
+      const target: DamageTarget = {
+        id: `ammu_${entry.def.id}`,
+        kind: 'prop',
+        health: 40,
+        maxHealth: 40,
+        alive: true,
+        center: new THREE.Vector3(entry.def.x, entry.def.y, entry.def.z),
+        radius: 0.52,
+        onDamage: () => {
+          const slot = this.rangeTargets.find((r) => r.target === target);
+          if (!slot) return;
+          slot.timer = 1.6;
+          entry.mesh.scale.set(1.22, 1.22, 1);
+        },
+      };
+      const unregister = this.opts.player.targets.register(target);
+      this.rangeTargets.push({ target, mesh: entry.mesh, timer: 0, unregister });
+    }
+  }
+
+  private unregisterRangeTargets(): void {
+    for (const slot of this.rangeTargets) {
+      slot.unregister();
+      slot.mesh.visible = true;
+      slot.mesh.scale.set(1, 1, 1);
+    }
+    this.rangeTargets.length = 0;
+  }
+
+  private updateRangeTargets(step: number): void {
+    for (const slot of this.rangeTargets) {
+      if (slot.mesh.scale.x > 1.001) {
+        const s = Math.max(1, slot.mesh.scale.x - step * 3);
+        slot.mesh.scale.set(s, s, 1);
+      }
+      if (!slot.target.alive) {
+        slot.timer -= step;
+        if (slot.timer <= 0) {
+          slot.target.alive = true;
+          slot.target.health = slot.target.maxHealth;
+          slot.mesh.visible = true;
+        }
+      }
+    }
   }
 
   // ------------------------------------------------------------ Übergang
@@ -1661,6 +1841,9 @@ export class Interiors {
     this.opts.autohaus.closePanel();
     this.sfx.playBuildingDoor(true);
 
+    // Ammu-Neon: Schießstand-Scheiben als Trefferziele aktivieren.
+    if (def.id === 'ammuNeon') this.registerRangeTargets(built);
+
     this.exitBtn.hidden = false;
     this.bannerTitleEl.textContent = def.name;
     this.bannerSubEl.textContent = `${def.npcName} · ${def.npcRole}`;
@@ -1671,6 +1854,8 @@ export class Interiors {
   }
 
   private performLeave(def: InteriorDef, playSound: boolean): void {
+    this.unregisterRangeTargets();
+    this.nearMachine = false;
     this.closeNpcDialogue(false);
     this.nearInteriorNpc = null;
     this.npcUi.setPrompt(null, this.isTouchUi());

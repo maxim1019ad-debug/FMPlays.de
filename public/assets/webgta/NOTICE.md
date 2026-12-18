@@ -256,6 +256,7 @@ Hinweis: Die vorhandenen Freesound-Dateien `jump.mp3`, `land.mp3`, `door_open.mp
 und die Radio-Sender bleiben unverändert in Gebrauch; die neuen Klänge ergänzen sie additiv.
 
 
+
 ## Luft- und Wasserfahrzeuge (Web GTA, ab v2.8) – Code-Modelle
 
 Die neuen Fahrzeuge **Speedboat, Segelboot, Jetski, Propellerflugzeug, Wasserflugzeug und
@@ -274,3 +275,12 @@ klein und passen stilistisch zu den bestehenden Spielzeugen.
 - `audio/aircraft_plane.mp3` – Propellerflugzeug (Schub über Web Audio moduliert),
 - `audio/engine_car_2.mp3` – Motorboot/Jetski (Web Audio tiefpassgefiltert, Drehzahl folgt dem Gas),
 - `audio/wind.mp3` – Fahrtwind für Fluggeräte und Boote.
+## Waffen-Update v2.8 (Ammu-Neon, neue Waffen)
+
+Für die neuen Waffen (Revolver, Sturmgewehr, Präzisionsgewehr, Messer, Schläger, Molotowcocktail,
+Handgranate, Blendgranate) und die Ausrüstung (Schutzweste, Helm, Munitionsgurte, Taschen,
+Taschenlampe, Nachtsicht) wurden **keine neuen Bild- oder Tondateien** hinzugefügt. Die 3D-Modelle
+sind sauber aus Three.js-Grundkörpern gebaut (`src/webgta/player/PlayerRig.ts`), die Klänge werden
+in der `AudioEngine` synthetisiert, alle Effekte (Mündungsfeuer, Hülsen, Einschusslöcher,
+Trefferfeedback, Bogenanzeige) entstehen im Code. Der Laden Ammu-Neon und der Schießstand sind
+Texturen/Modelle aus dem Spielcode. Alles steht wie der übrige Spielcode unter CC0 1.0.
