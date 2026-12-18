@@ -63,6 +63,7 @@ export class Minimap {
   private wantedPursuit = false;
   private shops: readonly { x: number; z: number; color: string }[] = [];
   private interiors: readonly { x: number; z: number; color: string; label: string }[] = [];
+  private safehouses: readonly { x: number; z: number; color: string; label: string; last: boolean }[] = [];
   private taxiStand: { x: number; z: number; color: string } | null = null;
   private taxiTargetActive = false;
   private taxiTargetX = 0;
@@ -148,6 +149,12 @@ export class Minimap {
   /** Begehbare Gebäude: Schild-Symbole mit Kurzname an der Tür. */
   setInteriors(interiors: readonly { x: number; z: number; color: string; label: string }[]): void {
     this.interiors = interiors;
+    this.dirty = true;
+  }
+
+  /** Eigene Wohnungen (Safehouses): Haus-Icon an der Tür, letzte Wohnung hervorgehoben. */
+  setSafehouses(safehouses: readonly { x: number; z: number; color: string; label: string; last: boolean }[]): void {
+    this.safehouses = safehouses;
     this.dirty = true;
   }
 
@@ -291,6 +298,41 @@ export class Minimap {
       ctx.arc(px, py, 2.2, 0, Math.PI * 2);
       ctx.fillStyle = interior.color;
       ctx.fill();
+    }
+
+    // Eigene Wohnungen: Haus-Icon (Dach + Körper + Tür), letzte Wohnung größer mit hellem Rand.
+    for (const house of this.safehouses) {
+      const px = sx(house.x);
+      const py = sy(house.z);
+      if (px < 12 || py < 14 || px > size - 12 || py > size - 8) continue;
+      const s = house.last ? 1.25 : 1.0;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.scale(s, s);
+      ctx.beginPath();
+      ctx.moveTo(-8, -2);
+      ctx.lineTo(0, -9);
+      ctx.lineTo(8, -2);
+      ctx.closePath();
+      ctx.fillStyle = house.color;
+      ctx.fill();
+      ctx.fillStyle = house.color;
+      ctx.fillRect(-6, -2, 12, 8);
+      ctx.fillStyle = 'rgba(6, 10, 20, 0.95)';
+      ctx.fillRect(-2, 1, 4, 5);
+      ctx.lineWidth = house.last ? 2 : 1.4;
+      ctx.strokeStyle = house.last ? '#ffffff' : 'rgba(4, 8, 16, 0.95)';
+      ctx.beginPath();
+      ctx.moveTo(-8.5, -2);
+      ctx.lineTo(0, -9.5);
+      ctx.lineTo(8.5, -2);
+      ctx.lineTo(6.5, -2);
+      ctx.lineTo(6.5, 6.5);
+      ctx.lineTo(-6.5, 6.5);
+      ctx.lineTo(-6.5, -2);
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
     }
 
     // Taxistand (türkis, Raute)

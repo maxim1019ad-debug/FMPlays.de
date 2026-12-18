@@ -16,6 +16,7 @@ import {
 import { getMinimapData } from './minimapData';
 import { MISSION_DEFS } from '../missions/types';
 import { SHOPS } from '../gameplay/shopData';
+import { SAFEHOUSES, safehouseExitPosition } from '../gameplay/safehouseData';
 import { KIEZPAKETE, TAXI_DESTINATIONS, TAXI_STAND } from '../gameplay/extrasData';
 import { PLAYER_START } from '../player/playerConfig';
 
@@ -42,6 +43,11 @@ function gameplayPoints(): Point[] {
   points.push({ name: 'spawn:world', x: PLAYER_SPAWN.x, z: PLAYER_SPAWN.z });
   points.push({ name: 'spawn:player', x: PLAYER_START.x, z: PLAYER_START.z });
   points.push({ name: 'startcar', x: -24, z: 7.5 });
+  for (const def of SAFEHOUSES) {
+    points.push({ name: `safehouse:${def.id}:door`, x: def.doorX, z: def.doorZ });
+    const exit = safehouseExitPosition(def);
+    points.push({ name: `safehouse:${def.id}:exit`, x: exit.x, z: exit.z });
+  }
   return points;
 }
 

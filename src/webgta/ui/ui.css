@@ -1350,6 +1350,68 @@
   overflow-wrap: anywhere;
 }
 
+/* Pausenmenü: Meine Wohnungen */
+.wg-safehouse-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wg-safehouse-item {
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  background: rgba(15, 23, 42, 0.55);
+  font-size: 11px;
+}
+
+.wg-safehouse-item.is-owned {
+  border-color: rgba(125, 255, 178, 0.45);
+}
+
+.wg-safehouse-item.is-last {
+  border-color: rgba(255, 210, 122, 0.7);
+  background: rgba(255, 210, 122, 0.1);
+}
+
+.wg-safehouse-item__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.wg-safehouse-item__name {
+  font-weight: 800;
+  color: #eaf2ff;
+}
+
+.wg-safehouse-item__state {
+  font-size: 10px;
+  font-weight: 700;
+  color: #ffd27a;
+  white-space: nowrap;
+}
+
+.wg-safehouse-item.is-owned .wg-safehouse-item__state {
+  color: #7dffb2;
+}
+
+.wg-safehouse-item__sub {
+  margin-top: 1px;
+  font-size: 10px;
+  color: #9fb0c8;
+}
+
+.wg-safehouse-item__hint {
+  margin-top: 2px;
+  font-size: 10px;
+  color: #c7d5e6;
+}
+
 .wg-ach-list {
   display: flex;
   flex-direction: column;

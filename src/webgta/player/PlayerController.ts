@@ -61,6 +61,8 @@ export interface RespawnSpot {
   x: number;
   y: number;
   z: number;
+  /** Optionale Blickrichtung (z. B. Wohnungstür). */
+  yaw?: number;
 }
 
 function lerpAngle(current: number, target: number, amount: number): number {
@@ -150,7 +152,7 @@ export class PlayerController {
     isWater?: (x: number, z: number) => boolean;
     /** Optionale zusaetzliche Deckungsflaechen (z. B. Autos), zusaetzlich zu den Kollisionsboxen. */
     coverBoxes?: () => readonly WorldBox[];
-    /** Optionale Respawn-Punkte (z. B. Krankenhaus). */
+    /** Optionale Respawn-Punkte (z. B. Krankenhaus oder letzte gekaufte Wohnung). */
     respawnSpot?: (reason: 'hospital' | 'police' | 'mission') => RespawnSpot | null;
   }) {
     this.bus = options.bus;
@@ -840,6 +842,7 @@ export class PlayerController {
     this.parachuteDeployed = false;
     this.parachuteLanded = false;
     this.timeSinceDamage = 999;
+    // Nach „Wasted“ (hospital): letzte gekaufte Wohnung, sonst Krankenhaus/Standard-Spawn.
     let spot: RespawnSpot | null = null;
     if (this.respawnSpotFn) spot = this.respawnSpotFn(reason);
     if (spot) {
@@ -848,7 +851,7 @@ export class PlayerController {
       this.position.set(this.spawn.x, this.spawn.y, this.spawn.z);
     }
     this.velocity.set(0, 0, 0);
-    this.facingYaw = this.spawn.yaw;
+    this.facingYaw = spot?.yaw ?? this.spawn.yaw;
     this.grounded = true;
     this.airPeakY = this.position.y;
     this.crouching = false;

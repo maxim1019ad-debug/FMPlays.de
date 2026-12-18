@@ -13,6 +13,25 @@ import type { World } from '../world';
 import type { Autohaus } from './Autohaus';
 import type { Shops } from './Shops';
 import {
+  SAFEHOUSE_SLEEP_HOURS,
+  SAFEHOUSES,
+  evaluateSafehouseEnter,
+  evaluateSafehousePurchase,
+  findNearbySafehouse,
+  safehouseExitPosition,
+  safehouseInteriorSpawn,
+  type SafehouseDef,
+  type SafehouseId,
+} from './safehouseData';
+import {
+  applySafehouseDeco,
+  buildSafehouseRoom,
+  currentSafehouseDecoLabel,
+  disposeSafehouseRoom,
+  type BuiltSafehouse,
+} from './safehouseRooms';
+import './safehouses.css';
+import {
   INTERIORS,
   INTERIOR_BY_ID,
   InteriorSession,
@@ -42,6 +61,8 @@ export interface InteriorsOptions {
   autohaus: Autohaus;
   /** true, wenn die Touch-Steuerung sichtbar ist (große Buttons am Handy). */
   isTouchUi?: () => boolean;
+  /** Spult die Uhrzeit vor (Safehouse-Schlaf). `sleepHours` = Anzahl Stunden. */
+  advanceTime?: (sleepHours: number) => void;
 }
 
 interface RoomPalette {
@@ -689,13 +710,46 @@ export class Interiors {
   private readonly activeColliders: WorldBox[] = [];
 
   private currentDef: InteriorDef | null = null;
+  private currentSafehouseDef: SafehouseDef | null = null;
   private nearDoorDef: InteriorDef | null = null;
+  private nearSafehouseDef: SafehouseDef | null = null;
   private nearExit = false;
   private nearCounter = false;
-  private transition: { kind: 'enter' | 'leave'; target: InteriorId; elapsed: number; switched: boolean } | null = null;
+  private nearSafehouseBed = false;
+  private nearSafehouseLocker = false;
+  private transition: {
+    kind: 'enter' | 'leave';
+    targetKind: 'interior' | 'safehouse';
+    target: string;
+    elapsed: number;
+    switched: boolean;
+  } | null = null;
   private elapsed = 0;
   private disposed = false;
   private hintText = '';
+
+  // Safehouses: gekaufte Wohnungen, Innenräume, Kaufpanel und Waffenschrank/Deko.
+  private readonly safehouseBuilt = new Map<SafehouseId, BuiltSafehouse>();
+  private readonly safehouseSigns = new Map<SafehouseId, { ctx: CanvasRenderingContext2D | null; texture: THREE.CanvasTexture }>();
+  private purchaseSafehouseDef: SafehouseDef | null = null;
+  private lockerPanelOpen = false;
+  private unsubscribeSave: (() => void) | null = null;
+
+  private readonly purchaseEl: HTMLDivElement;
+  private readonly purchaseTitleEl: HTMLDivElement;
+  private readonly purchaseSubEl: HTMLDivElement;
+  private readonly purchaseDescEl: HTMLParagraphElement;
+  private readonly purchasePriceEl: HTMLSpanElement;
+  private readonly purchaseCashEl: HTMLSpanElement;
+  private readonly purchaseMsgEl: HTMLParagraphElement;
+  private readonly purchaseBuyBtn: HTMLButtonElement;
+  private readonly purchaseCloseBtn: HTMLButtonElement;
+
+  private readonly lockerEl: HTMLDivElement;
+  private readonly lockerBodyEl: HTMLDivElement;
+  private readonly lockerDecoBtn: HTMLButtonElement;
+  private readonly lockerCloseBtn: HTMLButtonElement;
+  private readonly lockerMsgEl: HTMLParagraphElement;
 
   private readonly fadeEl: HTMLDivElement;
   private readonly hintEl: HTMLButtonElement;
@@ -758,18 +812,113 @@ export class Interiors {
     this.bannerSubEl.className = 'wg-interior-banner__sub';
     this.bannerEl.append(this.bannerTitleEl, this.bannerSubEl);
     options.root.appendChild(this.bannerEl);
+
+    // Safehouse-Türen in der Stadt + Schilder.
+    for (const def of SAFEHOUSES) this.buildSafehouseDoor(def);
+
+    // Kaufpanel an der Wohnungstür (PC: E, Handy: großer Button).
+    this.purchaseEl = document.createElement('div');
+    this.purchaseEl.className = 'wg-safehouse-panel';
+    this.purchaseEl.hidden = true;
+    this.purchaseEl.innerHTML = `
+      <div class="wg-safehouse-panel__head">
+        <div class="wg-safehouse-panel__title"></div>
+        <button type="button" class="wg-safehouse-close" aria-label="Schließen">×</button>
+      </div>
+      <div class="wg-safehouse-panel__sub"></div>
+      <p class="wg-safehouse-panel__desc"></p>
+      <div class="wg-safehouse-panel__row">
+        <span class="wg-safehouse-panel__price"></span>
+        <span class="wg-safehouse-panel__cash"></span>
+      </div>
+      <p class="wg-safehouse-panel__msg"></p>
+      <button type="button" class="wg-safehouse-buy">Kaufen</button>`;
+    options.root.appendChild(this.purchaseEl);
+    this.purchaseTitleEl = this.purchaseEl.querySelector<HTMLDivElement>('.wg-safehouse-panel__title')!;
+    this.purchaseSubEl = this.purchaseEl.querySelector<HTMLDivElement>('.wg-safehouse-panel__sub')!;
+    this.purchaseDescEl = this.purchaseEl.querySelector<HTMLParagraphElement>('.wg-safehouse-panel__desc')!;
+    this.purchasePriceEl = this.purchaseEl.querySelector<HTMLSpanElement>('.wg-safehouse-panel__price')!;
+    this.purchaseCashEl = this.purchaseEl.querySelector<HTMLSpanElement>('.wg-safehouse-panel__cash')!;
+    this.purchaseMsgEl = this.purchaseEl.querySelector<HTMLParagraphElement>('.wg-safehouse-panel__msg')!;
+    this.purchaseBuyBtn = this.purchaseEl.querySelector<HTMLButtonElement>('.wg-safehouse-buy')!;
+    this.purchaseCloseBtn = this.purchaseEl.querySelector<HTMLButtonElement>('.wg-safehouse-close')!;
+    this.purchaseCloseBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.closePurchasePanel();
+    });
+    this.purchaseBuyBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.buyPurchaseSafehouse();
+    });
+
+    // Waffenschrank / Deko im Safehouse.
+    this.lockerEl = document.createElement('div');
+    this.lockerEl.className = 'wg-safehouse-panel wg-safehouse-locker';
+    this.lockerEl.hidden = true;
+    this.lockerEl.innerHTML = `
+      <div class="wg-safehouse-panel__head">
+        <div class="wg-safehouse-panel__title">Waffenschrank</div>
+        <button type="button" class="wg-safehouse-close" aria-label="Schließen">×</button>
+      </div>
+      <div class="wg-safehouse-panel__sub">Waffe wählen oder Deko wechseln</div>
+      <div class="wg-safehouse-weapons"></div>
+      <button type="button" class="wg-safehouse-deco">Deko wechseln</button>
+      <p class="wg-safehouse-panel__msg"></p>`;
+    options.root.appendChild(this.lockerEl);
+    this.lockerBodyEl = this.lockerEl.querySelector<HTMLDivElement>('.wg-safehouse-weapons')!;
+    this.lockerDecoBtn = this.lockerEl.querySelector<HTMLButtonElement>('.wg-safehouse-deco')!;
+    this.lockerCloseBtn = this.lockerEl.querySelector<HTMLButtonElement>('.wg-safehouse-close')!;
+    this.lockerMsgEl = this.lockerEl.querySelector<HTMLParagraphElement>('.wg-safehouse-panel__msg')!;
+    this.lockerCloseBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.closeLockerPanel();
+    });
+    this.lockerDecoBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.cycleSafehouseDeco();
+    });
+
+    window.addEventListener('keydown', this.handleSafehouseKeyDown);
+    this.unsubscribeSave = options.save.subscribe(() => this.refreshSafehouseUi());
+    this.refreshSafehouseUi();
   }
 
   get isInside(): boolean {
-    return this.session.isInside;
+    return this.session.isInside || this.currentSafehouseDef !== null;
+  }
+
+  /** Panel (Kauf, Waffenschrank, Laden, Autohaus) ist offen. */
+  get isPanelOpen(): boolean {
+    return this.purchaseSafehouseDef !== null || this.lockerPanelOpen || this.isPanelOpenInternal();
+  }
+
+  /** Gerade mit einer Tür, Wohnung, einem Innenraum oder Panel beschäftigt (blockt E-Aktionen wie Missionen). */
+  get isBusy(): boolean {
+    return (
+      this.nearDoorDef !== null ||
+      this.nearSafehouseDef !== null ||
+      this.isInside ||
+      this.isPanelOpen
+    );
+  }
+
+  get nearSafehouse(): SafehouseDef | null {
+    return this.nearSafehouseDef;
   }
 
   get insideId(): InteriorId | null {
     return this.session.insideId;
   }
 
-  /** Aktive Innenraum-Szene (null, solange der Spieler draußen ist). */
+  /** Aktive Innenraum-Szene (Gebäude oder Wohnung; null, solange der Spieler draußen ist). */
   get activeScene(): THREE.Scene | null {
+    if (this.currentSafehouseDef) {
+      return this.safehouseBuilt.get(this.currentSafehouseDef.id)?.scene ?? null;
+    }
     if (!this.currentDef) return null;
     return this.built.get(this.currentDef.id)?.scene ?? null;
   }
@@ -790,7 +939,11 @@ export class Interiors {
 
   /** Minimap-/HUD-Pose: drinnen bleibt der Spieler auf der Minimap an der Tür stehen. */
   getDisplayPose(x: number, z: number, heading: number, out: { x: number; z: number; heading: number }): void {
-    if (this.currentDef) {
+    if (this.currentSafehouseDef) {
+      out.x = this.currentSafehouseDef.doorX;
+      out.z = this.currentSafehouseDef.doorZ;
+      out.heading = heading;
+    } else if (this.currentDef) {
       out.x = this.currentDef.doorX;
       out.z = this.currentDef.doorZ;
       out.heading = heading;
@@ -803,26 +956,67 @@ export class Interiors {
 
   /** Betreten (nur zu Fuß, nicht im Fahrzeug). */
   enter(id: InteriorId): boolean {
-    if (this.disposed || this.transition || this.session.isInside) return false;
+    if (this.disposed || this.transition || this.isInside) return false;
     if (this.opts.vehicles.active) return false;
     const def = INTERIOR_BY_ID[id];
     if (!def) return false;
-    this.transition = { kind: 'enter', target: id, elapsed: 0, switched: false };
+    this.transition = { kind: 'enter', targetKind: 'interior', target: id, elapsed: 0, switched: false };
     this.nearDoorDef = null;
+    this.nearSafehouseDef = null;
+    this.closePurchasePanel();
     this.hideHint();
     return true;
   }
 
-  /** Verlassen (drinnen). */
+  /** Wohnung betreten (nur wenn gekauft, zu Fuß). */
+  enterSafehouse(id: SafehouseId): boolean {
+    if (this.disposed || this.transition) return false;
+    if (this.opts.vehicles.active) return false;
+    const def = SAFEHOUSES.find((entry) => entry.id === id);
+    if (!def) return false;
+    const check = evaluateSafehouseEnter(id, {
+      owned: this.opts.save.state.safehouses.owned,
+      inside: this.isInside,
+    });
+    if (!check.ok) return false;
+    this.transition = { kind: 'enter', targetKind: 'safehouse', target: id, elapsed: 0, switched: false };
+    this.nearDoorDef = null;
+    this.nearSafehouseDef = null;
+    this.closePurchasePanel();
+    this.hideHint();
+    return true;
+  }
+
+  /** Verlassen (Gebäude oder Wohnung). */
   leave(): boolean {
-    if (this.disposed || this.transition || !this.session.isInside || !this.currentDef) return false;
-    this.transition = { kind: 'leave', target: this.currentDef.id, elapsed: 0, switched: false };
+    if (this.disposed || this.transition || !this.isInside) return false;
+    if (this.currentSafehouseDef) {
+      this.transition = {
+        kind: 'leave',
+        targetKind: 'safehouse',
+        target: this.currentSafehouseDef.id,
+        elapsed: 0,
+        switched: false,
+      };
+      this.hideHint();
+      return true;
+    }
+    if (!this.currentDef) return false;
+    this.transition = { kind: 'leave', targetKind: 'interior', target: this.currentDef.id, elapsed: 0, switched: false };
     this.hideHint();
     return true;
   }
 
   /** Sofort verlassen ohne Überblendung (Neustart / Spielstand laden). */
   forceLeave(): void {
+    this.closePurchasePanel();
+    this.closeLockerPanel();
+    if (this.currentSafehouseDef) {
+      this.performLeaveSafehouse(this.currentSafehouseDef, false);
+      this.transition = null;
+      this.fadeEl.hidden = true;
+      return;
+    }
     if (!this.session.isInside) {
       this.transition = null;
       this.fadeEl.hidden = true;
@@ -851,7 +1045,9 @@ export class Interiors {
       return;
     }
 
-    if (this.session.isInside) {
+    if (this.currentSafehouseDef) {
+      this.updateInsideSafehouse(step);
+    } else if (this.session.isInside) {
       this.updateInside(step);
     } else {
       this.updateOutside(step);
@@ -865,25 +1061,80 @@ export class Interiors {
     if (this.currentDef && !this.session.isInside) this.restoreWorldRig();
 
     let near: InteriorDef | null = null;
+    let nearSafehouse: SafehouseDef | null = null;
     if (!this.opts.vehicles.active && !this.opts.player.controller.dead) {
       const pos = this.opts.player.controller.position;
       near = findNearbyDoor(pos.x, pos.z);
+      nearSafehouse = findNearbySafehouse(pos.x, pos.z);
     }
-    this.nearDoorDef = near;
     this.nearExit = false;
     this.nearCounter = false;
 
-    if (!near) {
-      this.hideHint();
-      return;
+    // Kaufpanel schließen, wenn der Spieler weggeht.
+    if (this.purchaseSafehouseDef) {
+      const active = this.purchaseSafehouseDef;
+      const pos = this.opts.player.controller.position;
+      const stillNear =
+        nearSafehouse?.id === active.id &&
+        Math.hypot(pos.x - active.doorX, pos.z - active.doorZ) <= active.radius + 1.5;
+      if (!stillNear) this.closePurchasePanel();
     }
+
     const touch = this.isTouchUi();
     this.hintEl.classList.toggle('is-touch', touch);
     this.exitBtn.classList.toggle('is-touch', touch);
-    const text = touch ? `${near.name} betreten` : `E: ${near.name} betreten`;
-    this.showHint(text);
-    if (this.opts.input.wasPressed('interact') && !this.isPanelOpen()) {
-      this.enter(near.id);
+
+    // Nächste Tür gewinnt (Gebäude oder Wohnung).
+    const doorDist = near
+      ? Math.hypot(near.doorX - this.opts.player.controller.position.x, near.doorZ - this.opts.player.controller.position.z)
+      : Infinity;
+    const safeDist = nearSafehouse
+      ? Math.hypot(
+          nearSafehouse.doorX - this.opts.player.controller.position.x,
+          nearSafehouse.doorZ - this.opts.player.controller.position.z,
+        )
+      : Infinity;
+    if (nearSafehouse && safeDist < doorDist) {
+      near = null;
+    } else {
+      nearSafehouse = null;
+    }
+    this.nearDoorDef = near;
+    this.nearSafehouseDef = nearSafehouse;
+
+    if (near) {
+      this.showHint(touch ? `${near.name} betreten` : `E: ${near.name} betreten`);
+      if (this.opts.input.wasPressed('interact') && !this.isPanelOpenInternal()) {
+        this.enter(near.id);
+      }
+      return;
+    }
+
+    if (!nearSafehouse) {
+      this.hideHint();
+      return;
+    }
+
+    const owned = this.opts.save.ownsSafehouse(nearSafehouse.id);
+    if (this.purchaseSafehouseDef) {
+      this.hideHint();
+      if (this.opts.input.wasPressed('interact')) this.buyPurchaseSafehouse();
+      return;
+    }
+    if (owned) {
+      this.showHint(touch ? `${nearSafehouse.name} betreten` : `E: ${nearSafehouse.name} betreten`);
+      if (this.opts.input.wasPressed('interact') && !this.isPanelOpenInternal()) {
+        this.enterSafehouse(nearSafehouse.id);
+      }
+    } else {
+      this.showHint(
+        touch
+          ? `${nearSafehouse.name} · ${nearSafehouse.price} $`
+          : `E: ${nearSafehouse.name} · ${nearSafehouse.price} $ kaufen`,
+      );
+      if (this.opts.input.wasPressed('interact') && !this.isPanelOpenInternal()) {
+        this.openPurchasePanel(nearSafehouse);
+      }
     }
   }
 
@@ -900,7 +1151,7 @@ export class Interiors {
     this.nearExit = Math.hypot(pos.x - spawn.x, pos.z - spawn.z) <= 1.75;
     this.nearCounter = Math.hypot(pos.x, pos.z - built.counterFrontZ) <= 2.5;
 
-    const panelOpen = this.isPanelOpen();
+    const panelOpen = this.isPanelOpenInternal();
     this.exitBtn.classList.toggle('is-touch', this.isTouchUi());
     if (this.exitBtn.hidden !== panelOpen) this.exitBtn.hidden = panelOpen;
     const hasCounter = def.shopId !== undefined || def.autohaus === true;
@@ -949,12 +1200,18 @@ export class Interiors {
     transition.elapsed += step;
     if (!transition.switched && transition.elapsed >= HALF) {
       transition.switched = true;
-      if (transition.kind === 'enter') {
-        const def = INTERIOR_BY_ID[transition.target];
+      if (transition.targetKind === 'safehouse') {
+        if (transition.kind === 'enter') {
+          const def = SAFEHOUSES.find((entry) => entry.id === transition.target);
+          if (def) this.performEnterSafehouse(def);
+        } else if (this.currentSafehouseDef) {
+          this.performLeaveSafehouse(this.currentSafehouseDef, true);
+        }
+      } else if (transition.kind === 'enter') {
+        const def = INTERIOR_BY_ID[transition.target as InteriorId];
         if (def) this.performEnter(def);
-      } else {
-        const def = this.currentDef;
-        if (def) this.performLeave(def, true);
+      } else if (this.currentDef) {
+        this.performLeave(this.currentDef, true);
       }
     }
     const total = HALF * 2;
@@ -980,6 +1237,7 @@ export class Interiors {
     }
     this.session.enter(def.id);
     this.currentDef = def;
+    this.currentSafehouseDef = null;
     this.activeColliders.length = 0;
     for (const box of built.colliders) this.activeColliders.push(box);
 
@@ -1039,18 +1297,36 @@ export class Interiors {
 
   private triggerHintAction(): void {
     if (this.transition) return;
+    if (this.currentSafehouseDef) {
+      if (this.lockerPanelOpen) return;
+      if (this.nearSafehouseLocker) this.openLockerPanel();
+      else if (this.nearSafehouseBed) this.sleepInSafehouse();
+      else if (this.nearExit) this.leave();
+      return;
+    }
     if (this.session.isInside) {
-      if (this.isPanelOpen()) return;
+      if (this.isPanelOpenInternal()) return;
       const def = this.currentDef;
       if (!def) return;
       if (this.nearCounter && (def.shopId || def.autohaus)) this.openCounter(def);
       else if (this.nearExit) this.leave();
       return;
     }
-    if (this.nearDoorDef) this.enter(this.nearDoorDef.id);
+    if (this.purchaseSafehouseDef) {
+      this.buyPurchaseSafehouse();
+      return;
+    }
+    if (this.nearDoorDef) {
+      this.enter(this.nearDoorDef.id);
+      return;
+    }
+    if (this.nearSafehouseDef) {
+      if (this.opts.save.ownsSafehouse(this.nearSafehouseDef.id)) this.enterSafehouse(this.nearSafehouseDef.id);
+      else this.openPurchasePanel(this.nearSafehouseDef);
+    }
   }
 
-  private isPanelOpen(): boolean {
+  private isPanelOpenInternal(): boolean {
     return this.opts.shops.isPanelOpen || this.opts.autohaus.isPanelOpen;
   }
 
@@ -1068,6 +1344,417 @@ export class Interiors {
 
   private hideHint(): void {
     if (!this.hintEl.hidden) this.hintEl.hidden = true;
+  }
+
+  // ------------------------------------------------------------ Safehouses
+
+  private readonly handleSafehouseKeyDown = (event: KeyboardEvent): void => {
+    if (event.code !== 'Escape') return;
+    if (this.lockerPanelOpen) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.closeLockerPanel();
+    } else if (this.purchaseSafehouseDef) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.closePurchasePanel();
+    }
+  };
+
+  private updateInsideSafehouse(_step: number): void {
+    const def = this.currentSafehouseDef;
+    if (!def) return;
+    const built = this.safehouseBuilt.get(def.id);
+    if (!built) return;
+    const pos = this.opts.player.controller.position;
+
+    this.nearExit = Math.hypot(pos.x - 0, pos.z - (def.depth / 2 - 0.35)) <= 1.6;
+    this.nearSafehouseBed = !this.lockerPanelOpen && Math.hypot(pos.x - built.bed.x, pos.z - built.bed.z) <= 2.1;
+    this.nearSafehouseLocker =
+      !this.lockerPanelOpen && Math.hypot(pos.x - built.locker.x, pos.z - built.locker.z) <= 1.55;
+
+    const touch = this.isTouchUi();
+    this.exitBtn.classList.toggle('is-touch', touch);
+    if (this.exitBtn.hidden !== this.lockerPanelOpen) this.exitBtn.hidden = this.lockerPanelOpen;
+
+    if (this.lockerPanelOpen) {
+      this.hideHint();
+      return;
+    }
+
+    if (this.nearSafehouseLocker) {
+      this.showHint(touch ? 'Waffenschrank' : 'E: Waffenschrank (Waffe/Deko)');
+    } else if (this.nearSafehouseBed) {
+      this.showHint(touch ? `Schlafen (+${SAFEHOUSE_SLEEP_HOURS} h)` : `E: Schlafen (+${SAFEHOUSE_SLEEP_HOURS} h, heilt)`);
+    } else if (this.nearExit) {
+      this.showHint(touch ? 'Verlassen' : 'E: Verlassen');
+    } else {
+      this.hideHint();
+    }
+
+    if (this.opts.input.wasPressed('interact')) {
+      if (this.nearSafehouseLocker) this.openLockerPanel();
+      else if (this.nearSafehouseBed) this.sleepInSafehouse();
+      else if (this.nearExit) this.leave();
+    }
+  }
+
+  private performEnterSafehouse(def: SafehouseDef): void {
+    let built = this.safehouseBuilt.get(def.id);
+    if (!built) {
+      built = buildSafehouseRoom(def);
+      this.safehouseBuilt.set(def.id, built);
+    }
+    this.currentDef = null;
+    this.currentSafehouseDef = def;
+    this.activeColliders.length = 0;
+    for (const box of built.colliders) this.activeColliders.push(box);
+
+    // Spielerfigur in die Wohnung holen, Stadt bleibt versteckt.
+    built.scene.add(this.opts.player.rig.root);
+    const spawn = safehouseInteriorSpawn(def);
+    this.opts.player.controller.teleport(spawn.x, spawn.y, spawn.z, spawn.yaw);
+    this.opts.player.camera.setYaw(spawn.yaw);
+    // Im Spielstand steht der Spieler vor der Tür (nicht an den Wohnungs-Koordinaten).
+    const exit = safehouseExitPosition(def);
+    this.opts.save.updatePlayer({
+      x: exit.x,
+      y: this.opts.world.getGroundHeight(exit.x, exit.z),
+      z: exit.z,
+      heading: exit.yaw,
+    });
+    // Safehouse speichert automatisch.
+    this.opts.save.save('safehouse');
+
+    this.opts.shops.setInteriorMode(true);
+    this.opts.shops.closePanel();
+    this.opts.autohaus.closePanel();
+    this.sfx.playDoor(true);
+
+    this.exitBtn.hidden = false;
+    this.bannerTitleEl.textContent = def.name;
+    this.bannerSubEl.textContent = `${def.district} · Deine Wohnung · Auto-Speicher`;
+    this.bannerEl.hidden = false;
+    this.hideHint();
+  }
+
+  private performLeaveSafehouse(def: SafehouseDef, playSound: boolean): void {
+    const exit = safehouseExitPosition(def);
+    this.restoreWorldRig();
+    this.opts.shops.setInteriorMode(false);
+    this.opts.shops.closePanel();
+    this.opts.autohaus.closePanel();
+    this.closeLockerPanel();
+    const groundY = this.opts.world.getGroundHeight(exit.x, exit.z);
+    this.opts.save.updatePlayer({ x: exit.x, y: groundY, z: exit.z, heading: exit.yaw });
+    this.opts.player.controller.teleport(exit.x, groundY, exit.z, exit.yaw);
+    this.opts.player.camera.setYaw(exit.yaw);
+    this.currentSafehouseDef = null;
+    this.activeColliders.length = 0;
+    this.nearExit = false;
+    this.nearSafehouseBed = false;
+    this.nearSafehouseLocker = false;
+    this.exitBtn.hidden = true;
+    this.bannerEl.hidden = true;
+    this.hideHint();
+    if (playSound) this.sfx.playDoor(false);
+  }
+
+  private sleepInSafehouse(): void {
+    if (!this.currentSafehouseDef || this.transition) return;
+    // Zeit vorspulen (main) + heilen + automatisch speichern.
+    this.opts.advanceTime?.(SAFEHOUSE_SLEEP_HOURS);
+    const controller = this.opts.player.controller;
+    controller.heal(100);
+    this.opts.save.updatePlayer({ health: controller.health, cash: controller.cash });
+    this.opts.save.save('safehouse');
+    this.closeLockerPanel();
+    this.opts.bus.emit('onNotification', {
+      text: `Ausgeschlafen (+${SAFEHOUSE_SLEEP_HOURS} h) – Leben voll, Spielstand gespeichert.`,
+      tone: 'success',
+      durationMs: 2800,
+    });
+  }
+
+  private refreshSafehouseUi(): void {
+    const owned = this.opts.save.state.safehouses.owned;
+    const last = this.opts.save.state.safehouses.last;
+    for (const def of SAFEHOUSES) {
+      this.drawSafehouseSign(def, owned.includes(def.id), last === def.id);
+      const ring = this.doorGroup.getObjectByName(`SafehouseDoor_${def.id}`)?.getObjectByName('DoorRing');
+      if (ring instanceof THREE.Mesh) {
+        const mat = ring.material;
+        if (mat instanceof THREE.MeshBasicMaterial) mat.opacity = owned.includes(def.id) ? 0.95 : 0.5;
+      }
+    }
+    this.opts.minimap.setSafehouses(
+      SAFEHOUSES.filter((def) => owned.includes(def.id)).map((def) => ({
+        x: def.doorX,
+        z: def.doorZ,
+        color: def.accent,
+        label: def.shortName,
+        last: def.id === last,
+      })),
+    );
+    if (this.purchaseSafehouseDef) this.renderPurchasePanel();
+  }
+
+  private openPurchasePanel(def: SafehouseDef): void {
+    if (this.opts.save.ownsSafehouse(def.id)) {
+      this.enterSafehouse(def.id);
+      return;
+    }
+    this.purchaseSafehouseDef = def;
+    this.purchaseEl.hidden = false;
+    this.purchaseMsgEl.textContent = '';
+    this.purchaseMsgEl.className = 'wg-safehouse-panel__msg';
+    this.renderPurchasePanel();
+    this.hideHint();
+  }
+
+  private renderPurchasePanel(): void {
+    const def = this.purchaseSafehouseDef;
+    if (!def) return;
+    const cash = this.opts.player.controller.cash;
+    const owned = this.opts.save.ownsSafehouse(def.id);
+    const affordable = cash >= def.price;
+    this.purchaseTitleEl.textContent = def.name;
+    this.purchaseSubEl.textContent = `${def.district} · ${def.priceLabel}`;
+    this.purchaseDescEl.textContent = def.description;
+    this.purchasePriceEl.textContent = `Preis: ${def.price} $`;
+    this.purchaseCashEl.textContent = `Konto: ${Math.round(cash)} $`;
+    this.purchaseBuyBtn.disabled = owned || !affordable;
+    this.purchaseBuyBtn.textContent = owned
+      ? 'Schon dein'
+      : affordable
+        ? `Kaufen (${def.price} $)`
+        : `Zu wenig Geld (${def.price} $)`;
+    if (!owned && !affordable && !this.purchaseMsgEl.textContent) {
+      this.purchaseMsgEl.textContent = `${def.price - Math.round(cash)} $ fehlen noch.`;
+      this.purchaseMsgEl.className = 'wg-safehouse-panel__msg is-warn';
+    }
+  }
+
+  private buyPurchaseSafehouse(): void {
+    const def = this.purchaseSafehouseDef;
+    if (!def) return;
+    const controller = this.opts.player.controller;
+    const result = evaluateSafehousePurchase(def.id, {
+      cash: controller.cash,
+      owned: this.opts.save.state.safehouses.owned,
+    });
+    if (!result.ok) {
+      this.purchaseMsgEl.textContent = result.message;
+      this.purchaseMsgEl.className = 'wg-safehouse-panel__msg is-warn';
+      return;
+    }
+    controller.addCash(result.cashDelta);
+    this.opts.save.updatePlayer({ cash: controller.cash });
+    this.opts.save.addOwnedSafehouse(result.id);
+    this.opts.save.save('safehouse');
+    this.refreshSafehouseUi();
+    this.closePurchasePanel();
+    this.opts.bus.emit('onNotification', {
+      text: `${result.message} · jetzt betreten`,
+      tone: 'success',
+      durationMs: 3000,
+    });
+    this.enterSafehouse(result.id);
+  }
+
+  private closePurchasePanel(): void {
+    if (!this.purchaseSafehouseDef && this.purchaseEl.hidden) return;
+    this.purchaseSafehouseDef = null;
+    this.purchaseEl.hidden = true;
+  }
+
+  private openLockerPanel(): void {
+    if (!this.currentSafehouseDef) return;
+    const built = this.safehouseBuilt.get(this.currentSafehouseDef.id);
+    if (!built) return;
+    this.lockerPanelOpen = true;
+    this.lockerEl.hidden = false;
+    this.lockerMsgEl.textContent = '';
+    this.lockerMsgEl.className = 'wg-safehouse-panel__msg';
+    this.renderLockerPanel(built);
+    this.hideHint();
+  }
+
+  private renderLockerPanel(built: BuiltSafehouse): void {
+    const weapons = this.opts.save.state.weapons.owned;
+    const active = this.opts.player.combat.weaponId;
+    const names: Record<string, string> = {
+      fists: 'Fäuste',
+      pistol: 'Pistole',
+      smg: 'SMG',
+      shotgun: 'Schrotflinte',
+    };
+    const fragment = document.createDocumentFragment();
+    for (const id of weapons) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `wg-safehouse-weapon${id === active ? ' is-active' : ''}`;
+      btn.textContent = names[id] ?? id;
+      btn.dataset.weapon = id;
+      btn.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        this.equipFromLocker(id);
+      });
+      fragment.appendChild(btn);
+    }
+    this.lockerBodyEl.replaceChildren(fragment);
+    this.lockerDecoBtn.textContent = `Deko: ${currentSafehouseDecoLabel(built)} (wechseln)`;
+  }
+
+  private equipFromLocker(weaponId: string): void {
+    if (!this.currentSafehouseDef) return;
+    const built = this.safehouseBuilt.get(this.currentSafehouseDef.id);
+    if (!built) return;
+    const owned = this.opts.save.state.weapons.owned;
+    if (!(owned as readonly string[]).includes(weaponId)) return;
+    this.opts.player.combat.equip(weaponId as (typeof owned)[number]);
+    this.renderLockerPanel(built);
+    this.lockerMsgEl.textContent = 'Waffe gewechselt.';
+    this.lockerMsgEl.className = 'wg-safehouse-panel__msg is-ok';
+  }
+
+  private cycleSafehouseDeco(): void {
+    if (!this.currentSafehouseDef) return;
+    const built = this.safehouseBuilt.get(this.currentSafehouseDef.id);
+    if (!built) return;
+    applySafehouseDeco(built, built.deco.variant + 1);
+    this.renderLockerPanel(built);
+    this.lockerMsgEl.textContent = `Deko: ${currentSafehouseDecoLabel(built)}`;
+    this.lockerMsgEl.className = 'wg-safehouse-panel__msg is-ok';
+  }
+
+  private closeLockerPanel(): void {
+    if (!this.lockerPanelOpen && this.lockerEl.hidden) return;
+    this.lockerPanelOpen = false;
+    this.lockerEl.hidden = true;
+  }
+
+  private drawSafehouseSign(def: SafehouseDef, owned: boolean, last: boolean): void {
+    const entry = this.safehouseSigns.get(def.id);
+    const ctx = entry?.ctx;
+    if (!entry || !ctx) return;
+    const canvas = ctx.canvas;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = 'rgba(7, 11, 22, 0.95)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = def.accent;
+    ctx.lineWidth = 10;
+    ctx.strokeRect(6, 6, canvas.width - 12, canvas.height - 12);
+    // Haus-Icon links
+    const hx = 62;
+    const hy = 78;
+    ctx.fillStyle = def.accent;
+    ctx.beginPath();
+    ctx.moveTo(hx - 34, hy - 4);
+    ctx.lineTo(hx, hy - 34);
+    ctx.lineTo(hx + 34, hy - 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillRect(hx - 24, hy - 4, 48, 36);
+    ctx.fillStyle = 'rgba(7, 11, 22, 0.95)';
+    ctx.fillRect(hx - 7, hy + 8, 14, 24);
+    // Texte
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f2f7ff';
+    ctx.font = '800 50px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(def.name, canvas.width / 2 + 36, 68, canvas.width - 140);
+    ctx.fillStyle = owned ? '#7dffb2' : def.accent;
+    ctx.font = '700 32px "Segoe UI", system-ui, sans-serif';
+    const sub = owned
+      ? last
+        ? 'DEINE WOHNUNG · E · BETRETEN'
+        : 'GEKAUFT · E · BETRETEN'
+      : `${def.district.toUpperCase()} · ${def.price} $ · E · KAUFEN`;
+    ctx.fillText(sub, canvas.width / 2 + 36, 122, canvas.width - 140);
+    entry.texture.needsUpdate = true;
+  }
+
+  private buildSafehouseDoor(def: SafehouseDef): void {
+    const groundY = this.opts.world.getGroundHeight(def.doorX, def.doorZ);
+    const group = new THREE.Group();
+    group.name = `SafehouseDoor_${def.id}`;
+    group.position.set(def.doorX, groundY, def.doorZ);
+    group.rotation.y = def.doorYaw;
+
+    const accent = new THREE.Color(def.color);
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x1c1410, roughness: 0.55, metalness: 0.35 });
+    const glowMat = new THREE.MeshBasicMaterial({ color: accent, toneMapped: false });
+    this.doorMaterials.push(postMat, glowMat);
+
+    const postGeo = new THREE.BoxGeometry(0.28, 2.9, 0.32);
+    for (const side of [-1, 1]) {
+      const post = new THREE.Mesh(postGeo, postMat);
+      post.position.set(side * 0.86, 1.45, 0);
+      group.add(post);
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.06, 2.7, 0.34), glowMat);
+      strip.position.set(side * 0.7, 1.4, 0.02);
+      group.add(strip);
+    }
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.32, 0.4), postMat);
+    lintel.position.set(0, 3.0, 0);
+    group.add(lintel);
+    const topStrip = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.07, 0.42), glowMat);
+    topStrip.position.set(0, 2.86, 0.02);
+    group.add(topStrip);
+
+    const doorMat = new THREE.MeshStandardMaterial({
+      color: 0x17110d,
+      roughness: 0.55,
+      metalness: 0.25,
+      emissive: accent,
+      emissiveIntensity: 0.14,
+    });
+    this.doorMaterials.push(doorMat);
+    const door = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 2.5), doorMat);
+    door.position.set(0, 1.27, 0.02);
+    group.add(door);
+    // Haus-Symbol auf der Tür
+    const houseMat = new THREE.MeshBasicMaterial({ color: accent, toneMapped: false });
+    this.doorMaterials.push(houseMat);
+    const roof = new THREE.Mesh(new THREE.CircleGeometry(0.28, 3), houseMat);
+    roof.rotation.z = Math.PI + Math.PI / 6;
+    roof.position.set(0, 1.75, 0.04);
+    group.add(roof);
+
+    // Schild über der Tür (Canvas, wird nach Kauf neu gezeichnet)
+    const canvas = document.createElement('canvas');
+    canvas.width = 720;
+    canvas.height = 180;
+    const ctx = canvas.getContext('2d');
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 4;
+    this.safehouseSigns.set(def.id, { ctx, texture });
+    const signMat = new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide, toneMapped: false });
+    this.doorMaterials.push(signMat);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.2, 0.8), signMat);
+    sign.position.set(0, 3.55, 0.04);
+    group.add(sign);
+
+    // Ring am Boden
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: accent,
+      transparent: true,
+      opacity: 0.5,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+      depthWrite: false,
+    });
+    this.doorMaterials.push(ringMat);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(1.9, 2.12, 36), ringMat);
+    ring.name = 'DoorRing';
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(0, 0.04, 0.4);
+    group.add(ring);
+
+    this.doorGroup.add(group);
   }
 
   // ------------------------------------------------------------ Türen in der Stadt
@@ -1140,6 +1827,9 @@ export class Interiors {
     if (this.disposed) return;
     this.disposed = true;
     this.forceLeave();
+    window.removeEventListener('keydown', this.handleSafehouseKeyDown);
+    this.unsubscribeSave?.();
+    this.unsubscribeSave = null;
     for (const built of this.built.values()) {
       built.scene.traverse((object) => {
         if (object instanceof THREE.Mesh) {
@@ -1155,6 +1845,10 @@ export class Interiors {
       });
     }
     this.built.clear();
+    for (const built of this.safehouseBuilt.values()) disposeSafehouseRoom(built);
+    this.safehouseBuilt.clear();
+    for (const sign of this.safehouseSigns.values()) sign.texture.dispose();
+    this.safehouseSigns.clear();
     this.doorGroup.removeFromParent();
     for (const material of this.doorMaterials) material.dispose();
     for (const texture of this.doorTextures) texture.dispose();
@@ -1164,6 +1858,8 @@ export class Interiors {
     this.hintEl.remove();
     this.exitBtn.remove();
     this.bannerEl.remove();
+    this.purchaseEl.remove();
+    this.lockerEl.remove();
     this.sfx.dispose();
   }
 }

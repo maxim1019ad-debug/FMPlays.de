@@ -36,6 +36,11 @@ import { Shops } from './gameplay/Shops';
 import { Autohaus } from './gameplay/Autohaus';
 import { Interiors } from './gameplay/Interiors';
 import { ParachuteLaunch } from './gameplay/ParachuteLaunch';
+import {
+  SAFEHOUSE_BY_ID,
+  advanceTimeForSleep,
+  safehouseExitPosition,
+} from './gameplay/safehouseData';
 import { Extras } from './gameplay/Extras';
 import { AchievementManager } from './gameplay/Achievements';
 import { computeMenuStats } from './gameplay/achievementsData';
@@ -385,7 +390,17 @@ async function boot(): Promise<void> {
     },
     groundHeight: (x, z) => (interiors?.isInside ? 0 : world.getGroundHeight(x, z)),
     coverBoxes: refreshCoverBoxes,
-    respawnSpot: (reason) => (reason === 'hospital' ? findPoiSpot('hospital') : null),
+    // Nach „Wasted“ (hospital): letzte gekaufte Wohnung, sonst Krankenhaus.
+    respawnSpot: (reason) => {
+      if (reason !== 'hospital') return null;
+      const last = save.lastSafehouse;
+      if (last) {
+        const def = SAFEHOUSE_BY_ID[last];
+        const exit = safehouseExitPosition(def);
+        return { x: exit.x, y: world.getGroundHeight(exit.x, exit.z), z: exit.z, yaw: exit.yaw };
+      }
+      return findPoiSpot('hospital');
+    },
     medkitPositions,
     vehicleHazards: () => {
       const hazards: Array<{ x: number; z: number; radius: number; speed: number }> = [];
@@ -1307,7 +1322,8 @@ async function boot(): Promise<void> {
       syncPresetUi();
     },
     touchDevice: touchCapable,
-    isPanelOpen: () => shops?.isPanelOpen === true || autohaus?.isPanelOpen === true,
+    isPanelOpen: () =>
+      shops?.isPanelOpen === true || autohaus?.isPanelOpen === true || interiors?.isPanelOpen === true,
     onStartNew: () => {
       statsPrevX = null;
       statsPrevZ = null;
@@ -1517,6 +1533,18 @@ async function boot(): Promise<void> {
     shops,
     autohaus,
     isTouchUi: () => ui?.isTouchVisible === true,
+    // Schlafen im Safehouse: Uhrzeit vorspulen (+8 h), Tag bei Mitternacht hochzählen.
+    advanceTime: (sleepHours) => {
+      const currentDay = Math.floor(elapsedSeconds / 1200) + 1;
+      const next = advanceTimeForSleep(dayState.timeHours, currentDay, sleepHours);
+      elapsedSeconds = Math.max(0, next.day - 1) * 1200 + (next.hours / 24) * 1200;
+      hours = next.hours;
+      dayState = evaluateDayCycle(hours);
+      renderer.setDayState(dayState);
+      emitTimeIfChanged();
+      syncTimeUi();
+      save.updateTime({ hours: next.hours, day: next.day });
+    },
   });
 
   // Komplettes Audio (Hupe, Radio, Ambience, Zusatz-Effekte) – nutzt die bestehende AudioEngine.
@@ -1554,8 +1582,7 @@ async function boot(): Promise<void> {
       shops?.isPanelOpen === true ||
       autohaus?.isPanelOpen === true ||
       shops?.nearShop !== null ||
-      interiors?.nearDoor !== null ||
-      interiors?.isInside === true,
+      interiors?.isBusy === true,
   });
 
   // Story-Modus: 3 Kapitel, 2 Entscheidungen, 3 Enden. Speichert nur an Beat-Grenzen.
@@ -1601,8 +1628,7 @@ async function boot(): Promise<void> {
     isShopBusy: () =>
       (shops !== null && (shops.isPanelOpen || shops.nearShop !== null)) ||
       autohaus?.isPanelOpen === true ||
-      interiors?.nearDoor !== null ||
-      interiors?.isInside === true,
+      interiors?.isBusy === true,
   });
 
   // Erfolge: leitet sich aus Save-Werten und vorhandenen Events ab, meldet einmalig per Toast.
@@ -2035,6 +2061,22 @@ async function boot(): Promise<void> {
     if (ready) {
       audioButton.classList.add('wg-btn--active');
     }
+  });
+  // Respawn nach „Wasted“: liegt die letzte gekaufte Wohnung vor, wacht der Spieler dort auf.
+  bus.on('onPlayerRespawn', ({ position, reason }) => {
+    if (reason !== 'hospital') return;
+    interiors?.forceLeave();
+    const last = save.lastSafehouse;
+    if (!last) return;
+    const def = SAFEHOUSE_BY_ID[last];
+    const exit = safehouseExitPosition(def);
+    player.camera.setYaw(exit.yaw);
+    save.updatePlayer({ x: position.x, y: position.y, z: position.z, heading: exit.yaw });
+    bus.emit('onNotification', {
+      text: `Aufgewacht in ${def.name}`,
+      tone: 'info',
+      durationMs: 2800,
+    });
   });
 }
 

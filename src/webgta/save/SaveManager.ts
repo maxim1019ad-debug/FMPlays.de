@@ -1,6 +1,7 @@
 import type { EventBus } from '../core/EventBus';
 import type { WeaponId, WebGtaEvents } from '../core/events';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
+import { isSafehouseId, type SafehouseId } from '../gameplay/safehouseData';
 import { isWeatherKind, type WeatherKind } from '../gfx/weather';
 import { GARAGE_VEHICLE_IDS, sanitizeTuning, type VehicleTuning } from '../vehicle/tuning';
 import { VEHICLE_SPECS } from '../vehicle/vehicleData';
@@ -164,6 +165,12 @@ export interface GarageSave {
 
 export const START_OWNED_VEHICLE = 'kestrel240';
 
+/** Kaufte Wohnungen (Safehouses) + zuletzt gekaufte Wohnung für den Respawn. */
+export interface SafehouseSave {
+  owned: SafehouseId[];
+  last: SafehouseId | null;
+}
+
 export interface GameSave {
   version: number;
   savedAt: number;
@@ -184,10 +191,12 @@ export interface GameSave {
   garage: GarageSave;
   /** Story-Modus: Kapitel, Beats, Entscheidungen, Enden (ab SAVE_VERSION 2). */
   story: StoryState;
+  /** Kaufte Wohnungen + letzte Wohnung (additiv, fehlt in alten Spielständen). */
+  safehouses: SafehouseSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
-export type SaveReason = 'manual' | 'auto' | 'pause' | 'mission' | 'settings' | 'story';
+export type SaveReason = 'manual' | 'auto' | 'pause' | 'mission' | 'settings' | 'story' | 'safehouse';
 
 export interface LoadResult {
   status: LoadStatus;
@@ -406,6 +415,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     achievements: {},
     garage: { owned: [START_OWNED_VEHICLE], tuning: {} },
     story: createDefaultStoryState(),
+    safehouses: { owned: [], last: null },
   };
 }
 
@@ -596,6 +606,20 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const garage: GarageSave = { ...(garageRaw as Partial<GarageSave>), owned: [...ownedSet], tuning };
   const story = sanitizeStoryState(root.story, missions.completed);
 
+  // Wohnungen (additiv): alte Spielstände ohne safehouses bekommen eine leere Liste.
+  const safehousesRaw = asRecord(root.safehouses);
+  const ownedSafehouses: SafehouseId[] = [];
+  if (Array.isArray(safehousesRaw.owned)) {
+    for (const item of safehousesRaw.owned) {
+      if (isSafehouseId(item) && !ownedSafehouses.includes(item)) ownedSafehouses.push(item);
+    }
+  }
+  const lastSafehouse =
+    isSafehouseId(safehousesRaw.last) && ownedSafehouses.includes(safehousesRaw.last)
+      ? safehousesRaw.last
+      : null;
+  const safehouses: SafehouseSave = { owned: ownedSafehouses, last: lastSafehouse };
+
   // Unbekannte Felder aus dem Spielstand erhalten (Pflicht-Migration / Vorwärtskompatibilität).
   return {
     ...(root as Partial<GameSave>),
@@ -614,6 +638,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     achievements,
     garage,
     story,
+    safehouses,
   };
 }
 
@@ -1007,6 +1032,35 @@ export class SaveManager {
   /** Übernimmt den Story-Zustand (wird nur an Beat-Grenzen aufgerufen). */
   updateStory(story: StoryState): void {
     this.current.story = sanitizeStoryState(story, this.current.missions.completed);
+  }
+
+  /** Trägt eine gekaufte Wohnung ein und merkt sie als letzte Wohnung (Respawn). */
+  addOwnedSafehouse(id: SafehouseId): boolean {
+    if (!isSafehouseId(id)) return false;
+    const owned = this.current.safehouses.owned;
+    const isNew = !owned.includes(id);
+    if (isNew) owned.push(id);
+    this.current.safehouses.last = id;
+    return isNew;
+  }
+
+  /** Setzt die letzte Wohnung (nur wenn sie im Besitz ist; null löscht). */
+  setLastSafehouse(id: SafehouseId | null): void {
+    if (id === null) {
+      this.current.safehouses.last = null;
+      return;
+    }
+    if (this.current.safehouses.owned.includes(id)) this.current.safehouses.last = id;
+  }
+
+  ownsSafehouse(id: SafehouseId): boolean {
+    return this.current.safehouses.owned.includes(id);
+  }
+
+  /** Zuletzt gekaufte Wohnung, falls vorhanden und im Besitz. */
+  get lastSafehouse(): SafehouseId | null {
+    const last = this.current.safehouses.last;
+    return last && this.current.safehouses.owned.includes(last) ? last : null;
   }
 
   updateWeather(patch: Partial<WeatherSave>): void {

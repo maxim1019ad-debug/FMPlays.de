@@ -43,7 +43,7 @@ export interface PlayerModuleOptions {
   groundHeight?: (x: number, z: number, feetY: number) => number;
   /** Optionale zusaetzliche Deckungsflaechen (z. B. Autos) zusaetzlich zu den Welt-Boxen. */
   coverBoxes?: () => readonly WorldBox[];
-  /** Optionale Respawn-Punkte (Krankenhaus/Revier). */
+  /** Optionale Respawn-Punkte (Krankenhaus/Revier/letzte gekaufte Wohnung). */
   respawnSpot?: (reason: 'hospital' | 'police' | 'mission') => RespawnSpot | null;
   /** Optionale Fahrzeuge in der Nähe (fuer Schaden beim Ueberfahrenwerden). */
   vehicleHazards?: () => readonly VehicleHazard[];

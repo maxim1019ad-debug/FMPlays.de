@@ -22,6 +22,7 @@ import {
   TOAST_TEXTS,
 } from './content';
 import { computeMenuStats, getAchievementViews } from '../gameplay/achievementsData';
+import { getSafehouseOverview } from '../gameplay/safehouseData';
 import { Hud } from './Hud';
 import type { MinimapData, MinimapDataProvider } from './minimapData';
 import { Menus } from './Menus';
@@ -395,6 +396,7 @@ export class GameUi {
     const state = this.save.state;
     this.menus.setPauseStats(computeMenuStats(state));
     this.menus.setAchievements(getAchievementViews(state));
+    this.menus.setSafehouses(getSafehouseOverview(state.safehouses.owned, state.safehouses.last));
   }
 
   private resume(): void {

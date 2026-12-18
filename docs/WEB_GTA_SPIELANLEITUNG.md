@@ -12,6 +12,7 @@ Du bist frei. Du musst keine Mission machen. Du kannst:
 - mit Autos fahren, driften und Nitro nutzen,
 - fünf Missionen spielen,
 - Läden und Gebäude betreten und in drei Läden einkaufen,
+- Wohnungen kaufen, betreten und darin schlafen,
 - Taxi fahren und 25 Pakete suchen,
 - Erfolge sammeln,
 - Radio hören und die Hupe benutzen.
@@ -33,6 +34,8 @@ Es gibt Tag und Nacht und manchmal Regen.
 | Deckungswechsel | In Deckung Shift + Richtung (Sprint/Dash zur nächsten Deckung) |
 | Kamera drehen | Maus (Doppelklick sperrt den Zeiger) |
 | Reden / Mission / Laden | E |
+| Wohnungstür: kaufen / betreten / verlassen | E |
+| Im Safehouse: schlafen / Waffenschrank | E an Bett oder Schrank |
 | Auto ein- oder aussteigen | F |
 | Waffe wechseln | Q oder 1–4 |
 | Schießen | Linke Maustaste |
@@ -68,6 +71,9 @@ Es gibt Tag und Nacht und manchmal Regen.
 - **Deckungswechsel am Handy**: In Deckung Joystick in Richtung der nächsten Deckung drücken und
   **Nitro/Sprint** halten.
 - **Im Auto**: oben rechts erscheinen **HUPE** und **RADIO**.
+- **Türen und Wohnungen**: In der Nähe einer Tür oder Wohnung erscheint unten ein großer Knopf
+  (mindestens 44 px hoch). Tippe ihn an, um zu kaufen, zu betreten, zu schlafen oder zu verlassen.
+  Im Safehouse gibt es oben rechts den Knopf **„Verlassen“**.
 - **Oben links**: Pause, **?** für die Hilfe und der **Kamera-Knopf** für den Fotomodus.
 
 Tipp: In der Pause kannst du **Lenk-Empfindlichkeit** (Niedrig, Normal, Hoch), **Kamera-Empfindlichkeit**
@@ -130,6 +136,7 @@ Marker bedeuten:
 - **Orange, violett oder pink:** Läden (Werkstatt, Waffenladen, Imbiss)
 - **Türkis:** Taxistand
 - **Schild mit Kurzname** (z. B. „Autohaus“, „Kalle“, „Kneipe“): Türen von begehbaren Gebäuden
+- **Haus-Icon:** deine gekaufte Wohnung (die letzte Wohnung hat einen hellen Rand)
 - **Oranger Diamant:** Taxiziel während einer Fahrt
 - **Grün:** Kiezpakete in deiner Nähe (bis 60 m)
 - **Farbiger Ring um dich:** Fahndung. Rot zeigt die Verfolgung, orange die Suche.
@@ -150,6 +157,42 @@ Anker am Hafen und der 24/7 Späti in Palmenhain.
 **Autohaus Neon Bay:** Vor dem Haus stehen 6 Autos mit Preisschildern. Bei Herrn Brandt kannst du
 Autos kaufen (sie landen in deiner Garage) und Autos verkaufen (du bekommst 60 % des Kaufpreises).
 Dein letztes Auto kannst du nicht verkaufen. Eine Probefahrt gibt es nicht.
+
+## Wohnungen (Safehouses)
+
+In Neon Bay gibt es drei kaufbare Wohnungen. Jede hat eine eigene Tür mit Schild und Haus-Symbol
+in der Stadt:
+
+| Wohnung | Viertel | Preis | Ausstattung |
+| --- | --- | --- | --- |
+| **Bude am Eisenkai** | Eisenkai | 1200 $ | Kleine Bude mit Bett, Regal und Kochnische |
+| **Wohnung Lagunenblick** | Lagunenbucht | 4500 $ | Wohnung mit großem Meerblick-Fenster, Sofa und Esstisch |
+| **Penthouse Neon Heights** | Neon Heights | 12000 $ | Luxus-Penthouse mit Panoramafenster, Lounge und Bar |
+
+**Kaufen:** Geh zu einer Wohnungstür und drücke **E** (am Handy: großer Knopf). Bei einer noch
+nicht gekauften Wohnung öffnet sich das Kaufpanel mit Preis und deinem Konto-Stand. Reicht das Geld,
+kaufst du mit dem Button **„Kaufen“** (am PC auch mit **E**). Danach ist die Wohnung dein und du
+wirst direkt hineingebracht. Ist zu wenig Geld da, bleibt der Kauf gesperrt. Jede Wohnung kann nur
+einmal gekauft werden.
+
+**Betreten und Verlassen:** Bei einer gekauften Wohnung zeigt die Tür **„E · BETRETEN“** (am Handy
+der große Knopf **„… betreten“**). Drinnen läufst du zu Fuß durch die Wohnung. Der Knopf
+**„Verlassen“** oben rechts oder die Tür mit **E** bringt dich zurück vor die Tür.
+
+**Im Safehouse:**
+- **Schlafen:** Geh zum Bett und drücke **E** (am Handy: **„Schlafen (+8 h)“**). Die Uhrzeit
+  springt 8 Stunden vor, dein Leben wird voll geheilt und der Spielstand wird gespeichert.
+- **Waffe wechseln und Deko:** Geh zum Waffenschrank und drücke **E**. Dort wählst du eine deiner
+  Waffen aus und wechselst die Deko (Akzentfarbe und Licht: Warm, Kühl, Neon).
+- **Automatisch speichern:** Beim Betreten und beim Schlafen speichert das Spiel automatisch.
+
+**Respawn nach „Wasted“:** Stirbst du, wachst du vor der Tür deiner zuletzt gekauften Wohnung
+auf – mit vollem Leben und leerer Fahndung (10 % Bargeld gehen wie beim Krankenhaus verloren).
+Wenn du noch keine Wohnung gekauft hast, wachst du wie bisher am Krankenhaus auf. Deine gekauften
+Wohnungen und die letzte Wohnung stehen im Spielstand.
+
+**Meine Wohnungen:** Im Pausenmenü (ESC / P / Pause-Knopf) siehst du eine Übersicht **„Meine
+Wohnungen“** mit Name, Viertel, Preis und dem Hinweis, wo du kaufen oder **„Betreten“** kannst.
 
 ## Läden und Preise
 
@@ -224,9 +267,6 @@ Oben im HUD siehst du Sterne. Sie zeigen, wie sehr die Polizei dich sucht:
 - Du verlierst die Hälfte deiner Munitionsreserve.
 - Du wachst an der Polizeiwache auf. Die Fahndung ist weg.
 
-Wenn dein Leben auf 0 fällt, erscheint **WASTED** und du wachst im Krankenhaus wieder auf.
-Du verlierst 10 % deines Bargelds, die Fahndung ist weg.
-
 ## Leben, Rüstung und Medkits
 
 Oben rechts im HUD siehst du dein **Leben** (grün) und deine **Rüstung** (blau).
@@ -261,9 +301,9 @@ und steht danach wieder auf.
 
 ## Wasted und Busted
 
-Wenn dein Leben auf 0 fällt, erscheint **WASTED**. Du wachst im **Krankenhaus**
-(Neon Medical Center) mit vollem Leben auf. Dabei verlierst du **10 % deines Bargelds**
-und die Fahndung ist weg.
+Wenn dein Leben auf 0 fällt, erscheint **WASTED**. Du wachst vor deiner **zuletzt gekauften
+Wohnung** (oder im **Krankenhaus** Neon Medical Center, wenn du keine Wohnung hast) mit vollem
+Leben auf. Dabei verlierst du **10 % deines Bargelds** und die Fahndung ist weg.
 
 Wenn die Polizei dich stellt und festnimmt (zu Fuß oder im Auto, wenn du langsam bist),
 erscheint **BUSTED**. Du wachst an der **Polizeiwache** auf. Die Strafe beträgt mindestens
@@ -315,7 +355,8 @@ werden nicht gespeichert, nur ihre Wirkung bleibt. Die vollständige Liste und D
 
 ## Speichern
 
-Das Spiel speichert automatisch: in der Pause, alle 30 Sekunden und beim Verlassen der Seite.
+Das Spiel speichert automatisch: in der Pause, alle 30 Sekunden, beim Verlassen der Seite und in
+deinen Wohnungen (beim Betreten und beim Schlafen).
 Beim nächsten Start siehst du **„Weiter“** und machst genau dort weiter, wo du aufgehört hast.
 **„Spielen“** beginnt ein neues Spiel. **„Neustart“** in der Pause setzt deinen Fortschritt
 zurück, deine Einstellungen bleiben aber erhalten.

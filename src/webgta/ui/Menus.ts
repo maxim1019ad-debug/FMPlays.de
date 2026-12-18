@@ -1,5 +1,6 @@
 import { ACHIEVEMENT_TOTAL } from '../gameplay/achievementsData';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
+import type { SafehouseOverviewItem } from '../gameplay/safehouseData';
 import type {
   CarCameraDistance,
   CarView,
@@ -251,6 +252,7 @@ export class Menus {
   private readonly statsGridEl: HTMLDListElement;
   private readonly achListEl: HTMLUListElement;
   private readonly achCountEl: HTMLSpanElement;
+  private readonly safehouseListEl: HTMLUListElement;
 
   private startOpen = false;
   private pauseOpen = false;
@@ -316,6 +318,10 @@ export class Menus {
             </div>
           </div>
           <div class="wg-pause-col">
+            <div class="wg-menu-safehouses" aria-label="Meine Wohnungen">
+              <h3 class="wg-menu-section-title">Meine Wohnungen</h3>
+              <ul class="wg-safehouse-list"></ul>
+            </div>
             <div class="wg-menu-achievements" aria-label="Erfolge">
               <h3 class="wg-menu-section-title">Erfolge <span class="wg-ach-count">0/${ACHIEVEMENT_TOTAL}</span></h3>
               <ul class="wg-ach-list"></ul>
@@ -330,6 +336,7 @@ export class Menus {
     this.statsGridEl = this.query<HTMLDListElement>(this.pauseEl, '.wg-stats-grid');
     this.achListEl = this.query<HTMLUListElement>(this.pauseEl, '.wg-ach-list');
     this.achCountEl = this.query<HTMLSpanElement>(this.pauseEl, '.wg-ach-count');
+    this.safehouseListEl = this.query<HTMLUListElement>(this.pauseEl, '.wg-safehouse-list');
     for (const block of Array.from(this.root.querySelectorAll<HTMLDivElement>('.wg-help'))) {
       const body = this.query<HTMLDivElement>(block, '.wg-help-body');
       const toggle = this.query<HTMLButtonElement>(block, '.wg-help-toggle');
@@ -408,6 +415,34 @@ export class Menus {
       fragment.append(dt, dd);
     }
     this.statsGridEl.replaceChildren(fragment);
+  }
+
+  /** Füllt die Wohnungs-Übersicht im Pausenmenü „Meine Wohnungen“. */
+  setSafehouses(items: readonly SafehouseOverviewItem[]): void {
+    const fragment = document.createDocumentFragment();
+    for (const item of items) {
+      const li = document.createElement('li');
+      li.className = `wg-safehouse-item${item.owned ? ' is-owned' : ''}${item.last ? ' is-last' : ''}`;
+      li.dataset.wgSafehouse = item.id;
+      const head = document.createElement('div');
+      head.className = 'wg-safehouse-item__head';
+      const name = document.createElement('strong');
+      name.className = 'wg-safehouse-item__name';
+      name.textContent = item.name;
+      const state = document.createElement('span');
+      state.className = 'wg-safehouse-item__state';
+      state.textContent = item.owned ? (item.last ? 'Letzte Wohnung' : 'Gekauft') : `${item.price} $`;
+      head.append(name, state);
+      const sub = document.createElement('div');
+      sub.className = 'wg-safehouse-item__sub';
+      sub.textContent = `${item.district} · ${item.priceLabel}`;
+      const hint = document.createElement('div');
+      hint.className = 'wg-safehouse-item__hint';
+      hint.textContent = item.hint;
+      li.append(head, sub, hint);
+      fragment.appendChild(li);
+    }
+    this.safehouseListEl.replaceChildren(fragment);
   }
 
   /** Füllt die Erfolgsliste im Pausenmenü (erledigt/offen). */
