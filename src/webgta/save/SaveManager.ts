@@ -1,3 +1,4 @@
+import { DEFAULT_SOUND_SETTINGS, sanitizeSoundSettings } from '../audio/soundscape';
 import type { EventBus } from '../core/EventBus';
 import type { WeaponId, WebGtaEvents } from '../core/events';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
@@ -151,7 +152,18 @@ export interface StatsSave {
 
 export interface SettingsSave {
   preset: GraphicsPresetName;
+  /** Gesamtlautstärke (Master), 0..1. */
   volume: number;
+  /** Effekt-Lautstärke, 0..1 (additiv, Standard 0.85). */
+  sfxVolume: number;
+  /** Umgebungs-Lautstärke, 0..1 (additiv, Standard 0.85). */
+  ambienceVolume: number;
+  /** Hintergrundmusik-Lautstärke, 0..1 (additiv, Standard 0.45). */
+  musicVolume: number;
+  /** Radio-Lautstärke, 0..1 (additiv, Standard 0.6). */
+  radioVolume: number;
+  /** Hintergrundmusik an/aus (additiv, Standard an). */
+  musicEnabled: boolean;
   touchControls: TouchMode;
   /** Zielhilfe an/aus (Standard an). */
   aimAssist: boolean;
@@ -382,6 +394,7 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
   const base: SettingsSave = {
     preset: 'medium',
     volume: 0.7,
+    ...DEFAULT_SOUND_SETTINGS,
     touchControls: 'auto',
     aimAssist: true,
     steeringSensitivity: 'normal',
@@ -401,6 +414,12 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
   if (typeof overrides.volume === 'number' && Number.isFinite(overrides.volume)) {
     base.volume = Math.max(0, Math.min(1, overrides.volume));
   }
+  const soundOverrides = sanitizeSoundSettings(overrides);
+  base.sfxVolume = soundOverrides.sfxVolume;
+  base.ambienceVolume = soundOverrides.ambienceVolume;
+  base.musicVolume = soundOverrides.musicVolume;
+  base.radioVolume = soundOverrides.radioVolume;
+  base.musicEnabled = soundOverrides.musicEnabled;
   if (isValidTouchMode(overrides.touchControls)) base.touchControls = overrides.touchControls;
   if (typeof overrides.aimAssist === 'boolean') base.aimAssist = overrides.aimAssist;
   if (isValidSteeringSensitivity(overrides.steeringSensitivity)) {
@@ -631,9 +650,15 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   // Alte Spielstände ohne carCameraMode: aus Ansicht/Abstand ableiten (Ego, wenn innen).
   const derivedCarMode: CarCameraMode =
     savedCarView === 'interior' ? 'ego' : savedCarDistance;
+  const sound = sanitizeSoundSettings({ ...fallback, ...settingsRaw });
   const settings: SettingsSave = {
     preset: isPresetName(settingsRaw.preset) ? settingsRaw.preset : fallback.preset,
     volume: clampNumber(settingsRaw.volume, fallback.volume, 0, 1),
+    sfxVolume: sound.sfxVolume,
+    ambienceVolume: sound.ambienceVolume,
+    musicVolume: sound.musicVolume,
+    radioVolume: sound.radioVolume,
+    musicEnabled: sound.musicEnabled,
     touchControls: isValidTouchMode(settingsRaw.touchControls)
       ? settingsRaw.touchControls
       : fallback.touchControls,
@@ -1289,6 +1314,26 @@ export class SaveManager {
     }
     if (patch.volume !== undefined) {
       this.current.settings.volume = clampNumber(patch.volume, this.current.settings.volume, 0, 1);
+    }
+    if (patch.sfxVolume !== undefined) {
+      this.current.settings.sfxVolume = clampNumber(patch.sfxVolume, this.current.settings.sfxVolume, 0, 1);
+    }
+    if (patch.ambienceVolume !== undefined) {
+      this.current.settings.ambienceVolume = clampNumber(
+        patch.ambienceVolume,
+        this.current.settings.ambienceVolume,
+        0,
+        1,
+      );
+    }
+    if (patch.musicVolume !== undefined) {
+      this.current.settings.musicVolume = clampNumber(patch.musicVolume, this.current.settings.musicVolume, 0, 1);
+    }
+    if (patch.radioVolume !== undefined) {
+      this.current.settings.radioVolume = clampNumber(patch.radioVolume, this.current.settings.radioVolume, 0, 1);
+    }
+    if (patch.musicEnabled !== undefined && typeof patch.musicEnabled === 'boolean') {
+      this.current.settings.musicEnabled = patch.musicEnabled;
     }
     if (patch.touchControls !== undefined && isValidTouchMode(patch.touchControls)) {
       this.current.settings.touchControls = patch.touchControls;

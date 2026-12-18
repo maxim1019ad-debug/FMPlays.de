@@ -751,8 +751,15 @@ async function boot(): Promise<void> {
   const unlockAudio = async (): Promise<boolean> => {
     const ready = await audio.unlock();
     if (ready) {
-      // Lautstärke aus dem Spielstand (Save), nicht mit einem festen Wert überschreiben.
-      audio.setVolume(save.state.settings.volume);
+      // Lautstärken aus dem Spielstand (Save), nicht mit festen Werten überschreiben.
+      const sound = save.state.settings;
+      audio.setVolume(sound.volume);
+      audio.setMixLevels({
+        sfx: sound.sfxVolume,
+        ambience: sound.ambienceVolume,
+        music: sound.musicEnabled ? sound.musicVolume : 0,
+        radio: sound.radioVolume,
+      });
       bus.emit('onAudioUnlock', { ready: true });
     }
     return ready;
@@ -1857,6 +1864,10 @@ async function boot(): Promise<void> {
     touchDevice: touchCapable,
     lowQuality: device.mobile || renderer.preset.name === 'low',
     isInterior: () => interiors?.isInside === true,
+    getInteriorId: () => interiors?.insideId ?? null,
+    getInSafehouse: () => interiors?.isInside === true && interiors?.insideId == null,
+    getMusicEnabled: () => save.state.settings.musicEnabled,
+    getPoliceAudio: (listenerX, listenerZ) => police.getAudioState(listenerX, listenerZ),
     getUiMode: () => ({
       startMenu: ui?.menus.isStartOpen() ?? false,
       paused: (ui?.isPaused ?? false) || photoMode?.active === true,

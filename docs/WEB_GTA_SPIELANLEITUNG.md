@@ -491,6 +491,36 @@ Im Auto kannst du Radio hören. Es gibt drei Sender:
 Drücke **R**, um weiterzuschalten (aus → Sender 1 → 2 → 3 → aus). Mit **M** machst du das Radio
 stumm. Mit **H** hupst du. Am Handy gibt es dafür die Knöpfe **RADIO** und **HUPE**.
 
+## Sound überall (ab v2.5)
+
+Die Stadt klingt jetzt an jedem Ort anders. Alles läuft im Browser, ohne Download und ohne Anmeldung.
+
+- **Orte mit eigenem Klang:** Hafen (Kran, Wasser, Möwen), Lagune (Wellen, Wasser), Kiez (leise
+  Kneipenmusik, Stimmen, Lachen), Markt (Marktgeräusche, Kasse), Innenstadt (U-Bahn, Flugzeuge,
+  Verkehr), Baustelle/Industrie (Baustelle, Zug) und ruhige Wohngegenden (nur leise Luft und Vögel).
+  Vorbeifahrende Autos, Hupen und Flugzeuge klingen leiser, wenn sie weiter weg sind, und wandern
+  beim Drehen der Kamera von links nach rechts.
+- **Drinnen:** Kneipe (Kneipenstimmung, Musik, Stimmen), Werkstatt (Schrauben, Schlagschrauber,
+  Motor), Café (Stimmen, Tassen), Laden (Kasse, Summen), Wohnung (sehr leise, eigene Musik).
+  Draußen klingt es beim Reingehen gedämpfter.
+- **Menschen:** Fußgänger plappern an belebten Orten leise durcheinander, lachen manchmal, dazu
+  Schritte, Türen in Gebäuden und die Kasse im Laden.
+- **Eigene Aktions-Sounds:** Sprinten, Springen, Landen, Vaulten (Klettern), Ducken, Waffe ziehen,
+  Nachladen, Gebäudetüren, Handy-Vibration/Klingeln (z. B. beim Auto-Rufen), Medkit, Fallschirm
+  öffnen und landen, platter Reifen (Schleifen) sowie die Polizei-Sirene (näher = lauter) und der
+  Helikopter.
+- **Hintergrundmusik:** Zusätzlich zum Radio gibt es ganz leise Musik je nach Tageszeit und Ort
+  (Tag, Nacht, Kiez, ruhige Gegend). Sie blendet beim Ortswechsel weich über und ist in den
+  Einstellungen abschaltbar. Das Radio im Auto bleibt wie gewohnt und ist unabhängig davon.
+- **Einstellungen:** Unter **Einstellungen** (Start-/Pausenmenü und In-Game-Handy) gibt es jetzt
+  getrennte Regler für **Gesamtlautstärke**, **Effekte**, **Umgebung**, **Musik** und **Radio** sowie
+  den Schalter **Hintergrundmusik**. Die Werte werden im Spielstand gespeichert; alte Spielstände
+  laden weiter und bekommen die Standardwerte.
+- **Niedrig-Grafik:** Bei der Grafikstufe **Niedrig** (und am Handy standardmäßig) laufen weniger
+  gleichzeitige Umgebungs-Sounds. Der wichtigste Klang des Ortes bleibt, der Rest wird eingespart.
+- **Quellen:** Die neuen Klänge sind selbst erzeugte MP3s (keine Fremdaufnahmen), siehe
+  `public/assets/webgta/NOTICE.md`. Alles zusammen ist nur wenige Megabyte groß.
+
 ## Fotomodus
 
 Du willst ein schönes Bild von Neon Bay machen? Drücke am PC **F10** oder klicke den

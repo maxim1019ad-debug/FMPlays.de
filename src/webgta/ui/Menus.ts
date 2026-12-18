@@ -17,6 +17,12 @@ import { CONTROL_HELP, GAME_SUBTITLE, GAME_TAGLINE, GAME_TITLE, WEBGTA_VERSION }
 export interface MenuSettings {
   preset: GraphicsPresetName;
   volume: number;
+  /** Getrennte Sound-Lautstärken (additiv ab v2.5). */
+  sfxVolume?: number;
+  ambienceVolume?: number;
+  musicVolume?: number;
+  radioVolume?: number;
+  musicEnabled?: boolean;
   touchControls: TouchMode;
   aimAssist: boolean;
   steeringSensitivity: SteeringSensitivity;
@@ -58,6 +64,11 @@ export interface MenusCallbacks {
   onRestart(): void;
   onPreset(preset: GraphicsPresetName): void;
   onVolume(volume: number): void;
+  onSfxVolume?(volume: number): void;
+  onAmbienceVolume?(volume: number): void;
+  onMusicVolume?(volume: number): void;
+  onRadioVolume?(volume: number): void;
+  onMusicEnabled?(enabled: boolean): void;
   onTouchMode(mode: TouchMode): void;
   onAimAssist(enabled: boolean): void;
   onSteeringSensitivity(value: SteeringSensitivity): void;
@@ -228,8 +239,28 @@ function settingsHtml(): string {
         <div class="wg-menu-row wg-menu-row--presets" role="group" aria-label="Grafik-Stufe">${presetButtonsHtml()}</div>
       </div>
       <div class="wg-menu-field">
-        <label class="wg-menu-label">Lautstärke <span class="wg-vol-value">70 %</span></label>
-        <input type="range" class="wg-menu-slider wg-vol-slider" min="0" max="100" step="5" value="70" aria-label="Lautstärke" />
+        <label class="wg-menu-label">Gesamtlautstärke <span class="wg-vol-value">70 %</span></label>
+        <input type="range" class="wg-menu-slider wg-vol-slider" min="0" max="100" step="5" value="70" aria-label="Gesamtlautstärke" />
+      </div>
+      <div class="wg-menu-field">
+        <label class="wg-menu-label">Effekte <span class="wg-vol-value" data-wg-mix-value="sfx">85 %</span></label>
+        <input type="range" class="wg-menu-slider wg-mix-slider" data-wg-mix="sfx" min="0" max="100" step="5" value="85" aria-label="Lautstärke Effekte" />
+      </div>
+      <div class="wg-menu-field">
+        <label class="wg-menu-label">Umgebung <span class="wg-vol-value" data-wg-mix-value="ambience">85 %</span></label>
+        <input type="range" class="wg-menu-slider wg-mix-slider" data-wg-mix="ambience" min="0" max="100" step="5" value="85" aria-label="Lautstärke Umgebung" />
+      </div>
+      <div class="wg-menu-field">
+        <label class="wg-menu-label">Musik <span class="wg-vol-value" data-wg-mix-value="music">45 %</span></label>
+        <input type="range" class="wg-menu-slider wg-mix-slider" data-wg-mix="music" min="0" max="100" step="5" value="45" aria-label="Lautstärke Musik" />
+      </div>
+      <div class="wg-menu-field">
+        <label class="wg-menu-label">Radio <span class="wg-vol-value" data-wg-mix-value="radio">60 %</span></label>
+        <input type="range" class="wg-menu-slider wg-mix-slider" data-wg-mix="radio" min="0" max="100" step="5" value="60" aria-label="Lautstärke Radio" />
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Hintergrundmusik</span>
+        <button type="button" class="wg-menu-btn wg-music-btn" role="switch" aria-checked="true" data-wg-music><span class="wg-music-state">An</span></button>
       </div>
       <div class="wg-menu-field">
         <span class="wg-menu-label">Touch-Steuerung</span>
@@ -607,8 +638,30 @@ export class Menus {
     for (const slider of Array.from(this.root.querySelectorAll<HTMLInputElement>('.wg-vol-slider'))) {
       if (Number(slider.value) !== percent) slider.value = String(percent);
     }
-    for (const label of Array.from(this.root.querySelectorAll<HTMLSpanElement>('.wg-vol-value'))) {
+    for (const label of Array.from(this.root.querySelectorAll<HTMLSpanElement>('.wg-vol-value:not([data-wg-mix-value])'))) {
       label.textContent = `${percent} %`;
+    }
+    const mixValues: Readonly<Record<string, number>> = {
+      sfx: settings.sfxVolume ?? 0.85,
+      ambience: settings.ambienceVolume ?? 0.85,
+      music: settings.musicVolume ?? 0.45,
+      radio: settings.radioVolume ?? 0.6,
+    };
+    for (const [key, value] of Object.entries(mixValues)) {
+      const mixPercent = Math.round(value * 100);
+      for (const slider of Array.from(this.root.querySelectorAll<HTMLInputElement>(`.wg-mix-slider[data-wg-mix="${key}"]`))) {
+        if (Number(slider.value) !== mixPercent) slider.value = String(mixPercent);
+      }
+      for (const label of Array.from(this.root.querySelectorAll<HTMLSpanElement>(`[data-wg-mix-value="${key}"]`))) {
+        label.textContent = `${mixPercent} %`;
+      }
+    }
+    const musicOn = settings.musicEnabled !== false;
+    for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-music]'))) {
+      btn.classList.toggle('is-active', musicOn);
+      btn.setAttribute('aria-checked', String(musicOn));
+      const label = btn.querySelector<HTMLSpanElement>('.wg-music-state');
+      if (label) label.textContent = musicOn ? 'An' : 'Aus';
     }
     for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-aimassist]'))) {
       btn.classList.toggle('is-active', settings.aimAssist);
@@ -703,6 +756,11 @@ export class Menus {
         if (value === 'low' || value === 'medium' || value === 'high' || value === 'ultra') {
           callbacks.onPreset(value);
         }
+        return;
+      }
+      const musicBtn = target.closest<HTMLButtonElement>('[data-wg-music]');
+      if (musicBtn) {
+        callbacks.onMusicEnabled?.(musicBtn.getAttribute('aria-checked') !== 'true');
         return;
       }
       const touchBtn = target.closest<HTMLButtonElement>('[data-wg-touch]');
@@ -801,6 +859,15 @@ export class Menus {
       if (target instanceof HTMLInputElement && target.classList.contains('wg-vol-slider')) {
         const value = Number(target.value);
         if (Number.isFinite(value)) callbacks.onVolume(Math.max(0, Math.min(1, value / 100)));
+      } else if (target instanceof HTMLInputElement && target.classList.contains('wg-mix-slider')) {
+        const value = Number(target.value);
+        if (!Number.isFinite(value)) return;
+        const volume = Math.max(0, Math.min(1, value / 100));
+        const kind = target.dataset.wgMix;
+        if (kind === 'sfx') callbacks.onSfxVolume?.(volume);
+        else if (kind === 'ambience') callbacks.onAmbienceVolume?.(volume);
+        else if (kind === 'music') callbacks.onMusicVolume?.(volume);
+        else if (kind === 'radio') callbacks.onRadioVolume?.(volume);
       }
     });
   }

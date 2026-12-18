@@ -92,5 +92,7 @@ export interface WebGtaEvents {
     kind: 'purchase' | 'sale' | 'fine' | 'reward' | 'other';
   };
   onNotification: { text: string; tone: 'info' | 'success' | 'warning' | 'danger'; durationMs?: number };
+  /** Handy-Hinweis: Vibration beim Öffnen, Klingeln z. B. beim Auto-Rufen. */
+  onPhoneCue: { kind: 'vibrate' | 'ring' };
   onAudioUnlock: { ready: boolean };
 }

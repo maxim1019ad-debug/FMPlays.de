@@ -528,6 +528,34 @@ export class PoliceSystem {
     };
   }
 
+  /**
+   * Audio-Hilfe: Abstand zum nächsten aktiven Einsatzfahrzeug (für die Sirene:
+   * näher = lauter) und Helikopter-Position. Additiv, rein lesend.
+   */
+  getAudioState(listenerX: number, listenerZ: number): {
+    inPursuit: boolean;
+    level: number;
+    sirenDistance: number;
+    heliActive: boolean;
+    heliX: number;
+    heliZ: number;
+  } {
+    let sirenDistance = Infinity;
+    for (const car of this.cars) {
+      if (!car.active || car.mode === 'wreck' || car.mode === 'inactive') continue;
+      const d = Math.hypot(car.physics.x - listenerX, car.physics.z - listenerZ);
+      if (d < sirenDistance) sirenDistance = d;
+    }
+    return {
+      inPursuit: this.wantedSystem.inPursuit,
+      level: this.wantedSystem.level,
+      sirenDistance,
+      heliActive: this.heli.active,
+      heliX: this.heli.x,
+      heliZ: this.heli.z,
+    };
+  }
+
   // ------------------------------------------------------------ Aufbau der Pools
 
   private buildCarPool(): void {

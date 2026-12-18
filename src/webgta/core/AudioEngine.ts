@@ -76,12 +76,15 @@ export class AudioEngine {
   private underwaterAmount = 0;
   private sfxBus: GainNode | null = null;
   private musicBus: GainNode | null = null;
+  private bgmBus: GainNode | null = null;
   private ambienceBus: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private distortionCurve: Float32Array<ArrayBuffer> | null = null;
   private volume = 0.7;
-  private radioVolume = 0.55;
-  private sfxVolume = 0.9;
+  private radioVolume = 0.6;
+  private sfxVolume = 0.85;
+  private ambienceVolume = 0.85;
+  private musicVolume = 0.45;
   private muted = false;
   private disposed = false;
   private readonly activeVoices = new Set<{ stop(): void }>();
@@ -181,6 +184,11 @@ export class AudioEngine {
     return this.musicBus;
   }
 
+  /** Eigener Bus für dezente Hintergrundmusik (Musik-Lautstärke, getrennt vom Radio). */
+  get backgroundMusicBusNode(): GainNode | null {
+    return this.bgmBus;
+  }
+
   /** Bus für Einmal-Effekte (Schritte, Hupe, Türen, Waffen). */
   get sfxBusNode(): GainNode | null {
     return this.sfxBus;
@@ -205,6 +213,32 @@ export class AudioEngine {
   /** Effekt-Pegel 0..1 (zusätzlich zum Master). */
   setSfxVolume(volume: number): void {
     this.sfxVolume = clamp(volume, 0, 1);
+    this.applyBusGains();
+  }
+
+  /** Umgebungs-Pegel 0..1 (zusätzlich zum Master). */
+  setAmbienceVolume(volume: number): void {
+    this.ambienceVolume = clamp(volume, 0, 1);
+    this.applyBusGains();
+  }
+
+  /** Hintergrundmusik-Pegel 0..1 (zusätzlich zum Master). */
+  setMusicVolume(volume: number): void {
+    this.musicVolume = clamp(volume, 0, 1);
+    this.applyBusGains();
+  }
+
+  /** Getrennte Lautstärken auf einmal setzen (aus den Spiel-Einstellungen). */
+  setMixLevels(levels: {
+    sfx?: number;
+    ambience?: number;
+    music?: number;
+    radio?: number;
+  }): void {
+    if (levels.sfx !== undefined) this.sfxVolume = clamp(levels.sfx, 0, 1);
+    if (levels.ambience !== undefined) this.ambienceVolume = clamp(levels.ambience, 0, 1);
+    if (levels.music !== undefined) this.musicVolume = clamp(levels.music, 0, 1);
+    if (levels.radio !== undefined) this.radioVolume = clamp(levels.radio, 0, 1);
     this.applyBusGains();
   }
 
@@ -952,6 +986,7 @@ export class AudioEngine {
     this.underwaterFilter = null;
     this.sfxBus = null;
     this.musicBus = null;
+    this.bgmBus = null;
     this.ambienceBus = null;
     this.noiseBuffer = null;
     if (ctx) {
@@ -985,8 +1020,12 @@ export class AudioEngine {
     this.musicBus.gain.value = this.radioVolume;
     this.musicBus.connect(this.master);
 
+    this.bgmBus = ctx.createGain();
+    this.bgmBus.gain.value = this.musicVolume;
+    this.bgmBus.connect(this.master);
+
     this.ambienceBus = ctx.createGain();
-    this.ambienceBus.gain.value = 0.9;
+    this.ambienceBus.gain.value = this.ambienceVolume;
     this.ambienceBus.connect(this.master);
 
     this.noiseBuffer = createNoiseBuffer(ctx);
@@ -1015,6 +1054,8 @@ export class AudioEngine {
     if (!this.ctx) return;
     const now = this.ctx.currentTime;
     this.musicBus?.gain.setTargetAtTime(this.radioVolume, now, 0.03);
+    this.bgmBus?.gain.setTargetAtTime(this.musicVolume, now, 0.03);
     this.sfxBus?.gain.setTargetAtTime(this.sfxVolume, now, 0.03);
+    this.ambienceBus?.gain.setTargetAtTime(this.ambienceVolume, now, 0.03);
   }
 }

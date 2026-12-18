@@ -7,10 +7,14 @@ import type { PlayerModule } from '../player/PlayerModule';
 import type { TrafficSystem } from '../traffic/TrafficSystem';
 import type { VehicleShowcase } from '../vehicle/VehicleShowcase';
 import { PROMENADE_START_Z, RING_COORD, WATERLINE_Z, isOnRoad } from '../world/cityPlan';
+import type { InteriorId } from '../gameplay/interiorData';
 import { AmbientAudio } from './AmbientAudio';
+import { BackgroundMusic } from './BackgroundMusic';
+import { CitySoundscape, type SoundscapePoliceInfo, type SoundscapeTrafficCar } from './CitySoundscape';
 import { HornAudio, type HornKind } from './HornAudio';
 import { RADIO_STATIONS, RadioAudio } from './RadioAudio';
 import { SfxAudio, type FootstepSurface } from './SfxAudio';
+import { RADIO_NEAR_RADIUS, selectAmbientPlan } from './soundscape';
 
 export interface GameAudioOptions {
   audio: AudioEngine;
@@ -30,6 +34,14 @@ export interface GameAudioOptions {
   lowQuality?: boolean;
   /** true, solange der Spieler in einem Gebäude ist (harter Boden, keine Stadt-Ambience). */
   isInterior?: () => boolean;
+  /** Aktives Gebäude (für passende Innenraum-Klänge); null = draußen. */
+  getInteriorId?: () => InteriorId | null;
+  /** true, solange der Spieler in einer Wohnung ist. */
+  getInSafehouse?: () => boolean;
+  /** true = Hintergrundmusik in den Einstellungen aktiviert. */
+  getMusicEnabled?: () => boolean;
+  /** Polizei-Audio-Zustand (Sirene/Heli) für Position und Nähe. */
+  getPoliceAudio?: (listenerX: number, listenerZ: number) => SoundscapePoliceInfo | null;
 }
 
 /** Bodenbelag für Schritte nach Stadtlage. */
@@ -44,8 +56,6 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
-/** Radius, in dem das Autoradio zu Fuss noch leise mitspielt. */
-const RADIO_NEAR_RADIUS = 15;
 
 /**
  * Koordiniert das komplette Web-GTA-Audio (Hupe, Radio, Ambience, Zusatz-Effekte).
@@ -73,6 +83,14 @@ export class GameAudio {
   private readonly radio: RadioAudio;
   private readonly ambient: AmbientAudio;
   private readonly sfx: SfxAudio;
+  private readonly city: CitySoundscape;
+  private readonly bgm: BackgroundMusic;
+  private readonly getInteriorId: (() => InteriorId | null) | null;
+  private readonly getInSafehouse: (() => boolean) | null;
+  private readonly getMusicEnabled: (() => boolean) | null;
+  private readonly getPoliceAudio:
+    | ((listenerX: number, listenerZ: number) => SoundscapePoliceInfo | null)
+    | null;
 
   private readonly overlay: HTMLDivElement;
   private readonly radioBadge: HTMLDivElement;
@@ -99,6 +117,16 @@ export class GameAudio {
   private lastCashSoundAt = 0;
   private lastCash: number | null = null;
   private disposed = false;
+  private prevSprinting = false;
+  private prevCrouching = false;
+  private prevVaulting = false;
+  private prevParachute = false;
+  private prevParachuteLanded = false;
+  private prevMedkits: number | null = null;
+  private prevWeaponId: string | null = null;
+  private startMenuOpen = false;
+  private pausedState = false;
+  private readonly trafficCarsRef: readonly SoundscapeTrafficCar[];
 
   constructor(options: GameAudioOptions) {
     this.audio = options.audio;
@@ -112,11 +140,18 @@ export class GameAudio {
     this.lowQuality = options.lowQuality ?? false;
     this.getUiMode = options.getUiMode ?? null;
     this.isInteriorCheck = options.isInterior ?? null;
+    this.getInteriorId = options.getInteriorId ?? null;
+    this.getInSafehouse = options.getInSafehouse ?? null;
+    this.getMusicEnabled = options.getMusicEnabled ?? null;
+    this.getPoliceAudio = options.getPoliceAudio ?? null;
 
     this.horn = new HornAudio(this.audio);
     this.radio = new RadioAudio(this.audio);
     this.ambient = new AmbientAudio(this.audio);
     this.sfx = new SfxAudio(this.audio);
+    this.city = new CitySoundscape(this.audio);
+    this.bgm = new BackgroundMusic(this.audio);
+    this.trafficCarsRef = this.traffic?.cars?.cars ?? [];
     this.radio.setLowQuality(this.lowQuality);
     this.ambient.setLowQuality(this.lowQuality);
     this.radio.setInVehicle(this.vehicles.manager.active !== null);
@@ -232,6 +267,17 @@ export class GameAudio {
         if (this.lastCash !== null && cash > this.lastCash + 0.5) this.playCashSound();
         this.lastCash = cash;
       }),
+      this.bus.on('onPhoneCue', ({ kind }) => {
+        if (kind === 'ring') this.sfx.playPhoneRing();
+        else this.sfx.playPhoneVibrate();
+      }),
+      this.bus.on('onWeaponChange', ({ weaponId }) => {
+        // Erster Stand beim Laden ist kein „Waffe ziehen“; jeder Wechsel danach schon.
+        if (this.prevWeaponId !== null && this.prevWeaponId !== weaponId) {
+          this.sfx.playWeaponDraw();
+        }
+        this.prevWeaponId = weaponId;
+      }),
     );
 
     this.startPump();
@@ -252,13 +298,59 @@ export class GameAudio {
     const pz = active ? active.physics.z : controller.position.z;
     const dayState = this.renderer.dayState;
     const nightFactor = clamp(dayState?.nightFactor ?? 0, 0, 1);
+    const rain = interior ? 0 : this.renderer.rain.currentIntensity;
+    const low = this.lowQuality || this.renderer.preset?.name === 'low';
     this.ambient.update(
       step,
       speed,
-      interior ? 0 : this.renderer.rain.currentIntensity,
+      rain,
       interior ? 999 : Math.max(0, WATERLINE_Z - pz),
       interior ? { nightFactor: 0, dayFactor: 0 } : { nightFactor, dayFactor: 1 - nightFactor },
     );
+
+    // --- Stadt-Sound überall: Ortsklänge, Stimmen, Positional-Audio, Hintergrundmusik
+    const vehicleAlive = active !== null && !active.physics.destroyed;
+    const listenerX = vehicleAlive ? active.physics.x : controller.position.x;
+    const listenerZ = vehicleAlive ? active.physics.z : controller.position.z;
+    const listenerYaw = this.player.camera?.yaw ?? (vehicleAlive ? active.physics.heading : 0);
+    const interiorId = this.getInteriorId?.() ?? null;
+    const inSafehouse = this.getInSafehouse?.() === true;
+    const musicEnabled = this.getMusicEnabled?.() !== false;
+    const hours = dayState?.timeHours ?? 12;
+    const plan = selectAmbientPlan({
+      x: listenerX,
+      z: listenerZ,
+      hours,
+      nightFactor,
+      rain,
+      interior: interiorId,
+      inSafehouse,
+      lowQuality: low,
+      musicEnabled,
+    });
+    const policeAudio = this.getPoliceAudio ? this.getPoliceAudio(listenerX, listenerZ) : null;
+    this.city.update(
+      step,
+      {
+        listenerX,
+        listenerZ,
+        listenerYaw,
+        hours,
+        nightFactor,
+        rain,
+        interiorId,
+        inSafehouse,
+        inVehicle: vehicleAlive,
+        lowQuality: low,
+        musicEnabled,
+        activeVehicleSpeed: vehicleAlive ? Math.abs(active.physics.speed) : 0,
+        activeFlatTireMask: vehicleAlive ? active.physics.tireMask : 0,
+        trafficCars: this.trafficCarsRef,
+        police: policeAudio,
+      },
+      plan,
+    );
+    this.bgm.update(step, !this.startMenuOpen && !this.pausedState, plan.music);
 
     // --- Motorsound: Schadensgrad für Fehlzündungen mitgeben.
     if (active) {
@@ -327,6 +419,23 @@ export class GameAudio {
         if (this.prevGrounded && controller.velocity.y > 2) this.sfx.playJump();
         this.stepTimer = 0;
       }
+      // Eigene Sounds: Sprint, Ducken, Vaulten, Fallschirm, Medkit.
+      if (controller.sprinting && !this.prevSprinting) this.sfx.playSprint();
+      this.prevSprinting = controller.sprinting;
+      if (controller.crouching !== this.prevCrouching) {
+        this.sfx.playCrouch(controller.crouching);
+        this.prevCrouching = controller.crouching;
+      }
+      if (controller.vaulting && !this.prevVaulting) this.sfx.playVault();
+      this.prevVaulting = controller.vaulting;
+      if (controller.parachuteDeployed && !this.prevParachute) this.sfx.playParachuteOpen();
+      this.prevParachute = controller.parachuteDeployed;
+      if (controller.parachuteLanded && !this.prevParachuteLanded) this.sfx.playParachuteLand();
+      this.prevParachuteLanded = controller.parachuteLanded;
+      if (this.prevMedkits !== null && controller.medkits < this.prevMedkits) {
+        this.sfx.playMedkit();
+      }
+      this.prevMedkits = controller.medkits;
       this.prevGrounded = controller.grounded;
       this.prevVy = controller.velocity.y;
 
@@ -343,6 +452,12 @@ export class GameAudio {
       this.prevGrounded = controller.grounded;
       this.prevVy = controller.velocity.y;
       this.prevReloading = false;
+      this.prevSprinting = false;
+      this.prevCrouching = controller.crouching;
+      this.prevVaulting = controller.vaulting;
+      this.prevParachute = controller.parachuteDeployed;
+      this.prevParachuteLanded = controller.parachuteLanded;
+      this.prevMedkits = controller.medkits;
     }
 
     // --- Verkehrs-KI hupt (Honk-Zähler des TrafficSystem, alle 0,5 s geprüft)
@@ -393,6 +508,8 @@ export class GameAudio {
     this.horn.dispose();
     this.radio.dispose();
     this.ambient.dispose();
+    this.city.dispose();
+    this.bgm.dispose();
     this.sfx.dispose();
     this.overlay.remove();
     this.radioBadge.remove();
@@ -430,8 +547,13 @@ export class GameAudio {
       }
     }
     const low = this.lowQuality || this.renderer.preset?.name === 'low';
+    this.startMenuOpen = startMenu;
+    this.pausedState = paused;
     this.radio.setLowQuality(low);
     this.ambient.setLowQuality(low);
+    // Stadt-Ambience und Hintergrundmusik in Menü/Pause weich absenken.
+    this.city.setDucked(startMenu || paused);
+    this.bgm.setSuspended(startMenu || paused);
     this.radio.setInVehicle(inVehicle);
     this.radio.setNearVehicle(!inVehicle && near);
     this.radio.setPaused(paused);

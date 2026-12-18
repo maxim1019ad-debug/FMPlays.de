@@ -87,6 +87,11 @@ export interface PhoneUiOptions {
   onTeleportToStart(): void;
   onCallCar(specId: string | null): PhoneCarCallResult;
   onVolume(volume: number): void;
+  onSfxVolume?(volume: number): void;
+  onAmbienceVolume?(volume: number): void;
+  onMusicVolume?(volume: number): void;
+  onRadioVolume?(volume: number): void;
+  onMusicEnabled?(enabled: boolean): void;
   onLookSensitivity(value: LookSensitivity): void;
   onCarCameraMode(value: CarCameraMode): void;
   onCrouchMode(value: CrouchMode): void;
@@ -1054,7 +1059,38 @@ export class PhoneUi {
       this.opts.onVolume(value);
     });
     volumeRow.append(slider, volValue);
-    wrap.appendChild(field('Lautstärke', volumeRow));
+    wrap.appendChild(field('Gesamtlautstärke', volumeRow));
+
+    const mixSliders: Array<[
+      string,
+      string,
+      number,
+      ((volume: number) => void) | undefined,
+    ]> = [
+      ['Effekte', 'sfx', settings.sfxVolume, this.opts.onSfxVolume],
+      ['Umgebung', 'ambience', settings.ambienceVolume, this.opts.onAmbienceVolume],
+      ['Musik', 'music', settings.musicVolume, this.opts.onMusicVolume],
+      ['Radio', 'radio', settings.radioVolume, this.opts.onRadioVolume],
+    ];
+    for (const [label, key, current, onChange] of mixSliders) {
+      const row = el('div', 'wg-phone-field__slider');
+      const input = el('input', 'wg-phone-slider');
+      input.type = 'range';
+      input.min = '0';
+      input.max = '100';
+      input.step = '5';
+      input.value = String(Math.round(current * 100));
+      input.dataset.mix = key;
+      input.setAttribute('aria-label', `Lautstärke ${label}`);
+      const valueLabel = el('span', 'wg-phone-field__value', `${Math.round(current * 100)} %`);
+      input.addEventListener('input', () => {
+        const value = Math.max(0, Math.min(1, Number(input.value) / 100));
+        valueLabel.textContent = `${Math.round(value * 100)} %`;
+        onChange?.(value);
+      });
+      row.append(input, valueLabel);
+      wrap.appendChild(field(label, row));
+    }
 
     const segments = <T extends string>(
       label: string,
@@ -1134,6 +1170,7 @@ export class PhoneUi {
       });
       wrap.appendChild(field(label, btn));
     };
+    toggle('Hintergrundmusik', settings.musicEnabled, 'music', (next) => this.opts.onMusicEnabled?.(next));
     toggle('Zielhilfe', settings.aimAssist, 'aimassist', (next) => this.opts.onAimAssist(next));
     toggle('Vibration', settings.vibration, 'vibration', (next) => this.opts.onVibration(next));
 

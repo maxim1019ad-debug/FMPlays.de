@@ -164,7 +164,8 @@ Modell gefunden; diese beiden Gebäudetypen bleiben prozedural (siehe `src/webgt
 
 ## Audio (Web GTA) – echte Aufnahmen
 
-Alle Aufnahmen unter `audio/` stammen von **Freesound.org** und stehen unter **CC0 1.0 Universal (Public Domain)**.
+Die unten gelisteten Aufnahmen unter `audio/` stammen von **Freesound.org** und stehen unter **CC0 1.0 Universal (Public Domain)**.
+Dazu kommen die im Abschnitt „Audio (Web GTA) – eigene Synthese (ab v2.5)“ genannten, selbst erzeugten Klänge (keine Fremdaufnahmen).
 Es wurden die HQ-MP3-Vorschauversionen der jeweiligen CC0-Uploads geladen (Freesound-ID im Quelllink) und mit ffmpeg
 auf Web-Größe gebracht (MP3, 44,1 kHz, 80–96 kbit/s, mono für Effekte, stereo für Ambiente/Musik, leichte Lautheitsanpassung,
 Loops/Kürzungen mit kurzen Ein-/Ausblendungen). Gesamtgröße: 6.3 MB (Stand dieser Bearbeitung).
@@ -216,3 +217,22 @@ Mückensummen sowie der optionale Synthese-Fallback) bleiben weiterhin synthetis
 | `audio/thunder.mp3` | https://freesound.org/people/Emulius/sounds/744722/ | Emulius | Thunder 07 by Emulius | CC0 1.0 |
 | `audio/tire_screech.mp3` | https://freesound.org/people/audible-edge/sounds/71736/ | audible-edge | Chrysler LHS tire squeal 01 (04-25-2009).wav by audible-edge | CC0 1.0 |
 | `audio/wind.mp3` | https://freesound.org/people/florianreichelt/sounds/459981/ | florianreichelt | Strong Wind by florianreichelt | CC0 1.0 |
+
+## Audio (Web GTA) – eigene Synthese (ab v2.5)
+
+Die folgenden 40 Dateien unter `audio/` wurden komplett selbst erzeugt: mit einem kleinen Node-Skript
+(`scripts/generate-webgta-sounds.mjs`) aus Sinustönen, gefiltertem Rauschen, Hüllkurven und einfachen
+Soundeffekt-Bausteinen. Es sind **keine fremden Aufnahmen** enthalten; die Dateien stehen wie der übrige
+Spielcode unter **CC0 1.0 Universal (Public Domain)**. Format: MP3 (44,1 kHz, mono, 48–80 kbit/s,
+kurze Länge), insgesamt ca. 675 KB. Damit ist der Audio-Ordner zusammen mit den Freesound-Dateien ca. 7,1 MB groß.
+
+| Gruppe | Dateien | Inhalt |
+|---|---|---|
+| Stadt & Orte | `traffic_pass_1.mp3`, `traffic_pass_2.mp3`, `construction.mp3`, `pub_music.mp3`, `market.mp3`, `harbor_crane.mp3`, `lagoon_waves.mp3`, `subway.mp3`, `aircraft_heli.mp3`, `aircraft_plane.mp3` | Vorbeifahrender Verkehr, Baustelle, Kneipenmusik, Markt, Hafenkran, Lagunenwellen, U-Bahn/Zug, Helikopter, Flugzeug |
+| Stimmen & Atmosphäre | `voices_1.mp3`–`voices_4.mp3`, `laugh_1.mp3`, `laugh_2.mp3`, `cafe_murmur.mp3`, `cafe_cups.mp3`, `bar_crowd.mp3` | Ambientes Stimmengewirr, Lachen, Café- und Kneipenstimmung |
+| Gebäude & Läden | `door_building_open.mp3`, `door_building_close.mp3`, `checkout.mp3`, `tool_screw.mp3`, `tool_impact.mp3`, `workshop_motor.mp3` | Gebäudetüren, Ladenkasse, Schraubendreher, Schlagschrauber, Werkstattmotor |
+| Spieler-Aktionen | `sprint_burst.mp3`, `jump.mp3`, `land.mp3`, `vault.mp3`, `crouch.mp3`, `weapon_draw.mp3`, `phone_vibrate.mp3`, `phone_ring.mp3`, `medkit.mp3`, `parachute_open.mp3`, `parachute_land.mp3`, `flat_tire.mp3` | Sprint, Sprung, Landung, Vaulten, Ducken, Waffe ziehen, Handy, Medkit, Fallschirm, platter Reifen (Schleifen) |
+| Hintergrundmusik | `music_day.mp3`, `music_night.mp3`, `music_kiez.mp3`, `music_quiet.mp3` | Dezente Endlos-Schleifen für Tag, Nacht, Kiez und ruhige Gegend |
+
+Hinweis: Die vorhandenen Freesound-Dateien `jump.mp3`, `land.mp3`, `door_open.mp3`, `door_close.mp3`, `siren_*.mp3`
+und die Radio-Sender bleiben unverändert in Gebrauch; die neuen Klänge ergänzen sie additiv.

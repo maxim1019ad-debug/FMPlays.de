@@ -109,8 +109,9 @@ export class SfxAudio {
     };
   }
 
-  /** Sprung: kurzer Luftzug. */
+  /** Sprung: eigene kurze Aufnahme, sonst kurzer Luftzug. */
   playJump(): void {
+    if (this.playRecorded(['jump'], 0.62)) return;
     const ctx = this.ctx;
     const bus = this.bus;
     const noise = this.noise;
@@ -136,7 +137,7 @@ export class SfxAudio {
     };
   }
 
-  /** Landung: dumpfer Aufprall, Stärke 0..1. */
+  /** Landung: eigene Aufnahme (Aufprall), Stärke 0..1; sonst Synthese. */
   playLand(intensity = 0.6): void {
     const ctx = this.ctx;
     const bus = this.bus;
@@ -144,6 +145,7 @@ export class SfxAudio {
     if (!ctx || !bus) return;
     const now = ctx.currentTime;
     const level = clamp(intensity, 0.2, 1);
+    if (this.playRecorded(['land'], 0.55 + level * 0.35)) return;
     if (noise) {
       const src = ctx.createBufferSource();
       src.buffer = noise;
@@ -320,6 +322,90 @@ export class SfxAudio {
       thumpGain.disconnect();
     };
     if (!open) this.click(now + 0.05, 1900, 0.06, 0.025);
+  }
+
+  /** Eigene Aufnahme aus /assets/webgta/audio/ abspielen; false = nicht geladen (Fallback). */
+  private playRecorded(names: readonly SampleName[], gain = 0.7, rateJitter = 0.04): boolean {
+    const ctx = this.ctx;
+    const bus = this.bus;
+    if (!ctx || !bus) return false;
+    preloadSamples(ctx, names as SampleName[]);
+    for (const name of names) {
+      const sample = getSample(ctx, name);
+      if (!sample) continue;
+      startBuffer(ctx, sample, bus, {
+        gain,
+        playbackRate: 1 + (Math.random() * 2 - 1) * rateJitter,
+      });
+      return true;
+    }
+    return false;
+  }
+
+  /** Sprint-Antritt (eigener kurzer Atem-/Windstoß). */
+  playSprint(): void {
+    this.playRecorded(['sprint_burst'], 0.5);
+  }
+
+  /** Ducken/Schleichen: kurzes Absenken/Rascheln. */
+  playCrouch(down = true): void {
+    this.playRecorded(['crouch'], down ? 0.45 : 0.32, 0.08);
+  }
+
+  /** Vaulten/Klettern über ein Hindernis. */
+  playVault(): void {
+    this.playRecorded(['vault'], 0.58);
+  }
+
+  /** Waffe ziehen/wechseln: Metall-Klick und Gleiten. */
+  playWeaponDraw(): void {
+    this.playRecorded(['weapon_draw'], 0.55);
+  }
+
+  /** Handy-Vibration (kurz, dreifach). */
+  playPhoneVibrate(): void {
+    this.playRecorded(['phone_vibrate'], 0.62);
+  }
+
+  /** Handy-Klingeln. */
+  playPhoneRing(): void {
+    this.playRecorded(['phone_ring'], 0.55);
+  }
+
+  /** Medkit benutzen: Reißverschluss, Sprühnebel, kurzer Bestätigungston. */
+  playMedkit(): void {
+    this.playRecorded(['medkit'], 0.6);
+  }
+
+  /** Fallschirm öffnet sich (Segel + Stoff-Flattern). */
+  playParachuteOpen(): void {
+    this.playRecorded(['parachute_open'], 0.72);
+  }
+
+  /** Fallschirm-Landung (Aufprall + Stoff). */
+  playParachuteLand(): void {
+    this.playRecorded(['parachute_land'], 0.64);
+  }
+
+  /** Gebäudetür (eigene Aufnahme), getrennt von der Autotür. */
+  playBuildingDoor(open: boolean): void {
+    const ok = this.playRecorded([open ? 'door_building_open' : 'door_building_close'], 0.68);
+    if (!ok) this.playDoor(open);
+  }
+
+  /** Ladenkasse: Scan-Blip, Schublade, Münzen. */
+  playCheckout(): void {
+    if (!this.playRecorded(['checkout'], 0.72)) this.playCash();
+  }
+
+  /** Werkstatt: Schraubendreher-Ratsche. */
+  playToolScrew(): void {
+    this.playRecorded(['tool_screw'], 0.5, 0.08);
+  }
+
+  /** Werkstatt: Schlagschrauber. */
+  playToolImpact(): void {
+    this.playRecorded(['tool_impact'], 0.46, 0.06);
   }
 
   /** Nitro-Zündung: Druckstoß + aufsteigendes Zischen. */

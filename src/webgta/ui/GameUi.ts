@@ -18,6 +18,7 @@ import type {
   JoystickMode,
   LookSensitivity,
   SaveManager,
+  SettingsSave,
   SteeringSensitivity,
   TouchMode,
 } from '../save/SaveManager';
@@ -296,6 +297,11 @@ export class GameUi {
       onRestart: () => this.restart(),
       onPreset: (preset) => this.changePreset(preset),
       onVolume: (volume) => this.changeVolume(volume),
+      onSfxVolume: (volume) => this.changeMixSetting('sfxVolume', volume),
+      onAmbienceVolume: (volume) => this.changeMixSetting('ambienceVolume', volume),
+      onMusicVolume: (volume) => this.changeMixSetting('musicVolume', volume),
+      onRadioVolume: (volume) => this.changeMixSetting('radioVolume', volume),
+      onMusicEnabled: (enabled) => this.changeMusicEnabled(enabled),
       onTouchMode: (mode) => this.changeTouchMode(mode),
       onAimAssist: (enabled) => this.changeAimAssist(enabled),
       onSteeringSensitivity: (value) => this.changeSteeringSensitivity(value),
@@ -350,9 +356,20 @@ export class GameUi {
       onSetWaypoint: (x, z, label) => options.onSetWaypoint?.(x, z, label),
       onClearWaypoint: () => options.onClearWaypoint?.(),
       onTeleportToStart: () => this.onTeleportToTargetCallback?.(),
-      onCallCar: (specId) =>
-        options.onCallCar?.(specId) ?? { ok: false, message: 'Auto rufen ist gerade nicht verfügbar.' },
+      onCallCar: (specId) => {
+        const result = options.onCallCar?.(specId) ?? {
+          ok: false,
+          message: 'Auto rufen ist gerade nicht verfügbar.',
+        };
+        if (result.ok) this.bus.emit('onPhoneCue', { kind: 'ring' });
+        return result;
+      },
       onVolume: (volume) => this.changeVolume(volume),
+      onSfxVolume: (volume) => this.changeMixSetting('sfxVolume', volume),
+      onAmbienceVolume: (volume) => this.changeMixSetting('ambienceVolume', volume),
+      onMusicVolume: (volume) => this.changeMixSetting('musicVolume', volume),
+      onRadioVolume: (volume) => this.changeMixSetting('radioVolume', volume),
+      onMusicEnabled: (enabled) => this.changeMusicEnabled(enabled),
       onLookSensitivity: (value) => this.changeLookSensitivity(value),
       onCarCameraMode: (value) => this.changeCarCameraMode(value),
       onCrouchMode: (mode) => this.changeCrouchMode(mode),
@@ -366,7 +383,7 @@ export class GameUi {
     });
 
     this.menus.setSettings(settings);
-    this.audio.setVolume(settings.volume);
+    this.applySoundSettings(settings);
     this.onAimAssistCallback?.(settings.aimAssist);
     this.onSteeringSensitivityCallback?.(settings.steeringSensitivity);
     this.onLookSensitivityCallback?.(settings.lookSensitivity);
@@ -469,7 +486,7 @@ export class GameUi {
   private restoreLoadedState(state: GameSave): void {
     this.unlockAudio();
     this.menus.setSettings(state.settings);
-    this.audio.setVolume(state.settings.volume);
+    this.applySoundSettings(state.settings);
     this.onAimAssistCallback?.(state.settings.aimAssist);
     this.onSteeringSensitivityCallback?.(state.settings.steeringSensitivity);
     this.onLookSensitivityCallback?.(state.settings.lookSensitivity);
@@ -513,6 +530,7 @@ export class GameUi {
   openPhone(): void {
     if (!this.phone || !this.playing || this.phone.isOpen()) return;
     if (this.input.isEnabled === false) return;
+    this.bus.emit('onPhoneCue', { kind: 'vibrate' });
     this.input.setEnabled(false);
     this.input.resetState();
     this.touch.setEnabled(false);
@@ -610,10 +628,41 @@ export class GameUi {
   private unlockAudio(): void {
     void this.audio.unlock().then((ready) => {
       if (ready) {
-        this.audio.setVolume(this.save.state.settings.volume);
+        this.applySoundSettings(this.save.state.settings);
         this.bus.emit('onAudioUnlock', { ready: true });
       }
     });
+  }
+
+  /** Setzt Master sowie die getrennten Pegel für Effekte, Umgebung, Musik und Radio. */
+  private applySoundSettings(settings: SettingsSave): void {
+    this.audio.setVolume(settings.volume);
+    this.audio.setMixLevels({
+      sfx: settings.sfxVolume,
+      ambience: settings.ambienceVolume,
+      music: settings.musicEnabled ? settings.musicVolume : 0,
+      radio: settings.radioVolume,
+    });
+  }
+
+  /** Getrennte Lautstärke (Effekte/Umgebung/Musik/Radio) ändern, anwenden und speichern. */
+  private changeMixSetting(
+    key: 'sfxVolume' | 'ambienceVolume' | 'musicVolume' | 'radioVolume',
+    value: number,
+  ): void {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
+    this.save.updateSettings({ [key]: clamped });
+    this.save.save('settings');
+    this.applySoundSettings(this.save.state.settings);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  /** Hintergrundmusik ein-/ausschalten; der Pegel wird sofort angewendet. */
+  private changeMusicEnabled(enabled: boolean): void {
+    this.save.updateSettings({ musicEnabled: enabled });
+    this.save.save('settings');
+    this.applySoundSettings(this.save.state.settings);
+    this.menus.setSettings(this.save.state.settings);
   }
 
   // ------------------------------------------------------------ Einstellungen
@@ -630,7 +679,7 @@ export class GameUi {
     const clamped = Math.max(0, Math.min(1, volume));
     this.save.updateSettings({ volume: clamped });
     this.save.save('settings');
-    this.audio.setVolume(clamped);
+    this.applySoundSettings(this.save.state.settings);
     this.menus.setSettings(this.save.state.settings);
   }
 

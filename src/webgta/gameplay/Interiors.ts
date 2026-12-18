@@ -1494,7 +1494,7 @@ export class Interiors {
     this.opts.shops.setInteriorMode(true);
     this.opts.shops.closePanel();
     this.opts.autohaus.closePanel();
-    this.sfx.playDoor(true);
+    this.sfx.playBuildingDoor(true);
 
     this.exitBtn.hidden = false;
     this.bannerTitleEl.textContent = def.name;
@@ -1526,7 +1526,7 @@ export class Interiors {
     this.exitBtn.hidden = true;
     this.bannerEl.hidden = true;
     this.hideHint();
-    if (playSound) this.sfx.playDoor(false);
+    if (playSound) this.sfx.playBuildingDoor(false);
   }
 
   private restoreWorldRig(): void {
@@ -1674,7 +1674,7 @@ export class Interiors {
     this.opts.shops.setInteriorMode(true);
     this.opts.shops.closePanel();
     this.opts.autohaus.closePanel();
-    this.sfx.playDoor(true);
+    this.sfx.playBuildingDoor(true);
 
     this.exitBtn.hidden = false;
     this.bannerTitleEl.textContent = def.name;
@@ -1702,7 +1702,7 @@ export class Interiors {
     this.exitBtn.hidden = true;
     this.bannerEl.hidden = true;
     this.hideHint();
-    if (playSound) this.sfx.playDoor(false);
+    if (playSound) this.sfx.playBuildingDoor(false);
   }
 
   private sleepInSafehouse(): void {
