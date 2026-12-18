@@ -29,8 +29,8 @@
   Autohaus Neon Bay (-150.4, -280; Ausstellung auf dem Parkplatz x=-136, z=-296..-256), Lobby
   (-169.5, -200), Café Palmenhof (168.8, -180), Kneipe Zum Rostigen Anker (-200, 648), 24/7 Späti
   (40, -86.2). Keine Probefahrt (bewusst weggelassen). Keine neuen Binärdateien (0 MB).
-- **Checks**: `npx tsc -p tsconfig.webgta.json --noEmit` grün, `npm run build` grün,
-  `npm test` 327/327 grün. Browser (Cloud-Browser, Dev-Server 3029, 390x844 und 844x390):
+- **Checks** (nach Rebase auf `origin/main` e2537c3 inkl. Story/Multiplayer):
+  `npx tsc -p tsconfig.webgta.json --noEmit` grün, `npm run build` grün, `npm test` 388/388 grün. Browser (Cloud-Browser, Dev-Server 3029, 390x844 und 844x390):
   Autohaus betreten per E + per großem Button, Theke öffnet Panel, Vipera gekauft (Geld −4000,
   Garage + Vipera, gespeichert), verkauft (+2400), letztes Auto gesperrt, Verlassen per Button und
   per Tür, Werkstatt/Waffenladen/Imbiss-Panel an der Theke offen + ESC schließt, Kneipe/Lobby/Café/

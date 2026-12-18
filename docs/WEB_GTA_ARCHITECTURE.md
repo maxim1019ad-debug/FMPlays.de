@@ -484,7 +484,7 @@ behält aber die Einstellungen.
 
 ## 11. Tests und E2E
 
-- **Unit-/Logiktests**: `npm test` (Node-Test-Runner mit `tsx`), aktuell **327 Tests** grün
+- **Unit-/Logiktests**: `npm test` (Node-Test-Runner mit `tsx`), aktuell **388 Tests** grün
   (Stand 18.12.2026, `npm test`; inkl. `gameplay/interiors.test.ts`: Betreten/Verlassen, Autohaus
   Kaufen/Verkaufen/letztes Auto, Speichern der Garage). Abgedeckt u. a. EventBus,
   GameLoop, Input-Bindings/Touch-Puffer, Tag-/Nacht-Zyklus, Wetter, Presets, Welt/Ampeln/Props/
