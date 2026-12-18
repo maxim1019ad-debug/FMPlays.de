@@ -46,6 +46,8 @@ export interface VehicleSave {
   y: number;
   z: number;
   heading: number;
+  /** Lackfarbe (Hex, 0 = Standardfarbe des Fahrzeugs). */
+  color?: number;
 }
 
 export interface TimeSave {
@@ -191,7 +193,7 @@ export function createDefaultSave(nowMs = 0): GameSave {
       },
     },
     wanted: { level: 0, heat: 0, inPursuit: false },
-    vehicle: { id: null, name: null, health: 0, x: 0, y: 0, z: 0, heading: 0 },
+    vehicle: { id: null, name: null, health: 0, x: 0, y: 0, z: 0, heading: 0, color: 0 },
     time: { hours: 17.5, day: 1 },
     missions: { completed: [], failed: [], active: null, checkpointIndex: 0 },
     pickups: { collected: [] },
@@ -261,6 +263,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     y: clampNumber(vehicleRaw.y, 0, -1000, 10000),
     z: clampNumber(vehicleRaw.z, 0, -100000, 100000),
     heading: clampNumber(vehicleRaw.heading, 0, -Math.PI * 4, Math.PI * 4),
+    color: Math.round(clampNumber(vehicleRaw.color, 0, 0, 0xffffff)),
   };
 
   const timeRaw = asRecord(root.time);
@@ -549,7 +552,7 @@ export class SaveManager {
 
   updateVehicle(vehicle: VehicleSave | null): void {
     if (!vehicle) {
-      this.current.vehicle = { id: null, name: null, health: 0, x: 0, y: 0, z: 0, heading: 0 };
+      this.current.vehicle = { id: null, name: null, health: 0, x: 0, y: 0, z: 0, heading: 0, color: 0 };
       return;
     }
     this.current.vehicle = {
@@ -560,6 +563,10 @@ export class SaveManager {
       y: clampNumber(vehicle.y, 0, -1000, 10000),
       z: clampNumber(vehicle.z, 0, -100000, 100000),
       heading: clampNumber(vehicle.heading, 0, -Math.PI * 4, Math.PI * 4),
+      color:
+        typeof vehicle.color === 'number' && Number.isFinite(vehicle.color)
+          ? Math.round(Math.min(0xffffff, Math.max(0, vehicle.color)))
+          : 0,
     };
   }
 

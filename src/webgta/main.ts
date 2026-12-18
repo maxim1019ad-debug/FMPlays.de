@@ -29,6 +29,7 @@ import { PlayerModule } from './player/PlayerModule';
 import { PoliceSystem, WANTED_THRESHOLDS } from './police';
 import { SaveManager, createDefaultSave, type GameSave, type WeaponsSave } from './save/SaveManager';
 import { TrafficSystem, type PlayerVehicleInfo, type TrafficCarKind } from './traffic';
+import { Shops } from './gameplay/Shops';
 import { GameUi } from './ui/GameUi';
 import { VehicleShowcase } from './vehicle/VehicleShowcase';
 import type { ColliderBox } from './vehicle/VehiclePhysics';
@@ -473,6 +474,7 @@ async function boot(): Promise<void> {
       y: 0,
       z: physics.z,
       heading: physics.heading,
+      color: entry.rig.bodyColor,
     });
   });
 
@@ -723,6 +725,7 @@ async function boot(): Promise<void> {
   let ui: GameUi | null = null;
   let gameAudio: GameAudio | null = null;
   let missions: MissionSystem | null = null;
+  let shops: Shops | null = null;
   loop.setCallbacks({
     fixedUpdate(dt) {
       if (autoCycle) {
@@ -789,6 +792,7 @@ async function boot(): Promise<void> {
       police.update(dt);
       traffic.update(dt);
       missions?.update(dt);
+      shops?.update(dt);
       // Sirene bei laufender Fahndung: Fußgänger in der Nähe geraten in Panik.
       sirenTimer -= dt;
       if (sirenTimer <= 0 && police.getDebugState().inPursuit) {
@@ -829,6 +833,7 @@ async function boot(): Promise<void> {
               y: 0,
               z: p.z,
               heading: p.heading,
+              color: active.rig.bodyColor,
             });
           } else {
             ui.setTelemetry(false, 0, 0, 0);
@@ -916,6 +921,7 @@ async function boot(): Promise<void> {
   const applyWeaponsFromSave = (weapons: WeaponsSave): void => {
     // Kopie anlegen: setAmmo/equip lösen onWeaponChange aus, das den Spielstand mutiert.
     const ids = ['fists', 'pistol', 'smg', 'shotgun'] as const;
+    player.combat.setOwned(weapons.owned);
     const active = weapons.active;
     const slots = ids.map((id) => {
       const slot = weapons.slots[id];
@@ -983,6 +989,7 @@ async function boot(): Promise<void> {
     syncTimeUi();
     missions?.syncFromSave();
     save.updateMissions({ active: null, checkpointIndex: 0 });
+    shops?.closePanel();
   };
 
   /** „Weiter“: gespeicherten Stand vollständig wiederherstellen. */
@@ -1025,6 +1032,9 @@ async function boot(): Promise<void> {
         const maxHealth = entry.physics.spec.maxHealth;
         const savedHealth = state.vehicle.health > 0 ? state.vehicle.health : maxHealth;
         entry.physics.health = Math.max(1, Math.min(maxHealth, savedHealth));
+        if (typeof state.vehicle.color === 'number' && state.vehicle.color > 0) {
+          entry.rig.setBodyColor(state.vehicle.color);
+        }
         if (vehicles.manager.enterVehicle(entry)) {
           player.touch.reset();
           player.setOnFoot(false);
@@ -1068,6 +1078,22 @@ async function boot(): Promise<void> {
     },
   });
   ui.setMinimapData(world.minimap);
+
+  // Läden (Werkstatt, Waffenladen, Imbiss): Marker, Hinweis, Kaufpanel, Speichern.
+  shops = new Shops({
+    scene: renderer.scene,
+    bus,
+    input,
+    audio,
+    vfx: renderer.vfx,
+    player,
+    vehicles: vehicles.manager,
+    police,
+    save,
+    world,
+    minimap: ui.hud.minimap,
+    root: appElement,
+  });
 
   // Komplettes Audio (Hupe, Radio, Ambience, Zusatz-Effekte) – nutzt die bestehende AudioEngine.
   gameAudio = new GameAudio({
@@ -1127,6 +1153,7 @@ async function boot(): Promise<void> {
     trafficSystem: traffic,
     police,
     missions,
+    shops,
     wanted: () => police.wanted,
     getWorldState: () => world.getState(),
     ramProps: (x: number, z: number, dirX: number, dirZ: number, strength: number, radius = 2.4) =>
@@ -1180,6 +1207,7 @@ async function boot(): Promise<void> {
     rain: renderer.rain,
     nightLights: renderer.nightLights,
     player,
+    vehicles: vehicles.manager,
     damageVehicle: (amount: number) => vehicles.damageActive(amount),
     getDayPhase,
     ui,
@@ -1200,6 +1228,7 @@ async function boot(): Promise<void> {
     traffic.dispose();
     police.dispose();
     missions?.dispose();
+    shops?.dispose();
     player.dispose();
     ui?.dispose();
     save.dispose();

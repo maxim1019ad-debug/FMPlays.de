@@ -38,6 +38,7 @@ export class Minimap {
   private wantedLevel = 0;
   private wantedHeat = 0;
   private wantedPursuit = false;
+  private shops: readonly { x: number; z: number; color: string }[] = [];
 
   private lastDrawMs = -Infinity;
   private dirty = true;
@@ -96,6 +97,12 @@ export class Minimap {
     this.targetX = x;
     this.targetZ = z;
     this.targetActive = active;
+    this.dirty = true;
+  }
+
+  /** Läden (Werkstatt, Waffenladen, Imbiss) als dezente Punkte in eigener Farbe. */
+  setShops(shops: readonly { x: number; z: number; color: string }[]): void {
+    this.shops = shops;
     this.dirty = true;
   }
 
@@ -215,6 +222,20 @@ export class Minimap {
         ctx.lineWidth = 1;
         ctx.stroke();
       }
+    }
+
+    // Läden (eigene Farbe, nicht gelb wie die Missionsziele)
+    for (const shop of this.shops) {
+      const px = sx(shop.x);
+      const py = sy(shop.z);
+      if (px < 4 || py < 4 || px > size - 4 || py > size - 4) continue;
+      ctx.beginPath();
+      ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = shop.color;
+      ctx.fill();
+      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = 'rgba(4, 8, 16, 0.95)';
+      ctx.stroke();
     }
 
     // Missionsziel (gelb)

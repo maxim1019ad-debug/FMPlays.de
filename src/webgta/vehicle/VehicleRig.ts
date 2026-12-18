@@ -342,6 +342,11 @@ export class VehicleRig {
     return this.hasTemplate;
   }
 
+  /** Aktuelle Lackfarbe (Hex) – für Speichern und Umlackieren. */
+  get bodyColor(): number {
+    return this.paintColor ?? this.spec.bodyColor;
+  }
+
   /** Setzt die Lackfarbe (z. B. beim Kavern die Farbe des NPC-Autos übernehmen). */
   setBodyColor(color: number): void {
     if (!Number.isFinite(color)) return;

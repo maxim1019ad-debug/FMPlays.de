@@ -81,6 +81,8 @@ export class CombatSystem {
   private readonly endPoint = new THREE.Vector3();
 
   private current: WeaponId = 'pistol';
+  /** Freigeschaltete Waffen; null = alle (Standard für Tests/Showcase). */
+  private owned: Set<WeaponId> | null = null;
   private cooldown = 0;
   private reloadTimer = 0;
   private reloadTotal = 0;
@@ -134,8 +136,25 @@ export class CombatSystem {
     return this.states[weaponId];
   }
 
+  /** Setzt die freigeschalteten Waffen (aus dem Spielstand / nach einem Ladenkauf). */
+  setOwned(ids: readonly WeaponId[]): void {
+    this.owned = new Set(ids);
+    if (!this.owned.has(this.current)) {
+      this.current = 'fists';
+      this.reloadTimer = 0;
+      this.reloadTotal = 0;
+      this.bloom = 0;
+      this.emitWeaponChange();
+    }
+  }
+
+  isOwned(weaponId: WeaponId): boolean {
+    return this.owned === null || this.owned.has(weaponId);
+  }
+
   equip(weaponId: WeaponId): void {
     if (weaponId === this.current) return;
+    if (!this.isOwned(weaponId)) return;
     this.current = weaponId;
     this.reloadTimer = 0;
     this.reloadTotal = 0;
@@ -209,12 +228,18 @@ export class CombatSystem {
     // Waffenwahl
     if (input.weaponSlot >= 1 && input.weaponSlot <= 4) {
       const slotWeapon = WEAPON_ORDER[input.weaponSlot - 1];
-      if (slotWeapon) this.equip(slotWeapon);
+      if (slotWeapon && this.isOwned(slotWeapon)) this.equip(slotWeapon);
     } else if (input.nextWeaponPressed || input.wheel !== 0) {
       const index = WEAPON_ORDER.indexOf(this.current);
       const dir = input.wheel !== 0 ? Math.sign(input.wheel) : 1;
-      const next = WEAPON_ORDER[(index + dir + WEAPON_ORDER.length) % WEAPON_ORDER.length];
-      if (next) this.equip(next);
+      const count = WEAPON_ORDER.length;
+      for (let step = 1; step <= count; step += 1) {
+        const next = WEAPON_ORDER[(((index + dir * step) % count) + count) % count];
+        if (next && this.isOwned(next)) {
+          this.equip(next);
+          break;
+        }
+      }
     }
 
     // Nachladen
