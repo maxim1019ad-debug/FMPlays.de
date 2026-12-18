@@ -63,8 +63,12 @@ export interface WorldMaterials {
   shopWindow: THREE.MeshStandardMaterial;
   /** Straßen-Details (Gullis, Kanaldeckel, Flicken, Risse, Reifenspuren, Leitplanken). */
   streetDetail: THREE.MeshStandardMaterial;
-  /** Pfützen mit HDRI-Reflexion (MeshPhysical, glatt). */
+  /** Pfützen mit HDRI-Reflexion (MeshPhysical, glatt); trocknen bei klarem Wetter aus. */
   puddle: THREE.MeshPhysicalMaterial;
+  /** Warme Lichtkegel der Straßenlaternen am Boden (Additive, nachts an). */
+  lampGlow: THREE.MeshBasicMaterial;
+  /** Gischt-/Schaumstreifen an der Wasserlinie (scrollende Textur). */
+  foam: THREE.MeshBasicMaterial;
   /** Graffiti (transparent) und Plakate an Fassaden. */
   graffitiMaterials: THREE.MeshStandardMaterial[];
   posterMaterials: THREE.MeshStandardMaterial[];
@@ -76,7 +80,9 @@ export interface WorldMaterials {
   signalBulb: THREE.SphereGeometry;
   signalLampMaterial: THREE.MeshBasicMaterial;
   setWindowGlow(glow: number): void;
-  updateWater(timeSeconds: number): void;
+  /** Wetter auf Materialien anwenden: Nässe 0..1 (Pfützen/Straße), Bewölkung 0..1, Regen 0..1. */
+  setWeather(wetness: number, cloudiness: number, rain: number): void;
+  updateWater(timeSeconds: number, wind?: number): void;
   dispose(): void;
 }
 
@@ -132,6 +138,73 @@ function pbrMaterial(
     material.polygonOffsetUnits = -1;
   }
   return material;
+}
+
+function createGlowTexture(): THREE.CanvasTexture {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const image = ctx.createImageData(size, size);
+    for (let y = 0; y < size; y += 1) {
+      for (let x = 0; x < size; x += 1) {
+        const dx = (x + 0.5) / size - 0.5;
+        const dy = (y + 0.5) / size - 0.5;
+        const r = Math.hypot(dx, dy) * 2;
+        const a = Math.max(0, Math.min(1, Math.pow(Math.max(0, 1 - r), 2.2)));
+        const i = (y * size + x) * 4;
+        image.data[i] = 255;
+        image.data[i + 1] = 255;
+        image.data[i + 2] = 255;
+        image.data[i + 3] = Math.round(a * 255);
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** Kachelbare Schaum-/Gischt-Textur (helle Streifen, oben/unten ausblendend). */
+function createFoamTexture(): THREE.CanvasTexture {
+  const width = 256;
+  const height = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const image = ctx.createImageData(width, height);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const u = x / width;
+        const v = y / height;
+        const bands = Math.abs(Math.sin(v * Math.PI * 2.6 + Math.sin(u * Math.PI * 6) * 0.45));
+        const noise = fbm2D(u * 12, v * 4, 3, 73, 2, 0.55, 12);
+        const edge = Math.pow(Math.sin(v * Math.PI), 0.65);
+        const a = Math.max(0, Math.min(1, (bands * 0.75 + noise * 0.55 - 0.32) * edge * 0.95));
+        const i = (y * width + x) * 4;
+        image.data[i] = 235;
+        image.data[i + 1] = 244;
+        image.data[i + 2] = 246;
+        image.data[i + 3] = Math.round(a * 255);
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.anisotropy = 4;
+  texture.needsUpdate = true;
+  return texture;
 }
 
 function createWaterNormalTexture(): THREE.CanvasTexture {
@@ -244,6 +317,40 @@ export function createWorldMaterials(
       clearcoatRoughness: 0.06,
       envMapIntensity: 1.55,
       reflectivity: 0.6,
+    }),
+  );
+
+  // Schaum/Gischt an der Wasserlinie: gekachelte Prozedur-Textur, scrollt mit der Zeit.
+  const foamTexture = createFoamTexture();
+  ownedTextures.push(foamTexture);
+  const foam = track(
+    new THREE.MeshBasicMaterial({
+      map: foamTexture,
+      color: 0xe8f1f2,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+      toneMapped: true,
+      side: THREE.DoubleSide,
+    }),
+  );
+
+  // Lichtkegel der Straßenlaternen: radialer Glow (Additive), Intensität über setWindowGlow.
+  const lampGlowTexture = createGlowTexture();
+  ownedTextures.push(lampGlowTexture);
+  const lampGlow = track(
+    new THREE.MeshBasicMaterial({
+      map: lampGlowTexture,
+      color: 0xffffff,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.3,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: true,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
     }),
   );
   const outerLand = track(
@@ -499,6 +606,8 @@ export function createWorldMaterials(
     shopWindow,
     streetDetail,
     puddle,
+    lampGlow,
+    foam,
     graffitiMaterials,
     posterMaterials,
     streetSignMaterials,
@@ -508,14 +617,41 @@ export function createWorldMaterials(
     signalLampMaterial,
     setWindowGlow(glow: number): void {
       const value = Math.max(0, Math.min(1.2, glow));
-      for (const material of emissiveFacades) material.emissiveIntensity = value * 2.1;
-      windowLit.emissiveIntensity = value * 2.4;
-      shopWindow.emissiveIntensity = 0.12 + value * 1.75;
+      for (const material of emissiveFacades) material.emissiveIntensity = value * 2.35;
+      windowLit.emissiveIntensity = value * 2.7;
+      shopWindow.emissiveIntensity = 0.12 + value * 2.05;
       // Nachts wird das Schaufenster warm, am Tag bleibt nur ein leises Restlicht.
       shopWindow.color.setRGB(0.9 - value * 0.45, 0.82 - value * 0.42, 0.72 - value * 0.38);
+      // Neonflächen und Leuchtschilder werden nachts kräftiger (HDR > 1 für Bloom).
+      const neonBoost = 0.7 + value * 0.75;
+      neon.color.setScalar(neonBoost);
+      for (const key of Object.keys(signs) as SignKey[]) {
+        signs[key].color.setScalar(0.72 + value * 0.62);
+      }
+      // Straßenlaternen: Lichtkegel am Boden nur nachts/Dämmerung sichtbar.
+      lampGlow.opacity = Math.max(0, value - 0.12) * 0.9;
+      lampGlow.visible = lampGlow.opacity > 0.01;
     },
-    updateWater(timeSeconds: number): void {
-      waterNormal.offset.set(timeSeconds * 0.013, timeSeconds * 0.021);
+    setWeather(wetness: number, cloudiness: number, rain: number): void {
+      const wet = Math.max(0, Math.min(1, wetness));
+      const cloud = Math.max(0, Math.min(1, cloudiness));
+      const pour = Math.max(0, Math.min(1, rain));
+      // Pfützen: klar nur dezente Reste, im Regen spiegelnd und sichtbar.
+      puddle.opacity = 0.07 + wet * 0.8;
+      puddle.roughness = 0.14 - wet * 0.115;
+      puddle.clearcoatRoughness = 0.1 - wet * 0.08;
+      puddle.envMapIntensity = 0.5 + wet * 2.05;
+      // Wasser: bei Regen glatter/reflektierender, bei Bewölkung dunkler und unruhiger.
+      water.roughness = 0.09 - pour * 0.035;
+      water.envMapIntensity = 1.55 + pour * 0.4 - cloud * 0.3;
+      water.normalScale.setScalar(0.62 + cloud * 0.1 + pour * 0.14);
+      water.color.setRGB(0.055 * (1 - cloud * 0.28), 0.357 * (1 - cloud * 0.22), 0.459 * (1 - cloud * 0.18));
+      foam.opacity = 0.42 + cloud * 0.12 + pour * 0.22;
+    },
+    updateWater(timeSeconds: number, wind = 0.2): void {
+      const speed = 0.6 + Math.max(0, Math.min(1, wind)) * 1.6;
+      waterNormal.offset.set(timeSeconds * 0.011 * speed, timeSeconds * 0.018 * speed);
+      foamTexture.offset.set(timeSeconds * 0.012 * speed, Math.sin(timeSeconds * 0.22) * 0.012);
     },
     dispose(): void {
       for (const material of owned) material.dispose();

@@ -14,6 +14,7 @@ import {
   type DayCycleState,
 } from './gfx/dayCycle';
 import { GameRenderer } from './gfx/GameRenderer';
+import { WEATHER_LABELS, type WeatherKind } from './gfx/weather';
 import {
   GRAPHICS_PRESET_NAMES,
   detectDefaultPreset,
@@ -34,6 +35,8 @@ import { World } from './world';
 import './styles.css';
 
 const SETTINGS_KEY = 'webgta.settings.v1';
+/** Optionaler Wetterstand (getrennt vom Spielstand, damit SaveManager unverändert bleibt). */
+const WEATHER_KEY = 'webgta.weather.v1';
 /** Reichweite, in der der Spieler ein Fahrzeug mit F betreten kann. */
 const VEHICLE_ENTER_RANGE = 5;
 /** Zuordnung NPC-Fahrzeugart → Fahrzeug-Spec des Spielermoduls (fürs Kavern). */
@@ -113,6 +116,23 @@ function storePreset(preset: GraphicsPresetName): void {
   }
 }
 
+function readStoredWeather(): unknown {
+  try {
+    const raw = window.localStorage.getItem(WEATHER_KEY);
+    return raw ? (JSON.parse(raw) as unknown) : null;
+  } catch {
+    return null;
+  }
+}
+
+function storeWeather(snapshot: unknown): void {
+  try {
+    window.localStorage.setItem(WEATHER_KEY, JSON.stringify(snapshot));
+  } catch {
+    // Speichern ist optional.
+  }
+}
+
 function showFatalError(message: string): void {
   const loading = document.getElementById('webgta-loading');
   const error = document.getElementById('webgta-error');
@@ -173,6 +193,11 @@ async function boot(): Promise<void> {
       'Der WebGL2-Renderer konnte nicht gestartet werden. Bitte schließe andere 3D-Tabs und lade die Seite neu.',
     );
     return;
+  }
+
+  // Optional gespeicherten Wetterstand wiederherstellen (sonst klar mit Automatik).
+  if (!renderer.weather.restoreSnapshot(readStoredWeather())) {
+    renderer.weather.restore('clear', true);
   }
 
   loadingText.textContent = 'Stadt, Straßen und Assets werden geladen …';
@@ -444,6 +469,9 @@ async function boot(): Promise<void> {
   let lastEmittedPhase = dayState.phase;
   let hudAccumulator = 0;
   let sirenTimer = 0;
+  // Debug: F6 hält die Zeit an (Vorspulen), F7 wechselt das Wetter, F8 schaltet die Wetter-Automatik.
+  let timeFastForward = 1;
+  let weatherSaveTimer = 0;
 
   // Fokus für die Schattenkamera: Startpunkt des Spielers.
   renderer.updateShadowFollow(player.focusPoint);
@@ -568,7 +596,84 @@ async function boot(): Promise<void> {
     input.requestPointerLock();
   });
 
+  // Debug-Tasten (F6/F7/F8 sind sonst unbelegt): schnelles Vorspulen und Wettertest.
+  const onDebugKeyDown = (event: KeyboardEvent): void => {
+    if (event.code === 'F6') {
+      event.preventDefault();
+      timeFastForward = 30;
+    } else if (event.code === 'F7' && !event.repeat) {
+      event.preventDefault();
+      renderer.weather.cycleWeather({ keepAuto: false });
+      storeWeather(renderer.weather.serialize());
+    } else if (event.code === 'F8' && !event.repeat) {
+      event.preventDefault();
+      renderer.weather.setAuto(!renderer.weather.state.auto);
+      storeWeather(renderer.weather.serialize());
+    }
+  };
+  const onDebugKeyUp = (event: KeyboardEvent): void => {
+    if (event.code === 'F6') {
+      timeFastForward = 1;
+    }
+  };
+  window.addEventListener('keydown', onDebugKeyDown);
+  window.addEventListener('keyup', onDebugKeyUp);
+
   // ---------------------------------------------------------------- Loop
+
+  // Scheinwerferkegel am Boden + Blaulicht-Reflexionen für Fahrzeuge in Kameranähe.
+  const updateNightLights = (dt: number): void => {
+    const lights = renderer.nightLights;
+    lights.begin();
+    const cam = renderer.camera.position;
+    const maxDistSq = 95 * 95;
+    let phase = 0;
+    for (const entry of vehicles.manager.vehicles) {
+      const p = entry.physics;
+      if (p.destroyed) continue;
+      const dx = p.x - cam.x;
+      const dz = p.z - cam.z;
+      if (dx * dx + dz * dz > maxDistSq) continue;
+      const isActive = vehicles.manager.active === entry;
+      lights.addHeadlightBeam(p.x, p.z, p.heading, isActive ? 1 : 0.8);
+      if (p.spec.hasLightbar) {
+        lights.addLightbarGlow(p.x, p.z, p.heading, phase * 1.7);
+        phase += 1;
+      }
+    }
+    for (const car of traffic.cars.cars) {
+      if (!car.active) continue;
+      const dx = car.x - cam.x;
+      const dz = car.z - cam.z;
+      if (dx * dx + dz * dz > maxDistSq) continue;
+      lights.addHeadlightBeam(car.x, car.z, car.heading, 0.85);
+    }
+    // Polizeiautos: PoliceSystem bleibt unangetastet, die gepoolten Autos werden nur gelesen.
+    const policeCars = (
+      police as unknown as {
+        cars?: Array<{
+          active: boolean;
+          mode: string;
+          physics: { x: number; z: number; heading: number; destroyed: boolean };
+        }>;
+      }
+    ).cars;
+    if (policeCars) {
+      for (const car of policeCars) {
+        if (!car.active || car.mode === 'wreck' || car.physics.destroyed) continue;
+        const p = car.physics;
+        const dx = p.x - cam.x;
+        const dz = p.z - cam.z;
+        if (dx * dx + dz * dz > maxDistSq) continue;
+        lights.addHeadlightBeam(p.x, p.z, p.heading, 0.95);
+        if (car.mode === 'pursue' || car.mode === 'roadblock') {
+          lights.addLightbarGlow(p.x, p.z, p.heading, phase * 1.7);
+          phase += 1;
+        }
+      }
+    }
+    lights.end(dt, elapsedSeconds, renderer.dayState.nightFactor);
+  };
 
   const loop = new GameLoop();
   let ui: GameUi | null = null;
@@ -577,7 +682,7 @@ async function boot(): Promise<void> {
   loop.setCallbacks({
     fixedUpdate(dt) {
       if (autoCycle) {
-        hours = advanceTime(hours, dt);
+        hours = advanceTime(hours, dt * timeFastForward);
         dayState = evaluateDayCycle(hours);
       }
       // 1-4 sind für Waffen reserviert; Pause öffnet das Pausenmenü (GameUi).
@@ -591,6 +696,14 @@ async function boot(): Promise<void> {
       if (autoCycle) {
         renderer.setDayState(dayState);
         emitTimeIfChanged();
+      }
+      // Wetter weich fortschreiben (nur wenn die Simulation läuft, also nicht im Pause-Menü).
+      const weatherState = renderer.stepWeather(dt);
+      world.setWeather(weatherState);
+      weatherSaveTimer += dt;
+      if (weatherSaveTimer >= 5) {
+        weatherSaveTimer = 0;
+        storeWeather(renderer.weather.serialize());
       }
       cameraPrePos.copy(renderer.camera.position);
       cameraPreQuat.copy(renderer.camera.quaternion);
@@ -635,7 +748,8 @@ async function boot(): Promise<void> {
         traffic.reportSiren(bx, bz, 75);
       }
       gameAudio?.update(dt);
-      world.setNightGlow(dayState.windowGlow);
+      world.setNightGlow(renderer.dayState.windowGlow);
+      updateNightLights(dt);
       if (debugCamera) {
         renderer.camera.position.set(debugCamera.px, debugCamera.py, debugCamera.pz);
         renderer.camera.lookAt(debugCamera.tx, debugCamera.ty, debugCamera.tz);
@@ -774,6 +888,8 @@ async function boot(): Promise<void> {
     save.updateTime({ hours: 17.5, day: 1 });
     hours = 17.5;
     autoCycle = true;
+    renderer.weather.restore('clear', true);
+    storeWeather(renderer.weather.serialize());
     elapsedSeconds = 0;
     lastEmittedHour = -1;
     lastEmittedPhase = dayState.phase;
@@ -902,7 +1018,15 @@ async function boot(): Promise<void> {
       preset: renderer.preset.name,
       fps: loop.fps,
       phaseLabel: dayState.phaseLabel,
-      nightFactor: dayState.nightFactor,
+      nightFactor: renderer.dayState.nightFactor,
+      weather: {
+        kind: renderer.weather.state.kind,
+        label: WEATHER_LABELS[renderer.weather.state.kind],
+        rain: Math.round(renderer.weather.state.rain * 1000) / 1000,
+        wetness: Math.round(renderer.weather.state.wetness * 1000) / 1000,
+        cloudiness: Math.round(renderer.weather.state.cloudiness * 1000) / 1000,
+        auto: renderer.weather.state.auto,
+      },
       textures: renderer.textures.textureCount,
       drawCalls: renderer.renderer.info.render.calls,
       triangles: renderer.renderer.info.render.triangles,
@@ -941,8 +1065,23 @@ async function boot(): Promise<void> {
       storePreset(name);
       syncPresetUi();
     },
+    weather: renderer.weather,
+    getWeather: () => ({ ...renderer.weather.state, label: WEATHER_LABELS[renderer.weather.state.kind] }),
+    setWeather: (kind: WeatherKind, options?: { immediate?: boolean; keepAuto?: boolean }) => {
+      renderer.weather.setWeather(kind, options);
+      storeWeather(renderer.weather.serialize());
+      return { ...renderer.weather.state, label: WEATHER_LABELS[renderer.weather.state.kind] };
+    },
+    setWeatherAuto: (enabled: boolean) => {
+      renderer.weather.setAuto(enabled);
+      storeWeather(renderer.weather.serialize());
+    },
+    setTimeFastForward: (factor: number) => {
+      timeFastForward = Number.isFinite(factor) ? Math.max(1, Math.min(240, factor)) : 1;
+    },
     vfx: renderer.vfx,
     rain: renderer.rain,
+    nightLights: renderer.nightLights,
     player,
     damageVehicle: (amount: number) => vehicles.damageActive(amount),
     getDayPhase,
@@ -954,6 +1093,9 @@ async function boot(): Promise<void> {
 
   const cleanup = (): void => {
     loop.stop();
+    storeWeather(renderer.weather.serialize());
+    window.removeEventListener('keydown', onDebugKeyDown);
+    window.removeEventListener('keyup', onDebugKeyUp);
     window.removeEventListener('resize', resize);
     window.removeEventListener('orientationchange', resize);
     document.removeEventListener('visibilitychange', onVisibility);

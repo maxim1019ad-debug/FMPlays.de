@@ -107,15 +107,23 @@ export class EnvironmentMap {
 
   /**
    * Wählt Tag-/Nacht-Umgebung nach Nachtfaktor und setzt sie auf die Szene.
+   * Um den Umschaltpunkt (Dämmerung) wird die Intensität weich abgesenkt, damit der
+   * Wechsel der Karte nicht als harter Reflexionssprung sichtbar ist. Bewölkung/Regen
+   * (`gloom` 0..1) dämpft die Umgebungsreflexion zusätzlich.
    * Gibt true zurück, wenn sich die Umgebung geändert hat.
    */
-  applyTo(scene: THREE.Scene, nightFactor: number): boolean {
+  applyTo(scene: THREE.Scene, nightFactor: number, gloom = 0): boolean {
     if (this.disposed || !this.isReady) return false;
-    const useNight = nightFactor > 0.5;
+    const nf = THREE.MathUtils.clamp(nightFactor, 0, 1);
+    const useNight = nf > 0.5;
     const slot = (useNight ? this.night : this.day) ?? this.day ?? this.night;
     if (!slot) return false;
     // Nachts etwas schwächer, damit Neon und Scheinwerfer dominieren.
-    const intensity = lerp(0.95, 0.5, THREE.MathUtils.clamp(nightFactor, 0, 1));
+    const base = lerp(0.95, 0.5, nf);
+    // Weicher Dip genau am Kartenwechsel (0.5): Reflexionen blenden kurz aus/ein.
+    const switchDip = 1 - 0.55 * Math.exp(-(((nf - 0.5) / 0.11) ** 2));
+    const weatherDim = 1 - THREE.MathUtils.clamp(gloom, 0, 1) * 0.38;
+    const intensity = base * switchDip * weatherDim;
     const changed = this.activeSlot !== slot || Math.abs(intensity - this.appliedIntensity) > 0.004;
     if (changed) {
       this.activeSlot = slot;

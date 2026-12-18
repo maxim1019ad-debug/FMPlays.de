@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { RainSystem } from '../vfx/RainSystem';
 import { Atmosphere } from '../vfx/Atmosphere';
+import { NightLights } from '../vfx/NightLights';
 import { VfxSystem } from '../vfx/VfxSystem';
+import { WATERLINE_Z } from '../world/cityPlan';
 import { evaluateDayCycle, type DayCycleState } from './dayCycle';
+import { WeatherSystem, applyWeatherToDayState, type WeatherState } from './weather';
 import { EnvironmentMap } from './Environment';
 import {
   GRAPHICS_PRESETS,
@@ -53,9 +56,15 @@ export class GameRenderer {
   readonly rain: RainSystem;
   /** Vögel, Flugzeugblinker, Neon-Wasserreflexionen (Low: aus). */
   readonly atmosphere: Atmosphere;
+  /** Gepoolte Scheinwerferkegel und Blaulicht-Reflexionen am Boden (2 Draw Calls). */
+  readonly nightLights: NightLights;
+  /** Wetterzustand (klar/bewölkt/Regen) mit weichen Übergängen. */
+  readonly weather: WeatherSystem;
 
   private post: PostProcessor | null = null;
   private currentPreset: GraphicsPreset;
+  /** Ungefilterter Tag-/Nacht-Zustand (Basis) und der mit Wetter überblendete Zustand. */
+  private baseState: DayCycleState;
   private state: DayCycleState;
   private readonly onPresetChange?: (preset: GraphicsPreset) => void;
   private readonly shadowFocus = new THREE.Vector3();
@@ -147,7 +156,14 @@ export class GameRenderer {
     this.atmosphere.setEnabled(preset.atmosphere);
     this.scene.add(this.atmosphere.root);
 
-    this.state = evaluateDayCycle(options.startHours ?? 17.5);
+    this.nightLights = new NightLights();
+    this.scene.add(this.nightLights.root);
+
+    this.weather = new WeatherSystem();
+    this.rain.setWaterSurface(WATERLINE_Z, -0.32);
+
+    this.baseState = evaluateDayCycle(options.startHours ?? 17.5);
+    this.state = applyWeatherToDayState(this.baseState, this.weather.state);
     this.applyDayState(this.state);
 
     const size = this.readCanvasSize(options.canvas);
@@ -171,10 +187,28 @@ export class GameRenderer {
     return this.state;
   }
 
-  /** Aktualisiert Licht, Nebel, Himmel und Belichtung aus dem Tag-/Nacht-Zustand. */
+  /** Aktualisiert den Basis-Tag-/Nacht-Zustand; Wetter wird weich darübergeblendet. */
   setDayState(state: DayCycleState): void {
-    this.state = state;
-    this.applyDayState(state);
+    this.baseState = state;
+    this.state = applyWeatherToDayState(state, this.weather.state);
+    this.applyDayState(this.state);
+  }
+
+  /**
+   * Ein Frame Wetter fortschreiben (Auto-Schauer, weiche Übergänge) und den effektiven
+   * Tag-/Nacht-Zustand neu anwenden. Im Pause-/Startmenü nicht aufrufen -> Wetter steht.
+   */
+  stepWeather(dt: number): WeatherState {
+    this.weather.update(dt);
+    this.state = applyWeatherToDayState(this.baseState, this.weather.state);
+    this.applyDayState(this.state);
+    this.applyRainIntensity();
+    return this.weather.state;
+  }
+
+  private applyRainIntensity(): void {
+    const target = this.currentPreset.rainEnabled ? this.weather.state.rain : 0;
+    this.rain.setIntensity(target);
   }
 
   /** Markiert die Schattenkarte für den nächsten Frame als neu zu rendern. */
@@ -266,7 +300,7 @@ export class GameRenderer {
     // VFX-Budget, Regen, Sichtweite & Nebel
     this.vfx.setBudget(preset.particleBudget);
     this.atmosphere.setEnabled(preset.atmosphere);
-    if (!preset.rainEnabled) this.rain.setIntensity(0);
+    this.applyRainIntensity();
     this.camera.far = preset.renderDistance;
     this.camera.updateProjectionMatrix();
     this.applyDayState(this.state);
@@ -295,15 +329,17 @@ export class GameRenderer {
     if (this.disposed) return;
     this.trackFrameTime();
 
+    this.applyRainIntensity();
     this.sky.followCamera(this.camera);
-    this.sky.update(this.state, elapsedSeconds);
-    this.environment.applyTo(this.scene, this.state.nightFactor);
+    this.sky.update(this.state, elapsedSeconds, this.weather.state.wind);
+    this.environment.applyTo(this.scene, this.state.nightFactor, this.weather.state.gloom);
 
     const vfxStep = Math.min(Math.max(dt, 0), 0.1);
     const viewportHeightPx = Math.max(1, Math.round(this.height * this.renderer.getPixelRatio()));
     this.vfx.update(vfxStep, this.camera, viewportHeightPx);
     this.rain.update(vfxStep, this.camera);
-    this.atmosphere.update(vfxStep, elapsedSeconds, this.state.nightFactor, 1 - this.state.nightFactor);
+    const birdsDay = (1 - this.state.nightFactor) * (1 - this.weather.state.cloudiness * 0.85);
+    this.atmosphere.update(vfxStep, elapsedSeconds, this.state.nightFactor, Math.max(0, birdsDay));
 
     if (this.post) {
       this.post.render(vfxStep);
@@ -353,6 +389,7 @@ export class GameRenderer {
     this.vfx.dispose();
     this.rain.dispose();
     this.atmosphere.dispose();
+    this.nightLights.dispose();
     this.environment.dispose();
     this.sky.dispose();
     this.textures.dispose();

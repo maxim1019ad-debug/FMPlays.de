@@ -26,6 +26,7 @@ uniform float uTime;
 uniform float uSunDisc;
 uniform float uStarVisibility;
 uniform float uCloudCoverage;
+uniform float uWind;
 
 varying vec3 vDirection;
 
@@ -96,7 +97,7 @@ void main() {
 
   // Ziehende Wolken (FBM auf einer Himmels ebene, geschwindigkeitsabhängig driftend)
   vec2 cloudUv = dir.xz / (max(h, 0.0) + 0.24) * 1.35;
-  cloudUv += vec2(uTime * 0.013, uTime * 0.0055);
+  cloudUv += vec2(uTime * 0.013, uTime * 0.0055) * uWind;
   float cloudNoise = cloudFbm(cloudUv);
   float threshold = mix(0.74, 0.47, clamp((uCloudCoverage - 0.3) / 0.3, 0.0, 1.0));
   float cloud = smoothstep(threshold, threshold + 0.24, cloudNoise);
@@ -148,6 +149,7 @@ export class SkyDome {
         uSunDisc: { value: 1 },
         uStarVisibility: { value: 0 },
         uCloudCoverage: { value: 0.45 },
+        uWind: { value: 1 },
       },
       side: THREE.BackSide,
       depthTest: false,
@@ -162,8 +164,8 @@ export class SkyDome {
     this.mesh.matrixAutoUpdate = true;
   }
 
-  /** Setzt alle Uniforms aus dem Tag-/Nacht-Zustand. */
-  update(state: DayCycleState, elapsedSeconds: number): void {
+  /** Setzt alle Uniforms aus dem Tag-/Nacht-Zustand (Wind skaliert den Wolkenzug). */
+  update(state: DayCycleState, elapsedSeconds: number, wind = 1): void {
     const u = this.material.uniforms;
     (u.uSunDir!.value as THREE.Vector3).set(state.sunDirection.r, state.sunDirection.g, state.sunDirection.b);
     (u.uMoonDir!.value as THREE.Vector3).set(state.moonDirection.r, state.moonDirection.g, state.moonDirection.b);
@@ -179,6 +181,7 @@ export class SkyDome {
     u.uSunDisc!.value = state.sunDiscIntensity;
     u.uStarVisibility!.value = state.starVisibility;
     u.uCloudCoverage!.value = state.cloudCoverage;
+    u.uWind!.value = 0.45 + Math.min(Math.max(wind, 0), 1) * 1.8;
   }
 
   /** Kugel mittig auf die Kamera setzen, damit der Himmel nie abgeschnitten wird. */

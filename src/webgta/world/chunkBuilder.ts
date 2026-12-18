@@ -196,6 +196,7 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
   const markingBuilder = new GeoBuilder();
   const detailBuilder = new GeoBuilder();
   const puddleBuilder = new GeoBuilder();
+  const lampGlowBuilder = new GeoBuilder();
   const detailed = (res.preset ?? 'high') !== 'low';
 
   const merged: THREE.BufferGeometry[] = [];
@@ -729,7 +730,14 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     }
 
     // --- Straßenmöbel (zerstörbar)
-    for (const lamp of plan.lamps) destructibles.push({ kind: 'lamp', x: lamp.x, z: lamp.z, yaw: lamp.yaw, baseY: getGroundHeight(lamp.x, lamp.z) });
+    for (const lamp of plan.lamps) {
+      const lampBaseY = getGroundHeight(lamp.x, lamp.z);
+      destructibles.push({ kind: 'lamp', x: lamp.x, z: lamp.z, yaw: lamp.yaw, baseY: lampBaseY });
+      // Warmer Lichtkegel der Laterne auf dem Boden (Additive, nachts über setWindowGlow).
+      const headX = lamp.x + Math.cos(lamp.yaw) * 1.1;
+      const headZ = lamp.z - Math.sin(lamp.yaw) * 1.1;
+      lampGlowBuilder.addDisc(headX, headZ, 4.6, 4.6, getGroundHeight(headX, headZ) + 0.035, 0xffd2a0, 18, 9.2, 0, 0.06);
+    }
     for (const trash of plan.trash) destructibles.push({ kind: trash.kind, x: trash.x, z: trash.z, yaw: trash.yaw, baseY: getGroundHeight(trash.x, trash.z) });
     for (const fence of plan.fences) destructibles.push({ kind: 'fence', x: fence.x, z: fence.z, yaw: fence.yaw, baseY: planBaseY });
   }
@@ -843,6 +851,16 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     puddleMesh.receiveShadow = false;
     puddleMesh.renderOrder = 1;
     root.add(puddleMesh);
+  }
+  const lampGlowGeo = lampGlowBuilder.build();
+  if (lampGlowGeo) {
+    merged.push(lampGlowGeo);
+    const lampGlowMesh = new THREE.Mesh(lampGlowGeo, materials.lampGlow);
+    lampGlowMesh.name = `lampglow_${key}`;
+    lampGlowMesh.castShadow = false;
+    lampGlowMesh.receiveShadow = false;
+    lampGlowMesh.renderOrder = 2;
+    root.add(lampGlowMesh);
   }
 
   // ---------------------------------------------------------------- Gebäude (mehrteilig, echte Fassaden)

@@ -82,6 +82,7 @@ export class World {
   private focusX = 0;
   private focusZ = 0;
   private disposed = false;
+  private weatherWind = 0.2;
   private initialBuildMs = 0;
 
   private constructor(options: WorldOptions) {
@@ -183,6 +184,17 @@ export class World {
     this.globalGeometries.push(waterGeometry);
     this.globalMeshes.push(water);
     this.root.add(water);
+
+    // Gischt-/Schaumstreifen entlang der Wasserlinie (scrollt, bei Regen stärker).
+    const foamGeometry = new THREE.PlaneGeometry(WORLD_HALF * 4, 12);
+    foamGeometry.rotateX(-Math.PI / 2);
+    foamGeometry.translate(0, -0.318, WATERLINE_Z + 2.0);
+    const foam = new THREE.Mesh(foamGeometry, this.materials.foam);
+    foam.name = 'BayFoam';
+    foam.renderOrder = 1;
+    this.globalGeometries.push(foamGeometry);
+    this.globalMeshes.push(foam);
+    this.root.add(foam);
   }
 
   private buildBoundaryColliders(): void {
@@ -239,9 +251,16 @@ export class World {
     return getRampHeight(x, z);
   }
 
-  /** Nachtfenster/Leuchtreklamen steuern (0 = Tag, 1 = volle Nacht; kommt aus dem Tag-/Nacht-Zyklus). */
+  /** Nachtfenster/Leuchtreklamen/Laternen steuern (0 = Tag, 1 = volle Nacht). */
   setNightGlow(glow: number): void {
     this.materials?.setWindowGlow(glow);
+  }
+
+  /** Wetter auf Straße, Pfützen, Wasser und Gischt anwenden (weiche Werte 0..1). */
+  setWeather(weather: { wetness: number; cloudiness: number; rain: number; wind: number }): void {
+    if (this.disposed || !this.materials) return;
+    this.weatherWind = weather.wind;
+    this.materials.setWeather(weather.wetness, weather.cloudiness, weather.rain);
   }
 
   /** Registriert Straßen-/Gehwegmaterialien beim Regen-System (nasse, glänzende Oberflächen). */
@@ -254,6 +273,7 @@ export class World {
     rain.registerSurface(this.materials.road);
     rain.registerSurface(this.materials.sidewalk);
     rain.registerSurface(this.materials.concreteGround);
+    rain.registerSurface(this.materials.sand);
   }
 
   /** Rammstoß: trifft alle stehenden Props im Umkreis und lässt sie in Stoßrichtung umfallen. */
@@ -273,7 +293,7 @@ export class World {
     this.streamer.update(focusX, focusZ, this.radiusChunks, CHUNKS_PER_SIDE - 1, 1, focusX, focusZ);
     this.updateSignals(elapsedSeconds);
     this.props.update(dt);
-    this.materials.updateWater(elapsedSeconds);
+    this.materials.updateWater(elapsedSeconds, this.weatherWind);
   }
 
   private updateSignals(elapsedSeconds: number): void {
@@ -331,6 +351,7 @@ export class World {
       this.rain.unregisterSurface(this.materials.road);
       this.rain.unregisterSurface(this.materials.sidewalk);
       this.rain.unregisterSurface(this.materials.concreteGround);
+      this.rain.unregisterSurface(this.materials.sand);
     }
     this.rain = null;
     this.propLibrary?.dispose();

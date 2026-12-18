@@ -5,6 +5,8 @@ const RAIN_COUNT = 700;
 const RAIN_AREA = 46;
 const RAIN_HEIGHT = 24;
 const RAIN_Y_MIN = 6;
+const RIPPLE_COUNT = 44;
+const RIPPLE_AREA = 30;
 
 interface RegisteredSurface {
   material: THREE.MeshStandardMaterial;
@@ -36,6 +38,21 @@ export class RainSystem {
   private wetness = 0;
   private disposed = false;
 
+  // Regen-Ringe auf Straße und Wasser (1 InstancedMesh, Additive).
+  private readonly rippleMesh: THREE.InstancedMesh;
+  private readonly rippleGeometry: THREE.PlaneGeometry;
+  private readonly rippleMaterial: THREE.MeshBasicMaterial;
+  private readonly rippleTexture: THREE.CanvasTexture;
+  private readonly rippleAge = new Float32Array(RIPPLE_COUNT).fill(1);
+  private readonly rippleLife = new Float32Array(RIPPLE_COUNT).fill(1);
+  private readonly rippleX = new Float32Array(RIPPLE_COUNT);
+  private readonly rippleZ = new Float32Array(RIPPLE_COUNT);
+  private readonly rippleMax = new Float32Array(RIPPLE_COUNT);
+  private readonly rippleMatrix = new THREE.Matrix4();
+  private readonly rippleColor = new THREE.Color();
+  private waterlineZ = Number.POSITIVE_INFINITY;
+  private waterY = -0.32;
+
   constructor() {
     this.positions = new Float32Array(RAIN_COUNT * 6);
     this.x = new Float32Array(RAIN_COUNT);
@@ -66,6 +83,39 @@ export class RainSystem {
     this.object.name = 'VfxRain';
     this.object.frustumCulled = false;
     this.object.renderOrder = 20;
+
+    // Regen-Ringe (Pfützen/Wasser): kleine aufpoppende Kreise auf dem Boden.
+    this.rippleGeometry = new THREE.PlaneGeometry(1, 1);
+    this.rippleGeometry.rotateX(-Math.PI / 2);
+    this.rippleTexture = createRippleTexture();
+    this.rippleMaterial = new THREE.MeshBasicMaterial({
+      map: this.rippleTexture,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: true,
+      fog: true,
+    });
+    this.rippleMesh = new THREE.InstancedMesh(this.rippleGeometry, this.rippleMaterial, RIPPLE_COUNT);
+    this.rippleMesh.name = 'VfxRainRipples';
+    this.rippleMesh.frustumCulled = false;
+    this.rippleMesh.renderOrder = 4;
+    this.rippleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const hidden = new THREE.Matrix4().makeScale(0, 0, 0);
+    for (let i = 0; i < RIPPLE_COUNT; i += 1) {
+      this.rippleMesh.setMatrixAt(i, hidden);
+      this.rippleMesh.setColorAt(i, this.rippleColor.setRGB(0, 0, 0));
+    }
+    this.rippleMesh.instanceMatrix.needsUpdate = true;
+    if (this.rippleMesh.instanceColor) this.rippleMesh.instanceColor.needsUpdate = true;
+    this.object.add(this.rippleMesh);
+    this.rippleMesh.visible = false;
+  }
+
+  /** Setzt die Wasserlinie, damit Ringe auf dem Wasser die richtige Höhe bekommen. */
+  setWaterSurface(z: number, y: number): void {
+    this.waterlineZ = z;
+    this.waterY = y;
   }
 
   /** Ziel-Regenstärke 0..1 (wird weich über ~1,5 s erreicht). */
@@ -125,6 +175,8 @@ export class RainSystem {
       }
     }
 
+    this.updateRipples(step, camera);
+
     const visible = Math.round(RAIN_COUNT * this.intensity);
     this.object.visible = visible > 0;
     if (visible === 0) {
@@ -159,6 +211,62 @@ export class RainSystem {
     this.geometry.setDrawRange(0, visible * 2);
   }
 
+  private updateRipples(step: number, camera: THREE.Camera): void {
+    const show = this.intensity > 0.04;
+    this.rippleMesh.visible = show;
+    if (!show) return;
+    // Spawn: Rate skaliert mit Regenstärke, deterministisch über den RNG.
+    const spawnRate = this.intensity * 26 * step;
+    for (let i = 0; i < RIPPLE_COUNT; i += 1) {
+      this.rippleAge[i] = this.rippleAge[i]! + step;
+    }
+    let toSpawn = spawnRate;
+    while (toSpawn > 0) {
+      if (this.rng() < toSpawn) this.spawnRipple(camera);
+      toSpawn -= 1;
+    }
+    for (let i = 0; i < RIPPLE_COUNT; i += 1) {
+      const age = this.rippleAge[i]!;
+      const life = this.rippleLife[i]!;
+      if (age >= life) {
+        this.rippleMatrix.makeScale(0, 0, 0);
+        this.rippleMesh.setMatrixAt(i, this.rippleMatrix);
+        continue;
+      }
+      const t = age / life;
+      const radius = 0.18 + t * this.rippleMax[i]!;
+      const z = this.rippleZ[i]!;
+      const y = z > this.waterlineZ - 1 ? this.waterY + 0.015 : 0.035;
+      this.rippleMatrix.makeScale(radius * 2, 1, radius * 2);
+      this.rippleMatrix.setPosition(this.rippleX[i]!, y, z);
+      this.rippleMesh.setMatrixAt(i, this.rippleMatrix);
+      const fade = Math.sin(Math.min(1, t) * Math.PI) * (1 - t * 0.4);
+      const bright = fade * this.intensity * 1.5;
+      this.rippleMesh.setColorAt(i, this.rippleColor.setRGB(bright * 0.75, bright * 0.85, bright * 1.05));
+    }
+    this.rippleMesh.instanceMatrix.needsUpdate = true;
+    if (this.rippleMesh.instanceColor) this.rippleMesh.instanceColor.needsUpdate = true;
+    void camera;
+  }
+
+  private spawnRipple(camera: THREE.Camera): void {
+    // Ältesten Ring überschreiben.
+    let slot = 0;
+    let oldest = -1;
+    for (let i = 0; i < RIPPLE_COUNT; i += 1) {
+      const progress = this.rippleAge[i]! / Math.max(0.001, this.rippleLife[i]!);
+      if (progress > oldest) {
+        oldest = progress;
+        slot = i;
+      }
+    }
+    this.rippleX[slot] = camera.position.x + (this.rng() - 0.5) * RIPPLE_AREA;
+    this.rippleZ[slot] = camera.position.z + (this.rng() - 0.5) * RIPPLE_AREA;
+    this.rippleAge[slot] = 0;
+    this.rippleLife[slot] = 0.45 + this.rng() * 0.4;
+    this.rippleMax[slot] = 0.35 + this.rng() * 0.55;
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -166,5 +274,40 @@ export class RainSystem {
     this.surfaces.length = 0;
     this.geometry.dispose();
     this.material.dispose();
+    this.rippleMesh.dispose();
+    this.rippleGeometry.dispose();
+    this.rippleMaterial.dispose();
+    this.rippleTexture.dispose();
   }
+}
+
+/** Kleine Prozedur-Textur: heller Ring mit weichem Rand, Mitte transparent. */
+function createRippleTexture(): THREE.CanvasTexture {
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const image = ctx.createImageData(size, size);
+    for (let y = 0; y < size; y += 1) {
+      for (let x = 0; x < size; x += 1) {
+        const dx = (x + 0.5) / size - 0.5;
+        const dy = (y + 0.5) / size - 0.5;
+        const r = Math.hypot(dx, dy) * 2;
+        const ring = Math.exp(-Math.pow((r - 0.72) / 0.16, 2));
+        const a = Math.max(0, Math.min(1, ring * (1 - Math.max(0, r - 0.9) * 4)));
+        const i = (y * size + x) * 4;
+        image.data[i] = 255;
+        image.data[i + 1] = 255;
+        image.data[i + 2] = 255;
+        image.data[i + 3] = Math.round(a * 255);
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.needsUpdate = true;
+  return texture;
 }
