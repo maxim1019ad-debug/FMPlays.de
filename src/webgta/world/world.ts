@@ -1,0 +1,301 @@
+import * as THREE from 'three';
+import { GRAPHICS_PRESETS, type GraphicsPresetName } from '../gfx/GraphicsPresets';
+import type { TextureLibrary } from '../gfx/ProceduralTextures';
+import { AssetLibrary, MODEL_BASE } from './assets';
+import { buildChunk, disposeChunk, updateChunkSignals, type ChunkResources, type LoadedChunk } from './chunkBuilder';
+import { CHUNKS_PER_SIDE, CHUNK_SIZE, PLAYER_SPAWN, WATERLINE_Z, WORLD_HALF, chunkKey, getGroundHeight, type Vec2 } from './cityPlan';
+import { ColliderWorld } from './colliders';
+import { createWorldMaterials, type WorldMaterials } from './materials';
+import { getMinimapData, type MinimapData } from './minimapData';
+import { DestructiblePropSystem, PropLibrary, type PropStats } from './props';
+import { getRoadGraph, type RoadGraph } from './roadGraph';
+import { ChunkStreamer } from './streamer';
+import { getRampHeight } from './cityPlan';
+
+/**
+ * Die komplette Web-GTA-Welt "Neon Bay":
+ * - 10×10 Chunks à 160 m, rund um den Fokus gestreamt (ChunkStreamer), entladen mit dispose()
+ * - Kollisionswelt (nur dicke AABB-Kästen) für Fahrzeuge, Spieler, Polizei
+ * - Straßengraph mit Spuren, Haltelinien und Ampeln (Licht wechselt sichtbar mit der Zeit)
+ * - zerstörbare Straßenmöbel (Laternen, Mülltonnen, Container, Zäune)
+ * - Minimap-Daten für den HUD-Chat
+ *
+ * Schnittstelle für andere Systeme (siehe src/webgta/world/index.ts):
+ *   world.colliders  – ColliderWorld (queryAABB/queryCircle/queryPoint/resolveCircle)
+ *   world.graph      – RoadGraph (nodes, edges, lanes, getSignalPhase)
+ *   world.minimap    – MinimapData
+ *   world.props      – DestructiblePropSystem (hit, hitAt, hitCollider)
+ *   world.ram(x,z,dirX,dirZ,strength,radius) – Rammstoß auf Props in der Nähe
+ *   world.getGroundHeight(x,z), world.spawnPoint
+ */
+
+export interface WorldOptions {
+  scene: THREE.Scene;
+  textures: TextureLibrary;
+  /** Optional: Renderer, damit getState() renderer.info.memory (Geometrien/Texturen) melden kann. */
+  renderer?: THREE.WebGLRenderer;
+  /** Grafik-Preset (bestimmt die Sichtweite der Chunks). Standard: 'medium'. */
+  preset?: GraphicsPresetName;
+  /** Basis-URL der GLB-Assets. Standard: /assets/webgta */
+  assetBase?: string;
+  /** Wird beim Laden der GLBs aufgerufen (für das Ladeoverlay). */
+  onProgress?: (loaded: number, total: number) => void;
+}
+
+export interface WorldState {
+  chunksLoaded: number;
+  chunkKeys: string[];
+  radiusChunks: number;
+  viewDistance: number;
+  colliders: number;
+  props: PropStats;
+  assetsLoaded: number;
+  assetsTotal: number;
+  assetsFailed: string[];
+  meshes: number;
+  graphNodes: number;
+  graphEdges: number;
+  focus: Vec2;
+  memory: { geometries: number; textures: number };
+}
+
+export class World {
+  readonly root = new THREE.Group();
+  readonly assets = new AssetLibrary();
+  readonly colliders = new ColliderWorld();
+  readonly graph: RoadGraph;
+  readonly minimap: MinimapData;
+
+  props!: DestructiblePropSystem;
+  private materials!: WorldMaterials;
+  private propLibrary!: PropLibrary;
+  private resources!: ChunkResources;
+  private streamer!: ChunkStreamer<LoadedChunk>;
+  private readonly globalGeometries: THREE.BufferGeometry[] = [];
+  private readonly globalMeshes: THREE.Mesh[] = [];
+  private readonly options: WorldOptions;
+  private viewDistance = 170;
+  private radiusChunks = 2;
+  private focusX = 0;
+  private focusZ = 0;
+  private disposed = false;
+  private initialBuildMs = 0;
+
+  private constructor(options: WorldOptions) {
+    this.options = options;
+    this.root.name = 'WebGtaWorld';
+    this.graph = getRoadGraph();
+    this.minimap = getMinimapData();
+  }
+
+  /** Lädt die GLB-Assets und baut die Welt auf. Wirft nicht bei fehlenden Assets (Fallback). */
+  static async create(options: WorldOptions): Promise<World> {
+    const world = new World(options);
+    await world.init();
+    return world;
+  }
+
+  private async init(): Promise<void> {
+    const started = typeof performance !== 'undefined' ? performance.now() : 0;
+    this.materials = createWorldMaterials(this.options.textures);
+
+    // Assets laden (mit Fortschritt für das Ladeoverlay).
+    const loadPromise = this.assets.loadAll(this.options.assetBase ?? MODEL_BASE, 8);
+    const progressTimer = this.options.onProgress
+      ? setInterval(() => this.options.onProgress?.(this.assets.loadedCount, this.assets.totalCount), 60)
+      : null;
+    try {
+      await loadPromise;
+    } finally {
+      if (progressTimer !== null) clearInterval(progressTimer);
+      this.options.onProgress?.(this.assets.loadedCount, this.assets.totalCount);
+    }
+
+    this.propLibrary = new PropLibrary(this.assets);
+    this.props = new DestructiblePropSystem(this.colliders, this.propLibrary);
+    this.root.add(this.props.root);
+    this.resources = {
+      assets: this.assets,
+      materials: this.materials,
+      props: this.propLibrary,
+      colliders: this.colliders,
+      propSystem: this.props,
+    };
+
+    this.buildGlobalSurfaces();
+    this.buildBoundaryColliders();
+
+    this.streamer = new ChunkStreamer<LoadedChunk>({
+      build: (cx, cz) => this.buildChunk(cx, cz),
+      dispose: (chunk) => disposeChunk(chunk, this.resources),
+      keyOf: chunkKey,
+    });
+
+    this.setViewDistance(GRAPHICS_PRESETS[this.options.preset ?? 'medium'].chunkViewDistance);
+    // Erste Ansicht komplett und synchron aufbauen (Ladeoverlay ist noch sichtbar).
+    this.streamer.update(this.focusX, this.focusZ, this.radiusChunks, CHUNKS_PER_SIDE - 1, 999, this.focusX, this.focusZ);
+    this.updateSignals(0);
+
+    this.options.scene.add(this.root);
+    this.initialBuildMs = (typeof performance !== 'undefined' ? performance.now() : 0) - started;
+  }
+
+  private buildChunk(cx: number, cz: number): LoadedChunk {
+    const chunk = buildChunk(cx, cz, this.resources);
+    this.root.add(chunk.root);
+    return chunk;
+  }
+
+  private buildGlobalSurfaces(): void {
+    // Außenland nördlich der Bucht (unter den Chunk-Grundflächen, füllt den Rand bis zum Nebel).
+    const landLength = WORLD_HALF + WATERLINE_Z;
+    const landGeometry = new THREE.PlaneGeometry(WORLD_HALF * 4, landLength);
+    landGeometry.rotateX(-Math.PI / 2);
+    landGeometry.translate(0, -0.22, (WATERLINE_Z - WORLD_HALF) / 2);
+    const land = new THREE.Mesh(landGeometry, this.materials.outerLand);
+    land.name = 'OuterLand';
+    land.receiveShadow = false;
+    this.globalGeometries.push(landGeometry);
+    this.globalMeshes.push(land);
+    this.root.add(land);
+
+    // Bucht im Süden (Wasserfläche bis in den Nebel).
+    const waterGeometry = new THREE.PlaneGeometry(WORLD_HALF * 4, 2400);
+    waterGeometry.rotateX(-Math.PI / 2);
+    waterGeometry.translate(0, -0.35, WATERLINE_Z + 1200);
+    const water = new THREE.Mesh(waterGeometry, this.materials.water);
+    water.name = 'BayWater';
+    water.receiveShadow = true;
+    this.globalGeometries.push(waterGeometry);
+    this.globalMeshes.push(water);
+    this.root.add(water);
+  }
+
+  private buildBoundaryColliders(): void {
+    const half = WORLD_HALF;
+    const t = 8;
+    const h = 20;
+    const add = (x0: number, x1: number, z0: number, z1: number): void => {
+      this.colliders.add({ minX: x0, maxX: x1, minY: -2, maxY: h, minZ: z0, maxZ: z1 }, 'boundary', 'world', { id: `boundary-${x0}-${z0}` });
+    };
+    add(-half - t, -half, -half - t, half + t);
+    add(half, half + t, -half - t, half + t);
+    add(-half, half, -half - t, -half);
+    add(-half, half, half, half + t);
+  }
+
+  /** Sichtweite in Metern setzen (Chunk-Radius wird daraus abgeleitet). */
+  setViewDistance(meters: number): void {
+    this.viewDistance = Math.max(CHUNK_SIZE, meters);
+    const radius = meters <= 130 ? 1 : meters <= 300 ? 2 : 3;
+    if (radius !== this.radiusChunks) {
+      this.radiusChunks = radius;
+      this.streamer?.invalidate();
+    }
+  }
+
+  /** Grafik-Preset wechseln (Sichtweite/Chunk-Radius). */
+  setPreset(preset: GraphicsPresetName): void {
+    this.setViewDistance(GRAPHICS_PRESETS[preset].chunkViewDistance);
+  }
+
+  get viewDistanceMeters(): number {
+    return this.viewDistance;
+  }
+
+  get chunkRadius(): number {
+    return this.radiusChunks;
+  }
+
+  get spawnPoint(): Vec2 {
+    return { x: PLAYER_SPAWN.x, z: PLAYER_SPAWN.z };
+  }
+
+  get initialBuildDurationMs(): number {
+    return this.initialBuildMs;
+  }
+
+  /** Bodenhöhe (Straßen 0, Gehwege 0.16, Strand geneigt, Stege, Rampen). */
+  getGroundHeight(x: number, z: number): number {
+    return getGroundHeight(x, z);
+  }
+
+  getRampHeight(x: number, z: number): number | null {
+    return getRampHeight(x, z);
+  }
+
+  /** Rammstoß: trifft alle stehenden Props im Umkreis und lässt sie in Stoßrichtung umfallen. */
+  ram(x: number, z: number, dirX: number, dirZ: number, strength: number, radius = 2.4): number {
+    if (this.disposed) return 0;
+    return this.props.hitAt(x, z, radius, dirX, dirZ, strength);
+  }
+
+  /**
+   * Pro Frame aufrufen: streamt Chunks um den Fokus, aktualisiert Ampeln und Props.
+   * `elapsedSeconds` ist die Spielzeit (treibt die Ampelphasen).
+   */
+  update(dt: number, elapsedSeconds: number, focusX = this.focusX, focusZ = this.focusZ): void {
+    if (this.disposed) return;
+    this.focusX = focusX;
+    this.focusZ = focusZ;
+    this.streamer.update(focusX, focusZ, this.radiusChunks, CHUNKS_PER_SIDE - 1, 1, focusX, focusZ);
+    this.updateSignals(elapsedSeconds);
+    this.props.update(dt);
+  }
+
+  private updateSignals(elapsedSeconds: number): void {
+    for (const chunk of this.streamer.values()) {
+      if (chunk.signals) updateChunkSignals(chunk.signals, elapsedSeconds, this.graph.nodeById);
+    }
+  }
+
+  /** Alle aktuell geladenen Chunk-Schlüssel (für Debug/HUD). */
+  loadedChunkKeys(): string[] {
+    return this.streamer ? this.streamer.loadedKeys : [];
+  }
+
+  getState(): WorldState {
+    let meshes = 0;
+    this.root.traverse((object) => {
+      if ((object as THREE.Mesh).isMesh) meshes += 1;
+    });
+    const renderer = this.options.renderer;
+    return {
+      chunksLoaded: this.streamer ? this.streamer.loadedCount : 0,
+      chunkKeys: this.loadedChunkKeys(),
+      radiusChunks: this.radiusChunks,
+      viewDistance: this.viewDistance,
+      colliders: this.colliders.size,
+      props: this.props.stats(),
+      assetsLoaded: this.assets.templates.size,
+      assetsTotal: this.assets.totalCount,
+      assetsFailed: [...this.assets.failed],
+      meshes,
+      graphNodes: this.graph.nodes.length,
+      graphEdges: this.graph.edges.length,
+      focus: { x: this.focusX, z: this.focusZ },
+      memory: {
+        geometries: renderer ? renderer.info.memory.geometries : -1,
+        textures: renderer ? renderer.info.memory.textures : -1,
+      },
+    };
+  }
+
+  /** Gibt alle Chunks, globalen Flächen, Materialien und Asset-Vorlagen frei. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.streamer?.dispose();
+    this.props?.dispose();
+    this.colliders.clear();
+    for (const mesh of this.globalMeshes) mesh.removeFromParent();
+    for (const geometry of this.globalGeometries) geometry.dispose();
+    this.globalMeshes.length = 0;
+    this.globalGeometries.length = 0;
+    this.root.removeFromParent();
+    this.root.clear();
+    this.propLibrary?.dispose();
+    this.materials?.dispose();
+    this.assets.dispose();
+  }
+}

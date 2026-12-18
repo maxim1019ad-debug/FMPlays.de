@@ -5,8 +5,8 @@ import type { WebGtaEvents } from './core/events';
 import { GameLoop } from './core/GameLoop';
 import { InputManager } from './core/InputManager';
 import { ShowcaseControls } from './demo/ShowcaseControls';
-import { ShowcaseScene } from './demo/ShowcaseScene';
 import { VehicleShowcase } from './vehicle/VehicleShowcase';
+import { World } from './world';
 import {
   advanceTime,
   evaluateDayCycle,
@@ -66,7 +66,7 @@ function showFatalError(message: string): void {
   if (error) error.hidden = false;
 }
 
-function boot(): void {
+async function boot(): Promise<void> {
   const canvas = byId<HTMLCanvasElement>('webgta-canvas');
   const loading = byId<HTMLDivElement>('webgta-loading');
   const loadingText = byId<HTMLParagraphElement>('webgta-loading-text');
@@ -117,10 +117,27 @@ function boot(): void {
     return;
   }
 
-  loadingText.textContent = 'Szene, Licht und Schatten werden aufgebaut …';
-  const showcase = new ShowcaseScene(renderer);
+  loadingText.textContent = 'Stadt, Straßen und Assets werden geladen …';
+  let world: World;
+  try {
+    world = await World.create({
+      scene: renderer.scene,
+      textures: renderer.textures,
+      renderer: renderer.renderer,
+      preset: initialPreset,
+      onProgress: (loaded, total) => {
+        loadingText.textContent = `Stadt-Assets werden geladen … ${loaded}/${total}`;
+      },
+    });
+  } catch (error) {
+    console.error('[WebGTA] Welt-Aufbau fehlgeschlagen:', error);
+    showFatalError('Die Stadt konnte nicht aufgebaut werden. Bitte lade die Seite neu.');
+    return;
+  }
   const controls = new ShowcaseControls(renderer.camera, canvas);
   const vehicles = new VehicleShowcase({ renderer, input, audioEngine: audio, bus, controls });
+  // Optionaler Debug-Blickwinkel (nur für Tests/Debug über window.__webgta.setDebugCamera).
+  let debugCamera: { px: number; py: number; pz: number; tx: number; ty: number; tz: number } | null = null;
 
   let hours = 17.5;
   let autoCycle = true;
@@ -130,8 +147,8 @@ function boot(): void {
   let lastEmittedPhase = dayState.phase;
   let hudAccumulator = 0;
 
-  // Fokus für die Schattenkamera: Mitte des Beispielblocks.
-  renderer.updateShadowFollow(new THREE.Vector3(0, 6, -8));
+  // Fokus für die Schattenkamera: Stadtmitte.
+  renderer.updateShadowFollow(new THREE.Vector3(0, 0, 0));
 
   const emitTimeIfChanged = (): void => {
     const hourFloor = Math.floor(dayState.timeHours);
@@ -198,6 +215,7 @@ function boot(): void {
       const name = button.dataset.preset;
       if (!isValidPresetName(name)) return;
       renderer.applyPreset(name);
+      world.setPreset(name);
       storePreset(name);
       syncPresetUi();
       void unlockAudio().then(() => audio.playUiClick(760));
@@ -211,7 +229,6 @@ function boot(): void {
     hours = ((value % 24) + 24) % 24;
     dayState = evaluateDayCycle(hours);
     renderer.setDayState(dayState);
-    showcase.update(dayState);
     emitTimeIfChanged();
     syncTimeUi();
   });
@@ -273,9 +290,15 @@ function boot(): void {
         renderer.setDayState(dayState);
         emitTimeIfChanged();
       }
-      showcase.update(dayState);
       controls.update(dt);
       vehicles.update(dt);
+      if (debugCamera) {
+        renderer.camera.position.set(debugCamera.px, debugCamera.py, debugCamera.pz);
+        renderer.camera.lookAt(debugCamera.tx, debugCamera.ty, debugCamera.tz);
+      }
+      const cam = renderer.camera.position;
+      world.update(dt, elapsedSeconds, cam.x, cam.z);
+      renderer.updateShadowFollow(new THREE.Vector3(cam.x, 0, cam.z));
 
       hudAccumulator += dt;
       if (hudAccumulator >= 0.2) {
@@ -306,7 +329,6 @@ function boot(): void {
   hours = 17.5;
   dayState = evaluateDayCycle(hours);
   renderer.setDayState(dayState);
-  showcase.update(dayState);
 
   // Erster Frame synchron, danach Schleife starten und Ladeoverlay ausblenden.
   loop.advance(0);
@@ -327,19 +349,29 @@ function boot(): void {
       drawCalls: renderer.renderer.info.render.calls,
       triangles: renderer.renderer.info.render.triangles,
       vehicle: vehicles.getDebugState(),
+      world: world.getState(),
     }),
+    getWorldState: () => world.getState(),
+    ramProps: (x: number, z: number, dirX: number, dirZ: number, strength: number, radius = 2.4) =>
+      world.ram(x, z, dirX, dirZ, strength, radius),
+    setDebugCamera: (px: number, py: number, pz: number, tx: number, ty: number, tz: number) => {
+      debugCamera = { px, py, pz, tx, ty, tz };
+    },
+    clearDebugCamera: () => {
+      debugCamera = null;
+    },
     setTime: (value: number) => {
       autoCycle = false;
       hours = ((value % 24) + 24) % 24;
       dayState = evaluateDayCycle(hours);
       renderer.setDayState(dayState);
-      showcase.update(dayState);
       emitTimeIfChanged();
       syncTimeUi();
     },
     setPreset: (name: GraphicsPresetName) => {
       if (!isValidPresetName(name)) return;
       renderer.applyPreset(name);
+      world.setPreset(name);
       storePreset(name);
       syncPresetUi();
     },
@@ -356,7 +388,7 @@ function boot(): void {
     document.removeEventListener('visibilitychange', onVisibility);
     controls.dispose();
     vehicles.dispose();
-    showcase.dispose();
+    world.dispose();
     renderer.dispose();
     input.dispose();
     audio.dispose();
@@ -377,15 +409,13 @@ function boot(): void {
   });
 }
 
-try {
-  boot();
-} catch (error) {
+boot().catch((error) => {
   console.error('[WebGTA] Startfehler:', error);
   showFatalError(
     error instanceof Error && error.message
       ? `Startfehler: ${error.message}`
       : 'Die Engine konnte nicht gestartet werden. Bitte lade die Seite neu.',
   );
-}
+});
 
 export { GRAPHICS_PRESET_NAMES };
