@@ -1,6 +1,6 @@
 import type { EventBus } from '../core/EventBus';
 import type { WebGtaEvents } from '../core/events';
-import type { GameSave } from '../save/SaveManager';
+import { heatToSave, type GameSave } from '../save/SaveManager';
 import {
   MISSION_STATUS_LABELS,
   TOAST_TEXTS,
@@ -332,7 +332,8 @@ export class Hud {
     const slot = state.weapons.slots[active];
     this.setWeapon(active, slot?.magazine ?? 0, slot?.reserve ?? 0);
     this.lastWantedKey = '';
-    this.setWanted(state.wanted.level, state.wanted.heat, state.wanted.inPursuit);
+    // Spielstand speichert Hitze 0..1, setWanted erwartet wie das Event 0..100.
+    this.setWanted(state.wanted.level, state.wanted.heat * 100, state.wanted.inPursuit);
   }
 
   setAiming(aiming: boolean): void {
@@ -598,8 +599,8 @@ export class Hud {
 
   private setWanted(level: number, heat: number, inPursuit: boolean): void {
     const lvl = Math.round(Math.max(0, Math.min(5, level)));
-    // WantedSystem liefert Hitze 0..100, der Spielstand 0..1 – hier vereinheitlichen.
-    const heatNorm = heat > 1 ? heat / 100 : heat;
+    // WantedSystem/Event liefern Hitze 0..100; für Anzeige und Minimap auf 0..1 normalisieren.
+    const heatNorm = heatToSave(heat);
     const heatPct = Math.round(Math.max(0, Math.min(1, heatNorm)) * 100);
     const key = `${lvl}|${heatPct}|${inPursuit ? 1 : 0}`;
     if (key === this.lastWantedKey) return;

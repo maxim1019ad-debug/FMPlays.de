@@ -259,6 +259,15 @@ export function carCameraDistanceFactor(value: CarCameraDistance): number {
   return CAR_CAMERA_DISTANCE_SCALES[value] ?? 1;
 }
 
+/**
+ * Einheit der Fahndung: Events des WantedSystem liefern Hitze 0..100,
+ * der Spielstand speichert sie normalisiert 0..1 (wie settings.volume).
+ */
+export function heatToSave(heat: number): number {
+  if (typeof heat !== 'number' || !Number.isFinite(heat)) return 0;
+  return Math.min(1, Math.max(0, heat / 100));
+}
+
 function isPresetName(value: unknown): value is GraphicsPresetName {
   return value === 'low' || value === 'medium' || value === 'high';
 }
@@ -421,9 +430,12 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   };
 
   const missionsRaw = asRecord(root.missions);
+  const completed = cleanStringArray(missionsRaw.completed);
+  // Alte Spielstände: erledigte Missionen dürfen nicht zusätzlich als fehlgeschlagen gelten.
+  const failed = cleanStringArray(missionsRaw.failed).filter((id) => !completed.includes(id));
   const missions: MissionsSave = {
-    completed: cleanStringArray(missionsRaw.completed),
-    failed: cleanStringArray(missionsRaw.failed),
+    completed,
+    failed,
     active: typeof missionsRaw.active === 'string' ? missionsRaw.active.slice(0, 80) : null,
     checkpointIndex: Math.round(clampNumber(missionsRaw.checkpointIndex, 0, 0, 1000)),
     timeLeftSec: clampNumber(missionsRaw.timeLeftSec, 0, 0, 3600),
@@ -954,8 +966,7 @@ export class SaveManager {
       }),
       bus.on('onWantedChange', ({ level, heat, inPursuit }) => {
         // WantedSystem liefert Hitze 0..100, der Spielstand speichert sie normalisiert 0..1.
-        const normalizedHeat = heat > 1 ? heat / 100 : heat;
-        this.updateWanted({ level, heat: normalizedHeat, inPursuit });
+        this.updateWanted({ level, heat: heatToSave(heat), inPursuit });
       }),
       bus.on('onDamage', ({ targetKind, health }) => {
         if (targetKind === 'npc' && health <= 0) {
@@ -982,6 +993,10 @@ export class SaveManager {
       bus.on('onMissionUpdate', ({ missionId, status, checkpointIndex, timeLeftSec }) => {
         const m = this.current.missions;
         if (status === 'started' || status === 'checkpoint') {
+          if (status === 'started') {
+            // Neustart einer zuvor fehlgeschlagenen Mission räumt den Fehlschlag auf.
+            m.failed = m.failed.filter((id) => id !== missionId);
+          }
           if (m.active !== missionId) {
             m.shadowTargetX = null;
             m.shadowTargetZ = null;
@@ -995,6 +1010,7 @@ export class SaveManager {
           }
         } else if (status === 'completed') {
           if (!m.completed.includes(missionId)) m.completed.push(missionId);
+          m.failed = m.failed.filter((id) => id !== missionId);
           m.active = null;
           m.checkpointIndex = 0;
           m.timeLeftSec = 0;

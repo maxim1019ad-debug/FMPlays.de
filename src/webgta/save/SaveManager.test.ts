@@ -9,6 +9,7 @@ import {
   SAVE_VERSION,
   SaveManager,
   createDefaultSave,
+  heatToSave,
   sanitizeSave,
   type StorageLike,
 } from './SaveManager.ts';
@@ -304,6 +305,77 @@ test('Schattenfahrt-Zielzustand bleibt über Speichern und Laden erhalten', () =
   assert.equal(reloaded.state.missions.shadowTargetZ, -240);
   assert.equal(reloaded.state.missions.shadowTargetHeading, 1.57);
   assert.equal(reloaded.state.missions.shadowTargetArrived, false);
+});
+
+test('Hitze aus dem Event (0..100) wird für den Spielstand korrekt auf 0..1 normalisiert', () => {
+  assert.equal(heatToSave(0), 0);
+  assert.equal(heatToSave(0.5), 0.005, 'kleine Hitze darf nicht als 50 % gespeichert werden');
+  assert.equal(heatToSave(50), 0.5);
+  assert.equal(heatToSave(100), 1);
+  assert.equal(heatToSave(250), 1, 'auf 1 begrenzt');
+  assert.equal(heatToSave(-5), 0);
+  assert.equal(heatToSave(Number.NaN), 0);
+
+  const storage = new MemoryStorage();
+  const manager = new SaveManager({ storage, browserTimer: false });
+  const bus = new EventBus<WebGtaEvents>();
+  const off = manager.attachToBus(bus);
+  // Repro: 1x zu schnell fahren -> Event mit Hitze 0,5 (0..100), 0 Sterne.
+  bus.emit('onWantedChange', { level: 0, previousLevel: 0, heat: 0.5, inPursuit: false, reason: 'Speeding' });
+  assert.ok(Math.abs(manager.state.wanted.heat - 0.005) < 1e-9);
+  manager.save('manual');
+  const reloaded = new SaveManager({ storage, browserTimer: false });
+  assert.equal(reloaded.state.wanted.level, 0);
+  assert.equal(reloaded.state.wanted.heat, 0.005);
+  assert.equal(reloaded.state.wanted.inPursuit, false);
+
+  // Volle Hitze bleibt voll; 50 Hitze wird 0,5.
+  bus.emit('onWantedChange', { level: 3, previousLevel: 0, heat: 50, inPursuit: true, reason: 'test' });
+  assert.equal(manager.state.wanted.heat, 0.5);
+  bus.emit('onWantedChange', { level: 5, previousLevel: 3, heat: 100, inPursuit: true, reason: 'test' });
+  assert.equal(manager.state.wanted.heat, 1);
+  off();
+});
+
+test('missions.failed wird bei Abschluss und Neustart bereinigt', () => {
+  const storage = new MemoryStorage();
+  const manager = new SaveManager({ storage, browserTimer: false });
+  const bus = new EventBus<WebGtaEvents>();
+  const off = manager.attachToBus(bus);
+  const missionEvent = (status: 'started' | 'failed' | 'completed') => ({
+    missionId: 'shadow',
+    status,
+    checkpointIndex: 0,
+    checkpointTotal: 1,
+    timeLeftSec: 60,
+    message: status,
+  });
+
+  bus.emit('onMissionUpdate', missionEvent('failed'));
+  assert.deepEqual(manager.state.missions.failed, ['shadow']);
+  // Neustart räumt den Fehlschlag auf.
+  bus.emit('onMissionUpdate', missionEvent('started'));
+  assert.deepEqual(manager.state.missions.failed, []);
+  assert.equal(manager.state.missions.active, 'shadow');
+
+  // Fehlschlag, danach direkt erledigt (z. B. Ziel erreicht): kein failed-Eintrag mehr.
+  bus.emit('onMissionUpdate', missionEvent('failed'));
+  assert.deepEqual(manager.state.missions.failed, ['shadow']);
+  bus.emit('onMissionUpdate', missionEvent('completed'));
+  assert.deepEqual(manager.state.missions.failed, []);
+  assert.deepEqual(manager.state.missions.completed, ['shadow']);
+  const stored = JSON.parse(storage.getItem(SAVE_KEY) ?? '{}') as {
+    missions: { failed: string[]; completed: string[] };
+  };
+  assert.deepEqual(stored.missions.failed, []);
+  assert.deepEqual(stored.missions.completed, ['shadow']);
+
+  // Alter Spielstand mit widersprüchlichem failed-Eintrag wird beim Laden bereinigt.
+  const cleaned = sanitizeSave({
+    missions: { completed: ['shadow'], failed: ['shadow', 'heist'] },
+  });
+  assert.deepEqual(cleaned.missions.failed, ['heist']);
+  off();
 });
 
 test('resetProgress löscht Fortschritt, behält aber Einstellungen', () => {

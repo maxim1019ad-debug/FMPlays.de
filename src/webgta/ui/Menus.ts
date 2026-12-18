@@ -164,7 +164,7 @@ function settingsHtml(): string {
         <div class="wg-menu-row" role="group" aria-label="Grafik-Preset">${presetButtonsHtml()}</div>
       </div>
       <div class="wg-menu-field">
-        <label class="wg-menu-label" for="wg-vol">Lautstärke <span class="wg-vol-value">70 %</span></label>
+        <label class="wg-menu-label">Lautstärke <span class="wg-vol-value">70 %</span></label>
         <input type="range" class="wg-menu-slider wg-vol-slider" min="0" max="100" step="5" value="70" aria-label="Lautstärke" />
       </div>
       <div class="wg-menu-field">
@@ -325,6 +325,7 @@ export class Menus {
     this.pauseOpen = true;
     this.pauseEl.hidden = false;
     this.confirmEl.hidden = true;
+    this.pausePanelEl.classList.remove('has-confirm');
     this.closeHelpBlocks();
   }
 
@@ -332,6 +333,7 @@ export class Menus {
     this.pauseOpen = false;
     this.pauseEl.hidden = true;
     this.confirmEl.hidden = true;
+    this.pausePanelEl.classList.remove('has-confirm');
   }
 
   isOpen(): boolean {

@@ -329,6 +329,8 @@ export class GameUi {
     this.input.setEnabled(false);
     this.input.exitPointerLock();
     this.touch.setEnabled(false);
+    // Touch-Knöpfe nicht über dem Pausenmenü stehen lassen.
+    this.updateTouchVisibility();
     this.hud.setAiming(false);
     this.save.save('pause');
     this.syncPauseInfo();

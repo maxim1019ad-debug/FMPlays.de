@@ -526,6 +526,113 @@ test('VehicleAudio: Motor folgt Drehzahl, Schub bei Gaswegnehmen, Fehlzündung b
   vehicleAudio.dispose();
 });
 
+test('GameAudio: Radio-Overlay, Badge und Touch-Knoepfe bleiben im Pausenmenue verborgen', () => {
+  const noop = (): void => {};
+  const created: Array<Record<string, unknown>> = [];
+  const makeEl = (): Record<string, unknown> => {
+    const el: Record<string, unknown> = {
+      style: {},
+      className: '',
+      textContent: '',
+      type: '',
+      dataset: {},
+      classList: { add: noop, remove: noop, toggle: noop, contains: () => false },
+      setAttribute: noop,
+      addEventListener: noop,
+      removeEventListener: noop,
+      remove: noop,
+      appendChild: noop,
+    };
+    created.push(el);
+    return el;
+  };
+  const handlers = new Map<string, Array<() => void>>();
+  const fakeBus = {
+    on: (event: string, handler: () => void) => {
+      const list = handlers.get(event) ?? [];
+      list.push(handler);
+      handlers.set(event, list);
+      return noop;
+    },
+  };
+  const fakeInput = { isEnabled: false, isDown: () => false, wasPressed: () => false };
+  const fakePlayer = {
+    controller: {
+      position: { x: 0, z: 0 },
+      velocity: { x: 0, y: 0, z: 0 },
+      grounded: true,
+      dead: false,
+      sprinting: false,
+    },
+    combat: { isReloading: false, getHudState: () => ({ magazine: 0, reserve: 0 }) },
+  };
+  const activeVehicle = {
+    id: 'kestrel240_0',
+    physics: { speed: 0, z: 0, health: 100, x: 0, destroyed: false, spec: { id: 'kestrel240', name: 'Kestrel 240', maxHealth: 100 } },
+  };
+  const fakeVehicles = {
+    manager: { active: activeVehicle, vehicles: [activeVehicle] },
+    vehicleAudio: { setDamage: noop, silenceEngine: noop },
+  };
+  const fakeTraffic = { getDebugState: () => ({ honks: 0 }) };
+  const fakeRenderer = { rain: { currentIntensity: 0 }, dayState: { nightFactor: 0 }, preset: { name: 'low' } };
+  const fakeRoot = { appendChild: noop };
+  const fakeWindow = {
+    addEventListener: noop,
+    removeEventListener: noop,
+    setTimeout: () => 0,
+    clearTimeout: noop,
+  };
+  const g = globalThis as unknown as { window?: unknown; document?: unknown };
+  const prevWindow = g.window;
+  const prevDocument = g.document;
+  g.window = fakeWindow;
+  g.document = { createElement: makeEl };
+  try {
+    const engine = new AudioEngine();
+    const gameAudio = new GameAudio({
+      audio: engine,
+      input: fakeInput as never,
+      bus: fakeBus as never,
+      player: fakePlayer as never,
+      vehicles: fakeVehicles as never,
+      traffic: fakeTraffic as never,
+      renderer: fakeRenderer as never,
+      root: fakeRoot as never,
+      touchDevice: true,
+      getUiMode: () => ({ startMenu: false, paused: true }),
+    });
+    const byClass = (name: string) => created.find((el) => el.className === name) as
+      | { style: Record<string, string> }
+      | undefined;
+    const overlay = byClass('wg-audio-radio');
+    const badge = byClass('wg-audio-radio-badge');
+    const hornBtn = byClass('wg-audio-horn-btn');
+    const radioBtn = byClass('wg-audio-radio-btn');
+    assert.ok(overlay && badge && hornBtn && radioBtn);
+
+    // Pause: update() darf die Knöpfe nicht wieder einblenden.
+    gameAudio.update(0.016);
+    assert.equal(overlay!.style.display, 'none');
+    assert.equal(badge!.style.display, 'none');
+    assert.equal(hornBtn!.style.display, 'none');
+    assert.equal(radioBtn!.style.display, 'none');
+    // Auch ein Event während der Pause (z. B. Fahrzeug betreten) blendet Badge/Overlay nicht ein.
+    for (const handler of handlers.get('onVehicleEnter') ?? []) handler();
+    assert.equal(badge!.style.display, 'none');
+    assert.equal(overlay!.style.opacity, '0');
+    gameAudio.update(0.016);
+    assert.equal(hornBtn!.style.display, 'none');
+    assert.equal(radioBtn!.style.display, 'none');
+
+    gameAudio.dispose();
+    engine.dispose();
+  } finally {
+    g.window = prevWindow;
+    g.document = prevDocument;
+  }
+});
+
 test('GameAudio: Konstruktor und dispose ohne AudioContext (vor unlock) fehlerfrei', () => {
   // Minimal-Attrappen: GameAudio darf vor der ersten Nutzer-Geste nichts anfassen.
   const noop = (): void => {};

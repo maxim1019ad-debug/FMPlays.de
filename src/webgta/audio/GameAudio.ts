@@ -270,8 +270,8 @@ export class GameAudio {
       this.horn.stop();
     }
 
-    // Touch-Hupe nur im Fahrzeug zeigen.
-    const showHornButton = inVehicle && this.touchDevice;
+    // Touch-Hupe/-Radio nur im Fahrzeug zeigen, nie über Start-/Pausenmenüs.
+    const showHornButton = inVehicle && this.touchDevice && !this.menuOverlayHidden;
     if (showHornButton !== this.hornButtonVisible) {
       this.hornButtonVisible = showHornButton;
       this.hornButton.style.display = showHornButton ? 'flex' : 'none';
@@ -561,7 +561,7 @@ export class GameAudio {
   private updateRadioBadge(): void {
     const inVehicle = this.vehicles.manager.active !== null;
     this.radioBadge.textContent = this.radioBadgeText();
-    this.radioBadge.style.display = inVehicle ? 'block' : 'none';
+    this.radioBadge.style.display = inVehicle && !this.menuOverlayHidden ? 'block' : 'none';
     this.radioBadge.style.bottom = this.touchDevice ? '260px' : '122px';
   }
 
@@ -573,6 +573,11 @@ export class GameAudio {
     else if (this.radio.isMuted) text = `Radio stumm · ${station.name}`;
     else text = `Radio · ${station.name} – ${station.tagline}`;
     this.overlay.textContent = text;
+    if (this.menuOverlayHidden) {
+      // Im Start-/Pausenmenü bleibt die Einblendung unsichtbar.
+      this.overlay.style.opacity = '0';
+      return;
+    }
     this.overlay.style.opacity = '1';
     if (this.overlayTimer !== null) window.clearTimeout(this.overlayTimer);
     this.overlayTimer = window.setTimeout(() => {
