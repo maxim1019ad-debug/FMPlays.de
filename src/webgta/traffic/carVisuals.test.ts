@@ -56,10 +56,14 @@ test('CarVisuals bündelt nahe und ferne Autos zu wenigen Draw Calls', () => {
 
   visuals.update(cars, 0, 0, 82);
   const visible = visibleMeshes(visuals.root);
-  // Pro Art: Körper, Glas, dunkle Teile, Räder, Scheinwerfer, Rücklichter (+Taxischild nah)
-  // plus je Art ein fernes InstancedMesh. Höchstens 6×7 + 6 = 48 statt 12×13 = 156 Einzelmeshes.
-  assert.ok(visible.length <= 6 * 7 + 6, `sichtbare Meshes: ${visible.length}`);
-  assert.equal(visible.length, 6 * 6 + 1 + 6);
+  // Pro Art: Körper, Glas, dunkle Teile, Räder, Scheinwerfer, Rücklichter, Fahrer-Silhouette
+  // (+Taxischild nah) plus je Art ein fernes InstancedMesh. Höchstens 6×8 + 6 = 54 statt 12×13 = 156.
+  assert.ok(visible.length <= 6 * 8 + 6, `sichtbare Meshes: ${visible.length}`);
+  assert.equal(visible.length, 6 * 7 + 1 + 6);
+  // Jede Autoart hat eine Fahrer-Silhouette (2 nahe Autos = 2 Instanzen).
+  const driver = visuals.root.getObjectByName('NpcDriver_sedan') as THREE.InstancedMesh;
+  assert.ok(driver);
+  assert.equal(driver.count, 2);
 
   // Ferne LOD-Meshes werfen keine Schatten (kein eigener Shadow-Draw-Call).
   visuals.setShadows(true);

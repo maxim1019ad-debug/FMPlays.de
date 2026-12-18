@@ -1167,6 +1167,9 @@ async function boot(): Promise<void> {
     onCarCameraDistance: (value) => {
       vehicles.manager.setCarCameraDistance(value);
     },
+    onCarView: (value) => {
+      vehicles.manager.setInteriorView(value === 'interior');
+    },
     onJoystickMode: (mode) => {
       vehicles.manager.setJoystickMode(mode);
     },
@@ -1180,6 +1183,10 @@ async function boot(): Promise<void> {
     },
   });
   ui.setMinimapData(world.minimap);
+  // Ansicht innen/außen (Taste V / Touch-Knopf) im Save sichern und Menü nachziehen.
+  bus.on('onCarViewChange', ({ view }) => {
+    ui?.syncCarViewSetting(view);
+  });
 
   // Fotomodus: Kamera um Spieler oder aktives Auto, blendet HUD/Audio/Eingaben aus.
   const photoFocus = new THREE.Vector3();
@@ -1214,6 +1221,8 @@ async function boot(): Promise<void> {
       photoHint.hidden = !active;
       resetPhotoPointers();
       if (active) {
+        // Im Fotomodus das Auto von außen zeigen (Innenansicht blendet die Karosserie aus).
+        vehicles.manager.setPhotoMode(true);
         photoMutedBefore = audio.isMuted;
         audio.setMuted(true);
         input.exitPointerLock();
@@ -1224,6 +1233,7 @@ async function boot(): Promise<void> {
         ui?.touch.setVisible(false);
         ui?.touch.setEnabled(false);
       } else {
+        vehicles.manager.setPhotoMode(false);
         audio.setMuted(photoMutedBefore);
         input.setEnabled(ui?.isPlaying ?? false);
         input.resetState();
@@ -1586,6 +1596,7 @@ async function boot(): Promise<void> {
       settings: {
         lookSensitivity: save.state.settings.lookSensitivity,
         carCameraDistance: save.state.settings.carCameraDistance,
+        carView: save.state.settings.carView,
       },
       weather: {
         kind: renderer.weather.state.kind,

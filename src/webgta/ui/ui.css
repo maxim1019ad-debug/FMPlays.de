@@ -739,6 +739,12 @@
 .wg-ctl-btn--brake { grid-column: 2; grid-row: 3; }
 .wg-ctl-btn--gas { grid-column: 3; grid-row: 3; }
 
+.wg-ctl-btn--view {
+  grid-column: 1;
+  grid-row: 4;
+  border-color: rgba(56, 217, 255, 0.55);
+}
+
 .wg-ctl-btn--fire {
   grid-column: 2 / span 2;
   grid-row: 4;

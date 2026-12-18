@@ -22,13 +22,14 @@ export const TUTORIAL_DESKTOP =
   'Laufen: WASD · Kamera: Maus (Doppelklick sperrt den Zeiger) · Fahrzeug ein/aus: F · ' +
   'Mission/Interaktion: E · Waffe ziehen: Q oder 1–4 · Schießen: Linksklick · Zielen: Rechtsklick · ' +
   'Nachladen: R (zu Fuß) · Hupe: H (im Auto) · Radio-Sender: R (im Auto) · Radio stumm: M (im Auto) · ' +
-  'Hilfe: H (zu Fuß) · Foto: F10 · Pause: ESC';
+  'Ansicht innen/außen: V (im Auto) · Hilfe: H (zu Fuß) · Foto: F10 · Pause: ESC';
 
 export const TUTORIAL_TOUCH =
   'Laufen/Lenken: Joystick links (analog) · Kamera: über die Szene wischen · ' +
   'Gas, Bremse, Nitro/Sprint, Handbremse, Sprung, Schießen, Nachladen, Zielen: Buttons rechts · ' +
   'Ein-/Aussteigen & Interagieren/Mission: EIN/AUS · Waffe wechseln: WAFFE · ' +
-  'Im Auto: Buttons HUPE und RADIO rechts · Hilfe: ? oben links · Foto: Kamera-Knopf · Pause: Button oben links';
+  'Im Auto: Buttons HUPE und RADIO rechts · Ansicht innen/außen: Button ANSICHT · ' +
+  'Hilfe: ? oben links · Foto: Kamera-Knopf · Pause: Button oben links';
 
 export const TUTORIAL_DURATION_SEC = 12;
 
@@ -63,6 +64,7 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Hupe', 'H'],
       ['Radio-Sender weiter', 'R'],
       ['Radio stumm / an', 'M'],
+      ['Ansicht innen / außen', 'V'],
     ],
   },
   {
@@ -81,6 +83,7 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Szene wischen', 'Kamera drehen'],
       ['Buttons rechts', 'Gas, Bremse, Handbremse, Nitro/Sprint, Sprung, EIN/AUS, Waffe, Feuer, Nachladen, Zielen'],
       ['HUPE / RADIO (im Auto)', 'Buttons rechts oben'],
+      ['Ansicht innen / außen (im Auto)', 'Button ANSICHT rechts unten'],
       ['Hilfe / Pause', '? bzw. Button oben links'],
       ['Fotomodus', 'Kamera-Knopf oben links'],
     ],
@@ -105,6 +108,7 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Grafik-Preset', 'Low / Medium / High'],
       ['Lautstärke', 'Regler 0–100 %'],
       ['Touch-Steuerung', 'Auto / An / Aus'],
+      ['Ansicht im Auto', 'Außen / Innen (auch Taste V)'],
     ],
   },
   {
@@ -163,4 +167,5 @@ export const TOUCH_BUTTON_LABELS = {
   fire: 'Feuer',
   reload: 'Nachladen',
   aim: 'Zielen',
+  view: 'Ansicht',
 } as const;

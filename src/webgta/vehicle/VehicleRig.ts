@@ -13,6 +13,7 @@ import {
   type PaintFinish,
   type VehicleTuning,
 } from './tuning';
+import { steeringWheelAngle } from './carView';
 
 const upgradedMaterials = new WeakSet<THREE.Material>();
 
@@ -198,6 +199,17 @@ export class VehicleRig {
   private readonly wheels: WheelRig[] = [];
   private readonly lightbarGroup = new THREE.Group();
   private readonly roofSignGroup = new THREE.Group();
+  /** Innenraum (Armaturenbrett, Sitze, Türverkleidung, Rückspiegel) – nur bei Innenansicht sichtbar. */
+  private readonly interiorGroup = new THREE.Group();
+  /** Fahrerfigur (Rumpf, Kopf, Beine, Arme) – von außen durch die Scheiben sichtbar. */
+  private readonly driverBodyGroup = new THREE.Group();
+  /** Lenkrad + Hände am Kranz (drehen sich beim Lenken mit). */
+  private readonly steeringGroup = new THREE.Group();
+  private readonly steeringWheel = new THREE.Group();
+  private readonly glassMeshes: THREE.Mesh[] = [];
+  private readonly interiorLight: THREE.PointLight;
+  private interiorBuilt = false;
+  private interiorViewActive = false;
   /** Scheibenwischer (nur Spielerauto bei Regen, einfache angedeutete Arme). */
   private readonly wiperGroup = new THREE.Group();
   private readonly wiperArms: THREE.Group[] = [];
@@ -234,6 +246,19 @@ export class VehicleRig {
     this.plateGroup.name = 'Plates';
     this.bodyRoll.add(this.plateGroup);
 
+    // Innenraum (erst bei Bedarf gebaut), Fahrerfigur und Lenkrad.
+    this.interiorGroup.name = 'Interior';
+    this.interiorGroup.visible = false;
+    this.bodyRoll.add(this.interiorGroup);
+    this.driverBodyGroup.name = 'DriverBody';
+    this.bodyRoll.add(this.driverBodyGroup);
+    this.steeringGroup.name = 'Steering';
+    this.bodyRoll.add(this.steeringGroup);
+    this.interiorLight = new THREE.PointLight(0xffe2b8, 0, 4.5, 2);
+    this.interiorLight.name = 'InteriorLight';
+    this.interiorLight.visible = false;
+    this.bodyRoll.add(this.interiorLight);
+
     const halfW = spec.halfWidth;
     const halfL = spec.halfLength;
     const H = spec.height;
@@ -258,13 +283,14 @@ export class VehicleRig {
     this.ownedMaterials.push(this.bodyMaterial);
 
     this.glassMaterial = new THREE.MeshPhysicalMaterial({
-      color: 0x0a1219,
+      color: 0x14222c,
       metalness: 0.32,
       roughness: 0.035,
       clearcoat: 1.0,
       clearcoatRoughness: 0.02,
       transparent: true,
-      opacity: 0.78,
+      // Leicht getönt, aber durchsichtig genug, um den Fahrer von außen zu sehen.
+      opacity: 0.46,
       envMapIntensity: 2.25,
       reflectivity: 0.75,
     });
@@ -454,6 +480,8 @@ export class VehicleRig {
 
     // Detail-Optik (unabhängig vom Template): Grill, Schilder, Auspuff, Spiegel, Spoiler, Innenraum.
     this.buildDetailOverlay(headY);
+    // Fahrerfigur + Lenkrad (immer sichtbar, auch von außen durch die Scheiben).
+    this.buildCabin();
     // Detail- und Leuchten-Meshes je Material bündeln (aus ~46 werden ~12 Draw Calls).
     mergeMeshesByMaterial(this.detailGroup, (geo) => this.trackGeometry(geo));
     mergeMeshesByMaterial(this.plateGroup, (geo) => this.trackGeometry(geo));
@@ -707,6 +735,211 @@ export class VehicleRig {
     add(boxGeo(0.12, 0.05, 0.02), chrome, 0, H * 0.52, -spec.halfLength - 0.03);
   }
 
+  // ------------------------------------------------------------ Fahrerfigur + Lenkrad
+
+  /**
+   * Sitzende Fahrerfigur aus wenigen Teilen (Kopf, Rumpf, Arme, Beine) plus Lenkrad.
+   * Die Hände sitzen am Lenkradkranz und drehen sich beim Lenken mit.
+   */
+  private buildCabin(): void {
+    const spec = this.spec;
+    const H = spec.height;
+    const driverX = spec.halfWidth * 0.42;
+    const seatY = H * 0.42;
+    const seatZ = -spec.halfLength * 0.02;
+    // Figur in Einheitsgröße (Sitzhöhe bis Kopf ~1,05) und passend zum Auto skalieren.
+    const s = clamp(H * 0.42, 0.5, 0.9);
+
+    const skin = new THREE.MeshStandardMaterial({ color: 0xc98f66, roughness: 0.72 });
+    const hoodie = new THREE.MeshStandardMaterial({ color: 0x1f6f78, roughness: 0.82 });
+    const hoodieDark = new THREE.MeshStandardMaterial({ color: 0x164f57, roughness: 0.85 });
+    const pants = new THREE.MeshStandardMaterial({ color: 0x232a36, roughness: 0.88 });
+    const cap = new THREE.MeshStandardMaterial({ color: 0xc4553f, roughness: 0.8 });
+    const hair = new THREE.MeshStandardMaterial({ color: 0x1b1a1c, roughness: 0.85 });
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.7, metalness: 0.15 });
+    this.ownedMaterials.push(skin, hoodie, hoodieDark, pants, cap, hair, wheelMat);
+
+    const box = (w: number, h: number, d: number): THREE.BoxGeometry => this.trackGeometry(new THREE.BoxGeometry(w, h, d));
+    const add = (
+      parent: THREE.Object3D,
+      geometry: THREE.BufferGeometry,
+      material: THREE.Material,
+      x: number,
+      y: number,
+      z: number,
+      rx = 0,
+      ry = 0,
+      rz = 0,
+    ): THREE.Mesh => {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(x, y, z);
+      mesh.rotation.set(rx, ry, rz);
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      parent.add(mesh);
+      return mesh;
+    };
+
+    const body = this.driverBodyGroup;
+    body.position.set(driverX, seatY, seatZ);
+    body.scale.setScalar(s);
+
+    // Becken, Oberschenkel, Unterschenkel, Schuhe
+    add(body, box(0.38, 0.18, 0.3), pants, 0, 0.05, 0);
+    add(body, box(0.16, 0.16, 0.46), pants, -0.1, 0.06, 0.26);
+    add(body, box(0.16, 0.16, 0.46), pants, 0.1, 0.06, 0.26);
+    add(body, box(0.14, 0.42, 0.14), pants, -0.1, -0.14, 0.48);
+    add(body, box(0.14, 0.42, 0.14), pants, 0.1, -0.14, 0.48);
+    add(body, box(0.15, 0.09, 0.26), hoodieDark, -0.1, -0.36, 0.56);
+    add(body, box(0.15, 0.09, 0.26), hoodieDark, 0.1, -0.36, 0.56);
+    // Rumpf (Hoodie)
+    add(body, box(0.44, 0.52, 0.26), hoodie, 0, 0.4, -0.02);
+    add(body, box(0.34, 0.18, 0.03), hoodieDark, 0, 0.46, 0.115);
+    // Hals, Kopf, Kappe, Haare
+    add(body, box(0.12, 0.1, 0.12), skin, 0, 0.69, 0);
+    add(body, box(0.24, 0.25, 0.24), skin, 0, 0.86, 0.01);
+    add(body, box(0.27, 0.09, 0.27), cap, 0, 1.0, 0);
+    add(body, box(0.25, 0.03, 0.16), cap, 0, 0.965, 0.19);
+    add(body, box(0.25, 0.16, 0.08), hair, 0, 0.85, -0.11);
+    // Ober- und Unterarme reichen nach vorn zum Lenkrad
+    add(body, box(0.13, 0.34, 0.14), hoodie, -0.28, 0.46, 0.08, -0.55, 0, 0.12);
+    add(body, box(0.13, 0.34, 0.14), hoodie, 0.28, 0.46, 0.08, -0.55, 0, -0.12);
+    add(body, box(0.11, 0.11, 0.52), hoodie, -0.24, 0.4, 0.42, 0.35, 0, 0.1);
+    add(body, box(0.11, 0.11, 0.52), hoodie, 0.24, 0.4, 0.42, 0.35, 0, -0.1);
+
+    // Lenkrad + Hände am Kranz (drehen sich zusammen)
+    this.steeringGroup.position.set(driverX, seatY + 0.56 * s, seatZ + 0.68 * s);
+    this.steeringGroup.rotation.x = -0.42;
+    this.steeringGroup.scale.setScalar(s);
+    this.steeringWheel.name = 'SteeringWheel';
+    this.steeringGroup.add(this.steeringWheel);
+    add(this.steeringWheel, this.trackGeometry(new THREE.TorusGeometry(0.17, 0.025, 8, 20)), wheelMat, 0, 0, 0);
+    add(this.steeringWheel, box(0.3, 0.035, 0.03), wheelMat, 0, 0, 0);
+    add(this.steeringWheel, box(0.035, 0.3, 0.03), wheelMat, 0, 0, 0);
+    add(this.steeringWheel, box(0.08, 0.08, 0.05), wheelMat, 0, 0, -0.02);
+    add(this.steeringWheel, box(0.085, 0.1, 0.085), skin, -0.17, 0.02, 0.02);
+    add(this.steeringWheel, box(0.085, 0.1, 0.085), skin, 0.17, -0.02, 0.02);
+  }
+
+  // ------------------------------------------------------------ Innenraum (nur Innenansicht)
+
+  /** Baut den Innenraum einmalig bei der ersten Innenansicht (spart Speicher bei geparkten Autos). */
+  private buildInterior(): void {
+    if (this.interiorBuilt) return;
+    this.interiorBuilt = true;
+    const spec = this.spec;
+    const W = spec.halfWidth * 2;
+    const H = spec.height;
+    const hw = spec.halfWidth;
+    const hl = spec.halfLength;
+
+    const dashMat = new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.82, metalness: 0.08 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x23262c, roughness: 0.7, metalness: 0.15 });
+    const seatMat = new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.9, metalness: 0.02 });
+    const seatAccent = new THREE.MeshStandardMaterial({ color: 0x3a3f48, roughness: 0.85 });
+    const gaugeMat = new THREE.MeshStandardMaterial({
+      color: 0x0a1218,
+      emissive: new THREE.Color(0x2a7f9a),
+      emissiveIntensity: 0.3,
+      roughness: 0.4,
+    });
+    const mirrorMat = new THREE.MeshStandardMaterial({ color: 0x0c0e12, roughness: 0.3, metalness: 0.6 });
+    const domeMat = new THREE.MeshStandardMaterial({
+      color: 0xfff1d6,
+      emissive: new THREE.Color(0xffe2b8),
+      emissiveIntensity: 1.2,
+      roughness: 0.5,
+    });
+    this.ownedMaterials.push(dashMat, trimMat, seatMat, seatAccent, gaugeMat, mirrorMat, domeMat);
+
+    const box = (w: number, h: number, d: number): THREE.BoxGeometry => this.trackGeometry(new THREE.BoxGeometry(w, h, d));
+    const add = (
+      geometry: THREE.BufferGeometry,
+      material: THREE.Material,
+      x: number,
+      y: number,
+      z: number,
+      rx = 0,
+    ): THREE.Mesh => {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(x, y, z);
+      mesh.rotation.x = rx;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      this.interiorGroup.add(mesh);
+      return mesh;
+    };
+
+    const dashY = H * 0.56;
+    const dashZ = hl * 0.3;
+    // Armaturenbrett + Oberkante + Mittelkonsole
+    add(box(W * 0.86, 0.14, 0.46), dashMat, 0, dashY, dashZ);
+    add(box(W * 0.86, 0.05, 0.12), trimMat, 0, dashY + 0.09, dashZ + 0.16);
+    add(box(0.26, 0.3, 0.5), trimMat, 0, dashY - 0.16, dashZ - 0.1);
+    // Tacho hinter dem Lenkrad + Mitteldisplay
+    add(box(0.34, 0.14, 0.04), gaugeMat, hw * 0.42, dashY + 0.06, dashZ - 0.2);
+    add(box(0.24, 0.12, 0.03), gaugeMat, 0, dashY + 0.02, dashZ - 0.24);
+    // Vordersitze (Fahrer + Beifahrer) mit Lehne und Kopfstütze
+    for (const side of [1, -1]) {
+      const sx = side * hw * 0.42;
+      add(box(0.5, 0.14, 0.5), seatMat, sx, H * 0.4, -hl * 0.02);
+      add(box(0.5, 0.62, 0.14), seatMat, sx, H * 0.4 + 0.34, -hl * 0.02 - 0.22, -0.12);
+      add(box(0.26, 0.16, 0.1), seatAccent, sx, H * 0.4 + 0.72, -hl * 0.02 - 0.26);
+    }
+    // Rückbank
+    add(box(W * 0.72, 0.14, 0.46), seatMat, 0, H * 0.4, -hl * 0.52);
+    add(box(W * 0.72, 0.5, 0.14), seatMat, 0, H * 0.4 + 0.28, -hl * 0.66, -0.1);
+    // Türverkleidungen + Armlehnen
+    for (const side of [1, -1]) {
+      add(box(0.06, H * 0.3, hl * 0.9), trimMat, side * hw * 0.86, H * 0.44, -hl * 0.05);
+      add(box(0.05, 0.05, 0.3), seatAccent, side * hw * 0.82, H * 0.5, hl * 0.1);
+    }
+    // Rückspiegel + Innenlicht an der Decke
+    add(box(0.26, 0.08, 0.03), mirrorMat, 0, H * 0.84, hl * 0.2, -0.15);
+    add(box(0.03, 0.08, 0.03), trimMat, 0, H * 0.88, hl * 0.22);
+    add(box(0.2, 0.03, 0.12), domeMat, 0, H * 0.9, -hl * 0.05);
+    this.interiorLight.position.set(0, H * 0.86, -hl * 0.05);
+    this.interiorLight.distance = Math.max(3.5, H * 2.4);
+  }
+
+  /** Innenansicht an/aus: blendet Außenkarosserie und Scheiben aus und zeigt den Innenraum. */
+  setInteriorView(active: boolean): void {
+    if (this.disposed) return;
+    if (active && !this.interiorBuilt) this.buildInterior();
+    if (this.interiorViewActive === active) return;
+    this.interiorViewActive = active;
+    this.applyInteriorVisibility();
+  }
+
+  get interiorView(): boolean {
+    return this.interiorViewActive;
+  }
+
+  /** Aktueller Karosserie-Neigungswinkel (für die Innenkamera). */
+  get bodyRollAngle(): number {
+    return this.roll;
+  }
+
+  private applyInteriorVisibility(): void {
+    const interior = this.interiorViewActive;
+    this.interiorGroup.visible = interior;
+    this.interiorLight.visible = interior;
+    this.interiorLight.intensity = interior ? 0.35 : 0;
+    this.driverBodyGroup.visible = !interior;
+    // Gesamtes Außenmodell (GLB oder prozedural: Karosserie, Scheiben, Anbauteile, Räder) ausblenden.
+    this.modelContainer.visible = !interior;
+    for (const mesh of this.allBodyMeshes) mesh.visible = !interior;
+    for (const mesh of this.glassMeshes) mesh.visible = !interior;
+    this.overlayGroup.visible = !interior && !this.lodFar;
+    this.plateGroup.visible = !interior;
+    this.detailGroup.visible = !interior && !this.lodFar && !this.hasTemplate;
+    this.kitGroup.visible = !interior && !this.lodFar;
+    this.wiperGroup.visible = !interior && this.wiperActive && !this.lodFar;
+    this.lightbarGroup.visible = !interior && this.spec.hasLightbar && !this.lodFar;
+    this.roofSignGroup.visible = !interior && this.spec.hasRoofSign && !this.lodFar;
+    if (interior) this.headSpot.visible = false;
+  }
+
   private makePlateText(): string {
     const digits = (this.spec.id.match(/\d+/g) ?? ['1']).join('').slice(0, 3).padStart(3, '0');
     const letters = this.spec.name.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase() || 'NB';
@@ -769,6 +1002,7 @@ export class VehicleRig {
     const cabin = new THREE.Mesh(cabinGeo, this.glassMaterial);
     cabin.position.set(0, 0.3 + bodyLowerH + cabinHeight * 0.5 - 0.04, cabinZ);
     group.add(cabin);
+    this.glassMeshes.push(cabin);
     const roofGeo = this.trackGeometry(new THREE.BoxGeometry(W * 0.74, H * 0.06, cabinLength * 0.82));
     const roof = new THREE.Mesh(roofGeo, this.bodyMaterial);
     roof.position.set(0, 0.3 + bodyLowerH + cabinHeight - 0.03, cabinZ);
@@ -1059,7 +1293,8 @@ export class VehicleRig {
     };
     const mergedBody = addMergedParts(bodyParts, this.bodyMaterial, true);
     if (mergedBody) this.allBodyMeshes.push(mergedBody);
-    addMergedParts(glassParts, this.glassMaterial, false);
+    const mergedGlass = addMergedParts(glassParts, this.glassMaterial, false);
+    if (mergedGlass) this.glassMeshes.push(mergedGlass);
     const detailMat = new THREE.MeshStandardMaterial({
       color: 0xffffff,
       vertexColors: true,
@@ -1138,6 +1373,7 @@ export class VehicleRig {
     this.rearWheelOffsets.length = 0;
     this.allBodyMeshes.length = 0;
     this.shadowMeshes.length = 0;
+    this.glassMeshes.length = 0;
     for (const offset of this.exhaustOffsets) {
       // Exhaust-Positionen werden aus den Maßen neu berechnet (unten).
       offset.set(offset.x, 0.26, -this.spec.halfLength - 0.02);
@@ -1226,8 +1462,10 @@ export class VehicleRig {
       this.bodyMaterial.clearcoatNormalScale.set(finish.beadScale * wet, finish.beadScale * wet);
     }
 
+    // Lenkrad + Hände drehen sich beim Lenken mit.
+    this.steeringWheel.rotation.z = steeringWheelAngle(state.steer);
+
     // Scheibenwischer: wischen nur, wenn aktiv (Regen) und nicht im Fern-LOD.
-    this.wiperGroup.visible = this.wiperActive && !this.lodFar;
     if (this.wiperActive) {
       this.wiperPhase += safeDt * 8.5;
       const sweep = Math.sin(this.wiperPhase) * 0.55;
@@ -1237,10 +1475,8 @@ export class VehicleRig {
       }
     }
 
-    // LOD: Details und Schattenwurf bei weiter Entfernung sparen.
-    this.overlayGroup.visible = !this.lodFar;
-    this.lightbarGroup.visible = spec.hasLightbar && !this.lodFar;
-    this.roofSignGroup.visible = spec.hasRoofSign && !this.lodFar;
+    // Sichtbarkeit: LOD und Innenansicht (blendet Außenkarosserie/Scheiben aus).
+    this.applyInteriorVisibility();
   }
 
   /** Schaltet die Scheibenwischer an/aus (sichtbar nur bei Regen am Spielerauto). */
@@ -1255,7 +1491,7 @@ export class VehicleRig {
 
   /** Aktiviert/deaktiviert das echte SpotLight (nur für das Spielerauto). */
   setSpotEnabled(enabled: boolean): void {
-    this.headSpot.visible = enabled;
+    this.headSpot.visible = enabled && !this.interiorViewActive;
     this.headSpot.intensity = enabled ? 42 : 0;
   }
 
@@ -1265,12 +1501,7 @@ export class VehicleRig {
     this.lodFar = far;
     // Ferne Fahrzeuge: Innenraum-/Anbau-Details komplett ausblenden (viele kleine Meshes,
     // die sonst Draw Calls und Schattenwurf kosten).
-    this.detailGroup.visible = !far && !this.hasTemplate;
-    this.kitGroup.visible = !far;
-    this.overlayGroup.visible = !far;
-    this.wiperGroup.visible = this.wiperActive && !far;
-    this.lightbarGroup.visible = this.spec.hasLightbar && !far;
-    this.roofSignGroup.visible = this.spec.hasRoofSign && !far;
+    this.applyInteriorVisibility();
     if (far) this.headSpot.visible = false;
     for (const mesh of this.allBodyMeshes) mesh.castShadow = !far;
     for (const mesh of this.shadowMeshes) mesh.castShadow = !far;

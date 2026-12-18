@@ -16,6 +16,7 @@ import type { VehicleEffects } from './VehicleEffects';
 import { VehiclePhysics, IDLE_INPUT, computeRpm, type ColliderBox, type VehicleInputState } from './VehiclePhysics';
 import { DrivingInputProcessor, type RawDrivingInput } from './drivingInput';
 import { VehicleRig, type RigVisualState } from './VehicleRig';
+import { interiorEyeOffset, shouldRenderInterior } from './carView';
 import type { VehicleTemplateCache } from './VehicleAssets';
 import { clamp, getVehicleSpec, lerp } from './vehicleData';
 import { computePerformance, defaultTuning, sanitizeTuning, type VehicleTuning } from './tuning';
@@ -79,6 +80,10 @@ export class VehicleManager {
   private readonly driveInput = new DrivingInputProcessor();
   private rainIntensity = 0;
   private disposed = false;
+  /** Innenansicht (Cockpit) aktiv? */
+  private interiorView = false;
+  /** Fotomodus aktiv: Außenansicht zeigen, damit das Auto im Foto sichtbar bleibt. */
+  private photoMode = false;
 
   private readonly tempA = new THREE.Vector3();
   private readonly tempB = new THREE.Vector3();
@@ -313,6 +318,32 @@ export class VehicleManager {
     this.camera.setDriveDistanceScale(carCameraDistanceFactor(distance));
   }
 
+  /** Fahrzeug-Ansicht setzen (außen/innen). `notify` sendet onCarViewChange. */
+  setInteriorView(active: boolean, notify = false): void {
+    const next = active === true;
+    if (this.interiorView === next) return;
+    this.interiorView = next;
+    if (notify) this.bus?.emit('onCarViewChange', { view: next ? 'interior' : 'exterior' });
+  }
+
+  /** Ansicht umschalten (Taste V / Touch-Knopf / Menü). */
+  toggleInteriorView(): void {
+    this.setInteriorView(!this.interiorView, true);
+  }
+
+  get isInteriorView(): boolean {
+    return this.interiorView;
+  }
+
+  /** Fotomodus: Innenansicht pausieren, damit das Auto von außen fotografiert werden kann. */
+  setPhotoMode(active: boolean): void {
+    this.photoMode = active === true;
+    const activeEntry = this.active;
+    if (activeEntry) {
+      activeEntry.rig.setInteriorView(this.interiorView && !this.photoMode);
+    }
+  }
+
   /** Regenstärke 0..1 (für Scheibenwischer am Spielerauto). */
   setWeatherRain(rain: number): void {
     this.rainIntensity = Number.isFinite(rain) ? clamp(rain, 0, 1) : 0;
@@ -392,6 +423,10 @@ export class VehicleManager {
     if (this.input.wasPressed('enterVehicle')) {
       this.toggleVehicle();
     }
+    // Ansicht innen/außen umschalten (Taste V / Touch-Knopf).
+    if (this.input.wasPressed('cameraView') && this.active) {
+      this.toggleInteriorView();
+    }
 
     for (const entry of this.vehicles) {
       const isPlayer = entry === this.active;
@@ -411,14 +446,29 @@ export class VehicleManager {
       const { rpm, gear } = computeRpm(p.speed, p.spec.maxSpeed, p.spec.gearCount, active.throttleInput);
       active.gear = gear;
       active.rpm = lerp(active.rpm, rpm, 1 - Math.exp(-safeDt * 8));
-      this.camera.update(safeDt, this.tempA.set(p.x, 0, p.z), {
-        heading: p.heading,
-        speed: p.speed,
-        maxSpeed: p.spec.maxSpeed,
-        driving: true,
-        sprint: false,
-        nitro: p.nitroActive,
-      });
+      if (shouldRenderInterior(true, this.interiorView, this.photoMode)) {
+        const spec = p.spec;
+        const eye = interiorEyeOffset(spec);
+        this.camera.updateInterior(safeDt, p.x, p.z, p.heading, {
+          eyeX: eye.x,
+          eyeY: eye.y,
+          eyeZ: eye.z,
+          steerNorm: p.steer / 0.58,
+          roll: active.rig.bodyRollAngle,
+          speed: p.speed,
+          maxSpeed: spec.maxSpeed,
+          nitro: p.nitroActive,
+        });
+      } else {
+        this.camera.update(safeDt, this.tempA.set(p.x, 0, p.z), {
+          heading: p.heading,
+          speed: p.speed,
+          maxSpeed: p.spec.maxSpeed,
+          driving: true,
+          sprint: false,
+          nitro: p.nitroActive,
+        });
+      }
       this.audio.update(safeDt, {
         rpm: active.rpm,
         load: active.throttleInput,
@@ -491,10 +541,14 @@ export class VehicleManager {
     };
     rig.updateVisual(dt, state);
 
-    // LOD anhand der Kameradistanz.
+    // Innenansicht nur am aktiven Spielerauto und nicht im Fotomodus.
+    const interiorActive = shouldRenderInterior(isPlayer, this.interiorView, this.photoMode);
+    rig.setInteriorView(interiorActive);
+
+    // LOD anhand der Kameradistanz (Innenansicht nie ausblenden).
     const camPos = this.camera.getCamera().position;
     const distSq = (p.x - camPos.x) ** 2 + (p.z - camPos.z) ** 2;
-    rig.setLod(distSq > 62 * 62);
+    rig.setLod(!interiorActive && distSq > 62 * 62);
 
     // ------------------------------------------------------------ Effekte
     if (p.drifting && p.speed > 5) {
@@ -590,6 +644,7 @@ export class VehicleManager {
     rpm: number;
     vehicles: number;
     onFoot: boolean;
+    carView: 'exterior' | 'interior';
     list: Array<{ id: string; name: string; x: number; z: number; template: boolean; health: number }>;
   } {
     const active = this.active;
@@ -604,6 +659,7 @@ export class VehicleManager {
       rpm: active?.rpm ?? 0,
       vehicles: this.vehicles.length,
       onFoot: this.onFoot,
+      carView: this.interiorView ? 'interior' : 'exterior',
       list: this.vehicles.map((v) => ({
         id: v.id,
         name: v.physics.spec.name,

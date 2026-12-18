@@ -5,8 +5,8 @@ import type { GameLoop } from '../core/GameLoop';
 import type { InputManager } from '../core/InputManager';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
 import { Haptics } from '../core/haptics';
+import { isValidCarView, type CarCameraDistance, type CarView } from '../save/SaveManager';
 import type {
-  CarCameraDistance,
   GameSave,
   JoystickMode,
   LookSensitivity,
@@ -52,6 +52,8 @@ export interface GameUiOptions {
   onLookSensitivity?(value: LookSensitivity): void;
   /** Abstand der Fahrkamera (Weit/Mittel/Nah) weitergeben. */
   onCarCameraDistance?(value: CarCameraDistance): void;
+  /** Fahrzeug-Ansicht (außen/innen) weitergeben. */
+  onCarView?(value: CarView): void;
   /** Joystick-Modus (analog/digital) weitergeben. */
   onJoystickMode?(mode: JoystickMode): void;
   /** Fotomodus starten/beenden (HUD-Kamera-Knopf). */
@@ -93,6 +95,7 @@ export class GameUi {
   private readonly onSteeringSensitivityCallback?: (value: SteeringSensitivity) => void;
   private readonly onLookSensitivityCallback?: (value: LookSensitivity) => void;
   private readonly onCarCameraDistanceCallback?: (value: CarCameraDistance) => void;
+  private readonly onCarViewCallback?: (value: CarView) => void;
   private readonly onJoystickModeCallback?: (mode: JoystickMode) => void;
   private readonly haptics = new Haptics();
   private readonly onPhotoModeCallback?: () => void;
@@ -160,6 +163,7 @@ export class GameUi {
     this.onSteeringSensitivityCallback = options.onSteeringSensitivity;
     this.onLookSensitivityCallback = options.onLookSensitivity;
     this.onCarCameraDistanceCallback = options.onCarCameraDistance;
+    this.onCarViewCallback = options.onCarView;
     this.onJoystickModeCallback = options.onJoystickMode;
     this.onPhotoModeCallback = options.onPhotoMode;
     this.isPanelOpenCallback = options.isPanelOpen;
@@ -204,6 +208,7 @@ export class GameUi {
       onSteeringSensitivity: (value) => this.changeSteeringSensitivity(value),
       onLookSensitivity: (value) => this.changeLookSensitivity(value),
       onCarCameraDistance: (value) => this.changeCarCameraDistance(value),
+      onCarView: (value) => this.changeCarView(value),
       onJoystickMode: (mode) => this.changeJoystickMode(mode),
       onVibration: (enabled) => this.changeVibration(enabled),
       onUiSound: () => {
@@ -218,6 +223,7 @@ export class GameUi {
     this.onSteeringSensitivityCallback?.(settings.steeringSensitivity);
     this.onLookSensitivityCallback?.(settings.lookSensitivity);
     this.onCarCameraDistanceCallback?.(settings.carCameraDistance);
+    this.onCarViewCallback?.(settings.carView);
     this.onJoystickModeCallback?.(settings.joystickMode);
     this.haptics.setEnabled(settings.vibration);
     this.applyTouchMode(settings.touchControls);
@@ -291,6 +297,7 @@ export class GameUi {
     this.onSteeringSensitivityCallback?.(loaded.state.settings.steeringSensitivity);
     this.onLookSensitivityCallback?.(loaded.state.settings.lookSensitivity);
     this.onCarCameraDistanceCallback?.(loaded.state.settings.carCameraDistance);
+    this.onCarViewCallback?.(loaded.state.settings.carView);
     this.onJoystickModeCallback?.(loaded.state.settings.joystickMode);
     this.haptics.setEnabled(loaded.state.settings.vibration);
     this.applyTouchMode(loaded.state.settings.touchControls);
@@ -441,6 +448,21 @@ export class GameUi {
     this.save.updateSettings({ carCameraDistance: value });
     this.save.save('settings');
     this.onCarCameraDistanceCallback?.(value);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeCarView(value: CarView): void {
+    this.save.updateSettings({ carView: value });
+    this.save.save('settings');
+    this.onCarViewCallback?.(value);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  /** Ansicht aus dem laufenden Spiel (Taste V / Touch-Knopf) im Save sichern und Menü nachziehen. */
+  syncCarViewSetting(value: CarView): void {
+    if (!isValidCarView(value)) return;
+    this.save.updateSettings({ carView: value });
+    this.save.save('settings');
     this.menus.setSettings(this.save.state.settings);
   }
 

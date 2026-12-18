@@ -2,6 +2,7 @@ import { ACHIEVEMENT_TOTAL } from '../gameplay/achievementsData';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
 import type {
   CarCameraDistance,
+  CarView,
   JoystickMode,
   LookSensitivity,
   SteeringSensitivity,
@@ -17,6 +18,7 @@ export interface MenuSettings {
   steeringSensitivity: SteeringSensitivity;
   lookSensitivity: LookSensitivity;
   carCameraDistance: CarCameraDistance;
+  carView: CarView;
   joystickMode: JoystickMode;
   vibration: boolean;
 }
@@ -52,6 +54,7 @@ export interface MenusCallbacks {
   onSteeringSensitivity(value: SteeringSensitivity): void;
   onLookSensitivity(value: LookSensitivity): void;
   onCarCameraDistance(value: CarCameraDistance): void;
+  onCarView(value: CarView): void;
   onJoystickMode(mode: JoystickMode): void;
   onVibration(enabled: boolean): void;
   /** Optionaler Klick-Sound für Menü-Buttons. */
@@ -109,6 +112,11 @@ const CAR_CAMERA_LABELS: ReadonlyArray<[CarCameraDistance, string]> = [
   ['near', 'Nah'],
 ];
 
+const CAR_VIEW_LABELS: ReadonlyArray<[CarView, string]> = [
+  ['exterior', 'Außen'],
+  ['interior', 'Innen'],
+];
+
 const JOYSTICK_LABELS: ReadonlyArray<[JoystickMode, string]> = [
   ['analog', 'Analog'],
   ['digital', 'Digital'],
@@ -149,6 +157,13 @@ function carCameraButtonsHtml(): string {
   ).join('');
 }
 
+function carViewButtonsHtml(): string {
+  return CAR_VIEW_LABELS.map(
+    ([id, label]) =>
+      `<button type="button" class="wg-menu-btn wg-carview-btn" data-wg-carview="${id}">${label}</button>`,
+  ).join('');
+}
+
 function joystickButtonsHtml(): string {
   return JOYSTICK_LABELS.map(
     ([id, label]) =>
@@ -186,6 +201,10 @@ function settingsHtml(): string {
       <div class="wg-menu-field">
         <span class="wg-menu-label">Kamera im Auto</span>
         <div class="wg-menu-row" role="group" aria-label="Kamera im Auto">${carCameraButtonsHtml()}</div>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Ansicht im Auto</span>
+        <div class="wg-menu-row" role="group" aria-label="Ansicht im Auto">${carViewButtonsHtml()}</div>
       </div>
       <div class="wg-menu-field">
         <span class="wg-menu-label">Joystick</span>
@@ -435,6 +454,11 @@ export class Menus {
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
     }
+    for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-carview]'))) {
+      const active = btn.dataset.wgCarview === settings.carView;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
     for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-joystick]'))) {
       const active = btn.dataset.wgJoystick === settings.joystickMode;
       btn.classList.toggle('is-active', active);
@@ -566,6 +590,14 @@ export class Menus {
         const value = carCamBtn.dataset.wgCarcam;
         if (value === 'near' || value === 'medium' || value === 'far') {
           callbacks.onCarCameraDistance(value);
+        }
+        return;
+      }
+      const carViewBtn = target.closest<HTMLButtonElement>('[data-wg-carview]');
+      if (carViewBtn) {
+        const value = carViewBtn.dataset.wgCarview;
+        if (value === 'exterior' || value === 'interior') {
+          callbacks.onCarView(value);
         }
         return;
       }

@@ -28,6 +28,7 @@ const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
   { id: 'fire', label: TOUCH_BUTTON_LABELS.fire, actions: ['fire'], className: 'wg-ctl-btn--fire', ariaLabel: 'Schießen' },
   { id: 'reload', label: TOUCH_BUTTON_LABELS.reload, actions: ['reload'], className: 'wg-ctl-btn--reload', ariaLabel: 'Nachladen' },
   { id: 'aim', label: TOUCH_BUTTON_LABELS.aim, actions: ['aim'], className: 'wg-ctl-btn--aim', ariaLabel: 'Zielen' },
+  { id: 'view', label: TOUCH_BUTTON_LABELS.view, actions: ['cameraView'], className: 'wg-ctl-btn--view', ariaLabel: 'Ansicht innen / außen wechseln' },
 ];
 
 const LOOK_SENSITIVITY_MULTIPLIER = 2.2;

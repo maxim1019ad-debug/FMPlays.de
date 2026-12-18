@@ -378,6 +378,35 @@ test('missions.failed wird bei Abschluss und Neustart bereinigt', () => {
   off();
 });
 
+test('Fahrzeug-Ansicht (innen/außen) wird gespeichert und alte Spielstände laden weiter', () => {
+  const defaults = createDefaultSave(0);
+  assert.equal(defaults.settings.carView, 'exterior');
+
+  const storage = new MemoryStorage();
+  const manager = new SaveManager({ storage, browserTimer: false });
+  manager.updateSettings({ carView: 'interior' });
+  manager.save('settings');
+
+  const reloaded = new SaveManager({ storage, browserTimer: false });
+  assert.equal(reloaded.state.settings.carView, 'interior');
+
+  manager.updateSettings({ carView: 'exterior' });
+  manager.save('settings');
+  const reloaded2 = new SaveManager({ storage, browserTimer: false });
+  assert.equal(reloaded2.state.settings.carView, 'exterior');
+
+  // Altes Save ohne carView: Standardwert „außen“ statt undefined.
+  const old = sanitizeSave({ settings: { preset: 'high', volume: 0.5 } });
+  assert.equal(old.settings.carView, 'exterior');
+  const bad = sanitizeSave({ settings: { carView: 'dach' } });
+  assert.equal(bad.settings.carView, 'exterior');
+  // Ungültige Patches werden ignoriert.
+  const patched = new SaveManager({ storage: new MemoryStorage(), browserTimer: false });
+  patched.updateSettings({ carView: 'interior' });
+  patched.updateSettings({ carView: 'seite' as never });
+  assert.equal(patched.state.settings.carView, 'interior');
+});
+
 test('resetProgress löscht Fortschritt, behält aber Einstellungen', () => {
   const manager = new SaveManager({ storage: new MemoryStorage(), browserTimer: false });
   manager.updateSettings({ preset: 'low', volume: 0.25, touchControls: 'off' });

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { rayBoxes, type WorldBox } from '../player/collision';
 import { clamp } from '../vehicle/vehicleData';
+import { interiorLookYaw } from '../vehicle/carView';
 
 interface Spring1D {
   v: number;
@@ -26,6 +27,23 @@ export interface CameraCollisionBox {
   maxZ: number;
   minY?: number;
   maxY?: number;
+}
+
+/** Parameter der Innenansicht (Cockpit): Augpunkt lokal im Auto + dezente Neigung. */
+export interface InteriorCameraOptions {
+  /** Augpunkt seitlich (Fahrerseite, +x = links). */
+  eyeX: number;
+  /** Augenhöhe über Grund. */
+  eyeY: number;
+  /** Augpunkt längs (+z = vorn). */
+  eyeZ: number;
+  /** Lenkung normiert −1..1 (Blick folgt dezent). */
+  steerNorm: number;
+  /** Karosserie-Neigung (Roll) in Radiant. */
+  roll: number;
+  speed: number;
+  maxSpeed: number;
+  nitro: boolean;
 }
 
 export interface CameraUpdateOptions {
@@ -95,6 +113,8 @@ export class ThirdPersonCamera {
   private sinceUserLook = 10;
   private sinceUserZoom = 10;
   private hasPivot = false;
+  private interiorYaw = 0;
+  private interiorRoll = 0;
 
   constructor(camera: THREE.PerspectiveCamera) {
     this.camera = camera;
@@ -173,6 +193,38 @@ export class ThirdPersonCamera {
     this.targetAzimuth = heading + Math.PI;
     this.azimuth = this.targetAzimuth;
     this.sinceUserLook = 10;
+    this.interiorYaw = 0;
+    this.interiorRoll = 0;
+  }
+
+  /**
+   * Innenansicht (Cockpit): Kamera sitzt leicht hinter dem Lenkrad im Auto.
+   * Der Blick folgt der Lenkung und der Karosserie-Neigung nur dezent.
+   */
+  updateInterior(dt: number, x: number, z: number, heading: number, options: InteriorCameraOptions): void {
+    const safeDt = clamp(dt, 0.0001, 0.08);
+    const sinH = Math.sin(heading);
+    const cosH = Math.cos(heading);
+    const px = x + options.eyeX * cosH + options.eyeZ * sinH;
+    const pz = z - options.eyeX * sinH + options.eyeZ * cosH;
+    const smooth = 1 - Math.exp(-safeDt * 6);
+    this.interiorYaw += (interiorLookYaw(options.steerNorm * 0.58) - this.interiorYaw) * smooth;
+    this.interiorRoll += (clamp(options.roll, -0.2, 0.2) * 0.7 - this.interiorRoll) * smooth;
+    this.camera.position.set(px, options.eyeY, pz);
+    const yaw = heading + this.interiorYaw;
+    this.camera.up.set(0, 1, 0);
+    this.camera.lookAt(px + Math.sin(yaw) * 10, options.eyeY - 0.35, pz + Math.cos(yaw) * 10);
+    this.camera.rotateZ(this.interiorRoll);
+    const speedFrac = clamp(options.speed / Math.max(1, options.maxSpeed), 0, 1.2);
+    let fovTarget = 68 + speedFrac * 5;
+    if (options.nitro) fovTarget += 5;
+    this.fov = smoothDamp(this.fov, fovTarget, this.fovVel, 0.28, safeDt);
+    if (Math.abs(this.camera.fov - this.fov) > 0.01) {
+      this.camera.fov = this.fov;
+      this.camera.updateProjectionMatrix();
+    }
+    this.dampedPivot.set(x, 1.0, z);
+    this.hasPivot = true;
   }
 
   update(dt: number, focus: THREE.Vector3, options: CameraUpdateOptions): void {
@@ -292,5 +344,7 @@ export class ThirdPersonCamera {
     this.collisionTargets.length = 0;
     this.collisionBoxes.length = 0;
     this.hasPivot = false;
+    this.interiorYaw = 0;
+    this.interiorRoll = 0;
   }
 }

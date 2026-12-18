@@ -25,6 +25,8 @@ export interface WebGtaEvents {
   onVehicleDamage: { vehicleId: string; health: number; maxHealth: number; amount: number };
   onVehicleExplode: { vehicleId: string; position: Vec3Like };
   onVehicleNitro: { vehicleId: string; active: boolean };
+  /** Fahrzeug-Ansicht umgeschaltet (außen/innen). */
+  onCarViewChange: { view: 'exterior' | 'interior' };
 
   // Fahndung
   onWantedChange: {

@@ -25,6 +25,8 @@ interface KindParts {
   tail: THREE.InstancedMesh;
   /** Zusätzliche helle Bremslicht-Overlays (nur für Autos, die gerade bremsen). */
   brake: THREE.InstancedMesh;
+  /** Einfache Fahrer-Silhouette (Kopf + Schultern) hinter der Scheibe. */
+  driver: THREE.InstancedMesh;
   sign: THREE.InstancedMesh | null;
 }
 
@@ -36,6 +38,7 @@ interface KindCounts {
   head: number;
   tail: number;
   brake: number;
+  driver: number;
   sign: number;
 }
 
@@ -103,6 +106,7 @@ export class CarVisuals {
   private readonly tailMat: THREE.MeshStandardMaterial;
   private readonly brakeMat: THREE.MeshStandardMaterial;
   private readonly signMat: THREE.MeshStandardMaterial;
+  private readonly driverMat: THREE.MeshStandardMaterial;
   private readonly paintMat: THREE.MeshStandardMaterial;
   private readonly farMat: THREE.MeshStandardMaterial;
   private readonly dummy = new THREE.Object3D();
@@ -120,6 +124,10 @@ export class CarVisuals {
       metalness: 0.4,
       roughness: 0.12,
       envMapIntensity: 1.2,
+      // Leicht durchsichtig, damit die Fahrer-Silhouette hinter der Scheibe sichtbar ist.
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
     });
     this.wheelMat = new THREE.MeshStandardMaterial({ color: 0x101114, roughness: 0.85, metalness: 0.1 });
     this.headMat = new THREE.MeshStandardMaterial({
@@ -153,6 +161,7 @@ export class CarVisuals {
       roughness: 0.35,
       envMapIntensity: 1.0,
     });
+    this.driverMat = new THREE.MeshStandardMaterial({ color: 0x1c2028, roughness: 0.85, metalness: 0.05 });
     this.farMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5, metalness: 0.3 });
 
     for (const kind of TRAFFIC_CAR_KINDS) {
@@ -218,6 +227,18 @@ export class CarVisuals {
       brakeParts.push(translatedBox(0.37, 0.13, 0.085, x, lightY + 0.04, -L * 0.485));
     }
 
+    // Fahrer-Silhouette (Kopf + Schultern) auf der Fahrerseite hinter der Scheibe.
+    const driverX = W * 0.2;
+    const driverY = isTruck
+      ? floor + bodyLowerH + cabinHeight * 0.42
+      : floor + bodyLowerH + cabinHeight * 0.42;
+    const driverZ = isTruck ? L * 0.3 : (kind === 'sport' ? -L * 0.07 : -L * 0.04) + L * cabinFactor * 0.1;
+    const driverParts: THREE.BufferGeometry[] = [
+      translatedBox(0.42, 0.3, 0.22, driverX, driverY - 0.14, driverZ),
+      translatedBox(0.22, 0.22, 0.22, driverX, driverY + 0.12, driverZ),
+    ];
+    const driverGeo = mergeOrFirst(driverParts);
+
     const bodyGeo = mergeOrFirst(bodyParts);
     const glassGeo = mergeOrFirst(glassParts);
     const darkGeo = mergeOrFirst(darkParts);
@@ -229,7 +250,7 @@ export class CarVisuals {
     const wheelGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.24, 12);
     wheelGeo.rotateZ(Math.PI / 2);
 
-    const geometries: THREE.BufferGeometry[] = [bodyGeo, glassGeo, darkGeo, headGeo, tailGeo, brakeGeo, wheelGeo];
+    const geometries: THREE.BufferGeometry[] = [bodyGeo, glassGeo, darkGeo, headGeo, tailGeo, brakeGeo, wheelGeo, driverGeo];
     const parts: KindParts = {
       body: makeInstanced(bodyGeo, this.paintMat, MAX_CARS, `NpcBody_${kind}`),
       glass: makeInstanced(glassGeo, this.glassMat, MAX_CARS, `NpcGlass_${kind}`),
@@ -238,9 +259,10 @@ export class CarVisuals {
       head: makeInstanced(headGeo, this.headMat, MAX_CARS, `NpcHead_${kind}`),
       tail: makeInstanced(tailGeo, this.tailMat, MAX_CARS, `NpcTail_${kind}`),
       brake: makeInstanced(brakeGeo, this.brakeMat, MAX_CARS, `NpcBrake_${kind}`),
+      driver: makeInstanced(driverGeo, this.driverMat, MAX_CARS, `NpcDriver_${kind}`),
       sign: null,
     };
-    this.root.add(parts.body, parts.glass, parts.dark, parts.wheels, parts.head, parts.tail, parts.brake);
+    this.root.add(parts.body, parts.glass, parts.dark, parts.wheels, parts.head, parts.tail, parts.brake, parts.driver);
 
     if (kind === 'taxi') {
       const signGeo = translatedBox(0.5, 0.14, 0.2, 0, H + 0.02, -L * 0.04);
@@ -279,7 +301,7 @@ export class CarVisuals {
     return {
       kind,
       parts,
-      counts: { body: 0, glass: 0, dark: 0, wheels: 0, head: 0, tail: 0, brake: 0, sign: 0 },
+      counts: { body: 0, glass: 0, dark: 0, wheels: 0, head: 0, tail: 0, brake: 0, driver: 0, sign: 0 },
       wheelOffsets,
       farMesh,
       farGeometry,
@@ -351,6 +373,7 @@ export class CarVisuals {
       c.head = 0;
       c.tail = 0;
       c.brake = 0;
+      c.driver = 0;
       c.sign = 0;
       kv.farCount = 0;
     }
@@ -388,6 +411,8 @@ export class CarVisuals {
         c.head += 1;
         p.tail.setMatrixAt(c.tail, m);
         c.tail += 1;
+        p.driver.setMatrixAt(c.driver, m);
+        c.driver += 1;
         if (car.braking) {
           p.brake.setMatrixAt(c.brake, m);
           c.brake += 1;
@@ -438,6 +463,8 @@ export class CarVisuals {
       p.tail.visible = c.tail > 0;
       p.brake.count = c.brake;
       p.brake.visible = c.brake > 0;
+      p.driver.count = c.driver;
+      p.driver.visible = c.driver > 0;
       if (p.sign) {
         p.sign.count = c.sign;
         p.sign.visible = c.sign > 0;
@@ -449,6 +476,7 @@ export class CarVisuals {
       this.markDynamic(p.head);
       this.markDynamic(p.tail);
       this.markDynamic(p.brake);
+      this.markDynamic(p.driver);
       if (p.sign) this.markDynamic(p.sign);
       kv.farMesh.count = kv.farCount;
       kv.farMesh.visible = kv.farCount > 0;
@@ -478,6 +506,7 @@ export class CarVisuals {
       p.head.dispose();
       p.tail.dispose();
       p.brake.dispose();
+      p.driver.dispose();
       p.sign?.dispose();
       kv.farMesh.dispose();
       for (const geo of kv.geometries) geo.dispose();
@@ -490,6 +519,7 @@ export class CarVisuals {
     this.tailMat.dispose();
     this.brakeMat.dispose();
     this.signMat.dispose();
+    this.driverMat.dispose();
     this.paintMat.dispose();
     this.farMat.dispose();
     this.root.clear();

@@ -20,6 +20,8 @@ export type JoystickMode = 'analog' | 'digital';
 export type LookSensitivity = 'low' | 'normal' | 'high';
 /** Abstand der Fahrkamera (Standard medium = wie bisher). */
 export type CarCameraDistance = 'near' | 'medium' | 'far';
+/** Fahrzeug-Ansicht: Außenansicht (Standard) oder Innenansicht (Cockpit). */
+export type CarView = 'exterior' | 'interior';
 
 /** Faktoren relativ zu Normal: Niedrig ca. 0,6x, Hoch ca. 1,5x. */
 export const LOOK_SENSITIVITY_FACTORS: Readonly<Record<LookSensitivity, number>> = {
@@ -136,6 +138,8 @@ export interface SettingsSave {
   lookSensitivity: LookSensitivity;
   /** Abstand der Fahrkamera (Standard medium = wie bisher). */
   carCameraDistance: CarCameraDistance;
+  /** Fahrzeug-Ansicht innen/außen (Standard außen). */
+  carView: CarView;
   /** Joystick analog oder digital (Standard analog). */
   joystickMode: JoystickMode;
   /** Vibrationsfeedback (Standard an auf Touch, aus auf Desktop). */
@@ -262,6 +266,15 @@ export function isValidCarCameraDistance(value: unknown): value is CarCameraDist
   return value === 'near' || value === 'medium' || value === 'far';
 }
 
+export function isValidCarView(value: unknown): value is CarView {
+  return value === 'exterior' || value === 'interior';
+}
+
+/** Schaltet die Fahrzeug-Ansicht um (außen ↔ innen). */
+export function toggleCarView(view: CarView): CarView {
+  return view === 'interior' ? 'exterior' : 'interior';
+}
+
 /** Skalenfaktor für die Blickgeschwindigkeit (Niedrig 0,6 / Normal 1 / Hoch 1,5). */
 export function lookSensitivityFactor(value: LookSensitivity): number {
   return LOOK_SENSITIVITY_FACTORS[value] ?? 1;
@@ -294,6 +307,7 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
     steeringSensitivity: 'normal',
     lookSensitivity: 'normal',
     carCameraDistance: 'medium',
+    carView: 'exterior',
     joystickMode: 'analog',
     vibration: false,
   };
@@ -312,6 +326,9 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
   }
   if (isValidCarCameraDistance(overrides.carCameraDistance)) {
     base.carCameraDistance = overrides.carCameraDistance;
+  }
+  if (isValidCarView(overrides.carView)) {
+    base.carView = overrides.carView;
   }
   if (isValidJoystickMode(overrides.joystickMode)) base.joystickMode = overrides.joystickMode;
   if (typeof overrides.vibration === 'boolean') base.vibration = overrides.vibration;
@@ -498,6 +515,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     carCameraDistance: isValidCarCameraDistance(settingsRaw.carCameraDistance)
       ? settingsRaw.carCameraDistance
       : fallback.carCameraDistance,
+    carView: isValidCarView(settingsRaw.carView) ? settingsRaw.carView : fallback.carView,
     joystickMode: isValidJoystickMode(settingsRaw.joystickMode)
       ? settingsRaw.joystickMode
       : fallback.joystickMode,
@@ -1014,6 +1032,9 @@ export class SaveManager {
     }
     if (patch.carCameraDistance !== undefined && isValidCarCameraDistance(patch.carCameraDistance)) {
       this.current.settings.carCameraDistance = patch.carCameraDistance;
+    }
+    if (patch.carView !== undefined && isValidCarView(patch.carView)) {
+      this.current.settings.carView = patch.carView;
     }
     if (patch.joystickMode !== undefined && isValidJoystickMode(patch.joystickMode)) {
       this.current.settings.joystickMode = patch.joystickMode;
