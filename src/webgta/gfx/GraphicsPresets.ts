@@ -28,6 +28,8 @@ export interface GraphicsPreset {
   textureSize: number;
   anisotropy: number;
   rainEnabled: boolean;
+  /** Vögel, Flugzeugblinker, Neon-Wasserreflexionen (Low: aus). */
+  atmosphere: boolean;
   summary: string;
 }
 
@@ -51,10 +53,11 @@ export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPresetName, GraphicsPrese
     trafficDensity: 0.35,
     pedestrianDensity: 0.3,
     particleBudget: 250,
-    textureSize: 256,
+    textureSize: 512,
     anisotropy: 1,
     rainEnabled: false,
-    summary: 'Keine Schatten, kein Bloom, kleinere Texturen, dünner Verkehr – für schwache Handys.',
+    atmosphere: false,
+    summary: 'Keine Schatten, kein Bloom, 512-px-Texturen, keine Atmosphaeten-Effekte, dünner Verkehr – für schwache Handys.',
   },
   medium: {
     name: 'medium',
@@ -78,7 +81,8 @@ export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPresetName, GraphicsPrese
     textureSize: 512,
     anisotropy: 4,
     rainEnabled: true,
-    summary: 'Schatten 1024 px, leichtes Bloom, 512-px-Texturen – Standard für Handys und Laptops.',
+    atmosphere: true,
+    summary: 'Schatten 1024 px, leichtes Bloom, 512-px-Texturen, Vögel und Neon-Reflexionen – Standard für Handys und Laptops.',
   },
   high: {
     name: 'high',
@@ -102,7 +106,8 @@ export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPresetName, GraphicsPrese
     textureSize: 512,
     anisotropy: 8,
     rainEnabled: true,
-    summary: 'Schatten 2048 px, volles Bloom, dichte Stadt, hohe Sichtweite – für Desktop-GPUs.',
+    atmosphere: true,
+    summary: 'Schatten 2048 px, volles Bloom, dichte Stadt, hohe Sichtweite, alle Atmosphaeten-Effekte – für Desktop-GPUs.',
   },
 };
 

@@ -283,6 +283,48 @@ export class GeoBuilder {
     );
   }
 
+  /** Waagerechte Scheibe (Kanaldeckel, Pfütze, Ölfleck) aus Dreiecken. */
+  addDisc(
+    cx: number,
+    cz: number,
+    rx: number,
+    rz: number,
+    y: number,
+    color: number | THREE.Color,
+    segments = 10,
+    uvScale = 0,
+    yaw = 0,
+    wobble = 0,
+  ): void {
+    this.setColor(color);
+    const n = Math.max(5, Math.round(segments));
+    const cos = Math.cos(yaw);
+    const sin = Math.sin(yaw);
+    const r: number[] = [];
+    for (let i = 0; i < n; i += 1) {
+      const a = (i / n) * Math.PI * 2;
+      const wob = 1 + wobble * Math.sin(a * 3 + yaw * 5 + i * 0.3);
+      const lx = Math.cos(a) * rx * wob;
+      const lz = Math.sin(a) * rz * wob;
+      r.push(cx + lx * cos + lz * sin, y, cz - lx * sin + lz * cos);
+    }
+    const uvOf = (x: number, z: number): [number, number] =>
+      uvScale > 0 ? [(x - cx) / uvScale + 0.5, (z - cz) / uvScale + 0.5] : [0.5, 0.5];
+    const centerUv = uvOf(cx, cz);
+    for (let i = 0; i < n; i += 1) {
+      const j = (i + 1) % n;
+      const x0 = r[i * 3]!;
+      const z0 = r[i * 3 + 2]!;
+      const x1 = r[j * 3]!;
+      const z1 = r[j * 3 + 2]!;
+      const uv0 = uvOf(x0, z0);
+      const uv1 = uvOf(x1, z1);
+      this.pushVertex(cx, y, cz, 0, 1, 0, centerUv[0], centerUv[1]);
+      this.pushVertex(x0, y, z0, 0, 1, 0, uv0[0], uv0[1]);
+      this.pushVertex(x1, y, z1, 0, 1, 0, uv1[0], uv1[1]);
+    }
+  }
+
   build(): THREE.BufferGeometry | null {
     if (this.vertexCount === 0) return null;
     const geometry = new THREE.BufferGeometry();

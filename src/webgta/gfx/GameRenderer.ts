@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RainSystem } from '../vfx/RainSystem';
+import { Atmosphere } from '../vfx/Atmosphere';
 import { VfxSystem } from '../vfx/VfxSystem';
 import { evaluateDayCycle, type DayCycleState } from './dayCycle';
 import { EnvironmentMap } from './Environment';
@@ -50,6 +51,8 @@ export class GameRenderer {
   readonly vfx: VfxSystem;
   /** Regen-System + nasse Straßen (registerSurface). */
   readonly rain: RainSystem;
+  /** Vögel, Flugzeugblinker, Neon-Wasserreflexionen (Low: aus). */
+  readonly atmosphere: Atmosphere;
 
   private post: PostProcessor | null = null;
   private currentPreset: GraphicsPreset;
@@ -139,6 +142,10 @@ export class GameRenderer {
 
     this.rain = new RainSystem();
     this.scene.add(this.rain.object);
+
+    this.atmosphere = new Atmosphere();
+    this.atmosphere.setEnabled(preset.atmosphere);
+    this.scene.add(this.atmosphere.root);
 
     this.state = evaluateDayCycle(options.startHours ?? 17.5);
     this.applyDayState(this.state);
@@ -258,6 +265,7 @@ export class GameRenderer {
 
     // VFX-Budget, Regen, Sichtweite & Nebel
     this.vfx.setBudget(preset.particleBudget);
+    this.atmosphere.setEnabled(preset.atmosphere);
     if (!preset.rainEnabled) this.rain.setIntensity(0);
     this.camera.far = preset.renderDistance;
     this.camera.updateProjectionMatrix();
@@ -295,6 +303,7 @@ export class GameRenderer {
     const viewportHeightPx = Math.max(1, Math.round(this.height * this.renderer.getPixelRatio()));
     this.vfx.update(vfxStep, this.camera, viewportHeightPx);
     this.rain.update(vfxStep, this.camera);
+    this.atmosphere.update(vfxStep, elapsedSeconds, this.state.nightFactor, 1 - this.state.nightFactor);
 
     if (this.post) {
       this.post.render(vfxStep);
@@ -343,6 +352,7 @@ export class GameRenderer {
     this.post = null;
     this.vfx.dispose();
     this.rain.dispose();
+    this.atmosphere.dispose();
     this.environment.dispose();
     this.sky.dispose();
     this.textures.dispose();

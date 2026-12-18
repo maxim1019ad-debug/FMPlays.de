@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { createPalmTemplates } from './palm';
 
 /**
  * Lädt die CC0-GLB-Assets (Kenney) aus /assets/webgta/ und normalisiert sie zu Vorlagen:
@@ -101,6 +102,11 @@ export const MODEL_FILES: Readonly<Record<string, { path: string; category: Mode
   'real-bush-d': { path: 'real/models/fern_02/fern_02_1k.gltf', category: 'nature' },
   'real-rock': { path: 'real/models/rock_07/rock_07_1k.gltf', category: 'nature' },
   'real-boulder': { path: 'real/models/boulder_01/boulder_01_1k.gltf', category: 'nature' },
+  // Runde 2: echte Modelle (Poly Haven, CC0) unter real2/models/, dazu prozedurale Palmen
+  'real2-grass': { path: 'real2/models/grass_medium_01/grass_medium_01_1k.gltf', category: 'nature' },
+  'real2-flower': { path: 'real2/models/flower_gazania/flower_gazania_1k.gltf', category: 'nature' },
+  'real2-barrier': { path: 'real2/models/concrete_road_barrier/concrete_road_barrier_1k.gltf', category: 'prop' },
+  'real2-trashbag': { path: 'real2/models/trashbag/trashbag_1k.gltf', category: 'prop' },
 };
 
 /** Mathematisch identische, aber robuste Normalisierung eines GLB zu einer Vorlage. */
@@ -165,7 +171,7 @@ function buildTemplate(key: string, category: ModelTemplate['category'], gltf: {
     part.geometry.computeBoundingSphere();
     const material = part.material as THREE.MeshStandardMaterial;
     const adjust = material.clone();
-    const isReal = key.startsWith('real-');
+    const isReal = key.startsWith('real-') || key.startsWith('real2-') || key.startsWith('palm-');
     if (adjust.map) {
       adjust.map.colorSpace = THREE.SRGBColorSpace;
       adjust.map.anisotropy = Math.max(adjust.map.anisotropy, 4);
@@ -257,6 +263,14 @@ export class AssetLibrary {
 
     const workers = Array.from({ length: Math.max(1, Math.min(concurrency, entries.length)) }, () => worker());
     await Promise.all(workers);
+    // Prozedurale Palmen (CC0, zur Laufzeit gebaut) als gleichwertige Vorlagen ergänzen.
+    try {
+      for (const palm of createPalmTemplates()) {
+        if (!this.templates.has(palm.key)) this.templates.set(palm.key, palm);
+      }
+    } catch (error) {
+      console.warn('[WebGTA] Prozedurale Palmen konnten nicht erzeugt werden – Kenney-Fallback aktiv.', error);
+    }
     this.loading = false;
   }
 

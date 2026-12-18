@@ -14,7 +14,22 @@ export type BuildingBuilders = Record<FacadeMaterialKey, GeoBuilder> & {
   windowGlass: GeoBuilder;
   windowLit: GeoBuilder;
   neon: GeoBuilder;
+  /** Warm beleuchtete Schaufenster im Erdgeschoss (eigenes Material mit Emissive). */
+  shopWindow: GeoBuilder;
 };
+
+const SHOP_SIGNS: readonly { label: SignKey; color: string }[] = [
+  { label: 'lumen', color: '#b48cff' },
+  { label: 'pixel', color: '#4dff9a' },
+  { label: 'kai7', color: '#ffbe3d' },
+  { label: 'turbowash', color: '#35c8ff' },
+  { label: 'orbit', color: '#ff5a6e' },
+  { label: 'mondbar', color: '#ff4fd8' },
+];
+
+function pickShopSign(rng: () => number): SignKey {
+  return SHOP_SIGNS[Math.floor(rng() * SHOP_SIGNS.length)]!.label;
+}
 
 export interface SignRequest {
   label: SignKey;
@@ -253,7 +268,7 @@ function pickFacade(kind: StyleKind, district: DistrictId, rng: () => number): F
   return { key: 'concrete', tileW: 3.5, tileH: 3.5 };
 }
 
-function addShopfront(b: BuildingBuilders, spec: BuildingSpec, l: Local, baseY: number, district: DistrictId, rng: () => number): void {
+function addShopfront(b: BuildingBuilders, spec: BuildingSpec, l: Local, baseY: number, district: DistrictId, rng: () => number, signs: SignRequest[]): void {
   const bandH = 4.2;
   // Sockel (leicht vorstehend) mit echtem Beton
   wallBox(
@@ -272,26 +287,50 @@ function addShopfront(b: BuildingBuilders, spec: BuildingSpec, l: Local, baseY: 
     0xa6a4a0,
   );
   // Schaufensterband (dunkles Glas) auf allen 4 Seiten, leicht vor dem Sockel
-  const inset = 0.7;
   const glassH = 2.7;
   const glassY = baseY + 1.65;
   wallBox(b.windowGlass, spec.x, glassY, spec.z, spec.w + 0.46, glassH, spec.d + 0.46, spec.yaw, 1, 1, 0, 0);
-  void inset;
-  // Markise / Vordach
+  // Dunkle Fensterrahmen (Sockel, Pfosten, Sturz) — gibt der Ladenfront echte Tiefe.
+  wallBox(b.metal, spec.x, baseY + 0.28, spec.z, spec.w + 0.62, 0.4, spec.d + 0.62, spec.yaw, 2, 2, 0, 0, 0x2b2f35);
+  wallBox(b.metal, spec.x, baseY + 3.16, spec.z, spec.w + 0.58, 0.24, spec.d + 0.58, spec.yaw, 2, 2, 0, 0, 0x23272d);
+  const frames = Math.max(2, Math.round(spec.w / 3.2));
+  for (let i = 0; i <= frames; i += 1) {
+    const lateral = -spec.w / 2 + (i / frames) * spec.w;
+    const pF = worldPoint(l, lateral, glassY, spec.d / 2 + 0.27);
+    wallBox(b.metal, pF[0], pF[1], pF[2], 0.14, glassH, 0.1, spec.yaw, 1, 1, 0, 0, 0x1e2227);
+    const pB = worldPoint(l, lateral, glassY, -spec.d / 2 - 0.27);
+    wallBox(b.metal, pB[0], pB[1], pB[2], 0.14, glassH, 0.1, spec.yaw, 1, 1, 0, 0, 0x1e2227);
+    const pE = worldPoint(l, spec.w / 2 + 0.27, glassY, lateral * (spec.d / Math.max(1, spec.w)));
+    if (Math.abs(lateral) <= spec.d / 2) wallBox(b.metal, pE[0], pE[1], pE[2], 0.1, glassH, 0.14, spec.yaw, 1, 1, 0, 0, 0x1e2227);
+  }
+  // Warme Schaufenster auf der Straßenseite (+Z), teils dunkel
+  const shopPanels = Math.max(2, Math.floor(spec.w / 3.4));
+  const panelW = Math.min(3.0, spec.w / shopPanels - 0.5);
+  for (let i = 0; i < shopPanels; i += 1) {
+    const lateral = -spec.w / 2 + ((i + 0.5) / shopPanels) * spec.w;
+    const p = worldPoint(l, lateral, glassY + 0.02, spec.d / 2 + 0.26);
+    if (rng() < 0.7) {
+      wallBox(b.shopWindow, p[0], p[1], p[2], panelW, 2.3, 0.06, spec.yaw, 1, 1, 0, 0, 0xffffff);
+    } else {
+      wallBox(b.windowGlass, p[0], p[1], p[2], panelW, 2.3, 0.06, spec.yaw, 1, 1, 0, 0);
+    }
+  }
+  // Markise / Vordach mit farbigem Stoffstreifen
   slabQuad(b.concrete, spec.x, baseY + bandH + 0.12, spec.z, spec.w + 1.3, spec.d + 1.3, spec.yaw, 3.2, 0x707274);
+  const awningColor = [0x8a2f2f, 0x2f5a7a, 0x3a6a4a, 0x8a6a2a][Math.floor(rng() * 4)]!;
+  const awning = worldPoint(l, 0, baseY + bandH - 0.12, spec.d / 2 + 0.75);
+  wallBox(b.concrete, awning[0], awning[1], awning[2], spec.w * 0.82, 0.12, 1.15, spec.yaw, 2, 2, 0, 0, awningColor);
   // Werbe-Neonstreifen über der Ladenfront (nur Innenstadt / Gewerbe)
   if (district === 'downtown' || rng() < 0.45) {
     const color = NEON_COLORS[Math.floor(rng() * NEON_COLORS.length)]!;
     wallBox(b.neon, spec.x, baseY + bandH + 0.26, spec.z, spec.w + 0.55, 0.16, spec.d + 0.55, spec.yaw, 1, 1, 0, 0, color);
   }
-  // Beleuchtete Fenster im Sockel
-  const panels = Math.max(2, Math.floor(spec.w / 5));
-  for (let i = 0; i < panels; i += 1) {
-    if (rng() < 0.45) continue;
-    const lateral = -spec.w / 2 + ((i + 0.5) / panels) * spec.w;
-    const litColor = 0xffe0b0;
-    const p = worldPoint(l, lateral, glassY + 0.1, spec.d / 2 + 0.25);
-    wallBox(b.windowLit, p[0], p[1], p[2], Math.min(2.4, spec.w / panels - 0.8), 1.9, 0.05, spec.yaw, 1, 1, 0, 0, litColor);
+  // Beleuchtetes Neon-Namensschild über dem Eingang (fiktive Marke, mit Bloom)
+  if (rng() < (district === 'downtown' ? 0.85 : 0.55)) {
+    const label = pickShopSign(rng);
+    const signW = Math.min(7.5, spec.w * 0.5);
+    const p = worldPoint(l, (rng() - 0.5) * Math.max(0, spec.w - signW - 1), baseY + bandH + 0.95, spec.d / 2 + 0.34);
+    signs.push({ label, x: p[0], y: p[1], z: p[2], yaw: spec.yaw, w: signW, h: signW * 0.3125 });
   }
 }
 
@@ -364,15 +403,138 @@ function addRoofDetails(
     b.neon.addCylinder(p[0], topY + 4.7, p[2], r * 0.95, 0.05, 0.6, 8, 0xff5a3a, 0);
   }
 
-  // Antenne mit Flugbefeuerung
+  // Gewächshaus / Dachgarten auf Dächern
+  if ((kind === 'midrise' || kind === 'house' || kind === 'beach-house') && w > 10 && d > 10 && rng() < 0.34) {
+    const gw = Math.min(6.5, w * 0.3);
+    const gd = Math.min(4.5, d * 0.26);
+    const gh = 2.2;
+    const offX = (rng() - 0.5) * Math.max(1, w - gw - 3);
+    const offZ = (rng() - 0.5) * Math.max(1, d - gd - 3);
+    const base = worldPoint(l, offX, topY + 0.12, offZ);
+    // Sockel + Rahmen
+    wallBox(b.concrete, base[0], topY + 0.3, base[2], gw + 0.35, 0.6, gd + 0.35, spec.yaw, 2, 2, 0, 0, 0x5c5f62);
+    wallBox(b.metal, base[0], topY + 0.6 + gh / 2, base[2], gw, gh, gd, spec.yaw, 1.4, 1.4, 0, 0, 0x3a4046);
+    // Glasseiten etwas kleiner als Rahmen
+    wallBox(b.windowGlass, base[0], topY + 0.6 + gh / 2, base[2], gw - 0.18, gh - 0.16, gd - 0.18, spec.yaw, 1, 1, 0, 0);
+    // Pultdach aus Glas
+    const ridgeH = 1.1;
+    const hw = gw / 2 + 0.1;
+    const hd = gd / 2 + 0.1;
+    const y0 = topY + 0.6 + gh;
+    const wp = (lx: number, ly: number, lz: number): [number, number, number] => worldPoint(l, offX + lx, ly, offZ + lz);
+    b.windowGlass.addQuadUV(
+      wp(-hw, y0, -hd), wp(hw, y0, -hd), wp(hw, y0 + ridgeH, 0), wp(-hw, y0 + ridgeH, 0),
+      0xffffff, [0, 0], [1, 0], [1, 1], [0, 1],
+    );
+    b.windowGlass.addQuadUV(
+      wp(hw, y0, hd), wp(-hw, y0, hd), wp(-hw, y0 + ridgeH, 0), wp(hw, y0 + ridgeH, 0),
+      0xffffff, [0, 0], [1, 0], [1, 1], [0, 1],
+    );
+    // Dachfirst + Pfosten
+    addBeam(b.metal, ...wp(-hw, y0 + ridgeH + 0.04, 0), ...wp(hw, y0 + ridgeH + 0.04, 0), 0.12, 0.12, 0x30353b, 1.5);
+    // Warmes Pflanzenlicht im Gewächshaus
+    wallBox(b.shopWindow, base[0], y0 - 0.35, base[2], gw * 0.7, 0.12, gd * 0.4, spec.yaw, 1, 1, 0, 0, 0x9cffb0);
+  }
+
+  // Funk-/Truthahnantenne mit Flugbefeuerung
   if (kind === 'tower' || kind === 'midrise') {
     const offX = (rng() - 0.5) * (w * 0.5);
     const offZ = (rng() - 0.5) * (d * 0.5);
     const p = worldPoint(l, offX, topY, offZ);
-    const h = kind === 'tower' ? 6 + rng() * 8 : 3 + rng() * 4;
-    b.metal.addCylinder(p[0], topY + 0.2, p[2], 0.16, 0.05, h, 6, 0x6a7078, 2);
-    const blink = rng() < 0.4 ? 0xff2a2a : 0xff3b3b;
-    b.neon.addCylinder(p[0], topY + 0.2 + h, p[2], 0.24, 0.1, 0.36, 6, blink, 0);
+    if (rng() < 0.38) {
+      // Gitter-Funkturm aus drei Beinen + Querstreben
+      const h = kind === 'tower' ? 9 + rng() * 9 : 5 + rng() * 5;
+      const spread = 0.75;
+      for (const [sx, sz] of [[-1, -1], [1, -1], [0, 1]] as const) {
+        addBeam(b.metal, p[0] + sx * spread, topY, p[2] + sz * spread, p[0] + sx * 0.14, topY + h, p[2] + sz * 0.14, 0.09, 0.09, 0x777d85, 2);
+      }
+      for (let y = 1.2; y < h; y += 1.5) {
+        const k = 1 - (y / h) * 0.82;
+        addBeam(b.metal, p[0] - spread * k, topY + y, p[2] - spread * k, p[0] + spread * k * 0.4, topY + y + 0.7, p[2] - spread * k, 0.05, 0.05, 0x8a9098, 1.5);
+        addBeam(b.metal, p[0] + spread * k, topY + y, p[2] - spread * k, p[0] - spread * k * 0.4, topY + y + 0.7, p[2] + spread * k * 0.4, 0.05, 0.05, 0x8a9098, 1.5);
+      }
+      b.neon.addCylinder(p[0], topY + h, p[2], 0.24, 0.1, 0.38, 6, 0xff2a2a, 0);
+    } else {
+      const h = kind === 'tower' ? 6 + rng() * 8 : 3 + rng() * 4;
+      b.metal.addCylinder(p[0], topY + 0.2, p[2], 0.16, 0.05, h, 6, 0x6a7078, 2);
+      // Querstreben (Truthahn-Antenne)
+      for (let i = 1; i <= 3; i += 1) {
+        const yy = topY + 0.4 + (h * i) / 4;
+        const len = 0.9 - i * 0.16;
+        addBeam(b.metal, p[0] - len, yy, p[2], p[0] + len, yy, p[2], 0.05, 0.05, 0x7a8088, 1.2);
+      }
+      const blink = rng() < 0.4 ? 0xff2a2a : 0xff3b3b;
+      b.neon.addCylinder(p[0], topY + 0.2 + h, p[2], 0.24, 0.1, 0.36, 6, blink, 0);
+    }
+  }
+
+  // Lüftungsrohre auf kleinen Dächern
+  if (kind === 'midrise' || kind === 'house' || kind === 'beach-house') {
+    if (rng() < 0.55) {
+      const vp = worldPoint(l, (rng() - 0.5) * w * 0.6, topY + 0.9, (rng() - 0.5) * d * 0.6);
+      b.metal.addCylinder(vp[0], topY, vp[2], 0.28, 0.24, 1.1, 8, 0x8a9098, 2);
+      addBeam(b.metal, vp[0], topY + 1.1, vp[2], vp[0] + 0.45, topY + 1.1, vp[2], 1, 1, 0x8a9098, 2);
+      b.metal.addCylinder(vp[0] + 0.55, topY + 1.05, vp[2], 0.05, 0.3, 0.28, 8, 0x8a9098, 2);
+    }
+  }
+}
+
+/** Fassaden-Tiefe: Gesimsbänder, Eckpfeiler, Balkone und Klimageräte. */
+function addFacadeDepth(
+  b: BuildingBuilders,
+  sp: BuildingSpec,
+  l: Local,
+  bodyBaseY: number,
+  bodyH: number,
+  _tileW: number,
+  _tileH: number,
+  rng: () => number,
+  kind: 'tower' | 'midrise',
+): void {
+  // Horizontale Gesimsbänder alle 3-4 Etagen (leicht vorstehend)
+  const floors = Math.max(1, Math.floor(bodyH / 3.4));
+  const bandEvery = kind === 'tower' ? 3 : 2;
+  for (let f = bandEvery; f < floors; f += bandEvery) {
+    const y = bodyBaseY + f * 3.4;
+    wallBox(b.concrete, sp.x, y, sp.z, sp.w + 0.24, 0.16, sp.d + 0.24, sp.yaw, 3.2, 3.2, rng(), rng(), 0x8f9294);
+  }
+  // Eckpfeiler (Pilaster) aus Beton
+  for (const sx of [-1, 1]) {
+    for (const sz of [-1, 1]) {
+      const p = worldPoint(l, sx * (sp.w / 2 - 0.05), bodyBaseY + bodyH / 2, sz * (sp.d / 2 - 0.05));
+      wallBox(b.concrete, p[0], p[1], p[2], 0.5, bodyH, 0.5, sp.yaw, 3.2, 3.2, rng(), rng(), 0x9a9c9e);
+    }
+  }
+  // Balkone an der Straßenseite (+Z) für Wohn-/Nebengebäude
+  if (kind === 'midrise' && sp.w > 9) {
+    const balconyFloors = Math.min(floors - 1, 4);
+    for (let f = 1; f <= balconyFloors; f += 1) {
+      if (rng() < 0.5) continue;
+      const y = bodyBaseY + f * 3.4 - 1.55;
+      const bw = Math.min(4.4, sp.w * 0.36);
+      const lateral = (rng() - 0.5) * Math.max(0, sp.w - bw - 1.4);
+      const slab = worldPoint(l, lateral, y, sp.d / 2 + 0.62);
+      wallBox(b.concrete, slab[0], slab[1], slab[2], bw, 0.16, 1.3, sp.yaw, 2, 2, 0, 0, 0x8a8c8e);
+      // Geländer: Pfosten + Holm
+      const railY = y + 1.0;
+      for (const s of [-0.5, 0, 0.5]) {
+        const rp = worldPoint(l, lateral + s * (bw - 0.3), railY, sp.d / 2 + 1.24);
+        wallBox(b.metal, rp[0], rp[1], rp[2], 0.07, 1.05, 0.07, sp.yaw, 1, 1, 0, 0, 0x30353b);
+      }
+      const top = worldPoint(l, lateral, railY + 0.5, sp.d / 2 + 1.24);
+      wallBox(b.metal, top[0], top[1], top[2], bw, 0.07, 0.07, sp.yaw, 1, 1, 0, 0, 0x30353b);
+    }
+  }
+  // Klimageräte an der Fassade
+  const acCount = kind === 'tower' ? 2 : 1;
+  for (let i = 0; i < acCount; i += 1) {
+    const y = bodyBaseY + (1 + Math.floor(rng() * Math.max(1, floors - 1))) * 3.4 + 1.0;
+    const side = rng() < 0.5 ? 1 : -1;
+    const lateral = (rng() - 0.5) * Math.max(0, sp.w - 3);
+    const ac = worldPoint(l, lateral, y, side * (sp.d / 2 + 0.24));
+    wallBox(b.metal, ac[0], ac[1], ac[2], 1.1, 0.72, 0.42, sp.yaw, 1.5, 1.5, 0, 0, 0x9aa0a6);
+    const grille = worldPoint(l, lateral, y, side * (sp.d / 2 + 0.47));
+    wallBox(b.metal, grille[0], grille[1], grille[2], 0.8, 0.48, 0.05, sp.yaw, 1, 1, 0, 0, 0x3a3f45);
   }
 }
 
@@ -382,7 +544,7 @@ function addTower(sp: BuildingSpec, b: BuildingBuilders, baseY: number, district
   const uOff = rng() * 4;
   const vOff = rng() * 4;
   const plinthH = 4.6;
-  addShopfront(b, sp, l, baseY, district, rng);
+  addShopfront(b, sp, l, baseY, district, rng, signs);
   const bodyH = Math.max(6, sp.h - plinthH - 3.2);
   wallBox(b[facade.key], sp.x, baseY + plinthH + bodyH / 2, sp.z, sp.w, bodyH, sp.d, sp.yaw, facade.tileW, facade.tileH, uOff, vOff);
   // Rücksprung-Krone
@@ -397,6 +559,7 @@ function addTower(sp: BuildingSpec, b: BuildingBuilders, baseY: number, district
     const p = worldPoint(l, sp.w / 2 + 0.14, baseY + plinthH + bodyH / 2, sp.d / 2 + 0.14);
     wallBox(b.neon, p[0], p[1], p[2], 0.22, bodyH, 0.22, sp.yaw, 1, 1, 0, 0, neonColor);
   }
+  addFacadeDepth(b, sp, l, baseY + plinthH, bodyH, facade.tileW, facade.tileH, rng, 'tower');
   addRoofDetails(b, sp, l, crownY + crownH, 'tower', rng, true);
   // Antennen-/Aussichtsspitze auf sehr hohen Türmen
   if (sp.h > 92) {
@@ -429,9 +592,10 @@ function addMidrise(sp: BuildingSpec, b: BuildingBuilders, baseY: number, distri
   const uOff = rng() * 4;
   const vOff = rng() * 4;
   const plinthH = Math.min(4.4, sp.h * 0.45);
-  addShopfront(b, sp, l, baseY, district, rng);
+  addShopfront(b, sp, l, baseY, district, rng, signs);
   const bodyH = Math.max(3, sp.h - plinthH);
   wallBox(b[facade.key], sp.x, baseY + plinthH + bodyH / 2, sp.z, sp.w, bodyH, sp.d, sp.yaw, facade.tileW, facade.tileH, uOff, vOff);
+  addFacadeDepth(b, sp, l, baseY + plinthH, bodyH, facade.tileW, facade.tileH, rng, 'midrise');
   // Dachrand
   slabQuad(b.concrete, sp.x, baseY + sp.h + 0.04, sp.z, sp.w + 0.2, sp.d + 0.2, sp.yaw, 3.2, 0x303336);
   const parapetH = 0.8;

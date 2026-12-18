@@ -3,6 +3,7 @@ import { fbm2D } from '../gfx/noise';
 import { heightCanvasToNormalCanvas, type TextureLibrary } from '../gfx/ProceduralTextures';
 import { DISTRICT_IDS, type DistrictId } from './cityPlan';
 import type { RealTextureSet, RealTextureStore } from './realAssets';
+import { createDecalTextures, type DecalTextureSet } from './decals';
 
 /**
  * Gemeinsame Materialien der Welt. Sie werden EINMAL erzeugt, von allen Chunks geteilt
@@ -22,7 +23,18 @@ export type FacadeMaterialKey =
   | 'concrete'
   | 'metal';
 
-export type SignKey = 'neon-heights' | 'grand-lagoon' | 'neon-medical' | 'polizei' | 'eisenkai';
+export type SignKey =
+  | 'neon-heights'
+  | 'grand-lagoon'
+  | 'neon-medical'
+  | 'polizei'
+  | 'eisenkai'
+  | 'lumen'
+  | 'pixel'
+  | 'kai7'
+  | 'turbowash'
+  | 'orbit'
+  | 'mondbar';
 
 export interface WorldMaterials {
   /** Grundfläche je Distrikt (Beton / Gras / Sand). */
@@ -47,6 +59,17 @@ export interface WorldMaterials {
   neon: THREE.MeshBasicMaterial;
   signs: Record<SignKey, THREE.MeshBasicMaterial>;
   signPlane: THREE.PlaneGeometry;
+  /** Warm beleuchtete Schaufenster im Erdgeschoss (Emissive über windowGlow). */
+  shopWindow: THREE.MeshStandardMaterial;
+  /** Straßen-Details (Gullis, Kanaldeckel, Flicken, Risse, Reifenspuren, Leitplanken). */
+  streetDetail: THREE.MeshStandardMaterial;
+  /** Pfützen mit HDRI-Reflexion (MeshPhysical, glatt). */
+  puddle: THREE.MeshPhysicalMaterial;
+  /** Graffiti (transparent) und Plakate an Fassaden. */
+  graffitiMaterials: THREE.MeshStandardMaterial[];
+  posterMaterials: THREE.MeshStandardMaterial[];
+  /** Straßenschilder (fiktive Namen, nachts leicht sichtbar). */
+  streetSignMaterials: Record<string, THREE.MeshBasicMaterial>;
   /** true, wenn mindestens die Kern-PBR-Texturen echt geladen wurden. */
   hasRealTextures: boolean;
   fallbackUnitBox: THREE.BoxGeometry;
@@ -70,6 +93,12 @@ const SIGN_DEFS: ReadonlyArray<readonly [SignKey, string, string]> = [
   ['neon-medical', 'NEON MEDICAL', '#ff5566'],
   ['polizei', 'POLIZEI', '#4d8cff'],
   ['eisenkai', 'EISENKAI', '#ff8a3d'],
+  ['lumen', 'LUMEN MOTEL', '#b48cff'],
+  ['pixel', 'PIXEL ARCADE', '#4dff9a'],
+  ['kai7', 'KAI 7', '#ffbe3d'],
+  ['turbowash', 'TURBO WASH', '#35c8ff'],
+  ['orbit', 'ORBIT DINER', '#ff5a6e'],
+  ['mondbar', 'MONO BAR', '#ff4fd8'],
 ];
 
 const WARM_EMISSIVE = 0xffd9a8;
@@ -149,6 +178,7 @@ export function createWorldMaterials(
 ): WorldMaterials {
   const owned: THREE.Material[] = [];
   const ownedTextures: THREE.Texture[] = [];
+  const ownedGeometries: THREE.BufferGeometry[] = [];
   const track = <T extends THREE.Material>(material: T): T => {
     owned.push(material);
     return material;
@@ -345,6 +375,95 @@ export function createWorldMaterials(
     );
   }
   const signPlane = new THREE.PlaneGeometry(1, 1);
+  ownedGeometries.push(signPlane);
+
+  // ---------------------------------------------------------------- Stadt-Details (Runde 2)
+  const decals: DecalTextureSet = createDecalTextures();
+  ownedTextures.push(decals.shopWindow);
+  for (const tex of decals.graffiti) ownedTextures.push(tex);
+  for (const tex of decals.posters) ownedTextures.push(tex);
+  for (const tex of Object.values(decals.streetSigns)) ownedTextures.push(tex);
+
+  const shopWindow = track(
+    new THREE.MeshStandardMaterial({
+      map: decals.shopWindow,
+      emissive: new THREE.Color(0xffb066),
+      emissiveMap: decals.shopWindow,
+      emissiveIntensity: 0.4,
+      color: 0x9a8a78,
+      roughness: 0.32,
+      metalness: 0.25,
+      envMapIntensity: 1.1,
+      vertexColors: true,
+    }),
+  );
+
+  const streetDetail = track(
+    pbrMaterial(concreteSet, {
+      metalness: 0.18,
+      roughness: 0.9,
+      normalScale: 0.35,
+      envMapIntensity: 0.35,
+      vertexColors: true,
+      polygonOffset: true,
+    }),
+  );
+  streetDetail.roughnessMap = null;
+  streetDetail.roughness = 0.86;
+
+  const puddle = track(
+    new THREE.MeshPhysicalMaterial({
+      color: 0x0e141c,
+      roughness: 0.035,
+      metalness: 0.0,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.02,
+      envMapIntensity: 2.35,
+      reflectivity: 0.75,
+      transparent: true,
+      opacity: 0.82,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+      vertexColors: true,
+    }),
+  );
+
+  const graffitiMaterials = decals.graffiti.map((tex) =>
+    track(
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        transparent: true,
+        depthWrite: false,
+        roughness: 0.82,
+        metalness: 0,
+        envMapIntensity: 0.3,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      }),
+    ),
+  );
+  const posterMaterials = decals.posters.map((tex) =>
+    track(
+      new THREE.MeshStandardMaterial({
+        map: tex,
+        roughness: 0.78,
+        metalness: 0,
+        envMapIntensity: 0.35,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+        polygonOffsetUnits: -2,
+      }),
+    ),
+  );
+  const streetSignMaterials: Record<string, THREE.MeshBasicMaterial> = {};
+  for (const [name, tex] of Object.entries(decals.streetSigns)) {
+    streetSignMaterials[name] = track(
+      new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide, toneMapped: true, transparent: true }),
+    );
+  }
 
   const fallbackUnitBox = new THREE.BoxGeometry(1, 1, 1);
   fallbackUnitBox.translate(0, 0.5, 0);
@@ -377,14 +496,23 @@ export function createWorldMaterials(
     neon,
     signs,
     signPlane,
+    shopWindow,
+    streetDetail,
+    puddle,
+    graffitiMaterials,
+    posterMaterials,
+    streetSignMaterials,
     hasRealTextures,
     fallbackUnitBox,
     signalBulb,
     signalLampMaterial,
     setWindowGlow(glow: number): void {
       const value = Math.max(0, Math.min(1.2, glow));
-      for (const material of emissiveFacades) material.emissiveIntensity = value * 1.75;
-      windowLit.emissiveIntensity = value * 2.0;
+      for (const material of emissiveFacades) material.emissiveIntensity = value * 2.1;
+      windowLit.emissiveIntensity = value * 2.4;
+      shopWindow.emissiveIntensity = 0.12 + value * 1.75;
+      // Nachts wird das Schaufenster warm, am Tag bleibt nur ein leises Restlicht.
+      shopWindow.color.setRGB(0.9 - value * 0.45, 0.82 - value * 0.42, 0.72 - value * 0.38);
     },
     updateWater(timeSeconds: number): void {
       waterNormal.offset.set(timeSeconds * 0.013, timeSeconds * 0.021);
@@ -392,11 +520,12 @@ export function createWorldMaterials(
     dispose(): void {
       for (const material of owned) material.dispose();
       for (const texture of ownedTextures) texture.dispose();
+      for (const geometry of ownedGeometries) geometry.dispose();
       fallbackUnitBox.dispose();
       signalBulb.dispose();
-      signPlane.dispose();
       owned.length = 0;
       ownedTextures.length = 0;
+      ownedGeometries.length = 0;
     },
   };
 }

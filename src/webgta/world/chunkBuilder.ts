@@ -27,6 +27,10 @@ import { DestructiblePropSystem, type DestructibleKind, type PropLibrary } from 
 import { getRoadGraph, getSignalGroupColor, nodeIdAt, type RoadGraphNode } from './roadGraph';
 import type { AssetLibrary } from './assets';
 import type { SignalColor, SignalGroup } from './types';
+import { enableBloom } from '../gfx/Materials';
+import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
+import { STREET_SIGN_NAMES } from './decals';
+import { mulberry32 } from '../gfx/noise';
 
 /**
  * Baut einen 160-m-Chunk (4 Blöcke) prozedural aus dem Stadtplan auf:
@@ -41,6 +45,19 @@ export interface ChunkResources {
   props: PropLibrary;
   colliders: ColliderWorld;
   propSystem: DestructiblePropSystem;
+  /** Grafik-Preset: Low spart Mikro-Details, Pfützen, Graffiti und Straßenmüll. */
+  preset?: GraphicsPresetName;
+}
+
+interface DecalRequest {
+  type: 'graffiti' | 'poster' | 'sign';
+  variant: number | string;
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  w: number;
+  h: number;
 }
 
 export interface SignalLampRecord {
@@ -177,6 +194,9 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
   const sandBuilder = new GeoBuilder();
   const concreteBuilder = new GeoBuilder();
   const markingBuilder = new GeoBuilder();
+  const detailBuilder = new GeoBuilder();
+  const puddleBuilder = new GeoBuilder();
+  const detailed = (res.preset ?? 'high') !== 'low';
 
   const merged: THREE.BufferGeometry[] = [];
   const instanced: THREE.InstancedMesh[] = [];
@@ -187,7 +207,9 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
   buildingBuilders.windowGlass = new GeoBuilder();
   buildingBuilders.windowLit = new GeoBuilder();
   buildingBuilders.neon = new GeoBuilder();
+  buildingBuilders.shopWindow = new GeoBuilder();
   const signRequests: SignRequest[] = [];
+  const decalRequests: DecalRequest[] = [];
 
   const vegetationBatches = new Map<string, { tile: string; model: string; matrices: THREE.Matrix4[] }>();
   const propBatches = new Map<string, { model: string; matrices: THREE.Matrix4[] }>();
@@ -231,11 +253,85 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
   }
 
   // ---------------------------------------------------------------- Straßen & Markierungen
-  for (const rect of getRoadRectsInChunk(cx, cz)) {
+  const addRoadSurfaceDetails = (rect: { x0: number; x1: number; z0: number; z1: number }, index: number): void => {
+    const w = rect.x1 - rect.x0;
+    const d = rect.z1 - rect.z0;
+    const alongX = w >= d;
+    const length = alongX ? w : d;
+    const width = alongX ? d : w;
+    if (width < 6 || length < 14) return;
+    let state = (Math.round(rect.x0 * 13.1) * 73856093) ^ (Math.round(rect.z0 * 29.7) * 19349663) ^ (cx * 83492791 + cz * 911382323 + index * 2654435761);
+    const rand = (): number => {
+      state = (state * 1664525 + 1013904223) >>> 0;
+      return state / 4294967296;
+    };
+    const cxr = (rect.x0 + rect.x1) / 2;
+    const czr = (rect.z0 + rect.z1) / 2;
+    const toWorld = (along: number, across: number): [number, number] => alongX ? [cxr + along, czr + across] : [cxr - across, czr + along];
+    // Kanaldeckel + Gullis
+    const manholes = 1 + Math.floor(rand() * 3);
+    for (let i = 0; i < manholes; i += 1) {
+      const [mx, mz] = toWorld((rand() - 0.5) * (length - 4), (rand() - 0.5) * (width * 0.36));
+      detailBuilder.addDisc(mx, mz, 0.38, 0.38, 0.006, 0x1b1d20, 12, 0, 0, 0);
+      detailBuilder.addDisc(mx, mz, 0.29, 0.29, 0.009, 0x2c3035, 12, 0, 0, 0);
+    }
+    for (let i = 0; i < 2; i += 1) {
+      const side = i === 0 ? 1 : -1;
+      const [gx, gz] = toWorld((rand() - 0.5) * (length - 8), side * (width / 2 - 0.55));
+      const gw = alongX ? 0.75 : 0.36;
+      const gd = alongX ? 0.36 : 0.75;
+      detailBuilder.addBox(gx, 0.02, gz, gw, 0.03, gd, 0x15171a, 0);
+      detailBuilder.addBox(gx, 0.035, gz, alongX ? 0.6 : 0.22, 0.02, alongX ? 0.22 : 0.6, 0x353a40, 0);
+    }
+    // Flickstellen (gröbere dunkle Asphaltflicken)
+    const patches = 2 + Math.floor(rand() * 3);
+    for (let i = 0; i < patches; i += 1) {
+      const [px, pz] = toWorld((rand() - 0.5) * (length - 6), (rand() - 0.5) * (width * 0.5));
+      const psx = 1.4 + rand() * 2.6;
+      const psz = 0.9 + rand() * 1.8;
+      const c = 0x2e3135 + Math.floor(rand() * 3) * 0x020202;
+      detailBuilder.addGroundQuad(px, pz, alongX ? psx : psz, alongX ? psz : psx, 0.004, c, 0, 0);
+    }
+    // Risse
+    const cracks = 3 + Math.floor(rand() * 4);
+    for (let i = 0; i < cracks; i += 1) {
+      const [px, pz] = toWorld((rand() - 0.5) * (length - 4), (rand() - 0.5) * (width * 0.56));
+      const cw = 0.045 + rand() * 0.05;
+      const cl = 1.6 + rand() * 3.4;
+      detailBuilder.addGroundQuad(px, pz, alongX ? cl : cw, alongX ? cw : cl, 0.005, 0x131518, 0, (rand() - 0.5) * 0.5);
+    }
+    // Reifenspuren (dunkle Gummistreifen in Fahrtrichtung)
+    if (detailed) {
+      for (const lane of [-0.34, -0.2, 0.2, 0.34]) {
+        const [tx, tz] = toWorld(0, width * lane);
+        const tl = length * (0.35 + rand() * 0.3);
+        detailBuilder.addGroundQuad(tx, tz, alongX ? tl : 0.16, alongX ? 0.16 : tl, 0.003, 0x24262a, 0, 0);
+      }
+      // Pfützen (glatt, spiegeln die HDRI-Umgebung)
+      const puddles = 2 + Math.floor(rand() * 3);
+      for (let i = 0; i < puddles; i += 1) {
+        const [qx, qz] = toWorld((rand() - 0.5) * (length - 6), (rand() * 2 - 1) * (width * 0.5 - 1.4));
+        const rx = 1.0 + rand() * 2.4;
+        const rz = 0.6 + rand() * 1.1;
+        puddleBuilder.addDisc(qx, qz, alongX ? rx : rz, alongX ? rz : rx, 0.012, 0xffffff, 14, 0, rand() * Math.PI, 0.22);
+      }
+    }
+    void toWorld;
+  };
+  const roadRects = getRoadRectsInChunk(cx, cz);
+  for (let ri = 0; ri < roadRects.length; ri += 1) {
+    const rect = roadRects[ri]!;
     roadBuilder.addGroundQuad((rect.x0 + rect.x1) / 2, (rect.z0 + rect.z1) / 2, rect.x1 - rect.x0, rect.z1 - rect.z0, 0, 0xffffff, 7);
+    addRoadSurfaceDetails(rect, ri);
   }
   for (const mark of getMarkingsInChunk(cx, cz)) {
-    markingBuilder.addGroundQuad(mark.x, mark.z, mark.sx, mark.sz, 0.022, mark.color);
+    // Abgenutzte Markierungen: leichte Helligkeitsschwankung je Fläche (Reifenabrieb, Schmutz).
+    const h = (Math.abs(Math.round(mark.x * 13.7)) * 73856093) ^ (Math.abs(Math.round(mark.z * 29.3)) * 19349663) ^ (cx * 83492791 + cz * 911382323);
+    const wear = 0.8 + (((h >>> 8) & 255) / 255) * 0.17;
+    const r = Math.round(((mark.color >> 16) & 255) * wear);
+    const g = Math.round(((mark.color >> 8) & 255) * wear);
+    const b = Math.round((mark.color & 255) * wear);
+    markingBuilder.addGroundQuad(mark.x, mark.z, mark.sx, mark.sz, 0.022, (r << 16) | (g << 8) | b);
   }
 
   // ---------------------------------------------------------------- Blöcke
@@ -246,6 +342,26 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     for (const spec of specs) {
       addRealBuilding(buildingBuilders, spec, district, baseY, signRequests);
       addCollider(spec.x - spec.w / 2, spec.x + spec.w / 2, baseY, baseY + spec.h, spec.z - spec.d / 2, spec.z + spec.d / 2, 'building');
+      // Graffiti und Plakate an der Straßenseite (+Z), fiktive Motive.
+      if (detailed && spec.w > 6 && spec.h > 4) {
+        const seed = (Math.round(spec.x * 7.3) * 73856093) ^ (Math.round(spec.z * 11.9) * 19349663) ^ 0x51ed;
+        const r = mulberry32(seed);
+        const cosY = Math.cos(spec.yaw);
+        const sinY = Math.sin(spec.yaw);
+        const toWorld = (lx: number, lz: number): [number, number] => [spec.x + lx * cosY + lz * sinY, spec.z - lx * sinY + lz * cosY];
+        if (r() < 0.32) {
+          const w = Math.min(3.8, spec.w * 0.5);
+          const gx = (r() - 0.5) * Math.max(0, spec.w - w - 1.2);
+          const p = toWorld(gx, spec.d / 2 + 0.05);
+          decalRequests.push({ type: 'graffiti', variant: Math.floor(r() * 4), x: p[0], y: baseY + 1.9, z: p[1], yaw: spec.yaw, w, h: w * 0.5 });
+        }
+        if (r() < 0.42) {
+          const w = 1.05;
+          const px = (r() - 0.5) * Math.max(0, spec.w - 2.4);
+          const p = toWorld(px, spec.d / 2 + 0.055);
+          decalRequests.push({ type: 'poster', variant: Math.floor(r() * 3), x: p[0], y: baseY + 2.15, z: p[1], yaw: spec.yaw, w, h: 1.55 });
+        }
+      }
     }
   };
 
@@ -255,6 +371,8 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     const pick = (list: readonly string[]): string => list[Math.abs(h) % list.length]!;
     if (key === 'tree_default' || key === 'tree_oak' || key === 'tree_detailed') return 'real-tree';
     if (key === 'tree_small') return 'real-tree';
+    if (key === 'tree_palm') return 'palm-a';
+    if (key === 'tree_palmTall') return 'palm-b';
     if (key === 'bush') return pick(['real-bush-a', 'real-bush-b', 'real-bush-c', 'real-bush-d']);
     if (key === 'rock') return pick(['real-rock', 'real-boulder']);
     return key;
@@ -268,6 +386,7 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
       if (realKey !== veg.key && assets.get(realKey)) {
         modelKey = realKey;
         if (veg.key === 'tree_small') height *= 0.62;
+        if (modelKey === 'palm-b') height *= 0.92;
         if (veg.key === 'bush') height *= 0.9;
         if (modelKey === 'real-bush-d') height *= 0.55;
         if (modelKey.startsWith('real-bush')) height = Math.max(0.55, height);
@@ -357,6 +476,31 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
       }
       addBenches(plan, 0.16);
       addVegetation(plan, 0.16);
+      // Stranddetails: Liegen und Sonnenschirme auf dem Sand
+      if (plan.bz === 18 && detailed) {
+        const beachRng = mulberry32((plan.bx * 7919 + plan.bz * 104729 + 0xbeac) >>> 0);
+        const umbrellaColors = [0xe04a3a, 0x2f8fc4, 0xf0b42a, 0x3da36a, 0xd85aa8];
+        const loungers = 4 + Math.floor(beachRng() * 3);
+        for (let i = 0; i < loungers; i += 1) {
+          const lx = x0 + 12 + beachRng() * (x1 - x0 - 24);
+          const lz = 666 + beachRng() * 26;
+          const groundY = Math.max(-0.3, 0.05 - ((lz - 660) / 60) * 0.43);
+          const yaw = beachRng() * Math.PI;
+          const cos = Math.cos(yaw);
+          const sin = Math.sin(yaw);
+          // Liege (Holzrahmen + Polster)
+          concreteBuilder.addBox(lx, groundY + 0.22, lz, 0.72, 0.1, 1.9, 0xf2ede0, yaw);
+          concreteBuilder.addBox(lx - sin * 0.72, groundY + 0.45, lz + cos * 0.72, 0.68, 0.08, 0.7, 0xf2ede0, yaw);
+          concreteBuilder.addBox(lx, groundY + 0.12, lz, 0.6, 0.14, 1.6, 0x8a6a44, yaw);
+          // Sonnenschirm daneben
+          const ux = lx + cos * 2.2;
+          const uz = lz - sin * 2.2;
+          const color = umbrellaColors[Math.floor(beachRng() * umbrellaColors.length)]!;
+          concreteBuilder.addBox(ux, groundY + 1.1, uz, 0.08, 2.2, 0.08, 0x6a6a68, yaw);
+          concreteBuilder.addBox(ux, groundY + 2.25, uz, 2.3, 0.16, 2.3, color, yaw + 0.4);
+          concreteBuilder.addBox(ux, groundY + 2.05, uz, 1.5, 0.14, 1.5, color, yaw + 0.4 + Math.PI / 4);
+        }
+      }
       continue;
     }
     if (plan.kind === 'harborQuay') {
@@ -451,6 +595,72 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     addBenches(plan, planBaseY);
     addRampGeometry(plan);
 
+    // --- Mikro-Details: Grasbüschel, Blumen, Unkraut, Müllbeutel, Betonabsperrung
+    const microRng = mulberry32(((plan.bx * 2654435761) ^ (plan.bz * 40503) ^ 0x3c6e) >>> 0);
+    const grassTpl = assets.get('real2-grass');
+    const flowerTpl = assets.get('real2-flower');
+    const trashTpl = assets.get('real2-trashbag');
+    const barrierTpl = assets.get('real2-barrier');
+    const grassSpots = detailed ? 7 : 3;
+    if (grassTpl && grassTpl.parts.length > 0) {
+      let placed = 0;
+      let guard = 0;
+      while (placed < grassSpots && guard < grassSpots * 4) {
+        guard += 1;
+        const edge = Math.floor(microRng() * 4);
+        const t = 4 + microRng() * Math.max(1, (edge < 2 ? lotW : lotD) - 8);
+        const gx = edge === 0 ? lot.x0 + 1.2 : edge === 1 ? lot.x1 - 1.2 : lot.x0 + t;
+        const gz = edge === 2 ? lot.z0 + 1.2 : edge === 3 ? lot.z1 - 1.2 : lot.z0 + t;
+        if (gx < b.x0 + 1 || gx > b.x1 - 1 || gz < b.z0 + 1 || gz > b.z1 - 1) continue;
+        const gy = getGroundHeight(gx, gz);
+        if (!Number.isFinite(gy) || gy < -0.1) continue;
+        const h = 0.24 + microRng() * 0.26;
+        addPropInstance(
+          'real2-grass',
+          composeMatrix(gx, gy + 0.015, gz, microRng() * Math.PI * 2, h * grassTpl.aspectX * 0.95, h, h * grassTpl.aspectZ * 0.95),
+        );
+        placed += 1;
+      }
+    }
+    if (flowerTpl && flowerTpl.parts.length > 0 && (plan.kind === 'park' || plan.kind === 'plaza' || plan.kind === 'beachPark')) {
+      const flowers = detailed ? 6 : 3;
+      for (let i = 0; i < flowers; i += 1) {
+        const fx = lot.x0 + 3 + microRng() * Math.max(1, lotW - 6);
+        const fz = lot.z0 + 3 + microRng() * Math.max(1, lotD - 6);
+        const fy = getGroundHeight(fx, fz);
+        if (!Number.isFinite(fy)) continue;
+        const h = 0.34 + microRng() * 0.22;
+        addPropInstance(
+          'real2-flower',
+          composeMatrix(fx, fy + 0.01, fz, microRng() * Math.PI * 2, h * flowerTpl.aspectX, h, h * flowerTpl.aspectZ),
+        );
+      }
+    }
+    if (detailed && trashTpl && trashTpl.parts.length > 0 && microRng() < 0.42) {
+      const tx = lot.x0 + 1.6 + microRng() * Math.max(1, lotW - 3.2);
+      const tz = lot.z1 - 1.4;
+      const ty = getGroundHeight(tx, tz);
+      if (Number.isFinite(ty)) {
+        const h = 0.62 + microRng() * 0.18;
+        addPropInstance(
+          'real2-trashbag',
+          composeMatrix(tx, ty + 0.01, tz, microRng() * Math.PI * 2, h * trashTpl.aspectX, h, h * trashTpl.aspectZ),
+        );
+      }
+    }
+    if (detailed && barrierTpl && barrierTpl.parts.length > 0 && (plan.ramps.length > 0 || microRng() < 0.12)) {
+      const bx = plan.ramps.length > 0 ? plan.ramps[0]!.x + plan.ramps[0]!.length * 0.8 : lot.x0 + 2.5;
+      const bz = plan.ramps.length > 0 ? plan.ramps[0]!.z + 3.4 : lot.z1 - 2.2;
+      const by = getGroundHeight(bx, bz);
+      if (Number.isFinite(by) && bx > b.x0 + 1 && bx < b.x1 - 1) {
+        const h = 0.82;
+        addPropInstance(
+          'real2-barrier',
+          composeMatrix(bx, by + 0.01, bz, plan.ramps.length > 0 ? plan.ramps[0]!.yaw : 0, h * barrierTpl.aspectX, h, h * barrierTpl.aspectZ),
+        );
+      }
+    }
+
     // Straßenmöbel aus echten Modellen: Hydrant am Blockrand, Pflanzkübel in Parks/Plätzen.
     const hydrantTemplate = assets.get('real-hydrant');
     if (hydrantTemplate && hydrantTemplate.parts.length > 0) {
@@ -524,6 +734,32 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     for (const fence of plan.fences) destructibles.push({ kind: 'fence', x: fence.x, z: fence.z, yaw: fence.yaw, baseY: planBaseY });
   }
 
+  // ---------------------------------------------------------------- Leitplanken an der Ringautobahn
+  if (detailed) {
+    const ringHalf = 10;
+    const rails: { edge: number; fixed: 'x' | 'z'; sign: number }[] = [];
+    for (const coord of [-560, 560]) {
+      if (coord >= bounds.x0 - 0.01 && coord < bounds.x1 + 0.01) rails.push({ edge: coord + Math.sign(coord) * (ringHalf + 1.0), fixed: 'z', sign: Math.sign(coord) });
+      if (coord >= bounds.z0 - 0.01 && coord < bounds.z1 + 0.01) rails.push({ edge: coord + Math.sign(coord) * (ringHalf + 1.0), fixed: 'x', sign: Math.sign(coord) });
+    }
+    for (const rail of rails) {
+      const start = rail.fixed === 'z' ? bounds.z0 : bounds.x0;
+      const end = rail.fixed === 'z' ? bounds.z1 : bounds.x1;
+      for (let s = start + 1; s < end - 1; s += 4) {
+        const mid = s + 2;
+        if (rail.fixed === 'z') {
+          detailBuilder.addBox(rail.edge, 0.72, mid, 0.14, 0.3, 3.9, 0xb9bfc5);
+          detailBuilder.addBox(rail.edge, 0.46, mid, 0.1, 0.16, 3.9, 0x8f969c);
+          detailBuilder.addBox(rail.edge, 0.42, s, 0.12, 0.84, 0.12, 0x5c6268);
+        } else {
+          detailBuilder.addBox(mid, 0.72, rail.edge, 3.9, 0.3, 0.14, 0xb9bfc5);
+          detailBuilder.addBox(mid, 0.46, rail.edge, 3.9, 0.16, 0.1, 0x8f969c);
+          detailBuilder.addBox(s, 0.42, rail.edge, 0.12, 0.84, 0.12, 0x5c6268);
+        }
+      }
+    }
+  }
+
   // ---------------------------------------------------------------- Ampeln
   for (const gx of GRID_COORDS) {
     if (chunkIndexFromCoord(gx) !== cx) continue;
@@ -566,6 +802,15 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
         }
         // Pfosten-Kollider (dünn, aber dick genug für Fahrzeuge)
         addCollider(px - 0.16, px + 0.16, 0.16, 5.0, pz - 0.16, pz + 0.16, 'wall');
+        // Straßenschild an der ersten Ecke jeder Kreuzung
+        if (detailed && corner === corners[0]) {
+          const name = STREET_SIGN_NAMES[Math.abs(Math.round((gx * 7 + gz * 13) / 8)) % STREET_SIGN_NAMES.length]!;
+          const sx = gx + corner.sx * (halfX + 1.4);
+          const sz = gz + corner.sz * (halfZ + 1.4);
+          concreteBuilder.addBox(sx, 0.16 + 1.9, sz, 0.08, 3.8, 0.08, COL.signPole);
+          decalRequests.push({ type: 'sign', variant: name, x: sx, y: 0.16 + 3.1, z: sz + 0.06, yaw: 0, w: 1.9, h: 0.48 });
+          decalRequests.push({ type: 'sign', variant: STREET_SIGN_NAMES[(Math.abs(Math.round((gx * 7 + gz * 13) / 8)) + 3) % STREET_SIGN_NAMES.length]!, x: sx + 0.06, y: 0.16 + 3.1, z: sz, yaw: -Math.PI / 2, w: 1.9, h: 0.48 });
+        }
       }
     }
   }
@@ -588,6 +833,17 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
   addMergedMesh(sandBuilder, materials.sand, 'sand', false);
   addMergedMesh(concreteBuilder, materials.concrete, 'concrete', true);
   addMergedMesh(markingBuilder, materials.markings, 'markings', false);
+  addMergedMesh(detailBuilder, materials.streetDetail, 'streetdetail', false);
+  const puddleGeo = puddleBuilder.build();
+  if (puddleGeo) {
+    merged.push(puddleGeo);
+    const puddleMesh = new THREE.Mesh(puddleGeo, materials.puddle);
+    puddleMesh.name = `puddles_${key}`;
+    puddleMesh.castShadow = false;
+    puddleMesh.receiveShadow = false;
+    puddleMesh.renderOrder = 1;
+    root.add(puddleMesh);
+  }
 
   // ---------------------------------------------------------------- Gebäude (mehrteilig, echte Fassaden)
   addLandmarks(cx, cz, buildingBuilders);
@@ -596,7 +852,12 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
   }
   addMergedMesh(buildingBuilders.windowGlass, materials.windowGlass, 'bld_glass', false);
   addMergedMesh(buildingBuilders.windowLit, materials.windowLit, 'bld_winlit', false);
+  addMergedMesh(buildingBuilders.shopWindow, materials.shopWindow, 'bld_shop', false);
   addMergedMesh(buildingBuilders.neon, materials.neon, 'bld_neon', false);
+  // Neon und Schaufenster beleuchten im Bloom-Pass mit (Layer 1, Low rendert ohne Post).
+  for (const child of root.children) {
+    if (child.name === `bld_neon_${key}` || child.name === `bld_winlit_${key}`) enableBloom(child);
+  }
   for (const sign of signRequests) {
     const mesh = new THREE.Mesh(materials.signPlane, materials.signs[sign.label]);
     mesh.name = `sign_${sign.label}_${key}`;
@@ -605,6 +866,23 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     mesh.scale.set(sign.w, sign.h, 1);
     mesh.castShadow = false;
     mesh.receiveShadow = false;
+    enableBloom(mesh);
+    root.add(mesh);
+  }
+  // Graffiti, Plakate und Straßenschilder
+  for (const decal of decalRequests) {
+    let material: THREE.Material | undefined;
+    if (decal.type === 'graffiti') material = materials.graffitiMaterials[Number(decal.variant) % materials.graffitiMaterials.length];
+    else if (decal.type === 'poster') material = materials.posterMaterials[Number(decal.variant) % materials.posterMaterials.length];
+    else material = materials.streetSignMaterials[String(decal.variant)];
+    if (!material) continue;
+    const mesh = new THREE.Mesh(materials.signPlane, material);
+    mesh.name = `decal_${decal.type}_${key}`;
+    mesh.position.set(decal.x, decal.y, decal.z);
+    mesh.rotation.y = decal.yaw;
+    mesh.scale.set(decal.w, decal.h, 1);
+    mesh.castShadow = false;
+    mesh.receiveShadow = decal.type !== 'sign';
     root.add(mesh);
   }
 

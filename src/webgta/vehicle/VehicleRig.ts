@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { enableBloom } from '../gfx/Materials';
+import { getFlakeNormalMap, getLensNormalMap, getPlateTexture, getTreadNormalMap } from './carTextures';
 import type { VehicleTemplate, WheelKey } from './VehicleAssets';
 import { clamp, lerp, type VehicleSpec } from './vehicleData';
 
@@ -70,9 +73,12 @@ export class VehicleRig {
   private readonly bodyRoll = new THREE.Group();
   private readonly modelContainer = new THREE.Group();
   private readonly overlayGroup = new THREE.Group();
+  /** Zusätzliche Detail-Optik (Grill, Linsen, Schilder, Auspuff, Spiegel, Spoiler, Innenraum). */
+  private readonly detailGroup = new THREE.Group();
 
   private readonly bodyMaterial: THREE.MeshPhysicalMaterial;
   private readonly glassMaterial: THREE.MeshPhysicalMaterial;
+  private readonly lensMaterial: THREE.MeshPhysicalMaterial;
   private readonly headMaterial: THREE.MeshStandardMaterial;
   private readonly tailMaterial: THREE.MeshStandardMaterial;
   private readonly indicatorLeftMaterial: THREE.MeshStandardMaterial;
@@ -110,8 +116,10 @@ export class VehicleRig {
     this.bodyRoll.name = 'BodyRoll';
     this.root.add(this.bodyRoll);
     this.bodyRoll.add(this.modelContainer);
+    this.bodyRoll.add(this.detailGroup);
     this.bodyRoll.add(this.overlayGroup);
     this.overlayGroup.name = 'Lights';
+    this.detailGroup.name = 'Details';
 
     const halfW = spec.halfWidth;
     const halfL = spec.halfLength;
@@ -119,44 +127,63 @@ export class VehicleRig {
 
     this.bodyMaterial = new THREE.MeshPhysicalMaterial({
       color: spec.bodyColor,
-      metalness: 0.62,
-      roughness: 0.27,
+      metalness: 0.58,
+      roughness: 0.3,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.045,
-      envMapIntensity: 1.45,
-      sheen: 0.25,
+      clearcoatRoughness: 0.035,
+      envMapIntensity: 1.7,
+      // Metallic-Flake: feine Normalmap unter dem Klarlack
+      normalMap: getFlakeNormalMap(),
+      normalScale: new THREE.Vector2(0.05, 0.05),
+      sheen: 0.18,
       sheenColor: new THREE.Color(0xffffff),
-      sheenRoughness: 0.35,
+      sheenRoughness: 0.3,
     });
     this.ownedMaterials.push(this.bodyMaterial);
 
     this.glassMaterial = new THREE.MeshPhysicalMaterial({
-      color: 0x060b10,
-      metalness: 0.5,
-      roughness: 0.04,
+      color: 0x0a1219,
+      metalness: 0.32,
+      roughness: 0.035,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.025,
+      clearcoatRoughness: 0.02,
       transparent: true,
-      opacity: 0.82,
-      envMapIntensity: 2.1,
+      opacity: 0.78,
+      envMapIntensity: 2.25,
+      reflectivity: 0.75,
     });
     this.ownedMaterials.push(this.glassMaterial);
 
+    this.lensMaterial = new THREE.MeshPhysicalMaterial({
+      color: 0xd8e4ee,
+      metalness: 0.0,
+      roughness: 0.03,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.02,
+      transparent: true,
+      opacity: 0.36,
+      envMapIntensity: 2.4,
+      normalMap: getLensNormalMap(),
+      normalScale: new THREE.Vector2(0.35, 0.35),
+      depthWrite: false,
+    });
+    this.ownedMaterials.push(this.lensMaterial);
+
     this.headMaterial = new THREE.MeshStandardMaterial({
-      color: 0x2a2a24,
-      emissive: new THREE.Color(0xfff1cf),
-      emissiveIntensity: 2.6,
-      roughness: 0.2,
-      metalness: 0.1,
+      color: 0x33322a,
+      emissive: new THREE.Color(0xfff4d6),
+      emissiveIntensity: 2.4,
+      roughness: 0.16,
+      metalness: 0.15,
     });
     this.ownedMaterials.push(this.headMaterial);
 
     this.tailMaterial = new THREE.MeshStandardMaterial({
-      color: 0x330404,
+      color: 0x4a0606,
       emissive: new THREE.Color(0xff1a10),
       emissiveIntensity: 1.2,
-      roughness: 0.3,
-      metalness: 0.2,
+      roughness: 0.14,
+      metalness: 0.25,
     });
     this.ownedMaterials.push(this.tailMaterial);
 
@@ -194,21 +221,56 @@ export class VehicleRig {
     const headGeo = this.trackGeometry(new THREE.BoxGeometry(0.34, 0.12, 0.06));
     const tailGeo = this.trackGeometry(new THREE.BoxGeometry(0.38, 0.11, 0.06));
     const indicatorGeo = this.trackGeometry(new THREE.BoxGeometry(0.1, 0.09, 0.06));
+    const lensGeo = this.trackGeometry(new THREE.BoxGeometry(0.4, 0.17, 0.05));
+    const tailLensGeo = this.trackGeometry(new THREE.BoxGeometry(0.44, 0.15, 0.035));
+    const projectorGeo = this.trackGeometry(new THREE.SphereGeometry(0.065, 12, 8));
+    const chromeLampMat = new THREE.MeshStandardMaterial({ color: 0xd8dde3, roughness: 0.12, metalness: 1.0, envMapIntensity: 1.9 });
+    const tailLensMat = new THREE.MeshPhysicalMaterial({
+      color: 0x7a0a0a,
+      roughness: 0.06,
+      metalness: 0.1,
+      clearcoat: 1,
+      clearcoatRoughness: 0.03,
+      transparent: true,
+      opacity: 0.55,
+      envMapIntensity: 2.0,
+    });
+    this.ownedMaterials.push(chromeLampMat, tailLensMat);
     const headX = halfW - 0.3;
     for (const side of [1, -1]) {
       const head = new THREE.Mesh(headGeo, this.headMaterial);
       head.position.set(side * headX, headY, halfL - 0.015);
       head.name = 'HeadlightOverlay';
+      enableBloom(head);
       this.overlayGroup.add(head);
+      // Klarglas-Linse + Chromreflektor + Projektorlinse
+      const lens = new THREE.Mesh(lensGeo, this.lensMaterial);
+      lens.position.set(side * headX, headY, halfL + 0.02);
+      lens.renderOrder = 3;
+      this.overlayGroup.add(lens);
+      const reflector = new THREE.Mesh(this.trackGeometry(new THREE.CylinderGeometry(0.12, 0.14, 0.04, 14)), chromeLampMat);
+      reflector.rotation.x = Math.PI / 2;
+      reflector.position.set(side * headX, headY, halfL + 0.005);
+      this.overlayGroup.add(reflector);
+      const projector = new THREE.Mesh(projectorGeo, this.headMaterial);
+      projector.position.set(side * (headX - 0.03), headY, halfL + 0.03);
+      this.overlayGroup.add(projector);
       const tail = new THREE.Mesh(tailGeo, this.tailMaterial);
       tail.position.set(side * headX, headY + 0.04, -halfL + 0.015);
       tail.name = 'TaillightOverlay';
+      enableBloom(tail);
       this.overlayGroup.add(tail);
+      const tailLens = new THREE.Mesh(tailLensGeo, tailLensMat);
+      tailLens.position.set(side * headX, headY + 0.04, -halfL - 0.02);
+      tailLens.renderOrder = 3;
+      this.overlayGroup.add(tailLens);
       const frontIndicator = new THREE.Mesh(indicatorGeo, side > 0 ? this.indicatorLeftMaterial : this.indicatorRightMaterial);
       frontIndicator.position.set(side * (halfW - 0.06), headY - 0.01, halfL - 0.02);
+      enableBloom(frontIndicator);
       this.overlayGroup.add(frontIndicator);
       const rearIndicator = new THREE.Mesh(indicatorGeo, side > 0 ? this.indicatorLeftMaterial : this.indicatorRightMaterial);
       rearIndicator.position.set(side * (halfW - 0.08), headY + 0.06, -halfL + 0.02);
+      enableBloom(rearIndicator);
       this.overlayGroup.add(rearIndicator);
     }
 
@@ -224,6 +286,8 @@ export class VehicleRig {
     blueHalf.position.set(-0.24, 0.07, 0);
     const barY = H - (spec.classId === 'police' ? 0.02 : 0.0);
     this.lightbarGroup.position.set(0, barY, -0.25);
+    enableBloom(redHalf);
+    enableBloom(blueHalf);
     this.lightbarGroup.add(barBase, redHalf, blueHalf);
     this.lightbarGroup.visible = spec.hasLightbar;
     this.bodyRoll.add(this.lightbarGroup);
@@ -231,6 +295,7 @@ export class VehicleRig {
     const roofGeo = this.trackGeometry(new THREE.BoxGeometry(0.52, 0.15, 0.2));
     const roofSign = new THREE.Mesh(roofGeo, this.roofSignMaterial);
     this.roofSignGroup.position.set(0, H - 0.01, -0.15);
+    enableBloom(roofSign);
     this.roofSignGroup.add(roofSign);
     this.roofSignGroup.visible = spec.hasRoofSign;
     this.bodyRoll.add(this.roofSignGroup);
@@ -248,9 +313,11 @@ export class VehicleRig {
       this.exhaustOffsets.push(new THREE.Vector3(side * 0.36, 0.26, -halfL - 0.02));
     }
 
+    // Detail-Optik (unabhängig vom Template): Grill, Schilder, Auspuff, Spiegel, Spoiler, Innenraum.
+    this.buildDetailOverlay(headY);
+
     // Start: prozeduraler Bau, bis ein GLB-Template geladen ist.
     this.buildProcedural();
-    void headY;
   }
 
   private trackGeometry<T extends THREE.BufferGeometry>(geometry: T): T {
@@ -281,6 +348,123 @@ export class VehicleRig {
     this.paintColor = color;
     this.bodyMaterial.color.setHex(color);
     this.bodyMaterial.needsUpdate = true;
+  }
+
+  // ------------------------------------------------------------ Detail-Optik (für alle Modelle)
+
+  private buildDetailOverlay(headY: number): void {
+    const spec = this.spec;
+    const W = spec.halfWidth * 2;
+    const L = spec.halfLength * 2;
+    const H = spec.height;
+    const darkTrim = new THREE.MeshStandardMaterial({ color: 0x0d0f12, roughness: 0.86, metalness: 0.12, envMapIntensity: 0.3 });
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xd6dbe1, roughness: 0.12, metalness: 1.0, envMapIntensity: 1.9 });
+    const interior = new THREE.MeshStandardMaterial({ color: 0x17181c, roughness: 0.88, metalness: 0.05, envMapIntensity: 0.35 });
+    const plateMat = new THREE.MeshStandardMaterial({
+      map: getPlateTexture(this.makePlateText()),
+      roughness: 0.5,
+      metalness: 0.1,
+      envMapIntensity: 0.8,
+    });
+    this.ownedMaterials.push(darkTrim, chrome, interior, plateMat);
+
+    const boxGeo = (w: number, h: number, d: number): THREE.BoxGeometry => this.trackGeometry(new THREE.BoxGeometry(w, h, d));
+    const add = (
+      geometry: THREE.BufferGeometry,
+      material: THREE.Material,
+      x: number,
+      y: number,
+      z: number,
+      rx = 0,
+      ry = 0,
+      rz = 0,
+    ): THREE.Mesh => {
+      const mesh = new THREE.Mesh(geometry, material);
+      mesh.position.set(x, y, z);
+      mesh.rotation.set(rx, ry, rz);
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      this.detailGroup.add(mesh);
+      return mesh;
+    };
+
+    // Schattenmulde / Unterboden (Ambient-Occlusion-Anmutung)
+    add(boxGeo(W * 0.96, 0.16, L * 0.9), darkTrim, 0, 0.2, 0);
+    // Vorderer Lufteinlass
+    add(boxGeo(W * 0.8, 0.12, 0.06), darkTrim, 0, 0.33, spec.halfLength + 0.015);
+    // Kühlergrill je Klasse (breit/tief beim Sportwagen, hoch beim SUV)
+    const grilleH = spec.classId === 'suv' ? 0.3 : spec.classId === 'sport' || spec.classId === 'muscle' ? 0.14 : 0.2;
+    const grilleW = W * (spec.classId === 'sport' ? 0.74 : 0.64);
+    const grilleY = headY - 0.22;
+    const grilleZ = spec.halfLength + 0.02;
+    add(boxGeo(grilleW, grilleH, 0.05), darkTrim, 0, grilleY, grilleZ);
+    // Chromrahmen + Lamellen
+    add(boxGeo(grilleW + 0.06, 0.035, 0.06), chrome, 0, grilleY + grilleH / 2, grilleZ + 0.005);
+    add(boxGeo(grilleW + 0.06, 0.035, 0.06), chrome, 0, grilleY - grilleH / 2, grilleZ + 0.005);
+    add(boxGeo(0.035, grilleH, 0.06), chrome, -grilleW / 2, grilleY, grilleZ + 0.005);
+    add(boxGeo(0.035, grilleH, 0.06), chrome, grilleW / 2, grilleY, grilleZ + 0.005);
+    for (let i = 1; i <= 3; i += 1) {
+      const gy = grilleY - grilleH / 2 + (i / 4) * grilleH;
+      add(boxGeo(grilleW - 0.06, 0.022, 0.045), chrome, 0, gy, grilleZ + 0.012);
+    }
+    // Stoßstangen-Lippe
+    add(boxGeo(W * 0.9, 0.04, 0.1), darkTrim, 0, 0.22, spec.halfLength - 0.02);
+    // Heckdiffusor
+    add(boxGeo(W * 0.94, 0.14, 0.06), darkTrim, 0, 0.26, -spec.halfLength - 0.015);
+    // Auspuffrohre (Sport: 4, sonst 2)
+    const pipeGeo = this.trackGeometry(new THREE.CylinderGeometry(0.052, 0.058, 0.24, 12));
+    const pipeHoleGeo = this.trackGeometry(new THREE.CylinderGeometry(0.04, 0.04, 0.02, 10));
+    const pipeXs = spec.classId === 'sport' || spec.classId === 'muscle' ? [-0.52, -0.32, 0.32, 0.52] : [-0.38, 0.38];
+    for (const px of pipeXs) {
+      add(pipeGeo, chrome, px * spec.halfWidth, 0.25, -spec.halfLength - 0.04, Math.PI / 2);
+      add(pipeHoleGeo, darkTrim, px * spec.halfWidth, 0.25, -spec.halfLength - 0.165, Math.PI / 2);
+    }
+    // Nummernschilder vorn und hinten (fiktiv)
+    const plateGeo = this.trackGeometry(new THREE.PlaneGeometry(0.54, 0.13));
+    add(plateGeo, plateMat, 0, 0.42, spec.halfLength + 0.065);
+    add(plateGeo, plateMat, 0, 0.45, -spec.halfLength - 0.06, 0, Math.PI);
+    // Seitenspiegel (Wagenfarbe) + Arme
+    const mirrorGeo = boxGeo(0.17, 0.1, 0.21);
+    const armGeo = boxGeo(0.1, 0.04, 0.06);
+    for (const side of [1, -1]) {
+      add(mirrorGeo, this.bodyMaterial, side * (spec.halfWidth + 0.1), H * 0.64, spec.halfLength * 0.34);
+      add(armGeo, darkTrim, side * (spec.halfWidth + 0.03), H * 0.64 - 0.02, spec.halfLength * 0.34);
+    }
+    // Türgriffe
+    const handleGeo = boxGeo(0.025, 0.04, 0.2);
+    for (const side of [1, -1]) {
+      add(handleGeo, chrome, side * (spec.halfWidth + 0.01), H * 0.47, spec.halfLength * 0.06);
+      add(handleGeo, chrome, side * (spec.halfWidth + 0.01), H * 0.47, -spec.halfLength * 0.3);
+    }
+    // Spoiler / Radvarianten je Klasse
+    if (spec.classId === 'sport') {
+      const wingY = H * 0.74;
+      add(boxGeo(W * 0.84, 0.05, 0.3), this.bodyMaterial, 0, wingY, -spec.halfLength * 0.86);
+      add(boxGeo(0.05, 0.14, 0.3), darkTrim, -W * 0.43, wingY, -spec.halfLength * 0.86);
+      add(boxGeo(0.05, 0.14, 0.3), darkTrim, W * 0.43, wingY, -spec.halfLength * 0.86);
+      for (const side of [-1, 1]) {
+        add(boxGeo(0.05, 0.2, 0.1), darkTrim, side * W * 0.27, wingY - 0.11, -spec.halfLength * 0.87);
+      }
+    } else if (spec.classId === 'muscle') {
+      add(boxGeo(W * 0.78, 0.08, 0.24), this.bodyMaterial, 0, H * 0.68, -spec.halfLength * 0.92);
+    } else if (spec.classId === 'suv') {
+      for (const side of [-1, 1]) {
+        add(boxGeo(0.06, 0.06, L * 0.46), darkTrim, side * W * 0.34, H * 0.975, -L * 0.05);
+      }
+    }
+    // Innenraum angedeutet (Sitze, Armaturenbrett, Lenkrad) — sichtbar durch die Scheiben
+    add(boxGeo(W * 0.6, H * 0.22, L * 0.27), interior, 0, H * 0.56, -L * 0.04);
+    add(boxGeo(W * 0.72, 0.1, 0.3), interior, 0, H * 0.62, spec.halfLength * 0.22);
+    const steeringGeo = this.trackGeometry(new THREE.TorusGeometry(0.13, 0.024, 6, 16));
+    add(steeringGeo, interior, spec.halfWidth * 0.34, H * 0.64, spec.halfLength * 0.12, -0.35);
+    // Heck-Emblem
+    add(boxGeo(0.12, 0.05, 0.02), chrome, 0, H * 0.52, -spec.halfLength - 0.03);
+  }
+
+  private makePlateText(): string {
+    const digits = (this.spec.id.match(/\d+/g) ?? ['1']).join('').slice(0, 3).padStart(3, '0');
+    const letters = this.spec.name.replace(/[^A-Za-z]/g, '').slice(0, 2).toUpperCase() || 'NB';
+    return `NB ${letters} ${digits}`;
   }
 
   // ------------------------------------------------------------ Prozeduraler Fallback
@@ -324,8 +508,8 @@ export class VehicleRig {
     group.add(bodyLower);
     this.allBodyMeshes.push(bodyLower);
 
-    const shoulderGeo = this.trackGeometry(new THREE.BoxGeometry(W * 0.9, H * 0.14, L * 0.9));
-    const shoulder = new THREE.Mesh(shoulderGeo, this.bodyMaterial);
+    const bodyShoulderGeo = this.trackGeometry(new THREE.BoxGeometry(W * 0.9, H * 0.14, L * 0.9));
+    const shoulder = new THREE.Mesh(bodyShoulderGeo, this.bodyMaterial);
     shoulder.position.y = 0.3 + bodyLowerH + H * 0.05;
     shoulder.castShadow = true;
     group.add(shoulder);
@@ -346,17 +530,46 @@ export class VehicleRig {
     group.add(roof);
     this.allBodyMeshes.push(roof);
 
-    // Räder prozedural: Reifen + Felge + Nabe als eigene Knoten
-    const tireGeo = this.trackGeometry(new THREE.CylinderGeometry(wheelRadius, wheelRadius, wheelWidth, 18));
+    // Räder prozedural je Klasse: Reifen mit Profil, Felge mit Speichen, Nabe
+    const tireGeo = this.trackGeometry(new THREE.CylinderGeometry(wheelRadius, wheelRadius, wheelWidth, 24));
     tireGeo.rotateZ(Math.PI / 2);
-    const rimGeo = this.trackGeometry(new THREE.CylinderGeometry(wheelRadius * 0.58, wheelRadius * 0.58, wheelWidth + 0.02, 12));
+    const shoulderGeo = this.trackGeometry(new THREE.TorusGeometry(wheelRadius * 0.82, wheelRadius * 0.18, 8, 24));
+    shoulderGeo.rotateY(Math.PI / 2);
+    const rimGeo = this.trackGeometry(new THREE.CylinderGeometry(wheelRadius * 0.6, wheelRadius * 0.6, wheelWidth * 0.9, 18));
     rimGeo.rotateZ(Math.PI / 2);
-    const hubGeo = this.trackGeometry(new THREE.CylinderGeometry(wheelRadius * 0.2, wheelRadius * 0.2, wheelWidth + 0.06, 8));
+    const lipGeo = this.trackGeometry(new THREE.TorusGeometry(wheelRadius * 0.6, wheelRadius * 0.05, 6, 24));
+    lipGeo.rotateY(Math.PI / 2);
+    const hubGeo = this.trackGeometry(new THREE.CylinderGeometry(wheelRadius * 0.2, wheelRadius * 0.2, wheelWidth + 0.06, 12));
     hubGeo.rotateZ(Math.PI / 2);
-    const tireMat = new THREE.MeshStandardMaterial({ color: 0x0d0e11, roughness: 0.92, metalness: 0.02, envMapIntensity: 0.4 });
-    const rimMat = new THREE.MeshStandardMaterial({ color: 0xd4d8de, roughness: 0.16, metalness: 1.0, envMapIntensity: 1.7 });
-    const hubMat = new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.3, metalness: 0.9, envMapIntensity: 1.4 });
-    const spokeGeo = this.trackGeometry(new THREE.BoxGeometry(wheelWidth * 0.62, wheelRadius * 1.72, wheelRadius * 0.1));
+    const capGeo = this.trackGeometry(new THREE.CylinderGeometry(wheelRadius * 0.1, wheelRadius * 0.1, wheelWidth + 0.09, 10));
+    capGeo.rotateZ(Math.PI / 2);
+    // Speichen als eine gemergte Geometrie (5 Speichen, SUV/Polizei 6, Taxi 6)
+    const spokeCount = spec.classId === 'suv' || spec.classId === 'police' || spec.classId === 'taxi' ? 6 : 5;
+    const spokeParts: THREE.BufferGeometry[] = [];
+    for (let s = 0; s < spokeCount; s += 1) {
+      const spoke = new THREE.BoxGeometry(wheelWidth * 0.36, wheelRadius * 0.68, wheelRadius * 0.11);
+      spoke.translate(0, wheelRadius * 0.36, 0);
+      spoke.rotateX((s / spokeCount) * Math.PI * 2);
+      spokeParts.push(spoke);
+    }
+    const mergedSpokes = mergeGeometries(spokeParts, false);
+    for (const part of spokeParts) part.dispose();
+    const spokeGeo = this.trackGeometry(mergedSpokes ?? new THREE.BoxGeometry(wheelWidth * 0.3, wheelRadius, wheelRadius * 0.1));
+    const tireMat = new THREE.MeshStandardMaterial({
+      color: 0x0c0d10,
+      roughness: 0.9,
+      metalness: 0.02,
+      envMapIntensity: 0.35,
+      normalMap: getTreadNormalMap(),
+      normalScale: new THREE.Vector2(0.7, 0.7),
+    });
+    const rimMat = new THREE.MeshStandardMaterial({
+      color: spec.classId === 'police' || spec.classId === 'taxi' ? 0x9a9fa6 : 0xd8dde3,
+      roughness: 0.14,
+      metalness: 1.0,
+      envMapIntensity: 1.85,
+    });
+    const hubMat = new THREE.MeshStandardMaterial({ color: 0x24272c, roughness: 0.28, metalness: 0.9, envMapIntensity: 1.4 });
     this.ownedMaterials.push(tireMat, rimMat, hubMat);
 
     const layout: { key: WheelKey; x: number; z: number; front: boolean }[] = [
@@ -374,12 +587,16 @@ export class VehicleRig {
       tire.castShadow = true;
       const rim = new THREE.Mesh(rimGeo, rimMat);
       const hub = new THREE.Mesh(hubGeo, hubMat);
-      spinGroup.add(tire, rim, hub);
-      for (let s = 0; s < 3; s += 1) {
-        const spoke = new THREE.Mesh(spokeGeo, rimMat);
-        spoke.rotation.x = (s / 3) * Math.PI;
-        spinGroup.add(spoke);
-      }
+      const cap = new THREE.Mesh(capGeo, rimMat);
+      const shoulderA = new THREE.Mesh(shoulderGeo, tireMat);
+      shoulderA.position.x = wheelWidth * 0.32;
+      const shoulderB = new THREE.Mesh(shoulderGeo, tireMat);
+      shoulderB.position.x = -wheelWidth * 0.32;
+      const lip = new THREE.Mesh(lipGeo, rimMat);
+      lip.position.x = wheelWidth * 0.46;
+      const spokes = new THREE.Mesh(spokeGeo, rimMat);
+      spokes.position.x = wheelWidth * 0.32;
+      spinGroup.add(tire, shoulderA, shoulderB, rim, lip, spokes, hub, cap);
       group.add(steerPivot);
       this.wheels.push({ key: w.key, steerPivot, spinGroup, radius: wheelRadius, front: w.front });
       const offset = new THREE.Vector3(w.x, 0, w.z);
@@ -556,7 +773,7 @@ export class VehicleRig {
     this.tailMaterial.emissiveIntensity = this.brakeGlow;
 
     // Scheinwerfer (Emissive über 1).
-    this.headMaterial.emissiveIntensity = state.engineOn ? 2.6 : 0.05;
+    this.headMaterial.emissiveIntensity = state.engineOn ? 2.4 : 0.05;
 
     // Blinker (2,4 Hz).
     this.indicatorPhase += safeDt;

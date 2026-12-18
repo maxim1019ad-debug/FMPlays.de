@@ -133,6 +133,7 @@ export class World {
       props: this.propLibrary,
       colliders: this.colliders,
       propSystem: this.props,
+      preset: this.options.preset ?? 'medium',
     };
 
     this.buildGlobalSurfaces();
@@ -207,9 +208,10 @@ export class World {
     }
   }
 
-  /** Grafik-Preset wechseln (Sichtweite/Chunk-Radius). */
+  /** Grafik-Preset wechseln (Sichtweite/Chunk-Radius, Detailgrad der Chunks). */
   setPreset(preset: GraphicsPresetName): void {
     this.setViewDistance(GRAPHICS_PRESETS[preset].chunkViewDistance);
+    if (this.resources) this.resources.preset = preset;
   }
 
   get viewDistanceMeters(): number {
