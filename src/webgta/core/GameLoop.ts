@@ -182,14 +182,14 @@ export class GameLoop {
     if (this.paused) {
       return;
     }
-    const clampedReal = Number.isFinite(realDeltaSeconds)
-      ? Math.min(Math.max(realDeltaSeconds, 0), this.maxFrameDelta)
-      : 0;
+    const rawReal = Number.isFinite(realDeltaSeconds) ? Math.max(realDeltaSeconds, 0) : 0;
+    const clampedReal = Math.min(rawReal, this.maxFrameDelta);
     const scaledDelta = clampedReal * this._timeScale;
 
-    if (clampedReal > 0) {
-      this._frameTimeMs = this._frameTimeMs === 0 ? clampedReal * 1000 : this._frameTimeMs * 0.9 + clampedReal * 1000 * 0.1;
-      const instantFps = 1 / clampedReal;
+    // FPS aus dem ungeklemmten Delta messen (nur die Simulation wird geklemmt).
+    if (rawReal > 0) {
+      this._frameTimeMs = this._frameTimeMs === 0 ? rawReal * 1000 : this._frameTimeMs * 0.9 + rawReal * 1000 * 0.1;
+      const instantFps = 1 / rawReal;
       this._fps = this._fps === 0 ? instantFps : this._fps * 0.9 + instantFps * 0.1;
     }
 

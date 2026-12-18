@@ -61,6 +61,15 @@ export function actionsForCode(code: string, bindings: BindingMap = DEFAULT_BIND
   return result;
 }
 
+/** Erkennt Touch-Fähigkeit unabhängig von der mobilen User-Agent-Kennung. */
+export function isTouchCapable(info: {
+  mobile?: boolean;
+  coarsePointer?: boolean;
+  maxTouchPoints?: number;
+}): boolean {
+  return info.mobile === true || info.coarsePointer === true || (info.maxTouchPoints ?? 0) > 0;
+}
+
 export interface InputManagerOptions {
   bindings?: BindingMap;
   /** Maus-Empfindlichkeit in Radiant pro Pixel (wird von der Kamera genutzt). */
@@ -311,8 +320,9 @@ export class InputManager {
     if (sources.size === 0) {
       this.virtualSources.delete(action);
       if (wasDown) {
+        // Presse wie bei der Tastatur puffern: erst endFrame() löscht virtualPressed.
+        // So geht ein kurzer Tap (down+up zwischen zwei Frames) nicht verloren.
         this.virtualReleased.add(action);
-        this.virtualPressed.delete(action);
       }
     }
   }

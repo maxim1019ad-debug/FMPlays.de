@@ -15,6 +15,7 @@ import {
   ESCAPE_START_HEAT,
   MISSION_DEFS,
   MISSION_ORDER,
+  isMissionId,
   type MissionId,
 } from './types';
 
@@ -151,19 +152,67 @@ export class MissionSystem {
 
   // ------------------------------------------------------------ Öffentliche API
 
-  /** Stellt offene/erledigte Missionen aus dem Spielstand wieder her. */
+  /** Stellt offene/erledigte und eine gespeicherte aktive Mission aus dem Spielstand wieder her. */
   syncFromSave(): void {
     if (this.disposed) return;
     if (this.core.isActive) {
       this.core.cancelActive();
       this.opponents.stop();
     }
-    this.core.reset(this.save.state.missions.completed);
+    const saved = this.save.state.missions;
+    this.core.reset(saved.completed);
     this.clearTransient();
     this.markers.hideCheckpoint();
     this.markers.setStartsVisible(true);
     this.lastEmittedSecond = -1;
     this.uiTargetSet = false;
+
+    // Laufende Mission nach „Weiter“ fortsetzen (Timer, Checkpoint, Paket, Tarnort).
+    if (saved.active && isMissionId(saved.active)) {
+      const id = saved.active;
+      if (
+        this.core.restoreActive(id, {
+          checkpointIndex: saved.checkpointIndex,
+          timeLeftSec: saved.timeLeftSec,
+          packageCondition: saved.packageCondition,
+        })
+      ) {
+        const def = MISSION_DEFS[id];
+        this.activeMessage = def.briefing;
+        this.lastEmittedSecond = Math.ceil(this.core.timeLeftSec);
+        this.hideAccum = 0;
+        this.hideoutApplied = this.core.reachedHideout;
+        this.riskTimer = 0;
+        this.markerTargetKey = '';
+        this.uiTargetSet = false;
+        if (def.kind === 'race') {
+          this.opponents.reset();
+          this.core.racePlace = 1;
+        } else {
+          this.opponents.stop();
+        }
+        this.markers.setStartsVisible(false);
+        const status = this.core.checkpointIndex > 0 || this.core.reachedHideout ? 'checkpoint' : 'started';
+        const target = this.core.getTargetCheckpoint();
+        let message = def.briefing;
+        if (id === 'delivery') {
+          message = `Paket ${Math.round(this.core.packageCondition)} % · Ziel: ${target?.label ?? 'Ziel'}`;
+        } else if (status === 'checkpoint' && target) {
+          message =
+            def.kind === 'escape'
+              ? 'Tarnort erreicht – bleib versteckt, bis die Fahndung abklingt.'
+              : `Checkpoint ${this.core.checkpointIndex}/${def.checkpoints.length} · weiter zu: ${target.label}`;
+        }
+        this.bus.emit('onMissionUpdate', {
+          missionId: id,
+          status,
+          checkpointIndex: this.core.checkpointIndex,
+          checkpointTotal: def.checkpoints.length,
+          timeLeftSec: this.core.timeLeftSec,
+          message,
+        });
+      }
+    }
   }
 
   /** Startet eine Mission direkt (z. B. per Debug-Konsole). */
@@ -190,6 +239,12 @@ export class MissionSystem {
     }
 
     if (!this.core.start(id)) return false;
+    this.save.updateMissions({
+      active: id,
+      checkpointIndex: 0,
+      timeLeftSec: this.core.timeLeftSec,
+      packageCondition: this.core.packageCondition,
+    });
     this.retryMissionId = null;
     this.retryTimer = 0;
     this.promptNearId = null;
@@ -291,9 +346,19 @@ export class MissionSystem {
 
   fixedUpdate(dt: number): void {
     if (this.disposed) return;
+    if (!Number.isFinite(dt) || dt <= 0) return;
+
+    // Schnell-Neustart-Fenster läuft auch ohne aktive Mission ab.
+    if (this.retryMissionId !== null && !this.core.isActive) {
+      this.retryTimer -= dt;
+      if (this.retryTimer <= 0) {
+        this.retryMissionId = null;
+        this.retryTimer = 0;
+      }
+    }
+
     const activeId = this.core.activeId;
     if (!activeId) return;
-    if (!Number.isFinite(dt) || dt <= 0) return;
 
     const active = this.vehicles.active;
     const poseX = active ? active.physics.x : this.player.controller.position.x;
@@ -314,12 +379,6 @@ export class MissionSystem {
     snapshot.vehicleHealthFrac = active ? active.physics.health / active.physics.spec.maxHealth : 1;
     snapshot.vehicleDestroyed = active ? active.physics.destroyed : false;
     snapshot.playerDead = this.player.controller.dead;
-
-    // Schnell-Neustart-Fenster läuft auch im festen Schritt ab.
-    if (this.retryMissionId !== null) {
-      this.retryTimer -= dt;
-      if (this.retryTimer <= 0 && !this.core.isActive) this.retryMissionId = null;
-    }
 
     const out = this.signalBuffer;
     out.length = 0;
@@ -480,6 +539,12 @@ export class MissionSystem {
     const second = Math.ceil(this.core.timeLeftSec);
     if (second !== this.lastEmittedSecond) {
       this.lastEmittedSecond = second;
+      this.save.updateMissions({
+        active: id,
+        checkpointIndex: this.core.checkpointIndex,
+        timeLeftSec: this.core.timeLeftSec,
+        packageCondition: this.core.packageCondition,
+      });
       this.emitProgress(id, def.checkpoints.length);
     }
 
@@ -517,6 +582,12 @@ export class MissionSystem {
         this.activeMessage = sig.message;
         this.lastEmittedSecond = Math.ceil(sig.timeLeftSec);
         this.markerTargetKey = '';
+        this.save.updateMissions({
+          active: sig.missionId,
+          checkpointIndex: sig.checkpointIndex,
+          timeLeftSec: sig.timeLeftSec,
+          packageCondition: this.core.packageCondition,
+        });
         this.bus.emit('onMissionUpdate', {
           missionId: sig.missionId,
           status: 'checkpoint',
@@ -643,6 +714,13 @@ export class MissionSystem {
         const active = this.vehicles.active;
         if (!active || active.id !== vehicleId) return;
         this.core.applyCrash(amount);
+        // Paketzustand sofort in den Spielstand übernehmen (nicht erst beim nächsten Timer-Tick).
+        this.save.updateMissions({
+          active: this.core.activeId,
+          checkpointIndex: this.core.checkpointIndex,
+          timeLeftSec: this.core.timeLeftSec,
+          packageCondition: this.core.packageCondition,
+        });
         if (amount >= 10 && this.random() < 0.2) {
           this.police.wantedSystem.addHeat(CRASH_HEAT, 'Unfall mit Paket');
           this.bus.emit('onNotification', {

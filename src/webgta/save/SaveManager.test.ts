@@ -64,7 +64,12 @@ test('Speichern und Laden erhält Werte unter nebelhafen.save.v1', () => {
   manager.updateWanted({ level: 3, heat: 0.5, inPursuit: true });
   manager.updateVehicle({ id: 'car-7', name: 'Kurier Kombi', health: 90, x: 3, y: 0, z: 4, heading: 1 });
   manager.updateTime({ hours: 21.5, day: 2 });
-  manager.updateMissions({ active: 'hafen-kurier', checkpointIndex: 1 });
+  manager.updateMissions({
+    active: 'hafen-kurier',
+    checkpointIndex: 1,
+    timeLeftSec: 77,
+    packageCondition: 64,
+  });
   manager.addCollectedPickup('pickup-1');
   manager.updateStats({ shotsFired: 5 });
   manager.updateSettings({ preset: 'high', volume: 0.4, touchControls: 'on' });
@@ -91,6 +96,9 @@ test('Speichern und Laden erhält Werte unter nebelhafen.save.v1', () => {
   assert.equal(loaded.vehicle.name, 'Kurier Kombi');
   assert.equal(loaded.time.hours, 21.5);
   assert.equal(loaded.missions.active, 'hafen-kurier');
+  assert.equal(loaded.missions.checkpointIndex, 1);
+  assert.equal(loaded.missions.timeLeftSec, 77);
+  assert.equal(loaded.missions.packageCondition, 64);
   assert.deepEqual(loaded.pickups.collected, ['pickup-1']);
   assert.equal(loaded.stats.shotsFired, 5);
   assert.equal(loaded.settings.volume, 0.4);

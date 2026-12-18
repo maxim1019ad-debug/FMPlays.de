@@ -61,7 +61,7 @@ export class GameAudio {
   private readonly vehicles: VehicleShowcase;
   private readonly traffic: TrafficSystem;
   private readonly renderer: GameRenderer;
-  private readonly touchDevice: boolean;
+  private touchDevice: boolean;
   private readonly lowQuality: boolean;
   private readonly getUiMode: (() => { startMenu: boolean; paused: boolean }) | null;
 
@@ -73,8 +73,10 @@ export class GameAudio {
   private readonly overlay: HTMLDivElement;
   private readonly radioBadge: HTMLDivElement;
   private readonly hornButton: HTMLButtonElement;
+  private readonly radioButton: HTMLButtonElement;
   private overlayTimer: number | null = null;
   private hornButtonVisible = false;
+  private radioButtonVisible = false;
 
   private readonly unsubscribers: Array<() => void> = [];
   private hornHeld = false;
@@ -158,7 +160,25 @@ export class GameAudio {
     this.hornButton.addEventListener('contextmenu', this.preventDefault);
     options.root.appendChild(this.hornButton);
 
+    // Touch-Radio (nur im Fahrzeug auf Touch-Geräten, oberhalb der Hupe).
+    this.radioButton = document.createElement('button');
+    this.radioButton.type = 'button';
+    this.radioButton.className = 'wg-audio-radio-btn';
+    this.radioButton.textContent = 'RADIO';
+    this.radioButton.setAttribute('aria-label', 'Radio-Sender wechseln');
+    this.radioButton.style.cssText =
+      'position:fixed;right:16px;bottom:302px;width:70px;height:50px;border-radius:14px;' +
+      'display:none;align-items:center;justify-content:center;padding:0;' +
+      'background:rgba(18,28,44,0.82);color:#eaf6ff;border:2px solid rgba(120,220,255,0.5);' +
+      'font:700 12px/1 system-ui,-apple-system,Segoe UI,sans-serif;letter-spacing:0.05em;' +
+      'touch-action:none;user-select:none;-webkit-user-select:none;z-index:41;cursor:pointer;';
+    this.radioButton.addEventListener('pointerdown', this.onRadioButtonDown);
+    this.radioButton.addEventListener('contextmenu', this.preventDefault);
+    options.root.appendChild(this.radioButton);
+
     window.addEventListener('keydown', this.onKeyDown, { capture: true });
+    window.addEventListener('pointerdown', this.onTouchDetected, { capture: true });
+    window.addEventListener('touchstart', this.onTouchDetected, { capture: true, passive: true });
     window.addEventListener('keyup', this.onKeyUp, { capture: true });
     if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
       document.addEventListener('visibilitychange', this.onVisibilityChange);
@@ -255,6 +275,10 @@ export class GameAudio {
       this.hornButtonVisible = showHornButton;
       this.hornButton.style.display = showHornButton ? 'flex' : 'none';
     }
+    if (showHornButton !== this.radioButtonVisible) {
+      this.radioButtonVisible = showHornButton;
+      this.radioButton.style.display = showHornButton ? 'flex' : 'none';
+    }
 
     // --- Schritte, Sprung, Landung (nur zu Fuss)
     if (!inVehicle && !controller.dead) {
@@ -328,6 +352,10 @@ export class GameAudio {
     if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
       document.removeEventListener('visibilitychange', this.onVisibilityChange);
     }
+    window.removeEventListener('pointerdown', this.onTouchDetected, { capture: true });
+    window.removeEventListener('touchstart', this.onTouchDetected, { capture: true });
+    this.radioButton.removeEventListener('pointerdown', this.onRadioButtonDown);
+    this.radioButton.removeEventListener('contextmenu', this.preventDefault);
     this.hornButton.removeEventListener('pointerdown', this.onHornButtonDown);
     this.hornButton.removeEventListener('pointerup', this.onHornButtonUp);
     this.hornButton.removeEventListener('pointercancel', this.onHornButtonUp);
@@ -346,6 +374,7 @@ export class GameAudio {
     this.overlay.remove();
     this.radioBadge.remove();
     this.hornButton.remove();
+    this.radioButton.remove();
   }
 
   // ------------------------------------------------------------ Radio-/Menü-Zustand
@@ -423,6 +452,17 @@ export class GameAudio {
     this.lastCashSoundAt = now;
     this.sfx.playCash();
   }
+
+  private readonly onTouchDetected = (event: Event): void => {
+    if (event.type === 'pointerdown' && (event as PointerEvent).pointerType !== 'touch') return;
+    this.touchDevice = true;
+  };
+
+  private readonly onRadioButtonDown = (event: PointerEvent): void => {
+    event.preventDefault();
+    event.stopPropagation();
+    this.cycleRadio();
+  };
 
   // ------------------------------------------------------------ Eingabe
 

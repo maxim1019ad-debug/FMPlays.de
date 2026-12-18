@@ -16,6 +16,8 @@ export interface HudOptions {
   root: HTMLElement;
   bus: EventBus<WebGtaEvents>;
   onPause: () => void;
+  /** Hilfe/Tutorial erneut anzeigen (auch per Touch-Button). */
+  onHelp?: () => void;
 }
 
 interface ToastEntry {
@@ -140,6 +142,15 @@ export class Hud {
     this.pauseBtn.addEventListener('click', (event) => {
       event.preventDefault();
       options.onPause();
+    });
+    const helpBtn = make('button', 'wg-icon-btn wg-help-btn', topLeft);
+    helpBtn.type = 'button';
+    helpBtn.setAttribute('aria-label', 'Hilfe');
+    helpBtn.title = 'Steuerungs-Hilfe (H)';
+    helpBtn.textContent = '?';
+    helpBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      options.onHelp?.();
     });
 
     // --- Oben mittig: Mission + Tutorial

@@ -60,6 +60,10 @@ export interface MissionsSave {
   failed: string[];
   active: string | null;
   checkpointIndex: number;
+  /** Restzeit der aktiven Mission in Sekunden (0 = keine aktiv). */
+  timeLeftSec: number;
+  /** Paketzustand der aktiven Lieferung (0..100). */
+  packageCondition: number;
 }
 
 export interface PickupsSave {
@@ -197,7 +201,14 @@ export function createDefaultSave(nowMs = 0): GameSave {
     wanted: { level: 0, heat: 0, inPursuit: false },
     vehicle: { id: null, name: null, health: 0, x: 0, y: 0, z: 0, heading: 0, color: 0 },
     time: { hours: 17.5, day: 1 },
-    missions: { completed: [], failed: [], active: null, checkpointIndex: 0 },
+    missions: {
+      completed: [],
+      failed: [],
+      active: null,
+      checkpointIndex: 0,
+      timeLeftSec: 0,
+      packageCondition: 100,
+    },
     pickups: { collected: [] },
     stats: {
       playTimeSec: 0,
@@ -282,6 +293,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     failed: cleanStringArray(missionsRaw.failed),
     active: typeof missionsRaw.active === 'string' ? missionsRaw.active.slice(0, 80) : null,
     checkpointIndex: Math.round(clampNumber(missionsRaw.checkpointIndex, 0, 0, 1000)),
+    timeLeftSec: clampNumber(missionsRaw.timeLeftSec, 0, 0, 3600),
+    packageCondition: clampNumber(missionsRaw.packageCondition, 100, 0, 100),
   };
 
   const pickupsRaw = asRecord(root.pickups);
@@ -596,6 +609,22 @@ export class SaveManager {
         clampNumber(patch.checkpointIndex, this.current.missions.checkpointIndex, 0, 1000),
       );
     }
+    if (patch.timeLeftSec !== undefined) {
+      this.current.missions.timeLeftSec = clampNumber(
+        patch.timeLeftSec,
+        this.current.missions.timeLeftSec,
+        0,
+        3600,
+      );
+    }
+    if (patch.packageCondition !== undefined) {
+      this.current.missions.packageCondition = clampNumber(
+        patch.packageCondition,
+        this.current.missions.packageCondition,
+        0,
+        100,
+      );
+    }
   }
 
   updatePickups(patch: Partial<PickupsSave>): void {
@@ -690,25 +719,31 @@ export class SaveManager {
       bus.on('onVehicleExit', ({ vehicleId }) => {
         if (this.current.vehicle.id === vehicleId) this.current.vehicle.id = null;
       }),
-      bus.on('onMissionUpdate', ({ missionId, status, checkpointIndex }) => {
+      bus.on('onMissionUpdate', ({ missionId, status, checkpointIndex, timeLeftSec }) => {
         const m = this.current.missions;
         if (status === 'started' || status === 'checkpoint') {
           m.active = missionId;
           m.checkpointIndex = checkpointIndex;
+          if (typeof timeLeftSec === 'number' && Number.isFinite(timeLeftSec)) {
+            m.timeLeftSec = Math.max(0, Math.min(3600, timeLeftSec));
+          }
         } else if (status === 'completed') {
           if (!m.completed.includes(missionId)) m.completed.push(missionId);
           m.active = null;
           m.checkpointIndex = 0;
+          m.timeLeftSec = 0;
           this.updateStats({ missionsCompleted: m.completed.length });
           this.save('mission');
         } else if (status === 'failed') {
           if (!m.failed.includes(missionId)) m.failed.push(missionId);
           if (m.active === missionId) m.active = null;
           m.checkpointIndex = 0;
+          m.timeLeftSec = 0;
           this.save('mission');
         } else if (status === 'cancelled') {
           if (m.active === missionId) m.active = null;
           m.checkpointIndex = 0;
+          m.timeLeftSec = 0;
         }
       }),
     ];

@@ -4,7 +4,7 @@ import { AudioEngine } from './core/AudioEngine';
 import { EventBus } from './core/EventBus';
 import type { WebGtaEvents } from './core/events';
 import { GameLoop } from './core/GameLoop';
-import { InputManager } from './core/InputManager';
+import { InputManager, isTouchCapable } from './core/InputManager';
 import { PerfMeter } from './core/PerfMeter';
 import { MissionSystem } from './missions/MissionSystem';
 import {
@@ -177,6 +177,12 @@ async function boot(): Promise<void> {
   const device = readDeviceInfo();
   const storedPreset = readStoredPreset();
   const initialPreset: GraphicsPresetName = storedPreset ?? detectDefaultPreset(device);
+  const coarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+  const touchCapable = isTouchCapable({
+    mobile: device.mobile,
+    coarsePointer,
+    maxTouchPoints: typeof navigator !== 'undefined' ? navigator.maxTouchPoints : 0,
+  });
   const bus = new EventBus<WebGtaEvents>();
   const input = new InputManager(window, { pointerLockElement: canvas });
   const audio = new AudioEngine();
@@ -1050,8 +1056,8 @@ async function boot(): Promise<void> {
 
     save.updatePlayer({ x: px, y: groundY, z: pz, heading });
     save.updateTime({ hours, day: Math.max(1, Math.round(state.time.day)) });
+    // Aktive Mission aus dem Spielstand wiederherstellen (nicht vorher löschen).
     missions?.syncFromSave();
-    save.updateMissions({ active: null, checkpointIndex: 0 });
     extras?.syncFromSave();
   };
 
@@ -1073,7 +1079,7 @@ async function boot(): Promise<void> {
       storePreset(name);
       syncPresetUi();
     },
-    touchDevice: device.mobile,
+    touchDevice: touchCapable,
     onStartNew: () => {
       resetToNewGameState();
     },
@@ -1112,7 +1118,7 @@ async function boot(): Promise<void> {
     traffic,
     renderer,
     root: appElement,
-    touchDevice: device.mobile,
+    touchDevice: touchCapable,
     lowQuality: device.mobile || renderer.preset.name === 'low',
     getUiMode: () => ({
       startMenu: ui?.menus.isStartOpen() ?? false,

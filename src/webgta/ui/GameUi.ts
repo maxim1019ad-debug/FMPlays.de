@@ -51,7 +51,16 @@ export class GameUi {
   private readonly audio: AudioEngine;
   private readonly loop: GameLoop;
   private readonly save: SaveManager;
-  private readonly touchDevice: boolean;
+  private touchDevice: boolean;
+  private touchDetected = false;
+
+  private readonly handleTouchPointer = (event: PointerEvent): void => {
+    if (event.pointerType === 'touch') this.handleTouchSignal();
+  };
+
+  private readonly handleTouchStart = (): void => {
+    this.handleTouchSignal();
+  };
   private readonly applyPresetCallback: (preset: GraphicsPresetName) => void;
   private readonly onStartNewCallback?: () => void;
   private readonly onContinueCallback?: (state: GameSave) => void;
@@ -80,6 +89,17 @@ export class GameUi {
       this.showTutorial();
     }
   };
+
+  /** Erstes Touch-Event aktiviert die Touch-Steuerung (Auto) auch ohne mobile UA. */
+  private handleTouchSignal(): void {
+    if (this.touchDetected) return;
+    this.touchDetected = true;
+    if (this.touchDevice) return;
+    this.touchDevice = true;
+    if (this.save.state.settings.touchControls === 'auto') {
+      this.applyTouchMode('auto');
+    }
+  }
 
   private readonly handleVisibility = (): void => {
     if (document.hidden && this.playing) {
@@ -123,6 +143,7 @@ export class GameUi {
       root: options.root,
       bus: options.bus,
       onPause: () => this.pause(),
+      onHelp: () => this.showTutorial(),
     });
     this.touch = new TouchControls({
       root: options.root,
@@ -154,6 +175,8 @@ export class GameUi {
     );
 
     window.addEventListener('keydown', this.handleKeyDown);
+    window.addEventListener('pointerdown', this.handleTouchPointer, { capture: true });
+    window.addEventListener('touchstart', this.handleTouchStart, { capture: true, passive: true });
     document.addEventListener('visibilitychange', this.handleVisibility);
     window.addEventListener('pagehide', this.handlePageHide);
 
@@ -372,6 +395,8 @@ export class GameUi {
     if (this.disposed) return;
     this.disposed = true;
     window.removeEventListener('keydown', this.handleKeyDown);
+    window.removeEventListener('pointerdown', this.handleTouchPointer, { capture: true });
+    window.removeEventListener('touchstart', this.handleTouchStart, { capture: true });
     document.removeEventListener('visibilitychange', this.handleVisibility);
     window.removeEventListener('pagehide', this.handlePageHide);
     for (const off of this.unsubscribers) off();

@@ -61,8 +61,11 @@ export class TouchControls {
   private stickY = 0;
   private stickActions: InputAction[] = [];
 
-  // Buttons: Pointer-ID → Aktion(en) + Element
-  private readonly buttonPointers = new Map<number, { el: HTMLButtonElement; actions: readonly InputAction[] }>();
+  // Buttons: Pointer-ID → Aktion(en) + Element + Quellen-ID
+  private readonly buttonPointers = new Map<
+    number,
+    { el: HTMLButtonElement; actions: readonly InputAction[]; sourceId: string }
+  >();
 
   // Kamera-Wischgeste
   private readonly lookPointers = new Map<number, { x: number; y: number }>();
@@ -230,9 +233,8 @@ export class TouchControls {
     if (!this.enabled) return;
     if (this.buttonPointers.has(event.pointerId)) return;
     const sourceId = `touch-${el.dataset.touchId ?? 'btn'}-${event.pointerId}`;
-    this.buttonPointers.set(event.pointerId, { el, actions });
+    this.buttonPointers.set(event.pointerId, { el, actions, sourceId });
     el.classList.add('is-active');
-    el.dataset.sourceId = sourceId;
     for (const action of actions) this.input.setVirtualAction(action, sourceId, true);
     try {
       el.setPointerCapture(event.pointerId);
@@ -245,8 +247,7 @@ export class TouchControls {
     const entry = this.buttonPointers.get(event.pointerId);
     if (!entry) return;
     this.buttonPointers.delete(event.pointerId);
-    const sourceId = entry.el.dataset.sourceId ?? '';
-    for (const action of entry.actions) this.input.setVirtualAction(action, sourceId, false);
+    for (const action of entry.actions) this.input.setVirtualAction(action, entry.sourceId, false);
     // Nur optisch zurücksetzen, wenn kein anderer Finger mehr auf dem Button ist.
     let stillHeld = false;
     for (const other of this.buttonPointers.values()) {
@@ -295,8 +296,7 @@ export class TouchControls {
       this.resetStick();
     }
     for (const [pointerId, entry] of this.buttonPointers) {
-      const sourceId = entry.el.dataset.sourceId ?? '';
-      for (const action of entry.actions) this.input.setVirtualAction(action, sourceId, false);
+      for (const action of entry.actions) this.input.setVirtualAction(action, entry.sourceId, false);
       entry.el.classList.remove('is-active');
       this.buttonPointers.delete(pointerId);
     }

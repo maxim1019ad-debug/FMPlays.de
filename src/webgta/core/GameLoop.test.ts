@@ -88,6 +88,18 @@ test('GameLoop unterstützt Zeitlupe, Pause und FPS-Messung', () => {
   assert.equal(steps, afterZeroScale, 'timeScale 0 friert die Simulation ein');
 });
 
+test('GameLoop misst FPS aus dem echten Delta, nicht aus dem geklemmten', () => {
+  const loop = new GameLoop();
+  loop.setCallbacks({});
+  // 0,5 s pro Frame = 2 fps; die Simulation darf trotzdem nur maxFrameDelta kosten.
+  let steps = 0;
+  loop.setCallbacks({ fixedUpdate: () => { steps += 1; } });
+  loop.advance(0.5);
+  assert.equal(steps, 5, 'Simulation bleibt geklemmt');
+  assert.ok(loop.fps < 5, `FPS dürfen nicht auf 10 gedeckelt sein (fps=${loop.fps})`);
+  assert.ok(loop.frameTimeMs > 400, `Frame-Zeit zeigt echtes Delta (ms=${loop.frameTimeMs})`);
+});
+
 test('GameLoop startet und stoppt mit austauschbarem rAF', () => {
   let now = 0;
   const frames: Array<(timestamp: number) => void> = [];

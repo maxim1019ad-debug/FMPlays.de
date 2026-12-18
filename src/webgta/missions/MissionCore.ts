@@ -143,6 +143,44 @@ export class MissionCore {
     return true;
   }
 
+  /**
+   * Stellt eine gespeicherte aktive Mission wieder her (nach „Weiter“).
+   * Timer, Checkpoint, Paketzustand und Tarnort-Zustand werden übernommen.
+   */
+  restoreActive(
+    id: MissionId,
+    state: { checkpointIndex?: number; timeLeftSec?: number; packageCondition?: number },
+  ): boolean {
+    if (this.activeId !== null) return false;
+    const def = MISSION_DEFS[id];
+    this.statuses[id] = 'active';
+    this.activeId = id;
+    this.elapsedSec = 0;
+    const savedTime = state.timeLeftSec;
+    this.timeLeftSec =
+      typeof savedTime === 'number' && Number.isFinite(savedTime) && savedTime > 0
+        ? Math.min(savedTime, def.timeLimitSec)
+        : def.timeLimitSec;
+    const total = def.checkpoints.length;
+    const savedIndex = Math.max(0, Math.round(state.checkpointIndex ?? 0));
+    if (def.kind === 'escape') {
+      this.reachedHideout = savedIndex >= 1;
+      this.checkpointIndex = this.reachedHideout ? 1 : 0;
+    } else {
+      this.checkpointIndex = Math.min(savedIndex, total - 1);
+      this.reachedHideout = false;
+    }
+    this.racePlace = 1;
+    const condition = state.packageCondition;
+    this.packageCondition =
+      typeof condition === 'number' && Number.isFinite(condition)
+        ? Math.max(0, Math.min(100, condition))
+        : PACKAGE_START_CONDITION;
+    this.lastReward = 0;
+    this.lastFailReason = null;
+    return true;
+  }
+
   /** Bricht die aktive Mission ab (z. B. Spielneustart): zurück auf offen bzw. geschafft. */
   cancelActive(): MissionId | null {
     const id = this.activeId;

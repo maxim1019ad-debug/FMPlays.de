@@ -318,6 +318,44 @@ test('Spielstand stellt erledigte und offene Missionen wieder her', () => {
   for (const id of MISSION_ORDER) assert.equal(core.getStatus(id), 'open');
 });
 
+test('Aktive Mission nach „Weiter“ wiederherstellen: Timer, Checkpoint, Paket, Tarnort', () => {
+  // Lieferung mit Checkpoint 1, Restzeit und Paketzustand.
+  const delivery = new MissionCore();
+  assert.equal(
+    delivery.restoreActive('delivery', { checkpointIndex: 1, timeLeftSec: 42, packageCondition: 70 }),
+    true,
+  );
+  assert.equal(delivery.isActive, true);
+  assert.equal(delivery.getStatus('delivery'), 'active');
+  assert.equal(delivery.timeLeftSec, 42);
+  assert.equal(delivery.checkpointIndex, 1);
+  assert.equal(delivery.packageCondition, 70);
+  assert.equal(delivery.getTargetCheckpoint()?.label, 'Lagunenallee');
+  const out: MissionSignal[] = [];
+  delivery.tick(1, snap({ x: 0, z: 0 }), out);
+  assert.equal(delivery.timeLeftSec, 41, 'Timer läuft nach Wiederherstellung weiter');
+
+  // Fehlende Restzeit fällt auf das volle Zeitlimit zurück.
+  const race = new MissionCore();
+  race.restoreActive('race', { checkpointIndex: 0, timeLeftSec: 0 });
+  assert.equal(race.timeLeftSec, MISSION_DEFS.race.timeLimitSec);
+
+  // Flucht mit erreichtem Tarnort: Fahndung abklingen und abschließen.
+  const escape = new MissionCore();
+  escape.restoreActive('escape', { checkpointIndex: 1, timeLeftSec: 30 });
+  assert.equal(escape.reachedHideout, true);
+  assert.equal(escape.checkpointIndex, 1);
+  out.length = 0;
+  escape.tick(0.5, snap({ wantedLevel: 0 }), out);
+  assert.equal(escape.getStatus('escape'), 'completed');
+  assert.equal(escape.lastReward, ESCAPE_REWARD);
+
+  // Zweite aktive Mission kann nicht gleichzeitig wiederhergestellt werden.
+  const busy = new MissionCore();
+  busy.start('race');
+  assert.equal(busy.restoreActive('delivery', { checkpointIndex: 0 }), false);
+});
+
 test('Gegner-Route über den Straßengraph findet einen Weg', () => {
   const graph = getRoadGraph();
   const route = findNodeRoute(graph, nodeIdAt(320, 400), nodeIdAt(-320, 480));
