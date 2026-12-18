@@ -70,6 +70,25 @@ const NEAR_VEHICLE_RANGE = 8;
 /** Panel schließt automatisch, wenn man sich so weit vom Ort entfernt. */
 const PANEL_CLOSE_MARGIN = 5;
 
+function shopTxLabel(optionId: ShopOptionId): string {
+  switch (optionId) {
+    case 'repair':
+      return 'Werkstatt: Reparatur';
+    case 'repaint':
+      return 'Werkstatt: Umlackieren';
+    case 'ammo':
+      return 'Waffenladen: Munition';
+    case 'buySmg':
+      return 'Waffenladen: Vesper MK-2';
+    case 'buyShotgun':
+      return 'Waffenladen: Bellwether 12';
+    case 'eat':
+      return 'Imbiss: Hotdog';
+    default:
+      return 'Laden: Kauf';
+  }
+}
+
 function formatCash(value: number): string {
   return `$${Math.round(Math.max(0, value))}`;
 }
@@ -656,6 +675,13 @@ export class Shops {
       return;
     }
     this.applyEffect(result.effect);
+    if (result.effect.cashDelta !== 0) {
+      this.bus.emit('onCashTransaction', {
+        label: shopTxLabel(optionId),
+        amount: result.effect.cashDelta,
+        kind: result.effect.cashDelta < 0 ? 'purchase' : 'sale',
+      });
+    }
     this.audio.playPickup();
     if (result.effect.sound === 'repair') this.audio.playImpact(0.6, true);
     this.notify(result.message, 'success');
@@ -875,7 +901,19 @@ export class Shops {
 
   private applyWorkshopEffect(effect: WorkshopEffect): void {
     const controller = this.player.controller;
-    if (effect.cashDelta !== 0) controller.addCash(effect.cashDelta);
+    if (effect.cashDelta !== 0) {
+      controller.addCash(effect.cashDelta);
+      this.bus.emit('onCashTransaction', {
+        label:
+          effect.stat === 'repair'
+            ? 'Werkstatt: Reparatur'
+            : effect.stat === 'repaint'
+              ? 'Werkstatt: Umlackieren'
+              : 'Werkstatt: Kauf',
+        amount: effect.cashDelta,
+        kind: effect.cashDelta < 0 ? 'purchase' : 'sale',
+      });
+    }
 
     const vehicle = this.targetVehicle();
     if (vehicle && (effect.tuning || effect.vehicleHealth !== undefined)) {

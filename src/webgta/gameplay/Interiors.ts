@@ -1794,6 +1794,13 @@ export class Interiors {
       return;
     }
     controller.addCash(result.cashDelta);
+    if (result.cashDelta !== 0) {
+      this.opts.bus.emit('onCashTransaction', {
+        label: `Hauskauf: ${def.name}`,
+        amount: result.cashDelta,
+        kind: 'purchase',
+      });
+    }
     this.opts.save.updatePlayer({ cash: controller.cash });
     this.opts.save.addOwnedSafehouse(result.id);
     this.opts.save.save('safehouse');

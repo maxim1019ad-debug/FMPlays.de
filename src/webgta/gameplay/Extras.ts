@@ -421,6 +421,7 @@ export class Extras {
     const reward = taxiJobReward(this.job.distanceM, this.job.timeLeftSec, this.job.timeLimitSec, this.job.crashes);
     const controller = this.player.controller;
     controller.addCash(reward.total);
+    this.bus.emit('onCashTransaction', { label: 'Taxi: Nachtfahrt', amount: reward.total, kind: 'reward' });
     this.save.updatePlayer({ cash: controller.cash });
     this.save.updateStats({ taxiJobs: this.save.state.stats.taxiJobs + 1 });
     this.save.save('mission');
@@ -515,6 +516,7 @@ export class Extras {
   private onPackageCollected(id: string, count: number, allDone: boolean, cash: number): void {
     const controller = this.player.controller;
     controller.addCash(cash);
+    this.bus.emit('onCashTransaction', { label: 'Kiezpaket', amount: cash, kind: 'reward' });
     this.save.updatePlayer({ cash: controller.cash });
     this.save.addCollectedPickup(id);
     this.save.save('auto');

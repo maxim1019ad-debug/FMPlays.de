@@ -27,7 +27,7 @@ export const TUTORIAL_DESKTOP =
   'Mission/Interaktion/Reden (bei Fußgängern): E · Deckung: G · Waffe ziehen: Q oder 1–4 · ' +
   'Schießen: Linksklick · ' +
   'Nachladen: R (zu Fuß) · Hupe: H (im Auto) · Radio-Sender: R (im Auto) · Radio stumm: M (im Auto) · ' +
-  'Medkit: M · Fallschirm: K · Hilfe: H (zu Fuß) · Foto: F10 · Pause: ESC';
+  'Medkit: M · Fallschirm: K · Handy: H (zu Fuß) oder Handy-Knopf oben links · Foto: F10 · Pause: ESC';
 
 export const TUTORIAL_TOUCH =
   'Laufen/Lenken: Joystick links (analog) · Kamera: rechte Bildschirmhälfte wischen (nicht auf Buttons) · ' +
@@ -36,7 +36,7 @@ export const TUTORIAL_TOUCH =
   'Deckung: Button DECKUNG · Tauchen/Ducken: Button TAUCHEN · ' +
   'Medkit: Button MEDKIT · Fallschirm: Button SCHIRM · ' +
   'Im Auto: Buttons HUPE und RADIO rechts · Kamera Nah/Mittel/Fern/Ego/Kino: Button KAMERA · ' +
-  'Hilfe: ? oben links · Foto: Kamera-Knopf · Pause: Button oben links';
+  'Handy: Knopf Handy oben links (Badge bei neuen Nachrichten) · Hilfe: ? oben links · Foto: Kamera-Knopf · Pause: Button oben links';
 
 export const TUTORIAL_DURATION_SEC = 12;
 
@@ -64,7 +64,8 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Nachladen', 'R'],
       ['Medkit benutzen', 'M'],
       ['Fallschirm öffnen', 'K (in der Luft ab 6 m)'],
-      ['Hilfe / Tutorial', 'H (zu Fuß)'],
+      ['Handy öffnen', 'H (zu Fuß) oder Handy-Knopf oben links – im Auto ist H die Hupe'],
+      ['Hilfe / Tutorial', '? oben links'],
     ],
   },
   {
@@ -100,6 +101,7 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Ducken-Button', 'Tippen (Umschalten) oder halten (Einstellung Pause: Ducken)'],
       ['HUPE / RADIO (im Auto)', 'Buttons rechts oben'],
       ['Kamera im Auto (Nah/Mittel/Fern/Ego/Kino)', 'Button KAMERA rechts oben (mind. 44 px)'],
+      ['Handy', 'Knopf Handy oben links (mit Badge für neue Nachrichten)'],
       ['Hilfe / Pause', '? bzw. Button oben links'],
       ['Fotomodus', 'Kamera-Knopf oben links'],
       ['Mit Fußgänger reden', 'großer Knopf „Reden mit …“ unten, wenn du nah bist (mind. 44 px)'],
@@ -154,7 +156,8 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
     title: 'System',
     rows: [
       ['Pause', 'ESC / P / Button oben links'],
-      ['Hilfe / Tutorial', 'H (zu Fuß) / ? oben links (Touch)'],
+      ['Handy', 'H (zu Fuß) / Handy-Knopf oben links'],
+      ['Hilfe / Tutorial', '? oben links'],
       ['Hupe', 'H (im Auto)'],
       ['Fotomodus', 'F10 / Kamera-Knopf im HUD'],
       ['Mission starten', 'E am gelben Marker'],

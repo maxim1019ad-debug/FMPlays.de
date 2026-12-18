@@ -15,6 +15,7 @@ Du bist frei. Du musst keine Mission machen. Du kannst:
 - Wohnungen kaufen, betreten und darin schlafen,
 - Taxi fahren und 25 Pakete suchen,
 - mit Fußgängern reden und Tipps, Gerüchte und Geheimcodes bekommen,
+- das In-Game-Handy nutzen (Karte, Nachrichten, Auto rufen, Kontakte, Bank),
 - Erfolge sammeln,
 - Radio hören und die Hupe benutzen.
 
@@ -48,7 +49,8 @@ Es gibt Tag und Nacht und manchmal Regen.
 | Nachladen | R |
 | Medkit benutzen | M |
 | Fallschirm öffnen (in der Luft ab 6 m) | K |
-| Hilfe | H |
+| Handy öffnen / schließen | H (zu Fuß) oder Handy-Knopf oben links – im Auto ist H die Hupe |
+| Hilfe / Tutorial | ? oben links |
 | Fotomodus | F10 oder Kamera-Knopf im HUD |
 | Große Karte (ganze Stadt) | B oder Knopf „Karte“ oben links |
 Zum Start teleportieren (nur Story-Modus) | T oder Knopf „Zum Start“ / „Zum Missionsstart“ im Navi-Panel |
@@ -107,7 +109,7 @@ aus – wie stark, stellst du in der Pause unter **Kamera-Rückzentrierung** ein
 - **Türen und Wohnungen**: In der Nähe einer Tür oder Wohnung erscheint unten ein großer Knopf
   (mindestens 44 px hoch). Tippe ihn an, um zu kaufen, zu betreten, zu schlafen oder zu verlassen.
   Im Safehouse gibt es oben rechts den Knopf **„Verlassen“**.
-- **Oben links**: Pause, **?** für die Hilfe, **Karte** (große Stadtkarte) und der **Kamera-Knopf** für den Fotomodus.
+- **Oben links**: Pause, **?** für die Hilfe, **Karte** (große Stadtkarte), **Handy** (öffnet das In-Game-Handy) und der **Kamera-Knopf** für den Fotomodus. Der Handy-Knopf ist mindestens 44 px groß; neue Nachrichten zeigen dort eine rote Zahl (Badge).
 
 Tipp: In der Pause kannst du **Lenk-Empfindlichkeit** (Niedrig, Normal, Hoch), **Kamera-Empfindlichkeit**
 (Niedrig, Normal, Hoch), **Kamera Y invertieren** (An oder Aus), **Kamera-Wackeln** (An oder Aus),
@@ -255,6 +257,24 @@ Spielstand gespeichert; alte Spielstände unter `nebelhafen.save.v1` laden weite
 Screenshots (Herr Brandt im Autohaus, Handy hoch und quer):
 `docs/webgta-npc-innen-390x844-prompt.png`, `docs/webgta-npc-innen-390x844-dialog.png`,
 `docs/webgta-npc-innen-844x390-prompt.png`, `docs/webgta-npc-innen-844x390-dialog.png`.
+
+## In-Game-Handy (ab v2.3)
+
+Jede Spielfigur hat ein Smartphone. Öffne es zu Fuß mit **H** (am PC) oder mit dem Knopf **Handy** oben links (mindestens 44 px, am Handy und am PC). Im Auto ist **H** weiter die Hupe; nimm dort den Handy-Knopf. Das Handy ist dunkel mit Neon-Akzent gestaltet und passt sich an Hochformat (z. B. 390×844) und Querformat (844×390) an. **Zurück** (oben links im Panel) führt zur App-Übersicht, **ESC** oder das **×** schließt das Handy.
+
+Solange das Handy offen ist, sind Spiel-Eingaben und Touch-Knöpfe gesperrt. Das Spiel läuft weiter.
+
+**Apps:**
+
+- **Karte:** Ganze Stadt mit deiner Position, Zielen, Missionen, Wohnungen, Läden und Gebäuden. Tippe auf die Karte oder auf ein Ziel in der Liste (Mission, Wohnung, Laden, Gebäude) – ein **Wegpunkt** wird gesetzt und die Route erscheint auf Handy-Karte, Minimap und großer Karte. **Wegpunkt löschen** entfernt ihn. Eine laufende Mission hat Vorrang; kommst du dem Wegpunkt näher als 6 m, verschwindet er automatisch.
+- **Missionen:** Aktuelle Mission mit Fortschritt (Checkpoint bzw. Paketzustand, Restzeit), Story-Kapitel mit aktuellem Schritt und Fortschritt, alle fünf Missionen mit Status (erledigt / läuft / offen). Läuft die Story, gibt es den Knopf **„Zum Start“** (teleportiert zum aktuellen Story-Ziel, wie Taste T).
+- **Nachrichten:** SMS/Chat von Figuren wie Mara, Tarek, Kalle, Lena und Herrn Brandt. Neue Nachrichten kommen im Spielverlauf an: Mission gestartet oder erledigt, neues Story-Kapitel, Wohnung gekauft, Tipp von einem Fußgänger, Begrüßung. Ungelesene Nachrichten zeigen eine **rote Zahl (Badge)** am Handy-Knopf und an der App. Jede Nachricht hat oft **zwei vorgegebene Antworten**; nach dem Antworten erscheint deine Antwort im Chat. Ein Thread wird beim Öffnen als gelesen markiert.
+- **Auto rufen:** Wähle ein Auto aus deiner Garage und tippe **Auto rufen**. Nach kurzer Wartezeit (ca. 2,4 s) wird es an die nächste Straßenkreuzung bei dir gestellt – mit deinem Tuning. Du steigst mit **F** ein. Ist deine Garage leer, erscheint ein Hinweis.
+- **Kontakte:** Alle Fußgänger, mit denen du gesprochen hast (E), und Story-Figuren, die dir geschrieben haben – mit Name, Beruf und Kurzinfo bzw. Tipp. Gespräche erweitern die Liste automatisch.
+- **Einstellungen:** Direkter Zugriff auf **Lautstärke**, **Kamera-Empfindlichkeit**, **Kamera im Auto** (Nah, Mittel, Weit, Ego, Kino), **Ducken** (Halten/Umschalten), **Zielhilfe** und **Vibration**. Die Änderungen wirken sofort und werden im Spielstand gespeichert (dieselben Einstellungen wie im Pausenmenü).
+- **Bank:** Dein Bargeldstand und die letzten **Transaktionen** (Käufe, Verkäufe, Strafen, Belohnungen, z. B. Autohaus, Werkstatt, Imbiss, Wohnungskauf, Verhaftung, Mission).
+
+**Speichern:** Nachrichten, Kontakte, Wegpunkte und Transaktionen werden additiv im Spielstand `nebelhafen.save.v1` gespeichert. Alte Spielstände (auch Version 1 und 2 ohne Handy-Daten) laden weiter und bekommen ein leeres Handy.
 
 ## Fußgänger und Dialoge
 
@@ -682,4 +702,4 @@ Vergleichsbilder (jeweils Hochformat 390×844 und Querformat 844×390, alle vier
 - Bei „Nachtkurier“ fahr vorsichtig: Unfälle kosten Paketzustand und damit Geld.
 - Bei „Schattenfahrt“ reicht es, dranzubleiben. Du musst den Van nicht rammen.
 - Bei „Heisse Ware“ ist die Fahndung sofort weg, sobald du die Tiefgarage erreichst.
-- Drücke **H** (oder **?** am Handy), wenn du die Steuerung vergessen hast.
+- Drücke **H** für das Handy oder **?** oben links, wenn du die Steuerung vergessen hast.

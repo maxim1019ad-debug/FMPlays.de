@@ -7,6 +7,10 @@ import { GameLoop } from './core/GameLoop';
 import { InputManager, isTouchCapable } from './core/InputManager';
 import { PerfMeter } from './core/PerfMeter';
 import { MissionSystem } from './missions/MissionSystem';
+import { MISSION_DEFS, MISSION_ORDER } from './missions/types';
+import { getCurrentBeat, getCurrentChapter } from './story/storyState';
+import type { PhoneCarCallResult, PhoneMapModel, PhoneMissionModel } from './phone/PhoneUi';
+import { PHONE_CAR_CALL_DELAY_MS, planCarCall } from './phone/phoneState';
 import { NaviSystem } from './nav/NaviSystem';
 import type { NavTarget } from './nav/navTypes';
 import { planTeleport, DEFAULT_TELEPORT_VEHICLE } from './nav/teleportPlan';
@@ -1033,6 +1037,23 @@ async function boot(): Promise<void> {
         navi.update(dt, navPose, renderer.camera);
       }
       ui?.setTeleportAvailable(story?.isStoryActive() === true);
+      // Handy-Wegpunkt erreicht? Dann automatisch löschen (nur wenn er gerade das Navi-Ziel ist).
+      {
+        const waypoint = save.state.phone.waypoint;
+        if (waypoint && (missions?.getDebugState().activeId ?? null) === null) {
+          const wpDist = Math.hypot(playerPos.x - waypoint.x, playerPos.z - waypoint.z);
+          const wpVeh = vehicles.manager.active;
+          const wpDistVeh = wpVeh && !wpVeh.physics.destroyed
+            ? Math.hypot(wpVeh.physics.x - waypoint.x, wpVeh.physics.z - waypoint.z)
+            : Infinity;
+          if (Math.min(wpDist, wpDistVeh) < 6) {
+            save.updatePhone({ waypoint: null });
+            save.save('phone');
+            bus.emit('onNotification', { text: 'Wegpunkt erreicht.', tone: 'success', durationMs: 2200 });
+            ui?.phoneUi?.refresh();
+          }
+        }
+      }
       shops?.update(dt);
       extras?.update(dt);
       interiors?.update(dt);
@@ -1337,6 +1358,162 @@ async function boot(): Promise<void> {
     npcs?.syncFromSave();
   };
 
+  // ---------------------------------------------------------------- In-Game-Handy (v2.1)
+
+  let carCallToken = 0;
+
+  const currentPose = (): { x: number; z: number; heading: number; inVehicle: boolean } => {
+    const active = vehicles.manager.active;
+    if (active && !active.physics.destroyed) {
+      return { x: active.physics.x, z: active.physics.z, heading: active.physics.heading, inVehicle: true };
+    }
+    const pos = player.controller.position;
+    return { x: pos.x, z: pos.z, heading: player.camera.yaw, inVehicle: false };
+  };
+
+  const buildPhoneMapModel = (): PhoneMapModel => {
+    const pose = currentPose();
+    const mdbg = missions?.getDebugState();
+    const completed = save.state.missions.completed;
+    const waypoint = save.phone.waypoint;
+    const navTarget = waypoint ? null : resolveNaviTarget();
+    return {
+      playerX: pose.x,
+      playerZ: pose.z,
+      heading: pose.heading,
+      inVehicle: pose.inVehicle,
+      targetX: waypoint ? waypoint.x : navTarget?.x ?? null,
+      targetZ: waypoint ? waypoint.z : navTarget?.z ?? null,
+      missions: MISSION_ORDER.map((id) => ({
+        id,
+        title: MISSION_DEFS[id].title,
+        x: mdbg?.starts[id]?.x ?? 0,
+        z: mdbg?.starts[id]?.z ?? 0,
+        done: completed.includes(id),
+        active: mdbg?.activeId === id,
+      })),
+    };
+  };
+
+  const buildPhoneMissionModel = (): PhoneMissionModel => {
+    const mdbg = missions?.getDebugState();
+    const activeId = mdbg?.activeId ?? null;
+    let activeTitle: string | null = null;
+    let activeObjective: string | null = null;
+    let progressText = '';
+    let progressFrac: number | null = null;
+    let timeLeftSec: number | null = null;
+    if (activeId) {
+      const def = MISSION_DEFS[activeId];
+      activeTitle = def.title;
+      const target = missions?.getNavigationTarget();
+      activeObjective = target?.label ?? def.briefing;
+      const total = def.checkpoints.length;
+      const cp = Math.max(0, mdbg?.checkpointIndex ?? 0);
+      if (activeId === 'delivery') {
+        const condition = Math.max(0, Math.min(100, mdbg?.packageCondition ?? 100));
+        progressText = `Paketzustand ${Math.round(condition)} %`;
+        progressFrac = condition / 100;
+      } else {
+        progressText = `Checkpoint ${Math.min(total, cp + 1)}/${total}`;
+        progressFrac = total > 0 ? Math.min(1, cp / total) : 0;
+      }
+      timeLeftSec = mdbg?.timeLeftSec ?? null;
+    }
+    const storyState = save.state.story;
+    const chapter = getCurrentChapter(storyState);
+    const beat = getCurrentBeat(storyState);
+    const storyActive = story?.isStoryActive() === true;
+    let storyBeatLabel = 'Keine Story aktiv – freies Spiel in Neon Bay.';
+    if (storyState.finished && !storyActive) {
+      storyBeatLabel = 'Story abgeschlossen – freies Spiel.';
+    } else if (storyActive && beat) {
+      switch (beat.kind) {
+        case 'chapterCard':
+          storyBeatLabel = `Kapitelkarte: ${beat.title}`;
+          break;
+        case 'dialogue':
+          storyBeatLabel = `Dialog mit ${beat.speaker}`;
+          break;
+        case 'radio':
+          storyBeatLabel = `Funk von ${beat.speaker}`;
+          break;
+        case 'mission':
+          storyBeatLabel = `Mission: ${beat.title} – ${beat.briefing}`;
+          break;
+        case 'decision':
+          storyBeatLabel = `Entscheidung: ${beat.prompt}`;
+          break;
+        case 'ending':
+          storyBeatLabel = 'Ende der Story';
+          break;
+      }
+    }
+    return {
+      activeTitle,
+      activeObjective,
+      progressText,
+      progressFrac,
+      timeLeftSec,
+      storyActive,
+      storyChapterLabel: chapter ? `Kapitel ${chapter.number}` : storyState.finished ? 'Ende' : 'Freies Spiel',
+      storyTitle: chapter?.title ?? 'Neon Bay',
+      storyBeatLabel,
+      storyProgressText: `${storyState.completedBeats.length} Schritte erledigt`,
+      canTeleport: storyActive,
+    };
+  };
+
+  const callGarageCar = (requestedSpecId: string | null): PhoneCarCallResult => {
+    if (interiors?.isInside) {
+      return { ok: false, message: 'Im Gebäude kann kein Auto gerufen werden – geh erst raus.' };
+    }
+    const pose = currentPose();
+    const plan = planCarCall(save.state.garage.owned, requestedSpecId, pose.x, pose.z, world.graph.nodes);
+    if (!plan.ok) return { ok: false, message: plan.message };
+    const active = vehicles.manager.active;
+    if (active && !active.physics.destroyed && active.physics.spec.id === plan.specId) {
+      return { ok: false, message: `Du sitzt schon in deinem ${plan.specName}.` };
+    }
+    const token = ++carCallToken;
+    window.setTimeout(() => {
+      if (token !== carCallToken) return;
+      const owned = save.state.garage.owned;
+      if (!owned.includes(plan.specId)) return;
+      const tuning = sanitizeTuning(save.state.garage.tuning[plan.specId]);
+      let entry = vehicles.manager.vehicles.find(
+        (candidate) =>
+          candidate !== vehicles.manager.active &&
+          !candidate.physics.destroyed &&
+          candidate.physics.spec.id === plan.specId,
+      );
+      if (entry) {
+        entry.physics.reset(plan.x, plan.z, plan.heading);
+        entry.physics.health = entry.physics.spec.maxHealth;
+        vehicles.manager.setTuning(entry, tuning);
+        entry.rig.applyTuning(tuning);
+      } else {
+        entry = vehicles.manager.spawnVehicle(plan.specId, plan.x, plan.z, plan.heading, tuning);
+        entry.rig.applyTuning(tuning);
+      }
+      entry.rig.root.position.set(plan.x, 0, plan.z);
+      entry.rig.root.rotation.y = plan.heading;
+      entry.rig.root.visible = true;
+      bus.emit('onNotification', {
+        text: `Dein ${plan.specName} steht an der Straße. Steig mit F ein.`,
+        tone: 'success',
+        durationMs: 3200,
+      });
+      ui?.phoneUi?.refresh();
+    }, PHONE_CAR_CALL_DELAY_MS);
+    return {
+      ok: true,
+      message: `${plan.specName} wird gerufen – gleich an der nächsten Straße.`,
+      specName: plan.specName,
+      delayMs: PHONE_CAR_CALL_DELAY_MS,
+    };
+  };
+
   // Spiel-UI: HUD, Minimap, Menüs, Touch-Steuerung und Speichern (Startbildschirm zuerst).
   ui = new GameUi({
     root: byId<HTMLDivElement>('wg-ui-root'),
@@ -1356,6 +1533,18 @@ async function boot(): Promise<void> {
       syncPresetUi();
     },
     touchDevice: touchCapable,
+    onSetWaypoint: (x, z, label) => {
+      save.updatePhone({ waypoint: { x, z, label } });
+      save.save('phone');
+      bus.emit('onNotification', { text: `Wegpunkt gesetzt: ${label}`, tone: 'info', durationMs: 2200 });
+    },
+    onClearWaypoint: () => {
+      save.updatePhone({ waypoint: null });
+      save.save('phone');
+    },
+    onCallCar: (specId) => callGarageCar(specId),
+    getPhoneMapModel: () => buildPhoneMapModel(),
+    getPhoneMissionModel: () => buildPhoneMissionModel(),
     isPanelOpen: () =>
       shops?.isPanelOpen === true ||
       autohaus?.isPanelOpen === true ||
@@ -1671,6 +1860,18 @@ async function boot(): Promise<void> {
     // Aktive Mission hat immer Vorrang (laufender Checkpoint / Zielwagen / Vipera RS).
     const missionActive = missions?.getDebugState().activeId ?? null;
     if (missionActive !== null) return missions?.getNavigationTarget() ?? null;
+    // Manueller Wegpunkt aus der Handy-Karte (vor Story-/freiem Ziel; löschbar in der Karte).
+    const waypoint = save.state.phone.waypoint;
+    if (waypoint) {
+      return {
+        id: `phone-waypoint|${Math.round(waypoint.x)}|${Math.round(waypoint.z)}`,
+        x: waypoint.x,
+        z: waypoint.z,
+        label: waypoint.label || 'Wegpunkt',
+        requiresVehicle: false,
+        kind: 'free',
+      };
+    }
     if (story?.isStoryActive()) {
       const storyTarget = story.getNavigationTarget();
       if (storyTarget) return storyTarget;
@@ -1695,7 +1896,8 @@ async function boot(): Promise<void> {
 
   teleportToStoryTarget = (): boolean => {
     if (!story?.isStoryActive()) return false;
-    const target = resolveNaviTarget();
+    // Teleport nutzt immer das Story-Ziel (nicht einen manuellen Handy-Wegpunkt).
+    const target = story.getNavigationTarget() ?? resolveNaviTarget();
     if (!target) return false;
     const active = vehicles.manager.active;
     const from =
@@ -1866,6 +2068,7 @@ async function boot(): Promise<void> {
       case 'GELD': {
         player.controller.addCash(1000);
         save.updatePlayer({ cash: player.controller.cash });
+        bus.emit('onCashTransaction', { label: 'Geheimcode GELD', amount: 1000, kind: 'reward' });
         notifyCheat('Geheimcode aktiv: +1000 $');
         return true;
       }
@@ -2239,6 +2442,13 @@ async function boot(): Promise<void> {
     save,
     bus,
     input,
+    phone: {
+      state: () => save.phone,
+      ui: () => ui?.phoneUi ?? null,
+      open: () => ui?.openPhone(),
+      close: () => ui?.phoneUi?.close(),
+      isOpen: () => ui?.arePhoneOpen() === true,
+    },
   };
 
   const cleanup = (): void => {

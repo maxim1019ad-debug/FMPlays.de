@@ -37,6 +37,12 @@ import { Menus } from './Menus';
 import { TouchControls } from './TouchControls';
 import type { MultiplayerManager, MultiplayerView } from '../multiplayer/MultiplayerManager.ts';
 import { MultiplayerPanel } from './MultiplayerPanel.ts';
+import {
+  PhoneUi,
+  type PhoneCarCallResult,
+  type PhoneMapModel,
+  type PhoneMissionModel,
+} from '../phone/PhoneUi';
 import './ui.css';
 
 export interface GameUiOptions {
@@ -85,6 +91,15 @@ export interface GameUiOptions {
   onPhotoMode?(): void;
   /** Story: Spieler zum aktuellen Navigationsziel teleportieren. */
   onTeleportToTarget?(): void;
+  /** Handy-Karte: Wegpunkt setzen/löschen. */
+  onSetWaypoint?(x: number, z: number, label: string): void;
+  onClearWaypoint?(): void;
+  /** Handy-App „Auto rufen“: Garagenauto an die nächste Straße holen. */
+  onCallCar?(specId: string | null): PhoneCarCallResult;
+  /** Daten für die Handy-Karte (Spieler, Missionen, Ziel). */
+  getPhoneMapModel?(): PhoneMapModel;
+  /** Daten für die Handy-App „Missionen/Story“. */
+  getPhoneMissionModel?(): PhoneMissionModel;
   /** true, solange ein Ladepanel offen ist – ESC/P schließt dann nur das Panel. */
   isPanelOpen?(): boolean;
 }
@@ -131,9 +146,11 @@ export class GameUi {
   private readonly onCrouchModeCallback?: (mode: CrouchMode) => void;
   private readonly haptics = new Haptics();
   private readonly onPhotoModeCallback?: () => void;
+  private readonly onTeleportToTargetCallback?: () => void;
   private readonly onStoryContinueCallback?: () => void;
   private readonly onEndingsGalleryCallback?: () => void;
   private readonly isPanelOpenCallback?: () => boolean;
+  private phone: PhoneUi | null = null;
   private mpManager: MultiplayerManager | null = null;
   private mpPanel: MultiplayerPanel | null = null;
   private mpReturn: 'start' | 'pause' = 'start';
@@ -146,6 +163,14 @@ export class GameUi {
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
     if (event.repeat) return;
+    if (this.phone?.isOpen()) {
+      if (event.code === 'Escape' || event.code === 'KeyH') {
+        event.preventDefault();
+        event.stopPropagation();
+        this.phone.close();
+      }
+      return;
+    }
     if (this.mpPanel?.isOpen()) {
       if (event.code === 'Escape') {
         event.preventDefault();
@@ -178,7 +203,10 @@ export class GameUi {
     }
     if (event.code === 'KeyH' && this.playing) {
       event.preventDefault();
-      this.showTutorial();
+      // Handy nur öffnen, wenn keine Eingabe blockiert (z. B. kein Gespräch, kein Fotomodus).
+      if (this.input.isEnabled && !this.hud.isBigMapOpen() && !this.isPanelOpenCallback?.()) {
+        this.openPhone();
+      }
     }
   };
 
@@ -226,6 +254,7 @@ export class GameUi {
     this.onJoystickModeCallback = options.onJoystickMode;
     this.onCrouchModeCallback = options.onCrouchMode;
     this.onPhotoModeCallback = options.onPhotoMode;
+    this.onTeleportToTargetCallback = options.onTeleportToTarget;
     this.onStoryContinueCallback = options.onStoryContinue;
     this.onEndingsGalleryCallback = options.onEndingsGallery;
     this.isPanelOpenCallback = options.isPanelOpen;
@@ -253,6 +282,7 @@ export class GameUi {
       onHelp: () => this.showTutorial(),
       onPhotoMode: options.onPhotoMode ? () => this.onPhotoModeCallback?.() : undefined,
       onTeleport: options.onTeleportToTarget ? () => options.onTeleportToTarget?.() : undefined,
+      onPhone: () => this.openPhone(),
     });
     this.touch = new TouchControls({
       root: options.root,
@@ -286,6 +316,53 @@ export class GameUi {
         this.audio.playUiClick(660);
       },
       onMultiplayer: () => this.openMultiplayer(),
+    });
+
+    this.phone = new PhoneUi({
+      root: options.root,
+      save: this.save,
+      bus: this.bus,
+      onClose: () => this.handlePhoneClosed(),
+      getMapModel: () =>
+        options.getPhoneMapModel?.() ?? {
+          playerX: 0,
+          playerZ: 0,
+          heading: 0,
+          inVehicle: false,
+          targetX: null,
+          targetZ: null,
+          missions: [],
+        },
+      getMissionModel: () =>
+        options.getPhoneMissionModel?.() ?? {
+          activeTitle: null,
+          activeObjective: null,
+          progressText: '',
+          progressFrac: null,
+          timeLeftSec: null,
+          storyActive: false,
+          storyChapterLabel: 'Freies Spiel',
+          storyTitle: 'Neon Bay',
+          storyBeatLabel: 'Keine Story aktiv.',
+          storyProgressText: '',
+          canTeleport: false,
+        },
+      onSetWaypoint: (x, z, label) => options.onSetWaypoint?.(x, z, label),
+      onClearWaypoint: () => options.onClearWaypoint?.(),
+      onTeleportToStart: () => this.onTeleportToTargetCallback?.(),
+      onCallCar: (specId) =>
+        options.onCallCar?.(specId) ?? { ok: false, message: 'Auto rufen ist gerade nicht verfügbar.' },
+      onVolume: (volume) => this.changeVolume(volume),
+      onLookSensitivity: (value) => this.changeLookSensitivity(value),
+      onCarCameraMode: (value) => this.changeCarCameraMode(value),
+      onCrouchMode: (mode) => this.changeCrouchMode(mode),
+      onAimAssist: (enabled) => this.changeAimAssist(enabled),
+      onVibration: (enabled) => this.changeVibration(enabled),
+      onBadgeChange: (count) => this.hud.setPhoneBadge(count),
+      onUiSound: () => {
+        this.unlockAudio();
+        this.audio.playUiClick(660);
+      },
     });
 
     this.menus.setSettings(settings);
@@ -432,10 +509,45 @@ export class GameUi {
     }
   }
 
+  /** Handy öffnen: blockiert Eingabe und Touch-Knöpfe, solange das Panel offen ist. */
+  openPhone(): void {
+    if (!this.phone || !this.playing || this.phone.isOpen()) return;
+    if (this.input.isEnabled === false) return;
+    this.input.setEnabled(false);
+    this.input.resetState();
+    this.touch.setEnabled(false);
+    this.touch.setVisible(false);
+    this.hud.setAiming(false);
+    this.phone.openPhone();
+  }
+
+  private handlePhoneClosed(): void {
+    if (!this.playing) return;
+    this.input.setEnabled(true);
+    this.input.resetState();
+    this.updateTouchVisibility();
+  }
+
+  /** Für Tests/Debug: Handy öffnen/schließen. */
+  togglePhone(): void {
+    if (!this.phone) return;
+    if (this.phone.isOpen()) this.phone.close();
+    else this.openPhone();
+  }
+
+  arePhoneOpen(): boolean {
+    return this.phone?.isOpen() === true;
+  }
+
+  get phoneUi(): PhoneUi | null {
+    return this.phone;
+  }
+
   private pause(): void {
     if (!this.playing) return;
     this.hud.closeBigMap();
     this.playing = false;
+    this.phone?.close();
     this.loop.pause();
     this.save.setAutoSave(false);
     this.input.setEnabled(false);
@@ -798,6 +910,7 @@ export class GameUi {
     this.hud.update(dt, nowMs);
     if (this.playing) {
       this.hud.setAiming(this.input.isDown('aim'));
+      this.phone?.tick();
     }
   }
 
@@ -808,18 +921,22 @@ export class GameUi {
 
   setPlayerPose(x: number, z: number, heading: number): void {
     this.hud.setPlayerPose(x, z, heading);
+    this.phone?.setPlayerPose(x, z, heading);
   }
 
   setMissionTarget(x: number, z: number, active = true): void {
     this.hud.setMissionTarget(x, z, active);
+    this.phone?.setMapTarget(x, z, active);
   }
 
   clearMissionTarget(): void {
     this.hud.clearMissionTarget();
+    this.phone?.setMapTarget(0, 0, false);
   }
 
   setMinimapData(data: MinimapData | null): void {
     this.hud.setMinimapData(data);
+    this.phone?.setMinimapData(data);
   }
 
   setMinimapProvider(provider: MinimapDataProvider | null): void {
@@ -834,6 +951,7 @@ export class GameUi {
   /** Route für Minimap und große Karte. */
   setNaviRoute(points: readonly { x: number; z: number }[] | null): void {
     this.hud.setNaviRoute(points);
+    this.phone?.setNaviRoute(points);
   }
 
   /** Teleport-Knopf nur im Story-Modus anzeigen. */
@@ -861,6 +979,8 @@ export class GameUi {
     this.unsubscribers.length = 0;
     this.save.setAutoSave(false);
     this.touch.dispose();
+    this.phone?.dispose();
+    this.phone = null;
     this.menus.dispose();
     this.hud.dispose();
     this.mpPanel?.dispose();

@@ -25,6 +25,8 @@ export interface HudOptions {
   onPhotoMode?: () => void;
   /** Story: Spieler zum aktuellen Navigationsziel teleportieren. */
   onTeleport?: () => void;
+  /** In-Game-Handy öffnen (H oder Handy-Knopf). */
+  onPhone?: () => void;
 }
 
 interface ToastEntry {
@@ -72,6 +74,7 @@ export class Hud {
 
   // Elemente
   private readonly pauseBtn: HTMLButtonElement;
+  private readonly phoneBadgeEl: HTMLSpanElement;
   private readonly cashEl: HTMLSpanElement;
   private readonly healthFill: HTMLSpanElement;
   private readonly healthValue: HTMLSpanElement;
@@ -205,6 +208,19 @@ export class Hud {
     mapBtn.addEventListener('click', (event) => {
       event.preventDefault();
       this.toggleBigMap();
+    });
+    const phoneBtn = make('button', 'wg-icon-btn wg-phone-btn', topLeft);
+    phoneBtn.type = 'button';
+    phoneBtn.dataset.hudAction = 'phone';
+    phoneBtn.setAttribute('aria-label', 'Handy öffnen');
+    phoneBtn.title = 'Handy (H)'; 
+    phoneBtn.textContent = 'Handy';
+    this.phoneBadgeEl = make('span', 'wg-phone-btn__badge', phoneBtn);
+    this.phoneBadgeEl.hidden = true;
+    phoneBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      options.onPhone?.();
     });
     if (options.onPhotoMode) {
       const photoBtn = make('button', 'wg-icon-btn wg-photo-btn', topLeft);
@@ -629,6 +645,20 @@ export class Hud {
   setNaviRoute(points: readonly { x: number; z: number }[] | null): void {
     this.minimap.setRoute(points);
     this.bigMap.setRoute(points);
+  }
+
+  /** Ungelesene Handy-Nachrichten als Badge am Handy-Knopf zeigen. */
+  setPhoneBadge(count: number): void {
+    const safe = Math.max(0, Math.floor(Number.isFinite(count) ? count : 0));
+    this.phoneBadgeEl.hidden = safe === 0;
+    this.phoneBadgeEl.textContent = safe > 99 ? '99+' : String(safe);
+    const button = this.phoneBadgeEl.parentElement;
+    if (button) {
+      button.setAttribute(
+        'aria-label',
+        safe > 0 ? `Handy öffnen, ${safe} neue Nachricht${safe === 1 ? '' : 'en'}` : 'Handy öffnen',
+      );
+    }
   }
 
   /** Teleport-Knopf nur im Story-Modus zeigen. */

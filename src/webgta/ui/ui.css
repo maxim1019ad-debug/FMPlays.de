@@ -74,6 +74,54 @@
   background: rgba(8, 47, 73, 0.75);
 }
 
+/* Auf Handy/kleinen Fenstern: obere linke Knöpfe umbrechen, damit sie nicht in Mission/Tutorial ragen. */
+@media (max-width: 720px), (max-height: 460px) {
+  .wg-hud__topleft {
+    flex-wrap: wrap;
+    max-width: 172px;
+  }
+}
+
+/* Handy-Knopf im HUD (mind. 44 px Touch-Ziel) mit Nachrichten-Badge. */
+.wg-phone-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 58px;
+  height: 44px;
+  padding: 0 9px;
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.wg-phone-btn:hover {
+  border-color: rgba(75, 227, 255, 0.85);
+  background: rgba(8, 47, 73, 0.85);
+}
+
+.wg-phone-btn__badge {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ff4d6d;
+  color: #fff;
+  font: 800 11px/20px var(--wg-mono, ui-monospace, monospace);
+  text-align: center;
+  box-shadow: 0 0 10px rgba(255, 77, 109, 0.75);
+  pointer-events: none;
+}
+
+.wg-phone-btn__badge[hidden] {
+  display: none !important;
+}
+
 .wg-pause-btn:hover {
   border-color: rgba(56, 217, 255, 0.7);
   background: rgba(8, 47, 73, 0.75);

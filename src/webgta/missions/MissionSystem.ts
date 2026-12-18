@@ -928,7 +928,14 @@ export class MissionSystem {
 
   private handleCompleted(id: MissionId, reward: number, message: string): void {
     const total = MISSION_DEFS[id].checkpoints.length;
-    if (reward > 0) this.player.controller.addCash(reward);
+    if (reward > 0) {
+      this.player.controller.addCash(reward);
+      this.bus.emit('onCashTransaction', {
+        label: `Mission: ${MISSION_DEFS[id].title}`,
+        amount: reward,
+        kind: 'reward',
+      });
+    }
     this.cleanupActive(id);
     // Garage = sicher: Fahndung der Heissen Ware endet mit Abschluss sofort.
     if (id === 'heist') {

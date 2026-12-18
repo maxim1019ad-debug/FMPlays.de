@@ -348,7 +348,14 @@ export class Autohaus {
     }
     const effect = result.effect;
     const controller = this.opts.player.controller;
-    if (effect.cashDelta !== 0) controller.addCash(effect.cashDelta);
+    if (effect.cashDelta !== 0) {
+      controller.addCash(effect.cashDelta);
+      this.opts.bus.emit('onCashTransaction', {
+        label: effect.sound === 'sell' ? 'Autohaus: Verkauf' : 'Autohaus: Autokauf',
+        amount: effect.cashDelta,
+        kind: effect.sound === 'sell' ? 'sale' : 'purchase',
+      });
+    }
     if (effect.addOwned) this.opts.save.addOwnedVehicle(effect.addOwned);
     if (effect.removeOwned) this.opts.save.removeOwnedVehicle(effect.removeOwned);
     this.opts.save.updatePlayer({ cash: controller.cash });

@@ -8,6 +8,11 @@ import { isKnownNpcId } from '../npc/npcData';
 import { isKnownInteriorNpcId } from '../npc/interiorNpcData';
 import { VEHICLE_SPECS } from '../vehicle/vehicleData';
 import {
+  createDefaultPhoneSave,
+  sanitizePhoneSave,
+  type PhoneSave,
+} from '../phone/phoneState';
+import {
   createDefaultStoryState,
   migrateStorySave,
   sanitizeStoryState,
@@ -220,10 +225,20 @@ export interface GameSave {
   safehouses: SafehouseSave;
   /** NPC-Gespräche (additiv, fehlt in alten Spielständen). */
   npcs: NpcSave;
+  /** In-Game-Handy: Nachrichten, Kontakte, Wegpunkt, Konto-Umsätze (additiv). */
+  phone: PhoneSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
-export type SaveReason = 'manual' | 'auto' | 'pause' | 'mission' | 'settings' | 'story' | 'safehouse';
+export type SaveReason =
+  | 'manual'
+  | 'auto'
+  | 'pause'
+  | 'mission'
+  | 'settings'
+  | 'story'
+  | 'safehouse'
+  | 'phone';
 
 export interface LoadResult {
   status: LoadStatus;
@@ -474,6 +489,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     story: createDefaultStoryState(),
     safehouses: { owned: [], last: null },
     npcs: { met: [], completed: [], gifts: [] },
+    phone: createDefaultPhoneSave(),
   };
 }
 
@@ -707,6 +723,9 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     gifts: cleanNpcIds(npcsRaw.gifts),
   };
 
+  // Handy (additiv): alte Spielstände ohne phone bekommen leere Listen.
+  const phone: PhoneSave = sanitizePhoneSave(root.phone);
+
   // Unbekannte Felder aus dem Spielstand erhalten (Pflicht-Migration / Vorwärtskompatibilität).
   return {
     ...(root as Partial<GameSave>),
@@ -727,6 +746,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     story,
     safehouses,
     npcs,
+    phone,
   };
 }
 
@@ -1174,6 +1194,16 @@ export class SaveManager {
 
   hasNpcGift(id: string): boolean {
     return this.current.npcs.gifts.includes(id);
+  }
+
+  /** Handy-Zustand (Nachrichten, Kontakte, Wegpunkt, Umsätze) lesen. */
+  get phone(): Readonly<PhoneSave> {
+    return this.current.phone;
+  }
+
+  /** Handy-Zustand additiv aktualisieren (bereinigt und begrenzt wie beim Laden). */
+  updatePhone(patch: Partial<PhoneSave>): void {
+    this.current.phone = sanitizePhoneSave({ ...this.current.phone, ...patch });
   }
 
   hasMetNpc(id: string): boolean {

@@ -85,6 +85,12 @@ export interface WebGtaEvents {
   onPresetChange: { preset: GraphicsPresetName };
 
   // Sonstiges
+  /** Geldbuchung fürs Handy-Konto (Käufe, Verkäufe, Strafen, Belohnungen). */
+  onCashTransaction: {
+    label: string;
+    amount: number;
+    kind: 'purchase' | 'sale' | 'fine' | 'reward' | 'other';
+  };
   onNotification: { text: string; tone: 'info' | 'success' | 'warning' | 'danger'; durationMs?: number };
   onAudioUnlock: { ready: boolean };
 }

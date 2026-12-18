@@ -2,7 +2,14 @@
 
 > Dieser Stand wird bei jeder Chat-Übergabe aktualisiert. Ein neuer Chat liest zuerst `AGENTS.md` und diese Datei und führt die Übergabe-Regel genauso fort.
 
-## Letzte Runde umgesetzt: Fußgänger-NPCs mit Dialogen (v1.7)
+## Letzte Runde umgesetzt: In-Game-Handy (ab v2.3)
+- **Neue Module** `src/webgta/phone/`: `phoneState.ts` (reiner Zustand: 7 Apps, Nachrichten-Skripte, Kontakte, Badge, Wegpunkt, Auto-Rufen-Planung, Transaktionen, Sanitize), `PhoneUi.ts` + `phone.css` (Smartphone-Panel, Homescreen + Apps Karte/Missionen/Nachrichten/Auto rufen/Kontakte/Einstellungen/Bank, ESC/Zurück, 390x844 & 844x390), `phoneState.test.ts`.
+- **Integration:** `main.ts` (H-Taste zu Fuß + HUD-Knopf „Handy“ mit Badge, Wegpunkt als Navi-Ziel, Auto rufen zur nächsten Straßenkreuzung mit 2,4 s Wartezeit, Missionen/Story-Modell, Teleport „Zum Start“ nutzt Story-Ziel), `GameUi.ts`/`Hud.ts`/`ui.css` (Handy-Overlay, Eingaben/Touch gesperrt, Top-Left-Knöpfe umbrechen auf Handy), `events.ts` (`onCashTransaction`), `SaveManager.ts` (additiv `phone`, `updatePhone`, SAVE_VERSION bleibt 2), Geldbuchungen in Shops/Autohaus/Interiors/MissionSystem/Extras + Strafen über `onWantedOutcome`.
+- **Version:** `WEBGTA_VERSION = 'v2.3'` (main hatte bereits v2.3 durch den Grafik-Chat; neue Version bleibt die höchste). Doku `docs/WEB_GTA_SPIELANLEITUNG.md` (Handy-Abschnitt, Taste H; im Auto bleibt H Hupe).
+- **Tests:** `npx tsc -p tsconfig.webgta.json --noEmit` grün, `npm test` grün, `npm run build` grün, `e2e/webgta-phone.mjs` 48/48 grün (390x844 und 844x390, Screenshots `docs/webgta-handy-*.png`).
+- **Offen:** kein eigener Test für echtes Mobilgerät; Auto rufen nur zu Fuß/in der Nähe getestet; Handy-Taste H im Auto bewusst Hupe gelassen (Handy-Knopf nutzen).
+
+## Vorherige Runde umgesetzt: Fußgänger-NPCs mit Dialogen (v1.7)
 - **Neue Module** `src/webgta/npc/`: `npcData.ts` (15 Figuren mit Kleidung, Beruf, Alltag, Dialogen, 5 mit Tipps), `dialogueState.ts` (reiner Dialog-Zustand), `npcSim.ts` (Gehweg-Runden, Ampeln, Gruppen, Kiez am Abend, Schauen/Ausweichen/Erschrecken), `NpcSystem.ts` (Three-Anbindung, echte Modelle aus `public/assets/webgta/characters/pedestrians.glb`, Arme aus T-Pose abgesenkt, Lauf-/Steh-/Redegesten), `NpcDialogueUi.ts` + `npcDialogue.css` (Panel mit Porträt, 2–3 Antworten, Beenden; Touch-Knöpfe werden im Gespräch ausgeblendet).
 - **Integration:** `main.ts` (E-Taste/Button, Debug `__webgta.npcs`, Panik bei Schüssen), `GameUi.setDialogueBlocking`, `SaveManager` additiv `npcs: { met, completed, gifts }` (`nebelhafen.save.v1` lädt weiter), Version `v1.7`, Doku `docs/WEB_GTA_SPIELANLEITUNG.md`.
 - **Tests:** `src/webgta/npc/*.test.ts` (Daten, Dialog-Zustand, Nähe/Reaktionen, Save).

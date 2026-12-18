@@ -1,0 +1,1184 @@
+import type { EventBus } from '../core/EventBus';
+import type { WebGtaEvents } from '../core/events';
+import type {
+  CarCameraMode,
+  CrouchMode,
+  GameSave,
+  LookSensitivity,
+  SaveManager,
+} from '../save/SaveManager';
+import type { MinimapData } from '../ui/minimapData';
+import { Minimap } from '../ui/Minimap';
+import { SHOPS } from '../gameplay/shopData';
+import { SAFEHOUSES } from '../gameplay/safehouseData';
+import { INTERIORS } from '../gameplay/interiorData';
+import { NPCS, getNpcById } from '../npc/npcData';
+import { VEHICLE_SPECS } from '../vehicle/vehicleData';
+import { MISSION_DEFS, MISSION_ORDER, type MissionId } from '../missions/types';
+import {
+  PHONE_APPS,
+  PHONE_CAR_CALL_DELAY_MS,
+  PHONE_MAP_SPAN,
+  PHONE_STORY_CONTACTS,
+  addPhoneContact,
+  addPhoneMessage,
+  addPhoneTransaction,
+  answerPhoneMessage,
+  makeWaypointLabel,
+  mapTapToWorld,
+  markThreadRead,
+  missionCompletedScripts,
+  missionStartedScripts,
+  npcContactFromGift,
+  npcTipScript,
+  safehouseBoughtScript,
+  scriptToMessage,
+  storyChapterScript,
+  unreadCount,
+  welcomeScript,
+  worldToMapPercent,
+  type PhoneAppId,
+  type PhoneContact,
+  type PhoneMessage,
+  type PhoneTransactionKind,
+} from './phoneState';
+import './phone.css';
+
+export interface PhoneMapModel {
+  playerX: number;
+  playerZ: number;
+  heading: number;
+  inVehicle: boolean;
+  targetX: number | null;
+  targetZ: number | null;
+  missions: Array<{ id: string; title: string; x: number; z: number; done: boolean; active: boolean }>;
+}
+
+export interface PhoneMissionModel {
+  activeTitle: string | null;
+  activeObjective: string | null;
+  progressText: string;
+  progressFrac: number | null;
+  timeLeftSec: number | null;
+  storyActive: boolean;
+  storyChapterLabel: string;
+  storyTitle: string;
+  storyBeatLabel: string;
+  storyProgressText: string;
+  canTeleport: boolean;
+}
+
+export interface PhoneCarCallResult {
+  ok: boolean;
+  message: string;
+  specName?: string;
+  delayMs?: number;
+}
+
+export interface PhoneUiOptions {
+  root: HTMLElement;
+  save: SaveManager;
+  bus: EventBus<WebGtaEvents>;
+  onClose(): void;
+  getMapModel(): PhoneMapModel;
+  getMissionModel(): PhoneMissionModel;
+  onSetWaypoint(x: number, z: number, label: string): void;
+  onClearWaypoint(): void;
+  onTeleportToStart(): void;
+  onCallCar(specId: string | null): PhoneCarCallResult;
+  onVolume(volume: number): void;
+  onLookSensitivity(value: LookSensitivity): void;
+  onCarCameraMode(value: CarCameraMode): void;
+  onCrouchMode(value: CrouchMode): void;
+  onAimAssist(enabled: boolean): void;
+  onVibration(enabled: boolean): void;
+  onBadgeChange(count: number): void;
+  onUiSound?(): void;
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className?: string,
+  text?: string,
+): HTMLElementTagNameMap[K] {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+export function formatPhoneCash(value: number): string {
+  const rounded = Math.round(Number.isFinite(value) ? value : 0);
+  const sign = rounded < 0 ? '-' : '';
+  const digits = String(Math.abs(rounded)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${sign}$${digits}`;
+}
+
+function formatTime(at: number): string {
+  if (!Number.isFinite(at) || at <= 0) return '';
+  try {
+    return new Date(at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+function formatClock(hours: number): string {
+  const safe = Number.isFinite(hours) ? ((hours % 24) + 24) % 24 : 0;
+  const h = Math.floor(safe);
+  const m = Math.floor((safe - h) * 60);
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+}
+
+const TX_KIND_LABEL: Readonly<Record<PhoneTransactionKind, string>> = {
+  purchase: 'Kauf',
+  sale: 'Verkauf',
+  fine: 'Strafe',
+  reward: 'Belohnung',
+  other: 'Buchung',
+};
+
+/**
+ * In-Game-Handy (Smartphone-Optik, dunkel mit Neon-Akzent):
+ * Karte (Wegpunkt), Missionen/Story, Nachrichten, Auto rufen, Kontakte,
+ * Einstellungen und Bank. Rein clientseitig (DOM), Zustand im Spielstand.
+ */
+export class PhoneUi {
+  private readonly opts: PhoneUiOptions;
+  private readonly save: SaveManager;
+  private readonly root: HTMLDivElement;
+  private readonly deviceEl: HTMLDivElement;
+  private readonly screenEl: HTMLDivElement;
+  private readonly mapCanvas: HTMLCanvasElement;
+  private readonly minimap: Minimap;
+  private readonly unsubscribers: Array<() => void> = [];
+
+  private open = false;
+  private disposed = false;
+  private app: PhoneAppId | null = null;
+  private openThread: string | null = null;
+  private selectedCar: string | null = null;
+  private carPending: { name: string; until: number } | null = null;
+  private carStatus: string | null = null;
+  private carTimer: ReturnType<typeof setTimeout> | null = null;
+  private mapStatus: string | null = null;
+  private lastRenderedKey = '';
+  private mapData: MinimapData | null = null;
+  private mapRoute: readonly { x: number; z: number }[] | null = null;
+  private mapTarget: { x: number; z: number } | null = null;
+  private readonly handleResize = (): void => {
+    if (this.open && this.app === 'map') this.layoutMap();
+  };
+
+  constructor(options: PhoneUiOptions) {
+    this.opts = options;
+    this.save = options.save;
+    this.root = el('div', 'wg-phone');
+    this.root.hidden = true;
+    this.root.setAttribute('role', 'dialog');
+    this.root.setAttribute('aria-label', 'Handy');
+    this.root.setAttribute('aria-modal', 'true');
+    this.deviceEl = el('div', 'wg-phone__device');
+    const notch = el('div', 'wg-phone__notch');
+    this.screenEl = el('div', 'wg-phone__screen');
+    this.deviceEl.append(notch, this.screenEl);
+    this.root.appendChild(this.deviceEl);
+    options.root.appendChild(this.root);
+
+    this.root.addEventListener('pointerdown', (event) => {
+      if (event.target === this.root) this.close();
+    });
+
+    this.mapCanvas = el('canvas', 'wg-phone-map__canvas');
+    this.mapCanvas.setAttribute('aria-label', 'Stadtkarte');
+    this.minimap = new Minimap(this.mapCanvas, {
+      size: 320,
+      maxFps: 15,
+      viewSpanMeters: PHONE_MAP_SPAN,
+      fixedCenter: { x: 0, z: 0 },
+    });
+    this.minimap.setShops(SHOPS.map((def) => ({ x: def.x, z: def.z, color: def.accent })));
+    this.minimap.setInteriors(
+      INTERIORS.map((def) => ({ x: def.doorX, z: def.doorZ, color: def.accent, label: def.shortName })),
+    );
+
+    window.addEventListener('resize', this.handleResize);
+    this.unsubscribers.push(
+      options.bus.on('onMissionUpdate', ({ missionId, status }) => {
+        if (status === 'started') this.deliverScripts(missionStartedScripts(missionId as MissionId));
+        else if (status === 'completed') this.deliverScripts(missionCompletedScripts(missionId as MissionId));
+      }),
+      options.bus.on('onCashTransaction', ({ label, amount, kind }) => {
+        this.recordTransaction(label, amount, kind);
+      }),
+      options.bus.on('onWantedOutcome', ({ outcome, fine }) => {
+        if (fine > 0) {
+          this.recordTransaction(
+            outcome === 'busted' ? 'Strafe: Verhaftung' : 'Krankenhaus: Behandlung',
+            -fine,
+            'fine',
+          );
+        }
+      }),
+    );
+
+    this.syncFromSave(false);
+    options.onBadgeChange(unreadCount(this.save.phone));
+  }
+
+  isOpen(): boolean {
+    return this.open;
+  }
+
+  getActiveApp(): PhoneAppId | null {
+    return this.app;
+  }
+
+  openPhone(): void {
+    if (this.disposed || this.open) return;
+    this.open = true;
+    this.app = null;
+    this.openThread = null;
+    this.root.hidden = false;
+    this.syncFromSave(true);
+    this.render();
+  }
+
+  close(): void {
+    if (!this.open) return;
+    this.open = false;
+    this.app = null;
+    this.openThread = null;
+    this.root.hidden = true;
+    this.opts.onClose();
+  }
+
+  toggle(): void {
+    if (this.open) this.close();
+    else this.openPhone();
+  }
+
+  /** Jeden Frame im laufenden Spiel aufrufen: Zustand nachziehen, Karte zeichnen. */
+  tick(): void {
+    if (this.disposed) return;
+    this.syncFromSave(true);
+    if (!this.open) return;
+    if (this.app === 'messages' && this.openThread) {
+      // Neue Nachrichten im offenen Thread als gelesen markieren.
+      const phone = markThreadRead(this.save.phone, this.openThread);
+      if (phone !== this.save.phone) {
+        this.save.updatePhone({ messages: phone.messages });
+        this.opts.onBadgeChange(unreadCount(this.save.phone));
+        this.render();
+      }
+    } else if (this.app === 'messages' || this.app === 'contacts' || this.app === 'missions') {
+      if (this.stateKey() !== this.lastRenderedKey) this.render();
+    }
+    if (this.app === 'map') {
+      this.updateMap();
+      this.minimap.draw(performance.now());
+    }
+  }
+
+  private stateKey(): string {
+    const id = this.save.state;
+    const phone = id.phone;
+    return [
+      phone.messages.length,
+      phone.contacts.length,
+      phone.transactions.length,
+      unreadCount(phone),
+      id.missions.completed.length,
+      id.missions.active ?? '',
+      id.story.chapterIndex,
+      id.story.beatIndex,
+      id.npcs.met.length,
+      id.npcs.gifts.length,
+      id.safehouses.owned.length,
+      id.player.cash,
+    ].join('|');
+  }
+
+  /** Nach externen Änderungen (z. B. Einstellungen aus dem Pausenmenü) neu zeichnen. */
+  refresh(): void {
+    if (!this.open) {
+      this.opts.onBadgeChange(unreadCount(this.save.phone));
+      return;
+    }
+    this.render();
+  }
+
+  setMinimapData(data: MinimapData | null): void {
+    this.mapData = data;
+    this.minimap.setData(data);
+  }
+
+  setNaviRoute(points: readonly { x: number; z: number }[] | null): void {
+    this.mapRoute = points;
+    this.minimap.setRoute(points);
+  }
+
+  setPlayerPose(x: number, z: number, heading: number): void {
+    this.minimap.setPlayer(x, z, heading);
+  }
+
+  setMapTarget(x: number, z: number, active: boolean): void {
+    this.mapTarget = active ? { x, z } : null;
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    window.removeEventListener('resize', this.handleResize);
+    if (this.carTimer) clearTimeout(this.carTimer);
+    for (const off of this.unsubscribers) off();
+    this.unsubscribers.length = 0;
+    this.minimap.dispose();
+    this.root.remove();
+  }
+
+  // ------------------------------------------------------------ Zustand aus dem Spielstand
+
+  private deliverScripts(scripts: ReturnType<typeof missionStartedScripts>): void {
+    let phone = this.save.phone;
+    let changed = false;
+    const at = Date.now();
+    for (const script of scripts) {
+      const result = addPhoneMessage(phone, scriptToMessage(script, at));
+      if (result.added) {
+        phone = result.phone;
+        changed = true;
+        const contact = this.contactForThread(script.threadId);
+        if (contact) {
+          const withContact = addPhoneContact(phone, contact);
+          phone = withContact.phone;
+        }
+      }
+    }
+    if (changed) {
+      this.save.updatePhone({ messages: phone.messages, contacts: phone.contacts });
+      this.save.save('phone');
+      this.opts.onBadgeChange(unreadCount(this.save.phone));
+      if (this.open) this.render();
+    }
+  }
+
+  private contactForThread(threadId: string): PhoneContact | null {
+    const story = PHONE_STORY_CONTACTS[threadId];
+    const def = getNpcById(threadId);
+    if (def) {
+      const giftTitle = def.gift?.title;
+      return {
+        id: def.id,
+        name: def.name,
+        role: def.role,
+        info: giftTitle ? `Tipp: ${giftTitle}` : def.bio.slice(0, 200),
+      };
+    }
+    if (story) return { ...story };
+    if (threadId === 'system') {
+      return { id: 'system', name: 'Neon Bay', role: 'Stadtmeldungen', info: 'Hinweise aus Neon Bay.' };
+    }
+    return null;
+  }
+
+  /** Nachrichten, Kontakte, Story-Kapitel und Wohnungen aus dem Spielstand nachziehen. */
+  private syncFromSave(allowWelcome: boolean): void {
+    let phone = this.save.phone;
+    const original = phone;
+    const at = Date.now();
+    let persist = false;
+
+    const pushScript = (
+      script: ReturnType<typeof welcomeScript> | null,
+    ): void => {
+      if (!script) return;
+      const result = addPhoneMessage(phone, scriptToMessage(script, at));
+      if (!result.added) return;
+      phone = result.phone;
+      persist = true;
+      const contact = this.contactForThread(script.threadId);
+      if (contact) phone = addPhoneContact(phone, contact).phone;
+    };
+
+    // Begrüßung, sobald das Spiel läuft (nur wenn noch keine Nachricht da ist).
+    if (allowWelcome && phone.messages.length === 0) pushScript(welcomeScript());
+
+    // Story-Kapitel: Mara meldet sich beim Kapitelwechsel.
+    const story = this.save.state.story;
+    if (story.started || story.completedBeats.length > 0 || story.finished) {
+      const maxChapter = Math.min(3, Math.max(story.chapterIndex, story.finished ? 3 : 0));
+      for (let i = 1; i <= maxChapter; i += 1) pushScript(storyChapterScript(i));
+    }
+
+    // Gekaufte Wohnungen: Nachricht von Herrn Brandt.
+    const owned = this.save.state.safehouses.owned;
+    if (owned.length > 0) {
+      for (const id of owned) {
+        const def = SAFEHOUSES.find((entry) => entry.id === id);
+        if (def) pushScript(safehouseBoughtScript(id, def.name));
+      }
+    }
+
+    // Gesprochene NPCs → Kontakte; erhaltene Tipps → Nachricht.
+    const npcs = this.save.state.npcs;
+    if (npcs.met.length > 0) {
+      for (const id of npcs.met) {
+        const def = getNpcById(id) ?? NPCS.find((entry) => entry.id === id);
+        if (!def) continue;
+        const contact: PhoneContact = {
+          id: def.id,
+          name: def.name,
+          role: def.role,
+          info: def.gift?.title ? `Tipp: ${def.gift.title}` : def.bio.slice(0, 200),
+        };
+        const result = addPhoneContact(phone, contact);
+        if (result.added) {
+          phone = result.phone;
+          persist = true;
+        }
+      }
+    }
+    if (npcs.gifts.length > 0) {
+      for (const id of npcs.gifts) {
+        const def = getNpcById(id) ?? NPCS.find((entry) => entry.id === id);
+        if (!def?.gift) continue;
+        const script = npcTipScript(def.id, def.name, def.gift.title, def.gift.detail);
+        if (phone.messages.some((message) => message.id === script.id)) continue;
+        pushScript(script);
+        const giftContact = npcContactFromGift(def.id, def.name, def.role, def.gift.title);
+        const result = addPhoneContact(phone, giftContact);
+        if (result.added) {
+          phone = result.phone;
+          persist = true;
+        }
+      }
+    }
+
+    if (phone !== original) {
+      this.save.updatePhone({
+        messages: phone.messages,
+        contacts: phone.contacts,
+      });
+      if (persist) this.save.save('phone');
+      this.opts.onBadgeChange(unreadCount(this.save.phone));
+    }
+  }
+
+  private recordTransaction(label: string, amount: number, kind: PhoneTransactionKind): void {
+    const txId = `tx:${Date.now()}:${this.save.phone.transactions.length}:${Math.round(amount)}`;
+    const result = addPhoneTransaction(this.save.phone, {
+      id: txId,
+      label,
+      amount,
+      at: Date.now(),
+      kind,
+    });
+    if (!result.added) return;
+    this.save.updatePhone({ transactions: result.phone.transactions });
+    this.save.save('phone');
+    if (this.open && this.app === 'bank') this.render();
+  }
+
+  // ------------------------------------------------------------ Darstellung
+
+  private render(): void {
+    if (!this.open || this.disposed) return;
+    this.screenEl.replaceChildren();
+
+    // Statusleiste (Uhrzeit aus dem Spielstand, Signal, Akku)
+    const status = el('div', 'wg-phone__status');
+    const clock = el('span', 'wg-phone__clock', formatClock(this.save.state.time.hours));
+    const brand = el('span', 'wg-phone__brand', 'NEON·TEL');
+    const right = el('span', 'wg-phone__signal', '▂▄▆█ 89 %');
+    status.append(clock, brand, right);
+
+    if (this.app === null) {
+      this.screenEl.append(status, this.renderHome());
+    } else {
+      this.screenEl.append(status, this.renderApp());
+    }
+    this.lastRenderedKey = this.stateKey();
+    if (this.app === 'map') this.layoutMap();
+  }
+
+  private renderHome(): HTMLElement {
+    const wrap = el('div', 'wg-phone__home');
+    const head = el('div', 'wg-phone__home-head');
+    const title = el('p', 'wg-phone__home-title', 'NEON BAY');
+    const sub = el('p', 'wg-phone__home-sub', this.save.state.player.cash >= 0 ? `Konto ${formatPhoneCash(this.save.state.player.cash)}` : '');
+    head.append(title, sub);
+
+    const grid = el('div', 'wg-phone__apps');
+    const unread = unreadCount(this.save.phone);
+    for (const app of PHONE_APPS) {
+      const btn = el('button', 'wg-phone-app');
+      btn.type = 'button';
+      btn.dataset.app = app.id;
+      btn.style.setProperty('--app-accent', app.accent);
+      const icon = el('span', 'wg-phone-app__icon', app.icon);
+      icon.style.borderColor = app.accent;
+      icon.style.color = app.accent;
+      const label = el('span', 'wg-phone-app__label', app.label);
+      const hint = el('span', 'wg-phone-app__hint', app.hint);
+      btn.append(icon, label, hint);
+      if (app.id === 'messages' && unread > 0) {
+        const badge = el('span', 'wg-phone-app__badge', unread > 99 ? '99+' : String(unread));
+        btn.appendChild(badge);
+      }
+      btn.addEventListener('click', () => {
+        this.opts.onUiSound?.();
+        this.app = app.id;
+        this.openThread = null;
+        this.carStatus = null;
+        this.mapStatus = null;
+        this.render();
+      });
+      grid.appendChild(btn);
+    }
+
+    const close = el('button', 'wg-phone__close-btn', 'Handy schließen (ESC)');
+    close.type = 'button';
+    close.addEventListener('click', () => this.close());
+    wrap.append(head, grid, close);
+    return wrap;
+  }
+
+  private renderApp(): HTMLElement {
+    const wrap = el('div', 'wg-phone__app');
+    const header = el('div', 'wg-phone__app-head');
+    const back = el('button', 'wg-phone__back', '‹ Zurück');
+    back.type = 'button';
+    back.setAttribute('aria-label', 'Zurück');
+    back.addEventListener('click', () => {
+      this.opts.onUiSound?.();
+      if (this.app === 'messages' && this.openThread) {
+        this.openThread = null;
+      } else {
+        this.app = null;
+      }
+      this.render();
+    });
+    const def = PHONE_APPS.find((entry) => entry.id === this.app);
+    const title = el('strong', 'wg-phone__app-title', def?.label ?? '');
+    const close = el('button', 'wg-phone__x', '×');
+    close.type = 'button';
+    close.setAttribute('aria-label', 'Handy schließen');
+    close.addEventListener('click', () => this.close());
+    header.append(back, title, close);
+
+    const content = el('div', 'wg-phone__content');
+    switch (this.app) {
+      case 'map':
+        content.appendChild(this.renderMapApp());
+        break;
+      case 'missions':
+        content.appendChild(this.renderMissionsApp());
+        break;
+      case 'messages':
+        content.appendChild(this.renderMessagesApp());
+        break;
+      case 'car':
+        content.appendChild(this.renderCarApp());
+        break;
+      case 'contacts':
+        content.appendChild(this.renderContactsApp());
+        break;
+      case 'settings':
+        content.appendChild(this.renderSettingsApp());
+        break;
+      case 'bank':
+        content.appendChild(this.renderBankApp());
+        break;
+      default:
+        break;
+    }
+    wrap.append(header, content);
+    return wrap;
+  }
+
+  // ------------------------------------------------------------ Karte
+
+  private renderMapApp(): HTMLElement {
+    const wrap = el('div', 'wg-phone-mapapp');
+    const status = el(
+      'p',
+      'wg-phone-note',
+      this.mapStatus ?? 'Tippe auf die Karte oder ein Ziel, um einen Wegpunkt zu setzen.',
+    );
+
+    const mapEl = el('div', 'wg-phone-map');
+    const markers = el('div', 'wg-phone-map__markers');
+    mapEl.append(this.mapCanvas, markers);
+
+    const addMarker = (
+      x: number,
+      z: number,
+      icon: string,
+      label: string,
+      center: 'mission' | 'home' | 'shop' | 'waypoint' | 'interior',
+    ): void => {
+      const pos = worldToMapPercent(x, z, PHONE_MAP_SPAN);
+      const btn = el('button', `wg-phone-marker wg-phone-marker--${center}`, icon);
+      btn.type = 'button';
+      btn.style.left = `${pos.left.toFixed(2)}%`;
+      btn.style.top = `${pos.top.toFixed(2)}%`;
+      btn.title = label;
+      btn.setAttribute('aria-label', `Wegpunkt: ${label}`);
+      btn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.selectWaypoint(x, z, label);
+      });
+      markers.appendChild(btn);
+    };
+
+    const model = this.opts.getMapModel();
+    for (const mission of model.missions) {
+      addMarker(mission.x, mission.z, '★', `Mission: ${mission.title}`, 'mission');
+    }
+    for (const def of SAFEHOUSES) {
+      addMarker(def.doorX, def.doorZ, '⌂', `Wohnung: ${def.name}`, 'home');
+    }
+    for (const def of SHOPS) {
+      addMarker(def.x, def.z, '$', `Laden: ${def.name}`, 'shop');
+    }
+    for (const def of INTERIORS) {
+      if (!def.shopId && def.id !== 'autohaus') {
+        addMarker(def.doorX, def.doorZ, '▣', def.name, 'interior');
+      }
+    }
+    const waypoint = this.save.phone.waypoint;
+    if (waypoint) addMarker(waypoint.x, waypoint.z, '⚑', waypoint.label, 'waypoint');
+
+    mapEl.addEventListener('click', (event) => {
+      const rect = mapEl.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const relX = (event.clientX - rect.left) / rect.width;
+      const relY = (event.clientY - rect.top) / rect.height;
+      const point = mapTapToWorld(relX, relY, PHONE_MAP_SPAN);
+      this.selectWaypoint(point.x, point.z, makeWaypointLabel(point.x, point.z));
+    });
+
+    wrap.appendChild(mapEl);
+    wrap.appendChild(status);
+
+    if (waypoint) {
+      const row = el('div', 'wg-phone-map__wp');
+      const text = el('span', 'wg-phone-map__wp-text', `⚑ ${waypoint.label}`);
+      const clear = el('button', 'wg-phone-btn wg-phone-btn--ghost', 'Wegpunkt löschen');
+      clear.type = 'button';
+      clear.dataset.action = 'clear-waypoint';
+      clear.addEventListener('click', () => {
+        this.opts.onUiSound?.();
+        this.opts.onClearWaypoint();
+        this.mapStatus = 'Wegpunkt gelöscht.';
+        this.render();
+      });
+      row.append(text, clear);
+      wrap.appendChild(row);
+    }
+
+    const listTitle = el('p', 'wg-phone-section-title', 'Ziele antippen');
+    wrap.appendChild(listTitle);
+    const list = el('div', 'wg-phone-list');
+    const addRow = (icon: string, title: string, sub: string, x: number, z: number, label: string): void => {
+      const row = el('button', 'wg-phone-row');
+      row.type = 'button';
+      const ic = el('span', 'wg-phone-row__icon', icon);
+      const body = el('span', 'wg-phone-row__body');
+      body.append(el('strong', 'wg-phone-row__title', title), el('span', 'wg-phone-row__sub', sub));
+      row.append(ic, body);
+      row.addEventListener('click', () => this.selectWaypoint(x, z, label));
+      list.appendChild(row);
+    };
+    for (const mission of model.missions) {
+      addRow('★', `Mission: ${mission.title}`, mission.done ? 'Erledigt' : mission.active ? 'Läuft gerade' : 'Startpunkt', mission.x, mission.z, `Mission: ${mission.title}`);
+    }
+    for (const def of SAFEHOUSES) {
+      const owned = this.save.state.safehouses.owned.includes(def.id);
+      addRow('⌂', def.name, `${def.district} · ${owned ? 'Deine Wohnung' : `Kaufen ${formatPhoneCash(def.price)}`}`, def.doorX, def.doorZ, `Wohnung: ${def.name}`);
+    }
+    for (const def of SHOPS) {
+      addRow('$', def.name, `${def.district} · Laden`, def.x, def.z, `Laden: ${def.name}`);
+    }
+    for (const def of INTERIORS) {
+      if (def.id === 'autohaus' || !def.shopId) {
+        addRow('▣', def.name, `${def.district} · Gebäude`, def.doorX, def.doorZ, def.name);
+      }
+    }
+    wrap.appendChild(list);
+    return wrap;
+  }
+
+  private selectWaypoint(x: number, z: number, label: string): void {
+    this.opts.onUiSound?.();
+    this.opts.onSetWaypoint(x, z, label);
+    this.mapStatus = `Wegpunkt gesetzt: ${label}. Route erscheint auf Karte und Minimap.`;
+    this.render();
+  }
+
+  private layoutMap(): void {
+    if (!this.open || this.app !== 'map') return;
+    const mapEl = this.screenEl.querySelector<HTMLElement>('.wg-phone-map');
+    if (!mapEl) return;
+    const rect = mapEl.getBoundingClientRect();
+    const size = Math.round(Math.min(rect.width || 300, rect.height || rect.width || 300));
+    if (size >= 72) this.minimap.resize(size);
+    this.updateMap();
+  }
+
+  private updateMap(): void {
+    const model = this.opts.getMapModel();
+    this.minimap.setData(this.mapData);
+    this.minimap.setPlayer(model.playerX, model.playerZ, model.heading);
+    this.minimap.setInVehicle(model.inVehicle);
+    this.minimap.setRoute(this.mapRoute);
+    const waypoint = this.save.phone.waypoint;
+    if (waypoint) {
+      this.minimap.setTarget(waypoint.x, waypoint.z, true);
+    } else if (model.targetX !== null && model.targetZ !== null) {
+      this.minimap.setTarget(model.targetX, model.targetZ, true);
+    } else if (this.mapTarget) {
+      this.minimap.setTarget(this.mapTarget.x, this.mapTarget.z, true);
+    } else {
+      this.minimap.setTarget(0, 0, false);
+    }
+    const last = this.save.state.safehouses.last;
+    this.minimap.setSafehouses(
+      SAFEHOUSES.map((def) => ({
+        x: def.doorX,
+        z: def.doorZ,
+        color: def.accent,
+        label: def.shortName,
+        last: def.id === last,
+      })),
+    );
+  }
+
+  // ------------------------------------------------------------ Missionen / Story
+
+  private renderMissionsApp(): HTMLElement {
+    const wrap = el('div', 'wg-phone-missions');
+    const model = this.opts.getMissionModel();
+
+    const story = el('section', 'wg-phone-card wg-phone-card--story');
+    story.appendChild(el('p', 'wg-phone-section-title', 'Story'));
+    story.appendChild(el('strong', 'wg-phone-card__title', `${model.storyChapterLabel} · ${model.storyTitle}`));
+    story.appendChild(el('p', 'wg-phone-card__text', model.storyBeatLabel));
+    story.appendChild(el('p', 'wg-phone-card__meta', model.storyProgressText));
+    if (model.canTeleport) {
+      const teleBtn = el('button', 'wg-phone-btn wg-phone-btn--primary', 'Zum Start');
+      teleBtn.type = 'button';
+      teleBtn.dataset.action = 'teleport-start';
+      teleBtn.addEventListener('click', () => {
+        this.opts.onUiSound?.();
+        this.opts.onTeleportToStart();
+        this.close();
+      });
+      story.appendChild(teleBtn);
+    }
+    wrap.appendChild(story);
+
+    const active = el('section', 'wg-phone-card');
+    active.appendChild(el('p', 'wg-phone-section-title', 'Aktuelle Mission'));
+    if (model.activeTitle) {
+      active.appendChild(el('strong', 'wg-phone-card__title', model.activeTitle));
+      if (model.activeObjective) active.appendChild(el('p', 'wg-phone-card__text', model.activeObjective));
+      const progress = el('div', 'wg-phone-progress');
+      const fill = el('span', undefined);
+      const frac = Math.max(0, Math.min(1, model.progressFrac ?? 0));
+      fill.style.width = `${Math.round(frac * 100)}%`;
+      progress.appendChild(fill);
+      active.appendChild(progress);
+      const meta = model.timeLeftSec !== null
+        ? `${model.progressText} · Restzeit ${Math.max(0, Math.ceil(model.timeLeftSec))} s`
+        : model.progressText;
+      active.appendChild(el('p', 'wg-phone-card__meta', meta));
+    } else {
+      active.appendChild(el('p', 'wg-phone-card__text', 'Keine Mission läuft. Starte eine Mission an einem gelben Marker oder tippe unten auf ein Ziel.'));
+    }
+    wrap.appendChild(active);
+
+    wrap.appendChild(el('p', 'wg-phone-section-title', 'Alle Missionen'));
+    const list = el('div', 'wg-phone-list');
+    const save = this.save.state;
+    for (const id of MISSION_ORDER) {
+      const def = MISSION_DEFS[id];
+      const done = save.missions.completed.includes(id);
+      const running = model.activeTitle === def.title;
+      const row = el('button', 'wg-phone-row');
+      row.type = 'button';
+      const ic = el('span', 'wg-phone-row__icon', done ? '✓' : running ? '●' : '★');
+      const body = el('span', 'wg-phone-row__body');
+      body.append(
+        el('strong', 'wg-phone-row__title', def.title),
+        el('span', 'wg-phone-row__sub', `${done ? 'Erledigt' : running ? 'Läuft gerade' : 'Offen'} · ${def.tagline}`),
+      );
+      row.append(ic, body);
+      list.appendChild(row);
+    }
+    wrap.appendChild(list);
+    return wrap;
+  }
+
+  // ------------------------------------------------------------ Nachrichten
+
+  private renderMessagesApp(): HTMLElement {
+    const wrap = el('div', 'wg-phone-messages');
+    const messages = this.save.phone.messages;
+    if (this.openThread) {
+      const thread = messages.filter((message) => message.threadId === this.openThread);
+      if (thread.length === 0) {
+        this.openThread = null;
+      } else {
+        const bubbles = el('div', 'wg-phone-thread');
+        for (const message of thread) {
+          const bubble = el(
+            'div',
+            `wg-phone-bubble wg-phone-bubble--${message.from === 'player' ? 'out' : 'in'}`,
+          );
+          if (message.from !== 'player') {
+            bubble.appendChild(el('span', 'wg-phone-bubble__from', message.senderName));
+          }
+          bubble.appendChild(el('p', 'wg-phone-bubble__text', message.text));
+          const meta = formatTime(message.at);
+          if (meta) bubble.appendChild(el('span', 'wg-phone-bubble__time', meta));
+          if (
+            message.from !== 'player' &&
+            message.answeredReplyId === null &&
+            message.replies.length > 0
+          ) {
+            const replies = el('div', 'wg-phone-replies');
+            for (const reply of message.replies) {
+              const btn = el('button', 'wg-phone-btn wg-phone-reply', reply.label);
+              btn.type = 'button';
+              btn.dataset.reply = reply.id;
+              btn.dataset.message = message.id;
+              btn.addEventListener('click', () => {
+                this.opts.onUiSound?.();
+                const result = answerPhoneMessage(this.save.phone, message.id, reply.id, Date.now());
+                if (!result.answered) return;
+                this.save.updatePhone({ messages: result.phone.messages });
+                this.save.save('phone');
+                this.render();
+              });
+              replies.appendChild(btn);
+            }
+            bubble.appendChild(replies);
+          } else if (message.answeredReplyId !== null) {
+            const reply = message.replies.find((entry) => entry.id === message.answeredReplyId);
+            if (reply) bubble.appendChild(el('span', 'wg-phone-bubble__answered', `Geantwortet: ${reply.label}`));
+          }
+          bubbles.appendChild(bubble);
+        }
+        wrap.appendChild(bubbles);
+        return wrap;
+      }
+    }
+
+    if (messages.length === 0) {
+      wrap.appendChild(el('p', 'wg-phone-empty', 'Noch keine Nachrichten. Im Spielverlauf melden sich Mara, Tarek, Lena, Kalle und Herr Brandt.'));
+      return wrap;
+    }
+
+    const order: string[] = [];
+    const groups = new Map<string, PhoneMessage[]>();
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const message = messages[i]!;
+      if (!groups.has(message.threadId)) {
+        groups.set(message.threadId, []);
+        order.push(message.threadId);
+      }
+      groups.get(message.threadId)!.push(message);
+    }
+
+    const list = el('div', 'wg-phone-list');
+    for (const threadId of order) {
+      const thread = groups.get(threadId)!;
+      const latest = thread[0]!;
+      const unread = thread.filter((message) => !message.read && message.from !== 'player').length;
+      const row = el('button', 'wg-phone-row wg-phone-row--thread');
+      row.type = 'button';
+      row.dataset.thread = threadId;
+      const ic = el('span', 'wg-phone-row__avatar', latest.senderName.slice(0, 1).toUpperCase());
+      const body = el('span', 'wg-phone-row__body');
+      const head = el('span', 'wg-phone-row__head');
+      head.append(el('strong', 'wg-phone-row__title', latest.from === 'player' ? thread.find((m) => m.from !== 'player')?.senderName ?? latest.senderName : latest.senderName));
+      const time = formatTime(latest.at);
+      if (time) head.appendChild(el('span', 'wg-phone-row__time', time));
+      body.append(head, el('span', 'wg-phone-row__sub', latest.text));
+      row.append(ic, body);
+      if (unread > 0) row.appendChild(el('span', 'wg-phone-row__badge', String(unread)));
+      row.addEventListener('click', () => {
+        this.opts.onUiSound?.();
+        this.openThread = threadId;
+        const next = markThreadRead(this.save.phone, threadId);
+        this.save.updatePhone({ messages: next.messages });
+        this.save.save('phone');
+        this.opts.onBadgeChange(unreadCount(this.save.phone));
+        this.render();
+      });
+      list.appendChild(row);
+    }
+    wrap.appendChild(list);
+    return wrap;
+  }
+
+  // ------------------------------------------------------------ Auto rufen
+
+  private renderCarApp(): HTMLElement {
+    const wrap = el('div', 'wg-phone-car');
+    const owned = this.save.state.garage.owned;
+    if (this.selectedCar === null || !owned.includes(this.selectedCar)) {
+      this.selectedCar = owned[owned.length - 1] ?? null;
+    }
+
+    if (owned.length === 0) {
+      wrap.appendChild(el('p', 'wg-phone-empty', 'Deine Garage ist leer – kein Auto zum Rufen. Kauf im Autohaus ein Fahrzeug.'));
+      return wrap;
+    }
+
+    wrap.appendChild(
+      el('p', 'wg-phone-note', 'Dein Auto aus der Garage wird an die nächste Straße bei dir gebracht. Kurz warten, dann steht es da.'),
+    );
+    const list = el('div', 'wg-phone-list');
+    for (const specId of owned) {
+      const spec = VEHICLE_SPECS[specId];
+      const row = el('button', 'wg-phone-row wg-phone-row--select');
+      row.type = 'button';
+      row.dataset.car = specId;
+      if (specId === this.selectedCar) row.classList.add('is-active');
+      row.setAttribute('aria-pressed', String(specId === this.selectedCar));
+      const ic = el('span', 'wg-phone-row__icon', specId === this.selectedCar ? '●' : '○');
+      const body = el('span', 'wg-phone-row__body');
+      body.append(
+        el('strong', 'wg-phone-row__title', spec?.name ?? specId),
+        el('span', 'wg-phone-row__sub', spec ? `${spec.classLabel} · Garage` : 'Garage'),
+      );
+      row.append(ic, body);
+      row.addEventListener('click', () => {
+        this.opts.onUiSound?.();
+        this.selectedCar = specId;
+        this.render();
+      });
+      list.appendChild(row);
+    }
+    wrap.appendChild(list);
+
+    const pending = this.carPending !== null && this.carPending.until > Date.now();
+    if (this.carPending && !pending) {
+      this.carPending = null;
+    }
+    const callBtn = el(
+      'button',
+      'wg-phone-btn wg-phone-btn--primary wg-phone-call',
+      pending ? `Wird gerufen … (${this.carPending!.name})` : 'Auto rufen',
+    );
+    callBtn.type = 'button';
+    callBtn.dataset.action = 'call-car';
+    callBtn.disabled = pending;
+    callBtn.addEventListener('click', () => {
+      this.opts.onUiSound?.();
+      const result = this.opts.onCallCar(this.selectedCar);
+      this.carStatus = result.message;
+      if (result.ok) {
+        const name = result.specName ?? 'Dein Auto';
+        const delay = result.delayMs ?? PHONE_CAR_CALL_DELAY_MS;
+        this.carPending = { name, until: Date.now() + delay };
+        if (this.carTimer) clearTimeout(this.carTimer);
+        this.carTimer = setTimeout(() => {
+          this.carPending = null;
+          this.carStatus = `${name} steht an der nächsten Straße. Steig mit F ein.`;
+          if (this.open && this.app === 'car') this.render();
+        }, delay);
+      }
+      this.render();
+    });
+    wrap.appendChild(callBtn);
+    if (this.carStatus) wrap.appendChild(el('p', 'wg-phone-note wg-phone-note--status', this.carStatus));
+    return wrap;
+  }
+
+  // ------------------------------------------------------------ Kontakte
+
+  private renderContactsApp(): HTMLElement {
+    const wrap = el('div', 'wg-phone-contacts');
+    const contacts = [...this.save.phone.contacts].sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    if (contacts.length === 0) {
+      wrap.appendChild(el('p', 'wg-phone-empty', 'Noch keine Kontakte. Sprich mit Fußgängern (E) oder warte auf Nachrichten – dann erscheinen sie hier.'));
+      return wrap;
+    }
+    const list = el('div', 'wg-phone-list');
+    for (const contact of contacts) {
+      const card = el('div', 'wg-phone-contact');
+      card.dataset.contact = contact.id;
+      const avatar = el('span', 'wg-phone-row__avatar', contact.name.slice(0, 1).toUpperCase());
+      const body = el('span', 'wg-phone-row__body');
+      body.append(
+        el('strong', 'wg-phone-row__title', contact.name),
+        el('span', 'wg-phone-row__role', contact.role),
+        el('span', 'wg-phone-row__sub', contact.info),
+      );
+      card.append(avatar, body);
+      list.appendChild(card);
+    }
+    wrap.appendChild(list);
+    return wrap;
+  }
+
+  // ------------------------------------------------------------ Einstellungen
+
+  private renderSettingsApp(): HTMLElement {
+    const wrap = el('div', 'wg-phone-settings');
+    const settings = this.save.state.settings;
+
+    const field = (label: string, node: HTMLElement): HTMLElement => {
+      const row = el('div', 'wg-phone-field');
+      row.appendChild(el('span', 'wg-phone-field__label', label));
+      row.appendChild(node);
+      return row;
+    };
+
+    const volumeRow = el('div', 'wg-phone-field__slider');
+    const slider = el('input', 'wg-phone-slider');
+    slider.type = 'range';
+    slider.min = '0';
+    slider.max = '100';
+    slider.step = '5';
+    slider.value = String(Math.round(settings.volume * 100));
+    slider.setAttribute('aria-label', 'Lautstärke');
+    const volValue = el('span', 'wg-phone-field__value', `${Math.round(settings.volume * 100)} %`);
+    slider.addEventListener('input', () => {
+      const value = Math.max(0, Math.min(1, Number(slider.value) / 100));
+      volValue.textContent = `${Math.round(value * 100)} %`;
+      this.opts.onVolume(value);
+    });
+    volumeRow.append(slider, volValue);
+    wrap.appendChild(field('Lautstärke', volumeRow));
+
+    const segments = <T extends string>(
+      label: string,
+      options: ReadonlyArray<[T, string]>,
+      current: T,
+      onPick: (value: T) => void,
+      dataKey: string,
+    ): void => {
+      const group = el('div', 'wg-phone-seg');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', label);
+      for (const [value, text] of options) {
+        const btn = el('button', 'wg-phone-seg__btn', text);
+        btn.type = 'button';
+        btn.dataset[dataKey] = value;
+        const active = value === current;
+        btn.classList.toggle('is-active', active);
+        btn.setAttribute('aria-pressed', String(active));
+        btn.addEventListener('click', () => {
+          this.opts.onUiSound?.();
+          onPick(value);
+          this.render();
+        });
+        group.appendChild(btn);
+      }
+      wrap.appendChild(field(label, group));
+    };
+
+    segments<LookSensitivity>(
+      'Kamera-Empfindlichkeit',
+      [
+        ['low', 'Niedrig'],
+        ['normal', 'Normal'],
+        ['high', 'Hoch'],
+      ],
+      settings.lookSensitivity,
+      (value) => this.opts.onLookSensitivity(value),
+      'look',
+    );
+
+    segments<CarCameraMode>(
+      'Kamera im Auto',
+      [
+        ['near', 'Nah'],
+        ['medium', 'Mittel'],
+        ['far', 'Weit'],
+        ['ego', 'Ego'],
+        ['cinematic', 'Kino'],
+      ],
+      settings.carCameraMode,
+      (value) => this.opts.onCarCameraMode(value),
+      'carcam',
+    );
+
+    segments<CrouchMode>(
+      'Ducken',
+      [
+        ['hold', 'Halten'],
+        ['toggle', 'Umschalten'],
+      ],
+      settings.crouchMode,
+      (value) => this.opts.onCrouchMode(value),
+      'crouch',
+    );
+
+    const toggle = (label: string, on: boolean, dataKey: string, onToggle: (next: boolean) => void): void => {
+      const btn = el('button', 'wg-phone-toggle', on ? 'An' : 'Aus');
+      btn.type = 'button';
+      btn.dataset[dataKey] = on ? 'on' : 'off';
+      btn.setAttribute('role', 'switch');
+      btn.setAttribute('aria-checked', String(on));
+      btn.classList.toggle('is-active', on);
+      btn.addEventListener('click', () => {
+        this.opts.onUiSound?.();
+        onToggle(!on);
+        this.render();
+      });
+      wrap.appendChild(field(label, btn));
+    };
+    toggle('Zielhilfe', settings.aimAssist, 'aimassist', (next) => this.opts.onAimAssist(next));
+    toggle('Vibration', settings.vibration, 'vibration', (next) => this.opts.onVibration(next));
+
+    wrap.appendChild(el('p', 'wg-phone-note', 'Diese Einstellungen gelten sofort und werden im Spielstand gespeichert.'));
+    return wrap;
+  }
+
+  // ------------------------------------------------------------ Bank
+
+  private renderBankApp(): HTMLElement {
+    const wrap = el('div', 'wg-phone-bank');
+    const save: GameSave = this.save.state;
+    const card = el('section', 'wg-phone-card wg-phone-card--bank');
+    card.appendChild(el('p', 'wg-phone-section-title', 'Konto · Bargeld'));
+    card.appendChild(el('strong', 'wg-phone-bank__cash', formatPhoneCash(save.player.cash)));
+    card.appendChild(
+      el('p', 'wg-phone-card__meta', `Kiezpakete: ${save.pickups.collected.length} · Missionen: ${save.missions.completed.length}`),
+    );
+    wrap.appendChild(card);
+
+    wrap.appendChild(el('p', 'wg-phone-section-title', 'Letzte Transaktionen'));
+    const transactions = save.phone.transactions;
+    if (transactions.length === 0) {
+      wrap.appendChild(el('p', 'wg-phone-empty', 'Noch keine Transaktionen. Käufe, Verkäufe und Strafen erscheinen hier.'));
+      return wrap;
+    }
+    const list = el('div', 'wg-phone-list');
+    for (const tx of transactions) {
+      const row = el('div', 'wg-phone-tx');
+      row.dataset.kind = tx.kind;
+      const body = el('span', 'wg-phone-row__body');
+      const time = formatTime(tx.at);
+      body.append(
+        el('strong', 'wg-phone-row__title', tx.label),
+        el('span', 'wg-phone-row__sub', `${TX_KIND_LABEL[tx.kind]}${time ? ` · ${time}` : ''}`),
+      );
+      const amount = el(
+        'span',
+        `wg-phone-tx__amount ${tx.amount < 0 ? 'is-neg' : 'is-pos'}`,
+        `${tx.amount < 0 ? '−' : '+'}${formatPhoneCash(Math.abs(tx.amount))}`,
+      );
+      row.append(body, amount);
+      list.appendChild(row);
+    }
+    wrap.appendChild(list);
+    return wrap;
+  }
+}
