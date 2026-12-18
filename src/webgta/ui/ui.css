@@ -3,7 +3,7 @@
 .wg-ui-root {
   position: absolute;
   inset: 0;
-  z-index: 10;
+  z-index: 32;
   pointer-events: none;
 }
 
@@ -53,18 +53,18 @@
 }
 
 .wg-pause-btn {
-  width: 40px;
-  height: 36px;
-  font-size: 12px;
+  width: 44px;
+  height: 44px;
+  font-size: 13px;
   letter-spacing: 1px;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
 
 .wg-help-btn {
-  width: 40px;
-  height: 36px;
-  font-size: 15px;
+  width: 44px;
+  height: 44px;
+  font-size: 17px;
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
 }
@@ -703,11 +703,11 @@
   background: rgba(7, 11, 22, 0.62);
   color: #eaf2ff;
   font-family: var(--wg-font, "Segoe UI", system-ui, sans-serif);
-  font-size: 10px;
+  font-size: 8.5px;
   font-weight: 700;
   line-height: 1.1;
   text-transform: uppercase;
-  letter-spacing: 0.03em;
+  letter-spacing: 0;
   border-radius: 12px;
   padding: 2px;
   display: flex;
@@ -756,7 +756,7 @@
 }
 
 .wg-ctl-btn--handbrake {
-  font-size: 8.5px;
+  font-size: 7.5px;
   letter-spacing: 0;
 }
 
@@ -950,8 +950,8 @@
 }
 
 .wg-menu-row .wg-menu-btn {
-  min-height: 38px;
-  padding: 7px 10px;
+  min-height: 44px;
+  padding: 8px 10px;
   font-size: 12px;
 }
 
@@ -1121,8 +1121,8 @@
 }
 
 .wg-confirm .wg-menu-btn {
-  min-height: 38px;
-  padding: 7px 10px;
+  min-height: 44px;
+  padding: 8px 10px;
   font-size: 12px;
 }
 
@@ -1193,12 +1193,6 @@
 
   .wg-weapon__name {
     font-size: 10px;
-  }
-
-  .wg-pause-btn,
-  .wg-help-btn {
-    width: 36px;
-    height: 32px;
   }
 
   .wg-hud__topcenter {
@@ -1274,8 +1268,17 @@
 
   .wg-ctl__buttons {
     grid-template-columns: repeat(3, 56px);
-    grid-template-rows: repeat(4, 42px);
+    grid-template-rows: repeat(4, 44px);
     gap: 5px;
+  }
+
+  .wg-ctl-btn {
+    font-size: 8.5px;
+    padding: 0 2px;
+  }
+
+  .wg-ctl-btn--handbrake {
+    font-size: 7px;
   }
 
   .wg-hud--touch .wg-hud__bottomleft {
@@ -1316,8 +1319,8 @@
   }
 
   .wg-menu-panel--start .wg-menu-btn--primary {
-    min-height: 40px;
-    padding: 9px 14px;
+    min-height: 44px;
+    padding: 10px 14px;
     font-size: 14px;
   }
 
@@ -1345,8 +1348,8 @@
   }
 
   .wg-menu-panel--pause .wg-menu-actions .wg-menu-btn {
-    min-height: 34px;
-    padding: 6px 10px;
+    min-height: 44px;
+    padding: 8px 10px;
     font-size: 12px;
   }
 
@@ -1369,14 +1372,14 @@
   }
 
   .wg-menu-panel--pause .wg-menu-row .wg-menu-btn {
-    min-height: 32px;
-    padding: 5px 6px;
+    min-height: 44px;
+    padding: 6px;
     font-size: 11px;
   }
 
   .wg-menu-panel--pause .wg-aimassist-btn {
-    min-height: 32px;
-    padding: 5px 6px;
+    min-height: 44px;
+    padding: 6px;
     font-size: 11px;
   }
 
@@ -1417,8 +1420,8 @@
   }
 
   .wg-menu-panel--pause .wg-help-toggle {
-    min-height: 32px;
-    padding: 5px 10px;
+    min-height: 44px;
+    padding: 8px 10px;
     font-size: 11px;
   }
 
@@ -1427,8 +1430,8 @@
   }
 
   .wg-menu-panel--start .wg-menu-row .wg-menu-btn {
-    min-height: 32px;
-    padding: 5px 6px;
+    min-height: 44px;
+    padding: 6px;
     font-size: 11px;
   }
 
@@ -1442,8 +1445,8 @@
   }
 
   .wg-menu-panel--start .wg-help-toggle {
-    min-height: 34px;
-    padding: 6px 10px;
+    min-height: 44px;
+    padding: 8px 10px;
   }
 }
 
@@ -1464,5 +1467,149 @@
   .wg-dmg-arrow {
     animation: none;
     transition: none;
+  }
+}
+
+/* ------------------------------------------------------------- Handy-Feinschliff (Hoch-/Querformat) */
+
+/* Läden: Schließen-Knopf und Hinweise bleiben antippbar (min. 44 px). */
+.wg-shop-close {
+  min-height: 44px;
+  padding: 8px 14px;
+}
+
+/* Radio-Einblendung passt auch auf schmale Handys (Umbruch statt Überlauf). */
+.wg-audio-radio {
+  max-width: calc(100vw - 24px) !important;
+  box-sizing: border-box;
+  white-space: normal !important;
+}
+
+.wg-shop-hint,
+.wg-extra-hint {
+  min-height: 44px;
+}
+
+/* Hochformat (Handy 390x844): Kopfzeile frei halten, Mission/Tutorial/Job darunter. */
+@media (max-width: 720px) {
+  .wg-hud__topcenter {
+    top: calc(max(10px, env(safe-area-inset-top)) + 108px);
+    width: calc(100vw - 20px);
+  }
+
+  .wg-hud--touch .wg-tutorial {
+    max-width: 100%;
+  }
+
+  .wg-extra-packages {
+    top: calc(max(10px, env(safe-area-inset-top)) + 54px);
+  }
+
+  .wg-extra-job {
+    top: calc(max(10px, env(safe-area-inset-top)) + 112px);
+    width: calc(100vw - 20px);
+    max-width: calc(100vw - 20px);
+    box-sizing: border-box;
+  }
+
+  .wg-toasts {
+    top: 28%;
+  }
+
+  /* Fahrzeugdaten über der Minimap (statt in den Touch-Knöpfen). */
+  .wg-hud--touch .wg-vehicle {
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 140px + 112px + 10px);
+  }
+
+  .wg-shop-hint,
+  .wg-extra-hint {
+    bottom: 34%;
+    padding: 12px 18px;
+    font-size: 13px;
+  }
+
+  .wg-shop-panel {
+    bottom: 42%;
+    max-height: 26vh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+  }
+
+  /* Radio-Anzeige über den Radio-/Hupe-Knöpfen, Einblendung darüber. */
+  .wg-audio-radio-badge {
+    left: auto !important;
+    right: 16px !important;
+    top: auto !important;
+    bottom: 358px !important;
+    transform: none !important;
+  }
+
+  .wg-audio-radio {
+    bottom: 404px !important;
+  }
+}
+
+/* Querformat (Handy 844x390): Radio/Hupe neben die Kopfzeile, Panels in den freien Bereich. */
+@media (max-height: 460px) {
+  .wg-audio-horn-btn {
+    right: 82px !important;
+    top: 134px !important;
+    bottom: auto !important;
+  }
+
+  .wg-audio-radio-btn {
+    right: 12px !important;
+    top: 134px !important;
+    bottom: auto !important;
+  }
+
+  .wg-audio-radio-badge {
+    left: max(10px, env(safe-area-inset-left)) !important;
+    right: auto !important;
+    top: 100px !important;
+    bottom: auto !important;
+    transform: none !important;
+  }
+
+  .wg-audio-radio {
+    bottom: 124px !important;
+  }
+
+  .wg-extra-job {
+    top: auto;
+    bottom: 70px;
+  }
+
+  .wg-hud--touch .wg-vehicle {
+    bottom: max(14px, env(safe-area-inset-bottom));
+  }
+
+  .wg-shop-hint,
+  .wg-extra-hint {
+    padding: 10px 18px;
+    font-size: 13px;
+  }
+
+  .wg-shop-panel {
+    top: 126px;
+    bottom: auto;
+    max-height: calc(100vh - 180px);
+    padding: 10px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+  }
+
+  .wg-shop-panel__head {
+    margin-bottom: 6px;
+  }
+
+  .wg-shop-panel__list {
+    gap: 6px;
+  }
+
+  .wg-shop-panel__foot {
+    margin-top: 8px;
   }
 }
