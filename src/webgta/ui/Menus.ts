@@ -3,6 +3,8 @@ import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
 import type { SafehouseOverviewItem } from '../gameplay/safehouseData';
 import type {
   CarCameraDistance,
+  CarCameraMode,
+  CarCameraRecenter,
   CarView,
   CrouchMode,
   JoystickMode,
@@ -20,10 +22,14 @@ export interface MenuSettings {
   steeringSensitivity: SteeringSensitivity;
   lookSensitivity: LookSensitivity;
   carCameraDistance: CarCameraDistance;
+  carCameraMode?: CarCameraMode;
+  carCameraRecenter?: CarCameraRecenter;
   carView: CarView;
   joystickMode: JoystickMode;
   vibration: boolean;
   crouchMode: CrouchMode;
+  invertY?: boolean;
+  cameraShake?: boolean;
 }
 
 export interface MenuStats {
@@ -57,6 +63,10 @@ export interface MenusCallbacks {
   onSteeringSensitivity(value: SteeringSensitivity): void;
   onLookSensitivity(value: LookSensitivity): void;
   onCarCameraDistance(value: CarCameraDistance): void;
+  onCarCameraMode(value: CarCameraMode): void;
+  onCarCameraRecenter(value: CarCameraRecenter): void;
+  onInvertY(enabled: boolean): void;
+  onCameraShake(enabled: boolean): void;
   onCarView(value: CarView): void;
   onJoystickMode(mode: JoystickMode): void;
   onVibration(enabled: boolean): void;
@@ -116,10 +126,19 @@ const LOOK_LABELS: ReadonlyArray<[LookSensitivity, string]> = [
   ['high', 'Hoch'],
 ];
 
-const CAR_CAMERA_LABELS: ReadonlyArray<[CarCameraDistance, string]> = [
-  ['far', 'Weit'],
-  ['medium', 'Mittel'],
+const CAR_CAMERA_LABELS: ReadonlyArray<[CarCameraMode, string]> = [
   ['near', 'Nah'],
+  ['medium', 'Mittel'],
+  ['far', 'Weit'],
+  ['ego', 'Ego'],
+  ['cinematic', 'Kino'],
+];
+
+const CAR_RECENTER_LABELS: ReadonlyArray<[CarCameraRecenter, string]> = [
+  ['off', 'Aus'],
+  ['low', 'Niedrig'],
+  ['normal', 'Normal'],
+  ['high', 'Stark'],
 ];
 
 const CAR_VIEW_LABELS: ReadonlyArray<[CarView, string]> = [
@@ -172,6 +191,13 @@ function carCameraButtonsHtml(): string {
   ).join('');
 }
 
+function carRecenterButtonsHtml(): string {
+  return CAR_RECENTER_LABELS.map(
+    ([id, label]) =>
+      `<button type="button" class="wg-menu-btn wg-carrecenter-btn" data-wg-carrecenter="${id}">${label}</button>`,
+  ).join('');
+}
+
 function carViewButtonsHtml(): string {
   return CAR_VIEW_LABELS.map(
     ([id, label]) =>
@@ -221,8 +247,20 @@ function settingsHtml(): string {
         <div class="wg-menu-row" role="group" aria-label="Kamera-Empfindlichkeit">${lookButtonsHtml()}</div>
       </div>
       <div class="wg-menu-field">
+        <span class="wg-menu-label">Kamera Y invertieren</span>
+        <button type="button" class="wg-menu-btn wg-inverty-btn" role="switch" aria-checked="false" data-wg-inverty><span class="wg-inverty-state">Aus</span></button>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Kamera-Wackeln</span>
+        <button type="button" class="wg-menu-btn wg-shake-btn" role="switch" aria-checked="true" data-wg-shake><span class="wg-shake-state">An</span></button>
+      </div>
+      <div class="wg-menu-field">
         <span class="wg-menu-label">Kamera im Auto</span>
         <div class="wg-menu-row" role="group" aria-label="Kamera im Auto">${carCameraButtonsHtml()}</div>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Kamera-Rückzentrierung</span>
+        <div class="wg-menu-row" role="group" aria-label="Kamera-Rückzentrierung">${carRecenterButtonsHtml()}</div>
       </div>
       <div class="wg-menu-field">
         <span class="wg-menu-label">Ansicht im Auto</span>
@@ -518,10 +556,30 @@ export class Menus {
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
     }
+    const cameraMode = settings.carCameraMode ?? (settings.carView === 'interior' ? 'ego' : settings.carCameraDistance);
     for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-carcam]'))) {
-      const active = btn.dataset.wgCarcam === settings.carCameraDistance;
+      const active = btn.dataset.wgCarcam === cameraMode;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
+    }
+    for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-carrecenter]'))) {
+      const active = btn.dataset.wgCarrecenter === (settings.carCameraRecenter ?? 'normal');
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
+    for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-inverty]'))) {
+      const on = settings.invertY === true;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-checked', String(on));
+      const label = btn.querySelector<HTMLSpanElement>('.wg-inverty-state');
+      if (label) label.textContent = on ? 'An' : 'Aus';
+    }
+    for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-shake]'))) {
+      const on = settings.cameraShake !== false;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-checked', String(on));
+      const label = btn.querySelector<HTMLSpanElement>('.wg-shake-state');
+      if (label) label.textContent = on ? 'An' : 'Aus';
     }
     for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-carview]'))) {
       const active = btn.dataset.wgCarview === settings.carView;
@@ -678,9 +736,33 @@ export class Menus {
       const carCamBtn = target.closest<HTMLButtonElement>('[data-wg-carcam]');
       if (carCamBtn) {
         const value = carCamBtn.dataset.wgCarcam;
-        if (value === 'near' || value === 'medium' || value === 'far') {
-          callbacks.onCarCameraDistance(value);
+        if (
+          value === 'near' ||
+          value === 'medium' ||
+          value === 'far' ||
+          value === 'ego' ||
+          value === 'cinematic'
+        ) {
+          callbacks.onCarCameraMode(value);
         }
+        return;
+      }
+      const recenterBtn = target.closest<HTMLButtonElement>('[data-wg-carrecenter]');
+      if (recenterBtn) {
+        const value = recenterBtn.dataset.wgCarrecenter;
+        if (value === 'off' || value === 'low' || value === 'normal' || value === 'high') {
+          callbacks.onCarCameraRecenter(value);
+        }
+        return;
+      }
+      const invertBtn = target.closest<HTMLButtonElement>('[data-wg-inverty]');
+      if (invertBtn) {
+        callbacks.onInvertY(invertBtn.getAttribute('aria-checked') !== 'true');
+        return;
+      }
+      const shakeBtn = target.closest<HTMLButtonElement>('[data-wg-shake]');
+      if (shakeBtn) {
+        callbacks.onCameraShake(shakeBtn.getAttribute('aria-checked') !== 'true');
         return;
       }
       const carViewBtn = target.closest<HTMLButtonElement>('[data-wg-carview]');

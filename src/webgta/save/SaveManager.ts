@@ -28,6 +28,10 @@ export type JoystickMode = 'analog' | 'digital';
 export type LookSensitivity = 'low' | 'normal' | 'high';
 /** Abstand der Fahrkamera (Standard medium = wie bisher). */
 export type CarCameraDistance = 'near' | 'medium' | 'far';
+/** Fahrzeug-Kamera: Nah/Mittel/Fern, Ego (Cockpit) oder Kino (Kino-Kamera). */
+export type CarCameraMode = 'near' | 'medium' | 'far' | 'ego' | 'cinematic';
+/** Rückzentrierung hinter dem Auto: Aus/Niedrig/Normal/Stark. */
+export type CarCameraRecenter = 'off' | 'low' | 'normal' | 'high';
 /** Fahrzeug-Ansicht: Außenansicht (Standard) oder Innenansicht (Cockpit). */
 export type CarView = 'exterior' | 'interior';
 /** Ducken: Taste halten (Standard) oder umschalten (Toggle). */
@@ -158,6 +162,14 @@ export interface SettingsSave {
   vibration: boolean;
   /** Ducken halten oder umschalten (Standard halten; fehlt in alten Spielständen). */
   crouchMode: CrouchMode;
+  /** Maus-/Touch-Blick vertikal invertieren (Standard aus). */
+  invertY: boolean;
+  /** Kamerawackeln bei Tempo/Unfall (Standard an). */
+  cameraShake: boolean;
+  /** Fahrzeug-Kamera gesamt: Nah/Mittel/Fern/Ego/Kino (Standard medium). */
+  carCameraMode: CarCameraMode;
+  /** Rückzentrierung der Fahrkamera (Standard normal). */
+  carCameraRecenter: CarCameraRecenter;
 }
 
 export interface GarageSave {
@@ -294,6 +306,20 @@ export function isValidCarView(value: unknown): value is CarView {
   return value === 'exterior' || value === 'interior';
 }
 
+export function isValidCarCameraMode(value: unknown): value is CarCameraMode {
+  return (
+    value === 'near' ||
+    value === 'medium' ||
+    value === 'far' ||
+    value === 'ego' ||
+    value === 'cinematic'
+  );
+}
+
+export function isValidCarCameraRecenter(value: unknown): value is CarCameraRecenter {
+  return value === 'off' || value === 'low' || value === 'normal' || value === 'high';
+}
+
 export function isValidCrouchMode(value: unknown): value is CrouchMode {
   return value === 'hold' || value === 'toggle';
 }
@@ -339,6 +365,10 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
     joystickMode: 'analog',
     vibration: false,
     crouchMode: 'hold',
+    invertY: false,
+    cameraShake: true,
+    carCameraMode: 'medium',
+    carCameraRecenter: 'normal',
   };
   if (!overrides) return base;
   if (isPresetName(overrides.preset)) base.preset = overrides.preset;
@@ -362,6 +392,12 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
   if (isValidJoystickMode(overrides.joystickMode)) base.joystickMode = overrides.joystickMode;
   if (typeof overrides.vibration === 'boolean') base.vibration = overrides.vibration;
   if (isValidCrouchMode(overrides.crouchMode)) base.crouchMode = overrides.crouchMode;
+  if (typeof overrides.invertY === 'boolean') base.invertY = overrides.invertY;
+  if (typeof overrides.cameraShake === 'boolean') base.cameraShake = overrides.cameraShake;
+  if (isValidCarCameraMode(overrides.carCameraMode)) base.carCameraMode = overrides.carCameraMode;
+  if (isValidCarCameraRecenter(overrides.carCameraRecenter)) {
+    base.carCameraRecenter = overrides.carCameraRecenter;
+  }
   return base;
 }
 
@@ -558,6 +594,15 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
 
   const settingsRaw = asRecord(root.settings);
   const fallback = defaultSettingsWith(fallbackSettings);
+  const savedCarView: CarView = isValidCarView(settingsRaw.carView)
+    ? settingsRaw.carView
+    : fallback.carView;
+  const savedCarDistance: CarCameraDistance = isValidCarCameraDistance(settingsRaw.carCameraDistance)
+    ? settingsRaw.carCameraDistance
+    : fallback.carCameraDistance;
+  // Alte Spielstände ohne carCameraMode: aus Ansicht/Abstand ableiten (Ego, wenn innen).
+  const derivedCarMode: CarCameraMode =
+    savedCarView === 'interior' ? 'ego' : savedCarDistance;
   const settings: SettingsSave = {
     preset: isPresetName(settingsRaw.preset) ? settingsRaw.preset : fallback.preset,
     volume: clampNumber(settingsRaw.volume, fallback.volume, 0, 1),
@@ -574,12 +619,21 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     carCameraDistance: isValidCarCameraDistance(settingsRaw.carCameraDistance)
       ? settingsRaw.carCameraDistance
       : fallback.carCameraDistance,
-    carView: isValidCarView(settingsRaw.carView) ? settingsRaw.carView : fallback.carView,
+    carView: savedCarView,
     joystickMode: isValidJoystickMode(settingsRaw.joystickMode)
       ? settingsRaw.joystickMode
       : fallback.joystickMode,
     vibration: typeof settingsRaw.vibration === 'boolean' ? settingsRaw.vibration : fallback.vibration,
     crouchMode: isValidCrouchMode(settingsRaw.crouchMode) ? settingsRaw.crouchMode : fallback.crouchMode,
+    invertY: typeof settingsRaw.invertY === 'boolean' ? settingsRaw.invertY : fallback.invertY,
+    cameraShake:
+      typeof settingsRaw.cameraShake === 'boolean' ? settingsRaw.cameraShake : fallback.cameraShake,
+    carCameraMode: isValidCarCameraMode(settingsRaw.carCameraMode)
+      ? settingsRaw.carCameraMode
+      : derivedCarMode,
+    carCameraRecenter: isValidCarCameraRecenter(settingsRaw.carCameraRecenter)
+      ? settingsRaw.carCameraRecenter
+      : fallback.carCameraRecenter,
   };
 
   const weatherRaw = asRecord(root.weather);
@@ -1174,6 +1228,18 @@ export class SaveManager {
     }
     if (patch.crouchMode !== undefined && isValidCrouchMode(patch.crouchMode)) {
       this.current.settings.crouchMode = patch.crouchMode;
+    }
+    if (patch.invertY !== undefined && typeof patch.invertY === 'boolean') {
+      this.current.settings.invertY = patch.invertY;
+    }
+    if (patch.cameraShake !== undefined && typeof patch.cameraShake === 'boolean') {
+      this.current.settings.cameraShake = patch.cameraShake;
+    }
+    if (patch.carCameraMode !== undefined && isValidCarCameraMode(patch.carCameraMode)) {
+      this.current.settings.carCameraMode = patch.carCameraMode;
+    }
+    if (patch.carCameraRecenter !== undefined && isValidCarCameraRecenter(patch.carCameraRecenter)) {
+      this.current.settings.carCameraRecenter = patch.carCameraRecenter;
     }
     this.mirrorLegacySettings();
   }

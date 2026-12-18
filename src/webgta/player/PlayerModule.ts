@@ -18,7 +18,7 @@ import { PlayerController, type PlayerInputState, type RespawnSpot } from './Pla
 import { RagdollMotion } from './Survival';
 import { PlayerHud } from './PlayerHud';
 import { PlayerRig } from './PlayerRig';
-import { PLAYER_START, PLAYER_TUNING, isGun } from './playerConfig';
+import { PLAYER_START, PLAYER_TUNING, WEAPONS, isGun } from './playerConfig';
 import { TargetRegistry } from './targets';
 import { ThirdPersonCamera } from './ThirdPersonCamera';
 
@@ -235,6 +235,11 @@ export class PlayerModule {
   /** Kamera-Empfindlichkeit (Maus-/Touch-Blick) anwenden. */
   setLookSensitivity(sensitivity: LookSensitivity): void {
     this.camera.setLookSensitivityScale(lookSensitivityFactor(sensitivity));
+  }
+
+  /** Maus-/Touch-Blick vertikal invertieren. */
+  setInvertY(enabled: boolean): void {
+    this.camera.setInvertY(enabled);
   }
 
   /** Ducken: Halten (Standard) oder Umschalten (Toggle). */
@@ -624,6 +629,8 @@ export class PlayerModule {
     });
 
     this.camera.setCoverLean(this.controller.inCover ? this.controller.coverLean : 0);
+    // Ziel-Zoom je Waffe (Scharfschütze 4× via aimZoom, andere dezent).
+    this.camera.setAimZoom(isGun(this.combat.weaponId) ? WEAPONS[this.combat.weaponId].aimZoom : 1);
     this.camera.update(
       step,
       this.controller.position.x,

@@ -119,6 +119,8 @@ export interface WeaponDefinition {
   pellets: number;
   /** Maximale Reichweite in Metern. */
   range: number;
+  /** Ziel-Zoom beim ADS (1 = Standard-Zoom, >1,5 = Zielfernrohr, z. B. Scharfschütze 4×). */
+  aimZoom: number;
   /** Projektiltempo in m/s (nur für kind = 'projectile'). */
   projectileSpeed: number;
   automatic: boolean;
@@ -155,6 +157,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDefinition>> = {
     recoilYaw: 0.3,
     pellets: 1,
     range: 2.35,
+    aimZoom: 1,
     projectileSpeed: 0,
     automatic: false,
     muzzleSize: 0,
@@ -180,6 +183,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDefinition>> = {
     recoilYaw: 0.5,
     pellets: 1,
     range: 120,
+    aimZoom: 1.25,
     projectileSpeed: 0,
     automatic: false,
     muzzleSize: 0.42,
@@ -205,6 +209,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDefinition>> = {
     recoilYaw: 0.55,
     pellets: 1,
     range: 140,
+    aimZoom: 1.1,
     projectileSpeed: 150,
     automatic: true,
     muzzleSize: 0.38,
@@ -230,6 +235,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDefinition>> = {
     recoilYaw: 1.1,
     pellets: 8,
     range: 48,
+    aimZoom: 1.15,
     projectileSpeed: 0,
     automatic: false,
     muzzleSize: 0.62,

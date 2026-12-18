@@ -1371,6 +1371,18 @@ async function boot(): Promise<void> {
     onCarCameraDistance: (value) => {
       vehicles.manager.setCarCameraDistance(value);
     },
+    onCarCameraMode: (value) => {
+      vehicles.manager.setCameraMode(value);
+    },
+    onCarCameraRecenter: (value) => {
+      vehicles.manager.setCarCameraRecenter(value);
+    },
+    onInvertY: (enabled) => {
+      player.setInvertY(enabled);
+    },
+    onCameraShake: (enabled) => {
+      vehicles.manager.setCameraShake(enabled);
+    },
     onCarView: (value) => {
       vehicles.manager.setInteriorView(value === 'interior');
     },
@@ -1409,6 +1421,9 @@ async function boot(): Promise<void> {
   // Ansicht innen/außen (Taste V / Touch-Knopf) im Save sichern und Menü nachziehen.
   bus.on('onCarViewChange', ({ view }) => {
     ui?.syncCarViewSetting(view);
+  });
+  bus.on('onCarCameraModeChange', ({ mode }) => {
+    ui?.syncCarCameraModeSetting(mode);
   });
 
   // Multiplayer (WebRTC-Host-Stern): eigene Sitzung, fremde Autos interpoliert in der Szene.
@@ -2045,6 +2060,10 @@ async function boot(): Promise<void> {
         lookSensitivity: save.state.settings.lookSensitivity,
         carCameraDistance: save.state.settings.carCameraDistance,
         carView: save.state.settings.carView,
+        carCameraMode: save.state.settings.carCameraMode,
+        carCameraRecenter: save.state.settings.carCameraRecenter,
+        invertY: save.state.settings.invertY,
+        cameraShake: save.state.settings.cameraShake,
       },
       weather: {
         kind: renderer.weather.state.kind,

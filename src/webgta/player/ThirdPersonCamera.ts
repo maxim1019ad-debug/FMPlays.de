@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { rayBoxes, type WorldBox } from './collision';
+import { aimFovTarget } from '../render/cameraLogic';
 
 export interface ThirdPersonCameraTuning {
   distance: number;
@@ -40,12 +41,21 @@ const CAMERA_SKIN = 0.28;
  */
 export class ThirdPersonCamera {
   readonly camera: THREE.PerspectiveCamera;
+  /** Ziel-Yaw (sofort bei Eingabe, Kamera folgt gedämpft). */
   yaw = Math.PI;
+  /** Ziel-Pitch. */
   pitch = -0.16;
 
   private readonly tuning: ThirdPersonCameraTuning;
   private distanceScale = 1;
   private _lookSensitivityScale = 1;
+  private _invertY = false;
+  private _aimZoom = 1;
+  /** Schulter-Seite: +1 = über die rechte Schulter (Standard), −1 = links. */
+  private shoulderSide = 1;
+  /** Gedämpfte Blickwinkel (sanftes Nachziehen statt hartem Springen). */
+  private viewYaw = Math.PI;
+  private viewPitch = -0.16;
   private currentDistance: number;
   private currentFov: number;
   private readonly pivot = new THREE.Vector3();
@@ -73,7 +83,39 @@ export class ThirdPersonCamera {
 
   setYaw(yaw: number): void {
     this.yaw = yaw;
+    this.viewYaw = yaw;
     this.facingForward(this.forward);
+  }
+
+  /** Vertikalen Blick invertieren (Einstellung „Invertieren Y“). */
+  setInvertY(enabled: boolean): void {
+    this._invertY = enabled === true;
+  }
+
+  get invertY(): boolean {
+    return this._invertY;
+  }
+
+  /** Ziel-Zoom beim ADS (1 = normal, 4 = Scharfschützen-Zielfernrohr). */
+  setAimZoom(zoom: number): void {
+    this._aimZoom = Number.isFinite(zoom) && zoom > 0.5 ? Math.min(8, Math.max(0.5, zoom)) : 1;
+  }
+
+  get aimZoom(): number {
+    return this._aimZoom;
+  }
+
+  /** Schulter-Seite wechseln (1 = rechts, −1 = links). */
+  setShoulderSide(side: number): void {
+    this.shoulderSide = side < 0 ? -1 : 1;
+  }
+
+  toggleShoulderSide(): void {
+    this.shoulderSide = this.shoulderSide > 0 ? -1 : 1;
+  }
+
+  get shoulder(): number {
+    return this.shoulderSide;
   }
 
   /** Blickgeschwindigkeit skalieren (Kamera-Empfindlichkeit, 1 = Normal). */
@@ -95,7 +137,7 @@ export class ThirdPersonCamera {
     if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
     const sens = this.tuning.sensitivity * this._lookSensitivityScale;
     this.yaw -= dx * sens;
-    this.pitch -= dy * sens;
+    this.pitch -= dy * sens * (this._invertY ? -1 : 1);
     // Yaw auf [-PI, PI] halten (auch bei sehr großen Maus-Deltas).
     const twoPi = Math.PI * 2;
     this.yaw = ((((this.yaw + Math.PI) % twoPi) + twoPi) % twoPi) - Math.PI;
@@ -131,10 +173,10 @@ export class ThirdPersonCamera {
     this.pitch = Math.max(this.tuning.minPitch, Math.min(this.tuning.maxPitch, this.pitch));
   }
 
-  /** Aktuelle Blickrichtung der Kamera (inkl. Rückstoß), normalisiert. */
+  /** Aktuelle Blickrichtung der Kamera (gedämpft, inkl. Rückstoß), normalisiert. */
   getForward(out: THREE.Vector3): THREE.Vector3 {
-    const p = Math.max(-1.4, Math.min(1.4, this.pitch + this.recoilPitch));
-    const y = this.yaw + this.recoilYaw;
+    const p = Math.max(-1.4, Math.min(1.4, this.viewPitch + this.recoilPitch));
+    const y = this.viewYaw + this.recoilYaw;
     const cosP = Math.cos(p);
     return out.set(Math.sin(y) * cosP, Math.sin(p), Math.cos(y) * cosP);
   }
@@ -145,7 +187,7 @@ export class ThirdPersonCamera {
   }
 
   getRight(out: THREE.Vector3): THREE.Vector3 {
-    return out.set(-Math.cos(this.yaw), 0, Math.sin(this.yaw));
+    return out.set(-Math.cos(this.viewYaw), 0, Math.sin(this.viewYaw));
   }
 
   /** Zielpunkt in der Welt: erster Wandtreffer oder `range` Meter vor der Kamera. */
@@ -178,6 +220,14 @@ export class ThirdPersonCamera {
     this.recoilPitch *= recoilDecay;
     this.recoilYaw *= recoilDecay;
 
+    // Sanftes Damping: Blickwinkel folgen dem Ziel mit kurzer Verzögerung (volle 360°).
+    const lookSmooth = this.initialized ? 1 - Math.exp(-20 * step) : 1;
+    let yawDiff = (this.yaw - this.viewYaw) % (Math.PI * 2);
+    if (yawDiff > Math.PI) yawDiff -= Math.PI * 2;
+    if (yawDiff < -Math.PI) yawDiff += Math.PI * 2;
+    this.viewYaw += yawDiff * lookSmooth;
+    this.viewPitch += (this.pitch - this.viewPitch) * lookSmooth;
+
     const pivotY = playerY + (crouching ? PIVOT_HEIGHT_CROUCH : PIVOT_HEIGHT_STAND);
     const follow = this.initialized ? 1 - Math.exp(-20 * step) : 1;
     if (!this.initialized) {
@@ -198,8 +248,9 @@ export class ThirdPersonCamera {
     // Schulter-Offset (leicht nach rechts), beim Zielen weich etwas stärker.
     // In Deckung schwenkt die Kamera mit dem Anlehnen seitlich ueber die Deckung.
     this.getRight(this.right);
-    const shoulder =
-      this.tuning.shoulderOffset * (1 + 0.35 * this.aimBlend) + this.coverLean * 0.34;
+    const shoulder = this.shoulderSide * (
+      this.tuning.shoulderOffset * (1 + 0.35 * this.aimBlend) + this.coverLean * 0.34
+    );
     const sx = this.pivot.x + this.right.x * shoulder;
     const sy = this.pivot.y;
     const sz = this.pivot.z + this.right.z * shoulder;
@@ -245,7 +296,8 @@ export class ThirdPersonCamera {
     this.wasSprinting = sprinting;
     this.sprintKick = Math.max(0, this.sprintKick - step * 3.2);
     let targetFov = this.tuning.baseFov;
-    targetFov += this.tuning.aimFovDelta * this.aimBlend;
+    const aimFov = aimFovTarget(this.tuning.baseFov, this._aimZoom);
+    targetFov += (aimFov - this.tuning.baseFov) * this.aimBlend;
     if (sprinting) targetFov += this.tuning.sprintFovBoost + this.sprintKick * 2.5;
     const fovBlend = 1 - Math.exp(-9 * step);
     const nextFov = this.currentFov + (targetFov - this.currentFov) * fovBlend;

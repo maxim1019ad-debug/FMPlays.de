@@ -27,6 +27,8 @@ export interface WebGtaEvents {
   onVehicleNitro: { vehicleId: string; active: boolean };
   /** Fahrzeug-Ansicht umgeschaltet (außen/innen). */
   onCarViewChange: { view: 'exterior' | 'interior' };
+  /** Fahrzeug-Kamera umgeschaltet (Nah/Mittel/Fern/Ego/Kino). */
+  onCarCameraModeChange: { mode: 'near' | 'medium' | 'far' | 'ego' | 'cinematic' };
 
   // Fahndung
   onWantedChange: {

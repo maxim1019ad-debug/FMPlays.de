@@ -6,12 +6,15 @@ import {
   carCameraDistanceFactor,
   lookSensitivityFactor,
   type CarCameraDistance,
+  type CarCameraMode,
+  type CarCameraRecenter,
   type JoystickMode,
   type LookSensitivity,
   type SteeringSensitivity,
 } from '../save/SaveManager';
 import type { VehicleAudio } from '../audio/VehicleAudio';
 import type { ThirdPersonCamera } from '../render/camera';
+import { nextCarCameraMode, recenterStrengthFactor } from '../render/cameraLogic';
 import type { VehicleEffects } from './VehicleEffects';
 import { VehiclePhysics, IDLE_INPUT, computeRpm, type ColliderBox, type VehicleInputState } from './VehiclePhysics';
 import { DrivingInputProcessor, type RawDrivingInput } from './drivingInput';
@@ -82,6 +85,10 @@ export class VehicleManager {
   private disposed = false;
   /** Innenansicht (Cockpit) aktiv? */
   private interiorView = false;
+  /** Aktive Fahrzeug-Kamera (Nah/Mittel/Fern/Ego/Kino). */
+  private cameraMode: CarCameraMode = 'medium';
+  /** Letzte Außen-Kamera, zu der Ego/Kino zurückkehren. */
+  private lastExteriorMode: 'near' | 'medium' | 'far' = 'medium';
   /** Fotomodus aktiv: Außenansicht zeigen, damit das Auto im Foto sichtbar bleibt. */
   private photoMode = false;
 
@@ -316,14 +323,61 @@ export class VehicleManager {
   /** Abstand der Fahrkamera (Weit/Mittel/Nah) anwenden. */
   setCarCameraDistance(distance: CarCameraDistance): void {
     this.camera.setDriveDistanceScale(carCameraDistanceFactor(distance));
+    this.lastExteriorMode = distance;
+    if (this.cameraMode === 'near' || this.cameraMode === 'medium' || this.cameraMode === 'far') {
+      this.cameraMode = distance;
+      this.interiorView = false;
+    }
+  }
+
+  /** Rückzentrierung hinter dem Auto (Aus/Niedrig/Normal/Stark). */
+  setCarCameraRecenter(strength: CarCameraRecenter): void {
+    this.camera.setRecenterStrength(recenterStrengthFactor(strength));
+  }
+
+  /** Kamerawackeln bei Tempo/Unfall an/aus. */
+  setCameraShake(enabled: boolean): void {
+    this.camera.setShakeEnabled(enabled === true);
+  }
+
+  /** Fahrzeug-Kamera setzen (Nah/Mittel/Fern/Ego/Kino). `notify` sendet Events. */
+  setCameraMode(mode: CarCameraMode, notify = false): void {
+    if (mode === 'ego') {
+      this.setInteriorView(true, notify);
+      return;
+    }
+    if (mode === 'cinematic') {
+      this.cameraMode = 'cinematic';
+      this.interiorView = false;
+      if (notify) this.emitCameraMode();
+      return;
+    }
+    this.lastExteriorMode = mode;
+    this.camera.setDriveDistanceScale(carCameraDistanceFactor(mode));
+    this.cameraMode = mode;
+    this.interiorView = false;
+    if (notify) this.emitCameraMode();
+  }
+
+  /** Kamera-Zyklus Nah → Mittel → Fern → Ego → Kino → Nah (Taste V / Touch-Knopf). */
+  cycleCameraMode(): void {
+    this.setCameraMode(nextCarCameraMode(this.cameraMode), true);
+  }
+
+  private emitCameraMode(): void {
+    this.bus?.emit('onCarViewChange', { view: this.cameraMode === 'ego' ? 'interior' : 'exterior' });
+    this.bus?.emit('onCarCameraModeChange', { mode: this.cameraMode });
   }
 
   /** Fahrzeug-Ansicht setzen (außen/innen). `notify` sendet onCarViewChange. */
   setInteriorView(active: boolean, notify = false): void {
     const next = active === true;
-    if (this.interiorView === next) return;
+    const nextMode: CarCameraMode = next ? 'ego' : this.lastExteriorMode;
+    const changed = this.interiorView !== next || this.cameraMode !== nextMode;
     this.interiorView = next;
-    if (notify) this.bus?.emit('onCarViewChange', { view: next ? 'interior' : 'exterior' });
+    this.cameraMode = nextMode;
+    if (!next) this.camera.setDriveDistanceScale(carCameraDistanceFactor(this.lastExteriorMode));
+    if (notify && changed) this.emitCameraMode();
   }
 
   /** Ansicht umschalten (Taste V / Touch-Knopf / Menü). */
@@ -333,6 +387,10 @@ export class VehicleManager {
 
   get isInteriorView(): boolean {
     return this.interiorView;
+  }
+
+  get activeCameraMode(): CarCameraMode {
+    return this.cameraMode;
   }
 
   /** Fotomodus: Innenansicht pausieren, damit das Auto von außen fotografiert werden kann. */
@@ -363,6 +421,7 @@ export class VehicleManager {
       for (const impact of entry.physics.impacts) {
         this.effects.spawnCollisionSparks(impact.x, 0.55, impact.z, impact.strength);
         this.audio.playImpact(clamp(impact.strength / 9, 0.3, 1.6));
+        if (isPlayer) this.camera.addImpactShake(clamp(impact.strength / 9, 0.25, 1.4));
         this.bus?.emit('onVehicleDamage', {
           vehicleId: entry.id,
           health: entry.physics.health,
@@ -423,9 +482,9 @@ export class VehicleManager {
     if (this.input.wasPressed('enterVehicle')) {
       this.toggleVehicle();
     }
-    // Ansicht innen/außen umschalten (Taste V / Touch-Knopf).
+    // Kamera umschalten (Taste V / Touch-Knopf): Nah → Mittel → Fern → Ego → Kino.
     if (this.input.wasPressed('cameraView') && this.active) {
-      this.toggleInteriorView();
+      this.cycleCameraMode();
     }
 
     for (const entry of this.vehicles) {
@@ -467,6 +526,7 @@ export class VehicleManager {
           driving: true,
           sprint: false,
           nitro: p.nitroActive,
+          cinematic: this.cameraMode === 'cinematic',
         });
       }
       this.audio.update(safeDt, {
@@ -645,6 +705,7 @@ export class VehicleManager {
     vehicles: number;
     onFoot: boolean;
     carView: 'exterior' | 'interior';
+    cameraMode: CarCameraMode;
     list: Array<{ id: string; name: string; x: number; z: number; template: boolean; health: number }>;
   } {
     const active = this.active;
@@ -660,6 +721,7 @@ export class VehicleManager {
       vehicles: this.vehicles.length,
       onFoot: this.onFoot,
       carView: this.interiorView ? 'interior' : 'exterior',
+      cameraMode: this.cameraMode,
       list: this.vehicles.map((v) => ({
         id: v.id,
         name: v.physics.spec.name,

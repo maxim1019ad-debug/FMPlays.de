@@ -1,5 +1,6 @@
 import type { InputAction, InputManager } from '../core/InputManager';
 import { normalizeStick } from '../core/analogInput';
+import { isLookTouchZone } from '../render/cameraLogic';
 import { TOUCH_BUTTON_LABELS } from './content';
 
 export interface TouchControlsOptions {
@@ -245,6 +246,10 @@ export class TouchControls {
 
   private handleCanvasDown = (event: PointerEvent): void => {
     if (!this.enabled || event.pointerType !== 'touch') return;
+    // Kamera-Wischen nur auf der rechten Bildschirmhälfte (links liegt der Joystick).
+    const viewportWidth = this.canvas.clientWidth || window.innerWidth;
+    if (!isLookTouchZone(event.clientX, viewportWidth)) return;
+    event.preventDefault();
     this.lookPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     try {
       this.canvas.setPointerCapture(event.pointerId);

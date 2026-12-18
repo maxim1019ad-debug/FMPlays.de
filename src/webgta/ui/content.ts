@@ -9,7 +9,7 @@ import type { WeaponId } from '../core/events';
 export const GAME_TITLE = 'WEB GTA';
 export const GAME_SUBTITLE = 'NEON BAY';
 /** Spielversion (sichtbar im Start- und Pausenmenü); pro Update-Chat +0.1. */
-export const WEBGTA_VERSION = 'v1.7';
+export const WEBGTA_VERSION = 'v1.8';
 export const GAME_TAGLINE = 'Open-World-Action in Neon Bay';
 
 /** Fiktive Waffennamen – identisch mit player/playerConfig.ts. */
@@ -22,19 +22,20 @@ export const WEAPON_LABELS: Readonly<Record<WeaponId, string>> = {
 
 export const TUTORIAL_DESKTOP =
   'Laufen: WASD · Sprint (Ausdauer): Shift · Springen/Klettern: Leertaste · ' +
-  'Ducken/Tauchen: C oder Strg · Kamera: Maus (Doppelklick sperrt den Zeiger) · Fahrzeug ein/aus: F · ' +
+  'Ducken/Tauchen: C oder Strg · Kamera: Maus (Doppelklick sperrt den Zeiger) · Zielen (ADS): Rechtsklick · ' +
+  'Kamera im Auto: V (Nah/Mittel/Fern/Ego/Kino) · Fahrzeug ein/aus: F · ' +
   'Mission/Interaktion: E · Deckung: G · Waffe ziehen: Q oder 1–4 · ' +
-  'Schießen: Linksklick · Zielen: Rechtsklick · ' +
+  'Schießen: Linksklick · ' +
   'Nachladen: R (zu Fuß) · Hupe: H (im Auto) · Radio-Sender: R (im Auto) · Radio stumm: M (im Auto) · ' +
-  'Ansicht innen/außen: V (im Auto) · Medkit: M · Fallschirm: K · Hilfe: H (zu Fuß) · Foto: F10 · Pause: ESC';
+  'Medkit: M · Fallschirm: K · Hilfe: H (zu Fuß) · Foto: F10 · Pause: ESC';
 
 export const TUTORIAL_TOUCH =
-  'Laufen/Lenken: Joystick links (analog) · Kamera: über die Szene wischen · ' +
+  'Laufen/Lenken: Joystick links (analog) · Kamera: rechte Bildschirmhälfte wischen (nicht auf Buttons) · ' +
   'Gas, Bremse, Sprint/Nitro, Handbremse, Sprung, Ducken, Schießen, Nachladen, Zielen: Buttons rechts · ' +
   'Ein-/Aussteigen & Interagieren/Mission: EIN/AUS · Waffe wechseln: WAFFE · ' +
   'Deckung: Button DECKUNG · Tauchen/Ducken: Button TAUCHEN · ' +
   'Medkit: Button MEDKIT · Fallschirm: Button SCHIRM · ' +
-  'Im Auto: Buttons HUPE und RADIO rechts · Ansicht innen/außen: Button ANSICHT · ' +
+  'Im Auto: Buttons HUPE und RADIO rechts · Kamera Nah/Mittel/Fern/Ego/Kino: Button KAMERA · ' +
   'Hilfe: ? oben links · Foto: Kamera-Knopf · Pause: Button oben links';
 
 export const TUTORIAL_DURATION_SEC = 12;
@@ -52,7 +53,9 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Ducken / Schleichen / Tauchen', 'C / Strg halten (in Pause: Halten / Umschalten)'],
       ['Deckung', 'G'],
       ['Deckungswechsel', 'in Deckung Sprint + Richtung'],
-      ['Kamera', 'Maus (Doppelklick = Zeiger sperren)'],
+      ['Kamera', 'Maus (Doppelklick = Zeiger sperren), 360° frei'],
+      ['Zielen (ADS)', 'Rechte Maustaste – über die rechte Schulter, Fadenkreuz, Ziel-Zoom'],
+      ['Scharfschützen-Zielfernrohr', 'Rechte Maustaste – starker Zoom (sobald ein Scharfschützengewehr ausgerüstet ist)'],
       ['Interagieren / Mission starten', 'E'],
       ['Fahrzeug ein/aus', 'F'],
       ['Waffe ziehen / wechseln', 'Q oder 1–4'],
@@ -74,7 +77,7 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Hupe', 'H'],
       ['Radio-Sender weiter', 'R'],
       ['Radio stumm / an', 'M'],
-      ['Ansicht innen / außen', 'V'],
+      ['Kamera umschalten', 'V – Nah / Mittel / Fern / Ego (Cockpit) / Kino'],
     ],
   },
   {
@@ -90,12 +93,12 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
     title: 'Handy (Touch)',
     rows: [
       ['Joystick links', 'Laufen (360°) / im Auto lenken'],
-      ['Szene wischen', 'Kamera drehen'],
+      ['Rechte Bildschirmhälfte wischen', 'Kamera 360° drehen (nicht auf den Touch-Knöpfen)'],
       ['Buttons rechts', 'Gas, Bremse, Handbremse, Sprint/Nitro, Sprung, Ducken, EIN/AUS, Waffe, Feuer, Nachladen, Zielen, DECKUNG, TAUCHEN, MEDKIT, SCHIRM'],
       ['Sprint-Button', 'Rechte Spalte, mind. 44 px – halten zum Sprinten'],
       ['Ducken-Button', 'Tippen (Umschalten) oder halten (Einstellung Pause: Ducken)'],
       ['HUPE / RADIO (im Auto)', 'Buttons rechts oben'],
-      ['Ansicht innen / außen (im Auto)', 'Button ANSICHT rechts unten'],
+      ['Kamera im Auto (Nah/Mittel/Fern/Ego/Kino)', 'Button KAMERA rechts oben (mind. 44 px)'],
       ['Hilfe / Pause', '? bzw. Button oben links'],
       ['Fotomodus', 'Kamera-Knopf oben links'],
     ],
@@ -114,6 +117,11 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
     title: 'Pausenmenü',
     rows: [
       ['Zielhilfe', 'An / Aus'],
+      ['Kamera-Empfindlichkeit', 'Niedrig / Normal / Hoch'],
+      ['Kamera Y invertieren', 'An / Aus'],
+      ['Kamera-Wackeln', 'An / Aus'],
+      ['Kamera im Auto', 'Nah / Mittel / Weit / Ego / Kino'],
+      ['Kamera-Rückzentrierung', 'Aus / Niedrig / Normal / Stark'],
       ['Lenk-Empfindlichkeit', 'Niedrig / Normal / Hoch'],
       ['Joystick (Touch)', 'Analog / Digital'],
       ['Ducken', 'Halten / Umschalten'],
@@ -181,7 +189,7 @@ export const TOUCH_BUTTON_LABELS = {
   fire: 'Feuer',
   reload: 'Nachladen',
   aim: 'Zielen',
-  view: 'Ansicht',
+  view: 'Kamera',
   dive: 'Tauchen',
   cover: 'Deckung',
   heal: 'Medkit',

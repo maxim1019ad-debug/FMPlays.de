@@ -5,7 +5,13 @@ import type { GameLoop } from '../core/GameLoop';
 import type { InputManager } from '../core/InputManager';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
 import { Haptics } from '../core/haptics';
-import { isValidCarView, type CarCameraDistance, type CarView } from '../save/SaveManager';
+import {
+  isValidCarView,
+  type CarCameraDistance,
+  type CarCameraMode,
+  type CarCameraRecenter,
+  type CarView,
+} from '../save/SaveManager';
 import type {
   CrouchMode,
   GameSave,
@@ -57,6 +63,14 @@ export interface GameUiOptions {
   onLookSensitivity?(value: LookSensitivity): void;
   /** Abstand der Fahrkamera (Weit/Mittel/Nah) weitergeben. */
   onCarCameraDistance?(value: CarCameraDistance): void;
+  /** Fahrzeug-Kamera (Nah/Mittel/Fern/Ego/Kino) weitergeben. */
+  onCarCameraMode?(value: CarCameraMode): void;
+  /** Rückzentrierung der Fahrkamera weitergeben. */
+  onCarCameraRecenter?(value: CarCameraRecenter): void;
+  /** Blick vertikal invertieren. */
+  onInvertY?(enabled: boolean): void;
+  /** Kamerawackeln an/aus. */
+  onCameraShake?(enabled: boolean): void;
   /** Fahrzeug-Ansicht (außen/innen) weitergeben. */
   onCarView?(value: CarView): void;
   /** Joystick-Modus (analog/digital) weitergeben. */
@@ -108,6 +122,10 @@ export class GameUi {
   private readonly onSteeringSensitivityCallback?: (value: SteeringSensitivity) => void;
   private readonly onLookSensitivityCallback?: (value: LookSensitivity) => void;
   private readonly onCarCameraDistanceCallback?: (value: CarCameraDistance) => void;
+  private readonly onCarCameraModeCallback?: (value: CarCameraMode) => void;
+  private readonly onCarCameraRecenterCallback?: (value: CarCameraRecenter) => void;
+  private readonly onInvertYCallback?: (enabled: boolean) => void;
+  private readonly onCameraShakeCallback?: (enabled: boolean) => void;
   private readonly onCarViewCallback?: (value: CarView) => void;
   private readonly onJoystickModeCallback?: (mode: JoystickMode) => void;
   private readonly onCrouchModeCallback?: (mode: CrouchMode) => void;
@@ -200,6 +218,10 @@ export class GameUi {
     this.onSteeringSensitivityCallback = options.onSteeringSensitivity;
     this.onLookSensitivityCallback = options.onLookSensitivity;
     this.onCarCameraDistanceCallback = options.onCarCameraDistance;
+    this.onCarCameraModeCallback = options.onCarCameraMode;
+    this.onCarCameraRecenterCallback = options.onCarCameraRecenter;
+    this.onInvertYCallback = options.onInvertY;
+    this.onCameraShakeCallback = options.onCameraShake;
     this.onCarViewCallback = options.onCarView;
     this.onJoystickModeCallback = options.onJoystickMode;
     this.onCrouchModeCallback = options.onCrouchMode;
@@ -249,6 +271,10 @@ export class GameUi {
       onSteeringSensitivity: (value) => this.changeSteeringSensitivity(value),
       onLookSensitivity: (value) => this.changeLookSensitivity(value),
       onCarCameraDistance: (value) => this.changeCarCameraDistance(value),
+      onCarCameraMode: (value) => this.changeCarCameraMode(value),
+      onCarCameraRecenter: (value) => this.changeCarCameraRecenter(value),
+      onInvertY: (enabled) => this.changeInvertY(enabled),
+      onCameraShake: (enabled) => this.changeCameraShake(enabled),
       onCarView: (value) => this.changeCarView(value),
       onJoystickMode: (mode) => this.changeJoystickMode(mode),
       onVibration: (enabled) => this.changeVibration(enabled),
@@ -268,6 +294,10 @@ export class GameUi {
     this.onSteeringSensitivityCallback?.(settings.steeringSensitivity);
     this.onLookSensitivityCallback?.(settings.lookSensitivity);
     this.onCarCameraDistanceCallback?.(settings.carCameraDistance);
+    this.onCarCameraModeCallback?.(settings.carCameraMode);
+    this.onCarCameraRecenterCallback?.(settings.carCameraRecenter);
+    this.onInvertYCallback?.(settings.invertY);
+    this.onCameraShakeCallback?.(settings.cameraShake);
     this.onCarViewCallback?.(settings.carView);
     this.onJoystickModeCallback?.(settings.joystickMode);
     this.onCrouchModeCallback?.(settings.crouchMode);
@@ -367,6 +397,10 @@ export class GameUi {
     this.onSteeringSensitivityCallback?.(state.settings.steeringSensitivity);
     this.onLookSensitivityCallback?.(state.settings.lookSensitivity);
     this.onCarCameraDistanceCallback?.(state.settings.carCameraDistance);
+    this.onCarCameraModeCallback?.(state.settings.carCameraMode);
+    this.onCarCameraRecenterCallback?.(state.settings.carCameraRecenter);
+    this.onInvertYCallback?.(state.settings.invertY);
+    this.onCameraShakeCallback?.(state.settings.cameraShake);
     this.onCarViewCallback?.(state.settings.carView);
     this.onJoystickModeCallback?.(state.settings.joystickMode);
     this.onCrouchModeCallback?.(state.settings.crouchMode);
@@ -523,8 +557,42 @@ export class GameUi {
     this.menus.setSettings(this.save.state.settings);
   }
 
+  private changeCarCameraMode(value: CarCameraMode): void {
+    const exterior = value === 'near' || value === 'medium' || value === 'far';
+    this.save.updateSettings({
+      carCameraMode: value,
+      ...(exterior ? { carCameraDistance: value } : {}),
+      carView: value === 'ego' ? 'interior' : 'exterior',
+    });
+    this.save.save('settings');
+    this.onCarCameraModeCallback?.(value);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeCarCameraRecenter(value: CarCameraRecenter): void {
+    this.save.updateSettings({ carCameraRecenter: value });
+    this.save.save('settings');
+    this.onCarCameraRecenterCallback?.(value);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeInvertY(enabled: boolean): void {
+    this.save.updateSettings({ invertY: enabled });
+    this.save.save('settings');
+    this.onInvertYCallback?.(enabled);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeCameraShake(enabled: boolean): void {
+    this.save.updateSettings({ cameraShake: enabled });
+    this.save.save('settings');
+    this.onCameraShakeCallback?.(enabled);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
   private changeCarView(value: CarView): void {
-    this.save.updateSettings({ carView: value });
+    const mode: CarCameraMode = value === 'interior' ? 'ego' : 'medium';
+    this.save.updateSettings({ carView: value, carCameraMode: mode });
     this.save.save('settings');
     this.onCarViewCallback?.(value);
     this.menus.setSettings(this.save.state.settings);
@@ -534,6 +602,22 @@ export class GameUi {
   syncCarViewSetting(value: CarView): void {
     if (!isValidCarView(value)) return;
     this.save.updateSettings({ carView: value });
+    this.save.save('settings');
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  /** Kamera-Modus aus dem laufenden Spiel (Taste V / Touch-Knopf) im Save sichern. */
+  syncCarCameraModeSetting(value: CarCameraMode): void {
+    if (value === 'ego') {
+      this.syncCarViewSetting('interior');
+    } else {
+      this.syncCarViewSetting('exterior');
+    }
+    const exterior = value === 'near' || value === 'medium' || value === 'far';
+    this.save.updateSettings({
+      carCameraMode: value,
+      ...(exterior ? { carCameraDistance: value } : {}),
+    });
     this.save.save('settings');
     this.menus.setSettings(this.save.state.settings);
   }

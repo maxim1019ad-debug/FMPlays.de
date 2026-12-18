@@ -33,7 +33,9 @@ Es gibt Tag und Nacht und manchmal Regen.
 | Ducken / Schleichen / Tauchen | C oder Strg (halten; im Wasser halten = abtauchen; in der Pause auf „Umschalten“ stellbar) |
 | Deckung an / aus | G |
 | Deckungswechsel | In Deckung Shift + Richtung (Sprint/Dash zur nächsten Deckung) |
-| Kamera drehen | Maus (Doppelklick sperrt den Zeiger) |
+| Kamera drehen | Maus (Doppelklick sperrt den Zeiger), volle 360°-Drehung mit sanftem Nachziehen |
+| Zielen (ADS) | Rechte Maustaste – Blick über die rechte Schulter, Fadenkreuz, Ziel-Zoom |
+| Scharfschützen-Zielfernrohr | Rechte Maustaste mit Scharfschützengewehr – starker Zoom (Sobald die Waffe im Spiel ist) |
 | Reden / Mission / Laden | E |
 | Wohnungstür: kaufen / betreten / verlassen | E |
 | Im Safehouse: schlafen / Waffenschrank | E an Bett oder Schrank |
@@ -61,15 +63,34 @@ Zum Start teleportieren (nur Story-Modus) | T oder Knopf „Zum Start“ / „Zu
 | Hupe | H |
 | Radio-Sender wechseln | R |
 | Radio stumm | M |
+| Kamera umschalten | V – Nah / Mittel / Fern / Ego (Cockpit) / Kino |
 | Aussteigen | F |
+
+**Fahrzeug-Kameras:** Mit **V** (am Handy **KAMERA**) schaltest du durch **Nah**, **Mittel**, **Fern**,
+**Ego** (Cockpit-Innenansicht) und **Kino** (langsame Schwenk-Kamera). Bei **Ego** siehst du aus dem
+Auto heraus. Der Blickwinkel (FOV) wird bei Tempo und Nitro weiter. Bei schneller Fahrt und bei
+Unfällen wackelt die Kamera leicht. Nach Kurven richtet sich die Kamera hinter dem Auto wieder
+aus – wie stark, stellst du in der Pause unter **Kamera-Rückzentrierung** ein.
+
+## Kamera zu Fuß
+
+- Die Kamera dreht sich **360°** um dich. Am PC mit der Maus (Doppelklick sperrt den Zeiger),
+  am Handy durch **Wischen auf der rechten Bildschirmhälfte** (nicht auf den Knöpfen).
+- Die Kamera folgt der Maus bzw. dem Finger mit sanftem **Damping** (weiches Nachziehen).
+- **Kollision (Spring-Arm):** Wände und Gebäude schieben die Kamera nach vorn, sie ragt nie in eine Wand.
+- **Zielen (ADS):** Rechte Maustaste bzw. Knopf **Zielen** hält – die Kamera geht über die **rechte
+  Schulter**, das **Fadenkreuz** wird größer und der Blickwinkel zoomt je nach Waffe.
+- **Zoom:** Beim Zielen zoomt die Kamera. Ein Scharfschützengewehr nutzt einen starken Zielfernrohr-Zoom
+  (4×).
 
 ## Steuerung am Handy
 
 - **Joystick links**: laufen (in alle Richtungen). Im Auto lenkst du damit und gibst Gas oder
   bremst.
-- **Wischen auf dem Bild**: Kamera drehen.
+- **Rechte Bildschirmhälfte wischen**: Kamera 360° drehen (nicht auf den Touch-Knöpfen; links ist der Joystick).
 - **Knöpfe rechts**: Gas, Bremse, Handbremse, **Sprint** (zu Fuß) / Nitro (im Auto), **Sprung**,
-  **Ducken**, EIN/AUS, Waffe, Feuer, Nachladen, Zielen, Ansicht. Dazu **TAUCHEN** (im Wasser
+  **Ducken**, EIN/AUS, Waffe, Feuer, Nachladen, Zielen, **KAMERA** (mindestens 44 px, schaltet
+  Nah / Mittel / Fern / Ego / Kino). Dazu **TAUCHEN** (im Wasser
   halten = abtauchen, an Land = ducken), **DECKUNG** (an/aus), **MEDKIT** und **SCHIRM**. Alle
   Knöpfe sind mindestens 44 px groß. Der Sprint-Knopf sitzt in der rechten Spalte und ist mit dem
   Daumen gut erreichbar.
@@ -84,12 +105,16 @@ Zum Start teleportieren (nur Story-Modus) | T oder Knopf „Zum Start“ / „Zu
 - **Oben links**: Pause, **?** für die Hilfe, **Karte** (große Stadtkarte) und der **Kamera-Knopf** für den Fotomodus.
 
 Tipp: In der Pause kannst du **Lenk-Empfindlichkeit** (Niedrig, Normal, Hoch), **Kamera-Empfindlichkeit**
-(Niedrig, Normal, Hoch), **Kamera im Auto** (Weit, Mittel, Nah), **Joystick** (Analog oder Digital),
-**Ducken** (Halten oder Umschalten), **Vibration** (An oder Aus) und die **Zielhilfe** (An oder Aus) einstellen. Kamera-Empfindlichkeit
-ändert, wie schnell sich die Kamera mit Maus oder Finger dreht. Kamera im Auto ändert den Abstand
-der Fahrkamera. Beide Einstellungen findest du auch im Startmenü unter Einstellungen. Die Zielhilfe
-ist standardmäßig an und hilft besonders am Handy beim Treffen. Vibration ist nur auf Geräten an,
-die sie unterstützen (am Handy standardmäßig an, am PC aus).
+(Niedrig, Normal, Hoch), **Kamera Y invertieren** (An oder Aus), **Kamera-Wackeln** (An oder Aus),
+**Kamera im Auto** (Nah, Mittel, Weit, Ego, Kino), **Kamera-Rückzentrierung** (Aus, Niedrig, Normal, Stark),
+**Joystick** (Analog oder Digital), **Ducken** (Halten oder Umschalten), **Vibration** (An oder Aus) und die
+**Zielhilfe** (An oder Aus) einstellen. Kamera-Empfindlichkeit ändert, wie schnell sich die Kamera mit
+Maus oder Finger dreht. **Kamera Y invertieren** dreht die senkrechte Blickrichtung um.
+**Kamera-Wackeln** schaltet das leichte Wackeln bei Tempo und Unfällen an oder aus.
+**Kamera-Rückzentrierung** stellt ein, wie stark die Fahrkamera nach Kurven wieder hinter dem Auto
+steht. Alle Einstellungen werden im Spielstand gespeichert und stehen auch im Startmenü unter
+Einstellungen. Die Zielhilfe ist standardmäßig an und hilft besonders am Handy beim Treffen.
+Vibration ist nur auf Geräten an, die sie unterstützen (am Handy standardmäßig an, am PC aus).
 
 ## Bewegung zu Fuß: Sprint, Springen, Klettern, Ducken
 
@@ -189,7 +214,7 @@ nächsten Missionsstart.
   hell auf. Der Teleport kostet kein Leben und keinen Schaden; die Mission läuft danach normal
   weiter. Das Navi führt dich dann wie gewohnt vom Start zum Ziel. Das geht auch bei Kapitel- und
   Beat-Zielen und wenn du im Story-Modus zurück ins freie Spiel gehst.
-- **Spielversion:** Im Start- und Pausenmenü steht die Version **v1.6**.
+- **Spielversion:** Im Start- und Pausenmenü steht die Version **v1.8**.
 - **Taste B** öffnet und schließt die große Karte.
 
 ## Begehbare Gebäude

@@ -1,7 +1,15 @@
 import * as THREE from 'three';
-import { rayBoxes, type WorldBox } from '../player/collision';
+import { type WorldBox } from '../player/collision';
 import { clamp } from '../vehicle/vehicleData';
 import { interiorLookYaw } from '../vehicle/carView';
+import {
+  CAMERA_BASE_FOV,
+  driveFovTarget,
+  recenterAzimuth,
+  shakeIntensity,
+  shakeOffset,
+  springArmDistance,
+} from './cameraLogic';
 
 interface Spring1D {
   v: number;
@@ -58,9 +66,11 @@ export interface CameraUpdateOptions {
   /** Sprint (zu Fuß) oder Nitro (im Auto). */
   sprint: boolean;
   nitro: boolean;
+  /** Kino-Kamera: langsame, weite Schwenkfahrt um das Auto. */
+  cinematic?: boolean;
 }
 
-const BASE_FOV = 62;
+const BASE_FOV = CAMERA_BASE_FOV;
 const MIN_DISTANCE = 3.2;
 const MAX_DISTANCE = 11;
 const WALL_MARGIN = 0.35;
@@ -98,6 +108,11 @@ export class ThirdPersonCamera {
   private currentDistance = DRIVE_DISTANCE;
   private _lookSensitivityScale = 1;
   private _driveDistanceScale = 1;
+  private _recenterFactor = 1;
+  private _shakeEnabled = true;
+  private impactShake = 0;
+  private shakeTime = 0;
+  private cinematicTime = 0;
 
   private readonly pivot = new THREE.Vector3();
   private readonly dampedPivot = new THREE.Vector3();
@@ -174,6 +189,31 @@ export class ThirdPersonCamera {
     return this._driveDistanceScale;
   }
 
+  /** Wie stark die Kamera hinter dem Auto zurückzentriert (0 = aus, 1 = normal). */
+  setRecenterStrength(factor: number): void {
+    this._recenterFactor = Number.isFinite(factor) ? clamp(factor, 0, 2.5) : 1;
+  }
+
+  get recenterStrength(): number {
+    return this._recenterFactor;
+  }
+
+  /** Kamerawackeln bei Tempo/Unfall an/aus. */
+  setShakeEnabled(enabled: boolean): void {
+    this._shakeEnabled = enabled === true;
+    if (!this._shakeEnabled) this.impactShake = 0;
+  }
+
+  get shakeEnabled(): boolean {
+    return this._shakeEnabled;
+  }
+
+  /** Kurzer Unfall-Impuls (0..1,5) für das Kamerawackeln. */
+  addImpactShake(intensity: number): void {
+    if (!Number.isFinite(intensity) || intensity <= 0) return;
+    this.impactShake = Math.min(1.5, Math.max(this.impactShake, intensity));
+  }
+
   addLookDelta(dx: number, dy: number, sensitivity = 0.0024): void {
     if (dx === 0 && dy === 0) return;
     const scaled = sensitivity * this._lookSensitivityScale;
@@ -210,7 +250,11 @@ export class ThirdPersonCamera {
     const smooth = 1 - Math.exp(-safeDt * 6);
     this.interiorYaw += (interiorLookYaw(options.steerNorm * 0.58) - this.interiorYaw) * smooth;
     this.interiorRoll += (clamp(options.roll, -0.2, 0.2) * 0.7 - this.interiorRoll) * smooth;
-    this.camera.position.set(px, options.eyeY, pz);
+    this.tickShake(safeDt);
+    const shake = this._shakeEnabled
+      ? shakeOffset(shakeIntensity(options.speed, options.maxSpeed, this.impactShake), this.shakeTime, 2)
+      : { x: 0, y: 0, z: 0 };
+    this.camera.position.set(px + shake.x * 0.4, options.eyeY + shake.y * 0.4, pz + shake.z * 0.4);
     const yaw = heading + this.interiorYaw;
     this.camera.up.set(0, 1, 0);
     this.camera.lookAt(px + Math.sin(yaw) * 10, options.eyeY - 0.35, pz + Math.cos(yaw) * 10);
@@ -227,10 +271,18 @@ export class ThirdPersonCamera {
     this.hasPivot = true;
   }
 
+  private tickShake(safeDt: number): void {
+    this.shakeTime += safeDt;
+    this.impactShake *= Math.exp(-6 * safeDt);
+    if (this.impactShake < 0.005) this.impactShake = 0;
+  }
+
   update(dt: number, focus: THREE.Vector3, options: CameraUpdateOptions): void {
     const safeDt = clamp(dt, 0.0001, 0.08);
     this.sinceUserLook += safeDt;
     this.sinceUserZoom += safeDt;
+    this.cinematicTime += safeDt;
+    this.tickShake(safeDt);
     const speedFrac = options.driving ? clamp(options.speed / Math.max(1, options.maxSpeed), 0, 1.2) : clamp(options.speed / 8, 0, 1);
 
     // Blick etwas voraus beim Fahren.
@@ -251,29 +303,42 @@ export class ThirdPersonCamera {
     this.dampedPivot.y = smoothDamp(this.dampedPivot.y, this.pivot.y, this.pivotVel.y, 0.12, safeDt);
     this.dampedPivot.z = smoothDamp(this.dampedPivot.z, this.pivot.z, this.pivotVel.z, 0.09, safeDt);
 
+    // Kino-Kamera: langsamer Schwenk seitlich/über dem Auto, kein Zurückzentrieren.
+    if (options.driving && options.cinematic) {
+      const behind = options.heading + Math.PI;
+      this.targetAzimuth = behind + Math.sin(this.cinematicTime * 0.32) * 1.05;
+      this.targetPolar = 0.95 + Math.sin(this.cinematicTime * 0.21) * 0.08;
+      this.userDistance = 10.5;
+      this.sinceUserZoom = -10;
+    }
+
     // Orbit-Winkel weich nachführen.
     const orbitSmooth = 1 - Math.exp(-safeDt * 16);
     this.azimuth += angleDifference(this.targetAzimuth, this.azimuth) * orbitSmooth;
     this.polar += (this.targetPolar - this.polar) * orbitSmooth;
 
     // Beim Fahren richtet sich die Kamera nach kurzer Zeit sanft wieder hinter dem Auto aus.
-    if (options.driving && this.sinceUserLook > 1.0 && options.speed > 2) {
+    if (options.driving && !options.cinematic && this.sinceUserLook > 1.0 && options.speed > 2) {
       const behind = options.heading + Math.PI;
-      const rate = 1 - Math.exp(-safeDt * clamp(options.speed / 10, 0.25, 1.4));
-      const drift = angleDifference(behind, this.targetAzimuth);
-      this.targetAzimuth += drift * rate * 0.9;
+      const prev = this.targetAzimuth;
+      this.targetAzimuth = recenterAzimuth(prev, behind, safeDt, options.speed, this._recenterFactor);
+      const rate = 1 - Math.exp(-safeDt * clamp(options.speed / 10, 0.25, 1.4) * this._recenterFactor);
       // Auch die Neigung langsam in die Standard-Fahrperspektive zurückführen.
       this.targetPolar += (1.16 - this.targetPolar) * rate * 0.35;
     }
 
     // Abstand: etwas weiter bei Tempo, Zoom per Rad wird langsam zurückgesetzt.
-    if (this.sinceUserZoom > 3) {
-      const baseDistance = options.driving
-        ? DRIVE_DISTANCE * this._driveDistanceScale
-        : ON_FOOT_DISTANCE;
-      this.userDistance = smoothDamp(this.userDistance, baseDistance, this.distVel, 1.6, safeDt);
+    if (options.driving && options.cinematic) {
+      this.targetDistance = this.userDistance + speedFrac * 0.9;
+    } else {
+      if (this.sinceUserZoom > 3) {
+        const baseDistance = options.driving
+          ? DRIVE_DISTANCE * this._driveDistanceScale
+          : ON_FOOT_DISTANCE;
+        this.userDistance = smoothDamp(this.userDistance, baseDistance, this.distVel, 1.6, safeDt);
+      }
+      this.targetDistance = this.userDistance + speedFrac * (options.driving ? 0.9 : 0);
     }
-    this.targetDistance = this.userDistance + speedFrac * (options.driving ? 0.9 : 0);
 
     const sinPolar = Math.sin(this.polar);
     const dirX = sinPolar * Math.sin(this.azimuth);
@@ -284,19 +349,14 @@ export class ThirdPersonCamera {
     // Kollisionsschutz gegen Wände: AABB-Strahl (Stadt) oder Mesh-Raycast (Showcase).
     let allowedDistance = this.targetDistance;
     if (this.collisionBoxes.length > 0) {
-      const wallT = rayBoxes(
-        this.dampedPivot.x,
-        this.dampedPivot.y,
-        this.dampedPivot.z,
-        this.tempDir.x,
-        this.tempDir.y,
-        this.tempDir.z,
+      allowedDistance = springArmDistance(
+        this.dampedPivot,
+        this.tempDir,
+        this.targetDistance,
         this.collisionBoxes,
-        this.targetDistance + WALL_MARGIN,
+        WALL_MARGIN,
+        0.8,
       );
-      if (Number.isFinite(wallT)) {
-        allowedDistance = clamp(wallT - WALL_MARGIN, 0.8, this.targetDistance);
-      }
     } else if (this.collisionTargets.length > 0) {
       this.raycaster.set(this.dampedPivot, this.tempDir);
       this.raycaster.near = 0.05;
@@ -325,11 +385,21 @@ export class ThirdPersonCamera {
     this.lookTarget.copy(this.dampedPivot).addScaledVector(this.tempForward, options.driving ? 1.6 : 0.4);
     this.camera.lookAt(this.lookTarget);
 
-    // Dynamischer FOV-Boost.
+    // Leichter Shake bei Tempo und kurzer Unfall-Impuls.
+    if (this._shakeEnabled) {
+      const intensity = shakeIntensity(options.speed, options.maxSpeed, this.impactShake);
+      if (intensity > 0.0001) {
+        const off = shakeOffset(intensity, this.shakeTime, 0);
+        this.camera.position.x += off.x;
+        this.camera.position.y += off.y;
+        this.camera.position.z += off.z;
+      }
+    }
+
+    // Dynamischer FOV-Boost (steigt mit Tempo, Nitro zusaetzlich).
     let fovTarget = BASE_FOV;
     if (options.driving) {
-      fovTarget += speedFrac * 6.5;
-      if (options.nitro) fovTarget += 8;
+      fovTarget = driveFovTarget(BASE_FOV, options.speed, options.maxSpeed, options.nitro);
     } else if (options.sprint) {
       fovTarget += 4;
     }
