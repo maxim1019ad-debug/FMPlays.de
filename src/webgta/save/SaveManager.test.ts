@@ -1,0 +1,197 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { EventBus } from '../core/EventBus.ts';
+import type { WebGtaEvents } from '../core/events.ts';
+import {
+  LEGACY_SETTINGS_KEY,
+  SAVE_KEY,
+  SAVE_VERSION,
+  SaveManager,
+  createDefaultSave,
+  sanitizeSave,
+  type StorageLike,
+} from './SaveManager.ts';
+
+class MemoryStorage implements StorageLike {
+  readonly map = new Map<string, string>();
+  getItem(key: string): string | null {
+    return this.map.get(key) ?? null;
+  }
+  setItem(key: string, value: string): void {
+    this.map.set(key, value);
+  }
+  removeItem(key: string): void {
+    this.map.delete(key);
+  }
+}
+
+test('Startwerte enthalten alle Felder des Speicherformats', () => {
+  const save = createDefaultSave(1000);
+  assert.equal(save.version, SAVE_VERSION);
+  assert.equal(save.savedAt, 1000);
+  for (const key of [
+    'version',
+    'savedAt',
+    'player',
+    'weapons',
+    'wanted',
+    'vehicle',
+    'time',
+    'missions',
+    'pickups',
+    'stats',
+    'settings',
+  ]) {
+    assert.ok(key in save, `Feld ${key} fehlt`);
+  }
+  assert.equal(save.player.health, 100);
+  assert.equal(save.player.cash, 500);
+  assert.equal(save.weapons.active, 'fists');
+  assert.equal(save.wanted.level, 0);
+  assert.equal(save.time.day, 1);
+});
+
+test('Speichern und Laden erhält Werte unter nebelhafen.save.v1', () => {
+  const storage = new MemoryStorage();
+  let clock = 5000;
+  const manager = new SaveManager({ storage, now: () => clock, browserTimer: false });
+  assert.equal(SAVE_KEY, 'nebelhafen.save.v1');
+  assert.equal(manager.status, 'missing');
+
+  manager.updatePlayer({ x: 12.5, z: -8, cash: 12345, health: 80, armor: 40 });
+  manager.updateWeapons({ owned: ['fists', 'pistol', 'smg'], active: 'smg' });
+  manager.setWeaponSlot('smg', 25, 60);
+  manager.updateWanted({ level: 3, heat: 0.5, inPursuit: true });
+  manager.updateVehicle({ id: 'car-7', name: 'Kurier Kombi', health: 90, x: 3, y: 0, z: 4, heading: 1 });
+  manager.updateTime({ hours: 21.5, day: 2 });
+  manager.updateMissions({ active: 'hafen-kurier', checkpointIndex: 1 });
+  manager.addCollectedPickup('pickup-1');
+  manager.updateStats({ shotsFired: 5 });
+  manager.updateSettings({ preset: 'high', volume: 0.4, touchControls: 'on' });
+
+  clock = 9000;
+  assert.equal(manager.save('manual'), true);
+  const raw = storage.getItem(SAVE_KEY);
+  assert.ok(raw);
+  const parsed = JSON.parse(raw) as { savedAt: number; version: number };
+  assert.equal(parsed.savedAt, 9000);
+  assert.equal(parsed.version, SAVE_VERSION);
+  // Preset wird zusätzlich für die Engine gespiegelt.
+  assert.deepEqual(JSON.parse(storage.getItem(LEGACY_SETTINGS_KEY) ?? '{}'), { preset: 'high' });
+
+  const second = new SaveManager({ storage, now: () => clock, browserTimer: false });
+  assert.equal(second.status, 'ok');
+  assert.equal(second.hasSave(), true);
+  const loaded = second.state;
+  assert.equal(loaded.player.x, 12.5);
+  assert.equal(loaded.player.cash, 12345);
+  assert.equal(loaded.weapons.active, 'smg');
+  assert.equal(loaded.weapons.slots.smg.reserve, 60);
+  assert.equal(loaded.wanted.level, 3);
+  assert.equal(loaded.vehicle.name, 'Kurier Kombi');
+  assert.equal(loaded.time.hours, 21.5);
+  assert.equal(loaded.missions.active, 'hafen-kurier');
+  assert.deepEqual(loaded.pickups.collected, ['pickup-1']);
+  assert.equal(loaded.stats.shotsFired, 5);
+  assert.equal(loaded.settings.volume, 0.4);
+  assert.equal(loaded.settings.touchControls, 'on');
+});
+
+test('sanitizeSave füllt fehlende Felder und korrigiert ungültige Werte', () => {
+  const state = sanitizeSave({
+    player: { health: 999, cash: -50, x: 'kaputt' },
+    weapons: { active: 'laser', owned: ['pistol', 'unbekannt'], slots: { pistol: { magazine: -3 } } },
+    wanted: { level: 99 },
+    time: { hours: 30 },
+    settings: { preset: 'ultra', volume: 5 },
+  });
+  assert.equal(state.player.health, 100);
+  assert.equal(state.player.cash, 0);
+  assert.equal(state.player.x, 0);
+  assert.equal(state.weapons.active, 'fists');
+  assert.ok(state.weapons.owned.includes('fists'));
+  assert.ok(!state.weapons.owned.includes('unbekannt' as never));
+  assert.equal(state.weapons.slots.pistol.magazine, 0);
+  assert.equal(state.weapons.slots.smg.magazine, 30);
+  assert.equal(state.wanted.level, 5);
+  assert.equal(state.time.hours, 0);
+  assert.equal(state.settings.preset, 'medium');
+  assert.equal(state.settings.volume, 1);
+  assert.deepEqual(state.missions.completed, []);
+});
+
+test('Defektes JSON und unbekannte Version starten sauber neu', () => {
+  const corruptStorage = new MemoryStorage();
+  corruptStorage.setItem(SAVE_KEY, '{ das ist kein json');
+  const corrupt = new SaveManager({ storage: corruptStorage, browserTimer: false });
+  assert.equal(corrupt.status, 'corrupt');
+  assert.equal(corrupt.hasSave(), false);
+  assert.equal(corrupt.state.player.cash, 500);
+  assert.equal(corruptStorage.getItem(SAVE_KEY), null);
+
+  const oldStorage = new MemoryStorage();
+  oldStorage.setItem(SAVE_KEY, JSON.stringify({ version: 42, player: { cash: 999999 } }));
+  const old = new SaveManager({ storage: oldStorage, browserTimer: false });
+  assert.equal(old.status, 'version');
+  assert.equal(old.state.player.cash, 500);
+  assert.equal(oldStorage.getItem(SAVE_KEY), null);
+});
+
+test('EventBus-Anbindung pflegt Spielstand und speichert nach Missionen', () => {
+  const storage = new MemoryStorage();
+  const manager = new SaveManager({ storage, browserTimer: false });
+  const bus = new EventBus<WebGtaEvents>();
+  const off = manager.attachToBus(bus);
+
+  bus.emit('onPlayerStatsChange', { health: 70, armor: 25, stamina: 80, cash: 900 });
+  bus.emit('onWeaponChange', { weaponId: 'pistol', ammoInMagazine: 7, reserveAmmo: 24 });
+  bus.emit('onWantedChange', { level: 2, previousLevel: 0, heat: 0.4, inPursuit: true, reason: 'test' });
+  bus.emit('onTimeChange', { hours: 19.25, phase: 'dusk', nightFactor: 0.6, day: 3 });
+  bus.emit('onMissionUpdate', {
+    missionId: 'm1',
+    status: 'started',
+    checkpointIndex: 0,
+    checkpointTotal: 3,
+    timeLeftSec: 120,
+    message: 'Start',
+  });
+  bus.emit('onMissionUpdate', {
+    missionId: 'm1',
+    status: 'completed',
+    checkpointIndex: 3,
+    checkpointTotal: 3,
+    timeLeftSec: 40,
+    message: 'Fertig',
+  });
+
+  assert.equal(manager.state.player.cash, 900);
+  assert.equal(manager.state.player.armor, 25);
+  assert.equal(manager.state.weapons.active, 'pistol');
+  assert.equal(manager.state.weapons.slots.pistol.magazine, 7);
+  assert.equal(manager.state.wanted.level, 2);
+  assert.equal(manager.state.time.day, 3);
+  assert.deepEqual(manager.state.missions.completed, ['m1']);
+  assert.equal(manager.state.missions.active, null);
+  assert.equal(manager.state.stats.missionsCompleted, 1);
+  // Nach Mission wurde automatisch gespeichert.
+  const stored = storage.getItem(SAVE_KEY);
+  assert.ok(stored);
+  assert.ok((JSON.parse(stored) as { missions: { completed: string[] } }).missions.completed.includes('m1'));
+
+  off();
+  bus.emit('onPlayerStatsChange', { health: 50, armor: 0, stamina: 10, cash: 1 });
+  assert.equal(manager.state.player.cash, 900);
+});
+
+test('resetProgress löscht Fortschritt, behält aber Einstellungen', () => {
+  const manager = new SaveManager({ storage: new MemoryStorage(), browserTimer: false });
+  manager.updateSettings({ preset: 'low', volume: 0.25, touchControls: 'off' });
+  manager.updatePlayer({ cash: 5000 });
+  manager.updateMissions({ completed: ['m1'] });
+  manager.resetProgress();
+  assert.equal(manager.state.player.cash, 500);
+  assert.deepEqual(manager.state.missions.completed, []);
+  assert.equal(manager.state.settings.preset, 'low');
+  assert.equal(manager.state.settings.volume, 0.25);
+  assert.equal(manager.state.settings.touchControls, 'off');
+});

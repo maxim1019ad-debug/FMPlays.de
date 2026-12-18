@@ -21,7 +21,8 @@
     <div id="webgta-app" class="webgta-app">
       <canvas id="webgta-canvas" class="webgta-canvas" aria-label="Web GTA 3D-Ansicht"></canvas>
 
-      <div id="webgta-hud" class="webgta-hud" aria-live="off">
+      <!-- Alte Engine-Vorschau-Panels: bleiben für main.ts erhalten, sind aber ausgeblendet. -->
+      <div id="webgta-hud" class="webgta-hud" aria-live="off" hidden>
         <section class="wg-panel wg-panel--top-left" aria-label="Engine-Status">
           <div class="wg-title-row">
             <span class="wg-logo">WEB GTA</span>
@@ -81,6 +82,9 @@
           </p>
         </section>
       </div>
+
+      <!-- Spiel-UI: HUD, Minimap, Menüs, Touch-Steuerung (wird von src/webgta/ui/ aufgebaut). -->
+      <div id="wg-ui-root" class="wg-ui-root"></div>
 
       <div id="webgta-loading" class="webgta-loading">
         <div class="wg-loader-card">

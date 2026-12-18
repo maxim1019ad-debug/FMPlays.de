@@ -22,6 +22,8 @@ import {
 import type { WorldBox } from './player/collision';
 import { PlayerModule } from './player/PlayerModule';
 import { PoliceSystem } from './police';
+import { SaveManager } from './save/SaveManager';
+import { GameUi } from './ui/GameUi';
 import { VehicleShowcase } from './vehicle/VehicleShowcase';
 import { World } from './world';
 import './styles.css';
@@ -223,6 +225,11 @@ async function boot(): Promise<void> {
     preset: renderer.preset.name,
   });
 
+  // HUD, Minimap, Menüs und Touch-Steuerung kommen aus ui/ – das kleine Spieler-HUD
+  // und die einfache Spieler-Touch-Leiste werden ausgeblendet/entfernt.
+  player.hud.root.style.display = 'none';
+  player.touch.dispose();
+
   // Nach dem Aussteigen den Spieler an die freie Stelle neben dem Auto setzen.
   bus.on('onVehicleExit', ({ vehicleId }) => {
     const entry = vehicles.manager.vehicles.find((candidate) => candidate.id === vehicleId);
@@ -390,7 +397,9 @@ async function boot(): Promise<void> {
 
   // ---------------------------------------------------------------- Loop
 
+  const save = new SaveManager();
   const loop = new GameLoop();
+  let ui: GameUi | null = null;
   loop.setCallbacks({
     fixedUpdate(dt) {
       if (autoCycle) {
@@ -429,13 +438,29 @@ async function boot(): Promise<void> {
         renderer.camera.position.set(debugCamera.px, debugCamera.py, debugCamera.pz);
         renderer.camera.lookAt(debugCamera.tx, debugCamera.ty, debugCamera.tz);
       }
+      ui?.update(dt, performance.now());
 
       hudAccumulator += dt;
-      if (hudAccumulator >= 0.2) {
+      if (hudAccumulator >= 0.1) {
         hudAccumulator = 0;
         fpsEl.textContent = String(Math.round(loop.fps));
         frameEl.textContent = `${loop.frameTimeMs.toFixed(1)} ms`;
         syncTimeUi();
+        // Fahrzeug-/Spielerdaten für HUD, Minimap und Spielstand (max. 10×/s, ohne HUD-DOM-Spam).
+        if (ui) {
+          const active = vehicles.manager.active;
+          if (active) {
+            const p = active.physics;
+            ui.setTelemetry(true, p.speed * 3.6, active.gear, p.nitro);
+            ui.setPlayerPose(p.x, p.z, p.heading);
+          } else {
+            ui.setTelemetry(false, 0, 0, 0);
+            const pos = player.controller.position;
+            const yaw = player.camera.yaw;
+            ui.setPlayerPose(pos.x, pos.z, yaw);
+            save.updatePlayer({ x: pos.x, y: pos.y, z: pos.z, heading: yaw });
+          }
+        }
       }
     },
     render() {
@@ -465,6 +490,53 @@ async function boot(): Promise<void> {
   loading.hidden = true;
   hud.dataset.ready = 'true';
   loop.start();
+
+  // Spiel-UI: HUD, Minimap, Menüs, Touch-Steuerung und Speichern (Startbildschirm zuerst).
+  const teleportPlayerToSpawn = (): void => {
+    player.controller.teleport(spawnPoint.x, spawnGround, spawnPoint.z, Math.PI);
+    player.camera.setYaw(Math.PI);
+    save.updatePlayer({ x: spawnPoint.x, y: spawnGround, z: spawnPoint.z, heading: Math.PI });
+  };
+  ui = new GameUi({
+    root: byId<HTMLDivElement>('wg-ui-root'),
+    canvas,
+    bus,
+    input,
+    audio,
+    loop,
+    save,
+    initialPreset: renderer.preset.name,
+    applyPreset: (name) => {
+      renderer.applyPreset(name);
+      world.setPreset(name);
+      police.setPreset(name);
+      storePreset(name);
+      syncPresetUi();
+    },
+    touchDevice: device.mobile,
+    onStartNew: () => {
+      teleportPlayerToSpawn();
+    },
+    onContinue: (state) => {
+      if (Number.isFinite(state.player.x) && Number.isFinite(state.player.z)) {
+        const groundY = world.getGroundHeight(state.player.x, state.player.z);
+        player.controller.teleport(state.player.x, groundY, state.player.z, state.player.heading);
+        player.camera.setYaw(state.player.heading);
+      }
+      hours = state.time.hours;
+      dayState = evaluateDayCycle(hours);
+      renderer.setDayState(dayState);
+      syncTimeUi();
+    },
+    onRestart: () => {
+      teleportPlayerToSpawn();
+      hours = 17.5;
+      dayState = evaluateDayCycle(hours);
+      renderer.setDayState(dayState);
+      syncTimeUi();
+    },
+  });
+  ui.setMinimapData(world.minimap);
 
   // Kleine Debug-Schnittstelle für die Konsole (nur lesend/Steuerung, kein Spielzustand).
   (window as unknown as { __webgta?: unknown }).__webgta = {
@@ -514,6 +586,10 @@ async function boot(): Promise<void> {
     player,
     damageVehicle: (amount: number) => vehicles.damageActive(amount),
     getDayPhase,
+    ui,
+    save,
+    bus,
+    input,
   };
 
   const cleanup = (): void => {
@@ -523,6 +599,8 @@ async function boot(): Promise<void> {
     document.removeEventListener('visibilitychange', onVisibility);
     police.dispose();
     player.dispose();
+    ui?.dispose();
+    save.dispose();
     vehicles.dispose();
     world.dispose();
     renderer.dispose();

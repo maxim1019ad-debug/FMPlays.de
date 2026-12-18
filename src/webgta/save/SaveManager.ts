@@ -1,0 +1,776 @@
+import type { EventBus } from '../core/EventBus';
+import type { WeaponId, WebGtaEvents } from '../core/events';
+import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
+
+/** LocalStorage-Schlüssel laut Inhalte-Plan. */
+export const SAVE_KEY = 'nebelhafen.save.v1';
+export const SAVE_VERSION = 1;
+/** Bisheriger Einstellungs-Schlüssel (Preset) – bleibt für Abwärtskompatibilität erhalten. */
+export const LEGACY_SETTINGS_KEY = 'webgta.settings.v1';
+
+export type TouchMode = 'auto' | 'on' | 'off';
+
+export interface PlayerSave {
+  x: number;
+  y: number;
+  z: number;
+  heading: number;
+  health: number;
+  armor: number;
+  cash: number;
+  stamina: number;
+}
+
+export interface WeaponSlotSave {
+  magazine: number;
+  reserve: number;
+}
+
+export interface WeaponsSave {
+  active: WeaponId;
+  owned: WeaponId[];
+  slots: Record<WeaponId, WeaponSlotSave>;
+}
+
+export interface WantedSave {
+  level: number;
+  heat: number;
+  inPursuit: boolean;
+}
+
+export interface VehicleSave {
+  id: string | null;
+  name: string | null;
+  health: number;
+  x: number;
+  y: number;
+  z: number;
+  heading: number;
+}
+
+export interface TimeSave {
+  hours: number;
+  day: number;
+}
+
+export interface MissionsSave {
+  completed: string[];
+  failed: string[];
+  active: string | null;
+  checkpointIndex: number;
+}
+
+export interface PickupsSave {
+  collected: string[];
+}
+
+export interface StatsSave {
+  playTimeSec: number;
+  distanceM: number;
+  shotsFired: number;
+  missionsCompleted: number;
+  bustedCount: number;
+  wastedCount: number;
+}
+
+export interface SettingsSave {
+  preset: GraphicsPresetName;
+  volume: number;
+  touchControls: TouchMode;
+}
+
+export interface GameSave {
+  version: number;
+  savedAt: number;
+  player: PlayerSave;
+  weapons: WeaponsSave;
+  wanted: WantedSave;
+  vehicle: VehicleSave;
+  time: TimeSave;
+  missions: MissionsSave;
+  pickups: PickupsSave;
+  stats: StatsSave;
+  settings: SettingsSave;
+}
+
+export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
+export type SaveReason = 'manual' | 'auto' | 'pause' | 'mission' | 'settings';
+
+export interface LoadResult {
+  status: LoadStatus;
+  /** Immer ein vollständiges, gültiges Save-Objekt (bei Fehlern mit Startwerten). */
+  state: GameSave;
+  message: string;
+}
+
+export interface StorageLike {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+export interface SaveManagerOptions {
+  storage?: StorageLike | null;
+  now?: () => number;
+  autoSaveMs?: number;
+  /** Standard: nur im Browser einen Timer erlauben. */
+  browserTimer?: boolean;
+}
+
+const WEAPON_IDS: readonly WeaponId[] = ['fists', 'pistol', 'smg', 'shotgun'];
+
+const DEFAULT_WEAPON_SLOTS: Record<WeaponId, WeaponSlotSave> = {
+  fists: { magazine: 0, reserve: 0 },
+  pistol: { magazine: 12, reserve: 48 },
+  smg: { magazine: 30, reserve: 90 },
+  shotgun: { magazine: 6, reserve: 18 },
+};
+
+const MAX_WEAPON_AMMO = 999;
+
+function clampNumber(value: unknown, fallback: number, min: number, max: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(max, Math.max(min, value));
+}
+
+function cleanStringArray(value: unknown, maxItems = 200): string[] {
+  if (!Array.isArray(value)) return [];
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string') continue;
+    const text = item.slice(0, 120);
+    if (!out.includes(text)) out.push(text);
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return isRecord(value) ? value : {};
+}
+
+export function isValidWeaponId(value: unknown): value is WeaponId {
+  return typeof value === 'string' && (WEAPON_IDS as readonly string[]).includes(value);
+}
+
+export function isValidTouchMode(value: unknown): value is TouchMode {
+  return value === 'auto' || value === 'on' || value === 'off';
+}
+
+function isPresetName(value: unknown): value is GraphicsPresetName {
+  return value === 'low' || value === 'medium' || value === 'high';
+}
+
+/** Startwerte für einen neuen Spielstand (Nebelhafen). */
+export function createDefaultSave(nowMs = 0): GameSave {
+  return {
+    version: SAVE_VERSION,
+    savedAt: nowMs,
+    player: {
+      x: 0,
+      y: 0,
+      z: 0,
+      heading: 0,
+      health: 100,
+      armor: 0,
+      cash: 500,
+      stamina: 100,
+    },
+    weapons: {
+      active: 'fists',
+      owned: ['fists', 'pistol'],
+      slots: {
+        fists: { ...DEFAULT_WEAPON_SLOTS.fists },
+        pistol: { ...DEFAULT_WEAPON_SLOTS.pistol },
+        smg: { ...DEFAULT_WEAPON_SLOTS.smg },
+        shotgun: { ...DEFAULT_WEAPON_SLOTS.shotgun },
+      },
+    },
+    wanted: { level: 0, heat: 0, inPursuit: false },
+    vehicle: { id: null, name: null, health: 0, x: 0, y: 0, z: 0, heading: 0 },
+    time: { hours: 17.5, day: 1 },
+    missions: { completed: [], failed: [], active: null, checkpointIndex: 0 },
+    pickups: { collected: [] },
+    stats: {
+      playTimeSec: 0,
+      distanceM: 0,
+      shotsFired: 0,
+      missionsCompleted: 0,
+      bustedCount: 0,
+      wastedCount: 0,
+    },
+    settings: { preset: 'medium', volume: 0.7, touchControls: 'auto' },
+  };
+}
+
+/** Füllt fehlende Felder aus einem beliebigen Objekt mit Startwerten auf. */
+export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSave>): GameSave {
+  const base = createDefaultSave();
+  const root = asRecord(raw);
+
+  const playerRaw = asRecord(root.player);
+  const player: PlayerSave = {
+    x: clampNumber(playerRaw.x, base.player.x, -100000, 100000),
+    y: clampNumber(playerRaw.y, base.player.y, -1000, 10000),
+    z: clampNumber(playerRaw.z, base.player.z, -100000, 100000),
+    heading: clampNumber(playerRaw.heading, base.player.heading, -Math.PI * 4, Math.PI * 4),
+    health: clampNumber(playerRaw.health, base.player.health, 0, 100),
+    armor: clampNumber(playerRaw.armor, base.player.armor, 0, 100),
+    cash: Math.round(clampNumber(playerRaw.cash, base.player.cash, 0, 1e12)),
+    stamina: clampNumber(playerRaw.stamina, base.player.stamina, 0, 100),
+  };
+
+  const weaponsRaw = asRecord(root.weapons);
+  const slotsRaw = asRecord(weaponsRaw.slots);
+  const ownedRaw = Array.isArray(weaponsRaw.owned) ? weaponsRaw.owned : base.weapons.owned;
+  const owned: WeaponId[] = [];
+  for (const id of ownedRaw) {
+    if (isValidWeaponId(id) && !owned.includes(id)) owned.push(id);
+  }
+  if (!owned.includes('fists')) owned.unshift('fists');
+  const slots = {} as Record<WeaponId, WeaponSlotSave>;
+  for (const id of WEAPON_IDS) {
+    const slotRaw = asRecord(slotsRaw[id]);
+    const fallback = DEFAULT_WEAPON_SLOTS[id];
+    slots[id] = {
+      magazine: Math.round(clampNumber(slotRaw.magazine, fallback.magazine, 0, MAX_WEAPON_AMMO)),
+      reserve: Math.round(clampNumber(slotRaw.reserve, fallback.reserve, 0, MAX_WEAPON_AMMO)),
+    };
+  }
+  let active: WeaponId = isValidWeaponId(weaponsRaw.active) ? weaponsRaw.active : base.weapons.active;
+  if (!owned.includes(active)) active = 'fists';
+  const weapons: WeaponsSave = { active, owned, slots };
+
+  const wantedRaw = asRecord(root.wanted);
+  const wanted: WantedSave = {
+    level: Math.round(clampNumber(wantedRaw.level, base.wanted.level, 0, 5)),
+    heat: clampNumber(wantedRaw.heat, base.wanted.heat, 0, 1),
+    inPursuit: wantedRaw.inPursuit === true,
+  };
+
+  const vehicleRaw = asRecord(root.vehicle);
+  const vehicle: VehicleSave = {
+    id: typeof vehicleRaw.id === 'string' ? vehicleRaw.id.slice(0, 80) : null,
+    name: typeof vehicleRaw.name === 'string' ? vehicleRaw.name.slice(0, 80) : null,
+    health: clampNumber(vehicleRaw.health, base.vehicle.health, 0, 10000),
+    x: clampNumber(vehicleRaw.x, 0, -100000, 100000),
+    y: clampNumber(vehicleRaw.y, 0, -1000, 10000),
+    z: clampNumber(vehicleRaw.z, 0, -100000, 100000),
+    heading: clampNumber(vehicleRaw.heading, 0, -Math.PI * 4, Math.PI * 4),
+  };
+
+  const timeRaw = asRecord(root.time);
+  const hoursRaw = clampNumber(timeRaw.hours, base.time.hours, 0, 24);
+  const time: TimeSave = {
+    hours: hoursRaw >= 24 ? 0 : hoursRaw,
+    day: Math.round(clampNumber(timeRaw.day, base.time.day, 1, 100000)),
+  };
+
+  const missionsRaw = asRecord(root.missions);
+  const missions: MissionsSave = {
+    completed: cleanStringArray(missionsRaw.completed),
+    failed: cleanStringArray(missionsRaw.failed),
+    active: typeof missionsRaw.active === 'string' ? missionsRaw.active.slice(0, 80) : null,
+    checkpointIndex: Math.round(clampNumber(missionsRaw.checkpointIndex, 0, 0, 1000)),
+  };
+
+  const pickupsRaw = asRecord(root.pickups);
+  const pickups: PickupsSave = { collected: cleanStringArray(pickupsRaw.collected, 1000) };
+
+  const statsRaw = asRecord(root.stats);
+  const stats: StatsSave = {
+    playTimeSec: clampNumber(statsRaw.playTimeSec, base.stats.playTimeSec, 0, 1e9),
+    distanceM: clampNumber(statsRaw.distanceM, base.stats.distanceM, 0, 1e9),
+    shotsFired: Math.round(clampNumber(statsRaw.shotsFired, base.stats.shotsFired, 0, 1e9)),
+    missionsCompleted: Math.round(
+      clampNumber(statsRaw.missionsCompleted, base.stats.missionsCompleted, 0, 1e6),
+    ),
+    bustedCount: Math.round(clampNumber(statsRaw.bustedCount, base.stats.bustedCount, 0, 1e6)),
+    wastedCount: Math.round(clampNumber(statsRaw.wastedCount, base.stats.wastedCount, 0, 1e6)),
+  };
+
+  const settingsRaw = asRecord(root.settings);
+  const settings: SettingsSave = {
+    preset: isPresetName(settingsRaw.preset)
+      ? settingsRaw.preset
+      : isPresetName(fallbackSettings?.preset)
+        ? fallbackSettings.preset
+        : base.settings.preset,
+    volume: clampNumber(settingsRaw.volume, fallbackSettings?.volume ?? base.settings.volume, 0, 1),
+    touchControls: isValidTouchMode(settingsRaw.touchControls)
+      ? settingsRaw.touchControls
+      : (fallbackSettings?.touchControls ?? base.settings.touchControls),
+  };
+
+  return {
+    version: SAVE_VERSION,
+    savedAt: clampNumber(root.savedAt, 0, 0, 1e15),
+    player,
+    weapons,
+    wanted,
+    vehicle,
+    time,
+    missions,
+    pickups,
+    stats,
+    settings,
+  };
+}
+
+function createMemoryStorage(): StorageLike {
+  const map = new Map<string, string>();
+  return {
+    getItem: (key) => map.get(key) ?? null,
+    setItem: (key, value) => {
+      map.set(key, value);
+    },
+    removeItem: (key) => {
+      map.delete(key);
+    },
+  };
+}
+
+function resolveBrowserStorage(): StorageLike | null {
+  try {
+    if (typeof window === 'undefined' || !window.localStorage) return null;
+    const probeKey = 'webgta.__probe';
+    window.localStorage.setItem(probeKey, '1');
+    window.localStorage.removeItem(probeKey);
+    return window.localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Verwaltet den Spielstand in LocalStorage (`nebelhafen.save.v1`).
+ * Andere Module nutzen die update*-Methoden oder `attachToBus(bus)`.
+ */
+export class SaveManager {
+  private readonly storage: StorageLike;
+  private readonly now: () => number;
+  private readonly autoSaveMs: number;
+  private readonly browserTimer: boolean;
+  private current: GameSave;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private autoSaveActive = false;
+  private busUnsubscribers: Array<() => void> = [];
+  private listeners = new Set<(reason: SaveReason, state: GameSave) => void>();
+  private lastStatus: LoadStatus = 'missing';
+
+  constructor(options: SaveManagerOptions = {}) {
+    this.now = options.now ?? (() => Date.now());
+    this.autoSaveMs = Math.max(1000, options.autoSaveMs ?? 30000);
+    this.browserTimer = options.browserTimer ?? true;
+    this.storage = options.storage ?? resolveBrowserStorage() ?? createMemoryStorage();
+    this.current = createDefaultSave(this.now());
+    const loaded = this.load();
+    this.current = loaded.state;
+  }
+
+  get state(): Readonly<GameSave> {
+    return this.current;
+  }
+
+  get status(): LoadStatus {
+    return this.lastStatus;
+  }
+
+  /** Tiefe Kopie für Speicherung/Debug/Tests. */
+  getSnapshot(): GameSave {
+    return JSON.parse(JSON.stringify(this.current)) as GameSave;
+  }
+
+  hasSave(): boolean {
+    return this.load().status === 'ok';
+  }
+
+  subscribe(listener: (reason: SaveReason, state: GameSave) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  /** Liest und validiert den Spielstand. Fehler werfen nie. */
+  load(): LoadResult {
+    let raw: string | null = null;
+    try {
+      raw = this.storage.getItem(SAVE_KEY);
+    } catch {
+      raw = null;
+    }
+    if (raw === null) {
+      this.lastStatus = 'missing';
+      const state = createDefaultSave(this.now());
+      this.applyLegacySettings(state);
+      return { status: 'missing', state, message: 'Kein Spielstand vorhanden.' };
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      this.clearStorage();
+      this.lastStatus = 'corrupt';
+      const state = createDefaultSave(this.now());
+      this.applyLegacySettings(state);
+      return { status: 'corrupt', state, message: 'Spielstand war beschädigt und wurde zurückgesetzt.' };
+    }
+    if (!isRecord(parsed)) {
+      this.clearStorage();
+      this.lastStatus = 'corrupt';
+      const state = createDefaultSave(this.now());
+      this.applyLegacySettings(state);
+      return { status: 'corrupt', state, message: 'Spielstand war beschädigt und wurde zurückgesetzt.' };
+    }
+    if (parsed.version !== SAVE_VERSION) {
+      // Unbekannte Version: neu starten.
+      this.clearStorage();
+      this.lastStatus = 'version';
+      const state = createDefaultSave(this.now());
+      this.applyLegacySettings(state);
+      return {
+        status: 'version',
+        state,
+        message: 'Spielstand hat eine unbekannte Version und wurde zurückgesetzt.',
+      };
+    }
+    const state = sanitizeSave(parsed);
+    this.lastStatus = 'ok';
+    return { status: 'ok', state, message: 'Spielstand geladen.' };
+  }
+
+  /** Lädt den Spielstand und übernimmt ihn als aktuellen Zustand. */
+  reload(): LoadResult {
+    const result = this.load();
+    this.current = result.state;
+    return result;
+  }
+
+  save(reason: SaveReason = 'manual'): boolean {
+    this.current.savedAt = this.now();
+    this.current.version = SAVE_VERSION;
+    try {
+      this.storage.setItem(SAVE_KEY, JSON.stringify(this.current));
+      this.mirrorLegacySettings();
+    } catch {
+      return false;
+    }
+    for (const listener of this.listeners) {
+      try {
+        listener(reason, this.current);
+      } catch (error) {
+        console.error('[WebGTA Save] Listener-Fehler:', error);
+      }
+    }
+    return true;
+  }
+
+  /** Setzt Fortschritt zurück, behält aber die Einstellungen. */
+  resetProgress(): void {
+    const settings = { ...this.current.settings };
+    this.current = createDefaultSave(this.now());
+    this.current.settings = settings;
+  }
+
+  clear(): void {
+    this.current = createDefaultSave(this.now());
+    this.applyLegacySettings(this.current);
+    this.lastStatus = 'missing';
+    this.clearStorage();
+  }
+
+  /** Aktiviert/deaktiviert den 30-s-Autosave (nur während des Spielens). */
+  setAutoSave(active: boolean): void {
+    this.autoSaveActive = active;
+    if (active) {
+      this.startTimer();
+    } else {
+      this.stopTimer();
+    }
+  }
+
+  get isAutoSaveActive(): boolean {
+    return this.autoSaveActive;
+  }
+
+  // ------------------------------------------------------------ Abschnitts-API für andere Module
+
+  updatePlayer(patch: Partial<PlayerSave>): void {
+    Object.assign(this.current.player, sanitizePlayerPatch(patch));
+  }
+
+  updateWeapons(patch: Partial<WeaponsSave>): void {
+    if (patch.owned !== undefined) {
+      const owned: WeaponId[] = ['fists'];
+      for (const id of patch.owned) {
+        if (isValidWeaponId(id) && !owned.includes(id)) owned.push(id);
+      }
+      this.current.weapons.owned = owned;
+      if (!owned.includes(this.current.weapons.active)) this.current.weapons.active = 'fists';
+    }
+    if (patch.active !== undefined && isValidWeaponId(patch.active)) {
+      this.current.weapons.active = this.current.weapons.owned.includes(patch.active)
+        ? patch.active
+        : 'fists';
+    }
+    if (patch.slots !== undefined) {
+      for (const id of WEAPON_IDS) {
+        const slot = patch.slots[id];
+        if (!slot) continue;
+        this.current.weapons.slots[id].magazine = Math.round(
+          clampNumber(slot.magazine, this.current.weapons.slots[id].magazine, 0, MAX_WEAPON_AMMO),
+        );
+        this.current.weapons.slots[id].reserve = Math.round(
+          clampNumber(slot.reserve, this.current.weapons.slots[id].reserve, 0, MAX_WEAPON_AMMO),
+        );
+      }
+    }
+  }
+
+  setWeaponSlot(weaponId: WeaponId, magazine: number, reserve: number): void {
+    this.updateWeapons({ slots: { [weaponId]: { magazine, reserve } } as WeaponsSave['slots'] });
+  }
+
+  updateWanted(patch: Partial<WantedSave>): void {
+    if (patch.level !== undefined) {
+      this.current.wanted.level = Math.round(clampNumber(patch.level, this.current.wanted.level, 0, 5));
+    }
+    if (patch.heat !== undefined) {
+      this.current.wanted.heat = clampNumber(patch.heat, this.current.wanted.heat, 0, 1);
+    }
+    if (patch.inPursuit !== undefined) this.current.wanted.inPursuit = patch.inPursuit === true;
+  }
+
+  updateVehicle(vehicle: VehicleSave | null): void {
+    if (!vehicle) {
+      this.current.vehicle = { id: null, name: null, health: 0, x: 0, y: 0, z: 0, heading: 0 };
+      return;
+    }
+    this.current.vehicle = {
+      id: typeof vehicle.id === 'string' ? vehicle.id.slice(0, 80) : null,
+      name: typeof vehicle.name === 'string' ? vehicle.name.slice(0, 80) : null,
+      health: clampNumber(vehicle.health, 0, 0, 10000),
+      x: clampNumber(vehicle.x, 0, -100000, 100000),
+      y: clampNumber(vehicle.y, 0, -1000, 10000),
+      z: clampNumber(vehicle.z, 0, -100000, 100000),
+      heading: clampNumber(vehicle.heading, 0, -Math.PI * 4, Math.PI * 4),
+    };
+  }
+
+  updateTime(patch: Partial<TimeSave>): void {
+    if (patch.hours !== undefined) {
+      const hours = clampNumber(patch.hours, this.current.time.hours, 0, 24);
+      this.current.time.hours = hours >= 24 ? 0 : hours;
+    }
+    if (patch.day !== undefined) {
+      this.current.time.day = Math.round(clampNumber(patch.day, this.current.time.day, 1, 100000));
+    }
+  }
+
+  updateMissions(patch: Partial<MissionsSave>): void {
+    if (patch.completed !== undefined) this.current.missions.completed = cleanStringArray(patch.completed);
+    if (patch.failed !== undefined) this.current.missions.failed = cleanStringArray(patch.failed);
+    if (patch.active !== undefined) {
+      this.current.missions.active =
+        typeof patch.active === 'string' ? patch.active.slice(0, 80) : null;
+    }
+    if (patch.checkpointIndex !== undefined) {
+      this.current.missions.checkpointIndex = Math.round(
+        clampNumber(patch.checkpointIndex, this.current.missions.checkpointIndex, 0, 1000),
+      );
+    }
+  }
+
+  updatePickups(patch: Partial<PickupsSave>): void {
+    if (patch.collected !== undefined) {
+      this.current.pickups.collected = cleanStringArray(patch.collected, 1000);
+    }
+  }
+
+  addCollectedPickup(id: string): void {
+    const clean = id.slice(0, 120);
+    if (!clean || this.current.pickups.collected.includes(clean)) return;
+    this.current.pickups.collected.push(clean);
+    if (this.current.pickups.collected.length > 1000) this.current.pickups.collected.shift();
+  }
+
+  updateStats(patch: Partial<StatsSave>): void {
+    const s = this.current.stats;
+    if (patch.playTimeSec !== undefined) s.playTimeSec = clampNumber(patch.playTimeSec, s.playTimeSec, 0, 1e9);
+    if (patch.distanceM !== undefined) s.distanceM = clampNumber(patch.distanceM, s.distanceM, 0, 1e9);
+    if (patch.shotsFired !== undefined) {
+      s.shotsFired = Math.round(clampNumber(patch.shotsFired, s.shotsFired, 0, 1e9));
+    }
+    if (patch.missionsCompleted !== undefined) {
+      s.missionsCompleted = Math.round(clampNumber(patch.missionsCompleted, s.missionsCompleted, 0, 1e6));
+    }
+    if (patch.bustedCount !== undefined) {
+      s.bustedCount = Math.round(clampNumber(patch.bustedCount, s.bustedCount, 0, 1e6));
+    }
+    if (patch.wastedCount !== undefined) {
+      s.wastedCount = Math.round(clampNumber(patch.wastedCount, s.wastedCount, 0, 1e6));
+    }
+  }
+
+  updateSettings(patch: Partial<SettingsSave>): void {
+    if (patch.preset !== undefined && isPresetName(patch.preset)) {
+      this.current.settings.preset = patch.preset;
+    }
+    if (patch.volume !== undefined) {
+      this.current.settings.volume = clampNumber(patch.volume, this.current.settings.volume, 0, 1);
+    }
+    if (patch.touchControls !== undefined && isValidTouchMode(patch.touchControls)) {
+      this.current.settings.touchControls = patch.touchControls;
+    }
+    this.mirrorLegacySettings();
+  }
+
+  /**
+   * Hängt sich an den EventBus und pflegt Spieler-, Waffen-, Fahndungs-, Zeit- und Missionsdaten.
+   * Gibt die Abmelde-Funktion zurück.
+   */
+  attachToBus(bus: EventBus<WebGtaEvents>): () => void {
+    const offs: Array<() => void> = [
+      bus.on('onPlayerStatsChange', ({ health, armor, stamina, cash }) => {
+        this.updatePlayer({ health, armor, stamina, cash });
+      }),
+      bus.on('onWeaponChange', ({ weaponId, ammoInMagazine, reserveAmmo }) => {
+        const owned = this.current.weapons.owned.includes(weaponId)
+          ? this.current.weapons.owned
+          : [...this.current.weapons.owned, weaponId];
+        this.updateWeapons({ owned, active: weaponId });
+        if (weaponId !== 'fists') this.setWeaponSlot(weaponId, ammoInMagazine, reserveAmmo);
+      }),
+      bus.on('onWeaponFire', ({ weaponId, ammoInMagazine }) => {
+        this.updateStats({ shotsFired: this.current.stats.shotsFired + 1 });
+        if (weaponId !== 'fists') {
+          const slot = this.current.weapons.slots[weaponId];
+          this.setWeaponSlot(weaponId, ammoInMagazine, slot.reserve);
+        }
+      }),
+      bus.on('onWantedChange', ({ level, heat, inPursuit }) => {
+        this.updateWanted({ level, heat, inPursuit });
+      }),
+      bus.on('onWantedOutcome', ({ outcome }) => {
+        if (outcome === 'busted') {
+          this.updateStats({ bustedCount: this.current.stats.bustedCount + 1 });
+        } else {
+          this.updateStats({ wastedCount: this.current.stats.wastedCount + 1 });
+        }
+        this.save('auto');
+      }),
+      bus.on('onTimeChange', ({ hours, day }) => {
+        this.updateTime({ hours, day });
+      }),
+      bus.on('onVehicleEnter', ({ vehicleId }) => {
+        this.current.vehicle.id = vehicleId;
+      }),
+      bus.on('onVehicleExit', ({ vehicleId }) => {
+        if (this.current.vehicle.id === vehicleId) this.current.vehicle.id = null;
+      }),
+      bus.on('onMissionUpdate', ({ missionId, status, checkpointIndex }) => {
+        const m = this.current.missions;
+        if (status === 'started' || status === 'checkpoint') {
+          m.active = missionId;
+          m.checkpointIndex = checkpointIndex;
+        } else if (status === 'completed') {
+          if (!m.completed.includes(missionId)) m.completed.push(missionId);
+          m.active = null;
+          m.checkpointIndex = 0;
+          this.updateStats({ missionsCompleted: m.completed.length });
+          this.save('mission');
+        } else if (status === 'failed') {
+          if (!m.failed.includes(missionId)) m.failed.push(missionId);
+          if (m.active === missionId) m.active = null;
+          m.checkpointIndex = 0;
+          this.save('mission');
+        } else if (status === 'cancelled') {
+          if (m.active === missionId) m.active = null;
+          m.checkpointIndex = 0;
+        }
+      }),
+    ];
+    this.busUnsubscribers = offs;
+    return () => {
+      for (const off of offs) off();
+      if (this.busUnsubscribers === offs) this.busUnsubscribers = [];
+    };
+  }
+
+  dispose(): void {
+    this.stopTimer();
+    this.autoSaveActive = false;
+    for (const off of this.busUnsubscribers) off();
+    this.busUnsubscribers = [];
+    this.listeners.clear();
+  }
+
+  // ------------------------------------------------------------ intern
+
+  private startTimer(): void {
+    if (this.timer !== null) return;
+    if (!this.browserTimer && typeof window === 'undefined') return;
+    this.timer = setInterval(() => {
+      if (this.autoSaveActive) this.save('auto');
+    }, this.autoSaveMs);
+    // Im Browser den Node-Timer nicht den Prozess offen halten (relevant für Tests).
+    const handle = this.timer as unknown as { unref?: () => void };
+    if (typeof handle.unref === 'function') handle.unref();
+  }
+
+  private stopTimer(): void {
+    if (this.timer === null) return;
+    clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  private clearStorage(): void {
+    try {
+      this.storage.removeItem(SAVE_KEY);
+    } catch {
+      // Ignorieren – Speicher kann blockiert sein.
+    }
+  }
+
+  private applyLegacySettings(state: GameSave): void {
+    try {
+      const raw = this.storage.getItem(LEGACY_SETTINGS_KEY);
+      if (!raw) return;
+      const parsed: unknown = JSON.parse(raw);
+      if (!isRecord(parsed)) return;
+      if (isPresetName(parsed.preset)) state.settings.preset = parsed.preset;
+      if (typeof parsed.volume === 'number') {
+        state.settings.volume = clampNumber(parsed.volume, state.settings.volume, 0, 1);
+      }
+    } catch {
+      // Alte Einstellungen sind optional.
+    }
+  }
+
+  private mirrorLegacySettings(): void {
+    try {
+      this.storage.setItem(LEGACY_SETTINGS_KEY, JSON.stringify({ preset: this.current.settings.preset }));
+    } catch {
+      // Optional.
+    }
+  }
+}
+
+function sanitizePlayerPatch(patch: Partial<PlayerSave>): Partial<PlayerSave> {
+  const out: Partial<PlayerSave> = {};
+  if (patch.x !== undefined) out.x = clampNumber(patch.x, 0, -100000, 100000);
+  if (patch.y !== undefined) out.y = clampNumber(patch.y, 0, -1000, 10000);
+  if (patch.z !== undefined) out.z = clampNumber(patch.z, 0, -100000, 100000);
+  if (patch.heading !== undefined) out.heading = clampNumber(patch.heading, 0, -Math.PI * 4, Math.PI * 4);
+  if (patch.health !== undefined) out.health = clampNumber(patch.health, 100, 0, 100);
+  if (patch.armor !== undefined) out.armor = clampNumber(patch.armor, 0, 0, 100);
+  if (patch.cash !== undefined) out.cash = Math.round(clampNumber(patch.cash, 0, 0, 1e12));
+  if (patch.stamina !== undefined) out.stamina = clampNumber(patch.stamina, 100, 0, 100);
+  return out;
+}
+

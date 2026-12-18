@@ -10,6 +10,7 @@ export type InputAction =
   | 'interact'
   | 'enterVehicle'
   | 'handbrake'
+  | 'nitro'
   | 'reload'
   | 'fire'
   | 'aim'
@@ -33,6 +34,7 @@ export const DEFAULT_BINDINGS: Readonly<Record<InputAction, readonly string[]>> 
   interact: ['KeyE'],
   enterVehicle: ['KeyF'],
   handbrake: ['Space'],
+  nitro: ['ShiftLeft', 'ShiftRight', 'KeyN'],
   reload: ['KeyR'],
   fire: ['Mouse0'],
   aim: ['Mouse2'],
@@ -87,6 +89,10 @@ export class InputManager {
   private readonly pressedActions = new Set<InputAction>();
   private readonly releasedActions = new Set<InputAction>();
   private readonly mouseDelta: MouseDelta = { x: 0, y: 0 };
+  private readonly virtualSources = new Map<InputAction, Set<string>>();
+  private readonly virtualPressed = new Set<InputAction>();
+  private readonly virtualReleased = new Set<InputAction>();
+  private readonly virtualAxes: MouseDelta = { x: 0, y: 0 };
   private wheelDelta = 0;
   private enabled = true;
   private pointerLocked = false;
@@ -266,15 +272,67 @@ export class InputManager {
   }
 
   isDown(action: InputAction): boolean {
-    return this.enabled && this.downActions.has(action);
+    if (!this.enabled) return false;
+    if (this.downActions.has(action)) return true;
+    const sources = this.virtualSources.get(action);
+    return sources !== undefined && sources.size > 0;
   }
 
   wasPressed(action: InputAction): boolean {
-    return this.enabled && this.pressedActions.has(action);
+    return this.enabled && (this.pressedActions.has(action) || this.virtualPressed.has(action));
   }
 
   wasReleased(action: InputAction): boolean {
-    return this.enabled && this.releasedActions.has(action);
+    return this.enabled && (this.releasedActions.has(action) || this.virtualReleased.has(action));
+  }
+
+  /**
+   * Virtuelle Eingabe (Touch-UI, Skripte): setzt eine Aktion für eine Quelle (z. B. Button-ID).
+   * Mehrere Quellen können dieselbe Aktion halten; erst wenn alle loslassen, ist sie aus.
+   */
+  setVirtualAction(action: InputAction, sourceId: string, active: boolean): void {
+    if (this.disposed) return;
+    let sources = this.virtualSources.get(action);
+    const wasDown = sources !== undefined && sources.size > 0;
+    if (active) {
+      if (!sources) {
+        sources = new Set<string>();
+        this.virtualSources.set(action, sources);
+      }
+      sources.add(sourceId);
+      if (!wasDown) {
+        this.virtualPressed.add(action);
+        this.virtualReleased.delete(action);
+      }
+      return;
+    }
+    if (!sources) return;
+    sources.delete(sourceId);
+    if (sources.size === 0) {
+      this.virtualSources.delete(action);
+      if (wasDown) {
+        this.virtualReleased.add(action);
+        this.virtualPressed.delete(action);
+      }
+    }
+  }
+
+  /** Analoge Bewegungsachse des virtuellen Joysticks: x = rechts (+), y = vorne (−). */
+  setVirtualAxes(x: number, y: number): void {
+    this.virtualAxes.x = Math.max(-1, Math.min(1, Number.isFinite(x) ? x : 0));
+    this.virtualAxes.y = Math.max(-1, Math.min(1, Number.isFinite(y) ? y : 0));
+  }
+
+  getVirtualAxes(): { x: number; y: number } {
+    if (!this.enabled) return { x: 0, y: 0 };
+    return { x: this.virtualAxes.x, y: this.virtualAxes.y };
+  }
+
+  /** Virtuelle Kamerabewegung (Touch-Wischgeste) – wird mit dem Maus-Delta zusammengeführt. */
+  addVirtualLook(dx: number, dy: number): void {
+    if (!this.enabled) return;
+    this.mouseDelta.x += Math.max(-200, Math.min(200, dx));
+    this.mouseDelta.y += Math.max(-200, Math.min(200, dy));
   }
 
   isCodeDown(code: string): boolean {
@@ -314,6 +372,8 @@ export class InputManager {
     this.releasedActions.clear();
     this.pressedCodes.clear();
     this.releasedCodes.clear();
+    this.virtualPressed.clear();
+    this.virtualReleased.clear();
   }
 
   /** Setzt alle gedrückten Tasten/Aktionen zurück (Fokusverlust, Menü, Pause). */
@@ -328,6 +388,11 @@ export class InputManager {
     this.mouseDelta.y = 0;
     this.wheelDelta = 0;
     this.rightMouseDown = false;
+    this.virtualSources.clear();
+    this.virtualPressed.clear();
+    this.virtualReleased.clear();
+    this.virtualAxes.x = 0;
+    this.virtualAxes.y = 0;
   }
 
   dispose(): void {

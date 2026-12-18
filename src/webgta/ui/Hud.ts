@@ -1,0 +1,645 @@
+import type { EventBus } from '../core/EventBus';
+import type { WebGtaEvents } from '../core/events';
+import type { GameSave } from '../save/SaveManager';
+import {
+  MISSION_STATUS_LABELS,
+  TOAST_TEXTS,
+  WEAPON_LABELS,
+} from './content';
+import { Minimap } from './Minimap';
+import type { MinimapData, MinimapDataProvider } from './minimapData';
+
+export type ToastTone = 'info' | 'success' | 'warning' | 'danger';
+
+export interface HudOptions {
+  /** Container, in den das HUD eingehängt wird (z. B. #wg-ui-root). */
+  root: HTMLElement;
+  bus: EventBus<WebGtaEvents>;
+  onPause: () => void;
+}
+
+interface ToastEntry {
+  el: HTMLDivElement;
+  remaining: number;
+}
+
+function formatCash(value: number): string {
+  const rounded = Math.round(value);
+  const sign = rounded < 0 ? '-' : '';
+  const digits = String(Math.abs(rounded)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${sign}$${digits}`;
+}
+
+function formatTimer(seconds: number): string {
+  const total = Math.max(0, Math.ceil(seconds));
+  const m = Math.floor(total / 60);
+  const s = total % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function make<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className?: string,
+  parent?: HTMLElement,
+): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (parent) parent.appendChild(el);
+  return el;
+}
+
+/**
+ * Schlankes HUD: Minimap unten links, Status oben rechts, Mission/Tutorial/Toasts
+ * oben mittig, Fahrzeugdaten, Zielkreuz, Treffermarker, Schadens-Vignette und
+ * Richtungspfeil. Alle Werte kommen über EventBus oder Callbacks; DOM wird nur
+ * bei tatsächlicher Änderung geschrieben.
+ */
+export class Hud {
+  readonly root: HTMLDivElement;
+  readonly minimap: Minimap;
+
+  private readonly bus: EventBus<WebGtaEvents>;
+  private readonly unsubscribers: Array<() => void> = [];
+
+  // Elemente
+  private readonly pauseBtn: HTMLButtonElement;
+  private readonly cashEl: HTMLSpanElement;
+  private readonly healthFill: HTMLSpanElement;
+  private readonly healthValue: HTMLSpanElement;
+  private readonly armorFill: HTMLSpanElement;
+  private readonly armorValue: HTMLSpanElement;
+  private readonly weaponNameEl: HTMLSpanElement;
+  private readonly ammoMagEl: HTMLElement;
+  private readonly ammoReserveEl: HTMLElement;
+  private readonly wantedEl: HTMLDivElement;
+  private readonly wantedStarEls: HTMLSpanElement[] = [];
+  private readonly wantedHeatFill: HTMLSpanElement;
+  private readonly vehicleEl: HTMLDivElement;
+  private readonly speedEl: HTMLElement;
+  private readonly gearEl: HTMLElement;
+  private readonly nitroFill: HTMLSpanElement;
+  private readonly missionEl: HTMLDivElement;
+  private readonly missionTitleEl: HTMLElement;
+  private readonly missionMsgEl: HTMLElement;
+  private readonly missionTimerEl: HTMLElement;
+  private readonly missionProgressFill: HTMLSpanElement;
+  private readonly tutorialEl: HTMLDivElement;
+  private readonly tutorialTextEl: HTMLParagraphElement;
+  private readonly toastsEl: HTMLDivElement;
+  private readonly crosshairEl: HTMLDivElement;
+  private readonly hitmarkerEl: HTMLDivElement;
+  private readonly vignetteEl: HTMLDivElement;
+  private readonly damageArrowEl: HTMLDivElement;
+
+  // Zwischenspeicher (nur bei Änderung ins DOM schreiben)
+  private lastCash = Number.NaN;
+  private lastHealth = Number.NaN;
+  private lastArmor = Number.NaN;
+  private lastWeapon: string | null = null;
+  private lastAmmoKey = '';
+  private lastReserve = 0;
+  private lastWantedKey = '';
+  private lastInVehicle: boolean | null = null;
+  private lastSpeed = Number.NaN;
+  private lastGear = Number.NaN;
+  private lastNitro = Number.NaN;
+  private lastMissionKey = '';
+  private lastVignetteOpacity = -1;
+  private lastArrowVisible = false;
+  private lastArrowAngle = Number.NaN;
+  private lastAiming = false;
+  private lastHitActive = false;
+
+  // Laufzeit
+  private tutorialRemaining = 0;
+  private damageFlash = 0;
+  private damageArrowRemaining = 0;
+  private arrowRelAngle = 0;
+  private hitRemaining = 0;
+  private readonly toasts: ToastEntry[] = [];
+  private playerX = 0;
+  private playerZ = 0;
+  private playerHeading = 0;
+  private touchLayout = false;
+  private visible = true;
+  private disposed = false;
+
+  constructor(options: HudOptions) {
+    this.bus = options.bus;
+    this.root = make('div', 'wg-hud');
+    this.root.setAttribute('data-visible', 'false');
+    options.root.appendChild(this.root);
+
+    // --- Oben links: Pause-Button
+    const topLeft = make('div', 'wg-hud__topleft', this.root);
+    this.pauseBtn = make('button', 'wg-icon-btn wg-pause-btn', topLeft);
+    this.pauseBtn.type = 'button';
+    this.pauseBtn.setAttribute('aria-label', 'Pause');
+    this.pauseBtn.title = 'Pause (ESC)';
+    this.pauseBtn.textContent = 'II';
+    this.pauseBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      options.onPause();
+    });
+
+    // --- Oben mittig: Mission + Tutorial
+    const topCenter = make('div', 'wg-hud__topcenter', this.root);
+
+    this.missionEl = make('div', 'wg-mission', topCenter);
+    this.missionEl.hidden = true;
+    const missionHead = make('div', 'wg-mission__head', this.missionEl);
+    this.missionTitleEl = make('span', 'wg-mission__title', missionHead);
+    this.missionTitleEl.textContent = 'MISSION';
+    this.missionTimerEl = make('span', 'wg-mission__timer', missionHead);
+    this.missionMsgEl = make('div', 'wg-mission__msg', this.missionEl);
+    const progress = make('div', 'wg-mission__progress', this.missionEl);
+    this.missionProgressFill = make('span', undefined, progress);
+
+    this.tutorialEl = make('div', 'wg-tutorial', topCenter);
+    this.tutorialEl.hidden = true;
+    const tutorialRow = make('div', 'wg-tutorial__row', this.tutorialEl);
+    this.tutorialTextEl = make('p', 'wg-tutorial__text', tutorialRow);
+    const tutorialClose = make('button', 'wg-icon-btn wg-tutorial__close', tutorialRow);
+    tutorialClose.type = 'button';
+    tutorialClose.setAttribute('aria-label', 'Tutorial schließen');
+    tutorialClose.textContent = 'OK';
+    tutorialClose.addEventListener('click', () => this.hideTutorial());
+
+    // --- Oben rechts: Status
+    const topRight = make('div', 'wg-hud__topright', this.root);
+    this.cashEl = make('span', 'wg-cash', topRight);
+    this.cashEl.textContent = '$0';
+
+    const bars = make('div', 'wg-bars', topRight);
+    const healthRow = make('div', 'wg-bar-row', bars);
+    make('span', 'wg-bar-label', healthRow).textContent = 'Leben';
+    const healthBar = make('div', 'wg-bar wg-bar--health', healthRow);
+    this.healthFill = make('span', undefined, healthBar);
+    this.healthValue = make('span', 'wg-bar-value', healthRow);
+
+    const armorRow = make('div', 'wg-bar-row', bars);
+    make('span', 'wg-bar-label', armorRow).textContent = 'Rüstung';
+    const armorBar = make('div', 'wg-bar wg-bar--armor', armorRow);
+    this.armorFill = make('span', undefined, armorBar);
+    this.armorValue = make('span', 'wg-bar-value', armorRow);
+
+    const weaponRow = make('div', 'wg-weapon', topRight);
+    this.weaponNameEl = make('span', 'wg-weapon__name', weaponRow);
+    this.weaponNameEl.textContent = WEAPON_LABELS.fists;
+    const ammoWrap = make('span', 'wg-weapon__ammo', weaponRow);
+    this.ammoMagEl = make('b', undefined, ammoWrap);
+    this.ammoMagEl.textContent = '∞';
+    this.ammoReserveEl = make('em', undefined, ammoWrap);
+    this.ammoReserveEl.textContent = '';
+
+    this.wantedEl = make('div', 'wg-wanted', topRight);
+    const starsWrap = make('span', 'wg-wanted__stars', this.wantedEl);
+    for (let i = 0; i < 5; i += 1) {
+      const star = make('span', 'wg-star', starsWrap);
+      star.textContent = '★';
+      this.wantedStarEls.push(star);
+    }
+    const heatWrap = make('div', 'wg-wanted__heat', this.wantedEl);
+    this.wantedHeatFill = make('span', undefined, heatWrap);
+
+    // --- Unten links: Minimap
+    const bottomLeft = make('div', 'wg-hud__bottomleft', this.root);
+    const minimapWrap = make('div', 'wg-minimap', bottomLeft);
+    const minimapCanvas = make('canvas', 'wg-minimap__canvas', minimapWrap);
+    minimapCanvas.setAttribute('aria-label', 'Minimap');
+    this.minimap = new Minimap(minimapCanvas);
+
+    // --- Fahrzeugdaten (unten rechts, über den Touch-Buttons bzw. unten mittig)
+    this.vehicleEl = make('div', 'wg-vehicle', this.root);
+    this.vehicleEl.hidden = true;
+    const speedWrap = make('div', 'wg-vehicle__speed', this.vehicleEl);
+    this.speedEl = make('b', undefined, speedWrap);
+    this.speedEl.textContent = '0';
+    make('span', undefined, speedWrap).textContent = 'km/h';
+    this.gearEl = make('span', 'wg-vehicle__gear', this.vehicleEl);
+    this.gearEl.textContent = 'Gang 1';
+    const nitroBar = make('div', 'wg-nitro', this.vehicleEl);
+    this.nitroFill = make('span', undefined, nitroBar);
+
+    // --- Zielkreuz, Treffermarker, Vignette, Richtungspfeil
+    this.crosshairEl = make('div', 'wg-crosshair', this.root);
+    this.hitmarkerEl = make('div', 'wg-hitmarker', this.root);
+    this.vignetteEl = make('div', 'wg-vignette', this.root);
+    this.damageArrowEl = make('div', 'wg-dmg-arrow', this.root);
+    const arrowShape = make('span', undefined, this.damageArrowEl);
+    arrowShape.textContent = '▲';
+
+    this.toastsEl = make('div', 'wg-toasts', this.root);
+    this.toastsEl.setAttribute('aria-live', 'polite');
+
+    this.applyInitialState();
+    this.wireEvents();
+  }
+
+  // ------------------------------------------------------------ Öffentliche API
+
+  setVisible(visible: boolean): void {
+    if (this.visible === visible) return;
+    this.visible = visible;
+    this.root.setAttribute('data-visible', visible ? 'true' : 'false');
+  }
+
+  setTouchLayout(active: boolean): void {
+    if (this.touchLayout === active) return;
+    this.touchLayout = active;
+    this.root.classList.toggle('wg-hud--touch', active);
+    this.minimap.resize(active ? 112 : 164);
+  }
+
+  showTutorial(text: string, durationSec = 12): void {
+    this.tutorialTextEl.textContent = text;
+    this.tutorialEl.hidden = false;
+    this.tutorialRemaining = durationSec;
+  }
+
+  hideTutorial(): void {
+    this.tutorialRemaining = 0;
+    if (!this.tutorialEl.hidden) this.tutorialEl.hidden = true;
+  }
+
+  isTutorialVisible(): boolean {
+    return !this.tutorialEl.hidden;
+  }
+
+  addToast(text: string, tone: ToastTone = 'info', durationMs = 2600): void {
+    if (!text) return;
+    const el = make('div', `wg-toast wg-toast--${tone}`, this.toastsEl);
+    el.textContent = text;
+    this.toasts.push({ el, remaining: Math.max(400, durationMs) / 1000 });
+    while (this.toasts.length > 3) {
+      const oldest = this.toasts.shift();
+      oldest?.el.remove();
+    }
+  }
+
+  /** Blendet Missionsanzeige, Tutorial, Treffermarker und Schadensanzeigen aus (Neustart). */
+  resetTransient(): void {
+    this.hideTutorial();
+    this.lastMissionKey = '';
+    this.missionEl.hidden = true;
+    this.hitRemaining = 0;
+    if (this.lastHitActive) {
+      this.lastHitActive = false;
+      this.hitmarkerEl.classList.remove('is-active');
+    }
+    this.damageFlash = 0;
+    this.damageArrowRemaining = 0;
+    this.vignetteEl.style.opacity = '0';
+    this.lastVignetteOpacity = 0;
+    if (this.lastArrowVisible) {
+      this.lastArrowVisible = false;
+      this.damageArrowEl.classList.remove('is-visible');
+    }
+    for (const toast of this.toasts) toast.el.remove();
+    this.toasts.length = 0;
+  }
+
+  /** Übernimmt Spieler-, Waffen- und Fahndungswerte aus einem Spielstand (Start/Weiter/Neustart). */
+  applySaveState(state: GameSave): void {
+    this.setStats(state.player.health, state.player.armor, state.player.cash);
+    const active = state.weapons.active;
+    const slot = state.weapons.slots[active];
+    this.setWeapon(active, slot?.magazine ?? 0, slot?.reserve ?? 0);
+    this.lastWantedKey = '';
+    this.setWanted(state.wanted.level, state.wanted.heat, state.wanted.inPursuit);
+  }
+
+  setAiming(aiming: boolean): void {
+    if (this.lastAiming === aiming) return;
+    this.lastAiming = aiming;
+    this.crosshairEl.classList.toggle('is-visible', aiming);
+  }
+
+  /** Wird vom Spiel (z. B. Fahrzeugmodul) im HUD-Takt aufgerufen. */
+  setTelemetry(inVehicle: boolean, speedKmh: number, gear: number, nitro: number): void {
+    if (this.lastInVehicle !== inVehicle) {
+      this.lastInVehicle = inVehicle;
+      this.vehicleEl.hidden = !inVehicle;
+    }
+    if (!inVehicle) return;
+    const speed = Math.round(speedKmh);
+    if (speed !== this.lastSpeed) {
+      this.lastSpeed = speed;
+      this.speedEl.textContent = String(Math.max(0, speed));
+    }
+    if (gear !== this.lastGear) {
+      this.lastGear = gear;
+      this.gearEl.textContent = `Gang ${gear > 0 ? gear : 'R'}`;
+    }
+    const nitroPct = Math.round(Math.max(0, Math.min(1, nitro)) * 100);
+    if (nitroPct !== this.lastNitro) {
+      this.lastNitro = nitroPct;
+      this.nitroFill.style.width = `${nitroPct}%`;
+    }
+  }
+
+  setPlayerPose(x: number, z: number, heading: number): void {
+    this.playerX = x;
+    this.playerZ = z;
+    this.playerHeading = heading;
+    this.minimap.setPlayer(x, z, heading);
+  }
+
+  setMissionTarget(x: number, z: number, active = true): void {
+    this.minimap.setTarget(x, z, active);
+  }
+
+  clearMissionTarget(): void {
+    this.minimap.setTarget(0, 0, false);
+  }
+
+  setMinimapData(data: MinimapData | null): void {
+    this.minimap.setData(data);
+  }
+
+  setMinimapProvider(provider: MinimapDataProvider | null): void {
+    this.minimap.setProvider(provider);
+  }
+
+  /** Pro Frame aufgerufen (nur Timer/Animation; DOM nur bei Änderung). */
+  update(dt: number, nowMs: number): void {
+    if (this.disposed) return;
+    const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.1) : 0;
+
+    // Tutorial-Timer
+    if (this.tutorialRemaining > 0) {
+      this.tutorialRemaining -= safeDt;
+      if (this.tutorialRemaining <= 0) this.hideTutorial();
+    }
+
+    // Toasts
+    if (this.toasts.length > 0) {
+      for (let i = this.toasts.length - 1; i >= 0; i -= 1) {
+        const toast = this.toasts[i]!;
+        toast.remaining -= safeDt;
+        if (toast.remaining <= 0) {
+          toast.el.remove();
+          this.toasts.splice(i, 1);
+        } else if (toast.remaining < 0.35) {
+          toast.el.style.opacity = String(Math.max(0, toast.remaining / 0.35));
+        }
+      }
+    }
+
+    // Treffermarker
+    if (this.hitRemaining > 0) {
+      this.hitRemaining -= safeDt;
+      if (this.hitRemaining <= 0 && this.lastHitActive) {
+        this.lastHitActive = false;
+        this.hitmarkerEl.classList.remove('is-active');
+      }
+    }
+
+    // Schadens-Vignette + Richtungspfeil
+    if (this.damageFlash > 0 || this.damageArrowRemaining > 0) {
+      if (this.damageFlash > 0) this.damageFlash = Math.max(0, this.damageFlash - safeDt * 1.7);
+      if (this.damageArrowRemaining > 0) {
+        this.damageArrowRemaining = Math.max(0, this.damageArrowRemaining - safeDt);
+      }
+      const opacity = Math.round(Math.min(1, this.damageFlash) * 25) / 25;
+      if (opacity !== this.lastVignetteOpacity) {
+        this.lastVignetteOpacity = opacity;
+        this.vignetteEl.style.opacity = String(opacity);
+      }
+      const arrowVisible = this.damageArrowRemaining > 0.05 && this.damageFlash > 0.08;
+      if (arrowVisible !== this.lastArrowVisible) {
+        this.lastArrowVisible = arrowVisible;
+        this.damageArrowEl.classList.toggle('is-visible', arrowVisible);
+      }
+      if (arrowVisible) {
+        const angle = Math.round(this.arrowRelAngle * 100) / 100;
+        if (angle !== this.lastArrowAngle) {
+          this.lastArrowAngle = angle;
+          this.damageArrowEl.style.transform = `translate(-50%, -50%) rotate(${angle}rad)`;
+        }
+      }
+    }
+
+    this.minimap.draw(nowMs);
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    for (const off of this.unsubscribers) off();
+    this.unsubscribers.length = 0;
+    for (const toast of this.toasts) toast.el.remove();
+    this.toasts.length = 0;
+    this.minimap.dispose();
+    this.root.remove();
+  }
+
+  // ------------------------------------------------------------ Events
+
+  private wireEvents(): void {
+    const bus = this.bus;
+
+    this.unsubscribers.push(
+      bus.on('onPlayerStatsChange', ({ health, armor, cash }) => {
+        this.setStats(health, armor, cash);
+      }),
+    );
+
+    this.unsubscribers.push(
+      bus.on('onWeaponChange', ({ weaponId, ammoInMagazine, reserveAmmo }) => {
+        this.setWeapon(weaponId, ammoInMagazine, reserveAmmo);
+      }),
+    );
+
+    this.unsubscribers.push(
+      bus.on('onWeaponFire', ({ weaponId, ammoInMagazine, hit }) => {
+        if (weaponId !== 'fists') {
+          this.setWeapon(weaponId, ammoInMagazine, this.lastReserve);
+        }
+        if (hit) this.showHitmarker();
+      }),
+    );
+
+    this.unsubscribers.push(
+      bus.on('onWantedChange', ({ level, heat, inPursuit }) => {
+        this.setWanted(level, heat, inPursuit);
+      }),
+    );
+
+    this.unsubscribers.push(
+      bus.on('onWantedOutcome', ({ outcome, fine }) => {
+        if (outcome === 'busted') {
+          this.addToast(TOAST_TEXTS.busted, 'danger', 3600);
+        } else {
+          const text = fine > 0 ? `${TOAST_TEXTS.wasted} · -$${Math.round(fine)}` : TOAST_TEXTS.wasted;
+          this.addToast(text, 'warning', 3600);
+        }
+      }),
+    );
+
+    this.unsubscribers.push(
+      bus.on('onMissionUpdate', (payload) => {
+        this.handleMission(payload);
+      }),
+    );
+
+    this.unsubscribers.push(
+      bus.on('onNotification', ({ text, tone, durationMs }) => {
+        this.addToast(text, tone, durationMs ?? 2600);
+      }),
+    );
+
+    this.unsubscribers.push(
+      bus.on('onPickup', ({ kind, amount, label }) => {
+        const text = kind === 'cash' && amount > 0 ? `${label || 'Bargeld'} +$${Math.round(amount)}` : label;
+        if (text) this.addToast(text, 'success', 2000);
+      }),
+    );
+
+    this.unsubscribers.push(
+      bus.on('onDamage', (payload) => {
+        if (payload.targetKind !== 'player') return;
+        this.triggerDamage(payload.amount, payload.position.x, payload.position.z);
+      }),
+    );
+
+    this.unsubscribers.push(
+      bus.on('onVehicleEnter', () => {
+        this.lastInVehicle = null;
+        this.setTelemetry(true, 0, 1, 0);
+      }),
+    );
+
+    this.unsubscribers.push(
+      bus.on('onVehicleExit', () => {
+        this.lastInVehicle = null;
+        this.setTelemetry(false, 0, 0, 0);
+      }),
+    );
+  }
+
+  private applyInitialState(): void {
+    this.cashEl.textContent = formatCash(0);
+    this.healthFill.style.width = '100%';
+    this.healthValue.textContent = '100';
+    this.armorFill.style.width = '0%';
+    this.armorValue.textContent = '0';
+    this.wantedHeatFill.style.width = '0%';
+    for (const star of this.wantedStarEls) star.classList.remove('is-active');
+    this.wantedEl.classList.remove('is-pursuit');
+  }
+
+  private setStats(health: number, armor: number, cash: number): void {
+    const h = Math.round(Math.max(0, Math.min(100, health)));
+    const a = Math.round(Math.max(0, Math.min(100, armor)));
+    const c = Math.round(cash);
+    if (c !== this.lastCash) {
+      this.lastCash = c;
+      this.cashEl.textContent = formatCash(c);
+    }
+    if (h !== this.lastHealth) {
+      this.lastHealth = h;
+      this.healthFill.style.width = `${h}%`;
+      this.healthValue.textContent = String(h);
+      this.healthFill.parentElement?.classList.toggle('is-low', h <= 25);
+    }
+    if (a !== this.lastArmor) {
+      this.lastArmor = a;
+      this.armorFill.style.width = `${a}%`;
+      this.armorValue.textContent = String(a);
+    }
+  }
+
+  private setWeapon(weaponId: keyof typeof WEAPON_LABELS, magazine: number, reserve: number): void {
+    const name = WEAPON_LABELS[weaponId] ?? weaponId;
+    if (name !== this.lastWeapon) {
+      this.lastWeapon = name;
+      this.weaponNameEl.textContent = name;
+    }
+    if (weaponId !== 'fists') this.lastReserve = reserve;
+    const key = weaponId === 'fists' ? 'fists' : `${magazine}/${reserve}`;
+    if (key !== this.lastAmmoKey) {
+      this.lastAmmoKey = key;
+      if (weaponId === 'fists') {
+        this.ammoMagEl.textContent = '∞';
+        this.ammoReserveEl.textContent = '';
+      } else {
+        this.ammoMagEl.textContent = String(Math.max(0, magazine));
+        this.ammoReserveEl.textContent = `/ ${Math.max(0, reserve)}`;
+      }
+    }
+  }
+
+  private setWanted(level: number, heat: number, inPursuit: boolean): void {
+    const lvl = Math.round(Math.max(0, Math.min(5, level)));
+    const heatPct = Math.round(Math.max(0, Math.min(1, heat)) * 100);
+    const key = `${lvl}|${heatPct}|${inPursuit ? 1 : 0}`;
+    if (key === this.lastWantedKey) return;
+    this.lastWantedKey = key;
+    for (let i = 0; i < this.wantedStarEls.length; i += 1) {
+      this.wantedStarEls[i]!.classList.toggle('is-active', i < lvl);
+    }
+    this.wantedHeatFill.style.width = `${heatPct}%`;
+    this.wantedEl.classList.toggle('is-pursuit', inPursuit);
+    this.minimap.setWanted(lvl, heat, inPursuit);
+  }
+
+  private handleMission(payload: WebGtaEvents['onMissionUpdate']): void {
+    const { missionId, status, checkpointIndex, checkpointTotal, timeLeftSec, message } = payload;
+    if (status === 'started' || status === 'checkpoint') {
+      const label = MISSION_STATUS_LABELS[status] ?? 'Mission';
+      const title = status === 'started' ? 'MISSION' : `MISSION · ${label.toUpperCase()}`;
+      const progress =
+        checkpointTotal > 0 ? Math.max(0, Math.min(1, checkpointIndex / checkpointTotal)) : 0;
+      const timer = timeLeftSec !== null ? formatTimer(timeLeftSec) : '';
+      const key = `${missionId}|${status}|${checkpointIndex}|${checkpointTotal}|${timer}|${message}`;
+      if (key === this.lastMissionKey) return;
+      this.lastMissionKey = key;
+      this.missionEl.hidden = false;
+      this.missionTitleEl.textContent = title;
+      this.missionMsgEl.textContent = message || missionId;
+      this.missionTimerEl.textContent = timer;
+      this.missionTimerEl.hidden = timer === '';
+      this.missionTimerEl.classList.toggle('is-low', timeLeftSec !== null && timeLeftSec <= 10);
+      this.missionProgressFill.style.width = `${Math.round(progress * 100)}%`;
+      return;
+    }
+    // completed / failed / cancelled
+    this.lastMissionKey = '';
+    if (!this.missionEl.hidden) this.missionEl.hidden = true;
+    if (status === 'completed') {
+      this.addToast(message ? `${TOAST_TEXTS.missionCompleted}: ${message}` : TOAST_TEXTS.missionCompleted, 'success', 3200);
+    } else if (status === 'failed') {
+      this.addToast(message ? `${TOAST_TEXTS.missionFailed}: ${message}` : TOAST_TEXTS.missionFailed, 'danger', 3200);
+    }
+  }
+
+  private showHitmarker(): void {
+    this.hitRemaining = 0.2;
+    if (!this.lastHitActive) {
+      this.lastHitActive = true;
+      this.hitmarkerEl.classList.add('is-active');
+    }
+  }
+
+  private triggerDamage(amount: number, sourceX: number, sourceZ: number): void {
+    const strength = Math.max(0.25, Math.min(0.9, 0.3 + amount / 60));
+    this.damageFlash = Math.max(this.damageFlash, strength);
+    this.damageArrowRemaining = 1.1;
+    const dx = sourceX - this.playerX;
+    const dz = sourceZ - this.playerZ;
+    if (dx * dx + dz * dz > 0.01) {
+      const worldAngle = Math.atan2(dx, dz);
+      this.arrowRelAngle = worldAngle - this.playerHeading;
+    }
+    // Sofort sichtbar machen, auch wenn update erst im nächsten Frame läuft.
+    this.vignetteEl.style.opacity = String(strength);
+    this.lastVignetteOpacity = Math.round(strength * 25) / 25;
+    if (!this.lastArrowVisible) {
+      this.lastArrowVisible = true;
+      this.damageArrowEl.classList.add('is-visible');
+    }
+    this.damageArrowEl.style.transform = `translate(-50%, -50%) rotate(${this.arrowRelAngle}rad)`;
+    this.lastArrowAngle = Math.round(this.arrowRelAngle * 100) / 100;
+  }
+}

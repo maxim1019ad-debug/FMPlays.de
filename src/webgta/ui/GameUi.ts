@@ -1,0 +1,374 @@
+import type { AudioEngine } from '../core/AudioEngine';
+import type { EventBus } from '../core/EventBus';
+import type { WebGtaEvents } from '../core/events';
+import type { GameLoop } from '../core/GameLoop';
+import type { InputManager } from '../core/InputManager';
+import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
+import type { GameSave, SaveManager, TouchMode } from '../save/SaveManager';
+import {
+  TUTORIAL_DESKTOP,
+  TUTORIAL_DURATION_SEC,
+  TUTORIAL_TOUCH,
+  TOAST_TEXTS,
+} from './content';
+import { Hud } from './Hud';
+import type { MinimapData, MinimapDataProvider } from './minimapData';
+import { Menus } from './Menus';
+import { TouchControls } from './TouchControls';
+import './ui.css';
+
+export interface GameUiOptions {
+  /** Container für HUD, Menüs und Touch-Steuerung (z. B. #wg-ui-root). */
+  root: HTMLElement;
+  canvas: HTMLCanvasElement;
+  bus: EventBus<WebGtaEvents>;
+  input: InputManager;
+  audio: AudioEngine;
+  loop: GameLoop;
+  save: SaveManager;
+  initialPreset: GraphicsPresetName;
+  applyPreset(preset: GraphicsPresetName): void;
+  /** Optional: Touch-Erkennung überschreiben. */
+  touchDevice?: boolean;
+  onStartNew?(): void;
+  onContinue?(state: GameSave): void;
+  onRestart?(): void;
+}
+
+/**
+ * Fassade für HUD, Minimap, Touch-Steuerung, Menüs und Speichern.
+ * main.ts muss nur `new GameUi(...)`, `ui.update(dt)` und `ui.setTelemetry(...)` aufrufen.
+ */
+export class GameUi {
+  readonly hud: Hud;
+  readonly touch: TouchControls;
+  readonly menus: Menus;
+  readonly root: HTMLElement;
+
+  private readonly bus: EventBus<WebGtaEvents>;
+  private readonly input: InputManager;
+  private readonly audio: AudioEngine;
+  private readonly loop: GameLoop;
+  private readonly save: SaveManager;
+  private readonly touchDevice: boolean;
+  private readonly applyPresetCallback: (preset: GraphicsPresetName) => void;
+  private readonly onStartNewCallback?: () => void;
+  private readonly onContinueCallback?: (state: GameSave) => void;
+  private readonly onRestartCallback?: () => void;
+
+  private readonly unsubscribers: Array<() => void> = [];
+  private playing = false;
+  private touchVisible = false;
+  private disposed = false;
+  private pendingToast: { text: string; tone: 'info' | 'success' | 'warning' | 'danger' } | null = null;
+
+  private readonly handleKeyDown = (event: KeyboardEvent): void => {
+    if (event.repeat) return;
+    if (event.code === 'Escape' || event.code === 'KeyP') {
+      if (this.playing) {
+        event.preventDefault();
+        this.pause();
+      } else if (this.menus.isPauseOpen()) {
+        event.preventDefault();
+        this.resume();
+      }
+      return;
+    }
+    if (event.code === 'KeyH' && this.playing) {
+      event.preventDefault();
+      this.showTutorial();
+    }
+  };
+
+  private readonly handleVisibility = (): void => {
+    if (document.hidden && this.playing) {
+      this.save.save('auto');
+    }
+  };
+
+  private readonly handlePageHide = (): void => {
+    if (this.playing) this.save.save('auto');
+  };
+
+  constructor(options: GameUiOptions) {
+    this.root = options.root;
+    this.bus = options.bus;
+    this.input = options.input;
+    this.audio = options.audio;
+    this.loop = options.loop;
+    this.save = options.save;
+    this.applyPresetCallback = options.applyPreset;
+    this.onStartNewCallback = options.onStartNew;
+    this.onContinueCallback = options.onContinue;
+    this.onRestartCallback = options.onRestart;
+    this.touchDevice =
+      options.touchDevice ??
+      (typeof window !== 'undefined' &&
+        (window.matchMedia?.('(pointer: coarse)').matches === true || navigator.maxTouchPoints > 0));
+
+    // Aktuellen Speicherstand lesen (Status für Hinweise).
+    const loaded = this.save.reload();
+    if (loaded.status === 'corrupt') {
+      this.pendingToast = { text: TOAST_TEXTS.saveCorrupt, tone: 'warning' };
+      this.save.save('manual');
+      this.save.resetProgress();
+    } else if (loaded.status === 'version') {
+      this.pendingToast = { text: TOAST_TEXTS.saveVersion, tone: 'warning' };
+    }
+
+    const settings = this.save.state.settings;
+
+    this.hud = new Hud({
+      root: options.root,
+      bus: options.bus,
+      onPause: () => this.pause(),
+    });
+    this.touch = new TouchControls({
+      root: options.root,
+      input: options.input,
+      canvas: options.canvas,
+    });
+    this.menus = new Menus(options.root, {
+      onStartNew: () => this.startNew(),
+      onContinue: () => this.continueGame(),
+      onResume: () => this.resume(),
+      onRestart: () => this.restart(),
+      onPreset: (preset) => this.changePreset(preset),
+      onVolume: (volume) => this.changeVolume(volume),
+      onTouchMode: (mode) => this.changeTouchMode(mode),
+    });
+
+    this.menus.setSettings(settings);
+    this.audio.setVolume(settings.volume);
+    this.applyTouchMode(settings.touchControls);
+    this.unsubscribers.push(this.save.attachToBus(this.bus));
+    this.unsubscribers.push(
+      this.bus.on('onPresetChange', () => {
+        this.syncSettingsUi();
+      }),
+    );
+
+    window.addEventListener('keydown', this.handleKeyDown);
+    document.addEventListener('visibilitychange', this.handleVisibility);
+    window.addEventListener('pagehide', this.handlePageHide);
+
+    // Startbildschirm: noch kein Spielstart, Eingaben aus.
+    this.playing = false;
+    this.input.setEnabled(false);
+    this.touch.setEnabled(false);
+    this.hud.setVisible(false);
+    this.loop.pause();
+    this.menus.showStart(this.save.hasSave());
+    this.menus.setSettings({ ...settings, preset: options.initialPreset });
+  }
+
+  get isPlaying(): boolean {
+    return this.playing;
+  }
+
+  get isTouchVisible(): boolean {
+    return this.touchVisible;
+  }
+
+  // ------------------------------------------------------------ Spielsteuerung
+
+  private startNew(): void {
+    this.unlockAudio();
+    this.save.resetProgress();
+    this.save.save('manual');
+    this.onStartNewCallback?.();
+    this.hud.resetTransient();
+    this.hud.applySaveState(this.save.state);
+    this.beginPlay();
+    this.hud.addToast(TOAST_TEXTS.newGame, 'info', 2200);
+  }
+
+  private continueGame(): void {
+    const loaded = this.save.reload();
+    if (loaded.status !== 'ok') {
+      this.startNew();
+      return;
+    }
+    this.unlockAudio();
+    this.menus.setSettings(loaded.state.settings);
+    this.applyPresetCallback(loaded.state.settings.preset);
+    this.audio.setVolume(loaded.state.settings.volume);
+    this.applyTouchMode(loaded.state.settings.touchControls);
+    this.hud.resetTransient();
+    this.hud.applySaveState(loaded.state);
+    this.onContinueCallback?.(loaded.state);
+    this.beginPlay();
+  }
+
+  private beginPlay(): void {
+    this.playing = true;
+    this.save.setAutoSave(true);
+    this.menus.hideStart();
+    this.menus.hidePause();
+    this.hud.setVisible(true);
+    this.input.setEnabled(true);
+    this.input.resetState();
+    this.loop.resume();
+    this.loop.resetClock();
+    this.updateTouchVisibility();
+    this.showTutorial();
+    if (this.pendingToast) {
+      this.hud.addToast(this.pendingToast.text, this.pendingToast.tone, 3200);
+      this.pendingToast = null;
+    }
+  }
+
+  private pause(): void {
+    if (!this.playing) return;
+    this.playing = false;
+    this.loop.pause();
+    this.save.setAutoSave(false);
+    this.input.setEnabled(false);
+    this.input.exitPointerLock();
+    this.touch.setEnabled(false);
+    this.hud.setAiming(false);
+    this.save.save('pause');
+    this.menus.showPause();
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private resume(): void {
+    if (this.playing) return;
+    if (!this.menus.isPauseOpen()) return;
+    this.playing = true;
+    this.save.setAutoSave(true);
+    this.menus.hidePause();
+    this.input.setEnabled(true);
+    this.input.resetState();
+    this.loop.resume();
+    this.loop.resetClock();
+    this.updateTouchVisibility();
+  }
+
+  private restart(): void {
+    this.save.resetProgress();
+    this.save.save('manual');
+    this.onRestartCallback?.();
+    this.hud.resetTransient();
+    this.hud.applySaveState(this.save.state);
+    this.hud.setAiming(false);
+    this.playing = true;
+    this.save.setAutoSave(true);
+    this.menus.hidePause();
+    this.input.setEnabled(true);
+    this.input.resetState();
+    this.updateTouchVisibility();
+    this.loop.resume();
+    this.loop.resetClock();
+    this.showTutorial();
+    this.hud.addToast(TOAST_TEXTS.restarted, 'info', 2200);
+  }
+
+  private showTutorial(): void {
+    const text = this.touchVisible ? TUTORIAL_TOUCH : TUTORIAL_DESKTOP;
+    this.hud.showTutorial(text, TUTORIAL_DURATION_SEC);
+  }
+
+  private unlockAudio(): void {
+    void this.audio.unlock().then((ready) => {
+      if (ready) {
+        this.audio.setVolume(this.save.state.settings.volume);
+        this.bus.emit('onAudioUnlock', { ready: true });
+      }
+    });
+  }
+
+  // ------------------------------------------------------------ Einstellungen
+
+  private changePreset(preset: GraphicsPresetName): void {
+    this.save.updateSettings({ preset });
+    this.save.save('settings');
+    // Renderer informiert über onPresetChange → syncSettingsUi.
+    this.applyPresetCallback(preset);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeVolume(volume: number): void {
+    const clamped = Math.max(0, Math.min(1, volume));
+    this.save.updateSettings({ volume: clamped });
+    this.audio.setVolume(clamped);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeTouchMode(mode: TouchMode): void {
+    this.save.updateSettings({ touchControls: mode });
+    this.menus.setSettings(this.save.state.settings);
+    this.applyTouchMode(mode);
+    this.save.save('settings');
+  }
+
+  private applyTouchMode(mode: TouchMode): void {
+    this.touchVisible = mode === 'on' || (mode === 'auto' && this.touchDevice);
+    this.hud.setTouchLayout(this.touchVisible);
+    this.root.classList.toggle('wg-touch-mode', this.touchVisible);
+    this.updateTouchVisibility();
+  }
+
+  private updateTouchVisibility(): void {
+    this.touch.setVisible(this.touchVisible && this.playing);
+    this.touch.setEnabled(this.touchVisible && this.playing);
+  }
+
+  private syncSettingsUi(): void {
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  // ------------------------------------------------------------ Frame-Update
+
+  /** Jeden Frame aufrufen (nach dem Spiel-Update). */
+  update(dt: number, nowMs: number): void {
+    if (this.disposed) return;
+    this.hud.update(dt, nowMs);
+    if (this.playing) {
+      this.hud.setAiming(this.input.isDown('aim'));
+    }
+  }
+
+  /** Fahrzeugdaten im HUD-Takt (z. B. 10×/s) setzen. */
+  setTelemetry(inVehicle: boolean, speedKmh: number, gear: number, nitro: number): void {
+    this.hud.setTelemetry(inVehicle, speedKmh, gear, nitro);
+  }
+
+  setPlayerPose(x: number, z: number, heading: number): void {
+    this.hud.setPlayerPose(x, z, heading);
+  }
+
+  setMissionTarget(x: number, z: number, active = true): void {
+    this.hud.setMissionTarget(x, z, active);
+  }
+
+  clearMissionTarget(): void {
+    this.hud.clearMissionTarget();
+  }
+
+  setMinimapData(data: MinimapData | null): void {
+    this.hud.setMinimapData(data);
+  }
+
+  setMinimapProvider(provider: MinimapDataProvider | null): void {
+    this.hud.setMinimapProvider(provider);
+  }
+
+  get isPaused(): boolean {
+    return this.menus.isPauseOpen();
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    window.removeEventListener('keydown', this.handleKeyDown);
+    document.removeEventListener('visibilitychange', this.handleVisibility);
+    window.removeEventListener('pagehide', this.handlePageHide);
+    for (const off of this.unsubscribers) off();
+    this.unsubscribers.length = 0;
+    this.save.setAutoSave(false);
+    this.touch.dispose();
+    this.menus.dispose();
+    this.hud.dispose();
+  }
+}
