@@ -272,6 +272,20 @@ export class PlayerController {
     this.emitStatsIfChanged(true);
   }
 
+  /** Übernimmt gespeicherte Spielerwerte (Weiter/Neuladen) und hebt den Tod auf. */
+  restoreStats(stats: { health: number; armor: number; stamina: number; cash: number }): void {
+    const clamp = (value: number, min: number, max: number): number =>
+      Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : min;
+    this.dead = false;
+    this.deadTimer = 0;
+    this.velocity.set(0, 0, 0);
+    this.health = clamp(stats.health, 0, T.maxHealth);
+    this.armor = clamp(stats.armor, 0, T.maxArmor);
+    this.stamina = clamp(stats.stamina, 0, T.maxStamina);
+    this.cash = Math.max(0, Math.round(Number.isFinite(stats.cash) ? stats.cash : 0));
+    this.emitStatsIfChanged(true);
+  }
+
   heal(amount: number): void {
     this.health = Math.min(T.maxHealth, this.health + amount);
     this.emitStatsIfChanged(true);

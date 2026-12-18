@@ -164,6 +164,30 @@ src/webgta/
 - Texturgrößen: Low 256–512 px, Medium 512 px, High 512–1024 px; Anisotropie nach Preset.
 - Mobile: PixRatio auf ≤ 1,5 (Medium) bzw. 1,0 (Low) begrenzt, Antialias nur Medium/High.
 
+## Integration, Namen & finale Steuerung
+
+- **Stadt:** Neon Bay mit den Distrikten Neon Heights, Palmenhain, Eisenkai und Lagunenbucht.
+- **Startauto:** Kestrel 240 (fiktiv, keine echten Marken). NPC-Vans werden beim Kavern als eigener
+  Van (`neonVan`, `kenney/van.glb`) statt als SUV aufgebaut; die Lackfarbe des NPC-Autos wird übernommen.
+- **Waffen:** Fäuste, Kestrel 9 (Pistole), Vesper MK-2 (SMG), Bellwether 12 (Schrotflinte).
+- **Radiosender:** Neonwelle 98.6, Hafenloft 87.9, Stahl & Strom 104.5.
+- **Missionen:** Küstenjagd (Rennen), Schmutzige Fracht (Flucht), Nachtkurier (Lieferung).
+- **Startwerte:** Geld 500 $, Leben 100, Rüstung 0, Kestrel 9 mit 12 im Magazin + 24 Reserve.
+- **Steuerung (Desktop):** WASD laufen/lenken, Maus Kamera, F ein-/aussteigen, E Interaktion /
+  Mission starten, Q oder 1–4 Waffe wechseln, Linksklick schießen, Rechtsklick zielen,
+  R nachladen (zu Fuß) bzw. Radiosender weiter (im Auto), H Hilfe (zu Fuß) bzw. Hupe (im Auto),
+  M Radio stumm (im Auto), Shift/N Nitro (im Auto) bzw. Sprint (zu Fuß), Leertaste Sprung bzw.
+  Handbremse, C/Strg ducken, ESC/P Pause.
+- **Steuerung (Touch):** Joystick links, Wischen für Kamera, Buttons rechts; im Auto erscheint
+  zusätzlich der Hupe-Button `HUPE` oberhalb der Buttons. Die dauerhafte Radio-Anzeige zeigt
+  Sender oder „Radio aus“.
+- **Speicherstand:** `SaveManager` speichert Spielerposition/-werte, Waffen inkl. Munition,
+  Fahndung (Hitze 0..1 normalisiert, Wiederherstellung über `police.wantedAdapter`),
+  Missionen (offen/erledigt), Fahrzeugzustand, Uhrzeit, Preset und Lautstärke. Fehlende Felder
+  werden mit Startwerten gefüllt. Der LocalStorage-Schlüssel `nebelhafen.save.v1` bleibt aus
+  Kompatibilitätsgründen bestehen.
+- **Kamera:** Weicher 0,4-s-Übergang zwischen Fuß- und Fahrzeugkamera beim Ein-/Aussteigen.
+
 ## Deployment
 
 - `npm run build` = `tsc --noEmit` + `tsc -p tsconfig.webgta.json --noEmit` + `vite build`.

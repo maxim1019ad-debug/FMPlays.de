@@ -16,6 +16,8 @@ export interface MenusCallbacks {
   onPreset(preset: GraphicsPresetName): void;
   onVolume(volume: number): void;
   onTouchMode(mode: TouchMode): void;
+  /** Optionaler Klick-Sound für Menü-Buttons. */
+  onUiSound?(): void;
 }
 
 const PRESET_LABELS: ReadonlyArray<[GraphicsPresetName, string]> = [
@@ -72,7 +74,7 @@ function helpHtml(): string {
         </dl>
       </div>`,
   ).join('');
-  return `<div class="wg-help" hidden><button type="button" class="wg-menu-btn wg-help-toggle">Steuerungs-Hilfe</button><div class="wg-help-body">${groups}</div></div>`;
+  return `<div class="wg-help"><button type="button" class="wg-menu-btn wg-help-toggle">Steuerungs-Hilfe</button><div class="wg-help-body" hidden>${groups}</div></div>`;
 }
 
 /**
@@ -83,8 +85,7 @@ export class Menus {
   private readonly startEl: HTMLDivElement;
   private readonly pauseEl: HTMLDivElement;
   private readonly startContinueBtn: HTMLButtonElement;
-  private readonly pauseHelpEl: HTMLDivElement;
-  private readonly helpBodyEl: HTMLDivElement;
+  private readonly helpBlocks: Array<{ el: HTMLDivElement; body: HTMLDivElement; toggle: HTMLButtonElement }> = [];
   private readonly confirmEl: HTMLDivElement;
   private readonly pausePanelEl: HTMLDivElement;
 
@@ -111,7 +112,9 @@ export class Menus {
           <button type="button" class="wg-menu-btn wg-start-continue" hidden>Weiter</button>
         </div>
         <p class="wg-menu-save-note" hidden>Spielstand gefunden – „Weiter“ lädt deinen letzten Stand.</p>
+        <p class="wg-menu-tagline">Start: zu Fuß neben dem Kestrel 240 · Gelbe Marker = Missionen</p>
         ${settingsHtml()}
+        ${helpHtml()}
       </div>`;
     this.root.appendChild(this.startEl);
     this.startContinueBtn = this.query<HTMLButtonElement>(this.startEl, '.wg-start-continue');
@@ -140,8 +143,11 @@ export class Menus {
     this.root.appendChild(this.pauseEl);
     this.pausePanelEl = this.query<HTMLDivElement>(this.pauseEl, '.wg-menu-panel');
     this.confirmEl = this.query<HTMLDivElement>(this.pauseEl, '.wg-confirm');
-    this.pauseHelpEl = this.query<HTMLDivElement>(this.pauseEl, '.wg-help');
-    this.helpBodyEl = this.query<HTMLDivElement>(this.pauseEl, '.wg-help-body');
+    for (const block of Array.from(this.root.querySelectorAll<HTMLDivElement>('.wg-help'))) {
+      const body = this.query<HTMLDivElement>(block, '.wg-help-body');
+      const toggle = this.query<HTMLButtonElement>(block, '.wg-help-toggle');
+      this.helpBlocks.push({ el: block, body, toggle });
+    }
 
     this.wireEvents(callbacks);
   }
@@ -165,8 +171,7 @@ export class Menus {
     this.pauseOpen = true;
     this.pauseEl.hidden = false;
     this.confirmEl.hidden = true;
-    this.pauseHelpEl.classList.remove('is-open');
-    this.helpBodyEl.hidden = true;
+    this.closeHelpBlocks();
   }
 
   hidePause(): void {
@@ -228,6 +233,14 @@ export class Menus {
     return el;
   }
 
+  private closeHelpBlocks(): void {
+    for (const block of this.helpBlocks) {
+      block.el.classList.remove('is-open');
+      block.body.hidden = true;
+      block.toggle.setAttribute('aria-expanded', 'false');
+    }
+  }
+
   private wireEvents(callbacks: MenusCallbacks): void {
     this.query<HTMLButtonElement>(this.startEl, '.wg-start-new').addEventListener('click', () => {
       callbacks.onStartNew();
@@ -255,17 +268,20 @@ export class Menus {
       callbacks.onRestart();
     });
 
-    const helpToggle = this.query<HTMLButtonElement>(this.pauseEl, '.wg-help-toggle');
-    helpToggle.addEventListener('click', () => {
-      const open = !this.pauseHelpEl.classList.contains('is-open');
-      this.pauseHelpEl.classList.toggle('is-open', open);
-      this.helpBodyEl.hidden = !open;
-      helpToggle.setAttribute('aria-expanded', String(open));
-    });
+    for (const block of this.helpBlocks) {
+      block.toggle.setAttribute('aria-expanded', 'false');
+      block.toggle.addEventListener('click', () => {
+        const open = !block.el.classList.contains('is-open');
+        block.el.classList.toggle('is-open', open);
+        block.body.hidden = !open;
+        block.toggle.setAttribute('aria-expanded', String(open));
+      });
+    }
 
     this.root.addEventListener('click', (event) => {
       const target = event.target as HTMLElement | null;
       if (!target) return;
+      if (target.closest('.wg-menu-btn')) callbacks.onUiSound?.();
       const presetBtn = target.closest<HTMLButtonElement>('[data-wg-preset]');
       if (presetBtn) {
         const value = presetBtn.dataset.wgPreset;

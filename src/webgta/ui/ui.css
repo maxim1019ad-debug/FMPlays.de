@@ -318,14 +318,39 @@
   text-shadow: none;
 }
 
+.wg-star {
+  display: inline-block;
+  transform-origin: center;
+}
+
 .wg-star.is-active {
   color: #ffd23f;
   text-shadow: 0 0 8px rgba(255, 210, 63, 0.55);
+  animation: wg-star-pop 0.32s ease-out;
+}
+
+@keyframes wg-star-pop {
+  0% { transform: scale(0.4) rotate(-18deg); opacity: 0.4; }
+  60% { transform: scale(1.35) rotate(6deg); opacity: 1; }
+  100% { transform: scale(1) rotate(0deg); opacity: 1; }
 }
 
 .wg-wanted.is-pursuit .wg-star.is-active {
   color: #ff5d7a;
   text-shadow: 0 0 8px rgba(255, 93, 122, 0.6);
+  animation: wg-star-pop 0.32s ease-out, wg-star-pulse 1.15s ease-in-out 0.32s infinite;
+}
+
+@keyframes wg-star-pulse {
+  0%, 100% { transform: scale(1); filter: brightness(1); }
+  50% { transform: scale(1.12); filter: brightness(1.35); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wg-star.is-active,
+  .wg-wanted.is-pursuit .wg-star.is-active {
+    animation: none;
+  }
 }
 
 .wg-wanted__heat {

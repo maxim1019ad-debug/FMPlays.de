@@ -300,7 +300,7 @@ export class Minimap {
     ctx.font = `600 ${Math.max(9, Math.round(size * 0.065))}px "Segoe UI", system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('NEBELHAFEN', size / 2, size * 0.82);
+    ctx.fillText('NEON BAY', size / 2, size * 0.82);
     ctx.fillStyle = 'rgba(159, 176, 200, 0.75)';
     ctx.font = `500 ${Math.max(8, Math.round(size * 0.052))}px "Segoe UI", system-ui, sans-serif`;
     ctx.fillText('Karte lädt …', size / 2, size * 0.9);

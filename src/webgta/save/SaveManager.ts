@@ -121,7 +121,7 @@ const WEAPON_IDS: readonly WeaponId[] = ['fists', 'pistol', 'smg', 'shotgun'];
 
 const DEFAULT_WEAPON_SLOTS: Record<WeaponId, WeaponSlotSave> = {
   fists: { magazine: 0, reserve: 0 },
-  pistol: { magazine: 12, reserve: 48 },
+  pistol: { magazine: 12, reserve: 24 },
   smg: { magazine: 30, reserve: 90 },
   shotgun: { magazine: 6, reserve: 18 },
 };
@@ -165,7 +165,7 @@ function isPresetName(value: unknown): value is GraphicsPresetName {
   return value === 'low' || value === 'medium' || value === 'high';
 }
 
-/** Startwerte für einen neuen Spielstand (Nebelhafen). */
+/** Startwerte für einen neuen Spielstand (Neon Bay). */
 export function createDefaultSave(nowMs = 0): GameSave {
   return {
     version: SAVE_VERSION,
@@ -347,7 +347,8 @@ function resolveBrowserStorage(): StorageLike | null {
 }
 
 /**
- * Verwaltet den Spielstand in LocalStorage (`nebelhafen.save.v1`).
+ * Verwaltet den Spielstand in LocalStorage (`nebelhafen.save.v1`, Schlüssel bleibt
+ * aus Kompatibilitätsgründen erhalten). Inhaltlich gehört der Spielstand zu Neon Bay.
  * Andere Module nutzen die update*-Methoden oder `attachToBus(bus)`.
  */
 export class SaveManager {
@@ -654,7 +655,9 @@ export class SaveManager {
         }
       }),
       bus.on('onWantedChange', ({ level, heat, inPursuit }) => {
-        this.updateWanted({ level, heat, inPursuit });
+        // WantedSystem liefert Hitze 0..100, der Spielstand speichert sie normalisiert 0..1.
+        const normalizedHeat = heat > 1 ? heat / 100 : heat;
+        this.updateWanted({ level, heat: normalizedHeat, inPursuit });
       }),
       bus.on('onWantedOutcome', ({ outcome }) => {
         if (outcome === 'busted') {

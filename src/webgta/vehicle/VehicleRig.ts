@@ -91,6 +91,8 @@ export class VehicleRig {
   private readonly allBodyMeshes: THREE.Mesh[] = [];
 
   private hasTemplate = false;
+  /** Lackfarbe zur Laufzeit (z. B. gekapertes NPC-Auto); null = Spec-Farbe. */
+  private paintColor: number | null = null;
   private roll = 0;
   private pitch = 0;
   private spinAngle = 0;
@@ -273,6 +275,14 @@ export class VehicleRig {
     return this.hasTemplate;
   }
 
+  /** Setzt die Lackfarbe (z. B. beim Kavern die Farbe des NPC-Autos übernehmen). */
+  setBodyColor(color: number): void {
+    if (!Number.isFinite(color)) return;
+    this.paintColor = color;
+    this.bodyMaterial.color.setHex(color);
+    this.bodyMaterial.needsUpdate = true;
+  }
+
   // ------------------------------------------------------------ Prozeduraler Fallback
 
   private buildProcedural(): void {
@@ -417,9 +427,11 @@ export class VehicleRig {
           // Texturierte Low-Poly-Modelle (Kenney) behalten ihr Farbatlas,
           // realistischere GLBs werden mit der einfärbbaren Lackfarbe lackiert.
           this.bodyMaterial.map = standard.map;
-          this.bodyMaterial.color.set(0xffffff);
+          this.bodyMaterial.color.setHex(this.paintColor ?? 0xffffff);
           this.bodyMaterial.needsUpdate = true;
           appliedMap = true;
+        } else if (this.paintColor !== null) {
+          this.bodyMaterial.color.setHex(this.paintColor);
         }
         object.material = this.bodyMaterial;
         object.castShadow = true;

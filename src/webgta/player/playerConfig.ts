@@ -25,7 +25,7 @@ export const PLAYER_TUNING = {
   maxHealth: 100,
   maxArmor: 100,
   startHealth: 100,
-  startArmor: 50,
+  startArmor: 0,
   startCash: 500,
   respawnDelay: 1.6,
   /** Weltgrenze: die Stadt ist 1600 x 1600 m (Rand bei +-800), Ringautobahn bei +-560. */
@@ -122,7 +122,7 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDefinition>> = {
     fireInterval: 0.2,
     reloadTime: 1.25,
     magazineSize: 12,
-    startReserve: 60,
+    startReserve: 24,
     maxReserve: 120,
     spreadHip: 0.9,
     spreadAim: 0.25,

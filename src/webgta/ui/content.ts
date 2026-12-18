@@ -7,27 +7,33 @@ import type { WeaponId } from '../core/events';
  */
 
 export const GAME_TITLE = 'WEB GTA';
-export const GAME_SUBTITLE = 'NEBELHAFEN';
-export const GAME_TAGLINE = 'Open-World-Action im Browser';
+export const GAME_SUBTITLE = 'NEON BAY';
+export const GAME_TAGLINE = 'Open-World-Action in Neon Bay';
 
+/** Fiktive Waffennamen – identisch mit player/playerConfig.ts. */
 export const WEAPON_LABELS: Readonly<Record<WeaponId, string>> = {
   fists: 'Fäuste',
-  pistol: 'Pistole',
-  smg: 'Maschinenpistole',
-  shotgun: 'Schrotflinte',
+  pistol: 'Kestrel 9',
+  smg: 'Vesper MK-2',
+  shotgun: 'Bellwether 12',
 };
 
 export const TUTORIAL_DESKTOP =
   'Laufen: WASD · Kamera: Maus (Doppelklick sperrt den Zeiger) · Fahrzeug ein/aus: F · ' +
-  'Nitro: Shift · Schießen: Linksklick · Zielen: Rechtsklick · Nachladen: R · Waffe: Q / 1–4 · ' +
-  'Pause: ESC · Hinweis erneut: H';
+  'Mission/Interaktion: E · Waffe ziehen: Q oder 1–4 · Schießen: Linksklick · Zielen: Rechtsklick · ' +
+  'Nachladen: R (zu Fuß) · Hupe: H (im Auto) · Radio-Sender: R (im Auto) · Radio stumm: M (im Auto) · ' +
+  'Hilfe: H (zu Fuß) · Pause: ESC';
 
 export const TUTORIAL_TOUCH =
   'Laufen/Lenken: Joystick links · Kamera: über die Szene wischen · ' +
   'Gas, Bremse, Nitro, Handbremse, Sprung, Schießen, Nachladen, Zielen: Buttons rechts · ' +
-  'Ein-/Aussteigen & Interagieren: EIN/AUS · Pause: Button oben links';
+  'Ein-/Aussteigen & Interagieren/Mission: EIN/AUS · Hupe im Auto: Button HUPE rechts · ' +
+  'Waffe wechseln: WAFFE · Pause: Button oben links';
 
 export const TUTORIAL_DURATION_SEC = 12;
+
+export const MISSION_START_HINT =
+  'Gelbe Marker auf der Karte = Missionen · E startet eine Mission';
 
 export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[string, string]> }> = [
   {
@@ -36,28 +42,36 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Laufen', 'W A S D / Pfeiltasten'],
       ['Sprint', 'Shift'],
       ['Sprung', 'Leertaste'],
+      ['Ducken', 'C / Strg'],
       ['Kamera', 'Maus (Doppelklick = Zeiger sperren)'],
-      ['Interagieren', 'E'],
+      ['Interagieren / Mission starten', 'E'],
       ['Fahrzeug ein/aus', 'F'],
+      ['Waffe ziehen / wechseln', 'Q oder 1–4'],
+      ['Schießen / Zielen', 'Linke / Rechte Maustaste'],
+      ['Nachladen', 'R'],
+      ['Hilfe / Tutorial', 'H'],
     ],
   },
   {
     title: 'Fahrzeug',
     rows: [
+      ['Ein-/Aussteigen', 'F'],
       ['Gas / Bremse', 'W / S'],
       ['Lenken', 'A / D'],
       ['Handbremse', 'Leertaste'],
-      ['Nitro', 'Shift'],
+      ['Nitro', 'Shift / N'],
       ['Hupe', 'H'],
+      ['Radio-Sender weiter', 'R'],
+      ['Radio stumm / an', 'M'],
     ],
   },
   {
     title: 'Kampf',
     rows: [
+      ['Waffe ziehen / wechseln', 'Q oder 1–4'],
       ['Schießen', 'Linke Maustaste'],
       ['Zielen', 'Rechte Maustaste'],
       ['Nachladen', 'R'],
-      ['Waffe wechseln', 'Q oder 1–4'],
     ],
   },
   {
@@ -66,13 +80,15 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Joystick links', 'Laufen und Lenken'],
       ['Szene wischen', 'Kamera drehen'],
       ['Buttons rechts', 'Gas, Bremse, Handbremse, Nitro, Sprung, Ein/Aus, Waffe, Feuer, Nachladen, Zielen'],
+      ['HUPE (im Auto)', 'Button rechts oben'],
     ],
   },
   {
     title: 'System',
     rows: [
       ['Pause', 'ESC / P / Button oben links'],
-      ['Tutorial', 'H'],
+      ['Tutorial', 'H (zu Fuß)'],
+      ['Mission starten', 'E am gelben Marker'],
     ],
   },
 ];

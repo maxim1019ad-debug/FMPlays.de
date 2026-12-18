@@ -62,6 +62,7 @@ export class GameAudio {
   private readonly sfx: SfxAudio;
 
   private readonly overlay: HTMLDivElement;
+  private readonly radioBadge: HTMLDivElement;
   private readonly hornButton: HTMLButtonElement;
   private overlayTimer: number | null = null;
   private hornButtonVisible = false;
@@ -69,6 +70,7 @@ export class GameAudio {
   private readonly unsubscribers: Array<() => void> = [];
   private hornHeld = false;
   private hornButtonHeld = false;
+  // Hinweis: Touch-Hupe sitzt oberhalb der Touch-Buttons; Radio-Badge oberhalb der Fahrzeuganzeige.
   private stepTimer = 0;
   private prevGrounded = true;
   private prevVy = 0;
@@ -100,7 +102,7 @@ export class GameAudio {
     this.overlay.setAttribute('role', 'status');
     this.overlay.setAttribute('aria-live', 'polite');
     this.overlay.style.cssText =
-      'position:fixed;left:50%;bottom:118px;transform:translateX(-50%);' +
+      'position:fixed;left:50%;bottom:158px;transform:translateX(-50%);' +
       'padding:8px 16px;border-radius:10px;background:rgba(8,12,20,0.8);color:#eaf6ff;' +
       'font:600 14px/1.3 system-ui,-apple-system,Segoe UI,sans-serif;letter-spacing:0.04em;' +
       'text-align:center;white-space:nowrap;pointer-events:none;opacity:0;' +
@@ -108,17 +110,29 @@ export class GameAudio {
       'box-shadow:0 4px 18px rgba(0,0,0,0.45);';
     options.root.appendChild(this.overlay);
 
-    // Touch-Hupe (nur im Fahrzeug auf Touch-Geräten sichtbar).
+    // Dauerhafte Radio-Anzeige im Fahrzeug (Sender bzw. „Radio aus“).
+    this.radioBadge = document.createElement('div');
+    this.radioBadge.className = 'wg-audio-radio-badge';
+    this.radioBadge.setAttribute('aria-live', 'off');
+    this.radioBadge.style.cssText =
+      'position:fixed;left:50%;bottom:122px;transform:translateX(-50%);' +
+      'padding:4px 12px;border-radius:8px;background:rgba(8,12,20,0.66);color:#cfe8ff;' +
+      'font:600 11px/1.3 system-ui,-apple-system,Segoe UI,sans-serif;letter-spacing:0.04em;' +
+      'white-space:nowrap;pointer-events:none;display:none;z-index:39;' +
+      'border:1px solid rgba(120,220,255,0.22);';
+    options.root.appendChild(this.radioBadge);
+
+    // Touch-Hupe (nur im Fahrzeug auf Touch-Geräten sichtbar, oberhalb der Touch-Buttons).
     this.hornButton = document.createElement('button');
     this.hornButton.type = 'button';
     this.hornButton.className = 'wg-audio-horn-btn';
     this.hornButton.textContent = 'HUPE';
     this.hornButton.setAttribute('aria-label', 'Hupe');
     this.hornButton.style.cssText =
-      'position:fixed;right:20px;bottom:210px;width:74px;height:74px;border-radius:50%;' +
+      'position:fixed;right:16px;bottom:246px;width:70px;height:50px;border-radius:14px;' +
       'display:none;align-items:center;justify-content:center;padding:0;' +
       'background:rgba(18,28,44,0.82);color:#eaf6ff;border:2px solid rgba(120,220,255,0.5);' +
-      'font:700 13px/1 system-ui,-apple-system,Segoe UI,sans-serif;letter-spacing:0.05em;' +
+      'font:700 12px/1 system-ui,-apple-system,Segoe UI,sans-serif;letter-spacing:0.05em;' +
       'touch-action:none;user-select:none;-webkit-user-select:none;z-index:41;cursor:pointer;';
     this.hornButton.addEventListener('pointerdown', this.onHornButtonDown);
     this.hornButton.addEventListener('pointerup', this.onHornButtonUp);
@@ -137,6 +151,8 @@ export class GameAudio {
         this.hornHeld = false;
         this.hornButtonHeld = false;
         this.stepTimer = 0;
+        this.updateRadioBadge();
+        this.showRadioToast();
       }),
       this.bus.on('onVehicleExit', () => {
         this.sfx.playDoor(true);
@@ -146,6 +162,7 @@ export class GameAudio {
         this.horn.stop();
         this.stepTimer = 0;
         this.prevGrounded = true;
+        this.updateRadioBadge();
       }),
       this.bus.on('onVehicleNitro', ({ active }) => {
         if (active) this.sfx.playNitroIgnite();
@@ -270,6 +287,7 @@ export class GameAudio {
     this.ambient.dispose();
     this.sfx.dispose();
     this.overlay.remove();
+    this.radioBadge.remove();
     this.hornButton.remove();
   }
 
@@ -325,18 +343,35 @@ export class GameAudio {
   private cycleRadio(): void {
     this.radio.cycleStation();
     this.showRadioToast();
+    this.updateRadioBadge();
   }
 
   private toggleRadioMute(): void {
     this.radio.toggleMute();
     this.showRadioToast();
+    this.updateRadioBadge();
+  }
+
+  private radioBadgeText(): string {
+    const index = this.radio.currentStationIndex;
+    const station = RADIO_STATIONS[index];
+    if (!station) return 'Radio aus · R = Sender';
+    if (this.radio.isMuted) return `Radio stumm · ${station.name}`;
+    return `Radio · ${station.name}`;
+  }
+
+  private updateRadioBadge(): void {
+    const inVehicle = this.vehicles.manager.active !== null;
+    this.radioBadge.textContent = this.radioBadgeText();
+    this.radioBadge.style.display = inVehicle ? 'block' : 'none';
+    this.radioBadge.style.bottom = this.touchDevice ? '260px' : '122px';
   }
 
   private showRadioToast(): void {
     const index = this.radio.currentStationIndex;
     const station = RADIO_STATIONS[index];
     let text: string;
-    if (!station) text = 'Radio aus';
+    if (!station) text = 'Radio aus · R = Sender wechseln';
     else if (this.radio.isMuted) text = `Radio stumm · ${station.name}`;
     else text = `Radio · ${station.name} – ${station.tagline}`;
     this.overlay.textContent = text;

@@ -572,7 +572,9 @@ export class Hud {
 
   private setWanted(level: number, heat: number, inPursuit: boolean): void {
     const lvl = Math.round(Math.max(0, Math.min(5, level)));
-    const heatPct = Math.round(Math.max(0, Math.min(1, heat)) * 100);
+    // WantedSystem liefert Hitze 0..100, der Spielstand 0..1 – hier vereinheitlichen.
+    const heatNorm = heat > 1 ? heat / 100 : heat;
+    const heatPct = Math.round(Math.max(0, Math.min(1, heatNorm)) * 100);
     const key = `${lvl}|${heatPct}|${inPursuit ? 1 : 0}`;
     if (key === this.lastWantedKey) return;
     this.lastWantedKey = key;
@@ -581,7 +583,7 @@ export class Hud {
     }
     this.wantedHeatFill.style.width = `${heatPct}%`;
     this.wantedEl.classList.toggle('is-pursuit', inPursuit);
-    this.minimap.setWanted(lvl, heat, inPursuit);
+    this.minimap.setWanted(lvl, heatNorm, inPursuit);
   }
 
   private handleMission(payload: WebGtaEvents['onMissionUpdate']): void {

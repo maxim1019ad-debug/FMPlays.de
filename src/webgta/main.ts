@@ -24,11 +24,12 @@ import {
 import type { WorldBox } from './player/collision';
 import { PLAYER_START } from './player/playerConfig';
 import { PlayerModule } from './player/PlayerModule';
-import { PoliceSystem } from './police';
-import { SaveManager } from './save/SaveManager';
+import { PoliceSystem, WANTED_THRESHOLDS } from './police';
+import { SaveManager, createDefaultSave, type GameSave, type WeaponsSave } from './save/SaveManager';
 import { TrafficSystem, type PlayerVehicleInfo, type TrafficCarKind } from './traffic';
 import { GameUi } from './ui/GameUi';
 import { VehicleShowcase } from './vehicle/VehicleShowcase';
+import { VEHICLE_SPECS, type VehicleSpec } from './vehicle/vehicleData';
 import { World } from './world';
 import './styles.css';
 
@@ -36,12 +37,48 @@ const SETTINGS_KEY = 'webgta.settings.v1';
 /** Reichweite, in der der Spieler ein Fahrzeug mit F betreten kann. */
 const VEHICLE_ENTER_RANGE = 5;
 /** Zuordnung NPC-Fahrzeugart → Fahrzeug-Spec des Spielermoduls (fürs Kavern). */
+/** Van-Spec zur Laufzeit ergänzt (eigenes GLB, damit NPC-Vans als Van gekapert werden). */
+const VAN_SPEC_ID = 'neonVan';
+const VAN_SPEC: VehicleSpec = {
+  id: VAN_SPEC_ID,
+  name: 'Neon Van',
+  classId: 'suv',
+  classLabel: 'Van',
+  glb: '/assets/webgta/vehicles/kenney/van.glb',
+  bodyColor: 0xd9d9d4,
+  length: 5.2,
+  halfWidth: 1.01,
+  halfLength: 2.6,
+  height: 2.16,
+  wheelBase: 3.1,
+  maxSpeed: 34,
+  reverseSpeed: 7,
+  accel: 8.5,
+  brake: 18,
+  rolling: 1.7,
+  drag: 0.024,
+  grip: 8.8,
+  steering: 0.88,
+  driftFactor: 0.95,
+  mass: 2200,
+  maxHealth: 130,
+  gearCount: 4,
+  engineTone: 0.78,
+  hasLightbar: false,
+  hasRoofSign: false,
+  stats: { speed: 2, acceleration: 2, handling: 2 },
+};
+if (!VEHICLE_SPECS[VAN_SPEC_ID]) {
+  (VEHICLE_SPECS as Record<string, VehicleSpec>)[VAN_SPEC_ID] = VAN_SPEC;
+}
+
+/** Zuordnung NPC-Fahrzeugart → Fahrzeug-Spec des Spielermoduls (fürs Kavern). */
 const NPC_KIND_TO_SPEC: Record<TrafficCarKind, string> = {
   sedan: 'kestrel240',
   taxi: 'cityCab90',
-  suv: 'bronto440',
+  suv: 'terraHauler',
   sport: 'viperaRS',
-  van: 'bronto440',
+  van: VAN_SPEC_ID,
   truck: 'terraHauler',
 };
 
@@ -118,6 +155,7 @@ async function boot(): Promise<void> {
   const bus = new EventBus<WebGtaEvents>();
   const input = new InputManager(window, { pointerLockElement: canvas });
   const audio = new AudioEngine();
+  const save = new SaveManager();
 
   let renderer: GameRenderer;
   try {
@@ -232,11 +270,16 @@ async function boot(): Promise<void> {
           const hijacked = traffic.hijackNearestVehicle(player.controller.position.x, player.controller.position.z, VEHICLE_ENTER_RANGE + 0.8);
           if (hijacked) {
             const entry = vehicles.manager.spawnVehicle(NPC_KIND_TO_SPEC[hijacked.kind], hijacked.x, hijacked.z, hijacked.heading);
+            entry.rig.setBodyColor(hijacked.color);
+            if (hijacked.maxHealth > 0) {
+              const ratio = Math.max(0.1, Math.min(1, hijacked.health / hijacked.maxHealth));
+              entry.physics.health = entry.physics.spec.maxHealth * ratio;
+            }
             if (vehicles.manager.enterVehicle(entry)) {
               player.touch.reset();
               player.setOnFoot(false);
               bus.emit('onNotification', {
-                text: `${hijacked.label} übernommen.`,
+                text: `${hijacked.label} gekapert!`,
                 tone: 'info',
                 durationMs: 1800,
               });
@@ -327,6 +370,17 @@ async function boot(): Promise<void> {
   player.hud.root.style.display = 'none';
   player.touch.dispose();
 
+  // Kamera-Übergang weich zwischen zu Fuß und Fahrzeug.
+  let cameraBlendPending = false;
+  let cameraBlendT = 1;
+  const CAMERA_BLEND_SEC = 0.4;
+  const cameraBlendFromPos = new THREE.Vector3();
+  const cameraBlendFromQuat = new THREE.Quaternion();
+  const cameraBlendTargetPos = new THREE.Vector3();
+  const cameraBlendTargetQuat = new THREE.Quaternion();
+  const cameraPrePos = new THREE.Vector3();
+  const cameraPreQuat = new THREE.Quaternion();
+
   // Nach dem Aussteigen den Spieler an die freie Stelle neben dem Auto setzen.
   bus.on('onVehicleExit', ({ vehicleId }) => {
     const entry = vehicles.manager.vehicles.find((candidate) => candidate.id === vehicleId);
@@ -356,6 +410,26 @@ async function boot(): Promise<void> {
     player.controller.teleport(exitX, exitY, exitZ, physics.heading);
     player.camera.setYaw(physics.heading);
     player.setOnFoot(true);
+    cameraBlendPending = true;
+    save.updateVehicle(null);
+    save.updatePlayer({ x: exitX, y: exitY, z: exitZ, heading: physics.heading });
+  });
+
+  // Beim Einsteigen Fahrzeugzustand für den Spielstand sichern und Kamera überblenden.
+  bus.on('onVehicleEnter', ({ vehicleId }) => {
+    cameraBlendPending = true;
+    const entry = vehicles.manager.vehicles.find((candidate) => candidate.id === vehicleId);
+    if (!entry) return;
+    const physics = entry.physics;
+    save.updateVehicle({
+      id: entry.id,
+      name: physics.spec.name,
+      health: physics.health,
+      x: physics.x,
+      y: 0,
+      z: physics.z,
+      heading: physics.heading,
+    });
   });
 
   // Optionaler Debug-Blickwinkel (nur für Tests/Debug über window.__webgta.setDebugCamera).
@@ -496,7 +570,6 @@ async function boot(): Promise<void> {
 
   // ---------------------------------------------------------------- Loop
 
-  const save = new SaveManager();
   const loop = new GameLoop();
   let ui: GameUi | null = null;
   let gameAudio: GameAudio | null = null;
@@ -507,11 +580,7 @@ async function boot(): Promise<void> {
         hours = advanceTime(hours, dt);
         dayState = evaluateDayCycle(hours);
       }
-      // 1-4 sind für Waffen reserviert; Pause-Taste pausiert den Auto-Zyklus.
-      if (input.wasPressed('pause')) {
-        autoCycle = !autoCycle;
-        syncTimeUi();
-      }
+      // 1-4 sind für Waffen reserviert; Pause öffnet das Pausenmenü (GameUi).
       vehicles.fixedUpdate(dt);
       police.fixedUpdate(dt);
       traffic.fixedUpdate(dt);
@@ -523,6 +592,8 @@ async function boot(): Promise<void> {
         renderer.setDayState(dayState);
         emitTimeIfChanged();
       }
+      cameraPrePos.copy(renderer.camera.position);
+      cameraPreQuat.copy(renderer.camera.quaternion);
       const activeVehicle = vehicles.manager.active;
       if (activeVehicle) {
         vehicles.update(dt);
@@ -536,6 +607,21 @@ async function boot(): Promise<void> {
       world.update(dt, elapsedSeconds, focusX, focusZ);
       shadowFocus.set(focusX, 0, focusZ);
       renderer.updateShadowFollow(shadowFocus);
+      // Weicher Kamera-Übergang zwischen Fuß- und Fahrzeugkamera.
+      if (cameraBlendPending) {
+        cameraBlendPending = false;
+        cameraBlendFromPos.copy(cameraPrePos);
+        cameraBlendFromQuat.copy(cameraPreQuat);
+        cameraBlendT = 0;
+      }
+      if (cameraBlendT < 1) {
+        cameraBlendT = Math.min(1, cameraBlendT + dt / CAMERA_BLEND_SEC);
+        cameraBlendTargetPos.copy(renderer.camera.position);
+        cameraBlendTargetQuat.copy(renderer.camera.quaternion);
+        const ease = 1 - Math.pow(1 - cameraBlendT, 3);
+        renderer.camera.position.lerpVectors(cameraBlendFromPos, cameraBlendTargetPos, ease);
+        renderer.camera.quaternion.slerpQuaternions(cameraBlendFromQuat, cameraBlendTargetQuat, ease);
+      }
       police.update(dt);
       traffic.update(dt);
       missions?.update(dt);
@@ -569,6 +655,15 @@ async function boot(): Promise<void> {
             const p = active.physics;
             ui.setTelemetry(true, p.speed * 3.6, active.gear, p.nitro);
             ui.setPlayerPose(p.x, p.z, p.heading);
+            save.updateVehicle({
+              id: active.id,
+              name: active.physics.spec.name,
+              health: active.physics.health,
+              x: p.x,
+              y: 0,
+              z: p.z,
+              heading: p.heading,
+            });
           } else {
             ui.setTelemetry(false, 0, 0, 0);
             const pos = player.controller.position;
@@ -576,6 +671,7 @@ async function boot(): Promise<void> {
             ui.setPlayerPose(pos.x, pos.z, yaw);
             save.updatePlayer({ x: pos.x, y: pos.y, z: pos.z, heading: yaw });
           }
+          save.updateTime({ hours: dayState.timeHours, day: Math.floor(elapsedSeconds / 1200) + 1 });
         }
       }
     },
@@ -607,12 +703,142 @@ async function boot(): Promise<void> {
   hud.dataset.ready = 'true';
   loop.start();
 
-  // Spiel-UI: HUD, Minimap, Menüs, Touch-Steuerung und Speichern (Startbildschirm zuerst).
-  const teleportPlayerToSpawn = (): void => {
-    player.controller.teleport(spawnPoint.x, spawnGround, spawnPoint.z, Math.PI);
-    player.camera.setYaw(Math.PI);
-    save.updatePlayer({ x: spawnPoint.x, y: spawnGround, z: spawnPoint.z, heading: Math.PI });
+  // ---------------------------------------------------------------- Spielstand-Integration
+
+  const START_CAR_POS = { x: -24, z: 7.5, heading: Math.PI / 2 };
+
+  const resolveSavedVehicleSpec = (id: string | null, name: string | null): string | null => {
+    for (const spec of Object.values(VEHICLE_SPECS)) {
+      if (id && (id === spec.id || id.startsWith(`${spec.id}_`))) return spec.id;
+      if (name && name === spec.name) return spec.id;
+    }
+    return null;
   };
+
+  const applyWeaponsFromSave = (weapons: WeaponsSave): void => {
+    // Kopie anlegen: setAmmo/equip lösen onWeaponChange aus, das den Spielstand mutiert.
+    const ids = ['fists', 'pistol', 'smg', 'shotgun'] as const;
+    const active = weapons.active;
+    const slots = ids.map((id) => {
+      const slot = weapons.slots[id];
+      return { id, magazine: slot?.magazine ?? 0, reserve: slot?.reserve ?? 0 };
+    });
+    for (const slot of slots) {
+      player.combat.setAmmo(slot.id, slot.magazine, slot.reserve);
+    }
+    if (player.combat.weaponId !== active) {
+      player.combat.equip(active);
+    }
+  };
+
+  const resetStartCar = (): void => {
+    const starter = vehicles.manager.vehicles.find((entry) => entry.physics.spec.id === 'kestrel240');
+    if (!starter) return;
+    starter.physics.reset(START_CAR_POS.x, START_CAR_POS.z, START_CAR_POS.heading);
+    starter.physics.health = starter.physics.spec.maxHealth;
+    starter.rig.root.position.set(START_CAR_POS.x, 0, START_CAR_POS.z);
+    starter.rig.root.rotation.y = START_CAR_POS.heading;
+  };
+
+  const leaveVehicle = (): void => {
+    if (!vehicles.manager.active) return;
+    vehicles.manager.exitVehicle();
+    if (vehicles.manager.active) vehicles.manager.active = null;
+    player.touch.reset();
+    player.setOnFoot(true);
+  };
+
+  /** Neues Spiel / Neustart: Startwerte aus SaveManager auf Spieler, Waffen, Auto, Fahndung, Zeit anwenden. */
+  const resetToNewGameState = (): void => {
+    leaveVehicle();
+    resetStartCar();
+    const fresh = createDefaultSave();
+    player.controller.teleport(spawnPoint.x, spawnGround, spawnPoint.z, spawnPoint.yaw);
+    player.camera.setYaw(spawnPoint.yaw);
+    player.controller.restoreStats(fresh.player);
+    save.updatePlayer({
+      x: spawnPoint.x,
+      y: spawnGround,
+      z: spawnPoint.z,
+      heading: spawnPoint.yaw,
+      health: fresh.player.health,
+      armor: fresh.player.armor,
+      stamina: fresh.player.stamina,
+      cash: fresh.player.cash,
+    });
+    save.updateWeapons({ active: 'pistol', owned: ['fists', 'pistol'], slots: fresh.weapons.slots });
+    applyWeaponsFromSave(save.state.weapons);
+    save.updateVehicle(null);
+    save.updateWanted({ level: 0, heat: 0, inPursuit: false });
+    police.wantedAdapter.load({ heat: 0, cooldownAt: 0 });
+    save.updateTime({ hours: 17.5, day: 1 });
+    hours = 17.5;
+    autoCycle = true;
+    elapsedSeconds = 0;
+    lastEmittedHour = -1;
+    lastEmittedPhase = dayState.phase;
+    dayState = evaluateDayCycle(hours);
+    renderer.setDayState(dayState);
+    emitTimeIfChanged();
+    syncTimeUi();
+    missions?.syncFromSave();
+    save.updateMissions({ active: null, checkpointIndex: 0 });
+  };
+
+  /** „Weiter“: gespeicherten Stand vollständig wiederherstellen. */
+  const restoreFromSave = (state: GameSave): void => {
+    leaveVehicle();
+
+    const hasPlayerPos = Number.isFinite(state.player.x) && Number.isFinite(state.player.z);
+    const px = hasPlayerPos ? state.player.x : spawnPoint.x;
+    const pz = hasPlayerPos ? state.player.z : spawnPoint.z;
+    const heading = Number.isFinite(state.player.heading) ? state.player.heading : spawnPoint.yaw;
+    const groundY = world.getGroundHeight(px, pz);
+    player.controller.teleport(px, groundY, pz, heading);
+    player.camera.setYaw(heading);
+    player.controller.restoreStats(state.player);
+    applyWeaponsFromSave(state.weapons);
+
+    hours = Number.isFinite(state.time.hours) ? state.time.hours : 17.5;
+    autoCycle = true;
+    elapsedSeconds = Math.max(0, state.time.day - 1) * 1200;
+    lastEmittedHour = -1;
+    lastEmittedPhase = dayState.phase;
+    dayState = evaluateDayCycle(hours);
+    renderer.setDayState(dayState);
+    emitTimeIfChanged();
+    syncTimeUi();
+
+    // Fahndung über den Adapter des Polizei-Moduls (Hitze im Save 0..1, im System 0..100).
+    const level = Math.round(Math.max(0, Math.min(5, state.wanted.level)));
+    let heat = Math.max(0, Math.min(1, state.wanted.heat)) * 100;
+    if (heat < 0.5 && level > 0) heat = WANTED_THRESHOLDS[level] ?? 0;
+    police.wantedAdapter.load({ heat, cooldownAt: level > 0 ? 6 : 0 });
+
+    // Fahrzeugzustand: gespeichertes Auto am Ort mit Zustand wieder aufbauen und betreten.
+    if (state.vehicle.id || state.vehicle.name) {
+      const specId = resolveSavedVehicleSpec(state.vehicle.id, state.vehicle.name);
+      if (specId) {
+        const vx = Number.isFinite(state.vehicle.x) ? state.vehicle.x : px;
+        const vz = Number.isFinite(state.vehicle.z) ? state.vehicle.z : pz;
+        const entry = vehicles.manager.spawnVehicle(specId, vx, vz, state.vehicle.heading);
+        const maxHealth = entry.physics.spec.maxHealth;
+        const savedHealth = state.vehicle.health > 0 ? state.vehicle.health : maxHealth;
+        entry.physics.health = Math.max(1, Math.min(maxHealth, savedHealth));
+        if (vehicles.manager.enterVehicle(entry)) {
+          player.touch.reset();
+          player.setOnFoot(false);
+        }
+      }
+    }
+
+    save.updatePlayer({ x: px, y: groundY, z: pz, heading });
+    save.updateTime({ hours, day: Math.max(1, Math.round(state.time.day)) });
+    missions?.syncFromSave();
+    save.updateMissions({ active: null, checkpointIndex: 0 });
+  };
+
+  // Spiel-UI: HUD, Minimap, Menüs, Touch-Steuerung und Speichern (Startbildschirm zuerst).
   ui = new GameUi({
     root: byId<HTMLDivElement>('wg-ui-root'),
     canvas,
@@ -632,28 +858,13 @@ async function boot(): Promise<void> {
     },
     touchDevice: device.mobile,
     onStartNew: () => {
-      teleportPlayerToSpawn();
-      missions?.syncFromSave();
+      resetToNewGameState();
     },
     onContinue: (state) => {
-      if (Number.isFinite(state.player.x) && Number.isFinite(state.player.z)) {
-        const groundY = world.getGroundHeight(state.player.x, state.player.z);
-        player.controller.teleport(state.player.x, groundY, state.player.z, state.player.heading);
-        player.camera.setYaw(state.player.heading);
-      }
-      hours = state.time.hours;
-      dayState = evaluateDayCycle(hours);
-      renderer.setDayState(dayState);
-      syncTimeUi();
-      missions?.syncFromSave();
+      restoreFromSave(state);
     },
     onRestart: () => {
-      teleportPlayerToSpawn();
-      hours = 17.5;
-      dayState = evaluateDayCycle(hours);
-      renderer.setDayState(dayState);
-      syncTimeUi();
-      missions?.syncFromSave();
+      resetToNewGameState();
     },
   });
   ui.setMinimapData(world.minimap);

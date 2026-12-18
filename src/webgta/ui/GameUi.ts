@@ -6,6 +6,7 @@ import type { InputManager } from '../core/InputManager';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
 import type { GameSave, SaveManager, TouchMode } from '../save/SaveManager';
 import {
+  MISSION_START_HINT,
   TUTORIAL_DESKTOP,
   TUTORIAL_DURATION_SEC,
   TUTORIAL_TOUCH,
@@ -136,6 +137,10 @@ export class GameUi {
       onPreset: (preset) => this.changePreset(preset),
       onVolume: (volume) => this.changeVolume(volume),
       onTouchMode: (mode) => this.changeTouchMode(mode),
+      onUiSound: () => {
+        this.unlockAudio();
+        this.audio.playUiClick(660);
+      },
     });
 
     this.menus.setSettings(settings);
@@ -175,12 +180,13 @@ export class GameUi {
   private startNew(): void {
     this.unlockAudio();
     this.save.resetProgress();
-    this.save.save('manual');
     this.onStartNewCallback?.();
+    this.save.save('manual');
     this.hud.resetTransient();
     this.hud.applySaveState(this.save.state);
     this.beginPlay();
     this.hud.addToast(TOAST_TEXTS.newGame, 'info', 2200);
+    this.hud.addToast(MISSION_START_HINT, 'info', 3600);
   }
 
   private continueGame(): void {
@@ -191,12 +197,14 @@ export class GameUi {
     }
     this.unlockAudio();
     this.menus.setSettings(loaded.state.settings);
-    this.applyPresetCallback(loaded.state.settings.preset);
     this.audio.setVolume(loaded.state.settings.volume);
     this.applyTouchMode(loaded.state.settings.touchControls);
     this.hud.resetTransient();
-    this.hud.applySaveState(loaded.state);
+    // Erst Spielstand wiederherstellen, dann Preset anwenden (Polizei-Preset feuert onWantedChange)
+    // und zuletzt den HUD-Zustand aus dem wiederhergestellten Spielstand setzen.
     this.onContinueCallback?.(loaded.state);
+    this.applyPresetCallback(loaded.state.settings.preset);
+    this.hud.applySaveState(this.save.state);
     this.beginPlay();
   }
 
@@ -247,8 +255,8 @@ export class GameUi {
 
   private restart(): void {
     this.save.resetProgress();
-    this.save.save('manual');
     this.onRestartCallback?.();
+    this.save.save('manual');
     this.hud.resetTransient();
     this.hud.applySaveState(this.save.state);
     this.hud.setAiming(false);
@@ -262,6 +270,7 @@ export class GameUi {
     this.loop.resetClock();
     this.showTutorial();
     this.hud.addToast(TOAST_TEXTS.restarted, 'info', 2200);
+    this.hud.addToast(MISSION_START_HINT, 'info', 3600);
   }
 
   private showTutorial(): void {
@@ -291,6 +300,7 @@ export class GameUi {
   private changeVolume(volume: number): void {
     const clamped = Math.max(0, Math.min(1, volume));
     this.save.updateSettings({ volume: clamped });
+    this.save.save('settings');
     this.audio.setVolume(clamped);
     this.menus.setSettings(this.save.state.settings);
   }
