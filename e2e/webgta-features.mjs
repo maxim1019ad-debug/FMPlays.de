@@ -1231,17 +1231,17 @@ async function testTouch(browser) {
     const taxi = await page.evaluate(() => ({ active: window.__webgta.extras.job.active, vehicle: window.__webgta.vehicles.active?.physics.spec.id ?? null, hudHidden: document.querySelector('.wg-extra-job')?.hidden }));
     check('Touch: Taxi-Hinweis antippen startet Nachtfahrt', 'Touch', taxiHint.hidden === false && taxiHint.tag === 'BUTTON' && taxi.active === true && taxi.vehicle === 'cityCab90' && taxi.hudHidden === false, { taxiHint, taxi });
     await shot(page, 'f2-44-touch-taxi.png');
-    // Missions-Hinweis antippen (bekannter Fehler: Toast ist nicht klickbar).
+    // Missions-Hinweis antippen (antippbarer Button .wg-mission-hint).
     await page.evaluate(() => { const w = window.__webgta; w.extras.resetJob(); if (w.vehicles.active) w.vehicles.exitVehicle(); w.player.setOnFoot(true); w.player.controller.teleport(-160, w.world.getGroundHeight(-160, -80), -80, 0); });
     await sleep(1500);
     const mHint = await page.evaluate(() => {
-      const t = Array.from(document.querySelectorAll('.wg-toast')).find((x) => /Nachtkurier/.test(x.textContent ?? ''));
+      const t = document.querySelector('.wg-mission-hint');
       const r = t?.getBoundingClientRect();
-      return { text: t?.textContent ?? '', tag: t?.tagName ?? null, pointerEvents: t ? getComputedStyle(t).pointerEvents : null, box: r ? { x: r.x + r.width / 2, y: r.y + r.height / 2 } : null };
+      return { text: t?.textContent ?? '', tag: t?.tagName ?? null, hidden: t?.hidden ?? null, pointerEvents: t ? getComputedStyle(t).pointerEvents : null, box: r && r.width > 0 ? { x: r.x + r.width / 2, y: r.y + r.height / 2, w: r.width, h: r.height } : null };
     });
     if (mHint.box) { await page.touchscreen.tap(mHint.box.x, mHint.box.y); await sleep(900); }
     const mAfter = await page.evaluate(() => ({ active: window.__webgta.missions.getDebugState().activeId }));
-    check('Touch: Missions-Hinweis antippen startet die Mission', 'Touch', mHint.tag === 'BUTTON' && mAfter.active === 'delivery', { mHint, mAfter });
+    check('Touch: Missions-Hinweis antippen startet die Mission', 'Touch', mHint.tag === 'BUTTON' && mHint.hidden === false && mHint.pointerEvents !== 'none' && (mHint.box?.h ?? 0) >= 44 && mAfter.active === 'delivery', { mHint, mAfter });
     await tapSelector(page, '.wg-ctl-btn--action', 1500);
     const mAction = await page.evaluate(() => ({ active: window.__webgta.missions.getDebugState().activeId, vehicle: window.__webgta.vehicles.active?.physics.spec.id ?? null }));
     check('Touch: Ein/Aus startet Mission trotzdem (Workaround)', 'Touch', mAction.active === 'delivery', mAction);

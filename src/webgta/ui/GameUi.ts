@@ -44,6 +44,8 @@ export interface GameUiOptions {
   onJoystickMode?(mode: JoystickMode): void;
   /** Fotomodus starten/beenden (HUD-Kamera-Knopf). */
   onPhotoMode?(): void;
+  /** true, solange ein Ladepanel offen ist – ESC/P schließt dann nur das Panel. */
+  isPanelOpen?(): boolean;
 }
 
 /**
@@ -80,6 +82,7 @@ export class GameUi {
   private readonly onJoystickModeCallback?: (mode: JoystickMode) => void;
   private readonly haptics = new Haptics();
   private readonly onPhotoModeCallback?: () => void;
+  private readonly isPanelOpenCallback?: () => boolean;
 
   private readonly unsubscribers: Array<() => void> = [];
   private playing = false;
@@ -91,6 +94,8 @@ export class GameUi {
     if (event.repeat) return;
     if (event.code === 'Escape' || event.code === 'KeyP') {
       if (this.playing) {
+        // ESC bei offenem Panel schließt nur das Panel (Shops-Handler), nicht die Pause.
+        if (this.isPanelOpenCallback?.()) return;
         event.preventDefault();
         this.pause();
       } else if (this.menus.isPauseOpen()) {
@@ -141,6 +146,7 @@ export class GameUi {
     this.onSteeringSensitivityCallback = options.onSteeringSensitivity;
     this.onJoystickModeCallback = options.onJoystickMode;
     this.onPhotoModeCallback = options.onPhotoMode;
+    this.isPanelOpenCallback = options.isPanelOpen;
     this.touchDevice =
       options.touchDevice ??
       (typeof window !== 'undefined' &&

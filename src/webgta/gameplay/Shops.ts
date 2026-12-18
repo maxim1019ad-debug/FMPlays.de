@@ -137,6 +137,8 @@ export class Shops {
       event.preventDefault();
       this.activateSelected();
     } else if (event.code === 'Escape') {
+      // Panel schließen; die Pause öffnet erst, wenn kein Panel offen ist (GameUi prüft isPanelOpen).
+      event.preventDefault();
       this.closePanel();
     }
   };

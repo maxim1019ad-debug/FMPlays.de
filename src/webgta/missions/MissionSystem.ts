@@ -35,6 +35,7 @@ import {
   isMissionId,
   type MissionId,
 } from './types';
+import './missions.css';
 
 const SPAWNED_VEHICLE_FOR_RACE = 'viperaRS';
 const SPAWNED_VEHICLE_FOR_JOB = 'kestrel240';
@@ -62,6 +63,8 @@ export interface MissionSystemOptions {
   police: PoliceSystem;
   save: SaveManager;
   ui: MissionUiBridge;
+  /** Optionaler Container für den antippbaren Nähe-Hinweis (z. B. #webgta-app). */
+  root?: HTMLElement;
   /** Optionaler Zufallsgenerator (Tests/Debug). */
   random?: () => number;
 }
@@ -124,6 +127,7 @@ export class MissionSystem {
   private heistAlarm = false;
   private heistEntered = false;
 
+  private readonly hintEl: HTMLButtonElement | null = null;
   private uiTargetSet = false;
   private uiTargetX = Number.NaN;
   private uiTargetZ = Number.NaN;
@@ -140,6 +144,22 @@ export class MissionSystem {
     this.save = options.save;
     this.ui = options.ui;
     this.random = options.random ?? Math.random;
+
+    if (options.root) {
+      const hint = document.createElement('button');
+      hint.type = 'button';
+      hint.className = 'wg-mission-hint';
+      hint.hidden = true;
+      hint.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const id = this.promptNearId;
+        if (!id || this.core.isActive) return;
+        this.startMission(id);
+      });
+      options.root.appendChild(hint);
+      this.hintEl = hint;
+    }
 
     this.starts = {
       race: this.snapStart('race'),
@@ -326,6 +346,7 @@ export class MissionSystem {
     this.retryMissionId = null;
     this.retryTimer = 0;
     this.promptNearId = null;
+    this.hideMissionHint();
     this.activeMessage = def.briefing;
     this.lastEmittedSecond = Math.ceil(this.core.timeLeftSec);
     this.hideAccum = 0;
@@ -392,6 +413,7 @@ export class MissionSystem {
     this.heistAlarm = false;
     this.heistEntered = false;
     this.clearTransient();
+    this.hideMissionHint();
     this.markers.hideCheckpoint();
     this.markers.setStartsVisible(true);
     this.uiTargetSet = false;
@@ -669,17 +691,11 @@ export class MissionSystem {
     this.setUiTarget(nearestStart.x, nearestStart.z, true);
 
     if (nearId !== null) {
-      if (this.promptNearId !== nearId) {
-        this.promptNearId = nearId;
-        const def = MISSION_DEFS[nearId];
-        this.bus.emit('onNotification', {
-          text: `E drücken: „${def.title}“ starten – ${def.tagline}`,
-          tone: 'info',
-          durationMs: 2800,
-        });
-      }
+      this.promptNearId = nearId;
+      this.updateMissionHint(nearId);
     } else {
       this.promptNearId = null;
+      this.hideMissionHint();
     }
 
     if (this.input.wasPressed('interact')) {
@@ -695,6 +711,7 @@ export class MissionSystem {
 
   private updateActiveMission(id: MissionId, poseX: number, poseZ: number, dt: number): void {
     const def = MISSION_DEFS[id];
+    this.hideMissionHint();
     this.markers.setStartsVisible(false);
 
     const target = this.core.getTargetCheckpoint();
@@ -873,10 +890,12 @@ export class MissionSystem {
     this.riskTimer = 0;
     this.uiTargetSet = false;
     this.promptNearId = null;
+    this.hideMissionHint();
   }
 
   private clearTransient(): void {
     this.promptNearId = null;
+    this.hideMissionHint();
     this.retryMissionId = null;
     this.retryTimer = 0;
     this.activeMessage = '';
@@ -960,6 +979,20 @@ export class MissionSystem {
 
   // ------------------------------------------------------------ Hilfen
 
+  private updateMissionHint(id: MissionId): void {
+    const el = this.hintEl;
+    if (!el) return;
+    const def = MISSION_DEFS[id];
+    const text = `E: „${def.title}“ starten – ${def.tagline}`;
+    if (el.textContent !== text) el.textContent = text;
+    if (el.hidden) el.hidden = false;
+  }
+
+  private hideMissionHint(): void {
+    const el = this.hintEl;
+    if (el && !el.hidden) el.hidden = true;
+  }
+
   private setUiTarget(x: number, z: number, active: boolean): void {
     if (!active) {
       if (this.uiTargetSet) {
@@ -1016,6 +1049,7 @@ export class MissionSystem {
     this.opponents.dispose();
     this.chaseTarget.dispose();
     this.markers.dispose();
+    this.hintEl?.remove();
     this.signalBuffer.length = 0;
   }
 }

@@ -4,7 +4,7 @@ import { EventBus } from '../core/EventBus';
 import type { WebGtaEvents } from '../core/events';
 import { SaveManager, type StorageLike } from '../save/SaveManager';
 import { getRoadGraph, nodeIdAt } from '../world/roadGraph';
-import { isOnRoad } from '../world/cityPlan';
+import { getBlockPlan, getGroundHeight, isOnRoad, roadWidthAt } from '../world/cityPlan';
 import { MissionCore, type MissionSignal, type MissionSnapshot } from './MissionCore';
 import { findNodeRoute } from './navigation';
 import {
@@ -63,6 +63,41 @@ class MemoryStorage implements StorageLike {
     this.map.delete(key);
   }
 }
+
+test('Schattenfahrt-Start liegt auf freier Fläche (keine Bordstein-Kollider, kein Gebäude)', () => {
+  const start = MISSION_DEFS.shadow.start;
+  assert.equal(start.x, -156);
+  assert.equal(start.z, -236);
+  assert.ok(isOnRoad(start.x, start.z), 'Start bleibt auf der Fahrbahn');
+  assert.ok(getGroundHeight(start.x, start.z) >= 0, 'Start nicht im Wasser/unter Grund');
+  assert.ok(Math.hypot(start.x - -160, start.z - -240) < MISSION_START_RADIUS, 'nahe an der alten Kreuzung');
+
+  const R = 0.4;
+  const hits: string[] = [];
+  const bxC = Math.floor((start.x + 800) / 80);
+  const bzC = Math.floor((start.z + 800) / 80);
+  for (let bx = bxC - 1; bx <= bxC + 1; bx += 1) {
+    for (let bz = bzC - 1; bz <= bzC + 1; bz += 1) {
+      const p = getBlockPlan(bx, bz);
+      const b = p.bounds;
+      const lot = p.lot;
+      const curbBoxes: Array<[string, number, number, number, number]> = [];
+      if (lot.x0 > b.x0 + 0.05 && roadWidthAt(b.x0) > 0) curbBoxes.push(['W', b.x0, b.z0, b.x0 + 0.3, b.z1]);
+      if (lot.x1 < b.x1 - 0.05 && roadWidthAt(b.x1) > 0) curbBoxes.push(['E', b.x1 - 0.3, b.z0, b.x1, b.z1]);
+      if (lot.z0 > b.z0 + 0.05 && roadWidthAt(b.z0) > 0) curbBoxes.push(['N', b.x0, b.z0, b.x1, b.z0 + 0.3]);
+      if (lot.z1 < b.z1 - 0.05 && roadWidthAt(b.z1) > 0) curbBoxes.push(['S', b.x0, b.z1 - 0.3, b.x1, b.z1]);
+      for (const [name, x0, z0, x1, z1] of curbBoxes) {
+        if (start.x + R >= x0 && start.x - R <= x1 && start.z + R >= z0 && start.z - R <= z1) {
+          hits.push(`curb ${bx},${bz} ${name}`);
+        }
+      }
+      const inLot =
+        start.x > lot.x0 && start.x < lot.x1 && start.z > lot.z0 && start.z < lot.z1;
+      if (inLot) hits.push(`lot ${bx},${bz}`);
+    }
+  }
+  assert.deepEqual(hits, [], `Startpunkt trifft Kollider/Gebäudefläche: ${hits.join(', ')}`);
+});
 
 test('Schattenfahrt & Heisse Ware: Definitionen, Belohnungen und Startorte auf der Straße', () => {
   assert.ok(MISSION_ORDER.includes('shadow') && MISSION_ORDER.includes('heist'));

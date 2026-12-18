@@ -28,6 +28,7 @@ import { PLAYER_START } from './player/playerConfig';
 import { PlayerModule } from './player/PlayerModule';
 import { PoliceSystem, WANTED_THRESHOLDS } from './police';
 import { SaveManager, createDefaultSave, type GameSave, type WeaponsSave } from './save/SaveManager';
+import { activePlayTimeDelta, travelDelta } from './save/playStats';
 import { TrafficSystem, type PlayerVehicleInfo, type TrafficCarKind } from './traffic';
 import { Shops } from './gameplay/Shops';
 import { Extras } from './gameplay/Extras';
@@ -750,6 +751,9 @@ async function boot(): Promise<void> {
   let shops: Shops | null = null;
   let extras: Extras | null = null;
   let achievements: AchievementManager | null = null;
+  // Letzte Position für die Distanz-Statistik (null = noch kein Frame).
+  let statsPrevX: number | null = null;
+  let statsPrevZ: number | null = null;
   loop.setCallbacks({
     fixedUpdate(dt) {
       if (photoMode?.active) return;
@@ -824,6 +828,22 @@ async function boot(): Promise<void> {
       missions?.update(dt);
       shops?.update(dt);
       extras?.update(dt);
+      // Statistik: aktive Spielzeit und Distanz (nur im laufenden Spiel; Pause/Fotomodus zählen nicht).
+      {
+        const statsX = activeVehicle && !activeVehicle.physics.destroyed ? activeVehicle.physics.x : playerPos.x;
+        const statsZ = activeVehicle && !activeVehicle.physics.destroyed ? activeVehicle.physics.z : playerPos.z;
+        const travel = travelDelta(statsPrevX, statsPrevZ, statsX, statsZ);
+        statsPrevX = statsX;
+        statsPrevZ = statsZ;
+        const playDelta = activePlayTimeDelta(dt);
+        if (travel > 0 || playDelta > 0) {
+          const statState = save.state.stats;
+          save.updateStats({
+            playTimeSec: statState.playTimeSec + playDelta,
+            distanceM: statState.distanceM + travel,
+          });
+        }
+      }
       // Sirene bei laufender Fahndung: Fußgänger in der Nähe geraten in Panik.
       sirenTimer -= dt;
       if (sirenTimer <= 0 && police.getDebugState().inPursuit) {
@@ -1099,13 +1119,20 @@ async function boot(): Promise<void> {
       syncPresetUi();
     },
     touchDevice: touchCapable,
+    isPanelOpen: () => shops?.isPanelOpen === true,
     onStartNew: () => {
+      statsPrevX = null;
+      statsPrevZ = null;
       resetToNewGameState();
     },
     onContinue: (state) => {
+      statsPrevX = null;
+      statsPrevZ = null;
       restoreFromSave(state);
     },
     onRestart: () => {
+      statsPrevX = null;
+      statsPrevZ = null;
       resetToNewGameState();
     },
     onAimAssist: (enabled) => {
@@ -1230,6 +1257,7 @@ async function boot(): Promise<void> {
     police,
     save,
     ui,
+    root: appElement,
   });
 
   // Nebenjobs im freien Spiel: Taxi "Nachtfahrt" + Kiezpakete (Priorität Mission > Laden > Taxi).

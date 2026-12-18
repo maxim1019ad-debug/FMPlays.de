@@ -198,8 +198,9 @@ export const MISSION_DEFS: Readonly<Record<MissionId, MissionDef>> = {
     description:
       'Ein dunkler Van fährt in Neon Heights los. Bleibe mit deinem Auto dran (nicht weiter als 35 m weg), sonst entwischt er. Am Zielort in der Lagunenbucht hält er an – halte dich 3 Sekunden lang innerhalb von 8 m auf. Rammst du den Wagen bis zum Stillstand, ist die Verfolgung sofort gewonnen.',
     briefing: 'Zielwagen im Blick behalten – bleib dran, ohne ihn zu verlieren!',
-    // Start an der Kreuzung Skyline-Allee / Amselgasse in Neon Heights.
-    start: { x: -160, z: -240, yaw: Math.PI / 2, radius: MISSION_START_RADIUS, label: 'Neon Heights – Amselgasse' },
+    // Start neben der Kreuzung Skyline-Allee / Amselgasse in Neon Heights auf freier
+    // Fahrbahnfläche (nicht auf den 4 Bordstein-Kollidern der Kreuzungsmitte -160,-240).
+    start: { x: -156, z: -236, yaw: Math.PI / 2, radius: MISSION_START_RADIUS, label: 'Neon Heights – Amselgasse' },
     checkpoints: [
       { x: SHADOW_DEST_X, z: SHADOW_DEST_Z, radius: SHADOW_FINISH_RADIUS, label: 'Lagunenallee – Ziel', finish: true },
     ],

@@ -77,6 +77,7 @@ export class GameAudio {
   private overlayTimer: number | null = null;
   private hornButtonVisible = false;
   private radioButtonVisible = false;
+  private menuOverlayHidden = false;
 
   private readonly unsubscribers: Array<() => void> = [];
   private hornHeld = false;
@@ -415,12 +416,36 @@ export class GameAudio {
     const radioAudible =
       this.radio.currentStationIndex >= 0 && !this.radio.isMuted && (inVehicle || near);
     this.radio.setMenuMode(startMenu || (paused && !radioAudible));
+    // Radio-Einblendung, Badge und Touch-Radio/Hupe nicht über Start-/Pausen-Menüs legen.
+    this.setMenuOverlayHidden(startMenu || paused);
 
     if (paused && !this.pausedEngineSilenced) {
       this.pausedEngineSilenced = true;
       this.vehicles.vehicleAudio?.silenceEngine();
     } else if (!paused) {
       this.pausedEngineSilenced = false;
+    }
+  }
+
+  /** Blendet Radio-Overlay/Badge (und Touch-Radio/Hupe) in Menüs aus; beim Zurück ins Spiel wieder normal. */
+  private setMenuOverlayHidden(hidden: boolean): void {
+    if (hidden === this.menuOverlayHidden) return;
+    this.menuOverlayHidden = hidden;
+    if (hidden) {
+      this.overlay.style.display = 'none';
+      this.overlay.style.opacity = '0';
+      if (this.overlayTimer !== null) {
+        window.clearTimeout(this.overlayTimer);
+        this.overlayTimer = null;
+      }
+      this.radioBadge.style.display = 'none';
+      this.hornButton.style.display = 'none';
+      this.radioButton.style.display = 'none';
+      this.hornButtonVisible = false;
+      this.radioButtonVisible = false;
+    } else {
+      this.overlay.style.display = 'block';
+      this.updateRadioBadge();
     }
   }
 
