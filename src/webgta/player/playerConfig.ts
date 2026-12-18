@@ -22,6 +22,21 @@ export const PLAYER_TUNING = {
   staminaRegen: 13,
   staminaRegenDelay: 0.55,
   minStaminaToSprint: 6,
+  /** Nach leerer Ausdauer erst wieder sprinten, wenn sie sich so weit erholt hat. */
+  staminaRecoverThreshold: 30,
+  /** Klettern/Vaulting: niedrige Hindernisse mit Sprung überwinden. */
+  vault: {
+    minHeight: 0.45,
+    maxHeight: 1.45,
+    reach: 0.45,
+    maxDepth: 2.2,
+    minApproachCos: 0.5,
+    landingMargin: 0.14,
+    landingRadiusFactor: 0.9,
+  },
+  /** Wahrnehmungs-Faktoren für Polizei/NPCs (Ducken = leise, Sprinten = auffällig). */
+  crouchStealthFactor: 0.55,
+  sprintStealthFactor: 1.2,
   maxHealth: 100,
   maxArmor: 100,
   startHealth: 100,

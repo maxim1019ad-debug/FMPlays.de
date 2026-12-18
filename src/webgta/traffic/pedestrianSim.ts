@@ -11,6 +11,13 @@ import {
 
 export type PedState = 'walk' | 'flee' | 'return' | 'down';
 
+/** Spielerposition zu Fuß; crouching verkleinert den Wahrnehmungsradius. */
+export interface PedPlayerPos {
+  x: number;
+  z: number;
+  crouching?: boolean;
+}
+
 export interface PedLoop {
   bx: number;
   bz: number;
@@ -435,7 +442,7 @@ export class PedestrianSim {
     cfg: TrafficPresetConfig,
     cars: readonly NpcCar[],
     playerVehicle: PlayerVehicleInfo | null,
-    playerPos: { x: number; z: number } | null,
+    playerPos: PedPlayerPos | null,
   ): void {
     const safeDt = Math.min(0.05, Math.max(0.0001, dt));
     const despawnSq = cfg.pedDespawn * cfg.pedDespawn;
@@ -467,7 +474,7 @@ export class PedestrianSim {
     ped: Pedestrian,
     cars: readonly NpcCar[],
     playerVehicle: PlayerVehicleInfo | null,
-    playerPos: { x: number; z: number } | null,
+    playerPos: PedPlayerPos | null,
   ): void {
     if (ped.state === 'down') return;
     // Bedrohung durch Spielerauto / Autos suchen.
@@ -507,13 +514,14 @@ export class PedestrianSim {
       return;
     }
 
-    // Spieler zu Fuß: zur Seite ausweichen.
+    // Spieler zu Fuß: zur Seite ausweichen. Beim Ducken (Schleichen) ist der Radius kleiner.
     if (!playerVehicle && playerPos) {
       const dx = ped.x - playerPos.x;
       const dz = ped.z - playerPos.z;
       const dSq = dx * dx + dz * dz;
-      if (dSq < 7.3) {
-        if (dSq < 1.3) {
+      const notice = playerPos.crouching ? 0.55 * 0.55 : 1;
+      if (dSq < 7.3 * notice) {
+        if (dSq < 1.3 * notice) {
           this.startFlee(ped, playerPos.x, playerPos.z, 2.2 + this.rng());
           return;
         }
@@ -538,7 +546,7 @@ export class PedestrianSim {
     dt: number,
     cars: readonly NpcCar[],
     playerVehicle: PlayerVehicleInfo | null,
-    playerPos: { x: number; z: number } | null,
+    playerPos: PedPlayerPos | null,
   ): void {
     if (ped.state === 'down') {
       ped.stateTimer -= dt;

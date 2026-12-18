@@ -390,6 +390,15 @@
   }
 }
 
+/* Ausdauer: nur sichtbar, wenn sie nicht voll ist (hidden-Attribut in Hud.ts). */
+.wg-bar-row--stamina .wg-bar--stamina span {
+  background: linear-gradient(90deg, #ffb347, #ffe07a);
+}
+
+.wg-bar-row--stamina.is-low .wg-bar--stamina span {
+  background: linear-gradient(90deg, #ef4444, #ffb347);
+}
+
 .wg-bar-value {
   font-family: var(--wg-mono, ui-monospace, monospace);
   font-size: 10px;
@@ -810,10 +819,16 @@
   right: max(12px, env(safe-area-inset-right));
   bottom: max(14px, env(safe-area-inset-bottom));
   display: grid;
-  grid-template-columns: repeat(3, 62px);
-  grid-template-rows: repeat(5, 50px);
-  gap: 6px;
+  grid-template-columns: repeat(4, 54px);
+  grid-template-rows: repeat(4, 50px);
+  gap: 5px;
   pointer-events: none;
+}
+
+/* Alle Touch-Knöpfe mindestens 44 px hoch/breit (Daumen-Ziel). */
+.wg-ctl-btn {
+  min-width: 44px;
+  min-height: 44px;
 }
 
 .wg-ctl-btn {
@@ -849,32 +864,37 @@
 
 .wg-ctl-btn--reload { grid-column: 1; grid-row: 1; }
 .wg-ctl-btn--aim { grid-column: 2; grid-row: 1; }
-.wg-ctl-btn--nitro { grid-column: 3; grid-row: 1; }
-
-.wg-ctl-btn--action { grid-column: 1; grid-row: 2; }
-.wg-ctl-btn--jump { grid-column: 2; grid-row: 2; }
-.wg-ctl-btn--handbrake { grid-column: 3; grid-row: 2; }
-
-.wg-ctl-btn--weapon { grid-column: 1; grid-row: 3; }
-.wg-ctl-btn--brake { grid-column: 2; grid-row: 3; }
-.wg-ctl-btn--gas { grid-column: 3; grid-row: 3; }
-
+.wg-ctl-btn--weapon { grid-column: 3; grid-row: 1; }
 .wg-ctl-btn--view {
-  grid-column: 1;
-  grid-row: 4;
+  grid-column: 4;
+  grid-row: 1;
   border-color: rgba(56, 217, 255, 0.55);
 }
 
+.wg-ctl-btn--action { grid-column: 1; grid-row: 2; }
+.wg-ctl-btn--crouch { grid-column: 2; grid-row: 2; }
+.wg-ctl-btn--jump { grid-column: 3; grid-row: 2; }
+/* Sprint (zu Fuß) / Nitro (im Auto): rechte Spalte, mit dem rechten Daumen erreichbar. */
+.wg-ctl-btn--nitro { grid-column: 4; grid-row: 2; font-size: 7.5px; }
+
+.wg-ctl-btn--brake { grid-column: 1; grid-row: 3; }
+.wg-ctl-btn--handbrake { grid-column: 2; grid-row: 3; }
+.wg-ctl-btn--gas { grid-column: 3; grid-row: 3; }
+
+/* Vierte Reihe: TAUCHEN, DECKUNG, MEDKIT, SCHIRM – alle 16 Knöpfe passen ins 4×4-Raster. */
+.wg-ctl-btn--dive { grid-column: 1; grid-row: 4; }
+.wg-ctl-btn--cover { grid-column: 2; grid-row: 4; }
+
 .wg-ctl-btn--heal {
-  grid-column: 2;
-  grid-row: 5;
+  grid-column: 3;
+  grid-row: 4;
   border-color: rgba(52, 211, 153, 0.65);
   background: rgba(52, 211, 153, 0.16);
 }
 
 .wg-ctl-btn--parachute {
-  grid-column: 3;
-  grid-row: 5;
+  grid-column: 4;
+  grid-row: 4;
   border-color: rgba(255, 210, 63, 0.65);
   background: rgba(255, 210, 63, 0.14);
 }
@@ -890,8 +910,8 @@
 }
 
 .wg-ctl-btn--fire {
-  grid-column: 2;
-  grid-row: 4;
+  grid-column: 4;
+  grid-row: 3;
   background: rgba(255, 63, 164, 0.24);
   border-color: rgba(255, 63, 164, 0.6);
   font-size: 11px;
@@ -912,14 +932,14 @@
 }
 
 .wg-ctl-btn--dive {
-  grid-column: 3;
+  grid-column: 1;
   grid-row: 4;
   border-color: rgba(56, 189, 248, 0.55);
 }
 
 .wg-ctl-btn--cover {
-  grid-column: 1;
-  grid-row: 5;
+  grid-column: 2;
+  grid-row: 4;
   border-color: rgba(255, 179, 71, 0.62);
   font-size: 10px;
 }
@@ -1676,19 +1696,18 @@
   /* Querformat: 4 Spalten x 4 Reihen, alle 15 Knoepfe >= 44 px. */
   .wg-ctl-btn--reload { grid-column: 1; grid-row: 1; }
   .wg-ctl-btn--aim { grid-column: 2; grid-row: 1; }
-  .wg-ctl-btn--nitro { grid-column: 3; grid-row: 1; }
+  .wg-ctl-btn--nitro { grid-column: 4; grid-row: 2; }
   .wg-ctl-btn--view { grid-column: 4; grid-row: 1; }
-  .wg-ctl-btn--action { grid-column: 1; grid-row: 2; }
-  .wg-ctl-btn--jump { grid-column: 2; grid-row: 2; }
-  .wg-ctl-btn--handbrake { grid-column: 3; grid-row: 2; }
-  .wg-ctl-btn--dive { grid-column: 4; grid-row: 2; }
-  .wg-ctl-btn--weapon { grid-column: 1; grid-row: 3; }
-  .wg-ctl-btn--brake { grid-column: 2; grid-row: 3; }
+  .wg-ctl-btn--crouch { grid-column: 2; grid-row: 2; }
+  .wg-ctl-btn--jump { grid-column: 3; grid-row: 2; }
+  .wg-ctl-btn--brake { grid-column: 1; grid-row: 3; }
+  .wg-ctl-btn--handbrake { grid-column: 2; grid-row: 3; }
   .wg-ctl-btn--gas { grid-column: 3; grid-row: 3; }
   .wg-ctl-btn--cover { grid-column: 4; grid-row: 3; }
-  .wg-ctl-btn--fire { grid-column: 1; grid-row: 4; }
-  .wg-ctl-btn--heal { grid-column: 2; grid-row: 4; }
-  .wg-ctl-btn--parachute { grid-column: 3; grid-row: 4; }
+  .wg-ctl-btn--dive { grid-column: 1; grid-row: 4; }
+  .wg-ctl-btn--fire { grid-column: 2; grid-row: 4; }
+  .wg-ctl-btn--heal { grid-column: 3; grid-row: 4; }
+  .wg-ctl-btn--parachute { grid-column: 4; grid-row: 4; }
 
   .wg-hud--touch .wg-cover-indicator {
     bottom: calc(max(8px, env(safe-area-inset-bottom)) + 250px);
@@ -2368,4 +2387,225 @@
   .wg-navi__turn {
     font-size: 11.5px;
   }
+}
+
+/* ------------------------------------------------------------- Handy-Feinschliff Bewegung (Startmenü, Toasts, Radio) */
+
+/* Hochformat: Startmenü mit zweispaltigen Einstellungen passt ohne Scrollen (auch mit neuem Ducken-Feld). */
+@media (max-width: 720px) {
+  .wg-menu-panel--start {
+    padding: 12px 14px;
+  }
+
+  .wg-menu-panel--start .wg-menu-logo {
+    font-size: 26px;
+  }
+
+  .wg-menu-panel--start .wg-menu-sub {
+    margin-top: 2px;
+    font-size: 13px;
+    letter-spacing: 0.24em;
+  }
+
+  .wg-menu-panel--start .wg-menu-tagline {
+    margin: 3px 0 8px;
+    font-size: 11px;
+  }
+
+  .wg-menu-panel--start .wg-menu-actions {
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+
+  .wg-menu-panel--start .wg-menu-settings {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px 10px;
+    padding-top: 8px;
+    align-items: start;
+  }
+
+  .wg-menu-panel--start .wg-menu-field {
+    gap: 3px;
+  }
+
+  .wg-menu-panel--start .wg-menu-row .wg-menu-btn {
+    min-height: 44px;
+    padding: 6px;
+    font-size: 11px;
+  }
+
+  .wg-menu-panel--start .wg-aimassist-btn,
+  .wg-menu-panel--start .wg-vibration-btn {
+    min-height: 44px;
+    padding: 6px;
+    font-size: 11px;
+  }
+
+  .wg-menu-panel--start .wg-menu-slider {
+    height: 20px;
+  }
+
+  .wg-menu-panel--start .wg-help {
+    margin-top: 8px;
+    padding-top: 8px;
+  }
+
+  /* Toasts im Hochformat unter dem Tutorial (Kopfzeile + Tutorial enden oberhalb von 40 %). */
+  .wg-toasts {
+    top: 40%;
+  }
+
+  /* Fahrzeugdaten mit Abstand über der Minimap. */
+  .wg-hud--touch .wg-vehicle {
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 140px + 112px + 24px);
+  }
+}
+
+/* Querformat: kompaktes Startmenü (alle Knöpfe >= 36 px), Toasts mittig unten, Radio/Hupe links unten. */
+@media (max-height: 460px) {
+  .wg-menu-panel--start {
+    width: min(780px, 96vw);
+    padding: 8px 12px;
+  }
+
+  .wg-menu-panel--start .wg-menu-logo {
+    font-size: 18px;
+  }
+
+  .wg-menu-panel--start .wg-menu-sub {
+    margin-top: 0;
+    font-size: 11px;
+    letter-spacing: 0.2em;
+  }
+
+  .wg-menu-panel--start .wg-menu-tagline {
+    margin: 1px 0 4px;
+    font-size: 10px;
+  }
+
+  .wg-menu-panel--start .wg-menu-actions {
+    margin-bottom: 4px;
+    gap: 6px;
+  }
+
+  .wg-menu-panel--start .wg-menu-actions .wg-menu-btn {
+    min-height: 36px;
+    padding: 5px 10px;
+    font-size: 12px;
+  }
+
+  .wg-menu-panel--start .wg-menu-settings {
+    gap: 4px 8px;
+    padding-top: 6px;
+  }
+
+  .wg-menu-panel--start .wg-menu-field {
+    gap: 1px;
+  }
+
+  .wg-menu-panel--start .wg-menu-label {
+    font-size: 8.5px;
+  }
+
+  .wg-menu-panel--start .wg-menu-row .wg-menu-btn {
+    min-height: 36px;
+    min-width: 36px;
+    padding: 3px 4px;
+    font-size: 10px;
+  }
+
+  .wg-menu-panel--start .wg-aimassist-btn,
+  .wg-menu-panel--start .wg-vibration-btn {
+    min-height: 36px;
+    padding: 3px 6px;
+    font-size: 10px;
+  }
+
+  .wg-menu-panel--start .wg-menu-slider {
+    height: 16px;
+  }
+
+  .wg-menu-panel--start .wg-help {
+    margin-top: 4px;
+    padding-top: 4px;
+  }
+
+  .wg-menu-panel--start .wg-help-toggle {
+    min-height: 36px;
+    padding: 5px 10px;
+    font-size: 11px;
+  }
+
+  .wg-toasts {
+    top: auto;
+    bottom: 72px;
+    max-width: min(320px, calc(100vw - 28px));
+  }
+
+  .wg-audio-horn-btn {
+    left: 10px !important;
+    right: auto !important;
+    top: 64px !important;
+    bottom: auto !important;
+  }
+
+  .wg-audio-radio-btn {
+    left: 88px !important;
+    right: auto !important;
+    top: 64px !important;
+    bottom: auto !important;
+  }
+}
+
+@media (max-height: 460px) {
+  /* Radio-Anzeige neben die Kopfzeile (nicht über Hupe/Radio oder Minimap). */
+  .wg-audio-radio-badge {
+    left: 170px !important;
+    right: auto !important;
+    top: 14px !important;
+    bottom: auto !important;
+  }
+}
+
+/* Querformat-Feinschliff: Startmenü 11 px kompakter, Hupe/Radio unter den Paketen. */
+@media (max-height: 460px) {
+  .wg-menu-panel--start {
+    padding: 6px 12px;
+  }
+
+  .wg-menu-panel--start .wg-menu-tagline {
+    margin: 1px 0 2px;
+  }
+
+  .wg-menu-panel--start .wg-menu-actions {
+    margin-bottom: 2px;
+  }
+
+  .wg-menu-panel--start .wg-menu-settings {
+    padding-top: 4px;
+  }
+
+  .wg-menu-panel--start .wg-help {
+    margin-top: 2px;
+    padding-top: 2px;
+  }
+
+  .wg-audio-horn-btn,
+  .wg-audio-radio-btn {
+    top: 84px !important;
+    height: 44px !important;
+  }
+
+  .wg-audio-radio-badge {
+    top: 78px !important;
+  }
+}
+
+@media (max-height: 460px) {
+  /* Toasts über dem Taxi-Job-Panel (unten mittig), unter Tutorial/Kopfzeile und neben den Touch-Knöpfen. */
+  .wg-toasts {
+    bottom: 130px;
+  }
+
 }

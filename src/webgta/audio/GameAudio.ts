@@ -314,8 +314,10 @@ export class GameAudio {
             const surface: FootstepSurface = interior
               ? 'hard'
               : surfaceAt(controller.position.x, controller.position.z);
-            this.sfx.playFootstep(surface, clamp(0.55 + moveSpeed / 9, 0.5, 1.1));
-            const stride = controller.sprinting ? 2.5 : 1.9;
+            // Ducken ist leise, Sprinten etwas lauter.
+            const stealthVolume = controller.crouching ? 0.3 : controller.sprinting ? 1.05 : 0.85;
+            this.sfx.playFootstep(surface, clamp(0.55 + moveSpeed / 9, 0.5, 1.1) * stealthVolume);
+            const stride = controller.crouching ? 1.5 : controller.sprinting ? 2.5 : 1.9;
             this.stepTimer = clamp(stride / moveSpeed, 0.24, 0.62);
           }
         } else if (this.stepTimer > 0.12) {

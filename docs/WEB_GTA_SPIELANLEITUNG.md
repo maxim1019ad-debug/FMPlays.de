@@ -27,9 +27,10 @@ Es gibt Tag und Nacht und manchmal Regen.
 | Was | Taste |
 | --- | --- |
 | Laufen | W A S D |
-| Sprinten | Shift |
-| Springen | Leertaste |
-| Ducken / Tauchen | C oder Strg (im Wasser halten = abtauchen) |
+| Sprinten (verbraucht Ausdauer) | Shift |
+| Springen (nur am Boden) | Leertaste |
+| Klettern / Über Hindernis | Leertaste gegen Mauer, Geländer, Auto, Kiste oder Zaun |
+| Ducken / Schleichen / Tauchen | C oder Strg (halten; im Wasser halten = abtauchen; in der Pause auf „Umschalten“ stellbar) |
 | Deckung an / aus | G |
 | Deckungswechsel | In Deckung Shift + Richtung (Sprint/Dash zur nächsten Deckung) |
 | Kamera drehen | Maus (Doppelklick sperrt den Zeiger) |
@@ -67,9 +68,13 @@ Es gibt Tag und Nacht und manchmal Regen.
 - **Joystick links**: laufen (in alle Richtungen). Im Auto lenkst du damit und gibst Gas oder
   bremst.
 - **Wischen auf dem Bild**: Kamera drehen.
-- **Knöpfe rechts**: Gas, Bremse, Handbremse, Nitro/Sprint, Sprung, EIN/AUS, Waffe, Feuer,
-  Nachladen, Zielen. Darunter: **TAUCHEN** (im Wasser halten = abtauchen, an Land = ducken),
-  **DECKUNG** (an/aus), **MEDKIT** und **SCHIRM** (alle Knöpfe mindestens 44 px groß).
+- **Knöpfe rechts**: Gas, Bremse, Handbremse, **Sprint** (zu Fuß) / Nitro (im Auto), **Sprung**,
+  **Ducken**, EIN/AUS, Waffe, Feuer, Nachladen, Zielen, Ansicht. Dazu **TAUCHEN** (im Wasser
+  halten = abtauchen, an Land = ducken), **DECKUNG** (an/aus), **MEDKIT** und **SCHIRM**. Alle
+  Knöpfe sind mindestens 44 px groß. Der Sprint-Knopf sitzt in der rechten Spalte und ist mit dem
+  Daumen gut erreichbar.
+- **Ducken am Handy**: Knopf **Ducken** drücken. In der Pause stellst du unter **Ducken**
+  ein, ob er beim Halten duckt oder pro Tipp umschaltet.
 - **Deckungswechsel am Handy**: In Deckung Joystick in Richtung der nächsten Deckung drücken und
   **Nitro/Sprint** halten.
 - **Im Auto**: oben rechts erscheinen **HUPE** und **RADIO**.
@@ -80,11 +85,28 @@ Es gibt Tag und Nacht und manchmal Regen.
 
 Tipp: In der Pause kannst du **Lenk-Empfindlichkeit** (Niedrig, Normal, Hoch), **Kamera-Empfindlichkeit**
 (Niedrig, Normal, Hoch), **Kamera im Auto** (Weit, Mittel, Nah), **Joystick** (Analog oder Digital),
-**Vibration** (An oder Aus) und die **Zielhilfe** (An oder Aus) einstellen. Kamera-Empfindlichkeit
+**Ducken** (Halten oder Umschalten), **Vibration** (An oder Aus) und die **Zielhilfe** (An oder Aus) einstellen. Kamera-Empfindlichkeit
 ändert, wie schnell sich die Kamera mit Maus oder Finger dreht. Kamera im Auto ändert den Abstand
 der Fahrkamera. Beide Einstellungen findest du auch im Startmenü unter Einstellungen. Die Zielhilfe
 ist standardmäßig an und hilft besonders am Handy beim Treffen. Vibration ist nur auf Geräten an,
 die sie unterstützen (am Handy standardmäßig an, am PC aus).
+
+## Bewegung zu Fuß: Sprint, Springen, Klettern, Ducken
+
+- **Sprint mit Ausdauer:** Halte **Shift** (am Handy **Sprint**). Du bist schneller, aber die
+  **Ausdauer-Leiste** oben rechts sinkt. Die Leiste erscheint nur, wenn sie nicht voll ist.
+  Ist die Ausdauer leer, kannst du nicht sprinten, bis sie sich wieder erholt hat. Gehen und
+  Stehen füllen sie wieder auf.
+- **Springen:** **Leertaste** (am Handy **Sprung**). Du kannst nur am Boden springen, einen
+  Doppelsprung gibt es nicht.
+- **Klettern (Vaulting):** Lauf gegen ein niedriges Hindernis – Mauer, Geländer, Auto, Kiste
+  oder Zaun – und drücke **Leertaste** (am Handy **Sprung**). Die Figur setzt die Hand auf,
+  geht in die Hocke und klettert auf die andere Seite. Zu hohe Wände und Hindernisse mit
+  blockierter Landefläche gehen nicht.
+- **Ducken (Schleichen):** **C** oder **Strg** halten (am Handy **Ducken**). Du bist langsamer,
+  kleiner, leiser und wirst von Fußgängern und Polizei später bemerkt. Unter niedrigen
+  Durchgängen bleibst du automatisch geduckt, bis wieder Platz zum Aufstehen ist. In der Pause
+  kannst du unter **Ducken** zwischen **Halten** und **Umschalten** (Toggle) wählen.
 
 ## Deckung, Schwimmen und Tauchen
 

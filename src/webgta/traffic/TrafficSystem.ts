@@ -317,6 +317,7 @@ export class TrafficSystem implements TrafficEventSink {
     const player: PlayerVehicleInfo | null = this.bridge?.getPlayerVehicle() ?? null;
     this.cars.update(safeDt, this.time, this.focusX, this.focusZ, this.cfg, player, pos, this.pedestrians.peds);
     this.pedestrians.update(safeDt, this.focusX, this.focusZ, this.cfg, this.cars.cars, player, pos);
+    // pos enthält optional crouching (Spieler duckt sich = leiser).
   }
 
   // ------------------------------------------------------------------ Darstellung & VFX

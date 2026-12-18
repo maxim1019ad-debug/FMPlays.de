@@ -213,6 +213,35 @@ export function resolveHorizontal(
 }
 
 /**
+ * Prüft, ob ein Spieler-Kreis an (x, z) mit gegebener Fußhöhe und Körperhöhe frei steht
+ * (keine vertikal überlappende Box). Begehbare Stufen bis stepHeight werden ignoriert.
+ * Wird für Vault-Landepunkte und die Aufsteh-Prüfung beim Ducken genutzt.
+ */
+export function isCircleFree(
+  x: number,
+  z: number,
+  feetY: number,
+  height: number,
+  radius: number,
+  boxes: readonly WorldBox[],
+  stepHeight: number,
+): boolean {
+  const headY = feetY + height;
+  const rSq = radius * radius;
+  for (let i = 0; i < boxes.length; i += 1) {
+    const box = boxes[i]!;
+    if (box.maxY <= feetY + stepHeight + 0.001) continue;
+    if (box.minY >= headY) continue;
+    const closestX = x < box.minX ? box.minX : x > box.maxX ? box.maxX : x;
+    const closestZ = z < box.minZ ? box.minZ : z > box.maxZ ? box.maxZ : z;
+    const dx = x - closestX;
+    const dz = z - closestZ;
+    if (dx * dx + dz * dz < rSq) return false;
+  }
+  return true;
+}
+
+/**
  * Bodenhöhe an (x, z): höchste Box-Oberkante, die der Spieler von seiner Fußhöhe aus
  * erreichen kann (Stufen bis stepHeight), sonst 0 (Straßenebene).
  */

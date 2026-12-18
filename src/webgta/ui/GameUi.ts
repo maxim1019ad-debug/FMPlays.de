@@ -7,6 +7,7 @@ import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
 import { Haptics } from '../core/haptics';
 import { isValidCarView, type CarCameraDistance, type CarView } from '../save/SaveManager';
 import type {
+  CrouchMode,
   GameSave,
   JoystickMode,
   LookSensitivity,
@@ -64,6 +65,8 @@ export interface GameUiOptions {
   onStoryContinue?(): void;
   /** Enden-Galerie öffnen. */
   onEndingsGallery?(): void;
+  /** Ducken-Modus (halten/umschalten) weitergeben. */
+  onCrouchMode?(mode: CrouchMode): void;
   /** Fotomodus starten/beenden (HUD-Kamera-Knopf). */
   onPhotoMode?(): void;
   /** Story: Spieler zum aktuellen Navigationsziel teleportieren. */
@@ -107,6 +110,7 @@ export class GameUi {
   private readonly onCarCameraDistanceCallback?: (value: CarCameraDistance) => void;
   private readonly onCarViewCallback?: (value: CarView) => void;
   private readonly onJoystickModeCallback?: (mode: JoystickMode) => void;
+  private readonly onCrouchModeCallback?: (mode: CrouchMode) => void;
   private readonly haptics = new Haptics();
   private readonly onPhotoModeCallback?: () => void;
   private readonly onStoryContinueCallback?: () => void;
@@ -198,6 +202,7 @@ export class GameUi {
     this.onCarCameraDistanceCallback = options.onCarCameraDistance;
     this.onCarViewCallback = options.onCarView;
     this.onJoystickModeCallback = options.onJoystickMode;
+    this.onCrouchModeCallback = options.onCrouchMode;
     this.onPhotoModeCallback = options.onPhotoMode;
     this.onStoryContinueCallback = options.onStoryContinue;
     this.onEndingsGalleryCallback = options.onEndingsGallery;
@@ -249,6 +254,7 @@ export class GameUi {
       onVibration: (enabled) => this.changeVibration(enabled),
       onStoryContinue: () => this.handleStoryContinue(),
       onEndingsGallery: () => this.onEndingsGalleryCallback?.(),
+      onCrouchMode: (mode) => this.changeCrouchMode(mode),
       onUiSound: () => {
         this.unlockAudio();
         this.audio.playUiClick(660);
@@ -264,6 +270,7 @@ export class GameUi {
     this.onCarCameraDistanceCallback?.(settings.carCameraDistance);
     this.onCarViewCallback?.(settings.carView);
     this.onJoystickModeCallback?.(settings.joystickMode);
+    this.onCrouchModeCallback?.(settings.crouchMode);
     this.haptics.setEnabled(settings.vibration);
     this.applyTouchMode(settings.touchControls);
     this.unsubscribers.push(this.save.attachToBus(this.bus));
@@ -362,6 +369,7 @@ export class GameUi {
     this.onCarCameraDistanceCallback?.(state.settings.carCameraDistance);
     this.onCarViewCallback?.(state.settings.carView);
     this.onJoystickModeCallback?.(state.settings.joystickMode);
+    this.onCrouchModeCallback?.(state.settings.crouchMode);
     this.haptics.setEnabled(state.settings.vibration);
     this.applyTouchMode(state.settings.touchControls);
     this.hud.resetTransient();
@@ -541,6 +549,13 @@ export class GameUi {
     this.save.updateSettings({ vibration: enabled });
     this.save.save('settings');
     this.haptics.setEnabled(enabled);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeCrouchMode(mode: CrouchMode): void {
+    this.save.updateSettings({ crouchMode: mode });
+    this.save.save('settings');
+    this.onCrouchModeCallback?.(mode);
     this.menus.setSettings(this.save.state.settings);
   }
 

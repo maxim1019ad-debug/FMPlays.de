@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { EventBus } from '../core/EventBus';
 import type { WebGtaEvents } from '../core/events';
-import { findGroundY, resolveHorizontal, type HorizontalMoveResult, type WorldBox } from './collision';
+import { findGroundY, isCircleFree, resolveHorizontal, type HorizontalMoveResult, type WorldBox } from './collision';
 import {
   COVER_TUNING,
   coverContactAt,
@@ -12,6 +12,7 @@ import {
   type CoverInfo,
 } from './cover';
 import { PLAYER_TUNING as T } from './playerConfig';
+import { findVaultTarget, type VaultTarget } from './vault';
 import {
   applyArmorFirst,
   canDeployParachute,
@@ -89,6 +90,8 @@ export class PlayerController {
   aiming = false;
   dead = false;
   deadTimer = 0;
+  /** Kletter-/Vault-Bewegung läuft (Hindernis wird übersprungen). */
+  vaulting = false;
 
   /** Deckung aktiv? */
   inCover = false;
@@ -123,6 +126,8 @@ export class PlayerController {
   private readonly spawn: PlayerSpawn;
   private readonly moveOut: HorizontalMoveResult = { x: 0, z: 0, blocked: false };
   private staminaRegenDelay = 0;
+  /** Ausdauer war leer: kein Sprint, bis sie sich wieder erholt hat. */
+  exhausted = false;
   /** Kurze Sprung-Pufferzeit und Boden-Kulanz für ein direkteres Sprunggefühl. */
   private jumpBuffer = 0;
   private coyote = 0;
@@ -141,6 +146,13 @@ export class PlayerController {
   private coverDashTimer = 0;
   private drownAccumulator = 0;
   private readonly coverBoxesCache: WorldBox[] = [];
+  private vaultTimer = 0;
+  private vaultDuration = 0;
+  private vaultTopY = 0;
+  private vaultDirX = 0;
+  private vaultDirZ = 1;
+  private readonly vaultStart = new THREE.Vector3();
+  private readonly vaultEnd = new THREE.Vector3();
 
   constructor(options: {
     bus: EventBus<WebGtaEvents> | null;
@@ -184,6 +196,19 @@ export class PlayerController {
     return this.cover ? this.cover.maxY : 0;
   }
 
+  /** Fortschritt 0..1 der laufenden Kletterbewegung (0, wenn nicht am Klettern). */
+  get vaultProgress(): number {
+    if (!this.vaulting || this.vaultDuration <= 0) return 0;
+    return Math.min(1, Math.max(0, this.vaultTimer / this.vaultDuration));
+  }
+
+  /** Wahrnehmungsfaktor für Polizei/NPCs: Ducken senkt ihn, Sprinten erhöht ihn. */
+  get stealthFactor(): number {
+    if (this.crouching) return T.crouchStealthFactor;
+    if (this.sprinting) return T.sprintStealthFactor;
+    return 1;
+  }
+
   getEyePosition(out: THREE.Vector3): THREE.Vector3 {
     return out.set(this.position.x, this.position.y + this.eyeHeight, this.position.z);
   }
@@ -199,6 +224,10 @@ export class PlayerController {
     this.parachuteLanded = false;
     this.exitCover();
     this.resetWaterState();
+    this.vaulting = false;
+    this.vaultTimer = 0;
+    this.crouching = false;
+    this.height = T.standHeight;
   }
 
   /** Hebt den Spieler an (z. B. Absprungpunkt/Helikopter) – er faellt kopfuber los. */
@@ -337,6 +366,13 @@ export class PlayerController {
       this.exitCover();
     }
 
+    // Klettern: während der Bewegung keine normale Steuerung/Kollision.
+    if (this.vaulting) {
+      this.updateVault(step);
+      this.emitStatsIfChanged(false);
+      return;
+    }
+
     // Bewegungsrichtung relativ zur Kamerablickrichtung.
     const fx = Math.sin(cameraYaw);
     const fz = Math.cos(cameraYaw);
@@ -413,6 +449,9 @@ export class PlayerController {
       }
     }
 
+    // Erschöpfung endet erst, wenn genug Ausdauer zurück ist.
+    if (this.exhausted && this.stamina >= T.staminaRecoverThreshold) this.exhausted = false;
+
     if (this.coverDashing && this.coverDashTarget) {
       const dx = this.coverDashTargetX - this.position.x;
       const dz = this.coverDashTargetZ - this.position.z;
@@ -446,11 +485,28 @@ export class PlayerController {
     }
 
     this.aiming = input.aimHeld && !inWater;
-    let crouching = input.crouchHeld && this.grounded && !inWater;
-    if (this.inCover && this.cover && !inWater) {
+    let crouching = false;
+    if (inWater) {
+      crouching = false;
+    } else if (this.inCover && this.cover) {
       crouching = this.cover.low || (input.crouchHeld && this.grounded);
+    } else {
+      // Ducken: nur am Boden beginnen; Aufstehen nur, wenn über dem Kopf Platz ist.
+      const wantsCrouch = input.crouchHeld && (this.grounded || this.crouching);
+      if (wantsCrouch) {
+        crouching = true;
+      } else if (this.crouching) {
+        crouching = !isCircleFree(
+          this.position.x,
+          this.position.z,
+          this.position.y,
+          T.standHeight,
+          T.radius,
+          this.colliders,
+          T.stepHeight,
+        );
+      }
     }
-    if (inWater) crouching = false;
     this.crouching = crouching;
     this.height = this.crouching ? T.crouchHeight : T.standHeight;
 
@@ -509,6 +565,7 @@ export class PlayerController {
         !this.crouching &&
         !this.aiming &&
         this.grounded &&
+        !this.exhausted &&
         this.stamina > T.minStaminaToSprint;
       sprinting = canSprint;
       let speed = T.walkSpeed;
@@ -540,6 +597,7 @@ export class PlayerController {
       }
     } else if (this.sprinting) {
       this.stamina = Math.max(0, this.stamina - T.sprintDrain * step);
+      if (this.stamina <= T.minStaminaToSprint) this.exhausted = true;
       this.staminaRegenDelay = T.staminaRegenDelay;
     } else if (this.staminaRegenDelay > 0) {
       this.staminaRegenDelay -= step;
@@ -553,16 +611,27 @@ export class PlayerController {
       else this.jumpBuffer = Math.max(0, this.jumpBuffer - step);
       if (this.grounded) this.coyote = 0.1;
       else this.coyote = Math.max(0, this.coyote - step);
-      if (this.jumpBuffer > 0 && this.coyote > 0 && !this.crouching && !inCover && !this.parachuteDeployed) {
-        this.velocity.y = T.jumpSpeed;
-        this.grounded = false;
-        this.airPeakY = this.position.y;
+      if (this.jumpBuffer > 0 && !this.crouching && !inCover) {
+        // Zuerst prüfen, ob ein niedriges Hindernis in Laufrichtung überklettert werden kann.
+        const vaultDirX = hasInput ? moveX : Math.sin(this.facingYaw);
+        const vaultDirZ = hasInput ? moveZ : Math.cos(this.facingYaw);
+        const target = this.findVault(vaultDirX, vaultDirZ);
+        if (target) {
+          this.startVault(target);
+          this.emitStatsIfChanged(false);
+          return;
+        }
+        if (this.coyote > 0 && !this.parachuteDeployed) {
+          this.velocity.y = T.jumpSpeed;
+          this.grounded = false;
+          this.airPeakY = this.position.y;
+          this.jumpBuffer = 0;
+          this.coyote = 0;
+        }
+      } else if (this.jumpBuffer > 0) {
         this.jumpBuffer = 0;
         this.coyote = 0;
       }
-    } else {
-      this.jumpBuffer = 0;
-      this.coyote = 0;
     }
 
     // Horizontale Bewegung + Kollision
@@ -596,6 +665,18 @@ export class PlayerController {
           this.velocity.x -= vn * c.normalX;
           this.velocity.z -= vn * c.normalZ;
         }
+      }
+    }
+
+    // In der Luft gegen ein niedriges Hindernis gesprungen? Dann überklettern.
+    if (this.moveOut.blocked && !this.grounded && this.velocity.y > -1.2 && !this.crouching) {
+      const vaultDirX = hasInput ? moveX : Math.sin(this.facingYaw);
+      const vaultDirZ = hasInput ? moveZ : Math.cos(this.facingYaw);
+      const target = this.findVault(vaultDirX, vaultDirZ);
+      if (target) {
+        this.startVault(target);
+        this.emitStatsIfChanged(false);
+        return;
       }
     }
 
@@ -768,6 +849,7 @@ export class PlayerController {
     this.moving = false;
     this.parachuteDeployed = false;
     this.exitCover();
+    this.vaulting = false;
     this.velocity.set(0, 0, 0);
     const loss = wastedCashLoss(this.cash, T.wastedCashLoss);
     if (loss > 0) this.cash -= loss;
@@ -822,6 +904,7 @@ export class PlayerController {
     this.health = clamp(stats.health, 1, T.maxHealth);
     this.armor = clamp(stats.armor, 0, T.maxArmor);
     this.stamina = clamp(stats.stamina, 0, T.maxStamina);
+    this.exhausted = this.stamina <= T.minStaminaToSprint;
     this.cash = Math.max(0, Math.round(Number.isFinite(stats.cash) ? stats.cash : 0));
     this.medkits = Math.round(clamp(stats.medkits ?? 0, 0, T.maxMedkits));
     this.emitStatsIfChanged(true);
@@ -843,6 +926,8 @@ export class PlayerController {
     this.parachuteLanded = false;
     this.timeSinceDamage = 999;
     // Nach „Wasted“ (hospital): letzte gekaufte Wohnung, sonst Krankenhaus/Standard-Spawn.
+    this.exhausted = false;
+    this.staminaRegenDelay = 0;
     let spot: RespawnSpot | null = null;
     if (this.respawnSpotFn) spot = this.respawnSpotFn(reason);
     if (spot) {
@@ -858,6 +943,9 @@ export class PlayerController {
     this.sprinting = false;
     this.aiming = false;
     this.moving = false;
+    this.vaulting = false;
+    this.vaultTimer = 0;
+    this.height = T.standHeight;
     this.jumpBuffer = 0;
     this.coyote = 0;
     this.exitCover();
@@ -878,6 +966,63 @@ export class PlayerController {
       oxygen: this.oxygen,
       medkits: this.medkits,
     };
+  }
+
+  private findVault(dirX: number, dirZ: number): VaultTarget | null {
+    return findVaultTarget({
+      x: this.position.x,
+      y: this.position.y,
+      z: this.position.z,
+      dirX,
+      dirZ,
+      radius: T.radius,
+      standHeight: T.standHeight,
+      stepHeight: T.stepHeight,
+      boxes: this.colliders,
+      tuning: T.vault,
+      groundHeight: this.groundHeightFn ?? undefined,
+    });
+  }
+
+  private startVault(target: VaultTarget): void {
+    this.vaulting = true;
+    this.vaultTimer = 0;
+    this.vaultDuration = target.duration;
+    this.vaultTopY = target.topY;
+    this.vaultDirX = target.dirX;
+    this.vaultDirZ = target.dirZ;
+    this.vaultStart.copy(this.position);
+    this.vaultEnd.set(target.landingX, target.landingY, target.landingZ);
+    this.velocity.set(0, 0, 0);
+    this.grounded = false;
+    this.sprinting = false;
+    this.moving = true;
+    this.crouching = false;
+    this.height = T.standHeight;
+    this.jumpBuffer = 0;
+    this.coyote = 0;
+  }
+
+  private updateVault(step: number): void {
+    this.vaultTimer += step;
+    const t = this.vaultDuration > 0 ? Math.min(1, this.vaultTimer / this.vaultDuration) : 1;
+    const s = t * t * (3 - 2 * t);
+    this.position.x = this.vaultStart.x + (this.vaultEnd.x - this.vaultStart.x) * s;
+    this.position.z = this.vaultStart.z + (this.vaultEnd.z - this.vaultStart.z) * s;
+    const baseY = this.vaultStart.y + (this.vaultEnd.y - this.vaultStart.y) * s;
+    const lift = Math.max(0.25, this.vaultTopY - Math.min(this.vaultStart.y, this.vaultEnd.y) + 0.2);
+    this.position.y = baseY + Math.sin(Math.PI * t) * lift;
+    const targetYaw = Math.atan2(this.vaultDirX, this.vaultDirZ);
+    this.facingYaw = lerpAngle(this.facingYaw, targetYaw, 1 - Math.exp(-18 * step));
+    this.velocity.set(0, 0, 0);
+    this.grounded = false;
+    if (t >= 1) {
+      this.position.copy(this.vaultEnd);
+      this.vaulting = false;
+      this.vaultTimer = 0;
+      this.grounded = true;
+      this.moving = false;
+    }
   }
 
   private emitStatsIfChanged(force: boolean): void {

@@ -176,7 +176,7 @@ export interface TrafficPlayerBridge {
   getPlayerVehicle(): PlayerVehicleInfo | null;
   damagePlayerVehicle(amount: number, x: number, z: number): void;
   /** Position des Spielers (im Auto oder zu Fuß), für Fußgänger-Ausweichen und Sicht-Fokus. */
-  getPlayerPosition(): { x: number; z: number } | null;
+  getPlayerPosition(): { x: number; z: number; crouching?: boolean } | null;
 }
 
 /** Ereignis-Empfänger der Simulation (VFX/HUD hängen hier, die Simulation bleibt Three-frei). */

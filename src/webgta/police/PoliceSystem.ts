@@ -205,6 +205,8 @@ export class PoliceSystem {
   private poseVz = 0;
   private poseSpeed = 0;
   private poseOnFoot = true;
+  /** Wahrnehmungsfaktor des Spielers zu Fuß (Ducken < 1, Sprinten > 1). */
+  private poseStealth = 1;
 
   private spawnTimer = 0;
   private officerSpawnTimer = 0;
@@ -558,6 +560,7 @@ export class PoliceSystem {
       this.poseVz = physics.vz;
       this.poseSpeed = physics.speed;
       this.poseOnFoot = false;
+      this.poseStealth = 1;
     } else {
       const controller = this.player.controller;
       const pos = controller.position;
@@ -568,6 +571,7 @@ export class PoliceSystem {
       this.poseVz = controller.velocity.z;
       this.poseSpeed = Math.hypot(controller.velocity.x, controller.velocity.z);
       this.poseOnFoot = true;
+      this.poseStealth = controller.stealthFactor;
     }
   }
 
@@ -947,7 +951,9 @@ export class PoliceSystem {
 
   private isPlayerInSight(): boolean {
     if (this.wantedSystem.level < 1) return false;
-    const sightSq = this.config.sightRange * this.config.sightRange;
+    // Ducken verkleinert den Sichtradius, Sprinten vergrößert ihn leicht.
+    const carSight = this.config.sightRange * this.poseStealth;
+    const sightSq = carSight * carSight;
     for (let i = 0; i < this.cars.length; i += 1) {
       const car = this.cars[i]!;
       if (!car.active) continue;
@@ -956,12 +962,14 @@ export class PoliceSystem {
       const dz = car.physics.z - this.poseZ;
       if (dx * dx + dz * dz <= sightSq) return true;
     }
+    const officerSight = 30 * this.poseStealth;
+    const officerSightSq = officerSight * officerSight;
     for (let i = 0; i < this.officers.length; i += 1) {
       const officer = this.officers[i]!;
       if (!officer.active || officer.deadTimer > 0) continue;
       const dx = officer.x - this.poseX;
       const dz = officer.z - this.poseZ;
-      if (dx * dx + dz * dz <= 30 * 30) return true;
+      if (dx * dx + dz * dz <= officerSightSq) return true;
     }
     return false;
   }

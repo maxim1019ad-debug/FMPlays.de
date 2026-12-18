@@ -318,6 +318,58 @@ async function runOrientation(browser, viewport, opts) {
   );
   await shot(page, playShot);
 
+  // ---------------- 2b. Bewegung zu Fuß: Sprint/Ausdauer, Ducken, Klettern-Button
+  const crouchBtnSize = touchSizes.btns.find((b) => b.id === 'crouch') ?? null;
+  const sprintBtnSize = touchSizes.btns.find((b) => b.id === 'nitro') ?? null;
+  check(
+    `Touch ${tag}: Sprint- und Ducken-Button vorhanden und mindestens 44 px`,
+    'Touch',
+    !!crouchBtnSize && !!sprintBtnSize && sprintBtnSize.w >= 44 && sprintBtnSize.h >= 44 && crouchBtnSize.w >= 44 && crouchBtnSize.h >= 44,
+    { sprint: sprintBtnSize, crouch: crouchBtnSize },
+  );
+  await page.evaluate(() => {
+    const w = window.__webgta;
+    w.player.controller.teleport(-24, 0.3, 10, Math.PI);
+    w.input.setVirtualAxes(0, 1);
+    w.input.setVirtualAction('sprint', 'e2e-sprint', true);
+  });
+  await sleep(1400);
+  const sprintState = await page.evaluate(() => {
+    const w = window.__webgta;
+    const row = document.querySelector('.wg-bar-row--stamina');
+    const r = row?.getBoundingClientRect();
+    return {
+      stamina: Math.round(w.player.controller.stamina),
+      sprinting: w.player.controller.sprinting,
+      rowVisible: !!row && !row.hidden && r.width > 0 && r.height > 0,
+    };
+  });
+  await page.evaluate(() => {
+    const w = window.__webgta;
+    w.input.setVirtualAction('sprint', 'e2e-sprint', false);
+    w.input.setVirtualAxes(0, 0);
+  });
+  check(
+    `Touch ${tag}: Sprint senkt Ausdauer und zeigt die Ausdauer-Leiste`,
+    'Bewegung',
+    sprintState.sprinting === true && sprintState.stamina < 100 && sprintState.rowVisible === true,
+    sprintState,
+  );
+  await page.evaluate(() => window.__webgta.input.setVirtualAction('crouch', 'e2e-crouch', true));
+  await sleep(500);
+  const crouchState = await page.evaluate(() => {
+    const c = window.__webgta.player.controller;
+    return { crouching: c.crouching, stealth: Number(c.stealthFactor.toFixed(2)), height: Number(c.eyeHeight.toFixed(2)) };
+  });
+  await page.evaluate(() => window.__webgta.input.setVirtualAction('crouch', 'e2e-crouch', false));
+  await sleep(300);
+  check(
+    `Touch ${tag}: Ducken-Button lässt den Spieler ducken (kleiner, leiser)`,
+    'Bewegung',
+    crouchState.crouching === true && crouchState.stealth < 1 && crouchState.height < 1.2,
+    crouchState,
+  );
+
   // ---------------- 3. Touch-Taps: Waffe, EIN/AUS, Radio/Hupe im Auto
   const weaponBefore = await page.evaluate(() => window.__webgta.player.combat.getHudState().weaponId);
   await tap(page, '.wg-ctl-btn--weapon', 900);
@@ -393,29 +445,26 @@ async function runOrientation(browser, viewport, opts) {
   check(`Touch ${tag}: kurzer Tap EIN/AUS steigt wieder aus`, 'Touch', exited, exited);
 
   // ---------------- 4. Laden (Werkstatt)
+  // Die Werkstatt ist seit den begehbaren Gebaeuden ein Innenraum mit Theke.
   await page.evaluate(() => {
     const w = window.__webgta;
-    w.player.controller.teleport(-234, 0.3, 204, 0);
+    w.player.controller.teleport(-234, 0.3, 196, 0);
+    w.interiors.enter('workshop');
   });
-  await sleep(1500);
-  const shopHint = await page.evaluate(() => {
-    const el = document.querySelector('.wg-shop-hint');
-    if (!el || el.hidden) return null;
-    const r = el.getBoundingClientRect();
-    return { text: el.textContent, x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height) };
-  });
-  check(
-    `Laden ${tag}: Nähe-Hinweis sichtbar und groß genug`,
-    'Läden',
-    !!shopHint && shopHint.h >= 40 && /E:/.test(shopHint.text),
-    shopHint,
-  );
+  await page
+    .waitForFunction(() => window.__webgta.interiors.isInside === true, null, { timeout: 15000 })
+    .catch(() => {});
+  await sleep(1200);
+  const workshopInside = await page.evaluate(() => ({ inside: window.__webgta.interiors.isInside === true }));
+  check(`Laden ${tag}: Werkstatt-Innenraum betretbar`, 'Läden', workshopInside.inside, workshopInside);
   const layoutShopHint = await probeLayout(page, 'shop-hint');
   await shot(page, shopShot.replace('.png', '-hinweis.png'));
-  if (shopHint) await tap(page, '.wg-shop-hint', 900);
+  await page.evaluate(() => window.__webgta.shops.openShop('workshop'));
+  await sleep(900);
   const shopPanel = await page.evaluate(() => {
-    const el = document.querySelector('.wg-shop-panel');
-    if (!el || el.hidden) return null;
+    // Werkstatt nutzt ein eigenes Panel (.wg-workshop), das ebenfalls .wg-shop-panel trägt.
+    const el = Array.from(document.querySelectorAll('.wg-shop-panel')).find((node) => !node.hidden);
+    if (!el) return null;
     const r = el.getBoundingClientRect();
     const btns = Array.from(el.querySelectorAll('button')).map((b) => {
       const br = b.getBoundingClientRect();
@@ -449,10 +498,14 @@ async function runOrientation(browser, viewport, opts) {
   );
   await shot(page, shopShot);
   if (shopPanel) {
-    await tap(page, '.wg-shop-close', 500);
-    const closed = await page.evaluate(() => document.querySelector('.wg-shop-panel')?.hidden === true);
+    await tap(page, '.wg-shop-panel:not([hidden]) .wg-shop-close', 500);
+    const closed = await page.evaluate(() =>
+      Array.from(document.querySelectorAll('.wg-shop-panel')).every((node) => node.hidden === true),
+    );
     check(`Laden ${tag}: „Schließen“ schließt das Panel`, 'Läden', closed, closed);
   }
+  await page.evaluate(() => window.__webgta.interiors.forceLeave());
+  await sleep(700);
 
   // ---------------- 5. Taxi-Job
   await page.evaluate(() => {

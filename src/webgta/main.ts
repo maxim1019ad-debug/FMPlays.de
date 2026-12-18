@@ -377,7 +377,7 @@ async function boot(): Promise<void> {
     halfLength: 2.3,
     destroyed: false,
   };
-  const playerPositionInfo = { x: 0, z: 0 };
+  const playerPositionInfo = { x: 0, z: 0, crouching: false };
   const player = new PlayerModule({
     scene: renderer.scene,
     camera: renderer.camera,
@@ -546,10 +546,12 @@ async function boot(): Promise<void> {
         if (active && !active.physics.destroyed) {
           playerPositionInfo.x = active.physics.x;
           playerPositionInfo.z = active.physics.z;
+          playerPositionInfo.crouching = false;
         } else {
           const pos = player.controller.position;
           playerPositionInfo.x = pos.x;
           playerPositionInfo.z = pos.z;
+          playerPositionInfo.crouching = player.controller.crouching;
         }
         return playerPositionInfo;
       },
@@ -1383,6 +1385,9 @@ async function boot(): Promise<void> {
     },
     onTeleportToTarget: () => {
       teleportToStoryTarget();
+    },
+    onCrouchMode: (mode) => {
+      player.setCrouchMode(mode);
     },
     onPhotoMode: () => {
       if (!photoMode || !ui) return;

@@ -4,6 +4,7 @@ import type { SafehouseOverviewItem } from '../gameplay/safehouseData';
 import type {
   CarCameraDistance,
   CarView,
+  CrouchMode,
   JoystickMode,
   LookSensitivity,
   SteeringSensitivity,
@@ -22,6 +23,7 @@ export interface MenuSettings {
   carView: CarView;
   joystickMode: JoystickMode;
   vibration: boolean;
+  crouchMode: CrouchMode;
 }
 
 export interface MenuStats {
@@ -58,6 +60,7 @@ export interface MenusCallbacks {
   onCarView(value: CarView): void;
   onJoystickMode(mode: JoystickMode): void;
   onVibration(enabled: boolean): void;
+  onCrouchMode(mode: CrouchMode): void;
   /** Multiplayer-Menü öffnen (Start- und Pausenmenü). */
   onMultiplayer?(): void;
   /** Menü „Story fortsetzen“ (Start- und Pausenmenü). */
@@ -129,6 +132,11 @@ const JOYSTICK_LABELS: ReadonlyArray<[JoystickMode, string]> = [
   ['digital', 'Digital'],
 ];
 
+const CROUCH_LABELS: ReadonlyArray<[CrouchMode, string]> = [
+  ['hold', 'Halten'],
+  ['toggle', 'Umschalten'],
+];
+
 function presetButtonsHtml(): string {
   return PRESET_LABELS.map(
     ([id, label]) =>
@@ -178,6 +186,13 @@ function joystickButtonsHtml(): string {
   ).join('');
 }
 
+function crouchButtonsHtml(): string {
+  return CROUCH_LABELS.map(
+    ([id, label]) =>
+      `<button type="button" class="wg-menu-btn wg-crouch-btn" data-wg-crouch="${id}">${label}</button>`,
+  ).join('');
+}
+
 function settingsHtml(): string {
   return `
     <div class="wg-menu-settings">
@@ -216,6 +231,10 @@ function settingsHtml(): string {
       <div class="wg-menu-field">
         <span class="wg-menu-label">Joystick</span>
         <div class="wg-menu-row" role="group" aria-label="Joystick-Modus">${joystickButtonsHtml()}</div>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Ducken</span>
+        <div class="wg-menu-row" role="group" aria-label="Ducken">${crouchButtonsHtml()}</div>
       </div>
       <div class="wg-menu-field">
         <span class="wg-menu-label">Vibration</span>
@@ -514,6 +533,11 @@ export class Menus {
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
     }
+    for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-crouch]'))) {
+      const active = btn.dataset.wgCrouch === settings.crouchMode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
     for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-vibration]'))) {
       btn.classList.toggle('is-active', settings.vibration);
       btn.setAttribute('aria-checked', String(settings.vibration));
@@ -672,6 +696,14 @@ export class Menus {
         const value = joystickBtn.dataset.wgJoystick;
         if (value === 'analog' || value === 'digital') {
           callbacks.onJoystickMode(value);
+        }
+        return;
+      }
+      const crouchBtn = target.closest<HTMLButtonElement>('[data-wg-crouch]');
+      if (crouchBtn) {
+        const value = crouchBtn.dataset.wgCrouch;
+        if (value === 'hold' || value === 'toggle') {
+          callbacks.onCrouchMode(value);
         }
         return;
       }

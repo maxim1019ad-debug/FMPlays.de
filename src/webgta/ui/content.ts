@@ -19,15 +19,16 @@ export const WEAPON_LABELS: Readonly<Record<WeaponId, string>> = {
 };
 
 export const TUTORIAL_DESKTOP =
-  'Laufen: WASD · Kamera: Maus (Doppelklick sperrt den Zeiger) · Fahrzeug ein/aus: F · ' +
-  'Mission/Interaktion: E · Deckung: G · Tauchen: C/Strg halten · Waffe ziehen: Q oder 1–4 · ' +
+  'Laufen: WASD · Sprint (Ausdauer): Shift · Springen/Klettern: Leertaste · ' +
+  'Ducken/Tauchen: C oder Strg · Kamera: Maus (Doppelklick sperrt den Zeiger) · Fahrzeug ein/aus: F · ' +
+  'Mission/Interaktion: E · Deckung: G · Waffe ziehen: Q oder 1–4 · ' +
   'Schießen: Linksklick · Zielen: Rechtsklick · ' +
   'Nachladen: R (zu Fuß) · Hupe: H (im Auto) · Radio-Sender: R (im Auto) · Radio stumm: M (im Auto) · ' +
   'Ansicht innen/außen: V (im Auto) · Medkit: M · Fallschirm: K · Hilfe: H (zu Fuß) · Foto: F10 · Pause: ESC';
 
 export const TUTORIAL_TOUCH =
   'Laufen/Lenken: Joystick links (analog) · Kamera: über die Szene wischen · ' +
-  'Gas, Bremse, Nitro/Sprint, Handbremse, Sprung, Schießen, Nachladen, Zielen: Buttons rechts · ' +
+  'Gas, Bremse, Sprint/Nitro, Handbremse, Sprung, Ducken, Schießen, Nachladen, Zielen: Buttons rechts · ' +
   'Ein-/Aussteigen & Interagieren/Mission: EIN/AUS · Waffe wechseln: WAFFE · ' +
   'Deckung: Button DECKUNG · Tauchen/Ducken: Button TAUCHEN · ' +
   'Medkit: Button MEDKIT · Fallschirm: Button SCHIRM · ' +
@@ -44,9 +45,9 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
     title: 'Zu Fuß',
     rows: [
       ['Laufen', 'W A S D / Pfeiltasten'],
-      ['Sprint', 'Shift'],
-      ['Sprung', 'Leertaste'],
-      ['Ducken / Tauchen', 'C / Strg'],
+      ['Sprint (verbraucht Ausdauer)', 'Shift – leer = Pause bis erholt'],
+      ['Sprung / Klettern', 'Leertaste (Klettern: Leertaste gegen Mauer, Geländer, Auto, Kiste, Zaun)'],
+      ['Ducken / Schleichen / Tauchen', 'C / Strg halten (in Pause: Halten / Umschalten)'],
       ['Deckung', 'G'],
       ['Deckungswechsel', 'in Deckung Sprint + Richtung'],
       ['Kamera', 'Maus (Doppelklick = Zeiger sperren)'],
@@ -88,7 +89,9 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
     rows: [
       ['Joystick links', 'Laufen (360°) / im Auto lenken'],
       ['Szene wischen', 'Kamera drehen'],
-      ['Buttons rechts', 'Gas, Bremse, Handbremse, Nitro/Sprint, Sprung, EIN/AUS, Waffe, Feuer, Nachladen, Zielen, DECKUNG, TAUCHEN, MEDKIT, SCHIRM'],
+      ['Buttons rechts', 'Gas, Bremse, Handbremse, Sprint/Nitro, Sprung, Ducken, EIN/AUS, Waffe, Feuer, Nachladen, Zielen, DECKUNG, TAUCHEN, MEDKIT, SCHIRM'],
+      ['Sprint-Button', 'Rechte Spalte, mind. 44 px – halten zum Sprinten'],
+      ['Ducken-Button', 'Tippen (Umschalten) oder halten (Einstellung Pause: Ducken)'],
       ['HUPE / RADIO (im Auto)', 'Buttons rechts oben'],
       ['Ansicht innen / außen (im Auto)', 'Button ANSICHT rechts unten'],
       ['Hilfe / Pause', '? bzw. Button oben links'],
@@ -111,6 +114,7 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Zielhilfe', 'An / Aus'],
       ['Lenk-Empfindlichkeit', 'Niedrig / Normal / Hoch'],
       ['Joystick (Touch)', 'Analog / Digital'],
+      ['Ducken', 'Halten / Umschalten'],
       ['Vibration (Touch)', 'An / Aus'],
       ['Grafik-Preset', 'Low / Medium / High'],
       ['Lautstärke', 'Regler 0–100 %'],
@@ -167,8 +171,9 @@ export const TOUCH_BUTTON_LABELS = {
   gas: 'Gas',
   brake: 'Bremse',
   handbrake: 'Handbremse',
-  nitro: 'Nitro',
+  nitro: 'Sprint',
   jump: 'Sprung',
+  crouch: 'Ducken',
   action: 'Ein/Aus',
   weapon: 'Waffe',
   fire: 'Feuer',

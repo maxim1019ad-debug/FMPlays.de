@@ -38,6 +38,10 @@ export interface RigAnimState {
   getUp?: number;
   /** Fallschirm offen (Arme hoch, Beine angezogen). */
   parachute?: boolean;
+  /** Kletter-/Vault-Bewegung läuft (Hocke, Hand aufsetzen). */
+  vaulting?: boolean;
+  /** Fortschritt 0..1 der Kletterbewegung. */
+  vaultProgress?: number;
 }
 
 /**
@@ -78,6 +82,7 @@ export class PlayerRig {
   private coverLeanBlend = 0;
   private blindBlend = 0;
   private swimBlend = 0;
+  private vaultBlend = 0;
   private lastHeldWeapon: WeaponId = 'fists';
 
   constructor() {
@@ -307,6 +312,7 @@ export class PlayerRig {
     this.aimBlend += ((state.aiming ? 1 : 0) - this.aimBlend) * Math.min(1, step * 12);
     this.sprintBlend += ((state.sprinting ? 1 : 0) - this.sprintBlend) * Math.min(1, step * 10);
     this.reloadBlend += ((state.reloading ? 1 : 0) - this.reloadBlend) * Math.min(1, step * 11);
+    this.vaultBlend += ((state.vaulting ? 1 : 0) - this.vaultBlend) * Math.min(1, step * 16);
     this.deadBlend += ((state.dead ? 1 : 0) - this.deadBlend) * Math.min(1, step * 5);
     const cover = state.inCover ? 1 : 0;
     this.coverBlend += (cover - this.coverBlend) * Math.min(1, step * 12);
@@ -318,13 +324,16 @@ export class PlayerRig {
     const moveAmount = state.grounded ? Math.min(1, state.speed / 4.2) : 0;
     const swing = Math.sin(this.phase) * moveAmount;
     const swingOpp = Math.sin(this.phase + Math.PI) * moveAmount;
-    const crouch = this.crouchBlend;
+    const vault = this.vaultBlend;
+    const vaultWave = Math.sin(Math.min(1, Math.max(0, state.vaultProgress ?? 0)) * Math.PI);
+    // Beim Klettern geht der Körper in die Hocke und neigt sich über das Hindernis.
+    const crouch = Math.max(this.crouchBlend, vault * (0.55 + 0.35 * vaultWave));
     const aim = this.aimBlend;
     const sprint = this.sprintBlend;
     const breath = Math.sin(this.breathe) * 0.012;
 
     // Körperhaltung: Ducken senkt die Hüfte, Sturz kippt den Körper nach vorn.
-    // Deckung: seitliches Anlehnen (Rig sichtbar schraeg) und Schwimmen: flache Haltung.
+    // Deckung: seitliches Anlehnen (Rig sichtbar schraeg), Schwimmen: flache Haltung.
     const lean = this.coverLeanBlend * this.coverBlend;
     this.body.position.y = -0.42 * crouch - 0.02 * Math.abs(swing) * (1 - crouch) - 0.1 * this.swimBlend;
     this.body.rotation.x =
@@ -333,7 +342,8 @@ export class PlayerRig {
       0.06 * aim +
       1.42 * this.deadBlend +
       0.22 * this.blindBlend * this.coverBlend +
-      0.95 * this.swimBlend;
+      0.95 * this.swimBlend +
+      0.42 * vault;
     this.body.rotation.z =
       Math.sin(this.phase * 0.5) * 0.025 * moveAmount +
       Math.sin(this.breathe * 0.9) * 0.01 +
@@ -426,14 +436,22 @@ export class PlayerRig {
     armRX += this.fireKick * 0.32 * (hasGun ? 1 : 0.4);
     foreRX += this.fireKick * 0.12;
 
+    // Klettern: linke Hand setzt auf dem Hindernis auf, rechter Arm balanciert nach hinten.
+    if (vault > 0.001) {
+      armLX = THREE.MathUtils.lerp(armLX, -1.05 - 0.25 * vaultWave, vault);
+      foreLX = THREE.MathUtils.lerp(foreLX, -0.25, vault);
+      armRX = THREE.MathUtils.lerp(armRX, 0.55, vault);
+      foreRX = THREE.MathUtils.lerp(foreRX, -0.35, vault);
+    }
+
     // Treffer-Zucken
     armLX += this.hitFlinch * 0.25;
     armRX -= this.hitFlinch * 0.15;
 
     this.armL.rotation.x = armLX;
     this.armR.rotation.x = armRX;
-    this.armL.rotation.z = 0.08 + aim * 0.22 + blind * 0.2;
-    if (blind <= 0.01) this.armR.rotation.z = -0.08 - (hasGun ? aim * 0.28 : 0);
+    this.armL.rotation.z = 0.08 + aim * 0.22 + blind * 0.2 + vault * 0.28;
+    if (blind <= 0.01) this.armR.rotation.z = -0.08 - (hasGun ? aim * 0.28 : 0) - vault * 0.12;
     this.armL.rotation.y = aim * 0.32;
     this.armR.rotation.y = -aim * 0.18;
     this.forearmL.rotation.x = foreLX;

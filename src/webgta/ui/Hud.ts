@@ -77,6 +77,9 @@ export class Hud {
   private readonly healthValue: HTMLSpanElement;
   private readonly armorFill: HTMLSpanElement;
   private readonly armorValue: HTMLSpanElement;
+  private readonly staminaRow: HTMLDivElement;
+  private readonly staminaFill: HTMLSpanElement;
+  private readonly staminaValue: HTMLSpanElement;
   private readonly weaponNameEl: HTMLSpanElement;
   private readonly ammoMagEl: HTMLElement;
   private readonly ammoReserveEl: HTMLElement;
@@ -126,6 +129,7 @@ export class Hud {
   private lastCash = Number.NaN;
   private lastHealth = Number.NaN;
   private lastArmor = Number.NaN;
+  private lastStamina = Number.NaN;
   private lastWeapon: string | null = null;
   private lastAmmoKey = '';
   private lastReserve = 0;
@@ -261,6 +265,14 @@ export class Hud {
     const armorBar = make('div', 'wg-bar wg-bar--armor', armorRow);
     this.armorFill = make('span', undefined, armorBar);
     this.armorValue = make('span', 'wg-bar-value', armorRow);
+
+    // Ausdauer-Leiste: nur sichtbar, wenn sie nicht voll ist (Sprint verbraucht, Regeneration).
+    this.staminaRow = make('div', 'wg-bar-row wg-bar-row--stamina', bars);
+    this.staminaRow.hidden = true;
+    make('span', 'wg-bar-label', this.staminaRow).textContent = 'Ausdauer';
+    const staminaBar = make('div', 'wg-bar wg-bar--stamina', this.staminaRow);
+    this.staminaFill = make('span', undefined, staminaBar);
+    this.staminaValue = make('span', 'wg-bar-value', this.staminaRow);
 
     const weaponRow = make('div', 'wg-weapon', topRight);
     this.weaponNameEl = make('span', 'wg-weapon__name', weaponRow);
@@ -459,6 +471,7 @@ export class Hud {
   /** Übernimmt Spieler-, Waffen- und Fahndungswerte aus einem Spielstand (Start/Weiter/Neustart). */
   applySaveState(state: GameSave): void {
     this.setStats(state.player.health, state.player.armor, state.player.cash, state.player.medkits ?? 0);
+    this.setStamina(state.player.stamina);
     const active = state.weapons.active;
     const slot = state.weapons.slots[active];
     this.setWeapon(active, slot?.magazine ?? 0, slot?.reserve ?? 0);
@@ -746,8 +759,9 @@ export class Hud {
     const bus = this.bus;
 
     this.unsubscribers.push(
-      bus.on('onPlayerStatsChange', ({ health, armor, cash, medkits }) => {
+      bus.on('onPlayerStatsChange', ({ health, armor, stamina, cash, medkits }) => {
         this.setStats(health, armor, cash, medkits ?? (this.lastMedkits >= 0 ? this.lastMedkits : 0));
+        this.setStamina(stamina);
       }),
     );
 
@@ -863,6 +877,17 @@ export class Hud {
       this.medkitCountEl.textContent = String(m);
       this.medkitEl.classList.toggle('is-empty', m <= 0);
     }
+  }
+
+  private setStamina(stamina: number): void {
+    const s = Math.round(Math.max(0, Math.min(100, Number.isFinite(stamina) ? stamina : 100)));
+    if (s === this.lastStamina) return;
+    this.lastStamina = s;
+    const visible = s < 100;
+    if (this.staminaRow.hidden === visible) this.staminaRow.hidden = !visible;
+    this.staminaFill.style.width = `${s}%`;
+    this.staminaValue.textContent = String(s);
+    this.staminaRow.classList.toggle('is-low', s <= 20);
   }
 
   private setWeapon(weaponId: keyof typeof WEAPON_LABELS, magazine: number, reserve: number): void {

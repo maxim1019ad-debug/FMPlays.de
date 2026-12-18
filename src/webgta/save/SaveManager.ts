@@ -30,6 +30,8 @@ export type LookSensitivity = 'low' | 'normal' | 'high';
 export type CarCameraDistance = 'near' | 'medium' | 'far';
 /** Fahrzeug-Ansicht: Außenansicht (Standard) oder Innenansicht (Cockpit). */
 export type CarView = 'exterior' | 'interior';
+/** Ducken: Taste halten (Standard) oder umschalten (Toggle). */
+export type CrouchMode = 'hold' | 'toggle';
 
 /** Faktoren relativ zu Normal: Niedrig ca. 0,6x, Hoch ca. 1,5x. */
 export const LOOK_SENSITIVITY_FACTORS: Readonly<Record<LookSensitivity, number>> = {
@@ -154,6 +156,8 @@ export interface SettingsSave {
   joystickMode: JoystickMode;
   /** Vibrationsfeedback (Standard an auf Touch, aus auf Desktop). */
   vibration: boolean;
+  /** Ducken halten oder umschalten (Standard halten; fehlt in alten Spielständen). */
+  crouchMode: CrouchMode;
 }
 
 export interface GarageSave {
@@ -290,6 +294,10 @@ export function isValidCarView(value: unknown): value is CarView {
   return value === 'exterior' || value === 'interior';
 }
 
+export function isValidCrouchMode(value: unknown): value is CrouchMode {
+  return value === 'hold' || value === 'toggle';
+}
+
 /** Schaltet die Fahrzeug-Ansicht um (außen ↔ innen). */
 export function toggleCarView(view: CarView): CarView {
   return view === 'interior' ? 'exterior' : 'interior';
@@ -330,6 +338,7 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
     carView: 'exterior',
     joystickMode: 'analog',
     vibration: false,
+    crouchMode: 'hold',
   };
   if (!overrides) return base;
   if (isPresetName(overrides.preset)) base.preset = overrides.preset;
@@ -352,6 +361,7 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
   }
   if (isValidJoystickMode(overrides.joystickMode)) base.joystickMode = overrides.joystickMode;
   if (typeof overrides.vibration === 'boolean') base.vibration = overrides.vibration;
+  if (isValidCrouchMode(overrides.crouchMode)) base.crouchMode = overrides.crouchMode;
   return base;
 }
 
@@ -569,6 +579,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
       ? settingsRaw.joystickMode
       : fallback.joystickMode,
     vibration: typeof settingsRaw.vibration === 'boolean' ? settingsRaw.vibration : fallback.vibration,
+    crouchMode: isValidCrouchMode(settingsRaw.crouchMode) ? settingsRaw.crouchMode : fallback.crouchMode,
   };
 
   const weatherRaw = asRecord(root.weather);
@@ -1160,6 +1171,9 @@ export class SaveManager {
     }
     if (patch.vibration !== undefined && typeof patch.vibration === 'boolean') {
       this.current.settings.vibration = patch.vibration;
+    }
+    if (patch.crouchMode !== undefined && isValidCrouchMode(patch.crouchMode)) {
+      this.current.settings.crouchMode = patch.crouchMode;
     }
     this.mirrorLegacySettings();
   }

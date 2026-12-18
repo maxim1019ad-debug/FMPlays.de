@@ -4,7 +4,7 @@ import type { EventBus } from '../core/EventBus';
 import type { WebGtaEvents } from '../core/events';
 import type { InputManager } from '../core/InputManager';
 import { combinePlayerMove } from '../core/analogInput';
-import { lookSensitivityFactor, type LookSensitivity } from '../save/SaveManager';
+import { lookSensitivityFactor, type CrouchMode, type LookSensitivity } from '../save/SaveManager';
 import type { VfxSystem } from '../vfx/VfxSystem';
 import { computeAimAssist, type AimAssistResult } from './aimAssist';
 import { AmmoPickups } from './AmmoPickups';
@@ -125,6 +125,8 @@ export class PlayerModule {
   private aimAssistEnabled = true;
   private hazardCooldown = 0;
   private wasDead = false;
+  private crouchMode: CrouchMode = 'hold';
+  private crouchToggled = false;
   private readonly onPointerDownTouch = (event: PointerEvent): void => {
     if (event.pointerType === 'touch') this.touchActive = true;
   };
@@ -235,6 +237,12 @@ export class PlayerModule {
     this.camera.setLookSensitivityScale(lookSensitivityFactor(sensitivity));
   }
 
+  /** Ducken: Halten (Standard) oder Umschalten (Toggle). */
+  setCrouchMode(mode: CrouchMode): void {
+    this.crouchMode = mode === 'toggle' ? 'toggle' : 'hold';
+    if (this.crouchMode === 'hold') this.crouchToggled = false;
+  }
+
   /** Trefferpunkt für die Schattenkamera (Spielerposition). */
   get focusPoint(): THREE.Vector3 {
     return this.controller.position;
@@ -323,6 +331,12 @@ export class PlayerModule {
     let sprint = input.isDown('sprint') || combined.sprint;
     let jumpPressed = input.wasPressed('jump');
     let crouchHeld = input.isDown('crouch');
+    if (this.crouchMode === 'toggle') {
+      if (input.wasPressed('crouch')) this.crouchToggled = !this.crouchToggled;
+      crouchHeld = this.crouchToggled;
+    } else {
+      this.crouchToggled = crouchHeld;
+    }
     let aimHeld = input.isDown('aim');
     let fireHeld = input.isDown('fire');
     let firePressed = input.wasPressed('fire');
@@ -370,6 +384,7 @@ export class PlayerModule {
       sprint = false;
       jumpPressed = false;
       crouchHeld = false;
+      this.crouchToggled = false;
       aimHeld = false;
       fireHeld = false;
       firePressed = false;
@@ -402,6 +417,8 @@ export class PlayerModule {
       moveZ = 0;
       sprint = false;
       jumpPressed = false;
+      crouchHeld = false;
+      this.crouchToggled = false;
       aimHeld = false;
       fireHeld = false;
       firePressed = false;
@@ -507,6 +524,8 @@ export class PlayerModule {
       ragdollTime: rag.time,
       getUp: rag.getUp,
       parachute: this.controller.parachuteDeployed && !this.controller.dead,
+      vaulting: this.controller.vaulting,
+      vaultProgress: this.controller.vaultProgress,
     });
     this.rig.root.updateMatrixWorld(true);
 
