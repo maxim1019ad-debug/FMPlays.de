@@ -9,7 +9,7 @@ import type { WeaponId } from '../core/events';
 export const GAME_TITLE = 'WEB GTA';
 export const GAME_SUBTITLE = 'NEON BAY';
 /** Spielversion (sichtbar im Start- und Pausenmenü); pro Update-Chat +0.1. */
-export const WEBGTA_VERSION = 'v2.7';
+export const WEBGTA_VERSION = 'v2.8';
 export const GAME_TAGLINE = 'Open-World-Action in Neon Bay';
 
 /** Fiktive Waffennamen – identisch mit player/playerConfig.ts. */
@@ -28,7 +28,10 @@ export const TUTORIAL_DESKTOP =
   'Schießen: Linksklick · ' +
   'Nachladen: R (zu Fuß) · Hupe: H (im Auto) · Radio-Sender: R (im Auto) · Radio stumm: M (im Auto) · ' +
   'Medkit: M · Fallschirm: K · Handy: H (zu Fuß) oder Handy-Knopf oben links · Foto: F10 · ' +
-  'Sonderfunktion im Fahrzeug (Gabel, Mulde, Türen, Auflieger): X · U-Bahn an Stationen: F · Pause: ESC';
+  'Sonderfunktion im Fahrzeug (Gabel, Mulde, Türen, Auflieger): X · U-Bahn an Stationen: F · Pause: ESC · ' +
+  'Boot (F einsteigen): W/S Gas & Bremse, A/D lenken, F aussteigen · ' +
+  'Helikopter: Leertaste/C Kollektiv, W/S vor/zurück, A/D schwenken, Shift Höhe halten, Q/E Trimmung, V Kamera · ' +
+  'Flugzeug: W Schub, A/D rollen, Leertaste ziehen, C drücken, Q/E Trimmung · Absprung in der Luft: F, dann K für den Fallschirm';
 
 export const TUTORIAL_TOUCH =
   'Laufen/Lenken: Joystick links (analog) · Kamera: rechte Bildschirmhälfte wischen (nicht auf Buttons) · ' +
@@ -37,7 +40,8 @@ export const TUTORIAL_TOUCH =
   'Deckung: Button DECKUNG · Tauchen/Ducken: Button TAUCHEN · ' +
   'Medkit: Button MEDKIT · Fallschirm: Button SCHIRM · ' +
   'Im Auto: Buttons HUPE und RADIO rechts · Kamera Nah/Mittel/Fern/Ego/Kino: Button KAMERA · ' +
-  'Handy: Knopf Handy oben links (Badge bei neuen Nachrichten) · Hilfe: ? oben links · Foto: Kamera-Knopf · Pause: Button oben links';
+  'Handy: Knopf Handy oben links (Badge bei neuen Nachrichten) · Hilfe: ? oben links · Foto: Kamera-Knopf · Pause: Button oben links · ' +
+  'Boot/Fluggerät: EIN/AUS zum Ein-/Aussteigen, dazu die Knöpfe ▲/▼ (Gas/Schub), AUF/AB (ziehen/drücken bzw. Kollektiv), TRIM−/TRIM+, HÖHE (Heli) und KAM (Cockpit/Außen) · Absprung: EIN/AUS, dann SCHIRM';
 
 export const TUTORIAL_DURATION_SEC = 12;
 
@@ -84,6 +88,44 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Sonderfunktion (Gabel, Mulde, Türen, Auflieger)', 'X'],
       ['U-Bahn ein-/aussteigen (an Stationen, Türen offen)', 'F'],
       ['Fahrrad treten', 'W / Gas – verbraucht Tritt-Ausdauer, Rollen erholt sie'],
+    ],
+  },
+  {
+    title: 'Boot (Speedboat, Segelboot, Jetski)',
+    rows: [
+      ['Ein-/Aussteigen', 'F – am Steg, Kai oder vom Boot ins Wasser (schwimmen)'],
+      ['Gas / Bremse (Segelboot: Segel setzen / reffen)', 'W / S'],
+      ['Lenken', 'A / D – Boote neigen sich in Kurven, Jetski ist wendiger'],
+      ['Handbremse / Anker', 'Leertaste'],
+      ['Kamera umsehen', 'Maus (Fahrzeugkamera wie im Auto)'],
+      ['Orte', 'Hafenbecken an den Stegen, Lagune (Jetski, Speedboat) – Bojen markieren die Anleger'],
+      ['Bootsrennen Lagune', 'Mit Speedboat oder Jetski am Startboot in der Lagune losfahren (Ringe der Reihe nach) – 600 $ Belohnung'],
+    ],
+  },
+  {
+    title: 'Helikopter',
+    rows: [
+      ['Ein-/Aussteigen', 'F am Helipad (Flughafen im Norden, Rettungswache an der Lagune) – in der Luft: Absprung mit Fallschirm (F, dann K)'],
+      ['Kollektiv hoch / runter (Start, Landung, Höhe)', 'Leertaste / C (oder Leertaste + W / S)'],
+      ['Vorwärts / Rückwärts fliegen', 'W / S'],
+      ['Schwenken (Gieren)', 'A / D'],
+      ['Höhe halten', 'Shift'],
+      ['Trimmung', 'Q / E'],
+      ['Kamera Cockpit / Außen', 'V'],
+    ],
+  },
+  {
+    title: 'Flugzeug (Propellerflugzeug, Wasserflugzeug)',
+    rows: [
+      ['Ein-/Aussteigen', 'F – Propellerflugzeug auf der kurzen Piste im Norden, Wasserflugzeug am Hafensteg'],
+      ['Schub', 'W (mehr) / S (weniger, am Boden bremsen)'],
+      ['Rollen / Kurven', 'A / D – in der Luft neigt sich das Flugzeug in die Kurve'],
+      ['Abheben', 'Leertaste (Nase hoch) – erst ab Abhebegeschwindigkeit (ca. 90–95 km/h)'],
+      ['Sinken / Landen', 'C (Nase runter) – sanft aufsetzen, Fahrwerk ist immer ausgefahren'],
+      ['Trimmung', 'Q / E'],
+      ['Kamera Cockpit / Außen', 'V'],
+      ['Wasserflugzeug', 'Startet und landet nur auf dem Wasser (Hafenbecken, Lagune); das Propellerflugzeug nur auf der Piste'],
+      ['Luftrennen', 'Mit Heli oder Flugzeug durch den ersten Ring über der Stadt fliegen – 900 $ Belohnung'],
     ],
   },
   {

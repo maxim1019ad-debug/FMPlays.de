@@ -254,3 +254,23 @@ kurze Länge), insgesamt ca. 675 KB. Damit ist der Audio-Ordner zusammen mit den
 
 Hinweis: Die vorhandenen Freesound-Dateien `jump.mp3`, `land.mp3`, `door_open.mp3`, `door_close.mp3`, `siren_*.mp3`
 und die Radio-Sender bleiben unverändert in Gebrauch; die neuen Klänge ergänzen sie additiv.
+
+
+## Luft- und Wasserfahrzeuge (Web GTA, ab v2.8) – Code-Modelle
+
+Die neuen Fahrzeuge **Speedboat, Segelboot, Jetski, Propellerflugzeug, Wasserflugzeug und
+Helikopter** sowie Piste, Helipads, Bojen, Renn-Ringe, NPC-Boote und das NPC-Flugzeug wurden
+komplett **aus Code mit Three.js** gebaut (`src/webgta/airwater/AirWaterRigs.ts`, PBR-Materialien,
+wenige hundert Dreiecke pro Modell). Es gibt dafür **keine externen GLB-/Textur-Dateien** und
+keine fremden Aufnahmen; die Modelle stehen wie der übrige Spielcode unter **CC0 1.0 Universal
+(Public Domain)**.
+
+Warum Code-Modelle: Die genannten CC0-Quellen (Poly Pizza, Kenney, Sketchfab) waren aus der
+Bau-Umgebung nicht erreichbar (HTTP 403). Die Code-Modelle halten die Downloadgröße für Handys
+klein und passen stilistisch zu den bestehenden Spielzeugen.
+
+**Wiederverwendete Klänge** (alle bereits oben unter CC0 gelistet, keine neuen Dateien):
+- `audio/aircraft_heli.mp3` – eigener Helikopter-Sound (Rotor/Wind über Web Audio moduliert),
+- `audio/aircraft_plane.mp3` – Propellerflugzeug (Schub über Web Audio moduliert),
+- `audio/engine_car_2.mp3` – Motorboot/Jetski (Web Audio tiefpassgefiltert, Drehzahl folgt dem Gas),
+- `audio/wind.mp3` – Fahrtwind für Fluggeräte und Boote.

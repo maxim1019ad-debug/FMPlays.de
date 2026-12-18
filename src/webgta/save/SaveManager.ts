@@ -218,6 +218,31 @@ export interface NpcSave {
   gifts: string[];
 }
 
+/** Luft- & Wasserfahrzeuge: Renn-Ergebnisse (additiv, fehlt in alten Spielständen). */
+export interface AirwaterSave {
+  boatRaceWins: number;
+  airRaceWins: number;
+  boatRaceBestSec: number | null;
+  airRaceBestSec: number | null;
+  completed: string[];
+}
+
+export function createDefaultAirwaterSave(): AirwaterSave {
+  return { boatRaceWins: 0, airRaceWins: 0, boatRaceBestSec: null, airRaceBestSec: null, completed: [] };
+}
+
+export function sanitizeAirwaterSave(raw: unknown): AirwaterSave {
+  const source = asRecord(raw);
+  const completed = cleanStringArray(source.completed, 20).filter((id) => id === 'boat' || id === 'air');
+  return {
+    boatRaceWins: Math.round(clampNumber(source.boatRaceWins, 0, 0, 1e6)),
+    airRaceWins: Math.round(clampNumber(source.airRaceWins, 0, 0, 1e6)),
+    boatRaceBestSec: clampNullable(source.boatRaceBestSec, 0, 86400),
+    airRaceBestSec: clampNullable(source.airRaceBestSec, 0, 86400),
+    completed,
+  };
+}
+
 export interface GameSave {
   version: number;
   savedAt: number;
@@ -246,6 +271,8 @@ export interface GameSave {
   jobs: JobsSaveData;
   /** In-Game-Handy: Nachrichten, Kontakte, Wegpunkt, Konto-Umsätze (additiv). */
   phone: PhoneSave;
+  /** Luft- & Wasserfahrzeuge: Renn-Siege und Bestzeiten (additiv). */
+  airwater: AirwaterSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -257,7 +284,8 @@ export type SaveReason =
   | 'settings'
   | 'story'
   | 'safehouse'
-  | 'phone';
+  | 'phone'
+  | 'airwater';
 
 export interface LoadResult {
   status: LoadStatus;
@@ -517,6 +545,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     npcs: { met: [], completed: [], gifts: [] },
     jobs: createDefaultJobsSave(),
     phone: createDefaultPhoneSave(),
+    airwater: createDefaultAirwaterSave(),
   };
 }
 
@@ -761,6 +790,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
 
   // Handy (additiv): alte Spielstände ohne phone bekommen leere Listen.
   const phone: PhoneSave = sanitizePhoneSave(root.phone);
+  // Luft & Wasser (additiv): alte Spielstände ohne airwater bekommen leere Renndaten.
+  const airwater: AirwaterSave = sanitizeAirwaterSave(root.airwater);
 
   // Unbekannte Felder aus dem Spielstand erhalten (Pflicht-Migration / Vorwärtskompatibilität).
   return {
@@ -784,6 +815,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     npcs,
     jobs,
     phone,
+    airwater,
   };
 }
 
@@ -1246,6 +1278,11 @@ export class SaveManager {
   /** Handy-Zustand additiv aktualisieren (bereinigt und begrenzt wie beim Laden). */
   updatePhone(patch: Partial<PhoneSave>): void {
     this.current.phone = sanitizePhoneSave({ ...this.current.phone, ...patch });
+  }
+
+  /** Luft-/Wasser-Renndaten (Siege, Bestzeiten) additiv aktualisieren. */
+  updateAirwater(patch: Partial<AirwaterSave>): void {
+    this.current.airwater = sanitizeAirwaterSave({ ...this.current.airwater, ...patch });
   }
 
   hasMetNpc(id: string): boolean {

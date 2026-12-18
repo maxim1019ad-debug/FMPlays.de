@@ -224,7 +224,7 @@ nächsten Missionsstart.
   hell auf. Der Teleport kostet kein Leben und keinen Schaden; die Mission läuft danach normal
   weiter. Das Navi führt dich dann wie gewohnt vom Start zum Ziel. Das geht auch bei Kapitel- und
   Beat-Zielen und wenn du im Story-Modus zurück ins freie Spiel gehst.
-- **Spielversion:** Im Start- und Pausenmenü steht die Version **v2.7**.
+- **Spielversion:** Im Start- und Pausenmenü steht die Version **v2.8**.
 - **Taste B** öffnet und schließt die große Karte.
 
 ## Begehbare Gebäude
@@ -571,6 +571,83 @@ Im Auto kannst du Radio hören. Es gibt drei Sender:
 Drücke **R**, um weiterzuschalten (aus → Sender 1 → 2 → 3 → aus). Mit **M** machst du das Radio
 stumm. Mit **H** hupst du. Am Handy gibt es dafür die Knöpfe **RADIO** und **HUPE**.
 
+## Boote, Flugzeuge und Helikopter (ab v2.8)
+
+Ab v2.8 kannst du in Neon Bay auch aufs Wasser und in die Luft. Alles läuft im Browser, die
+Modelle sind aus Code gebaut (keine großen Downloads), und die Fahrzeuge haben eigenen Sound.
+
+### Boote: Speedboat, Segelboot, Jetski
+
+- **Wo:** Im Hafenbecken liegen ein Motorboot („Laguna Racer“) am mittleren Steg, ein Segelboot am
+  Oststeg und ein Jetski am Weststeg (Nordseite des Hafens, z. B. an den orangen Bojen-Markierungen).
+  In der Lagune-Bucht warten ein Speedboat und ein Jetski.
+- **Einsteigen:** Mit **F** am Steg/Kai oder schwimmend neben dem Boot. Mit **F** steigst du wieder
+  aus: Wenn ein Steg in der Nähe ist, stehst du danach auf dem Steg, sonst springst du ins Wasser
+  und schwimmst (WASD/Joystick, an Land klettern).
+- **Steuerung (PC):** **W** Gas, **S** Bremse/Rückwärts (Segelboot: Segel setzen/reffen),
+  **A/D** lenken, **Leertaste** Handbremse/Anker, **Maus** Kamera umsehen, **F** aussteigen.
+- **Fahrverhalten:** Auftrieb und Wellen lassen das Boot sanft schaukeln, in Kurven neigt es sich
+  nach außen, der Jetski ist deutlich wendiger als das Motorboot. Gischt am Bug, Schaum und
+  Kielwasser zeigen das Tempo. Ufer, Hafenmauern und Stege stoppen das Boot und kosten Leben.
+- **Handy:** EIN/AUS zum Ein-/Aussteigen, Joystick links lenkt, die Knöpfe **▲/▼** (Gas/Bremse
+  bzw. Schub), **GAS/BREMSE** und **HANDYBREMSE** funktionieren wie gewohnt.
+- **Bootsrennen Lagune (600 $):** Mit Speedboat oder Jetski am Startboot in der Lagune einfach
+  losfahren – das Rennen startet automatisch. Fliege die leuchtenden Ringe auf dem Wasser der
+  Reihe nach ab. Schaffst du alle Ringe im Zeitlimit (90 s), bekommst du **600 $** und die
+  Bestzeit wird gespeichert. Aussteigen bricht das Rennen ab.
+
+### Helikopter („Bay Ranger“)
+
+- **Wo:** Zwei markierte Helipads mit gelbem **H**: am Flughafen im Norden (88, -656) und an der
+  Rettungswache an der Lagune (280, 650). Das ist nicht der Polizei-Helikopter.
+- **Einsteigen:** **F** neben dem Heli. **Aussteigen:** **F** am Boden stellt dich neben den Heli;
+  in der Luft springst du mit dem Fallschirm ab (**F**, dann **K** bzw. **SCHIRM**). Der Heli
+  verschwindet dann und kommt nach ca. 18 s am Helipad zurück.
+- **Steuerung (PC):** **Leertaste** (oder **Leertaste + W**) = Kollektiv hoch (Start, Steigen),
+  **C** = Kollektiv runter (Sinken, Landung), **W/S** = vorwärts/rückwärts, **A/D** = schwenken
+  (Gieren), **Shift** = Höhe halten, **Q/E** = Trimmung, **V** = Kamera Cockpit/Außen,
+  **F** = aussteigen.
+- **Flugverhalten:** Der Rotor läuft erst hoch, dann hebt der Heli mit dem Kollektiv ab. In der Luft
+  hält „Höhe halten“ die aktuelle Höhe, Wind lässt ihn leicht schaukeln. Der Rotor wirft einen
+  Schatten auf den Boden (bei niedriger Höhe sichtbar). Zu hartes Aufsetzen beschädigt den Heli,
+  bei 0 Leben explodiert er.
+- **Handy:** **▲/▼** = Schub/Kollektiv, **AUF/AB** = Nase hoch/runter, **TRIM−/TRIM+**,
+  **HÖHE** = Höhe halten, **KAM** = Cockpit/Außen, EIN/AUS = aussteigen.
+- **Luftrennen (900 $):** Mit Helikopter oder Flugzeug durch den ersten schwebenden Ring über der
+  Stadt fliegen – das Rennen startet automatisch. Dann alle Ringe in der richtigen Reihenfolge
+  durchfliegen. Belohnung: **900 $**, Bestzeit wird gespeichert.
+
+### Flugzeuge: Propellerflugzeug und Wasserflugzeug
+
+- **Wo:** Das Propellerflugzeug steht auf der kurzen **Nordpiste** (Markierung „RWY 09“ im Norden
+  der Stadt, ca. x -104, z -679). Das Wasserflugzeug schwimmt am Weststeg im Hafenbecken
+  (ca. x -300, z 758).
+- **Einsteigen/Aussteigen:** **F** am Boden/Wasser. In der Luft: **F** = Absprung mit Fallschirm
+  (**K** öffnet ihn).
+- **Steuerung (PC):** **W** = mehr Schub, **S** = weniger Schub (am Boden bremsen), **A/D** =
+  rollen und in der Luft die Kurve neigen, **Leertaste** = Nase hoch (Abheben), **C** = Nase runter
+  (Sinken), **Q/E** = Trimmung, **V** = Kamera Cockpit/Außen, **F** = aussteigen.
+- **Start:** Auf der Piste mit **W** beschleunigen. Erst ab ca. **90–95 km/h** (Abhebegeschwindigkeit)
+  hebt das Flugzeug mit **Leertaste** ab. Darunter bleibt es am Boden.
+- **Flug und Landung:** In der Luft neigt sich das Flugzeug in Kurven. Zu langsam = Strömungsabriss
+  (der Flieger sackt durch, HUD zeigt „Strömungsabriss!“). Zur Landung Schub wegnehmen, mit **C**
+  sanft sinken und mit möglichst geringer Sinkgeschwindigkeit aufsetzen. Zu hartes Aufsetzen kostet
+  Leben. Das Fahrwerk ist immer ausgefahren.
+- **Wasserflugzeug:** Kann nur auf dem Wasser starten und landen (Hafenbecken, Lagune). Das
+  Propellerflugzeug bricht bei einer Wasserung.
+- **HUD:** Zeigt Geschwindigkeit, Höhe über Grund („Höhe“), Sink-/Steiggeschwindigkeit, Schub,
+  Trimmung und den Rennstatus.
+- **Handy:** **▲/▼** = Schub, **AUF/AB** = Nase hoch/runter, **TRIM−/TRIM+**, **KAM**,
+  EIN/AUS = aussteigen.
+
+### NPC-Verkehr und Markierungen
+
+- Ein paar **NPC-Boote** fahren auf Hafenbecken und Lagune ihre Runden, und ab und zu zieht ein
+  **Flugzeug** über der Stadt vorbei. Auf der Grafikstufe **Niedrig** (und am Handy) sind es weniger
+  NPC-Boote, und Modelle werden mit geringerer Detailstufe (LOD) gezeichnet.
+- Helipads sind mit gelbem **H** markiert, die Bootsanleger mit orangen Bojen und die Piste mit
+  weißen Markierungen.
+
 ## Sound überall (ab v2.5)
 
 Die Stadt klingt jetzt an jedem Ort anders. Alles läuft im Browser, ohne Download und ohne Anmeldung.
@@ -853,3 +930,5 @@ Vergleich vorher/nachher (Grafik-Runde 2, v2.5): `docs/webgta-vorher-hoch-390x84
 - Bei „Schattenfahrt“ reicht es, dranzubleiben. Du musst den Van nicht rammen.
 - Bei „Heisse Ware“ ist die Fahndung sofort weg, sobald du die Tiefgarage erreichst.
 - Drücke **H** für das Handy oder **?** oben links, wenn du die Steuerung vergessen hast.
+
+Vergleich vorher/nachher der Luft- und Wasserfahrzeuge (v2.8): `docs/webgta-airwater-boot-390x844.png`, `docs/webgta-airwater-heli-390x844.png`, `docs/webgta-airwater-boot-844x390.png`, `docs/webgta-airwater-heli-844x390.png`.

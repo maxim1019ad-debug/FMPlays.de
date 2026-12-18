@@ -40,7 +40,7 @@ import { PLAYER_START } from './player/playerConfig';
 import { PlayerModule } from './player/PlayerModule';
 import { PoliceSystem, WANTED_THRESHOLDS } from './police';
 import { findTireHit, type TireTarget } from './vehicle/tires';
-import { SaveManager, createDefaultSave, type GameSave, type WeaponsSave } from './save/SaveManager';
+import { SaveManager, createDefaultSave, lookSensitivityFactor, type GameSave, type WeaponsSave } from './save/SaveManager';
 import { activePlayTimeDelta, travelDelta } from './save/playStats';
 import { TrafficSystem, type PlayerVehicleInfo, type TrafficCarKind } from './traffic';
 import { TrainSystem } from './train';
@@ -64,6 +64,7 @@ import { CHEAT_DEFS, CheatDetector, type CheatDef, type CheatId } from './fun/ch
 import { PhotoMode } from './fun/photoMode';
 import './fun/photoMode.css';
 import { VehicleShowcase } from './vehicle/VehicleShowcase';
+import { AirWaterSystem } from './airwater';
 import type { ColliderBox } from './vehicle/VehiclePhysics';
 import { VEHICLE_SPECS, type VehicleSpec } from './vehicle/vehicleData';
 import { defaultTuning, sanitizeTuning } from './vehicle/tuning';
@@ -352,6 +353,7 @@ async function boot(): Promise<void> {
   let vehicles: VehicleShowcase;
   let police: PoliceSystem;
   let traffic: TrafficSystem;
+  let airwater: AirWaterSystem | null = null;
 
   // Autos (eigene und Verkehr) als zusaetzliche Deckungsflaechen nahe dem Spieler.
   const extraCoverBoxes: WorldBox[] = [];
@@ -447,6 +449,10 @@ async function boot(): Promise<void> {
     onEnterVehicle: () => {
       // Drinnen ist kein Auto fahrbar.
       if (interiors?.isInside) return;
+      // Boote und Fluggeräte (Steg, Wasser, Piste, Helipad) haben Vorrang, wenn näher als ein Auto.
+      if (airwater?.tryEnterNear(player.controller.position.x, player.controller.position.z)) {
+        return;
+      }
       if (police.tryHijackVehicle(vehicles.manager)) {
         player.setOnFoot(false);
         return;
@@ -1007,6 +1013,7 @@ async function boot(): Promise<void> {
       }
       // 1-4 sind für Waffen reserviert; Pause öffnet das Pausenmenü (GameUi).
       vehicles.fixedUpdate(dt);
+      airwater?.fixedUpdate(dt);
       police.fixedUpdate(dt);
       traffic.fixedUpdate(dt);
       train?.fixedUpdate(dt);
@@ -1015,6 +1022,7 @@ async function boot(): Promise<void> {
     },
     update(dt) {
       if (photoMode?.active) {
+        airwater?.update(dt);
         photoMode.update();
         return;
       }
@@ -1105,11 +1113,18 @@ async function boot(): Promise<void> {
           }
         }
       }
-      if (activeVehicle) {
+      const awActive = airwater?.active ?? null;
+      if (awActive) {
+        // Luft-/Wasserfahrzeug aktiv: eigene Kamera, Physik und HUD; Autos nur LOD pflegen.
+        airwater?.update(dt);
+        vehicles.manager.updateLodOnly(renderer.camera.position);
+      } else if (activeVehicle) {
         vehicles.update(dt);
+        airwater?.update(dt);
       } else if (ridingTrain) {
         // Mitfahrt: der Zug bewegt den Spieler, keine Fußsteuerung.
         vehicles.manager.updateLodOnly(renderer.camera.position);
+        airwater?.update(dt);
       } else {
         player.update(dt);
         // Absprungpunkte: Betreten hebt den Spieler fuer den Fallschirm in die Hoehe.
@@ -1118,6 +1133,7 @@ async function boot(): Promise<void> {
         });
         // Auch zu Fuß die LOD-Stufe der geparkten Fahrzeuge aktualisieren.
         vehicles.manager.updateLodOnly(renderer.camera.position);
+        airwater?.update(dt);
       }
       if (train) {
         train.update(dt);
@@ -1132,8 +1148,8 @@ async function boot(): Promise<void> {
       // Debug-Kamera streamt die Chunks um ihren Blickpunkt (nur für Tests/Screenshots).
       const playerPos = player.controller.position;
       const trainPose = train?.isRiding ? train.getRiderPose() : null;
-      const focusX = debugCamera ? debugCamera.px : trainPose ? trainPose.x : activeVehicle ? activeVehicle.physics.x : playerPos.x;
-      const focusZ = debugCamera ? debugCamera.pz : trainPose ? trainPose.z : activeVehicle ? activeVehicle.physics.z : playerPos.z;
+      const focusX = debugCamera ? debugCamera.px : awActive ? awActive.physics.x : trainPose ? trainPose.x : activeVehicle ? activeVehicle.physics.x : playerPos.x;
+      const focusZ = debugCamera ? debugCamera.pz : awActive ? awActive.physics.z : trainPose ? trainPose.z : activeVehicle ? activeVehicle.physics.z : playerPos.z;
       world.update(dt, elapsedSeconds, focusX, focusZ);
       shadowFocus.set(focusX, 0, focusZ);
       renderer.updateShadowFollow(shadowFocus);
@@ -1165,8 +1181,10 @@ async function boot(): Promise<void> {
       if (navi) {
         const navVehicle = vehicles.manager.active;
         const navTrain = train?.isRiding ? train.getRiderPose() : null;
-        const navPose = navTrain
-          ? { x: navTrain.x, z: navTrain.z, heading: navTrain.heading }
+        const navPose = awActive && !awActive.physics.destroyed
+          ? { x: awActive.physics.x, z: awActive.physics.z, heading: awActive.physics.heading }
+          : navTrain
+            ? { x: navTrain.x, z: navTrain.z, heading: navTrain.heading }
           : navVehicle && !navVehicle.physics.destroyed
             ? { x: navVehicle.physics.x, z: navVehicle.physics.z, heading: navVehicle.physics.heading }
             : { x: player.controller.position.x, z: player.controller.position.z, heading: player.camera.yaw };
@@ -1197,8 +1215,8 @@ async function boot(): Promise<void> {
       autohaus?.update(dt);
       // Statistik: aktive Spielzeit und Distanz (nur im laufenden Spiel; Pause/Fotomodus zählen nicht).
       {
-        const statsX = activeVehicle && !activeVehicle.physics.destroyed ? activeVehicle.physics.x : playerPos.x;
-        const statsZ = activeVehicle && !activeVehicle.physics.destroyed ? activeVehicle.physics.z : playerPos.z;
+        const statsX = awActive && !awActive.physics.destroyed ? awActive.physics.x : activeVehicle && !activeVehicle.physics.destroyed ? activeVehicle.physics.x : playerPos.x;
+        const statsZ = awActive && !awActive.physics.destroyed ? awActive.physics.z : activeVehicle && !activeVehicle.physics.destroyed ? activeVehicle.physics.z : playerPos.z;
         const travel = travelDelta(statsPrevX, statsPrevZ, statsX, statsZ);
         statsPrevX = statsX;
         statsPrevZ = statsZ;
@@ -1245,7 +1263,13 @@ async function boot(): Promise<void> {
         // Fahrzeug-/Spielerdaten für HUD, Minimap und Spielstand (max. 10×/s, ohne HUD-DOM-Spam).
         if (ui) {
           const active = vehicles.manager.active;
-          if (active) {
+          const aw = airwater?.active ?? null;
+          if (aw) {
+            const p = aw.physics;
+            ui.setTelemetry(false, 0, 0, 0);
+            ui.setPlayerPose(p.x, p.z, p.heading);
+            save.updatePlayer({ x: p.x, y: p.y, z: p.z, heading: p.heading, medkits: player.controller.medkits });
+          } else if (active) {
             const p = active.physics;
             ui.setTelemetry(true, p.speed * 3.6, active.gear, p.nitro);
             ui.setTrainInfo(null);
@@ -1412,6 +1436,7 @@ async function boot(): Promise<void> {
   };
 
   const leaveVehicle = (): void => {
+    if (airwater?.active) airwater.exitActive();
     if (!vehicles.manager.active) return;
     vehicles.manager.exitVehicle();
     if (vehicles.manager.active) vehicles.manager.active = null;
@@ -1835,6 +1860,29 @@ async function boot(): Promise<void> {
     },
   });
   ui.setMinimapData(world.minimap);
+  // Luft- und Wasserfahrzeuge (Boote, Flugzeuge, Helikopter, Rennen, NPC-Verkehr).
+  airwater = new AirWaterSystem({
+    scene: renderer.scene,
+    root: appElement,
+    input,
+    bus,
+    save,
+    player,
+    camera: vehicles.camera,
+    groundHeight: (x, z) => world.getGroundHeight(x, z),
+    isInside: () => interiors?.isInside === true,
+    isTouch: () => ui?.isTouchVisible === true,
+    lookScale: () => lookSensitivityFactor(save.state.settings.lookSensitivity),
+    lowQuality: renderer.preset.name === 'low',
+    isPaused: () =>
+      !(ui?.isPlaying ?? false) ||
+      (ui?.isPaused ?? false) ||
+      (ui?.menus.isOpen() ?? false) ||
+      photoMode?.active === true,
+    onCameraBlend: () => {
+      cameraBlendPending = true;
+    },
+  });
   // Deckungs-/Wasserstatus an HUD und Unterwasser-Sound weitergeben.
   player.onStatus = (status) => {
     ui?.hud.setCover(status.inCover, status.coverLean, status.blindFire);
@@ -2702,6 +2750,15 @@ async function boot(): Promise<void> {
     nightLights: renderer.nightLights,
     player,
     vehicles: vehicles.manager,
+    airwater: {
+      getState: () => airwater?.getDebugState() ?? null,
+      enterById: (id: string) => airwater?.enterById(id) ?? false,
+      enterNear: (x: number, z: number) => airwater?.tryEnterNear(x, z) ?? false,
+      findNear: (x: number, z: number) => airwater?.findEntryNear(x, z)?.id ?? null,
+      exit: () => airwater?.exitActive() ?? false,
+      startRace: (raceId: 'boat' | 'air') => airwater?.startRace(raceId) ?? false,
+      teleport: (x: number, y: number | null, z: number, heading = 0) => airwater?.teleportActive(x, y, z, heading) ?? false,
+    },
     damageVehicle: (amount: number) => vehicles.damageActive(amount),
     getDayPhase,
     ui,
@@ -2735,6 +2792,7 @@ async function boot(): Promise<void> {
     window.removeEventListener('resize', resize);
     window.removeEventListener('orientationchange', resize);
     document.removeEventListener('visibilitychange', onVisibility);
+    airwater?.dispose();
     traffic.dispose();
     train?.dispose();
     train = null;

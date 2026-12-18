@@ -1,0 +1,198 @@
+/* Luft- & Wasserfahrzeuge: HUD-Panel (Höhe, Schub/Kollektiv, Trimmung, Rennen) und Touch-Knöpfe */
+
+.wg-aw {
+  position: fixed;
+  top: 54px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 34;
+  min-width: 190px;
+  max-width: min(360px, calc(100vw - 24px));
+  padding: 8px 12px 9px;
+  border-radius: 12px;
+  background: rgba(8, 14, 22, 0.78);
+  border: 1px solid rgba(120, 220, 255, 0.35);
+  color: #eaf6ff;
+  font: 600 12px/1.35 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
+  pointer-events: none;
+  text-align: center;
+}
+.wg-aw[hidden] {
+  display: none;
+}
+.wg-aw__title {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #9fdcff;
+  margin-bottom: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wg-aw__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 6px;
+}
+.wg-aw__speed {
+  font-size: 22px;
+  line-height: 1.05;
+  color: #fff;
+}
+.wg-aw__row--speed span {
+  font-size: 10px;
+  color: #b7d6ea;
+}
+.wg-aw__alt {
+  gap: 6px;
+  font-size: 12px;
+  margin-top: 1px;
+}
+.wg-aw__alt[hidden] {
+  display: none;
+}
+.wg-aw__alt-label {
+  color: #9fdcff;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.wg-aw__alt-value {
+  font-size: 15px;
+  color: #ffd76a;
+}
+.wg-aw__vs {
+  font-size: 10px;
+  color: #b7d6ea;
+}
+.wg-aw__power {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+.wg-aw__power-label {
+  font-size: 10px;
+  color: #b7d6ea;
+  width: 54px;
+  text-align: right;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.wg-aw__bar {
+  flex: 1;
+  height: 7px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+.wg-aw__fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #2ee6c5, #35d7ff);
+  transition: width 0.12s linear;
+}
+.wg-aw__meta {
+  justify-content: space-between;
+  font-size: 10px;
+  color: #cfe8ff;
+  margin-top: 2px;
+  min-height: 13px;
+}
+.wg-aw__hold {
+  color: #ffd76a;
+}
+.wg-aw__race {
+  margin-top: 3px;
+  font-size: 11px;
+  color: #ffd76a;
+}
+.wg-aw__race[hidden] {
+  display: none;
+}
+.wg-aw__hint {
+  margin-top: 3px;
+  font-size: 9px;
+  font-weight: 500;
+  color: #93b2c6;
+  line-height: 1.3;
+}
+
+/* Touch-Knöpfe rechts, mindestens 44 px */
+.wg-aw-touch {
+  position: fixed;
+  right: 10px;
+  top: 120px;
+  z-index: 35;
+  display: grid;
+  grid-template-columns: repeat(2, 56px);
+  gap: 6px;
+}
+.wg-aw-touch[hidden] {
+  display: none;
+}
+.wg-aw-btn {
+  min-width: 56px;
+  min-height: 44px;
+  padding: 4px 6px;
+  border-radius: 12px;
+  border: 1px solid rgba(120, 220, 255, 0.4);
+  background: rgba(10, 20, 30, 0.72);
+  color: #eaf6ff;
+  font: 700 12px/1.1 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: 0.02em;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.wg-aw-btn.is-active {
+  background: rgba(53, 215, 255, 0.35);
+  border-color: #7fe9ff;
+  color: #fff;
+}
+.wg-aw-btn:focus-visible {
+  outline: 2px solid #ffd76a;
+  outline-offset: 2px;
+}
+
+@media (max-width: 720px) and (orientation: portrait) {
+  .wg-aw {
+    top: 108px;
+    padding: 6px 10px 7px;
+    min-width: 170px;
+  }
+  .wg-aw__hint {
+    display: none;
+  }
+  .wg-aw-touch {
+    top: 196px;
+    grid-template-columns: repeat(2, 52px);
+    gap: 5px;
+  }
+  .wg-aw-btn {
+    min-width: 52px;
+    min-height: 44px;
+    font-size: 11px;
+  }
+}
+
+@media (max-height: 430px) {
+  .wg-aw {
+    top: 42px;
+    padding: 4px 10px 5px;
+  }
+  .wg-aw__hint {
+    display: none;
+  }
+  .wg-aw__speed {
+    font-size: 18px;
+  }
+  .wg-aw-touch {
+    top: 64px;
+    grid-template-columns: repeat(4, 56px);
+  }
+}
