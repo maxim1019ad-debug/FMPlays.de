@@ -1,6 +1,13 @@
 import Peer from 'peerjs';
 import type { DataConnection, PeerOptions } from 'peerjs';
-import { encodeHello, type DriverProfile } from './protocol.ts';
+import {
+  encodeHello,
+  parseHostMessage,
+  sanitizeProfile,
+  type DriverProfile,
+  type JoinVia,
+} from './protocol.ts';
+import type { PublicRoomInfo } from './publicRooms.ts';
 import type { IceServerLike } from './turn.ts';
 import type { MultiplayerTransport, TransportCallbacks, TransportRole } from './transport.ts';
 
@@ -317,6 +324,57 @@ export interface OpenTransportOptions {
   timeoutMs?: number;
   /** Feste eigene Peer-ID (für sauberes Wiederverbinden unter gleicher Spieler-ID). */
   localId?: string;
+  /** Wie der Raum betreten wird (Code, öffentliche Liste oder Kurzabfrage). */
+  via?: JoinVia;
+}
+
+/**
+ * Kurze Abfrage der Spielerzahl eines festen öffentlichen Raums (ohne beizutreten).
+ * Der Host antwortet mit "info" und schließt die Verbindung; kein Host → null.
+ */
+export function probePublicRoom(code: string, timeoutMs = 3500): Promise<PublicRoomInfo | null> {
+  const hostId = hostPeerIdForCode(code);
+  let peer: Peer;
+  try {
+    peer = new Peer(peerOptions([]));
+  } catch {
+    return Promise.resolve(null);
+  }
+  return new Promise<PublicRoomInfo | null>((resolve) => {
+    let settled = false;
+    const finish = (value: PublicRoomInfo | null): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      try {
+        peer.destroy();
+      } catch {
+        // schon zu
+      }
+      resolve(value);
+    };
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    peer.on('error', () => finish(null));
+    peer.on('open', () => {
+      if (settled) return;
+      try {
+        const connection = peer.connect(hostId, {
+          metadata: encodeHello(sanitizeProfile({}), 'probe'),
+          reliable: true,
+        });
+        connection.on('data', (data: unknown) => {
+          const message = parseHostMessage(data);
+          if (message?.t === 'info') {
+            finish({ players: message.players, maxPlayers: message.maxPlayers, access: message.access });
+          }
+        });
+        connection.on('error', () => finish(null));
+        connection.on('close', () => finish(null));
+      } catch {
+        finish(null);
+      }
+    });
+  });
 }
 
 /** Öffnet einen Host-Transport für den Raumcode (PeerJS-ID = fmp-webgta-v1-<code>). */
@@ -363,7 +421,7 @@ export async function openClientTransport(
     });
     attachPeerErrorHandling(peer, readyTransport);
     // Listener sofort anhängen (nicht erst bei "open"), damit "welcome"/"kicked" nicht verloren gehen.
-    const connection = peer.connect(hostId, { metadata: encodeHello(profile) });
+    const connection = peer.connect(hostId, { metadata: encodeHello(profile, options.via ?? 'code') });
     readyTransport.attachConnection(connection);
     await waitForConnectionOpen(connection, peer, timeoutMs);
     return readyTransport;

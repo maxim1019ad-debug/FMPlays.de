@@ -3,6 +3,8 @@
  * Reine Logik ohne DOM/Three – direkt testbar.
  */
 
+import { isPublicRoomCode } from './publicRooms.ts';
+
 /** 32 eindeutige Zeichen: A–Z ohne I und O, Ziffern 2–9. */
 export const ROOM_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const ROOM_CODE_LENGTH = 6;
@@ -43,7 +45,8 @@ export function isValidRoomCode(code: string): boolean {
  * ein alter `mp`-Parameter wird ersetzt.
  */
 export function buildInviteUrl(baseUrl: string, code: string): string {
-  const normalized = normalizeRoomCode(code);
+  const publicCode = code.trim().toUpperCase();
+  const normalized = isPublicRoomCode(publicCode) ? publicCode : normalizeRoomCode(code);
   const fallback = 'https://fmplays.de/webgta';
   try {
     const url = new URL(baseUrl || fallback);
@@ -62,14 +65,19 @@ export function readRoomCodeFromUrl(url: string): string | null {
     const parsed = new URL(url, 'https://fmplays.de');
     const raw = parsed.searchParams.get('mp');
     if (!raw) return null;
-    const code = normalizeRoomCode(raw);
-    return isValidRoomCode(code) ? code : null;
+    return resolveRoomCodeParam(raw);
   } catch {
     const match = /[?&]mp=([^&#]+)/i.exec(url);
     if (!match) return null;
-    const code = normalizeRoomCode(decodeURIComponent(match[1]!));
-    return isValidRoomCode(code) ? code : null;
+    return resolveRoomCodeParam(decodeURIComponent(match[1]!));
   }
+}
+
+function resolveRoomCodeParam(raw: string): string | null {
+  const upper = raw.trim().toUpperCase();
+  if (isPublicRoomCode(upper)) return upper;
+  const code = normalizeRoomCode(raw);
+  return isValidRoomCode(code) ? code : null;
 }
 
 /** Entfernt `mp` aus der aktuellen URL (nach dem Beitritt), ohne die Seite neu zu laden. */

@@ -86,6 +86,8 @@ test('Host-Nachrichten: welcome, room, snap, kicked, closed', () => {
       code: 'K7M2QX',
       players: [{ id: 'host', name: 'Max', model: 'kestrel240', color: 0x2f6f7a, ready: true }],
       started: false,
+      access: 'open',
+      maxPlayers: 4,
     }),
   );
   assert.ok(welcome && welcome.t === 'welcome');

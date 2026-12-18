@@ -1,15 +1,20 @@
 import {
+  CHAT_HISTORY_LIMIT,
+  CHAT_MIN_INTERVAL_MS,
   HARD_MAX_PLAYERS,
   PEER_TIMEOUT_MS,
   PROTOCOL_VERSION,
   SNAPSHOT_INTERVAL_MS,
   parseClientMessage,
-  parseHello,
+  parseHelloInfo,
+  sanitizeChatText,
   toSnapshotEntry,
+  type ChatEntry,
   type DriverProfile,
   type DriverState,
   type HostMessage,
   type PlayerInfo,
+  type RoomAccess,
 } from './protocol.ts';
 
 export interface HostRoomResume {
@@ -17,6 +22,8 @@ export interface HostRoomResume {
   players?: ReadonlyArray<PlayerInfo>;
   /** Läuft das Spiel schon? */
   started?: boolean;
+  /** Zugriffsmodus beim Übernehmen beibehalten. */
+  access?: RoomAccess;
 }
 
 export interface HostRoomOptions {
@@ -24,6 +31,8 @@ export interface HostRoomOptions {
   hostId: string;
   hostProfile: DriverProfile;
   maxPlayers?: number;
+  /** Offen für alle oder nur mit Code (Standard: offen). */
+  access?: RoomAccess;
   now?: () => number;
   /** Nur beim Host-Wechsel: bestehenden Raum mit diesen Spielern weiterführen. */
   resume?: HostRoomResume;
@@ -53,6 +62,9 @@ export class HostRoom {
   private readonly lastStates = new Map<string, DriverState>();
   private started = false;
   private closed = false;
+  private access: RoomAccess;
+  private readonly chat: ChatEntry[] = [];
+  private readonly lastChatAt = new Map<string, number>();
   private lastSnapshotAt = Number.NEGATIVE_INFINITY;
 
   constructor(options: HostRoomOptions) {
@@ -61,6 +73,7 @@ export class HostRoom {
     this.code = options.code;
     this.hostId = options.hostId;
     this.maxPlayers = Math.max(2, Math.min(HARD_MAX_PLAYERS, Math.floor(options.maxPlayers ?? 4)));
+    this.access = options.resume?.access ?? options.access ?? 'open';
     const now = this.now();
     const host: PlayerInfo = {
       id: this.hostId,
@@ -100,6 +113,34 @@ export class HostRoom {
     return this.closed;
   }
 
+  getAccess(): RoomAccess {
+    return this.access;
+  }
+
+  /** Nur Host, nur in der Lobby: „offen für alle“ oder „nur mit Code“. */
+  setAccess(access: RoomAccess): boolean {
+    if (this.closed || this.started) return false;
+    if (access !== 'open' && access !== 'code') return false;
+    if (this.access === access) return true;
+    this.access = access;
+    this.broadcastRoom();
+    return true;
+  }
+
+  getChat(): ChatEntry[] {
+    return this.chat.map((entry) => ({ ...entry }));
+  }
+
+  /** Host schreibt selbst in den Chat (wird an alle verteilt). */
+  sendHostChat(text: string, now = this.now()): boolean {
+    if (this.closed) return false;
+    const clean = sanitizeChatText(text);
+    if (!clean) return false;
+    const name = this.players.get(this.hostId)?.name ?? 'Host';
+    this.pushChat(this.hostId, name, clean, now);
+    return true;
+  }
+
   getPlayers(): PlayerInfo[] {
     return Array.from(this.players.values()).map((player) => ({ ...player }));
   }
@@ -130,15 +171,32 @@ export class HostRoom {
   /** Neuer Peer verbindet sich (Hello steckt im Metadatum). Liefert true, wenn er aufgenommen wurde. */
   handlePeerOpen(peerId: string, hello: unknown): boolean {
     if (this.closed) return false;
+    const info = parseHelloInfo(hello);
+    if (!info) {
+      this.reject(peerId, 'Ungültige Verbindung.');
+      return false;
+    }
+    if (info.via === 'probe') {
+      // Kurze Spielerzahl-Abfrage aus der Serverliste: nur Antwort schicken, nicht aufnehmen.
+      this.opts.send(peerId, {
+        t: 'info',
+        v: PROTOCOL_VERSION,
+        players: this.players.size,
+        maxPlayers: this.maxPlayers,
+        access: this.access,
+      });
+      this.opts.closePeer(peerId);
+      return false;
+    }
     if (this.players.has(peerId)) {
       // Doppelter Verbindungsversuch desselben Peers: nicht doppelt aufnehmen, aber neu begrüßen.
       this.lastSeen.set(peerId, this.now());
       this.sendWelcome(peerId);
       return true;
     }
-    const profile = parseHello(hello);
-    if (!profile) {
-      this.reject(peerId, 'Ungültige Verbindung.');
+    const profile = info.profile;
+    if (info.via === 'public' && this.access === 'code') {
+      this.reject(peerId, 'Dieser Raum ist nur mit Code offen.');
       return false;
     }
     if (this.started) {
@@ -203,6 +261,13 @@ export class HostRoom {
       }
       case 'ping': {
         this.opts.send(peerId, { t: 'pong', v: PROTOCOL_VERSION, at: message.at });
+        return;
+      }
+      case 'chat': {
+        const last = this.lastChatAt.get(peerId) ?? Number.NEGATIVE_INFINITY;
+        if (now - last < CHAT_MIN_INTERVAL_MS) return;
+        this.lastChatAt.set(peerId, now);
+        this.pushChat(peerId, player.name, message.text, now);
         return;
       }
       case 'leave': {
@@ -274,6 +339,14 @@ export class HostRoom {
     }
   }
 
+  private pushChat(from: string, name: string, text: string, at: number): void {
+    const entry: ChatEntry = { from, name, text, at };
+    this.chat.push(entry);
+    if (this.chat.length > CHAT_HISTORY_LIMIT) this.chat.splice(0, this.chat.length - CHAT_HISTORY_LIMIT);
+    this.opts.broadcast({ t: 'chat', v: PROTOCOL_VERSION, ...entry });
+    this.opts.onChange?.();
+  }
+
   private sendWelcome(peerId: string): void {
     this.opts.send(peerId, {
       t: 'welcome',
@@ -282,6 +355,8 @@ export class HostRoom {
       code: this.code,
       players: this.getPlayers(),
       started: this.started,
+      access: this.access,
+      maxPlayers: this.maxPlayers,
     });
   }
 
@@ -296,6 +371,7 @@ export class HostRoom {
     const had = this.players.delete(peerId);
     this.lastSeen.delete(peerId);
     this.lastStates.delete(peerId);
+    this.lastChatAt.delete(peerId);
     if (had && notify) this.broadcastRoom();
   }
 
@@ -305,6 +381,8 @@ export class HostRoom {
       v: PROTOCOL_VERSION,
       players: this.getPlayers(),
       started: this.started,
+      access: this.access,
+      maxPlayers: this.maxPlayers,
     });
     this.opts.onChange?.();
   }

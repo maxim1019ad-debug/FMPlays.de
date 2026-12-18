@@ -455,14 +455,44 @@ werden nicht gespeichert, nur ihre Wirkung bleibt. Die vollständige Liste und D
 
 ## Multiplayer
 
-Du kannst mit bis zu 4 Spielern zusammen in Neon Bay fahren. Jeder spielt auf seinem eigenen Gerät
-(PC, Tablet oder Handy). Verkehr, Fußgänger, Polizei und Missionen laufen bei jedem selbst.
+Du kannst zusammen in Neon Bay fahren: auf **öffentlichen Servern** ohne Code (bis zu 8 Spieler)
+oder in einem **privaten Raum** mit 6-stelligem Code (bis zu 4 Spieler). Jeder spielt auf seinem
+eigenen Gerät (PC, Tablet oder Handy). Verkehr, Fußgänger, Polizei und Missionen laufen bei jedem
+selbst.
 
-**Raum erstellen:**
+**Öffentlicher Server (ohne Code):**
 
 1. Öffne im Startmenü oder im Pausenmenü **„Multiplayer“**.
 2. Wähle deinen **Namen**, dein **Auto** und deinen **Lack**.
-3. Tippe auf **„Raum erstellen“**. Oben im Panel erscheint ein **6-stelliger Raumcode** (z. B. K7M2QX).
+3. Unter **„Öffentliche Server“** stehen drei feste Räume: **Neon Bay Public 1**, **Public 2** und
+   **Public 3**. Neben jedem Namen siehst du die Spielerzahl (z. B. „3/8 Spieler · offen“) und einen
+   großen Knopf **„Beitreten“**. Mit **„Aktualisieren“** fragst du die Zahlen neu ab.
+4. Tippe auf **„Beitreten“** – fertig, du brauchst keinen Code. Ist noch niemand im Raum, wirst du
+   automatisch der **Host**. Ist schon ein Host da, trittst du bei. Ist der Raum voll (8 Spieler),
+   bekommst du eine Meldung.
+5. In der Lobby siehst du statt eines Codes den Raumnamen **„Public 1“** (bzw. Public 2 / Public 3).
+
+**Regeln in öffentlichen Räumen:**
+
+- **Bis zu 8 Spieler** pro Raum (Host mitgezählt).
+- Der Host kann oben in der Lobby unter **„Zugriff“** zwischen **„Offen für alle“** und **„Nur mit Code“**
+  umschalten. Bei „Nur mit Code“ kommen neue Spieler nur über den Raumcode rein (z. B. Einladungslink),
+  nicht über die Serverliste.
+- **Chat:** In der Lobby und im Spiel gibt es Schnellnachrichten **„Hallo“**, **„Folge mir“** und
+  **„Rennen?“** sowie ein kurzes Textfeld (max. 80 Zeichen). Nachrichten sind auf 6 Zeilen begrenzt und
+  werden vom Host weitergegeben; zu schnelles Schreiben wird gebremst.
+- **Kicken:** Der Host kann Spieler mit **„Entfernen“** rauswerfen (in der Lobby und im Spiel).
+- **Nicht dauerhaft:** Räume werden nirgends gespeichert. Sie bestehen nur, solange ein Host online
+  ist. Fällt der Host unerwartet weg oder verlässt er als Host den öffentlichen Raum, übernimmt
+  automatisch der nächste Spieler (bestehende Host-Wechsel-Logik), und der Raum läuft weiter.
+- **Fremde Nachrichten:** Kaputte oder falsche Daten werden ignoriert. Jeder Client nimmt nur
+  Nachrichten seines Hosts an und übernimmt keinen fremden Raumcode.
+
+**Raum erstellen (privat):**
+
+1. Öffne im Startmenü oder im Pausenmenü **„Multiplayer“**.
+2. Wähle deinen **Namen**, dein **Auto** und deinen **Lack**.
+3. Tippe auf **„Privaten Raum erstellen“**. Oben im Panel erscheint ein **6-stelliger Raumcode** (z. B. K7M2QX).
 4. Gib den Code an deine Freunde weiter oder tippe auf **„Link kopieren“** bzw. am Handy auf **„Teilen“**.
 
 **Raum beitreten:**
@@ -474,7 +504,7 @@ Du kannst mit bis zu 4 Spielern zusammen in Neon Bay fahren. Jeder spielt auf se
 
 **Lobby:**
 
-- Der Host sieht den Code und alle Spieler. Er kann Spieler mit **„Entfernen“** rauswerfen.
+- Der Host sieht den Code (bzw. im öffentlichen Raum den Raumnamen „Public 1“) und alle Spieler. Er kann Spieler mit **„Entfernen“** rauswerfen.
 - Alle anderen drücken **„Bereit“**. Der Host kann starten, sobald alle bereit sind.
 - Der Host-Tab muss offen bleiben. Ist er im Hintergrund, pausiert das Spiel für alle.
 
@@ -484,18 +514,23 @@ Du kannst mit bis zu 4 Spielern zusammen in Neon Bay fahren. Jeder spielt auf se
 - Fremde Spieler siehst du als Auto in ihrem Lack mit **Namensschild** darüber. Zu Fuß erscheinen sie
   als farbiger Marker mit Namen.
 - Dein Auto wird etwa 12-mal pro Sekunde gesendet und beim anderen weich dargestellt.
-- Oben links zeigt eine kleine Anzeige **„MP 2/4 · 42 ms“** die Verbindung (Host bzw. Latenz).
+- Oben links zeigt eine kleine Anzeige **„MP 2/4 · 42 ms“** (öffentlich **„MP 2/8“**) die Verbindung (Host bzw. Latenz).
+- Im öffentlichen Raum kannst du im Pausenmenü unter **„Multiplayer“** chatten, Spieler entfernen (als Host)
+  und den Raum sehen.
 - **„Multiplayer beenden“** bringt dich zurück in den Einzelspieler. Dein Fortschritt bleibt erhalten.
 - Verlässt ein Spieler den Raum, verschwindet sein Auto bei den anderen.
 
 **Wenn etwas nicht klappt:**
 
 - **„Raum nicht gefunden“**: Code prüfen. Der Host muss den Raum geöffnet haben.
-- **„Der Raum ist voll“**: Es sind schon 4 Spieler drin.
+- **„Der Raum ist voll“**: Es sind schon 4 Spieler (privat) bzw. 8 Spieler (öffentlich) drin.
+- **„Dieser Raum ist nur mit Code offen“**: Der Host des öffentlichen Raums hat „Nur mit Code“ gewählt.
+  Nutze den Einladungslink bzw. den Raumcode (z. B. PUBLIC-1).
 - **„Das Spiel läuft bereits“**: Der Host hat schon gestartet. Bitte neu erstellen.
 - **„Keine Verbindung zum Vermittlungsserver“** oder Timeout: Internet prüfen und nochmal versuchen.
 - Fällt der Host unerwartet weg (z. B. Tab zu), übernimmt automatisch ein anderer Spieler den Raum
-  und die anderen verbinden sich neu. Schließt der Host den Raum bewusst, endet die Runde für alle.
+  und die anderen verbinden sich neu. In öffentlichen Räumen passiert das auch, wenn der Host den Raum
+  verlässt. Schließt der Host einen privaten Raum bewusst, endet die Runde für alle.
 - Im WLAN klappt die Verbindung meist direkt. Für Mobilfunk mit unterschiedlichen Netzen muss TURN
   auf dem Server aktiviert sein, sonst findet ihr euch nicht.
 

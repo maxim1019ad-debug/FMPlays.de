@@ -1,14 +1,18 @@
 import { ClientRoom } from './clientRoom.ts';
 import { HostRoom, type HostRoomResume } from './hostRoom.ts';
 import {
+  HARD_MAX_PLAYERS,
   MAX_PLAYERS,
   PROTOCOL_VERSION,
   encodeMessage,
+  sanitizeChatText,
+  type ChatEntry,
   type ClosedCode,
   type DriverProfile,
   type DriverState,
   type HostMessage,
   type PlayerInfo,
+  type RoomAccess,
 } from './protocol.ts';
 import type { MultiplayerTransport, TransportRole } from './transport.ts';
 
@@ -22,6 +26,10 @@ export interface SessionSnapshot {
   players: PlayerInfo[];
   latencyMs: number | null;
   maxPlayers: number;
+  /** Offen für alle oder nur mit Code. */
+  access: RoomAccess;
+  /** Letzte Chat-Nachrichten (öffentliche Räume). */
+  chat: ChatEntry[];
 }
 
 export interface SessionEvents {
@@ -40,6 +48,10 @@ export interface SessionOptions {
   transport: MultiplayerTransport;
   events?: SessionEvents;
   maxPlayers?: number;
+  /** Offen für alle oder nur mit Code (Standard: offen). */
+  access?: RoomAccess;
+  /** Öffentlicher Raum: Host verlässt den Raum, die anderen übernehmen (kein Schließen). */
+  migrateOnLeave?: boolean;
   now?: () => number;
   /** Nur beim Host-Wechsel: Raum mit bestehenden Spielern und laufendem Spiel weiterführen. */
   resume?: HostRoomResume;
@@ -58,6 +70,7 @@ export class MultiplayerSession {
   private readonly transport: MultiplayerTransport;
   private readonly events: SessionEvents;
   private readonly now: () => number;
+  private readonly migrateOnLeave: boolean;
   private readonly hostRoom: HostRoom | null = null;
   private readonly clientRoom: ClientRoom | null = null;
   private phase: SessionPhase = 'lobby';
@@ -68,10 +81,11 @@ export class MultiplayerSession {
     this.role = options.transport.role;
     this.code = options.code;
     this.selfId = options.transport.localId;
-    this.maxPlayers = this.role === 'host' ? Math.max(2, Math.min(8, options.maxPlayers ?? MAX_PLAYERS)) : MAX_PLAYERS;
+    this.maxPlayers = Math.max(2, Math.min(HARD_MAX_PLAYERS, options.maxPlayers ?? MAX_PLAYERS));
     this.transport = options.transport;
     this.events = options.events ?? {};
     this.now = options.now ?? (() => Date.now());
+    this.migrateOnLeave = options.migrateOnLeave === true;
 
     if (this.role === 'host') {
       this.hostRoom = new HostRoom({
@@ -79,6 +93,7 @@ export class MultiplayerSession {
         hostId: this.selfId,
         hostProfile: options.profile,
         maxPlayers: this.maxPlayers,
+        access: options.access,
         now: this.now,
         resume: options.resume,
         send: (peerId, message) => this.transport.send(peerId, encodeMessage(message)),
@@ -133,7 +148,8 @@ export class MultiplayerSession {
         if (this.closed) return;
         if (this.hostRoom) {
           this.hostRoom.handleMessage(peerId, data);
-        } else {
+        } else if (peerId === this.transport.hostId) {
+          // Nur Nachrichten des festen Hosts annehmen – fremde Peers werden ignoriert.
           this.clientRoom?.handleMessage(data);
         }
       },
@@ -149,7 +165,9 @@ export class MultiplayerSession {
       phase: this.phase,
       players,
       latencyMs: this.clientRoom?.getLatencyMs() ?? null,
-      maxPlayers: this.maxPlayers,
+      maxPlayers: this.hostRoom ? this.maxPlayers : (this.clientRoom?.getMaxPlayers() ?? this.maxPlayers),
+      access: this.hostRoom ? this.hostRoom.getAccess() : (this.clientRoom?.getAccess() ?? 'open'),
+      chat: this.hostRoom ? this.hostRoom.getChat() : (this.clientRoom?.getChat() ?? []),
     };
   }
 
@@ -203,6 +221,21 @@ export class MultiplayerSession {
     return this.hostRoom.kick(peerId);
   }
 
+  /** Nur Host: „offen für alle“ oder „nur mit Code“ (in der Lobby). */
+  setAccess(access: RoomAccess): boolean {
+    if (this.closed || !this.hostRoom) return false;
+    return this.hostRoom.setAccess(access);
+  }
+
+  /** Chat-Nachricht senden (Host verteilt sie an alle). */
+  sendChat(text: string): boolean {
+    if (this.closed) return false;
+    const clean = sanitizeChatText(text);
+    if (!clean) return false;
+    if (this.hostRoom) return this.hostRoom.sendHostChat(clean, this.now());
+    return this.clientRoom?.sendChat(clean) ?? false;
+  }
+
   /** Eigenen Fahrzeugzustand setzen (jeden Frame aufrufbar). */
   setLocalState(state: DriverState): void {
     if (this.closed) return;
@@ -227,6 +260,13 @@ export class MultiplayerSession {
   leave(reason = 'Raum verlassen.'): void {
     if (this.closed) return;
     if (this.hostRoom) {
+      const migrate = this.migrateOnLeave && this.hostRoom.getPlayers().length > 1;
+      if (migrate) {
+        // Öffentlicher Raum: nicht "closed" schicken, damit die anderen den Host-Wechsel starten.
+        this.transport.close();
+        this.finishClosed(reason, 'left');
+        return;
+      }
       this.hostRoom.close('Der Host hat den Raum geschlossen.');
       // Kurz warten, damit "closed" noch bei allen Clients ankommt.
       if (this.transport.closeGracefully) this.transport.closeGracefully(200);
@@ -253,6 +293,9 @@ export class MultiplayerSession {
       snapshot.phase,
       snapshot.players,
       snapshot.latencyMs,
+      snapshot.access,
+      snapshot.maxPlayers,
+      snapshot.chat,
     ]);
     if (!force && signature === this.lastSnapshotSignature) return;
     this.lastSnapshotSignature = signature;

@@ -1,15 +1,19 @@
 import {
+  CHAT_HISTORY_LIMIT,
   HEARTBEAT_INTERVAL_MS,
+  MAX_PLAYERS,
   PEER_TIMEOUT_MS,
   PROTOCOL_VERSION,
   STATE_INTERVAL_MS,
   fromSnapshotEntry,
   parseHostMessage,
+  type ChatEntry,
   type ClosedCode,
   type ClientMessage,
   type DriverProfile,
   type DriverState,
   type PlayerInfo,
+  type RoomAccess,
 } from './protocol.ts';
 
 export interface ClientRoomOptions {
@@ -51,6 +55,9 @@ export class ClientRoom {
   private localState: DriverState | null = null;
   private localReady = false;
   private latency: number | null = null;
+  private access: RoomAccess = 'open';
+  private maxPlayers: number = MAX_PLAYERS;
+  private readonly chat: ChatEntry[] = [];
 
   constructor(options: ClientRoomOptions) {
     this.opts = options;
@@ -88,6 +95,25 @@ export class ClientRoom {
 
   getLatencyMs(): number | null {
     return this.latency;
+  }
+
+  getAccess(): RoomAccess {
+    return this.access;
+  }
+
+  getMaxPlayers(): number {
+    return this.maxPlayers;
+  }
+
+  getChat(): ChatEntry[] {
+    return this.chat.map((entry) => ({ ...entry }));
+  }
+
+  /** Chat-Nachricht an den Host schicken (Text ist bereits bereinigt). */
+  sendChat(text: string): boolean {
+    if (this.closed || !text) return false;
+    this.opts.send({ t: 'chat', v: PROTOCOL_VERSION, text });
+    return true;
   }
 
   setProfile(profile: DriverProfile): void {
@@ -135,12 +161,22 @@ export class ClientRoom {
         this.selfId = message.you;
         this.players = message.players;
         this.started = message.started;
+        this.access = message.access;
+        this.maxPlayers = message.maxPlayers;
         this.opts.onRoom(this.getPlayers(), this.started);
         if (this.started) this.opts.onStarted(now);
         return;
       }
       case 'room': {
         this.players = message.players;
+        this.access = message.access;
+        this.maxPlayers = message.maxPlayers;
+        this.opts.onRoom(this.getPlayers(), this.started);
+        return;
+      }
+      case 'chat': {
+        this.chat.push({ from: message.from, name: message.name, text: message.text, at: message.at });
+        if (this.chat.length > CHAT_HISTORY_LIMIT) this.chat.splice(0, this.chat.length - CHAT_HISTORY_LIMIT);
         this.opts.onRoom(this.getPlayers(), this.started);
         return;
       }

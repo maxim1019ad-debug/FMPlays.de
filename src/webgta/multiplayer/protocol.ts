@@ -24,6 +24,24 @@ export const INTERPOLATION_DELAY_MS = 100;
 
 export const NAME_MAX_LENGTH = 16;
 export const REASON_MAX_LENGTH = 120;
+export const CHAT_MAX_LENGTH = 80;
+export const CHAT_HISTORY_LIMIT = 6;
+/** Mindestabstand zwischen zwei Chat-Nachrichten desselben Spielers (Schutz vor Spam). */
+export const CHAT_MIN_INTERVAL_MS = 600;
+
+/** Wie ein Spieler einem Raum beitritt: per Code, über die öffentliche Liste oder als Kurzabfrage. */
+export type JoinVia = 'code' | 'public' | 'probe';
+/** Offen für alle oder nur mit Code (Host-Einstellung). */
+export type RoomAccess = 'open' | 'code';
+
+export interface ChatEntry {
+  /** Peer-ID des Absenders. */
+  from: string;
+  /** Anzeigename des Absenders. */
+  name: string;
+  text: string;
+  at: number;
+}
 
 /** Warum eine Sitzung beendet wurde (steuert Reconnect/Host-Wechsel in der Oberfläche). */
 export type ClosedCode =
@@ -96,6 +114,7 @@ export interface HelloMeta {
   name: string;
   model: MultiplayerVehicleId;
   color: number;
+  via?: JoinVia;
 }
 
 export type ClientMessage =
@@ -103,14 +122,17 @@ export type ClientMessage =
   | { t: 'profile'; v: number; name: string; model: MultiplayerVehicleId; color: number }
   | { t: 'state'; v: number; x: number; z: number; h: number; s: number; inCar: boolean; model: MultiplayerVehicleId; color: number }
   | { t: 'ping'; v: number; at: number }
+  | { t: 'chat'; v: number; text: string }
   | { t: 'leave'; v: number };
 
 export type HostMessage =
-  | { t: 'welcome'; v: number; you: string; code: string; players: PlayerInfo[]; started: boolean }
-  | { t: 'room'; v: number; players: PlayerInfo[]; started: boolean }
+  | { t: 'welcome'; v: number; you: string; code: string; players: PlayerInfo[]; started: boolean; access: RoomAccess; maxPlayers: number }
+  | { t: 'room'; v: number; players: PlayerInfo[]; started: boolean; access: RoomAccess; maxPlayers: number }
   | { t: 'start'; v: number; at: number }
   | { t: 'snap'; v: number; at: number; p: SnapshotEntry[] }
   | { t: 'pong'; v: number; at: number }
+  | { t: 'info'; v: number; players: number; maxPlayers: number; access: RoomAccess }
+  | { t: 'chat'; v: number; from: string; name: string; text: string; at: number }
   | { t: 'kicked'; v: number; reason: string }
   | { t: 'closed'; v: number; reason: string };
 
@@ -158,27 +180,63 @@ export function sanitizeReason(value: unknown, fallback = 'Verbindung getrennt.'
   return text || fallback;
 }
 
+/** Bereinigt eine Chat-Nachricht: Steuerzeichen raus, Leerraum zusammen, max. 80 Zeichen. */
+export function sanitizeChatText(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  let out = '';
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    out += code < 32 || code === 127 ? ' ' : char;
+  }
+  return out.replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX_LENGTH);
+}
+
+export function sanitizeSenderId(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return value.replace(/[^A-Za-z0-9_.:-]/g, '').slice(0, 64);
+}
+
+export function sanitizeAccess(value: unknown): RoomAccess {
+  return value === 'code' ? 'code' : 'open';
+}
+
 function finite(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function parseMaxPlayers(value: unknown): number {
+  const n = finite(value);
+  if (n === null) return MAX_PLAYERS;
+  return Math.max(2, Math.min(HARD_MAX_PLAYERS, Math.floor(n)));
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export function encodeHello(profile: DriverProfile): HelloMeta {
-  return {
+export function encodeHello(profile: DriverProfile, via: JoinVia = 'code'): HelloMeta {
+  const meta: HelloMeta = {
     v: PROTOCOL_VERSION,
     name: profile.name,
     model: profile.model,
     color: profile.color,
   };
+  if (via !== 'code') meta.via = via;
+  return meta;
+}
+
+export function parseHelloInfo(raw: unknown): { profile: DriverProfile; via: JoinVia } | null {
+  if (!isRecord(raw)) return null;
+  if (finite(raw.v) !== PROTOCOL_VERSION) return null;
+  const via: JoinVia = raw.via === 'public' || raw.via === 'probe' ? raw.via : 'code';
+  return {
+    profile: sanitizeProfile({ name: raw.name, model: raw.model, color: raw.color }),
+    via,
+  };
 }
 
 export function parseHello(raw: unknown): DriverProfile | null {
-  if (!isRecord(raw)) return null;
-  if (finite(raw.v) !== PROTOCOL_VERSION) return null;
-  return sanitizeProfile({ name: raw.name, model: raw.model, color: raw.color });
+  return parseHelloInfo(raw)?.profile ?? null;
 }
 
 function parsePlayerInfo(raw: unknown): PlayerInfo | null {
@@ -284,6 +342,10 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     const at = finite(data.at);
     return at === null ? null : { t: 'ping', v: PROTOCOL_VERSION, at };
   }
+  if (t === 'chat') {
+    const text = sanitizeChatText(data.text);
+    return text ? { t: 'chat', v: PROTOCOL_VERSION, text } : null;
+  }
   if (t === 'leave') {
     return { t: 'leave', v: PROTOCOL_VERSION };
   }
@@ -307,12 +369,21 @@ export function parseHostMessage(raw: unknown): HostMessage | null {
       code: typeof data.code === 'string' ? data.code : '',
       players,
       started: data.started === true,
+      access: sanitizeAccess(data.access),
+      maxPlayers: parseMaxPlayers(data.maxPlayers),
     };
   }
   if (t === 'room') {
     const players = parsePlayerList(data.players, HARD_MAX_PLAYERS + 1);
     if (!players) return null;
-    return { t: 'room', v: PROTOCOL_VERSION, players, started: data.started === true };
+    return {
+      t: 'room',
+      v: PROTOCOL_VERSION,
+      players,
+      started: data.started === true,
+      access: sanitizeAccess(data.access),
+      maxPlayers: parseMaxPlayers(data.maxPlayers),
+    };
   }
   if (t === 'start') {
     const at = finite(data.at);
@@ -327,6 +398,31 @@ export function parseHostMessage(raw: unknown): HostMessage | null {
   if (t === 'pong') {
     const at = finite(data.at);
     return at === null ? null : { t: 'pong', v: PROTOCOL_VERSION, at };
+  }
+  if (t === 'info') {
+    const players = finite(data.players);
+    const maxPlayers = finite(data.maxPlayers);
+    if (players === null || maxPlayers === null) return null;
+    return {
+      t: 'info',
+      v: PROTOCOL_VERSION,
+      players: Math.max(0, Math.min(HARD_MAX_PLAYERS, Math.floor(players))),
+      maxPlayers: Math.max(2, Math.min(HARD_MAX_PLAYERS, Math.floor(maxPlayers))),
+      access: sanitizeAccess(data.access),
+    };
+  }
+  if (t === 'chat') {
+    const from = sanitizeSenderId(data.from);
+    const text = sanitizeChatText(data.text);
+    if (!from || !text) return null;
+    return {
+      t: 'chat',
+      v: PROTOCOL_VERSION,
+      from,
+      name: sanitizeName(data.name),
+      text,
+      at: finite(data.at) ?? 0,
+    };
   }
   if (t === 'kicked') {
     return { t: 'kicked', v: PROTOCOL_VERSION, reason: sanitizeReason(data.reason, 'Du wurdest entfernt.') };

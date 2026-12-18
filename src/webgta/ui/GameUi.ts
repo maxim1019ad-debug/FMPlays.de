@@ -689,10 +689,14 @@ export class GameUi {
     this.mpPanel = new MultiplayerPanel(this.root, {
       createRoom: (profile) => manager.createRoom(profile),
       joinRoom: (code, profile) => manager.joinRoom(code, profile),
+      joinPublicRoom: (roomId, profile) => manager.joinPublicRoom(roomId, profile),
       setProfile: (profile) => manager.setProfile(profile),
       setReady: (ready) => manager.setReady(ready),
       startGame: () => manager.startGame(),
       kick: (peerId) => manager.kick(peerId),
+      setAccess: (access) => manager.setAccess(access),
+      sendChat: (text) => manager.sendChat(text),
+      probePublicRooms: () => manager.probePublicRooms(),
       leave: () => manager.leave(),
       close: () => this.handleMultiplayerPanelClosed(),
     });

@@ -11,17 +11,29 @@ import {
   shouldAttemptHostRecovery,
   shouldTakeOverHost,
 } from './hostMigration.ts';
-import { openClientTransport, openHostTransport, hostPeerIdForCode } from './peerTransport.ts';
+import { openClientTransport, openHostTransport, hostPeerIdForCode, probePublicRoom } from './peerTransport.ts';
 import {
   MAX_PLAYERS,
   sanitizeColor,
   sanitizeProfile,
   sanitizeVehicle,
+  type ChatEntry,
   type ClosedCode,
   type DriverProfile,
   type DriverState,
   type PlayerInfo,
+  type RoomAccess,
 } from './protocol.ts';
+import {
+  PUBLIC_MAX_PLAYERS,
+  PUBLIC_ROOMS,
+  isPublicRoomCode,
+  publicRoomByCode,
+  publicRoomById,
+  type PublicRoomDef,
+  type PublicRoomId,
+  type PublicRoomInfo,
+} from './publicRooms.ts';
 import { generateRoomCode, isValidRoomCode, normalizeRoomCode } from './roomCode.ts';
 import { MultiplayerSession, type SessionSnapshot } from './session.ts';
 import type { MultiplayerTransport } from './transport.ts';
@@ -37,6 +49,15 @@ export interface MultiplayerView {
   players: PlayerInfo[];
   latencyMs: number | null;
   maxPlayers: number;
+  /** Privater Raum mit Code oder fester öffentlicher Raum. */
+  roomKind: 'private' | 'public';
+  /** Anzeigename in der Lobby („Public 1“) – leer bei privaten Räumen. */
+  roomName: string;
+  publicRoomId: PublicRoomId | null;
+  /** Host-Einstellung: offen für alle oder nur mit Code. */
+  access: RoomAccess;
+  /** Letzte Chat-Nachrichten (öffentliche Räume). */
+  chat: ChatEntry[];
   /** Host-Tab ist im Hintergrund – Spiel pausiert dann (Hinweis in der Lobby). */
   hostInBackground: boolean;
 }
@@ -62,6 +83,11 @@ const IDLE_VIEW: MultiplayerView = {
   players: [],
   latencyMs: null,
   maxPlayers: MAX_PLAYERS,
+  roomKind: 'private',
+  roomName: '',
+  publicRoomId: null,
+  access: 'open',
+  chat: [],
   hostInBackground: false,
 };
 
@@ -94,6 +120,8 @@ export class MultiplayerManager {
   private lastPlayers: PlayerInfo[] = [];
   /** Beim Wiederverbinden nicht nochmal am Startpunkt spawnen. */
   private adoptStarted = false;
+  /** Aktiver öffentlicher Raum (bleibt beim Host-Wechsel erhalten). */
+  private activePublicRoom: PublicRoomDef | null = null;
 
   private readonly handleVisibility = (): void => {
     if (this.view.phase === 'idle') return;
@@ -125,6 +153,22 @@ export class MultiplayerManager {
 
   getProfile(): DriverProfile {
     return { ...this.profile };
+  }
+
+  /** Kurze Spielerzahl-Abfrage für alle festen öffentlichen Räume (Serverliste). */
+  async probePublicRooms(): Promise<Record<string, PublicRoomInfo | null>> {
+    const entries = await Promise.all(
+      PUBLIC_ROOMS.map(async (room) => {
+        try {
+          return [room.id, await probePublicRoom(room.code)] as const;
+        } catch {
+          return [room.id, null] as const;
+        }
+      }),
+    );
+    const result: Record<string, PublicRoomInfo | null> = {};
+    for (const [id, info] of entries) result[id] = info;
+    return result;
   }
 
   /** Nur für Tests/Diagnose: Sitzungsansicht und dargestellte fremde Spieler. */
@@ -188,6 +232,10 @@ export class MultiplayerManager {
   }
 
   async joinRoom(codeInput: string, profileInput: DriverProfile): Promise<void> {
+    if (isPublicRoomCode(codeInput)) {
+      const publicRoom = publicRoomByCode(codeInput);
+      if (publicRoom) return this.joinPublicRoom(publicRoom.id, profileInput);
+    }
     const code = normalizeRoomCode(codeInput);
     if (!isValidRoomCode(code)) {
       throw new Error('Bitte einen gültigen 6-stelligen Raumcode eingeben.');
@@ -221,7 +269,103 @@ export class MultiplayerManager {
     }
   }
 
+  /**
+   * Öffentlichen Raum ohne Code betreten: zuerst als Client beim festen Host versuchen,
+   * sonst den Raum selbst als Host öffnen (erster Spieler wird Host).
+   */
+  async joinPublicRoom(roomId: string, profileInput: DriverProfile): Promise<void> {
+    const room = publicRoomById(roomId);
+    if (!room) {
+      throw new Error('Dieser öffentliche Server ist unbekannt.');
+    }
+    const profile = sanitizeProfile(profileInput);
+    const seq = this.cancelPending();
+    await this.closeCurrent();
+    if (seq !== this.opSeq) return;
+    this.profile = profile;
+    this.adoptStarted = false;
+    this.activePublicRoom = room;
+    this.setView({
+      ...IDLE_VIEW,
+      phase: 'connecting',
+      role: 'client',
+      code: room.code,
+      maxPlayers: PUBLIC_MAX_PLAYERS,
+      roomKind: 'public',
+      roomName: room.name,
+      publicRoomId: room.id,
+    });
+    try {
+      const iceServers = await fetchTurnIceServers();
+      if (seq !== this.opSeq) return;
+
+      // 1) Läuft schon ein Host? Dann als Client beitreten.
+      try {
+        const transport = await openClientTransport(room.code, profile, iceServers, { via: 'public' });
+        if (seq !== this.opSeq) {
+          transport.close();
+          return;
+        }
+        this.attachSession(room.code, profile, transport);
+        return;
+      } catch (joinError) {
+        if (seq !== this.opSeq) return;
+        const joinMessage = joinError instanceof Error ? joinError.message : '';
+        // Nur wenn kein Host da ist, selbst hosten. Netzwerkfehler direkt melden.
+        const noHost = /nicht gefunden|nicht erreichbar|belegt/i.test(joinMessage);
+        if (!noHost) throw joinError;
+      }
+
+      // 2) Kein Host da: Raum selbst öffnen. Ist der Code inzwischen belegt, nochmal beitreten.
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        if (seq !== this.opSeq) return;
+        try {
+          const transport = await openHostTransport(room.code, iceServers);
+          if (seq !== this.opSeq) {
+            transport.close();
+            return;
+          }
+          this.attachSession(room.code, profile, transport);
+          return;
+        } catch (hostError) {
+          if (seq !== this.opSeq) return;
+          const message = hostError instanceof Error ? hostError.message : '';
+          if (!/belegt/i.test(message)) throw hostError;
+          await sleep(400);
+          if (seq !== this.opSeq) return;
+          try {
+            const transport = await openClientTransport(room.code, profile, iceServers, { via: 'public' });
+            if (seq !== this.opSeq) {
+              transport.close();
+              return;
+            }
+            this.attachSession(room.code, profile, transport);
+            return;
+          } catch {
+            // Host ist wieder weg – nächster Versuch.
+          }
+        }
+      }
+      throw new Error('Der öffentliche Server ist gerade belegt. Bitte nochmal versuchen.');
+    } catch (error) {
+      if (seq !== this.opSeq) return;
+      this.activePublicRoom = null;
+      this.setView({ ...IDLE_VIEW });
+      throw error instanceof Error ? error : new Error('Beitritt fehlgeschlagen.');
+    }
+  }
+
   // ------------------------------------------------------------ Lobby-Aktionen
+
+  /** Nur Host: Zugriff umschalten („offen für alle“ / „nur mit Code“). */
+  setAccess(access: RoomAccess): void {
+    this.session?.setAccess(access);
+  }
+
+  /** Chat-Nachricht senden (öffentliche Räume). */
+  sendChat(text: string): void {
+    this.session?.sendChat(text);
+  }
 
   setProfile(profileInput: DriverProfile): void {
     const profile = sanitizeProfile(profileInput);
@@ -306,17 +450,21 @@ export class MultiplayerManager {
     code: string,
     profile: DriverProfile,
     transport: MultiplayerTransport,
-    resume?: { players: PlayerInfo[]; started: boolean },
+    resume?: { players: PlayerInfo[]; started: boolean; access?: RoomAccess },
   ): void {
     const token: SessionToken = { active: true };
     this.sessionToken = token;
     this.lastHostId = transport.hostId;
+    const publicRoom = this.activePublicRoom;
+    const isPublicHost = publicRoom !== null && transport.role === 'host';
     let session: MultiplayerSession | null = null;
     session = new MultiplayerSession({
       code,
       profile,
       transport,
-      maxPlayers: MAX_PLAYERS,
+      maxPlayers: publicRoom ? PUBLIC_MAX_PLAYERS : MAX_PLAYERS,
+      access: resume?.access ?? 'open',
+      migrateOnLeave: isPublicHost,
       resume,
       events: {
         onUpdate: (snapshot) => {
@@ -371,6 +519,7 @@ export class MultiplayerManager {
       this.syncAvatars(snapshot);
     }
     this.lastPlayers = snapshot.players;
+    const publicRoom = this.activePublicRoom;
     this.setView({
       ...this.view,
       phase,
@@ -380,6 +529,11 @@ export class MultiplayerManager {
       players: snapshot.players,
       latencyMs: snapshot.latencyMs,
       maxPlayers: snapshot.maxPlayers,
+      roomKind: publicRoom ? 'public' : 'private',
+      roomName: publicRoom?.name ?? '',
+      publicRoomId: publicRoom?.id ?? null,
+      access: snapshot.access,
+      chat: snapshot.chat,
     });
   }
 
@@ -428,6 +582,7 @@ export class MultiplayerManager {
       void this.recoverHost(roomCode, reason, players, selfId, oldHostId, wasPlaying);
       return;
     }
+    this.activePublicRoom = null;
     this.setView({ ...IDLE_VIEW });
     this.opts.onEnded?.(reason, wasPlaying);
   }
@@ -447,6 +602,7 @@ export class MultiplayerManager {
     const seq = this.opSeq;
     const willHost = shouldTakeOverHost(selfId, players, oldHostId);
     const remaining = players.filter((player) => player.id !== oldHostId);
+    const publicRoom = this.activePublicRoom;
     this.setView({
       ...IDLE_VIEW,
       phase: 'connecting',
@@ -454,6 +610,12 @@ export class MultiplayerManager {
       code: roomCode,
       selfId,
       players: remaining,
+      maxPlayers: publicRoom ? PUBLIC_MAX_PLAYERS : MAX_PLAYERS,
+      roomKind: publicRoom ? 'public' : 'private',
+      roomName: publicRoom?.name ?? '',
+      publicRoomId: publicRoom?.id ?? null,
+      access: this.view.access,
+      chat: this.view.chat,
     });
     this.notify(recoverStatusText(willHost), 'info');
     const iceServers = await fetchTurnIceServers();
@@ -478,6 +640,7 @@ export class MultiplayerManager {
           this.attachSession(roomCode, this.profile, transport, {
             players: resumePlayers,
             started: wasPlaying,
+            access: this.view.access,
           });
           if (this.session) this.applySnapshot(this.session.getSnapshot());
           this.notify('Du bist jetzt Host des Raums.', 'success');
@@ -509,6 +672,7 @@ export class MultiplayerManager {
     }
 
     if (seq !== this.opSeq || this.disposed) return;
+    this.activePublicRoom = null;
     this.setView({ ...IDLE_VIEW });
     this.opts.onEnded?.(originalReason, wasPlaying);
   }
@@ -518,6 +682,7 @@ export class MultiplayerManager {
     const token = this.sessionToken;
     this.session = null;
     this.sessionToken = null;
+    this.activePublicRoom = null;
     if (token) token.active = false;
     this.stopTicker();
     this.avatars.clear();

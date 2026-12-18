@@ -304,6 +304,196 @@
   font-size: 11px;
 }
 
+/* Öffentliche Server */
+.wg-mp-sectionhead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.wg-mp-sectionhead .wg-mp-label {
+  margin: 0;
+}
+
+.wg-mp-refresh {
+  flex: 0 0 auto;
+  width: auto;
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: 11px;
+}
+
+.wg-mp-rooms {
+  list-style: none;
+  margin: 6px 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wg-mp-room {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 10px;
+  border-radius: 13px;
+  border: 1px solid rgba(56, 217, 255, 0.3);
+  background: rgba(8, 24, 44, 0.7);
+  box-sizing: border-box;
+}
+
+.wg-mp-room__body {
+  flex: 1 1 140px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wg-mp-room__title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+
+.wg-mp-room__count {
+  font-size: 11px;
+  color: #9be8ff;
+  overflow-wrap: anywhere;
+}
+
+.wg-mp-room__join {
+  flex: 1 1 130px;
+  width: auto;
+  min-height: 48px;
+  margin-top: 0;
+  padding: 10px 14px;
+  font-size: 14px;
+}
+
+.wg-mp-roominfo .wg-mp-roomname {
+  margin: 4px 0 4px;
+  font-size: clamp(26px, 8vw, 36px);
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #38d9ff;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+/* Zugriff umschalten (Host) */
+.wg-mp-access {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wg-mp-access__btn {
+  flex: 1 1 130px;
+  width: auto;
+  min-height: 44px;
+  margin-top: 0;
+  padding: 8px 10px;
+  font-size: 12px;
+  opacity: 0.72;
+}
+
+.wg-mp-access__btn.is-active {
+  opacity: 1;
+  border-color: #38d9ff;
+  box-shadow: 0 0 0 2px rgba(56, 217, 255, 0.3);
+}
+
+.wg-mp-access__btn[disabled] {
+  cursor: default;
+}
+
+/* Chat in öffentlichen Räumen */
+.wg-mp-chat {
+  margin: 10px 0 6px;
+  padding: 10px;
+  border-radius: 13px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.6);
+  box-sizing: border-box;
+}
+
+.wg-mp-chat .wg-mp-label {
+  margin-top: 0;
+}
+
+.wg-mp-chat__list {
+  list-style: none;
+  margin: 4px 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 44px;
+  max-height: 132px;
+  overflow-y: auto;
+}
+
+.wg-mp-chat__msg,
+.wg-mp-chat__empty {
+  font-size: 12px;
+  line-height: 1.4;
+  color: #dbe7f7;
+  overflow-wrap: anywhere;
+}
+
+.wg-mp-chat__empty {
+  color: #7f90a8;
+}
+
+.wg-mp-chat__name {
+  font-weight: 700;
+  color: #9be8ff;
+}
+
+.wg-mp-chat__msg.is-self .wg-mp-chat__name {
+  color: #ffe08a;
+}
+
+.wg-mp-quickrow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.wg-mp-quick {
+  flex: 1 1 88px;
+  width: auto;
+  min-height: 44px;
+  margin-top: 0;
+  padding: 8px 10px;
+  font-size: 12px;
+}
+
+.wg-mp-chatrow {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.wg-mp-chatrow .wg-mp-input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.wg-mp-chatrow .wg-mp-btn {
+  width: auto;
+  flex: 0 0 auto;
+  margin-top: 0;
+  padding: 8px 14px;
+}
+
 /* Verbindungsanzeige im HUD */
 .wg-mp-chip {
   appearance: none;
@@ -350,6 +540,15 @@
 @media (max-width: 420px) {
   .wg-mp-card {
     padding: 14px 12px 12px;
+  }
+
+  .wg-mp-chatrow {
+    flex-wrap: wrap;
+  }
+
+  .wg-mp-chatrow .wg-mp-btn {
+    width: 100%;
+    flex: 1 1 100%;
   }
 
   .wg-mp-joinrow {
