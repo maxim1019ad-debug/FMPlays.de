@@ -47,7 +47,7 @@ Es gibt Tag und Nacht und manchmal Regen.
 | Hilfe | H |
 | Fotomodus | F10 oder Kamera-Knopf im HUD |
 | Große Karte (ganze Stadt) | B oder Knopf „Karte“ oben links |
-| Zum Ziel teleportieren (nur Story-Modus) | T oder Knopf „Zum Ziel teleportieren“ im Navi-Panel |
+Zum Start teleportieren (nur Story-Modus) | T oder Knopf „Zum Start“ / „Zum Missionsstart“ im Navi-Panel |
 | Pause | ESC oder P |
 
 **Im Auto:**
@@ -181,11 +181,15 @@ nächsten Missionsstart.
 - **Navi-Panel unten links** (über der Minimap): Es zeigt die Entfernung (z. B. „Ziel: 320 m“),
   die nächste Abbiegung (z. B. „dann rechts“) mit Richtungspfeil und eine Fahrtzeit-Schätzung
   bzw. zu Fuß eine Gehzeit-Schätzung. Das Panel überdeckt keine Touch-Knöpfe.
-- **Teleport im Story-Modus:** Im Navi-Panel (und im Story-Missionsfenster) gibt es den großen
-  Knopf **„Zum Ziel teleportieren“**, am PC geht auch die Taste **T**. Der Bildschirm blitzt kurz
-  hell auf, dann stehst du direkt am Ziel. Bei Fahr-Missionen sitzt du im passenden Auto. Der
-  Teleport kostet kein Leben und keinen Schaden; die Mission läuft danach normal weiter. Das geht
-  auch bei Kapitel- und Beat-Zielen und wenn du im Story-Modus zurück ins freie Spiel gehst.
+- **Teleport im Story-Modus (immer zum Start):** Im Navi-Panel (und im Story-Missionsfenster)
+  gibt es den großen Knopf **„Zum Start“** bzw. **„Zum Missionsstart“**, am PC geht auch die Taste
+  **T**. Der Teleport setzt dich immer an den **Startpunkt** der aktuellen Mission bzw. des
+  aktuellen Story-Beats, nie an das Ziel oder einen Checkpoint. Bei Fahr-Missionen sitzt du am
+  Start im passenden Auto, bei Fuß-Zielen stehst du zu Fuß am Start. Der Bildschirm blitzt kurz
+  hell auf. Der Teleport kostet kein Leben und keinen Schaden; die Mission läuft danach normal
+  weiter. Das Navi führt dich dann wie gewohnt vom Start zum Ziel. Das geht auch bei Kapitel- und
+  Beat-Zielen und wenn du im Story-Modus zurück ins freie Spiel gehst.
+- **Spielversion:** Im Start- und Pausenmenü steht die Version **v1.6**.
 - **Taste B** öffnet und schließt die große Karte.
 
 ## Begehbare Gebäude

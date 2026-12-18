@@ -40,6 +40,7 @@ import './missions.css';
 
 const SPAWNED_VEHICLE_FOR_RACE = 'viperaRS';
 const SPAWNED_VEHICLE_FOR_JOB = 'kestrel240';
+const SPAWNED_VEHICLE_FOR_HEIST = 'viperaRS';
 const RETRY_WINDOW_SEC = 14;
 const RISK_SPEED = 31;
 const RISK_WINDOW_SEC = 2.5;
@@ -507,8 +508,23 @@ export class MissionSystem {
         requiresVehicle: false,
         missionId: nearestId,
         kind: 'free',
+        start: { x: start.x, z: start.z, label: start.label, requiresVehicle: false, heading: start.yaw },
       };
     }
+
+    // Startpunkt der aktiven Mission: dorthin führt der Teleport (nie zum Ziel).
+    const missionStart = this.starts[activeId];
+    const startIsVehicle = true;
+    const startSpec = activeId === 'race' ? SPAWNED_VEHICLE_FOR_RACE : activeId === 'heist' ? SPAWNED_VEHICLE_FOR_HEIST : SPAWNED_VEHICLE_FOR_JOB;
+    const start: NonNullable<NavTarget['start']> = {
+      x: missionStart.x,
+      z: missionStart.z,
+      label: missionStart.label,
+      requiresVehicle: startIsVehicle,
+      vehicleSpecId: startSpec,
+      vehicleId: activeId === 'heist' ? this.heistCarId : null,
+      heading: missionStart.yaw,
+    };
     if (activeId === 'shadow') {
       return {
         id: 'mission-shadow',
@@ -519,6 +535,7 @@ export class MissionSystem {
         vehicleSpecId: SPAWNED_VEHICLE_FOR_JOB,
         missionId: activeId,
         kind: 'mission',
+        start,
       };
     }
     if (activeId === 'heist' && !this.heistEntered) {
@@ -533,6 +550,7 @@ export class MissionSystem {
         requiresVehicle: false,
         missionId: activeId,
         kind: 'mission',
+        start,
       };
     }
     const def = MISSION_DEFS[activeId];
@@ -547,6 +565,7 @@ export class MissionSystem {
       vehicleId: activeId === 'heist' ? this.heistCarId : null,
       missionId: activeId,
       kind: 'mission',
+      start,
     };
   }
 

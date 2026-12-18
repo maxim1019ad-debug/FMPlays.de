@@ -2609,3 +2609,18 @@
   }
 
 }
+
+/* Spielversion im Start- und Pausenmenü */
+.wg-menu-version {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(125, 211, 252, 0.4);
+  font-family: var(--wg-mono, ui-monospace, monospace);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #9fdfff;
+  vertical-align: middle;
+}

@@ -1725,7 +1725,7 @@ async function boot(): Promise<void> {
     cameraBlendPending = true;
     ui?.playTeleportFade();
     bus.emit('onNotification', {
-      text: `Zum Ziel teleportiert: ${target.label}`,
+      text: `Zum Start teleportiert: ${plan.label}`,
       tone: 'info',
       durationMs: 2200,
     });

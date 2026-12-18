@@ -179,7 +179,7 @@ export class StoryUi implements StoryUiPort {
           ${fails > 0 ? `<p class="wg-story-attempts">Fehlversuche: ${fails}/2${canSkip ? ' – du darfst die Mission jetzt überspringen.' : ''}</p>` : ''}
           <div class="wg-story-actions">
             <button type="button" class="wg-story-btn wg-story-btn--primary" data-wg-story-action="start-mission">Mission starten</button>
-            <button type="button" class="wg-story-btn wg-story-btn--nav" data-wg-story-action="teleport-target">Zum Ziel teleportieren</button>
+            <button type="button" class="wg-story-btn wg-story-btn--nav" data-wg-story-action="teleport-target">Zum Missionsstart</button>
             <button type="button" class="wg-story-btn" data-wg-story-action="hide-mission">Später (Free Roam)</button>
             <button type="button" class="wg-story-btn wg-story-btn--warn" data-wg-story-action="skip-mission"${canSkip ? '' : ' hidden'}>Mission überspringen</button>
           </div>

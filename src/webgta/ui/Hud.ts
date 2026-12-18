@@ -153,6 +153,7 @@ export class Hud {
   private lastUnderwater = false;
   private lastWaterLinePct = -1;
   private lastNaviKey = '';
+  private lastTeleportLabel = '';
   private naviTeleportAvailable = false;
   private teleportFlashTimer = 0;
 
@@ -329,7 +330,7 @@ export class Hud {
     this.naviTeleportBtn.type = 'button';
     this.naviTeleportBtn.hidden = true;
     this.naviTeleportBtn.dataset.naviAction = 'teleport';
-    this.naviTeleportBtn.innerHTML = 'Zum Ziel teleportieren <span class="wg-navi__key">[T]</span>';
+    this.naviTeleportBtn.innerHTML = 'Zum Start <span class="wg-navi__key">[T]</span>';
     this.naviTeleportBtn.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -606,6 +607,11 @@ export class Hud {
     this.naviEl.hidden = false;
     this.naviEl.dataset.direction = state.instruction.direction;
     this.naviEl.title = state.label;
+    const teleportLabel = state.hasMissionStart ? 'Zum Missionsstart' : 'Zum Start';
+    if (teleportLabel !== this.lastTeleportLabel) {
+      this.lastTeleportLabel = teleportLabel;
+      this.naviTeleportBtn.innerHTML = `${teleportLabel} <span class="wg-navi__key">[T]</span>`;
+    }
     this.naviDistEl.textContent = distText;
     this.naviTurnEl.textContent = `${turnText} · ${eta}`;
     const rotations: Record<NaviHudState['instruction']['direction'], number> = {

@@ -120,6 +120,7 @@ export class NaviSystem {
       instruction,
       requiresVehicle: target.requiresVehicle,
       kind: target.kind,
+      hasMissionStart: Boolean(target.missionId),
     };
     const stateKey = [
       targetKey,
@@ -128,6 +129,7 @@ export class NaviSystem {
       instruction.direction,
       Math.round(instruction.distanceM / 10),
       target.requiresVehicle ? 1 : 0,
+      target.missionId ? 1 : 0,
     ].join('|');
     if (stateKey !== this.lastStateKey) {
       this.lastStateKey = stateKey;

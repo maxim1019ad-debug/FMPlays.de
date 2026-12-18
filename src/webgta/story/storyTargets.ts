@@ -20,7 +20,7 @@ export const STORY_CHAPTER_ANCHORS: readonly StoryChapterAnchor[] = [
   { x: -240, z: 604, label: 'Hafenkai Eisenkai' },
 ];
 
-/** Fahr-Missionen: Teleport setzt den Spieler in ein passendes Auto am Ziel. */
+/** Fahr-Missionen: Teleport setzt den Spieler in ein passendes Auto am Start. */
 export function missionRequiresVehicle(missionId: MissionId): boolean {
   return missionId === 'race' || missionId === 'escape' || missionId === 'delivery' || missionId === 'shadow';
 }
@@ -50,6 +50,13 @@ export function getStoryBeatTarget(beat: StoryBeat, chapterIndex: number): NavTa
       vehicleId: null,
       missionId: beat.missionId,
       kind: 'story',
+      start: {
+        x: def.start.x,
+        z: def.start.z,
+        label: def.start.label,
+        requiresVehicle: false,
+        heading: def.start.yaw,
+      },
     };
   }
   if (beat.kind === 'ending') {
@@ -61,6 +68,7 @@ export function getStoryBeatTarget(beat: StoryBeat, chapterIndex: number): NavTa
       label: anchor.label,
       requiresVehicle: false,
       kind: 'story',
+      start: { x: anchor.x, z: anchor.z, label: anchor.label, requiresVehicle: false },
     };
   }
   const anchor = STORY_CHAPTER_ANCHORS[chapterIndex] ?? STORY_CHAPTER_ANCHORS[0]!;
@@ -71,5 +79,6 @@ export function getStoryBeatTarget(beat: StoryBeat, chapterIndex: number): NavTa
     label: anchor.label,
     requiresVehicle: false,
     kind: 'story',
+    start: { x: anchor.x, z: anchor.z, label: anchor.label, requiresVehicle: false },
   };
 }

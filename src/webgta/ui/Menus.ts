@@ -10,7 +10,7 @@ import type {
   SteeringSensitivity,
   TouchMode,
 } from '../save/SaveManager';
-import { CONTROL_HELP, GAME_SUBTITLE, GAME_TAGLINE, GAME_TITLE } from './content';
+import { CONTROL_HELP, GAME_SUBTITLE, GAME_TAGLINE, GAME_TITLE, WEBGTA_VERSION } from './content';
 
 export interface MenuSettings {
   preset: GraphicsPresetName;
@@ -289,7 +289,7 @@ export class Menus {
     this.startEl.innerHTML = `
       <div class="wg-menu-panel wg-menu-panel--start" role="dialog" aria-modal="true" aria-label="Startbildschirm">
         <p class="wg-menu-logo">${GAME_TITLE}</p>
-        <p class="wg-menu-sub">${GAME_SUBTITLE}</p>
+        <p class="wg-menu-sub">${GAME_SUBTITLE} <span class="wg-menu-version">${WEBGTA_VERSION}</span></p>
         <p class="wg-menu-tagline">${GAME_TAGLINE}</p>
         <div class="wg-menu-actions">
           <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-start-new">Spielen</button>
@@ -313,7 +313,7 @@ export class Menus {
     this.pauseEl.hidden = true;
     this.pauseEl.innerHTML = `
       <div class="wg-menu-panel wg-menu-panel--pause" role="dialog" aria-modal="true" aria-label="Pausenmenü">
-        <p class="wg-menu-heading">Pause</p>
+        <p class="wg-menu-heading">Pause <span class="wg-menu-version">${WEBGTA_VERSION}</span></p>
         <div class="wg-menu-actions">
           <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-pause-resume">Weiter</button>
           <button type="button" class="wg-menu-btn wg-pause-story">Story fortsetzen</button>

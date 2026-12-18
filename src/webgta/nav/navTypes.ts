@@ -20,6 +20,21 @@ export interface NavTarget {
   vehicleId?: string | null;
   missionId?: string | null;
   kind: NavTargetKind;
+  /** Startpunkt für den Teleport (das Navi selbst führt weiter zum Ziel). */
+  start?: NavTargetStart;
+}
+
+/** Startpunkt einer Mission bzw. eines Story-Beats (Ziel des Teleports). */
+export interface NavTargetStart {
+  x: number;
+  z: number;
+  label?: string;
+  /** true = am Start im passenden Fahrzeug sitzen (Fahr-Missionen). */
+  requiresVehicle: boolean;
+  vehicleSpecId?: string | null;
+  vehicleId?: string | null;
+  /** Start-Blickrichtung (Bogenmaß); sonst Ankunftsrichtung. */
+  heading?: number | null;
 }
 
 export interface RoutePoint {
@@ -59,4 +74,6 @@ export interface NaviHudState {
   instruction: NavInstruction;
   requiresVehicle: boolean;
   kind: NavTargetKind;
+  /** true = Teleport-Knopf heißt „Zum Missionsstart“, sonst „Zum Start“. */
+  hasMissionStart: boolean;
 }

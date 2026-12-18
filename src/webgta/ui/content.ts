@@ -8,6 +8,8 @@ import type { WeaponId } from '../core/events';
 
 export const GAME_TITLE = 'WEB GTA';
 export const GAME_SUBTITLE = 'NEON BAY';
+/** Spielversion (sichtbar im Start- und Pausenmenü). */
+export const WEBGTA_VERSION = 'v1.6';
 export const GAME_TAGLINE = 'Open-World-Action in Neon Bay';
 
 /** Fiktive Waffennamen – identisch mit player/playerConfig.ts. */
