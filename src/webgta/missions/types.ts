@@ -64,16 +64,22 @@ export const RACE_OPPONENT_COUNT = 4;
 export const RACE_FIELD_SIZE = RACE_OPPONENT_COUNT + 1;
 export const RACE_REWARDS: readonly number[] = [800, 650, 500];
 export const ESCAPE_REWARD = 650;
+// Lieferung dauert ~50–60 s (Kurzstrecke) → 300–500 $ statt bis 600 $, damit die Belohnung
+// zur Dauer passt (Rennen/Flucht sind deutlich länger).
 export const DELIVERY_MIN_REWARD = 300;
-export const DELIVERY_MAX_REWARD = 600;
+export const DELIVERY_MAX_REWARD = 500;
 /** Auto-HP (Anteil), unter dem die Lieferung scheitert. */
 export const DELIVERY_MIN_VEHICLE_HEALTH_FRAC = 0.3;
 /** Paketzustand startet bei 100 und sinkt bei Unfällen. */
 export const PACKAGE_START_CONDITION = 100;
-export const PACKAGE_CRASH_FACTOR = 1.1;
+// 0,85 statt 1,1: ein normaler Unfall kostet ~17 % statt ~22 % Paketzustand – mit
+// Verkehrskollisionen jetzt spürbar, aber nicht sofort frustrierend.
+export const PACKAGE_CRASH_FACTOR = 0.85;
 /** Fahndungshitze beim Start der Flucht (3 Sterne ab 45). */
 export const ESCAPE_START_HEAT = 48;
 /** Zusätzliche Abkühlung im Tarnort (Hitze-Punkte pro Sekunde). */
+// Tarnort kühlt deutlich schneller als freie Fahrt (dort 2,0/s): 3 Sterne (48 Hitze) sind
+// nach dem Erreichen in ~2 s abgebaut, damit die 180-s-Fluchtmission sicher machbar bleibt.
 export const ESCAPE_HIDEOUT_COOL_RATE = 6;
 /** Beim Erreichen des Tarnorts sinkt die Hitze sofort auf höchstens diesen Wert (1 Stern). */
 export const ESCAPE_HIDEOUT_HEAT_CAP = 12;
@@ -87,7 +93,9 @@ export const MISSION_DEFS: Readonly<Record<MissionId, MissionDef>> = {
     description:
       'Start am Parkplatz an der Lagunenbucht. Acht Checkpoints quer durch Strand, Ringautobahn, Palmenhain, Neon Heights und Eisenkai. Komme vor den vier Gegnern am Hafenkai an.',
     briefing: 'Rennen gestartet – 8 Checkpoints bis zum Hafenkai. Platz 1–3 bringt Preisgeld!',
-    start: { x: 200, z: 462, yaw: Math.PI / 2, radius: MISSION_START_RADIUS, label: 'Parkplatz Lagunenbucht' },
+    // Start auf dem südlichen Parkplatzteil nahe der Gartenstraße (x = 240), damit Fahrer
+    // und Gegner direkt auf die Straße kommen statt quer über den Parkplatz zu wenden.
+    start: { x: 220, z: 462, yaw: Math.PI / 2, radius: MISSION_START_RADIUS, label: 'Parkplatz Lagunenbucht' },
     checkpoints: [
       { x: 320, z: 400, radius: 9, label: 'Lagunenallee' },
       { x: 480, z: 480, radius: 9, label: 'Südallee' },
@@ -98,7 +106,9 @@ export const MISSION_DEFS: Readonly<Record<MissionId, MissionDef>> = {
       { x: -320, z: 160, radius: 9, label: 'Eisenkai' },
       { x: -320, z: 480, radius: 10, label: 'Hafenkai – Ziel', finish: true },
     ],
-    timeLimitSec: 170,
+    // ~3,1 km Strecke; ein normaler Fahrer braucht mit Kurven, Ampeln und Verkehr ~155–165 s.
+    // 200 s = ca. 25 % Luft (vorher 170 s → Timer war zu knapp, Gegner kamen fast gleichzeitig).
+    timeLimitSec: 200,
     reward: RACE_REWARDS[0]!,
   },
   escape: {
@@ -126,9 +136,13 @@ export const MISSION_DEFS: Readonly<Record<MissionId, MissionDef>> = {
     checkpoints: [
       { x: -160, z: 240, radius: 9, label: 'Eisenkai' },
       { x: 160, z: 320, radius: 9, label: 'Lagunenallee' },
-      { x: 280, z: 280, radius: 10, label: 'Grand Lagoon Hotel – Ziel', finish: true },
+      // Ziel liegt auf der Lagunenallee (z = 320) direkt vor dem Hotel – der alte Punkt
+      // (280, 280) lag mitten im Hotel-Gebäude und war mit Kollision nicht erreichbar.
+      { x: 280, z: 320, radius: 11, label: 'Grand Lagoon Hotel – Ziel', finish: true },
     ],
-    timeLimitSec: 125,
+    // Testfahrt mit normalem Tempo (~65 km/h): ~47–55 s für ~0,85 km. 75 s = ca. 30 % Luft
+    // (vorher 125 s → Timer war mehr als doppelt so lang wie nötig).
+    timeLimitSec: 75,
     reward: DELIVERY_MAX_REWARD,
   },
 };

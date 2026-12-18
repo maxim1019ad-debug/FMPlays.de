@@ -29,7 +29,9 @@ export type CrimeKind =
   | 'policeAttacked';
 
 const CRIME_HEAT: Readonly<Record<CrimeKind, number>> = {
-  speeding: 1.5,
+  // Dauerhaft >108 km/h baut jetzt nur noch langsam Fahndung auf (~0,33 Hitze/s → 1 Stern
+  // nach ~30 s), statt in ~22 s auf 3 Sterne zu springen. Andere Delikte bleiben klar spürbar.
+  speeding: 0.5,
   accident: 3,
   pedestrian: 12,
   ramCar: 4,
@@ -42,7 +44,7 @@ const CRIME_HEAT: Readonly<Record<CrimeKind, number>> = {
 };
 
 const CRIME_COOLDOWN: Readonly<Record<CrimeKind, number>> = {
-  speeding: 0.7,
+  speeding: 1.5,
   accident: 2.0,
   pedestrian: 0.6,
   ramCar: 1.5,

@@ -23,8 +23,10 @@ const SPAWNED_VEHICLE_FOR_JOB = 'kestrel240';
 const RETRY_WINDOW_SEC = 14;
 const RISK_SPEED = 31;
 const RISK_WINDOW_SEC = 2.5;
-const RISK_CHANCE = 0.32;
-const CRASH_HEAT = 11;
+// 25 % statt 32 % pro 2,5-s-Fenster über 112 km/h: riskantes Fahren wird bestraft, aber
+// nicht jeder kurze Überholvorgang ruft sofort die Polizei (plus kleines Speeding-Revier).
+const RISK_CHANCE = 0.25;
+const CRASH_HEAT = 9;
 const HIDEOUT_COOL_CHUNK = 1;
 
 export interface MissionUiBridge {

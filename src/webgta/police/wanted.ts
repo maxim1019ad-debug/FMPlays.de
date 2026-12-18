@@ -27,8 +27,11 @@ export const WANTED_MAX_HEAT = 100;
 export const WANTED_MAX_LEVEL = 5;
 /** Ruhezeit ohne Verbrechen und ohne Polizeisicht, bevor die Hitze sinkt. */
 export const WANTED_COOLDOWN_SECONDS = 6;
-/** Abkühlrate in Hitze-Punkten pro Sekunde. */
-export const WANTED_COOL_RATE = 1.5;
+/**
+ * Abkühlrate in Hitze-Punkten pro Sekunde (2,0 statt 1,5): Nach 6 s ohne Sicht baut sich
+ * 1 Stern in ~11 s ab, 3 Sterne in ~30 s, 5 Sterne in ~56 s – fair für Flucht und freies Spiel.
+ */
+export const WANTED_COOL_RATE = 2.0;
 
 export function starsForHeat(heat: number): number {
   const safe = Math.max(0, Math.min(WANTED_MAX_HEAT, Number.isFinite(heat) ? heat : 0));

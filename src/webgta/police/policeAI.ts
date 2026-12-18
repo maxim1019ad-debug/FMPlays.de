@@ -58,8 +58,19 @@ const LOW_CONFIG: PoliceUnitConfig = {
 };
 
 const MEDIUM_CONFIG: PoliceUnitConfig = {
-  ...FULL_CONFIG,
+  // Medium liegt bewusst zwischen Low und High (vorher identisch mit High außer thinkInterval):
+  // weniger Autos/Beamte/Sperren und etwas kürzere Sicht als High, aber klar mehr als Low.
+  carsByLevel: [1, 1, 2, 3, 5, 6],
+  officersByLevel: [0, 0, 0, 1, 3, 4],
+  roadblocksByLevel: [0, 0, 0, 0, 1, 1],
   thinkInterval: 0.18,
+  sightRange: 34,
+  directRange: 22,
+  officerFireInterval: 1.35,
+  maxCars: 8,
+  maxOfficers: 5,
+  maxBarriers: 3,
+  simple: false,
 };
 
 export function getPoliceConfig(preset: GraphicsPresetName | string): PoliceUnitConfig {

@@ -858,7 +858,9 @@ export class CarSim {
 
       const carMassRatio = PLAYER_MASS / car.spec.mass;
       const carDamage = Math.min(60, impact * 1.5 * Math.min(1.4, carMassRatio));
-      const playerDamage = Math.min(40, impact * 0.75 * Math.min(1.6, 1 / carMassRatio));
+      // Spielerauto nimmt bei Verkehrskollisionen etwas weniger Schaden (vorher Faktor 0,75,
+      // max. 40): ein Rempler im Stadtverkehr soll ärgern, nicht das Auto in 2 Treffern zerlegen.
+      const playerDamage = Math.min(28, impact * 0.5 * Math.min(1.6, 1 / carMassRatio));
       if (playerDamage > 0.5) {
         this.sinkPlayerDamage(playerDamage, player.x, player.z);
       }

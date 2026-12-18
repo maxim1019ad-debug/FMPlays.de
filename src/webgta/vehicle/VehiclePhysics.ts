@@ -138,7 +138,9 @@ export class VehiclePhysics {
     const speedFrac = clamp(absLong / spec.maxSpeed, 0, 1);
     const maxSteer = lerp(0.58, 0.13, Math.pow(speedFrac, 0.65)) * spec.steering;
     const targetSteer = steerInput * maxSteer;
-    const steerRate = lerp(3.4, 1.7, speedFrac);
+    // Etwas knackigere Lenkung (Rate 4,2 → 2,0 statt 3,4 → 1,7): reagiert bei Tastatur und
+    // Touch direkter, ohne bei hohem Tempo zu nervös zu werden.
+    const steerRate = lerp(4.2, 2.0, speedFrac);
     this.steer = moveToward(this.steer, targetSteer, steerRate * safeDt);
     if (steerInput === 0) {
       this.steer = moveToward(this.steer, 0, steerRate * 1.35 * safeDt);
@@ -294,7 +296,9 @@ export class VehiclePhysics {
     const fx = Math.sin(this.heading);
     const fz = Math.cos(this.heading);
 
-    for (let c = -1; c <= 1; c += 2) {
+    // Drei Kollisionskreise (vorne, Mitte, hinten): mit nur zwei Kreisen blieben dünne
+    // Pfosten/Laternen zwischen den Kreisen „hängen“ und das Auto war rückwärts festgefahren.
+    for (let c = -1; c <= 1; c += 1) {
       const cx = this.x + fx * offset * c;
       const cz = this.z + fz * offset * c;
       for (let i = 0; i < colliders.length; i += 1) {
@@ -354,7 +358,10 @@ export class VehiclePhysics {
           this.vz *= 0.985;
           if (strength > IMPACT_MIN_SPEED && this.collisionCooldown <= 0 && !this.destroyed) {
             this.collisionCooldown = 0.28;
-            const damage = clamp((strength - 2) * 2.4 * (spec.mass / 1400), 0, 55);
+            // Aufprallschaden: Faktor 1,5 statt 2,4, max. 36 statt 55. Ein Volltreffer bei
+            // 100 km/h kostet ~30 HP (vorher ~55), leichte Rempler ~2–4 HP. So überlebt man
+            // ein Rennen mit 1–2 Fehlern, ohne dass Unfälle harmlos werden.
+            const damage = clamp((strength - 2) * 1.5 * (spec.mass / 1400), 0, 36);
             this.health = Math.max(0, this.health - damage);
             const impact: VehicleImpact = {
               x: cx - nx * radius,

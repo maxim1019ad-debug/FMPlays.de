@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { getRoadGraph, nodeIdAt } from '../world/roadGraph';
+import { isOnRoad } from '../world/cityPlan';
 import { MissionCore, type MissionSignal, type MissionSnapshot } from './MissionCore';
 import { findNodeRoute } from './navigation';
 import {
@@ -50,7 +51,7 @@ test('drei Missionen mit deutschen Namen, Regeln und fairer Belohnung', () => {
     const def = MISSION_DEFS[id];
     assert.ok(def.title.length > 0 && def.description.length > 0);
     assert.equal(def.start.radius, MISSION_START_RADIUS);
-    assert.ok(def.timeLimitSec >= 90 && def.timeLimitSec <= 200, `${id} Zeitlimit`);
+    assert.ok(def.timeLimitSec >= 60 && def.timeLimitSec <= 200, `${id} Zeitlimit`);
     assert.ok(def.reward >= 300 && def.reward <= 800, `${id} Belohnung`);
   }
   // Rennen: 6–8 Checkpoints, 3–5 Gegner, Strecke über mehrere Distrikte.
@@ -83,9 +84,14 @@ test('Hilfsfunktionen: Abstände, Winkel, Lenkung, Belohnungen', () => {
   assert.equal(raceRewardForPlace(1), RACE_REWARDS[0]);
   assert.equal(raceRewardForPlace(2), 650);
   assert.equal(raceRewardForPlace(3), 500);
+  // Ziel der Lieferung muss auf der Straße vor dem Hotel liegen (nicht im Gebäude).
+  const deliveryCheckpoints = MISSION_DEFS.delivery.checkpoints;
+  const deliveryFinish = deliveryCheckpoints[deliveryCheckpoints.length - 1]!;
+  assert.equal(deliveryFinish.finish, true);
+  assert.ok(isOnRoad(deliveryFinish.x, deliveryFinish.z), 'Lieferziel liegt nicht auf der Straße');
   assert.equal(raceRewardForPlace(4), 0);
   assert.equal(raceRewardForPlace(5), 0);
-  assert.equal(deliveryRewardForCondition(50), 450);
+  assert.equal(deliveryRewardForCondition(50), 400);
   assert.equal(deliveryRewardForCondition(150), DELIVERY_MAX_REWARD);
   assert.equal(deliveryRewardForCondition(-5), DELIVERY_MIN_REWARD);
   assert.ok(isMissionId('race') && !isMissionId('unknown'));

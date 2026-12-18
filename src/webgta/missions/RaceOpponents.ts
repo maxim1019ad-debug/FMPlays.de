@@ -8,8 +8,14 @@ import { steerToward, type MissionCheckpointDef } from './types';
 
 const EMPTY_COLLIDERS: readonly ColliderBox[] = [];
 const OPPONENT_SPECS: readonly string[] = ['kestrel240', 'viperaRS', 'bronto440', 'cityCab90'];
-/** Grundgeschwindigkeit der Gegner in m/s (bewusst unter dem Spielertempo). */
-const OPPONENT_BASE_SPEEDS: readonly number[] = [20.5, 21.5, 22.5, 23.5];
+/**
+ * Grundgeschwindigkeit der Gegner in m/s (bewusst unter dem Spielertempo, aber schnell genug,
+ * dass Platz 1–3 Arbeit bleibt). Messung auf der 3,1-km-Strecke (Spieler im Feld, ohne
+ * Rubber-Band-Bonus): Zielzeiten ~150–165 s. Ein normaler Fahrer (~160 s) kämpft damit um
+ * Platz 2–4, ein sauberer Lauf mit Nitro um Platz 1; wer trödelt (~185 s), wird Fünfter.
+ * (Mit 22–25 m/s waren die Gegner in ~140–146 s da – Platz 1–3 war zu hart.)
+ */
+const OPPONENT_BASE_SPEEDS: readonly number[] = [17.5, 18.5, 19.5, 20.5];
 const THINK_INTERVAL = 0.12;
 const ROUTE_INTERVAL = 1.9;
 const NODE_REACH = 7;

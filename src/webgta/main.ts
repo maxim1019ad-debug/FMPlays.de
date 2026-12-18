@@ -30,6 +30,7 @@ import { SaveManager, createDefaultSave, type GameSave, type WeaponsSave } from 
 import { TrafficSystem, type PlayerVehicleInfo, type TrafficCarKind } from './traffic';
 import { GameUi } from './ui/GameUi';
 import { VehicleShowcase } from './vehicle/VehicleShowcase';
+import type { ColliderBox } from './vehicle/VehiclePhysics';
 import { VEHICLE_SPECS, type VehicleSpec } from './vehicle/vehicleData';
 import { World } from './world';
 import './styles.css';
@@ -373,7 +374,17 @@ async function boot(): Promise<void> {
       },
       damagePlayerVehicle: (amount) => {
         const active = vehicles.manager.active;
-        if (active && !active.physics.destroyed) active.physics.applyDamage(amount);
+        if (active && !active.physics.destroyed) {
+          active.physics.applyDamage(amount);
+          // Verkehrskollisionen meldeten bisher kein onVehicleDamage → Nachtkurier verlor
+          // nur Auto-HP, aber keinen Paketzustand. Jetzt läuft jeder Unfall über den Bus.
+          bus.emit('onVehicleDamage', {
+            vehicleId: active.id,
+            health: active.physics.health,
+            maxHealth: active.physics.spec.maxHealth,
+            amount,
+          });
+        }
       },
       getPlayerPosition: () => {
         const active = vehicles.manager.active;
@@ -675,6 +686,26 @@ async function boot(): Promise<void> {
     lights.end(dt, elapsedSeconds, renderer.dayState.nightFactor);
   };
 
+  // Spielerfahrzeuge gegen die echte Stadt kollidieren lassen (vorher nur Showcase-Boxen
+  // rund um den Startplatz → Auto fuhr durch Gebäude). Bordsteine/Rampen bleiben frei,
+  // damit man zwischen Fahrbahn und Grundstücken wechseln kann.
+  const vehicleColliders: ColliderBox[] = [];
+  const refreshVehicleColliders = (): void => {
+    const active = vehicles.manager.active;
+    const fx = active ? active.physics.x : player.controller.position.x;
+    const fz = active ? active.physics.z : player.controller.position.z;
+    const boxes = world.colliders.queryAABB(fx - 160, fz - 160, fx + 160, fz + 160);
+    vehicleColliders.length = 0;
+    for (let i = 0; i < boxes.length; i += 1) {
+      const box = boxes[i]!;
+      if (box.kind === 'curb' || box.kind === 'ramp') continue;
+      vehicleColliders.push(box);
+    }
+    vehicles.manager.setColliders(vehicleColliders);
+  };
+  refreshVehicleColliders();
+  let vehicleColliderTimer = 0;
+
   const loop = new GameLoop();
   let ui: GameUi | null = null;
   let gameAudio: GameAudio | null = null;
@@ -684,6 +715,11 @@ async function boot(): Promise<void> {
       if (autoCycle) {
         hours = advanceTime(hours, dt * timeFastForward);
         dayState = evaluateDayCycle(hours);
+      }
+      vehicleColliderTimer -= dt;
+      if (vehicleColliderTimer <= 0) {
+        vehicleColliderTimer = 0.25;
+        refreshVehicleColliders();
       }
       // 1-4 sind für Waffen reserviert; Pause öffnet das Pausenmenü (GameUi).
       vehicles.fixedUpdate(dt);
