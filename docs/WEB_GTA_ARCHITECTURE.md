@@ -171,7 +171,7 @@ src/webgta/
   Van (`neonVan`, `kenney/van.glb`) statt als SUV aufgebaut; die Lackfarbe des NPC-Autos wird übernommen.
 - **Waffen:** Fäuste, Kestrel 9 (Pistole), Vesper MK-2 (SMG), Bellwether 12 (Schrotflinte).
 - **Radiosender:** Neonwelle 98.6, Hafenloft 87.9, Stahl & Strom 104.5.
-- **Missionen:** Küstenjagd (Rennen), Schmutzige Fracht (Flucht), Nachtkurier (Lieferung).
+- **Missionen:** Küstenjagd (Rennen), Schmutzige Fracht (Flucht), Nachtkurier (Lieferung), Schattenfahrt (Verfolgung), Heisse Ware (Autoklau).
 - **Startwerte:** Geld 500 $, Leben 100, Rüstung 0, Kestrel 9 mit 12 im Magazin + 24 Reserve.
 - **Steuerung (Desktop):** WASD laufen/lenken, Maus Kamera, F ein-/aussteigen, E Interaktion /
   Mission starten, Q oder 1–4 Waffe wechseln, Linksklick schießen, Rechtsklick zielen,

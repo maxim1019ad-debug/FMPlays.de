@@ -6,6 +6,7 @@ import type { PoliceSystem } from '../police/PoliceSystem';
 import type { SaveManager } from '../save/SaveManager';
 import type { VehicleManager } from '../vehicle/VehicleManager';
 import type { World } from '../world';
+import { ChaseTarget } from './ChaseTarget';
 import { MissionCore, type MissionSignal, type MissionSnapshot } from './MissionCore';
 import { MissionMarkers, type StartMarkerPosition } from './MissionMarkers';
 import { RaceOpponents } from './RaceOpponents';
@@ -13,8 +14,24 @@ import {
   ESCAPE_HIDEOUT_COOL_RATE,
   ESCAPE_HIDEOUT_HEAT_CAP,
   ESCAPE_START_HEAT,
+  HEIST_CAR_COLOR,
+  HEIST_CAR_SPEC_ID,
+  HEIST_CAR_X,
+  HEIST_CAR_YAW,
+  HEIST_CAR_Z,
+  HEIST_START_HEAT,
   MISSION_DEFS,
   MISSION_ORDER,
+  SHADOW_DEST_X,
+  SHADOW_DEST_Z,
+  SHADOW_ROUTE_FROM_X,
+  SHADOW_ROUTE_FROM_Z,
+  SHADOW_TARGET_COLOR,
+  SHADOW_TARGET_SPEC_ID,
+  SHADOW_TARGET_SPEED,
+  SHADOW_TARGET_START_X,
+  SHADOW_TARGET_START_YAW,
+  SHADOW_TARGET_START_Z,
   isMissionId,
   type MissionId,
 } from './types';
@@ -79,6 +96,7 @@ export class MissionSystem {
   private readonly core = new MissionCore();
   private readonly markers: MissionMarkers;
   private readonly opponents: RaceOpponents;
+  private readonly chaseTarget: ChaseTarget;
   private readonly starts: Record<MissionId, SnappedStart>;
   private readonly unsubscribers: Array<() => void> = [];
 
@@ -102,6 +120,9 @@ export class MissionSystem {
   private hideoutApplied = false;
   private riskTimer = 0;
   private elapsed = 0;
+  private heistCarId: string | null = null;
+  private heistAlarm = false;
+  private heistEntered = false;
 
   private uiTargetSet = false;
   private uiTargetX = Number.NaN;
@@ -124,6 +145,8 @@ export class MissionSystem {
       race: this.snapStart('race'),
       escape: this.snapStart('escape'),
       delivery: this.snapStart('delivery'),
+      shadow: this.snapStart('shadow'),
+      heist: this.snapStart('heist'),
     };
 
     this.markers = new MissionMarkers(options.scene);
@@ -146,6 +169,20 @@ export class MissionSystem {
       startYaw: raceStart.yaw,
       checkpoints: raceDef.checkpoints,
     });
+    this.chaseTarget = new ChaseTarget({
+      scene: options.scene,
+      graph: this.world.graph,
+      x: SHADOW_TARGET_START_X,
+      z: SHADOW_TARGET_START_Z,
+      yaw: SHADOW_TARGET_START_YAW,
+      routeFromX: SHADOW_ROUTE_FROM_X,
+      routeFromZ: SHADOW_ROUTE_FROM_Z,
+      destX: SHADOW_DEST_X,
+      destZ: SHADOW_DEST_Z,
+      speed: SHADOW_TARGET_SPEED,
+      specId: SHADOW_TARGET_SPEC_ID,
+      color: SHADOW_TARGET_COLOR,
+    });
     this.core.reset(this.save.state.missions.completed);
     this.registerEvents();
   }
@@ -159,6 +196,10 @@ export class MissionSystem {
       this.core.cancelActive();
       this.opponents.stop();
     }
+    this.chaseTarget.stop();
+    this.heistCarId = null;
+    this.heistAlarm = false;
+    this.heistEntered = false;
     const saved = this.save.state.missions;
     this.core.reset(saved.completed);
     this.clearTransient();
@@ -190,6 +231,16 @@ export class MissionSystem {
           this.core.racePlace = 1;
         } else {
           this.opponents.stop();
+        }
+        if (def.kind === 'shadow') {
+          this.chaseTarget.reset();
+        } else {
+          this.chaseTarget.stop();
+        }
+        if (def.kind === 'heist') {
+          this.prepareHeistCar();
+        } else {
+          this.heistCarId = null;
         }
         this.markers.setStartsVisible(false);
         const status = this.core.checkpointIndex > 0 || this.core.reachedHideout ? 'checkpoint' : 'started';
@@ -223,18 +274,21 @@ export class MissionSystem {
     const start = this.starts[id];
 
     // Wenn der Spieler zu Fuß kommt, steht am Startpunkt ein passendes Fahrzeug bereit.
-    const active = this.vehicles.active;
-    if (active && !active.physics.destroyed) {
-      // Angeschlagenes Auto für den Missionsstart wieder instand setzen (wichtig für Neustart).
-      if (active.physics.health < active.physics.spec.maxHealth * 0.6) {
-        active.physics.reset(active.physics.x, active.physics.z, active.physics.heading);
-      }
-    } else {
-      const specId = def.kind === 'race' ? SPAWNED_VEHICLE_FOR_RACE : SPAWNED_VEHICLE_FOR_JOB;
-      const entry = this.vehicles.spawnVehicle(specId, start.x, start.z, start.yaw);
-      if (this.vehicles.enterVehicle(entry)) {
-        this.player.touch.reset();
-        this.player.setOnFoot(false);
+    // Bei „Heisse Ware“ steigt der Spieler selbst in den bereitstehenden Vipera RS ein.
+    if (def.kind !== 'heist') {
+      const active = this.vehicles.active;
+      if (active && !active.physics.destroyed) {
+        // Angeschlagenes Auto für den Missionsstart wieder instand setzen (wichtig für Neustart).
+        if (active.physics.health < active.physics.spec.maxHealth * 0.6) {
+          active.physics.reset(active.physics.x, active.physics.z, active.physics.heading);
+        }
+      } else {
+        const specId = def.kind === 'race' ? SPAWNED_VEHICLE_FOR_RACE : SPAWNED_VEHICLE_FOR_JOB;
+        const entry = this.vehicles.spawnVehicle(specId, start.x, start.z, start.yaw);
+        if (this.vehicles.enterVehicle(entry)) {
+          this.player.touch.reset();
+          this.player.setOnFoot(false);
+        }
       }
     }
 
@@ -255,12 +309,24 @@ export class MissionSystem {
     this.riskTimer = 0;
     this.markerTargetKey = '';
     this.uiTargetSet = false;
+    this.heistAlarm = false;
+    this.heistEntered = false;
 
     if (def.kind === 'race') {
       this.opponents.reset();
       this.core.racePlace = 1;
     } else {
       this.opponents.stop();
+    }
+    if (def.kind === 'shadow') {
+      this.chaseTarget.reset();
+    } else {
+      this.chaseTarget.stop();
+    }
+    if (def.kind === 'heist') {
+      this.prepareHeistCar();
+    } else {
+      this.heistCarId = null;
     }
     if (def.kind === 'escape') {
       const wanted = this.police.wantedSystem;
@@ -297,6 +363,10 @@ export class MissionSystem {
     const id = this.core.cancelActive();
     if (!id) return;
     this.opponents.stop();
+    this.chaseTarget.stop();
+    this.heistCarId = null;
+    this.heistAlarm = false;
+    this.heistEntered = false;
     this.clearTransient();
     this.markers.hideCheckpoint();
     this.markers.setStartsVisible(true);
@@ -321,9 +391,18 @@ export class MissionSystem {
     reachedHideout: boolean;
     opponentsFinished: number;
     retryMissionId: MissionId | null;
+    shadowDist: number;
+    heistCarId: string | null;
+    heistEntered: boolean;
     starts: Record<MissionId, { x: number; z: number; label: string }>;
   } {
-    const statuses = { race: this.core.getStatus('race'), escape: this.core.getStatus('escape'), delivery: this.core.getStatus('delivery') };
+    const statuses = {
+      race: this.core.getStatus('race'),
+      escape: this.core.getStatus('escape'),
+      delivery: this.core.getStatus('delivery'),
+      shadow: this.core.getStatus('shadow'),
+      heist: this.core.getStatus('heist'),
+    };
     return {
       activeId: this.core.activeId,
       statuses,
@@ -334,10 +413,15 @@ export class MissionSystem {
       reachedHideout: this.core.reachedHideout,
       opponentsFinished: this.opponents.finishedCount,
       retryMissionId: this.retryMissionId,
+      shadowDist: Math.round(this.core.shadowDist * 10) / 10,
+      heistCarId: this.heistCarId,
+      heistEntered: this.heistEntered,
       starts: {
         race: { x: this.starts.race.x, z: this.starts.race.z, label: this.starts.race.label },
         escape: { x: this.starts.escape.x, z: this.starts.escape.z, label: this.starts.escape.label },
         delivery: { x: this.starts.delivery.x, z: this.starts.delivery.z, label: this.starts.delivery.label },
+        shadow: { x: this.starts.shadow.x, z: this.starts.shadow.z, label: this.starts.shadow.label },
+        heist: { x: this.starts.heist.x, z: this.starts.heist.z, label: this.starts.heist.label },
       },
     };
   }
@@ -370,6 +454,17 @@ export class MissionSystem {
     }
     if (activeId === 'escape') this.updateEscapeCooling(dt, poseX, poseZ);
     if (activeId === 'delivery') this.updateDeliveryRisk(dt);
+    if (activeId === 'shadow') {
+      const playerActive = active !== null && !active.physics.destroyed;
+      this.chaseTarget.fixedUpdate(
+        dt,
+        poseX,
+        poseZ,
+        playerActive ? active!.physics.speed : 0,
+        playerActive,
+      );
+    }
+    if (activeId === 'heist') this.updateHeistRisk(active);
 
     const snapshot = this.snapshot;
     snapshot.x = active ? active.physics.x : this.player.controller.position.x;
@@ -379,6 +474,12 @@ export class MissionSystem {
     snapshot.vehicleHealthFrac = active ? active.physics.health / active.physics.spec.maxHealth : 1;
     snapshot.vehicleDestroyed = active ? active.physics.destroyed : false;
     snapshot.playerDead = this.player.controller.dead;
+    snapshot.targetX = this.chaseTarget.x;
+    snapshot.targetZ = this.chaseTarget.z;
+    snapshot.targetStopped = this.chaseTarget.stopped;
+    snapshot.targetDestroyed = this.chaseTarget.destroyed;
+    snapshot.heistCarEntered = activeId === 'heist' && this.heistEntered;
+    snapshot.heistCarDestroyed = activeId === 'heist' && this.isHeistCarDestroyed();
 
     const out = this.signalBuffer;
     out.length = 0;
@@ -422,6 +523,57 @@ export class MissionSystem {
       const nextHeat = Math.max(0, wanted.heat - HIDEOUT_COOL_CHUNK);
       wanted.load({ heat: nextHeat, cooldownAt: 0 });
     }
+  }
+
+  /** Heisse Ware: Einsteigen in den Vipera RS löst Alarm (2 Sterne) aus. */
+  private updateHeistRisk(active: NonNullable<typeof this.vehicles.active> | null): void {
+    const inHeistCar = active !== null && active.id === this.heistCarId && !active.physics.destroyed;
+    this.heistEntered = inHeistCar;
+    if (!inHeistCar || this.heistAlarm) return;
+    this.heistAlarm = true;
+    const wanted = this.police.wantedSystem;
+    if (wanted.heat < HEIST_START_HEAT) {
+      wanted.addHeat(HEIST_START_HEAT - wanted.heat, 'Heisse Ware');
+    }
+    this.bus.emit('onNotification', {
+      text: 'Alarm! Die Polizei sucht den Vipera RS – bring ihn zur Tiefgarage!',
+      tone: 'warning',
+      durationMs: 2800,
+    });
+  }
+
+  /** Heisse Ware: Vipera RS am Startort bereitstellen (neu oder frisch zurückgesetzt). */
+  private prepareHeistCar(): void {
+    let entry = this.heistCarId
+      ? this.vehicles.vehicles.find((candidate) => candidate.id === this.heistCarId)
+      : undefined;
+    if (!entry) {
+      entry = this.vehicles.spawnVehicle(HEIST_CAR_SPEC_ID, HEIST_CAR_X, HEIST_CAR_Z, HEIST_CAR_YAW);
+    }
+    entry.physics.reset(HEIST_CAR_X, HEIST_CAR_Z, HEIST_CAR_YAW);
+    entry.rig.setBodyColor(HEIST_CAR_COLOR);
+    entry.rig.root.position.set(HEIST_CAR_X, 0, HEIST_CAR_Z);
+    entry.rig.root.rotation.y = HEIST_CAR_YAW;
+    entry.rig.root.visible = true;
+    this.heistCarId = entry.id;
+  }
+
+  private isHeistCarDestroyed(): boolean {
+    if (!this.heistCarId) return false;
+    const entry = this.vehicles.vehicles.find((candidate) => candidate.id === this.heistCarId);
+    return entry !== undefined && entry.physics.destroyed;
+  }
+
+  /** Heisse Ware fehlgeschlagen: neues Auto steht wieder am Startort. */
+  private returnHeistCarToStart(): void {
+    if (!this.heistCarId) return;
+    const entry = this.vehicles.vehicles.find((candidate) => candidate.id === this.heistCarId);
+    if (!entry) return;
+    entry.physics.reset(HEIST_CAR_X, HEIST_CAR_Z, HEIST_CAR_YAW);
+    entry.rig.setBodyColor(HEIST_CAR_COLOR);
+    entry.rig.root.position.set(HEIST_CAR_X, 0, HEIST_CAR_Z);
+    entry.rig.root.rotation.y = HEIST_CAR_YAW;
+    entry.rig.root.visible = true;
   }
 
   private updateDeliveryRisk(dt: number): void {
@@ -548,9 +700,11 @@ export class MissionSystem {
       this.emitProgress(id, def.checkpoints.length);
     }
 
-    // Renngegner visuell aktualisieren.
+    // Renngegner bzw. Zielwagen visuell aktualisieren.
     if (id === 'race') {
       this.opponents.update(dt, poseX, poseZ);
+    } else if (id === 'shadow') {
+      this.chaseTarget.update(dt, poseX, poseZ);
     }
   }
 
@@ -560,6 +714,17 @@ export class MissionSystem {
     if (id === 'delivery') {
       const target = this.core.getTargetCheckpoint();
       message = `Paket ${Math.round(this.core.packageCondition)} % · Ziel: ${target?.label ?? 'Ziel'}`;
+    } else if (id === 'shadow') {
+      const target = this.core.getTargetCheckpoint();
+      const dist = Math.round(this.core.shadowDist);
+      message = this.core.shadowFarSec > 0
+        ? `Zu weit weg! Abstand ${dist} m – bleib dran!`
+        : `Zielwagen ${dist} m entfernt · Ziel: ${target?.label ?? 'Ziel'}`;
+    } else if (id === 'heist') {
+      const target = this.core.getTargetCheckpoint();
+      message = this.heistEntered
+        ? `Vipera RS zur ${target?.label ?? 'Garage'} bringen · Fahndung abschütteln!`
+        : `Vipera RS besteigen (F) · Ziel danach: ${target?.label ?? 'Garage'}`;
     }
     const status = this.core.checkpointIndex > 0 || this.core.reachedHideout ? 'checkpoint' : 'started';
     this.bus.emit('onMissionUpdate', {
@@ -614,6 +779,12 @@ export class MissionSystem {
     const total = MISSION_DEFS[id].checkpoints.length;
     if (reward > 0) this.player.controller.addCash(reward);
     this.cleanupActive(id);
+    // Garage = sicher: Fahndung der Heissen Ware endet mit Abschluss sofort.
+    if (id === 'heist') {
+      this.police.wantedSystem.reset('Heisse Ware – Garage erreicht');
+      this.heistAlarm = false;
+      this.heistEntered = false;
+    }
     this.retryMissionId = null;
     this.bus.emit('onMissionUpdate', {
       missionId: id,
@@ -628,6 +799,11 @@ export class MissionSystem {
 
   private handleFailed(id: MissionId, message: string): void {
     const total = MISSION_DEFS[id].checkpoints.length;
+    if (id === 'heist') {
+      this.returnHeistCarToStart();
+      this.heistAlarm = false;
+      this.heistEntered = false;
+    }
     this.cleanupActive(id);
     this.retryMissionId = id;
     this.retryTimer = RETRY_WINDOW_SEC;
@@ -648,6 +824,8 @@ export class MissionSystem {
 
   private cleanupActive(_id: MissionId): void {
     this.opponents.stop();
+    this.chaseTarget.stop();
+    this.heistCarId = null;
     this.markers.hideCheckpoint();
     this.markers.setStartsVisible(true);
     this.activeMessage = '';
@@ -670,6 +848,9 @@ export class MissionSystem {
     this.hideoutApplied = false;
     this.riskTimer = 0;
     this.markerTargetKey = '';
+    this.heistCarId = null;
+    this.heistAlarm = false;
+    this.heistEntered = false;
   }
 
   // ------------------------------------------------------------ Neustart am Startpunkt
@@ -796,6 +977,7 @@ export class MissionSystem {
     if (this.uiTargetSet) this.ui.clearMissionTarget();
     this.uiTargetSet = false;
     this.opponents.dispose();
+    this.chaseTarget.dispose();
     this.markers.dispose();
     this.signalBuffer.length = 0;
   }

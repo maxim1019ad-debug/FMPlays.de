@@ -39,8 +39,8 @@ function snap(patch: Partial<MissionSnapshot>): MissionSnapshot {
   return { ...IDLE, ...patch };
 }
 
-test('drei Missionen mit deutschen Namen, Regeln und fairer Belohnung', () => {
-  assert.deepEqual([...MISSION_ORDER], ['race', 'escape', 'delivery']);
+test('fünf Missionen mit deutschen Namen, Regeln und fairer Belohnung', () => {
+  assert.deepEqual([...MISSION_ORDER], ['race', 'escape', 'delivery', 'shadow', 'heist']);
   const race = MISSION_DEFS.race;
   const escape = MISSION_DEFS.escape;
   const delivery = MISSION_DEFS.delivery;

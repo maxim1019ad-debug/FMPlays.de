@@ -1,12 +1,18 @@
 import {
   DELIVERY_MIN_VEHICLE_HEALTH_FRAC,
   ESCAPE_REWARD,
+  HEIST_REWARD,
   MISSION_DEFS,
   MISSION_FAIL_TEXTS,
   MISSION_ORDER,
   PACKAGE_CRASH_FACTOR,
   PACKAGE_START_CONDITION,
   RACE_FIELD_SIZE,
+  SHADOW_FAR_GRACE_SEC,
+  SHADOW_FINISH_RADIUS,
+  SHADOW_HOLD_SEC,
+  SHADOW_LEASH_DIST,
+  SHADOW_REWARD,
   deliveryRewardForCondition,
   distance2D,
   isMissionId,
@@ -28,6 +34,17 @@ export interface MissionSnapshot {
   vehicleHealthFrac: number;
   vehicleDestroyed: boolean;
   playerDead: boolean;
+  /** Schattenfahrt: Position des Zielwagens. */
+  targetX?: number;
+  targetZ?: number;
+  /** Schattenfahrt: Zielwagen steht (Zielort erreicht oder vom Spieler gestoppt). */
+  targetStopped?: boolean;
+  /** Schattenfahrt: Zielwagen ist ausgeschieden (HP 0 / gerammt). */
+  targetDestroyed?: boolean;
+  /** Heisse Ware: Spieler sitzt im Vipera RS. */
+  heistCarEntered?: boolean;
+  /** Heisse Ware: Vipera RS ist zerstört. */
+  heistCarDestroyed?: boolean;
 }
 
 export type MissionSignal =
@@ -62,6 +79,8 @@ export class MissionCore {
     race: 'open',
     escape: 'open',
     delivery: 'open',
+    shadow: 'open',
+    heist: 'open',
   };
   private readonly completedIds = new Set<MissionId>();
 
@@ -73,6 +92,12 @@ export class MissionCore {
   racePlace = 1;
   packageCondition = PACKAGE_START_CONDITION;
   reachedHideout = false;
+  /** Schattenfahrt: aktueller Abstand zum Zielwagen (m). */
+  shadowDist = 0;
+  /** Schattenfahrt: Sekunden außerhalb der 35-m-Reichweite. */
+  shadowFarSec = 0;
+  /** Schattenfahrt: Sekunden in Reichweite am gestoppten Zielwagen. */
+  shadowHoldSec = 0;
   lastReward = 0;
   lastFailReason: MissionFailReason | null = null;
 
@@ -122,6 +147,9 @@ export class MissionCore {
     this.racePlace = 1;
     this.packageCondition = PACKAGE_START_CONDITION;
     this.reachedHideout = false;
+    this.shadowDist = 0;
+    this.shadowFarSec = 0;
+    this.shadowHoldSec = 0;
     this.lastReward = 0;
     this.lastFailReason = null;
   }
@@ -138,6 +166,9 @@ export class MissionCore {
     this.racePlace = 1;
     this.packageCondition = PACKAGE_START_CONDITION;
     this.reachedHideout = false;
+    this.shadowDist = 0;
+    this.shadowFarSec = 0;
+    this.shadowHoldSec = 0;
     this.lastReward = 0;
     this.lastFailReason = null;
     return true;
@@ -176,6 +207,9 @@ export class MissionCore {
       typeof condition === 'number' && Number.isFinite(condition)
         ? Math.max(0, Math.min(100, condition))
         : PACKAGE_START_CONDITION;
+    this.shadowDist = 0;
+    this.shadowFarSec = 0;
+    this.shadowHoldSec = 0;
     this.lastReward = 0;
     this.lastFailReason = null;
     return true;
@@ -189,6 +223,9 @@ export class MissionCore {
     this.activeId = null;
     this.checkpointIndex = 0;
     this.timeLeftSec = 0;
+    this.shadowDist = 0;
+    this.shadowFarSec = 0;
+    this.shadowHoldSec = 0;
     return id;
   }
 
@@ -197,7 +234,9 @@ export class MissionCore {
     const id = this.activeId;
     if (!id) return null;
     const def = MISSION_DEFS[id];
-    if (def.kind === 'escape') return def.checkpoints[0] ?? null;
+    if (def.kind === 'escape' || def.kind === 'shadow' || def.kind === 'heist') {
+      return def.checkpoints[0] ?? null;
+    }
     if (this.checkpointIndex >= def.checkpoints.length) return null;
     return def.checkpoints[this.checkpointIndex] ?? null;
   }
@@ -247,6 +286,25 @@ export class MissionCore {
     }
     if (snapshot.playerDead) {
       this.fail(id, 'wasted', out);
+      return;
+    }
+
+    if (id === 'shadow') {
+      this.tickShadow(step, def, snapshot, out);
+      return;
+    }
+    if (id === 'heist') {
+      if (snapshot.heistCarDestroyed) {
+        this.fail(id, 'vehicle_destroyed', out);
+        return;
+      }
+      const garage = def.checkpoints[0]!;
+      if (
+        snapshot.heistCarEntered &&
+        distance2D(snapshot.x, snapshot.z, garage.x, garage.z) <= garage.radius
+      ) {
+        this.complete(id, HEIST_REWARD, 'Vipera RS in der Garage abgeliefert', out);
+      }
       return;
     }
 
@@ -300,6 +358,51 @@ export class MissionCore {
       timeLeftSec: this.timeLeftSec,
       message: `Checkpoint ${this.checkpointIndex}/${total} · weiter zu: ${next.label}`,
     });
+  }
+
+  /** Schattenfahrt: Abstand halten, Zielwagen stoppen oder am Zielort 3 s nah bleiben. */
+  private tickShadow(
+    step: number,
+    def: MissionDef,
+    snapshot: MissionSnapshot,
+    out: MissionSignal[],
+  ): void {
+    const id = def.id;
+    const destination = def.checkpoints[0]!;
+    const tx = snapshot.targetX ?? destination.x;
+    const tz = snapshot.targetZ ?? destination.z;
+    const dist = distance2D(snapshot.x, snapshot.z, tx, tz);
+    this.shadowDist = dist;
+
+    // Zielauto ausgeschieden (HP 0 / gerammt) → Verfolgung sofort gewonnen.
+    if (snapshot.targetDestroyed) {
+      this.complete(id, SHADOW_REWARD, 'Zielauto gestoppt', out);
+      return;
+    }
+
+    if (snapshot.targetStopped) {
+      this.shadowFarSec = 0;
+      if (dist <= SHADOW_FINISH_RADIUS) {
+        this.shadowHoldSec += step;
+        if (this.shadowHoldSec >= SHADOW_HOLD_SEC) {
+          this.complete(id, SHADOW_REWARD, 'Zielauto gestellt', out);
+        }
+      } else {
+        this.shadowHoldSec = 0;
+      }
+      return;
+    }
+
+    this.shadowHoldSec = 0;
+    if (dist > SHADOW_LEASH_DIST) {
+      this.shadowFarSec += step;
+      if (this.shadowFarSec >= SHADOW_FAR_GRACE_SEC) {
+        this.fail(id, 'escaped', out);
+      }
+    } else if (this.shadowFarSec > 0) {
+      // Wieder in Reichweite: Puffer baut sich doppelt so schnell ab.
+      this.shadowFarSec = Math.max(0, this.shadowFarSec - step * 2);
+    }
   }
 
   private complete(id: MissionId, reward: number, detail: string, out: MissionSignal[]): void {

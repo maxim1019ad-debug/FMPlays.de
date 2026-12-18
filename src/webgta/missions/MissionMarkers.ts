@@ -4,7 +4,7 @@ import type { MissionId } from './types';
 
 const RING_RADIUS = 4;
 const BEAM_HEIGHT = 16;
-const START_MARKER_COUNT = 3;
+const START_MARKER_COUNT = 5;
 
 export interface StartMarkerPosition {
   id: MissionId;
@@ -109,7 +109,7 @@ export class MissionMarkers {
     return { group, ring, beam, phase, active: false };
   }
 
-  /** Setzt die drei Missionsstart-Marker (gelb). */
+  /** Setzt die Missionsstart-Marker (gelb). */
   setStarts(positions: readonly StartMarkerPosition[]): void {
     for (let i = 0; i < this.startSlots.length; i += 1) {
       const slot = this.startSlots[i]!;

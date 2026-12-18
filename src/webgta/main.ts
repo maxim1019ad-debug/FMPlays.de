@@ -1161,9 +1161,8 @@ async function boot(): Promise<void> {
       const pz = vehicles.manager.active && !vehicles.manager.active.physics.destroyed
         ? vehicles.manager.active.physics.z
         : player.controller.position.z;
-      for (const id of ['race', 'escape', 'delivery'] as const) {
-        const start = state.starts[id];
-        if (Math.hypot(px - start.x, pz - start.z) <= 8) return true;
+      for (const start of Object.values(state.starts)) {
+        if (start && Math.hypot(px - start.x, pz - start.z) <= 8) return true;
       }
       return false;
     },
