@@ -9,6 +9,7 @@ import { createWorldMaterials, type WorldMaterials } from './materials';
 import { getMinimapData, type MinimapData } from './minimapData';
 import { DestructiblePropSystem, PropLibrary, type PropStats } from './props';
 import { getRoadGraph, type RoadGraph } from './roadGraph';
+import { RealTextureStore } from './realAssets';
 import { ChunkStreamer } from './streamer';
 import { getRampHeight } from './cityPlan';
 
@@ -68,6 +69,8 @@ export class World {
 
   props!: DestructiblePropSystem;
   private materials!: WorldMaterials;
+  private realTextures: RealTextureStore | null = null;
+  private rain: { registerSurface(material: THREE.MeshStandardMaterial): void; unregisterSurface(material: THREE.MeshStandardMaterial): void } | null = null;
   private propLibrary!: PropLibrary;
   private resources!: ChunkResources;
   private streamer!: ChunkStreamer<LoadedChunk>;
@@ -97,7 +100,17 @@ export class World {
 
   private async init(): Promise<void> {
     const started = typeof performance !== 'undefined' ? performance.now() : 0;
-    this.materials = createWorldMaterials(this.options.textures);
+    const preset = GRAPHICS_PRESETS[this.options.preset ?? 'medium'];
+    const store = new RealTextureStore();
+    const maxTextureSize = preset.textureSize <= 256 ? 512 : preset.textureSize <= 512 ? 1024 : 2048;
+    await store.load({
+      base: this.options.assetBase ?? MODEL_BASE,
+      maxSize: maxTextureSize,
+      anisotropy: preset.anisotropy,
+    });
+    this.realTextures = store;
+    this.materials = createWorldMaterials(this.options.textures, store);
+    this.materials.setWindowGlow(0.3);
 
     // Assets laden (mit Fortschritt für das Ladeoverlay).
     const loadPromise = this.assets.loadAll(this.options.assetBase ?? MODEL_BASE, 8);
@@ -224,6 +237,23 @@ export class World {
     return getRampHeight(x, z);
   }
 
+  /** Nachtfenster/Leuchtreklamen steuern (0 = Tag, 1 = volle Nacht; kommt aus dem Tag-/Nacht-Zyklus). */
+  setNightGlow(glow: number): void {
+    this.materials?.setWindowGlow(glow);
+  }
+
+  /** Registriert Straßen-/Gehwegmaterialien beim Regen-System (nasse, glänzende Oberflächen). */
+  attachRain(rain: {
+    registerSurface(material: THREE.MeshStandardMaterial): void;
+    unregisterSurface(material: THREE.MeshStandardMaterial): void;
+  }): void {
+    if (this.rain) return;
+    this.rain = rain;
+    rain.registerSurface(this.materials.road);
+    rain.registerSurface(this.materials.sidewalk);
+    rain.registerSurface(this.materials.concreteGround);
+  }
+
   /** Rammstoß: trifft alle stehenden Props im Umkreis und lässt sie in Stoßrichtung umfallen. */
   ram(x: number, z: number, dirX: number, dirZ: number, strength: number, radius = 2.4): number {
     if (this.disposed) return 0;
@@ -241,6 +271,7 @@ export class World {
     this.streamer.update(focusX, focusZ, this.radiusChunks, CHUNKS_PER_SIDE - 1, 1, focusX, focusZ);
     this.updateSignals(elapsedSeconds);
     this.props.update(dt);
+    this.materials.updateWater(elapsedSeconds);
   }
 
   private updateSignals(elapsedSeconds: number): void {
@@ -294,8 +325,16 @@ export class World {
     this.globalGeometries.length = 0;
     this.root.removeFromParent();
     this.root.clear();
+    if (this.rain && this.materials) {
+      this.rain.unregisterSurface(this.materials.road);
+      this.rain.unregisterSurface(this.materials.sidewalk);
+      this.rain.unregisterSurface(this.materials.concreteGround);
+    }
+    this.rain = null;
     this.propLibrary?.dispose();
     this.materials?.dispose();
+    this.realTextures?.dispose();
+    this.realTextures = null;
     this.assets.dispose();
   }
 }

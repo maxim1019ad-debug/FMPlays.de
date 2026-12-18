@@ -88,6 +88,19 @@ export const MODEL_FILES: Readonly<Record<string, { path: string; category: Mode
   'traffic-light': { path: 'city/roads/traffic-light.glb', category: 'prop' },
   cone: { path: 'city/roads/construction-cone.glb', category: 'prop' },
   'sign-stop': { path: 'city/roads/road-sign-stop.glb', category: 'prop' },
+  // Echte Modelle (Poly Haven, CC0) unter real/models/
+  'real-lamp': { path: 'real/models/street_lamp_01/street_lamp_01_1k.gltf', category: 'prop' },
+  'real-bench': { path: 'real/models/painted_wooden_bench/painted_wooden_bench_1k.gltf', category: 'prop' },
+  'real-trashcan': { path: 'real/models/metal_trash_can/metal_trash_can_1k.gltf', category: 'prop' },
+  'real-hydrant': { path: 'real/models/fire_hydrant/fire_hydrant_1k.gltf', category: 'prop' },
+  'real-planter': { path: 'real/models/planter_box_01/planter_box_01_1k.gltf', category: 'prop' },
+  'real-tree': { path: 'real/models/quiver_tree_02/quiver_tree_02_1k.gltf', category: 'nature' },
+  'real-bush-a': { path: 'real/models/shrub_02/shrub_02_1k.gltf', category: 'nature' },
+  'real-bush-b': { path: 'real/models/shrub_03/shrub_03_1k.gltf', category: 'nature' },
+  'real-bush-c': { path: 'real/models/shrub_04/shrub_04_1k.gltf', category: 'nature' },
+  'real-bush-d': { path: 'real/models/fern_02/fern_02_1k.gltf', category: 'nature' },
+  'real-rock': { path: 'real/models/rock_07/rock_07_1k.gltf', category: 'nature' },
+  'real-boulder': { path: 'real/models/boulder_01/boulder_01_1k.gltf', category: 'nature' },
 };
 
 /** Mathematisch identische, aber robuste Normalisierung eines GLB zu einer Vorlage. */
@@ -152,17 +165,31 @@ function buildTemplate(key: string, category: ModelTemplate['category'], gltf: {
     part.geometry.computeBoundingSphere();
     const material = part.material as THREE.MeshStandardMaterial;
     const adjust = material.clone();
+    const isReal = key.startsWith('real-');
     if (adjust.map) {
       adjust.map.colorSpace = THREE.SRGBColorSpace;
       adjust.map.anisotropy = Math.max(adjust.map.anisotropy, 4);
+      adjust.map.anisotropy = Math.max(adjust.map.anisotropy, 8);
     }
-    adjust.envMapIntensity = 0.7;
-    if (typeof adjust.roughness === 'number' && category !== 'building') {
-      adjust.roughness = Math.max(adjust.roughness, 0.55);
+    for (const tex of [adjust.normalMap, adjust.roughnessMap, adjust.emissiveMap]) {
+      if (tex) tex.anisotropy = Math.max(tex.anisotropy, 4);
     }
-    if (category === 'nature') {
-      // Kenney-Natur ist sehr knallig → etwas gedecktere Farben für die Stadt.
-      adjust.color.multiply(new THREE.Color(0.82, 0.88, 0.76));
+    adjust.envMapIntensity = isReal ? 1.0 : 0.7;
+    if (isReal) {
+      // Poly Haven bringt echte PBR-Materialien mit – Werte weitgehend erhalten.
+      if (category === 'nature') adjust.side = THREE.DoubleSide;
+      if (adjust.transparent) {
+        adjust.depthWrite = false;
+      }
+      if (adjust.alphaTest > 0) adjust.alphaTest = Math.max(0.35, adjust.alphaTest);
+    } else {
+      if (typeof adjust.roughness === 'number' && category !== 'building') {
+        adjust.roughness = Math.max(adjust.roughness, 0.55);
+      }
+      if (category === 'nature') {
+        // Kenney-Natur ist sehr knallig → etwas gedecktere Farben für die Stadt.
+        adjust.color.multiply(new THREE.Color(0.82, 0.88, 0.76));
+      }
     }
     adjust.needsUpdate = true;
     parts.push({ geometry: part.geometry, material: adjust });

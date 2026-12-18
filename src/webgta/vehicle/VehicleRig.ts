@@ -2,6 +2,32 @@ import * as THREE from 'three';
 import type { VehicleTemplate, WheelKey } from './VehicleAssets';
 import { clamp, lerp, type VehicleSpec } from './vehicleData';
 
+const upgradedMaterials = new WeakSet<THREE.Material>();
+
+/** Verbessert Reifen-, Chrom- und Metallmaterialien der Fahrzeugmodelle einmalig (geteilt). */
+function upgradeCarPartMaterial(material: THREE.MeshStandardMaterial, label: string): void {
+  if (upgradedMaterials.has(material)) return;
+  upgradedMaterials.add(material);
+  const l = label.toLowerCase();
+  if (/tire|tyre|rubber/.test(l)) {
+    material.roughness = 0.92;
+    material.metalness = 0.02;
+    material.envMapIntensity = 0.4;
+    material.color.multiplyScalar(0.82);
+  } else if (/chrome|metal|rim|alloy|hub|steel|bumper|trim/.test(l)) {
+    material.metalness = Math.max(material.metalness, 0.9);
+    material.roughness = Math.min(material.roughness, 0.18);
+    material.envMapIntensity = Math.max(material.envMapIntensity, 1.65);
+  } else if (/glass|window/.test(l)) {
+    material.roughness = Math.min(material.roughness, 0.05);
+    material.envMapIntensity = Math.max(material.envMapIntensity, 1.8);
+  } else if (/leather|interior|seat/.test(l)) {
+    material.roughness = Math.max(material.roughness, 0.72);
+    material.metalness = 0;
+  }
+  material.needsUpdate = true;
+}
+
 export interface RigVisualState {
   vLong: number;
   speed: number;
@@ -91,23 +117,26 @@ export class VehicleRig {
 
     this.bodyMaterial = new THREE.MeshPhysicalMaterial({
       color: spec.bodyColor,
-      metalness: 0.55,
-      roughness: 0.3,
+      metalness: 0.62,
+      roughness: 0.27,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.06,
-      envMapIntensity: 1.25,
+      clearcoatRoughness: 0.045,
+      envMapIntensity: 1.45,
+      sheen: 0.25,
+      sheenColor: new THREE.Color(0xffffff),
+      sheenRoughness: 0.35,
     });
     this.ownedMaterials.push(this.bodyMaterial);
 
     this.glassMaterial = new THREE.MeshPhysicalMaterial({
-      color: 0x0a1118,
-      metalness: 0.35,
-      roughness: 0.05,
+      color: 0x060b10,
+      metalness: 0.5,
+      roughness: 0.04,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.03,
+      clearcoatRoughness: 0.025,
       transparent: true,
-      opacity: 0.8,
-      envMapIntensity: 1.9,
+      opacity: 0.82,
+      envMapIntensity: 2.1,
     });
     this.ownedMaterials.push(this.glassMaterial);
 
@@ -314,9 +343,10 @@ export class VehicleRig {
     rimGeo.rotateZ(Math.PI / 2);
     const hubGeo = this.trackGeometry(new THREE.CylinderGeometry(wheelRadius * 0.2, wheelRadius * 0.2, wheelWidth + 0.06, 8));
     hubGeo.rotateZ(Math.PI / 2);
-    const tireMat = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.85, metalness: 0.05 });
-    const rimMat = new THREE.MeshStandardMaterial({ color: 0xc8ccd4, roughness: 0.25, metalness: 0.95 });
-    const hubMat = new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.4, metalness: 0.8 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x0d0e11, roughness: 0.92, metalness: 0.02, envMapIntensity: 0.4 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0xd4d8de, roughness: 0.16, metalness: 1.0, envMapIntensity: 1.7 });
+    const hubMat = new THREE.MeshStandardMaterial({ color: 0x2a2d33, roughness: 0.3, metalness: 0.9, envMapIntensity: 1.4 });
+    const spokeGeo = this.trackGeometry(new THREE.BoxGeometry(wheelWidth * 0.62, wheelRadius * 1.72, wheelRadius * 0.1));
     this.ownedMaterials.push(tireMat, rimMat, hubMat);
 
     const layout: { key: WheelKey; x: number; z: number; front: boolean }[] = [
@@ -335,6 +365,11 @@ export class VehicleRig {
       const rim = new THREE.Mesh(rimGeo, rimMat);
       const hub = new THREE.Mesh(hubGeo, hubMat);
       spinGroup.add(tire, rim, hub);
+      for (let s = 0; s < 3; s += 1) {
+        const spoke = new THREE.Mesh(spokeGeo, rimMat);
+        spoke.rotation.x = (s / 3) * Math.PI;
+        spinGroup.add(spoke);
+      }
       group.add(steerPivot);
       this.wheels.push({ key: w.key, steerPivot, spinGroup, radius: wheelRadius, front: w.front });
       const offset = new THREE.Vector3(w.x, 0, w.z);
@@ -390,6 +425,10 @@ export class VehicleRig {
         object.castShadow = true;
         this.allBodyMeshes.push(object);
       } else {
+        const mats = Array.isArray(object.material) ? object.material : [object.material];
+        for (const mat of mats) {
+          if (mat instanceof THREE.MeshStandardMaterial) upgradeCarPartMaterial(mat, `${name} ${matName}`);
+        }
         object.castShadow = object.castShadow || /wheel|tire|tyre/.test(name) || /wheel|tire|tyre/.test(matName);
         this.shadowMeshes.push(object);
       }

@@ -19,9 +19,10 @@ import {
   type BuildingSpec,
   type DistrictId,
 } from './cityPlan';
+import { addLandmarks, addRealBuilding, type BuildingBuilders, type SignRequest } from './buildings';
 import type { ColliderWorld } from './colliders';
 import { GeoBuilder } from './geo';
-import type { WorldMaterials } from './materials';
+import type { FacadeMaterialKey, WorldMaterials } from './materials';
 import { DestructiblePropSystem, type DestructibleKind, type PropLibrary } from './props';
 import { getRoadGraph, getSignalGroupColor, nodeIdAt, type RoadGraphNode } from './roadGraph';
 import type { AssetLibrary } from './assets';
@@ -115,19 +116,6 @@ function composeMatrix(
   return new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), quaternion, new THREE.Vector3(sx, sy, sz));
 }
 
-function addBuildingBatch(
-  batches: Map<string, THREE.Matrix4[]>,
-  key: string,
-  matrix: THREE.Matrix4,
-): void {
-  let list = batches.get(key);
-  if (!list) {
-    list = [];
-    batches.set(key, list);
-  }
-  list.push(matrix);
-}
-
 /** Farbe eines Ampel-Leuchtmittels (HDR-Werte für Bloom bei aktiven Lampen). */
 export function setSignalLampColor(out: THREE.Color, state: SignalColor, lamp: 0 | 1 | 2): void {
   const active = (lamp === 0 && state === 'red') || (lamp === 1 && state === 'yellow') || (lamp === 2 && state === 'green');
@@ -172,6 +160,7 @@ export function updateChunkSignals(block: SignalBlock, timeSeconds: number, grap
 
 export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedChunk {
   const key = chunkKey(cx, cz);
+  const bundleKey = key;
   const bounds = chunkBounds(cx, cz);
   const centerX = (bounds.x0 + bounds.x1) / 2;
   const centerZ = (bounds.z0 + bounds.z1) / 2;
@@ -192,10 +181,29 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
   const merged: THREE.BufferGeometry[] = [];
   const instanced: THREE.InstancedMesh[] = [];
 
-  const buildingBatches = new Map<string, THREE.Matrix4[]>();
-  const fallbackMatrices: THREE.Matrix4[] = [];
+  const facadeKeys: readonly FacadeMaterialKey[] = ['glass', 'office', 'officeAlt', 'modern', 'residential', 'brick', 'steel', 'roof', 'concrete', 'metal'];
+  const buildingBuilders = {} as BuildingBuilders;
+  for (const key of facadeKeys) buildingBuilders[key] = new GeoBuilder();
+  buildingBuilders.windowGlass = new GeoBuilder();
+  buildingBuilders.windowLit = new GeoBuilder();
+  buildingBuilders.neon = new GeoBuilder();
+  const signRequests: SignRequest[] = [];
+
   const vegetationBatches = new Map<string, { tile: string; model: string; matrices: THREE.Matrix4[] }>();
-  const fallbackBuildingMaterial = materials.fallbackBuilding[district];
+  const propBatches = new Map<string, { model: string; matrices: THREE.Matrix4[] }>();
+
+  const addPropInstance = (modelKey: string, matrix: THREE.Matrix4): boolean => {
+    const template = assets.get(modelKey);
+    if (!template || template.parts.length === 0) return false;
+    const batchKey = `${modelKey}|${bundleKey}`;
+    let batch = propBatches.get(batchKey);
+    if (!batch) {
+      batch = { model: modelKey, matrices: [] };
+      propBatches.set(batchKey, batch);
+    }
+    batch.matrices.push(matrix);
+    return true;
+  };
 
   const addCollider = (
     x0: number,
@@ -236,40 +244,62 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
 
   const addBuildingsToBatch = (specs: BuildingSpec[], baseY: number): void => {
     for (const spec of specs) {
-      const template = assets.get(spec.key);
-      if (template && template.parts.length > 0) {
-        addBuildingBatch(
-          buildingBatches,
-          spec.key,
-          composeMatrix(spec.x, baseY, spec.z, spec.yaw, spec.w / template.aspectX, spec.h, spec.d / template.aspectZ),
-        );
-      } else {
-        fallbackMatrices.push(composeMatrix(spec.x, baseY, spec.z, spec.yaw, spec.w, spec.h, spec.d));
-      }
+      addRealBuilding(buildingBuilders, spec, district, baseY, signRequests);
       addCollider(spec.x - spec.w / 2, spec.x + spec.w / 2, baseY, baseY + spec.h, spec.z - spec.d / 2, spec.z + spec.d / 2, 'building');
     }
   };
 
+  // Echte Poly-Haven-Modelle ersetzen die Low-Poly-Vegetation, wo passende Modelle geladen sind.
+  const pickRealVeg = (key: string, x: number, z: number): string => {
+    const h = (Math.round(x * 13.7) * 73856093) ^ (Math.round(z * 29.3) * 19349663);
+    const pick = (list: readonly string[]): string => list[Math.abs(h) % list.length]!;
+    if (key === 'tree_default' || key === 'tree_oak' || key === 'tree_detailed') return 'real-tree';
+    if (key === 'tree_small') return 'real-tree';
+    if (key === 'bush') return pick(['real-bush-a', 'real-bush-b', 'real-bush-c', 'real-bush-d']);
+    if (key === 'rock') return pick(['real-rock', 'real-boulder']);
+    return key;
+  };
+
   const addVegetation = (plan: BlockPlan, baseY: number): void => {
     for (const veg of plan.vegetation) {
-      const template = assets.get(veg.key);
+      let modelKey = veg.key;
+      let height = veg.height;
+      const realKey = pickRealVeg(veg.key, veg.x, veg.z);
+      if (realKey !== veg.key && assets.get(realKey)) {
+        modelKey = realKey;
+        if (veg.key === 'tree_small') height *= 0.62;
+        if (veg.key === 'bush') height *= 0.9;
+        if (modelKey === 'real-bush-d') height *= 0.55;
+        if (modelKey.startsWith('real-bush')) height = Math.max(0.55, height);
+      }
+      const template = assets.get(modelKey);
       if (!template || template.parts.length === 0) continue;
       const tile = plan.key;
-      const batchKey = `${tile}|${veg.key}`;
+      const batchKey = `${tile}|${modelKey}`;
       let batch = vegetationBatches.get(batchKey);
       if (!batch) {
-        batch = { tile, model: veg.key, matrices: [] };
+        batch = { tile, model: modelKey, matrices: [] };
         vegetationBatches.set(batchKey, batch);
       }
       const y = getGroundHeight(veg.x, veg.z) + 0.01;
       batch.matrices.push(
-        composeMatrix(veg.x, Number.isFinite(y) ? y : baseY, veg.z, veg.yaw, veg.height * template.aspectX, veg.height, veg.height * template.aspectZ),
+        composeMatrix(veg.x, Number.isFinite(y) ? y : baseY, veg.z, veg.yaw, height * template.aspectX, height, height * template.aspectZ),
       );
     }
   };
 
   const addBenches = (plan: BlockPlan, baseY: number): void => {
+    const benchTemplate = assets.get('real-bench');
     for (const bench of plan.benches) {
+      if (benchTemplate && benchTemplate.parts.length > 0) {
+        const y = getGroundHeight(bench.x, bench.z) + 0.01;
+        const h = 0.86;
+        addPropInstance(
+          'real-bench',
+          composeMatrix(bench.x, Number.isFinite(y) ? y : baseY, bench.z, bench.yaw + Math.PI / 2, h * benchTemplate.aspectX, h, h * benchTemplate.aspectZ),
+        );
+        continue;
+      }
       const cos = Math.cos(bench.yaw);
       const sin = Math.sin(bench.yaw);
       const alongX = Math.abs(cos) > 0.5;
@@ -323,7 +353,7 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
         // Niedrige Brüstung am Strandrand
         concreteBuilder.addBox((x0 + x1) / 2, 0.42, 659.6, x1 - x0, 0.52, 0.3, COL.promenadeRail);
         // Sandstrand z 660..720 (fällt zum Wasser ab)
-        sandBuilder.addSlopedQuadZ(x0, x1, 660, 720, 0.05, -0.38, 0xffffff);
+        sandBuilder.addSlopedQuadZ(x0, x1, 660, 720, 0.05, -0.38, 0xffffff, 7);
       }
       addBenches(plan, 0.16);
       addVegetation(plan, 0.16);
@@ -411,7 +441,7 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     if (lotW > 0.5 && lotD > 0.5) {
       if (plan.surface === 'concrete') concreteBuilder.addGroundQuad(lotCX, lotCZ, lotW, lotD, planBaseY, district === 'downtown' ? 0xb4b8c0 : 0xd2cdc0);
       else if (plan.surface === 'grass') grassBuilder.addGroundQuad(lotCX, lotCZ, lotW, lotD, planBaseY, 0xffffff, 7);
-      else if (plan.surface === 'sand') sandBuilder.addGroundQuad(lotCX, lotCZ, lotW, lotD, planBaseY, 0xffffff);
+      else if (plan.surface === 'sand') sandBuilder.addGroundQuad(lotCX, lotCZ, lotW, lotD, planBaseY, 0xffffff, 7);
       else if (plan.surface === 'asphalt') roadBuilder.addGroundQuad(lotCX, lotCZ, lotW, lotD, planBaseY, 0xffffff, 7);
     }
 
@@ -420,6 +450,34 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     addVegetation(plan, planBaseY);
     addBenches(plan, planBaseY);
     addRampGeometry(plan);
+
+    // Straßenmöbel aus echten Modellen: Hydrant am Blockrand, Pflanzkübel in Parks/Plätzen.
+    const hydrantTemplate = assets.get('real-hydrant');
+    if (hydrantTemplate && hydrantTemplate.parts.length > 0) {
+      const hx = b.x0 + 2.4;
+      const hz = b.z0 + 2.4;
+      const hy = getGroundHeight(hx, hz) + 0.01;
+      const h = 0.8;
+      addPropInstance(
+        'real-hydrant',
+        composeMatrix(hx, Number.isFinite(hy) ? hy : planBaseY, hz, ((plan.bx * 7 + plan.bz * 13) % 4) * (Math.PI / 2), h * hydrantTemplate.aspectX, h, h * hydrantTemplate.aspectZ),
+      );
+    }
+    const planterTemplate = assets.get('real-planter');
+    if (planterTemplate && planterTemplate.parts.length > 0 && (plan.kind === 'park' || plan.kind === 'plaza' || plan.kind === 'beachPark')) {
+      const p1x = lot.x0 + 3.2;
+      const p1z = lot.z0 + 3.2;
+      const p2x = lot.x1 - 3.2;
+      const p2z = lot.z1 - 3.2;
+      for (const [px, pz, yaw] of [[p1x, p1z, 0], [p2x, p2z, Math.PI]] as const) {
+        const py = getGroundHeight(px, pz);
+        const h = 0.95;
+        addPropInstance(
+          'real-planter',
+          composeMatrix(px, Number.isFinite(py) ? py : planBaseY, pz, yaw, h * planterTemplate.aspectX, h, h * planterTemplate.aspectZ),
+        );
+      }
+    }
 
     // --- Containerstapel
     for (const c of plan.containers) {
@@ -531,14 +589,33 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
   addMergedMesh(concreteBuilder, materials.concrete, 'concrete', true);
   addMergedMesh(markingBuilder, materials.markings, 'markings', false);
 
-  // ---------------------------------------------------------------- Instanzen: Gebäude
-  for (const [modelKey, matrices] of buildingBatches) {
-    const template = assets.get(modelKey);
-    if (!template || matrices.length === 0) continue;
+  // ---------------------------------------------------------------- Gebäude (mehrteilig, echte Fassaden)
+  addLandmarks(cx, cz, buildingBuilders);
+  for (const fk of facadeKeys) {
+    addMergedMesh(buildingBuilders[fk], materials.facades[fk], `bld_${fk}`, true);
+  }
+  addMergedMesh(buildingBuilders.windowGlass, materials.windowGlass, 'bld_glass', false);
+  addMergedMesh(buildingBuilders.windowLit, materials.windowLit, 'bld_winlit', false);
+  addMergedMesh(buildingBuilders.neon, materials.neon, 'bld_neon', false);
+  for (const sign of signRequests) {
+    const mesh = new THREE.Mesh(materials.signPlane, materials.signs[sign.label]);
+    mesh.name = `sign_${sign.label}_${key}`;
+    mesh.position.set(sign.x, sign.y, sign.z);
+    mesh.rotation.y = sign.yaw;
+    mesh.scale.set(sign.w, sign.h, 1);
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    root.add(mesh);
+  }
+
+  // ---------------------------------------------------------------- Instanzen: echte Props (Bänke, Hydranten, Pflanzkübel)
+  for (const batch of propBatches.values()) {
+    const template = assets.get(batch.model);
+    if (!template || batch.matrices.length === 0) continue;
     for (const part of template.parts) {
-      const mesh = new THREE.InstancedMesh(part.geometry, part.material, matrices.length);
-      mesh.name = `bld_${modelKey}_${key}`;
-      for (let i = 0; i < matrices.length; i += 1) mesh.setMatrixAt(i, matrices[i]!);
+      const mesh = new THREE.InstancedMesh(part.geometry, part.material, batch.matrices.length);
+      mesh.name = `propb_${batch.model}_${key}`;
+      for (let i = 0; i < batch.matrices.length; i += 1) mesh.setMatrixAt(i, batch.matrices[i]!);
       mesh.instanceMatrix.needsUpdate = true;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
@@ -546,17 +623,6 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
       instanced.push(mesh);
       root.add(mesh);
     }
-  }
-  if (fallbackMatrices.length > 0) {
-    const mesh = new THREE.InstancedMesh(materials.fallbackUnitBox, fallbackBuildingMaterial, fallbackMatrices.length);
-    mesh.name = `bld_fallback_${key}`;
-    for (let i = 0; i < fallbackMatrices.length; i += 1) mesh.setMatrixAt(i, fallbackMatrices[i]!);
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    mesh.computeBoundingSphere();
-    instanced.push(mesh);
-    root.add(mesh);
   }
 
   // ---------------------------------------------------------------- Instanzen: Vegetation (je 80-m-Kachel)

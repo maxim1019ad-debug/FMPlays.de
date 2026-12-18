@@ -1,11 +1,28 @@
 import * as THREE from 'three';
-import type { TextureLibrary } from '../gfx/ProceduralTextures';
+import { fbm2D } from '../gfx/noise';
+import { heightCanvasToNormalCanvas, type TextureLibrary } from '../gfx/ProceduralTextures';
 import { DISTRICT_IDS, type DistrictId } from './cityPlan';
+import type { RealTextureSet, RealTextureStore } from './realAssets';
 
 /**
  * Gemeinsame Materialien der Welt. Sie werden EINMAL erzeugt, von allen Chunks geteilt
  * und erst beim Entsorgen der Welt freigegeben (nicht beim Chunk-Entladen).
+ * Bevorzugt echte PBR-Texturen (ambientCG, CC0); fehlen sie, greift der prozedurale Fallback.
  */
+
+export type FacadeMaterialKey =
+  | 'glass'
+  | 'office'
+  | 'officeAlt'
+  | 'modern'
+  | 'residential'
+  | 'brick'
+  | 'steel'
+  | 'roof'
+  | 'concrete'
+  | 'metal';
+
+export type SignKey = 'neon-heights' | 'grand-lagoon' | 'neon-medical' | 'polizei' | 'eisenkai';
 
 export interface WorldMaterials {
   /** Grundfläche je Distrikt (Beton / Gras / Sand). */
@@ -19,28 +36,66 @@ export interface WorldMaterials {
   concrete: THREE.MeshStandardMaterial;
   /** Fahrbahnmarkierungen über Vertex-Farben. */
   markings: THREE.MeshStandardMaterial;
-  water: THREE.MeshStandardMaterial;
+  water: THREE.MeshPhysicalMaterial;
   outerLand: THREE.MeshStandardMaterial;
   fallbackBuilding: Record<DistrictId, THREE.MeshStandardMaterial>;
+  /** Echte Fassaden-/Detailmaterialien für die mehrteiligen Gebäude. */
+  facades: Record<FacadeMaterialKey, THREE.MeshStandardMaterial>;
+  windowGlass: THREE.MeshStandardMaterial;
+  windowLit: THREE.MeshStandardMaterial;
+  /** Selbstleuchtende Neonflächen (Vertex-Farben, HDR-artig, ohne Beleuchtung). */
+  neon: THREE.MeshBasicMaterial;
+  signs: Record<SignKey, THREE.MeshBasicMaterial>;
+  signPlane: THREE.PlaneGeometry;
+  /** true, wenn mindestens die Kern-PBR-Texturen echt geladen wurden. */
+  hasRealTextures: boolean;
   fallbackUnitBox: THREE.BoxGeometry;
   signalBulb: THREE.SphereGeometry;
   signalLampMaterial: THREE.MeshBasicMaterial;
+  setWindowGlow(glow: number): void;
+  updateWater(timeSeconds: number): void;
   dispose(): void;
 }
 
+interface PbrLike {
+  map: THREE.Texture;
+  normalMap: THREE.Texture;
+  roughnessMap: THREE.Texture;
+  emissiveMap?: THREE.Texture;
+}
+
+const SIGN_DEFS: ReadonlyArray<readonly [SignKey, string, string]> = [
+  ['neon-heights', 'NEON HEIGHTS', '#35d7ff'],
+  ['grand-lagoon', 'GRAND LAGOON', '#ff4fa3'],
+  ['neon-medical', 'NEON MEDICAL', '#ff5566'],
+  ['polizei', 'POLIZEI', '#4d8cff'],
+  ['eisenkai', 'EISENKAI', '#ff8a3d'],
+];
+
+const WARM_EMISSIVE = 0xffd9a8;
+
 function pbrMaterial(
-  set: ReturnType<TextureLibrary['asphalt']>,
-  options: { metalness?: number; roughness?: number; polygonOffset?: boolean } = {},
+  set: PbrLike,
+  options: {
+    metalness?: number;
+    roughness?: number;
+    normalScale?: number;
+    envMapIntensity?: number;
+    polygonOffset?: boolean;
+    vertexColors?: boolean;
+    color?: number;
+  } = {},
 ): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({
     map: set.map,
     normalMap: set.normalMap,
-    normalScale: new THREE.Vector2(0.8, 0.8),
+    normalScale: new THREE.Vector2(options.normalScale ?? 0.9, options.normalScale ?? 0.9),
     roughnessMap: set.roughnessMap,
     roughness: options.roughness ?? 1,
     metalness: options.metalness ?? 0,
-    vertexColors: true,
-    envMapIntensity: 0.6,
+    vertexColors: options.vertexColors ?? true,
+    envMapIntensity: options.envMapIntensity ?? 0.65,
+    color: options.color ?? 0xffffff,
   });
   if (options.polygonOffset) {
     material.polygonOffset = true;
@@ -50,38 +105,73 @@ function pbrMaterial(
   return material;
 }
 
-export function createWorldMaterials(textures: TextureLibrary): WorldMaterials {
+function createWaterNormalTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) throw new Error('2D-Canvas nicht verfügbar.');
+  const image = ctx.createImageData(size, size);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const u = x / size;
+      const v = y / size;
+      // Zwei gekreuzte Wellenzüge + FBM-Rauschen, kachelbar über ganze Perioden.
+      const wave =
+        Math.sin((u * 4 + v * 2) * Math.PI * 2) * 0.45 +
+        Math.sin((u * 3 - v * 5) * Math.PI * 2 + 1.3) * 0.32 +
+        Math.sin((u * 7 + v * 3) * Math.PI * 2 + 0.4) * 0.16;
+      const ripple = fbm2D(u * 8, v * 8, 3, 41, 2, 0.55, 8);
+      const h = Math.max(0, Math.min(1, 0.5 + wave * 0.18 + (ripple - 0.5) * 0.35));
+      const i = (y * size + x) * 4;
+      const b = Math.round(h * 255);
+      image.data[i] = b;
+      image.data[i + 1] = b;
+      image.data[i + 2] = b;
+      image.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(image, 0, 0);
+  const normalCanvas = heightCanvasToNormalCanvas(canvas, 3.2);
+  const texture = new THREE.CanvasTexture(normalCanvas);
+  texture.colorSpace = THREE.NoColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.anisotropy = 4;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+export function createWorldMaterials(
+  textures: TextureLibrary,
+  real: RealTextureStore | null = null,
+): WorldMaterials {
   const owned: THREE.Material[] = [];
+  const ownedTextures: THREE.Texture[] = [];
   const track = <T extends THREE.Material>(material: T): T => {
     owned.push(material);
     return material;
   };
+  const getReal = (name: Parameters<RealTextureStore['get']>[0]): RealTextureSet | undefined => real?.get(name);
 
-  const asphaltSet = textures.asphalt(1);
-  const sidewalkSet = textures.sidewalk(1);
-  const grassSet = textures.grass(1);
+  const asphaltSet: PbrLike = getReal('Asphalt012') ?? textures.asphalt(1);
+  const sidewalkSet: PbrLike = getReal('PavingStones128') ?? textures.sidewalk(1);
+  const grassSet: PbrLike = getReal('Grass004') ?? textures.grass(1);
+  const concreteSet: PbrLike = getReal('Concrete034') ?? textures.sidewalk(2);
+  const sandSet: PbrLike = getReal('Ground054') ?? textures.sidewalk(3);
 
-  const road = track(pbrMaterial(asphaltSet, { metalness: 0.05, polygonOffset: true }));
-  const sidewalk = track(pbrMaterial(sidewalkSet, { metalness: 0.0, roughness: 0.95 }));
-  const grass = track(pbrMaterial(grassSet, { metalness: 0.0, roughness: 1 }));
+  const road = track(
+    pbrMaterial(asphaltSet, { metalness: 0.04, roughness: 0.95, normalScale: 0.95, envMapIntensity: 0.85, polygonOffset: true }),
+  );
+  const sidewalk = track(
+    pbrMaterial(sidewalkSet, { metalness: 0.0, roughness: 1, normalScale: 1.0, envMapIntensity: 0.55 }),
+  );
+  const grass = track(pbrMaterial(grassSet, { metalness: 0.0, roughness: 1, normalScale: 0.85, envMapIntensity: 0.35 }));
   const concreteGround = track(
-    new THREE.MeshStandardMaterial({
-      color: 0x9a9a96,
-      roughness: 0.9,
-      metalness: 0.02,
-      vertexColors: true,
-      envMapIntensity: 0.4,
-    }),
+    pbrMaterial(concreteSet, { metalness: 0.02, roughness: 0.97, normalScale: 0.65, envMapIntensity: 0.3, color: 0x9a9a98 }),
   );
-  const sand = track(
-    new THREE.MeshStandardMaterial({
-      color: 0xd8c48c,
-      roughness: 0.96,
-      metalness: 0,
-      vertexColors: true,
-      envMapIntensity: 0.35,
-    }),
-  );
+  const sand = track(pbrMaterial(sandSet, { metalness: 0, roughness: 1.0, normalScale: 0.9, envMapIntensity: 0.35 }));
 
   // Grundfläche je Distrikt; die Farbtönung kommt über Vertex-Farben im Chunk-Builder.
   const base: Record<DistrictId, THREE.MeshStandardMaterial> = {
@@ -92,32 +182,38 @@ export function createWorldMaterials(textures: TextureLibrary): WorldMaterials {
   };
 
   const concrete = track(
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      roughness: 0.86,
-      metalness: 0.03,
-      vertexColors: true,
-      envMapIntensity: 0.45,
-    }),
+    pbrMaterial(concreteSet, { metalness: 0.02, roughness: 0.98, normalScale: 0.7, envMapIntensity: 0.22, color: 0x6e7072 }),
   );
+  // Beton soll matt sein (keine Glanzreflexe auf Dächern/Bordsteinen).
+  concrete.roughnessMap = null;
   const markings = track(
     new THREE.MeshStandardMaterial({
       color: 0xffffff,
-      roughness: 0.62,
+      roughness: 0.55,
       metalness: 0,
       vertexColors: true,
       polygonOffset: true,
       polygonOffsetFactor: -4,
       polygonOffsetUnits: -4,
-      envMapIntensity: 0.3,
+      envMapIntensity: 0.45,
     }),
   );
+
+  // Wasser: glänzende, wellige Oberfläche mit HDRI-Reflexion.
+  const waterNormal = createWaterNormalTexture();
+  ownedTextures.push(waterNormal);
+  waterNormal.repeat.set(46, 62);
   const water = track(
-    new THREE.MeshStandardMaterial({
-      color: 0x1c6f8a,
-      roughness: 0.12,
-      metalness: 0.25,
-      envMapIntensity: 1.3,
+    new THREE.MeshPhysicalMaterial({
+      color: 0x0e5b75,
+      roughness: 0.09,
+      metalness: 0.0,
+      normalMap: waterNormal,
+      normalScale: new THREE.Vector2(0.62, 0.62),
+      clearcoat: 1,
+      clearcoatRoughness: 0.06,
+      envMapIntensity: 1.55,
+      reflectivity: 0.6,
     }),
   );
   const outerLand = track(
@@ -141,6 +237,115 @@ export function createWorldMaterials(textures: TextureLibrary): WorldMaterials {
     );
   }
 
+  // ---------------------------------------------------------------- Fassaden (echte PBR-Sets)
+  const emissiveFacades: THREE.MeshStandardMaterial[] = [];
+  const facadeMaterial = (
+    realName: Parameters<RealTextureStore['get']>[0] | null,
+    fallback: PbrLike | null,
+    options: { metalness?: number; envMapIntensity?: number; normalScale?: number; fallbackColor?: number; emissive?: boolean } = {},
+  ): THREE.MeshStandardMaterial => {
+    const realSet = realName ? getReal(realName) : undefined;
+    if (realSet) {
+      const material = new THREE.MeshStandardMaterial({
+        map: realSet.map,
+        normalMap: realSet.normalMap,
+        normalScale: new THREE.Vector2(options.normalScale ?? 0.85, options.normalScale ?? 0.85),
+        roughnessMap: realSet.roughnessMap,
+        roughness: 1,
+        metalness: options.metalness ?? 0.08,
+        envMapIntensity: options.envMapIntensity ?? 0.7,
+        vertexColors: true,
+        emissive: new THREE.Color(WARM_EMISSIVE),
+        emissiveMap: options.emissive ? realSet.emissiveMap ?? null : null,
+        emissiveIntensity: 0,
+      });
+      if (options.emissive && realSet.emissiveMap) emissiveFacades.push(material);
+      return track(material);
+    }
+    if (fallback) {
+      const material = pbrMaterial(fallback, {
+        metalness: options.metalness ?? 0.08,
+        envMapIntensity: options.envMapIntensity ?? 0.8,
+        vertexColors: true,
+      });
+      if (options.emissive && fallback.emissiveMap) {
+        material.emissive = new THREE.Color(WARM_EMISSIVE);
+        material.emissiveMap = fallback.emissiveMap;
+        material.emissiveIntensity = 0;
+        emissiveFacades.push(material);
+      }
+      return track(material);
+    }
+    return track(
+      new THREE.MeshStandardMaterial({
+        color: options.fallbackColor ?? 0x6f747c,
+        roughness: 0.86,
+        metalness: options.metalness ?? 0.05,
+        envMapIntensity: 0.6,
+      }),
+    );
+  };
+
+  const facades: Record<FacadeMaterialKey, THREE.MeshStandardMaterial> = {
+    glass: facadeMaterial('Facade021A', textures.facade('glass', 11), { metalness: 0.32, envMapIntensity: 1.1, emissive: true }),
+    office: facadeMaterial('Facade023A', textures.facade('glass', 12), { metalness: 0.22, emissive: true }),
+    officeAlt: facadeMaterial('Facade024A', textures.facade('hotel', 12), { metalness: 0.2, emissive: true }),
+    modern: facadeMaterial('Facade025A', textures.facade('hotel', 13), { metalness: 0.14, emissive: true }),
+    residential: facadeMaterial('Facade017', textures.facade('residential', 11), { metalness: 0.05, emissive: true }),
+    brick: facadeMaterial('Bricks105', textures.facade('residential', 12), { metalness: 0.02, fallbackColor: 0xb9806a }),
+    steel: facadeMaterial('CorrugatedSteel009', textures.facade('industrial', 11), { metalness: 0.38, envMapIntensity: 0.95, fallbackColor: 0x7d858d }),
+    roof: facadeMaterial('RoofingTiles013A', concreteSet, { metalness: 0.05, envMapIntensity: 0.4, fallbackColor: 0x55595e }),
+    concrete: facadeMaterial('Concrete034', concreteSet, { metalness: 0.02, envMapIntensity: 0.35, fallbackColor: 0x74787c }),
+    // Hinweis: Concrete034 ist sehr hell; die Materialfarbe dunkelt es auf realistisches Betongrau ab.
+    metal: facadeMaterial('Metal032', concreteSet, { metalness: 0.62, envMapIntensity: 0.85, fallbackColor: 0x4b5058 }),
+  };
+
+  facades.concrete.color.setHex(0x707274);
+  facades.concrete.roughnessMap = null;
+  facades.concrete.roughness = 0.96;
+  facades.concrete.envMapIntensity = 0.2;
+
+  const windowGlass = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x131d28,
+      roughness: 0.06,
+      metalness: 0.72,
+      envMapIntensity: 1.6,
+    }),
+  );
+  const windowLit = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x1b2530,
+      roughness: 0.08,
+      metalness: 0.5,
+      envMapIntensity: 1.2,
+      emissive: new THREE.Color(WARM_EMISSIVE),
+      emissiveIntensity: 0,
+    }),
+  );
+  const neon = track(
+    new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      toneMapped: false,
+    }),
+  );
+
+  const signs = {} as Record<SignKey, THREE.MeshBasicMaterial>;
+  for (const [key, text, color] of SIGN_DEFS) {
+    const map = textures.neonSign(text, color);
+    signs[key] = track(
+      new THREE.MeshBasicMaterial({
+        map,
+        transparent: true,
+        toneMapped: false,
+        side: THREE.DoubleSide,
+        depthWrite: false,
+      }),
+    );
+  }
+  const signPlane = new THREE.PlaneGeometry(1, 1);
+
   const fallbackUnitBox = new THREE.BoxGeometry(1, 1, 1);
   fallbackUnitBox.translate(0, 0.5, 0);
 
@@ -151,6 +356,8 @@ export function createWorldMaterials(textures: TextureLibrary): WorldMaterials {
       toneMapped: false,
     }),
   );
+
+  const hasRealTextures = Boolean(getReal('Asphalt012') && getReal('Facade021A'));
 
   return {
     base,
@@ -164,14 +371,32 @@ export function createWorldMaterials(textures: TextureLibrary): WorldMaterials {
     water,
     outerLand,
     fallbackBuilding,
+    facades,
+    windowGlass,
+    windowLit,
+    neon,
+    signs,
+    signPlane,
+    hasRealTextures,
     fallbackUnitBox,
     signalBulb,
     signalLampMaterial,
+    setWindowGlow(glow: number): void {
+      const value = Math.max(0, Math.min(1.2, glow));
+      for (const material of emissiveFacades) material.emissiveIntensity = value * 1.75;
+      windowLit.emissiveIntensity = value * 2.0;
+    },
+    updateWater(timeSeconds: number): void {
+      waterNormal.offset.set(timeSeconds * 0.013, timeSeconds * 0.021);
+    },
     dispose(): void {
       for (const material of owned) material.dispose();
+      for (const texture of ownedTextures) texture.dispose();
       fallbackUnitBox.dispose();
       signalBulb.dispose();
+      signPlane.dispose();
       owned.length = 0;
+      ownedTextures.length = 0;
     },
   };
 }

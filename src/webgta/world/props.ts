@@ -129,7 +129,14 @@ export class PropLibrary {
 
   private buildVisual(kind: DestructibleKind, assets: AssetLibrary): PropVisual {
     const fallback = buildProcedural(kind);
-    const template = kind === 'lamp' ? assets.get('lamp') : kind === 'dumpster' ? assets.get('dumpster') : undefined;
+    const template =
+      kind === 'lamp'
+        ? assets.get('real-lamp') ?? assets.get('lamp')
+        : kind === 'dumpster'
+          ? assets.get('dumpster')
+          : kind === 'trashcan'
+            ? assets.get('real-trashcan')
+            : undefined;
     if (template && template.parts.length > 0) {
       const def = PROP_DEFS[kind];
       const source = template.parts[0]!;
@@ -143,6 +150,10 @@ export class PropLibrary {
       } else {
         sx = (def.halfWidth * 2) / template.aspectX;
         sz = (def.halfDepth * 2) / template.aspectZ;
+        // Echte Modelle haben oft ein anderes Seitenverhältnis: Breite/Tiefe auf den Kollider begrenzen.
+        const maxSpan = Math.max(def.halfWidth, def.halfDepth) * 2;
+        sx = Math.min(sx, maxSpan);
+        sz = Math.min(sz, maxSpan);
       }
       geometry.applyMatrix4(new THREE.Matrix4().makeScale(sx, sy, sz));
       geometry.computeBoundingBox();

@@ -84,6 +84,101 @@ export class GeoBuilder {
     }
   }
 
+  /** Viereck mit frei wählbaren UV-Koordinaten (für gekachelte Fassaden mit Versatz). */
+  addQuadUV(
+    p0: [number, number, number],
+    p1: [number, number, number],
+    p2: [number, number, number],
+    p3: [number, number, number],
+    color: number | THREE.Color,
+    uv0: [number, number],
+    uv1: [number, number],
+    uv2: [number, number],
+    uv3: [number, number],
+  ): void {
+    this.setColor(color);
+    const ux = p1[0] - p0[0];
+    const uy = p1[1] - p0[1];
+    const uz = p1[2] - p0[2];
+    const vx = p3[0] - p0[0];
+    const vy = p3[1] - p0[1];
+    const vz = p3[2] - p0[2];
+    let nx = uy * vz - uz * vy;
+    let ny = uz * vx - ux * vz;
+    let nz = ux * vy - uy * vx;
+    const len = Math.hypot(nx, ny, nz) || 1;
+    nx /= len;
+    ny /= len;
+    nz /= len;
+    const pts = [p0, p1, p2, p3];
+    const uvs = [uv0, uv1, uv2, uv3];
+    for (const index of [0, 1, 2, 0, 2, 3]) {
+      const p = pts[index]!;
+      const uv = uvs[index]!;
+      this.pushVertex(p[0], p[1], p[2], nx, ny, nz, uv[0], uv[1]);
+    }
+  }
+
+  /** Senkrechter Zylinder (oder Kegelstumpf) mit Deckel, UVs in Weltmetern. */
+  addCylinder(
+    cx: number,
+    baseY: number,
+    cz: number,
+    rBottom: number,
+    rTop: number,
+    height: number,
+    sides: number,
+    color: number,
+    uvScale = 4,
+    capTop = true,
+  ): void {
+    this.setColor(color);
+    const n = Math.max(3, Math.round(sides));
+    const circum = Math.max(rBottom, rTop) * Math.PI * 2;
+    for (let i = 0; i < n; i += 1) {
+      const a0 = (i / n) * Math.PI * 2;
+      const a1 = ((i + 1) / n) * Math.PI * 2;
+      const x0 = cx + Math.cos(a0) * rBottom;
+      const z0 = cz + Math.sin(a0) * rBottom;
+      const x1 = cx + Math.cos(a1) * rBottom;
+      const z1 = cz + Math.sin(a1) * rBottom;
+      const x2 = cx + Math.cos(a1) * rTop;
+      const z2 = cz + Math.sin(a1) * rTop;
+      const x3 = cx + Math.cos(a0) * rTop;
+      const z3 = cz + Math.sin(a0) * rTop;
+      const u0 = (i / n) * (uvScale > 0 ? circum / uvScale : 1);
+      const u1 = ((i + 1) / n) * (uvScale > 0 ? circum / uvScale : 1);
+      const v0 = uvScale > 0 ? baseY / uvScale : 0;
+      const v1 = uvScale > 0 ? (baseY + height) / uvScale : 1;
+      // Außenseite: von außen gesehen gegen den Uhrzeigersinn.
+      this.addQuadUV(
+        [x1, baseY, z1],
+        [x0, baseY, z0],
+        [x3, baseY + height, z3],
+        [x2, baseY + height, z2],
+        color,
+        [u1, v0],
+        [u0, v0],
+        [u0, v1],
+        [u1, v1],
+      );
+    }
+    if (capTop) {
+      const center: [number, number, number] = [cx, baseY + height, cz];
+      for (let i = 0; i < n; i += 1) {
+        const a0 = (i / n) * Math.PI * 2;
+        const a1 = ((i + 1) / n) * Math.PI * 2;
+        const p0: [number, number, number] = [cx + Math.cos(a0) * rTop, baseY + height, cz + Math.sin(a0) * rTop];
+        const p1: [number, number, number] = [cx + Math.cos(a1) * rTop, baseY + height, cz + Math.sin(a1) * rTop];
+        const uv = (p: [number, number, number]): [number, number] => [
+          uvScale > 0 ? (p[0] - cx) / uvScale + 0.5 : 0.5,
+          uvScale > 0 ? (p[2] - cz) / uvScale + 0.5 : 0.5,
+        ];
+        this.addQuadUV(p0, p1, center, center, color, uv(p0), uv(p1), uv(center), uv(center));
+      }
+    }
+  }
+
   addTriangle(
     p0: [number, number, number],
     p1: [number, number, number],

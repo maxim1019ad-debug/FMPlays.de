@@ -166,6 +166,9 @@ async function boot(): Promise<void> {
     return playerBoxes;
   };
 
+  // Echte Straßenmaterialien werden bei Regen nass und glänzend.
+  world.attachRain(renderer.rain);
+
   const spawnPoint = PLAYER_START;
   const spawnGround = world.getGroundHeight(spawnPoint.x, spawnPoint.z);
   refreshPlayerBoxes(spawnPoint.x, spawnPoint.z);
@@ -523,16 +526,16 @@ async function boot(): Promise<void> {
       const activeVehicle = vehicles.manager.active;
       if (activeVehicle) {
         vehicles.update(dt);
-        const physics = activeVehicle.physics;
-        world.update(dt, elapsedSeconds, physics.x, physics.z);
-        shadowFocus.set(physics.x, 0, physics.z);
-        renderer.updateShadowFollow(shadowFocus);
       } else {
         player.update(dt);
-        const pos = player.controller.position;
-        world.update(dt, elapsedSeconds, pos.x, pos.z);
-        renderer.updateShadowFollow(player.focusPoint);
       }
+      // Debug-Kamera streamt die Chunks um ihren Blickpunkt (nur für Tests/Screenshots).
+      const playerPos = player.controller.position;
+      const focusX = debugCamera ? debugCamera.px : activeVehicle ? activeVehicle.physics.x : playerPos.x;
+      const focusZ = debugCamera ? debugCamera.pz : activeVehicle ? activeVehicle.physics.z : playerPos.z;
+      world.update(dt, elapsedSeconds, focusX, focusZ);
+      shadowFocus.set(focusX, 0, focusZ);
+      renderer.updateShadowFollow(shadowFocus);
       police.update(dt);
       traffic.update(dt);
       missions?.update(dt);
@@ -546,6 +549,7 @@ async function boot(): Promise<void> {
         traffic.reportSiren(bx, bz, 75);
       }
       gameAudio?.update(dt);
+      world.setNightGlow(dayState.windowGlow);
       if (debugCamera) {
         renderer.camera.position.set(debugCamera.px, debugCamera.py, debugCamera.pz);
         renderer.camera.lookAt(debugCamera.tx, debugCamera.ty, debugCamera.tz);
