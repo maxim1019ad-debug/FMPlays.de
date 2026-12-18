@@ -951,6 +951,7 @@
 
 .wg-menu-row .wg-menu-btn {
   min-height: 44px;
+  min-width: 44px;
   padding: 8px 10px;
   font-size: 12px;
 }
@@ -959,6 +960,8 @@
 .wg-touchmode-btn.is-active,
 .wg-ctlmode-btn.is-active,
 .wg-steer-btn.is-active,
+.wg-looksens-btn.is-active,
+.wg-carcam-btn.is-active,
 .wg-joystick-btn.is-active {
   border-color: #ff3fa4;
   background: linear-gradient(180deg, rgba(255, 63, 164, 0.32), rgba(255, 63, 164, 0.1));

@@ -45,6 +45,7 @@ export class ThirdPersonCamera {
 
   private readonly tuning: ThirdPersonCameraTuning;
   private distanceScale = 1;
+  private _lookSensitivityScale = 1;
   private currentDistance: number;
   private currentFov: number;
   private readonly pivot = new THREE.Vector3();
@@ -73,10 +74,19 @@ export class ThirdPersonCamera {
     this.facingForward(this.forward);
   }
 
+  /** Blickgeschwindigkeit skalieren (Kamera-Empfindlichkeit, 1 = Normal). */
+  setLookSensitivityScale(scale: number): void {
+    this._lookSensitivityScale = Number.isFinite(scale) && scale > 0 ? Math.max(0.1, Math.min(4, scale)) : 1;
+  }
+
+  get lookSensitivityScale(): number {
+    return this._lookSensitivityScale;
+  }
+
   /** Maus-/Touch-Delta anwenden (Pixel). */
   addLook(dx: number, dy: number): void {
     if (!Number.isFinite(dx) || !Number.isFinite(dy)) return;
-    const sens = this.tuning.sensitivity;
+    const sens = this.tuning.sensitivity * this._lookSensitivityScale;
     this.yaw -= dx * sens;
     this.pitch -= dy * sens;
     // Yaw auf [-PI, PI] halten (auch bei sehr großen Maus-Deltas).

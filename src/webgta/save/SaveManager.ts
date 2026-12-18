@@ -14,6 +14,24 @@ export const LEGACY_WEATHER_KEY = 'webgta.weather.v1';
 export type TouchMode = 'auto' | 'on' | 'off';
 export type SteeringSensitivity = 'low' | 'normal' | 'high';
 export type JoystickMode = 'analog' | 'digital';
+/** Kamera-Empfindlichkeit für Maus-/Touch-Blick (Standard normal = 1x). */
+export type LookSensitivity = 'low' | 'normal' | 'high';
+/** Abstand der Fahrkamera (Standard medium = wie bisher). */
+export type CarCameraDistance = 'near' | 'medium' | 'far';
+
+/** Faktoren relativ zu Normal: Niedrig ca. 0,6x, Hoch ca. 1,5x. */
+export const LOOK_SENSITIVITY_FACTORS: Readonly<Record<LookSensitivity, number>> = {
+  low: 0.6,
+  normal: 1,
+  high: 1.5,
+};
+
+/** Abstandsfaktoren der Fahrkamera relativ zur bisherigen Distanz (6,4 m). */
+export const CAR_CAMERA_DISTANCE_SCALES: Readonly<Record<CarCameraDistance, number>> = {
+  near: 0.8,
+  medium: 1,
+  far: 1.3,
+};
 
 export interface WeatherSave {
   kind: WeatherKind;
@@ -112,6 +130,10 @@ export interface SettingsSave {
   aimAssist: boolean;
   /** Lenk-Empfindlichkeit (Standard normal). */
   steeringSensitivity: SteeringSensitivity;
+  /** Kamera-Empfindlichkeit für Maus-/Touch-Blick (Standard normal). */
+  lookSensitivity: LookSensitivity;
+  /** Abstand der Fahrkamera (Standard medium = wie bisher). */
+  carCameraDistance: CarCameraDistance;
   /** Joystick analog oder digital (Standard analog). */
   joystickMode: JoystickMode;
   /** Vibrationsfeedback (Standard an auf Touch, aus auf Desktop). */
@@ -219,6 +241,24 @@ export function isValidJoystickMode(value: unknown): value is JoystickMode {
   return value === 'analog' || value === 'digital';
 }
 
+export function isValidLookSensitivity(value: unknown): value is LookSensitivity {
+  return value === 'low' || value === 'normal' || value === 'high';
+}
+
+export function isValidCarCameraDistance(value: unknown): value is CarCameraDistance {
+  return value === 'near' || value === 'medium' || value === 'far';
+}
+
+/** Skalenfaktor für die Blickgeschwindigkeit (Niedrig 0,6 / Normal 1 / Hoch 1,5). */
+export function lookSensitivityFactor(value: LookSensitivity): number {
+  return LOOK_SENSITIVITY_FACTORS[value] ?? 1;
+}
+
+/** Abstandsfaktor der Fahrkamera (Nah 0,8 / Mittel 1 / Weit 1,3). */
+export function carCameraDistanceFactor(value: CarCameraDistance): number {
+  return CAR_CAMERA_DISTANCE_SCALES[value] ?? 1;
+}
+
 function isPresetName(value: unknown): value is GraphicsPresetName {
   return value === 'low' || value === 'medium' || value === 'high';
 }
@@ -230,6 +270,8 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
     touchControls: 'auto',
     aimAssist: true,
     steeringSensitivity: 'normal',
+    lookSensitivity: 'normal',
+    carCameraDistance: 'medium',
     joystickMode: 'analog',
     vibration: false,
   };
@@ -242,6 +284,12 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
   if (typeof overrides.aimAssist === 'boolean') base.aimAssist = overrides.aimAssist;
   if (isValidSteeringSensitivity(overrides.steeringSensitivity)) {
     base.steeringSensitivity = overrides.steeringSensitivity;
+  }
+  if (isValidLookSensitivity(overrides.lookSensitivity)) {
+    base.lookSensitivity = overrides.lookSensitivity;
+  }
+  if (isValidCarCameraDistance(overrides.carCameraDistance)) {
+    base.carCameraDistance = overrides.carCameraDistance;
   }
   if (isValidJoystickMode(overrides.joystickMode)) base.joystickMode = overrides.joystickMode;
   if (typeof overrides.vibration === 'boolean') base.vibration = overrides.vibration;
@@ -418,6 +466,12 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     steeringSensitivity: isValidSteeringSensitivity(settingsRaw.steeringSensitivity)
       ? settingsRaw.steeringSensitivity
       : fallback.steeringSensitivity,
+    lookSensitivity: isValidLookSensitivity(settingsRaw.lookSensitivity)
+      ? settingsRaw.lookSensitivity
+      : fallback.lookSensitivity,
+    carCameraDistance: isValidCarCameraDistance(settingsRaw.carCameraDistance)
+      ? settingsRaw.carCameraDistance
+      : fallback.carCameraDistance,
     joystickMode: isValidJoystickMode(settingsRaw.joystickMode)
       ? settingsRaw.joystickMode
       : fallback.joystickMode,
@@ -859,6 +913,12 @@ export class SaveManager {
     }
     if (patch.steeringSensitivity !== undefined && isValidSteeringSensitivity(patch.steeringSensitivity)) {
       this.current.settings.steeringSensitivity = patch.steeringSensitivity;
+    }
+    if (patch.lookSensitivity !== undefined && isValidLookSensitivity(patch.lookSensitivity)) {
+      this.current.settings.lookSensitivity = patch.lookSensitivity;
+    }
+    if (patch.carCameraDistance !== undefined && isValidCarCameraDistance(patch.carCameraDistance)) {
+      this.current.settings.carCameraDistance = patch.carCameraDistance;
     }
     if (patch.joystickMode !== undefined && isValidJoystickMode(patch.joystickMode)) {
       this.current.settings.joystickMode = patch.joystickMode;

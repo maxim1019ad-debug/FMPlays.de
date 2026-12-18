@@ -1147,6 +1147,13 @@ async function boot(): Promise<void> {
     onSteeringSensitivity: (value) => {
       vehicles.manager.setSteeringSensitivity(value);
     },
+    onLookSensitivity: (value) => {
+      player.setLookSensitivity(value);
+      vehicles.manager.setLookSensitivity(value);
+    },
+    onCarCameraDistance: (value) => {
+      vehicles.manager.setCarCameraDistance(value);
+    },
     onJoystickMode: (mode) => {
       vehicles.manager.setJoystickMode(mode);
     },
@@ -1563,6 +1570,10 @@ async function boot(): Promise<void> {
       fps: loop.fps,
       phaseLabel: dayState.phaseLabel,
       nightFactor: renderer.dayState.nightFactor,
+      settings: {
+        lookSensitivity: save.state.settings.lookSensitivity,
+        carCameraDistance: save.state.settings.carCameraDistance,
+      },
       weather: {
         kind: renderer.weather.state.kind,
         label: WEATHER_LABELS[renderer.weather.state.kind],

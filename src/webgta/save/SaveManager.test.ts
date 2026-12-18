@@ -251,6 +251,41 @@ test('Neue Einstellungen: Lenkung, Joystick, Vibration werden gespeichert und fe
   assert.equal(bad.weather.auto, true);
 });
 
+test('Kamera-Einstellungen: Empfindlichkeit und Auto-Kamera werden gespeichert und fehlende Felder aufgefüllt', () => {
+  const defaults = createDefaultSave(0);
+  assert.equal(defaults.settings.lookSensitivity, 'normal');
+  assert.equal(defaults.settings.carCameraDistance, 'medium');
+
+  const storage = new MemoryStorage();
+  const manager = new SaveManager({ storage, browserTimer: false });
+  manager.updateSettings({ lookSensitivity: 'low', carCameraDistance: 'far' });
+  manager.save('settings');
+
+  const reloaded = new SaveManager({ storage, browserTimer: false });
+  assert.equal(reloaded.state.settings.lookSensitivity, 'low');
+  assert.equal(reloaded.state.settings.carCameraDistance, 'far');
+
+  manager.updateSettings({ lookSensitivity: 'high', carCameraDistance: 'near' });
+  manager.save('settings');
+  const reloaded2 = new SaveManager({ storage, browserTimer: false });
+  assert.equal(reloaded2.state.settings.lookSensitivity, 'high');
+  assert.equal(reloaded2.state.settings.carCameraDistance, 'near');
+
+  // Altes Save ohne die neuen Felder: Standardwerte statt undefined.
+  const old = sanitizeSave({ settings: { preset: 'high', volume: 0.5 } });
+  assert.equal(old.settings.lookSensitivity, 'normal');
+  assert.equal(old.settings.carCameraDistance, 'medium');
+  const bad = sanitizeSave({ settings: { lookSensitivity: 'extrem', carCameraDistance: 'riesig' } });
+  assert.equal(bad.settings.lookSensitivity, 'normal');
+  assert.equal(bad.settings.carCameraDistance, 'medium');
+  // Ungültige Patches werden ignoriert.
+  const patched = new SaveManager({ storage: new MemoryStorage(), browserTimer: false });
+  patched.updateSettings({ lookSensitivity: 'low', carCameraDistance: 'far' });
+  patched.updateSettings({ lookSensitivity: 'ultra' as never, carCameraDistance: 'gross' as never });
+  assert.equal(patched.state.settings.lookSensitivity, 'low');
+  assert.equal(patched.state.settings.carCameraDistance, 'far');
+});
+
 test('Schattenfahrt-Zielzustand bleibt über Speichern und Laden erhalten', () => {
   const storage = new MemoryStorage();
   const manager = new SaveManager({ storage, browserTimer: false });

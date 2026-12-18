@@ -5,7 +5,15 @@ import type { GameLoop } from '../core/GameLoop';
 import type { InputManager } from '../core/InputManager';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
 import { Haptics } from '../core/haptics';
-import type { GameSave, JoystickMode, SaveManager, SteeringSensitivity, TouchMode } from '../save/SaveManager';
+import type {
+  CarCameraDistance,
+  GameSave,
+  JoystickMode,
+  LookSensitivity,
+  SaveManager,
+  SteeringSensitivity,
+  TouchMode,
+} from '../save/SaveManager';
 import {
   MISSION_START_HINT,
   TUTORIAL_DESKTOP,
@@ -40,6 +48,10 @@ export interface GameUiOptions {
   onAimAssist?(enabled: boolean): void;
   /** Lenk-Empfindlichkeit an das Fahrzeugmodul weitergeben. */
   onSteeringSensitivity?(value: SteeringSensitivity): void;
+  /** Kamera-Empfindlichkeit (Maus-/Touch-Blick) weitergeben. */
+  onLookSensitivity?(value: LookSensitivity): void;
+  /** Abstand der Fahrkamera (Weit/Mittel/Nah) weitergeben. */
+  onCarCameraDistance?(value: CarCameraDistance): void;
   /** Joystick-Modus (analog/digital) weitergeben. */
   onJoystickMode?(mode: JoystickMode): void;
   /** Fotomodus starten/beenden (HUD-Kamera-Knopf). */
@@ -79,6 +91,8 @@ export class GameUi {
   private readonly onRestartCallback?: () => void;
   private readonly onAimAssistCallback?: (enabled: boolean) => void;
   private readonly onSteeringSensitivityCallback?: (value: SteeringSensitivity) => void;
+  private readonly onLookSensitivityCallback?: (value: LookSensitivity) => void;
+  private readonly onCarCameraDistanceCallback?: (value: CarCameraDistance) => void;
   private readonly onJoystickModeCallback?: (mode: JoystickMode) => void;
   private readonly haptics = new Haptics();
   private readonly onPhotoModeCallback?: () => void;
@@ -144,6 +158,8 @@ export class GameUi {
     this.onRestartCallback = options.onRestart;
     this.onAimAssistCallback = options.onAimAssist;
     this.onSteeringSensitivityCallback = options.onSteeringSensitivity;
+    this.onLookSensitivityCallback = options.onLookSensitivity;
+    this.onCarCameraDistanceCallback = options.onCarCameraDistance;
     this.onJoystickModeCallback = options.onJoystickMode;
     this.onPhotoModeCallback = options.onPhotoMode;
     this.isPanelOpenCallback = options.isPanelOpen;
@@ -186,6 +202,8 @@ export class GameUi {
       onTouchMode: (mode) => this.changeTouchMode(mode),
       onAimAssist: (enabled) => this.changeAimAssist(enabled),
       onSteeringSensitivity: (value) => this.changeSteeringSensitivity(value),
+      onLookSensitivity: (value) => this.changeLookSensitivity(value),
+      onCarCameraDistance: (value) => this.changeCarCameraDistance(value),
       onJoystickMode: (mode) => this.changeJoystickMode(mode),
       onVibration: (enabled) => this.changeVibration(enabled),
       onUiSound: () => {
@@ -198,6 +216,8 @@ export class GameUi {
     this.audio.setVolume(settings.volume);
     this.onAimAssistCallback?.(settings.aimAssist);
     this.onSteeringSensitivityCallback?.(settings.steeringSensitivity);
+    this.onLookSensitivityCallback?.(settings.lookSensitivity);
+    this.onCarCameraDistanceCallback?.(settings.carCameraDistance);
     this.onJoystickModeCallback?.(settings.joystickMode);
     this.haptics.setEnabled(settings.vibration);
     this.applyTouchMode(settings.touchControls);
@@ -269,6 +289,8 @@ export class GameUi {
     this.audio.setVolume(loaded.state.settings.volume);
     this.onAimAssistCallback?.(loaded.state.settings.aimAssist);
     this.onSteeringSensitivityCallback?.(loaded.state.settings.steeringSensitivity);
+    this.onLookSensitivityCallback?.(loaded.state.settings.lookSensitivity);
+    this.onCarCameraDistanceCallback?.(loaded.state.settings.carCameraDistance);
     this.onJoystickModeCallback?.(loaded.state.settings.joystickMode);
     this.haptics.setEnabled(loaded.state.settings.vibration);
     this.applyTouchMode(loaded.state.settings.touchControls);
@@ -403,6 +425,20 @@ export class GameUi {
     this.save.updateSettings({ steeringSensitivity: value });
     this.save.save('settings');
     this.onSteeringSensitivityCallback?.(value);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeLookSensitivity(value: LookSensitivity): void {
+    this.save.updateSettings({ lookSensitivity: value });
+    this.save.save('settings');
+    this.onLookSensitivityCallback?.(value);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeCarCameraDistance(value: CarCameraDistance): void {
+    this.save.updateSettings({ carCameraDistance: value });
+    this.save.save('settings');
+    this.onCarCameraDistanceCallback?.(value);
     this.menus.setSettings(this.save.state.settings);
   }
 

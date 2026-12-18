@@ -46,6 +46,10 @@ const BASE_FOV = 62;
 const MIN_DISTANCE = 3.2;
 const MAX_DISTANCE = 11;
 const WALL_MARGIN = 0.35;
+/** Standard-Abstand der Fahrkamera (Mittel). */
+const DRIVE_DISTANCE = 6.4;
+/** Standard-Abstand zu Fuß (unverändert). */
+const ON_FOOT_DISTANCE = 5.6;
 
 function angleDifference(target: number, current: number): number {
   let diff = (target - current) % (Math.PI * 2);
@@ -71,9 +75,11 @@ export class ThirdPersonCamera {
   private polar = 1.16;
   private targetAzimuth = Math.PI;
   private targetPolar = 1.16;
-  private userDistance = 6.4;
-  private targetDistance = 6.4;
-  private currentDistance = 6.4;
+  private userDistance = DRIVE_DISTANCE;
+  private targetDistance = DRIVE_DISTANCE;
+  private currentDistance = DRIVE_DISTANCE;
+  private _lookSensitivityScale = 1;
+  private _driveDistanceScale = 1;
 
   private readonly pivot = new THREE.Vector3();
   private readonly dampedPivot = new THREE.Vector3();
@@ -130,10 +136,29 @@ export class ThirdPersonCamera {
     }
   }
 
+  /** Blickgeschwindigkeit skalieren (Kamera-Empfindlichkeit, 1 = Normal). */
+  setLookSensitivityScale(scale: number): void {
+    this._lookSensitivityScale = Number.isFinite(scale) && scale > 0 ? clamp(scale, 0.1, 4) : 1;
+  }
+
+  get lookSensitivityScale(): number {
+    return this._lookSensitivityScale;
+  }
+
+  /** Abstand der Fahrkamera skalieren (Nah 0,8 / Mittel 1 / Weit 1,3); Kollision bleibt aktiv. */
+  setDriveDistanceScale(scale: number): void {
+    this._driveDistanceScale = Number.isFinite(scale) && scale > 0 ? clamp(scale, 0.5, 2) : 1;
+  }
+
+  get driveDistanceScale(): number {
+    return this._driveDistanceScale;
+  }
+
   addLookDelta(dx: number, dy: number, sensitivity = 0.0024): void {
     if (dx === 0 && dy === 0) return;
-    this.targetAzimuth -= dx * sensitivity;
-    this.targetPolar = clamp(this.targetPolar - dy * sensitivity * 0.85, 0.2, 1.36);
+    const scaled = sensitivity * this._lookSensitivityScale;
+    this.targetAzimuth -= dx * scaled;
+    this.targetPolar = clamp(this.targetPolar - dy * scaled * 0.85, 0.2, 1.36);
     this.sinceUserLook = 0;
   }
 
@@ -191,7 +216,10 @@ export class ThirdPersonCamera {
 
     // Abstand: etwas weiter bei Tempo, Zoom per Rad wird langsam zurückgesetzt.
     if (this.sinceUserZoom > 3) {
-      this.userDistance = smoothDamp(this.userDistance, options.driving ? 6.4 : 5.6, this.distVel, 1.6, safeDt);
+      const baseDistance = options.driving
+        ? DRIVE_DISTANCE * this._driveDistanceScale
+        : ON_FOOT_DISTANCE;
+      this.userDistance = smoothDamp(this.userDistance, baseDistance, this.distVel, 1.6, safeDt);
     }
     this.targetDistance = this.userDistance + speedFrac * (options.driving ? 0.9 : 0);
 

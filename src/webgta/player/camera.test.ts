@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { ThirdPersonCamera as VehicleCamera } from '../render/camera.ts';
 import { boxFromCenter } from './collision.ts';
 import { ThirdPersonCamera } from './ThirdPersonCamera.ts';
+import { carCameraDistanceFactor, lookSensitivityFactor } from '../save/SaveManager.ts';
 
 function makeCamera(): THREE.PerspectiveCamera {
   return new THREE.PerspectiveCamera(62, 16 / 9, 0.1, 1000);
@@ -63,6 +64,96 @@ test('Fusskamera: Schulterwechsel beim Zielen ist weich und FOV bekommt Sprint-K
   sprint.setYaw(0);
   for (let i = 0; i < 20; i += 1) sprint.update(0.016, 0, 0, 0, false, false, true, []);
   assert.ok(sprint.camera.fov > 62, 'FOV steigt beim Sprinten');
+});
+
+test('Kamera-Empfindlichkeit skaliert die Blickgeschwindigkeit (zu Fuss und im Auto)', () => {
+  // Faktoren: Niedrig 0,6x, Normal 1x, Hoch 1,5x.
+  assert.equal(lookSensitivityFactor('low'), 0.6);
+  assert.equal(lookSensitivityFactor('normal'), 1);
+  assert.equal(lookSensitivityFactor('high'), 1.5);
+
+  // Zu Fuss: gleicher Wisch dreht bei Hoch weiter als bei Normal, bei Niedrig weniger.
+  const turn = (sensitivity: 'low' | 'normal' | 'high'): number => {
+    const cam = new ThirdPersonCamera(makeCamera());
+    cam.setYaw(0);
+    cam.setLookSensitivityScale(lookSensitivityFactor(sensitivity));
+    cam.addLook(100, 0);
+    return Math.abs(cam.yaw);
+  };
+  const footLow = turn('low');
+  const footNormal = turn('normal');
+  const footHigh = turn('high');
+  assert.ok(footLow < footNormal && footNormal < footHigh, 'Fusskamera: Empfindlichkeit aendert die Drehung');
+  assert.ok(Math.abs(footLow / footNormal - 0.6) < 0.01, `Niedrig ca. 0,6x: ${footLow / footNormal}`);
+  assert.ok(Math.abs(footHigh / footNormal - 1.5) < 0.01, `Hoch ca. 1,5x: ${footHigh / footNormal}`);
+
+  // Im Auto: gleicher Wisch dreht bei Hoch weiter als bei Normal, bei Niedrig weniger.
+  const carAngle = (sensitivity: 'low' | 'normal' | 'high'): number => {
+    const cam = new VehicleCamera(makeCamera());
+    cam.setLookSensitivityScale(lookSensitivityFactor(sensitivity));
+    cam.addLookDelta(200, 0);
+    const focus = new THREE.Vector3(0, 0, 0);
+    // Ohne Fahren driftet die Kamera nicht zurueck; Azimut naehert sich dem Zielwert.
+    for (let i = 0; i < 200; i += 1) {
+      cam.update(0.05, focus, { heading: 0, speed: 0, maxSpeed: 30, driving: false, sprint: false, nitro: false });
+    }
+    // Kamera-Position aus dem Azimut ableiten: x = sin(azimut) * dist, z = cos(azimut) * dist.
+    const p = cam.getCamera().position;
+    return Math.atan2(p.x, p.z);
+  };
+  // Drehung relativ zur Startansicht (PI = Blick nach +Z, Kamera im Ruecken).
+  const carTurn = (sensitivity: 'low' | 'normal' | 'high'): number => Math.PI - carAngle(sensitivity);
+  const carLow = carTurn('low');
+  const carNormal = carTurn('normal');
+  const carHigh = carTurn('high');
+  assert.ok(carLow < carNormal && carNormal < carHigh, 'Fahrkamera: Empfindlichkeit aendert die Drehung');
+  assert.ok(Math.abs(carLow / carNormal - 0.6) < 0.03, `Auto Niedrig ca. 0,6x: ${carLow / carNormal}`);
+  assert.ok(Math.abs(carHigh / carNormal - 1.5) < 0.03, `Auto Hoch ca. 1,5x: ${carHigh / carNormal}`);
+});
+
+test('Fahrkamera: Abstand im Auto laesst sich in drei Stufen stellen, Kollision bleibt aktiv', () => {
+  assert.equal(carCameraDistanceFactor('near'), 0.8);
+  assert.equal(carCameraDistanceFactor('medium'), 1);
+  assert.equal(carCameraDistanceFactor('far'), 1.3);
+
+  const distanceFor = (distance: 'near' | 'medium' | 'far'): number => {
+    const cam = new VehicleCamera(makeCamera());
+    cam.setDriveDistanceScale(carCameraDistanceFactor(distance));
+    for (let i = 0; i < 3000; i += 1) {
+      cam.update(0.016, new THREE.Vector3(0, 0, 0), {
+        heading: 0,
+        speed: 0,
+        maxSpeed: 30,
+        driving: true,
+        sprint: false,
+        nitro: false,
+      });
+    }
+    const p = cam.getCamera().position;
+    return Math.hypot(p.x, p.z);
+  };
+  const near = distanceFor('near');
+  const medium = distanceFor('medium');
+  const far = distanceFor('far');
+  assert.ok(near < medium && medium < far, `Abstand Stufen: ${near}, ${medium}, ${far}`);
+  assert.ok(Math.abs(near / medium - 0.8) < 0.02, `Nah ca. 0,8x von Mittel: ${near / medium}`);
+  assert.ok(Math.abs(far / medium - 1.3) < 0.02, `Weit ca. 1,3x von Mittel: ${far / medium}`);
+
+  // Wand hinter dem Auto zieht auch bei Weit sofort rein (kein Clipping).
+  const cam = new VehicleCamera(makeCamera());
+  cam.setDriveDistanceScale(carCameraDistanceFactor('far'));
+  cam.setCollisionBoxes([{ minX: -10, maxX: 10, minZ: -3.5, maxZ: -3.3, minY: -5, maxY: 50 }]);
+  for (let i = 0; i < 40; i += 1) {
+    cam.update(0.016, new THREE.Vector3(0, 0, 0), {
+      heading: 0,
+      speed: 0,
+      maxSpeed: 30,
+      driving: true,
+      sprint: false,
+      nitro: false,
+    });
+  }
+  assert.ok(cam.getCamera().position.z > -3.3, 'Fahrkamera bleibt auch bei Weit vor der Wand');
 });
 
 test('Fahrkamera: Stadt-Boxen verhindern Clipping durch Waende', () => {

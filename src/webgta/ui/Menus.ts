@@ -1,6 +1,12 @@
 import { ACHIEVEMENT_TOTAL } from '../gameplay/achievementsData';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
-import type { JoystickMode, SteeringSensitivity, TouchMode } from '../save/SaveManager';
+import type {
+  CarCameraDistance,
+  JoystickMode,
+  LookSensitivity,
+  SteeringSensitivity,
+  TouchMode,
+} from '../save/SaveManager';
 import { CONTROL_HELP, GAME_SUBTITLE, GAME_TAGLINE, GAME_TITLE } from './content';
 
 export interface MenuSettings {
@@ -9,6 +15,8 @@ export interface MenuSettings {
   touchControls: TouchMode;
   aimAssist: boolean;
   steeringSensitivity: SteeringSensitivity;
+  lookSensitivity: LookSensitivity;
+  carCameraDistance: CarCameraDistance;
   joystickMode: JoystickMode;
   vibration: boolean;
 }
@@ -42,6 +50,8 @@ export interface MenusCallbacks {
   onTouchMode(mode: TouchMode): void;
   onAimAssist(enabled: boolean): void;
   onSteeringSensitivity(value: SteeringSensitivity): void;
+  onLookSensitivity(value: LookSensitivity): void;
+  onCarCameraDistance(value: CarCameraDistance): void;
   onJoystickMode(mode: JoystickMode): void;
   onVibration(enabled: boolean): void;
   /** Optionaler Klick-Sound für Menü-Buttons. */
@@ -87,6 +97,18 @@ const STEER_LABELS: ReadonlyArray<[SteeringSensitivity, string]> = [
   ['high', 'Hoch'],
 ];
 
+const LOOK_LABELS: ReadonlyArray<[LookSensitivity, string]> = [
+  ['low', 'Niedrig'],
+  ['normal', 'Normal'],
+  ['high', 'Hoch'],
+];
+
+const CAR_CAMERA_LABELS: ReadonlyArray<[CarCameraDistance, string]> = [
+  ['far', 'Weit'],
+  ['medium', 'Mittel'],
+  ['near', 'Nah'],
+];
+
 const JOYSTICK_LABELS: ReadonlyArray<[JoystickMode, string]> = [
   ['analog', 'Analog'],
   ['digital', 'Digital'],
@@ -110,6 +132,20 @@ function steerButtonsHtml(): string {
   return STEER_LABELS.map(
     ([id, label]) =>
       `<button type="button" class="wg-menu-btn wg-steer-btn" data-wg-steer="${id}">${label}</button>`,
+  ).join('');
+}
+
+function lookButtonsHtml(): string {
+  return LOOK_LABELS.map(
+    ([id, label]) =>
+      `<button type="button" class="wg-menu-btn wg-looksens-btn" data-wg-looksens="${id}">${label}</button>`,
+  ).join('');
+}
+
+function carCameraButtonsHtml(): string {
+  return CAR_CAMERA_LABELS.map(
+    ([id, label]) =>
+      `<button type="button" class="wg-menu-btn wg-carcam-btn" data-wg-carcam="${id}">${label}</button>`,
   ).join('');
 }
 
@@ -142,6 +178,14 @@ function settingsHtml(): string {
       <div class="wg-menu-field">
         <span class="wg-menu-label">Lenk-Empfindlichkeit</span>
         <div class="wg-menu-row" role="group" aria-label="Lenk-Empfindlichkeit">${steerButtonsHtml()}</div>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Kamera-Empfindlichkeit</span>
+        <div class="wg-menu-row" role="group" aria-label="Kamera-Empfindlichkeit">${lookButtonsHtml()}</div>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Kamera im Auto</span>
+        <div class="wg-menu-row" role="group" aria-label="Kamera im Auto">${carCameraButtonsHtml()}</div>
       </div>
       <div class="wg-menu-field">
         <span class="wg-menu-label">Joystick</span>
@@ -379,6 +423,16 @@ export class Menus {
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
     }
+    for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-looksens]'))) {
+      const active = btn.dataset.wgLooksens === settings.lookSensitivity;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
+    for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-carcam]'))) {
+      const active = btn.dataset.wgCarcam === settings.carCameraDistance;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
     for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-joystick]'))) {
       const active = btn.dataset.wgJoystick === settings.joystickMode;
       btn.classList.toggle('is-active', active);
@@ -494,6 +548,22 @@ export class Menus {
         const value = steerBtn.dataset.wgSteer;
         if (value === 'low' || value === 'normal' || value === 'high') {
           callbacks.onSteeringSensitivity(value);
+        }
+        return;
+      }
+      const lookBtn = target.closest<HTMLButtonElement>('[data-wg-looksens]');
+      if (lookBtn) {
+        const value = lookBtn.dataset.wgLooksens;
+        if (value === 'low' || value === 'normal' || value === 'high') {
+          callbacks.onLookSensitivity(value);
+        }
+        return;
+      }
+      const carCamBtn = target.closest<HTMLButtonElement>('[data-wg-carcam]');
+      if (carCamBtn) {
+        const value = carCamBtn.dataset.wgCarcam;
+        if (value === 'near' || value === 'medium' || value === 'far') {
+          callbacks.onCarCameraDistance(value);
         }
         return;
       }

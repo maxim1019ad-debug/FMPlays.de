@@ -2,7 +2,14 @@ import * as THREE from 'three';
 import type { EventBus } from '../core/EventBus';
 import type { WebGtaEvents } from '../core/events';
 import type { InputManager } from '../core/InputManager';
-import type { JoystickMode, SteeringSensitivity } from '../save/SaveManager';
+import {
+  carCameraDistanceFactor,
+  lookSensitivityFactor,
+  type CarCameraDistance,
+  type JoystickMode,
+  type LookSensitivity,
+  type SteeringSensitivity,
+} from '../save/SaveManager';
 import type { VehicleAudio } from '../audio/VehicleAudio';
 import type { ThirdPersonCamera } from '../render/camera';
 import type { VehicleEffects } from './VehicleEffects';
@@ -282,6 +289,16 @@ export class VehicleManager {
   /** Joystick-Modus (analog/digital) aus den Einstellungen anwenden. */
   setJoystickMode(mode: JoystickMode): void {
     this.driveInput.setJoystickMode(mode);
+  }
+
+  /** Kamera-Empfindlichkeit (Maus-/Touch-Blick) für die Fahrkamera anwenden. */
+  setLookSensitivity(sensitivity: LookSensitivity): void {
+    this.camera.setLookSensitivityScale(lookSensitivityFactor(sensitivity));
+  }
+
+  /** Abstand der Fahrkamera (Weit/Mittel/Nah) anwenden. */
+  setCarCameraDistance(distance: CarCameraDistance): void {
+    this.camera.setDriveDistanceScale(carCameraDistanceFactor(distance));
   }
 
   /** Regenstärke 0..1 (für Scheibenwischer am Spielerauto). */

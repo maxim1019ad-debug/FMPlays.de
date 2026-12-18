@@ -4,6 +4,7 @@ import type { EventBus } from '../core/EventBus';
 import type { WebGtaEvents } from '../core/events';
 import type { InputManager } from '../core/InputManager';
 import { combinePlayerMove } from '../core/analogInput';
+import { lookSensitivityFactor, type LookSensitivity } from '../save/SaveManager';
 import type { VfxSystem } from '../vfx/VfxSystem';
 import { computeAimAssist, type AimAssistResult } from './aimAssist';
 import { AmmoPickups } from './AmmoPickups';
@@ -158,6 +159,11 @@ export class PlayerModule {
 
   get isAimAssistEnabled(): boolean {
     return this.aimAssistEnabled;
+  }
+
+  /** Kamera-Empfindlichkeit (Maus-/Touch-Blick) anwenden. */
+  setLookSensitivity(sensitivity: LookSensitivity): void {
+    this.camera.setLookSensitivityScale(lookSensitivityFactor(sensitivity));
   }
 
   /** Trefferpunkt für die Schattenkamera (Spielerposition). */
