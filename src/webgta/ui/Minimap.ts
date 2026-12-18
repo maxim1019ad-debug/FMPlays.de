@@ -39,6 +39,11 @@ export class Minimap {
   private wantedHeat = 0;
   private wantedPursuit = false;
   private shops: readonly { x: number; z: number; color: string }[] = [];
+  private taxiStand: { x: number; z: number; color: string } | null = null;
+  private taxiTargetActive = false;
+  private taxiTargetX = 0;
+  private taxiTargetZ = 0;
+  private packages: readonly { x: number; z: number }[] = [];
 
   private lastDrawMs = -Infinity;
   private dirty = true;
@@ -103,6 +108,27 @@ export class Minimap {
   /** Läden (Werkstatt, Waffenladen, Imbiss) als dezente Punkte in eigener Farbe. */
   setShops(shops: readonly { x: number; z: number; color: string }[]): void {
     this.shops = shops;
+    this.dirty = true;
+  }
+
+  /** Taxistand (eigene Farbe) als dezenter Punkt. */
+  setTaxiStand(point: { x: number; z: number; color: string } | null): void {
+    this.taxiStand = point;
+    this.dirty = true;
+  }
+
+  /** Aktives Taxi-Ziel (orange, nicht gelb wie Missionen). */
+  setTaxiTarget(x: number, z: number, active: boolean): void {
+    if (x === this.taxiTargetX && z === this.taxiTargetZ && active === this.taxiTargetActive) return;
+    this.taxiTargetX = x;
+    this.taxiTargetZ = z;
+    this.taxiTargetActive = active;
+    this.dirty = true;
+  }
+
+  /** Kiezpakete (werden nur in der Nähe von 60 m gezeichnet). */
+  setPackages(packages: readonly { x: number; z: number }[]): void {
+    this.packages = packages;
     this.dirty = true;
   }
 
@@ -236,6 +262,56 @@ export class Minimap {
       ctx.lineWidth = 1.2;
       ctx.strokeStyle = 'rgba(4, 8, 16, 0.95)';
       ctx.stroke();
+    }
+
+    // Taxistand (türkis)
+    if (this.taxiStand) {
+      const px = sx(this.taxiStand.x);
+      const py = sy(this.taxiStand.z);
+      if (px >= 5 && py >= 5 && px <= size - 5 && py <= size - 5) {
+        ctx.beginPath();
+        ctx.arc(px, py, 3.6, 0, Math.PI * 2);
+        ctx.fillStyle = this.taxiStand.color;
+        ctx.fill();
+        ctx.lineWidth = 1.2;
+        ctx.strokeStyle = 'rgba(4, 8, 16, 0.95)';
+        ctx.stroke();
+      }
+    }
+
+    // Kiezpakete nur in der Nähe (60 m), dezent grün
+    for (let i = 0; i < this.packages.length; i += 1) {
+      const paket = this.packages[i]!;
+      const dx = paket.x - this.playerX;
+      const dz = paket.z - this.playerZ;
+      if (dx * dx + dz * dz > 60 * 60) continue;
+      const px = sx(paket.x);
+      const py = sy(paket.z);
+      if (px < 3 || py < 3 || px > size - 3 || py > size - 3) continue;
+      ctx.beginPath();
+      ctx.arc(px, py, 2, 0, Math.PI * 2);
+      ctx.fillStyle = '#7dffb2';
+      ctx.fill();
+    }
+
+    // Taxi-Ziel (orange, eigener Diamant)
+    if (this.taxiTargetActive) {
+      let tx = sx(this.taxiTargetX);
+      let ty = sy(this.taxiTargetZ);
+      const margin = 9;
+      const clamped = tx < margin || ty < margin || tx > size - margin || ty > size - margin;
+      tx = Math.max(margin, Math.min(size - margin, tx));
+      ty = Math.max(margin, Math.min(size - margin, ty));
+      ctx.save();
+      ctx.translate(tx, ty);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = clamped ? '#ff9f43' : '#ffb347';
+      ctx.strokeStyle = 'rgba(20, 10, 0, 0.9)';
+      ctx.lineWidth = 2;
+      const s = clamped ? 3.6 : 4.6;
+      ctx.fillRect(-s, -s, s * 2, s * 2);
+      ctx.strokeRect(-s, -s, s * 2, s * 2);
+      ctx.restore();
     }
 
     // Missionsziel (gelb)

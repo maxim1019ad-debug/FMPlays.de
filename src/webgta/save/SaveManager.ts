@@ -73,6 +73,8 @@ export interface StatsSave {
   missionsCompleted: number;
   bustedCount: number;
   wastedCount: number;
+  /** Abgeschlossene Taxi-Fahrten (Nachtfahrt). */
+  taxiJobs: number;
 }
 
 export interface SettingsSave {
@@ -204,6 +206,7 @@ export function createDefaultSave(nowMs = 0): GameSave {
       missionsCompleted: 0,
       bustedCount: 0,
       wastedCount: 0,
+      taxiJobs: 0,
     },
     settings: { preset: 'medium', volume: 0.7, touchControls: 'auto' },
   };
@@ -294,6 +297,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     ),
     bustedCount: Math.round(clampNumber(statsRaw.bustedCount, base.stats.bustedCount, 0, 1e6)),
     wastedCount: Math.round(clampNumber(statsRaw.wastedCount, base.stats.wastedCount, 0, 1e6)),
+    taxiJobs: Math.round(clampNumber(statsRaw.taxiJobs, base.stats.taxiJobs, 0, 1e6)),
   };
 
   const settingsRaw = asRecord(root.settings);
@@ -622,6 +626,9 @@ export class SaveManager {
     }
     if (patch.wastedCount !== undefined) {
       s.wastedCount = Math.round(clampNumber(patch.wastedCount, s.wastedCount, 0, 1e6));
+    }
+    if (patch.taxiJobs !== undefined) {
+      s.taxiJobs = Math.round(clampNumber(patch.taxiJobs, s.taxiJobs, 0, 1e6));
     }
   }
 

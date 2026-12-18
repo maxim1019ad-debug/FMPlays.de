@@ -30,6 +30,7 @@ import { PoliceSystem, WANTED_THRESHOLDS } from './police';
 import { SaveManager, createDefaultSave, type GameSave, type WeaponsSave } from './save/SaveManager';
 import { TrafficSystem, type PlayerVehicleInfo, type TrafficCarKind } from './traffic';
 import { Shops } from './gameplay/Shops';
+import { Extras } from './gameplay/Extras';
 import { GameUi } from './ui/GameUi';
 import { VehicleShowcase } from './vehicle/VehicleShowcase';
 import type { ColliderBox } from './vehicle/VehiclePhysics';
@@ -726,6 +727,7 @@ async function boot(): Promise<void> {
   let gameAudio: GameAudio | null = null;
   let missions: MissionSystem | null = null;
   let shops: Shops | null = null;
+  let extras: Extras | null = null;
   loop.setCallbacks({
     fixedUpdate(dt) {
       if (autoCycle) {
@@ -793,6 +795,7 @@ async function boot(): Promise<void> {
       traffic.update(dt);
       missions?.update(dt);
       shops?.update(dt);
+      extras?.update(dt);
       // Sirene bei laufender Fahndung: Fußgänger in der Nähe geraten in Panik.
       sirenTimer -= dt;
       if (sirenTimer <= 0 && police.getDebugState().inPursuit) {
@@ -990,6 +993,7 @@ async function boot(): Promise<void> {
     missions?.syncFromSave();
     save.updateMissions({ active: null, checkpointIndex: 0 });
     shops?.closePanel();
+    extras?.syncFromSave();
   };
 
   /** „Weiter“: gespeicherten Stand vollständig wiederherstellen. */
@@ -1046,6 +1050,7 @@ async function boot(): Promise<void> {
     save.updateTime({ hours, day: Math.max(1, Math.round(state.time.day)) });
     missions?.syncFromSave();
     save.updateMissions({ active: null, checkpointIndex: 0 });
+    extras?.syncFromSave();
   };
 
   // Spiel-UI: HUD, Minimap, Menüs, Touch-Steuerung und Speichern (Startbildschirm zuerst).
@@ -1125,6 +1130,38 @@ async function boot(): Promise<void> {
     ui,
   });
 
+  // Nebenjobs im freien Spiel: Taxi "Nachtfahrt" + Kiezpakete (Priorität Mission > Laden > Taxi).
+  extras = new Extras({
+    scene: renderer.scene,
+    bus,
+    input,
+    audio,
+    player,
+    vehicles: vehicles.manager,
+    save,
+    world,
+    minimap: ui.hud.minimap,
+    root: ui.hud.root,
+    lowQuality: device.mobile || renderer.preset.name === 'low',
+    isMissionActive: () => missions?.getDebugState().activeId !== null,
+    isNearMissionStart: () => {
+      const state = missions?.getDebugState();
+      if (!state || state.activeId !== null) return false;
+      const px = vehicles.manager.active && !vehicles.manager.active.physics.destroyed
+        ? vehicles.manager.active.physics.x
+        : player.controller.position.x;
+      const pz = vehicles.manager.active && !vehicles.manager.active.physics.destroyed
+        ? vehicles.manager.active.physics.z
+        : player.controller.position.z;
+      for (const id of ['race', 'escape', 'delivery'] as const) {
+        const start = state.starts[id];
+        if (Math.hypot(px - start.x, pz - start.z) <= 8) return true;
+      }
+      return false;
+    },
+    isShopBusy: () => shops !== null && (shops.isPanelOpen || shops.nearShop !== null),
+  });
+
   // Kleine Debug-Schnittstelle für die Konsole (nur lesend/Steuerung, kein Spielzustand).
   (window as unknown as { __webgta?: unknown }).__webgta = {
     getState: () => ({
@@ -1154,6 +1191,7 @@ async function boot(): Promise<void> {
     police,
     missions,
     shops,
+    extras,
     wanted: () => police.wanted,
     getWorldState: () => world.getState(),
     ramProps: (x: number, z: number, dirX: number, dirZ: number, strength: number, radius = 2.4) =>
@@ -1229,6 +1267,7 @@ async function boot(): Promise<void> {
     police.dispose();
     missions?.dispose();
     shops?.dispose();
+    extras?.dispose();
     player.dispose();
     ui?.dispose();
     save.dispose();

@@ -1,0 +1,123 @@
+/* Nebenjobs: Taxi-Hinweis, Nachtfahrt-Panel, Kiezpaket-Zähler (eigene Datei). */
+
+.wg-extra-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 22%;
+  transform: translateX(-50%);
+  z-index: 29;
+  appearance: none;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(53, 232, 201, 0.6);
+  background: rgba(7, 22, 22, 0.88);
+  color: #eafffb;
+  font-family: var(--wg-font, "Segoe UI", system-ui, sans-serif);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  max-width: calc(100vw - 28px);
+  text-align: center;
+}
+
+.wg-extra-hint[hidden] {
+  display: none;
+}
+
+.wg-extra-job {
+  position: absolute;
+  top: max(74px, calc(env(safe-area-inset-top) + 64px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 28;
+  min-width: 210px;
+  max-width: calc(100vw - 150px);
+  padding: 7px 12px 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 159, 67, 0.55);
+  background: rgba(20, 12, 4, 0.8);
+  color: #fff4e6;
+  font-family: var(--wg-font, "Segoe UI", system-ui, sans-serif);
+  text-align: center;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.wg-extra-job[hidden] {
+  display: none;
+}
+
+.wg-extra-job__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wg-extra-job__title {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: #ff9f43;
+}
+
+.wg-extra-job__timer {
+  font-family: var(--wg-mono, ui-monospace, monospace);
+  font-weight: 700;
+  font-size: 15px;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.wg-extra-job__timer.is-low {
+  color: #ff5d7a;
+}
+
+.wg-extra-job__msg {
+  margin-top: 1px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #eaf2ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wg-extra-packages {
+  position: absolute;
+  top: max(56px, calc(env(safe-area-inset-top) + 46px));
+  left: max(10px, env(safe-area-inset-left));
+  z-index: 27;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(125, 255, 178, 0.4);
+  background: rgba(7, 22, 14, 0.72);
+  color: #b8ffd6;
+  font-family: var(--wg-mono, ui-monospace, monospace);
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+
+.wg-extra-packages[hidden] {
+  display: none;
+}
+
+@media (max-width: 720px) {
+  .wg-extra-hint {
+    bottom: 34%;
+    font-size: 12px;
+    padding: 11px 18px;
+  }
+  .wg-extra-job {
+    top: max(64px, calc(env(safe-area-inset-top) + 56px));
+  }
+}

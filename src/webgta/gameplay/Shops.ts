@@ -250,6 +250,16 @@ export class Shops {
     window.addEventListener('keydown', this.handleKeyDown);
   }
 
+  /** Laden in Reichweite (für die Eingabe-Priorität Mission > Laden > Taxi-Job). */
+  get nearShop(): ShopId | null {
+    return this.nearShopId;
+  }
+
+  /** true, solange das Laden-Panel offen ist. */
+  get isPanelOpen(): boolean {
+    return this.openShopId !== null;
+  }
+
   /** Schließt ein offenes Panel (z. B. bei Neustart). */
   closePanel(): void {
     if (!this.openShopId) return;
