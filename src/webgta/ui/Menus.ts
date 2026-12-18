@@ -59,6 +59,10 @@ export interface MenusCallbacks {
   onVibration(enabled: boolean): void;
   /** Multiplayer-Menü öffnen (Start- und Pausenmenü). */
   onMultiplayer?(): void;
+  /** Menü „Story fortsetzen“ (Start- und Pausenmenü). */
+  onStoryContinue?(): void;
+  /** Enden-Galerie öffnen (Start- und Pausenmenü). */
+  onEndingsGallery?(): void;
   /** Optionaler Klick-Sound für Menü-Buttons. */
   onUiSound?(): void;
 }
@@ -240,6 +244,7 @@ export class Menus {
   private readonly startEl: HTMLDivElement;
   private readonly pauseEl: HTMLDivElement;
   private readonly startContinueBtn: HTMLButtonElement;
+  private readonly startStoryBtn: HTMLButtonElement;
   private readonly helpBlocks: Array<{ el: HTMLDivElement; body: HTMLDivElement; toggle: HTMLButtonElement }> = [];
   private readonly confirmEl: HTMLDivElement;
   private readonly pausePanelEl: HTMLDivElement;
@@ -268,6 +273,8 @@ export class Menus {
         <div class="wg-menu-actions">
           <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-start-new">Spielen</button>
           <button type="button" class="wg-menu-btn wg-start-continue" hidden>Weiter</button>
+          <button type="button" class="wg-menu-btn wg-start-story" hidden>Story fortsetzen</button>
+          <button type="button" class="wg-menu-btn wg-start-gallery">Enden-Galerie</button>
           <button type="button" class="wg-menu-btn wg-start-multiplayer">Multiplayer</button>
         </div>
         <p class="wg-menu-save-note" hidden>Spielstand gefunden – „Weiter“ lädt deinen letzten Stand.</p>
@@ -277,6 +284,7 @@ export class Menus {
       </div>`;
     this.root.appendChild(this.startEl);
     this.startContinueBtn = this.query<HTMLButtonElement>(this.startEl, '.wg-start-continue');
+    this.startStoryBtn = this.query<HTMLButtonElement>(this.startEl, '.wg-start-story');
 
     // --- Pausenmenü
     this.pauseEl = document.createElement('div');
@@ -287,6 +295,8 @@ export class Menus {
         <p class="wg-menu-heading">Pause</p>
         <div class="wg-menu-actions">
           <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-pause-resume">Weiter</button>
+          <button type="button" class="wg-menu-btn wg-pause-story">Story fortsetzen</button>
+          <button type="button" class="wg-menu-btn wg-pause-gallery">Enden-Galerie</button>
           <button type="button" class="wg-menu-btn wg-pause-multiplayer">Multiplayer</button>
           <button type="button" class="wg-menu-btn wg-pause-restart">Neustart</button>
         </div>
@@ -373,6 +383,7 @@ export class Menus {
 
   setHasSave(hasSave: boolean): void {
     this.startContinueBtn.hidden = !hasSave;
+    this.startStoryBtn.hidden = !hasSave;
     const note = this.startEl.querySelector<HTMLParagraphElement>('.wg-menu-save-note');
     if (note) note.hidden = !hasSave;
   }
@@ -516,6 +527,10 @@ export class Menus {
       callbacks.onStartNew();
     });
     this.startContinueBtn.addEventListener('click', () => callbacks.onContinue());
+    this.startStoryBtn.addEventListener('click', () => callbacks.onStoryContinue?.());
+    this.query<HTMLButtonElement>(this.startEl, '.wg-start-gallery').addEventListener('click', () => {
+      callbacks.onEndingsGallery?.();
+    });
     this.query<HTMLButtonElement>(this.startEl, '.wg-start-multiplayer').addEventListener('click', () => {
       callbacks.onMultiplayer?.();
     });
@@ -525,6 +540,12 @@ export class Menus {
 
     this.query<HTMLButtonElement>(this.pauseEl, '.wg-pause-resume').addEventListener('click', () => {
       callbacks.onResume();
+    });
+    this.query<HTMLButtonElement>(this.pauseEl, '.wg-pause-story').addEventListener('click', () => {
+      callbacks.onStoryContinue?.();
+    });
+    this.query<HTMLButtonElement>(this.pauseEl, '.wg-pause-gallery').addEventListener('click', () => {
+      callbacks.onEndingsGallery?.();
     });
     const restartBtn = this.query<HTMLButtonElement>(this.pauseEl, '.wg-pause-restart');
     const confirmYes = this.query<HTMLButtonElement>(this.pauseEl, '.wg-confirm-yes');

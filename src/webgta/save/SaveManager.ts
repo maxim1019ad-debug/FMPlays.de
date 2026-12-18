@@ -4,10 +4,17 @@ import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
 import { isWeatherKind, type WeatherKind } from '../gfx/weather';
 import { GARAGE_VEHICLE_IDS, sanitizeTuning, type VehicleTuning } from '../vehicle/tuning';
 import { VEHICLE_SPECS } from '../vehicle/vehicleData';
+import {
+  createDefaultStoryState,
+  migrateStorySave,
+  sanitizeStoryState,
+  type StoryState,
+} from '../story/storyState';
 
 /** LocalStorage-Schlüssel laut Inhalte-Plan. */
 export const SAVE_KEY = 'nebelhafen.save.v1';
-export const SAVE_VERSION = 1;
+/** Version 2: Story-Modus (story-Feld) + Pflicht-Migration von Version 1. */
+export const SAVE_VERSION = 2;
 /** Bisheriger Einstellungs-Schlüssel (Preset) – bleibt für Abwärtskompatibilität erhalten. */
 export const LEGACY_SETTINGS_KEY = 'webgta.settings.v1';
 /** Früherer separater Wetter-Schlüssel; wird beim Laden einmalig ins Save übernommen. */
@@ -173,10 +180,12 @@ export interface GameSave {
   achievements: Record<string, boolean>;
   /** Garage: gekaufte Fahrzeuge + Tuning je Fahrzeug (fehlt in alten Spielständen). */
   garage: GarageSave;
+  /** Story-Modus: Kapitel, Beats, Entscheidungen, Enden (ab SAVE_VERSION 2). */
+  story: StoryState;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
-export type SaveReason = 'manual' | 'auto' | 'pause' | 'mission' | 'settings';
+export type SaveReason = 'manual' | 'auto' | 'pause' | 'mission' | 'settings' | 'story';
 
 export interface LoadResult {
   status: LoadStatus;
@@ -393,7 +402,33 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     weather: { kind: 'clear', auto: true },
     achievements: {},
     garage: { owned: [START_OWNED_VEHICLE], tuning: {} },
+    story: createDefaultStoryState(),
   };
+}
+
+/**
+ * Pflicht-Migration: bringt ältere Spielstände auf SAVE_VERSION 2.
+ * Unbekannte Felder (z. B. garage, tuning, carView oder spätere Erweiterungen)
+ * bleiben vollständig erhalten. Version 1 bekommt das Story-Feld; bereits
+ * erledigte Missionen werden als erledigte Beats übernommen.
+ * Gibt null zurück, wenn die Version unbekannt ist.
+ */
+export function migrateSave(raw: unknown): Record<string, unknown> | null {
+  if (!isRecord(raw)) return null;
+  const version = raw.version;
+  if (version === SAVE_VERSION) return { ...raw };
+  if (version === 1) {
+    const missionsRaw = asRecord(raw.missions);
+    const completed = Array.isArray(missionsRaw.completed)
+      ? missionsRaw.completed.filter((item): item is string => typeof item === 'string')
+      : [];
+    return {
+      ...raw,
+      version: SAVE_VERSION,
+      story: migrateStorySave(raw.story, completed),
+    };
+  }
+  return null;
 }
 
 /** Füllt fehlende Felder aus einem beliebigen Objekt mit Startwerten auf. */
@@ -554,9 +589,12 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     if (!knownSpecIds.includes(specId)) continue;
     tuning[specId] = sanitizeTuning(value);
   }
-  const garage: GarageSave = { owned: [...ownedSet], tuning };
+  const garage: GarageSave = { ...(garageRaw as Partial<GarageSave>), owned: [...ownedSet], tuning };
+  const story = sanitizeStoryState(root.story, missions.completed);
 
+  // Unbekannte Felder aus dem Spielstand erhalten (Pflicht-Migration / Vorwärtskompatibilität).
   return {
+    ...(root as Partial<GameSave>),
     version: SAVE_VERSION,
     savedAt: clampNumber(root.savedAt, 0, 0, 1e15),
     player,
@@ -564,13 +602,14 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     wanted,
     vehicle,
     time,
-    missions,
+    missions: { ...(missionsRaw as Partial<MissionsSave>), ...missions },
     pickups,
     stats,
-    settings,
+    settings: { ...(settingsRaw as Partial<SettingsSave>), ...settings },
     weather,
     achievements,
     garage,
+    story,
   };
 }
 
@@ -706,7 +745,8 @@ export class SaveManager {
       this.applyLegacyWeather(state, true);
       return { status: 'corrupt', state, message: 'Spielstand war beschädigt und wurde zurückgesetzt.' };
     }
-    if (parsed.version !== SAVE_VERSION) {
+    const migrated = migrateSave(parsed);
+    if (!migrated) {
       // Unbekannte Version: neu starten.
       this.clearStorage();
       this.lastStatus = 'version';
@@ -719,7 +759,7 @@ export class SaveManager {
         message: 'Spielstand hat eine unbekannte Version und wurde zurückgesetzt.',
       };
     }
-    const state = sanitizeSave(parsed, this.defaultSettings);
+    const state = sanitizeSave(migrated, this.defaultSettings);
     // Altes Wetter nur übernehmen, wenn der Spielstand noch kein gültiges Wetterfeld hat.
     const savedWeather = asRecord(parsed.weather);
     const hasWeather = isWeatherKind(savedWeather.kind);
@@ -942,6 +982,11 @@ export class SaveManager {
     if (patch.shadowTargetArrived !== undefined) {
       this.current.missions.shadowTargetArrived = patch.shadowTargetArrived === true;
     }
+  }
+
+  /** Übernimmt den Story-Zustand (wird nur an Beat-Grenzen aufgerufen). */
+  updateStory(story: StoryState): void {
+    this.current.story = sanitizeStoryState(story, this.current.missions.completed);
   }
 
   updateWeather(patch: Partial<WeatherSave>): void {

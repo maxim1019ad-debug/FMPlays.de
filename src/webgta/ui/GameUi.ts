@@ -58,6 +58,10 @@ export interface GameUiOptions {
   onCarView?(value: CarView): void;
   /** Joystick-Modus (analog/digital) weitergeben. */
   onJoystickMode?(mode: JoystickMode): void;
+  /** Menü „Story fortsetzen“: Story am aktuellen Beat fortsetzen. */
+  onStoryContinue?(): void;
+  /** Enden-Galerie öffnen. */
+  onEndingsGallery?(): void;
   /** Fotomodus starten/beenden (HUD-Kamera-Knopf). */
   onPhotoMode?(): void;
   /** true, solange ein Ladepanel offen ist – ESC/P schließt dann nur das Panel. */
@@ -101,6 +105,8 @@ export class GameUi {
   private readonly onJoystickModeCallback?: (mode: JoystickMode) => void;
   private readonly haptics = new Haptics();
   private readonly onPhotoModeCallback?: () => void;
+  private readonly onStoryContinueCallback?: () => void;
+  private readonly onEndingsGalleryCallback?: () => void;
   private readonly isPanelOpenCallback?: () => boolean;
   private mpManager: MultiplayerManager | null = null;
   private mpPanel: MultiplayerPanel | null = null;
@@ -178,6 +184,8 @@ export class GameUi {
     this.onCarViewCallback = options.onCarView;
     this.onJoystickModeCallback = options.onJoystickMode;
     this.onPhotoModeCallback = options.onPhotoMode;
+    this.onStoryContinueCallback = options.onStoryContinue;
+    this.onEndingsGalleryCallback = options.onEndingsGallery;
     this.isPanelOpenCallback = options.isPanelOpen;
     this.touchDevice =
       options.touchDevice ??
@@ -223,6 +231,8 @@ export class GameUi {
       onCarView: (value) => this.changeCarView(value),
       onJoystickMode: (mode) => this.changeJoystickMode(mode),
       onVibration: (enabled) => this.changeVibration(enabled),
+      onStoryContinue: () => this.handleStoryContinue(),
+      onEndingsGallery: () => this.onEndingsGalleryCallback?.(),
       onUiSound: () => {
         this.unlockAudio();
         this.audio.playUiClick(660);
@@ -303,24 +313,47 @@ export class GameUi {
       this.startNew();
       return;
     }
+    this.restoreLoadedState(loaded.state);
+    this.beginPlay();
+  }
+
+  /** Menü „Story fortsetzen“: aus dem Startmenü laden und Story starten, im Pausenmenü nur fortsetzen. */
+  private handleStoryContinue(): void {
+    if (this.playing) return;
+    if (this.menus.isPauseOpen()) {
+      this.resume();
+      this.onStoryContinueCallback?.();
+      return;
+    }
+    const loaded = this.save.reload();
+    if (loaded.status !== 'ok') {
+      this.startNew();
+      this.onStoryContinueCallback?.();
+      return;
+    }
+    this.restoreLoadedState(loaded.state);
+    this.beginPlay();
+    this.onStoryContinueCallback?.();
+  }
+
+  private restoreLoadedState(state: GameSave): void {
     this.unlockAudio();
-    this.menus.setSettings(loaded.state.settings);
-    this.audio.setVolume(loaded.state.settings.volume);
-    this.onAimAssistCallback?.(loaded.state.settings.aimAssist);
-    this.onSteeringSensitivityCallback?.(loaded.state.settings.steeringSensitivity);
-    this.onLookSensitivityCallback?.(loaded.state.settings.lookSensitivity);
-    this.onCarCameraDistanceCallback?.(loaded.state.settings.carCameraDistance);
-    this.onCarViewCallback?.(loaded.state.settings.carView);
-    this.onJoystickModeCallback?.(loaded.state.settings.joystickMode);
-    this.haptics.setEnabled(loaded.state.settings.vibration);
-    this.applyTouchMode(loaded.state.settings.touchControls);
+    this.menus.setSettings(state.settings);
+    this.audio.setVolume(state.settings.volume);
+    this.onAimAssistCallback?.(state.settings.aimAssist);
+    this.onSteeringSensitivityCallback?.(state.settings.steeringSensitivity);
+    this.onLookSensitivityCallback?.(state.settings.lookSensitivity);
+    this.onCarCameraDistanceCallback?.(state.settings.carCameraDistance);
+    this.onCarViewCallback?.(state.settings.carView);
+    this.onJoystickModeCallback?.(state.settings.joystickMode);
+    this.haptics.setEnabled(state.settings.vibration);
+    this.applyTouchMode(state.settings.touchControls);
     this.hud.resetTransient();
     // Erst Spielstand wiederherstellen, dann Preset anwenden (Polizei-Preset feuert onWantedChange)
     // und zuletzt den HUD-Zustand aus dem wiederhergestellten Spielstand setzen.
-    this.onContinueCallback?.(loaded.state);
-    this.applyPresetCallback(loaded.state.settings.preset);
+    this.onContinueCallback?.(state);
+    this.applyPresetCallback(state.settings.preset);
     this.hud.applySaveState(this.save.state);
-    this.beginPlay();
   }
 
   private beginPlay(): void {

@@ -2,6 +2,16 @@
 
 > Dieser Stand wird bei jeder Chat-Übergabe aktualisiert. Ein neuer Chat liest zuerst `AGENTS.md` und diese Datei und führt die Übergabe-Regel genauso fort.
 
+## Letzte Runde umgesetzt: Web-GTA-Story-Modus (3 Kapitel, 2 Entscheidungen, 3 Enden)
+- **Neue Dateien** (`src/webgta/story/`): `storyTypes.ts`, `storyData.ts`, `storyState.ts` (Reducer, `resolveEnding`, `sanitizeStoryState`, `migrateStorySave`), `StoryDirector.ts`, `cutscene.ts` (`CutsceneCamera`), `ui/StoryUi.ts` + `ui/StoryUi.css`.
+- **Inhalt** (`storyData.ts`): Kapitel 1 „Ankunft in Neon Bay“ – Nachtkurier (Mara); Kapitel 2 „Offene Rechnungen“ – Schattenfahrt, Heisse Ware, Entscheidung bei Kalle (decken/verpfeifen); Kapitel 3 „Letzte Runde“ – Kuestenjagd, Schmutzige Fracht, finale Entscheidung (aussage/krone/flucht).Enden: `kronzeuge` (verpfeifen+aussage), `neon-koenig` (decken+krone), `nachtfalter` (alle übrigen, auffangend). Je Kapitel 2–3 Kamerabewegungen, Kapitelkarten 2,6–3,0 s, Radio-Beats.
+- **Director**: genau ein aktiver Beat, einziges `finishScene()`; „Weiter“ und „Überspringen“ laufen darüber; Missionen über `MissionSystem.startMission` + `onMissionUpdate`; Free Roam per „Später (Free Roam)“/Pill; nach 2 Fehlversuchen „Mission überspringen“; speichert nur an Beat-Grenzen (`save.updateStory` + `save.save('story')`).
+- **Save**: `SAVE_VERSION = 2`; `migrateSave` migriert v1→v2 und erhält unbekannte Felder (inkl. garage/tuning/carView); `sanitizeSave` behält unbekannte Felder; bereits erledigte Missionen werden als erledigte Beats übernommen; `GameSave.story`.
+- **Menüs**: Start- und Pausenmenü haben „Story fortsetzen“ und „Enden-Galerie“; `GameUi` verdrahtet beides, `main.ts` bindet `StoryDirector` ein (Update, Cutscene-Kamera nach Kamera-Blend, Reset/Restore-Sync, Debug-Handle `__webgta.story`).
+- **Tests**: `storyState.test.ts`, `storyData.test.ts`, `storyDirector.test.ts`, `saveMigration.test.ts`; Stand nach Rebase auf Multiplayer-Commit `7c09c8d`: `tsc -p tsconfig.webgta.json --noEmit` grün, `npm test` 381/381 grün, `npm run build` grün; Menü-Konflikt in `Menus.ts` mit beiden Bereichen (Story + Multiplayer) gelöst.
+- **Browser-Check** (Preview-Browser, Software-GL ~1,6 fps, nur Story-UI/Layout geprüft): 390x844 und 844x390 – Startmenü (Buttons 44 px, kein horizontales Scrollen), „Story fortsetzen“, Kapitelkarte→Dialog/Radio, Missions-Panel, Free-Roam-Pill, 2 Fehlversuche→„Mission überspringen“, beide Entscheidungen, Ende „Kronzeuge“, Enden-Galerie, „Story neu spielen“; Konsole ohne App-Fehler. Screenshots: `docs/webgta-story-*.png`.
+- **Nicht im Browser geprüft**: echte Missionen im Story-Durchlauf (Start per Knopf + Fahren; im Browser wurde der Abschluss per Bus-Event simuliert), Cutscene-Kamera-Bildwirkung im Detail, Touch-Bedienung auf echtem Handy, echte FPS/Performance.
+
 ## Aktueller Auftrag (neu, Stand dieser Runde)
 **Web GTA** – neues, eigenständiges Open-World-Browsergame im GTA-Stil auf **`/webgta`** (Phase 1 + 2 abgeschlossen, Phasen 3–5 offen bis „weiter“).
 - Eigenständige Seite `web-gta.html` + `src/webgta/` (eigener Vite-Entry, eigener schlanker Bundle). GTA FM v1.7 bleibt unverändert.

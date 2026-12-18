@@ -1713,3 +1713,11 @@
     height: 20px;
   }
 }
+
+/* Story-Menü-Buttons bleiben auch in kompakten Menü-Höhen mindestens 44 px hoch (Touch). */
+.wg-menu-panel--start .wg-menu-actions .wg-start-story,
+.wg-menu-panel--start .wg-menu-actions .wg-start-gallery,
+.wg-menu-panel--pause .wg-menu-actions .wg-pause-story,
+.wg-menu-panel--pause .wg-menu-actions .wg-pause-gallery {
+  min-height: 44px;
+}

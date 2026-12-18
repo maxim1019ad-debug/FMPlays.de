@@ -7,6 +7,8 @@ import { GameLoop } from './core/GameLoop';
 import { InputManager, isTouchCapable } from './core/InputManager';
 import { PerfMeter } from './core/PerfMeter';
 import { MissionSystem } from './missions/MissionSystem';
+import { StoryDirector } from './story/StoryDirector';
+import './story/ui/StoryUi.css';
 import {
   advanceTime,
   evaluateDayCycle,
@@ -755,6 +757,7 @@ async function boot(): Promise<void> {
   let multiplayer: MultiplayerManager | null = null;
   let gameAudio: GameAudio | null = null;
   let missions: MissionSystem | null = null;
+  let story: StoryDirector | null = null;
   let shops: Shops | null = null;
   let extras: Extras | null = null;
   let achievements: AchievementManager | null = null;
@@ -830,6 +833,9 @@ async function boot(): Promise<void> {
         renderer.camera.position.lerpVectors(cameraBlendFromPos, cameraBlendTargetPos, ease);
         renderer.camera.quaternion.slerpQuaternions(cameraBlendFromQuat, cameraBlendTargetQuat, ease);
       }
+      // Story-Cutscene-Kamera liegt über der normalen Spielerkamera.
+      story?.applyCamera(renderer.camera, dt);
+      story?.update(dt);
       police.update(dt);
       traffic.update(dt);
       missions?.update(dt);
@@ -1053,6 +1059,7 @@ async function boot(): Promise<void> {
     emitTimeIfChanged();
     syncTimeUi();
     missions?.syncFromSave();
+    story?.syncFromSave();
     save.updateMissions({ active: null, checkpointIndex: 0 });
     shops?.closePanel();
     extras?.syncFromSave();
@@ -1120,6 +1127,7 @@ async function boot(): Promise<void> {
     save.updateTime({ hours, day: Math.max(1, Math.round(state.time.day)) });
     // Aktive Mission aus dem Spielstand wiederherstellen (nicht vorher löschen).
     missions?.syncFromSave();
+    story?.syncFromSave();
     extras?.syncFromSave();
   };
 
@@ -1176,6 +1184,12 @@ async function boot(): Promise<void> {
     },
     onJoystickMode: (mode) => {
       vehicles.manager.setJoystickMode(mode);
+    },
+    onStoryContinue: () => {
+      story?.continueStory();
+    },
+    onEndingsGallery: () => {
+      story?.openGallery();
     },
     onPhotoMode: () => {
       if (!photoMode || !ui) return;
@@ -1340,6 +1354,18 @@ async function boot(): Promise<void> {
     root: appElement,
     // E im offenen Laden-Panel oder am Laden darf keinen Mission-Start/Neustart auslösen.
     isInteractionBlocked: () => shops?.isPanelOpen === true || shops?.nearShop !== null,
+  });
+
+  // Story-Modus: 3 Kapitel, 2 Entscheidungen, 3 Enden. Speichert nur an Beat-Grenzen.
+  story = new StoryDirector({
+    root: appElement,
+    bus,
+    save,
+    startMission: (missionId) => missions?.startMission(missionId) ?? false,
+    isMissionActive: () => missions?.getDebugState().activeId !== null,
+    onNotification: (text, tone) => {
+      bus.emit('onNotification', { text, tone, durationMs: 2600 });
+    },
   });
 
   // Nebenjobs im freien Spiel: Taxi "Nachtfahrt" + Kiezpakete (Priorität Mission > Laden > Taxi).
@@ -1662,6 +1688,7 @@ async function boot(): Promise<void> {
     trafficSystem: traffic,
     police,
     missions,
+    story,
     shops,
     extras,
     achievements,
@@ -1759,6 +1786,7 @@ async function boot(): Promise<void> {
     traffic.dispose();
     police.dispose();
     missions?.dispose();
+    story?.dispose();
     shops?.dispose();
     extras?.dispose();
     achievements?.dispose();
