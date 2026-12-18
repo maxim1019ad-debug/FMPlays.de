@@ -1,4 +1,4 @@
-import type { NpcDef, NpcDialogueNode, NpcGift } from './npcData';
+import type { NpcDialogueNode, NpcGift, NpcSpeaker } from './npcData';
 
 /**
  * Reiner Dialog-Zustand für NPC-Gespräche (ohne DOM/Three, testbar).
@@ -16,7 +16,7 @@ export interface DialogueSession {
   ended: boolean;
 }
 
-export function startDialogue(npc: NpcDef): DialogueSession {
+export function startDialogue(npc: NpcSpeaker): DialogueSession {
   const nodeId = npc.dialogue.start;
   const node = npc.dialogue.nodes[nodeId];
   return {
@@ -29,16 +29,16 @@ export function startDialogue(npc: NpcDef): DialogueSession {
 }
 
 /** Ein Knoten gilt als Geschenk-Knoten, wenn der NPC ein Geschenk hat und der Knoten 'gift' heißt. */
-export function nodeIsGift(npc: NpcDef, nodeId: string): boolean {
+export function nodeIsGift(npc: NpcSpeaker, nodeId: string): boolean {
   return npc.gift !== undefined && nodeId === 'gift';
 }
 
-export function currentDialogueNode(npc: NpcDef, session: DialogueSession): NpcDialogueNode | null {
+export function currentDialogueNode(npc: NpcSpeaker, session: DialogueSession): NpcDialogueNode | null {
   return npc.dialogue.nodes[session.nodeId] ?? null;
 }
 
 /** Geschenk des aktuellen Knotens, falls vorhanden. */
-export function currentDialogueGift(npc: NpcDef, session: DialogueSession): NpcGift | null {
+export function currentDialogueGift(npc: NpcSpeaker, session: DialogueSession): NpcGift | null {
   if (session.ended) return null;
   return nodeIsGift(npc, session.nodeId) ? npc.gift ?? null : null;
 }
@@ -47,7 +47,7 @@ export function currentDialogueGift(npc: NpcDef, session: DialogueSession): NpcG
  * Wählt eine Antwort (Index 0..2). Ungültige Indizes oder ein beendetes Gespräch
  * ändern nichts und geben dieselbe Sitzung zurück.
  */
-export function chooseDialogueOption(npc: NpcDef, session: DialogueSession, optionIndex: number): DialogueSession {
+export function chooseDialogueOption(npc: NpcSpeaker, session: DialogueSession, optionIndex: number): DialogueSession {
   if (session.ended || session.npcId !== npc.id) return session;
   const node = currentDialogueNode(npc, session);
   if (!node) return session;
@@ -75,7 +75,7 @@ export function endDialogue(session: DialogueSession): DialogueSession {
 }
 
 /** Prüft die Dialogdaten eines NPCs; gibt eine Liste von Fehlern zurück (leer = gültig). */
-export function validateNpcDialogue(npc: NpcDef): string[] {
+export function validateNpcDialogue(npc: NpcSpeaker): string[] {
   const errors: string[] = [];
   const nodes = npc.dialogue.nodes;
   const ids = Object.keys(nodes);

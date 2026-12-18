@@ -5,6 +5,7 @@ import { isSafehouseId, type SafehouseId } from '../gameplay/safehouseData';
 import { isWeatherKind, type WeatherKind } from '../gfx/weather';
 import { GARAGE_VEHICLE_IDS, sanitizeTuning, type VehicleTuning } from '../vehicle/tuning';
 import { isKnownNpcId } from '../npc/npcData';
+import { isKnownInteriorNpcId } from '../npc/interiorNpcData';
 import { VEHICLE_SPECS } from '../vehicle/vehicleData';
 import {
   createDefaultStoryState,
@@ -699,7 +700,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   // NPC-Gespräche (additiv): alte Spielstände ohne npcs bekommen leere Listen.
   const npcsRaw = asRecord(root.npcs);
   const cleanNpcIds = (value: unknown): string[] =>
-    cleanStringArray(value, 100).filter((id) => isKnownNpcId(id));
+    cleanStringArray(value, 100).filter((id) => isKnownNpcId(id) || isKnownInteriorNpcId(id));
   const npcs: NpcSave = {
     met: cleanNpcIds(npcsRaw.met),
     completed: cleanNpcIds(npcsRaw.completed),
@@ -1146,7 +1147,7 @@ export class SaveManager {
 
   /** NPC wurde angesprochen (true = neu eingetragen). */
   markNpcMet(id: string): boolean {
-    if (!isKnownNpcId(id)) return false;
+    if (!isKnownNpcId(id) && !isKnownInteriorNpcId(id)) return false;
     const list = this.current.npcs.met;
     if (list.includes(id)) return false;
     list.push(id);
@@ -1155,7 +1156,7 @@ export class SaveManager {
 
   /** NPC-Gespräch wurde mit „Beenden“ abgeschlossen (true = neu eingetragen). */
   markNpcCompleted(id: string): boolean {
-    if (!isKnownNpcId(id)) return false;
+    if (!isKnownNpcId(id) && !isKnownInteriorNpcId(id)) return false;
     const list = this.current.npcs.completed;
     if (list.includes(id)) return false;
     list.push(id);
@@ -1164,7 +1165,7 @@ export class SaveManager {
 
   /** Tipp/Geschenk eines NPCs wurde erhalten (true = neu eingetragen). */
   markNpcGift(id: string): boolean {
-    if (!isKnownNpcId(id)) return false;
+    if (!isKnownNpcId(id) && !isKnownInteriorNpcId(id)) return false;
     const list = this.current.npcs.gifts;
     if (list.includes(id)) return false;
     list.push(id);

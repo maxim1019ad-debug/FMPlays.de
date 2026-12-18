@@ -9,7 +9,7 @@ import type { WeaponId } from '../core/events';
 export const GAME_TITLE = 'WEB GTA';
 export const GAME_SUBTITLE = 'NEON BAY';
 /** Spielversion (sichtbar im Start- und Pausenmenü); pro Update-Chat +0.1. */
-export const WEBGTA_VERSION = 'v2.0';
+export const WEBGTA_VERSION = 'v2.1';
 export const GAME_TAGLINE = 'Open-World-Action in Neon Bay';
 
 /** Fiktive Waffennamen – identisch mit player/playerConfig.ts. */
@@ -103,6 +103,7 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Hilfe / Pause', '? bzw. Button oben links'],
       ['Fotomodus', 'Kamera-Knopf oben links'],
       ['Mit Fußgänger reden', 'großer Knopf „Reden mit …“ unten, wenn du nah bist (mind. 44 px)'],
+      ['Mit NPC in Gebäuden reden', 'großer Knopf „Reden mit …“; an der Theke öffnet der Knopf „Theke“ bzw. „Laden öffnen“ das Ladenpanel'],
     ],
   },
   {
@@ -142,6 +143,7 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Taxi „Nachtfahrt“', 'E am Taxistand Neon Heights (City Cab 90)'],
       ['Kiezpakete', '25 Stück – einfach einsammeln'],
       ['Fußgänger & Dialoge', 'E in der Nähe (am Handy großer Reden-Knopf) – Tipps, Gerüchte, Aufgaben, Geheimcodes'],
+      ['NPCs in Gebäuden', 'In den 8 begehbaren Gebäuden stehen NPCs mit Dialogen (Herr Brandt im Autohaus). Reden-Knopf vs. Theke trennen: E an der Theke öffnet den Laden, E beim NPC öffnet das Gespräch.'],
       ['Erfolge / Statistik', 'Pausenmenü (ESC / P)'],
       ['Radio (im Auto)', 'R = Sender, M = stumm'],
       ['Speichern', 'automatisch · „Weiter“ im Startmenü'],

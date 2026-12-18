@@ -7,6 +7,22 @@ import type { InputManager } from '../core/InputManager';
 import { boxFromCenter, type WorldBox } from '../player/collision';
 import type { PlayerModule } from '../player/PlayerModule';
 import type { SaveManager } from '../save/SaveManager';
+import {
+  chooseDialogueOption,
+  currentDialogueGift,
+  currentDialogueNode,
+  startDialogue,
+  type DialogueSession,
+} from '../npc/dialogueState';
+import {
+  INTERIOR_NPC_LOOK_RANGE,
+  INTERIOR_NPC_TALK_RANGE,
+  findNearestInteriorNpc,
+  getInteriorNpcById,
+  getInteriorNpcsFor,
+  type InteriorNpcDef,
+} from '../npc/interiorNpcData';
+import { NpcDialogueUi } from '../npc/NpcDialogueUi';
 import type { Minimap } from '../ui/Minimap';
 import type { VehicleManager } from '../vehicle/VehicleManager';
 import type { World } from '../world';
@@ -63,6 +79,10 @@ export interface InteriorsOptions {
   isTouchUi?: () => boolean;
   /** Spult die Uhrzeit vor (Safehouse-Schlaf). `sleepHours` = Anzahl Stunden. */
   advanceTime?: (sleepHours: number) => void;
+  /** true, wenn Pause/Menü offen ist – ein Innenraum-Gespräch wird dann geschlossen. */
+  isPaused?(): boolean;
+  /** Wird beim Öffnen/Schließen eines Innenraum-Gesprächs gerufen (Touch/Input umschalten). */
+  onDialogueChange?(open: boolean): void;
 }
 
 interface RoomPalette {
@@ -212,11 +232,21 @@ function streetWindowTexture(variant: number): THREE.CanvasTexture {
   return texture;
 }
 
+interface BuiltInteriorNpc {
+  def: InteriorNpcDef;
+  group: THREE.Group;
+  pivot: THREE.Group;
+  heading: number;
+  phase: number;
+}
+
 interface BuiltInterior {
   scene: THREE.Scene;
   colliders: WorldBox[];
   /** Vorderseite der Theke (Interaktionspunkt). */
   counterFrontZ: number;
+  /** Dialog-NPCs im Raum (unabhängig von der Theke). */
+  npcs: BuiltInteriorNpc[];
 }
 
 function addBox(
@@ -260,6 +290,43 @@ function buildNpc(palette: RoomPalette, name: string): THREE.Group {
   // Schürze / Krawatte als Akzent
   addBox(group, 0.24, 0.5, 0.02, 0, 1.15, 0.18, new THREE.MeshStandardMaterial({ color: palette.accent, roughness: 0.6 }));
   return group;
+}
+
+/** Dialog-NPC im Innenraum: einfache Figur in den Farben des NPC-Defs (gleicher Stil wie Thekenfiguren). */
+function buildInteriorNpc(def: InteriorNpcDef): BuiltInteriorNpc {
+  const group = new THREE.Group();
+  group.name = `RoomNpc:${def.id}`;
+  const pivot = new THREE.Group();
+  group.add(pivot);
+  const skin = new THREE.MeshStandardMaterial({ color: def.skin, roughness: 0.8 });
+  const cloth = new THREE.MeshStandardMaterial({ color: def.cloth, roughness: 0.75 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1b1e24, roughness: 0.85 });
+  const hair = new THREE.MeshStandardMaterial({ color: def.accentColor, roughness: 0.85 });
+  const accent = new THREE.MeshStandardMaterial({ color: def.accent, roughness: 0.6 });
+  addBox(pivot, 0.46, 0.82, 0.3, 0, 0.41, 0, dark);
+  addBox(pivot, 0.6, 0.7, 0.34, 0, 1.17, 0, cloth);
+  addBox(pivot, 0.16, 0.62, 0.18, -0.38, 1.18, 0, cloth);
+  addBox(pivot, 0.16, 0.62, 0.18, 0.38, 1.18, 0, cloth);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.19, 16, 12), skin);
+  head.position.set(0, 1.73, 0);
+  pivot.add(head);
+  addBox(pivot, 0.34, 0.1, 0.32, 0, 1.9, 0, hair);
+  addBox(pivot, 0.24, 0.5, 0.02, 0, 1.15, 0.18, accent);
+  if (def.accessory === 'cap') {
+    addBox(pivot, 0.3, 0.09, 0.3, 0, 1.96, 0, accent);
+    addBox(pivot, 0.26, 0.03, 0.16, 0, 1.92, 0.16, accent);
+  } else if (def.accessory === 'beanie') {
+    addBox(pivot, 0.32, 0.14, 0.32, 0, 1.95, 0, accent);
+  } else if (def.accessory === 'backpack') {
+    addBox(pivot, 0.4, 0.46, 0.16, 0, 1.18, -0.25, accent);
+  } else if (def.accessory === 'bag') {
+    addBox(pivot, 0.16, 0.22, 0.1, 0.4, 0.86, 0.04, accent);
+  }
+  const scale = def.height / 1.95;
+  group.scale.setScalar(scale);
+  group.position.set(def.x, 0, def.z);
+  group.rotation.y = def.facing;
+  return { def, group, pivot, heading: def.facing, phase: (def.id.length * 0.37) % 3 };
 }
 
 function buildRoom(def: InteriorDef): BuiltInterior {
@@ -385,9 +452,19 @@ function buildRoom(def: InteriorDef): BuiltInterior {
   addBox(scene, counterWidth, 1.02, 0.92, 0, 0.51, counterZ, counterMat, 'Counter');
   addBox(scene, counterWidth + 0.24, 0.1, 1.08, 0, 1.07, counterZ, counterTopMat, 'CounterTop');
   solid(colliders, 0, counterZ, counterWidth + 0.24, 1.1, 1.12);
-  const npc = buildNpc(palette, def.npcName);
-  npc.position.set(0, 0, -halfD + 1.28);
-  scene.add(npc);
+  // Autohaus: Herr Brandt ist ein echter Dialogpartner im Raum (siehe INTERIOR_NPCS).
+  if (!def.autohaus) {
+    const npc = buildNpc(palette, def.npcName);
+    npc.position.set(0, 0, -halfD + 1.28);
+    scene.add(npc);
+  }
+  // Passanten/Gäste/Techniker mit Dialogen im Raum.
+  const roomNpcs: BuiltInteriorNpc[] = [];
+  for (const roomNpcDef of getInteriorNpcsFor(def.id)) {
+    const actor = buildInteriorNpc(roomNpcDef);
+    scene.add(actor.group);
+    roomNpcs.push(actor);
+  }
 
   // Schild mit Name des Gebäudes an der Rückwand
   const nameTex = makeTextTexture(
@@ -692,7 +769,7 @@ function buildRoom(def: InteriorDef): BuiltInterior {
     }
   }
 
-  return { scene, colliders, counterFrontZ: counterZ + 1.05 };
+  return { scene, colliders, counterFrontZ: counterZ + 1.05, npcs: roomNpcs };
 }
 
 /**
@@ -703,6 +780,13 @@ export class Interiors {
   private readonly opts: InteriorsOptions;
   private readonly session = new InteriorSession();
   private readonly sfx: SfxAudio;
+  private readonly npcUi: NpcDialogueUi;
+  private npcSession: DialogueSession | null = null;
+  private npcDialogueOpen = false;
+  private npcWasMet = false;
+  private nearInteriorNpc: InteriorNpcDef | null = null;
+  private activeNpcs: readonly BuiltInteriorNpc[] = [];
+  private npcElapsed = 0;
   private readonly built = new Map<InteriorId, BuiltInterior>();
   private readonly doorGroup = new THREE.Group();
   private readonly doorTextures: THREE.CanvasTexture[] = [];
@@ -812,6 +896,15 @@ export class Interiors {
     this.bannerSubEl.className = 'wg-interior-banner__sub';
     this.bannerEl.append(this.bannerTitleEl, this.bannerSubEl);
     options.root.appendChild(this.bannerEl);
+
+    // Dialog-UI für Innenraum-NPCs (gleiches System wie draußen).
+    this.npcUi = new NpcDialogueUi(options.root, {
+      onChoose: (index) => this.chooseNpcOption(index),
+      onEnd: () => this.closeNpcDialogue(true),
+      onPromptClick: () => {
+        if (this.nearInteriorNpc && !this.npcDialogueOpen) this.openNpcDialogue(this.nearInteriorNpc.id);
+      },
+    });
 
     // Safehouse-Türen in der Stadt + Schilder.
     for (const def of SAFEHOUSES) this.buildSafehouseDoor(def);
@@ -935,6 +1028,115 @@ export class Interiors {
 
   get isTransitioning(): boolean {
     return this.transition !== null;
+  }
+
+  /** Ein Innenraum-NPC-Gespräch ist offen (blockt Pause/E). */
+  get isDialogueOpen(): boolean {
+    return this.npcDialogueOpen;
+  }
+
+  // ------------------------------------------------------------ Innenraum-NPC-Dialoge
+
+  openNpcDialogue(id: string): boolean {
+    if (this.disposed || this.npcDialogueOpen || !this.currentDef) return false;
+    const npc = getInteriorNpcById(id);
+    if (!npc || npc.interior !== this.currentDef.id) return false;
+    this.npcSession = startDialogue(npc);
+    this.npcWasMet = this.opts.save.state.npcs.met.includes(id);
+    this.opts.save.markNpcMet(id);
+    this.npcDialogueOpen = true;
+    this.nearInteriorNpc = npc;
+    this.npcUi.setPrompt(null, this.isTouchUi());
+    this.hideHint();
+    this.opts.onDialogueChange?.(true);
+    this.renderNpcSession();
+    return true;
+  }
+
+  private chooseNpcOption(index: number): void {
+    if (!this.npcDialogueOpen || !this.npcSession) return;
+    const npc = getInteriorNpcById(this.npcSession.npcId);
+    if (!npc) return;
+    const next = chooseDialogueOption(npc, this.npcSession, index);
+    if (next === this.npcSession || next.nodeId === this.npcSession.nodeId) return;
+    this.npcSession = next;
+    this.renderNpcSession();
+  }
+
+  private renderNpcSession(): void {
+    if (!this.npcSession) return;
+    const npc = getInteriorNpcById(this.npcSession.npcId);
+    if (!npc) return;
+    const node = currentDialogueNode(npc, this.npcSession);
+    if (!node) return;
+    const gift = currentDialogueGift(npc, this.npcSession);
+    const already = gift !== null && this.opts.save.hasNpcGift(npc.id);
+    if (gift && !already) {
+      this.opts.save.markNpcGift(npc.id);
+      this.opts.save.save('auto');
+      this.opts.bus.emit('onNotification', {
+        text: `Tipp von ${npc.name}: ${gift.title}`,
+        tone: 'success',
+        durationMs: 4200,
+      });
+    }
+    this.npcUi.render({
+      npc,
+      node,
+      nodeId: this.npcSession.nodeId,
+      met: this.npcWasMet,
+      gift,
+      giftAlreadyTaken: already,
+    });
+  }
+
+  /** Schließt das Innenraum-Gespräch (Beenden, ESC, Verlassen oder Pause). */
+  closeNpcDialogue(markCompleted: boolean): void {
+    if (!this.npcDialogueOpen) return;
+    const npcId = this.npcSession?.npcId ?? null;
+    this.npcDialogueOpen = false;
+    this.npcSession = null;
+    this.npcUi.close();
+    if (markCompleted && npcId) {
+      const changed = this.opts.save.markNpcCompleted(npcId);
+      this.opts.save.save('auto');
+      if (changed) {
+        this.opts.bus.emit('onNotification', {
+          text: 'Gespräch gespeichert.',
+          tone: 'info',
+          durationMs: 1600,
+        });
+      }
+    }
+    this.opts.onDialogueChange?.(false);
+  }
+
+  /** Idle-Animation, Nicken und Blick zum Spieler für die NPCs im aktiven Raum. */
+  private updateNpcActors(step: number, playerX: number, playerZ: number): void {
+    this.npcElapsed += step;
+    const talkingId = this.npcDialogueOpen ? this.npcSession?.npcId ?? null : null;
+    for (const actor of this.activeNpcs) {
+      actor.phase += step * 2.2;
+      const dx = playerX - actor.def.x;
+      const dz = playerZ - actor.def.z;
+      const dist = Math.hypot(dx, dz);
+      const talking = talkingId === actor.def.id;
+      let target = actor.def.facing;
+      if (talking || dist <= INTERIOR_NPC_LOOK_RANGE) target = Math.atan2(dx, dz);
+      let diff = target - actor.heading;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      actor.heading += diff * (1 - Math.exp(-step * (talking ? 10 : 5)));
+      actor.group.rotation.y = actor.heading;
+      const t = actor.phase;
+      const lively = talking || dist <= INTERIOR_NPC_LOOK_RANGE ? 1 : 0.45;
+      const bob = Math.sin(t * 0.9) * 0.008 * lively;
+      const nod = Math.sin(t * 2.6) * 0.04 * lively;
+      const sway = Math.sin(t * 1.4) * 0.02 * lively;
+      actor.pivot.position.y = bob;
+      actor.pivot.rotation.x = nod + (actor.def.pose === 'attend' ? 0.05 : 0);
+      actor.pivot.rotation.z = sway;
+    }
   }
 
   /** Minimap-/HUD-Pose: drinnen bleibt der Spieler auf der Minimap an der Tür stehen. */
@@ -1140,27 +1342,56 @@ export class Interiors {
 
   // ------------------------------------------------------------ Innen
 
-  private updateInside(_step: number): void {
+  private updateInside(step: number): void {
     const def = this.currentDef;
     if (!def) return;
     const built = this.built.get(def.id);
     if (!built) return;
     const pos = this.opts.player.controller.position;
     const spawn = interiorSpawn(def);
+    const touch = this.isTouchUi();
+    this.activeNpcs = built.npcs;
+    this.updateNpcActors(step, pos.x, pos.z);
+
+    // Offenes Innenraum-Gespräch: nur Beenden/ESC, keine Theke/Tür/NPC-Trigger.
+    if (this.npcDialogueOpen) {
+      if (this.opts.isPaused?.() === true) {
+        this.closeNpcDialogue(false);
+      } else {
+        this.nearExit = false;
+        this.nearCounter = false;
+        this.hideHint();
+        this.exitBtn.classList.toggle('is-touch', touch);
+        if (!this.exitBtn.hidden) this.exitBtn.hidden = true;
+        return;
+      }
+    }
 
     this.nearExit = Math.hypot(pos.x - spawn.x, pos.z - spawn.z) <= 1.75;
     this.nearCounter = Math.hypot(pos.x, pos.z - built.counterFrontZ) <= 2.5;
 
     const panelOpen = this.isPanelOpenInternal();
-    this.exitBtn.classList.toggle('is-touch', this.isTouchUi());
+    this.exitBtn.classList.toggle('is-touch', touch);
     if (this.exitBtn.hidden !== panelOpen) this.exitBtn.hidden = panelOpen;
     const hasCounter = def.shopId !== undefined || def.autohaus === true;
-    const touch = this.isTouchUi();
 
     if (!panelOpen) {
+      // NPC-Dialog nur, wenn weder Theke noch Ausgang gerade E brauchen.
+      const nearNpc =
+        !this.nearCounter && !this.nearExit
+          ? findNearestInteriorNpc(def.id, pos.x, pos.z, INTERIOR_NPC_TALK_RANGE)
+          : null;
+      this.nearInteriorNpc = nearNpc ? nearNpc.npc : null;
+      this.npcUi.setPrompt(this.nearInteriorNpc, touch);
       if (this.nearCounter && hasCounter) {
-        const label = def.autohaus ? `${def.npcName} sprechen` : 'Theke';
-        this.showHint(touch ? label : `E: ${label}`);
+        const label = def.autohaus
+          ? touch
+            ? 'Laden öffnen'
+            : 'E: Laden öffnen (Autos kaufen/verkaufen)'
+          : touch
+            ? 'Theke'
+            : 'E: Theke';
+        this.showHint(label);
       } else if (this.nearExit) {
         this.showHint(touch ? 'Verlassen' : 'E: Verlassen');
       } else {
@@ -1171,12 +1402,16 @@ export class Interiors {
           this.openCounter(def);
         } else if (this.nearExit) {
           this.leave();
+        } else if (this.nearInteriorNpc) {
+          this.openNpcDialogue(this.nearInteriorNpc.id);
         }
       }
       return;
     }
 
-    // Panel offen: E wählt im Autohaus die markierte Aktion (Läden machen das selbst).
+    // Panel offen: NPC-Hinweis aus, E wählt im Autohaus die markierte Aktion (Läden machen das selbst).
+    this.nearInteriorNpc = null;
+    this.npcUi.setPrompt(null, touch);
     this.hideHint();
     if (this.opts.autohaus.isPanelOpen && this.opts.input.wasPressed('interact')) {
       this.opts.autohaus.activateSelected();
@@ -1265,10 +1500,16 @@ export class Interiors {
     this.bannerTitleEl.textContent = def.name;
     this.bannerSubEl.textContent = `${def.npcName} · ${def.npcRole}`;
     this.bannerEl.hidden = false;
+    this.activeNpcs = built.npcs;
+    this.nearInteriorNpc = null;
     this.hideHint();
   }
 
   private performLeave(def: InteriorDef, playSound: boolean): void {
+    this.closeNpcDialogue(false);
+    this.nearInteriorNpc = null;
+    this.npcUi.setPrompt(null, this.isTouchUi());
+    this.activeNpcs = [];
     const exit = doorExitPosition(def);
     this.restoreWorldRig();
     this.opts.shops.setInteriorMode(false);
@@ -1350,7 +1591,11 @@ export class Interiors {
 
   private readonly handleSafehouseKeyDown = (event: KeyboardEvent): void => {
     if (event.code !== 'Escape') return;
-    if (this.lockerPanelOpen) {
+    if (this.npcDialogueOpen) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.closeNpcDialogue(true);
+    } else if (this.lockerPanelOpen) {
       event.preventDefault();
       event.stopPropagation();
       this.closeLockerPanel();
@@ -1860,6 +2105,7 @@ export class Interiors {
     this.bannerEl.remove();
     this.purchaseEl.remove();
     this.lockerEl.remove();
+    this.npcUi.dispose();
     this.sfx.dispose();
   }
 }

@@ -1,4 +1,4 @@
-import type { NpcDef, NpcDialogueNode, NpcGift } from './npcData';
+import type { NpcDialogueNode, NpcGift, NpcSpeaker } from './npcData';
 import './npcDialogue.css';
 
 export interface NpcDialogueUiCallbacks {
@@ -8,7 +8,7 @@ export interface NpcDialogueUiCallbacks {
 }
 
 export interface NpcDialogueView {
-  npc: NpcDef;
+  npc: NpcSpeaker;
   node: NpcDialogueNode;
   /** NPC wurde in diesem Spielstand schon einmal angesprochen. */
   met: boolean;
@@ -41,7 +41,7 @@ function initials(name: string): string {
 }
 
 /** Einfaches SVG-Porträt (Kopf + Schultern) in den Farben der Figur – kein KI-Bild. */
-function portraitSvg(npc: NpcDef, small = false): string {
+function portraitSvg(npc: NpcSpeaker, small = false): string {
   const size = small ? 36 : 52;
   return `<svg viewBox="0 0 56 56" width="${size}" height="${size}" aria-hidden="true" focusable="false">
     <circle cx="28" cy="28" r="28" fill="${hex(npc.accent)}" opacity="0.22"/>
@@ -119,7 +119,7 @@ export class NpcDialogueUi {
   }
 
   /** Zeigt den Sprech-Button für den nächsten NPC (oder blendet ihn aus). */
-  setPrompt(npc: NpcDef | null, touch: boolean): void {
+  setPrompt(npc: NpcSpeaker | null, touch: boolean): void {
     if (this.disposed) return;
     if (this.openFlag || !npc) {
       if (this.promptNpcId !== null || !this.promptEl.hidden) {

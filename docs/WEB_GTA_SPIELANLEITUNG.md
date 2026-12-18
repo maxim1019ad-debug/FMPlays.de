@@ -219,7 +219,7 @@ nächsten Missionsstart.
   hell auf. Der Teleport kostet kein Leben und keinen Schaden; die Mission läuft danach normal
   weiter. Das Navi führt dich dann wie gewohnt vom Start zum Ziel. Das geht auch bei Kapitel- und
   Beat-Zielen und wenn du im Story-Modus zurück ins freie Spiel gehst.
-- **Spielversion:** Im Start- und Pausenmenü steht die Version **v2.0**.
+- **Spielversion:** Im Start- und Pausenmenü steht die Version **v2.1**.
 - **Taste B** öffnet und schließt die große Karte.
 
 ## Begehbare Gebäude
@@ -233,9 +233,28 @@ Gebäude: Schrauberei Kalle, Eisen & Oel, Kuestenwurst, **Autohaus Neon Bay** (H
 Skyline-Allee in Neon Heights), Neon Heights Tower (Lobby), Café Palmenhof, Kneipe Zum Rostigen
 Anker am Hafen und der 24/7 Späti in Palmenhain.
 
-**Autohaus Neon Bay:** Vor dem Haus stehen 6 Autos mit Preisschildern. Bei Herrn Brandt kannst du
-Autos kaufen (sie landen in deiner Garage) und Autos verkaufen (du bekommst 60 % des Kaufpreises).
-Dein letztes Auto kannst du nicht verkaufen. Eine Probefahrt gibt es nicht.
+**Autohaus Neon Bay:** Vor dem Haus stehen 6 Autos mit Preisschildern. An der Theke kaufst du
+Autos (sie landen in deiner Garage) und verkaufst Autos (du bekommst 60 % des Kaufpreises).
+Dein letztes Auto kannst du nicht verkaufen. Eine Probefahrt gibt es nicht. Herr Brandt selbst
+steht im Schauraum und ist ein eigener Dialogpartner (Begrüßung, Autos, Tipps).
+
+**NPCs in den Gebäuden:** In jedem der 8 begehbaren Gebäude stehen Passanten und Angestellte
+mit eigenen Dialogen (1 bis 3 pro Raum), zum Beispiel Techniker Theo und Kundin Hanna in der
+Schrauberei Kalle, Kunde Dennis und Bruno in Eisen & Oel, Gäste bei Kuestenwurst, Verkäufer Jan
+und Interessentin Ines im Autohaus, Wartende in der Tower-Lobby, Stammgäste im Café Palmenhof,
+Gäste in der Kneipe Zum Rostigen Anker und Kunden im 24/7 Späti. Sie stehen, wippen leicht,
+nicken und schauen dich an, wenn du nah bist. Geh zu einem NPC und drücke **E** (am Handy den
+großen Knopf **„Reden mit …“**, mindestens 44 px). Es öffnet sich dasselbe Gesprächspanel wie
+draußen: Porträt, Name, Satz, 2 bis 3 Antworten und **Beenden**. Die Tipps und Gerüchte passen
+zum Ort: Laden-Tipps, Stadtgerüchte, Missionshinweise, Geheimcodes, kleine Aufgaben und
+Rabatte. An der Theke bleibt **E** bzw. der Knopf **„Theke“** für das Ladenmenü und im Autohaus
+**„Laden öffnen“** (Autos kaufen/verkaufen). NPCs stehen so, dass Theke und Gespräch getrennt
+erreichbar sind. Angesprochene NPCs, erledigte Gespräche und erhaltene Tipps werden im
+Spielstand gespeichert; alte Spielstände unter `nebelhafen.save.v1` laden weiter.
+
+Screenshots (Herr Brandt im Autohaus, Handy hoch und quer):
+`docs/webgta-npc-innen-390x844-prompt.png`, `docs/webgta-npc-innen-390x844-dialog.png`,
+`docs/webgta-npc-innen-844x390-prompt.png`, `docs/webgta-npc-innen-844x390-dialog.png`.
 
 ## Fußgänger und Dialoge
 

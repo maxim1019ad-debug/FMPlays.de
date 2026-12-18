@@ -1353,6 +1353,7 @@ async function boot(): Promise<void> {
       shops?.isPanelOpen === true ||
       autohaus?.isPanelOpen === true ||
       interiors?.isPanelOpen === true ||
+      interiors?.isDialogueOpen === true ||
       npcs?.isDialogueOpen === true,
     onStartNew: () => {
       statsPrevX = null;
@@ -1584,6 +1585,8 @@ async function boot(): Promise<void> {
     shops,
     autohaus,
     isTouchUi: () => ui?.isTouchVisible === true,
+    isPaused: () => ui?.isPaused === true || ui?.menus.isOpen() === true,
+    onDialogueChange: (open) => ui?.setDialogueBlocking(open),
     // Schlafen im Safehouse: Uhrzeit vorspulen (+8 h), Tag bei Mitternacht hochzählen.
     advanceTime: (sleepHours) => {
       const currentDay = Math.floor(elapsedSeconds / 1200) + 1;

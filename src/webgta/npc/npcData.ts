@@ -37,6 +37,9 @@ export interface NpcDialogue {
   nodes: Readonly<Record<string, NpcDialogueNode>>;
 }
 
+/** Minimale Sprecher-Daten für Dialog-UI und Dialog-Zustand (Außen- und Innen-NPCs). */
+export type NpcSpeaker = Pick<NpcDef, 'id' | 'name' | 'role' | 'district' | 'accent' | 'skin' | 'cloth' | 'accentColor' | 'gift' | 'dialogue'>;
+
 export interface NpcDef {
   id: string;
   name: string;
