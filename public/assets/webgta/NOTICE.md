@@ -161,3 +161,58 @@ Modell gefunden; diese beiden Gebäudetypen bleiben prozedural (siehe `src/webgt
 - HDRI-Dateien wurden von Poly Haven in 1k als `.hdr` geladen und nur umbenannt (`sky_day_1k.hdr`, `sky_night_1k.hdr`).
 - PBR-Texturen (2K-WebP) und echte Modelle liegen unter `real/` und `real2/` (siehe `real/NOTICE.md`, `real2/NOTICE.md`).
 - Gebäude-Modelle unter `buildings/` stammen von Mint (mint.gg), stehen unter CC0 1.0 und wurden einzeln ohne Login als GLB geladen; die Texturen wurden lokal verkleinert (siehe oben).
+
+## Audio (Web GTA) – echte Aufnahmen
+
+Alle Aufnahmen unter `audio/` stammen von **Freesound.org** und stehen unter **CC0 1.0 Universal (Public Domain)**.
+Es wurden die HQ-MP3-Vorschauversionen der jeweiligen CC0-Uploads geladen (Freesound-ID im Quelllink) und mit ffmpeg
+auf Web-Größe gebracht (MP3, 44,1 kHz, 80–96 kbit/s, mono für Effekte, stereo für Ambiente/Musik, leichte Lautheitsanpassung,
+Loops/Kürzungen mit kurzen Ein-/Ausblendungen). Gesamtgröße: 6.3 MB (Stand dieser Bearbeitung).
+Im Spiel werden diese Aufnahmen über die Web Audio API abgespielt; nur wenn eine Datei nicht geladen werden kann,
+greift die frühere Synthese als Fallback. Sounds ohne freie Aufnahme (Sprung, Landung, leeres Magazin, Nitro-Zündung,
+Mückensummen sowie der optionale Synthese-Fallback) bleiben weiterhin synthetisch.
+
+| Datei | Quelle-URL | Autor | Titel | Lizenz |
+|---|---|---|---|---|
+| `audio/cash.mp3` | https://freesound.org/people/angelak_m/sounds/132169/ | angelak_m | cha ching 1.wav by angelak_m | CC0 1.0 |
+| `audio/city_day.mp3` | https://freesound.org/people/szegvari/sounds/608158/ | szegvari | Street People Cars City Fantasy Traffic Noise Ambience Atmosphere - Mastered ST.wav by szegvari | CC0 1.0 |
+| `audio/city_night.mp3` | https://freesound.org/people/leonelmail/sounds/427841/ | leonelmail | Ambience City Quiet Night Air Tone by leonelmail | CC0 1.0 |
+| `audio/door_close.mp3` | https://freesound.org/people/MylieJoeMoss1996/sounds/737736/ | MylieJoeMoss1996 | Myles Moss' Car Door Closes SFX by MylieJoeMoss1996 | CC0 1.0 |
+| `audio/door_open.mp3` | https://freesound.org/people/supersnd/sounds/260078/ | supersnd | car door opening5 by supersnd | CC0 1.0 |
+| `audio/engine_car_1.mp3` | https://freesound.org/people/AndrewAlexander/sounds/369054/ | AndrewAlexander | car_idle_ext_loop.wav by AndrewAlexander | CC0 1.0 |
+| `audio/engine_car_2.mp3` | https://freesound.org/people/Nox_Sound/sounds/522225/ | Nox_Sound | Vehicle_Car_Peugeot_308_Idle_Exterior_Loop_Mono_02.wav by Nox_Sound | CC0 1.0 |
+| `audio/engine_truck.mp3` | https://freesound.org/people/kyles/sounds/637916/ | kyles | truck engine semi trailer idle deep close.flac by kyles | CC0 1.0 |
+| `audio/footstep_concrete.mp3` | https://freesound.org/people/florianreichelt/sounds/459964/ | florianreichelt | Footsteps on concrete by florianreichelt | CC0 1.0 |
+| `audio/footstep_grass.mp3` | https://freesound.org/people/Fission9/sounds/521587/ | Fission9 | Hiking Boot Footsteps on Grass by Fission9 | CC0 1.0 |
+| `audio/footstep_sand.mp3` | https://freesound.org/people/Daphne_in_Wonderland/sounds/383490/ | Daphne_in_Wonderland | Footsteps on sand.wav by Daphne_in_Wonderland | CC0 1.0 |
+| `audio/gun_pistol.mp3` | https://freesound.org/people/LeMudCrab/sounds/163456/ | LeMudCrab | Pistol Shot by LeMudCrab | CC0 1.0 |
+| `audio/gun_shotgun.mp3` | https://freesound.org/people/LeMudCrab/sounds/163455/ | LeMudCrab | Shotgun Shot by LeMudCrab | CC0 1.0 |
+| `audio/gun_smg.mp3` | https://freesound.org/people/wadaltmon/sounds/258198/ | wadaltmon | Thompson SMG Shot by wadaltmon | CC0 1.0 |
+| `audio/hit_marker.mp3` | https://freesound.org/people/aruscio28/sounds/322640/ | aruscio28 | Hitmarker Sound Effect.mp3 by aruscio28 | CC0 1.0 |
+| `audio/horn_car_1.mp3` | https://freesound.org/people/DeVern/sounds/349922/ | DeVern | Car Horn Honk.wav by DeVern | CC0 1.0 |
+| `audio/horn_car_2.mp3` | https://freesound.org/people/Iamgiorgio/sounds/371853/ | Iamgiorgio | J1_Car_Horn.mp3 by Iamgiorgio | CC0 1.0 |
+| `audio/horn_truck_1.mp3` | https://freesound.org/people/ikbenraar/sounds/570603/ | ikbenraar | Truck_horns.aif by ikbenraar | CC0 1.0 |
+| `audio/menu_music.mp3` | https://freesound.org/people/magmadiverrr/sounds/661248/ | magmadiverrr | video game menu music by magmadiverrr | CC0 1.0 |
+| `audio/mission_fail.mp3` | https://freesound.org/people/Rolly-SFX/sounds/626260/ | Rolly-SFX | You failed (game jingle) by Rolly-SFX | CC0 1.0 |
+| `audio/mission_success.mp3` | https://freesound.org/people/Qvantor/sounds/878605/ | Qvantor | Quest Complete by Qvantor | CC0 1.0 |
+| `audio/pickup.mp3` | https://freesound.org/people/DeltaCode/sounds/678384/ | DeltaCode | item-pickup-v1.wav by DeltaCode | CC0 1.0 |
+| `audio/police_radio.mp3` | https://freesound.org/people/bluelinevibes/sounds/752406/ | bluelinevibes | Police Priority Traffic Dispatch by bluelinevibes | CC0 1.0 |
+| `audio/radio_loft_1.mp3` | https://freesound.org/people/HAHAVOID/sounds/819834/ | HAHAVOID | Haha Void - Free Haha Void Type Beat / Instrumental ♡( ◡‿◡ ) by HAHAVOID | CC0 1.0 |
+| `audio/radio_loft_2.mp3` | https://freesound.org/people/TheWandermiles/sounds/708776/ | TheWandermiles | Lofi Hip Hop Loop by TheWandermiles | CC0 1.0 |
+| `audio/radio_loft_3.mp3` | https://freesound.org/people/holizna/sounds/629165/ | holizna | Lofi Organ Loop 88 BPM.wav by holizna | CC0 1.0 |
+| `audio/radio_neon_1.mp3` | https://freesound.org/people/szegvari/sounds/623421/ | szegvari | Film Movie Synthwave Electropop Dance Retrowave 90s Atmo Cinematic music Mastered 120Bpm.wav by szegvari | CC0 1.0 |
+| `audio/radio_neon_2.mp3` | https://freesound.org/people/Projecteur/sounds/615546/ | Projecteur | Cosmic dark synthwave by Projecteur | CC0 1.0 |
+| `audio/radio_neon_3.mp3` | https://freesound.org/people/Doctor_Dreamchip/sounds/460358/ | Doctor_Dreamchip | Circuit Synthwave Alt by Doctor_Dreamchip | CC0 1.0 |
+| `audio/radio_rock_1.mp3` | https://freesound.org/people/BaDoink/sounds/524240/ | BaDoink | Hard Rock Loop.wav by BaDoink | CC0 1.0 |
+| `audio/radio_rock_2.mp3` | https://freesound.org/people/bainmack/sounds/679186/ | bainmack | Punk_Rock_Short31.wav by bainmack | CC0 1.0 |
+| `audio/radio_rock_3.mp3` | https://freesound.org/people/Prime45/sounds/470766/ | Prime45 | rock music loop.mp3 by Prime45 | CC0 1.0 |
+| `audio/rain.mp3` | https://freesound.org/people/unfa/sounds/177479/ | unfa | Slowly Raining Loop by unfa | CC0 1.0 |
+| `audio/reload.mp3` | https://freesound.org/people/serøutōnin--deprivəd/sounds/674742/ | serøutōnin--deprivəd | AK-47 Assault Rifle being unloaded and reloaded by serøutōnin--deprivəd | CC0 1.0 |
+| `audio/sea.mp3` | https://freesound.org/people/L.Finck/sounds/636552/ | L.Finck | Ocean-waves-binaural.WAV by L.Finck | CC0 1.0 |
+| `audio/seagulls.mp3` | https://freesound.org/people/Lydmakeren/sounds/510917/ | Lydmakeren | Seagulls_short.wav by Lydmakeren | CC0 1.0 |
+| `audio/shell_casing.mp3` | https://freesound.org/people/GrayJoy/sounds/210102/ | GrayJoy | Brass bullet shell casing drop onto concrete, multiple takes by GrayJoy | CC0 1.0 |
+| `audio/siren_wail.mp3` | https://freesound.org/people/Qvantor/sounds/882915/ | Qvantor | Emergency Siren Wail by Qvantor | CC0 1.0 |
+| `audio/siren_yelp.mp3` | https://freesound.org/people/TheDoctorGoat/sounds/240207/ | TheDoctorGoat | Police_Siren_Final.wav by TheDoctorGoat | CC0 1.0 |
+| `audio/thunder.mp3` | https://freesound.org/people/Emulius/sounds/744722/ | Emulius | Thunder 07 by Emulius | CC0 1.0 |
+| `audio/tire_screech.mp3` | https://freesound.org/people/audible-edge/sounds/71736/ | audible-edge | Chrysler LHS tire squeal 01 (04-25-2009).wav by audible-edge | CC0 1.0 |
+| `audio/wind.mp3` | https://freesound.org/people/florianreichelt/sounds/459981/ | florianreichelt | Strong Wind by florianreichelt | CC0 1.0 |

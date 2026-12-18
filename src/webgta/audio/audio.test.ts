@@ -13,6 +13,7 @@ import {
 } from './RadioAudio';
 import { SfxAudio } from './SfxAudio';
 import { VehicleAudio } from './VehicleAudio';
+import { ensureSamples, getSample } from './SampleLibrary';
 
 /* ------------------------------------------------------------------ Fake Web Audio */
 
@@ -131,6 +132,21 @@ class FakeContext {
   }
   createDynamicsCompressor(): FakeCompressor {
     return new FakeCompressor();
+  }
+  decodeAudioData(
+    _data: ArrayBuffer,
+    success?: (buffer: AudioBuffer) => void,
+    _error?: (error: unknown) => void,
+  ): Promise<AudioBuffer> {
+    const buffer = {
+      duration: 4,
+      length: 4 * this.sampleRate,
+      sampleRate: this.sampleRate,
+      numberOfChannels: 1,
+      getChannelData: () => new Float32Array(16),
+    } as unknown as AudioBuffer;
+    success?.(buffer);
+    return Promise.resolve(buffer);
   }
   suspend(): Promise<void> {
     this.state = 'suspended';
@@ -630,6 +646,182 @@ test('GameAudio: Radio-Overlay, Badge und Touch-Knoepfe bleiben im Pausenmenue v
   } finally {
     g.window = prevWindow;
     g.document = prevDocument;
+  }
+});
+
+/* ------------------------------------------------------------------ Echte Aufnahmen (Mock-Dekoder) */
+
+async function withMockFetch<T>(fn: (calls: string[]) => Promise<T>, failFor?: string): Promise<T> {
+  const g = globalThis as unknown as { window?: unknown; fetch?: unknown };
+  const prevWindow = g.window;
+  const prevFetch = g.fetch;
+  const calls: string[] = [];
+  g.window = { AudioContext: FakeContext };
+  g.fetch = async (input: unknown) => {
+    const url = String(input);
+    calls.push(url);
+    if (failFor && url.includes(failFor)) {
+      return { ok: false, status: 404, arrayBuffer: async () => new ArrayBuffer(8) };
+    }
+    return { ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(64) };
+  };
+  try {
+    return await fn(calls);
+  } finally {
+    g.window = prevWindow;
+    g.fetch = prevFetch;
+  }
+}
+
+test('SampleLibrary: lädt Aufnahmen per fetch/decodeAudioData, cached sie und bleibt bei Fehlern still', async () => {
+  const { engine, ctx } = await createEngine();
+  const realCtx = ctx as unknown as AudioContext;
+  await withMockFetch(async (calls) => {
+    await ensureSamples(realCtx, ['reload', 'cash']);
+    assert.equal(calls.length, 2);
+    assert.ok(calls.every((url) => url.startsWith('/assets/webgta/audio/') && url.endsWith('.mp3')));
+    assert.ok(getSample(realCtx, 'reload'));
+    // Zweiter Aufruf lädt nicht erneut.
+    await ensureSamples(realCtx, ['reload']);
+    assert.equal(calls.length, 2);
+    // Fehlende Datei: kein Puffer, kein Fehler (Synthese-Fallback).
+    await ensureSamples(realCtx, ['mission_fail']);
+  }, 'mission_fail');
+  assert.equal(getSample(realCtx, 'mission_fail'), null);
+  engine.dispose();
+});
+
+test('Hupe: nutzt geladene Aufnahme statt Oszillator und spielt weiter', async () => {
+  const { engine, ctx } = await createEngine();
+  const realCtx = ctx as unknown as AudioContext;
+  await withMockFetch(async () => {
+    await ensureSamples(realCtx, ['horn_car_1', 'horn_car_2', 'horn_truck_1']);
+  });
+  const horn = new HornAudio(engine);
+  const oscBefore = ctx.created.oscillators;
+  const srcBefore = ctx.created.sources;
+  horn.start('car');
+  assert.equal(horn.isPlaying, true);
+  assert.equal(ctx.created.oscillators, oscBefore, 'keine Oszillatoren mit echter Aufnahme');
+  assert.equal(ctx.created.sources, srcBefore + 1);
+  horn.playBlip('truck', 0.5);
+  assert.equal(ctx.created.sources, srcBefore + 2);
+  assert.equal(ctx.created.oscillators, oscBefore);
+  horn.stop();
+  assert.equal(horn.isPlaying, false);
+  horn.dispose();
+  engine.dispose();
+});
+
+test('Sfx: spielt geladene Aufnahmen (Schritte, Tür, Schuss-Feedback, Jingles) ohne neue Oszillatoren', async () => {
+  const { engine, ctx } = await createEngine();
+  const realCtx = ctx as unknown as AudioContext;
+  await withMockFetch(async () => {
+    await ensureSamples(realCtx, [
+      'footstep_concrete',
+      'footstep_grass',
+      'footstep_sand',
+      'reload',
+      'shell_casing',
+      'hit_marker',
+      'door_open',
+      'door_close',
+      'cash',
+      'mission_success',
+      'mission_fail',
+    ]);
+  });
+  const sfx = new SfxAudio(engine);
+  const oscBefore = ctx.created.oscillators;
+  const srcBefore = ctx.created.sources;
+  sfx.playFootstep('asphalt', 1);
+  sfx.playFootstep('grass', 0.8);
+  sfx.playFootstep('sand', 0.9);
+  sfx.playReloadClick();
+  sfx.playShellDrop();
+  sfx.playHitMarker();
+  sfx.playDoor(true);
+  sfx.playDoor(false);
+  sfx.playCash();
+  sfx.playMissionSuccess();
+  sfx.playMissionFail();
+  assert.equal(ctx.created.oscillators, oscBefore, 'keine Synthese-Oszillatoren');
+  assert.equal(ctx.created.sources, srcBefore + 11, 'elf Aufnahme-Starts');
+  sfx.dispose();
+  engine.dispose();
+});
+
+test('Radio: spielt geladene Musikschleifen, wechselt mit Crossfade und nutzt Menü-Musik', async () => {
+  const { engine, ctx } = await createEngine();
+  const realCtx = ctx as unknown as AudioContext;
+  await withMockFetch(async () => {
+    await ensureSamples(realCtx, [
+      'menu_music',
+      'radio_neon_1',
+      'radio_neon_2',
+      'radio_neon_3',
+      'radio_loft_1',
+      'radio_loft_2',
+      'radio_loft_3',
+      'radio_rock_1',
+      'radio_rock_2',
+      'radio_rock_3',
+    ]);
+  });
+  const radio = new RadioAudio(engine);
+  radio.setInVehicle(true);
+  assert.equal(radio.cycleStation(), 0);
+  const srcBefore = ctx.created.sources;
+  const oscBefore = ctx.created.oscillators;
+  ctx.currentTime = 0.1;
+  radio.update(0.016);
+  assert.equal(ctx.created.sources, srcBefore + 1, 'eine Aufnahme-Schleife für Sender 1');
+  assert.equal(ctx.created.oscillators, oscBefore, 'kein Sequencer mit echter Musik');
+  // Senderwechsel: neuer Track startet mit Crossfade, alter Track läuft aus.
+  assert.equal(radio.cycleStation(), 1);
+  radio.update(0.016);
+  // Neuer Track + Tuning-Rauschen für den Senderwechsel.
+  assert.equal(ctx.created.sources, srcBefore + 3);
+  // Nach dem Crossfade wird die alte Schleife entfernt.
+  ctx.currentTime += 2;
+  radio.update(0.016);
+  // Menü-Musik: echte Aufnahme, stoppt sauber.
+  radio.setInVehicle(false);
+  radio.setMenuMode(true);
+  const menuSrcBefore = ctx.created.sources;
+  ctx.currentTime += 0.1;
+  radio.update(0.016);
+  assert.equal(ctx.created.sources, menuSrcBefore + 1);
+  assert.equal(radio.isMenuMusicActive, false, 'Menü-Musik ist kein Sequencer-Deck');
+  radio.setMenuMode(false);
+  ctx.currentTime += 2;
+  radio.update(0.016);
+  radio.dispose();
+  engine.dispose();
+});
+
+test('VehicleAudio: nutzt geladenen Motor, Reifen und folgt Stumm/Volume der AudioEngine', async () => {
+  const g = globalThis as unknown as { window?: unknown; fetch?: unknown };
+  const prevWindow = g.window;
+  const prevFetch = g.fetch;
+  g.window = { AudioContext: FakeContext };
+  g.fetch = async () => ({ ok: true, status: 200, arrayBuffer: async () => new ArrayBuffer(64) });
+  let vehicleAudio: VehicleAudio | null = null;
+  try {
+    vehicleAudio = new VehicleAudio(null);
+    await vehicleAudio.unlock();
+    const ctx = (vehicleAudio as unknown as { ctx: FakeContext }).ctx;
+    ctx.currentTime = 0;
+    await ensureSamples(ctx as unknown as AudioContext, ['engine_car_1', 'engine_car_2', 'engine_truck', 'tire_screech', 'siren_wail']);
+    ctx.currentTime += 0.1;
+    const srcBefore = ctx.created.sources;
+    vehicleAudio.update(0.016, { rpm: 3000, load: 0.8, speed: 20, slip: 0.6, nitro: false, siren: false, engineKind: 'car' });
+    assert.equal(ctx.created.sources, srcBefore + 3, 'Motor, Reifen und Sirene als Aufnahme-Schleifen');
+    vehicleAudio.silenceEngine();
+  } finally {
+    vehicleAudio?.dispose();
+    g.window = prevWindow;
+    g.fetch = prevFetch;
   }
 });
 

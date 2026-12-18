@@ -560,7 +560,8 @@ async function boot(): Promise<void> {
   const unlockAudio = async (): Promise<boolean> => {
     const ready = await audio.unlock();
     if (ready) {
-      audio.setVolume(0.7);
+      // Lautstärke aus dem Spielstand (Save), nicht mit einem festen Wert überschreiben.
+      audio.setVolume(save.state.settings.volume);
       bus.emit('onAudioUnlock', { ready: true });
     }
     return ready;

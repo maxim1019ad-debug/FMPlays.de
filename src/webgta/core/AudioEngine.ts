@@ -1,7 +1,9 @@
+import { getSample, preloadSamples, startBuffer, type SampleName } from '../audio/SampleLibrary';
+
 /**
- * Web-Audio-Engine für Web GTA: 100 % prozedurale Synthese, keine Audiodateien.
- * Alle Stimmen (Motor, Reifen, Sirene) sind live steuerbar; Einmal-Effekte werden
- * mit Oszillatoren/Rauschpuffern und Hüllkurven erzeugt und räumen sich selbst auf.
+ * Web-Audio-Engine für Web GTA: nutzt echte Aufnahmen aus /assets/webgta/audio/
+ * und fällt nur dann auf Synthese (Oszillatoren/Rauschen) zurück, wenn eine Datei
+ * nicht geladen werden kann. Einmal-Effekte räumen sich selbst auf.
  */
 
 export type GunSoundKind = 'pistol' | 'smg' | 'shotgun';
@@ -154,6 +156,11 @@ export class AudioEngine {
     return this.muted;
   }
 
+  /** Aktueller Master-Lautstärkepegel 0..1 (für Module mit eigenem Graph, z. B. Motor). */
+  get volumeLevel(): number {
+    return this.volume;
+  }
+
   // ---------------------------------------------------------------- Zugriff für Audio-Module
 
   /** Laufender AudioContext (null vor unlock()). */
@@ -220,6 +227,11 @@ export class AudioEngine {
     const ctx = this.ctx;
     const bus = this.sfxBus;
     if (!ctx || !bus) return;
+    const sample = getSample(ctx, 'pickup');
+    if (sample) {
+      startBuffer(ctx, sample, bus, { gain: 0.85 });
+      return;
+    }
     const now = ctx.currentTime;
     [660, 990].forEach((freq, index) => {
       const osc = ctx.createOscillator();
@@ -308,6 +320,12 @@ export class AudioEngine {
   playGunshot(kind: GunSoundKind = 'pistol'): void {
     const ctx = this.ctx;
     if (!ctx || !this.sfxBus || !this.noiseBuffer) return;
+    const sampleKey: SampleName = kind === 'smg' ? 'gun_smg' : kind === 'shotgun' ? 'gun_shotgun' : 'gun_pistol';
+    const sample = getSample(ctx, sampleKey);
+    if (sample) {
+      startBuffer(ctx, sample, this.sfxBus, { gain: 0.9, playbackRate: 0.97 + Math.random() * 0.06 });
+      return;
+    }
     const now = ctx.currentTime;
     const config = {
       pistol: { noiseGain: 0.5, duration: 0.16, cutoff: 2600, thump: 150, thumpGain: 0.32 },
@@ -419,10 +437,57 @@ export class AudioEngine {
 
   // ---------------------------------------------------------------- Dauerhafte Stimmen
 
-  /** Motorstimme: zwei Oszillatoren + Verzerrer + Tiefpass, live nach RPM und Last. */
+  /** Motorstimme: echte Motoraufnahme mit Drehzahl-Pitch, sonst Oszillator-Synthese. */
   createEngineVoice(): EngineVoice | null {
     const ctx = this.ctx;
     if (!ctx || !this.sfxBus) return null;
+    const sample = getSample(ctx, 'engine_car_1');
+    if (sample) {
+      const source = ctx.createBufferSource();
+      source.buffer = sample;
+      source.loop = true;
+      source.playbackRate.value = 0.7;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 900;
+      filter.Q.value = 0.8;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      source.connect(filter).connect(gain).connect(this.sfxBus);
+      source.start();
+      let stopped = false;
+      const voice: EngineVoice = {
+        setState: (rpm, load, dt) => {
+          if (stopped) return;
+          const safeRpm = clamp(rpm, 650, 9000);
+          const safeLoad = clamp(load, 0, 1);
+          const now = ctx.currentTime;
+          const smoothing = Math.max(0.015, Math.min(0.12, dt * 0.6));
+          source.playbackRate.setTargetAtTime(clamp(safeRpm / 1800, 0.55, 3.2), now, smoothing);
+          filter.frequency.setTargetAtTime(450 + safeLoad * 1800 + safeRpm * 0.1, now, 0.06);
+          gain.gain.setTargetAtTime(0.1 + safeLoad * 0.12 + (safeRpm / 9000) * 0.05, now, 0.06);
+        },
+        stop: () => {
+          if (stopped) return;
+          stopped = true;
+          this.activeVoices.delete(voice);
+          const now = ctx.currentTime;
+          gain.gain.setTargetAtTime(0, now, 0.05);
+          try {
+            source.stop(now + 0.35);
+          } catch {
+            // Quelle war schon gestoppt.
+          }
+          window.setTimeout(() => {
+            source.disconnect();
+            filter.disconnect();
+            gain.disconnect();
+          }, 420);
+        },
+      };
+      this.activeVoices.add(voice);
+      return voice;
+    }
     if (!this.distortionCurve) this.distortionCurve = createDistortionCurve(18);
 
     const oscMain = ctx.createOscillator();
@@ -491,10 +556,48 @@ export class AudioEngine {
     return voice;
   }
 
-  /** Reifenquietschen: gefiltertes Rauschen mit schmalem Bandpass, gesteuert über Schlupf. */
+  /** Reifenquietschen: echte Aufnahme per Schlupf gesteuert, sonst Rauschen. */
   createTireVoice(): TireVoice | null {
     const ctx = this.ctx;
     if (!ctx || !this.sfxBus || !this.noiseBuffer) return null;
+    const sample = getSample(ctx, 'tire_screech');
+    if (sample) {
+      const source = ctx.createBufferSource();
+      source.buffer = sample;
+      source.loop = true;
+      const gain = ctx.createGain();
+      gain.gain.value = 0;
+      source.connect(gain).connect(this.sfxBus);
+      source.start();
+      let stopped = false;
+      const voice: TireVoice = {
+        setState: (slip, speed) => {
+          if (stopped) return;
+          const now = ctx.currentTime;
+          const amount = clamp(slip, 0, 1) * clamp(speed / 12, 0, 1);
+          source.playbackRate.setTargetAtTime(0.92 + amount * 0.16, now, 0.05);
+          gain.gain.setTargetAtTime(amount * 0.32, now, 0.04);
+        },
+        stop: () => {
+          if (stopped) return;
+          stopped = true;
+          this.activeVoices.delete(voice);
+          const now = ctx.currentTime;
+          gain.gain.setTargetAtTime(0, now, 0.04);
+          try {
+            source.stop(now + 0.25);
+          } catch {
+            // Quelle war schon gestoppt.
+          }
+          window.setTimeout(() => {
+            source.disconnect();
+            gain.disconnect();
+          }, 300);
+        },
+      };
+      this.activeVoices.add(voice);
+      return voice;
+    }
     const source = ctx.createBufferSource();
     source.buffer = this.noiseBuffer;
     source.loop = true;
@@ -546,6 +649,73 @@ export class AudioEngine {
   createSirenVoice(kind: SirenKind = 'wail'): SirenVoice | null {
     const ctx = this.ctx;
     if (!ctx || !this.sfxBus) return null;
+    const wailSample = getSample(ctx, 'siren_wail');
+    const yelpSample = getSample(ctx, 'siren_yelp');
+    if (wailSample || yelpSample) {
+      const gain = ctx.createGain();
+      const panner = ctx.createStereoPanner();
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 4200;
+      gain.gain.value = 0;
+      panner.pan.value = 0;
+      gain.connect(panner).connect(this.sfxBus);
+      const startSample = (nextKind: SirenKind): AudioBufferSourceNode | null => {
+        const sample = nextKind === 'yelp' ? yelpSample ?? wailSample : wailSample ?? yelpSample;
+        if (!sample) return null;
+        const src = ctx.createBufferSource();
+        src.buffer = sample;
+        src.loop = true;
+        src.connect(filter).connect(gain);
+        src.start();
+        return src;
+      };
+      let source = startSample(kind);
+      let stopped = false;
+      let currentKind = kind;
+      const voice: SirenVoice = {
+        setState: (proximity, closingSpeed) => {
+          if (stopped) return;
+          const now = ctx.currentTime;
+          const prox = clamp(proximity, 0, 1);
+          const doppler = 1 + clamp(closingSpeed / SPEED_OF_SOUND, -0.12, 0.18);
+          source?.playbackRate.setTargetAtTime(doppler, now, 0.08);
+          gain.gain.setTargetAtTime(0.001 + prox * prox * 0.42, now, 0.08);
+          panner.pan.setTargetAtTime(clamp(closingSpeed / 25, -0.8, 0.8) * (1 - prox), now, 0.1);
+        },
+        setKind: (nextKind) => {
+          if (stopped || nextKind === currentKind) return;
+          currentKind = nextKind;
+          try {
+            source?.stop();
+            source?.disconnect();
+          } catch {
+            // Quelle war schon gestoppt.
+          }
+          source = startSample(nextKind);
+        },
+        stop: () => {
+          if (stopped) return;
+          stopped = true;
+          this.activeVoices.delete(voice);
+          const now = ctx.currentTime;
+          gain.gain.setTargetAtTime(0, now, 0.06);
+          try {
+            source?.stop(now + 0.3);
+          } catch {
+            // Quelle war schon gestoppt.
+          }
+          window.setTimeout(() => {
+            source?.disconnect();
+            filter.disconnect();
+            gain.disconnect();
+            panner.disconnect();
+          }, 360);
+        },
+      };
+      this.activeVoices.add(voice);
+      return voice;
+    }
     const osc = ctx.createOscillator();
     const lfo = ctx.createOscillator();
     const lfoGain = ctx.createGain();
@@ -620,6 +790,61 @@ export class AudioEngine {
   createAmbience(): AmbienceVoice | null {
     const ctx = this.ctx;
     if (!ctx || !this.ambienceBus || !this.noiseBuffer) return null;
+    const windSample = getSample(ctx, 'wind');
+    const rainSample = getSample(ctx, 'rain');
+    if (windSample || rainSample) {
+      const windSource = ctx.createBufferSource();
+      windSource.buffer = windSample ?? this.noiseBuffer;
+      windSource.loop = true;
+      const windFilter = ctx.createBiquadFilter();
+      windFilter.type = 'lowpass';
+      windFilter.frequency.value = windSample ? 4500 : 380;
+      const windGain = ctx.createGain();
+      windGain.gain.value = 0;
+      windSource.connect(windFilter).connect(windGain).connect(this.ambienceBus);
+      windSource.start();
+      const rainSource = ctx.createBufferSource();
+      rainSource.buffer = rainSample ?? this.noiseBuffer;
+      rainSource.loop = true;
+      const rainGain = ctx.createGain();
+      rainGain.gain.value = 0;
+      rainSource.connect(rainGain).connect(this.ambienceBus);
+      rainSource.start();
+      let stopped = false;
+      const voice: AmbienceVoice = {
+        setLevels: (rain, wind) => {
+          if (stopped) return;
+          const now = ctx.currentTime;
+          const safeRain = clamp(rain, 0, 1);
+          const safeWind = clamp(wind, 0, 1);
+          rainGain.gain.setTargetAtTime(safeRain * 0.35, now, 0.25);
+          windGain.gain.setTargetAtTime(0.02 + safeWind * 0.22, now, 0.35);
+        },
+        stop: () => {
+          if (stopped) return;
+          stopped = true;
+          this.activeVoices.delete(voice);
+          const now = ctx.currentTime;
+          rainGain.gain.setTargetAtTime(0, now, 0.1);
+          windGain.gain.setTargetAtTime(0, now, 0.1);
+          try {
+            windSource.stop(now + 0.5);
+            rainSource.stop(now + 0.5);
+          } catch {
+            // Quellen waren schon gestoppt.
+          }
+          window.setTimeout(() => {
+            windSource.disconnect();
+            windFilter.disconnect();
+            windGain.disconnect();
+            rainSource.disconnect();
+            rainGain.disconnect();
+          }, 560);
+        },
+      };
+      this.activeVoices.add(voice);
+      return voice;
+    }
 
     const windSource = ctx.createBufferSource();
     windSource.buffer = this.noiseBuffer;
@@ -731,6 +956,18 @@ export class AudioEngine {
 
     this.noiseBuffer = createNoiseBuffer(ctx);
     this.distortionCurve = createDistortionCurve(18);
+    preloadSamples(ctx, [
+      'pickup',
+      'gun_pistol',
+      'gun_smg',
+      'gun_shotgun',
+      'engine_car_1',
+      'tire_screech',
+      'siren_wail',
+      'siren_yelp',
+      'wind',
+      'rain',
+    ]);
   }
 
   private applyMasterGain(): void {

@@ -414,6 +414,7 @@ export class VehicleManager {
         slip: p.slip,
         nitro: p.nitroActive,
         siren: p.spec.hasLightbar && !p.destroyed,
+        engineKind: p.spec.id === 'terraHauler' || /truck|lkw|hauler/i.test(p.spec.name) ? 'truck' : 'car',
       });
     } else {
       this.audio.update(safeDt, {

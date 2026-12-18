@@ -1,7 +1,14 @@
 import type { AudioEngine } from '../core/AudioEngine';
+import { getSample, preloadSamples, type SampleName } from './SampleLibrary';
 
 /**
- * Prozedurales Autoradio: 3 fiktive Sender, komplett per Web-Audio-Synthese erzeugt.
+ * Autoradio: 3 fiktive Sender. Bevorzugt echte Musikschleifen aus
+ * /assets/webgta/audio/ (2-3 Titel je Sender, CC0-Aufnahmen) mit Crossfade beim
+ * Senderwechsel; der bisherige prozedurale Sequencer bleibt als Fallback aktiv,
+ * wenn eine Audiodatei nicht geladen werden kann. Auch die Startmenü-Musik ist
+ * eine echte Aufnahme (Fallback: Synthwave-Sequencer).
+ *
+ * Fallback-Beschreibung des Sequencers: 3 fiktive Sender, per Web-Audio-Synthese erzeugt.
  * Jeder Sender besteht aus mehreren Abschnitten (Sections) mit eigenen Akkorden,
  * Bass-, Gitarren-/Pad-/Melodie-Patterns und Drum-Patterns. Die Abschnitte wechseln
  * automatisch (A → B → A → …), damit die Musik abwechslungsreich bleibt.
@@ -243,6 +250,19 @@ const NEAR_GAIN = 0.3;
 const PAUSED_DUCK = 0.4;
 const MENU_LEVEL = 0.36;
 
+const RADIO_TRACK_SAMPLES: Readonly<Record<RadioStyle, readonly SampleName[]>> = {
+  synthwave: ['radio_neon_1', 'radio_neon_2', 'radio_neon_3'],
+  lofi: ['radio_loft_1', 'radio_loft_2', 'radio_loft_3'],
+  rock: ['radio_rock_1', 'radio_rock_2', 'radio_rock_3'],
+};
+const MENU_TRACK_SAMPLE: SampleName = 'menu_music';
+const ALL_RADIO_SAMPLES: readonly SampleName[] = [
+  MENU_TRACK_SAMPLE,
+  ...RADIO_TRACK_SAMPLES.synthwave,
+  ...RADIO_TRACK_SAMPLES.lofi,
+  ...RADIO_TRACK_SAMPLES.rock,
+];
+
 /** Position eines Schritts in der Abschnittsfolge eines Senders. */
 export interface RadioSectionPosition {
   readonly sectionIndex: number;
@@ -308,6 +328,14 @@ interface RadioDeck {
   bedNodes: AudioNode[];
 }
 
+interface TrackDeck {
+  stationIndex: number;
+  gain: GainNode;
+  source: AudioBufferSourceNode;
+  fadingUntil: number | null;
+  isMenu: boolean;
+}
+
 export class RadioAudio {
   private readonly audio: AudioEngine;
   private ctx: AudioContext | null = null;
@@ -322,6 +350,9 @@ export class RadioAudio {
   private lowQuality = false;
   private decks: RadioDeck[] = [];
   private menuDeck: RadioDeck | null = null;
+  private trackDecks: TrackDeck[] = [];
+  private menuTrack: TrackDeck | null = null;
+  private stationTrackPick: Record<RadioStyle, number> = { synthwave: 0, lofi: 0, rock: 0 };
   private lastRadioLevel = -1;
   private lastMenuLevel = -1;
   private lastTuningTime = -999;
@@ -395,11 +426,17 @@ export class RadioAudio {
         this.fadeOutDeck(deck, now, fade);
         this.decks.push(deck);
       }
+      for (const track of this.trackDecks) {
+        if (track.fadingUntil === null) this.fadeOutTrackDeck(track, now, RADIO_CROSSFADE_SEC);
+      }
       const audible = this.stationIndex >= 0 && !this.muted && (this.inVehicle || this.nearVehicle);
       if (audible && this.stationIndex >= 0) {
         const station = RADIO_STATIONS[this.stationIndex];
         if (station) {
-          this.decks.push(this.createDeck(ctx, station, radioGain, now + 0.04, RADIO_CROSSFADE_SEC, 0, false));
+          const started = this.startTrackDeck(ctx, station, radioGain, now + 0.04, RADIO_CROSSFADE_SEC, false);
+          if (!started) {
+            this.decks.push(this.createDeck(ctx, station, radioGain, now + 0.04, RADIO_CROSSFADE_SEC, 0, false));
+          }
         }
         this.playTuning(now, radioGain);
       }
@@ -426,6 +463,7 @@ export class RadioAudio {
     const menuGain = this.menuGain;
     if (!radioGain || !menuGain) return;
     if (ctx.state !== 'running') return;
+    preloadSamples(ctx, ALL_RADIO_SAMPLES);
     const now = ctx.currentTime;
     this.pruneVoices(now);
 
@@ -446,15 +484,26 @@ export class RadioAudio {
       menuGain.gain.setTargetAtTime(menuTarget, now, 0.25);
     }
 
-    // --- Radio-Decks
+    // --- Radio-Decks: echte Aufnahme bevorzugen, sonst prozeduralen Sequencer
     const radioSchedule = stationActive && (this.inVehicle || this.nearVehicle);
     if (radioSchedule) {
       const primary = this.decks.find((deck) => deck.fadingUntil === null);
-      if (!primary && this.stationIndex >= 0) {
+      const primaryTrack = this.trackDecks.find((track) => !track.isMenu && track.fadingUntil === null);
+      if (!primary && !primaryTrack && this.stationIndex >= 0) {
         const station = RADIO_STATIONS[this.stationIndex];
         if (station) {
-          this.decks.push(this.createDeck(ctx, station, radioGain, now + 0.05, NORMAL_FADE_IN, 0, false));
+          const started = this.startTrackDeck(ctx, station, radioGain, now + 0.05, NORMAL_FADE_IN, false);
+          if (!started) {
+            this.decks.push(this.createDeck(ctx, station, radioGain, now + 0.05, NORMAL_FADE_IN, 0, false));
+          }
         }
+      }
+    }
+    for (let i = this.trackDecks.length - 1; i >= 0; i -= 1) {
+      const track = this.trackDecks[i]!;
+      if (track.fadingUntil !== null && now >= track.fadingUntil) {
+        this.destroyTrackDeck(track);
+        this.trackDecks.splice(i, 1);
       }
     }
     for (let i = this.decks.length - 1; i >= 0; i -= 1) {
@@ -475,15 +524,23 @@ export class RadioAudio {
       }
     }
 
-    // --- Menü-Musik (Startmenü bzw. Pause ohne Radio)
+    // --- Menü-Musik (Startmenü bzw. Pause ohne Radio): echte Aufnahme, sonst Sequencer
     if (this.menuRequested) {
-      if (!this.menuDeck) {
+      if (!this.menuTrack && !this.menuDeck) {
+        this.menuTrack = this.startMenuTrackDeck(ctx, menuGain, now + 0.05, MENU_FADE_IN);
+      }
+      if (this.menuTrack && this.menuTrack.fadingUntil !== null) {
+        this.menuTrack.gain.gain.cancelScheduledValues(now);
+        this.menuTrack.gain.gain.setTargetAtTime(1, now, 0.15);
+        this.menuTrack.fadingUntil = null;
+      }
+      if (!this.menuTrack && !this.menuDeck) {
         const station = RADIO_STATIONS[0];
         if (station) {
           this.menuDeck = this.createDeck(ctx, station, menuGain, now + 0.05, MENU_FADE_IN, 0, true);
         }
       }
-      if (this.menuDeck) {
+      if (this.menuDeck && !this.menuTrack) {
         if (this.menuDeck.fadingUntil !== null) {
           this.menuDeck.gain.gain.cancelScheduledValues(now);
           this.menuDeck.gain.gain.setTargetAtTime(1, now, 0.15);
@@ -491,14 +548,23 @@ export class RadioAudio {
         }
         this.scheduleDeck(ctx, this.menuDeck, now);
       }
-    } else if (this.menuDeck) {
-      const deck = this.menuDeck;
-      deck.nextStepTime = 0;
-      if (deck.fadingUntil === null) {
-        this.fadeOutDeck(deck, now, MENU_FADE_OUT);
-      } else if (now >= (deck.fadingUntil ?? 0)) {
-        this.destroyDeck(deck);
-        this.menuDeck = null;
+    } else {
+      if (this.menuTrack) {
+        if (this.menuTrack.fadingUntil === null) this.fadeOutTrackDeck(this.menuTrack, now, MENU_FADE_OUT);
+        else if (now >= (this.menuTrack.fadingUntil ?? 0)) {
+          this.destroyTrackDeck(this.menuTrack);
+          this.menuTrack = null;
+        }
+      }
+      if (this.menuDeck) {
+        const deck = this.menuDeck;
+        deck.nextStepTime = 0;
+        if (deck.fadingUntil === null) {
+          this.fadeOutDeck(deck, now, MENU_FADE_OUT);
+        } else if (now >= (deck.fadingUntil ?? 0)) {
+          this.destroyDeck(deck);
+          this.menuDeck = null;
+        }
       }
     }
   }
@@ -516,6 +582,12 @@ export class RadioAudio {
       this.destroyDeck(this.menuDeck);
       this.menuDeck = null;
     }
+    for (const track of this.trackDecks) this.destroyTrackDeck(track);
+    this.trackDecks = [];
+    if (this.menuTrack) {
+      this.destroyTrackDeck(this.menuTrack);
+      this.menuTrack = null;
+    }
     for (const node of [this.radioGain, this.menuGain]) {
       if (!node) continue;
       try {
@@ -528,6 +600,91 @@ export class RadioAudio {
     this.menuGain = null;
     this.voiceEnds = [];
     this.ctx = null;
+  }
+
+  // ------------------------------------------------------------ Echte Musikschleifen
+
+  /** Startet eine echte Musikschleife für den Sender; null = Datei fehlt (Fallback Sequencer). */
+  private startTrackDeck(
+    ctx: AudioContext,
+    station: RadioStationDef,
+    output: GainNode,
+    startTime: number,
+    fadeIn: number,
+    isMenu: boolean,
+  ): TrackDeck | null {
+    const samples = RADIO_TRACK_SAMPLES[station.style];
+    if (!samples || samples.length === 0) return null;
+    const pick = this.stationTrackPick[station.style] % samples.length;
+    const buffer = getSample(ctx, samples[pick] ?? samples[0]!);
+    if (!buffer) return null;
+    this.stationTrackPick[station.style] = pick + 1;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.linearRampToValueAtTime(1, startTime + Math.max(0.05, fadeIn));
+    gain.connect(output);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    source.connect(gain);
+    source.start(startTime);
+    const track: TrackDeck = {
+      stationIndex: RADIO_STATIONS.indexOf(station),
+      gain,
+      source,
+      fadingUntil: null,
+      isMenu,
+    };
+    this.trackDecks.push(track);
+    return track;
+  }
+
+  private startMenuTrackDeck(ctx: AudioContext, output: GainNode, startTime: number, fadeIn: number): TrackDeck | null {
+    const buffer = getSample(ctx, MENU_TRACK_SAMPLE);
+    if (!buffer) return null;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.linearRampToValueAtTime(1, startTime + Math.max(0.05, fadeIn));
+    gain.connect(output);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    source.connect(gain);
+    source.start(startTime);
+    this.menuTrack = { stationIndex: 0, gain, source, fadingUntil: null, isMenu: true };
+    return this.menuTrack;
+  }
+
+  private fadeOutTrackDeck(track: TrackDeck, now: number, fadeSec: number): void {
+    if (track.fadingUntil !== null) return;
+    const fade = Math.max(0.05, fadeSec);
+    const end = now + fade;
+    track.fadingUntil = end;
+    try {
+      track.gain.gain.cancelScheduledValues(now);
+      track.gain.gain.setTargetAtTime(0.0001, now, Math.max(0.02, fade / 3));
+      track.gain.gain.linearRampToValueAtTime(0.0001, end);
+    } catch {
+      // Parameter waren schon automatisiert.
+    }
+  }
+
+  private destroyTrackDeck(track: TrackDeck): void {
+    try {
+      track.source.stop();
+    } catch {
+      // Quelle war schon gestoppt.
+    }
+    try {
+      track.source.disconnect();
+    } catch {
+      // Node war schon getrennt.
+    }
+    try {
+      track.gain.disconnect();
+    } catch {
+      // Node war schon getrennt.
+    }
   }
 
   // ------------------------------------------------------------ Buss & Decks

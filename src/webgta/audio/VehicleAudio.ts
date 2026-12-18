@@ -1,12 +1,14 @@
 import type { AudioEngine } from '../core/AudioEngine';
+import { getSample, preloadSamples } from './SampleLibrary';
 
 /**
  * Motorsound & Fahrgeräusche für das Fahrzeugmodul.
  * Eigener Web-Audio-Graph (startet erst nach der ersten Nutzer-Eingabe):
- * - Motor: zwei Oszillatoren (Sägezahn + Rechteck) + Rauschbett → Tiefpass → Gain
- * - Reifenquietschen: Rauschbett → schmaler Bandpass
- * - Sirene: Dreieck-Oszillator mit LFO (Wail)
+ * - Motor: echte Motoraufnahme als Schleife, Drehzahl über playbackRate (Auto/LKW-Varianten)
+ * - Reifenquietschen: echte Quatsch-Aufnahme, Pegel über Schlupf/Tempo
+ * - Sirene: echte Sirenen-Schleife
  * - Aufprall / Explosion: Rauschburst + Sub-Thump (nutzt vorhandene AudioEngine, wenn aktiv)
+ * Laden die Dateien nicht, bleiben die bisherigen Oszillator-/Rausch-Graphen als Fallback aktiv.
  */
 
 interface EngineUpdate {
@@ -16,6 +18,8 @@ interface EngineUpdate {
   slip: number;
   nitro: boolean;
   siren: boolean;
+  /** Fahrzeugart für die Motor-Variante (Standard: Auto). */
+  engineKind?: 'car' | 'truck';
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -49,6 +53,16 @@ export class VehicleAudio {
   private sirenOsc: OscillatorNode | null = null;
   private sirenLfo: OscillatorNode | null = null;
   private sirenGain: GainNode | null = null;
+
+  // Echte Aufnahmen (werden nach dem Laden eingeblendet; Synthese dient als Fallback).
+  private sampleEngineSource: AudioBufferSourceNode | null = null;
+  private sampleEngineFilter: BiquadFilterNode | null = null;
+  private sampleEngineGain: GainNode | null = null;
+  private sampleEngineKind: 'car' | 'truck' | null = null;
+  private sampleTireSource: AudioBufferSourceNode | null = null;
+  private sampleTireGain: GainNode | null = null;
+  private sampleSirenSource: AudioBufferSourceNode | null = null;
+  private sampleSirenGain: GainNode | null = null;
 
   private started = false;
   private disposed = false;
@@ -84,6 +98,9 @@ export class VehicleAudio {
       } catch {
         return false;
       }
+    }
+    if (this.ctx.state === 'running') {
+      preloadSamples(this.ctx, ['engine_car_1', 'engine_car_2', 'engine_truck', 'tire_screech', 'siren_wail']);
     }
     return this.ctx.state === 'running';
   }
@@ -229,7 +246,18 @@ export class VehicleAudio {
     const speed = Math.max(0, state.speed);
     const damaged = this.damage > 0.45;
 
-    if (this.oscMain && this.oscSub && this.engineFilter && this.engineGain) {
+    // Lautstärke/Stumm aus der AudioEngine (Save-Einstellung bzw. M-Taste) übernehmen.
+    if (this.master) {
+      const engineVolume = this.audioEngine ? (this.audioEngine.isMuted ? 0 : this.audioEngine.volumeLevel) : 0.7;
+      this.master.gain.setTargetAtTime(0.75 * clamp(engineVolume, 0, 1), now, 0.03);
+    }
+
+    this.syncSampleLayers(ctx, now, state, rpm, load, slip, speed);
+    const sampleEngine = this.sampleEngineSource !== null;
+    const sampleTire = this.sampleTireSource !== null;
+    const sampleSiren = this.sampleSirenSource !== null;
+
+    if (!sampleEngine && this.oscMain && this.oscSub && this.engineFilter && this.engineGain) {
       const baseFreq = rpm / 30;
       // Bei Schaden läuft der Motor unrund (leichte Drehzahl-Schwankung).
       const jitter = damaged ? (Math.random() - 0.5) * baseFreq * 0.05 * this.damage : 0;
@@ -244,12 +272,16 @@ export class VehicleAudio {
         0.05 + load * 0.085 + (rpm / 7800) * 0.028 + (state.nitro ? 0.03 : 0) + this.damage * 0.015;
       this.engineGain.gain.setTargetAtTime(targetGain, now, 0.05);
     }
-    if (this.engineNoiseGain) {
+    if (!sampleEngine && this.engineNoiseGain) {
       this.engineNoiseGain.gain.setTargetAtTime(
         0.04 + load * 0.11 + (state.nitro ? 0.06 : 0) + this.damage * 0.03,
         now,
         0.05,
       );
+    }
+    if (sampleEngine) {
+      this.engineGain?.gain.setTargetAtTime(0, now, 0.05);
+      this.engineNoiseGain?.gain.setTargetAtTime(0, now, 0.05);
     }
 
     // Schub bei Gaswegnehmen: kurzes Auspuff-Brabbeln (Overrun).
@@ -271,15 +303,116 @@ export class VehicleAudio {
       this.misfireTimer = Math.min(this.misfireTimer, 1.4);
     }
 
-    if (this.tireFilter && this.tireGain) {
+    if (!sampleTire && this.tireFilter && this.tireGain) {
       const amount = clamp(slip * clamp(speed / 9, 0, 1), 0, 1);
       this.tireFilter.frequency.setTargetAtTime(950 + amount * 950, now, 0.05);
       this.tireGain.gain.setTargetAtTime(amount * 0.26, now, 0.04);
     }
+    if (sampleTire) this.tireGain?.gain.setTargetAtTime(0, now, 0.04);
 
-    if (this.sirenGain && this.sirenLfo) {
+    if (!sampleSiren && this.sirenGain && this.sirenLfo) {
       this.sirenLfo.frequency.setTargetAtTime(0.65 + clamp(speed / 60, 0, 0.6), now, 0.2);
       this.sirenGain.gain.setTargetAtTime(state.siren ? 0.07 : 0, now, 0.12);
+    }
+    if (sampleSiren) this.sirenGain?.gain.setTargetAtTime(0, now, 0.12);
+  }
+
+  /** Blendet die echten Aufnahmen ein, sobald sie geladen sind (sonst bleibt Synthese). */
+  private syncSampleLayers(
+    ctx: AudioContext,
+    now: number,
+    state: EngineUpdate,
+    rpm: number,
+    load: number,
+    slip: number,
+    speed: number,
+  ): void {
+    const master = this.master;
+    if (!master) return;
+    const kind: 'car' | 'truck' = state.engineKind ?? 'car';
+    if (this.sampleEngineKind !== kind) {
+      const carA = getSample(ctx, 'engine_car_1');
+      const carB = getSample(ctx, 'engine_car_2');
+      const buffer = kind === 'truck' ? getSample(ctx, 'engine_truck') : Math.random() < 0.5 ? carA ?? carB : carB ?? carA;
+      if (buffer) {
+        this.stopSampleNode(this.sampleEngineSource);
+        this.sampleEngineSource?.disconnect();
+        this.sampleEngineFilter?.disconnect();
+        this.sampleEngineGain?.disconnect();
+        const source = ctx.createBufferSource();
+        source.buffer = buffer;
+        source.loop = true;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 900;
+        filter.Q.value = 0.7;
+        const gain = ctx.createGain();
+        gain.gain.value = 0;
+        source.connect(filter).connect(gain).connect(master);
+        source.start(now);
+        this.sampleEngineSource = source;
+        this.sampleEngineFilter = filter;
+        this.sampleEngineGain = gain;
+        this.sampleEngineKind = kind;
+      }
+    }
+    if (this.sampleEngineSource && this.sampleEngineGain) {
+      const rate = clamp(rpm / 1900, 0.55, 3.0);
+      this.sampleEngineSource.playbackRate.setTargetAtTime(rate, now, 0.05);
+      this.sampleEngineFilter?.frequency.setTargetAtTime(380 + load * 1700 + rpm * 0.1 + (state.nitro ? 500 : 0), now, 0.05);
+      this.sampleEngineGain.gain.setTargetAtTime(
+        0.34 + load * 0.22 + (rpm / 7800) * 0.1 + (state.nitro ? 0.08 : 0),
+        now,
+        0.05,
+      );
+    }
+
+    if (!this.sampleTireSource) {
+      const tireBuffer = getSample(ctx, 'tire_screech');
+      if (tireBuffer) {
+        const source = ctx.createBufferSource();
+        source.buffer = tireBuffer;
+        source.loop = true;
+        const gain = ctx.createGain();
+        gain.gain.value = 0;
+        source.connect(gain).connect(master);
+        source.start(now);
+        this.sampleTireSource = source;
+        this.sampleTireGain = gain;
+      }
+    }
+    if (this.sampleTireSource && this.sampleTireGain) {
+      const amount = clamp(slip * clamp(speed / 9, 0, 1), 0, 1);
+      this.sampleTireSource.playbackRate.setTargetAtTime(0.9 + amount * 0.2, now, 0.05);
+      this.sampleTireGain.gain.setTargetAtTime(amount * 0.5, now, 0.04);
+    }
+
+    if (!this.sampleSirenSource) {
+      const sirenBuffer = getSample(ctx, 'siren_wail');
+      if (sirenBuffer) {
+        const source = ctx.createBufferSource();
+        source.buffer = sirenBuffer;
+        source.loop = true;
+        const gain = ctx.createGain();
+        gain.gain.value = 0;
+        source.connect(gain).connect(master);
+        source.start(now);
+        this.sampleSirenSource = source;
+        this.sampleSirenGain = gain;
+      }
+    }
+    if (this.sampleSirenSource && this.sampleSirenGain) {
+      this.sampleSirenSource.playbackRate.setTargetAtTime(0.95 + clamp(speed / 90, 0, 0.15), now, 0.2);
+      this.sampleSirenGain.gain.setTargetAtTime(state.siren ? 0.22 : 0, now, 0.12);
+    }
+  }
+
+  private stopSampleNode(source: AudioBufferSourceNode | null): void {
+    if (!source) return;
+    try {
+      source.stop();
+    } catch {
+      // Quelle war schon gestoppt.
     }
   }
 
@@ -357,6 +490,9 @@ export class VehicleAudio {
     this.engineGain?.gain.setTargetAtTime(0, now, 0.12);
     this.tireGain?.gain.setTargetAtTime(0, now, 0.08);
     this.sirenGain?.gain.setTargetAtTime(0, now, 0.15);
+    this.sampleEngineGain?.gain.setTargetAtTime(0, now, 0.12);
+    this.sampleTireGain?.gain.setTargetAtTime(0, now, 0.08);
+    this.sampleSirenGain?.gain.setTargetAtTime(0, now, 0.15);
   }
 
   playImpact(strength: number): void {
@@ -478,6 +614,22 @@ export class VehicleAudio {
       }
     }
     this.loopSources = [];
+    for (const src of [this.sampleEngineSource, this.sampleTireSource, this.sampleSirenSource]) {
+      this.stopSampleNode(src);
+      try {
+        src?.disconnect();
+      } catch {
+        // Node war schon getrennt.
+      }
+    }
+    this.sampleEngineSource = null;
+    this.sampleEngineFilter = null;
+    this.sampleEngineGain = null;
+    this.sampleEngineKind = null;
+    this.sampleTireSource = null;
+    this.sampleTireGain = null;
+    this.sampleSirenSource = null;
+    this.sampleSirenGain = null;
     this.oscMain = null;
     this.oscSub = null;
     this.oscHarm = null;

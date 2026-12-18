@@ -1,12 +1,21 @@
 import type { AudioEngine } from '../core/AudioEngine';
+import { getSample, preloadSamples, startBuffer, type SampleName } from './SampleLibrary';
 
 /**
- * Zusätzliche Einmal-Effekte per Web-Audio-Synthese (ergänzt die vorhandenen
- * Schüsse/Aufprall/Explosion/Sirene in AudioEngine und VehicleAudio, ohne sie zu doppeln):
- * Schritte (Asphalt/Gras), Sprung/Landung, Nachlade-Klick, leeres Magazin,
- * Hülse auf dem Boden, Treffer-Feedback, Autotür auf/zu, Nitro-Zündung.
- * Alle Effekte hängen am SFX-Bus der AudioEngine (Master-Gain + Kompressor).
+ * Zusätzliche Einmal-Effekte: echte Aufnahmen aus /assets/webgta/audio/ für
+ * Schritte, Nachladen, Hülse, Treffer, Autotür, Kassensound und Missions-Jingles.
+ * Ist eine Datei nicht geladen, greift die bisherige Web-Audio-Synthese.
+ * Sprung, Landung, leeres Magazin und Nitro bleiben synthetisch.
  */
+
+const FOOTSTEP_SAMPLES: Readonly<Record<FootstepSurface, SampleName | null>> = {
+  asphalt: 'footstep_concrete',
+  concrete: 'footstep_concrete',
+  hard: 'footstep_concrete',
+  grass: 'footstep_grass',
+  soft: 'footstep_grass',
+  sand: 'footstep_sand',
+};
 
 export type FootstepSurface = 'asphalt' | 'concrete' | 'grass' | 'sand' | 'hard' | 'soft';
 
@@ -57,10 +66,28 @@ export class SfxAudio {
   playFootstep(surface: FootstepSurface, intensity = 1): void {
     const ctx = this.ctx;
     const bus = this.bus;
-    const noise = this.noise;
-    if (!ctx || !bus || !noise) return;
-    const now = ctx.currentTime;
+    if (!ctx || !bus) return;
     const level = clamp(intensity, 0.3, 1.2);
+    const sampleKey = FOOTSTEP_SAMPLES[surface] ?? 'footstep_concrete';
+    if (sampleKey) {
+      preloadSamples(ctx, ['footstep_concrete', 'footstep_grass', 'footstep_sand']);
+      const sample = getSample(ctx, sampleKey);
+      if (sample) {
+        const stepLen = 0.42;
+        const span = Math.max(0.1, sample.duration - stepLen);
+        const offset = Math.random() * span;
+        startBuffer(ctx, sample, bus, {
+          offset,
+          duration: stepLen,
+          gain: level * 0.55,
+          playbackRate: 0.94 + Math.random() * 0.12,
+        });
+        return;
+      }
+    }
+    const noise = this.noise;
+    if (!noise) return;
+    const now = ctx.currentTime;
     const profile = FOOTSTEP_PROFILES[surface] ?? FOOTSTEP_PROFILES.asphalt;
     const src = ctx.createBufferSource();
     src.buffer = noise;
@@ -151,11 +178,17 @@ export class SfxAudio {
     };
   }
 
-  /** Nachladen: Magazin raus/rein (zwei metallische Klicks). */
+  /** Nachladen: echte Magazin-Aufnahme, sonst zwei metallische Klicks. */
   playReloadClick(): void {
     const ctx = this.ctx;
     const bus = this.bus;
     if (!ctx || !bus) return;
+    preloadSamples(ctx, ['reload', 'shell_casing', 'hit_marker', 'door_open', 'door_close', 'cash', 'mission_success', 'mission_fail']);
+    const sample = getSample(ctx, 'reload');
+    if (sample) {
+      startBuffer(ctx, sample, bus, { gain: 0.75 });
+      return;
+    }
     const now = ctx.currentTime;
     this.click(now, 2400, 0.11, 0.035);
     this.click(now + 0.16, 1700, 0.13, 0.04);
@@ -169,13 +202,27 @@ export class SfxAudio {
     this.click(ctx.currentTime, 3200, 0.1, 0.025);
   }
 
-  /** Hülse auf dem Boden: kurzes metallisches Klirren, leicht verzögert. */
+  /** Hülse auf dem Boden: echte Klirr-Aufnahme, leicht verzögert; sonst Synthese. */
   playShellDrop(): void {
     const ctx = this.ctx;
     const bus = this.bus;
     if (!ctx || !bus) return;
     const now = ctx.currentTime;
     const delay = 0.32 + Math.random() * 0.22;
+    preloadSamples(ctx, ['shell_casing']);
+    const sample = getSample(ctx, 'shell_casing');
+    if (sample) {
+      const takeLen = Math.min(1.2, sample.duration);
+      const span = Math.max(0.05, sample.duration - takeLen);
+      startBuffer(ctx, sample, bus, {
+        time: now + delay,
+        offset: Math.random() * span,
+        duration: takeLen,
+        gain: 0.6,
+        playbackRate: 0.95 + Math.random() * 0.1,
+      });
+      return;
+    }
     for (let i = 0; i < 2; i += 1) {
       const t = now + delay + i * 0.11;
       const osc = ctx.createOscillator();
@@ -198,11 +245,17 @@ export class SfxAudio {
     }
   }
 
-  /** Treffer-Feedback: kurzer heller Tick (Hitmarker). */
+  /** Treffer-Feedback: echte Hitmarker-Aufnahme, sonst kurzer heller Tick. */
   playHitMarker(): void {
     const ctx = this.ctx;
     const bus = this.bus;
     if (!ctx || !bus) return;
+    preloadSamples(ctx, ['hit_marker']);
+    const sample = getSample(ctx, 'hit_marker');
+    if (sample) {
+      startBuffer(ctx, sample, bus, { gain: 0.6 });
+      return;
+    }
     const now = ctx.currentTime;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
@@ -221,12 +274,18 @@ export class SfxAudio {
     };
   }
 
-  /** Autotür: öffnen (leichter Klick) oder schließen (dumpfer Schlag + Riegel). */
+  /** Autotür: echte Aufnahme für öffnen/schließen, sonst Synthese. */
   playDoor(open: boolean): void {
     const ctx = this.ctx;
     const bus = this.bus;
-    const noise = this.noise;
     if (!ctx || !bus) return;
+    preloadSamples(ctx, ['door_open', 'door_close']);
+    const sample = getSample(ctx, open ? 'door_open' : 'door_close');
+    if (sample) {
+      startBuffer(ctx, sample, bus, { gain: 0.75 });
+      return;
+    }
+    const noise = this.noise;
     const now = ctx.currentTime;
     if (noise) {
       const src = ctx.createBufferSource();
@@ -350,12 +409,18 @@ export class SfxAudio {
     };
   }
 
-  /** Geldschein/Kassensound bei Belohnung: kurzes helles „Cha-Ching“. */
+  /** Geldschein/Kassensound bei Belohnung: echte „Cha-Ching“-Aufnahme, sonst Synthese. */
   playCash(): void {
     const ctx = this.ctx;
     const bus = this.bus;
-    const noise = this.noise;
     if (!ctx || !bus) return;
+    preloadSamples(ctx, ['cash']);
+    const sample = getSample(ctx, 'cash');
+    if (sample) {
+      startBuffer(ctx, sample, bus, { gain: 0.75 });
+      return;
+    }
+    const noise = this.noise;
     const now = ctx.currentTime;
     const notes = [1318.5, 1760];
     notes.forEach((freq, index) => {
@@ -404,11 +469,17 @@ export class SfxAudio {
     }
   }
 
-  /** Kurzer Jingle bei Missionserfolg (aufsteigender Dreiklang). */
+  /** Jingle bei Missionserfolg: echte Aufnahme, sonst aufsteigender Dreiklang. */
   playMissionSuccess(): void {
     const ctx = this.ctx;
     const bus = this.bus;
     if (!ctx || !bus) return;
+    preloadSamples(ctx, ['mission_success', 'mission_fail']);
+    const sample = getSample(ctx, 'mission_success');
+    if (sample) {
+      startBuffer(ctx, sample, bus, { gain: 0.8 });
+      return;
+    }
     const now = ctx.currentTime;
     const notes: ReadonlyArray<readonly [number, number, number]> = [
       [523.25, 0, 0.34],
@@ -447,11 +518,17 @@ export class SfxAudio {
     }
   }
 
-  /** Kurzer Jingle bei Fehlschlag/Abbruch (absteigende Moll-Töne). */
+  /** Jingle bei Fehlschlag/Abbruch: echte Aufnahme, sonst absteigende Moll-Töne. */
   playMissionFail(): void {
     const ctx = this.ctx;
     const bus = this.bus;
     if (!ctx || !bus) return;
+    preloadSamples(ctx, ['mission_success', 'mission_fail']);
+    const sample = getSample(ctx, 'mission_fail');
+    if (sample) {
+      startBuffer(ctx, sample, bus, { gain: 0.8 });
+      return;
+    }
     const now = ctx.currentTime;
     const notes: ReadonlyArray<readonly [number, number]> = [
       [392, 0],

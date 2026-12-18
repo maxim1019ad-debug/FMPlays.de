@@ -1,12 +1,17 @@
 import type { AudioEngine } from '../core/AudioEngine';
+import { getSample, preloadSamples, type SampleName } from './SampleLibrary';
 
 /**
- * Zweiklang-Hupe per Web-Audio-Synthese (keine Audiodateien).
- * - Auto: ca. 400 + 500 Hz, leicht gegeneinander verstimmt, Tiefpass, weiche Hülle.
- * - LKW: tiefer (ca. 290 + 365 Hz), stärker gefiltert, etwas längerer Angriff.
- * `start()` hält den Ton, `stop()` blendet ihn kurz aus. `playBlip()` ist ein kurzer
- * entfernter Hupfer für die Verkehrs-KI (Honk-Zähler).
+ * Hupe: echte Huptöne (Auto/LKW) als geloopte Aufnahme aus /assets/webgta/audio/.
+ * Wenn eine Datei nicht lädt, greift die bisherige Synthese (Zweiklang aus zwei
+ * Sägezahn-Oszillatoren). `start()` hält den Ton, `stop()` blendet ihn kurz aus.
+ * `playBlip()` ist ein kurzer entfernter Hupfer für die Verkehrs-KI.
  */
+
+const HORN_SAMPLES: Readonly<Record<HornKind, SampleName>> = {
+  car: 'horn_car_1',
+  truck: 'horn_truck_1',
+};
 
 export type HornKind = 'car' | 'truck';
 
@@ -54,6 +59,8 @@ export class HornAudio {
   private oscB: OscillatorNode | null = null;
   private filter: BiquadFilterNode | null = null;
   private gain: GainNode | null = null;
+  private sampleSource: AudioBufferSourceNode | null = null;
+  private sampleGain: GainNode | null = null;
   private playing = false;
   private disposed = false;
 
@@ -71,8 +78,24 @@ export class HornAudio {
     const ctx = this.audio.audioContext;
     const bus = this.audio.sfxBusNode;
     if (!ctx || !bus) return;
-    const cfg = HORN_CONFIG[kind];
     const now = ctx.currentTime;
+    preloadSamples(ctx, [HORN_SAMPLES.car, 'horn_car_2', HORN_SAMPLES.truck]);
+    const sample = getSample(ctx, HORN_SAMPLES[kind]);
+    if (sample) {
+      const source = ctx.createBufferSource();
+      source.buffer = sample;
+      source.loop = true;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.55, now + 0.02);
+      source.connect(gain).connect(bus);
+      source.start(now);
+      this.sampleSource = source;
+      this.sampleGain = gain;
+      this.playing = true;
+      return;
+    }
+    const cfg = HORN_CONFIG[kind];
 
     const oscA = ctx.createOscillator();
     const oscB = ctx.createOscillator();
@@ -111,6 +134,28 @@ export class HornAudio {
     if (!this.playing) return;
     this.playing = false;
     const ctx = this.audio.audioContext;
+    if (this.sampleSource || this.sampleGain) {
+      const src = this.sampleSource;
+      const gain = this.sampleGain;
+      this.sampleSource = null;
+      this.sampleGain = null;
+      if (ctx && src && gain) {
+        const now = ctx.currentTime;
+        const release = 0.09;
+        try {
+          gain.gain.cancelScheduledValues(now);
+          gain.gain.setTargetAtTime(0.0001, now, release / 3);
+          src.stop(now + release + 0.05);
+        } catch {
+          // Quelle war schon gestoppt.
+        }
+        src.onended = () => {
+          src.disconnect();
+          gain.disconnect();
+        };
+      }
+      return;
+    }
     const oscA = this.oscA;
     const oscB = this.oscB;
     const filter = this.filter;
@@ -145,9 +190,30 @@ export class HornAudio {
     const ctx = this.audio.audioContext;
     const bus = this.audio.sfxBusNode;
     if (!ctx || !bus) return;
-    const cfg = HORN_CONFIG[kind];
     const now = ctx.currentTime;
-    const level = clamp(volume, 0, 1) * 0.07;
+    const level = clamp(volume, 0, 1);
+    preloadSamples(ctx, [HORN_SAMPLES.car, 'horn_car_2', HORN_SAMPLES.truck]);
+    const blipSample = getSample(ctx, kind === 'truck' ? 'horn_truck_1' : 'horn_car_2');
+    if (blipSample) {
+      const src = ctx.createBufferSource();
+      src.buffer = blipSample;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 1400;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(level * 0.22, now);
+      gain.gain.setTargetAtTime(0.0001, now + 0.16, 0.04);
+      src.connect(filter).connect(gain).connect(bus);
+      src.start(now, 0, 0.3);
+      src.onended = () => {
+        src.disconnect();
+        filter.disconnect();
+        gain.disconnect();
+      };
+      return;
+    }
+    const cfg = HORN_CONFIG[kind];
+    const peak = level * 0.07;
     const duration = 0.16;
 
     const oscA = ctx.createOscillator();
@@ -163,8 +229,8 @@ export class HornAudio {
     filter.type = 'lowpass';
     filter.frequency.value = cfg.filterHz * 0.55;
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(level, now + 0.015);
-    gain.gain.setValueAtTime(level, now + duration - 0.03);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.015);
+    gain.gain.setValueAtTime(peak, now + duration - 0.03);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
     oscA.connect(filter);
     oscB.connect(filter);

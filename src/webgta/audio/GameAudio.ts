@@ -50,7 +50,8 @@ const RADIO_NEAR_RADIUS = 15;
  * Alles läuft über die bestehende AudioEngine (Master-Gain + Kompressor) und startet
  * erst nach deren unlock() durch die erste Nutzer-Eingabe.
  *
- * Tasten im Fahrzeug: H = Hupe, R = Radio-Sender weiter, M = Radio stumm.
+ * Tasten im Fahrzeug: H = Hupe, R = Radio-Sender weiter.
+ * Taste M schaltet überall den gesamten Ton stumm/an (Master-Mute).
  * Zu Fuss bleibt H die Tutorial-Hilfe und R das Nachladen.
  */
 export class GameAudio {
@@ -493,8 +494,15 @@ export class GameAudio {
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (this.disposed || !this.input.isEnabled) return;
-    if (this.vehicles.manager.active === null) return;
     const code = event.code;
+    if (code === 'KeyM') {
+      // Stumm-Taste: schaltet den gesamten Ton (auch zu Fuss) stumm/an.
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!event.repeat) this.toggleGlobalMute();
+      return;
+    }
+    if (this.vehicles.manager.active === null) return;
     if (code === 'KeyH') {
       // Im Fahrzeug ist H die Hupe (nicht die Tutorial-Hilfe).
       event.preventDefault();
@@ -505,10 +513,6 @@ export class GameAudio {
       event.preventDefault();
       event.stopImmediatePropagation();
       if (!event.repeat) this.cycleRadio();
-    } else if (code === 'KeyM') {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      if (!event.repeat) this.toggleRadioMute();
     }
   };
 
@@ -544,13 +548,31 @@ export class GameAudio {
     this.updateRadioBadge();
   }
 
-  private toggleRadioMute(): void {
-    this.radio.toggleMute();
-    this.showRadioToast();
+  /** M: gesamten Ton stumm/an (Master-Gain der AudioEngine). */
+  private toggleGlobalMute(): void {
+    const nextMuted = !this.audio.isMuted;
+    this.audio.setMuted(nextMuted);
     this.updateRadioBadge();
+    this.flashOverlay(nextMuted ? 'Ton stumm' : 'Ton an');
+  }
+
+  /** Kurze Einblendung oben (Radio-Overlay wird wiederverwendet). */
+  private flashOverlay(text: string): void {
+    this.overlay.textContent = text;
+    if (this.menuOverlayHidden) {
+      this.overlay.style.opacity = '0';
+      return;
+    }
+    this.overlay.style.opacity = '1';
+    if (this.overlayTimer !== null) window.clearTimeout(this.overlayTimer);
+    this.overlayTimer = window.setTimeout(() => {
+      this.overlay.style.opacity = '0';
+      this.overlayTimer = null;
+    }, 1400);
   }
 
   private radioBadgeText(): string {
+    if (this.audio.isMuted) return 'Ton stumm · M';
     const index = this.radio.currentStationIndex;
     const station = RADIO_STATIONS[index];
     if (!station) return 'Radio aus · R = Sender';
