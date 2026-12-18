@@ -21,7 +21,8 @@ import {
   type BuildingSpec,
   type DistrictId,
 } from './cityPlan';
-import { addLandmarks, addRealBuilding, type BuildingBuilders, type SignRequest } from './buildings';
+import { addBuildingNameSign, addLandmarks, addRealBuilding, type BuildingBuilders, type SignRequest } from './buildings';
+import { buildingAssetKeyFor, buildingLodAssetKey } from './buildingModels';
 import type { ColliderWorld } from './colliders';
 import { GeoBuilder } from './geo';
 import type { FacadeMaterialKey, WorldMaterials } from './materials';
@@ -89,6 +90,10 @@ export interface LoadedChunk {
   /** InstancedMeshes → nur Instanz-Puffer freigeben, Geometrie/Material sind geteilt. */
   instanced: THREE.InstancedMesh[];
   signals: SignalBlock | null;
+  /** Volle Gebäude-Modelle und ihre leichten Fern-LODs (Sichtbarkeit schaltet die Welt um). */
+  buildingFull: THREE.Object3D[];
+  buildingLod: THREE.Object3D[];
+  farLod: boolean;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -223,6 +228,36 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
   // Vegetation wird je Chunk und Modell gebündelt (nicht mehr je 80-m-Kachel).
   const vegetationBatches = new Map<string, { model: string; matrices: THREE.Matrix4[] }>();
   const propBatches = new Map<string, { model: string; matrices: THREE.Matrix4[] }>();
+  /** Echte Gebäude-Modelle, je Vorlage einmal pro Chunk instanziert (1 Draw Call je Material). */
+  const buildingBatches = new Map<string, { model: string; matrices: THREE.Matrix4[]; colors: (THREE.Color | null)[] | null }>();
+  /** Leichte Kasten-LODs derselben Instanzen (nur sichtbar in Fern-Chunks). */
+  const buildingLodBatches = new Map<string, { model: string; matrices: THREE.Matrix4[]; colors: (THREE.Color | null)[] | null }>();
+
+  const pushToBatch = (
+    batches: Map<string, { model: string; matrices: THREE.Matrix4[]; colors: (THREE.Color | null)[] | null }>,
+    modelKey: string,
+    matrix: THREE.Matrix4,
+    color?: THREE.Color,
+  ): boolean => {
+    const template = assets.get(modelKey);
+    if (!template || template.parts.length === 0) return false;
+    let batch = batches.get(modelKey);
+    if (!batch) {
+      batch = { model: modelKey, matrices: [], colors: null };
+      batches.set(modelKey, batch);
+    }
+    if (color && !batch.colors) batch.colors = batch.matrices.map(() => null);
+    if (batch.colors) batch.colors.push(color ?? null);
+    batch.matrices.push(matrix);
+    return true;
+  };
+
+  const addBuildingInstance = (modelKey: string, matrix: THREE.Matrix4, color?: THREE.Color): boolean => {
+    if (!pushToBatch(buildingBatches, modelKey, matrix, color)) return false;
+    const lodKey = buildingLodAssetKey(modelKey);
+    if (lodKey) pushToBatch(buildingLodBatches, lodKey, matrix, color);
+    return true;
+  };
 
   const addPropInstance = (modelKey: string, matrix: THREE.Matrix4): boolean => {
     const template = assets.get(modelKey);
@@ -364,10 +399,68 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
   const destructibles: { kind: DestructibleKind; x: number; z: number; yaw: number; baseY: number }[] = [];
   const signalLampDefs: { nodeId: string; group: SignalGroup; lamp: 0 | 1 | 2; x: number; y: number; z: number }[] = [];
 
+  /** Große Werbetafel auf dem Dach (fiktive Plakate aus dem Decal-Atlas). */
+  const addRooftopBillboard = (spec: BuildingSpec, baseY: number, r: () => number): void => {
+    if (!(spec.h > 10 && r() < (detailed ? 0.22 : 0.16))) return;
+    const bx = spec.x;
+    const bz = spec.z;
+    const signW = 8.4;
+    const signH = 4.0;
+    const boardY = baseY + spec.h + 2.9;
+    const cosB = Math.cos(spec.yaw);
+    const sinB = Math.sin(spec.yaw);
+    for (const off of [-signW * 0.36, signW * 0.36]) {
+      concreteBuilder.addBox(bx + off * cosB, boardY - 1.0, bz - off * sinB, 0.2, 4.0, 0.2, 0x2c3138, spec.yaw);
+    }
+    concreteBuilder.addBox(bx, boardY, bz - 0.08, signW + 0.3, signH + 0.3, 0.18, 0x1a1d22, spec.yaw);
+    decalRequests.push({
+      type: 'billboard',
+      variant: Math.floor(r() * 2),
+      x: bx + sinB * 0.12,
+      y: boardY,
+      z: bz + cosB * 0.12,
+      yaw: spec.yaw,
+      w: signW,
+      h: signH,
+    });
+  };
+
+  /**
+   * Setzt ein echtes Gebäude-Modell als Instanz (auf die Grundfläche des BuildingSpec skaliert,
+   * Ursprung = Bodenmitte). Fern-Chunks nutzen die leichte Kasten-LOD. Liefert false, wenn kein
+   * Modell geladen ist – dann baut der Chunk-Builder das Gebäude weiter prozedural.
+   */
+  const addModelBuilding = (spec: BuildingSpec, baseY: number): boolean => {
+    const modelKey = buildingAssetKeyFor(spec.key, (k) => !!assets.get(k));
+    if (!modelKey) return false;
+    const template = assets.get(modelKey);
+    if (!template || template.parts.length === 0) return false;
+    const matrix = composeMatrix(
+      spec.x,
+      baseY,
+      spec.z,
+      spec.yaw,
+      spec.w / template.aspectX,
+      spec.h,
+      spec.d / template.aspectZ,
+    );
+    return addBuildingInstance(modelKey, matrix);
+  };
+
   const addBuildingsToBatch = (specs: BuildingSpec[], baseY: number): void => {
     for (const spec of specs) {
-      addRealBuilding(buildingBuilders, spec, district, baseY, signRequests);
       addCollider(spec.x - spec.w / 2, spec.x + spec.w / 2, baseY, baseY + spec.h, spec.z - spec.d / 2, spec.z + spec.d / 2, 'building');
+      const usedModel = addModelBuilding(spec, baseY);
+      if (usedModel) {
+        // Namensschild der Wahrzeichen bleibt erhalten; Fassaden-Fassade/Decals kommen aus dem Modell.
+        addBuildingNameSign(buildingBuilders, signRequests, spec, baseY);
+        if (!farLod) {
+          const seed = (Math.round(spec.x * 7.3) * 73856093) ^ (Math.round(spec.z * 11.9) * 19349663) ^ 0x51ed;
+          addRooftopBillboard(spec, baseY, mulberry32(seed));
+        }
+        continue;
+      }
+      addRealBuilding(buildingBuilders, spec, district, baseY, signRequests);
       // Graffiti und Plakate an der Straßenseite (+Z), fiktive Motive.
       if (!farLod && spec.w > 6 && spec.h > 4) {
         const seed = (Math.round(spec.x * 7.3) * 73856093) ^ (Math.round(spec.z * 11.9) * 19349663) ^ 0x51ed;
@@ -408,29 +501,7 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
         }
         // Grosse Werbetafel auf dem Dach (fiktive Plakate, Sign-Atlas-frei im Decal-Atlas).
         // Auch auf Low, damit die Stadt nicht kahl wirkt (nur Decal-Atlas + wenige Boxen).
-        if (spec.h > 10 && r() < (detailed ? 0.22 : 0.16)) {
-          const bx = spec.x;
-          const bz = spec.z;
-          const signW = 8.4;
-          const signH = 4.0;
-          const boardY = baseY + spec.h + 2.9;
-          const cosB = Math.cos(spec.yaw);
-          const sinB = Math.sin(spec.yaw);
-          for (const off of [-signW * 0.36, signW * 0.36]) {
-            concreteBuilder.addBox(bx + off * cosB, boardY - 1.0, bz - off * sinB, 0.2, 4.0, 0.2, 0x2c3138, spec.yaw);
-          }
-          concreteBuilder.addBox(bx, boardY, bz - 0.08, signW + 0.3, signH + 0.3, 0.18, 0x1a1d22, spec.yaw);
-          decalRequests.push({
-            type: 'billboard',
-            variant: Math.floor(r() * 2),
-            x: bx + sinB * 0.12,
-            y: boardY,
-            z: bz + cosB * 0.12,
-            yaw: spec.yaw,
-            w: signW,
-            h: signH,
-          });
-        }
+        addRooftopBillboard(spec, baseY, r);
       }
     }
   };
@@ -667,10 +738,21 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
           concreteBuilder.addBox(pier.x + pier.halfWidth - 0.4, 0.42, z, 0.28, 0.6, 0.28, COL.bollard);
         }
       }
-      // Container auf dem Kai
+      // Container auf dem Kai: echtes Container-Modell (instanziert, eingefärbt), sonst Box-Fallback.
+      const containerKey = buildingAssetKeyFor('container', (k) => !!assets.get(k));
+      const containerTemplate = containerKey ? assets.get(containerKey) : undefined;
       for (const c of plan.containers) {
         for (let level = 0; level < c.stack; level += 1) {
-          concreteBuilder.addBox(c.x, 0.16 + 1.3 + level * 2.64, c.z, 6.1, 2.6, 2.5, c.color, c.yaw);
+          const y = 0.16 + level * 2.64;
+          if (containerTemplate && containerTemplate.key === containerKey) {
+            addBuildingInstance(
+              containerTemplate.key,
+              composeMatrix(c.x, y, c.z, c.yaw, 6.1 / containerTemplate.aspectX, 2.6, 2.5 / containerTemplate.aspectZ),
+              new THREE.Color(c.color),
+            );
+          } else {
+            concreteBuilder.addBox(c.x, y + 1.3, c.z, 6.1, 2.6, 2.5, c.color, c.yaw);
+          }
         }
         addCollider(c.x - 3.05, c.x + 3.05, 0.16, 0.16 + c.stack * 2.64, c.z - 1.25, c.z + 1.25, 'wall');
       }
@@ -1167,6 +1249,39 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     }
   }
 
+  // ---------------------------------------------------------------- Instanzen: echte Gebäude-Modelle (je Vorlage 1 Draw Call)
+  const buildingFull: THREE.Object3D[] = [];
+  const buildingLod: THREE.Object3D[] = [];
+  const buildBuildingMeshes = (
+    batches: Map<string, { model: string; matrices: THREE.Matrix4[]; colors: (THREE.Color | null)[] | null }>,
+    kind: 'full' | 'lod',
+  ): void => {
+    for (const batch of batches.values()) {
+      const template = assets.get(batch.model);
+      if (!template || batch.matrices.length === 0) continue;
+      for (const part of template.parts) {
+        const mesh = new THREE.InstancedMesh(part.geometry, part.material, batch.matrices.length);
+        mesh.name = `bldm_${kind}_${batch.model}_${key}`;
+        for (let i = 0; i < batch.matrices.length; i += 1) mesh.setMatrixAt(i, batch.matrices[i]!);
+        mesh.instanceMatrix.needsUpdate = true;
+        if (batch.colors) {
+          const white = new THREE.Color(0xffffff);
+          for (let i = 0; i < batch.matrices.length; i += 1) mesh.setColorAt(i, batch.colors[i] ?? white);
+          if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        }
+        mesh.castShadow = kind === 'full';
+        mesh.receiveShadow = true;
+        mesh.visible = kind === 'full' ? !farLod : farLod;
+        mesh.computeBoundingSphere();
+        instanced.push(mesh);
+        (kind === 'full' ? buildingFull : buildingLod).push(mesh);
+        root.add(mesh);
+      }
+    }
+  };
+  buildBuildingMeshes(buildingBatches, 'full');
+  buildBuildingMeshes(buildingLodBatches, 'lod');
+
   // ---------------------------------------------------------------- Instanzen: echte Props (Bänke, Hydranten, Pflanzkübel)
   for (const batch of propBatches.values()) {
     const template = assets.get(batch.model);
@@ -1257,7 +1372,15 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     root.add(mesh);
   }
 
-  return { key, cx, cz, root, merged, instanced, signals };
+  return { key, cx, cz, root, merged, instanced, signals, buildingFull, buildingLod, farLod };
+}
+
+/** Schaltet einen Chunk zwischen vollen Gebäude-Modellen (nah) und Kasten-LODs (fern) um. */
+export function setChunkLod(chunk: LoadedChunk, far: boolean): void {
+  if (chunk.farLod === far) return;
+  chunk.farLod = far;
+  for (const mesh of chunk.buildingFull) mesh.visible = !far;
+  for (const mesh of chunk.buildingLod) mesh.visible = far;
 }
 
 /** Gibt alle Ressourcen eines Chunks frei (Geometrien, Instanz-Puffer, Props, Kollider). */

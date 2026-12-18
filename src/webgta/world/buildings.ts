@@ -1124,6 +1124,26 @@ function addHarborCrane(b: BuildingBuilders, x: number, z: number, baseY: number
   wallBox(b.neon, x, 27.0, z - 2.4, 0.35, 0.35, 0.35, 0, 1, 1, 0, 0, 0xff2a2a);
 }
 
+/**
+ * Hängt das beleuchtete Namensschild einer Wahrzeichen-Landmarke (z. B. „Neon Medical Center“)
+ * an die Signal-Liste. Für Gebäude aus echten Modellen, die keine prozedurale Fassade haben.
+ * Liefert true, wenn ein Schild gesetzt wurde.
+ */
+export function addBuildingNameSign(
+  builders: BuildingBuilders,
+  signs: SignRequest[],
+  spec: BuildingSpec,
+  baseY: number,
+): boolean {
+  if (!spec.name) return false;
+  const label = signForName(spec.name);
+  if (!label) return false;
+  const l = localAt(spec.x, spec.z, spec.yaw);
+  const p = worldPoint(l, 0, baseY + spec.h + 1.8, spec.d / 2 - 0.6);
+  addBillboard(builders, signs, label, p[0], p[1], p[2], spec.yaw, Math.min(14, spec.w * 0.75), 3.2);
+  return true;
+}
+
 export function addRealBuilding(
   builders: BuildingBuilders,
   spec: BuildingSpec,

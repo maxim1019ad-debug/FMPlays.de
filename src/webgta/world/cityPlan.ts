@@ -914,7 +914,7 @@ const FORCED_BLOCKS: Readonly<Record<string, ForcedBlock>> = {
   '6,6': { kind: 'commercial', landmark: { name: 'Neon Medical Center', model: 'commercial-e', height: 42 } },
   '8,8': { kind: 'commercial', landmark: { name: 'Revier 1 – Neon Heights', model: 'commercial-f', height: 34 } },
   '13,6': { kind: 'park' },
-  '6,12': { kind: 'warehouse', landmark: { name: 'Polizei Hafenwache', model: 'industrial-b', height: 16 } },
+  '6,12': { kind: 'warehouse', landmark: { name: 'Polizei Hafenwache', model: 'commercial-f', height: 16 } },
   '12,12': { kind: 'commercial', landmark: { name: 'Rettungswache Lagune', model: 'commercial-b', height: 17 } },
   '13,13': { kind: 'commercial', landmark: { name: 'Grand Lagoon Hotel', model: 'commercial-g', height: 74 } },
   '5,14': { kind: 'yard' },
@@ -946,7 +946,8 @@ const HOUSE_MODELS = [
   'house-i',
   'house-j',
 ];
-const BEACH_MODELS = ['house-a', 'house-c', 'house-g', 'house-j', 'commercial-a', 'commercial-b', 'commercial-c'];
+// Lagunenbucht: Villen, Strandhaus auf Stelzen und Mid-Century-Haus statt Reihenhäusern aus dem Wohnviertel.
+const BEACH_MODELS = ['house-h', 'house-i', 'house-j', 'house-k', 'house-l', 'commercial-a', 'commercial-b'];
 const INDUSTRIAL_MODELS = ['industrial-a', 'industrial-b', 'industrial-c', 'industrial-d', 'industrial-e', 'industrial-f'];
 
 const CONTAINER_COLORS = [0xb5522e, 0x2e6f8a, 0x9a8f6a, 0x7a3030, 0x4f6a4a, 0x8a8f96];

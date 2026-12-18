@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GRAPHICS_PRESETS, type GraphicsPresetName } from '../gfx/GraphicsPresets';
 import type { TextureLibrary } from '../gfx/ProceduralTextures';
 import { AssetLibrary, MODEL_BASE } from './assets';
-import { buildChunk, disposeChunk, updateChunkSignals, type ChunkResources, type LoadedChunk } from './chunkBuilder';
+import { buildChunk, disposeChunk, setChunkLod, updateChunkSignals, type ChunkResources, type LoadedChunk } from './chunkBuilder';
 import { CHUNKS_PER_SIDE, CHUNK_SIZE, PLAYER_SPAWN, WATERLINE_Z, WORLD_HALF, chunkKey, getGroundHeight, type Vec2 } from './cityPlan';
 import { ColliderWorld } from './colliders';
 import { createWorldMaterials, type WorldMaterials } from './materials';
@@ -320,9 +320,20 @@ export class World {
     this.focusX = focusX;
     this.focusZ = focusZ;
     this.streamer.update(focusX, focusZ, this.radiusChunks, CHUNKS_PER_SIDE - 1, 1, focusX, focusZ);
+    this.updateBuildingLods(focusX, focusZ);
     this.updateSignals(elapsedSeconds);
     this.props.update(dt);
     this.materials.updateWater(elapsedSeconds, this.weatherWind);
+  }
+
+  /** Volle Gebäude-Modelle nur in Fokusnähe, sonst die leichte Kasten-LOD (auch nach Chunk-Wechsel). */
+  private updateBuildingLods(focusX: number, focusZ: number): void {
+    const focusCx = Math.floor((focusX + WORLD_HALF) / CHUNK_SIZE);
+    const focusCz = Math.floor((focusZ + WORLD_HALF) / CHUNK_SIZE);
+    for (const chunk of this.streamer.values()) {
+      const far = Math.hypot(chunk.cx - focusCx, chunk.cz - focusCz) > 1.15;
+      setChunkLod(chunk, far);
+    }
   }
 
   private updateSignals(elapsedSeconds: number): void {

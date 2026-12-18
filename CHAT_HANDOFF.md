@@ -33,6 +33,14 @@
 3. Phase 5: Waffen/Kampf, Wanted/Polizei, Missionen (JSON), Minimap, HUD, LocalStorage-Save.
 4. Danach Gesamt-Browser-Check auf Handy + Desktop.
 
+### Letzte Runde: Echte 3D-Gebäude-Modelle statt prozeduraler Fassaden
+- **Assets** (`public/assets/webgta/buildings/*.glb`, 31 Modelle, 34 MB): realistische Gebäude-Modelle von Mint (mint.gg), CC0 1.0, ohne Login geladen (Rohdownload ~75 MB, Texturen auf 1024/512 px JPEG verkleinert; JSON-Chunk mit Leerzeichen-Padding, sonst scheitert `JSON.parse` im GLTFLoader). Lizenz-/Quellentabelle in `public/assets/webgta/NOTICE.md`.
+- **Zuordnung** (`src/webgta/world/buildingModels.ts`): `REAL_BUILDING_MODELS` mappt alle Stadtplan-Typen (`skyscraper-a..c`, `commercial-a..h`, `house-a..l`, `industrial-a..f`, `water-tower`, `container`) auf `bld-<typ>`; nur `chimney` und `tank` bleiben prozedural (`PROCEDURAL_BUILDING_KEYS`) – dafür gab es kein realistisch genuges CC0-Modell (Poly Haven hat nur modulare Fassaden, Mint/Grab3D nur Spielzeug-Optik).
+- **LOD/Instancing**: `assets.ts` lädt die Modelle als `bld-…`; `assetLods.ts` (`applyBuildingLods`) erzeugt je Modell eine 12-Dreiecke-Kasten-LOD `bld-…-lod` mit Durchschnittsfarbe der Diffuse-Textur. `chunkBuilder.ts` instanziert volle Modelle und LODs parallel je Chunk (`buildingFull`/`buildingLod`, Kollisionsbox bleibt `BuildingSpec`), `world.ts` (`updateBuildingLods`/`setChunkLod`) zeigt volle Modelle nur in Fokusnähe (Chunk-Abstand ≤ 1,15), sonst die LOD – auch nach Chunk-Wechsel. Kai-Container nutzen das echte Container-Modell (eingefärbt). Wahrzeichen-Schriftzüge bleiben über `addBuildingNameSign`, prozedurale Wahrzeichen/Riesenrad/Kran unverändert.
+- **Stadtplan**: `BEACH_MODELS` = Villen/Strandhaus/Mid-Century (`house-h..l`, `commercial-a/b`), „Polizei Hafenwache“ nutzt `commercial-f` (Polizeistation).
+- **Tests**: neu `src/webgta/world/buildingModels.test.ts` (4 Tests: Abdeckung aller Stadtplan-Typen, gültige GLBs + Größenbudget, Asset-/LOD-Schlüssel, LOD-Vorlage). Stand: `npx tsc -p tsconfig.webgta.json --noEmit` grün, `npm test` 300/300 grün, `npm run build` grün. Browser (High + Low, Dev-Server 3025): 0 fehlgeschlagene Assets, echte Modelle in Fokusnähe, LODs in Fern-Chunks, Low 9 Chunks / 21 volle + 22 LOD-Instanzen / ~311k Dreiecke / 131 Draw Calls. Screenshots: `docs/webgta-gebaeude-downtown.png`, `docs/webgta-gebaeude-palmenhain.png`, `docs/webgta-gebaeude-low.png`, `docs/webgta-gebaeude-spawn.png`.
+- **Gesamtgröße** `public/assets/webgta` 86 MB (vorher 53 MB), `public/assets` ~104 MB (Ziel ≤ 150 MB).
+
 ## Frühere Aufträge (GTA FM, abgeschlossen)
 1. GTA FM realistisch ausbauen: v1.5 = Stadt-Map mit Drift-Gelände & Speedway, BMR 336i + Volt E; v1.6 = Motorrad/Motocross „MX 450“ + Checkpoint-Rennen mit Bestenliste; v1.7 = NPC-Verkehr auf dem Südring + Kurierfahrt (Liefermission) (abgeschlossen).
 2. GTA FM bleibt vorerst nur für Admins betretbar (Admin-Gate unverändert).

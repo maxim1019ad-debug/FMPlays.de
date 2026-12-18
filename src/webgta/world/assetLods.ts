@@ -321,6 +321,49 @@ function buildRockLod(key: string): ModelTemplate {
   };
 }
 
+/**
+ * Leichte Fern-LOD für ein echtes Gebäude-Modell: ein Kasten mit den Maßen der Vorlage und der
+ * Durchschnittsfarbe der Diffuse-Textur (12 Dreiecke statt ~19.000). Wird für Chunks ab ~1,15
+ * Chunk Entfernung genutzt, damit Handys nicht alle Fassaden-Dreiecke zeichnen müssen.
+ */
+function buildBuildingLod(source: ModelTemplate): ModelTemplate {
+  const geometry = new THREE.BoxGeometry(Math.max(0.05, source.aspectX), 1, Math.max(0.05, source.aspectZ));
+  geometry.translate(0, 0.5, 0);
+  geometry.computeBoundingBox();
+  geometry.computeBoundingSphere();
+  const color = source.avgColor ?? 0x8f959c;
+  const material = new THREE.MeshStandardMaterial({
+    color,
+    roughness: 0.86,
+    metalness: 0.02,
+    envMapIntensity: 0.5,
+  });
+  return {
+    key: `${source.key}-lod`,
+    category: 'building',
+    parts: [{ geometry, material }],
+    aspectX: Math.max(0.05, source.aspectX),
+    aspectZ: Math.max(0.05, source.aspectZ),
+    triangles: triangleCount(geometry),
+    avgColor: source.avgColor,
+  };
+}
+
+/** Ergänzt für jede echte Gebäude-Vorlage (`bld-…`) eine leichte Kasten-LOD (`bld-…-lod`). */
+export function applyBuildingLods(templates: Map<string, ModelTemplate>): void {
+  for (const [key, template] of [...templates.entries()]) {
+    if (!key.startsWith('bld-') || key.endsWith('-lod')) continue;
+    if (template.category !== 'building' || template.parts.length === 0) continue;
+    const lodKey = `${key}-lod`;
+    if (templates.has(lodKey)) continue;
+    try {
+      templates.set(lodKey, buildBuildingLod(template));
+    } catch {
+      // Ohne LOD bleibt das volle Modell aktiv.
+    }
+  }
+}
+
 /** Ersetzt schwere Vorlagen durch leichte Varianten und ergänzt Fern-LOD-Vorlagen. */
 export function applyTemplateLods(templates: Map<string, ModelTemplate>): void {
   const grass = templates.get('real2-grass');
@@ -352,6 +395,7 @@ export function applyTemplateLods(templates: Map<string, ModelTemplate>): void {
     }
   }
 
+  applyBuildingLods(templates);
   if (!templates.has('tree-lod')) templates.set('tree-lod', buildTreeLod('tree-lod'));
   if (!templates.has('bush-lod')) templates.set('bush-lod', buildBushLod('bush-lod'));
   if (!templates.has('rock-lod')) templates.set('rock-lod', buildRockLod('rock-lod'));
@@ -364,5 +408,6 @@ export function lodKeyFor(modelKey: string): string | null {
   if (modelKey.startsWith('real-bush')) return 'bush-lod';
   if (modelKey === 'real-rock' || modelKey === 'real-boulder') return 'rock-lod';
   if (modelKey === 'palm-a' || modelKey === 'palm-b') return 'palm-lod';
+  if (modelKey.startsWith('bld-') && !modelKey.endsWith('-lod')) return `${modelKey}-lod`;
   return null;
 }

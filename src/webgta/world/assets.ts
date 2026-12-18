@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createPalmTemplates } from './palm';
 import { applyTemplateLods } from './assetLods';
+import { realBuildingModelFiles } from './buildingModels';
 
 /**
  * Lädt die CC0-GLB-Assets (Kenney) aus /assets/webgta/ und normalisiert sie zu Vorlagen:
@@ -23,6 +24,8 @@ export interface ModelTemplate {
   aspectX: number;
   aspectZ: number;
   triangles: number;
+  /** Durchschnittsfarbe der Diffuse-Textur (für die leichte Fern-LOD der echten Gebäude). */
+  avgColor?: number;
 }
 
 export const MODEL_BASE = '/assets/webgta';
@@ -35,7 +38,7 @@ const COLORMAP_FALLBACKS: Readonly<Record<string, string>> = {
   'city/roads/': '/assets/gta/roads/Textures/colormap.png',
 };
 
-export const MODEL_FILES: Readonly<Record<string, { path: string; category: ModelTemplate['category'] }>> = {
+const BASE_MODEL_FILES: Record<string, { path: string; category: ModelTemplate['category']; real?: boolean }> = {
   // Commercial (Downtown)
   'skyscraper-a': { path: 'city/commercial/building-skyscraper-a.glb', category: 'building' },
   'skyscraper-b': { path: 'city/commercial/building-skyscraper-b.glb', category: 'building' },
@@ -110,8 +113,41 @@ export const MODEL_FILES: Readonly<Record<string, { path: string; category: Mode
   'real2-trashbag': { path: 'real2/models/trashbag/trashbag_1k.gltf', category: 'prop' },
 };
 
+/** Echte Gebäude-Modelle (Mint, CC0) unter buildings/ – Schlüssel `bld-<typ>`. */
+export const MODEL_FILES: Readonly<Record<string, { path: string; category: ModelTemplate['category']; real?: boolean }>> = {
+  ...BASE_MODEL_FILES,
+  ...realBuildingModelFiles(),
+};
+
+/** Mittlere Farbe einer Textur (8×8-Canvas) – im Browser, sonst null (Node-Tests). */
+function sampleAverageColor(map: THREE.Texture | null | undefined): number | null {
+  const image = map?.image as (HTMLImageElement | ImageBitmap | undefined);
+  if (!image || typeof document === 'undefined') return null;
+  try {
+    const canvas = document.createElement('canvas');
+    canvas.width = 8;
+    canvas.height = 8;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(image as CanvasImageSource, 0, 0, 8, 8);
+    const data = ctx.getImageData(0, 0, 8, 8).data;
+    let r = 0;
+    let g = 0;
+    let b = 0;
+    const n = Math.max(1, data.length / 4);
+    for (let i = 0; i < data.length; i += 4) {
+      r += data[i]!;
+      g += data[i + 1]!;
+      b += data[i + 2]!;
+    }
+    return new THREE.Color().setRGB(r / n / 255, g / n / 255, b / n / 255, THREE.SRGBColorSpace).getHex();
+  } catch {
+    return null;
+  }
+}
+
 /** Mathematisch identische, aber robuste Normalisierung eines GLB zu einer Vorlage. */
-function buildTemplate(key: string, category: ModelTemplate['category'], gltf: { scene: THREE.Object3D }): ModelTemplate | null {
+function buildTemplate(key: string, category: ModelTemplate['category'], gltf: { scene: THREE.Object3D }, markedReal = false): ModelTemplate | null {
   const root = gltf.scene;
   root.updateMatrixWorld(true);
   const byMaterial = new Map<THREE.Material, THREE.BufferGeometry[]>();
@@ -172,7 +208,7 @@ function buildTemplate(key: string, category: ModelTemplate['category'], gltf: {
     part.geometry.computeBoundingSphere();
     const material = part.material as THREE.MeshStandardMaterial;
     const adjust = material.clone();
-    const isReal = key.startsWith('real-') || key.startsWith('real2-') || key.startsWith('palm-');
+    const isReal = markedReal || key.startsWith('real-') || key.startsWith('real2-') || key.startsWith('palm-');
     if (adjust.map) {
       adjust.map.colorSpace = THREE.SRGBColorSpace;
       adjust.map.anisotropy = Math.max(adjust.map.anisotropy, 4);
@@ -201,6 +237,12 @@ function buildTemplate(key: string, category: ModelTemplate['category'], gltf: {
     parts.push({ geometry: part.geometry, material: adjust });
   }
 
+  let avgColor: number | undefined;
+  if (markedReal && category === 'building') {
+    const firstMaterial = parts[0]?.material as THREE.MeshStandardMaterial | undefined;
+    avgColor = sampleAverageColor(firstMaterial?.map) ?? undefined;
+  }
+
   return {
     key,
     category,
@@ -208,6 +250,7 @@ function buildTemplate(key: string, category: ModelTemplate['category'], gltf: {
     aspectX: Math.max(0.02, size.x / height),
     aspectZ: Math.max(0.02, size.z / height),
     triangles,
+    avgColor,
   };
 }
 
@@ -250,7 +293,7 @@ export class AssetLibrary {
         const [key, info] = entries[index]!;
         try {
           const gltf = await loader.loadAsync(`${base}/${info.path}`);
-          const template = buildTemplate(key, info.category, gltf);
+          const template = buildTemplate(key, info.category, gltf, info.real === true);
           if (template) this.templates.set(key, template);
           else this.failed.push(key);
         } catch (error) {
