@@ -2,7 +2,13 @@
 
 > Dieser Stand wird bei jeder Chat-Übergabe aktualisiert. Ein neuer Chat liest zuerst `AGENTS.md` und diese Datei und führt die Übergabe-Regel genauso fort.
 
-## Letzte Runde umgesetzt: Altes Spiel entfernt + Map-Builder nur für Admin
+## Letzte Runde umgesetzt: Fußgänger-NPCs mit Dialogen (v1.7)
+- **Neue Module** `src/webgta/npc/`: `npcData.ts` (15 Figuren mit Kleidung, Beruf, Alltag, Dialogen, 5 mit Tipps), `dialogueState.ts` (reiner Dialog-Zustand), `npcSim.ts` (Gehweg-Runden, Ampeln, Gruppen, Kiez am Abend, Schauen/Ausweichen/Erschrecken), `NpcSystem.ts` (Three-Anbindung, echte Modelle aus `public/assets/webgta/characters/pedestrians.glb`, Arme aus T-Pose abgesenkt, Lauf-/Steh-/Redegesten), `NpcDialogueUi.ts` + `npcDialogue.css` (Panel mit Porträt, 2–3 Antworten, Beenden; Touch-Knöpfe werden im Gespräch ausgeblendet).
+- **Integration:** `main.ts` (E-Taste/Button, Debug `__webgta.npcs`, Panik bei Schüssen), `GameUi.setDialogueBlocking`, `SaveManager` additiv `npcs: { met, completed, gifts }` (`nebelhafen.save.v1` lädt weiter), Version `v1.7`, Doku `docs/WEB_GTA_SPIELANLEITUNG.md`.
+- **Tests:** `src/webgta/npc/*.test.ts` (Daten, Dialog-Zustand, Nähe/Reaktionen, Save).
+- **Screenshots:** `docs/webgta-npc-390x844-*.png`, `docs/webgta-npc-844x390-*.png`.
+
+## Vorherige Runde: Altes Spiel entfernt + Map-Builder nur für Admin
 - **Entfernt**: Das frühere Admin-Beta-Stadtspiel ist komplett aus dem Portal entfernt (React-Spiel, Daten/Logik unter `src/data`/`src/game`, Bestenliste unter `src/server`, dessen API-Routen in `server.ts` und `src/server/vercelApi.ts`, DB-Tabellenerstellung in `src/server/db.ts`, Client-Funktionen in `src/portal/apiClient.ts`, eigene Assets unter `public/assets/`, Vorschau-/Katalogdaten, Startseiten-Tile, Navigation/Routen in `App.tsx`/`GamesHub.tsx`, Meta-Texte in `index.html`/`metadata.json`, eigene Doku und Erwähnungen in Website-Doku/README/AGENTS).
 - **Web GTA geschützt**: Die 4 Kenney-Colormaps, die Web GTA aus dem alten Ordner lud, liegen jetzt unter `public/assets/webgta/colormaps/`; `src/webgta/world/assets.ts` zeigt darauf. Keine 404 auf `/webgta`.
 - **Map-Builder**: Zugang hängt jetzt an der bestehenden Admin-Erkennung (`authUser?.role === 'admin'`). Normale Besucher sehen keinen Builder-Tab und keine Builder-Buttons (Startseite, Silvester-Hub); `?tab=builder` fällt auf die Startseite zurück. Admin sieht weiter den Top-Nav-Tab „Builder“, die Map-Builder-Buttons auf der Startseite (und im Silvester-Hub) und kann den Builder unter `?tab=builder` öffnen. Kein neuer Login/Token erfunden.

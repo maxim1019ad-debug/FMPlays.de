@@ -4,6 +4,7 @@ import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
 import { isSafehouseId, type SafehouseId } from '../gameplay/safehouseData';
 import { isWeatherKind, type WeatherKind } from '../gfx/weather';
 import { GARAGE_VEHICLE_IDS, sanitizeTuning, type VehicleTuning } from '../vehicle/tuning';
+import { isKnownNpcId } from '../npc/npcData';
 import { VEHICLE_SPECS } from '../vehicle/vehicleData';
 import {
   createDefaultStoryState,
@@ -187,6 +188,13 @@ export interface SafehouseSave {
   last: SafehouseId | null;
 }
 
+/** NPC-Gespräche: angesprochen, abgeschlossen und erhaltene Tipps (additiv). */
+export interface NpcSave {
+  met: string[];
+  completed: string[];
+  gifts: string[];
+}
+
 export interface GameSave {
   version: number;
   savedAt: number;
@@ -209,6 +217,8 @@ export interface GameSave {
   story: StoryState;
   /** Kaufte Wohnungen + letzte Wohnung (additiv, fehlt in alten Spielständen). */
   safehouses: SafehouseSave;
+  /** NPC-Gespräche (additiv, fehlt in alten Spielständen). */
+  npcs: NpcSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -462,6 +472,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     garage: { owned: [START_OWNED_VEHICLE], tuning: {} },
     story: createDefaultStoryState(),
     safehouses: { owned: [], last: null },
+    npcs: { met: [], completed: [], gifts: [] },
   };
 }
 
@@ -685,6 +696,16 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
       : null;
   const safehouses: SafehouseSave = { owned: ownedSafehouses, last: lastSafehouse };
 
+  // NPC-Gespräche (additiv): alte Spielstände ohne npcs bekommen leere Listen.
+  const npcsRaw = asRecord(root.npcs);
+  const cleanNpcIds = (value: unknown): string[] =>
+    cleanStringArray(value, 100).filter((id) => isKnownNpcId(id));
+  const npcs: NpcSave = {
+    met: cleanNpcIds(npcsRaw.met),
+    completed: cleanNpcIds(npcsRaw.completed),
+    gifts: cleanNpcIds(npcsRaw.gifts),
+  };
+
   // Unbekannte Felder aus dem Spielstand erhalten (Pflicht-Migration / Vorwärtskompatibilität).
   return {
     ...(root as Partial<GameSave>),
@@ -704,6 +725,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     garage,
     story,
     safehouses,
+    npcs,
   };
 }
 
@@ -1120,6 +1142,41 @@ export class SaveManager {
 
   ownsSafehouse(id: SafehouseId): boolean {
     return this.current.safehouses.owned.includes(id);
+  }
+
+  /** NPC wurde angesprochen (true = neu eingetragen). */
+  markNpcMet(id: string): boolean {
+    if (!isKnownNpcId(id)) return false;
+    const list = this.current.npcs.met;
+    if (list.includes(id)) return false;
+    list.push(id);
+    return true;
+  }
+
+  /** NPC-Gespräch wurde mit „Beenden“ abgeschlossen (true = neu eingetragen). */
+  markNpcCompleted(id: string): boolean {
+    if (!isKnownNpcId(id)) return false;
+    const list = this.current.npcs.completed;
+    if (list.includes(id)) return false;
+    list.push(id);
+    return true;
+  }
+
+  /** Tipp/Geschenk eines NPCs wurde erhalten (true = neu eingetragen). */
+  markNpcGift(id: string): boolean {
+    if (!isKnownNpcId(id)) return false;
+    const list = this.current.npcs.gifts;
+    if (list.includes(id)) return false;
+    list.push(id);
+    return true;
+  }
+
+  hasNpcGift(id: string): boolean {
+    return this.current.npcs.gifts.includes(id);
+  }
+
+  hasMetNpc(id: string): boolean {
+    return this.current.npcs.met.includes(id);
   }
 
   /** Zuletzt gekaufte Wohnung, falls vorhanden und im Besitz. */

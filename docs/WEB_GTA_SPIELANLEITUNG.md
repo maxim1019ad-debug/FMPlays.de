@@ -14,6 +14,7 @@ Du bist frei. Du musst keine Mission machen. Du kannst:
 - Läden und Gebäude betreten und in drei Läden einkaufen,
 - Wohnungen kaufen, betreten und darin schlafen,
 - Taxi fahren und 25 Pakete suchen,
+- mit Fußgängern reden und Tipps, Gerüchte und Geheimcodes bekommen,
 - Erfolge sammeln,
 - Radio hören und die Hupe benutzen.
 
@@ -37,6 +38,7 @@ Es gibt Tag und Nacht und manchmal Regen.
 | Zielen (ADS) | Rechte Maustaste – Blick über die rechte Schulter, Fadenkreuz, Ziel-Zoom |
 | Scharfschützen-Zielfernrohr | Rechte Maustaste mit Scharfschützengewehr – starker Zoom (Sobald die Waffe im Spiel ist) |
 | Reden / Mission / Laden | E |
+| Mit Fußgänger reden (wenn nah) | E – öffnet das Gesprächs-Panel (Beenden mit Knopf oder ESC) |
 | Wohnungstür: kaufen / betreten / verlassen | E |
 | Im Safehouse: schlafen / Waffenschrank | E an Bett oder Schrank |
 | Auto ein- oder aussteigen | F |
@@ -98,6 +100,9 @@ aus – wie stark, stellst du in der Pause unter **Kamera-Rückzentrierung** ein
   ein, ob er beim Halten duckt oder pro Tipp umschaltet.
 - **Deckungswechsel am Handy**: In Deckung Joystick in Richtung der nächsten Deckung drücken und
   **Nitro/Sprint** halten.
+- **Mit Fußgängern reden**: Geh nah an eine Person heran. Dann erscheint unten ein großer Knopf
+  **„Reden mit …“** (mindestens 44 px hoch). Tippe ihn an. Im Gespräch sind die Touch-Knöpfe
+  ausgeblendet, damit nichts überlappt. Wähle eine von 2 bis 3 Antworten oder tippe **Beenden**.
 - **Im Auto**: oben rechts erscheinen **HUPE** und **RADIO**.
 - **Türen und Wohnungen**: In der Nähe einer Tür oder Wohnung erscheint unten ein großer Knopf
   (mindestens 44 px hoch). Tippe ihn an, um zu kaufen, zu betreten, zu schlafen oder zu verlassen.
@@ -214,7 +219,7 @@ nächsten Missionsstart.
   hell auf. Der Teleport kostet kein Leben und keinen Schaden; die Mission läuft danach normal
   weiter. Das Navi führt dich dann wie gewohnt vom Start zum Ziel. Das geht auch bei Kapitel- und
   Beat-Zielen und wenn du im Story-Modus zurück ins freie Spiel gehst.
-- **Spielversion:** Im Start- und Pausenmenü steht die Version **v1.8**.
+- **Spielversion:** Im Start- und Pausenmenü steht die Version **v1.9**.
 - **Taste B** öffnet und schließt die große Karte.
 
 ## Begehbare Gebäude
@@ -231,6 +236,27 @@ Anker am Hafen und der 24/7 Späti in Palmenhain.
 **Autohaus Neon Bay:** Vor dem Haus stehen 6 Autos mit Preisschildern. Bei Herrn Brandt kannst du
 Autos kaufen (sie landen in deiner Garage) und Autos verkaufen (du bekommst 60 % des Kaufpreises).
 Dein letztes Auto kannst du nicht verkaufen. Eine Probefahrt gibt es nicht.
+
+## Fußgänger und Dialoge
+
+In Neon Bay laufen 15 benannte Figuren mit eigenem Aussehen, Beruf und Alltag herum: zum
+Beispiel Rico (Pizzabote), Mara (Barista), Opa Erwin (Schachspieler), Lena (Studentin), Tarek
+(Taxifahrer), Naddy und Kai (Kiez), Rosie (Blumenverkäuferin) oder Milan (Sicherheitsmann).
+Sie laufen auf Gehwegen, bleiben an Ampeln stehen, stehen in Gruppen zusammen und unterhalten
+sich. Abends (ab 18 Uhr) laufen einige Richtung Kiez an der Kronenallee.
+
+- **Ansprechen:** Geh zu Fuß nah an eine Figur heran und drücke **E** (am Handy den großen
+  Knopf **„Reden mit …“**, mindestens 44 px).
+- **Gespräch:** Oben stehen Name, Beruf und ein Porträt. Darunter liest du den Satz der Figur.
+  Du hast 2 bis 3 Antworten zur Auswahl und immer den Knopf **Beenden**. ESC schließt das
+  Gespräch ebenfalls.
+- **Reaktionen:** Figuren schauen kurz zu dir, weichen dir aus, wenn du nah kommst, und
+  erschrecken, wenn du eine Waffe anlegst, schießt oder mit dem Auto rast.
+- **Tipps:** Einige Figuren geben dir etwas: einen Geheimcode (z. B. **GELD**), einen
+  Rabatt-Hinweis, eine kleine Aufgabe oder den Standort eines Kiezpakets. Diese Tipps stehen
+  danach als Hinweis im Gespräch und im Spielstand.
+- **Speichern:** Angesprochene Figuren, abgeschlossene Gespräche und erhaltene Tipps werden
+  automatisch im Spielstand gespeichert.
 
 ## Wohnungen (Safehouses)
 

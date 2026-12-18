@@ -9,7 +9,7 @@ import type { WeaponId } from '../core/events';
 export const GAME_TITLE = 'WEB GTA';
 export const GAME_SUBTITLE = 'NEON BAY';
 /** Spielversion (sichtbar im Start- und Pausenmenü); pro Update-Chat +0.1. */
-export const WEBGTA_VERSION = 'v1.8';
+export const WEBGTA_VERSION = 'v1.9';
 export const GAME_TAGLINE = 'Open-World-Action in Neon Bay';
 
 /** Fiktive Waffennamen – identisch mit player/playerConfig.ts. */
@@ -24,7 +24,7 @@ export const TUTORIAL_DESKTOP =
   'Laufen: WASD · Sprint (Ausdauer): Shift · Springen/Klettern: Leertaste · ' +
   'Ducken/Tauchen: C oder Strg · Kamera: Maus (Doppelklick sperrt den Zeiger) · Zielen (ADS): Rechtsklick · ' +
   'Kamera im Auto: V (Nah/Mittel/Fern/Ego/Kino) · Fahrzeug ein/aus: F · ' +
-  'Mission/Interaktion: E · Deckung: G · Waffe ziehen: Q oder 1–4 · ' +
+  'Mission/Interaktion/Reden (bei Fußgängern): E · Deckung: G · Waffe ziehen: Q oder 1–4 · ' +
   'Schießen: Linksklick · ' +
   'Nachladen: R (zu Fuß) · Hupe: H (im Auto) · Radio-Sender: R (im Auto) · Radio stumm: M (im Auto) · ' +
   'Medkit: M · Fallschirm: K · Hilfe: H (zu Fuß) · Foto: F10 · Pause: ESC';
@@ -32,7 +32,7 @@ export const TUTORIAL_DESKTOP =
 export const TUTORIAL_TOUCH =
   'Laufen/Lenken: Joystick links (analog) · Kamera: rechte Bildschirmhälfte wischen (nicht auf Buttons) · ' +
   'Gas, Bremse, Sprint/Nitro, Handbremse, Sprung, Ducken, Schießen, Nachladen, Zielen: Buttons rechts · ' +
-  'Ein-/Aussteigen & Interagieren/Mission: EIN/AUS · Waffe wechseln: WAFFE · ' +
+  'Ein-/Aussteigen & Interagieren/Mission: EIN/AUS · Reden mit Fußgängern: großer Knopf „Reden mit …“ · Waffe wechseln: WAFFE · ' +
   'Deckung: Button DECKUNG · Tauchen/Ducken: Button TAUCHEN · ' +
   'Medkit: Button MEDKIT · Fallschirm: Button SCHIRM · ' +
   'Im Auto: Buttons HUPE und RADIO rechts · Kamera Nah/Mittel/Fern/Ego/Kino: Button KAMERA · ' +
@@ -57,6 +57,7 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Zielen (ADS)', 'Rechte Maustaste – über die rechte Schulter, Fadenkreuz, Ziel-Zoom'],
       ['Scharfschützen-Zielfernrohr', 'Rechte Maustaste – starker Zoom (sobald ein Scharfschützengewehr ausgerüstet ist)'],
       ['Interagieren / Mission starten', 'E'],
+      ['Mit Fußgänger reden (wenn nah)', 'E – öffnet das Gesprächs-Panel'],
       ['Fahrzeug ein/aus', 'F'],
       ['Waffe ziehen / wechseln', 'Q oder 1–4'],
       ['Schießen / Zielen', 'Linke / Rechte Maustaste'],
@@ -101,6 +102,7 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Kamera im Auto (Nah/Mittel/Fern/Ego/Kino)', 'Button KAMERA rechts oben (mind. 44 px)'],
       ['Hilfe / Pause', '? bzw. Button oben links'],
       ['Fotomodus', 'Kamera-Knopf oben links'],
+      ['Mit Fußgänger reden', 'großer Knopf „Reden mit …“ unten, wenn du nah bist (mind. 44 px)'],
     ],
   },
   {
@@ -139,6 +141,7 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Läden', 'E am Marker: Werkstatt, Waffenladen, Imbiss'],
       ['Taxi „Nachtfahrt“', 'E am Taxistand Neon Heights (City Cab 90)'],
       ['Kiezpakete', '25 Stück – einfach einsammeln'],
+      ['Fußgänger & Dialoge', 'E in der Nähe (am Handy großer Reden-Knopf) – Tipps, Gerüchte, Aufgaben, Geheimcodes'],
       ['Erfolge / Statistik', 'Pausenmenü (ESC / P)'],
       ['Radio (im Auto)', 'R = Sender, M = stumm'],
       ['Speichern', 'automatisch · „Weiter“ im Startmenü'],

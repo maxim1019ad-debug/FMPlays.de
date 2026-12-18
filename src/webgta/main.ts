@@ -35,6 +35,7 @@ import { PoliceSystem, WANTED_THRESHOLDS } from './police';
 import { SaveManager, createDefaultSave, type GameSave, type WeaponsSave } from './save/SaveManager';
 import { activePlayTimeDelta, travelDelta } from './save/playStats';
 import { TrafficSystem, type PlayerVehicleInfo, type TrafficCarKind } from './traffic';
+import { NpcSystem } from './npc/NpcSystem';
 import { Shops } from './gameplay/Shops';
 import { Autohaus } from './gameplay/Autohaus';
 import { Interiors } from './gameplay/Interiors';
@@ -899,6 +900,7 @@ async function boot(): Promise<void> {
   let resolveNaviTarget: () => NavTarget | null = () => null;
   let teleportToStoryTarget: () => boolean = () => false;
   let shops: Shops | null = null;
+  let npcs: NpcSystem | null = null;
   let extras: Extras | null = null;
   let achievements: AchievementManager | null = null;
   // Letzte Position für die Distanz-Statistik (null = noch kein Frame).
@@ -1009,6 +1011,7 @@ async function boot(): Promise<void> {
       story?.update(dt);
       police.update(dt);
       traffic.update(dt);
+      npcs?.update(dt);
       missions?.update(dt);
       // Navigation: Route, 3D-Marker und HUD-Zustand (Story, Missionen, freies Spiel).
       if (navi) {
@@ -1253,6 +1256,7 @@ async function boot(): Promise<void> {
     shops?.closePanel();
     autohaus?.closePanel();
     extras?.syncFromSave();
+    npcs?.syncFromSave();
   };
 
   /** „Weiter“: gespeicherten Stand vollständig wiederherstellen. */
@@ -1320,6 +1324,7 @@ async function boot(): Promise<void> {
     missions?.syncFromSave();
     story?.syncFromSave();
     extras?.syncFromSave();
+    npcs?.syncFromSave();
   };
 
   // Spiel-UI: HUD, Minimap, Menüs, Touch-Steuerung und Speichern (Startbildschirm zuerst).
@@ -1342,7 +1347,10 @@ async function boot(): Promise<void> {
     },
     touchDevice: touchCapable,
     isPanelOpen: () =>
-      shops?.isPanelOpen === true || autohaus?.isPanelOpen === true || interiors?.isPanelOpen === true,
+      shops?.isPanelOpen === true ||
+      autohaus?.isPanelOpen === true ||
+      interiors?.isPanelOpen === true ||
+      npcs?.isDialogueOpen === true,
     onStartNew: () => {
       statsPrevX = null;
       statsPrevZ = null;
@@ -1781,6 +1789,42 @@ async function boot(): Promise<void> {
       interiors?.isBusy === true,
   });
 
+  // Fußgänger-NPCs in Neon Bay: Figuren, Dialoge, Reaktionen, Tipps (Client, additiv).
+  npcs = new NpcSystem({
+    scene: renderer.scene,
+    root: appElement,
+    world,
+    input,
+    bus,
+    save,
+    getContext: () => {
+      const active = vehicles.manager.active;
+      const onFoot = !active || active.physics.destroyed;
+      const pos = player.controller.position;
+      return {
+        playerX: onFoot ? pos.x : active.physics.x,
+        playerZ: onFoot ? pos.z : active.physics.z,
+        onFoot,
+        // Waffe im Anschlag/Feuer erschreckt Fußgänger (bloßes Tragen am Gürtel nicht).
+        weaponDrawn: player.combat.weaponId !== 'fists' && (input.isDown('aim') || input.isDown('fire')),
+        vehicleX: active ? active.physics.x : 0,
+        vehicleZ: active ? active.physics.z : 0,
+        vehicleSpeed: active && !active.physics.destroyed ? active.physics.speed : 0,
+        hours: dayState.timeHours,
+      };
+    },
+    isInteractionBlocked: () =>
+      shops?.isPanelOpen === true ||
+      shops?.nearShop !== null ||
+      autohaus?.isPanelOpen === true ||
+      interiors?.isPanelOpen === true ||
+      interiors?.isBusy === true,
+    isPaused: () => ui?.isPaused === true || ui?.menus.isOpen() === true,
+    isTouch: () => ui?.isTouchVisible === true,
+    onDialogueChange: (open) => ui?.setDialogueBlocking(open),
+  });
+  void npcs.loadModels();
+
   // Erfolge: leitet sich aus Save-Werten und vorhandenen Events ab, meldet einmalig per Toast.
   achievements = new AchievementManager({
     save,
@@ -2106,6 +2150,7 @@ async function boot(): Promise<void> {
     autohaus,
     interiors,
     extras,
+    npcs,
     achievements,
     getAchievements: () => achievements?.getDebugState() ?? null,
     getStats: () => ({ ...save.state.stats, ...computeMenuStats(save.state) }),
@@ -2208,6 +2253,7 @@ async function boot(): Promise<void> {
     autohaus?.dispose();
     shops?.dispose();
     extras?.dispose();
+    npcs?.dispose();
     parachuteLaunch.dispose();
     achievements?.dispose();
     player.dispose();

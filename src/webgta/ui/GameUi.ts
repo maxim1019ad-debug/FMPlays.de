@@ -655,6 +655,23 @@ export class GameUi {
     this.touch.setEnabled(this.touchVisible && this.playing);
   }
 
+  /**
+   * NPC-Gespräch offen: Eingaben und Touch-Knöpfe ausblenden, damit nichts überlappt.
+   * Beim Schließen wird nur im laufenden Spiel wieder freigegeben (nicht in der Pause).
+   */
+  setDialogueBlocking(blocked: boolean): void {
+    if (blocked) {
+      this.input.setEnabled(false);
+      this.input.resetState();
+      this.touch.setEnabled(false);
+      this.touch.setVisible(false);
+    } else if (this.playing) {
+      this.input.setEnabled(true);
+      this.input.resetState();
+      this.updateTouchVisibility();
+    }
+  }
+
   private syncSettingsUi(): void {
     this.menus.setSettings(this.save.state.settings);
     this.haptics.setEnabled(this.save.state.settings.vibration);
