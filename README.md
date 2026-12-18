@@ -15,20 +15,29 @@ Web Audio, LocalStorage) – ohne Backend und ohne zusätzliche Serverless Funct
 - **Features:** Tag/Nacht und Wetter, realistische Grafik, Autos mit Physik, Spieler zu Fuß mit
   Waffen und Zielhilfe, Verkehr, Polizei/Fahndung, 5 Missionen, 3 Läden, Taxi-Job „Nachtfahrt“,
   25 Kiezpakete, 12 Erfolge, Radio mit 3 Sendern, Touch-Steuerung mit analogem Joystick,
-  Grafik-Presets (Low/Medium/High mit Auto-Erkennung), Speichern im Browser.
+  Fotomodus (F10 oder Kamera-Knopf im HUD), 7 Geheimcodes, Grafik-Presets (Low/Medium/High mit
+  Auto-Erkennung), Speichern im Browser.
+- **Fotomodus und Geheimcodes:** Der Fotomodus pausiert das Spiel und orbitet kollisionssicher um
+  Spieler oder Auto (PC: Maus ziehen/Rad, ESC/F10 beendet; Touch: 1 Finger drehen, 2 Finger
+  zoomen, „Beenden“). Geheimcodes wie `GELD`, `STERNE`, `REGEN`, `SONNE`, `ZEIT`, `REPARATUR`,
+  `NITRO` werden im laufenden Spiel getippt; Liste und Regeln in
+  [docs/WEB_GTA_GEHEIMCODES.md](docs/WEB_GTA_GEHEIMCODES.md).
 - **Steuerung (PC):** WASD laufen/lenken, Shift Sprint/Nitro, Leertaste Sprung/Handbremse,
   C/Strg ducken, Maus Kamera, E Interaktion/Mission/Laden, F ein-/aussteigen, Q/1–4 Waffe,
   Links-/Rechtsklick schießen/zielen, R nachladen bzw. Radiosender, H Hilfe bzw. Hupe,
-  M Radio stumm, ESC/P Pause.
+  M Radio stumm, F10 Fotomodus, ESC/P Pause.
 - **Steuerung (Handy):** Joystick links (analog), Buttons rechts (Gas, Bremse, Handbremse,
   Nitro/Sprint, Sprung, EIN/AUS, Waffe, Feuer, Nachladen, Zielen), im Auto zusätzlich HUPE und
-  RADIO, oben links Pause und „?“.
+  RADIO, oben links Pause, „?“ und der Kamera-Knopf für den Fotomodus.
 - **Doku:**
   - [Spielanleitung](docs/WEB_GTA_SPIELANLEITUNG.md)
   - [Features und offene Grenzen](docs/WEB_GTA_FEATURES.md)
+  - [Geheimcodes](docs/WEB_GTA_GEHEIMCODES.md)
   - [Architektur](docs/WEB_GTA_ARCHITECTURE.md)
   - [Performance](docs/WEB_GTA_PERFORMANCE.md)
-  - [Testbericht](docs/WEB_GTA_TESTBERICHT.md)
+  - [Testbericht 1](docs/WEB_GTA_TESTBERICHT.md)
+  - [Testbericht 2](docs/WEB_GTA_TESTBERICHT_2.md)
+  - [Release-Check](docs/WEB_GTA_RELEASE_CHECK.md)
   - [Projektbericht](docs/WEB_GTA_PROJEKTBERICHT.md)
   - [E2E-Tests](e2e/README.md)
 
@@ -38,7 +47,7 @@ Web Audio, LocalStorage) – ohne Backend und ohne zusätzliche Serverless Funct
 npm ci                 # Abhängigkeiten aus dem Lockfile installieren
 npm run dev            # Dev-Server (server.ts, Port 3000 bzw. PORT)
 npm run build          # tsc --noEmit + Web-GTA-Typecheck + vite build
-npm test               # Node-Test-Runner (src/**/*.test.ts)
+npm test               # Node-Test-Runner (src/**/*.test.ts), aktuell 261 Tests grün
 npm run typecheck:webgta   # strenger Typecheck nur für src/webgta
 ```
 
@@ -61,4 +70,5 @@ Voraussetzungen: Node.js (Version aus der Umgebung), npm. Für die E2E-Tests sie
   oder WebSockets in Produktion.
 - Bestehende Features (Login, Neon-DB, Profile, Admin, V1.4, GTA FM) nicht kaputt machen.
 - Web GTA hat keinen eigenen Server; Spielstand und Einstellungen liegen im LocalStorage
-  (`nebelhafen.save.v1`, `webgta.settings.v1`, `webgta.weather.v1`).
+  (`nebelhafen.save.v1`, `webgta.settings.v1`; der alte Wetter-Schlüssel `webgta.weather.v1` wird
+  beim Laden einmalig übernommen und entfernt).

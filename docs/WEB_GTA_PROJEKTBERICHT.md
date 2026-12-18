@@ -1,7 +1,8 @@
 # Web GTA – Projektbericht
 
-Stand: 18. Dezember 2026 · Basis: `git log --oneline` auf `main` (67 Commits im Repo, davon 32 für
-Web GTA) · Nichts erfunden, nur was im Repo/Log steht.
+Stand: 18. Dezember 2026 · Basis: `git log --oneline` auf `main` (75 Commits im Repo, davon 40 mit
+Web-GTA-Titel; 35 ändern `src/webgta/` oder `web-gta.html`) · Nichts erfunden, nur was im Repo/Log
+steht.
 
 Web GTA entstand in vielen Chats nacheinander auf dem bestehenden FMPlays.de-Repo. Vor Web GTA
 gab es dort bereits das Portal, Subway Runner, Auth/Admin, Vercel-Umbau und GTA FM v1.7
@@ -70,6 +71,47 @@ gab es dort bereits das Portal, Subway Runner, Auth/Admin, Vercel-Umbau und GTA 
 - **`7b3949c`** – Stadt-Geometrien über Texturatlas und Chunk-Batches bündeln (Performance-Runde 3:
   Schilder/Neon-Atlas, Decal-Atlas, Vegetation je Chunk, Grundfläche eingemerged).
 
+## Doku, Handy-Layout und offene Punkte (18.12.2026)
+
+- **`90a737b`** – Doku, Spielanleitung, Feature-Liste, Projektbericht und Hilfe-Texte aktualisieren
+  (Architektur auf finalen Stand, Anleitung/Features/Projektbericht neu, `README.md`, Hilfe in
+  `ui/content.ts` um Läden, Taxi, Pakete, Erfolge, Zielhilfe und Touch-Tasten erweitert).
+- **`683d98a`** – Handy-Layout in Hoch- und Querformat aufgeräumt: Touch-Knöpfe, Radio/Hupe,
+  Fahrzeuganzeige, Laden-Panel, Mission/Tutorial/Job und Pausenmenü überlappen sich nicht mehr und
+  sind mindestens 44 px groß; neuer Handy-Test `e2e/webgta-mobile.mjs` mit Screenshots 50–66.
+- **`68514e5`** – offene Punkte beheben: Wetterstand und Einstellungen (Lenk-Empfindlichkeit,
+  Joystick-Modus, Vibration) im Save inkl. Migration des alten Wetter-Schlüssels; Haptik,
+  Schattenfahrt-Ziel und Heisse-Ware-Übernahme nach Reload, NPC-Bremslichter, Scheibenwischer,
+  colormap-Fallback und toter `player/TouchControls`-Code bereinigt.
+
+## Fotomodus, Geheimcodes und Grafik-Finale (18.12.2026)
+
+- **`5417ddd`** – Fotomodus und Geheimcodes ergänzen: Fotomodus (F10/HUD-Kamera-Knopf) pausiert
+  Simulation und Audio, blendet HUD/Touch aus und orbitet kollisionssicher um Spieler oder Auto;
+  Geheimcodes `GELD`, `STERNE`, `REGEN`, `SONNE`, `ZEIT`, `REPARATUR`, `NITRO` mit 3-s-Fenster,
+  Ton/Toast und Debug-Zugriff. Neue Dateien `src/webgta/fun/photoMode.ts`, `fun/photoMode.css`,
+  `fun/photoMode.test.ts`, `fun/cheatCodes.ts`, `fun/cheats.test.ts`,
+  `docs/WEB_GTA_GEHEIMCODES.md`.
+- **`84f5a05`** – Grafik-Pass für Atmosphäre: weichere Wolken, Sonnenuntergangs-Rot, Silberrand,
+  Linsenglanz, runde Sterne, Vignette im Post-Pass, schräger Regen im Wind, nasse Autos mit
+  Tropfen-Glanz, Neon-Wasserreflexionen (InstancedMesh), NEON-BAY-Schild an der Einfahrt,
+  Werbetafeln, Bordsteinfarben, Zeitungskästen, Mülltonnen, Laternenkabel und Lichtinseln an
+  Promenade, Kai und Denkmal; alles prozedural und auf Low aus oder günstig.
+- **`1ca15f2`** – Browser-Testbericht Runde 2 (`docs/WEB_GTA_TESTBERICHT_2.md`) und
+  Feature-Testskript `e2e/webgta-features.mjs` mit Screenshots `f2-*`; dokumentiert Läden,
+  Taxi-Job, Kiezpakete, Schattenfahrt, Heisse Ware, Erfolge/Statistik/Zielhilfe, Touch,
+  Regression und Performance. Stand `5417ddd`: keine Blocker, aber M1/M2/K1/K2/K3 offen.
+- **`0f08b5c`** – Fotomodus auf dem Handy testen und reparieren: „Beenden“-Knopf 44 px hoch,
+  Touch-Hinweis nennt die Finger-Gesten, Kamera-Knopf mit SVG-Symbol, Zeiger werden beim Beenden
+  geleert; neuer Handy-/PC-Test `e2e/webgta-photo.mjs` mit Screenshots `pm-*` (Desktop, Hoch- und
+  Querformat, Pinch, Fotomodus während Mission).
+- **`181d31f`** – Release-Check für Stand `1ca15f2` (`docs/WEB_GTA_RELEASE_CHECK.md`) mit
+  Git-Status, Checks (261 Tests), Bundle/Assets (112,9 MiB roh / 87,3 MiB gzip), Website,
+  Doku-Abweichungen und Fazit „auslieferbar mit Risiken“. Der Commit lag zunächst nur auf einem
+  parallelen Chat-Branch und wurde bei der Doku-Runde per Cherry-Pick als `e154296` auf `main`
+  nachgetragen. Danach Doku-Lücken geschlossen: Fotomodus und Geheimcodes in Anleitung, Features,
+  Architektur und README, Testzahlen auf 261 aktualisiert, dieser Projektbericht ergänzt.
+
 ## Was in dieser Runde (Doku-Chat) dazukam
 
 - `docs/WEB_GTA_ARCHITECTURE.md` vollständig aktualisiert (Ziel, finale Steuerung, Module,
@@ -83,8 +125,8 @@ gab es dort bereits das Portal, Subway Runner, Auth/Admin, Vercel-Umbau und GTA 
 
 ## Verifikation (Stand dieser Runde)
 
-- `npx tsc -p tsconfig.webgta.json --noEmit` → grün.
-- `npm test` → 247/247 grün.
-- `npm run build` → grün.
-- Browser-/Handy-Test in dieser Runde nicht erneut durchgeführt (nur Doku und Hilfe-Texte
-  geändert).
+- `npm test` → **261/261 grün** (18.12.2026, erneut ausgeführt).
+- `npx tsc -p tsconfig.webgta.json --noEmit` → im Release-Check `181d31f` grün; in der reinen
+  Doku-Runde kein TypeScript geändert.
+- `npm run build` → im Release-Check grün (Vite, `dist/` 112,9 MiB roh).
+- Browser-/Handy-Test in dieser Runde nicht erneut durchgeführt (nur Doku geändert).

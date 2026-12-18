@@ -36,6 +36,7 @@ Es gibt Tag und Nacht und manchmal Regen.
 | Zielen | Rechte Maustaste |
 | Nachladen | R |
 | Hilfe | H |
+| Fotomodus | F10 oder Kamera-Knopf im HUD |
 | Pause | ESC oder P |
 
 **Im Auto:**
@@ -59,10 +60,12 @@ Es gibt Tag und Nacht und manchmal Regen.
 - **Knöpfe rechts**: Gas, Bremse, Handbremse, Nitro/Sprint, Sprung, EIN/AUS, Waffe, Feuer,
   Nachladen, Zielen.
 - **Im Auto**: oben rechts erscheinen **HUPE** und **RADIO**.
-- **Oben links**: Pause und **?** für die Hilfe.
+- **Oben links**: Pause, **?** für die Hilfe und der **Kamera-Knopf** für den Fotomodus.
 
-Tipp: In der Pause kannst du die **Zielhilfe** an- oder ausschalten. Sie ist standardmäßig an und
-hilft besonders am Handy beim Treffen.
+Tipp: In der Pause kannst du **Lenk-Empfindlichkeit** (Niedrig, Normal, Hoch), **Joystick**
+(Analog oder Digital), **Vibration** (An oder Aus) und die **Zielhilfe** (An oder Aus) einstellen.
+Die Zielhilfe ist standardmäßig an und hilft besonders am Handy beim Treffen. Vibration ist nur
+auf Geräten an, die sie unterstützen (am Handy standardmäßig an, am PC aus).
 
 ## Die 5 Missionen
 
@@ -162,6 +165,40 @@ Im Auto kannst du Radio hören. Es gibt drei Sender:
 
 Drücke **R**, um weiterzuschalten (aus → Sender 1 → 2 → 3 → aus). Mit **M** machst du das Radio
 stumm. Mit **H** hupst du. Am Handy gibt es dafür die Knöpfe **RADIO** und **HUPE**.
+
+## Fotomodus
+
+Du willst ein schönes Bild von Neon Bay machen? Drücke am PC **F10** oder klicke den
+**Kamera-Knopf** oben links im HUD.
+
+- **PC:** Mit gedrückter linker Maustaste ziehen dreht die Kamera. Das **Mausrad** zoomt
+  (auch **+ / −** und die **Pfeiltasten** gehen). **ESC** oder **F10** beendet den Fotomodus.
+- **Handy:** Tippe den **Kamera-Knopf** oben links. Mit **einem Finger** drehst du die Kamera,
+  mit **zwei Fingern** zoomst du. Tippe auf **„Beenden“**, um zurückzukehren.
+
+Die Kamera kreist um deinen Spieler oder um dein Auto, bleibt an Wänden hängen und geht nicht
+unter den Boden. Das Spiel ist so lange **pausiert**, HUD, Touch-Knöpfe und Ton sind aus. Nach
+dem Beenden ist alles genau wie vorher.
+
+## Geheimcodes
+
+Es gibt ein paar Geheimcodes. Tippe sie im laufenden Spiel einfach mit der Tastatur, ohne ein
+Eingabefeld zu öffnen. Groß und Klein ist egal. Zwischen zwei Buchstaben dürfen höchstens
+3 Sekunden liegen. In Pause, Menü, Fotomodus und Eingabefeldern gehen sie nicht.
+
+Beispiele:
+
+- **GELD** – +1000 $
+- **STERNE** – Fahndung sofort weg
+- **REGEN** – Wetter auf Regen
+- **SONNE** – Wetter auf klar
+- **ZEIT** – Uhrzeit +6 Stunden
+- **REPARATUR** – aktives Auto reparieren und Nitro auffüllen
+- **NITRO** – Nitro auffüllen
+
+Jeder Code bestätigt sich mit einem Ton und einem Hinweis „Geheimcode aktiv: …“. Die Codes
+werden nicht gespeichert, nur ihre Wirkung bleibt. Die vollständige Liste und Details stehen in
+[docs/WEB_GTA_GEHEIMCODES.md](WEB_GTA_GEHEIMCODES.md).
 
 ## Speichern
 

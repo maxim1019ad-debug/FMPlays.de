@@ -34,13 +34,17 @@ docs/WEB_GTA_ARCHITECTURE.md       Diese Datei (Architektur, Steuerung, Save, Be
 docs/WEB_GTA_SPIELANLEITUNG.md     Spieler-Anleitung (einfaches Deutsch)
 docs/WEB_GTA_FEATURES.md           Feature-Liste „Was ist drin“ + offene Grenzen
 docs/WEB_GTA_PERFORMANCE.md        Messungen, Presets, LOD, Draw-Call-Runden
-docs/WEB_GTA_TESTBERICHT.md        Browser-Testbericht (End-to-End, Fehlerliste, Messwerte)
+docs/WEB_GTA_TESTBERICHT.md        Browser-Testbericht Runde 1 (End-to-End, Fehlerliste, Messwerte)
+docs/WEB_GTA_TESTBERICHT_2.md      Browser-Testbericht Runde 2 (Stand 5417ddd)
+docs/WEB_GTA_GEHEIMCODES.md        Geheimcode-Liste und Debug-Hinweise
+docs/WEB_GTA_RELEASE_CHECK.md      Release-Check (Stand 1ca15f2, Checks, Bundle, offene Punkte)
 docs/WEB_GTA_PROJEKTBERICHT.md     Chronologischer Projektbericht mit Commit-Hashes
 e2e/README.md, e2e/webgta-*.mjs    Playwright-Testskripte + Screenshots
 src/webgta/
   main.ts                          Bootstrap: Renderer, Welt, Module, Loop, UI, Debug-Handle window.__webgta
   styles.css                       Globale Styles/Lade-Overlay
-  core/                            EventBus, events, GameLoop, InputManager, AudioEngine, PerfMeter, analogInput
+  core/                            EventBus, events, GameLoop, InputManager, AudioEngine, PerfMeter, analogInput,
+                                   haptics (Vibration)
   gfx/                             GameRenderer, GraphicsPresets, PostProcessing, SkyDome, dayCycle, weather,
                                    Environment, Materials, ProceduralTextures, noise
   vfx/                             VfxSystem, ParticlePool, DebrisPool, MeshPools, RainSystem, NightLights,
@@ -58,6 +62,7 @@ src/webgta/
                                    pedestrianVisuals
   police/                          PoliceSystem, policeAI, policeModel, wanted
   ui/                              GameUi, Hud, Minimap, Menus, TouchControls, content, minimapData, ui.css
+  fun/                             photoMode (+ CSS, Tests), cheatCodes (Geheimcode-Erkennung + Tests)
   save/                            SaveManager
   audio/                           GameAudio (Koordinator), RadioAudio, HornAudio, SfxAudio, VehicleAudio,
                                    AmbientAudio
@@ -84,6 +89,10 @@ src/webgta/
 - **PerfMeter.ts**: Frame-Zeiten-Ringpuffer, FPS/Avg/p95/Max, `renderer.info`, Render-Scale;
   Debug-Overlay nur per **F9** (`window.__webgta.perf`).
 - **analogInput.ts**: Normalisierung des analogen Joysticks (Totzone, 360°-Vektor).
+- **haptics.ts**: `Haptics` (Vibration bei `crash`, `busted`, `success`; Schalter, Mindestabstand
+  und Schutz vor Dauerfeuer; nutzt `navigator.vibrate`, sonst wirkungslos). In `GameUi` an die
+  Events `onDamage`, `onWantedOutcome` und `onMissionUpdate` gebunden und über die Einstellung
+  `vibration` schaltbar.
 
 ### `gfx/`
 - **GameRenderer.ts**: WebGL2-Renderer, Licht, Schatten, Nebel, Post-Pipeline, `applyPreset()`.
@@ -209,6 +218,32 @@ src/webgta/
 - **Achievements.ts / achievementsData.ts**: 12 Erfolge, Ableitung aus Save-Werten + Events,
   Toast beim Freischalten, Statistik fürs Pausenmenü.
 
+### `fun/`
+- **photoMode.ts**: `PhotoMode` (ohne DOM, in Tests nutzbar). Schnittstelle: `enter()`, `exit()`,
+  `update()`, `rotate(dx, dy, sensitivity?)`, `zoom(delta)`, `zoomByFactor(factor)`, `active`;
+  Konstanten `PHOTO_MIN_DISTANCE` (2,2), `PHOTO_MAX_DISTANCE` (16), `PHOTO_MIN_PITCH` (−0,25),
+  `PHOTO_MAX_PITCH` (1,2), `PHOTO_MIN_ABOVE_GROUND` (0,4), `PHOTO_BASE_FOV` (55). Optionen:
+  `camera`, `getFocus` (Spieler oder aktives Auto), `getBoxes` (Kollisionsschutz per `rayBoxes`),
+  `getGroundHeight`, `onStateChange`. Speichert Position, Ausrichtung und FOV und stellt sie beim
+  Beenden wieder her. In `main.ts` integriert: pausiert Simulation und Rendering-Zeitschritt,
+  schaltet HUD/Touch aus, merkt den Audio-Stummzustand und stellt ihn wieder her, beendet ESC
+  ohne Pause zu öffnen, schluckt P, blendet `fun/photoMode.css` (`wg-photo-mode`, Hinweis
+  `.wg-photo-hint` mit „Beenden“-Knopf). Maus/Pointer: Ziehen dreht, Rad zoomt, zwei Finger
+  zoomen (Pinch); Pfeiltasten drehen, +/− zoomen.
+- **cheatCodes.ts**: reine Erkennung ohne DOM/Three. `CHEAT_DEFS` (7 Codes: `GELD`, `STERNE`,
+  `REGEN`, `SONNE`, `ZEIT`, `REPARATUR`, `NITRO`), `CheatDetector` (`feed(key, nowMs)`,
+  `isLeadingToCheat(rawKey, nowMs)`, `reset()`, `current`), `normalizeCheatKey`, `CHEAT_WINDOW_MS`
+  (3000 ms), `CHEAT_MAX_BUFFER` (24), Typen `CheatId`/`CheatDef`. Groß/Klein egal, Umlaute
+  `Ä/Ö/Ü/ß` → `AE/OE/UE/SS`. Die Wirkung liegt in `main.ts` (`applyCheat`): Geld +1000 $, Fahndung
+  über den Wanted-Adapter auf 0, Wetter sofort Regen/Sonne inkl. Save, Zeit +6 h, Fahrzeug
+  reparieren bzw. Nitro füllen (aktives Auto, sonst Startauto). Toast „Geheimcode aktiv: …“ + Ton.
+  Gesperrt in Pause, Menü, Fotomodus und Eingabefeldern (`isBlocked`); `P` als Teil von
+  `REPARATUR` wird vor der Pause abgefangen (`isLeadingToCheat`), `cheatDetector.reset()` bei
+  Fotomodus-Wechsel. Tasten werden per Capture-Listener auf `keydown` ausgewertet.
+- **photoMode.test.ts / cheats.test.ts**: Unit-Tests für Fotomodus (Aktivieren/Zurückstellen,
+  Grenzen, Wand-/Bodenschutz) und Geheimcodes (Erkennung, Zeitfenster, Groß/Klein, Umlaute,
+  `P`-Sonderfall, Sperre in Pause/Menü/Fotomodus).
+
 ### `demo/`
 - **ShowcaseScene.ts / ShowcaseControls.ts**: Engine-Vorschau aus Phase 2 (Beispielblock,
   Orbit-Kamera). Wird von der echten Welt abgelöst und nur noch für Vorschau/Tests gehalten.
@@ -249,7 +284,17 @@ Regeln:
 | Schießen / Zielen | Linke / Rechte Maustaste |
 | Nachladen | R |
 | Hilfe / Tutorial | H |
+| Fotomodus | F10 oder Kamera-Knopf im HUD (📷, oben links) |
 | Pause | ESC / P |
+
+**Fotomodus (Desktop):** Ziehen mit linker Maustaste dreht, Mausrad zoomt (auch +/− und
+Pfeiltasten), `ESC` oder `F10` beendet. Spiel ist pausiert, HUD/Touch/Audio aus; Kamera orbitet
+um Spieler oder aktives Auto mit Wand- und Bodenschutz. **Am Handy:** Kamera-Knopf oben links,
+ein Finger dreht, zwei Finger zoomen (Pinch), Knopf „Beenden“.
+
+**Geheimcodes (Desktop):** im laufenden Spiel tippen (3-s-Fenster, Groß/Klein egal, Umlaute als
+AE/OE/UE); gesperrt in Pause, Menü, Fotomodus und Eingabefeldern. Liste und Wirkung siehe
+`docs/WEB_GTA_GEHEIMCODES.md`.
 
 ### Im Fahrzeug (Desktop)
 | Aktion | Taste |
@@ -271,7 +316,7 @@ Regeln:
 - **Buttons rechts**: Gas, Bremse, Handbremse, Nitro/Sprint, Sprung, EIN/AUS (Einsteigen,
   Interagieren, Mission/Laden/Taxi), Waffe, Feuer, Nachladen, Zielen.
 - **Im Auto zusätzlich**: Buttons `HUPE` und `RADIO` rechts oben.
-- **Oben links**: Pause-Button und `?`-Hilfe-Button.
+- **Oben links**: Pause-Button, `?`-Hilfe-Button und Kamera-Knopf für den Fotomodus.
 - Touch-Steuerung ist in den Einstellungen auf `Auto` / `An` / `Aus` stellbar; `Auto` erkennt
   Touch-Geräte auch über groben Zeiger/Touchpunkte, nicht nur über den User-Agent.
 
@@ -383,15 +428,19 @@ behält aber die Einstellungen.
 
 ## 11. Tests und E2E
 
-- **Unit-/Logiktests**: `npm test` (Node-Test-Runner mit `tsx`), aktuell **252 Tests** grün
-  (Stand 18.12.2026). Abgedeckt u. a. EventBus, GameLoop, Input-Bindings/Touch-Puffer,
-  Tag-/Nacht-Zyklus, Wetter, Presets, Welt/Ampeln/Props/Atlas, Fahrphysik, Fahrzeugeingabe,
-  Spieler/Kamera/Zielhilfe, Verkehrsvisuals, Polizei/Fahndung, Missionen (alle 5), Save,
-  Audio/Radio, Läden, Extras (Taxi/Pakete), Erfolge.
+- **Unit-/Logiktests**: `npm test` (Node-Test-Runner mit `tsx`), aktuell **261 Tests** grün
+  (Stand 18.12.2026, bestätigt in `docs/WEB_GTA_RELEASE_CHECK.md`). Abgedeckt u. a. EventBus,
+  GameLoop, Input-Bindings/Touch-Puffer, Tag-/Nacht-Zyklus, Wetter, Presets, Welt/Ampeln/Props/
+  Atlas, Fahrphysik, Fahrzeugeingabe (inkl. Lenk-Empfindlichkeit/Joystick-Modus), Spieler/Kamera/
+  Zielhilfe, Verkehrsvisuals, Polizei/Fahndung, Missionen (alle 5), Save (inkl. Einstellungen und
+  Wetter), Haptik, Audio/Radio, Läden, Extras (Taxi/Pakete), Erfolge, Fotomodus und Geheimcodes.
 - **Strict-Typecheck**: `npx tsc -p tsconfig.webgta.json --noEmit` (nur `src/webgta`, strict,
   `noUnusedLocals`, `noUnusedParameters`, `noImplicitReturns`).
-- **E2E**: `e2e/webgta-e2e.mjs` (Playwright, Desktop + Touch 844×390/390×844 + Missionen) und
-  `e2e/webgta-fixes.mjs`; Anleitung in `e2e/README.md`. Screenshots unter `e2e/screenshots/`,
+- **E2E**: `e2e/webgta-e2e.mjs` (Playwright, Desktop + Touch 844×390/390×844 + Missionen),
+  `e2e/webgta-fixes.mjs`, `e2e/webgta-mobile.mjs` (Handy-Layout 50–66),
+  `e2e/webgta-features.mjs` (Läden, Taxi, Pakete, Missionen, Erfolge, Save, Touch, Performance) und
+  `e2e/webgta-photo.mjs` (Fotomodus Desktop/Hoch/Quer, Pinch, Mission); Anleitung in
+  `e2e/README.md`. Screenshots unter `e2e/screenshots/`,
   Ergebnisse unter `e2e/results/last-run.json`. Der Test nutzt `window.__webgta` nur lesend bzw.
   für reproduzierbare Ausgangslagen (Teleport). Im Headless-Software-Renderer der VM läuft das Spiel
   mit ca. 2 fps; echte Geräte-FPS sind damit nicht messbar.
@@ -402,15 +451,24 @@ behält aber die Einstellungen.
   Low 30 FPS sind auf echter Hardware noch zu bestätigen.
 - Draw-Call-Ziele in der Innenstadt (High ~320 / Low ~110) sind noch nicht erreicht; Hauptposten
   sind Nicht-Welt-Objekte (Showcase-Fahrzeuge, Verkehr, VFX) und Fassadenmaterialien je Chunk.
+- Große Auslieferungsgröße: laut `docs/WEB_GTA_RELEASE_CHECK.md` ca. 112,9 MiB roh / 87,3 MiB gzip
+  in `dist/`, davon ca. 62,8 MB `public/assets/webgta/` inkl. ca. 10 MB nicht referenzierter
+  Dateien (alte JPG-Texturen, ungenutzte Fahrzeug-/Baum-Modelle).
 - Antialiasing wird beim Renderer-Start festgelegt; ein Wechsel Low → High zur Laufzeit schaltet
   MSAA nicht nachträglich ein. Texturgröße wird beim Preset-Wechsel nicht neu geladen.
 - Vibration, Scheibenwischer und NPC-Bremslichter sind einfach gehalten (siehe Features). Das
   orange „Glow-Band“ im Nachtbild der Innenstadt ist der beabsichtigte Neon-Werbestreifen über der
   Ladenfront (`world/buildings.ts`) im Sign-Atlas/Bloom und kein Fehler.
-- Der Browser-Testbericht (`docs/WEB_GTA_TESTBERICHT.md`) beschreibt den Stand vor den späteren
-  Runden (Touch-Taps, Touch-Erkennung, Zielhilfe, Erfolge, neue Missionen, analoge Touch-Steuerung,
-  Welt-Bündelung). Einige dort offene Punkte (H3, M2, K1, K2, K3) wurden inzwischen im Code
-  behoben; ein vollständiger neuer Browser-Durchlauf auf dem aktuellen Stand steht aus.
+- Fotomodus am Handy/Touch wurde in `0f08b5c` mit `e2e/webgta-photo.mjs` im Cloud-Browser mit
+  Touch-Emulation geprüft; echte Handys fehlen. Der Grafik-Pass `84f5a05` ist noch nicht im
+  Browserbericht; die E2E-Skripte brauchen Playwright/Chromium und laufen in der VM nicht. `docs/WEB_GTA_TESTBERICHT_2.md`
+  beschreibt den Stand `5417ddd`; dort offen: M1 (ESC im Laden öffnet zusätzlich Pause), M2
+  (Missions-Hinweis auf Touch nicht antippbar), K1 (Statistik Distanz/Spielzeit 0), K2 (Radio-
+  Overlay im Pausenmenü), K3 (Schattenfahrt-Start auf Bordsteinkanten). Ein vollständiger neuer
+  Browser-Durchlauf auf dem aktuellen Stand steht aus.
+- `e2e/README.md` beschreibt nur `webgta-e2e.mjs`; die drei neueren Skripte (`webgta-fixes.mjs`,
+  `webgta-mobile.mjs`, `webgta-features.mjs`) fehlen dort. `e2e/results/` ist nicht in `.gitignore`.
 - Audio ist im Headless-Browser nicht hörbar prüfbar; echte Handys wurden nur emuliert getestet.
-- Zwei parallele Chats ändern aktuell `ui/*`, `e2e/` und Screenshots; `docs/WEB_GTA_TESTBERICHT_2.md`
-  und weitere E2E-Skripte können dort entstehen.
+- Zwei parallele Chats ändern aktuell `ui/*`, `gameplay/Shops`, Missionen, Save und `main.ts`
+  (Handy-Test Fotomodus/Feinschliff und Fehler aus Testbericht 2); `docs/WEB_GTA_TESTBERICHT_2.md`
+  und E2E-Skripte können sich noch ändern.
