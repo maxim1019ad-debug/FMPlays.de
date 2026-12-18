@@ -1,0 +1,376 @@
+/* Web GTA – eigenständiges Overlay-CSS (kein UI-Framework, kein Tailwind). */
+
+:root {
+  --wg-bg: #05070f;
+  --wg-panel: rgba(7, 11, 22, 0.72);
+  --wg-panel-border: rgba(125, 211, 252, 0.22);
+  --wg-cyan: #38d9ff;
+  --wg-pink: #ff3fa4;
+  --wg-amber: #ffb347;
+  --wg-text: #eaf2ff;
+  --wg-dim: #9fb0c8;
+  --wg-font: "Plus Jakarta Sans", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --wg-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--wg-bg);
+  color: var(--wg-text);
+  font-family: var(--wg-font);
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+  touch-action: none;
+}
+
+.webgta-app {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+
+.webgta-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: grab;
+}
+
+.webgta-canvas:active {
+  cursor: grabbing;
+}
+
+.webgta-hud {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 5;
+  padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+}
+
+.wg-panel {
+  position: absolute;
+  pointer-events: auto;
+  background: var(--wg-panel);
+  border: 1px solid var(--wg-panel-border);
+  border-radius: 14px;
+  padding: 12px 14px;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.38);
+  font-size: 12px;
+  line-height: 1.4;
+  max-width: min(340px, calc(100vw - 24px));
+}
+
+.wg-panel--top-left {
+  top: max(12px, env(safe-area-inset-top));
+  left: max(12px, env(safe-area-inset-left));
+  width: 300px;
+}
+
+.wg-panel--top-right {
+  top: max(12px, env(safe-area-inset-top));
+  right: max(12px, env(safe-area-inset-right));
+  width: 272px;
+}
+
+.wg-panel--bottom-left {
+  left: max(12px, env(safe-area-inset-left));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  max-width: min(520px, calc(100vw - 24px));
+  padding: 9px 13px;
+}
+
+.wg-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.wg-logo {
+  font-weight: 800;
+  font-size: 16px;
+  letter-spacing: 0.12em;
+  background: linear-gradient(90deg, var(--wg-cyan), #a78bfa 55%, var(--wg-pink));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.wg-logo--small {
+  font-size: 12px;
+  letter-spacing: 0.14em;
+}
+
+.wg-badge {
+  font-family: var(--wg-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--wg-cyan);
+  border: 1px solid rgba(56, 217, 255, 0.35);
+  background: rgba(56, 217, 255, 0.08);
+  border-radius: 999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.wg-stat-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 3px 0;
+}
+
+.wg-stat-label {
+  color: var(--wg-dim);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  min-width: 54px;
+}
+
+.wg-stat-value {
+  font-family: var(--wg-mono);
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--wg-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.wg-stat-value--big {
+  font-size: 18px;
+  color: #fff;
+}
+
+.wg-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 9px;
+}
+
+.wg-btn {
+  appearance: none;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(15, 23, 42, 0.72);
+  color: var(--wg-text);
+  font-family: var(--wg-font);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 6px 12px;
+  border-radius: 9px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease, transform 0.08s ease;
+  touch-action: manipulation;
+}
+
+.wg-btn:hover {
+  border-color: rgba(56, 217, 255, 0.65);
+  background: rgba(8, 47, 73, 0.7);
+}
+
+.wg-btn:active {
+  transform: scale(0.97);
+}
+
+.wg-btn:focus-visible {
+  outline: 2px solid var(--wg-cyan);
+  outline-offset: 2px;
+}
+
+.wg-btn--active {
+  border-color: var(--wg-cyan);
+  background: linear-gradient(180deg, rgba(56, 217, 255, 0.28), rgba(56, 217, 255, 0.1));
+  color: #ffffff;
+  box-shadow: 0 0 14px rgba(56, 217, 255, 0.28);
+}
+
+.wg-btn[data-preset].wg-btn--active {
+  border-color: var(--wg-pink);
+  background: linear-gradient(180deg, rgba(255, 63, 164, 0.3), rgba(255, 63, 164, 0.1));
+  box-shadow: 0 0 14px rgba(255, 63, 164, 0.3);
+}
+
+.wg-note {
+  margin: 8px 0 0;
+  font-size: 11px;
+  color: var(--wg-dim);
+}
+
+.wg-note--dim {
+  opacity: 0.78;
+  margin-top: 3px;
+}
+
+.wg-slider {
+  width: 100%;
+  margin: 8px 0 2px;
+  accent-color: var(--wg-cyan);
+  cursor: pointer;
+  height: 22px;
+}
+
+.webgta-loading,
+.webgta-error {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 50% 35%, #12203e 0%, #05070f 70%);
+  padding: 20px;
+}
+
+.webgta-loading[hidden],
+.webgta-error[hidden] {
+  display: none;
+}
+
+.wg-loader-card {
+  width: min(380px, 92vw);
+  text-align: center;
+  background: rgba(8, 13, 26, 0.86);
+  border: 1px solid var(--wg-panel-border);
+  border-radius: 18px;
+  padding: 26px 24px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+}
+
+.wg-loader-title {
+  margin: 0 0 8px;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  background: linear-gradient(90deg, var(--wg-cyan), #a78bfa 55%, var(--wg-pink));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.wg-loader-text {
+  margin: 0 0 16px;
+  color: var(--wg-dim);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.wg-loader-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+
+.wg-loader-bar span {
+  display: block;
+  width: 40%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--wg-cyan), var(--wg-pink));
+  animation: wg-loader-slide 1.15s ease-in-out infinite;
+}
+
+@keyframes wg-loader-slide {
+  0% {
+    transform: translateX(-110%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.webgta-error .wg-btn {
+  display: inline-block;
+  text-decoration: none;
+}
+
+@media (max-width: 720px) {
+  .wg-panel {
+    padding: 9px 11px;
+    border-radius: 12px;
+    font-size: 11px;
+  }
+
+  .wg-panel--top-left {
+    width: 224px;
+  }
+
+  .wg-panel--top-right {
+    width: 178px;
+  }
+
+  .wg-panel--bottom-left {
+    display: none;
+  }
+
+  .wg-logo {
+    font-size: 13px;
+  }
+
+  .wg-logo--small {
+    font-size: 10px;
+  }
+
+  .wg-badge {
+    font-size: 9px;
+    padding: 2px 6px;
+  }
+
+  .wg-stat-label {
+    min-width: 44px;
+    font-size: 10px;
+  }
+
+  .wg-stat-value--big {
+    font-size: 15px;
+  }
+
+  .wg-btn {
+    font-size: 11px;
+    padding: 8px 10px;
+    flex: 1 1 auto;
+  }
+
+  .wg-note {
+    font-size: 10px;
+  }
+}
+
+@media (max-width: 420px) {
+  .wg-panel--top-left {
+    width: 190px;
+  }
+
+  .wg-panel--top-right {
+    width: 150px;
+  }
+
+  .wg-note {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wg-loader-bar span {
+    animation: none;
+    width: 100%;
+  }
+}

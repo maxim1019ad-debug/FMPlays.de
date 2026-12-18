@@ -44,6 +44,16 @@ export default defineConfig(() => {
         '@': path.resolve(rootDir, '.'),
       },
     },
+    build: {
+      target: 'es2022',
+      rollupOptions: {
+        input: {
+          // FMPlays-Portal (bestehend) + eigenständige Web-GTA-Seite (/webgta).
+          main: path.resolve(rootDir, 'index.html'),
+          'web-gta': path.resolve(rootDir, 'web-gta.html'),
+        },
+      },
+    },
     server: {
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       hmr: process.env.DISABLE_HMR !== 'true',

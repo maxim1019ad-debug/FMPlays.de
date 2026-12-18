@@ -1,0 +1,187 @@
+import * as THREE from 'three';
+import type { DayCycleState } from './dayCycle';
+
+const SKY_VERTEX_SHADER = /* glsl */ `
+varying vec3 vDirection;
+
+void main() {
+  vDirection = position;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}
+`;
+
+const SKY_FRAGMENT_SHADER = /* glsl */ `
+uniform vec3 uSunDir;
+uniform vec3 uMoonDir;
+uniform vec3 uSunColor;
+uniform vec3 uMoonColor;
+uniform vec3 uZenith;
+uniform vec3 uHorizon;
+uniform vec3 uFogColor;
+uniform vec3 uCloudTop;
+uniform vec3 uCloudBottom;
+uniform float uNight;
+uniform float uTime;
+uniform float uSunDisc;
+uniform float uStarVisibility;
+uniform float uCloudCoverage;
+
+varying vec3 vDirection;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float valueNoise(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  vec2 u = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+}
+
+float cloudFbm(vec2 p) {
+  float value = 0.0;
+  float amplitude = 0.52;
+  mat2 rotation = mat2(0.8, 0.6, -0.6, 0.8);
+  for (int i = 0; i < 4; i++) {
+    value += amplitude * valueNoise(p);
+    p = rotation * p * 2.07 + vec2(13.7, 7.3);
+    amplitude *= 0.5;
+  }
+  return value;
+}
+
+void main() {
+  vec3 dir = normalize(vDirection);
+  float h = dir.y;
+
+  // Verlauf Himmel → Horizont
+  float gradient = pow(clamp(h, 0.0, 1.0), 0.52);
+  vec3 color = mix(uHorizon, uZenith, gradient);
+
+  // Unter dem Horizont weich in die Nebelfarbe übergehen (kein harter Übergang zur Szene)
+  float below = smoothstep(0.03, -0.14, h);
+  color = mix(color, uFogColor, below);
+
+  // Sonne: Scheibe + Hof + warmes Horizontleuchten
+  vec3 sunDirNorm = normalize(uSunDir);
+  float sunDot = max(dot(dir, sunDirNorm), 0.0);
+  float sunDisc = smoothstep(0.99950, 0.99985, sunDot) * uSunDisc;
+  float sunHalo = pow(sunDot, 240.0) * 1.1 + pow(sunDot, 20.0) * 0.32;
+  float horizonMask = 1.0 - smoothstep(0.0, 0.5, abs(h));
+  float sunGlow = sunHalo * uSunDisc + pow(sunDot, 5.0) * horizonMask * 0.38 * uSunDisc;
+  color += uSunColor * (sunDisc * 7.0 + sunGlow) * (1.0 - uNight * 0.8);
+
+  // Mond: Scheibe + kühler Hof
+  float moonDot = max(dot(dir, normalize(uMoonDir)), 0.0);
+  float moonDisc = smoothstep(0.99935, 0.99972, moonDot);
+  color += uMoonColor * (moonDisc * 1.2 + pow(moonDot, 70.0) * 0.32) * uNight * smoothstep(-0.05, 0.08, h);
+
+  // Sterne (nur nachts, hoch am Himmel)
+  if (uNight > 0.01 && h > 0.0) {
+    vec3 cell = floor(dir * 210.0);
+    float starHash = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+    float star = step(0.9974, starHash);
+    float twinkle = 0.62 + 0.38 * sin(uTime * 2.1 + starHash * 140.0);
+    float brightness = smoothstep(0.02, 0.22, h);
+    color += vec3(0.80, 0.87, 1.0) * star * twinkle * brightness * uNight * uStarVisibility * 1.35;
+  }
+
+  // Ziehende Wolken (FBM auf einer Himmels ebene, geschwindigkeitsabhängig driftend)
+  vec2 cloudUv = dir.xz / (max(h, 0.0) + 0.24) * 1.35;
+  cloudUv += vec2(uTime * 0.013, uTime * 0.0055);
+  float cloudNoise = cloudFbm(cloudUv);
+  float threshold = mix(0.74, 0.47, clamp((uCloudCoverage - 0.3) / 0.3, 0.0, 1.0));
+  float cloud = smoothstep(threshold, threshold + 0.24, cloudNoise);
+  float cloudFade = smoothstep(0.0, 0.16, h) * (1.0 - smoothstep(0.85, 1.0, h) * 0.35);
+  float cloudShade = smoothstep(threshold, threshold + 0.42, cloudNoise);
+  vec3 cloudColor = mix(uCloudBottom, uCloudTop, cloudShade);
+  cloudColor += uSunColor * pow(sunDot, 6.0) * 0.4 * (1.0 - uNight * 0.7);
+  cloudColor += uMoonColor * pow(moonDot, 10.0) * 0.18 * uNight;
+  color = mix(color, cloudColor, cloud * cloudFade * 0.9);
+
+  gl_FragColor = vec4(color, 1.0);
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+/**
+ * Prozeduraler Sky-Dome: Farbverlauf, Sonne, Mond, Sterne und ziehende Wolken.
+ * Die Kugel folgt der Kamera und schreibt keinen Tiefenwert.
+ */
+export class SkyDome {
+  readonly mesh: THREE.Mesh;
+  readonly material: THREE.ShaderMaterial;
+  private readonly geometry: THREE.SphereGeometry;
+
+  constructor() {
+    this.geometry = new THREE.SphereGeometry(1, 48, 24);
+    this.material = new THREE.ShaderMaterial({
+      name: 'WebGtaSky',
+      vertexShader: SKY_VERTEX_SHADER,
+      fragmentShader: SKY_FRAGMENT_SHADER,
+      uniforms: {
+        uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+        uMoonDir: { value: new THREE.Vector3(0, -1, 0) },
+        uSunColor: { value: new THREE.Color(1, 1, 1) },
+        uMoonColor: { value: new THREE.Color(0.62, 0.7, 1) },
+        uZenith: { value: new THREE.Color(0.1, 0.25, 0.6) },
+        uHorizon: { value: new THREE.Color(0.5, 0.7, 0.9) },
+        uFogColor: { value: new THREE.Color(0.5, 0.6, 0.7) },
+        uCloudTop: { value: new THREE.Color(0.8, 0.85, 0.95) },
+        uCloudBottom: { value: new THREE.Color(0.45, 0.5, 0.62) },
+        uNight: { value: 0 },
+        uTime: { value: 0 },
+        uSunDisc: { value: 1 },
+        uStarVisibility: { value: 0 },
+        uCloudCoverage: { value: 0.45 },
+      },
+      side: THREE.BackSide,
+      depthTest: false,
+      depthWrite: false,
+      fog: false,
+      toneMapped: true,
+    });
+    this.mesh = new THREE.Mesh(this.geometry, this.material);
+    this.mesh.name = 'SkyDome';
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = -1000;
+    this.mesh.matrixAutoUpdate = true;
+  }
+
+  /** Setzt alle Uniforms aus dem Tag-/Nacht-Zustand. */
+  update(state: DayCycleState, elapsedSeconds: number): void {
+    const u = this.material.uniforms;
+    (u.uSunDir!.value as THREE.Vector3).set(state.sunDirection.r, state.sunDirection.g, state.sunDirection.b);
+    (u.uMoonDir!.value as THREE.Vector3).set(state.moonDirection.r, state.moonDirection.g, state.moonDirection.b);
+    (u.uSunColor!.value as THREE.Color).setRGB(state.sunColor.r, state.sunColor.g, state.sunColor.b);
+    (u.uMoonColor!.value as THREE.Color).setRGB(state.moonColor.r, state.moonColor.g, state.moonColor.b);
+    (u.uZenith!.value as THREE.Color).setRGB(state.skyZenith.r, state.skyZenith.g, state.skyZenith.b);
+    (u.uHorizon!.value as THREE.Color).setRGB(state.skyHorizon.r, state.skyHorizon.g, state.skyHorizon.b);
+    (u.uFogColor!.value as THREE.Color).setRGB(state.fogColor.r, state.fogColor.g, state.fogColor.b);
+    (u.uCloudTop!.value as THREE.Color).setRGB(state.cloudTop.r, state.cloudTop.g, state.cloudTop.b);
+    (u.uCloudBottom!.value as THREE.Color).setRGB(state.cloudBottom.r, state.cloudBottom.g, state.cloudBottom.b);
+    u.uNight!.value = state.nightFactor;
+    u.uTime!.value = elapsedSeconds;
+    u.uSunDisc!.value = state.sunDiscIntensity;
+    u.uStarVisibility!.value = state.starVisibility;
+    u.uCloudCoverage!.value = state.cloudCoverage;
+  }
+
+  /** Kugel mittig auf die Kamera setzen, damit der Himmel nie abgeschnitten wird. */
+  followCamera(camera: THREE.Camera): void {
+    this.mesh.position.copy(camera.position);
+  }
+
+  dispose(): void {
+    this.geometry.dispose();
+    this.material.dispose();
+  }
+}

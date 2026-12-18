@@ -9,6 +9,14 @@
       "destination": "/api"
     },
     {
+      "source": "/webgta",
+      "destination": "/web-gta.html"
+    },
+    {
+      "source": "/webgta/",
+      "destination": "/web-gta.html"
+    },
+    {
       "source": "/((?!api/|models/|assets/|src/|.*\\.glb$|.*\\.gltf$).*)",
       "destination": "/index.html"
     }

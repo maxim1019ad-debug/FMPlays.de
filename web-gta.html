@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#05070f" />
+    <meta
+      name="description"
+      content="Web GTA – eigenständiges Open-World-Browsergame im GTA-Stil. Läuft komplett im Browser, ohne Backend."
+    />
+    <title>Web GTA – Neon Bay</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8C%86%3C/text%3E%3C/svg%3E"
+    />
+  </head>
+  <body class="webgta-body">
+    <div id="webgta-app" class="webgta-app">
+      <canvas id="webgta-canvas" class="webgta-canvas" aria-label="Web GTA 3D-Ansicht"></canvas>
+
+      <div id="webgta-hud" class="webgta-hud" aria-live="off">
+        <section class="wg-panel wg-panel--top-left" aria-label="Engine-Status">
+          <div class="wg-title-row">
+            <span class="wg-logo">WEB GTA</span>
+            <span class="wg-badge">Phase 1 + 2 · Engine</span>
+          </div>
+          <div class="wg-stat-row">
+            <span class="wg-stat-label">FPS</span>
+            <span id="wg-fps" class="wg-stat-value">--</span>
+            <span class="wg-stat-label">Frame</span>
+            <span id="wg-frame-ms" class="wg-stat-value">-- ms</span>
+          </div>
+          <div class="wg-stat-row">
+            <span class="wg-stat-label">Qualität</span>
+            <span id="wg-quality" class="wg-stat-value">--</span>
+          </div>
+          <div class="wg-preset-row" role="group" aria-label="Grafik-Preset">
+            <button type="button" class="wg-btn" data-preset="low">Low</button>
+            <button type="button" class="wg-btn" data-preset="medium">Medium</button>
+            <button type="button" class="wg-btn" data-preset="high">High</button>
+          </div>
+          <p id="wg-preset-note" class="wg-note"></p>
+        </section>
+
+        <section class="wg-panel wg-panel--top-right" aria-label="Tageszeit">
+          <div class="wg-title-row">
+            <span class="wg-logo wg-logo--small">TAGESZEIT</span>
+            <span id="wg-phase" class="wg-badge">--</span>
+          </div>
+          <div class="wg-stat-row">
+            <span class="wg-stat-label">Uhrzeit</span>
+            <span id="wg-clock" class="wg-stat-value wg-stat-value--big">--:--</span>
+          </div>
+          <input
+            id="wg-time-slider"
+            class="wg-slider"
+            type="range"
+            min="0"
+            max="24"
+            step="0.05"
+            value="17.5"
+            aria-label="Uhrzeit im Tag-Nacht-Zyklus"
+          />
+          <div class="wg-preset-row">
+            <button type="button" id="wg-time-auto" class="wg-btn wg-btn--active" aria-pressed="true">
+              Auto-Zyklus
+            </button>
+            <button type="button" id="wg-audio-test" class="wg-btn">Audio testen</button>
+          </div>
+        </section>
+
+        <section class="wg-panel wg-panel--bottom-left" aria-label="Steuerung">
+          <p class="wg-note">
+            Ziehen = Kamera drehen · Mausrad / Pinch = Zoom · Slider = Uhrzeit · Preset = Grafik
+          </p>
+          <p class="wg-note wg-note--dim">
+            Engine-Vorschau: Sky-Shader, Tag-/Nacht-Zyklus, PBR-Texturen, Schatten, Bloom, Web-Audio.
+          </p>
+        </section>
+      </div>
+
+      <div id="webgta-loading" class="webgta-loading">
+        <div class="wg-loader-card">
+          <p class="wg-loader-title">WEB GTA</p>
+          <p id="webgta-loading-text" class="wg-loader-text">Engine wird gestartet …</p>
+          <div class="wg-loader-bar"><span></span></div>
+        </div>
+      </div>
+
+      <div id="webgta-error" class="webgta-error" hidden>
+        <div class="wg-loader-card">
+          <p class="wg-loader-title">WebGL nicht verfügbar</p>
+          <p id="webgta-error-text" class="wg-loader-text">
+            Dieses Spiel braucht WebGL2. Bitte aktiviere Hardwarebeschleunigung oder nutze einen
+            aktuellen Browser.
+          </p>
+          <a class="wg-btn" href="/">Zurück zu FMPlays</a>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/webgta/main.ts"></script>
+  </body>
+</html>

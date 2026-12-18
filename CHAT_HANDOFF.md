@@ -2,7 +2,38 @@
 
 > Dieser Stand wird bei jeder Chat-Übergabe aktualisiert. Ein neuer Chat liest zuerst `AGENTS.md` und diese Datei und führt die Übergabe-Regel genauso fort.
 
-## Aktueller Auftrag
+## Aktueller Auftrag (neu, Stand dieser Runde)
+**Web GTA** – neues, eigenständiges Open-World-Browsergame im GTA-Stil auf **`/webgta`** (Phase 1 + 2 abgeschlossen, Phasen 3–5 offen bis „weiter“).
+- Eigenständige Seite `web-gta.html` + `src/webgta/` (eigener Vite-Entry, eigener schlanker Bundle). GTA FM v1.7 bleibt unverändert.
+- `vercel.json`: Rewrites `/webgta` und `/webgta/` → `/web-gta.html` vor dem SPA-Catch-all; weiterhin nur eine Function (`api/index.ts`).
+- `vite.config.ts`: Multi-Page-Input `main` (index.html) + `web-gta` (web-gta.html).
+- `package.json`: `cannon-es` als Dependency (für Physik-Props ab Phase 3/4), Scripts `typecheck:webgta`; `build` = `tsc --noEmit && tsc -p tsconfig.webgta.json --noEmit && vite build`.
+- `tsconfig.webgta.json`: Strict-Mode nur für `src/webgta` (Root-tsconfig bleibt für Altcode locker).
+- Doku: `docs/WEB_GTA_ARCHITECTURE.md` (Ordnerstruktur, Datenfluss, Moduldetails, Performance-Regeln).
+
+### Phase 1 + 2 umgesetzt (`src/webgta/`)
+- `main.ts` + `styles.css`: Bootstrap, Ladeoverlay, WebGL2-Fehleranzeige, HUD (FPS, Preset Low/Medium/High, Uhrzeit-Slider, Auto-Zyklus, Audio-Test), Debug-Handle `window.__webgta` (`getState`, `setTime`, `setPreset`).
+- `core/EventBus.ts`, `core/events.ts`: typisiert `WebGtaEvents` (onVehicleEnter, onWantedChange, onMissionUpdate, onWeaponFire, onDamage, onTimeChange + Erweiterungen).
+- `core/GameLoop.ts`: Fixed-Step 1/60 s, Delta-Clamp 0,1 s, max. 5 Schritte, `timeScale` (Slow-Mo), FPS/Frame-Ms.
+- `core/InputManager.ts`: Aktionskarte (WASD, Shift, Space, C, E, F, R, 1–4, Q, H, Maus, Pointer-Lock, Rad), `wasPressed`, `endFrame`, Reset bei Blur.
+- `core/AudioEngine.ts`: Web-Audio-Synthese (Motor-Voice nach RPM/Last, Reifen-Voice, Sirene Wail/Yelp mit Pan + Doppler-ähnlich, Schüsse, Explosion, Impact, UI, Pickup, Hurt, Wanted-Alarm, Wind/Regen-Ambience, Compressor).
+- `gfx/noise.ts`, `gfx/dayCycle.ts`: Rausch-/Farbhelfer + Tag-/Nacht-Zyklus (Nacht, Morgengrauen, Morgen, Mittag, Golden Hour, Dämmerung; Tag = 1200 s; Nebel/Hemi/Key-Licht/Fenster-Glow/Exposure).
+- `gfx/GraphicsPresets.ts`: Low (keine Schatten/Bloom, 256-px-Texturen) / Medium / High (2048-Schatten, volles Bloom) + Geräteerkennung.
+- `gfx/ProceduralTextures.ts`: `TextureLibrary` mit Asphalt, Gehweg, Gras, 4 Fassadenstilen (Nachtfenster-Emissive, Balkone, Neon), 6 Ladenfronten, Neon-Schildern, Zebrastreifen, Fahrbahnlinien; Sobel-Normal-Maps; `dispose()`.
+- `gfx/SkyDome.ts`: Shader mit Verlauf, Sonne, Mond, Sternen, FBM-Wolken, ACES/Colorspace-Chunks.
+- `gfx/PostProcessing.ts`: RenderPass → UnrealBloomPass → OutputPass.
+- `gfx/GameRenderer.ts`: WebGL2, ACESFilmic, PCFSoftShadowMap, Schattenkamera mit Texel-Snapping, FogExp2, Preset-Wechsel zur Laufzeit.
+- `demo/ShowcaseScene.ts`, `demo/ShowcaseControls.ts`: Beispielblock (Asphalt, Gehweg, Gras, 4 Gebäude, Ladenfronten, Neon, Laternen mit Spotlight, Poller-InstancedMesh, PMREM-Sky-Umgebung) + Orbit-Kamera (Maus/Touch). Wird ab Phase 3 durch die echte Welt ersetzt.
+- Tests (21 neu): `core/EventBus.test.ts`, `core/GameLoop.test.ts`, `core/inputBindings.test.ts`, `gfx/dayCycle.test.ts`, `gfx/graphicsPresets.test.ts`.
+- Verifikation: `npx tsc --noEmit` grün, `tsc -p tsconfig.webgta.json --noEmit` grün, `npm test` 111/111 grün, `npm run build` grün (dist/web-gta.html + eigener web-gta-Bundle). Browser-Check (Preview High): Golden Hour, Nacht (Fenster, Neon, Laternen, Bloom), Morgen auf Low (ohne Schatten/Bloom) gerendert, keine Konsolenfehler; FPS ~10 im Headless-Software-GL der VM (nicht aussagekräftig für echte Geräte). Nicht geprüft: echte Handys, Hörbarkeit der Audio-Synthese, Preset-Wechsel High→Medium→High im Detail.
+
+### Nächste Schritte Web GTA
+1. Phase 3: Welt-Generator (Chunk-Stadt, 4 Distrikte, Straßennetz, Ampeln, Brücken, InstancedMesh-Props, zerstörbare Props), Player-Controller + Third-Person-Kamera.
+2. Phase 4: Fahrzeuge (Arcade-Sim, realistische Rigs, Drift, Rauch/Explosion) + Verkehrs-/Fußgänger-KI (Staggered Updates).
+3. Phase 5: Waffen/Kampf, Wanted/Polizei, Missionen (JSON), Minimap, HUD, LocalStorage-Save.
+4. Danach Gesamt-Browser-Check auf Handy + Desktop.
+
+## Frühere Aufträge (GTA FM, abgeschlossen)
 1. GTA FM realistisch ausbauen: v1.5 = Stadt-Map mit Drift-Gelände & Speedway, BMR 336i + Volt E; v1.6 = Motorrad/Motocross „MX 450“ + Checkpoint-Rennen mit Bestenliste; v1.7 = NPC-Verkehr auf dem Südring + Kurierfahrt (Liefermission) (abgeschlossen).
 2. GTA FM bleibt vorerst nur für Admins betretbar (Admin-Gate unverändert).
 3. Vercel Hobby: weiterhin nur eine gebündelte Serverless Function (`api/index.ts`).
@@ -62,6 +93,7 @@
 
 ## Wichtige Befehle
 - Typecheck: `npx tsc --noEmit`
+- Web-GTA-Typecheck (strict): `npx tsc -p tsconfig.webgta.json --noEmit`
 - Tests: `node --import tsx --test "src/**/*.test.ts"`
 - Build: `npm run build`
 - Dev-Server: `PORT=3004 ADMIN_SETUP_CODE=localtest-admin-123 SESSION_SECRET=localtest-secret FMPLAYS_DATA_DIR=/tmp/fmplays-dev-gta __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=imzntqs84o-3004.agent37.app npm run dev`

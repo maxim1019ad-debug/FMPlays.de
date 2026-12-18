@@ -1,0 +1,79 @@
+import type { DayPhase } from '../gfx/dayCycle';
+import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
+
+/** Vektor ohne Three-Abhängigkeit (serialisierbar, testbar). */
+export interface Vec3Like {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export type MissionStatus = 'started' | 'checkpoint' | 'completed' | 'failed' | 'cancelled';
+
+export type WeaponId = 'fists' | 'pistol' | 'smg' | 'shotgun';
+
+export type WantedOutcome = 'none' | 'busted' | 'wasted';
+
+/**
+ * Zentrale Event-Verträge. Die Pflicht-Events der Spezifikation:
+ * onVehicleEnter, onWantedChange, onMissionUpdate, onWeaponFire, onDamage, onTimeChange.
+ */
+export interface WebGtaEvents {
+  // Fahrzeuge
+  onVehicleEnter: { vehicleId: string; playerId: string; vehicleClass: string };
+  onVehicleExit: { vehicleId: string; playerId: string };
+  onVehicleDamage: { vehicleId: string; health: number; maxHealth: number; amount: number };
+  onVehicleExplode: { vehicleId: string; position: Vec3Like };
+  onVehicleNitro: { vehicleId: string; active: boolean };
+
+  // Fahndung
+  onWantedChange: {
+    level: number;
+    previousLevel: number;
+    heat: number;
+    inPursuit: boolean;
+    reason: string;
+  };
+  onWantedOutcome: { outcome: Exclude<WantedOutcome, 'none'>; position: Vec3Like; fine: number };
+
+  // Missionen
+  onMissionUpdate: {
+    missionId: string;
+    status: MissionStatus;
+    checkpointIndex: number;
+    checkpointTotal: number;
+    timeLeftSec: number | null;
+    message: string;
+  };
+
+  // Kampf
+  onWeaponFire: {
+    weaponId: WeaponId;
+    ammoInMagazine: number;
+    origin: Vec3Like;
+    direction: Vec3Like;
+    hit: boolean;
+  };
+  onWeaponChange: { weaponId: WeaponId; ammoInMagazine: number; reserveAmmo: number };
+  onDamage: {
+    targetId: string;
+    targetKind: 'player' | 'npc' | 'vehicle' | 'prop';
+    amount: number;
+    health: number;
+    sourceId: string;
+    position: Vec3Like;
+  };
+  onPickup: { kind: 'cash' | 'health' | 'armor' | 'ammo' | 'weapon'; amount: number; label: string };
+
+  // Spieler
+  onPlayerRespawn: { position: Vec3Like; reason: 'hospital' | 'police' | 'mission' };
+  onPlayerStatsChange: { health: number; armor: number; stamina: number; cash: number };
+
+  // Zeit & Grafik
+  onTimeChange: { hours: number; phase: DayPhase; nightFactor: number; day: number };
+  onPresetChange: { preset: GraphicsPresetName };
+
+  // Sonstiges
+  onNotification: { text: string; tone: 'info' | 'success' | 'warning' | 'danger'; durationMs?: number };
+  onAudioUnlock: { ready: boolean };
+}
