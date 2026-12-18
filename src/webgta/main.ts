@@ -4,9 +4,6 @@ import { EventBus } from './core/EventBus';
 import type { WebGtaEvents } from './core/events';
 import { GameLoop } from './core/GameLoop';
 import { InputManager } from './core/InputManager';
-import { ShowcaseControls } from './demo/ShowcaseControls';
-import { VehicleShowcase } from './vehicle/VehicleShowcase';
-import { World } from './world';
 import {
   advanceTime,
   evaluateDayCycle,
@@ -22,9 +19,15 @@ import {
   readDeviceInfo,
   type GraphicsPresetName,
 } from './gfx/GraphicsPresets';
+import type { WorldBox } from './player/collision';
+import { PlayerModule } from './player/PlayerModule';
+import { VehicleShowcase } from './vehicle/VehicleShowcase';
+import { World } from './world';
 import './styles.css';
 
 const SETTINGS_KEY = 'webgta.settings.v1';
+/** Reichweite, in der der Spieler ein Fahrzeug mit F betreten kann. */
+const VEHICLE_ENTER_RANGE = 5;
 
 function byId<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -81,6 +84,7 @@ async function boot(): Promise<void> {
   const audioButton = byId<HTMLButtonElement>('wg-audio-test');
   const presetButtons = Array.from(document.querySelectorAll<HTMLButtonElement>('button[data-preset]'));
   const hud = byId<HTMLDivElement>('webgta-hud');
+  const appElement = byId<HTMLDivElement>('webgta-app');
 
   // WebGL2-Verfügbarkeit früh und verständlich prüfen.
   const probe = canvas.getContext('webgl2');
@@ -134,10 +138,106 @@ async function boot(): Promise<void> {
     showFatalError('Die Stadt konnte nicht aufgebaut werden. Bitte lade die Seite neu.');
     return;
   }
-  const controls = new ShowcaseControls(renderer.camera, canvas);
-  const vehicles = new VehicleShowcase({ renderer, input, audioEngine: audio, bus, controls });
+
+  // ---------------------------------------------------------------- Spieler zu Fuss
+
+  // Kollisionsboxen der Welt im Umkreis des Spielers (wiederverwendetes Array, kein Frame-Alloc).
+  const playerBoxes: WorldBox[] = [];
+  const refreshPlayerBoxes = (fx: number, fz: number): WorldBox[] => {
+    playerBoxes.length = 0;
+    const boxes = world.colliders.queryAABB(fx - 75, fz - 75, fx + 75, fz + 75);
+    for (let i = 0; i < boxes.length; i += 1) playerBoxes.push(boxes[i]!);
+    return playerBoxes;
+  };
+
+  const spawnPoint = world.spawnPoint;
+  const spawnGround = world.getGroundHeight(spawnPoint.x, spawnPoint.z);
+  refreshPlayerBoxes(spawnPoint.x, spawnPoint.z);
+
+  let vehicles: VehicleShowcase;
+  const player = new PlayerModule({
+    scene: renderer.scene,
+    camera: renderer.camera,
+    input,
+    bus,
+    audio,
+    vfx: renderer.vfx,
+    colliders: playerBoxes,
+    dynamicColliders: () => {
+      const pos = player.controller.position;
+      return refreshPlayerBoxes(pos.x, pos.z);
+    },
+    groundHeight: (x, z) => world.getGroundHeight(x, z),
+    parentElement: appElement,
+    spawn: { x: spawnPoint.x, y: spawnGround, z: spawnPoint.z, yaw: Math.PI },
+    onEnterVehicle: () => {
+      let best: (typeof vehicles.manager.vehicles)[number] | null = null;
+      let bestDist = VEHICLE_ENTER_RANGE;
+      for (const entry of vehicles.manager.vehicles) {
+        if (entry.physics.destroyed) continue;
+        const dist = Math.hypot(
+          entry.physics.x - player.controller.position.x,
+          entry.physics.z - player.controller.position.z,
+        );
+        if (dist <= bestDist) {
+          best = entry;
+          bestDist = dist;
+        }
+      }
+      if (best && vehicles.manager.enterVehicle(best)) {
+        player.touch.reset();
+        player.setOnFoot(false);
+      } else {
+        bus.emit('onNotification', {
+          text: 'Kein Fahrzeug in der Nähe.',
+          tone: 'info',
+          durationMs: 1500,
+        });
+      }
+    },
+  });
+
+  // Fahrzeuge: Startauto bleibt stehen, der Spieler beginnt zu Fuss und steigt mit F ein.
+  vehicles = new VehicleShowcase({ renderer, input, audioEngine: audio, bus, controls: null });
+  if (vehicles.manager.active) {
+    vehicles.manager.exitVehicle();
+  }
+  player.setOnFoot(true);
+
+  // Nach dem Aussteigen den Spieler an die freie Stelle neben dem Auto setzen.
+  bus.on('onVehicleExit', ({ vehicleId }) => {
+    const entry = vehicles.manager.vehicles.find((candidate) => candidate.id === vehicleId);
+    if (!entry) return;
+    const physics = entry.physics;
+    const spec = physics.spec;
+    const sinH = Math.sin(physics.heading);
+    const cosH = Math.cos(physics.heading);
+    const offsets: ReadonlyArray<readonly [number, number]> = [
+      [spec.halfWidth + 1.3, 0],
+      [-(spec.halfWidth + 1.3), 0],
+      [0, -(spec.halfLength + 1.1)],
+      [0, spec.halfLength + 1.1],
+    ];
+    let exitX = physics.x + offsets[0]![0] * cosH;
+    let exitZ = physics.z - offsets[0]![0] * sinH;
+    for (const [lx, lz] of offsets) {
+      const cx = physics.x + lx * cosH + lz * sinH;
+      const cz = physics.z - lx * sinH + lz * cosH;
+      if (world.colliders.queryCircle(cx, cz, 0.5).length === 0) {
+        exitX = cx;
+        exitZ = cz;
+        break;
+      }
+    }
+    const exitY = world.getGroundHeight(exitX, exitZ);
+    player.controller.teleport(exitX, exitY, exitZ, physics.heading);
+    player.camera.setYaw(physics.heading);
+    player.setOnFoot(true);
+  });
+
   // Optionaler Debug-Blickwinkel (nur für Tests/Debug über window.__webgta.setDebugCamera).
   let debugCamera: { px: number; py: number; pz: number; tx: number; ty: number; tz: number } | null = null;
+  const shadowFocus = new THREE.Vector3();
 
   let hours = 17.5;
   let autoCycle = true;
@@ -147,8 +247,8 @@ async function boot(): Promise<void> {
   let lastEmittedPhase = dayState.phase;
   let hudAccumulator = 0;
 
-  // Fokus für die Schattenkamera: Stadtmitte.
-  renderer.updateShadowFollow(new THREE.Vector3(0, 0, 0));
+  // Fokus für die Schattenkamera: Startpunkt des Spielers.
+  renderer.updateShadowFollow(player.focusPoint);
 
   const emitTimeIfChanged = (): void => {
     const hourFloor = Math.floor(dayState.timeHours);
@@ -290,15 +390,23 @@ async function boot(): Promise<void> {
         renderer.setDayState(dayState);
         emitTimeIfChanged();
       }
-      controls.update(dt);
-      vehicles.update(dt);
+      const activeVehicle = vehicles.manager.active;
+      if (activeVehicle) {
+        vehicles.update(dt);
+        const physics = activeVehicle.physics;
+        world.update(dt, elapsedSeconds, physics.x, physics.z);
+        shadowFocus.set(physics.x, 0, physics.z);
+        renderer.updateShadowFollow(shadowFocus);
+      } else {
+        player.update(dt);
+        const pos = player.controller.position;
+        world.update(dt, elapsedSeconds, pos.x, pos.z);
+        renderer.updateShadowFollow(player.focusPoint);
+      }
       if (debugCamera) {
         renderer.camera.position.set(debugCamera.px, debugCamera.py, debugCamera.pz);
         renderer.camera.lookAt(debugCamera.tx, debugCamera.ty, debugCamera.tz);
       }
-      const cam = renderer.camera.position;
-      world.update(dt, elapsedSeconds, cam.x, cam.z);
-      renderer.updateShadowFollow(new THREE.Vector3(cam.x, 0, cam.z));
 
       hudAccumulator += dt;
       if (hudAccumulator >= 0.2) {
@@ -377,6 +485,7 @@ async function boot(): Promise<void> {
     },
     vfx: renderer.vfx,
     rain: renderer.rain,
+    player,
     damageVehicle: (amount: number) => vehicles.damageActive(amount),
     getDayPhase,
   };
@@ -386,7 +495,7 @@ async function boot(): Promise<void> {
     window.removeEventListener('resize', resize);
     window.removeEventListener('orientationchange', resize);
     document.removeEventListener('visibilitychange', onVisibility);
-    controls.dispose();
+    player.dispose();
     vehicles.dispose();
     world.dispose();
     renderer.dispose();

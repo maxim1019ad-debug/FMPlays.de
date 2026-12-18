@@ -1,0 +1,391 @@
+/* Spieler-HUD (Fadenkreuz, Werte, Waffe) und Touch-Steuerung. Nur eigene Datei. */
+
+.wg-ph {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  font-family: var(--wg-mono, ui-monospace, monospace);
+  color: var(--wg-text, #eaf2ff);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* Fadenkreuz */
+.wg-ph-crosshair {
+  --wg-ch-gap: 6px;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  transition: opacity 0.15s ease;
+}
+.wg-ph-crosshair.is-hidden {
+  opacity: 0;
+}
+.wg-ph-ch-line,
+.wg-ph-ch-dot {
+  position: absolute;
+  background: rgba(236, 246, 255, 0.92);
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.85);
+}
+.wg-ph-ch-line {
+  display: block;
+}
+.wg-ph-ch-top,
+.wg-ph-ch-bottom {
+  left: -1px;
+  width: 2px;
+  height: 8px;
+}
+.wg-ph-ch-left,
+.wg-ph-ch-right {
+  top: -1px;
+  width: 8px;
+  height: 2px;
+}
+.wg-ph-ch-top {
+  top: calc(-1 * var(--wg-ch-gap) - 8px);
+}
+.wg-ph-ch-bottom {
+  top: var(--wg-ch-gap);
+}
+.wg-ph-ch-left {
+  left: calc(-1 * var(--wg-ch-gap) - 8px);
+}
+.wg-ph-ch-right {
+  left: var(--wg-ch-gap);
+}
+.wg-ph-ch-dot {
+  left: -1.5px;
+  top: -1.5px;
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+}
+.wg-ph-crosshair.is-aiming .wg-ph-ch-line {
+  background: rgba(56, 217, 255, 0.95);
+}
+
+/* Treffer-Marker */
+.wg-ph-hitmarker {
+  position: absolute;
+  left: -11px;
+  top: -11px;
+  width: 22px;
+  height: 22px;
+  opacity: 0;
+}
+.wg-ph-hitmarker::before,
+.wg-ph-hitmarker::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 22px;
+  height: 2px;
+  margin: -1px 0 0 -11px;
+  background: #ffffff;
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.9);
+}
+.wg-ph-hitmarker::before {
+  transform: rotate(45deg);
+}
+.wg-ph-hitmarker::after {
+  transform: rotate(-45deg);
+}
+.wg-ph-hitmarker.is-active {
+  opacity: 1;
+}
+.wg-ph-hitmarker.is-kill::before,
+.wg-ph-hitmarker.is-kill::after {
+  background: #ff4d5e;
+}
+
+/* Werte unten links */
+.wg-ph-stats {
+  position: absolute;
+  left: 18px;
+  bottom: 96px;
+  width: 230px;
+  padding: 10px 12px;
+  background: rgba(7, 11, 22, 0.66);
+  border: 1px solid rgba(125, 211, 252, 0.2);
+  border-radius: 12px;
+  backdrop-filter: blur(6px);
+}
+.wg-ph-stat-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 18px;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+}
+.wg-ph-stat-label {
+  width: 62px;
+  color: var(--wg-dim, #9fb0c8);
+}
+.wg-ph-bar {
+  flex: 1;
+  height: 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+.wg-ph-bar-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  border-radius: 4px;
+  transition: transform 0.12s linear;
+}
+.wg-ph-bar-hp {
+  background: linear-gradient(90deg, #ff4d5e, #ff8a6b);
+}
+.wg-ph-bar-armor {
+  background: linear-gradient(90deg, #38d9ff, #7aa7ff);
+}
+.wg-ph-bar-stamina {
+  background: linear-gradient(90deg, #ffb347, #ffe07a);
+}
+.wg-ph-stat-num {
+  width: 28px;
+  text-align: right;
+  color: var(--wg-text, #eaf2ff);
+}
+.wg-ph-cash {
+  margin-top: 4px;
+  font-size: 16px;
+  font-weight: 700;
+  color: #7dffa8;
+  letter-spacing: 0.04em;
+}
+
+/* Waffe unten rechts */
+.wg-ph-weapon {
+  position: absolute;
+  right: 18px;
+  bottom: 18px;
+  min-width: 220px;
+  padding: 10px 12px;
+  text-align: right;
+  background: rgba(7, 11, 22, 0.66);
+  border: 1px solid rgba(125, 211, 252, 0.2);
+  border-radius: 12px;
+  backdrop-filter: blur(6px);
+}
+.wg-ph-slots {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  margin-bottom: 6px;
+}
+.wg-ph-slot {
+  padding: 2px 6px;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  color: var(--wg-dim, #9fb0c8);
+  border: 1px solid rgba(125, 211, 252, 0.16);
+  border-radius: 5px;
+  white-space: nowrap;
+}
+.wg-ph-slot.is-active {
+  color: #05070f;
+  background: var(--wg-cyan, #38d9ff);
+  border-color: var(--wg-cyan, #38d9ff);
+  font-weight: 700;
+}
+.wg-ph-weapon-name {
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--wg-dim, #9fb0c8);
+}
+.wg-ph-ammo {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 10px;
+}
+.wg-ph-ammo-num {
+  font-size: 24px;
+  font-weight: 700;
+  color: var(--wg-text, #eaf2ff);
+}
+.wg-ph-reload-hint {
+  display: none;
+  font-size: 10px;
+  color: var(--wg-amber, #ffb347);
+  letter-spacing: 0.06em;
+}
+.wg-ph-reload-hint.is-visible {
+  display: inline;
+}
+
+/* Kurze Meldung (Pickup) */
+.wg-ph-toast {
+  position: absolute;
+  left: 50%;
+  top: 18%;
+  transform: translate(-50%, -6px);
+  padding: 6px 12px;
+  font-size: 12px;
+  letter-spacing: 0.06em;
+  color: #d9ffe6;
+  background: rgba(7, 11, 22, 0.78);
+  border: 1px solid rgba(125, 255, 168, 0.4);
+  border-radius: 8px;
+  opacity: 0;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.wg-ph-toast.is-active {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+
+/* Touch-Steuerung */
+.wg-touch {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  pointer-events: none;
+  display: none;
+  font-family: var(--wg-mono, ui-monospace, monospace);
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+.wg-touch.is-visible {
+  display: block;
+}
+.wg-touch-look {
+  position: absolute;
+  right: 0;
+  top: 24%;
+  width: 52%;
+  bottom: 36%;
+  pointer-events: auto;
+  touch-action: none;
+}
+.wg-touch-stick {
+  position: absolute;
+  left: 22px;
+  bottom: 112px;
+  width: 116px;
+  height: 116px;
+  border-radius: 50%;
+  background: rgba(7, 11, 22, 0.42);
+  border: 1px solid rgba(125, 211, 252, 0.3);
+  pointer-events: auto;
+  touch-action: none;
+}
+.wg-touch-stick.is-active {
+  border-color: var(--wg-cyan, #38d9ff);
+}
+.wg-touch-knob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 46px;
+  height: 46px;
+  margin: -23px 0 0 -23px;
+  border-radius: 50%;
+  background: rgba(125, 211, 252, 0.5);
+  border: 1px solid rgba(234, 242, 255, 0.7);
+  pointer-events: none;
+}
+.wg-touch-buttons {
+  position: absolute;
+  right: 16px;
+  bottom: 96px;
+  width: 190px;
+  height: 190px;
+  pointer-events: none;
+}
+.wg-touch-btn {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(125, 211, 252, 0.4);
+  background: rgba(7, 11, 22, 0.55);
+  color: #eaf2ff;
+  font-family: inherit;
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  pointer-events: auto;
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.wg-touch-btn:active {
+  background: rgba(56, 217, 255, 0.35);
+}
+.wg-touch-fire {
+  right: 0;
+  bottom: 0;
+  width: 82px;
+  height: 82px;
+  font-size: 10px;
+  background: rgba(255, 63, 164, 0.35);
+  border-color: rgba(255, 63, 164, 0.65);
+}
+.wg-touch-aim {
+  right: 92px;
+  bottom: 8px;
+  width: 54px;
+  height: 54px;
+}
+.wg-touch-jump {
+  right: 12px;
+  bottom: 92px;
+  width: 54px;
+  height: 54px;
+}
+.wg-touch-reload {
+  right: 92px;
+  bottom: 74px;
+  width: 46px;
+  height: 46px;
+}
+.wg-touch-crouch {
+  right: 0;
+  bottom: 156px;
+  width: 44px;
+  height: 44px;
+}
+.wg-touch-swap {
+  right: 54px;
+  bottom: 152px;
+  width: 48px;
+  height: 48px;
+}
+
+@media (max-width: 720px) {
+  .wg-ph-stats {
+    width: 178px;
+    left: 10px;
+    bottom: 10px;
+    padding: 8px;
+  }
+  .wg-ph-stat-label {
+    width: 52px;
+    font-size: 8px;
+  }
+  .wg-ph-weapon {
+    min-width: 150px;
+    right: 10px;
+    bottom: 10px;
+    padding: 8px;
+  }
+  .wg-ph-slot {
+    font-size: 7px;
+    padding: 2px 4px;
+  }
+  .wg-ph-ammo-num {
+    font-size: 18px;
+  }
+}

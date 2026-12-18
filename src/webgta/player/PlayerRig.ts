@@ -1,0 +1,393 @@
+import * as THREE from 'three';
+import type { WeaponId } from '../core/events';
+
+export interface RigAnimState {
+  /** Horizontale Geschwindigkeit in m/s. */
+  speed: number;
+  grounded: boolean;
+  crouching: boolean;
+  sprinting: boolean;
+  aiming: boolean;
+  heldWeapon: WeaponId;
+  /** Vertikale Geschwindigkeit (für Sprungpose). */
+  vy: number;
+  /** Kamerablick nach oben/unten in Radiant. */
+  lookPitch: number;
+  dead: boolean;
+}
+
+/**
+ * Artikuliertes 3D-Rig zu Fuss aus einfachen Meshes (Kopf, Torso, Arme, Beine, Füße)
+ * mit rein prozeduralen Animationen: Atmen, Laufen, Sprinten, Springen, Ducken, Zielen,
+ * Schuss-Rückstoß, Treffer-Zucken und Sturz. Fiktive, einfache Kleidung.
+ */
+export class PlayerRig {
+  readonly root = new THREE.Group();
+  private readonly body = new THREE.Group();
+  private readonly hips = new THREE.Group();
+  private readonly torso = new THREE.Group();
+  private readonly head = new THREE.Group();
+  private readonly armL = new THREE.Group();
+  private readonly armR = new THREE.Group();
+  private readonly forearmL = new THREE.Group();
+  private readonly forearmR = new THREE.Group();
+  private readonly legL = new THREE.Group();
+  private readonly legR = new THREE.Group();
+  private readonly shinL = new THREE.Group();
+  private readonly shinR = new THREE.Group();
+  private readonly weaponMount = new THREE.Group();
+  private readonly muzzlePoint = new THREE.Object3D();
+  private readonly weaponModels: Record<Exclude<WeaponId, 'fists'>, THREE.Group>;
+  private readonly geometries: THREE.BufferGeometry[] = [];
+  private readonly materials: THREE.Material[] = [];
+
+  private phase = 0;
+  private breathe = 0;
+  private fireKick = 0;
+  private hitFlinch = 0;
+  private deadBlend = 0;
+  private crouchBlend = 0;
+  private aimBlend = 0;
+  private sprintBlend = 0;
+  private lastHeldWeapon: WeaponId = 'fists';
+
+  constructor() {
+    this.root.name = 'PlayerRig';
+    this.root.add(this.body);
+    this.body.add(this.hips);
+    this.hips.position.set(0, 0.92, 0);
+
+    const skin = this.material(0xc98f66, 0.72);
+    const hoodie = this.material(0x1f6f78, 0.82);
+    const hoodieDark = this.material(0x164f57, 0.85);
+    const pants = this.material(0x232a36, 0.88);
+    const shoe = this.material(0xd9d4c7, 0.6);
+    const sole = this.material(0x2a2d33, 0.7);
+    const hair = this.material(0x1b1a1c, 0.85);
+    const cap = this.material(0xc4553f, 0.8);
+    const gunMetal = this.material(0x2b3038, 0.42, 0.75);
+    const gunGrip = this.material(0x30251d, 0.7);
+    const gunAccent = this.material(0xb64a3a, 0.5, 0.3);
+
+    // Torso (Hoodie) + Schatten
+    const torsoMesh = this.mesh(new THREE.BoxGeometry(0.46, 0.52, 0.26), hoodie);
+    torsoMesh.position.set(0, 0.3, 0);
+    this.torso.add(torsoMesh);
+    const chestMesh = this.mesh(new THREE.BoxGeometry(0.36, 0.2, 0.03), hoodieDark);
+    chestMesh.position.set(0, 0.36, 0.14);
+    this.torso.add(chestMesh);
+    const pocketMesh = this.mesh(new THREE.BoxGeometry(0.3, 0.14, 0.03), hoodieDark);
+    pocketMesh.position.set(0, 0.12, 0.14);
+    this.torso.add(pocketMesh);
+    this.hips.add(this.torso);
+    this.torso.position.set(0, 0.02, 0);
+
+    // Hüfte
+    const pelvisMesh = this.mesh(new THREE.BoxGeometry(0.4, 0.2, 0.24), pants);
+    pelvisMesh.position.set(0, 0.02, 0);
+    this.hips.add(pelvisMesh);
+
+    // Kopf + Kapuze + Gesicht
+    this.head.position.set(0, 0.62, 0);
+    const neck = this.mesh(new THREE.CylinderGeometry(0.07, 0.08, 0.1, 8), skin);
+    neck.position.set(0, -0.03, 0);
+    this.head.add(neck);
+    const skull = this.mesh(new THREE.BoxGeometry(0.24, 0.25, 0.24), skin);
+    skull.position.set(0, 0.13, 0.01);
+    this.head.add(skull);
+    const capMesh = this.mesh(new THREE.BoxGeometry(0.27, 0.09, 0.27), cap);
+    capMesh.position.set(0, 0.27, 0);
+    this.head.add(capMesh);
+    const brim = this.mesh(new THREE.BoxGeometry(0.25, 0.03, 0.16), cap);
+    brim.position.set(0, 0.235, 0.19);
+    this.head.add(brim);
+    const backHair = this.mesh(new THREE.BoxGeometry(0.25, 0.16, 0.08), hair);
+    backHair.position.set(0, 0.12, -0.11);
+    this.head.add(backHair);
+    const hood = this.mesh(new THREE.BoxGeometry(0.42, 0.16, 0.16), hoodieDark);
+    hood.position.set(0, -0.07, -0.12);
+    this.head.add(hood);
+    this.torso.add(this.head);
+
+    // Arme (Schulter → Oberarm → Ellbogen → Unterarm → Hand)
+    this.buildArm(this.armL, this.forearmL, -0.29, 0.48, hoodie, skin);
+    this.buildArm(this.armR, this.forearmR, 0.29, 0.48, hoodie, skin);
+    this.torso.add(this.armL);
+    this.torso.add(this.armR);
+
+    // Waffe in der rechten Hand
+    this.forearmR.add(this.weaponMount);
+    this.weaponMount.position.set(0, -0.3, 0.04);
+    this.weaponMount.visible = false;
+    this.weaponModels = {
+      pistol: this.buildPistol(gunMetal, gunGrip),
+      smg: this.buildSmg(gunMetal, gunGrip, gunAccent),
+      shotgun: this.buildShotgun(gunMetal, gunGrip, gunAccent),
+    };
+    for (const key of Object.keys(this.weaponModels) as Array<Exclude<WeaponId, 'fists'>>) {
+      const model = this.weaponModels[key];
+      model.visible = false;
+      this.weaponMount.add(model);
+    }
+    this.muzzlePoint.position.set(0, 0.06, 0.5);
+    this.weaponMount.add(this.muzzlePoint);
+
+    // Beine (Hüfte → Oberschenkel → Knie → Unterschenkel → Fuß)
+    this.buildLeg(this.legL, this.shinL, -0.12, 0, pants, shoe, sole);
+    this.buildLeg(this.legR, this.shinR, 0.12, 0, pants, shoe, sole);
+    this.hips.add(this.legL);
+    this.hips.add(this.legR);
+  }
+
+  private material(color: number, roughness: number, metalness = 0): THREE.MeshStandardMaterial {
+    const mat = new THREE.MeshStandardMaterial({ color, roughness, metalness });
+    this.materials.push(mat);
+    return mat;
+  }
+
+  private mesh(geometry: THREE.BufferGeometry, material: THREE.Material): THREE.Mesh {
+    this.geometries.push(geometry);
+    const m = new THREE.Mesh(geometry, material);
+    m.castShadow = true;
+    m.receiveShadow = true;
+    return m;
+  }
+
+  private buildArm(
+    shoulder: THREE.Group,
+    forearm: THREE.Group,
+    x: number,
+    y: number,
+    cloth: THREE.Material,
+    skin: THREE.Material,
+  ): void {
+    shoulder.position.set(x, y, 0);
+    const upper = this.mesh(new THREE.BoxGeometry(0.13, 0.32, 0.14), cloth);
+    upper.position.set(0, -0.15, 0);
+    shoulder.add(upper);
+    forearm.position.set(0, -0.3, 0);
+    const lower = this.mesh(new THREE.BoxGeometry(0.115, 0.3, 0.12), cloth);
+    lower.position.set(0, -0.13, 0);
+    forearm.add(lower);
+    const hand = this.mesh(new THREE.BoxGeometry(0.105, 0.12, 0.11), skin);
+    hand.position.set(0, -0.31, 0);
+    forearm.add(hand);
+    shoulder.add(forearm);
+  }
+
+  private buildLeg(
+    leg: THREE.Group,
+    shin: THREE.Group,
+    x: number,
+    y: number,
+    cloth: THREE.Material,
+    shoe: THREE.Material,
+    sole: THREE.Material,
+  ): void {
+    leg.position.set(x, y, 0);
+    const thigh = this.mesh(new THREE.BoxGeometry(0.17, 0.46, 0.19), cloth);
+    thigh.position.set(0, -0.22, 0);
+    leg.add(thigh);
+    shin.position.set(0, -0.44, 0);
+    const calf = this.mesh(new THREE.BoxGeometry(0.145, 0.44, 0.16), cloth);
+    calf.position.set(0, -0.2, 0);
+    shin.add(calf);
+    const foot = this.mesh(new THREE.BoxGeometry(0.16, 0.1, 0.3), shoe);
+    foot.position.set(0, -0.43, 0.06);
+    shin.add(foot);
+    const soleMesh = this.mesh(new THREE.BoxGeometry(0.17, 0.035, 0.32), sole);
+    soleMesh.position.set(0, -0.495, 0.06);
+    shin.add(soleMesh);
+    leg.add(shin);
+  }
+
+  private buildPistol(metal: THREE.Material, grip: THREE.Material): THREE.Group {
+    const group = new THREE.Group();
+    group.name = 'WeaponPistol';
+    const slide = this.mesh(new THREE.BoxGeometry(0.07, 0.09, 0.28), metal);
+    slide.position.set(0, 0.06, 0.16);
+    group.add(slide);
+    const handle = this.mesh(new THREE.BoxGeometry(0.06, 0.16, 0.09), grip);
+    handle.position.set(0, -0.04, 0.04);
+    handle.rotation.x = -0.18;
+    group.add(handle);
+    return group;
+  }
+
+  private buildSmg(metal: THREE.Material, grip: THREE.Material, accent: THREE.Material): THREE.Group {
+    const group = new THREE.Group();
+    group.name = 'WeaponSmg';
+    const body = this.mesh(new THREE.BoxGeometry(0.09, 0.13, 0.5), metal);
+    body.position.set(0, 0.05, 0.18);
+    group.add(body);
+    const barrel = this.mesh(new THREE.BoxGeometry(0.05, 0.05, 0.24), metal);
+    barrel.position.set(0, 0.06, 0.52);
+    group.add(barrel);
+    const mag = this.mesh(new THREE.BoxGeometry(0.055, 0.22, 0.08), accent);
+    mag.position.set(0, -0.1, 0.1);
+    mag.rotation.x = 0.12;
+    group.add(mag);
+    const gripMesh = this.mesh(new THREE.BoxGeometry(0.06, 0.15, 0.08), grip);
+    gripMesh.position.set(0, -0.07, -0.02);
+    group.add(gripMesh);
+    const stock = this.mesh(new THREE.BoxGeometry(0.05, 0.09, 0.2), metal);
+    stock.position.set(0, 0.04, -0.16);
+    group.add(stock);
+    return group;
+  }
+
+  private buildShotgun(metal: THREE.Material, grip: THREE.Material, accent: THREE.Material): THREE.Group {
+    const group = new THREE.Group();
+    group.name = 'WeaponShotgun';
+    const barrel = this.mesh(new THREE.BoxGeometry(0.075, 0.075, 0.72), metal);
+    barrel.position.set(0, 0.07, 0.4);
+    group.add(barrel);
+    const tube = this.mesh(new THREE.BoxGeometry(0.06, 0.06, 0.56), metal);
+    tube.position.set(0, 0.0, 0.34);
+    group.add(tube);
+    const pump = this.mesh(new THREE.BoxGeometry(0.095, 0.1, 0.2), accent);
+    pump.position.set(0, 0.0, 0.36);
+    group.add(pump);
+    const stock = this.mesh(new THREE.BoxGeometry(0.085, 0.13, 0.3), grip);
+    stock.position.set(0, 0.02, -0.12);
+    group.add(stock);
+    return group;
+  }
+
+  getMuzzleWorldPosition(out: THREE.Vector3): THREE.Vector3 {
+    return this.muzzlePoint.getWorldPosition(out);
+  }
+
+  /** Kurzer Rückstoß-Impuls für die Arme (bei jedem Schuss). */
+  kickFire(amount = 1): void {
+    this.fireKick = Math.min(1.4, this.fireKick + amount);
+  }
+
+  /** Kurzes Zusammenzucken bei erhaltenem Schaden. */
+  flinch(amount = 1): void {
+    this.hitFlinch = Math.min(1.5, this.hitFlinch + amount);
+  }
+
+  update(dt: number, state: RigAnimState): void {
+    const step = Math.min(Math.max(dt, 0), 0.05);
+    this.phase += step * (state.sprinting ? 11.5 : 8.2) * Math.min(1.6, state.speed / 4.2);
+    this.breathe += step * 1.8;
+    this.fireKick = Math.max(0, this.fireKick - step * 7.5);
+    this.hitFlinch = Math.max(0, this.hitFlinch - step * 5.5);
+    this.crouchBlend += ((state.crouching ? 1 : 0) - this.crouchBlend) * Math.min(1, step * 12);
+    this.aimBlend += ((state.aiming ? 1 : 0) - this.aimBlend) * Math.min(1, step * 12);
+    this.sprintBlend += ((state.sprinting ? 1 : 0) - this.sprintBlend) * Math.min(1, step * 10);
+    this.deadBlend += ((state.dead ? 1 : 0) - this.deadBlend) * Math.min(1, step * 5);
+
+    const moveAmount = state.grounded ? Math.min(1, state.speed / 4.2) : 0;
+    const swing = Math.sin(this.phase) * moveAmount;
+    const swingOpp = Math.sin(this.phase + Math.PI) * moveAmount;
+    const crouch = this.crouchBlend;
+    const aim = this.aimBlend;
+    const sprint = this.sprintBlend;
+    const breath = Math.sin(this.breathe) * 0.012;
+
+    // Körperhaltung: Ducken senkt die Hüfte, Sturz kippt den Körper nach vorn.
+    this.body.position.y = -0.42 * crouch - 0.02 * Math.abs(swing) * (1 - crouch);
+    this.body.rotation.x = 0.045 * sprint - 0.16 * crouch + 0.06 * aim + 1.42 * this.deadBlend;
+    this.body.rotation.z = Math.sin(this.phase * 0.5) * 0.025 * moveAmount + Math.sin(this.breathe * 0.9) * 0.01;
+    this.body.position.z = 0.18 * this.deadBlend;
+
+    // Hüfte/Rumpf
+    this.hips.rotation.y = swing * 0.12 * (1 - aim * 0.7);
+    this.torso.rotation.x = breath + 0.12 * aim * (state.crouching ? 0.5 : 1);
+    this.torso.rotation.y = -swing * 0.16 * (1 - aim * 0.8) + (1 - aim) * (state.grounded ? 0 : 0.1);
+    this.torso.rotation.z = -this.hitFlinch * 0.22 * Math.sin(this.breathe * 12) - this.hitFlinch * 0.12;
+
+    // Kopf folgt der Blickhöhe
+    this.head.rotation.x = THREE.MathUtils.clamp(state.lookPitch * 0.55, -0.5, 0.5) * (1 - this.deadBlend);
+    this.head.rotation.y = -this.torso.rotation.y * 0.7;
+
+    // Beine
+    const legAmp = (state.sprinting ? 0.95 : 0.66) * moveAmount;
+    let legLX = swing * legAmp;
+    let legRX = swingOpp * legAmp;
+    let shinLX = Math.max(0, -swing) * legAmp * 0.9;
+    let shinRX = Math.max(0, swing) * legAmp * 0.9;
+    if (!state.grounded) {
+      const rising = state.vy > 0;
+      legLX = rising ? -0.55 : 0.3;
+      legRX = rising ? 0.35 : -0.25;
+      shinLX = rising ? 0.9 : 0.5;
+      shinRX = rising ? 0.5 : 0.95;
+    }
+    // Ducken beugt die Knie.
+    legLX += -0.95 * crouch;
+    legRX += -0.95 * crouch;
+    shinLX += 1.75 * crouch;
+    shinRX += 1.75 * crouch;
+    if (this.deadBlend > 0.01) {
+      legLX = THREE.MathUtils.lerp(legLX, -0.2, this.deadBlend);
+      legRX = THREE.MathUtils.lerp(legRX, 0.15, this.deadBlend);
+    }
+    this.legL.rotation.x = legLX;
+    this.legR.rotation.x = legRX;
+    this.shinL.rotation.x = shinLX;
+    this.shinR.rotation.x = shinRX;
+    this.legL.rotation.z = 0.04;
+    this.legR.rotation.z = -0.04;
+
+    // Arme: Laufen schwingt, Zielen hebt beide Arme nach vorn, Faust bleibt unten.
+    const hasGun = state.heldWeapon !== 'fists';
+    const armAmp = (state.sprinting ? 0.8 : 0.55) * moveAmount;
+    const idleArm = -0.06 + breath;
+    let armRX = -swing * armAmp * (1 - aim * 0.9) + idleArm;
+    let armLX = -swingOpp * armAmp * (1 - aim * 0.9) + idleArm;
+    let foreRX = -0.18 - Math.max(0, swing) * 0.35 * moveAmount * (1 - aim);
+    let foreLX = -0.18 - Math.max(0, -swing) * 0.35 * moveAmount * (1 - aim);
+
+    if (hasGun) {
+      const aimArmR = -1.38 - state.lookPitch * 0.85;
+      const aimArmL = -1.22 - state.lookPitch * 0.8;
+      armRX = THREE.MathUtils.lerp(armRX, aimArmR, aim);
+      armLX = THREE.MathUtils.lerp(armLX, aimArmL, aim);
+      foreRX = THREE.MathUtils.lerp(foreRX, -0.16, aim);
+      foreLX = THREE.MathUtils.lerp(foreLX, -0.55, aim);
+      // Beim Sprinten Waffe etwas tiefer halten.
+      armRX += 0.35 * sprint * (1 - aim);
+      foreRX -= 0.4 * sprint * (1 - aim);
+    } else {
+      // Faustschlag: rechter Arm fährt kurz nach vorn.
+      armRX = THREE.MathUtils.lerp(armRX, -1.5, this.fireKick * 0.9);
+      foreRX = THREE.MathUtils.lerp(foreRX, -0.1, this.fireKick);
+    }
+    // Rückstoß kickt den rechten Arm nach oben.
+    armRX += this.fireKick * 0.32 * (hasGun ? 1 : 0.4);
+    foreRX += this.fireKick * 0.12;
+
+    // Treffer-Zucken
+    armLX += this.hitFlinch * 0.25;
+    armRX -= this.hitFlinch * 0.15;
+
+    this.armL.rotation.x = armLX;
+    this.armR.rotation.x = armRX;
+    this.armL.rotation.z = 0.08 + aim * 0.22;
+    this.armR.rotation.z = -0.08 - (hasGun ? aim * 0.28 : 0);
+    this.armL.rotation.y = aim * 0.32;
+    this.armR.rotation.y = -aim * 0.18;
+    this.forearmL.rotation.x = foreLX;
+    this.forearmR.rotation.x = foreRX;
+
+    // Wählbare Waffe sichtbar schalten.
+    if (state.heldWeapon !== this.lastHeldWeapon) {
+      this.lastHeldWeapon = state.heldWeapon;
+      this.weaponModels.pistol.visible = state.heldWeapon === 'pistol';
+      this.weaponModels.smg.visible = state.heldWeapon === 'smg';
+      this.weaponModels.shotgun.visible = state.heldWeapon === 'shotgun';
+      this.weaponMount.visible = state.heldWeapon !== 'fists';
+    }
+  }
+
+  dispose(): void {
+    for (const geometry of this.geometries) geometry.dispose();
+    for (const material of this.materials) material.dispose();
+    this.geometries.length = 0;
+    this.materials.length = 0;
+    this.root.removeFromParent();
+  }
+}

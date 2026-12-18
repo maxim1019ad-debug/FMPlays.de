@@ -4,6 +4,7 @@ import type { GameRenderer } from '../gfx/GameRenderer';
 import { enableBloom } from '../gfx/Materials';
 import type { PbrTextureSet } from '../gfx/ProceduralTextures';
 import { SkyDome } from '../gfx/SkyDome';
+import { boxFromCenter, type WorldBox } from '../player/collision';
 
 interface EmissiveBinding {
   material: THREE.MeshStandardMaterial | THREE.MeshBasicMaterial;
@@ -28,6 +29,8 @@ interface Lamp {
  */
 export class ShowcaseScene {
   readonly root = new THREE.Group();
+  /** Feste Hindernisse (Gebäude, Gehweg, Kugel-Skulptur) für Spieler- und Kamera-Kollision. */
+  readonly colliders: WorldBox[] = [];
   private readonly renderer: GameRenderer;
   private readonly emissives: EmissiveBinding[] = [];
   private readonly lamps: Lamp[] = [];
@@ -177,6 +180,7 @@ export class ShowcaseScene {
     );
     const sidewalkMesh = this.addBox(66, 0.16, 10.5, 0, 0.08, -6.2, sidewalkMaterial, false, true);
     sidewalkMesh.name = 'Sidewalk';
+    this.colliders.push(boxFromCenter(0, 0.08, -6.2, 66, 0.16, 10.5));
 
     // Bordsteinkante (leicht abgesetzt, heller Beton)
     const curbMaterial = this.trackMaterial(
@@ -266,6 +270,7 @@ export class ShowcaseScene {
     const glass = textures.facade('glass', 3);
     const glassMaterial = this.makeFacadeMaterial(glass, 2.4, 6, { metalness: 0.35, nightIntensity: 2.4 });
     this.addBox(14, 44, 14, -19, 22.16, -21, glassMaterial);
+    this.colliders.push(boxFromCenter(-19, 22.16, -21, 14, 44, 14));
     const pyMaterial = this.trackMaterial(
       new THREE.MeshStandardMaterial({ color: 0x121926, roughness: 0.55, metalness: 0.4 }),
     );
@@ -279,6 +284,7 @@ export class ShowcaseScene {
     const residential = textures.facade('residential', 11);
     const residentialMaterial = this.makeFacadeMaterial(residential, 2.3, 3.3, { metalness: 0.05, nightIntensity: 2.8 });
     this.addBox(13, 25, 12, 3, 12.66, -21, residentialMaterial);
+    this.colliders.push(boxFromCenter(3, 12.66, -21, 13, 25, 12));
     const roofMat = this.trackMaterial(new THREE.MeshStandardMaterial({ color: 0x3a2e28, roughness: 0.9 }));
     this.addBox(13.5, 0.5, 12.5, 3, 25.4, -21, roofMat);
     this.addStorefront('pizza', 9.5, 4.2, 3, 2.3, -14.94);
@@ -288,6 +294,7 @@ export class ShowcaseScene {
     const hotel = textures.facade('hotel', 21);
     const hotelMaterial = this.makeFacadeMaterial(hotel, 1.8, 4.4, { metalness: 0.25, nightIntensity: 3 });
     this.addBox(10, 34, 11, 17, 17.16, -23, hotelMaterial);
+    this.colliders.push(boxFromCenter(17, 17.16, -23, 10, 34, 11));
     this.addBox(10.5, 0.55, 11.5, 17, 34.4, -23, pyMaterial);
     this.addStorefront('cafe', 8.2, 4.2, 17, 2.3, -17.44);
     this.addNeonSign('HOTEL', '#ff3fa4', 6.8, 2.1, 17, 36.2, -17.35, false);
@@ -296,6 +303,7 @@ export class ShowcaseScene {
     const industrial = textures.facade('industrial', 31);
     const industrialMaterial = this.makeFacadeMaterial(industrial, 2.8, 1.7, { metalness: 0.3, nightIntensity: 2.2 });
     this.addBox(18, 11, 14, -39, 5.66, -21, industrialMaterial);
+    this.colliders.push(boxFromCenter(-39, 5.66, -21, 18, 11, 14));
     const steelMat = this.trackMaterial(
       new THREE.MeshStandardMaterial({ color: 0x2b3038, roughness: 0.5, metalness: 0.65 }),
     );
@@ -439,6 +447,7 @@ export class ShowcaseScene {
     );
     const sphere = new THREE.Mesh(this.trackGeometry(new THREE.SphereGeometry(1.05, 32, 20)), chrome);
     sphere.position.set(9.5, 1.25, -7.2);
+    this.colliders.push(boxFromCenter(9.5, 1.25, -7.2, 2.1, 2.1, 2.1));
     sphere.castShadow = true;
     this.root.add(sphere);
 
