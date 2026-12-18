@@ -20,6 +20,7 @@ uniform vec3 uHorizon;
 uniform vec3 uFogColor;
 uniform vec3 uCloudTop;
 uniform vec3 uCloudBottom;
+uniform vec3 uCityGlow;
 uniform float uNight;
 uniform float uTime;
 uniform float uSunDisc;
@@ -106,6 +107,10 @@ void main() {
   cloudColor += uMoonColor * pow(moonDot, 10.0) * 0.18 * uNight;
   color = mix(color, cloudColor, cloud * cloudFade * 0.9);
 
+  // Neon-Nacht: warmer/rosa Lichtschein der Stadt am Horizont
+  float horizonBand = pow(1.0 - clamp(abs(h), 0.0, 1.0), 7.0);
+  color += uCityGlow * horizonBand * uNight * 0.32;
+
   gl_FragColor = vec4(color, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -137,6 +142,7 @@ export class SkyDome {
         uFogColor: { value: new THREE.Color(0.5, 0.6, 0.7) },
         uCloudTop: { value: new THREE.Color(0.8, 0.85, 0.95) },
         uCloudBottom: { value: new THREE.Color(0.45, 0.5, 0.62) },
+        uCityGlow: { value: new THREE.Color(0.55, 0.22, 0.38) },
         uNight: { value: 0 },
         uTime: { value: 0 },
         uSunDisc: { value: 1 },

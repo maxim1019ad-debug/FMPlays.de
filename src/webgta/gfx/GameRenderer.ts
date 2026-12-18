@@ -1,11 +1,15 @@
 import * as THREE from 'three';
+import { RainSystem } from '../vfx/RainSystem';
+import { VfxSystem } from '../vfx/VfxSystem';
 import { evaluateDayCycle, type DayCycleState } from './dayCycle';
+import { EnvironmentMap } from './Environment';
 import {
   GRAPHICS_PRESETS,
   getPreset,
   type GraphicsPreset,
   type GraphicsPresetName,
 } from './GraphicsPresets';
+import { BLOOM_LAYER } from './Materials';
 import { PostProcessor } from './PostProcessing';
 import { TextureLibrary } from './ProceduralTextures';
 import { SkyDome } from './SkyDome';
@@ -17,35 +21,64 @@ export interface GameRendererOptions {
   onPresetChange?: (preset: GraphicsPreset) => void;
   /** Start-Uhrzeit (0..24), Standard 17,5 = Golden Hour. */
   startHours?: number;
+  /** Automatisches Herabstufen bei anhaltend niedrigen FPS (Standard true). */
+  adaptiveQuality?: boolean;
 }
+
+const PRESET_ORDER: readonly GraphicsPresetName[] = ['low', 'medium', 'high'];
+/** Unter dieser Bildrate wird nach einigen Sekunden ein Preset herabgestuft. */
+const MIN_TARGET_FPS = 26;
+const PERF_WINDOW_SECONDS = 4;
+const PERF_WARMUP_SECONDS = 3;
 
 /**
  * Zentrale Render-Schicht: WebGL2-Renderer, Kamera, Szene, Tag-/Nacht-Licht,
- * Schatten, Nebel, Sky-Dome und Post-Processing. Enthält keine Gameplay-Logik.
+ * Schatten, Nebel, Sky-Dome, HDRI-Umgebung, Post-Processing, VFX und Regen.
+ * Enthält keine Gameplay-Logik.
  */
 export class GameRenderer {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene: THREE.Scene;
   readonly camera: THREE.PerspectiveCamera;
   readonly textures: TextureLibrary;
+  readonly environment: EnvironmentMap;
   readonly hemisphereLight: THREE.HemisphereLight;
   readonly keyLight: THREE.DirectionalLight;
   readonly fog: THREE.FogExp2;
   readonly sky: SkyDome;
+  /** VFX-Pools: spawnSpark, spawnSmoke, spawnTireSmoke, spawnFire, spawnExplosion, spawnMuzzleFlash, spawnTracer, spawnDebris. */
+  readonly vfx: VfxSystem;
+  /** Regen-System + nasse Straßen (registerSurface). */
+  readonly rain: RainSystem;
 
   private post: PostProcessor | null = null;
   private currentPreset: GraphicsPreset;
   private state: DayCycleState;
   private readonly onPresetChange?: (preset: GraphicsPreset) => void;
   private readonly shadowFocus = new THREE.Vector3();
+  private readonly adaptiveQuality: boolean;
   private width = 1;
   private height = 1;
   private disposed = false;
+
+  // Schatten nur bei Bedarf neu rendern (statische Welt).
+  private readonly lastShadowDir = new THREE.Vector3(1, 1, 1);
+  private readonly lastShadowColor = new THREE.Color(0, 0, 0);
+  private lastShadowIntensity = -1;
+  private lastShadowCenterX = Number.NaN;
+  private lastShadowCenterZ = Number.NaN;
+
+  // Adaptive Qualität: echte Frame-Zeit (nicht das Loop-dt).
+  private lastFrameClock = 0;
+  private perfWarmup = PERF_WARMUP_SECONDS;
+  private perfSeconds = 0;
+  private perfFrames = 0;
 
   constructor(options: GameRendererOptions) {
     const preset = getPreset(options.preset ?? 'medium');
     this.currentPreset = preset;
     this.onPresetChange = options.onPresetChange;
+    this.adaptiveQuality = options.adaptiveQuality ?? true;
 
     this.renderer = new THREE.WebGLRenderer({
       canvas: options.canvas,
@@ -60,6 +93,9 @@ export class GameRenderer {
     this.renderer.toneMappingExposure = 1;
     this.renderer.shadowMap.enabled = preset.shadows;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    // Schatten werden nur aktualisiert, wenn sich Licht oder Fokus bewegt hat.
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = preset.shadows;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x05070f);
@@ -67,6 +103,8 @@ export class GameRenderer {
     this.camera = new THREE.PerspectiveCamera(62, 1, 0.15, preset.renderDistance);
     this.camera.position.set(26, 15, 34);
     this.camera.lookAt(0, 4, 0);
+    // Layer 1 = Bloom-Objekte; in der Hauptansicht müssen beide Layer sichtbar sein.
+    this.camera.layers.enable(BLOOM_LAYER);
 
     this.fog = new THREE.FogExp2(0x9db8d6, 0.0025);
     this.scene.fog = this.fog;
@@ -83,10 +121,24 @@ export class GameRenderer {
     this.sky = new SkyDome();
     this.scene.add(this.sky.mesh);
 
+    // HDRI-Umgebung (Tag/Nacht) mit sauberem Sky-Fallback, asynchron geladen.
+    this.environment = new EnvironmentMap(this.renderer);
+    void this.environment.load().then(() => {
+      if (this.disposed) return;
+      this.environment.applyTo(this.scene, this.state.nightFactor);
+      this.invalidateShadows();
+    });
+
     this.textures = new TextureLibrary({
       size: preset.textureSize,
       anisotropy: preset.anisotropy,
     });
+
+    this.vfx = new VfxSystem({ particleBudget: preset.particleBudget });
+    this.scene.add(this.vfx.root);
+
+    this.rain = new RainSystem();
+    this.scene.add(this.rain.object);
 
     this.state = evaluateDayCycle(options.startHours ?? 17.5);
     this.applyDayState(this.state);
@@ -101,6 +153,7 @@ export class GameRenderer {
     if (preset.bloom) {
       this.post = new PostProcessor(this.renderer, this.scene, this.camera, preset, this.width, this.height);
     }
+    this.invalidateShadows();
   }
 
   get preset(): GraphicsPreset {
@@ -115,6 +168,12 @@ export class GameRenderer {
   setDayState(state: DayCycleState): void {
     this.state = state;
     this.applyDayState(state);
+  }
+
+  /** Markiert die Schattenkarte für den nächsten Frame als neu zu rendern. */
+  invalidateShadows(): void {
+    if (this.disposed || !this.currentPreset.shadows) return;
+    this.renderer.shadowMap.needsUpdate = true;
   }
 
   /** Aktualisiert die Schattenkamera, sodass sie dem Fokuspunkt (Spieler/Fahrzeug) folgt. */
@@ -139,9 +198,30 @@ export class GameRenderer {
     this.keyLight.target.position.set(snappedX, focus.y, snappedZ);
     this.keyLight.target.updateMatrixWorld();
     this.keyLight.shadow.camera.updateProjectionMatrix();
+
+    if (!preset.shadows) return;
+    // Schatten nur neu backen, wenn sich Fokus, Lichtrichtung, -farbe oder -stärke merklich ändern.
+    const centerMoved = snappedX !== this.lastShadowCenterX || snappedZ !== this.lastShadowCenterZ;
+    const dirChanged = this.lastShadowDir.distanceToSquared(this.sceneDir()) > 0.0016 * 0.0016;
+    const colorChanged = Math.abs(this.lastShadowColor.r - this.keyLight.color.r) + Math.abs(this.lastShadowColor.g - this.keyLight.color.g) + Math.abs(this.lastShadowColor.b - this.keyLight.color.b) > 0.02;
+    const intensityChanged = Math.abs(this.lastShadowIntensity - this.keyLight.intensity) > 0.04;
+    if (centerMoved || dirChanged || colorChanged || intensityChanged) {
+      this.lastShadowCenterX = snappedX;
+      this.lastShadowCenterZ = snappedZ;
+      this.lastShadowDir.copy(this.sceneDir());
+      this.lastShadowColor.copy(this.keyLight.color);
+      this.lastShadowIntensity = this.keyLight.intensity;
+      this.renderer.shadowMap.needsUpdate = true;
+    }
   }
 
-  /** Wechselt das Grafik-Preset zur Laufzeit (Pixelverhältnis, Schatten, Bloom, Nebel). */
+  private readonly tmpDir = new THREE.Vector3();
+  private sceneDir(): THREE.Vector3 {
+    const dir = this.state.keyDirection;
+    return this.tmpDir.set(dir.r, dir.g, dir.b);
+  }
+
+  /** Wechselt das Grafik-Preset zur Laufzeit (Pixelverhältnis, Schatten, Bloom, Nebel, VFX). */
   applyPreset(name: GraphicsPresetName): void {
     if (this.disposed) return;
     const preset = GRAPHICS_PRESETS[name];
@@ -160,7 +240,11 @@ export class GameRenderer {
       shadow.map = null;
     }
     this.configureShadow(preset);
-    this.renderer.shadowMap.needsUpdate = true;
+    this.lastShadowCenterX = Number.NaN;
+    this.lastShadowCenterZ = Number.NaN;
+    if (preset.shadows) {
+      this.renderer.shadowMap.needsUpdate = true;
+    }
 
     // Bloom / Composer
     if (this.post) {
@@ -172,10 +256,15 @@ export class GameRenderer {
       this.post = new PostProcessor(this.renderer, this.scene, this.camera, preset, this.width, this.height);
     }
 
-    // Sichtweite & Nebel
+    // VFX-Budget, Regen, Sichtweite & Nebel
+    this.vfx.setBudget(preset.particleBudget);
+    if (!preset.rainEnabled) this.rain.setIntensity(0);
     this.camera.far = preset.renderDistance;
     this.camera.updateProjectionMatrix();
     this.applyDayState(this.state);
+    this.perfWarmup = 1.2;
+    this.perfSeconds = 0;
+    this.perfFrames = 0;
     this.onPresetChange?.(preset);
   }
 
@@ -196,13 +285,55 @@ export class GameRenderer {
   /** Zeichnet einen Frame. `elapsedSeconds` treibt Wolken und Flimmern. */
   render(dt: number, elapsedSeconds: number): void {
     if (this.disposed) return;
+    this.trackFrameTime();
+
     this.sky.followCamera(this.camera);
     this.sky.update(this.state, elapsedSeconds);
+    this.environment.applyTo(this.scene, this.state.nightFactor);
+
+    const vfxStep = Math.min(Math.max(dt, 0), 0.1);
+    const viewportHeightPx = Math.max(1, Math.round(this.height * this.renderer.getPixelRatio()));
+    this.vfx.update(vfxStep, this.camera, viewportHeightPx);
+    this.rain.update(vfxStep, this.camera);
+
     if (this.post) {
-      this.post.render(dt);
+      this.post.render(vfxStep);
     } else {
       this.renderer.render(this.scene, this.camera);
     }
+  }
+
+  /** Misst die echte Frame-Zeit und stuft das Preset bei anhaltend niedrigen FPS herab. */
+  private trackFrameTime(): void {
+    if (!this.adaptiveQuality) return;
+    const now = typeof performance !== 'undefined' ? performance.now() : 0;
+    if (this.lastFrameClock > 0) {
+      const frameSeconds = (now - this.lastFrameClock) / 1000;
+      // Sehr lange Frames (Tab-Wechsel, Haltezeit) nicht mitzählen.
+      if (frameSeconds > 0.002 && frameSeconds < 0.25) {
+        if (this.perfWarmup > 0) {
+          this.perfWarmup -= frameSeconds;
+        } else {
+          this.perfSeconds += frameSeconds;
+          this.perfFrames += 1;
+          if (this.perfSeconds >= PERF_WINDOW_SECONDS) {
+            const fps = this.perfFrames / this.perfSeconds;
+            this.perfSeconds = 0;
+            this.perfFrames = 0;
+            if (fps < MIN_TARGET_FPS) {
+              const index = PRESET_ORDER.indexOf(this.currentPreset.name);
+              if (index > 0) {
+                this.applyPreset(PRESET_ORDER[index - 1]!);
+              } else {
+                // Schon auf Low: weiter messen, aber seltener.
+                this.perfWarmup = 2;
+              }
+            }
+          }
+        }
+      }
+    }
+    this.lastFrameClock = now;
   }
 
   dispose(): void {
@@ -210,6 +341,9 @@ export class GameRenderer {
     this.disposed = true;
     this.post?.dispose();
     this.post = null;
+    this.vfx.dispose();
+    this.rain.dispose();
+    this.environment.dispose();
     this.sky.dispose();
     this.textures.dispose();
     this.keyLight.shadow.map?.dispose();

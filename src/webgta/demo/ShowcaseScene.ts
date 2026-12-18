@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { DayCycleState } from '../gfx/dayCycle';
 import type { GameRenderer } from '../gfx/GameRenderer';
+import { enableBloom } from '../gfx/Materials';
 import type { PbrTextureSet } from '../gfx/ProceduralTextures';
 import { SkyDome } from '../gfx/SkyDome';
 
@@ -155,6 +156,8 @@ export class ShowcaseScene {
     );
     const ground = this.addPlane(180, 180, 0, 0, 10, asphaltMaterial);
     ground.name = 'AsphaltGround';
+    // Nasse Straße bei Regen: Reflektiert die HDRI-Umgebung stärker.
+    this.renderer.rain.registerSurface(asphaltMaterial);
 
     // Gehwegplatten (Betonplatten mit Fugen) vor den Gebäuden
     const sidewalk = textures.sidewalk(2);
@@ -324,7 +327,7 @@ export class ShowcaseScene {
       }),
     );
     this.emissives.push({ material, nightIntensity: 2.4, dayIntensity: 0.2 });
-    this.addPlane(width, height, x, y, z, material, 0, 0);
+    enableBloom(this.addPlane(width, height, x, y, z, material, 0, 0));
   }
 
   private addNeonSign(
@@ -354,7 +357,7 @@ export class ShowcaseScene {
       dayIntensity: small ? 0.85 : 0.95,
       basic: true,
     });
-    this.addPlane(width, height, x, y, z, material, 0, 0);
+    enableBloom(this.addPlane(width, height, x, y, z, material, 0, 0));
   }
 
   // ------------------------------------------------------------ Laternen & Props
@@ -387,7 +390,7 @@ export class ShowcaseScene {
           emissiveIntensity: 0.1,
         }),
       );
-      const head = new THREE.Mesh(headGeometry, headMaterial);
+      const head = enableBloom(new THREE.Mesh(headGeometry, headMaterial));
       head.position.set(1.3, 7.26, 0.15);
       group.add(head);
       this.root.add(group);

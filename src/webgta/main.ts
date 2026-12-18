@@ -338,6 +338,8 @@ function boot(): void {
       storePreset(name);
       syncPresetUi();
     },
+    vfx: renderer.vfx,
+    rain: renderer.rain,
     getDayPhase,
   };
 
