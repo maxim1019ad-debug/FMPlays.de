@@ -1,0 +1,350 @@
+import type { AudioEngine } from '../core/AudioEngine';
+import type { EventBus } from '../core/EventBus';
+import type { WebGtaEvents } from '../core/events';
+import type { InputManager } from '../core/InputManager';
+import type { GameRenderer } from '../gfx/GameRenderer';
+import type { PlayerModule } from '../player/PlayerModule';
+import type { TrafficSystem } from '../traffic/TrafficSystem';
+import type { VehicleShowcase } from '../vehicle/VehicleShowcase';
+import { PROMENADE_START_Z, RING_COORD, WATERLINE_Z, isOnRoad } from '../world/cityPlan';
+import { AmbientAudio } from './AmbientAudio';
+import { HornAudio, type HornKind } from './HornAudio';
+import { RADIO_STATIONS, RadioAudio } from './RadioAudio';
+import { SfxAudio, type FootstepSurface } from './SfxAudio';
+
+export interface GameAudioOptions {
+  audio: AudioEngine;
+  input: InputManager;
+  bus: EventBus<WebGtaEvents>;
+  player: PlayerModule;
+  vehicles: VehicleShowcase;
+  traffic: TrafficSystem;
+  renderer: GameRenderer;
+  /** Container für Radio-Einblendung und Touch-Hupe (z. B. #webgta-app). */
+  root: HTMLElement;
+  /** Touch-Gerät: zeigt den Hupe-Button im Fahrzeug. */
+  touchDevice?: boolean;
+}
+
+/** Bodenbelag für Schritte: hart (Asphalt/Beton) oder weich (Gras/Sand). */
+function surfaceAt(x: number, z: number): FootstepSurface {
+  if (isOnRoad(x, z)) return 'hard';
+  if (z >= PROMENADE_START_Z) return 'soft';
+  if (Math.abs(x) > RING_COORD || Math.abs(z) > RING_COORD) return 'soft';
+  return 'hard';
+}
+
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+/**
+ * Koordiniert das komplette Web-GTA-Audio (Hupe, Radio, Ambience, Zusatz-Effekte).
+ * Alles läuft über die bestehende AudioEngine (Master-Gain + Kompressor) und startet
+ * erst nach deren unlock() durch die erste Nutzer-Eingabe.
+ *
+ * Tasten im Fahrzeug: H = Hupe, R = Radio-Sender weiter, M = Radio stumm.
+ * Zu Fuss bleibt H die Tutorial-Hilfe und R das Nachladen.
+ */
+export class GameAudio {
+  private readonly audio: AudioEngine;
+  private readonly input: InputManager;
+  private readonly bus: EventBus<WebGtaEvents>;
+  private readonly player: PlayerModule;
+  private readonly vehicles: VehicleShowcase;
+  private readonly traffic: TrafficSystem;
+  private readonly renderer: GameRenderer;
+  private readonly touchDevice: boolean;
+
+  private readonly horn: HornAudio;
+  private readonly radio: RadioAudio;
+  private readonly ambient: AmbientAudio;
+  private readonly sfx: SfxAudio;
+
+  private readonly overlay: HTMLDivElement;
+  private readonly hornButton: HTMLButtonElement;
+  private overlayTimer: number | null = null;
+  private hornButtonVisible = false;
+
+  private readonly unsubscribers: Array<() => void> = [];
+  private hornHeld = false;
+  private hornButtonHeld = false;
+  private stepTimer = 0;
+  private prevGrounded = true;
+  private prevVy = 0;
+  private prevReloading = false;
+  private lastHonks = 0;
+  private honkPollTimer = 0;
+  private honkCooldown = 0;
+  private disposed = false;
+
+  constructor(options: GameAudioOptions) {
+    this.audio = options.audio;
+    this.input = options.input;
+    this.bus = options.bus;
+    this.player = options.player;
+    this.vehicles = options.vehicles;
+    this.traffic = options.traffic;
+    this.renderer = options.renderer;
+    this.touchDevice = options.touchDevice ?? false;
+
+    this.horn = new HornAudio(this.audio);
+    this.radio = new RadioAudio(this.audio);
+    this.ambient = new AmbientAudio(this.audio);
+    this.sfx = new SfxAudio(this.audio);
+    this.radio.setInVehicle(this.vehicles.manager.active !== null);
+
+    // Radio-Einblendung (eigenes DOM-Element, nur ~2 s sichtbar).
+    this.overlay = document.createElement('div');
+    this.overlay.className = 'wg-audio-radio';
+    this.overlay.setAttribute('role', 'status');
+    this.overlay.setAttribute('aria-live', 'polite');
+    this.overlay.style.cssText =
+      'position:fixed;left:50%;bottom:118px;transform:translateX(-50%);' +
+      'padding:8px 16px;border-radius:10px;background:rgba(8,12,20,0.8);color:#eaf6ff;' +
+      'font:600 14px/1.3 system-ui,-apple-system,Segoe UI,sans-serif;letter-spacing:0.04em;' +
+      'text-align:center;white-space:nowrap;pointer-events:none;opacity:0;' +
+      'transition:opacity 0.25s ease;z-index:40;border:1px solid rgba(120,220,255,0.35);' +
+      'box-shadow:0 4px 18px rgba(0,0,0,0.45);';
+    options.root.appendChild(this.overlay);
+
+    // Touch-Hupe (nur im Fahrzeug auf Touch-Geräten sichtbar).
+    this.hornButton = document.createElement('button');
+    this.hornButton.type = 'button';
+    this.hornButton.className = 'wg-audio-horn-btn';
+    this.hornButton.textContent = 'HUPE';
+    this.hornButton.setAttribute('aria-label', 'Hupe');
+    this.hornButton.style.cssText =
+      'position:fixed;right:20px;bottom:210px;width:74px;height:74px;border-radius:50%;' +
+      'display:none;align-items:center;justify-content:center;padding:0;' +
+      'background:rgba(18,28,44,0.82);color:#eaf6ff;border:2px solid rgba(120,220,255,0.5);' +
+      'font:700 13px/1 system-ui,-apple-system,Segoe UI,sans-serif;letter-spacing:0.05em;' +
+      'touch-action:none;user-select:none;-webkit-user-select:none;z-index:41;cursor:pointer;';
+    this.hornButton.addEventListener('pointerdown', this.onHornButtonDown);
+    this.hornButton.addEventListener('pointerup', this.onHornButtonUp);
+    this.hornButton.addEventListener('pointercancel', this.onHornButtonUp);
+    this.hornButton.addEventListener('lostpointercapture', this.onHornButtonUp);
+    this.hornButton.addEventListener('contextmenu', this.preventDefault);
+    options.root.appendChild(this.hornButton);
+
+    window.addEventListener('keydown', this.onKeyDown, { capture: true });
+    window.addEventListener('keyup', this.onKeyUp, { capture: true });
+
+    this.unsubscribers.push(
+      this.bus.on('onVehicleEnter', () => {
+        this.sfx.playDoor(false);
+        this.radio.setInVehicle(true);
+        this.hornHeld = false;
+        this.hornButtonHeld = false;
+        this.stepTimer = 0;
+      }),
+      this.bus.on('onVehicleExit', () => {
+        this.sfx.playDoor(true);
+        this.radio.setInVehicle(false);
+        this.hornHeld = false;
+        this.hornButtonHeld = false;
+        this.horn.stop();
+        this.stepTimer = 0;
+        this.prevGrounded = true;
+      }),
+      this.bus.on('onVehicleNitro', ({ active }) => {
+        if (active) this.sfx.playNitroIgnite();
+      }),
+      this.bus.on('onWeaponFire', ({ weaponId, hit }) => {
+        if (weaponId === 'fists') return;
+        this.sfx.playShellDrop();
+        if (hit) this.sfx.playHitMarker();
+      }),
+    );
+  }
+
+  /** Jeden Frame nach dem Spiel-Update aufrufen. */
+  update(dt: number): void {
+    if (this.disposed) return;
+    const step = clamp(dt, 0, 0.1);
+    const active = this.vehicles.manager.active;
+    const inVehicle = active !== null;
+    const controller = this.player.controller;
+
+    // --- Umgebung: Stadt, Wind (Tempo), Regen (renderer.rain), Meer (Nähe Wasserlinie)
+    const speed = active ? Math.abs(active.physics.speed) : 0;
+    const pz = active ? active.physics.z : controller.position.z;
+    this.ambient.update(step, speed, this.renderer.rain.currentIntensity, Math.max(0, WATERLINE_Z - pz));
+
+    // --- Radio (Sequencer über AudioContext-Zeit)
+    this.radio.update(step);
+
+    // --- Hupe (Taste H im Fahrzeug oder Touch-Button)
+    const hornWanted = inVehicle && (this.hornHeld || this.hornButtonHeld || this.input.isDown('horn'));
+    if (hornWanted && !this.horn.isPlaying) {
+      const spec = active.physics.spec;
+      const kind: HornKind = spec.id === 'terraHauler' || /truck|lkw|hauler/i.test(spec.name) ? 'truck' : 'car';
+      this.horn.start(kind);
+    } else if (!hornWanted && this.horn.isPlaying) {
+      this.horn.stop();
+    }
+
+    // Touch-Hupe nur im Fahrzeug zeigen.
+    const showHornButton = inVehicle && this.touchDevice;
+    if (showHornButton !== this.hornButtonVisible) {
+      this.hornButtonVisible = showHornButton;
+      this.hornButton.style.display = showHornButton ? 'flex' : 'none';
+    }
+
+    // --- Schritte, Sprung, Landung (nur zu Fuss)
+    if (!inVehicle && !controller.dead) {
+      const vx = controller.velocity.x;
+      const vz = controller.velocity.z;
+      const moveSpeed = Math.hypot(vx, vz);
+      if (controller.grounded) {
+        if (!this.prevGrounded && this.prevVy < -2.5) {
+          this.sfx.playLand(clamp(-this.prevVy / 8, 0.25, 1));
+        }
+        if (moveSpeed > 0.6) {
+          this.stepTimer -= step;
+          if (this.stepTimer <= 0) {
+            const surface = surfaceAt(controller.position.x, controller.position.z);
+            this.sfx.playFootstep(surface, clamp(0.55 + moveSpeed / 9, 0.5, 1.1));
+            const stride = controller.sprinting ? 2.5 : 1.9;
+            this.stepTimer = clamp(stride / moveSpeed, 0.24, 0.62);
+          }
+        } else if (this.stepTimer > 0.12) {
+          this.stepTimer = 0.12;
+        }
+      } else {
+        if (this.prevGrounded && controller.velocity.y > 2) this.sfx.playJump();
+        this.stepTimer = 0;
+      }
+      this.prevGrounded = controller.grounded;
+      this.prevVy = controller.velocity.y;
+
+      // Nachlade-Klick (steigende Flanke) und leeres Magazin.
+      const reloading = this.player.combat.isReloading;
+      if (reloading && !this.prevReloading) this.sfx.playReloadClick();
+      this.prevReloading = reloading;
+      if (this.input.wasPressed('fire') && !reloading) {
+        const hud = this.player.combat.getHudState();
+        if (hud.magazine === 0 && hud.reserve > 0) this.sfx.playEmptyClick();
+      }
+    } else {
+      this.stepTimer = 0;
+      this.prevGrounded = controller.grounded;
+      this.prevVy = controller.velocity.y;
+      this.prevReloading = false;
+    }
+
+    // --- Verkehrs-KI hupt (Honk-Zähler des TrafficSystem, alle 0,5 s geprüft)
+    this.honkCooldown = Math.max(0, this.honkCooldown - step);
+    this.honkPollTimer -= step;
+    if (this.honkPollTimer <= 0) {
+      this.honkPollTimer = 0.5;
+      const honks = this.traffic.getDebugState().honks;
+      if (honks > this.lastHonks) {
+        this.lastHonks = honks;
+        if (this.honkCooldown <= 0) {
+          this.horn.playBlip('car', 0.5);
+          this.honkCooldown = 0.7;
+        }
+      }
+    }
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    window.removeEventListener('keydown', this.onKeyDown, { capture: true });
+    window.removeEventListener('keyup', this.onKeyUp, { capture: true });
+    this.hornButton.removeEventListener('pointerdown', this.onHornButtonDown);
+    this.hornButton.removeEventListener('pointerup', this.onHornButtonUp);
+    this.hornButton.removeEventListener('pointercancel', this.onHornButtonUp);
+    this.hornButton.removeEventListener('lostpointercapture', this.onHornButtonUp);
+    this.hornButton.removeEventListener('contextmenu', this.preventDefault);
+    if (this.overlayTimer !== null) {
+      window.clearTimeout(this.overlayTimer);
+      this.overlayTimer = null;
+    }
+    for (const off of this.unsubscribers) off();
+    this.unsubscribers.length = 0;
+    this.horn.dispose();
+    this.radio.dispose();
+    this.ambient.dispose();
+    this.sfx.dispose();
+    this.overlay.remove();
+    this.hornButton.remove();
+  }
+
+  // ------------------------------------------------------------ Eingabe
+
+  private readonly onKeyDown = (event: KeyboardEvent): void => {
+    if (this.disposed || !this.input.isEnabled) return;
+    if (this.vehicles.manager.active === null) return;
+    const code = event.code;
+    if (code === 'KeyH') {
+      // Im Fahrzeug ist H die Hupe (nicht die Tutorial-Hilfe).
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!event.repeat) this.hornHeld = true;
+    } else if (code === 'KeyR') {
+      // Im Fahrzeug schaltet R den Radiosender weiter (nicht Nachladen).
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!event.repeat) this.cycleRadio();
+    } else if (code === 'KeyM') {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!event.repeat) this.toggleRadioMute();
+    }
+  };
+
+  private readonly onKeyUp = (event: KeyboardEvent): void => {
+    if (event.code === 'KeyH') this.hornHeld = false;
+  };
+
+  private readonly onHornButtonDown = (event: PointerEvent): void => {
+    event.preventDefault();
+    event.stopPropagation();
+    this.hornButtonHeld = true;
+    this.hornButton.style.background = 'rgba(60,140,200,0.9)';
+    try {
+      this.hornButton.setPointerCapture(event.pointerId);
+    } catch {
+      // Pointer-Capture ist optional.
+    }
+  };
+
+  private readonly onHornButtonUp = (event: PointerEvent): void => {
+    event.preventDefault();
+    this.hornButtonHeld = false;
+    this.hornButton.style.background = 'rgba(18,28,44,0.82)';
+  };
+
+  private readonly preventDefault = (event: Event): void => {
+    event.preventDefault();
+  };
+
+  private cycleRadio(): void {
+    this.radio.cycleStation();
+    this.showRadioToast();
+  }
+
+  private toggleRadioMute(): void {
+    this.radio.toggleMute();
+    this.showRadioToast();
+  }
+
+  private showRadioToast(): void {
+    const index = this.radio.currentStationIndex;
+    const station = RADIO_STATIONS[index];
+    let text: string;
+    if (!station) text = 'Radio aus';
+    else if (this.radio.isMuted) text = `Radio stumm · ${station.name}`;
+    else text = `Radio · ${station.name} – ${station.tagline}`;
+    this.overlay.textContent = text;
+    this.overlay.style.opacity = '1';
+    if (this.overlayTimer !== null) window.clearTimeout(this.overlayTimer);
+    this.overlayTimer = window.setTimeout(() => {
+      this.overlay.style.opacity = '0';
+      this.overlayTimer = null;
+    }, 2000);
+  }
+}

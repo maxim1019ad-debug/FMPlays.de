@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GameAudio } from './audio/GameAudio';
 import { AudioEngine } from './core/AudioEngine';
 import { EventBus } from './core/EventBus';
 import type { WebGtaEvents } from './core/events';
@@ -494,6 +495,7 @@ async function boot(): Promise<void> {
   const save = new SaveManager();
   const loop = new GameLoop();
   let ui: GameUi | null = null;
+  let gameAudio: GameAudio | null = null;
   loop.setCallbacks({
     fixedUpdate(dt) {
       if (autoCycle) {
@@ -539,6 +541,7 @@ async function boot(): Promise<void> {
         const bz = activeForSiren && !activeForSiren.physics.destroyed ? activeForSiren.physics.z : player.controller.position.z;
         traffic.reportSiren(bx, bz, 75);
       }
+      gameAudio?.update(dt);
       if (debugCamera) {
         renderer.camera.position.set(debugCamera.px, debugCamera.py, debugCamera.pz);
         renderer.camera.lookAt(debugCamera.tx, debugCamera.ty, debugCamera.tz);
@@ -644,6 +647,19 @@ async function boot(): Promise<void> {
   });
   ui.setMinimapData(world.minimap);
 
+  // Komplettes Audio (Hupe, Radio, Ambience, Zusatz-Effekte) – nutzt die bestehende AudioEngine.
+  gameAudio = new GameAudio({
+    audio,
+    input,
+    bus,
+    player,
+    vehicles,
+    traffic,
+    renderer,
+    root: appElement,
+    touchDevice: device.mobile,
+  });
+
   // Kleine Debug-Schnittstelle für die Konsole (nur lesend/Steuerung, kein Spielzustand).
   (window as unknown as { __webgta?: unknown }).__webgta = {
     getState: () => ({
@@ -715,6 +731,7 @@ async function boot(): Promise<void> {
     world.dispose();
     renderer.dispose();
     input.dispose();
+    gameAudio?.dispose();
     audio.dispose();
     bus.clear();
   };
