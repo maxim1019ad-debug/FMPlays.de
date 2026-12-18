@@ -53,7 +53,7 @@ const RADIO_NEAR_RADIUS = 15;
  * erst nach deren unlock() durch die erste Nutzer-Eingabe.
  *
  * Tasten im Fahrzeug: H = Hupe, R = Radio-Sender weiter.
- * Taste M schaltet überall den gesamten Ton stumm/an (Master-Mute).
+ * Taste M schaltet im Auto den Ton (Master-Mute); zu Fuss ist M das Medkit.
  * Zu Fuss bleibt H die Tutorial-Hilfe und R das Nachladen.
  */
 export class GameAudio {
@@ -517,7 +517,9 @@ export class GameAudio {
     if (this.disposed || !this.input.isEnabled) return;
     const code = event.code;
     if (code === 'KeyM') {
-      // Stumm-Taste: schaltet den gesamten Ton (auch zu Fuss) stumm/an.
+      // M nur im Auto abfangen (Radio/Master stumm). Zu Fuss ist M das Medkit
+      // (InputManager-Aktion 'heal') und darf nicht hier verschluckt werden.
+      if (this.vehicles.manager.active === null) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       if (!event.repeat) this.toggleGlobalMute();

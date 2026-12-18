@@ -186,6 +186,8 @@
 
 .wg-tutorial__close {
   flex: 0 0 auto;
+  min-width: 44px;
+  min-height: 44px;
   padding: 5px 9px;
   font-size: 10px;
 }
@@ -2627,6 +2629,16 @@
     bottom: 130px;
   }
 
+}
+
+/* Hochformat mit Touch: Nähe-Hinweise (Mission/Laden/Taxi) über Navi-Panel + Minimap,
+   damit das Navi-Panel den Tap auf den Hinweis nicht abfängt. */
+@media (max-width: 720px) and (orientation: portrait) {
+  .wg-mission-hint,
+  .wg-shop-hint,
+  .wg-extra-hint {
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 140px + 124px + 6px + 96px + 12px);
+  }
 }
 
 /* Spielversion im Start- und Pausenmenü */
