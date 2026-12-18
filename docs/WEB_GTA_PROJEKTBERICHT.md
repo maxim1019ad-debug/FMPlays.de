@@ -1,7 +1,7 @@
 # Web GTA – Projektbericht
 
-Stand: 18. Dezember 2026 · Basis: `git log --oneline` auf `main` (75 Commits im Repo, davon 40 mit
-Web-GTA-Titel; 35 ändern `src/webgta/` oder `web-gta.html`) · Nichts erfunden, nur was im Repo/Log
+Stand: 18. Dezember 2026 · Basis: `git log --oneline` auf `main` (84 Commits im Repo, davon 49 mit
+Web-GTA-Titel; 42 ändern `src/webgta/` oder `web-gta.html`) · Nichts erfunden, nur was im Repo/Log
 steht.
 
 Web GTA entstand in vielen Chats nacheinander auf dem bestehenden FMPlays.de-Repo. Vor Web GTA
@@ -123,10 +123,60 @@ gab es dort bereits das Portal, Subway Runner, Auth/Admin, Vercel-Umbau und GTA 
 - `src/webgta/ui/content.ts`: Hilfe-Texte um Läden, Taxi, Kiezpakete, Erfolge, Zielhilfe,
   Radio/HUPE am Handy, „?“-Hilfe und Pause ergänzt.
 
-## Verifikation (Stand dieser Runde)
+## Verifikation (Stand der Doku-Runde zu Fotomodus/Geheimcodes)
 
-- `npm test` → **261/261 grün** (18.12.2026, erneut ausgeführt).
+- `npm test` → **261/261 grün** (18.12.2026, damals).
 - `npx tsc -p tsconfig.webgta.json --noEmit` → im Release-Check `181d31f` grün; in der reinen
   Doku-Runde kein TypeScript geändert.
 - `npm run build` → im Release-Check grün (Vite, `dist/` 112,9 MiB roh).
 - Browser-/Handy-Test in dieser Runde nicht erneut durchgeführt (nur Doku geändert).
+
+## Testbericht-Fixes, Kamera-Optionen und Städte-/Minimap-Aufwertung (18.12.2026)
+
+- **`a53cf71`** – Doku um Fotomodus, Geheimcodes und Testzahlen ergänzen (Anleitung, Features,
+  Architektur, README, Projektbericht).
+- **`504a4ea`** – Release-Check für Stand `1ca15f2` ergänzen (Docs/Release-Check auf `main`).
+- **`7c65156`** – Testbericht-Fehler beheben: ESC im Laden schließt nur das Laden-Panel,
+  Missions-Hinweis ist als Touch-Button antippbar, Distanz und Spielzeit werden live erfasst und
+  gespeichert, Radio-Overlay/Badge sind in Menüs ausgeblendet, Schattenfahrt startet auf freier
+  Fläche (-156, -236) statt auf Bordsteinkanten. Neue Datei `save/playStats.ts` mit Tests.
+- **`24771f4`** – ungenutzte Assets entfernen und Temp-Ordner ignorieren.
+- **`b9d109c`** – In-Game-Hilfe um Fotomodus, Geheimcodes und Pausenmenü ergänzen.
+- **`1e06b6a`** – Logikfehler in Fahrzeugen, Verkehr, Polizei, Spieler, Missionen und Gameplay
+  beheben (u. a. Kollision, Schaden, Fahndung, Missionsfälle, Läden, Erfolge); Tests für die
+  korrigierten Fälle ergänzt.
+- **`6f59f9b`** – Kamera-Optionen ins Pausenmenü einbauen: **Kamera-Empfindlichkeit**
+  (Niedrig/Normal/Hoch = 0,6x/1x/1,5x) und **Kamera im Auto** (Weit/Mittel/Nah = 1,3x/1x/0,8x)
+  unter der Lenk-Empfindlichkeit, im Start- und Pausenmenü, mit Speicherung (`lookSensitivity`,
+  `carCameraDistance`), Touch-Buttons, Debug-Werten in `__webgta.getState().settings` und Tests.
+- **`c301842`** – Fahndungs-Hitze, Missions-Fehlliste, Pausen-UI und Radio-Overlay sauber
+  behandeln; Tests für Audio, Save und Wanted ergänzt.
+- **`5992ea0`** – Neue Minimap und deutlich mehr Stadt-Details für Neon Bay: vorgerendertes
+  Stadtbild (Wasser, Strand, Parks, Straßen-Hierarchie, Gebäude, Wahrzeichen, Distriktnamen) mit
+  dynamischen Markern (gelb Mission, orange/violett/pink Läden, türkis Taxi, grün Pakete,
+  Fahndungsring, Nordpfeil, Spielerpfeil/Auto-Symbol), 10 Hz; Stadt mit höheren Türmen und Neon
+  in Neon Heights, Alleen/Parkwegen/Bänken/Blumen/Sitzanlagen in Palmenhain, Rohrleitungen,
+  Container und drei Kränen in Eisenkai, Hotel mit Balkonen, Riesenrad, Leuchtturm und
+  Rettungstürmen in Lagunenbucht, dazu Abbiegepfeile, Busspur, Zebrastreifen, Schilder,
+  Leitplanken, Pfützen, Billboards und günstige Palmen auf Low.
+- **`9f6e4c2`** – Gebäude auf den Boden stellen und Low-Stadt komplett laden (aus dem parallelen
+  Chat zu Welt/Grafik/VFX; `world/*`, `gfx/*`, `vfx/*`, `ui.css`, neue Tests).
+
+## Was noch kommt / offen
+
+- **Browser-Bugfix-Runde C** läuft in einem parallelen Chat und liefert `e2e/` und
+  `docs/WEB_GTA_TESTBERICHT_3.md`; dieser Bericht fehlt noch auf `main`.
+- **Welt-/Grafik-Blocker** (`world/*`, `gfx/*`, `vfx/*`, `main.ts`) werden in einem weiteren
+  parallelen Chat bearbeitet; `9f6e4c2` ist bereits auf `main`.
+- **Doku-Runde** (dieser Chat): Kamera-Optionen und Stadt-/Minimap-Aufwertung in Anleitung,
+  Features und Architektur ergänzt, Save-Felder und Minimap-Datenfluss dokumentiert,
+  Testzahlen aktualisiert.
+- **Offene Punkte** bleiben: echte Handy-/Desktop-FPS (nur Software-Renderer gemessen),
+  Draw-Call-Ziele, große Auslieferungsgröße, kein vollständiger neuer Browser-Durchlauf auf dem
+  aktuellen Stand.
+
+## Verifikation (Stand dieser Runde)
+
+- `npm test` → **296/296 grün** (18.12.2026, erneut ausgeführt).
+- Kein Code geändert, nur `docs/*.md` und `README.md`.
+- Browser-/Handy-Test in dieser Runde nicht durchgeführt.

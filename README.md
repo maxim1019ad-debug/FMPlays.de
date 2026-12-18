@@ -47,7 +47,7 @@ Web Audio, LocalStorage) – ohne Backend und ohne zusätzliche Serverless Funct
 npm ci                 # Abhängigkeiten aus dem Lockfile installieren
 npm run dev            # Dev-Server (server.ts, Port 3000 bzw. PORT)
 npm run build          # tsc --noEmit + Web-GTA-Typecheck + vite build
-npm test               # Node-Test-Runner (src/**/*.test.ts), aktuell 261 Tests grün
+npm test               # Node-Test-Runner (src/**/*.test.ts), aktuell 296 Tests grün
 npm run typecheck:webgta   # strenger Typecheck nur für src/webgta
 ```
 

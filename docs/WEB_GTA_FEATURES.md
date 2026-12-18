@@ -19,6 +19,12 @@ Stand: 18. Dezember 2026 · Spielseite: `/webgta` (Datei `web-gta.html`)
   NEON-BAY-Schild an der Einfahrt, Werbetafeln, Bordsteinfarben, Zeitungskästen, Mülltonnen,
   Laternenkabel und Lichtinseln an Promenade, Kai und Denkmal. Alles prozedural, auf Low aus
   oder günstig.
+- **Stadt- und Minimap-Aufwertung** (`5992ea0`): mehr Details in allen vier Distrikten – höhere
+  Türme und mehr Neon in Neon Heights, Alleen, Parkwege, Bänke, Blumen und Sitzanlagen in
+  Palmenhain, Rohrleitungen, Container und drei Kräne in Eisenkai, Hotel mit Balkonen, Riesenrad,
+  Leuchtturm und Rettungstürme in Lagunenbucht. Dazu Abbiegepfeile, Busspur, Zebrastreifen,
+  Schilder, Leitplanken, Pfützen und Billboards. Auf Low gibt es günstige Palmen und eine
+  leichtere Vegetation.
 
 ## Fahrzeuge
 
@@ -37,6 +43,10 @@ Stand: 18. Dezember 2026 · Spielseite: `/webgta` (Datei `web-gta.html`)
 - Waffen: Fäuste, Kestrel 9 (Pistole), Vesper MK-2 (SMG), Bellwether 12 (Schrotflinte).
 - Zielen, Schießen, Nachladen, Munitions-Pickups, Trefferfeedback.
 - **Zielhilfe** (sanft, Touch stärker als Maus, kein Vollauto-Aim), im Pausenmenü an/aus.
+- **Kamera-Optionen** (`6f59f9b`): **Kamera-Empfindlichkeit** (Niedrig/Normal/Hoch = 0,6x/1x/1,5x)
+  und **Kamera im Auto** (Weit/Mittel/Nah = 1,3x/1x/0,8x). Beide stehen im Start- und Pausenmenü
+  unter Einstellungen direkt unter der Lenk-Empfindlichkeit, gelten sofort und werden im Save
+  gespeichert (`lookSensitivity`, `carCameraDistance`).
 
 ## Verkehr und Polizei
 
@@ -84,14 +94,21 @@ Stand: 18. Dezember 2026 · Spielseite: `/webgta` (Datei `web-gta.html`)
 
 - HUD: Leben, Rüstung, Geld, Waffe/Munition, Fahndungssterne, Fahrzeugtempo/Gang/Nitro,
   Missionsanzeige, Tutorial, Toasts, Pause- und „?“-Hilfe-Button.
-- Minimap mit Straßen, Distrikten, POIs, Missionsmarkern, Läden, Taxi-Ziel und Paketen.
-- Startmenü: Spielen, Weiter, Grafik, Lautstärke, Touch-Steuerung, Zielhilfe, Steuerungs-Hilfe.
-- Pausenmenü: Weiter, Neustart (mit Bestätigung), Einstellungen (inkl. Lenk-Empfindlichkeit
-  Niedrig/Normal/Hoch, Joystick Analog/Digital, Vibration An/Aus), Statistik, Erfolge, Hilfe.
+- **Minimap** (10 Hz): vorgerendertes Stadtbild mit Wasser, Strand, Parks, Straßen-Hierarchie,
+  Gebäuden, Wahrzeichen und Distriktnamen; dynamisch dazu POIs, gelber Missionsmarker,
+  Läden (orange/violett/pink), Taxistand (türkis), Taxiziel (orange), Kiezpakete (grün, nur bis
+  60 m), Fahndungsring, Nordpfeil, Spielerpfeil bzw. Auto-Symbol im Fahrzeug. Eine große Karte im
+  Pausenmenü gibt es nicht.
+- Startmenü: Spielen, Weiter, Grafik, Lautstärke, Touch-Steuerung, Zielhilfe, Kamera-Optionen,
+  Lenk-Empfindlichkeit, Joystick, Vibration, Steuerungs-Hilfe.
+- Pausenmenü: Weiter, Neustart (mit Bestätigung), Einstellungen (inkl. Lenk-Empfindlichkeit,
+  Kamera-Empfindlichkeit, Kamera im Auto, Joystick Analog/Digital, Vibration An/Aus), Statistik,
+  Erfolge, Hilfe.
 - Touch-Steuerung: analoger Joystick links (360° zu Fuß, Lenkung + Gas/Bremse im Auto), Buttons
   rechts (Gas, Bremse, Handbremse, Nitro/Sprint, Sprung, EIN/AUS, Waffe, Feuer, Nachladen, Zielen),
   im Auto zusätzlich HUPE und RADIO, oben links Pause und „?“.
-- Speichern in LocalStorage (`nebelhafen.save.v1`, inkl. Wetter), Autosave alle 30 s, „Weiter“ im Startmenü.
+- Speichern in LocalStorage (`nebelhafen.save.v1`, inkl. Wetter und Kameraeinstellungen), Autosave
+  alle 30 s, „Weiter“ im Startmenü.
 - Haptik/Vibration bei starkem Crash, Verhaftung und Missionserfolg mit Mindestabstand je Art
   (nur auf Geräten mit `navigator.vibrate`, im Pausenmenü an/aus, Standard an auf Touch, aus auf
   Desktop). Logik in `src/webgta/core/haptics.ts`.
@@ -133,7 +150,8 @@ Stand: 18. Dezember 2026 · Spielseite: `/webgta` (Datei `web-gta.html`)
 
 ## Offen / bekannte Grenzen
 
-Stand der Tests: `npm test` → **261 Tests grün** (18.12.2026, siehe `docs/WEB_GTA_RELEASE_CHECK.md`).
+Stand der Tests: `npm test` → **296 Tests grün** (18.12.2026, `npm test`). Der ältere Release-Check
+nennt noch 261 Tests.
 
 - **Echte Handy-/Desktop-FPS nicht gemessen**: Alle Messungen liefen im Software-Renderer der VM.
   Echte Geräte-FPS (Ziel: High/Medium 60, Low 30) stehen noch aus.
@@ -143,11 +161,13 @@ Stand der Tests: `npm test` → **261 Tests grün** (18.12.2026, siehe `docs/WEB
 - **Fotomodus am Handy / Touch** wurde in `0f08b5c` mit `e2e/webgta-photo.mjs` im Cloud-Browser
   mit Touch-Emulation geprüft (Desktop, Hoch- und Querformat, Pinch, Mission); die Logik ist per
   Unit-Test abgedeckt. Echte Handys wurden nur emuliert getestet.
-- **Offene Fehler aus `docs/WEB_GTA_TESTBERICHT_2.md`** (Stand `5417ddd`): M1 ESC im Laden öffnet
-  zusätzlich die Pause, M2 Missions-Hinweis auf Touch nicht antippbar, K1 Statistik „Distanz“/
-  „Spielzeit“ bleibt 0, K2 Radio-Overlay bleibt im Pausenmenü sichtbar, K3 Schattenfahrt-Start
-  liegt auf Bordsteinkanten. Frühere Punkte (Heisse Ware nach „Weiter“, Radio/Hupe und Tutorial
-  über HUD) sind in `68514e5` bzw. `683d98a` behoben.
+- **Keine große Karte im Pausenmenü**: Die Minimap unten links ist die einzige Karte. Im
+  Pausenmenü gibt es nur Einstellungen, Statistik, Erfolge und Hilfe.
+- **Fehler aus `docs/WEB_GTA_TESTBERICHT_2.md`**: M1 ESC im Laden, M2 Missions-Hinweis auf Touch,
+  K1 Statistik „Distanz“/„Spielzeit“, K2 Radio-Overlay im Pausenmenü und K3 Schattenfahrt-Start
+  sind in `7c65156` behoben. Weitere Logikfehler in Fahrzeugen, Verkehr, Polizei, Spieler,
+  Missionen und Gameplay sind in `1e06b6a` und `c301842` behoben. Ein neuer Browser-Bericht
+  (`WEB_GTA_TESTBERICHT_3.md`) ist in Arbeit.
 - **Vibration, Scheibenwischer und NPC-Bremslichter sind bewusst einfach gehalten**: Vibration nur
   auf Geräten mit `navigator.vibrate` und im Headless-Browser nicht prüfbar; Scheibenwischer nur
   zwei Arme am aktiven Auto; NPC-Bremslichter als zusätzliches Emissive-Overlay im Instancing.
@@ -160,9 +180,9 @@ Stand der Tests: `npm test` → **261 Tests grün** (18.12.2026, siehe `docs/WEB
 - **Texturgröße** wird beim Preset-Wechsel zur Laufzeit nicht neu geladen.
 - **Audio-Hörbarkeit** ist im Headless-Browser nicht prüfbar.
 - **Browser-Testberichte**: `docs/WEB_GTA_TESTBERICHT_2.md` beschreibt den Stand `5417ddd`, der
-  erste Bericht ist älter. Der Grafik-Pass `84f5a05`, die Geheimcodes und ein vollständiger neuer
-  Browser-Durchlauf auf dem aktuellen Stand stehen aus; Fotomodus am Handy ist über
-  `e2e/webgta-photo.mjs` abgedeckt (`0f08b5c`). E2E-Skripte brauchen
-  Playwright/Chromium, das in der VM nicht läuft.
+  erste Bericht ist älter. Fotomodus am Handy ist über `e2e/webgta-photo.mjs` abgedeckt
+  (`0f08b5c`). Ein vollständiger neuer Browser-Durchlauf auf dem aktuellen Stand (mit
+  Kamera-Optionen und neuer Stadt/Minimap) läuft in einem parallelen Chat und fehlt noch. E2E-Skripte
+  brauchen Playwright/Chromium, das in der VM nicht läuft.
 - **Repository-Ballast**: `e2e/results/` ist nicht in `.gitignore`; Screenshots aus mehreren Runden
   liegen im Repo.

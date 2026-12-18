@@ -62,10 +62,13 @@ Es gibt Tag und Nacht und manchmal Regen.
 - **Im Auto**: oben rechts erscheinen **HUPE** und **RADIO**.
 - **Oben links**: Pause, **?** für die Hilfe und der **Kamera-Knopf** für den Fotomodus.
 
-Tipp: In der Pause kannst du **Lenk-Empfindlichkeit** (Niedrig, Normal, Hoch), **Joystick**
-(Analog oder Digital), **Vibration** (An oder Aus) und die **Zielhilfe** (An oder Aus) einstellen.
-Die Zielhilfe ist standardmäßig an und hilft besonders am Handy beim Treffen. Vibration ist nur
-auf Geräten an, die sie unterstützen (am Handy standardmäßig an, am PC aus).
+Tipp: In der Pause kannst du **Lenk-Empfindlichkeit** (Niedrig, Normal, Hoch), **Kamera-Empfindlichkeit**
+(Niedrig, Normal, Hoch), **Kamera im Auto** (Weit, Mittel, Nah), **Joystick** (Analog oder Digital),
+**Vibration** (An oder Aus) und die **Zielhilfe** (An oder Aus) einstellen. Kamera-Empfindlichkeit
+ändert, wie schnell sich die Kamera mit Maus oder Finger dreht. Kamera im Auto ändert den Abstand
+der Fahrkamera. Beide Einstellungen findest du auch im Startmenü unter Einstellungen. Die Zielhilfe
+ist standardmäßig an und hilft besonders am Handy beim Treffen. Vibration ist nur auf Geräten an,
+die sie unterstützen (am Handy standardmäßig an, am PC aus).
 
 ## Die 5 Missionen
 
@@ -81,6 +84,22 @@ automatisch in das passende Auto ein.
 | **Heisse Ware** | Parkbucht am Hafenkai Eisenkai | Steig in den neongrünen Vipera RS. Sofort 2 Sterne Fahndung. Bring ihn zur Tiefgarage in der Lagunenbucht | 750 $ |
 
 Wenn eine Mission scheitert, kannst du sie mit **E** direkt am Startpunkt neu starten.
+
+## Die Minimap
+
+Unten links siehst du die Minimap. Sie zeigt die Stadt um dich herum: Straßen, Viertel, Wasser,
+Strand, Parks, Gebäude und die Namen der Viertel. Ein Pfeil zeigt, wo du bist und wohin du
+schaust. Im Auto wird daraus ein Auto-Symbol. Oben links ist der Nordpfeil. Die Farben und
+Marker bedeuten:
+
+- **Gelber Diamant:** Mission (Start oder Ziel)
+- **Orange, violett oder pink:** Läden (Werkstatt, Waffenladen, Imbiss)
+- **Türkis:** Taxistand
+- **Oranger Diamant:** Taxiziel während einer Fahrt
+- **Grün:** Kiezpakete in deiner Nähe (bis 60 m)
+- **Farbiger Ring um dich:** Fahndung. Rot zeigt die Verfolgung, orange die Suche.
+
+Eine größere Karte im Pausenmenü gibt es nicht. Die Minimap ist die einzige Karte.
 
 ## Läden und Preise
 

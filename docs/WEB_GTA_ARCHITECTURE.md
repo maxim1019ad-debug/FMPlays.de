@@ -50,8 +50,8 @@ src/webgta/
   vfx/                             VfxSystem, ParticlePool, DebrisPool, MeshPools, RainSystem, NightLights,
                                    Atmosphere, textures
   world/                           World, cityPlan, chunkBuilder, buildings, props, palm, roadGraph, colliders,
-                                   decals, materials, assets, realAssets, assetLods, atlasBatch, minimapData,
-                                   streamer, geo, types
+                                   decals, materials, assets, realAssets, assetLods, atlasBatch, minimapData
+                                   (vorgerendertes Stadtbild + world.minimap), streamer, geo, types
   vehicle/                         VehicleManager, VehiclePhysics, VehicleRig, VehicleShowcase, VehicleAssets,
                                    VehicleEffects, vehicleData, carTextures, drivingInput
   render/                          camera.ts (Third-Person-Orbitkamera mit Federung/Kollisionsschutz)
@@ -120,12 +120,19 @@ src/webgta/
 - **roadGraph.ts**: Knoten, Kanten, Spuren, Ampelschaltung (`getSignalPhase`).
 - **colliders.ts**: AABB-Kollision (`queryAABB`, `queryCircle`, `resolveCircle`).
 - **props.ts**: zerstörbare Props (`DestructiblePropSystem`, `ram`).
-- **buildings.ts / palm.ts / decals.ts / materials.ts / assets.ts / realAssets.ts / geo.ts / minimapData.ts**:
-  Gebäude, Palmen, Decals, Materialien, CC0-Assets, Minimap-Daten.
+- **buildings.ts / palm.ts / decals.ts / materials.ts / assets.ts / realAssets.ts / geo.ts**:
+  Gebäude, Palmen, Decals, Materialien, CC0-Assets. Seit `5992ea0` zusätzlich Wahrzeichen
+  (Leuchtturm, Rettungstürme, drei Kräne, Riesenrad), Hotel-Balkone, Rohrleitungen, Container,
+  höhere Türme mit Neon, Parkwege/Blumen/Bänke, Abbiegepfeile, Busspur, Zebrastreifen, Schilder,
+  Leitplanken, Pfützen und Billboards; Low nutzt günstige Palmen und leichtere Vegetation.
+- **minimapData.ts**: baut einmalig `MinimapData` (Weltgrenzen, Distrikte, Straßen mit Hierarchie,
+  Wasser/Strand, Stege, Gebäude-Blöcke, Grünflächen, Wahrzeichen, POIs, Farben) aus `cityPlan.ts`.
+  `getMinimapData()` cached das Ergebnis; `World.minimap` liefert es an die UI.
 
 ### `vehicle/`
 - **VehicleManager.ts**: aktives Fahrzeug, Ein-/Aussteigen, Spawn, Kavern, LOD (`updateLodOnly`),
-  `getDrivingInputState()`, `damageActive()`.
+  `getDrivingInputState()`, `damageActive()`, `setLookSensitivity()` und `setCarCameraDistance()`
+  für die Fahrkamera.
 - **VehiclePhysics.ts**: Arcade-Fahrphysik (Gas, Bremse, Lenkung, Grip, Drift, Handbremse, Nitro,
   Schaden, Zerstörung).
 - **VehicleRig.ts / VehicleAssets.ts / carTextures.ts**: prozedurale und GLB-Fahrzeugmodelle,
@@ -137,11 +144,14 @@ src/webgta/
 
 ### `render/`
 - **camera.ts**: `ThirdPersonCamera` (kritisch gedämpfte Federn, Kollisionsschutz per AABB/Mesh,
-  dynamischer FOV bei Sprint/Nitro, Auto-Ausrichtung beim Fahren). Wird von Fahrzeug-Showcase und
+  dynamischer FOV bei Sprint/Nitro, Auto-Ausrichtung beim Fahren). `setLookSensitivityScale()`
+  skaliert die Blickgeschwindigkeit (0,6/1/1,5), `setDriveDistanceScale()` den Fahrkamera-Abstand
+  (0,8/1/1,3); die Kollision bleibt aktiv. Wird von Fahrzeug-Showcase und
   `player/ThirdPersonCamera`-Tests genutzt.
 
 ### `player/`
-- **PlayerModule.ts**: Fassade für Spieler, Kamera, Kampf, HUD, Zielhilfe (`setAimAssistEnabled`).
+- **PlayerModule.ts**: Fassade für Spieler, Kamera, Kampf, HUD, Zielhilfe (`setAimAssistEnabled`),
+  Kamera-Empfindlichkeit (`setLookSensitivity`).
 - **PlayerController.ts**: Bewegung zu Fuß (WASD, Sprint mit Ausdauer, Sprung, Ducken), Leben,
   Rüstung, Geld, Respawn (`hospital`/`police`/`mission`).
 - **PlayerRig.ts**: Spielermodell.
@@ -173,18 +183,34 @@ src/webgta/
 
 ### `ui/`
 - **GameUi.ts**: Fassade für HUD, Minimap, Menüs, Touch-Steuerung, Start/Pause/Neustart/Weiter,
-  Preset-/Lautstärke-/Touch-/Zielhilfe-/Lenk-/Joystick-/Vibrationseinstellungen, Haptics, Speichern.
+  Preset-/Lautstärke-/Touch-/Zielhilfe-/Lenk-/Kamera-/Joystick-/Vibrationseinstellungen (inkl.
+  Callbacks `onLookSensitivity`, `onCarCameraDistance`), Haptics, Speichern.
+- **Minimap.ts**: zeichnet höchstens 10-mal pro Sekunde (Standard `maxFps` 10) nur bei Änderungen.
+  Das Stadtbild (Distrikte, Wasser mit heller Kante, Strand, Parks, Gebäude, Straßen-Hierarchie,
+  Stege, Wahrzeichen, Distriktnamen) wird einmal in ein Offscreen-Canvas (1600×1600) vorgerendert
+  und als Ausschnitt (200 m) kopiert. Dynamisch sind Marker: Missionsziel (gelb), Läden
+  (orange/violett/pink), Taxistand (türkis), Taxiziel (orange), Kiezpakete (grün, bis 60 m), POIs,
+  Fahndungsring, Nordpfeil, Spielerpfeil bzw. Auto-Symbol im Fahrzeug. Ohne Daten erscheint ein
+  Platzhalter („Karte lädt …“).
 - **Hud.ts**: HUD (Leben, Rüstung, Geld, Waffe/Munition, Fahndungssterne, Fahrzeugtempo/Nitro,
   Missionsanzeige, Tutorial, Toasts, Pause- und „?“-Hilfe-Button).
-- **Minimap.ts**: Canvas-Minimap (Straßen, Distrikte, POIs, Missionsmarker, Läden, Taxi, Pakete).
 - **Menus.ts**: Start- und Pausenmenü (Spielen/Weiter, Neustart mit Bestätigung, Einstellungen
-  inkl. Lenk-Empfindlichkeit, Joystick-Modus und Vibration, Statistik, Erfolge, aufklappbare
-  Steuerungs-Hilfe).
+  inkl. Lenk-Empfindlichkeit, Kamera-Empfindlichkeit, Kamera im Auto, Joystick-Modus und
+  Vibration, Statistik, Erfolge, aufklappbare Steuerungs-Hilfe). Eine große Karte im Pausenmenü
+  gibt es nicht.
 - **TouchControls.ts**: sichtbare Touch-Steuerung: analoger Joystick links, Buttons rechts (Gas,
   Bremse, Handbremse, Nitro/Sprint, Sprung, EIN/AUS, Waffe, Feuer, Nachladen, Zielen), Wischgeste
   für Kamera.
 - **content.ts**: zentrale Texte (Tutorials, `CONTROL_HELP`, Toasts, Button-Labels).
-- **minimapData.ts / ui.css**: Minimap-Typen, komplettes UI-CSS.
+- **minimapData.ts / ui.css**: Datenvertrag für die Minimap (`MinimapData`, `MinimapDataProvider`),
+  komplettes UI-CSS.
+
+**Minimap-Datenfluss:** `world/minimapData.ts` → `World.minimap` → `main.ts` ruft
+`ui.setMinimapData(world.minimap)` auf → `GameUi` → `Hud.setMinimapData` → `Minimap.setData`.
+Alternativ kann die UI einen Provider setzen (`ui.setMinimapProvider(() => world?.minimap ?? null)`),
+solange die Welt lädt. Die Minimap baut daraus einmal das vorgerenderte Stadtbild und zeichnet pro
+Tick nur die dynamischen Marker. `Hud` versorgt sie mit Spielerposition, Fahrzeugstatus, Ziel,
+Läden, Taxi, Paketen und Fahndung.
 
 ### `save/`
 - **SaveManager.ts**: LocalStorage-Spielstand (`nebelhafen.save.v1`), Validierung/Sanitizing,
@@ -192,6 +218,8 @@ src/webgta/
   `updateWeather`, `updateMissions`, `updatePickups`, `updateStats`, `updateSettings`, `setAchievement`),
   `attachToBus(bus)`, Autosave (30 s), `resetProgress()` (behält Einstellungen). Ein alter
   Wetter-Schlüssel `webgta.weather.v1` wird beim Laden einmalig übernommen und danach entfernt.
+  Faktoren: `lookSensitivityFactor()` (Niedrig 0,6 / Normal 1 / Hoch 1,5) und
+  `carCameraDistanceFactor()` (Nah 0,8 / Mittel 1 / Weit 1,3).
 
 ### `audio/`
 - **GameAudio.ts**: Koordinator für Hupe, Radio, Ambience, Zusatz-Effekte; Tasten im Auto:
@@ -379,8 +407,15 @@ AE/OE/UE); gesperrt in Pause, Menü, Fotomodus und Eingabefeldern. Liste und Wir
 - `settings`: `preset` (`low`/`medium`/`high`), `volume` (0..1), `touchControls`
   (`auto`/`on`/`off`), `aimAssist` (bool, Standard `true`), `steeringSensitivity`
   (`low`/`normal`/`high`, Standard `normal`), `joystickMode` (`analog`/`digital`, Standard `analog`),
+  `lookSensitivity` (`low`/`normal`/`high`, Standard `normal`, Faktor 0,6/1/1,5),
+  `carCameraDistance` (`near`/`medium`/`far`, Standard `medium`, Faktor 0,8/1/1,3),
   `vibration` (bool, Standard per Option `defaultSettings`: an auf Touch, aus auf Desktop)
 - `achievements`: `{ [id]: true }`
+
+Debug: `window.__webgta.getState().settings` liefert `lookSensitivity` und `carCameraDistance`.
+Unbekannte Werte werden beim Laden verworfen und auf die Standardwerte gesetzt.
+Im Pausen-/Startmenü stehen beide Optionen unter Einstellungen direkt unter der
+Lenk-Empfindlichkeit; die Kamera übernimmt sie sofort.
 
 Verhalten: Fehlende Felder werden mit Startwerten gefüllt (`sanitizeSave`), defekte oder falsche
 Versionen werden zurückgesetzt (Status `corrupt`/`version`). Gespeichert wird beim Pausieren, alle
@@ -428,12 +463,13 @@ behält aber die Einstellungen.
 
 ## 11. Tests und E2E
 
-- **Unit-/Logiktests**: `npm test` (Node-Test-Runner mit `tsx`), aktuell **261 Tests** grün
-  (Stand 18.12.2026, bestätigt in `docs/WEB_GTA_RELEASE_CHECK.md`). Abgedeckt u. a. EventBus,
+- **Unit-/Logiktests**: `npm test` (Node-Test-Runner mit `tsx`), aktuell **296 Tests** grün
+  (Stand 18.12.2026, `npm test`; der ältere Release-Check nennt 261). Abgedeckt u. a. EventBus,
   GameLoop, Input-Bindings/Touch-Puffer, Tag-/Nacht-Zyklus, Wetter, Presets, Welt/Ampeln/Props/
   Atlas, Fahrphysik, Fahrzeugeingabe (inkl. Lenk-Empfindlichkeit/Joystick-Modus), Spieler/Kamera/
-  Zielhilfe, Verkehrsvisuals, Polizei/Fahndung, Missionen (alle 5), Save (inkl. Einstellungen und
-  Wetter), Haptik, Audio/Radio, Läden, Extras (Taxi/Pakete), Erfolge, Fotomodus und Geheimcodes.
+  Zielhilfe, Verkehrsvisuals, Polizei/Fahndung, Missionen (alle 5), Save (inkl. Einstellungen,
+  Kameraeinstellungen und Wetter), Haptik, Audio/Radio, Läden, Extras (Taxi/Pakete), Erfolge,
+  Fotomodus und Geheimcodes.
 - **Strict-Typecheck**: `npx tsc -p tsconfig.webgta.json --noEmit` (nur `src/webgta`, strict,
   `noUnusedLocals`, `noUnusedParameters`, `noImplicitReturns`).
 - **E2E**: `e2e/webgta-e2e.mjs` (Playwright, Desktop + Touch 844×390/390×844 + Missionen),
@@ -469,6 +505,7 @@ behält aber die Einstellungen.
 - `e2e/README.md` beschreibt nur `webgta-e2e.mjs`; die drei neueren Skripte (`webgta-fixes.mjs`,
   `webgta-mobile.mjs`, `webgta-features.mjs`) fehlen dort. `e2e/results/` ist nicht in `.gitignore`.
 - Audio ist im Headless-Browser nicht hörbar prüfbar; echte Handys wurden nur emuliert getestet.
-- Zwei parallele Chats ändern aktuell `ui/*`, `gameplay/Shops`, Missionen, Save und `main.ts`
-  (Handy-Test Fotomodus/Feinschliff und Fehler aus Testbericht 2); `docs/WEB_GTA_TESTBERICHT_2.md`
-  und E2E-Skripte können sich noch ändern.
+- Parallele Chats arbeiten aktuell an `e2e/` + `docs/WEB_GTA_TESTBERICHT_3.md` (Gesamt-Browsertest)
+  und an `world/*`, `gfx/*`, `vfx/*`, `main.ts` (Blocker beheben). `docs/WEB_GTA_TESTBERICHT_2.md`
+  beschreibt den älteren Stand; neue Browser-/E2E-Ergebnisse können sich noch ändern. Ein neuer
+  Browser-Bericht auf dem aktuellen Stand steht aus.
