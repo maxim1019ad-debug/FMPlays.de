@@ -4,17 +4,32 @@ import { AudioEngine } from '../core/AudioEngine';
 import { AmbientAudio } from './AmbientAudio';
 import { GameAudio } from './GameAudio';
 import { HORN_CONFIG, HornAudio } from './HornAudio';
-import { RADIO_STATIONS, RadioAudio, nextRadioStation } from './RadioAudio';
+import {
+  RADIO_STATIONS,
+  RadioAudio,
+  nextRadioStation,
+  sectionPositionAtStep,
+  stationLoopBars,
+} from './RadioAudio';
 import { SfxAudio } from './SfxAudio';
+import { VehicleAudio } from './VehicleAudio';
 
 /* ------------------------------------------------------------------ Fake Web Audio */
 
 class FakeParam {
   value = 0;
-  setValueAtTime(): void {}
-  linearRampToValueAtTime(): void {}
-  exponentialRampToValueAtTime(): void {}
-  setTargetAtTime(): void {}
+  setValueAtTime(value: number): void {
+    this.value = value;
+  }
+  linearRampToValueAtTime(value: number): void {
+    this.value = value;
+  }
+  exponentialRampToValueAtTime(value: number): void {
+    this.value = value;
+  }
+  setTargetAtTime(value: number): void {
+    this.value = value;
+  }
   cancelScheduledValues(): void {}
 }
 
@@ -55,8 +70,23 @@ class FakeBufferSource extends FakeNode {
   loop = false;
   playbackRate = new FakeParam();
   onended: (() => void) | null = null;
-  start(): void {}
-  stop(): void {}
+  started = false;
+  stopped = false;
+  start(): void {
+    this.started = true;
+  }
+  stop(): void {
+    this.stopped = true;
+  }
+}
+
+class FakeWaveShaper extends FakeNode {
+  curve: unknown = null;
+  oversample = 'none';
+}
+
+class FakeStereoPanner extends FakeNode {
+  pan = new FakeParam();
 }
 
 class FakeCompressor extends FakeNode {
@@ -72,7 +102,7 @@ class FakeContext {
   currentTime = 0;
   sampleRate = 48000;
   destination = new FakeNode();
-  created = { oscillators: 0, gains: 0, filters: 0, sources: 0 };
+  created = { oscillators: 0, gains: 0, filters: 0, sources: 0, shapers: 0 };
   createGain(): FakeGain {
     this.created.gains += 1;
     return new FakeGain();
@@ -89,11 +119,22 @@ class FakeContext {
     this.created.sources += 1;
     return new FakeBufferSource();
   }
+  createWaveShaper(): FakeWaveShaper {
+    this.created.shapers += 1;
+    return new FakeWaveShaper();
+  }
+  createStereoPanner(): FakeStereoPanner {
+    return new FakeStereoPanner();
+  }
   createBuffer(_channels: number, length: number): { getChannelData: () => Float32Array } {
     return { getChannelData: () => new Float32Array(length) };
   }
   createDynamicsCompressor(): FakeCompressor {
     return new FakeCompressor();
+  }
+  suspend(): Promise<void> {
+    this.state = 'suspended';
+    return Promise.resolve();
   }
   resume(): Promise<void> {
     this.state = 'running';
@@ -131,17 +172,73 @@ test('Radio: Sender-Reihenfolge aus → 1 → 2 → 3 → aus', () => {
   assert.equal(index, 2);
   index = nextRadioStation(index);
   assert.equal(index, -1);
-  // Fiktive Namen, keine echten Marken.
+  assert.deepEqual(
+    RADIO_STATIONS.map((s) => s.style),
+    ['synthwave', 'lofi', 'rock'],
+  );
+  // Fiktive Namen, keine echten Marken; BPM-Rahmen je Stil.
+  const [neon, loft, stahl] = RADIO_STATIONS;
+  assert.ok(neon!.bpm >= 100 && neon!.bpm <= 115);
+  assert.ok(loft!.bpm >= 75 && loft!.bpm <= 90);
+  assert.ok(stahl!.bpm >= 125 && stahl!.bpm <= 140);
   for (const station of RADIO_STATIONS) {
     assert.ok(station.name.length > 0);
-    assert.equal(station.chords.length, 4);
-    assert.equal(station.bass.length, 16);
-    assert.equal(station.arp.length, 16);
-    assert.equal(station.lead.length, 32);
-    assert.equal(station.kick.length, 16);
-    assert.equal(station.snare.length, 16);
-    assert.equal(station.hat.length, 16);
+    assert.ok(station.tagline.length > 0);
+    assert.ok(station.sections.length >= 2, `${station.name}: mindestens 2 Abschnitte`);
   }
+});
+
+test('Radio: Abschnitte wechseln (mindestens 2 Patterns) und wiederholen sich sauber', () => {
+  for (const station of RADIO_STATIONS) {
+    assert.ok(station.sections.length >= 2);
+    const loopBars = stationLoopBars(station);
+    assert.ok(loopBars >= 8, `${station.name}: Loop lang genug`);
+    const seen = new Set<number>();
+    let previousSection = -1;
+    let previousBar = -1;
+    for (let step = 0; step < loopBars * 16; step += 16) {
+      const pos = sectionPositionAtStep(station, step);
+      seen.add(pos.sectionIndex);
+      if (pos.stepInBar !== 0) continue;
+      if (previousSection >= 0) {
+        const expectedBars = station.sections[previousSection]!.chords.length;
+        if (pos.barInSection === 0) {
+          assert.equal(
+            pos.sectionIndex,
+            (previousSection + 1) % station.sections.length,
+            `${station.name}: Abschnitte wechseln der Reihe nach`,
+          );
+        } else {
+          assert.equal(pos.barInSection, previousBar + 1, 'Takt im Abschnitt zählt hoch');
+        }
+        assert.ok(expectedBars >= 1);
+      }
+      previousSection = pos.sectionIndex;
+      previousBar = pos.barInSection;
+    }
+    assert.equal(seen.size, station.sections.length, `${station.name}: alle Abschnitte kommen vor`);
+    // Nach einem kompletten Loop beginnt wieder Abschnitt 0.
+    const wrapped = sectionPositionAtStep(station, loopBars * 16);
+    assert.equal(wrapped.sectionIndex, 0);
+    assert.equal(wrapped.barInSection, 0);
+    // Pattern-Arrays der Abschnitte sind gefüllt und enthalten echte Noten.
+    for (const section of station.sections) {
+      assert.ok(section.chords.length >= 1);
+      assert.ok(section.kick.length >= 16);
+      assert.ok(section.snare.length >= 16);
+      assert.ok(section.hat.length >= 16);
+      assert.ok(section.bass.length >= 16);
+      assert.ok(section.bass.some((v) => v >= 0), `${station.name}/${section.id}: Bass-Pattern`);
+      const hasLeadOrRiff =
+        (section.lead?.some((v) => v >= 0) ?? false) || (section.guitar?.some((v) => v >= 0) ?? false);
+      assert.ok(hasLeadOrRiff, `${station.name}/${section.id}: Melodie oder Riff`);
+    }
+  }
+  // Stile sind wirklich verschieden: Rock nutzt Gitarren-Riffs, Synthwave/Lo-Fi Akkorde.
+  assert.ok(RADIO_STATIONS[0]!.sections.every((s) => s.pad === true));
+  assert.ok(RADIO_STATIONS[1]!.sections.every((s) => (s.keys?.length ?? 0) >= 16));
+  assert.ok(RADIO_STATIONS[2]!.sections.every((s) => (s.guitar?.length ?? 0) >= 16));
+  assert.ok(RADIO_STATIONS[2]!.sections.every((s) => (s.guitarChords?.length ?? 0) >= 16));
 });
 
 test('Hupe: Konfiguration für Auto und LKW', () => {
@@ -165,6 +262,9 @@ test('AudioEngine: Master, Radio- und Effekt-Pegel werden gesetzt', async () => 
   assert.ok(engine.sfxBusNode);
   assert.ok(engine.ambienceBusNode);
   assert.ok(engine.noiseBufferData);
+  // Tab-Wechsel: suspend/resume ohne Fehler.
+  engine.suspend();
+  engine.resume();
   engine.dispose();
 });
 
@@ -218,12 +318,94 @@ test('Radio: Schalter wechselt Sender, Sequencer erzeugt Nodes, aussteigen pausi
   assert.equal(ctx.created.oscillators + ctx.created.sources, beforeMuted);
   radio.toggleMute();
 
-  // Aussteigen pausiert.
+  // Aussteigen pausiert (weit weg vom Auto).
   radio.setInVehicle(false);
   const beforeExit = ctx.created.oscillators + ctx.created.sources;
   radio.update(0.016);
   assert.equal(ctx.created.oscillators + ctx.created.sources, beforeExit);
 
+  radio.dispose();
+  engine.dispose();
+});
+
+test('Radio: Senderwechsel mit Crossfade + Tuning, alle 3 Sender erzeugen Klänge über mehrere Takte', async () => {
+  const { engine, ctx } = await createEngine();
+  const radio = new RadioAudio(engine);
+  radio.setInVehicle(true);
+
+  for (let stationIndex = 0; stationIndex < 3; stationIndex += 1) {
+    assert.equal(radio.cycleStation(), stationIndex);
+    const before = ctx.created.oscillators + ctx.created.sources;
+    // Tuning-Rauschgeräusch + neuer Deck mit sofortigen Noten.
+    radio.update(0.016);
+    assert.ok(ctx.created.oscillators + ctx.created.sources > before, 'Senderwechsel erzeugt Tuning + Noten');
+    // Über ~12 Sekunden AudioContext-Zeit laufen lassen (damit Abschnitte wechseln).
+    let sawWave = 0;
+    let notes = 0;
+    for (let i = 0; i < 160; i += 1) {
+      ctx.currentTime += 0.08;
+      radio.update(0.08);
+      sawWave = ctx.created.shapers;
+      notes = ctx.created.oscillators + ctx.created.sources;
+    }
+    assert.ok(notes > before, `Sender ${stationIndex} erzeugt laufend Noten`);
+    if (stationIndex === 2) {
+      assert.ok(sawWave > 0, 'Rock nutzt Waveshaper für verzerrte Gitarren');
+    }
+  }
+  radio.dispose();
+  engine.dispose();
+});
+
+test('Radio: Stumm pausiert sauber, Nähe zum Auto spielt leise weiter, Menü-Musik startet/stoppt', async () => {
+  const { engine, ctx } = await createEngine();
+  const radio = new RadioAudio(engine);
+  radio.setInVehicle(true);
+  radio.cycleStation();
+  ctx.currentTime = 0.1;
+  radio.update(0.016);
+  const before = ctx.created.oscillators + ctx.created.sources;
+  assert.ok(before > 0);
+
+  // Stumm: keine neuen Noten, aber Sender bleibt erhalten.
+  radio.toggleMute();
+  const mutedBefore = ctx.created.oscillators + ctx.created.sources;
+  for (let i = 0; i < 5; i += 1) {
+    ctx.currentTime += 0.1;
+    radio.update(0.1);
+  }
+  assert.equal(ctx.created.oscillators + ctx.created.sources, mutedBefore, 'Stumm pausiert');
+  radio.toggleMute();
+  ctx.currentTime += 0.1;
+  radio.update(0.016);
+  assert.ok(ctx.created.oscillators + ctx.created.sources > mutedBefore, 'Nach Stumm weiter');
+
+  // Aussteigen, aber in Autonähe: Radio läuft leise weiter.
+  radio.setInVehicle(false);
+  radio.setNearVehicle(true);
+  const nearBefore = ctx.created.oscillators + ctx.created.sources;
+  for (let i = 0; i < 10; i += 1) {
+    ctx.currentTime += 0.1;
+    radio.update(0.1);
+  }
+  assert.ok(ctx.created.oscillators + ctx.created.sources > nearBefore, 'Nähe spielt leise weiter');
+
+  // Menü-Musik (Startmenü/Pause): eigener Loop, stoppt wieder sauber.
+  radio.setNearVehicle(false);
+  radio.setMenuMode(true);
+  const menuBefore = ctx.created.oscillators + ctx.created.sources;
+  ctx.currentTime += 0.1;
+  radio.update(0.016);
+  assert.ok(ctx.created.oscillators + ctx.created.sources > menuBefore, 'Menü-Musik erzeugt Noten');
+  assert.equal(radio.isMenuMusicActive, true);
+  radio.setMenuMode(false);
+  for (let i = 0; i < 40; i += 1) {
+    ctx.currentTime += 0.1;
+    radio.update(0.1);
+  }
+  assert.equal(radio.isMenuMusicActive, false, 'Menü-Musik blendet aus und wird entfernt');
+
+  radio.dispose();
   radio.dispose();
   engine.dispose();
 });
@@ -241,10 +423,57 @@ test('Ambience: baut Stadt/Wind/Regen/Meer und reagiert auf Regen und Tempo', as
   engine.dispose();
 });
 
-test('Sfx: alle Zusatz-Effekte erzeugen Nodes ohne Fehler', async () => {
+test('Ambience: Möwen tags, Mücken/Sirene nachts, Donner bei Starkregen (dezent, gelegentlich)', async () => {
+  const { engine, ctx } = await createEngine();
+  const ambient = new AmbientAudio(engine);
+  ambient.update(0.016, 0, 0, 50, { nightFactor: 0, dayFactor: 1 });
+  const baseOsc = ctx.created.oscillators;
+  // ~60 s Strand-Tag: Möwen (Oszillatoren) sollten mindestens einmal kommen.
+  for (let i = 0; i < 240; i += 1) {
+    ctx.currentTime += 0.25;
+    ambient.update(0.25, 0, 0, 50, { nightFactor: 0, dayFactor: 1 });
+  }
+  assert.ok(ctx.created.oscillators > baseOsc, 'Möwen rufen tags am Strand');
+
+  const nightOsc = ctx.created.oscillators;
+  // ~100 s Nacht in der Stadt: Mücken und/oder ferne Sirene.
+  for (let i = 0; i < 400; i += 1) {
+    ctx.currentTime += 0.25;
+    ambient.update(0.25, 0, 0, 500, { nightFactor: 0.9, dayFactor: 0.1 });
+  }
+  assert.ok(ctx.created.oscillators > nightOsc, 'Nachts Mücken/ferne Sirene');
+
+  const rainSources = ctx.created.sources;
+  // ~30 s Starkregen: Donner (Rauschquelle + Sub-Oszillator).
+  for (let i = 0; i < 120; i += 1) {
+    ctx.currentTime += 0.25;
+    ambient.update(0.25, 0, 1, 500, { nightFactor: 0.2, dayFactor: 0.8 });
+  }
+  assert.ok(ctx.created.sources > rainSources, 'Donner bei starkem Schauer');
+  ambient.dispose();
+  engine.dispose();
+});
+
+test('Ambience: Low-Quality spart Schichten', async () => {
+  const { engine, ctx } = await createEngine();
+  const ambient = new AmbientAudio(engine);
+  ambient.setLowQuality(true);
+  ambient.update(0.016, 0, 0, 500);
+  assert.equal(ambient.isBuilt, true);
+  // Ohne Stimmen- und Böen-LFO weniger Quellen/Oszillatoren als im Normalmodus.
+  assert.ok(ctx.created.sources <= 4);
+  ambient.dispose();
+  engine.dispose();
+});
+
+test('Sfx: alle Zusatz-Effekte inkl. Belohnungen/Missions-Jingles erzeugen Nodes ohne Fehler', async () => {
   const { engine, ctx } = await createEngine();
   const sfx = new SfxAudio(engine);
   const before = ctx.created.oscillators + ctx.created.sources;
+  sfx.playFootstep('asphalt', 1);
+  sfx.playFootstep('concrete', 0.8);
+  sfx.playFootstep('grass', 0.7);
+  sfx.playFootstep('sand', 0.9);
   sfx.playFootstep('hard', 1);
   sfx.playFootstep('soft', 0.6);
   sfx.playJump();
@@ -256,9 +485,45 @@ test('Sfx: alle Zusatz-Effekte erzeugen Nodes ohne Fehler', async () => {
   sfx.playDoor(true);
   sfx.playDoor(false);
   sfx.playNitroIgnite();
+  sfx.playCash();
+  sfx.playMissionSuccess();
+  sfx.playMissionFail();
   assert.ok(ctx.created.oscillators + ctx.created.sources > before);
   sfx.dispose();
   engine.dispose();
+});
+
+test('VehicleAudio: Motor folgt Drehzahl, Schub bei Gaswegnehmen, Fehlzündung bei Schaden', async () => {
+  const g = globalThis as unknown as { window?: unknown };
+  const previous = g.window;
+  g.window = { AudioContext: FakeContext };
+  const vehicleAudio = new VehicleAudio(null);
+  const ok = await vehicleAudio.unlock();
+  g.window = previous;
+  assert.equal(ok, true);
+  const ctx = (vehicleAudio as unknown as { ctx: FakeContext }).ctx;
+  assert.ok(ctx);
+
+  vehicleAudio.update(0.016, { rpm: 850, load: 0, speed: 0, slip: 0, nitro: false, siren: false });
+  const beforeRev = ctx.created.oscillators + ctx.created.sources;
+  // Beschleunigen: hohe Drehzahl, dann Gas wegnehmen → Overrun-Pops.
+  vehicleAudio.update(0.016, { rpm: 6500, load: 1, speed: 28, slip: 0, nitro: false, siren: false });
+  ctx.currentTime += 0.05;
+  vehicleAudio.update(0.016, { rpm: 6000, load: 0, speed: 26, slip: 0.8, nitro: false, siren: false });
+  assert.ok(ctx.created.oscillators + ctx.created.sources > beforeRev, 'Schub-Pops beim Gaswegnehmen');
+
+  // Schaden: Fehlzündungen entstehen mit der Zeit (Timer).
+  vehicleAudio.setDamage(0.2);
+  const beforeDamage = ctx.created.oscillators + ctx.created.sources;
+  for (let i = 0; i < 80; i += 1) {
+    ctx.currentTime += 0.06;
+    vehicleAudio.update(0.06, { rpm: 2500, load: 0.4, speed: 12, slip: 0, nitro: false, siren: false });
+  }
+  assert.ok(ctx.created.oscillators + ctx.created.sources > beforeDamage, 'Fehlzündungen bei Schaden');
+
+  vehicleAudio.silenceEngine();
+  vehicleAudio.dispose();
+  vehicleAudio.dispose();
 });
 
 test('GameAudio: Konstruktor und dispose ohne AudioContext (vor unlock) fehlerfrei', () => {
@@ -317,6 +582,7 @@ test('GameAudio: Konstruktor und dispose ohne AudioContext (vor unlock) fehlerfr
       touchDevice: false,
     });
     gameAudio.update(0.016);
+    gameAudio.dispose();
     gameAudio.dispose();
     engine.dispose();
   } finally {

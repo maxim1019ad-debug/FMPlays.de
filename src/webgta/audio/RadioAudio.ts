@@ -2,16 +2,19 @@ import type { AudioEngine } from '../core/AudioEngine';
 
 /**
  * Prozedurales Autoradio: 3 fiktive Sender, komplett per Web-Audio-Synthese erzeugt.
- * Jeder Sender ist ein 16-Schritt-Sequencer (4 Takte = 64 Schritte Schleife) mit
- * Bass, Drums, Akkorden und Melodie. Die Planung läuft über die AudioContext-Zeit
- * (Lookahead ~0,14 s), nicht über Timer – dadurch bleibt der Takt auch bei
- * Frameschwankungen stabil. Alle Noten laufen über den Musik-Bus der AudioEngine
- * (Radio-Lautstärke) und damit über den Master-Kompressor.
+ * Jeder Sender besteht aus mehreren Abschnitten (Sections) mit eigenen Akkorden,
+ * Bass-, Gitarren-/Pad-/Melodie-Patterns und Drum-Patterns. Die Abschnitte wechseln
+ * automatisch (A → B → A → …), damit die Musik abwechslungsreich bleibt.
+ *
+ * Geplant wird über die AudioContext-Zeit (Lookahead-Scheduler), nicht über Timer.
+ * Beim Senderwechsel laufen zwei Decks mit 1,2 s Crossfade; dazu ein kurzes
+ * Tuning-/Rauschgeräusch. Alle Stimmen hängen am Radio-Bus der AudioEngine
+ * (Radio-Lautstärke → Master → Kompressor).
  *
  * Sender (fiktiv, keine echten Marken oder Songs):
- *   1. Neonwelle 98.6   – Synthwave / Elektro (Arpeggios, Pad, treibender Bass)
- *   2. Hafenloft 87.9   – Lo-Fi / Hip-Hop (geswingte Beats, weiche Akkorde)
- *   3. Stahl & Strom 104.5 – Rock / Synth-Gitarren (Powerchords, Riff, treibende Drums)
+ *   1. Neonwelle 98.6       – Synthwave (Bass-Line, Arpeggio, Pad, Kick/Snare/Hat)
+ *   2. Hafenloft 87.9       – Lo-Fi Hip-Hop (warmes E-Piano, weicher Kick, Swung-Hats, Vinyl)
+ *   3. Stahl & Strom 104.5  – Rock (verzerrte Gitarren-Riffs per Waveshaper, Bass, treibende Drums)
  */
 
 export type RadioStyle = 'synthwave' | 'lofi' | 'rock';
@@ -23,6 +26,33 @@ export interface RadioChord {
   readonly tones: readonly number[];
 }
 
+export interface RadioSectionDef {
+  readonly id: string;
+  /** Akkorde, ein Akkord pro Takt; die Anzahl bestimmt die Takte des Abschnitts. */
+  readonly chords: readonly RadioChord[];
+  /** Pattern-Arrays: 16 Schritte (ein Takt) oder Vielfache (32/64) für längere Figuren. */
+  readonly kick: readonly number[];
+  readonly snare: readonly number[];
+  readonly hat: readonly number[];
+  readonly openHat?: readonly number[];
+  /** Bass: Halbton-Offset vom Akkord-Grundton oder -1 (Pause). */
+  readonly bass: readonly number[];
+  /** Arpeggio: Index in chord.tones oder -1. */
+  readonly arp?: readonly number[];
+  /** Melodie: absolute MIDI-Note oder -1. */
+  readonly lead?: readonly number[];
+  /** Pad durchgehend pro Takt (Synthwave). */
+  readonly pad?: boolean;
+  /** E-Piano-Akzent-Schritte pro Takt (Lo-Fi), 1 = Akkord anschlagen. */
+  readonly keys?: readonly number[];
+  /** Rock-Riff: Halbton-Offset vom Akkord-Grundton oder -1. */
+  readonly guitar?: readonly number[];
+  /** Powerchord-Schläge (1 = Schlag) für die verzerrte Gitarre. */
+  readonly guitarChords?: readonly number[];
+  /** Crash-Becken am ersten Schritt des Abschnitts. */
+  readonly startCrash?: boolean;
+}
+
 export interface RadioStationDef {
   readonly id: string;
   readonly name: string;
@@ -31,17 +61,7 @@ export interface RadioStationDef {
   readonly style: RadioStyle;
   /** Swing-Anteil auf ungeraden 16teln (0 = gerade). */
   readonly swing: number;
-  /** 4 Akkorde, einer pro Takt. */
-  readonly chords: readonly RadioChord[];
-  /** 16 Schritte: Halbton-Offset vom Akkord-Grundton oder -1 (Pause). */
-  readonly bass: readonly number[];
-  /** 16 Schritte: Index in chord.tones oder -1 (Pause). */
-  readonly arp: readonly number[];
-  /** 32 Schritte (2 Takte): absolute MIDI-Note oder -1 (Pause). */
-  readonly lead: readonly number[];
-  readonly kick: readonly number[];
-  readonly snare: readonly number[];
-  readonly hat: readonly number[];
+  readonly sections: readonly RadioSectionDef[];
 }
 
 export const RADIO_STATIONS: readonly RadioStationDef[] = [
@@ -52,21 +72,52 @@ export const RADIO_STATIONS: readonly RadioStationDef[] = [
     bpm: 112,
     style: 'synthwave',
     swing: 0,
-    chords: [
-      { root: 45, tones: [0, 3, 7, 12] }, // Am
-      { root: 41, tones: [0, 4, 7, 12] }, // F
-      { root: 48, tones: [0, 4, 7, 12] }, // C
-      { root: 43, tones: [0, 4, 7, 12] }, // G
+    sections: [
+      {
+        id: 'cruise',
+        chords: [
+          { root: 45, tones: [0, 3, 7, 12] }, // Am
+          { root: 41, tones: [0, 4, 7, 12] }, // F
+          { root: 48, tones: [0, 4, 7, 12] }, // C
+          { root: 43, tones: [0, 4, 7, 12] }, // G
+        ],
+        kick: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
+        snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
+        hat: [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0],
+        bass: [0, -1, 12, -1, 0, -1, 12, -1, 0, -1, 12, -1, 0, -1, 7, -1],
+        arp: [0, 1, 2, 3, 2, 1, 0, 1, 2, 3, 2, 1, 0, 1, 2, 3],
+        pad: true,
+        lead: [
+          76, -1, -1, 72, -1, -1, 76, -1, 79, -1, -1, 76, -1, -1, 72, -1,
+          72, -1, -1, 69, -1, -1, 72, -1, 74, -1, -1, 72, -1, -1, 69, -1,
+          76, -1, -1, 79, -1, -1, 83, -1, 81, -1, -1, 79, -1, -1, 76, -1,
+          74, -1, -1, 71, -1, -1, 74, -1, 76, -1, -1, 74, -1, -1, 71, -1,
+        ],
+      },
+      {
+        id: 'neon-drive',
+        chords: [
+          { root: 41, tones: [0, 4, 7, 12] }, // F
+          { root: 43, tones: [0, 4, 7, 12] }, // G
+          { root: 45, tones: [0, 3, 7, 12] }, // Am
+          { root: 48, tones: [0, 4, 7, 12] }, // C
+        ],
+        kick: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 1],
+        snare: [0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1],
+        hat: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0],
+        openHat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0],
+        bass: [0, -1, 0, 12, -1, 0, -1, 12, 0, -1, 0, 12, -1, 0, 7, -1],
+        arp: [2, 1, 0, 1, 2, 3, 2, 1, 0, 1, 2, 3, 2, 1, 0, -1],
+        pad: true,
+        startCrash: true,
+        lead: [
+          81, -1, -1, -1, 79, -1, 76, -1, 72, -1, -1, 76, -1, -1, 79, -1,
+          79, -1, -1, -1, 83, -1, 79, -1, 74, -1, -1, 79, -1, -1, 83, -1,
+          84, -1, -1, 83, -1, 81, -1, 79, 76, -1, -1, 79, -1, -1, 81, -1,
+          79, -1, -1, 76, -1, -1, 72, -1, 76, -1, -1, 79, -1, -1, 84, -1,
+        ],
+      },
     ],
-    bass: [0, -1, 0, -1, 0, -1, 12, -1, 0, -1, 0, -1, 0, -1, 7, -1],
-    arp: [0, 1, 2, 3, 2, 1, 0, 1, 2, 3, 2, 1, 0, 1, 2, 3],
-    lead: [
-      69, -1, -1, 72, -1, -1, 76, -1, 74, -1, -1, 72, -1, -1, 69, -1,
-      65, -1, -1, 69, -1, -1, 72, -1, 71, -1, -1, 74, -1, -1, 71, -1,
-    ],
-    kick: [1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0, 0, 0, 1, 0],
-    snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
-    hat: [0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0],
   },
   {
     id: 'hafenloft',
@@ -75,21 +126,52 @@ export const RADIO_STATIONS: readonly RadioStationDef[] = [
     bpm: 84,
     style: 'lofi',
     swing: 0.22,
-    chords: [
-      { root: 41, tones: [0, 4, 7, 11] }, // Fmaj7
-      { root: 38, tones: [0, 3, 7, 10] }, // Dm7
-      { root: 43, tones: [0, 3, 7, 10] }, // Gm7
-      { root: 36, tones: [0, 4, 7, 10] }, // C7
+    sections: [
+      {
+        id: 'rainy-window',
+        chords: [
+          { root: 41, tones: [0, 4, 7, 11] }, // Fmaj7
+          { root: 38, tones: [0, 3, 7, 10] }, // Dm7
+          { root: 43, tones: [0, 3, 7, 10] }, // Gm7
+          { root: 36, tones: [0, 4, 7, 10] }, // C7
+        ],
+        kick: [1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0],
+        snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1],
+        hat: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0],
+        bass: [0, -1, -1, 0, -1, -1, 7, -1, 0, -1, -1, 0, -1, -1, 7, -1],
+        arp: [0, -1, -1, 2, -1, -1, 1, -1, 3, -1, -1, 2, -1, -1, 1, -1],
+        keys: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0],
+        lead: [
+          72, -1, -1, -1, -1, -1, 69, -1, 67, -1, -1, -1, -1, -1, 65, -1,
+          69, -1, -1, -1, -1, -1, 72, -1, 74, -1, -1, 72, -1, -1, 69, -1,
+          70, -1, -1, -1, -1, -1, 74, -1, 72, -1, -1, -1, -1, -1, 70, -1,
+          67, -1, -1, -1, -1, -1, 72, -1, 70, -1, -1, 67, -1, -1, 64, -1,
+        ],
+      },
+      {
+        id: 'late-night',
+        chords: [
+          { root: 38, tones: [0, 3, 7, 10] }, // Dm7
+          { root: 43, tones: [0, 4, 7, 10] }, // G7
+          { root: 36, tones: [0, 4, 7, 11] }, // Cmaj7
+          { root: 45, tones: [0, 3, 7, 10] }, // Am7
+        ],
+        kick: [1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 1, 0],
+        snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
+        hat: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1],
+        openHat: [0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0],
+        bass: [0, -1, -1, 0, -1, 12, -1, -1, 0, -1, -1, 0, -1, -1, 7, -1],
+        arp: [0, -1, -1, 2, -1, -1, 3, -1, 2, -1, -1, 1, -1, -1, 0, -1],
+        keys: [1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1, 0],
+        startCrash: true,
+        lead: [
+          74, -1, -1, -1, 72, -1, 69, -1, -1, -1, 67, -1, -1, -1, 69, -1,
+          71, -1, -1, -1, 74, -1, 71, -1, -1, -1, 69, -1, -1, -1, 67, -1,
+          72, -1, -1, -1, 76, -1, 74, -1, -1, -1, 72, -1, -1, -1, 67, -1,
+          69, -1, -1, -1, 72, -1, 71, -1, -1, -1, 69, -1, -1, -1, 64, -1,
+        ],
+      },
     ],
-    bass: [0, -1, -1, 0, -1, -1, 7, -1, 0, -1, -1, 0, -1, -1, 7, -1],
-    arp: [0, -1, -1, 2, -1, -1, 1, -1, 3, -1, -1, 2, -1, -1, 1, -1],
-    lead: [
-      72, -1, -1, -1, -1, -1, 69, -1, 67, -1, -1, -1, -1, -1, 65, -1,
-      69, -1, -1, -1, -1, -1, 72, -1, 74, -1, -1, 72, -1, -1, 69, -1,
-    ],
-    kick: [1, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0],
-    snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
-    hat: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
   },
   {
     id: 'stahlstrom',
@@ -98,21 +180,47 @@ export const RADIO_STATIONS: readonly RadioStationDef[] = [
     bpm: 132,
     style: 'rock',
     swing: 0,
-    chords: [
-      { root: 40, tones: [0, 7, 12] }, // Em (Powerchord)
-      { root: 36, tones: [0, 7, 12] }, // C
-      { root: 43, tones: [0, 7, 12] }, // G
-      { root: 38, tones: [0, 7, 12] }, // D
+    sections: [
+      {
+        id: 'main-riff',
+        chords: [
+          { root: 40, tones: [0, 7, 12] }, // Em
+          { root: 36, tones: [0, 7, 12] }, // C
+          { root: 43, tones: [0, 7, 12] }, // G
+          { root: 38, tones: [0, 7, 12] }, // D
+        ],
+        kick: [1, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0, 0, 1, 0, 1, 0],
+        snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 1],
+        hat: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0],
+        bass: [0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 7, -1],
+        guitarChords: [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
+        guitar: [-1, 12, 12, 19, 12, 12, 19, 12, 24, 12, 19, 12, -1, 12, 19, 12],
+        startCrash: true,
+      },
+      {
+        id: 'chorus-riff',
+        chords: [
+          { root: 36, tones: [0, 7, 12] }, // C
+          { root: 38, tones: [0, 7, 12] }, // D
+          { root: 40, tones: [0, 7, 12] }, // Em
+          { root: 43, tones: [0, 7, 12] }, // G
+        ],
+        kick: [1, 0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0],
+        snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 1, 0, 0, 0],
+        hat: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0],
+        openHat: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0],
+        bass: [0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 0, -1, 7, -1],
+        guitarChords: [1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0],
+        guitar: [-1, 19, 24, 24, 19, 24, -1, 19, -1, 24, 19, 24, 12, 19, 24, -1],
+        startCrash: true,
+        lead: [
+          76, -1, -1, 72, -1, 74, -1, -1, 72, -1, -1, 67, -1, 69, -1, -1,
+          74, -1, -1, 71, -1, 69, -1, -1, 71, -1, 74, -1, -1, -1, 69, -1,
+          76, -1, -1, 74, -1, 71, -1, -1, 69, -1, -1, 67, -1, 64, -1, -1,
+          74, -1, -1, 71, -1, 67, -1, -1, 69, -1, 71, -1, -1, -1, 74, -1,
+        ],
+      },
     ],
-    bass: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 7, 7],
-    arp: [0, 1, 2, -1, 0, 1, 2, -1, 0, 1, 2, -1, 0, 1, 2, -1],
-    lead: [
-      64, -1, 67, -1, 69, -1, 67, -1, 64, -1, 67, -1, 71, -1, 69, -1,
-      64, -1, 67, -1, 69, -1, 72, -1, 71, -1, 69, -1, 67, -1, 64, -1,
-    ],
-    kick: [1, 0, 0, 1, 0, 0, 1, 0, 1, 0, 0, 1, 0, 0, 1, 0],
-    snare: [0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0],
-    hat: [1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0],
   },
 ];
 
@@ -123,25 +231,102 @@ export function nextRadioStation(current: number): number {
   return current + 1;
 }
 
+const STEPS_PER_BAR = 16;
+const LOOKAHEAD_SEC = 0.12;
+/** Crossfade beim Senderwechsel in Sekunden (1–2 s). */
+export const RADIO_CROSSFADE_SEC = 1.2;
+const NORMAL_FADE_IN = 0.45;
+const RADIO_LEVEL_FADE = 0.18;
+const MENU_FADE_IN = 0.8;
+const MENU_FADE_OUT = 0.6;
+const NEAR_GAIN = 0.3;
+const PAUSED_DUCK = 0.4;
+const MENU_LEVEL = 0.36;
+
+/** Position eines Schritts in der Abschnittsfolge eines Senders. */
+export interface RadioSectionPosition {
+  readonly sectionIndex: number;
+  readonly section: RadioSectionDef;
+  readonly barInSection: number;
+  readonly stepInBar: number;
+}
+
+/** Anzahl Takte einer kompletten Senderfolge (alle Abschnitte einmal). */
+export function stationLoopBars(station: RadioStationDef): number {
+  let bars = 0;
+  for (const section of station.sections) bars += Math.max(1, section.chords.length);
+  return bars;
+}
+
+/** Reine Funktion: welcher Abschnitt/Takt/Schritt gehört zu einem globalen Schritt? */
+export function sectionPositionAtStep(station: RadioStationDef, step: number): RadioSectionPosition {
+  const loopBars = Math.max(1, stationLoopBars(station));
+  const barGlobal = ((Math.floor(step / STEPS_PER_BAR) % loopBars) + loopBars) % loopBars;
+  const stepInBar = ((step % STEPS_PER_BAR) + STEPS_PER_BAR) % STEPS_PER_BAR;
+  let acc = 0;
+  for (let i = 0; i < station.sections.length; i += 1) {
+    const section = station.sections[i]!;
+    const bars = Math.max(1, section.chords.length);
+    if (barGlobal < acc + bars) {
+      return { sectionIndex: i, section, barInSection: barGlobal - acc, stepInBar };
+    }
+    acc += bars;
+  }
+  const fallback = station.sections[station.sections.length - 1]!;
+  return { sectionIndex: Math.max(0, station.sections.length - 1), section: fallback, barInSection: 0, stepInBar };
+}
+
 function midiToFreq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
-const STEPS_PER_BAR = 16;
-const BARS_PER_LOOP = 4;
-const LOOP_STEPS = STEPS_PER_BAR * BARS_PER_LOOP;
-const LOOKAHEAD_SEC = 0.14;
+function makeDistortionCurve(amount: number): Float32Array<ArrayBuffer> {
+  const samples = 1024;
+  const curve = new Float32Array(samples);
+  const k = amount;
+  for (let i = 0; i < samples; i += 1) {
+    const x = (i * 2) / samples - 1;
+    curve[i] = ((3 + k) * x * 20 * (Math.PI / 180)) / (Math.PI + k * Math.abs(x));
+  }
+  return curve;
+}
+
+interface RadioDeck {
+  stationIndex: number;
+  /** Ziel-Bus (Radio- oder Menü-Gain). */
+  output: GainNode;
+  /** Ein-/Ausblend-Gain dieses Decks. */
+  gain: GainNode;
+  /** Nächster globaler Schritt im Sender-Loop. */
+  step: number;
+  /** AudioContext-Zeit des nächsten Schritts (0 = pausiert). */
+  nextStepTime: number;
+  /** Wenn gesetzt: Deck blendet aus und wird nach dieser Zeit entfernt. */
+  fadingUntil: number | null;
+  isMenu: boolean;
+  bedSources: AudioBufferSourceNode[];
+  bedNodes: AudioNode[];
+}
 
 export class RadioAudio {
   private readonly audio: AudioEngine;
   private ctx: AudioContext | null = null;
   private radioGain: GainNode | null = null;
+  private menuGain: GainNode | null = null;
   private stationIndex = -1;
   private muted = false;
   private inVehicle = false;
-  private stepIndex = 0;
-  private nextStepTime = 0;
-  private lastGainTarget = -1;
+  private nearVehicle = false;
+  private menuRequested = false;
+  private paused = false;
+  private lowQuality = false;
+  private decks: RadioDeck[] = [];
+  private menuDeck: RadioDeck | null = null;
+  private lastRadioLevel = -1;
+  private lastMenuLevel = -1;
+  private lastTuningTime = -999;
+  private rockCurve: Float32Array<ArrayBuffer> | null = null;
+  private voiceEnds: number[] = [];
   private disposed = false;
 
   constructor(audio: AudioEngine) {
@@ -165,18 +350,60 @@ export class RadioAudio {
     return station ? station.name : null;
   }
 
-  /** Radio an/aus je nach Fahrzeug (aussteigen = leiser/pausiert). */
+  /** Menü-Musik aktiv (Startmenue/Pause ohne laufendes Radio). */
+  get isMenuMusicActive(): boolean {
+    return this.menuDeck !== null;
+  }
+
+  /** Radio an/aus je nach Fahrzeug (aussteigen = leiser/pausiert, wenn man weggeht). */
   setInVehicle(inVehicle: boolean): void {
-    if (this.inVehicle === inVehicle) return;
     this.inVehicle = inVehicle;
-    if (!inVehicle) this.nextStepTime = 0;
+  }
+
+  /** Zu Fuss in der Nähe des Autos: Radio läuft leise weiter. */
+  setNearVehicle(near: boolean): void {
+    this.nearVehicle = near;
+  }
+
+  /** Startmenü oder Pause ohne Radio: leiser Synthwave-Loop. */
+  setMenuMode(active: boolean): void {
+    this.menuRequested = active;
+  }
+
+  /** Pause: laufendes Radio wird abgesenkt. */
+  setPaused(paused: boolean): void {
+    this.paused = paused;
+  }
+
+  /** Low-End-Gerät: kleineres Stimmen-Budget. */
+  setLowQuality(low: boolean): void {
+    this.lowQuality = low;
   }
 
   /** R: aus → Sender 1 → 2 → 3 → aus. Liefert den neuen Sender-Index (-1 = aus). */
   cycleStation(): number {
+    if (this.disposed) return this.stationIndex;
     this.stationIndex = nextRadioStation(this.stationIndex);
-    this.stepIndex = 0;
-    this.nextStepTime = 0;
+    const ctx = this.ctx ?? this.audio.audioContext;
+    const radioGain = this.radioGain;
+    if (ctx && radioGain && ctx.state === 'running') {
+      const now = ctx.currentTime;
+      const oldDecks = this.decks;
+      this.decks = [];
+      for (const deck of oldDecks) {
+        const fade = deck.fadingUntil === null ? RADIO_CROSSFADE_SEC : 0.25;
+        this.fadeOutDeck(deck, now, fade);
+        this.decks.push(deck);
+      }
+      const audible = this.stationIndex >= 0 && !this.muted && (this.inVehicle || this.nearVehicle);
+      if (audible && this.stationIndex >= 0) {
+        const station = RADIO_STATIONS[this.stationIndex];
+        if (station) {
+          this.decks.push(this.createDeck(ctx, station, radioGain, now + 0.04, RADIO_CROSSFADE_SEC, 0, false));
+        }
+        this.playTuning(now, radioGain);
+      }
+    }
     return this.stationIndex;
   }
 
@@ -186,42 +413,93 @@ export class RadioAudio {
     return this.muted;
   }
 
-  /** Jeden Frame aufrufen (aus dem GameLoop). Plant fällige Schritte ein. */
+  /** Jeden Frame aufrufen (aus dem GameLoop bzw. dem Scheduler-Pump). Plant fällige Schritte ein. */
   update(_dt: number): void {
     if (this.disposed) return;
     const ctx = this.audio.audioContext;
     const musicBus = this.audio.musicBusNode;
     if (!ctx || !musicBus) return;
-    if (!this.radioGain) {
-      const gain = ctx.createGain();
-      gain.gain.value = 0;
-      gain.connect(musicBus);
-      this.radioGain = gain;
-      this.ctx = ctx;
+    if (!this.ctx) {
+      this.buildBusses(ctx, musicBus);
     }
+    const radioGain = this.radioGain;
+    const menuGain = this.menuGain;
+    if (!radioGain || !menuGain) return;
+    if (ctx.state !== 'running') return;
     const now = ctx.currentTime;
-    const audible = this.inVehicle && this.stationIndex >= 0 && !this.muted;
-    const target = audible ? 1 : 0;
-    if (target !== this.lastGainTarget) {
-      this.lastGainTarget = target;
-      this.radioGain.gain.setTargetAtTime(target, now, 0.07);
+    this.pruneVoices(now);
+
+    // --- Pegel: Radio (Fahrzeug / Nähe / Pause) und Menü-Musik
+    const stationActive = this.stationIndex >= 0 && !this.muted;
+    let radioTarget = 0;
+    if (stationActive) {
+      if (this.inVehicle) radioTarget = this.paused ? PAUSED_DUCK : 1;
+      else if (this.nearVehicle) radioTarget = this.paused ? NEAR_GAIN * 0.6 : NEAR_GAIN;
     }
-    if (!audible) {
-      this.nextStepTime = 0;
-      return;
+    if (Math.abs(radioTarget - this.lastRadioLevel) > 0.004) {
+      this.lastRadioLevel = radioTarget;
+      radioGain.gain.setTargetAtTime(radioTarget, now, RADIO_LEVEL_FADE);
     }
-    const station = RADIO_STATIONS[this.stationIndex];
-    if (!station) return;
-    const stepDur = 60 / station.bpm / 4;
-    if (this.nextStepTime === 0 || this.nextStepTime < now - 0.25) {
-      this.nextStepTime = now + 0.06;
+    const menuTarget = this.menuRequested ? MENU_LEVEL : 0;
+    if (Math.abs(menuTarget - this.lastMenuLevel) > 0.004) {
+      this.lastMenuLevel = menuTarget;
+      menuGain.gain.setTargetAtTime(menuTarget, now, 0.25);
     }
-    let guard = 0;
-    while (this.nextStepTime < now + LOOKAHEAD_SEC && guard < 8) {
-      this.scheduleStep(station, this.stepIndex, this.nextStepTime, stepDur);
-      this.stepIndex = (this.stepIndex + 1) % LOOP_STEPS;
-      this.nextStepTime += stepDur;
-      guard += 1;
+
+    // --- Radio-Decks
+    const radioSchedule = stationActive && (this.inVehicle || this.nearVehicle);
+    if (radioSchedule) {
+      const primary = this.decks.find((deck) => deck.fadingUntil === null);
+      if (!primary && this.stationIndex >= 0) {
+        const station = RADIO_STATIONS[this.stationIndex];
+        if (station) {
+          this.decks.push(this.createDeck(ctx, station, radioGain, now + 0.05, NORMAL_FADE_IN, 0, false));
+        }
+      }
+    }
+    for (let i = this.decks.length - 1; i >= 0; i -= 1) {
+      const deck = this.decks[i]!;
+      const isFading = deck.fadingUntil !== null;
+      if (isFading && now >= (deck.fadingUntil ?? 0)) {
+        this.destroyDeck(deck);
+        this.decks.splice(i, 1);
+        continue;
+      }
+      if (!radioSchedule) {
+        // Stumm oder außer Reichweite: sauber pausieren (Schritt bleibt erhalten).
+        deck.nextStepTime = 0;
+        continue;
+      }
+      if (!isFading || now < (deck.fadingUntil ?? 0)) {
+        this.scheduleDeck(ctx, deck, now);
+      }
+    }
+
+    // --- Menü-Musik (Startmenü bzw. Pause ohne Radio)
+    if (this.menuRequested) {
+      if (!this.menuDeck) {
+        const station = RADIO_STATIONS[0];
+        if (station) {
+          this.menuDeck = this.createDeck(ctx, station, menuGain, now + 0.05, MENU_FADE_IN, 0, true);
+        }
+      }
+      if (this.menuDeck) {
+        if (this.menuDeck.fadingUntil !== null) {
+          this.menuDeck.gain.gain.cancelScheduledValues(now);
+          this.menuDeck.gain.gain.setTargetAtTime(1, now, 0.15);
+          this.menuDeck.fadingUntil = null;
+        }
+        this.scheduleDeck(ctx, this.menuDeck, now);
+      }
+    } else if (this.menuDeck) {
+      const deck = this.menuDeck;
+      deck.nextStepTime = 0;
+      if (deck.fadingUntil === null) {
+        this.fadeOutDeck(deck, now, MENU_FADE_OUT);
+      } else if (now >= (deck.fadingUntil ?? 0)) {
+        this.destroyDeck(deck);
+        this.menuDeck = null;
+      }
     }
   }
 
@@ -229,285 +507,545 @@ export class RadioAudio {
     if (this.disposed) return;
     this.disposed = true;
     this.inVehicle = false;
+    this.nearVehicle = false;
+    this.menuRequested = false;
     this.stationIndex = -1;
-    this.nextStepTime = 0;
-    if (this.radioGain) {
+    for (const deck of this.decks) this.destroyDeck(deck);
+    this.decks = [];
+    if (this.menuDeck) {
+      this.destroyDeck(this.menuDeck);
+      this.menuDeck = null;
+    }
+    for (const node of [this.radioGain, this.menuGain]) {
+      if (!node) continue;
       try {
-        this.radioGain.disconnect();
+        node.disconnect();
       } catch {
         // Node war schon getrennt.
       }
-      this.radioGain = null;
     }
+    this.radioGain = null;
+    this.menuGain = null;
+    this.voiceEnds = [];
     this.ctx = null;
+  }
+
+  // ------------------------------------------------------------ Buss & Decks
+
+  private buildBusses(ctx: AudioContext, musicBus: GainNode): void {
+    const radioGain = ctx.createGain();
+    radioGain.gain.value = 0;
+    radioGain.connect(musicBus);
+    const menuGain = ctx.createGain();
+    menuGain.gain.value = 0;
+    menuGain.connect(musicBus);
+    this.radioGain = radioGain;
+    this.menuGain = menuGain;
+    this.ctx = ctx;
+    this.lastRadioLevel = 0;
+    this.lastMenuLevel = 0;
+  }
+
+  private createDeck(
+    ctx: AudioContext,
+    station: RadioStationDef,
+    output: GainNode,
+    startTime: number,
+    fadeIn: number,
+    initialStep: number,
+    isMenu: boolean,
+  ): RadioDeck {
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, startTime);
+    gain.gain.linearRampToValueAtTime(1, startTime + fadeIn);
+    gain.connect(output);
+    const stationIndex = RADIO_STATIONS.indexOf(station);
+    const deck: RadioDeck = {
+      stationIndex,
+      output,
+      gain,
+      step: initialStep,
+      nextStepTime: startTime,
+      fadingUntil: null,
+      isMenu,
+      bedSources: [],
+      bedNodes: [],
+    };
+    if (station.style === 'lofi') this.startVinylBed(ctx, deck, startTime);
+    return deck;
+  }
+
+  /** Sanftes Vinyl-Rauschen für den Lo-Fi-Sender. */
+  private startVinylBed(ctx: AudioContext, deck: RadioDeck, startTime: number): void {
+    const noise = this.audio.noiseBufferData;
+    if (!noise) return;
+    const src = ctx.createBufferSource();
+    src.buffer = noise;
+    src.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = 1700;
+    filter.Q.value = 0.4;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.018;
+    src.connect(filter).connect(gain).connect(deck.gain);
+    src.start(startTime, Math.random() * 1.5);
+    deck.bedSources.push(src);
+    deck.bedNodes.push(filter, gain);
+  }
+
+  private fadeOutDeck(deck: RadioDeck, now: number, fadeSec: number): void {
+    if (deck.fadingUntil !== null) return;
+    const end = now + Math.max(0.05, fadeSec);
+    deck.fadingUntil = end;
+    try {
+      deck.gain.gain.cancelScheduledValues(now);
+      deck.gain.gain.setTargetAtTime(0.0001, now, Math.max(0.02, fadeSec / 3));
+      deck.gain.gain.linearRampToValueAtTime(0.0001, end);
+    } catch {
+      // Parameter waren schon automatisiert.
+    }
+  }
+
+  private destroyDeck(deck: RadioDeck): void {
+    for (const src of deck.bedSources) {
+      try {
+        src.stop();
+      } catch {
+        // Quelle war schon gestoppt.
+      }
+      try {
+        src.disconnect();
+      } catch {
+        // Node war schon getrennt.
+      }
+    }
+    for (const node of deck.bedNodes) {
+      try {
+        node.disconnect();
+      } catch {
+        // Node war schon getrennt.
+      }
+    }
+    try {
+      deck.gain.disconnect();
+    } catch {
+      // Node war schon getrennt.
+    }
+    deck.bedSources = [];
+    deck.bedNodes = [];
+  }
+
+  private scheduleDeck(ctx: AudioContext, deck: RadioDeck, now: number): void {
+    const station = RADIO_STATIONS[deck.stationIndex];
+    if (!station) return;
+    const stepDur = 60 / station.bpm / 4;
+    if (deck.nextStepTime === 0 || deck.nextStepTime < now - 0.25) {
+      deck.nextStepTime = now + 0.05;
+    }
+    const until = Math.min(now + LOOKAHEAD_SEC, deck.fadingUntil ?? Number.POSITIVE_INFINITY);
+    let guard = 0;
+    while (deck.nextStepTime < until && guard < 8) {
+      this.scheduleStep(deck, station, deck.step, deck.nextStepTime, stepDur);
+      deck.step += 1;
+      deck.nextStepTime += stepDur;
+      guard += 1;
+    }
+    void ctx;
   }
 
   // ------------------------------------------------------------ Sequencer
 
-  private scheduleStep(station: RadioStationDef, step: number, time: number, stepDur: number): void {
-    const bar = Math.floor(step / STEPS_PER_BAR);
-    const s = step % STEPS_PER_BAR;
-    const chord = station.chords[bar % station.chords.length];
+  private scheduleStep(
+    deck: RadioDeck,
+    station: RadioStationDef,
+    step: number,
+    time: number,
+    stepDur: number,
+  ): void {
+    const pos = sectionPositionAtStep(station, step);
+    const section = pos.section;
+    const s = pos.stepInBar;
+    const chord = section.chords[pos.barInSection % section.chords.length];
     if (!chord) return;
+    const dest = deck.gain;
     // Swing: ungerade 16tel etwas nach hinten schieben.
     const t = station.swing > 0 && s % 2 === 1 ? time + stepDur * station.swing : time;
+    const pi = pos.barInSection * STEPS_PER_BAR + s;
+    const pick = (pattern?: readonly number[]): number => {
+      if (!pattern || pattern.length === 0) return -1;
+      return pattern[pi % pattern.length] ?? -1;
+    };
 
-    if (station.kick[s]) this.playKick(t, station.style);
-    if (station.snare[s]) this.playSnare(t, station.style);
-    if (station.hat[s]) this.playHat(t, station.style);
+    if (pos.barInSection === 0 && s === 0 && section.startCrash) this.playCrash(t, dest);
 
-    const bassOffset = station.bass[s] ?? -1;
+    // Drums
+    const openHit = pick(section.openHat);
+    if (openHit > 0) this.playHat(t, station.style, dest, true);
+    else if (pick(section.hat) > 0) this.playHat(t, station.style, dest, false);
+    if (pick(section.kick) > 0) this.playKick(t, station.style, dest);
+    if (pick(section.snare) > 0) this.playSnare(t, station.style, dest);
+
+    // Bass
+    const bassOffset = pick(section.bass);
     if (bassOffset >= 0) {
-      this.playBass(t, chord.root + bassOffset, stepDur * (station.style === 'lofi' ? 1.7 : 0.9), station.style);
+      const dur = stepDur * (station.style === 'lofi' ? 2.4 : 1.4);
+      this.playBass(t, chord.root + bassOffset, dur, station.style, dest);
     }
 
-    const arpIndex = station.arp[s] ?? -1;
-    if (arpIndex >= 0) {
-      const tone = chord.tones[arpIndex % chord.tones.length] ?? 0;
-      this.playArp(t, chord.root + 12 + tone, stepDur * 0.9, station.style);
+    // Akkorde: Pad (Synthwave), E-Piano (Lo-Fi), Powerchords (Rock)
+    if (section.pad && s === 0) {
+      this.playPad(t, chord, stepDur * STEPS_PER_BAR * 0.96, dest);
     }
-
-    // Akkorde: Pad bei Taktbeginn (Synthwave/Lo-Fi), Powerchord-Stöße bei Rock.
-    if (s === 0) {
-      if (station.style === 'rock') {
-        this.playPowerChord(t, chord, stepDur * 3.2);
-        this.playPowerChord(t + stepDur * 8, chord, stepDur * 3.2);
-      } else {
-        this.playPad(t, chord, stepDur * STEPS_PER_BAR * 0.96, station.style);
+    if (section.keys && pick(section.keys) > 0) {
+      this.playKeys(t, chord, stepDur * 6.5, dest);
+    }
+    if (section.guitarChords && pick(section.guitarChords) > 0) {
+      this.playGuitar(t, chord.root + 12, stepDur * 2.2, dest, true, 0.05);
+    } else if (section.guitar) {
+      const riffOffset = pick(section.guitar);
+      if (riffOffset >= 0) {
+        this.playGuitar(t, chord.root + riffOffset, stepDur * 1.15, dest, false, 0.05);
       }
     }
 
-    const leadNote = station.lead[step % station.lead.length] ?? -1;
-    if (leadNote >= 0) {
-      this.playLead(t, leadNote, stepDur * 2.2, station.style);
+    // Arpeggio
+    if (section.arp) {
+      const arpIndex = pick(section.arp);
+      if (arpIndex >= 0) {
+        const tone = chord.tones[arpIndex % chord.tones.length] ?? 0;
+        this.playArp(t, chord.root + 12 + tone, stepDur * 0.95, station.style, dest);
+      }
     }
+
+    // Melodie
+    if (section.lead) {
+      const leadNote = pick(section.lead);
+      if (leadNote >= 0) {
+        this.playLead(t, leadNote, stepDur * 2.3, station.style, dest);
+      }
+    }
+  }
+
+  // ------------------------------------------------------------ Stimmen-Budget
+
+  private pruneVoices(now: number): void {
+    if (this.voiceEnds.length === 0) return;
+    this.voiceEnds = this.voiceEnds.filter((end) => end > now - 0.02);
+  }
+
+  private reserveMany(time: number, end: number, essential: boolean, count: number): number {
+    const soft = this.lowQuality ? 8 : 20;
+    const hard = this.lowQuality ? 13 : 30;
+    let active = 0;
+    for (const e of this.voiceEnds) {
+      if (e > time - 0.02) active += 1;
+    }
+    let reserved = 0;
+    for (let i = 0; i < count; i += 1) {
+      if (active >= hard) break;
+      if (!essential && active >= soft) break;
+      this.voiceEnds.push(end);
+      active += 1;
+      reserved += 1;
+    }
+    return reserved;
+  }
+
+  private reserveOne(time: number, end: number, essential: boolean): boolean {
+    return this.reserveMany(time, end, essential, 1) === 1;
+  }
+
+  private disconnectLater(nodes: AudioNode[], last: AudioScheduledSourceNode): void {
+    last.onended = () => {
+      for (const node of nodes) {
+        try {
+          node.disconnect();
+        } catch {
+          // Node war schon getrennt.
+        }
+      }
+    };
   }
 
   // ------------------------------------------------------------ Stimmen
 
-  private playKick(t: number, style: RadioStyle): void {
+  private playKick(t: number, style: RadioStyle, dest: GainNode): void {
     const ctx = this.ctx;
-    const dest = this.radioGain;
-    if (!ctx || !dest) return;
+    if (!ctx) return;
+    const dur = style === 'lofi' ? 0.24 : 0.17;
+    if (!this.reserveOne(t, t + dur, true)) return;
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    const peak = style === 'lofi' ? 0.42 : style === 'rock' ? 0.5 : 0.46;
+    const peak = style === 'lofi' ? 0.36 : 0.44;
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(style === 'lofi' ? 120 : 145, t);
-    osc.frequency.exponentialRampToValueAtTime(44, t + 0.12);
-    gain.gain.setValueAtTime(peak, t);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.17);
+    osc.frequency.setValueAtTime(style === 'lofi' ? 122 : 150, t);
+    osc.frequency.exponentialRampToValueAtTime(style === 'lofi' ? 46 : 43, t + dur * 0.8);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(peak, t + 0.008);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     osc.connect(gain).connect(dest);
     osc.start(t);
-    osc.stop(t + 0.19);
-    osc.onended = () => {
-      osc.disconnect();
-      gain.disconnect();
-    };
+    osc.stop(t + dur + 0.02);
+    this.disconnectLater([osc, gain], osc);
   }
 
-  private playSnare(t: number, style: RadioStyle): void {
+  private playSnare(t: number, style: RadioStyle, dest: GainNode): void {
     const ctx = this.ctx;
-    const dest = this.radioGain;
+    if (!ctx) return;
     const noise = this.audio.noiseBufferData;
-    if (!ctx || !dest) return;
-    const peak = style === 'lofi' ? 0.14 : 0.19;
+    const dur = style === 'lofi' ? 0.18 : style === 'rock' ? 0.16 : 0.13;
+    if (!this.reserveOne(t, t + dur, true)) return;
+    const nodes: AudioNode[] = [];
+    let last: AudioScheduledSourceNode | null = null;
     if (noise) {
       const src = ctx.createBufferSource();
       src.buffer = noise;
       const filter = ctx.createBiquadFilter();
       filter.type = 'bandpass';
-      filter.frequency.value = style === 'lofi' ? 1300 : 1900;
+      filter.frequency.value = style === 'lofi' ? 1250 : style === 'rock' ? 2100 : 1800;
       filter.Q.value = 0.8;
       const gain = ctx.createGain();
-      gain.gain.setValueAtTime(peak, t);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + (style === 'lofi' ? 0.16 : 0.12));
+      const peak = style === 'lofi' ? 0.1 : style === 'rock' ? 0.17 : 0.14;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(peak, t + 0.005);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
       src.connect(filter).connect(gain).connect(dest);
-      src.start(t, Math.random() * 1.2, 0.2);
-      src.onended = () => {
-        src.disconnect();
-        filter.disconnect();
-        gain.disconnect();
-      };
+      src.start(t, Math.random() * 1.2, dur + 0.02);
+      nodes.push(src, filter, gain);
+      last = src;
     }
     const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
+    const bodyGain = ctx.createGain();
     osc.type = 'triangle';
-    osc.frequency.setValueAtTime(style === 'lofi' ? 170 : 195, t);
-    osc.frequency.exponentialRampToValueAtTime(110, t + 0.07);
-    gain.gain.setValueAtTime(peak * 0.55, t);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
-    osc.connect(gain).connect(dest);
+    osc.frequency.setValueAtTime(style === 'lofi' ? 170 : 200, t);
+    osc.frequency.exponentialRampToValueAtTime(108, t + 0.07);
+    bodyGain.gain.setValueAtTime(0.0001, t);
+    bodyGain.gain.exponentialRampToValueAtTime(style === 'lofi' ? 0.08 : 0.1, t + 0.005);
+    bodyGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+    osc.connect(bodyGain).connect(dest);
     osc.start(t);
-    osc.stop(t + 0.1);
-    osc.onended = () => {
-      osc.disconnect();
-      gain.disconnect();
-    };
+    osc.stop(t + 0.11);
+    if (!last) {
+      last = osc;
+      nodes.push(osc, bodyGain);
+    } else {
+      this.disconnectLater([osc, bodyGain], osc);
+    }
+    this.disconnectLater(nodes, last);
   }
 
-  private playHat(t: number, style: RadioStyle): void {
+  private playHat(t: number, style: RadioStyle, dest: GainNode, open: boolean): void {
     const ctx = this.ctx;
-    const dest = this.radioGain;
     const noise = this.audio.noiseBufferData;
-    if (!ctx || !dest || !noise) return;
+    if (!ctx || !noise) return;
+    const dur = open ? 0.17 : 0.05;
+    if (!this.reserveOne(t, t + dur, true)) return;
     const src = ctx.createBufferSource();
     src.buffer = noise;
     const filter = ctx.createBiquadFilter();
     filter.type = 'highpass';
-    filter.frequency.value = style === 'lofi' ? 5200 : 7000;
+    filter.frequency.value = open ? (style === 'lofi' ? 4200 : 6500) : style === 'lofi' ? 5000 : 7200;
     const gain = ctx.createGain();
-    const peak = style === 'lofi' ? 0.045 : 0.06;
-    gain.gain.setValueAtTime(peak, t);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
+    const peak = (style === 'lofi' ? 0.026 : 0.042) * (open ? 0.8 : 1);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(peak, t + 0.004);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     src.connect(filter).connect(gain).connect(dest);
-    src.start(t, Math.random() * 1.5, 0.07);
-    src.onended = () => {
-      src.disconnect();
-      filter.disconnect();
-      gain.disconnect();
-    };
+    src.start(t, Math.random() * 1.6, dur + 0.02);
+    this.disconnectLater([src, filter, gain], src);
   }
 
-  private playBass(t: number, midi: number, duration: number, style: RadioStyle): void {
+  private playCrash(t: number, dest: GainNode): void {
     const ctx = this.ctx;
-    const dest = this.radioGain;
-    if (!ctx || !dest) return;
+    const noise = this.audio.noiseBufferData;
+    if (!ctx || !noise) return;
+    const dur = 0.6;
+    if (!this.reserveOne(t, t + dur, false)) return;
+    const src = ctx.createBufferSource();
+    src.buffer = noise;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.value = 4200;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.045, t + 0.006);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    src.connect(filter).connect(gain).connect(dest);
+    src.start(t, Math.random(), dur + 0.02);
+    this.disconnectLater([src, filter, gain], src);
+  }
+
+  private playBass(t: number, midi: number, duration: number, style: RadioStyle, dest: GainNode): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    if (!this.reserveOne(t, t + duration, true)) return;
     const osc = ctx.createOscillator();
     const filter = ctx.createBiquadFilter();
     const gain = ctx.createGain();
-    const freq = midiToFreq(midi);
-    osc.type = style === 'lofi' ? 'triangle' : style === 'rock' ? 'sawtooth' : 'square';
-    osc.frequency.setValueAtTime(freq, t);
+    osc.type = style === 'lofi' ? 'triangle' : 'sawtooth';
+    osc.frequency.setValueAtTime(midiToFreq(midi), t);
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(style === 'rock' ? 900 : style === 'lofi' ? 420 : 620, t);
-    filter.Q.value = 1.1;
-    const peak = style === 'rock' ? 0.17 : style === 'lofi' ? 0.2 : 0.16;
-    const attack = style === 'lofi' ? 0.03 : 0.008;
+    filter.frequency.setValueAtTime(style === 'lofi' ? 360 : style === 'rock' ? 850 : 620, t);
+    filter.Q.value = style === 'lofi' ? 0.7 : 1.1;
+    const peak = style === 'rock' ? 0.15 : style === 'lofi' ? 0.19 : 0.15;
+    const attack = style === 'lofi' ? 0.025 : 0.008;
     gain.gain.setValueAtTime(0.0001, t);
     gain.gain.exponentialRampToValueAtTime(peak, t + attack);
-    gain.gain.setValueAtTime(peak, t + Math.max(attack, duration * 0.7));
+    gain.gain.setValueAtTime(peak, t + Math.max(attack, duration * 0.72));
     gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
     osc.connect(filter).connect(gain).connect(dest);
     osc.start(t);
     osc.stop(t + duration + 0.03);
-    osc.onended = () => {
-      osc.disconnect();
-      filter.disconnect();
-      gain.disconnect();
-    };
+    this.disconnectLater([osc, filter, gain], osc);
   }
 
-  private playArp(t: number, midi: number, duration: number, style: RadioStyle): void {
+  private playArp(t: number, midi: number, duration: number, style: RadioStyle, dest: GainNode): void {
     const ctx = this.ctx;
-    const dest = this.radioGain;
-    if (!ctx || !dest) return;
+    if (!ctx) return;
+    if (!this.reserveOne(t, t + duration, false)) return;
     const osc = ctx.createOscillator();
     const filter = ctx.createBiquadFilter();
     const gain = ctx.createGain();
-    osc.type = style === 'lofi' ? 'triangle' : 'square';
+    osc.type = style === 'lofi' ? 'triangle' : style === 'synthwave' ? 'square' : 'sawtooth';
     osc.frequency.setValueAtTime(midiToFreq(midi), t);
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(style === 'lofi' ? 1500 : 2400, t);
-    const peak = style === 'lofi' ? 0.04 : 0.055;
+    filter.frequency.setValueAtTime(style === 'lofi' ? 1400 : style === 'rock' ? 1900 : 2500, t);
+    const peak = style === 'lofi' ? 0.032 : style === 'rock' ? 0.034 : 0.04;
     gain.gain.setValueAtTime(0.0001, t);
     gain.gain.exponentialRampToValueAtTime(peak, t + 0.008);
     gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
     osc.connect(filter).connect(gain).connect(dest);
     osc.start(t);
     osc.stop(t + duration + 0.02);
-    osc.onended = () => {
-      osc.disconnect();
-      filter.disconnect();
-      gain.disconnect();
-    };
+    this.disconnectLater([osc, filter, gain], osc);
   }
 
-  private playPad(t: number, chord: RadioChord, duration: number, style: RadioStyle): void {
+  /** Synthwave-Pad: weiche, leicht verstimmte Sägezahn-Akkorde über einen Takt. */
+  private playPad(t: number, chord: RadioChord, duration: number, dest: GainNode): void {
     const ctx = this.ctx;
-    const dest = this.radioGain;
-    if (!ctx || !dest) return;
+    if (!ctx) return;
+    const count = this.reserveMany(t, t + duration, false, chord.tones.length);
+    if (count <= 0) return;
     const filter = ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.value = style === 'lofi' ? 900 : 1400;
+    filter.frequency.value = 1350;
     filter.Q.value = 0.6;
     const busGain = ctx.createGain();
-    const peak = style === 'lofi' ? 0.032 : 0.026;
+    const peak = 0.022;
     busGain.gain.setValueAtTime(0.0001, t);
-    busGain.gain.linearRampToValueAtTime(peak, t + 0.09);
-    busGain.gain.setValueAtTime(peak, t + Math.max(0.1, duration - 0.25));
+    busGain.gain.linearRampToValueAtTime(peak, t + 0.14);
+    busGain.gain.setValueAtTime(peak, t + Math.max(0.15, duration - 0.28));
     busGain.gain.linearRampToValueAtTime(0.0001, t + duration);
     filter.connect(busGain).connect(dest);
-
     const oscs: OscillatorNode[] = [];
-    for (const tone of chord.tones) {
-      const osc = ctx.createOscillator();
-      osc.type = style === 'lofi' ? 'triangle' : 'sawtooth';
-      osc.frequency.setValueAtTime(midiToFreq(chord.root + 12 + tone), t);
-      osc.detune.value = (oscs.length % 2 === 0 ? 1 : -1) * 4;
-      osc.connect(filter);
-      osc.start(t);
-      osc.stop(t + duration + 0.05);
-      oscs.push(osc);
-    }
-    const last = oscs[oscs.length - 1];
-    if (last) {
-      last.onended = () => {
-        for (const osc of oscs) osc.disconnect();
-        filter.disconnect();
-        busGain.disconnect();
-      };
-    }
-  }
-
-  private playPowerChord(t: number, chord: RadioChord, duration: number): void {
-    const ctx = this.ctx;
-    const dest = this.radioGain;
-    if (!ctx || !dest) return;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(2100, t);
-    filter.frequency.exponentialRampToValueAtTime(900, t + duration);
-    filter.Q.value = 1.4;
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.0001, t);
-    gain.gain.exponentialRampToValueAtTime(0.05, t + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
-    filter.connect(gain).connect(dest);
-
-    const oscs: OscillatorNode[] = [];
-    for (const tone of chord.tones) {
+    for (let i = 0; i < count; i += 1) {
+      const tone = chord.tones[i] ?? 0;
       const osc = ctx.createOscillator();
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(midiToFreq(chord.root + 12 + tone), t);
-      osc.detune.value = (oscs.length % 2 === 0 ? 1 : -1) * 6;
+      osc.detune.value = (i % 2 === 0 ? 1 : -1) * 5;
       osc.connect(filter);
+      osc.start(t);
+      osc.stop(t + duration + 0.04);
+      oscs.push(osc);
+    }
+    const last = oscs[oscs.length - 1];
+    if (last) this.disconnectLater([...oscs, filter, busGain], last);
+  }
+
+  /** Lo-Fi E-Piano: warme Dreieck-Akkorde mit weichem Anschlag und langem Ausklang. */
+  private playKeys(t: number, chord: RadioChord, duration: number, dest: GainNode): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const count = this.reserveMany(t, t + duration, false, chord.tones.length);
+    if (count <= 0) return;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 1150;
+    filter.Q.value = 0.5;
+    const busGain = ctx.createGain();
+    const peak = 0.03;
+    busGain.gain.setValueAtTime(0.0001, t);
+    busGain.gain.linearRampToValueAtTime(peak, t + 0.025);
+    busGain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+    filter.connect(busGain).connect(dest);
+    const oscs: OscillatorNode[] = [];
+    for (let i = 0; i < count; i += 1) {
+      const tone = chord.tones[i] ?? 0;
+      const osc = ctx.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(midiToFreq(chord.root + 12 + tone), t);
+      osc.detune.value = (i % 2 === 0 ? 1 : -1) * 4;
+      osc.connect(filter);
+      osc.start(t);
+      osc.stop(t + duration + 0.04);
+      oscs.push(osc);
+    }
+    const last = oscs[oscs.length - 1];
+    if (last) this.disconnectLater([...oscs, filter, busGain], last);
+  }
+
+  /** Verzerrte Rock-Gitarre über Waveshaper (Einzelnote oder Powerchord). */
+  private playGuitar(
+    t: number,
+    midi: number,
+    duration: number,
+    dest: GainNode,
+    powerChord: boolean,
+    peak: number,
+  ): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const voices = powerChord ? 2 : 1;
+    const count = this.reserveMany(t, t + duration, true, voices);
+    if (count <= 0) return;
+    const shaper = ctx.createWaveShaper();
+    shaper.curve = this.getRockCurve();
+    shaper.oversample = '2x';
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(powerChord ? 2400 : 2700, t);
+    filter.frequency.exponentialRampToValueAtTime(powerChord ? 1300 : 1500, t + duration);
+    filter.Q.value = 1.2;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(peak, t + 0.008);
+    gain.gain.setValueAtTime(peak, t + Math.max(0.01, duration * 0.55));
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + duration);
+    shaper.connect(filter).connect(gain).connect(dest);
+    const oscs: OscillatorNode[] = [];
+    const offsets = powerChord ? [0, 7] : [0];
+    for (let i = 0; i < count; i += 1) {
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(midiToFreq(midi + (offsets[i] ?? 0)), t);
+      osc.detune.value = i === 0 ? 3 : -3;
+      osc.connect(shaper);
       osc.start(t);
       osc.stop(t + duration + 0.03);
       oscs.push(osc);
     }
     const last = oscs[oscs.length - 1];
-    if (last) {
-      last.onended = () => {
-        for (const osc of oscs) osc.disconnect();
-        filter.disconnect();
-        gain.disconnect();
-      };
-    }
+    if (last) this.disconnectLater([...oscs, shaper, filter, gain], last);
   }
 
-  private playLead(t: number, midi: number, duration: number, style: RadioStyle): void {
+  private playLead(t: number, midi: number, duration: number, style: RadioStyle, dest: GainNode): void {
+    if (style === 'rock') {
+      this.playGuitar(t, midi, duration * 0.85, dest, false, 0.042);
+      return;
+    }
     const ctx = this.ctx;
-    const dest = this.radioGain;
-    if (!ctx || !dest) return;
+    if (!ctx) return;
+    if (!this.reserveOne(t, t + duration, false)) return;
     const osc = ctx.createOscillator();
     const filter = ctx.createBiquadFilter();
     const gain = ctx.createGain();
-    osc.type = style === 'lofi' ? 'triangle' : style === 'rock' ? 'sawtooth' : 'square';
+    osc.type = style === 'lofi' ? 'triangle' : 'sawtooth';
     osc.frequency.setValueAtTime(midiToFreq(midi), t);
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(style === 'rock' ? 2600 : 2200, t);
-    const peak = style === 'lofi' ? 0.05 : 0.06;
+    filter.frequency.setValueAtTime(style === 'lofi' ? 1700 : 2500, t);
+    const peak = style === 'lofi' ? 0.034 : 0.042;
     gain.gain.setValueAtTime(0.0001, t);
     gain.gain.exponentialRampToValueAtTime(peak, t + 0.012);
     gain.gain.setValueAtTime(peak, t + Math.max(0.02, duration * 0.65));
@@ -515,10 +1053,53 @@ export class RadioAudio {
     osc.connect(filter).connect(gain).connect(dest);
     osc.start(t);
     osc.stop(t + duration + 0.03);
-    osc.onended = () => {
-      osc.disconnect();
-      filter.disconnect();
-      gain.disconnect();
-    };
+    this.disconnectLater([osc, filter, gain], osc);
+  }
+
+  // ------------------------------------------------------------ Tuning & Hilfen
+
+  /** Kurzes Sendersuch-/Tuning-Rauschen mit leiser Tonhöhen-Andeutung. */
+  private playTuning(t: number, dest: GainNode): void {
+    const ctx = this.ctx;
+    const noise = this.audio.noiseBufferData;
+    if (!ctx || !noise) return;
+    if (t - this.lastTuningTime < 0.12) return;
+    this.lastTuningTime = t;
+    const src = ctx.createBufferSource();
+    src.buffer = noise;
+    src.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.value = 1.1;
+    filter.frequency.setValueAtTime(700, t);
+    filter.frequency.exponentialRampToValueAtTime(2300, t + 0.18);
+    filter.frequency.exponentialRampToValueAtTime(1100, t + 0.42);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.075, t + 0.03);
+    gain.gain.setValueAtTime(0.075, t + 0.3);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+    src.connect(filter).connect(gain).connect(dest);
+    src.start(t, Math.random());
+    src.stop(t + 0.55);
+    this.disconnectLater([src, filter, gain], src);
+
+    const osc = ctx.createOscillator();
+    const oscGain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1250, t);
+    osc.frequency.exponentialRampToValueAtTime(880, t + 0.28);
+    oscGain.gain.setValueAtTime(0.0001, t);
+    oscGain.gain.exponentialRampToValueAtTime(0.022, t + 0.04);
+    oscGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.32);
+    osc.connect(oscGain).connect(dest);
+    osc.start(t);
+    osc.stop(t + 0.34);
+    this.disconnectLater([osc, oscGain], osc);
+  }
+
+  private getRockCurve(): Float32Array<ArrayBuffer> {
+    if (!this.rockCurve) this.rockCurve = makeDistortionCurve(26);
+    return this.rockCurve;
   }
 }

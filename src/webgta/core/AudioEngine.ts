@@ -114,6 +114,32 @@ export class AudioEngine {
     return this.ctx.state === 'running';
   }
 
+  /** Tab-Wechsel: AudioContext sauber anhalten (alle Klänge pausieren). */
+  suspend(): void {
+    if (this.disposed || !this.ctx) return;
+    if (this.ctx.state !== 'running') return;
+    try {
+      void this.ctx.suspend().catch(() => {
+        // Kontext konnte nicht angehalten werden.
+      });
+    } catch {
+      // suspend() ist in sehr alten Browsern evtl. nicht vorhanden.
+    }
+  }
+
+  /** Nach Tab-Wechsel: AudioContext wieder fortsetzen. */
+  resume(): void {
+    if (this.disposed || !this.ctx) return;
+    if (this.ctx.state !== 'suspended') return;
+    try {
+      void this.ctx.resume().catch(() => {
+        // Fortsetzen braucht evtl. eine neue Nutzer-Geste.
+      });
+    } catch {
+      // resume() ist in sehr alten Browsern evtl. nicht vorhanden.
+    }
+  }
+
   setVolume(volume: number): void {
     this.volume = clamp(volume, 0, 1);
     this.applyMasterGain();

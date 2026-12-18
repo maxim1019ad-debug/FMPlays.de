@@ -8,7 +8,26 @@ import type { AudioEngine } from '../core/AudioEngine';
  * Alle Effekte hängen am SFX-Bus der AudioEngine (Master-Gain + Kompressor).
  */
 
-export type FootstepSurface = 'hard' | 'soft';
+export type FootstepSurface = 'asphalt' | 'concrete' | 'grass' | 'sand' | 'hard' | 'soft';
+
+interface FootstepProfile {
+  readonly filter: BiquadFilterType;
+  readonly baseFreq: number;
+  readonly jitter: number;
+  readonly q: number;
+  readonly peak: number;
+  readonly attack: number;
+  readonly duration: number;
+}
+
+const FOOTSTEP_PROFILES: Readonly<Record<FootstepSurface, FootstepProfile>> = {
+  asphalt: { filter: 'bandpass', baseFreq: 950, jitter: 420, q: 1.0, peak: 0.105, attack: 0.006, duration: 0.085 },
+  concrete: { filter: 'bandpass', baseFreq: 1750, jitter: 650, q: 1.5, peak: 0.09, attack: 0.004, duration: 0.065 },
+  grass: { filter: 'lowpass', baseFreq: 340, jitter: 120, q: 0.7, peak: 0.075, attack: 0.014, duration: 0.14 },
+  sand: { filter: 'bandpass', baseFreq: 640, jitter: 240, q: 0.6, peak: 0.08, attack: 0.012, duration: 0.13 },
+  hard: { filter: 'bandpass', baseFreq: 1150, jitter: 520, q: 1.1, peak: 0.11, attack: 0.006, duration: 0.085 },
+  soft: { filter: 'lowpass', baseFreq: 380, jitter: 140, q: 0.7, peak: 0.085, attack: 0.008, duration: 0.12 },
+};
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
@@ -34,7 +53,7 @@ export class SfxAudio {
     return this.disposed ? null : this.audio.noiseBufferData;
   }
 
-  /** Schritt zu Fuss: hart (Asphalt/Beton) oder weich (Gras/Sand), Tempo-abhängig. */
+  /** Schritt zu Fuss auf Asphalt, Beton, Gras oder Sand, Tempo-abhängig. */
   playFootstep(surface: FootstepSurface, intensity = 1): void {
     const ctx = this.ctx;
     const bus = this.bus;
@@ -42,20 +61,20 @@ export class SfxAudio {
     if (!ctx || !bus || !noise) return;
     const now = ctx.currentTime;
     const level = clamp(intensity, 0.3, 1.2);
+    const profile = FOOTSTEP_PROFILES[surface] ?? FOOTSTEP_PROFILES.asphalt;
     const src = ctx.createBufferSource();
     src.buffer = noise;
     const filter = ctx.createBiquadFilter();
-    filter.type = surface === 'soft' ? 'lowpass' : 'bandpass';
-    filter.frequency.value =
-      surface === 'soft' ? 380 + Math.random() * 140 : 1000 + Math.random() * 600;
-    filter.Q.value = surface === 'soft' ? 0.7 : 1.1;
+    filter.type = profile.filter;
+    filter.frequency.value = profile.baseFreq + Math.random() * profile.jitter;
+    filter.Q.value = profile.q;
     const gain = ctx.createGain();
-    const peak = (surface === 'soft' ? 0.085 : 0.12) * level;
+    const peak = profile.peak * level;
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(peak, now + 0.008);
-    gain.gain.exponentialRampToValueAtTime(0.0001, now + (surface === 'soft' ? 0.12 : 0.09));
+    gain.gain.exponentialRampToValueAtTime(peak, now + profile.attack);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + profile.duration);
     src.connect(filter).connect(gain).connect(bus);
-    src.start(now, Math.random() * 1.5, 0.15);
+    src.start(now, Math.random() * 1.5, profile.duration + 0.04);
     src.onended = () => {
       src.disconnect();
       filter.disconnect();
@@ -329,6 +348,139 @@ export class SfxAudio {
       osc.disconnect();
       gain.disconnect();
     };
+  }
+
+  /** Geldschein/Kassensound bei Belohnung: kurzes helles „Cha-Ching“. */
+  playCash(): void {
+    const ctx = this.ctx;
+    const bus = this.bus;
+    const noise = this.noise;
+    if (!ctx || !bus) return;
+    const now = ctx.currentTime;
+    const notes = [1318.5, 1760];
+    notes.forEach((freq, index) => {
+      const t = now + index * 0.075;
+      const osc = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc2.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      osc2.frequency.setValueAtTime(freq * 2, t);
+      const peak = index === 0 ? 0.075 : 0.06;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(peak, t + 0.008);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+      osc.connect(gain);
+      osc2.connect(gain);
+      gain.connect(bus);
+      osc.start(t);
+      osc2.start(t);
+      osc.stop(t + 0.28);
+      osc2.stop(t + 0.28);
+      osc.onended = () => {
+        osc.disconnect();
+        osc2.disconnect();
+        gain.disconnect();
+      };
+    });
+    if (noise) {
+      const src = ctx.createBufferSource();
+      src.buffer = noise;
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'highpass';
+      filter.frequency.value = 3200;
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.exponentialRampToValueAtTime(0.03, now + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+      src.connect(filter).connect(gain).connect(bus);
+      src.start(now, Math.random(), 0.2);
+      src.onended = () => {
+        src.disconnect();
+        filter.disconnect();
+        gain.disconnect();
+      };
+    }
+  }
+
+  /** Kurzer Jingle bei Missionserfolg (aufsteigender Dreiklang). */
+  playMissionSuccess(): void {
+    const ctx = this.ctx;
+    const bus = this.bus;
+    if (!ctx || !bus) return;
+    const now = ctx.currentTime;
+    const notes: ReadonlyArray<readonly [number, number, number]> = [
+      [523.25, 0, 0.34],
+      [659.25, 0.11, 0.34],
+      [783.99, 0.22, 0.42],
+      [1046.5, 0.34, 0.6],
+    ];
+    for (const [freq, offset, dur] of notes) {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      const osc2 = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc2.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t);
+      osc2.frequency.setValueAtTime(freq * 1.5, t);
+      filter.type = 'lowpass';
+      filter.frequency.value = 2600;
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.07, t + 0.015);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(filter);
+      osc2.connect(filter);
+      filter.connect(gain).connect(bus);
+      osc.start(t);
+      osc2.start(t);
+      osc.stop(t + dur + 0.02);
+      osc2.stop(t + dur + 0.02);
+      osc.onended = () => {
+        osc.disconnect();
+        osc2.disconnect();
+        filter.disconnect();
+        gain.disconnect();
+      };
+    }
+  }
+
+  /** Kurzer Jingle bei Fehlschlag/Abbruch (absteigende Moll-Töne). */
+  playMissionFail(): void {
+    const ctx = this.ctx;
+    const bus = this.bus;
+    if (!ctx || !bus) return;
+    const now = ctx.currentTime;
+    const notes: ReadonlyArray<readonly [number, number]> = [
+      [392, 0],
+      [311.13, 0.16],
+      [261.63, 0.32],
+    ];
+    for (const [freq, offset] of notes) {
+      const t = now + offset;
+      const osc = ctx.createOscillator();
+      const filter = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(freq, t);
+      osc.frequency.exponentialRampToValueAtTime(freq * 0.94, t + 0.3);
+      filter.type = 'lowpass';
+      filter.frequency.setValueAtTime(900, t);
+      filter.frequency.exponentialRampToValueAtTime(450, t + 0.3);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(0.075, t + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.38);
+      osc.connect(filter).connect(gain).connect(bus);
+      osc.start(t);
+      osc.stop(t + 0.4);
+      osc.onended = () => {
+        osc.disconnect();
+        filter.disconnect();
+        gain.disconnect();
+      };
+    }
   }
 
   dispose(): void {

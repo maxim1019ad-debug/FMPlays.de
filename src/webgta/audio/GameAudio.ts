@@ -24,19 +24,26 @@ export interface GameAudioOptions {
   root: HTMLElement;
   /** Touch-Gerät: zeigt den Hupe-Button im Fahrzeug. */
   touchDevice?: boolean;
+  /** Startmenü-/Pause-Zustand der UI (Menü-Musik, Absenken in der Pause). */
+  getUiMode?: () => { startMenu: boolean; paused: boolean };
+  /** Low-End-Gerät: weniger Stimmen und Effekte. */
+  lowQuality?: boolean;
 }
 
-/** Bodenbelag für Schritte: hart (Asphalt/Beton) oder weich (Gras/Sand). */
+/** Bodenbelag für Schritte nach Stadtlage. */
 function surfaceAt(x: number, z: number): FootstepSurface {
-  if (isOnRoad(x, z)) return 'hard';
-  if (z >= PROMENADE_START_Z) return 'soft';
-  if (Math.abs(x) > RING_COORD || Math.abs(z) > RING_COORD) return 'soft';
-  return 'hard';
+  if (isOnRoad(x, z)) return 'asphalt';
+  if (z >= PROMENADE_START_Z) return 'sand';
+  if (Math.abs(x) > RING_COORD || Math.abs(z) > RING_COORD) return 'grass';
+  return 'concrete';
 }
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
+
+/** Radius, in dem das Autoradio zu Fuss noch leise mitspielt. */
+const RADIO_NEAR_RADIUS = 15;
 
 /**
  * Koordiniert das komplette Web-GTA-Audio (Hupe, Radio, Ambience, Zusatz-Effekte).
@@ -55,6 +62,8 @@ export class GameAudio {
   private readonly traffic: TrafficSystem;
   private readonly renderer: GameRenderer;
   private readonly touchDevice: boolean;
+  private readonly lowQuality: boolean;
+  private readonly getUiMode: (() => { startMenu: boolean; paused: boolean }) | null;
 
   private readonly horn: HornAudio;
   private readonly radio: RadioAudio;
@@ -78,6 +87,10 @@ export class GameAudio {
   private lastHonks = 0;
   private honkPollTimer = 0;
   private honkCooldown = 0;
+  private pumpHandle: number | null = null;
+  private pausedEngineSilenced = false;
+  private lastCashSoundAt = 0;
+  private lastCash: number | null = null;
   private disposed = false;
 
   constructor(options: GameAudioOptions) {
@@ -89,11 +102,15 @@ export class GameAudio {
     this.traffic = options.traffic;
     this.renderer = options.renderer;
     this.touchDevice = options.touchDevice ?? false;
+    this.lowQuality = options.lowQuality ?? false;
+    this.getUiMode = options.getUiMode ?? null;
 
     this.horn = new HornAudio(this.audio);
     this.radio = new RadioAudio(this.audio);
     this.ambient = new AmbientAudio(this.audio);
     this.sfx = new SfxAudio(this.audio);
+    this.radio.setLowQuality(this.lowQuality);
+    this.ambient.setLowQuality(this.lowQuality);
     this.radio.setInVehicle(this.vehicles.manager.active !== null);
 
     // Radio-Einblendung (eigenes DOM-Element, nur ~2 s sichtbar).
@@ -143,11 +160,15 @@ export class GameAudio {
 
     window.addEventListener('keydown', this.onKeyDown, { capture: true });
     window.addEventListener('keyup', this.onKeyUp, { capture: true });
+    if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
+    }
 
     this.unsubscribers.push(
       this.bus.on('onVehicleEnter', () => {
         this.sfx.playDoor(false);
         this.radio.setInVehicle(true);
+        this.radio.setNearVehicle(false);
         this.hornHeld = false;
         this.hornButtonHeld = false;
         this.stepTimer = 0;
@@ -172,7 +193,22 @@ export class GameAudio {
         this.sfx.playShellDrop();
         if (hit) this.sfx.playHitMarker();
       }),
+      this.bus.on('onPickup', ({ kind }) => {
+        if (kind === 'cash') this.playCashSound();
+        // Ammo-Pickups spielen ihren Pickup-Sound bereits selbst (AmmoPickups).
+        else if (kind !== 'ammo') this.audio.playPickup();
+      }),
+      this.bus.on('onMissionUpdate', ({ status }) => {
+        if (status === 'completed') this.sfx.playMissionSuccess();
+        else if (status === 'failed') this.sfx.playMissionFail();
+      }),
+      this.bus.on('onPlayerStatsChange', ({ cash }) => {
+        if (this.lastCash !== null && cash > this.lastCash + 0.5) this.playCashSound();
+        this.lastCash = cash;
+      }),
     );
+
+    this.startPump();
   }
 
   /** Jeden Frame nach dem Spiel-Update aufrufen. */
@@ -186,9 +222,21 @@ export class GameAudio {
     // --- Umgebung: Stadt, Wind (Tempo), Regen (renderer.rain), Meer (Nähe Wasserlinie)
     const speed = active ? Math.abs(active.physics.speed) : 0;
     const pz = active ? active.physics.z : controller.position.z;
-    this.ambient.update(step, speed, this.renderer.rain.currentIntensity, Math.max(0, WATERLINE_Z - pz));
+    const dayState = this.renderer.dayState;
+    const nightFactor = clamp(dayState?.nightFactor ?? 0, 0, 1);
+    this.ambient.update(step, speed, this.renderer.rain.currentIntensity, Math.max(0, WATERLINE_Z - pz), {
+      nightFactor,
+      dayFactor: 1 - nightFactor,
+    });
 
-    // --- Radio (Sequencer über AudioContext-Zeit)
+    // --- Motorsound: Schadensgrad für Fehlzündungen mitgeben.
+    if (active) {
+      const maxHealth = Math.max(1, active.physics.spec.maxHealth);
+      this.vehicles.vehicleAudio.setDamage(active.physics.health / maxHealth);
+    }
+
+    // --- Radio (Sequencer über AudioContext-Zeit) inkl. Menü/Pause/Nähe
+    this.syncRadioState();
     this.radio.update(step);
 
     // --- Hupe (Taste H im Fahrzeug oder Touch-Button)
@@ -269,8 +317,17 @@ export class GameAudio {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    if (this.pumpHandle !== null) {
+      if (typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+        window.cancelAnimationFrame(this.pumpHandle);
+      }
+      this.pumpHandle = null;
+    }
     window.removeEventListener('keydown', this.onKeyDown, { capture: true });
     window.removeEventListener('keyup', this.onKeyUp, { capture: true });
+    if (typeof document !== 'undefined' && typeof document.removeEventListener === 'function') {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
+    }
     this.hornButton.removeEventListener('pointerdown', this.onHornButtonDown);
     this.hornButton.removeEventListener('pointerup', this.onHornButtonUp);
     this.hornButton.removeEventListener('pointercancel', this.onHornButtonUp);
@@ -289,6 +346,82 @@ export class GameAudio {
     this.overlay.remove();
     this.radioBadge.remove();
     this.hornButton.remove();
+  }
+
+  // ------------------------------------------------------------ Radio-/Menü-Zustand
+
+  /** Hält Radio-Modus (Fahrzeug/Nähe/Pause/Menü) und Motor-Stille synchron, auch wenn der Loop pausiert. */
+  private syncRadioState(): void {
+    const active = this.vehicles.manager.active;
+    const inVehicle = active !== null;
+    let near = false;
+    const vehicleList = this.vehicles.manager.vehicles;
+    if (!inVehicle && vehicleList) {
+      const pos = this.player.controller.position;
+      for (const entry of vehicleList) {
+        if (entry.physics.destroyed) continue;
+        if (Math.hypot(entry.physics.x - pos.x, entry.physics.z - pos.z) <= RADIO_NEAR_RADIUS) {
+          near = true;
+          break;
+        }
+      }
+    }
+    let startMenu = false;
+    let paused = false;
+    if (this.getUiMode) {
+      try {
+        const mode = this.getUiMode();
+        startMenu = mode.startMenu;
+        paused = mode.paused;
+      } catch {
+        // UI noch nicht bereit: normal weiterspielen.
+      }
+    }
+    const low = this.lowQuality || this.renderer.preset?.name === 'low';
+    this.radio.setLowQuality(low);
+    this.ambient.setLowQuality(low);
+    this.radio.setInVehicle(inVehicle);
+    this.radio.setNearVehicle(!inVehicle && near);
+    this.radio.setPaused(paused);
+    const radioAudible =
+      this.radio.currentStationIndex >= 0 && !this.radio.isMuted && (inVehicle || near);
+    this.radio.setMenuMode(startMenu || (paused && !radioAudible));
+
+    if (paused && !this.pausedEngineSilenced) {
+      this.pausedEngineSilenced = true;
+      this.vehicles.vehicleAudio?.silenceEngine();
+    } else if (!paused) {
+      this.pausedEngineSilenced = false;
+    }
+  }
+
+  /** Eigener rAF-Pump für die Radio-/Menü-Planung, damit Musik auch im Menü/Pause läuft. */
+  private startPump(): void {
+    if (this.pumpHandle !== null) return;
+    if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') return;
+    const tick = (): void => {
+      if (this.disposed) return;
+      this.syncRadioState();
+      this.radio.update(0);
+      this.pumpHandle = window.requestAnimationFrame(tick);
+    };
+    this.pumpHandle = window.requestAnimationFrame(tick);
+  }
+
+  private readonly onVisibilityChange = (): void => {
+    if (this.disposed) return;
+    if (typeof document !== 'undefined' && document.hidden) {
+      this.audio.suspend();
+    } else {
+      this.audio.resume();
+    }
+  };
+
+  private playCashSound(): void {
+    const now = Date.now();
+    if (now - this.lastCashSoundAt < 220) return;
+    this.lastCashSoundAt = now;
+    this.sfx.playCash();
   }
 
   // ------------------------------------------------------------ Eingabe

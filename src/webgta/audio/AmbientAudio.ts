@@ -2,17 +2,30 @@ import type { AudioEngine } from '../core/AudioEngine';
 
 /**
  * Umgebungsgeräusche (Ambience), komplett synthetisch aus dem Rauschpuffer:
- * - Stadtrauschen: leises, tiefes Verkehrs-/Stadtbett (immer an)
- * - Wind: Bandpass-Rauschen, steigt mit dem Tempo
- * - Regen: helles Rauschen, wenn das Regen-System (renderer.rain) aktiv ist
- * - Meer: tiefes Rauschen mit langsamem Wellen-LFO in Strandnähe (Distanz zur Wasserlinie)
+ * - Stadtrauschen: tiefes Verkehrsbett + entfernte Stimmen als langsam moduliertes Bandpass-Rauschen
+ * - Wind: Bandpass-Rauschen, steigt mit dem Tempo, mit langsamen Böen (LFO)
+ * - Regen: helles Rauschen; bei starkem Schauer gelegentlich Donner
+ * - Meer: tiefes Rauschen mit langsamem Wellen-LFO in Strandnähe
+ * - Tags am Strand: gelegentliche Möwenrufe
+ * - Nachts: leises Mückensummen, ab und zu eine ferne Sirene
  *
- * Alle Pegel werden geglättet (setTargetAtTime) und nur bei nennenswerter Änderung
- * geschrieben, damit im Frame keine überflüssigen Automatisierungsaufrufe entstehen.
+ * Alle Dauerpegel werden geglättet (setTargetAtTime) und nur bei nennenswerter
+ * Änderung geschrieben. Einmal-Ereignisse sind selten und leise, damit nichts nervt.
  */
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
+}
+
+function randomBetween(min: number, max: number): number {
+  return min + Math.random() * (max - min);
+}
+
+export interface AmbientEnvironment {
+  /** 0 = Tag, 1 = Nacht (renderer.dayState.nightFactor). */
+  nightFactor?: number;
+  /** 0..1 Tagesanteil; Standard aus nightFactor abgeleitet. */
+  dayFactor?: number;
 }
 
 export class AmbientAudio {
@@ -20,18 +33,28 @@ export class AmbientAudio {
   private ctx: AudioContext | null = null;
   private built = false;
   private disposed = false;
+  private lowQuality = false;
 
   private windGain: GainNode | null = null;
+  private windFilter: BiquadFilterNode | null = null;
   private rainGain: GainNode | null = null;
   private seaGain: GainNode | null = null;
-  private seaLfo: OscillatorNode | null = null;
+  private cityVoicesGain: GainNode | null = null;
 
   private sources: AudioBufferSourceNode[] = [];
+  private oscillators: OscillatorNode[] = [];
   private nodes: AudioNode[] = [];
 
   private lastWind = -1;
   private lastRain = -1;
   private lastSea = -1;
+  private lastVoices = -1;
+  private lastWindFreq = -1;
+
+  private seagullTimer = randomBetween(5, 12);
+  private mosquitoTimer = randomBetween(8, 18);
+  private sirenTimer = randomBetween(25, 45);
+  private thunderTimer = randomBetween(6, 14);
 
   constructor(audio: AudioEngine) {
     this.audio = audio;
@@ -39,6 +62,11 @@ export class AmbientAudio {
 
   get isBuilt(): boolean {
     return this.built;
+  }
+
+  /** Low-End-Gerät: weniger Schichten und seltenere Einmal-Ereignisse. */
+  setLowQuality(low: boolean): void {
+    this.lowQuality = low;
   }
 
   /** Baut den Graph beim ersten Aufruf, sobald der AudioContext läuft. */
@@ -67,27 +95,65 @@ export class AmbientAudio {
     cityFilter.frequency.value = 240;
     cityFilter.Q.value = 0.5;
     const cityGain = ctx.createGain();
-    cityGain.gain.value = 0.05;
+    cityGain.gain.value = 0.045;
     citySrc.connect(cityFilter).connect(cityGain).connect(bus);
 
-    // Wind: Bandpass, steigt mit dem Tempo.
+    const extraNodes: AudioNode[] = [];
+    let voicesGain: GainNode | null = null;
+
+    // Entfernte Stimmen: Bandpass-Rauschen, langsam schwenkend (leises Stadtgemurmel).
+    if (!this.lowQuality) {
+      const voiceSrc = makeNoise(0.62, 0.7);
+      const voiceFilter = ctx.createBiquadFilter();
+      voiceFilter.type = 'bandpass';
+      voiceFilter.frequency.value = 520;
+      voiceFilter.Q.value = 0.9;
+      const voiceLayerGain = ctx.createGain();
+      voiceLayerGain.gain.value = 0;
+      const voiceLfo = ctx.createOscillator();
+      voiceLfo.type = 'sine';
+      voiceLfo.frequency.value = 0.13;
+      const voiceLfoDepth = ctx.createGain();
+      voiceLfoDepth.gain.value = 0.008;
+      voiceLfo.connect(voiceLfoDepth).connect(voiceLayerGain.gain);
+      voiceLfo.start();
+      this.oscillators.push(voiceLfo);
+      voiceSrc.connect(voiceFilter).connect(voiceLayerGain).connect(bus);
+      voicesGain = voiceLayerGain;
+      extraNodes.push(voiceFilter, voiceLayerGain, voiceLfoDepth);
+    }
+
+    // Wind: Bandpass, steigt mit dem Tempo, langsame Böen per LFO.
     const windSrc = makeNoise(0.4, 1);
     const windFilter = ctx.createBiquadFilter();
     windFilter.type = 'bandpass';
     windFilter.frequency.value = 520;
     windFilter.Q.value = 0.6;
     const windGain = ctx.createGain();
-    windGain.gain.value = 0;
+    windGain.gain.value = 0.012;
     windSrc.connect(windFilter).connect(windGain).connect(bus);
+    extraNodes.push(windFilter, windGain);
+    if (!this.lowQuality) {
+      const gustLfo = ctx.createOscillator();
+      gustLfo.type = 'sine';
+      gustLfo.frequency.value = 0.07;
+      const gustDepth = ctx.createGain();
+      gustDepth.gain.value = 0.012;
+      gustLfo.connect(gustDepth).connect(windGain.gain);
+      gustLfo.start();
+      this.oscillators.push(gustLfo);
+      extraNodes.push(gustDepth);
+    }
 
     // Regen: helles Rauschen.
     const rainSrc = makeNoise(0.9, 1.4);
     const rainFilter = ctx.createBiquadFilter();
     rainFilter.type = 'highpass';
-    rainFilter.frequency.value = 1600;
+    rainFilter.frequency.value = 1500;
     const rainGain = ctx.createGain();
     rainGain.gain.value = 0;
     rainSrc.connect(rainFilter).connect(rainGain).connect(bus);
+    extraNodes.push(rainFilter, rainGain);
 
     // Meer: tiefes Rauschen mit langsamem Wellen-LFO.
     const seaSrc = makeNoise(1.3, 0.6);
@@ -106,13 +172,16 @@ export class AmbientAudio {
     seaLfoGain.gain.value = 0.3;
     seaLfo.connect(seaLfoGain).connect(seaSwell.gain);
     seaLfo.start();
+    this.oscillators.push(seaLfo);
     seaSrc.connect(seaFilter).connect(seaGain).connect(seaSwell).connect(bus);
+    extraNodes.push(seaFilter, seaGain, seaSwell, seaLfoGain);
 
     this.windGain = windGain;
+    this.windFilter = windFilter;
     this.rainGain = rainGain;
     this.seaGain = seaGain;
-    this.seaLfo = seaLfo;
-    this.nodes = [cityFilter, cityGain, windFilter, windGain, rainFilter, rainGain, seaFilter, seaGain, seaSwell, seaLfoGain];
+    this.cityVoicesGain = voicesGain;
+    this.nodes = [cityFilter, cityGain, ...extraNodes];
     this.ctx = ctx;
     this.built = true;
     return true;
@@ -120,24 +189,40 @@ export class AmbientAudio {
 
   /**
    * Jeden Frame aufrufen.
+   * @param dt Sekunden seit dem letzten Aufruf
    * @param speed Fahrzeugtempo in m/s (0 zu Fuss)
    * @param rain Regenstärke 0..1 (renderer.rain.currentIntensity)
    * @param waterDistance Abstand zur Wasserlinie in Metern (0 = am Wasser)
+   * @param env Tages/Nacht-Faktoren für Möwen/Mücken/ferne Sirene
    */
-  update(_dt: number, speed: number, rain: number, waterDistance: number): void {
+  update(dt: number, speed: number, rain: number, waterDistance: number, env?: AmbientEnvironment): void {
     if (this.disposed) return;
     if (!this.ensureBuilt()) return;
     const ctx = this.ctx;
     if (!ctx) return;
+    if (ctx.state !== 'running') return;
     const now = ctx.currentTime;
+    const step = clamp(Number.isFinite(dt) ? dt : 0, 0, 0.25);
+    const nightFactor = clamp(env?.nightFactor ?? 0, 0, 1);
+    const dayFactor = clamp(env?.dayFactor ?? 1 - nightFactor, 0, 1);
 
     const wind = Math.pow(clamp((speed - 7) / 32, 0, 1), 1.4);
     const rainLevel = clamp(rain, 0, 1);
     const sea = clamp(1 - Math.max(0, waterDistance) / 140, 0, 1) * 0.9;
+    // 1 = mitten in der Stadt (weit weg vom Wasser), 0 = direkt am Strand.
+    const cityProximity = clamp((waterDistance - 80) / 180, 0, 1);
+    const voices = (0.012 + nightFactor * 0.012) * cityProximity * (1 - rainLevel * 0.4);
 
     if (this.windGain && Math.abs(wind - this.lastWind) > 0.01) {
       this.lastWind = wind;
-      this.windGain.gain.setTargetAtTime(wind * 0.16, now, 0.25);
+      this.windGain.gain.setTargetAtTime(0.012 + wind * 0.16, now, 0.3);
+    }
+    if (this.windFilter) {
+      const targetFreq = 480 + wind * 900;
+      if (Math.abs(targetFreq - this.lastWindFreq) > 20) {
+        this.lastWindFreq = targetFreq;
+        this.windFilter.frequency.setTargetAtTime(targetFreq, now, 0.4);
+      }
     }
     if (this.rainGain && Math.abs(rainLevel - this.lastRain) > 0.01) {
       this.lastRain = rainLevel;
@@ -147,6 +232,197 @@ export class AmbientAudio {
       this.lastSea = sea;
       this.seaGain.gain.setTargetAtTime(sea * 0.13, now, 0.6);
     }
+    if (this.cityVoicesGain && Math.abs(voices - this.lastVoices) > 0.002) {
+      this.lastVoices = voices;
+      this.cityVoicesGain.gain.setTargetAtTime(voices, now, 0.8);
+    }
+
+    if (step <= 0) return;
+    const bus = this.audio.ambienceBusNode;
+
+    // --- Möwen am Strand (tags, nahe Wasser, kein starker Regen)
+    this.seagullTimer -= step;
+    if (this.seagullTimer <= 0) {
+      this.seagullTimer = this.lowQuality ? randomBetween(16, 32) : randomBetween(7, 18);
+      if (bus && waterDistance < 220 && dayFactor > 0.35 && rainLevel < 0.55) {
+        this.playSeagulls(bus, now);
+      }
+    }
+
+    // --- Mücken in ruhiger Nacht
+    this.mosquitoTimer -= step;
+    if (this.mosquitoTimer <= 0) {
+      this.mosquitoTimer = this.lowQuality ? randomBetween(20, 40) : randomBetween(9, 22);
+      if (bus && !this.lowQuality && nightFactor > 0.55 && rainLevel < 0.35 && speed < 4) {
+        this.playMosquito(bus, now);
+      }
+    }
+
+    // --- Ferne Sirene in der Stadt
+    this.sirenTimer -= step;
+    if (this.sirenTimer <= 0) {
+      this.sirenTimer = this.lowQuality ? randomBetween(70, 120) : randomBetween(30, 65);
+      if (bus && !this.lowQuality && cityProximity > 0.5 && rainLevel < 0.75) {
+        this.playDistantSiren(bus, now);
+      }
+    }
+
+    // --- Donner bei starkem Schauer
+    if (rainLevel > 0.7) {
+      this.thunderTimer -= step;
+      if (this.thunderTimer <= 0) {
+        this.thunderTimer = this.lowQuality ? randomBetween(14, 28) : randomBetween(7, 18);
+        if (bus) this.playThunder(bus, now, rainLevel);
+      }
+    } else {
+      this.thunderTimer = Math.max(this.thunderTimer, randomBetween(4, 9));
+    }
+  }
+
+  // ------------------------------------------------------------ Einmal-Ereignisse
+
+  private playSeagulls(bus: GainNode, now: number): void {
+    const ctx = this.ctx;
+    const noise = this.audio.noiseBufferData;
+    if (!ctx || !noise) return;
+    const cries = Math.random() < 0.5 ? 2 : 3;
+    const basePitch = randomBetween(1350, 1750);
+    for (let i = 0; i < cries; i += 1) {
+      const t = now + i * randomBetween(0.2, 0.28);
+      const dur = randomBetween(0.16, 0.22);
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(basePitch * randomBetween(0.92, 1.06), t);
+      osc.frequency.exponentialRampToValueAtTime(basePitch * 0.62, t + dur);
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'bandpass';
+      filter.frequency.value = 1500;
+      filter.Q.value = 2.4;
+      const gain = ctx.createGain();
+      const peak = 0.016 * randomBetween(0.7, 1);
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.exponentialRampToValueAtTime(peak, t + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(filter).connect(gain).connect(bus);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+      osc.onended = () => {
+        osc.disconnect();
+        filter.disconnect();
+        gain.disconnect();
+      };
+    }
+  }
+
+  private playMosquito(bus: GainNode, now: number): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
+    const vibrato = ctx.createOscillator();
+    const vibratoDepth = ctx.createGain();
+    const gain = ctx.createGain();
+    osc.type = 'sine';
+    const base = randomBetween(4600, 5400);
+    osc.frequency.setValueAtTime(base, now);
+    vibrato.type = 'sine';
+    vibrato.frequency.value = randomBetween(5.5, 8);
+    vibratoDepth.gain.value = 140;
+    vibrato.connect(vibratoDepth).connect(osc.frequency);
+    const dur = randomBetween(1.1, 1.8);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.007, now + 0.25);
+    gain.gain.setValueAtTime(0.007, now + dur - 0.35);
+    gain.gain.linearRampToValueAtTime(0.0001, now + dur);
+    osc.connect(gain).connect(bus);
+    osc.start(now);
+    vibrato.start(now);
+    osc.stop(now + dur + 0.02);
+    vibrato.stop(now + dur + 0.02);
+    osc.onended = () => {
+      osc.disconnect();
+      vibrato.disconnect();
+      vibratoDepth.disconnect();
+      gain.disconnect();
+    };
+  }
+
+  private playDistantSiren(bus: GainNode, now: number): void {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const osc = ctx.createOscillator();
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.value = 740;
+    lfo.type = 'sine';
+    lfo.frequency.value = 0.55;
+    lfoGain.gain.value = 210;
+    lfo.connect(lfoGain).connect(osc.frequency);
+    filter.type = 'lowpass';
+    filter.frequency.value = 900;
+    const dur = 3.4;
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.014, now + 0.7);
+    gain.gain.setValueAtTime(0.014, now + dur - 0.9);
+    gain.gain.linearRampToValueAtTime(0.0001, now + dur);
+    osc.connect(filter).connect(gain).connect(bus);
+    osc.start(now);
+    lfo.start(now);
+    osc.stop(now + dur + 0.02);
+    lfo.stop(now + dur + 0.02);
+    osc.onended = () => {
+      osc.disconnect();
+      lfo.disconnect();
+      lfoGain.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
+  }
+
+  private playThunder(bus: GainNode, now: number, rainLevel: number): void {
+    const ctx = this.ctx;
+    const noise = this.audio.noiseBufferData;
+    if (!ctx || !noise) return;
+    const dur = this.lowQuality ? 2.2 : 3.4;
+    const src = ctx.createBufferSource();
+    src.buffer = noise;
+    src.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(260, now);
+    filter.frequency.exponentialRampToValueAtTime(70, now + dur);
+    filter.Q.value = 0.6;
+    const gain = ctx.createGain();
+    const peak = (this.lowQuality ? 0.18 : 0.26) * clamp(rainLevel, 0.7, 1);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(peak, now + 0.12);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(filter).connect(gain).connect(bus);
+    src.start(now, Math.random());
+    src.stop(now + dur + 0.05);
+    src.onended = () => {
+      src.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
+
+    const sub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(58, now);
+    sub.frequency.exponentialRampToValueAtTime(30, now + dur * 0.7);
+    subGain.gain.setValueAtTime(0.0001, now);
+    subGain.gain.exponentialRampToValueAtTime(0.1 * clamp(rainLevel, 0.7, 1), now + 0.2);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, now + dur * 0.75);
+    sub.connect(subGain).connect(bus);
+    sub.start(now);
+    sub.stop(now + dur * 0.8);
+    sub.onended = () => {
+      sub.disconnect();
+      subGain.disconnect();
+    };
   }
 
   dispose(): void {
@@ -159,20 +435,39 @@ export class AmbientAudio {
       } catch {
         // Quelle war schon gestoppt.
       }
-      src.disconnect();
+      try {
+        src.disconnect();
+      } catch {
+        // Node war schon getrennt.
+      }
     }
     this.sources = [];
-    try {
-      this.seaLfo?.stop();
-    } catch {
-      // LFO war schon gestoppt.
+    for (const osc of this.oscillators) {
+      try {
+        osc.stop();
+      } catch {
+        // Oszillator war schon gestoppt.
+      }
+      try {
+        osc.disconnect();
+      } catch {
+        // Node war schon getrennt.
+      }
     }
-    for (const node of this.nodes) node.disconnect();
+    this.oscillators = [];
+    for (const node of this.nodes) {
+      try {
+        node.disconnect();
+      } catch {
+        // Node war schon getrennt.
+      }
+    }
     this.nodes = [];
     this.windGain = null;
+    this.windFilter = null;
     this.rainGain = null;
     this.seaGain = null;
-    this.seaLfo = null;
+    this.cityVoicesGain = null;
     this.ctx = null;
   }
 }

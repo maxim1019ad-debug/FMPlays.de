@@ -1032,6 +1032,11 @@ async function boot(): Promise<void> {
     renderer,
     root: appElement,
     touchDevice: device.mobile,
+    lowQuality: device.mobile || renderer.preset.name === 'low',
+    getUiMode: () => ({
+      startMenu: ui?.menus.isStartOpen() ?? false,
+      paused: ui?.isPaused ?? false,
+    }),
   });
 
   missions = new MissionSystem({
