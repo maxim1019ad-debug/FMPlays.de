@@ -35,6 +35,8 @@ import { Extras } from './gameplay/Extras';
 import { AchievementManager } from './gameplay/Achievements';
 import { computeMenuStats } from './gameplay/achievementsData';
 import { GameUi } from './ui/GameUi';
+import { MultiplayerManager } from './multiplayer/MultiplayerManager';
+import { readRoomCodeFromUrl, stripRoomCodeFromUrl } from './multiplayer/roomCode';
 import { CHEAT_DEFS, CheatDetector, type CheatDef, type CheatId } from './fun/cheatCodes';
 import { PhotoMode } from './fun/photoMode';
 import './fun/photoMode.css';
@@ -749,6 +751,7 @@ async function boot(): Promise<void> {
   loop.maxFps = renderer.preset.maxFps;
   const perf = new PerfMeter();
   let ui: GameUi | null = null;
+  let multiplayer: MultiplayerManager | null = null;
   let gameAudio: GameAudio | null = null;
   let missions: MissionSystem | null = null;
   let shops: Shops | null = null;
@@ -863,6 +866,7 @@ async function boot(): Promise<void> {
         renderer.camera.position.set(debugCamera.px, debugCamera.py, debugCamera.pz);
         renderer.camera.lookAt(debugCamera.tx, debugCamera.ty, debugCamera.tz);
       }
+      multiplayer?.update(dt);
       ui?.update(dt, performance.now());
       perf.updateOverlay(dt);
 
@@ -1170,6 +1174,46 @@ async function boot(): Promise<void> {
     },
   });
   ui.setMinimapData(world.minimap);
+
+  // Multiplayer (WebRTC-Host-Stern): eigene Sitzung, fremde Autos interpoliert in der Szene.
+  multiplayer = new MultiplayerManager({
+    scene: renderer.scene,
+    player,
+    vehicles: vehicles.manager,
+    getGroundHeight: (x, z) => world.getGroundHeight(x, z),
+    bus,
+    onViewChange: (view) => ui?.handleMultiplayerView(view),
+    onSetupStart: (profile) => {
+      // Jeder startet am selben Punkt – im gewählten Auto aus der Lobby.
+      leaveVehicle();
+      const groundY = world.getGroundHeight(spawnPoint.x, spawnPoint.z);
+      player.controller.teleport(spawnPoint.x, groundY, spawnPoint.z, spawnPoint.yaw);
+      player.camera.setYaw(spawnPoint.yaw);
+      player.setOnFoot(true);
+      const entry = vehicles.manager.spawnVehicle(profile.model, START_CAR_POS.x, START_CAR_POS.z, START_CAR_POS.heading);
+      entry.rig.setBodyColor(profile.color);
+      entry.rig.root.position.set(START_CAR_POS.x, 0, START_CAR_POS.z);
+      entry.rig.root.rotation.y = START_CAR_POS.heading;
+      if (vehicles.manager.enterVehicle(entry)) {
+        player.setOnFoot(false);
+      }
+      cameraBlendPending = false;
+      cameraBlendT = 1;
+      statsPrevX = null;
+      statsPrevZ = null;
+    },
+    onEnded: (reason, wasPlaying) => ui?.handleMultiplayerEnded(reason, wasPlaying),
+  });
+  ui.setMultiplayer(multiplayer);
+  const inviteCode = readRoomCodeFromUrl(window.location.href);
+  if (inviteCode) {
+    try {
+      window.history.replaceState(null, '', stripRoomCodeFromUrl(window.location.href));
+    } catch {
+      // URL-Anzeige ist optional.
+    }
+    window.setTimeout(() => ui?.openMultiplayer(inviteCode), 150);
+  }
 
   // Fotomodus: Kamera um Spieler oder aktives Auto, blendet HUD/Audio/Eingaben aus.
   const photoFocus = new THREE.Vector3();

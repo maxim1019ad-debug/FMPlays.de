@@ -1,0 +1,580 @@
+import type { MultiplayerView } from '../multiplayer/MultiplayerManager.ts';
+import {
+  DRIVER_COLOR_PALETTE,
+  MULTIPLAYER_VEHICLE_IDS,
+  NAME_MAX_LENGTH,
+  sanitizeProfile,
+  type DriverProfile,
+  type MultiplayerVehicleId,
+} from '../multiplayer/protocol.ts';
+import { buildInviteUrl, normalizeRoomCode } from '../multiplayer/roomCode.ts';
+import './multiplayer.css';
+
+export interface MultiplayerPanelCallbacks {
+  createRoom(profile: DriverProfile): Promise<void>;
+  joinRoom(code: string, profile: DriverProfile): Promise<void>;
+  setProfile(profile: DriverProfile): void;
+  setReady(ready: boolean): void;
+  startGame(): boolean;
+  kick(peerId: string): void;
+  leave(): void;
+  /** Zurück aus dem Hauptbildschirm (ohne Sitzung). */
+  close(): void;
+}
+
+const PROFILE_STORAGE_KEY = 'webgta.mp.profile.v1';
+
+const VEHICLE_LABELS: Record<MultiplayerVehicleId, string> = {
+  kestrel240: 'Kestrel 240',
+  viperaRS: 'Vipera RS',
+  bronto440: 'Bronto 440',
+  terraHauler: 'Terra Hauler',
+  cityCab90: 'City Cab 90',
+  precinct9: 'Precinct 9',
+  neonVan: 'Neon Van',
+};
+
+export function buildVehicleLabel(id: MultiplayerVehicleId): string {
+  return VEHICLE_LABELS[id] ?? id;
+}
+
+interface StoredProfile {
+  name?: unknown;
+  model?: unknown;
+  color?: unknown;
+}
+
+function loadStoredProfile(): DriverProfile {
+  try {
+    const raw = window.localStorage.getItem(PROFILE_STORAGE_KEY);
+    if (raw) {
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        const stored = parsed as StoredProfile;
+        return sanitizeProfile({ name: stored.name, model: stored.model, color: stored.color });
+      }
+    }
+  } catch {
+    // LocalStorage kann blockiert sein – Standardprofil nutzen.
+  }
+  return sanitizeProfile({});
+}
+
+function storeProfile(profile: DriverProfile): void {
+  try {
+    window.localStorage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
+  } catch {
+    // optional
+  }
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function hexColor(color: number): string {
+  return `#${(color & 0xffffff).toString(16).padStart(6, '0')}`;
+}
+
+function modelOptionsHtml(selected: string): string {
+  return MULTIPLAYER_VEHICLE_IDS.map(
+    (id) =>
+      `<option value="${id}"${id === selected ? ' selected' : ''}>${escapeHtml(buildVehicleLabel(id))}</option>`,
+  ).join('');
+}
+
+function colorOptionsHtml(selected: number): string {
+  return DRIVER_COLOR_PALETTE.map(
+    ({ name, color }) =>
+      `<option value="${color}"${color === selected ? ' selected' : ''}>${escapeHtml(name)}</option>`,
+  ).join('');
+}
+
+function profileFieldsHtml(profile: DriverProfile, disabled: boolean): string {
+  const dis = disabled ? ' disabled' : '';
+  return `
+    <div class="wg-mp-fields">
+      <label class="wg-mp-field">
+        <span class="wg-mp-label">Name</span>
+        <input type="text" class="wg-mp-input" data-mp-name maxlength="${NAME_MAX_LENGTH}" value="${escapeHtml(profile.name)}" autocomplete="off" enterkeyhint="done"${dis} />
+      </label>
+      <label class="wg-mp-field">
+        <span class="wg-mp-label">Auto</span>
+        <select class="wg-mp-input" data-mp-model${dis}>${modelOptionsHtml(profile.model)}</select>
+      </label>
+      <label class="wg-mp-field">
+        <span class="wg-mp-label">Lack</span>
+        <select class="wg-mp-input" data-mp-color${dis}>${colorOptionsHtml(profile.color)}</select>
+      </label>
+    </div>`;
+}
+
+/**
+ * Overlay für Multiplayer: Raum erstellen/beitreten, Lobby mit Code, Bereit-Status und
+ * Fahrzeugwahl, laufende Runde mit Beenden-Knopf, plus kleine Verbindungsanzeige im HUD.
+ * Große Knöpfe (≥44 px), kein Querscrollen auf schmalen Handys.
+ */
+export class MultiplayerPanel {
+  private readonly callbacks: MultiplayerPanelCallbacks;
+  private readonly el: HTMLDivElement;
+  private readonly card: HTMLDivElement;
+  private readonly chip: HTMLButtonElement;
+  private readonly chipDot: HTMLSpanElement;
+  private readonly chipText: HTMLSpanElement;
+
+  private view: MultiplayerView = {
+    phase: 'idle',
+    role: null,
+    code: '',
+    selfId: '',
+    players: [],
+    latencyMs: null,
+    maxPlayers: 4,
+    hostInBackground: false,
+  };
+  private profile: DriverProfile = loadStoredProfile();
+  private openState = false;
+  private busy = false;
+  private error: string | null = null;
+  private joinCode = '';
+  private lastSignature = '';
+  private copyFeedback = '';
+  private disposed = false;
+
+  private readonly handleClick = (event: Event): void => {
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
+    const actionEl = target.closest<HTMLElement>('[data-mp-action]');
+    if (!actionEl) return;
+    const action = actionEl.dataset.mpAction;
+    if (action === 'create') {
+      void this.startCreate();
+    } else if (action === 'join') {
+      void this.startJoin();
+    } else if (action === 'back') {
+      this.callbacks.close();
+    } else if (action === 'ready') {
+      const self = this.view.players.find((player) => player.id === this.view.selfId);
+      this.callbacks.setReady(!(self?.ready ?? false));
+    } else if (action === 'start') {
+      this.callbacks.startGame();
+    } else if (action === 'leave') {
+      this.callbacks.leave();
+    } else if (action === 'copy') {
+      void this.copyInvite(false);
+    } else if (action === 'share') {
+      void this.copyInvite(true);
+    } else if (action === 'kick') {
+      const peerId = actionEl.dataset.mpPeer;
+      if (peerId) this.callbacks.kick(peerId);
+    }
+  };
+
+  private readonly handleChange = (event: Event): void => {
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
+    if (target instanceof HTMLInputElement && target.matches('[data-mp-name]')) {
+      this.updateProfile({ name: target.value });
+      return;
+    }
+    if (target instanceof HTMLSelectElement && target.matches('[data-mp-model]')) {
+      this.updateProfile({ model: target.value });
+      return;
+    }
+    if (target instanceof HTMLSelectElement && target.matches('[data-mp-color]')) {
+      this.updateProfile({ color: Number(target.value) });
+      return;
+    }
+    if (target instanceof HTMLInputElement && target.matches('[data-mp-code]')) {
+      const normalized = normalizeRoomCode(target.value);
+      if (target.value !== normalized) target.value = normalized;
+      this.joinCode = normalized;
+    }
+  };
+
+  private readonly handleKeyDown = (event: KeyboardEvent): void => {
+    if (event.key !== 'Enter') return;
+    const target = event.target as HTMLElement | null;
+    if (target instanceof HTMLInputElement && target.matches('[data-mp-code]')) {
+      event.preventDefault();
+      void this.startJoin();
+    } else if (target instanceof HTMLInputElement && target.matches('[data-mp-name]')) {
+      event.preventDefault();
+      target.blur();
+    }
+  };
+
+  constructor(root: HTMLElement, callbacks: MultiplayerPanelCallbacks) {
+    this.callbacks = callbacks;
+
+    this.el = document.createElement('div');
+    this.el.className = 'wg-mp';
+    this.el.hidden = true;
+    this.el.innerHTML = '<div class="wg-mp-card" role="dialog" aria-modal="true" aria-label="Multiplayer"></div>';
+    root.appendChild(this.el);
+    this.card = this.el.querySelector<HTMLDivElement>('.wg-mp-card')!;
+    this.el.addEventListener('click', this.handleClick);
+    this.el.addEventListener('change', this.handleChange);
+    this.el.addEventListener('keydown', this.handleKeyDown);
+
+    // Verbindungsanzeige im HUD (oben links neben Pause/Hilfe).
+    this.chip = document.createElement('button');
+    this.chip.type = 'button';
+    this.chip.className = 'wg-mp-chip';
+    this.chip.hidden = true;
+    this.chip.setAttribute('aria-label', 'Multiplayer-Status');
+    this.chipDot = document.createElement('span');
+    this.chipDot.className = 'wg-mp-chip__dot';
+    this.chipText = document.createElement('span');
+    this.chipText.className = 'wg-mp-chip__text';
+    this.chip.append(this.chipDot, this.chipText);
+    const hudTopLeft = root.querySelector<HTMLElement>('.wg-hud__topleft');
+    if (hudTopLeft) hudTopLeft.appendChild(this.chip);
+    else root.appendChild(this.chip);
+  }
+
+  isOpen(): boolean {
+    return this.openState;
+  }
+
+  open(autoJoinCode?: string): void {
+    if (this.disposed) return;
+    this.openState = true;
+    this.el.hidden = false;
+    this.error = null;
+    this.copyFeedback = '';
+    this.busy = false;
+    if (autoJoinCode) {
+      const normalized = normalizeRoomCode(autoJoinCode);
+      this.joinCode = normalized;
+      if (normalized.length === 6) {
+        void this.startJoin();
+      }
+    }
+    this.lastSignature = '';
+    this.render();
+  }
+
+  close(): void {
+    this.openState = false;
+    this.el.hidden = true;
+    this.error = null;
+  }
+
+  /** ESC: schließt nur den Hauptbildschirm ohne Sitzung; in Lobby/Spiel ignorieren. */
+  handleEscape(): boolean {
+    if (!this.openState) return false;
+    if (this.view.phase === 'idle' && !this.busy) {
+      this.callbacks.close();
+      return true;
+    }
+    return true;
+  }
+
+  setView(view: MultiplayerView): void {
+    this.view = view;
+    this.render();
+  }
+
+  /** Fehler von außen anzeigen (z. B. wenn der Manager beim Beitritt scheitert). */
+  showError(message: string): void {
+    this.error = message;
+    this.busy = false;
+    this.render();
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.el.removeEventListener('click', this.handleClick);
+    this.el.removeEventListener('change', this.handleChange);
+    this.el.removeEventListener('keydown', this.handleKeyDown);
+    this.el.remove();
+    this.chip.remove();
+  }
+
+  // ------------------------------------------------------------ Aktionen
+
+  private updateProfile(patch: { name?: unknown; model?: unknown; color?: unknown }): void {
+    this.profile = sanitizeProfile({ ...this.profile, ...patch });
+    storeProfile(this.profile);
+    this.callbacks.setProfile(this.profile);
+  }
+
+  private async startCreate(): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    this.error = null;
+    this.render();
+    try {
+      await this.callbacks.createRoom(this.profile);
+    } catch (error) {
+      this.error = error instanceof Error ? error.message : 'Raum konnte nicht erstellt werden.';
+    } finally {
+      this.busy = false;
+      this.render();
+    }
+  }
+
+  private async startJoin(): Promise<void> {
+    if (this.busy) return;
+    const codeInput = this.card.querySelector<HTMLInputElement>('[data-mp-code]');
+    if (codeInput) this.joinCode = normalizeRoomCode(codeInput.value);
+    if (this.joinCode.length !== 6) {
+      this.error = 'Bitte einen 6-stelligen Raumcode eingeben.';
+      this.render();
+      return;
+    }
+    this.busy = true;
+    this.error = null;
+    this.render();
+    try {
+      await this.callbacks.joinRoom(this.joinCode, this.profile);
+    } catch (error) {
+      this.error = error instanceof Error ? error.message : 'Beitritt fehlgeschlagen.';
+    } finally {
+      this.busy = false;
+      this.render();
+    }
+  }
+
+  private async copyInvite(share: boolean): Promise<void> {
+    const url = buildInviteUrl(window.location.href || 'https://fmplays.de/webgta', this.view.code);
+    const shareApi = typeof navigator !== 'undefined' ? navigator.share?.bind(navigator) : undefined;
+    if (share) {
+      if (shareApi) {
+        try {
+          await shareApi({
+            title: 'Web GTA Multiplayer',
+            text: `Spiel mit mir Web GTA! Raumcode: ${this.view.code}`,
+            url,
+          });
+          return;
+        } catch (error) {
+          if ((error as { name?: string })?.name === 'AbortError') return;
+        }
+      }
+    }
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    if (!copied) {
+      try {
+        const area = document.createElement('textarea');
+        area.value = url;
+        area.setAttribute('readonly', '');
+        area.style.position = 'fixed';
+        area.style.opacity = '0';
+        this.el.appendChild(area);
+        area.select();
+        copied = document.execCommand('copy');
+        area.remove();
+      } catch {
+        copied = false;
+      }
+    }
+    this.copyFeedback = copied ? 'Link kopiert!' : `Link: ${url}`;
+    this.lastSignature = '';
+    this.render();
+  }
+
+  // ------------------------------------------------------------ Darstellung
+
+  private render(): void {
+    if (this.disposed) return;
+    this.renderChip();
+    if (!this.openState) return;
+
+    const screen = this.currentScreen();
+    const playersKey = this.view.players
+      .map((p) => `${p.id}:${p.name}:${p.model}:${p.color}:${p.ready}`)
+      .join('|');
+    const signature = [
+      screen,
+      this.busy ? '1' : '0',
+      this.error ?? '',
+      this.view.phase,
+      this.view.role ?? '',
+      this.view.code,
+      this.view.selfId,
+      this.view.hostInBackground ? '1' : '0',
+      this.view.maxPlayers,
+      playersKey,
+      this.copyFeedback,
+      this.joinCode,
+      screen === 'main' ? this.profile.name : '',
+      screen === 'main' ? this.profile.model : '',
+      screen === 'main' ? this.profile.color : '',
+    ].join('\u0001');
+    if (signature === this.lastSignature) return;
+    this.lastSignature = signature;
+
+    const scrollTop = this.el.scrollTop;
+    if (screen === 'main') this.card.innerHTML = this.renderMain();
+    else if (screen === 'lobby') this.card.innerHTML = this.renderLobby();
+    else this.card.innerHTML = this.renderGame();
+    this.el.scrollTop = scrollTop;
+  }
+
+  private currentScreen(): 'main' | 'lobby' | 'game' {
+    if (this.view.phase === 'lobby') return 'lobby';
+    if (this.view.phase === 'playing') return 'game';
+    return 'main';
+  }
+
+  private renderChip(): void {
+    const playing = this.view.phase === 'playing' || (this.view.phase === 'lobby' && this.view.role !== null);
+    if (!playing) {
+      this.chip.hidden = true;
+      return;
+    }
+    this.chip.hidden = false;
+    const count = `${this.view.players.length}/${this.view.maxPlayers}`;
+    let latencyText = '';
+    let tone = 'ok';
+    if (this.view.role === 'host') {
+      latencyText = 'Host';
+    } else if (this.view.latencyMs !== null) {
+      latencyText = `${this.view.latencyMs} ms`;
+      if (this.view.latencyMs > 350) tone = 'bad';
+      else if (this.view.latencyMs > 150) tone = 'warn';
+    } else {
+      latencyText = '…';
+    }
+    this.chipDot.dataset.tone = tone;
+    this.chipText.textContent = `MP ${count} · ${latencyText}`;
+  }
+
+  private renderErrorHtml(): string {
+    return this.error ? `<p class="wg-mp-error" role="alert">${escapeHtml(this.error)}</p>` : '';
+  }
+
+  private renderMain(): string {
+    const connecting = this.view.phase === 'connecting' || this.busy;
+    const role = this.view.role;
+    const statusText = connecting
+      ? role === 'client'
+        ? `Verbinde mit Raum ${escapeHtml(this.view.code)} …`
+        : role === 'host'
+          ? 'Raum wird erstellt …'
+          : ''
+      : '';
+    const dis = connecting ? ' disabled' : '';
+    return `
+      <p class="wg-mp-heading">Multiplayer</p>
+      <p class="wg-mp-hint">Spielt zusammen in Neon Bay. Einer hostet, bis zu 4 Spieler. Verkehr und Fußgänger laufen bei jedem lokal.</p>
+      ${profileFieldsHtml(this.profile, connecting)}
+      <p class="wg-mp-label">Code eingeben &amp; beitreten</p>
+      <div class="wg-mp-joinrow">
+        <input type="text" class="wg-mp-input wg-mp-codeinput" data-mp-code maxlength="6" placeholder="z. B. K7M2QX" value="${escapeHtml(this.joinCode)}" autocapitalize="characters" autocomplete="off" spellcheck="false" enterkeyhint="go" aria-label="Raumcode"${dis} />
+        <button type="button" class="wg-menu-btn wg-mp-btn" data-mp-action="join"${dis}>Beitreten</button>
+      </div>
+      <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-mp-btn" data-mp-action="create"${dis}>Raum erstellen</button>
+      ${statusText ? `<p class="wg-mp-status" role="status">${statusText}</p>` : ''}
+      ${this.renderErrorHtml()}
+      <p class="wg-mp-note">Im WLAN klappt die Verbindung direkt. Für Mobilfunk (unterschiedliche Netze) muss der Betreiber TURN aktivieren.</p>
+      <button type="button" class="wg-menu-btn wg-mp-btn wg-mp-back" data-mp-action="back">Zurück</button>`;
+  }
+
+  private renderLobby(): string {
+    const code = this.view.code;
+    const isHost = this.view.role === 'host';
+    const self = this.view.players.find((player) => player.id === this.view.selfId);
+    const ready = self?.ready ?? false;
+    const others = this.view.players.filter((player) => player.id !== this.view.selfId);
+    const allReady = others.every((player) => player.ready);
+    const inviteUrl = buildInviteUrl(window.location.href || 'https://fmplays.de/webgta', code);
+    const shareApi = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+    const rows = this.view.players
+      .map((player) => {
+        const isSelf = player.id === this.view.selfId;
+        const isHostPlayer = player.id === this.view.players[0]?.id;
+        const kickBtn =
+          isHost && !isSelf
+            ? `<button type="button" class="wg-menu-btn wg-mp-kick" data-mp-action="kick" data-mp-peer="${escapeHtml(player.id)}">Entfernen</button>`
+            : '';
+        const badge = isSelf ? '<span class="wg-mp-badge">Du</span>' : '';
+        const hostBadge = isHostPlayer ? '<span class="wg-mp-badge wg-mp-badge--host">Host</span>' : '';
+        const readyText = player.ready ? 'Bereit' : 'Nicht bereit';
+        return `
+          <li class="wg-mp-player${player.ready ? ' is-ready' : ''}">
+            <span class="wg-mp-swatch" style="background:${hexColor(player.color)}" aria-hidden="true"></span>
+            <span class="wg-mp-player__body">
+              <span class="wg-mp-player__name">${escapeHtml(player.name)} ${badge}${hostBadge}</span>
+              <span class="wg-mp-player__car">${escapeHtml(buildVehicleLabel(player.model))} · ${readyText}</span>
+            </span>
+            ${kickBtn}
+          </li>`;
+      })
+      .join('');
+    return `
+      <p class="wg-mp-heading">Lobby</p>
+      <div class="wg-mp-codewrap">
+        <span class="wg-mp-label">Raumcode</span>
+        <p class="wg-mp-code" aria-label="Raumcode ${escapeHtml(code)}">${escapeHtml(code)}</p>
+        <p class="wg-mp-link">${escapeHtml(inviteUrl)}</p>
+        <div class="wg-mp-row">
+          <button type="button" class="wg-menu-btn wg-mp-btn" data-mp-action="copy">Link kopieren</button>
+          <button type="button" class="wg-menu-btn wg-mp-btn" data-mp-action="share">${shareApi ? 'Teilen' : 'Link kopieren'}</button>
+        </div>
+        ${this.copyFeedback ? `<p class="wg-mp-status" role="status">${escapeHtml(this.copyFeedback)}</p>` : ''}
+      </div>
+      ${this.view.hostInBackground ? '<p class="wg-mp-warn">Hinweis: Der Host-Tab ist im Hintergrund – das Spiel pausiert. Lass den Tab offen!</p>' : ''}
+      <p class="wg-mp-label">Spieler (${this.view.players.length}/${this.view.maxPlayers})</p>
+      <ul class="wg-mp-players">${rows}</ul>
+      <p class="wg-mp-label">Dein Auto &amp; Lack</p>
+      ${profileFieldsHtml(this.profile, false)}
+      ${
+        isHost
+          ? `<p class="wg-mp-note">${allReady ? 'Alle sind bereit – du kannst starten.' : 'Warte, bis alle „Bereit“ gedrückt haben.'}</p>
+             <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-mp-btn" data-mp-action="start"${allReady ? '' : ' disabled'}>Spiel starten</button>`
+          : `<button type="button" class="wg-menu-btn ${ready ? '' : 'wg-menu-btn--primary'} wg-mp-btn" data-mp-action="ready">${ready ? 'Nicht mehr bereit' : 'Bereit'}</button>
+             <p class="wg-mp-note">${ready ? 'Du bist bereit. Der Host startet das Spiel.' : 'Drücke „Bereit“, wenn du loslegen willst.'}</p>`
+      }
+      ${this.renderErrorHtml()}
+      <button type="button" class="wg-menu-btn wg-menu-btn--danger wg-mp-btn wg-mp-back" data-mp-action="leave">${isHost ? 'Raum schließen' : 'Raum verlassen'}</button>`;
+  }
+
+  private renderGame(): string {
+    const rows = this.view.players
+      .map((player) => {
+        const isSelf = player.id === this.view.selfId;
+        const hostBadge = player.id === this.view.players[0]?.id ? '<span class="wg-mp-badge wg-mp-badge--host">Host</span>' : '';
+        return `
+          <li class="wg-mp-player is-ready">
+            <span class="wg-mp-swatch" style="background:${hexColor(player.color)}" aria-hidden="true"></span>
+            <span class="wg-mp-player__body">
+              <span class="wg-mp-player__name">${escapeHtml(player.name)} ${isSelf ? '<span class="wg-mp-badge">Du</span>' : ''}${hostBadge}</span>
+              <span class="wg-mp-player__car">${escapeHtml(buildVehicleLabel(player.model))}</span>
+            </span>
+          </li>`;
+      })
+      .join('');
+    const latency =
+      this.view.role === 'host'
+        ? 'Du bist Host.'
+        : this.view.latencyMs !== null
+          ? `Verbindung: ${this.view.latencyMs} ms`
+          : 'Verbindung wird gemessen …';
+    return `
+      <p class="wg-mp-heading">Multiplayer läuft</p>
+      <p class="wg-mp-status">Raumcode <b>${escapeHtml(this.view.code)}</b> · ${escapeHtml(latency)}</p>
+      ${this.view.hostInBackground ? '<p class="wg-mp-warn">Der Host-Tab ist im Hintergrund – das Spiel pausiert für alle.</p>' : ''}
+      <ul class="wg-mp-players">${rows}</ul>
+      ${this.renderErrorHtml()}
+      <p class="wg-mp-note">„Multiplayer beenden“ bringt dich zurück in den Einzelspieler. Dein Fortschritt bleibt erhalten.</p>
+      <button type="button" class="wg-menu-btn wg-menu-btn--danger wg-mp-btn" data-mp-action="leave">Multiplayer beenden</button>
+      <button type="button" class="wg-menu-btn wg-mp-btn wg-mp-back" data-mp-action="back">Weiter spielen</button>`;
+  }
+}
