@@ -1,0 +1,189 @@
+/**
+ * Web-GTA-Missionen: reine Daten und Typen (ohne Three/DOM, dadurch testbar).
+ * Fiktive Namen und Texte auf Deutsch.
+ */
+
+export type MissionId = 'race' | 'escape' | 'delivery';
+export type MissionKind = MissionId;
+/** Zustand einer Mission: offen, aktiv, geschafft, fehlgeschlagen. */
+export type MissionState = 'open' | 'active' | 'completed' | 'failed';
+
+export type MissionFailReason =
+  | 'timeout'
+  | 'vehicle_destroyed'
+  | 'vehicle_damaged'
+  | 'package_destroyed'
+  | 'busted'
+  | 'wasted';
+
+export const MISSION_FAIL_TEXTS: Readonly<Record<MissionFailReason, string>> = {
+  timeout: 'Zeit abgelaufen',
+  vehicle_destroyed: 'Fahrzeug zerstört',
+  vehicle_damaged: 'Fahrzeug zu stark beschädigt',
+  package_destroyed: 'Paket zerstört',
+  busted: 'Verhaftet',
+  wasted: 'Ausgeschieden',
+};
+
+export interface MissionCheckpointDef {
+  x: number;
+  z: number;
+  /** Trigger-Radius in Metern. */
+  radius: number;
+  label: string;
+  /** Letztes Ziel (Zielankunft) – nur zur Anzeige. */
+  finish?: boolean;
+}
+
+export interface MissionStartDef {
+  x: number;
+  z: number;
+  yaw: number;
+  /** Trigger-Radius in Metern (Standard 6). */
+  radius: number;
+  label: string;
+}
+
+export interface MissionDef {
+  id: MissionId;
+  kind: MissionKind;
+  title: string;
+  tagline: string;
+  description: string;
+  /** Kurzer Auftrag für das HUD beim Start. */
+  briefing: string;
+  start: MissionStartDef;
+  checkpoints: readonly MissionCheckpointDef[];
+  timeLimitSec: number;
+  /** Grundbelohnung (Rennen: Platz 1, Flucht: fest, Lieferung: Maximalwert). */
+  reward: number;
+}
+
+export const MISSION_START_RADIUS = 6;
+export const RACE_OPPONENT_COUNT = 4;
+export const RACE_FIELD_SIZE = RACE_OPPONENT_COUNT + 1;
+export const RACE_REWARDS: readonly number[] = [800, 650, 500];
+export const ESCAPE_REWARD = 650;
+export const DELIVERY_MIN_REWARD = 300;
+export const DELIVERY_MAX_REWARD = 600;
+/** Auto-HP (Anteil), unter dem die Lieferung scheitert. */
+export const DELIVERY_MIN_VEHICLE_HEALTH_FRAC = 0.3;
+/** Paketzustand startet bei 100 und sinkt bei Unfällen. */
+export const PACKAGE_START_CONDITION = 100;
+export const PACKAGE_CRASH_FACTOR = 1.1;
+/** Fahndungshitze beim Start der Flucht (3 Sterne ab 45). */
+export const ESCAPE_START_HEAT = 48;
+/** Zusätzliche Abkühlung im Tarnort (Hitze-Punkte pro Sekunde). */
+export const ESCAPE_HIDEOUT_COOL_RATE = 6;
+/** Beim Erreichen des Tarnorts sinkt die Hitze sofort auf höchstens diesen Wert (1 Stern). */
+export const ESCAPE_HIDEOUT_HEAT_CAP = 12;
+
+export const MISSION_DEFS: Readonly<Record<MissionId, MissionDef>> = {
+  race: {
+    id: 'race',
+    kind: 'race',
+    title: 'Küstenjagd',
+    tagline: 'Illegales Straßenrennen',
+    description:
+      'Start am Parkplatz an der Lagunenbucht. Acht Checkpoints quer durch Strand, Ringautobahn, Palmenhain, Neon Heights und Eisenkai. Komme vor den vier Gegnern am Hafenkai an.',
+    briefing: 'Rennen gestartet – 8 Checkpoints bis zum Hafenkai. Platz 1–3 bringt Preisgeld!',
+    start: { x: 200, z: 462, yaw: Math.PI / 2, radius: MISSION_START_RADIUS, label: 'Parkplatz Lagunenbucht' },
+    checkpoints: [
+      { x: 320, z: 400, radius: 9, label: 'Lagunenallee' },
+      { x: 480, z: 480, radius: 9, label: 'Südallee' },
+      { x: 560, z: 240, radius: 9, label: 'Ringautobahn Ost' },
+      { x: 560, z: -160, radius: 9, label: 'Ringautobahn Nord' },
+      { x: 320, z: -320, radius: 9, label: 'Palmenhain' },
+      { x: 0, z: -160, radius: 9, label: 'Neon Heights' },
+      { x: -320, z: 160, radius: 9, label: 'Eisenkai' },
+      { x: -320, z: 480, radius: 10, label: 'Hafenkai – Ziel', finish: true },
+    ],
+    timeLimitSec: 170,
+    reward: RACE_REWARDS[0]!,
+  },
+  escape: {
+    id: 'escape',
+    kind: 'escape',
+    title: 'Schmutzige Fracht',
+    tagline: 'Flucht vor der Fahndung',
+    description:
+      'Bei der Übergabe am Hafenkai Eisenkai läuft die Polizei auf. Die Fahndung startet mit drei Sternen. Fliehe zum Tarnort bei Aurora Park und bleibe dort, bis die Fahndung vollständig abgeklungen ist.',
+    briefing: 'Fahndung! Fahre zum Tarnort bei Aurora Park und schüttle die Polizei ab.',
+    start: { x: -240, z: 604, yaw: Math.PI, radius: MISSION_START_RADIUS, label: 'Hafenkai Eisenkai' },
+    checkpoints: [{ x: 280, z: -280, radius: 11, label: 'Tarnort Aurora Park', finish: true }],
+    timeLimitSec: 180,
+    reward: ESCAPE_REWARD,
+  },
+  delivery: {
+    id: 'delivery',
+    kind: 'delivery',
+    title: 'Nachtkurier',
+    tagline: 'Paket durch die Nacht',
+    description:
+      'Bringe ein zerbrechliches Paket von Neon Heights über Eisenkai und die Lagunenbucht zum Grand Lagoon Hotel. Jeder Unfall setzt dem Paket zu, und das Auto darf nicht unter 30 % Zustand fallen. Riskante Fahrweise kann die Polizei auf den Plan rufen.',
+    briefing: 'Paket ausliefern – Zustand 100 %. Vorsichtig fahren, die Uhr läuft!',
+    start: { x: -160, z: -80, yaw: 0, radius: MISSION_START_RADIUS, label: 'Kurierstand Neon Heights' },
+    checkpoints: [
+      { x: -160, z: 240, radius: 9, label: 'Eisenkai' },
+      { x: 160, z: 320, radius: 9, label: 'Lagunenallee' },
+      { x: 280, z: 280, radius: 10, label: 'Grand Lagoon Hotel – Ziel', finish: true },
+    ],
+    timeLimitSec: 125,
+    reward: DELIVERY_MAX_REWARD,
+  },
+};
+
+export const MISSION_ORDER: readonly MissionId[] = ['race', 'escape', 'delivery'];
+
+export function isMissionId(value: unknown): value is MissionId {
+  return value === 'race' || value === 'escape' || value === 'delivery';
+}
+
+/** Preisgeld für den Platz im Rennen (nur Platz 1–3 bringen Geld). */
+export function raceRewardForPlace(place: number): number {
+  if (!Number.isFinite(place)) return 0;
+  const index = Math.round(place) - 1;
+  if (index < 0 || index >= RACE_REWARDS.length) return 0;
+  return RACE_REWARDS[index]!;
+}
+
+/** Lieferbelohnung nach Paketzustand (0..100 → 300..600 $). */
+export function deliveryRewardForCondition(condition: number): number {
+  const safe = Math.max(0, Math.min(100, Number.isFinite(condition) ? condition : 0));
+  return DELIVERY_MIN_REWARD + Math.round((safe / 100) * (DELIVERY_MAX_REWARD - DELIVERY_MIN_REWARD));
+}
+
+export function distance2D(ax: number, az: number, bx: number, bz: number): number {
+  return Math.hypot(ax - bx, az - bz);
+}
+
+/** Faltet einen Winkel auf [-PI, PI]. */
+export function wrapAngle(angle: number): number {
+  let value = angle;
+  while (value > Math.PI) value -= Math.PI * 2;
+  while (value < -Math.PI) value += Math.PI * 2;
+  return value;
+}
+
+/**
+ * Lenkausschlag (-1..1) und Abstand zu einem Zielpunkt.
+ * Positiver Lenkwinkel dreht in negative Heading-Richtung (siehe VehiclePhysics).
+ */
+export function steerToward(
+  heading: number,
+  x: number,
+  z: number,
+  targetX: number,
+  targetZ: number,
+): { steer: number; error: number; dist: number } {
+  const dx = targetX - x;
+  const dz = targetZ - z;
+  const dist = Math.hypot(dx, dz);
+  if (dist < 0.001) return { steer: 0, error: 0, dist: 0 };
+  const error = wrapAngle(Math.atan2(dx, dz) - heading);
+  return { steer: Math.max(-1, Math.min(1, -error * 2.2)), error, dist };
+}
+
+export function formatMissionFail(reason: MissionFailReason): string {
+  return MISSION_FAIL_TEXTS[reason];
+}

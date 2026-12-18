@@ -5,6 +5,7 @@ import { EventBus } from './core/EventBus';
 import type { WebGtaEvents } from './core/events';
 import { GameLoop } from './core/GameLoop';
 import { InputManager } from './core/InputManager';
+import { MissionSystem } from './missions/MissionSystem';
 import {
   advanceTime,
   evaluateDayCycle,
@@ -496,6 +497,7 @@ async function boot(): Promise<void> {
   const loop = new GameLoop();
   let ui: GameUi | null = null;
   let gameAudio: GameAudio | null = null;
+  let missions: MissionSystem | null = null;
   loop.setCallbacks({
     fixedUpdate(dt) {
       if (autoCycle) {
@@ -510,6 +512,7 @@ async function boot(): Promise<void> {
       vehicles.fixedUpdate(dt);
       police.fixedUpdate(dt);
       traffic.fixedUpdate(dt);
+      missions?.fixedUpdate(dt);
     },
     update(dt) {
       elapsedSeconds += dt;
@@ -532,6 +535,7 @@ async function boot(): Promise<void> {
       }
       police.update(dt);
       traffic.update(dt);
+      missions?.update(dt);
       // Sirene bei laufender Fahndung: Fußgänger in der Nähe geraten in Panik.
       sirenTimer -= dt;
       if (sirenTimer <= 0 && police.getDebugState().inPursuit) {
@@ -625,6 +629,7 @@ async function boot(): Promise<void> {
     touchDevice: device.mobile,
     onStartNew: () => {
       teleportPlayerToSpawn();
+      missions?.syncFromSave();
     },
     onContinue: (state) => {
       if (Number.isFinite(state.player.x) && Number.isFinite(state.player.z)) {
@@ -636,6 +641,7 @@ async function boot(): Promise<void> {
       dayState = evaluateDayCycle(hours);
       renderer.setDayState(dayState);
       syncTimeUi();
+      missions?.syncFromSave();
     },
     onRestart: () => {
       teleportPlayerToSpawn();
@@ -643,6 +649,7 @@ async function boot(): Promise<void> {
       dayState = evaluateDayCycle(hours);
       renderer.setDayState(dayState);
       syncTimeUi();
+      missions?.syncFromSave();
     },
   });
   ui.setMinimapData(world.minimap);
@@ -658,6 +665,18 @@ async function boot(): Promise<void> {
     renderer,
     root: appElement,
     touchDevice: device.mobile,
+  });
+
+  missions = new MissionSystem({
+    scene: renderer.scene,
+    bus,
+    input,
+    world,
+    player,
+    vehicles: vehicles.manager,
+    police,
+    save,
+    ui,
   });
 
   // Kleine Debug-Schnittstelle für die Konsole (nur lesend/Steuerung, kein Spielzustand).
@@ -679,6 +698,7 @@ async function boot(): Promise<void> {
     }),
     trafficSystem: traffic,
     police,
+    missions,
     wanted: () => police.wanted,
     getWorldState: () => world.getState(),
     ramProps: (x: number, z: number, dirX: number, dirZ: number, strength: number, radius = 2.4) =>
@@ -724,6 +744,7 @@ async function boot(): Promise<void> {
     document.removeEventListener('visibilitychange', onVisibility);
     traffic.dispose();
     police.dispose();
+    missions?.dispose();
     player.dispose();
     ui?.dispose();
     save.dispose();
