@@ -259,6 +259,65 @@ export function sanitizeAirwaterSave(raw: unknown): AirwaterSave {
   };
 }
 
+/** Justiz & Notdienste (additiv, fehlt in alten Spielständen): Gefängnis, Strafen, Einsätze. */
+export interface JusticeSave {
+  arrests: number;
+  escapes: number;
+  bribes: number;
+  finesPaid: number;
+  emergencyJobs: number;
+  emergencyEarnings: number;
+  prison: {
+    active: boolean;
+    level: number;
+    phase: 'scene' | 'cell';
+    remainingSec: number;
+    fine: number;
+    sentenceSec: number;
+    escapeMethod: 'vent' | 'bribe' | null;
+    escapeProgressSec: number;
+  } | null;
+}
+
+export function createDefaultJusticeSave(): JusticeSave {
+  return {
+    arrests: 0,
+    escapes: 0,
+    bribes: 0,
+    finesPaid: 0,
+    emergencyJobs: 0,
+    emergencyEarnings: 0,
+    prison: null,
+  };
+}
+
+export function sanitizeJusticeSave(raw: unknown): JusticeSave {
+  const source = asRecord(raw);
+  const prisonRaw = asRecord(source.prison);
+  const prisonActive = source.prison !== null && prisonRaw.active === true;
+  const prison: JusticeSave['prison'] = prisonActive
+    ? {
+        active: true,
+        level: Math.round(clampNumber(prisonRaw.level, 1, 1, 5)),
+        phase: prisonRaw.phase === 'scene' ? 'scene' : 'cell',
+        remainingSec: clampNumber(prisonRaw.remainingSec, 20, 0, 600),
+        fine: Math.round(clampNumber(prisonRaw.fine, 150, 0, 100000)),
+        sentenceSec: clampNumber(prisonRaw.sentenceSec, 20, 0, 600),
+        escapeMethod: prisonRaw.escapeMethod === 'vent' || prisonRaw.escapeMethod === 'bribe' ? prisonRaw.escapeMethod : null,
+        escapeProgressSec: clampNumber(prisonRaw.escapeProgressSec, 0, 0, 60),
+      }
+    : null;
+  return {
+    arrests: Math.round(clampNumber(source.arrests, 0, 0, 1e6)),
+    escapes: Math.round(clampNumber(source.escapes, 0, 0, 1e6)),
+    bribes: Math.round(clampNumber(source.bribes, 0, 0, 1e6)),
+    finesPaid: Math.round(clampNumber(source.finesPaid, 0, 0, 1e9)),
+    emergencyJobs: Math.round(clampNumber(source.emergencyJobs, 0, 0, 1e6)),
+    emergencyEarnings: Math.round(clampNumber(source.emergencyEarnings, 0, 0, 1e9)),
+    prison,
+  };
+}
+
 export interface GameSave {
   version: number;
   savedAt: number;
@@ -291,6 +350,8 @@ export interface GameSave {
   airwater: AirwaterSave;
   /** Ausrüstung (Weste, Helm, Taschenlampe, Nachtsicht) + Waffen-Upgrades (additiv, ab v2.8). */
   equipment: EquipmentSave;
+  /** Justiz & Notdienste: Gefängnis, Strafen, Einsätze (additiv, ab v2.9). */
+  justice: JusticeSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -581,6 +642,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     phone: createDefaultPhoneSave(),
     airwater: createDefaultAirwaterSave(),
     equipment: { owned: [], upgrades: {} },
+    justice: createDefaultJusticeSave(),
   };
 }
 
@@ -827,6 +889,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const phone: PhoneSave = sanitizePhoneSave(root.phone);
   // Luft & Wasser (additiv): alte Spielstände ohne airwater bekommen leere Renndaten.
   const airwater: AirwaterSave = sanitizeAirwaterSave(root.airwater);
+  // Justiz & Notdienste (additiv): alte Spielstände ohne justice bekommen Standardwerte.
+  const justice: JusticeSave = sanitizeJusticeSave(root.justice);
 
   // Ausrüstung + Waffen-Upgrades (additiv): alte Spielstände bekommen leere Listen.
   const equipmentRaw = asRecord(root.equipment);
@@ -859,6 +923,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     phone,
     airwater,
     equipment,
+    justice,
   };
 }
 
@@ -1344,6 +1409,11 @@ export class SaveManager {
   /** Luft-/Wasser-Renndaten (Siege, Bestzeiten) additiv aktualisieren. */
   updateAirwater(patch: Partial<AirwaterSave>): void {
     this.current.airwater = sanitizeAirwaterSave({ ...this.current.airwater, ...patch });
+  }
+
+  /** Justiz-/Notdienst-Zustand additiv aktualisieren (Gefängnis, Strafen, Einsätze). */
+  updateJustice(patch: Partial<JusticeSave>): void {
+    this.current.justice = sanitizeJusticeSave({ ...this.current.justice, ...patch });
   }
 
   hasMetNpc(id: string): boolean {

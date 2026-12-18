@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { AudioEngine, SirenVoice } from '../core/AudioEngine';
+import type { AudioEngine, SirenKind, SirenVoice } from '../core/AudioEngine';
 import type { EventBus } from '../core/EventBus';
 import type { WeaponId, WebGtaEvents } from '../core/events';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
@@ -29,12 +29,29 @@ import {
   chooseDetour,
   shouldDeployOfficer,
   shouldOfficerShoot,
-  officerWeaponForLevel,
+  officerWeaponForRole,
   OFFICER_RUN_SPEED,
-  type OfficerLoadout,
+  type OfficerLoadout as OfficerWeaponConfig,
   stepOfficerMovement,
 } from './onFoot';
 import { TIRE_IDS, findTireHit, tireWorldPosition, type TireTarget } from '../vehicle/tires';
+import {
+  SPIKE_STRIP_HALF_LENGTH,
+  computeStealth,
+  motorcyclesForLevel,
+  officerGear,
+  roadblocksForLevel,
+  spikeFlatMask,
+  swatShouldDeploy,
+  swatTeamSize,
+  vehicleHitsSpikeStrip,
+  type OfficerLoadout,
+  type SpikeStrip,
+  type StealthResult,
+} from './response';
+import { bustedDurationSec, prisonFine, prisonSentenceSec } from './justice';
+import type { ArrestInfo } from './PrisonSystem';
+import { POLICE_MOTO_ID, SWAT_VAN_ID, registerEmergencyVehicles } from '../emergency/emergencyVehicles';
 
 /** Verbrechen, die Hitze erzeugen (öffentliche Schnittstelle für andere Module, z. B. Verkehr/Fussgänger). */
 export type CrimeKind =
@@ -47,7 +64,10 @@ export type CrimeKind =
   | 'policeCarHit'
   | 'officerHit'
   | 'policeCarStolen'
-  | 'policeAttacked';
+  | 'policeAttacked'
+  | 'carTheft'
+  | 'brandishing'
+  | 'assault';
 
 const CRIME_HEAT: Readonly<Record<CrimeKind, number>> = {
   // Dauerhaft >108 km/h baut jetzt nur noch langsam Fahndung auf (~0,33 Hitze/s → 1 Stern
@@ -62,6 +82,9 @@ const CRIME_HEAT: Readonly<Record<CrimeKind, number>> = {
   officerHit: 16,
   policeCarStolen: 12,
   policeAttacked: 15,
+  carTheft: 8,
+  brandishing: 4,
+  assault: 7,
 };
 
 const CRIME_COOLDOWN: Readonly<Record<CrimeKind, number>> = {
@@ -75,6 +98,9 @@ const CRIME_COOLDOWN: Readonly<Record<CrimeKind, number>> = {
   officerHit: 0.25,
   policeCarStolen: 2.0,
   policeAttacked: 2.0,
+  carTheft: 6.0,
+  brandishing: 14.0,
+  assault: 3.0,
 };
 
 const CRIME_REASON: Readonly<Record<CrimeKind, string>> = {
@@ -88,10 +114,14 @@ const CRIME_REASON: Readonly<Record<CrimeKind, string>> = {
   officerHit: 'Polizist getroffen',
   policeCarStolen: 'Polizeiauto gestohlen',
   policeAttacked: 'Polizei bekämpft',
+  carTheft: 'Auto gestohlen',
+  brandishing: 'Waffe in der Öffentlichkeit gezogen',
+  assault: 'Körperverletzung',
 };
 
 const MAX_CARS = 12;
-const MAX_OFFICERS = 12;
+const MAX_OFFICERS = 16;
+const MAX_MOTOS = 2;
 const MAX_ROADBLOCK_SITES = 2;
 const BARRIERS_PER_SITE = 2;
 const MAX_WEAPON_DROPS = 4;
@@ -113,6 +143,35 @@ interface RoadblockSite {
   carB: number;
   barrierA: number;
   barrierB: number;
+  /** Index in this.spikes (-1 = keine). */
+  spike: number;
+}
+
+interface SpikeSlot {
+  strip: SpikeStrip;
+  group: THREE.Group;
+}
+
+interface MotoUnit {
+  physics: VehiclePhysics;
+  rig: VehicleRig;
+  input: VehicleInputState;
+  active: boolean;
+  thinkTimer: number;
+  stuckTimer: number;
+  spawnTimer: number;
+}
+
+interface SwatVanUnit {
+  physics: VehiclePhysics;
+  rig: VehicleRig;
+  input: VehicleInputState;
+  active: boolean;
+  crew: number;
+  crewTimer: number;
+  thinkTimer: number;
+  stuckTimer: number;
+  radioDone: boolean;
 }
 
 interface BarrierSlot {
@@ -173,6 +232,10 @@ interface PoliceOfficer {
   lastX: number;
   lastZ: number;
   stuckTimer: number;
+  /** Bewaffnung/Ausrüstung je Fahndungsstufe (Pistole, schwer, SWAT). */
+  loadout: OfficerLoadout;
+  gear: { group: THREE.Group; helmet: THREE.Mesh; shield: THREE.Mesh; vest: THREE.Mesh; gun: THREE.Mesh };
+  fromSwat: boolean;
 }
 
 interface WeaponDrop {
@@ -207,6 +270,8 @@ export interface PoliceSystemOptions {
   random?: () => number;
   /** Optional: true, wenn der Spieler untergetaucht ist (Gebäude/Deckung) – Heli sieht ihn dann nicht. */
   isPlayerHidden?: () => boolean;
+  /** Verhaftung: Gefängnis-Ablauf übernehmen (PrisonSystem). Fehlt der Haken, gilt der alte Busted-Ablauf. */
+  onArrest?: (info: ArrestInfo) => void;
 }
 
 export interface PoliceDebugState {
@@ -234,6 +299,20 @@ export interface PoliceDebugState {
   flatCars: number;
   /** Beamte auf dem Weg (aktive, lebende). */
   officersChasing: number;
+  /** Aktive Motorrad-Polizei. */
+  motos: number;
+  /** SWAT-Van rückt an / ist vor Ort. */
+  swat: boolean;
+  /** Noch im SWAT-Van sitzende Beamte. */
+  swatCrew: number;
+  /** Aktive Reifenstachel-Leisten. */
+  spikes: number;
+  /** Aktueller Sichtbarkeits-Faktor (Verstecken). */
+  stealth: number;
+  /** Gründe für Verstecken (Gebäude, Dach, dunkle Ecke …). */
+  hiddenReasons: string[];
+  /** Restzeit Verkleidung/Umlackierung (Sekunden). */
+  disguiseSec: number;
 }
 
 /**
@@ -262,12 +341,30 @@ export class PoliceSystem {
   private presetName: string;
 
   private readonly cars: PoliceCar[] = [];
+  private readonly motos: MotoUnit[] = [];
+  private readonly swatVan: SwatVanUnit;
   private readonly officers: PoliceOfficer[] = [];
   private readonly roadblocks: RoadblockSite[] = [];
   private readonly barriers: BarrierSlot[] = [];
+  private readonly spikes: SpikeSlot[] = [];
   private readonly weaponDrops: WeaponDrop[] = [];
   private readonly heli: PoliceHeli;
   private readonly isPlayerHidden: (() => boolean) | null;
+  private readonly onArrest: ((info: ArrestInfo) => void) | null;
+
+  // Sicht/Verstecken, Verkleidung, SWAT-Funk
+  private nightFactor = 0;
+  private disguiseSec = 0;
+  private swatRadioTimer = 0;
+  private motoSpawnTimer = 0;
+  private suppressEndMessage = false;
+  private lastWantedLevel = 0;
+  private currentStealth: StealthResult = {
+    multiplier: 1,
+    hiddenFromGround: false,
+    heliMultiplier: 1,
+    reasons: [],
+  };
 
   // Fahndung: Sicht, Heli-Verfolgung, Flucht
   private readonly evadePlan: EvadePlan = {
@@ -311,6 +408,9 @@ export class PoliceSystem {
   private spawnTimer = 0;
   private officerSpawnTimer = 0;
   private bustedTimer = 0;
+  private bustedDuration = BUSTED_DURATION;
+  private bustedArmed = false;
+  private bustedResisted = false;
   private sirenVoice: SirenVoice | null = null;
   private sirenRetry = 0;
   private lastSirenDist = -1;
@@ -331,6 +431,9 @@ export class PoliceSystem {
     officerHit: -999,
     policeCarStolen: -999,
     policeAttacked: -999,
+    carTheft: -999,
+    brandishing: -999,
+    assault: -999,
   };
 
   private readonly officerOffset = new THREE.Vector3();
@@ -348,11 +451,15 @@ export class PoliceSystem {
     this.presetName = options.preset;
     this.config = getPoliceConfig(options.preset);
     this.isPlayerHidden = options.isPlayerHidden ?? null;
+    this.onArrest = options.onArrest ?? null;
+    registerEmergencyVehicles();
     this.kit = new PoliceModelKit();
     this.wantedSystem = new WantedSystem(options.bus);
     this.heli = new PoliceHeli(options.scene);
+    this.swatVan = this.buildSwatVan();
 
     this.buildCarPool();
+    this.buildMotoPool();
     this.buildOfficerPool();
     this.buildRoadblocks();
     this.registerEvents();
@@ -483,6 +590,17 @@ export class PoliceSystem {
     });
   }
 
+  /** Debug/Test: Verhaftung sofort auslösen (z. B. für den Gefängnis-Ablauf im Browser-Test). */
+  debugArrest(level = 2): void {
+    if (this.disposed) return;
+    const lvl = Math.max(1, Math.min(5, Math.round(level)));
+    const thresholds = [0, 10, 25, 45, 65, 85];
+    this.wantedSystem.addHeat(thresholds[lvl] ?? 25, 'Debug-Verhaftung');
+    this.bustedArmed = this.player.combat.weaponId !== 'fists';
+    this.bustedResisted = false;
+    this.triggerBusted();
+  }
+
   getDebugState(): PoliceDebugState {
     let cars = 0;
     let patrolCars = 0;
@@ -528,6 +646,13 @@ export class PoliceSystem {
       hidden: this.hiddenNow,
       flatCars,
       officersChasing: chasing,
+      motos: this.motos.filter((m) => m.active).length,
+      swat: this.swatVan.active,
+      swatCrew: this.swatVan.active ? this.swatVan.crew : 0,
+      spikes: this.spikes.filter((s) => s.strip.active).length,
+      stealth: Math.round(this.currentStealth.multiplier * 100) / 100,
+      hiddenReasons: [...this.currentStealth.reasons],
+      disguiseSec: Math.round(this.disguiseSec * 10) / 10,
     };
   }
 
@@ -547,6 +672,15 @@ export class PoliceSystem {
     for (const car of this.cars) {
       if (!car.active || car.mode === 'wreck' || car.mode === 'inactive') continue;
       const d = Math.hypot(car.physics.x - listenerX, car.physics.z - listenerZ);
+      if (d < sirenDistance) sirenDistance = d;
+    }
+    if (this.swatVan.active) {
+      const d = Math.hypot(this.swatVan.physics.x - listenerX, this.swatVan.physics.z - listenerZ);
+      if (d < sirenDistance) sirenDistance = d;
+    }
+    for (const moto of this.motos) {
+      if (!moto.active) continue;
+      const d = Math.hypot(moto.physics.x - listenerX, moto.physics.z - listenerZ);
       if (d < sirenDistance) sirenDistance = d;
     }
     return {
@@ -610,9 +744,35 @@ export class PoliceSystem {
     }
   }
 
+  private buildMotoPool(): void {
+    const spec = getVehicleSpec(POLICE_MOTO_ID);
+    for (let i = 0; i < MAX_MOTOS; i += 1) {
+      const physics = new VehiclePhysics(spec);
+      physics.reset(0, 0, 0);
+      const rig = new VehicleRig(spec);
+      rig.root.visible = false;
+      this.scene.add(rig.root);
+      const input: VehicleInputState = { throttle: 0, brake: 0, steer: 0, handbrake: false, nitro: false };
+      this.motos.push({ physics, rig, input, active: false, thinkTimer: 0, stuckTimer: 0, spawnTimer: 0 });
+    }
+  }
+
+  private buildSwatVan(): SwatVanUnit {
+    const spec = getVehicleSpec(SWAT_VAN_ID);
+    const physics = new VehiclePhysics(spec);
+    physics.reset(0, 0, 0);
+    const rig = new VehicleRig(spec);
+    rig.root.visible = false;
+    this.scene.add(rig.root);
+    const input: VehicleInputState = { throttle: 0, brake: 0, steer: 0, handbrake: false, nitro: false };
+    return { physics, rig, input, active: false, crew: 0, crewTimer: 0, thinkTimer: 0, stuckTimer: 0, radioDone: false };
+  }
+
   private buildOfficerPool(): void {
     for (let i = 0; i < MAX_OFFICERS; i += 1) {
       const group = this.kit.createOfficer();
+      const gear = this.kit.createOfficerGear();
+      group.add(gear.group);
       this.scene.add(group);
       const target: DamageTarget = {
         id: `police_officer_${i}`,
@@ -646,6 +806,9 @@ export class PoliceSystem {
         lastX: 0,
         lastZ: 0,
         stuckTimer: 0,
+        loadout: 'pistol',
+        gear,
+        fromSwat: false,
       };
       this.officers.push(officer);
     }
@@ -658,12 +821,18 @@ export class PoliceSystem {
 
   private buildRoadblocks(): void {
     for (let i = 0; i < MAX_ROADBLOCK_SITES; i += 1) {
-      this.roadblocks.push({ active: false, carA: -1, carB: -1, barrierA: -1, barrierB: -1 });
+      this.roadblocks.push({ active: false, carA: -1, carB: -1, barrierA: -1, barrierB: -1, spike: -1 });
       for (let b = 0; b < BARRIERS_PER_SITE; b += 1) {
         const group = this.kit.createBarrier();
         this.scene.add(group);
         this.barriers.push({ group, active: false });
       }
+      const group = this.kit.createSpikeStrip();
+      this.scene.add(group);
+      this.spikes.push({
+        strip: { x: 0, z: 0, dirX: 1, dirZ: 0, halfLength: SPIKE_STRIP_HALF_LENGTH, active: false },
+        group,
+      });
     }
   }
 
@@ -684,8 +853,12 @@ export class PoliceSystem {
           return;
         }
         if (event.targetKind === 'npc' && event.sourceId === 'player') {
-          if (event.targetId.startsWith('police_officer_')) this.reportCrime('officerHit');
-          else this.reportCrime('npcHit');
+          if (event.targetId.startsWith('police_officer_')) {
+            this.reportCrime('officerHit');
+          } else {
+            this.reportCrime('npcHit');
+            this.reportCrime('assault');
+          }
           return;
         }
         if (event.targetKind === 'vehicle') {
@@ -706,7 +879,37 @@ export class PoliceSystem {
       this.bus.on('onVehicleExit', (event) => {
         if (this.activeVehicleId === event.vehicleId) this.activeVehicleId = null;
       }),
+      this.bus.on('onWeaponChange', (event) => {
+        // Waffe in der Öffentlichkeit ziehen (nicht im Gebäude/Flucht-Panik): kleine Fahndung.
+        if (event.weaponId === 'fists') return;
+        if (this.isPlayerHidden?.() === true) return;
+        if (this.player.controller.dead) return;
+        this.reportCrime('brandishing');
+      }),
     );
+  }
+
+  /** Nachtfaktor 0..1 für dunkle Ecken (Verstecken). */
+  setNightFactor(night: number): void {
+    this.nightFactor = Number.isFinite(night) ? Math.max(0, Math.min(1, night)) : 0;
+  }
+
+  /**
+   * Verkleidung/Umlackieren in der Werkstatt: senkt die Sichtbarkeit für einige Sekunden,
+   * der Heli verliert den Spieler kurz aus den Augen.
+   */
+  notifyDisguise(seconds = 25): void {
+    this.disguiseSec = Math.max(this.disguiseSec, Math.max(1, Math.min(90, seconds)));
+    this.vehicleSwitchGrace = Math.max(this.vehicleSwitchGrace, 4);
+    this.heliLastSeenVehicleId = null;
+  }
+
+  /** Notruf 110: schickt eine zusätzliche Streife los, ohne die Fahndung zu erhöhen. */
+  requestBackup(): boolean {
+    if (this.disposed) return false;
+    const mode = this.wantedSystem.level > 0 ? 'pursue' : 'patrol';
+    if (this.spawnPatrolOrPursuit(mode)) return true;
+    return this.spawnPatrolOrPursuit(mode);
   }
 
   // ------------------------------------------------------------ Fester Simulationsschritt
@@ -752,7 +955,175 @@ export class PoliceSystem {
       this.checkRamPlayerVehicle(car);
     }
 
+    this.stepMotos(step);
+    this.stepSwatVan(step);
     this.separateCars();
+  }
+
+  /** Motorrad-Polizei: fährt schnell heran und steigt bei Fuß in Spielernähe ab. */
+  private stepMotos(step: number): void {
+    for (const moto of this.motos) {
+      if (!moto.active) continue;
+      const p = moto.physics;
+      const input = moto.input;
+      moto.thinkTimer -= step;
+      if (moto.thinkTimer <= 0) {
+        moto.thinkTimer = this.config.thinkInterval * 0.8;
+        input.throttle = 0;
+        input.brake = 0;
+        input.steer = 0;
+        input.handbrake = false;
+        const dx = this.poseX - p.x;
+        const dz = this.poseZ - p.z;
+        const dist = Math.hypot(dx, dz);
+        if (this.wantedSystem.level < 1 || dist > 130 || p.destroyed) {
+          this.deactivateMoto(moto);
+          continue;
+        }
+        if (this.poseOnFoot && dist < 5 && p.speed < 3.5) {
+          // Absteigen und zu Fuß weiterjagen.
+          const officer = this.findFreeOfficer();
+          if (officer) {
+            const h = p.heading;
+            this.activateOfficer(officer, p.x - Math.cos(h) * 1.3, p.z + Math.sin(h) * 1.3, h, 'pistol');
+            this.audio?.playDoorSlam();
+          }
+          this.deactivateMoto(moto);
+          continue;
+        }
+        if (this.poseOnFoot && dist < 9) {
+          const res = steeringToTarget(p.heading, p.x, p.z, this.poseX, this.poseZ);
+          input.steer = res.steer;
+          input.brake = p.vLong > 2 ? 1 : 0;
+          input.handbrake = p.vLong <= 2;
+        } else {
+          const lead = 0.4;
+          this.driveTowardPhysics(p, input, this.poseX + this.poseVx * lead, this.poseZ + this.poseVz * lead, 29);
+        }
+      }
+      p.step(step, input, this.colliders, { wetness: this.wetness });
+      if (p.destroyed) {
+        const gy = this.world.getGroundHeight(p.x, p.z);
+        this.vfx.spawnExplosion({ x: p.x, y: gy + 0.5, z: p.z });
+        this.audio?.playExplosion(0.7);
+        this.deactivateMoto(moto);
+      }
+    }
+  }
+
+  private deactivateMoto(moto: MotoUnit): void {
+    moto.active = false;
+    moto.rig.root.visible = false;
+    moto.input.throttle = 0;
+    moto.input.brake = 0;
+    moto.input.steer = 0;
+    moto.input.handbrake = false;
+    moto.spawnTimer = 0;
+  }
+
+  /** SWAT-Van: fährt bei 5 Sternen an, stoppt in Spielernähe und setzt das Team ab. */
+  private stepSwatVan(step: number): void {
+    const van = this.swatVan;
+    if (!van.active) return;
+    const p = van.physics;
+    const input = van.input;
+    input.throttle = 0;
+    input.brake = 0;
+    input.steer = 0;
+    input.handbrake = false;
+    const dx = this.poseX - p.x;
+    const dz = this.poseZ - p.z;
+    const dist = Math.hypot(dx, dz);
+    if (this.wantedSystem.level < 5 || p.destroyed) {
+      this.deactivateSwatVan();
+      return;
+    }
+    van.thinkTimer -= step;
+    if (van.thinkTimer <= 0) {
+      van.thinkTimer = this.config.thinkInterval;
+      if (dist > 22) {
+        const lead = 0.4;
+        this.driveTowardPhysics(p, input, this.poseX + this.poseVx * lead, this.poseZ + this.poseVz * lead, 27);
+      } else {
+        const res = steeringToTarget(p.heading, p.x, p.z, this.poseX, this.poseZ);
+        input.steer = p.speed > 4 ? res.steer * 0.5 : res.steer;
+        input.brake = p.vLong > 1 ? 1 : 0;
+        input.handbrake = p.vLong <= 1;
+      }
+    }
+    p.step(step, input, this.colliders, { wetness: this.wetness });
+    const wantMove = input.throttle > 0.2;
+    if (wantMove && p.speed < 0.6) {
+      van.stuckTimer += step;
+      if (van.stuckTimer > 3) {
+        van.stuckTimer = 0;
+        this.activateSwatVanNearPlayer(true);
+      }
+    } else {
+      van.stuckTimer = 0;
+    }
+    // Team aussteigen lassen, wenn der Van steht und nah genug ist.
+    if (van.crew > 0 && p.speed < 2.5 && dist < 32) {
+      if (!van.radioDone) {
+        van.radioDone = true;
+        this.audio?.playRadioChatter(1.25);
+        this.bus.emit('onNotification', {
+          text: 'SWAT-Team vor Ort! Helm, Schild und Weste – halte Abstand.',
+          tone: 'danger',
+          durationMs: 3000,
+        });
+      }
+      van.crewTimer -= step;
+      if (van.crewTimer <= 0) {
+        const officer = this.findFreeOfficer();
+        if (officer) {
+          const spot = this.pickExitNear(p.x, p.z, p.heading, van.crew);
+          this.activateOfficer(officer, spot.x, spot.z, p.heading, 'swat');
+          officer.fromSwat = true;
+          van.crew -= 1;
+          van.crewTimer = 0.6;
+          this.audio?.playDoorSlam();
+        }
+      }
+    }
+  }
+
+  private deactivateSwatVan(): void {
+    const van = this.swatVan;
+    van.active = false;
+    van.crew = 0;
+    van.rig.root.visible = false;
+    van.input.throttle = 0;
+    van.input.brake = 0;
+    van.input.steer = 0;
+    van.input.handbrake = false;
+  }
+
+  private activateSwatVanNearPlayer(relocate = false): void {
+    const van = this.swatVan;
+    const spawn = pickLaneSpawn(this.graph, this.poseX, this.poseZ, 48, 95, this.random, this.collectAvoid());
+    const x = spawn ? spawn.x : this.poseX + 30;
+    const z = spawn ? spawn.z : this.poseZ + 30;
+    const heading = spawn ? spawn.heading : 0;
+    van.physics.reset(x, z, heading);
+    van.active = true;
+    van.crew = swatTeamSize(this.presetName);
+    van.crewTimer = 0.5;
+    van.thinkTimer = 0;
+    van.stuckTimer = 0;
+    van.radioDone = false;
+    van.rig.root.visible = true;
+    van.rig.root.position.set(x, 0, z);
+    van.rig.root.rotation.y = heading;
+    if (!relocate) {
+      this.audio?.playRadioChatter(1.2);
+      this.audio?.playWantedAlert(5);
+      this.bus.emit('onNotification', {
+        text: 'SWAT-Team rückt mit Van an!',
+        tone: 'danger',
+        durationMs: 3000,
+      });
+    }
   }
 
   /** Straßennässe 0..1 aus dem Wetter (Regen = weniger Tempo, längere Bremswege). */
@@ -948,8 +1319,10 @@ export class PoliceSystem {
   }
 
   private driveToward(car: PoliceCar, targetX: number, targetZ: number, targetSpeed: number): void {
-    const p = car.physics;
-    const input = car.input;
+    this.driveTowardPhysics(car.physics, car.input, targetX, targetZ, targetSpeed);
+  }
+
+  private driveTowardPhysics(p: VehiclePhysics, input: VehicleInputState, targetX: number, targetZ: number, targetSpeed: number): void {
     // Bei Regen und auf losem Untergrund langsamer fahren (gleiche Physik wie Spieler).
     targetSpeed *= (1 - 0.16 * this.wetness) * (p.offRoad ? 0.85 : 1);
     const res = steeringToTarget(p.heading, p.x, p.z, targetX, targetZ);
@@ -1153,7 +1526,9 @@ export class PoliceSystem {
       this.playerDeadHandled = false;
     }
 
+    if (this.disguiseSec > 0) this.disguiseSec = Math.max(0, this.disguiseSec - step);
     this.hiddenNow = this.computeHidden();
+    this.currentStealth = this.computeStealthNow();
     this.updateHeli(step);
     const sight = this.updateSight();
     this.wantedSystem.update(step, sight.inSight, sight.heliHolds ? 'Helikopter verfolgt' : '', {
@@ -1163,6 +1538,7 @@ export class PoliceSystem {
     });
 
     this.updatePlayerCrimes(step);
+    this.updateSpikes();
     this.updateEscalation();
     this.manageUnits(step);
     this.updateCrewDeploy(step);
@@ -1171,6 +1547,27 @@ export class PoliceSystem {
     this.updateBusted(step);
     this.updateCarVisuals(step);
     this.updateSiren(step);
+
+    // SWAT-Funk regelmäßig, solange das Team im Einsatz ist.
+    if (this.swatVan.active || this.wantedSystem.level >= 5) {
+      this.swatRadioTimer -= step;
+      if (this.swatRadioTimer <= 0) {
+        this.swatRadioTimer = 6.5 + this.random() * 4;
+        this.audio?.playRadioChatter(0.75);
+      }
+    }
+
+    // Meldung "Fahndung beendet", sobald die Sterne auf 0 fallen (nicht bei Verhaftung/Tod).
+    const levelNow = this.wantedSystem.level;
+    if (this.lastWantedLevel > 0 && levelNow === 0 && !this.suppressEndMessage && !this.player.controller.dead) {
+      this.bus.emit('onNotification', {
+        text: 'Fahndung beendet – du bist wieder frei.',
+        tone: 'success',
+        durationMs: 3200,
+      });
+    }
+    this.suppressEndMessage = false;
+    this.lastWantedLevel = levelNow;
   }
 
   /** Untergetaucht: im Gebäude, in Deckung oder (während des Autowechsels) nicht im verfolgten Auto. */
@@ -1178,6 +1575,25 @@ export class PoliceSystem {
     if (this.isPlayerHidden?.() === true) return true;
     if (this.poseOnFoot) return this.player.controller.inCover;
     return false;
+  }
+
+  /** Realistische Sicht: Gebäude, Dach, dunkle Ecken, Verkleidung und Fahrzeugwechsel. */
+  private computeStealthNow(): StealthResult {
+    const controller = this.player.controller;
+    const onRoof = this.poseOnFoot && this.poseY > this.world.getGroundHeight(this.poseX, this.poseZ) + 3;
+    const nearBuilding = this.world.colliders.queryCircle(this.poseX, this.poseZ, 4).some((box) => box.kind === 'building');
+    const darkSpot = nearBuilding && this.nightFactor >= 0.35;
+    return computeStealth({
+      crouching: controller.crouching,
+      inCover: controller.inCover,
+      inBuilding: this.isPlayerHidden?.() === true,
+      onRoof,
+      night: this.nightFactor,
+      darkSpot,
+      disguiseSec: this.disguiseSec,
+      vehicleSwitchSec: this.vehicleSwitchGrace,
+      inVehicle: !this.poseOnFoot,
+    });
   }
 
   /**
@@ -1195,8 +1611,9 @@ export class PoliceSystem {
     const level = this.wantedSystem.level;
     let ground = false;
     let nearest = Infinity;
-    const stealth = this.poseStealth;
-    if (level >= 1) {
+    const stealthResult = this.currentStealth;
+    const stealth = this.poseStealth * stealthResult.multiplier;
+    if (level >= 1 && !stealthResult.hiddenFromGround) {
       for (let i = 0; i < this.cars.length; i += 1) {
         const car = this.cars[i]!;
         if (!car.active || (car.mode !== 'pursue' && car.mode !== 'roadblock')) continue;
@@ -1303,7 +1720,7 @@ export class PoliceSystem {
     const switchHidden = !this.poseOnFoot && this.vehicleSwitchGrace > 0;
     const hidden = this.hiddenNow || switchHidden;
     const d3 = Math.hypot(pos.x - this.poseX, pos.y - (this.poseY + 1), pos.z - this.poseZ);
-    this.heliSees = !hidden && d3 <= HELI_SIGHT_RANGE;
+    this.heliSees = !hidden && d3 <= HELI_SIGHT_RANGE * this.currentStealth.heliMultiplier;
     if (this.heliSees) {
       this.heliLastX = this.poseX;
       this.heliLastZ = this.poseZ;
@@ -1377,6 +1794,39 @@ export class PoliceSystem {
     this.audio?.playImpact(0.7, false);
     // Kleiner Extra-Schaden; zerstört der Schuss das Auto, wird es normal zum Wrack.
     this.damageCar(car, 3, 'player');
+  }
+
+  /** Reifenstachel-Leisten der Strassensperren: platt fahren bei Tempo. */
+  private updateSpikes(): void {
+    const active = this.vehicles.active;
+    if (!active || active.physics.destroyed) return;
+    const p = active.physics;
+    if (p.speed < 3) return;
+    for (let i = 0; i < this.spikes.length; i += 1) {
+      const slot = this.spikes[i]!;
+      if (!slot.strip.active) continue;
+      if (!vehicleHitsSpikeStrip(slot.strip, p.x, p.z, p.heading, p.spec.halfWidth, p.spec.halfLength, p.speed)) continue;
+      const newMask = spikeFlatMask(p.tireMask, 2, this.random);
+      let punctured = 0;
+      for (const tire of TIRE_IDS) {
+        const bit = { fl: 1, fr: 2, rl: 4, rr: 8 }[tire];
+        if ((newMask & bit) !== 0 && p.punctureTire(tire)) punctured += 1;
+      }
+      // Stacheln sind verbraucht (einmaliger Treffer).
+      slot.strip.active = false;
+      slot.group.visible = false;
+      if (punctured > 0) {
+        const gy = this.world.getGroundHeight(p.x, p.z);
+        this.vfx.spawnSpark({ x: p.x, y: gy + 0.25, z: p.z }, { count: 8, speed: 5, direction: { x: 0, y: 1, z: 0 }, spread: 1 });
+        this.vfx.spawnTireSmoke({ x: p.x, y: gy + 0.2, z: p.z }, 1);
+        this.audio?.playSpikeSfx();
+        this.bus.emit('onNotification', {
+          text: punctured >= 2 ? 'Reifenstachel! Zwei Reifen platt – langsam fahren!' : 'Reifenstachel! Ein Reifen platt!',
+          tone: 'danger',
+          durationMs: 2800,
+        });
+      }
+    }
   }
 
   private updatePlayerCrimes(_step: number): void {
@@ -1457,7 +1907,7 @@ export class PoliceSystem {
 
     const movingTarget = level === 0 ? 1 : Math.min(cfg.carsByLevel[level] ?? 0, cfg.maxCars);
     const siteTarget = Math.min(
-      cfg.roadblocksByLevel[level] ?? 0,
+      Math.max(roadblocksForLevel(level, this.presetName), cfg.roadblocksByLevel[level] ?? 0),
       this.roadblocks.length,
       Math.floor(Math.max(0, cfg.maxCars - movingTarget) / 2),
     );
@@ -1519,6 +1969,40 @@ export class PoliceSystem {
       else this.spawnTimer = 1.0;
     }
 
+    // Motorrad-Polizei (ab 2 Sternen) und SWAT-Van (ab 5 Sternen).
+    this.motoSpawnTimer -= dt;
+    const motoTarget = Math.min(motorcyclesForLevel(level, this.presetName), this.motos.length);
+    let motoCount = 0;
+    for (const moto of this.motos) if (moto.active) motoCount += 1;
+    if (motoCount > motoTarget) {
+      for (const moto of this.motos) {
+        if (moto.active && motoCount > motoTarget) {
+          this.deactivateMoto(moto);
+          motoCount -= 1;
+        }
+      }
+    } else if (motoCount < motoTarget && this.motoSpawnTimer <= 0) {
+      this.motoSpawnTimer = cfg.simple ? 1.6 : 0.9;
+      for (const moto of this.motos) {
+        if (moto.active) continue;
+        const spawn = pickLaneSpawn(this.graph, this.poseX, this.poseZ, 48, 95, this.random, this.collectAvoid());
+        if (!spawn) break;
+        moto.physics.reset(spawn.x, spawn.z, spawn.heading);
+        moto.active = true;
+        moto.thinkTimer = 0;
+        moto.stuckTimer = 0;
+        moto.rig.root.visible = true;
+        moto.rig.root.position.set(spawn.x, 0, spawn.z);
+        moto.rig.root.rotation.y = spawn.heading;
+        break;
+      }
+    }
+    if (swatShouldDeploy(level, this.presetName)) {
+      if (!this.swatVan.active) this.activateSwatVanNearPlayer(false);
+    } else if (this.swatVan.active) {
+      this.deactivateSwatVan();
+    }
+
     // Beamte zu Fuss: steigen aus Streifenwagen aus (updateCrewDeploy); zusätzlich rücken welche
     // nach, wenn der Spieler zu Fuss ist. Ohne Fahndung räumen die Beamten das Feld.
     if (level === 0) {
@@ -1550,7 +2034,10 @@ export class PoliceSystem {
 
   /** Freie Stelle an der Seite (oder hinten) eines Polizeiautos zum Aussteigen. */
   private pickCarExitSpot(car: PoliceCar): { x: number; z: number } | null {
-    const h = car.physics.heading;
+    return this.pickExitNear(car.physics.x, car.physics.z, car.physics.heading, 0);
+  }
+
+  private pickExitNear(x0: number, z0: number, h: number, slot = 0): { x: number; z: number } {
     const sinH = Math.sin(h);
     const cosH = Math.cos(h);
     // rechts = -X bei heading 0, links = +X
@@ -1558,13 +2045,15 @@ export class PoliceSystem {
       [-cosH * 2.2, sinH * 2.2],
       [cosH * 2.2, -sinH * 2.2],
       [-sinH * 3.4, -cosH * 3.4],
+      [-sinH * 6.0 + cosH * 1.6, -cosH * 6.0 - sinH * 1.6],
     ];
-    for (const [ox, oz] of spots) {
-      const x = car.physics.x + ox;
-      const z = car.physics.z + oz;
+    for (let i = 0; i < spots.length; i += 1) {
+      const [ox, oz] = spots[(i + slot) % spots.length]!;
+      const x = x0 + ox;
+      const z = z0 + oz;
       if (this.isFreeFootSpot(x, z)) return { x, z };
     }
-    return null;
+    return { x: x0 - sinH * 4, z: z0 - cosH * 4 };
   }
 
   /**
@@ -1601,6 +2090,7 @@ export class PoliceSystem {
       }
       this.activateOfficer(officer, spot.x, spot.z, car.physics.heading);
       officer.fromCar = car.index;
+      this.audio?.playDoorSlam();
       car.crew -= 1;
       car.crewTimer = CREW_EXIT_DELAY + this.random() * 0.35;
       // Auto anhalten, damit die Beamten sicher aussteigen.
@@ -1747,6 +2237,23 @@ export class PoliceSystem {
     const z2 = spawn.z - dirZ * 2.4;
     this.activateCar(carA, x1, z1, acrossHeading, 'roadblock');
     this.activateCar(carB, x2, z2, acrossHeading, 'roadblock');
+    // Reifenstachel-Leiste quer über die Fahrbahn, etwas vor den Autos.
+    const spikeSlotIndex = this.spikes.findIndex((slot) => !slot.strip.active);
+    if (spikeSlotIndex >= 0) {
+      const slot = this.spikes[spikeSlotIndex]!;
+      const sx = spawn.x + dirX * 7.5;
+      const sz = spawn.z + dirZ * 7.5;
+      const groundY = this.world.getGroundHeight(sx, sz);
+      slot.strip.x = sx;
+      slot.strip.z = sz;
+      slot.strip.dirX = Math.sin(acrossHeading);
+      slot.strip.dirZ = Math.cos(acrossHeading);
+      slot.strip.halfLength = SPIKE_STRIP_HALF_LENGTH;
+      slot.strip.active = true;
+      slot.group.visible = true;
+      slot.group.position.set(sx, groundY + 0.03, sz);
+      slot.group.rotation.y = acrossHeading;
+    }
     const barrierOffsets: ReadonlyArray<readonly [number, number]> = [
       [4.9, barrierA],
       [-4.9, barrierB],
@@ -1766,6 +2273,7 @@ export class PoliceSystem {
     site.carB = carB.index;
     site.barrierA = barrierA;
     site.barrierB = barrierB;
+    site.spike = spikeSlotIndex;
   }
 
   private deactivateSite(site: RoadblockSite): void {
@@ -1784,11 +2292,17 @@ export class PoliceSystem {
       barrierB.active = false;
       barrierB.group.visible = false;
     }
+    const spikeSlot = site.spike >= 0 ? this.spikes[site.spike] : undefined;
+    if (spikeSlot) {
+      spikeSlot.strip.active = false;
+      spikeSlot.group.visible = false;
+    }
     site.active = false;
     site.carA = -1;
     site.carB = -1;
     site.barrierA = -1;
     site.barrierB = -1;
+    site.spike = -1;
   }
 
   private spawnOfficer(): boolean {
@@ -1844,10 +2358,21 @@ export class PoliceSystem {
     return this.world.colliders.queryCircle(x, z, 0.55).length === 0;
   }
 
-  private activateOfficer(officer: PoliceOfficer, x: number, z: number, yaw?: number): void {
+  private activateOfficer(officer: PoliceOfficer, x: number, z: number, yaw?: number, loadout?: OfficerLoadout): void {
     const y = this.world.getGroundHeight(x, z);
+    const level = this.wantedSystem.level > 0 ? this.wantedSystem.level : 1;
+    const gearLevel = loadout === 'swat' ? 5 : loadout === 'shotgun' || loadout === 'smg' ? 3 : loadout === 'pistol' ? 1 : level;
+    const gear = officerGear(gearLevel, officer.index);
+    const load = loadout ?? gear.loadout;
+    officer.loadout = load;
+    officer.fromSwat = load === 'swat';
+    officer.gear.helmet.visible = gear.helmet;
+    officer.gear.shield.visible = gear.shield;
+    officer.gear.vest.visible = gear.vest;
+    officer.gear.gun.visible = load !== 'pistol';
+    const hp = gear.health;
     officer.active = true;
-    officer.health = OFFICER_HEALTH;
+    officer.health = hp;
     officer.x = x;
     officer.y = y;
     officer.z = z;
@@ -1862,8 +2387,8 @@ export class PoliceSystem {
     officer.lastX = x;
     officer.lastZ = z;
     officer.stuckTimer = 0;
-    officer.target.health = OFFICER_HEALTH;
-    officer.target.maxHealth = OFFICER_HEALTH;
+    officer.target.health = hp;
+    officer.target.maxHealth = hp;
     officer.target.alive = true;
     officer.target.center.set(x, y + 1.15, z);
     officer.group.visible = true;
@@ -1882,6 +2407,7 @@ export class PoliceSystem {
     officer.target.health = 0;
     officer.group.visible = false;
     officer.group.rotation.set(0, officer.yaw, 0);
+    officer.fromSwat = false;
   }
 
   // ------------------------------------------------------------ Schaden an Polizei
@@ -2052,8 +2578,8 @@ export class PoliceSystem {
         const targetYaw = Math.atan2(dx, dz);
         officer.yaw = wrapAngle(officer.yaw + wrapAngle(targetYaw - officer.yaw) * Math.min(1, step * 9));
       }
-      // Bewaffnung nach Fahndungsstufe: ab 3 Sternen Schrotflinte, SMG oder Sturmgewehr.
-      const weapon = officerWeaponForLevel(level, officer.index);
+      // Bewaffnung passend zur Rolle (Pistole, Schrotflinte, SMG, SWAT).
+      const weapon = officerWeaponForRole(officer.loadout);
       officer.target.facingYaw = officer.yaw;
       officer.target.aware = level > 0;
       // Rueckzug: stark angeschlagene Beamte gehen auf Abstand.
@@ -2076,8 +2602,23 @@ export class PoliceSystem {
         // Kurz sprinten, wenn der Spieler in der Nähe ist, sonst laufen.
         const move = stepOfficerMovement(dist, officer.stamina, cfg.simple, step);
         officer.stamina = move.stamina;
-        const ux = dx / dist;
-        const uz = dz / dist;
+        let ux = dx / dist;
+        let uz = dz / dist;
+        // SWAT: koordiniertes Vorgehen – zwei Beamte umlaufen die Flanken, zwei drängen frontal.
+        if (officer.loadout === 'swat' && dist > 5 && !this.poseOnFoot) {
+          const side = officer.index % 2 === 0 ? 1 : -1;
+          const perpX = dz / dist;
+          const perpZ = -dx / dist;
+          const tx = dx + perpX * side * Math.min(8, dist * 0.6);
+          const tz = dz + perpZ * side * Math.min(8, dist * 0.6);
+          const tl = Math.hypot(tx, tz) || 1;
+          ux = tx / tl;
+          uz = tz / tl;
+        } else if (officer.loadout === 'swat' && officer.index % 2 === 0) {
+          // Zu Fuß: SWAT rückt mit Schild langsamer und direkter vor.
+          ux = dx / dist;
+          uz = dz / dist;
+        }
         let dirX = ux;
         let dirZ = uz;
         // Um Ecken: an Hindernissen seitlich ausweichen.
@@ -2132,7 +2673,7 @@ export class PoliceSystem {
     }
   }
 
-  private officerShoot(officer: PoliceOfficer, dist: number, weapon: OfficerLoadout = officerWeaponForLevel(this.wantedSystem.level, officer.index)): void {
+  private officerShoot(officer: PoliceOfficer, dist: number, weapon: OfficerWeaponConfig = officerWeaponForRole(officer.loadout)): void {
     const yaw = officer.yaw;
     const sin = Math.sin(yaw);
     const cos = Math.cos(yaw);
@@ -2217,15 +2758,33 @@ export class PoliceSystem {
       }
     }
     const slow = this.poseOnFoot ? this.poseSpeed < BUSTED_FOOT_SPEED : this.poseSpeed < BUSTED_CAR_SPEED;
-    // Zu Fuß stellt ein herangelaufener Beamter den Spieler (Busted-Logik unverändert).
+    // Verhaftung hängt von Sternen und Situation ab: Waffe in der Hand, Widerstand, im Fahrzeug.
+    const armed = this.poseOnFoot && this.player.combat.weaponId !== 'fists';
+    const resisted =
+      this.time - this.crimeTimes.officerHit < 12 ||
+      this.time - this.crimeTimes.policeAttacked < 12 ||
+      this.time - this.crimeTimes.policeCarHit < 12 ||
+      (near && !slow);
+    this.bustedArmed = armed;
+    this.bustedResisted = resisted;
+    this.bustedDuration = bustedDurationSec({
+      level: this.wantedSystem.level,
+      armed,
+      resisted,
+      inVehicle: !this.poseOnFoot,
+    });
+    // Zu Fuß stellt ein herangelaufener Beamter den Spieler.
     this.bustedTimer = accumulateBustedTimer(this.bustedTimer, step, eligible, near, slow);
-    if (this.bustedTimer >= BUSTED_DURATION) this.triggerBusted();
+    if (this.bustedTimer >= this.bustedDuration) this.triggerBusted();
   }
 
   private triggerBusted(): void {
     const level = this.wantedSystem.level;
-    const fine = Math.max(100, level * 100);
+    const fine = Math.max(prisonFine(level), level * 100);
+    const armed = this.bustedArmed;
+    const resisted = this.bustedResisted;
     this.bustedTimer = 0;
+    this.suppressEndMessage = true;
 
     // Fahrzeug wiederherstellen, dann aussteigen.
     const active = this.vehicles.active;
@@ -2236,7 +2795,17 @@ export class PoliceSystem {
       this.vehicles.exitVehicle();
     }
 
-    // Geldstrafe und halbe Waffen-Reserve weg.
+    // Verhaftung mit Gefängnis-Ablauf (PrisonSystem): Ausweis abgeben, Ausrüstung weg, Timer/Ausbruch.
+    if (this.onArrest) {
+      this.wantedSystem.reset('Verhaftet');
+      this.deactivateAllUnits();
+      this.spawnTimer = 2.5;
+      this.lastWantedLevel = 0;
+      this.onArrest({ level, fine, sentenceSec: prisonSentenceSec(level), armed, resisted });
+      return;
+    }
+
+    // Fallback ohne Gefängnis-Modul: Geldstrafe und halbe Waffen-Reserve weg.
     this.player.controller.addCash(-fine);
     const guns: readonly WeaponId[] = ['pistol', 'smg', 'shotgun'];
     for (let i = 0; i < guns.length; i += 1) {
@@ -2309,6 +2878,12 @@ export class PoliceSystem {
     for (let i = 0; i < this.officers.length; i += 1) {
       const officer = this.officers[i]!;
       if (officer.active) this.deactivateOfficer(officer);
+    }
+    for (const moto of this.motos) if (moto.active) this.deactivateMoto(moto);
+    if (this.swatVan.active) this.deactivateSwatVan();
+    for (const spikeSlot of this.spikes) {
+      spikeSlot.strip.active = false;
+      spikeSlot.group.visible = false;
     }
     this.bustedTimer = 0;
     this.hadThreats = false;
@@ -2384,6 +2959,33 @@ export class PoliceSystem {
       const dz = p.z - camera.position.z;
       rig.setLod(dx * dx + dz * dz > 62 * 62);
     }
+    // Motorrad-Polizei und SWAT-Van darstellen.
+    const extra: Array<{ physics: VehiclePhysics; rig: VehicleRig }> = [];
+    for (const moto of this.motos) if (moto.active) extra.push({ physics: moto.physics, rig: moto.rig });
+    if (this.swatVan.active) extra.push({ physics: this.swatVan.physics, rig: this.swatVan.rig });
+    for (const unit of extra) {
+      const p = unit.physics;
+      unit.rig.root.position.set(p.x, 0, p.z);
+      unit.rig.root.rotation.y = p.heading;
+      unit.rig.setSpotEnabled(false);
+      unit.rig.setFlatTires(p.tireMask);
+      unit.rig.updateVisual(step, {
+        vLong: p.vLong,
+        speed: p.speed,
+        steer: p.steer,
+        accel: p.longitudinalAccel,
+        braking: p.braking,
+        handbrake: false,
+        nitroActive: false,
+        indicator: 0,
+        healthFrac: Math.max(0, p.health / p.spec.maxHealth),
+        lightbarOn: !p.destroyed,
+        engineOn: !p.destroyed,
+      });
+      const dx = p.x - camera.position.x;
+      const dz = p.z - camera.position.z;
+      unit.rig.setLod(dx * dx + dz * dz > 62 * 62);
+    }
   }
 
   private updateSiren(step: number): void {
@@ -2416,7 +3018,12 @@ export class PoliceSystem {
       }
     }
     if (this.sirenVoice) {
-      this.sirenVoice.setKind(proximity > 0.75 || this.wantedSystem.level >= 4 ? 'yelp' : 'wail');
+      const level = this.wantedSystem.level;
+      let kind: SirenKind = 'wail';
+      if (level >= 5) kind = proximity > 0.6 ? 'pulse' : 'hilo';
+      else if (level >= 4) kind = proximity > 0.55 ? 'yelp' : 'hilo';
+      else if (proximity > 0.82) kind = 'yelp';
+      this.sirenVoice.setKind(kind);
       this.sirenVoice.setState(proximity, closing);
     }
   }
@@ -2439,6 +3046,15 @@ export class PoliceSystem {
       car.rig.dispose();
     }
     this.cars.length = 0;
+    for (const moto of this.motos) {
+      moto.rig.root.removeFromParent();
+      moto.rig.dispose();
+    }
+    this.motos.length = 0;
+    this.swatVan.rig.root.removeFromParent();
+    this.swatVan.rig.dispose();
+    for (const spikeSlot of this.spikes) spikeSlot.group.removeFromParent();
+    this.spikes.length = 0;
     for (let i = 0; i < this.officers.length; i += 1) {
       this.officers[i]!.group.removeFromParent();
     }

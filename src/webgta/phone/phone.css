@@ -910,3 +910,26 @@
   min-height: 44px;
   width: 100%;
 }
+
+/* Notruf-App (110/112, ab v2.9) */
+.wg-phone-notruf-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  min-height: 52px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 107, 107, 0.45);
+  background: rgba(255, 107, 107, 0.12);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.wg-phone-notruf-btn strong {
+  font-size: 15px;
+  color: #ffb3b3;
+}

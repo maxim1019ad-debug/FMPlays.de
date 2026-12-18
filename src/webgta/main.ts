@@ -40,6 +40,8 @@ import type { WeaponId } from './core/events';
 import { PLAYER_START, WEAPON_ORDER, WEAPONS } from './player/playerConfig';
 import { PlayerModule } from './player/PlayerModule';
 import { PoliceSystem, WANTED_THRESHOLDS } from './police';
+import { PrisonSystem } from './police/PrisonSystem';
+import { EmergencySystem } from './emergency/EmergencySystem';
 import { findTireHit, type TireTarget } from './vehicle/tires';
 import { SaveManager, createDefaultSave, lookSensitivityFactor, type GameSave, type WeaponsSave } from './save/SaveManager';
 import { activePlayTimeDelta, travelDelta } from './save/playStats';
@@ -355,6 +357,8 @@ async function boot(): Promise<void> {
   let police: PoliceSystem;
   let traffic: TrafficSystem;
   let airwater: AirWaterSystem | null = null;
+  let prison: PrisonSystem | null = null;
+  let emergency: EmergencySystem | null = null;
 
   // Autos (eigene und Verkehr) als zusaetzliche Deckungsflaechen nahe dem Spieler.
   const extraCoverBoxes: WorldBox[] = [];
@@ -483,6 +487,7 @@ async function boot(): Promise<void> {
         if (npcDist < bestDist) {
           const hijacked = traffic.hijackNearestVehicle(player.controller.position.x, player.controller.position.z, VEHICLE_ENTER_RANGE + 0.8);
           if (hijacked) {
+            police.reportCrime('carTheft');
             const entry = vehicles.manager.spawnVehicle(NPC_KIND_TO_SPEC[hijacked.kind], hijacked.x, hijacked.z, hijacked.heading);
             entry.rig.setBodyColor(hijacked.color);
             if (hijacked.maxHealth > 0) {
@@ -532,6 +537,25 @@ async function boot(): Promise<void> {
     preset: renderer.preset.name,
     // Im Gebäude ist der Spieler für den Heli nicht sichtbar (Untertauchen).
     isPlayerHidden: () => interiors?.isInside === true,
+    // Verhaftung: Gefängnis-Ablauf im Polizeipräsidium (Szene, Timer, Ausbruch, Geldstrafe).
+    onArrest: (info) => {
+      prison?.arrest(info);
+    },
+  });
+
+  // Gefängnis (Overlay + Logik) und Notdienste (Brände, Sanitäter, Feuerwehr, Krankenwagen).
+  prison = new PrisonSystem({ root: appElement, bus, player, world, save, audio });
+  emergency = new EmergencySystem({
+    scene: renderer.scene,
+    bus,
+    audio,
+    vfx: renderer.vfx,
+    world,
+    player,
+    vehicles: vehicles.manager,
+    police,
+    save,
+    preset: renderer.preset.name,
   });
 
   // Reifen platt schießen bei Spielerautos (Polizeiautos macht das PoliceSystem selbst).
@@ -1003,6 +1027,8 @@ async function boot(): Promise<void> {
   loop.setCallbacks({
     fixedUpdate(dt) {
       if (photoMode?.active) return;
+      // Im Gefängnis steht die Stadt still (nur der Haft-Timer läuft).
+      if (prison?.isActive()) return;
       // Im Gebäude steht die Stadt still (keine Fahrzeuge, Polizei, Verkehr, Missionen).
       if (interiors?.isInside) return;
       if (autoCycle) {
@@ -1029,11 +1055,20 @@ async function boot(): Promise<void> {
         photoMode.update();
         return;
       }
+      if (prison?.isActive()) {
+        // Gefängnis: Szene/Timer/Ausbruch laufen, der Rest der Stadt pausiert.
+        elapsedSeconds += dt;
+        prison.tick(dt);
+        gameAudio?.update(dt);
+        ui?.update(dt, performance.now());
+        return;
+      }
       if (interiors?.isInside) {
         // Innenraum: nur der Spieler zu Fuß, die Innenraum-Szene und die UI laufen.
         elapsedSeconds += dt;
         player.update(dt);
         // Im Gebäude untergetaucht: Fahndung/Heli-Suche laufen weiter, Autos und Beamte pausieren.
+        police.setNightFactor(renderer.dayState.nightFactor);
         police.updateHidden(dt);
         ui?.setPoliceSight(police.getSightCones());
         shops?.update(dt);
@@ -1174,7 +1209,9 @@ async function boot(): Promise<void> {
       // Story-Cutscene-Kamera liegt über der normalen Spielerkamera.
       story?.applyCamera(renderer.camera, dt);
       story?.update(dt);
+      police.setNightFactor(renderer.dayState.nightFactor);
       police.update(dt);
+      emergency?.update(dt);
       ui?.setPoliceSight(police.getSightCones());
       traffic.update(dt);
       npcs?.update(dt);
@@ -1452,6 +1489,7 @@ async function boot(): Promise<void> {
 
   /** Neues Spiel / Neustart: Startwerte aus SaveManager auf Spieler, Waffen, Auto, Fahndung, Zeit anwenden. */
   const resetToNewGameState = (): void => {
+    prison?.forceClose();
     interiors?.forceLeave();
     leaveVehicle();
     resetStartCar();
@@ -1500,6 +1538,7 @@ async function boot(): Promise<void> {
 
   /** „Weiter“: gespeicherten Stand vollständig wiederherstellen. */
   const restoreFromSave = (state: GameSave): void => {
+    prison?.forceClose();
     interiors?.forceLeave();
     leaveVehicle();
 
@@ -1565,6 +1604,8 @@ async function boot(): Promise<void> {
     extras?.syncFromSave();
     jobs?.syncFromSave();
     npcs?.syncFromSave();
+    // Gespeichertes Gefängnis (justice.prison) wiederherstellen – additiv, alte Saves haben nichts.
+    prison?.restoreFromSave();
   };
 
   // ---------------------------------------------------------------- In-Game-Handy (v2.1)
@@ -1792,6 +1833,7 @@ async function boot(): Promise<void> {
     onCancelJob: () => {
       jobs?.cancelJob();
     },
+    onEmergencyCall: (service) => emergency?.call(service) ?? { ok: false, reason: 'unavailable' },
     getPhoneMapModel: () => buildPhoneMapModel(),
     getPhoneMissionModel: () => buildPhoneMissionModel(),
     isPanelOpen: () =>
@@ -2687,6 +2729,8 @@ async function boot(): Promise<void> {
       traffic: traffic.getDebugState(),
       world: world.getState(),
       police: police.getDebugState(),
+      prison: prison?.getDebugState() ?? null,
+      emergency: emergency?.getDebugState() ?? null,
       survival: {
         health: player.controller.health,
         armor: player.controller.armor,
@@ -2700,6 +2744,8 @@ async function boot(): Promise<void> {
     trafficSystem: traffic,
     train,
     police,
+    prison,
+    emergency,
     multiplayer: () => multiplayer?.getDebugState() ?? null,
     missions,
     story,
@@ -2836,6 +2882,8 @@ async function boot(): Promise<void> {
     train?.dispose();
     train = null;
     police.dispose();
+    prison?.dispose();
+    emergency?.dispose();
     missions?.dispose();
     story?.dispose();
     navi?.dispose();

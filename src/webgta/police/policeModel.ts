@@ -30,6 +30,20 @@ export class PoliceModelKit {
   private readonly skinMat: THREE.Material;
   private readonly plankMat: THREE.Material;
 
+  // Ausrüstung für schwer bewaffnete Beamte und SWAT (Helm, Schild, Weste, Langwaffe).
+  private readonly helmetGeo: THREE.BufferGeometry;
+  private readonly shieldGeo: THREE.BufferGeometry;
+  private readonly vestGearGeo: THREE.BufferGeometry;
+  private readonly longGunGeo: THREE.BufferGeometry;
+  private readonly gearDarkMat: THREE.Material;
+  private readonly shieldMat: THREE.Material;
+
+  // Reifenstachel-Leiste (Strassensperre).
+  private readonly spikeBaseGeo: THREE.BufferGeometry;
+  private readonly spikeTeethGeo: THREE.BufferGeometry;
+  private readonly spikeBaseMat: THREE.Material;
+  private readonly spikeTeethMat: THREE.Material;
+
   constructor() {
     // Figur je Material verschmelzen (Positionen sind bereits eingebaut).
     const torso = new THREE.BoxGeometry(0.5, 0.62, 0.28).translate(0, 1.16, 0);
@@ -55,6 +69,43 @@ export class PoliceModelKit {
     this.navyMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x1b2c55, roughness: 0.75, metalness: 0.05 }));
     this.darkMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x14171c, roughness: 0.8, metalness: 0.05 }));
     this.skinMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xc99a76, roughness: 0.85, metalness: 0 }));
+
+    // Ausrüstung: Helm, ballistisches Schild, Weste, Langwaffe (Schrotflinte/SMG).
+    this.helmetGeo = this.trackGeo(
+      mergeOr(
+        new THREE.SphereGeometry(0.18, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.62).translate(0, 1.66, 0),
+        new THREE.BoxGeometry(0.26, 0.09, 0.06).translate(0, 1.68, 0.17),
+      ),
+    );
+    this.shieldGeo = this.trackGeo(new THREE.BoxGeometry(0.72, 1.05, 0.06).translate(0.26, 1.2, 0.34));
+    this.vestGearGeo = this.trackGeo(
+      mergeOr(
+        new THREE.BoxGeometry(0.6, 0.46, 0.36).translate(0, 1.2, 0),
+        new THREE.BoxGeometry(0.44, 0.14, 0.1).translate(0, 1.1, 0.22),
+      ),
+    );
+    this.longGunGeo = this.trackGeo(
+      mergeOr(
+        new THREE.BoxGeometry(0.08, 0.1, 0.74).translate(0.3, 1.18, 0.36),
+        new THREE.BoxGeometry(0.12, 0.2, 0.12).translate(0.3, 1.08, 0.04),
+        new THREE.BoxGeometry(0.18, 0.06, 0.38).translate(0.3, 1.16, 0.62),
+      ),
+    );
+    this.spikeBaseGeo = this.trackGeo(new THREE.BoxGeometry(8.4, 0.07, 0.42));
+    const toothParts: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < 14; i += 1) {
+      const tooth = new THREE.ConeGeometry(0.055, 0.22, 5).translate(-3.9 + i * 0.6, 0.15, (i % 2 === 0 ? 0.1 : -0.1));
+      toothParts.push(tooth);
+    }
+    this.spikeTeethGeo = this.trackGeo(mergeOr(...toothParts));
+    this.spikeBaseMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x1a1d22, roughness: 0.7, metalness: 0.35 }));
+    this.spikeTeethMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0xd8dee8, roughness: 0.35, metalness: 0.7, emissive: 0x222831, emissiveIntensity: 0.4 }),
+    );
+    this.gearDarkMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x0e1116, roughness: 0.62, metalness: 0.18 }));
+    this.shieldMat = this.trackMat(
+      new THREE.MeshStandardMaterial({ color: 0x24303f, roughness: 0.4, metalness: 0.35, transparent: true, opacity: 0.88 }),
+    );
     const stripeTex = this.makeStripeTexture();
     this.plankMat = this.trackMat(
       new THREE.MeshStandardMaterial({ map: stripeTex, roughness: 0.7, metalness: 0.05, emissive: 0x220000, emissiveIntensity: 0.25 }),
@@ -111,6 +162,28 @@ export class PoliceModelKit {
     return group;
   }
 
+  /** Zusatzausrüstung (Helm, Schild, Weste, Langwaffe) fuer einen Beamten; standardmaessig unsichtbar. */
+  createOfficerGear(): {
+    group: THREE.Group;
+    helmet: THREE.Mesh;
+    shield: THREE.Mesh;
+    vest: THREE.Mesh;
+    gun: THREE.Mesh;
+  } {
+    const group = new THREE.Group();
+    group.name = 'PoliceGear';
+    const helmet = new THREE.Mesh(this.helmetGeo, this.gearDarkMat);
+    const shield = new THREE.Mesh(this.shieldGeo, this.shieldMat);
+    const vest = new THREE.Mesh(this.vestGearGeo, this.gearDarkMat);
+    const gun = new THREE.Mesh(this.longGunGeo, this.gearDarkMat);
+    helmet.visible = false;
+    shield.visible = false;
+    vest.visible = false;
+    gun.visible = false;
+    group.add(helmet, shield, vest, gun);
+    return { group, helmet, shield, vest, gun };
+  }
+
   /** Waffen-Drop eines ausgeschalteten Beamten (kleine Pistole als Kiste). */
   createWeaponDrop(): THREE.Group {
     const group = new THREE.Group();
@@ -121,6 +194,15 @@ export class PoliceModelKit {
     grip.position.set(-0.14, 0.14, 0);
     grip.rotation.z = 0.25;
     group.add(gun, grip);
+    group.visible = false;
+    return group;
+  }
+
+  /** Erzeugt eine Reifenstachel-Leiste quer zur Fahrbahn. */
+  createSpikeStrip(): THREE.Group {
+    const group = new THREE.Group();
+    group.name = 'PoliceSpikeStrip';
+    group.add(new THREE.Mesh(this.spikeBaseGeo, this.spikeBaseMat), new THREE.Mesh(this.spikeTeethGeo, this.spikeTeethMat));
     group.visible = false;
     return group;
   }

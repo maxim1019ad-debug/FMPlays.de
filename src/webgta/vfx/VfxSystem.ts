@@ -246,6 +246,36 @@ export class VfxSystem {
     });
   }
 
+  /** Wasserstrahl (Feuerwehr): helle, bläuliche Tropfen mit Bogen-Flugbahn. */
+  spawnWaterSpray(pos: Vec3Like, direction: Vec3Like, count = 8): void {
+    if (this.disposed || !this.hasBudget()) return;
+    const dir = this.tmpDir.set(direction.x, direction.y, direction.z);
+    if (dir.lengthSq() < 1e-6) dir.set(0, 0.35, 1);
+    dir.normalize();
+    const amount = Math.max(1, Math.round(count));
+    for (let i = 0; i < amount; i += 1) {
+      if (!this.hasBudget()) return;
+      const speed = 9 + Math.random() * 5;
+      this.sparks.spawn({
+        x: pos.x + (Math.random() - 0.5) * 0.25,
+        y: pos.y + (Math.random() - 0.5) * 0.15,
+        z: pos.z + (Math.random() - 0.5) * 0.25,
+        vx: dir.x * speed + (Math.random() - 0.5) * 1.6,
+        vy: dir.y * speed + 1.4 + Math.random() * 1.2,
+        vz: dir.z * speed + (Math.random() - 0.5) * 1.6,
+        life: 0.32 + Math.random() * 0.22,
+        sizeStart: 0.16 + Math.random() * 0.08,
+        sizeEnd: 0.05,
+        r: 0.55 + Math.random() * 0.25,
+        g: 0.85 + Math.random() * 0.2,
+        b: 1.5 + Math.random() * 0.4,
+        alpha: 0.8,
+        gravity: -11,
+        drag: 0.8,
+      });
+    }
+  }
+
   /** Feuerflamme (brennendes Auto, Fass, Mündung). Leuchtet im Bloom. */
   spawnFire(pos: Vec3Like, options: FireOptions = {}): void {
     if (this.disposed || !this.hasBudget()) return;

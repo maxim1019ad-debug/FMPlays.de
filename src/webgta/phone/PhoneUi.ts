@@ -125,6 +125,8 @@ export interface PhoneUiOptions {
   onVibration(enabled: boolean): void;
   onBadgeChange(count: number): void;
   onUiSound?(): void;
+  /** Handy-App „Notruf“: 110 Polizei, 112 Feuerwehr/Krankenwagen. */
+  onEmergencyCall?(service: 'police' | 'fire' | 'ambulance'): { ok: boolean; reason?: string };
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -198,6 +200,7 @@ export class PhoneUi {
   private carStatus: string | null = null;
   private carTimer: ReturnType<typeof setTimeout> | null = null;
   private mapStatus: string | null = null;
+  private notrufStatus: string | null = null;
   private lastRenderedKey = '';
   private mapData: MinimapData | null = null;
   private mapRoute: readonly { x: number; z: number }[] | null = null;
@@ -628,6 +631,9 @@ export class PhoneUi {
         break;
       case 'bank':
         content.appendChild(this.renderBankApp());
+        break;
+      case 'notruf':
+        content.appendChild(this.renderNotrufApp());
         break;
       default:
         break;
@@ -1104,6 +1110,48 @@ export class PhoneUi {
     });
     wrap.appendChild(callBtn);
     if (this.carStatus) wrap.appendChild(el('p', 'wg-phone-note wg-phone-note--status', this.carStatus));
+    return wrap;
+  }
+
+  // ------------------------------------------------------------ Notruf (110 / 112)
+
+  private renderNotrufApp(): HTMLElement {
+    const wrap = el('div', 'wg-phone-notruf');
+    wrap.appendChild(
+      el(
+        'p',
+        'wg-phone-note',
+        this.notrufStatus ?? 'Notrufzentrale Neon Bay – wähle 110 (Polizei) oder 112 (Feuerwehr/Krankenwagen).',
+      ),
+    );
+    const list = el('div', 'wg-phone-list');
+    const entries: ReadonlyArray<{
+      service: 'police' | 'fire' | 'ambulance';
+      number: string;
+      title: string;
+      detail: string;
+    }> = [
+      { service: 'police', number: '110', title: '110 · Polizei', detail: 'Streife zum Ort schicken' },
+      { service: 'fire', number: '112', title: '112 · Feuerwehr', detail: 'Feuer löschen lassen (Feuerwehrauto kommt)' },
+      { service: 'ambulance', number: '112', title: '112 · Krankenwagen', detail: 'Sanitäter versorgen Verletzte' },
+    ];
+    for (const entry of entries) {
+      const btn = el('button', 'wg-phone-call-btn wg-phone-notruf-btn');
+      btn.type = 'button';
+      btn.dataset.call = entry.service;
+      btn.dataset.number = entry.number;
+      btn.append(el('strong', undefined, entry.title), el('span', 'wg-phone-row__sub', entry.detail));
+      btn.addEventListener('click', () => {
+        this.opts.onUiSound?.();
+        const result = this.opts.onEmergencyCall?.(entry.service) ?? { ok: false, reason: 'unavailable' };
+        this.notrufStatus = result.ok
+          ? `Notruf ${entry.number} gewählt – ${entry.title.split('·')[1]?.trim() ?? ''} ist unterwegs.`
+          : 'Notrufzentrale: Bitte kurz warten und erneut versuchen.';
+        this.render();
+      });
+      list.appendChild(btn);
+    }
+    wrap.appendChild(list);
     return wrap;
   }
 

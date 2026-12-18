@@ -100,6 +100,8 @@ export interface GameUiOptions {
   /** Handy-Missionen-App: Nebenjob/Rennen/Heist starten bzw. abbrechen (ab v2.6). */
   onStartJob?(jobId: string): void;
   onCancelJob?(): void;
+  /** Handy-App „Notruf“: 110/112 (ab v2.9). */
+  onEmergencyCall?(service: 'police' | 'fire' | 'ambulance'): { ok: boolean; reason?: string };
   /** Daten für die Handy-Karte (Spieler, Missionen, Ziel). */
   getPhoneMapModel?(): PhoneMapModel;
   /** Daten für die Handy-App „Missionen/Story“. */
@@ -364,6 +366,7 @@ export class GameUi {
       onTeleportToStart: () => this.onTeleportToTargetCallback?.(),
       onStartJob: (jobId) => options.onStartJob?.(jobId),
       onCancelJob: () => options.onCancelJob?.(),
+      onEmergencyCall: (service) => options.onEmergencyCall?.(service) ?? { ok: false, reason: 'unavailable' },
       onCallCar: (specId) => {
         const result = options.onCallCar?.(specId) ?? {
           ok: false,

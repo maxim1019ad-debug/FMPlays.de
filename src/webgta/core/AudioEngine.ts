@@ -7,7 +7,14 @@ import { getSample, preloadSamples, startBuffer, type SampleName } from '../audi
  */
 
 export type GunSoundKind = 'pistol' | 'smg' | 'shotgun' | 'revolver' | 'rifle' | 'sniper';
-export type SirenKind = 'wail' | 'yelp';
+export type SirenKind = 'wail' | 'yelp' | 'hilo' | 'pulse';
+
+/** Dauerhafte Rausch-Stimme (Feuer-Knistern, Wasserstrahl). */
+export interface NoiseLoopVoice {
+  /** level: 0..1 (0 = stumm, wird leise weitergeführt). */
+  setLevel(level: number): void;
+  stop(): void;
+}
 
 export interface EngineVoice {
   /** rpm: 700..9000, load: 0..1 (Gaspedal), dt: Sekunden seit letztem Update. */
@@ -729,12 +736,16 @@ export class AudioEngine {
       gain.gain.value = 0;
       panner.pan.value = 0;
       gain.connect(panner).connect(this.sfxBus);
+      const SIREN_RATE: Readonly<Record<SirenKind, number>> = { wail: 1, yelp: 1, hilo: 0.84, pulse: 1.14 };
+      let baseRate = SIREN_RATE[kind] ?? 1;
       const startSample = (nextKind: SirenKind): AudioBufferSourceNode | null => {
-        const sample = nextKind === 'yelp' ? yelpSample ?? wailSample : wailSample ?? yelpSample;
+        const sample = nextKind === 'yelp' || nextKind === 'pulse' ? yelpSample ?? wailSample : wailSample ?? yelpSample;
         if (!sample) return null;
         const src = ctx.createBufferSource();
         src.buffer = sample;
         src.loop = true;
+        baseRate = SIREN_RATE[nextKind] ?? 1;
+        src.playbackRate.value = baseRate;
         src.connect(filter).connect(gain);
         src.start();
         return src;
@@ -748,7 +759,7 @@ export class AudioEngine {
           const now = ctx.currentTime;
           const prox = clamp(proximity, 0, 1);
           const doppler = 1 + clamp(closingSpeed / SPEED_OF_SOUND, -0.12, 0.18);
-          source?.playbackRate.setTargetAtTime(doppler, now, 0.08);
+          source?.playbackRate.setTargetAtTime(doppler * baseRate, now, 0.08);
           gain.gain.setTargetAtTime(0.001 + prox * prox * 0.42, now, 0.08);
           panner.pan.setTargetAtTime(clamp(closingSpeed / 25, -0.8, 0.8) * (1 - prox), now, 0.1);
         },
@@ -792,11 +803,18 @@ export class AudioEngine {
     const gain = ctx.createGain();
     const panner = ctx.createStereoPanner();
 
+    const synthShape = (nextKind: SirenKind): { type: OscillatorType; freq: number; depth: number } => {
+      if (nextKind === 'yelp') return { type: 'square', freq: 4.5, depth: 250 };
+      if (nextKind === 'hilo') return { type: 'square', freq: 1.3, depth: 210 };
+      if (nextKind === 'pulse') return { type: 'sawtooth', freq: 2.4, depth: 150 };
+      return { type: 'sine', freq: 0.55, depth: 300 };
+    };
+    const shape = synthShape(kind);
     osc.type = 'triangle';
-    osc.frequency.value = 820;
-    lfo.type = kind === 'yelp' ? 'square' : 'sine';
-    lfo.frequency.value = kind === 'yelp' ? 4.5 : 0.55;
-    lfoGain.gain.value = kind === 'yelp' ? 250 : 300;
+    osc.frequency.value = kind === 'hilo' ? 700 : kind === 'pulse' ? 900 : 820;
+    lfo.type = shape.type;
+    lfo.frequency.value = shape.freq;
+    lfoGain.gain.value = shape.depth;
     lfo.connect(lfoGain).connect(osc.frequency);
     filter.type = 'bandpass';
     filter.frequency.value = 1100;
@@ -825,9 +843,10 @@ export class AudioEngine {
         if (stopped || nextKind === currentKind) return;
         currentKind = nextKind;
         const now = ctx.currentTime;
-        lfo.type = nextKind === 'yelp' ? 'square' : 'sine';
-        lfo.frequency.setTargetAtTime(nextKind === 'yelp' ? 4.5 : 0.55, now, 0.05);
-        lfoGain.gain.setTargetAtTime(nextKind === 'yelp' ? 250 : 300, now, 0.05);
+        const nextShape = synthShape(nextKind);
+        lfo.type = nextShape.type;
+        lfo.frequency.setTargetAtTime(nextShape.freq, now, 0.05);
+        lfoGain.gain.setTargetAtTime(nextShape.depth, now, 0.05);
       },
       stop: () => {
         if (stopped) return;
@@ -853,6 +872,139 @@ export class AudioEngine {
     };
     this.activeVoices.add(voice);
     return voice;
+  }
+
+  /** Dauerhafte Rausch-Stimme fuer Feuer (Knistern) oder Wasserstrahl. */
+  createNoiseLoopVoice(kind: 'fire' | 'water'): NoiseLoopVoice | null {
+    const ctx = this.ctx;
+    if (!ctx || !this.noiseBuffer || !this.sfxBus) return null;
+    const source = ctx.createBufferSource();
+    source.buffer = this.noiseBuffer;
+    source.loop = true;
+    const filter = ctx.createBiquadFilter();
+    if (kind === 'fire') {
+      filter.type = 'highpass';
+      filter.frequency.value = 1600;
+      filter.Q.value = 0.7;
+    } else {
+      filter.type = 'bandpass';
+      filter.frequency.value = 2400;
+      filter.Q.value = 0.6;
+    }
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    source.connect(filter).connect(gain).connect(this.sfxBus);
+    source.start();
+    let stopped = false;
+    const voice: NoiseLoopVoice = {
+      setLevel: (level) => {
+        if (stopped) return;
+        const now = ctx.currentTime;
+        const amount = clamp(level, 0, 1);
+        gain.gain.setTargetAtTime(amount * (kind === 'fire' ? 0.16 : 0.12), now, 0.12);
+        if (kind === 'fire') {
+          // Knistern: Filterfrequenz leicht modulieren.
+          filter.frequency.setTargetAtTime(1400 + amount * 900 + Math.random() * 700, now, 0.08);
+        }
+      },
+      stop: () => {
+        if (stopped) return;
+        stopped = true;
+        const now = ctx.currentTime;
+        gain.gain.setTargetAtTime(0, now, 0.08);
+        try {
+          source.stop(now + 0.4);
+        } catch {
+          // Quelle war schon gestoppt.
+        }
+        window.setTimeout(() => {
+          source.disconnect();
+          filter.disconnect();
+          gain.disconnect();
+        }, 450);
+      },
+    };
+    return voice;
+  }
+
+  /** Stachel-Effekt (Reifen platt durch Reifenstachel): kurzer Zisch + Plopp. */
+  playSpikeSfx(): void {
+    const ctx = this.ctx;
+    const bus = this.sfxBus;
+    if (!ctx || !bus) return;
+    const sample = getSample(ctx, 'flat_tire');
+    if (sample) {
+      startBuffer(ctx, sample, bus, { gain: 0.85, playbackRate: 1.05 });
+      return;
+    }
+    if (!this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const src = ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(2600, now);
+    filter.frequency.exponentialRampToValueAtTime(700, now + 0.35);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.32, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.4);
+    src.connect(filter).connect(gain).connect(bus);
+    src.start(now, Math.random() * 1.2, 0.45);
+    src.onended = () => {
+      src.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
+  }
+
+  /** Funk-Stimme (Polizei/SWAT): Aufnahme police_radio, sonst kurze verzerrte Blips. */
+  playRadioChatter(level = 1): void {
+    const ctx = this.ctx;
+    const bus = this.sfxBus;
+    if (!ctx || !bus) return;
+    const amount = clamp(level, 0.2, 1.4);
+    const sample = getSample(ctx, 'police_radio');
+    if (sample) {
+      startBuffer(ctx, sample, bus, { gain: 0.5 * amount, playbackRate: 0.96 + Math.random() * 0.1 });
+      return;
+    }
+    const now = ctx.currentTime;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.frequency.value = 1500;
+    filter.Q.value = 2.4;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.09 * amount;
+    filter.connect(gain).connect(bus);
+    const blips = 3 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < blips; i += 1) {
+      const osc = ctx.createOscillator();
+      osc.type = 'square';
+      const start = now + i * 0.075;
+      osc.frequency.setValueAtTime(620 + Math.random() * 480, start);
+      osc.connect(filter);
+      osc.start(start);
+      osc.stop(start + 0.055);
+      osc.onended = () => osc.disconnect();
+    }
+    window.setTimeout(() => {
+      filter.disconnect();
+      gain.disconnect();
+    }, blips * 80 + 120);
+  }
+
+  /** Tuertknallen (finaler Knall, schwerer als das normale Tuer-Oeffnen). */
+  playDoorSlam(): void {
+    const ctx = this.ctx;
+    const bus = this.sfxBus;
+    if (!ctx || !bus) return;
+    const sample = getSample(ctx, 'door_close');
+    if (sample) {
+      startBuffer(ctx, sample, bus, { gain: 0.9, playbackRate: 0.86 });
+      return;
+    }
+    this.playImpact(1.1, false);
   }
 
   /** Wind- und Regenbett (Ambience). */

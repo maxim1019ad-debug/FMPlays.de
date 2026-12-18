@@ -887,6 +887,21 @@ export class VehicleManager {
     };
   }
 
+  /** Entfernt ein Fahrzeug (z. B. abgerückter Einsatzwagen) aus der Szene und der Liste. */
+  despawnVehicle(entry: VehicleEntry): void {
+    const index = this.vehicles.indexOf(entry);
+    if (index < 0) return;
+    if (this.active === entry) {
+      this.active = null;
+      this.onFoot = true;
+    }
+    this.vehicles.splice(index, 1);
+    entry.rig.root.removeFromParent();
+    entry.rig.dispose();
+    entry.trailer?.rig.root.removeFromParent();
+    entry.trailer?.rig.dispose();
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;

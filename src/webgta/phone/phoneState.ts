@@ -7,7 +7,7 @@ import { VEHICLE_SPECS } from '../vehicle/vehicleData';
  * Alle Felder werden additiv im Spielstand (nebelhafen.save.v1) gespeichert.
  */
 
-export type PhoneAppId = 'map' | 'missions' | 'messages' | 'car' | 'contacts' | 'settings' | 'bank';
+export type PhoneAppId = 'map' | 'missions' | 'messages' | 'car' | 'contacts' | 'settings' | 'bank' | 'notruf';
 
 export interface PhoneAppDef {
   id: PhoneAppId;
@@ -27,6 +27,7 @@ export const PHONE_APPS: readonly PhoneAppDef[] = [
   { id: 'contacts', label: 'Kontakte', hint: 'Bekannte', icon: '☻', accent: '#b388ff' },
   { id: 'settings', label: 'Einstellungen', hint: 'Kamera, Ton, Ducken', icon: '⚙', accent: '#9fb4d0' },
   { id: 'bank', label: 'Bank', hint: 'Konto & Umsätze', icon: '$', accent: '#5cffa8' },
+  { id: 'notruf', label: 'Notruf', hint: '110 · 112', icon: '☎', accent: '#ff6b6b' },
 ];
 
 export type PhoneMessageFrom = 'contact' | 'player' | 'system';

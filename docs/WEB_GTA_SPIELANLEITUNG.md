@@ -232,7 +232,7 @@ nächsten Missionsstart.
   hell auf. Der Teleport kostet kein Leben und keinen Schaden; die Mission läuft danach normal
   weiter. Das Navi führt dich dann wie gewohnt vom Start zum Ziel. Das geht auch bei Kapitel- und
   Beat-Zielen und wenn du im Story-Modus zurück ins freie Spiel gehst.
-- **Spielversion:** Im Start- und Pausenmenü steht die Version **v3.0**.
+- **Spielversion:** Im Start- und Pausenmenü steht die Version **v3.1**.
 - **Taste B** öffnet und schließt die große Karte.
 
 ## Begehbare Gebäude
@@ -571,10 +571,44 @@ Oben im HUD siehst du Sterne. Sie zeigen, wie sehr die Polizei dich sucht:
 - Bei „Schmutzige Fracht“ hilft der Tarnort bei Aurora Park besonders schnell.
 
 **Wenn du verhaftet wirst (BUSTED):**
-- Auf dem Bildschirm erscheint **BUSTED**.
-- Du zahlst eine Geldstrafe von mindestens 100 $ (100 $ pro Stern).
-- Du verlierst die Hälfte deiner Munitionsreserve.
-- Du wachst an der Polizeiwache auf. Die Fahndung ist weg.
+- Auf dem Bildschirm erscheint **BUSTED** und du kommst ins Gefängnis (siehe unten, ab v2.9).
+- Du verlierst Ausrüstung und Munition. Die Strafe hängt von den Sternen und der Situation ab.
+- Nach der Strafe bist du wieder frei und die Fahndung ist weg.
+
+### Fahndung ausgebaut (ab v3.1)
+- **Mehr Streifenwagen je Stern:** Mit jedem Stern rücken mehr Polizeiautos an (bis zu 5).
+- **Motorrad-Polizei ab 2 Sternen:** Polizeimotorräder sind schnell und wendig und jagen dich auch durch enge Gassen.
+- **Schwer bewaffnete Beamte ab 3 Sternen:** Sie tragen Weste und Schrotflinte oder SMG und schießen auf kurze Distanz.
+- **SWAT-Team ab 5 Sternen:** Ein SWAT-Van mit Helm, Schild und Weste rückt an. Die SWAT-Beamten sind zäh und gehen koordiniert vor (einer deckt, einer stürmt).
+- **Strassensperren ab 4 Sternen:** Polizeiautos blockieren Strassen, dazu liegen Reifenstachellleisten auf der Fahrbahn. Überfährst du eine Leiste, werden Reifen platt (siehe Plattfuß). Fahre langsam und vorsichtig um die Sperre herum oder nimm eine andere Strasse.
+- **Realistische Sicht:** Die Polizei sieht dich schlechter, wenn du dich in einer dunklen Ecke (nachts, abseits von Laternen) versteckst, in einem Gebäude bist, auf einem Dach stehst oder in einem anderen Auto sitzt.
+- **Verkleidung:** Lass dein Auto in der Werkstatt umlackieren. Danach bist du für die Polizei 25 Sekunden schwerer zu erkennen, und die Fahndung sinkt zusätzlich.
+- **Fahndung beendet:** Sind alle Sterne weg, erscheint die Meldung **„Fahndung beendet“**.
+- **Kleine Straftaten:** Autodiebstahl (fremdes NPC-Auto kapern), Waffe in der Öffentlichkeit ziehen und Körperverletzung lösen ebenfalls Fahndung aus.
+
+## Gefängnis und Justiz (ab v3.1)
+- **Verhaftung:** Bist du zu Fuß oder im Auto langsam und ein Beamter ist nah genug, läuft ein Timer. Wie lange er dauert, hängt von den Sternen und der Situation ab: Widerstand (du rennst weg oder bewegst dich) und eine Waffe in der Hand verlängern ihn. Mit Widerstand und Waffe dauert es am längsten.
+- **Szene im Polizeipräsidium:** Nach der Verhaftung wirst du zur Wache teleportiert (im Multiplayer werden Spieler kurz ins Gefängnis teleportiert). Du gibst deinen Ausweis ab, deine Ausrüstung und Munition werden weggenommen. Es erscheint eine kurze Gefängnis-Szene mit **BUSTED**.
+- **Haftstrafe:** Die Strafe dauert je nach Sternen 20 bis 52 Sekunden (1 Stern 20 s, 2 Sterne 28 s, 3 Sterne 36 s, 4 Sterne 44 s, 5 Sterne 52 s). In der Zelle läuft ein Timer.
+- **Absitzen:** Ist die Zeit abgelaufen, wirst du mit einer **Geldstrafe** (1 Stern 150 $, 2 Sterne 300 $, 3 Sterne 500 $, 4 Sterne 750 $, 5 Sterne 1000 $) entlassen. Danach bist du frei und die Fahndung ist weg.
+- **Ausbruch – Lüftungsschacht:** In der Zelle kannst du durch den Lüftungsschacht ausbrechen. Der Ausbruch dauert 4 Sekunden. Danach bist du frei – ohne Geldstrafe und ohne Fahndung.
+- **Ausbruch – Wächter bestechen:** Alternativ bestichst du den Wächter. Das kostet 60 % der Strafe in Bargeld (mindestens 60 $). Du kommst sofort frei, die Geldstrafe entfällt.
+- **Speichern:** Eine laufende Haft wird gespeichert. Beim nächsten Laden sitzt du weiter in der Zelle.
+- Ein Gericht oder Ordnungsamt gibt es nur als Textmeldung („Fahndung beendet“, Hinweis auf die Strafe).
+
+## Notdienste: Feuerwehr und Krankenwagen (ab v3.1)
+- **Notruf-App im Handy:** Öffne das Handy und tippe auf **Notruf**. Dort wählst du:
+  - **110 · Polizei:** Eine Streife fährt zum Ort und verstärkt die Fahndung.
+  - **112 · Feuerwehr:** Ein Feuerwehrauto mit Feuerwehrleuten kommt und löscht den Brand.
+  - **112 · Krankenwagen:** Ein Krankenwagen mit Sanitätern kommt und versorgt Verletzte – auch dich.
+- Zwischen zwei Notrufen liegen 6 Sekunden. Die Notrufzentrale sagt dir, wie lange du warten musst.
+- **Feuerwehr:** Brände entstehen an Autos, Mülltonnen und kleinen Gebäuden (mit Rauch und Flammen). Feuerwehrleute sprühen Wasser und löschen die Flammen. Du siehst Wasserstrahl-Partikel und hörst das Rauschen. Auf Niedrig-Grafik sind Rauch, Flammen und Partikel sparsam.
+- **Krankenwagen:** Sanitäter laufen zu Verletzten und heilen sie mit der Zeit. Bist du verletzt, heilen sie auch dich.
+- **Selbst fahren und Geld verdienen:** Du kannst das Feuerwehrauto oder den Krankenwagen nach dem Eintreffen mit **F** betreten und selbst fahren. Bleib mit dem Einsatzfahrzeug in der Nähe des Einsatzorts (etwa 18 m), bis der Einsatz fertig ist:
+  - Feuer löschen: **450 $**
+  - Krankenwagen-Einsatz: **300 $**
+- **Sirenen und Funk:** Es gibt mehrere Sirenen-Varianten (auch für Motorrad, SWAT, Feuerwehr und Krankenwagen), SWAT-Funk, Türenknallen, Stacheleffekt sowie Feuer- und Wasser-Sound. Ein Rettungshubschrauber ist nicht eingebaut (optional).
+- **Hinweis:** Auf Niedrig-Grafik werden weniger Partikel und Effekte gezeigt.
 
 ## Leben, Rüstung und Medkits
 

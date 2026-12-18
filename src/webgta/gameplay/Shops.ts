@@ -738,6 +738,8 @@ export class Shops {
         heat: effect.wantedHeat / 100,
         inPursuit: effect.wantedHeat > 0,
       });
+      // Umlackieren = Verkleidung: senkt zusätzlich die Sichtbarkeit der Polizei.
+      if (effect.sound === 'spray') this.police.notifyDisguise(25);
     }
 
     if (effect.owned) {
@@ -993,6 +995,7 @@ export class Shops {
         heat: effect.wantedHeat / 100,
         inPursuit: effect.wantedHeat > 0,
       });
+      if (effect.stat === 'repaint' || effect.sound === 'spray') this.police.notifyDisguise(25);
     }
 
     if (effect.boughtVehicle) this.save.addOwnedVehicle(effect.boughtVehicle);

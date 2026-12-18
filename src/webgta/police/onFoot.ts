@@ -83,6 +83,14 @@ export function officerWeaponForLevel(level: number, index: number): OfficerLoad
   return OFFICER_LOADOUTS.pistol;
 }
 
+
+/** Waffe passend zur Rolle des Beamten (response.ts: pistol/shotgun/smg/swat). */
+export function officerWeaponForRole(role: 'pistol' | 'shotgun' | 'smg' | 'swat'): OfficerLoadout {
+  if (role === 'shotgun') return OFFICER_LOADOUTS.shotgun;
+  if (role === 'smg' || role === 'swat') return OFFICER_LOADOUTS.smg;
+  return OFFICER_LOADOUTS.pistol;
+}
+
 export interface DeployInput {
   /** Verbleibende Beamte im Auto. */
   crew: number;
