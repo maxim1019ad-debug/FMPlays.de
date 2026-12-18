@@ -6,6 +6,10 @@ export interface MinimapOptions {
   /** Maximale Neuzeichnungen pro Sekunde (Standard 10). */
   maxFps?: number;
   onRequestData?: () => MinimapData | null;
+  /** Sichtbarer Weltausschnitt in Metern (Standard 200; große Karte z. B. 1600). */
+  viewSpanMeters?: number;
+  /** Fester Kartenmittelpunkt (große Karte); sonst folgt die Karte dem Spieler. */
+  fixedCenter?: { x: number; z: number } | null;
 }
 
 const DEFAULT_SIZE = 164;
@@ -70,6 +74,10 @@ export class Minimap {
   private taxiTargetZ = 0;
   private packages: readonly { x: number; z: number }[] = [];
 
+  private route: readonly { x: number; z: number }[] | null = null;
+  private viewSpan: number;
+  private fixedCenter: { x: number; z: number } | null;
+
   private lastDrawMs = -Infinity;
   private dirty = true;
   private lastDistrictLabel = '';
@@ -80,6 +88,8 @@ export class Minimap {
     const maxFps = Math.max(1, options.maxFps ?? DEFAULT_MAX_FPS);
     this.minIntervalMs = 1000 / maxFps;
     this.provider = options.onRequestData ?? null;
+    this.viewSpan = Math.max(120, options.viewSpanMeters ?? VIEW_SPAN_METERS);
+    this.fixedCenter = options.fixedCenter ?? null;
     this.ctx = canvas.getContext('2d');
     this.resize(this.size);
   }
@@ -179,6 +189,12 @@ export class Minimap {
     this.dirty = true;
   }
 
+  /** Route (Straßen-Pfad) als deutliche Linie auf der Karte. */
+  setRoute(points: readonly { x: number; z: number }[] | null): void {
+    this.route = points && points.length >= 2 ? points : null;
+    this.dirty = true;
+  }
+
   setWanted(level: number, heat: number, inPursuit: boolean): void {
     if (level === this.wantedLevel && heat === this.wantedHeat && inPursuit === this.wantedPursuit) {
       return;
@@ -228,20 +244,44 @@ export class Minimap {
     }
 
     const pre = this.ensurePrerender(this.data);
-    const scale = size / VIEW_SPAN_METERS;
-    const sx = (x: number): number => half + (x - this.playerX) * scale;
-    const sy = (z: number): number => half + (z - this.playerZ) * scale;
+    const viewSpan = this.viewSpan;
+    const scale = size / viewSpan;
+    const centerX = this.fixedCenter ? this.fixedCenter.x : this.playerX;
+    const centerZ = this.fixedCenter ? this.fixedCenter.z : this.playerZ;
+    const sx = (x: number): number => half + (x - centerX) * scale;
+    const sy = (z: number): number => half + (z - centerZ) * scale;
 
     if (pre) {
       const ppmX = pre.width / this.preSpanX;
       const ppmY = pre.height / this.preSpanZ;
-      const srcW = VIEW_SPAN_METERS * ppmX;
-      const srcH = VIEW_SPAN_METERS * ppmY;
-      const srcX = (this.playerX - this.preMinX) * ppmX - srcW / 2;
-      const srcY = (this.playerZ - this.preMinZ) * ppmY - srcH / 2;
+      const srcW = viewSpan * ppmX;
+      const srcH = viewSpan * ppmY;
+      const srcX = (centerX - this.preMinX) * ppmX - srcW / 2;
+      const srcY = (centerZ - this.preMinZ) * ppmY - srcH / 2;
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(pre, srcX, srcY, srcW, srcH, 0, 0, size, size);
+    }
+
+    // Route: dunkles Casing + helle Linie, danach Pfeilspitzen-Richtung.
+    if (this.route) {
+      ctx.save();
+      this.roundRectPath(ctx, 0, 0, size, size, CORNER_RADIUS);
+      ctx.clip();
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(sx(this.route[0]!.x), sy(this.route[0]!.z));
+      for (let i = 1; i < this.route.length; i += 1) {
+        ctx.lineTo(sx(this.route[i]!.x), sy(this.route[i]!.z));
+      }
+      ctx.lineWidth = Math.max(5, size * 0.032);
+      ctx.strokeStyle = 'rgba(3, 10, 22, 0.9)';
+      ctx.stroke();
+      ctx.lineWidth = Math.max(2.8, size * 0.018);
+      ctx.strokeStyle = '#4be3ff';
+      ctx.stroke();
+      ctx.restore();
     }
 
     // POIs (dezent)
@@ -386,10 +426,12 @@ export class Minimap {
     }
 
     // Fahndungsbereich (Ring um den Spieler)
+    const playerPx = this.fixedCenter ? sx(this.playerX) : half;
+    const playerPy = this.fixedCenter ? sy(this.playerZ) : half;
     if (this.wantedLevel > 0) {
       const radius = (26 + this.wantedLevel * 9) * scale;
       ctx.beginPath();
-      ctx.arc(half, half, radius, 0, Math.PI * 2);
+      ctx.arc(playerPx, playerPy, radius, 0, Math.PI * 2);
       ctx.fillStyle = this.wantedPursuit ? 'rgba(255, 70, 90, 0.10)' : 'rgba(255, 170, 60, 0.08)';
       ctx.fill();
       ctx.lineWidth = 1.8;
@@ -400,8 +442,8 @@ export class Minimap {
     }
 
     // Spieler: Auto-Symbol im Fahrzeug, sonst Pfeil mit Blickrichtung
-    if (this.inVehicle) this.drawVehicleIcon(ctx, half, half);
-    else this.drawPlayerArrow(ctx, half, half);
+    if (this.inVehicle) this.drawVehicleIcon(ctx, playerPx, playerPy);
+    else this.drawPlayerArrow(ctx, playerPx, playerPy);
 
     ctx.restore();
 

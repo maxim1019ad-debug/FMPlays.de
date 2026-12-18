@@ -8,6 +8,9 @@ import {
 } from './content';
 import { Minimap } from './Minimap';
 import type { MinimapData, MinimapDataProvider } from './minimapData';
+import { BigMap } from './BigMap';
+import type { NaviHudState } from '../nav/navTypes';
+import { formatDistance, formatEta, formatWalkEta } from '../nav/routePlan';
 
 export type ToastTone = 'info' | 'success' | 'warning' | 'danger';
 
@@ -20,6 +23,8 @@ export interface HudOptions {
   onHelp?: () => void;
   /** Fotomodus starten/beenden (Kamera-Knopf im HUD, auch per Touch). */
   onPhotoMode?: () => void;
+  /** Story: Spieler zum aktuellen Navigationsziel teleportieren. */
+  onTeleport?: () => void;
 }
 
 interface ToastEntry {
@@ -108,6 +113,14 @@ export class Hud {
   private readonly coverArrowR: HTMLSpanElement;
   private readonly waterOverlayEl: HTMLDivElement;
   private readonly waterLineEl: HTMLDivElement;
+  private readonly naviEl: HTMLDivElement;
+  private readonly naviArrowEl: HTMLSpanElement;
+  private readonly naviDistEl: HTMLElement;
+  private readonly naviTurnEl: HTMLElement;
+  private readonly naviTeleportBtn: HTMLButtonElement;
+  private readonly teleportFadeEl: HTMLDivElement;
+  private readonly bigMap: BigMap;
+  private bigMapTarget = { x: Number.NaN, z: Number.NaN, active: false };
 
   // Zwischenspeicher (nur bei Änderung ins DOM schreiben)
   private lastCash = Number.NaN;
@@ -135,6 +148,9 @@ export class Hud {
   private lastCoverKey = '';
   private lastUnderwater = false;
   private lastWaterLinePct = -1;
+  private lastNaviKey = '';
+  private naviTeleportAvailable = false;
+  private teleportFlashTimer = 0;
 
   // Laufzeit
   private tutorialRemaining = 0;
@@ -175,6 +191,15 @@ export class Hud {
     helpBtn.addEventListener('click', (event) => {
       event.preventDefault();
       options.onHelp?.();
+    });
+    const mapBtn = make('button', 'wg-icon-btn wg-map-btn', topLeft);
+    mapBtn.type = 'button';
+    mapBtn.setAttribute('aria-label', 'Karte öffnen');
+    mapBtn.title = 'Große Karte (B)';
+    mapBtn.textContent = 'Karte';
+    mapBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      this.toggleBigMap();
     });
     if (options.onPhotoMode) {
       const photoBtn = make('button', 'wg-icon-btn wg-photo-btn', topLeft);
@@ -275,12 +300,36 @@ export class Hud {
     const heatWrap = make('div', 'wg-wanted__heat', this.wantedEl);
     this.wantedHeatFill = make('span', undefined, heatWrap);
 
-    // --- Unten links: Minimap
+    // --- Unten links: Navi-Panel + Minimap
     const bottomLeft = make('div', 'wg-hud__bottomleft', this.root);
+    this.naviEl = make('div', 'wg-navi', bottomLeft);
+    this.naviEl.hidden = true;
+    const naviRow = make('div', 'wg-navi__row', this.naviEl);
+    this.naviArrowEl = make('span', 'wg-navi__arrow', naviRow);
+    this.naviArrowEl.textContent = '▲';
+    this.naviArrowEl.setAttribute('aria-hidden', 'true');
+    const naviText = make('div', 'wg-navi__text', naviRow);
+    this.naviDistEl = make('strong', 'wg-navi__dist', naviText);
+    this.naviDistEl.textContent = 'Ziel: –';
+    this.naviTurnEl = make('span', 'wg-navi__turn', naviText);
+    this.naviTurnEl.textContent = '';
+    this.naviTeleportBtn = make('button', 'wg-navi__teleport', this.naviEl);
+    this.naviTeleportBtn.type = 'button';
+    this.naviTeleportBtn.hidden = true;
+    this.naviTeleportBtn.dataset.naviAction = 'teleport';
+    this.naviTeleportBtn.innerHTML = 'Zum Ziel teleportieren <span class="wg-navi__key">[T]</span>';
+    this.naviTeleportBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      options.onTeleport?.();
+    });
     const minimapWrap = make('div', 'wg-minimap', bottomLeft);
     const minimapCanvas = make('canvas', 'wg-minimap__canvas', minimapWrap);
     minimapCanvas.setAttribute('aria-label', 'Minimap');
     this.minimap = new Minimap(minimapCanvas);
+    this.bigMap = new BigMap({ root: options.root });
+    this.teleportFadeEl = make('div', 'wg-teleport-fade', this.root);
+    this.teleportFadeEl.setAttribute('aria-hidden', 'true');
 
     // --- Fahrzeugdaten (unten rechts, über den Touch-Buttons bzw. unten mittig)
     this.vehicleEl = make('div', 'wg-vehicle', this.root);
@@ -508,14 +557,94 @@ export class Hud {
 
   setMissionTarget(x: number, z: number, active = true): void {
     this.minimap.setTarget(x, z, active);
+    this.bigMapTarget.x = x;
+    this.bigMapTarget.z = z;
+    this.bigMapTarget.active = active;
+    if (this.bigMap.isOpen()) this.bigMap.setTarget(x, z, active);
   }
 
   clearMissionTarget(): void {
     this.minimap.setTarget(0, 0, false);
+    this.bigMapTarget.active = false;
+    if (this.bigMap.isOpen()) this.bigMap.setTarget(0, 0, false);
   }
 
   setMinimapData(data: MinimapData | null): void {
     this.minimap.setData(data);
+    this.bigMap.setData(data);
+  }
+
+  /** Navi-Panel (Entfernung, Fahrtzeit, nächste Abbiegung) aktualisieren. */
+  setNavigation(state: NaviHudState | null): void {
+    if (!state) {
+      if (this.lastNaviKey !== '') {
+        this.lastNaviKey = '';
+        this.naviEl.hidden = true;
+      }
+      return;
+    }
+    const distText = `Ziel: ${formatDistance(state.distanceM)}`;
+    const eta =
+      state.requiresVehicle ? formatEta(state.durationSec) : formatWalkEta(state.walkSec) || formatEta(state.durationSec);
+    const turnText = state.instruction.text;
+    const key = `${state.label}|${distText}|${turnText}|${eta}|${state.instruction.direction}`;
+    if (key === this.lastNaviKey) return;
+    this.lastNaviKey = key;
+    this.naviEl.hidden = false;
+    this.naviEl.dataset.direction = state.instruction.direction;
+    this.naviEl.title = state.label;
+    this.naviDistEl.textContent = distText;
+    this.naviTurnEl.textContent = `${turnText} · ${eta}`;
+    const rotations: Record<NaviHudState['instruction']['direction'], number> = {
+      geradeaus: 0,
+      links: -90,
+      rechts: 90,
+      wenden: 180,
+      ziel: 0,
+    };
+    this.naviArrowEl.style.transform = `rotate(${rotations[state.instruction.direction]}deg)`;
+    this.naviArrowEl.classList.toggle('is-arrived', state.instruction.direction === 'ziel');
+  }
+
+  /** Route auf Minimap und großer Karte zeichnen. */
+  setNaviRoute(points: readonly { x: number; z: number }[] | null): void {
+    this.minimap.setRoute(points);
+    this.bigMap.setRoute(points);
+  }
+
+  /** Teleport-Knopf nur im Story-Modus zeigen. */
+  setTeleportAvailable(visible: boolean): void {
+    if (visible === this.naviTeleportAvailable) return;
+    this.naviTeleportAvailable = visible;
+    this.naviTeleportBtn.hidden = !visible;
+  }
+
+  /** Kurze helle Überblendung nach einem Teleport. */
+  playTeleportFade(): void {
+    this.teleportFlashTimer = 0.55;
+    this.teleportFadeEl.classList.remove('is-active');
+    // Reflow erzwingen, damit die Animation erneut startet.
+    void this.teleportFadeEl.offsetWidth;
+    this.teleportFadeEl.classList.add('is-active');
+  }
+
+  isBigMapOpen(): boolean {
+    return this.bigMap.isOpen();
+  }
+
+  openBigMap(): void {
+    this.bigMap.setPlayer(this.playerX, this.playerZ, this.playerHeading, this.lastInVehicle === true);
+    this.bigMap.setTarget(this.bigMapTarget.x, this.bigMapTarget.z, this.bigMapTarget.active);
+    this.bigMap.openMap();
+  }
+
+  closeBigMap(): void {
+    this.bigMap.close();
+  }
+
+  toggleBigMap(): void {
+    if (this.bigMap.isOpen()) this.closeBigMap();
+    else this.openBigMap();
   }
 
   setMinimapProvider(provider: MinimapDataProvider | null): void {
@@ -587,7 +716,16 @@ export class Hud {
       }
     }
 
+    if (this.teleportFlashTimer > 0) {
+      this.teleportFlashTimer = Math.max(0, this.teleportFlashTimer - safeDt);
+      if (this.teleportFlashTimer <= 0) this.teleportFadeEl.classList.remove('is-active');
+    }
+
     this.minimap.draw(nowMs);
+    if (this.bigMap.isOpen()) {
+      this.bigMap.setPlayer(this.playerX, this.playerZ, this.playerHeading, this.lastInVehicle === true);
+      this.bigMap.update(nowMs);
+    }
   }
 
   dispose(): void {
@@ -598,6 +736,7 @@ export class Hud {
     for (const toast of this.toasts) toast.el.remove();
     this.toasts.length = 0;
     this.minimap.dispose();
+    this.bigMap.dispose();
     this.root.remove();
   }
 

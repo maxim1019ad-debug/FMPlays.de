@@ -45,6 +45,8 @@ Es gibt Tag und Nacht und manchmal Regen.
 | Fallschirm öffnen (in der Luft ab 6 m) | K |
 | Hilfe | H |
 | Fotomodus | F10 oder Kamera-Knopf im HUD |
+| Große Karte (ganze Stadt) | B oder Knopf „Karte“ oben links |
+| Zum Ziel teleportieren (nur Story-Modus) | T oder Knopf „Zum Ziel teleportieren“ im Navi-Panel |
 | Pause | ESC oder P |
 
 **Im Auto:**
@@ -74,7 +76,7 @@ Es gibt Tag und Nacht und manchmal Regen.
 - **Türen und Wohnungen**: In der Nähe einer Tür oder Wohnung erscheint unten ein großer Knopf
   (mindestens 44 px hoch). Tippe ihn an, um zu kaufen, zu betreten, zu schlafen oder zu verlassen.
   Im Safehouse gibt es oben rechts den Knopf **„Verlassen“**.
-- **Oben links**: Pause, **?** für die Hilfe und der **Kamera-Knopf** für den Fotomodus.
+- **Oben links**: Pause, **?** für die Hilfe, **Karte** (große Stadtkarte) und der **Kamera-Knopf** für den Fotomodus.
 
 Tipp: In der Pause kannst du **Lenk-Empfindlichkeit** (Niedrig, Normal, Hoch), **Kamera-Empfindlichkeit**
 (Niedrig, Normal, Hoch), **Kamera im Auto** (Weit, Mittel, Nah), **Joystick** (Analog oder Digital),
@@ -141,7 +143,28 @@ Marker bedeuten:
 - **Grün:** Kiezpakete in deiner Nähe (bis 60 m)
 - **Farbiger Ring um dich:** Fahndung. Rot zeigt die Verfolgung, orange die Suche.
 
-Eine größere Karte im Pausenmenü gibt es nicht. Die Minimap ist die einzige Karte.
+Mit dem Knopf **Karte** oben links oder der Taste **B** öffnest du die große Karte mit der ganzen
+Stadt. Sie zeigt dieselbe Route und dasselbe Ziel wie die Minimap. **Schließen**, **ESC** oder
+**B** schließt die Karte wieder.
+
+## Navi (Route, Entfernung und Teleport)
+
+Das Navi führt dich für **alle** Ziele: Story-Missionen, freie Missionen und im freien Spiel zum
+nächsten Missionsstart.
+
+- **Echte Route:** Das Navi berechnet den kürzesten Weg über das Straßennetz (nicht die Luftlinie).
+  Die Route erscheint als helle türkise Linie auf der Minimap und auf der großen Karte.
+- **3D-Marker:** Am Ziel schwebt ein gelber Marker mit Lichtsäule, Pfeil und der Entfernung
+  (z. B. „ZIEL · 320 m“).
+- **Navi-Panel unten links** (über der Minimap): Es zeigt die Entfernung (z. B. „Ziel: 320 m“),
+  die nächste Abbiegung (z. B. „dann rechts“) mit Richtungspfeil und eine Fahrtzeit-Schätzung
+  bzw. zu Fuß eine Gehzeit-Schätzung. Das Panel überdeckt keine Touch-Knöpfe.
+- **Teleport im Story-Modus:** Im Navi-Panel (und im Story-Missionsfenster) gibt es den großen
+  Knopf **„Zum Ziel teleportieren“**, am PC geht auch die Taste **T**. Der Bildschirm blitzt kurz
+  hell auf, dann stehst du direkt am Ziel. Bei Fahr-Missionen sitzt du im passenden Auto. Der
+  Teleport kostet kein Leben und keinen Schaden; die Mission läuft danach normal weiter. Das geht
+  auch bei Kapitel- und Beat-Zielen und wenn du im Story-Modus zurück ins freie Spiel gehst.
+- **Taste B** öffnet und schließt die große Karte.
 
 ## Begehbare Gebäude
 

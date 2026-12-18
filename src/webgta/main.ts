@@ -7,6 +7,9 @@ import { GameLoop } from './core/GameLoop';
 import { InputManager, isTouchCapable } from './core/InputManager';
 import { PerfMeter } from './core/PerfMeter';
 import { MissionSystem } from './missions/MissionSystem';
+import { NaviSystem } from './nav/NaviSystem';
+import type { NavTarget } from './nav/navTypes';
+import { planTeleport, DEFAULT_TELEPORT_VEHICLE } from './nav/teleportPlan';
 import { StoryDirector } from './story/StoryDirector';
 import './story/ui/StoryUi.css';
 import {
@@ -889,6 +892,10 @@ async function boot(): Promise<void> {
   let gameAudio: GameAudio | null = null;
   let missions: MissionSystem | null = null;
   let story: StoryDirector | null = null;
+  let navi: NaviSystem | null = null;
+  // Werden nach der UI-/Missions-Erzeugung gesetzt; Platzhalter, da die Loop früh startet.
+  let resolveNaviTarget: () => NavTarget | null = () => null;
+  let teleportToStoryTarget: () => boolean = () => false;
   let shops: Shops | null = null;
   let extras: Extras | null = null;
   let achievements: AchievementManager | null = null;
@@ -1001,6 +1008,16 @@ async function boot(): Promise<void> {
       police.update(dt);
       traffic.update(dt);
       missions?.update(dt);
+      // Navigation: Route, 3D-Marker und HUD-Zustand (Story, Missionen, freies Spiel).
+      if (navi) {
+        const navVehicle = vehicles.manager.active;
+        const navPose = navVehicle && !navVehicle.physics.destroyed
+          ? { x: navVehicle.physics.x, z: navVehicle.physics.z, heading: navVehicle.physics.heading }
+          : { x: player.controller.position.x, z: player.controller.position.z, heading: player.camera.yaw };
+        navi.setTarget(resolveNaviTarget());
+        navi.update(dt, navPose, renderer.camera);
+      }
+      ui?.setTeleportAvailable(story?.isStoryActive() === true);
       shops?.update(dt);
       extras?.update(dt);
       interiors?.update(dt);
@@ -1364,6 +1381,9 @@ async function boot(): Promise<void> {
     onEndingsGallery: () => {
       story?.openGallery();
     },
+    onTeleportToTarget: () => {
+      teleportToStoryTarget();
+    },
     onPhotoMode: () => {
       if (!photoMode || !ui) return;
       if (photoMode.active) {
@@ -1595,7 +1615,117 @@ async function boot(): Promise<void> {
     onNotification: (text, tone) => {
       bus.emit('onNotification', { text, tone, durationMs: 2600 });
     },
+    onTeleportToTarget: () => teleportToStoryTarget(),
   });
+
+  // Navigation (A*-Route über das Straßennetz, 3D-Marker, Minimap/große Karte).
+  navi = new NaviSystem({
+    scene: renderer.scene,
+    world,
+    onState: (state) => ui?.setNavigation(state),
+    onRoute: (points) => ui?.setNaviRoute(points),
+  });
+
+  resolveNaviTarget = (): NavTarget | null => {
+    // Aktive Mission hat immer Vorrang (laufender Checkpoint / Zielwagen / Vipera RS).
+    const missionActive = missions?.getDebugState().activeId ?? null;
+    if (missionActive !== null) return missions?.getNavigationTarget() ?? null;
+    if (story?.isStoryActive()) {
+      const storyTarget = story.getNavigationTarget();
+      if (storyTarget) return storyTarget;
+    }
+    return missions?.getNavigationTarget() ?? null;
+  };
+
+  const findTeleportSpot = (ax: number, az: number, clearance: number): { x: number; y: number; z: number } => {
+    const isFree = (x: number, z: number): boolean =>
+      world.getGroundHeight(x, z) > -0.2 && world.colliders.queryCircle(x, z, clearance).length === 0;
+    if (isFree(ax, az)) return { x: ax, y: world.getGroundHeight(ax, az), z: az };
+    for (let radius = 1.5; radius <= 14; radius += 1.5) {
+      for (let i = 0; i < 12; i += 1) {
+        const angle = (i / 12) * Math.PI * 2 + radius * 0.4;
+        const x = ax + Math.cos(angle) * radius;
+        const z = az + Math.sin(angle) * radius;
+        if (isFree(x, z)) return { x, y: world.getGroundHeight(x, z), z };
+      }
+    }
+    return { x: ax, y: world.getGroundHeight(ax, az), z: az };
+  };
+
+  teleportToStoryTarget = (): boolean => {
+    if (!story?.isStoryActive()) return false;
+    const target = resolveNaviTarget();
+    if (!target) return false;
+    const active = vehicles.manager.active;
+    const from =
+      active && !active.physics.destroyed
+        ? { x: active.physics.x, z: active.physics.z, heading: active.physics.heading }
+        : { x: player.controller.position.x, z: player.controller.position.z, heading: player.camera.yaw };
+    const plan = planTeleport(target, from);
+    if (plan.mode === 'foot' && player.controller.dead) {
+      bus.emit('onNotification', { text: 'Teleport nicht möglich – Spieler ist ausgeschieden.', tone: 'warning', durationMs: 2200 });
+      return false;
+    }
+    if (interiors?.isInside) interiors.forceLeave();
+    story.cancelCamera();
+    const spot = findTeleportSpot(plan.x, plan.z, plan.mode === 'vehicle' ? 1.9 : 0.7);
+    const heading = plan.heading;
+
+    if (plan.mode === 'vehicle') {
+      let entry = plan.vehicleId
+        ? vehicles.manager.vehicles.find((candidate) => candidate.id === plan.vehicleId)
+        : undefined;
+      if (!entry && active && !active.physics.destroyed) entry = active;
+      if (entry && entry.physics.destroyed) entry = undefined;
+      if (!entry) {
+        entry = vehicles.manager.spawnVehicle(plan.vehicleSpecId ?? DEFAULT_TELEPORT_VEHICLE, spot.x, spot.z, heading);
+      }
+      if (vehicles.manager.active && vehicles.manager.active !== entry) {
+        vehicles.manager.exitVehicle();
+        if (vehicles.manager.active && vehicles.manager.active !== entry) vehicles.manager.active = null;
+      }
+      entry.physics.reset(spot.x, spot.z, heading);
+      entry.rig.root.position.set(spot.x, 0, spot.z);
+      entry.rig.root.rotation.y = heading;
+      entry.rig.root.visible = true;
+      if (!vehicles.manager.enterVehicle(entry)) {
+        bus.emit('onNotification', { text: 'Teleport nicht möglich – kein Platz für das Fahrzeug.', tone: 'warning', durationMs: 2200 });
+        return false;
+      }
+      player.controller.teleport(spot.x, spot.y, spot.z, heading);
+      player.camera.setYaw(heading);
+      player.setOnFoot(false);
+      save.updateVehicle({
+        id: entry.id,
+        name: entry.physics.spec.name,
+        health: entry.physics.health,
+        x: spot.x,
+        y: 0,
+        z: spot.z,
+        heading,
+        color: entry.rig.bodyColor,
+      });
+      save.updatePlayer({ x: spot.x, y: spot.y, z: spot.z, heading });
+    } else {
+      if (vehicles.manager.active) {
+        vehicles.manager.exitVehicle();
+        if (vehicles.manager.active) vehicles.manager.active = null;
+      }
+      player.controller.teleport(spot.x, spot.y, spot.z, heading);
+      player.camera.setYaw(heading);
+      player.setOnFoot(true);
+      save.updateVehicle(null);
+      save.updatePlayer({ x: spot.x, y: spot.y, z: spot.z, heading, medkits: player.controller.medkits });
+    }
+    cameraBlendPending = true;
+    ui?.playTeleportFade();
+    bus.emit('onNotification', {
+      text: `Zum Ziel teleportiert: ${target.label}`,
+      tone: 'info',
+      durationMs: 2200,
+    });
+    return true;
+  };
 
   // Nebenjobs im freien Spiel: Taxi "Nachtfahrt" + Kiezpakete (Priorität Mission > Laden > Taxi).
   extras = new Extras({
@@ -1796,6 +1926,17 @@ async function boot(): Promise<void> {
     }
   };
 
+  // Taste T: im Story-Modus direkt zum aktuellen Ziel teleportieren.
+  const onTeleportKeyDown = (event: KeyboardEvent): void => {
+    if (event.code !== 'KeyT' || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (!ui || !ui.isPlaying || ui.isPaused || ui.menus.isOpen()) return;
+    if (photoMode?.active === true || isTypingTarget()) return;
+    if (!story?.isStoryActive()) return;
+    event.preventDefault();
+    teleportToStoryTarget();
+  };
+  window.addEventListener('keydown', onTeleportKeyDown);
+
   // Fotomodus-Ziehen/Wischen, Pinch-Zoom und Mausrad auf dem Canvas.
   const photoPointerDistance = (): number => {
     const pts = Array.from(photoPointers.values());
@@ -1930,6 +2071,12 @@ async function boot(): Promise<void> {
     police,
     missions,
     story,
+    navigation: {
+      getState: () => navi?.getDebugState() ?? null,
+      resolveTarget: () => resolveNaviTarget(),
+      teleportToTarget: () => teleportToStoryTarget(),
+    },
+    navi,
     shops,
     autohaus,
     interiors,
@@ -2016,6 +2163,7 @@ async function boot(): Promise<void> {
     if (ui?.isPlaying) save.save('auto');
     window.removeEventListener('keydown', onDebugKeyDown);
     window.removeEventListener('keyup', onDebugKeyUp);
+    window.removeEventListener('keydown', onTeleportKeyDown);
     window.removeEventListener('keydown', onPhotoCheatKeyDown, { capture: true });
     canvas.removeEventListener('pointerdown', onPhotoPointerDown);
     canvas.removeEventListener('pointermove', onPhotoPointerMove);
@@ -2030,6 +2178,7 @@ async function boot(): Promise<void> {
     police.dispose();
     missions?.dispose();
     story?.dispose();
+    navi?.dispose();
     interiors?.dispose();
     autohaus?.dispose();
     shops?.dispose();

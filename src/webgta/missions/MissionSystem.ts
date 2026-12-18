@@ -6,6 +6,7 @@ import type { PoliceSystem } from '../police/PoliceSystem';
 import type { MissionsSave, SaveManager } from '../save/SaveManager';
 import type { VehicleManager } from '../vehicle/VehicleManager';
 import type { World } from '../world';
+import type { NavTarget } from '../nav/navTypes';
 import { ChaseTarget } from './ChaseTarget';
 import { MissionCore, type MissionSignal, type MissionSnapshot } from './MissionCore';
 import { MissionMarkers, type StartMarkerPosition } from './MissionMarkers';
@@ -474,6 +475,78 @@ export class MissionSystem {
         shadow: { x: this.starts.shadow.x, z: this.starts.shadow.z, label: this.starts.shadow.label },
         heist: { x: this.starts.heist.x, z: this.starts.heist.z, label: this.starts.heist.label },
       },
+    };
+  }
+
+  /**
+   * Aktuelles Navigationsziel für Navi/Teleport (alle Missionen und freies Spiel):
+   * - aktive Mission: laufendes Checkpoint-/Fahr-/Verfolgungsziel
+   * - freies Spiel: nächster Missionsstart
+   */
+  getNavigationTarget(): NavTarget | null {
+    const poseX = this.vehicles.active ? this.vehicles.active.physics.x : this.player.controller.position.x;
+    const poseZ = this.vehicles.active ? this.vehicles.active.physics.z : this.player.controller.position.z;
+    const activeId = this.core.activeId;
+    if (!activeId) {
+      let nearestId: MissionId = MISSION_ORDER[0]!;
+      let nearestDist = Infinity;
+      for (const id of MISSION_ORDER) {
+        const start = this.starts[id];
+        const dist = Math.hypot(poseX - start.x, poseZ - start.z);
+        if (dist < nearestDist) {
+          nearestDist = dist;
+          nearestId = id;
+        }
+      }
+      const start = this.starts[nearestId];
+      return {
+        id: `free-${nearestId}`,
+        x: start.x,
+        z: start.z,
+        label: start.label,
+        requiresVehicle: false,
+        missionId: nearestId,
+        kind: 'free',
+      };
+    }
+    if (activeId === 'shadow') {
+      return {
+        id: 'mission-shadow',
+        x: this.chaseTarget.x,
+        z: this.chaseTarget.z,
+        label: 'Zielwagen',
+        requiresVehicle: true,
+        vehicleSpecId: SPAWNED_VEHICLE_FOR_JOB,
+        missionId: activeId,
+        kind: 'mission',
+      };
+    }
+    if (activeId === 'heist' && !this.heistEntered) {
+      const entry = this.heistCarId
+        ? this.vehicles.vehicles.find((candidate) => candidate.id === this.heistCarId)
+        : undefined;
+      return {
+        id: 'mission-heist-car',
+        x: entry?.physics.x ?? HEIST_CAR_X,
+        z: entry?.physics.z ?? HEIST_CAR_Z,
+        label: 'Vipera RS besteigen',
+        requiresVehicle: false,
+        missionId: activeId,
+        kind: 'mission',
+      };
+    }
+    const def = MISSION_DEFS[activeId];
+    const target = this.core.getTargetCheckpoint() ?? def.checkpoints[def.checkpoints.length - 1]!;
+    return {
+      id: `mission-${activeId}`,
+      x: target.x,
+      z: target.z,
+      label: target.label,
+      requiresVehicle: true,
+      vehicleSpecId: activeId === 'race' ? SPAWNED_VEHICLE_FOR_RACE : SPAWNED_VEHICLE_FOR_JOB,
+      vehicleId: activeId === 'heist' ? this.heistCarId : null,
+      missionId: activeId,
+      kind: 'mission',
     };
   }
 

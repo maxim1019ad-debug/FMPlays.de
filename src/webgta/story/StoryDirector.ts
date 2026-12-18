@@ -2,8 +2,10 @@ import type { EventBus } from '../core/EventBus';
 import type { WebGtaEvents } from '../core/events';
 import type { MissionId } from '../missions/types';
 import type { SaveManager } from '../save/SaveManager';
+import type { NavTarget } from '../nav/navTypes';
 import { CutsceneCamera } from './cutscene';
 import { STORY_ENDINGS } from './storyData';
+import { getStoryBeatTarget } from './storyTargets';
 import {
   getCurrentBeat,
   getCurrentChapter,
@@ -39,6 +41,8 @@ export interface StoryDirectorOptions {
   onNotification?(text: string, tone: 'info' | 'success' | 'warning' | 'danger'): void;
   /** Jeder Beat-Grenzen-Save (nur dort wird gespeichert). */
   onBeatBoundary?(state: StoryState): void;
+  /** Teleport zum aktuellen Story-Ziel (HUD-Knopf / Taste T). */
+  onTeleportToTarget?: () => boolean;
 }
 
 const MAX_AUTO_ADVANCE = 64;
@@ -63,6 +67,7 @@ export class StoryDirector {
   private readonly ui: StoryUiPort;
   private readonly notify?: StoryDirectorOptions['onNotification'];
   private readonly onBeatBoundary?: StoryDirectorOptions['onBeatBoundary'];
+  private readonly onTeleportToTarget?: StoryDirectorOptions['onTeleportToTarget'];
   private readonly cutscene = new CutsceneCamera();
   private readonly unsubscribe: () => void;
 
@@ -82,6 +87,7 @@ export class StoryDirector {
     this.isMissionActiveFn = options.isMissionActive;
     this.notify = options.onNotification;
     this.onBeatBoundary = options.onBeatBoundary;
+    this.onTeleportToTarget = options.onTeleportToTarget;
     this.state = sanitizeStoryState(this.save.state.story, this.save.state.missions.completed);
     const callbacks: StoryUiCallbacks = {
       onNext: () => this.handleNext(),
@@ -93,6 +99,7 @@ export class StoryDirector {
       onChoose: (optionId) => this.handleChoose(optionId),
       onCloseGallery: () => this.handleCloseGallery(),
       onRestartStory: () => this.handleRestartStory(),
+      onTeleport: () => this.handleTeleportToTarget(),
     };
     this.ui = options.uiFactory
       ? options.uiFactory(options.root, callbacks)
@@ -136,6 +143,30 @@ export class StoryDirector {
   openGallery(): void {
     if (this.disposed) return;
     this.ui.showGallery(this.state.endingsSeen, this.state.ending, this.state.finished);
+  }
+
+  /** true, solange ein Story-Beat aktiv ist (Story-Modus läuft). */
+  isStoryActive(): boolean {
+    return this.activeBeatId !== null && !this.state.finished;
+  }
+
+  /** Aktuelles Story-/Beat-Ziel (Kapitelanker oder Missionsstart) für Navi und Teleport. */
+  getNavigationTarget(): NavTarget | null {
+    if (this.disposed || !this.isStoryActive()) return null;
+    const beat = this.currentBeat();
+    if (!beat) return null;
+    return getStoryBeatTarget(beat, this.state.chapterIndex);
+  }
+
+  /** Teleport zum aktuellen Ziel (nur im Story-Modus). */
+  teleportToTarget(): boolean {
+    if (this.disposed || !this.isStoryActive()) return false;
+    return this.onTeleportToTarget?.() === true;
+  }
+
+  /** Beendet eine laufende Cutscene-Kamera (z. B. nach Teleport). */
+  cancelCamera(): void {
+    this.cutscene.stop();
   }
 
   /** Kapitelkarten-Timer (jeden Frame aufrufen). */
@@ -416,6 +447,12 @@ export class StoryDirector {
     this.ui.hideAll();
     this.notify?.(`Mission „${beat.title}“ übersprungen.`, 'info');
     this.showBeat();
+  }
+
+  private handleTeleportToTarget(): void {
+    if (this.disposed || !this.isStoryActive()) return;
+    this.cancelCamera();
+    this.onTeleportToTarget?.();
   }
 
   private handleCloseGallery(): void {

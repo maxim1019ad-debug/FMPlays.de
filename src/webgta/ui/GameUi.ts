@@ -25,6 +25,7 @@ import { computeMenuStats, getAchievementViews } from '../gameplay/achievementsD
 import { getSafehouseOverview } from '../gameplay/safehouseData';
 import { Hud } from './Hud';
 import type { MinimapData, MinimapDataProvider } from './minimapData';
+import type { NaviHudState } from '../nav/navTypes';
 import { Menus } from './Menus';
 import { TouchControls } from './TouchControls';
 import type { MultiplayerManager, MultiplayerView } from '../multiplayer/MultiplayerManager.ts';
@@ -65,6 +66,8 @@ export interface GameUiOptions {
   onEndingsGallery?(): void;
   /** Fotomodus starten/beenden (HUD-Kamera-Knopf). */
   onPhotoMode?(): void;
+  /** Story: Spieler zum aktuellen Navigationsziel teleportieren. */
+  onTeleportToTarget?(): void;
   /** true, solange ein Ladepanel offen ist – ESC/P schließt dann nur das Panel. */
   isPanelOpen?(): boolean;
 }
@@ -130,6 +133,12 @@ export class GameUi {
     }
     if (event.code === 'Escape' || event.code === 'KeyP') {
       if (this.playing) {
+        // ESC bei offener großer Karte schließt nur die Karte, nicht die Pause.
+        if (this.hud.isBigMapOpen()) {
+          event.preventDefault();
+          this.hud.closeBigMap();
+          return;
+        }
         // ESC bei offenem Panel schließt nur das Panel (Shops-Handler), nicht die Pause.
         if (this.isPanelOpenCallback?.()) return;
         event.preventDefault();
@@ -138,6 +147,11 @@ export class GameUi {
         event.preventDefault();
         this.resume();
       }
+      return;
+    }
+    if (event.code === 'KeyB' && this.playing) {
+      event.preventDefault();
+      this.hud.toggleBigMap();
       return;
     }
     if (event.code === 'KeyH' && this.playing) {
@@ -211,6 +225,7 @@ export class GameUi {
       onPause: () => this.pause(),
       onHelp: () => this.showTutorial(),
       onPhotoMode: options.onPhotoMode ? () => this.onPhotoModeCallback?.() : undefined,
+      onTeleport: options.onTeleportToTarget ? () => options.onTeleportToTarget?.() : undefined,
     });
     this.touch = new TouchControls({
       root: options.root,
@@ -377,6 +392,7 @@ export class GameUi {
 
   private pause(): void {
     if (!this.playing) return;
+    this.hud.closeBigMap();
     this.playing = false;
     this.loop.pause();
     this.save.setAutoSave(false);
@@ -677,6 +693,25 @@ export class GameUi {
 
   setMinimapProvider(provider: MinimapDataProvider | null): void {
     this.hud.setMinimapProvider(provider);
+  }
+
+  /** Navi-HUD (Entfernung, Fahrtzeit, nächste Abbiegung). */
+  setNavigation(state: NaviHudState | null): void {
+    this.hud.setNavigation(state);
+  }
+
+  /** Route für Minimap und große Karte. */
+  setNaviRoute(points: readonly { x: number; z: number }[] | null): void {
+    this.hud.setNaviRoute(points);
+  }
+
+  /** Teleport-Knopf nur im Story-Modus anzeigen. */
+  setTeleportAvailable(visible: boolean): void {
+    this.hud.setTeleportAvailable(visible);
+  }
+
+  playTeleportFade(): void {
+    this.hud.playTeleportFade();
   }
 
   get isPaused(): boolean {

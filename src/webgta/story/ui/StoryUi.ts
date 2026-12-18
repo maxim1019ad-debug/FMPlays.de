@@ -34,6 +34,7 @@ export interface StoryUiCallbacks {
   onChoose(optionId: StoryDecisionOptionId): void;
   onCloseGallery(): void;
   onRestartStory(): void;
+  onTeleport(): void;
 }
 
 function escapeHtml(value: string): string {
@@ -93,6 +94,9 @@ export class StoryUi implements StoryUiPort {
         break;
       case 'restart-story':
         this.callbacks.onRestartStory();
+        break;
+      case 'teleport-target':
+        this.callbacks.onTeleport();
         break;
       default:
         break;
@@ -175,6 +179,7 @@ export class StoryUi implements StoryUiPort {
           ${fails > 0 ? `<p class="wg-story-attempts">Fehlversuche: ${fails}/2${canSkip ? ' – du darfst die Mission jetzt überspringen.' : ''}</p>` : ''}
           <div class="wg-story-actions">
             <button type="button" class="wg-story-btn wg-story-btn--primary" data-wg-story-action="start-mission">Mission starten</button>
+            <button type="button" class="wg-story-btn wg-story-btn--nav" data-wg-story-action="teleport-target">Zum Ziel teleportieren</button>
             <button type="button" class="wg-story-btn" data-wg-story-action="hide-mission">Später (Free Roam)</button>
             <button type="button" class="wg-story-btn wg-story-btn--warn" data-wg-story-action="skip-mission"${canSkip ? '' : ' hidden'}>Mission überspringen</button>
           </div>
