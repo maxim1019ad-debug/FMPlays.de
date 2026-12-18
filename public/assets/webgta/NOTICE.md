@@ -15,7 +15,6 @@ Es werden keine echten Marken, Logos oder Fahrzeugnamen verwendet. Fahrzeuge und
 | Industriegebäude | Kenney City Kit (Industrial) 1.0 | Kenney (www.kenney.nl) | CC0 1.0 |
 | Bäume, Büsche, Felsen | Kenney Nature Kit 2.1 | Kenney (www.kenney.nl) | CC0 1.0 |
 | Himmel (HDRI, 1k) | Poly Haven | Greg Zaal; Andreas Mischok | CC0 1.0 |
-| PBR-Texturen (1k) | ambientCG | ambientCG (Lennart Demes) | CC0 1.0 |
 
 ## Dateien
 
@@ -87,40 +86,20 @@ Es werden keine echten Marken, Logos oder Fahrzeugnamen verwendet. Fahrzeuge und
 | `nature/rock_largeA.glb` | https://kenney.nl/assets/nature-kit | Kenney (www.kenney.nl) | CC0 1.0 |
 | `nature/tree_cone.glb` | https://kenney.nl/assets/nature-kit | Kenney (www.kenney.nl) | CC0 1.0 |
 | `nature/tree_default.glb` | https://kenney.nl/assets/nature-kit | Kenney (www.kenney.nl) | CC0 1.0 |
-| `nature/tree_default_dark.glb` | https://kenney.nl/assets/nature-kit | Kenney (www.kenney.nl) | CC0 1.0 |
 | `nature/tree_detailed.glb` | https://kenney.nl/assets/nature-kit | Kenney (www.kenney.nl) | CC0 1.0 |
-| `nature/tree_fat.glb` | https://kenney.nl/assets/nature-kit | Kenney (www.kenney.nl) | CC0 1.0 |
 | `nature/tree_oak.glb` | https://kenney.nl/assets/nature-kit | Kenney (www.kenney.nl) | CC0 1.0 |
 | `nature/tree_palm.glb` | https://kenney.nl/assets/nature-kit | Kenney (www.kenney.nl) | CC0 1.0 |
 | `nature/tree_palmTall.glb` | https://kenney.nl/assets/nature-kit | Kenney (www.kenney.nl) | CC0 1.0 |
 | `nature/tree_pineDefaultA.glb` | https://kenney.nl/assets/nature-kit | Kenney (www.kenney.nl) | CC0 1.0 |
 | `nature/tree_pineDefaultB.glb` | https://kenney.nl/assets/nature-kit | Kenney (www.kenney.nl) | CC0 1.0 |
-| `nature/tree_pineRoundA.glb` | https://kenney.nl/assets/nature-kit | Kenney (www.kenney.nl) | CC0 1.0 |
 | `nature/tree_pineTallA.glb` | https://kenney.nl/assets/nature-kit | Kenney (www.kenney.nl) | CC0 1.0 |
 | `nature/tree_small.glb` | https://kenney.nl/assets/nature-kit | Kenney (www.kenney.nl) | CC0 1.0 |
-| `nature/tree_tall.glb` | https://kenney.nl/assets/nature-kit | Kenney (www.kenney.nl) | CC0 1.0 |
-| `nature/tree_thin.glb` | https://kenney.nl/assets/nature-kit | Kenney (www.kenney.nl) | CC0 1.0 |
-| `textures/Asphalt012/Asphalt012_1K-JPG_Color.jpg` | https://ambientcg.com/view?id=Asphalt012 | ambientCG (Lennart Demes) | CC0 1.0 |
-| `textures/Asphalt012/Asphalt012_1K-JPG_NormalGL.jpg` | https://ambientcg.com/view?id=Asphalt012 | ambientCG (Lennart Demes) | CC0 1.0 |
-| `textures/Asphalt012/Asphalt012_1K-JPG_Roughness.jpg` | https://ambientcg.com/view?id=Asphalt012 | ambientCG (Lennart Demes) | CC0 1.0 |
-| `textures/Concrete034/Concrete034_1K-JPG_Color.jpg` | https://ambientcg.com/view?id=Concrete034 | ambientCG (Lennart Demes) | CC0 1.0 |
-| `textures/Concrete034/Concrete034_1K-JPG_NormalGL.jpg` | https://ambientcg.com/view?id=Concrete034 | ambientCG (Lennart Demes) | CC0 1.0 |
-| `textures/Concrete034/Concrete034_1K-JPG_Roughness.jpg` | https://ambientcg.com/view?id=Concrete034 | ambientCG (Lennart Demes) | CC0 1.0 |
-| `textures/Grass004/Grass004_1K-JPG_Color.jpg` | https://ambientcg.com/view?id=Grass004 | ambientCG (Lennart Demes) | CC0 1.0 |
-| `textures/Grass004/Grass004_1K-JPG_NormalGL.jpg` | https://ambientcg.com/view?id=Grass004 | ambientCG (Lennart Demes) | CC0 1.0 |
-| `textures/Grass004/Grass004_1K-JPG_Roughness.jpg` | https://ambientcg.com/view?id=Grass004 | ambientCG (Lennart Demes) | CC0 1.0 |
 | `vehicles/grab3d/1990s-police-car.glb` | https://grab3d.com/models/vehicles/1990s-police-car/ | Grab3D | CC0 1.0 |
 | `vehicles/grab3d/1990s-sedan.glb` | https://grab3d.com/models/vehicles/1990s-sedan/ | Grab3D | CC0 1.0 |
 | `vehicles/grab3d/1990s-sports-car.glb` | https://grab3d.com/models/vehicles/1990s-sports-car/ | Grab3D | CC0 1.0 |
 | `vehicles/grab3d/1990s-suv.glb` | https://grab3d.com/models/vehicles/1990s-suv/ | Grab3D | CC0 1.0 |
 | `vehicles/grab3d/1990s-taxi.glb` | https://grab3d.com/models/vehicles/1990s-taxi/ | Grab3D | CC0 1.0 |
-| `vehicles/kenney/ambulance.glb` | https://kenney.nl/assets/car-kit | Kenney (www.kenney.nl) | CC0 1.0 |
-| `vehicles/kenney/delivery.glb` | https://kenney.nl/assets/car-kit | Kenney (www.kenney.nl) | CC0 1.0 |
-| `vehicles/kenney/hatchback-sports.glb` | https://kenney.nl/assets/car-kit | Kenney (www.kenney.nl) | CC0 1.0 |
-| `vehicles/kenney/race-future.glb` | https://kenney.nl/assets/car-kit | Kenney (www.kenney.nl) | CC0 1.0 |
 | `vehicles/kenney/race.glb` | https://kenney.nl/assets/car-kit | Kenney (www.kenney.nl) | CC0 1.0 |
-| `vehicles/kenney/suv-luxury.glb` | https://kenney.nl/assets/car-kit | Kenney (www.kenney.nl) | CC0 1.0 |
-| `vehicles/kenney/truck.glb` | https://kenney.nl/assets/car-kit | Kenney (www.kenney.nl) | CC0 1.0 |
 | `vehicles/kenney/van.glb` | https://kenney.nl/assets/car-kit | Kenney (www.kenney.nl) | CC0 1.0 |
 
 ## Hinweise
@@ -129,4 +108,4 @@ Es werden keine echten Marken, Logos oder Fahrzeugnamen verwendet. Fahrzeuge und
 - Grab3D: Die Modelle wurden einzeln als GLB geladen. Die Lizenz (`LICENSE.txt`) bestätigt CC0 1.0. Die Modelle sind prozedural erstellt, ohne generative KI für Geometrie oder Texturen.
 - Poly Haven und ambientCG stehen komplett unter CC0 1.0.
 - HDRI-Dateien wurden von Poly Haven in 1k als `.hdr` geladen und nur umbenannt (`sky_day_1k.hdr`, `sky_night_1k.hdr`).
-- Texturen: jeweils Color, NormalGL und Roughness als 1K-JPG, direkt aus dem 1K-JPG-ZIP von ambientCG entpackt.
+- PBR-Texturen (2K-WebP) und echte Modelle liegen unter `real/` und `real2/` (siehe `real/NOTICE.md`, `real2/NOTICE.md`).
