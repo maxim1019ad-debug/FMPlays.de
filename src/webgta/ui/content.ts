@@ -22,13 +22,13 @@ export const TUTORIAL_DESKTOP =
   'Laufen: WASD · Kamera: Maus (Doppelklick sperrt den Zeiger) · Fahrzeug ein/aus: F · ' +
   'Mission/Interaktion: E · Waffe ziehen: Q oder 1–4 · Schießen: Linksklick · Zielen: Rechtsklick · ' +
   'Nachladen: R (zu Fuß) · Hupe: H (im Auto) · Radio-Sender: R (im Auto) · Radio stumm: M (im Auto) · ' +
-  'Hilfe: H (zu Fuß) · Pause: ESC';
+  'Hilfe: H (zu Fuß) · Foto: F10 · Pause: ESC';
 
 export const TUTORIAL_TOUCH =
   'Laufen/Lenken: Joystick links (analog) · Kamera: über die Szene wischen · ' +
   'Gas, Bremse, Nitro/Sprint, Handbremse, Sprung, Schießen, Nachladen, Zielen: Buttons rechts · ' +
   'Ein-/Aussteigen & Interagieren/Mission: EIN/AUS · Waffe wechseln: WAFFE · ' +
-  'Im Auto: Buttons HUPE und RADIO rechts · Hilfe: ? oben links · Pause: Button oben links';
+  'Im Auto: Buttons HUPE und RADIO rechts · Hilfe: ? oben links · Foto: Kamera-Knopf · Pause: Button oben links';
 
 export const TUTORIAL_DURATION_SEC = 12;
 
@@ -49,7 +49,7 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Waffe ziehen / wechseln', 'Q oder 1–4'],
       ['Schießen / Zielen', 'Linke / Rechte Maustaste'],
       ['Nachladen', 'R'],
-      ['Hilfe / Tutorial', 'H'],
+      ['Hilfe / Tutorial', 'H (zu Fuß)'],
     ],
   },
   {
@@ -82,6 +82,29 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Buttons rechts', 'Gas, Bremse, Handbremse, Nitro/Sprint, Sprung, EIN/AUS, Waffe, Feuer, Nachladen, Zielen'],
       ['HUPE / RADIO (im Auto)', 'Buttons rechts oben'],
       ['Hilfe / Pause', '? bzw. Button oben links'],
+      ['Fotomodus', 'Kamera-Knopf oben links'],
+    ],
+  },
+  {
+    title: 'Fotomodus',
+    rows: [
+      ['PC: Start / Ende', 'F10 oder Kamera-Knopf im HUD'],
+      ['PC: Drehen / Zoomen', 'Maus ziehen / Mausrad'],
+      ['PC: Beenden', 'ESC oder F10'],
+      ['Handy: Start / Ende', 'Kamera-Knopf / „Beenden“'],
+      ['Handy: Drehen / Zoomen', '1 Finger ziehen / 2 Finger'],
+    ],
+  },
+  {
+    title: 'Pausenmenü',
+    rows: [
+      ['Zielhilfe', 'An / Aus'],
+      ['Lenk-Empfindlichkeit', 'Niedrig / Normal / Hoch'],
+      ['Joystick (Touch)', 'Analog / Digital'],
+      ['Vibration (Touch)', 'An / Aus'],
+      ['Grafik-Preset', 'Low / Medium / High'],
+      ['Lautstärke', 'Regler 0–100 %'],
+      ['Touch-Steuerung', 'Auto / An / Aus'],
     ],
   },
   {
@@ -92,17 +115,18 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Taxi „Nachtfahrt“', 'E am Taxistand Neon Heights (City Cab 90)'],
       ['Kiezpakete', '25 Stück – einfach einsammeln'],
       ['Erfolge / Statistik', 'Pausenmenü (ESC / P)'],
-      ['Zielhilfe', 'Pausenmenü: An / Aus'],
       ['Radio (im Auto)', 'R = Sender, M = stumm'],
       ['Speichern', 'automatisch · „Weiter“ im Startmenü'],
-      ['Geheimcodes', 'Es gibt ein paar – im Spiel tippen'],
+      ['Geheimcodes', 'Es gibt Geheimcodes: Tippe z.B. GELD, STERNE, REGEN oder REPARATUR im laufenden Spiel (nicht in Menüs).'],
     ],
   },
   {
     title: 'System',
     rows: [
       ['Pause', 'ESC / P / Button oben links'],
-      ['Hilfe / Tutorial', 'H (zu Fuß) / ? oben links'],
+      ['Hilfe / Tutorial', 'H (zu Fuß) / ? oben links (Touch)'],
+      ['Hupe', 'H (im Auto)'],
+      ['Fotomodus', 'F10 / Kamera-Knopf im HUD'],
       ['Mission starten', 'E am gelben Marker'],
     ],
   },
