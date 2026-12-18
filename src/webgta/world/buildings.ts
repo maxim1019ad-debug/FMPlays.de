@@ -917,11 +917,37 @@ function addRooftopCrane(b: BuildingBuilders, l: Local, sp: BuildingSpec, roofY:
 
 /* ------------------------------------------------------------------ Markante Wahrzeichen */
 
-export function addLandmarks(cx: number, cz: number, b: BuildingBuilders): void {
+export function addLandmarks(cx: number, cz: number, b: BuildingBuilders, signs?: SignRequest[]): void {
   // Riesenrad am Strand (Lagunenbucht), sichtbar von der Promenade.
   if (cx === 7 && cz === 9) addFerrisWheel(b, 430, 672, 0.0);
   // Hafenkran am Kai (Eisenkai), Ausleger über dem Wasser.
   if (cx === 3 && cz === 9) addHarborCrane(b, -320, 688, 0.16);
+  // Beleuchtetes Stadtschild "NEON BAY" an der Einfallstrasse (Nordring, Blick in die Stadt).
+  if (cx === 5 && cz === 1) addCityGatewaySign(b, signs);
+}
+
+/** Große Schildbrücke über der Einfallstrasse: Stahlportal + Leuchtschild "NEON BAY". */
+function addCityGatewaySign(b: BuildingBuilders, signs?: SignRequest[]): void {
+  const x = 0;
+  const z = -572;
+  const baseY = 0.04;
+  const signW = 17;
+  const signH = 5.3;
+  const signY = 12.6;
+  // Zwei Stahlpfeiler rechts und links der Fahrbahn
+  for (const sx of [-1, 1]) {
+    wallBox(b.concrete, x + sx * 13.5, baseY + 0.5, z, 1.4, 1.0, 1.4, 0, 2, 2, 0, 0, 0x8a8f96);
+    addBeam(b.metal, x + sx * 13.5, baseY, z, x + sx * 13.5, signY + signH / 2 + 0.8, z, 0.55, 0.55, 0x2c3238, 2.5);
+    addBeam(b.metal, x + sx * 13.5, signY - signH / 2 - 0.4, z, x + sx * 8.5, signY - signH / 2 - 0.4, z, 0.3, 0.3, 0x2c3238, 2);
+    addBeam(b.metal, x + sx * 13.5, signY + signH / 2 + 0.4, z, x + sx * 8.5, signY + signH / 2 + 0.4, z, 0.3, 0.3, 0x2c3238, 2);
+  }
+  // Rückwand + Neonrahmen (pink/cyan), Schild selbst kommt in den Sign-Atlas.
+  wallBox(b.concrete, x, signY, z - 0.18, signW + 0.8, signH + 0.8, 0.35, 0, 2, 2, 0, 0, 0x14171c);
+  wallBox(b.neon, x, signY + signH / 2 + 0.36, z + 0.04, signW + 0.5, 0.16, 0.12, 0, 1, 1, 0, 0, 0xff4fd8);
+  wallBox(b.neon, x, signY - signH / 2 - 0.36, z + 0.04, signW + 0.5, 0.16, 0.12, 0, 1, 1, 0, 0, 0x35d7ff);
+  wallBox(b.neon, x - signW / 2 - 0.34, signY, z + 0.04, 0.16, signH + 0.5, 0.12, 0, 1, 1, 0, 0, 0xff4fd8);
+  wallBox(b.neon, x + signW / 2 + 0.34, signY, z + 0.04, 0.16, signH + 0.5, 0.12, 0, 1, 1, 0, 0, 0x35d7ff);
+  signs?.push({ label: 'neon-bay', x, y: signY, z: z + 0.06, yaw: 0, w: signW, h: signH });
 }
 
 function addFerrisWheel(b: BuildingBuilders, x: number, z: number, baseY: number): void {

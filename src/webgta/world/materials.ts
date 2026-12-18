@@ -35,7 +35,8 @@ export type SignKey =
   | 'kai7'
   | 'turbowash'
   | 'orbit'
-  | 'mondbar';
+  | 'mondbar'
+  | 'neon-bay';
 
 export interface WorldMaterials {
   /** Grundfläche je Distrikt (Beton / Gras / Sand). */
@@ -77,7 +78,7 @@ export interface WorldMaterials {
   foam: THREE.MeshBasicMaterial;
   /** Graffiti und Plakate gemeinsam in EINEM Texturatlas (ein Aufruf je Chunk). */
   decalAtlas: THREE.MeshStandardMaterial;
-  decalCell(type: 'graffiti' | 'poster' | 'sign', variant: number | string): AtlasUV | null;
+  decalCell(type: 'graffiti' | 'poster' | 'sign' | 'billboard', variant: number | string): AtlasUV | null;
   /** true, wenn mindestens die Kern-PBR-Texturen echt geladen wurden. */
   hasRealTextures: boolean;
   fallbackUnitBox: THREE.BoxGeometry;
@@ -109,6 +110,7 @@ const SIGN_DEFS: ReadonlyArray<readonly [SignKey, string, string]> = [
   ['turbowash', 'TURBO WASH', '#35c8ff'],
   ['orbit', 'ORBIT DINER', '#ff5a6e'],
   ['mondbar', 'MONO BAR', '#ff4fd8'],
+  ['neon-bay', 'NEON BAY', '#35d7ff'],
 ];
 
 const WARM_EMISSIVE = 0xffd9a8;
@@ -312,15 +314,15 @@ export function createWorldMaterials(
   waterNormal.repeat.set(46, 62);
   const water = track(
     new THREE.MeshPhysicalMaterial({
-      color: 0x0e5b75,
-      roughness: 0.09,
+      color: 0x0d5a76,
+      roughness: 0.07,
       metalness: 0.0,
       normalMap: waterNormal,
-      normalScale: new THREE.Vector2(0.62, 0.62),
+      normalScale: new THREE.Vector2(0.72, 0.72),
       clearcoat: 1,
-      clearcoatRoughness: 0.06,
-      envMapIntensity: 1.55,
-      reflectivity: 0.6,
+      clearcoatRoughness: 0.045,
+      envMapIntensity: 1.75,
+      reflectivity: 0.65,
     }),
   );
 
@@ -516,6 +518,7 @@ export function createWorldMaterials(
   ownedTextures.push(decals.shopWindow);
   for (const tex of decals.graffiti) ownedTextures.push(tex);
   for (const tex of decals.posters) ownedTextures.push(tex);
+  for (const tex of decals.billboards) ownedTextures.push(tex);
   for (const tex of Object.values(decals.streetSigns)) ownedTextures.push(tex);
 
   const shopWindow = track(
@@ -595,6 +598,15 @@ export function createWorldMaterials(
     decalCtx?.drawImage(tex.image as CanvasImageSource, x, y, 512, 128);
     streetSignCells[name] = pixelRectToUv(x + 1, y + 1, 510, 126, decalAtlasW, decalAtlasH);
   });
+  // Große Werbetafeln: 2 Stück im freien Bereich rechts unten (je 496×240 px).
+  const billboardCells: AtlasUV[] = decals.billboards.map((tex, index) => {
+    const x = 1544;
+    const y = 520 + index * 256;
+    const w = 496;
+    const h = 240;
+    decalCtx?.drawImage(tex.image as CanvasImageSource, x, y, w, h);
+    return pixelRectToUv(x + 1, y + 1, w - 2, h - 2, decalAtlasW, decalAtlasH);
+  });
   const decalAtlasTex = new THREE.CanvasTexture(decalCanvas);
   decalAtlasTex.colorSpace = THREE.SRGBColorSpace;
   decalAtlasTex.anisotropy = 4;
@@ -658,6 +670,7 @@ export function createWorldMaterials(
       if (type === 'sign') return streetSignCells[String(variant)] ?? null;
       const index = Math.abs(Math.floor(Number(variant) || 0));
       if (type === 'graffiti') return graffitiCells[index % graffitiCells.length] ?? null;
+      if (type === 'billboard') return billboardCells[index % billboardCells.length] ?? null;
       return posterCells[index % posterCells.length] ?? null;
     },
     hasRealTextures,
@@ -687,9 +700,9 @@ export function createWorldMaterials(
       puddle.clearcoatRoughness = 0.1 - wet * 0.08;
       puddle.envMapIntensity = 0.5 + wet * 2.05;
       // Wasser: bei Regen glatter/reflektierender, bei Bewölkung dunkler und unruhiger.
-      water.roughness = 0.09 - pour * 0.035;
-      water.envMapIntensity = 1.55 + pour * 0.4 - cloud * 0.3;
-      water.normalScale.setScalar(0.62 + cloud * 0.1 + pour * 0.14);
+      water.roughness = 0.07 - pour * 0.03;
+      water.envMapIntensity = 1.75 + pour * 0.4 - cloud * 0.3;
+      water.normalScale.setScalar(0.72 + cloud * 0.1 + pour * 0.14);
       water.color.setRGB(0.055 * (1 - cloud * 0.28), 0.357 * (1 - cloud * 0.22), 0.459 * (1 - cloud * 0.18));
       foam.opacity = 0.42 + cloud * 0.12 + pour * 0.22;
     },

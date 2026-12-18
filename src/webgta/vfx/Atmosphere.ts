@@ -28,10 +28,14 @@ export class Atmosphere {
   private readonly planeBeaconGeo: THREE.BoxGeometry;
   private readonly planeBeaconMat: THREE.MeshBasicMaterial;
 
-  private readonly reflections: THREE.Mesh[] = [];
+  /** Neon-Wasserreflexionen: EIN InstancedMesh (1 Draw Call) für Strand + Hafen. */
+  private readonly reflectionMesh: THREE.InstancedMesh;
   private readonly reflectionGeo: THREE.PlaneGeometry;
-  private readonly reflectionMats: THREE.MeshBasicMaterial[] = [];
+  private readonly reflectionMat: THREE.MeshBasicMaterial;
   private readonly reflectionTextures: THREE.CanvasTexture[] = [];
+  private readonly reflectionDefs: { x: number; z: number; baseScaleZ: number; r: number; g: number; b: number; phase: number }[] = [];
+  private readonly reflectionDummy = new THREE.Object3D();
+  private readonly reflectionColor = new THREE.Color();
 
   private readonly rng = mulberry32(0x47a1);
   private elapsed = 0;
@@ -94,29 +98,60 @@ export class Atmosphere {
     ] as const;
     const tex = this.makeStreakTexture();
     this.reflectionTextures.push(tex);
+    // Strand (Lagunenbucht) + Hafen (Eisenkai): je 12 Streifen in einem InstancedMesh.
     for (let i = 0; i < 12; i += 1) {
       const c = colors[i % colors.length]!;
-      const mat = new THREE.MeshBasicMaterial({
-        map: tex,
-        color: new THREE.Color(c[0], c[1], c[2]),
-        transparent: true,
-        opacity: 0.5,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        toneMapped: true,
-        side: THREE.DoubleSide,
+      this.reflectionDefs.push({
+        x: 220 + (i % 6) * 76 + (this.rng() - 0.5) * 16,
+        z: 706 + Math.floor(i / 6) * 22 + this.rng() * 8,
+        baseScaleZ: 18 + this.rng() * 16,
+        r: c[0],
+        g: c[1],
+        b: c[2],
+        phase: this.rng() * 6,
       });
-      this.reflectionMats.push(mat);
-      const mesh = new THREE.Mesh(this.reflectionGeo, mat);
-      enableBloom(mesh);
-      // Am Strand entlang der Promenade, leicht auf dem Wasser
-      mesh.position.set(220 + (i % 6) * 76 + (this.rng() - 0.5) * 16, -0.32, 706 + Math.floor(i / 6) * 22 + this.rng() * 8);
-      mesh.scale.set(5 + this.rng() * 5, 1, 18 + this.rng() * 16);
-      mesh.renderOrder = 2;
-      mesh.visible = false;
-      this.reflections.push(mesh);
-      this.root.add(mesh);
     }
+    for (let i = 0; i < 12; i += 1) {
+      const c = colors[(i + 1) % colors.length]!;
+      this.reflectionDefs.push({
+        x: -470 + (i % 6) * 52 + (this.rng() - 0.5) * 12,
+        z: 692 + Math.floor(i / 6) * 20 + this.rng() * 8,
+        baseScaleZ: 16 + this.rng() * 14,
+        r: c[0],
+        g: c[1],
+        b: c[2],
+        phase: this.rng() * 6,
+      });
+    }
+    this.reflectionMat = new THREE.MeshBasicMaterial({
+      map: tex,
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.5,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: true,
+      side: THREE.DoubleSide,
+    });
+    this.reflectionMesh = new THREE.InstancedMesh(this.reflectionGeo, this.reflectionMat, this.reflectionDefs.length);
+    this.reflectionMesh.name = 'NeonWaterReflections';
+    this.reflectionMesh.frustumCulled = false;
+    this.reflectionMesh.renderOrder = 2;
+    this.reflectionMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    enableBloom(this.reflectionMesh);
+    for (let i = 0; i < this.reflectionDefs.length; i += 1) {
+      const def = this.reflectionDefs[i]!;
+      this.reflectionDummy.position.set(def.x, -0.32, def.z);
+      this.reflectionDummy.scale.set(5 + this.rng() * 5, 1, def.baseScaleZ);
+      this.reflectionDummy.rotation.set(0, 0, 0);
+      this.reflectionDummy.updateMatrix();
+      this.reflectionMesh.setMatrixAt(i, this.reflectionDummy.matrix);
+      this.reflectionMesh.setColorAt(i, this.reflectionColor.setRGB(0, 0, 0));
+    }
+    this.reflectionMesh.instanceMatrix.needsUpdate = true;
+    if (this.reflectionMesh.instanceColor) this.reflectionMesh.instanceColor.needsUpdate = true;
+    this.reflectionMesh.visible = false;
+    this.root.add(this.reflectionMesh);
   }
 
   private makeStreakTexture(): THREE.CanvasTexture {
@@ -154,7 +189,7 @@ export class Atmosphere {
     if (!enabled) {
       this.birds.visible = false;
       this.plane.visible = false;
-      for (const mesh of this.reflections) mesh.visible = false;
+      this.reflectionMesh.visible = false;
     }
   }
 
@@ -210,16 +245,23 @@ export class Atmosphere {
       this.plane.visible = true;
     }
 
-    // Neon-Wasserreflexionen: nur nachts, leicht flackernd
+    // Neon-Wasserreflexionen: nur nachts, leicht flackernd (Strand + Hafen, 1 Draw Call)
     const showReflections = nightFactor > 0.4;
-    for (let i = 0; i < this.reflections.length; i += 1) {
-      const mesh = this.reflections[i]!;
-      mesh.visible = showReflections;
-      if (!showReflections) continue;
-      const mat = this.reflectionMats[i]!;
-      const flicker = 0.68 + 0.32 * Math.sin(this.elapsed * (1.1 + (i % 3) * 0.35) + i * 1.7);
-      mat.opacity = 0.42 * nightFactor * flicker;
-      mesh.scale.z = 18 + (i % 4) * 4 + Math.sin(this.elapsed * 0.5 + i) * 2;
+    this.reflectionMesh.visible = showReflections;
+    if (showReflections) {
+      this.reflectionMat.opacity = 0.46 * nightFactor;
+      for (let i = 0; i < this.reflectionDefs.length; i += 1) {
+        const def = this.reflectionDefs[i]!;
+        const flicker = 0.68 + 0.32 * Math.sin(this.elapsed * (1.1 + (i % 3) * 0.35) + i * 1.7 + def.phase);
+        this.reflectionDummy.position.set(def.x, -0.32, def.z);
+        this.reflectionDummy.scale.set(i < 12 ? 5 + (i % 4) * 1.3 : 4.5 + (i % 4) * 1.2, 1, def.baseScaleZ + Math.sin(this.elapsed * 0.5 + i) * 2);
+        this.reflectionDummy.rotation.set(0, 0, 0);
+        this.reflectionDummy.updateMatrix();
+        this.reflectionMesh.setMatrixAt(i, this.reflectionDummy.matrix);
+        this.reflectionMesh.setColorAt(i, this.reflectionColor.setRGB(def.r * flicker, def.g * flicker, def.b * flicker));
+      }
+      this.reflectionMesh.instanceMatrix.needsUpdate = true;
+      if (this.reflectionMesh.instanceColor) this.reflectionMesh.instanceColor.needsUpdate = true;
     }
   }
 
@@ -232,8 +274,9 @@ export class Atmosphere {
     this.planeMat.dispose();
     this.planeBeaconGeo.dispose();
     this.planeBeaconMat.dispose();
+    this.reflectionMesh.dispose();
     this.reflectionGeo.dispose();
-    for (const mat of this.reflectionMats) mat.dispose();
+    this.reflectionMat.dispose();
     for (const tex of this.reflectionTextures) tex.dispose();
     this.root.clear();
     this.root.removeFromParent();

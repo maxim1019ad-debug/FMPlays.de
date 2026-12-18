@@ -196,9 +196,55 @@ function createShopWindowTexture(): THREE.CanvasTexture {
   return shop;
 }
 
+/** Große Werbetafel (fiktiv, quer 2:1) für Dächer und Plätze. */
+function createBillboardTexture(title: string, sub: string, bg: string, accent: string, seed: number): THREE.CanvasTexture {
+  const width = 496;
+  const height = 240;
+  const { canvas, ctx } = canvas2d(width, height);
+  const rng = mulberry32(seed);
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, width, height);
+  // Farbiger Lichtkreis / Sonne als Blickfang
+  ctx.fillStyle = accent;
+  ctx.beginPath();
+  ctx.arc(width * 0.78, height * 0.46, 86, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(0,0,0,0.22)';
+  ctx.beginPath();
+  ctx.arc(width * 0.78 + 30, height * 0.46 - 18, 66, 0, Math.PI * 2);
+  ctx.fill();
+  // Skyline-Silhouette
+  ctx.fillStyle = 'rgba(8,10,22,0.72)';
+  for (let i = 0; i < 12; i += 1) {
+    const w = 22 + rng() * 26;
+    const h = 30 + rng() * 80;
+    ctx.fillRect(i * 42 - 6, height - h, w, h);
+  }
+  ctx.fillStyle = '#ffffff';
+  ctx.textAlign = 'left';
+  ctx.font = '900 58px "Arial Black", Arial, sans-serif';
+  ctx.fillText(title, 26, 92);
+  ctx.font = '700 26px Arial, sans-serif';
+  ctx.fillStyle = accent;
+  ctx.fillText(sub, 28, 138);
+  ctx.font = '600 16px Arial, sans-serif';
+  ctx.fillStyle = 'rgba(255,255,255,0.82)';
+  ctx.fillText('JETZT IN NEON BAY', 28, 174);
+  ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(5, 5, width - 10, height - 10);
+  // Kratzer / Papierstruktur
+  for (let i = 0; i < 40; i += 1) {
+    ctx.fillStyle = `rgba(0,0,0,${0.04 + rng() * 0.08})`;
+    ctx.fillRect(rng() * width, rng() * height, 2 + rng() * 30, 1 + rng() * 3);
+  }
+  return finish(canvas);
+}
+
 export interface DecalTextureSet {
   graffiti: THREE.CanvasTexture[];
   posters: THREE.CanvasTexture[];
+  billboards: THREE.CanvasTexture[];
   streetSigns: Record<string, THREE.CanvasTexture>;
   shopWindow: THREE.CanvasTexture;
 }
@@ -215,9 +261,13 @@ export function createDecalTextures(): DecalTextureSet {
     createPosterTexture('HAFEN LIVE', 'SOMMER FEST', '#0f5a6a', '#ff5a3a', 0x52),
     createPosterTexture('TURBO', 'WASCHSTRASSE', '#7a1f2a', '#35d7ff', 0x53),
   ];
+  const billboards = [
+    createBillboardTexture('NEON NIGHTS', 'SOMMER FEST AM STRAND', '#12204a', '#ff5a3a', 0x61),
+    createBillboardTexture('ORBIT DINER', 'BURGER · SHAKES · 24H', '#3a1024', '#35d7ff', 0x62),
+  ];
   const streetSigns: Record<string, THREE.CanvasTexture> = {};
   for (const name of STREET_SIGN_NAMES) {
     streetSigns[name] = createStreetSignTexture(name);
   }
-  return { graffiti, posters, streetSigns, shopWindow: createShopWindowTexture() };
+  return { graffiti, posters, billboards, streetSigns, shopWindow: createShopWindowTexture() };
 }

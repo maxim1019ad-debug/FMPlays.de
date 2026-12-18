@@ -55,7 +55,7 @@ export interface ChunkResources {
 }
 
 interface DecalRequest {
-  type: 'graffiti' | 'poster' | 'sign';
+  type: 'graffiti' | 'poster' | 'sign' | 'billboard';
   variant: number | string;
   x: number;
   y: number;
@@ -378,6 +378,47 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
           const p = toWorld(px, spec.d / 2 + 0.055);
           decalRequests.push({ type: 'poster', variant: Math.floor(r() * 3), x: p[0], y: baseY + 2.15, z: p[1], yaw: spec.yaw, w, h: 1.55 });
         }
+        // Strassenleben: Zeitungskasten, halb offene Muelltonne, A-Board am Laden.
+        if (r() < 0.38) {
+          const px = (r() - 0.5) * Math.max(0, spec.w - 2.2);
+          const p = toWorld(px, spec.d / 2 + 0.85);
+          const boxColor = r() < 0.5 ? 0x26508e : 0xa8322a;
+          concreteBuilder.addBox(p[0], baseY + 0.52, p[1], 0.48, 1.04, 0.42, boxColor, spec.yaw);
+          concreteBuilder.addBox(p[0], baseY + 1.08, p[1], 0.52, 0.08, 0.46, 0x1b1d21, spec.yaw);
+          concreteBuilder.addBox(p[0] + Math.sin(spec.yaw) * 0.22, baseY + 0.72, p[1] + Math.cos(spec.yaw) * 0.22, 0.34, 0.42, 0.02, 0xd8d6cc, spec.yaw);
+        }
+        if (r() < 0.34) {
+          const px = (r() - 0.5) * Math.max(0, spec.w - 2.0);
+          const p = toWorld(px, spec.d / 2 + 1.05);
+          const binYaw = spec.yaw + (r() - 0.5) * 0.5;
+          concreteBuilder.addBox(p[0], baseY + 0.42, p[1], 0.56, 0.84, 0.56, 0x2f6b4f, binYaw);
+          // Deckel halb offen (leicht gekippt und versetzt)
+          concreteBuilder.addBox(p[0] + Math.cos(binYaw) * 0.16, baseY + 0.96, p[1] - Math.sin(binYaw) * 0.16, 0.54, 0.07, 0.44, 0x24523c, binYaw);
+        }
+        // Grosse Werbetafel auf dem Dach (fiktive Plakate, Sign-Atlas-frei im Decal-Atlas).
+        if (spec.h > 10 && r() < 0.22) {
+          const bx = spec.x;
+          const bz = spec.z;
+          const signW = 8.4;
+          const signH = 4.0;
+          const boardY = baseY + spec.h + 2.9;
+          const cosB = Math.cos(spec.yaw);
+          const sinB = Math.sin(spec.yaw);
+          for (const off of [-signW * 0.36, signW * 0.36]) {
+            concreteBuilder.addBox(bx + off * cosB, boardY - 1.0, bz - off * sinB, 0.2, 4.0, 0.2, 0x2c3138, spec.yaw);
+          }
+          concreteBuilder.addBox(bx, boardY, bz - 0.08, signW + 0.3, signH + 0.3, 0.18, 0x1a1d22, spec.yaw);
+          decalRequests.push({
+            type: 'billboard',
+            variant: Math.floor(r() * 2),
+            x: bx + sinB * 0.12,
+            y: boardY,
+            z: bz + cosB * 0.12,
+            yaw: spec.yaw,
+            w: signW,
+            h: signH,
+          });
+        }
       }
     }
   };
@@ -496,6 +537,13 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
       }
       addBenches(plan, 0.16);
       addVegetation(plan, 0.16);
+      // Lichtinsel auf der Strandpromenade (nur High/Medium, additiv, 0 Draw Calls extra).
+      if (plan.bz === 18 && detailed && !farLod) {
+        const mid = (x0 + x1) / 2;
+        lampGlowBuilder.addDisc(mid, 651, 13, 7.5, 0.2, 0xffc98a, 20, 26, 0, 0.04);
+        lampGlowBuilder.addDisc(mid - 44, 651, 9, 5.5, 0.2, 0x8fd4ff, 18, 18, 0, 0.04);
+        lampGlowBuilder.addDisc(mid + 44, 651, 9, 5.5, 0.2, 0xff9ad2, 18, 18, 0, 0.04);
+      }
       // Stranddetails: Liegen und Sonnenschirme auf dem Sand
       if (plan.bz === 18 && detailed) {
         const beachRng = mulberry32((plan.bx * 7919 + plan.bz * 104729 + 0xbeac) >>> 0);
@@ -530,6 +578,13 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
         concreteBuilder.addGroundQuad((x0 + x1) / 2, 680, x1 - x0, 80, 0.16, COL.quay);
         // Kaikante (Wand zur Bucht)
         concreteBuilder.addBox((x0 + x1) / 2, -0.3, WATERLINE_Z - 0.3, x1 - x0, 1.1, 0.6, COL.quayWall);
+      }
+      // Lichtinsel am Hafenkai (warm + kühl, nur High/Medium).
+      if (plan.bz === 18 && detailed && !farLod) {
+        const mid = (x0 + x1) / 2;
+        lampGlowBuilder.addDisc(mid, 684, 15, 9, 0.2, 0xffb066, 20, 30, 0, 0.04);
+        lampGlowBuilder.addDisc(mid - 42, 684, 10, 6, 0.2, 0x7fd0ff, 18, 20, 0, 0.04);
+        lampGlowBuilder.addDisc(mid + 42, 684, 10, 6, 0.2, 0xff7a52, 18, 20, 0, 0.04);
       }
       // Stege
       for (const pier of PIERS) {
@@ -595,6 +650,33 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     if (hasS && roadHalfS > 0) {
       concreteBuilder.addBox((b.x0 + b.x1) / 2, curbH / 2, b.z1 - curbW / 2, b.x1 - b.x0, curbH, curbW, COL.curb);
       addCollider(b.x0, b.x1, 0, curbH, b.z1 - curbW, b.z1, 'curb');
+    }
+    // Farbige Bordstein-Markierungen (Halteverbot gelb/rot, nur High/Medium): kurze Farbsegmente.
+    if (detailed && !farLod) {
+      const paintRng = mulberry32(((plan.bx * 911 + plan.bz * 3571) ^ 0x7c3a) >>> 0);
+      const paintColors = [0xe8c23a, 0xc94a3a, 0xe8c23a, 0xe6e2d6];
+      const paintY = curbH + 0.006;
+      const paintSeg = (x: number, z: number, len: number, alongX: boolean, color: number) => {
+        const pw = alongX ? len : curbW + 0.02;
+        const pd = alongX ? curbW + 0.02 : len;
+        concreteBuilder.addBox(x, paintY, z, pw, 0.012, pd, color);
+      };
+      if (hasW && paintRng() < 0.55) {
+        const z0 = b.z0 + 4 + paintRng() * Math.max(0, b.z1 - b.z0 - 22);
+        paintSeg(b.x0 + curbW / 2, z0 + 4, 8, false, paintColors[Math.floor(paintRng() * paintColors.length)]!);
+      }
+      if (hasE && paintRng() < 0.55) {
+        const z0 = b.z0 + 4 + paintRng() * Math.max(0, b.z1 - b.z0 - 22);
+        paintSeg(b.x1 - curbW / 2, z0 + 4, 8, false, paintColors[Math.floor(paintRng() * paintColors.length)]!);
+      }
+      if (hasN && paintRng() < 0.5) {
+        const x0 = b.x0 + 4 + paintRng() * Math.max(0, b.x1 - b.x0 - 22);
+        paintSeg(x0 + 4, b.z0 + curbW / 2, 8, true, paintColors[Math.floor(paintRng() * paintColors.length)]!);
+      }
+      if (hasS && paintRng() < 0.5) {
+        const x0 = b.x0 + 4 + paintRng() * Math.max(0, b.x1 - b.x0 - 22);
+        paintSeg(x0 + 4, b.z1 - curbW / 2, 8, true, paintColors[Math.floor(paintRng() * paintColors.length)]!);
+      }
     }
 
     // --- Grundstücksfläche
@@ -725,6 +807,11 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
       concreteBuilder.addBox(m.x, planBaseY + 0.56, m.z, size, 0.14, size, COL.monumentWater);
       concreteBuilder.addBox(m.x, planBaseY + 0.9 + m.height / 2, m.z, size * 0.34, m.height, size * 0.34, COL.monument);
       concreteBuilder.addBox(m.x, planBaseY + 0.9 + m.height + 0.35, m.z, size * 0.6, 0.7, size * 0.6, COL.monument);
+      // Lichtinsel um das Denkmal (nur High/Medium)
+      if (detailed && !farLod) {
+        lampGlowBuilder.addDisc(m.x, m.z, 11, 11, planBaseY + 0.03, 0xffd09a, 20, 22, 0, 0.04);
+        lampGlowBuilder.addDisc(m.x - 12, m.z, 7, 7, planBaseY + 0.03, 0x8fd4ff, 16, 14, 0, 0.04);
+      }
       addCollider(m.x - size / 2 - 0.6, m.x + size / 2 + 0.6, planBaseY, planBaseY + 0.8, m.z - size / 2 - 0.6, m.z + size / 2 + 0.6, 'wall');
       addCollider(m.x - size * 0.2, m.x + size * 0.2, planBaseY, planBaseY + 1 + m.height + 0.7, m.z - size * 0.2, m.z + size * 0.2, 'wall');
     }
@@ -749,9 +836,11 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     }
 
     // --- Straßenmöbel (zerstörbar)
+    const planLamps: { x: number; z: number; yaw: number }[] = [];
     for (const lamp of plan.lamps) {
       const lampBaseY = getGroundHeight(lamp.x, lamp.z);
       destructibles.push({ kind: 'lamp', x: lamp.x, z: lamp.z, yaw: lamp.yaw, baseY: lampBaseY });
+      planLamps.push({ x: lamp.x, z: lamp.z, yaw: lamp.yaw });
       // Warmer Lichtkegel der Laterne auf dem Boden (Additive, nachts über setWindowGlow).
       if (!farLod) {
         const headX = lamp.x + Math.cos(lamp.yaw) * 1.1;
@@ -761,6 +850,26 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     }
     for (const trash of plan.trash) destructibles.push({ kind: trash.kind, x: trash.x, z: trash.z, yaw: trash.yaw, baseY: getGroundHeight(trash.x, trash.z) });
     for (const fence of plan.fences) destructibles.push({ kind: 'fence', x: fence.x, z: fence.z, yaw: fence.yaw, baseY: planBaseY });
+    // Kabel zwischen Laternen in Wohnstrassen (dünne dunkle Spannseile, Teil des Detail-Merges).
+    if (district === 'residential' && detailed && !farLod && planLamps.length > 1) {
+      for (let i = 0; i < planLamps.length - 1; i += 1) {
+        const a = planLamps[i]!;
+        const c = planLamps[i + 1]!;
+        const dx = c.x - a.x;
+        const dz = c.z - a.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 4 || dist > 46) continue;
+        const yaw = Math.atan2(-dz, dx);
+        const segments = Math.max(2, Math.round(dist / 9));
+        for (let s = 0; s < segments; s += 1) {
+          const t0 = s / segments;
+          const t1 = (s + 1) / segments;
+          const tm = (t0 + t1) / 2;
+          const sag = Math.sin(tm * Math.PI) * 0.55;
+          detailBuilder.addBox(a.x + dx * tm, 5.35 - sag, a.z + dz * tm, dist / segments + 0.04, 0.028, 0.028, 0x14161a, yaw);
+        }
+      }
+    }
   }
 
   // ---------------------------------------------------------------- Leitplanken an der Ringautobahn
@@ -884,7 +993,7 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
   }
 
   // ---------------------------------------------------------------- Gebäude (mehrteilig, echte Fassaden)
-  addLandmarks(cx, cz, buildingBuilders);
+  addLandmarks(cx, cz, buildingBuilders, signRequests);
   for (const fk of facadeKeys) {
     addMergedMesh(buildingBuilders[fk], materials.facades[fk], `bld_${fk}`, true);
   }

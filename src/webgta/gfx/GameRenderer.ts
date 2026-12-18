@@ -353,6 +353,7 @@ export class GameRenderer {
     this.applyRainIntensity();
     this.sky.followCamera(this.camera);
     this.sky.update(this.state, elapsedSeconds, this.weather.state.wind);
+    this.rain.setWind(this.weather.state.wind);
     this.environment.applyTo(this.scene, this.state.nightFactor, this.weather.state.gloom);
 
     const vfxStep = Math.min(Math.max(dt, 0), 0.1);

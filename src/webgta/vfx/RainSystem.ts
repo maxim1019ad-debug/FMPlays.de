@@ -36,6 +36,7 @@ export class RainSystem {
   private targetIntensity = 0;
   private intensity = 0;
   private wetness = 0;
+  private wind = 0.2;
   private disposed = false;
 
   // Regen-Ringe auf Straße und Wasser (1 InstancedMesh, Additive).
@@ -123,6 +124,11 @@ export class RainSystem {
     this.targetIntensity = THREE.MathUtils.clamp(value, 0, 1);
   }
 
+  /** Windstärke 0..1: kippt die Regentropfen leicht schräg (Böen). */
+  setWind(wind: number): void {
+    this.wind = THREE.MathUtils.clamp(Number.isFinite(wind) ? wind : 0.2, 0, 1);
+  }
+
   get currentIntensity(): number {
     return this.intensity;
   }
@@ -198,14 +204,19 @@ export class RainSystem {
       this.y[i] = y;
       const len = this.length[i]!;
       const p6 = i * 6;
+      // Windböen: Tropfen driften seitlich und fallen leicht schräg.
+      const gust = 0.6 + 0.4 * Math.sin(step * 1.7 + i * 0.37);
+      const slant = (0.06 + this.wind * 0.42) * len * gust;
+      this.x[i] = this.x[i]! + this.wind * step * 2.2 * gust;
       // Lokale Koordinaten relativ zur Kamera (Objekt sitzt auf der Kamera).
       this.positions[p6] = this.x[i]!;
       this.positions[p6 + 1] = y;
       this.positions[p6 + 2] = this.z[i]!;
-      this.positions[p6 + 3] = this.x[i]! + 0.14 * len;
+      this.positions[p6 + 3] = this.x[i]! + slant;
       this.positions[p6 + 4] = y + len;
       this.positions[p6 + 5] = this.z[i]! + 0.04 * len;
       if (this.x[i]! > half) this.x[i] = -half;
+      else if (this.x[i]! < -half) this.x[i] = half;
     }
     this.posAttr.needsUpdate = true;
     this.geometry.setDrawRange(0, visible * 2);

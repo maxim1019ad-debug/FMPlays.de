@@ -27,7 +27,12 @@ const BLOOM_MIX_SHADER = {
     void main() {
       vec4 base = texture2D(tDiffuse, vUv);
       vec3 bloom = texture2D(tBloom, vUv).rgb;
-      gl_FragColor = vec4(base.rgb + bloom, base.a);
+      vec3 color = base.rgb + bloom;
+      // Dezente Vignette und leichte Farbtiefe (nur High/Medium mit Post-Pipeline).
+      vec2 centered = vUv * 2.0 - 1.0;
+      float vignette = 1.0 - 0.22 * smoothstep(0.55, 1.55, dot(centered, centered));
+      color *= vignette;
+      gl_FragColor = vec4(color, base.a);
     }
   `,
 };

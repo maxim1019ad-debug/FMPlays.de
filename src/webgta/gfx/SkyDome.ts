@@ -60,6 +60,13 @@ float cloudFbm(vec2 p) {
   return value;
 }
 
+float cloudFbm2(vec2 p) {
+  float value = 0.55 * valueNoise(p);
+  p = mat2(0.8, 0.6, -0.6, 0.8) * p * 2.07 + vec2(13.7, 7.3);
+  value += 0.28 * valueNoise(p);
+  return value;
+}
+
 void main() {
   vec3 dir = normalize(vDirection);
   float h = dir.y;
@@ -72,47 +79,85 @@ void main() {
   float below = smoothstep(0.03, -0.14, h);
   color = mix(color, uFogColor, below);
 
-  // Sonne: Scheibe + Hof + warmes Horizontleuchten
+  // Sonne: Scheibe + Hof + weicher Linsenglanz + warmes Horizontleuchten
   vec3 sunDirNorm = normalize(uSunDir);
   float sunDot = max(dot(dir, sunDirNorm), 0.0);
-  float sunDisc = smoothstep(0.99950, 0.99985, sunDot) * uSunDisc;
-  float sunHalo = pow(sunDot, 240.0) * 1.1 + pow(sunDot, 20.0) * 0.32;
+  float sunDisc = smoothstep(0.99945, 0.99982, sunDot) * uSunDisc;
+  float sunHalo = pow(sunDot, 240.0) * 1.25 + pow(sunDot, 22.0) * 0.34;
   float horizonMask = 1.0 - smoothstep(0.0, 0.5, abs(h));
-  float sunGlow = sunHalo * uSunDisc + pow(sunDot, 5.0) * horizonMask * 0.38 * uSunDisc;
-  color += uSunColor * (sunDisc * 7.0 + sunGlow) * (1.0 - uNight * 0.8);
+  // Breiter, weicher Glanz (Linsenglanz-Anmutung, ohne extra Post-Pass)
+  float lensGlow = pow(sunDot, 6.0) * 0.26 + pow(sunDot, 2.5) * 0.08;
+  float sunGlow = sunHalo * uSunDisc + (pow(sunDot, 5.0) * horizonMask * 0.42 + lensGlow * horizonMask) * uSunDisc;
+  color += uSunColor * (sunDisc * 7.5 + sunGlow) * (1.0 - uNight * 0.82);
 
-  // Mond: Scheibe + kühler Hof
+  // Mond: Scheibe + kühler Hof mit leichtem Ring
   float moonDot = max(dot(dir, normalize(uMoonDir)), 0.0);
   float moonDisc = smoothstep(0.99935, 0.99972, moonDot);
-  color += uMoonColor * (moonDisc * 1.2 + pow(moonDot, 70.0) * 0.32) * uNight * smoothstep(-0.05, 0.08, h);
+  float moonHalo = pow(moonDot, 70.0) * 0.36 + pow(moonDot, 14.0) * 0.1;
+  float moonRing = smoothstep(0.9990, 0.99935, moonDot) * (1.0 - moonDisc) * 0.12;
+  color += uMoonColor * (moonDisc * 1.25 + moonHalo + moonRing) * uNight * smoothstep(-0.05, 0.08, h);
 
-  // Sterne (nur nachts, hoch am Himmel)
+  // Sterne (nur nachts, hoch am Himmel): feine Sterne + wenige helle Sterne
   if (uNight > 0.01 && h > 0.0) {
-    vec3 cell = floor(dir * 210.0);
+    vec3 starPos = dir * 210.0;
+    vec3 cell = floor(starPos);
     float starHash = fract(sin(dot(cell, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-    float star = step(0.9974, starHash);
+    float dotDist = length(fract(starPos) - 0.5);
+    float star = step(0.9972, starHash) * (1.0 - smoothstep(0.06, 0.2, dotDist));
     float twinkle = 0.62 + 0.38 * sin(uTime * 2.1 + starHash * 140.0);
     float brightness = smoothstep(0.02, 0.22, h);
     color += vec3(0.80, 0.87, 1.0) * star * twinkle * brightness * uNight * uStarVisibility * 1.35;
+    if (uDetail > 0.6) {
+      // Feines, dünneres Sternenfeld für mehr Tiefe (runde Punkte, keine grossen Blöcke).
+      vec3 finePos = dir * 330.0;
+      vec3 fineCell = floor(finePos);
+      float fineHash = fract(sin(dot(fineCell, vec3(31.71, 12.13, 77.37))) * 24634.6345);
+      float fineDist = length(fract(finePos) - 0.5);
+      float fineStar = step(0.9976, fineHash) * (1.0 - smoothstep(0.05, 0.17, fineDist));
+      float fineTwinkle = 0.55 + 0.45 * sin(uTime * 1.7 + fineHash * 120.0);
+      vec3 tint = mix(vec3(0.78, 0.86, 1.0), vec3(1.0, 0.88, 0.72), fract(fineHash * 37.0));
+      color += tint * fineStar * fineTwinkle * brightness * uNight * uStarVisibility * 1.1;
+    }
   }
 
-  // Ziehende Wolken (FBM auf einer Himmels ebene, geschwindigkeitsabhängig driftend)
-  vec2 cloudUv = dir.xz / (max(h, 0.0) + 0.24) * 1.35;
+  // Ziehende Wolken: weicher Cumulus mit Sonnenbeleuchtung, Silberrand + hohe Zirrus-Schicht
+  vec2 cloudUv = dir.xz / (max(h, 0.0) + 0.24) * 1.55;
   cloudUv += vec2(uTime * 0.013, uTime * 0.0055) * uWind;
   float cloudNoise = cloudFbm(cloudUv);
+  float fakeLight = 0.5;
   if (uDetail < 0.99) {
     // Handy/Medium: günstigere Wolkenberechnung mit zwei statt vier Oktaven.
     float simpleCloud = valueNoise(cloudUv) * 0.62 + valueNoise(cloudUv * 2.07 + vec2(13.7, 7.3)) * 0.31;
     cloudNoise = mix(simpleCloud, cloudNoise, clamp((uDetail - 0.35) / 0.64, 0.0, 1.0));
   }
-  float threshold = mix(0.74, 0.47, clamp((uCloudCoverage - 0.3) / 0.3, 0.0, 1.0));
-  float cloud = smoothstep(threshold, threshold + 0.24, cloudNoise);
+  if (uDetail > 0.55) {
+    // Feine Wolkenkanten (Erosion) + zweite Probe in Sonnenrichtung für die helle Seite.
+    cloudNoise += (valueNoise(cloudUv * 5.3 + vec2(2.7, 9.1)) - 0.5) * 0.1;
+    vec2 sunUv = normalize(sunDirNorm.xz + vec2(0.0001)) * 0.22;
+    float litSample = cloudFbm(cloudUv + sunUv);
+    fakeLight = clamp((cloudNoise - litSample) * 2.6 + 0.42, 0.0, 1.0);
+  }
+  float threshold = mix(0.76, 0.47, clamp((uCloudCoverage - 0.3) / 0.3, 0.0, 1.0));
+  float cloud = smoothstep(threshold, threshold + 0.19, cloudNoise);
+  float cloudSoft = smoothstep(threshold - 0.07, threshold + 0.38, cloudNoise);
   float cloudFade = smoothstep(0.0, 0.16, h) * (1.0 - smoothstep(0.85, 1.0, h) * 0.35);
-  float cloudShade = smoothstep(threshold, threshold + 0.42, cloudNoise);
+  float cloudShade = mix(smoothstep(threshold, threshold + 0.42, cloudNoise), fakeLight, uDetail > 0.55 ? 0.55 : 0.0);
   vec3 cloudColor = mix(uCloudBottom, uCloudTop, cloudShade);
-  cloudColor += uSunColor * pow(sunDot, 6.0) * 0.4 * (1.0 - uNight * 0.7);
-  cloudColor += uMoonColor * pow(moonDot, 10.0) * 0.18 * uNight;
-  color = mix(color, cloudColor, cloud * cloudFade * 0.9);
+  // Tief stehende Sonne: Wolkenunterseiten rot/orange, Kanten goldener.
+  float lowSun = smoothstep(0.42, 0.06, abs(sunDirNorm.y)) * (1.0 - uNight * 0.85);
+  cloudColor = mix(cloudColor, cloudColor * uSunColor * 1.45 + uSunColor * 0.12, lowSun * 0.55 * (1.0 - cloudShade * 0.5));
+  float silver = pow(sunDot, 9.0) * (1.0 - cloudShade) * 1.15 + pow(sunDot, 3.0) * cloudSoft * 0.16;
+  cloudColor += uSunColor * silver * (1.0 - uNight * 0.75);
+  cloudColor += uMoonColor * pow(moonDot, 10.0) * 0.2 * uNight;
+  vec3 colorBeforeClouds = color;
+  color = mix(color, cloudColor, cloud * cloudFade * 0.92);
+  // Dünne hohe Cirrus-Schleier (nur High, günstig: eine Rauschprobe)
+  if (uDetail > 0.8) {
+    vec2 cirrusUv = cloudUv * 0.55 + vec2(uTime * 0.006, uTime * 0.002) * uWind;
+    float cirrus = smoothstep(0.56, 0.86, valueNoise(cirrusUv) * 0.7 + valueNoise(cirrusUv * 2.3 + 5.1) * 0.3);
+    vec3 cirrusColor = mix(uCloudTop, uCloudBottom, 0.35) + uSunColor * pow(sunDot, 4.0) * 0.35 * (1.0 - uNight * 0.8);
+    color = mix(color, mix(colorBeforeClouds, cirrusColor, 0.55), cirrus * cloudFade * 0.34);
+  }
 
   // Neon-Nacht: warmer/rosa Lichtschein der Stadt am Horizont
   float horizonBand = pow(1.0 - clamp(abs(h), 0.0, 1.0), 7.0);

@@ -17,6 +17,7 @@ function canvas2d(width: number, height: number): { canvas: HTMLCanvasElement; c
 }
 
 let flakeCache: THREE.CanvasTexture | null = null;
+let beadCache: THREE.CanvasTexture | null = null;
 let lensCache: THREE.CanvasTexture | null = null;
 let treadCache: THREE.CanvasTexture | null = null;
 const plateCache = new Map<string, THREE.CanvasTexture>();
@@ -50,6 +51,64 @@ export function getFlakeNormalMap(): THREE.CanvasTexture {
   flakeCache.repeat.set(2, 2);
   flakeCache.needsUpdate = true;
   return flakeCache;
+}
+
+/** Regentropfen auf dem Klarlack als Clearcoat-Normalmap (trocken deaktiviert). */
+export function getRainBeadNormalMap(): THREE.CanvasTexture {
+  if (beadCache) return beadCache;
+  const size = 256;
+  const { canvas, ctx } = canvas2d(size, size);
+  const img = ctx.createImageData(size, size);
+  const heights = new Float32Array(size * size);
+  let state = 0x51f15e;
+  const rand = (): number => {
+    state = (state * 1664525 + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+  // ~90 Tropfen mit weichem Kuppelprofil, kachelbar über Randabstand.
+  for (let d = 0; d < 90; d += 1) {
+    const cx = rand() * size;
+    const cy = rand() * size;
+    const radius = 2.5 + rand() * 6.5;
+    const strength = 0.45 + rand() * 0.55;
+    const rInt = Math.ceil(radius + 1);
+    for (let oy = -rInt; oy <= rInt; oy += 1) {
+      for (let ox = -rInt; ox <= rInt; ox += 1) {
+        const distSq = ox * ox + oy * oy;
+        if (distSq > radius * radius) continue;
+        const dome = Math.cos((Math.sqrt(distSq) / radius) * Math.PI * 0.5);
+        const px = ((Math.floor(cx + ox) % size) + size) % size;
+        const py = ((Math.floor(cy + oy) % size) + size) % size;
+        const idx = py * size + px;
+        heights[idx] = Math.min(1, (heights[idx] ?? 0) + dome * strength);
+      }
+    }
+  }
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      const hL = heights[y * size + ((x - 1 + size) % size)] ?? 0;
+      const hR = heights[y * size + ((x + 1) % size)] ?? 0;
+      const hU = heights[((y - 1 + size) % size) * size + x] ?? 0;
+      const hD = heights[((y + 1) % size) * size + x] ?? 0;
+      const nx = (hL - hR) * 1.6;
+      const ny = (hU - hD) * 1.6;
+      const nz = 1;
+      const len = Math.hypot(nx, ny, nz);
+      const i = (y * size + x) * 4;
+      img.data[i] = Math.round((nx / len * 0.5 + 0.5) * 255);
+      img.data[i + 1] = Math.round((ny / len * 0.5 + 0.5) * 255);
+      img.data[i + 2] = Math.round((nz / len * 0.5 + 0.5) * 255);
+      img.data[i + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  beadCache = new THREE.CanvasTexture(canvas);
+  beadCache.colorSpace = THREE.NoColorSpace;
+  beadCache.wrapS = THREE.RepeatWrapping;
+  beadCache.wrapT = THREE.RepeatWrapping;
+  beadCache.repeat.set(2.4, 2.4);
+  beadCache.needsUpdate = true;
+  return beadCache;
 }
 
 /** Prismen-/Riffelstruktur für Klarglas-Scheinwerfer. */

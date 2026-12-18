@@ -427,6 +427,7 @@ export class VehicleManager {
     rig.root.rotation.y = p.heading;
     rig.setSpotEnabled(isPlayer && !p.destroyed);
     rig.setWipers(isPlayer && !p.destroyed && this.rainIntensity > 0.25);
+    rig.setWetness(this.rainIntensity);
 
     // Blinker: blinkt beim Lenken und läuft kurz nach.
     if (isPlayer && !p.destroyed) {

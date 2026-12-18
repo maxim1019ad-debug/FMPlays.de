@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BLOOM_LAYER, enableBloom } from '../gfx/Materials';
-import { getFlakeNormalMap, getLensNormalMap, getPlateTexture, getTreadNormalMap } from './carTextures';
+import { getFlakeNormalMap, getLensNormalMap, getPlateTexture, getRainBeadNormalMap, getTreadNormalMap } from './carTextures';
 import type { VehicleTemplate, WheelKey } from './VehicleAssets';
 import { clamp, lerp, type VehicleSpec } from './vehicleData';
 
@@ -197,6 +197,7 @@ export class VehicleRig {
   private indicatorPhase = 0;
   private lightbarPhase = 0;
   private brakeGlow = 1.2;
+  private wetness = 0;
   private lodFar = false;
   private destroyedVisual = false;
   private disposed = false;
@@ -226,6 +227,9 @@ export class VehicleRig {
       // Metallic-Flake: feine Normalmap unter dem Klarlack
       normalMap: getFlakeNormalMap(),
       normalScale: new THREE.Vector2(0.05, 0.05),
+      // Regentropfen auf dem Klarlack (nur bei Regen aktiv, siehe setWetness).
+      clearcoatNormalMap: getRainBeadNormalMap(),
+      clearcoatNormalScale: new THREE.Vector2(0, 0),
       sheen: 0.18,
       sheenColor: new THREE.Color(0xffffff),
       sheenRoughness: 0.3,
@@ -1053,16 +1057,21 @@ export class VehicleRig {
       this.roofSignMaterial.emissiveIntensity = state.engineOn ? 1.5 + Math.sin(this.time * 3) * 0.15 : 0.1;
     }
 
-    // Schadens-/Zerstörungs-Look.
+    // Schadens-/Zerstörungs-Look + Regenglanz (Tropfen auf dem Klarlack).
     this.destroyedVisual = state.healthFrac <= 0;
     const soot = clamp(1 - state.healthFrac * 1.5, 0, 1);
+    const wet = clamp(this.wetness, 0, 1);
     if (this.destroyedVisual) {
       this.bodyMaterial.color.setHex(0x1b1b1d);
       this.bodyMaterial.roughness = 0.92;
       this.bodyMaterial.clearcoat = 0.1;
+      this.bodyMaterial.clearcoatNormalScale.set(0, 0);
     } else {
-      this.bodyMaterial.roughness = lerp(0.3, 0.72, soot);
+      this.bodyMaterial.roughness = lerp(0.3, 0.72, soot) * (1 - 0.18 * wet);
       this.bodyMaterial.clearcoat = 1.0;
+      this.bodyMaterial.clearcoatRoughness = lerp(0.035, 0.014, wet);
+      this.bodyMaterial.envMapIntensity = 1.7 + wet * 0.5;
+      this.bodyMaterial.clearcoatNormalScale.set(0.55 * wet, 0.55 * wet);
     }
 
     // Scheibenwischer: wischen nur, wenn aktiv (Regen) und nicht im Fern-LOD.
@@ -1085,6 +1094,11 @@ export class VehicleRig {
   /** Schaltet die Scheibenwischer an/aus (sichtbar nur bei Regen am Spielerauto). */
   setWipers(active: boolean): void {
     this.wiperActive = active;
+  }
+
+  /** Regenstärke 0..1: nasser, glänzender Lack mit feinen Tropfen. */
+  setWetness(value: number): void {
+    this.wetness = clamp(Number.isFinite(value) ? value : 0, 0, 1);
   }
 
   /** Aktiviert/deaktiviert das echte SpotLight (nur für das Spielerauto). */
