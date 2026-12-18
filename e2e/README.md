@@ -1,0 +1,44 @@
+# Web GTA – Browser-End-to-End-Test
+
+Wiederholbarer Playwright-Test für `/webgta` (`web-gta.html`). Er spielt den kompletten Ablauf
+durch: Laden, Startmenü, Bewegung, Fahrzeug, Kampf, Verkehr, Menü/Save, Neustart, Touch-Steuerung
+(844×390 und 390×844) und Performance/Speicher. Screenshots landen in `e2e/screenshots/`,
+alle Checks in `e2e/results/last-run.json`.
+
+## Voraussetzungen
+
+```bash
+npm ci
+npm i --no-save playwright        # nicht in package.json speichern (parallele Chats)
+npx playwright install chromium   # lädt Chromium + Headless-Shell (~130 MB)
+```
+
+Dev-Server starten (Vite, Port 3005, oder eigener Port):
+
+```bash
+__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=<preview-host> npx vite --host 0.0.0.0 --port 3005
+```
+
+## Ausführen
+
+```bash
+node e2e/webgta-e2e.mjs
+# anderer Server / anderer Port:
+WEBGTA_URL=http://localhost:4173/web-gta.html node e2e/webgta-e2e.mjs
+# ohne 60-s-Fahrtest:
+WEBGTA_SKIP_LEAK=1 node e2e/webgta-e2e.mjs
+```
+
+Exit-Code 0 = alle Checks grün, 1 = mindestens ein Check rot (inklusive der bewusst
+fehlschlagenden Checks für die bekannten Fehler aus `docs/WEB_GTA_TESTBERICHT.md`).
+
+## Hinweise
+
+- Der Test steuert das echte Spiel über Tastatur, Maus, Touch (CDP `Input.dispatchTouchEvent`)
+  und die Debug-Schnittstelle `window.__webgta` (nur lesen/teleportieren für reproduzierbare
+  Ausgangslagen). Produktivcode unter `src/webgta/` wird nicht verändert.
+- Im Headless-Browser der Freebuff-VM rendert WebGL per Software (SwiftShader) mit ca. 2 fps.
+  Deshalb sind Wartezeiten großzügig; auf einem Rechner mit GPU läuft der Test deutlich schneller.
+  Der 60-s-Fahrtest misst dann auch deutlich mehr Spielzeit.
+- Der Touch-Modus wird im Test über das Startmenü auf „An" gestellt, weil die Erkennung
+  `device.mobile` an der User-Agent-Kennung hängt (siehe Bericht, Punkt M2).
