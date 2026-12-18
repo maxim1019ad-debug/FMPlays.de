@@ -9,57 +9,120 @@ import {
 } from './GraphicsPresets.ts';
 import { fbm2D, hash2D, hexToLinearRgb, mulberry32, valueNoise2D } from './noise.ts';
 
-test('Presets: Low ohne Schatten/Bloom, High mit vollem Bloom und dichter Stadt', () => {
-  assert.deepEqual([...GRAPHICS_PRESET_NAMES], ['low', 'medium', 'high']);
+test('Presets: vier Stufen Niedrig/Mittel/Hoch/Ultra mit klaren Schaltern', () => {
+  assert.deepEqual([...GRAPHICS_PRESET_NAMES], ['low', 'medium', 'high', 'ultra']);
   const low = GRAPHICS_PRESETS.low;
   const medium = GRAPHICS_PRESETS.medium;
   const high = GRAPHICS_PRESETS.high;
+  const ultra = GRAPHICS_PRESETS.ultra;
 
+  assert.equal(low.label, 'Niedrig');
+  assert.equal(medium.label, 'Mittel');
+  assert.equal(high.label, 'Hoch');
+  assert.equal(ultra.label, 'Ultra');
+
+  // Niedrig: alles Teure aus, flüssig auf mittleren Handys.
   assert.equal(low.shadows, false);
   assert.equal(low.bloom, false);
   assert.equal(low.antialias, false);
+  assert.equal(low.ssao, false);
+  assert.equal(low.colorGrading, false);
+  assert.equal(low.vignette, 0);
+  assert.equal(low.filmGrain, 0);
+  assert.equal(low.reflections, false);
+  assert.equal(low.contactShadows, false);
+  assert.equal(low.maxFps, 30);
+  assert.equal(low.hdri, false);
+  assert.equal(low.atmosphere, false);
+  assert.equal(low.rainEnabled, false);
+  assert.equal(low.anisotropy, 1);
+
+  // Mittel: Kompromiss mit Schatten und Bloom, aber ohne SSAO/Reflexionen.
   assert.equal(medium.shadows, true);
   assert.equal(medium.bloom, true);
-  assert.equal(high.bloom, true);
+  assert.equal(medium.ssao, false);
+  assert.equal(medium.colorGrading, true);
+  assert.equal(medium.reflections, false);
+  assert.equal(medium.contactShadows, false);
+  assert.equal(medium.antialias, false);
+
+  // Hoch/Ultra: volle Post-Pipeline, Schatten, Reflexionen, Kontaktschatten.
+  for (const preset of [high, ultra]) {
+    assert.equal(preset.bloom, true);
+    assert.equal(preset.antialias, true);
+    assert.equal(preset.shadows, true);
+    assert.equal(preset.ssao, true);
+    assert.equal(preset.colorGrading, true);
+    assert.equal(preset.reflections, true);
+    assert.equal(preset.contactShadows, true);
+    assert.ok(preset.vignette > 0);
+    assert.ok(preset.filmGrain > 0);
+    assert.equal(preset.hdri, true);
+    assert.equal(preset.rainEnabled, true);
+    assert.ok(preset.fogDensityScale >= 1);
+    assert.ok(preset.renderDistance >= medium.renderDistance);
+    assert.ok(preset.particleBudget >= medium.particleBudget);
+    assert.ok(preset.trafficDensity >= medium.trafficDensity);
+    assert.ok(preset.pedestrianDensity >= medium.pedestrianDensity);
+    assert.ok(preset.anisotropy > medium.anisotropy);
+  }
+
+  // Ultra ist überall mindestens so stark wie Hoch und bei den Kerntreibern klar stärker.
   assert.equal(high.bloomResolutionScale, 1);
+  assert.equal(ultra.bloomResolutionScale, 1);
+  assert.ok(ultra.shadowMapSize > high.shadowMapSize);
   assert.ok(high.shadowMapSize > medium.shadowMapSize);
-  assert.ok(high.trafficDensity > medium.trafficDensity && medium.trafficDensity > low.trafficDensity);
-  assert.ok(high.renderDistance > medium.renderDistance && medium.renderDistance > low.renderDistance);
-  assert.ok(high.particleBudget > medium.particleBudget && medium.particleBudget > low.particleBudget);
-  assert.ok(high.textureSize >= medium.textureSize && medium.textureSize >= low.textureSize);
-  assert.ok(high.pixelRatioCap >= medium.pixelRatioCap && medium.pixelRatioCap >= low.pixelRatioCap);
+  assert.ok(ultra.trafficDensity > high.trafficDensity && high.trafficDensity > medium.trafficDensity);
+  assert.ok(medium.trafficDensity > low.trafficDensity);
+  assert.ok(ultra.renderDistance > high.renderDistance && high.renderDistance > medium.renderDistance);
+  assert.ok(medium.renderDistance > low.renderDistance);
+  assert.ok(ultra.particleBudget > high.particleBudget && high.particleBudget > medium.particleBudget);
+  assert.ok(medium.particleBudget > low.particleBudget);
+  assert.ok(ultra.anisotropy > high.anisotropy && high.anisotropy > medium.anisotropy);
+  assert.ok(ultra.textureSize >= high.textureSize && high.textureSize > medium.textureSize);
+  assert.ok(ultra.pixelRatioCap >= high.pixelRatioCap && high.pixelRatioCap > medium.pixelRatioCap);
+  assert.ok(ultra.skyDetail >= high.skyDetail && high.skyDetail > medium.skyDetail);
+  assert.ok(ultra.fogDensityScale >= high.fogDensityScale);
   assert.equal(getPreset('medium').name, 'medium');
-  assert.equal(isValidPresetName('ultra'), false);
+  assert.equal(getPreset('ultra').name, 'ultra');
+  assert.equal(isValidPresetName('ultra'), true);
   assert.equal(isValidPresetName('high'), true);
+  assert.equal(isValidPresetName('extrem'), false);
 });
 
-test('Geräteerkennung wählt ein sinnvolles Start-Preset', () => {
+test('Geräteerkennung: Handy Standard Mittel, PC Standard Hoch, schwache Geräte Niedrig', () => {
   const base = { hardwareConcurrency: 8, deviceMemoryGb: 8, devicePixelRatio: 2, reducedMotion: false };
+  // PC: Standard Hoch, schwacher PC Mittel, nie automatisch Ultra.
   assert.equal(detectDefaultPreset({ ...base, mobile: false }), 'high');
   assert.equal(detectDefaultPreset({ ...base, mobile: false, hardwareConcurrency: 4 }), 'medium');
   assert.equal(detectDefaultPreset({ ...base, mobile: false, deviceMemoryGb: 4 }), 'medium');
+  // Handy: Standard Mittel, auch bei kleinem Bildschirm; schwache Geräte Niedrig.
   assert.equal(detectDefaultPreset({ ...base, mobile: true }), 'medium');
+  assert.equal(detectDefaultPreset({ ...base, mobile: true, smallScreen: true }), 'medium');
+  assert.equal(detectDefaultPreset({ ...base, mobile: true, hardwareConcurrency: 4 }), 'low');
+  assert.equal(detectDefaultPreset({ ...base, mobile: true, deviceMemoryGb: 3 }), 'low');
   assert.equal(detectDefaultPreset({ ...base, mobile: true, hardwareConcurrency: 4, deviceMemoryGb: 3 }), 'low');
-  // Kleine Handy-Bildschirme starten immer auf Low (auch mit vielen Kernen).
-  assert.equal(detectDefaultPreset({ ...base, mobile: true, smallScreen: true }), 'low');
-  assert.equal(detectDefaultPreset({ ...base, mobile: false, smallScreen: true }), 'medium');
 });
 
 test('Presets: Handy-/Desktop-Schalter (Chunk-Radius, FPS-Limit, Auflösung, Schatten)', () => {
   const low = GRAPHICS_PRESETS.low;
   const medium = GRAPHICS_PRESETS.medium;
   const high = GRAPHICS_PRESETS.high;
+  const ultra = GRAPHICS_PRESETS.ultra;
   assert.equal(low.maxFps, 30);
   assert.equal(medium.maxFps, 60);
   assert.equal(high.maxFps, 60);
+  assert.equal(ultra.maxFps, 60);
   assert.ok(low.chunkRadius < medium.chunkRadius);
-  assert.ok(low.minResolutionScale >= 0.6 && high.minResolutionScale <= 1);
+  assert.ok(ultra.chunkRadius >= high.chunkRadius);
+  assert.ok(low.minResolutionScale >= 0.6 && ultra.minResolutionScale <= 1);
   assert.equal(low.hdri, false);
   assert.equal(high.hdri, true);
   assert.equal(low.antialias, false);
   assert.ok(medium.shadowMapSize < high.shadowMapSize);
   assert.ok(low.textureSize < medium.textureSize && medium.textureSize < high.textureSize);
   assert.ok(low.skyDetail < high.skyDetail);
+  assert.ok(low.detailLevel < medium.detailLevel && medium.detailLevel < high.detailLevel);
 });
 
 test('Rauschhelfer sind deterministisch und bleiben im gültigen Bereich', () => {

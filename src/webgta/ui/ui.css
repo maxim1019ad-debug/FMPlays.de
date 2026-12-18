@@ -2655,3 +2655,21 @@
   color: #9fdfff;
   vertical-align: middle;
 }
+
+/* Grafikstufen (Niedrig/Mittel/Hoch/Ultra): 2x2-Raster, Buttons immer mindestens 44 px
+   (auch im kompakten Querformat am Handy). Steht bewusst am Dateiende, damit es die
+   kompakten Menü-Regeln überschreibt. */
+.wg-menu-panel .wg-menu-row.wg-menu-row--presets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.wg-menu-panel .wg-menu-row.wg-menu-row--presets .wg-menu-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 6px;
+  font-size: 12px;
+  line-height: 1.1;
+  touch-action: manipulation;
+}

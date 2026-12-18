@@ -360,7 +360,7 @@ export function heatToSave(heat: number): number {
 }
 
 function isPresetName(value: unknown): value is GraphicsPresetName {
-  return value === 'low' || value === 'medium' || value === 'high';
+  return value === 'low' || value === 'medium' || value === 'high' || value === 'ultra';
 }
 
 function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {

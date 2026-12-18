@@ -31,7 +31,7 @@ import { getRoadGraph, getSignalGroupColor, nodeIdAt, type RoadGraphNode } from 
 import type { AssetLibrary } from './assets';
 import type { SignalColor, SignalGroup } from './types';
 import { enableBloom } from '../gfx/Materials';
-import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
+import { GRAPHICS_PRESETS, type GraphicsPresetName } from '../gfx/GraphicsPresets';
 import { lodKeyFor } from './assetLods';
 import { STREET_SIGN_NAMES } from './decals';
 import { buildAtlasQuads, type AtlasQuad } from './atlasBatch';
@@ -209,7 +209,7 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
   const lampGlowBuilder = new GeoBuilder();
   const presetName = res.preset ?? 'high';
   const detailed = presetName !== 'low';
-  const quality = presetName === 'low' ? 0 : presetName === 'medium' ? 1 : 2;
+  const quality = Math.max(0, Math.min(2, GRAPHICS_PRESETS[presetName].detailLevel));
   const farLod = res.lod === 'far';
 
   const merged: THREE.BufferGeometry[] = [];

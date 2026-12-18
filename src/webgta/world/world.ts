@@ -237,6 +237,10 @@ export class World {
     const cfg = GRAPHICS_PRESETS[preset];
     this.setViewDistance(cfg.chunkViewDistance);
     this.setChunkRadius(cfg.chunkRadius);
+    // Textur-Anisotropie wirkt sofort auf alle geladenen Straßen-/Gebäude-Texturen.
+    this.realTextures?.setAnisotropy(cfg.anisotropy);
+    this.materials?.setAnisotropy(cfg.anisotropy);
+    this.options.textures.setAnisotropy(cfg.anisotropy);
     const detailChanged = !!this.resources && this.resources.preset !== preset;
     if (this.resources) this.resources.preset = preset;
     if (detailChanged && this.streamer) {

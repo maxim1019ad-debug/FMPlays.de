@@ -1,6 +1,6 @@
 /** Grafik-Presets: ein Ort für alle Performance-/Qualitäts-Schalter. */
 
-export type GraphicsPresetName = 'low' | 'medium' | 'high';
+export type GraphicsPresetName = 'low' | 'medium' | 'high' | 'ultra';
 
 export interface GraphicsPreset {
   name: GraphicsPresetName;
@@ -18,6 +18,16 @@ export interface GraphicsPreset {
   bloomStrength: number;
   bloomRadius: number;
   bloomThreshold: number;
+  /** Umgebungsverdeckung (SSAO) in der Post-Pipeline. */
+  ssao: boolean;
+  /** Stärke der Umgebungsverdeckung 0..1. */
+  ssaoIntensity: number;
+  /** Farbfilter / Color Grading (Neon-Bay-Look) in der Post-Pipeline. */
+  colorGrading: boolean;
+  /** Vignette-Stärke 0..1 (0 = aus). */
+  vignette: number;
+  /** Filmkörnung 0..1 (0 = aus). */
+  filmGrain: number;
   /** Multiplikator auf die Nebeldichte aus dem Tag-/Nacht-Zyklus. */
   fogDensityScale: number;
   renderDistance: number;
@@ -25,6 +35,8 @@ export interface GraphicsPreset {
   chunkViewDistance: number;
   /** Chunk-Radius in Chunk-Einheiten (160 m), unabhängig von der Sichtweite. */
   chunkRadius: number;
+  /** Detailstufe der gebackenen Chunks (0 = leicht, 1 = mittel, 2 = voll). */
+  detailLevel: number;
   /** Bildratenlimit (0 = unbegrenzt). */
   maxFps: number;
   /** Untergrenze der dynamischen Auflösungsskalierung (0.6..1.0). */
@@ -42,14 +54,18 @@ export interface GraphicsPreset {
   rainEnabled: boolean;
   /** Vögel, Flugzeugblinker, Neon-Wasserreflexionen (Low: aus). */
   atmosphere: boolean;
+  /** Spiegelungen auf nassem Asphalt bei Regen (Neon-Streifen, 1 InstancedMesh). */
+  reflections: boolean;
+  /** Kontaktschatten unter Fahrzeugen (1 InstancedMesh). */
+  contactShadows: boolean;
   summary: string;
 }
 
 export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPresetName, GraphicsPreset>> = {
   low: {
     name: 'low',
-    label: 'Low',
-    pixelRatioCap: 1,
+    label: 'Niedrig',
+    pixelRatioCap: 0.9,
     antialias: false,
     shadows: false,
     shadowMapSize: 512,
@@ -60,26 +76,34 @@ export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPresetName, GraphicsPrese
     bloomStrength: 0.35,
     bloomRadius: 0.4,
     bloomThreshold: 0.5,
-    fogDensityScale: 1.25,
+    ssao: false,
+    ssaoIntensity: 0,
+    colorGrading: false,
+    vignette: 0,
+    filmGrain: 0,
+    fogDensityScale: 1.2,
     renderDistance: 240,
     chunkViewDistance: 120,
     chunkRadius: 1,
+    detailLevel: 0,
     maxFps: 30,
     minResolutionScale: 0.6,
     skyDetail: 0.35,
     hdri: false,
     trafficDensity: 0.35,
     pedestrianDensity: 0.3,
-    particleBudget: 250,
+    particleBudget: 220,
     textureSize: 512,
     anisotropy: 1,
     rainEnabled: false,
     atmosphere: false,
-    summary: 'Keine Schatten, kein Bloom, 512-px-Texturen, 3×3 Chunks, 30 FPS, wenig Verkehr – für Handys.',
+    reflections: false,
+    contactShadows: false,
+    summary: 'Alles Teure aus: keine Schatten, kein Bloom, kein SSAO, 512-px-Texturen, wenig Verkehr, 30 FPS – für mittlere Handys.',
   },
   medium: {
     name: 'medium',
-    label: 'Medium',
+    label: 'Mittel',
     pixelRatioCap: 1.5,
     antialias: false,
     shadows: true,
@@ -91,10 +115,16 @@ export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPresetName, GraphicsPrese
     bloomStrength: 0.38,
     bloomRadius: 0.45,
     bloomThreshold: 0.55,
+    ssao: false,
+    ssaoIntensity: 0,
+    colorGrading: true,
+    vignette: 0.16,
+    filmGrain: 0.012,
     fogDensityScale: 1.05,
     renderDistance: 380,
     chunkViewDistance: 180,
     chunkRadius: 2,
+    detailLevel: 1,
     maxFps: 60,
     minResolutionScale: 0.65,
     skyDetail: 0.7,
@@ -106,11 +136,13 @@ export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPresetName, GraphicsPrese
     anisotropy: 4,
     rainEnabled: true,
     atmosphere: true,
-    summary: 'Schatten 1024 px, halbes Bloom, 1024-px-Texturen, mittlere Details – Standard für starke Handys und Laptops.',
+    reflections: false,
+    contactShadows: false,
+    summary: 'Guter Kompromiss: Schatten 1024 px, halbes Bloom, leichte Farbfilter, 1024-px-Texturen, mittlere Details – Standard am Handy.',
   },
   high: {
     name: 'high',
-    label: 'High',
+    label: 'Hoch',
     pixelRatioCap: 2,
     antialias: true,
     shadows: true,
@@ -122,10 +154,16 @@ export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPresetName, GraphicsPrese
     bloomStrength: 0.5,
     bloomRadius: 0.5,
     bloomThreshold: 0.55,
-    fogDensityScale: 1,
+    ssao: true,
+    ssaoIntensity: 0.75,
+    colorGrading: true,
+    vignette: 0.24,
+    filmGrain: 0.022,
+    fogDensityScale: 1.02,
     renderDistance: 700,
     chunkViewDistance: 260,
     chunkRadius: 2,
+    detailLevel: 2,
     maxFps: 60,
     minResolutionScale: 0.75,
     skyDetail: 1,
@@ -137,11 +175,52 @@ export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPresetName, GraphicsPrese
     anisotropy: 8,
     rainEnabled: true,
     atmosphere: true,
-    summary: 'Schatten 2048 px, volles Bloom, 2048-px-Texturen, dichte Stadt, hohe Sichtweite – für Desktop-GPUs.',
+    reflections: true,
+    contactShadows: true,
+    summary: 'Schatten 2048 px, volles Bloom, SSAO, Color Grading, Vignette, Filmkorn, nasse Straßen-Reflexionen, Kontaktschatten, dichte Stadt – für PC-GPUs.',
+  },
+  ultra: {
+    name: 'ultra',
+    label: 'Ultra',
+    pixelRatioCap: 2,
+    antialias: true,
+    shadows: true,
+    shadowMapSize: 4096,
+    shadowCameraSize: 85,
+    shadowUpdateHz: 60,
+    bloom: true,
+    bloomResolutionScale: 1,
+    bloomStrength: 0.58,
+    bloomRadius: 0.55,
+    bloomThreshold: 0.52,
+    ssao: true,
+    ssaoIntensity: 1,
+    colorGrading: true,
+    vignette: 0.3,
+    filmGrain: 0.03,
+    fogDensityScale: 1.12,
+    renderDistance: 950,
+    chunkViewDistance: 340,
+    chunkRadius: 3,
+    detailLevel: 2,
+    maxFps: 60,
+    minResolutionScale: 0.85,
+    skyDetail: 1,
+    hdri: true,
+    trafficDensity: 1.25,
+    pedestrianDensity: 1.25,
+    particleBudget: 2400,
+    textureSize: 2048,
+    anisotropy: 16,
+    rainEnabled: true,
+    atmosphere: true,
+    reflections: true,
+    contactShadows: true,
+    summary: 'Maximale Grafik: Schatten 4096 px, SSAO volle Stärke, kräftiges Bloom, dichter Nebel, mehr Verkehr, weite Sicht, 16× Texturfilter – nur für starke PCs.',
   },
 };
 
-export const GRAPHICS_PRESET_NAMES: readonly GraphicsPresetName[] = ['low', 'medium', 'high'];
+export const GRAPHICS_PRESET_NAMES: readonly GraphicsPresetName[] = ['low', 'medium', 'high', 'ultra'];
 
 export interface DeviceInfo {
   mobile: boolean;
@@ -155,16 +234,14 @@ export interface DeviceInfo {
 
 /**
  * Leitet aus Geräte-Eigenschaften ein sinnvolles Start-Preset ab.
- * Handy/Touch: Low (kleine Bildschirme oder schwache Geräte) bzw. Medium bei starken Geräten.
- * Desktop: High, bei schwacher Hardware Medium.
+ * Handy: Standard Mittel, schwache Geräte (wenig Kerne/RAM) Niedrig.
+ * Desktop: Standard Hoch, schwache Hardware Mittel. Ultra wird nie automatisch gewählt.
  */
 export function detectDefaultPreset(info: DeviceInfo): GraphicsPresetName {
   if (info.mobile) {
-    if (info.smallScreen) return 'low';
-    if (info.hardwareConcurrency >= 6 && info.deviceMemoryGb >= 4) return 'medium';
-    return 'low';
+    if (info.hardwareConcurrency <= 4 || info.deviceMemoryGb <= 3) return 'low';
+    return 'medium';
   }
-  if (info.smallScreen) return 'medium';
   if (info.hardwareConcurrency <= 4 || info.deviceMemoryGb <= 4) return 'medium';
   return 'high';
 }
@@ -208,5 +285,5 @@ export function getPreset(name: GraphicsPresetName): GraphicsPreset {
 }
 
 export function isValidPresetName(value: unknown): value is GraphicsPresetName {
-  return value === 'low' || value === 'medium' || value === 'high';
+  return value === 'low' || value === 'medium' || value === 'high' || value === 'ultra';
 }

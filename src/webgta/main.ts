@@ -22,6 +22,7 @@ import {
 import { GameRenderer } from './gfx/GameRenderer';
 import { WEATHER_LABELS, type WeatherKind } from './gfx/weather';
 import {
+  GRAPHICS_PRESETS,
   GRAPHICS_PRESET_NAMES,
   detectDefaultPreset,
   isValidPresetName,
@@ -815,7 +816,9 @@ async function boot(): Promise<void> {
   // Scheinwerferkegel am Boden + Blaulicht-Reflexionen für Fahrzeuge in Kameranähe.
   const updateNightLights = (dt: number): void => {
     const lights = renderer.nightLights;
+    const contacts = renderer.contactShadows;
     lights.begin();
+    contacts.begin();
     const cam = renderer.camera.position;
     const maxDistSq = 95 * 95;
     let phase = 0;
@@ -827,6 +830,7 @@ async function boot(): Promise<void> {
       if (dx * dx + dz * dz > maxDistSq) continue;
       const isActive = vehicles.manager.active === entry;
       lights.addHeadlightBeam(p.x, p.z, p.heading, isActive ? 1 : 0.8);
+      contacts.add(p.x, p.z, p.heading, p.spec.halfWidth, p.spec.halfLength);
       if (p.spec.hasLightbar) {
         lights.addLightbarGlow(p.x, p.z, p.heading, phase * 1.7);
         phase += 1;
@@ -838,6 +842,7 @@ async function boot(): Promise<void> {
       const dz = car.z - cam.z;
       if (dx * dx + dz * dz > maxDistSq) continue;
       lights.addHeadlightBeam(car.x, car.z, car.heading, 0.85);
+      contacts.add(car.x, car.z, car.heading, 1.0, car.spec.length * 0.5);
     }
     // Polizeiautos: PoliceSystem bleibt unangetastet, die gepoolten Autos werden nur gelesen.
     const policeCars = (
@@ -857,6 +862,7 @@ async function boot(): Promise<void> {
         const dz = p.z - cam.z;
         if (dx * dx + dz * dz > maxDistSq) continue;
         lights.addHeadlightBeam(p.x, p.z, p.heading, 0.95);
+        contacts.add(p.x, p.z, p.heading, 1.0, 2.3);
         if (car.mode === 'pursue' || car.mode === 'roadblock') {
           lights.addLightbarGlow(p.x, p.z, p.heading, phase * 1.7);
           phase += 1;
@@ -864,6 +870,7 @@ async function boot(): Promise<void> {
       }
     }
     lights.end(dt, elapsedSeconds, renderer.dayState.nightFactor);
+    contacts.end();
   };
 
   // Spielerfahrzeuge gegen die echte Stadt kollidieren lassen (vorher nur Showcase-Boxen
@@ -2103,6 +2110,8 @@ async function boot(): Promise<void> {
       phase: dayState.phase,
       hours: dayState.timeHours,
       preset: renderer.preset.name,
+      presetLabel: renderer.preset.label,
+      graphics: renderer.graphicsState,
       fps: loop.fps,
       phaseLabel: dayState.phaseLabel,
       nightFactor: renderer.dayState.nightFactor,
@@ -2277,7 +2286,7 @@ async function boot(): Promise<void> {
 
   // Bus-Verdrahtung für HUD/Telemetrie (Demonstration der Event-Verträge).
   bus.on('onPresetChange', ({ preset }) => {
-    loop.maxFps = preset === 'low' ? 30 : 60;
+    loop.maxFps = GRAPHICS_PRESETS[preset].maxFps;
     traffic.setPreset(preset);
     if (presetButtons.some((button) => button.dataset.preset === preset)) {
       qualityEl.textContent = renderer.preset.label;

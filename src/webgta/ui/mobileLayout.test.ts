@@ -25,6 +25,26 @@ test('Hochformat: Nähe-Hinweise stehen über Navi-Panel und Minimap (kein Tap-A
   assert.match(block, /bottom:\s*calc\(max\(16px, env\(safe-area-inset-bottom\)\) \+ 140px \+ 124px \+ 6px \+ 96px \+ 12px\)/);
 });
 
+test('Grafikstufen: vier Stufen im Menü, Buttons mindestens 44 px, Ultra wählbar', () => {
+  const menus = read('src/webgta/ui/Menus.ts');
+  for (const label of ['Niedrig', 'Mittel', 'Hoch', 'Ultra']) {
+    assert.ok(menus.includes(`'${label}'`), `Grafikstufe ${label} fehlt im Menü`);
+  }
+  assert.match(menus, /\['ultra', 'Ultra'\]/);
+  assert.match(menus, /value === 'ultra'/, 'Ultra-Klick muss angenommen werden');
+  // start- und Pausenmenü nutzen beide settingsHtml() → beide haben die vier Stufen.
+  const settingsUses = menus.match(/\$\{settingsHtml\(\)\}/g) ?? [];
+  assert.ok(settingsUses.length >= 2, 'Grafikstufen müssen im Start- und Pausenmenü stehen');
+  const uiCss = read('src/webgta/ui/ui.css');
+  // Die Preset-Buttons liegen in .wg-menu-row und erben min-height/min-width 44px.
+  assert.match(uiCss, /\.wg-menu-row \.wg-menu-btn\s*\{[^}]*min-height:\s*44px;[^}]*min-width:\s*44px;/);
+  assert.match(uiCss, /\.wg-preset-btn\.is-active/);
+  const html = read('web-gta.html');
+  for (const preset of ['low', 'medium', 'high', 'ultra']) {
+    assert.ok(html.includes(`data-preset="${preset}"`), `Engine-Vorschau-Button ${preset} fehlt`);
+  }
+});
+
 test('Nähe-Hinweise sind mindestens 44 px hoch', () => {
   const uiCss = read('src/webgta/ui/ui.css');
   const missionsCss = read('src/webgta/missions/missions.css');

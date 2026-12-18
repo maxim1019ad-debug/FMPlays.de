@@ -87,6 +87,8 @@ export interface WorldMaterials {
   setWindowGlow(glow: number): void;
   /** Wetter auf Materialien anwenden: Nässe 0..1 (Pfützen/Straße), Bewölkung 0..1, Regen 0..1. */
   setWeather(wetness: number, cloudiness: number, rain: number): void;
+  /** Setzt die Textur-Anisotropie der Material-Texturen (Grafikstufe). */
+  setAnisotropy(value: number): void;
   updateWater(timeSeconds: number, wind?: number): void;
   dispose(): void;
 }
@@ -705,6 +707,14 @@ export function createWorldMaterials(
       water.normalScale.setScalar(0.72 + cloud * 0.1 + pour * 0.14);
       water.color.setRGB(0.055 * (1 - cloud * 0.28), 0.357 * (1 - cloud * 0.22), 0.459 * (1 - cloud * 0.18));
       foam.opacity = 0.32 + cloud * 0.08 + pour * 0.12;
+    },
+    setAnisotropy(value: number): void {
+      const aniso = Math.max(1, Math.round(Number.isFinite(value) ? value : 1));
+      for (const texture of ownedTextures) {
+        if (texture.anisotropy === aniso) continue;
+        texture.anisotropy = aniso;
+        texture.needsUpdate = true;
+      }
     },
     updateWater(timeSeconds: number, wind = 0.2): void {
       const speed = 0.6 + Math.max(0, Math.min(1, wind)) * 1.6;

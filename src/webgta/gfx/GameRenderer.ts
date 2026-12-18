@@ -3,6 +3,8 @@ import { RainSystem } from '../vfx/RainSystem';
 import { Atmosphere } from '../vfx/Atmosphere';
 import { NightLights } from '../vfx/NightLights';
 import { VfxSystem } from '../vfx/VfxSystem';
+import { ContactShadows } from '../vfx/ContactShadows';
+import { WetRoadReflections } from '../vfx/WetRoadReflections';
 import { WATERLINE_Z } from '../world/cityPlan';
 import { evaluateDayCycle, type DayCycleState } from './dayCycle';
 import { WeatherSystem, applyWeatherToDayState, type WeatherState } from './weather';
@@ -58,6 +60,10 @@ export class GameRenderer {
   readonly nightLights: NightLights;
   /** Wetterzustand (klar/bewölkt/Regen) mit weichen Übergängen. */
   readonly weather: WeatherSystem;
+  /** Spiegelungen auf nassem Asphalt (High/Ultra, 1 Draw Call). */
+  readonly wetReflections: WetRoadReflections;
+  /** Kontaktschatten unter Fahrzeugen (High/Ultra, 1 Draw Call). */
+  readonly contactShadows: ContactShadows;
 
   private post: PostProcessor | null = null;
   private currentPreset: GraphicsPreset;
@@ -165,6 +171,14 @@ export class GameRenderer {
     this.nightLights = new NightLights();
     this.scene.add(this.nightLights.root);
 
+    this.wetReflections = new WetRoadReflections();
+    this.wetReflections.setEnabled(preset.reflections);
+    this.scene.add(this.wetReflections.root);
+
+    this.contactShadows = new ContactShadows();
+    this.contactShadows.setEnabled(preset.contactShadows);
+    this.scene.add(this.contactShadows.root);
+
     this.weather = new WeatherSystem();
     this.rain.setWaterSurface(WATERLINE_Z, -0.32);
 
@@ -187,6 +201,41 @@ export class GameRenderer {
 
   get preset(): GraphicsPreset {
     return this.currentPreset;
+  }
+
+  /** Aktuelle, wirksame Render-Schalter (für Debug/HUD/Tests). */
+  get graphicsState(): {
+    preset: GraphicsPresetName;
+    pixelRatio: number;
+    shadows: boolean;
+    shadowMapSize: number;
+    bloom: boolean;
+    ssao: boolean;
+    colorGrading: boolean;
+    vignette: number;
+    filmGrain: number;
+    reflections: boolean;
+    contactShadows: boolean;
+    antialias: boolean;
+    renderDistance: number;
+    fogDensity: number;
+  } {
+    return {
+      preset: this.currentPreset.name,
+      pixelRatio: Math.round(this.renderer.getPixelRatio() * 1000) / 1000,
+      shadows: this.renderer.shadowMap.enabled,
+      shadowMapSize: this.currentPreset.shadowMapSize,
+      bloom: !!this.post,
+      ssao: !!this.post?.ssaoPass,
+      colorGrading: !!this.post && this.currentPreset.colorGrading,
+      vignette: this.currentPreset.vignette,
+      filmGrain: this.currentPreset.filmGrain,
+      reflections: this.currentPreset.reflections,
+      contactShadows: this.currentPreset.contactShadows,
+      antialias: this.currentPreset.antialias,
+      renderDistance: this.camera.far,
+      fogDensity: Math.round(this.fog.density * 100000) / 100000,
+    };
   }
 
   get dayState(): DayCycleState {
@@ -317,9 +366,11 @@ export class GameRenderer {
       this.post = new PostProcessor(this.renderer, this.scene, this.camera, preset, this.width, this.height);
     }
 
-    // VFX-Budget, Regen, Sichtweite & Nebel
+    // VFX-Budget, Regen, Reflexionen, Kontaktschatten, Sichtweite & Nebel
     this.vfx.setBudget(preset.particleBudget);
     this.atmosphere.setEnabled(preset.atmosphere);
+    this.wetReflections.setEnabled(preset.reflections);
+    this.contactShadows.setEnabled(preset.contactShadows);
     this.applyRainIntensity();
     this.camera.far = preset.renderDistance;
     this.camera.updateProjectionMatrix();
@@ -362,9 +413,15 @@ export class GameRenderer {
     this.rain.update(vfxStep, this.camera);
     const birdsDay = (1 - this.state.nightFactor) * (1 - this.weather.state.cloudiness * 0.85);
     this.atmosphere.update(vfxStep, elapsedSeconds, this.state.nightFactor, Math.max(0, birdsDay));
+    this.wetReflections.update(
+      this.camera,
+      this.rain.wetnessLevel,
+      this.state.nightFactor,
+      elapsedSeconds,
+    );
 
     if (this.post) {
-      this.post.render(vfxStep);
+      this.post.render(vfxStep, elapsedSeconds);
     } else {
       this.renderer.render(this.scene, this.camera);
     }
@@ -437,6 +494,8 @@ export class GameRenderer {
     this.rain.dispose();
     this.atmosphere.dispose();
     this.nightLights.dispose();
+    this.wetReflections.dispose();
+    this.contactShadows.dispose();
     this.environment.dispose();
     this.sky.dispose();
     this.textures.dispose();
@@ -464,8 +523,8 @@ export class GameRenderer {
     shadow.camera.far = 380;
     shadow.camera.updateProjectionMatrix();
     shadow.bias = -0.00035;
-    shadow.normalBias = 0.045;
-    shadow.radius = 2.4;
+    shadow.normalBias = Math.max(0.02, 0.09 / Math.max(1, preset.shadowMapSize / 1024));
+    shadow.radius = preset.shadowMapSize >= 4096 ? 3.2 : preset.shadowMapSize >= 2048 ? 2.6 : 2.2;
   }
 
   private applyDayState(state: DayCycleState): void {

@@ -143,6 +143,21 @@ export class RealTextureStore {
     await Promise.all(workers);
   }
 
+  /** Setzt die Textur-Anisotropie aller geladenen echten Texturen (Grafikstufe). */
+  setAnisotropy(value: number): void {
+    const aniso = Math.max(1, Math.round(Number.isFinite(value) ? value : 1));
+    for (const set of this.sets.values()) {
+      set.map.anisotropy = aniso;
+      set.normalMap.anisotropy = aniso;
+      set.roughnessMap.anisotropy = aniso;
+      if (set.emissiveMap) set.emissiveMap.anisotropy = aniso;
+      set.map.needsUpdate = true;
+      set.normalMap.needsUpdate = true;
+      set.roughnessMap.needsUpdate = true;
+      if (set.emissiveMap) set.emissiveMap.needsUpdate = true;
+    }
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;

@@ -1029,6 +1029,16 @@ export class TextureLibrary {
     return this.cache.size;
   }
 
+  /** Setzt die Anisotropie aller bereits erzeugten Texturen (Grafikstufe zur Laufzeit). */
+  setAnisotropy(value: number): void {
+    const aniso = Math.max(1, Math.round(Number.isFinite(value) ? value : 1));
+    for (const texture of this.cache.values()) {
+      if (texture.anisotropy === aniso) continue;
+      texture.anisotropy = aniso;
+      texture.needsUpdate = true;
+    }
+  }
+
   private track<T extends THREE.Texture>(key: string, texture: T): T {
     this.cache.set(key, texture);
     return texture;

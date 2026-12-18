@@ -219,7 +219,7 @@ nächsten Missionsstart.
   hell auf. Der Teleport kostet kein Leben und keinen Schaden; die Mission läuft danach normal
   weiter. Das Navi führt dich dann wie gewohnt vom Start zum Ziel. Das geht auch bei Kapitel- und
   Beat-Zielen und wenn du im Story-Modus zurück ins freie Spiel gehst.
-- **Spielversion:** Im Start- und Pausenmenü steht die Version **v2.2**.
+- **Spielversion:** Im Start- und Pausenmenü steht die Version **v2.3**.
 - **Taste B** öffnet und schließt die große Karte.
 
 ## Begehbare Gebäude
@@ -601,15 +601,77 @@ Beim nächsten Start siehst du **„Weiter“** und machst genau dort weiter, wo
 **„Spielen“** beginnt ein neues Spiel. **„Neustart“** in der Pause setzt deinen Fortschritt
 zurück, deine Einstellungen bleiben aber erhalten.
 
-## Grafik auf dem Handy
+## Grafikstufen (Niedrig / Mittel / Hoch / Ultra)
 
-Das Spiel wählt die Grafik automatisch. Wenn es ruckelt, stelle in der Pause auf **Low**:
-- keine Schatten, kein Bloom,
-- weniger Verkehr,
-- 30 FPS,
-- kleinere Texturen.
+Du stellst die Grafik selbst ein. Öffne dazu im **Startmenü** oder im **Pausenmenü** (ESC / P
+/ Pause-Knopf) den Punkt **Grafik**. Dort stehen vier große Knöpfe (mindestens 44 px, auch am
+Handy im Querformat gut treffbar): **Niedrig**, **Mittel**, **Hoch** und **Ultra**.
+Deine Wahl wird sofort übernommen und im Spielstand gespeichert. Beim nächsten Start ist sie
+wieder da. Alte Spielstände (`nebelhafen.save.v1`) laden weiter.
 
-**Medium** ist ein guter Mittelweg. **High** ist für starke PCs. Die Einstellung wird gespeichert.
+**Standard beim ersten Start:**
+- **Handy:** Mittel. Hat das Gerät wenig Speicher (3 GB oder weniger) oder höchstens 4 Kerne,
+  wählt das Spiel automatisch Niedrig.
+- **PC:** Hoch. Ist der PC schwach (4 Kerne oder 4 GB Speicher), wählt das Spiel Mittel.
+- **Ultra** wird nie automatisch gewählt. Du kannst es immer selbst einschalten.
+- Du kannst jede Stufe jederzeit von Hand wechseln, auch zurück auf Niedrig oder hoch auf Ultra.
+
+| Was | Niedrig | Mittel | Hoch | Ultra |
+| --- | --- | --- | --- | --- |
+| Pixel-Auflösung (maximal) | 0,9× | 1,5× | 2× | 2× |
+| Kantenglättung (MSAA) | aus | aus | an | an |
+| Schatten | aus | klein (1024 px) | groß (2048 px) | sehr groß (4096 px, weich) |
+| Bloom auf Neon/Lichtern | aus | halbe Auflösung | volle Auflösung | volle Auflösung, kräftiger |
+| Umgebungsverdeckung (SSAO) | aus | aus | an | an, volle Stärke |
+| Farbfilter / Color Grading | aus | leicht | an (Neon Bay) | an (Neon Bay) |
+| Vignette / Filmkörnung | aus | leicht | an | stärker |
+| Spiegelungen auf nassem Asphalt | aus | aus | an | an |
+| Kontaktschatten unter Autos | aus | aus | an | an |
+| Wolken / Himmel | einfach | mittel | voll | voll |
+| Sichtweite | 240 m | 380 m | 700 m | 950 m |
+| LOD / Detail der Stadt | leicht, 1 Chunk | mittel, 2 Chunks | voll, 2 Chunks | voll, 3 Chunks |
+| Verkehr / Fußgänger | wenig | mittel | viel | am meisten |
+| Partikel (Rauch, Funken) | 220 | 600 | 1400 | 2400 |
+| Texturgröße / Texturfilter | 512 px / 1× | 1024 px / 4× | 2048 px / 8× | 2048 px / 16× |
+| Bildraten-Ziel | 30 FPS | 60 FPS | 60 FPS | 60 FPS |
+
+**Niedrig** ist für mittlere Handys gedacht und soll dort flüssig laufen (Ziel: 30+ FPS).
+Alles Teure ist aus: keine Schatten, kein Bloom, kein SSAO, keine Spiegelungen, kein Regen,
+kleine Texturen und wenig Verkehr. Die Stadt bleibt trotzdem schön anzusehen.
+
+**Mittel** ist der gute Kompromiss und Standard am Handy: Schatten in kleiner Auflösung,
+halbes Bloom, leichte Farbfilter, Regen mit nassen Straßen, 1024-px-Texturen.
+
+**Hoch** ist der Standard am PC und bringt den vollen Neon-Bay-Look: ACES-Tonemapping,
+Bloom auf Neon und Laternen, Farbfilter (warme Straßenlaternen, Magenta/Cyan-Neon),
+Vignette, leichte Filmkörnung, weiche Schatten in 2048 px, Kontaktschatten unter Autos,
+SSAO, hochwertiger Himmel mit Wolken und Sonnenuntergang, dichterer Nebel in der Ferne,
+Spiegelungen auf nassem Asphalt bei Regen, glänzende nasse Straßen, mehr Fensterlichter und
+Leuchtreklamen an der Skyline, Lichtkegel der Straßenlaternen und Autoscheinwerfer sowie
+Abgase, Reifenrauch und Funken bei Unfällen. Die Skyline bekommt nachts stärker leuchtende
+Fenster und Neonzeichen.
+
+**Ultra** ist nur für starke PCs: Schatten in 4096 px, SSAO in voller Stärke, kräftigeres
+Bloom, mehr Verkehr und Fußgänger, weitere Sicht (950 m, 3 Chunks), dichterer Nebel und
+16×-Texturfilter.
+
+**Gut zu wissen:**
+- Die Stufe schaltet fast alles sofort um. Nur die Texturgröße (512/1024/2048 px) wird beim
+  Laden der Stadt erzeugt. Der Texturfilter (Anisotropie) und alle anderen Schalter wirken
+  auch beim Wechsel im Pausenmenü sofort.
+- Die Auflösung passt sich bei langsamen Frames automatisch leicht an (dynamische Auflösung),
+  damit es flüssig bleibt. Die gewählte Stufe bleibt dabei erhalten.
+- Wenn es am Handy ruckelt: im Pausenmenü auf **Niedrig** stellen. Auf einem starken PC:
+  **Hoch** oder **Ultra**.
+
+Vergleichsbilder (jeweils Hochformat 390×844 und Querformat 844×390, alle vier Stufen):
+
+| Stufe | Hochformat | Querformat |
+| --- | --- | --- |
+| Niedrig | `docs/webgta-grafik-niedrig-390x844.png` | `docs/webgta-grafik-niedrig-844x390.png` |
+| Mittel | `docs/webgta-grafik-mittel-390x844.png` | `docs/webgta-grafik-mittel-844x390.png` |
+| Hoch | `docs/webgta-grafik-hoch-390x844.png` | `docs/webgta-grafik-hoch-844x390.png` |
+| Ultra | `docs/webgta-grafik-ultra-390x844.png` | `docs/webgta-grafik-ultra-844x390.png` |
 
 ## Tipps
 

@@ -152,6 +152,19 @@ export const TRAFFIC_PRESETS: Readonly<Record<GraphicsPresetName, TrafficPresetC
     pedDrawDistance: 110,
     shadows: true,
   },
+  ultra: {
+    maxCars: 64,
+    maxPeds: 136,
+    carSpawnMin: 342,
+    carSpawnMax: 384,
+    carDespawn: 420,
+    pedSpawnMin: 34,
+    pedSpawnMax: 210,
+    pedDespawn: 240,
+    carFarLod: 96,
+    pedDrawDistance: 128,
+    shadows: true,
+  },
 };
 
 /** Fahrerseitige Kollisionsinfo des Spielerautos (vom Fahrzeug-Modul geliefert). */

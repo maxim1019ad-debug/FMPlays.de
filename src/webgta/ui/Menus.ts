@@ -103,9 +103,10 @@ function formatPlayTime(seconds: number): string {
 }
 
 const PRESET_LABELS: ReadonlyArray<[GraphicsPresetName, string]> = [
-  ['low', 'Low'],
-  ['medium', 'Medium'],
-  ['high', 'High'],
+  ['low', 'Niedrig'],
+  ['medium', 'Mittel'],
+  ['high', 'Hoch'],
+  ['ultra', 'Ultra'],
 ];
 
 const TOUCH_LABELS: ReadonlyArray<[TouchMode, string]> = [
@@ -224,7 +225,7 @@ function settingsHtml(): string {
     <div class="wg-menu-settings">
       <div class="wg-menu-field">
         <span class="wg-menu-label">Grafik</span>
-        <div class="wg-menu-row" role="group" aria-label="Grafik-Preset">${presetButtonsHtml()}</div>
+        <div class="wg-menu-row wg-menu-row--presets" role="group" aria-label="Grafik-Stufe">${presetButtonsHtml()}</div>
       </div>
       <div class="wg-menu-field">
         <label class="wg-menu-label">Lautstärke <span class="wg-vol-value">70 %</span></label>
@@ -699,7 +700,7 @@ export class Menus {
       const presetBtn = target.closest<HTMLButtonElement>('[data-wg-preset]');
       if (presetBtn) {
         const value = presetBtn.dataset.wgPreset;
-        if (value === 'low' || value === 'medium' || value === 'high') {
+        if (value === 'low' || value === 'medium' || value === 'high' || value === 'ultra') {
           callbacks.onPreset(value);
         }
         return;

@@ -113,7 +113,7 @@ test('sanitizeSave füllt fehlende Felder und korrigiert ungültige Werte', () =
     weapons: { active: 'laser', owned: ['pistol', 'unbekannt'], slots: { pistol: { magazine: -3 } } },
     wanted: { level: 99 },
     time: { hours: 30 },
-    settings: { preset: 'ultra', volume: 5 },
+    settings: { preset: 'extrem', volume: 5 },
   });
   assert.equal(state.player.health, 100);
   assert.equal(state.player.cash, 0);
@@ -128,6 +128,35 @@ test('sanitizeSave füllt fehlende Felder und korrigiert ungültige Werte', () =
   assert.equal(state.settings.preset, 'medium');
   assert.equal(state.settings.volume, 1);
   assert.deepEqual(state.missions.completed, []);
+});
+
+test('Grafikstufen: Ultra wird gespeichert/geladen, alte und ungültige Werte migrieren sauber', () => {
+  // Neu: Ultra ist gültig und bleibt im Spielstand erhalten.
+  const ultra = sanitizeSave({ settings: { preset: 'ultra', volume: 0.6 } });
+  assert.equal(ultra.settings.preset, 'ultra');
+  const storage = new MemoryStorage();
+  const manager = new SaveManager({ storage, browserTimer: false });
+  manager.updateSettings({ preset: 'ultra' });
+  manager.save('settings');
+  const raw = JSON.parse(storage.getItem(SAVE_KEY) ?? '{}') as { settings?: { preset?: string } };
+  assert.equal(raw.settings?.preset, 'ultra');
+  const reloaded = new SaveManager({ storage, browserTimer: false });
+  assert.equal(reloaded.status, 'ok');
+  assert.equal(reloaded.state.settings.preset, 'ultra');
+  assert.deepEqual(JSON.parse(storage.getItem(LEGACY_SETTINGS_KEY) ?? '{}'), { preset: 'ultra' });
+
+  // Alter Spielstand (nebelhafen.save.v1) mit low/medium/high lädt weiter.
+  for (const preset of ['low', 'medium', 'high'] as const) {
+    const oldStorage = new MemoryStorage();
+    oldStorage.setItem(SAVE_KEY, JSON.stringify({ version: 1, settings: { preset, volume: 0.5 } }));
+    const old = new SaveManager({ storage: oldStorage, browserTimer: false });
+    assert.equal(old.status, 'ok');
+    assert.equal(old.state.settings.preset, preset);
+  }
+  // Unbekannter Wert fällt auf den Geräte-Standard zurück.
+  const bad = sanitizeSave({ settings: { preset: '8k' } }, { preset: 'high' });
+  assert.equal(bad.settings.preset, 'high');
+  assert.equal(sanitizeSave({ settings: { preset: '8k' } }).settings.preset, 'medium');
 });
 
 test('Defektes JSON und unbekannte Version starten sauber neu', () => {
