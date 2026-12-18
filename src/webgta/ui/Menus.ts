@@ -57,6 +57,8 @@ export interface MenusCallbacks {
   onCarView(value: CarView): void;
   onJoystickMode(mode: JoystickMode): void;
   onVibration(enabled: boolean): void;
+  /** Multiplayer-Menü öffnen (Start- und Pausenmenü). */
+  onMultiplayer?(): void;
   /** Optionaler Klick-Sound für Menü-Buttons. */
   onUiSound?(): void;
 }
@@ -266,6 +268,7 @@ export class Menus {
         <div class="wg-menu-actions">
           <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-start-new">Spielen</button>
           <button type="button" class="wg-menu-btn wg-start-continue" hidden>Weiter</button>
+          <button type="button" class="wg-menu-btn wg-start-multiplayer">Multiplayer</button>
         </div>
         <p class="wg-menu-save-note" hidden>Spielstand gefunden – „Weiter“ lädt deinen letzten Stand.</p>
         <p class="wg-menu-tagline">Start: zu Fuß neben dem Kestrel 240 · Gelbe Marker = Missionen</p>
@@ -284,6 +287,7 @@ export class Menus {
         <p class="wg-menu-heading">Pause</p>
         <div class="wg-menu-actions">
           <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-pause-resume">Weiter</button>
+          <button type="button" class="wg-menu-btn wg-pause-multiplayer">Multiplayer</button>
           <button type="button" class="wg-menu-btn wg-pause-restart">Neustart</button>
         </div>
         <div class="wg-confirm" hidden>
@@ -512,6 +516,12 @@ export class Menus {
       callbacks.onStartNew();
     });
     this.startContinueBtn.addEventListener('click', () => callbacks.onContinue());
+    this.query<HTMLButtonElement>(this.startEl, '.wg-start-multiplayer').addEventListener('click', () => {
+      callbacks.onMultiplayer?.();
+    });
+    this.query<HTMLButtonElement>(this.pauseEl, '.wg-pause-multiplayer').addEventListener('click', () => {
+      callbacks.onMultiplayer?.();
+    });
 
     this.query<HTMLButtonElement>(this.pauseEl, '.wg-pause-resume').addEventListener('click', () => {
       callbacks.onResume();

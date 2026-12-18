@@ -1,0 +1,366 @@
+/* Web GTA – Multiplayer-Overlay und Verbindungsanzeige */
+
+.wg-mp {
+  position: absolute;
+  inset: 0;
+  z-index: 46;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: max(12px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  background: radial-gradient(circle at 50% 30%, rgba(18, 32, 62, 0.8), rgba(3, 6, 14, 0.92));
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  pointer-events: auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  touch-action: pan-y;
+  -webkit-overflow-scrolling: touch;
+  color: var(--wg-text, #eaf2ff);
+  font-family: var(--wg-font, "Segoe UI", system-ui, -apple-system, sans-serif);
+  box-sizing: border-box;
+}
+
+.wg-mp[hidden] {
+  display: none;
+}
+
+.wg-mp-card {
+  width: min(460px, 100%);
+  box-sizing: border-box;
+  margin: auto 0;
+  background: rgba(8, 13, 26, 0.95);
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  border-radius: 18px;
+  padding: 18px 16px 16px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  text-align: left;
+  overflow-x: hidden;
+}
+
+.wg-mp-heading {
+  margin: 0 0 6px;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #fff;
+}
+
+.wg-mp-hint,
+.wg-mp-note {
+  margin: 6px 0 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #9fb0c8;
+  overflow-wrap: anywhere;
+}
+
+.wg-mp-label {
+  display: block;
+  margin: 10px 0 4px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  color: #9fb0c8;
+}
+
+.wg-mp-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wg-mp-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wg-mp-field .wg-mp-label {
+  margin: 0;
+}
+
+.wg-mp-input {
+  width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+  background: rgba(15, 23, 42, 0.86);
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  border-radius: 11px;
+  color: #eaf2ff;
+  font-family: inherit;
+  font-size: 16px;
+  font-weight: 600;
+  padding: 8px 12px;
+  outline: none;
+}
+
+.wg-mp-input:focus-visible {
+  border-color: #38d9ff;
+  box-shadow: 0 0 0 2px rgba(56, 217, 255, 0.35);
+}
+
+.wg-mp-input:disabled {
+  opacity: 0.55;
+}
+
+.wg-mp-joinrow {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+  margin-bottom: 10px;
+}
+
+.wg-mp-codeinput {
+  flex: 1 1 0;
+  min-width: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.22em;
+  font-weight: 800;
+  font-family: var(--wg-mono, ui-monospace, monospace);
+}
+
+.wg-mp-btn {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 8px;
+  font-size: 14px;
+}
+
+.wg-mp-joinrow .wg-mp-btn {
+  width: auto;
+  flex: 0 0 auto;
+  margin-top: 0;
+  padding: 8px 14px;
+}
+
+.wg-mp-btn[disabled] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.wg-mp-back {
+  margin-top: 12px;
+}
+
+.wg-mp-status {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #9fb0c8;
+  overflow-wrap: anywhere;
+}
+
+.wg-mp-error {
+  margin: 10px 0 0;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 93, 122, 0.6);
+  background: rgba(255, 93, 122, 0.14);
+  color: #ffdbe2;
+  font-size: 12px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.wg-mp-warn {
+  margin: 8px 0 0;
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 210, 63, 0.55);
+  background: rgba(255, 210, 63, 0.12);
+  color: #ffe9a8;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.wg-mp-codewrap {
+  margin: 4px 0 10px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(56, 217, 255, 0.3);
+  background: rgba(8, 24, 44, 0.7);
+  text-align: center;
+}
+
+.wg-mp-code {
+  margin: 4px 0 4px;
+  font-family: var(--wg-mono, ui-monospace, monospace);
+  font-size: clamp(32px, 11vw, 46px);
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  color: #38d9ff;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.wg-mp-link {
+  margin: 0 0 6px;
+  font-size: 11px;
+  color: #9fb0c8;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.wg-mp-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wg-mp-row .wg-mp-btn {
+  flex: 1 1 130px;
+  margin-top: 4px;
+}
+
+.wg-mp-players {
+  list-style: none;
+  margin: 4px 0 8px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wg-mp-player {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 48px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  background: rgba(15, 23, 42, 0.7);
+  box-sizing: border-box;
+}
+
+.wg-mp-player.is-ready {
+  border-color: rgba(74, 222, 128, 0.4);
+}
+
+.wg-mp-swatch {
+  flex: 0 0 auto;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid rgba(234, 242, 255, 0.55);
+}
+
+.wg-mp-player__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wg-mp-player__name {
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+
+.wg-mp-player__car {
+  font-size: 11px;
+  color: #9fb0c8;
+  overflow-wrap: anywhere;
+}
+
+.wg-mp-badge {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: rgba(56, 217, 255, 0.2);
+  color: #9be8ff;
+  vertical-align: middle;
+}
+
+.wg-mp-badge--host {
+  background: rgba(255, 210, 63, 0.2);
+  color: #ffe08a;
+}
+
+.wg-mp-kick {
+  flex: 0 0 auto;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 10px;
+  font-size: 11px;
+}
+
+/* Verbindungsanzeige im HUD */
+.wg-mp-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid rgba(125, 211, 252, 0.32);
+  background: rgba(7, 11, 22, 0.72);
+  color: #eaf2ff;
+  font-family: var(--wg-mono, ui-monospace, monospace);
+  font-size: 11px;
+  font-weight: 700;
+  border-radius: 10px;
+  pointer-events: none;
+  white-space: nowrap;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.wg-mp-chip[hidden] {
+  display: none;
+}
+
+.wg-mp-chip__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #4ade80;
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.8);
+}
+
+.wg-mp-chip__dot[data-tone='warn'] {
+  background: #ffd23f;
+  box-shadow: 0 0 8px rgba(255, 210, 63, 0.8);
+}
+
+.wg-mp-chip__dot[data-tone='bad'] {
+  background: #ff5d7a;
+  box-shadow: 0 0 8px rgba(255, 93, 122, 0.8);
+}
+
+@media (max-width: 420px) {
+  .wg-mp-card {
+    padding: 14px 12px 12px;
+  }
+
+  .wg-mp-joinrow {
+    flex-wrap: wrap;
+  }
+
+  .wg-mp-joinrow .wg-mp-btn {
+    width: 100%;
+    flex: 1 1 100%;
+  }
+}
+
+@media (max-height: 460px) {
+  .wg-mp-card {
+    padding: 12px 14px;
+  }
+
+  .wg-mp-chip {
+    font-size: 10px;
+    padding: 0 8px;
+  }
+}

@@ -26,6 +26,8 @@ import { Hud } from './Hud';
 import type { MinimapData, MinimapDataProvider } from './minimapData';
 import { Menus } from './Menus';
 import { TouchControls } from './TouchControls';
+import type { MultiplayerManager, MultiplayerView } from '../multiplayer/MultiplayerManager.ts';
+import { MultiplayerPanel } from './MultiplayerPanel.ts';
 import './ui.css';
 
 export interface GameUiOptions {
@@ -100,6 +102,9 @@ export class GameUi {
   private readonly haptics = new Haptics();
   private readonly onPhotoModeCallback?: () => void;
   private readonly isPanelOpenCallback?: () => boolean;
+  private mpManager: MultiplayerManager | null = null;
+  private mpPanel: MultiplayerPanel | null = null;
+  private mpReturn: 'start' | 'pause' = 'start';
 
   private readonly unsubscribers: Array<() => void> = [];
   private playing = false;
@@ -109,6 +114,13 @@ export class GameUi {
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
     if (event.repeat) return;
+    if (this.mpPanel?.isOpen()) {
+      if (event.code === 'Escape') {
+        event.preventDefault();
+        this.mpPanel.handleEscape();
+      }
+      return;
+    }
     if (event.code === 'Escape' || event.code === 'KeyP') {
       if (this.playing) {
         // ESC bei offenem Panel schließt nur das Panel (Shops-Handler), nicht die Pause.
@@ -215,6 +227,7 @@ export class GameUi {
         this.unlockAudio();
         this.audio.playUiClick(660);
       },
+      onMultiplayer: () => this.openMultiplayer(),
     });
 
     this.menus.setSettings(settings);
@@ -497,6 +510,104 @@ export class GameUi {
     this.haptics.setEnabled(this.save.state.settings.vibration);
   }
 
+  // ------------------------------------------------------------ Multiplayer
+
+  /** Verbindet die Multiplayer-Oberfläche mit dem Multiplayer-Manager. */
+  setMultiplayer(manager: MultiplayerManager): void {
+    this.mpManager = manager;
+    if (this.mpPanel) {
+      this.mpPanel.dispose();
+      this.mpPanel = null;
+    }
+    this.mpPanel = new MultiplayerPanel(this.root, {
+      createRoom: (profile) => manager.createRoom(profile),
+      joinRoom: (code, profile) => manager.joinRoom(code, profile),
+      setProfile: (profile) => manager.setProfile(profile),
+      setReady: (ready) => manager.setReady(ready),
+      startGame: () => manager.startGame(),
+      kick: (peerId) => manager.kick(peerId),
+      leave: () => manager.leave(),
+      close: () => this.handleMultiplayerPanelClosed(),
+    });
+    this.mpPanel.setView(manager.getView());
+  }
+
+  /** Öffnet das Multiplayer-Menü (aus Start-/Pausenmenü oder per Einladungslink). */
+  openMultiplayer(autoJoinCode?: string): void {
+    if (!this.mpManager || !this.mpPanel) return;
+    this.mpReturn = this.menus.isStartOpen() ? 'start' : 'pause';
+    this.menus.hideStart();
+    this.menus.hidePause();
+    this.input.setEnabled(false);
+    this.touch.setEnabled(false);
+    this.updateTouchVisibility();
+    this.mpPanel.open(autoJoinCode);
+  }
+
+  /** Zustand des Multiplayer-Managers hat sich geändert. */
+  handleMultiplayerView(view: MultiplayerView): void {
+    if (!this.mpPanel) return;
+    this.mpPanel.setView(view);
+    if (view.phase === 'playing' && !this.playing) {
+      this.beginMultiplayerPlay();
+    }
+  }
+
+  /** Multiplayer-Sitzung wurde beendet (Verlassen, Kick, Host weg, Fehler). */
+  handleMultiplayerEnded(reason: string, wasPlaying: boolean): void {
+    this.mpPanel?.close();
+    if (wasPlaying) {
+      // Zurück in den Einzelspieler: Spiel pausiert, Pausenmenü offen.
+      this.playing = false;
+      this.loop.pause();
+      this.save.setAutoSave(false);
+      this.input.setEnabled(false);
+      this.input.exitPointerLock();
+      this.touch.setEnabled(false);
+      this.updateTouchVisibility();
+      this.hud.setAiming(false);
+      this.save.save('pause');
+      this.syncPauseInfo();
+      this.menus.showPause();
+      this.menus.setSettings(this.save.state.settings);
+      const text = reason === 'Raum verlassen.' ? 'Multiplayer beendet – weiter im Einzelspieler.' : `Multiplayer beendet: ${reason}`;
+      this.hud.addToast(text, 'info', 3200);
+      this.hud.setVisible(true);
+    } else if (this.mpReturn === 'start' && !this.playing) {
+      this.menus.showStart(this.save.hasSave());
+    } else if (!this.playing) {
+      this.menus.showPause();
+    }
+  }
+
+  private beginMultiplayerPlay(): void {
+    this.playing = true;
+    this.save.setAutoSave(true);
+    this.menus.hideStart();
+    this.menus.hidePause();
+    this.mpPanel?.close();
+    this.hud.setVisible(true);
+    this.input.setEnabled(true);
+    this.input.resetState();
+    this.loop.resume();
+    this.loop.resetClock();
+    this.updateTouchVisibility();
+  }
+
+  private handleMultiplayerPanelClosed(): void {
+    if (this.mpManager?.isPlaying()) {
+      this.mpPanel?.close();
+      if (!this.playing) this.beginMultiplayerPlay();
+      return;
+    }
+    this.mpPanel?.close();
+    if (this.mpReturn === 'start' && !this.playing) {
+      this.menus.showStart(this.save.hasSave());
+    } else if (!this.playing) {
+      this.menus.showPause();
+    }
+  }
+
   // ------------------------------------------------------------ Frame-Update
 
   /** Jeden Frame aufrufen (nach dem Spiel-Update). */
@@ -551,5 +662,7 @@ export class GameUi {
     this.touch.dispose();
     this.menus.dispose();
     this.hud.dispose();
+    this.mpPanel?.dispose();
+    this.mpPanel = null;
   }
 }

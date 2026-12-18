@@ -1,0 +1,262 @@
+import { ClientRoom } from './clientRoom.ts';
+import { HostRoom } from './hostRoom.ts';
+import {
+  MAX_PLAYERS,
+  PROTOCOL_VERSION,
+  encodeMessage,
+  type DriverProfile,
+  type DriverState,
+  type HostMessage,
+  type PlayerInfo,
+} from './protocol.ts';
+import type { MultiplayerTransport, TransportRole } from './transport.ts';
+
+export type SessionPhase = 'lobby' | 'playing' | 'closed';
+
+export interface SessionSnapshot {
+  role: TransportRole;
+  code: string;
+  selfId: string;
+  phase: SessionPhase;
+  players: PlayerInfo[];
+  latencyMs: number | null;
+  maxPlayers: number;
+}
+
+export interface SessionEvents {
+  onUpdate?(snapshot: SessionSnapshot): void;
+  onStarted?(): void;
+  onRemoteState?(id: string, state: DriverState): void;
+  /** Fehler beim Verbindungsaufbau oder im Betrieb (Meldung für die Oberfläche). */
+  onError?(message: string): void;
+  /** Sitzung ist beendet (Verlassen, Kick, Host weg, Timeout, Fehler). */
+  onClosed?(reason: string): void;
+}
+
+export interface SessionOptions {
+  code: string;
+  profile: DriverProfile;
+  transport: MultiplayerTransport;
+  events?: SessionEvents;
+  maxPlayers?: number;
+  now?: () => number;
+}
+
+/**
+ * Verbindet Transport und Raumlogik (Host oder Client) und liefert einen einheitlichen
+ * Zustand für Oberfläche und Spiel. Frei von DOM/Three-Abhängigkeiten.
+ */
+export class MultiplayerSession {
+  readonly role: TransportRole;
+  readonly code: string;
+  readonly selfId: string;
+  readonly maxPlayers: number;
+
+  private readonly transport: MultiplayerTransport;
+  private readonly events: SessionEvents;
+  private readonly now: () => number;
+  private readonly hostRoom: HostRoom | null = null;
+  private readonly clientRoom: ClientRoom | null = null;
+  private phase: SessionPhase = 'lobby';
+  private closed = false;
+  private lastSnapshotSignature = '';
+
+  constructor(options: SessionOptions) {
+    this.role = options.transport.role;
+    this.code = options.code;
+    this.selfId = options.transport.localId;
+    this.maxPlayers = this.role === 'host' ? Math.max(2, Math.min(8, options.maxPlayers ?? MAX_PLAYERS)) : MAX_PLAYERS;
+    this.transport = options.transport;
+    this.events = options.events ?? {};
+    this.now = options.now ?? (() => Date.now());
+
+    if (this.role === 'host') {
+      this.hostRoom = new HostRoom({
+        code: this.code,
+        hostId: this.selfId,
+        hostProfile: options.profile,
+        maxPlayers: this.maxPlayers,
+        now: this.now,
+        send: (peerId, message) => this.transport.send(peerId, encodeMessage(message)),
+        broadcast: (message) => this.transport.broadcast(encodeMessage(message)),
+        closePeer: (peerId) => this.transport.closePeer(peerId),
+        onClientState: (peerId, state) => this.events.onRemoteState?.(peerId, state),
+        onChange: () => this.emitUpdate(),
+      });
+    } else {
+      this.clientRoom = new ClientRoom({
+        code: this.code,
+        profile: options.profile,
+        now: this.now,
+        send: (message) => {
+          const hostId = this.transport.hostId;
+          if (hostId) this.transport.send(hostId, encodeMessage(message));
+        },
+        onRoom: () => this.emitUpdate(),
+        onStarted: () => {
+          if (this.phase === 'playing') return;
+          this.phase = 'playing';
+          this.events.onStarted?.();
+          this.emitUpdate(true);
+        },
+        onRemoteState: (id, state) => this.events.onRemoteState?.(id, state),
+        onKicked: (reason) => this.finishClosed(reason),
+        onClosed: (reason) => this.finishClosed(reason),
+      });
+    }
+
+    this.transport.setCallbacks({
+      onError: (message, fatal) => {
+        this.events.onError?.(message);
+        if (fatal) this.finishClosed(message);
+      },
+      onPeerOpen: (peerId, metadata) => {
+        if (this.hostRoom) {
+          this.hostRoom.handlePeerOpen(peerId, metadata);
+        } else {
+          this.clientRoom?.markHostAlive();
+        }
+      },
+      onPeerClose: (peerId) => {
+        if (this.hostRoom) {
+          this.hostRoom.handlePeerClose(peerId);
+        } else {
+          this.clientRoom?.handleHostConnectionClosed();
+        }
+      },
+      onMessage: (peerId, data) => {
+        if (this.hostRoom) {
+          this.hostRoom.handleMessage(peerId, data);
+        } else {
+          this.clientRoom?.handleMessage(data);
+        }
+      },
+    });
+  }
+
+  getSnapshot(): SessionSnapshot {
+    const players = this.hostRoom ? this.hostRoom.getPlayers() : (this.clientRoom?.getPlayers() ?? []);
+    return {
+      role: this.role,
+      code: this.code,
+      selfId: this.selfId,
+      phase: this.phase,
+      players,
+      latencyMs: this.clientRoom?.getLatencyMs() ?? null,
+      maxPlayers: this.maxPlayers,
+    };
+  }
+
+  isHost(): boolean {
+    return this.role === 'host';
+  }
+
+  isPlaying(): boolean {
+    return this.phase === 'playing';
+  }
+
+  isClosed(): boolean {
+    return this.closed;
+  }
+
+  /** Lobby: Name/Fahrzeug/Lack ändern. */
+  setProfile(profile: DriverProfile): void {
+    if (this.closed || this.phase !== 'lobby') return;
+    if (this.hostRoom) {
+      this.hostRoom.setHostProfile(profile);
+    } else {
+      this.clientRoom?.setProfile(profile);
+      this.emitUpdate(true);
+    }
+  }
+
+  /** Client: Bereit-Status umschalten. */
+  setReady(ready: boolean): void {
+    if (this.closed || this.phase !== 'lobby') return;
+    if (this.clientRoom) {
+      this.clientRoom.setReady(ready);
+      this.emitUpdate(true);
+    }
+  }
+
+  /** Nur Host: Spiel starten, wenn alle bereit sind. */
+  start(): boolean {
+    if (this.closed || this.phase !== 'lobby' || !this.hostRoom) return false;
+    const ok = this.hostRoom.start(this.now());
+    if (ok) {
+      this.phase = 'playing';
+      this.events.onStarted?.();
+      this.emitUpdate(true);
+    }
+    return ok;
+  }
+
+  /** Nur Host: Spieler entfernen. */
+  kick(peerId: string): boolean {
+    if (this.closed || !this.hostRoom) return false;
+    return this.hostRoom.kick(peerId);
+  }
+
+  /** Eigenen Fahrzeugzustand setzen (jeden Frame aufrufbar). */
+  setLocalState(state: DriverState): void {
+    if (this.closed) return;
+    if (this.hostRoom) {
+      this.hostRoom.setHostState(state);
+    } else {
+      this.clientRoom?.setLocalState(state);
+    }
+  }
+
+  /** Regelmäßig aufrufen (ca. alle 80 ms): Heartbeat, Timeouts, Zustandsversand, Schnappschüsse. */
+  tick(now = this.now()): void {
+    if (this.closed) return;
+    if (this.hostRoom) {
+      this.hostRoom.tick(now);
+    } else {
+      this.clientRoom?.tick(now);
+    }
+  }
+
+  /** Verbindung sauber beenden. */
+  leave(reason = 'Raum verlassen.'): void {
+    if (this.closed) return;
+    if (this.hostRoom) {
+      this.hostRoom.close('Der Host hat den Raum geschlossen.');
+    } else {
+      this.clientRoom?.leave();
+    }
+    this.transport.close();
+    this.finishClosed(reason);
+  }
+
+  private finishClosed(reason: string): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.phase = 'closed';
+    const safeReason = reason || 'Verbindung getrennt.';
+    this.events.onClosed?.(safeReason);
+    this.emitUpdate(true);
+  }
+
+  private emitUpdate(force = false): void {
+    const snapshot = this.getSnapshot();
+    const signature = JSON.stringify([
+      snapshot.phase,
+      snapshot.players,
+      snapshot.latencyMs,
+    ]);
+    if (!force && signature === this.lastSnapshotSignature) return;
+    this.lastSnapshotSignature = signature;
+    this.events.onUpdate?.(snapshot);
+  }
+}
+
+/** Baut die kompakte Host-Begrüßung für PeerJS-Metadaten. */
+export function helloForProfile(profile: DriverProfile) {
+  return { v: PROTOCOL_VERSION, name: profile.name, model: profile.model, color: profile.color };
+}
+
+/** Prüft, ob eine Host-Nachricht ein Schnappschuss ist (für Tests/Debug). */
+export function isSnapshotMessage(message: HostMessage): boolean {
+  return message.t === 'snap';
+}

@@ -1,0 +1,227 @@
+import {
+  HEARTBEAT_INTERVAL_MS,
+  PEER_TIMEOUT_MS,
+  PROTOCOL_VERSION,
+  STATE_INTERVAL_MS,
+  fromSnapshotEntry,
+  parseHostMessage,
+  type ClientMessage,
+  type DriverProfile,
+  type DriverState,
+  type PlayerInfo,
+} from './protocol.ts';
+
+export interface ClientRoomOptions {
+  code: string;
+  profile: DriverProfile;
+  now?: () => number;
+  send(message: ClientMessage): void;
+  /** Raumzustand (Spielerliste, gestartet) hat sich geändert. */
+  onRoom(players: PlayerInfo[], started: boolean): void;
+  onStarted(at: number): void;
+  /** Zustand eines fremden Spielers aus einem Host-Schnappschuss. */
+  onRemoteState(id: string, state: DriverState): void;
+  onKicked(reason: string): void;
+  onClosed(reason: string): void;
+}
+
+/**
+ * Reine Client-Logik: wartet auf Welcome, schickt Bereit/Fahrzeugwahl, sendet den eigenen
+ * Zustand ~12×/s an den Host, misst die Laufzeit per Ping und erkennt einen toten Host.
+ */
+export class ClientRoom {
+  readonly code: string;
+  readonly profile: DriverProfile;
+
+  private readonly opts: ClientRoomOptions;
+  private readonly now: () => number;
+  private players: PlayerInfo[] = [];
+  private selfId = '';
+  private started = false;
+  private welcomed = false;
+  private closed = false;
+  private createdAt: number;
+  private lastHostSeen = 0;
+  private lastStateAt = Number.NEGATIVE_INFINITY;
+  private lastPingAt: number;
+  private localState: DriverState | null = null;
+  private localReady = false;
+  private latency: number | null = null;
+
+  constructor(options: ClientRoomOptions) {
+    this.opts = options;
+    this.now = options.now ?? (() => Date.now());
+    this.code = options.code;
+    this.profile = { ...options.profile };
+    this.createdAt = this.now();
+    this.lastHostSeen = this.createdAt;
+    this.lastPingAt = this.createdAt;
+  }
+
+  isStarted(): boolean {
+    return this.started;
+  }
+
+  isClosed(): boolean {
+    return this.closed;
+  }
+
+  isWelcomed(): boolean {
+    return this.welcomed;
+  }
+
+  getSelfId(): string {
+    return this.selfId;
+  }
+
+  getPlayers(): PlayerInfo[] {
+    return this.players.map((player) => ({ ...player }));
+  }
+
+  getProfile(): DriverProfile {
+    return { ...this.profile };
+  }
+
+  getLatencyMs(): number | null {
+    return this.latency;
+  }
+
+  setProfile(profile: DriverProfile): void {
+    if (this.closed || this.started) return;
+    this.profile.name = profile.name;
+    this.profile.model = profile.model;
+    this.profile.color = profile.color;
+    this.opts.send({
+      t: 'profile',
+      v: PROTOCOL_VERSION,
+      name: profile.name,
+      model: profile.model,
+      color: profile.color,
+    });
+  }
+
+  setReady(ready: boolean): void {
+    if (this.closed || this.started) return;
+    this.localReady = ready;
+    this.opts.send({ t: 'ready', v: PROTOCOL_VERSION, ready });
+  }
+
+  isLocalReady(): boolean {
+    return this.localReady;
+  }
+
+  setLocalState(state: DriverState): void {
+    this.localState = state;
+  }
+
+  /** Lebenszeichen vom Host (z. B. wenn die Datenverbindung offen ist). */
+  markHostAlive(now = this.now()): void {
+    if (this.closed) return;
+    this.lastHostSeen = now;
+  }
+
+  handleMessage(raw: unknown, now = this.now()): void {
+    if (this.closed) return;
+    const message = parseHostMessage(raw);
+    if (!message) return;
+    this.lastHostSeen = now;
+    switch (message.t) {
+      case 'welcome': {
+        this.welcomed = true;
+        this.selfId = message.you;
+        this.players = message.players;
+        this.started = message.started;
+        this.opts.onRoom(this.getPlayers(), this.started);
+        if (this.started) this.opts.onStarted(now);
+        return;
+      }
+      case 'room': {
+        this.players = message.players;
+        this.opts.onRoom(this.getPlayers(), this.started);
+        return;
+      }
+      case 'start': {
+        if (this.started) return;
+        this.started = true;
+        this.opts.onStarted(now);
+        this.opts.onRoom(this.getPlayers(), true);
+        return;
+      }
+      case 'snap': {
+        if (!this.started) return;
+        for (const entry of message.p) {
+          if (entry[0] === this.selfId) continue;
+          const parsed = fromSnapshotEntry(entry);
+          this.opts.onRemoteState(parsed.id, parsed.state);
+        }
+        return;
+      }
+      case 'pong': {
+        const rtt = now - message.at;
+        if (Number.isFinite(rtt) && rtt >= 0) this.latency = Math.round(rtt);
+        return;
+      }
+      case 'kicked': {
+        this.closed = true;
+        this.opts.onKicked(message.reason);
+        return;
+      }
+      case 'closed': {
+        this.closed = true;
+        this.opts.onClosed(message.reason);
+        return;
+      }
+    }
+  }
+
+  /** Verbindung zum Host wurde auf Transportebene geschlossen. */
+  handleHostConnectionClosed(now = this.now()): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.opts.onClosed(
+      this.welcomed ? 'Verbindung zum Host verloren.' : 'Host nicht erreichbar. Prüfe den Code.',
+    );
+    void now;
+  }
+
+  tick(now = this.now()): void {
+    if (this.closed) return;
+    if (!this.welcomed) {
+      if (now - this.createdAt > PEER_TIMEOUT_MS) {
+        this.closed = true;
+        this.opts.onClosed('Host antwortet nicht. Prüfe den Code und das Netzwerk.');
+      }
+      return;
+    }
+    if (now - this.lastHostSeen > PEER_TIMEOUT_MS) {
+      this.closed = true;
+      this.opts.onClosed('Verbindung zum Host verloren.');
+      return;
+    }
+    if (this.started && this.localState && now - this.lastStateAt >= STATE_INTERVAL_MS) {
+      this.lastStateAt = now;
+      this.opts.send({
+        t: 'state',
+        v: PROTOCOL_VERSION,
+        x: this.localState.x,
+        z: this.localState.z,
+        h: this.localState.h,
+        s: this.localState.s,
+        inCar: this.localState.inCar,
+        model: this.localState.model,
+        color: this.localState.color,
+      });
+    }
+    if (now - this.lastPingAt >= HEARTBEAT_INTERVAL_MS) {
+      this.lastPingAt = now;
+      this.opts.send({ t: 'ping', v: PROTOCOL_VERSION, at: now });
+    }
+  }
+
+  /** Freiwilliges Verlassen des Raums. */
+  leave(): void {
+    if (this.closed) return;
+    this.closed = true;
+    this.opts.send({ t: 'leave', v: PROTOCOL_VERSION });
+  }
+}
