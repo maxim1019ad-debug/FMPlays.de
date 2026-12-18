@@ -535,6 +535,12 @@ export class Shops {
       this.save.updateWeapons({ active: effect.equip });
     }
 
+    // Zähler für Erfolge (Tuner, Schrauber, Stammgast).
+    const stats = this.save.state.stats;
+    if (effect.sound === 'repair') this.save.updateStats({ repairs: stats.repairs + 1 });
+    else if (effect.sound === 'spray') this.save.updateStats({ repaints: stats.repaints + 1 });
+    else if (effect.sound === 'eat') this.save.updateStats({ hotdogs: stats.hotdogs + 1 });
+
     this.save.updatePlayer({ cash: controller.cash, health: controller.health });
     this.save.save('manual');
   }

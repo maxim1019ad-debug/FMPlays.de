@@ -79,12 +79,22 @@ export interface StatsSave {
   wastedCount: number;
   /** Abgeschlossene Taxi-Fahrten (Nachtfahrt). */
   taxiJobs: number;
+  /** Reparaturen in der Werkstatt. */
+  repairs: number;
+  /** Umlackierungen in der Werkstatt. */
+  repaints: number;
+  /** Gegessene Hotdogs am Imbiss. */
+  hotdogs: number;
+  /** Ausgeschaltete NPC-Ziele. */
+  kills: number;
 }
 
 export interface SettingsSave {
   preset: GraphicsPresetName;
   volume: number;
   touchControls: TouchMode;
+  /** Zielhilfe an/aus (Standard an). */
+  aimAssist: boolean;
 }
 
 export interface GameSave {
@@ -99,6 +109,8 @@ export interface GameSave {
   pickups: PickupsSave;
   stats: StatsSave;
   settings: SettingsSave;
+  /** Einmal freigeschaltete Erfolge, z. B. { firstJob: true }. */
+  achievements: Record<string, boolean>;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -218,8 +230,13 @@ export function createDefaultSave(nowMs = 0): GameSave {
       bustedCount: 0,
       wastedCount: 0,
       taxiJobs: 0,
+      repairs: 0,
+      repaints: 0,
+      hotdogs: 0,
+      kills: 0,
     },
-    settings: { preset: 'medium', volume: 0.7, touchControls: 'auto' },
+    settings: { preset: 'medium', volume: 0.7, touchControls: 'auto', aimAssist: true },
+    achievements: {},
   };
 }
 
@@ -311,6 +328,10 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     bustedCount: Math.round(clampNumber(statsRaw.bustedCount, base.stats.bustedCount, 0, 1e6)),
     wastedCount: Math.round(clampNumber(statsRaw.wastedCount, base.stats.wastedCount, 0, 1e6)),
     taxiJobs: Math.round(clampNumber(statsRaw.taxiJobs, base.stats.taxiJobs, 0, 1e6)),
+    repairs: Math.round(clampNumber(statsRaw.repairs, base.stats.repairs, 0, 1e6)),
+    repaints: Math.round(clampNumber(statsRaw.repaints, base.stats.repaints, 0, 1e6)),
+    hotdogs: Math.round(clampNumber(statsRaw.hotdogs, base.stats.hotdogs, 0, 1e6)),
+    kills: Math.round(clampNumber(statsRaw.kills, base.stats.kills, 0, 1e6)),
   };
 
   const settingsRaw = asRecord(root.settings);
@@ -324,7 +345,15 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     touchControls: isValidTouchMode(settingsRaw.touchControls)
       ? settingsRaw.touchControls
       : (fallbackSettings?.touchControls ?? base.settings.touchControls),
+    aimAssist:
+      typeof settingsRaw.aimAssist === 'boolean'
+        ? settingsRaw.aimAssist
+        : typeof fallbackSettings?.aimAssist === 'boolean'
+          ? fallbackSettings.aimAssist
+          : base.settings.aimAssist,
   };
+
+  const achievements = cleanAchievementRecord(root.achievements);
 
   return {
     version: SAVE_VERSION,
@@ -338,7 +367,23 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     pickups,
     stats,
     settings,
+    achievements,
   };
+}
+
+function cleanAchievementRecord(value: unknown): Record<string, boolean> {
+  const out: Record<string, boolean> = {};
+  if (!isRecord(value)) return out;
+  let count = 0;
+  for (const [key, done] of Object.entries(value)) {
+    if (done !== true) continue;
+    const id = key.slice(0, 64);
+    if (!id) continue;
+    out[id] = true;
+    count += 1;
+    if (count >= 200) break;
+  }
+  return out;
 }
 
 function createMemoryStorage(): StorageLike {
@@ -659,6 +704,30 @@ export class SaveManager {
     if (patch.taxiJobs !== undefined) {
       s.taxiJobs = Math.round(clampNumber(patch.taxiJobs, s.taxiJobs, 0, 1e6));
     }
+    if (patch.repairs !== undefined) {
+      s.repairs = Math.round(clampNumber(patch.repairs, s.repairs, 0, 1e6));
+    }
+    if (patch.repaints !== undefined) {
+      s.repaints = Math.round(clampNumber(patch.repaints, s.repaints, 0, 1e6));
+    }
+    if (patch.hotdogs !== undefined) {
+      s.hotdogs = Math.round(clampNumber(patch.hotdogs, s.hotdogs, 0, 1e6));
+    }
+    if (patch.kills !== undefined) {
+      s.kills = Math.round(clampNumber(patch.kills, s.kills, 0, 1e6));
+    }
+  }
+
+  /** Markiert einen Erfolg als freigeschaltet. true, wenn er neu war. */
+  setAchievement(id: string): boolean {
+    const clean = id.slice(0, 64);
+    if (!clean || this.current.achievements[clean] === true) return false;
+    this.current.achievements[clean] = true;
+    return true;
+  }
+
+  hasAchievement(id: string): boolean {
+    return this.current.achievements[id] === true;
   }
 
   updateSettings(patch: Partial<SettingsSave>): void {
@@ -670,6 +739,9 @@ export class SaveManager {
     }
     if (patch.touchControls !== undefined && isValidTouchMode(patch.touchControls)) {
       this.current.settings.touchControls = patch.touchControls;
+    }
+    if (patch.aimAssist !== undefined && typeof patch.aimAssist === 'boolean') {
+      this.current.settings.aimAssist = patch.aimAssist;
     }
     this.mirrorLegacySettings();
   }
@@ -701,6 +773,11 @@ export class SaveManager {
         // WantedSystem liefert Hitze 0..100, der Spielstand speichert sie normalisiert 0..1.
         const normalizedHeat = heat > 1 ? heat / 100 : heat;
         this.updateWanted({ level, heat: normalizedHeat, inPursuit });
+      }),
+      bus.on('onDamage', ({ targetKind, health }) => {
+        if (targetKind === 'npc' && health <= 0) {
+          this.updateStats({ kills: this.current.stats.kills + 1 });
+        }
       }),
       bus.on('onWantedOutcome', ({ outcome }) => {
         if (outcome === 'busted') {

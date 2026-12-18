@@ -12,6 +12,7 @@ import {
   TUTORIAL_TOUCH,
   TOAST_TEXTS,
 } from './content';
+import { computeMenuStats, getAchievementViews } from '../gameplay/achievementsData';
 import { Hud } from './Hud';
 import type { MinimapData, MinimapDataProvider } from './minimapData';
 import { Menus } from './Menus';
@@ -34,6 +35,8 @@ export interface GameUiOptions {
   onStartNew?(): void;
   onContinue?(state: GameSave): void;
   onRestart?(): void;
+  /** Zielhilfe an/aus an das Spielermodul weitergeben. */
+  onAimAssist?(enabled: boolean): void;
 }
 
 /**
@@ -65,6 +68,7 @@ export class GameUi {
   private readonly onStartNewCallback?: () => void;
   private readonly onContinueCallback?: (state: GameSave) => void;
   private readonly onRestartCallback?: () => void;
+  private readonly onAimAssistCallback?: (enabled: boolean) => void;
 
   private readonly unsubscribers: Array<() => void> = [];
   private playing = false;
@@ -122,6 +126,7 @@ export class GameUi {
     this.onStartNewCallback = options.onStartNew;
     this.onContinueCallback = options.onContinue;
     this.onRestartCallback = options.onRestart;
+    this.onAimAssistCallback = options.onAimAssist;
     this.touchDevice =
       options.touchDevice ??
       (typeof window !== 'undefined' &&
@@ -158,6 +163,7 @@ export class GameUi {
       onPreset: (preset) => this.changePreset(preset),
       onVolume: (volume) => this.changeVolume(volume),
       onTouchMode: (mode) => this.changeTouchMode(mode),
+      onAimAssist: (enabled) => this.changeAimAssist(enabled),
       onUiSound: () => {
         this.unlockAudio();
         this.audio.playUiClick(660);
@@ -166,6 +172,7 @@ export class GameUi {
 
     this.menus.setSettings(settings);
     this.audio.setVolume(settings.volume);
+    this.onAimAssistCallback?.(settings.aimAssist);
     this.applyTouchMode(settings.touchControls);
     this.unsubscribers.push(this.save.attachToBus(this.bus));
     this.unsubscribers.push(
@@ -221,6 +228,7 @@ export class GameUi {
     this.unlockAudio();
     this.menus.setSettings(loaded.state.settings);
     this.audio.setVolume(loaded.state.settings.volume);
+    this.onAimAssistCallback?.(loaded.state.settings.aimAssist);
     this.applyTouchMode(loaded.state.settings.touchControls);
     this.hud.resetTransient();
     // Erst Spielstand wiederherstellen, dann Preset anwenden (Polizei-Preset feuert onWantedChange)
@@ -259,8 +267,15 @@ export class GameUi {
     this.touch.setEnabled(false);
     this.hud.setAiming(false);
     this.save.save('pause');
+    this.syncPauseInfo();
     this.menus.showPause();
     this.menus.setSettings(this.save.state.settings);
+  }
+
+  private syncPauseInfo(): void {
+    const state = this.save.state;
+    this.menus.setPauseStats(computeMenuStats(state));
+    this.menus.setAchievements(getAchievementViews(state));
   }
 
   private resume(): void {
@@ -333,6 +348,13 @@ export class GameUi {
     this.menus.setSettings(this.save.state.settings);
     this.applyTouchMode(mode);
     this.save.save('settings');
+  }
+
+  private changeAimAssist(enabled: boolean): void {
+    this.save.updateSettings({ aimAssist: enabled });
+    this.save.save('settings');
+    this.onAimAssistCallback?.(enabled);
+    this.menus.setSettings(this.save.state.settings);
   }
 
   private applyTouchMode(mode: TouchMode): void {

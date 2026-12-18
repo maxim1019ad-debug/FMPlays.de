@@ -1,3 +1,4 @@
+import { ACHIEVEMENT_TOTAL } from '../gameplay/achievementsData';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
 import type { TouchMode } from '../save/SaveManager';
 import { CONTROL_HELP, GAME_SUBTITLE, GAME_TAGLINE, GAME_TITLE } from './content';
@@ -6,6 +7,26 @@ export interface MenuSettings {
   preset: GraphicsPresetName;
   volume: number;
   touchControls: TouchMode;
+  aimAssist: boolean;
+}
+
+export interface MenuStats {
+  missionsDone: number;
+  missionsTotal: number;
+  packages: number;
+  packagesTotal: number;
+  taxiJobs: number;
+  cash: number;
+  wantedStars: number;
+  distanceM: number;
+  playTimeSec: number;
+}
+
+export interface MenuAchievement {
+  id: string;
+  title: string;
+  description: string;
+  unlocked: boolean;
 }
 
 export interface MenusCallbacks {
@@ -16,8 +37,30 @@ export interface MenusCallbacks {
   onPreset(preset: GraphicsPresetName): void;
   onVolume(volume: number): void;
   onTouchMode(mode: TouchMode): void;
+  onAimAssist(enabled: boolean): void;
   /** Optionaler Klick-Sound für Menü-Buttons. */
   onUiSound?(): void;
+}
+
+function formatCash(value: number): string {
+  const rounded = Math.round(Number.isFinite(value) ? value : 0);
+  const sign = rounded < 0 ? '-' : '';
+  const digits = String(Math.abs(rounded)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+  return `${sign}$${digits}`;
+}
+
+function formatDistance(meters: number): string {
+  const m = Math.max(0, Number.isFinite(meters) ? meters : 0);
+  return m >= 1000 ? `${(m / 1000).toFixed(2).replace('.', ',')} km` : `${Math.round(m)} m`;
+}
+
+function formatPlayTime(seconds: number): string {
+  const total = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h} h ${m} min`;
+  return `${m}:${String(s).padStart(2, '0')} min`;
 }
 
 const PRESET_LABELS: ReadonlyArray<[GraphicsPresetName, string]> = [
@@ -61,6 +104,10 @@ function settingsHtml(): string {
         <span class="wg-menu-label">Touch-Steuerung</span>
         <div class="wg-menu-row" role="group" aria-label="Touch-Steuerung">${touchButtonsHtml()}</div>
       </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Zielhilfe</span>
+        <button type="button" class="wg-menu-btn wg-aimassist-btn" role="switch" aria-checked="true" data-wg-aimassist><span class="wg-aimassist-state">An</span></button>
+      </div>
     </div>`;
 }
 
@@ -88,6 +135,9 @@ export class Menus {
   private readonly helpBlocks: Array<{ el: HTMLDivElement; body: HTMLDivElement; toggle: HTMLButtonElement }> = [];
   private readonly confirmEl: HTMLDivElement;
   private readonly pausePanelEl: HTMLDivElement;
+  private readonly statsGridEl: HTMLDListElement;
+  private readonly achListEl: HTMLUListElement;
+  private readonly achCountEl: HTMLSpanElement;
 
   private startOpen = false;
   private pauseOpen = false;
@@ -137,12 +187,29 @@ export class Menus {
             <button type="button" class="wg-menu-btn wg-confirm-no">Abbrechen</button>
           </div>
         </div>
-        ${settingsHtml()}
+        <div class="wg-pause-columns">
+          <div class="wg-pause-col">
+            ${settingsHtml()}
+            <div class="wg-menu-stats" aria-label="Statistik">
+              <h3 class="wg-menu-section-title">Statistik</h3>
+              <dl class="wg-stats-grid"></dl>
+            </div>
+          </div>
+          <div class="wg-pause-col">
+            <div class="wg-menu-achievements" aria-label="Erfolge">
+              <h3 class="wg-menu-section-title">Erfolge <span class="wg-ach-count">0/${ACHIEVEMENT_TOTAL}</span></h3>
+              <ul class="wg-ach-list"></ul>
+            </div>
+          </div>
+        </div>
         ${helpHtml()}
       </div>`;
     this.root.appendChild(this.pauseEl);
     this.pausePanelEl = this.query<HTMLDivElement>(this.pauseEl, '.wg-menu-panel');
     this.confirmEl = this.query<HTMLDivElement>(this.pauseEl, '.wg-confirm');
+    this.statsGridEl = this.query<HTMLDListElement>(this.pauseEl, '.wg-stats-grid');
+    this.achListEl = this.query<HTMLUListElement>(this.pauseEl, '.wg-ach-list');
+    this.achCountEl = this.query<HTMLSpanElement>(this.pauseEl, '.wg-ach-count');
     for (const block of Array.from(this.root.querySelectorAll<HTMLDivElement>('.wg-help'))) {
       const body = this.query<HTMLDivElement>(block, '.wg-help-body');
       const toggle = this.query<HTMLButtonElement>(block, '.wg-help-toggle');
@@ -198,7 +265,61 @@ export class Menus {
     if (note) note.hidden = !hasSave;
   }
 
-  /** Synchronisiert Preset, Lautstärke und Touch-Modus in beiden Menüs. */
+  /** Füllt den Statistik-Abschnitt im Pausenmenü. */
+  setPauseStats(stats: MenuStats): void {
+    const rows: Array<[string, string]> = [
+      ['Missionen', `${stats.missionsDone}/${stats.missionsTotal}`],
+      ['Kiezpakete', `${stats.packages}/${stats.packagesTotal}`],
+      ['Taxifahrten', String(Math.max(0, Math.round(stats.taxiJobs)))],
+      ['Geld', formatCash(stats.cash)],
+      ['Fahndung', `${Math.max(0, Math.min(5, Math.round(stats.wantedStars)))} / 5 ★`],
+      ['Distanz', formatDistance(stats.distanceM)],
+      ['Spielzeit', formatPlayTime(stats.playTimeSec)],
+    ];
+    const fragment = document.createDocumentFragment();
+    for (const [label, value] of rows) {
+      const dt = document.createElement('dt');
+      dt.textContent = label;
+      const dd = document.createElement('dd');
+      dd.textContent = value;
+      fragment.append(dt, dd);
+    }
+    this.statsGridEl.replaceChildren(fragment);
+  }
+
+  /** Füllt die Erfolgsliste im Pausenmenü (erledigt/offen). */
+  setAchievements(items: readonly MenuAchievement[]): void {
+    const fragment = document.createDocumentFragment();
+    let done = 0;
+    for (const item of items) {
+      if (item.unlocked) done += 1;
+      const li = document.createElement('li');
+      li.className = `wg-ach-item${item.unlocked ? ' is-done' : ''}`;
+      li.dataset.wgAchievement = item.id;
+      const mark = document.createElement('span');
+      mark.className = 'wg-ach-mark';
+      mark.textContent = item.unlocked ? '✓' : '○';
+      mark.setAttribute('aria-hidden', 'true');
+      const body = document.createElement('span');
+      body.className = 'wg-ach-body';
+      const title = document.createElement('strong');
+      title.className = 'wg-ach-title';
+      title.textContent = item.title;
+      const desc = document.createElement('span');
+      desc.className = 'wg-ach-desc';
+      desc.textContent = item.description;
+      body.append(title, desc);
+      const state = document.createElement('span');
+      state.className = 'wg-ach-state';
+      state.textContent = item.unlocked ? 'Erledigt' : 'Offen';
+      li.append(mark, body, state);
+      fragment.appendChild(li);
+    }
+    this.achListEl.replaceChildren(fragment);
+    this.achCountEl.textContent = `${done}/${items.length}`;
+  }
+
+  /** Synchronisiert Preset, Lautstärke, Touch-Modus und Zielhilfe in beiden Menüs. */
   setSettings(settings: MenuSettings): void {
     for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-preset]'))) {
       const active = btn.dataset.wgPreset === settings.preset;
@@ -216,6 +337,12 @@ export class Menus {
     }
     for (const label of Array.from(this.root.querySelectorAll<HTMLSpanElement>('.wg-vol-value'))) {
       label.textContent = `${percent} %`;
+    }
+    for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-aimassist]'))) {
+      btn.classList.toggle('is-active', settings.aimAssist);
+      btn.setAttribute('aria-checked', String(settings.aimAssist));
+      const label = btn.querySelector<HTMLSpanElement>('.wg-aimassist-state');
+      if (label) label.textContent = settings.aimAssist ? 'An' : 'Aus';
     }
   }
 
@@ -296,6 +423,11 @@ export class Menus {
         if (value === 'auto' || value === 'on' || value === 'off') {
           callbacks.onTouchMode(value);
         }
+        return;
+      }
+      const aimBtn = target.closest<HTMLButtonElement>('[data-wg-aimassist]');
+      if (aimBtn) {
+        callbacks.onAimAssist(aimBtn.getAttribute('aria-checked') !== 'true');
       }
     });
 

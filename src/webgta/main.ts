@@ -31,6 +31,8 @@ import { SaveManager, createDefaultSave, type GameSave, type WeaponsSave } from 
 import { TrafficSystem, type PlayerVehicleInfo, type TrafficCarKind } from './traffic';
 import { Shops } from './gameplay/Shops';
 import { Extras } from './gameplay/Extras';
+import { AchievementManager } from './gameplay/Achievements';
+import { computeMenuStats } from './gameplay/achievementsData';
 import { GameUi } from './ui/GameUi';
 import { VehicleShowcase } from './vehicle/VehicleShowcase';
 import type { ColliderBox } from './vehicle/VehiclePhysics';
@@ -736,6 +738,7 @@ async function boot(): Promise<void> {
   let missions: MissionSystem | null = null;
   let shops: Shops | null = null;
   let extras: Extras | null = null;
+  let achievements: AchievementManager | null = null;
   loop.setCallbacks({
     fixedUpdate(dt) {
       if (autoCycle) {
@@ -1089,6 +1092,9 @@ async function boot(): Promise<void> {
     onRestart: () => {
       resetToNewGameState();
     },
+    onAimAssist: (enabled) => {
+      player.setAimAssistEnabled(enabled);
+    },
   });
   ui.setMinimapData(world.minimap);
 
@@ -1169,6 +1175,13 @@ async function boot(): Promise<void> {
     isShopBusy: () => shops !== null && (shops.isPanelOpen || shops.nearShop !== null),
   });
 
+  // Erfolge: leitet sich aus Save-Werten und vorhandenen Events ab, meldet einmalig per Toast.
+  achievements = new AchievementManager({
+    save,
+    bus,
+    onUnlock: () => audio.playPickup(),
+  });
+
   // Kleine Debug-Schnittstelle für die Konsole (nur lesend/Steuerung, kein Spielzustand).
   (window as unknown as { __webgta?: unknown }).__webgta = {
     getState: () => ({
@@ -1199,6 +1212,9 @@ async function boot(): Promise<void> {
     missions,
     shops,
     extras,
+    achievements,
+    getAchievements: () => achievements?.getDebugState() ?? null,
+    getStats: () => ({ ...save.state.stats, ...computeMenuStats(save.state) }),
     wanted: () => police.wanted,
     getWorldState: () => world.getState(),
     ramProps: (x: number, z: number, dirX: number, dirZ: number, strength: number, radius = 2.4) =>
@@ -1275,6 +1291,7 @@ async function boot(): Promise<void> {
     missions?.dispose();
     shops?.dispose();
     extras?.dispose();
+    achievements?.dispose();
     player.dispose();
     ui?.dispose();
     save.dispose();
