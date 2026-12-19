@@ -13,15 +13,19 @@ import {
   EMOTE_LABELS,
   MULTIPLAYER_VEHICLE_IDS,
   NAME_MAX_LENGTH,
+  PASSWORD_MAX_LENGTH,
+  ROOM_NAME_MAX_LENGTH,
   sanitizeProfile,
   type ChatEntry,
   type DriverProfile,
   type EmoteId,
   type MultiplayerVehicleId,
+  type PlayerInfo,
   type RoomAccess,
 } from '../multiplayer/protocol.ts';
 import {
   PUBLIC_ROOMS,
+  describePublicRoomRow,
   otherPublicRooms,
   pingQuality,
   pingQualityLabel,
@@ -29,13 +33,18 @@ import {
   type PublicRoomDef,
   type PublicRoomInfo,
 } from '../multiplayer/publicRooms.ts';
+import { QUICK_CHAT_MESSAGES, QUICK_EMOTE_IDS } from '../multiplayer/chat.ts';
+import { playerPingText } from '../multiplayer/playerList.ts';
+import { RACE_TRACK_DEFS, RACE_TRACK_ORDER, isRaceTrackId, type RaceTrackId } from '../races/raceData.ts';
 import { buildInviteUrl, normalizeRoomCode } from '../multiplayer/roomCode.ts';
-import { TURN_MISSING_HINT } from '../multiplayer/turn.ts';
+import { TURN_MISSING_HINT, connectionPathText } from '../multiplayer/turn.ts';
 import './multiplayer.css';
 
+export { QUICK_CHAT_MESSAGES };
+
 export interface MultiplayerPanelCallbacks {
-  createRoom(profile: DriverProfile): Promise<void>;
-  joinRoom(code: string, profile: DriverProfile): Promise<void>;
+  createRoom(profile: DriverProfile, options?: { name?: string; password?: string }): Promise<void>;
+  joinRoom(code: string, profile: DriverProfile, password?: string): Promise<void>;
   joinPublicRoom(roomId: string, profile: DriverProfile): Promise<void>;
   setProfile(profile: DriverProfile): void;
   setReady(ready: boolean): void;
@@ -47,10 +56,12 @@ export interface MultiplayerPanelCallbacks {
   quickJoin(profile: DriverProfile): Promise<void>;
   switchPublicRoom(roomId: string, profile: DriverProfile): Promise<void>;
   toggleMuted(): void;
-  startActivity(kind: ActivityKind): void;
+  startActivity(kind: ActivityKind, trackId?: RaceTrackId): void;
   cancelActivity(): void;
   joinActivity(kind: ActivityKind): void;
   sendEmote(emote: EmoteId): void;
+  togglePlayerMute(peerId: string): void;
+  reportPlayer(peerId: string): void;
   /** Overlay aus dem HUD öffnen (Eingaben pausieren, Spiel läuft weiter). */
   openOverlay(): void;
   leave(): void;
@@ -59,9 +70,6 @@ export interface MultiplayerPanelCallbacks {
 }
 
 const PROFILE_STORAGE_KEY = 'webgta.mp.profile.v1';
-
-/** Vorgefertigte Schnellnachrichten für öffentliche Räume. */
-export const QUICK_CHAT_MESSAGES: readonly string[] = ['Hallo', 'Folge mir', 'Rennen?'];
 
 const VEHICLE_LABELS: Record<MultiplayerVehicleId, string> = {
   kestrel240: 'Kestrel 240',
@@ -168,6 +176,7 @@ export class MultiplayerPanel {
   private readonly chipText: HTMLSpanElement;
   private readonly bar: HTMLDivElement;
   private readonly barStatus: HTMLSpanElement;
+  private readonly chatBox: HTMLDivElement;
 
   private view: MultiplayerView = {
     phase: 'idle',
@@ -187,6 +196,9 @@ export class MultiplayerPanel {
     turnReady: false,
     activity: null,
     myEmote: null,
+    mutedPlayers: [],
+    reportedPlayers: [],
+    connectionPath: 'unknown',
   };
   /** Nach dem Öffnen automatisch zum Chat/Emote-Bereich scrollen. */
   private pendingFocus: 'chat' | 'emote' | null = null;
@@ -195,6 +207,12 @@ export class MultiplayerPanel {
   private busy = false;
   private error: string | null = null;
   private joinCode = '';
+  private roomNameInput = '';
+  private roomPasswordInput = '';
+  private joinPassword = '';
+  private activityTrackId: RaceTrackId = RACE_TRACK_ORDER[0]!;
+  private smallChatOpen = false;
+  private smallChatDraft = '';
   private lastSignature = '';
   private copyFeedback = '';
   private disposed = false;
@@ -226,17 +244,25 @@ export class MultiplayerPanel {
       const emote = actionEl.dataset.mpEmote as EmoteId | undefined;
       if (emote) this.callbacks.sendEmote(emote);
     } else if (action === 'start-race') {
-      this.callbacks.startActivity('race');
+      this.callbacks.startActivity('race', this.activityTrackId);
     } else if (action === 'start-coop') {
       this.callbacks.startActivity('coop');
-    } else if (action === 'cancel-activity') {
-      this.callbacks.cancelActivity();
-    } else if (action === 'join-activity') {
-      const kind = actionEl.dataset.mpKind;
-      if (kind === 'race' || kind === 'coop') this.callbacks.joinActivity(kind);
+    } else if (action === 'toggle-player-mute') {
+      const peerId = actionEl.dataset.mpPeer;
+      if (peerId) this.callbacks.togglePlayerMute(peerId);
+    } else if (action === 'report-player') {
+      const peerId = actionEl.dataset.mpPeer;
+      if (peerId) this.callbacks.reportPlayer(peerId);
+    } else if (action === 'small-chat-send') {
+      this.sendSmallChat();
+    } else if (action === 'small-chat-close') {
+      this.smallChatOpen = false;
+      this.lastSignature = '';
+      this.render();
     } else if (action === 'bar-chat') {
-      this.pendingFocus = 'chat';
-      this.callbacks.openOverlay();
+      this.smallChatOpen = !this.smallChatOpen;
+      this.lastSignature = '';
+      this.render();
     } else if (action === 'bar-emote') {
       this.pendingFocus = 'emote';
       this.callbacks.openOverlay();
@@ -291,6 +317,40 @@ export class MultiplayerPanel {
       if (target.value !== normalized) target.value = normalized;
       this.joinCode = normalized;
     }
+    if (target instanceof HTMLInputElement && target.matches('[data-mp-room-name-input]')) {
+      this.roomNameInput = target.value.slice(0, ROOM_NAME_MAX_LENGTH);
+    }
+    if (target instanceof HTMLInputElement && target.matches('[data-mp-room-password]')) {
+      this.roomPasswordInput = target.value.slice(0, PASSWORD_MAX_LENGTH);
+    }
+    if (target instanceof HTMLInputElement && target.matches('[data-mp-join-password]')) {
+      this.joinPassword = target.value.slice(0, PASSWORD_MAX_LENGTH);
+    }
+    if (target instanceof HTMLSelectElement && target.matches('[data-mp-track]')) {
+      if (isRaceTrackId(target.value)) {
+        this.activityTrackId = target.value;
+        this.lastSignature = '';
+        this.render();
+      }
+    }
+  };
+
+  private readonly handleInput = (event: Event): void => {
+    const target = event.target as HTMLElement | null;
+    if (!(target instanceof HTMLInputElement)) return;
+    if (target.matches('[data-mp-small-chat-input]')) {
+      this.smallChatDraft = target.value;
+    } else if (target.matches('[data-mp-room-name-input]')) {
+      this.roomNameInput = target.value.slice(0, ROOM_NAME_MAX_LENGTH);
+    } else if (target.matches('[data-mp-room-password]')) {
+      this.roomPasswordInput = target.value.slice(0, PASSWORD_MAX_LENGTH);
+    } else if (target.matches('[data-mp-join-password]')) {
+      this.joinPassword = target.value.slice(0, PASSWORD_MAX_LENGTH);
+    } else if (target.matches('[data-mp-code]')) {
+      const normalized = normalizeRoomCode(target.value);
+      if (target.value !== normalized) target.value = normalized;
+      this.joinCode = normalized;
+    }
   };
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
@@ -302,6 +362,9 @@ export class MultiplayerPanel {
     } else if (target instanceof HTMLInputElement && target.matches('[data-mp-chat-input]')) {
       event.preventDefault();
       this.sendChatFromInput();
+    } else if (target instanceof HTMLInputElement && target.matches('[data-mp-small-chat-input]')) {
+      event.preventDefault();
+      this.sendSmallChat();
     } else if (target instanceof HTMLInputElement && target.matches('[data-mp-name]')) {
       event.preventDefault();
       target.blur();
@@ -348,6 +411,15 @@ export class MultiplayerPanel {
     this.bar.addEventListener('click', this.handleClick);
     this.barStatus = this.bar.querySelector<HTMLSpanElement>('[data-mp-bar-status]')!;
     root.appendChild(this.bar);
+
+    // Kleines Chat-Fenster im Spiel (unabhängig vom großen Overlay).
+    this.chatBox = document.createElement('div');
+    this.chatBox.className = 'wg-mp-smallchat';
+    this.chatBox.hidden = true;
+    this.chatBox.addEventListener('click', this.handleClick);
+    this.chatBox.addEventListener('keydown', this.handleKeyDown);
+    this.chatBox.addEventListener('input', this.handleInput);
+    root.appendChild(this.chatBox);
   }
 
   isOpen(): boolean {
@@ -363,6 +435,7 @@ export class MultiplayerPanel {
     this.busy = false;
     this.joiningRoomId = null;
     this.lastSignature = '';
+    this.smallChatOpen = false;
     this.render();
     this.applyPendingFocus();
     void this.refreshPublicRooms();
@@ -418,6 +491,7 @@ export class MultiplayerPanel {
 
   setView(view: MultiplayerView): void {
     this.view = view;
+    if (view.phase !== 'playing') this.smallChatOpen = false;
     this.render();
   }
 
@@ -446,6 +520,10 @@ export class MultiplayerPanel {
     this.chip.remove();
     this.bar.removeEventListener('click', this.handleClick);
     this.bar.remove();
+    this.chatBox.removeEventListener('click', this.handleClick);
+    this.chatBox.removeEventListener('keydown', this.handleKeyDown);
+    this.chatBox.removeEventListener('input', this.handleInput);
+    this.chatBox.remove();
   }
 
   // ------------------------------------------------------------ Aktionen
@@ -463,7 +541,10 @@ export class MultiplayerPanel {
     this.lastSignature = '';
     this.render();
     try {
-      await this.callbacks.createRoom(this.profile);
+      await this.callbacks.createRoom(this.profile, {
+        name: this.roomNameInput,
+        password: this.roomPasswordInput,
+      });
     } catch (error) {
       this.error = error instanceof Error ? error.message : 'Raum konnte nicht erstellt werden.';
     } finally {
@@ -487,7 +568,7 @@ export class MultiplayerPanel {
     this.lastSignature = '';
     this.render();
     try {
-      await this.callbacks.joinRoom(this.joinCode, this.profile);
+      await this.callbacks.joinRoom(this.joinCode, this.profile, this.joinPassword);
     } catch (error) {
       this.error = error instanceof Error ? error.message : 'Beitritt fehlgeschlagen.';
     } finally {
@@ -587,6 +668,15 @@ export class MultiplayerPanel {
     input.value = '';
   }
 
+  private sendSmallChat(): void {
+    const input = this.chatBox.querySelector<HTMLInputElement>('[data-mp-small-chat-input]');
+    const text = (input?.value ?? this.smallChatDraft).trim().slice(0, CHAT_MAX_LENGTH);
+    if (!text) return;
+    this.callbacks.sendChat(text);
+    this.smallChatDraft = '';
+    if (input) input.value = '';
+  }
+
   private async copyInvite(share: boolean): Promise<void> {
     const url = buildInviteUrl(window.location.href || 'https://fmplays.de/webgta', this.view.code);
     const shareApi = typeof navigator !== 'undefined' ? navigator.share?.bind(navigator) : undefined;
@@ -638,6 +728,7 @@ export class MultiplayerPanel {
   private render(): void {
     if (this.disposed) return;
     this.renderChip();
+    this.renderSmallChat();
     if (!this.openState) return;
 
     const screen = this.currentScreen();
@@ -675,6 +766,11 @@ export class MultiplayerPanel {
       this.view.muted ? '1' : '0',
       this.view.turnReady ? '1' : '0',
       this.view.myEmote ?? '',
+      (this.view.mutedPlayers ?? []).join(','),
+      (this.view.reportedPlayers ?? []).join(','),
+      this.view.connectionPath ?? 'unknown',
+      this.smallChatOpen ? '1' : '0',
+      this.activityTrackId,
       JSON.stringify(this.view.activity ?? null),
       this.view.latencyMs ?? '',
       screen === 'main' ? this.profile.name : '',
@@ -759,6 +855,70 @@ export class MultiplayerPanel {
     return `<p class="wg-mp-warn" data-mp-turn-hint>${escapeHtml(TURN_MISSING_HINT)}</p>`;
   }
 
+  /** Ehrliche Anzeige, welcher Verbindungsweg gerade läuft. */
+  private renderPathHtml(): string {
+    const text = connectionPathText(this.view.connectionPath ?? 'unknown', { serverTurn: this.view.turnReady });
+    return `<p class="wg-mp-path" data-mp-path>${escapeHtml(text)}</p>`;
+  }
+
+  private playerPingLabel(player: PlayerInfo): string {
+    return playerPingText(player, this.view.selfId, this.view.role, this.view.latencyMs);
+  }
+
+  private renderPlayerControlsHtml(player: PlayerInfo): string {
+    if (player.id === this.view.selfId) return '';
+    const muted = (this.view.mutedPlayers ?? []).includes(player.id);
+    const reported = (this.view.reportedPlayers ?? []).includes(player.id);
+    return `
+      <span class="wg-mp-player__actions">
+        <button type="button" class="wg-menu-btn wg-mp-pbtn" data-mp-action="toggle-player-mute" data-mp-peer="${escapeHtml(player.id)}" aria-pressed="${muted ? 'true' : 'false'}">${muted ? 'Laut' : 'Stumm'}</button>
+        <button type="button" class="wg-menu-btn wg-mp-pbtn" data-mp-action="report-player" data-mp-peer="${escapeHtml(player.id)}"${reported ? ' disabled' : ''}>${reported ? 'Gemeldet' : 'Melden'}</button>
+      </span>`;
+  }
+
+  /** Kleines Chat-Fenster im laufenden Spiel (ohne großes Overlay). */
+  private renderSmallChat(): void {
+    const show = this.view.phase === 'playing' && !this.openState && this.smallChatOpen;
+    this.chatBox.hidden = !show;
+    if (!show) {
+      if (this.chatBox.innerHTML) this.chatBox.innerHTML = '';
+      return;
+    }
+    const entries: ChatEntry[] = this.view.chat.slice(-4);
+    const rows = entries.length
+      ? entries
+          .map((entry) => {
+            const isSelf = entry.from === this.view.selfId;
+            return `<li class="wg-mp-chat__msg${isSelf ? ' is-self' : ''}"><span class="wg-mp-chat__name">${escapeHtml(isSelf ? 'Du' : entry.name)}</span> ${escapeHtml(entry.text)}</li>`;
+          })
+          .join('')
+      : '<li class="wg-mp-chat__empty">Noch keine Nachrichten.</li>';
+    const quick = QUICK_CHAT_MESSAGES.map(
+      (text) =>
+        `<button type="button" class="wg-mp-quick" data-mp-action="quick-chat" data-mp-text="${escapeHtml(text)}">${escapeHtml(text)}</button>`,
+    ).join('');
+    const emotes = QUICK_EMOTE_IDS.map(
+      (id) =>
+        `<button type="button" class="wg-mp-quick wg-mp-quick--emote" data-mp-action="emote" data-mp-emote="${id}" aria-label="${escapeHtml(EMOTE_LABELS[id])}">${escapeHtml(EMOTE_LABELS[id])}</button>`,
+    ).join('');
+    const focused = typeof document !== 'undefined' && document.activeElement === this.chatBox.querySelector('[data-mp-small-chat-input]');
+    this.chatBox.innerHTML = `
+      <div class="wg-mp-smallchat__head">
+        <span class="wg-mp-label">Chat</span>
+        <button type="button" class="wg-mp-smallchat__close" data-mp-action="small-chat-close" aria-label="Chat schließen">×</button>
+      </div>
+      <ul class="wg-mp-chat__list" aria-live="polite">${rows}</ul>
+      <div class="wg-mp-quickrow">${emotes}${quick}</div>
+      <div class="wg-mp-chatrow">
+        <input type="text" class="wg-mp-input" data-mp-small-chat-input maxlength="${CHAT_MAX_LENGTH}" placeholder="Nachricht …" autocomplete="off" enterkeyhint="send" inputmode="text" aria-label="Chat-Nachricht" value="${escapeHtml(this.smallChatDraft)}" />
+        <button type="button" class="wg-menu-btn wg-mp-btn" data-mp-action="small-chat-send">Senden</button>
+      </div>`;
+    if (focused) {
+      const input = this.chatBox.querySelector<HTMLInputElement>('[data-mp-small-chat-input]');
+      input?.focus();
+    }
+  }
+
   private renderMuteButton(): string {
     return `<button type="button" class="wg-menu-btn wg-mp-btn wg-mp-mute" data-mp-action="toggle-mute" aria-pressed="${this.view.muted ? 'true' : 'false'}">${this.view.muted ? 'Stumm: an (Ton/Hinweise aus)' : 'Stumm: aus'}</button>`;
   }
@@ -789,10 +949,16 @@ export class MultiplayerPanel {
     const status = activity ? activityStatusText(activity, this.view.selfId) : '';
     const self = activity?.participants.find((p) => p.id === this.view.selfId);
     const running = activity !== null && activity.phase !== 'finished';
+    const trackOptions = RACE_TRACK_ORDER.map(
+      (id) => `<option value="${id}"${id === this.activityTrackId ? ' selected' : ''}>${escapeHtml(RACE_TRACK_DEFS[id].name)}</option>`,
+    ).join('');
     let places = '';
     if (activity && (activity.phase === 'finished' || activity.kind === 'race')) {
       const rows = activityPlaces(activity)
-        .map((p) => `<li>${p.place ? `${p.place}. ` : ''}${escapeHtml(p.name)} · ${p.progress}/${activity.total}</li>`)
+        .map(
+          (p) =>
+            `<li>${p.place ? `${p.place}. ` : ''}${escapeHtml(p.name)} · ${p.progress}/${activity.total} · ${p.points} P</li>`,
+        )
         .join('');
       places = `<ol class="wg-mp-places">${rows}</ol>`;
     }
@@ -802,27 +968,32 @@ export class MultiplayerPanel {
         actions = `<button type="button" class="wg-menu-btn wg-mp-btn" data-mp-action="cancel-activity">Aktivität abbrechen</button>`;
       } else {
         actions = `
+          <label class="wg-mp-field">
+            <span class="wg-mp-label">Rennstrecke</span>
+            <select class="wg-mp-input" data-mp-track${this.busy ? ' disabled' : ''}>${trackOptions}</select>
+          </label>
           <div class="wg-mp-row">
-            <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-mp-btn" data-mp-action="start-race">Stadtrennen starten</button>
-            <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-mp-btn" data-mp-action="start-coop">Coop-Paketjagd starten</button>
+            <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-mp-btn" data-mp-action="start-race">Rennen starten</button>
+            <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-mp-btn" data-mp-action="start-coop">Coop-Beutezug starten</button>
           </div>`;
       }
     } else if (activity) {
       if (running && !self) {
-        actions = `<button type="button" class="wg-menu-btn wg-menu-btn--primary wg-mp-btn" data-mp-action="join-activity" data-mp-kind="${activity.kind}">Mitmachen: ${escapeHtml(activityLabel(activity.kind))}</button>`;
+        actions = `<button type="button" class="wg-menu-btn wg-menu-btn--primary wg-mp-btn" data-mp-action="join-activity" data-mp-kind="${activity.kind}">Mitmachen: ${escapeHtml(activityLabel(activity.kind, activity.trackName))}</button>`;
       } else if (activity.phase === 'finished') {
-        actions = `<p class="wg-mp-note">Der Host kann ein neues Rennen oder eine neue Paketjagd starten.</p>`;
+        actions = `<p class="wg-mp-note">Der Host kann ein neues Rennen oder einen neuen Coop-Beutezug starten.</p>`;
       } else {
         actions = `<p class="wg-mp-note">Du bist dabei. Folge den leuchtenden Markern.</p>`;
       }
     } else {
-      actions = `<p class="wg-mp-note">Warte auf den Host: Er kann ein Stadtrennen oder eine Coop-Paketjagd starten.</p>`;
+      actions = `<p class="wg-mp-note">Warte auf den Host: Er kann ein Rennen (auf den vorhandenen Strecken) oder einen Coop-Beutezug starten.</p>`;
     }
-    const coopInfo = activity?.kind === 'coop' ? ` · Pakete im Team: ${totalProgress(activity)}/${activity.total}` : '';
+    const coopInfo = activity?.kind === 'coop' ? ` · Beute im Team: ${totalProgress(activity)}/${activity.total}` : '';
+    const teamInfo = activity ? ` · Team-Punkte: ${activity.teamPoints ?? 0}` : '';
     return `
       <div class="wg-mp-activity" data-mp-activity>
         <p class="wg-mp-label">Gemeinsam spielen</p>
-        ${activity ? `<p class="wg-mp-status" data-mp-activity-status>${escapeHtml(status)}${coopInfo}</p>` : '<p class="wg-mp-note">Noch keine Aktivität. Der Host startet ein Stadtrennen oder eine Coop-Paketjagd.</p>'}
+        ${activity ? `<p class="wg-mp-status" data-mp-activity-status>${escapeHtml(status)}${coopInfo}${teamInfo}</p>` : '<p class="wg-mp-note">Noch keine Aktivität. Der Host startet ein Rennen auf einer vorhandenen Strecke oder einen Coop-Beutezug.</p>'}
         ${places}
         ${actions}
       </div>`;
@@ -832,17 +1003,9 @@ export class MultiplayerPanel {
     return this.error ? `<p class="wg-mp-error" role="alert">${escapeHtml(this.error)}</p>` : '';
   }
 
-  private publicRoomCountText(room: PublicRoomDef): string {
-    if (this.roomsLoading && !this.roomCounts) return 'Spieler werden geladen …';
-    const info = this.roomCounts?.[room.id];
-    if (info) {
-      const access = info.access === 'code' ? 'nur mit Code' : 'offen für alle';
-      return `${info.players}/${info.maxPlayers} Spieler · ${access}`;
-    }
-    return `0/${room.maxPlayers} Spieler · frei`;
-  }
-
   private renderMain(): string {
+    const roomRows = (room: PublicRoomDef): { name: string; mode: string; players: string; ping: string; canJoin: boolean } =>
+      describePublicRoomRow(room, this.roomCounts?.[room.id] ?? null, this.roomsLoading);
     const connecting = this.view.phase === 'connecting' || this.busy;
     const dis = connecting ? ' disabled' : '';
     const role = this.view.role;
@@ -860,11 +1023,13 @@ export class MultiplayerPanel {
     }
     const roomCards = PUBLIC_ROOMS.map((room) => {
       const joining = this.joiningRoomId === room.id;
+      const row = roomRows(room);
       return `
-        <li class="wg-mp-room" data-mp-room-card="${room.id}">
+        <li class="wg-mp-room" data-mp-room-card="${room.id}" data-mp-action="join-public" data-mp-room="${room.id}" role="button" tabindex="0" aria-label="${escapeHtml(row.name)} beitreten">
           <span class="wg-mp-room__body">
-            <span class="wg-mp-room__title">${escapeHtml(room.title)}</span>
-            <span class="wg-mp-room__count" data-mp-room-count="${room.id}">${escapeHtml(this.publicRoomCountText(room))}</span>
+            <span class="wg-mp-room__title">${escapeHtml(row.name)}</span>
+            <span class="wg-mp-room__mode">Modus: ${escapeHtml(row.mode)}</span>
+            <span class="wg-mp-room__count" data-mp-room-count="${room.id}">${escapeHtml(row.players)} · Ping: ${escapeHtml(row.ping)}</span>
           </span>
           <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-mp-btn wg-mp-room__join" data-mp-action="join-public" data-mp-room="${room.id}"${dis}>${joining ? 'Verbinde …' : 'Beitreten'}</button>
         </li>`;
@@ -885,7 +1050,19 @@ export class MultiplayerPanel {
         <input type="text" class="wg-mp-input wg-mp-codeinput" data-mp-code maxlength="6" placeholder="z. B. K7M2QX" value="${escapeHtml(this.joinCode)}" autocapitalize="characters" autocomplete="off" spellcheck="false" enterkeyhint="go" aria-label="Raumcode"${dis} />
         <button type="button" class="wg-menu-btn wg-mp-btn" data-mp-action="join"${dis}>Beitreten</button>
       </div>
-      <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-mp-btn" data-mp-action="create"${dis}>Privaten Raum erstellen</button>
+      <input type="password" class="wg-mp-input wg-mp-password" data-mp-join-password maxlength="${PASSWORD_MAX_LENGTH}" placeholder="Passwort (falls der Raum geschützt ist)" value="${escapeHtml(this.joinPassword)}" autocomplete="off" aria-label="Raum-Passwort"${dis} />
+      <p class="wg-mp-label">Eigenen Raum erstellen (Name &amp; Passwort optional)</p>
+      <div class="wg-mp-fields">
+        <label class="wg-mp-field">
+          <span class="wg-mp-label">Raumname</span>
+          <input type="text" class="wg-mp-input" data-mp-room-name-input maxlength="${ROOM_NAME_MAX_LENGTH}" placeholder="z. B. Feierabendrunde" value="${escapeHtml(this.roomNameInput)}" autocomplete="off"${dis} />
+        </label>
+        <label class="wg-mp-field">
+          <span class="wg-mp-label">Passwort (optional)</span>
+          <input type="password" class="wg-mp-input" data-mp-room-password maxlength="${PASSWORD_MAX_LENGTH}" placeholder="Leer = offen für alle mit Code" value="${escapeHtml(this.roomPasswordInput)}" autocomplete="new-password"${dis} />
+        </label>
+      </div>
+      <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-mp-btn" data-mp-action="create"${dis}>Eigenen Raum erstellen</button>
       ${statusText ? `<p class="wg-mp-status" role="status">${statusText}</p>` : ''}
       ${this.renderErrorHtml()}
       ${this.renderTurnHintHtml()}
@@ -941,13 +1118,15 @@ export class MultiplayerPanel {
         const badge = isSelf ? '<span class="wg-mp-badge">Du</span>' : '';
         const hostBadge = isHostPlayer ? '<span class="wg-mp-badge wg-mp-badge--host">Host</span>' : '';
         const readyText = player.ready ? 'Bereit' : 'Nicht bereit';
+        const muted = (this.view.mutedPlayers ?? []).includes(player.id);
         return `
           <li class="wg-mp-player${player.ready ? ' is-ready' : ''}">
             <span class="wg-mp-swatch" style="background:${hexColor(player.color)}" aria-hidden="true"></span>
             <span class="wg-mp-player__body">
               <span class="wg-mp-player__name">${escapeHtml(player.name)} ${badge}${hostBadge}</span>
-              <span class="wg-mp-player__car">${escapeHtml(buildVehicleLabel(player.model))} · ${readyText}</span>
+              <span class="wg-mp-player__car">${escapeHtml(buildVehicleLabel(player.model))} · ${readyText} · Ping: ${escapeHtml(this.playerPingLabel(player))}${muted ? ' · stumm' : ''}</span>
             </span>
+            ${this.renderPlayerControlsHtml(player)}
             ${kickBtn}
           </li>`;
       })
@@ -986,14 +1165,15 @@ export class MultiplayerPanel {
           ? `${this.view.latencyMs} ms · ${pingQualityLabel(quality)}`
           : 'wird gemessen …';
     return `
-      <p class="wg-mp-heading">Lobby${isPublic ? ` · ${escapeHtml(this.view.roomName)}` : ''}</p>
+      <p class="wg-mp-heading">Lobby${this.view.roomName ? ` · ${escapeHtml(this.view.roomName)}` : ''}</p>
       ${roomBlock}
       <p class="wg-mp-status" data-mp-ping>Verbindung: ${escapeHtml(pingText)}</p>
+      ${this.renderPathHtml()}
       ${this.view.hostInBackground ? '<p class="wg-mp-warn">Hinweis: Der Host-Tab ist im Hintergrund – das Spiel pausiert. Lass den Tab offen!</p>' : ''}
-      <p class="wg-mp-label">Spieler (${this.view.players.length}/${this.view.maxPlayers})</p>
+      <p class="wg-mp-label">Spieler (${this.view.players.length}/${this.view.maxPlayers}) · Stummschalten und Melden wirken lokal auf diesem Gerät.</p>
       <ul class="wg-mp-players">${rows}</ul>
       ${this.renderRoomSwitchHtml()}
-      ${isPublic ? this.renderChatHtml() : ''}
+      ${this.renderChatHtml()}
       ${this.renderEmotesHtml()}
       <p class="wg-mp-label">Dein Name, Auto &amp; Lack</p>
       ${profileFieldsHtml(this.profile, false)}
@@ -1021,13 +1201,15 @@ export class MultiplayerPanel {
           isHost && !isSelf && isPublic
             ? `<button type="button" class="wg-menu-btn wg-mp-kick" data-mp-action="kick" data-mp-peer="${escapeHtml(player.id)}">Entfernen</button>`
             : '';
+        const muted = (this.view.mutedPlayers ?? []).includes(player.id);
         return `
           <li class="wg-mp-player is-ready">
             <span class="wg-mp-swatch" style="background:${hexColor(player.color)}" aria-hidden="true"></span>
             <span class="wg-mp-player__body">
               <span class="wg-mp-player__name">${escapeHtml(player.name)} ${isSelf ? '<span class="wg-mp-badge">Du</span>' : ''}${hostBadge}</span>
-              <span class="wg-mp-player__car">${escapeHtml(buildVehicleLabel(player.model))}</span>
+              <span class="wg-mp-player__car">${escapeHtml(buildVehicleLabel(player.model))} · Ping: ${escapeHtml(this.playerPingLabel(player))}${muted ? ' · stumm' : ''}</span>
             </span>
+            ${this.renderPlayerControlsHtml(player)}
             ${kickBtn}
           </li>`;
       })
@@ -1045,6 +1227,7 @@ export class MultiplayerPanel {
     return `
       <p class="wg-mp-heading">Multiplayer läuft</p>
       <p class="wg-mp-status" data-mp-ping>${roomText} · Spieler ${this.view.players.length}/${this.view.maxPlayers} · ${escapeHtml(latency)}</p>
+      ${this.renderPathHtml()}
       ${this.view.hostInBackground ? '<p class="wg-mp-warn">Der Host-Tab ist im Hintergrund – das Spiel pausiert für alle.</p>' : ''}
       <ul class="wg-mp-players">${rows}</ul>
       ${this.renderActivityHtml()}

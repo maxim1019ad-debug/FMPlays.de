@@ -4,6 +4,7 @@ import type { WebGtaEvents } from '../core/events.ts';
 import { PLAYER_TUNING } from '../player/playerConfig.ts';
 import type { PlayerModule } from '../player/PlayerModule.ts';
 import type { VehicleManager } from '../vehicle/VehicleManager.ts';
+import type { RaceTrackId } from '../races/raceData.ts';
 import {
   activityLabel,
   activityRewardFor,
@@ -13,9 +14,12 @@ import {
   type ActivitySnapshot,
 } from './activities.ts';
 import { ActivityLayer } from './activityLayer.ts';
+import { filterMutedChat } from './chat.ts';
+import { PlayerModeration } from './playerList.ts';
 import { RemoteAvatars } from './gameMultiplayer.ts';
 import {
   RECONNECT_DELAYS_MS,
+  hostGoneMessage,
   recoverStatusText,
   resumePlayersForHost,
   shouldAttemptHostRecovery,
@@ -26,7 +30,9 @@ import {
   EMOTE_LABELS,
   MAX_PLAYERS,
   sanitizeColor,
+  sanitizePassword,
   sanitizeProfile,
+  sanitizeRoomName,
   sanitizeVehicle,
   type ChatEntry,
   type ClosedCode,
@@ -51,7 +57,12 @@ import {
 import { generateRoomCode, isValidRoomCode, normalizeRoomCode } from './roomCode.ts';
 import { MultiplayerSession, type SessionSnapshot } from './session.ts';
 import type { MultiplayerTransport } from './transport.ts';
-import { describeConnectError, loadIceServerConfig, type TurnConfig } from './turn.ts';
+import {
+  describeConnectError,
+  loadIceServerConfig,
+  type ConnectionPathKind,
+  type TurnConfig,
+} from './turn.ts';
 
 export type MultiplayerPhase = 'idle' | 'connecting' | 'lobby' | 'playing';
 
@@ -82,6 +93,12 @@ export interface MultiplayerView {
   activity: ActivitySnapshot | null;
   /** Eigene aktive Geste (für HUD/Anzeige). */
   myEmote: EmoteId | null;
+  /** Lokal stummgeschaltete Spieler-IDs. */
+  mutedPlayers?: string[];
+  /** Lokal gemeldete Spieler-IDs. */
+  reportedPlayers?: string[];
+  /** Aktiver Verbindungsweg (LAN, STUN, TURN oder unbekannt). */
+  connectionPath?: ConnectionPathKind;
 }
 
 export interface MultiplayerManagerOptions {
@@ -121,6 +138,9 @@ const IDLE_VIEW: MultiplayerView = {
   turnReady: false,
   activity: null,
   myEmote: null,
+  mutedPlayers: [],
+  reportedPlayers: [],
+  connectionPath: 'unknown',
 };
 
 const MUTED_STORAGE_KEY = 'webgta.mp.muted.v1';
@@ -179,6 +199,14 @@ export class MultiplayerManager {
   private adoptStarted = false;
   /** Aktiver öffentlicher Raum (bleibt beim Host-Wechsel erhalten). */
   private activePublicRoom: PublicRoomDef | null = null;
+  private readonly moderation = new PlayerModeration();
+  private lastChat: ChatEntry[] = [];
+  /** Eigener Raumname/Passwort für private Räume (Host). */
+  private hostRoomName = '';
+  private hostRoomPassword = '';
+  /** Passwort des zuletzt betretenen Raums (für Wiederverbinden). */
+  private lastJoinPassword = '';
+  private lastPathCheckAt = 0;
 
   private readonly handleVisibility = (): void => {
     if (this.view.phase === 'idle') return;
@@ -218,7 +246,8 @@ export class MultiplayerManager {
     const entries = await Promise.all(
       PUBLIC_ROOMS.map(async (room) => {
         try {
-          return [room.id, await probePublicRoom(room.code)] as const;
+          const info = await probePublicRoom(room.code);
+          return [room.id, info ? { ...info, mode: room.mode } : null] as const;
         } catch {
           return [room.id, null] as const;
         }
@@ -255,21 +284,52 @@ export class MultiplayerManager {
     return this.turnConfig;
   }
 
-  /** Nur Host: Stadtrennen starten. */
-  startRace(): boolean {
-    return this.startActivity('race');
+  /** Nur Host: Rennen starten (auf Wunsch auf einer vorhandenen Strecke). */
+  startRace(trackId?: RaceTrackId): boolean {
+    return this.startActivity('race', trackId);
   }
 
-  /** Nur Host: Coop-Paketjagd starten. */
+  /** Nur Host: Coop-Beutezug starten. */
   startCoop(): boolean {
     return this.startActivity('coop');
   }
 
-  startActivity(kind: ActivityKind): boolean {
+  startActivity(kind: ActivityKind, trackId?: RaceTrackId): boolean {
     if (!this.session || this.session.isClosed()) return false;
-    const ok = this.session.startActivity(kind);
+    const ok = this.session.startActivity(kind, trackId);
     if (!ok) this.notify('Es läuft schon eine Aktivität. Erst beenden oder abwarten.', 'warning');
     return ok;
+  }
+
+  /** Spieler lokal stummschalten (Chat, Gesten-Hinweise und Emotes aus). */
+  togglePlayerMute(peerId: string): void {
+    if (!peerId || peerId === this.view.selfId) return;
+    const muted = this.moderation.toggleMute(peerId);
+    const target = this.view.players.find((player) => player.id === peerId);
+    this.applyModerationToView();
+    this.notify(`${target?.name ?? 'Spieler'} ${muted ? 'stummgeschaltet' : 'wieder hörbar'}.`, 'info');
+  }
+
+  /** Spieler lokal melden (wird auf diesem Gerät gemerkt). */
+  reportPlayer(peerId: string): void {
+    if (!peerId || peerId === this.view.selfId) return;
+    const target = this.view.players.find((player) => player.id === peerId) ?? {
+      id: peerId,
+      name: peerId,
+    };
+    this.moderation.report(target);
+    this.applyModerationToView();
+    this.notify(`${target.name} wurde gemeldet (lokal gemerkt).`, 'success');
+  }
+
+  private applyModerationToView(): void {
+    const mutedPlayers = this.moderation.mutedIds();
+    this.setView({
+      ...this.view,
+      mutedPlayers,
+      reportedPlayers: this.moderation.reportedIds(),
+      chat: filterMutedChat(this.lastChat, mutedPlayers),
+    });
   }
 
   cancelActivity(): void {
@@ -317,17 +377,25 @@ export class MultiplayerManager {
 
   // ------------------------------------------------------------ Raum erstellen / beitreten
 
-  async createRoom(profileInput: DriverProfile): Promise<void> {
+  async createRoom(
+    profileInput: DriverProfile,
+    options: { name?: string; password?: string } = {},
+  ): Promise<void> {
     const profile = sanitizeProfile(profileInput);
     const seq = this.cancelPending();
     await this.closeCurrent();
     if (seq !== this.opSeq) return;
     this.profile = profile;
     this.adoptStarted = false;
+    this.hostRoomName = sanitizeRoomName(options.name);
+    this.hostRoomPassword = sanitizePassword(options.password);
+    this.lastJoinPassword = '';
     this.setView({
-      ...IDLE_VIEW,
+      ...this.baseView(),
       phase: 'connecting',
       role: 'host',
+      roomKind: 'private',
+      roomName: this.hostRoomName,
       hostInBackground: typeof document !== 'undefined' && document.hidden,
     });
     try {
@@ -345,12 +413,14 @@ export class MultiplayerManager {
           }
           this.attachSession(code, profile, transport);
           this.setView({
-            ...IDLE_VIEW,
+            ...this.baseView(),
             phase: 'lobby',
             role: 'host',
             code,
             selfId: transport.localId,
             players: this.session?.getSnapshot().players ?? [],
+            roomKind: 'private',
+            roomName: this.hostRoomName,
             hostInBackground: typeof document !== 'undefined' && document.hidden,
           });
           return;
@@ -362,10 +432,10 @@ export class MultiplayerManager {
         }
       }
       if (seq !== this.opSeq) return;
-      this.setView({ ...IDLE_VIEW, muted: this.muted, turnReady: this.turnConfig?.serverTurn === true });
+      this.setView(this.baseView());
       throw new Error(describeConnectError(lastError, this.turnConfig));
     } catch (error) {
-      if (seq === this.opSeq) this.setView({ ...IDLE_VIEW, muted: this.muted, turnReady: this.turnConfig?.serverTurn === true });
+      if (seq === this.opSeq) this.setView(this.baseView());
       throw error instanceof Error ? error : new Error(describeConnectError(error, this.turnConfig));
     }
   }
@@ -381,7 +451,7 @@ export class MultiplayerManager {
     return config.iceServers;
   }
 
-  async joinRoom(codeInput: string, profileInput: DriverProfile): Promise<void> {
+  async joinRoom(codeInput: string, profileInput: DriverProfile, passwordInput = ''): Promise<void> {
     if (isPublicRoomCode(codeInput)) {
       const publicRoom = publicRoomByCode(codeInput);
       if (publicRoom) return this.joinPublicRoom(publicRoom.id, profileInput);
@@ -391,13 +461,15 @@ export class MultiplayerManager {
       throw new Error('Bitte einen gültigen 6-stelligen Raumcode eingeben.');
     }
     const profile = sanitizeProfile(profileInput);
+    const password = sanitizePassword(passwordInput);
     const seq = this.cancelPending();
     await this.closeCurrent();
     if (seq !== this.opSeq) return;
     this.profile = profile;
     this.adoptStarted = false;
+    this.lastJoinPassword = password;
     this.setView({
-      ...IDLE_VIEW,
+      ...this.baseView(),
       phase: 'connecting',
       role: 'client',
       code,
@@ -406,7 +478,7 @@ export class MultiplayerManager {
     try {
       const iceServers = await this.loadIce(seq);
       if (iceServers === null || seq !== this.opSeq) return;
-      const transport = await openClientTransport(code, profile, iceServers);
+      const transport = await openClientTransport(code, profile, iceServers, { password });
       if (seq !== this.opSeq) {
         transport.close();
         return;
@@ -414,7 +486,7 @@ export class MultiplayerManager {
       this.attachSession(code, profile, transport);
     } catch (error) {
       if (seq !== this.opSeq) return;
-      this.setView({ ...IDLE_VIEW, muted: this.muted, turnReady: this.turnConfig?.serverTurn === true });
+      this.setView(this.baseView());
       throw new Error(describeConnectError(error, this.turnConfig));
     }
   }
@@ -435,8 +507,9 @@ export class MultiplayerManager {
     this.profile = profile;
     this.adoptStarted = false;
     this.activePublicRoom = room;
+    this.lastJoinPassword = '';
     this.setView({
-      ...IDLE_VIEW,
+      ...this.baseView(),
       phase: 'connecting',
       role: 'client',
       code: room.code,
@@ -500,7 +573,7 @@ export class MultiplayerManager {
     } catch (error) {
       if (seq !== this.opSeq) return;
       this.activePublicRoom = null;
-      this.setView({ ...IDLE_VIEW, muted: this.muted, turnReady: this.turnConfig?.serverTurn === true });
+      this.setView(this.baseView());
       throw new Error(describeConnectError(error, this.turnConfig));
     }
   }
@@ -512,9 +585,19 @@ export class MultiplayerManager {
     this.session?.setAccess(access);
   }
 
-  /** Chat-Nachricht senden (öffentliche Räume). */
+  /** Chat-Nachricht senden (in jedem Raum). */
   sendChat(text: string): void {
     this.session?.sendChat(text);
+  }
+
+  private baseView(): MultiplayerView {
+    return {
+      ...IDLE_VIEW,
+      muted: this.muted,
+      turnReady: this.turnConfig?.serverTurn === true,
+      mutedPlayers: this.moderation.mutedIds(),
+      reportedPlayers: this.moderation.reportedIds(),
+    };
   }
 
   setProfile(profileInput: DriverProfile): void {
@@ -550,7 +633,12 @@ export class MultiplayerManager {
       this.stopTicker();
       this.avatars.clear();
       this.activityLayer.update(0, null, -1);
-      this.setView({ ...IDLE_VIEW, muted: this.muted, turnReady: this.turnConfig?.serverTurn === true });
+      this.activePublicRoom = null;
+      this.hostRoomName = '';
+      this.hostRoomPassword = '';
+      this.lastJoinPassword = '';
+      this.lastChat = [];
+      this.setView(this.baseView());
       return;
     }
     session.leave();
@@ -601,7 +689,7 @@ export class MultiplayerManager {
     const nextIndex = target ? activity.participants.find((p) => p.id === selfId)?.progress ?? -1 : -1;
     if (activity.phase === 'running' && target) {
       const state = this.buildLocalState(null);
-      const radius = activityTargetRadius(activity.kind);
+      const radius = activityTargetRadius(activity.kind, activity.trackId, nextIndex);
       if (Math.hypot(state.x - target.x, state.z - target.z) <= radius) {
         this.session.reportActivityProgress(activity.kind, nextIndex, state.x, state.z);
       }
@@ -659,6 +747,8 @@ export class MultiplayerManager {
       transport,
       maxPlayers: publicRoom ? PUBLIC_MAX_PLAYERS : MAX_PLAYERS,
       access: resume?.access ?? 'open',
+      roomName: publicRoom ? publicRoom.name : this.hostRoomName,
+      password: publicRoom ? '' : this.hostRoomPassword,
       migrateOnLeave: isPublicHost,
       resume,
       events: {
@@ -705,6 +795,7 @@ export class MultiplayerManager {
   /** Geste eines anderen Spielers: über seinem Auto anzeigen (stumm = kein Toast). */
   private handleRemoteEmote(from: string, name: string, emote: EmoteId, _at: number): void {
     if (!from || from === this.view.selfId) return;
+    if (this.moderation.isMuted(from)) return;
     this.avatars.showEmote(from, emote, performance.now());
     if (!this.muted) this.notify(`${name}: ${EMOTE_LABELS[emote]}`, 'info');
   }
@@ -722,7 +813,7 @@ export class MultiplayerManager {
       if (key !== this.rewardedActivityKey) {
         this.rewardedActivityKey = key;
         const reward = activityRewardFor(activity, this.view.selfId);
-        const label = activityLabel(activity.kind);
+        const label = activityLabel(activity.kind, activity.trackName);
         if (reward > 0) {
           try {
             this.opts.onReward?.(reward, label);
@@ -762,7 +853,9 @@ export class MultiplayerManager {
       this.syncAvatars(snapshot);
     }
     this.lastPlayers = snapshot.players;
+    this.lastChat = snapshot.chat;
     const publicRoom = this.activePublicRoom;
+    const mutedPlayers = this.moderation.mutedIds();
     this.setView({
       ...this.view,
       phase,
@@ -773,13 +866,15 @@ export class MultiplayerManager {
       latencyMs: snapshot.latencyMs,
       maxPlayers: snapshot.maxPlayers,
       roomKind: publicRoom ? 'public' : 'private',
-      roomName: publicRoom?.name ?? '',
+      roomName: publicRoom?.name ?? (snapshot.roomName || this.hostRoomName || ''),
       publicRoomId: publicRoom?.id ?? null,
       access: snapshot.access,
-      chat: snapshot.chat,
+      chat: filterMutedChat(snapshot.chat, mutedPlayers),
       activity: snapshot.activity,
       muted: this.muted,
       turnReady: this.turnConfig?.serverTurn === true,
+      mutedPlayers,
+      reportedPlayers: this.moderation.reportedIds(),
     });
   }
 
@@ -825,13 +920,17 @@ export class MultiplayerManager {
     this.stopTicker();
     this.avatars.clear();
     if (shouldAttemptHostRecovery(code, role ?? 'client', players.length) && role === 'client') {
-      void this.recoverHost(roomCode, reason, players, selfId, oldHostId, wasPlaying);
+      void this.recoverHost(roomCode, players, selfId, oldHostId, wasPlaying);
       return;
     }
     this.activePublicRoom = null;
+    this.hostRoomName = '';
+    this.hostRoomPassword = '';
+    this.lastJoinPassword = '';
+    this.lastChat = [];
     this.rewardedActivityKey = '';
     this.localEmote = null;
-    this.setView({ ...IDLE_VIEW, muted: this.muted, turnReady: this.turnConfig?.serverTurn === true });
+    this.setView(this.baseView());
     this.opts.onEnded?.(reason, wasPlaying);
   }
 
@@ -841,7 +940,6 @@ export class MultiplayerManager {
    */
   private async recoverHost(
     roomCode: string,
-    originalReason: string,
     players: PlayerInfo[],
     selfId: string,
     oldHostId: string | null,
@@ -852,7 +950,7 @@ export class MultiplayerManager {
     const remaining = players.filter((player) => player.id !== oldHostId);
     const publicRoom = this.activePublicRoom;
     this.setView({
-      ...IDLE_VIEW,
+      ...this.baseView(),
       phase: 'connecting',
       role: 'client',
       code: roomCode,
@@ -860,7 +958,7 @@ export class MultiplayerManager {
       players: remaining,
       maxPlayers: publicRoom ? PUBLIC_MAX_PLAYERS : MAX_PLAYERS,
       roomKind: publicRoom ? 'public' : 'private',
-      roomName: publicRoom?.name ?? '',
+      roomName: publicRoom?.name ?? this.hostRoomName,
       publicRoomId: publicRoom?.id ?? null,
       access: this.view.access,
       chat: this.view.chat,
@@ -894,17 +992,35 @@ export class MultiplayerManager {
           this.notify('Du bist jetzt Host des Raums.', 'success');
           return;
         } catch {
+          // Vielleicht lebt der alte Host noch (nur wir waren kurz getrennt): als Client zurück.
+          try {
+            const transport = await openClientTransport(roomCode, this.profile, iceServers, {
+              timeoutMs: RECOVERY_CONNECT_TIMEOUT_MS,
+              localId: selfId || undefined,
+              password: this.lastJoinPassword || undefined,
+            });
+            if (seq !== this.opSeq || this.disposed) {
+              transport.close();
+              return;
+            }
+            this.adoptStarted = wasPlaying;
+            this.attachSession(roomCode, this.profile, transport);
+            return;
+          } catch {
+            // weiter versuchen
+          }
           await sleep(700);
         }
       }
     } else {
-      for (const delay of RECONNECT_DELAYS_MS) {
+      for (const delay of [...RECONNECT_DELAYS_MS, 2500, 2500, 3000]) {
         await sleep(delay);
         if (seq !== this.opSeq || this.disposed) return;
         try {
           const transport = await openClientTransport(roomCode, this.profile, iceServers, {
             timeoutMs: RECOVERY_CONNECT_TIMEOUT_MS,
             localId: selfId || undefined,
+            password: this.lastJoinPassword || undefined,
           });
           if (seq !== this.opSeq || this.disposed) {
             transport.close();
@@ -921,10 +1037,14 @@ export class MultiplayerManager {
 
     if (seq !== this.opSeq || this.disposed) return;
     this.activePublicRoom = null;
+    this.hostRoomName = '';
+    this.hostRoomPassword = '';
+    this.lastJoinPassword = '';
+    this.lastChat = [];
     this.rewardedActivityKey = '';
     this.localEmote = null;
-    this.setView({ ...IDLE_VIEW, muted: this.muted, turnReady: this.turnConfig?.serverTurn === true });
-    this.opts.onEnded?.(originalReason, wasPlaying);
+    this.setView(this.baseView());
+    this.opts.onEnded?.(hostGoneMessage(), wasPlaying);
   }
 
   private async closeCurrent(): Promise<void> {
@@ -933,6 +1053,10 @@ export class MultiplayerManager {
     this.session = null;
     this.sessionToken = null;
     this.activePublicRoom = null;
+    this.hostRoomName = '';
+    this.hostRoomPassword = '';
+    this.lastJoinPassword = '';
+    this.lastChat = [];
     if (token) token.active = false;
     this.stopTicker();
     this.avatars.clear();
@@ -987,6 +1111,14 @@ export class MultiplayerManager {
       if (!this.session || this.session.isClosed()) return;
       // Wichtig: gleiche Zeitbasis wie ClientRoom/HostRoom (Date.now), nicht performance.now().
       this.session.tick();
+      const now = Date.now();
+      if (now - this.lastPathCheckAt >= 1000) {
+        this.lastPathCheckAt = now;
+        const kind = this.session.getConnectionPathKind();
+        if (kind !== this.view.connectionPath) {
+          this.setView({ ...this.view, connectionPath: kind });
+        }
+      }
     }, 60);
   }
 

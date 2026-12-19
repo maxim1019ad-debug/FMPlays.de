@@ -1264,8 +1264,8 @@ export class GameUi {
       this.mpPanel = null;
     }
     this.mpPanel = new MultiplayerPanel(this.root, {
-      createRoom: (profile) => manager.createRoom(profile),
-      joinRoom: (code, profile) => manager.joinRoom(code, profile),
+      createRoom: (profile, options) => manager.createRoom(profile, options),
+      joinRoom: (code, profile, password) => manager.joinRoom(code, profile, password),
       joinPublicRoom: (roomId, profile) => manager.joinPublicRoom(roomId, profile),
       setProfile: (profile) => manager.setProfile(profile),
       setReady: (ready) => manager.setReady(ready),
@@ -1277,12 +1277,14 @@ export class GameUi {
       quickJoin: (profile) => manager.quickJoin(profile),
       switchPublicRoom: (roomId, profile) => manager.joinPublicRoom(roomId, profile),
       toggleMuted: () => manager.toggleMuted(),
-      startActivity: (kind) => {
-        manager.startActivity(kind);
+      startActivity: (kind, trackId) => {
+        manager.startActivity(kind, trackId);
       },
       cancelActivity: () => manager.cancelActivity(),
       joinActivity: (kind) => manager.joinActivity(kind),
       sendEmote: (emote) => manager.sendEmote(emote),
+      togglePlayerMute: (peerId) => manager.togglePlayerMute(peerId),
+      reportPlayer: (peerId) => manager.reportPlayer(peerId),
       openOverlay: () => this.openMultiplayer(),
       leave: () => manager.leave(),
       close: () => this.handleMultiplayerPanelClosed(),

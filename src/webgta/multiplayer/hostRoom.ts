@@ -7,6 +7,8 @@ import {
   type ActivityKind,
   type ActivitySnapshot,
 } from './activities.ts';
+import type { RaceTrackId } from '../races/raceData.ts';
+import { RECONNECT_GRACE_MS, canResumeRecentPeer } from './hostMigration.ts';
 import {
   CHAT_HISTORY_LIMIT,
   CHAT_MIN_INTERVAL_MS,
@@ -17,6 +19,8 @@ import {
   parseClientMessage,
   parseHelloInfo,
   sanitizeChatText,
+  sanitizePassword,
+  sanitizeRoomName,
   toSnapshotEntry,
   type ChatEntry,
   type DriverProfile,
@@ -44,6 +48,10 @@ export interface HostRoomOptions {
   maxPlayers?: number;
   /** Offen für alle oder nur mit Code (Standard: offen). */
   access?: RoomAccess;
+  /** Eigener Raumname (optional, z. B. „Feierabendrunde“). */
+  roomName?: string;
+  /** Optionales Raum-Passwort (leer = offen). */
+  password?: string;
   now?: () => number;
   /** Nur beim Host-Wechsel: bestehenden Raum mit diesen Spielern weiterführen. */
   resume?: HostRoomResume;
@@ -85,6 +93,10 @@ export class HostRoom {
   private lastSnapshotAt = Number.NEGATIVE_INFINITY;
   private activity: ActivitySnapshot | null = null;
   private lastActivitySignature = '';
+  private readonly roomName: string;
+  private readonly password: string;
+  private readonly lastPing = new Map<string, number>();
+  private readonly recent = new Map<string, { player: PlayerInfo; expiresAt: number }>();
 
   constructor(options: HostRoomOptions) {
     this.opts = options;
@@ -93,6 +105,8 @@ export class HostRoom {
     this.hostId = options.hostId;
     this.maxPlayers = Math.max(2, Math.min(HARD_MAX_PLAYERS, Math.floor(options.maxPlayers ?? 4)));
     this.access = options.resume?.access ?? options.access ?? 'open';
+    this.roomName = sanitizeRoomName(options.roomName);
+    this.password = sanitizePassword(options.password);
     const now = this.now();
     const host: PlayerInfo = {
       id: this.hostId,
@@ -136,6 +150,10 @@ export class HostRoom {
     return this.access;
   }
 
+  getRoomName(): string {
+    return this.roomName;
+  }
+
   /** Nur Host, nur in der Lobby: „offen für alle“ oder „nur mit Code“. */
   setAccess(access: RoomAccess): boolean {
     if (this.closed || this.started) return false;
@@ -161,19 +179,22 @@ export class HostRoom {
   }
 
   getPlayers(): PlayerInfo[] {
-    return Array.from(this.players.values()).map((player) => ({ ...player }));
+    return Array.from(this.players.values()).map((player) => ({
+      ...player,
+      ping: player.id === this.hostId ? 0 : (this.lastPing.get(player.id) ?? null),
+    }));
   }
 
   getActivity(): ActivitySnapshot | null {
     return this.activity ? { ...this.activity, participants: this.activity.participants.map((p) => ({ ...p })) } : null;
   }
 
-  /** Nur Host: startet ein Stadtrennen oder die Coop-Paketjagd (ersetzt eine beendete Aktivität). */
-  startActivity(kind: ActivityKind, now = this.now()): boolean {
+  /** Nur Host: startet ein Rennen (auf Wunsch auf einer vorhandenen Strecke) oder den Coop-Beutezug. */
+  startActivity(kind: ActivityKind, now = this.now(), trackId?: RaceTrackId): boolean {
     if (this.closed) return false;
     if (this.activity && this.activity.phase !== 'finished') return false;
     const name = this.players.get(this.hostId)?.name ?? 'Host';
-    this.activity = createActivity(kind, this.hostId, name, now);
+    this.activity = createActivity(kind, this.hostId, name, now, { trackId });
     this.broadcastActivity();
     return true;
   }
@@ -263,6 +284,27 @@ export class HostRoom {
       this.sendWelcome(peerId);
       return true;
     }
+    if (this.password && info.password !== this.password) {
+      this.reject(peerId, 'Falsches Passwort für diesen Raum.');
+      return false;
+    }
+    // Kurz getrennter Spieler mit gleicher Peer-ID: sauber zurück in den laufenden Raum.
+    const recent = this.recent.get(peerId);
+    if (recent && canResumeRecentPeer(recent.expiresAt, this.now())) {
+      this.recent.delete(peerId);
+      this.players.set(peerId, {
+        ...recent.player,
+        name: info.profile.name,
+        model: info.profile.model,
+        color: info.profile.color,
+        ready: true,
+      });
+      this.lastSeen.set(peerId, this.now());
+      this.sendWelcome(peerId);
+      this.broadcastRoom();
+      return true;
+    }
+    if (recent) this.recent.delete(peerId);
     const profile = info.profile;
     if (info.via === 'public' && this.access === 'code') {
       this.reject(peerId, 'Dieser Raum ist nur mit Code offen.');
@@ -324,12 +366,22 @@ export class HostRoom {
           model: message.model,
           color: message.color,
         };
+        if (message.hp !== undefined) state.hp = message.hp;
+        if (message.emote !== undefined) state.emote = message.emote;
+        if (message.horn !== undefined) state.horn = message.horn;
+        if (message.indicator !== undefined) state.indicator = message.indicator;
         this.lastStates.set(peerId, state);
         this.opts.onClientState?.(peerId, state);
         return;
       }
       case 'ping': {
         this.opts.send(peerId, { t: 'pong', v: PROTOCOL_VERSION, at: message.at });
+        return;
+      }
+      case 'rtt': {
+        const prev = this.lastPing.get(peerId);
+        this.lastPing.set(peerId, message.ms);
+        if (prev === undefined || Math.abs(prev - message.ms) >= 25) this.broadcastRoom();
         return;
       }
       case 'chat': {
@@ -340,7 +392,7 @@ export class HostRoom {
         return;
       }
       case 'leave': {
-        this.removePlayer(peerId);
+        this.removePlayer(peerId, true, false);
         return;
       }
       case 'emote': {
@@ -382,7 +434,7 @@ export class HostRoom {
   kick(peerId: string): boolean {
     if (this.closed || peerId === this.hostId || !this.players.has(peerId)) return false;
     this.opts.send(peerId, { t: 'kicked', v: PROTOCOL_VERSION, reason: 'Du wurdest vom Host entfernt.' });
-    this.removePlayer(peerId);
+    this.removePlayer(peerId, true, false);
     this.opts.closePeer(peerId);
     return true;
   }
@@ -396,9 +448,12 @@ export class HostRoom {
       const seen = this.lastSeen.get(id) ?? 0;
       if (now - seen > PEER_TIMEOUT_MS) {
         this.opts.closePeer(id);
-        this.removePlayer(id, false);
+        this.removePlayer(id, false, true);
         changed = true;
       }
+    }
+    for (const [id, entry] of Array.from(this.recent.entries())) {
+      if (!canResumeRecentPeer(entry.expiresAt, now)) this.recent.delete(id);
     }
     if (changed) this.broadcastRoom();
     if (this.activity) {
@@ -426,6 +481,7 @@ export class HostRoom {
     if (this.closed) return;
     this.closed = true;
     this.opts.broadcast({ t: 'closed', v: PROTOCOL_VERSION, reason });
+    this.recent.clear();
     for (const id of this.players.keys()) {
       if (id !== this.hostId) this.lastSeen.delete(id);
     }
@@ -449,6 +505,7 @@ export class HostRoom {
       started: this.started,
       access: this.access,
       maxPlayers: this.maxPlayers,
+      roomName: this.roomName,
     });
   }
 
@@ -458,12 +515,22 @@ export class HostRoom {
     this.opts.closePeer(peerId);
   }
 
-  private removePlayer(peerId: string, notify = true): void {
+  private removePlayer(peerId: string, notify = true, keepRecent = true): void {
     if (peerId === this.hostId) return;
+    const player = this.players.get(peerId);
     const had = this.players.delete(peerId);
     this.lastSeen.delete(peerId);
     this.lastStates.delete(peerId);
     this.lastChatAt.delete(peerId);
+    this.lastPing.delete(peerId);
+    if (had && player && keepRecent) {
+      this.recent.set(peerId, {
+        player: { ...player },
+        expiresAt: this.now() + RECONNECT_GRACE_MS,
+      });
+    } else {
+      this.recent.delete(peerId);
+    }
     if (this.activity) {
       const next = removeActivityParticipant(this.activity, peerId, this.now());
       if (next !== this.activity) {
@@ -532,6 +599,7 @@ export class HostRoom {
       started: this.started,
       access: this.access,
       maxPlayers: this.maxPlayers,
+      roomName: this.roomName,
     });
     this.opts.onChange?.();
   }

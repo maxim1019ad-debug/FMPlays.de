@@ -63,6 +63,7 @@ export class ClientRoom {
   private latency: number | null = null;
   private access: RoomAccess = 'open';
   private maxPlayers: number = MAX_PLAYERS;
+  private roomName = '';
   private readonly chat: ChatEntry[] = [];
 
   constructor(options: ClientRoomOptions) {
@@ -109,6 +110,10 @@ export class ClientRoom {
 
   getMaxPlayers(): number {
     return this.maxPlayers;
+  }
+
+  getRoomName(): string {
+    return this.roomName;
   }
 
   getChat(): ChatEntry[] {
@@ -190,6 +195,7 @@ export class ClientRoom {
         this.started = message.started;
         this.access = message.access;
         this.maxPlayers = message.maxPlayers;
+        if (message.roomName !== undefined) this.roomName = message.roomName;
         this.opts.onRoom(this.getPlayers(), this.started);
         if (this.started) this.opts.onStarted(now);
         return;
@@ -198,6 +204,7 @@ export class ClientRoom {
         this.players = message.players;
         this.access = message.access;
         this.maxPlayers = message.maxPlayers;
+        if (message.roomName !== undefined) this.roomName = message.roomName;
         this.opts.onRoom(this.getPlayers(), this.started);
         return;
       }
@@ -250,7 +257,11 @@ export class ClientRoom {
       }
       case 'pong': {
         const rtt = now - message.at;
-        if (Number.isFinite(rtt) && rtt >= 0) this.latency = Math.round(rtt);
+        if (Number.isFinite(rtt) && rtt >= 0) {
+          this.latency = Math.round(rtt);
+          // Eigene Laufzeit an den Host melden, damit alle die Spielerliste mit Ping sehen.
+          this.opts.send({ t: 'rtt', v: PROTOCOL_VERSION, ms: this.latency });
+        }
         return;
       }
       case 'kicked': {

@@ -177,6 +177,45 @@ export async function loadIceServerConfig(
   };
 }
 
+/** Welcher Verbindungsweg gerade aktiv ist (aus ICE-Kandidaten abgeleitet). */
+export type ConnectionPathKind = 'lan' | 'stun' | 'turn' | 'unknown';
+
+/** Leitet den aktiven Weg aus den ICE-Kandidatentypen eines Paars ab. */
+export function connectionPathFromCandidates(localType: string | null, remoteType: string | null): ConnectionPathKind {
+  const types = [localType, remoteType];
+  if (types.includes('relay')) return 'turn';
+  if (types.includes('host')) return 'lan';
+  if (types.includes('srflx') || types.includes('prflx')) return 'stun';
+  return 'unknown';
+}
+
+/** Kombiniert mehrere Verbindungen: TURN schlägt STUN, STUN schlägt LAN. */
+export function combineConnectionPaths(kinds: readonly ConnectionPathKind[]): ConnectionPathKind {
+  if (kinds.includes('turn')) return 'turn';
+  if (kinds.includes('stun')) return 'stun';
+  if (kinds.includes('lan')) return 'lan';
+  return 'unknown';
+}
+
+/** Ehrlicher Text zum aktiven Verbindungsweg (auch wenn kein TURN verfügbar ist). */
+export function connectionPathText(
+  kind: ConnectionPathKind,
+  config: Pick<TurnConfig, 'serverTurn'> | null,
+): string {
+  switch (kind) {
+    case 'turn':
+      return 'Aktiver Weg: TURN-Relais (läuft auch im Mobilfunk).';
+    case 'lan':
+      return 'Aktiver Weg: Direkt im gleichen Netz (LAN) – kein TURN nötig.';
+    case 'stun':
+      return 'Aktiver Weg: Direkt über STUN (Internet) – kein TURN-Relais aktiv.';
+    default:
+      return config?.serverTurn
+        ? 'Aktiver Weg: wird ermittelt …'
+        : 'Aktiver Weg: noch offen – ohne TURN nur gleiches Netz oder STUN (Mobilfunk kann blockieren).';
+  }
+}
+
 /** Verständlicher Hinweis, wenn der Server noch keine TURN-Daten liefert. */
 export const TURN_MISSING_HINT =
   'Handynetz blockiert direkte Verbindungen – TURN wird noch aktiviert. Im WLAN klappt es meist sofort.';

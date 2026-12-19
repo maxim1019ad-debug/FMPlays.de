@@ -1,3 +1,4 @@
+import type { RaceTrackId } from '../races/raceData.ts';
 import type { ActivityKind, ActivitySnapshot } from './activities.ts';
 import { ClientRoom } from './clientRoom.ts';
 import { HostRoom, type HostRoomResume } from './hostRoom.ts';
@@ -18,6 +19,7 @@ import {
   type RoomAccess,
 } from './protocol.ts';
 import type { MultiplayerTransport, TransportRole } from './transport.ts';
+import type { ConnectionPathKind } from './turn.ts';
 
 export type SessionPhase = 'lobby' | 'playing' | 'closed';
 
@@ -35,6 +37,8 @@ export interface SessionSnapshot {
   chat: ChatEntry[];
   /** Laufende oder letzte Aktivität (Rennen/Coop), null = keine. */
   activity: ActivitySnapshot | null;
+  /** Eigener Raumname (privat custom oder öffentlich). */
+  roomName: string;
 }
 
 export interface SessionEvents {
@@ -61,6 +65,10 @@ export interface SessionOptions {
   maxPlayers?: number;
   /** Offen für alle oder nur mit Code (Standard: offen). */
   access?: RoomAccess;
+  /** Eigener Raumname (nur Host). */
+  roomName?: string;
+  /** Optionales Raum-Passwort (nur Host). */
+  password?: string;
   /** Öffentlicher Raum: Host verlässt den Raum, die anderen übernehmen (kein Schließen). */
   migrateOnLeave?: boolean;
   now?: () => number;
@@ -106,6 +114,8 @@ export class MultiplayerSession {
         hostProfile: options.profile,
         maxPlayers: this.maxPlayers,
         access: options.access,
+        roomName: options.roomName,
+        password: options.password,
         now: this.now,
         resume: options.resume,
         send: (peerId, message) => this.transport.send(peerId, encodeMessage(message)),
@@ -200,6 +210,7 @@ export class MultiplayerSession {
       access: this.hostRoom ? this.hostRoom.getAccess() : (this.clientRoom?.getAccess() ?? 'open'),
       chat: this.hostRoom ? this.hostRoom.getChat() : (this.clientRoom?.getChat() ?? []),
       activity: this.hostRoom ? this.hostRoom.getActivity() : this.activity,
+      roomName: this.hostRoom ? this.hostRoom.getRoomName() : (this.clientRoom?.getRoomName() ?? ''),
     };
   }
 
@@ -279,10 +290,15 @@ export class MultiplayerSession {
     return this.clientRoom?.sendFx(fx) ?? false;
   }
 
-  /** Nur Host: Rennen oder Coop-Auftrag starten. */
-  startActivity(kind: ActivityKind): boolean {
+  /** Nur Host: Rennen (auf Wunsch auf einer vorhandenen Strecke) oder Coop-Beutezug starten. */
+  startActivity(kind: ActivityKind, trackId?: RaceTrackId): boolean {
     if (this.closed || !this.hostRoom) return false;
-    return this.hostRoom.startActivity(kind, this.now());
+    return this.hostRoom.startActivity(kind, this.now(), trackId);
+  }
+
+  /** Aktiver Verbindungsweg (vom Transport, z. B. LAN/STUN/TURN). */
+  getConnectionPathKind(): ConnectionPathKind {
+    return this.transport.getConnectionPathKind?.() ?? 'unknown';
   }
 
   /** Nur Host: laufende Aktivität abbrechen. */

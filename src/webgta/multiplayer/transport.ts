@@ -3,6 +3,8 @@
  * Der PeerJS-Transport und ein Mock-Transport (Tests) implementieren sie.
  */
 
+import type { ConnectionPathKind } from './turn.ts';
+
 export type TransportRole = 'host' | 'client';
 
 export interface TransportCallbacks {
@@ -30,5 +32,7 @@ export interface MultiplayerTransport {
   closePeer(peerId: string): void;
   /** Schließt die Verbindung erst nach kurzer Wartezeit (letzte Nachricht kann noch rausgehen). */
   closeGracefully?(delayMs?: number): void;
+  /** Aktiver Verbindungsweg aus ICE-Kandidaten (LAN, STUN, TURN oder unbekannt). */
+  getConnectionPathKind?(): ConnectionPathKind;
   close(): void;
 }

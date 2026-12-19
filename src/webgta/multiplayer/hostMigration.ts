@@ -9,6 +9,12 @@ import type { ClosedCode, PlayerInfo } from './protocol.ts';
 /** Wartezeiten bis zum nächsten Verbindungsversuch (ms). */
 export const RECONNECT_DELAYS_MS: readonly number[] = [900, 1500, 2500];
 
+/** So lange darf ein kurz getrennter Spieler mit gleicher Peer-ID wieder rein. */
+export const RECONNECT_GRACE_MS = 20000;
+
+/** Klare Meldung, wenn der Host wirklich weg ist. */
+export const HOST_GONE_MESSAGE = 'Der Host ist weg. Der Raum wurde geschlossen.';
+
 /** IDs der verbleibenden Spieler (ohne alten Host), stabil sortiert. */
 export function remainingPlayerIds(players: readonly PlayerInfo[], oldHostId: string | null): string[] {
   return players
@@ -73,4 +79,18 @@ export function recoverStatusText(willHost: boolean): string {
   return willHost
     ? 'Der Host ist weg. Du übernimmst den Raum …'
     : 'Der Host ist weg. Neuer Host wird gesucht …';
+}
+
+/** Klarer Text, wenn nach allen Versuchen kein Host erreichbar ist. */
+export function hostGoneMessage(): string {
+  return HOST_GONE_MESSAGE;
+}
+
+/** Kann ein kurz getrennter Peer noch aufgenommen werden? (gleiche ID, innerhalb der Frist) */
+export function canResumeRecentPeer(
+  expiresAt: number | undefined,
+  now: number,
+): boolean {
+  if (expiresAt === undefined || !Number.isFinite(expiresAt)) return false;
+  return now <= expiresAt;
 }

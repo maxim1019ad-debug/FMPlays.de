@@ -8,7 +8,13 @@ import {
   type JoinVia,
 } from './protocol.ts';
 import type { PublicRoomInfo } from './publicRooms.ts';
-import { buildIceServers, type IceServerLike } from './turn.ts';
+import {
+  buildIceServers,
+  combineConnectionPaths,
+  connectionPathFromCandidates,
+  type ConnectionPathKind,
+  type IceServerLike,
+} from './turn.ts';
 import type { MultiplayerTransport, TransportCallbacks, TransportRole } from './transport.ts';
 
 /** Feste Peer-ID des Hosts pro Raumcode (PeerJS Cloud als Vermittler, kein Konto nötig). */
@@ -109,6 +115,8 @@ class PeerTransport implements MultiplayerTransport {
   private pendingMessages: Array<{ peerId: string; data: unknown }> = [];
   private pendingCloses: string[] = [];
   private readonly notifiedClose = new Set<string>();
+  private readonly pathKinds = new Map<string, ConnectionPathKind>();
+  private pathTimer: ReturnType<typeof setInterval> | null = null;
 
   constructor(role: TransportRole, peer: Peer, localId: string, hostId: string | null) {
     this.role = role;
@@ -153,6 +161,7 @@ class PeerTransport implements MultiplayerTransport {
     }
     this.connections.set(peerId, connection);
     this.notifiedClose.delete(peerId);
+    this.ensurePathPolling();
 
     let opened = false;
     const announceOpen = (): void => {
@@ -236,6 +245,11 @@ class PeerTransport implements MultiplayerTransport {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    if (this.pathTimer !== null) {
+      clearInterval(this.pathTimer);
+      this.pathTimer = null;
+    }
+    this.pathKinds.clear();
     for (const timer of this.closeTimers) clearTimeout(timer);
     this.closeTimers.clear();
     for (const connection of this.connections.values()) {
@@ -258,6 +272,49 @@ class PeerTransport implements MultiplayerTransport {
 
   isClosed(): boolean {
     return this.closed;
+  }
+
+  getConnectionPathKind(): ConnectionPathKind {
+    return combineConnectionPaths(Array.from(this.pathKinds.values()));
+  }
+
+  private ensurePathPolling(): void {
+    if (this.pathTimer !== null || this.closed) return;
+    void this.pollPaths();
+    this.pathTimer = setInterval(() => {
+      void this.pollPaths();
+    }, 1500);
+  }
+
+  /** Liest die aktiven ICE-Kandidatenpaare (host = LAN, srflx = STUN, relay = TURN). */
+  private async pollPaths(): Promise<void> {
+    if (this.closed) return;
+    for (const [peerId, connection] of this.connections) {
+      const pc = (connection as unknown as { peerConnection?: RTCPeerConnection }).peerConnection;
+      if (!pc || typeof pc.getStats !== 'function') continue;
+      try {
+        const stats = await pc.getStats();
+        const reports = new Map<string, Record<string, unknown>>();
+        const pairs: Record<string, unknown>[] = [];
+        stats.forEach((report: Record<string, unknown>) => {
+          const id = typeof report.id === 'string' ? report.id : '';
+          if (id) reports.set(id, report);
+          if (report.type !== 'candidate-pair') return;
+          const succeeded = report.state === 'succeeded' || report.state === 'in-progress';
+          if (succeeded) pairs.push(report);
+        });
+        const chosen = pairs.find((p) => p.nominated === true || p.selected === true) ?? pairs[0];
+        if (!chosen) continue;
+        const local = reports.get(String(chosen.localCandidateId ?? ''));
+        const remote = reports.get(String(chosen.remoteCandidateId ?? ''));
+        const localType = typeof local?.candidateType === 'string' ? local.candidateType : null;
+        const remoteType = typeof remote?.candidateType === 'string' ? remote.candidateType : null;
+        const kind = connectionPathFromCandidates(localType, remoteType);
+        if (kind !== 'unknown') this.pathKinds.set(peerId, kind);
+      } catch {
+        // Stats nicht verfügbar → unbekannter Weg
+      }
+    }
   }
 }
 
@@ -362,6 +419,8 @@ export interface OpenTransportOptions {
   localId?: string;
   /** Wie der Raum betreten wird (Code, öffentliche Liste oder Kurzabfrage). */
   via?: JoinVia;
+  /** Optionales Raum-Passwort (geschützter privater Raum). */
+  password?: string;
 }
 
 /**
@@ -378,6 +437,7 @@ export function probePublicRoom(code: string, timeoutMs = 3500): Promise<PublicR
   }
   return new Promise<PublicRoomInfo | null>((resolve) => {
     let settled = false;
+    let probeSentAt = 0;
     const finish = (value: PublicRoomInfo | null): void => {
       if (settled) return;
       settled = true;
@@ -394,6 +454,7 @@ export function probePublicRoom(code: string, timeoutMs = 3500): Promise<PublicR
     peer.on('open', () => {
       if (settled) return;
       try {
+        probeSentAt = Date.now();
         const connection = peer.connect(hostId, {
           metadata: encodeHello(sanitizeProfile({}), 'probe'),
           reliable: true,
@@ -401,7 +462,8 @@ export function probePublicRoom(code: string, timeoutMs = 3500): Promise<PublicR
         connection.on('data', (data: unknown) => {
           const message = parseHostMessage(data);
           if (message?.t === 'info') {
-            finish({ players: message.players, maxPlayers: message.maxPlayers, access: message.access });
+            const pingMs = probeSentAt > 0 ? Math.max(0, Math.round(Date.now() - probeSentAt)) : null;
+            finish({ players: message.players, maxPlayers: message.maxPlayers, access: message.access, pingMs });
           }
         });
         connection.on('error', () => finish(null));
@@ -457,7 +519,9 @@ export async function openClientTransport(
     });
     attachPeerErrorHandling(peer, readyTransport);
     // Listener sofort anhängen (nicht erst bei "open"), damit "welcome"/"kicked" nicht verloren gehen.
-    const connection = peer.connect(hostId, { metadata: encodeHello(profile, options.via ?? 'code') });
+    const connection = peer.connect(hostId, {
+      metadata: encodeHello(profile, options.via ?? 'code', options.password),
+    });
     readyTransport.attachConnection(connection);
     await waitForConnectionOpen(connection, peer, timeoutMs);
     return readyTransport;

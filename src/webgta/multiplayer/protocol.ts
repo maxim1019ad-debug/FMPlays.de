@@ -4,6 +4,8 @@
  * Keine DOM-/Three-Abhängigkeiten – direkt testbar.
  */
 
+import { isRaceTrackId, type RaceTrackId } from '../races/raceData.ts';
+
 export const PROTOCOL_VERSION = 1;
 
 /** Weiche Obergrenze für einen Raum (inkl. Host). */
@@ -23,6 +25,9 @@ export const PEER_TIMEOUT_MS = 7000;
 export const INTERPOLATION_DELAY_MS = 100;
 
 export const NAME_MAX_LENGTH = 16;
+export const ROOM_NAME_MAX_LENGTH = 24;
+export const PASSWORD_MAX_LENGTH = 32;
+export const PLAYER_PING_MAX_MS = 5000;
 export const REASON_MAX_LENGTH = 120;
 export const CHAT_MAX_LENGTH = 80;
 export const CHAT_HISTORY_LIMIT = 6;
@@ -116,6 +121,8 @@ export interface PlayerInfo {
   model: MultiplayerVehicleId;
   color: number;
   ready: boolean;
+  /** Gemessener Ping in ms (0 = Host, null = unbekannt). */
+  ping?: number | null;
 }
 
 export interface DriverState {
@@ -159,6 +166,8 @@ export interface HelloMeta {
   model: MultiplayerVehicleId;
   color: number;
   via?: JoinVia;
+  /** Optionales Raum-Passwort (nur für geschützte private Räume). */
+  pass?: string;
 }
 
 export interface FxEvent {
@@ -177,6 +186,7 @@ export type ClientMessage =
   | { t: 'profile'; v: number; name: string; model: MultiplayerVehicleId; color: number }
   | { t: 'state'; v: number; x: number; z: number; h: number; s: number; inCar: boolean; model: MultiplayerVehicleId; color: number; hp?: number; emote?: EmoteId | null; horn?: boolean; indicator?: -1 | 0 | 1 }
   | { t: 'ping'; v: number; at: number }
+  | { t: 'rtt'; v: number; ms: number }
   | { t: 'chat'; v: number; text: string }
   | { t: 'emote'; v: number; emote: EmoteId }
   | ({ t: 'fx'; v: number } & FxEvent)
@@ -184,8 +194,8 @@ export type ClientMessage =
   | { t: 'leave'; v: number };
 
 export type HostMessage =
-  | { t: 'welcome'; v: number; you: string; code: string; players: PlayerInfo[]; started: boolean; access: RoomAccess; maxPlayers: number }
-  | { t: 'room'; v: number; players: PlayerInfo[]; started: boolean; access: RoomAccess; maxPlayers: number }
+  | { t: 'welcome'; v: number; you: string; code: string; players: PlayerInfo[]; started: boolean; access: RoomAccess; maxPlayers: number; roomName?: string }
+  | { t: 'room'; v: number; players: PlayerInfo[]; started: boolean; access: RoomAccess; maxPlayers: number; roomName?: string }
   | { t: 'start'; v: number; at: number }
   | { t: 'snap'; v: number; at: number; p: SnapshotEntry[] }
   | { t: 'pong'; v: number; at: number }
@@ -233,6 +243,28 @@ export function sanitizeProfile(input: { name?: unknown; model?: unknown; color?
     model: sanitizeVehicle(input.model),
     color: sanitizeColor(input.color),
   };
+}
+
+/** Bereinigt einen Raumnamen (max. 24 Zeichen, leer erlaubt). */
+export function sanitizeRoomName(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  let out = '';
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    out += code < 32 || code === 127 ? ' ' : char;
+  }
+  return out.replace(/\s+/g, ' ').trim().slice(0, ROOM_NAME_MAX_LENGTH);
+}
+
+/** Bereinigt ein optionales Raum-Passwort (max. 32 Zeichen, leer = keins). */
+export function sanitizePassword(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  let out = '';
+  for (const char of value) {
+    const code = char.codePointAt(0) ?? 0;
+    out += code < 32 || code === 127 ? '' : char;
+  }
+  return out.trim().slice(0, PASSWORD_MAX_LENGTH);
 }
 
 export function sanitizeReason(value: unknown, fallback = 'Verbindung getrennt.'): string {
@@ -337,6 +369,7 @@ function parseActivitySnapshot(raw: unknown): import('./activities.ts').Activity
       finished: item.finished === true,
       finishedAt: finishedAt === null ? null : finishedAt,
       place: place === null ? null : Math.max(1, Math.min(8, Math.floor(place))),
+      points: Math.max(0, Math.min(100000, Math.floor(finite(item.points) ?? 0))),
     });
   }
   if (participants.length === 0) return null;
@@ -346,7 +379,7 @@ function parseActivitySnapshot(raw: unknown): import('./activities.ts').Activity
   const reward = Math.max(0, Math.min(100000, Math.floor(finite(raw.reward) ?? 0)));
   const winnerIdRaw = typeof raw.winnerId === 'string' ? sanitizeSenderId(raw.winnerId) : '';
   const winnerId = winnerIdRaw && participants.some((p) => p.id === winnerIdRaw) ? winnerIdRaw : null;
-  return {
+  const out: import('./activities.ts').ActivitySnapshot = {
     kind,
     phase,
     startsAt,
@@ -356,9 +389,15 @@ function parseActivitySnapshot(raw: unknown): import('./activities.ts').Activity
     winnerName: winnerId ? sanitizeName(raw.winnerName) : null,
     total,
     reward,
+    teamPoints: Math.max(0, Math.min(1000000, Math.floor(finite(raw.teamPoints) ?? 0))),
     startedAt: finite(raw.startedAt) ?? startsAt,
     updatedAt: finite(raw.updatedAt) ?? 0,
   };
+  if (kind === 'race' && isRaceTrackId(raw.trackId)) {
+    out.trackId = raw.trackId as RaceTrackId;
+    if (typeof raw.trackName === 'string') out.trackName = sanitizeName(raw.trackName);
+  }
+  return out;
 }
 
 export function sanitizeSenderId(value: unknown): string {
@@ -384,7 +423,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export function encodeHello(profile: DriverProfile, via: JoinVia = 'code'): HelloMeta {
+export function encodeHello(profile: DriverProfile, via: JoinVia = 'code', password?: string): HelloMeta {
   const meta: HelloMeta = {
     v: PROTOCOL_VERSION,
     name: profile.name,
@@ -392,16 +431,19 @@ export function encodeHello(profile: DriverProfile, via: JoinVia = 'code'): Hell
     color: profile.color,
   };
   if (via !== 'code') meta.via = via;
+  const pass = sanitizePassword(password);
+  if (pass) meta.pass = pass;
   return meta;
 }
 
-export function parseHelloInfo(raw: unknown): { profile: DriverProfile; via: JoinVia } | null {
+export function parseHelloInfo(raw: unknown): { profile: DriverProfile; via: JoinVia; password: string } | null {
   if (!isRecord(raw)) return null;
   if (finite(raw.v) !== PROTOCOL_VERSION) return null;
   const via: JoinVia = raw.via === 'public' || raw.via === 'probe' ? raw.via : 'code';
   return {
     profile: sanitizeProfile({ name: raw.name, model: raw.model, color: raw.color }),
     via,
+    password: sanitizePassword(raw.pass),
   };
 }
 
@@ -412,13 +454,16 @@ export function parseHello(raw: unknown): DriverProfile | null {
 function parsePlayerInfo(raw: unknown): PlayerInfo | null {
   if (!isRecord(raw)) return null;
   if (typeof raw.id !== 'string' || !raw.id) return null;
-  return {
+  const pingRaw = finite(raw.ping);
+  const player: PlayerInfo = {
     id: raw.id,
     name: sanitizeName(raw.name),
     model: sanitizeVehicle(raw.model),
     color: sanitizeColor(raw.color),
     ready: raw.ready === true,
   };
+  if (pingRaw !== null) player.ping = Math.max(0, Math.min(PLAYER_PING_MAX_MS, Math.round(pingRaw)));
+  return player;
 }
 
 function parsePlayerList(raw: unknown, max: number): PlayerInfo[] | null {
@@ -546,6 +591,11 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     const at = finite(data.at);
     return at === null ? null : { t: 'ping', v: PROTOCOL_VERSION, at };
   }
+  if (t === 'rtt') {
+    const ms = finite(data.ms);
+    if (ms === null) return null;
+    return { t: 'rtt', v: PROTOCOL_VERSION, ms: Math.max(0, Math.min(PLAYER_PING_MAX_MS, Math.round(ms))) };
+  }
   if (t === 'chat') {
     const text = sanitizeChatText(data.text);
     return text ? { t: 'chat', v: PROTOCOL_VERSION, text } : null;
@@ -575,6 +625,7 @@ export function parseHostMessage(raw: unknown): HostMessage | null {
       started: data.started === true,
       access: sanitizeAccess(data.access),
       maxPlayers: parseMaxPlayers(data.maxPlayers),
+      ...(typeof data.roomName === 'string' ? { roomName: sanitizeRoomName(data.roomName) } : {}),
     };
   }
   if (t === 'room') {
@@ -587,6 +638,7 @@ export function parseHostMessage(raw: unknown): HostMessage | null {
       started: data.started === true,
       access: sanitizeAccess(data.access),
       maxPlayers: parseMaxPlayers(data.maxPlayers),
+      ...(typeof data.roomName === 'string' ? { roomName: sanitizeRoomName(data.roomName) } : {}),
     };
   }
   if (t === 'start') {

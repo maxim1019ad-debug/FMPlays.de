@@ -13,6 +13,10 @@ export interface PublicRoomInfo {
   players: number;
   maxPlayers: number;
   access: RoomAccess;
+  /** Gemessene Antwortzeit der Abfrage in ms (null = unbekannt). */
+  pingMs?: number | null;
+  /** Spielmodus des Raums (für die Serverliste). */
+  mode?: string;
 }
 
 export interface PublicRoomDef {
@@ -21,6 +25,8 @@ export interface PublicRoomDef {
   name: string;
   /** Ausgeschriebener Name für die Serverliste (z. B. „Neon Bay Public 1“). */
   title: string;
+  /** Spielmodus für die Serverliste. */
+  mode: string;
   /** Fester Raumcode (PeerJS-ID wird daraus abgeleitet). */
   code: string;
   maxPlayers: number;
@@ -30,9 +36,9 @@ export interface PublicRoomDef {
 export const PUBLIC_MAX_PLAYERS = 8;
 
 export const PUBLIC_ROOMS: readonly PublicRoomDef[] = [
-  { id: 'public-1', name: 'Public 1', title: 'Neon Bay Public 1', code: 'PUBLIC-1', maxPlayers: PUBLIC_MAX_PLAYERS },
-  { id: 'public-2', name: 'Public 2', title: 'Neon Bay Public 2', code: 'PUBLIC-2', maxPlayers: PUBLIC_MAX_PLAYERS },
-  { id: 'public-3', name: 'Public 3', title: 'Neon Bay Public 3', code: 'PUBLIC-3', maxPlayers: PUBLIC_MAX_PLAYERS },
+  { id: 'public-1', name: 'Public 1', title: 'Neon Bay Public 1', mode: 'Freies Spiel', code: 'PUBLIC-1', maxPlayers: PUBLIC_MAX_PLAYERS },
+  { id: 'public-2', name: 'Public 2', title: 'Neon Bay Public 2', mode: 'Rennen & Coop', code: 'PUBLIC-2', maxPlayers: PUBLIC_MAX_PLAYERS },
+  { id: 'public-3', name: 'Public 3', title: 'Neon Bay Public 3', mode: 'Stadt-Tour', code: 'PUBLIC-3', maxPlayers: PUBLIC_MAX_PLAYERS },
 ];
 
 /** Liefert den öffentlichen Raum zur ID (oder null bei unbekannter/privater Eingabe). */
@@ -57,6 +63,31 @@ export function roomDisplayName(code: string): string {
 }
 
 export type PublicRoomCounts = Record<string, PublicRoomInfo | null>;
+
+/** Beschreibt einen Eintrag der Serverliste (Name, Modus, Spielerzahl, Ping). */
+export function describePublicRoomRow(
+  room: PublicRoomDef,
+  info: PublicRoomInfo | null | undefined,
+  loading = false,
+): { name: string; mode: string; players: string; ping: string; canJoin: boolean } {
+  const mode = info?.mode ?? room.mode;
+  if (loading && !info) {
+    return { name: room.title, mode, players: 'Spieler werden geladen …', ping: '…', canJoin: true };
+  }
+  if (!info) {
+    return { name: room.title, mode, players: `0/${room.maxPlayers} Spieler · frei`, ping: 'frei', canJoin: true };
+  }
+  const access = info.access === 'code' ? 'nur mit Code' : 'offen';
+  const pingMs = typeof info.pingMs === 'number' && Number.isFinite(info.pingMs) ? Math.max(0, Math.round(info.pingMs)) : null;
+  const ping = pingMs === null ? 'Ping unbekannt' : `${pingMs} ms`;
+  return {
+    name: room.title,
+    mode,
+    players: `${info.players}/${info.maxPlayers} Spieler · ${access}`,
+    ping,
+    canJoin: info.access === 'open' && info.players < info.maxPlayers,
+  };
+}
 
 /**
  * Wählt den nächsten freien öffentlichen Raum für „Schnell beitreten“:
