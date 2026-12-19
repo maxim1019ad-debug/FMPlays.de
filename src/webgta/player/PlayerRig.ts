@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { WeaponId } from '../core/events';
 import { outfitById, type OutfitDef } from './outfits';
+import type { ResolvedLook } from '../appearance/clothingData';
 
 export interface RigAnimState {
   /** Horizontale Geschwindigkeit in m/s. */
@@ -69,8 +70,26 @@ export class PlayerRig {
   private readonly weaponModels: Record<Exclude<WeaponId, 'fists'>, THREE.Group>;
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
-  /** Wechselbare Kleidungs-Materialien (Outfits, v3.2). */
-  private readonly outfitMats: { top: THREE.MeshStandardMaterial; topDark: THREE.MeshStandardMaterial; pants: THREE.MeshStandardMaterial; cap: THREE.MeshStandardMaterial };
+  /** Wechselbare Kleidungs-Materialien (Outfits, v3.2; Kleiderschrank, v5.6). */
+  private readonly outfitMats: {
+    top: THREE.MeshStandardMaterial;
+    topDark: THREE.MeshStandardMaterial;
+    pants: THREE.MeshStandardMaterial;
+    cap: THREE.MeshStandardMaterial;
+    shoes: THREE.MeshStandardMaterial;
+    sole: THREE.MeshStandardMaterial;
+    hair: THREE.MeshStandardMaterial;
+    sleeve: THREE.MeshStandardMaterial;
+    jacket: THREE.MeshStandardMaterial;
+  };
+  private readonly capMesh: THREE.Mesh;
+  private readonly brimMesh: THREE.Mesh;
+  private readonly jacketShell: THREE.Mesh;
+  private readonly hairBack: THREE.Mesh;
+  private readonly hairTop: THREE.Mesh;
+  private readonly hairLong: THREE.Mesh;
+  private readonly hairBun: THREE.Mesh;
+  private readonly hairMohawk: THREE.Mesh;
   private currentOutfit: OutfitDef = outfitById('klassik');
 
   private phase = 0;
@@ -103,6 +122,8 @@ export class PlayerRig {
     const sole = this.material(0x2a2d33, 0.7);
     const hair = this.material(0x1b1a1c, 0.85);
     const cap = this.material(0xc4553f, 0.8);
+    const sleeve = this.material(0x1f6f78, 0.82);
+    const jacket = this.material(0x1b1c22, 0.8);
     const gunMetal = this.material(0x2b3038, 0.42, 0.75);
     const gunGrip = this.material(0x30251d, 0.7);
     const gunAccent = this.material(0xb64a3a, 0.5, 0.3);
@@ -111,7 +132,7 @@ export class PlayerRig {
     const glassMat = this.material(0x3f7a4a, 0.25, 0.1);
     const flashMat = this.material(0xbfc4cc, 0.35, 0.7);
     const smokeMat = this.material(0x8a94a0, 0.55, 0.4);
-    this.outfitMats = { top: hoodie, topDark: hoodieDark, pants, cap };
+    this.outfitMats = { top: hoodie, topDark: hoodieDark, pants, cap, shoes: shoe, sole, hair, sleeve, jacket };
 
     // Torso (Hoodie) + Schatten
     const torsoMesh = this.mesh(new THREE.BoxGeometry(0.46, 0.52, 0.26), hoodie);
@@ -142,20 +163,46 @@ export class PlayerRig {
     const capMesh = this.mesh(new THREE.BoxGeometry(0.27, 0.09, 0.27), cap);
     capMesh.position.set(0, 0.27, 0);
     this.head.add(capMesh);
+    this.capMesh = capMesh;
     const brim = this.mesh(new THREE.BoxGeometry(0.25, 0.03, 0.16), cap);
     brim.position.set(0, 0.235, 0.19);
     this.head.add(brim);
+    this.brimMesh = brim;
     const backHair = this.mesh(new THREE.BoxGeometry(0.25, 0.16, 0.08), hair);
     backHair.position.set(0, 0.12, -0.11);
     this.head.add(backHair);
+    this.hairBack = backHair;
+    const hairTop = this.mesh(new THREE.BoxGeometry(0.255, 0.075, 0.255), hair);
+    hairTop.position.set(0, 0.268, 0);
+    this.head.add(hairTop);
+    this.hairTop = hairTop;
+    const hairLong = this.mesh(new THREE.BoxGeometry(0.235, 0.34, 0.09), hair);
+    hairLong.position.set(0, -0.01, -0.125);
+    this.head.add(hairLong);
+    this.hairLong = hairLong;
+    const hairBun = this.mesh(new THREE.SphereGeometry(0.075, 10, 8), hair);
+    hairBun.position.set(0, 0.27, -0.16);
+    this.head.add(hairBun);
+    this.hairBun = hairBun;
+    const hairMohawk = this.mesh(new THREE.BoxGeometry(0.07, 0.12, 0.28), hair);
+    hairMohawk.position.set(0, 0.33, 0);
+    this.head.add(hairMohawk);
+    this.hairMohawk = hairMohawk;
     const hood = this.mesh(new THREE.BoxGeometry(0.42, 0.16, 0.16), hoodieDark);
     hood.position.set(0, -0.07, -0.12);
     this.head.add(hood);
     this.torso.add(this.head);
 
+    // Jacke (v5.6): etwas größere Schale über dem Torso, nur mit angezogener Jacke sichtbar.
+    const jacketShell = this.mesh(new THREE.BoxGeometry(0.51, 0.56, 0.31), jacket);
+    jacketShell.position.set(0, 0.3, 0);
+    jacketShell.visible = false;
+    this.torso.add(jacketShell);
+    this.jacketShell = jacketShell;
+
     // Arme (Schulter → Oberarm → Ellbogen → Unterarm → Hand)
-    this.buildArm(this.armL, this.forearmL, -0.29, 0.48, hoodie, skin);
-    this.buildArm(this.armR, this.forearmR, 0.29, 0.48, hoodie, skin);
+    this.buildArm(this.armL, this.forearmL, -0.29, 0.48, sleeve, skin);
+    this.buildArm(this.armR, this.forearmR, 0.29, 0.48, sleeve, skin);
     this.torso.add(this.armL);
     this.torso.add(this.armR);
 
@@ -212,6 +259,58 @@ export class PlayerRig {
   /** Aktuell getragenes Outfit. */
   get outfit(): OutfitDef {
     return this.currentOutfit;
+  }
+
+  /**
+   * Setzt den vollständigen Look aus dem Kleiderschrank (v5.6): Oberteil, Hose, Schuhe,
+   * Jacke, Hut und Frisur. Wird auch in der Dreh-Vorschau verwendet.
+   */
+  setLook(look: ResolvedLook): void {
+    this.outfitMats.top.color.setHex(look.top);
+    this.outfitMats.topDark.color.setHex(look.topDark);
+    this.outfitMats.pants.color.setHex(look.pants);
+    this.outfitMats.shoes.color.setHex(look.shoes);
+    this.outfitMats.sole.color.setHex(look.sole);
+    this.outfitMats.hair.color.setHex(look.hairColor);
+    this.outfitMats.sleeve.color.setHex(look.jacket ?? look.top);
+    this.outfitMats.jacket.color.setHex(look.jacket ?? look.top);
+    this.outfitMats.cap.color.setHex(look.hat ?? look.top);
+
+    // Jacke: Schale und Ärmel in Jackenfarbe, sonst Oberteilfarbe.
+    this.jacketShell.visible = look.jacket !== null;
+
+    // Hut: Kappe, Wollmütze, Bucket-Hut oder keiner.
+    const hatStyle = look.hatStyle;
+    this.capMesh.visible = hatStyle !== null;
+    this.brimMesh.visible = hatStyle !== null;
+    if (hatStyle === 'beanie') {
+      this.capMesh.scale.set(0.98, 1.55, 0.98);
+      this.capMesh.position.set(0, 0.3, 0);
+      this.brimMesh.scale.set(0.82, 1, 0.55);
+      this.brimMesh.position.set(0, 0.225, 0.09);
+    } else if (hatStyle === 'bucket') {
+      this.capMesh.scale.set(1.04, 1.15, 1.04);
+      this.capMesh.position.set(0, 0.275, 0);
+      this.brimMesh.scale.set(1.22, 0.9, 1.35);
+      this.brimMesh.position.set(0, 0.225, 0.02);
+    } else {
+      this.capMesh.scale.set(1, 1, 1);
+      this.capMesh.position.set(0, 0.27, 0);
+      this.brimMesh.scale.set(1, 1, 1);
+      this.brimMesh.position.set(0, 0.235, 0.19);
+    }
+
+    // Frisur: kurze, seitliche, Dutt-, lange, Irokesen- oder Glatze-Form.
+    const style = look.hairStyle;
+    this.hairBack.visible = style !== 'bald' && style !== 'mohawk' && style !== 'bun';
+    this.hairBack.scale.set(1, style === 'long' ? 1.6 : 1, 1);
+    this.hairBack.position.set(0, style === 'long' ? 0.07 : 0.12, -0.11);
+    this.hairTop.visible = style !== 'bald' && style !== 'mohawk';
+    this.hairTop.scale.set(1, style === 'side' ? 1.5 : 1, 1);
+    this.hairTop.position.set(0, style === 'side' ? 0.29 : 0.268, style === 'side' ? 0.03 : 0);
+    this.hairLong.visible = style === 'long';
+    this.hairBun.visible = style === 'bun';
+    this.hairMohawk.visible = style === 'mohawk';
   }
 
   private mesh(geometry: THREE.BufferGeometry, material: THREE.Material): THREE.Mesh {

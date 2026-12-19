@@ -45,8 +45,8 @@ test('Fußgänger draußen: 15 alte + 3 neue Figuren, keine ID-Kollision mit inn
   assert.equal(isKnownInteriorNpcId('gibt-es-nicht'), false);
 });
 
-test('Jedes der 21 Gebäude (Stadt + 5 Freizeit + 3 Land-Innenräume + Flughafen) hat 1 bis 3 Innenraum-NPCs', () => {
-  assert.equal(INTERIORS.length, 21);
+test('Jedes der 23 Gebäude (Stadt + 5 Freizeit + Mode/Friseur + 3 Land-Innenräume + Flughafen) hat 1 bis 3 Innenraum-NPCs', () => {
+  assert.equal(INTERIORS.length, 23);
   for (const def of INTERIORS) {
     const npcs = getInteriorNpcsFor(def.id);
     assert.ok(npcs.length >= 1 && npcs.length <= 3, `${def.id}: ${npcs.length} NPCs`);

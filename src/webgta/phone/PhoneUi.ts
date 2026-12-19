@@ -86,6 +86,21 @@ import {
 } from './phoneState';
 import { RADIO_STATIONS } from '../audio/RadioAudio';
 import type { PhoneCallState } from './phoneState';
+import {
+  CLOTHING_ITEM_BY_ID,
+  CLOTHING_SLOT_LABELS,
+  CLOTHING_SLOT_ORDER,
+  HAIR_COLOR_BY_ID,
+  HAIR_STYLES,
+  HAIR_COLORS,
+  applyOutfitSlot,
+  clearOutfitSlot,
+  currentLook,
+  equipClothing,
+  saveOutfitSlot,
+  type WardrobeLook,
+  type WardrobeSave,
+} from '../appearance/clothingData';
 import './phone.css';
 
 export interface PhoneMapModel {
@@ -263,6 +278,8 @@ export interface PhoneUiOptions {
   onRadioMuted?(muted: boolean): { stationIndex: number; muted: boolean } | void;
   /** Kamera-App: kleines Foto der Spielszene als Data-URL (ab v5.3). */
   capturePhoto?(): string | null;
+  /** Kleiderschrank-App (ab v5.6): Figur im Spiel nach Auswahl neu anziehen. */
+  onWardrobeChange?(): void;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -963,6 +980,9 @@ export class PhoneUi {
         break;
       case 'notes':
         content.appendChild(this.renderNotesApp());
+        break;
+      case 'wardrobe':
+        content.appendChild(this.renderWardrobeApp());
         break;
       default:
         break;
@@ -1978,6 +1998,130 @@ export class PhoneUi {
     const next = setPhoneRadio(this.save.phone, { stationIndex, muted });
     this.save.updatePhone({ radio: next.radio });
     this.save.save('phone');
+  }
+
+  private renderWardrobeApp(): HTMLElement {
+    const wrap = el('div', 'wg-phone-wardrobe');
+    const save = this.save;
+    const wardrobe = save.state.appearance.wardrobe;
+    const apply = (next: WardrobeSave): void => {
+      save.updateWardrobe(next);
+      save.save('manual');
+      this.opts.onWardrobeChange?.();
+      this.opts.onUiSound?.();
+      this.render();
+    };
+    const itemName = (id: string | null): string => (id ? CLOTHING_ITEM_BY_ID[id]?.name ?? '—' : '—');
+    const lookSummary = (look: WardrobeLook): string =>
+      `${itemName(look.top)} · ${itemName(look.pants)} · ${itemName(look.shoes)}` +
+      `${look.jacket ? ` · ${itemName(look.jacket)}` : ''}${look.hat ? ` · ${itemName(look.hat)}` : ''}` +
+      ` · ${HAIR_STYLES.find((s) => s.id === look.hairStyle)?.name ?? look.hairStyle}` +
+      ` · ${HAIR_COLOR_BY_ID[look.hairColor]?.name ?? look.hairColor}`;
+
+    wrap.append(
+      el('p', 'wg-phone-note', 'Getragene Sachen und drei Outfit-Plätze. Alles wird im Spielstand gespeichert.'),
+      el('p', 'wg-phone-section-title', 'Aktuell getragen'),
+      el('p', 'wg-phone-row__sub wg-phone-wardrobe__current', lookSummary(currentLook(wardrobe))),
+    );
+
+    wrap.appendChild(el('p', 'wg-phone-section-title', 'Outfits (3 Plätze) – schnell wechseln'));
+    for (let i = 0; i < 3; i += 1) {
+      const slot = wardrobe.slots[i] ?? null;
+      const card = el('div', 'wg-phone-card wg-phone-wardrobe__slot');
+      card.dataset.outfitSlot = String(i);
+      card.append(
+        el('strong', 'wg-phone-section-title', `Outfit ${i + 1}`),
+        el('span', 'wg-phone-row__sub', slot ? lookSummary(slot) : 'Leer – aktuellen Look speichern'),
+      );
+      const actions = el('div', 'wg-phone-wardrobe__actions');
+      if (slot) {
+        const wear = el('button', 'wg-phone-btn wg-phone-btn--primary wg-phone-btn--small', 'Anziehen');
+        wear.type = 'button';
+        wear.dataset.action = `wear-outfit-${i}`;
+        wear.addEventListener('click', () => {
+          const result = applyOutfitSlot(wardrobe, i);
+          if (result.ok) apply(result.wardrobe);
+        });
+        const del = el('button', 'wg-phone-btn wg-phone-btn--ghost wg-phone-btn--small', 'Löschen');
+        del.type = 'button';
+        del.dataset.action = `clear-outfit-${i}`;
+        del.addEventListener('click', () => apply(clearOutfitSlot(wardrobe, i)));
+        actions.append(wear, del);
+      }
+      const store = el('button', 'wg-phone-btn wg-phone-btn--ghost wg-phone-btn--small', slot ? 'Überschreiben' : 'Speichern');
+      store.type = 'button';
+      store.dataset.action = `save-outfit-${i}`;
+      store.addEventListener('click', () => {
+        const result = saveOutfitSlot(wardrobe, i);
+        if (result.ok) apply(result.wardrobe);
+      });
+      actions.appendChild(store);
+      card.appendChild(actions);
+      wrap.appendChild(card);
+    }
+
+    const chip = (label: string, active: boolean, color: number | null, action: string, onClick: () => void): HTMLButtonElement => {
+      const btn = el('button', `wg-phone-wardrobe__chip${active ? ' is-active' : ''}`);
+      btn.type = 'button';
+      btn.dataset.action = action;
+      if (color !== null) {
+        const sw = el('span', 'wg-phone-wardrobe__swatch');
+        sw.style.background = `#${color.toString(16).padStart(6, '0')}`;
+        btn.appendChild(sw);
+      }
+      btn.appendChild(el('span', 'wg-phone-wardrobe__chip-label', label));
+      btn.addEventListener('click', () => {
+        this.opts.onUiSound?.();
+        onClick();
+      });
+      return btn;
+    };
+
+    for (const slot of CLOTHING_SLOT_ORDER) {
+      const owned = wardrobe.owned
+        .map((id) => CLOTHING_ITEM_BY_ID[id])
+        .filter((item): item is NonNullable<typeof item> => item !== undefined && item.slot === slot);
+      wrap.appendChild(el('p', 'wg-phone-section-title', CLOTHING_SLOT_LABELS[slot]));
+      const grid = el('div', 'wg-phone-wardrobe__grid');
+      for (const item of owned) {
+        const active = slot === 'jacket' || slot === 'hat'
+          ? wardrobe.equipped[slot] === item.id
+          : wardrobe.equipped[slot] === item.id && wardrobe.custom;
+        grid.appendChild(
+          chip(item.name, active, item.color, `equip-${item.id}`, () => apply(equipClothing(wardrobe, item.id))),
+        );
+      }
+      if ((slot === 'jacket' || slot === 'hat') && wardrobe.equipped[slot] !== null) {
+        grid.appendChild(
+          chip(slot === 'jacket' ? 'Ohne Jacke' : 'Ohne Hut', false, null, `unequip-${slot}`, () =>
+            apply(equipClothing(wardrobe, null, slot)),
+          ),
+        );
+      }
+      wrap.appendChild(grid);
+    }
+
+    wrap.appendChild(el('p', 'wg-phone-section-title', 'Frisur (vom Friseur)'));
+    const hairGrid = el('div', 'wg-phone-wardrobe__grid');
+    for (const style of HAIR_STYLES) {
+      if (!wardrobe.ownedHairStyles.includes(style.id)) continue;
+      hairGrid.appendChild(
+        chip(style.name, wardrobe.hairStyle === style.id, null, `hair-style-${style.id}`, () =>
+          apply({ ...wardrobe, hairStyle: style.id, custom: true, slots: [...wardrobe.slots] }),
+        ),
+      );
+    }
+    for (const color of HAIR_COLORS) {
+      if (!wardrobe.ownedHairColors.includes(color.id)) continue;
+      hairGrid.appendChild(
+        chip(color.name, wardrobe.hairColor === color.id, color.color, `hair-color-${color.id}`, () =>
+          apply({ ...wardrobe, hairColor: color.id, custom: true, slots: [...wardrobe.slots] }),
+        ),
+      );
+    }
+    wrap.appendChild(hairGrid);
+    wrap.appendChild(el('p', 'wg-phone-note', 'Neue Teile und Haarschnitte gibt es bei Faden & Form (Neon Strip) und Schere & Stil (Palmenhain).'));
+    return wrap;
   }
 
   private renderNotesApp(): HTMLElement {

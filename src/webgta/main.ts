@@ -125,6 +125,8 @@ import {
 } from './gameplay/safehouseData';
 import { GARAGES, garageGate, taxiPriceForDistance } from './gameplay/garageData';
 import { outfitById, type OutfitId } from './player/outfits';
+import { AppearanceSystem, type AppearanceShopKind } from './appearance/AppearanceSystem';
+import { currentLook, legacyLookColors, resolveLookColors } from './appearance/clothingData';
 import { INTERIOR_BY_ID, doorExitPosition } from './gameplay/interiorData';
 import { KIEZPAKETE } from './gameplay/extrasData';
 import type { PauseMapMarker, PauseMapModel, PauseMissionItem, PauseTaxiDestination } from './ui/pauseModel';
@@ -1184,6 +1186,7 @@ async function boot(): Promise<void> {
   let resolveNaviTarget: () => NavTarget | null = () => null;
   let teleportToStoryTarget: () => boolean = () => false;
   let shops: Shops | null = null;
+  let appearance: AppearanceSystem | null = null;
   let npcs: NpcSystem | null = null;
   let npcLlm: NpcLlmChat | null = null;
   let extras: Extras | null = null;
@@ -1798,14 +1801,25 @@ async function boot(): Promise<void> {
     player.setOnFoot(true);
   };
 
+  /** Figuren-Look (v5.6): eigener Kleiderschrank-Look oder klassisches Outfit-Preset. */
+  const applyWardrobe = (): void => {
+    const appearanceState = save.state.appearance;
+    const look = appearanceState?.wardrobe?.custom
+      ? resolveLookColors(currentLook(appearanceState.wardrobe))
+      : legacyLookColors(outfitById(appearanceState?.outfit ?? 'klassik'));
+    player.rig.setLook(look);
+  };
+
   /** Neues Spiel / Neustart: Startwerte aus SaveManager auf Spieler, Waffen, Auto, Fahndung, Zeit anwenden. */
   const applyOutfit = (id: OutfitId): void => {
     player.rig.setOutfit(outfitById(id));
+    applyWardrobe();
   };
   applyOutfit(save.state.appearance?.outfit ?? 'klassik');
 
   const resetToNewGameState = (): void => {
     prison?.forceClose();
+    appearance?.closePanel();
     interiors?.forceLeave();
     leaveVehicle();
     resetStartCar();
@@ -1829,6 +1843,7 @@ async function boot(): Promise<void> {
     applyWeaponsFromSave(save.state.weapons);
     save.updateVehicle(null);
     save.resetGarage();
+    applyOutfit('klassik');
     save.updateWanted({ level: 0, heat: 0, inPursuit: false });
     police.wantedAdapter.load({ heat: 0, cooldownAt: 0 });
     save.updateTime({ hours: 17.5, day: 1 });
@@ -2720,6 +2735,9 @@ async function boot(): Promise<void> {
       if (gameAudio) return gameAudio.setRadioMutedForPhone(muted);
       return { stationIndex: save.state.phone.radio.stationIndex, muted };
     },
+    onWardrobeChange: () => {
+      applyWardrobe();
+    },
     capturePhonePhoto: () => {
       try {
         const width = Math.max(1, canvas.width);
@@ -3127,6 +3145,26 @@ async function boot(): Promise<void> {
     });
   };
 
+  // Bekleidungsgeschäft & Friseur (ab v5.6): Kleiderschrank-Panel mit Dreh-Vorschau, Kauf mit Bestätigung.
+  appearance = new AppearanceSystem({
+    root: appElement,
+    bus,
+    audio,
+    save,
+    getCash: () => player.controller.cash,
+    addCash: (delta, label) => {
+      if (!Number.isFinite(delta) || delta === 0) return;
+      player.controller.addCash(delta);
+      save.updatePlayer({ cash: player.controller.cash });
+      bus.emit('onCashTransaction', { label, amount: delta, kind: delta < 0 ? 'purchase' : 'other' });
+    },
+    onLookChange: () => {
+      applyWardrobe();
+    },
+    isTouch: () => ui?.isTouchVisible === true,
+    onUiSound: () => audio.playUiClick(),
+  });
+
   // Begehbare Gebäude: Türen in der Stadt, Innenräume als eigene Szene, Theken öffnen Panels.
   interiors = new Interiors({
     worldScene: renderer.scene,
@@ -3156,6 +3194,13 @@ async function boot(): Promise<void> {
       },
       open: (game) => minigames?.open(game) ?? false,
       close: () => minigames?.close(),
+    },
+    appearance: {
+      get isPanelOpen() {
+        return appearance?.isPanelOpen === true;
+      },
+      openShop: (kind, title) => appearance?.openShop(kind, title),
+      closePanel: () => appearance?.closePanel(),
     },
     isTouchUi: () => ui?.isTouchVisible === true,
     isPaused: () => ui?.isPaused === true || ui?.menus.isOpen() === true,
@@ -3211,6 +3256,8 @@ async function boot(): Promise<void> {
       return { sleptHours: next.sleptHours, wantedDropped };
     },
     onOutfitChange: (id) => {
+      // Klassisches Outfit-Preset gewählt: der Kleiderschrank-Look tritt zurück.
+      save.updateWardrobe({ ...save.wardrobe, custom: false });
       applyOutfit(id);
       bus.emit('onNotification', { text: `Outfit gewechselt: ${outfitById(id).name}`, tone: 'info', durationMs: 1800 });
     },
@@ -4511,9 +4558,21 @@ async function boot(): Promise<void> {
       current: () => save.state.appearance.outfit,
       set: (id: OutfitId) => {
         save.setOutfit(id);
+        save.updateWardrobe({ ...save.wardrobe, custom: false });
         applyOutfit(save.state.appearance.outfit);
         save.save('settings');
       },
+    },
+    wardrobe: {
+      getState: () => appearance?.getDebugState() ?? null,
+      openShop: (kind: AppearanceShopKind, title?: string) => appearance?.openShop(kind, title),
+      closePanel: () => appearance?.closePanel(),
+      select: (category: string, id: string) => appearance?.debugSelect(category as Parameters<AppearanceSystem['debugSelect']>[0], id) ?? false,
+      confirm: () => appearance?.debugConfirm() ?? false,
+      cancel: () => appearance?.debugCancel() ?? false,
+      saveSlot: (index: number) => appearance?.saveSlot(index),
+      applySlot: (index: number) => appearance?.applySlot(index),
+      clearSlot: (index: number) => appearance?.clearSlot(index),
     },
     wanted: () => police.wanted,
     getWorldState: () => world.getState(),
@@ -4663,6 +4722,7 @@ async function boot(): Promise<void> {
     story?.dispose();
     navi?.dispose();
     interiors?.dispose();
+    appearance?.dispose();
     minigames?.dispose();
     business?.dispose();
     autohaus?.dispose();

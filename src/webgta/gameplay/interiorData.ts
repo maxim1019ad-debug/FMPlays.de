@@ -24,6 +24,8 @@ export type InteriorId =
   | 'neonBowl'
   | 'billiardClub'
   | 'arcadeHall'
+  | 'clothingShop'
+  | 'barberShop'
   | 'landBarn'
   | 'landInn'
   | 'landRast'
@@ -47,6 +49,8 @@ export type InteriorTheme =
   | 'bowling'
   | 'billiard'
   | 'arcade'
+  | 'clothing'
+  | 'barber'
   | 'barn'
   | 'inn'
   | 'rasthof'
@@ -76,6 +80,8 @@ export interface InteriorDef {
   flightSchool?: boolean;
   /** Öffnet an der Theke das Freizeit-Mini-Spiel (ab v4.4). */
   minigame?: 'bowling' | 'darts' | 'billiards' | 'arcade';
+  /** Öffnet an der Theke Bekleidungsgeschäft bzw. Friseur (ab v5.6). */
+  appearanceShop?: 'clothing' | 'barber';
   npcName: string;
   npcRole: string;
   npcLine: string;
@@ -425,6 +431,46 @@ export const INTERIORS: readonly InteriorDef[] = [
     width: 17,
     depth: 14,
     height: 4.0,
+  },
+  {
+    id: 'clothingShop',
+    name: 'Faden & Form',
+    shortName: 'Mode',
+    district: 'Neon Strip · Vergnügungsmeile',
+    doorX: 646.2,
+    doorZ: -40,
+    doorYaw: -Math.PI / 2,
+    radius: 3.4,
+    color: 0xff8fd1,
+    accent: '#ff8fd1',
+    appearanceShop: 'clothing',
+    npcName: 'Alina Reim',
+    npcRole: 'Verkäuferin',
+    npcLine: '„Schau dich um – Oberteile, Hosen, Schuhe, Jacken und Hüte gibt es an der Theke.“',
+    theme: 'clothing',
+    width: 15,
+    depth: 12,
+    height: 3.8,
+  },
+  {
+    id: 'barberShop',
+    name: 'Schere & Stil',
+    shortName: 'Friseur',
+    district: 'Palmenhain',
+    doorX: 168.8,
+    doorZ: -250,
+    doorYaw: -Math.PI / 2,
+    radius: 3.4,
+    color: 0x9fd8ff,
+    accent: '#9fd8ff',
+    appearanceShop: 'barber',
+    npcName: 'Samir Oval',
+    npcRole: 'Friseurmeister',
+    npcLine: '„Nimm Platz – Haarschnitte und Haarfarben gibt es an der Theke.“',
+    theme: 'barber',
+    width: 13,
+    depth: 11,
+    height: 3.6,
   },
   {
     id: 'landBarn',

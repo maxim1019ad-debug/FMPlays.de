@@ -111,6 +111,12 @@ export interface InteriorsOptions {
     open(game: 'bowling' | 'darts' | 'billiards' | 'arcade'): boolean;
     close(): void;
   };
+  /** Bekleidungsgeschäft & Friseur (ab v5.6): Kleiderschrank-Panel an der Theke. */
+  appearance?: {
+    isPanelOpen: boolean;
+    openShop(kind: 'clothing' | 'barber', title?: string): void;
+    closePanel(): void;
+  };
   /** true, wenn die Touch-Steuerung sichtbar ist (große Buttons am Handy). */
   isTouchUi?: () => boolean;
   /** Spult die Uhrzeit vor (Safehouse-Schlaf). `sleepHours` = Anzahl Stunden. */
@@ -202,6 +208,14 @@ const PALETTES: Readonly<Record<InteriorTheme, RoomPalette>> = {
   cinema: {
     floor: 0x3a2a2a, wall: 0x4a1f1f, ceiling: 0x241414, accent: 0xff8a5c,
     counter: 0x5a2a1a, counterTop: 0xff8a5c, light: 0xffe2c8, uniform: 0x8a2f1a, skin: 0xe4b48d,
+  },
+  clothing: {
+    floor: 0xe8dcd0, wall: 0xf6eef4, ceiling: 0xf7f2f5, accent: 0xff8fd1,
+    counter: 0x7a4a5a, counterTop: 0xff8fd1, light: 0xfff3f8, uniform: 0x8a3a5a, skin: 0xe6b590,
+  },
+  barber: {
+    floor: 0xd8dee4, wall: 0xe8f1f6, ceiling: 0xf2f7fa, accent: 0x9fd8ff,
+    counter: 0x3a5a78, counterTop: 0x9fd8ff, light: 0xf4fbff, uniform: 0x2f4a6b, skin: 0xdcae86, tile: true,
   },
   barn: {
     floor: 0x8a6a44, wall: 0x7a4a2a, ceiling: 0x3a2414, accent: 0xd9a441,
@@ -775,6 +789,91 @@ function buildRoom(def: InteriorDef): BuiltInterior {
       addBox(scene, 5.2, 1.0, 0.06, -5.2, 3.4, -halfD + 0.28, accentMat);
       // Kiosk links.
       addProp(1.4, 1.1, 2.2, -halfW + 1.4, 1.8, standard(0x25506e, 0.6, 0.2));
+      break;
+    }
+    case 'clothing': {
+      // Kleiderständer links und rechts mit bunten Oberteilen, Schuhanlage und Spiegel.
+      const railMat = standard(0x3a3f48, 0.45, 0.7);
+      const clothColors = [0x1f6f78, 0xb83a3a, 0x2b5fa8, 0xe0b02e, 0x2e8b3a, 0x6b3fa0, 0xd94f9a, 0xe6e2d6];
+      for (const side of [-1, 1]) {
+        const rx = side * (halfW - 0.85);
+        addBox(scene, 0.08, 0.08, 4.2, rx, 1.75, 0.2, railMat);
+        addBox(scene, 0.08, 1.75, 0.08, rx, 0.88, -1.9, railMat);
+        addBox(scene, 0.08, 1.75, 0.08, rx, 0.88, 2.3, railMat);
+        solid(colliders, rx, 0.2, 0.5, 4.4, 1.0);
+        for (let i = 0; i < 7; i += 1) {
+          const cz = -1.65 + i * 0.62;
+          const mat = standard(clothColors[(i + (side > 0 ? 3 : 0)) % clothColors.length]!, 0.82, 0.02);
+          addBox(scene, 0.5, 0.82, 0.1, rx - side * 0.18, 1.3, cz, mat);
+          addBox(scene, 0.14, 0.06, 0.06, rx - side * 0.18, 1.75, cz, railMat);
+        }
+      }
+      // Schuhtisch vorne links.
+      const tableMat = standard(0xf0e6dc, 0.55, 0.05);
+      addProp(1.6, 0.12, 0.9, -halfW + 1.9, 3.4, tableMat, 0.78);
+      for (let i = 0; i < 4; i += 1) {
+        addProp(0.26, 0.14, 0.42, -halfW + 1.3 + i * 0.38, 3.4, standard(clothColors[(i * 2 + 1) % clothColors.length]!, 0.6, 0.05), 0.92, false);
+      }
+      // Großer Spiegel an der rechten Wand + Umkleide-Vorhang.
+      addBox(scene, 0.06, 1.9, 1.5, halfW - 0.14, 1.5, -3.6, standard(0xcfe6f5, 0.15, 0.6));
+      addBox(scene, 0.1, 2.1, 1.7, halfW - 0.1, 1.5, -3.6, accentMat);
+      const btnTex = makeTextTexture(
+        [
+          { text: 'FADEN & FORM', size: 58, color: '#2a0f20' },
+          { text: 'MODE · OHNE LOGOS · FAIRE PREISE', size: 24, color: '#3a1a2e', weight: 700 },
+        ],
+        { width: 700, height: 160, bg: 'rgba(255, 143, 209, 0.94)', border: '#5a2a44' },
+      );
+      const shopSign = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 1.0), new THREE.MeshBasicMaterial({ map: btnTex, toneMapped: false }));
+      shopSign.position.set(0, h - 0.6, -halfD + 0.14);
+      scene.add(shopSign);
+      break;
+    }
+    case 'barber': {
+      // Zwei Friseurstühle vor Spiegeln, Barber-Poles und Flaschenregal.
+      const chairMat = standard(0x2a2f38, 0.55, 0.3);
+      const seatMat = standard(0x8a2f3a, 0.6, 0.1);
+      const chrome = standard(0xc8d0d8, 0.25, 0.85);
+      for (const sx of [-3.4, 3.4]) {
+        addProp(0.8, 0.14, 0.8, sx, -1.2, seatMat, 0.62);
+        addBox(scene, 0.2, 0.6, 0.2, sx, 0.3, -1.2, chrome);
+        addBox(scene, 0.7, 0.9, 0.12, sx, 1.05, -1.56, seatMat);
+        addBox(scene, 0.78, 0.1, 0.5, sx, 0.86, -1.18, chairMat);
+        // Spiegel dahinter.
+        addBox(scene, 1.1, 1.5, 0.06, sx, 1.72, -halfD + 0.14, standard(0xd8ecf8, 0.12, 0.7));
+        addBox(scene, 1.26, 1.66, 0.05, sx, 1.72, -halfD + 0.1, accentMat);
+      }
+      // Barber-Poles neben dem Eingang (rechts und links).
+      const poleRed = standard(0xc0392b, 0.5, 0.1);
+      const poleBlue = standard(0x2f5fa8, 0.5, 0.1);
+      const poleWhite = standard(0xf4f4f2, 0.5, 0.1);
+      for (const px of [-halfW + 1.1, halfW - 1.1]) {
+        addBox(scene, 0.16, 1.5, 0.16, px, 1.5, halfD - 0.6, poleWhite);
+        for (let i = 0; i < 5; i += 1) {
+          addBox(scene, 0.18, 0.14, 0.18, px, 0.95 + i * 0.27, halfD - 0.6, i % 2 === 0 ? poleRed : poleBlue);
+        }
+      }
+      // Flaschenregal rechts an der Wand.
+      addProp(0.4, 0.08, 2.2, halfW - 0.5, 0.4, chrome, 1.5, false);
+      addProp(0.4, 0.08, 2.2, halfW - 0.5, 0.4, chrome, 1.9, false);
+      const bottleColors = [0x2f8a5a, 0x8a3a6b, 0x2f5fa8, 0xd9a62e, 0xd94f9a, 0x4a4f58];
+      for (let row = 0; row < 2; row += 1) {
+        for (let i = 0; i < 6; i += 1) {
+          const bottle = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.26, 8), standard(bottleColors[(i + row * 2) % bottleColors.length]!, 0.5, 0.15));
+          bottle.position.set(halfW - 0.5, 1.67 + row * 0.4, -0.5 + i * 0.34);
+          scene.add(bottle);
+        }
+      }
+      const barberTex = makeTextTexture(
+        [
+          { text: 'SCHERE & STIL', size: 58, color: '#0d2233' },
+          { text: 'HAARSCHNITTE · HAARFARBEN', size: 24, color: '#173a52', weight: 700 },
+        ],
+        { width: 680, height: 160, bg: 'rgba(159, 216, 255, 0.94)', border: '#2a4a66' },
+      );
+      const barberSign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.0), new THREE.MeshBasicMaterial({ map: barberTex, toneMapped: false }));
+      barberSign.position.set(0, h - 0.6, -halfD + 0.16);
+      scene.add(barberSign);
       break;
     }
     case 'garage': {
@@ -2002,6 +2101,7 @@ export class Interiors {
   /** Sofort verlassen ohne Überblendung (Neustart / Spielstand laden). */
   forceLeave(): void {
     this.opts.minigames?.close();
+    this.opts.appearance?.closePanel();
     this.closePurchasePanel();
     this.closeLockerPanel();
     this.closeGaragePanel();
@@ -2255,7 +2355,12 @@ export class Interiors {
     const panelOpen = this.isPanelOpenInternal();
     this.exitBtn.classList.toggle('is-touch', touch);
     if (this.exitBtn.hidden !== panelOpen) this.exitBtn.hidden = panelOpen;
-    const hasCounter = def.shopId !== undefined || def.autohaus === true || def.flightSchool === true || def.minigame !== undefined;
+    const hasCounter =
+      def.shopId !== undefined ||
+      def.autohaus === true ||
+      def.flightSchool === true ||
+      def.minigame !== undefined ||
+      def.appearanceShop !== undefined;
 
     if (!panelOpen) {
       // NPC-Dialog nur, wenn weder Theke noch Ausgang gerade E brauchen.
@@ -2279,9 +2384,17 @@ export class Interiors {
             ? touch
               ? 'Flughafen öffnen'
               : 'E: Flughafen (Flugschule, Hangar, Herausforderungen)'
-            : touch
-              ? 'Theke'
-              : 'E: Theke (Waffen, Munition, Upgrades, Ausrüstung)';
+            : def.appearanceShop === 'clothing'
+              ? touch
+                ? 'Kleidung ansehen'
+                : 'E: Kleidung ansehen (Oberteile, Hosen, Schuhe, Jacken, Hüte)'
+              : def.appearanceShop === 'barber'
+                ? touch
+                  ? 'Friseur'
+                  : 'E: Friseur (Haarschnitte & Haarfarben)'
+                : touch
+                  ? 'Theke'
+                  : 'E: Theke (Waffen, Munition, Upgrades, Ausrüstung)';
         this.showHint(label);
       } else if (this.nearDart) {
         this.showHint(touch ? 'Darts spielen' : 'E: Darts spielen (Dart & Anker)');
@@ -2324,6 +2437,10 @@ export class Interiors {
     }
     if (def.shopId) {
       this.opts.shops.openShop(def.shopId, def.name);
+      return;
+    }
+    if (def.appearanceShop) {
+      this.opts.appearance?.openShop(def.appearanceShop, def.name);
       return;
     }
     if (def.autohaus) this.opts.autohaus.openPanel();
@@ -2507,6 +2624,7 @@ export class Interiors {
     this.opts.shops.closePanel();
     this.opts.autohaus.closePanel();
     this.opts.flightSchool?.closePanel();
+    this.opts.appearance?.closePanel();
     this.opts.save.updatePlayer({ x: exit.x, y: this.opts.world.getGroundHeight(exit.x, exit.z), z: exit.z, heading: exit.yaw });
     this.opts.player.controller.teleport(exit.x, this.opts.world.getGroundHeight(exit.x, exit.z), exit.z, exit.yaw);
     this.opts.player.camera.setYaw(exit.yaw);
@@ -2551,7 +2669,7 @@ export class Interiors {
       if (this.isPanelOpenInternal()) return;
       const def = this.currentDef;
       if (!def) return;
-      if (this.nearCounter && (def.shopId || def.autohaus || def.flightSchool || def.minigame)) this.openCounter(def);
+      if (this.nearCounter && (def.shopId || def.autohaus || def.flightSchool || def.minigame || def.appearanceShop)) this.openCounter(def);
       else if (this.nearDart) this.opts.minigames?.open('darts');
       else if (this.nearExit) this.leave();
       return;
@@ -2580,7 +2698,8 @@ export class Interiors {
       this.opts.shops.isPanelOpen ||
       this.opts.autohaus.isPanelOpen ||
       this.opts.flightSchool?.isPanelOpen === true ||
-      this.opts.minigames?.isOpen === true
+      this.opts.minigames?.isOpen === true ||
+      this.opts.appearance?.isPanelOpen === true
     );
   }
 

@@ -128,6 +128,8 @@ export interface GameUiOptions {
   onPhoneRadioMuted?(muted: boolean): { stationIndex: number; muted: boolean } | void;
   /** Handy-App „Kamera“: kleines Foto der Spielszene als Data-URL (ab v5.3). */
   capturePhonePhoto?(): string | null;
+  /** Handy-App „Kleiderschrank“ (ab v5.6): Figur nach Outfit-/Kleidungswahl neu anziehen. */
+  onWardrobeChange?(): void;
   /** Handy-Missionen-App: Kapitel wiederholen bzw. laufende Story-Mission abbrechen. */
   onReplayChapter?(chapterIndex: number): void;
   onCancelStoryMission?(): void;
@@ -465,6 +467,7 @@ export class GameUi {
       onRadioStation: (index) => options.onPhoneRadioStation?.(index),
       onRadioMuted: (muted) => options.onPhoneRadioMuted?.(muted),
       capturePhoto: () => options.capturePhonePhoto?.() ?? null,
+      onWardrobeChange: () => options.onWardrobeChange?.(),
       onReplayChapter: (chapterIndex) => options.onReplayChapter?.(chapterIndex),
       onCancelStoryMission: () => options.onCancelStoryMission?.(),
       onStartLandMission: (missionId) => options.onStartLandMission?.(missionId),

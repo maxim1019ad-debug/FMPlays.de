@@ -1,0 +1,335 @@
+/* Bekleidungsgeschäft & Friseur (v5.6): Panel mit Dreh-Vorschau, Reitern, Bestätigung. */
+
+.wg-wardrobe {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 40;
+  width: min(680px, calc(100vw - 20px));
+  max-height: calc(100vh - 24px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 210, 122, 0.5);
+  background: rgba(8, 11, 20, 0.95);
+  color: #eaf2ff;
+  font-family: var(--wg-font, "Segoe UI", system-ui, sans-serif);
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.65);
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.wg-wardrobe[hidden] {
+  display: none;
+}
+
+.wg-wardrobe__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wg-wardrobe__title {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.wg-wardrobe__sub {
+  font-size: 12px;
+  color: #9fb4d0;
+}
+
+.wg-wardrobe__close,
+.wg-wardrobe__buy,
+.wg-wardrobe__cancel {
+  appearance: none;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 210, 122, 0.55);
+  background: rgba(255, 210, 122, 0.14);
+  color: #ffe9bd;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.wg-wardrobe__buy {
+  border-color: rgba(125, 255, 178, 0.65);
+  background: rgba(47, 191, 113, 0.26);
+  color: #d9ffe8;
+}
+
+.wg-wardrobe__cancel {
+  border-color: rgba(255, 140, 140, 0.55);
+  background: rgba(160, 40, 40, 0.22);
+  color: #ffdada;
+}
+
+.wg-wardrobe__main {
+  display: flex;
+  gap: 12px;
+  min-height: 0;
+  flex: 1;
+}
+
+.wg-wardrobe__preview {
+  position: relative;
+  flex: 0 0 auto;
+  width: 190px;
+  min-height: 240px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 14px;
+  border: 1px solid rgba(125, 211, 252, 0.3);
+  background: radial-gradient(circle at 50% 35%, rgba(56, 217, 255, 0.14), rgba(7, 11, 22, 0.9) 70%);
+  overflow: hidden;
+}
+
+.wg-wardrobe__canvas {
+  display: block;
+  width: 190px;
+  height: 240px;
+}
+
+.wg-wardrobe__no-preview {
+  font-size: 12px;
+  color: #9fb4d0;
+  padding: 8px;
+  text-align: center;
+}
+
+.wg-wardrobe__anim {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  padding-bottom: 12px;
+  background: linear-gradient(to top, rgba(7, 11, 22, 0.88), rgba(7, 11, 22, 0.1) 60%);
+  pointer-events: none;
+}
+
+.wg-wardrobe__anim[hidden] {
+  display: none;
+}
+
+.wg-wardrobe__scissors {
+  font-size: 28px;
+  color: #ffd27a;
+  animation: wg-snip 0.45s ease-in-out infinite alternate;
+}
+
+.wg-wardrobe__anim-text {
+  font-size: 12px;
+  font-weight: 800;
+  color: #ffe9bd;
+}
+
+@keyframes wg-snip {
+  from {
+    transform: rotate(-14deg) translateX(-6px);
+  }
+  to {
+    transform: rotate(10deg) translateX(6px);
+  }
+}
+
+.wg-wardrobe__right {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 300px;
+}
+
+.wg-wardrobe__tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wg-wardrobe__tab {
+  appearance: none;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(125, 211, 252, 0.35);
+  background: rgba(15, 23, 42, 0.8);
+  color: #cfe2ff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.wg-wardrobe__tab.is-active {
+  border-color: #ffd27a;
+  background: rgba(255, 210, 122, 0.2);
+  color: #ffe9bd;
+}
+
+.wg-wardrobe__body {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 6px;
+  overflow-y: auto;
+  padding-right: 2px;
+  min-height: 0;
+}
+
+.wg-wardrobe__item {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 7px 9px;
+  border-radius: 11px;
+  border: 1px solid rgba(125, 211, 252, 0.3);
+  background: rgba(15, 23, 42, 0.82);
+  color: #eaf2ff;
+  font-family: inherit;
+  font-size: 12px;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.wg-wardrobe__item.is-active {
+  border-color: #7dffb2;
+  background: rgba(47, 191, 113, 0.2);
+}
+
+.wg-wardrobe__item.is-pending {
+  border-color: #ffd27a;
+  box-shadow: 0 0 0 1px rgba(255, 210, 122, 0.55);
+}
+
+.wg-wardrobe__item.is-buy .wg-wardrobe__item-price {
+  color: #ffd27a;
+}
+
+.wg-wardrobe__item--none {
+  justify-content: center;
+  color: #9fb4d0;
+}
+
+.wg-wardrobe__swatch {
+  flex: 0 0 auto;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: #fff;
+}
+
+.wg-wardrobe__item-label {
+  flex: 1;
+  min-width: 0;
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wg-wardrobe__item-price {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 800;
+  color: #9fb4d0;
+  white-space: nowrap;
+}
+
+.wg-wardrobe__confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 210, 122, 0.45);
+  background: rgba(255, 210, 122, 0.1);
+}
+
+.wg-wardrobe__confirm[hidden] {
+  display: none;
+}
+
+.wg-wardrobe__confirm-text {
+  flex: 1;
+  min-width: 140px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffe9bd;
+}
+
+.wg-wardrobe__msg {
+  min-height: 16px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #9ff5c4;
+}
+
+.wg-wardrobe__msg.is-warn {
+  color: #ffb3b3;
+}
+
+.wg-wardrobe__foot {
+  font-size: 11px;
+  color: #7f93ad;
+}
+
+@media (max-width: 560px) {
+  .wg-wardrobe {
+    width: calc(100vw - 12px);
+    max-height: calc(100vh - 16px);
+    padding: 10px;
+    gap: 8px;
+  }
+
+  .wg-wardrobe__main {
+    flex-direction: column;
+  }
+
+  .wg-wardrobe__preview {
+    width: 100%;
+    min-height: 180px;
+  }
+
+  .wg-wardrobe__canvas {
+    width: 160px;
+    height: 200px;
+  }
+
+  .wg-wardrobe__right {
+    max-height: 34vh;
+  }
+
+  .wg-wardrobe__body {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  }
+
+  .wg-wardrobe__item {
+    min-height: 48px;
+  }
+}

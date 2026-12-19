@@ -23,6 +23,11 @@ import {
 } from '../gameplay/garageData';
 import { isOutfitId, outfitById, type OutfitId } from '../player/outfits';
 import {
+  createDefaultWardrobeSave,
+  sanitizeWardrobeSave,
+  type WardrobeSave,
+} from '../appearance/clothingData';
+import {
   createDefaultChristmasSave,
   isChristmasOutfitUnlocked,
   sanitizeChristmasSave,
@@ -249,6 +254,8 @@ export interface AppearanceSave {
   outfit: OutfitId;
   /** Freigeschaltete Bonus-Outfits (Weihnachts-Update, additiv ab v3.6). */
   unlockedOutfits: OutfitId[];
+  /** Kleiderschrank (additiv ab v5.6): gekaufte Teile, Frisur, 3 Outfit-Plätze. */
+  wardrobe: WardrobeSave;
 }
 
 export interface SettingsSave {
@@ -800,7 +807,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     equipment: { owned: [], upgrades: {} },
     justice: createDefaultJusticeSave(),
     garages: createDefaultGaragesSave(),
-    appearance: { outfit: 'klassik', unlockedOutfits: [] },
+    appearance: { outfit: 'klassik', unlockedOutfits: [], wardrobe: createDefaultWardrobeSave() },
     citylife: createDefaultCityLifeSave(),
     rural: createDefaultRuralSave(),
     military: createDefaultMilitarySave(),
@@ -1118,7 +1125,11 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     unlockedOutfits.includes(rawOutfit) || isChristmasOutfitUnlocked(rawOutfit, sanitizeChristmasSave(root.christmas))
       ? rawOutfit
       : 'klassik';
-  const appearance: AppearanceSave = { outfit, unlockedOutfits };
+  const appearance: AppearanceSave = {
+    outfit,
+    unlockedOutfits,
+    wardrobe: sanitizeWardrobeSave(appearanceRaw.wardrobe),
+  };
   const christmas: ChristmasSave = sanitizeChristmasSave(root.christmas);
 
   // Unbekannte Felder aus dem Spielstand erhalten (Pflicht-Migration / Vorwärtskompatibilität).
@@ -1490,7 +1501,7 @@ export class SaveManager {
   resetGarage(): void {
     this.current.garage = { owned: [START_OWNED_VEHICLE], tuning: {} };
     this.current.garages = createDefaultGaragesSave();
-    this.current.appearance = { outfit: 'klassik', unlockedOutfits: [] };
+    this.current.appearance = { outfit: 'klassik', unlockedOutfits: [], wardrobe: createDefaultWardrobeSave() };
     this.current.christmas = createDefaultChristmasSave();
     this.current.stats.distanceFootM = 0;
     this.current.stats.distanceCarM = 0;
@@ -1574,6 +1585,15 @@ export class SaveManager {
     if ((unlocked as readonly string[]).includes(id)) return false;
     this.current.appearance.unlockedOutfits = [...unlocked, id];
     return true;
+  }
+
+  /** Kleiderschrank (v5.6) additiv aktualisieren (bereinigt wie beim Laden). */
+  updateWardrobe(wardrobe: WardrobeSave): void {
+    this.current.appearance.wardrobe = sanitizeWardrobeSave(wardrobe);
+  }
+
+  get wardrobe(): WardrobeSave {
+    return this.current.appearance.wardrobe;
   }
 
   /** Weihnachts-Fortschritt additiv aktualisieren (bereinigt wie beim Laden). */
