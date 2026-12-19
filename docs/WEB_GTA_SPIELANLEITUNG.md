@@ -930,12 +930,18 @@ Handy im Querformat gut treffbar): **Niedrig**, **Mittel**, **Hoch** und **Ultra
 Deine Wahl wird sofort übernommen und im Spielstand gespeichert. Beim nächsten Start ist sie
 wieder da. Alte Spielstände (`nebelhafen.save.v1`) laden weiter.
 
-**Standard beim ersten Start:**
-- **Handy:** Mittel. Hat das Gerät wenig Speicher (3 GB oder weniger) oder höchstens 4 Kerne,
-  wählt das Spiel automatisch Niedrig.
-- **PC:** Hoch. Ist der PC schwach (4 Kerne oder 4 GB Speicher), wählt das Spiel Mittel.
+**Automatische Empfehlung beim ersten Start (seit v3.5):**
+Das Spiel schaut beim ersten Start, welche Grafikkarte (GPU) dein Gerät hat, und schlägt danach die
+passende Stufe vor. Der Vorschlag steht als kleiner Hinweis unter den Grafik-Knöpfen, z. B.
+„Automatische Grafik-Empfehlung für dein Gerät: Mittel – du kannst die Stufe jederzeit umstellen.“
+- **Handy:** Mittel. Hat das Gerät eine schwache GPU (z. B. Mali-4xx, ältere Adreno, PowerVR) oder
+  wenig Speicher (3 GB oder weniger) bzw. höchstens 4 Kerne, schlägt das Spiel **Niedrig** vor.
+- **PC:** Hoch. Ist der PC schwach (4 Kerne oder 4 GB Speicher), schlägt das Spiel **Mittel** vor.
+  Bei einem reinen Software-Renderer (keine echte GPU) schlägt das Spiel **Niedrig** vor.
 - **Ultra** wird nie automatisch gewählt. Du kannst es immer selbst einschalten.
-- Du kannst jede Stufe jederzeit von Hand wechseln, auch zurück auf Niedrig oder hoch auf Ultra.
+- Der Vorschlag wird als deine Einstellung gespeichert. Sobald du selbst einen Knopf drückst,
+  verschwindet der Hinweis und deine Wahl gilt. Du kannst jede Stufe jederzeit von Hand wechseln,
+  auch zurück auf Niedrig oder hoch auf Ultra.
 
 | Was | Niedrig | Mittel | Hoch | Ultra |
 | --- | --- | --- | --- | --- |

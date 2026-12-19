@@ -456,10 +456,23 @@ behält aber die Einstellungen.
 
 ## 9. Presets und Performance
 
-- **Presets**: Low / Medium / High (`gfx/GraphicsPresets.ts`). Auto-Erkennung beim ersten Start
-  (Handy mit kleinem Schirm → Low, starkes großes Touch-Gerät → Medium, Desktop → High, schwacher
-  Desktop → Medium). Manuelles Preset gewinnt und wird in `webgta.settings.v1` und im Save
+- **Presets**: Low / Medium / High / Ultra (`gfx/GraphicsPresets.ts`). Auto-Empfehlung beim ersten
+  Start (Handy mit kleinem Schirm → Low, starkes großes Touch-Gerät → Medium, Desktop → High,
+  schwacher Desktop → Medium). Seit v3.5 zusätzlich `readRendererString(gl)` +
+  `detectPresetFromGpu(info, renderer)`: Software-Renderer und schwache Handy-GPUs (Mali-4xx,
+  Adreno 1–4xx, PowerVR, alte Intel HD) → Low, nie Ultra. Der Hinweis im Startmenü
+  (`.wg-preset-auto-note`) verschwindet nach manueller Wahl; `getState().presetAuto` liefert
+  `{auto, suggested, gpu}`. Manuelles Preset gewinnt und wird in `webgta.settings.v1` und im Save
   gespeichert.
+- **Lade-Pipeline (v3.5)**: Texturen und Modelle laden parallel (`Promise.all`), Bilder über
+  `fetch` + `createImageBitmap` mit `resizeWidth/resizeHeight` (Canvas-Fallback), Modell-Konkurrenz
+  12, HDRI gestaffelt (`sunset` zuerst). Ungenutzte Kenney-Gebäude (`city/*`) und
+  `real-lamp`/`real-trashcan` werden nicht mehr geladen. Ladefortschritt in zwei Schritten
+  („Texturen und 3D-Modelle … X % (a/b)“, „Welt wird aufgebaut …“), Timings unter
+  `getState().loadTimings {assetsMs, texturesMs, modelsMs, buildMs, totalMs}`. `ChunkStreamer.forEach`
+  und LOD-Bewertung nur bei Fokus-Chunk-Wechsel sparen Allokationen pro Frame.
+- **Kontextverlust (v3.5)**: `webglcontextlost`/`webglcontextrestored` in `main.ts` – Schleife
+  stoppen, Hinweis zeigen, nach Wiederherstellung neu laden.
 - **Werte** (Auszug): Chunk-Radius 1/2/2, FPS-Limit 30/60/60, Pixel-Ratio-Cap 1,0/1,5/2,0,
   Schatten aus/1024 px @ 20 Hz/2048 px @ 30 Hz, Bloom aus/halb/voll, HDRI nein/ja/ja,
   Texturen 512/1024/2048, Verkehr 0,35/0,65/1,0, Partikel 250/600/1400, Regen aus/an/an.

@@ -301,3 +301,11 @@ Nachladen werden synthetisch über die vorhandene Web-Audio-Engine erzeugt
 (`src/webgta/military/MilitaryAudio.ts`); Motor-, Ketten- und Rotor-Sound sind Web-Audio-Synthese
 bzw. die bereits oben gelisteten CC0-Klänge `audio/aircraft_heli.mp3` und `audio/engine_car_2.mp3`.
 Alles steht wie der übrige Spielcode unter CC0 1.0.
+## Performance-Runde (Ladezeit)
+
+Es wurden **keine Assets ersetzt oder verändert**. Nur der Lader (`src/webgta/world/assets.ts`) lädt
+einige ungenutzte Dateien nicht mehr: die alten Kenney-Gebäude unter `city/commercial/`,
+`city/suburban/` und `city/industrial/` (Gebäude kommen aus `buildings/` = `bld-*` bzw. prozedural)
+sowie `real/models/street_lamp_01/` und `real/models/metal_trash_can/` (Laternen und Mülltonnen sind
+Prozedur-Modelle in `props.ts`). Die Dateien bleiben als Nachweis ihrer CC0-Quellen hier liegen;
+Lizenzen und Quellen oben gelten unverändert weiter.

@@ -229,3 +229,114 @@ Innenstadt High vorher aufgeschlüsselt (Welt): Gebäude 67, Vegetation 27, echt
 - GLB-Räder bestehen weiter aus 4 eigenen Drehmeshes je Auto (Reifen/Rim/Hubcap/Trim) und Details mit Textur/Emission bleiben eigene Meshes.
 - Antialiasing wird beim Renderer-Start festgelegt; ein Wechsel Low → High zur Laufzeit schaltet MSAA nicht nachträglich ein (Preset-Wechsel wirkt sonst vollständig).
 - HDRI/Texturgröße werden beim Laden bzw. Preset-Wechsel neu angewandt; ein Wechsel der Texturgröße zur Laufzeit lädt keine neuen Real-Texturen nach.
+
+## Runde 4 (v3.5): Ladezeit, GC-Druck, Auto-Empfehlung
+
+Ziel dieser Runde: **Start spürbar schneller**, weniger Ruckler/GC-Druck beim Fahren, ein automatischer
+Grafik-Vorschlag beim ersten Start und sauberes Verhalten bei WebGL-Kontextverlust – ohne sichtbare
+Grafikänderung auf Hoch/Ultra.
+
+### Messmethode (Cloud-Browser, gleiche Prozedur vorher/nachher)
+
+- Freebuff-Cloud-Browser, Viewport 390×844, Dev-Server auf warmem Cache, Preset per `webgta.settings.v1`
+  gesetzt, Speicherstand gelöscht, Seite neu geladen. Geladen = `#webgta-hud[data-ready="true"]`.
+  Danach „Neues Spiel“ starten, Tutorial schließen, 3,5 s stehen lassen, 1 s messen („Stehen“), dann
+  6 s `W` halten („Fahrt“). In der Cloud-VM läuft ein SwiftShader-ähnlicher Renderer (0,5–3 FPS);
+  **FPS sind dort nur ein Trend, Ladezeit/Calls/Dreiecke sind aussagekräftig**.
+- „Vorher“ = Commit `5f0d351` (v3.4), „Nachher“ = v3.5; jeweils Dateien für die Messung auf den alten
+  Stand zurückgesetzt und danach wiederhergestellt, gleicher Server, gleiches Browser-Tab.
+- Ladezeit = Zeit bis das Startmenü bereit ist (Netzwerk der VM + Parsen + Weltaufbau).
+
+### Ergebnis: Ladezeit bis spielbereit
+
+| Preset | Vorher v3.4 | Nachher v3.5 | Änderung |
+|---|---:|---:|---:|
+| Niedrig | 17,56 s | **8,39 s** | **−52 %** |
+| Mittel | 19,64 s | **11,96 s** | **−39 %** |
+| Hoch | 21,58 s | **14,68 s** | **−32 %** |
+| Ultra | 22,99 s | **14,60 s** | **−36 %** |
+
+Interne Lade-Timings nachher (`getState().loadTimings`): Niedrig `assetsMs 3,8 s` (Texturen 2,5 s /
+Modelle 3,5 s, parallel), Mittel `assetsMs 5,1 s` (Texturen 2,9 s / Modelle 4,4 s), Hoch `assetsMs 6,7 s`
+(Texturen 3,0 s / Modelle 4,5 s). Vorher: Texturen und Modelle liefen nacheinander, Modelle einzeln
+mit Konkurrenz 8, und ~4,8 MB ungenutzte GLBs wurden mitgeladen.
+
+### Ergebnis: Draw Calls / Dreiecke / FPS (Cloud-Browser)
+
+| Preset | Stehen v3.4 (Calls / Tris) | Stehen v3.5 (Calls / Tris) | Fahrt v3.4 (Calls / Tris / FPS) | Fahrt v3.5 (Calls / Tris / FPS) |
+|---|---|---|---|---|
+| Niedrig | 263 / 204.256 | 262 / 203.622 | 231 / 200.605 / 2,5 | 231 / 200.605 / 2,6 |
+| Mittel | 706 / 901.203 | 706 / 901.203 | 845 / 2.327.823 / 1,3 | 841 / 2.324.367 / 1,4 |
+| Hoch | 639–1.696 / 1,51–3,74 Mio.* | 1.620–1.694 / 1,90–3,74 Mio.* | 788 / 3.383.544 / 1,0 | 1.695 / 3.757.194 / 0,7 |
+| Ultra | 1.670 / 1,99 Mio. | 1.832 / 3,89 Mio.* | 1.835 / 3,89 Mio. / 0,5 | (gleiche Größenordnung) |
+
+\* **Wichtig:** Auf Hoch/Ultra schwanken die Zahlen im Cloud-Browser stark von Lauf zu Lauf (z. B. v3.4
+zweimal gemessen: 639 Calls / 1,51 Mio. und 1.696 Calls / 3,74 Mio.). Ursache sind u. a. Anzahl
+naher Fahrzeuge/Personen, Schatten-Neubau-Frame und Kamerablick. Deshalb ist dort **kein Rückgang und
+kein Anstieg** belegbar; Niedrig/Mittel sind dagegen reproduzierbar praktisch identisch (nur Preset-
+unabhängige Verbesserungen, keine Grafikänderung). Die Render-Last auf Hoch/Ultra wurde in dieser
+Runde nicht verändert (Ultra bleibt voll).
+
+### Was umgesetzt wurde
+
+1. **Assets schneller laden (`world/realAssets.ts`, `world/world.ts`, `gfx/Environment.ts`):**
+   Texturen und Modelle werden parallel geladen (`Promise.all`) statt nacheinander; Bilder über
+   `fetch` + `createImageBitmap` mit direktem `resizeWidth/resizeHeight` (Dekodieren/Verkleinern
+   außerhalb des Main-Threads, Canvas-Fallback bleibt); Modell-Konkurrenz 8 → 12; HDRI gestaffelt
+   (zuerst `sunset`, dann die übrigen 3 parallel). Fortschritt zählt alle 112 Assets zusammen.
+2. **Kein Doppelladen toter Assets (`world/assets.ts`):** Die alten Kenney-Gebäude unter
+   `city/commercial`, `city/suburban`, `city/industrial` (zusammen ~3,6 MB) und die nicht mehr
+   genutzten `real/models/street_lamp_01` + `metal_trash_can` (~1,2 MB) werden nicht mehr geladen.
+   Gebäude kommen seit v2.x ausschließlich aus `bld-*` bzw. prozedural, Laternen/Mülltonnen aus
+   `props.ts`. Die Dateien bleiben unverändert im Repo (siehe `public/assets/webgta/NOTICE.md`).
+3. **Ladebildschirm:** klare Schritte mit Prozent und Zähler – „Texturen und 3D-Modelle werden geladen …
+   X % (a/b)“, danach „Welt wird aufgebaut …“ (mit rAF-Pause, damit der Text vor dem Block-Bau
+   gezeichnet wird). Timings für Messungen unter `getState().loadTimings`.
+4. **Weniger Allokationen / GC pro Frame:** `ChunkStreamer.forEach` (keine `Array.from`-Kopien mehr in
+   `update()`), Distanzvergleich ohne `Math.hypot`, LOD-Bewertung der Gebäude nur noch beim Wechsel des
+   Fokus-Chunks (vorher jeden Frame über alle Chunks), Early-Return in `setWindowGlow` bei gleichem Wert.
+5. **Automatischer Grafik-Vorschlag (`gfx/GraphicsPresets.ts`, `main.ts`, `ui/Menus.ts`):**
+   `readRendererString(gl)` + `detectPresetFromGpu(info, renderer)` – Software-Renderer und schwache
+   Handy-GPUs (z. B. Mali-4xx, Adreno 1–4xx, PowerVR, alte Intel-HD) bekommen **Niedrig**,
+   Handys sonst **Mittel**, Desktops **Hoch** (schwache Desktops Mittel); **Ultra nie automatisch**.
+   Der Vorschlag erscheint einmal als Hinweis im Startmenü („Automatische Grafik-Empfehlung für dein
+   Gerät: … du kannst die Stufe jederzeit umstellen.“), wird wie bisher gespeichert und verschwindet
+   nach manueller Wahl. Debug: `getState().presetAuto {auto, suggested, gpu}`.
+6. **WebGL-Kontextverlust (`main.ts`):** `webglcontextlost` (preventDefault, Schleife anhalten, Hinweis)
+   und `webglcontextrestored` (Neustart-Seite) mit sauberem Cleanup; keine Endlosschleife/Fehlerlawine.
+7. **Touch-Layout Querformat (`ui/ui.css`):** „AKTION“ lag bei 844×390 auf derselben Rasterzelle wie
+   „LICHT“ (Überlappung 56×44 px). Jetzt Reihe 5: RAD (1), AUSW (2), LICHT (3), AKTION (4) – alle
+   Knöpfe ≥ 44 px, keine Überlappung (Test in `ui/mobileLayout.test.ts`).
+8. **Version:** `v3.5` (`ui/content.ts`), e2e-Versionschecks angepasst.
+
+### Screenshots (Hoch/Ultra vorher – nachher)
+
+- `docs/webgta-perf-high-vorher.png` / `docs/webgta-perf-high-nachher.png` (gleiche Szene, gleiche
+  Kamera, gleiches Preset: keine sichtbare Änderung an Beleuchtung, Details, Texturen, Vegetation).
+- `docs/webgta-perf-ultra-vorher.png` (während der Fahrt) / `docs/webgta-perf-ultra-nachher.png`
+  (zu Fuß nach Neustart): Ultra rendert weiterhin mit vollem Detail (Schatten 4096, SSAO, Bloom).
+
+### Neue Tests
+
+- `gfx/graphicsPresets.test.ts`: Software-Renderer → Niedrig, schwache Handy-GPU → Niedrig, starkes
+  Handy → Mittel, Desktop → Hoch, nie Ultra, fehlende Kennung → Geräte-Standard.
+- `world/streamer.test.ts`: lädt im Radius, `forEach` iteriert ohne Array-Kopie, entlädt außerhalb.
+- `ui/mobileLayout.test.ts`: Rasterzellen der Touch-Knöpfe im Querformat (keine Überlappung), Hinweis
+  zur Grafik-Empfehlung vorhanden/gestaltet.
+
+### Checks
+
+- `npx tsc -p tsconfig.webgta.json --noEmit` grün, `npm test` 634/634 grün, `npm run build` grün.
+- Browser (Cloud, 390×844 & 844×390, Touch-Emulation): Neustart ohne Speicherstand → Empfehlung
+  „Mittel“ (GPU „ANGLE (AMD, AMD Radeon(TM) Graphics …)“), Start, Fahren, Handy auf/zu, Werkstatt
+  betreten/verlassen, Pause, Neustart bestätigt, kein Querscrollen, 26 Touch-Knöpfe alle ≥ 44 px,
+  keine Überlappung, keine JS-Fehler.
+
+### Offene Punkte dieser Runde
+
+- Echte Handy-FPS weiterhin nicht messbar (nur Cloud-/Software-Renderer); Bitmap-Resize bringt auf
+  echten Geräten vor allem beim ersten Laden und bei der GPU-Speichernutzung.
+- Hoch/Ultra-Renderlast wurde bewusst nicht angefasst (keine sichtbare Grafikänderung); weitere
+  Draw-Call-Senkungen wären nur über sichtbare Detailreduktion oder aufwendiges Atlas-Umbauen möglich.
+- Die entfernten alten GLBs sind noch im Repo (könnten später ganz gelöscht werden, spart nur
+  Repo-Größe, keine Ladezeit mehr).
