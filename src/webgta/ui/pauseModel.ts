@@ -15,6 +15,18 @@ export interface PauseMapMarker {
   label: string;
 }
 
+export interface PauseShiftJobItem {
+  id: string;
+  title: string;
+  contactName: string;
+  contactRole: string;
+  locationLabel: string;
+  rankLabel: string;
+  active: boolean;
+  shiftCount: number;
+  color: string;
+}
+
 export interface PauseMapModel {
   playerX: number;
   playerZ: number;
@@ -28,6 +40,8 @@ export interface PauseMapModel {
   markers: readonly PauseMapMarker[];
   packages: readonly { x: number; z: number }[];
   taxi: readonly PauseTaxiDestination[];
+  /** Schicht-Jobs (ab v6.2): feste Standorte und ob gerade eine Schicht läuft. */
+  shifts?: readonly PauseShiftJobItem[];
 }
 
 export interface PauseMissionItem {

@@ -66,6 +66,11 @@ import {
   type Jobs2Save,
 } from '../jobs2/jobs2Data';
 import {
+  createDefaultShiftSave,
+  sanitizeShiftSave,
+  type ShiftSave,
+} from '../jobs/shiftsData';
+import {
   createDefaultCityLifeSave,
   sanitizeCityLifeSave,
   type CityLifeSave,
@@ -484,6 +489,8 @@ export interface GameSave {
   jobs: JobsSaveData;
   /** Nebenjobs Runde 2 (ab v4.2): Stufen, Zertifikate, erledigte Aufträge (additiv). */
   jobs2: Jobs2Save;
+  /** Schicht-Jobs (additiv, ab v6.2): Schichten, Rang 1–3, Aufträge, Trinkgeld je Job. */
+  shifts: ShiftSave;
   /** In-Game-Handy: Nachrichten, Kontakte, Wegpunkt, Konto-Umsätze (additiv). */
   phone: PhoneSave;
   /** Luft- & Wasserfahrzeuge: Renn-Siege und Bestzeiten (additiv). */
@@ -842,6 +849,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     npcs: { met: [], completed: [], gifts: [] },
     jobs: createDefaultJobsSave(),
     jobs2: createDefaultJobs2Save(),
+    shifts: createDefaultShiftSave(),
     phone: createDefaultPhoneSave(),
     airwater: createDefaultAirwaterSave(),
     equipment: { owned: [], upgrades: {} },
@@ -1124,6 +1132,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const jobs: JobsSaveData = sanitizeJobsSave(root.jobs);
   // Nebenjobs Runde 2 (additiv, ab v4.2): alte Spielstände ohne jobs2 bekommen Standardwerte.
   const jobs2: Jobs2Save = sanitizeJobs2Save(root.jobs2);
+  // Schicht-Jobs (additiv, ab v6.2): alte Spielstände ohne shifts starten bei Rang 1.
+  const shifts: ShiftSave = sanitizeShiftSave(root.shifts);
 
   // Handy (additiv): alte Spielstände ohne phone bekommen leere Listen.
   const phone: PhoneSave = sanitizePhoneSave(root.phone);
@@ -1209,6 +1219,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     npcs,
     jobs,
     jobs2,
+    shifts,
     phone,
     airwater,
     equipment,
@@ -1590,6 +1601,7 @@ export class SaveManager {
     this.current.stats.jobsCompleted = 0;
     this.current.stats.wantedEscapes = 0;
     this.current.jobs2 = createDefaultJobs2Save();
+    this.current.shifts = createDefaultShiftSave();
     this.current.minigames = createDefaultMinigamesSave();
     this.current.sideMissions = createDefaultSideMissionsSave();
     this.current.businesses = createDefaultBusinessSave();
@@ -1772,6 +1784,11 @@ export class SaveManager {
   /** Aktualisiert die Nebenjobs Runde 2 (Stufen, Zertifikate, Aufträge) additiv. */
   updateJobs2(jobs2: Jobs2Save): void {
     this.current.jobs2 = sanitizeJobs2Save(jobs2);
+  }
+
+  /** Aktualisiert die Schicht-Jobs (Schichten, Rang, Aufträge, Trinkgeld) additiv (ab v6.2). */
+  updateShifts(shifts: ShiftSave): void {
+    this.current.shifts = sanitizeShiftSave(shifts);
   }
 
   /** Aktualisiert die wiederholbaren Nebenmissionen additiv. */

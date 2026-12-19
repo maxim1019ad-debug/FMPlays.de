@@ -1451,6 +1451,18 @@ export class PhoneUi {
     }
     wrap.appendChild(list);
 
+    // Schicht-Jobs (ab v6.2): kurze Erklärung im Handy.
+    const shiftInfoCard = el('section', 'wg-phone-card wg-phone-shift-info');
+    shiftInfoCard.appendChild(el('p', 'wg-phone-section-title', 'Schichten (6 Minuten)'));
+    shiftInfoCard.appendChild(
+      el(
+        'p',
+        'wg-phone-card__text',
+        'Fünf Jobs an festen Standorten: Taxi, Busfahrer, Kurier, Müllabfuhr und Abschleppdienst. Starte eine Schicht beim Ansprechpartner oder hier. Jeder Job hat sein eigenes Fahrzeug an der Zentrale und eigene Regeln: Bus hält an Haltestellen, Müllabfuhr sammelt Tonnen, Abschleppdienst bringt Autos zur Werkstatt. Mehrere Aufträge hintereinander, Trinkgeld für schnelle Fahrten und am Ende die Abrechnung mit Fahrten, Kilometern, Trinkgeld und Lohn. Mit genug Schichten steigt der Rang je Job (mehr Lohn, bessere Aufträge). Schichten laufen nur im freien Spiel.',
+      ),
+    );
+    wrap.appendChild(shiftInfoCard);
+
     // Nebenjobs, Rennen & Heist "Neon-Bank" (ab v2.6): Status, Bestzeit und Start-Knopf.
     if (jobs.length > 0) {
       wrap.appendChild(el('p', 'wg-phone-section-title', 'Nebenjobs, Rennen & Heist'));

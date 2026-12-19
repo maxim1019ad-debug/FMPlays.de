@@ -12,7 +12,7 @@ import {
   zoomMapView,
   type PauseMapView,
 } from './pauseMapLogic';
-import type { PauseMapModel } from './pauseModel';
+import type { PauseMapModel, PauseShiftJobItem } from './pauseModel';
 
 export interface PauseMapOptions {
   root: HTMLElement;
@@ -31,6 +31,7 @@ export class PauseMap {
   private readonly onWaypoint?: (x: number, z: number, label: string) => void;
   private readonly onClearWaypoint?: () => void;
   private readonly zoomLabel: HTMLSpanElement;
+  private readonly shiftJobsEl: HTMLDivElement;
   private view: PauseMapView = createMapView(0, 0, MAP_DEFAULT_SPAN);
   private size = 360;
   private open = false;
@@ -92,7 +93,12 @@ export class PauseMap {
     hint.className = 'wg-pausemap__hint';
     hint.textContent = 'Ziehen zum Verschieben · +/− oder 2 Finger zum Zoomen · Tippen setzt einen Wegpunkt';
 
-    this.root.append(canvasWrap, controls, hint);
+    // Schicht-Jobs (ab v6.2): Übersicht der 5 Standorte mit Ansprechpartner und Status.
+    this.shiftJobsEl = document.createElement('div');
+    this.shiftJobsEl.className = 'wg-pausemap__shifts';
+    this.shiftJobsEl.hidden = true;
+
+    this.root.append(canvasWrap, controls, this.shiftJobsEl, hint);
     options.root.appendChild(this.root);
 
     this.minimap = new Minimap(this.canvas, {
@@ -252,8 +258,43 @@ export class PauseMap {
       this.minimap.setGarages(model.garages);
       this.minimap.setJobMarkers(model.markers);
       this.minimap.setPackages(model.packages);
+      this.renderShiftJobs(model.shifts ?? []);
     }
     if (this.open) this.drawNow();
+  }
+
+  /** Übersicht der Schicht-Jobs auf der Karte (Standort, Ansprechpartner, Schicht läuft/frei). */
+  private renderShiftJobs(items: readonly PauseShiftJobItem[]): void {
+    this.shiftJobsEl.textContent = '';
+    if (items.length === 0) {
+      this.shiftJobsEl.hidden = true;
+      return;
+    }
+    this.shiftJobsEl.hidden = false;
+    const title = document.createElement('div');
+    title.className = 'wg-pausemap__shifts-title';
+    title.textContent = 'Schicht-Jobs · Standorte';
+    this.shiftJobsEl.appendChild(title);
+    for (const item of items) {
+      const row = document.createElement('div');
+      row.className = `wg-pausemap__shift${item.active ? ' is-active' : ''}`;
+      row.dataset.shiftJob = item.id;
+      const dot = document.createElement('span');
+      dot.className = 'wg-pausemap__shift-dot';
+      dot.style.background = item.color;
+      const body = document.createElement('span');
+      body.className = 'wg-pausemap__shift-body';
+      const name = document.createElement('strong');
+      name.textContent = `${item.title} · ${item.locationLabel}`;
+      const sub = document.createElement('span');
+      sub.textContent = `${item.contactName} (${item.contactRole}) · ${item.rankLabel} · ${item.shiftCount} Schichten`;
+      body.append(name, sub);
+      const status = document.createElement('span');
+      status.className = 'wg-pausemap__shift-status';
+      status.textContent = item.active ? 'Schicht läuft' : 'Frei';
+      row.append(dot, body, status);
+      this.shiftJobsEl.appendChild(row);
+    }
   }
 
   openMap(): void {

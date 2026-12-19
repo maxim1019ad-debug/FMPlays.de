@@ -12,6 +12,15 @@ import { JobsSystem } from './jobs/JobsSystem';
 import { JOB_DEFS, JOB_ORDER, isJobId, type JobId } from './jobs/jobTypes';
 import { Jobs2System, type Jobs2MapMarker } from './jobs2/Jobs2System';
 import { JOBS2_DEFS, JOBS2_ORDER, isJobs2JobId, jobs2PhoneJobList, type Jobs2JobId } from './jobs2/jobs2Data';
+import { ShiftsSystem, type ShiftSystemMapMarker } from './jobs/ShiftsSystem';
+import {
+  SHIFT_DEFS,
+  SHIFT_ORDER,
+  isShiftJobId,
+  shiftMapOverview,
+  shiftsPhoneJobList,
+  type ShiftJobId,
+} from './jobs/shiftsData';
 import { MiniGameSystem } from './minigames/MiniGameSystem';
 import {
   MINIGAME_DEFS,
@@ -1215,6 +1224,14 @@ async function boot(): Promise<void> {
   let extras: Extras | null = null;
   let jobs: JobsSystem | null = null;
   let jobs2: Jobs2System | null = null;
+  let shifts: ShiftsSystem | null = null;
+  /** Story-/Missionsaufgaben: Schicht-Jobs laufen nur im freien Spiel. */
+  const storyOrMissionActive = (): boolean =>
+    (missions?.getDebugState().activeId ?? null) !== null ||
+    storyMissions?.isActive() === true ||
+    story?.isStoryActive() === true ||
+    landStory?.isActive() === true ||
+    sideMissions?.isActive() === true;
   let minigames: MiniGameSystem | null = null;
   let business: BusinessSystem | null = null;
   let citylife: CityLifeSystem | null = null;
@@ -1274,6 +1291,7 @@ async function boot(): Promise<void> {
       sideMissions?.fixedUpdate(dt);
       jobs?.fixedUpdate(dt);
       jobs2?.fixedUpdate(dt);
+      shifts?.fixedUpdate(dt);
     },
     update(dt) {
       if (photoMode?.active) {
@@ -1510,6 +1528,7 @@ async function boot(): Promise<void> {
       sideMissions?.update(dt);
       jobs?.update(dt);
       jobs2?.update(dt);
+      shifts?.update(dt);
       citylife?.update(dt);
       collections?.update(dt);
       streetlife?.update(dt);
@@ -1657,6 +1676,7 @@ async function boot(): Promise<void> {
             landStory?.isActive() === true ||
             (jobs?.getDebugState().activeId ?? null) !== null ||
             (jobs2?.getDebugState().activeId ?? null) !== null ||
+            (shifts?.getDebugState().activeId ?? null) !== null ||
             story?.isStoryActive() === true;
           ui.updateTutorial({
             walkedOnFoot: stepIdx === 0 && tutorialWalkAccum >= 3.5,
@@ -1960,6 +1980,7 @@ async function boot(): Promise<void> {
     extras?.syncFromSave();
     jobs?.syncFromSave();
     jobs2?.syncFromSave();
+    shifts?.syncFromSave();
     citylife?.syncFromSave();
     collections?.syncFromSave();
     gangs?.syncFromSave();
@@ -2043,6 +2064,7 @@ async function boot(): Promise<void> {
     extras?.syncFromSave();
     jobs?.syncFromSave();
     jobs2?.syncFromSave();
+    shifts?.syncFromSave();
     citylife?.syncFromSave();
     collections?.syncFromSave();
     gangs?.syncFromSave();
@@ -2153,6 +2175,14 @@ async function boot(): Promise<void> {
           color: JOBS2_DEFS[id].accent,
           active: jobs2?.getDebugState().activeId === id,
         })),
+        ...SHIFT_ORDER.map((id) => ({
+          id: `sh-${id}`,
+          title: `Schicht: ${SHIFT_DEFS[id].title}`,
+          x: SHIFT_DEFS[id].start.x,
+          z: SHIFT_DEFS[id].start.z,
+          color: SHIFT_DEFS[id].accent,
+          active: shifts?.activeId === id,
+        })),
         ...MINIGAME_ORDER.map((id) => ({
           id: `mg-${id}`,
           title: MINIGAME_DEFS[id].title,
@@ -2259,6 +2289,7 @@ async function boot(): Promise<void> {
     const jobDbg = jobs?.getDebugState() ?? null;
     const jobInfo = jobs?.getActiveInfo() ?? null;
     const job2Info = jobInfo ? null : jobs2?.getActiveInfo() ?? null;
+    const shiftInfo = jobInfo || job2Info ? null : shifts?.getActiveInfo() ?? null;
     const sideDbg = sideMissions?.getDebugState() ?? null;
     const sideActiveId = sideDbg?.activeId ?? null;
     const phoneJobs = [
@@ -2273,6 +2304,7 @@ async function boot(): Promise<void> {
         completedCount: jobDbg?.completedCounts[id] ?? 0,
       })),
       ...jobs2PhoneJobList(save.state.jobs2, job2Info?.id ?? null),
+      ...shiftsPhoneJobList(save.state.shifts, shiftInfo?.id ?? null),
       ...sideMissionPhoneJobList(save.state.sideMissions, sideActiveId),
     ];
     const sideRuntime = sideActiveId && sideDbg ? sideDbg.runtime : null;
@@ -2296,8 +2328,18 @@ async function boot(): Promise<void> {
             timeLeftSec: job2Info.timeLeftSec > 0 ? job2Info.timeLeftSec : null,
             alarm: false,
           }
-        : sideActiveId && sideDbg
+        : shiftInfo
           ? {
+              id: `sh-${shiftInfo.id}`,
+              title: `Schicht: ${SHIFT_DEFS[shiftInfo.id].title}`,
+              objective: shiftInfo.targetLabel || null,
+              progressText: `${shiftInfo.message} · ${shiftInfo.rankLabel}`,
+              progressFrac: shiftInfo.progressFrac,
+              timeLeftSec: shiftInfo.timeLeftSec > 0 ? shiftInfo.timeLeftSec : null,
+              alarm: false,
+            }
+          : sideActiveId && sideDbg
+            ? {
               id: `${SIDE_MISSION_PHONE_PREFIX}${sideActiveId}`,
               title: SIDE_MISSION_DEFS[sideActiveId].title,
               objective: sideRuntime?.label ?? null,
@@ -2438,6 +2480,11 @@ async function boot(): Promise<void> {
       const def = JOBS2_DEFS[id];
       markers.push({ x: def.start.x, z: def.start.z, color: def.accent, label: def.title });
     }
+    // Schicht-Jobs (ab v6.2): 5 feste Standorte auf der Karte.
+    for (const id of SHIFT_ORDER) {
+      const def = SHIFT_DEFS[id];
+      markers.push({ x: def.start.x, z: def.start.z, color: def.accent, label: `Schicht: ${def.title}` });
+    }
     const taxi: PauseTaxiDestination[] = [];
     const addTaxi = (id: string, label: string, x: number, z: number): void => {
       taxi.push({ id, label, x, z, price: taxiPriceForDistance(Math.hypot(x - pose.x, z - pose.z)) });
@@ -2536,6 +2583,17 @@ async function boot(): Promise<void> {
       markers,
       packages: KIEZPAKETE.filter((p) => !save.state.pickups.collected.includes(p.id)).map((p) => ({ x: p.x, z: p.z })),
       taxi,
+      shifts: shiftMapOverview(save.state.shifts, shifts?.activeId ?? null).map((item) => ({
+        id: item.id,
+        title: item.title,
+        contactName: item.contactName,
+        contactRole: item.contactRole,
+        locationLabel: item.locationLabel,
+        rankLabel: item.rankLabel,
+        active: item.active,
+        shiftCount: item.shiftCount,
+        color: item.color,
+      })),
     };
   };
 
@@ -2794,11 +2852,16 @@ async function boot(): Promise<void> {
         if (isJobs2JobId(id)) jobs2?.startJob(id as Jobs2JobId);
         return;
       }
+      if (jobId.startsWith('sh-')) {
+        const id = jobId.slice(3);
+        if (isShiftJobId(id)) shifts?.startShift(id as ShiftJobId);
+        return;
+      }
       if (!isJobId(jobId)) return;
       jobs?.startJob(jobId as JobId);
     },
     onCancelJob: () => {
-      if (!jobs?.cancelJob() && !jobs2?.cancelJob()) sideMissions?.cancelMission();
+      if (!shifts?.endShift() && !jobs?.cancelJob() && !jobs2?.cancelJob()) sideMissions?.cancelMission();
     },
     onEmergencyCall: (service) => emergency?.call(service) ?? { ok: false, reason: 'unavailable' },
     onPhoneTransfer: (recipientId, recipientName, amount) => {
@@ -3759,6 +3822,9 @@ async function boot(): Promise<void> {
     if (jobTarget) return jobTarget;
     const job2Target = jobs2?.getNavigationTarget() ?? null;
     if (job2Target) return job2Target;
+    // Aktive Schicht (ab v6.2) hat Vorrang vor Wegpunkt und freiem Ziel.
+    const shiftTarget = shifts?.getNavigationTarget() ?? null;
+    if (shiftTarget) return shiftTarget;
     // Aktiver Bandenauftrag hat Vorrang vor Wegpunkt und freiem Ziel (ab v4.5).
     const gangTarget = gangs?.getNavigationTarget() ?? null;
     if (gangTarget) {
@@ -3923,8 +3989,9 @@ async function boot(): Promise<void> {
   // Marker der alten und neuen Nebenjobs gemeinsam auf Minimap/Karte anzeigen.
   let legacyJobMarkers: { x: number; z: number; color: string; label: string }[] = [];
   let jobs2Markers: Jobs2MapMarker[] = [];
+  let shiftMarkers: ShiftSystemMapMarker[] = [];
   const refreshJobMarkers = (): void => {
-    ui?.setJobMarkers([...legacyJobMarkers, ...jobs2Markers]);
+    ui?.setJobMarkers([...legacyJobMarkers, ...jobs2Markers, ...shiftMarkers]);
   };
 
   // Nebenjobs, Straßenrennen und Heist "Neon-Bank" (ab v2.6): Marker, Handy-Start, Belohnung.
@@ -3939,7 +4006,7 @@ async function boot(): Promise<void> {
     save,
     root: appElement,
     getHours: () => dayState.timeHours,
-    isMissionActive: () => missions?.getDebugState().activeId !== null,
+    isMissionActive: () => storyOrMissionActive(),
     isNearMissionStart: () => {
       const state = missions?.getDebugState();
       if (!state || state.activeId !== null) return false;
@@ -3955,7 +4022,7 @@ async function boot(): Promise<void> {
       (shops !== null && (shops.isPanelOpen || shops.nearShop !== null)) ||
       autohaus?.isPanelOpen === true ||
       interiors?.isBusy === true,
-    isOtherJobActive: () => jobs2?.isActive === true,
+    isOtherJobActive: () => jobs2?.isActive === true || shifts?.isActive === true,
     onPhoneRefresh: () => ui?.phoneUi?.refresh(),
     onMapMarkers: (markers) => {
       legacyJobMarkers = [...markers];
@@ -3976,7 +4043,7 @@ async function boot(): Promise<void> {
     save,
     emergency,
     root: appElement,
-    isMissionActive: () => missions?.getDebugState().activeId !== null,
+    isMissionActive: () => storyOrMissionActive(),
     isNearMissionStart: () => {
       const state = missions?.getDebugState();
       if (!state || state.activeId !== null) return false;
@@ -3992,10 +4059,54 @@ async function boot(): Promise<void> {
       (shops !== null && (shops.isPanelOpen || shops.nearShop !== null)) ||
       autohaus?.isPanelOpen === true ||
       interiors?.isBusy === true,
-    isOtherJobActive: () => jobs?.getDebugState().activeId !== null,
+    isOtherJobActive: () => jobs?.getDebugState().activeId !== null || shifts?.isActive === true,
     onPhoneRefresh: () => ui?.phoneUi?.refresh(),
     onMapMarkers: (markers) => {
       jobs2Markers = [...markers];
+      refreshJobMarkers();
+    },
+    onMapTarget: (x, z, active, color) => ui?.setJobTarget(x, z, active, color),
+  });
+
+  // Schicht-Jobs (ab v6.2): Taxi, Busfahrer, Kurier, Müllabfuhr und Abschleppdienst.
+  shifts = new ShiftsSystem({
+    scene: renderer.scene,
+    bus,
+    input,
+    world,
+    player,
+    vehicles: vehicles.manager,
+    police,
+    save,
+    root: appElement,
+    isMissionActive: () => storyOrMissionActive(),
+    isStoryActive: () =>
+      storyMissions?.isActive() === true ||
+      story?.isStoryActive() === true ||
+      landStory?.isActive() === true ||
+      sideMissions?.isActive() === true,
+    isNearMissionStart: () => {
+      const state = missions?.getDebugState();
+      if (!state || state.activeId !== null) return false;
+      const active = vehicles.manager.active;
+      const px = active && !active.physics.destroyed ? active.physics.x : player.controller.position.x;
+      const pz = active && !active.physics.destroyed ? active.physics.z : player.controller.position.z;
+      for (const start of Object.values(state.starts)) {
+        if (start && Math.hypot(px - start.x, pz - start.z) <= 8) return true;
+      }
+      return false;
+    },
+    isShopBusy: () =>
+      (shops !== null && (shops.isPanelOpen || shops.nearShop !== null)) ||
+      autohaus?.isPanelOpen === true ||
+      interiors?.isBusy === true,
+    isOtherJobActive: () =>
+      jobs?.getDebugState().activeId !== null ||
+      jobs2?.isActive === true ||
+      sideMissions?.isActive() === true,
+    onPhoneRefresh: () => ui?.phoneUi?.refresh(),
+    onMapMarkers: (markers) => {
+      shiftMarkers = [...markers];
       refreshJobMarkers();
     },
     onMapTarget: (x, z, active, color) => ui?.setJobTarget(x, z, active, color),
@@ -4591,6 +4702,7 @@ async function boot(): Promise<void> {
       prison: prison?.getDebugState() ?? null,
       emergency: emergency?.getDebugState() ?? null,
       jobs2: jobs2?.getDebugState() ?? null,
+      shifts: shifts?.getDebugState() ?? null,
       minigames: minigames?.getDebugState() ?? null,
       businesses: business?.getDebugState() ?? null,
       career: career?.getDebugState() ?? null,
@@ -4665,6 +4777,15 @@ async function boot(): Promise<void> {
       tap: () => jobs2?.debugTap() ?? false,
       hold: (active: boolean) => jobs2?.debugSetHold(active === true),
       advance: (seconds: number) => jobs2?.debugAdvance(seconds) ?? false,
+    },
+    shifts: {
+      getState: () => shifts?.getDebugState() ?? null,
+      start: (id: string) => (isShiftJobId(id) ? shifts?.startShift(id as ShiftJobId) ?? false : false),
+      end: () => shifts?.endShift() ?? false,
+      cancel: () => shifts?.cancelShift() ?? false,
+      teleportTo: (x: number, z: number, heading = 0) => shifts?.debugTeleportTo(x, z, heading) ?? false,
+      advance: (seconds: number) => shifts?.debugAdvance(seconds) ?? false,
+      overview: () => shifts?.getMapOverview() ?? [],
     },
     minigames: {
       getState: () => minigames?.getDebugState() ?? null,
@@ -4990,6 +5111,7 @@ async function boot(): Promise<void> {
     extras?.dispose();
     jobs?.dispose();
     jobs2?.dispose();
+    shifts?.dispose();
     citylife?.dispose();
     streetlife?.dispose();
     gangs?.dispose();
