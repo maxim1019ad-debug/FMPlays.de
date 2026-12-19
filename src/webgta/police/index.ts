@@ -17,12 +17,26 @@ export {
   OFFICER_RUN_SPEED,
   OFFICER_SPRINT_SPEED,
   OFFICER_STOP_DISTANCE,
+  OFFICER_TIRE_SHOT_CHANCE,
   accumulateBustedTimer,
   chooseDetour,
   shouldDeployOfficer,
   shouldOfficerShoot,
+  shouldOfficerShootTires,
   stepOfficerMovement,
 } from './onFoot';
+export {
+  SEARCH_ESCALATE_SECONDS,
+  SEARCH_ESCALATION_CAP,
+  SEARCH_RADIUS_BY_LEVEL,
+  UNIT_ESCALATE_SECONDS,
+  createSearchEscalationState,
+  searchRadiusForLevel,
+  stepSearchEscalation,
+  type SearchEscalationInput,
+  type SearchEscalationState,
+  type SearchEscalationStep,
+} from './gtaSearch';
 export {
   WantedSystem,
   WANTED_COOL_RATE,

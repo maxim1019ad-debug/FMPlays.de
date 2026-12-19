@@ -114,6 +114,11 @@ export class BigMap {
     this.minimap.setTarget(x, z, active);
   }
 
+  /** Fahndung mit Suchradius-Ring (ab v4.8). */
+  setWanted(level: number, heat: number, inPursuit: boolean): void {
+    this.minimap.setWanted(level, heat, inPursuit);
+  }
+
   setRoute(points: readonly { x: number; z: number }[] | null): void {
     this.minimap.setRoute(points);
   }

@@ -266,6 +266,23 @@
   margin-top: 0;
 }
 
+.wg-phone-wanted {
+  margin: 0;
+  padding: 7px 10px;
+  border: 1px solid rgba(255, 93, 122, 0.55);
+  border-radius: 10px;
+  background: rgba(255, 93, 122, 0.12);
+  color: #ffdbe2;
+  font: 800 11px/1.35 var(--wg-mono, ui-monospace, monospace);
+  letter-spacing: 0.04em;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.wg-phone-wanted[hidden] {
+  display: none !important;
+}
+
 .wg-phone-note {
   margin: 6px 0;
   font-size: 12px;

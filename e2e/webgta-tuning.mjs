@@ -1,4 +1,4 @@
-// Browser-Test Tuning-Werkstatt (v4.7): Werkstatt öffnen, Tuning kaufen (Preis, Physikwerte,
+// Browser-Test Tuning-Werkstatt (v4.8): Werkstatt öffnen, Tuning kaufen (Preis, Physikwerte,
 // Save), Optik (Spoiler, Felgen, Unterbodenlicht, Zweifarbe), Nitro-Balken, neues Fahrzeug (Pirat GT),
 // Handy-Formate 390x844 und 844x390, Screenshots unter docs/.
 // Voraussetzungen wie in e2e/README.md (playwright, chromium, laufender Dev-Server).
@@ -43,7 +43,7 @@ async function runViewport(browser, label, viewport) {
   const { ctx, page, logs } = await openPage(browser, viewport);
 
   const version = await page.evaluate(() => document.querySelector('.wg-menu-version')?.textContent?.trim() ?? '');
-  check(`${label}: Startmenü zeigt v4.7`, version === 'v4.7', version);
+  check(`${label}: Startmenü zeigt v4.8`, version === 'v4.8', version);
 
   await page.evaluate(() => document.querySelector('.wg-start-new')?.click());
   await page.waitForFunction(() => window.__webgta.ui?.isPlaying === true, null, { timeout: 60000 });

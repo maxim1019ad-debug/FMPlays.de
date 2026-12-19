@@ -23,6 +23,17 @@ Du bist frei. Du musst keine Mission machen. Du kannst:
 Die Stadt hat sieben Viertel: die vier inneren **Neon Heights**, **Palmenhain**, **Eisenkai** und **Lagunenbucht** sowie außen herum die drei neuen **Altstadt Kronenviertel** (Norden), **Lindenpark** (Westen) und **Neon Strip** (Osten).
 Es gibt Tag und Nacht mit weichem Übergang (Morgen, Tag, Abend, Nacht) und wechselndes Wetter: Sonne, Wolken, Regen mit nassen Straßen, Gewitter mit Blitz und Donner, Nebel und Schnee. Das Wetter wechselt automatisch und lässt sich im Start-/Pausenmenü unter **Einstellungen → Wetter** auch manuell wählen (dazu die Wetter-Automatik).
 
+## Polizei wie in GTA (ab v4.8)
+
+- **Polizisten zu Fuß:** Streifenwagen halten an, Beamte steigen aus und jagen dich zu Fuß – wenn du aussteigst, in ein Gebäude rennst, dein Auto liegen bleibt oder der Streifenwagen nicht durchkommt (Stau/Sackgasse).
+- **Reifen unter Beschuss:** Ab 2 Sternen schießen Beamte (und Polizei-Drive-bys) auf die Reifen deines Autos. Platte Reifen machen das Auto langsamer, ziehen zur Seite und qualmen.
+- **Reifen reparieren:** In der Werkstatt reparieren (Reiter „Reparatur“) oder unter „Reifen → Ersatzreifen montieren“ (60 $) alle Reifen wieder heil machen.
+- **Fahndung steigt beim Suchen:** Sucht die Polizei länger (ca. 18 s) oder kommen zu viele Einheiten dazu, steigen 1★ → 2★ → 3★ (bis max. 3★ durch Suche; 4–5★ nur durch Taten).
+- **Fahndungsradius:** Der Suchradius (55/80/105/130/160 m) ist als gestrichelter Ring auf Minimap, großer Karte und Handy-Karte sichtbar; die Handy-Karte zeigt dazu ein Fahndungsbanner.
+- **Flucht:** Bist du schnell aus dem Radius raus und wirst eine Weile nicht gesehen, sinkt die Fahndung und du entkommst. Solange ein Polizeihelikopter (ab 4★) dich im Blick hat, sinkt sie nicht.
+- **Story-Missionen:** In Story-Missionen bleibt die Polizei wie bisher aus (eigene Welt).
+- **HUD:** Nur ein Fahndungsbanner oben rechts („FAHNDUNG“ + Sterne + Hitze-Balken), lesbar auf 390×844 und 844×390.
+
 ## Wetter und Stadtleben (ab v4.7)
 
 - **Wetter:** Klar, Bewölkt, Regen, Gewitter, Nebel, Schnee – weiche Übergänge, nasse Straßen bei Regen, Blitze und Donner im Gewitter. Auf der Grafikstufe **Niedrig** sind Regen-/Schneepartikel aus (Nässe, Nebel und Lichtstimmung bleiben), auf **Mittel** reduziert.

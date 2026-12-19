@@ -1,4 +1,5 @@
 import { wrapAngle } from './policeAI';
+import { searchRadiusForLevel } from './gtaSearch';
 
 /**
  * Flucht- und Sicht-Logik der Fahndung (rein rechnerisch, ohne Three/DOM):
@@ -85,18 +86,25 @@ export interface EvadePlan {
   fastEscape: boolean;
   /** Heli hält die Fahndung gerade oben. */
   heliHolds: boolean;
+  /** Aktueller Fahndungsradius in Metern. */
+  searchRadius: number;
+  /** Alle Einheiten sind außerhalb des Fahndungsradius. */
+  outOfSearchRadius: boolean;
 }
 
 export function planEvade(input: EvadeInput): EvadePlan {
   const heliHolds = input.heliActive && input.heliSeesPlayer && !input.hidden && input.level >= HELI_FROM_LEVEL;
   const inSightForWanted = input.inSight || heliHolds;
-  // Schnelles Wegfahren hilft nur, wenn kein Heli den Spieler im Blick hält.
+  const searchRadius = searchRadiusForLevel(input.level);
+  const outOfSearchRadius = input.level <= 0 || input.nearestPursuerDist >= Math.max(EVADE_FAST_DISTANCE, searchRadius);
+  // Schnelles Wegfahren hilft nur, wenn kein Heli den Spieler im Blick hält und
+  // der Spieler den Fahndungsradius verlassen hat.
   const fastEscape =
     !input.inSight &&
     !heliHolds &&
     !input.playerOnFoot &&
     input.playerSpeed >= EVADE_FAST_SPEED &&
-    input.nearestPursuerDist >= EVADE_FAST_DISTANCE;
+    outOfSearchRadius;
   let sightHeatRate = 0;
   if (heliHolds) sightHeatRate = input.inSight ? SIGHT_HEAT_RATE : HELI_SIGHT_HEAT_RATE;
   else if (input.inSight) sightHeatRate = SIGHT_HEAT_RATE;
@@ -107,5 +115,7 @@ export function planEvade(input: EvadeInput): EvadePlan {
     coolRateMul: fastEscape ? FAST_ESCAPE_COOL_MUL : 1,
     fastEscape,
     heliHolds,
+    searchRadius,
+    outOfSearchRadius,
   };
 }

@@ -1,4 +1,5 @@
 import type { MinimapData, MinimapRoad } from './minimapData';
+import { searchRadiusForLevel } from '../police/gtaSearch';
 
 /** Sichtkegel einer Polizeieinheit (für die Minimap). */
 export interface MinimapSightCone {
@@ -746,7 +747,7 @@ export class Minimap {
     const playerPx = this.fixedCenter ? sx(this.playerX) : half;
     const playerPy = this.fixedCenter ? sy(this.playerZ) : half;
     if (this.wantedLevel > 0) {
-      const radius = (26 + this.wantedLevel * 9) * scale;
+      const radius = Math.max(4, searchRadiusForLevel(this.wantedLevel) * scale);
       ctx.beginPath();
       ctx.arc(playerPx, playerPy, radius, 0, Math.PI * 2);
       ctx.fillStyle = this.wantedPursuit ? 'rgba(255, 70, 90, 0.10)' : 'rgba(255, 170, 60, 0.08)';
@@ -1216,23 +1217,6 @@ export class Minimap {
         ctx.textBaseline = 'middle';
         ctx.fillText(label, size / 2, pillY + pillH / 2 + 0.5);
       }
-    }
-
-    // Fahndungs-Sterne oben rechts
-    if (this.wantedLevel > 0) {
-      const stars = '★'.repeat(this.wantedLevel);
-      ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
-      ctx.textAlign = 'right';
-      ctx.textBaseline = 'top';
-      ctx.fillStyle = this.wantedPursuit ? '#ff5d7a' : '#ffd23f';
-      ctx.fillText(stars, size - 6, 5);
-      const barW = 38;
-      const bx = size - 6 - barW;
-      const by = 20;
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.16)';
-      ctx.fillRect(bx, by, barW, 3);
-      ctx.fillStyle = '#ffb347';
-      ctx.fillRect(bx, by, barW * Math.max(0, Math.min(1, this.wantedHeat)), 3);
     }
 
     // Dünne Rahmenlinie (rund)

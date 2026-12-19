@@ -89,6 +89,7 @@ export class Hud {
   private readonly ammoMagEl: HTMLElement;
   private readonly ammoReserveEl: HTMLElement;
   private readonly wantedEl: HTMLDivElement;
+  private readonly wantedLabelEl: HTMLSpanElement;
   private readonly wantedStarEls: HTMLSpanElement[] = [];
   private readonly wantedHeatFill: HTMLSpanElement;
   private readonly vehicleEl: HTMLDivElement;
@@ -149,6 +150,9 @@ export class Hud {
   private lastAmmoKey = '';
   private lastReserve = 0;
   private lastWantedKey = '';
+  private wantedLevel = 0;
+  private wantedHeatNorm = 0;
+  private wantedPursuit = false;
   private lastInVehicle: boolean | null = null;
   private lastSpeed = Number.NaN;
   private lastGear = Number.NaN;
@@ -334,7 +338,11 @@ export class Hud {
     medkitKey.textContent = '[M]';
 
     this.wantedEl = make('div', 'wg-wanted', topRight);
-    const starsWrap = make('span', 'wg-wanted__stars', this.wantedEl);
+    this.wantedEl.setAttribute('aria-label', 'Fahndung');
+    const wantedRow = make('div', 'wg-wanted__row', this.wantedEl);
+    this.wantedLabelEl = make('span', 'wg-wanted__label', wantedRow);
+    this.wantedLabelEl.textContent = 'FAHNDUNG';
+    const starsWrap = make('span', 'wg-wanted__stars', wantedRow);
     for (let i = 0; i < 5; i += 1) {
       const star = make('span', 'wg-star', starsWrap);
       star.textContent = '★';
@@ -827,6 +835,7 @@ export class Hud {
   openBigMap(): void {
     this.bigMap.setPlayer(this.playerX, this.playerZ, this.playerHeading, this.lastInVehicle === true);
     this.bigMap.setTarget(this.bigMapTarget.x, this.bigMapTarget.z, this.bigMapTarget.active);
+    this.bigMap.setWanted(this.wantedLevel, this.wantedHeatNorm, this.wantedPursuit);
     this.bigMap.openMap();
   }
 
@@ -1134,7 +1143,12 @@ export class Hud {
     }
     this.wantedHeatFill.style.width = `${heatPct}%`;
     this.wantedEl.classList.toggle('is-pursuit', inPursuit);
+    this.wantedEl.classList.toggle('is-active', lvl > 0);
+    this.wantedLevel = lvl;
+    this.wantedHeatNorm = heatNorm;
+    this.wantedPursuit = inPursuit;
     this.minimap.setWanted(lvl, heatNorm, inPursuit);
+    this.bigMap.setWanted(lvl, heatNorm, inPursuit);
   }
 
   private handleMission(payload: WebGtaEvents['onMissionUpdate']): void {

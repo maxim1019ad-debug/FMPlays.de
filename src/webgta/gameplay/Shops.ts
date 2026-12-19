@@ -899,6 +899,7 @@ export class Shops {
             maxHealth: vehicle.physics.spec.maxHealth,
             color: vehicle.rig.bodyColor,
             tuning: { ...vehicle.physics.tuning },
+            flatTireMask: vehicle.physics.tireMask,
           }
         : null,
       ownedVehicles: [...this.save.state.garage.owned],
@@ -927,7 +928,7 @@ export class Shops {
       }
     }
 
-    let key = `${this.wsCategory}|${vehicle ? `${vehicle.health}:${vehicle.color}` : 'none'}|${ctx.cash}|${ctx.ownedVehicles.join(',')}`;
+    let key = `${this.wsCategory}|${vehicle ? `${vehicle.health}:${vehicle.color}:${vehicle.flatTireMask ?? 0}` : 'none'}|${ctx.cash}|${ctx.ownedVehicles.join(',')}`;
     for (const action of actions) {
       key += `|${action.id}:${action.enabled ? 1 : 0}:${action.current ? 1 : 0}:${action.price}:${action.label}:${action.detail}`;
     }
@@ -969,7 +970,13 @@ export class Shops {
         else if (action.id.startsWith('accent:')) addGroupLabel('Zweifarben-Lack (Zweitfarbe)');
         else addGroupLabel('Farbton (22 Töne)');
       } else if (this.wsCategory === 'tires') {
-        addGroupLabel(action.id.startsWith('tires:') ? 'Reifen' : 'Felgenfarbe');
+        addGroupLabel(
+          action.id.startsWith('spare:')
+            ? 'Ersatzreifen'
+            : action.id.startsWith('tires:')
+              ? 'Reifen'
+              : 'Felgenfarbe',
+        );
       } else if (this.wsCategory === 'rims') {
         addGroupLabel(action.id.startsWith('rimStyle:') ? 'Felgendesign' : 'Felgengröße');
       } else if (this.wsCategory === 'windows') {
@@ -1097,10 +1104,14 @@ export class Shops {
     }
 
     const vehicle = this.targetVehicle();
-    if (vehicle && (effect.tuning || effect.vehicleHealth !== undefined)) {
+    if (vehicle && (effect.tuning || effect.vehicleHealth !== undefined || effect.repairTires)) {
       const physics = vehicle.physics;
       if (effect.vehicleHealth !== undefined) {
         physics.health = Math.max(1, Math.min(physics.spec.maxHealth, effect.vehicleHealth));
+      }
+      if (effect.repairTires) {
+        physics.repairTires();
+        vehicle.rig.setFlatTires(0);
       }
       if (effect.tuning) {
         this.vehicles.setTuning(vehicle, effect.tuning);

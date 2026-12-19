@@ -1956,6 +1956,11 @@ async function boot(): Promise<void> {
       inVehicle: pose.inVehicle,
       targetX: waypoint ? waypoint.x : navTarget?.x ?? null,
       targetZ: waypoint ? waypoint.z : navTarget?.z ?? null,
+      wanted: {
+        level: police.wantedSystem.level,
+        heat: police.wantedSystem.heat / 100,
+        inPursuit: police.wantedSystem.inPursuit,
+      },
       missions: storyMapMissions,
       jobs: [
         ...JOB_ORDER.map((id) => ({

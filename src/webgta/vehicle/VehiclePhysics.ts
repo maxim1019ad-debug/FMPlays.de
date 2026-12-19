@@ -319,6 +319,11 @@ export class VehiclePhysics {
     return (this.tireMask & TIRE_BIT[tire]) !== 0;
   }
 
+  /** Repariert alle Reifen (Werkstatt oder Ersatzreifen). */
+  repairTires(): void {
+    this.tireMask = 0;
+  }
+
   get flatTireCount(): number {
     return flatTireCount(this.tireMask);
   }

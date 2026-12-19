@@ -13,6 +13,7 @@ import { SHOPS } from '../gameplay/shopData';
 import { SAFEHOUSES } from '../gameplay/safehouseData';
 import { INTERIORS } from '../gameplay/interiorData';
 import { NPCS, getNpcById } from '../npc/npcData';
+import { searchRadiusForLevel } from '../police/gtaSearch';
 import { VEHICLE_SPECS } from '../vehicle/vehicleData';
 import { MISSION_DEFS, MISSION_ORDER, type MissionId } from '../missions/types';
 import { STORY_CHAPTERS } from '../story/storyData';
@@ -77,6 +78,8 @@ export interface PhoneMapModel {
   targetZ: number | null;
   missions: Array<{ id: string; title: string; x: number; z: number; done: boolean; active: boolean }>;
   jobs?: Array<{ id: string; title: string; x: number; z: number; color: string; active: boolean }>;
+  /** Fahndung für Kartenring und Banner (Hitze 0..1). */
+  wanted?: { level: number; heat: number; inPursuit: boolean };
 }
 
 export interface PhoneJobModel {
@@ -307,6 +310,7 @@ export class PhoneUi {
   private mapData: MinimapData | null = null;
   private mapRoute: readonly { x: number; z: number }[] | null = null;
   private mapTarget: { x: number; z: number } | null = null;
+  private mapWantedEl: HTMLElement | null = null;
   private readonly handleResize = (): void => {
     if (this.open && this.app === 'map') this.layoutMap();
   };
@@ -864,7 +868,10 @@ export class PhoneUi {
       this.selectWaypoint(point.x, point.z, makeWaypointLabel(point.x, point.z));
     });
 
+    this.mapWantedEl = el('p', 'wg-phone-wanted');
+    this.mapWantedEl.hidden = true;
     wrap.appendChild(mapEl);
+    wrap.appendChild(this.mapWantedEl);
     wrap.appendChild(status);
 
     if (waypoint) {
@@ -940,6 +947,8 @@ export class PhoneUi {
     this.minimap.setData(this.mapData);
     this.minimap.setPlayer(model.playerX, model.playerZ, model.heading);
     this.minimap.setInVehicle(model.inVehicle);
+    this.minimap.setWanted(model.wanted?.level ?? 0, model.wanted?.heat ?? 0, model.wanted?.inPursuit ?? false);
+    this.syncMapWanted(model.wanted?.level ?? 0);
     this.minimap.setRoute(this.mapRoute);
     const waypoint = this.save.phone.waypoint;
     if (waypoint) {
@@ -961,6 +970,19 @@ export class PhoneUi {
         last: def.id === last,
       })),
     );
+  }
+
+  /** Fahndungsbanner in der Handy-Karte (ein Banner, Radius in Metern). */
+  private syncMapWanted(level: number): void {
+    const banner = this.mapWantedEl;
+    if (!banner || !banner.isConnected) return;
+    if (level <= 0) {
+      if (!banner.hidden) banner.hidden = true;
+      return;
+    }
+    const text = `FAHNDUNG · ${'★'.repeat(level)} · Suchradius ${searchRadiusForLevel(level)} m`;
+    if (banner.textContent !== text) banner.textContent = text;
+    if (banner.hidden) banner.hidden = false;
   }
 
   // ------------------------------------------------------------ Missionen / Story

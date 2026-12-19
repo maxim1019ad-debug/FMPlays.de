@@ -42,7 +42,13 @@ import {
   type VehicleTuning,
   type WindowTint,
 } from '../vehicle/tuning';
+import { flatTireCount } from '../vehicle/tires';
 import { REPAINT_MAX_HEAT, repaintHeatAfter, repairPrice } from './shopData';
+
+/** Preis für einen Ersatzreifen-Wechsel (alle platten Reifen wieder heil). */
+export const SPARE_TIRE_PRICE = 60;
+/** Zuschlag pro plattem Reifen bei der normalen Reparatur. */
+export const FLAT_TIRE_REPAIR_PRICE = 15;
 
 /**
  * Reine Logik des großen Werkstatt-Panels "Schrauberei Kalle" (ohne Three/DOM).
@@ -119,6 +125,8 @@ export interface WorkshopVehicleContext {
   /** Aktuelle Lackfarbe (Hex). */
   color: number;
   tuning: VehicleTuning;
+  /** Platte Reifen als Bit-Maske (fl=1, fr=2, rl=4, rr=8). */
+  flatTireMask?: number;
 }
 
 export interface WorkshopContext {
@@ -166,17 +174,22 @@ export function getWorkshopActions(category: WorkshopCategoryId, ctx: WorkshopCo
   switch (category) {
     case 'repair': {
       if (!vehicle) return unavailable(category);
-      const price = repairPrice(vehicle.health, vehicle.maxHealth);
-      if (price <= 0) {
+      const flatCount = flatTireCount(vehicle.flatTireMask ?? 0);
+      const basePrice = repairPrice(vehicle.health, vehicle.maxHealth);
+      const price = basePrice + flatCount * FLAT_TIRE_REPAIR_PRICE;
+      if (basePrice <= 0 && flatCount === 0) {
         return [
           { id: 'repair', label: 'Reparieren', detail: 'Auto ist wie neu', price: 0, enabled: false, reason: 'Auto ist wie neu' },
         ];
       }
+      const details: string[] = [];
+      if (basePrice > 0) details.push(`Auto auf 100 % · ${Math.round(vehicle.health)}/${Math.round(vehicle.maxHealth)} HP`);
+      if (flatCount > 0) details.push(`Reifen flicken (${flatCount}/4 platt)`);
       return [
         {
           id: 'repair',
-          label: 'Reparieren',
-          detail: `Auto auf 100 % · ${Math.round(vehicle.health)}/${Math.round(vehicle.maxHealth)} HP`,
+          label: flatCount > 0 && basePrice <= 0 ? 'Reifen reparieren' : 'Reparieren',
+          detail: details.join(' · '),
           price,
           enabled: true,
         },
@@ -477,9 +490,20 @@ export function getWorkshopActions(category: WorkshopCategoryId, ctx: WorkshopCo
     }
 
     case 'tires': {
-      const tireActions: WorkshopAction[] = TIRES.map((tire) => {
+      const flatCount = flatTireCount(vehicle?.flatTireMask ?? 0);
+      const tireActions: WorkshopAction[] = [
+        {
+          id: 'spare:tires',
+          label: 'Ersatzreifen montieren',
+          detail: flatCount > 0 ? `${flatCount} Reifen platt · alle Reifen wieder heil` : 'Alle Reifen heil',
+          price: flatCount > 0 ? SPARE_TIRE_PRICE : 0,
+          enabled: flatCount > 0,
+          reason: 'Alle Reifen heil',
+        },
+      ];
+      for (const tire of TIRES) {
         const isCurrent = tire.id === tuning.tires;
-        return {
+        tireActions.push({
           id: `tires:${tire.id}`,
           label: tire.name,
           detail: isCurrent
@@ -490,8 +514,8 @@ export function getWorkshopActions(category: WorkshopCategoryId, ctx: WorkshopCo
           current: isCurrent,
           swatch: 0x15171b,
           reason: 'Schon montiert',
-        };
-      });
+        });
+      }
       for (const rim of RIM_COLORS) {
         const isCurrent = rim.id === tuning.rims;
         tireActions.push({
@@ -611,6 +635,8 @@ export interface WorkshopEffect {
   /** Neue Lackfarbe (Hex) für Sprayn Effekt/Anzeige. */
   paintColor?: number;
   vehicleHealth?: number;
+  /** Alle platten Reifen wieder heil (Werkstatt-Reparatur oder Ersatzreifen). */
+  repairTires?: boolean;
   wantedHeat?: number;
   boughtVehicle?: string;
   switchVehicle?: string;
@@ -680,13 +706,22 @@ export function evaluateWorkshopAction(
   const tuning: VehicleTuning = { ...vehicle.tuning };
 
   if (category === 'repair') {
-    const price = repairPrice(vehicle.health, vehicle.maxHealth);
-    if (price <= 0) return { ok: false, message: 'Auto ist wie neu' };
+    const flatCount = flatTireCount(vehicle.flatTireMask ?? 0);
+    const basePrice = repairPrice(vehicle.health, vehicle.maxHealth);
+    const price = basePrice + flatCount * FLAT_TIRE_REPAIR_PRICE;
+    if (basePrice <= 0 && flatCount === 0) return { ok: false, message: 'Auto ist wie neu' };
     if (ctx.cash < price) return { ok: false, message: 'Zu wenig Geld' };
+    const fixed = flatCount > 0 ? ' · Reifen wieder heil' : '';
     return {
       ok: true,
-      message: `Auto repariert${priceTag(price)}`,
-      effect: { cashDelta: -price, vehicleHealth: vehicle.maxHealth, sound: 'repair', stat: 'repair' },
+      message: `Auto repariert${fixed}${priceTag(price)}`,
+      effect: {
+        cashDelta: -price,
+        vehicleHealth: vehicle.maxHealth,
+        repairTires: true,
+        sound: 'repair',
+        stat: 'repair',
+      },
     };
   }
 
@@ -960,6 +995,16 @@ export function evaluateWorkshopAction(
       };
     }
     case 'tires': {
+      if (parsed.kind === 'spare') {
+        const flatCount = flatTireCount(vehicle.flatTireMask ?? 0);
+        if (flatCount === 0) return { ok: false, message: 'Alle Reifen heil' };
+        if (ctx.cash < SPARE_TIRE_PRICE) return { ok: false, message: 'Zu wenig Geld' };
+        return {
+          ok: true,
+          message: `Ersatzreifen montiert – alle Reifen wieder heil${priceTag(SPARE_TIRE_PRICE)}`,
+          effect: { cashDelta: -SPARE_TIRE_PRICE, repairTires: true, sound: 'repair', stat: 'repair' },
+        };
+      }
       if (parsed.kind === 'rims') {
         const rim = RIM_COLORS.find((candidate) => candidate.id === parsed.arg);
         if (!rim) return { ok: false, message: 'Unbekannte Felgenfarbe' };

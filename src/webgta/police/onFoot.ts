@@ -47,6 +47,21 @@ export function shouldOfficerShoot(level: number, dist: number): boolean {
   return level >= OFFICER_SHOOT_FROM_LEVEL && dist <= OFFICER_SHOOT_RANGE && dist >= OFFICER_MIN_SHOOT_DISTANCE;
 }
 
+/** Anteil der Schüsse, die bei einem fahrenden Auto auf die Reifen gehen. */
+export const OFFICER_TIRE_SHOT_CHANCE = 0.6;
+
+/** Zielt der Beamte bei diesem Schuss auf die Reifen des Spielerautos? */
+export function shouldOfficerShootTires(
+  level: number,
+  dist: number,
+  playerInVehicle: boolean,
+  random: () => number = Math.random,
+): boolean {
+  if (!playerInVehicle) return false;
+  if (!shouldOfficerShoot(level, dist)) return false;
+  return random() < OFFICER_TIRE_SHOT_CHANCE;
+}
+
 /** Bewaffnung der Polizei zu Fuß: ab 3 Sternen Schrotflinte, SMG und Sturmgewehr. */
 export type OfficerWeaponId = 'pistol' | 'shotgun' | 'smg' | 'rifle';
 
@@ -100,6 +115,12 @@ export interface DeployInput {
   playerOnFoot: boolean;
   /** Spieler bewegt sich zu Fuß schnell weg (Flucht). */
   playerFleeing: boolean;
+  /** Spielerfahrzeug ist zerstört/blockiert und nicht mehr erreichbar. */
+  playerVehicleDisabled?: boolean;
+  /** Streifenwagen kommt seit einer Weile nicht näher (Stau, Sackgasse, Fußweg). */
+  carStuck?: boolean;
+  /** Spieler ist in ein Gebäude gerannt. */
+  playerInBuilding?: boolean;
 }
 
 /** Steigt ein Beamter aus dem Streifenwagen aus? */
@@ -107,9 +128,17 @@ export function shouldDeployOfficer(input: DeployInput): boolean {
   if (input.crew <= 0) return false;
   // Das Auto muss (fast) stehen, sonst springt niemand bei Tempo 40 heraus.
   if (input.carSpeed > 3.5) return false;
-  const maxDist = input.playerOnFoot ? 34 : 18;
+  const maxDist = input.playerOnFoot || input.playerInBuilding
+    ? 34
+    : input.carStuck
+      ? 44
+      : input.playerVehicleDisabled
+        ? 30
+        : 18;
   if (input.dist > maxDist) return false;
-  if (input.playerOnFoot) return true;
+  if (input.playerOnFoot || input.playerInBuilding || input.playerVehicleDisabled || input.carStuck) {
+    return true;
+  }
   return input.playerFleeing || input.dist < 12;
 }
 

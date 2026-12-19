@@ -1,4 +1,4 @@
-// Browser-Test Militärfahrzeuge (v4.7): Militaria-Bunker, Panzer kaufen/fahren/schießen,
+// Browser-Test Militärfahrzeuge (v4.8): Militaria-Bunker, Panzer kaufen/fahren/schießen,
 // Jeeps, Falke AH fliegen + Rakete, Fahndung bis 5 Sterne mit SWAT/Heli. Zwei Handy-Formate,
 // Screenshots unter docs/. Voraussetzungen wie in e2e/README.md.
 import { chromium } from 'playwright';
@@ -43,7 +43,7 @@ async function runViewport(browser, label, viewport, mobile) {
   const shot = (name) => path.join(ROOT, 'docs', `webgta-militaer-${name}-${label}.png`);
 
   const version = await page.evaluate(() => document.querySelector('.wg-menu-version')?.textContent?.trim() ?? '');
-  check(`${label}: Startmenü zeigt v4.7`, version === 'v4.7', version);
+  check(`${label}: Startmenü zeigt v4.8`, version === 'v4.8', version);
 
   await page.evaluate(() => document.querySelector('.wg-start-new')?.click());
   await page.waitForFunction(() => window.__webgta.ui?.isPlaying === true, null, { timeout: 30000 });
