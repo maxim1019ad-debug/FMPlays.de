@@ -162,8 +162,9 @@ test('Taxi-Preis steigt mit Distanz und bleibt zwischen 15 und 90 $', () => {
   assert.equal(taxiPriceForDistance(100) % 5, 0);
 });
 
-test('Outfits: 4 bis 6 Outfits mit eindeutigen IDs und Klassik-Fallback', () => {
-  assert.ok(OUTFITS.length >= 4 && OUTFITS.length <= 6);
+test('Outfits: 6 bis 8 Outfits mit eindeutigen IDs und Klassik-Fallback', () => {
+  // v3.6: zwei Weihnachts-Outfits (Weihnachtsmann, Elf) sind dazugekommen.
+  assert.ok(OUTFITS.length >= 4 && OUTFITS.length <= 8);
   assert.equal(new Set(OUTFIT_IDS).size, OUTFITS.length);
   for (const outfit of OUTFITS) {
     assert.ok(outfit.name.length > 0);

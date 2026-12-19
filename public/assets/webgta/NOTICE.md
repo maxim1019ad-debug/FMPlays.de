@@ -309,3 +309,13 @@ einige ungenutzte Dateien nicht mehr: die alten Kenney-Gebäude unter `city/comm
 sowie `real/models/street_lamp_01/` und `real/models/metal_trash_can/` (Laternen und Mülltonnen sind
 Prozedur-Modelle in `props.ts`). Die Dateien bleiben als Nachweis ihrer CC0-Quellen hier liegen;
 Lizenzen und Quellen oben gelten unverändert weiter.
+
+## Winter- und Weihnachts-Update (v3.8)
+
+Für das Weihnachts-Update (Weihnachtsmarkt Altstadt, Deko in Stadt und Dorf Kiefernbrunn,
+Schneefall, Lichterketten, 10 Sammelobjekte, Weihnachtsmann-Liefermission, 2 neue Outfits)
+wurden **keine neuen Assets** hinzugefügt. Alle Buden, Bäume, Schneemänner, Laternen,
+Lichterketten, Geschenke, Glöckchen und NPC-Figuren entstehen als Code-Geometrie (Three.js),
+alle Schneeflocken als Partikel im Code. Glocken, Jingle-Bells-Melodie und Jingles werden per
+Web Audio zur Laufzeit synthetisiert; vorhandene CC0-Audiodateien (z. B. `market.mp3`) werden
+unverändert weiterverwendet. Die bestehenden CC0-Quellen oben gelten unverändert weiter.

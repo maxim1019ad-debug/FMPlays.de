@@ -50,6 +50,7 @@ import {
 } from './garageData';
 import { buildGarageRoom, disposeGarageRoom, type BuiltGarage } from './garageRooms';
 import { OUTFITS, outfitById, type OutfitId } from '../player/outfits';
+import { outfitUnlockHint } from '../christmas/christmasData';
 import type { World } from '../world';
 import type { Autohaus } from './Autohaus';
 import type { Shops } from './Shops';
@@ -2686,15 +2687,22 @@ export class Interiors {
     outfitTitle.textContent = 'Kleiderschrank · Outfit';
     outfitFragment.appendChild(outfitTitle);
     for (const outfit of OUTFITS) {
+      const unlocked = this.opts.save.isOutfitUnlocked(outfit.id);
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `wg-safehouse-outfit${outfit.id === currentOutfit ? ' is-active' : ''}`;
+      btn.className = `wg-safehouse-outfit${outfit.id === currentOutfit ? ' is-active' : ''}${unlocked ? '' : ' is-locked'}`;
       btn.dataset.outfit = outfit.id;
-      btn.title = outfit.description;
-      btn.textContent = outfit.name;
+      btn.dataset.locked = unlocked ? 'false' : 'true';
+      btn.title = unlocked ? outfit.description : `Gesperrt – ${outfitUnlockHint(outfit.id)}`;
+      btn.textContent = unlocked ? outfit.name : `${outfit.name} (gesperrt)`;
       btn.addEventListener('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
+        if (!this.opts.save.isOutfitUnlocked(outfit.id)) {
+          this.lockerMsgEl.textContent = `Gesperrt: ${outfit.name} – ${outfitUnlockHint(outfit.id)}`;
+          this.lockerMsgEl.className = 'wg-safehouse-panel__msg';
+          return;
+        }
         this.applyOutfit(outfit.id, built);
       });
       outfitFragment.appendChild(btn);

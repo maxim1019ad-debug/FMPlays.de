@@ -188,6 +188,9 @@ export function buildMinimapData(): MinimapData {
   const landmarks = [
     ...LANDMARKS.map((lm) => ({ id: lm.id, kind: lm.kind as string, x: lm.x, z: lm.z })),
     { id: 'ferris-wheel-strand', kind: 'ferris', x: 430, z: 672 },
+    // Weihnachts-Update (v3.6): geschmückte Bäume auf Marktplatz und Dorfplatz.
+    { id: 'weihnachtsbaum-altstadt', kind: 'tree', x: -41.5, z: -700.5 },
+    { id: 'weihnachtsbaum-dorf', kind: 'tree', x: -1124, z: -482 },
     ...RURAL_LANDMARKS.map((lm) => ({ id: lm.id, kind: lm.kind, x: lm.x, z: lm.z })),
   ];
   // Landstraßen als Liniensegmente für die Karte.

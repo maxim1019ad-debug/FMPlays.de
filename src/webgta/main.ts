@@ -17,6 +17,13 @@ import type { StoryMissionId } from './story/missions/storyMissionTypes';
 import { StoryMissionSystem } from './story/missions/StoryMissionSystem';
 import { CityLifeSystem } from './citylife/CityLifeSystem';
 import { MilitarySystem } from './military/MilitarySystem';
+import { ChristmasSystem } from './christmas/ChristmasSystem';
+import {
+  CHRISTMAS_ITEMS,
+  CHRISTMAS_MARKET,
+  CHRISTMAS_MISSION,
+  CHRISTMAS_VILLAGE,
+} from './christmas/christmasData';
 import type { CityEventKind } from './citylife/cityLifeData';
 import type { PhoneCarCallResult, PhoneMapModel, PhoneMissionModel } from './phone/PhoneUi';
 import { PHONE_CAR_CALL_DELAY_MS, planCarCall } from './phone/phoneState';
@@ -771,7 +778,10 @@ async function boot(): Promise<void> {
 
   let hours = 17.5;
   let autoCycle = true;
-  let dayState: DayCycleState = evaluateDayCycle(hours);
+  // Weihnachtsmodus (v3.6): Winterlicht (kürzere Tage, warmes Licht) standardmäßig an.
+  let christmasMode = save.state.settings.christmasMode !== false;
+  const evaluateDay = (h: number): DayCycleState => evaluateDayCycle(h, { winter: christmasMode });
+  let dayState: DayCycleState = evaluateDay(hours);
   let elapsedSeconds = 0;
   let lastEmittedHour = Math.floor(hours);
   let lastEmittedPhase = dayState.phase;
@@ -829,8 +839,18 @@ async function boot(): Promise<void> {
   const setTimeOfDay = (value: number, stopAuto = true): void => {
     if (stopAuto) autoCycle = false;
     hours = ((value % 24) + 24) % 24;
-    dayState = evaluateDayCycle(hours);
+    dayState = evaluateDay(hours);
     renderer.setDayState(dayState);
+    emitTimeIfChanged();
+    syncTimeUi();
+  };
+
+  /** Weihnachtsmodus umschalten: Winterlicht, Deko, Schnee, Audio und Aufgaben (v3.6). */
+  const applyChristmasMode = (enabled: boolean): void => {
+    christmasMode = enabled !== false;
+    dayState = evaluateDay(hours);
+    renderer.setDayState(dayState);
+    christmas?.setMode(christmasMode);
     emitTimeIfChanged();
     syncTimeUi();
   };
@@ -885,7 +905,7 @@ async function boot(): Promise<void> {
     const value = Number.parseFloat(slider.value);
     if (!Number.isFinite(value)) return;
     hours = ((value % 24) + 24) % 24;
-    dayState = evaluateDayCycle(hours);
+    dayState = evaluateDay(hours);
     renderer.setDayState(dayState);
     emitTimeIfChanged();
     syncTimeUi();
@@ -1055,6 +1075,7 @@ async function boot(): Promise<void> {
   let extras: Extras | null = null;
   let jobs: JobsSystem | null = null;
   let citylife: CityLifeSystem | null = null;
+  let christmas: ChristmasSystem | null = null;
   let achievements: AchievementManager | null = null;
   // Letzte Position für die Distanz-Statistik (null = noch kein Frame).
   let statsPrevX: number | null = null;
@@ -1072,7 +1093,7 @@ async function boot(): Promise<void> {
       if (interiors?.isInside) return;
       if (autoCycle) {
         hours = advanceTime(hours, dt * timeFastForward);
-        dayState = evaluateDayCycle(hours);
+        dayState = evaluateDay(hours);
       }
       vehicleColliderTimer -= dt;
       if (vehicleColliderTimer <= 0) {
@@ -1291,6 +1312,7 @@ async function boot(): Promise<void> {
       storyMissions?.update(dt);
       jobs?.update(dt);
       citylife?.update(dt);
+      christmas?.update(dt);
       // Navigation: Route, 3D-Marker und HUD-Zustand (Story, Missionen, freies Spiel).
       if (navi) {
         const navVehicle = vehicles.manager.active;
@@ -1523,7 +1545,7 @@ async function boot(): Promise<void> {
   resize();
   // Startzeitpunkt aus der echten Uhrzeit ableiten, damit die Vorschau atmosphärisch startet.
   hours = 17.5;
-  dayState = evaluateDayCycle(hours);
+  dayState = evaluateDay(hours);
   renderer.setDayState(dayState);
 
   // WebGL-Kontextverlust sauber behandeln: Schleife anhalten, Hinweis zeigen, nach
@@ -1645,7 +1667,7 @@ async function boot(): Promise<void> {
     elapsedSeconds = 0;
     lastEmittedHour = -1;
     lastEmittedPhase = dayState.phase;
-    dayState = evaluateDayCycle(hours);
+    dayState = evaluateDay(hours);
     renderer.setDayState(dayState);
     emitTimeIfChanged();
     syncTimeUi();
@@ -1658,6 +1680,7 @@ async function boot(): Promise<void> {
     extras?.syncFromSave();
     jobs?.syncFromSave();
     citylife?.syncFromSave();
+    christmas?.syncFromSave();
     npcs?.syncFromSave();
     military?.syncFromSave();
   };
@@ -1680,12 +1703,14 @@ async function boot(): Promise<void> {
     applyOutfit(outfitById(state.appearance?.outfit).id);
 
     hours = Number.isFinite(state.time.hours) ? state.time.hours : 17.5;
+    christmasMode = state.settings.christmasMode !== false;
+    christmas?.setMode(christmasMode);
     autoCycle = true;
     elapsedSeconds = Math.max(0, state.time.day - 1) * 1200;
     lastEmittedHour = -1;
     lastEmittedPhase = dayState.phase;
     renderer.weather.restore(state.weather.kind, state.weather.auto);
-    dayState = evaluateDayCycle(hours);
+    dayState = evaluateDay(hours);
     renderer.setDayState(dayState);
     emitTimeIfChanged();
     syncTimeUi();
@@ -1732,6 +1757,7 @@ async function boot(): Promise<void> {
     extras?.syncFromSave();
     jobs?.syncFromSave();
     citylife?.syncFromSave();
+    christmas?.syncFromSave();
     npcs?.syncFromSave();
     military?.syncFromSave();
     // Gespeichertes Gefängnis (justice.prison) wiederherstellen – additiv, alte Saves haben nichts.
@@ -1777,6 +1803,36 @@ async function boot(): Promise<void> {
         done: false,
         active: true,
       });
+    }
+    // Weihnachts-Update (v3.6): Markt, Dorf und offene Geschenke/Glöckchen auf der Handy-Karte.
+    if (save.state.settings.christmasMode !== false) {
+      storyMapMissions.push({
+        id: 'weihnachtsmarkt',
+        title: CHRISTMAS_MARKET.name,
+        x: CHRISTMAS_MARKET.x,
+        z: CHRISTMAS_MARKET.z,
+        done: false,
+        active: christmas?.isMissionRunning === true,
+      });
+      storyMapMissions.push({
+        id: 'weihnachtsdorf',
+        title: CHRISTMAS_VILLAGE.name,
+        x: CHRISTMAS_VILLAGE.x,
+        z: CHRISTMAS_VILLAGE.z,
+        done: false,
+        active: false,
+      });
+      for (const item of CHRISTMAS_ITEMS) {
+        if (save.state.christmas.collected.includes(item.id)) continue;
+        storyMapMissions.push({
+          id: item.id,
+          title: item.label,
+          x: item.x,
+          z: item.z,
+          done: false,
+          active: false,
+        });
+      }
     }
     return {
       playerX: pose.x,
@@ -2039,7 +2095,23 @@ async function boot(): Promise<void> {
       if (!start) continue;
       addTaxi(`mission-${id}`, `Mission: ${MISSION_DEFS[id].title}`, start.x, start.z);
     }
+    // Weihnachts-Update (v3.6): Markt & Weihnachtsdorf als Taxi-Ziele.
+    addTaxi('poi-weihnachtsmarkt', CHRISTMAS_MARKET.name, CHRISTMAS_MARKET.taxiX, CHRISTMAS_MARKET.taxiZ);
+    addTaxi('poi-weihnachtsdorf', CHRISTMAS_VILLAGE.name, CHRISTMAS_VILLAGE.taxiX, CHRISTMAS_VILLAGE.taxiZ);
     taxi.sort((a, b) => a.price - b.price);
+    // Weihnachts-Update (v3.6): Markt, Dorf, offene Fundstücke und Lieferziel auf der Pause-Karte.
+    if (save.state.settings.christmasMode !== false) {
+      markers.push({ x: CHRISTMAS_MARKET.x, z: CHRISTMAS_MARKET.z, color: '#ff5a4a', label: CHRISTMAS_MARKET.name });
+      markers.push({ x: CHRISTMAS_VILLAGE.x, z: CHRISTMAS_VILLAGE.z, color: '#ff8a5a', label: CHRISTMAS_VILLAGE.name });
+      for (const item of CHRISTMAS_ITEMS) {
+        if (save.state.christmas.collected.includes(item.id)) continue;
+        markers.push({ x: item.x, z: item.z, color: item.kind === 'gift' ? '#ffd23f' : '#7fe7ff', label: item.label });
+      }
+      const cstate = christmas?.getDebugState();
+      if (cstate?.mission?.active && cstate.mission.stop) {
+        markers.push({ x: cstate.mission.stop.x, z: cstate.mission.stop.z, color: '#5cffa8', label: `Weihnachtslieferung: ${cstate.mission.stop.label}` });
+      }
+    }
 
     const target = resolveNaviTarget();
     return {
@@ -2098,6 +2170,24 @@ async function boot(): Promise<void> {
         detail: `${job.tagline} · ${job.rewardLabel}`,
         done: job.status === 'completed',
         active: job.status === 'active',
+      });
+    }
+    // Weihnachts-Update (v3.6): Aufgaben aus dem Weihnachtsstand (additiv).
+    if (save.state.settings.christmasMode !== false) {
+      const c = save.state.christmas;
+      items.push({
+        title: 'Weihnachtsaufgaben: Geschenke & Glöckchen',
+        state: `${c.collected.length}/${CHRISTMAS_ITEMS.length} gefunden`,
+        detail: 'Geschenke & Rentier-Glöckchen in Stadt und Kiefernbrunn sammeln',
+        done: c.collected.length >= CHRISTMAS_ITEMS.length,
+        active: false,
+      });
+      items.push({
+        title: CHRISTMAS_MISSION.title,
+        state: c.missionCompleted ? `Erledigt (${c.missionRuns}×)` : 'Offen',
+        detail: `Beim Weihnachtsmann am Altstadt-Markt · ${CHRISTMAS_MISSION.rewardCash} $`,
+        done: c.missionCompleted,
+        active: christmas?.isMissionRunning === true,
       });
     }
     return items;
@@ -2162,8 +2252,12 @@ async function boot(): Promise<void> {
       world.setPreset(name);
       police.setPreset(name);
       traffic.setPreset(name);
+      christmas?.setPreset(name);
       storePreset(name);
       syncPresetUi();
+    },
+    onChristmasMode: (enabled) => {
+      applyChristmasMode(enabled);
     },
     touchDevice: touchCapable,
     onSetWaypoint: (x, z, label) => {
@@ -2467,7 +2561,7 @@ async function boot(): Promise<void> {
       const next = advanceTimeForSleep(dayState.timeHours, currentDay, sleepHours);
       elapsedSeconds = Math.max(0, next.day - 1) * 1200 + (next.hours / 24) * 1200;
       hours = next.hours;
-      dayState = evaluateDayCycle(hours);
+      dayState = evaluateDay(hours);
       renderer.setDayState(dayState);
       emitTimeIfChanged();
       syncTimeUi();
@@ -2479,7 +2573,7 @@ async function boot(): Promise<void> {
       const next = planSleepToMorning(dayState.timeHours, currentDay);
       elapsedSeconds = Math.max(0, next.day - 1) * 1200 + (next.hours / 24) * 1200;
       hours = next.hours;
-      dayState = evaluateDayCycle(hours);
+      dayState = evaluateDay(hours);
       renderer.setDayState(dayState);
       emitTimeIfChanged();
       syncTimeUi();
@@ -2926,6 +3020,33 @@ async function boot(): Promise<void> {
     lowQuality: device.mobile || renderer.preset.name === 'low',
   });
 
+  // Weihnachts-Update (v3.6): Markt, Geschenke/Glöckchen, Lieferung, Schnee & Lichter.
+  christmas = new ChristmasSystem({
+    root: appElement,
+    bus,
+    input,
+    audio,
+    player,
+    vehicles: vehicles.manager,
+    save,
+    world,
+    preset: renderer.preset.name,
+    enabled: christmasMode,
+    lowQuality: device.mobile || renderer.preset.name === 'low',
+    isPaused: () => ui?.isPaused === true || ui?.menus.isOpen() === true,
+    isInside: () => interiors?.isInside === true,
+    isBusy: () =>
+      shops?.isPanelOpen === true ||
+      autohaus?.isPanelOpen === true ||
+      interiors?.isPanelOpen === true ||
+      interiors?.isDialogueOpen === true ||
+      npcs?.isDialogueOpen === true,
+    isMissionActive: () => missions?.getDebugState().activeId !== null,
+    onDialogueBlocking: (open) => ui?.setDialogueBlocking(open),
+    onMapMarkers: (markers) => ui?.setChristmasMarkers(markers),
+    onMapTarget: (x, z, active, color) => ui?.setChristmasTarget(x, z, active, color),
+  });
+
   // Erfolge: leitet sich aus Save-Werten und vorhandenen Events ab, meldet einmalig per Toast.
   achievements = new AchievementManager({
     save,
@@ -3250,7 +3371,9 @@ async function boot(): Promise<void> {
         carCameraRecenter: save.state.settings.carCameraRecenter,
         invertY: save.state.settings.invertY,
         cameraShake: save.state.settings.cameraShake,
+        christmasMode: save.state.settings.christmasMode,
       },
+      christmas: christmas?.getDebugState() ?? null,
       weather: {
         kind: renderer.weather.state.kind,
         label: WEATHER_LABELS[renderer.weather.state.kind],
@@ -3313,6 +3436,27 @@ async function boot(): Promise<void> {
       fire: () => military?.debugFire() ?? false,
       teleportHeli: (x: number, y: number | null, z: number, heading = 0) => military?.debugTeleportHeli(x, y, z, heading) ?? false,
       outpost: () => military?.outpostInfo ?? null,
+    },
+    christmas: {
+      getState: () => christmas?.getDebugState() ?? null,
+      interact: () => christmas?.interact() ?? false,
+      advance: () => christmas?.advanceDialogue(),
+      close: () => christmas?.closeDialogue(),
+      startMission: () => christmas?.startMission() ?? false,
+      cancelMission: () => christmas?.cancelMission(),
+      completeMission: () => christmas?.completeMissionForDebug() ?? false,
+      openNpc: (id: string) => christmas?.openNpcDialogue(id) ?? false,
+      setMode: (enabled: boolean) => applyChristmasMode(enabled !== false),
+      teleportToMarket: (which: 'market' | 'village' = 'market') => {
+        const p = which === 'village' ? CHRISTMAS_VILLAGE : CHRISTMAS_MARKET;
+        const tx = p.x;
+        const tz = p.z + 12;
+        if (vehicles.manager.active) vehicles.manager.exitVehicle();
+        const ty = world.getGroundHeight(tx, tz);
+        player.controller.teleport(tx, ty, tz, 0);
+        player.camera.setYaw(0);
+        save.updatePlayer({ x: tx, y: ty, z: tz, heading: 0 });
+      },
     },
     citylife: {
       getState: () => citylife?.getDebugState() ?? null,
@@ -3380,6 +3524,7 @@ async function boot(): Promise<void> {
       world.setPreset(name);
       police.setPreset(name);
       traffic.setPreset(name);
+      christmas?.setPreset(name);
       storePreset(name);
       syncPresetUi();
     },
@@ -3472,6 +3617,7 @@ async function boot(): Promise<void> {
     jobs?.dispose();
     citylife?.dispose();
     military?.dispose();
+    christmas?.dispose();
     npcs?.dispose();
     parachuteLaunch.dispose();
     achievements?.dispose();

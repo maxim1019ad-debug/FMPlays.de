@@ -3,7 +3,17 @@
  * Reine Daten ohne Three/DOM – PlayerRig setzt die Farben, der Save merkt sich die Auswahl.
  */
 
-export type OutfitId = 'klassik' | 'neon' | 'sonnenuntergang' | 'wald' | 'nacht' | 'koenig';
+export type OutfitId =
+  | 'klassik'
+  | 'neon'
+  | 'sonnenuntergang'
+  | 'wald'
+  | 'nacht'
+  | 'koenig'
+  /** Weihnachts-Update (v3.6): Belohnung für alle 10 Fundstücke. */
+  | 'weihnachtsmann'
+  /** Weihnachts-Update (v3.6): Belohnung für die Geschenkelieferung. */
+  | 'elf';
 
 export interface OutfitDef {
   id: OutfitId;
@@ -73,6 +83,24 @@ export const OUTFITS: readonly OutfitDef[] = [
     topDark: 0x4a1678,
     pants: 0x1d1a24,
     cap: 0xc9a227,
+  },
+  {
+    id: 'weihnachtsmann',
+    name: 'Weihnachtsmann',
+    description: 'Roter Mantel, weiße Kappe – Belohnung für alle 10 Geschenke & Glöckchen',
+    top: 0xb01f24,
+    topDark: 0x6e1116,
+    pants: 0x8a1a20,
+    cap: 0xf4f4f4,
+  },
+  {
+    id: 'elf',
+    name: 'Elf',
+    description: 'Grüne Jacke, rote Kappe – Belohnung für die Weihnachtsmann-Lieferung',
+    top: 0x1f7a3d,
+    topDark: 0x145229,
+    pants: 0x7a1f1f,
+    cap: 0xd93a3a,
   },
 ];
 

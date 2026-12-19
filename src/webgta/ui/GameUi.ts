@@ -81,6 +81,8 @@ export interface GameUiOptions {
   onInvertY?(enabled: boolean): void;
   /** Kamerawackeln an/aus. */
   onCameraShake?(enabled: boolean): void;
+  /** Weihnachtsmodus an/aus (additiv ab v3.6). */
+  onChristmasMode?(enabled: boolean): void;
   /** Fahrzeug-Ansicht (außen/innen) weitergeben. */
   onCarView?(value: CarView): void;
   /** Joystick-Modus (analog/digital) weitergeben. */
@@ -159,6 +161,7 @@ export class GameUi {
   private readonly onCarCameraRecenterCallback?: (value: CarCameraRecenter) => void;
   private readonly onInvertYCallback?: (enabled: boolean) => void;
   private readonly onCameraShakeCallback?: (enabled: boolean) => void;
+  private readonly onChristmasModeCallback?: (enabled: boolean) => void;
   private readonly onCarViewCallback?: (value: CarView) => void;
   private readonly onJoystickModeCallback?: (mode: JoystickMode) => void;
   private readonly onCrouchModeCallback?: (mode: CrouchMode) => void;
@@ -270,6 +273,7 @@ export class GameUi {
     this.onCarCameraRecenterCallback = options.onCarCameraRecenter;
     this.onInvertYCallback = options.onInvertY;
     this.onCameraShakeCallback = options.onCameraShake;
+    this.onChristmasModeCallback = options.onChristmasMode;
     this.onCarViewCallback = options.onCarView;
     this.onJoystickModeCallback = options.onJoystickMode;
     this.onCrouchModeCallback = options.onCrouchMode;
@@ -332,6 +336,7 @@ export class GameUi {
       onCarCameraRecenter: (value) => this.changeCarCameraRecenter(value),
       onInvertY: (enabled) => this.changeInvertY(enabled),
       onCameraShake: (enabled) => this.changeCameraShake(enabled),
+      onChristmasMode: (enabled) => this.changeChristmasMode(enabled),
       onCarView: (value) => this.changeCarView(value),
       onJoystickMode: (mode) => this.changeJoystickMode(mode),
       onVibration: (enabled) => this.changeVibration(enabled),
@@ -544,6 +549,7 @@ export class GameUi {
     this.onCarCameraRecenterCallback?.(state.settings.carCameraRecenter);
     this.onInvertYCallback?.(state.settings.invertY);
     this.onCameraShakeCallback?.(state.settings.cameraShake);
+    this.onChristmasModeCallback?.(state.settings.christmasMode !== false);
     this.onCarViewCallback?.(state.settings.carView);
     this.onJoystickModeCallback?.(state.settings.joystickMode);
     this.onCrouchModeCallback?.(state.settings.crouchMode);
@@ -866,6 +872,14 @@ export class GameUi {
     this.menus.setSettings(this.save.state.settings);
   }
 
+  /** Weihnachtsmodus umschalten (Einstellungen, sofort wirksam, im Save haltbar). */
+  private changeChristmasMode(enabled: boolean): void {
+    this.save.updateSettings({ christmasMode: enabled });
+    this.save.save('settings');
+    this.onChristmasModeCallback?.(enabled);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
   private changeCarView(value: CarView): void {
     const mode: CarCameraMode = value === 'interior' ? 'ego' : 'medium';
     this.save.updateSettings({ carView: value, carCameraMode: mode });
@@ -1147,6 +1161,15 @@ export class GameUi {
 
   setCityLifeTarget(x: number, z: number, active: boolean, color?: string): void {
     this.hud.setCityLifeTarget(x, z, active, color);
+  }
+
+  /** Weihnachten (ab v3.6): Markt/Aufgaben-Marker und aktives Missionsziel. */
+  setChristmasMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.hud.setChristmasMarkers(markers);
+  }
+
+  setChristmasTarget(x: number, z: number, active: boolean, color?: string): void {
+    this.hud.setChristmasTarget(x, z, active, color);
   }
 
   setNaviRoute(points: readonly { x: number; z: number }[] | null): void {

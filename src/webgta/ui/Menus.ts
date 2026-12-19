@@ -39,6 +39,8 @@ export interface MenuSettings {
   crouchMode: CrouchMode;
   invertY?: boolean;
   cameraShake?: boolean;
+  /** Weihnachtsmodus an/aus (additiv ab v3.6, Standard an). */
+  christmasMode?: boolean;
 }
 
 export interface MenuStats {
@@ -90,6 +92,8 @@ export interface MenusCallbacks {
   onCarCameraRecenter(value: CarCameraRecenter): void;
   onInvertY(enabled: boolean): void;
   onCameraShake(enabled: boolean): void;
+  /** Weihnachtsmodus an/aus (additiv ab v3.6). */
+  onChristmasMode?(enabled: boolean): void;
   onCarView(value: CarView): void;
   onJoystickMode(mode: JoystickMode): void;
   onVibration(enabled: boolean): void;
@@ -329,6 +333,10 @@ function settingsHtml(): string {
       <div class="wg-menu-field">
         <span class="wg-menu-label">Ducken</span>
         <div class="wg-menu-row" role="group" aria-label="Ducken">${crouchButtonsHtml()}</div>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Weihnachtsmodus</span>
+        <button type="button" class="wg-menu-btn wg-christmas-btn" role="switch" aria-checked="true" data-wg-christmas><span class="wg-christmas-state">An</span></button>
       </div>
       <div class="wg-menu-field">
         <span class="wg-menu-label">Vibration</span>
@@ -819,6 +827,13 @@ export class Menus {
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
     }
+    const christmasOn = settings.christmasMode !== false;
+    for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-christmas]'))) {
+      btn.classList.toggle('is-active', christmasOn);
+      btn.setAttribute('aria-checked', String(christmasOn));
+      const label = btn.querySelector<HTMLSpanElement>('.wg-christmas-state');
+      if (label) label.textContent = christmasOn ? 'An' : 'Aus';
+    }
     for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-inverty]'))) {
       const on = settings.invertY === true;
       btn.classList.toggle('is-active', on);
@@ -1090,6 +1105,11 @@ export class Menus {
         if (value === 'hold' || value === 'toggle') {
           callbacks.onCrouchMode(value);
         }
+        return;
+      }
+      const christmasBtn = target.closest<HTMLButtonElement>('[data-wg-christmas]');
+      if (christmasBtn) {
+        callbacks.onChristmasMode?.(christmasBtn.getAttribute('aria-checked') !== 'true');
         return;
       }
       const vibrationBtn = target.closest<HTMLButtonElement>('[data-wg-vibration]');

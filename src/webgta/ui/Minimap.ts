@@ -101,6 +101,11 @@ export class Minimap {
   private cityLifeTargetX = 0;
   private cityLifeTargetZ = 0;
   private cityLifeTargetColor = '#ff5a5a';
+  private christmasMarkers: readonly { x: number; z: number; color: string; label: string }[] = [];
+  private christmasTargetActive = false;
+  private christmasTargetX = 0;
+  private christmasTargetZ = 0;
+  private christmasTargetColor = '#ffd23f';
 
   private route: readonly { x: number; z: number }[] | null = null;
   private viewSpan: number;
@@ -278,6 +283,29 @@ export class Minimap {
     this.cityLifeTargetZ = z;
     this.cityLifeTargetActive = active;
     this.cityLifeTargetColor = color;
+    this.dirty = true;
+  }
+
+  /** Weihnachten: Markt, Geschenke, Glöckchen und markierte Orte (farbige Punkte). */
+  setChristmasMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.christmasMarkers = markers;
+    this.dirty = true;
+  }
+
+  /** Weihnachten: aktives Missionsziel (am Rand geklemmt). */
+  setChristmasTarget(x: number, z: number, active: boolean, color = '#ffd23f'): void {
+    if (
+      x === this.christmasTargetX &&
+      z === this.christmasTargetZ &&
+      active === this.christmasTargetActive &&
+      color === this.christmasTargetColor
+    ) {
+      return;
+    }
+    this.christmasTargetX = x;
+    this.christmasTargetZ = z;
+    this.christmasTargetActive = active;
+    this.christmasTargetColor = color;
     this.dirty = true;
   }
 
@@ -589,6 +617,22 @@ export class Minimap {
       const ex = Math.max(margin, Math.min(size - margin, sx(this.cityLifeTargetX)));
       const ey = Math.max(margin, Math.min(size - margin, sy(this.cityLifeTargetZ)));
       this.drawDiamond(ctx, ex, ey, 5.6, this.cityLifeTargetColor, 'rgba(16, 4, 4, 0.92)', 2.2);
+    }
+
+    // Weihnachten: Markt, Geschenke & Glöckchen (kleine Punkte)
+    for (const marker of this.christmasMarkers) {
+      const px = sx(marker.x);
+      const py = sy(marker.z);
+      if (px < 5 || py < 5 || px > size - 5 || py > size - 5) continue;
+      this.drawDiamond(ctx, px, py, 3.0, marker.color, 'rgba(4, 8, 16, 0.95)', 1.2);
+    }
+
+    // Aktives Weihnachtsziel (am Rand geklemmt)
+    if (this.christmasTargetActive) {
+      const margin = 10;
+      const wx = Math.max(margin, Math.min(size - margin, sx(this.christmasTargetX)));
+      const wy = Math.max(margin, Math.min(size - margin, sy(this.christmasTargetZ)));
+      this.drawDiamond(ctx, wx, wy, 5.8, this.christmasTargetColor, 'rgba(16, 10, 4, 0.92)', 2.2);
     }
 
     // Taxi-Ziel (orange, eigener Diamant)

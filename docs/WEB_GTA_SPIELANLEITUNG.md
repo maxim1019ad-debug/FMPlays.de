@@ -232,7 +232,7 @@ nächsten Missionsstart.
   hell auf. Der Teleport kostet kein Leben und keinen Schaden; die Mission läuft danach normal
   weiter. Das Navi führt dich dann wie gewohnt vom Start zum Ziel. Das geht auch bei Kapitel- und
   Beat-Zielen und wenn du im Story-Modus zurück ins freie Spiel gehst.
-- **Spielversion:** Im Start- und Pausenmenü steht die Version **v3.7**.
+- **Spielversion:** Im Start- und Pausenmenü steht die Version **v3.8**.
 - **Taste B** öffnet und schließt die große Karte.
 
 ## Begehbare Gebäude
@@ -1389,3 +1389,76 @@ Save (`nebelhafen.save.v1`) und Pause/Menüs funktionieren unverändert weiter.
   SWAT + Polizeihubschrauber, Falke AH kaufen, starten, fliegen, Rakete, keine JS-Fehler.
   Screenshots: `docs/webgta-militaer-*.png`. Der e2e-Test `e2e/webgta-militaer.mjs` bildet den
   Ablauf nach (lokal mit Playwright ausführbar, siehe `e2e/README.md`).
+
+## Winter- und Weihnachts-Update (ab v3.8)
+
+Für die Weihnachtsferien ist Neon Bay winterlich und weihnachtlich geschmückt. Der
+**Weihnachtsmodus** ist standardmäßig **an** und lässt sich jederzeit im Pausenmenü unter
+**Einstellungen → Weihnachtsmodus** (An/Aus) abschalten. Tag/Nacht- und Wettersteuerung
+funktionieren unverändert weiter.
+
+### Weihnachtsmarkt Altstadt
+- Auf dem **Marktplatz Altstadt** (Brunnen, Block 9,1; auf der Karte als „Weihnachtsmarkt
+  Altstadt“ markiert) stehen jetzt 4 Holzbuden: **Bratwurstbude**, **Glühweinbude**,
+  **Geschenkestand** und **Lebkuchenstand** – mit warm beleuchteten Fenstern, Lichterketten,
+  Schnee auf dem Dach, Laternen mit Tannengirlande und einem großen geschmückten Baum mit Stern.
+- **Sprechende NPCs:** Bruno (Bratwurstbude), Greta (Glühweinbude), Paul (Geschenkestand),
+  Lotte (Lebkuchenstand) und **Weihnachtsmann** am großen Baum. Gehe nah heran und drücke **E**
+  (Handy: auf den Hinweis „Reden mit …“ tippen). Sie erzählen Weihnachtsgrüße, Tipps zu
+  Geschenken und Glöckchen und starten die Liefermission. Weitere Tasten im Dialog: **E/Leertaste**
+  weiter, **ESC** schließen.
+- **Deko in der Stadt:** Lichterketten über Straßen, Laternen mit Girlande und Schmuck,
+  beleuchtete Schaufenster, Schneemänner, dekorierte Bäume auf Plätzen (u. a. Lindenpark,
+  Kronenviertel, Ammu-Neon-Umfeld).
+
+### Dorf Kiefernbrunn
+- Am **Dorfplatz** stehen 2 zusätzliche Holzbuden (Geschenkestand, Glühweinbude), ein
+  geschmückter Baum, Laternen mit Girlande, ein Schneemann und eine Schneefläche. Am Hofladen
+  gibt es einen weiteren Dekobaum und leuchtende Fenster.
+
+### 10 Fundstücke: Geschenke und Rentier-Glöckchen
+- **6 Geschenke** (je 40 $) und **4 Rentier-Glöckchen** (je 30 $) liegen in Stadt und Dorf.
+  Einfach hingehen (oder mit dem Auto nah vorbeifahren) – sie werden automatisch eingesammelt.
+  Der Zähler **🎄 x/10** oben zeigt den Fortschritt. Sind alle 10 gefunden, gibt es **300 $ Bonus**
+  und das Outfit **Weihnachtsmann** für den Kleiderschrank.
+- Fundorte (Stadt): Lindenpark, Kronenturm, Neonrad, Marktplatz, Hafenkai, Lagunenstrand.
+  (Dorf): Hofladen, Kiefernbrunner Stube, Dorfplatz, Waldkapelle. Offene Fundstücke und Markt/Dorf
+  erscheinen als Marker auf Minimap, großer Karte (B) und Pause-Karte.
+
+### Weihnachtsmann-Geschenkelieferung (Mission)
+- Sprich am Markt mit dem **Weihnachtsmann** und drücke **E/Enter** oder den Knopf
+  „Lieferung starten“. In **240 Sekunden** müssen 3 Stationen angefahren werden:
+  **Lindenpark → Kronenturm → Dorfplatz Kiefernbrunn**. Der aktuelle Zielort steht im Missionspanel
+  oben (Zeit läuft mit) und als gelber Marker auf der Karte/Minimap.
+- Lohn: **350 $** pro erfolgreicher Lieferung. Die Mission ist wiederholbar. Beim ersten Erfolg
+  wird das Outfit **Elf** freigeschaltet. Es kollidiert nicht mit Story-Missionen oder Jobs.
+
+### Outfits, Taxi und Kurier
+- **Neue Outfits:** `Weihnachtsmann` (alle 10 Fundstücke) und `Elf` (erste geschaffte
+  Lieferung). Im Safehouse am Kleiderschrank wählbar; gesperrte Outfits sind ausgegraut und
+  zeigen einen Hinweis.
+- **Taxi-Schnellreise:** Im Pausenmenü unter „Karte“ gibt es jetzt die Ziele **Weihnachtsmarkt
+  Altstadt** und **Weihnachtsdorf Kiefernbrunn**.
+- **Kurierjob:** Neue Paketstation **„Paket: Weihnachtsmarkt“** an der Straße am Markt.
+- **Pausenmenü → Missionen:** zeigt die Weihnachtsaufgaben (Fundstücke, Lieferung) mit Status.
+
+### Winter-Atmosphäre und Grafikstufen
+- **Schneefall** fällt rund um den Spieler; **kürzere Tage/längere Abende** mit wärmerem Licht und
+  mehr leuchtenden Fenstern. In Marktnähe sind leise Glocken und eine Jingle-Bells-Melodie zu hören
+  (Web Audio, folgt dem Lautstärke-Regler).
+- **Niedrig:** weniger Schneeflocken, sparsame Lichter (keine zusätzlichen Punktlichter).
+  **Mittel/Hoch/Ultra:** mehr Flocken und Glühbirnen, weiche Punktlichter an Markt und Dorf.
+- **Weihnachtsmodus aus:** Deko, Schneefall, Winterlicht und Markt-Sounds verschwinden, die
+  Aufgaben bleiben im Spielstand erhalten und sind beim nächsten Einschalten wieder da.
+
+### Speicherung
+- Der Spielstand (`nebelhafen.save.v1`) bleibt abwärtskompatibel. Neu und additiv:
+  `christmas` (gesammelte Fundstücke, Mission erledigt/Anzahl, angesprochene NPCs),
+  `settings.christmasMode` und `appearance.unlockedOutfits`. Alte Spielstände laden weiter und
+  bekommen die Felder automatisch.
+
+### Screenshots (Handy)
+- `docs/webgta-weihnacht-markt-tag-*.png`, `docs/webgta-weihnacht-markt-nacht-*.png`,
+  `docs/webgta-weihnacht-dorf-*.png`, `docs/webgta-weihnacht-aufgabe-*.png`,
+  `docs/webgta-weihnacht-mission-*.png`, `docs/webgta-weihnacht-dialog-*.png`,
+  `docs/webgta-weihnacht-einstellungen-*.png` (je 390x844 und 844x390).

@@ -259,8 +259,14 @@ export function formatClock(hours: number): string {
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
 }
 
-export function getDayPhase(timeHours: number): DayPhase {
+/** Wintermodus: kürzere Tage, längere Abende (12 Uhr bleibt Mittag). */
+export function winterHours(timeHours: number): number {
   const h = normalizeHours(timeHours);
+  return (((12 + (h - 12) * 1.16) % 24) + 24) % 24;
+}
+
+export function getDayPhase(timeHours: number, options: { winter?: boolean } = {}): DayPhase {
+  const h = options.winter ? winterHours(timeHours) : normalizeHours(timeHours);
   if (h < 5 || h >= 19.6) return 'night';
   if (h < 7.2) return 'dawn';
   if (h < 11) return 'morning';
@@ -269,8 +275,10 @@ export function getDayPhase(timeHours: number): DayPhase {
   return 'dusk';
 }
 
-export function evaluateDayCycle(timeHours: number): DayCycleState {
-  const hours = normalizeHours(timeHours);
+export function evaluateDayCycle(timeHours: number, options: { winter?: boolean } = {}): DayCycleState {
+  const rawHours = normalizeHours(timeHours);
+  const winter = options.winter === true;
+  const hours = winter ? winterHours(rawHours) : rawHours;
 
   // Sonnenbahn: Aufgang 6 Uhr im Osten (+X), Zenit 12 Uhr, Untergang 18 Uhr im Westen (−X).
   const sunAngle = ((hours - 6) / 12) * Math.PI;
@@ -324,21 +332,26 @@ export function evaluateDayCycle(timeHours: number): DayCycleState {
   // Richtung von der Szene zur Lichtquelle (Sonne am Tag, Mond in der Nacht).
   const keyDirection = isMoonKey ? moonDirection : sunDirection;
 
+  // Wintermodus: warmes Licht und etwas früheres, kräftigeres Fenster-Glühen.
+  const warm = { r: 1, g: 0.84, b: 0.62 };
+  const baseKeyColor = isMoonKey ? moonColor : paletteMix.sun;
+  const baseWindowGlow = lerp(a.windowGlow, b.windowGlow, blendT);
+
   return {
-    timeHours: hours,
-    phase: getDayPhase(hours),
-    phaseLabel: DAY_PHASE_LABELS[getDayPhase(hours)],
+    timeHours: rawHours,
+    phase: getDayPhase(rawHours, options),
+    phaseLabel: DAY_PHASE_LABELS[getDayPhase(rawHours, options)],
     sunAltitude,
     sunDirection,
     moonDirection,
     keyDirection,
-    keyColor: isMoonKey ? moonColor : paletteMix.sun,
+    keyColor: winter ? mixRgb(baseKeyColor, warm, isMoonKey ? 0.08 : 0.18) : baseKeyColor,
     keyIntensity,
     isMoonKey,
-    sunColor: paletteMix.sun,
+    sunColor: winter ? mixRgb(paletteMix.sun, warm, 0.15) : paletteMix.sun,
     moonColor,
     sunDiscIntensity,
-    hemisphereSky: paletteMix.hemiSky,
+    hemisphereSky: winter ? mixRgb(paletteMix.hemiSky, warm, 0.08) : paletteMix.hemiSky,
     hemisphereGround: paletteMix.hemiGround,
     hemisphereIntensity: lerp(a.hemiIntensity, b.hemiIntensity, blendT),
     skyZenith: paletteMix.skyZenith,
@@ -349,7 +362,7 @@ export function evaluateDayCycle(timeHours: number): DayCycleState {
     cloudBottom: paletteMix.cloudBottom,
     cloudCoverage: lerp(a.cloudCoverage, b.cloudCoverage, blendT),
     nightFactor,
-    windowGlow: lerp(a.windowGlow, b.windowGlow, blendT),
+    windowGlow: clamp(winter ? baseWindowGlow * 1.12 + 0.05 : baseWindowGlow, 0, 1),
     starVisibility: lerp(a.starVisibility, b.starVisibility, blendT),
     exposure: lerp(a.exposure, b.exposure, blendT),
   };

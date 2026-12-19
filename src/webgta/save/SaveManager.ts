@@ -22,6 +22,12 @@ import {
   type StoredVehicle,
 } from '../gameplay/garageData';
 import { isOutfitId, outfitById, type OutfitId } from '../player/outfits';
+import {
+  createDefaultChristmasSave,
+  isChristmasOutfitUnlocked,
+  sanitizeChristmasSave,
+  type ChristmasSave,
+} from '../christmas/christmasData';
 import { isRaceJob, isJobId } from '../jobs/jobTypes';
 import { isWeatherKind, type WeatherKind } from '../gfx/weather';
 import { GARAGE_VEHICLE_IDS, sanitizeTuning, type VehicleTuning } from '../vehicle/tuning';
@@ -206,6 +212,8 @@ export interface StatsSave {
 /** Aussehen der Spielerfigur (Outfit, additiv ab v3.2). */
 export interface AppearanceSave {
   outfit: OutfitId;
+  /** Freigeschaltete Bonus-Outfits (Weihnachts-Update, additiv ab v3.6). */
+  unlockedOutfits: OutfitId[];
 }
 
 export interface SettingsSave {
@@ -247,6 +255,8 @@ export interface SettingsSave {
   carCameraMode: CarCameraMode;
   /** Rückzentrierung der Fahrkamera (Standard normal). */
   carCameraRecenter: CarCameraRecenter;
+  /** Weihnachtsmodus (Winter-Atmosphäre, Markt, Schnee; Standard an, additiv ab v3.6). */
+  christmasMode: boolean;
 }
 
 export interface GarageSave {
@@ -414,6 +424,8 @@ export interface GameSave {
   rural: RuralSave;
   /** Militärfahrzeuge (ab v3.4): Falke AH, Schusszähler, Käufe (additiv). */
   military: MilitarySave;
+  /** Weihnachts-Update (ab v3.6): Geschenke, Glöckchen, Lieferung, NPCs (additiv). */
+  christmas: ChristmasSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -592,6 +604,7 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
     cameraShake: true,
     carCameraMode: 'medium',
     carCameraRecenter: 'normal',
+    christmasMode: true,
   };
   if (!overrides) return base;
   if (isPresetName(overrides.preset)) base.preset = overrides.preset;
@@ -627,6 +640,7 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
   if (isValidCarCameraRecenter(overrides.carCameraRecenter)) {
     base.carCameraRecenter = overrides.carCameraRecenter;
   }
+  if (typeof overrides.christmasMode === 'boolean') base.christmasMode = overrides.christmasMode;
   return base;
 }
 
@@ -712,10 +726,11 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     equipment: { owned: [], upgrades: {} },
     justice: createDefaultJusticeSave(),
     garages: createDefaultGaragesSave(),
-    appearance: { outfit: 'klassik' },
+    appearance: { outfit: 'klassik', unlockedOutfits: [] },
     citylife: createDefaultCityLifeSave(),
     rural: createDefaultRuralSave(),
     military: createDefaultMilitarySave(),
+    christmas: createDefaultChristmasSave(),
   };
 }
 
@@ -900,6 +915,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     carCameraRecenter: isValidCarCameraRecenter(settingsRaw.carCameraRecenter)
       ? settingsRaw.carCameraRecenter
       : fallback.carCameraRecenter,
+    christmasMode:
+      typeof settingsRaw.christmasMode === 'boolean' ? settingsRaw.christmasMode : fallback.christmasMode,
   };
 
   const weatherRaw = asRecord(root.weather);
@@ -987,9 +1004,20 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const garages: GaragesSave = sanitizeGaragesSave(root.garages, garageSpecIds());
   // Aussehen (additiv, ab v3.2): alte Spielstände tragen das klassische Outfit.
   const appearanceRaw = asRecord(root.appearance);
-  const appearance: AppearanceSave = {
-    outfit: isOutfitId(appearanceRaw.outfit) ? appearanceRaw.outfit : 'klassik',
-  };
+  const unlockedOutfits: OutfitId[] = [];
+  if (Array.isArray(appearanceRaw.unlockedOutfits)) {
+    for (const item of appearanceRaw.unlockedOutfits) {
+      if (isOutfitId(item) && !unlockedOutfits.includes(item)) unlockedOutfits.push(item);
+    }
+  }
+  const rawOutfit = isOutfitId(appearanceRaw.outfit) ? appearanceRaw.outfit : 'klassik';
+  // Gesperrte Bonus-Outfits aus alten/manipulierten Ständen fallen auf Klassik zurück.
+  const outfit =
+    unlockedOutfits.includes(rawOutfit) || isChristmasOutfitUnlocked(rawOutfit, sanitizeChristmasSave(root.christmas))
+      ? rawOutfit
+      : 'klassik';
+  const appearance: AppearanceSave = { outfit, unlockedOutfits };
+  const christmas: ChristmasSave = sanitizeChristmasSave(root.christmas);
 
   // Unbekannte Felder aus dem Spielstand erhalten (Pflicht-Migration / Vorwärtskompatibilität).
   return {
@@ -1021,6 +1049,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     citylife,
     rural,
     military,
+    christmas,
   };
 }
 
@@ -1352,7 +1381,8 @@ export class SaveManager {
   resetGarage(): void {
     this.current.garage = { owned: [START_OWNED_VEHICLE], tuning: {} };
     this.current.garages = createDefaultGaragesSave();
-    this.current.appearance = { outfit: 'klassik' };
+    this.current.appearance = { outfit: 'klassik', unlockedOutfits: [] };
+    this.current.christmas = createDefaultChristmasSave();
     this.current.stats.distanceFootM = 0;
     this.current.stats.distanceCarM = 0;
     this.current.stats.moneyEarned = 0;
@@ -1407,10 +1437,35 @@ export class SaveManager {
     return found;
   }
 
-  /** Aktuellen Look (Outfit) setzen. */
+  /** Aktuellen Look (Outfit) setzen (gesperrte Bonus-Outfits werden ignoriert). */
   setOutfit(id: string): void {
     if (!isOutfitId(id)) return;
+    if (!this.isOutfitUnlocked(id)) return;
     this.current.appearance.outfit = id;
+  }
+
+  /** Prüft, ob ein Outfit im Kleiderschrank verfügbar ist (Basis immer, Bonus per Weihnachtsfortschritt). */
+  isOutfitUnlocked(id: string): boolean {
+    if (!isOutfitId(id)) return false;
+    const unlocked = this.current.appearance.unlockedOutfits;
+    return (
+      isChristmasOutfitUnlocked(id, this.current.christmas) ||
+      (unlocked as readonly string[]).includes(id)
+    );
+  }
+
+  /** Schaltet ein Bonus-Outfit frei (true = neu freigeschaltet). */
+  unlockOutfit(id: string): boolean {
+    if (!isOutfitId(id)) return false;
+    const unlocked = this.current.appearance.unlockedOutfits;
+    if ((unlocked as readonly string[]).includes(id)) return false;
+    this.current.appearance.unlockedOutfits = [...unlocked, id];
+    return true;
+  }
+
+  /** Weihnachts-Fortschritt additiv aktualisieren (bereinigt wie beim Laden). */
+  updateChristmas(patch: Partial<ChristmasSave>): void {
+    this.current.christmas = sanitizeChristmasSave({ ...this.current.christmas, ...patch });
   }
 
   get outfit(): OutfitId {
@@ -1751,6 +1806,9 @@ export class SaveManager {
     }
     if (patch.carCameraRecenter !== undefined && isValidCarCameraRecenter(patch.carCameraRecenter)) {
       this.current.settings.carCameraRecenter = patch.carCameraRecenter;
+    }
+    if (patch.christmasMode !== undefined && typeof patch.christmasMode === 'boolean') {
+      this.current.settings.christmasMode = patch.christmasMode;
     }
     this.mirrorLegacySettings();
   }

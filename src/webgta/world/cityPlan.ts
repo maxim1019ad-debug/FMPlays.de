@@ -865,6 +865,15 @@ export const POIS: readonly PointOfInterest[] = [
     description: 'Marktplatz im Kronenviertel mit Brunnen, Ständen und Altstadthäusern.',
   },
   {
+    id: 'weihnachtsmarkt-altstadt',
+    name: 'Weihnachtsmarkt Altstadt',
+    kind: 'fun',
+    district: 'altstadt',
+    x: -41.5,
+    z: -680,
+    description: 'Weihnachtsmarkt mit Holzbuden, großem Baum, Glühwein, Geschenken und Weihnachtsmann (v3.6).',
+  },
+  {
     id: 'kronenturm',
     name: 'Kronenturm – Aussichtsturm',
     kind: 'landmark',

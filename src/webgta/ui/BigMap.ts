@@ -134,6 +134,15 @@ export class BigMap {
     this.minimap.setCityLifeTarget(x, z, active, color);
   }
 
+  /** Weihnachten: Markt/Aufgaben-Marker und aktives Ziel (ab v3.6). */
+  setChristmasMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.minimap.setChristmasMarkers(markers);
+  }
+
+  setChristmasTarget(x: number, z: number, active: boolean, color = '#ffd23f'): void {
+    this.minimap.setChristmasTarget(x, z, active, color);
+  }
+
   /** Zeichnet die Karte (nur wenn offen). */
   update(nowMs: number): void {
     if (!this.open || this.disposed) return;

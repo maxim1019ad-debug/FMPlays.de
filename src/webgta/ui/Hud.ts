@@ -753,6 +753,17 @@ export class Hud {
     this.bigMap.setCityLifeTarget(x, z, active, color);
   }
 
+  /** Weihnachten: Markt, Geschenke, Glöckchen und aktives Ziel auf Minimap + großer Karte (ab v3.6). */
+  setChristmasMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.minimap.setChristmasMarkers(markers);
+    this.bigMap.setChristmasMarkers(markers);
+  }
+
+  setChristmasTarget(x: number, z: number, active: boolean, color = '#ffd23f'): void {
+    this.minimap.setChristmasTarget(x, z, active, color);
+    this.bigMap.setChristmasTarget(x, z, active, color);
+  }
+
   setPhoneBadge(count: number): void {
     const safe = Math.max(0, Math.floor(Number.isFinite(count) ? count : 0));
     this.phoneBadgeEl.hidden = safe === 0;
