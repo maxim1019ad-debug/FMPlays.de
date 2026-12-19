@@ -933,3 +933,47 @@
   font-size: 15px;
   color: #ffb3b3;
 }
+
+/* Kapitel-Liste (Kapitel 4–6, wiederholbare Kapitel) */
+.wg-phone-chapters {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.wg-phone-chapter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(125, 211, 252, 0.2);
+  background: rgba(18, 28, 52, 0.55);
+}
+
+.wg-phone-chapter--locked {
+  opacity: 0.55;
+}
+
+.wg-phone-chapter--current {
+  border-color: rgba(255, 210, 63, 0.65);
+}
+
+.wg-phone-chapter--completed {
+  border-color: rgba(125, 255, 178, 0.45);
+}
+
+.wg-phone-chapter .wg-phone-row__body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.wg-phone-btn--small {
+  min-height: 44px;
+  padding: 0 10px;
+  font-size: 12px;
+  white-space: nowrap;
+}

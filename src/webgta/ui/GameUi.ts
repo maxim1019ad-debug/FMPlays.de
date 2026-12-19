@@ -102,6 +102,9 @@ export interface GameUiOptions {
   onCancelJob?(): void;
   /** Handy-App „Notruf“: 110/112 (ab v2.9). */
   onEmergencyCall?(service: 'police' | 'fire' | 'ambulance'): { ok: boolean; reason?: string };
+  /** Handy-Missionen-App: Kapitel wiederholen bzw. laufende Story-Mission abbrechen. */
+  onReplayChapter?(chapterIndex: number): void;
+  onCancelStoryMission?(): void;
   /** Daten für die Handy-Karte (Spieler, Missionen, Ziel). */
   getPhoneMapModel?(): PhoneMapModel;
   /** Daten für die Handy-App „Missionen/Story“. */
@@ -367,6 +370,8 @@ export class GameUi {
       onStartJob: (jobId) => options.onStartJob?.(jobId),
       onCancelJob: () => options.onCancelJob?.(),
       onEmergencyCall: (service) => options.onEmergencyCall?.(service) ?? { ok: false, reason: 'unavailable' },
+      onReplayChapter: (chapterIndex) => options.onReplayChapter?.(chapterIndex),
+      onCancelStoryMission: () => options.onCancelStoryMission?.(),
       onCallCar: (specId) => {
         const result = options.onCallCar?.(specId) ?? {
           ok: false,

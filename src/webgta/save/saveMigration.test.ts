@@ -171,3 +171,44 @@ test('v2-Spielstand mit Story wird geladen; unbekannte Version startet weiterhin
   assert.equal(old.status, 'version');
   assert.equal(old.state.player.cash, 500);
 });
+
+test('v2.9-Spielstand (Kapitel 1-3, altes Story-Feld) lädt weiter und bekommt Kapitel-4-6-Felder additiv', () => {
+  const storage = new MemoryStorage();
+  const oldStory = {
+    started: false,
+    finished: true,
+    chapterIndex: 3,
+    beatIndex: 0,
+    completedBeats: ['ch1-card', 'ch3-decision-finale', 'ch3-ending'],
+    decisions: { kalle: 'verpfeifen', finale: 'aussage' },
+    ending: 'kronzeuge',
+    endingsSeen: ['kronzeuge'],
+    attempts: {},
+    skippedMissions: [],
+  };
+  storage.setItem(
+    SAVE_KEY,
+    JSON.stringify({
+      version: 2,
+      savedAt: 123,
+      player: { cash: 4321 },
+      missions: { completed: ['delivery', 'shadow', 'heist', 'race', 'escape'] },
+      story: oldStory,
+    }),
+  );
+  const manager = new SaveManager({ storage, browserTimer: false });
+  assert.equal(manager.status, 'ok');
+  const story = manager.state.story;
+  assert.equal(story.finished, true);
+  assert.equal(story.ending, 'kronzeuge');
+  assert.deepEqual(story.endingsSeen, ['kronzeuge']);
+  assert.deepEqual(story.completedStoryMissions, []);
+  assert.deepEqual(story.skippedStoryMissions, []);
+  assert.deepEqual(story.chapterTimesSec, {});
+  assert.equal(story.replayChapterIndex, null);
+  assert.equal(story.replayBeatIndex, 0);
+  // Gültige Beats bleiben erhalten, der entfernte ch3-ending wird sauber verworfen.
+  assert.equal(story.completedBeats.includes('ch1-card'), true);
+  assert.equal(story.completedBeats.includes('ch3-ending'), false);
+  assert.equal(manager.state.player.cash, 4321);
+});

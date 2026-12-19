@@ -62,6 +62,17 @@ export interface WebGtaEvents {
     message: string;
   };
 
+  // Story-Missionen Kapitel 4–6 (eigener Zustandsautomat, additiv)
+  onStoryMissionUpdate: {
+    missionId: string;
+    status: 'started' | 'step' | 'decision' | 'decisionMade' | 'completed' | 'failed' | 'cancelled';
+    stepIndex: number;
+    stepTotal: number;
+    timeLeftSec: number | null;
+    message: string;
+    rewardCash?: number;
+  };
+
   // Kampf
   onWeaponFire: {
     weaponId: WeaponId;

@@ -18,6 +18,9 @@ export const STORY_CHAPTER_ANCHORS: readonly StoryChapterAnchor[] = [
   { x: -160, z: -80, label: 'Neon Heights – Kurierstand' },
   { x: -234, z: 200, label: 'Schrauberei Kalle' },
   { x: -240, z: 604, label: 'Hafenkai Eisenkai' },
+  { x: 169, z: -680, label: 'Polizeiwache Altstadt' },
+  { x: 646, z: -120, label: 'Casino Neon Bay' },
+  { x: 120, z: -672, label: 'Kronenturm – Finale' },
 ];
 
 /** Fahr-Missionen: Teleport setzt den Spieler in ein passendes Auto am Start. */
@@ -57,6 +60,19 @@ export function getStoryBeatTarget(beat: StoryBeat, chapterIndex: number): NavTa
         requiresVehicle: false,
         heading: def.start.yaw,
       },
+    };
+  }
+  if (beat.kind === 'storyMission') {
+    // Wird normalerweise vom StoryDirector über die Story-Mission aufgelöst; Fallback: Kapitelanker.
+    const anchor = STORY_CHAPTER_ANCHORS[chapterIndex] ?? STORY_CHAPTER_ANCHORS[0]!;
+    return {
+      id: `story-${beat.id}`,
+      x: anchor.x,
+      z: anchor.z,
+      label: anchor.label,
+      requiresVehicle: false,
+      kind: 'story',
+      start: { x: anchor.x, z: anchor.z, label: anchor.label, requiresVehicle: false },
     };
   }
   if (beat.kind === 'ending') {

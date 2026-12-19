@@ -1,6 +1,8 @@
 import type { MissionId } from '../missions/types';
 import type { SafehouseId } from '../gameplay/safehouseData';
 import { VEHICLE_SPECS } from '../vehicle/vehicleData';
+import { STORY_MISSION_DEFS, STORY_MISSION_ORDER } from '../story/missions/storyMissionsData';
+import type { StoryMissionId } from '../story/missions/storyMissionTypes';
 
 /**
  * In-Game-Handy: reiner Zustand (ohne DOM/Three), damit testbar.
@@ -437,6 +439,18 @@ export const PHONE_STORY_CONTACTS: Readonly<Record<string, PhoneScriptContact>> 
     role: 'Autohaus Neon Bay',
     info: 'Skyline-Allee, Neon Heights. Verkauft Autos und zahlt 60 % beim Rückkauf.',
   },
+  ida: {
+    id: 'ida',
+    name: 'Kommissarin Ida Kern',
+    role: 'Polizeiwache Altstadt',
+    info: 'Ermittlerin für Kapitel 4–6. Führt dich durch Altstadt, Lindenpark und zum Finale am Kronenturm.',
+  },
+  vince: {
+    id: 'vince',
+    name: 'Vince Marlow',
+    role: 'Kontakt auf dem Neon Strip',
+    info: 'Casino, Kino, Riesenrad. Spielt gern doppelt – in Kapitel 5 brauchst du ihn trotzdem.',
+  },
 };
 
 function toMessage(script: PhoneScript, at: number, read = false): PhoneMessage {
@@ -540,6 +554,110 @@ export function missionCompletedScripts(missionId: MissionId): PhoneScript[] {
   ];
 }
 
+/** Kurzinfos für Kapitel 4–6 (Kontakt, Funktext, Antworten). */
+const STORY_MISSION_LINES: Readonly<Record<StoryMissionId, { start: string; done: string }>> = {
+  'ch4-fluesterpost': {
+    start: 'Flüsterpost: Der Zeuge ist im Krone & Kelle. Schleichen, zuhören, Notiz holen – dann ab zur Polizeiwache Altstadt.',
+    done: 'Die Notiz ist bei mir. Damit haben wir endlich etwas in der Hand.',
+  },
+  'ch4-kalte-spur': {
+    start: 'Kalte Spur: Am Marktplatz warten Schützen. Deckung halten, zwei Wellen ausschalten, Beweise am Kronenturm sichern.',
+    done: 'Beweise gesichert. Der Mordfall ist keiner mehr ohne Namen.',
+  },
+  'ch4-fussjagd': {
+    start: 'Der Zeuge rennt! Bleib zu Fuß an ihm dran und bring ihn zur Wache.',
+    done: 'Zeuge in Sicherheit. Gute Beinarbeit.',
+  },
+  'ch4-motorradjagd': {
+    start: 'Schnapp dir das Motorrad am Kronenring. Fünf Checkpoints, ein Zeitlimit – fahr sauber!',
+    done: 'Fluchtwagen gestellt. Das Motorrad ist deins.',
+  },
+  'ch4-schrotflinte': {
+    start: 'Die Wache Altstadt wird gestürmt! Deckung, zwei Wellen aufhalten, Schrotflinte aus dem Waffenschrank holen.',
+    done: 'Wache gehalten. Die Schrotflinte ist freigeschaltet.',
+  },
+  'ch4-anklage': {
+    start: 'Komm zur Wache Altstadt und entscheide, wen du beschuldigst. Diese Wahl bleibt.',
+    done: 'Die Anklage steht. Jetzt muss sie halten.',
+  },
+  'ch5-casino-glueck': {
+    start: 'Casino Neon Bay: erst am Tisch ruhig bleiben, dann Foyer sichern und den Tresor leeren.',
+    done: 'Der Tresor ist leer. Vince zahlt – diesmal.',
+  },
+  'ch5-neon-rennen': {
+    start: 'Neon-Rennen! Fünf Checkpoints auf dem Strip mit dem Vipera RS. Zeig ihnen, wer fährt.',
+    done: 'Starker Lauf. Der Strip redet über dich.',
+  },
+  'ch5-vince-auftrag': {
+    start: 'Fahr zum Kino und bleib am Kurier dran. Die Übergabe am Riesenrad will ich sehen.',
+    done: 'Gute Beobachtung. Das war kein normaler Kurier.',
+  },
+  'ch5-verrat': {
+    start: 'Vince hat dich reingelegt. Entscheide, was du tust – und wehr dich am Neonrad.',
+    done: 'Hinterhalt überstanden. Vince wird sich erinnern.',
+  },
+  'ch5-fahndungsspitze': {
+    start: 'Vier Sterne! Bring den Vipera RS in die Tiefgarage in der Lagunenbucht.',
+    done: 'Fahndung abgeschüttelt. Sauber verschwunden.',
+  },
+  'ch5-doppelspiel': {
+    start: 'Triff Vince im Kino, halt den Hinterhalt auf und verschwinde zum Anleger an der Lagune.',
+    done: 'Doppelspiel gewonnen. Der Vipera RS steht in deiner Garage.',
+  },
+  'ch6-stadion-sturm': {
+    start: 'Lindenstadion: SWAT am Tor. Deckung halten, zwei Wellen aufhalten, Akte sichern.',
+    done: 'Akte gesichert. Der Kronenturm ist das letzte Ziel.',
+  },
+  'ch6-kronenturm': {
+    start: 'Ersteig den Kronenturm und räum die Schützen auf der Plattform aus.',
+    done: 'Plattform gesichert. Aber die Fahndung schickt ihren Heli.',
+  },
+  'ch6-heli-flucht': {
+    start: 'Helikopter am Helipad Lagune nehmen und unter Fahndung zum Kronenturm fliegen.',
+    done: 'Du bist am Turm. Der Landweg ist dicht.',
+  },
+  'ch6-lagunenflucht': {
+    start: 'Rennboot am Anleger Lagunenbucht nehmen und auf die offene Lagune fahren.',
+    done: 'Raus auf dem Wasser. Jetzt zählt nur noch deine Entscheidung.',
+  },
+  'ch6-letzte-entscheidung': {
+    start: 'Kronenturm. Letzte Entscheidung. Was du tust – und was du vorher getan hast – bestimmt das Ende.',
+    done: 'Die Nacht ist vorbei. Sieh dir dein Ende an.',
+  },
+};
+
+export function storyMissionStartedScripts(missionId: StoryMissionId): PhoneScript[] {
+  const def = STORY_MISSION_DEFS[missionId];
+  return [
+    {
+      id: `m:story-mission-start:${missionId}`,
+      threadId: def.contactId,
+      senderName: def.contactName,
+      text: STORY_MISSION_LINES[missionId].start,
+      replies: ['Bin unterwegs.', 'Verstanden.'],
+    },
+  ];
+}
+
+export function storyMissionCompletedScripts(missionId: StoryMissionId): PhoneScript[] {
+  const def = STORY_MISSION_DEFS[missionId];
+  const rewardParts = [`+$${def.reward.cash}`];
+  if (def.reward.vehicleName) rewardParts.push(`Fahrzeug: ${def.reward.vehicleName}`);
+  if (def.reward.weaponName) rewardParts.push(`Waffe: ${def.reward.weaponName}`);
+  return [
+    {
+      id: `m:story-mission-done:${missionId}`,
+      threadId: def.contactId,
+      senderName: def.contactName,
+      text: `${STORY_MISSION_LINES[missionId].done} Belohnung: ${rewardParts.join(' · ')}.`,
+      replies: ['Danke.', 'Was kommt als Nächstes?'],
+    },
+  ];
+}
+
+/** Alle Story-Missions-IDs in Kapitel-Reihenfolge (für Handy-Liste/Tests). */
+export const PHONE_STORY_MISSION_ORDER: readonly StoryMissionId[] = STORY_MISSION_ORDER;
+
 /** Nachricht beim Betreten eines neuen Story-Kapitels (chapterIndex = neues Kapitel). */
 export function storyChapterScript(chapterIndex: number): PhoneScript | null {
   if (chapterIndex === 1) {
@@ -560,7 +678,34 @@ export function storyChapterScript(chapterIndex: number): PhoneScript | null {
       replies: ['Ich bin bereit.', 'Auf geht’s.'],
     };
   }
-  if (chapterIndex >= 3) {
+  if (chapterIndex === 3) {
+    return {
+      id: 'm:chapter:4',
+      threadId: 'ida',
+      senderName: 'Kommissarin Ida Kern',
+      text: 'Kapitel 4: Kronen und Kugeln. Ich warte an der Polizeiwache Altstadt. Am Marktplatz ist etwas passiert – wir brauchen dich.',
+      replies: ['Ich komm zur Altstadt.', 'Was ist passiert?'],
+    };
+  }
+  if (chapterIndex === 4) {
+    return {
+      id: 'm:chapter:5',
+      threadId: 'vince',
+      senderName: 'Vince Marlow',
+      text: 'Kapitel 5: Neon Strip. Hier liegt Geld auf der Straße – und im Casino. Melde dich am Kino Lichtspielhaus, ich hab einen Plan.',
+      replies: ['Ich bin dabei.', 'Was springt für mich raus?'],
+    };
+  }
+  if (chapterIndex === 5) {
+    return {
+      id: 'm:chapter:6',
+      threadId: 'ida',
+      senderName: 'Kommissarin Ida Kern',
+      text: 'Kapitel 6: Finale Lindenpark. Die Zentrale steckt im Lindenstadion. Danach entscheidet der Kronenturm. Sei bereit.',
+      replies: ['Ich bin bereit.', 'Auf zum Finale.'],
+    };
+  }
+  if (chapterIndex === 6) {
     return {
       id: 'm:chapter:ende',
       threadId: 'mara',

@@ -1,11 +1,15 @@
+import type { StoryMissionId } from './missions/storyMissionTypes';
 import type {
   StoryBeat,
   StoryChapter,
+  StoryChapterSummaryBeat,
   StoryDecisionBeat,
   StoryDecisionId,
   StoryEndingDef,
   StoryEndingId,
   StoryMissionBeat,
+  StoryRewardBeat,
+  StoryStoryMissionBeat,
 } from './storyTypes';
 
 /**
@@ -13,6 +17,9 @@ import type {
  * Kapitel 1: Ankunft in Neon Bay – Nachtkurier (Mara).
  * Kapitel 2: Offene Rechnungen – Schattenfahrt, Heisse Ware, Entscheidung bei Kalle.
  * Kapitel 3: Letzte Runde – Kuestenjagd, Schmutzige Fracht, finale Entscheidung.
+ * Kapitel 4: Kronen und Kugeln – Altstadt Kronenviertel (Kommissarin Ida Kern).
+ * Kapitel 5: Neon Strip – Casino, Rennen, Vince (Vince Marlow).
+ * Kapitel 6: Finale Lindenpark – Stadion, Kronenturm, Lagune, mehrere Enden.
  */
 
 export const STORY_CHAPTERS: readonly StoryChapter[] = [
@@ -243,29 +250,563 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         ],
       },
       {
-        id: 'ch3-ending',
+        id: 'ch3-summary',
+        kind: 'chapterSummary',
+        chapterLabel: 'Kapitel 3',
+        title: 'Letzte Runde',
+        text: 'Kapitel 3 abgeschlossen. In der Altstadt wartet ein neuer Fall auf dich.',
+      },
+    ],
+  },
+  {
+    id: 'kronen-und-kugeln',
+    number: 4,
+    title: 'Kronen und Kugeln',
+    subtitle: 'Intrigen, ein Mordfall und eine Anklage in der Altstadt.',
+    beats: [
+      {
+        id: 'ch4-card',
+        kind: 'chapterCard',
+        chapterLabel: 'Kapitel 4',
+        title: 'Kronen und Kugeln',
+        subtitle: 'Die Altstadt schweigt. Aber nicht mehr lange.',
+        durationSec: 3,
+      },
+      {
+        id: 'ch4-ida-intro',
+        kind: 'dialogue',
+        speaker: 'Kommissarin Ida Kern',
+        portrait: 'IK',
+        lines: [
+          'Ich bin Ida Kern von der Polizeiwache Altstadt. Du bist neu hier – gut.',
+          'Am Marktplatz ist ein Mann verschwunden. Die Spuren führen durch das Rathaus und das Restaurant Krone & Kelle.',
+          'Hör dich um, aber mach kein Aufsehen. Die halbe Altstadt steckt mit drin.',
+        ],
+        camera: {
+          id: 'cam-ch4-intro',
+          durationSec: 6,
+          from: { x: -70, y: 14, z: -700, tx: -40, ty: 2, tz: -680 },
+          to: { x: -20, y: 7, z: -672, tx: -40, ty: 1.5, tz: -680 },
+        },
+      },
+      {
+        id: 'ch4-ida-radio',
+        kind: 'radio',
+        speaker: 'Ida Kern',
+        channel: 'FUNK',
+        lines: [
+          'Erste Spur: Der Zeuge sitzt im Krone & Kelle. Sei vorsichtig, die Wache beobachtet den Marktplatz.',
+          'Bring mir die Notiz. Dann sehen wir weiter.',
+        ],
+      },
+      {
+        id: 'ch4-mission-fluesterpost',
+        kind: 'storyMission',
+        missionId: 'ch4-fluesterpost',
+        title: 'Flüsterpost',
+        briefing: 'Marktplatz → Restaurant Krone & Kelle (schleichen) → Polizeiwache Altstadt.',
+      },
+      {
+        id: 'ch4-reward-fluesterpost',
+        kind: 'reward',
+        title: 'Belohnung: Flüsterpost',
+        text: 'Ida legt dir einen Umschlag auf den Tresen. Die Spur ist heiß.',
+        cash: 900,
+      },
+      {
+        id: 'ch4-mara-radio',
+        kind: 'radio',
+        speaker: 'Mara',
+        channel: 'FUNK',
+        lines: [
+          'Am Marktplatz ist es eskaliert. Ein Mordfall – und die Schützen sind noch da.',
+          'Schieß zurück, aber bleib in Deckung. Und sichere die Beweise am Kronenturm.',
+        ],
+        camera: {
+          id: 'cam-ch4-spur',
+          durationSec: 5,
+          from: { x: -50, y: 16, z: -704, tx: -40, ty: 1.5, tz: -680 },
+          to: { x: 30, y: 9, z: -690, tx: 60, ty: 3, tz: -680 },
+        },
+      },
+      {
+        id: 'ch4-mission-kalte-spur',
+        kind: 'storyMission',
+        missionId: 'ch4-kalte-spur',
+        title: 'Kalte Spur',
+        briefing: 'Geh in Deckung, schalte die Schützen am Markt aus und sichere die Beweise am Kronenturm.',
+      },
+      {
+        id: 'ch4-reward-kalte-spur',
+        kind: 'reward',
+        title: 'Belohnung: Kalte Spur',
+        text: 'Die Beweise sind gesichert. Jetzt fehlt nur noch der Zeuge.',
+        cash: 1100,
+      },
+      {
+        id: 'ch4-mission-fussjagd',
+        kind: 'storyMission',
+        missionId: 'ch4-fussjagd',
+        title: 'Verfolgung zu Fuß',
+        briefing: 'Verfolg den Zeugen zu Fuß über den Kronenring und bring ihn zur Wache.',
+      },
+      {
+        id: 'ch4-mission-motorradjagd',
+        kind: 'storyMission',
+        missionId: 'ch4-motorradjagd',
+        title: 'Motorradjagd',
+        briefing: 'Schnapp dir das Motorrad und jag den Fluchtwagen durch fünf Checkpoints der Altstadt.',
+      },
+      {
+        id: 'ch4-reward-motorradjagd',
+        kind: 'reward',
+        title: 'Belohnung: Motorradjagd',
+        text: 'Der Fluchtwagen steht. Das Motorrad gehört jetzt dir – samt Garage-Platz.',
+        cash: 1300,
+        vehicleSpecId: 'roadRebel',
+        vehicleName: 'Road Rebel',
+      },
+      {
+        id: 'ch4-kalle-radio',
+        kind: 'radio',
+        speaker: 'Kalle',
+        channel: 'FUNK',
+        lines: [
+          'Die Wache Altstadt wird gestürmt. Die wollen die Beweise verschwinden lassen!',
+          'Halt sie auf. Im Waffenschrank liegt eine Schrotflinte – die kannste gebrauchen.',
+        ],
+        camera: {
+          id: 'cam-ch4-wache',
+          durationSec: 5,
+          from: { x: 210, y: 12, z: -700, tx: 169, ty: 2, tz: -680 },
+          to: { x: 185, y: 6, z: -690, tx: 169, ty: 1.5, tz: -680 },
+        },
+      },
+      {
+        id: 'ch4-mission-schrotflinte',
+        kind: 'storyMission',
+        missionId: 'ch4-schrotflinte',
+        title: 'Überfall mit der Schrotflinte',
+        briefing: 'Deckung vor der Wache, zwei Wellen Angreifer aufhalten, Schrotflinte aus dem Waffenschrank holen.',
+      },
+      {
+        id: 'ch4-reward-schrotflinte',
+        kind: 'reward',
+        title: 'Belohnung: Schrotflinte',
+        text: 'Die Wache hält. Die Schrotflinte ist ab jetzt in deinem Waffenslot (Taste 4).',
+        cash: 1400,
+        weaponId: 'shotgun',
+        weaponName: 'Schrotflinte',
+      },
+      {
+        id: 'ch4-mission-anklage',
+        kind: 'storyMission',
+        missionId: 'ch4-anklage',
+        title: 'Wen beschuldigst du?',
+        briefing: 'Geh zur Polizeiwache Altstadt und entscheide, wen du im Fall am Marktplatz beschuldigst.',
+      },
+      {
+        id: 'ch4-reward-anklage',
+        kind: 'reward',
+        title: 'Belohnung: Anklage',
+        text: 'Die Akte ist geschlossen. Deine Anklage wird Neon Bay noch verfolgen.',
+        cash: 1500,
+      },
+      {
+        id: 'ch4-outro',
+        kind: 'dialogue',
+        speaker: 'Kommissarin Ida Kern',
+        portrait: 'IK',
+        lines: [
+          'Das war erst der Anfang. Auf dem Neon Strip zieht jemand ganz eigene Fäden.',
+          'Ein Kontakt namens Vince hat nach dir gefragt. Sei vorsichtig – er spielt gern doppelt.',
+        ],
+        camera: {
+          id: 'cam-ch4-outro',
+          durationSec: 5,
+          from: { x: 190, y: 9, z: -668, tx: 169, ty: 1.5, tz: -680 },
+          to: { x: 176, y: 4, z: -674, tx: 169, ty: 1.5, tz: -680 },
+        },
+      },
+      {
+        id: 'ch4-summary',
+        kind: 'chapterSummary',
+        chapterLabel: 'Kapitel 4',
+        title: 'Kronen und Kugeln',
+        text: 'Kapitel 4 abgeschlossen. Der Neon Strip ruft – Vince wartet am Kino.',
+      },
+    ],
+  },
+  {
+    id: 'neon-strip',
+    number: 5,
+    title: 'Neon Strip',
+    subtitle: 'Casino, Rennen und ein Kontakt, der doppelt spielt.',
+    beats: [
+      {
+        id: 'ch5-card',
+        kind: 'chapterCard',
+        chapterLabel: 'Kapitel 5',
+        title: 'Neon Strip',
+        subtitle: 'Hier leuchtet alles – auch die Lügen.',
+        durationSec: 3,
+      },
+      {
+        id: 'ch5-vince-intro',
+        kind: 'dialogue',
+        speaker: 'Vince Marlow',
+        portrait: 'VM',
+        lines: [
+          'Vince Marlow. Türen, Karten, Autos – ich bin der Mann für den Neon Strip.',
+          'Im Casino Neon Bay liegt genug auf dem Tisch, dass sich ein kleiner Überfall lohnt.',
+          'Ein Tipp: Wer am Tisch die Nerven verliert, verliert alles. Also bleib ruhig.',
+        ],
+        camera: {
+          id: 'cam-ch5-intro',
+          durationSec: 6,
+          from: { x: 608, y: 15, z: -150, tx: 646, ty: 3, tz: -120 },
+          to: { x: 626, y: 7, z: -134, tx: 646, ty: 2, tz: -120 },
+        },
+      },
+      {
+        id: 'ch5-vince-radio',
+        kind: 'radio',
+        speaker: 'Vince',
+        channel: 'FUNK',
+        lines: [
+          'Kopfhörer rein: Erst rein ins Casino, dann den Einsatz am Tisch verdoppeln.',
+          'Und wenn die Wachen kommen – nicht zimperlich.',
+        ],
+      },
+      {
+        id: 'ch5-mission-casino-glueck',
+        kind: 'storyMission',
+        missionId: 'ch5-casino-glueck',
+        title: 'Casino-Ueberfall',
+        briefing: 'Casino Neon Bay: am Tisch die Nerven behalten, Foyer sichern, Tresor leeren.',
+      },
+      {
+        id: 'ch5-reward-casino-glueck',
+        kind: 'reward',
+        title: 'Belohnung: Casino-Ueberfall',
+        text: 'Der Tresor ist leer und Vince grinst. Der Einsatz ist deiner.',
+        cash: 1800,
+      },
+      {
+        id: 'ch5-mission-neon-rennen',
+        kind: 'storyMission',
+        missionId: 'ch5-neon-rennen',
+        title: 'Neon-Rennen',
+        briefing: 'Rennen auf dem Neon Strip: fünf Checkpoints mit dem Vipera RS, bevor die Zeit abläuft.',
+      },
+      {
+        id: 'ch5-reward-neon-rennen',
+        kind: 'reward',
+        title: 'Belohnung: Neon-Rennen',
+        text: 'Die Menge tobt. Auf dem Neon Strip kennt dich jetzt jeder.',
+        cash: 2000,
+      },
+      {
+        id: 'ch5-vince-radio2',
+        kind: 'radio',
+        speaker: 'Vince',
+        channel: 'FUNK',
+        lines: [
+          'Ein Kurier fährt vom Kino zum Riesenrad. Fahr hinterher und schau dir die Übergabe an.',
+          'Was du dort siehst, gefällt dir vielleicht nicht.',
+        ],
+        camera: {
+          id: 'cam-ch5-rad',
+          durationSec: 5,
+          from: { x: 620, y: 14, z: -470, tx: 680, ty: 14, tz: -440 },
+          to: { x: 650, y: 8, z: -456, tx: 680, ty: 10, tz: -440 },
+        },
+      },
+      {
+        id: 'ch5-mission-vince-auftrag',
+        kind: 'storyMission',
+        missionId: 'ch5-vince-auftrag',
+        title: 'Vinces Kurier',
+        briefing: 'Fahr zum Kino, verfolg den Kurier zum Riesenrad und beobachte die Übergabe.',
+      },
+      {
+        id: 'ch5-mission-verrat',
+        kind: 'storyMission',
+        missionId: 'ch5-verrat',
+        title: 'Verrat',
+        briefing: 'Am Neonrad warten Vinces Leute. Entscheide, wie du mit dem Verrat umgehst, und wehr dich.',
+      },
+      {
+        id: 'ch5-reward-verrat',
+        kind: 'reward',
+        title: 'Belohnung: Verrat',
+        text: 'Der Hinterhalt ist vorbei. Vince wird sich an deine Entscheidung erinnern.',
+        cash: 2200,
+      },
+      {
+        id: 'ch5-mara-radio',
+        kind: 'radio',
+        speaker: 'Mara',
+        channel: 'FUNK',
+        lines: [
+          'Der Alarm im Casino hat die ganze Stadt geweckt. Die Fahndung läuft heiß – vier Sterne!',
+          'Bring den Vipera RS in die Tiefgarage in der Lagunenbucht. Beeil dich!',
+        ],
+        camera: {
+          id: 'cam-ch5-escape',
+          durationSec: 5,
+          from: { x: 600, y: 13, z: -380, tx: 640, ty: 2, tz: -400 },
+          to: { x: 622, y: 6, z: -392, tx: 640, ty: 2, tz: -400 },
+        },
+      },
+      {
+        id: 'ch5-mission-fahndungsspitze',
+        kind: 'storyMission',
+        missionId: 'ch5-fahndungsspitze',
+        title: 'Flucht mit Fahndungsspitze',
+        briefing: 'Fahndung läuft heiß: Bring den Vipera RS in die Lagunenbucht und verschwinde in der Tiefgarage.',
+      },
+      {
+        id: 'ch5-reward-fahndungsspitze',
+        kind: 'reward',
+        title: 'Belohnung: Flucht',
+        text: 'Motor aus, Licht aus. Die Fahndung verliert deine Spur.',
+        cash: 2400,
+      },
+      {
+        id: 'ch5-mission-doppelspiel',
+        kind: 'storyMission',
+        missionId: 'ch5-doppelspiel',
+        title: 'Doppelspiel',
+        briefing: 'Triff Vince im Kino, halte den Hinterhalt auf und fliehe zum Anleger an der Lagune.',
+      },
+      {
+        id: 'ch5-reward-doppelspiel',
+        kind: 'reward',
+        title: 'Belohnung: Doppelspiel',
+        text: 'Vince ist raus – der Vipera RS steht jetzt in deiner Garage.',
+        cash: 2600,
+        vehicleSpecId: 'viperaRS',
+        vehicleName: 'Vipera RS',
+      },
+      {
+        id: 'ch5-outro',
+        kind: 'dialogue',
+        speaker: 'Vince Marlow',
+        portrait: 'VM',
+        lines: [
+          'Ich gebe zu: Ich habe falsch gespielt. Aber jetzt spielen wir auf derselben Seite.',
+          'Ida hat herausgefunden, wo die Gegenseite steckt: im Lindenstadion. Das Finale gehört dir.',
+        ],
+        camera: {
+          id: 'cam-ch5-outro',
+          durationSec: 5,
+          from: { x: 620, y: 9, z: 54, tx: 646, ty: 1.5, tz: 40 },
+          to: { x: 634, y: 4, z: 46, tx: 646, ty: 1.5, tz: 40 },
+        },
+      },
+      {
+        id: 'ch5-summary',
+        kind: 'chapterSummary',
+        chapterLabel: 'Kapitel 5',
+        title: 'Neon Strip',
+        text: 'Kapitel 5 abgeschlossen. Das Finale wartet in Lindenpark und am Kronenturm.',
+      },
+    ],
+  },
+  {
+    id: 'finale-lindenpark',
+    number: 6,
+    title: 'Finale Lindenpark',
+    subtitle: 'Stadion, Kronenturm, Lagune – und dein Ende.',
+    beats: [
+      {
+        id: 'ch6-card',
+        kind: 'chapterCard',
+        chapterLabel: 'Kapitel 6',
+        title: 'Finale Lindenpark',
+        subtitle: 'Alles läuft auf eine letzte Nacht hinaus.',
+        durationSec: 3,
+      },
+      {
+        id: 'ch6-ida-intro',
+        kind: 'dialogue',
+        speaker: 'Kommissarin Ida Kern',
+        portrait: 'IK',
+        lines: [
+          'Wir haben sie: Die Zentrale liegt im Lindenstadion. SWAT hält den Vorplatz.',
+          'Hol die Akte. Danach entscheidest du, wie Neon Bay ausgeht – und ich stehe daneben.',
+        ],
+        camera: {
+          id: 'cam-ch6-intro',
+          durationSec: 6,
+          from: { x: -670, y: 16, z: -340, tx: -680, ty: 4, tz: -360 },
+          to: { x: -652, y: 8, z: -368, tx: -680, ty: 3, tz: -360 },
+        },
+      },
+      {
+        id: 'ch6-ida-radio',
+        kind: 'radio',
+        speaker: 'Ida Kern',
+        channel: 'FUNK',
+        lines: [
+          'Stadion-Vorplatz: SWAT in zwei Wellen. Bleib in Deckung und hol die Akte aus dem Stadion.',
+          'Wir zählen auf dich.',
+        ],
+      },
+      {
+        id: 'ch6-mission-stadion-sturm',
+        kind: 'storyMission',
+        missionId: 'ch6-stadion-sturm',
+        title: 'Sturm aufs Lindenstadion',
+        briefing: 'Vorplatz sicherm, SWAT in zwei Wellen aufhalten, Akte aus dem Stadion holen.',
+      },
+      {
+        id: 'ch6-reward-stadion-sturm',
+        kind: 'reward',
+        title: 'Belohnung: Lindenstadion',
+        text: 'Die Akte nennt einen Ort: den Kronenturm in der Altstadt.',
+        cash: 2800,
+      },
+      {
+        id: 'ch6-kalle-radio',
+        kind: 'radio',
+        speaker: 'Kalle',
+        channel: 'FUNK',
+        lines: [
+          'Der Kronenturm ist ihre letzte Festung. Oben warten Schützen.',
+          'Ersteig den Turm und räum die Plattform. Ich schick dir Verstärkung, sobald ich kann.',
+        ],
+        camera: {
+          id: 'cam-ch6-turm',
+          durationSec: 5,
+          from: { x: 70, y: 26, z: -650, tx: 120, ty: 22, tz: -680 },
+          to: { x: 100, y: 14, z: -664, tx: 120, ty: 16, tz: -680 },
+        },
+      },
+      {
+        id: 'ch6-mission-kronenturm',
+        kind: 'storyMission',
+        missionId: 'ch6-kronenturm',
+        title: 'Der Kronenturm',
+        briefing: 'Turm ersteigen und die Schützen auf der Plattform in zwei Wellen ausschalten.',
+      },
+      {
+        id: 'ch6-reward-kronenturm',
+        kind: 'reward',
+        title: 'Belohnung: Kronenturm',
+        text: 'Die Plattform ist gesichert. Doch die Fahndung schickt ihren Heli.',
+        cash: 3000,
+      },
+      {
+        id: 'ch6-mission-heli-flucht',
+        kind: 'storyMission',
+        missionId: 'ch6-heli-flucht',
+        title: 'Heli über Lindenpark',
+        briefing: 'Helikopter am Helipad Lagune nehmen und unter Fahndung zum Kronenturm fliegen.',
+      },
+      {
+        id: 'ch6-reward-heli-flucht',
+        kind: 'reward',
+        title: 'Belohnung: Heli-Flucht',
+        text: 'Der Heli setzt auf. Der Weg zurück ist abgeschnitten – der Landweg ist dicht.',
+        cash: 3200,
+      },
+      {
+        id: 'ch6-mission-lagunenflucht',
+        kind: 'storyMission',
+        missionId: 'ch6-lagunenflucht',
+        title: 'Lagunenflucht',
+        briefing: 'Rennboot am Anleger Lagunenbucht nehmen und auf die offene Lagune fliehen.',
+      },
+      {
+        id: 'ch6-reward-lagunenflucht',
+        kind: 'reward',
+        title: 'Belohnung: Lagunenflucht',
+        text: 'Das Boot schneidet durch die Lagune. Jetzt liegt es nur noch an dir.',
+        cash: 3400,
+      },
+      {
+        id: 'ch6-mara-radio',
+        kind: 'radio',
+        speaker: 'Mara',
+        channel: 'FUNK',
+        lines: [
+          'Das ist er, der Kronenturm. Alles, was du getan hast, führt genau hierher.',
+          'Was du jetzt entscheidest, schreibt die Geschichte von Neon Bay.',
+        ],
+        camera: {
+          id: 'cam-ch6-finale',
+          durationSec: 5,
+          from: { x: 60, y: 30, z: -660, tx: 120, ty: 24, tz: -680 },
+          to: { x: 108, y: 18, z: -668, tx: 120, ty: 18, tz: -680 },
+        },
+      },
+      {
+        id: 'ch6-mission-letzte-entscheidung',
+        kind: 'storyMission',
+        missionId: 'ch6-letzte-entscheidung',
+        title: 'Letzte Entscheidung',
+        briefing: 'Geh zum Kronenturm und entscheide, wie Neon Bay endet.',
+      },
+      {
+        id: 'ch6-reward-letzte-entscheidung',
+        kind: 'reward',
+        title: 'Belohnung: Finale',
+        text: 'Die Nacht ist vorbei. Deine Entscheidung gilt.',
+        cash: 4000,
+      },
+      {
+        id: 'ch6-summary',
+        kind: 'chapterSummary',
+        chapterLabel: 'Kapitel 6',
+        title: 'Finale Lindenpark',
+        text: 'Alle Kapitel abgeschlossen. Sieh dir an, welches Ende du erreicht hast.',
+      },
+      {
+        id: 'ch6-ending',
         kind: 'ending',
       },
     ],
   },
 ];
 
-export const STORY_ENDING_ORDER: readonly StoryEndingId[] = ['kronzeuge', 'neon-koenig', 'nachtfalter'];
+export const STORY_ENDING_ORDER: readonly StoryEndingId[] = [
+  'kronenwaechter',
+  'neon-koenig',
+  'kronzeuge',
+  'lagunenlegende',
+  'nachtfalter',
+];
 
 export const STORY_ENDINGS: Readonly<Record<StoryEndingId, StoryEndingDef>> = {
-  kronzeuge: {
-    id: 'kronzeuge',
-    title: 'Kronzeuge',
-    subtitle: 'Du hast ausgepackt.',
+  kronenwaechter: {
+    id: 'kronenwaechter',
+    title: 'Kronenwaechter',
+    subtitle: 'Die Krone bleibt, wo sie hingehört.',
     description:
-      'Deine Aussage bringt Kalle und seine Bande hinter Gitter. Die Polizei lässt dich laufen – und Neon Bay hat einen neuen Namen auf der Zeugenliste.',
+      'Du hast den richtigen Namen genannt, die Akte übergeben und nebenbei genug Nebenjobs erledigt, dass ganz Neon Bay hinter dir steht. Der Kronenturm leuchtet wieder – als Wahrzeichen einer Stadt, die aufgeräumt hat.',
   },
   'neon-koenig': {
     id: 'neon-koenig',
     title: 'Neon-Koenig',
     subtitle: 'Die Stadt gehört dir.',
     description:
-      'Du hast Kalle gedeckt und die Krone genommen. Von der Lagunenbucht bis zum Hafenkai läuft alles über dich. Neon Bay nennt dich den Neon-Koenig.',
+      'Du hast am Kronenturm die Krone genommen. Von der Lagunenbucht bis zum Hafenkai läuft alles über dich. Neon Bay nennt dich den Neon-Koenig.',
+  },
+  kronzeuge: {
+    id: 'kronzeuge',
+    title: 'Kronzeuge',
+    subtitle: 'Du hast ausgepackt.',
+    description:
+      'Deine Aussage bringt die Bande hinter Gitter. Die Polizei lässt dich laufen – und Neon Bay hat einen neuen Namen auf der Zeugenliste.',
+  },
+  lagunenlegende: {
+    id: 'lagunenlegende',
+    title: 'Lagunenlegende',
+    subtitle: 'Du bist raus aufs Wasser.',
+    description:
+      'Mit dem Boot bist du raus auf die offene Lagune gefahren, die Beute im Rücken und die Fahndung im Rückspiegel. Neon Bay erzählt sich noch lange von dem Fahrer, der einfach verschwand.',
   },
   nachtfalter: {
     id: 'nachtfalter',
@@ -287,6 +828,39 @@ export function getMissionBeats(): StoryMissionBeat[] {
   return out;
 }
 
+/** Alle Story-Missions-Beats (Kapitel 4–6). */
+export function getStoryMissionBeats(): StoryStoryMissionBeat[] {
+  const out: StoryStoryMissionBeat[] = [];
+  for (const chapter of STORY_CHAPTERS) {
+    for (const beat of chapter.beats) {
+      if (beat.kind === 'storyMission') out.push(beat);
+    }
+  }
+  return out;
+}
+
+/** Alle Belohnungs-Beats. */
+export function getRewardBeats(): StoryRewardBeat[] {
+  const out: StoryRewardBeat[] = [];
+  for (const chapter of STORY_CHAPTERS) {
+    for (const beat of chapter.beats) {
+      if (beat.kind === 'reward') out.push(beat);
+    }
+  }
+  return out;
+}
+
+/** Alle Kapitel-Abschluss-Beats. */
+export function getChapterSummaryBeats(): StoryChapterSummaryBeat[] {
+  const out: StoryChapterSummaryBeat[] = [];
+  for (const chapter of STORY_CHAPTERS) {
+    for (const beat of chapter.beats) {
+      if (beat.kind === 'chapterSummary') out.push(beat);
+    }
+  }
+  return out;
+}
+
 /** Alle Entscheidungs-Beats. */
 export function getDecisionBeats(): StoryDecisionBeat[] {
   const out: StoryDecisionBeat[] = [];
@@ -300,6 +874,13 @@ export function getDecisionBeats(): StoryDecisionBeat[] {
 
 export function getDecisionBeat(decisionId: StoryDecisionId): StoryDecisionBeat | null {
   return getDecisionBeats().find((beat) => beat.decisionId === decisionId) ?? null;
+}
+
+/** Mission-ID eines Story-Missions-Beats (oder null). */
+export function getStoryMissionBeatMissionId(beatId: string): StoryMissionId | null {
+  const found = findStoryBeat(beatId);
+  if (!found || found.beat.kind !== 'storyMission') return null;
+  return found.beat.missionId;
 }
 
 export function findStoryBeat(

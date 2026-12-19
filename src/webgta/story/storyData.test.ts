@@ -4,15 +4,26 @@ import {
   STORY_CHAPTERS,
   STORY_ENDINGS,
   STORY_ENDING_ORDER,
+  getChapterSummaryBeats,
   getDecisionBeats,
   getMissionBeats,
-} from './storyData';
+  getRewardBeats,
+  getStoryMissionBeats,
+} from './storyData.ts';
+import { STORY_MISSION_DEFS, STORY_MISSION_ORDER, getStoryMissionsForChapter } from './missions/storyMissionsData.ts';
 
-test('Story hat 3 Kapitel mit den geforderten Titeln und Missionen', () => {
-  assert.equal(STORY_CHAPTERS.length, 3);
+test('Story hat 6 Kapitel mit den geforderten Titeln und Missionen', () => {
+  assert.equal(STORY_CHAPTERS.length, 6);
   assert.deepEqual(
     STORY_CHAPTERS.map((chapter) => chapter.title),
-    ['Ankunft in Neon Bay', 'Offene Rechnungen', 'Letzte Runde'],
+    [
+      'Ankunft in Neon Bay',
+      'Offene Rechnungen',
+      'Letzte Runde',
+      'Kronen und Kugeln',
+      'Neon Strip',
+      'Finale Lindenpark',
+    ],
   );
   assert.deepEqual(
     getMissionBeats().map((beat) => [beat.missionId, beat.title]),
@@ -24,6 +35,57 @@ test('Story hat 3 Kapitel mit den geforderten Titeln und Missionen', () => {
       ['escape', 'Schmutzige Fracht'],
     ],
   );
+  assert.deepEqual(
+    STORY_CHAPTERS.map((chapter) => chapter.number),
+    [1, 2, 3, 4, 5, 6],
+  );
+});
+
+test('Kapitel 4-6 haben 17 Story-Missionen (6/6/5) und alle sind als Beat eingebunden', () => {
+  assert.equal(STORY_MISSION_ORDER.length, 17);
+  assert.ok(STORY_MISSION_ORDER.length >= 15 && STORY_MISSION_ORDER.length <= 20);
+  assert.equal(getStoryMissionsForChapter(4).length, 6);
+  assert.equal(getStoryMissionsForChapter(5).length, 6);
+  assert.equal(getStoryMissionsForChapter(6).length, 5);
+  const beats = getStoryMissionBeats();
+  assert.equal(beats.length, 17);
+  assert.deepEqual(
+    beats.map((beat) => beat.missionId),
+    [...STORY_MISSION_ORDER],
+  );
+  for (const id of STORY_MISSION_ORDER) {
+    const def = STORY_MISSION_DEFS[id];
+    assert.equal(def.id, id);
+    assert.ok(def.title.length > 2);
+    assert.ok(def.briefing.length > 20);
+    assert.ok(def.steps.length >= 1);
+    assert.ok(def.reward.cash > 0);
+    assert.ok(def.timeLimitSec > 30);
+  }
+  // Jede Story-Mission hat einen Belohnungs-Beat und jedes Kapitel 4-6 einen Abschluss.
+  const rewards = getRewardBeats();
+  assert.ok(rewards.length >= 15);
+  assert.equal(getChapterSummaryBeats().length, 4); // Kapitel 3-6
+});
+
+test('Kapitel 4 spielt in der Altstadt, Kapitel 5 am Neon Strip, Kapitel 6 in Lindenpark/Kronenturm/Lagune', () => {
+  const ch4 = STORY_CHAPTERS[3]!;
+  const ch5 = STORY_CHAPTERS[4]!;
+  const ch6 = STORY_CHAPTERS[5]!;
+  const text4 = JSON.stringify(ch4);
+  const text5 = JSON.stringify(ch5);
+  const text6 = JSON.stringify(ch6);
+  assert.ok(text4.includes('Altstadt'));
+  assert.ok(text4.includes('Marktplatz'));
+  assert.ok(text4.includes('Schrotflinte'));
+  assert.ok(text4.includes('Motorrad'));
+  assert.ok(text5.includes('Casino'));
+  assert.ok(text5.includes('Neon Strip'));
+  assert.ok(text5.includes('Vince'));
+  assert.ok(text6.includes('Lindenpark') || text6.includes('Lindenstadion'));
+  assert.ok(text6.includes('Kronenturm'));
+  assert.ok(text6.includes('Heli'));
+  assert.ok(text6.includes('Lagune'));
 });
 
 test('Kapitel 1 hat Kontakt Mara und die Mission Nachtkurier', () => {
@@ -35,7 +97,7 @@ test('Kapitel 1 hat Kontakt Mara und die Mission Nachtkurier', () => {
   assert.ok(chapter1.beats.some((beat) => beat.kind === 'mission' && beat.missionId === 'delivery'));
 });
 
-test('2 Entscheidungen: bei Kalle und finale Entscheidung', () => {
+test('Entscheidungen: Kalle, Finale (Kapitel 3) sowie Anklage, Verrat, Finale6 (in Missionen)', () => {
   const decisions = getDecisionBeats();
   assert.equal(decisions.length, 2);
   assert.deepEqual(decisions.map((beat) => beat.decisionId), ['kalle', 'finale']);
@@ -43,18 +105,42 @@ test('2 Entscheidungen: bei Kalle und finale Entscheidung', () => {
   assert.deepEqual(kalle.options.map((option) => option.id), ['decken', 'verpfeifen']);
   const finale = decisions[1]!;
   assert.deepEqual(finale.options.map((option) => option.id), ['aussage', 'krone', 'flucht']);
-  // Jede Option hat einen Button-Text.
   for (const beat of decisions) {
     for (const option of beat.options) {
       assert.ok(option.label.length >= 3);
     }
   }
+  // Mission-Entscheidungen haben 2-3 Optionen mit Folgen.
+  const missionDecisions = STORY_MISSION_ORDER.flatMap((id) =>
+    STORY_MISSION_DEFS[id].steps.filter((step) => step.kind === 'decision'),
+  );
+  assert.ok(missionDecisions.length >= 3);
+  for (const step of missionDecisions) {
+    const options = step.decision?.options ?? [];
+    assert.ok(options.length >= 2 && options.length <= 3, `${step.decision?.key} hat ${options.length} Optionen`);
+    for (const option of options) {
+      assert.ok(option.label.length >= 3);
+      assert.ok(option.consequence.length > 10);
+    }
+  }
+  assert.deepEqual(
+    missionDecisions.map((step) => step.decision?.key),
+    ['anklage', 'verrat', 'finale6'],
+  );
 });
 
-test('3 Enden: Kronzeuge, Neon-Koenig und Nachtfalter (auffangend)', () => {
-  assert.deepEqual(STORY_ENDING_ORDER, ['kronzeuge', 'neon-koenig', 'nachtfalter']);
-  assert.equal(STORY_ENDINGS.kronzeuge.title, 'Kronzeuge');
+test('Enden: Kronenwaechter, Neon-Koenig, Kronzeuge, Lagunenlegende, Nachtfalter', () => {
+  assert.deepEqual(STORY_ENDING_ORDER, [
+    'kronenwaechter',
+    'neon-koenig',
+    'kronzeuge',
+    'lagunenlegende',
+    'nachtfalter',
+  ]);
+  assert.equal(STORY_ENDINGS.kronenwaechter.title, 'Kronenwaechter');
   assert.equal(STORY_ENDINGS['neon-koenig'].title, 'Neon-Koenig');
+  assert.equal(STORY_ENDINGS.kronzeuge.title, 'Kronzeuge');
+  assert.equal(STORY_ENDINGS.lagunenlegende.title, 'Lagunenlegende');
   assert.equal(STORY_ENDINGS.nachtfalter.title, 'Nachtfalter');
   for (const id of STORY_ENDING_ORDER) {
     assert.equal(STORY_ENDINGS[id].id, id);
@@ -64,14 +150,14 @@ test('3 Enden: Kronzeuge, Neon-Koenig und Nachtfalter (auffangend)', () => {
 
 test('Kapitelkarten dauern 2 bis 4 Sekunden, Radio-Texte vorhanden', () => {
   const cards = STORY_CHAPTERS.flatMap((chapter) => chapter.beats).filter((beat) => beat.kind === 'chapterCard');
-  assert.equal(cards.length, 3);
+  assert.equal(cards.length, 6);
   for (const card of cards) {
     if (card.kind !== 'chapterCard') continue;
     assert.ok(card.durationSec >= 2 && card.durationSec <= 4, `Dauer ${card.durationSec} außerhalb 2–4 s`);
     assert.ok(card.title.length > 0);
   }
   const radioBeats = STORY_CHAPTERS.flatMap((chapter) => chapter.beats).filter((beat) => beat.kind === 'radio');
-  assert.ok(radioBeats.length >= 3, 'Radio-Texte fehlen');
+  assert.ok(radioBeats.length >= 6, 'Radio-Texte fehlen');
   for (const beat of radioBeats) {
     if (beat.kind !== 'radio') continue;
     assert.ok(beat.channel.length > 0);
@@ -80,14 +166,12 @@ test('Kapitelkarten dauern 2 bis 4 Sekunden, Radio-Texte vorhanden', () => {
   }
 });
 
-test('Jedes Kapitel hat 2 bis 3 Kamerabewegungen', () => {
+test('Jedes Kapitel hat 2 bis 4 Kamerabewegungen', () => {
   for (const chapter of STORY_CHAPTERS) {
-    const moves = chapter.beats.filter(
-      (beat) => 'camera' in beat && beat.camera !== undefined,
-    );
+    const moves = chapter.beats.filter((beat) => 'camera' in beat && beat.camera !== undefined);
     assert.ok(
-      moves.length >= 2 && moves.length <= 3,
-      `Kapitel ${chapter.number} hat ${moves.length} Kamerabewegungen (erlaubt 2–3)`,
+      moves.length >= 2 && moves.length <= 4,
+      `Kapitel ${chapter.number} hat ${moves.length} Kamerabewegungen (erlaubt 2–4)`,
     );
     for (const beat of moves) {
       const move = 'camera' in beat ? beat.camera : undefined;
@@ -109,10 +193,9 @@ test('Beat-IDs sind eindeutig und Dialoge haben Text', () => {
         assert.ok(beat.lines.length > 0);
         assert.ok(beat.lines.every((line) => line.trim().length > 0));
       }
-      if (beat.kind === 'mission') {
+      if (beat.kind === 'mission' || beat.kind === 'storyMission') {
         assert.ok(beat.briefing.length > 10);
       }
     }
   }
 });
-

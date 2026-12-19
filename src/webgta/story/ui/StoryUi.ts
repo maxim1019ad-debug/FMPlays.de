@@ -1,6 +1,8 @@
 import { STORY_ENDINGS, STORY_ENDING_ORDER } from '../storyData';
 import type {
   StoryChapterCardBeat,
+  StoryChapterStats,
+  StoryChapterSummaryBeat,
   StoryDecisionBeat,
   StoryDecisionOptionId,
   StoryDialogueBeat,
@@ -8,15 +10,22 @@ import type {
   StoryEndingId,
   StoryMissionBeat,
   StoryRadioBeat,
+  StoryRewardBeat,
+  StoryStoryMissionBeat,
 } from '../storyTypes';
+
+/** Missions-Karte: alte Missionen (Kapitel 1–3) und Story-Missionen (Kapitel 4–6). */
+export type StoryMissionPanelBeat = StoryMissionBeat | StoryStoryMissionBeat;
 
 /** Schnittstelle zwischen StoryDirector und Darstellung (für Tests austauschbar). */
 export interface StoryUiPort {
   showDialogue(beat: StoryDialogueBeat | StoryRadioBeat, lineIndex: number): void;
   showChapterCard(beat: StoryChapterCardBeat): void;
-  showMission(beat: StoryMissionBeat, attempts: number): void;
-  showMissionPill(beat: StoryMissionBeat): void;
+  showMission(beat: StoryMissionPanelBeat, attempts: number): void;
+  showMissionPill(beat: StoryMissionPanelBeat): void;
   showDecision(beat: StoryDecisionBeat): void;
+  showReward(beat: StoryRewardBeat): void;
+  showChapterSummary(beat: StoryChapterSummaryBeat, stats: StoryChapterStats): void;
   showEnding(ending: StoryEndingDef, isNew: boolean): void;
   showGallery(endingsSeen: readonly StoryEndingId[], highlight: StoryEndingId | null, canRestart?: boolean): void;
   hideAll(): void;
@@ -134,6 +143,7 @@ export class StoryUi implements StoryUiPort {
       <div class="wg-story wg-story--dialogue${radio ? ' wg-story--radio' : ''}" role="dialog" aria-modal="false" aria-label="${radio ? 'Funk-Dialog' : 'Dialog'}">
         <div class="wg-story-box">
           <div class="wg-story-head">
+            ${beat.portrait ? `<span class="wg-story-portrait" aria-hidden="true">${escapeHtml(beat.portrait)}</span>` : ''}
             <span class="wg-story-speaker">${escapeHtml(beat.speaker)}</span>
             ${radio ? `<span class="wg-story-channel">${escapeHtml(beat.channel)}</span>` : ''}
             <span class="wg-story-progress">${lineIndex + 1}/${total}</span>
@@ -164,7 +174,7 @@ export class StoryUi implements StoryUiPort {
       </div>`;
   }
 
-  showMission(beat: StoryMissionBeat, attempts: number): void {
+  showMission(beat: StoryMissionPanelBeat, attempts: number): void {
     if (this.disposed) return;
     const fails = Math.max(0, Math.min(2, attempts));
     const canSkip = attempts >= 2;
@@ -187,7 +197,7 @@ export class StoryUi implements StoryUiPort {
       </div>`;
   }
 
-  showMissionPill(beat: StoryMissionBeat): void {
+  showMissionPill(beat: StoryMissionPanelBeat): void {
     if (this.disposed) return;
     this.galleryOpen = false;
     this.root.hidden = false;
@@ -216,6 +226,52 @@ export class StoryUi implements StoryUiPort {
           <p class="wg-story-kicker">Entscheidung</p>
           <p class="wg-story-text wg-story-text--prompt">${escapeHtml(beat.prompt)}</p>
           <div class="wg-story-options">${options}</div>
+        </div>
+      </div>`;
+  }
+
+  showReward(beat: StoryRewardBeat): void {
+    if (this.disposed) return;
+    this.galleryOpen = false;
+    this.root.hidden = false;
+    const extras: string[] = [];
+    if (beat.vehicleName) extras.push(`<li class="wg-story-reward-item">Fahrzeug: <strong>${escapeHtml(beat.vehicleName)}</strong></li>`);
+    if (beat.weaponName) extras.push(`<li class="wg-story-reward-item">Waffe: <strong>${escapeHtml(beat.weaponName)}</strong></li>`);
+    this.root.innerHTML = `
+      <div class="wg-story wg-story--reward" role="dialog" aria-modal="false" aria-label="Belohnung">
+        <div class="wg-story-box wg-story-box--reward">
+          <p class="wg-story-kicker">Belohnung</p>
+          <h3 class="wg-story-title">${escapeHtml(beat.title)}</h3>
+          <p class="wg-story-text">${escapeHtml(beat.text)}</p>
+          <ul class="wg-story-rewards">
+            <li class="wg-story-reward-item">Geld: <strong>+$${Math.max(0, Math.round(beat.cash))}</strong></li>
+            ${extras.join('')}
+          </ul>
+          <div class="wg-story-actions">
+            <button type="button" class="wg-story-btn wg-story-btn--primary" data-wg-story-action="next">Weiter</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  showChapterSummary(beat: StoryChapterSummaryBeat, stats: StoryChapterStats): void {
+    if (this.disposed) return;
+    this.galleryOpen = false;
+    this.root.hidden = false;
+    this.root.innerHTML = `
+      <div class="wg-story wg-story--summary" role="dialog" aria-modal="false" aria-label="Kapitel-Abschluss">
+        <div class="wg-story-box wg-story-box--summary">
+          <p class="wg-story-kicker">${escapeHtml(beat.chapterLabel)} abgeschlossen</p>
+          <h2 class="wg-story-title">${escapeHtml(beat.title)}</h2>
+          <p class="wg-story-sub">${escapeHtml(beat.text)}</p>
+          <dl class="wg-story-stats">
+            <div><dt>Zeit</dt><dd>${Math.floor(stats.timeSec / 60)}:${String(stats.timeSec % 60).padStart(2, '0')}</dd></div>
+            <div><dt>Fehlversuche</dt><dd>${stats.failures}</dd></div>
+            <div><dt>Missionen</dt><dd>${stats.missionsDone}/${stats.missionsTotal}</dd></div>
+          </dl>
+          <div class="wg-story-actions">
+            <button type="button" class="wg-story-btn wg-story-btn--primary" data-wg-story-action="next">Weiter</button>
+          </div>
         </div>
       </div>`;
   }

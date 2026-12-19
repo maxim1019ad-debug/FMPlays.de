@@ -1,14 +1,37 @@
 import type { MissionId } from '../missions/types';
+import type { StoryMissionId, StoryRewardWeaponId } from './missions/storyMissionTypes';
 
 /**
  * Web-GTA-Story-Modus: reine Typen (ohne Three/DOM, dadurch testbar).
- * Drei Kapitel, zwei Entscheidungen, drei Enden.
+ * Kapitel 1–3 (Neon Bay) und Kapitel 4–6 (Altstadt, Neon Strip, Lindenpark).
+ * Entscheidungen: kalle, finale (Kapitel 2/3) sowie anklage, verrat, finale6 (Kapitel 4–6).
  */
 
-export type StoryEndingId = 'kronzeuge' | 'neon-koenig' | 'nachtfalter';
-export type StoryDecisionId = 'kalle' | 'finale';
-export type StoryDecisionOptionId = 'decken' | 'verpfeifen' | 'aussage' | 'krone' | 'flucht';
-export type StoryBeatKind = 'chapterCard' | 'dialogue' | 'radio' | 'mission' | 'decision' | 'ending';
+export type StoryEndingId = 'kronzeuge' | 'neon-koenig' | 'nachtfalter' | 'kronenwaechter' | 'lagunenlegende';
+export type StoryDecisionId = 'kalle' | 'finale' | 'anklage' | 'verrat' | 'finale6';
+export type StoryDecisionOptionId =
+  | 'decken'
+  | 'verpfeifen'
+  | 'aussage'
+  | 'krone'
+  | 'flucht'
+  | 'buergermeister'
+  | 'kommissar'
+  | 'vince'
+  | 'vince-warnen'
+  | 'vince-ausliefern'
+  | 'selbst-kassieren'
+  | 'stellen';
+export type StoryBeatKind =
+  | 'chapterCard'
+  | 'dialogue'
+  | 'radio'
+  | 'mission'
+  | 'storyMission'
+  | 'reward'
+  | 'decision'
+  | 'chapterSummary'
+  | 'ending';
 
 /** Kamerapose: Position und Blickpunkt. */
 export interface StoryCameraPose {
@@ -47,6 +70,8 @@ export interface StoryChapterCardBeat extends StoryBeatBase {
 export interface StoryDialogueBeat extends StoryBeatBase {
   kind: 'dialogue';
   speaker: string;
+  /** Optionales Porträt-Kürzel (z. B. Figur-Monogramm/Emoji). */
+  portrait?: string;
   lines: readonly string[];
 }
 
@@ -54,6 +79,7 @@ export interface StoryRadioBeat extends StoryBeatBase {
   kind: 'radio';
   speaker: string;
   channel: string;
+  portrait?: string;
   lines: readonly string[];
 }
 
@@ -62,6 +88,26 @@ export interface StoryMissionBeat extends StoryBeatBase {
   missionId: MissionId;
   title: string;
   briefing: string;
+}
+
+/** Story-Mission aus Kapitel 4–6 (eigener Zustandsautomat, siehe story/missions). */
+export interface StoryStoryMissionBeat extends StoryBeatBase {
+  kind: 'storyMission';
+  missionId: StoryMissionId;
+  title: string;
+  briefing: string;
+}
+
+/** Belohnungs-Karte nach einer Story-Mission. */
+export interface StoryRewardBeat extends StoryBeatBase {
+  kind: 'reward';
+  title: string;
+  text: string;
+  cash: number;
+  vehicleSpecId?: string;
+  vehicleName?: string;
+  weaponId?: StoryRewardWeaponId;
+  weaponName?: string;
 }
 
 export interface StoryDecisionOption {
@@ -77,6 +123,14 @@ export interface StoryDecisionBeat extends StoryBeatBase {
   options: readonly StoryDecisionOption[];
 }
 
+/** Kapitel-Abschluss mit Statistik (Zeit, Fehlversuche). */
+export interface StoryChapterSummaryBeat extends StoryBeatBase {
+  kind: 'chapterSummary';
+  chapterLabel: string;
+  title: string;
+  text: string;
+}
+
 export interface StoryEndingBeat extends StoryBeatBase {
   kind: 'ending';
 }
@@ -86,7 +140,10 @@ export type StoryBeat =
   | StoryDialogueBeat
   | StoryRadioBeat
   | StoryMissionBeat
+  | StoryStoryMissionBeat
+  | StoryRewardBeat
   | StoryDecisionBeat
+  | StoryChapterSummaryBeat
   | StoryEndingBeat;
 
 export interface StoryChapter {
@@ -104,13 +161,24 @@ export interface StoryEndingDef {
   description: string;
 }
 
-/** Gespeicherter Story-Zustand (Teil des Spielstands, SAVE_VERSION 2). */
+/** Statistik eines abgeschlossenen Kapitels für die Abschlusskarte. */
+export interface StoryChapterStats {
+  chapterLabel: string;
+  title: string;
+  timeSec: number;
+  failures: number;
+  missionsDone: number;
+  missionsTotal: number;
+  text: string;
+}
+
+/** Gespeicherter Story-Zustand (Teil des Spielstands, SAVE_VERSION 2 – additiv erweitert). */
 export interface StoryState {
   /** Story wurde begonnen („Story fortsetzen“). */
   started: boolean;
   /** Ende erreicht. */
   finished: boolean;
-  /** Aktuelles Kapitel (0..2; chapters.length = abgeschlossen). */
+  /** Aktuelles Kapitel (0..STORY_CHAPTERS.length-1; chapters.length = abgeschlossen). */
   chapterIndex: number;
   /** Aktueller Beat im Kapitel. */
   beatIndex: number;
@@ -126,6 +194,15 @@ export interface StoryState {
   attempts: Record<string, number>;
   /** Übersprungene Missionen (nach 2 Fehlversuchen). */
   skippedMissions: MissionId[];
+  /** Kapitel 4–6: abgeschlossene Story-Missionen (additiv). */
+  completedStoryMissions: string[];
+  /** Kapitel 4–6: übersprungene Story-Missionen (additiv). */
+  skippedStoryMissions: string[];
+  /** Aufgewendete Zeit je Kapitel-ID in Sekunden (additiv). */
+  chapterTimesSec: Record<string, number>;
+  /** Wiederholung eines abgeschlossenen Kapitels über das Handy (null = normale Story). */
+  replayChapterIndex: number | null;
+  replayBeatIndex: number;
 }
 
 export type StoryAction =
@@ -134,6 +211,16 @@ export type StoryAction =
   | { type: 'choose'; beatId: string; decisionId: StoryDecisionId; optionId: StoryDecisionOptionId }
   | { type: 'missionFailed'; beatId: string }
   | { type: 'skipMission'; beatId: string }
+  | {
+      type: 'completeStoryMission';
+      beatId: string;
+      missionId: string;
+      decisions?: Record<string, string>;
+    }
+  | { type: 'skipStoryMission'; beatId: string; missionId: string }
+  | { type: 'addChapterTime'; chapterId: string; seconds: number }
+  | { type: 'replayChapter'; chapterIndex: number }
+  | { type: 'exitReplay' }
   | { type: 'finishEnding'; beatId: string; ending: StoryEndingId }
   | { type: 'syncCompletedMissions'; completed: readonly string[] }
   | { type: 'restart' }

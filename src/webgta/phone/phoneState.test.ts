@@ -7,6 +7,7 @@ import {
   PHONE_APPS,
   PHONE_CAR_CALL_DELAY_MS,
   PHONE_MAP_SPAN,
+  PHONE_STORY_CONTACTS,
   addPhoneContact,
   addPhoneMessage,
   addPhoneTransaction,
@@ -23,6 +24,8 @@ import {
   scriptToMessage,
   setPhoneWaypoint,
   storyChapterScript,
+  storyMissionCompletedScripts,
+  storyMissionStartedScripts,
   unreadCount,
   welcomeScript,
   worldToMapPercent,
@@ -267,4 +270,57 @@ test('Spielstand speichert Handy additiv und alte Spielstände laden weiter', ()
   assert.equal(oldManager.status, 'ok');
   assert.equal(oldManager.state.player.cash, 123);
   assert.deepEqual(oldManager.state.phone, createDefaultPhoneSave());
+});
+
+test('Kapitel 4-6: neue Kontakte Ida und Vince, Kapitel-Nachrichten und Story-Missions-SMS', () => {
+  assert.equal(PHONE_STORY_CONTACTS.ida.name, 'Kommissarin Ida Kern');
+  assert.equal(PHONE_STORY_CONTACTS.vince.name, 'Vince Marlow');
+  assert.equal(PHONE_STORY_CONTACTS.ida.role.includes('Altstadt'), true);
+  assert.equal(PHONE_STORY_CONTACTS.vince.role.includes('Neon Strip'), true);
+
+  const ch4 = storyChapterScript(3)!;
+  assert.ok(ch4.text.includes('Kapitel 4'));
+  assert.equal(ch4.threadId, 'ida');
+  const ch5 = storyChapterScript(4)!;
+  assert.ok(ch5.text.includes('Kapitel 5'));
+  assert.equal(ch5.threadId, 'vince');
+  const ch6 = storyChapterScript(5)!;
+  assert.ok(ch6.text.includes('Kapitel 6'));
+  assert.equal(ch6.threadId, 'ida');
+  const end = storyChapterScript(6)!;
+  assert.equal(end.id, 'm:chapter:ende');
+  assert.equal(storyChapterScript(7), null);
+
+  const missions = [
+    'ch4-fluesterpost',
+    'ch4-kalte-spur',
+    'ch4-fussjagd',
+    'ch4-motorradjagd',
+    'ch4-schrotflinte',
+    'ch4-anklage',
+    'ch5-casino-glueck',
+    'ch5-neon-rennen',
+    'ch5-vince-auftrag',
+    'ch5-verrat',
+    'ch5-fahndungsspitze',
+    'ch5-doppelspiel',
+    'ch6-stadion-sturm',
+    'ch6-kronenturm',
+    'ch6-heli-flucht',
+    'ch6-lagunenflucht',
+    'ch6-letzte-entscheidung',
+  ] as const;
+  for (const id of missions) {
+    const start = storyMissionStartedScripts(id);
+    const done = storyMissionCompletedScripts(id);
+    assert.equal(start.length, 1, `Start-SMS fehlt für ${id}`);
+    assert.equal(done.length, 1, `Abschluss-SMS fehlt für ${id}`);
+    assert.ok(start[0]!.senderName.length > 0);
+    assert.ok(done[0]!.text.includes('Belohnung'));
+    assert.ok((start[0]!.replies?.length ?? 0) >= 1);
+    assert.ok((done[0]!.replies?.length ?? 0) >= 1);
+  }
+  // Schrotflinte und Fahrzeug-Freischaltung stehen in der Abschluss-SMS.
+  assert.ok(storyMissionCompletedScripts('ch4-schrotflinte')[0]!.text.includes('Schrotflinte'));
+  assert.ok(storyMissionCompletedScripts('ch4-motorradjagd')[0]!.text.includes('Road Rebel'));
 });

@@ -1064,3 +1064,95 @@ Die Türen liegen auf dem Gehweg vor dem Gebäude. Rein gehst du mit **E** (am H
 „… betreten“), drinnen sprichst du wie gewohnt mit den NPCs.
 
 **Screenshots (Handy):** `docs/webgta-stadtteile-390x844.png`, `docs/webgta-stadtteile-844x390.png`.
+
+## Story-Modus v3.2: Kapitel 4–6, Enden und neue Kontakte
+
+Seit v3.2 geht die Story nach Kapitel 3 weiter. Die Kapitel 4, 5 und 6 schalten sich der Reihe
+nach frei: **Kapitel 4 erst nach Kapitel 3, Kapitel 5 nach Kapitel 4, Kapitel 6 nach Kapitel 5.**
+Ein neues Spiel beginnt weiterhin bei Kapitel 1. Alte Spielstände (`nebelhafen.save.v1`) laden
+weiter und bekommen die neuen Story-Felder automatisch dazu. Wer die Story schon beendet hat,
+kann Kapitel 4–6 im Handy über **Missionen → Kapitel wiederholen** erneut spielen.
+
+### Kapitel 4 – Kronen und Kugeln (Altstadt Kronenviertel)
+
+Kontakt: **Kommissarin Ida Kern** (Polizeiwache Altstadt). Schauplätze: Marktplatz Altstadt,
+Restaurant Krone & Kelle, Polizeiwache Altstadt, Kronenturm, Kronenring.
+
+| Mission | Zieltyp | Was du tust |
+| --- | --- | --- |
+| **Flüsterpost** | zu Fuß + schleichen | Auf dem Marktplatz umhören, im Krone & Kelle unbemerkt den Zeugen treffen, Notiz zur Polizeiwache bringen |
+| **Kalte Spur** (Mordfall) | zu Fuß + Schießen (Deckung, 2 Wellen) | Schützen am Marktplatz in Deckung ausschalten, Beweise am Kronenturm sichern |
+| **Verfolgung zu Fuß** | Verfolgung zu Fuß | Zeuge rennt über den Kronenring – Abstand unter 26 m halten, dann zur Wache |
+| **Motorradjagd** | Rennen mit Zeitlimit | Auf dem Motorrad (Road Rebel) 5 Checkpoints durch die Altstadt, 90 s Zeitlimit |
+| **Überfall mit der Schrotflinte** | Deckung + Schießen (2 Wellen) + halten | Polizeiwache verteidigen, Waffenschrank öffnen – schaltet die **Schrotflinte** frei |
+| **Wen beschuldigst du?** | Entscheidung (3 Optionen) | Bürgermeister Krone, Kommissar Hartmann oder Vince beschuldigen – die Wahl wirkt bis zum Ende |
+
+Belohnungen: Geld, **Fahrzeug Road Rebel** (Motorrad) und **Waffe Schrotflinte**.
+
+### Kapitel 5 – Neon Strip
+
+Kontakt: **Vince Marlow** (Casino/Kino/Neonrad). Schauplätze: Casino Neon Bay, Kino
+Lichtspielhaus, Neon Strips, Riesenrad Neonrad, Anleger Lagunenbucht.
+
+| Mission | Zieltyp | Was du tust |
+| --- | --- | --- |
+| **Casino-Ueberfall** | halten (Glücksspiel) + Schießen (2 Wellen) + halten | Am Tisch die Nerven behalten, Foyer sichern, Tresor leeren |
+| **Neon-Rennen** | Rennen mit Zeitlimit | Mit dem Vipera RS 5 Checkpoints über den Neon Strip, 85 s Zeitlimit |
+| **Vinces Kurier** | Fahren + Verfolgung | Kurier vom Kino zum Riesenrad verfolgen (Abstand unter 38 m), Übergabe beobachten |
+| **Verrat** | Entscheidung (3 Optionen) + Schießen (2 Wellen) | Vince warnen, ausliefern oder selbst kassieren – dann Hinterhalt am Neonrad überstehen |
+| **Flucht mit Fahndungsspitze** | Flucht mit Fahrzeug | Mit vier Sternen Fahndung in die Lagunenbucht und in die Tiefgarage fliehen |
+| **Doppelspiel** | zu Fuß + Schießen (2 Wellen) + Flucht | Hinterhalt im Kino aufhalten und zum Anleger an der Lagune fliehen – schaltet den **Vipera RS** für die Garage frei |
+
+### Kapitel 6 – Finale Lindenpark
+
+Kontakt: **Kommissarin Ida Kern** (Funk von Kalle und Mara). Schauplätze: Lindenstadion,
+Kronenturm, Helipad Lagune, Anleger Lagunenbucht, offene Lagune.
+
+| Mission | Zieltyp | Was du tust |
+| --- | --- | --- |
+| **Sturm aufs Lindenstadion** | Deckung + Schießen (2 Wellen, SWAT) + halten | Vorplatz sichern, SWAT aufhalten, Akte holen |
+| **Der Kronenturm** | zu Fuß + halten + Schießen (2 Wellen) | Turm ersteigen und Schützen auf der Plattform ausschalten |
+| **Heli über Lindenpark** | Fliegen (Helikopter) + Flucht | Helikopter am Helipad Lagune nehmen (F) und unter Fahndung zum Kronenturm fliegen |
+| **Lagunenflucht** | Boot + Flucht | Rennboot am Anleger Lagunenbucht nehmen (F) und auf die offene Lagune fahren |
+| **Letzte Entscheidung** | Entscheidung (3 Optionen) | Alles übergeben, die Krone nehmen oder auf die Lagune fliehen |
+
+### Enden (mindestens 2, insgesamt 5 in der Galerie)
+
+Das Ende hängt an der **Anklage aus Kapitel 4**, der **letzten Entscheidung am Kronenturm** und
+deinem **Nebenjob-Fortschritt** (abgeschlossene Nebenjobs, Rennen, Heist):
+
+| Ende | Bedingung |
+| --- | --- |
+| **Kronenwaechter** | „Alles übergeben“ + richtige Anklage (Kommissar oder Bürgermeister) + mindestens 2 erledigte Nebenjobs |
+| **Kronzeuge** | „Alles übergeben“, aber falsche Anklage oder zu wenige Nebenjobs |
+| **Neon-Koenig** | „Die Krone nehmen“ |
+| **Lagunenlegende** | „Auf die Lagune fliehen“ |
+| **Nachtfalter** | Auffang-Endung (z. B. alte Spielstände ohne Kapitel-6-Entscheidung) |
+
+Die Enden-Galerie zeigt alle 5 Enden; gesehene Enden bleiben bei „Story neu spielen“ erhalten.
+
+### Kontakte im Handy
+
+| Kontakt | Rolle | Meldet sich zu |
+| --- | --- | --- |
+| **Kommissarin Ida Kern** | Polizeiwache Altstadt | Kapitel 4 und 6, Missionen in Altstadt/Lindenpark/Kronenturm |
+| **Vince Marlow** | Kontakt auf dem Neon Strip | Kapitel 5, Casino, Rennen, Verrat, Doppelspiel |
+| Mara, Kalle, Herr Brandt | wie bisher | Kapitel 1–3, Funksprüche, Garage/Wohnungen |
+
+Im Handy unter **Missionen** siehst du alle Kapitel 1–6 mit Status (gesperrt / läuft gerade /
+abgeschlossen). Laufende Story-Ziele erscheinen auf der Handy-Karte. Abgeschlossene Kapitel
+lassen sich mit **Kapitel wiederholen** erneut starten. Läuft eine Story-Mission aus Kapitel 4–6,
+zeigt die Missionen-App Fortschritt, Restzeit und den Knopf **Mission abbrechen**; die
+Hinweiszeile oben im Spiel hat ebenfalls **Abbrechen**. Nach einem Fehlschlag startet die
+Mission über das Missionsfenster neu (nach 2 Fehlversuchen darfst du sie überspringen).
+
+### Steuerung der neuen Zieltypen
+
+- **Schleichen:** bleib unauffällig – sobald die Fahndung steigt (Stern), ist die Mission entdeckt.
+- **Schießen/Deckung:** zu Fuß in den markierten Kampfbereich gehen; die Hinweiszeile zeigt
+  Gegnerzahl und Welle. Gegner erscheinen als rot gekennzeichnete Figuren.
+- **Halten:** im Zielbereich bleiben, bis der Fortschritt voll ist (z. B. 4 s Beweis sichern).
+- **Verfolgung:** Abstand zum Zielwagen halten; am Ziel 2 s in der Nähe bleiben.
+- **Rennen:** Checkpoints der Reihe nach treffen, bevor die Schritt-Zeit abläuft.
+- **Fliegen/Boot:** am Helipad bzw. Anleger mit **F** einsteigen und das Ziel erreichen.
+- **Entscheidung:** Dialog mit 2–3 Optionen; die Folge wird sofort als Hinweis angezeigt.

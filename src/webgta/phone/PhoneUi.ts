@@ -15,6 +15,8 @@ import { INTERIORS } from '../gameplay/interiorData';
 import { NPCS, getNpcById } from '../npc/npcData';
 import { VEHICLE_SPECS } from '../vehicle/vehicleData';
 import { MISSION_DEFS, MISSION_ORDER, type MissionId } from '../missions/types';
+import { STORY_CHAPTERS } from '../story/storyData';
+import { isStoryMissionId } from '../story/missions/storyMissionsData';
 import {
   PHONE_APPS,
   PHONE_CAR_CALL_DELAY_MS,
@@ -29,6 +31,8 @@ import {
   markThreadRead,
   missionCompletedScripts,
   missionStartedScripts,
+  storyMissionCompletedScripts,
+  storyMissionStartedScripts,
   npcContactFromGift,
   npcTipScript,
   safehouseBoughtScript,
@@ -76,6 +80,14 @@ export interface PhoneActiveJobModel {
   alarm: boolean;
 }
 
+export interface PhoneChapterModel {
+  number: number;
+  title: string;
+  status: 'locked' | 'current' | 'completed';
+  /** Abgeschlossen oder freigeschaltet – per Handy wiederholbar. */
+  replayable: boolean;
+}
+
 export interface PhoneMissionModel {
   activeTitle: string | null;
   activeObjective: string | null;
@@ -88,6 +100,10 @@ export interface PhoneMissionModel {
   storyBeatLabel: string;
   storyProgressText: string;
   canTeleport: boolean;
+  /** Kapitel 1–6 mit Status (laufend in Karte/Handy sichtbar, abgeschlossene wiederholbar). */
+  chapters?: PhoneChapterModel[];
+  /** Läuft gerade eine Story-Mission aus Kapitel 4–6? */
+  storyMissionActive?: boolean;
   jobs?: PhoneJobModel[];
   activeJob?: PhoneActiveJobModel | null;
 }
@@ -111,6 +127,10 @@ export interface PhoneUiOptions {
   onTeleportToStart(): void;
   onStartJob?(jobId: string): void;
   onCancelJob?(): void;
+  /** Kapitel über das Handy wiederholen. */
+  onReplayChapter?(chapterIndex: number): void;
+  /** Laufende Story-Mission (Kapitel 4–6) abbrechen. */
+  onCancelStoryMission?(): void;
   onCallCar(specId: string | null): PhoneCarCallResult;
   onVolume(volume: number): void;
   onSfxVolume?(volume: number): void;
@@ -247,6 +267,11 @@ export class PhoneUi {
         if (status === 'started') this.deliverScripts(missionStartedScripts(missionId as MissionId));
         else if (status === 'completed') this.deliverScripts(missionCompletedScripts(missionId as MissionId));
       }),
+      options.bus.on('onStoryMissionUpdate', ({ missionId, status }) => {
+        if (!isStoryMissionId(missionId)) return;
+        if (status === 'started') this.deliverScripts(storyMissionStartedScripts(missionId));
+        else if (status === 'completed') this.deliverScripts(storyMissionCompletedScripts(missionId));
+      }),
       options.bus.on('onCashTransaction', ({ label, amount, kind }) => {
         this.recordTransaction(label, amount, kind);
       }),
@@ -334,6 +359,9 @@ export class PhoneUi {
       Object.values(id.jobs.completed).reduce((sum, n) => sum + n, 0),
       id.story.chapterIndex,
       id.story.beatIndex,
+      id.story.replayChapterIndex ?? '',
+      id.story.completedStoryMissions.length,
+      id.story.finished ? 1 : 0,
       id.npcs.met.length,
       id.npcs.gifts.length,
       id.safehouses.owned.length,
@@ -449,7 +477,14 @@ export class PhoneUi {
     // Story-Kapitel: Mara meldet sich beim Kapitelwechsel.
     const story = this.save.state.story;
     if (story.started || story.completedBeats.length > 0 || story.finished) {
-      const maxChapter = Math.min(3, Math.max(story.chapterIndex, story.finished ? 3 : 0));
+      const maxChapter = Math.min(
+        STORY_CHAPTERS.length,
+        Math.max(
+          story.chapterIndex,
+          story.replayChapterIndex !== null ? story.replayChapterIndex + 1 : 0,
+          story.finished ? STORY_CHAPTERS.length : 0,
+        ),
+      );
       for (let i = 1; i <= maxChapter; i += 1) pushScript(storyChapterScript(i));
     }
 
@@ -819,6 +854,36 @@ export class PhoneUi {
     story.appendChild(el('strong', 'wg-phone-card__title', `${model.storyChapterLabel} · ${model.storyTitle}`));
     story.appendChild(el('p', 'wg-phone-card__text', model.storyBeatLabel));
     story.appendChild(el('p', 'wg-phone-card__meta', model.storyProgressText));
+    if (model.chapters && model.chapters.length > 0) {
+      const chapterList = el('div', 'wg-phone-chapters');
+      for (const chapter of model.chapters) {
+        const row = el('div', `wg-phone-chapter wg-phone-chapter--${chapter.status}`);
+        row.dataset.chapter = String(chapter.number);
+        const body = el('span', 'wg-phone-row__body');
+        body.append(
+          el('strong', 'wg-phone-row__title', `Kapitel ${chapter.number}: ${chapter.title}`),
+          el(
+            'span',
+            'wg-phone-row__sub',
+            chapter.status === 'completed' ? 'Abgeschlossen' : chapter.status === 'current' ? 'Läuft gerade' : 'Noch gesperrt',
+          ),
+        );
+        row.appendChild(body);
+        if (chapter.replayable) {
+          const replayBtn = el('button', 'wg-phone-btn wg-phone-btn--small', 'Kapitel wiederholen');
+          replayBtn.type = 'button';
+          replayBtn.dataset.action = `replay-chapter-${chapter.number}`;
+          replayBtn.addEventListener('click', () => {
+            this.opts.onUiSound?.();
+            this.opts.onReplayChapter?.(chapter.number - 1);
+            this.close();
+          });
+          row.appendChild(replayBtn);
+        }
+        chapterList.appendChild(row);
+      }
+      story.appendChild(chapterList);
+    }
     if (model.canTeleport) {
       const teleBtn = el('button', 'wg-phone-btn wg-phone-btn--primary', 'Zum Start');
       teleBtn.type = 'button';
@@ -847,6 +912,17 @@ export class PhoneUi {
         ? `${model.progressText} · Restzeit ${Math.max(0, Math.ceil(model.timeLeftSec))} s`
         : model.progressText;
       active.appendChild(el('p', 'wg-phone-card__meta', meta));
+      if (model.storyMissionActive) {
+        const cancel = el('button', 'wg-phone-btn wg-phone-btn--danger', 'Mission abbrechen');
+        cancel.type = 'button';
+        cancel.dataset.action = 'cancel-story-mission';
+        cancel.addEventListener('click', () => {
+          this.opts.onUiSound?.();
+          this.opts.onCancelStoryMission?.();
+          this.render();
+        });
+        active.appendChild(cancel);
+      }
     } else {
       active.appendChild(el('p', 'wg-phone-card__text', 'Keine Mission läuft. Starte eine Mission an einem gelben Marker oder tippe unten auf ein Ziel.'));
     }

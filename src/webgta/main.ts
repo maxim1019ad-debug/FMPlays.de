@@ -10,7 +10,11 @@ import { MissionSystem } from './missions/MissionSystem';
 import { MISSION_DEFS, MISSION_ORDER } from './missions/types';
 import { JobsSystem } from './jobs/JobsSystem';
 import { JOB_DEFS, JOB_ORDER, isJobId, type JobId } from './jobs/jobTypes';
-import { getCurrentBeat, getCurrentChapter } from './story/storyState';
+import { getCurrentBeat, getCurrentChapter, isChapterCompleted, isChapterUnlocked } from './story/storyState';
+import { STORY_CHAPTERS } from './story/storyData';
+import { STORY_MISSION_DEFS } from './story/missions/storyMissionsData';
+import type { StoryMissionId } from './story/missions/storyMissionTypes';
+import { StoryMissionSystem } from './story/missions/StoryMissionSystem';
 import type { PhoneCarCallResult, PhoneMapModel, PhoneMissionModel } from './phone/PhoneUi';
 import { PHONE_CAR_CALL_DELAY_MS, planCarCall } from './phone/phoneState';
 import { NaviSystem } from './nav/NaviSystem';
@@ -1012,6 +1016,7 @@ async function boot(): Promise<void> {
   let gameAudio: GameAudio | null = null;
   let missions: MissionSystem | null = null;
   let story: StoryDirector | null = null;
+  let storyMissions: StoryMissionSystem | null = null;
   let navi: NaviSystem | null = null;
   // Werden nach der UI-/Missions-Erzeugung gesetzt; Platzhalter, da die Loop früh startet.
   let resolveNaviTarget: () => NavTarget | null = () => null;
@@ -1047,6 +1052,7 @@ async function boot(): Promise<void> {
       traffic.fixedUpdate(dt);
       train?.fixedUpdate(dt);
       missions?.fixedUpdate(dt);
+      storyMissions?.fixedUpdate(dt);
       jobs?.fixedUpdate(dt);
     },
     update(dt) {
@@ -1216,6 +1222,7 @@ async function boot(): Promise<void> {
       traffic.update(dt);
       npcs?.update(dt);
       missions?.update(dt);
+      storyMissions?.update(dt);
       jobs?.update(dt);
       // Navigation: Route, 3D-Marker und HUD-Zustand (Story, Missionen, freies Spiel).
       if (navi) {
@@ -1527,6 +1534,7 @@ async function boot(): Promise<void> {
     emitTimeIfChanged();
     syncTimeUi();
     missions?.syncFromSave();
+    storyMissions?.syncFromSave();
     story?.syncFromSave();
     save.updateMissions({ active: null, checkpointIndex: 0 });
     shops?.closePanel();
@@ -1600,6 +1608,7 @@ async function boot(): Promise<void> {
     save.updateTime({ hours, day: Math.max(1, Math.round(state.time.day)) });
     // Aktive Mission aus dem Spielstand wiederherstellen (nicht vorher löschen).
     missions?.syncFromSave();
+    storyMissions?.syncFromSave();
     story?.syncFromSave();
     extras?.syncFromSave();
     jobs?.syncFromSave();
@@ -1627,6 +1636,27 @@ async function boot(): Promise<void> {
     const completed = save.state.missions.completed;
     const waypoint = save.phone.waypoint;
     const navTarget = waypoint ? null : resolveNaviTarget();
+    const storyMapMissions: PhoneMapModel['missions'] = MISSION_ORDER.map((id) => ({
+      id,
+      title: MISSION_DEFS[id].title,
+      x: mdbg?.starts[id]?.x ?? 0,
+      z: mdbg?.starts[id]?.z ?? 0,
+      done: completed.includes(id),
+      active: mdbg?.activeId === id,
+    }));
+    // Laufendes Story-Kapitel bzw. Story-Ziel zusätzlich auf der Handy-Karte zeigen.
+    const storyTarget = story?.isStoryActive() ? story.getNavigationTarget() : null;
+    if (storyTarget) {
+      const chapter = getCurrentChapter(save.state.story);
+      storyMapMissions.unshift({
+        id: `story-${storyTarget.id}`,
+        title: chapter ? `Kapitel ${chapter.number}: ${chapter.title}` : storyTarget.label,
+        x: storyTarget.x,
+        z: storyTarget.z,
+        done: false,
+        active: true,
+      });
+    }
     return {
       playerX: pose.x,
       playerZ: pose.z,
@@ -1634,14 +1664,7 @@ async function boot(): Promise<void> {
       inVehicle: pose.inVehicle,
       targetX: waypoint ? waypoint.x : navTarget?.x ?? null,
       targetZ: waypoint ? waypoint.z : navTarget?.z ?? null,
-      missions: MISSION_ORDER.map((id) => ({
-        id,
-        title: MISSION_DEFS[id].title,
-        x: mdbg?.starts[id]?.x ?? 0,
-        z: mdbg?.starts[id]?.z ?? 0,
-        done: completed.includes(id),
-        active: mdbg?.activeId === id,
-      })),
+      missions: storyMapMissions,
       jobs: JOB_ORDER.map((id) => ({
         id,
         title: JOB_DEFS[id].title,
@@ -1656,12 +1679,30 @@ async function boot(): Promise<void> {
   const buildPhoneMissionModel = (): PhoneMissionModel => {
     const mdbg = missions?.getDebugState();
     const activeId = mdbg?.activeId ?? null;
+    const smDbg = storyMissions?.getDebugState() ?? null;
+    const storyMissionActive = smDbg?.activeId !== null && smDbg?.activeId !== undefined;
     let activeTitle: string | null = null;
     let activeObjective: string | null = null;
     let progressText = '';
     let progressFrac: number | null = null;
     let timeLeftSec: number | null = null;
-    if (activeId) {
+    if (!activeId && storyMissionActive && smDbg?.activeId) {
+      const def = STORY_MISSION_DEFS[smDbg.activeId];
+      const runtime = smDbg.runtime;
+      activeTitle = def.title;
+      activeObjective = runtime?.hint ?? def.briefing;
+      const stepTotal = Math.max(1, runtime?.stepTotal ?? def.steps.length);
+      const stepIndex = runtime?.stepIndex ?? 0;
+      progressText = `Schritt ${Math.min(stepTotal, stepIndex + 1)}/${stepTotal}`;
+      if (runtime?.stepKind === 'shoot') progressText += ` · Gegner ${runtime.defeated}/${runtime.enemies}`;
+      else if (runtime?.stepKind === 'interact' && runtime.holdTargetSec > 0) {
+        progressText += ` · ${Math.min(runtime.holdTargetSec, Math.round(runtime.holdSec))}/${runtime.holdTargetSec} s`;
+      } else if (runtime?.stepKind === 'race') {
+        progressText += ` · Checkpoint ${Math.min(runtime.checkpointTotal, runtime.checkpointIndex + 1)}/${runtime.checkpointTotal}`;
+      }
+      progressFrac = Math.min(1, stepIndex / stepTotal);
+      timeLeftSec = smDbg.timeLeftSec;
+    } else if (activeId) {
       const def = MISSION_DEFS[activeId];
       activeTitle = def.title;
       const target = missions?.getNavigationTarget();
@@ -1730,6 +1771,24 @@ async function boot(): Promise<void> {
           alarm: jobInfo.alarmTriggered,
         }
       : null;
+    const chapters = STORY_CHAPTERS.map((entry, index) => {
+      const completed = isChapterCompleted(storyState, index);
+      const unlocked = isChapterUnlocked(storyState, index);
+      const isCurrent = !storyState.finished && storyState.replayChapterIndex === null && storyState.chapterIndex === index;
+      const status: 'locked' | 'current' | 'completed' = completed
+        ? 'completed'
+        : unlocked
+          ? isCurrent || index === storyState.chapterIndex
+            ? 'current'
+            : 'completed'
+          : 'locked';
+      return {
+        number: entry.number,
+        title: entry.title,
+        status,
+        replayable: unlocked && (completed || index < storyState.chapterIndex),
+      };
+    });
     return {
       activeTitle,
       activeObjective,
@@ -1737,11 +1796,19 @@ async function boot(): Promise<void> {
       progressFrac,
       timeLeftSec,
       storyActive,
-      storyChapterLabel: chapter ? `Kapitel ${chapter.number}` : storyState.finished ? 'Ende' : 'Freies Spiel',
+      storyChapterLabel: chapter
+        ? storyState.replayChapterIndex !== null
+          ? `Kapitel ${chapter.number} (Wiederholung)`
+          : `Kapitel ${chapter.number}`
+        : storyState.finished
+          ? 'Ende'
+          : 'Freies Spiel',
       storyTitle: chapter?.title ?? 'Neon Bay',
       storyBeatLabel,
       storyProgressText: `${storyState.completedBeats.length} Schritte erledigt`,
       canTeleport: storyActive,
+      chapters,
+      storyMissionActive,
       jobs: phoneJobs,
       activeJob,
     };
@@ -1834,6 +1901,12 @@ async function boot(): Promise<void> {
       jobs?.cancelJob();
     },
     onEmergencyCall: (service) => emergency?.call(service) ?? { ok: false, reason: 'unavailable' },
+    onReplayChapter: (chapterIndex) => {
+      story?.replayChapter(chapterIndex);
+    },
+    onCancelStoryMission: () => {
+      storyMissions?.cancelMission();
+    },
     getPhoneMapModel: () => buildPhoneMapModel(),
     getPhoneMissionModel: () => buildPhoneMissionModel(),
     isPanelOpen: () =>
@@ -2153,13 +2226,84 @@ async function boot(): Promise<void> {
       interiors?.isBusy === true,
   });
 
-  // Story-Modus: 3 Kapitel, 2 Entscheidungen, 3 Enden. Speichert nur an Beat-Grenzen.
+  // Story-Missionen Kapitel 4–6: eigener Zustandsautomat, Marker, Gegnerwellen, Entscheidungen.
+  storyMissions = new StoryMissionSystem({
+    scene: renderer.scene,
+    bus,
+    world,
+    player,
+    vehicles: vehicles.manager,
+    airwater,
+    police,
+    save,
+    getGroundHeight: (x, z) => world.getGroundHeight(x, z),
+    getActiveStoryMissionId: () => story?.getActiveStoryMissionId() ?? null,
+    root: appElement,
+  });
+
+  const computeSideProgress = (): number => {
+    let total = 0;
+    for (const count of Object.values(save.state.jobs.completed)) {
+      if (typeof count === 'number' && Number.isFinite(count) && count > 0) total += Math.round(count);
+    }
+    return total;
+  };
+
+  const applyStoryMissionReward = (missionId: StoryMissionId): void => {
+    const def = STORY_MISSION_DEFS[missionId];
+    if (!def) return;
+    const reward = def.reward;
+    if (reward.cash > 0) {
+      player.controller.addCash(reward.cash);
+      save.updatePlayer({ cash: player.controller.cash });
+      bus.emit('onCashTransaction', {
+        label: `Story: ${def.title}`,
+        amount: reward.cash,
+        kind: 'reward',
+      });
+    }
+    if (reward.vehicleSpecId) {
+      const before = save.state.garage.owned.includes(reward.vehicleSpecId);
+      save.addOwnedVehicle(reward.vehicleSpecId);
+      if (!before) {
+        bus.emit('onNotification', {
+          text: `Fahrzeug freigeschaltet: ${reward.vehicleName ?? reward.vehicleSpecId}`,
+          tone: 'success',
+          durationMs: 3200,
+        });
+      }
+    }
+    if (reward.weaponId) {
+      const owned = save.state.weapons.owned.includes(reward.weaponId)
+        ? save.state.weapons.owned
+        : [...save.state.weapons.owned, reward.weaponId];
+      save.updateWeapons({ owned });
+      applyWeaponsFromSave(save.state.weapons);
+      bus.emit('onNotification', {
+        text: `Waffe freigeschaltet: ${reward.weaponName ?? reward.weaponId}`,
+        tone: 'success',
+        durationMs: 3200,
+      });
+    }
+    ui?.phoneUi?.refresh();
+  };
+
+  // Story-Modus: 6 Kapitel, 5 Entscheidungen, 5 Enden. Speichert nur an Beat-Grenzen.
   story = new StoryDirector({
     root: appElement,
     bus,
     save,
     startMission: (missionId) => missions?.startMission(missionId) ?? false,
     isMissionActive: () => missions?.getDebugState().activeId !== null,
+    startStoryMission: (missionId) => {
+      if (!missions?.getDebugState().activeId) return storyMissions?.startMission(missionId) ?? false;
+      return false;
+    },
+    isStoryMissionActive: () => storyMissions?.isActive() ?? false,
+    getStoryMissionTarget: (missionId) => storyMissions?.getTarget(missionId) ?? null,
+    getStoryMissionDecisions: () => storyMissions?.getDecisions() ?? {},
+    getSideProgress: () => computeSideProgress(),
+    onStoryMissionCompleted: (missionId) => applyStoryMissionReward(missionId),
     onNotification: (text, tone) => {
       bus.emit('onNotification', { text, tone, durationMs: 2600 });
     },
@@ -2175,6 +2319,14 @@ async function boot(): Promise<void> {
   });
 
   resolveNaviTarget = (): NavTarget | null => {
+    // Laufende Story-Mission (Kapitel 4–6) hat Vorrang: aktueller Schritt bzw. Zielwagen.
+    if (storyMissions?.isActive()) {
+      const storyMissionId = storyMissions.getActiveId();
+      if (storyMissionId) {
+        const target = storyMissions.getTarget(storyMissionId);
+        if (target) return target;
+      }
+    }
     // Aktive Mission hat immer Vorrang (laufender Checkpoint / Zielwagen / Vipera RS).
     const missionActive = missions?.getDebugState().activeId ?? null;
     if (missionActive !== null) return missions?.getNavigationTarget() ?? null;
@@ -2749,6 +2901,7 @@ async function boot(): Promise<void> {
     multiplayer: () => multiplayer?.getDebugState() ?? null,
     missions,
     story,
+    storyMissions,
     navigation: {
       getState: () => navi?.getDebugState() ?? null,
       resolveTarget: () => resolveNaviTarget(),
@@ -2885,6 +3038,7 @@ async function boot(): Promise<void> {
     prison?.dispose();
     emergency?.dispose();
     missions?.dispose();
+    storyMissions?.dispose();
     story?.dispose();
     navi?.dispose();
     interiors?.dispose();
