@@ -1475,7 +1475,8 @@
 .wg-steer-btn.is-active,
 .wg-looksens-btn.is-active,
 .wg-carcam-btn.is-active,
-.wg-joystick-btn.is-active {
+.wg-joystick-btn.is-active,
+.wg-weather-btn.is-active {
   border-color: #ff3fa4;
   background: linear-gradient(180deg, rgba(255, 63, 164, 0.32), rgba(255, 63, 164, 0.1));
   color: #fff;
@@ -2849,6 +2850,32 @@
   font-size: 12px;
   line-height: 1.1;
   touch-action: manipulation;
+}
+
+/* Wetter-Auswahl in Start-/Pausenmenü (v4.6): 3 Spalten, 44-px-Touchziele. */
+.wg-menu-panel .wg-menu-row.wg-menu-row--weather {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.wg-menu-panel .wg-menu-row.wg-menu-row--weather .wg-menu-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 6px;
+  font-size: 12px;
+  line-height: 1.1;
+  touch-action: manipulation;
+}
+
+.wg-weatherauto-btn {
+  min-height: 44px;
+}
+
+.wg-weather-current {
+  opacity: 0.75;
+  font-weight: 500;
 }
 
 /* Hinweis zur automatischen Grafik-Empfehlung beim ersten Start (v3.5). */

@@ -21,7 +21,13 @@ Du bist frei. Du musst keine Mission machen. Du kannst:
 - Radio hören und die Hupe benutzen.
 
 Die Stadt hat sieben Viertel: die vier inneren **Neon Heights**, **Palmenhain**, **Eisenkai** und **Lagunenbucht** sowie außen herum die drei neuen **Altstadt Kronenviertel** (Norden), **Lindenpark** (Westen) und **Neon Strip** (Osten).
-Es gibt Tag und Nacht und manchmal Regen.
+Es gibt Tag und Nacht mit weichem Übergang (Morgen, Tag, Abend, Nacht) und wechselndes Wetter: Sonne, Wolken, Regen mit nassen Straßen, Gewitter mit Blitz und Donner, Nebel und Schnee. Das Wetter wechselt automatisch und lässt sich im Start-/Pausenmenü unter **Einstellungen → Wetter** auch manuell wählen (dazu die Wetter-Automatik).
+
+## Wetter und Stadtleben (ab v4.7)
+
+- **Wetter:** Klar, Bewölkt, Regen, Gewitter, Nebel, Schnee – weiche Übergänge, nasse Straßen bei Regen, Blitze und Donner im Gewitter. Auf der Grafikstufe **Niedrig** sind Regen-/Schneepartikel aus (Nässe, Nebel und Lichtstimmung bleiben), auf **Mittel** reduziert.
+- **Stadtleben:** Marktstände, Café-Tische mit Sonnenschirm, Zeitungsstände, Straßenmusiker mit Gitarre, Zeitungsverkäufer, Hundehalter mit Hund an der Leine und Pendler, die zwischen Zuhause, Bus und Arbeit laufen. Aktiv je nach Uhrzeit und Nähe; auf Niedrig weniger Figuren/Stände.
+- **In Läden und Gebäuden:** Zusätzliche Gäste/Kunden stehen und bewegen sich in allen 20 begehbaren Räumen, zusätzlich zu den bestehenden Figuren mit Dialogen.
 
 ## Steuerung am PC
 

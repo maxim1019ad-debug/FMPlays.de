@@ -3,6 +3,8 @@
 Alle Dateien in diesem Ordner stammen aus kostenlosen Quellen und stehen unter **CC0 1.0 Universal (Public Domain)**.
 Es werden keine echten Marken, Logos oder Fahrzeugnamen verwendet. Fahrzeuge und Gebäude sind fiktiv.
 
+> **v4.7 (Wetter und Stadtleben):** Keine neuen Assets. Regen, Schnee, Blitze, Marktstände, Café-Tische, Figuren und Innenraum-Gäste sind Code-Geometrie, Partikel und Web Audio.
+
 ## Übersicht
 
 | Bereich | Quelle | Autor | Lizenz |

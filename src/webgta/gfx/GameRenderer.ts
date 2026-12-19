@@ -29,6 +29,8 @@ export interface GameRendererOptions {
   startHours?: number;
   /** Dynamische Auflösung bei anhaltend langsamen Frames (Standard true). */
   adaptiveQuality?: boolean;
+  /** Blitz im Gewitter: delayMs = Donner-Verzögerung, strength 0..1. */
+  onLightning?: (delayMs: number, strength: number) => void;
 }
 
 const PERF_WARMUP_SECONDS = 1.2;
@@ -58,8 +60,12 @@ export class GameRenderer {
   readonly atmosphere: Atmosphere;
   /** Gepoolte Scheinwerferkegel und Blaulicht-Reflexionen am Boden (2 Draw Calls). */
   readonly nightLights: NightLights;
-  /** Wetterzustand (klar/bewölkt/Regen) mit weichen Übergängen. */
+  /** Wetterzustand (klar/bewölkt/Regen/Gewitter/Nebel/Schnee) mit weichen Übergängen. */
   readonly weather: WeatherSystem;
+  /** Aktueller Blitz-Aufheller 0..1 (für Debug/Tests). */
+  lightningFlash = 0;
+  /** Anzahl ausgelöster Blitze (Debug). */
+  lightningStrikes = 0;
   /** Spiegelungen auf nassem Asphalt (High/Ultra, 1 Draw Call). */
   readonly wetReflections: WetRoadReflections;
   /** Kontaktschatten unter Fahrzeugen (High/Ultra, 1 Draw Call). */
@@ -92,12 +98,16 @@ export class GameRenderer {
   private resolutionTimer = 0;
   private lastShadowUpdateMs = -1e9;
   private readonly adaptiveResolution: boolean;
+  private readonly onLightning?: (delayMs: number, strength: number) => void;
+  private lightningTimer = 4;
+  private lightningRngState = 0x1b873593;
 
   constructor(options: GameRendererOptions) {
     const preset = getPreset(options.preset ?? 'medium');
     this.currentPreset = preset;
     this.onPresetChange = options.onPresetChange;
     this.adaptiveResolution = options.adaptiveQuality ?? true;
+    this.onLightning = options.onLightning;
 
     this.renderer = new THREE.WebGLRenderer({
       canvas: options.canvas,
@@ -270,16 +280,51 @@ export class GameRenderer {
    * Tag-/Nacht-Zustand neu anwenden. Im Pause-/Startmenü nicht aufrufen -> Wetter steht.
    */
   stepWeather(dt: number): WeatherState {
+    const step = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.1) : 0;
     this.weather.update(dt);
+    this.updateLightning(step);
     this.state = applyWeatherToDayState(this.baseState, this.weather.state);
     this.applyDayState(this.state);
     this.applyRainIntensity();
     return this.weather.state;
   }
 
+  private lightningRandom(): number {
+    // Kleiner deterministischer LCG für Blitzabstände (kein Math.random nötig).
+    this.lightningRngState = (Math.imul(this.lightningRngState, 1664525) + 1013904223) >>> 0;
+    return this.lightningRngState / 0x100000000;
+  }
+
+  private updateLightning(step: number): void {
+    const thunder = this.weather.state.thunder;
+    if (thunder > 0.2) {
+      this.lightningTimer -= step;
+      if (this.lightningTimer <= 0) {
+        const strength = 0.55 + this.lightningRandom() * 0.45;
+        this.lightningFlash = Math.max(this.lightningFlash, strength * (0.6 + 0.4 * thunder));
+        this.lightningStrikes += 1;
+        this.lightningTimer = 2.8 + this.lightningRandom() * 5.2;
+        // Donner kommt je nach Entfernung 0,35–2,4 s nach dem Blitz.
+        this.onLightning?.(350 + this.lightningRandom() * 2000, strength);
+      }
+    } else {
+      this.lightningTimer = Math.max(this.lightningTimer, 1.8);
+    }
+    if (this.lightningFlash > 0) {
+      this.lightningFlash = Math.max(0, this.lightningFlash - step * 3.4 - step * this.lightningFlash * 2.2);
+      if (this.lightningFlash < 0.01) this.lightningFlash = 0;
+    }
+  }
+
   private applyRainIntensity(): void {
-    const target = this.currentPreset.rainEnabled ? this.weather.state.rain : 0;
-    this.rain.setIntensity(target);
+    // Partikel-Anteil je Grafikstufe: Niedrig aus (Regen/Schnee nur als Nässe/Dunst),
+    // Mittel reduziert, Hoch voll, Ultra leicht erhöht. Schont Handy-FPS.
+    const name = this.currentPreset.name;
+    const scale = !this.currentPreset.rainEnabled ? 0 : name === 'medium' ? 0.65 : name === 'high' ? 1 : 1.2;
+    const rainLevel = this.weather.state.rain * scale;
+    const snowLevel = this.weather.state.snow * scale;
+    this.rain.setIntensity(rainLevel);
+    this.rain.setSnow(snowLevel);
   }
 
   /** Markiert die Schattenkarte für den nächsten Frame als neu zu rendern. */
@@ -415,7 +460,15 @@ export class GameRenderer {
     this.trackFrameTime();
 
     this.applyRainIntensity();
+    // Blitz-Aufheller läuft auch im Render-Takt weiter (z. B. wenn die Simulation pausiert).
+    if (this.lightningFlash > 0) {
+      const flashStep = Math.min(Math.max(dt, 0), 0.1);
+      this.lightningFlash = Math.max(0, this.lightningFlash - flashStep * 3.4 - flashStep * this.lightningFlash * 2.2);
+      if (this.lightningFlash < 0.01) this.lightningFlash = 0;
+      this.applyDayState(this.state);
+    }
     this.sky.followCamera(this.camera);
+    this.sky.setFlash(this.lightningFlash);
     this.sky.update(this.state, elapsedSeconds, this.weather.state.wind);
     this.rain.setWind(this.weather.state.wind);
     this.applyEnvironment();
@@ -559,9 +612,15 @@ export class GameRenderer {
       state.hemisphereGround.b,
     );
     this.hemisphereLight.intensity = state.hemisphereIntensity;
-    this.keyLight.color.setRGB(state.keyColor.r, state.keyColor.g, state.keyColor.b);
-    this.keyLight.intensity = state.keyIntensity;
-    this.renderer.toneMappingExposure = state.exposure;
+    const flash = this.lightningFlash;
+    this.keyLight.color.setRGB(
+      Math.min(1, state.keyColor.r + flash * 0.35),
+      Math.min(1, state.keyColor.g + flash * 0.38),
+      Math.min(1, state.keyColor.b + flash * 0.45),
+    );
+    this.keyLight.intensity = state.keyIntensity + flash * 5.2;
+    this.hemisphereLight.intensity = state.hemisphereIntensity + flash * 1.6;
+    this.renderer.toneMappingExposure = state.exposure + flash * 0.42;
     this.updateShadowFollow(this.shadowFocus);
   }
 

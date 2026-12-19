@@ -51,6 +51,7 @@ import {
 import { buildGarageRoom, disposeGarageRoom, type BuiltGarage } from './garageRooms';
 import { OUTFITS, outfitById, type OutfitId } from '../player/outfits';
 import { outfitUnlockHint } from '../christmas/christmasData';
+import { buildAmbientGuests, type AmbientGuestDef } from '../streetlife/streetLifeData';
 import type { World } from '../world';
 import type { Autohaus } from './Autohaus';
 import type { Shops } from './Shops';
@@ -344,12 +345,23 @@ interface BuiltInterior {
   counterFrontZ: number;
   /** Dialog-NPCs im Raum (unabhängig von der Theke). */
   npcs: BuiltInteriorNpc[];
+  /** Zusatzgäste (nur Deko/Atmosphäre, keine Dialoge, v4.6). */
+  guests: BuiltInteriorGuest[];
   /** Schießstand-Scheiben (Ammu-Neon), inkl. Mesh zum Ein-/Ausblenden. */
   range?: Array<{ def: RangeTargetDef; mesh: THREE.Mesh }>;
   /** Munitionsautomat (Ammu-Neon): Position für die Interaktion. */
   machine?: { x: number; z: number };
   /** Dartscheibe (Kneipe Zum Rostigen Anker, ab v4.4): Position für die Interaktion. */
   dartSpot?: { x: number; z: number };
+}
+
+interface BuiltInteriorGuest {
+  group: THREE.Group;
+  pivot: THREE.Group;
+  baseX: number;
+  baseZ: number;
+  baseFacing: number;
+  phase: number;
 }
 
 function addBox(
@@ -430,6 +442,31 @@ function buildInteriorNpc(def: InteriorNpcDef): BuiltInteriorNpc {
   group.position.set(def.x, 0, def.z);
   group.rotation.y = def.facing;
   return { def, group, pivot, heading: def.facing, phase: (def.id.length * 0.37) % 3 };
+}
+
+function buildGuestFigure(def: AmbientGuestDef, halfW: number, halfD: number, index: number): BuiltInteriorGuest {
+  const group = new THREE.Group();
+  group.name = `RoomGuest:${index}`;
+  const pivot = new THREE.Group();
+  group.add(pivot);
+  const skin = new THREE.MeshStandardMaterial({ color: index % 2 === 0 ? 0xf0c3a0 : 0xd9a982, roughness: 0.8 });
+  const cloth = new THREE.MeshStandardMaterial({ color: def.color, roughness: 0.78 });
+  const dark = new THREE.MeshStandardMaterial({ color: 0x1b1e24, roughness: 0.88 });
+  const hair = new THREE.MeshStandardMaterial({ color: index % 3 === 0 ? 0x2a1c14 : 0x4a3626, roughness: 0.9 });
+  addBox(pivot, 0.44, 0.8, 0.28, 0, 0.4, 0, dark);
+  addBox(pivot, 0.56, 0.66, 0.32, 0, 1.13, 0, cloth);
+  addBox(pivot, 0.15, 0.58, 0.17, -0.36, 1.14, 0, cloth);
+  addBox(pivot, 0.15, 0.58, 0.17, 0.36, 1.14, 0, cloth);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 10), skin);
+  head.position.set(0, 1.66, 0);
+  pivot.add(head);
+  addBox(pivot, 0.32, 0.1, 0.3, 0, 1.83, 0, hair);
+  const baseX = Math.max(-halfW + 0.8, Math.min(halfW - 0.8, def.fx * halfW));
+  const baseZ = Math.max(-halfD + 1.0, Math.min(halfD - 0.8, def.fz * halfD));
+  group.position.set(baseX, 0, baseZ);
+  group.rotation.y = def.facing;
+  group.scale.setScalar(def.scale);
+  return { group, pivot, baseX, baseZ, baseFacing: def.facing, phase: index * 1.7 + def.facing };
 }
 
 function buildRoom(def: InteriorDef): BuiltInterior {
@@ -567,6 +604,14 @@ function buildRoom(def: InteriorDef): BuiltInterior {
     const actor = buildInteriorNpc(roomNpcDef);
     scene.add(actor.group);
     roomNpcs.push(actor);
+  }
+  // Zusatzgäste (v4.6): Kunden/Besucher in Läden und Gebäuden, rein dekorativ.
+  const roomGuests: BuiltInteriorGuest[] = [];
+  const guestDefs = buildAmbientGuests(def.id);
+  for (let i = 0; i < guestDefs.length; i += 1) {
+    const guest = buildGuestFigure(guestDefs[i]!, halfW, halfD, i);
+    scene.add(guest.group);
+    roomGuests.push(guest);
   }
 
   // Schild mit Name des Gebäudes an der Rückwand
@@ -1341,7 +1386,7 @@ function buildRoom(def: InteriorDef): BuiltInterior {
     dartSpot = { x: halfW - 2.2, z: dz };
   }
 
-  return { scene, colliders, counterFrontZ: counterZ + 1.05, npcs: roomNpcs, range, machine, dartSpot };
+  return { scene, colliders, counterFrontZ: counterZ + 1.05, npcs: roomNpcs, guests: roomGuests, range, machine, dartSpot };
 }
 
 /**
@@ -2098,6 +2143,13 @@ export class Interiors {
     const touch = this.isTouchUi();
     this.activeNpcs = built.npcs;
     this.updateNpcActors(step, pos.x, pos.z);
+    // Zusatzgäste: leichtes Wiegen und Drehen, damit der Laden lebendig wirkt.
+    for (const guest of built.guests) {
+      guest.pivot.position.y = Math.abs(Math.sin(this.elapsed * 1.6 + guest.phase)) * 0.025;
+      guest.group.rotation.y = guest.baseFacing + Math.sin(this.elapsed * 0.45 + guest.phase) * 0.5;
+      guest.group.position.x = guest.baseX + Math.sin(this.elapsed * 0.3 + guest.phase) * 0.18;
+      guest.group.position.z = guest.baseZ + Math.cos(this.elapsed * 0.26 + guest.phase) * 0.12;
+    }
 
     // Offenes Innenraum-Gespräch: nur Beenden/ESC, keine Theke/Tür/NPC-Trigger.
     if (this.npcDialogueOpen) {

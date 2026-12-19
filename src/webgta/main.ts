@@ -30,6 +30,7 @@ import { LAND_MISSION_DEFS, LAND_MISSION_ORDER, LAND_STORY_START } from './lands
 import { getNextOpenLandMission, getLandStoryProgressText } from './landstory/landStoryCore';
 import type { LandMissionId } from './landstory/landStoryTypes';
 import { CityLifeSystem } from './citylife/CityLifeSystem';
+import { StreetLifeSystem } from './streetlife/StreetLifeSystem';
 import { GangsSystem } from './gangs/GangsSystem';
 import {
   CONTRACT_COLLECT_TARGETS,
@@ -310,6 +311,9 @@ async function boot(): Promise<void> {
       startHours: 17.5,
       onPresetChange: (preset) => {
         bus.emit('onPresetChange', { preset: preset.name });
+      },
+      onLightning: (delayMs, strength) => {
+        audio.playThunder(delayMs, strength);
       },
     });
   } catch (error) {
@@ -827,6 +831,18 @@ async function boot(): Promise<void> {
     });
   });
 
+  // Wetter manuell wählen (Start-/Pausenmenü): sofort anwenden und speichern.
+  const applyManualWeather = (kind: WeatherKind): void => {
+    renderer.weather.setWeather(kind, { immediate: true });
+    const ws = renderer.stepWeather(0);
+    world.setWeather(ws);
+    vehicles.manager.setWeatherRain(ws.rain, ws.wetness);
+    traffic.setWeatherWetness(ws.wetness);
+    police.setWeatherWetness(ws.wetness);
+    persistWeather();
+    ui?.refreshWeatherMenu();
+  };
+
   // Optionaler Debug-Blickwinkel (nur für Tests/Debug über window.__webgta.setDebugCamera).
   let debugCamera: { px: number; py: number; pz: number; tx: number; ty: number; tz: number } | null = null;
   const shadowFocus = new THREE.Vector3();
@@ -1135,6 +1151,7 @@ async function boot(): Promise<void> {
   let jobs2: Jobs2System | null = null;
   let minigames: MiniGameSystem | null = null;
   let citylife: CityLifeSystem | null = null;
+  let streetlife: StreetLifeSystem | null = null;
   let gangs: GangsSystem | null = null;
   let christmas: ChristmasSystem | null = null;
   let achievements: AchievementManager | null = null;
@@ -1400,6 +1417,7 @@ async function boot(): Promise<void> {
       jobs?.update(dt);
       jobs2?.update(dt);
       citylife?.update(dt);
+      streetlife?.update(dt);
       gangs?.update(dt);
       christmas?.update(dt);
       flightSchool?.update(dt);
@@ -2535,12 +2553,22 @@ async function boot(): Promise<void> {
       police.setPreset(name);
       traffic.setPreset(name);
       christmas?.setPreset(name);
+      streetlife?.setPreset(name);
       storePreset(name);
       syncPresetUi();
     },
     onChristmasMode: (enabled) => {
       applyChristmasMode(enabled);
     },
+    onWeather: (kind) => {
+      applyManualWeather(kind);
+    },
+    onWeatherAuto: (enabled) => {
+      renderer.weather.setAuto(enabled);
+      persistWeather();
+      ui?.refreshWeatherMenu();
+    },
+    getWeather: () => ({ kind: renderer.weather.state.kind, auto: renderer.weather.state.auto }),
     touchDevice: touchCapable,
     onSetWaypoint: (x, z, label) => {
       save.updatePhone({ waypoint: { x, z, label } });
@@ -3536,6 +3564,21 @@ async function boot(): Promise<void> {
     onMapTarget: (x, z, active, color) => ui?.setCityLifeTarget(x, z, active, color),
   });
 
+  // Straßenleben (v4.6): Marktstände, Café-Tische, Straßenmusiker, Zeitungsverkäufer,
+  // Hunde an der Leine und Pendler mit Alltagsrouten – leichtgewichtig je Grafikstufe.
+  streetlife = new StreetLifeSystem({
+    scene: renderer.scene,
+    getGroundHeight: (x, z) => world.getGroundHeight(x, z),
+    getFocus: () => {
+      const active = vehicles.manager.active;
+      if (active && !active.physics.destroyed) return { x: active.physics.x, z: active.physics.z };
+      const pos = player.controller.position;
+      return { x: pos.x, z: pos.z };
+    },
+    getHours: () => dayState.timeHours,
+    getPreset: () => renderer.preset.name,
+  });
+
   // Banden & Reviere (v4.5): 3 Straßengangs, Revierkämpfe, Respekt, Einnahmen, Aufträge.
   gangs = new GangsSystem({
     scene: renderer.scene,
@@ -4178,19 +4221,28 @@ async function boot(): Promise<void> {
       police.setPreset(name);
       traffic.setPreset(name);
       christmas?.setPreset(name);
+      streetlife?.setPreset(name);
       storePreset(name);
       syncPresetUi();
     },
     weather: renderer.weather,
+    streetlife: {
+      getState: () => streetlife?.getDebugState() ?? null,
+      setEnabled: (enabled: boolean) => streetlife?.setEnabled(enabled),
+    },
     getWeather: () => ({ ...renderer.weather.state, label: WEATHER_LABELS[renderer.weather.state.kind] }),
     setWeather: (kind: WeatherKind, options?: { immediate?: boolean; keepAuto?: boolean }) => {
       renderer.weather.setWeather(kind, options);
+      const ws = renderer.stepWeather(0);
+      world.setWeather(ws);
       persistWeather();
+      ui?.refreshWeatherMenu();
       return { ...renderer.weather.state, label: WEATHER_LABELS[renderer.weather.state.kind] };
     },
     setWeatherAuto: (enabled: boolean) => {
       renderer.weather.setAuto(enabled);
       persistWeather();
+      ui?.refreshWeatherMenu();
     },
     setTimeFastForward: (factor: number) => {
       timeFastForward = Number.isFinite(factor) ? Math.max(1, Math.min(240, factor)) : 1;
@@ -4281,6 +4333,7 @@ async function boot(): Promise<void> {
     jobs?.dispose();
     jobs2?.dispose();
     citylife?.dispose();
+    streetlife?.dispose();
     gangs?.dispose();
     flightSchool?.dispose();
     airportWorld.dispose();
@@ -4307,6 +4360,7 @@ async function boot(): Promise<void> {
   bus.on('onPresetChange', ({ preset }) => {
     loop.maxFps = GRAPHICS_PRESETS[preset].maxFps;
     traffic.setPreset(preset);
+    streetlife?.setPreset(preset);
     if (presetButtons.some((button) => button.dataset.preset === preset)) {
       qualityEl.textContent = renderer.preset.label;
     }

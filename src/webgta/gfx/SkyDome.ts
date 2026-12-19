@@ -29,6 +29,7 @@ uniform float uCloudCoverage;
 uniform float uWind;
 uniform float uDetail;
 uniform float uRays;
+uniform float uFlash;
 
 varying vec3 vDirection;
 
@@ -180,6 +181,12 @@ void main() {
   float horizonBand = pow(1.0 - clamp(abs(h), 0.0, 1.0), 7.0);
   color += uCityGlow * horizonBand * uNight * 0.32;
 
+  // Gewitter-Blitz: kurzer, kühler Aufheller über den ganzen Himmel (auch nachts).
+  if (uFlash > 0.001) {
+    float cloudBoost = 0.35 + 0.65 * clamp(cloud * cloudFade + 0.25, 0.0, 1.0);
+    color += vec3(0.72, 0.8, 1.0) * uFlash * cloudBoost * (0.35 + 0.5 * clamp(h + 0.2, 0.0, 1.0));
+  }
+
   gl_FragColor = vec4(color, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -220,6 +227,7 @@ export class SkyDome {
         uWind: { value: 1 },
         uDetail: { value: 1 },
         uRays: { value: 0 },
+        uFlash: { value: 0 },
       },
       side: THREE.BackSide,
       depthTest: false,
@@ -252,6 +260,11 @@ export class SkyDome {
     u.uStarVisibility!.value = state.starVisibility;
     u.uCloudCoverage!.value = state.cloudCoverage;
     u.uWind!.value = 0.45 + Math.min(Math.max(wind, 0), 1) * 1.8;
+  }
+
+  /** Gewitter-Blitzstärke 0..1 (kurzer Aufheller im Fragment-Shader). */
+  setFlash(flash: number): void {
+    this.material.uniforms.uFlash!.value = Math.max(0, Math.min(1, flash));
   }
 
   /** Detailstufe der Wolken (1 = vier FBM-Oktaven, <1 = günstigere Variante). */

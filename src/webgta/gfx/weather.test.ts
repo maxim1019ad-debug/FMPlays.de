@@ -11,12 +11,15 @@ import {
 } from './weather.ts';
 
 test('Wettertypen und Labels sind vollständig', () => {
-  assert.deepEqual([...WEATHER_KINDS], ['clear', 'cloudy', 'rain']);
+  assert.deepEqual([...WEATHER_KINDS], ['clear', 'cloudy', 'rain', 'thunderstorm', 'fog', 'snow']);
   assert.equal(WEATHER_LABELS.clear, 'Klar');
   assert.equal(WEATHER_LABELS.cloudy, 'Bewölkt');
   assert.equal(WEATHER_LABELS.rain, 'Regen');
-  assert.equal(isWeatherKind('snow'), false);
-  assert.equal(isWeatherKind('rain'), true);
+  assert.equal(WEATHER_LABELS.thunderstorm, 'Gewitter');
+  assert.equal(WEATHER_LABELS.fog, 'Nebel');
+  assert.equal(WEATHER_LABELS.snow, 'Schnee');
+  assert.equal(isWeatherKind('snow'), true);
+  assert.equal(isWeatherKind('hail'), false);
 });
 
 test('Wetterwechsel laufen weich und deterministisch', () => {
@@ -39,7 +42,7 @@ test('Wetterwechsel laufen weich und deterministisch', () => {
   assert.ok(a.state.wetness > 0.9, `Nässe erreicht hoch: ${a.state.wetness}`);
 });
 
-test('Bei klarem Wetter trocknet die Straße langsam aus', () => {
+test('Nässe baut sich bei klarem Wetter nur langsam ab', () => {
   const weather = new WeatherSystem(7);
   weather.restore('rain');
   weather.setWeather('clear', { immediate: true });
@@ -53,43 +56,78 @@ test('Bei klarem Wetter trocknet die Straße langsam aus', () => {
   assert.ok(weather.state.wetness < 0.02, `nach 140 s fast trocken: ${weather.state.wetness}`);
 });
 
-test('Automatik erzeugt kurze Regenschauer und wechselt zurück', () => {
-  const weather = new WeatherSystem(0x5eed1);
-  let sawRain = false;
-  let rainStart = -1;
-  let maxRainDuration = 0;
-  let steps = 0;
-  for (let i = 0; i < 4000; i += 1) {
-    weather.update(0.1);
-    steps += 1;
-    if (weather.state.rain > 0.6) {
-      if (!sawRain) {
-        sawRain = true;
-        rainStart = steps;
-      }
-    } else if (sawRain && weather.state.kind !== 'rain' && weather.state.rain < 0.05) {
-      maxRainDuration = Math.max(maxRainDuration, steps - rainStart);
-      sawRain = false;
+test('Gewitter, Nebel und Schnee laufen weich und erreichen ihre Werte', () => {
+  for (const kind of ['thunderstorm', 'fog', 'snow'] as const) {
+    const weather = new WeatherSystem(11);
+    weather.setWeather(kind);
+    let prev = { ...weather.state };
+    for (let i = 0; i < 400; i += 1) {
+      weather.update(0.05);
+      assert.ok(Math.abs(weather.state.gloom - prev.gloom) < 0.05, `${kind}: Dunst springt nicht`);
+      assert.ok(Math.abs(weather.state.fog - prev.fog) < 0.05, `${kind}: Nebel springt nicht`);
+      assert.ok(Math.abs(weather.state.snow - prev.snow) < 0.05, `${kind}: Schnee springt nicht`);
+      prev = { ...weather.state };
+    }
+    if (kind === 'thunderstorm') {
+      assert.ok(weather.state.thunder > 0.9 && weather.state.rain > 0.9);
+      assert.ok(weather.state.wind > 0.8);
+    } else if (kind === 'fog') {
+      assert.ok(weather.state.fog > 0.9 && weather.state.rain < 0.01);
+    } else {
+      assert.ok(weather.state.snow > 0.9 && weather.state.rain < 0.01);
+      assert.ok(weather.state.wetness > 0.15 && weather.state.wetness < 0.4);
     }
   }
-  assert.ok(maxRainDuration > 0, 'Mindestens ein Schauer begann und endete');
-  assert.ok(!sawRain || weather.state.kind === 'rain', 'Schauer sind zeitlich begrenzt');
+});
+
+test('Automatik wechselt zwischen Lagen und bleibt zeitlich begrenzt', () => {
+  const weather = new WeatherSystem(0x5eed1);
+  const seen = new Set<WeatherKind>();
+  let changes = 0;
+  for (let i = 0; i < 12000; i += 1) {
+    weather.update(0.1);
+    seen.add(weather.state.kind);
+  }
+  assert.ok(seen.size >= 4, `mehrere Wetterlagen in der Automatik: ${[...seen].join(',')}`);
+  const sim = new WeatherSystem(0x5eed1);
+  let prevKind = sim.state.kind;
+  let lastSwitchStep = 0;
+  let minGap = Infinity;
+  let maxGap = 0;
+  for (let i = 1; i <= 12000; i += 1) {
+    sim.update(0.1);
+    if (sim.state.kind !== prevKind) {
+      const gap = i - lastSwitchStep;
+      if (lastSwitchStep > 0) {
+        minGap = Math.min(minGap, gap);
+        maxGap = Math.max(maxGap, gap);
+      }
+      lastSwitchStep = i;
+      prevKind = sim.state.kind;
+      changes += 1;
+    }
+  }
+  assert.ok(changes >= 4, `Automatik wechselt mehrfach: ${changes}`);
+  assert.ok(minGap >= 100, `Lagen halten mindestens ~10 s: ${minGap * 0.1}s`);
+  assert.ok(maxGap < 700, `Lagen wechseln spätestens nach ~70 s: ${maxGap * 0.1}s`);
 });
 
 test('Wetter wirkt weich auf den Tag-Nacht-Zustand', () => {
   const noon = evaluateDayCycle(12.5);
   const night = evaluateDayCycle(0);
-  const clear = new WeatherSystem(1);
-  clear.restore('clear');
-  const rain = new WeatherSystem(1);
-  rain.restore('rain');
-  const cloudy = new WeatherSystem(1);
-  cloudy.restore('cloudy');
-
-  const noonClear = applyWeatherToDayState(noon, clear.state);
-  const noonCloudy = applyWeatherToDayState(noon, cloudy.state);
-  const noonRain = applyWeatherToDayState(noon, rain.state);
-  const nightRain = applyWeatherToDayState(night, rain.state);
+  const stateFor = (kind: WeatherKind) => {
+    const sys = new WeatherSystem(1);
+    sys.restore(kind);
+    return sys.state;
+  };
+  const noonClear = applyWeatherToDayState(noon, stateFor('clear'));
+  const noonCloudy = applyWeatherToDayState(noon, stateFor('cloudy'));
+  const noonRain = applyWeatherToDayState(noon, stateFor('rain'));
+  const noonStorm = applyWeatherToDayState(noon, stateFor('thunderstorm'));
+  const noonFog = applyWeatherToDayState(noon, stateFor('fog'));
+  const noonSnow = applyWeatherToDayState(noon, stateFor('snow'));
+  const nightRain = applyWeatherToDayState(night, stateFor('rain'));
+  const nightFog = applyWeatherToDayState(night, stateFor('fog'));
 
   assert.ok(noonRain.cloudCoverage > noonClear.cloudCoverage);
   assert.ok(noonCloudy.cloudCoverage > noonClear.cloudCoverage);
@@ -98,20 +136,24 @@ test('Wetter wirkt weich auf den Tag-Nacht-Zustand', () => {
   assert.ok(noonRain.sunDiscIntensity < noonClear.sunDiscIntensity, 'Sonne verschwindet hinter Wolken');
   assert.ok(noonRain.exposure < noonClear.exposure, 'Belichtung sinkt bei Regen');
   assert.ok(noonRain.windowGlow >= noonClear.windowGlow, 'Fenster leuchten bei Regen etwas früher');
+  // Gewitter dunkler als Regen, Nebel deutlich dichter, Schnee kühler als klar.
+  assert.ok(noonStorm.keyIntensity < noonRain.keyIntensity, 'Gewitter ist dunkler als Regen');
+  assert.ok(noonFog.fogDensity > noonClear.fogDensity * 3, 'Nebel verdichtet den Dunst stark');
+  assert.ok(noonFog.sunDiscIntensity < noonClear.sunDiscIntensity * 0.5);
+  assert.ok(noonSnow.fogDensity > noonClear.fogDensity && noonSnow.keyIntensity < noonClear.keyIntensity);
+  assert.ok(nightFog.fogColor.r < 0.15, 'Nachtnebel bleibt dunkel');
+  assert.ok(noonFog.fogColor.r > nightFog.fogColor.r * 3, 'Tagnebel ist hell');
   // Nachts bleibt der Himmel dunkel, Sterne werden von Wolken verdeckt.
   assert.ok(nightRain.starVisibility < night.starVisibility * 0.2);
   assert.ok(nightRain.skyZenith.r < 0.12, 'Nachthimmel wird nicht grau aufgehellt');
 
   // Stetigkeit über leichte Wetteränderungen.
   let prev = noonClear;
-  for (let i = 1; i <= 50; i += 1) {
-    const t = i / 50;
-    const kind: WeatherKind = t < 0.34 ? 'clear' : t < 0.67 ? 'cloudy' : 'rain';
-    const sys = new WeatherSystem(1);
-    sys.restore(kind);
-    const curr = applyWeatherToDayState(noon, sys.state);
-    assert.ok(Math.abs(curr.fogDensity - prev.fogDensity) < 0.005, 'Nebeldichte springt nicht');
-    assert.ok(Math.abs(curr.keyIntensity - prev.keyIntensity) < 0.8, 'Lichtstärke springt nicht');
+  for (let i = 1; i <= 60; i += 1) {
+    const kind = WEATHER_KINDS[Math.min(WEATHER_KINDS.length - 1, Math.floor((i / 61) * WEATHER_KINDS.length))]!;
+    const curr = applyWeatherToDayState(noon, stateFor(kind));
+    assert.ok(Math.abs(curr.fogDensity - prev.fogDensity) < 0.03, 'Nebeldichte springt nicht');
+    assert.ok(Math.abs(curr.keyIntensity - prev.keyIntensity) < 1.2, 'Lichtstärke springt nicht');
     prev = curr;
   }
 });
@@ -127,16 +169,25 @@ test('Wetterstand lässt sich speichern und wiederherstellen', () => {
   assert.equal(restored.state.kind, 'rain');
   assert.ok(restored.state.rain === 1 && restored.state.wetness === 1);
   assert.equal(restored.state.auto, true);
+
+  const snow = new WeatherSystem(5);
+  assert.equal(snow.restoreSnapshot({ kind: 'snow', auto: false }), true);
+  assert.equal(snow.state.kind, 'snow');
+  assert.ok(snow.state.snow === 1 && snow.state.auto === false);
+
   assert.equal(restored.restoreSnapshot({ kind: 'hail' }), false);
   assert.equal(restored.restoreSnapshot(null), false);
 });
 
-test('Manueller Wetterwechsel hält die Automatik an, Zyklus rotiert', () => {
+test('Manueller Wetterwechsel hält die Automatik an, Zyklus rotiert durch alle Lagen', () => {
   const weather = new WeatherSystem(3);
   weather.setWeather('clear');
   assert.equal(weather.state.auto, false);
   assert.equal(weather.cycleWeather(), 'cloudy');
   assert.equal(weather.cycleWeather(), 'rain');
+  assert.equal(weather.cycleWeather(), 'thunderstorm');
+  assert.equal(weather.cycleWeather(), 'fog');
+  assert.equal(weather.cycleWeather(), 'snow');
   assert.equal(weather.cycleWeather(), 'clear');
   weather.setAuto(true);
   assert.equal(weather.state.auto, true);

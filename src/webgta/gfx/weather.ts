@@ -4,18 +4,25 @@ import type { DayCycleState } from './dayCycle';
 /**
  * Wetter-Modell als reine, deterministische Logik (ohne Three/DOM, in Tests nutzbar).
  *
- * Drei Zustände: klar (`clear`), bewoelkt (`cloudy`) und Regen (`rain`).
- * Übergänge laufen weich über wenige Sekunden; Nässe baut sich schneller auf als ab
- * (Pfützen trocknen bei klarem Wetter langsam aus). Automatik erzeugt kurze Schauer.
+ * Sechs Zustände: klar (`clear`), bewoelkt (`cloudy`), Regen (`rain`), Gewitter
+ * (`thunderstorm`), Nebel (`fog`) und Schnee (`snow`). Übergänge laufen weich über
+ * wenige Sekunden; Nässe baut sich schneller auf als ab (Pfützen trocknen langsam aus).
+ * Die Automatik erzeugt wechselnde Wetterlagen, im Pausenmenü ist jede Lage manuell wählbar.
  */
 
-export type WeatherKind = 'clear' | 'cloudy' | 'rain';
+export type WeatherKind = 'clear' | 'cloudy' | 'rain' | 'thunderstorm' | 'fog' | 'snow';
 
 export interface WeatherState {
   /** Aktuelles Ziel-Wetter (für Anzeige/Debug). */
   kind: WeatherKind;
   /** Regenstärke 0..1 (weich). */
   rain: number;
+  /** Schneestärke 0..1 (weich). */
+  snow: number;
+  /** Gewitterstärke 0..1 (weich, steuert Blitze). */
+  thunder: number;
+  /** Nebelstärke 0..1 (weich). */
+  fog: number;
   /** Nässe der Straße 0..1 (langsamer als Regen). */
   wetness: number;
   /** Bewölkung 0..1. */
@@ -24,7 +31,7 @@ export interface WeatherState {
   gloom: number;
   /** Wind 0..1 (Wolkenzug, Wasserwellen). */
   wind: number;
-  /** true = Automatik mit kurzen Schauern aktiv. */
+  /** true = Automatik mit wechselnden Wetterlagen aktiv. */
   auto: boolean;
 }
 
@@ -33,28 +40,40 @@ export interface WeatherSnapshot {
   auto: boolean;
 }
 
-export const WEATHER_KINDS: readonly WeatherKind[] = ['clear', 'cloudy', 'rain'];
+export const WEATHER_KINDS: readonly WeatherKind[] = ['clear', 'cloudy', 'rain', 'thunderstorm', 'fog', 'snow'];
 export const WEATHER_LABELS: Readonly<Record<WeatherKind, string>> = {
   clear: 'Klar',
   cloudy: 'Bewölkt',
   rain: 'Regen',
+  thunderstorm: 'Gewitter',
+  fog: 'Nebel',
+  snow: 'Schnee',
 };
 
 interface WeatherProfile {
   rain: number;
+  snow: number;
+  thunder: number;
+  fog: number;
   cloudiness: number;
   gloom: number;
   wind: number;
 }
 
 const PROFILES: Readonly<Record<WeatherKind, WeatherProfile>> = {
-  clear: { rain: 0, cloudiness: 0.06, gloom: 0.03, wind: 0.14 },
-  cloudy: { rain: 0, cloudiness: 0.72, gloom: 0.32, wind: 0.34 },
-  rain: { rain: 1, cloudiness: 0.96, gloom: 0.66, wind: 0.62 },
+  clear: { rain: 0, snow: 0, thunder: 0, fog: 0, cloudiness: 0.06, gloom: 0.03, wind: 0.14 },
+  cloudy: { rain: 0, snow: 0, thunder: 0, fog: 0, cloudiness: 0.72, gloom: 0.32, wind: 0.34 },
+  rain: { rain: 1, snow: 0, thunder: 0, fog: 0, cloudiness: 0.96, gloom: 0.66, wind: 0.62 },
+  thunderstorm: { rain: 1, snow: 0, thunder: 1, fog: 0, cloudiness: 1, gloom: 0.84, wind: 0.92 },
+  fog: { rain: 0, snow: 0, thunder: 0, fog: 1, cloudiness: 0.5, gloom: 0.42, wind: 0.05 },
+  snow: { rain: 0, snow: 1, thunder: 0, fog: 0.1, cloudiness: 0.88, gloom: 0.2, wind: 0.3 },
 };
 
 /** Übergangsraten (1/s) für weiche, aber spürbare Wetterwechsel. */
 const RAIN_RATE = 0.28;
+const SNOW_RATE = 0.3;
+const THUNDER_RATE = 0.24;
+const FOG_RATE = 0.2;
 const CLOUD_RATE = 0.22;
 const GLOOM_RATE = 0.2;
 const WIND_RATE = 0.25;
@@ -62,7 +81,14 @@ const WET_RATE = 0.22;
 const DRY_RATE = 0.055;
 
 export function isWeatherKind(value: unknown): value is WeatherKind {
-  return value === 'clear' || value === 'cloudy' || value === 'rain';
+  return (
+    value === 'clear' ||
+    value === 'cloudy' ||
+    value === 'rain' ||
+    value === 'thunderstorm' ||
+    value === 'fog' ||
+    value === 'snow'
+  );
 }
 
 function approach(current: number, target: number, dt: number, rate: number): number {
@@ -70,17 +96,75 @@ function approach(current: number, target: number, dt: number, rate: number): nu
   return Math.abs(target - next) < 0.0005 ? target : next;
 }
 
+interface TransitionRow {
+  kind: WeatherKind;
+  weight: number;
+}
+
+/** Plausible Wetterfolgen für die Automatik (Gewichte > 0). */
+const TRANSITIONS: Readonly<Record<WeatherKind, readonly TransitionRow[]>> = {
+  clear: [
+    { kind: 'clear', weight: 0.2 },
+    { kind: 'cloudy', weight: 0.38 },
+    { kind: 'rain', weight: 0.14 },
+    { kind: 'thunderstorm', weight: 0.04 },
+    { kind: 'fog', weight: 0.12 },
+    { kind: 'snow', weight: 0.12 },
+  ],
+  cloudy: [
+    { kind: 'clear', weight: 0.22 },
+    { kind: 'cloudy', weight: 0.1 },
+    { kind: 'rain', weight: 0.28 },
+    { kind: 'thunderstorm', weight: 0.08 },
+    { kind: 'fog', weight: 0.12 },
+    { kind: 'snow', weight: 0.2 },
+  ],
+  rain: [
+    { kind: 'clear', weight: 0.22 },
+    { kind: 'cloudy', weight: 0.42 },
+    { kind: 'rain', weight: 0.06 },
+    { kind: 'thunderstorm', weight: 0.18 },
+    { kind: 'fog', weight: 0.04 },
+    { kind: 'snow', weight: 0.08 },
+  ],
+  thunderstorm: [
+    { kind: 'rain', weight: 0.5 },
+    { kind: 'cloudy', weight: 0.32 },
+    { kind: 'clear', weight: 0.18 },
+  ],
+  fog: [
+    { kind: 'clear', weight: 0.34 },
+    { kind: 'cloudy', weight: 0.4 },
+    { kind: 'rain', weight: 0.14 },
+    { kind: 'snow', weight: 0.12 },
+  ],
+  snow: [
+    { kind: 'clear', weight: 0.24 },
+    { kind: 'cloudy', weight: 0.44 },
+    { kind: 'fog', weight: 0.1 },
+    { kind: 'snow', weight: 0.22 },
+  ],
+};
+
 function pickNextKind(current: WeatherKind, roll: number): WeatherKind {
-  if (current === 'rain') return roll < 0.5 ? 'cloudy' : 'clear';
-  if (current === 'clear') {
-    if (roll < 0.42) return 'cloudy';
-    if (roll < 0.62) return 'rain';
-    return 'clear';
+  const rows = TRANSITIONS[current];
+  let total = 0;
+  for (const row of rows) total += row.weight;
+  let cursor = clamp(roll, 0, 0.9999) * total;
+  for (const row of rows) {
+    cursor -= row.weight;
+    if (cursor < 0) return row.kind;
   }
-  // cloudy
-  if (roll < 0.42) return 'rain';
-  if (roll < 0.8) return 'clear';
-  return 'cloudy';
+  return rows[rows.length - 1]!.kind;
+}
+
+function holdFor(kind: WeatherKind, rng: () => number): number {
+  if (kind === 'thunderstorm') return 18 + rng() * 12;
+  if (kind === 'rain') return 16 + rng() * 12;
+  if (kind === 'snow') return 26 + rng() * 18;
+  if (kind === 'fog') return 24 + rng() * 16;
+  if (kind === 'clear') return 22 + rng() * 18;
+  return 18 + rng() * 14;
 }
 
 /**
@@ -97,6 +181,9 @@ export class WeatherSystem {
     this.state = {
       kind: 'clear',
       rain: 0,
+      snow: 0,
+      thunder: 0,
+      fog: 0,
       wetness: 0,
       cloudiness: PROFILES.clear.cloudiness,
       gloom: PROFILES.clear.gloom,
@@ -112,11 +199,14 @@ export class WeatherSystem {
     this.state.kind = kind;
     this.state.auto = auto;
     this.state.rain = p.rain;
-    this.state.wetness = kind === 'rain' ? 1 : 0;
+    this.state.snow = p.snow;
+    this.state.thunder = p.thunder;
+    this.state.fog = p.fog;
+    this.state.wetness = kind === 'rain' || kind === 'thunderstorm' ? 1 : kind === 'snow' ? 0.25 : 0;
     this.state.cloudiness = p.cloudiness;
     this.state.gloom = p.gloom;
     this.state.wind = p.wind;
-    this.holdSeconds = kind === 'rain' ? 16 + this.rng() * 10 : 22 + this.rng() * 16;
+    this.holdSeconds = holdFor(kind, this.rng);
   }
 
   /**
@@ -129,12 +219,16 @@ export class WeatherSystem {
     if (options.immediate) {
       const p = PROFILES[kind];
       this.state.rain = p.rain;
+      this.state.snow = p.snow;
+      this.state.thunder = p.thunder;
+      this.state.fog = p.fog;
       this.state.cloudiness = p.cloudiness;
       this.state.gloom = p.gloom;
       this.state.wind = p.wind;
-      if (kind === 'rain') this.state.wetness = 1;
+      if (kind === 'rain' || kind === 'thunderstorm') this.state.wetness = 1;
+      else if (kind === 'snow') this.state.wetness = Math.max(this.state.wetness, 0.25);
     }
-    this.holdSeconds = kind === 'rain' ? 16 + this.rng() * 10 : 22 + this.rng() * 16;
+    this.holdSeconds = holdFor(kind, this.rng);
   }
 
   setAuto(enabled: boolean): void {
@@ -142,7 +236,7 @@ export class WeatherSystem {
     if (enabled) this.holdSeconds = Math.max(5, this.holdSeconds);
   }
 
-  /** Nächster Wettertyp in der Reihenfolge klar → bewoelkt → Regen → klar. */
+  /** Nächster Wettertyp in der Reihenfolge klar → bewoelkt → Regen → Gewitter → Nebel → Schnee → klar. */
   cycleWeather(options: { immediate?: boolean; keepAuto?: boolean } = {}): WeatherKind {
     const index = WEATHER_KINDS.indexOf(this.state.kind);
     const next = WEATHER_KINDS[(index + 1) % WEATHER_KINDS.length]!;
@@ -159,21 +253,23 @@ export class WeatherSystem {
       if (this.holdSeconds <= 0) {
         const next = pickNextKind(this.state.kind, this.rng());
         this.state.kind = next;
-        // Regen-Schauer sind kürzer als trockene Phasen.
-        this.holdSeconds =
-          next === 'rain' ? 14 + this.rng() * 10 : next === 'clear' ? 20 + this.rng() * 16 : 18 + this.rng() * 14;
+        this.holdSeconds = holdFor(next, this.rng);
       }
     }
 
     const target = PROFILES[this.state.kind];
     this.state.rain = approach(this.state.rain, target.rain, step, RAIN_RATE);
+    this.state.snow = approach(this.state.snow, target.snow, step, SNOW_RATE);
+    this.state.thunder = approach(this.state.thunder, target.thunder, step, THUNDER_RATE);
+    this.state.fog = approach(this.state.fog, target.fog, step, FOG_RATE);
     this.state.cloudiness = approach(this.state.cloudiness, target.cloudiness, step, CLOUD_RATE);
     this.state.gloom = approach(this.state.gloom, target.gloom, step, GLOOM_RATE);
     this.state.wind = approach(this.state.wind, target.wind, step, WIND_RATE);
 
-    // Straße wird im Regen schnell nass und trocknet danach langsam aus.
-    const wetRate = this.state.rain > this.state.wetness ? WET_RATE : DRY_RATE;
-    this.state.wetness = approach(this.state.wetness, this.state.rain, step, wetRate);
+    // Straße wird im Regen schnell nass, im Schnee leicht feucht und trocknet danach langsam aus.
+    const wetTarget = Math.max(this.state.rain, this.state.snow * 0.25);
+    const wetRate = wetTarget > this.state.wetness ? WET_RATE : DRY_RATE;
+    this.state.wetness = approach(this.state.wetness, wetTarget, step, wetRate);
   }
 
   serialize(): WeatherSnapshot {
@@ -203,6 +299,14 @@ const OVERCAST_ZENITH: Rgb = { r: 0.2, g: 0.24, b: 0.31 };
 const OVERCAST_HORIZON: Rgb = { r: 0.34, g: 0.37, b: 0.42 };
 const OVERCAST_FOG: Rgb = { r: 0.3, g: 0.33, b: 0.38 };
 const RAIN_KEY: Rgb = { r: 0.78, g: 0.84, b: 0.95 };
+const FOG_COLOR_DAY: Rgb = { r: 0.6, g: 0.63, b: 0.66 };
+const FOG_COLOR_NIGHT: Rgb = { r: 0.06, g: 0.07, b: 0.1 };
+const SNOW_TOP: Rgb = { r: 0.62, g: 0.68, b: 0.8 };
+const SNOW_BOTTOM: Rgb = { r: 0.42, g: 0.48, b: 0.6 };
+const SNOW_ZENITH: Rgb = { r: 0.34, g: 0.44, b: 0.62 };
+const SNOW_HORIZON: Rgb = { r: 0.6, g: 0.66, b: 0.74 };
+const SNOW_FOG: Rgb = { r: 0.56, g: 0.62, b: 0.7 };
+const STORM_KEY: Rgb = { r: 0.62, g: 0.68, b: 0.84 };
 
 /**
  * Wendet den Wetterzustand weich auf den Tag-/Nacht-Zustand an.
@@ -212,55 +316,116 @@ export function applyWeatherToDayState(state: DayCycleState, weather: WeatherSta
   const cloud = clamp(weather.cloudiness, 0, 1);
   const gloom = clamp(weather.gloom, 0, 1);
   const rain = clamp(weather.rain, 0, 1);
+  const snow = clamp(weather.snow, 0, 1);
+  const fog = clamp(weather.fog, 0, 1);
+  const thunder = clamp(weather.thunder, 0, 1);
   const day = 1 - clamp(state.nightFactor, 0, 1);
   // Bewölkung hellt den Himmel tagsüber grau auf, nachts bleibt er dunkel.
   const skyWeight = cloud * (0.15 + 0.85 * day);
   const shade = 0.18 + 0.82 * day;
 
-  const cloudTop = mixToward(
+  let cloudTop = mixToward(
     state.cloudTop,
     { r: OVERCAST_TOP.r * shade, g: OVERCAST_TOP.g * shade, b: OVERCAST_TOP.b * shade },
     cloud * 0.9,
   );
-  const cloudBottom = mixToward(
+  let cloudBottom = mixToward(
     state.cloudBottom,
     { r: OVERCAST_BOTTOM.r * shade, g: OVERCAST_BOTTOM.g * shade, b: OVERCAST_BOTTOM.b * shade },
     cloud * 0.9,
   );
-  const skyZenith = mixToward(
+  let skyZenith = mixToward(
     state.skyZenith,
     { r: OVERCAST_ZENITH.r * shade, g: OVERCAST_ZENITH.g * shade, b: OVERCAST_ZENITH.b * shade },
     skyWeight * 0.72,
   );
-  const skyHorizon = mixToward(
+  let skyHorizon = mixToward(
     state.skyHorizon,
     { r: OVERCAST_HORIZON.r * shade, g: OVERCAST_HORIZON.g * shade, b: OVERCAST_HORIZON.b * shade },
     skyWeight * 0.6,
   );
-  const fogColor = mixToward(
+  let fogColor = mixToward(
     state.fogColor,
     { r: OVERCAST_FOG.r * shade, g: OVERCAST_FOG.g * shade, b: OVERCAST_FOG.b * shade },
     skyWeight * 0.65,
   );
-  const keyColor = mixToward(state.keyColor, RAIN_KEY, cloud * 0.35);
-
+  let keyColor = mixToward(state.keyColor, RAIN_KEY, cloud * 0.35);
+  let keyIntensity = state.keyIntensity * (1 - 0.52 * gloom) * (1 - 0.12 * rain);
+  let sunDiscIntensity = state.sunDiscIntensity * (1 - 0.9 * clamp(cloud * 0.8 + rain * 0.4, 0, 1));
+  let hemisphereIntensity = state.hemisphereIntensity * (1 - 0.18 * gloom);
+  let fogDensity = state.fogDensity * (1 + 0.55 * cloud + 0.35 * rain);
+  let cloudCoverage = clamp(state.cloudCoverage + cloud * 0.5 - (1 - cloud) * 0.04, 0.12, 1);
+  let windowGlow = clamp(state.windowGlow + gloom * 0.22, 0, 1.05);
   const visibilityLoss = clamp(cloud * 0.55 + rain * 0.35, 0, 1);
+  let starVisibility = state.starVisibility * (1 - 0.92 * visibilityLoss);
+  let exposure = state.exposure * (1 - 0.1 * gloom);
+
+  // Gewitter: dunkler, kühler, kräftiger Wind.
+  if (thunder > 0.001) {
+    keyIntensity *= 1 - 0.16 * thunder;
+    hemisphereIntensity *= 1 - 0.12 * thunder;
+    exposure *= 1 - 0.06 * thunder;
+    keyColor = mixToward(keyColor, STORM_KEY, thunder * 0.3);
+    fogDensity *= 1 + 0.12 * thunder;
+  }
+
+  // Schnee: kalte, helle Wolken und weicher Dunst; Fenster leuchten warm dagegen.
+  if (snow > 0.001) {
+    cloudTop = mixToward(cloudTop, { r: SNOW_TOP.r * shade, g: SNOW_TOP.g * shade, b: SNOW_TOP.b * shade }, snow * 0.7);
+    cloudBottom = mixToward(
+      cloudBottom,
+      { r: SNOW_BOTTOM.r * shade, g: SNOW_BOTTOM.g * shade, b: SNOW_BOTTOM.b * shade },
+      snow * 0.7,
+    );
+    skyZenith = mixToward(
+      skyZenith,
+      { r: SNOW_ZENITH.r * shade, g: SNOW_ZENITH.g * shade, b: SNOW_ZENITH.b * shade },
+      snow * skyWeight * 0.7,
+    );
+    skyHorizon = mixToward(
+      skyHorizon,
+      { r: SNOW_HORIZON.r * shade, g: SNOW_HORIZON.g * shade, b: SNOW_HORIZON.b * shade },
+      snow * skyWeight * 0.65,
+    );
+    fogColor = mixToward(fogColor, { r: SNOW_FOG.r * shade, g: SNOW_FOG.g * shade, b: SNOW_FOG.b * shade }, snow * skyWeight * 0.55);
+    keyIntensity *= 1 - 0.22 * snow;
+    hemisphereIntensity *= 1 - 0.06 * snow;
+    fogDensity *= 1 + 0.5 * snow;
+    windowGlow = clamp(windowGlow + snow * 0.14, 0, 1.05);
+  }
+
+  // Nebel: dichte, helle Suppe am Tag, dunkle Schwaden nachts; Sonne nur als Scheibe.
+  if (fog > 0.001) {
+    const fogTarget = mixToward(FOG_COLOR_NIGHT, FOG_COLOR_DAY, 0.08 + 0.92 * day);
+    fogColor = mixToward(fogColor, fogTarget, fog * 0.85);
+    skyZenith = mixToward(skyZenith, fogColor, fog * 0.8);
+    skyHorizon = mixToward(skyHorizon, fogColor, fog * 0.9);
+    cloudTop = mixToward(cloudTop, fogColor, fog * 0.55);
+    cloudBottom = mixToward(cloudBottom, fogColor, fog * 0.55);
+    fogDensity = state.fogDensity * (1 + 0.55 * cloud + 0.35 * rain) + fog * 0.022;
+    keyIntensity *= 1 - 0.45 * fog;
+    hemisphereIntensity *= 1 - 0.1 * fog;
+    sunDiscIntensity *= 1 - 0.7 * fog;
+    starVisibility *= 1 - 0.85 * fog;
+    windowGlow = clamp(windowGlow + fog * 0.2, 0, 1.05);
+    cloudCoverage = clamp(cloudCoverage + fog * 0.2, 0.12, 1);
+  }
 
   return {
     ...state,
     keyColor,
-    keyIntensity: state.keyIntensity * (1 - 0.52 * gloom) * (1 - 0.12 * rain),
-    sunDiscIntensity: state.sunDiscIntensity * (1 - 0.9 * clamp(cloud * 0.8 + rain * 0.4, 0, 1)),
-    hemisphereIntensity: state.hemisphereIntensity * (1 - 0.18 * gloom),
+    keyIntensity,
+    sunDiscIntensity,
+    hemisphereIntensity,
     skyZenith,
     skyHorizon,
     fogColor,
-    fogDensity: state.fogDensity * (1 + 0.55 * cloud + 0.35 * rain),
+    fogDensity,
     cloudTop,
     cloudBottom,
-    cloudCoverage: clamp(state.cloudCoverage + cloud * 0.5 - (1 - cloud) * 0.04, 0.12, 1),
-    windowGlow: clamp(state.windowGlow + gloom * 0.22, 0, 1.05),
-    starVisibility: state.starVisibility * (1 - 0.92 * visibilityLoss),
-    exposure: state.exposure * (1 - 0.1 * gloom),
+    cloudCoverage,
+    windowGlow,
+    starVisibility,
+    exposure,
   };
 }

@@ -4,6 +4,7 @@ import type { WebGtaEvents } from '../core/events';
 import type { GameLoop } from '../core/GameLoop';
 import type { InputManager } from '../core/InputManager';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
+import type { WeatherKind } from '../gfx/weather';
 import { Haptics } from '../core/haptics';
 import {
   isValidCarView,
@@ -83,6 +84,12 @@ export interface GameUiOptions {
   onCameraShake?(enabled: boolean): void;
   /** Weihnachtsmodus an/aus (additiv ab v3.6). */
   onChristmasMode?(enabled: boolean): void;
+  /** Wetter manuell wählen (additiv ab v4.6). */
+  onWeather?(kind: WeatherKind): void;
+  /** Wetter-Automatik an/aus (additiv ab v4.6). */
+  onWeatherAuto?(enabled: boolean): void;
+  /** Aktueller Wetterzustand für die Menü-Anzeige. */
+  getWeather?(): { kind: WeatherKind; auto: boolean };
   /** Banden-Rache (Rückeroberung) an/aus (additiv ab v4.5). */
   onGangRetaliation?(enabled: boolean): void;
   /** Fahrzeug-Ansicht (außen/innen) weitergeben. */
@@ -172,6 +179,9 @@ export class GameUi {
   private readonly onInvertYCallback?: (enabled: boolean) => void;
   private readonly onCameraShakeCallback?: (enabled: boolean) => void;
   private readonly onChristmasModeCallback?: (enabled: boolean) => void;
+  private readonly onWeatherCallback?: (kind: WeatherKind) => void;
+  private readonly onWeatherAutoCallback?: (enabled: boolean) => void;
+  private readonly getWeatherCallback?: () => { kind: WeatherKind; auto: boolean };
   private readonly onGangRetaliationCallback?: (enabled: boolean) => void;
   private readonly onCarViewCallback?: (value: CarView) => void;
   private readonly onJoystickModeCallback?: (mode: JoystickMode) => void;
@@ -292,6 +302,9 @@ export class GameUi {
     this.onInvertYCallback = options.onInvertY;
     this.onCameraShakeCallback = options.onCameraShake;
     this.onChristmasModeCallback = options.onChristmasMode;
+    this.onWeatherCallback = options.onWeather;
+    this.onWeatherAutoCallback = options.onWeatherAuto;
+    this.getWeatherCallback = options.getWeather;
     this.onGangRetaliationCallback = options.onGangRetaliation;
     this.onCarViewCallback = options.onCarView;
     this.onJoystickModeCallback = options.onJoystickMode;
@@ -356,6 +369,8 @@ export class GameUi {
       onInvertY: (enabled) => this.changeInvertY(enabled),
       onCameraShake: (enabled) => this.changeCameraShake(enabled),
       onChristmasMode: (enabled) => this.changeChristmasMode(enabled),
+      onWeather: (kind) => this.changeWeather(kind),
+      onWeatherAuto: (enabled) => this.changeWeatherAuto(enabled),
       onCarView: (value) => this.changeCarView(value),
       onJoystickMode: (mode) => this.changeJoystickMode(mode),
       onVibration: (enabled) => this.changeVibration(enabled),
@@ -471,6 +486,7 @@ export class GameUi {
     });
 
     this.menus.setSettings(settings);
+    this.syncWeatherMenu();
     this.applySoundSettings(settings);
     this.onAimAssistCallback?.(settings.aimAssist);
     this.onSteeringSensitivityCallback?.(settings.steeringSensitivity);
@@ -591,6 +607,7 @@ export class GameUi {
     this.haptics.setEnabled(state.settings.vibration);
     this.applyTouchMode(state.settings.touchControls);
     this.hud.resetTransient();
+    this.syncWeatherMenu();
     // Erst Spielstand wiederherstellen, dann Preset anwenden (Polizei-Preset feuert onWantedChange)
     // und zuletzt den HUD-Zustand aus dem wiederhergestellten Spielstand setzen.
     this.onContinueCallback?.(state);
@@ -729,6 +746,7 @@ export class GameUi {
     this.syncPauseInfo();
     this.menus.showPause();
     this.menus.setSettings(this.save.state.settings);
+    this.syncWeatherMenu();
   }
 
   private syncPauseInfo(): void {
@@ -1006,7 +1024,29 @@ export class GameUi {
 
   private syncSettingsUi(): void {
     this.menus.setSettings(this.save.state.settings);
+    this.syncWeatherMenu();
     this.haptics.setEnabled(this.save.state.settings.vibration);
+  }
+
+  private syncWeatherMenu(): void {
+    const weather = this.getWeatherCallback?.() ?? { kind: 'clear' as const, auto: true };
+    this.menus.setWeather(weather.kind, weather.auto);
+  }
+
+  /** Wetter manuell wählen (Pausen-/Startmenü): Hauptmodul setzt es sofort und speichert. */
+  private changeWeather(kind: WeatherKind): void {
+    this.onWeatherCallback?.(kind);
+    this.syncWeatherMenu();
+  }
+
+  private changeWeatherAuto(enabled: boolean): void {
+    this.onWeatherAutoCallback?.(enabled);
+    this.syncWeatherMenu();
+  }
+
+  /** Für Debug/Auto-Wechsel: Menü-Anzeige des Wetters aktualisieren. */
+  refreshWeatherMenu(): void {
+    this.syncWeatherMenu();
   }
 
   // ------------------------------------------------------------ Multiplayer

@@ -1,5 +1,6 @@
 import { ACHIEVEMENT_TOTAL } from '../gameplay/achievementsData';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
+import { WEATHER_KINDS, WEATHER_LABELS, type WeatherKind } from '../gfx/weather';
 import type { SafehouseOverviewItem } from '../gameplay/safehouseData';
 import type {
   CarCameraDistance,
@@ -41,6 +42,9 @@ export interface MenuSettings {
   cameraShake?: boolean;
   /** Weihnachtsmodus an/aus (additiv ab v3.6, Standard an). */
   christmasMode?: boolean;
+  /** Aktuelles Wetter (nur Anzeige in den Menüs, additiv ab v4.6). */
+  weatherKind?: WeatherKind;
+  weatherAuto?: boolean;
 }
 
 export interface MenuStats {
@@ -97,6 +101,10 @@ export interface MenusCallbacks {
   onCameraShake(enabled: boolean): void;
   /** Weihnachtsmodus an/aus (additiv ab v3.6). */
   onChristmasMode?(enabled: boolean): void;
+  /** Wetter manuell wählen (Klar/Bewölkt/Regen/Gewitter/Nebel/Schnee). */
+  onWeather?(kind: WeatherKind): void;
+  /** Wetter-Automatik an/aus. */
+  onWeatherAuto?(enabled: boolean): void;
   onCarView(value: CarView): void;
   onJoystickMode(mode: JoystickMode): void;
   onVibration(enabled: boolean): void;
@@ -198,6 +206,13 @@ const CROUCH_LABELS: ReadonlyArray<[CrouchMode, string]> = [
   ['toggle', 'Umschalten'],
 ];
 
+function weatherButtonsHtml(): string {
+  return WEATHER_KINDS.map(
+    (kind: WeatherKind) =>
+      `<button type="button" class="wg-menu-btn wg-weather-btn" data-wg-weather="${kind}">${WEATHER_LABELS[kind]}</button>`,
+  ).join('');
+}
+
 function presetButtonsHtml(): string {
   return PRESET_LABELS.map(
     ([id, label]) =>
@@ -268,6 +283,11 @@ function settingsHtml(): string {
         <span class="wg-menu-label">Grafik</span>
         <div class="wg-menu-row wg-menu-row--presets" role="group" aria-label="Grafik-Stufe">${presetButtonsHtml()}</div>
         <p class="wg-preset-auto-note" hidden></p>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Wetter <span class="wg-weather-current"></span></span>
+        <div class="wg-menu-row wg-menu-row--weather" role="group" aria-label="Wetter">${weatherButtonsHtml()}</div>
+        <button type="button" class="wg-menu-btn wg-weatherauto-btn" role="switch" aria-checked="true" data-wg-weatherauto><span class="wg-weatherauto-state">Automatik: An</span></button>
       </div>
       <div class="wg-menu-field">
         <label class="wg-menu-label">Gesamtlautstärke <span class="wg-vol-value">70 %</span></label>
@@ -385,6 +405,8 @@ export class Menus {
   private readonly callbacks: MenusCallbacks;
   private pauseMapModel: PauseMapModel | null = null;
   private activeTab = 'karte';
+  private weatherKind: WeatherKind = 'clear';
+  private weatherAuto = true;
 
   private startOpen = false;
   private pauseOpen = false;
@@ -798,6 +820,30 @@ export class Menus {
     this.achCountEl.textContent = `${done}/${items.length}`;
   }
 
+  /** Aktualisiert die Wetter-Auswahl in Start- und Pausenmenü. */
+  setWeather(kind: WeatherKind, auto: boolean): void {
+    this.applyWeatherButtons(kind, auto);
+  }
+
+  private applyWeatherButtons(kind: WeatherKind, auto: boolean): void {
+    this.weatherKind = kind;
+    this.weatherAuto = auto;
+    for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-weather]'))) {
+      const active = btn.dataset.wgWeather === kind;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
+    for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-weatherauto]'))) {
+      btn.classList.toggle('is-active', auto);
+      btn.setAttribute('aria-checked', String(auto));
+      const label = btn.querySelector<HTMLSpanElement>('.wg-weatherauto-state');
+      if (label) label.textContent = auto ? 'Automatik: An' : 'Automatik: Aus';
+    }
+    for (const label of Array.from(this.root.querySelectorAll<HTMLSpanElement>('.wg-weather-current'))) {
+      label.textContent = `${WEATHER_LABELS[kind]}${auto ? ' · Automatik' : ''}`;
+    }
+  }
+
   /** Synchronisiert Preset, Lautstärke, Touch-Modus und Zielhilfe in beiden Menüs. */
   setSettings(settings: MenuSettings): void {
     for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-preset]'))) {
@@ -805,6 +851,7 @@ export class Menus {
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
     }
+    this.applyWeatherButtons(settings.weatherKind ?? this.weatherKind, settings.weatherAuto ?? this.weatherAuto);
     for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-touch]'))) {
       const active = btn.dataset.wgTouch === settings.touchControls;
       btn.classList.toggle('is-active', active);
@@ -1019,6 +1066,19 @@ export class Menus {
         if (value === 'low' || value === 'medium' || value === 'high' || value === 'ultra') {
           callbacks.onPreset(value);
         }
+        return;
+      }
+      const weatherBtn = target.closest<HTMLButtonElement>('[data-wg-weather]');
+      if (weatherBtn) {
+        const value = weatherBtn.dataset.wgWeather;
+        if (value && (WEATHER_KINDS as readonly string[]).includes(value)) {
+          callbacks.onWeather?.(value as WeatherKind);
+        }
+        return;
+      }
+      const weatherAutoBtn = target.closest<HTMLButtonElement>('[data-wg-weatherauto]');
+      if (weatherAutoBtn) {
+        callbacks.onWeatherAuto?.(weatherAutoBtn.getAttribute('aria-checked') !== 'true');
         return;
       }
       const musicBtn = target.closest<HTMLButtonElement>('[data-wg-music]');

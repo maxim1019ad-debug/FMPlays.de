@@ -537,6 +537,57 @@ export class AudioEngine {
     };
   }
 
+  /** Donner im Gewitter: tiefes, langes Grollen aus gefiltertem Rauschen (verzögert zum Blitz). */
+  playThunder(delayMs = 0, strength = 1): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.sfxBus || !this.noiseBuffer) return;
+    const now = ctx.currentTime + Math.max(0, delayMs) / 1000;
+    const size = clamp(strength, 0.35, 1.2);
+    const duration = 2.2 + size * 1.1;
+
+    const source = ctx.createBufferSource();
+    source.buffer = this.noiseBuffer;
+    source.loop = true;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(260, now);
+    filter.frequency.exponentialRampToValueAtTime(70, now + duration);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.55 * size, now + 0.12);
+    gain.gain.exponentialRampToValueAtTime(0.28 * size, now + duration * 0.45);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+    source.connect(filter).connect(gain).connect(this.sfxBus);
+    source.start(now, Math.random());
+    source.stop(now + duration + 0.05);
+    source.onended = () => {
+      source.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
+
+    // Kurzer erster Knall-Akzent (ferner Donner).
+    const crackSource = ctx.createBufferSource();
+    crackSource.buffer = this.noiseBuffer;
+    crackSource.loop = true;
+    const crackFilter = ctx.createBiquadFilter();
+    crackFilter.type = 'bandpass';
+    crackFilter.frequency.setValueAtTime(140 + size * 90, now);
+    crackFilter.Q.setValueAtTime(0.7, now);
+    const crackGain = ctx.createGain();
+    crackGain.gain.setValueAtTime(0.0001, now);
+    crackGain.gain.exponentialRampToValueAtTime(0.3 * size, now + 0.03);
+    crackGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+    crackSource.connect(crackFilter).connect(crackGain).connect(this.sfxBus);
+    crackSource.start(now + 0.01, Math.random());
+    crackSource.stop(now + 0.6);
+    crackSource.onended = () => {
+      crackSource.disconnect();
+      crackFilter.disconnect();
+      crackGain.disconnect();
+    };
+  }
+
   playWantedAlert(level: number): void {
     const ctx = this.ctx;
     if (!ctx || !this.sfxBus) return;

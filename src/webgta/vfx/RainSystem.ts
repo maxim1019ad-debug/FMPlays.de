@@ -7,6 +7,10 @@ const RAIN_HEIGHT = 24;
 const RAIN_Y_MIN = 6;
 const RIPPLE_COUNT = 44;
 const RIPPLE_AREA = 30;
+const SNOW_COUNT = 420;
+const SNOW_AREA = 46;
+const SNOW_HEIGHT = 24;
+const SNOW_Y_MIN = 6;
 
 interface RegisteredSurface {
   material: THREE.MeshStandardMaterial;
@@ -53,6 +57,20 @@ export class RainSystem {
   private readonly rippleColor = new THREE.Color();
   private waterlineZ = Number.POSITIVE_INFINITY;
   private waterY = -0.32;
+
+  // Schnee: EIN Points-Pool (1 Draw Call), fällt langsam und taumelt seitlich.
+  private readonly snowGeometry: THREE.BufferGeometry;
+  private readonly snowMaterial: THREE.PointsMaterial;
+  private readonly snowPoints: THREE.Points;
+  private readonly snowPositions: Float32Array;
+  private readonly snowAttr: THREE.BufferAttribute;
+  private readonly snowX: Float32Array;
+  private readonly snowY: Float32Array;
+  private readonly snowZ: Float32Array;
+  private readonly snowSpeed: Float32Array;
+  private readonly snowPhase: Float32Array;
+  private snowTarget = 0;
+  private snowLevel = 0;
 
   constructor() {
     this.positions = new Float32Array(RAIN_COUNT * 6);
@@ -111,6 +129,51 @@ export class RainSystem {
     if (this.rippleMesh.instanceColor) this.rippleMesh.instanceColor.needsUpdate = true;
     this.object.add(this.rippleMesh);
     this.rippleMesh.visible = false;
+
+    // Schnee-Pool (1 Points-Objekt, günstig).
+    this.snowPositions = new Float32Array(SNOW_COUNT * 3);
+    this.snowX = new Float32Array(SNOW_COUNT);
+    this.snowY = new Float32Array(SNOW_COUNT);
+    this.snowZ = new Float32Array(SNOW_COUNT);
+    this.snowSpeed = new Float32Array(SNOW_COUNT);
+    this.snowPhase = new Float32Array(SNOW_COUNT);
+    for (let i = 0; i < SNOW_COUNT; i += 1) {
+      this.snowX[i] = (this.rng() - 0.5) * SNOW_AREA;
+      this.snowY[i] = this.rng() * SNOW_HEIGHT - SNOW_Y_MIN;
+      this.snowZ[i] = (this.rng() - 0.5) * SNOW_AREA;
+      this.snowSpeed[i] = 1.4 + this.rng() * 1.6;
+      this.snowPhase[i] = this.rng() * Math.PI * 2;
+    }
+    this.snowGeometry = new THREE.BufferGeometry();
+    this.snowAttr = new THREE.BufferAttribute(this.snowPositions, 3).setUsage(THREE.DynamicDrawUsage);
+    this.snowGeometry.setAttribute('position', this.snowAttr);
+    this.snowGeometry.setDrawRange(0, 0);
+    this.snowMaterial = new THREE.PointsMaterial({
+      color: new THREE.Color(0.92, 0.95, 1),
+      size: 0.16,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+      toneMapped: true,
+      fog: true,
+    });
+    this.snowPoints = new THREE.Points(this.snowGeometry, this.snowMaterial);
+    this.snowPoints.name = 'VfxSnow';
+    this.snowPoints.frustumCulled = false;
+    this.snowPoints.renderOrder = 19;
+    this.snowPoints.visible = false;
+    this.snowPoints.position.copy(this.object.position);
+    this.object.add(this.snowPoints);
+  }
+
+  /** Ziel-Schneestärke 0..1 (weich über ~1,5 s). */
+  setSnow(value: number): void {
+    this.snowTarget = THREE.MathUtils.clamp(Number.isFinite(value) ? value : 0, 0, 1);
+  }
+
+  get snowIntensity(): number {
+    return this.snowLevel;
   }
 
   /** Setzt die Wasserlinie, damit Ringe auf dem Wasser die richtige Höhe bekommen. */
@@ -181,6 +244,10 @@ export class RainSystem {
       }
     }
 
+    const snowBlend = Math.min(1, step * 0.9);
+    this.snowLevel += (this.snowTarget - this.snowLevel) * snowBlend;
+    if (Math.abs(this.snowTarget - this.snowLevel) < 0.002) this.snowLevel = this.snowTarget;
+    this.updateSnow(step, camera);
     this.updateRipples(step, camera);
 
     const visible = Math.round(RAIN_COUNT * this.intensity);
@@ -222,8 +289,44 @@ export class RainSystem {
     this.geometry.setDrawRange(0, visible * 2);
   }
 
+  private updateSnow(step: number, camera: THREE.Camera): void {
+    const visible = Math.round(SNOW_COUNT * this.snowLevel);
+    this.snowPoints.visible = visible > 0;
+    if (visible === 0) {
+      this.snowGeometry.setDrawRange(0, 0);
+      return;
+    }
+    this.snowPoints.position.set(camera.position.x, camera.position.y, camera.position.z);
+    this.snowMaterial.size = 0.13 + 0.05 * this.snowLevel;
+    this.snowMaterial.opacity = 0.65 + 0.25 * this.snowLevel;
+    const half = SNOW_AREA / 2;
+    const t = this.snowPhase[0]! + performanceNowSeconds();
+    for (let i = 0; i < visible; i += 1) {
+      let y = this.snowY[i]! - this.snowSpeed[i]! * step;
+      if (y < -SNOW_Y_MIN) {
+        y += SNOW_HEIGHT;
+        this.snowX[i] = (this.rng() - 0.5) * SNOW_AREA;
+        this.snowZ[i] = (this.rng() - 0.5) * SNOW_AREA;
+      }
+      this.snowY[i] = y;
+      const phase = this.snowPhase[i]!;
+      const drift = Math.sin(t * 0.9 + phase) * 0.55 + this.wind * 1.1;
+      let x = this.snowX[i]! + drift * step;
+      if (x > half) x = -half;
+      else if (x < -half) x = half;
+      this.snowX[i] = x;
+      const p3 = i * 3;
+      this.snowPositions[p3] = x;
+      this.snowPositions[p3 + 1] = y;
+      this.snowPositions[p3 + 2] = this.snowZ[i]! + Math.cos(t * 0.7 + phase) * 0.3;
+    }
+    this.snowAttr.needsUpdate = true;
+    this.snowGeometry.setDrawRange(0, visible);
+  }
+
   private updateRipples(step: number, camera: THREE.Camera): void {
-    const show = this.intensity > 0.04;
+    // Bei Schnee keine Regen-Ringe (Schnee ist kein Aufprall-Regen).
+    const show = this.intensity > 0.04 && this.snowLevel < 0.5;
     this.rippleMesh.visible = show;
     if (!show) return;
     // Spawn: Rate skaliert mit Regenstärke, deterministisch über den RNG.
@@ -289,7 +392,13 @@ export class RainSystem {
     this.rippleGeometry.dispose();
     this.rippleMaterial.dispose();
     this.rippleTexture.dispose();
+    this.snowGeometry.dispose();
+    this.snowMaterial.dispose();
   }
+}
+
+function performanceNowSeconds(): number {
+  return typeof performance !== 'undefined' ? performance.now() / 1000 : 0;
 }
 
 /** Kleine Prozedur-Textur: heller Ring mit weichem Rand, Mitte transparent. */
