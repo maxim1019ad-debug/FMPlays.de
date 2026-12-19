@@ -60,9 +60,17 @@ import { Interiors } from './gameplay/Interiors';
 import { ParachuteLaunch } from './gameplay/ParachuteLaunch';
 import {
   SAFEHOUSE_BY_ID,
+  SAFEHOUSES,
   advanceTimeForSleep,
+  planSleepToMorning,
+  reduceWantedAfterSleep,
   safehouseExitPosition,
 } from './gameplay/safehouseData';
+import { GARAGES, garageGate, taxiPriceForDistance } from './gameplay/garageData';
+import { outfitById, type OutfitId } from './player/outfits';
+import { INTERIOR_BY_ID, doorExitPosition } from './gameplay/interiorData';
+import { KIEZPAKETE } from './gameplay/extrasData';
+import type { PauseMapMarker, PauseMapModel, PauseMissionItem, PauseTaxiDestination } from './ui/pauseModel';
 import { Extras } from './gameplay/Extras';
 import { AchievementManager } from './gameplay/Achievements';
 import { computeMenuStats } from './gameplay/achievementsData';
@@ -1032,6 +1040,10 @@ async function boot(): Promise<void> {
   // Letzte Position für die Distanz-Statistik (null = noch kein Frame).
   let statsPrevX: number | null = null;
   let statsPrevZ: number | null = null;
+  // Fahndung-Entkommen-Zähler (v3.2).
+  let lastWantedStars = 0;
+  let wantedOutcomeAt = -Infinity;
+  let sleepWantedAt = -Infinity;
   loop.setCallbacks({
     fixedUpdate(dt) {
       if (photoMode?.active) return;
@@ -1275,11 +1287,28 @@ async function boot(): Promise<void> {
         const playDelta = activePlayTimeDelta(dt);
         if (travel > 0 || playDelta > 0) {
           const statState = save.state.stats;
+          const inVehicleStats =
+            (awActive !== null && !awActive.physics.destroyed) ||
+            (activeVehicle !== null && activeVehicle !== undefined && !activeVehicle.physics.destroyed);
           save.updateStats({
             playTimeSec: statState.playTimeSec + playDelta,
             distanceM: statState.distanceM + travel,
+            ...(inVehicleStats
+              ? { distanceCarM: statState.distanceCarM + travel }
+              : { distanceFootM: statState.distanceFootM + travel }),
           });
         }
+      }
+      // Fahndung entkommen (Sterne fallen auf 0, ohne Verhaftung/Schlaf).
+      {
+        const lvl = Math.round(save.state.wanted.level);
+        if (lastWantedStars > 0 && lvl === 0) {
+          const nowMs = performance.now();
+          if (nowMs - wantedOutcomeAt > 5000 && nowMs - sleepWantedAt > 5000) {
+            save.updateStats({ wantedEscapes: save.state.stats.wantedEscapes + 1 });
+          }
+        }
+        lastWantedStars = lvl;
       }
       // Sirene bei laufender Fahndung: Fußgänger in der Nähe geraten in Panik.
       sirenTimer -= dt;
@@ -1500,12 +1529,18 @@ async function boot(): Promise<void> {
   };
 
   /** Neues Spiel / Neustart: Startwerte aus SaveManager auf Spieler, Waffen, Auto, Fahndung, Zeit anwenden. */
+  const applyOutfit = (id: OutfitId): void => {
+    player.rig.setOutfit(outfitById(id));
+  };
+  applyOutfit(save.state.appearance?.outfit ?? 'klassik');
+
   const resetToNewGameState = (): void => {
     prison?.forceClose();
     interiors?.forceLeave();
     leaveVehicle();
     resetStartCar();
     const fresh = createDefaultSave();
+    applyOutfit('klassik');
     player.controller.teleport(spawnPoint.x, spawnGround, spawnPoint.z, spawnPoint.yaw);
     player.camera.setYaw(spawnPoint.yaw);
     player.controller.restoreStats(fresh.player);
@@ -1565,6 +1600,7 @@ async function boot(): Promise<void> {
     player.camera.setYaw(heading);
     player.controller.restoreStats(state.player);
     applyWeaponsFromSave(state.weapons);
+    applyOutfit(outfitById(state.appearance?.outfit).id);
 
     hours = Number.isFinite(state.time.hours) ? state.time.hours : 17.5;
     autoCycle = true;
@@ -1871,6 +1907,164 @@ async function boot(): Promise<void> {
     };
   };
 
+  // Pausenmenü v3.2: Karte, Taxi-Reiseziele und Missionsliste.
+  const buildPauseMapModel = (): PauseMapModel => {
+    const pose = currentPose();
+    const waypoint = save.state.phone.waypoint;
+    const mdbg = missions?.getDebugState();
+    const completed = save.state.missions.completed;
+    const markers: PauseMapMarker[] = [];
+    for (const id of MISSION_ORDER) {
+      const start = mdbg?.starts[id];
+      if (!start) continue;
+      markers.push({
+        x: start.x,
+        z: start.z,
+        color: completed.includes(id) ? '#7dffb2' : '#ffd23f',
+        label: MISSION_DEFS[id].title,
+      });
+    }
+    for (const id of JOB_ORDER) {
+      const def = JOB_DEFS[id];
+      markers.push({ x: def.start.x, z: def.start.z, color: def.accent, label: def.title });
+    }
+    const taxi: PauseTaxiDestination[] = [];
+    const addTaxi = (id: string, label: string, x: number, z: number): void => {
+      taxi.push({ id, label, x, z, price: taxiPriceForDistance(Math.hypot(x - pose.x, z - pose.z)) });
+    };
+    const foot = (def: { doorX: number; doorZ: number; doorYaw: number }): { x: number; z: number } => ({
+      x: def.doorX + Math.sin(def.doorYaw) * 2.4,
+      z: def.doorZ + Math.cos(def.doorYaw) * 2.4,
+    });
+    for (const def of SAFEHOUSES) {
+      if (!save.ownsSafehouse(def.id)) continue;
+      const p = foot(def);
+      addTaxi(`safe-${def.id}`, def.name, p.x, p.z);
+    }
+    for (const def of GARAGES) {
+      if (!save.ownsGarage(def.id)) continue;
+      const g = garageGate(def);
+      addTaxi(`garage-${def.id}`, def.name, g.x, g.z);
+    }
+    const ammu = INTERIOR_BY_ID.ammuNeon;
+    if (ammu) {
+      const p = doorExitPosition(ammu);
+      addTaxi('poi-ammuNeon', 'Ammu-Neon', p.x, p.z);
+    }
+    const autohaus = INTERIOR_BY_ID.autohaus;
+    if (autohaus) {
+      const p = doorExitPosition(autohaus);
+      addTaxi('poi-autohaus', 'Autohaus Neon Bay', p.x, p.z);
+    }
+    for (const id of MISSION_ORDER) {
+      const start = mdbg?.starts[id];
+      if (!start) continue;
+      addTaxi(`mission-${id}`, `Mission: ${MISSION_DEFS[id].title}`, start.x, start.z);
+    }
+    taxi.sort((a, b) => a.price - b.price);
+
+    const target = resolveNaviTarget();
+    return {
+      playerX: pose.x,
+      playerZ: pose.z,
+      heading: pose.heading,
+      inVehicle: pose.inVehicle,
+      targetX: waypoint ? waypoint.x : target?.x ?? null,
+      targetZ: waypoint ? waypoint.z : target?.z ?? null,
+      waypoint: waypoint ? { x: waypoint.x, z: waypoint.z, label: waypoint.label } : null,
+      safehouses: SAFEHOUSES.filter((def) => save.ownsSafehouse(def.id)).map((def) => ({
+        x: def.doorX,
+        z: def.doorZ,
+        color: def.accent,
+        label: def.shortName,
+        last: def.id === save.lastSafehouse,
+      })),
+      garages: GARAGES.filter((def) => save.ownsGarage(def.id)).map((def) => ({
+        x: def.doorX,
+        z: def.doorZ,
+        color: def.accent,
+        label: def.shortName,
+      })),
+      markers,
+      packages: KIEZPAKETE.filter((p) => !save.state.pickups.collected.includes(p.id)).map((p) => ({ x: p.x, z: p.z })),
+      taxi,
+    };
+  };
+
+  const buildPauseMissions = (): PauseMissionItem[] => {
+    const items: PauseMissionItem[] = [];
+    const phoneModel = buildPhoneMissionModel();
+    items.push({
+      title: `${phoneModel.storyChapterLabel}: ${phoneModel.storyTitle}`,
+      state: phoneModel.storyActive ? 'Story aktiv' : 'Freies Spiel',
+      detail: phoneModel.activeObjective ?? phoneModel.storyBeatLabel,
+      active: phoneModel.storyActive,
+    });
+    const completed = save.state.missions.completed;
+    for (const id of MISSION_ORDER) {
+      const def = MISSION_DEFS[id];
+      const done = completed.includes(id);
+      const active = phoneModel.activeTitle === def.title;
+      items.push({
+        title: def.title,
+        state: done ? 'Erledigt' : active ? 'Aktiv' : 'Offen',
+        detail: def.tagline,
+        done,
+        active,
+      });
+    }
+    for (const job of phoneModel.jobs ?? []) {
+      items.push({
+        title: job.title,
+        state: job.status === 'active' ? 'Aktiv' : job.status === 'completed' ? `Erledigt (${job.completedCount}×)` : 'Offen',
+        detail: `${job.tagline} · ${job.rewardLabel}`,
+        done: job.status === 'completed',
+        active: job.status === 'active',
+      });
+    }
+    return items;
+  };
+
+  const taxiFastTravel = (destination: PauseTaxiDestination): void => {
+    const controller = player.controller;
+    if (controller.dead) {
+      bus.emit('onNotification', { text: 'Taxi nicht möglich – Spieler ist ausgeschieden.', tone: 'warning', durationMs: 2200 });
+      return;
+    }
+    if (controller.cash < destination.price) {
+      bus.emit('onNotification', {
+        text: `Zu wenig Geld fürs Taxi (${destination.price} $ nötig)`,
+        tone: 'warning',
+        durationMs: 2400,
+      });
+      return;
+    }
+    controller.addCash(-destination.price);
+    save.updatePlayer({ cash: controller.cash });
+    bus.emit('onCashTransaction', {
+      label: `Taxi: ${destination.label}`,
+      amount: -destination.price,
+      kind: 'purchase',
+    });
+    if (interiors?.isInside) interiors.forceLeave();
+    story?.cancelCamera();
+    if (vehicles.manager.active) leaveVehicle();
+    const spot = findTeleportSpot(destination.x, destination.z, 0.8);
+    player.controller.teleport(spot.x, spot.y, spot.z, 0);
+    player.camera.setYaw(0);
+    player.setOnFoot(true);
+    save.updateVehicle(null);
+    save.updatePlayer({ x: spot.x, y: spot.y, z: spot.z, heading: 0 });
+    save.save('manual');
+    cameraBlendPending = true;
+    ui?.playTeleportFade();
+    bus.emit('onNotification', {
+      text: `Taxi-Fahrt: ${destination.label} (−${destination.price} $)`,
+      tone: 'success',
+      durationMs: 2600,
+    });
+  };
+
   // Spiel-UI: HUD, Minimap, Menüs, Touch-Steuerung und Speichern (Startbildschirm zuerst).
   ui = new GameUi({
     root: byId<HTMLDivElement>('wg-ui-root'),
@@ -1893,12 +2087,16 @@ async function boot(): Promise<void> {
     onSetWaypoint: (x, z, label) => {
       save.updatePhone({ waypoint: { x, z, label } });
       save.save('phone');
-      bus.emit('onNotification', { text: `Wegpunkt gesetzt: ${label}`, tone: 'info', durationMs: 2200 });
+      bus.emit('onNotification', { text: `Wegpunkt gesetzt: ${label} (${x}, ${z})`, tone: 'info', durationMs: 2200 });
     },
     onClearWaypoint: () => {
       save.updatePhone({ waypoint: null });
       save.save('phone');
+      bus.emit('onNotification', { text: 'Wegpunkt gelöscht.', tone: 'info', durationMs: 1600 });
     },
+    getPauseMapModel: () => buildPauseMapModel(),
+    onTaxiTravel: (destination) => taxiFastTravel(destination),
+    getPauseMissions: () => buildPauseMissions(),
     onCallCar: (specId) => callGarageCar(specId),
     onStartJob: (jobId) => {
       if (!isJobId(jobId)) return;
@@ -2026,6 +2224,9 @@ async function boot(): Promise<void> {
   });
   bus.on('onCarCameraModeChange', ({ mode }) => {
     ui?.syncCarCameraModeSetting(mode);
+  });
+  bus.on('onWantedOutcome', () => {
+    wantedOutcomeAt = performance.now();
   });
 
   // Multiplayer (WebRTC-Host-Stern): eigene Sitzung, fremde Autos interpoliert in der Szene.
@@ -2188,6 +2389,41 @@ async function boot(): Promise<void> {
       emitTimeIfChanged();
       syncTimeUi();
       save.updateTime({ hours: next.hours, day: next.day });
+    },
+    // Safehouse-Schlaf v3.2: bis 8:00 Uhr, Wetter/Verkehr aktualisieren, Fahndung sinkt.
+    sleepToMorning: () => {
+      const currentDay = Math.floor(elapsedSeconds / 1200) + 1;
+      const next = planSleepToMorning(dayState.timeHours, currentDay);
+      elapsedSeconds = Math.max(0, next.day - 1) * 1200 + (next.hours / 24) * 1200;
+      hours = next.hours;
+      dayState = evaluateDayCycle(hours);
+      renderer.setDayState(dayState);
+      emitTimeIfChanged();
+      syncTimeUi();
+      save.updateTime({ hours: next.hours, day: next.day });
+      const weatherState = renderer.stepWeather(0);
+      world.setWeather(weatherState);
+      vehicles.manager.setWeatherRain(weatherState.rain, weatherState.wetness);
+      traffic.setWeatherWetness(weatherState.wetness);
+      police.setWeatherWetness(weatherState.wetness);
+      persistWeather();
+      const wanted = save.state.wanted;
+      const reduced = reduceWantedAfterSleep(wanted.level, wanted.heat);
+      let wantedDropped = false;
+      if (reduced.level !== wanted.level || reduced.heat !== wanted.heat || wanted.inPursuit) {
+        wantedDropped = reduced.dropped;
+        sleepWantedAt = performance.now();
+        save.updateWanted({ level: reduced.level, heat: reduced.heat, inPursuit: false });
+        police.wantedAdapter.load({
+          heat: reduced.heat * 100,
+          cooldownAt: reduced.level > 0 ? police.wantedSystem.time + 6 : 0,
+        });
+      }
+      return { sleptHours: next.sleptHours, wantedDropped };
+    },
+    onOutfitChange: (id) => {
+      applyOutfit(id);
+      bus.emit('onNotification', { text: `Outfit gewechselt: ${outfitById(id).name}`, tone: 'info', durationMs: 1800 });
     },
   });
 
@@ -2956,6 +3192,19 @@ async function boot(): Promise<void> {
     achievements,
     getAchievements: () => achievements?.getDebugState() ?? null,
     getStats: () => ({ ...save.state.stats, ...computeMenuStats(save.state) }),
+    garages: {
+      list: () => GARAGES.map((def) => ({ id: def.id, name: def.name, price: def.price, owned: save.ownsGarage(def.id) })),
+      stored: (id: string) => (save.ownsGarage(id) ? save.storedVehicles(id as Parameters<typeof save.storedVehicles>[0]) : []),
+      owned: () => [...save.state.garages.owned],
+    },
+    outfits: {
+      current: () => save.state.appearance.outfit,
+      set: (id: OutfitId) => {
+        save.setOutfit(id);
+        applyOutfit(save.state.appearance.outfit);
+        save.save('settings');
+      },
+    },
     wanted: () => police.wanted,
     getWorldState: () => world.getState(),
     ramProps: (x: number, z: number, dirX: number, dirZ: number, strength: number, radius = 2.4) =>

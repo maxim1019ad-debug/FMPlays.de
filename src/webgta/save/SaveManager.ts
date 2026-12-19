@@ -13,6 +13,16 @@ import {
 } from '../player/equipment';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
 import { isSafehouseId, type SafehouseId } from '../gameplay/safehouseData';
+import {
+  createDefaultGaragesSave,
+  isGarageId,
+  sanitizeGaragesSave,
+  type GarageId,
+  type GaragesSave,
+  type StoredVehicle,
+} from '../gameplay/garageData';
+import { isOutfitId, outfitById, type OutfitId } from '../player/outfits';
+import { isRaceJob, isJobId } from '../jobs/jobTypes';
 import { isWeatherKind, type WeatherKind } from '../gfx/weather';
 import { GARAGE_VEHICLE_IDS, sanitizeTuning, type VehicleTuning } from '../vehicle/tuning';
 import { isKnownNpcId } from '../npc/npcData';
@@ -174,6 +184,23 @@ export interface StatsSave {
   hotdogs: number;
   /** Ausgeschaltete NPC-Ziele. */
   kills: number;
+  /** Distanz zu Fuß in Metern (additiv ab v3.2). */
+  distanceFootM: number;
+  /** Distanz mit Fahrzeug in Metern (additiv ab v3.2). */
+  distanceCarM: number;
+  /** Insgesamt verdientes Geld in Dollar (additiv ab v3.2). */
+  moneyEarned: number;
+  /** Abgeschlossene Straßenrennen (additiv ab v3.2). */
+  racesCompleted: number;
+  /** Abgeschlossene Nebenjobs/Heists (additiv ab v3.2). */
+  jobsCompleted: number;
+  /** Entkommene Fahndungen (Fahndung endete ohne Verhaftung, additiv ab v3.2). */
+  wantedEscapes: number;
+}
+
+/** Aussehen der Spielerfigur (Outfit, additiv ab v3.2). */
+export interface AppearanceSave {
+  outfit: OutfitId;
 }
 
 export interface SettingsSave {
@@ -357,6 +384,10 @@ export interface GameSave {
   equipment: EquipmentSave;
   /** Justiz & Notdienste: Gefängnis, Strafen, Einsätze (additiv, ab v2.9). */
   justice: JusticeSave;
+  /** Garagen: gekaufte Garagen + eingelagerte Fahrzeuge (additiv, ab v3.2). */
+  garages: GaragesSave;
+  /** Aussehen der Spielfigur (Outfit, additiv, ab v3.2). */
+  appearance: AppearanceSave;
   /** Stadtleben (ab v3.3): versteckte Pakete, Stunt-Rekorde, Event-Zähler (additiv). */
   citylife: CityLifeSave;
 }
@@ -637,6 +668,12 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
       repaints: 0,
       hotdogs: 0,
       kills: 0,
+      distanceFootM: 0,
+      distanceCarM: 0,
+      moneyEarned: 0,
+      racesCompleted: 0,
+      jobsCompleted: 0,
+      wantedEscapes: 0,
     },
     settings: defaultSettingsWith(defaultSettings),
     weather: { kind: 'clear', auto: true },
@@ -650,6 +687,8 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     airwater: createDefaultAirwaterSave(),
     equipment: { owned: [], upgrades: {} },
     justice: createDefaultJusticeSave(),
+    garages: createDefaultGaragesSave(),
+    appearance: { outfit: 'klassik' },
     citylife: createDefaultCityLifeSave(),
   };
 }
@@ -779,6 +818,12 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     repaints: Math.round(clampNumber(statsRaw.repaints, base.stats.repaints, 0, 1e6)),
     hotdogs: Math.round(clampNumber(statsRaw.hotdogs, base.stats.hotdogs, 0, 1e6)),
     kills: Math.round(clampNumber(statsRaw.kills, base.stats.kills, 0, 1e6)),
+    distanceFootM: clampNumber(statsRaw.distanceFootM, 0, 0, 1e9),
+    distanceCarM: clampNumber(statsRaw.distanceCarM, 0, 0, 1e9),
+    moneyEarned: Math.round(clampNumber(statsRaw.moneyEarned, 0, 0, 1e12)),
+    racesCompleted: Math.round(clampNumber(statsRaw.racesCompleted, 0, 0, 1e6)),
+    jobsCompleted: Math.round(clampNumber(statsRaw.jobsCompleted, 0, 0, 1e6)),
+    wantedEscapes: Math.round(clampNumber(statsRaw.wantedEscapes, 0, 0, 1e6)),
   };
 
   const settingsRaw = asRecord(root.settings);
@@ -909,6 +954,14 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     upgrades: cleanUpgradeMap(equipmentRaw.upgrades),
   };
 
+  // Garagen (additiv, ab v3.2): alte Spielstände ohne garages bekommen leere Listen.
+  const garages: GaragesSave = sanitizeGaragesSave(root.garages, garageSpecIds());
+  // Aussehen (additiv, ab v3.2): alte Spielstände tragen das klassische Outfit.
+  const appearanceRaw = asRecord(root.appearance);
+  const appearance: AppearanceSave = {
+    outfit: isOutfitId(appearanceRaw.outfit) ? appearanceRaw.outfit : 'klassik',
+  };
+
   // Unbekannte Felder aus dem Spielstand erhalten (Pflicht-Migration / Vorwärtskompatibilität).
   return {
     ...(root as Partial<GameSave>),
@@ -934,6 +987,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     airwater,
     equipment,
     justice,
+    garages,
+    appearance,
     citylife,
   };
 }
@@ -1262,9 +1317,73 @@ export class SaveManager {
     this.current.garage.tuning = { ...this.current.garage.tuning, [specId]: sanitizeTuning(tuning) };
   }
 
-  /** Neues Spiel: nur das Startauto, kein Tuning. */
+  /** Neues Spiel: nur das Startauto, kein Tuning, keine Garagen. */
   resetGarage(): void {
     this.current.garage = { owned: [START_OWNED_VEHICLE], tuning: {} };
+    this.current.garages = createDefaultGaragesSave();
+    this.current.appearance = { outfit: 'klassik' };
+    this.current.stats.distanceFootM = 0;
+    this.current.stats.distanceCarM = 0;
+    this.current.stats.moneyEarned = 0;
+    this.current.stats.racesCompleted = 0;
+    this.current.stats.jobsCompleted = 0;
+    this.current.stats.wantedEscapes = 0;
+  }
+
+  /** Garagen-Daten (gekauft + eingelagert) additiv aktualisieren. */
+  updateGarages(patch: Partial<GaragesSave>): void {
+    this.current.garages = sanitizeGaragesSave({ ...this.current.garages, ...patch }, garageSpecIds());
+  }
+
+  /** Trägt eine gekaufte Garage ein (true = neu). */
+  ownGarage(id: GarageId): boolean {
+    if (!isGarageId(id)) return false;
+    const owned = this.current.garages.owned;
+    if (owned.includes(id)) return false;
+    this.current.garages.owned = [...owned, id];
+    return true;
+  }
+
+  ownsGarage(id: string): boolean {
+    return isGarageId(id) && this.current.garages.owned.includes(id);
+  }
+
+  /** Eingelagerte Fahrzeuge einer Garage (Kopie). */
+  storedVehicles(id: GarageId): StoredVehicle[] {
+    return [...(this.current.garages.stored[id] ?? [])];
+  }
+
+  /** Lagert ein Fahrzeug in einer Garage ein (max. 4). */
+  storeVehicle(id: GarageId, vehicle: StoredVehicle): boolean {
+    if (!isGarageId(id) || !garageSpecIds().includes(vehicle.specId)) return false;
+    const list = this.storedVehicles(id);
+    if (list.length >= 4) return false;
+    const clean = sanitizeGaragesSave(
+      { owned: this.current.garages.owned, stored: { ...this.current.garages.stored, [id]: [...list, vehicle] } },
+      garageSpecIds(),
+    );
+    this.current.garages = clean;
+    return (clean.stored[id] ?? []).some((v) => v.uid === vehicle.uid);
+  }
+
+  /** Entfernt ein eingelagertes Fahrzeug (Herausholen/Verkaufen). */
+  removeStoredVehicle(id: GarageId, uid: string): StoredVehicle | null {
+    if (!isGarageId(id)) return null;
+    const list = this.storedVehicles(id);
+    const found = list.find((v) => v.uid === uid) ?? null;
+    if (!found) return null;
+    this.current.garages.stored = { ...this.current.garages.stored, [id]: list.filter((v) => v.uid !== uid) };
+    return found;
+  }
+
+  /** Aktuellen Look (Outfit) setzen. */
+  setOutfit(id: string): void {
+    if (!isOutfitId(id)) return;
+    this.current.appearance.outfit = id;
+  }
+
+  get outfit(): OutfitId {
+    return outfitById(this.current.appearance.outfit).id;
   }
 
   updateVehicle(vehicle: VehicleSave | null): void {
@@ -1495,6 +1614,24 @@ export class SaveManager {
     if (patch.kills !== undefined) {
       s.kills = Math.round(clampNumber(patch.kills, s.kills, 0, 1e6));
     }
+    if (patch.distanceFootM !== undefined) {
+      s.distanceFootM = clampNumber(patch.distanceFootM, s.distanceFootM, 0, 1e9);
+    }
+    if (patch.distanceCarM !== undefined) {
+      s.distanceCarM = clampNumber(patch.distanceCarM, s.distanceCarM, 0, 1e9);
+    }
+    if (patch.moneyEarned !== undefined) {
+      s.moneyEarned = Math.round(clampNumber(patch.moneyEarned, s.moneyEarned, 0, 1e12));
+    }
+    if (patch.racesCompleted !== undefined) {
+      s.racesCompleted = Math.round(clampNumber(patch.racesCompleted, s.racesCompleted, 0, 1e6));
+    }
+    if (patch.jobsCompleted !== undefined) {
+      s.jobsCompleted = Math.round(clampNumber(patch.jobsCompleted, s.jobsCompleted, 0, 1e6));
+    }
+    if (patch.wantedEscapes !== undefined) {
+      s.wantedEscapes = Math.round(clampNumber(patch.wantedEscapes, s.wantedEscapes, 0, 1e6));
+    }
   }
 
   /** Markiert einen Erfolg als freigeschaltet. true, wenn er neu war. */
@@ -1624,6 +1761,11 @@ export class SaveManager {
         }
         this.save('auto');
       }),
+      bus.on('onCashTransaction', ({ amount, kind }) => {
+        if (amount > 0 && (kind === 'reward' || kind === 'sale')) {
+          this.updateStats({ moneyEarned: this.current.stats.moneyEarned + Math.round(amount) });
+        }
+      }),
       bus.on('onTimeChange', ({ hours, day }) => {
         this.updateTime({ hours, day });
       }),
@@ -1662,6 +1804,16 @@ export class SaveManager {
           m.shadowTargetHeading = null;
           m.shadowTargetArrived = false;
           this.updateStats({ missionsCompleted: m.completed.length });
+          if (missionId.startsWith('job-')) {
+            const jobId = missionId.slice(4);
+            if (isJobId(jobId)) {
+              if (isRaceJob(jobId)) {
+                this.updateStats({ racesCompleted: this.current.stats.racesCompleted + 1 });
+              } else {
+                this.updateStats({ jobsCompleted: this.current.stats.jobsCompleted + 1 });
+              }
+            }
+          }
           this.save('mission');
         } else if (status === 'failed') {
           if (!m.failed.includes(missionId)) m.failed.push(missionId);

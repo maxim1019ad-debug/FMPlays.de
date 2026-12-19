@@ -73,10 +73,19 @@ export interface MenuStats {
   wantedStars: number;
   distanceM: number;
   playTimeSec: number;
+  distanceFootM: number;
+  distanceCarM: number;
+  moneyEarned: number;
+  racesCompleted: number;
+  jobsCompleted: number;
+  wantedEscapes: number;
+  arrests: number;
+  vehiclesOwned: number;
 }
 
 /** Werte für den Statistik-Abschnitt im Pausenmenü. */
 export function computeMenuStats(save: GameSave): MenuStats {
+  const storedCount = Object.values(save.garages?.stored ?? {}).reduce((sum, list) => sum + list.length, 0);
   return {
     missionsDone: countCompletedMissions(save),
     missionsTotal: getMissionTarget(),
@@ -87,6 +96,14 @@ export function computeMenuStats(save: GameSave): MenuStats {
     wantedStars: Math.max(0, Math.min(5, Math.round(save.wanted.level))),
     distanceM: save.stats.distanceM,
     playTimeSec: save.stats.playTimeSec,
+    distanceFootM: save.stats.distanceFootM ?? 0,
+    distanceCarM: save.stats.distanceCarM ?? 0,
+    moneyEarned: save.stats.moneyEarned ?? 0,
+    racesCompleted: save.stats.racesCompleted ?? 0,
+    jobsCompleted: save.stats.jobsCompleted ?? 0,
+    wantedEscapes: save.stats.wantedEscapes ?? 0,
+    arrests: save.justice?.arrests ?? 0,
+    vehiclesOwned: save.garage.owned.length + storedCount,
   };
 }
 

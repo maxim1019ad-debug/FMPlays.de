@@ -13,6 +13,9 @@ import type {
   TouchMode,
 } from '../save/SaveManager';
 import { CONTROL_HELP, GAME_SUBTITLE, GAME_TAGLINE, GAME_TITLE, WEBGTA_VERSION } from './content';
+import { PauseMap } from './PauseMap';
+import type { PauseMapModel, PauseMissionItem, PauseTaxiDestination } from './pauseModel';
+import type { MinimapData } from './minimapData';
 
 export interface MenuSettings {
   preset: GraphicsPresetName;
@@ -48,6 +51,15 @@ export interface MenuStats {
   wantedStars: number;
   distanceM: number;
   playTimeSec: number;
+  /** Zusatzwerte ab v3.2 (alle optional, damit alte Aufrufer gültig bleiben). */
+  distanceFootM?: number;
+  distanceCarM?: number;
+  moneyEarned?: number;
+  racesCompleted?: number;
+  jobsCompleted?: number;
+  wantedEscapes?: number;
+  arrests?: number;
+  vehiclesOwned?: number;
 }
 
 export interface MenuAchievement {
@@ -90,6 +102,17 @@ export interface MenusCallbacks {
   onEndingsGallery?(): void;
   /** Optionaler Klick-Sound für Menü-Buttons. */
   onUiSound?(): void;
+  /** Pause-Menü v3.2: Spielstand speichern. */
+  onSaveNow?(): void;
+  /** Pause-Menü v3.2: letzten Spielstand laden. */
+  onLoadLast?(): void;
+  /** Pause-Menü v3.2: Modell für Karte, Taxi-Ziele und Wegpunkt. */
+  getPauseMapModel?(): PauseMapModel;
+  onSetWaypoint?(x: number, z: number, label: string): void;
+  onClearWaypoint?(): void;
+  onTaxiTravel?(destination: PauseTaxiDestination): void;
+  /** Pause-Menü v3.2: Missionsliste für den Tab „Missionen“. */
+  getPauseMissions?(): PauseMissionItem[];
 }
 
 function formatCash(value: number): string {
@@ -342,6 +365,14 @@ export class Menus {
   private readonly achListEl: HTMLUListElement;
   private readonly achCountEl: HTMLSpanElement;
   private readonly safehouseListEl: HTMLUListElement;
+  private readonly pauseMap: PauseMap;
+  private readonly taxiListEl: HTMLUListElement;
+  private readonly pauseMissionsEl: HTMLDivElement;
+  private readonly saveInfoEl: HTMLParagraphElement;
+  private readonly saveMsgEl: HTMLParagraphElement;
+  private readonly callbacks: MenusCallbacks;
+  private pauseMapModel: PauseMapModel | null = null;
+  private activeTab = 'karte';
 
   private startOpen = false;
   private pauseOpen = false;
@@ -377,55 +408,97 @@ export class Menus {
     this.startContinueBtn = this.query<HTMLButtonElement>(this.startEl, '.wg-start-continue');
     this.startStoryBtn = this.query<HTMLButtonElement>(this.startEl, '.wg-start-story');
 
-    // --- Pausenmenü
+    // --- Pausenmenü (v3.2: Tabs Karte, Missionen, Statistiken, Einstellungen, Speichern/Laden)
     this.pauseEl = document.createElement('div');
     this.pauseEl.className = 'wg-menu wg-menu--pause';
     this.pauseEl.hidden = true;
     this.pauseEl.innerHTML = `
       <div class="wg-menu-panel wg-menu-panel--pause" role="dialog" aria-modal="true" aria-label="Pausenmenü">
-        <p class="wg-menu-heading">Pause <span class="wg-menu-version">${WEBGTA_VERSION}</span></p>
-        <div class="wg-menu-actions">
+        <div class="wg-pause-head">
+          <p class="wg-menu-heading">Pause <span class="wg-menu-version">${WEBGTA_VERSION}</span></p>
           <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-pause-resume">Weiter</button>
-          <button type="button" class="wg-menu-btn wg-pause-story">Story fortsetzen</button>
-          <button type="button" class="wg-menu-btn wg-pause-gallery">Enden-Galerie</button>
-          <button type="button" class="wg-menu-btn wg-pause-multiplayer">Multiplayer</button>
-          <button type="button" class="wg-menu-btn wg-pause-restart">Neustart</button>
         </div>
-        <div class="wg-confirm" hidden>
-          <p>Wirklich neu starten? Dein Fortschritt geht verloren.</p>
-          <div class="wg-menu-row">
-            <button type="button" class="wg-menu-btn wg-menu-btn--danger wg-confirm-yes">Ja, neu starten</button>
-            <button type="button" class="wg-menu-btn wg-confirm-no">Abbrechen</button>
+        <div class="wg-pause-tabs" role="tablist" aria-label="Bereiche im Pausenmenü">
+          <button type="button" class="wg-menu-btn wg-pause-tab is-active" role="tab" aria-selected="true" data-wg-tab="karte">Karte</button>
+          <button type="button" class="wg-menu-btn wg-pause-tab" role="tab" aria-selected="false" data-wg-tab="missionen">Missionen</button>
+          <button type="button" class="wg-menu-btn wg-pause-tab" role="tab" aria-selected="false" data-wg-tab="stats">Statistiken</button>
+          <button type="button" class="wg-menu-btn wg-pause-tab" role="tab" aria-selected="false" data-wg-tab="settings">Einstellungen</button>
+          <button type="button" class="wg-menu-btn wg-pause-tab" role="tab" aria-selected="false" data-wg-tab="save">Speichern/Laden</button>
+        </div>
+        <div class="wg-pause-tabpanel wg-pause-tabpanel--karte" data-wg-panel="karte">
+          <div class="wg-pause-map-wrap">
+            <div class="wg-pause-map-host"></div>
+            <div class="wg-pause-taxi">
+              <h3 class="wg-menu-section-title">Taxi-Schnellreise</h3>
+              <p class="wg-pause-taxi__hint">Zu entdeckten Orten reisen – kostet etwas Geld und blendet kurz über.</p>
+              <ul class="wg-taxi-list"></ul>
+              <p class="wg-pause-taxi__msg"></p>
+            </div>
           </div>
         </div>
-        <div class="wg-pause-columns">
-          <div class="wg-pause-col">
-            ${settingsHtml()}
-            <div class="wg-menu-stats" aria-label="Statistik">
-              <h3 class="wg-menu-section-title">Statistik</h3>
-              <dl class="wg-stats-grid"></dl>
-            </div>
+        <div class="wg-pause-tabpanel" data-wg-panel="missionen" hidden>
+          <div class="wg-pause-missions">
+            <h3 class="wg-menu-section-title">Missionen, Story &amp; Jobs</h3>
+            <div class="wg-pause-mission-list"></div>
           </div>
-          <div class="wg-pause-col">
-            <div class="wg-menu-safehouses" aria-label="Meine Wohnungen">
-              <h3 class="wg-menu-section-title">Meine Wohnungen</h3>
-              <ul class="wg-safehouse-list"></ul>
+          <div class="wg-menu-safehouses" aria-label="Meine Wohnungen">
+            <h3 class="wg-menu-section-title">Meine Wohnungen</h3>
+            <ul class="wg-safehouse-list"></ul>
+          </div>
+        </div>
+        <div class="wg-pause-tabpanel" data-wg-panel="stats" hidden>
+          <div class="wg-menu-stats" aria-label="Statistik">
+            <h3 class="wg-menu-section-title">Statistik</h3>
+            <dl class="wg-stats-grid"></dl>
+          </div>
+          <div class="wg-menu-achievements" aria-label="Erfolge">
+            <h3 class="wg-menu-section-title">Erfolge <span class="wg-ach-count">0/${ACHIEVEMENT_TOTAL}</span></h3>
+            <ul class="wg-ach-list"></ul>
+          </div>
+        </div>
+        <div class="wg-pause-tabpanel" data-wg-panel="settings" hidden>
+          ${settingsHtml()}
+        </div>
+        <div class="wg-pause-tabpanel" data-wg-panel="save" hidden>
+          <div class="wg-save-panel">
+            <h3 class="wg-menu-section-title">Speichern &amp; Laden</h3>
+            <p class="wg-save-info"></p>
+            <button type="button" class="wg-menu-btn wg-save-now">Spielstand speichern</button>
+            <button type="button" class="wg-menu-btn wg-load-last">Letzten Spielstand laden</button>
+            <button type="button" class="wg-menu-btn wg-pause-story">Story fortsetzen</button>
+            <button type="button" class="wg-menu-btn wg-pause-gallery">Enden-Galerie</button>
+            <button type="button" class="wg-menu-btn wg-pause-multiplayer">Multiplayer</button>
+            <button type="button" class="wg-menu-btn wg-menu-btn--danger wg-pause-restart">Neustart</button>
+            <div class="wg-confirm" hidden>
+              <p>Wirklich neu starten? Dein Fortschritt geht verloren.</p>
+              <div class="wg-menu-row">
+                <button type="button" class="wg-menu-btn wg-menu-btn--danger wg-confirm-yes">Ja, neu starten</button>
+                <button type="button" class="wg-menu-btn wg-confirm-no">Abbrechen</button>
+              </div>
             </div>
-            <div class="wg-menu-achievements" aria-label="Erfolge">
-              <h3 class="wg-menu-section-title">Erfolge <span class="wg-ach-count">0/${ACHIEVEMENT_TOTAL}</span></h3>
-              <ul class="wg-ach-list"></ul>
-            </div>
+            <p class="wg-save-msg"></p>
           </div>
         </div>
         ${helpHtml()}
       </div>`;
     this.root.appendChild(this.pauseEl);
+    this.callbacks = callbacks;
     this.pausePanelEl = this.query<HTMLDivElement>(this.pauseEl, '.wg-menu-panel');
     this.confirmEl = this.query<HTMLDivElement>(this.pauseEl, '.wg-confirm');
     this.statsGridEl = this.query<HTMLDListElement>(this.pauseEl, '.wg-stats-grid');
     this.achListEl = this.query<HTMLUListElement>(this.pauseEl, '.wg-ach-list');
     this.achCountEl = this.query<HTMLSpanElement>(this.pauseEl, '.wg-ach-count');
     this.safehouseListEl = this.query<HTMLUListElement>(this.pauseEl, '.wg-safehouse-list');
+    this.taxiListEl = this.query<HTMLUListElement>(this.pauseEl, '.wg-taxi-list');
+    this.pauseMissionsEl = this.query<HTMLDivElement>(this.pauseEl, '.wg-pause-mission-list');
+    this.saveInfoEl = this.query<HTMLParagraphElement>(this.pauseEl, '.wg-save-info');
+    this.saveMsgEl = this.query<HTMLParagraphElement>(this.pauseEl, '.wg-save-msg');
+    this.pauseMap = new PauseMap({
+      root: this.query<HTMLDivElement>(this.pauseEl, '.wg-pause-map-host'),
+      onWaypoint: (x, z, label) => callbacks.onSetWaypoint?.(x, z, label),
+      onClearWaypoint: () => callbacks.onClearWaypoint?.(),
+    });
+    window.addEventListener('resize', this.handleWindowResize);
     for (const block of Array.from(this.root.querySelectorAll<HTMLDivElement>('.wg-help'))) {
       const body = this.query<HTMLDivElement>(block, '.wg-help-body');
       const toggle = this.query<HTMLButtonElement>(block, '.wg-help-toggle');
@@ -456,6 +529,13 @@ export class Menus {
     this.confirmEl.hidden = true;
     this.pausePanelEl.classList.remove('has-confirm');
     this.closeHelpBlocks();
+    this.saveMsgEl.textContent = '';
+    this.activeTab = 'karte';
+    this.refreshPauseContent();
+    this.switchTab(this.activeTab);
+    this.pauseMap.openMap();
+    // Nach dem Einblenden erneut messen, damit die Canvas-Größe stimmt.
+    if (typeof window !== 'undefined') window.setTimeout(() => this.pauseMap.resize(), 0);
   }
 
   hidePause(): void {
@@ -463,6 +543,126 @@ export class Menus {
     this.pauseEl.hidden = true;
     this.confirmEl.hidden = true;
     this.pausePanelEl.classList.remove('has-confirm');
+    this.pauseMap.close();
+  }
+
+  /** Öffnet einen Tab (karte/missionen/stats/settings/save). */
+  switchTab(tab: string): void {
+    const allowed = ['karte', 'missionen', 'stats', 'settings', 'save'];
+    const next = allowed.includes(tab) ? tab : 'karte';
+    this.activeTab = next;
+    for (const btn of Array.from(this.pauseEl.querySelectorAll<HTMLButtonElement>('[data-wg-tab]'))) {
+      const active = btn.dataset.wgTab === next;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-selected', String(active));
+    }
+    for (const panel of Array.from(this.pauseEl.querySelectorAll<HTMLDivElement>('[data-wg-panel]'))) {
+      panel.hidden = panel.dataset.wgPanel !== next;
+    }
+    if (next === 'karte') {
+      this.pauseMap.openMap();
+      if (typeof window !== 'undefined') window.setTimeout(() => this.pauseMap.resize(), 0);
+      this.refreshPauseMap();
+    } else {
+      this.pauseMap.close();
+    }
+  }
+
+  /** Karten-Daten (Straßen, Wasser, POIs) für die Pause-Karte setzen. */
+  setMapData(data: MinimapData | null): void {
+    this.pauseMap.setMapData(data);
+  }
+
+  /** Aktualisiert Karte, Taxi-Liste und Missionsliste aus dem laufenden Spiel. */
+  private refreshPauseContent(): void {
+    this.refreshPauseMap();
+    if (this.callbacks.getPauseMissions) {
+      this.setPauseMissions(this.callbacks.getPauseMissions());
+    }
+  }
+
+  private refreshPauseMap(): void {
+    const model = this.callbacks.getPauseMapModel?.() ?? this.pauseMapModel;
+    if (model) {
+      this.pauseMapModel = model;
+      this.pauseMap.setModel(model);
+      this.renderTaxiList(model.taxi);
+    }
+  }
+
+  /** Pro Frame aufrufen, solange die Pause offen ist. */
+  updatePauseMap(_nowMs: number): void {
+    if (!this.pauseOpen || this.activeTab !== 'karte') return;
+    this.refreshPauseMap();
+    this.pauseMap.drawNow();
+  }
+
+  /** Info-Zeile im Tab Speichern/Laden. */
+  setPauseSaveInfo(text: string): void {
+    this.saveInfoEl.textContent = text;
+  }
+
+  /** Kurze Rückmeldung im Tab Speichern/Laden. */
+  flashSaveMessage(text: string): void {
+    this.saveMsgEl.textContent = text;
+  }
+
+  private renderTaxiList(destinations: readonly PauseTaxiDestination[]): void {
+    const fragment = document.createDocumentFragment();
+    if (destinations.length === 0) {
+      const li = document.createElement('li');
+      li.className = 'wg-taxi-empty';
+      li.textContent = 'Noch keine Ziele entdeckt.';
+      fragment.appendChild(li);
+    }
+    for (const dest of destinations) {
+      const li = document.createElement('li');
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'wg-menu-btn wg-taxi-item';
+      btn.dataset.taxi = dest.id;
+      btn.innerHTML = `<strong></strong><span></span>`;
+      btn.querySelector('strong')!.textContent = dest.label;
+      btn.querySelector('span')!.textContent = `${dest.price} $`;
+      btn.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        const cb = this.callbacks;
+        if (this.pauseMapModel) {
+          const current = this.pauseMapModel.taxi.find((t) => t.id === dest.id);
+          if (current) cb.onTaxiTravel?.(current);
+        }
+      });
+      li.appendChild(btn);
+      fragment.appendChild(li);
+    }
+    this.taxiListEl.replaceChildren(fragment);
+  }
+
+  /** Missions-/Job-Liste im Tab „Missionen“. */
+  setPauseMissions(items: readonly PauseMissionItem[]): void {
+    const fragment = document.createDocumentFragment();
+    if (items.length === 0) {
+      const p = document.createElement('p');
+      p.className = 'wg-pause-missions__empty';
+      p.textContent = 'Keine Missionen verfügbar.';
+      fragment.appendChild(p);
+    }
+    for (const item of items) {
+      const row = document.createElement('div');
+      row.className = `wg-pause-mission${item.done ? ' is-done' : ''}${item.active ? ' is-active' : ''}`;
+      const title = document.createElement('strong');
+      title.textContent = item.title;
+      const state = document.createElement('span');
+      state.className = 'wg-pause-mission__state';
+      state.textContent = item.state;
+      const detail = document.createElement('span');
+      detail.className = 'wg-pause-mission__detail';
+      detail.textContent = item.detail;
+      row.append(title, state, detail);
+      fragment.appendChild(row);
+    }
+    this.pauseMissionsEl.replaceChildren(fragment);
   }
 
   isOpen(): boolean {
@@ -486,6 +686,16 @@ export class Menus {
 
   /** Füllt den Statistik-Abschnitt im Pausenmenü. */
   setPauseStats(stats: MenuStats): void {
+    const extra = [
+      ['Distanz zu Fuß', formatDistance(stats.distanceFootM ?? 0)],
+      ['Distanz Auto', formatDistance(stats.distanceCarM ?? 0)],
+      ['Verdientes Geld', formatCash(stats.moneyEarned ?? 0)],
+      ['Rennen', String(Math.max(0, Math.round(stats.racesCompleted ?? 0)))],
+      ['Jobs', String(Math.max(0, Math.round(stats.jobsCompleted ?? 0)))],
+      ['Fahndungen entkommen', String(Math.max(0, Math.round(stats.wantedEscapes ?? 0)))],
+      ['Verhaftungen', String(Math.max(0, Math.round(stats.arrests ?? 0)))],
+      ['Fahrzeuge', String(Math.max(0, Math.round(stats.vehiclesOwned ?? 0)))],
+    ] as Array<[string, string]>;
     const rows: Array<[string, string]> = [
       ['Missionen', `${stats.missionsDone}/${stats.missionsTotal}`],
       ['Kiezpakete', `${stats.packages}/${stats.packagesTotal}`],
@@ -494,6 +704,7 @@ export class Menus {
       ['Fahndung', `${Math.max(0, Math.min(5, Math.round(stats.wantedStars)))} / 5 ★`],
       ['Distanz', formatDistance(stats.distanceM)],
       ['Spielzeit', formatPlayTime(stats.playTimeSec)],
+      ...extra,
     ];
     const fragment = document.createDocumentFragment();
     for (const [label, value] of rows) {
@@ -671,9 +882,15 @@ export class Menus {
     }
   }
 
+  private readonly handleWindowResize = (): void => {
+    if (this.pauseOpen && this.activeTab === 'karte') this.pauseMap.resize();
+  };
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    window.removeEventListener('resize', this.handleWindowResize);
+    this.pauseMap.dispose();
     this.root.remove();
   }
 
@@ -717,6 +934,24 @@ export class Menus {
     });
     this.query<HTMLButtonElement>(this.pauseEl, '.wg-pause-gallery').addEventListener('click', () => {
       callbacks.onEndingsGallery?.();
+    });
+    for (const tabBtn of Array.from(this.pauseEl.querySelectorAll<HTMLButtonElement>('[data-wg-tab]'))) {
+      tabBtn.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        this.switchTab(tabBtn.dataset.wgTab ?? 'karte');
+      });
+    }
+    this.query<HTMLButtonElement>(this.pauseEl, '.wg-save-now').addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.callbacks.onSaveNow?.();
+      this.flashSaveMessage('Spielstand gespeichert.');
+    });
+    this.query<HTMLButtonElement>(this.pauseEl, '.wg-load-last').addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.callbacks.onLoadLast?.();
     });
     const restartBtn = this.query<HTMLButtonElement>(this.pauseEl, '.wg-pause-restart');
     const confirmYes = this.query<HTMLButtonElement>(this.pauseEl, '.wg-confirm-yes');

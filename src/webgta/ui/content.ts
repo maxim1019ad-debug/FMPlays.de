@@ -9,7 +9,7 @@ import type { WeaponId } from '../core/events';
 export const GAME_TITLE = 'WEB GTA';
 export const GAME_SUBTITLE = 'NEON BAY';
 /** Spielversion (sichtbar im Start- und Pausenmenü); pro Update-Chat +0.1. */
-export const WEBGTA_VERSION = 'v3.3';
+export const WEBGTA_VERSION = 'v3.4';
 export const GAME_TAGLINE = 'Open-World-Action in Neon Bay';
 
 /** Fiktive Waffennamen – identisch mit player/playerConfig.ts. */
@@ -208,6 +208,9 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Geheimcodes', 'Es gibt Geheimcodes: Tippe z.B. GELD, STERNE, REGEN oder REPARATUR im laufenden Spiel (nicht in Menüs).'],
       ['Fahndung', 'Ab 2 Sternen Motorrad-Polizei, ab 3 Sternen schwer bewaffnete Beamte, ab 4 Sternen Heli und Strassensperren mit Reifenstacheln, ab 5 Sternen SWAT-Team mit Van. Verstecke dich nachts in dunklen Ecken, in Gebäuden oder auf Dächern; Umlackieren in der Werkstatt senkt die Fahndung.'],
       ['Gefängnis', 'Bei Verhaftung kommst du ins Polizeipräsidium: Ausweis abgeben, Ausrüstung weg. Sitze die Strafe ab (Timer, danach Geldstrafe) oder brich durch den Lüftungsschacht aus / bestich den Wächter.'],
+      ['Garagen', '3 Garagen (Hafen, Altstadt Kronenviertel, Lindenpark) an der Tür kaufen (E). Mit dem Auto ans Tor fahren und E drücken = Fahrzeug einlagern (bis 4, Zustand bleibt). In der Garage Herausholen am Tor oder Verkaufen zum halben Preis.'],
+      ['Safehouse', 'Im Bett schlafen: Schwarzblende, Zeit springt auf 8:00 Uhr, Wetter und Verkehr aktualisieren sich, Fahndung sinkt um einen Stern, Leben voll, Auto-Save. Kleiderschrank: 6 Outfits wechseln.'],
+      ['Pausenmenü', 'ESC/P: Tabs Karte (Ziehen, Zoom +/− oder 2 Finger, Tippen = Wegpunkt, Taxi-Schnellreise), Missionen, Statistiken, Einstellungen, Speichern/Laden.'],
       ['Notdienste', 'Handy → Notruf: 110 Polizei, 112 Feuerwehr (löscht brennende Autos/Mülltonnen) oder Krankenwagen (Sanitäter versorgen dich). Du kannst Feuerwehrauto und Krankenwagen selbst fahren und verdienst dabei Geld.'],
     ],
   },

@@ -80,6 +80,10 @@ export class Minimap {
   private shops: readonly { x: number; z: number; color: string }[] = [];
   private interiors: readonly { x: number; z: number; color: string; label: string }[] = [];
   private safehouses: readonly { x: number; z: number; color: string; label: string; last: boolean }[] = [];
+  private garages: readonly { x: number; z: number; color: string; label: string }[] = [];
+  private waypointActive = false;
+  private waypointX = 0;
+  private waypointZ = 0;
   private taxiStand: { x: number; z: number; color: string } | null = null;
   private taxiTargetActive = false;
   private taxiTargetX = 0;
@@ -185,6 +189,29 @@ export class Minimap {
   }
 
   /** Eigene Wohnungen (Safehouses): Haus-Icon an der Tür, letzte Wohnung hervorgehoben. */
+  /** Setzt Kartenausschnitt und Mittelpunkt zur Laufzeit (Pause-Karte: Ziehen/Zoomen). */
+  setView(center: { x: number; z: number } | null, viewSpanMeters?: number): void {
+    this.fixedCenter = center ? { x: center.x, z: center.z } : null;
+    if (viewSpanMeters !== undefined) {
+      this.viewSpan = Math.max(120, Math.min(2400, viewSpanMeters));
+    }
+    this.dirty = true;
+  }
+
+  /** Garagen (eigene/gekaufte) als orangefarbenes Garagen-Icon. */
+  setGarages(garages: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.garages = garages;
+    this.dirty = true;
+  }
+
+  /** Manueller Wegpunkt (Pause-Karte/Handy): Pin mit Fähnchen. */
+  setWaypoint(x: number, z: number, active: boolean): void {
+    this.waypointX = Number.isFinite(x) ? x : 0;
+    this.waypointZ = Number.isFinite(z) ? z : 0;
+    this.waypointActive = active;
+    this.dirty = true;
+  }
+
   setSafehouses(safehouses: readonly { x: number; z: number; color: string; label: string; last: boolean }[]): void {
     this.safehouses = safehouses;
     this.dirty = true;
@@ -451,6 +478,56 @@ export class Minimap {
       ctx.restore();
     }
 
+    // Garagen: kleines Garagentor-Icon (Rechteck mit Lamellen)
+    for (const garage of this.garages) {
+      const px = sx(garage.x);
+      const py = sy(garage.z);
+      if (px < 12 || py < 12 || px > size - 12 || py > size - 12) continue;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.fillStyle = garage.color;
+      ctx.fillRect(-8, -7, 16, 13);
+      ctx.fillStyle = 'rgba(6, 10, 20, 0.95)';
+      ctx.fillRect(-5.5, -1, 11, 5.5);
+      ctx.strokeStyle = garage.color;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-2.5, -0.5);
+      ctx.lineTo(2.5, -0.5);
+      ctx.moveTo(-2.5, 1.4);
+      ctx.lineTo(2.5, 1.4);
+      ctx.stroke();
+      ctx.lineWidth = 1.6;
+      ctx.strokeStyle = 'rgba(4, 8, 16, 0.95)';
+      ctx.strokeRect(-8.8, -7.8, 17.6, 14.6);
+      ctx.restore();
+    }
+
+    // Manueller Wegpunkt: cyanfarbener Pin mit Fähnchen
+    if (this.waypointActive) {
+      const wx = sx(this.waypointX);
+      const wy = sy(this.waypointZ);
+      if (wx >= 6 && wy >= 6 && wx <= size - 6 && wy <= size - 6) {
+        ctx.save();
+        ctx.translate(wx, wy);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(-6, -11);
+        ctx.arc(0, -14, 6.2, Math.PI * 0.82, Math.PI * 0.18, false);
+        ctx.closePath();
+        ctx.fillStyle = '#4be3ff';
+        ctx.fill();
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = 'rgba(4, 8, 16, 0.95)';
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(0, -14, 2.2, 0, Math.PI * 2);
+        ctx.fillStyle = '#04121c';
+        ctx.fill();
+        ctx.restore();
+      }
+    }
+
     // Taxistand (türkis, Raute)
     if (this.taxiStand) {
       const px = sx(this.taxiStand.x);
@@ -466,7 +543,8 @@ export class Minimap {
       const paket = this.packages[i]!;
       const dx = paket.x - this.playerX;
       const dz = paket.z - this.playerZ;
-      if (dx * dx + dz * dz > rangeSq) continue;
+      // In der großen Karte (weiter Ausschnitt) sind alle Pakete sichtbar.
+      if (this.viewSpan <= 400 && dx * dx + dz * dz > rangeSq) continue;
       const px = sx(paket.x);
       const py = sy(paket.z);
       if (px < 4 || py < 4 || px > size - 4 || py > size - 4) continue;

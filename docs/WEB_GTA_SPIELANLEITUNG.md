@@ -232,7 +232,7 @@ nächsten Missionsstart.
   hell auf. Der Teleport kostet kein Leben und keinen Schaden; die Mission läuft danach normal
   weiter. Das Navi führt dich dann wie gewohnt vom Start zum Ziel. Das geht auch bei Kapitel- und
   Beat-Zielen und wenn du im Story-Modus zurück ins freie Spiel gehst.
-- **Spielversion:** Im Start- und Pausenmenü steht die Version **v3.1**.
+- **Spielversion:** Im Start- und Pausenmenü steht die Version **v3.4**.
 - **Taste B** öffnet und schließt die große Karte.
 
 ## Begehbare Gebäude
@@ -1219,3 +1219,34 @@ werden einmalig automatisch eingesammelt (mit Ton). Meilensteine:
 | 20 | 3000 $ und das besondere Fahrzeug **Falke GP** für die Garage |
 
 Der Fortschritt wird additiv unter `nebelhafen.save.v1` gespeichert; alte Spielstände laden weiter.
+
+## Garagen, Safehouses und Pausenmenü (ab v3.4)
+
+### Garagen (3 Stück, kaufbar)
+| Garage | Stadtteil | Preis | Tor |
+| --- | --- | --- | --- |
+| **Hafengarage** | Eisenkai (Hafen) | 900 $ (günstig) | bei (−234, 400) |
+| **Kronengarage** | Altstadt Kronenviertel | 2400 $ | bei (−169, −600) |
+| **Parkgarage Lindenpark** | Lindenpark | 4200 $ | bei (−646, 120) |
+
+- **Kaufen:** Zu Fuß an das Garagentor gehen, **E** drücken (am Handy den Knopf „… kaufen“ antippen) und im Panel „Kaufen“ wählen. Der Preis wird wie beim Wohnungskauf vom Konto abgezogen.
+- **Betreten:** Nach dem Kauf (oder später an der Tür) mit **E** / „… betreten“. Drinnen stehen bis zu **4 Stellplätze** mit den Modellen der eingelagerten Autos, dazu ein Ausgang.
+- **Einlagern:** Mit einem Auto an das Tor fahren (Hinweis „Fahrzeug in … einlagern“) und **E** / Hinweis antippen. Name, Kennzeichen (z. B. `NB-CC 338`), Lackfarbe, Tuning und Zustand bleiben erhalten. Schrottautos und volle Garagen werden abgelehnt.
+- **Herausholen:** In der Garage im Verwaltungs-Panel **„Herausholen“** – das Auto erscheint fahrbereit am Tor, mit demselben Zustand und Tuning.
+- **Verkaufen:** Im selben Panel **„Verkaufen“** – bringt den halben Kaufpreis (mindestens 50 $) aufs Konto.
+- Alles liegt additiv im Speicherstand unter `garages` (`owned`, `stored` je Garage).
+
+### Safehouses: Bett und Kleiderschrank
+- **Bett (nur in eigenen Wohnungen):** Am Bett **E** / Hinweis antippen. Kurze Schwarzblende, dann ist es **8:00 Uhr morgens** (war es schon 8:00 oder später, wird bis zum nächsten Morgen geschlafen, Tag +1). Wetter und Verkehr werden aktualisiert, das Leben ist voll, die Fahndung sinkt um **einen Stern** (Hitze × 0,25; bei 0 Sternen bleibt sie weg) und das Spiel speichert automatisch.
+- **Kleiderschrank:** Am Schrank gibt es 6 Outfits: **Klassik, Neon, Sonnenuntergang, Wald, Nacht, König**. Die Farben von Hoodie/Jacke, Hose und Kappe ändern sich sofort an der Spielfigur (auch in der Außenansicht) und werden unter `appearance.outfit` gespeichert.
+- Der Waffenschrank (Waffen wechseln) und die Deko bleiben wie bisher im selben Panel.
+
+### Pausenmenü (ESC / P / Pause-Knopf)
+Das Pausenmenü ist jetzt in **5 Tabs** geteilt; „Weiter“ oben rechts setzt das Spiel fort.
+- **Karte:** Große Karte von Neon Bay mit allen Icons (Missionen, Jobs, Shops, Wohnungen, Garagen, Ammu-Neon, Autohaus, Pakete, Spielerpfeil). **Ziehen** verschiebt die Karte, **+/−**, Mausrad oder **zwei Finger** zoomen, **Mitte** zentriert. **Tippen** auf die Karte setzt einen Wegpunkt, „Wegpunkt löschen“ entfernt ihn.
+- **Taxi-Schnellreise:** Rechts neben der Karte stehen deine entdeckten Ziele (eigene Wohnungen, eigene Garagen, Ammu-Neon, Autohaus, Missionsstarts) mit Preis. Der Preis liegt je nach Entfernung zwischen 15 und 90 $. Ein Tipp bucht die Fahrt: Geld wird abgezogen, kurze Blende, du stehst am Ziel und das Spiel läuft weiter.
+- **Missionen:** Story-Kapitel, Missionen und Nebenjobs/Rennen mit Status (Offen/Aktiv/Erledigt) sowie deine Wohnungen.
+- **Statistiken:** Spielzeit, Distanz zu Fuß und Auto, verdientes Geld, Missionen, Rennen, Jobs, Kiezpakete, Taxifahrten, Fahndung, entkommene Fahndungen, Verhaftungen, Fahrzeuge und Erfolge.
+- **Einstellungen:** Grafikstufe, Lautstärke-Regler, Touch-Bedienung, Kamera-/Lenkempfindlichkeit, Zielhilfe und Vibration gebündelt.
+- **Speichern/Laden:** „Spielstand speichern“, „Letzten Spielstand laden“, Story fortsetzen, Enden-Galerie, Multiplayer und „Neustart“ mit Bestätigung.
+- **Screenshots (Handy):** `docs/webgta-safehouse-garage-*.png`, `docs/webgta-safehouse-outfits-*.png`, `docs/webgta-safehouse-pause-*.png` (je 390x844 und 844x390).

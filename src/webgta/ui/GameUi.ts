@@ -22,6 +22,7 @@ import type {
   SteeringSensitivity,
   TouchMode,
 } from '../save/SaveManager';
+import type { PauseMapModel, PauseMissionItem, PauseTaxiDestination } from './pauseModel';
 import {
   MISSION_START_HINT,
   TUTORIAL_DESKTOP,
@@ -111,6 +112,12 @@ export interface GameUiOptions {
   getPhoneMissionModel?(): PhoneMissionModel;
   /** true, solange ein Ladepanel offen ist – ESC/P schließt dann nur das Panel. */
   isPanelOpen?(): boolean;
+  /** Pause-Menü v3.2: Modell für Karte, Taxi-Reiseziele und Wegpunkt. */
+  getPauseMapModel?(): PauseMapModel;
+  /** Pause-Menü v3.2: Taxi-Schnellreise starten. */
+  onTaxiTravel?(destination: PauseTaxiDestination): void;
+  /** Pause-Menü v3.2: fertige Missions-/Job-Liste für den Tab „Missionen“. */
+  getPauseMissions?(): PauseMissionItem[];
 }
 
 /**
@@ -159,6 +166,8 @@ export class GameUi {
   private readonly onStoryContinueCallback?: () => void;
   private readonly onEndingsGalleryCallback?: () => void;
   private readonly isPanelOpenCallback?: () => boolean;
+  private readonly getPhoneMissionModelCallback?: () => PhoneMissionModel;
+  private readonly getPauseMissionsCallback?: () => PauseMissionItem[];
   private phone: PhoneUi | null = null;
   private mpManager: MultiplayerManager | null = null;
   private mpPanel: MultiplayerPanel | null = null;
@@ -267,6 +276,8 @@ export class GameUi {
     this.onStoryContinueCallback = options.onStoryContinue;
     this.onEndingsGalleryCallback = options.onEndingsGallery;
     this.isPanelOpenCallback = options.isPanelOpen;
+    this.getPhoneMissionModelCallback = options.getPhoneMissionModel;
+    this.getPauseMissionsCallback = options.getPauseMissions;
     this.touchDevice =
       options.touchDevice ??
       (typeof window !== 'undefined' &&
@@ -330,6 +341,25 @@ export class GameUi {
         this.audio.playUiClick(660);
       },
       onMultiplayer: () => this.openMultiplayer(),
+      onSaveNow: () => {
+        this.save.save('manual');
+      },
+      onLoadLast: () => this.loadLastFromPause(),
+      getPauseMapModel: () => options.getPauseMapModel?.() ?? this.emptyPauseModel(),
+      onSetWaypoint: (x, z, label) => {
+        options.onSetWaypoint?.(x, z, label);
+        this.syncPauseInfo();
+      },
+      onClearWaypoint: () => {
+        options.onClearWaypoint?.();
+        this.syncPauseInfo();
+      },
+      onTaxiTravel: (destination) => {
+        options.onTaxiTravel?.(destination);
+        if (this.menus.isPauseOpen()) this.resume();
+        else this.syncPauseInfo();
+      },
+      getPauseMissions: () => this.buildPauseMissions(),
     });
 
     this.phone = new PhoneUi({
@@ -577,6 +607,67 @@ export class GameUi {
     return this.phone;
   }
 
+  private emptyPauseModel(): PauseMapModel {
+    return {
+      playerX: 0,
+      playerZ: 0,
+      heading: 0,
+      inVehicle: false,
+      targetX: null,
+      targetZ: null,
+      waypoint: null,
+      safehouses: [],
+      garages: [],
+      markers: [],
+      packages: [],
+      taxi: [],
+    };
+  }
+
+  private buildPauseMissions(): PauseMissionItem[] {
+    const custom = this.getPauseMissionsCallback?.();
+    if (custom) return custom;
+    const items: PauseMissionItem[] = [];
+    const model = this.getPhoneMissionModelCallback?.();
+    if (model) {
+      items.push({
+        title: `${model.storyChapterLabel}: ${model.storyTitle}`,
+        state: model.storyActive ? 'Aktiv' : 'Freies Spiel',
+        detail: model.activeObjective ?? model.storyBeatLabel,
+        active: model.storyActive,
+      });
+      for (const job of model.jobs ?? []) {
+        items.push({
+          title: job.title,
+          state: job.status === 'active' ? 'Aktiv' : job.status === 'completed' ? 'Erledigt' : 'Offen',
+          detail: `${job.tagline} · ${job.rewardLabel}`,
+          done: job.status === 'completed',
+          active: job.status === 'active',
+        });
+      }
+    }
+    return items;
+  }
+
+  /** Lädt im Pausenmenü den letzten Spielstand und setzt das Spiel fort. */
+  private loadLastFromPause(): void {
+    const loaded = this.save.reload();
+    if (loaded.status !== 'ok') {
+      this.menus.flashSaveMessage('Kein gültiger Spielstand gefunden.');
+      return;
+    }
+    this.restoreLoadedState(loaded.state);
+    this.playing = true;
+    this.save.setAutoSave(true);
+    this.menus.hidePause();
+    this.input.setEnabled(true);
+    this.input.resetState();
+    this.loop.resume();
+    this.loop.resetClock();
+    this.updateTouchVisibility();
+    this.hud.addToast('Spielstand geladen.', 'success', 2000);
+  }
+
   private pause(): void {
     if (!this.playing) return;
     this.hud.closeBigMap();
@@ -601,6 +692,9 @@ export class GameUi {
     this.menus.setPauseStats(computeMenuStats(state));
     this.menus.setAchievements(getAchievementViews(state));
     this.menus.setSafehouses(getSafehouseOverview(state.safehouses.owned, state.safehouses.last));
+    this.menus.setPauseMissions(this.buildPauseMissions());
+    const savedAt = state.savedAt > 0 ? new Date(state.savedAt).toLocaleString('de-DE') : 'noch nicht gespeichert';
+    this.menus.setPauseSaveInfo(`Letzter Spielstand: ${savedAt} · Kasse ${Math.round(state.player.cash)} $`);
   }
 
   private resume(): void {
@@ -976,6 +1070,8 @@ export class GameUi {
     if (this.playing) {
       this.hud.setAiming(this.input.isDown('aim'));
       this.phone?.tick();
+    } else if (this.menus.isPauseOpen()) {
+      this.menus.updatePauseMap(nowMs);
     }
   }
 
@@ -1012,6 +1108,7 @@ export class GameUi {
   setMinimapData(data: MinimapData | null): void {
     this.hud.setMinimapData(data);
     this.phone?.setMinimapData(data);
+    this.menus.setMapData(data);
   }
 
   /** Sichtkegel der Polizei auf der Minimap. */

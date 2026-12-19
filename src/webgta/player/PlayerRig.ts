@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { WeaponId } from '../core/events';
+import { outfitById, type OutfitDef } from './outfits';
 
 export interface RigAnimState {
   /** Horizontale Geschwindigkeit in m/s. */
@@ -68,6 +69,9 @@ export class PlayerRig {
   private readonly weaponModels: Record<Exclude<WeaponId, 'fists'>, THREE.Group>;
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
+  /** Wechselbare Kleidungs-Materialien (Outfits, v3.2). */
+  private readonly outfitMats: { top: THREE.MeshStandardMaterial; topDark: THREE.MeshStandardMaterial; pants: THREE.MeshStandardMaterial; cap: THREE.MeshStandardMaterial };
+  private currentOutfit: OutfitDef = outfitById('klassik');
 
   private phase = 0;
   private breathe = 0;
@@ -106,6 +110,7 @@ export class PlayerRig {
     const woodMat = this.material(0x9a6a3a, 0.72, 0.05);
     const glassMat = this.material(0x3f7a4a, 0.25, 0.1);
     const flashMat = this.material(0xbfc4cc, 0.35, 0.7);
+    this.outfitMats = { top: hoodie, topDark: hoodieDark, pants, cap };
 
     // Torso (Hoodie) + Schatten
     const torsoMesh = this.mesh(new THREE.BoxGeometry(0.46, 0.52, 0.26), hoodie);
@@ -189,6 +194,20 @@ export class PlayerRig {
     const mat = new THREE.MeshStandardMaterial({ color, roughness, metalness });
     this.materials.push(mat);
     return mat;
+  }
+
+  /** Setzt ein Outfit (Hoodie/Jacke, Hose, Kappe) – sichtbar in Außen- und Innenansicht. */
+  setOutfit(outfit: OutfitDef): void {
+    this.currentOutfit = outfit;
+    this.outfitMats.top.color.setHex(outfit.top);
+    this.outfitMats.topDark.color.setHex(outfit.topDark);
+    this.outfitMats.pants.color.setHex(outfit.pants);
+    this.outfitMats.cap.color.setHex(outfit.cap);
+  }
+
+  /** Aktuell getragenes Outfit. */
+  get outfit(): OutfitDef {
+    return this.currentOutfit;
   }
 
   private mesh(geometry: THREE.BufferGeometry, material: THREE.Material): THREE.Mesh {

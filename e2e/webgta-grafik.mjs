@@ -185,7 +185,7 @@ async function runViewport(browser, viewport) {
     startMenu.presets.filter((p) => p.w < 44 || p.h < 44 || !p.inside),
   );
   const startVersion = await page.evaluate(() => document.querySelector('.wg-menu--start .wg-menu-version')?.textContent?.trim());
-  check(`${tag}: Startmenü zeigt Version v3.1`, 'Version', startVersion === 'v3.1', startVersion);
+  check(`${tag}: Startmenü zeigt Version v3.4`, 'Version', startVersion === 'v3.4', startVersion);
 
   // 2. Spiel starten, Tutorial schließen.
   await click(page, '.wg-start-new');
@@ -306,12 +306,12 @@ async function runViewport(browser, viewport) {
   const pauseMenu = await probeMenuButtons(page, '.wg-menu--pause');
   const pauseVersion = await page.evaluate(() => document.querySelector('.wg-menu--pause .wg-menu-version')?.textContent?.trim());
   check(
-    `${tag}: Pausenmenü zeigt 4 Grafikstufen und Version v3.1`,
+    `${tag}: Pausenmenü zeigt 4 Grafikstufen und Version v3.4`,
     'Menü',
     pauseMenu.open &&
       pauseMenu.presets.map((p) => p.id).join(',') === 'low,medium,high,ultra' &&
       pauseMenu.presets.find((p) => p.id === 'low')?.active === true &&
-      pauseVersion === 'v3.1',
+      pauseVersion === 'v3.4',
     { version: pauseVersion, presets: pauseMenu.presets },
   );
   check(

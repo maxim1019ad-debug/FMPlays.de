@@ -27,6 +27,29 @@ import {
 import { NpcDialogueUi } from '../npc/NpcDialogueUi';
 import type { Minimap } from '../ui/Minimap';
 import type { VehicleManager } from '../vehicle/VehicleManager';
+import { VehicleRig } from '../vehicle/VehicleRig';
+import { getVehicleSpec } from '../vehicle/vehicleData';
+import { sanitizeTuning } from '../vehicle/tuning';
+import {
+  GARAGES,
+  GARAGE_BY_ID,
+  evaluateGaragePurchase,
+  evaluateRetrieveVehicle,
+  evaluateSellVehicle,
+  evaluateStoreVehicle,
+  findNearbyGarage,
+  garageExitPosition,
+  garageGate,
+  garageInteriorSpawn,
+  garageSellPrice,
+  makePlate,
+  vehicleConditionPercent,
+  type GarageDef,
+  type GarageId,
+  type StoredVehicle,
+} from './garageData';
+import { buildGarageRoom, disposeGarageRoom, type BuiltGarage } from './garageRooms';
+import { OUTFITS, outfitById, type OutfitId } from '../player/outfits';
 import type { World } from '../world';
 import type { Autohaus } from './Autohaus';
 import type { Shops } from './Shops';
@@ -81,6 +104,10 @@ export interface InteriorsOptions {
   isTouchUi?: () => boolean;
   /** Spult die Uhrzeit vor (Safehouse-Schlaf). `sleepHours` = Anzahl Stunden. */
   advanceTime?: (sleepHours: number) => void;
+  /** Safehouse-Schlaf bis 8:00 (v3.2): Zeit, Wetter/Verkehr, Fahndung, Save-Zeit. */
+  sleepToMorning?: () => { sleptHours: number; wantedDropped: boolean };
+  /** Outfit wechseln (v3.2): main setzt die Farben der Spielfigur. */
+  onOutfitChange?: (id: OutfitId) => void;
   /** true, wenn Pause/Menü offen ist – ein Innenraum-Gespräch wird dann geschlossen. */
   isPaused?(): boolean;
   /** Wird beim Öffnen/Schließen eines Innenraum-Gesprächs gerufen (Touch/Input umschalten). */
@@ -1058,8 +1085,17 @@ export class Interiors {
 
   private currentDef: InteriorDef | null = null;
   private currentSafehouseDef: SafehouseDef | null = null;
+  private currentGarageDef: GarageDef | null = null;
   private nearDoorDef: InteriorDef | null = null;
   private nearSafehouseDef: SafehouseDef | null = null;
+  private nearGarageDef: GarageDef | null = null;
+  private nearGarageInVehicle = false;
+  private purchaseGarageDef: GarageDef | null = null;
+  private garagePanelOpen = false;
+  private sleepFade: { elapsed: number; applied: boolean } | null = null;
+  private readonly garageBuilt = new Map<GarageId, BuiltGarage>();
+  private readonly garageSigns = new Map<GarageId, { ctx: CanvasRenderingContext2D | null; texture: THREE.CanvasTexture }>();
+  private garageRigs: VehicleRig[] = [];
   private nearExit = false;
   private nearCounter = false;
   private nearMachine = false;
@@ -1069,7 +1105,7 @@ export class Interiors {
   private nearSafehouseLocker = false;
   private transition: {
     kind: 'enter' | 'leave';
-    targetKind: 'interior' | 'safehouse';
+    targetKind: 'interior' | 'safehouse' | 'garage';
     target: string;
     elapsed: number;
     switched: boolean;
@@ -1100,6 +1136,13 @@ export class Interiors {
   private readonly lockerDecoBtn: HTMLButtonElement;
   private readonly lockerCloseBtn: HTMLButtonElement;
   private readonly lockerMsgEl: HTMLParagraphElement;
+  private readonly lockerOutfitsEl: HTMLDivElement;
+
+  private readonly garageEl: HTMLDivElement;
+  private readonly garageTitleEl: HTMLDivElement;
+  private readonly garageSubEl: HTMLDivElement;
+  private readonly garageListEl: HTMLDivElement;
+  private readonly garageMsgEl: HTMLParagraphElement;
 
   private readonly fadeEl: HTMLDivElement;
   private readonly hintEl: HTMLButtonElement;
@@ -1172,8 +1215,9 @@ export class Interiors {
       },
     });
 
-    // Safehouse-Türen in der Stadt + Schilder.
+    // Safehouse- und Garagentore in der Stadt + Schilder.
     for (const def of SAFEHOUSES) this.buildSafehouseDoor(def);
+    for (const def of GARAGES) this.buildGarageDoor(def);
 
     // Kaufpanel an der Wohnungstür (PC: E, Handy: großer Button).
     this.purchaseEl = document.createElement('div');
@@ -1209,7 +1253,8 @@ export class Interiors {
     this.purchaseBuyBtn.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
-      this.buyPurchaseSafehouse();
+      if (this.purchaseGarageDef) this.buyPurchaseGarage();
+      else this.buyPurchaseSafehouse();
     });
 
     // Waffenschrank / Deko im Safehouse.
@@ -1223,10 +1268,12 @@ export class Interiors {
       </div>
       <div class="wg-safehouse-panel__sub">Waffe wählen oder Deko wechseln</div>
       <div class="wg-safehouse-weapons"></div>
+      <div class="wg-safehouse-outfits"></div>
       <button type="button" class="wg-safehouse-deco">Deko wechseln</button>
       <p class="wg-safehouse-panel__msg"></p>`;
     options.root.appendChild(this.lockerEl);
     this.lockerBodyEl = this.lockerEl.querySelector<HTMLDivElement>('.wg-safehouse-weapons')!;
+    this.lockerOutfitsEl = this.lockerEl.querySelector<HTMLDivElement>('.wg-safehouse-outfits')!;
     this.lockerDecoBtn = this.lockerEl.querySelector<HTMLButtonElement>('.wg-safehouse-deco')!;
     this.lockerCloseBtn = this.lockerEl.querySelector<HTMLButtonElement>('.wg-safehouse-close')!;
     this.lockerMsgEl = this.lockerEl.querySelector<HTMLParagraphElement>('.wg-safehouse-panel__msg')!;
@@ -1241,25 +1288,54 @@ export class Interiors {
       this.cycleSafehouseDeco();
     });
 
+    // Garagen-Verwaltung (v3.2): eingelagerte Fahrzeuge heraus holen/verkaufen.
+    this.garageEl = document.createElement('div');
+    this.garageEl.className = 'wg-safehouse-panel wg-garage-panel';
+    this.garageEl.hidden = true;
+    this.garageEl.innerHTML = `
+      <div class="wg-safehouse-panel__head">
+        <div class="wg-safehouse-panel__title">Garage</div>
+        <button type="button" class="wg-safehouse-close" aria-label="Schließen">×</button>
+      </div>
+      <div class="wg-safehouse-panel__sub"></div>
+      <div class="wg-garage-list"></div>
+      <p class="wg-safehouse-panel__msg"></p>`;
+    options.root.appendChild(this.garageEl);
+    this.garageTitleEl = this.garageEl.querySelector<HTMLDivElement>('.wg-safehouse-panel__title')!;
+    this.garageSubEl = this.garageEl.querySelector<HTMLDivElement>('.wg-safehouse-panel__sub')!;
+    this.garageListEl = this.garageEl.querySelector<HTMLDivElement>('.wg-garage-list')!;
+    this.garageMsgEl = this.garageEl.querySelector<HTMLParagraphElement>('.wg-safehouse-panel__msg')!;
+    this.garageEl.querySelector<HTMLButtonElement>('.wg-safehouse-close')!.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.closeGaragePanel();
+    });
+
     window.addEventListener('keydown', this.handleSafehouseKeyDown);
     this.unsubscribeSave = options.save.subscribe(() => this.refreshSafehouseUi());
     this.refreshSafehouseUi();
   }
 
   get isInside(): boolean {
-    return this.session.isInside || this.currentSafehouseDef !== null;
+    return this.session.isInside || this.currentSafehouseDef !== null || this.currentGarageDef !== null;
   }
 
-  /** Panel (Kauf, Waffenschrank, Laden, Autohaus) ist offen. */
+  /** Panel (Kauf, Waffenschrank, Garage, Laden, Autohaus) ist offen. */
   get isPanelOpen(): boolean {
-    return this.purchaseSafehouseDef !== null || this.lockerPanelOpen || this.isPanelOpenInternal();
+    return (
+      this.purchaseSafehouseDef !== null ||
+      this.purchaseGarageDef !== null ||
+      this.lockerPanelOpen ||
+      this.isPanelOpenInternal()
+    );
   }
 
-  /** Gerade mit einer Tür, Wohnung, einem Innenraum oder Panel beschäftigt (blockt E-Aktionen wie Missionen). */
+  /** Gerade mit einer Tür, Wohnung, Garage, einem Innenraum oder Panel beschäftigt (blockt E-Aktionen wie Missionen). */
   get isBusy(): boolean {
     return (
       this.nearDoorDef !== null ||
       this.nearSafehouseDef !== null ||
+      this.nearGarageDef !== null ||
       this.isInside ||
       this.isPanelOpen
     );
@@ -1269,14 +1345,22 @@ export class Interiors {
     return this.nearSafehouseDef;
   }
 
+  /** Nächste Garagentür in Reichweite (null = keine). */
+  get nearGarage(): GarageDef | null {
+    return this.nearGarageDef;
+  }
+
   get insideId(): InteriorId | null {
     return this.session.insideId;
   }
 
-  /** Aktive Innenraum-Szene (Gebäude oder Wohnung; null, solange der Spieler draußen ist). */
+  /** Aktive Innenraum-Szene (Gebäude, Wohnung oder Garage; null, solange der Spieler draußen ist). */
   get activeScene(): THREE.Scene | null {
     if (this.currentSafehouseDef) {
       return this.safehouseBuilt.get(this.currentSafehouseDef.id)?.scene ?? null;
+    }
+    if (this.currentGarageDef) {
+      return this.garageBuilt.get(this.currentGarageDef.id)?.scene ?? null;
     }
     if (!this.currentDef) return null;
     return this.built.get(this.currentDef.id)?.scene ?? null;
@@ -1411,6 +1495,10 @@ export class Interiors {
       out.x = this.currentSafehouseDef.doorX;
       out.z = this.currentSafehouseDef.doorZ;
       out.heading = heading;
+    } else if (this.currentGarageDef) {
+      out.x = this.currentGarageDef.doorX;
+      out.z = this.currentGarageDef.doorZ;
+      out.heading = heading;
     } else if (this.currentDef) {
       out.x = this.currentDef.doorX;
       out.z = this.currentDef.doorZ;
@@ -1455,9 +1543,36 @@ export class Interiors {
     return true;
   }
 
-  /** Verlassen (Gebäude oder Wohnung). */
+  /** Garage betreten (nur wenn gekauft, zu Fuß). */
+  enterGarage(id: GarageId): boolean {
+    if (this.disposed || this.transition || this.isInside) return false;
+    if (this.opts.vehicles.active) return false;
+    const def = GARAGE_BY_ID[id];
+    if (!def) return false;
+    if (!this.opts.save.ownsGarage(id)) return false;
+    this.transition = { kind: 'enter', targetKind: 'garage', target: id, elapsed: 0, switched: false };
+    this.nearDoorDef = null;
+    this.nearSafehouseDef = null;
+    this.nearGarageDef = null;
+    this.closePurchasePanel();
+    this.hideHint();
+    return true;
+  }
+
+  /** Verlassen (Gebäude, Wohnung oder Garage). */
   leave(): boolean {
     if (this.disposed || this.transition || !this.isInside) return false;
+    if (this.currentGarageDef) {
+      this.transition = {
+        kind: 'leave',
+        targetKind: 'garage',
+        target: this.currentGarageDef.id,
+        elapsed: 0,
+        switched: false,
+      };
+      this.hideHint();
+      return true;
+    }
     if (this.currentSafehouseDef) {
       this.transition = {
         kind: 'leave',
@@ -1479,6 +1594,14 @@ export class Interiors {
   forceLeave(): void {
     this.closePurchasePanel();
     this.closeLockerPanel();
+    this.closeGaragePanel();
+    this.sleepFade = null;
+    if (this.currentGarageDef) {
+      this.performLeaveGarage(this.currentGarageDef, false);
+      this.transition = null;
+      this.fadeEl.hidden = true;
+      return;
+    }
     if (this.currentSafehouseDef) {
       this.performLeaveSafehouse(this.currentSafehouseDef, false);
       this.transition = null;
@@ -1508,12 +1631,19 @@ export class Interiors {
       if (ring) ring.scale.set(pulse + (index % 3) * 0.015, 1, pulse + (index % 3) * 0.015);
     });
 
+    if (this.sleepFade) {
+      this.updateSleepFade(step);
+      return;
+    }
+
     if (this.transition) {
       this.updateTransition(step);
       return;
     }
 
-    if (this.currentSafehouseDef) {
+    if (this.currentGarageDef) {
+      this.updateInsideGarage(step);
+    } else if (this.currentSafehouseDef) {
       this.updateInsideSafehouse(step);
     } else if (this.session.isInside) {
       this.updateInside(step);
@@ -1526,51 +1656,92 @@ export class Interiors {
 
   private updateOutside(_step: number): void {
     // Neustart/Save-Laden kann den Spieler aus einem Innenraum holen.
-    if (this.currentDef && !this.session.isInside) this.restoreWorldRig();
+    if ((this.currentDef || this.currentSafehouseDef || this.currentGarageDef) && !this.isInside) this.restoreWorldRig();
+
+    const touch = this.isTouchUi();
+    this.hintEl.classList.toggle('is-touch', touch);
+    this.exitBtn.classList.toggle('is-touch', touch);
+    this.nearExit = false;
+    this.nearCounter = false;
+
+    // Mit Fahrzeug: an einer eigenen Garage einlagern (v3.2).
+    const activeVehicle = this.opts.vehicles.active;
+    if (activeVehicle) {
+      this.nearDoorDef = null;
+      this.nearSafehouseDef = null;
+      if (this.purchaseSafehouseDef || this.purchaseGarageDef) this.closePurchasePanel();
+      const vp = activeVehicle.physics;
+      const nearGarage = vp.destroyed ? null : findNearbyGarage(vp.x, vp.z, 5.5);
+      this.nearGarageDef = nearGarage;
+      this.nearGarageInVehicle = nearGarage !== null;
+      if (!nearGarage) {
+        this.hideHint();
+        return;
+      }
+      const owned = this.opts.save.ownsGarage(nearGarage.id);
+      if (owned) {
+        this.showHint(
+          touch
+            ? `${nearGarage.name}: Fahrzeug einlagern`
+            : `E: Fahrzeug in ${nearGarage.name} einlagern`,
+        );
+        if (this.opts.input.wasPressed('interact') && !this.isPanelOpenInternal()) {
+          this.storeActiveVehicle(nearGarage);
+        }
+      } else {
+        this.showHint(`${nearGarage.name} · ${nearGarage.price} $ (zu Fuß kaufen)`);
+      }
+      return;
+    }
+    this.nearGarageInVehicle = false;
 
     let near: InteriorDef | null = null;
     let nearSafehouse: SafehouseDef | null = null;
-    if (!this.opts.vehicles.active && !this.opts.player.controller.dead) {
+    if (!this.opts.player.controller.dead) {
       const pos = this.opts.player.controller.position;
       near = findNearbyDoor(pos.x, pos.z);
       nearSafehouse = findNearbySafehouse(pos.x, pos.z);
     }
-    this.nearExit = false;
-    this.nearCounter = false;
+    const pos = this.opts.player.controller.position;
 
     // Kaufpanel schließen, wenn der Spieler weggeht.
     if (this.purchaseSafehouseDef) {
       const active = this.purchaseSafehouseDef;
-      const pos = this.opts.player.controller.position;
       const stillNear =
         nearSafehouse?.id === active.id &&
         Math.hypot(pos.x - active.doorX, pos.z - active.doorZ) <= active.radius + 1.5;
       if (!stillNear) this.closePurchasePanel();
     }
-
-    const touch = this.isTouchUi();
-    this.hintEl.classList.toggle('is-touch', touch);
-    this.exitBtn.classList.toggle('is-touch', touch);
-
-    // Nächste Tür gewinnt (Gebäude oder Wohnung).
-    const doorDist = near
-      ? Math.hypot(near.doorX - this.opts.player.controller.position.x, near.doorZ - this.opts.player.controller.position.z)
-      : Infinity;
-    const safeDist = nearSafehouse
-      ? Math.hypot(
-          nearSafehouse.doorX - this.opts.player.controller.position.x,
-          nearSafehouse.doorZ - this.opts.player.controller.position.z,
-        )
-      : Infinity;
-    if (nearSafehouse && safeDist < doorDist) {
-      near = null;
-    } else {
-      nearSafehouse = null;
+    if (this.purchaseGarageDef) {
+      const active = this.purchaseGarageDef;
+      const stillNear = Math.hypot(pos.x - active.doorX, pos.z - active.doorZ) <= active.radius + 1.5;
+      if (!stillNear) this.closePurchasePanel();
     }
-    this.nearDoorDef = near;
-    this.nearSafehouseDef = nearSafehouse;
 
-    if (near) {
+    // Nächste Tür gewinnt (Gebäude, Wohnung oder Garage).
+    const doorDist = near ? Math.hypot(near.doorX - pos.x, near.doorZ - pos.z) : Infinity;
+    const safeDist = nearSafehouse ? Math.hypot(nearSafehouse.doorX - pos.x, nearSafehouse.doorZ - pos.z) : Infinity;
+    const garageCand = findNearbyGarage(pos.x, pos.z);
+    const garageDist = garageCand ? Math.hypot(garageCand.doorX - pos.x, garageCand.doorZ - pos.z) : Infinity;
+    let chosen: 'door' | 'safehouse' | 'garage' | null = null;
+    let bestDist = Infinity;
+    if (near && doorDist <= bestDist) {
+      bestDist = doorDist;
+      chosen = 'door';
+    }
+    if (nearSafehouse && safeDist < bestDist) {
+      bestDist = safeDist;
+      chosen = 'safehouse';
+    }
+    if (garageCand && garageDist < bestDist) {
+      bestDist = garageDist;
+      chosen = 'garage';
+    }
+    this.nearDoorDef = chosen === 'door' ? near : null;
+    this.nearSafehouseDef = chosen === 'safehouse' ? nearSafehouse : null;
+    this.nearGarageDef = chosen === 'garage' ? garageCand : null;
+
+    if (near && chosen === 'door') {
       this.showHint(touch ? `${near.name} betreten` : `E: ${near.name} betreten`);
       if (this.opts.input.wasPressed('interact') && !this.isPanelOpenInternal()) {
         this.enter(near.id);
@@ -1578,32 +1749,57 @@ export class Interiors {
       return;
     }
 
-    if (!nearSafehouse) {
-      this.hideHint();
+    if (nearSafehouse && chosen === 'safehouse') {
+      const owned = this.opts.save.ownsSafehouse(nearSafehouse.id);
+      if (this.purchaseSafehouseDef) {
+        this.hideHint();
+        if (this.opts.input.wasPressed('interact')) this.buyPurchaseSafehouse();
+        return;
+      }
+      if (owned) {
+        this.showHint(touch ? `${nearSafehouse.name} betreten` : `E: ${nearSafehouse.name} betreten`);
+        if (this.opts.input.wasPressed('interact') && !this.isPanelOpenInternal()) {
+          this.enterSafehouse(nearSafehouse.id);
+        }
+      } else {
+        this.showHint(
+          touch
+            ? `${nearSafehouse.name} · ${nearSafehouse.price} $`
+            : `E: ${nearSafehouse.name} · ${nearSafehouse.price} $ kaufen`,
+        );
+        if (this.opts.input.wasPressed('interact') && !this.isPanelOpenInternal()) {
+          this.openPurchasePanel(nearSafehouse);
+        }
+      }
       return;
     }
 
-    const owned = this.opts.save.ownsSafehouse(nearSafehouse.id);
-    if (this.purchaseSafehouseDef) {
-      this.hideHint();
-      if (this.opts.input.wasPressed('interact')) this.buyPurchaseSafehouse();
+    if (garageCand && chosen === 'garage') {
+      const owned = this.opts.save.ownsGarage(garageCand.id);
+      if (this.purchaseGarageDef) {
+        this.hideHint();
+        if (this.opts.input.wasPressed('interact')) this.buyPurchaseGarage();
+        return;
+      }
+      if (owned) {
+        this.showHint(touch ? `${garageCand.name} betreten` : `E: ${garageCand.name} betreten`);
+        if (this.opts.input.wasPressed('interact') && !this.isPanelOpenInternal()) {
+          this.enterGarage(garageCand.id);
+        }
+      } else {
+        this.showHint(
+          touch
+            ? `${garageCand.name} · ${garageCand.price} $`
+            : `E: ${garageCand.name} · ${garageCand.price} $ kaufen`,
+        );
+        if (this.opts.input.wasPressed('interact') && !this.isPanelOpenInternal()) {
+          this.openGaragePurchasePanel(garageCand);
+        }
+      }
       return;
     }
-    if (owned) {
-      this.showHint(touch ? `${nearSafehouse.name} betreten` : `E: ${nearSafehouse.name} betreten`);
-      if (this.opts.input.wasPressed('interact') && !this.isPanelOpenInternal()) {
-        this.enterSafehouse(nearSafehouse.id);
-      }
-    } else {
-      this.showHint(
-        touch
-          ? `${nearSafehouse.name} · ${nearSafehouse.price} $`
-          : `E: ${nearSafehouse.name} · ${nearSafehouse.price} $ kaufen`,
-      );
-      if (this.opts.input.wasPressed('interact') && !this.isPanelOpenInternal()) {
-        this.openPurchasePanel(nearSafehouse);
-      }
-    }
+
+    this.hideHint();
   }
 
   // ------------------------------------------------------------ Innen
@@ -1787,6 +1983,13 @@ export class Interiors {
         } else if (this.currentSafehouseDef) {
           this.performLeaveSafehouse(this.currentSafehouseDef, true);
         }
+      } else if (transition.targetKind === 'garage') {
+        if (transition.kind === 'enter') {
+          const def = GARAGE_BY_ID[transition.target as GarageId];
+          if (def) this.performEnterGarage(def);
+        } else if (this.currentGarageDef) {
+          this.performLeaveGarage(this.currentGarageDef, true);
+        }
       } else if (transition.kind === 'enter') {
         const def = INTERIOR_BY_ID[transition.target as InteriorId];
         if (def) this.performEnter(def);
@@ -1887,12 +2090,22 @@ export class Interiors {
   // ------------------------------------------------------------ DOM-Hinweise
 
   private triggerHintAction(): void {
-    if (this.transition) return;
+    if (this.transition || this.sleepFade) return;
+    if (this.currentGarageDef) {
+      if (this.garagePanelOpen) return;
+      if (this.nearExit) this.leave();
+      else this.openGaragePanel();
+      return;
+    }
     if (this.currentSafehouseDef) {
       if (this.lockerPanelOpen) return;
       if (this.nearSafehouseLocker) this.openLockerPanel();
       else if (this.nearSafehouseBed) this.sleepInSafehouse();
       else if (this.nearExit) this.leave();
+      return;
+    }
+    if (this.nearGarageInVehicle && this.nearGarageDef) {
+      if (this.opts.save.ownsGarage(this.nearGarageDef.id)) this.storeActiveVehicle(this.nearGarageDef);
       return;
     }
     if (this.session.isInside) {
@@ -1914,6 +2127,11 @@ export class Interiors {
     if (this.nearSafehouseDef) {
       if (this.opts.save.ownsSafehouse(this.nearSafehouseDef.id)) this.enterSafehouse(this.nearSafehouseDef.id);
       else this.openPurchasePanel(this.nearSafehouseDef);
+      return;
+    }
+    if (this.nearGarageDef) {
+      if (this.opts.save.ownsGarage(this.nearGarageDef.id)) this.enterGarage(this.nearGarageDef.id);
+      else this.openGaragePurchasePanel(this.nearGarageDef);
     }
   }
 
@@ -1949,7 +2167,11 @@ export class Interiors {
       event.preventDefault();
       event.stopPropagation();
       this.closeLockerPanel();
-    } else if (this.purchaseSafehouseDef) {
+    } else if (this.garagePanelOpen) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.closeGaragePanel();
+    } else if (this.purchaseSafehouseDef || this.purchaseGarageDef) {
       event.preventDefault();
       event.stopPropagation();
       this.closePurchasePanel();
@@ -1978,9 +2200,9 @@ export class Interiors {
     }
 
     if (this.nearSafehouseLocker) {
-      this.showHint(touch ? 'Waffenschrank' : 'E: Waffenschrank (Waffe/Deko)');
+      this.showHint(touch ? 'Kleiderschrank & Waffe' : 'E: Kleiderschrank/Waffenschrank (Outfit, Waffe, Deko)');
     } else if (this.nearSafehouseBed) {
-      this.showHint(touch ? `Schlafen (+${SAFEHOUSE_SLEEP_HOURS} h)` : `E: Schlafen (+${SAFEHOUSE_SLEEP_HOURS} h, heilt)`);
+      this.showHint(touch ? 'Schlafen (bis 8:00)' : 'E: Schlafen bis 8:00 Uhr (heilt, Fahndung sinkt)');
     } else if (this.nearExit) {
       this.showHint(touch ? 'Verlassen' : 'E: Verlassen');
     } else {
@@ -2055,19 +2277,61 @@ export class Interiors {
     if (playSound) this.sfx.playBuildingDoor(false);
   }
 
+  /** Schlafen: kurze Schwarzblende, dann bis 8:00 Uhr vorspulen (v3.2). */
   private sleepInSafehouse(): void {
-    if (!this.currentSafehouseDef || this.transition) return;
-    // Zeit vorspulen (main) + heilen + automatisch speichern.
-    this.opts.advanceTime?.(SAFEHOUSE_SLEEP_HOURS);
+    if (!this.currentSafehouseDef || this.transition || this.sleepFade) return;
+    this.closeLockerPanel();
+    this.hideHint();
+    this.exitBtn.hidden = true;
+    this.sleepFade = { elapsed: 0, applied: false };
+    this.fadeEl.hidden = false;
+    this.fadeEl.style.opacity = '0';
+  }
+
+  private updateSleepFade(step: number): void {
+    const fade = this.sleepFade;
+    if (!fade) return;
+    const FADE_IN = 0.35;
+    const HOLD = 0.55;
+    const FADE_OUT = 0.35;
+    fade.elapsed += step;
+    if (!fade.applied && fade.elapsed >= FADE_IN) {
+      fade.applied = true;
+      this.applySleepWake();
+    }
+    let opacity: number;
+    if (fade.elapsed < FADE_IN) opacity = fade.elapsed / FADE_IN;
+    else if (fade.elapsed < FADE_IN + HOLD) opacity = 1;
+    else opacity = Math.max(0, 1 - (fade.elapsed - FADE_IN - HOLD) / FADE_OUT);
+    this.fadeEl.style.opacity = Math.min(1, Math.max(0, opacity)).toFixed(3);
+    if (fade.elapsed >= FADE_IN + HOLD + FADE_OUT) {
+      this.sleepFade = null;
+      this.fadeEl.hidden = true;
+      this.fadeEl.style.opacity = '0';
+      if (this.currentSafehouseDef) this.exitBtn.hidden = this.lockerPanelOpen;
+    }
+  }
+
+  private applySleepWake(): void {
+    if (!this.currentSafehouseDef) return;
+    let sleptHours = SAFEHOUSE_SLEEP_HOURS;
+    let wantedDropped = false;
+    if (this.opts.sleepToMorning) {
+      const result = this.opts.sleepToMorning();
+      sleptHours = result.sleptHours;
+      wantedDropped = result.wantedDropped;
+    } else {
+      this.opts.advanceTime?.(SAFEHOUSE_SLEEP_HOURS);
+    }
     const controller = this.opts.player.controller;
     controller.heal(100);
     this.opts.save.updatePlayer({ health: controller.health, cash: controller.cash });
     this.opts.save.save('safehouse');
-    this.closeLockerPanel();
+    const sleptText = `${Math.round(sleptHours * 10) / 10} h`;
     this.opts.bus.emit('onNotification', {
-      text: `Ausgeschlafen (+${SAFEHOUSE_SLEEP_HOURS} h) – Leben voll, Spielstand gespeichert.`,
+      text: `Ausgeschlafen (${sleptText}, 8:00 Uhr) – Leben voll${wantedDropped ? ', Fahndung gesunken' : ''}, Spielstand gespeichert.`,
       tone: 'success',
-      durationMs: 2800,
+      durationMs: 3000,
     });
   }
 
@@ -2091,7 +2355,24 @@ export class Interiors {
         last: def.id === last,
       })),
     );
-    if (this.purchaseSafehouseDef) this.renderPurchasePanel();
+    const ownedGarages = this.opts.save.state.garages.owned;
+    for (const def of GARAGES) {
+      this.drawGarageSign(def, ownedGarages.includes(def.id));
+      const ring = this.doorGroup.getObjectByName(`GarageDoor_${def.id}`)?.getObjectByName('DoorRing');
+      if (ring instanceof THREE.Mesh) {
+        const mat = ring.material;
+        if (mat instanceof THREE.MeshBasicMaterial) mat.opacity = ownedGarages.includes(def.id) ? 0.95 : 0.5;
+      }
+    }
+    this.opts.minimap.setGarages(
+      GARAGES.filter((def) => ownedGarages.includes(def.id)).map((def) => ({
+        x: def.doorX,
+        z: def.doorZ,
+        color: def.accent,
+        label: def.shortName,
+      })),
+    );
+    if (this.purchaseSafehouseDef || this.purchaseGarageDef) this.renderPurchasePanel();
   }
 
   private openPurchasePanel(def: SafehouseDef): void {
@@ -2108,6 +2389,10 @@ export class Interiors {
   }
 
   private renderPurchasePanel(): void {
+    if (this.purchaseGarageDef) {
+      this.renderGaragePurchasePanel();
+      return;
+    }
     const def = this.purchaseSafehouseDef;
     if (!def) return;
     const cash = this.opts.player.controller.cash;
@@ -2164,9 +2449,81 @@ export class Interiors {
     this.enterSafehouse(result.id);
   }
 
-  private closePurchasePanel(): void {
-    if (!this.purchaseSafehouseDef && this.purchaseEl.hidden) return;
+  private openGaragePurchasePanel(def: GarageDef): void {
+    if (this.opts.save.ownsGarage(def.id)) {
+      this.enterGarage(def.id);
+      return;
+    }
     this.purchaseSafehouseDef = null;
+    this.purchaseGarageDef = def;
+    this.purchaseEl.hidden = false;
+    this.purchaseMsgEl.textContent = '';
+    this.purchaseMsgEl.className = 'wg-safehouse-panel__msg';
+    this.renderGaragePurchasePanel();
+    this.hideHint();
+  }
+
+  private renderGaragePurchasePanel(): void {
+    const def = this.purchaseGarageDef;
+    if (!def) return;
+    const cash = this.opts.player.controller.cash;
+    const owned = this.opts.save.ownsGarage(def.id);
+    const affordable = cash >= def.price;
+    this.purchaseTitleEl.textContent = def.name;
+    this.purchaseSubEl.textContent = `${def.district} · ${def.priceLabel} · 4 Stellplätze`;
+    this.purchaseDescEl.textContent = def.description;
+    this.purchasePriceEl.textContent = `Preis: ${def.price} $`;
+    this.purchaseCashEl.textContent = `Konto: ${Math.round(cash)} $`;
+    this.purchaseBuyBtn.disabled = owned || !affordable;
+    this.purchaseBuyBtn.textContent = owned
+      ? 'Schon dein'
+      : affordable
+        ? `Kaufen (${def.price} $)`
+        : `Zu wenig Geld (${def.price} $)`;
+    if (!owned && !affordable && !this.purchaseMsgEl.textContent) {
+      this.purchaseMsgEl.textContent = `${def.price - Math.round(cash)} $ fehlen noch.`;
+      this.purchaseMsgEl.className = 'wg-safehouse-panel__msg is-warn';
+    }
+  }
+
+  private buyPurchaseGarage(): void {
+    const def = this.purchaseGarageDef;
+    if (!def) return;
+    const controller = this.opts.player.controller;
+    const result = evaluateGaragePurchase(def.id, {
+      cash: controller.cash,
+      owned: this.opts.save.state.garages.owned,
+    });
+    if (!result.ok) {
+      this.purchaseMsgEl.textContent = result.message;
+      this.purchaseMsgEl.className = 'wg-safehouse-panel__msg is-warn';
+      return;
+    }
+    controller.addCash(result.cashDelta);
+    if (result.cashDelta !== 0) {
+      this.opts.bus.emit('onCashTransaction', {
+        label: `Garagenkauf: ${def.name}`,
+        amount: result.cashDelta,
+        kind: 'purchase',
+      });
+    }
+    this.opts.save.updatePlayer({ cash: controller.cash });
+    this.opts.save.ownGarage(result.id);
+    this.opts.save.save('safehouse');
+    this.refreshSafehouseUi();
+    this.closePurchasePanel();
+    this.opts.bus.emit('onNotification', {
+      text: `${result.message} · jetzt betreten`,
+      tone: 'success',
+      durationMs: 3000,
+    });
+    this.enterGarage(result.id);
+  }
+
+  private closePurchasePanel(): void {
+    if (!this.purchaseSafehouseDef && !this.purchaseGarageDef && this.purchaseEl.hidden) return;
+    this.purchaseSafehouseDef = null;
+    this.purchaseGarageDef = null;
     this.purchaseEl.hidden = true;
   }
 
@@ -2206,7 +2563,38 @@ export class Interiors {
       fragment.appendChild(btn);
     }
     this.lockerBodyEl.replaceChildren(fragment);
+    // Kleiderschrank: Outfits für die Spielfigur (v3.2).
+    const currentOutfit = outfitById(this.opts.save.outfit).id;
+    const outfitFragment = document.createDocumentFragment();
+    const outfitTitle = document.createElement('div');
+    outfitTitle.className = 'wg-safehouse-outfits__title';
+    outfitTitle.textContent = 'Kleiderschrank · Outfit';
+    outfitFragment.appendChild(outfitTitle);
+    for (const outfit of OUTFITS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `wg-safehouse-outfit${outfit.id === currentOutfit ? ' is-active' : ''}`;
+      btn.dataset.outfit = outfit.id;
+      btn.title = outfit.description;
+      btn.textContent = outfit.name;
+      btn.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        this.applyOutfit(outfit.id, built);
+      });
+      outfitFragment.appendChild(btn);
+    }
+    this.lockerOutfitsEl.replaceChildren(outfitFragment);
     this.lockerDecoBtn.textContent = `Deko: ${currentSafehouseDecoLabel(built)} (wechseln)`;
+  }
+
+  private applyOutfit(id: OutfitId, built: BuiltSafehouse): void {
+    this.opts.save.setOutfit(id);
+    this.opts.save.save('settings');
+    this.opts.onOutfitChange?.(id);
+    this.renderLockerPanel(built);
+    this.lockerMsgEl.textContent = `Outfit: ${outfitById(id).name}`;
+    this.lockerMsgEl.className = 'wg-safehouse-panel__msg is-ok';
   }
 
   private equipFromLocker(weaponId: string): void {
@@ -2235,6 +2623,444 @@ export class Interiors {
     if (!this.lockerPanelOpen && this.lockerEl.hidden) return;
     this.lockerPanelOpen = false;
     this.lockerEl.hidden = true;
+  }
+
+  // ------------------------------------------------------------ Garagen (v3.2)
+
+  private updateInsideGarage(_step: number): void {
+    const def = this.currentGarageDef;
+    if (!def) return;
+    const built = this.garageBuilt.get(def.id);
+    if (!built) return;
+    const pos = this.opts.player.controller.position;
+    const touch = this.isTouchUi();
+    this.nearExit = Math.hypot(pos.x - built.exitPoint.x, pos.z - built.exitPoint.z) <= 1.7;
+    this.exitBtn.classList.toggle('is-touch', touch);
+    if (this.exitBtn.hidden) this.exitBtn.hidden = false;
+    if (this.garagePanelOpen) {
+      this.hideHint();
+      return;
+    }
+    if (this.nearExit) {
+      this.showHint(touch ? 'Verlassen' : 'E: Verlassen');
+    } else {
+      this.showHint(touch ? 'Garage verwalten' : 'E: Garage verwalten (Herausholen/Verkaufen)');
+    }
+    if (this.opts.input.wasPressed('interact')) {
+      if (this.nearExit) this.leave();
+      else this.openGaragePanel();
+    }
+  }
+
+  private performEnterGarage(def: GarageDef): void {
+    let built = this.garageBuilt.get(def.id);
+    if (!built) {
+      built = buildGarageRoom(def);
+      this.garageBuilt.set(def.id, built);
+    }
+    this.currentDef = null;
+    this.currentSafehouseDef = null;
+    this.currentGarageDef = def;
+    this.activeColliders.length = 0;
+    for (const box of built.colliders) this.activeColliders.push(box);
+
+    built.scene.add(this.opts.player.rig.root);
+    const spawn = garageInteriorSpawn(def);
+    this.opts.player.controller.teleport(spawn.x, spawn.y, spawn.z, spawn.yaw);
+    this.opts.player.camera.setYaw(spawn.yaw);
+    const exit = garageExitPosition(def);
+    this.opts.save.updatePlayer({
+      x: exit.x,
+      y: this.opts.world.getGroundHeight(exit.x, exit.z),
+      z: exit.z,
+      heading: exit.yaw,
+    });
+    this.opts.save.save('safehouse');
+
+    this.opts.shops.setInteriorMode(true);
+    this.opts.shops.closePanel();
+    this.opts.autohaus.closePanel();
+    this.sfx.playBuildingDoor(true);
+
+    this.syncGarageCars(def);
+    this.exitBtn.hidden = false;
+    this.bannerTitleEl.textContent = def.name;
+    this.bannerSubEl.textContent = `${def.district} · Deine Garage · ${this.opts.save.storedVehicles(def.id).length}/4 eingelagert`;
+    this.bannerEl.hidden = false;
+    this.garageMsgEl.textContent = '';
+    this.garageMsgEl.className = 'wg-safehouse-panel__msg';
+    this.openGaragePanel();
+  }
+
+  private performLeaveGarage(def: GarageDef, playSound: boolean): void {
+    const exit = garageExitPosition(def);
+    this.restoreWorldRig();
+    this.opts.shops.setInteriorMode(false);
+    this.opts.shops.closePanel();
+    this.opts.autohaus.closePanel();
+    this.closeGaragePanel();
+    const groundY = this.opts.world.getGroundHeight(exit.x, exit.z);
+    this.opts.save.updatePlayer({ x: exit.x, y: groundY, z: exit.z, heading: exit.yaw });
+    this.opts.player.controller.teleport(exit.x, groundY, exit.z, exit.yaw);
+    this.opts.player.camera.setYaw(exit.yaw);
+    this.currentGarageDef = null;
+    this.activeColliders.length = 0;
+    this.nearExit = false;
+    this.exitBtn.hidden = true;
+    this.bannerEl.hidden = true;
+    this.hideHint();
+    if (playSound) this.sfx.playBuildingDoor(false);
+  }
+
+  /** Zeigt die eingelagerten Fahrzeuge als 3D-Modelle in den Stellplätzen. */
+  private syncGarageCars(def: GarageDef): void {
+    const built = this.garageBuilt.get(def.id);
+    if (!built) return;
+    for (const rig of this.garageRigs) {
+      rig.root.removeFromParent();
+      rig.dispose();
+    }
+    this.garageRigs = [];
+    const stored = this.opts.save.storedVehicles(def.id);
+    for (let i = 0; i < stored.length && i < built.bays.length; i += 1) {
+      const vehicle = stored[i]!;
+      const bay = built.bays[i]!;
+      try {
+        const spec = getVehicleSpec(vehicle.specId);
+        const rig = new VehicleRig(spec);
+        const tuning = sanitizeTuning(vehicle.tuning);
+        rig.applyTuning(tuning);
+        if (tuning.color === null && vehicle.color > 0) rig.setBodyColor(vehicle.color);
+        rig.root.position.set(bay.x, 0, bay.z);
+        rig.root.rotation.y = bay.heading;
+        built.scene.add(rig.root);
+        this.garageRigs.push(rig);
+      } catch {
+        // Unbekannte Fahrzeug-Spec: Platz bleibt leer.
+      }
+    }
+  }
+
+  private openGaragePanel(): void {
+    if (!this.currentGarageDef) return;
+    this.garagePanelOpen = true;
+    this.garageEl.hidden = false;
+    this.renderGaragePanel();
+    this.hideHint();
+  }
+
+  private closeGaragePanel(): void {
+    if (!this.garagePanelOpen && this.garageEl.hidden) return;
+    this.garagePanelOpen = false;
+    this.garageEl.hidden = true;
+  }
+
+  private renderGaragePanel(): void {
+    const def = this.currentGarageDef;
+    if (!def) return;
+    const stored = this.opts.save.storedVehicles(def.id);
+    this.garageTitleEl.textContent = def.name;
+    this.garageSubEl.textContent = `${stored.length}/4 Stellplätze belegt · Kasse: ${Math.round(this.opts.player.controller.cash)} $`;
+    const fragment = document.createDocumentFragment();
+    if (stored.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'wg-garage-empty';
+      empty.textContent = 'Noch keine Fahrzeuge eingelagert. Fahre mit einem Auto an das Garagentor und drücke E.';
+      fragment.appendChild(empty);
+    }
+    for (const vehicle of stored) {
+      const row = document.createElement('div');
+      row.className = 'wg-garage-item';
+      row.dataset.uid = vehicle.uid;
+      const info = document.createElement('div');
+      info.className = 'wg-garage-item__info';
+      const name = document.createElement('strong');
+      name.textContent = vehicle.name;
+      const meta = document.createElement('span');
+      meta.className = 'wg-garage-item__meta';
+      meta.textContent = `${vehicle.plate} · Zustand ${vehicleConditionPercent(vehicle)} %`;
+      info.append(name, meta);
+      const actions = document.createElement('div');
+      actions.className = 'wg-garage-item__actions';
+      const takeBtn = document.createElement('button');
+      takeBtn.type = 'button';
+      takeBtn.className = 'wg-garage-take';
+      takeBtn.textContent = 'Herausholen';
+      takeBtn.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        this.retrieveGarageVehicle(vehicle.uid);
+      });
+      const sellBtn = document.createElement('button');
+      sellBtn.type = 'button';
+      sellBtn.className = 'wg-garage-sell';
+      sellBtn.textContent = `Verkaufen (${garageSellPrice(vehicle)} $)`;
+      sellBtn.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        this.sellGarageVehicle(vehicle.uid);
+      });
+      actions.append(takeBtn, sellBtn);
+      row.append(info, actions);
+      fragment.appendChild(row);
+    }
+    this.garageListEl.replaceChildren(fragment);
+  }
+
+  /** Aktives Fahrzeug an der Garagentür einlagern (v3.2). */
+  private storeActiveVehicle(def: GarageDef): void {
+    const entry = this.opts.vehicles.active;
+    if (!entry) return;
+    const spec = entry.physics.spec;
+    const stored = this.opts.save.storedVehicles(def.id);
+    const check = evaluateStoreVehicle(def.id, stored.length, {
+      owned: this.opts.save.state.garages.owned,
+      specId: spec.id,
+      destroyed: entry.physics.destroyed,
+    });
+    if (!check.ok) {
+      this.opts.bus.emit('onNotification', { text: check.message, tone: 'warning', durationMs: 2400 });
+      return;
+    }
+    const uid = `veh_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e6).toString(36)}`;
+    const maxHealth = Math.max(1, Math.round(spec.maxHealth));
+    const vehicle: StoredVehicle = {
+      uid,
+      specId: spec.id,
+      name: spec.name,
+      plate: makePlate(uid),
+      health: Math.max(1, Math.min(maxHealth, Math.round(entry.physics.health > 0 ? entry.physics.health : maxHealth))),
+      maxHealth,
+      color: typeof entry.rig.bodyColor === 'number' && entry.rig.bodyColor > 0
+        ? entry.rig.bodyColor
+        : entry.physics.tuning.color ?? 0,
+      tuning: sanitizeTuning(entry.physics.tuning),
+    };
+    this.opts.vehicles.exitVehicle();
+    this.opts.vehicles.despawnVehicle(entry);
+    this.opts.player.setOnFoot(true);
+    const exit = garageExitPosition(def);
+    const groundY = this.opts.world.getGroundHeight(exit.x, exit.z);
+    this.opts.player.controller.teleport(exit.x, groundY, exit.z, exit.yaw);
+    this.opts.player.camera.setYaw(exit.yaw);
+    this.opts.save.updateVehicle(null);
+    this.opts.save.updatePlayer({ x: exit.x, y: groundY, z: exit.z, heading: exit.yaw });
+    this.opts.save.storeVehicle(def.id, vehicle);
+    this.opts.save.save('safehouse');
+    this.refreshSafehouseUi();
+    this.sfx.playBuildingDoor(false);
+    this.opts.bus.emit('onNotification', {
+      text: `${vehicle.name} eingelagert · ${def.name} (${this.opts.save.storedVehicles(def.id).length}/4) · Kennzeichen ${vehicle.plate}`,
+      tone: 'success',
+      durationMs: 3400,
+    });
+  }
+
+  private findGarageSpawn(ax: number, az: number): { x: number; z: number; y: number } {
+    const isFree = (x: number, z: number): boolean =>
+      this.opts.world.getGroundHeight(x, z) > -0.2 && this.opts.world.colliders.queryCircle(x, z, 1.7).length === 0;
+    if (isFree(ax, az)) return { x: ax, y: this.opts.world.getGroundHeight(ax, az), z: az };
+    for (let radius = 2; radius <= 12; radius += 2) {
+      for (let i = 0; i < 12; i += 1) {
+        const angle = (i / 12) * Math.PI * 2;
+        const x = ax + Math.cos(angle) * radius;
+        const z = az + Math.sin(angle) * radius;
+        if (isFree(x, z)) return { x, y: this.opts.world.getGroundHeight(x, z), z };
+      }
+    }
+    return { x: ax, y: this.opts.world.getGroundHeight(ax, az), z: az };
+  }
+
+  /** Gespeichertes Fahrzeug am Tor heraus holen. */
+  private retrieveGarageVehicle(uid: string): void {
+    const def = this.currentGarageDef;
+    if (!def) return;
+    const stored = this.opts.save.storedVehicles(def.id);
+    const check = evaluateRetrieveVehicle(def.id, stored.length, {
+      owned: this.opts.save.state.garages.owned,
+      uid,
+    });
+    if (!check.ok) {
+      this.garageMsgEl.textContent = check.message;
+      this.garageMsgEl.className = 'wg-safehouse-panel__msg is-warn';
+      return;
+    }
+    const vehicle = stored.find((v) => v.uid === uid);
+    if (!vehicle) {
+      this.garageMsgEl.textContent = 'Fahrzeug nicht gefunden';
+      this.garageMsgEl.className = 'wg-safehouse-panel__msg is-warn';
+      return;
+    }
+    const gate = garageGate(def);
+    const spot = this.findGarageSpawn(gate.x, gate.z);
+    this.opts.save.removeStoredVehicle(def.id, uid);
+    this.performLeaveGarage(def, false);
+    const tuning = sanitizeTuning(vehicle.tuning);
+    const entry = this.opts.vehicles.spawnVehicle(vehicle.specId, spot.x, spot.z, gate.heading, tuning);
+    entry.rig.applyTuning(tuning);
+    if (tuning.color === null && vehicle.color > 0) entry.rig.setBodyColor(vehicle.color);
+    const maxHealth = entry.physics.spec.maxHealth;
+    entry.physics.health = Math.max(1, Math.min(maxHealth, vehicle.health));
+    if (this.opts.vehicles.enterVehicle(entry)) {
+      this.opts.player.setOnFoot(false);
+    }
+    this.opts.player.controller.teleport(spot.x, spot.y, spot.z, gate.heading);
+    this.opts.save.updateVehicle({
+      id: entry.id,
+      name: entry.physics.spec.name,
+      health: entry.physics.health,
+      x: spot.x,
+      y: 0,
+      z: spot.z,
+      heading: gate.heading,
+      color: entry.rig.bodyColor,
+    });
+    this.opts.save.updatePlayer({ x: spot.x, y: spot.y, z: spot.z, heading: gate.heading });
+    this.opts.save.save('safehouse');
+    this.refreshSafehouseUi();
+    this.opts.bus.emit('onNotification', {
+      text: `${vehicle.name} herausgeholt · Kennzeichen ${vehicle.plate} · Zustand ${vehicleConditionPercent(vehicle)} %`,
+      tone: 'success',
+      durationMs: 3000,
+    });
+  }
+
+  /** Gespeichertes Fahrzeug zum halben Preis verkaufen. */
+  private sellGarageVehicle(uid: string): void {
+    const def = this.currentGarageDef;
+    if (!def) return;
+    const stored = this.opts.save.storedVehicles(def.id);
+    const vehicle = stored.find((v) => v.uid === uid) ?? null;
+    const check = evaluateSellVehicle(def.id, vehicle, { owned: this.opts.save.state.garages.owned });
+    if (!check.ok || !vehicle) {
+      this.garageMsgEl.textContent = check.message;
+      this.garageMsgEl.className = 'wg-safehouse-panel__msg is-warn';
+      return;
+    }
+    this.opts.save.removeStoredVehicle(def.id, uid);
+    const controller = this.opts.player.controller;
+    controller.addCash(check.cashDelta);
+    this.opts.save.updatePlayer({ cash: controller.cash });
+    this.opts.bus.emit('onCashTransaction', {
+      label: `Garagenverkauf: ${vehicle.name}`,
+      amount: check.cashDelta,
+      kind: 'sale',
+    });
+    this.opts.save.save('safehouse');
+    this.syncGarageCars(def);
+    this.renderGaragePanel();
+    this.garageMsgEl.textContent = check.message;
+    this.garageMsgEl.className = 'wg-safehouse-panel__msg is-ok';
+    this.sfx.playCheckout();
+    this.opts.bus.emit('onNotification', {
+      text: `${vehicle.name} verkauft (+${check.cashDelta} $)`,
+      tone: 'success',
+      durationMs: 2600,
+    });
+  }
+
+  private drawGarageSign(def: GarageDef, owned: boolean): void {
+    const entry = this.garageSigns.get(def.id);
+    const ctx = entry?.ctx;
+    if (!entry || !ctx) return;
+    const canvas = ctx.canvas;
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.fillStyle = 'rgba(7, 11, 22, 0.95)';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.strokeStyle = def.accent;
+    ctx.lineWidth = 10;
+    ctx.strokeRect(6, 6, canvas.width - 12, canvas.height - 12);
+    // Garagen-Icon links
+    const gx = 62;
+    const gy = 78;
+    ctx.fillStyle = def.accent;
+    ctx.fillRect(gx - 34, gy - 26, 68, 48);
+    ctx.fillStyle = 'rgba(7, 11, 22, 0.95)';
+    ctx.fillRect(gx - 22, gy - 2, 44, 22);
+    ctx.strokeStyle = def.accent;
+    ctx.lineWidth = 4;
+    for (let i = 0; i < 3; i += 1) {
+      ctx.beginPath();
+      ctx.moveTo(gx - 20, gy + 3 + i * 6);
+      ctx.lineTo(gx + 20, gy + 3 + i * 6);
+      ctx.stroke();
+    }
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#f2f7ff';
+    ctx.font = '800 50px "Segoe UI", system-ui, sans-serif';
+    ctx.fillText(def.name, canvas.width / 2 + 36, 68, canvas.width - 140);
+    ctx.fillStyle = owned ? '#7dffb2' : def.accent;
+    ctx.font = '700 32px "Segoe UI", system-ui, sans-serif';
+    const sub = owned
+      ? 'DEINE GARAGE · E · BETRETEN'
+      : `${def.district.toUpperCase()} · ${def.price} $ · E · KAUFEN`;
+    ctx.fillText(sub, canvas.width / 2 + 36, 122, canvas.width - 140);
+    entry.texture.needsUpdate = true;
+  }
+
+  private buildGarageDoor(def: GarageDef): void {
+    const groundY = this.opts.world.getGroundHeight(def.doorX, def.doorZ);
+    const group = new THREE.Group();
+    group.name = `GarageDoor_${def.id}`;
+    group.position.set(def.doorX, groundY, def.doorZ);
+    group.rotation.y = def.doorYaw;
+    const accent = new THREE.Color(def.color);
+    const postMat = new THREE.MeshStandardMaterial({ color: 0x1c1410, roughness: 0.55, metalness: 0.35 });
+    const glowMat = new THREE.MeshBasicMaterial({ color: accent, toneMapped: false });
+    this.doorMaterials.push(postMat, glowMat);
+    const postGeo = new THREE.BoxGeometry(0.34, 3.4, 0.4);
+    for (const side of [-1, 1]) {
+      const post = new THREE.Mesh(postGeo, postMat);
+      post.position.set(side * 1.7, 1.7, 0);
+      group.add(post);
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 3.2, 0.42), glowMat);
+      strip.position.set(side * 1.48, 1.65, 0.02);
+      group.add(strip);
+    }
+    const lintel = new THREE.Mesh(new THREE.BoxGeometry(3.8, 0.36, 0.48), postMat);
+    lintel.position.set(0, 3.5, 0);
+    group.add(lintel);
+    const topStrip = new THREE.Mesh(new THREE.BoxGeometry(3.3, 0.08, 0.5), glowMat);
+    topStrip.position.set(0, 3.34, 0.02);
+    group.add(topStrip);
+    // Rolltor mit Lamellen
+    for (let i = 0; i < 8; i += 1) {
+      const slat = new THREE.Mesh(
+        new THREE.BoxGeometry(2.9, 0.34, 0.08),
+        i % 2 === 0 ? postMat : new THREE.MeshStandardMaterial({ color: 0x3a404a, roughness: 0.5, metalness: 0.5 }),
+      );
+      slat.position.set(0, 0.25 + i * 0.38, 0.02);
+      group.add(slat);
+    }
+    const canvas = document.createElement('canvas');
+    canvas.width = 720;
+    canvas.height = 180;
+    const ctx = canvas.getContext('2d');
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    texture.anisotropy = 4;
+    this.garageSigns.set(def.id, { ctx, texture });
+    const signMat = new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide, toneMapped: false });
+    this.doorMaterials.push(signMat);
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(3.6, 0.9), signMat);
+    sign.position.set(0, 4.15, 0.04);
+    group.add(sign);
+    const ringMat = new THREE.MeshBasicMaterial({
+      color: accent,
+      transparent: true,
+      opacity: 0.5,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+      depthWrite: false,
+    });
+    this.doorMaterials.push(ringMat);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(2.6, 2.85, 36), ringMat);
+    ring.name = 'DoorRing';
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(0, 0.04, 0.4);
+    group.add(ring);
+    this.doorGroup.add(group);
   }
 
   private drawSafehouseSign(def: SafehouseDef, owned: boolean, last: boolean): void {
@@ -2451,6 +3277,15 @@ export class Interiors {
     this.safehouseBuilt.clear();
     for (const sign of this.safehouseSigns.values()) sign.texture.dispose();
     this.safehouseSigns.clear();
+    for (const rig of this.garageRigs) {
+      rig.root.removeFromParent();
+      rig.dispose();
+    }
+    this.garageRigs = [];
+    for (const built of this.garageBuilt.values()) disposeGarageRoom(built);
+    this.garageBuilt.clear();
+    for (const sign of this.garageSigns.values()) sign.texture.dispose();
+    this.garageSigns.clear();
     this.doorGroup.removeFromParent();
     for (const material of this.doorMaterials) material.dispose();
     for (const texture of this.doorTextures) texture.dispose();
@@ -2462,6 +3297,7 @@ export class Interiors {
     this.bannerEl.remove();
     this.purchaseEl.remove();
     this.lockerEl.remove();
+    this.garageEl.remove();
     this.npcUi.dispose();
     this.sfx.dispose();
   }

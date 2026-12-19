@@ -41,6 +41,9 @@ export const SAFEHOUSE_DOOR_EXIT_OFFSET = 1.3;
 /** Stunden Schlaf: spult die Uhrzeit vor und heilt den Spieler danach voll. */
 export const SAFEHOUSE_SLEEP_HOURS = 8;
 
+/** Aufwachen im Safehouse: morgens um 8:00 Uhr (v3.2). */
+export const SAFEHOUSE_WAKE_HOUR = 8;
+
 export const SAFEHOUSES: readonly SafehouseDef[] = [
   {
     id: 'bude-eisenkai',
@@ -195,6 +198,39 @@ export function advanceTimeForSleep(
   const dayAdvance = Math.floor(total / 24);
   const nextHours = total % 24;
   return { hours: nextHours, day: safeDay + dayAdvance, sleptHours: step };
+}
+
+/**
+ * Safehouse-Schlaf (v3.2): spult bis 8:00 Uhr morgens vor. Ist es schon 8:00 oder später,
+ * wird bis zum nächsten Morgen geschlafen (Tag +1).
+ */
+export function planSleepToMorning(
+  hours: number,
+  day: number,
+  wakeHour = SAFEHOUSE_WAKE_HOUR,
+): { hours: number; day: number; sleptHours: number } {
+  const safeHours = Number.isFinite(hours) ? ((hours % 24) + 24) % 24 : 0;
+  const safeDay = Number.isFinite(day) ? Math.max(1, Math.round(day)) : 1;
+  const target = ((Number.isFinite(wakeHour) ? wakeHour : SAFEHOUSE_WAKE_HOUR) % 24 + 24) % 24;
+  let slept = target - safeHours;
+  if (slept <= 0) slept += 24;
+  const dayAdvance = Math.floor((safeHours + slept) / 24);
+  return { hours: target, day: safeDay + dayAdvance, sleptHours: slept };
+}
+
+/**
+ * Fahndung nach dem Schlafen: ein Stern weniger, Hitze kühlt stark ab.
+ * Bei 0 Sternen bleibt die Fahndung weg. So ist der Effekt nachvollziehbar.
+ */
+export function reduceWantedAfterSleep(
+  level: number,
+  heat: number,
+): { level: number; heat: number; inPursuit: false; dropped: boolean } {
+  const safeLevel = Number.isFinite(level) ? Math.max(0, Math.min(5, Math.round(level))) : 0;
+  const safeHeat = Number.isFinite(heat) ? Math.max(0, Math.min(1, heat)) : 0;
+  const nextLevel = safeLevel > 0 ? safeLevel - 1 : 0;
+  const nextHeat = nextLevel === 0 ? 0 : safeHeat * 0.25;
+  return { level: nextLevel, heat: nextHeat, inPursuit: false, dropped: nextLevel < safeLevel };
 }
 
 export interface SafehouseOverviewItem {

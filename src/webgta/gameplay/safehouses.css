@@ -184,3 +184,124 @@
     font-size: 13px;
   }
 }
+
+/* Safehouses v3.2: Kleiderschrank-Outfits und Garagen-Verwaltung. */
+.wg-safehouse-outfits {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+
+.wg-safehouse-outfits__title {
+  grid-column: 1 / -1;
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #ffd27a;
+}
+
+.wg-safehouse-outfit {
+  appearance: none;
+  min-height: 46px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(125, 211, 252, 0.4);
+  background: rgba(15, 23, 42, 0.8);
+  color: #eaf2ff;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.wg-safehouse-outfit.is-active {
+  border-color: #7dffb2;
+  background: rgba(125, 255, 178, 0.18);
+  color: #d9ffe9;
+  box-shadow: 0 0 12px rgba(125, 255, 178, 0.22);
+}
+
+.wg-garage-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+.wg-garage-empty {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #c7d5e6;
+}
+
+.wg-garage-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(125, 211, 252, 0.25);
+  background: rgba(15, 23, 42, 0.8);
+}
+
+.wg-garage-item__info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+}
+
+.wg-garage-item__meta {
+  font-size: 11px;
+  color: #9fb6cc;
+}
+
+.wg-garage-item__actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.wg-garage-take,
+.wg-garage-sell {
+  appearance: none;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(125, 255, 178, 0.55);
+  background: rgba(125, 255, 178, 0.14);
+  color: #d9ffe9;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.wg-garage-sell {
+  border-color: rgba(255, 179, 107, 0.55);
+  background: rgba(255, 179, 107, 0.12);
+  color: #ffe1c4;
+}
+
+@media (max-height: 460px) {
+  .wg-safehouse-outfits {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    margin: 6px 0;
+  }
+  .wg-safehouse-outfit {
+    min-height: 44px;
+    padding: 8px 8px;
+    font-size: 12px;
+  }
+  .wg-garage-item__actions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
