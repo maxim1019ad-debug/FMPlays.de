@@ -342,3 +342,12 @@ Sounds und Umgebung kommen aus den bereits oben dokumentierten CC0-Quellen. Alle
   die neuen Verkehrsarten (Coupé, Kleinbus, Lieferwagen), Optik-Teile (Spoiler, Schweller, Hutze, Endrohre,
   Aufkleber, Unterbodenlicht) und Werkstatt-Sounds (Werkzeug, Pressluft) sind aus Code-Geometrie bzw.
   synthetischem Web Audio gebaut.
+
+## Nebenjobs Runde 2 v4.2 (Fahrdienst, Rettungsdienst, Feuerwehr, Fischer)
+
+Für die vier neuen Nebenjobs (Fahrdienst, Rettungsdienst, Feuerwehr, Fischer-Lieferant)
+wurden **keine neuen Asset-Dateien** hinzugefügt. Markierungen, Zielringe, Job-Panel und
+Fortschrittsanzeigen sind DOM/CSS (`src/webgta/jobs2/jobs2.css`); Fahrzeuge, Brände,
+Wasserwerfer und Patienten nutzen die bereits vorhandenen Fahrzeug-, Feuer- und
+Figuren-Modelle aus dem Code sowie die bestehenden CC0-Klänge. Alles steht wie der übrige
+Spielcode unter CC0 1.0.

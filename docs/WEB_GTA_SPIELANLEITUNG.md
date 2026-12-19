@@ -1647,3 +1647,62 @@ in der Garage frei (einmalige Meldung „Fahrzeug freigeschaltet: …“).
 - Der Spielstand bleibt unter `nebelhafen.save.v1` und ist abwärtskompatibel. Neue Tuning-Felder werden
   additiv ergänzt; alte Stände laden weiter und bekommen die neuen Teile auf „Serie“.
 - Screenshots: `docs/webgta-tuning-{werkstatt,optik,nitro,neues-fahrzeug}-{390x844,844x390}.png`.
+
+## Nebenjobs Runde 2: Fahrdienst, Rettungsdienst, Feuerwehr, Fischer (ab v4.2)
+
+Es gibt vier neue, **wiederholbare** Nebenjobs. Du startest sie im **Handy → Missionen**
+(ganz unten die Karten mit dem Symbol ◆ und „Starten“) oder an den **Startmarkern** in der
+Stadt bzw. am Kiefernsee. Ein kurzer Toast/Dialog erklärt den Job, das **Navi-Ziel** zeigt
+den Weg, und oben im Bild erscheint das **Job-Panel** mit Restzeit, Aufgabe und Knopf
+**TAKT / AKTION**. Jeder Job lässt sich jederzeit abbrechen: **Handy → Missionen →
+„Job abbrechen“** (ohne Lohn, Fortschritt bleibt erhalten).
+
+### Die vier Jobs
+- **Fahrdienst (Start: Lagunenallee, -400/0):** Max fährt selbst. Mit dem **eigenen Auto**
+  (drinnen sitzen bleiben) oder dem bereitgestellten **Miet-Taxi** holst du an drei
+  Fahrtzielen Fahrgäste ab (anhalten, nicht schneller als 1,8 m/s) und bringst sie zum Ziel.
+  Sanft fahren ohne Unfall = **Trinkgeld**; ein Unfall mindert es. Manchmal gibt es eine
+  **Streik- oder Sturmlage** als Extra-Fahrt mit Bonus. Ab 320 $ aufwärts.
+- **Rettungsdienst (Start: Lagunenallee, 160/160):** Mit dem **Krankenwagen** zum Patienten
+  fahren und anhalten (0,8 s). Dann **EKG-Minispiel:** viermal im Rhythmus **E** (oder
+  Panel-Knopf **TAKT**) tippen, die Fenster sind ±0,3 s. Danach den stabilen Patienten ins
+  **Neon Medical Center** bringen. Lohn ab 220 $ plus Stabilitäts- und Zeitbonus.
+- **Feuerwehr (Start: Feuerwache Lagune, 240/160):** Mit dem **Feuerwehrauto** zur Brandstelle
+  fahren – nah genug (max. 14 m) löscht der **Wasserwerfer automatisch**. Nach 20 s (Stadt)
+  bzw. 24 s (Dorf) kann sich das Feuer ausbreiten. Danach **Hindernis räumen** und **Person
+  retten**: jeweils nah heranfahren und **E / AKTION halten**. Lohn ab 260 $ plus Zeit- und
+  Bonus „ohne Ausbreitung“.
+- **Fischer-Lieferant (Start: Fischerhütte Kiefernsee, -1250/-345):** Mit dem **Pickup** drei
+  **Fischernetze/Kisten** an der Seebucht, am Feldweg-Schuppen und am Ostufer einsammeln
+  (anhalten, 0,8 s) und an **Hofladen** oder **Dorfkneipe** liefern (abwechselnd, Feldweg
+  möglich). Manchmal steckt ein **Schmugglerfund** als Bonus im Netz. Lohn ab 210 $.
+
+### Stufen, Zertifikate und Lohn
+- Jeder Job hat **Stufe 1–3**. Pro erfolgreichem Auftrag gibt es einen Fortschritt; nach je
+  **3 Erfolgen** steigst du eine Stufe und bekommst ein **Zertifikat** (höchstens 3 pro Job,
+  insgesamt 12).
+- Der Lohn steigt mit der Stufe: **Stufe 1 ×1,0**, **Stufe 2 ×1,3**, **Stufe 3 ×1,6** auf den
+  Grundlohn (inkl. Bonus wie Trinkgeld, Stabilität, Zeit, Schmugglerfund).
+- Im **Pausenmenü → Statistiken** steht jetzt **„Jobs erledigt“** (alle Jobs zusammen) und
+  **„Job-Zertifikate x/12“**.
+
+### Save, Sperren und Hinweise
+- Fortschritt liegt additiv unter `jobs2` im Spielstand `nebelhafen.save.v1`
+  (`jobs: { fahrdienst, rettung, feuerwehr, fischer }` mit `completed`, `tier`, `tierProgress`,
+  `certificates`). Ein laufender Job wird nicht gespeichert; alte Spielstände laden weiter.
+  „Neu starten“ leert den Fortschritt der vier Jobs.
+- Solange ein neuer Job läuft, können die alten Nebenjobs nicht gestartet werden (umgekehrt
+  genauso). Story, Landstory, Events, Polizei, Flughafen, Tuning, Garage, Taxi-Schnellreise
+  im Pausenmenü und der „Alte Nebenjobs“-Bereich bleiben unverändert.
+- Für Fortgeschrittene/Tests: `window.__webgta.jobs2` mit `getState`, `start`, `cancel`,
+  `teleportTo`, `tap`, `hold`, `advance`.
+
+### Testergebnisse (v4.2)
+- `npx tsc -p tsconfig.webgta.json --noEmit`, `npm test` (717/717, inkl. 12 neuer Tests in
+  `src/webgta/jobs2/jobs2.test.ts`) und `npm run build` grün.
+- Cloud-Browser bei 390×844 und 844×390 (Niedrig-Preset, Software-Renderer): 12 Karten im
+  Handy, Fahrdienst, Rettungsdienst und Feuerwehr durchgespielt, Fischer am Kiefernsee
+  gesammelt und geliefert, Lohn und Statistik geprüft, Abbruch über das Handy, Spielstand
+  nach Neuladen erhalten, keine JS-Fehler. Screenshots `docs/webgta-jobs2-*.png`.
+- e2e-Skript: `e2e/webgta-jobs2.mjs` (in der Freebuff-VM nicht lokal mit Playwright
+  ausgeführt, Ablauf im Cloud-Browser nachgestellt).

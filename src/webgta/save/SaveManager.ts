@@ -51,6 +51,11 @@ import {
   type JobsSaveData,
 } from '../jobs/jobTypes';
 import {
+  createDefaultJobs2Save,
+  sanitizeJobs2Save,
+  type Jobs2Save,
+} from '../jobs2/jobs2Data';
+import {
   createDefaultCityLifeSave,
   sanitizeCityLifeSave,
   type CityLifeSave,
@@ -416,6 +421,8 @@ export interface GameSave {
   npcs: NpcSave;
   /** Nebenjobs, Rennen und Heist "Neon-Bank": Fortschritt, Bestzeiten, aktiver Job (additiv, ab v2.6). */
   jobs: JobsSaveData;
+  /** Nebenjobs Runde 2 (ab v4.2): Stufen, Zertifikate, erledigte Aufträge (additiv). */
+  jobs2: Jobs2Save;
   /** In-Game-Handy: Nachrichten, Kontakte, Wegpunkt, Konto-Umsätze (additiv). */
   phone: PhoneSave;
   /** Luft- & Wasserfahrzeuge: Renn-Siege und Bestzeiten (additiv). */
@@ -735,6 +742,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     safehouses: { owned: [], last: null },
     npcs: { met: [], completed: [], gifts: [] },
     jobs: createDefaultJobsSave(),
+    jobs2: createDefaultJobs2Save(),
     phone: createDefaultPhoneSave(),
     airwater: createDefaultAirwaterSave(),
     equipment: { owned: [], upgrades: {} },
@@ -996,6 +1004,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
 
   // Nebenjobs/Rennen/Heist (additiv): alte Spielstände ohne jobs bekommen Standardwerte.
   const jobs: JobsSaveData = sanitizeJobsSave(root.jobs);
+  // Nebenjobs Runde 2 (additiv, ab v4.2): alte Spielstände ohne jobs2 bekommen Standardwerte.
+  const jobs2: Jobs2Save = sanitizeJobs2Save(root.jobs2);
 
   // Handy (additiv): alte Spielstände ohne phone bekommen leere Listen.
   const phone: PhoneSave = sanitizePhoneSave(root.phone);
@@ -1060,6 +1070,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     safehouses,
     npcs,
     jobs,
+    jobs2,
     phone,
     airwater,
     equipment,
@@ -1411,6 +1422,7 @@ export class SaveManager {
     this.current.stats.racesCompleted = 0;
     this.current.stats.jobsCompleted = 0;
     this.current.stats.wantedEscapes = 0;
+    this.current.jobs2 = createDefaultJobs2Save();
   }
 
   /** Garagen-Daten (gekauft + eingelagert) additiv aktualisieren. */
@@ -1573,6 +1585,11 @@ export class SaveManager {
   /** Aktualisiert den Job-Fortschritt (Nebenjobs, Rennen, Heist) additiv. */
   updateJobs(jobs: Partial<JobsSaveData>): void {
     this.current.jobs = sanitizeJobsSave({ ...this.current.jobs, ...jobs });
+  }
+
+  /** Aktualisiert die Nebenjobs Runde 2 (Stufen, Zertifikate, Aufträge) additiv. */
+  updateJobs2(jobs2: Jobs2Save): void {
+    this.current.jobs2 = sanitizeJobs2Save(jobs2);
   }
 
   /** Übernimmt den Story-Zustand (wird nur an Beat-Grenzen aufgerufen). */

@@ -1,0 +1,141 @@
+/* Nebenjobs Runde 2 (ab v4.2): Hinweis, Panel und TAKT/AKTION-Knopf. */
+
+.wg-job2-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 22%;
+  transform: translateX(-50%);
+  z-index: 29;
+  appearance: none;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(92, 200, 255, 0.6);
+  background: rgba(6, 16, 24, 0.9);
+  color: #eaf8ff;
+  font-family: var(--wg-font, "Segoe UI", system-ui, sans-serif);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  max-width: calc(100vw - 28px);
+  text-align: center;
+}
+
+.wg-job2-hint[hidden] {
+  display: none;
+}
+
+.wg-job2-panel {
+  --job2-accent: #35e8c9;
+  position: absolute;
+  top: max(74px, calc(env(safe-area-inset-top) + 64px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 28;
+  min-width: 220px;
+  max-width: calc(100vw - 150px);
+  padding: 7px 12px 8px;
+  border-radius: 12px;
+  border: 1px solid var(--job2-accent);
+  background: rgba(6, 14, 18, 0.84);
+  color: #f0fbff;
+  font-family: var(--wg-font, "Segoe UI", system-ui, sans-serif);
+  text-align: center;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.wg-job2-panel[hidden] {
+  display: none;
+}
+
+.wg-job2-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wg-job2-panel__title {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--job2-accent);
+  text-align: left;
+}
+
+.wg-job2-panel__timer {
+  font-family: var(--wg-mono, ui-monospace, monospace);
+  font-weight: 700;
+  font-size: 15px;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.wg-job2-panel__timer.is-low {
+  color: #ff5d7a;
+}
+
+.wg-job2-panel__msg {
+  margin-top: 1px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #eaf2ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wg-job2-panel__stage {
+  margin-top: 2px;
+  font-size: 10px;
+  color: rgba(220, 240, 230, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wg-job2-tap {
+  display: block;
+  margin: 6px auto 0;
+  min-width: 132px;
+  min-height: 44px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1px solid var(--job2-accent);
+  background: color-mix(in srgb, var(--job2-accent) 22%, rgba(6, 16, 20, 0.92));
+  color: #fff;
+  font-family: var(--wg-font, "Segoe UI", system-ui, sans-serif);
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.wg-job2-tap[hidden] {
+  display: none;
+}
+
+.wg-job2-tap.is-hold {
+  border-color: #ffd23f;
+  color: #fff6d6;
+}
+
+@media (max-width: 720px) and (orientation: portrait) {
+  .wg-job2-hint {
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 140px + 124px + 6px + 96px + 12px);
+  }
+
+  .wg-job2-panel {
+    max-width: calc(100vw - 24px);
+  }
+}

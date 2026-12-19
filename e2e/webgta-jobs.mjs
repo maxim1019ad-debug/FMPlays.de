@@ -1,5 +1,5 @@
 /**
- * Browser-Test für Nebenjobs, Rennen und Heist "Neon-Bank" (Web GTA v4.1):
+ * Browser-Test für Nebenjobs, Rennen und Heist "Neon-Bank" (Web GTA v4.2):
  * 390x844 (Hochformat) und 844x390 (Querformat).
  * Startet Taxi-Job und Rennen über das In-Game-Handy, spielt sie über die echte
  * Spielschleife durch und prüft Belohnung, Bank-Umsatz, Bestzeit, Heist-Start,
@@ -109,9 +109,9 @@ async function openPhoneMissions(page) {
 async function runViewport(browser, tag, viewport, touch) {
   const { ctx, page, logs } = await newPage(browser, viewport, touch);
   try {
-    // Startmenü: Version v4.1 sichtbar.
+    // Startmenü: Version v4.2 sichtbar.
     const startVersion = await page.evaluate(() => document.querySelector('.wg-menu-version')?.textContent ?? '');
-    check('Startmenü zeigt Version v4.1', tag, startVersion === 'v4.1', startVersion);
+    check('Startmenü zeigt Version v4.2', tag, startVersion === 'v4.2', startVersion);
     await startNew(page);
 
     // Handy → Missionen-App: alle 8 Jobs + Startknöpfe.
@@ -123,13 +123,17 @@ async function runViewport(browser, tag, viewport, touch) {
       startMinH: Math.min(...Array.from(document.querySelectorAll('[data-job-start]')).map((el) => Math.round(el.getBoundingClientRect().height))),
     }));
     check(
-      'Missionen-App listet alle 8 Nebenjobs/Rennen/Heist mit Startknopf',
+      'Missionen-App listet alle 12 Nebenjobs/Rennen/Heist mit Startknopf',
       tag,
-      phoneJobs.cards === 8 &&
-        phoneJobs.starts === 8 &&
+      phoneJobs.cards === 12 &&
+        phoneJobs.starts === 12 &&
         phoneJobs.text.includes('Nachtfahrt-Kette') &&
         phoneJobs.text.includes('Stadtkurs') &&
         phoneJobs.text.includes('Neon-Bank') &&
+        phoneJobs.text.includes('Fahrdienst') &&
+        phoneJobs.text.includes('Rettungsdienst') &&
+        phoneJobs.text.includes('Feuerwehr') &&
+        phoneJobs.text.includes('Fischer-Lieferant') &&
         phoneJobs.startMinH >= 44,
       { cards: phoneJobs.cards, starts: phoneJobs.starts, startMinH: phoneJobs.startMinH },
     );
@@ -328,11 +332,11 @@ async function runViewport(browser, tag, viewport, touch) {
     await page.keyboard.press('Escape');
     await sleep(250);
 
-    // Pausenmenü zeigt Version v4.1.
+    // Pausenmenü zeigt Version v4.2.
     await page.keyboard.press('Escape');
     await sleep(400);
     const pauseVersion = await page.evaluate(() => document.querySelector('.wg-menu-version')?.textContent ?? '');
-    check('Pausenmenü zeigt Version v4.1', tag, pauseVersion === 'v4.1', pauseVersion);
+    check('Pausenmenü zeigt Version v4.2', tag, pauseVersion === 'v4.2', pauseVersion);
 
     const errs = {
       consoleErrors: logs.consoleErrors.filter((m) => !/Failed to load resource|Couldn't load texture/.test(m)),

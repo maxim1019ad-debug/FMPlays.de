@@ -62,6 +62,9 @@ export interface MenuStats {
   wantedEscapes?: number;
   arrests?: number;
   vehiclesOwned?: number;
+  /** Job-Zertifikate Nebenjobs Runde 2 (additiv ab v4.0). */
+  jobCertificates?: number;
+  jobs2Completed?: number;
 }
 
 export interface MenuAchievement {
@@ -708,7 +711,8 @@ export class Menus {
       ['Distanz Auto', formatDistance(stats.distanceCarM ?? 0)],
       ['Verdientes Geld', formatCash(stats.moneyEarned ?? 0)],
       ['Rennen', String(Math.max(0, Math.round(stats.racesCompleted ?? 0)))],
-      ['Jobs', String(Math.max(0, Math.round(stats.jobsCompleted ?? 0)))],
+      ['Jobs erledigt', String(Math.max(0, Math.round(stats.jobsCompleted ?? 0)))],
+      ['Job-Zertifikate', `${Math.max(0, Math.round(stats.jobCertificates ?? 0))}/12`],
       ['Fahndungen entkommen', String(Math.max(0, Math.round(stats.wantedEscapes ?? 0)))],
       ['Verhaftungen', String(Math.max(0, Math.round(stats.arrests ?? 0)))],
       ['Fahrzeuge', String(Math.max(0, Math.round(stats.vehiclesOwned ?? 0)))],

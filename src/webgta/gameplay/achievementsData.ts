@@ -1,6 +1,7 @@
 import { MISSION_DEFS } from '../missions/types';
 import type { GameSave } from '../save/SaveManager';
 import { KIEZPAKET_COUNT, countCollectedKiezpakete } from './extrasData';
+import { countJobs2Certificates, countJobs2Completed } from '../jobs2/jobs2Data';
 
 /**
  * Reine Daten und Ableitungen für Erfolge, Pausen-Statistik und Debug.
@@ -81,6 +82,10 @@ export interface MenuStats {
   wantedEscapes: number;
   arrests: number;
   vehiclesOwned: number;
+  /** Verdiente Job-Zertifikate aus Nebenjobs Runde 2 (additiv ab v4.0). */
+  jobCertificates?: number;
+  /** Erfolgreich erledigte Aufträge der Nebenjobs Runde 2 (additiv ab v4.0). */
+  jobs2Completed?: number;
 }
 
 /** Werte für den Statistik-Abschnitt im Pausenmenü. */
@@ -104,6 +109,8 @@ export function computeMenuStats(save: GameSave): MenuStats {
     wantedEscapes: save.stats.wantedEscapes ?? 0,
     arrests: save.justice?.arrests ?? 0,
     vehiclesOwned: save.garage.owned.length + storedCount,
+    jobCertificates: countJobs2Certificates(save.jobs2),
+    jobs2Completed: countJobs2Completed(save.jobs2),
   };
 }
 

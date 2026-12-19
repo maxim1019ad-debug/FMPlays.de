@@ -53,6 +53,8 @@ export interface JobsSystemOptions {
   isNearMissionStart: () => boolean;
   isShopBusy: () => boolean;
   isInteractionBlocked?: () => boolean;
+  /** Nebenjobs Runde 2 (ab v4.2): true, wenn dort gerade ein Job läuft. */
+  isOtherJobActive?: () => boolean;
   onPhoneRefresh?: () => void;
   onMapMarkers?: (markers: readonly JobMapMarker[]) => void;
   onMapTarget?: (x: number, z: number, active: boolean, color?: string) => void;
@@ -104,6 +106,7 @@ export class JobsSystem {
   private readonly isNearMissionStart: () => boolean;
   private readonly isShopBusy: () => boolean;
   private readonly isInteractionBlocked: () => boolean;
+  private readonly isOtherJobActive: () => boolean;
   private readonly onPhoneRefresh: () => void;
   private readonly onMapMarkers: (markers: readonly JobMapMarker[]) => void;
   private readonly onMapTarget: (x: number, z: number, active: boolean, color?: string) => void;
@@ -155,6 +158,7 @@ export class JobsSystem {
     this.isNearMissionStart = options.isNearMissionStart;
     this.isShopBusy = options.isShopBusy;
     this.isInteractionBlocked = options.isInteractionBlocked ?? (() => false);
+    this.isOtherJobActive = options.isOtherJobActive ?? (() => false);
     this.onPhoneRefresh = options.onPhoneRefresh ?? (() => {});
     this.onMapMarkers = options.onMapMarkers ?? (() => {});
     this.onMapTarget = options.onMapTarget ?? (() => {});
@@ -438,6 +442,10 @@ export class JobsSystem {
       this.notify('Es läuft schon ein Job – erst in der Missionen-App abbrechen.', 'warning');
       return false;
     }
+    if (this.isOtherJobActive()) {
+      this.notify('Es läuft schon ein anderer Job – erst in der Missionen-App abbrechen.', 'warning');
+      return false;
+    }
     if (this.isMissionActive()) {
       this.notify('Mission läuft – Nebenjob erst danach.', 'warning');
       return false;
@@ -595,7 +603,7 @@ export class JobsSystem {
         nearId = id;
       }
     }
-    if (nearId !== null && !this.isMissionActive() && !this.isNearMissionStart() && !this.isShopBusy()) {
+    if (nearId !== null && !this.isMissionActive() && !this.isNearMissionStart() && !this.isShopBusy() && !this.isOtherJobActive()) {
       this.promptNearId = nearId;
       this.showHint(nearId);
     } else {

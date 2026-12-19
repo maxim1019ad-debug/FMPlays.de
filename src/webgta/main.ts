@@ -10,6 +10,8 @@ import { MissionSystem } from './missions/MissionSystem';
 import { MISSION_DEFS, MISSION_ORDER } from './missions/types';
 import { JobsSystem } from './jobs/JobsSystem';
 import { JOB_DEFS, JOB_ORDER, isJobId, type JobId } from './jobs/jobTypes';
+import { Jobs2System, type Jobs2MapMarker } from './jobs2/Jobs2System';
+import { JOBS2_DEFS, JOBS2_ORDER, isJobs2JobId, jobs2PhoneJobList, type Jobs2JobId } from './jobs2/jobs2Data';
 import { getCurrentBeat, getCurrentChapter, isChapterCompleted, isChapterUnlocked } from './story/storyState';
 import { STORY_CHAPTERS } from './story/storyData';
 import { STORY_MISSION_DEFS } from './story/missions/storyMissionsData';
@@ -1098,6 +1100,7 @@ async function boot(): Promise<void> {
   let npcs: NpcSystem | null = null;
   let extras: Extras | null = null;
   let jobs: JobsSystem | null = null;
+  let jobs2: Jobs2System | null = null;
   let citylife: CityLifeSystem | null = null;
   let christmas: ChristmasSystem | null = null;
   let achievements: AchievementManager | null = null;
@@ -1135,6 +1138,7 @@ async function boot(): Promise<void> {
       storyMissions?.fixedUpdate(dt);
       landStory?.fixedUpdate(dt);
       jobs?.fixedUpdate(dt);
+      jobs2?.fixedUpdate(dt);
     },
     update(dt) {
       if (photoMode?.active) {
@@ -1339,6 +1343,7 @@ async function boot(): Promise<void> {
       storyMissions?.update(dt);
       landStory?.update(dt);
       jobs?.update(dt);
+      jobs2?.update(dt);
       citylife?.update(dt);
       christmas?.update(dt);
       flightSchool?.update(dt);
@@ -1710,6 +1715,7 @@ async function boot(): Promise<void> {
     autohaus?.closePanel();
     extras?.syncFromSave();
     jobs?.syncFromSave();
+    jobs2?.syncFromSave();
     citylife?.syncFromSave();
     christmas?.syncFromSave();
     npcs?.syncFromSave();
@@ -1788,6 +1794,7 @@ async function boot(): Promise<void> {
     story?.syncFromSave();
     extras?.syncFromSave();
     jobs?.syncFromSave();
+    jobs2?.syncFromSave();
     citylife?.syncFromSave();
     christmas?.syncFromSave();
     npcs?.syncFromSave();
@@ -1874,14 +1881,24 @@ async function boot(): Promise<void> {
       targetX: waypoint ? waypoint.x : navTarget?.x ?? null,
       targetZ: waypoint ? waypoint.z : navTarget?.z ?? null,
       missions: storyMapMissions,
-      jobs: JOB_ORDER.map((id) => ({
-        id,
-        title: JOB_DEFS[id].title,
-        x: JOB_DEFS[id].start.x,
-        z: JOB_DEFS[id].start.z,
-        color: JOB_DEFS[id].accent,
-        active: jobs?.getDebugState().activeId === id,
-      })),
+      jobs: [
+        ...JOB_ORDER.map((id) => ({
+          id,
+          title: JOB_DEFS[id].title,
+          x: JOB_DEFS[id].start.x,
+          z: JOB_DEFS[id].start.z,
+          color: JOB_DEFS[id].accent,
+          active: jobs?.getDebugState().activeId === id,
+        })),
+        ...JOBS2_ORDER.map((id) => ({
+          id: `j2-${id}`,
+          title: JOBS2_DEFS[id].title,
+          x: JOBS2_DEFS[id].start.x,
+          z: JOBS2_DEFS[id].start.z,
+          color: JOBS2_DEFS[id].accent,
+          active: jobs2?.getDebugState().activeId === id,
+        })),
+      ],
     };
   };
 
@@ -1978,16 +1995,20 @@ async function boot(): Promise<void> {
     }
     const jobDbg = jobs?.getDebugState() ?? null;
     const jobInfo = jobs?.getActiveInfo() ?? null;
-    const phoneJobs = JOB_ORDER.map((id) => ({
-      id,
-      title: JOB_DEFS[id].title,
-      tagline: JOB_DEFS[id].tagline,
-      category: JOB_DEFS[id].category as string,
-      status: (jobDbg?.statuses[id] ?? 'open') as 'open' | 'active' | 'completed',
-      rewardLabel: JOB_DEFS[id].rewardLabel,
-      bestTimeSec: jobDbg?.bestTimes[id] ?? null,
-      completedCount: jobDbg?.completedCounts[id] ?? 0,
-    }));
+    const job2Info = jobInfo ? null : jobs2?.getActiveInfo() ?? null;
+    const phoneJobs = [
+      ...JOB_ORDER.map((id) => ({
+        id,
+        title: JOB_DEFS[id].title,
+        tagline: JOB_DEFS[id].tagline,
+        category: JOB_DEFS[id].category as string,
+        status: (jobDbg?.statuses[id] ?? 'open') as 'open' | 'active' | 'completed',
+        rewardLabel: JOB_DEFS[id].rewardLabel,
+        bestTimeSec: jobDbg?.bestTimes[id] ?? null,
+        completedCount: jobDbg?.completedCounts[id] ?? 0,
+      })),
+      ...jobs2PhoneJobList(save.state.jobs2, job2Info?.id ?? null),
+    ];
     const activeJob = jobInfo
       ? {
           id: jobInfo.id,
@@ -1998,7 +2019,17 @@ async function boot(): Promise<void> {
           timeLeftSec: jobInfo.timeLeftSec > 0 ? jobInfo.timeLeftSec : null,
           alarm: jobInfo.alarmTriggered,
         }
-      : null;
+      : job2Info
+        ? {
+            id: `j2-${job2Info.id}`,
+            title: JOBS2_DEFS[job2Info.id].title,
+            objective: job2Info.targetLabel || null,
+            progressText: `${job2Info.message} · ${job2Info.rankLabel}`,
+            progressFrac: job2Info.progressFrac,
+            timeLeftSec: job2Info.timeLeftSec > 0 ? job2Info.timeLeftSec : null,
+            alarm: false,
+          }
+        : null;
     const chapters = STORY_CHAPTERS.map((entry, index) => {
       const completed = isChapterCompleted(storyState, index);
       const unlocked = isChapterUnlocked(storyState, index);
@@ -2121,6 +2152,10 @@ async function boot(): Promise<void> {
       const def = LAND_MISSION_DEFS[id];
       const done = landDbg?.completed.includes(id) === true;
       markers.push({ x: def.start.x, z: def.start.z, color: done ? '#7dffb2' : '#9be26a', label: `Landluft: ${def.title}` });
+    }
+    for (const id of JOBS2_ORDER) {
+      const def = JOBS2_DEFS[id];
+      markers.push({ x: def.start.x, z: def.start.z, color: def.accent, label: def.title });
     }
     const taxi: PauseTaxiDestination[] = [];
     const addTaxi = (id: string, label: string, x: number, z: number): void => {
@@ -2359,11 +2394,16 @@ async function boot(): Promise<void> {
     getPauseMissions: () => buildPauseMissions(),
     onCallCar: (specId) => callGarageCar(specId),
     onStartJob: (jobId) => {
+      if (jobId.startsWith('j2-')) {
+        const id = jobId.slice(3);
+        if (isJobs2JobId(id)) jobs2?.startJob(id as Jobs2JobId);
+        return;
+      }
       if (!isJobId(jobId)) return;
       jobs?.startJob(jobId as JobId);
     },
     onCancelJob: () => {
-      jobs?.cancelJob();
+      if (!jobs?.cancelJob()) jobs2?.cancelJob();
     },
     onEmergencyCall: (service) => emergency?.call(service) ?? { ok: false, reason: 'unavailable' },
     onReplayChapter: (chapterIndex) => {
@@ -2946,6 +2986,8 @@ async function boot(): Promise<void> {
     // Aktiver Nebenjob / Heist hat Vorrang vor Wegpunkt und freiem Ziel.
     const jobTarget = jobs?.getNavigationTarget() ?? null;
     if (jobTarget) return jobTarget;
+    const job2Target = jobs2?.getNavigationTarget() ?? null;
+    if (job2Target) return job2Target;
     // Manueller Wegpunkt aus der Handy-Karte (vor Story-/freiem Ziel; löschbar in der Karte).
     const waypoint = save.state.phone.waypoint;
     if (waypoint) {
@@ -3095,6 +3137,13 @@ async function boot(): Promise<void> {
       interiors?.isBusy === true,
   });
 
+  // Marker der alten und neuen Nebenjobs gemeinsam auf Minimap/Karte anzeigen.
+  let legacyJobMarkers: { x: number; z: number; color: string; label: string }[] = [];
+  let jobs2Markers: Jobs2MapMarker[] = [];
+  const refreshJobMarkers = (): void => {
+    ui?.setJobMarkers([...legacyJobMarkers, ...jobs2Markers]);
+  };
+
   // Nebenjobs, Straßenrennen und Heist "Neon-Bank" (ab v2.6): Marker, Handy-Start, Belohnung.
   jobs = new JobsSystem({
     scene: renderer.scene,
@@ -3123,8 +3172,49 @@ async function boot(): Promise<void> {
       (shops !== null && (shops.isPanelOpen || shops.nearShop !== null)) ||
       autohaus?.isPanelOpen === true ||
       interiors?.isBusy === true,
+    isOtherJobActive: () => jobs2?.isActive === true,
     onPhoneRefresh: () => ui?.phoneUi?.refresh(),
-    onMapMarkers: (markers) => ui?.setJobMarkers(markers),
+    onMapMarkers: (markers) => {
+      legacyJobMarkers = [...markers];
+      refreshJobMarkers();
+    },
+    onMapTarget: (x, z, active, color) => ui?.setJobTarget(x, z, active, color),
+  });
+
+  // Nebenjobs Runde 2 (ab v4.0): Fahrdienst, Rettungsdienst, Feuerwehr, Fischer.
+  jobs2 = new Jobs2System({
+    scene: renderer.scene,
+    bus,
+    input,
+    world,
+    player,
+    vehicles: vehicles.manager,
+    police,
+    save,
+    emergency,
+    root: appElement,
+    isMissionActive: () => missions?.getDebugState().activeId !== null,
+    isNearMissionStart: () => {
+      const state = missions?.getDebugState();
+      if (!state || state.activeId !== null) return false;
+      const active = vehicles.manager.active;
+      const px = active && !active.physics.destroyed ? active.physics.x : player.controller.position.x;
+      const pz = active && !active.physics.destroyed ? active.physics.z : player.controller.position.z;
+      for (const start of Object.values(state.starts)) {
+        if (start && Math.hypot(px - start.x, pz - start.z) <= 8) return true;
+      }
+      return false;
+    },
+    isShopBusy: () =>
+      (shops !== null && (shops.isPanelOpen || shops.nearShop !== null)) ||
+      autohaus?.isPanelOpen === true ||
+      interiors?.isBusy === true,
+    isOtherJobActive: () => jobs?.getDebugState().activeId !== null,
+    onPhoneRefresh: () => ui?.phoneUi?.refresh(),
+    onMapMarkers: (markers) => {
+      jobs2Markers = [...markers];
+      refreshJobMarkers();
+    },
     onMapTarget: (x, z, active, color) => ui?.setJobTarget(x, z, active, color),
   });
 
@@ -3591,6 +3681,7 @@ async function boot(): Promise<void> {
       police: police.getDebugState(),
       prison: prison?.getDebugState() ?? null,
       emergency: emergency?.getDebugState() ?? null,
+      jobs2: jobs2?.getDebugState() ?? null,
       rural: world.rural.getDebugState(),
       survival: {
         health: player.controller.health,
@@ -3629,6 +3720,15 @@ async function boot(): Promise<void> {
     interiors,
     extras,
     jobs,
+    jobs2: {
+      getState: () => jobs2?.getDebugState() ?? null,
+      start: (id: string) => (isJobs2JobId(id) ? jobs2?.startJob(id as Jobs2JobId) ?? false : false),
+      cancel: () => jobs2?.cancelJob() ?? false,
+      teleportTo: (x: number, z: number, heading = 0) => jobs2?.debugTeleportTo(x, z, heading) ?? false,
+      tap: () => jobs2?.debugTap() ?? false,
+      hold: (active: boolean) => jobs2?.debugSetHold(active === true),
+      advance: (seconds: number) => jobs2?.debugAdvance(seconds) ?? false,
+    },
     npcs,
     military: {
       getState: () => military?.getDebugState() ?? null,
@@ -3830,6 +3930,7 @@ async function boot(): Promise<void> {
     shops?.dispose();
     extras?.dispose();
     jobs?.dispose();
+    jobs2?.dispose();
     citylife?.dispose();
     flightSchool?.dispose();
     airportWorld.dispose();

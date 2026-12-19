@@ -374,6 +374,60 @@ export class EmergencySystem {
     return fire.state.id;
   }
 
+  /**
+   * Feuerwehr-Nebenjob (ab v4.2): Brandstelle für den Job legen. Zählt nicht
+   * gegen das normale Brandlimit und wird nicht von Notruf-Bränden verdrängt.
+   * Visuelle Effekte, Rauch und Klang laufen über die vorhandene Feuer-Logik.
+   */
+  spawnJobFire(kind: FireKind, x: number, z: number): number {
+    const fire = this.addFire(kind, x, z, true);
+    return fire.state.id;
+  }
+
+  /** Zustand eines einzelnen Brandes (für Job-Fortschritt). */
+  getFireStateById(id: number): { active: boolean; health: number; maxHealth: number; x: number; z: number; kind: FireKind } | null {
+    const fire = this.fires.find((f) => f.state.id === id);
+    if (!fire) return null;
+    return {
+      active: fire.state.active,
+      health: fire.state.health,
+      maxHealth: fire.state.maxHealth,
+      x: fire.state.x,
+      z: fire.state.z,
+      kind: fire.state.kind,
+    };
+  }
+
+  /**
+   * Wasser auf einen Job-Brand geben (Wasserwerfer). Nutzt stepFire und den
+   * vorhandenen Wasserstrahl-Effekt; liefert true, solange das Feuer brennt.
+   */
+  sprayJobFire(id: number, dt: number, waterPower: number, from?: { x: number; y: number; z: number }): boolean {
+    const fire = this.fires.find((f) => f.state.id === id);
+    if (!fire || !fire.state.active) return false;
+    const step = Math.min(Math.max(dt, 0), 0.12);
+    if (step <= 0) return true;
+    fire.state = stepFire(fire.state, step, Math.max(0, waterPower));
+    if (from) {
+      const dir = { x: fire.state.x - from.x, y: fire.state.y + 0.6 - from.y, z: fire.state.z - from.z };
+      this.vfx.spawnWaterSpray(from, dir, this.preset === 'low' ? 3 : 6);
+    }
+    if (!fire.state.active) this.extinguishRecord(fire);
+    return fire.state.active;
+  }
+
+  /** Job-Brand gezielt beenden/aufräumen (Abbruch oder Abschluss). */
+  clearJobFire(id: number): void {
+    const fire = this.fires.find((f) => f.state.id === id);
+    if (!fire || !fire.state.active) return;
+    this.extinguishRecord(fire);
+  }
+
+  /** Wasserstrahl-Geräusch für den Job-Wasserwerfer ansteuern. */
+  markExternalSpraying(): void {
+    this.playerSpraying = true;
+  }
+
   /** Debug/Test: aktives Feuer sofort löschen. */
   debugExtinguishAll(): void {
     for (const fire of this.fires) {
@@ -381,14 +435,16 @@ export class EmergencySystem {
     }
   }
 
-  private addFire(kind: FireKind, x: number, z: number): FireRecord {
+  private addFire(kind: FireKind, x: number, z: number, force = false): FireRecord {
     // Alte, erloschene Brände aufräumen, bevor neue dazukommen.
-    let activeCount = 0;
-    for (const f of this.fires) if (f.state.active) activeCount += 1;
-    const limit = this.preset === 'low' ? 3 : MAX_FIRES;
-    if (activeCount >= limit) {
-      const oldest = this.fires.find((f) => f.state.active);
-      if (oldest) this.extinguishRecord(oldest);
+    if (!force) {
+      let activeCount = 0;
+      for (const f of this.fires) if (f.state.active) activeCount += 1;
+      const limit = this.preset === 'low' ? 3 : MAX_FIRES;
+      if (activeCount >= limit) {
+        const oldest = this.fires.find((f) => f.state.active);
+        if (oldest) this.extinguishRecord(oldest);
+      }
     }
     const y = this.world.getGroundHeight(x, z);
     const record: FireRecord = {
