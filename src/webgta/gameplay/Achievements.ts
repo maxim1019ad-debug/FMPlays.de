@@ -17,6 +17,8 @@ export interface AchievementManagerOptions {
   bus: EventBus<WebGtaEvents>;
   /** Optional: kleiner Sound beim Freischalten. */
   onUnlock?: (achievement: AchievementDef) => void;
+  /** Optional: Toast melden (Standard an; aus, wenn die Karriere-Erfolge die Hinweise zeigen). */
+  announce?: boolean;
 }
 
 export interface AchievementDebugState {
@@ -35,6 +37,7 @@ export class AchievementManager {
   private readonly save: SaveManager;
   private readonly bus: EventBus<WebGtaEvents>;
   private readonly onUnlock?: (achievement: AchievementDef) => void;
+  private readonly announce: boolean;
   private readonly unsubscribers: Array<() => void> = [];
   private wantedPeak: number;
   private lastSaveState: unknown;
@@ -45,6 +48,7 @@ export class AchievementManager {
     this.save = options.save;
     this.bus = options.bus;
     this.onUnlock = options.onUnlock;
+    this.announce = options.announce !== false;
     this.lastSaveState = this.save.state;
     this.wantedPeak = Math.max(0, Math.round(this.save.state.wanted.level));
     this.wireEvents();
@@ -136,7 +140,7 @@ export class AchievementManager {
     }
     if (newly.length === 0) return;
     this.save.save('auto');
-    if (!announce) return;
+    if (!announce || !this.announce) return;
     for (const def of newly) {
       this.bus.emit('onNotification', {
         text: `Erfolg freigeschaltet: ${def.title}`,

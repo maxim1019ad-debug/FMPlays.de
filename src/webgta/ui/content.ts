@@ -9,7 +9,7 @@ import type { WeaponId } from '../core/events';
 export const GAME_TITLE = 'WEB GTA';
 export const GAME_SUBTITLE = 'NEON BAY';
 /** Spielversion (sichtbar im Start- und Pausenmenü); pro Update-Chat +0.1. */
-export const WEBGTA_VERSION = 'v5.10';
+export const WEBGTA_VERSION = 'v6.0';
 export const GAME_TAGLINE = 'Open-World-Action in Neon Bay';
 
 /** Fiktive Waffennamen – identisch mit player/playerConfig.ts. */
@@ -245,7 +245,7 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Kiezpakete', '25 Stück – einfach einsammeln'],
       ['Fußgänger & Dialoge', 'E in der Nähe (am Handy großer Reden-Knopf) – Tipps, Gerüchte, Aufgaben, Geheimcodes'],
       ['NPCs in Gebäuden', 'In den 8 begehbaren Gebäuden stehen NPCs mit Dialogen (Herr Brandt im Autohaus). Reden-Knopf vs. Theke trennen: E an der Theke öffnet den Laden, E beim NPC öffnet das Gespräch.'],
-      ['Erfolge / Statistik', 'Pausenmenü (ESC / P)'],
+      ['Erfolge / Statistik', '30 Erfolge in 9 Gruppen mit Fortschritt, Statistik-Seite (Spielzeit, Kilometer, Geld, Missionen, Nebenmissionen, Sterne-Aktionen, Trefferquote, Bestzeiten, Fahrzeuge, Firmen) im Startmenü („Erfolge & Statistik“), im Pausenmenü-Tab „Statistiken“ und als Handy-App „Statistik“. Freischaltungen erscheinen kurz oben im HUD (unter dem Missionsbanner). Alles im Spielstand, ohne Server.'],
       ['Radio (im Auto)', 'R = Sender, M = stumm'],
       ['Speichern', 'automatisch · „Weiter“ im Startmenü'],
       ['Geheimcodes', 'Es gibt Geheimcodes: Tippe z.B. GELD, STERNE, REGEN oder REPARATUR im laufenden Spiel (nicht in Menüs).'],

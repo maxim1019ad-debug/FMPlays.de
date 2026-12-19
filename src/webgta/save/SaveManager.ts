@@ -111,6 +111,11 @@ import {
   TUTORIAL_TOTAL_STEPS,
   type TutorialSave,
 } from '../tutorial/tutorialLogic';
+import {
+  createDefaultCareerSave,
+  sanitizeCareerSave,
+  type CareerSave,
+} from '../career/careerData';
 
 /** LocalStorage-Schlüssel laut Inhalte-Plan. */
 export const SAVE_KEY = 'nebelhafen.save.v1';
@@ -510,6 +515,8 @@ export interface GameSave {
   shootingRange: ShootingRangeSave;
   /** Tutorial beim ersten Start (additiv, ab v5.9): Schritt/Fortschritt; alte Stände = erledigt. */
   tutorial: TutorialSave;
+  /** Karriere (additiv, ab v6.0): 30 Erfolge + Zähler; alte Stände starten bei 0. */
+  career: CareerSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -846,6 +853,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     businesses: createDefaultBusinessSave(),
     shootingRange: createDefaultShootingRangeSave(),
     tutorial: createDefaultTutorialSave(),
+    career: createDefaultCareerSave(),
   };
 }
 
@@ -1166,6 +1174,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   // Tutorial (ab v5.8): fehlt das Feld in einem alten Spielstand, gilt es als erledigt.
   const tutorial: TutorialSave =
     root.tutorial === undefined ? sanitizeTutorialSave(undefined, true) : sanitizeTutorialSave(root.tutorial, false);
+  // Karriere (additiv, ab v6.0): alte Spielstände ohne career starten mit Zählern 0.
+  const career: CareerSave = sanitizeCareerSave(root.career);
 
   // Unbekannte Felder aus dem Spielstand erhalten (Pflicht-Migration / Vorwärtskompatibilität).
   return {
@@ -1207,6 +1217,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     businesses,
     shootingRange,
     tutorial,
+    career,
   };
 }
 
@@ -1572,6 +1583,7 @@ export class SaveManager {
     this.current.sideMissions = createDefaultSideMissionsSave();
     this.current.businesses = createDefaultBusinessSave();
     this.current.shootingRange = createDefaultShootingRangeSave();
+    this.current.career = createDefaultCareerSave();
   }
 
   /** Garagen-Daten (gekauft + eingelagert) additiv aktualisieren. */
@@ -1976,6 +1988,24 @@ export class SaveManager {
 
   hasAchievement(id: string): boolean {
     return this.current.achievements[id] === true;
+  }
+
+  /** Karriere (v6.0) additiv aktualisieren (Erfolge, Zähler, höchster Fahndungsstand). */
+  updateCareer(patch: Partial<Omit<CareerSave, 'counters'>> & { counters?: Partial<CareerSave['counters']> }): void {
+    const cur = this.current.career ?? createDefaultCareerSave();
+    this.current.career = sanitizeCareerSave({
+      unlocked: patch.unlocked ?? cur.unlocked,
+      counters: { ...cur.counters, ...(patch.counters ?? {}) },
+      maxWantedLevel: patch.maxWantedLevel ?? cur.maxWantedLevel,
+    });
+  }
+
+  /** Markiert einen Karriere-Erfolg als freigeschaltet. true, wenn er neu war. */
+  setCareerAchievement(id: string): boolean {
+    const cur = this.current.career ?? createDefaultCareerSave();
+    if (cur.unlocked[id] === true) return false;
+    this.current.career = sanitizeCareerSave({ ...cur, unlocked: { ...cur.unlocked, [id]: true } });
+    return this.current.career.unlocked[id] === true;
   }
 
   updateSettings(patch: Partial<SettingsSave>): void {

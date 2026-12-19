@@ -1,4 +1,3 @@
-import { ACHIEVEMENT_TOTAL } from '../gameplay/achievementsData';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
 import { WEATHER_KINDS, WEATHER_LABELS, type WeatherKind } from '../gfx/weather';
 import type { SafehouseOverviewItem } from '../gameplay/safehouseData';
@@ -55,37 +54,6 @@ export interface MenuSettings {
   llmDialogue?: boolean;
   /** Farbschema für das HUD (additiv ab v5.8). */
   hudColorScheme?: HudColorScheme;
-}
-
-export interface MenuStats {
-  missionsDone: number;
-  missionsTotal: number;
-  packages: number;
-  packagesTotal: number;
-  taxiJobs: number;
-  cash: number;
-  wantedStars: number;
-  distanceM: number;
-  playTimeSec: number;
-  /** Zusatzwerte ab v3.2 (alle optional, damit alte Aufrufer gültig bleiben). */
-  distanceFootM?: number;
-  distanceCarM?: number;
-  moneyEarned?: number;
-  racesCompleted?: number;
-  jobsCompleted?: number;
-  wantedEscapes?: number;
-  arrests?: number;
-  vehiclesOwned?: number;
-  /** Job-Zertifikate Nebenjobs Runde 2 (additiv ab v4.0). */
-  jobCertificates?: number;
-  jobs2Completed?: number;
-}
-
-export interface MenuAchievement {
-  id: string;
-  title: string;
-  description: string;
-  unlocked: boolean;
 }
 
 export interface MenusCallbacks {
@@ -150,27 +118,8 @@ export interface MenusCallbacks {
   onResetAll?(): void;
   /** Tutorial neu starten (Pausenmenü/Einstellungen, ab v5.8). */
   onRestartTutorial?(): void;
-}
-
-function formatCash(value: number): string {
-  const rounded = Math.round(Number.isFinite(value) ? value : 0);
-  const sign = rounded < 0 ? '-' : '';
-  const digits = String(Math.abs(rounded)).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  return `${sign}$${digits}`;
-}
-
-function formatDistance(meters: number): string {
-  const m = Math.max(0, Number.isFinite(meters) ? meters : 0);
-  return m >= 1000 ? `${(m / 1000).toFixed(2).replace('.', ',')} km` : `${Math.round(m)} m`;
-}
-
-function formatPlayTime(seconds: number): string {
-  const total = Math.max(0, Math.floor(Number.isFinite(seconds) ? seconds : 0));
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  if (h > 0) return `${h} h ${m} min`;
-  return `${m}:${String(s).padStart(2, '0')} min`;
+  /** Statistik & Erfolge rendern (Pausenmenü-Tab und Startmenü-Overlay, ab v6.0). */
+  renderCareer?(container: HTMLElement): void;
 }
 
 const PRESET_LABELS: ReadonlyArray<[GraphicsPresetName, string]> = [
@@ -460,9 +409,6 @@ export class Menus {
   private readonly helpBlocks: Array<{ el: HTMLDivElement; body: HTMLDivElement; toggle: HTMLButtonElement }> = [];
   private readonly confirmEl: HTMLDivElement;
   private readonly pausePanelEl: HTMLDivElement;
-  private readonly statsGridEl: HTMLDListElement;
-  private readonly achListEl: HTMLUListElement;
-  private readonly achCountEl: HTMLSpanElement;
   private readonly safehouseListEl: HTMLUListElement;
   private readonly pauseMap: PauseMap;
   private readonly taxiListEl: HTMLUListElement;
@@ -472,9 +418,13 @@ export class Menus {
   private readonly controlsEl: HTMLDivElement;
   private readonly controlsBodyEl: HTMLDivElement;
   private readonly controlsSubEl: HTMLParagraphElement;
+  private readonly careerOverlayEl: HTMLDivElement;
+  private readonly careerOverlayBodyEl: HTMLDivElement;
+  private readonly careerPanelEl: HTMLDivElement;
   private readonly callbacks: MenusCallbacks;
   private touchActive = false;
   private controlsOpen = false;
+  private careerOverlayOpen = false;
   private pauseMapModel: PauseMapModel | null = null;
   private activeTab = 'karte';
   private weatherKind: WeatherKind = 'clear';
@@ -504,6 +454,7 @@ export class Menus {
           <button type="button" class="wg-menu-btn wg-start-story" hidden>Story fortsetzen</button>
           <button type="button" class="wg-menu-btn wg-start-gallery">Enden-Galerie</button>
           <button type="button" class="wg-menu-btn wg-start-multiplayer">Multiplayer</button>
+          <button type="button" class="wg-menu-btn wg-start-career">Erfolge &amp; Statistik</button>
           <button type="button" class="wg-menu-btn wg-start-controls">Steuerungstafel</button>
         </div>
         <p class="wg-menu-save-note" hidden>Spielstand gefunden – „Weiter“ lädt deinen letzten Stand.</p>
@@ -558,14 +509,7 @@ export class Menus {
           </div>
         </div>
         <div class="wg-pause-tabpanel" data-wg-panel="stats" hidden>
-          <div class="wg-menu-stats" aria-label="Statistik">
-            <h3 class="wg-menu-section-title">Statistik</h3>
-            <dl class="wg-stats-grid"></dl>
-          </div>
-          <div class="wg-menu-achievements" aria-label="Erfolge">
-            <h3 class="wg-menu-section-title">Erfolge <span class="wg-ach-count">0/${ACHIEVEMENT_TOTAL}</span></h3>
-            <ul class="wg-ach-list"></ul>
-          </div>
+          <div class="wg-menu-career" aria-label="Statistik und Erfolge" data-wg-career></div>
         </div>
         <div class="wg-pause-tabpanel" data-wg-panel="settings" hidden>
           ${settingsHtml()}
@@ -615,12 +559,28 @@ export class Menus {
     this.root.appendChild(this.controlsEl);
     this.controlsBodyEl = this.query<HTMLDivElement>(this.controlsEl, '.wg-controls-board__body');
     this.controlsSubEl = this.query<HTMLParagraphElement>(this.controlsEl, '.wg-controls-board__sub');
+
+    // --- Statistik & Erfolge als Overlay aus dem Startmenü (ab v6.0)
+    this.careerOverlayEl = document.createElement('div');
+    this.careerOverlayEl.className = 'wg-career-overlay';
+    this.careerOverlayEl.hidden = true;
+    this.careerOverlayEl.setAttribute('role', 'dialog');
+    this.careerOverlayEl.setAttribute('aria-modal', 'true');
+    this.careerOverlayEl.setAttribute('aria-label', 'Erfolge und Statistik');
+    this.careerOverlayEl.innerHTML = `
+      <div class="wg-career-overlay__box">
+        <div class="wg-career-overlay__head">
+          <h3 class="wg-career-overlay__title">Erfolge &amp; Statistik</h3>
+          <button type="button" class="wg-menu-btn wg-career-overlay__close">Schließen</button>
+        </div>
+        <div class="wg-career-overlay__body"></div>
+      </div>`;
+    this.root.appendChild(this.careerOverlayEl);
+    this.careerOverlayBodyEl = this.query<HTMLDivElement>(this.careerOverlayEl, '.wg-career-overlay__body');
     this.callbacks = callbacks;
     this.pausePanelEl = this.query<HTMLDivElement>(this.pauseEl, '.wg-menu-panel');
     this.confirmEl = this.query<HTMLDivElement>(this.pauseEl, '.wg-confirm');
-    this.statsGridEl = this.query<HTMLDListElement>(this.pauseEl, '.wg-stats-grid');
-    this.achListEl = this.query<HTMLUListElement>(this.pauseEl, '.wg-ach-list');
-    this.achCountEl = this.query<HTMLSpanElement>(this.pauseEl, '.wg-ach-count');
+    this.careerPanelEl = this.query<HTMLDivElement>(this.pauseEl, '[data-wg-career]');
     this.safehouseListEl = this.query<HTMLUListElement>(this.pauseEl, '.wg-safehouse-list');
     this.taxiListEl = this.query<HTMLUListElement>(this.pauseEl, '.wg-taxi-list');
     this.pauseMissionsEl = this.query<HTMLDivElement>(this.pauseEl, '.wg-pause-mission-list');
@@ -653,6 +613,7 @@ export class Menus {
   }
 
   openControlsBoard(): void {
+    this.closeCareerOverlay();
     this.controlsOpen = true;
     this.controlsEl.hidden = false;
     this.renderControlsBoard();
@@ -662,6 +623,32 @@ export class Menus {
     if (!this.controlsOpen) return;
     this.controlsOpen = false;
     this.controlsEl.hidden = true;
+  }
+
+  isCareerOverlayOpen(): boolean {
+    return this.careerOverlayOpen;
+  }
+
+  openCareerOverlay(): void {
+    this.closeControlsBoard();
+    this.careerOverlayOpen = true;
+    this.careerOverlayEl.hidden = false;
+    this.refreshCareerContent();
+  }
+
+  closeCareerOverlay(): void {
+    if (!this.careerOverlayOpen) return;
+    this.careerOverlayOpen = false;
+    this.careerOverlayEl.hidden = true;
+  }
+
+  private refreshCareerContent(): void {
+    const render = this.callbacks.renderCareer;
+    if (!render) return;
+    this.careerPanelEl.replaceChildren();
+    this.careerOverlayBodyEl.replaceChildren();
+    render(this.careerPanelEl);
+    render(this.careerOverlayBodyEl);
   }
 
   private renderControlsBoard(): void {
@@ -702,19 +689,24 @@ export class Menus {
     this.startOpen = true;
     this.startEl.hidden = false;
     this.closeControlsBoard();
+    this.closeCareerOverlay();
     this.setHasSave(hasSave);
+    this.refreshCareerContent();
   }
 
   hideStart(): void {
     this.startOpen = false;
     this.startEl.hidden = true;
     this.closeControlsBoard();
+    this.closeCareerOverlay();
   }
 
   showPause(): void {
     this.startOpen = false;
     this.startEl.hidden = true;
     this.closeControlsBoard();
+    this.closeCareerOverlay();
+    this.refreshCareerContent();
     this.pauseOpen = true;
     this.pauseEl.hidden = false;
     this.confirmEl.hidden = true;
@@ -732,6 +724,7 @@ export class Menus {
   hidePause(): void {
     this.pauseOpen = false;
     this.closeControlsBoard();
+    this.closeCareerOverlay();
     this.pauseEl.hidden = true;
     this.confirmEl.hidden = true;
     this.pausePanelEl.classList.remove('has-confirm');
@@ -876,40 +869,6 @@ export class Menus {
     if (note) note.hidden = !hasSave;
   }
 
-  /** Füllt den Statistik-Abschnitt im Pausenmenü. */
-  setPauseStats(stats: MenuStats): void {
-    const extra = [
-      ['Distanz zu Fuß', formatDistance(stats.distanceFootM ?? 0)],
-      ['Distanz Auto', formatDistance(stats.distanceCarM ?? 0)],
-      ['Verdientes Geld', formatCash(stats.moneyEarned ?? 0)],
-      ['Rennen', String(Math.max(0, Math.round(stats.racesCompleted ?? 0)))],
-      ['Jobs erledigt', String(Math.max(0, Math.round(stats.jobsCompleted ?? 0)))],
-      ['Job-Zertifikate', `${Math.max(0, Math.round(stats.jobCertificates ?? 0))}/12`],
-      ['Fahndungen entkommen', String(Math.max(0, Math.round(stats.wantedEscapes ?? 0)))],
-      ['Verhaftungen', String(Math.max(0, Math.round(stats.arrests ?? 0)))],
-      ['Fahrzeuge', String(Math.max(0, Math.round(stats.vehiclesOwned ?? 0)))],
-    ] as Array<[string, string]>;
-    const rows: Array<[string, string]> = [
-      ['Missionen', `${stats.missionsDone}/${stats.missionsTotal}`],
-      ['Kiezpakete', `${stats.packages}/${stats.packagesTotal}`],
-      ['Taxifahrten', String(Math.max(0, Math.round(stats.taxiJobs)))],
-      ['Geld', formatCash(stats.cash)],
-      ['Fahndung', `${Math.max(0, Math.min(5, Math.round(stats.wantedStars)))} / 5 ★`],
-      ['Distanz', formatDistance(stats.distanceM)],
-      ['Spielzeit', formatPlayTime(stats.playTimeSec)],
-      ...extra,
-    ];
-    const fragment = document.createDocumentFragment();
-    for (const [label, value] of rows) {
-      const dt = document.createElement('dt');
-      dt.textContent = label;
-      const dd = document.createElement('dd');
-      dd.textContent = value;
-      fragment.append(dt, dd);
-    }
-    this.statsGridEl.replaceChildren(fragment);
-  }
-
   /** Füllt die Wohnungs-Übersicht im Pausenmenü „Meine Wohnungen“. */
   setSafehouses(items: readonly SafehouseOverviewItem[]): void {
     const fragment = document.createDocumentFragment();
@@ -936,38 +895,6 @@ export class Menus {
       fragment.appendChild(li);
     }
     this.safehouseListEl.replaceChildren(fragment);
-  }
-
-  /** Füllt die Erfolgsliste im Pausenmenü (erledigt/offen). */
-  setAchievements(items: readonly MenuAchievement[]): void {
-    const fragment = document.createDocumentFragment();
-    let done = 0;
-    for (const item of items) {
-      if (item.unlocked) done += 1;
-      const li = document.createElement('li');
-      li.className = `wg-ach-item${item.unlocked ? ' is-done' : ''}`;
-      li.dataset.wgAchievement = item.id;
-      const mark = document.createElement('span');
-      mark.className = 'wg-ach-mark';
-      mark.textContent = item.unlocked ? '✓' : '○';
-      mark.setAttribute('aria-hidden', 'true');
-      const body = document.createElement('span');
-      body.className = 'wg-ach-body';
-      const title = document.createElement('strong');
-      title.className = 'wg-ach-title';
-      title.textContent = item.title;
-      const desc = document.createElement('span');
-      desc.className = 'wg-ach-desc';
-      desc.textContent = item.description;
-      body.append(title, desc);
-      const state = document.createElement('span');
-      state.className = 'wg-ach-state';
-      state.textContent = item.unlocked ? 'Erledigt' : 'Offen';
-      li.append(mark, body, state);
-      fragment.appendChild(li);
-    }
-    this.achListEl.replaceChildren(fragment);
-    this.achCountEl.textContent = `${done}/${items.length}`;
   }
 
   /** Aktualisiert die Wetter-Auswahl in Start- und Pausenmenü. */
@@ -1136,6 +1063,7 @@ export class Menus {
     this.disposed = true;
     window.removeEventListener('resize', this.handleWindowResize);
     this.pauseMap.dispose();
+    this.careerOverlayEl.remove();
     this.root.remove();
   }
 
@@ -1170,6 +1098,18 @@ export class Menus {
     this.query<HTMLButtonElement>(this.startEl, '.wg-start-controls').addEventListener('click', (event) => {
       event.preventDefault();
       this.openControlsBoard();
+    });
+    this.query<HTMLButtonElement>(this.startEl, '.wg-start-career').addEventListener('click', (event) => {
+      event.preventDefault();
+      callbacks.onUiSound?.();
+      this.openCareerOverlay();
+    });
+    this.query<HTMLButtonElement>(this.careerOverlayEl, '.wg-career-overlay__close').addEventListener('click', (event) => {
+      event.preventDefault();
+      this.closeCareerOverlay();
+    });
+    this.careerOverlayEl.addEventListener('click', (event) => {
+      if (event.target === this.careerOverlayEl) this.closeCareerOverlay();
     });
     this.query<HTMLButtonElement>(this.pauseEl, '.wg-pause-multiplayer').addEventListener('click', () => {
       callbacks.onMultiplayer?.();

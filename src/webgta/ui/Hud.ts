@@ -123,6 +123,11 @@ export class Hud {
   private readonly tutorialTextEl: HTMLParagraphElement;
   private readonly tutorialCloseEl: HTMLButtonElement;
   private tutorialMode: 'help' | 'step' = 'help';
+  private readonly careerHintEl: HTMLDivElement;
+  private readonly careerHintTitleEl: HTMLElement;
+  private readonly careerHintSubEl: HTMLElement;
+  private careerHintQueue: Array<{ title: string; detail: string }> = [];
+  private careerHintRemaining = 0;
   private readonly toastsEl: HTMLDivElement;
   private readonly crosshairEl: HTMLDivElement;
   private readonly hitmarkerEl: HTMLDivElement;
@@ -299,6 +304,17 @@ export class Hud {
       if (this.tutorialMode === 'step') options.onTutorialSkip?.();
       else this.hideTutorial();
     });
+
+    // Erfolgs-Hinweis (ab v6.0): eigener Block im oberen Stapel, kollidiert nicht mit dem Missionsbanner.
+    this.careerHintEl = make('div', 'wg-career-hint', topCenter);
+    this.careerHintEl.hidden = true;
+    this.careerHintEl.setAttribute('role', 'status');
+    const careerStarEl = make('span', 'wg-career-hint__star', this.careerHintEl);
+    careerStarEl.textContent = '★';
+    careerStarEl.setAttribute('aria-hidden', 'true');
+    const careerTextBox = make('div', 'wg-career-hint__text', this.careerHintEl);
+    this.careerHintTitleEl = make('b', undefined, careerTextBox);
+    this.careerHintSubEl = make('span', undefined, careerTextBox);
 
     // --- Unterwasser-Filter und Wasserlinie (liegen unter den HUD-Elementen)
     this.waterOverlayEl = make('div', 'wg-water-overlay', this.root);
@@ -515,6 +531,33 @@ export class Hud {
     return !this.tutorialEl.hidden;
   }
 
+  /** Kurzer Hinweis oben bei neu freigeschaltetem Erfolg (Warteschlange, max. 3,2 s). */
+  showCareerHint(title: string, detail: string): void {
+    if (!title) return;
+    this.careerHintQueue.push({ title, detail });
+    if (this.careerHintQueue.length > 4) this.careerHintQueue.shift();
+    if (this.careerHintRemaining <= 0 && this.careerHintEl.hidden) this.showNextCareerHint();
+  }
+
+  private showNextCareerHint(): void {
+    const next = this.careerHintQueue.shift();
+    if (!next) {
+      this.careerHintEl.hidden = true;
+      this.careerHintRemaining = 0;
+      return;
+    }
+    this.careerHintTitleEl.textContent = `Erfolg freigeschaltet: ${next.title}`;
+    this.careerHintSubEl.textContent = next.detail;
+    this.careerHintEl.hidden = false;
+    this.careerHintRemaining = 3.2;
+  }
+
+  hideCareerHint(): void {
+    this.careerHintQueue = [];
+    this.careerHintRemaining = 0;
+    this.careerHintEl.hidden = true;
+  }
+
   addToast(text: string, tone: ToastTone = 'info', durationMs = 2600): void {
     if (!text) return;
     const el = make('div', `wg-toast wg-toast--${tone}`, this.toastsEl);
@@ -529,6 +572,7 @@ export class Hud {
   /** Blendet Missionsanzeige, Tutorial, Treffermarker und Schadensanzeigen aus (Neustart). */
   resetTransient(): void {
     this.hideTutorial();
+    this.hideCareerHint();
     this.lastMissionKey = '';
     this.bannerQueue = [];
     this.activeBanner = null;
@@ -906,6 +950,12 @@ export class Hud {
     if (this.tutorialMode === 'help' && this.tutorialRemaining > 0) {
       this.tutorialRemaining -= safeDt;
       if (this.tutorialRemaining <= 0) this.hideTutorial();
+    }
+
+    // Erfolgs-Hinweis: läuft nur, solange das nächste Banner nicht gedrängt wird.
+    if (this.careerHintRemaining > 0) {
+      this.careerHintRemaining -= safeDt;
+      if (this.careerHintRemaining <= 0) this.showNextCareerHint();
     }
 
     // Missions-Banner: immer nur EIN Banner, der Rest wartet in der Warteschlange.

@@ -13,6 +13,7 @@ import { SHOPS } from '../gameplay/shopData';
 import { SAFEHOUSES } from '../gameplay/safehouseData';
 import { INTERIORS } from '../gameplay/interiorData';
 import { NPCS, getNpcById } from '../npc/npcData';
+import { renderCareerPhoneApp } from '../career/CareerUi';
 import { searchRadiusForLevel } from '../police/gtaSearch';
 import { VEHICLE_SPECS } from '../vehicle/vehicleData';
 import { MISSION_DEFS, MISSION_ORDER, type MissionId } from '../missions/types';
@@ -983,6 +984,9 @@ export class PhoneUi {
         break;
       case 'wardrobe':
         content.appendChild(this.renderWardrobeApp());
+        break;
+      case 'career':
+        content.appendChild(renderCareerPhoneApp(this.save.state));
         break;
       default:
         break;

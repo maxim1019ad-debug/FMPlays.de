@@ -141,6 +141,7 @@ import { KIEZPAKETE } from './gameplay/extrasData';
 import type { PauseMapMarker, PauseMapModel, PauseMissionItem, PauseTaxiDestination } from './ui/pauseModel';
 import { Extras } from './gameplay/Extras';
 import { AchievementManager } from './gameplay/Achievements';
+import { CareerSystem } from './career/CareerSystem';
 import { computeMenuStats } from './gameplay/achievementsData';
 import { GameUi } from './ui/GameUi';
 import { FIRST_STEPS_HINT, FIRST_STEPS_REWARD_HINT } from './ui/content';
@@ -1217,6 +1218,7 @@ async function boot(): Promise<void> {
   let gangs: GangsSystem | null = null;
   let christmas: ChristmasSystem | null = null;
   let achievements: AchievementManager | null = null;
+  let career: CareerSystem | null = null;
   // Letzte Position für die Distanz-Statistik (null = noch kein Frame).
   let statsPrevX: number | null = null;
   let statsPrevZ: number | null = null;
@@ -3092,7 +3094,10 @@ async function boot(): Promise<void> {
     vehicles: vehicles.manager,
     getGroundHeight: (x, z) => world.getGroundHeight(x, z),
     bus,
-    onViewChange: (view) => ui?.handleMultiplayerView(view),
+    onViewChange: (view) => {
+      ui?.handleMultiplayerView(view);
+      career?.handleMultiplayerView(view);
+    },
     getCameraPosition: () => renderer.camera.position,
     isHornActive: () => input.isDown('horn'),
     onReward: (amount, label) => {
@@ -4145,6 +4150,18 @@ async function boot(): Promise<void> {
     save,
     bus,
     onUnlock: () => audio.playPickup(),
+    // Hinweise oben zeigt die Karriere (30 Erfolge); alte 12 Erfolge bleiben still im Spielstand.
+    announce: false,
+  });
+
+  // Karriere (ab v6.0): 30 Erfolge in Gruppen, Fortschritt, Zähler und Statistik-Seite.
+  career = new CareerSystem({
+    save,
+    bus,
+    onUnlock: (view) => {
+      ui?.hud.showCareerHint(view.title, `${view.description} · ${view.progressText}`);
+      audio.playPickup();
+    },
   });
 
   // ---------------------------------------------------------------- Geheimcodes & Fotomodus-Eingabe
@@ -4515,6 +4532,7 @@ async function boot(): Promise<void> {
       jobs2: jobs2?.getDebugState() ?? null,
       minigames: minigames?.getDebugState() ?? null,
       businesses: business?.getDebugState() ?? null,
+      career: career?.getDebugState() ?? null,
       rural: world.rural.getDebugState(),
       outskirts: world.outskirts.getDebugState(),
       viewpoints: viewpointSystem?.getDebugState() ?? null,
@@ -4702,6 +4720,10 @@ async function boot(): Promise<void> {
     ruralAmbience,
     achievements,
     getAchievements: () => achievements?.getDebugState() ?? null,
+    career: {
+      getState: () => career?.getDebugState() ?? null,
+      refresh: () => career?.refresh(),
+    },
     getStats: () => ({ ...save.state.stats, ...computeMenuStats(save.state) }),
     garages: {
       list: () => GARAGES.map((def) => ({ id: def.id, name: def.name, price: def.price, owned: save.ownsGarage(def.id) })),
@@ -4906,6 +4928,7 @@ async function boot(): Promise<void> {
     npcs?.dispose();
     parachuteLaunch.dispose();
     achievements?.dispose();
+    career?.dispose();
     player.dispose();
     ui?.dispose();
     save.dispose();

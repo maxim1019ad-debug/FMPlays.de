@@ -41,12 +41,12 @@ import {
   TUTORIAL_TOUCH,
   TOAST_TEXTS,
 } from './content';
-import { computeMenuStats, getAchievementViews } from '../gameplay/achievementsData';
 import { getSafehouseOverview } from '../gameplay/safehouseData';
 import { Hud } from './Hud';
 import type { MinimapData, MinimapDataProvider } from './minimapData';
 import type { NaviHudState } from '../nav/navTypes';
 import { Menus } from './Menus';
+import { renderCareerContent } from '../career/CareerUi';
 import { TouchControls } from './TouchControls';
 import type { MultiplayerManager, MultiplayerView } from '../multiplayer/MultiplayerManager.ts';
 import { MultiplayerPanel } from './MultiplayerPanel.ts';
@@ -247,6 +247,14 @@ export class GameUi {
       }
       return;
     }
+    if (this.menus.isCareerOverlayOpen()) {
+      if (event.code === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        this.menus.closeCareerOverlay();
+      }
+      return;
+    }
     if (this.phone?.isOpen()) {
       if (event.code === 'Escape' || event.code === 'KeyH') {
         event.preventDefault();
@@ -429,6 +437,9 @@ export class GameUi {
       onHudColorScheme: (value) => this.changeHudColorScheme(value),
       onResetAll: () => this.resetAllSettings(),
       onRestartTutorial: () => this.restartTutorial(),
+      renderCareer: (container) => {
+        container.replaceChildren(renderCareerContent(this.save.state));
+      },
       onUiSound: () => {
         this.unlockAudio();
         this.audio.playUiClick(660);
@@ -817,8 +828,6 @@ export class GameUi {
 
   private syncPauseInfo(): void {
     const state = this.save.state;
-    this.menus.setPauseStats(computeMenuStats(state));
-    this.menus.setAchievements(getAchievementViews(state));
     this.menus.setSafehouses(getSafehouseOverview(state.safehouses.owned, state.safehouses.last));
     this.menus.setPauseMissions(this.buildPauseMissions());
     const savedAt = state.savedAt > 0 ? new Date(state.savedAt).toLocaleString('de-DE') : 'noch nicht gespeichert';
