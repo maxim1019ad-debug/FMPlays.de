@@ -42,7 +42,9 @@ import { getSafehouseOverview } from '../gameplay/safehouseData';
 import { Hud } from './Hud';
 import type { MinimapData, MinimapDataProvider } from './minimapData';
 import type { NaviHudState } from '../nav/navTypes';
-import { Menus } from './Menus';
+import { Menus, type SaveImportUiResult } from './Menus';
+import { SLOT_IDS, exportSaveFilename, type SlotId } from '../save/saveSlots';
+import { exportSaveToCode, exportSaveToJson, parseSaveImport } from '../save/saveTransfer';
 import { renderCareerContent } from '../career/CareerUi';
 import { TouchControls } from './TouchControls';
 import type { MultiplayerManager, MultiplayerView } from '../multiplayer/MultiplayerManager.ts';
@@ -247,6 +249,16 @@ export class GameUi {
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
     if (event.repeat) return;
+    // Keine Spieltasten, solange in einem Textfeld (z. B. Import-Code oder Slot-Name) getippt wird.
+    const editTarget = event.target as HTMLElement | null;
+    if (editTarget) {
+      const tag = editTarget.tagName;
+      if (tag === 'TEXTAREA' || editTarget.isContentEditable) return;
+      if (tag === 'INPUT') {
+        const type = (editTarget as HTMLInputElement).type;
+        if (type !== 'range' && type !== 'checkbox' && type !== 'radio' && type !== 'button') return;
+      }
+    }
     if (this.menus.isControlsBoardOpen()) {
       if (event.code === 'Escape') {
         event.preventDefault();
@@ -450,6 +462,18 @@ export class GameUi {
       renderCareer: (container) => {
         container.replaceChildren(renderCareerContent(this.save.state));
       },
+      getSaveSlots: () => this.save.listSlots(),
+      onSlotNew: (id) => this.startNew(id),
+      onSlotLoad: (id) => this.loadSlotInUi(id),
+      onSlotSave: (id) => this.saveCurrentToSlot(id),
+      onSlotDelete: (id) => this.deleteSlotInUi(id),
+      onSlotRename: (id, name) => {
+        const next = this.save.renameSlot(id, name);
+        this.syncPauseInfo();
+        this.menus.flashSaveMessage(`Slot ${id} heißt jetzt „${next}“.`);
+      },
+      onExportSave: (kind) => this.exportSaveFromUi(kind),
+      onImportSave: (text, confirmed) => this.importSaveFromUi(text, confirmed),
       onUiSound: () => {
         this.unlockAudio();
         this.audio.playUiClick(660);
@@ -634,18 +658,200 @@ export class GameUi {
 
   // ------------------------------------------------------------ Spielsteuerung
 
-  private startNew(): void {
+  /**
+   * Neues Spiel starten (ab v7.1): im angegebenen Slot oder im ersten freien Slot.
+   * Kein stilles Überschreiben: sind alle drei Slots belegt, kommt ein Hinweis.
+   */
+  private startNew(slotId?: SlotId): void {
     this.unlockAudio();
+    let target = slotId;
+    if (!target) {
+      const slots = this.save.listSlots();
+      const active = slots.find((slot) => slot.active);
+      if (active && active.empty) target = active.id;
+      else target = slots.find((slot) => slot.empty)?.id;
+    }
+    if (!target) {
+      this.menus.flashSaveMessage('Alle 3 Slots sind belegt. Lösche oder überschreibe zuerst einen Slot.');
+      return;
+    }
+    this.save.setActiveSlot(target);
     this.save.resetProgress();
     this.onStartNewCallback?.();
     this.save.save('manual');
     this.hud.resetTransient();
     this.hud.applySaveState(this.save.state);
     this.beginPlay();
-    this.hud.addToast(TOAST_TEXTS.newGame, 'info', 2200);
+    const name = this.save.getActiveSlotName();
+    this.hud.addToast(`${TOAST_TEXTS.newGame} – Slot ${target} (${name}) · Autosave an`, 'info', 2800);
     if (!this.save.state.tutorial || this.save.state.tutorial.completed) {
       this.hud.addToast(MISSION_START_HINT, 'info', 3600);
     }
+  }
+
+  // ------------------------------------------------------------ Spielstand-Slots (ab v7.1)
+
+  /** Lädt einen Slot: im Startmenü startet das Spiel, im Pausenmenü läuft es danach weiter. */
+  private loadSlotInUi(id: SlotId): void {
+    const loaded = this.save.loadSlot(id);
+    if (loaded.status !== 'ok') {
+      this.menus.flashSaveMessage(`Slot ${id} konnte nicht geladen werden (leer oder beschädigt).`);
+      this.menus.refreshSlots();
+      return;
+    }
+    this.restoreLoadedState(loaded.state);
+    const name = this.save.getActiveSlotName();
+    if (this.menus.isPauseOpen()) {
+      // Im Pausenmenü: wie „Aktiven Slot neu laden“ direkt weiterspielen.
+      this.playing = true;
+      this.save.setAutoSave(true);
+      this.menus.hidePause();
+      this.menus.hideStart();
+      this.hud.setVisible(true);
+      this.input.setEnabled(true);
+      this.input.resetState();
+      this.loop.resume();
+      this.loop.resetClock();
+      this.updateTouchVisibility();
+      this.syncTutorialBanner();
+      this.hud.addToast(`Slot ${id} geladen (${name}) – Autosave an.`, 'success', 2800);
+    } else {
+      this.beginPlay();
+      this.hud.addToast(`Slot ${id} geladen (${name}) – Autosave an.`, 'success', 2800);
+    }
+  }
+
+  /** Speichert den laufenden Stand in einen Slot und macht ihn zum aktiven Slot. */
+  private saveCurrentToSlot(id: SlotId): void {
+    if (!this.playing && !this.menus.isPauseOpen()) return;
+    const ok = this.save.saveToSlot(id);
+    this.syncPauseInfo();
+    if (!ok) {
+      this.menus.flashSaveMessage(`Speichern in Slot ${id} fehlgeschlagen (Speicher voll oder blockiert).`);
+      return;
+    }
+    const name = this.save.getActiveSlotName();
+    this.menus.flashSaveMessage(`In Slot ${id} „${name}“ gespeichert – Autosave speichert jetzt hier.`);
+  }
+
+  /** Löscht einen Slot (im Pausenmenü nur nicht-aktive Slots). */
+  private deleteSlotInUi(id: SlotId): void {
+    if (this.save.getActiveSlotId() === id && this.playing) {
+      this.menus.flashSaveMessage('Der aktive Slot kann nicht gelöscht werden, während das Spiel läuft.');
+      return;
+    }
+    if (this.save.getActiveSlotId() === id && this.menus.isPauseOpen()) {
+      this.menus.flashSaveMessage('Der aktive Slot kann nicht gelöscht werden. Zum Löschen im Startmenü löschen.');
+      return;
+    }
+    this.save.deleteSlot(id);
+    this.menus.setHasSave(this.save.hasSave());
+    this.menus.refreshSlots();
+    this.menus.flashSaveMessage(`Slot ${id} gelöscht.`);
+  }
+
+  /** Aktuellen bzw. aktiven Stand als JSON-Datei herunterladen oder als Code kopieren. */
+  private exportSaveFromUi(kind: 'file' | 'code'): void {
+    if (this.menus.isPauseOpen()) {
+      this.save.save('pause');
+      this.menus.refreshSlots();
+    } else if (this.save.hasSave()) {
+      const loaded = this.save.reload();
+      if (loaded.status !== 'ok') {
+        this.menus.setTransferMessage('Kein gültiger Spielstand zum Exportieren vorhanden.');
+        return;
+      }
+      this.menus.refreshSlots();
+    } else {
+      this.menus.setTransferMessage('Noch kein Spielstand vorhanden – starte zuerst ein Spiel oder importiere einen Stand.');
+      return;
+    }
+    const snapshot = this.save.getSnapshot();
+    try {
+      if (kind === 'file') {
+        const json = exportSaveToJson(snapshot, Date.now());
+        const filename = exportSaveFilename(this.save.getActiveSlotName(), Date.now());
+        const blob = new Blob([json], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        link.rel = 'noopener';
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 2000);
+        this.menus.setTransferMessage(`Datei „${filename}“ wird heruntergeladen.`);
+      } else {
+        const code = exportSaveToCode(snapshot);
+        const copyFallback = (): void => {
+          const textareas = Array.from(this.root.querySelectorAll<HTMLTextAreaElement>('.wg-import-code'));
+          for (const area of textareas) area.value = code;
+          this.menus.setTransferMessage('Kopieren nicht erlaubt – der Code steht im Textfeld. Bitte markieren und kopieren.');
+        };
+        if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+          navigator.clipboard
+            .writeText(code)
+            .then(() => this.menus.setTransferMessage('Spielstand-Code in die Zwischenablage kopiert.'))
+            .catch(copyFallback);
+        } else {
+          copyFallback();
+        }
+      }
+    } catch {
+      this.menus.setTransferMessage('Export fehlgeschlagen. Bitte erneut versuchen.');
+    }
+  }
+
+  /** Import aus Datei/Code: prüfen, ggf. nachfragen, in einen Slot übernehmen. */
+  private importSaveFromUi(text: string, confirmed: boolean): SaveImportUiResult {
+    const parsed = parseSaveImport(text);
+    if (!parsed.ok) return { ok: false, message: parsed.error };
+    const slots = this.save.listSlots();
+    const active = slots.find((slot) => slot.active);
+    const target =
+      active && active.empty
+        ? active.id
+        : slots.find((slot) => slot.empty)?.id ?? active?.id ?? SLOT_IDS[0];
+    const targetInfo = slots.find((slot) => slot.id === target);
+    if (targetInfo && !targetInfo.empty && !confirmed) {
+      return {
+        ok: false,
+        needsConfirm: true,
+        slotId: target,
+        message: `Slot ${target} „${targetInfo.name}“ ist belegt. Der Import überschreibt diesen Stand. Fortfahren?`,
+      };
+    }
+    const ok = this.save.importIntoSlot(target, parsed.save);
+    if (!ok) return { ok: false, message: 'Import fehlgeschlagen (Speicher voll oder blockiert).' };
+    const name = this.save.getActiveSlotName();
+    const versionNote = parsed.migrated
+      ? ` Alter Stand (Version ${parsed.sourceVersion}) wurde übernommen.`
+      : '';
+    if (this.menus.isPauseOpen()) {
+      // Im Pausenmenü direkt in den importierten Stand wechseln.
+      this.restoreLoadedState(this.save.state);
+      this.playing = true;
+      this.save.setAutoSave(true);
+      this.menus.hidePause();
+      this.menus.hideStart();
+      this.hud.setVisible(true);
+      this.input.setEnabled(true);
+      this.input.resetState();
+      this.loop.resume();
+      this.loop.resetClock();
+      this.updateTouchVisibility();
+      this.syncTutorialBanner();
+      const message = `Import erfolgreich in Slot ${target} (${name}).${versionNote}`;
+      this.hud.addToast(message, 'success', 4200);
+      return { ok: true, message };
+    }
+    this.menus.setHasSave(this.save.hasSave());
+    this.menus.refreshSlots();
+    return {
+      ok: true,
+      message: `Import erfolgreich in Slot ${target} (${name}).${versionNote} Tippe jetzt auf „Laden“.`,
+    };
   }
 
   private continueGame(): void {
@@ -845,8 +1051,13 @@ export class GameUi {
     const state = this.save.state;
     this.menus.setSafehouses(getSafehouseOverview(state.safehouses.owned, state.safehouses.last));
     this.menus.setPauseMissions(this.buildPauseMissions());
+    this.menus.refreshSlots();
     const savedAt = state.savedAt > 0 ? new Date(state.savedAt).toLocaleString('de-DE') : 'noch nicht gespeichert';
-    this.menus.setPauseSaveInfo(`Letzter Spielstand: ${savedAt} · Kasse ${Math.round(state.player.cash)} $`);
+    const slotId = this.save.getActiveSlotId();
+    const slotName = this.save.getActiveSlotName();
+    this.menus.setPauseSaveInfo(
+      `Aktiver Slot: Slot ${slotId} – ${slotName} · zuletzt gespeichert: ${savedAt} · Kasse ${Math.round(state.player.cash)} $`,
+    );
   }
 
   private resume(): void {

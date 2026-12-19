@@ -19,6 +19,16 @@ import { controlsBoardFor, controlsBoardLabel } from './controlsBoardData';
 import { PauseMap } from './PauseMap';
 import type { PauseMapModel, PauseMissionItem, PauseTaxiDestination } from './pauseModel';
 import type { MinimapData } from './minimapData';
+import { SLOT_NAME_MAX, type SaveSlotInfo, type SlotId } from '../save/saveSlots';
+
+/** Rückmeldung des Imports aus der Sicht der Oberfläche (ab v7.1). */
+export interface SaveImportUiResult {
+  ok: boolean;
+  message: string;
+  /** true: Slot ist belegt, Oberfläche fragt vor dem Überschreiben nach. */
+  needsConfirm?: boolean;
+  slotId?: SlotId;
+}
 
 export interface MenuSettings {
   preset: GraphicsPresetName;
@@ -125,6 +135,43 @@ export interface MenusCallbacks {
   onRestartTutorial?(): void;
   /** Statistik & Erfolge rendern (Pausenmenü-Tab und Startmenü-Overlay, ab v6.0). */
   renderCareer?(container: HTMLElement): void;
+  /** Spielstand-Slots (ab v7.1): aktuelle Übersicht der drei Slots. */
+  getSaveSlots?(): SaveSlotInfo[];
+  onSlotNew?(id: SlotId): void;
+  onSlotLoad?(id: SlotId): void;
+  onSlotSave?(id: SlotId): void;
+  onSlotDelete?(id: SlotId): void;
+  onSlotRename?(id: SlotId, name: string): void;
+  /** Export des aktiven/aktuellen Stands als Datei oder Code. */
+  onExportSave?(kind: 'file' | 'code'): void;
+  /** Import: confirmed=false fragt ggf. nach (needsConfirm), confirmed=true überschreibt. */
+  onImportSave?(text: string, confirmed: boolean): SaveImportUiResult;
+}
+
+/** Gemeinsamer Block „Spielstand sichern & übertragen“ für Start- und Pausenmenü. */
+function transferHtml(): string {
+  return `
+    <div class="wg-save-transfer" aria-label="Spielstand sichern und übertragen">
+      <h4 class="wg-save-transfer__title">Spielstand sichern &amp; übertragen</h4>
+      <p class="wg-save-transfer__hint">Alles bleibt im Browser. Datei oder Code eignet sich als Backup oder für ein anderes Gerät.</p>
+      <div class="wg-transfer-row">
+        <button type="button" class="wg-menu-btn wg-export-file">Als Datei herunterladen</button>
+        <button type="button" class="wg-menu-btn wg-export-code">Als Code kopieren</button>
+      </div>
+      <div class="wg-transfer-import">
+        <label class="wg-menu-btn wg-import-file-btn">Datei wählen<input type="file" class="wg-import-file" accept=".json,application/json,text/plain" hidden /></label>
+        <textarea class="wg-import-code" rows="3" maxlength="2000000" placeholder="Spielstand-Code hier einfügen" aria-label="Spielstand-Code"></textarea>
+        <button type="button" class="wg-menu-btn wg-import-code-btn">Code importieren</button>
+      </div>
+      <div class="wg-transfer-confirm" hidden>
+        <p></p>
+        <div class="wg-menu-row">
+          <button type="button" class="wg-menu-btn wg-menu-btn--danger wg-transfer-confirm-yes">Ja, überschreiben</button>
+          <button type="button" class="wg-menu-btn wg-transfer-confirm-no">Abbrechen</button>
+        </div>
+      </div>
+      <p class="wg-transfer-msg" role="status"></p>
+    </div>`;
 }
 
 const PRESET_LABELS: ReadonlyArray<[GraphicsPresetName, string]> = [
@@ -418,6 +465,12 @@ export class Menus {
   private readonly pauseMissionsEl: HTMLDivElement;
   private readonly saveInfoEl: HTMLParagraphElement;
   private readonly saveMsgEl: HTMLParagraphElement;
+  private readonly startMsgEl: HTMLParagraphElement;
+  private readonly startSlotsEl: HTMLDivElement;
+  private readonly pauseSlotsEl: HTMLDivElement;
+  private slots: SaveSlotInfo[] = [];
+  private pendingSlotConfirm: { card: HTMLElement; action: string; slotId: SlotId } | null = null;
+  private pendingImport: { text: string; slotId: SlotId } | null = null;
   private readonly controlsEl: HTMLDivElement;
   private readonly controlsBodyEl: HTMLDivElement;
   private readonly controlsSubEl: HTMLParagraphElement;
@@ -451,8 +504,13 @@ export class Menus {
         <p class="wg-menu-logo">${GAME_TITLE}</p>
         <p class="wg-menu-sub">${GAME_SUBTITLE} <span class="wg-menu-version">${WEBGTA_VERSION}</span></p>
         <p class="wg-menu-tagline">${GAME_TAGLINE}</p>
+        <p class="wg-active-slot-hint wg-start-active-slot"></p>
+        <div class="wg-slots" aria-label="Spielstände">
+          <h3 class="wg-slots__title">Spielstände <small>(3 Slots, automatisch im aktiven Slot gespeichert)</small></h3>
+          <div class="wg-start-slots"></div>
+        </div>
         <div class="wg-menu-actions">
-          <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-start-new">Spielen</button>
+          <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-start-new">Neues Spiel</button>
           <button type="button" class="wg-menu-btn wg-start-continue" hidden>Weiter</button>
           <button type="button" class="wg-menu-btn wg-start-story" hidden>Story fortsetzen</button>
           <button type="button" class="wg-menu-btn wg-start-career">Erfolge &amp; Statistik</button>
@@ -462,6 +520,8 @@ export class Menus {
           <button type="button" class="wg-menu-btn wg-start-gallery">Enden-Galerie</button>
         </div>
         <p class="wg-menu-save-note" hidden>Spielstand gefunden – „Weiter“ lädt deinen letzten Stand.</p>
+        <p class="wg-start-msg wg-slot-msg" role="status"></p>
+        ${transferHtml()}
         <p class="wg-menu-tagline">Start: zu Fuß neben dem Kestrel 240 · Gelbe Marker = Missionen</p>
         <div id="wg-start-settings" class="wg-start-settings" hidden>
           ${settingsHtml()}
@@ -521,9 +581,15 @@ export class Menus {
         <div class="wg-pause-tabpanel" data-wg-panel="save" hidden>
           <div class="wg-save-panel">
             <h3 class="wg-menu-section-title">Speichern &amp; Laden</h3>
+            <p class="wg-active-slot-hint wg-pause-active-slot"></p>
             <p class="wg-save-info"></p>
-            <button type="button" class="wg-menu-btn wg-save-now">Spielstand speichern</button>
-            <button type="button" class="wg-menu-btn wg-load-last">Letzten Spielstand laden</button>
+            <div class="wg-slots" aria-label="Spielstände">
+              <h4 class="wg-slots__title">Spielstände</h4>
+              <div class="wg-pause-slots"></div>
+            </div>
+            <button type="button" class="wg-menu-btn wg-save-now">Jetzt im aktiven Slot speichern</button>
+            <button type="button" class="wg-menu-btn wg-load-last">Aktiven Slot neu laden</button>
+            ${transferHtml()}
             <button type="button" class="wg-menu-btn wg-pause-story">Story fortsetzen</button>
             <button type="button" class="wg-menu-btn wg-pause-gallery">Enden-Galerie</button>
             <button type="button" class="wg-menu-btn wg-pause-multiplayer">Multiplayer</button>
@@ -589,6 +655,9 @@ export class Menus {
     this.pauseMissionsEl = this.query<HTMLDivElement>(this.pauseEl, '.wg-pause-mission-list');
     this.saveInfoEl = this.query<HTMLParagraphElement>(this.pauseEl, '.wg-save-info');
     this.saveMsgEl = this.query<HTMLParagraphElement>(this.pauseEl, '.wg-save-msg');
+    this.startMsgEl = this.query<HTMLParagraphElement>(this.startEl, '.wg-start-msg');
+    this.startSlotsEl = this.query<HTMLDivElement>(this.startEl, '.wg-start-slots');
+    this.pauseSlotsEl = this.query<HTMLDivElement>(this.pauseEl, '.wg-pause-slots');
     this.pauseMap = new PauseMap({
       root: this.query<HTMLDivElement>(this.pauseEl, '.wg-pause-map-host'),
       onWaypoint: (x, z, label) => callbacks.onSetWaypoint?.(x, z, label),
@@ -693,6 +762,9 @@ export class Menus {
     this.closeCareerOverlay();
     this.setHasSave(hasSave);
     this.refreshCareerContent();
+    this.resetTransferUi();
+    this.refreshSlots();
+    this.startMsgEl.textContent = '';
   }
 
   hideStart(): void {
@@ -713,6 +785,8 @@ export class Menus {
     this.confirmEl.hidden = true;
     this.pausePanelEl.classList.remove('has-confirm');
     this.saveMsgEl.textContent = '';
+    this.resetTransferUi();
+    this.refreshSlots();
     this.activeTab = 'karte';
     this.refreshPauseContent();
     this.switchTab(this.activeTab);
@@ -787,9 +861,368 @@ export class Menus {
     this.saveInfoEl.textContent = text;
   }
 
-  /** Kurze Rückmeldung im Tab Speichern/Laden. */
+  /** Kurze Rückmeldung im Tab Speichern/Laden (und im Startmenü). */
   flashSaveMessage(text: string): void {
     this.saveMsgEl.textContent = text;
+    this.startMsgEl.textContent = text;
+  }
+
+  /** Rückmeldung im Import/Export-Block. */
+  setTransferMessage(text: string): void {
+    for (const el of Array.from(this.root.querySelectorAll<HTMLParagraphElement>('.wg-transfer-msg'))) {
+      el.textContent = text;
+    }
+  }
+
+  /** Aktive-Slot-Hinweis, Slot-Karten und Startmenü-Notiz neu aufbauen. */
+  refreshSlots(): void {
+    if (!this.callbacks.getSaveSlots) return;
+    this.slots = this.callbacks.getSaveSlots() ?? [];
+    const active = this.slots.find((slot) => slot.active);
+    const hint = active
+      ? active.empty
+        ? `Aktiver Slot: Slot ${active.id} – noch leer (Autosave legt ihn an)`
+        : `Aktiver Slot: Slot ${active.id} – ${active.name} (Autosave an)`
+      : 'Kein aktiver Slot';
+    for (const el of Array.from(this.root.querySelectorAll<HTMLElement>('.wg-active-slot-hint'))) {
+      el.textContent = hint;
+    }
+    const filled = this.slots.filter((slot) => !slot.empty).length;
+    const note = this.startEl.querySelector<HTMLParagraphElement>('.wg-menu-save-note');
+    if (note) {
+      note.hidden = filled === 0;
+      note.textContent =
+        filled === 0
+          ? 'Noch kein Spielstand – „Neues Spiel“ legt Slot 1 an.'
+          : `${filled} von 3 Slots belegt · ${hint} · „Weiter“ lädt den aktiven Slot.`;
+    }
+    this.renderSlotCards(this.startSlotsEl, 'start');
+    this.renderSlotCards(this.pauseSlotsEl, 'pause');
+  }
+
+  private resetTransferUi(): void {
+    this.pendingImport = null;
+    this.pendingSlotConfirm = null;
+    this.setTransferMessage('');
+    for (const el of Array.from(this.root.querySelectorAll<HTMLElement>('.wg-transfer-confirm'))) {
+      el.hidden = true;
+    }
+    for (const ta of Array.from(this.root.querySelectorAll<HTMLTextAreaElement>('.wg-import-code'))) {
+      ta.value = '';
+    }
+  }
+
+  private renderSlotCards(container: HTMLElement | null, mode: 'start' | 'pause'): void {
+    if (!container) return;
+    const fragment = document.createDocumentFragment();
+    for (const info of this.slots) {
+      fragment.appendChild(this.buildSlotCard(info, mode));
+    }
+    container.replaceChildren(fragment);
+  }
+
+  private buildSlotCard(info: SaveSlotInfo, mode: 'start' | 'pause'): HTMLElement {
+    const card = document.createElement('div');
+    card.className = `wg-slot-card${info.active ? ' is-active' : ''}${info.empty ? ' is-empty' : ''}`;
+    card.dataset.wgSlot = String(info.id);
+
+    const head = document.createElement('div');
+    head.className = 'wg-slot-head';
+    const title = document.createElement('strong');
+    title.className = 'wg-slot-title';
+    title.textContent = `Slot ${info.id} · ${info.name}`;
+    head.appendChild(title);
+    if (info.active) {
+      const badge = document.createElement('span');
+      badge.className = 'wg-slot-badge wg-slot-badge--active';
+      badge.textContent = 'Aktiv';
+      head.appendChild(badge);
+    }
+    if (info.empty) {
+      const badge = document.createElement('span');
+      badge.className = 'wg-slot-badge';
+      badge.textContent = 'Leer';
+      head.appendChild(badge);
+    }
+    card.appendChild(head);
+
+    const meta = document.createElement('div');
+    meta.className = 'wg-slot-meta';
+    if (info.empty) {
+      const empty = document.createElement('span');
+      empty.textContent = 'Leer – hier ist Platz für einen neuen Spielstand oder Import.';
+      meta.appendChild(empty);
+    } else {
+      const parts = [
+        `Spielzeit: ${info.playTimeLabel}`,
+        `Geld: ${info.cashLabel}`,
+        info.chapterLabel,
+        `Gespeichert: ${info.savedLabel}`,
+      ];
+      for (const part of parts) {
+        const span = document.createElement('span');
+        span.textContent = part;
+        meta.appendChild(span);
+      }
+    }
+    card.appendChild(meta);
+
+    const actions = document.createElement('div');
+    actions.className = 'wg-slot-actions';
+    const addAction = (label: string, action: string, variant: 'primary' | 'danger' | '' = ''): void => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `wg-menu-btn wg-slot-action${variant ? ` wg-menu-btn--${variant}` : ''}`;
+      btn.dataset.wgSlotAction = action;
+      btn.dataset.wgSlot = String(info.id);
+      btn.textContent = label;
+      actions.appendChild(btn);
+    };
+    if (mode === 'start') {
+      if (info.empty) {
+        addAction('Neues Spiel', 'new', 'primary');
+      } else {
+        addAction('Laden', 'load', 'primary');
+        addAction('Neu beginnen', 'new');
+        addAction('Löschen', 'delete', 'danger');
+      }
+    } else if (info.empty) {
+      addAction('Hier speichern', 'save', 'primary');
+    } else if (info.active) {
+      addAction('Jetzt speichern', 'save', 'primary');
+    } else {
+      addAction('Laden', 'load', 'primary');
+      addAction('Überschreiben', 'save');
+      addAction('Löschen', 'delete', 'danger');
+    }
+    addAction('Name ändern', 'rename-toggle');
+    card.appendChild(actions);
+
+    const renameRow = document.createElement('div');
+    renameRow.className = 'wg-slot-rename';
+    renameRow.hidden = true;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'wg-slot-name-input';
+    input.maxLength = SLOT_NAME_MAX;
+    input.value = info.name;
+    input.placeholder = `Spielstand ${info.id}`;
+    input.setAttribute('aria-label', `Name für Slot ${info.id}`);
+    input.autocomplete = 'off';
+    input.spellcheck = false;
+    const saveName = document.createElement('button');
+    saveName.type = 'button';
+    saveName.className = 'wg-menu-btn wg-menu-btn--primary wg-slot-action';
+    saveName.dataset.wgSlotAction = 'rename-save';
+    saveName.dataset.wgSlot = String(info.id);
+    saveName.textContent = 'Name speichern';
+    const cancelName = document.createElement('button');
+    cancelName.type = 'button';
+    cancelName.className = 'wg-menu-btn wg-slot-action';
+    cancelName.dataset.wgSlotAction = 'rename-cancel';
+    cancelName.dataset.wgSlot = String(info.id);
+    cancelName.textContent = 'Abbrechen';
+    renameRow.append(input, saveName, cancelName);
+    card.appendChild(renameRow);
+
+    const confirm = document.createElement('div');
+    confirm.className = 'wg-slot-confirm';
+    confirm.hidden = true;
+    const confirmText = document.createElement('p');
+    const confirmRow = document.createElement('div');
+    confirmRow.className = 'wg-menu-row';
+    const yes = document.createElement('button');
+    yes.type = 'button';
+    yes.className = 'wg-menu-btn wg-menu-btn--danger wg-slot-confirm-yes';
+    yes.dataset.wgSlot = String(info.id);
+    yes.textContent = 'Ja, fortfahren';
+    const no = document.createElement('button');
+    no.type = 'button';
+    no.className = 'wg-menu-btn wg-slot-confirm-no';
+    no.dataset.wgSlot = String(info.id);
+    no.textContent = 'Abbrechen';
+    confirmRow.append(yes, no);
+    confirm.append(confirmText, confirmRow);
+    card.appendChild(confirm);
+    return card;
+  }
+
+  /** Klick auf Slot-Knöpfe, Bestätigungen und Import/Export (Delegation). */
+  private handleSlotClick(event: Event): void {
+    const target = event.target as HTMLElement | null;
+    if (!target) return;
+    const actionBtn = target.closest<HTMLButtonElement>('.wg-slot-action');
+    if (actionBtn) {
+      event.preventDefault();
+      const card = actionBtn.closest<HTMLElement>('.wg-slot-card');
+      if (!card) return;
+      this.handleSlotAction(actionBtn.dataset.wgSlotAction ?? '', card);
+      return;
+    }
+    const slotYes = target.closest<HTMLButtonElement>('.wg-slot-confirm-yes');
+    if (slotYes) {
+      const card = slotYes.closest<HTMLElement>('.wg-slot-card');
+      const pending = this.pendingSlotConfirm;
+      this.pendingSlotConfirm = null;
+      if (card) {
+        const confirm = card.querySelector<HTMLElement>('.wg-slot-confirm');
+        if (confirm) confirm.hidden = true;
+      }
+      if (pending) this.executeSlotAction(pending.action, pending.slotId);
+      return;
+    }
+    const slotNo = target.closest<HTMLButtonElement>('.wg-slot-confirm-no');
+    if (slotNo) {
+      const card = slotNo.closest<HTMLElement>('.wg-slot-card');
+      if (card) {
+        const confirm = card.querySelector<HTMLElement>('.wg-slot-confirm');
+        if (confirm) confirm.hidden = true;
+      }
+      this.pendingSlotConfirm = null;
+      return;
+    }
+    const exportFile = target.closest<HTMLButtonElement>('.wg-export-file');
+    if (exportFile) {
+      event.preventDefault();
+      this.callbacks.onExportSave?.('file');
+      return;
+    }
+    const exportCode = target.closest<HTMLButtonElement>('.wg-export-code');
+    if (exportCode) {
+      event.preventDefault();
+      this.callbacks.onExportSave?.('code');
+      return;
+    }
+    const importBtn = target.closest<HTMLButtonElement>('.wg-import-code-btn');
+    if (importBtn) {
+      event.preventDefault();
+      const block = importBtn.closest<HTMLElement>('.wg-save-transfer');
+      const textarea = block?.querySelector<HTMLTextAreaElement>('.wg-import-code');
+      this.handleImportText(textarea?.value ?? '');
+      return;
+    }
+    const importYes = target.closest<HTMLButtonElement>('.wg-transfer-confirm-yes');
+    if (importYes) {
+      event.preventDefault();
+      const pending = this.pendingImport;
+      this.pendingImport = null;
+      this.hideImportConfirm();
+      if (!pending) return;
+      const result = this.callbacks.onImportSave?.(pending.text, true);
+      if (!result) return;
+      this.setTransferMessage(result.message);
+      if (result.ok) this.clearImportInputs();
+      return;
+    }
+    const importNo = target.closest<HTMLButtonElement>('.wg-transfer-confirm-no');
+    if (importNo) {
+      event.preventDefault();
+      this.pendingImport = null;
+      this.hideImportConfirm();
+      this.setTransferMessage('Import abgebrochen.');
+      return;
+    }
+  }
+
+  private handleSlotAction(action: string, card: HTMLElement): void {
+    const slotId = Number(card.dataset.wgSlot) as SlotId;
+    const info = this.slots.find((slot) => slot.id === slotId);
+    if (action === 'rename-toggle') {
+      const row = card.querySelector<HTMLElement>('.wg-slot-rename');
+      if (!row) return;
+      row.hidden = !row.hidden;
+      if (!row.hidden) row.querySelector<HTMLInputElement>('.wg-slot-name-input')?.focus();
+      return;
+    }
+    if (action === 'rename-cancel') {
+      const row = card.querySelector<HTMLElement>('.wg-slot-rename');
+      if (row) row.hidden = true;
+      return;
+    }
+    if (action === 'rename-save') {
+      const input = card.querySelector<HTMLInputElement>('.wg-slot-name-input');
+      this.callbacks.onSlotRename?.(slotId, input?.value ?? '');
+      return;
+    }
+    if (action === 'load') {
+      this.callbacks.onSlotLoad?.(slotId);
+      return;
+    }
+    if (action === 'new' && info && !info.empty) {
+      this.askSlotConfirm(card, 'new', `Slot ${slotId} „${info.name}“ ist belegt. Neu beginnen überschreibt diesen Stand. Fortfahren?`, 'Ja, neu beginnen');
+      return;
+    }
+    if (action === 'save' && info && !info.empty && !info.active) {
+      this.askSlotConfirm(card, 'save', `Slot ${slotId} „${info.name}“ überschreiben? Der bisherige Stand geht verloren.`, 'Ja, überschreiben');
+      return;
+    }
+    if (action === 'delete' && info && !info.empty) {
+      this.askSlotConfirm(card, 'delete', `Slot ${slotId} „${info.name}“ wirklich löschen?`, 'Ja, löschen');
+      return;
+    }
+    this.executeSlotAction(action, slotId);
+  }
+
+  private askSlotConfirm(card: HTMLElement, action: string, text: string, yesLabel: string): void {
+    const slotId = Number(card.dataset.wgSlot) as SlotId;
+    for (const other of Array.from(this.root.querySelectorAll<HTMLElement>('.wg-slot-confirm'))) {
+      other.hidden = true;
+    }
+    const confirm = card.querySelector<HTMLElement>('.wg-slot-confirm');
+    if (!confirm) return;
+    const p = confirm.querySelector<HTMLParagraphElement>('p');
+    if (p) p.textContent = text;
+    const yes = confirm.querySelector<HTMLButtonElement>('.wg-slot-confirm-yes');
+    if (yes) yes.textContent = yesLabel;
+    confirm.hidden = false;
+    this.pendingSlotConfirm = { card, action, slotId };
+  }
+
+  private executeSlotAction(action: string, slotId: SlotId): void {
+    if (action === 'new') this.callbacks.onSlotNew?.(slotId);
+    else if (action === 'save') this.callbacks.onSlotSave?.(slotId);
+    else if (action === 'delete') this.callbacks.onSlotDelete?.(slotId);
+    else if (action === 'load') this.callbacks.onSlotLoad?.(slotId);
+  }
+
+  private handleImportText(text: string): void {
+    const trimmed = text.trim();
+    if (!trimmed) {
+      this.setTransferMessage('Bitte eine Spielstand-Datei wählen oder einen Code einfügen.');
+      return;
+    }
+    const result = this.callbacks.onImportSave?.(trimmed, false);
+    if (!result) return;
+    if (result.needsConfirm && result.slotId) {
+      this.pendingImport = { text: trimmed, slotId: result.slotId };
+      this.hideImportConfirm();
+      for (const confirm of Array.from(this.root.querySelectorAll<HTMLElement>('.wg-transfer-confirm'))) {
+        confirm.hidden = false;
+        const p = confirm.querySelector<HTMLParagraphElement>('p');
+        if (p) p.textContent = result.message;
+        const yes = confirm.querySelector<HTMLButtonElement>('.wg-transfer-confirm-yes');
+        if (yes) yes.textContent = 'Ja, überschreiben';
+      }
+      this.setTransferMessage('');
+      return;
+    }
+    this.setTransferMessage(result.message);
+    if (result.ok) this.clearImportInputs();
+  }
+
+  private hideImportConfirm(): void {
+    for (const el of Array.from(this.root.querySelectorAll<HTMLElement>('.wg-transfer-confirm'))) {
+      el.hidden = true;
+    }
+  }
+
+  private clearImportInputs(): void {
+    for (const ta of Array.from(this.root.querySelectorAll<HTMLTextAreaElement>('.wg-import-code'))) {
+      ta.value = '';
+    }
+    for (const file of Array.from(this.root.querySelectorAll<HTMLInputElement>('.wg-import-file'))) {
+      file.value = '';
+    }
   }
 
   private renderTaxiList(destinations: readonly PauseTaxiDestination[]): void {
@@ -1083,6 +1516,25 @@ export class Menus {
 
 
   private wireEvents(callbacks: MenusCallbacks): void {
+    this.root.addEventListener('click', (event) => this.handleSlotClick(event));
+    this.root.addEventListener('change', (event) => {
+      const target = event.target as HTMLElement | null;
+      if (!(target instanceof HTMLInputElement) || !target.classList.contains('wg-import-file')) return;
+      const file = target.files?.[0];
+      if (!file) return;
+      if (file.size > 8 * 1024 * 1024) {
+        this.setTransferMessage('Die Datei ist zu groß für einen Spielstand (max. 8 MB).');
+        target.value = '';
+        return;
+      }
+      file
+        .text()
+        .then((text) => this.handleImportText(text))
+        .catch(() => this.setTransferMessage('Die Datei konnte nicht gelesen werden.'))
+        .finally(() => {
+          target.value = '';
+        });
+    });
     this.query<HTMLButtonElement>(this.startEl, '.wg-start-new').addEventListener('click', () => {
       callbacks.onStartNew();
     });

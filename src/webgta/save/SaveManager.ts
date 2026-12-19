@@ -151,8 +151,24 @@ import {
   type FenceSave,
 } from '../fence/fenceData';
 
-/** LocalStorage-Schlüssel laut Inhalte-Plan. */
-export const SAVE_KEY = 'nebelhafen.save.v1';
+import {
+  SAVE_KEY,
+  SLOT_IDS,
+  SLOTS_META_KEY,
+  buildSlotInfo,
+  createDefaultSlotsMeta,
+  defaultSlotName,
+  isSlotId,
+  sanitizeSlotName,
+  sanitizeSlotsMeta,
+  slotDataKey,
+  type SaveSlotInfo,
+  type SaveSlotsMeta,
+  type SlotId,
+} from './saveSlots';
+
+/** LocalStorage-Schlüssel laut Inhalte-Plan (Slot 1; ab v7.1 auch Altstand). */
+export { SAVE_KEY } from './saveSlots';
 /** Version 3: wiederholbare Nebenmissionen (sideMissions) + Migration von Version 1/2. */
 export const SAVE_VERSION = 3;
 /** Bisheriger Einstellungs-Schlüssel (Preset) – bleibt für Abwärtskompatibilität erhalten. */
@@ -1357,6 +1373,8 @@ export class SaveManager {
   private busUnsubscribers: Array<() => void> = [];
   private listeners = new Set<(reason: SaveReason, state: GameSave) => void>();
   private lastStatus: LoadStatus = 'missing';
+  /** Slots 1–3 (ab v7.1): aktiver Slot + Namen; Daten liegen je Slot in localStorage. */
+  private slotsMeta: SaveSlotsMeta = createDefaultSlotsMeta();
 
   constructor(options: SaveManagerOptions = {}) {
     this.now = options.now ?? (() => Date.now());
@@ -1393,20 +1411,133 @@ export class SaveManager {
     };
   }
 
-  /** Liest und validiert den Spielstand. Fehler werfen nie. */
+  private defaultState(): GameSave {
+    const state = createDefaultSave(this.now(), this.defaultSettings);
+    this.applyLegacySettings(state);
+    this.applyLegacyWeather(state, true);
+    return state;
+  }
+
+  /** Prüft und bereinigt einen gespeicherten Slot; null = leer oder defekt. */
+  private readSlotSave(id: SlotId): GameSave | null {
+    let raw: string | null = null;
+    try {
+      raw = this.storage.getItem(slotDataKey(id));
+    } catch {
+      raw = null;
+    }
+    if (raw === null) return null;
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (!isRecord(parsed)) return null;
+      const migrated = migrateSave(parsed);
+      if (!migrated) return null;
+      return sanitizeSave(migrated, this.defaultSettings);
+    } catch {
+      return null;
+    }
+  }
+
+  private readSlotsMeta(): SaveSlotsMeta | null {
+    let raw: string | null = null;
+    try {
+      raw = this.storage.getItem(SLOTS_META_KEY);
+    } catch {
+      raw = null;
+    }
+    if (raw === null) return null;
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (!isRecord(parsed)) return null;
+      return sanitizeSlotsMeta(parsed);
+    } catch {
+      return null;
+    }
+  }
+
+  private persistSlotsMeta(): boolean {
+    try {
+      this.storage.setItem(SLOTS_META_KEY, JSON.stringify(this.slotsMeta));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private removeSlotData(id: SlotId): void {
+    try {
+      this.storage.removeItem(slotDataKey(id));
+    } catch {
+      // Ignorieren – Speicher kann blockiert sein.
+    }
+  }
+
+  /** Liest und validiert den Spielstand des aktiven Slots. Fehler werfen nie. */
   load(): LoadResult {
+    const meta = this.readSlotsMeta();
+    if (meta) {
+      this.slotsMeta = meta;
+      const active = meta.activeSlot;
+      let raw: string | null = null;
+      try {
+        raw = this.storage.getItem(slotDataKey(active));
+      } catch {
+        raw = null;
+      }
+      if (raw === null) {
+        this.lastStatus = 'missing';
+        return { status: 'missing', state: this.defaultState(), message: `Slot ${active} ist leer.` };
+      }
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(raw);
+      } catch {
+        this.removeSlotData(active);
+        this.lastStatus = 'corrupt';
+        return {
+          status: 'corrupt',
+          state: this.defaultState(),
+          message: 'Spielstand war beschädigt und wurde zurückgesetzt.',
+        };
+      }
+      if (!isRecord(parsed)) {
+        this.removeSlotData(active);
+        this.lastStatus = 'corrupt';
+        return {
+          status: 'corrupt',
+          state: this.defaultState(),
+          message: 'Spielstand war beschädigt und wurde zurückgesetzt.',
+        };
+      }
+      const migrated = migrateSave(parsed);
+      if (!migrated) {
+        this.removeSlotData(active);
+        this.lastStatus = 'version';
+        return {
+          status: 'version',
+          state: this.defaultState(),
+          message: 'Spielstand hat eine unbekannte Version und wurde zurückgesetzt.',
+        };
+      }
+      const state = sanitizeSave(migrated, this.defaultSettings);
+      const savedWeather = asRecord(parsed.weather);
+      const hasWeather = isWeatherKind(savedWeather.kind);
+      this.applyLegacyWeather(state, !hasWeather);
+      this.lastStatus = 'ok';
+      return { status: 'ok', state, message: `Slot ${active} geladen.` };
+    }
+
+    // Noch kein Slot-Register: alten Einzelstand (SAVE_KEY) prüfen und automatisch als Slot 1 übernehmen.
     let raw: string | null = null;
     try {
       raw = this.storage.getItem(SAVE_KEY);
     } catch {
       raw = null;
     }
+    this.slotsMeta = createDefaultSlotsMeta();
     if (raw === null) {
       this.lastStatus = 'missing';
-      const state = createDefaultSave(this.now(), this.defaultSettings);
-      this.applyLegacySettings(state);
-      this.applyLegacyWeather(state, true);
-      return { status: 'missing', state, message: 'Kein Spielstand vorhanden.' };
+      return { status: 'missing', state: this.defaultState(), message: 'Kein Spielstand vorhanden.' };
     }
     let parsed: unknown;
     try {
@@ -1414,30 +1545,29 @@ export class SaveManager {
     } catch {
       this.clearStorage();
       this.lastStatus = 'corrupt';
-      const state = createDefaultSave(this.now(), this.defaultSettings);
-      this.applyLegacySettings(state);
-      this.applyLegacyWeather(state, true);
-      return { status: 'corrupt', state, message: 'Spielstand war beschädigt und wurde zurückgesetzt.' };
+      return {
+        status: 'corrupt',
+        state: this.defaultState(),
+        message: 'Spielstand war beschädigt und wurde zurückgesetzt.',
+      };
     }
     if (!isRecord(parsed)) {
       this.clearStorage();
       this.lastStatus = 'corrupt';
-      const state = createDefaultSave(this.now(), this.defaultSettings);
-      this.applyLegacySettings(state);
-      this.applyLegacyWeather(state, true);
-      return { status: 'corrupt', state, message: 'Spielstand war beschädigt und wurde zurückgesetzt.' };
+      return {
+        status: 'corrupt',
+        state: this.defaultState(),
+        message: 'Spielstand war beschädigt und wurde zurückgesetzt.',
+      };
     }
     const migrated = migrateSave(parsed);
     if (!migrated) {
       // Unbekannte Version: neu starten.
       this.clearStorage();
       this.lastStatus = 'version';
-      const state = createDefaultSave(this.now(), this.defaultSettings);
-      this.applyLegacySettings(state);
-      this.applyLegacyWeather(state, true);
       return {
         status: 'version',
-        state,
+        state: this.defaultState(),
         message: 'Spielstand hat eine unbekannte Version und wurde zurückgesetzt.',
       };
     }
@@ -1446,8 +1576,120 @@ export class SaveManager {
     const savedWeather = asRecord(parsed.weather);
     const hasWeather = isWeatherKind(savedWeather.kind);
     this.applyLegacyWeather(state, !hasWeather);
+    // Migration: bestehender Einzelstand wird Slot 1, Daten bleiben unverändert liegen.
+    this.slotsMeta = createDefaultSlotsMeta();
+    this.persistSlotsMeta();
     this.lastStatus = 'ok';
-    return { status: 'ok', state, message: 'Spielstand geladen.' };
+    return { status: 'ok', state, message: 'Spielstand geladen (Slot 1).' };
+  }
+
+  // ------------------------------------------------------------ Spielstand-Slots (ab v7.1)
+
+  /** Aktiver Slot (1–3): dorthin speichert Autosave. */
+  getActiveSlotId(): SlotId {
+    return this.slotsMeta.activeSlot;
+  }
+
+  getActiveSlotName(): string {
+    const id = this.slotsMeta.activeSlot;
+    return sanitizeSlotName(this.slotsMeta.names[id], defaultSlotName(id));
+  }
+
+  /** Übersicht aller drei Slots mit Name, Spielzeit, Geld, Kapitel und letztem Speichern. */
+  listSlots(): SaveSlotInfo[] {
+    return SLOT_IDS.map((id) =>
+      buildSlotInfo(
+        id,
+        this.slotsMeta.names[id],
+        this.readSlotSave(id),
+        this.slotsMeta.activeSlot === id,
+      ),
+    );
+  }
+
+  /** Setzt den aktiven Slot, ohne Daten zu laden (z. B. vor neuem Spiel). */
+  setActiveSlot(id: SlotId): void {
+    if (!isSlotId(id)) return;
+    this.slotsMeta.activeSlot = id;
+    this.persistSlotsMeta();
+  }
+
+  /** Benennt einen Slot um (max. 24 Zeichen, leer = Standardname). */
+  renameSlot(id: SlotId, name: string): string {
+    if (!isSlotId(id)) return '';
+    const next = sanitizeSlotName(name, defaultSlotName(id));
+    this.slotsMeta.names[id] = next;
+    this.persistSlotsMeta();
+    return next;
+  }
+
+  /** Speichert den aktuellen Stand in einen Slot und macht ihn zum aktiven Slot. */
+  saveToSlot(id: SlotId, name?: string): boolean {
+    if (!isSlotId(id)) return false;
+    if (name !== undefined) {
+      this.slotsMeta.names[id] = sanitizeSlotName(name, defaultSlotName(id));
+    }
+    this.slotsMeta.activeSlot = id;
+    return this.save('manual');
+  }
+
+  /** Lädt einen gefüllten Slot und macht ihn zum aktiven Slot. */
+  loadSlot(id: SlotId): LoadResult {
+    if (!isSlotId(id)) {
+      return { status: 'missing', state: this.current, message: 'Unbekannter Slot.' };
+    }
+    const save = this.readSlotSave(id);
+    if (!save) {
+      return { status: 'missing', state: this.current, message: `Slot ${id} ist leer.` };
+    }
+    this.slotsMeta.activeSlot = id;
+    this.persistSlotsMeta();
+    this.current = save;
+    this.lastStatus = 'ok';
+    this.mirrorLegacySettings();
+    return { status: 'ok', state: save, message: `Slot ${id} geladen.` };
+  }
+
+  /** Löscht einen Slot. War er aktiv, wird der nächste gefüllte (sonst Slot 1) aktiv. */
+  deleteSlot(id: SlotId): boolean {
+    if (!isSlotId(id)) return false;
+    let hadData = false;
+    try {
+      hadData = this.storage.getItem(slotDataKey(id)) !== null;
+    } catch {
+      hadData = false;
+    }
+    this.removeSlotData(id);
+    if (this.slotsMeta.activeSlot === id) {
+      const filledOther = SLOT_IDS.find((entry) => entry !== id && this.readSlotSave(entry) !== null);
+      this.slotsMeta.activeSlot = filledOther ?? SLOT_IDS[0];
+      this.lastStatus = 'missing';
+    }
+    this.persistSlotsMeta();
+    return hadData;
+  }
+
+  /** Übernimmt einen geprüften/importierten Stand in einen Slot und macht ihn aktiv. */
+  importIntoSlot(id: SlotId, save: GameSave): boolean {
+    if (!isSlotId(id)) return false;
+    let next: GameSave;
+    try {
+      next = JSON.parse(JSON.stringify(save)) as GameSave;
+    } catch {
+      return false;
+    }
+    next.version = SAVE_VERSION;
+    this.slotsMeta.activeSlot = id;
+    try {
+      this.storage.setItem(slotDataKey(id), JSON.stringify(next));
+      this.persistSlotsMeta();
+      this.mirrorLegacySettings();
+    } catch {
+      return false;
+    }
+    this.current = next;
+    this.lastStatus = 'ok';
+    return true;
   }
 
   /** Lädt den Spielstand und übernimmt ihn als aktuellen Zustand. */
@@ -1460,8 +1702,14 @@ export class SaveManager {
   save(reason: SaveReason = 'manual'): boolean {
     this.current.savedAt = this.now();
     this.current.version = SAVE_VERSION;
+    const slotId = this.slotsMeta.activeSlot;
+    this.slotsMeta.names[slotId] = sanitizeSlotName(
+      this.slotsMeta.names[slotId],
+      defaultSlotName(slotId),
+    );
     try {
-      this.storage.setItem(SAVE_KEY, JSON.stringify(this.current));
+      this.storage.setItem(slotDataKey(slotId), JSON.stringify(this.current));
+      this.persistSlotsMeta();
       this.mirrorLegacySettings();
     } catch {
       return false;
