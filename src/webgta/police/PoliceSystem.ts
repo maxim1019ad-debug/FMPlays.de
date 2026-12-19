@@ -407,6 +407,14 @@ export class PoliceSystem {
 
   // Wiederverwendeter Zustand (keine Allokation im Frame)
   private time = 0;
+  private storyWorld = false;
+
+  setStoryWorld(on: boolean): void {
+    this.storyWorld = on;
+    if (on) {
+      this.wantedSystem.load({ heat: 0, cooldownAt: 0 });
+    }
+  }
   /** Straßennässe 0..1 (Regen): Polizei fährt vorsichtiger. */
   private wetness = 0;
   private poseX = 0;
@@ -543,7 +551,7 @@ export class PoliceSystem {
 
   /** Meldet ein Verbrechen (z. B. aus Verkehr/Fussgänger). Respektiert interne Cooldowns. */
   reportCrime(kind: CrimeKind, amount?: number): void {
-    if (this.disposed) return;
+    if (this.disposed || this.storyWorld) return;
     const heat = amount ?? CRIME_HEAT[kind];
     const cooldown = CRIME_COOLDOWN[kind];
     if (this.time - this.crimeTimes[kind] < cooldown) return;
@@ -1542,6 +1550,9 @@ export class PoliceSystem {
     const step = Math.min(Math.max(dt, 0), 0.12);
     if (step <= 0) return;
     this.time += step;
+    if (this.storyWorld) {
+      this.wantedSystem.load({ heat: 0, cooldownAt: 0 });
+    }
     this.refreshPose();
 
     this.colliderTimer -= step;

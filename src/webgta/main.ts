@@ -1370,6 +1370,7 @@ async function boot(): Promise<void> {
       // Story-Cutscene-Kamera liegt über der normalen Spielerkamera.
       story?.applyCamera(renderer.camera, dt);
       story?.update(dt);
+      police.setStoryWorld(storyMissions?.isActive() ?? false);
       police.setNightFactor(renderer.dayState.nightFactor);
       police.update(dt);
       emergency?.update(dt);
