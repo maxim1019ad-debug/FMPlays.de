@@ -35,6 +35,8 @@ export interface SideMissionSystemOptions {
   save: SaveManager;
   root: HTMLElement;
   getGroundHeight(x: number, z: number): number;
+  /** Aktuelle Mitfahrt in der U-Bahn (Position + Linie), sonst null. */
+  getTrainRide?(): { x: number; z: number } | null;
   /** true = Story-Mission, andere Mission, Job oder Laden blockiert den Start. */
   isBlocked(): boolean;
   /** Wird bei Erfolg gerufen (Geld/Save bucht der Aufrufer). */
@@ -273,7 +275,12 @@ export class SideMissionSystem {
     let z = this.opts.player.controller.position.z;
     let mode: SideMissionSnapshot['mode'] = 'foot';
     let vehicleDestroyed = false;
-    if (car) {
+    const trainRide = this.opts.getTrainRide?.() ?? null;
+    if (trainRide) {
+      x = trainRide.x;
+      z = trainRide.z;
+      mode = 'train';
+    } else if (car) {
       x = car.physics.x;
       z = car.physics.z;
       mode = 'car';

@@ -15,7 +15,7 @@ export const SIDE_MISSION_FAIL_TEXTS: Readonly<Record<SideMissionFailReason, str
 };
 
 export type SideMissionStatus = 'open' | 'active' | 'completed' | 'failed';
-export type SideMissionActualMode = 'foot' | 'car' | 'boat' | 'air';
+export type SideMissionActualMode = 'foot' | 'car' | 'boat' | 'air' | 'train';
 
 export interface SideMissionSnapshot {
   x: number;

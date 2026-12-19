@@ -708,7 +708,7 @@ async function boot(): Promise<void> {
     isPlayerHidden: () => interiors?.isInside === true,
     // Im Bergtunnel (oder in der U-Bahn) ist der Spieler für die Polizei nicht sichtbar.
     isInTunnel: () => {
-      if (train?.isRiding === true) return true;
+      if (train?.isHidingFromPolice === true) return true;
       const active = vehicles?.manager.active;
       const px = active ? active.physics.x : player.controller.position.x;
       const pz = active ? active.physics.z : player.controller.position.z;
@@ -1459,40 +1459,77 @@ async function boot(): Promise<void> {
       cameraPrePos.copy(renderer.camera.position);
       cameraPreQuat.copy(renderer.camera.quaternion);
       const activeVehicle = vehicles.manager.active;
-      // U-Bahn ein-/aussteigen (F) an Stationen mit offenen Türen.
+      // U-Bahn ein-/aussteigen (F) an Stationen mit offenen Türen, aufs Dach klettern (F/Sprung).
       let ridingTrain = train?.isRiding === true;
-      if (!activeVehicle && train && input.wasPressed('enterVehicle')) {
-        if (!ridingTrain) {
-          const fpos = player.controller.position;
-          const prompt = train.getBoardPrompt(fpos.x, fpos.z);
-          if (prompt && train.board()) {
-            ridingTrain = true;
+      if (!activeVehicle && train) {
+        const fpos = player.controller.position;
+        const enterPressed = input.wasPressed('enterVehicle');
+        const jumpPressed = input.wasPressed('jump');
+        if (!ridingTrain && !train.isOnRoof) {
+          if (enterPressed) {
+            const prompt = train.getBoardPrompt(fpos.x, fpos.z);
+            if (prompt && train.board()) {
+              ridingTrain = true;
+              player.setOnFoot(false);
+              cameraBlendPending = true;
+              bus.emit('onNotification', {
+                text: `U-Bahn ${prompt.lineId} eingestiegen · ${prompt.station.name}`,
+                tone: 'info',
+                durationMs: 1800,
+              });
+            } else if (train.tryClimbRoof(fpos.x, fpos.z)) {
+              player.setOnFoot(false);
+              cameraBlendPending = true;
+              bus.emit('onNotification', {
+                text: 'Auf den U-Bahn-Waggon geklettert – oben mitfahren, Vorsicht in Kurven!',
+                tone: 'info',
+                durationMs: 2400,
+              });
+            }
+          } else if (jumpPressed && fpos.y <= 2.5 && train.tryClimbRoof(fpos.x, fpos.z)) {
             player.setOnFoot(false);
             cameraBlendPending = true;
             bus.emit('onNotification', {
-              text: `U-Bahn eingestiegen · ${prompt.station.name}`,
+              text: 'Auf den U-Bahn-Waggon geklettert – oben mitfahren, Vorsicht in Kurven!',
               tone: 'info',
-              durationMs: 1800,
+              durationMs: 2400,
             });
           }
-        } else {
-          const exit = train.canExit() ? train.exitAtStation() : null;
-          if (exit) {
-            const ey = world.getGroundHeight(exit.x, exit.z);
-            player.controller.teleport(exit.x, ey, exit.z, exit.yaw);
-            player.camera.setYaw(exit.yaw);
+        } else if (ridingTrain) {
+          if (enterPressed) {
+            const exit = train.canExit() ? train.exitAtStation() : null;
+            if (exit) {
+              const ey = world.getGroundHeight(exit.x, exit.z);
+              player.controller.teleport(exit.x, ey, exit.z, exit.yaw);
+              player.camera.setYaw(exit.yaw);
+              player.setOnFoot(true);
+              cameraBlendPending = true;
+              ridingTrain = false;
+              save.updatePlayer({ x: exit.x, y: ey, z: exit.z, heading: exit.yaw });
+              bus.emit('onNotification', {
+                text: `U-Bahn ${exit.lineId} ausgestiegen · ${exit.station.name}`,
+                tone: 'info',
+                durationMs: 1800,
+              });
+            } else {
+              bus.emit('onNotification', {
+                text: 'U-Bahn hält nur an Stationen mit offenen Türen',
+                tone: 'info',
+                durationMs: 1800,
+              });
+            }
+          }
+        } else if (train.isOnRoof && (enterPressed || jumpPressed)) {
+          // Freiwillig vom Dach abspringen -> kurzer Ragdoll-Sturz.
+          const fall = train.dismountRoof();
+          if (fall) {
             player.setOnFoot(true);
+            player.controller.launchAirborne(fall.x, fall.y, fall.z, fall.heading);
+            player.controller.knockback(fall.vx, fall.vz, Math.max(1.6, Math.hypot(fall.vx, fall.vz)));
+            player.ragdoll.trigger(1.05, fall.vx, fall.vz);
             cameraBlendPending = true;
-            ridingTrain = false;
-            save.updatePlayer({ x: exit.x, y: ey, z: exit.z, heading: exit.yaw });
             bus.emit('onNotification', {
-              text: 'U-Bahn ausgestiegen',
-              tone: 'info',
-              durationMs: 1600,
-            });
-          } else {
-            bus.emit('onNotification', {
-              text: 'U-Bahn hält nur an Stationen mit offenen Türen',
+              text: 'Vom U-Bahn-Dach abgesprungen',
               tone: 'info',
               durationMs: 1800,
             });
@@ -1528,6 +1565,16 @@ async function boot(): Promise<void> {
         // Mitfahrt: der Zug bewegt den Spieler, keine Fußsteuerung.
         vehicles.manager.updateLodOnly(renderer.camera.position);
         airwater?.update(dt);
+      } else if (train?.isOnRoof === true) {
+        // Auf dem Waggondach mitfahren: Position folgt dem Zug, keine Fußphysik.
+        vehicles.manager.updateLodOnly(renderer.camera.position);
+        airwater?.update(dt);
+        const rp = train.getRoofPose();
+        if (rp) {
+          player.controller.teleport(rp.x, rp.y, rp.z, rp.heading);
+          player.rig.root.position.set(rp.x, rp.y, rp.z);
+          player.rig.root.rotation.set(0, rp.heading, 0);
+        }
       } else {
         player.update(dt);
         // Absprungpunkte: Betreten hebt den Spieler fuer den Fallschirm in die Hoehe.
@@ -1541,12 +1588,36 @@ async function boot(): Promise<void> {
       if (!milHeliActive) military?.update(dt);
       if (train) {
         train.update(dt);
-        for (const ev of train.takeEvents()) {
+        const roofFall = train.takeRoofFall();
+        if (roofFall) {
+          // Zu schnelle Kurve: Fliehkraft wirft den Spieler vom Dach (Ragdoll).
+          player.setOnFoot(true);
+          player.controller.launchAirborne(roofFall.x, roofFall.y, roofFall.z, roofFall.heading);
+          const fallSpeed = Math.max(2.2, Math.hypot(roofFall.vx, roofFall.vz) * 0.45);
+          player.controller.knockback(roofFall.vx, roofFall.vz, fallSpeed);
+          player.ragdoll.trigger(1.2, roofFall.vx, roofFall.vz);
+          cameraBlendPending = true;
           bus.emit('onNotification', {
-            text: `U-Bahn: ${ev.type === 'arrive' ? 'Ankunft' : 'Abfahrt'} ${ev.station.name}`,
-            tone: 'info',
-            durationMs: 1700,
+            text: 'Zu schnell in der Kurve – vom U-Bahn-Dach geflogen!',
+            tone: 'danger',
+            durationMs: 2800,
           });
+        }
+        for (const ev of train.takeEvents()) {
+          const lineId = ev.lineId;
+          if (ev.type === 'depart') {
+            bus.emit('onNotification', {
+              text: `Ansage U-Bahn ${lineId}: Nächster Halt ${ev.nextStation?.name ?? ev.station.name}.`,
+              tone: 'info',
+              durationMs: 3000,
+            });
+          } else {
+            bus.emit('onNotification', {
+              text: `Ansage U-Bahn ${lineId}: ${ev.station.name} – Türen öffnen.`,
+              tone: 'info',
+              durationMs: 2600,
+            });
+          }
         }
       }
       // Debug-Kamera streamt die Chunks um ihren Blickpunkt (nur für Tests/Screenshots).
@@ -1713,6 +1784,10 @@ async function boot(): Promise<void> {
         const cam = train.getRideCamera();
         renderer.camera.position.set(cam.px, cam.py, cam.pz);
         renderer.camera.lookAt(cam.tx, cam.ty, cam.tz);
+      } else if (train?.isOnRoof) {
+        const cam = train.getRoofCamera();
+        renderer.camera.position.set(cam.px, cam.py, cam.pz);
+        renderer.camera.lookAt(cam.tx, cam.ty, cam.tz);
       }
       viewpointSystem?.applyCamera();
       multiplayer?.update(dt);
@@ -1843,10 +1918,19 @@ async function boot(): Promise<void> {
               const canExit = train.canExit();
               ui.setTrainInfo(
                 canExit
-                  ? `U-Bahn · ${td.stationName} · Türen offen – [F] aussteigen`
-                  : `U-Bahn → ${td.nextStationName} · noch ${Math.max(0, Math.round(td.nextStationDistance))} m · [F] an Station`,
+                  ? `U-Bahn ${rp.lineId} · ${td.stationName} · Türen offen – [F] aussteigen`
+                  : `U-Bahn ${rp.lineId} → Nächster Halt ${td.nextStationName} · noch ${Math.max(0, Math.round(td.nextStationDistance))} m · [F] an Station`,
               );
               save.updatePlayer({ x: rp.x, y: ry, z: rp.z, heading: rp.heading, medkits: player.controller.medkits });
+            } else if (train?.isOnRoof) {
+              const rp = train.getRoofPose();
+              if (rp) {
+                ui.setPlayerPose(rp.x, rp.z, rp.heading);
+                ui.setTrainInfo(
+                  `U-Bahn ${rp.lineId} · Auf dem Dach · ${Math.max(0, Math.round(rp.speed * 3.6))} km/h – [F] oder Sprung abspringen`,
+                );
+                save.updatePlayer({ x: rp.x, y: rp.y, z: rp.z, heading: rp.heading, medkits: player.controller.medkits });
+              }
             } else {
               const pos = player.controller.position;
               const yaw = player.camera.yaw;
@@ -3684,7 +3768,7 @@ async function boot(): Promise<void> {
     isInterior: () => interiors?.isInside === true,
     getInteriorId: () => interiors?.insideId ?? null,
     getInSafehouse: () => interiors?.isInside === true && interiors?.insideId == null,
-    getInTunnel: () => train?.isRiding === true,
+    getInTunnel: () => train?.isHidingFromPolice === true,
     getMusicEnabled: () => save.state.settings.musicEnabled,
     getPoliceAudio: (listenerX, listenerZ) => police.getAudioState(listenerX, listenerZ),
     getUiMode: () => ({
@@ -3730,7 +3814,7 @@ async function boot(): Promise<void> {
     root: appElement,
   });
 
-  // Wiederholbare Nebenmissionen (10 Aufträge über die Stadt): blockieren sich mit Story/Mission/Job.
+  // Wiederholbare Nebenmissionen (11 Aufträge über die Stadt, inkl. U-Bahn-Kurier): blockieren sich mit Story/Mission/Job.
   sideMissions = new SideMissionSystem({
     scene: renderer.scene,
     bus,
@@ -3741,6 +3825,7 @@ async function boot(): Promise<void> {
     save,
     root: appElement,
     getGroundHeight: (x, z) => world.getGroundHeight(x, z),
+    getTrainRide: () => (train?.isRiding ? train.getRiderPose() : null),
     isBlocked: () =>
       storyMissions?.isActive() === true ||
       story?.isStoryActive() === true ||
@@ -4013,6 +4098,7 @@ async function boot(): Promise<void> {
     onState: (state) => ui?.setNavigation(state),
     onRoute: (points) => ui?.setNaviRoute(points),
     getRouteOverride: () => races?.getTrackRoutePoints() ?? null,
+    isInVehicle: () => vehicles?.manager.active != null && !vehicles.manager.active.physics.destroyed,
   });
 
   resolveNaviTarget = (): NavTarget | null => {

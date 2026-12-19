@@ -222,7 +222,7 @@ test('Firmen: Kauf, Anzahl und Tagesaufgaben', () => {
   assert.equal(career.getViews().find((view) => view.id === 'business-tasks')!.unlocked, true);
 });
 
-test('Nebenmissionen: Anzahl, Wiederholungen und alle 10 Arten', () => {
+test('Nebenmissionen: Anzahl, Wiederholungen und alle 11 Arten', () => {
   const { save, career } = setup();
   const first = SIDE_MISSION_ORDER[0]!;
   const completed: Record<string, number> = {};
@@ -233,7 +233,7 @@ test('Nebenmissionen: Anzahl, Wiederholungen und alle 10 Arten', () => {
   const views = career.getViews();
   assert.equal(views.find((view) => view.id === 'side-one')!.unlocked, true);
   assert.equal(views.find((view) => view.id === 'side-ten')!.progressText, '3/10');
-  assert.equal(views.find((view) => view.id === 'side-kinds')!.progressText, '1/10');
+  assert.equal(views.find((view) => view.id === 'side-kinds')!.progressText, '1/11');
   for (const id of SIDE_MISSION_ORDER) completed[id] = 1;
   save.updateSideMissions({ completed: completed as never, lastPlayed: first });
   save.save('manual');

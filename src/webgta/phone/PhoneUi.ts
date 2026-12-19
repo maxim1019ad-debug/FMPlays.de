@@ -9,6 +9,7 @@ import type {
 } from '../save/SaveManager';
 import type { MinimapData } from '../ui/minimapData';
 import { Minimap } from '../ui/Minimap';
+import { TRAIN_MAP_STATIONS } from '../train/trainMap';
 import { MapTools } from '../ui/mapTools';
 import { loadMapFilters, type MapFilterId, type MapSearchEntry } from '../ui/mapFilters';
 import { BUSINESS_ORDER, businessDoor } from '../business/businessData';
@@ -1249,6 +1250,24 @@ export class PhoneUi {
     const listTitle = el('p', 'wg-phone-section-title', 'Ziele antippen');
     wrap.appendChild(listTitle);
     const list = el('div', 'wg-phone-list');
+    // U-Bahn-Stationen (ab v7.2): direkt als Ziel wählbar, Linien sind auf der Karte gezeichnet.
+    const transitTitle = el('p', 'wg-phone-section-title', 'U-Bahn-Stationen · U1 / U2');
+    wrap.appendChild(transitTitle);
+    const transitList = el('div', 'wg-phone-list');
+    wrap.appendChild(transitList);
+    const addTransitRow = (icon: string, title: string, sub: string, x: number, z: number, label: string): void => {
+      const row = el('button', 'wg-phone-row');
+      row.type = 'button';
+      const ic = el('span', 'wg-phone-row__icon', icon);
+      const body = el('span', 'wg-phone-row__body');
+      body.append(el('strong', 'wg-phone-row__title', title), el('span', 'wg-phone-row__sub', sub));
+      row.append(ic, body);
+      row.addEventListener('click', () => this.selectWaypoint(x, z, label));
+      transitList.appendChild(row);
+    };
+    for (const station of TRAIN_MAP_STATIONS) {
+      addTransitRow('U', `U${station.lineId.slice(1)} · ${station.name}`, `Station · ${station.lineId} · Bahnsteig`, station.x, station.z, `U-Bahn ${station.lineId}: ${station.name}`);
+    }
     const addRow = (icon: string, title: string, sub: string, x: number, z: number, label: string): void => {
       const row = el('button', 'wg-phone-row');
       row.type = 'button';

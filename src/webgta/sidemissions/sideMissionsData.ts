@@ -13,10 +13,11 @@ export type SideMissionId =
   | 'pannenhilfe'
   | 'stadtfuehrer'
   | 'rennen-neon'
-  | 'beobachtung';
+  | 'beobachtung'
+  | 'u-bahn-kurier';
 
 export type SideMissionStepKind = 'reach' | 'interact' | 'checkpoint';
-export type SideMissionTravelMode = 'any' | 'car' | 'foot';
+export type SideMissionTravelMode = 'any' | 'car' | 'foot' | 'train';
 
 export interface SideMissionStepDef {
   kind: SideMissionStepKind;
@@ -509,6 +510,43 @@ export const SIDE_MISSION_DEFS: Readonly<Record<SideMissionId, SideMissionDef>> 
     doneLine: 'Das war ein wichtiger Hinweis. Hier, für deine Mühe.',
     repeatable: true,
   },
+  'u-bahn-kurier': {
+    id: 'u-bahn-kurier',
+    title: 'U-Bahn-Kurier',
+    tagline: 'Ein Paket mit der U1 zum Südbahnhof',
+    category: 'Nahverkehr',
+    contactName: 'Bahnsteig-Service',
+    contactRole: 'U-Bahn-Kurier Ostbahnhof',
+    start: { x: 596.9, z: 0, yaw: 0, radius: 8, label: 'U-Bahnsteig Ostbahnhof (U1)' },
+    steps: [
+      {
+        kind: 'reach',
+        x: 0,
+        z: 600,
+        radius: 14,
+        label: 'Mit der U1 zum Südbahnhof fahren',
+        hint: 'Steig in die U1 Richtung Südbahnhof ein und fahre als Fahrgast mit (Türen offen, F).',
+        mode: 'train',
+      },
+      {
+        kind: 'interact',
+        x: 0,
+        z: 596.9,
+        radius: 8,
+        holdSec: 1.5,
+        label: 'Paket am Bahnsteig Südbahnhof abgeben',
+        hint: 'Steig am Südbahnhof aus und gib das Paket am Bahnsteig ab (1,5 s).',
+        mode: 'any',
+      },
+    ],
+    timeLimitSec: 210,
+    reward: 240,
+    color: 0xffd24a,
+    accent: '#ffd24a',
+    startLine: 'Der Kurierdienst ist im Zug unterwegs – bring das Paket mit der U1 zum Südbahnhof.',
+    doneLine: 'Paket am Bahnsteig angekommen. Die U-Bahn war die schnellste Wahl.',
+    repeatable: true,
+  },
 };
 
 export const SIDE_MISSION_ORDER: readonly SideMissionId[] = [
@@ -522,6 +560,7 @@ export const SIDE_MISSION_ORDER: readonly SideMissionId[] = [
   'stadtfuehrer',
   'rennen-neon',
   'beobachtung',
+  'u-bahn-kurier',
 ];
 
 const SIDE_MISSION_IDS = new Set<string>(SIDE_MISSION_ORDER);
@@ -552,6 +591,7 @@ export function createDefaultSideMissionsSave(): SideMissionsSave {
       stadtfuehrer: 0,
       'rennen-neon': 0,
       beobachtung: 0,
+      'u-bahn-kurier': 0,
     },
     lastPlayed: null,
   };

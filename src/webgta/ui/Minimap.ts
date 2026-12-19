@@ -2,6 +2,7 @@ import type { MinimapData, MinimapRoad } from './minimapData';
 import { searchRadiusForLevel } from '../police/gtaSearch';
 import { BUSINESS_DEFS, BUSINESS_ORDER, businessDoor } from '../business/businessData';
 import { defaultMapFilters, type MapFilterState, type MapSearchEntry } from './mapFilters';
+import { TRAIN_MAP_LINES, TRAIN_MAP_STATIONS } from '../train/trainMap';
 
 /** Sichtkegel einer Polizeieinheit (für die Minimap). */
 export interface MinimapSightCone {
@@ -440,6 +441,18 @@ export class Minimap {
     for (const marker of this.gangMarkers) {
       push({ label: marker.label, x: marker.x, z: marker.z, category: 'gangs', icon: '⚔', color: marker.color, sublabel: 'Bande' });
     }
+    for (const station of TRAIN_MAP_STATIONS) {
+      const line = TRAIN_MAP_LINES.find((entry) => entry.id === station.lineId);
+      push({
+        label: `U-Bahn ${station.lineId} · ${station.name}`,
+        x: station.x,
+        z: station.z,
+        category: 'poi',
+        icon: 'U',
+        color: line?.color ?? '#ffd24a',
+        sublabel: `U-Bahn · ${line?.name ?? 'Linie'}`,
+      });
+    }
     return out;
   }
 
@@ -523,6 +536,57 @@ export class Minimap {
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(pre, srcX, srcY, srcW, srcH, 0, 0, size, size);
     }
+
+    // U-Bahn-Linien und Stationen (U1 Ringlinie gelb, U2 Innenlinie cyan).
+    ctx.save();
+    this.roundRectPath(ctx, 0, 0, size, size, CORNER_RADIUS);
+    ctx.clip();
+    for (const line of TRAIN_MAP_LINES) {
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(sx(line.points[0]!.x), sy(line.points[0]!.z));
+      for (let i = 1; i < line.points.length; i += 1) {
+        ctx.lineTo(sx(line.points[i]!.x), sy(line.points[i]!.z));
+      }
+      ctx.lineWidth = Math.max(4.4, size * 0.026);
+      ctx.strokeStyle = 'rgba(4, 9, 18, 0.85)';
+      ctx.stroke();
+      ctx.lineWidth = Math.max(2.2, size * 0.013);
+      ctx.strokeStyle = line.color;
+      ctx.stroke();
+    }
+    for (const line of TRAIN_MAP_LINES) {
+      for (const station of line.stations) {
+        const stX = sx(station.x);
+        const stY = sy(station.z);
+        if (stX < -6 || stY < -6 || stX > size + 6 || stY > size + 6) continue;
+        const r = Math.max(2.8, size * 0.012);
+        ctx.beginPath();
+        ctx.arc(stX, stY, r + 1.4, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(4, 9, 18, 0.95)';
+        ctx.fill();
+        ctx.beginPath();
+        ctx.arc(stX, stY, r, 0, Math.PI * 2);
+        ctx.fillStyle = '#f4f8ff';
+        ctx.fill();
+        ctx.lineWidth = Math.max(1.4, r * 0.5);
+        ctx.strokeStyle = line.color;
+        ctx.stroke();
+        if (scale > 0.105 && stX > 8 && stY > 8 && stX < size - 8 && stY < size - 8) {
+          const label = station.name;
+          ctx.font = '700 8px "Segoe UI", system-ui, sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'bottom';
+          ctx.lineWidth = 2.4;
+          ctx.strokeStyle = 'rgba(4, 9, 18, 0.95)';
+          ctx.strokeText(label, stX, stY - r - 2);
+          ctx.fillStyle = line.color;
+          ctx.fillText(label, stX, stY - r - 2);
+        }
+      }
+    }
+    ctx.restore();
 
     // Route: dunkles Casing + helle Linie, danach Pfeilspitzen-Richtung.
     if (this.route) {

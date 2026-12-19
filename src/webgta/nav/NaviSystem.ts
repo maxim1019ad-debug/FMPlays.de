@@ -2,7 +2,8 @@ import type * as THREE from 'three';
 import type { World } from '../world';
 import { NaviMarker } from './NaviMarker';
 import type { NavRoute, NavTarget, NaviHudState, RoutePoint } from './navTypes';
-import { getNextInstruction, planRoute } from './routePlan';
+import { getNextInstruction } from './routePlan';
+import { planRouteWithTransit } from '../train/transitPlan';
 
 export interface NaviSystemOptions {
   scene: import('three').Scene;
@@ -13,6 +14,8 @@ export interface NaviSystemOptions {
   onRoute: (points: readonly RoutePoint[] | null) => void;
   /** Optionale Linie (z. B. aktive Rennstrecke), die die Route auf der Karte ersetzt. */
   getRouteOverride?: () => readonly RoutePoint[] | null;
+  /** Im Fahrzeug: U-Bahn nur nehmen, wenn sie klar schneller ist als das Auto. */
+  isInVehicle?: () => boolean;
 }
 
 export interface NaviPose {
@@ -35,6 +38,7 @@ export class NaviSystem {
   private readonly onState: NaviSystemOptions['onState'];
   private readonly onRoute: NaviSystemOptions['onRoute'];
   private readonly getRouteOverride: NaviSystemOptions['getRouteOverride'];
+  private readonly isInVehicle: NaviSystemOptions['isInVehicle'];
   private readonly marker: NaviMarker;
 
   private target: NavTarget | null = null;
@@ -54,6 +58,7 @@ export class NaviSystem {
     this.onState = options.onState;
     this.onRoute = options.onRoute;
     this.getRouteOverride = options.getRouteOverride;
+    this.isInVehicle = options.isInVehicle;
     this.marker = new NaviMarker(options.scene);
   }
 
@@ -98,7 +103,12 @@ export class NaviSystem {
       Math.hypot(pose.x - this.routeFromX, pose.z - this.routeFromZ) > RECOMPUTE_DISTANCE;
 
     if (needsRoute) {
-      this.route = planRoute({ x: pose.x, z: pose.z }, { x: target.x, z: target.z }, this.world.graph);
+      this.route = planRouteWithTransit(
+        { x: pose.x, z: pose.z },
+        { x: target.x, z: target.z },
+        this.world.graph,
+        { inVehicle: this.isInVehicle?.() === true },
+      ).route;
       this.routeFromX = pose.x;
       this.routeFromZ = pose.z;
       this.routeTargetId = targetKey;

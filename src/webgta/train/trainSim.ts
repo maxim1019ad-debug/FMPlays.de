@@ -1,6 +1,6 @@
 /**
- * Reine U-Bahn-Simulation (ohne Three/DOM, testbar):
- * - fährt auf der Spline (TrainRoute) mit Beschleunigen/Bremsen
+ * Reine U-Bahn-Simulation eines einzelnen Zuges (ohne Three/DOM, testbar):
+ * - fährt auf der Spline (TrainRoute) mit Beschleunigen/Bremsen, optional rückwärts
  * - hält an jeder Station, öffnet Türen für eine Haltezeit
  * - Ein-/Aussteigen nur, wenn der Zug an einer Station steht und die Türen offen sind
  */
@@ -12,13 +12,24 @@ export const TRAIN_BRAKE = 2.6; // m/s²
 export const TRAIN_DWELL_SEC = 6;
 export const TRAIN_BOARD_RANGE = 11;
 
+export type TrainDirection = 1 | -1;
+
 export interface TrainEvent {
   type: 'arrive' | 'depart';
   station: TrainStation;
+  /** Index der Station in route.stations. */
+  index: number;
+  /** Bei Abfahrt: nächste Station (für die Ansage). */
+  nextStation?: TrainStation;
+}
+
+function mod(value: number, length: number): number {
+  return ((value % length) + length) % length;
 }
 
 export class TrainSim {
   readonly route: TrainRoute;
+  readonly direction: TrainDirection;
   /** Bogenlänge der Zugspitze/Frontwagenmitte. */
   s: number;
   speed = 0;
@@ -28,22 +39,29 @@ export class TrainSim {
   stationIndex = 0;
   private pendingEvents: TrainEvent[] = [];
 
-  constructor(route: TrainRoute = createTrainRoute()) {
+  constructor(route: TrainRoute = createTrainRoute(), direction: TrainDirection = 1, startIndex?: number) {
     this.route = route;
-    this.s = route.stations[0]!.s;
-    this.stationIndex = 0;
-    // Startet mit offenen Türen an der ersten Station, damit der Spieler einsteigen kann.
+    this.direction = direction;
+    const last = route.stations.length - 1;
+    const start = startIndex ?? (direction === 1 ? 0 : last);
+    this.stationIndex = Math.max(0, Math.min(last, start));
+    const station = route.stations[this.stationIndex]!;
+    this.s = station.s;
+    // Startet mit offenen Türen an der Startstation, damit der Spieler einsteigen kann.
     this.dwell = TRAIN_DWELL_SEC;
     this.doorsOpen = true;
   }
 
-  /** Nächste Station vor dem Zug (Index + Vorwärtsdistanz). */
+  /** Nächste Station vor dem Zug (Index + Entfernung in Fahrtrichtung). */
   nextStation(): { index: number; station: TrainStation; distance: number } {
     let bestIndex = 0;
     let bestDist = Infinity;
     for (let i = 0; i < this.route.stations.length; i += 1) {
       const station = this.route.stations[i]!;
-      let d = forwardDistance(this.route.length, this.s, station.s);
+      let d =
+        this.direction === 1
+          ? forwardDistance(this.route.length, this.s, station.s)
+          : forwardDistance(this.route.length, station.s, this.s);
       // Direkt an der eigenen Station (Türen zu) nicht als „nächste“ werten.
       if (d < 1.5 && i === this.stationIndex) d = this.route.length;
       if (d < bestDist) {
@@ -65,7 +83,14 @@ export class TrainSim {
         this.dwell = 0;
         this.doorsOpen = false;
         const station = this.route.stations[this.stationIndex];
-        if (station) this.pendingEvents.push({ type: 'depart', station });
+        if (station) {
+          this.pendingEvents.push({
+            type: 'depart',
+            station,
+            index: this.stationIndex,
+            nextStation: this.nextStation().station,
+          });
+        }
       }
       return;
     }
@@ -78,7 +103,7 @@ export class TrainSim {
       this.stationIndex = next.index;
       this.dwell = TRAIN_DWELL_SEC;
       this.doorsOpen = true;
-      this.pendingEvents.push({ type: 'arrive', station: next.station });
+      this.pendingEvents.push({ type: 'arrive', station: next.station, index: next.index });
       return;
     }
     // Geschwindigkeitsprofil: rechtzeitig bremsen, damit der Zug genau an der Station hält.
@@ -91,10 +116,10 @@ export class TrainSim {
     } else if (this.speed > targetSpeed) {
       this.speed = Math.max(targetSpeed, this.speed - TRAIN_BRAKE * safeDt);
     }
-    this.s = (this.s + this.speed * safeDt) % this.route.length;
+    this.s = mod(this.s + this.speed * safeDt * this.direction, this.route.length);
   }
 
-  /** Liefert die nächste Station, an der der Zug stehen bleibt und Türen offen hat. */
+  /** Station, an der der Zug gerade steht und Türen offen hat (Bahnsteignähe prüfen). */
   boardableStation(px: number, pz: number): TrainStation | null {
     if (!this.doorsOpen || this.speed > 0.2 || this.dwell <= 0) return null;
     const station = this.route.stations[this.stationIndex];
