@@ -6,7 +6,7 @@ import { getSample, preloadSamples, startBuffer, type SampleName } from '../audi
  * nicht geladen werden kann. Einmal-Effekte räumen sich selbst auf.
  */
 
-export type GunSoundKind = 'pistol' | 'smg' | 'shotgun' | 'revolver' | 'rifle' | 'sniper';
+export type GunSoundKind = 'pistol' | 'smg' | 'shotgun' | 'revolver' | 'rifle' | 'sniper' | 'pdw' | 'carbine';
 export type SirenKind = 'wail' | 'yelp' | 'hilo' | 'pulse';
 
 /** Dauerhafte Rausch-Stimme (Feuer-Knistern, Wasserstrahl). */
@@ -456,6 +456,8 @@ export class AudioEngine {
       revolver: { noiseGain: 0.62, duration: 0.26, cutoff: 1900, thump: 110, thumpGain: 0.42 },
       rifle: { noiseGain: 0.46, duration: 0.14, cutoff: 2800, thump: 170, thumpGain: 0.26 },
       sniper: { noiseGain: 0.82, duration: 0.5, cutoff: 1100, thump: 70, thumpGain: 0.5 },
+      pdw: { noiseGain: 0.34, duration: 0.09, cutoff: 3500, thump: 210, thumpGain: 0.16 },
+      carbine: { noiseGain: 0.55, duration: 0.2, cutoff: 2300, thump: 130, thumpGain: 0.34 },
     }[kind];
 
     const source = ctx.createBufferSource();

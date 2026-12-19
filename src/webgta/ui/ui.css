@@ -814,6 +814,68 @@
   text-shadow: 0 0 10px rgba(0, 0, 0, 0.85);
 }
 
+/* Nachladebalken (über dem Fadenkreuz, v4.1) */
+.wg-reload {
+  position: absolute;
+  left: 50%;
+  top: calc(50% + 44px);
+  transform: translateX(-50%);
+  width: 92px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s linear;
+}
+
+.wg-reload.is-active {
+  opacity: 1;
+}
+
+.wg-reload__track {
+  display: block;
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(7, 11, 22, 0.72);
+  border: 1px solid rgba(125, 211, 252, 0.5);
+  overflow: hidden;
+}
+
+.wg-reload__fill {
+  display: block;
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #38d9ff, #7dffb2);
+}
+
+.wg-reload.is-active .wg-reload__fill {
+  animation: wg-reload-fill var(--wg-reload-dur, 1.2s) linear forwards;
+}
+
+.wg-reload__label {
+  font-family: var(--wg-mono, ui-monospace, monospace);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #bfe9ff;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+}
+
+@keyframes wg-reload-fill {
+  from { width: 0%; }
+  to { width: 100%; }
+}
+
+/* Drive-by: breiter FEUER-Knopf im Fahrzeug (v4.1) */
+.wg-ctl.is-drive-by .wg-ctl-btn--fire {
+  background: rgba(255, 63, 164, 0.42);
+  border-color: #ff3fa4;
+  box-shadow: 0 0 12px rgba(255, 63, 164, 0.55);
+}
+
 /* Toasts */
 .wg-toasts {
   position: absolute;

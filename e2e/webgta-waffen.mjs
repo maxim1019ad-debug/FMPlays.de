@@ -1,4 +1,4 @@
-// Browser-Test Waffen & Ausrüstung (v4.3): Ammu-Neon betreten, kaufen (Waffen, Rüstung, Upgrade,
+// Browser-Test Waffen & Ausrüstung (v4.4): Ammu-Neon betreten, kaufen (Waffen, Rüstung, Upgrade,
 // Munition), im Schießstand mit zwei neuen Waffen schießen, Waffenrad. Zwei Handy-Formate,
 // Screenshots unter docs/. Voraussetzungen wie in e2e/README.md.
 import { chromium } from 'playwright';
@@ -51,7 +51,7 @@ async function runViewport(browser, label, viewport, mobile) {
   const rangeShot = path.join(ROOT, 'docs', `webgta-waffen-schiessstand-${label}.png`);
 
   const version = await page.evaluate(() => document.querySelector('.wg-menu-version')?.textContent?.trim() ?? '');
-  check(`${label}: Startmenü zeigt v4.3`, version === 'v4.3', version);
+  check(`${label}: Startmenü zeigt v4.4`, version === 'v4.4', version);
 
   await page.evaluate(() => document.querySelector('.wg-start-new')?.click());
   await page.waitForFunction(() => window.__webgta.ui?.isPlaying === true, null, { timeout: 30000 });

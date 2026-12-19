@@ -115,6 +115,9 @@ export const AMMO_PRICES: Readonly<Record<WeaponId, number>> = {
   molotov: 25,
   grenade: 35,
   flashbang: 30,
+  smoke: 25,
+  pdw: 30,
+  carbine: 42,
 };
 
 /** Legacy-Preise (SMG, Schrotflinte) + alle neuen Waffen. */

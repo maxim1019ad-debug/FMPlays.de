@@ -7,6 +7,13 @@ import { applyAimAssistDirection } from './aimAssist';
 import { rayBoxes, type WorldBox } from './collision';
 import { coverSpreadMultiplier, type CoverFireMode } from './cover';
 import {
+  DRIVE_BY_DAMAGE_MULTIPLIER,
+  canDriveByWeapon,
+  driveByAimDirection,
+  driveBySpreadAngle,
+  nextDriveByWeapon,
+} from './driveBy';
+import {
   emptyLoadout,
   effectiveAimZoom,
   effectiveMagazineSize,
@@ -46,6 +53,23 @@ export interface CombatInput {
   nextWeaponPressed: boolean;
   /** Mausrad: negativ = vorige Waffe, positiv = nächste Waffe. */
   wheel: number;
+}
+
+export interface DriveByFrameContext {
+  /** Auge/Bezugspunkt des Fahrers (Fahrzeugmitte auf Fensterhöhe). */
+  eye: THREE.Vector3;
+  /** Fahrtrichtung des Fahrzeugs. */
+  forward: THREE.Vector3;
+  right: THREE.Vector3;
+  up: THREE.Vector3;
+  /** Mündung an der Fahrzeugseite. */
+  muzzle: THREE.Vector3;
+  /** Eigengeschwindigkeit in m/s (Streuung). */
+  speed: number;
+  /** Fahrzeug erlaubt Drive-by (Auto/LKW/Bus, nicht Boot/Flugzeug/Motorrad)? */
+  vehicleAllowed: boolean;
+  /** Auto-Ziel (Körpermitte) oder null = in Fahrtrichtung schießen. */
+  aimPoint: THREE.Vector3 | null;
 }
 
 export interface CombatFrameContext {
@@ -307,6 +331,7 @@ export class CombatSystem {
     if (state.magazine >= effectiveMagazineSize(def, this.loadout) || state.reserve <= 0) return;
     this.reloadTotal = def.reloadTime;
     this.reloadTimer = def.reloadTime;
+    this.bus?.emit('onReload', { weaponId: this.current, reloading: true, durationSec: def.reloadTime });
   }
 
   private finishReload(): void {
@@ -319,7 +344,83 @@ export class CombatSystem {
     state.reserve -= take;
     this.reloadTimer = 0;
     this.reloadTotal = 0;
+    this.bus?.emit('onReload', { weaponId: this.current, reloading: false, durationSec: 0 });
     this.emitWeaponChange();
+  }
+
+  /**
+   * Drive-by aus dem Fahrzeug: erlaubte Waffen (Pistole/Revolver/SMG/PDW), eigene Munition,
+   * Nachladen, Auto-Ziel und Streuung nach Tempo. Gibt true zurück, wenn geschossen wurde.
+   */
+  updateDriveBy(dt: number, input: Pick<CombatInput, 'fireHeld' | 'firePressed' | 'aimHeld' | 'reloadPressed' | 'nextWeaponPressed' | 'wheel'>, ctx: DriveByFrameContext): boolean {
+    const step = Math.min(Math.max(dt, 0), 0.05);
+
+    // Waffe wechseln: nur unter den erlaubten, besessenen Drive-by-Waffen (Q / Mausrad / Waffe-Knopf).
+    if (input.nextWeaponPressed || input.wheel !== 0) {
+      const next = nextDriveByWeapon(this.ownedWeapons(), this.current);
+      if (next) this.equip(next);
+    }
+
+    const def = WEAPONS[this.current];
+    this.aiming = input.aimHeld && def.kind !== 'melee';
+
+    if (input.reloadPressed) this.startReload();
+    if (this.reloadTimer > 0) {
+      this.reloadTimer -= step;
+      if (this.reloadTimer <= 0) this.finishReload();
+    }
+    this.cooldown = Math.max(0, this.cooldown - step);
+    this.bloom = Math.max(0, this.bloom - def.spreadRecoveryPerSec * step);
+
+    if (this.cooldown > 0 || this.reloadTimer > 0) return false;
+    if (!ctx.vehicleAllowed || !canDriveByWeapon(this.current)) return false;
+    const wantsFire = def.automatic ? input.fireHeld : input.firePressed;
+    if (!wantsFire) return false;
+    const state = this.states[this.current];
+    if (!isGun(this.current) || state.magazine <= 0) {
+      if (state.reserve > 0) this.startReload();
+      else if (input.firePressed) this.audio?.playUiClick(180);
+      return false;
+    }
+
+    // Zielrichtung: Auto-Ziel oder Fahrtrichtung, danach Streuung nach Tempo und Bloom.
+    const base = driveByAimDirection(ctx.eye, ctx.aimPoint, ctx.forward);
+    this.aimForward.set(base.x, base.y, base.z);
+    const spreadRad = driveBySpreadAngle(this.current, ctx.speed, this.aiming) + this.bloom * DEG_TO_RAD;
+    this.bloom = Math.min(MAX_BLOOM, this.bloom + def.spreadBloom);
+    this.cooldown = def.fireInterval;
+    state.magazine -= 1;
+
+    const frame: CombatFrameContext = {
+      eye: ctx.eye,
+      forward: this.aimForward,
+      right: ctx.right,
+      up: ctx.up,
+      muzzle: ctx.muzzle,
+      moveFactor: 0,
+    };
+    const hit = this.fireHitscan(spreadRad, def.damage * DRIVE_BY_DAMAGE_MULTIPLIER, def.range, frame, true);
+    this.computeShotDirection(frame, spreadRad, this.shotDir);
+
+    const silenced = hasSilencer(this.loadout, def.id);
+    if (!silenced) this.vfx.spawnMuzzleFlash(ctx.muzzle, this.shotDir, { size: def.muzzleSize });
+    this.vfx.spawnSmoke(ctx.muzzle, { count: 1, size: 0.28, life: 0.4, rise: 0.4, brightness: 0.32, speed: 0.35 });
+    if (!silenced && typeof this.vfx.spawnShell === 'function') {
+      this.vfx.spawnShell(ctx.muzzle, this.shotDir, ctx.right);
+    }
+    if (def.sound && def.sound !== 'melee' && def.sound !== 'throw') {
+      this.audio?.playGunshot(def.sound);
+    }
+    this.callbacks.onWeaponKick(0.45);
+    this.bus?.emit('onWeaponFire', {
+      weaponId: def.id,
+      ammoInMagazine: state.magazine,
+      origin: { x: ctx.muzzle.x, y: ctx.muzzle.y, z: ctx.muzzle.z },
+      direction: { x: this.shotDir.x, y: this.shotDir.y, z: this.shotDir.z },
+      hit,
+    });
+    if (this.current === def.id) this.emitWeaponChange();
+    return true;
   }
 
   update(dt: number, input: CombatInput, ctx: CombatFrameContext): void {

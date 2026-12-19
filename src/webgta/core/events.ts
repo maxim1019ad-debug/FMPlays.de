@@ -22,7 +22,10 @@ export type WeaponId =
   | 'sniper'
   | 'molotov'
   | 'grenade'
-  | 'flashbang';
+  | 'flashbang'
+  | 'smoke'
+  | 'pdw'
+  | 'carbine';
 
 export type WantedOutcome = 'none' | 'busted' | 'wasted';
 
@@ -93,6 +96,8 @@ export interface WebGtaEvents {
     hit: boolean;
   };
   onWeaponChange: { weaponId: WeaponId; ammoInMagazine: number; reserveAmmo: number };
+  /** Nachladen gestartet/beendet (für den sichtbaren Nachladebalken im HUD). */
+  onReload: { weaponId: WeaponId; reloading: boolean; durationSec: number };
   onDamage: {
     targetId: string;
     targetKind: 'player' | 'npc' | 'vehicle' | 'prop';

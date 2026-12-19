@@ -1,6 +1,7 @@
 import type { EventBus } from '../core/EventBus';
 import type { WebGtaEvents } from '../core/events';
 import { WEAPONS } from '../player/playerConfig';
+import { damageFlashStrength, relativeDamageAngle } from '../player/damageIndicator';
 import { heatToSave, type GameSave } from '../save/SaveManager';
 import {
   MISSION_STATUS_LABELS,
@@ -111,6 +112,7 @@ export class Hud {
   private readonly hitmarkerEl: HTMLDivElement;
   private readonly vignetteEl: HTMLDivElement;
   private readonly damageArrowEl: HTMLDivElement;
+  private readonly reloadEl: HTMLDivElement;
   private readonly oxygenEl: HTMLDivElement;
   private readonly oxygenFill: HTMLSpanElement;
   private readonly oxygenValue: HTMLSpanElement;
@@ -174,6 +176,8 @@ export class Hud {
   private tutorialRemaining = 0;
   private damageFlash = 0;
   private damageArrowRemaining = 0;
+  private reloadRemaining = 0;
+  private reloadingNow = false;
   private arrowRelAngle = 0;
   private hitRemaining = 0;
   private readonly toasts: ToastEntry[] = [];
@@ -402,6 +406,13 @@ export class Hud {
     this.damageArrowEl = make('div', 'wg-dmg-arrow', this.root);
     const arrowShape = make('span', undefined, this.damageArrowEl);
     arrowShape.textContent = '▲';
+
+    // --- Nachladebalken (über dem Fadenkreuz, sichtbarer Fortschritt)
+    this.reloadEl = make('div', 'wg-reload', this.root);
+    this.reloadEl.setAttribute('aria-hidden', 'true');
+    const reloadTrack = make('span', 'wg-reload__track', this.reloadEl);
+    make('span', 'wg-reload__fill', reloadTrack);
+    make('span', 'wg-reload__label', this.reloadEl).textContent = 'NACHLADEN';
 
     // --- Deckungsanzeige (unten mittig)
     this.coverEl = make('div', 'wg-cover-indicator', this.root);
@@ -856,6 +867,15 @@ export class Hud {
       }
     }
 
+    // Nachladebalken: läuft über die Nachladezeit, dann ausblenden.
+    if (this.reloadRemaining > 0) {
+      this.reloadRemaining = Math.max(0, this.reloadRemaining - safeDt);
+      if (this.reloadRemaining <= 0 && this.reloadingNow) {
+        this.reloadingNow = false;
+        this.reloadEl.classList.remove('is-active');
+      }
+    }
+
     // Schadens-Vignette + Richtungspfeil
     if (this.damageFlash > 0 || this.damageArrowRemaining > 0) {
       if (this.damageFlash > 0) this.damageFlash = Math.max(0, this.damageFlash - safeDt * 1.7);
@@ -974,6 +994,23 @@ export class Hud {
       bus.on('onDamage', (payload) => {
         if (payload.targetKind !== 'player') return;
         this.triggerDamage(payload.amount, payload.position.x, payload.position.z);
+      }),
+    );
+
+    this.unsubscribers.push(
+      bus.on('onReload', ({ reloading, durationSec }) => {
+        this.reloadingNow = reloading;
+        if (reloading) {
+          const duration = Math.max(0.1, Number.isFinite(durationSec) ? durationSec : 1);
+          this.reloadRemaining = duration + 0.15;
+          this.reloadEl.style.setProperty('--wg-reload-dur', `${duration.toFixed(2)}s`);
+          this.reloadEl.classList.remove('is-active');
+          // Reflow erzwingen, damit die Animation neu startet.
+          void this.reloadEl.offsetWidth;
+          this.reloadEl.classList.add('is-active');
+        } else {
+          this.reloadRemaining = Math.min(this.reloadRemaining, 0.12);
+        }
       }),
     );
 
@@ -1123,15 +1160,11 @@ export class Hud {
   }
 
   private triggerDamage(amount: number, sourceX: number, sourceZ: number): void {
-    const strength = Math.max(0.25, Math.min(0.9, 0.3 + amount / 60));
+    const strength = damageFlashStrength(amount);
     this.damageFlash = Math.max(this.damageFlash, strength);
-    this.damageArrowRemaining = 1.1;
-    const dx = sourceX - this.playerX;
-    const dz = sourceZ - this.playerZ;
-    if (dx * dx + dz * dz > 0.01) {
-      const worldAngle = Math.atan2(dx, dz);
-      this.arrowRelAngle = worldAngle - this.playerHeading;
-    }
+    this.damageArrowRemaining = 1.3;
+    const rel = relativeDamageAngle(sourceX, sourceZ, this.playerX, this.playerZ, this.playerHeading);
+    if (rel !== null) this.arrowRelAngle = rel;
     // Sofort sichtbar machen, auch wenn update erst im nächsten Frame läuft.
     this.vignetteEl.style.opacity = String(strength);
     this.lastVignetteOpacity = Math.round(strength * 25) / 25;

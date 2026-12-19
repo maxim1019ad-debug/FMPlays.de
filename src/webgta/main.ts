@@ -63,6 +63,7 @@ import type { WorldBox } from './player/collision';
 import type { WeaponId } from './core/events';
 import { PLAYER_START, WEAPON_ORDER, WEAPONS } from './player/playerConfig';
 import { PlayerModule } from './player/PlayerModule';
+import { canDriveByVehicle, canDriveByWeapon, firstDriveByWeapon } from './player/driveBy';
 import { PoliceSystem, WANTED_THRESHOLDS } from './police';
 import { PrisonSystem } from './police/PrisonSystem';
 import { EmergencySystem } from './emergency/EmergencySystem';
@@ -746,8 +747,12 @@ async function boot(): Promise<void> {
   /** Anzeige-Pose für Minimap/HUD (drinnen: Türposition in der Stadt). */
   const displayPose = { x: 0, z: 0, heading: 0 };
 
+    // Rauchgranate blockiert Polizei-Sicht/Feuer.
+  police.setSmokeCheck((x, z) => player.throwables.smokeBlockedAt(x, z));
+
   // Nach dem Aussteigen den Spieler an die freie Stelle neben dem Auto setzen.
   bus.on('onVehicleExit', ({ vehicleId }) => {
+    if (ui) ui.touch.root.classList.remove('is-drive-by');
     const entry = vehicles.manager.vehicles.find((candidate) => candidate.id === vehicleId);
     if (!entry) return;
     const physics = entry.physics;
@@ -783,6 +788,7 @@ async function boot(): Promise<void> {
   // Beim Einsteigen Fahrzeugzustand für den Spielstand sichern und Kamera überblenden.
   bus.on('onVehicleEnter', ({ vehicleId }) => {
     cameraBlendPending = true;
+    if (ui) ui.touch.root.classList.add('is-drive-by');
     const entry = vehicles.manager.vehicles.find((candidate) => candidate.id === vehicleId);
     if (!entry) return;
     const physics = entry.physics;
@@ -1262,6 +1268,17 @@ async function boot(): Promise<void> {
       } else if (activeVehicle) {
         vehicles.update(dt);
         airwater?.update(dt);
+        // Drive-by aus dem Auto (Pistole/Revolver/SMG/PDW, eigene Munition, Auto-Ziel).
+        const vp = activeVehicle.physics;
+        player.updateVehicleCombat(dt, {
+          x: vp.x,
+          y: vp.y,
+          z: vp.z,
+          heading: vp.heading,
+          speed: vp.speed,
+          halfWidth: vp.spec.halfWidth,
+          category: vp.spec.category ?? null,
+        });
       } else if (ridingTrain) {
         // Mitfahrt: der Zug bewegt den Spieler, keine Fußsteuerung.
         vehicles.manager.updateLodOnly(renderer.camera.position);
@@ -3666,6 +3683,10 @@ async function boot(): Promise<void> {
         combo: player.combat.comboCount,
         throwCount: player.throwables.activeCount,
         fireZones: player.throwables.fireZoneCount,
+        smokeZones: player.throwables.smokeZoneCount,
+        driveByWeapon: canDriveByWeapon(player.combat.weaponId),
+        driveByOwned: [...save.state.weapons.owned].filter((id) => canDriveByWeapon(id)),
+        driveByReady: firstDriveByWeapon(save.state.weapons.owned),
         armor: player.controller.armor,
         firstPerson: player.camera.isFirstPerson,
         wheelOpen: player.weaponWheel.isOpen,
@@ -3686,6 +3707,23 @@ async function boot(): Promise<void> {
       },
       openWheel: () => player.weaponWheel.openWheel(true),
       closeWheel: () => player.weaponWheel.closeWheel(),
+      driveBy: () => {
+        const active = vehicles.manager.active;
+        return {
+          inVehicle: active !== null,
+          vehicleAllowed: active ? canDriveByVehicle(active.physics.spec.category ?? null) : false,
+          weaponId: player.combat.weaponId,
+          weaponAllowed: canDriveByWeapon(player.combat.weaponId),
+          smokeZones: player.throwables.smokeZoneCount,
+        };
+      },
+      throwables: () => ({
+        active: player.throwables.activeCount,
+        fireZones: player.throwables.fireZoneCount,
+        smokeZones: player.throwables.smokeZoneCount,
+      }),
+      // Debug: Rauchgranate an einer Stelle zünden (Browser-Test).
+      smokeAt: (x: number, z: number) => player.throwables.smokeBlockedAt(x, z),
     },
     getState: () => ({
       phase: dayState.phase,

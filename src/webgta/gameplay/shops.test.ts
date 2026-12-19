@@ -56,6 +56,9 @@ function baseContext(overrides: Partial<ShopContext> = {}): ShopContext {
       molotov: { magazine: 0, reserve: 0 },
       grenade: { magazine: 0, reserve: 0 },
       flashbang: { magazine: 0, reserve: 0 },
+      smoke: { magazine: 0, reserve: 0 },
+      pdw: { magazine: 24, reserve: 96 },
+      carbine: { magazine: 12, reserve: 48 },
     },
     ...overrides,
   };

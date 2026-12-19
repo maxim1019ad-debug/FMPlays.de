@@ -9,7 +9,7 @@ import type { WeaponId } from '../core/events';
 export const GAME_TITLE = 'WEB GTA';
 export const GAME_SUBTITLE = 'NEON BAY';
 /** Spielversion (sichtbar im Start- und Pausenmenü); pro Update-Chat +0.1. */
-export const WEBGTA_VERSION = 'v4.3';
+export const WEBGTA_VERSION = 'v4.4';
 export const GAME_TAGLINE = 'Open-World-Action in Neon Bay';
 
 /** Fiktive Waffennamen – identisch mit player/playerConfig.ts. */
@@ -26,6 +26,9 @@ export const WEAPON_LABELS: Readonly<Record<WeaponId, string>> = {
   molotov: 'Molotowcocktail',
   grenade: 'Handgranate',
   flashbang: 'Blendgranate',
+  smoke: 'Rauchgranate',
+  pdw: 'Wespe P-9',
+  carbine: 'Luchs K-5',
 };
 
 export const TUTORIAL_DESKTOP =
@@ -159,7 +162,22 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Waffe ziehen / wechseln', 'Q oder 1–4'],
       ['Schießen', 'Linke Maustaste'],
       ['Zielen', 'Rechte Maustaste'],
-      ['Nachladen', 'R'],
+      ['Nachladen', 'R (Balken über dem Fadenkreuz)'],
+      ['Deckung', 'G an Wand, Ecke oder Auto – Zielen = über die Deckung schauen und schießen, sonst blind'],
+      ['Ausweichen', 'Z / Alt – kurzer Sprung zur Seite, halber Schaden'],
+      ['Neue Waffen', 'Wespe P-9 (schnelle PDW), Luchs K-5 (Karabiner, halbautomatisch), Rauchgranate (Sichtschutz) – im Ammu-Neon kaufbar'],
+      ['Drive-by', 'Im Auto mit Pistole, Revolver, Vesper MK-2 oder Wespe P-9: Linksklick / FEUER schießt zur Seite auf das nächste Ziel'],
+      ['Schadensanzeige', 'Roter Pfeil am Bildschirmrand zeigt die Richtung des Angreifers'],
+    ],
+  },
+  {
+    title: 'Drive-by (aus dem Auto)',
+    rows: [
+      ['Erlaubte Waffen', 'Kestrel 9, Blackwood .44, Vesper MK-2, Wespe P-9 (keine Schrotflinte, kein Scharfschützengewehr)'],
+      ['Erlaubte Fahrzeuge', 'Autos, Pickups, LKW, Busse und Baustellenfahrzeuge – nicht auf Motorrad, Fahrrad, Boot, Flugzeug oder Helikopter'],
+      ['PC', 'Während der Fahrt Linke Maustaste halten (Feuer), Q wechselt die Waffe, R lädt nach'],
+      ['Handy', 'FEUER-Knopf rechts unten – Auto-Ziel nimmt das nächste Ziel in Fahrtrichtung, weiterfahren mit dem Joystick'],
+      ['Munition', 'Es wird die eigene Munition der Waffe verbraucht'],
     ],
   },
   {
@@ -285,3 +303,7 @@ export const TOUCH_BUTTON_LABELS = {
   dodge: 'AUSW',
   light: 'LICHT',
 } as const;
+
+export const DRIVE_BY_TOUCH_LABEL = 'Drive-by: FEUER';
+export const DRIVE_BY_DESKTOP_LABEL = 'Drive-by: Linksklick';
+

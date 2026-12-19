@@ -351,3 +351,12 @@ Fortschrittsanzeigen sind DOM/CSS (`src/webgta/jobs2/jobs2.css`); Fahrzeuge, Br�
 Wasserwerfer und Patienten nutzen die bereits vorhandenen Fahrzeug-, Feuer- und
 Figuren-Modelle aus dem Code sowie die bestehenden CC0-Kl채nge. Alles steht wie der 체brige
 Spielcode unter CC0 1.0.
+## Kampf-Update: neue Waffen, Drive-by und Taktik (v4.4)
+
+Es wurden **keine neuen Assets** hinzugef체gt oder ersetzt. Die Modelle von Wespe P-9, Luchs K-5
+und Rauchgranate, der Rauch, M체ndungsfeuer und Explosionen bestehen aus Code-Geometrie bzw.
+Partikeln in `src/webgta/player/PlayerRig.ts`, `src/webgta/player/Throwables.ts` und
+`src/webgta/gfx/Vfx.ts`; die Sounds f체r PDW und Karabiner werden synthetisch per WebAudio
+erzeugt (`src/webgta/core/AudioEngine.ts`). Neue HUD-Elemente (Nachladebalken, Schadenspfeil)
+und die Drive-by-Hervorhebung des Feuerknopfs sind reines CSS in `src/webgta/ui/ui.css`.
+Alles steht wie der 체brige Spielcode unter CC0 1.0.

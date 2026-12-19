@@ -44,7 +44,7 @@ test('Spieler laeuft vom Startpunkt frei los und die Weltgrenze deckt die Stadt 
 
 test('Waffenplan: 4 Schnellplätze zuerst (Fäuste, Pistole, SMG, Schrotflinte), danach die neuen Waffen', () => {
   assert.deepEqual(WEAPON_ORDER.slice(0, 4), ['fists', 'pistol', 'smg', 'shotgun']);
-  assert.equal(WEAPON_ORDER.length, 12);
+  assert.equal(WEAPON_ORDER.length, 15);
   assert.deepEqual(QUICK_SLOTS, ['fists', 'pistol', 'smg', 'shotgun']);
   assert.equal(WEAPONS.fists.slot, 1);
   assert.equal(WEAPONS.pistol.slot, 2);

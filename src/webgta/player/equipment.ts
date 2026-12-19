@@ -87,6 +87,9 @@ export const WEAPON_BASE_PRICES: Readonly<Record<WeaponId, number>> = {
   molotov: 120,
   grenade: 160,
   flashbang: 130,
+  smoke: 140,
+  pdw: 520,
+  carbine: 780,
 };
 
 export interface Loadout {

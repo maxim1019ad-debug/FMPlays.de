@@ -39,9 +39,10 @@ import { evaluatePurchase, getShopOptions, type ShopContext } from '../gameplay/
 const ALL_IDS: WeaponId[] = [
   'fists', 'pistol', 'smg', 'shotgun', 'knife', 'bat',
   'revolver', 'rifle', 'sniper', 'molotov', 'grenade', 'flashbang',
+  'smoke', 'pdw', 'carbine',
 ];
 
-test('Waffenprofile: alle 12 Waffen haben ein vollständiges, eigenes Profil', () => {
+test('Waffenprofile: alle 15 Waffen haben ein vollständiges, eigenes Profil', () => {
   assert.deepEqual([...WEAPON_ORDER], ALL_IDS);
   assert.deepEqual([...QUICK_SLOTS], ['fists', 'pistol', 'smg', 'shotgun']);
   const seen = new Set<string>();
@@ -68,12 +69,15 @@ test('Waffenprofile: alle 12 Waffen haben ein vollständiges, eigenes Profil', (
   assert.ok(WEAPONS.revolver.magazineSize <= 8);
   assert.ok(WEAPONS.rifle.damage > WEAPONS.smg.damage);
   // Wurfwaffen und Nahkampf sind korrekt einsortiert.
-  for (const id of ['molotov', 'grenade', 'flashbang'] as const) assert.ok(isThrowable(id));
+  for (const id of ['molotov', 'grenade', 'flashbang', 'smoke'] as const) assert.ok(isThrowable(id));
   for (const id of ['fists', 'knife', 'bat'] as const) assert.ok(isMelee(id));
   assert.ok(isGun('sniper') && isGun('shotgun'));
   assert.ok(!usesAmmo('knife') && !usesAmmo('bat') && usesAmmo('rifle'));
   assert.ok((WEAPONS.molotov.blastRadius ?? 0) > 0 && (WEAPONS.grenade.blastDamage ?? 0) > 0);
   assert.ok((WEAPONS.flashbang.blindSeconds ?? 0) > 0 && (WEAPONS.flashbang.blastRadius ?? 0) > 0);
+  assert.ok((WEAPONS.smoke.smokeSeconds ?? 0) > 0 && (WEAPONS.smoke.blastRadius ?? 0) > 0);
+  assert.ok(WEAPONS.pdw.automatic && WEAPONS.pdw.fireInterval < WEAPONS.smg.fireInterval);
+  assert.ok(!WEAPONS.carbine.automatic && WEAPONS.carbine.damage > WEAPONS.pistol.damage);
   for (const id of ALL_IDS) {
     assert.ok(typeof AMMO_PICKUP_AMOUNTS[id] === 'number' && AMMO_PICKUP_AMOUNTS[id] >= 0, `${id}: Aufsammelmenge`);
   }
@@ -162,7 +166,7 @@ test('Shop: Waffen, Munition, Upgrades und Rüstung kaufen', () => {
   });
 
   const opts = getShopOptions('weaponShop', ctx());
-  for (const id of ['knife', 'bat', 'revolver', 'rifle', 'sniper', 'molotov', 'grenade', 'flashbang'] as const) {
+  for (const id of ['knife', 'bat', 'revolver', 'rifle', 'sniper', 'molotov', 'grenade', 'flashbang', 'smoke', 'pdw', 'carbine'] as const) {
     const opt = opts.find((o) => o.id === `buy:${id}`);
     assert.ok(opt, `Kaufoption fehlt: ${id}`);
     assert.ok(opt.enabled, `Kaufoption deaktiviert: ${id}`);

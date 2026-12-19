@@ -98,7 +98,7 @@ export const PLAYER_TUNING = {
  */
 export const PLAYER_START = { x: -24, z: 10, yaw: Math.PI };
 
-export type GunKind = 'pistol' | 'smg' | 'shotgun' | 'revolver' | 'rifle' | 'sniper';
+export type GunKind = 'pistol' | 'smg' | 'shotgun' | 'revolver' | 'rifle' | 'sniper' | 'pdw' | 'carbine';
 export type WeaponSoundKind = GunKind | 'melee' | 'throw';
 export type AmmoType = 'none' | 'melee' | '9mm' | '44' | 'smg9' | '556' | '762' | '12g' | 'throwable';
 
@@ -156,6 +156,8 @@ export interface WeaponDefinition {
   blastDamage?: number;
   /** Wurfwaffe: Blenddauer (Blendgranate) in Sekunden. */
   blindSeconds?: number;
+  /** Wurfwaffe: Rauchdauer (Rauchgranate) in Sekunden. */
+  smokeSeconds?: number;
   /** Beschreibung fürs Ladenmenü. */
   description: string;
 }
@@ -178,6 +180,9 @@ export const WEAPON_ORDER: readonly WeaponId[] = [
   'molotov',
   'grenade',
   'flashbang',
+  'smoke',
+  'pdw',
+  'carbine',
 ];
 
 /** Schnellplätze 1–4 (Tasten 1–4). */
@@ -517,6 +522,89 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDefinition>> = {
     blindSeconds: 3,
     description: 'Wurf mit Bogenanzeige: blendet Gegner in der Nähe kurz.',
   },
+  smoke: {
+    ...BASE,
+    id: 'smoke',
+    slot: 13,
+    name: 'Rauchgranate',
+    shortName: 'RAUCH',
+    kind: 'throwable',
+    ammoType: 'throwable',
+    damage: 0,
+    fireInterval: 0.85,
+    reloadTime: 0,
+    magazineSize: 0,
+    startReserve: 2,
+    maxReserve: 6,
+    spreadHip: 0,
+    spreadAim: 0,
+    spreadBloom: 0,
+    spreadRecoveryPerSec: 0,
+    recoilPitch: 0,
+    recoilYaw: 0,
+    range: 20,
+    aimZoom: 1,
+    muzzleSize: 0,
+    sound: 'throw',
+    fuse: 1.1,
+    blastRadius: 6.5,
+    blastDamage: 0,
+    smokeSeconds: 8,
+    description: 'Wurf mit Bogenanzeige: dichter Rauch blockiert Sicht und Polizei-Feuer für einige Sekunden.',
+  },
+  pdw: {
+    ...BASE,
+    id: 'pdw',
+    slot: 14,
+    name: 'Wespe P-9',
+    shortName: 'WESPE P-9',
+    kind: 'projectile',
+    ammoType: 'smg9',
+    damage: 12,
+    fireInterval: 0.068,
+    reloadTime: 1.35,
+    magazineSize: 24,
+    startReserve: 96,
+    maxReserve: 216,
+    spreadHip: 1.7,
+    spreadAim: 0.65,
+    spreadBloom: 0.2,
+    spreadRecoveryPerSec: 8,
+    recoilPitch: 0.5,
+    recoilYaw: 0.35,
+    range: 105,
+    aimZoom: 1.1,
+    projectileSpeed: 165,
+    automatic: true,
+    muzzleSize: 0.32,
+    sound: 'pdw',
+    description: 'Kompakte Maschinenpistole: sehr schnell, kaum Rückstoß, mobil – auch für Drive-by.',
+  },
+  carbine: {
+    ...BASE,
+    id: 'carbine',
+    slot: 15,
+    name: 'Luchs K-5',
+    shortName: 'LUCHS K-5',
+    ammoType: '556',
+    damage: 38,
+    fireInterval: 0.24,
+    reloadTime: 1.7,
+    magazineSize: 12,
+    startReserve: 48,
+    maxReserve: 144,
+    spreadHip: 1.3,
+    spreadAim: 0.2,
+    spreadBloom: 0.75,
+    spreadRecoveryPerSec: 6.5,
+    recoilPitch: 1.9,
+    recoilYaw: 0.55,
+    range: 150,
+    aimZoom: 1.65,
+    muzzleSize: 0.46,
+    sound: 'carbine',
+    description: 'Halbautomatischer Karabiner: präzise Einzelschüsse auf mittlere Distanz.',
+  },
 };
 
 /** Munitions-Pickup: Menge pro Waffe (Reserve). */
@@ -533,6 +621,9 @@ export const AMMO_PICKUP_AMOUNTS: Readonly<Record<WeaponId, number>> = {
   molotov: 1,
   grenade: 1,
   flashbang: 1,
+  smoke: 1,
+  pdw: 48,
+  carbine: 24,
 };
 
 export const DEG_TO_RAD = Math.PI / 180;

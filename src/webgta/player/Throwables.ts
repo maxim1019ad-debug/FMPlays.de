@@ -105,10 +105,20 @@ interface FireZone {
   fxTimer: number;
 }
 
+/** Rauchwolke der Rauchgranate (blockiert Sicht/Polizei-Feuer). */
+interface SmokeZone {
+  x: number;
+  z: number;
+  radius: number;
+  timeLeft: number;
+  fxTimer: number;
+}
+
 export interface ThrowCallbacks {
   onExplosion?: (x: number, y: number, z: number, radius: number) => void;
   onFlash?: (x: number, y: number, z: number, radius: number, seconds: number) => void;
   onHitTarget?: (killed: boolean) => void;
+  onSmoke?: (x: number, y: number, z: number, radius: number, seconds: number) => void;
 }
 
 const MAX_THROWN = 6;
@@ -123,12 +133,13 @@ export class Throwables {
   private readonly targets: TargetRegistry;
   private readonly active: ActiveThrow[] = [];
   private readonly zones: FireZone[] = [];
+  private readonly smokeZones: SmokeZone[] = [];
   private readonly previewLine: THREE.Line;
   private readonly previewPositions: Float32Array;
   private readonly previewGeometry: THREE.BufferGeometry;
   private readonly geometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.Material[] = [];
-  private readonly meshesByWeapon: Record<'molotov' | 'grenade' | 'flashbang', THREE.Mesh>;
+  private readonly meshesByWeapon: Record<'molotov' | 'grenade' | 'flashbang' | 'smoke', THREE.Mesh>;
 
   constructor(options: {
     audio: AudioEngine | null;
@@ -149,11 +160,13 @@ export class Throwables {
     const darkMat = new THREE.MeshStandardMaterial({ color: 0x2c3a2c, roughness: 0.5, metalness: 0.45 });
     const flashMat = new THREE.MeshStandardMaterial({ color: 0xbfc4cc, roughness: 0.35, metalness: 0.7 });
     const glassMat = new THREE.MeshStandardMaterial({ color: 0x3f7a4a, roughness: 0.25, metalness: 0.1, emissive: 0x163a1f, emissiveIntensity: 0.5 });
-    this.materials.push(darkMat, flashMat, glassMat);
+    const smokeMat = new THREE.MeshStandardMaterial({ color: 0x8a94a0, roughness: 0.55, metalness: 0.4, emissive: 0x2a3138, emissiveIntensity: 0.4 });
+    this.materials.push(darkMat, flashMat, glassMat, smokeMat);
     this.meshesByWeapon = {
       molotov: new THREE.Mesh(bottleGeo, glassMat),
       grenade: new THREE.Mesh(bodyGeo, darkMat),
       flashbang: new THREE.Mesh(canGeo, flashMat),
+      smoke: new THREE.Mesh(canGeo, smokeMat),
     };
     for (const mesh of Object.values(this.meshesByWeapon)) mesh.visible = false;
 
@@ -176,6 +189,35 @@ export class Throwables {
 
   get fireZoneCount(): number {
     return this.zones.length;
+  }
+
+  get smokeZoneCount(): number {
+    return this.smokeZones.length;
+  }
+
+  /** Liegt (x, z) in einer aktiven Rauchwolke? (Sicht-/Feuerblockade) */
+  smokeBlockedAt(x: number, z: number): boolean {
+    for (let i = 0; i < this.smokeZones.length; i += 1) {
+      const zone = this.smokeZones[i]!;
+      const dx = x - zone.x;
+      const dz = z - zone.z;
+      if (dx * dx + dz * dz <= zone.radius * zone.radius) return true;
+    }
+    return false;
+  }
+
+  /** Ist die Sichtlinie zwischen zwei Punkten durch Rauch blockiert? (Mitte der Strecke prüfen) */
+  smokeBlocksLine(ax: number, az: number, bx: number, bz: number): boolean {
+    if (this.smokeZones.length === 0) return false;
+    const midX = (ax + bx) * 0.5;
+    const midZ = (az + bz) * 0.5;
+    if (this.smokeBlockedAt(midX, midZ)) return true;
+    const q1x = ax + (bx - ax) * 0.3;
+    const q1z = az + (bz - az) * 0.3;
+    if (this.smokeBlockedAt(q1x, q1z)) return true;
+    const q3x = ax + (bx - ax) * 0.7;
+    const q3z = az + (bz - az) * 0.7;
+    return this.smokeBlockedAt(q3x, q3z);
   }
 
   /** Zeigt die Bogenanzeige für die aktuelle Blickrichtung/Wurfwaffe. */
@@ -204,7 +246,7 @@ export class Throwables {
     const def = WEAPONS[weaponId];
     if (def.kind !== 'throwable') return false;
     if (this.active.length >= MAX_THROWN) return false;
-    const key = weaponId as 'molotov' | 'grenade' | 'flashbang';
+    const key = weaponId as 'molotov' | 'grenade' | 'flashbang' | 'smoke';
     const template = this.meshesByWeapon[key] ?? this.meshesByWeapon.grenade;
     const mesh = template.clone();
     mesh.visible = true;
@@ -309,6 +351,23 @@ export class Throwables {
       }
       if (zone.timeLeft <= 0) this.zones.splice(i, 1);
     }
+
+    // Rauchwolken (Rauchgranate): dichte graue Wolken, begrenzte Partikelzahl (handyfreundlich).
+    for (let i = this.smokeZones.length - 1; i >= 0; i -= 1) {
+      const zone = this.smokeZones[i]!;
+      zone.timeLeft -= step;
+      zone.fxTimer -= step;
+      if (zone.fxTimer <= 0 && zone.timeLeft > 0.8) {
+        zone.fxTimer = 0.26;
+        const a = Math.random() * Math.PI * 2;
+        const r = Math.random() * zone.radius * 0.75;
+        this.vfx.spawnSmoke(
+          { x: zone.x + Math.cos(a) * r, y: 0.5 + Math.random() * 0.7, z: zone.z + Math.sin(a) * r },
+          { count: 2, size: 2.2, life: 2.4, rise: 0.35, brightness: 0.5, speed: 0.5, color: [0.78, 0.8, 0.83] },
+        );
+      }
+      if (zone.timeLeft <= 0) this.smokeZones.splice(i, 1);
+    }
   }
 
   private explode(item: ActiveThrow, def: WeaponDefinition, callbacks: ThrowCallbacks): void {
@@ -329,6 +388,17 @@ export class Throwables {
       this.vfx.spawnSpark({ x: item.x, y: item.y + 0.2, z: item.z }, { count: 26, speed: 12, life: 0.35, color: [4, 4.6, 5] });
       this.audio?.playImpact(1.4, true);
       callbacks.onFlash?.(item.x, item.y, item.z, radius, def.blindSeconds ?? 3);
+      return;
+    }
+    if (item.weaponId === 'smoke') {
+      const seconds = def.smokeSeconds ?? 8;
+      this.smokeZones.push({ x: item.x, z: item.z, radius, timeLeft: seconds, fxTimer: 0 });
+      this.vfx.spawnSmoke(
+        { x: item.x, y: item.y + 0.3, z: item.z },
+        { count: 8, size: 2.4, life: 2.4, rise: 0.5, brightness: 0.52, speed: 1.2, color: [0.78, 0.8, 0.83] },
+      );
+      this.audio?.playImpact(0.6, false);
+      callbacks.onSmoke?.(item.x, item.y, item.z, radius, seconds);
       return;
     }
     // Handgranate
@@ -372,6 +442,7 @@ export class Throwables {
     for (const item of this.active) item.mesh.removeFromParent();
     this.active.length = 0;
     this.zones.length = 0;
+    this.smokeZones.length = 0;
     this.previewLine.visible = false;
   }
 

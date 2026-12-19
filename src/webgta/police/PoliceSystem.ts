@@ -36,6 +36,15 @@ import {
 } from './onFoot';
 import { TIRE_IDS, findTireHit, tireWorldPosition, type TireTarget } from '../vehicle/tires';
 import {
+  carDriveByDamage,
+  flankDirection,
+  officerMayFire,
+  registerOfficerShot,
+  shouldCarDriveBy,
+  tickOfficerBurst,
+  type BurstState,
+} from './tactics';
+import {
   SPIKE_STRIP_HALF_LENGTH,
   computeStealth,
   motorcyclesForLevel,
@@ -236,6 +245,8 @@ interface PoliceOfficer {
   loadout: OfficerLoadout;
   gear: { group: THREE.Group; helmet: THREE.Mesh; shield: THREE.Mesh; vest: THREE.Mesh; gun: THREE.Mesh };
   fromSwat: boolean;
+  /** Feuerstoß/Pause-Taktik (v4.1). */
+  burst: BurstState;
 }
 
 interface WeaponDrop {
@@ -341,6 +352,9 @@ export class PoliceSystem {
   private presetName: string;
 
   private readonly cars: PoliceCar[] = [];
+  /** Rauch-Prüfung (Rauchgranate) und Abklingzeiten für Polizei-Drive-by (v4.1). */
+  private smokeCheck: ((x: number, z: number) => boolean) | null = null;
+  private readonly carShotCooldowns = new Map<number, number>();
   private readonly motos: MotoUnit[] = [];
   private readonly swatVan: SwatVanUnit;
   private readonly officers: PoliceOfficer[] = [];
@@ -807,6 +821,7 @@ export class PoliceSystem {
         lastZ: 0,
         stuckTimer: 0,
         loadout: 'pistol',
+        burst: { shots: 0, pauseTimer: 0 },
         gear,
         fromSwat: false,
       };
@@ -1124,6 +1139,19 @@ export class PoliceSystem {
         durationMs: 3000,
       });
     }
+  }
+
+  /** Rauch-Prüfung von außen setzen (Rauchgranate blockiert Sicht/Feuer der Polizei). */
+  setSmokeCheck(check: ((x: number, z: number) => boolean) | null): void {
+    this.smokeCheck = check;
+  }
+
+  private lineSmokeBlocked(ax: number, az: number, bx: number, bz: number): boolean {
+    if (!this.smokeCheck) return false;
+    for (const t of [0.3, 0.5, 0.7]) {
+      if (this.smokeCheck(ax + (bx - ax) * t, az + (bz - az) * t)) return true;
+    }
+    return false;
   }
 
   /** Straßennässe 0..1 aus dem Wetter (Regen = weniger Tempo, längere Bremswege). */
@@ -1543,6 +1571,7 @@ export class PoliceSystem {
     this.manageUnits(step);
     this.updateCrewDeploy(step);
     this.updateOfficers(step);
+    this.updateCarDriveBy(step);
     this.updateWeaponDrops(step);
     this.updateBusted(step);
     this.updateCarVisuals(step);
@@ -2378,6 +2407,8 @@ export class PoliceSystem {
     officer.z = z;
     officer.yaw = yaw ?? this.random() * Math.PI * 2;
     officer.fireTimer = 0.9 + this.random() * 0.9;
+    officer.burst.shots = 0;
+    officer.burst.pauseTimer = 0;
     officer.deadTimer = 0;
     officer.fromCar = -1;
     officer.stamina = 1;
@@ -2604,16 +2635,12 @@ export class PoliceSystem {
         officer.stamina = move.stamina;
         let ux = dx / dist;
         let uz = dz / dist;
-        // SWAT: koordiniertes Vorgehen – zwei Beamte umlaufen die Flanken, zwei drängen frontal.
-        if (officer.loadout === 'swat' && dist > 5 && !this.poseOnFoot) {
-          const side = officer.index % 2 === 0 ? 1 : -1;
-          const perpX = dz / dist;
-          const perpZ = -dx / dist;
-          const tx = dx + perpX * side * Math.min(8, dist * 0.6);
-          const tz = dz + perpZ * side * Math.min(8, dist * 0.6);
-          const tl = Math.hypot(tx, tz) || 1;
-          ux = tx / tl;
-          uz = tz / tl;
+        // Taktik: SWAT umläuft die Flanken; ab 2 Sternen flankiert jeder zweite Beamte
+        // (Schusswechsel nur mit Feuerpause, v4.1).
+        if (dist > 5 && !this.poseOnFoot && (officer.loadout === 'swat' || (level >= 2 && officer.index % 2 === 1))) {
+          const flank = flankDirection(dx, dz, officer.index, dist, officer.loadout === 'swat' ? 8 : 5);
+          ux = flank.x;
+          uz = flank.z;
         } else if (officer.loadout === 'swat' && officer.index % 2 === 0) {
           // Zu Fuß: SWAT rückt mit Schild langsamer und direkter vor.
           ux = dx / dist;
@@ -2660,16 +2687,68 @@ export class PoliceSystem {
       officer.group.rotation.y = officer.yaw;
       officer.target.center.set(officer.x, officer.y + 1.15, officer.z);
 
-      // Schießen nur bei höherer Fahndung (ab 2 Sternen), nicht auf Tuchfühlung.
-      if (shouldOfficerShoot(level, dist) && dist <= weapon.shootRange) {
+      // Schießen nur bei höherer Fahndung (ab 2 Sternen), nicht auf Tuchfühlung,
+      // mit Feuerpause und nicht durch Rauch.
+      tickOfficerBurst(officer.burst, step);
+      const smokeBlocked = this.lineSmokeBlocked(officer.x, officer.z, this.poseX, this.poseZ);
+      if (shouldOfficerShoot(level, dist) && dist <= weapon.shootRange && officerMayFire(officer.burst, smokeBlocked)) {
         officer.fireTimer -= step;
         if (officer.fireTimer <= 0) {
           officer.fireTimer = cfg.officerFireInterval * weapon.fireIntervalMul * (0.8 + this.random() * 0.5);
           this.officerShoot(officer, dist, weapon);
+          registerOfficerShot(officer.burst, this.random);
         }
+      } else if (smokeBlocked) {
+        officer.fireTimer = Math.max(officer.fireTimer, 0.4);
       } else {
         officer.fireTimer = Math.max(officer.fireTimer, 0.55);
       }
+    }
+  }
+
+  /**
+   * Polizei-Fahrzeuge im Vorbeifahren (Drive-by): ab 2 Sternen schießt ein verfolgendes
+   * Polizeiauto gelegentlich auf das Spielerfahrzeug, mit sichtbarem Mündungsfeuer und Leuchtspur.
+   */
+  private updateCarDriveBy(step: number): void {
+    for (let i = 0; i < this.cars.length; i += 1) {
+      const car = this.cars[i]!;
+      const cooldown = Math.max(0, (this.carShotCooldowns.get(i) ?? 0) - step);
+      this.carShotCooldowns.set(i, cooldown);
+      if (!car.active || car.physics.destroyed || car.mode !== 'pursue') continue;
+      const dx = this.poseX - car.physics.x;
+      const dz = this.poseZ - car.physics.z;
+      const dist = Math.hypot(dx, dz);
+      const blocked = this.lineSmokeBlocked(car.physics.x, car.physics.z, this.poseX, this.poseZ);
+      if (
+        !shouldCarDriveBy({
+          level: this.wantedSystem.level,
+          onFoot: this.poseOnFoot,
+          dist,
+          carSpeed: Math.abs(car.physics.speed),
+          blockedBySmoke: blocked,
+          cooldown,
+        })
+      ) {
+        continue;
+      }
+      this.carShotCooldowns.set(i, 1.3 + this.random() * 1.1);
+      const sin = Math.sin(car.physics.heading);
+      const cos = Math.cos(car.physics.heading);
+      const sx = car.physics.x + sin * 1.3 + cos * 0.8;
+      const sz = car.physics.z + cos * 1.3 - sin * 0.8;
+      const sy = this.world.getGroundHeight(car.physics.x, car.physics.z) + 1.0;
+      const ty = this.poseY + 1.0;
+      this.vfx.spawnMuzzleFlash({ x: sx, y: sy, z: sz }, { x: dx, y: ty - sy, z: dz }, { size: 0.36 });
+      this.vfx.spawnTracer({ x: sx, y: sy, z: sz }, { x: this.poseX, y: ty, z: this.poseZ });
+      if (this.random() < 0.45) {
+        this.player.applyPlayerDamage(carDriveByDamage(this.random), 'police:driveby', {
+          x: this.poseX,
+          y: ty,
+          z: this.poseZ,
+        });
+      }
+      this.audio?.playGunshot('pistol');
     }
   }
 

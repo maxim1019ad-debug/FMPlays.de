@@ -499,6 +499,9 @@ const DEFAULT_WEAPON_SLOTS: Record<WeaponId, WeaponSlotSave> = {
   molotov: { magazine: 0, reserve: 2 },
   grenade: { magazine: 0, reserve: 2 },
   flashbang: { magazine: 0, reserve: 2 },
+  smoke: { magazine: 0, reserve: 2 },
+  pdw: { magazine: 24, reserve: 96 },
+  carbine: { magazine: 12, reserve: 48 },
 };
 
 const MAX_WEAPON_AMMO = 999;
@@ -697,6 +700,9 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
         molotov: { ...DEFAULT_WEAPON_SLOTS.molotov },
         grenade: { ...DEFAULT_WEAPON_SLOTS.grenade },
         flashbang: { ...DEFAULT_WEAPON_SLOTS.flashbang },
+        smoke: { ...DEFAULT_WEAPON_SLOTS.smoke },
+        pdw: { ...DEFAULT_WEAPON_SLOTS.pdw },
+        carbine: { ...DEFAULT_WEAPON_SLOTS.carbine },
       },
     },
     wanted: { level: 0, heat: 0, inPursuit: false },

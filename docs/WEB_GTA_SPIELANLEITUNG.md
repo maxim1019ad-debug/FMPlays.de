@@ -360,12 +360,17 @@ Rückstoß, Reichweite, Munitionstyp) und eigenem Sound, Mündungsfeuer, Hülsen
 | Molotowcocktail | Wurfwaffe | Bogenanzeige beim Zielen, brennt eine Fläche |
 | Handgranate | Wurfwaffe | Bogenanzeige, explodiert nach kurzer Zündzeit im Umkreis |
 | Blendgranate | Wurfwaffe | Bogenanzeige, blendet Polizei/Gegner kurz (Feuer pausiert) |
+| **Rauchgranate** (ab v4.4) | Wurfwaffe | Wirft für ~8 Sekunden eine dichte Rauchwolke: blockiert Zielhilfe, Polizei-Feuer und Drive-by, ideal zur Flucht |
+| **Wespe P-9** (ab v4.4) | PDW / Maschinenpistole | Sehr schnell (Feuerrate 0,068 s), kaum Rückstoß, 24 Schuss Magazin, 9-mm-Munition – auch für Drive-by |
+| **Luchs K-5** (ab v4.4) | Karabiner | Halbautomatisch, präzise auf mittlere Distanz, 12 Schuss, 5,56-mm-Munition, Zielzoom 1,65× |
 
 Dazu kommen die bekannten **Fäuste**, **Kestrel 9 (Pistole)**, **Vesper MK-2 (SMG)** und
 **Bellwether 12 (Schrotflinte)**. Mit **R** lädst du nach (mit Animation), Wurfwaffen haben
 kein Magazin (Anzahl steht im HUD als „Stk“). Der dritte Nahkampfschlag in Folge ist ein Finisher.
 Schleiche dich mit dem Messer von hinten an ein Ziel, das dich nicht bemerkt, und drücke Feuer
 für den lautlosen Takedown.
+
+Preise der neuen Waffen (v4.4): **Wespe P-9** 520 $, **Luchs K-5** 780 $, **Rauchgranate** 140 $.
 
 **Schutz und Ausrüstung** (in Ammu-Neon kaufbar):
 - **Schutzweste** (250 $): füllt dein **Schild** sofort auf 100. Das Schild steht im HUD direkt neben dem Leben.
@@ -385,10 +390,11 @@ automatisch). Rechts vorne steht ein **Munitionsautomat**: für 15 $ füllt er e
 in der Hand nach.
 
 **Kampf-Feinschliff:** Zielen über die rechte Schulter oder in **Egoperspektive** (**V**),
-Deckung (**G**), **Ausweichen** (**Z**/Alt, am Handy **AUSW**), Nachladen mit Animation,
-**Waffenrad** (Tab halten am PC, **RAD** am Handy), Munitionsanzeige im HUD, Trefferfeedback
-(Funken, kleiner Rauch, Einschusslöcher) und Munition aufsammeln. Im Multiplayer bleiben Waffen
-host-sicher (keine Cheats).
+Deckung (**G**), **Ausweichen** (**Z**/Alt, am Handy **AUSW**), Nachladen mit Animation
+(und sichtbarem **Nachladebalken** über der Waffe), **Waffenrad** (Tab halten am PC, **RAD** am Handy),
+Munitionsanzeige im HUD, **Schadensindikator** (roter Pfeil + Vignette aus der Trefferrichtung),
+Trefferfeedback (Funken, kleiner Rauch, Einschusslöcher), **Drive-by** (ab v4.4) und Munition
+aufsammeln. Im Multiplayer bleiben Waffen host-sicher (keine Cheats).
 
 Screenshots: `docs/webgta-waffen-laden-390x844.png`, `docs/webgta-waffen-laden-844x390.png`,
 `docs/webgta-waffen-schiessstand-390x844.png`, `docs/webgta-waffen-schiessstand-844x390.png`.
@@ -1751,3 +1757,85 @@ den Weg, und oben im Bild erscheint das **Job-Panel** mit Restzeit, Aufgabe und 
   nach Neuladen erhalten, keine JS-Fehler. Screenshots `docs/webgta-jobs2-*.png`.
 - e2e-Skript: `e2e/webgta-jobs2.mjs` (in der Freebuff-VM nicht lokal mit Playwright
   ausgeführt, Ablauf im Cloud-Browser nachgestellt).
+
+## Kampf-Update: neue Waffen, Drive-by und Taktik (ab v4.4)
+
+### Neue Waffen im Ammu-Neon
+
+| Waffe | Slot | Preis | Profil |
+| --- | --- | --- | --- |
+| **Rauchgranate** | 13 | 140 $ | Wurfwaffe mit Bogenanzeige, kein Schaden: ~8 s dichte Rauchwolke (Radius ~6,5 m). Blockiert Zielhilfe, Polizei-Feuer und Polizei-Drive-by. Im Rauch siehst du selbst schlechter – kurz halten oder weiterlaufen. |
+| **Wespe P-9** (PDW) | 14 | 520 $ | Maschinenpistole, vollautomatisch, Schaden 12, Feuerrate 0,068 s, Magazin 24, Reserve 96, sehr wenig Rückstoß, 9-mm-Munition (`smg9`), auch für Drive-by. |
+| **Luchs K-5** (Karabiner) | 15 | 780 $ | Halbautomatischer Karabiner, Schaden 38, Feuerrate 0,24 s, Magazin 12, Reserve 48, Reichweite 110 m, Zielzoom 1,65×, 5,56-mm-Munition (`556`). |
+
+Alle drei stehen an der Theke in Ammu-Neon (nach Fortschritt frei, man braucht nur Geld),
+erscheinen im **Waffenrad** (Tab am PC, **RAD** am Handy) und in der Schnellwahl (**Q** / Mausrad).
+Die bisherigen Waffen (Pistole, SMG, Schrotflinte, Revolver, Sturmgewehr, Präzisionsgewehr,
+Messers, Schläger, Molotow, Handgranate, Blendgranate) behalten ihre Werte.
+
+### Drive-by aus dem Fahrzeug
+
+- **Erlaubte Fahrzeuge:** Autos, Pickups, LKW, Busse, Baustellenfahrzeuge. **Nicht:** Motorrad,
+  Fahrrad, Anhänger, Zug, Boot, Flugzeug, Helikopter.
+- **Erlaubte Waffen:** Kestrel 9 (Pistole), Blackwood .44 (Revolver), Vesper MK-2 (SMG), Wespe P-9 (PDW).
+  Schrotflinte und Präzisionsgewehr gehen im Auto nicht.
+- **Bedienung:** Im Auto **Feuer** drücken/halten (PC: linke Maustaste; Handy: der **FEUER**-Knopf wird
+  im Fahrzeug hervorgehoben). Die Waffe wird automatisch nur unter den erlaubten, besessenen
+  Drive-by-Waffen gewechselt (**Q**, Mausrad, Waffe-Knopf). **R** lädt im Auto nach (mit Balken).
+  Fahren (W/S/A/D bzw. Joystick + Gas) geht gleichzeitig.
+- **Zielhilfe:** Die Zielhilfe sucht automatisch das nächste Ziel im weiten Kegel um die
+  Fahrtrichtung (bis ~32 m). Rauchwolken blockieren die Zielhilfe.
+- **Schaden und Munition:** 85 % des normalen Waffenschadens, Streuung nimmt mit dem Tempo zu
+  (langsam fahren = präziser). Es wird die eigene Munition der Waffe verbraucht.
+- **Polizei:** Ein Drive-by-Treffer auf Fahrzeuge/Personen erhöht die Fahndung. Ab 2 Sternen
+  schießen Polizeiautos im Vorbeifahren zurück (3–6 Schaden pro Treffer), ab 2 Sternen
+  flankieren außerdem jeweils zwei Beamte, und Beamte machen nach 4 Schüssen eine Feuerpause
+  (2,1–2,8 s). Rauch blockiert auch ihr Feuer.
+
+### Taktik-Updates
+
+- **Deckung:** An Autos, Wänden und Ecken (**G** / **DECKUNG**). Der Deckungsknopf ist jetzt
+  auch an parkenden und fahrenden Fahrzeugen wirksam; das HUD zeigt **IN DECKUNG**, Anlehnen und
+  Schießen aus der Deckung funktionieren wie bisher. Aus der Deckung feuern hat mehr Streuung als frei.
+- **Ausweichen:** **Z**/**Alt** (PC), **AUSW** (Handy) – kurzer Ausweichschritt, halber Schaden
+  währenddessen.
+- **Schadensindikator:** Bei Treffern erscheint ein roter Pfeil in Richtung der Schadensquelle
+  (1,3 s) und eine rote Vignette; die Stärke richtet sich nach dem Schaden.
+- **Nachladebalken:** Beim Nachladen (PC **R**, Handy **NACHLADEN**) zeigt ein Balken über dem
+  HUD den Fortschritt, auch im Fahrzeug.
+- **NPC-Taktik:** Polizei schießt in Feuerstößen mit Pausen, Beamte flankieren ab 2 Sternen,
+  Polizeiautos schießen ab 2 Sternen aus dem Fahren zurück. Blend- und Rauchgranaten stoppen
+  bzw. blockieren das Polizei-Feuer. Der Schießstand in Ammu-Neon bleibt zum Testen aller Waffen.
+
+### Handy
+
+Alle neuen Knöpfe (Feuer, Nachladen, Zielen, Deckung, RAD, AUSW) sind mindestens 44 px groß und
+auf **390×844** und **844×390** bedienbar. Im Fahrzeug wird der **FEUER**-Knopf farbig hervor-
+gehoben; Zielen per Lenkung oder automatisch über die Auto-Zielhilfe. Die Qualitätsstufen
+**Niedrig** und **Mittel** begrenzen Rauch- und Explosionspartikel.
+
+### Save
+
+Die Speicherung bleibt additiv unter `nebelhafen.save.v1` (Save-Version 2). Neue Waffen und
+Munisorten stehen in denselben Slots (`weapons`/`ammo`); alte Spielstände laden weiter, ohne
+gekaufte neue Waffen bleiben sie einfach nicht im Besitz.
+
+### Testergebnisse (v4.4)
+
+- `npx tsc -p tsconfig.webgta.json --noEmit`: grün, `npx tsc --noEmit`: grün
+- `npm test`: 742/742 grün (732 Bestand nach Rebase auf v4.3 + 10 neue in `src/webgta/player/combatExpansion.test.ts`)
+- `npm run build`: grün
+- Browser-Test (Cloud-Browser, 390×844 und 844×390): Version **v4.4**; im Ammu-Neon Wespe P-9,
+  Luchs K-5, Rauch- und Handgranate gekauft; PDW automatisch (Magazin 24→14), Nachladen mit
+  Balken (24/24), Karabiner halbautomatisch (12→10), Rauchgranate (Wolke gelegt), Handgranate
+  geworfen; Drive-by im Auto mit der Wespe P-9 auf ein NPC-Fahrzeug (Leben 340→226, Munition
+  24→13, weitergefahren, Fahndung stieg), Deckung an einem Auto (**IN DECKUNG**, Schuss aus der
+  Deckung), Schadensindikator (Pfeil + Vignette), keine JS-Spielefehler. Screenshots
+  `docs/webgta-kampf-*.png` (u. a. `laden`, `nachladen`, `schiessen`, `rauch`, `granate`,
+  `driveby`, `deckung`, `treffer`).
+- `e2e/webgta-kampf.mjs` bildet den Ablauf mit Playwright nach (lokal mit Playwright ausführbar,
+  siehe `e2e/README.md`; in der Freebuff-VM fehlen die Systembibliotheken für Chromium, daher
+  nicht lokal ausgeführt).
+- Offen: Touch-Steuerung wurde im Cloud-Browser nur über DOM/CSS geprüft (Knöpfe ≥ 44 px,
+  `is-drive-by`-Klasse, Feuerknopf), nicht mit echten Fingertipps auf einem Handy; echte
+  Handy-FPS nicht gemessen.

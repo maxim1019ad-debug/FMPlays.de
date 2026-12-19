@@ -8,7 +8,8 @@ import { lookSensitivityFactor, type CrouchMode, type LookSensitivity } from '..
 import type { VfxSystem } from '../vfx/VfxSystem';
 import { computeAimAssist, type AimAssistResult } from './aimAssist';
 import { AmmoPickups } from './AmmoPickups';
-import { CombatSystem, type CombatInput } from './CombatSystem';
+import { CombatSystem, type CombatInput, type DriveByFrameContext } from './CombatSystem';
+import { canDriveByVehicle, pickDriveByTarget } from './driveBy';
 import type { WorldBox } from './collision';
 import { coverContactAt, type CoverFireMode } from './cover';
 import { WATER_TUNING } from './water';
@@ -30,6 +31,17 @@ export interface VehicleHazard {
   z: number;
   radius: number;
   speed: number;
+}
+
+export interface DriveByVehicleInfo {
+  x: number;
+  y: number;
+  z: number;
+  heading: number;
+  speed: number;
+  halfWidth: number;
+  /** Fahrzeugkategorie (car, pickup, truck, bus, bike, boat, aircraft, …). */
+  category: string | null;
 }
 
 export interface PlayerModuleOptions {
@@ -295,6 +307,62 @@ export class PlayerModule {
   setCrouchMode(mode: CrouchMode): void {
     this.crouchMode = mode === 'toggle' ? 'toggle' : 'hold';
     if (this.crouchMode === 'hold') this.crouchToggled = false;
+  }
+
+  /**
+   * Drive-by aus dem Fahrzeug: Auto-Ziel, Mündung an der Fahrzeugseite, eigene Munition,
+   * Streuung nach Tempo. Wird jeden Frame aufgerufen, solange der Spieler in einem Auto sitzt.
+   * Gibt true zurück, wenn in diesem Frame geschossen wurde.
+   */
+  updateVehicleCombat(dt: number, vehicle: DriveByVehicleInfo): boolean {
+    if (this.disposed) return false;
+    const step = Math.min(Math.max(dt, 0), 0.05);
+    const input = this.input;
+    const heading = vehicle.heading;
+    const fx = Math.sin(heading);
+    const fz = Math.cos(heading);
+    // Rechts der Fahrtrichtung (passt zur lokalen +X-Achse der Fahrzeuge).
+    const rx = Math.cos(heading);
+    const rz = -Math.sin(heading);
+    this.eye.set(vehicle.x, vehicle.y + 1.15, vehicle.z);
+    this.forward.set(fx, 0, fz);
+    this.right.set(rx, 0, rz);
+    this.up.set(0, 1, 0);
+    this.muzzle.set(vehicle.x + rx * (vehicle.halfWidth + 0.15) + fx * 0.5, vehicle.y + 1.0, vehicle.z + rz * (vehicle.halfWidth + 0.15) + fz * 0.5);
+
+    const vehicleAllowed = canDriveByVehicle(vehicle.category);
+    // Auto-Ziel: nächstes lebendes Ziel im weiten Kegel um die Fahrtrichtung (Touch & Desktop).
+    const target = vehicleAllowed ? pickDriveByTarget(this.eye, this.forward, this.targets.getTargets(), this.colliders) : null;
+
+    const ctx: DriveByFrameContext = {
+      eye: this.eye,
+      forward: this.forward,
+      right: this.right,
+      up: this.up,
+      muzzle: this.muzzle,
+      speed: vehicle.speed,
+      vehicleAllowed,
+      aimPoint: target ? target.point : null,
+    };
+    const fired = this.combat.updateDriveBy(
+      step,
+      {
+        fireHeld: input.isDown('fire'),
+        firePressed: input.wasPressed('fire'),
+        aimHeld: input.isDown('aim'),
+        reloadPressed: input.wasPressed('reload'),
+        nextWeaponPressed: input.wasPressed('nextWeapon'),
+        wheel: input.consumeWheel(),
+      },
+      ctx,
+    );
+    // Laufende Wurfwaffen/Rauchwolken (ausgestiegen geworfen) fertig laufen lassen.
+    this.throwables.update(step, {
+      onHitTarget: (killed) => {
+        if (killed) this.hud.showHitMarker(true);
+      },
+    });
+    return fired;
   }
 
   /** Trefferpunkt für die Schattenkamera (Spielerposition). */
@@ -673,7 +741,7 @@ export class PlayerModule {
     }
 
     // Sanfte Zielhilfe: Touch stärker, Maus dezent; nur für Schusswaffen, nicht blind/beim Schwimmen.
-    const aimAssist: AimAssistResult | null =
+    let aimAssist: AimAssistResult | null =
       this.aimAssistEnabled &&
       this.onFoot &&
       !this.controller.dead &&
@@ -689,6 +757,13 @@ export class PlayerModule {
             firing: fireHeld || firePressed,
           })
         : null;
+    // Rauch blockiert die Zielhilfe (Sichtlinie verdeckt).
+    if (
+      aimAssist &&
+      this.throwables.smokeBlocksLine(this.eye.x, this.eye.z, aimAssist.point.x, aimAssist.point.z)
+    ) {
+      aimAssist = null;
+    }
     // Auf Touch zieht die Kamera leicht mit, solange der Spieler nicht selbst wischt.
     if (
       aimAssist &&
@@ -757,6 +832,10 @@ export class PlayerModule {
           this.hud.showToast('Blendgranate – Augen zu!');
         }
         this.options.onFlash?.(x, y, z, radius, seconds);
+      },
+      onSmoke: (x, _y, z, radius) => {
+        const dist = Math.hypot(this.controller.position.x - x, this.controller.position.z - z);
+        if (this.onFoot && dist < radius) this.hud.showToast('Rauchwolke – Sicht verdeckt');
       },
       onHitTarget: (killed) => {
         if (killed) this.hud.showHitMarker(true);
