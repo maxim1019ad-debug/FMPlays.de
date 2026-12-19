@@ -280,10 +280,11 @@ Solange das Handy offen ist, sind Spiel-Eingaben und Touch-Knöpfe gesperrt. Das
 
 - **Karte:** Ganze Stadt mit deiner Position, Zielen, Missionen, Wohnungen, Läden und Gebäuden. Tippe auf die Karte oder auf ein Ziel in der Liste (Mission, Wohnung, Laden, Gebäude) – ein **Wegpunkt** wird gesetzt und die Route erscheint auf Handy-Karte, Minimap und großer Karte. **Wegpunkt löschen** entfernt ihn. Eine laufende Mission hat Vorrang; kommst du dem Wegpunkt näher als 6 m, verschwindet er automatisch.
 - **Missionen:** Aktuelle Mission mit Fortschritt (Checkpoint bzw. Paketzustand, Restzeit), Story-Kapitel mit aktuellem Schritt und Fortschritt, alle fünf Missionen mit Status (erledigt / läuft / offen). Läuft die Story, gibt es den Knopf **„Zum Start“** (teleportiert zum aktuellen Story-Ziel, wie Taste T).
+- **Reviere (ab v4.5):** Banden & Reviere auf einen Blick: eigene Reviere und Einnahmen gesamt, Übernahmen/Aufträge/Verteidigungen, pro Bande Respekt, Stimmung (Freundlich/Neutral/Feindlich), Farben, Outfit, Waffen, Auto und Stammrevier mit Fortschrittsbalken. Hier startest du die drei Bandenaufträge und brichst einen laufenden Auftrag ab (siehe „Banden und Reviere“).
 - **Nachrichten:** SMS/Chat von Figuren wie Mara, Tarek, Kalle, Lena und Herrn Brandt. Neue Nachrichten kommen im Spielverlauf an: Mission gestartet oder erledigt, neues Story-Kapitel, Wohnung gekauft, Tipp von einem Fußgänger, Begrüßung. Ungelesene Nachrichten zeigen eine **rote Zahl (Badge)** am Handy-Knopf und an der App. Jede Nachricht hat oft **zwei vorgegebene Antworten**; nach dem Antworten erscheint deine Antwort im Chat. Ein Thread wird beim Öffnen als gelesen markiert.
 - **Auto rufen:** Wähle ein Auto aus deiner Garage und tippe **Auto rufen**. Nach kurzer Wartezeit (ca. 2,4 s) wird es an die nächste Straßenkreuzung bei dir gestellt – mit deinem Tuning. Du steigst mit **F** ein. Ist deine Garage leer, erscheint ein Hinweis.
 - **Kontakte:** Alle Fußgänger, mit denen du gesprochen hast (E), und Story-Figuren, die dir geschrieben haben – mit Name, Beruf und Kurzinfo bzw. Tipp. Gespräche erweitern die Liste automatisch.
-- **Einstellungen:** Direkter Zugriff auf **Lautstärke**, **Kamera-Empfindlichkeit**, **Kamera im Auto** (Nah, Mittel, Weit, Ego, Kino), **Ducken** (Halten/Umschalten), **Zielhilfe** und **Vibration**. Die Änderungen wirken sofort und werden im Spielstand gespeichert (dieselben Einstellungen wie im Pausenmenü).
+- **Einstellungen:** Direkter Zugriff auf **Lautstärke**, **Kamera-Empfindlichkeit**, **Kamera im Auto** (Nah, Mittel, Weit, Ego, Kino), **Ducken** (Halten/Umschalten), **Zielhilfe**, **Vibration** und **Banden-Rache** (Rückeroberungswellen an/aus, ab v4.5). Die Änderungen wirken sofort und werden im Spielstand gespeichert (dieselben Einstellungen wie im Pausenmenü).
 - **Bank:** Dein Bargeldstand und die letzten **Transaktionen** (Käufe, Verkäufe, Strafen, Belohnungen, z. B. Autohaus, Werkstatt, Imbiss, Wohnungskauf, Verhaftung, Mission).
 
 **Speichern:** Nachrichten, Kontakte, Wegpunkte und Transaktionen werden additiv im Spielstand `nebelhafen.save.v1` gespeichert. Alte Spielstände (auch Version 1 und 2 ohne Handy-Daten) laden weiter und bekommen ein leeres Handy.
@@ -1839,3 +1840,173 @@ gekaufte neue Waffen bleiben sie einfach nicht im Besitz.
 - Offen: Touch-Steuerung wurde im Cloud-Browser nur über DOM/CSS geprüft (Knöpfe ≥ 44 px,
   `is-drive-by`-Klasse, Feuerknopf), nicht mit echten Fingertipps auf einem Handy; echte
   Handy-FPS nicht gemessen.
+## Banden und Reviere: Straßengangs, Revierkämpfe und Respekt (ab v4.5)
+
+Seit v4.5 gibt es in Neon Bay drei erfundene Straßengangs mit eigenem Stammrevier, eigenen
+Farben, Outfits, Waffen aus dem vorhandenen Arsenal und Bandenautos. Sie stehen und laufen in
+ihrem Viertel, fahren dort Patrouille und reagieren auf Angriff, Provokation und Revierkämpfe.
+Alles läuft clientseitig (Three.js + TypeScript, Code-Geometrie, keine neuen Assets, kein Backend).
+Hauptstory Kapitel 1–6, „Landluft“, die 5 Enden, Nebenjobs, Events, U-Bahn, Verkehr und Polizei
+bleiben unverändert.
+
+### Die drei Banden
+
+| Bande | Stammrevier (Stadtteil) | Farbe & Outfit | Waffen | Auto | Treffpunkt |
+| --- | --- | --- | --- | --- | --- |
+| **Kronenjungs** | Kronenmarkt in der Altstadt (Kronenviertel), Zone um −40/−676 | Gold `#ffc76b`, gold-olive Jacken, schwarze Mützen | Kestrel 9 & Stahlschläger | Kronen-Limousine (Limousine) | Kronenmarkt (−40/−680) |
+| **Neonkobras** | Neon Strip Allee, Zone um 660/−60 | Magenta `#ff5fd2`, violett-schwarze Jacken, türkise Bänder | Vesper MK-2 & Kestrel 9 | Neon-Coupé (Coupé) | Neon Strip Allee (634/−30) |
+| **Lindenwölfe** | Lindenpark im Wohnviertel, Zone um −672/−30 | Grün `#8fe06a`, waldgrüne Jacken, sandfarbene Kappen | Bellwether 12 & Stahlschläger | Linden-Pickup (Pickup) | Lindenpark (−680/−40) |
+
+Namen, Farben und Fahrzeuge sind frei erfunden. Die Bandenautos sind leichte Code-Modelle mit
+Lack, Akzentstreifen und Karosserieform (Limousine, Coupé, Pickup).
+
+### Präsenz auf der Straße
+
+- In jedem Revier patrouillieren **3 Bandenmitglieder** an festen Laufpunkten, dazu fährt **ein
+  Bandenauto** eine Straßenrunde. Ohne Provokation sind sie **neutral** und greifen nicht an.
+- **Sie greifen an, wenn:** du ein Mitglied verletzt (Schuss, Schlag, Überfahren, Ramme), du ein
+  Mitglied in Hörweite **provozierst** (**E** / Touch-Knopf **„… provozieren“** bis 4,5 m), ein
+  Revierkampf gegen die Bande läuft, eine Rückeroberungswelle läuft oder die Bande **feindlich**
+  ist (Respekt ≤ −30) und du ihr Revier betrittst (innerhalb von 34 m zu einem Mitglied).
+  Schuldner beim „Schuldeintreiber“ sind immer aggressiv.
+- Bandenmitglieder sind normale Ziele: Waffen, Schläger, Drive-by und Fahrzeuge treffen sie über
+  dieselbe Treffererkennung wie andere NPCs. **Die Polizei behandelt Bandenkämpfe wie normale
+  NPC-Treffer** – ein Schuss oder eine Schlägerei erhöht die Fahndung, aber nicht sofort auf
+  5 Sterne. Bandenautos können beschossen und zerstört werden.
+- **Freundliche Banden** (Respekt ≥ +40) greifen nicht an, sie **hupen freundlich**, wenn du
+  ihnen begegnest, und starten keine Rückeroberung. Wer eine freundliche Bande trotzdem
+  angreift, macht sie sofort wieder feindlich (Aggro 180 s).
+- **Karte/Minimap:** Reviere sind dezent farbig gefüllt mit gestricheltem Rand markiert, dazu ein
+  Flaggen-Symbol am Treffpunkt. Ein aktives Bandenziel erscheint als eigene Markierung.
+- **Handy → Reviere:** zeigt alle drei Banden mit Respektwert, Stimmung, Outfit, Waffen, Auto,
+  Motto und dem Status deines Reviers („Deine Crew“ oder Bandenname) sowie die Einnahmen.
+
+### Revierkampf und Übernahme
+
+1. Greife in einem Bandenrevier ein Mitglied an (oder provoziere es). Damit beginnt der
+   **Revierkampf**: Die Bande schickt bis zu **4 Angreifer** (Patrouille + Verstärkung).
+2. **Besiege 4 Bandenmitglieder** in der Zone. Zeitlimit: **120 Sekunden**. Stirbst du oder läuft
+   die Zeit ab, ist der Revierkampf beendet (die Angreifer ziehen ab, du kannst es neu versuchen).
+3. Danach beginnt die **Haltephase: 10 Sekunden** in der Zone (Kreis). Der Fortschritt läuft nur,
+   solange du im Revier bist; außerhalb pausiert er.
+4. Ist die Haltezeit voll, gehört das Revier **deiner Crew**: einmalig **+150 $**, das Revier wird
+   grün markiert, die Patrouille der Bande verschwindet, und die nächste Einnahme steht an.
+5. **Einnahmen:** Alle **3 Minuten aktive Spielzeit** zahlt jedes eigene Revier **90 $** (höchstens
+   aber **270 $** pro Auszahlung, also bei 3 Revieren). Es wird **höchstens ein Takt** ausgezahlt –
+   Pausen, Menüzeiten oder AFK holen keine verpassten Takte nach (kein Exploit). Die Auszahlung
+   erscheint als „Revier-Einnahmen“ auf dem Konto (Bank-App) und in der Reviere-App
+   („Einnahmen gesamt“, „Nächste Einnahme in ca. …“).
+6. **Bonus:** In einem eigenen Revier kühlt die Fahndung schneller ab (zusätzlich 0,9 Hitze pro
+   Sekunde).
+7. **Rückeroberung:** Frühestens **5 Minuten** nach der Übernahme (und nur, wenn die Bande nicht
+   freundlich ist) schickt die Bande eine **kleine Welle von 3 Angreifern**, sobald du dich einem
+   eigenen Revier auf **115 m** näherst. Du hast **80 Sekunden**, um alle 3 zu besiegen:
+   - **Abgewehrt:** Revier bleibt deins, `Verteidigt` +1, Respekt der Bande −4, nächster Versuch
+     erst nach 5 Minuten.
+   - **Zeit abgelaufen:** Das Revier fällt an die Bande zurück.
+   - **Weggelaufen (über 230 m entfernt):** Die Angreifer ziehen ab, neuer Versuch nach 60 s.
+
+   Die Rückeroberung ist nicht aufdringlich und lässt sich **abschalten**: **Handy → Einstellungen →
+   Banden-Rache** (Standard: an). Die Einstellung wird im Spielstand gespeichert.
+
+### Respekt und Stimmung
+
+Respekt gibt es pro Bande (Start 0, Bereich −100 bis +100).
+
+| Aktion | Respekt |
+| --- | --- |
+| Mitglied einer Bande besiegen | −10 |
+| Mitglied provozieren (E / Touch-Knopf) | −3 |
+| Bandenauto zerstören | −4 |
+| Bandenauftrag der Bande abschließen | +10 |
+| Schuldeintreiber-Auftrag (gegen die Kronenjungs) | Lindenwölfe +10, Kronenjungs −6 |
+| Schuldner der Kronenjungs beim Eintreiben ausschalten | Kronenjungs −4 |
+| Revier einer Bande übernehmen | Bande −25, die anderen beiden Banden je +5 |
+| Rückeroberungswelle abwehren | Bande −4 |
+
+**Stufen** (in Handy → Reviere als Text und Farbbalken sichtbar):
+
+- **Freundlich** ab **+40**: kein Angriff, Waffenstillstand, Hupen/Gruß, keine Rückeroberung.
+- **Neutral** zwischen −29 und +39: friedlich, solange du nicht angreifst oder provozierst.
+- **Feindlich** ab **−30**: greift dich im eigenen Revier an, sobald du in Zonennähe kommst.
+
+### Banden-Aufträge
+
+Drei wiederkehrende Aufträge, jeweils am **Banden-Treffpunkt** (Hinweis „Auftrag annehmen: …“,
+**E** / Touch-Knopf) oder im **Handy → Reviere** annehmbar. Es läuft immer nur ein Bandenauftrag;
+das Navi-Ziel des Auftrags hat Vorrang vor einem Wegpunkt. Abbruch jederzeit im Handy
+(„Auftrag abbrechen“); läuft die Zeit ab, zählt der Auftrag als fehlgeschlagen.
+
+| Auftrag | Bande | Ablauf | Zeit | Lohn |
+| --- | --- | --- | --- | --- |
+| **Vorratslieferung** | Kronenjungs | Kiste am Kronenmarkt abholen (zu Fuß oder mit Auto), dann **mit einem Auto** zum Hafenkai Eisenkai (−240/560) bringen | 150 s | 320 $ |
+| **Bandenrennen Neon Strip** | Neonkobras | Mit einem Auto 4 Checkpoints rund um den Neon Strip abfahren (640/−160 → 640/80 → 720/80 → 720/−160) | 110 s | 420 $ |
+| **Schuldeintreiber** | Lindenwölfe | Zwei Schuldner der Kronenjungs am Kronenmarkt (−160/−640) ausschalten | 140 s | 380 $ |
+
+- Am Treffpunkt zeigt der Touch-Knopf den passenden Auftrag der Bande; im Handy stehen alle drei
+  Aufträge mit Beschreibung, Zeit und Lohn. Während ein Auftrag läuft, sind die anderen gesperrt.
+- Das **Auftrags-Panel** (oben) zeigt Titel, Restzeit und das aktuelle Ziel; das Ziel wird auf
+  Minimap, großer Karte und Navi angezeigt. Bei der Lieferung wird die Kiste erst abgeholt und
+  danach mit dem Auto abgeliefert; das Rennen erfordert für die Checkpoints ein Auto.
+- Stirbst du während eines Auftrags, bricht er ab (ohne Fehlschlag-Zähler).
+- Aufträge ändern weder Story noch Enden noch „Landluft“.
+
+### Steuerung und Handy
+
+- **Am Mitglied** (bis 4,5 m): **E** / Touch-Knopf **„… provozieren“** – senkt Respekt, macht die
+  Bande für 40 s wütend.
+- **Am Treffpunkt** (bis 6,5 m): **E** / Touch-Knopf **„Auftrag annehmen: …“** – startet den
+  Bandenauftrag der Bande.
+- **Handy → Reviere:** Übersicht, Respekt, Stimmung, laufender Auftrag, Aufträge starten und
+  abbrechen. **Handy → Einstellungen → Banden-Rache:** Rückeroberung an/aus.
+- **Pausenmenü:** unverändert; Kampf- und Fahrzeugsteuerung gelten auch gegen Banden (Schießen,
+  Schlagen, Drive-by, Deckung, Fahrzeuge).
+
+### Technik, Leistung und Speicherung
+
+- **Begrenzung:** höchstens **16 aktive Bandenmitglieder** insgesamt (plus Bandenautos), pro Revier
+  3 Patrouillenmitglieder und 1 Auto. Mitglieder/Autos werden nur in Spielernähe simuliert
+  (Aktivradius 150 m ums Revier, Entfernen ab 210 m); weit entfernte Reviere kosten keine
+  Rechenzeit. Figuren und Autos sind leichte Code-Modelle mit geteilten Materialien.
+- **Kampfwerte:** Mitglied 65 Leben, Schaden 7 pro Treffer (alle 1,15 s, bis 24 m), Schläger 9,
+  Bandenauto 150 Leben. Gegner suchen Deckung nur über die vorhandene Sichtlinienprüfung
+  (Wandkollision über `colliders.queryCircle`); sie laufen nicht durch Wände.
+- **Save:** additiv unter `nebelhafen.save.v1` im Feld `gangs`:
+  `respect { kronen, neon, linden }`, `territories { kronenmarkt | neonstrip | lindenpark:
+  { owner, capturedAt, lastIncomeAt, retakeAt } }`, `lastIncomeAt`, `incomeTotal`, `captures`,
+  `contractsDone`, `contractsFailed`, `defenseWins`; Einstellung `settings.gangRetaliation`
+  (Standard `true`). Alte Spielstände ohne `gangs` laden weiter und starten mit Respekt 0 und
+  allen Revieren bei den Banden. Ein laufender Auftrag, Angreiferwellen und Haltephasen werden
+  nicht gespeichert.
+- **Multiplayer:** Banden und Reviere sind Einzelspieler-Logik; fremde Spieler bleiben als
+  Besucher sichtbar, es gibt keine Save-Konflikte.
+- **Für Tests:** `window.__webgta.gangs` mit `getState()`, `startContract(id)`,
+  `cancelContract()`, `tauntNearest()`, `forceIncome()`, `setRespect(gang, wert)`,
+  `damageMember(id, schaden)`.
+
+### Testergebnisse (v4.5)
+
+- `npx tsc -p tsconfig.webgta.json --noEmit` grün, `npm test` **756/756** grün (14 neue Tests in
+  `src/webgta/gangs/gangData.test.ts`: Banden-/Revierdaten, Übernahme-Logik, Einnahmen-Deckel,
+  Respektberechnung, Freund/Feind-Umschaltung, Rückeroberung, Aufträge, Save-Migration und
+  Balance-/Kampfwerte), `npm run build` grün.
+- **Browser-Test (Cloud-Browser, Niedrig-Preset, Software-Renderer ~3 fps, 390×844 und 844×390):**
+  Version **v4.5**; Kronenjungs-Patrouille (3 Mitglieder) + Bandenauto am Kronenmarkt, Neonkobras
+  (3 Mitglieder) am Neon Strip; Mitglied angegriffen → Revierkampf mit 4 Angreifern, 4 besiegt,
+  Haltephase, Revier übernommen (Respekt Kronen −65 → feindlich, andere +5, +150 $);
+  `forceIncome()` zahlte 90 $ aus (Kontostand +90, Bank „Revier-Einnahmen“, `incomeTotal` 90,
+  Save); Handy-App „Reviere“ mit 3 Karten, Respekt, Stimmung und Crew-Revier; „Vorratslieferung“
+  per Handy gestartet, Kiste abgeholt, mit Auto am Hafenkai abgeliefert (+320 $, Respekt −65 → −55,
+  `contractsDone` 1); „Bandenrennen“ per Touch-Knopf gestartet, im Handy abgebrochen; Missionen-App
+  zeigt Kapitel 1–6 und alle 12 Nebenjobs, Fahrdienst startet/abbricht, Polizei reagiert auf einen
+  Schuss mit Fahndung (nicht 5 Sterne); keine JS-Spielefehler (nur WebGL-Performance-Warnungen).
+  Screenshots `docs/webgta-gangs-{revier,handy,handy-auftrag,auftrag}-390x844.png` und
+  `docs/webgta-gangs-{revier,auftrag,handy}-844x390.png`.
+- **e2e-Skript:** `e2e/webgta-gangs.mjs` (Playwright, in der Freebuff-VM nicht lokal ausführbar:
+  Chromium-Systemlibs fehlen; Ablauf im Cloud-Browser nachgestellt). Die Versionschecks der
+  bestehenden e2e-Skripte wurden auf v4.5 angepasst.
+- **Offen:** echte Handy-FPS und echte Fingertipps nicht gemessen (Cloud-Browser ~3 fps in
+  Software-Grafik); Rückeroberungswelle, Freundlich-Stufe (Respekt ≥ +40) und die beiden anderen
+  Reviere sind durch Unit-Tests abgedeckt, nicht im Browser durchgespielt; `e2e/webgta-gangs.mjs`
+  nicht lokal mit Playwright ausgeführt; bestehende e2e-Skripte nach der Versionsanhebung nicht neu
+  im Browser ausgeführt.

@@ -977,3 +977,103 @@
   font-size: 12px;
   white-space: nowrap;
 }
+
+/* Reviere & Banden (v4.5) */
+.wg-phone-gangs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wg-phone-gangs__lead {
+  margin: 2px 0 2px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff4e6;
+}
+
+.wg-phone-gangs__contract {
+  border-color: rgba(255, 138, 61, 0.55);
+}
+
+.wg-phone-gang {
+  border-left: 3px solid var(--gang-color, #ff8a3d);
+}
+
+.wg-phone-gang__head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+
+.wg-phone-gang__dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--gang-color, #ff8a3d);
+  box-shadow: 0 0 8px var(--gang-color, #ff8a3d);
+  flex: none;
+}
+
+.wg-phone-gang__stance {
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #e9eef7;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.wg-phone-gang__stance.is-friendly {
+  color: #b9ffd6;
+  border-color: rgba(92, 255, 168, 0.6);
+  background: rgba(20, 70, 44, 0.55);
+}
+
+.wg-phone-gang__stance.is-hostile {
+  color: #ffd0d0;
+  border-color: rgba(255, 90, 90, 0.65);
+  background: rgba(80, 16, 16, 0.6);
+}
+
+.wg-phone-gang__bar {
+  position: relative;
+  height: 7px;
+  margin: 4px 0 5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(255, 90, 90, 0.35), rgba(160, 170, 190, 0.25) 50%, rgba(92, 255, 168, 0.35));
+  overflow: hidden;
+}
+
+.wg-phone-gang__fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 999px;
+  background: var(--gang-color, #ff8a3d);
+  opacity: 0.85;
+}
+
+.wg-phone-gang__zero {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.wg-phone-gang .wg-phone-btn--small {
+  margin-top: 6px;
+  width: 100%;
+}
+
+@media (max-height: 430px) {
+  .wg-phone-gangs {
+    gap: 6px;
+  }
+}

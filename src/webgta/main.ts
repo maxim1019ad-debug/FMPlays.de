@@ -22,6 +22,21 @@ import { LAND_MISSION_DEFS, LAND_MISSION_ORDER, LAND_STORY_START } from './lands
 import { getNextOpenLandMission, getLandStoryProgressText } from './landstory/landStoryCore';
 import type { LandMissionId } from './landstory/landStoryTypes';
 import { CityLifeSystem } from './citylife/CityLifeSystem';
+import { GangsSystem } from './gangs/GangsSystem';
+import {
+  CONTRACT_COLLECT_TARGETS,
+  CONTRACT_OFFERS,
+  GANGS,
+  GANG_IDS,
+  INCOME_INTERVAL_SEC,
+  TERRITORIES,
+  TERRITORY_IDS,
+  contractOfferById,
+  stanceForRespect,
+  territoryOfGang,
+  type GangId,
+  type GangStance,
+} from './gangs/gangData';
 import { MilitarySystem } from './military/MilitarySystem';
 import { ChristmasSystem } from './christmas/ChristmasSystem';
 import {
@@ -34,7 +49,7 @@ import { AirportWorld } from './airport/AirportWorld';
 import { FlightSchoolSystem } from './airport/FlightSchoolSystem';
 import { AIRPORT, AIRPORT_TAXI_POINT, airportColliders } from './airport/airportPlan';
 import type { CityEventKind } from './citylife/cityLifeData';
-import type { PhoneCarCallResult, PhoneMapModel, PhoneMissionModel } from './phone/PhoneUi';
+import type { PhoneCarCallResult, PhoneGangModel, PhoneMapModel, PhoneMissionModel } from './phone/PhoneUi';
 import { PHONE_CAR_CALL_DELAY_MS, landStoryPhoneModel, planCarCall } from './phone/phoneState';
 import { NaviSystem } from './nav/NaviSystem';
 import type { NavTarget } from './nav/navTypes';
@@ -1111,6 +1126,7 @@ async function boot(): Promise<void> {
   let jobs: JobsSystem | null = null;
   let jobs2: Jobs2System | null = null;
   let citylife: CityLifeSystem | null = null;
+  let gangs: GangsSystem | null = null;
   let christmas: ChristmasSystem | null = null;
   let achievements: AchievementManager | null = null;
   // Letzte Position für die Distanz-Statistik (null = noch kein Frame).
@@ -1176,6 +1192,7 @@ async function boot(): Promise<void> {
         interiors.update(dt);
         flightSchool?.update(dt);
         citylife?.update(dt);
+        gangs?.update(dt);
         airportWorld.update(dt, renderer.dayState.nightFactor);
         gameAudio?.update(dt);
         ui?.update(dt, performance.now());
@@ -1365,6 +1382,7 @@ async function boot(): Promise<void> {
       jobs?.update(dt);
       jobs2?.update(dt);
       citylife?.update(dt);
+      gangs?.update(dt);
       christmas?.update(dt);
       flightSchool?.update(dt);
       airportWorld.update(dt, renderer.dayState.nightFactor);
@@ -1737,6 +1755,7 @@ async function boot(): Promise<void> {
     jobs?.syncFromSave();
     jobs2?.syncFromSave();
     citylife?.syncFromSave();
+    gangs?.syncFromSave();
     christmas?.syncFromSave();
     npcs?.syncFromSave();
     military?.syncFromSave();
@@ -1816,6 +1835,7 @@ async function boot(): Promise<void> {
     jobs?.syncFromSave();
     jobs2?.syncFromSave();
     citylife?.syncFromSave();
+    gangs?.syncFromSave();
     christmas?.syncFromSave();
     npcs?.syncFromSave();
     military?.syncFromSave();
@@ -2372,6 +2392,83 @@ async function boot(): Promise<void> {
     });
   };
 
+  // Banden-App im Handy (v4.5): Respekt, Reviere, Einnahmen und Aufträge aus Save + Laufzeit.
+  const buildPhoneGangModel = (): PhoneGangModel => {
+    const gs = save.state.gangs;
+    const dbg = gangs?.getDebugState() ?? null;
+    const now = Math.floor(elapsedSeconds);
+    const list = GANG_IDS.map((id) => {
+      const gang = GANGS[id];
+      const home = territoryOfGang(id);
+      const stance: GangStance = stanceForRespect(gs.respect[id]);
+      const territories = TERRITORY_IDS.filter((tid) => TERRITORIES[tid].gangId === id).map((tid) => ({
+        id: tid,
+        name: TERRITORIES[tid].name,
+        owner: gs.territories[tid].owner as 'gang' | 'player',
+      }));
+      let incomeInSec: number | null = null;
+      if (gs.territories[home.id].owner === 'player') {
+        incomeInSec = Math.max(0, INCOME_INTERVAL_SEC - Math.max(0, now - gs.lastIncomeAt));
+      }
+      return {
+        id,
+        name: gang.name,
+        shortName: gang.shortName,
+        districtName: gang.districtName,
+        color: gang.color,
+        stance,
+        respect: gs.respect[id],
+        outfitLabel: gang.outfitLabel,
+        weaponLabel: gang.weaponLabel,
+        carLabel: `${gang.car.name} (${gang.car.typeLabel})`,
+        motto: gang.motto,
+        territories,
+        incomeInSec,
+      };
+    });
+    const activeDbg = dbg?.activeContract ?? null;
+    let activeContract: PhoneGangModel['activeContract'] = null;
+    if (activeDbg) {
+      const offer = contractOfferById(activeDbg.id);
+      let progressText = '';
+      if (offer?.kind === 'race') {
+        const total = offer.checkpoints?.length ?? 0;
+        progressText = `Checkpoint ${Math.min(total, activeDbg.stage + 1)}/${total}`;
+      } else if (offer?.kind === 'collect') {
+        progressText = `Schuldner ${Math.min(activeDbg.progress, CONTRACT_COLLECT_TARGETS)}/${CONTRACT_COLLECT_TARGETS}`;
+      } else if (offer?.kind === 'delivery') {
+        progressText = activeDbg.stage === 0 ? 'Abholung offen' : 'Abgabe mit Auto';
+      }
+      activeContract = {
+        id: activeDbg.id,
+        title: activeDbg.title,
+        gangName: offer ? GANGS[offer.gangId].name : '',
+        objective: activeDbg.target?.label ?? '',
+        progressText,
+        timeLeftSec: activeDbg.timeLeftSec,
+        reward: offer?.reward ?? 0,
+      };
+    }
+    return {
+      gangs: list,
+      activeContract,
+      offers: CONTRACT_OFFERS.map((offer) => ({
+        id: offer.id,
+        gangId: offer.gangId,
+        title: offer.title,
+        kindLabel: offer.kindLabel,
+        tagline: offer.tagline,
+        reward: offer.reward,
+        timeLimitSec: offer.timeLimitSec,
+      })),
+      incomeTotal: gs.incomeTotal,
+      captures: gs.captures,
+      contractsDone: gs.contractsDone,
+      defenseWins: gs.defenseWins,
+      retaliationEnabled: save.state.settings.gangRetaliation !== false,
+    };
+  };
+
   // Spiel-UI: HUD, Minimap, Menüs, Touch-Steuerung und Speichern (Startbildschirm zuerst).
   ui = new GameUi({
     root: byId<HTMLDivElement>('wg-ui-root'),
@@ -2437,6 +2534,15 @@ async function boot(): Promise<void> {
     },
     onCancelLandMission: () => {
       landStory?.cancelMission();
+    },
+    getPhoneGangModel: () => buildPhoneGangModel(),
+    onStartGangContract: (offerId) => gangs?.startContract(offerId) ?? false,
+    onCancelGangContract: () => {
+      gangs?.cancelContract();
+      ui?.phoneUi?.refresh();
+    },
+    onGangRetaliation: () => {
+      ui?.phoneUi?.refresh();
     },
     getPhoneMapModel: () => buildPhoneMapModel(),
     getPhoneMissionModel: () => buildPhoneMissionModel(),
@@ -3055,6 +3161,18 @@ async function boot(): Promise<void> {
     if (jobTarget) return jobTarget;
     const job2Target = jobs2?.getNavigationTarget() ?? null;
     if (job2Target) return job2Target;
+    // Aktiver Bandenauftrag hat Vorrang vor Wegpunkt und freiem Ziel (ab v4.5).
+    const gangTarget = gangs?.getNavigationTarget() ?? null;
+    if (gangTarget) {
+      return {
+        id: `gang-contract|${gangTarget.label}`,
+        x: gangTarget.x,
+        z: gangTarget.z,
+        label: gangTarget.label,
+        requiresVehicle: false,
+        kind: 'free',
+      };
+    }
     // Manueller Wegpunkt aus der Handy-Karte (vor Story-/freiem Ziel; löschbar in der Karte).
     const waypoint = save.state.phone.waypoint;
     if (waypoint) {
@@ -3344,6 +3462,35 @@ async function boot(): Promise<void> {
     lowQuality: device.mobile || renderer.preset.name === 'low',
     onMapMarkers: (markers) => ui?.setCityLifeMarkers(markers),
     onMapTarget: (x, z, active, color) => ui?.setCityLifeTarget(x, z, active, color),
+  });
+
+  // Banden & Reviere (v4.5): 3 Straßengangs, Revierkämpfe, Respekt, Einnahmen, Aufträge.
+  gangs = new GangsSystem({
+    scene: renderer.scene,
+    root: appElement,
+    bus,
+    input,
+    audio,
+    player,
+    vehicles: vehicles.manager,
+    police,
+    save,
+    world,
+    getPlayTimeSec: () => elapsedSeconds,
+    isPaused: () => ui?.isPaused === true || ui?.menus.isOpen() === true,
+    isInside: () => interiors?.isInside === true,
+    isBusy: () =>
+      shops?.isPanelOpen === true ||
+      autohaus?.isPanelOpen === true ||
+      interiors?.isPanelOpen === true ||
+      interiors?.isDialogueOpen === true ||
+      npcs?.isDialogueOpen === true ||
+      ui?.arePhoneOpen() === true,
+    lowQuality: device.mobile || renderer.preset.name === 'low',
+    onMapTerritories: (zones) => ui?.setGangTerritories(zones),
+    onMapMarkers: (markers) => ui?.setGangMarkers(markers),
+    onMapTarget: (x, z, active, color) => ui?.setGangTarget(x, z, active, color),
+    onPhoneRefresh: () => ui?.phoneUi?.refresh(),
   });
 
   // Militärfahrzeuge (v3.4): Militaria-Bunker, Panzer, Kampfhubschrauber, Jeep, LKW.
@@ -3874,6 +4021,19 @@ async function boot(): Promise<void> {
       acceptChallenge: () => citylife?.acceptChallenge() ?? false,
       dismissChallenge: () => citylife?.dismissChallenge(),
     },
+    gangs: {
+      getState: () => gangs?.getDebugState() ?? null,
+      startContract: (offerId: string) => gangs?.startContract(offerId) ?? false,
+      cancelContract: () => gangs?.cancelContract() ?? false,
+      taunt: (gangId?: GangId) => gangs?.tauntNearest(gangId) ?? false,
+      forceIncome: () => gangs?.forceIncomePayout() ?? false,
+      setRespect: (gangId: GangId, value: number) => gangs?.setRespectDebug(gangId, value),
+      damageMember: (targetId: string, amount = 200) => {
+        const target = player.targets.get(targetId);
+        if (!target) return false;
+        return player.targets.applyDamage(targetId, amount, 'player', target.center) !== null;
+      },
+    },
     rural: world.rural,
     ruralAmbience,
     achievements,
@@ -4036,6 +4196,7 @@ async function boot(): Promise<void> {
     jobs?.dispose();
     jobs2?.dispose();
     citylife?.dispose();
+    gangs?.dispose();
     flightSchool?.dispose();
     airportWorld.dispose();
     military?.dispose();

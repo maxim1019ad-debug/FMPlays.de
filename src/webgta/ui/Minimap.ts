@@ -40,6 +40,18 @@ const ROAD_STYLE: Record<string, { width: number; color: string }> = {
 
 const DISTRICT_LABEL_ALPHA = 0.62;
 
+/** '#rrggbb' + Alpha → rgba()-String (für dezente Revierflächen). */
+function hexAlpha(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '');
+  const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
+  const n = Number.parseInt(full.slice(0, 6), 16);
+  if (!Number.isFinite(n)) return `rgba(255,255,255,${alpha})`;
+  const r = (n >> 16) & 255;
+  const g = (n >> 8) & 255;
+  const b = n & 255;
+  return `rgba(${r},${g},${b},${alpha})`;
+}
+
 /**
  * Canvas-2D-Minimap im GTA-Stil:
  * - Das Stadtbild (Distrikte, Wasser mit heller Kante, Strand, Grünflächen, Gebäude-Blöcke,
@@ -106,6 +118,12 @@ export class Minimap {
   private christmasTargetX = 0;
   private christmasTargetZ = 0;
   private christmasTargetColor = '#ffd23f';
+  private gangTerritories: readonly { x: number; z: number; radius: number; color: string }[] = [];
+  private gangMarkers: readonly { x: number; z: number; color: string; label: string }[] = [];
+  private gangTargetActive = false;
+  private gangTargetX = 0;
+  private gangTargetZ = 0;
+  private gangTargetColor = '#ff8a3d';
 
   private route: readonly { x: number; z: number }[] | null = null;
   private viewSpan: number;
@@ -309,6 +327,35 @@ export class Minimap {
     this.dirty = true;
   }
 
+  /** Banden & Reviere: dezente farbige Zonen (Fläche + Rand). */
+  setGangTerritories(zones: readonly { x: number; z: number; radius: number; color: string }[]): void {
+    this.gangTerritories = zones;
+    this.dirty = true;
+  }
+
+  /** Banden & Reviere: Treffpunkt-Marker (Flaggen). */
+  setGangMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.gangMarkers = markers;
+    this.dirty = true;
+  }
+
+  /** Banden & Reviere: aktives Ziel (Revierkampf/Auftrag, am Rand geklemmt). */
+  setGangTarget(x: number, z: number, active: boolean, color = '#ff8a3d'): void {
+    if (
+      x === this.gangTargetX &&
+      z === this.gangTargetZ &&
+      active === this.gangTargetActive &&
+      color === this.gangTargetColor
+    ) {
+      return;
+    }
+    this.gangTargetX = x;
+    this.gangTargetZ = z;
+    this.gangTargetActive = active;
+    this.gangTargetColor = color;
+    this.dirty = true;
+  }
+
   /** Route (Straßen-Pfad) als deutliche Linie auf der Karte. */
   setRoute(points: readonly { x: number; z: number }[] | null): void {
     this.route = points && points.length >= 2 ? points : null;
@@ -414,6 +461,30 @@ export class Minimap {
       ctx.lineWidth = Math.max(2.8, size * 0.018);
       ctx.strokeStyle = '#4be3ff';
       ctx.stroke();
+      ctx.restore();
+    }
+
+    // Banden & Reviere: dezente farbige Zonen (Fläche + gestrichelter Rand).
+    if (this.gangTerritories.length > 0) {
+      ctx.save();
+      this.roundRectPath(ctx, 0, 0, size, size, CORNER_RADIUS);
+      ctx.clip();
+      for (const territory of this.gangTerritories) {
+        const tx = sx(territory.x);
+        const ty = sy(territory.z);
+        const tr = Math.max(3, territory.radius * scale);
+        if (tx + tr < 0 || ty + tr < 0 || tx - tr > size || ty - tr > size) continue;
+        ctx.beginPath();
+        ctx.arc(tx, ty, tr, 0, Math.PI * 2);
+        ctx.fillStyle = hexAlpha(territory.color, 0.17);
+        ctx.fill();
+        ctx.save();
+        ctx.setLineDash([5, 4]);
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = hexAlpha(territory.color, 0.62);
+        ctx.stroke();
+        ctx.restore();
+      }
       ctx.restore();
     }
 
@@ -601,6 +672,20 @@ export class Minimap {
       const jx = Math.max(margin, Math.min(size - margin, sx(this.jobTargetX)));
       const jy = Math.max(margin, Math.min(size - margin, sy(this.jobTargetZ)));
       this.drawDiamond(ctx, jx, jy, 5.4, this.jobTargetColor, 'rgba(4, 16, 10, 0.92)', 2.2);
+    }
+
+    // Banden & Reviere: Treffpunkte (Flaggen) und aktives Ziel.
+    for (const marker of this.gangMarkers) {
+      const px = sx(marker.x);
+      const py = sy(marker.z);
+      if (px < 6 || py < 6 || px > size - 6 || py > size - 6) continue;
+      this.drawDiamond(ctx, px, py, 4.2, marker.color, 'rgba(8, 6, 4, 0.95)', 1.6);
+    }
+    if (this.gangTargetActive) {
+      const margin = 10;
+      const gx = Math.max(margin, Math.min(size - margin, sx(this.gangTargetX)));
+      const gy = Math.max(margin, Math.min(size - margin, sy(this.gangTargetZ)));
+      this.drawDiamond(ctx, gx, gy, 5.8, this.gangTargetColor, 'rgba(16, 8, 2, 0.92)', 2.4);
     }
 
     // Stadtleben: Stunt-Rampen und Event-Orte (kleine Punkte)

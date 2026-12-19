@@ -20,6 +20,19 @@ import { isStoryMissionId } from '../story/missions/storyMissionsData';
 import { isLandMissionId } from '../landstory/landStoryData';
 import type { LandMissionId } from '../landstory/landStoryTypes';
 import {
+  GANGS,
+  INCOME_PER_TERRITORY,
+  RESPECT_FRIENDLY,
+  RESPECT_HOSTILE,
+  RESPECT_MAX,
+  RESPECT_MIN,
+  STANCE_LABELS,
+  TERRITORIES,
+  TERRITORY_IDS,
+  type GangId,
+  type GangStance,
+} from '../gangs/gangData';
+import {
   PHONE_APPS,
   ensureLandContact,
   landMissionCompletedScripts,
@@ -125,6 +138,52 @@ export interface PhoneCarCallResult {
   delayMs?: number;
 }
 
+export interface PhoneGangStatusModel {
+  id: GangId;
+  name: string;
+  shortName: string;
+  districtName: string;
+  color: string;
+  stance: GangStance;
+  respect: number;
+  outfitLabel: string;
+  weaponLabel: string;
+  carLabel: string;
+  motto: string;
+  territories: Array<{ id: string; name: string; owner: 'gang' | 'player' }>;
+  /** Nächstes eigenes Revier dieser Bande zahlt in so vielen Sekunden aus (null = keins). */
+  incomeInSec: number | null;
+}
+
+export interface PhoneGangOfferModel {
+  id: string;
+  gangId: GangId;
+  title: string;
+  kindLabel: string;
+  tagline: string;
+  reward: number;
+  timeLimitSec: number;
+}
+
+export interface PhoneGangModel {
+  gangs: PhoneGangStatusModel[];
+  activeContract: {
+    id: string;
+    title: string;
+    gangName: string;
+    objective: string;
+    progressText: string;
+    timeLeftSec: number;
+    reward: number;
+  } | null;
+  offers: PhoneGangOfferModel[];
+  incomeTotal: number;
+  captures: number;
+  contractsDone: number;
+  defenseWins: number;
+  retaliationEnabled: boolean;
+}
+
 export interface PhoneUiOptions {
   root: HTMLElement;
   save: SaveManager;
@@ -161,6 +220,12 @@ export interface PhoneUiOptions {
   onUiSound?(): void;
   /** Handy-App „Notruf“: 110 Polizei, 112 Feuerwehr/Krankenwagen. */
   onEmergencyCall?(service: 'police' | 'fire' | 'ambulance'): { ok: boolean; reason?: string };
+  /** Handy-App „Reviere“ (ab v4.5): Banden, Respekt, Reviere und Aufträge. */
+  getGangModel?(): PhoneGangModel;
+  onStartGangContract?(offerId: string): boolean;
+  onCancelGangContract?(): void;
+  /** Einstellungen: Banden-Rache (Rückeroberung) an/aus. */
+  onGangRetaliation?(enabled: boolean): void;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -324,6 +389,7 @@ export class PhoneUi {
     this.openThread = null;
     this.root.hidden = false;
     this.syncFromSave(true);
+    this.updateGangMap();
     this.render();
   }
 
@@ -384,6 +450,9 @@ export class PhoneUi {
       id.npcs.met.length,
       id.npcs.gifts.length,
       id.safehouses.owned.length,
+      id.gangs?.captures ?? 0,
+      id.gangs?.contractsDone ?? 0,
+      id.gangs?.incomeTotal ?? 0,
       id.player.cash,
     ].join('|');
   }
@@ -394,7 +463,24 @@ export class PhoneUi {
       this.opts.onBadgeChange(unreadCount(this.save.phone));
       return;
     }
+    this.updateGangMap();
     this.render();
+  }
+
+  /** Reviere auf der Handy-Karte dezent farbig einfärben (eigene Reviere grün). */
+  private updateGangMap(): void {
+    const gs = this.save.state.gangs;
+    const zones = TERRITORY_IDS.map((id) => {
+      const def = TERRITORIES[id];
+      const owner = gs?.territories?.[id]?.owner ?? 'gang';
+      return {
+        x: def.x,
+        z: def.z,
+        radius: def.radius,
+        color: owner === 'player' ? '#5cffa8' : GANGS[def.gangId].color,
+      };
+    });
+    this.minimap.setGangTerritories(zones);
   }
 
   setMinimapData(data: MinimapData | null): void {
@@ -679,6 +765,9 @@ export class PhoneUi {
         break;
       case 'missions':
         content.appendChild(this.renderMissionsApp());
+        break;
+      case 'gangs':
+        content.appendChild(this.renderGangsApp());
         break;
       case 'messages':
         content.appendChild(this.renderMessagesApp());
@@ -1478,8 +1567,152 @@ export class PhoneUi {
     toggle('Hintergrundmusik', settings.musicEnabled, 'music', (next) => this.opts.onMusicEnabled?.(next));
     toggle('Zielhilfe', settings.aimAssist, 'aimassist', (next) => this.opts.onAimAssist(next));
     toggle('Vibration', settings.vibration, 'vibration', (next) => this.opts.onVibration(next));
+    toggle('Banden-Rache', settings.gangRetaliation !== false, 'gangretal', (next) =>
+      this.opts.onGangRetaliation?.(next),
+    );
 
     wrap.appendChild(el('p', 'wg-phone-note', 'Diese Einstellungen gelten sofort und werden im Spielstand gespeichert.'));
+    return wrap;
+  }
+
+  // ------------------------------------------------------------ Reviere (Banden)
+
+  private renderGangsApp(): HTMLElement {
+    const wrap = el('div', 'wg-phone-gangs');
+    const model: PhoneGangModel = this.opts.getGangModel?.() ?? {
+      gangs: [],
+      activeContract: null,
+      offers: [],
+      incomeTotal: 0,
+      captures: 0,
+      contractsDone: 0,
+      defenseWins: 0,
+      retaliationEnabled: true,
+    };
+    if (model.gangs.length === 0) {
+      wrap.appendChild(el('p', 'wg-phone-empty', 'Keine Bandendaten verfügbar.'));
+      return wrap;
+    }
+
+    let ownedCount = 0;
+    for (const gang of model.gangs) {
+      for (const territory of gang.territories) {
+        if (territory.owner === 'player') ownedCount += 1;
+      }
+    }
+    const summary = el('section', 'wg-phone-card wg-phone-gangs__summary');
+    summary.append(
+      el('p', 'wg-phone-section-title', 'Banden & Reviere'),
+      el(
+        'p',
+        'wg-phone-gangs__lead',
+        `Eigene Reviere: ${ownedCount}/${model.gangs.length} · Einnahmen gesamt: ${formatPhoneCash(model.incomeTotal)}`,
+      ),
+      el(
+        'p',
+        'wg-phone-card__meta',
+        `Übernahmen: ${model.captures} · Aufträge: ${model.contractsDone} · Verteidigt: ${model.defenseWins}`,
+      ),
+    );
+    wrap.appendChild(summary);
+
+    if (model.activeContract) {
+      const c = model.activeContract;
+      const card = el('section', 'wg-phone-card wg-phone-gangs__contract');
+      card.dataset.gangActive = c.id;
+      card.append(
+        el('p', 'wg-phone-section-title', 'Laufender Auftrag'),
+        el('strong', 'wg-phone-row__title', c.title),
+        el('span', 'wg-phone-row__sub', `${c.gangName} · ${c.objective}`),
+        el(
+          'span',
+          'wg-phone-card__meta',
+          `${c.progressText} · ${formatPhoneTime(c.timeLeftSec)} · Lohn ${formatPhoneCash(c.reward)}`,
+        ),
+      );
+      const cancel = el('button', 'wg-phone-btn wg-phone-btn--danger wg-phone-btn--small', 'Auftrag abbrechen');
+      cancel.type = 'button';
+      cancel.dataset.gangCancel = '1';
+      cancel.addEventListener('click', () => {
+        this.opts.onUiSound?.();
+        this.opts.onCancelGangContract?.();
+        this.render();
+      });
+      card.appendChild(cancel);
+      wrap.appendChild(card);
+    }
+
+    wrap.appendChild(
+      el(
+        'p',
+        'wg-phone-note',
+        `Respekt: ab +${RESPECT_FRIENDLY} freundlich (Waffenstillstand, Gruß), ab ${RESPECT_HOSTILE} feindlich (Angriff im eigenen Revier). Jedes eigene Revier zahlt alle 3 Min. Spielzeit ${formatPhoneCash(INCOME_PER_TERRITORY)}.`,
+      ),
+    );
+    if (!model.retaliationEnabled) {
+      wrap.appendChild(
+        el('p', 'wg-phone-note', 'Banden-Rache ist in den Einstellungen aus – Reviere werden nicht zurückerobert.'),
+      );
+    }
+
+    for (const gang of model.gangs) {
+      const card = el('section', 'wg-phone-card wg-phone-gang');
+      card.dataset.gang = gang.id;
+      card.style.setProperty('--gang-color', gang.color);
+      const head = el('div', 'wg-phone-gang__head');
+      head.append(
+        el('span', 'wg-phone-gang__dot', ''),
+        el('strong', 'wg-phone-row__title', gang.name),
+        el('span', `wg-phone-gang__stance is-${gang.stance}`, STANCE_LABELS[gang.stance] ?? gang.stance),
+      );
+      card.appendChild(head);
+      card.appendChild(el('p', 'wg-phone-row__sub', `${gang.districtName} · ${gang.outfitLabel}`));
+      card.appendChild(el('p', 'wg-phone-card__meta', `Waffen: ${gang.weaponLabel} · Auto: ${gang.carLabel}`));
+
+      const barWrap = el('div', 'wg-phone-gang__bar');
+      const fill = el('span', 'wg-phone-gang__fill');
+      const pct = ((gang.respect - RESPECT_MIN) / (RESPECT_MAX - RESPECT_MIN)) * 100;
+      fill.style.width = `${Math.max(0, Math.min(100, pct))}%`;
+      const zero = el('span', 'wg-phone-gang__zero');
+      zero.style.left = `${((0 - RESPECT_MIN) / (RESPECT_MAX - RESPECT_MIN)) * 100}%`;
+      barWrap.append(fill, zero);
+      card.appendChild(barWrap);
+
+      const ownedText = gang.territories
+        .map((t) => `${t.name}: ${t.owner === 'player' ? 'Deine Crew' : gang.shortName}`)
+        .join(' · ');
+      card.appendChild(el('p', 'wg-phone-card__meta', `Respekt ${gang.respect} · ${ownedText}`));
+      if (gang.incomeInSec !== null) {
+        card.appendChild(el('p', 'wg-phone-card__meta', `Nächste Einnahme in ca. ${formatPhoneTime(gang.incomeInSec)}`));
+      }
+      card.appendChild(el('p', 'wg-phone-card__meta', `„${gang.motto}“`));
+
+      const offer = model.offers.find((entry) => entry.gangId === gang.id);
+      if (offer) {
+        const btn = el(
+          'button',
+          'wg-phone-btn wg-phone-btn--primary wg-phone-btn--small',
+          `Auftrag: ${offer.title} (${formatPhoneCash(offer.reward)})`,
+        );
+        btn.type = 'button';
+        btn.dataset.gangOffer = offer.id;
+        btn.disabled = model.activeContract !== null;
+        btn.addEventListener('click', () => {
+          this.opts.onUiSound?.();
+          const ok = this.opts.onStartGangContract?.(offer.id);
+          if (ok) this.render();
+        });
+        card.appendChild(btn);
+        card.appendChild(
+          el(
+            'p',
+            'wg-phone-card__meta',
+            `${offer.kindLabel} · ${offer.tagline} · Zeit ${formatPhoneTime(offer.timeLimitSec)}`,
+          ),
+        );
+      }
+      wrap.appendChild(card);
+    }
     return wrap;
   }
 

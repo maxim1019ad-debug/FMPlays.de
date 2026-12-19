@@ -45,9 +45,9 @@ function memoryStorage(initial?: Record<string, string>): StorageLike & { data: 
   };
 }
 
-test('Handy hat alle sieben Apps', () => {
+test('Handy hat alle neun Apps', () => {
   const ids = PHONE_APPS.map((app) => app.id);
-  assert.deepEqual(ids, ['map', 'missions', 'messages', 'car', 'contacts', 'settings', 'bank', 'notruf']);
+  assert.deepEqual(ids, ['map', 'missions', 'gangs', 'messages', 'car', 'contacts', 'settings', 'bank', 'notruf']);
   for (const app of PHONE_APPS) {
     assert.ok(app.label.length > 0);
     assert.ok(app.hint.length > 0);

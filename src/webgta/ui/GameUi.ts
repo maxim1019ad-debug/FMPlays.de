@@ -83,6 +83,8 @@ export interface GameUiOptions {
   onCameraShake?(enabled: boolean): void;
   /** Weihnachtsmodus an/aus (additiv ab v3.6). */
   onChristmasMode?(enabled: boolean): void;
+  /** Banden-Rache (Rückeroberung) an/aus (additiv ab v4.5). */
+  onGangRetaliation?(enabled: boolean): void;
   /** Fahrzeug-Ansicht (außen/innen) weitergeben. */
   onCarView?(value: CarView): void;
   /** Joystick-Modus (analog/digital) weitergeben. */
@@ -113,10 +115,15 @@ export interface GameUiOptions {
   /** Handy-Missionen-App: Landluft-Mission starten bzw. abbrechen (ab v3.8). */
   onStartLandMission?(missionId: import('../landstory/landStoryTypes').LandMissionId): void;
   onCancelLandMission?(): void;
+  /** Handy-App „Reviere“ (ab v4.5): Bandenauftrag starten bzw. abbrechen. */
+  onStartGangContract?(offerId: string): boolean;
+  onCancelGangContract?(): void;
   /** Daten für die Handy-Karte (Spieler, Missionen, Ziel). */
   getPhoneMapModel?(): PhoneMapModel;
   /** Daten für die Handy-App „Missionen/Story“. */
   getPhoneMissionModel?(): PhoneMissionModel;
+  /** Daten für die Handy-App „Reviere“ (Banden, Respekt, Aufträge; ab v4.5). */
+  getPhoneGangModel?(): import('../phone/PhoneUi').PhoneGangModel;
   /** true, solange ein Ladepanel offen ist – ESC/P schließt dann nur das Panel. */
   isPanelOpen?(): boolean;
   /** Pause-Menü v3.2: Modell für Karte, Taxi-Reiseziele und Wegpunkt. */
@@ -165,6 +172,7 @@ export class GameUi {
   private readonly onInvertYCallback?: (enabled: boolean) => void;
   private readonly onCameraShakeCallback?: (enabled: boolean) => void;
   private readonly onChristmasModeCallback?: (enabled: boolean) => void;
+  private readonly onGangRetaliationCallback?: (enabled: boolean) => void;
   private readonly onCarViewCallback?: (value: CarView) => void;
   private readonly onJoystickModeCallback?: (mode: JoystickMode) => void;
   private readonly onCrouchModeCallback?: (mode: CrouchMode) => void;
@@ -284,6 +292,7 @@ export class GameUi {
     this.onInvertYCallback = options.onInvertY;
     this.onCameraShakeCallback = options.onCameraShake;
     this.onChristmasModeCallback = options.onChristmasMode;
+    this.onGangRetaliationCallback = options.onGangRetaliation;
     this.onCarViewCallback = options.onCarView;
     this.onJoystickModeCallback = options.onJoystickMode;
     this.onCrouchModeCallback = options.onCrouchMode;
@@ -421,6 +430,20 @@ export class GameUi {
       onCancelStoryMission: () => options.onCancelStoryMission?.(),
       onStartLandMission: (missionId) => options.onStartLandMission?.(missionId),
       onCancelLandMission: () => options.onCancelLandMission?.(),
+      getGangModel: () =>
+        options.getPhoneGangModel?.() ?? {
+          gangs: [],
+          activeContract: null,
+          incomeTotal: 0,
+          captures: 0,
+          contractsDone: 0,
+          defenseWins: 0,
+          retaliationEnabled: true,
+          offers: [],
+        },
+      onStartGangContract: (offerId) => options.onStartGangContract?.(offerId) ?? false,
+      onCancelGangContract: () => options.onCancelGangContract?.(),
+      onGangRetaliation: (enabled) => this.changeGangRetaliation(enabled),
       onCallCar: (specId) => {
         const result = options.onCallCar?.(specId) ?? {
           ok: false,
@@ -892,6 +915,13 @@ export class GameUi {
     this.menus.setSettings(this.save.state.settings);
   }
 
+  private changeGangRetaliation(enabled: boolean): void {
+    this.save.updateSettings({ gangRetaliation: enabled });
+    this.save.save('settings');
+    this.onGangRetaliationCallback?.(enabled);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
   private changeCarView(value: CarView): void {
     const mode: CarCameraMode = value === 'interior' ? 'ego' : 'medium';
     this.save.updateSettings({ carView: value, carCameraMode: mode });
@@ -1200,6 +1230,19 @@ export class GameUi {
 
   setChristmasTarget(x: number, z: number, active: boolean, color?: string): void {
     this.hud.setChristmasTarget(x, z, active, color);
+  }
+
+  /** Banden & Reviere (ab v4.5): farbige Zonen, Treffpunkte und aktives Ziel auf Minimap + großer Karte. */
+  setGangTerritories(zones: readonly { x: number; z: number; radius: number; color: string }[]): void {
+    this.hud.setGangTerritories(zones);
+  }
+
+  setGangMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.hud.setGangMarkers(markers);
+  }
+
+  setGangTarget(x: number, z: number, active: boolean, color?: string): void {
+    this.hud.setGangTarget(x, z, active, color);
   }
 
   setNaviRoute(points: readonly { x: number; z: number }[] | null): void {

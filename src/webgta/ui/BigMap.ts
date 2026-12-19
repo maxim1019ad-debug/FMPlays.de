@@ -143,6 +143,19 @@ export class BigMap {
     this.minimap.setChristmasTarget(x, z, active, color);
   }
 
+  /** Banden & Reviere (ab v4.5): Zonen, Treffpunkte und aktives Ziel. */
+  setGangTerritories(zones: readonly { x: number; z: number; radius: number; color: string }[]): void {
+    this.minimap.setGangTerritories(zones);
+  }
+
+  setGangMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.minimap.setGangMarkers(markers);
+  }
+
+  setGangTarget(x: number, z: number, active: boolean, color = '#ff8a3d'): void {
+    this.minimap.setGangTarget(x, z, active, color);
+  }
+
   /** Zeichnet die Karte (nur wenn offen). */
   update(nowMs: number): void {
     if (!this.open || this.disposed) return;

@@ -75,6 +75,11 @@ import {
   sanitizeLandStorySave,
   type LandStorySave,
 } from '../landstory/landStoryCore';
+import {
+  createDefaultGangSave,
+  sanitizeGangSave,
+  type GangSave,
+} from '../gangs/gangData';
 
 /** LocalStorage-Schlüssel laut Inhalte-Plan. */
 export const SAVE_KEY = 'nebelhafen.save.v1';
@@ -272,6 +277,8 @@ export interface SettingsSave {
   carCameraRecenter: CarCameraRecenter;
   /** Weihnachtsmodus (Winter-Atmosphäre, Markt, Schnee; Standard an, additiv ab v3.6). */
   christmasMode: boolean;
+  /** Banden-Rache: Reviere können zurückerobert werden (Standard an, additiv ab v4.5). */
+  gangRetaliation: boolean;
 }
 
 export interface GarageSave {
@@ -447,6 +454,8 @@ export interface GameSave {
   airport: AirportSave;
   /** Nebenstory „Landluft“ rund um Kiefernbrunn (additiv, ab v3.8): Missionen, Entscheidungen, Bestzeiten. */
   landStory: LandStorySave;
+  /** Banden & Reviere (additiv, ab v4.5): Respekt, Reviere, Einnahmen, Aufträge. */
+  gangs: GangSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -629,6 +638,7 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
     carCameraMode: 'medium',
     carCameraRecenter: 'normal',
     christmasMode: true,
+    gangRetaliation: true,
   };
   if (!overrides) return base;
   if (isPresetName(overrides.preset)) base.preset = overrides.preset;
@@ -665,6 +675,7 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
     base.carCameraRecenter = overrides.carCameraRecenter;
   }
   if (typeof overrides.christmasMode === 'boolean') base.christmasMode = overrides.christmasMode;
+  if (typeof overrides.gangRetaliation === 'boolean') base.gangRetaliation = overrides.gangRetaliation;
   return base;
 }
 
@@ -761,6 +772,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     christmas: createDefaultChristmasSave(),
     airport: createDefaultAirportSave(),
     landStory: createDefaultLandStorySave(),
+    gangs: createDefaultGangSave(),
   };
 }
 
@@ -947,6 +959,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
       : fallback.carCameraRecenter,
     christmasMode:
       typeof settingsRaw.christmasMode === 'boolean' ? settingsRaw.christmasMode : fallback.christmasMode,
+    gangRetaliation:
+      typeof settingsRaw.gangRetaliation === 'boolean' ? settingsRaw.gangRetaliation : fallback.gangRetaliation,
   };
 
   const weatherRaw = asRecord(root.weather);
@@ -1028,6 +1042,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const airport: AirportSave = sanitizeAirportSave(root.airport);
   // Nebenstory „Landluft“ (additiv): alte Spielstände bekommen leere Listen.
   const landStory: LandStorySave = sanitizeLandStorySave(root.landStory);
+  // Banden & Reviere (additiv, ab v4.5): alte Spielstände ohne gangs bekommen Standardwerte.
+  const gangs: GangSave = sanitizeGangSave(root.gangs);
 
   // Ausrüstung + Waffen-Upgrades (additiv): alte Spielstände bekommen leere Listen.
   const equipmentRaw = asRecord(root.equipment);
@@ -1089,6 +1105,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     christmas,
     airport,
     landStory,
+    gangs,
   };
 }
 
@@ -1691,6 +1708,11 @@ export class SaveManager {
     this.current.citylife = sanitizeCityLifeSave({ ...this.current.citylife, ...patch });
   }
 
+  /** Banden & Reviere (Respekt, Reviere, Einnahmen, Aufträge) additiv aktualisieren. */
+  updateGangs(patch: Partial<GangSave>): void {
+    this.current.gangs = sanitizeGangSave({ ...this.current.gangs, ...patch });
+  }
+
   /** Landregion-Zustand (eingesammelte Hofkisten) additiv aktualisieren. */
   updateRural(patch: Partial<RuralSave>): void {
     this.current.rural = sanitizeRuralSave({ ...this.current.rural, ...patch });
@@ -1869,6 +1891,9 @@ export class SaveManager {
     }
     if (patch.christmasMode !== undefined && typeof patch.christmasMode === 'boolean') {
       this.current.settings.christmasMode = patch.christmasMode;
+    }
+    if (patch.gangRetaliation !== undefined && typeof patch.gangRetaliation === 'boolean') {
+      this.current.settings.gangRetaliation = patch.gangRetaliation;
     }
     this.mirrorLegacySettings();
   }

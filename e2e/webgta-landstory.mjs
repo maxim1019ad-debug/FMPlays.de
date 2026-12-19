@@ -1,5 +1,5 @@
-// Browser-Test Nebenstory „Landluft“ (v4.4) rund um Kiefernbrunn:
-// - Version v4.4, Start-Hinweis am Bauernhof, Mission 1 „Ernte auf dem Hof“ per E starten und
+// Browser-Test Nebenstory „Landluft“ (v4.5) rund um Kiefernbrunn:
+// - Version v4.5, Start-Hinweis am Bauernhof, Mission 1 „Ernte auf dem Hof“ per E starten und
 //   mit dem Traktor (echtes Fahren mit W, Checkpoints nacheinander angefahren) abschließen
 //   → Belohnung +700 $, Save `landStory.completed`, Bestzeit
 // - Handy: Kontakt Hannes Brandl, Nachrichten, Missionen-App „Nebenstory: Landluft“ mit
@@ -105,7 +105,7 @@ async function runViewport(browser, label, viewport, mobile) {
   const { ctx, page, logs } = await openPage(browser, viewport, mobile);
 
   const version = await page.evaluate(() => document.querySelector('.wg-menu-version')?.textContent?.trim() ?? '');
-  check(`${label}: Startmenü zeigt v4.4`, version === 'v4.4', version);
+  check(`${label}: Startmenü zeigt v4.5`, version === 'v4.5', version);
   await startGame(page);
 
   // ---------------- Start am Bauernhof ----------------

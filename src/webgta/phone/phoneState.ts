@@ -12,7 +12,7 @@ import { getLandStoryOverview, getNextOpenLandMission, isLandMissionUnlockedInSa
  * Alle Felder werden additiv im Spielstand (nebelhafen.save.v1) gespeichert.
  */
 
-export type PhoneAppId = 'map' | 'missions' | 'messages' | 'car' | 'contacts' | 'settings' | 'bank' | 'notruf';
+export type PhoneAppId = 'map' | 'missions' | 'gangs' | 'messages' | 'car' | 'contacts' | 'settings' | 'bank' | 'notruf';
 
 export interface PhoneAppDef {
   id: PhoneAppId;
@@ -27,6 +27,7 @@ export interface PhoneAppDef {
 export const PHONE_APPS: readonly PhoneAppDef[] = [
   { id: 'map', label: 'Karte', hint: 'Stadt & Wegpunkt', icon: '◎', accent: '#4be3ff' },
   { id: 'missions', label: 'Missionen', hint: 'Story & Fortschritt', icon: '★', accent: '#ffd23f' },
+  { id: 'gangs', label: 'Reviere', hint: 'Banden & Respekt', icon: '⚑', accent: '#ff8a3d' },
   { id: 'messages', label: 'Nachrichten', hint: 'SMS & Chat', icon: '✉', accent: '#7dffb2' },
   { id: 'car', label: 'Auto rufen', hint: 'Garage', icon: '⛟', accent: '#ff9d5c' },
   { id: 'contacts', label: 'Kontakte', hint: 'Bekannte', icon: '☻', accent: '#b388ff' },

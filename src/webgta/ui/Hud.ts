@@ -764,6 +764,22 @@ export class Hud {
     this.bigMap.setCityLifeTarget(x, z, active, color);
   }
 
+  /** Banden & Reviere: farbige Zonen, Treffpunkte und aktives Ziel auf Minimap + großer Karte. */
+  setGangTerritories(zones: readonly { x: number; z: number; radius: number; color: string }[]): void {
+    this.minimap.setGangTerritories(zones);
+    this.bigMap.setGangTerritories(zones);
+  }
+
+  setGangMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.minimap.setGangMarkers(markers);
+    this.bigMap.setGangMarkers(markers);
+  }
+
+  setGangTarget(x: number, z: number, active: boolean, color = '#ff8a3d'): void {
+    this.minimap.setGangTarget(x, z, active, color);
+    this.bigMap.setGangTarget(x, z, active, color);
+  }
+
   /** Weihnachten: Markt, Geschenke, Glöckchen und aktives Ziel auf Minimap + großer Karte (ab v3.6). */
   setChristmasMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
     this.minimap.setChristmasMarkers(markers);
