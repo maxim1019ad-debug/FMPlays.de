@@ -232,7 +232,7 @@ nächsten Missionsstart.
   hell auf. Der Teleport kostet kein Leben und keinen Schaden; die Mission läuft danach normal
   weiter. Das Navi führt dich dann wie gewohnt vom Start zum Ziel. Das geht auch bei Kapitel- und
   Beat-Zielen und wenn du im Story-Modus zurück ins freie Spiel gehst.
-- **Spielversion:** Im Start- und Pausenmenü steht die Version **v3.5**.
+- **Spielversion:** Im Start- und Pausenmenü steht die Version **v3.7**.
 - **Taste B** öffnet und schließt die große Karte.
 
 ## Begehbare Gebäude
@@ -930,7 +930,7 @@ Handy im Querformat gut treffbar): **Niedrig**, **Mittel**, **Hoch** und **Ultra
 Deine Wahl wird sofort übernommen und im Spielstand gespeichert. Beim nächsten Start ist sie
 wieder da. Alte Spielstände (`nebelhafen.save.v1`) laden weiter.
 
-**Automatische Empfehlung beim ersten Start (seit v3.5):**
+**Automatische Empfehlung beim ersten Start (seit v3.7):**
 Das Spiel schaut beim ersten Start, welche Grafikkarte (GPU) dein Gerät hat, und schlägt danach die
 passende Stufe vor. Der Vorschlag steht als kleiner Hinweis unter den Grafik-Knöpfen, z. B.
 „Automatische Grafik-Empfehlung für dein Gerät: Mittel – du kannst die Stufe jederzeit umstellen.“

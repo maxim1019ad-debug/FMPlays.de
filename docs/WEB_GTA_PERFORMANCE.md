@@ -230,7 +230,7 @@ Innenstadt High vorher aufgeschlüsselt (Welt): Gebäude 67, Vegetation 27, echt
 - Antialiasing wird beim Renderer-Start festgelegt; ein Wechsel Low → High zur Laufzeit schaltet MSAA nicht nachträglich ein (Preset-Wechsel wirkt sonst vollständig).
 - HDRI/Texturgröße werden beim Laden bzw. Preset-Wechsel neu angewandt; ein Wechsel der Texturgröße zur Laufzeit lädt keine neuen Real-Texturen nach.
 
-## Runde 4 (v3.5): Ladezeit, GC-Druck, Auto-Empfehlung
+## Runde 4 (v3.7, auf main v3.6): Ladezeit, GC-Druck, Auto-Empfehlung
 
 Ziel dieser Runde: **Start spürbar schneller**, weniger Ruckler/GC-Druck beim Fahren, ein automatischer
 Grafik-Vorschlag beim ersten Start und sauberes Verhalten bei WebGL-Kontextverlust – ohne sichtbare
@@ -243,13 +243,13 @@ Grafikänderung auf Hoch/Ultra.
   Danach „Neues Spiel“ starten, Tutorial schließen, 3,5 s stehen lassen, 1 s messen („Stehen“), dann
   6 s `W` halten („Fahrt“). In der Cloud-VM läuft ein SwiftShader-ähnlicher Renderer (0,5–3 FPS);
   **FPS sind dort nur ein Trend, Ladezeit/Calls/Dreiecke sind aussagekräftig**.
-- „Vorher“ = Commit `5f0d351` (v3.4), „Nachher“ = v3.5; jeweils Dateien für die Messung auf den alten
+- „Vorher“ = Commit `5f0d351` (v3.4), „Nachher“ = v3.7; jeweils Dateien für die Messung auf den alten
   Stand zurückgesetzt und danach wiederhergestellt, gleicher Server, gleiches Browser-Tab.
 - Ladezeit = Zeit bis das Startmenü bereit ist (Netzwerk der VM + Parsen + Weltaufbau).
 
 ### Ergebnis: Ladezeit bis spielbereit
 
-| Preset | Vorher v3.4 | Nachher v3.5 | Änderung |
+| Preset | Vorher v3.4 | Nachher v3.7 | Änderung |
 |---|---:|---:|---:|
 | Niedrig | 17,56 s | **8,39 s** | **−52 %** |
 | Mittel | 19,64 s | **11,96 s** | **−39 %** |
@@ -263,7 +263,7 @@ mit Konkurrenz 8, und ~4,8 MB ungenutzte GLBs wurden mitgeladen.
 
 ### Ergebnis: Draw Calls / Dreiecke / FPS (Cloud-Browser)
 
-| Preset | Stehen v3.4 (Calls / Tris) | Stehen v3.5 (Calls / Tris) | Fahrt v3.4 (Calls / Tris / FPS) | Fahrt v3.5 (Calls / Tris / FPS) |
+| Preset | Stehen v3.4 (Calls / Tris) | Stehen v3.7 (Calls / Tris) | Fahrt v3.4 (Calls / Tris / FPS) | Fahrt v3.7 (Calls / Tris / FPS) |
 |---|---|---|---|---|
 | Niedrig | 263 / 204.256 | 262 / 203.622 | 231 / 200.605 / 2,5 | 231 / 200.605 / 2,6 |
 | Mittel | 706 / 901.203 | 706 / 901.203 | 845 / 2.327.823 / 1,3 | 841 / 2.324.367 / 1,4 |
@@ -307,7 +307,7 @@ Runde nicht verändert (Ultra bleibt voll).
 7. **Touch-Layout Querformat (`ui/ui.css`):** „AKTION“ lag bei 844×390 auf derselben Rasterzelle wie
    „LICHT“ (Überlappung 56×44 px). Jetzt Reihe 5: RAD (1), AUSW (2), LICHT (3), AKTION (4) – alle
    Knöpfe ≥ 44 px, keine Überlappung (Test in `ui/mobileLayout.test.ts`).
-8. **Version:** `v3.5` (`ui/content.ts`), e2e-Versionschecks angepasst.
+8. **Version:** `v3.7` (`ui/content.ts`, main war v3.6), e2e-Versionschecks angepasst.
 
 ### Screenshots (Hoch/Ultra vorher – nachher)
 
@@ -326,7 +326,7 @@ Runde nicht verändert (Ultra bleibt voll).
 
 ### Checks
 
-- `npx tsc -p tsconfig.webgta.json --noEmit` grün, `npm test` 634/634 grün, `npm run build` grün.
+- `npx tsc -p tsconfig.webgta.json --noEmit` grün, `npm test` 651/651 grün (nach Rebase auf main v3.6: 630 + Parallel-Chats + 4 neue), `npm run build` grün.
 - Browser (Cloud, 390×844 & 844×390, Touch-Emulation): Neustart ohne Speicherstand → Empfehlung
   „Mittel“ (GPU „ANGLE (AMD, AMD Radeon(TM) Graphics …)“), Start, Fahren, Handy auf/zu, Werkstatt
   betreten/verlassen, Pause, Neustart bestätigt, kein Querscrollen, 26 Touch-Knöpfe alle ≥ 44 px,

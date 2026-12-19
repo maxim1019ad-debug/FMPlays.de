@@ -1,4 +1,4 @@
-// Browser-Test Landregion Kiefernbrunn (v3.5):
+// Browser-Test Landregion Kiefernbrunn (v3.7):
 // - Fahrt vom Stadtring über die Landstraße ins Dorf (echtes Fahren mit W)
 // - Dorfplatz, Klippenküste, Aussichtspunkt, Hofladen betreten (neuer Innenraum)
 // - Hofkiste einsammeln (Geld + Spielstand), große Karte zeigt das Land
@@ -70,7 +70,7 @@ async function runViewport(browser, label, viewport, mobile) {
   const { ctx, page, logs } = await openPage(browser, viewport, mobile);
 
   const version = await page.evaluate(() => document.querySelector('.wg-menu-version')?.textContent?.trim() ?? '');
-  check(`${label}: Startmenü zeigt v3.5`, version === 'v3.5', version);
+  check(`${label}: Startmenü zeigt v3.7`, version === 'v3.7', version);
   await startGame(page);
 
   // ---------------- Karte: neue Gebiete in Minimap-Daten ----------------
