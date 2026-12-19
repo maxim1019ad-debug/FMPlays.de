@@ -14,6 +14,7 @@ import { SAFEHOUSES } from '../gameplay/safehouseData';
 import { INTERIORS } from '../gameplay/interiorData';
 import { NPCS, getNpcById } from '../npc/npcData';
 import { renderCareerPhoneApp } from '../career/CareerUi';
+import type { CollectionMapArea } from '../collections/collectionData';
 import { searchRadiusForLevel } from '../police/gtaSearch';
 import { VEHICLE_SPECS } from '../vehicle/vehicleData';
 import { MISSION_DEFS, MISSION_ORDER, type MissionId } from '../missions/types';
@@ -281,6 +282,12 @@ export interface PhoneUiOptions {
   capturePhoto?(): string | null;
   /** Kleiderschrank-App (ab v5.6): Figur im Spiel nach Auswahl neu anziehen. */
   onWardrobeChange?(): void;
+  /** Album-App (ab v6.1): Sammlung & Foto-Album rendern. */
+  renderCollectionPhone?(): HTMLElement | null;
+  /** Karte (ab v6.1): optionale Sammelansicht (grobe Gebiete) an/aus. */
+  isCollectionMapOn?(): boolean;
+  onToggleCollectionMap?(): void;
+  getCollectionMapAreas?(): CollectionMapArea[];
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -988,6 +995,12 @@ export class PhoneUi {
       case 'career':
         content.appendChild(renderCareerPhoneApp(this.save.state));
         break;
+      case 'album': {
+        const album = this.opts.renderCollectionPhone?.() ?? null;
+        if (album) content.appendChild(album);
+        else content.appendChild(el('p', 'wg-phone-empty', 'Album ist gerade nicht verfügbar.'));
+        break;
+      }
       default:
         break;
     }
@@ -1062,8 +1075,52 @@ export class PhoneUi {
       this.selectWaypoint(point.x, point.z, makeWaypointLabel(point.x, point.z));
     });
 
+    // Optionale Sammelansicht (ab v6.1): grobe Gebiete mit offenen Fundstücken.
+    const collectionOn = this.opts.isCollectionMapOn?.() === true;
+    if (collectionOn) {
+      const areas = this.opts.getCollectionMapAreas?.() ?? [];
+      const layer = el('div', 'wg-phone-collection-layer');
+      layer.dataset.wgCollectionLayer = 'true';
+      for (const area of areas) {
+        const pos = worldToMapPercent(area.x, area.z, PHONE_MAP_SPAN);
+        const zone = el('div', 'wg-phone-collection-zone');
+        zone.dataset.wgCollectionArea = area.id;
+        const sizePct = Math.max(8, (area.radius * 2 * 100) / PHONE_MAP_SPAN);
+        zone.style.left = `${pos.left.toFixed(2)}%`;
+        zone.style.top = `${pos.top.toFixed(2)}%`;
+        zone.style.width = `${sizePct.toFixed(2)}%`;
+        zone.style.height = `${sizePct.toFixed(2)}%`;
+        zone.style.color = area.color;
+        zone.style.backgroundColor = `${area.color}22`;
+        const label = el('span', 'wg-phone-collection-zone__label');
+        label.append(
+          el('span', undefined, area.label),
+          el('span', 'wg-phone-collection-zone__count', `${area.remaining} von ${area.total} offen`),
+        );
+        zone.appendChild(label);
+        layer.appendChild(zone);
+      }
+      mapEl.appendChild(layer);
+    }
+
     this.mapWantedEl = el('p', 'wg-phone-wanted');
     this.mapWantedEl.hidden = true;
+    if (this.opts.onToggleCollectionMap) {
+      const toggle = el(
+        'button',
+        'wg-phone-btn wg-phone-btn--ghost wg-phone-collection-toggle',
+        collectionOn ? 'Sammelansicht: An (grobe Gebiete)' : 'Sammelansicht: Aus',
+      );
+      toggle.type = 'button';
+      toggle.dataset.action = 'toggle-collection-map';
+      toggle.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.opts.onUiSound?.();
+        this.opts.onToggleCollectionMap?.();
+        this.render();
+      });
+      wrap.appendChild(toggle);
+    }
     wrap.appendChild(mapEl);
     wrap.appendChild(this.mapWantedEl);
     wrap.appendChild(status);

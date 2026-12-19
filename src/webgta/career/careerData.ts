@@ -9,6 +9,11 @@ import { SIDE_MISSION_ORDER } from '../sidemissions/sideMissionsData';
 import { BUSINESS_ORDER } from '../business/businessData';
 import { STORY_MISSION_ORDER } from '../story/missions/storyMissionsData';
 import { KIEZPAKETE } from '../gameplay/extrasData';
+import {
+  COLLECTION_TOTAL,
+  PHOTO_MOTIF_TOTAL,
+  getCollectionProgress,
+} from '../collections/collectionData';
 
 /**
  * Karriere: 30 Erfolge in 9 Gruppen und die Statistik-Seite (ab v6.0).
@@ -703,6 +708,7 @@ export function getCareerStats(save: GameSave): CareerStatsSummary {
   const bestBoatRaceSec = save.airwater?.boatRaceBestSec ?? null;
   const bestAirRaceSec = save.airwater?.airRaceBestSec ?? null;
   const vehiclesBought = Math.max(0, (save.garage?.owned?.length ?? 0) - 1);
+  const collection = getCollectionProgress(save.collections);
   const rows: CareerStatsRow[] = [
     { label: 'Spielzeit', value: formatPlayTime(stats?.playTimeSec ?? 0) },
     { label: 'Gefahrene Kilometer', value: `${distanceCarKm.toFixed(1).replace('.', ',')} km` },
@@ -716,6 +722,8 @@ export function getCareerStats(save: GameSave): CareerStatsSummary {
     { label: 'Bestzeit Luftrennen', value: formatSeconds(bestAirRaceSec) },
     { label: 'Gekaufte Fahrzeuge', value: String(vehiclesBought) },
     { label: 'Firmen', value: `${metrics.businessesOwned}/${BUSINESS_ORDER.length}` },
+    { label: 'Sammlung', value: `${collection.found}/${COLLECTION_TOTAL}` },
+    { label: 'Foto-Album', value: `${collection.photosFound}/${PHOTO_MOTIF_TOTAL}` },
   ];
   return {
     playTimeSec: Math.max(0, stats?.playTimeSec ?? 0),

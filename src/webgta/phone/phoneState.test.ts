@@ -63,11 +63,11 @@ function memoryStorage(initial?: Record<string, string>): StorageLike & { data: 
   };
 }
 
-test('Handy hat alle 14 Apps (inkl. Kamera, Radio, Notizen, Kleiderschrank, Statistik)', () => {
+test('Handy hat alle 15 Apps (inkl. Kamera, Radio, Notizen, Kleiderschrank, Statistik, Album)', () => {
   const ids = PHONE_APPS.map((app) => app.id);
   assert.deepEqual(ids, [
     'map', 'missions', 'gangs', 'messages', 'car', 'contacts', 'settings', 'bank', 'notruf',
-    'camera', 'radio', 'notes', 'wardrobe', 'career',
+    'camera', 'radio', 'notes', 'wardrobe', 'career', 'album',
   ]);
   for (const app of PHONE_APPS) {
     assert.ok(app.label.length > 0);

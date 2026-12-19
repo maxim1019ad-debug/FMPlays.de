@@ -143,6 +143,9 @@ import type { PauseMapMarker, PauseMapModel, PauseMissionItem, PauseTaxiDestinat
 import { Extras } from './gameplay/Extras';
 import { AchievementManager } from './gameplay/Achievements';
 import { CareerSystem } from './career/CareerSystem';
+import { CollectionsSystem } from './collections/CollectionsSystem';
+import { getCollectionMapAreas } from './collections/collectionData';
+import { renderCollectionPhone } from './collections/CollectionsUi';
 import { computeMenuStats } from './gameplay/achievementsData';
 import { GameUi } from './ui/GameUi';
 import { FIRST_STEPS_HINT, FIRST_STEPS_REWARD_HINT } from './ui/content';
@@ -1220,6 +1223,7 @@ async function boot(): Promise<void> {
   let christmas: ChristmasSystem | null = null;
   let achievements: AchievementManager | null = null;
   let career: CareerSystem | null = null;
+  let collections: CollectionsSystem | null = null;
   // Letzte Position für die Distanz-Statistik (null = noch kein Frame).
   let statsPrevX: number | null = null;
   let statsPrevZ: number | null = null;
@@ -1314,6 +1318,7 @@ async function boot(): Promise<void> {
         interiors.update(dt);
         flightSchool?.update(dt);
         citylife?.update(dt);
+        collections?.update(dt);
         gangs?.update(dt);
         airportWorld.update(dt, renderer.dayState.nightFactor);
         gameAudio?.update(dt);
@@ -1506,6 +1511,7 @@ async function boot(): Promise<void> {
       jobs?.update(dt);
       jobs2?.update(dt);
       citylife?.update(dt);
+      collections?.update(dt);
       streetlife?.update(dt);
       gangs?.update(dt);
       christmas?.update(dt);
@@ -1955,6 +1961,7 @@ async function boot(): Promise<void> {
     jobs?.syncFromSave();
     jobs2?.syncFromSave();
     citylife?.syncFromSave();
+    collections?.syncFromSave();
     gangs?.syncFromSave();
     christmas?.syncFromSave();
     npcs?.syncFromSave();
@@ -2037,6 +2044,7 @@ async function boot(): Promise<void> {
     jobs?.syncFromSave();
     jobs2?.syncFromSave();
     citylife?.syncFromSave();
+    collections?.syncFromSave();
     gangs?.syncFromSave();
     christmas?.syncFromSave();
     npcs?.syncFromSave();
@@ -2822,6 +2830,12 @@ async function boot(): Promise<void> {
     onWardrobeChange: () => {
       applyWardrobe();
     },
+    renderCollectionPhone: () => renderCollectionPhone(save.state),
+    isCollectionMapOn: () => save.state.collections?.mapView === true,
+    onToggleCollectionMap: () => {
+      collections?.toggleMapView();
+    },
+    getCollectionMapAreas: () => getCollectionMapAreas(save.state.collections),
     capturePhonePhoto: () => {
       try {
         const width = Math.max(1, canvas.width);
@@ -2834,17 +2848,26 @@ async function boot(): Promise<void> {
         const ctx = out.getContext('2d');
         if (!ctx) return null;
         ctx.drawImage(canvas, 0, 0, out.width, out.height);
+        const dataUrl = out.toDataURL('image/jpeg', 0.55);
+        // Sammlungen (v6.1): Foto-Motiv in der Nähe erkennen und ins Album eintragen.
+        const pose = currentPose();
+        const handled = collections?.handlePhonePhoto(dataUrl, {
+          x: pose.x,
+          z: pose.z,
+          hours,
+          inside: interiors?.isInside === true,
+        });
         // Foto-Motiv an den Aussichtspunkten im Berggebiet erkennen und kurz melden.
         const p = player.controller.position;
         const motif = photoMotifAt(p.x, p.z);
-        if (motif) {
+        if (motif && handled?.status !== 'new' && handled?.status !== 'already') {
           bus.emit('onNotification', {
             text: `Foto-Motiv: ${motif}`,
             tone: 'success',
             durationMs: 2400,
           });
         }
-        return out.toDataURL('image/jpeg', 0.55);
+        return dataUrl;
       } catch {
         return null;
       }
@@ -4165,6 +4188,43 @@ async function boot(): Promise<void> {
     },
   });
 
+  // Sammlungen & Foto-Aufträge (ab v6.1): 60 Objekte, 12 Foto-Motive, HUD-Zähler, Album, Sammelansicht.
+  collections = new CollectionsSystem({
+    scene: renderer.scene,
+    root: appElement,
+    bus,
+    input,
+    audio,
+    player,
+    vehicles: vehicles.manager,
+    save,
+    world,
+    getPlayerInside: () => ({ inside: interiors?.isInside === true, interiorId: interiors?.insideId ?? null }),
+    getInteriorScene: () => (interiors?.isInside ? interiors.activeScene : null),
+    getHours: () => hours,
+    isPaused: () => ui?.isPaused === true || ui?.menus.isOpen() === true,
+    isBlocked: () =>
+      ui?.isPlaying !== true ||
+      ui?.arePhoneOpen() === true ||
+      shops?.isPanelOpen === true ||
+      autohaus?.isPanelOpen === true ||
+      interiors?.isPanelOpen === true ||
+      interiors?.isDialogueOpen === true ||
+      npcs?.isDialogueOpen === true ||
+      flightSchool?.isPanelOpen === true ||
+      business?.isPanelOpen === true ||
+      minigames?.isOpen === true ||
+      military?.isPanelOpen === true ||
+      photoMode?.active === true,
+    lowQuality: device.mobile || renderer.preset.name === 'low',
+    addCash: (delta, label) => {
+      if (!Number.isFinite(delta) || delta === 0) return;
+      player.controller.addCash(delta);
+      save.updatePlayer({ cash: player.controller.cash });
+      bus.emit('onCashTransaction', { label, amount: delta, kind: 'reward' });
+    },
+  });
+
   // ---------------------------------------------------------------- Geheimcodes & Fotomodus-Eingabe
 
   let lastCheat: CheatId | null = null;
@@ -4534,6 +4594,7 @@ async function boot(): Promise<void> {
       minigames: minigames?.getDebugState() ?? null,
       businesses: business?.getDebugState() ?? null,
       career: career?.getDebugState() ?? null,
+      collections: collections?.getDebugState() ?? null,
       rural: world.rural.getDebugState(),
       outskirts: world.outskirts.getDebugState(),
       viewpoints: viewpointSystem?.getDebugState() ?? null,
@@ -4729,6 +4790,11 @@ async function boot(): Promise<void> {
     career: {
       getState: () => career?.getDebugState() ?? null,
       refresh: () => career?.refresh(),
+    },
+    collections: {
+      getState: () => collections?.getDebugState() ?? null,
+      collect: (id: string) => collections?.collectById(id) ?? false,
+      toggleMapView: () => collections?.toggleMapView() ?? false,
     },
     getStats: () => ({ ...save.state.stats, ...computeMenuStats(save.state) }),
     garages: {
@@ -4935,6 +5001,7 @@ async function boot(): Promise<void> {
     parachuteLaunch.dispose();
     achievements?.dispose();
     career?.dispose();
+    collections?.dispose();
     player.dispose();
     ui?.dispose();
     save.dispose();

@@ -26,7 +26,8 @@ export type PhoneAppId =
   | 'radio'
   | 'notes'
   | 'wardrobe'
-  | 'career';
+  | 'career'
+  | 'album';
 
 export interface PhoneAppDef {
   id: PhoneAppId;
@@ -53,6 +54,7 @@ export const PHONE_APPS: readonly PhoneAppDef[] = [
   { id: 'notes', label: 'Notizen', hint: 'Kurze Texte', icon: '✎', accent: '#8ad1ff' },
   { id: 'wardrobe', label: 'Kleiderschrank', hint: 'Outfits & Kleidung', icon: '👕', accent: '#ffb86b' },
   { id: 'career', label: 'Statistik', hint: 'Erfolge & Zahlen', icon: '▦', accent: '#ffd23f' },
+  { id: 'album', label: 'Album', hint: 'Sammlung & Fotos', icon: '◈', accent: '#ffb347' },
 ];
 
 export type PhoneMessageFrom = 'contact' | 'player' | 'system';

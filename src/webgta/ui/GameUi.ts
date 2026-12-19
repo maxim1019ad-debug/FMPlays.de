@@ -140,6 +140,12 @@ export interface GameUiOptions {
   capturePhonePhoto?(): string | null;
   /** Handy-App „Kleiderschrank“ (ab v5.6): Figur nach Outfit-/Kleidungswahl neu anziehen. */
   onWardrobeChange?(): void;
+  /** Handy-App „Album“ (ab v6.1): Sammlung & Foto-Album rendern. */
+  renderCollectionPhone?(): HTMLElement | null;
+  /** Handy-Karte (ab v6.1): optionale Sammelansicht (grobe Gebiete) an/aus. */
+  isCollectionMapOn?(): boolean;
+  onToggleCollectionMap?(): void;
+  getCollectionMapAreas?(): import('../collections/collectionData').CollectionMapArea[];
   /** Handy-Missionen-App: Kapitel wiederholen bzw. laufende Story-Mission abbrechen. */
   onReplayChapter?(chapterIndex: number): void;
   onCancelStoryMission?(): void;
@@ -510,6 +516,10 @@ export class GameUi {
       onRadioMuted: (muted) => options.onPhoneRadioMuted?.(muted),
       capturePhoto: () => options.capturePhonePhoto?.() ?? null,
       onWardrobeChange: () => options.onWardrobeChange?.(),
+      renderCollectionPhone: () => options.renderCollectionPhone?.() ?? null,
+      isCollectionMapOn: () => options.isCollectionMapOn?.() === true,
+      onToggleCollectionMap: () => options.onToggleCollectionMap?.(),
+      getCollectionMapAreas: () => options.getCollectionMapAreas?.() ?? [],
       onReplayChapter: (chapterIndex) => options.onReplayChapter?.(chapterIndex),
       onCancelStoryMission: () => options.onCancelStoryMission?.(),
       onStartLandMission: (missionId) => options.onStartLandMission?.(missionId),

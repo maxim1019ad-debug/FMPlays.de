@@ -112,6 +112,11 @@ import {
   type TutorialSave,
 } from '../tutorial/tutorialLogic';
 import {
+  createDefaultCollectionSave,
+  sanitizeCollectionSave,
+  type CollectionSave,
+} from '../collections/collectionData';
+import {
   createDefaultCareerSave,
   sanitizeCareerSave,
   type CareerSave,
@@ -517,6 +522,8 @@ export interface GameSave {
   tutorial: TutorialSave;
   /** Karriere (additiv, ab v6.0): 30 Erfolge + Zähler; alte Stände starten bei 0. */
   career: CareerSave;
+  /** Sammlungen & Foto-Album (additiv, ab v6.1): 60 Objekte, 12 Motive, Belohnungen, Sammelansicht. */
+  collections: CollectionSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -854,6 +861,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     shootingRange: createDefaultShootingRangeSave(),
     tutorial: createDefaultTutorialSave(),
     career: createDefaultCareerSave(),
+    collections: createDefaultCollectionSave(),
   };
 }
 
@@ -1176,6 +1184,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     root.tutorial === undefined ? sanitizeTutorialSave(undefined, true) : sanitizeTutorialSave(root.tutorial, false);
   // Karriere (additiv, ab v6.0): alte Spielstände ohne career starten mit Zählern 0.
   const career: CareerSave = sanitizeCareerSave(root.career);
+  // Sammlungen & Foto-Album (additiv, ab v6.1): alte Spielstände ohne collections starten leer.
+  const collections: CollectionSave = sanitizeCollectionSave(root.collections);
 
   // Unbekannte Felder aus dem Spielstand erhalten (Pflicht-Migration / Vorwärtskompatibilität).
   return {
@@ -1218,6 +1228,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     shootingRange,
     tutorial,
     career,
+    collections,
   };
 }
 
@@ -1584,6 +1595,7 @@ export class SaveManager {
     this.current.businesses = createDefaultBusinessSave();
     this.current.shootingRange = createDefaultShootingRangeSave();
     this.current.career = createDefaultCareerSave();
+    this.current.collections = createDefaultCollectionSave();
   }
 
   /** Garagen-Daten (gekauft + eingelagert) additiv aktualisieren. */
@@ -1873,6 +1885,11 @@ export class SaveManager {
   /** Aktualisiert die eigenen Firmen additiv (ab v5.4). */
   updateBusinesses(businesses: BusinessSave): void {
     this.current.businesses = sanitizeBusinessSave(businesses);
+  }
+
+  /** Sammlungen & Foto-Album (v6.1) additiv speichern (bereinigt wie beim Laden). */
+  setCollections(collections: CollectionSave): void {
+    this.current.collections = sanitizeCollectionSave(collections);
   }
 
   /** Schießstand-Ergebnis (Bestzeit, Trefferquote, Übungen) additiv aktualisieren (ab v5.7). */

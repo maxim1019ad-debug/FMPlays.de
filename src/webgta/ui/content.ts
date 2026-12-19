@@ -56,7 +56,8 @@ export const TUTORIAL_TOUCH =
   'Im Auto: Buttons HUPE und RADIO rechts · Kamera Nah/Mittel/Fern/Ego/Kino: Button KAMERA · ' +
   'Handy: Knopf Handy oben links (Badge bei neuen Nachrichten) · Hilfe: ? oben links · Foto: Kamera-Knopf · Pause: Button oben links · ' +
   'Boot/Fluggerät: EIN/AUS zum Ein-/Aussteigen, dazu die Knöpfe ▲/▼ (Gas/Schub), AUF/AB (ziehen/drücken bzw. Kollektiv), TRIM−/TRIM+, HÖHE (Heli) und KAM (Cockpit/Außen) · Absprung: EIN/AUS, dann SCHIRM · ' +
-  'Militaria-Bunker: EIN/AUS öffnet den Laden · Panzer/Jeep: FEUER schießt, ZIELEN zielt · Falke AH: FEUER = Rakete, ZIELEN = Bord-MG, X = Täuschkörper, Joystick = fliegen, ▲ = Kollektiv hoch';
+  'Militaria-Bunker: EIN/AUS öffnet den Laden · Panzer/Jeep: FEUER schießt, ZIELEN zielt · Falke AH: FEUER = Rakete, ZIELEN = Bord-MG, X = Täuschkörper, Joystick = fliegen, ▲ = Kollektiv hoch · ' +
+  'Sammeln: 60 Objekte in 6 Gruppen – EIN/AUS oder Drüberlaufen sammelt ein, Handy → Album zeigt Sammlung & Foto-Motive';
 
 export const TUTORIAL_DURATION_SEC = 12;
 
