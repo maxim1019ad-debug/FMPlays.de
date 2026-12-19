@@ -90,6 +90,11 @@ import {
   sanitizeSideMissionsSave,
   type SideMissionsSave,
 } from '../sidemissions/sideMissionsData';
+import {
+  createDefaultBusinessSave,
+  sanitizeBusinessSave,
+  type BusinessSave,
+} from '../business/businessData';
 
 /** LocalStorage-Schlüssel laut Inhalte-Plan. */
 export const SAVE_KEY = 'nebelhafen.save.v1';
@@ -476,6 +481,8 @@ export interface GameSave {
   minigames: MinigamesSave;
   /** Wiederholbare Nebenmissionen (additiv, ab v5.1, SAVE_VERSION 3): Zähler je Auftrag. */
   sideMissions: SideMissionsSave;
+  /** Eigene Firmen (additiv, ab v5.4): 6 kaufbare Betriebe, Ausbau, offene Einnahmen, Aufgaben. */
+  businesses: BusinessSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -803,6 +810,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     gangs: createDefaultGangSave(),
     minigames: createDefaultMinigamesSave(),
     sideMissions: createDefaultSideMissionsSave(),
+    businesses: createDefaultBusinessSave(),
   };
 }
 
@@ -1084,6 +1092,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const minigames: MinigamesSave = sanitizeMinigamesSave(root.minigames);
   // Nebenmissionen (additiv, ab v5.1 / SAVE_VERSION 3): alte Spielstände bekommen Zähler 0.
   const sideMissions: SideMissionsSave = sanitizeSideMissionsSave(root.sideMissions);
+  // Eigene Firmen (additiv, ab v5.4): alte Spielstände bekommen 6 unverkaufte Betriebe.
+  const businesses: BusinessSave = sanitizeBusinessSave(root.businesses);
 
   // Ausrüstung + Waffen-Upgrades (additiv): alte Spielstände bekommen leere Listen.
   const equipmentRaw = asRecord(root.equipment);
@@ -1148,6 +1158,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     gangs,
     minigames,
     sideMissions,
+    businesses,
   };
 }
 
@@ -1490,6 +1501,7 @@ export class SaveManager {
     this.current.jobs2 = createDefaultJobs2Save();
     this.current.minigames = createDefaultMinigamesSave();
     this.current.sideMissions = createDefaultSideMissionsSave();
+    this.current.businesses = createDefaultBusinessSave();
   }
 
   /** Garagen-Daten (gekauft + eingelagert) additiv aktualisieren. */
@@ -1765,6 +1777,11 @@ export class SaveManager {
   /** Aktualisiert die Freizeit-Mini-Spiele (Rekorde, Einsätze, Highscores) additiv (ab v4.6). */
   updateMinigames(minigames: MinigamesSave): void {
     this.current.minigames = sanitizeMinigamesSave(minigames);
+  }
+
+  /** Aktualisiert die eigenen Firmen additiv (ab v5.4). */
+  updateBusinesses(businesses: BusinessSave): void {
+    this.current.businesses = sanitizeBusinessSave(businesses);
   }
 
   /** Landregion-Zustand (eingesammelte Hofkisten) additiv aktualisieren. */

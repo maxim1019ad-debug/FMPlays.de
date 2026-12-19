@@ -112,6 +112,8 @@ import { VOICE_PROFILES, voiceProfileForNpc, voiceProfileForSpeaker, type VoiceP
 import { Shops } from './gameplay/Shops';
 import { Autohaus } from './gameplay/Autohaus';
 import { Interiors } from './gameplay/Interiors';
+import { BusinessSystem } from './business/BusinessSystem';
+import { BUSINESS_ORDER, isBusinessId, type BusinessId } from './business/businessData';
 import { ParachuteLaunch } from './gameplay/ParachuteLaunch';
 import {
   SAFEHOUSE_BY_ID,
@@ -1188,6 +1190,7 @@ async function boot(): Promise<void> {
   let jobs: JobsSystem | null = null;
   let jobs2: Jobs2System | null = null;
   let minigames: MiniGameSystem | null = null;
+  let business: BusinessSystem | null = null;
   let citylife: CityLifeSystem | null = null;
   let streetlife: StreetLifeSystem | null = null;
   let gangs: GangsSystem | null = null;
@@ -1250,6 +1253,8 @@ async function boot(): Promise<void> {
         ui?.update(dt, performance.now());
         return;
       }
+      // Eigene Firmen (ab v5.4): Tagesabrechnung, Tresen-Aufgabe, Betreten/Abholen, Übersicht.
+      business?.update(dt);
       if (interiors?.isInside) {
         // Freizeit-Mini-Spiel offen: Spieler und Raum stehen still, nur das Overlay läuft.
         if (minigames?.isOpen) {
@@ -1846,6 +1851,7 @@ async function boot(): Promise<void> {
     save.updateMissions({ active: null, checkpointIndex: 0 });
     shops?.closePanel();
     autohaus?.closePanel();
+    business?.syncFromSave();
     extras?.syncFromSave();
     jobs?.syncFromSave();
     jobs2?.syncFromSave();
@@ -1927,6 +1933,7 @@ async function boot(): Promise<void> {
     sideMissions?.syncFromSave();
     landStory?.syncFromSave();
     story?.syncFromSave();
+    business?.syncFromSave();
     extras?.syncFromSave();
     jobs?.syncFromSave();
     jobs2?.syncFromSave();
@@ -2783,6 +2790,7 @@ async function boot(): Promise<void> {
       interiors?.isDialogueOpen === true ||
       npcs?.isDialogueOpen === true ||
       minigames?.isOpen === true ||
+      business?.isPanelOpen === true ||
       military?.isPanelOpen === true,
     onStartNew: () => {
       statsPrevX = null;
@@ -3208,6 +3216,45 @@ async function boot(): Promise<void> {
     },
   });
 
+  // Eigene Firmen (ab v5.4): 6 kaufbare Betriebe, Tagesertrag, Ausbau, Tagesaufgabe, Übersicht.
+  business = new BusinessSystem({
+    root: appElement,
+    bus,
+    input,
+    audio,
+    player,
+    save,
+    getDay: () => Math.floor(elapsedSeconds / 1200) + 1,
+    getInteriorId: () => interiors?.insideId ?? null,
+    getCash: () => player.controller.cash,
+    addCash: (delta, label) => {
+      if (!Number.isFinite(delta) || delta === 0) return;
+      player.controller.addCash(delta);
+      save.updatePlayer({ cash: player.controller.cash });
+      bus.emit('onCashTransaction', {
+        label,
+        amount: delta,
+        kind: delta > 0 ? 'reward' : 'purchase',
+      });
+    },
+    isPaused: () =>
+      ui?.isPaused === true ||
+      ui?.menus.isOpen() === true ||
+      photoMode?.active === true ||
+      ui?.isPlaying !== true,
+    isDialogueOpen: () => interiors?.isDialogueOpen === true || npcs?.isDialogueOpen === true,
+    isOtherPanelOpen: () =>
+      shops?.isPanelOpen === true ||
+      autohaus?.isPanelOpen === true ||
+      interiors?.isPanelOpen === true ||
+      flightSchool?.isPanelOpen === true ||
+      minigames?.isOpen === true ||
+      ui?.arePhoneOpen() === true,
+    isPlaying: () => ui?.isPlaying === true,
+    isTouch: () => ui?.isTouchVisible === true,
+    onOpenChange: (open) => ui?.setDialogueBlocking(open),
+  });
+
   // Komplettes Audio (Hupe, Radio, Ambience, Zusatz-Effekte) – nutzt die bestehende AudioEngine.
   gameAudio = new GameAudio({
     audio,
@@ -3247,6 +3294,7 @@ async function boot(): Promise<void> {
       shops?.isPanelOpen === true ||
       autohaus?.isPanelOpen === true ||
       flightSchool?.isPanelOpen === true ||
+      business?.isPanelOpen === true ||
       shops?.nearShop !== null ||
       interiors?.isBusy === true,
   });
@@ -4270,6 +4318,7 @@ async function boot(): Promise<void> {
       emergency: emergency?.getDebugState() ?? null,
       jobs2: jobs2?.getDebugState() ?? null,
       minigames: minigames?.getDebugState() ?? null,
+      businesses: business?.getDebugState() ?? null,
       rural: world.rural.getDebugState(),
       survival: {
         health: player.controller.health,
@@ -4349,6 +4398,24 @@ async function boot(): Promise<void> {
       advance: (seconds: number) => minigames?.debugAdvance(seconds),
       finish: (outcome: 'win' | 'draw' | 'loss', score?: number) => minigames?.debugFinishRound(outcome, score) ?? false,
       recordText: (game: MiniGameId) => formatMinigameRecord(game, save.state.minigames.records[game] ?? 0),
+    },
+    businesses: {
+      getState: () => business?.getDebugState() ?? null,
+      list: () => BUSINESS_ORDER.map((id) => ({ id, ...(business?.getDebugState().businesses as Array<Record<string, unknown>> | undefined)?.find((b) => b.id === id) })),
+      open: () => business?.openOverview(),
+      close: () => business?.closeOverview(),
+      buy: (id: string) => (isBusinessId(id) ? business?.debugBuy(id) ?? false : false),
+      upgrade: (id: string) => (isBusinessId(id) ? business?.debugUpgrade(id) ?? false : false),
+      collect: (id: string) => (isBusinessId(id) ? business?.debugCollect(id) ?? false : false),
+      collectAll: () => business?.debugCollectAll() ?? false,
+      completeTask: (id: string) => (isBusinessId(id) ? business?.debugCompleteTask(id) ?? false : false),
+      startTask: (id: string) => (isBusinessId(id) ? business?.debugStartTask(id) ?? false : false),
+      advanceTask: (seconds: number) => business?.debugAdvanceTask(seconds) ?? false,
+      stationFor: (id: BusinessId) => {
+        const state = business?.getDebugState();
+        const entries = (state?.businesses ?? []) as Array<Record<string, unknown>>;
+        return entries.find((entry) => entry.id === id) ?? null;
+      },
     },
     npcs,
     llm: {
@@ -4596,6 +4663,7 @@ async function boot(): Promise<void> {
     navi?.dispose();
     interiors?.dispose();
     minigames?.dispose();
+    business?.dispose();
     autohaus?.dispose();
     shops?.dispose();
     extras?.dispose();
