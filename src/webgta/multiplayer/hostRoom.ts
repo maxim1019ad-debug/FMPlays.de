@@ -1,4 +1,13 @@
 import {
+  createActivity,
+  joinActivity,
+  recordProgress,
+  removeActivityParticipant,
+  tickActivity,
+  type ActivityKind,
+  type ActivitySnapshot,
+} from './activities.ts';
+import {
   CHAT_HISTORY_LIMIT,
   CHAT_MIN_INTERVAL_MS,
   HARD_MAX_PLAYERS,
@@ -12,6 +21,8 @@ import {
   type ChatEntry,
   type DriverProfile,
   type DriverState,
+  type EmoteId,
+  type FxEvent,
   type HostMessage,
   type PlayerInfo,
   type RoomAccess,
@@ -43,6 +54,12 @@ export interface HostRoomOptions {
   onClientState?(peerId: string, state: DriverState): void;
   /** Raumzustand hat sich geändert (Spielerliste, Start). */
   onChange?(): void;
+  /** Geste eines Spielers (auch des Hosts selbst) – für lokale Anzeige. */
+  onEmote?(from: string, name: string, emote: EmoteId, at: number): void;
+  /** Darstellungs-Ereignis (Schuss, Explosion, Feuerwerk) eines Spielers. */
+  onFx?(fx: FxEvent & { from: string; at: number }): void;
+  /** Aktivität (Rennen/Coop) hat sich geändert. */
+  onActivity?(activity: ActivitySnapshot | null): void;
 }
 
 /**
@@ -66,6 +83,8 @@ export class HostRoom {
   private readonly chat: ChatEntry[] = [];
   private readonly lastChatAt = new Map<string, number>();
   private lastSnapshotAt = Number.NEGATIVE_INFINITY;
+  private activity: ActivitySnapshot | null = null;
+  private lastActivitySignature = '';
 
   constructor(options: HostRoomOptions) {
     this.opts = options;
@@ -143,6 +162,56 @@ export class HostRoom {
 
   getPlayers(): PlayerInfo[] {
     return Array.from(this.players.values()).map((player) => ({ ...player }));
+  }
+
+  getActivity(): ActivitySnapshot | null {
+    return this.activity ? { ...this.activity, participants: this.activity.participants.map((p) => ({ ...p })) } : null;
+  }
+
+  /** Nur Host: startet ein Stadtrennen oder die Coop-Paketjagd (ersetzt eine beendete Aktivität). */
+  startActivity(kind: ActivityKind, now = this.now()): boolean {
+    if (this.closed) return false;
+    if (this.activity && this.activity.phase !== 'finished') return false;
+    const name = this.players.get(this.hostId)?.name ?? 'Host';
+    this.activity = createActivity(kind, this.hostId, name, now);
+    this.broadcastActivity();
+    return true;
+  }
+
+  /** Nur Host: bricht die laufende Aktivität ab. */
+  cancelActivity(now = this.now()): boolean {
+    if (this.closed || !this.activity) return false;
+    this.activity = null;
+    this.lastActivitySignature = '';
+    this.broadcastActivity();
+    // now nur für Signatur/Tests – Broadcast oben reicht.
+    void now;
+    return true;
+  }
+
+  /** Host meldet seinen eigenen Fortschritt (Ring/Paket). */
+  reportHostProgress(kind: ActivityKind, index: number, x: number, z: number, now = this.now()): boolean {
+    if (this.closed || !this.activity || this.activity.kind !== kind) return false;
+    const next = recordProgress(this.activity, this.hostId, index, x, z, now);
+    if (!next && this.activity.phase === 'finished') return false;
+    if (next) {
+      this.activity = next;
+      this.broadcastActivity();
+    }
+    return next !== null;
+  }
+
+  /** Host löst selbst eine Geste aus. */
+  sendHostEmote(emote: EmoteId, now = this.now()): void {
+    if (this.closed) return;
+    const name = this.players.get(this.hostId)?.name ?? 'Host';
+    this.broadcastEmote(this.hostId, name, emote, now);
+  }
+
+  /** Host löst selbst ein Darstellungs-Ereignis aus. */
+  sendHostFx(fx: FxEvent, now = this.now()): void {
+    if (this.closed) return;
+    this.broadcastFx(this.hostId, fx, now);
   }
 
   getHostProfile(): DriverProfile {
@@ -274,6 +343,22 @@ export class HostRoom {
         this.removePlayer(peerId);
         return;
       }
+      case 'emote': {
+        this.broadcastEmote(peerId, player.name, message.emote, now);
+        return;
+      }
+      case 'fx': {
+        this.broadcastFx(
+          peerId,
+          { kind: message.kind, x: message.x, y: message.y, z: message.z, dx: message.dx, dy: message.dy, dz: message.dz, weapon: message.weapon },
+          now,
+        );
+        return;
+      }
+      case 'act': {
+        this.handleActivityMessage(peerId, message.action, message.kind, message.index, message.x, message.z, now);
+        return;
+      }
     }
   }
 
@@ -316,6 +401,13 @@ export class HostRoom {
       }
     }
     if (changed) this.broadcastRoom();
+    if (this.activity) {
+      const ticked = tickActivity(this.activity, now);
+      if (ticked !== this.activity) {
+        this.activity = ticked;
+        this.broadcastActivity();
+      }
+    }
     if (this.started && now - this.lastSnapshotAt >= SNAPSHOT_INTERVAL_MS) {
       this.lastSnapshotAt = now;
       const entries = [];
@@ -372,7 +464,64 @@ export class HostRoom {
     this.lastSeen.delete(peerId);
     this.lastStates.delete(peerId);
     this.lastChatAt.delete(peerId);
+    if (this.activity) {
+      const next = removeActivityParticipant(this.activity, peerId, this.now());
+      if (next !== this.activity) {
+        this.activity = next;
+        this.broadcastActivity();
+      }
+    }
     if (had && notify) this.broadcastRoom();
+  }
+
+  private handleActivityMessage(
+    peerId: string,
+    action: 'join' | 'ring' | 'deliver',
+    kind: ActivityKind,
+    index: number,
+    x: number,
+    z: number,
+    now: number,
+  ): void {
+    if (action === 'join') {
+      if (!this.activity || this.activity.kind !== kind) return;
+      const player = this.players.get(peerId);
+      if (!player) return;
+      const next = joinActivity(this.activity, peerId, player.name, now);
+      if (next && next !== this.activity) {
+        this.activity = next;
+        this.broadcastActivity();
+      }
+      return;
+    }
+    if (!this.activity || this.activity.kind !== kind) return;
+    // Coop: liefern und sammeln laufen über denselben Zähler (Index = nächstes Paket).
+    const next = recordProgress(this.activity, peerId, index, x, z, now);
+    if (next) {
+      this.activity = next;
+      this.broadcastActivity();
+    }
+  }
+
+  private broadcastEmote(from: string, name: string, emote: EmoteId, at: number): void {
+    this.opts.broadcast({ t: 'emote', v: PROTOCOL_VERSION, from, name, emote, at });
+    this.opts.onEmote?.(from, name, emote, at);
+  }
+
+  private broadcastFx(from: string, fx: FxEvent, at: number): void {
+    this.opts.broadcast({ t: 'fx', v: PROTOCOL_VERSION, from, at, ...fx });
+    this.opts.onFx?.({ ...fx, from, at });
+  }
+
+  private broadcastActivity(): void {
+    const activity = this.getActivity();
+    this.opts.broadcast({ t: 'act', v: PROTOCOL_VERSION, a: activity });
+    const signature = JSON.stringify(activity);
+    if (signature !== this.lastActivitySignature) {
+      this.lastActivitySignature = signature;
+      this.opts.onActivity?.(activity);
+    }
+    this.opts.onChange?.();
   }
 
   private broadcastRoom(): void {

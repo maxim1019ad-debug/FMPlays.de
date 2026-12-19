@@ -227,6 +227,13 @@ export class GameUi {
       this.hud.toggleBigMap();
       return;
     }
+    // Multiplayer im Spiel: Enter öffnet den Chat, U die Emotes (Handy: HUD-Leiste).
+    if ((event.code === 'Enter' || event.code === 'KeyU') && this.playing && this.mpManager?.isPlaying()) {
+      event.preventDefault();
+      this.mpPanel?.focusShortcut(event.code === 'Enter' ? 'chat' : 'emote');
+      this.openMultiplayer();
+      return;
+    }
     if (event.code === 'KeyH' && this.playing) {
       event.preventDefault();
       // Handy nur öffnen, wenn keine Eingabe blockiert (z. B. kein Gespräch, kein Fotomodus).
@@ -992,6 +999,16 @@ export class GameUi {
       setAccess: (access) => manager.setAccess(access),
       sendChat: (text) => manager.sendChat(text),
       probePublicRooms: () => manager.probePublicRooms(),
+      quickJoin: (profile) => manager.quickJoin(profile),
+      switchPublicRoom: (roomId, profile) => manager.joinPublicRoom(roomId, profile),
+      toggleMuted: () => manager.toggleMuted(),
+      startActivity: (kind) => {
+        manager.startActivity(kind);
+      },
+      cancelActivity: () => manager.cancelActivity(),
+      joinActivity: (kind) => manager.joinActivity(kind),
+      sendEmote: (emote) => manager.sendEmote(emote),
+      openOverlay: () => this.openMultiplayer(),
       leave: () => manager.leave(),
       close: () => this.handleMultiplayerPanelClosed(),
     });
@@ -1074,7 +1091,15 @@ export class GameUi {
   private handleMultiplayerPanelClosed(): void {
     if (this.mpManager?.isPlaying()) {
       this.mpPanel?.close();
-      if (!this.playing) this.beginMultiplayerPlay();
+      if (!this.playing) {
+        this.beginMultiplayerPlay();
+      } else {
+        // Overlay aus dem laufenden Spiel geöffnet: Eingaben wieder freigeben.
+        this.input.setEnabled(true);
+        this.input.resetState();
+        this.touch.setEnabled(true);
+        this.updateTouchVisibility();
+      }
       return;
     }
     this.mpPanel?.close();

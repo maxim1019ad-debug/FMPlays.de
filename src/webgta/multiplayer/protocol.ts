@@ -29,6 +29,29 @@ export const CHAT_HISTORY_LIMIT = 6;
 /** Mindestabstand zwischen zwei Chat-Nachrichten desselben Spielers (Schutz vor Spam). */
 export const CHAT_MIN_INTERVAL_MS = 600;
 
+/** Emotes (Runde 2): kurze Gesten, die über dem eigenen Auto/Spieler erscheinen. */
+export const EMOTE_IDS = ['wave', 'dance', 'laugh', 'thumbsup', 'horn'] as const;
+export type EmoteId = (typeof EMOTE_IDS)[number];
+export const EMOTE_LABELS: Readonly<Record<EmoteId, string>> = {
+  wave: '👋 Winkt',
+  dance: '💃 Tanzt',
+  laugh: '😂 Lacht',
+  thumbsup: '👍 Daumen hoch',
+  horn: '📯 Hupt',
+};
+export const EMOTE_DURATION_MS = 3600;
+
+/** FX-Ereignisse anderer Spieler (nur Darstellung, keine Schusslogik). */
+export const FX_KINDS = ['shot', 'explosion', 'firework', 'hit'] as const;
+export type FxKind = (typeof FX_KINDS)[number];
+export const FX_MAX_DISTANCE_M = 260;
+
+/** Wörter, die im Chat sternchenweise gefiltert werden (ganze Wörter, Groß/Klein egal). */
+export const CHAT_BLOCKED_WORDS: readonly string[] = [
+  'fuck', 'shit', 'bitch', 'asshole', 'dick', 'pussy', 'nigger', 'nazi', 'hitler',
+  'scheisse', 'scheiße', 'fotze', 'wichser', 'hurensohn', 'arschloch', 'idiot', 'porno',
+];
+
 /** Wie ein Spieler einem Raum beitritt: per Code, über die öffentliche Liste oder als Kurzabfrage. */
 export type JoinVia = 'code' | 'public' | 'probe';
 /** Offen für alle oder nur mit Code (Host-Einstellung). */
@@ -103,10 +126,31 @@ export interface DriverState {
   inCar: boolean;
   model: MultiplayerVehicleId;
   color: number;
+  /** Sichtbare Gesundheit 0..1 (Auto bzw. Spieler), optional für alte Clients. */
+  hp?: number;
+  /** Aktuelle Geste (läuft nach EMOTE_DURATION_MS ab), null = keine. */
+  emote?: EmoteId | null;
+  /** Hupe gedrückt (für Hupen-Sync). */
+  horn?: boolean;
+  /** Blinker: -1 links, 1 rechts, 0 aus, undefined = unbekannt. */
+  indicator?: -1 | 0 | 1;
 }
 
-/** Eine Zeile im Host-Schnappschuss: [id, x, z, h, s, inCar(0/1), model, color]. */
-export type SnapshotEntry = [string, number, number, number, number, 0 | 1, MultiplayerVehicleId, number];
+/**
+ * Eine Zeile im Host-Schnappschuss: [id, x, z, h, s, inCar(0/1), model, color, hp?, emote?, indicator?, horn?].
+ * Alte Clients senden/lesen nur die ersten 8 Felder; die Zusatzfelder sind optional.
+ */
+export type SnapshotEntry = [
+  string,
+  number,
+  number,
+  number,
+  number,
+  0 | 1,
+  MultiplayerVehicleId,
+  number,
+  ...(number | EmoteId | null | undefined)[],
+];
 
 /** Begrüßung, die ein Client beim Verbinden als PeerJS-Metadatum mitschickt. */
 export interface HelloMeta {
@@ -117,12 +161,26 @@ export interface HelloMeta {
   via?: JoinVia;
 }
 
+export interface FxEvent {
+  kind: FxKind;
+  x: number;
+  y: number;
+  z: number;
+  dx: number;
+  dy: number;
+  dz: number;
+  weapon: string;
+}
+
 export type ClientMessage =
   | { t: 'ready'; v: number; ready: boolean }
   | { t: 'profile'; v: number; name: string; model: MultiplayerVehicleId; color: number }
-  | { t: 'state'; v: number; x: number; z: number; h: number; s: number; inCar: boolean; model: MultiplayerVehicleId; color: number }
+  | { t: 'state'; v: number; x: number; z: number; h: number; s: number; inCar: boolean; model: MultiplayerVehicleId; color: number; hp?: number; emote?: EmoteId | null; horn?: boolean; indicator?: -1 | 0 | 1 }
   | { t: 'ping'; v: number; at: number }
   | { t: 'chat'; v: number; text: string }
+  | { t: 'emote'; v: number; emote: EmoteId }
+  | ({ t: 'fx'; v: number } & FxEvent)
+  | { t: 'act'; v: number; action: 'join' | 'ring' | 'deliver'; kind: 'race' | 'coop'; index: number; x: number; z: number }
   | { t: 'leave'; v: number };
 
 export type HostMessage =
@@ -133,6 +191,9 @@ export type HostMessage =
   | { t: 'pong'; v: number; at: number }
   | { t: 'info'; v: number; players: number; maxPlayers: number; access: RoomAccess }
   | { t: 'chat'; v: number; from: string; name: string; text: string; at: number }
+  | { t: 'emote'; v: number; from: string; name: string; emote: EmoteId; at: number }
+  | ({ t: 'fx'; v: number; from: string; at: number } & FxEvent)
+  | { t: 'act'; v: number; a: import('./activities.ts').ActivitySnapshot | null }
   | { t: 'kicked'; v: number; reason: string }
   | { t: 'closed'; v: number; reason: string };
 
@@ -188,7 +249,116 @@ export function sanitizeChatText(value: unknown): string {
     const code = char.codePointAt(0) ?? 0;
     out += code < 32 || code === 127 ? ' ' : char;
   }
-  return out.replace(/\s+/g, ' ').trim().slice(0, CHAT_MAX_LENGTH);
+  return filterChatWords(out.replace(/\s+/g, ' ').trim()).slice(0, CHAT_MAX_LENGTH);
+}
+
+/** Ersetzt gesperrte Wörter (ganze Wörter, Groß/Klein egal) durch *** . */
+export function filterChatWords(text: string): string {
+  if (!text) return '';
+  let out = text;
+  for (const word of CHAT_BLOCKED_WORDS) {
+    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const pattern = new RegExp(`(^|[^A-Za-zÄÖÜäöüß0-9])(${escaped})(?=$|[^A-Za-zÄÖÜäöüß0-9])`, 'gi');
+    out = out.replace(pattern, (_match, prefix: string) => `${prefix}***`);
+  }
+  return out;
+}
+
+export function isEmoteId(value: unknown): value is EmoteId {
+  return typeof value === 'string' && (EMOTE_IDS as readonly string[]).includes(value);
+}
+
+export function sanitizeEmote(value: unknown): EmoteId | null {
+  return isEmoteId(value) ? value : null;
+}
+
+export function isFxKind(value: unknown): value is FxKind {
+  return typeof value === 'string' && (FX_KINDS as readonly string[]).includes(value);
+}
+
+function clamp01(value: unknown, fallback = 1): number {
+  const n = finite(value);
+  if (n === null) return fallback;
+  return Math.max(0, Math.min(1, Math.round(n * 100) / 100));
+}
+
+function parseIndicator(value: unknown): -1 | 0 | 1 | undefined {
+  const n = finite(value);
+  if (n === null) return undefined;
+  if (n === 0) return 0;
+  return n < 0 ? -1 : 1;
+}
+
+function sanitizeWeaponTag(value: unknown): string {
+  if (typeof value !== 'string') return '';
+  return value.replace(/[^a-z0-9_]/gi, '').slice(0, 16);
+}
+
+function parseFxEvent(data: Record<string, unknown>): FxEvent | null {
+  if (!isFxKind(data.kind)) return null;
+  const x = finite(data.x);
+  const y = finite(data.y);
+  const z = finite(data.z);
+  if (x === null || y === null || z === null) return null;
+  if (Math.abs(x) > 20000 || Math.abs(z) > 20000 || Math.abs(y) > 5000) return null;
+  const dx = finite(data.dx) ?? 0;
+  const dy = finite(data.dy) ?? 0;
+  const dz = finite(data.dz) ?? 0;
+  return {
+    kind: data.kind,
+    x,
+    y,
+    z,
+    dx: Math.max(-1, Math.min(1, dx)),
+    dy: Math.max(-1, Math.min(1, dy)),
+    dz: Math.max(-1, Math.min(1, dz)),
+    weapon: sanitizeWeaponTag(data.weapon),
+  };
+}
+
+function parseActivitySnapshot(raw: unknown): import('./activities.ts').ActivitySnapshot | null {
+  if (!isRecord(raw)) return null;
+  const kind = raw.kind === 'race' || raw.kind === 'coop' ? raw.kind : null;
+  const phase = raw.phase === 'countdown' || raw.phase === 'running' || raw.phase === 'finished' ? raw.phase : null;
+  if (!kind || !phase) return null;
+  if (!Array.isArray(raw.participants)) return null;
+  const participants: import('./activities.ts').ActivityParticipant[] = [];
+  for (const item of raw.participants.slice(0, 8)) {
+    if (!isRecord(item)) continue;
+    const id = sanitizeSenderId(item.id);
+    if (!id) continue;
+    const progress = finite(item.progress);
+    const place = finite(item.place);
+    const finishedAt = finite(item.finishedAt);
+    participants.push({
+      id,
+      name: sanitizeName(item.name),
+      progress: Math.max(0, Math.min(64, Math.floor(progress ?? 0))),
+      finished: item.finished === true,
+      finishedAt: finishedAt === null ? null : finishedAt,
+      place: place === null ? null : Math.max(1, Math.min(8, Math.floor(place))),
+    });
+  }
+  if (participants.length === 0) return null;
+  const startsAt = finite(raw.startsAt) ?? 0;
+  const endsAt = finite(raw.endsAt);
+  const total = Math.max(1, Math.min(64, Math.floor(finite(raw.total) ?? 1)));
+  const reward = Math.max(0, Math.min(100000, Math.floor(finite(raw.reward) ?? 0)));
+  const winnerIdRaw = typeof raw.winnerId === 'string' ? sanitizeSenderId(raw.winnerId) : '';
+  const winnerId = winnerIdRaw && participants.some((p) => p.id === winnerIdRaw) ? winnerIdRaw : null;
+  return {
+    kind,
+    phase,
+    startsAt,
+    endsAt,
+    participants,
+    winnerId,
+    winnerName: winnerId ? sanitizeName(raw.winnerName) : null,
+    total,
+    reward,
+    startedAt: finite(raw.startedAt) ?? startsAt,
+    updatedAt: finite(raw.updatedAt) ?? 0,
+  };
 }
 
 export function sanitizeSenderId(value: unknown): string {
@@ -272,7 +442,7 @@ function parseSnapshotEntries(raw: unknown): SnapshotEntry[] | null {
     const h = finite(item[3]);
     const s = finite(item[4]);
     if (typeof id !== 'string' || !id || x === null || z === null || h === null || s === null) continue;
-    out.push([
+    const entry: SnapshotEntry = [
       id,
       x,
       z,
@@ -281,7 +451,15 @@ function parseSnapshotEntries(raw: unknown): SnapshotEntry[] | null {
       item[5] === 1 || item[5] === true ? 1 : 0,
       sanitizeVehicle(item[6]),
       sanitizeColor(item[7]),
-    ]);
+    ];
+    if (item.length >= 9) entry.push(clamp01(item[8]));
+    if (item.length >= 10) entry.push(sanitizeEmote(item[9]));
+    if (item.length >= 11) {
+      const indicator = parseIndicator(item[10]);
+      entry.push(indicator === undefined ? 0 : indicator + 1);
+    }
+    if (item.length >= 12) entry.push(item[11] === 1 || item[11] === true ? 1 : 0);
+    out.push(entry);
   }
   return out;
 }
@@ -326,7 +504,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     const s = finite(data.s);
     if (x === null || z === null || h === null || s === null) return null;
     if (Math.abs(x) > 20000 || Math.abs(z) > 20000) return null;
-    return {
+    const message: Extract<ClientMessage, { t: 'state' }> = {
       t: 'state',
       v: PROTOCOL_VERSION,
       x,
@@ -337,6 +515,32 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       model: sanitizeVehicle(data.model),
       color: sanitizeColor(data.color),
     };
+    if (data.hp !== undefined) message.hp = clamp01(data.hp);
+    if (data.emote !== undefined) message.emote = sanitizeEmote(data.emote);
+    if (data.horn !== undefined) message.horn = data.horn === true;
+    if (data.indicator !== undefined) {
+      const indicator = parseIndicator(data.indicator);
+      if (indicator !== undefined) message.indicator = indicator;
+    }
+    return message;
+  }
+  if (t === 'emote') {
+    const emote = sanitizeEmote(data.emote);
+    return emote ? { t: 'emote', v: PROTOCOL_VERSION, emote } : null;
+  }
+  if (t === 'fx') {
+    const fx = parseFxEvent(data);
+    return fx ? { t: 'fx', v: PROTOCOL_VERSION, ...fx } : null;
+  }
+  if (t === 'act') {
+    const action = data.action === 'join' || data.action === 'ring' || data.action === 'deliver' ? data.action : null;
+    const kind = data.kind === 'race' || data.kind === 'coop' ? data.kind : null;
+    const x = finite(data.x);
+    const z = finite(data.z);
+    const index = finite(data.index);
+    if (!action || !kind || x === null || z === null || index === null) return null;
+    if (Math.abs(x) > 20000 || Math.abs(z) > 20000) return null;
+    return { t: 'act', v: PROTOCOL_VERSION, action, kind, index: Math.max(0, Math.min(64, Math.floor(index))), x, z };
   }
   if (t === 'ping') {
     const at = finite(data.at);
@@ -424,6 +628,31 @@ export function parseHostMessage(raw: unknown): HostMessage | null {
       at: finite(data.at) ?? 0,
     };
   }
+  if (t === 'emote') {
+    const from = sanitizeSenderId(data.from);
+    const emote = sanitizeEmote(data.emote);
+    if (!from || !emote) return null;
+    return {
+      t: 'emote',
+      v: PROTOCOL_VERSION,
+      from,
+      name: sanitizeName(data.name),
+      emote,
+      at: finite(data.at) ?? 0,
+    };
+  }
+  if (t === 'fx') {
+    const from = sanitizeSenderId(data.from);
+    const fx = parseFxEvent(data);
+    if (!from || !fx) return null;
+    return { t: 'fx', v: PROTOCOL_VERSION, from, at: finite(data.at) ?? 0, ...fx };
+  }
+  if (t === 'act') {
+    if (data.a === null || data.a === undefined) return { t: 'act', v: PROTOCOL_VERSION, a: null };
+    const a = parseActivitySnapshot(data.a);
+    if (!a) return null;
+    return { t: 'act', v: PROTOCOL_VERSION, a };
+  }
   if (t === 'kicked') {
     return { t: 'kicked', v: PROTOCOL_VERSION, reason: sanitizeReason(data.reason, 'Du wurdest entfernt.') };
   }
@@ -435,6 +664,7 @@ export function parseHostMessage(raw: unknown): HostMessage | null {
 
 /** Baut einen Schnappschuss-Eintrag aus Spieler-ID und Zustand. */
 export function toSnapshotEntry(id: string, state: DriverState): SnapshotEntry {
+  const indicator = state.indicator === -1 ? 0 : state.indicator === 1 ? 2 : 1;
   return [
     id,
     Math.round(state.x * 100) / 100,
@@ -444,21 +674,30 @@ export function toSnapshotEntry(id: string, state: DriverState): SnapshotEntry {
     state.inCar ? 1 : 0,
     state.model,
     state.color,
+    clamp01(state.hp ?? 1),
+    state.emote ?? null,
+    indicator,
+    state.horn ? 1 : 0,
   ];
 }
 
 /** Wandelt einen Schnappschuss-Eintrag in einen Zustand um. */
 export function fromSnapshotEntry(entry: SnapshotEntry): { id: string; state: DriverState } {
-  return {
-    id: entry[0],
-    state: {
-      x: entry[1],
-      z: entry[2],
-      h: entry[3],
-      s: entry[4],
-      inCar: entry[5] === 1,
-      model: entry[6],
-      color: entry[7],
-    },
+  const state: DriverState = {
+    x: entry[1],
+    z: entry[2],
+    h: entry[3],
+    s: entry[4],
+    inCar: entry[5] === 1,
+    model: entry[6],
+    color: entry[7],
   };
+  if (entry.length >= 9) state.hp = clamp01(entry[8]);
+  if (entry.length >= 10) state.emote = sanitizeEmote(entry[9]);
+  if (entry.length >= 11) {
+    const raw = finite(entry[10]);
+    state.indicator = raw === null || raw === 1 ? 0 : raw <= 0 ? -1 : 1;
+  }
+  if (entry.length >= 12) state.horn = entry[11] === 1;
+  return { id: entry[0], state };
 }

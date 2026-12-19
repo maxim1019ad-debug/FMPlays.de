@@ -143,3 +143,57 @@ export async function loadIceServers(
   const serverIceServers = await fetchTurnIceServers(fetchImpl, timeoutMs);
   return buildIceServers(serverIceServers);
 }
+
+/** Prüft, ob ein ICE-Eintrag ein TURN-Relais (turn: oder turns:) ist. */
+export function isTurnServer(server: IceServerLike): boolean {
+  const urls = typeof server.urls === 'string' ? [server.urls] : server.urls;
+  return urls.some((url) => /^turns?:/i.test(url));
+}
+
+/**
+ * Ergebnis des ICE-Ladens mit Status: Hat die Route /api?mp=turn echte TURN-Zugangsdaten
+ * geliefert? Nur dann ist das Relay im Mobilfunk zuverlässig. Fehlt der Schlüssel in Vercel,
+ * bleibt es bei STUN (+ toten festen TURN-Fallbacks) – das Spiel läuft weiter, zeigt aber
+ * einen ehrlichen Hinweis und nutzt TURN automatisch, sobald die Route Daten liefert.
+ */
+export interface TurnConfig {
+  iceServers: IceServerLike[];
+  /** /api?mp=turn hat mindestens einen TURN-Server geliefert. */
+  serverTurn: boolean;
+  /** Die endgültige Liste enthält mindestens einen TURN-Server. */
+  turnAvailable: boolean;
+}
+
+export async function loadIceServerConfig(
+  fetchImpl?: FetchLike,
+  timeoutMs = 4000,
+): Promise<TurnConfig> {
+  const serverIceServers = await fetchTurnIceServers(fetchImpl, timeoutMs);
+  const iceServers = buildIceServers(serverIceServers);
+  return {
+    iceServers,
+    serverTurn: serverIceServers.some(isTurnServer),
+    turnAvailable: iceServers.some(isTurnServer),
+  };
+}
+
+/** Verständlicher Hinweis, wenn der Server noch keine TURN-Daten liefert. */
+export const TURN_MISSING_HINT =
+  'Handynetz blockiert direkte Verbindungen – TURN wird noch aktiviert. Im WLAN klappt es meist sofort.';
+
+/** Kurzer Lobby-Hinweis zum TURN-Status (null = alles bereit). */
+export function turnHintText(config: Pick<TurnConfig, 'serverTurn'> | null): string | null {
+  if (config?.serverTurn) return null;
+  return TURN_MISSING_HINT;
+}
+
+/**
+ * Ergänzt eine Verbindungs-Fehlermeldung um den TURN-Hinweis, wenn kein Server-TURN verfügbar ist.
+ * Bereits vorhandene Hinweise werden nicht doppelt angehängt.
+ */
+export function describeConnectError(error: unknown, config: Pick<TurnConfig, 'serverTurn'> | null): string {
+  const base = error instanceof Error && error.message ? error.message : 'Verbindung fehlgeschlagen.';
+  if (config?.serverTurn) return base;
+  if (/TURN|WLAN|Mobilfunk|Handynetz/i.test(base)) return base;
+  return `${base} ${TURN_MISSING_HINT}`;
+}

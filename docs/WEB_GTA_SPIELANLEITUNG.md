@@ -818,10 +818,13 @@ selbst.
 3. Unter **„Öffentliche Server“** stehen drei feste Räume: **Neon Bay Public 1**, **Public 2** und
    **Public 3**. Neben jedem Namen siehst du die Spielerzahl (z. B. „3/8 Spieler · offen“) und einen
    großen Knopf **„Beitreten“**. Mit **„Aktualisieren“** fragst du die Zahlen neu ab.
-4. Tippe auf **„Beitreten“** – fertig, du brauchst keinen Code. Ist noch niemand im Raum, wirst du
-   automatisch der **Host**. Ist schon ein Host da, trittst du bei. Ist der Raum voll (8 Spieler),
-   bekommst du eine Meldung.
-5. In der Lobby siehst du statt eines Codes den Raumnamen **„Public 1“** (bzw. Public 2 / Public 3).
+4. Tippe auf **„Schnell beitreten“** (nächster freier Server mit den meisten Spielern) oder direkt
+   auf **„Beitreten“** bei einem Raum – fertig, du brauchst keinen Code. Ist noch niemand im Raum,
+   wirst du automatisch der **Host**. Ist schon ein Host da, trittst du bei. Ist der Raum voll
+   (8 Spieler), bekommst du eine Meldung.
+5. In der Lobby siehst du statt eines Codes den Raumnamen **„Public 1“** (bzw. Public 2 / Public 3)
+   und deine Verbindung (z. B. „Verbindung: 42 ms · gut“). Mit **„Wechsel zu Public 2“** wechselst du
+   den Raum, ohne neu zu suchen. Deinen Namen änderst du in der Lobby im Feld **„Name“**.
 
 **Regeln in öffentlichen Räumen:**
 
@@ -830,8 +833,10 @@ selbst.
   umschalten. Bei „Nur mit Code“ kommen neue Spieler nur über den Raumcode rein (z. B. Einladungslink),
   nicht über die Serverliste.
 - **Chat:** In der Lobby und im Spiel gibt es Schnellnachrichten **„Hallo“**, **„Folge mir“** und
-  **„Rennen?“** sowie ein kurzes Textfeld (max. 80 Zeichen). Nachrichten sind auf 6 Zeilen begrenzt und
-  werden vom Host weitergegeben; zu schnelles Schreiben wird gebremst.
+  **„Rennen?“** sowie ein kurzes Textfeld (max. 80 Zeichen). Nachrichten sind auf 6 Zeilen begrenzt,
+  grobe Schimpfwörter werden durch `***` ersetzt und zu schnelles Schreiben wird gebremst.
+- **Stummer Modus:** Der Knopf **„Stumm“** schaltet Hinweis-Toasts für Chat/Emotes aus (gilt auch
+  für Emotes im laufenden Spiel). Die Einstellung bleibt auf dem Gerät gespeichert.
 - **Kicken:** Der Host kann Spieler mit **„Entfernen“** rauswerfen (in der Lobby und im Spiel).
 - **Nicht dauerhaft:** Räume werden nirgends gespeichert. Sie bestehen nur, solange ein Host online
   ist. Fällt der Host unerwartet weg oder verlässt er als Host den öffentlichen Raum, übernimmt
@@ -862,14 +867,34 @@ selbst.
 **Im Spiel:**
 
 - Jeder startet am selben Punkt im gewählten Auto.
-- Fremde Spieler siehst du als Auto in ihrem Lack mit **Namensschild** darüber. Zu Fuß erscheinen sie
-  als farbiger Marker mit Namen.
-- Dein Auto wird etwa 12-mal pro Sekunde gesendet und beim anderen weich dargestellt.
-- Oben links zeigt eine kleine Anzeige **„MP 2/4 · 42 ms“** (öffentlich **„MP 2/8“**) die Verbindung (Host bzw. Latenz).
-- Im öffentlichen Raum kannst du im Pausenmenü unter **„Multiplayer“** chatten, Spieler entfernen (als Host)
-  und den Raum sehen.
-- **„Multiplayer beenden“** bringt dich zurück in den Einzelspieler. Dein Fortschritt bleibt erhalten.
-- Verlässt ein Spieler den Raum, verschwindet sein Auto bei den anderen.
+- Fremde Spieler siehst du als Auto in ihrem Lack mit **Namensschild** darüber (plus HP-Balken,
+  wenn das Auto beschädigt ist). Zu Fuß erscheinen sie als farbiger Marker mit Namen.
+- **Hupen und Blinker** werden mit übertragen: Hupen anderer Spieler siehst du kurz als Zeichen
+  über dem Auto, Blinker leuchten wie beim eigenen Auto.
+- **Schüsse und Explosionen** anderer Spieler siehst du kurz als Lichtblitz (nur Optik – die
+  Schusslogik bleibt bei jedem Spieler selbst).
+- Dein Auto wird etwa 12-mal pro Sekunde gesendet und beim anderen weich dargestellt. Weit
+  entfernte Spieler (über 260 m) werden nicht gezeichnet, damit es auf Handys flüssig bleibt.
+- Oben links zeigt eine kleine Anzeige **„MP 2/4 · 42 ms · gut“** (öffentlich **„MP 2/8“**) die
+  Verbindung (Host bzw. Latenz).
+- **HUD-Leiste unten:** Im laufenden Spiel gibt es die Knöpfe **„Chat“**, **„Emotes“** und **„Menü“**
+  (am Handy gut erreichbar). Am PC öffnet **Enter** den Chat und **U** die Emotes. Das Overlay hält
+  die Steuerung an, das Spiel läuft weiter; **„Weiter spielen“** schließt es.
+- **Emotes/Gesten:** Winken, Tanzen, Lachen, Daumen hoch und Hupen. Die Geste erscheint kurz über
+  deinem Auto und als Toast bei den anderen (außer bei „Stumm“).
+- **Stadtrennen:** Der Host kann im Menü **„Stadtrennen starten“** drücken (8 leuchtende Ringe rund
+  um den Startpunkt, Countdown, Zeitlimit 2 Minuten). Andere Spieler treten mit **„Mitmachen“** bei
+  oder fahren mit. Wer zuerst alle Ringe hat, gewinnt: kurze Sieger-Anzeige, Belohnung 500/300/150 $
+  für Platz 1–3 (60 $ fürs Ankommen). Kein dauerhaftes Ranking.
+- **Coop-Paketjagd:** Der Host kann **„Coop-Paketjagd starten“** (5 goldene Pakete). Alle sammeln
+  gemeinsam: Jeder kann das nächste Paket liefern. Sind alle 5 da, bekommt jeder Beteiligte
+  250 $ (5 × 50 $).
+- **Raum wechseln** geht auch im Spiel über **„Wechsel zu Public …“**.
+- **„Multiplayer beenden“** bringt dich zurück in den Einzelspieler. Dein Fortschritt bleibt erhalten:
+  Position und Blickrichtung werden auf den Stand vor dem Multiplayer zurückgesetzt; Belohnungen
+  aus Rennen/Coop werden gutgeschrieben.
+- Verlässt ein Spieler den Raum, verschwindet sein Auto bei den anderen. Bricht die Verbindung ab,
+  stürzt das Spiel nicht ab: Du landest mit einer Meldung wieder im Einzelspieler-Menü.
 
 **Wenn etwas nicht klappt:**
 
@@ -889,16 +914,35 @@ selbst.
 **Multiplayer im Mobilfunk (LTE/5G):**
 
 - Das Spiel nutzt automatisch diese ICE-Server in dieser Reihenfolge:
-  1. TURN/STUN-Daten vom Server (`/api?mp=turn`), falls in Vercel `METERED_DOMAIN` und
+  1. TURN/STUN-Daten vom Server (`/api?mp=turn`), sobald in Vercel `METERED_DOMAIN` **und**
      `METERED_API_KEY` gesetzt sind,
   2. feste öffentliche TURN-Server als Fallback (Metered Open Relay, offene Zugangsdaten,
      UDP/TCP Ports 80 und 443 sowie TLS 443),
   3. feste STUN-Server (Google, Cloudflare, Twilio).
 - Doppelte Server werden entfernt. PeerJS startet für private Räume und öffentliche Server immer
   mit dieser Liste.
+- **Aktueller Stand (v4.3):** In Vercel Production ist nur `METERED_DOMAIN` gesetzt, aber kein
+  `METERED_API_KEY`. Deshalb liefert `/api?mp=turn` derzeit `{"iceServers":[]}`. Das Spiel läuft
+  dann mit STUN weiter (im WLAN klappt es direkt) und zeigt im Multiplayer-Menü den Hinweis
+  **„Handynetz blockiert direkte Verbindungen – TURN wird noch aktiviert. Im WLAN klappt es
+  meist sofort.“**. Kommt keine Verbindung zustande, erscheint eine verständliche deutsche Meldung
+  mit demselben Hinweis. Sobald `/api?mp=turn` echte TURN-Daten liefert, nutzt das Spiel sie
+  **automatisch** – ohne Code-Änderung, und der Hinweis verschwindet.
+- **Was Max in Vercel eintragen muss (für TURN im Mobilfunk):**
+  1. Bei [metered.ca](https://www.metered.ca/) einloggen (Projekt mit der Domain aus
+     `METERED_DOMAIN`, z. B. `…metered.live`) und dort den **TURN-Credentials-API-Key** kopieren
+     (Dashboard → TURN Credentials / API Key; nicht das Passwort).
+  2. In Vercel das Projekt `FMPlays.de` öffnen → **Settings → Environment Variables**.
+  3. `METERED_API_KEY` anlegen (Wert = der kopierte Key) und für **Production** (und am besten
+     auch Preview) speichern. `METERED_DOMAIN` bleibt auf die Metered-Domain gesetzt.
+  4. Neu deployen (Redeploy), damit die Serverless-Function die Variable liest. Test:
+     `https://fm-plays-de.vercel.app/api?mp=turn` muss dann `iceServers` mit `turn:…`-Einträgen
+     liefern (nicht leer).
+  5. Danach im Handy-Netz testen: Im Multiplayer-Menü muss der Hinweis „TURN wird noch aktiviert“
+     verschwinden. Die Route cached die Daten 10 Minuten.
 - Wichtig: Der feste Open-Relay-Fallback ist bei der Prüfung am 18.12.2026 nicht erreichbar
   (`openrelay.metered.ca` zeigt auf `192.0.2.1`, die offenen Zugangsdaten sind seit 2026
-  abgeschaltet). Für zuverlässiges Mobilfunk-Spiel braucht Max weiterhin eigene Metered-Daten
+  abgeschaltet). Für zuverlässiges Mobilfunk-Spiel braucht Max deshalb die eigenen Metered-Daten
   in Vercel oder einen eigenen TURN-Server; ohne funktionierendes Relais bleibt es bei
   „Verbindung über Mobilfunk fehlgeschlagen, bitte WLAN probieren.“.
 - Das Spiel wartet nicht endlos: Vermittlung und Verbindungsaufbau brechen nach ca. 10 Sekunden
@@ -912,7 +956,8 @@ selbst.
   direkt. Klappt es nur im WLAN, liegt es am fehlenden TURN-Relais im Mobilfunknetz.
 
 **Handy-Tipp:** Das Code-Feld ist groß und die Tastatur verdeckt den Beitreten-Knopf nicht. Dreh das
-Handy bei Bedarf quer.
+Handy bei Bedarf quer. Im Spiel sitzt die Multiplayer-Leiste (**Chat · Emotes · Menü**) unten in
+der Mitte zwischen den Touch-Bedienelementen.
 
 ## Speichern
 

@@ -96,6 +96,7 @@ import { computeMenuStats } from './gameplay/achievementsData';
 import { GameUi } from './ui/GameUi';
 import { MultiplayerManager } from './multiplayer/MultiplayerManager';
 import { readRoomCodeFromUrl, stripRoomCodeFromUrl } from './multiplayer/roomCode';
+import { captureMpAnchor, restoreMpAnchor, type MpPlayerAnchor } from './multiplayer/saveGuard';
 import { CHEAT_DEFS, CheatDetector, type CheatDef, type CheatId } from './fun/cheatCodes';
 import { PhotoMode } from './fun/photoMode';
 import './fun/photoMode.css';
@@ -1086,6 +1087,8 @@ async function boot(): Promise<void> {
   const perf = new PerfMeter();
   let ui: GameUi | null = null;
   let multiplayer: MultiplayerManager | null = null;
+  // Einzelspieler-Anker: wird beim Multiplayer-Start gemerkt und beim Verlassen wiederhergestellt.
+  let mpAnchor: MpPlayerAnchor | null = null;
   let gameAudio: GameAudio | null = null;
   let ruralAmbience: RuralAmbience | null = null;
   let missions: MissionSystem | null = null;
@@ -2566,7 +2569,15 @@ async function boot(): Promise<void> {
     getGroundHeight: (x, z) => world.getGroundHeight(x, z),
     bus,
     onViewChange: (view) => ui?.handleMultiplayerView(view),
+    getCameraPosition: () => renderer.camera.position,
+    isHornActive: () => input.isDown('horn'),
+    onReward: (amount, label) => {
+      player.controller.addCash(amount);
+      bus.emit('onCashTransaction', { label: `Multiplayer: ${label}`, amount, kind: 'reward' });
+    },
     onSetupStart: (profile) => {
+      // Einzelspieler-Position merken, damit der Save beim Verlassen unverändert bleibt.
+      mpAnchor = captureMpAnchor(save.state.player);
       // Jeder startet am selben Punkt – im gewählten Auto aus der Lobby.
       leaveVehicle();
       const groundY = world.getGroundHeight(spawnPoint.x, spawnPoint.z);
@@ -2585,9 +2596,48 @@ async function boot(): Promise<void> {
       statsPrevX = null;
       statsPrevZ = null;
     },
-    onEnded: (reason, wasPlaying) => ui?.handleMultiplayerEnded(reason, wasPlaying),
+    onEnded: (reason, wasPlaying) => {
+      // Zurück zum gemerkten Einzelspieler-Punkt (Position/Blickrichtung), Belohnungen bleiben.
+      if (wasPlaying && mpAnchor) {
+        leaveVehicle();
+        const anchor = restoreMpAnchor(mpAnchor);
+        const groundY = world.getGroundHeight(anchor.x, anchor.z);
+        player.controller.teleport(anchor.x, groundY, anchor.z, anchor.heading);
+        player.camera.setYaw(anchor.heading);
+        save.updatePlayer({ x: anchor.x, y: groundY, z: anchor.z, heading: anchor.heading, medkits: player.controller.medkits });
+      }
+      mpAnchor = null;
+      ui?.handleMultiplayerEnded(reason, wasPlaying);
+    },
   });
   ui.setMultiplayer(multiplayer);
+  // Schuss-/Explosions-Ereignisse nur als Darstellung an andere Spieler weitergeben
+  // (die Schusslogik bleibt lokal; parallele Kampf-Erweiterungen werden nicht verändert).
+  bus.on('onWeaponFire', (event) => {
+    if (event.weaponId === 'fists') return;
+    multiplayer?.sendFx({
+      kind: 'shot',
+      x: event.origin.x,
+      y: event.origin.y,
+      z: event.origin.z,
+      dx: event.direction.x,
+      dy: event.direction.y,
+      dz: event.direction.z,
+      weapon: event.weaponId,
+    });
+  });
+  bus.on('onVehicleExplode', ({ position }) => {
+    multiplayer?.sendFx({
+      kind: 'explosion',
+      x: position.x,
+      y: position.y + 1,
+      z: position.z,
+      dx: 0,
+      dy: 0,
+      dz: 0,
+      weapon: 'vehicle',
+    });
+  });
   const inviteCode = readRoomCodeFromUrl(window.location.href);
   if (inviteCode) {
     try {
@@ -3699,6 +3749,22 @@ async function boot(): Promise<void> {
     prison,
     emergency,
     multiplayer: () => multiplayer?.getDebugState() ?? null,
+    // Multiplayer-Runde 2: Aktionen für Browser-Tests/Diagnose.
+    mp: {
+      state: () => multiplayer?.getDebugState() ?? null,
+      turn: () => multiplayer?.getTurnConfig() ?? null,
+      emote: (id: 'wave' | 'dance' | 'laugh' | 'thumbsup' | 'horn') => multiplayer?.sendEmote(id),
+      startActivity: (kind: 'race' | 'coop') => multiplayer?.startActivity(kind) ?? false,
+      cancelActivity: () => multiplayer?.cancelActivity(),
+      joinActivity: (kind: 'race' | 'coop') => multiplayer?.joinActivity(kind),
+      toggleMuted: () => multiplayer?.toggleMuted(),
+      sendFx: (kind: 'shot' | 'explosion' | 'firework' | 'hit', x: number, y: number, z: number) =>
+        multiplayer?.sendFx({ kind, x, y, z, dx: 0, dy: 0, dz: 0, weapon: 'test' }),
+      openPanel: () => ui?.openMultiplayer(),
+      joinPublic: (roomId: string) => multiplayer?.joinPublicRoom(roomId, multiplayer.getProfile()),
+      quickJoin: () => multiplayer?.quickJoin(multiplayer.getProfile()),
+      leave: () => multiplayer?.leave(),
+    },
     missions,
     story,
     storyMissions,

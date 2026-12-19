@@ -33,6 +33,21 @@ WEBGTA_SKIP_LEAK=1 node e2e/webgta-e2e.mjs
 Exit-Code 0 = alle Checks grün, 1 = mindestens ein Check rot (inklusive der bewusst
 fehlschlagenden Checks für die noch offenen Fehler H3, M2 und K1 aus `docs/WEB_GTA_TESTBERICHT.md`).
 
+## Multiplayer Runde 2
+
+`e2e/webgta-mp2.mjs` öffnet zwei Browser-Kontexte (390×844 und 844×390), verbindet sie im
+öffentlichen Raum `Public 2`, prüft Lobby/Spielerzahl/Ping, Bewegung des fremden Autos, Emote,
+gefilterten Chat, Stadtrennen, Verlassen ohne Fehler und den TURN-Hinweis. Screenshots landen unter
+`docs/webgta-mp2-*.png`, Ergebnisse in `e2e/results/mp2-last-run.json`.
+
+```bash
+WEBGTA_URL=http://127.0.0.1:3031/web-gta.html node e2e/webgta-mp2.mjs
+```
+
+Hinweis: Der Test braucht Internet für den PeerJS-Vermittler (`0.peerjs.com`) und funktionierende
+WebRTC-Verbindungen zwischen den Kontexten. Blockiert das Netz direkte Verbindungen, schlägt der
+Verbindungsschritt fehl und der Test meldet die deutsche Fehlermeldung.
+
 ## Hinweise
 
 - Der Test steuert das echte Spiel über Tastatur, Maus, Touch (CDP `Input.dispatchTouchEvent`)

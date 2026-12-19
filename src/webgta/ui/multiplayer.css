@@ -571,3 +571,142 @@
     padding: 0 8px;
   }
 }
+
+/* Runde 2: HUD-Leiste, Emotes, Aktivitäten, Raumwechsel */
+.wg-mp-quickjoin {
+  margin-top: 4px;
+}
+
+.wg-mp-emotes {
+  margin: 10px 0 6px;
+  padding: 10px;
+  border-radius: 13px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.6);
+  box-sizing: border-box;
+}
+
+.wg-mp-emotes .wg-mp-label {
+  margin-top: 0;
+}
+
+.wg-mp-emoterow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wg-mp-emote {
+  flex: 1 1 96px;
+  width: auto;
+  min-height: 44px;
+  margin-top: 0;
+  padding: 8px 6px;
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.wg-mp-activity {
+  margin: 10px 0 6px;
+  padding: 10px;
+  border-radius: 13px;
+  border: 1px solid rgba(56, 217, 255, 0.3);
+  background: rgba(8, 24, 44, 0.6);
+  box-sizing: border-box;
+}
+
+.wg-mp-activity .wg-mp-label {
+  margin-top: 0;
+}
+
+.wg-mp-places {
+  margin: 4px 0 8px;
+  padding-left: 22px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #dbe7f7;
+}
+
+.wg-mp-switchrow {
+  margin: 8px 0 6px;
+}
+
+.wg-mp-switchrow .wg-mp-switch {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 6px;
+  font-size: 12px;
+}
+
+.wg-mp-mute {
+  min-height: 44px;
+  font-size: 12px;
+  opacity: 0.92;
+}
+
+.wg-mp-bar {
+  position: absolute;
+  left: 50%;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 16px);
+  padding: 5px 6px;
+  border-radius: 14px;
+  border: 1px solid rgba(125, 211, 252, 0.34);
+  background: rgba(7, 11, 22, 0.78);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  pointer-events: auto;
+  box-sizing: border-box;
+}
+
+.wg-mp-bar[hidden] {
+  display: none;
+}
+
+.wg-mp-bar__status {
+  max-width: 42vw;
+  padding: 0 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #9be8ff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wg-mp-bar__status[hidden] {
+  display: none;
+}
+
+.wg-mp-bar__btn {
+  appearance: none;
+  min-height: 44px;
+  min-width: 56px;
+  padding: 0 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(125, 211, 252, 0.4);
+  background: rgba(15, 23, 42, 0.9);
+  color: #eaf2ff;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.wg-mp-bar__btn:active {
+  background: rgba(56, 217, 255, 0.25);
+}
+
+@media (max-width: 420px) {
+  .wg-mp-bar__btn {
+    min-width: 50px;
+    padding: 0 9px;
+    font-size: 12px;
+  }
+}

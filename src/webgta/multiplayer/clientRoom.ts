@@ -1,3 +1,4 @@
+import type { ActivityKind, ActivitySnapshot } from './activities.ts';
 import {
   CHAT_HISTORY_LIMIT,
   HEARTBEAT_INTERVAL_MS,
@@ -12,6 +13,8 @@ import {
   type ClientMessage,
   type DriverProfile,
   type DriverState,
+  type EmoteId,
+  type FxEvent,
   type PlayerInfo,
   type RoomAccess,
 } from './protocol.ts';
@@ -26,6 +29,9 @@ export interface ClientRoomOptions {
   onStarted(at: number): void;
   /** Zustand eines fremden Spielers aus einem Host-Schnappschuss. */
   onRemoteState(id: string, state: DriverState): void;
+  onEmote?(from: string, name: string, emote: EmoteId, at: number): void;
+  onFx?(fx: FxEvent & { from: string; at: number }): void;
+  onActivity?(activity: ActivitySnapshot | null): void;
   onKicked(reason: string): void;
   onClosed(reason: string, code: ClosedCode): void;
 }
@@ -116,6 +122,27 @@ export class ClientRoom {
     return true;
   }
 
+  /** Geste an den Host schicken (wird an alle verteilt). */
+  sendEmote(emote: EmoteId): boolean {
+    if (this.closed) return false;
+    this.opts.send({ t: 'emote', v: PROTOCOL_VERSION, emote });
+    return true;
+  }
+
+  /** Darstellungs-Ereignis (Schuss/Explosion/Feuerwerk) an den Host schicken. */
+  sendFx(fx: FxEvent): boolean {
+    if (this.closed) return false;
+    this.opts.send({ t: 'fx', v: PROTOCOL_VERSION, ...fx });
+    return true;
+  }
+
+  /** Aktivität: beitreten oder nächstes Ziel melden. */
+  sendActivity(action: 'join' | 'ring' | 'deliver', kind: ActivityKind, index: number, x: number, z: number): boolean {
+    if (this.closed) return false;
+    this.opts.send({ t: 'act', v: PROTOCOL_VERSION, action, kind, index, x, z });
+    return true;
+  }
+
   setProfile(profile: DriverProfile): void {
     if (this.closed || this.started) return;
     this.profile.name = profile.name;
@@ -196,6 +223,31 @@ export class ClientRoom {
         }
         return;
       }
+      case 'emote': {
+        if (message.from !== this.selfId) this.opts.onEmote?.(message.from, message.name, message.emote, message.at);
+        return;
+      }
+      case 'fx': {
+        if (message.from !== this.selfId) {
+          this.opts.onFx?.({
+            kind: message.kind,
+            x: message.x,
+            y: message.y,
+            z: message.z,
+            dx: message.dx,
+            dy: message.dy,
+            dz: message.dz,
+            weapon: message.weapon,
+            from: message.from,
+            at: message.at,
+          });
+        }
+        return;
+      }
+      case 'act': {
+        this.opts.onActivity?.(message.a);
+        return;
+      }
       case 'pong': {
         const rtt = now - message.at;
         if (Number.isFinite(rtt) && rtt >= 0) this.latency = Math.round(rtt);
@@ -251,6 +303,10 @@ export class ClientRoom {
         inCar: this.localState.inCar,
         model: this.localState.model,
         color: this.localState.color,
+        ...(this.localState.hp !== undefined ? { hp: this.localState.hp } : {}),
+        ...(this.localState.emote !== undefined ? { emote: this.localState.emote } : {}),
+        ...(this.localState.horn !== undefined ? { horn: this.localState.horn } : {}),
+        ...(this.localState.indicator !== undefined ? { indicator: this.localState.indicator } : {}),
       });
     }
     if (now - this.lastPingAt >= HEARTBEAT_INTERVAL_MS) {

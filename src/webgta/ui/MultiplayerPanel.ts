@@ -1,22 +1,36 @@
 import type { MultiplayerView } from '../multiplayer/MultiplayerManager.ts';
 import {
+  activityLabel,
+  activityPlaces,
+  activityStatusText,
+  totalProgress,
+  type ActivityKind,
+} from '../multiplayer/activities.ts';
+import {
   CHAT_MAX_LENGTH,
   DRIVER_COLOR_PALETTE,
+  EMOTE_IDS,
+  EMOTE_LABELS,
   MULTIPLAYER_VEHICLE_IDS,
   NAME_MAX_LENGTH,
   sanitizeProfile,
   type ChatEntry,
   type DriverProfile,
+  type EmoteId,
   type MultiplayerVehicleId,
   type RoomAccess,
 } from '../multiplayer/protocol.ts';
 import {
   PUBLIC_ROOMS,
+  otherPublicRooms,
+  pingQuality,
+  pingQualityLabel,
   publicRoomByCode,
   type PublicRoomDef,
   type PublicRoomInfo,
 } from '../multiplayer/publicRooms.ts';
 import { buildInviteUrl, normalizeRoomCode } from '../multiplayer/roomCode.ts';
+import { TURN_MISSING_HINT } from '../multiplayer/turn.ts';
 import './multiplayer.css';
 
 export interface MultiplayerPanelCallbacks {
@@ -30,6 +44,15 @@ export interface MultiplayerPanelCallbacks {
   setAccess(access: RoomAccess): void;
   sendChat(text: string): void;
   probePublicRooms(): Promise<Record<string, PublicRoomInfo | null>>;
+  quickJoin(profile: DriverProfile): Promise<void>;
+  switchPublicRoom(roomId: string, profile: DriverProfile): Promise<void>;
+  toggleMuted(): void;
+  startActivity(kind: ActivityKind): void;
+  cancelActivity(): void;
+  joinActivity(kind: ActivityKind): void;
+  sendEmote(emote: EmoteId): void;
+  /** Overlay aus dem HUD öffnen (Eingaben pausieren, Spiel läuft weiter). */
+  openOverlay(): void;
   leave(): void;
   /** Zurück aus dem Hauptbildschirm (ohne Sitzung). */
   close(): void;
@@ -143,6 +166,8 @@ export class MultiplayerPanel {
   private readonly chip: HTMLButtonElement;
   private readonly chipDot: HTMLSpanElement;
   private readonly chipText: HTMLSpanElement;
+  private readonly bar: HTMLDivElement;
+  private readonly barStatus: HTMLSpanElement;
 
   private view: MultiplayerView = {
     phase: 'idle',
@@ -158,7 +183,13 @@ export class MultiplayerPanel {
     access: 'open',
     chat: [],
     hostInBackground: false,
+    muted: false,
+    turnReady: false,
+    activity: null,
+    myEmote: null,
   };
+  /** Nach dem Öffnen automatisch zum Chat/Emote-Bereich scrollen. */
+  private pendingFocus: 'chat' | 'emote' | null = null;
   private profile: DriverProfile = loadStoredProfile();
   private openState = false;
   private busy = false;
@@ -184,6 +215,33 @@ export class MultiplayerPanel {
     } else if (action === 'join-public') {
       const roomId = actionEl.dataset.mpRoom;
       if (roomId) void this.startJoinPublic(roomId);
+    } else if (action === 'quick-join') {
+      void this.startQuickJoin();
+    } else if (action === 'switch-room') {
+      const roomId = actionEl.dataset.mpRoom;
+      if (roomId) void this.startSwitchRoom(roomId);
+    } else if (action === 'toggle-mute') {
+      this.callbacks.toggleMuted();
+    } else if (action === 'emote') {
+      const emote = actionEl.dataset.mpEmote as EmoteId | undefined;
+      if (emote) this.callbacks.sendEmote(emote);
+    } else if (action === 'start-race') {
+      this.callbacks.startActivity('race');
+    } else if (action === 'start-coop') {
+      this.callbacks.startActivity('coop');
+    } else if (action === 'cancel-activity') {
+      this.callbacks.cancelActivity();
+    } else if (action === 'join-activity') {
+      const kind = actionEl.dataset.mpKind;
+      if (kind === 'race' || kind === 'coop') this.callbacks.joinActivity(kind);
+    } else if (action === 'bar-chat') {
+      this.pendingFocus = 'chat';
+      this.callbacks.openOverlay();
+    } else if (action === 'bar-emote') {
+      this.pendingFocus = 'emote';
+      this.callbacks.openOverlay();
+    } else if (action === 'bar-menu') {
+      this.callbacks.openOverlay();
     } else if (action === 'refresh-rooms') {
       void this.refreshPublicRooms();
     } else if (action === 'set-access') {
@@ -277,6 +335,19 @@ export class MultiplayerPanel {
     const hudTopLeft = root.querySelector<HTMLElement>('.wg-hud__topleft');
     if (hudTopLeft) hudTopLeft.appendChild(this.chip);
     else root.appendChild(this.chip);
+
+    // Kleine Multiplayer-Leiste im HUD (Handy-freundlich): Chat, Emotes, Menü.
+    this.bar = document.createElement('div');
+    this.bar.className = 'wg-mp-bar';
+    this.bar.hidden = true;
+    this.bar.innerHTML = `
+      <span class="wg-mp-bar__status" data-mp-bar-status></span>
+      <button type="button" class="wg-mp-bar__btn" data-mp-action="bar-chat" aria-label="Chat öffnen">Chat</button>
+      <button type="button" class="wg-mp-bar__btn" data-mp-action="bar-emote" aria-label="Emotes öffnen">Emotes</button>
+      <button type="button" class="wg-mp-bar__btn" data-mp-action="bar-menu" aria-label="Multiplayer-Menü öffnen">Menü</button>`;
+    this.bar.addEventListener('click', this.handleClick);
+    this.barStatus = this.bar.querySelector<HTMLSpanElement>('[data-mp-bar-status]')!;
+    root.appendChild(this.bar);
   }
 
   isOpen(): boolean {
@@ -293,6 +364,7 @@ export class MultiplayerPanel {
     this.joiningRoomId = null;
     this.lastSignature = '';
     this.render();
+    this.applyPendingFocus();
     void this.refreshPublicRooms();
     if (autoJoinCode) {
       const publicRoom = publicRoomByCode(autoJoinCode);
@@ -312,6 +384,26 @@ export class MultiplayerPanel {
     this.openState = false;
     this.el.hidden = true;
     this.error = null;
+    this.pendingFocus = null;
+    // HUD-Leiste/Chip sofort wieder zeigen (ohne Neuaufbau des Overlays).
+    this.renderChip();
+  }
+
+  /** Scrollt nach dem Öffnen zum Chat/Emote-Bereich (aus der HUD-Leiste). */
+  private applyPendingFocus(): void {
+    const mode = this.pendingFocus;
+    this.pendingFocus = null;
+    if (!mode) return;
+    if (mode === 'chat') {
+      const input = this.card.querySelector<HTMLInputElement>('[data-mp-chat-input]');
+      if (input) {
+        input.scrollIntoView({ block: 'center' });
+        input.focus();
+        return;
+      }
+    }
+    const emotes = this.card.querySelector<HTMLElement>('[data-mp-emotes]');
+    emotes?.scrollIntoView({ block: 'center' });
   }
 
   /** ESC: schließt nur den Hauptbildschirm ohne Sitzung; in Lobby/Spiel ignorieren. */
@@ -327,6 +419,12 @@ export class MultiplayerPanel {
   setView(view: MultiplayerView): void {
     this.view = view;
     this.render();
+  }
+
+  /** Desktop-Taste: beim nächsten Öffnen Chat oder Emotes fokussieren. */
+  focusShortcut(mode: 'chat' | 'emote'): void {
+    this.pendingFocus = mode;
+    if (this.openState) this.applyPendingFocus();
   }
 
   /** Fehler von außen anzeigen (z. B. wenn der Manager beim Beitritt scheitert). */
@@ -346,6 +444,8 @@ export class MultiplayerPanel {
     this.el.removeEventListener('keydown', this.handleKeyDown);
     this.el.remove();
     this.chip.remove();
+    this.bar.removeEventListener('click', this.handleClick);
+    this.bar.remove();
   }
 
   // ------------------------------------------------------------ Aktionen
@@ -414,6 +514,46 @@ export class MultiplayerPanel {
       await this.callbacks.joinPublicRoom(room.id, this.profile);
     } catch (error) {
       this.error = error instanceof Error ? error.message : 'Beitritt fehlgeschlagen.';
+    } finally {
+      this.busy = false;
+      this.joiningRoomId = null;
+      this.lastSignature = '';
+      this.render();
+    }
+  }
+
+  private async startQuickJoin(): Promise<void> {
+    if (this.busy) return;
+    this.busy = true;
+    this.error = null;
+    this.joiningRoomId = 'auto';
+    this.lastSignature = '';
+    this.render();
+    try {
+      await this.callbacks.quickJoin(this.profile);
+    } catch (error) {
+      this.error = error instanceof Error ? error.message : 'Beitritt fehlgeschlagen.';
+    } finally {
+      this.busy = false;
+      this.joiningRoomId = null;
+      this.lastSignature = '';
+      this.render();
+    }
+  }
+
+  private async startSwitchRoom(roomId: string): Promise<void> {
+    if (this.busy) return;
+    const room = PUBLIC_ROOMS.find((entry) => entry.id === roomId);
+    if (!room) return;
+    this.busy = true;
+    this.joiningRoomId = room.id;
+    this.error = null;
+    this.lastSignature = '';
+    this.render();
+    try {
+      await this.callbacks.switchPublicRoom(room.id, this.profile);
+    } catch (error) {
+      this.error = error instanceof Error ? error.message : 'Raumwechsel fehlgeschlagen.';
     } finally {
       this.busy = false;
       this.joiningRoomId = null;
@@ -532,6 +672,11 @@ export class MultiplayerPanel {
       this.joiningRoomId ?? '',
       this.copyFeedback,
       this.joinCode,
+      this.view.muted ? '1' : '0',
+      this.view.turnReady ? '1' : '0',
+      this.view.myEmote ?? '',
+      JSON.stringify(this.view.activity ?? null),
+      this.view.latencyMs ?? '',
       screen === 'main' ? this.profile.name : '',
       screen === 'main' ? this.profile.model : '',
       screen === 'main' ? this.profile.color : '',
@@ -574,23 +719,113 @@ export class MultiplayerPanel {
     const playing = this.view.phase === 'playing' || (this.view.phase === 'lobby' && this.view.role !== null);
     if (!playing) {
       this.chip.hidden = true;
+      this.bar.hidden = true;
       return;
     }
     this.chip.hidden = false;
     const count = `${this.view.players.length}/${this.view.maxPlayers}`;
+    const quality = pingQuality(this.view.latencyMs, this.view.role);
     let latencyText = '';
     let tone = 'ok';
-    if (this.view.role === 'host') {
+    if (quality === 'host') {
       latencyText = 'Host';
     } else if (this.view.latencyMs !== null) {
-      latencyText = `${this.view.latencyMs} ms`;
-      if (this.view.latencyMs > 350) tone = 'bad';
-      else if (this.view.latencyMs > 150) tone = 'warn';
+      latencyText = `${this.view.latencyMs} ms · ${pingQualityLabel(quality)}`;
+      if (quality === 'bad') tone = 'bad';
+      else if (quality === 'ok') tone = 'warn';
     } else {
       latencyText = '…';
     }
     this.chipDot.dataset.tone = tone;
-    this.chipText.textContent = `MP ${count} · ${latencyText}`;
+    this.chipText.textContent = `MP ${count} · ${latencyText}${this.view.muted ? ' · stumm' : ''}`;
+
+    // HUD-Leiste nur im laufenden Spiel und nur, wenn das Overlay zu ist.
+    const showBar = this.view.phase === 'playing' && !this.openState;
+    this.bar.hidden = !showBar;
+    if (showBar) {
+      const activity = this.view.activity;
+      const parts: string[] = [];
+      if (activity && activity.phase !== 'finished') {
+        parts.push(activityStatusText(activity, this.view.selfId));
+      }
+      if (this.view.myEmote) parts.push(`Du: ${EMOTE_LABELS[this.view.myEmote]}`);
+      this.barStatus.textContent = parts.join(' · ');
+      this.barStatus.hidden = parts.length === 0;
+    }
+  }
+
+  private renderTurnHintHtml(): string {
+    if (this.view.turnReady) return '';
+    return `<p class="wg-mp-warn" data-mp-turn-hint>${escapeHtml(TURN_MISSING_HINT)}</p>`;
+  }
+
+  private renderMuteButton(): string {
+    return `<button type="button" class="wg-menu-btn wg-mp-btn wg-mp-mute" data-mp-action="toggle-mute" aria-pressed="${this.view.muted ? 'true' : 'false'}">${this.view.muted ? 'Stumm: an (Ton/Hinweise aus)' : 'Stumm: aus'}</button>`;
+  }
+
+  private renderEmotesHtml(): string {
+    const buttons = EMOTE_IDS.map(
+      (id) =>
+        `<button type="button" class="wg-menu-btn wg-mp-emote" data-mp-action="emote" data-mp-emote="${id}" aria-label="${escapeHtml(EMOTE_LABELS[id])}">${escapeHtml(EMOTE_LABELS[id])}</button>`,
+    ).join('');
+    return `<div class="wg-mp-emotes" data-mp-emotes><p class="wg-mp-label">Gesten</p><div class="wg-mp-emoterow">${buttons}</div></div>`;
+  }
+
+  private renderRoomSwitchHtml(): string {
+    if (this.view.roomKind !== 'public') return '';
+    const rooms = otherPublicRooms(this.view.publicRoomId);
+    const buttons = rooms
+      .map((room) => {
+        const busy = this.joiningRoomId === room.id;
+        return `<button type="button" class="wg-menu-btn wg-mp-switch" data-mp-action="switch-room" data-mp-room="${room.id}"${this.busy ? ' disabled' : ''}>${busy ? 'Wechsle …' : `Wechsel zu ${escapeHtml(room.name)}`}</button>`;
+      })
+      .join('');
+    return `<div class="wg-mp-switchrow"><p class="wg-mp-label">Raum wechseln</p>${buttons}</div>`;
+  }
+
+  private renderActivityHtml(): string {
+    const activity = this.view.activity;
+    const isHost = this.view.role === 'host';
+    const status = activity ? activityStatusText(activity, this.view.selfId) : '';
+    const self = activity?.participants.find((p) => p.id === this.view.selfId);
+    const running = activity !== null && activity.phase !== 'finished';
+    let places = '';
+    if (activity && (activity.phase === 'finished' || activity.kind === 'race')) {
+      const rows = activityPlaces(activity)
+        .map((p) => `<li>${p.place ? `${p.place}. ` : ''}${escapeHtml(p.name)} · ${p.progress}/${activity.total}</li>`)
+        .join('');
+      places = `<ol class="wg-mp-places">${rows}</ol>`;
+    }
+    let actions = '';
+    if (isHost) {
+      if (running) {
+        actions = `<button type="button" class="wg-menu-btn wg-mp-btn" data-mp-action="cancel-activity">Aktivität abbrechen</button>`;
+      } else {
+        actions = `
+          <div class="wg-mp-row">
+            <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-mp-btn" data-mp-action="start-race">Stadtrennen starten</button>
+            <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-mp-btn" data-mp-action="start-coop">Coop-Paketjagd starten</button>
+          </div>`;
+      }
+    } else if (activity) {
+      if (running && !self) {
+        actions = `<button type="button" class="wg-menu-btn wg-menu-btn--primary wg-mp-btn" data-mp-action="join-activity" data-mp-kind="${activity.kind}">Mitmachen: ${escapeHtml(activityLabel(activity.kind))}</button>`;
+      } else if (activity.phase === 'finished') {
+        actions = `<p class="wg-mp-note">Der Host kann ein neues Rennen oder eine neue Paketjagd starten.</p>`;
+      } else {
+        actions = `<p class="wg-mp-note">Du bist dabei. Folge den leuchtenden Markern.</p>`;
+      }
+    } else {
+      actions = `<p class="wg-mp-note">Warte auf den Host: Er kann ein Stadtrennen oder eine Coop-Paketjagd starten.</p>`;
+    }
+    const coopInfo = activity?.kind === 'coop' ? ` · Pakete im Team: ${totalProgress(activity)}/${activity.total}` : '';
+    return `
+      <div class="wg-mp-activity" data-mp-activity>
+        <p class="wg-mp-label">Gemeinsam spielen</p>
+        ${activity ? `<p class="wg-mp-status" data-mp-activity-status>${escapeHtml(status)}${coopInfo}</p>` : '<p class="wg-mp-note">Noch keine Aktivität. Der Host startet ein Stadtrennen oder eine Coop-Paketjagd.</p>'}
+        ${places}
+        ${actions}
+      </div>`;
   }
 
   private renderErrorHtml(): string {
@@ -642,6 +877,7 @@ export class MultiplayerPanel {
         <p class="wg-mp-label">Öffentliche Server</p>
         <button type="button" class="wg-menu-btn wg-mp-refresh" data-mp-action="refresh-rooms"${this.roomsLoading ? ' disabled' : ''}>${this.roomsLoading ? 'Lade …' : 'Aktualisieren'}</button>
       </div>
+      <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-mp-btn wg-mp-quickjoin" data-mp-action="quick-join"${dis}>${this.joiningRoomId === 'auto' ? 'Suche freien Server …' : 'Schnell beitreten (nächster freier Server)'}</button>
       <ul class="wg-mp-rooms">${roomCards}</ul>
       <p class="wg-mp-note">Räume sind nicht dauerhaft: Sie bestehen, solange ein Host online ist. Der erste Spieler wird Host. Fällt der Host weg, übernimmt ein anderer Spieler den Raum.</p>
       <p class="wg-mp-label">Privater Raum: Code eingeben &amp; beitreten</p>
@@ -652,7 +888,9 @@ export class MultiplayerPanel {
       <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-mp-btn" data-mp-action="create"${dis}>Privaten Raum erstellen</button>
       ${statusText ? `<p class="wg-mp-status" role="status">${statusText}</p>` : ''}
       ${this.renderErrorHtml()}
-      <p class="wg-mp-note">Im WLAN klappt die Verbindung direkt. Im Mobilfunk (LTE/5G) nutzt das Spiel TURN-Relais; klappt es nicht, bitte WLAN probieren.</p>
+      ${this.renderTurnHintHtml()}
+      ${this.renderMuteButton()}
+      <p class="wg-mp-note">Im WLAN klappt die Verbindung direkt. Im Mobilfunk (LTE/5G) braucht das Spiel ein TURN-Relais. Sobald der Server TURN-Daten liefert, wird es automatisch genutzt.</p>
       <button type="button" class="wg-menu-btn wg-mp-btn wg-mp-back" data-mp-action="back">Zurück</button>`;
   }
 
@@ -740,14 +978,24 @@ export class MultiplayerPanel {
         </div>
         ${this.copyFeedback ? `<p class="wg-mp-status" role="status">${escapeHtml(this.copyFeedback)}</p>` : ''}
       </div>`;
+    const quality = pingQuality(this.view.latencyMs, this.view.role);
+    const pingText =
+      quality === 'host'
+        ? 'Host (kein Ping nötig)'
+        : this.view.latencyMs !== null
+          ? `${this.view.latencyMs} ms · ${pingQualityLabel(quality)}`
+          : 'wird gemessen …';
     return `
       <p class="wg-mp-heading">Lobby${isPublic ? ` · ${escapeHtml(this.view.roomName)}` : ''}</p>
       ${roomBlock}
+      <p class="wg-mp-status" data-mp-ping>Verbindung: ${escapeHtml(pingText)}</p>
       ${this.view.hostInBackground ? '<p class="wg-mp-warn">Hinweis: Der Host-Tab ist im Hintergrund – das Spiel pausiert. Lass den Tab offen!</p>' : ''}
       <p class="wg-mp-label">Spieler (${this.view.players.length}/${this.view.maxPlayers})</p>
       <ul class="wg-mp-players">${rows}</ul>
+      ${this.renderRoomSwitchHtml()}
       ${isPublic ? this.renderChatHtml() : ''}
-      <p class="wg-mp-label">Dein Auto &amp; Lack</p>
+      ${this.renderEmotesHtml()}
+      <p class="wg-mp-label">Dein Name, Auto &amp; Lack</p>
       ${profileFieldsHtml(this.profile, false)}
       ${
         isHost
@@ -757,6 +1005,8 @@ export class MultiplayerPanel {
              <p class="wg-mp-note">${ready ? 'Du bist bereit. Der Host startet das Spiel.' : 'Drücke „Bereit“, wenn du loslegen willst.'}</p>`
       }
       ${this.renderErrorHtml()}
+      ${this.renderTurnHintHtml()}
+      ${this.renderMuteButton()}
       <button type="button" class="wg-menu-btn wg-menu-btn--danger wg-mp-btn wg-mp-back" data-mp-action="leave">${isHost ? (isPublic ? 'Raum verlassen' : 'Raum schließen') : 'Raum verlassen'}</button>`;
   }
 
@@ -782,22 +1032,28 @@ export class MultiplayerPanel {
           </li>`;
       })
       .join('');
+    const quality = pingQuality(this.view.latencyMs, this.view.role);
     const latency =
-      this.view.role === 'host'
+      quality === 'host'
         ? 'Du bist Host.'
         : this.view.latencyMs !== null
-          ? `Verbindung: ${this.view.latencyMs} ms`
+          ? `Verbindung: ${this.view.latencyMs} ms (${pingQualityLabel(quality)})`
           : 'Verbindung wird gemessen …';
     const roomText = isPublic
       ? `Server <b data-mp-room-name>${escapeHtml(this.view.roomName || 'Public')}</b>`
       : `Raumcode <b>${escapeHtml(this.view.code)}</b>`;
     return `
       <p class="wg-mp-heading">Multiplayer läuft</p>
-      <p class="wg-mp-status">${roomText} · Spieler ${this.view.players.length}/${this.view.maxPlayers} · ${escapeHtml(latency)}</p>
+      <p class="wg-mp-status" data-mp-ping>${roomText} · Spieler ${this.view.players.length}/${this.view.maxPlayers} · ${escapeHtml(latency)}</p>
       ${this.view.hostInBackground ? '<p class="wg-mp-warn">Der Host-Tab ist im Hintergrund – das Spiel pausiert für alle.</p>' : ''}
       <ul class="wg-mp-players">${rows}</ul>
-      ${isPublic ? this.renderChatHtml() : ''}
+      ${this.renderActivityHtml()}
+      ${this.renderChatHtml()}
+      ${this.renderEmotesHtml()}
+      ${this.renderRoomSwitchHtml()}
       ${this.renderErrorHtml()}
+      ${this.renderTurnHintHtml()}
+      ${this.renderMuteButton()}
       <p class="wg-mp-note">„Multiplayer beenden“ bringt dich zurück in den Einzelspieler. Dein Fortschritt bleibt erhalten.</p>
       <button type="button" class="wg-menu-btn wg-menu-btn--danger wg-mp-btn" data-mp-action="leave">Multiplayer beenden</button>
       <button type="button" class="wg-menu-btn wg-mp-btn wg-mp-back" data-mp-action="back">Weiter spielen</button>`;

@@ -1,8 +1,18 @@
 import type * as THREE from 'three';
 import type { EventBus } from '../core/EventBus.ts';
 import type { WebGtaEvents } from '../core/events.ts';
+import { PLAYER_TUNING } from '../player/playerConfig.ts';
 import type { PlayerModule } from '../player/PlayerModule.ts';
 import type { VehicleManager } from '../vehicle/VehicleManager.ts';
+import {
+  activityLabel,
+  activityRewardFor,
+  activityTargetRadius,
+  nextActivityTarget,
+  type ActivityKind,
+  type ActivitySnapshot,
+} from './activities.ts';
+import { ActivityLayer } from './activityLayer.ts';
 import { RemoteAvatars } from './gameMultiplayer.ts';
 import {
   RECONNECT_DELAYS_MS,
@@ -13,6 +23,7 @@ import {
 } from './hostMigration.ts';
 import { openClientTransport, openHostTransport, hostPeerIdForCode, probePublicRoom } from './peerTransport.ts';
 import {
+  EMOTE_LABELS,
   MAX_PLAYERS,
   sanitizeColor,
   sanitizeProfile,
@@ -21,6 +32,8 @@ import {
   type ClosedCode,
   type DriverProfile,
   type DriverState,
+  type EmoteId,
+  type FxEvent,
   type PlayerInfo,
   type RoomAccess,
 } from './protocol.ts';
@@ -28,6 +41,7 @@ import {
   PUBLIC_MAX_PLAYERS,
   PUBLIC_ROOMS,
   isPublicRoomCode,
+  pickAutoJoinRoom,
   publicRoomByCode,
   publicRoomById,
   type PublicRoomDef,
@@ -37,7 +51,7 @@ import {
 import { generateRoomCode, isValidRoomCode, normalizeRoomCode } from './roomCode.ts';
 import { MultiplayerSession, type SessionSnapshot } from './session.ts';
 import type { MultiplayerTransport } from './transport.ts';
-import { loadIceServers } from './turn.ts';
+import { describeConnectError, loadIceServerConfig, type TurnConfig } from './turn.ts';
 
 export type MultiplayerPhase = 'idle' | 'connecting' | 'lobby' | 'playing';
 
@@ -60,6 +74,14 @@ export interface MultiplayerView {
   chat: ChatEntry[];
   /** Host-Tab ist im Hintergrund – Spiel pausiert dann (Hinweis in der Lobby). */
   hostInBackground: boolean;
+  /** Stummer Modus: keine MP-Hinweis-Toasts (Chat/Emotes) und keine MP-Sounds. */
+  muted: boolean;
+  /** /api?mp=turn liefert echte TURN-Daten (Mobilfunk-Relay verfügbar). */
+  turnReady: boolean;
+  /** Laufende/letzte Aktivität (Rennen/Coop). */
+  activity: ActivitySnapshot | null;
+  /** Eigene aktive Geste (für HUD/Anzeige). */
+  myEmote: EmoteId | null;
 }
 
 export interface MultiplayerManagerOptions {
@@ -73,6 +95,12 @@ export interface MultiplayerManagerOptions {
   onSetupStart(profile: DriverProfile): void;
   /** Sitzung beendet (Verlassen, Kick, Host weg, Fehler). */
   onEnded?(reason: string, wasPlaying: boolean): void;
+  /** Kameraposition für Sichtweiten-Begrenzung (Performance). */
+  getCameraPosition?(): THREE.Vector3 | null;
+  /** Hupe gedrückt? Wird an andere Spieler gesendet (Hupen-Sync). */
+  isHornActive?(): boolean;
+  /** Belohnung aus Rennen/Coop für den eigenen Spieler (Spiel-Dollar). */
+  onReward?(amount: number, label: string): void;
 }
 
 const IDLE_VIEW: MultiplayerView = {
@@ -89,7 +117,29 @@ const IDLE_VIEW: MultiplayerView = {
   access: 'open',
   chat: [],
   hostInBackground: false,
+  muted: false,
+  turnReady: false,
+  activity: null,
+  myEmote: null,
 };
+
+const MUTED_STORAGE_KEY = 'webgta.mp.muted.v1';
+
+function loadMuted(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(MUTED_STORAGE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+function storeMuted(muted: boolean): void {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(MUTED_STORAGE_KEY, muted ? '1' : '0');
+  } catch {
+    // optional
+  }
+}
 
 /** Zeit, die der alte Host-Peer braucht, bis seine feste ID wieder frei ist. */
 const HOST_TAKEOVER_DELAY_MS = 600;
@@ -108,10 +158,17 @@ interface SessionToken {
 export class MultiplayerManager {
   private readonly opts: MultiplayerManagerOptions;
   private readonly avatars: RemoteAvatars;
+  private readonly activityLayer: ActivityLayer;
+  private muted = loadMuted();
+  private turnConfig: TurnConfig | null = null;
+  private localEmote: EmoteId | null = null;
+  private localEmoteUntil = 0;
+  /** Verhindert doppelte Belohnungsanzeige für dieselbe beendete Aktivität. */
+  private rewardedActivityKey = '';
   private session: MultiplayerSession | null = null;
   private sessionToken: SessionToken | null = null;
   private profile: DriverProfile = sanitizeProfile({});
-  private view: MultiplayerView = { ...IDLE_VIEW };
+  private view: MultiplayerView = { ...IDLE_VIEW, muted: loadMuted() };
   private ticker: ReturnType<typeof setInterval> | null = null;
   private disposed = false;
   /** Zählt Beitritts-/Recovery-Vorgänge; ältere asynchrone Schritte brechen ab. */
@@ -138,6 +195,7 @@ export class MultiplayerManager {
       scene: options.scene,
       getGroundHeight: options.getGroundHeight,
     });
+    this.activityLayer = new ActivityLayer(options.scene, options.getGroundHeight);
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.handleVisibility);
     }
@@ -171,9 +229,90 @@ export class MultiplayerManager {
     return result;
   }
 
+  /** Schnell beitreten: nächsten freien öffentlichen Raum wählen und ohne Code beitreten. */
+  async quickJoin(profileInput: DriverProfile): Promise<void> {
+    const counts = await this.probePublicRooms();
+    const room = pickAutoJoinRoom(counts);
+    if (!room) {
+      throw new Error('Alle öffentlichen Server sind gerade voll oder nur mit Code offen. Bitte nochmal versuchen.');
+    }
+    await this.joinPublicRoom(room.id, profileInput);
+  }
+
+  /** Stummer Modus: keine MP-Hinweis-Toasts (Chat/Emotes) mehr. */
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    storeMuted(muted);
+    this.setView({ ...this.view, muted });
+  }
+
+  toggleMuted(): void {
+    this.setMuted(!this.muted);
+  }
+
+  /** Aktuelle TURN-Konfiguration (für Tests/Diagnose). */
+  getTurnConfig(): TurnConfig | null {
+    return this.turnConfig;
+  }
+
+  /** Nur Host: Stadtrennen starten. */
+  startRace(): boolean {
+    return this.startActivity('race');
+  }
+
+  /** Nur Host: Coop-Paketjagd starten. */
+  startCoop(): boolean {
+    return this.startActivity('coop');
+  }
+
+  startActivity(kind: ActivityKind): boolean {
+    if (!this.session || this.session.isClosed()) return false;
+    const ok = this.session.startActivity(kind);
+    if (!ok) this.notify('Es läuft schon eine Aktivität. Erst beenden oder abwarten.', 'warning');
+    return ok;
+  }
+
+  cancelActivity(): void {
+    this.session?.cancelActivity();
+  }
+
+  /** Client: laufender Aktivität beitreten. */
+  joinActivity(kind: ActivityKind): void {
+    this.session?.joinActivity(kind);
+  }
+
+  /** Geste senden (eigene Anzeige + an alle). */
+  sendEmote(emote: EmoteId): void {
+    if (!this.session || this.session.isClosed()) return;
+    this.localEmote = emote;
+    this.localEmoteUntil = performance.now() + 3600;
+    this.session.sendEmote(emote);
+    this.setView({ ...this.view, myEmote: emote });
+    this.notify(`Du: ${EMOTE_LABELS[emote]}`, 'info');
+  }
+
+  /** Darstellungs-Ereignis (Schuss/Explosion/Feuerwerk) an andere senden. */
+  sendFx(fx: FxEvent): void {
+    if (!this.session || this.session.isClosed() || this.view.phase !== 'playing') return;
+    try {
+      this.session.sendFx(fx);
+    } catch {
+      // Darstellungs-Ereignisse dürfen das Spiel nie abbrechen.
+    }
+  }
+
   /** Nur für Tests/Diagnose: Sitzungsansicht und dargestellte fremde Spieler. */
-  getDebugState(): { view: MultiplayerView; remote: ReturnType<RemoteAvatars['getDebugState']> } {
-    return { view: { ...this.view, players: this.view.players.map((p) => ({ ...p })) }, remote: this.avatars.getDebugState() };
+  getDebugState(): {
+    view: MultiplayerView;
+    remote: ReturnType<RemoteAvatars['getDebugState']>;
+    self: { x: number; z: number; inCar: boolean };
+  } {
+    const self = this.buildLocalState(null);
+    return {
+      view: { ...this.view, players: this.view.players.map((p) => ({ ...p })) },
+      remote: this.avatars.getDebugState(),
+      self: { x: self.x, z: self.z, inCar: self.inCar },
+    };
   }
 
   // ------------------------------------------------------------ Raum erstellen / beitreten
@@ -192,8 +331,8 @@ export class MultiplayerManager {
       hostInBackground: typeof document !== 'undefined' && document.hidden,
     });
     try {
-      const iceServers = await loadIceServers();
-      if (seq !== this.opSeq) return;
+      const iceServers = await this.loadIce(seq);
+      if (iceServers === null || seq !== this.opSeq) return;
       let lastError: unknown = new Error('Raum konnte nicht erstellt werden.');
       for (let attempt = 0; attempt < 3; attempt += 1) {
         if (seq !== this.opSeq) return;
@@ -223,12 +362,23 @@ export class MultiplayerManager {
         }
       }
       if (seq !== this.opSeq) return;
-      this.setView({ ...IDLE_VIEW });
-      throw lastError instanceof Error ? lastError : new Error('Raum konnte nicht erstellt werden.');
+      this.setView({ ...IDLE_VIEW, muted: this.muted, turnReady: this.turnConfig?.serverTurn === true });
+      throw new Error(describeConnectError(lastError, this.turnConfig));
     } catch (error) {
-      if (seq === this.opSeq) this.setView({ ...IDLE_VIEW });
-      throw error;
+      if (seq === this.opSeq) this.setView({ ...IDLE_VIEW, muted: this.muted, turnReady: this.turnConfig?.serverTurn === true });
+      throw error instanceof Error ? error : new Error(describeConnectError(error, this.turnConfig));
     }
+  }
+
+  /** Lädt /api?mp=turn einmal und merkt sich den TURN-Status für die Oberfläche. */
+  private async loadIce(seq: number): Promise<Awaited<ReturnType<typeof loadIceServerConfig>>['iceServers'] | null> {
+    const config = await loadIceServerConfig();
+    this.turnConfig = config;
+    if (seq !== this.opSeq) return null;
+    if (this.view.turnReady !== config.serverTurn) {
+      this.setView({ ...this.view, turnReady: config.serverTurn });
+    }
+    return config.iceServers;
   }
 
   async joinRoom(codeInput: string, profileInput: DriverProfile): Promise<void> {
@@ -254,8 +404,8 @@ export class MultiplayerManager {
       maxPlayers: MAX_PLAYERS,
     });
     try {
-      const iceServers = await loadIceServers();
-      if (seq !== this.opSeq) return;
+      const iceServers = await this.loadIce(seq);
+      if (iceServers === null || seq !== this.opSeq) return;
       const transport = await openClientTransport(code, profile, iceServers);
       if (seq !== this.opSeq) {
         transport.close();
@@ -264,8 +414,8 @@ export class MultiplayerManager {
       this.attachSession(code, profile, transport);
     } catch (error) {
       if (seq !== this.opSeq) return;
-      this.setView({ ...IDLE_VIEW });
-      throw error instanceof Error ? error : new Error('Beitritt fehlgeschlagen.');
+      this.setView({ ...IDLE_VIEW, muted: this.muted, turnReady: this.turnConfig?.serverTurn === true });
+      throw new Error(describeConnectError(error, this.turnConfig));
     }
   }
 
@@ -296,8 +446,8 @@ export class MultiplayerManager {
       publicRoomId: room.id,
     });
     try {
-      const iceServers = await loadIceServers();
-      if (seq !== this.opSeq) return;
+      const iceServers = await this.loadIce(seq);
+      if (iceServers === null || seq !== this.opSeq) return;
 
       // 1) Läuft schon ein Host? Dann als Client beitreten.
       try {
@@ -350,8 +500,8 @@ export class MultiplayerManager {
     } catch (error) {
       if (seq !== this.opSeq) return;
       this.activePublicRoom = null;
-      this.setView({ ...IDLE_VIEW });
-      throw error instanceof Error ? error : new Error('Beitritt fehlgeschlagen.');
+      this.setView({ ...IDLE_VIEW, muted: this.muted, turnReady: this.turnConfig?.serverTurn === true });
+      throw new Error(describeConnectError(error, this.turnConfig));
     }
   }
 
@@ -399,7 +549,8 @@ export class MultiplayerManager {
       this.sessionToken = null;
       this.stopTicker();
       this.avatars.clear();
-      this.setView({ ...IDLE_VIEW });
+      this.activityLayer.update(0, null, -1);
+      this.setView({ ...IDLE_VIEW, muted: this.muted, turnReady: this.turnConfig?.serverTurn === true });
       return;
     }
     session.leave();
@@ -409,10 +560,53 @@ export class MultiplayerManager {
 
   /** Jeden Frame aufrufen, solange das Spiel läuft. */
   update(dt: number): void {
-    if (!this.session || this.view.phase !== 'playing') return;
-    const now = performance.now();
-    this.session.setLocalState(this.buildLocalState());
-    this.avatars.update(dt, now);
+    if (!this.session || this.view.phase !== 'playing') {
+      if (this.view.activity || this.activityLayerVisible()) {
+        this.activityLayer.update(dt, null, -1);
+      }
+      return;
+    }
+    try {
+      const now = performance.now();
+      // Eigene Geste läuft ab.
+      let emote: EmoteId | null = null;
+      if (this.localEmote && now < this.localEmoteUntil) {
+        emote = this.localEmote;
+      } else if (this.localEmote) {
+        this.localEmote = null;
+        this.setView({ ...this.view, myEmote: null });
+      }
+      this.session.setLocalState(this.buildLocalState(emote));
+      const camera = this.opts.getCameraPosition?.() ?? undefined;
+      this.avatars.update(dt, now, camera ?? undefined);
+      this.updateActivity(dt);
+    } catch (error) {
+      console.warn('[WebGTA] Multiplayer-Update-Fehler:', error);
+    }
+  }
+
+  private activityLayerVisible(): boolean {
+    return this.view.activity !== null && this.view.activity.phase !== 'finished';
+  }
+
+  /** Prüft lokal, ob der eigene Spieler am nächsten Ziel ist, und meldet das dem Host. */
+  private updateActivity(dt: number): void {
+    const activity = this.view.activity;
+    if (!activity || activity.phase === 'finished' || !this.session || this.session.isClosed()) {
+      this.activityLayer.update(dt, null, -1);
+      return;
+    }
+    const selfId = this.view.selfId;
+    const target = nextActivityTarget(activity, selfId);
+    const nextIndex = target ? activity.participants.find((p) => p.id === selfId)?.progress ?? -1 : -1;
+    if (activity.phase === 'running' && target) {
+      const state = this.buildLocalState(null);
+      const radius = activityTargetRadius(activity.kind);
+      if (Math.hypot(state.x - target.x, state.z - target.z) <= radius) {
+        this.session.reportActivityProgress(activity.kind, nextIndex, state.x, state.z);
+      }
+    }
+    this.activityLayer.update(dt, activity, nextIndex);
   }
 
   dispose(): void {
@@ -422,6 +616,7 @@ export class MultiplayerManager {
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', this.handleVisibility);
     }
+    this.activityLayer.dispose();
     const token = this.sessionToken;
     this.sessionToken = null;
     if (token) token.active = false;
@@ -476,7 +671,18 @@ export class MultiplayerManager {
         onRemoteState: (id, state) => {
           if (token.active && session) this.handleRemoteState(id, state, session);
         },
-        onError: (message) => this.notify(message, 'warning'),
+        onEmote: (from, name, emote, at) => {
+          if (token.active) this.handleRemoteEmote(from, name, emote, at);
+        },
+        onFx: (fx) => {
+          if (token.active) this.handleRemoteFx(fx);
+        },
+        onActivity: (activity) => {
+          if (token.active) this.handleActivity(activity);
+        },
+        onError: (message) => {
+          if (token.active) this.notify(message, 'warning');
+        },
         onClosed: (reason, closedCode) => {
           if (!token.active) return;
           token.active = false;
@@ -494,6 +700,43 @@ export class MultiplayerManager {
     this.startTicker();
     // Falls gepufferte Nachrichten (z. B. "welcome") schon während des Konstruktors kamen.
     this.applySnapshot(session.getSnapshot());
+  }
+
+  /** Geste eines anderen Spielers: über seinem Auto anzeigen (stumm = kein Toast). */
+  private handleRemoteEmote(from: string, name: string, emote: EmoteId, _at: number): void {
+    if (!from || from === this.view.selfId) return;
+    this.avatars.showEmote(from, emote, performance.now());
+    if (!this.muted) this.notify(`${name}: ${EMOTE_LABELS[emote]}`, 'info');
+  }
+
+  /** Darstellungs-Ereignis eines anderen Spielers (nur Optik). */
+  private handleRemoteFx(fx: FxEvent & { from: string; at: number }): void {
+    if (!fx.from || fx.from === this.view.selfId) return;
+    this.avatars.pushFx(fx);
+  }
+
+  /** Aktivitätszustand vom Host: anzeigen und Belohnung genau einmal auszahlen. */
+  private handleActivity(activity: ActivitySnapshot | null): void {
+    if (activity && activity.phase === 'finished') {
+      const key = `${activity.kind}:${activity.startedAt}:${activity.updatedAt}`;
+      if (key !== this.rewardedActivityKey) {
+        this.rewardedActivityKey = key;
+        const reward = activityRewardFor(activity, this.view.selfId);
+        const label = activityLabel(activity.kind);
+        if (reward > 0) {
+          try {
+            this.opts.onReward?.(reward, label);
+          } catch {
+            // Belohnung darf das Spiel nicht abbrechen.
+          }
+          this.notify(`${label}: +${reward} $ Belohnung!`, 'success');
+        }
+        if (activity.kind === 'race' && activity.winnerName) {
+          this.notify(`Sieger: ${activity.winnerName}`, 'info');
+        }
+      }
+    }
+    this.setView({ ...this.view, activity });
   }
 
   private handleRemoteState(id: string, state: DriverState, session: MultiplayerSession): void {
@@ -534,6 +777,9 @@ export class MultiplayerManager {
       publicRoomId: publicRoom?.id ?? null,
       access: snapshot.access,
       chat: snapshot.chat,
+      activity: snapshot.activity,
+      muted: this.muted,
+      turnReady: this.turnConfig?.serverTurn === true,
     });
   }
 
@@ -583,7 +829,9 @@ export class MultiplayerManager {
       return;
     }
     this.activePublicRoom = null;
-    this.setView({ ...IDLE_VIEW });
+    this.rewardedActivityKey = '';
+    this.localEmote = null;
+    this.setView({ ...IDLE_VIEW, muted: this.muted, turnReady: this.turnConfig?.serverTurn === true });
     this.opts.onEnded?.(reason, wasPlaying);
   }
 
@@ -618,7 +866,7 @@ export class MultiplayerManager {
       chat: this.view.chat,
     });
     this.notify(recoverStatusText(willHost), 'info');
-    const iceServers = await loadIceServers();
+    const iceServers = (await this.loadIce(seq)) ?? [];
     if (seq !== this.opSeq || this.disposed) return;
 
     if (willHost) {
@@ -673,7 +921,9 @@ export class MultiplayerManager {
 
     if (seq !== this.opSeq || this.disposed) return;
     this.activePublicRoom = null;
-    this.setView({ ...IDLE_VIEW });
+    this.rewardedActivityKey = '';
+    this.localEmote = null;
+    this.setView({ ...IDLE_VIEW, muted: this.muted, turnReady: this.turnConfig?.serverTurn === true });
     this.opts.onEnded?.(originalReason, wasPlaying);
   }
 
@@ -695,10 +945,12 @@ export class MultiplayerManager {
     }
   }
 
-  private buildLocalState(): DriverState {
+  private buildLocalState(emote: EmoteId | null = null): DriverState {
     const active = this.opts.vehicles.active;
+    const horn = this.opts.isHornActive?.() === true;
     if (active && !active.physics.destroyed) {
       const p = active.physics;
+      const maxHealth = active.physics.spec.maxHealth || 1;
       return {
         x: p.x,
         z: p.z,
@@ -707,9 +959,14 @@ export class MultiplayerManager {
         inCar: true,
         model: sanitizeVehicle(p.spec.id),
         color: sanitizeColor(active.rig.bodyColor),
+        hp: Math.max(0, Math.min(1, active.physics.health / maxHealth)),
+        emote,
+        horn,
+        indicator: active.indicator,
       };
     }
     const pos = this.opts.player.controller.position;
+    const hp = Math.max(0, Math.min(1, this.opts.player.controller.health / PLAYER_TUNING.maxHealth));
     return {
       x: pos.x,
       z: pos.z,
@@ -718,6 +975,9 @@ export class MultiplayerManager {
       inCar: false,
       model: this.profile.model,
       color: this.profile.color,
+      hp,
+      emote,
+      horn: false,
     };
   }
 

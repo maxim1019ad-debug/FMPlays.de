@@ -1,3 +1,4 @@
+import type { ActivityKind, ActivitySnapshot } from './activities.ts';
 import { ClientRoom } from './clientRoom.ts';
 import { HostRoom, type HostRoomResume } from './hostRoom.ts';
 import {
@@ -10,6 +11,8 @@ import {
   type ClosedCode,
   type DriverProfile,
   type DriverState,
+  type EmoteId,
+  type FxEvent,
   type HostMessage,
   type PlayerInfo,
   type RoomAccess,
@@ -30,6 +33,8 @@ export interface SessionSnapshot {
   access: RoomAccess;
   /** Letzte Chat-Nachrichten (öffentliche Räume). */
   chat: ChatEntry[];
+  /** Laufende oder letzte Aktivität (Rennen/Coop), null = keine. */
+  activity: ActivitySnapshot | null;
 }
 
 export interface SessionEvents {
@@ -40,6 +45,12 @@ export interface SessionEvents {
   onError?(message: string): void;
   /** Sitzung ist beendet (Verlassen, Kick, Host weg, Timeout, Fehler). */
   onClosed?(reason: string, code: ClosedCode): void;
+  /** Geste eines anderen Spielers. */
+  onEmote?(from: string, name: string, emote: EmoteId, at: number): void;
+  /** Darstellungs-Ereignis eines anderen Spielers (Schuss, Explosion, Feuerwerk). */
+  onFx?(fx: FxEvent & { from: string; at: number }): void;
+  /** Aktivität hat sich geändert. */
+  onActivity?(activity: ActivitySnapshot | null): void;
 }
 
 export interface SessionOptions {
@@ -76,6 +87,7 @@ export class MultiplayerSession {
   private phase: SessionPhase = 'lobby';
   private closed = false;
   private lastSnapshotSignature = '';
+  private activity: ActivitySnapshot | null = null;
 
   constructor(options: SessionOptions) {
     this.role = options.transport.role;
@@ -101,6 +113,18 @@ export class MultiplayerSession {
         closePeer: (peerId) => this.transport.closePeer(peerId),
         onClientState: (peerId, state) => this.events.onRemoteState?.(peerId, state),
         onChange: () => this.emitUpdate(),
+        onEmote: (from, name, emote, at) => {
+          // Eigene Gesten nicht als fremde Geste melden.
+          if (from !== this.selfId) this.events.onEmote?.(from, name, emote, at);
+        },
+        onFx: (fx) => {
+          if (fx.from !== this.selfId) this.events.onFx?.(fx);
+        },
+        onActivity: (activity) => {
+          this.activity = activity;
+          this.events.onActivity?.(activity);
+          this.emitUpdate(true);
+        },
       });
       if (options.resume?.started) this.phase = 'playing';
     } else {
@@ -120,6 +144,13 @@ export class MultiplayerSession {
           this.emitUpdate(true);
         },
         onRemoteState: (id, state) => this.events.onRemoteState?.(id, state),
+        onEmote: (from, name, emote, at) => this.events.onEmote?.(from, name, emote, at),
+        onFx: (fx) => this.events.onFx?.(fx),
+        onActivity: (activity) => {
+          this.activity = activity;
+          this.events.onActivity?.(activity);
+          this.emitUpdate(true);
+        },
         onKicked: (reason) => this.finishClosed(reason, 'kicked'),
         onClosed: (reason, code) => this.finishClosed(reason, code),
       });
@@ -168,6 +199,7 @@ export class MultiplayerSession {
       maxPlayers: this.hostRoom ? this.maxPlayers : (this.clientRoom?.getMaxPlayers() ?? this.maxPlayers),
       access: this.hostRoom ? this.hostRoom.getAccess() : (this.clientRoom?.getAccess() ?? 'open'),
       chat: this.hostRoom ? this.hostRoom.getChat() : (this.clientRoom?.getChat() ?? []),
+      activity: this.hostRoom ? this.hostRoom.getActivity() : this.activity,
     };
   }
 
@@ -225,6 +257,51 @@ export class MultiplayerSession {
   setAccess(access: RoomAccess): boolean {
     if (this.closed || !this.hostRoom) return false;
     return this.hostRoom.setAccess(access);
+  }
+
+  /** Geste senden (Host verteilt sie an alle; Host selbst über HostRoom). */
+  sendEmote(emote: EmoteId): boolean {
+    if (this.closed) return false;
+    if (this.hostRoom) {
+      this.hostRoom.sendHostEmote(emote, this.now());
+      return true;
+    }
+    return this.clientRoom?.sendEmote(emote) ?? false;
+  }
+
+  /** Darstellungs-Ereignis (Schuss/Explosion/Feuerwerk) senden. */
+  sendFx(fx: FxEvent): boolean {
+    if (this.closed) return false;
+    if (this.hostRoom) {
+      this.hostRoom.sendHostFx(fx, this.now());
+      return true;
+    }
+    return this.clientRoom?.sendFx(fx) ?? false;
+  }
+
+  /** Nur Host: Rennen oder Coop-Auftrag starten. */
+  startActivity(kind: ActivityKind): boolean {
+    if (this.closed || !this.hostRoom) return false;
+    return this.hostRoom.startActivity(kind, this.now());
+  }
+
+  /** Nur Host: laufende Aktivität abbrechen. */
+  cancelActivity(): boolean {
+    if (this.closed || !this.hostRoom) return false;
+    return this.hostRoom.cancelActivity(this.now());
+  }
+
+  /** Aktivität: beitreten (Client). Der Host ist beim Start schon dabei. */
+  joinActivity(kind: ActivityKind): boolean {
+    if (this.closed || !this.clientRoom) return false;
+    return this.clientRoom.sendActivity('join', kind, 0, 0, 0);
+  }
+
+  /** Nächstes Ziel melden (Ring beim Rennen, Paket beim Coop). */
+  reportActivityProgress(kind: ActivityKind, index: number, x: number, z: number): boolean {
+    if (this.closed) return false;
+    if (this.hostRoom) return this.hostRoom.reportHostProgress(kind, index, x, z, this.now());
+    return this.clientRoom?.sendActivity(kind === 'race' ? 'ring' : 'deliver', kind, index, x, z) ?? false;
   }
 
   /** Chat-Nachricht senden (Host verteilt sie an alle). */
@@ -296,6 +373,7 @@ export class MultiplayerSession {
       snapshot.access,
       snapshot.maxPlayers,
       snapshot.chat,
+      snapshot.activity,
     ]);
     if (!force && signature === this.lastSnapshotSignature) return;
     this.lastSnapshotSignature = signature;

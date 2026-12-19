@@ -55,3 +55,63 @@ export function isPublicRoomCode(code: string): boolean {
 export function roomDisplayName(code: string): string {
   return publicRoomByCode(code)?.name ?? code;
 }
+
+export type PublicRoomCounts = Record<string, PublicRoomInfo | null>;
+
+/**
+ * Wählt den nächsten freien öffentlichen Raum für „Schnell beitreten“:
+ * bevorzugt einen Raum mit freien Plätzen, in dem schon Spieler sind (damit man sich trifft),
+ * sonst den ersten freien Raum. null = alle voll oder nur mit Code.
+ */
+export function pickAutoJoinRoom(counts: PublicRoomCounts | null): PublicRoomDef | null {
+  let best: PublicRoomDef | null = null;
+  let bestPlayers = -1;
+  for (const room of PUBLIC_ROOMS) {
+    const info = counts?.[room.id] ?? null;
+    if (info) {
+      if (info.access !== 'open') continue;
+      if (info.players >= info.maxPlayers) continue;
+      if (info.players > bestPlayers) {
+        best = room;
+        bestPlayers = info.players;
+      }
+    } else if (best === null) {
+      // Freier Raum (kein Host): nur nehmen, wenn kein belebterer Raum gefunden wird.
+      best = room;
+      bestPlayers = Math.max(bestPlayers, 0);
+    }
+  }
+  return best;
+}
+
+/** Andere öffentliche Räume zum Wechseln (ohne den aktuellen). */
+export function otherPublicRooms(currentId: string | null): PublicRoomDef[] {
+  return PUBLIC_ROOMS.filter((room) => room.id !== currentId);
+}
+
+export type PingQuality = 'host' | 'good' | 'ok' | 'bad' | 'unknown';
+
+/** Verbindungsqualität aus der Ping-Zeit (ms). */
+export function pingQuality(latencyMs: number | null, role: 'host' | 'client' | null): PingQuality {
+  if (role === 'host') return 'host';
+  if (latencyMs === null || !Number.isFinite(latencyMs) || latencyMs < 0) return 'unknown';
+  if (latencyMs <= 120) return 'good';
+  if (latencyMs <= 300) return 'ok';
+  return 'bad';
+}
+
+/** Einfache deutsche Beschriftung der Verbindungsqualität. */
+export function pingQualityLabel(quality: PingQuality): string {
+  switch (quality) {
+    case 'host':
+      return 'Host';
+    case 'good':
+      return 'gut';
+    case 'ok':
+      return 'mittel';
+    case 'bad':
+      return 'schlecht';
+    default:
+      return 'wird gemessen';
+  }
+}
