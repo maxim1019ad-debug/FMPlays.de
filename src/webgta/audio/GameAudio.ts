@@ -6,7 +6,7 @@ import type { GameRenderer } from '../gfx/GameRenderer';
 import type { PlayerModule } from '../player/PlayerModule';
 import type { TrafficSystem } from '../traffic/TrafficSystem';
 import type { VehicleShowcase } from '../vehicle/VehicleShowcase';
-import { PROMENADE_START_Z, RING_COORD, WATERLINE_Z, isOnRoad } from '../world/cityPlan';
+import { PROMENADE_START_Z, RING_COORD, isOnRoad } from '../world/cityPlan';
 import type { InteriorId } from '../gameplay/interiorData';
 import { AmbientAudio } from './AmbientAudio';
 import { BackgroundMusic } from './BackgroundMusic';
@@ -15,6 +15,13 @@ import { HornAudio, type HornKind } from './HornAudio';
 import { RADIO_STATIONS, RadioAudio } from './RadioAudio';
 import { SfxAudio, type FootstepSurface } from './SfxAudio';
 import { RADIO_NEAR_RADIUS, selectAmbientPlan } from './soundscape';
+import {
+  engineSoundClassForSpec,
+  lakeDistanceAt,
+  roomDampingFor,
+  voiceBudgetForPreset,
+  waterDistanceAt,
+} from './urbanAudioLogic';
 
 export interface GameAudioOptions {
   audio: AudioEngine;
@@ -38,6 +45,8 @@ export interface GameAudioOptions {
   getInteriorId?: () => InteriorId | null;
   /** true, solange der Spieler in einer Wohnung ist. */
   getInSafehouse?: () => boolean;
+  /** true, solange der Spieler in Tunnel / U-Bahn fährt (Dämpfung + U-Bahn-Klang). */
+  getInTunnel?: () => boolean;
   /** true = Hintergrundmusik in den Einstellungen aktiviert. */
   getMusicEnabled?: () => boolean;
   /** Polizei-Audio-Zustand (Sirene/Heli) für Position und Nähe. */
@@ -78,6 +87,7 @@ export class GameAudio {
   private readonly lowQuality: boolean;
   private readonly getUiMode: (() => { startMenu: boolean; paused: boolean }) | null;
   private readonly isInteriorCheck: (() => boolean) | null;
+  private readonly getInTunnel: (() => boolean) | null;
 
   private readonly horn: HornAudio;
   private readonly radio: RadioAudio;
@@ -116,6 +126,9 @@ export class GameAudio {
   private pausedEngineSilenced = false;
   private lastCashSoundAt = 0;
   private lastCash: number | null = null;
+  private prevVehicleSpeed = 0;
+  private brakeCooldown = 0;
+  private prevInteriorId: InteriorId | null = null;
   private disposed = false;
   private prevSprinting = false;
   private prevCrouching = false;
@@ -140,6 +153,7 @@ export class GameAudio {
     this.lowQuality = options.lowQuality ?? false;
     this.getUiMode = options.getUiMode ?? null;
     this.isInteriorCheck = options.isInterior ?? null;
+    this.getInTunnel = options.getInTunnel ?? null;
     this.getInteriorId = options.getInteriorId ?? null;
     this.getInSafehouse = options.getInSafehouse ?? null;
     this.getMusicEnabled = options.getMusicEnabled ?? null;
@@ -292,31 +306,46 @@ export class GameAudio {
     const controller = this.player.controller;
     const interior = this.isInteriorCheck?.() === true;
 
-    // --- Umgebung: Stadt, Wind (Tempo), Regen (renderer.rain), Meer (Nähe Wasserlinie)
-    // Im Gebäude: keine Stadt-Ambience (drinnen ist es ruhig).
-    const speed = active ? Math.abs(active.physics.speed) : 0;
-    const pz = active ? active.physics.z : controller.position.z;
-    const dayState = this.renderer.dayState;
-    const nightFactor = clamp(dayState?.nightFactor ?? 0, 0, 1);
-    const rain = interior ? 0 : this.renderer.rain.currentIntensity;
-    const low = this.lowQuality || this.renderer.preset?.name === 'low';
-    this.ambient.update(
-      step,
-      speed,
-      rain,
-      interior ? 999 : Math.max(0, WATERLINE_Z - pz),
-      interior ? { nightFactor: 0, dayFactor: 0 } : { nightFactor, dayFactor: 1 - nightFactor },
-    );
+    // --- Grafikstufe bestimmt das Stimmenbudget (low = wenig Stimmen, ultra = voll).
+    // Fällt auf die alte Mobile-Erkennung zurück, wenn (noch) kein Preset gelesen werden kann.
+    const presetName = this.renderer.preset?.name ?? (this.lowQuality ? 'low' : 'high');
+    const budget = voiceBudgetForPreset(presetName);
+    const low = budget.lowQuality;
+    const inTunnel = this.getInTunnel?.() === true;
 
-    // --- Stadt-Sound überall: Ortsklänge, Stimmen, Positional-Audio, Hintergrundmusik
+    // --- Umgebung: Stadt, Wind (Tempo), Regen (renderer.rain), Meer/See in der Nähe
+    // Im Gebäude/Tunnel: keine direkte Stadt-Ambience (drinnen ist es ruhig).
     const vehicleAlive = active !== null && !active.physics.destroyed;
+    const speed = active ? Math.abs(active.physics.speed) : 0;
     const listenerX = vehicleAlive ? active.physics.x : controller.position.x;
     const listenerZ = vehicleAlive ? active.physics.z : controller.position.z;
     const listenerYaw = this.player.camera?.yaw ?? (vehicleAlive ? active.physics.heading : 0);
     const interiorId = this.getInteriorId?.() ?? null;
     const inSafehouse = this.getInSafehouse?.() === true;
+    const soundInside = interior || inTunnel;
+    const dayState = this.renderer.dayState;
+    const nightFactor = clamp(dayState?.nightFactor ?? 0, 0, 1);
+    const rain = soundInside ? 0 : this.renderer.rain.currentIntensity;
+    const waterDistance = soundInside ? 999 : waterDistanceAt(listenerX, listenerZ);
+    const lakeDistance = soundInside ? 999 : lakeDistanceAt(listenerX, listenerZ);
+    this.ambient.setLowQuality(low);
+    this.ambient.update(
+      step,
+      speed,
+      rain,
+      waterDistance,
+      soundInside
+        ? { nightFactor: 0, dayFactor: 0, lakeDistance: 999 }
+        : { nightFactor, dayFactor: 1 - nightFactor, lakeDistance },
+    );
+    // Raumhall: Gebäude, Garagen und Tunnel dumpfer.
+    const roomKind = inTunnel ? 'tunnel' : interior ? (interiorId ? 'interior' : 'garage') : 'outside';
+    this.audio.setRoomDamping(roomDampingFor(roomKind));
+
+    // --- Stadt-Sound überall: Ortsklänge, Stimmen, Positional-Audio, Hintergrundmusik
     const musicEnabled = this.getMusicEnabled?.() !== false;
     const hours = dayState?.timeHours ?? 12;
+    this.city.setVoiceBudget(budget.oneShots);
     const plan = selectAmbientPlan({
       x: listenerX,
       z: listenerZ,
@@ -326,6 +355,7 @@ export class GameAudio {
       interior: interiorId,
       inSafehouse,
       lowQuality: low,
+      ambientLayers: budget.ambientLayers,
       musicEnabled,
     });
     const policeAudio = this.getPoliceAudio ? this.getPoliceAudio(listenerX, listenerZ) : null;
@@ -343,6 +373,7 @@ export class GameAudio {
         inVehicle: vehicleAlive,
         lowQuality: low,
         musicEnabled,
+        inTunnel,
         activeVehicleSpeed: vehicleAlive ? Math.abs(active.physics.speed) : 0,
         activeFlatTireMask: vehicleAlive ? active.physics.tireMask : 0,
         trafficCars: this.trafficCarsRef,
@@ -352,10 +383,31 @@ export class GameAudio {
     );
     this.bgm.update(step, !this.startMenuOpen && !this.pausedState, plan.music);
 
-    // --- Motorsound: Schadensgrad für Fehlzündungen mitgeben.
+    // --- Motorsound: Schadensgrad und Fahrzeugklasse (eigene Motor-Aufnahmen je Klasse).
     if (active) {
       const maxHealth = Math.max(1, active.physics.spec.maxHealth);
-      this.vehicles.vehicleAudio.setDamage(active.physics.health / maxHealth);
+      this.vehicles.vehicleAudio?.setDamage?.(active.physics.health / maxHealth);
+      this.vehicles.vehicleAudio?.setVehicleClass?.(engineSoundClassForSpec(active.physics.spec));
+    } else {
+      this.vehicles.vehicleAudio?.setVehicleClass?.(null);
+    }
+
+    // --- Bremsen: starkes Verzögern spielt die Brems-Aufnahme (mit Cooldown).
+    this.brakeCooldown = Math.max(0, this.brakeCooldown - step);
+    if (vehicleAlive && step > 0) {
+      const decel = (this.prevVehicleSpeed - speed) / step;
+      if (decel > 10 && speed > 2 && this.brakeCooldown <= 0) {
+        this.sfx.playBrake(clamp(decel / 22, 0.4, 1));
+        this.brakeCooldown = 3.5;
+      }
+    }
+    this.prevVehicleSpeed = speed;
+
+    // --- Aufzug in der Lobby: Ankunft beim Hereinkommen, Tür beim Verlassen.
+    if (interiorId !== this.prevInteriorId) {
+      if (interiorId === 'lobby') this.sfx.playElevatorArrive();
+      else if (this.prevInteriorId === 'lobby') this.sfx.playElevatorDoor();
+      this.prevInteriorId = interiorId;
     }
 
     // --- Radio (Sequencer über AudioContext-Zeit) inkl. Menü/Pause/Nähe
@@ -405,7 +457,9 @@ export class GameAudio {
           if (this.stepTimer <= 0) {
             const surface: FootstepSurface = interior
               ? 'hard'
-              : surfaceAt(controller.position.x, controller.position.z);
+              : controller.inWater === true
+                ? 'water'
+                : surfaceAt(controller.position.x, controller.position.z);
             // Ducken ist leise, Sprinten etwas lauter.
             const stealthVolume = controller.crouching ? 0.3 : controller.sprinting ? 1.05 : 0.85;
             this.sfx.playFootstep(surface, clamp(0.55 + moveSpeed / 9, 0.5, 1.1) * stealthVolume);
@@ -546,7 +600,8 @@ export class GameAudio {
         // UI noch nicht bereit: normal weiterspielen.
       }
     }
-    const low = this.lowQuality || this.renderer.preset?.name === 'low';
+    const presetName = this.renderer.preset?.name ?? (this.lowQuality ? 'low' : 'high');
+    const low = voiceBudgetForPreset(presetName).lowQuality;
     this.startMenuOpen = startMenu;
     this.pausedState = paused;
     this.radio.setLowQuality(low);

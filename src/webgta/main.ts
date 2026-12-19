@@ -3270,6 +3270,7 @@ async function boot(): Promise<void> {
     isInterior: () => interiors?.isInside === true,
     getInteriorId: () => interiors?.insideId ?? null,
     getInSafehouse: () => interiors?.isInside === true && interiors?.insideId == null,
+    getInTunnel: () => train?.isRiding === true,
     getMusicEnabled: () => save.state.settings.musicEnabled,
     getPoliceAudio: (listenerX, listenerZ) => police.getAudioState(listenerX, listenerZ),
     getUiMode: () => ({

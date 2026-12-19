@@ -1,5 +1,30 @@
 import type { AudioEngine } from '../core/AudioEngine';
-import { getSample, preloadSamples } from './SampleLibrary';
+import { getSample, preloadSamples, type SampleName } from './SampleLibrary';
+import {
+  ENGINE_CLASS_GAIN,
+  ENGINE_LOAD_STATES,
+  ENGINE_SOUND_CLASSES,
+  engineLayerPlaybackRate,
+  engineLayerSample,
+  engineLayerWeights,
+  type EngineLoadState,
+  type EngineSoundClass,
+} from './urbanAudioLogic';
+
+const CLASS_ENGINE_PRELOAD: readonly SampleName[] = ENGINE_SOUND_CLASSES.flatMap((cls) =>
+  ENGINE_LOAD_STATES.map((state) => engineLayerSample(cls, state)),
+);
+
+interface ClassEngineLayer {
+  source: AudioBufferSourceNode;
+  filter: BiquadFilterNode;
+  gain: GainNode;
+}
+
+interface ClassEngineGraph {
+  cls: EngineSoundClass;
+  layers: Record<EngineLoadState, ClassEngineLayer>;
+}
 
 /**
  * Motorsound & Fahrgeräusche für das Fahrzeugmodul.
@@ -66,6 +91,10 @@ export class VehicleAudio {
   private sampleSirenSource: AudioBufferSourceNode | null = null;
   private sampleSirenGain: GainNode | null = null;
 
+  // Klassenspezifischer Motor (vier Layer: Standgas, Beschleunigen, Dahinrollen, Gaswegnehmen).
+  private requestedClass: EngineSoundClass | null = null;
+  private classEngine: ClassEngineGraph | null = null;
+
   private started = false;
   private disposed = false;
   private readonly audioEngine: AudioEngine | null;
@@ -102,7 +131,14 @@ export class VehicleAudio {
       }
     }
     if (this.ctx.state === 'running') {
-      preloadSamples(this.ctx, ['engine_car_1', 'engine_car_2', 'engine_truck', 'tire_screech', 'siren_wail']);
+      preloadSamples(this.ctx, [
+        'engine_car_1',
+        'engine_car_2',
+        'engine_truck',
+        'tire_screech',
+        'siren_wail',
+        ...CLASS_ENGINE_PRELOAD,
+      ]);
     }
     return this.ctx.state === 'running';
   }
@@ -236,6 +272,12 @@ export class VehicleAudio {
     this.damage = clamp(1 - (Number.isFinite(healthRatio) ? healthRatio : 1), 0, 1);
   }
 
+  /** Fahrzeugklasse für den klassenspezifischen Motor setzen (null = alter Modus). */
+  setVehicleClass(cls: EngineSoundClass | null): void {
+    if (this.requestedClass === cls) return;
+    this.requestedClass = cls;
+  }
+
   /** Kurzes Schaltgeräusch (Getriebe-Klack + kurzer Drehzahl-Einbruch) über die vorhandenen Puffer. */
   playShift(): void {
     const ctx = this.ctx;
@@ -292,9 +334,9 @@ export class VehicleAudio {
       this.master.gain.setTargetAtTime(0.75 * clamp(engineVolume, 0, 1), now, 0.03);
     }
 
-    this.syncSampleLayers(ctx, now, state, rpm, load, slip, speed);
+    const classEngineActive = this.syncSampleLayers(ctx, now, state, rpm, load, slip, speed);
     const silent = (state.engineKind ?? 'car') === 'none';
-    const sampleEngine = this.sampleEngineSource !== null || silent;
+    const sampleEngine = classEngineActive || this.sampleEngineSource !== null || silent;
     const sampleTire = this.sampleTireSource !== null;
     const sampleSiren = this.sampleSirenSource !== null;
 
@@ -368,11 +410,27 @@ export class VehicleAudio {
     load: number,
     slip: number,
     speed: number,
-  ): void {
+  ): boolean {
     const master = this.master;
-    if (!master) return;
+    if (!master) return false;
     const kind: 'car' | 'truck' | 'bike' | 'none' = state.engineKind ?? 'car';
-    if (this.sampleEngineKind !== kind) {
+    const classEngineActive = this.syncClassEngine(ctx, now, state, rpm, load, speed);
+    if (classEngineActive) {
+      // Klassenspezifischer Motor läuft: alten Einzel-Sample-Motor und Synthese-Block stumm halten.
+      if (this.sampleEngineSource) {
+        this.stopSampleNode(this.sampleEngineSource);
+        this.sampleEngineSource.disconnect();
+        this.sampleEngineFilter?.disconnect();
+        this.sampleEngineGain?.disconnect();
+        this.sampleEngineSource = null;
+        this.sampleEngineFilter = null;
+        this.sampleEngineGain = null;
+      }
+      this.sampleEngineKind = null;
+      this.engineGain?.gain.setTargetAtTime(0, now, 0.05);
+      this.engineNoiseGain?.gain.setTargetAtTime(0, now, 0.05);
+      if (this.oscMain && this.oscSub && this.engineFilter && this.engineGain) this.engineGain.gain.setTargetAtTime(0, now, 0.05);
+    } else if (this.sampleEngineKind !== kind) {
       const carA = getSample(ctx, 'engine_car_1');
       const carB = getSample(ctx, 'engine_car_2');
       if (kind === 'none') {
@@ -416,7 +474,9 @@ export class VehicleAudio {
         }
       }
     }
-    if (kind === 'none') {
+    if (classEngineActive) {
+      // Klassenspezifischer Motor wird in syncClassEngine geregelt.
+    } else if (kind === 'none') {
       this.sampleEngineGain?.gain.setTargetAtTime(0, now, 0.05);
     } else if (this.sampleEngineSource && this.sampleEngineGain) {
       const tone = clamp(state.tone ?? 1, 0.5, 2.4);
@@ -468,6 +528,81 @@ export class VehicleAudio {
       this.sampleSirenSource.playbackRate.setTargetAtTime(0.95 + clamp(speed / 90, 0, 0.15), now, 0.2);
       this.sampleSirenGain.gain.setTargetAtTime(state.siren ? 0.22 : 0, now, 0.12);
     }
+    return classEngineActive;
+  }
+
+  /** Baut/aktualisiert den vierlagigen Klassenmotor; true = er übernimmt den Motorsound. */
+  private syncClassEngine(
+    ctx: AudioContext,
+    now: number,
+    state: EngineUpdate,
+    rpm: number,
+    load: number,
+    speed: number,
+  ): boolean {
+    const master = this.master;
+    const cls = this.requestedClass;
+    const kind: 'car' | 'truck' | 'bike' | 'none' = state.engineKind ?? 'car';
+    if (!master || !cls || kind === 'none' || (kind === 'truck' && cls !== 'bus')) {
+      this.destroyClassEngine();
+      return false;
+    }
+    if (!this.classEngine || this.classEngine.cls !== cls) {
+      this.destroyClassEngine();
+      const buffers = ENGINE_LOAD_STATES.map((st) => ({ st, buffer: getSample(ctx, engineLayerSample(cls, st)) }));
+      if (buffers.some((entry) => !entry.buffer)) {
+        preloadSamples(ctx, ENGINE_LOAD_STATES.map((st) => engineLayerSample(cls, st)));
+        return false;
+      }
+      const layers = {} as Record<EngineLoadState, ClassEngineLayer>;
+      for (const { st, buffer } of buffers) {
+        const source = ctx.createBufferSource();
+        source.buffer = buffer!;
+        source.loop = true;
+        const filter = ctx.createBiquadFilter();
+        filter.type = 'lowpass';
+        filter.frequency.value = 900;
+        filter.Q.value = 0.7;
+        const gain = ctx.createGain();
+        gain.gain.value = 0;
+        source.connect(filter).connect(gain).connect(master);
+        source.start(now, Math.random() * Math.max(0.01, buffer!.duration - 0.2));
+        layers[st] = { source, filter, gain };
+      }
+      this.classEngine = { cls, layers };
+    }
+    const graph = this.classEngine;
+    if (!graph) return false;
+    const weights = engineLayerWeights(rpm, load, speed, this.prevLoad);
+    const tone = state.tone ?? 1;
+    const gainScale = ENGINE_CLASS_GAIN[cls] * (1 + (state.nitro ? 0.18 : 0));
+    const cutoff = clamp(420 + load * 1800 + rpm * 0.13 + (state.nitro ? 450 : 0), 500, 6500);
+    for (const st of ENGINE_LOAD_STATES) {
+      const layer = graph.layers[st];
+      layer.source.playbackRate.setTargetAtTime(engineLayerPlaybackRate(st, rpm, tone), now, 0.05);
+      layer.filter.frequency.setTargetAtTime(cutoff, now, 0.05);
+      layer.gain.gain.setTargetAtTime(weights[st] * gainScale, now, 0.06);
+    }
+    return true;
+  }
+
+  private destroyClassEngine(): void {
+    const graph = this.classEngine;
+    if (!graph) return;
+    this.classEngine = null;
+    for (const st of ENGINE_LOAD_STATES) {
+      const layer = graph.layers[st];
+      this.stopSampleNode(layer.source);
+      try {
+        layer.source.disconnect();
+        layer.filter.disconnect();
+        layer.gain.disconnect();
+      } catch {
+        // Nodes waren schon getrennt.
+      }
+    }
+    // Beim Zurückfallen auf den alten Modus muss das Einzel-Sample neu aufgebaut werden.
+    this.sampleEngineKind = null;
   }
 
   private stopSampleNode(source: AudioBufferSourceNode | null): void {
@@ -556,6 +691,15 @@ export class VehicleAudio {
     this.sampleEngineGain?.gain.setTargetAtTime(0, now, 0.12);
     this.sampleTireGain?.gain.setTargetAtTime(0, now, 0.08);
     this.sampleSirenGain?.gain.setTargetAtTime(0, now, 0.15);
+    this.silenceClassEngine(now);
+  }
+
+  private silenceClassEngine(now: number): void {
+    const graph = this.classEngine;
+    if (!graph) return;
+    for (const st of ENGINE_LOAD_STATES) {
+      graph.layers[st].gain.gain.setTargetAtTime(0, now, 0.12);
+    }
   }
 
   playImpact(strength: number): void {
@@ -652,6 +796,8 @@ export class VehicleAudio {
     if (this.disposed) return;
     this.disposed = true;
     this.started = false;
+    this.destroyClassEngine();
+    this.requestedClass = null;
     for (const osc of [this.oscMain, this.oscSub, this.oscHarm, this.lopeOsc, this.sirenOsc, this.sirenLfo]) {
       try {
         osc?.stop();

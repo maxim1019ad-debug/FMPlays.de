@@ -889,3 +889,142 @@ test('GameAudio: Konstruktor und dispose ohne AudioContext (vor unlock) fehlerfr
     g.document = prevDocument;
   }
 });
+
+test('AudioEngine: Raumdämpfung und echte Waffen-/Donner-Aufnahmen', async () => {
+  await withMockFetch(async () => {
+    const engine = new AudioEngine();
+    assert.equal(await engine.unlock(), true);
+    const ctx = engine.audioContext as unknown as FakeContext;
+    await ensureSamples(ctx as unknown as AudioContext, [
+      'gun_pistol',
+      'gun_smg',
+      'gun_shotgun',
+      'gun_revolver',
+      'gun_rifle',
+      'gun_sniper',
+      'gun_pdw',
+      'gun_carbine',
+      'thunder_far',
+      'thunder_near',
+    ]);
+    engine.setRoomDamping(0.85);
+    assert.equal(engine.roomDampingLevel, 0.85);
+    const roomFilter = (engine as unknown as { roomFilter: FakeFilter }).roomFilter;
+    assert.ok(roomFilter.frequency.value < 3000, 'Tunnel dämpft dumpfer');
+    engine.setRoomDamping(0);
+    assert.equal(roomFilter.frequency.value, 20000, 'draußen wieder offen');
+
+    const srcBefore = ctx.created.sources;
+    const oscBefore = ctx.created.oscillators;
+    for (const kind of ['pistol', 'smg', 'shotgun', 'revolver', 'rifle', 'sniper', 'pdw', 'carbine'] as const) {
+      engine.playGunshot(kind);
+    }
+    engine.playThunder(200, 1);
+    engine.playThunder(2000, 0.8);
+    assert.equal(ctx.created.sources, srcBefore + 10, 'acht Waffen + fern/nah Donner als Aufnahme');
+    assert.equal(ctx.created.oscillators, oscBefore, 'keine Synthese mit echten Aufnahmen');
+    engine.dispose();
+  });
+});
+
+test('VehicleAudio: klassenspezifischer Vier-Layer-Motor folgt Last und Fahrzeugklasse', async () => {
+  await withMockFetch(async () => {
+    const vehicleAudio = new VehicleAudio(null);
+    await vehicleAudio.unlock();
+    const ctx = (vehicleAudio as unknown as { ctx: FakeContext }).ctx;
+    await ensureSamples(ctx as unknown as AudioContext, [
+      'engine_sport_idle',
+      'engine_sport_accel',
+      'engine_sport_cruise',
+      'engine_sport_decel',
+      'engine_bus_idle',
+      'engine_bus_accel',
+      'engine_bus_cruise',
+      'engine_bus_decel',
+      'engine_motorcycle_idle',
+      'engine_motorcycle_accel',
+      'engine_motorcycle_cruise',
+      'engine_motorcycle_decel',
+      'tire_screech',
+      'siren_wail',
+    ]);
+    ctx.currentTime = 0.1;
+    const srcBefore = ctx.created.sources;
+    vehicleAudio.setVehicleClass('sport');
+    vehicleAudio.update(0.016, {
+      rpm: 5200,
+      load: 1,
+      speed: 25,
+      slip: 0,
+      nitro: false,
+      siren: false,
+      engineKind: 'car',
+      tone: 1.28,
+    });
+    assert.equal(ctx.created.sources, srcBefore + 6, 'vier Motor-Layer plus Reifen und Sirene');
+    const priv = vehicleAudio as unknown as {
+      classEngine: { cls: string; layers: Record<string, { gain: FakeGain }> } | null;
+      sampleEngineSource: unknown;
+    };
+    assert.equal(priv.classEngine?.cls, 'sport');
+    assert.equal(priv.sampleEngineSource, null, 'kein alter Einzel-Sample-Motor');
+    assert.ok(priv.classEngine!.layers.accel!.gain.gain.value > priv.classEngine!.layers.idle!.gain.gain.value);
+
+    // Gas wegnehmen: Schub-Layer (decel) übernimmt.
+    vehicleAudio.update(0.016, {
+      rpm: 2600,
+      load: 0,
+      speed: 20,
+      slip: 0,
+      nitro: false,
+      siren: false,
+      engineKind: 'car',
+      tone: 1.28,
+    });
+    assert.ok(priv.classEngine!.layers.decel!.gain.gain.value > priv.classEngine!.layers.accel!.gain.gain.value);
+
+    // Klassenwechsel auf Bus (LKW-Motorart): vier neue Layer.
+    const beforeBus = ctx.created.sources;
+    vehicleAudio.setVehicleClass('bus');
+    vehicleAudio.update(0.016, {
+      rpm: 1400,
+      load: 0.4,
+      speed: 8,
+      slip: 0,
+      nitro: false,
+      siren: false,
+      engineKind: 'truck',
+      tone: 0.5,
+    });
+    assert.equal(ctx.created.sources, beforeBus + 4);
+    assert.equal(priv.classEngine?.cls, 'bus');
+    vehicleAudio.silenceEngine();
+    vehicleAudio.dispose();
+  });
+});
+
+test('Sfx: Wasser-Schritte, Asphalt, Aufzug und Bremsen nutzen echte Aufnahmen', async () => {
+  const { engine, ctx } = await createEngine();
+  const realCtx = ctx as unknown as AudioContext;
+  await withMockFetch(async () => {
+    await ensureSamples(realCtx, [
+      'footstep_asphalt',
+      'footstep_water',
+      'elevator_ding',
+      'elevator_door',
+      'car_brake',
+    ]);
+  });
+  const sfx = new SfxAudio(engine);
+  const srcBefore = ctx.created.sources;
+  const oscBefore = ctx.created.oscillators;
+  sfx.playFootstep('asphalt', 1);
+  sfx.playFootstep('water', 0.8);
+  sfx.playElevatorArrive();
+  sfx.playElevatorDoor();
+  sfx.playBrake(0.8);
+  assert.equal(ctx.created.sources, srcBefore + 6);
+  assert.equal(ctx.created.oscillators, oscBefore, 'keine Synthese-Oszillatoren');
+  sfx.dispose();
+  engine.dispose();
+});

@@ -1,4 +1,5 @@
 import type { InteriorId } from '../gameplay/interiorData';
+import { lakeDistanceAt, voiceBudgetForPreset } from './urbanAudioLogic';
 
 /**
  * Reine Sound-Logik für Web GTA (ohne DOM/Three): wählt Umgebung und Musik
@@ -58,7 +59,10 @@ export type AmbientLayerId =
   | 'bar_crowd'
   | 'store_hum'
   | 'lobby_hum'
-  | 'quiet_air';
+  | 'quiet_air'
+  | 'city_crowd'
+  | 'park_birds'
+  | 'lake_water';
 
 export type MusicMood = 'day' | 'night' | 'kiez' | 'quiet';
 
@@ -71,6 +75,7 @@ export const CORE_AMBIENT_LAYERS: readonly AmbientLayerId[] = [
   'thunder',
   'seagulls',
   'sea',
+  'lake_water',
 ];
 
 export const SOUND_PLACE_LABEL: Readonly<Record<SoundPlace, string>> = {
@@ -108,6 +113,8 @@ export interface SoundscapeInput {
   interior?: InteriorId | null;
   inSafehouse?: boolean;
   lowQuality?: boolean;
+  /** Optionales Layer-Limit aus dem Grafikstufen-Stimmenbudget (überschreibt lowQuality-Standard). */
+  ambientLayers?: number;
   musicEnabled?: boolean;
 }
 
@@ -136,6 +143,8 @@ export interface SoundSettings {
   musicVolume: number;
   /** Autoradio, 0..1. */
   radioVolume: number;
+  /** Stimmen (Sprachaufnahmen/Funk), 0..1. */
+  voiceVolume: number;
   /** Hintergrundmusik ein/aus. */
   musicEnabled: boolean;
 }
@@ -145,6 +154,7 @@ export const DEFAULT_SOUND_SETTINGS: Readonly<SoundSettings> = {
   ambienceVolume: 0.85,
   musicVolume: 0.45,
   radioVolume: 0.6,
+  voiceVolume: 0.8,
   musicEnabled: true,
 };
 
@@ -164,6 +174,7 @@ export function sanitizeSoundSettings(raw: unknown): SoundSettings {
     ambienceVolume: clamp01(root.ambienceVolume, DEFAULT_SOUND_SETTINGS.ambienceVolume),
     musicVolume: clamp01(root.musicVolume, DEFAULT_SOUND_SETTINGS.musicVolume),
     radioVolume: clamp01(root.radioVolume, DEFAULT_SOUND_SETTINGS.radioVolume),
+    voiceVolume: clamp01(root.voiceVolume, DEFAULT_SOUND_SETTINGS.voiceVolume),
     musicEnabled:
       typeof root.musicEnabled === 'boolean' ? root.musicEnabled : DEFAULT_SOUND_SETTINGS.musicEnabled,
   };
@@ -313,19 +324,19 @@ export function layerAnchor(
 function basePlaceLayers(place: SoundPlace): AmbientLayerId[] {
   switch (place) {
     case 'harbor':
-      return ['harbor_crane', 'harbor_water', 'voices'];
+      return ['harbor_crane', 'harbor_water', 'city_crowd', 'voices'];
     case 'lagoon':
-      return ['lagoon_waves', 'voices', 'laughs'];
+      return ['lagoon_waves', 'city_crowd', 'voices', 'laughs'];
     case 'kiez':
-      return ['pub_music', 'market', 'voices', 'laughs'];
+      return ['pub_music', 'market', 'city_crowd', 'voices', 'laughs'];
     case 'market':
-      return ['market', 'voices', 'laughs', 'checkout'];
+      return ['market', 'city_crowd', 'voices', 'laughs', 'checkout'];
     case 'quiet':
-      return ['quiet_air', 'voices'];
+      return ['park_birds', 'quiet_air'];
     case 'industrial':
-      return ['construction', 'subway', 'voices'];
+      return ['construction', 'subway', 'city_crowd', 'voices'];
     case 'downtown':
-      return ['voices', 'subway', 'construction', 'aircraft', 'laughs'];
+      return ['city_crowd', 'voices', 'subway', 'construction', 'aircraft', 'laughs'];
     case 'workshop':
       return ['workshop_motor', 'tool_screw', 'tool_impact', 'voices'];
     case 'cafe':
@@ -341,11 +352,11 @@ function basePlaceLayers(place: SoundPlace): AmbientLayerId[] {
     case 'safehouse':
       return ['quiet_air', 'voices'];
     case 'altstadt':
-      return ['market', 'voices', 'laughs', 'subway', 'checkout'];
+      return ['market', 'city_crowd', 'voices', 'laughs', 'subway', 'checkout'];
     case 'wohnpark':
-      return ['quiet_air', 'voices', 'wind'];
+      return ['park_birds', 'quiet_air', 'voices', 'wind'];
     case 'neonstrip':
-      return ['pub_music', 'voices', 'laughs', 'checkout', 'subway'];
+      return ['pub_music', 'city_crowd', 'voices', 'laughs', 'checkout', 'subway'];
     case 'restaurant':
       return ['cafe_murmur', 'voices', 'cafe_cups'];
     case 'police':
@@ -357,7 +368,7 @@ function basePlaceLayers(place: SoundPlace): AmbientLayerId[] {
     case 'cinema':
       return ['lobby_hum', 'voices', 'laughs'];
     case 'land':
-      return ['quiet_air', 'wind', 'voices'];
+      return ['park_birds', 'quiet_air', 'wind'];
   }
 }
 
@@ -431,11 +442,16 @@ export function selectAmbientPlan(input: SoundscapeInput): SoundscapePlan {
     push(night ? 'city_night' : 'city_day');
     if (place === 'harbor' || place === 'lagoon') push('seagulls');
     if (place === 'lagoon') push('sea');
+    // Kiefernsee im Landkreis: Wasser-Layer auch ohne Lagune.
+    if (place === 'land' && lakeDistanceAt(input.x, input.z) < 150) push('lake_water');
   } else {
     push('quiet_air');
   }
 
-  const maxLayers = input.lowQuality === true ? 4 : 12;
+  const maxLayers =
+    typeof input.ambientLayers === 'number' && Number.isFinite(input.ambientLayers)
+      ? Math.max(1, Math.min(12, Math.round(input.ambientLayers)))
+      : voiceBudgetForPreset(input.lowQuality === true ? 'low' : 'high').ambientLayers;
   const limited = layers.slice(0, maxLayers);
 
   let voiceDensity: number;
@@ -457,13 +473,18 @@ export function selectAmbientPlan(input: SoundscapeInput): SoundscapePlan {
       voiceDensity = 0.5;
       break;
     case 'quiet':
+      voiceDensity = 0.1;
+      break;
     case 'safehouse':
-      voiceDensity = 0.2;
+      voiceDensity = 0.18;
       break;
     default:
       voiceDensity = 0.45;
   }
+  // Nachts ist es ruhiger: weniger Gelegenheitsstimmen.
+  voiceDensity *= 1 - clamp(input.nightFactor, 0, 1) * 0.45;
   if (rain > 0.7) voiceDensity *= 0.5;
+  voiceDensity = clamp(voiceDensity, 0.02, 1);
 
   return {
     place,

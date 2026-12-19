@@ -49,6 +49,8 @@ export interface SoundscapeState {
   inVehicle: boolean;
   lowQuality: boolean;
   musicEnabled: boolean;
+  /** true = Spieler fährt in der U-Bahn / im Tunnel. */
+  inTunnel?: boolean;
   activeVehicleSpeed: number;
   activeFlatTireMask: number;
   trafficCars: readonly SoundscapeTrafficCar[];
@@ -77,6 +79,8 @@ const LOOP_DEFS: Partial<Record<AmbientLayerId, LoopDef>> = {
   bar_crowd: { sample: 'bar_crowd', gain: 0.38, range: 0, positional: false },
   store_hum: { sample: 'wind', gain: 0.06, range: 0, positional: false },
   lobby_hum: { sample: 'wind', gain: 0.07, range: 0, positional: false },
+  city_crowd: { sample: 'city_crowd', gain: 0.24, range: 0, positional: false },
+  park_birds: { sample: 'park_birds', gain: 0.24, range: 0, positional: false },
 };
 
 const VOICE_SAMPLES: readonly SampleName[] = ['voices_1', 'voices_2', 'voices_3', 'voices_4'];
@@ -114,6 +118,8 @@ export class CitySoundscape {
   private sirenKind: 'wail' | 'yelp' = 'wail';
   private ducked = false;
   private disposed = false;
+  private activeOneShots = 0;
+  private maxOneShots = 10;
 
   private passTimer = rand(2, 4.5);
   private planeTimer = rand(18, 35);
@@ -125,6 +131,11 @@ export class CitySoundscape {
 
   constructor(audio: AudioEngine) {
     this.audio = audio;
+  }
+
+  /** Grafikstufen-Stimmenbudget: begrenzt gleichzeitige Einmal-Stimmen. */
+  setVoiceBudget(maxOneShots: number): void {
+    this.maxOneShots = Math.max(1, Math.round(maxOneShots));
   }
 
   /** Start-/Pausenmenü: Stadtklänge und Sirene weich absenken. */
@@ -179,7 +190,8 @@ export class CitySoundscape {
     if (!ctx || !output || !sfxOutput || ctx.state !== 'running') return;
     const step = clamp(Number.isFinite(dt) ? dt : 0, 0, 0.2);
     const inside = state.interiorId !== null || state.inSafehouse;
-    const plan =
+    const tunnel = state.inTunnel === true;
+    const basePlan =
       planArg ??
       selectAmbientPlan({
         x: state.listenerX,
@@ -192,15 +204,21 @@ export class CitySoundscape {
         lowQuality: state.lowQuality,
         musicEnabled: state.musicEnabled,
       });
+    // Im Tunnel / in der U-Bahn läuft immer die U-Bahn-Schleife, sonst nichts von draußen.
+    const plan: SoundscapePlan = tunnel
+      ? { ...basePlan, layers: basePlan.layers.includes('subway') ? basePlan.layers : [...basePlan.layers, 'subway'] }
+      : basePlan;
 
-    this.updateLoops(plan, state, inside);
-    this.updateHeliLoop(state, inside);
+    this.updateLoops(plan, state, inside, tunnel);
+    this.updateHeliLoop(state, inside || tunnel);
     this.updateFlatTireLoop(state, sfxOutput);
-    this.updateSiren(state, inside);
+    this.updateSiren(state, inside || tunnel);
 
-    if (step <= 0) return;
-    const eventFactor = state.lowQuality ? 1.7 : 1;
-    const interiorish = inside;
+    // Im Tunnel nur die dumpfe U-Bahn-Schleife, keine Außen-Ereignisse (Autos, Stimmen, Lachen …).
+    if (step <= 0 || tunnel) return;
+    const nightQuiet = 1 + clamp(state.nightFactor, 0, 1) * 0.9 + clamp(state.rain, 0, 1) * 0.5;
+    const eventFactor = (state.lowQuality ? 1.7 : 1) * nightQuiet;
+    const interiorish = inside || tunnel;
     const density = plan.voiceDensity;
 
     // --- Vorbeifahrende Autos (Verkehr) mit Distanz/Panorama
@@ -320,7 +338,7 @@ export class CitySoundscape {
     return best;
   }
 
-  private updateLoops(plan: SoundscapePlan, state: SoundscapeState, inside: boolean): void {
+  private updateLoops(plan: SoundscapePlan, state: SoundscapeState, inside: boolean, tunnel = false): void {
     const ctx = this.ctx;
     const output = this.output;
     if (!ctx || !output) return;
@@ -356,21 +374,38 @@ export class CitySoundscape {
       }
       let targetGain = def.gain * lowScale;
       let targetPan = 0;
-      if (def.positional && !inside) {
-        const anchor = layerAnchor(layer, state.listenerX, state.listenerZ);
-        const mix = spatialAudio(
-          anchor.x,
-          anchor.z,
-          state.listenerX,
-          state.listenerZ,
-          state.listenerYaw,
-          def.range,
-        );
-        targetGain *= mix.gain;
-        targetPan = mix.pan;
+      if (tunnel) {
+        // Im Tunnel: dumpfe U-Bahn-Schleife, alle Außengeräusche aus.
+        targetGain = layer === 'subway' ? def.gain * 1.9 : 0;
+      } else {
+        if (def.positional && !inside) {
+          const anchor = layerAnchor(layer, state.listenerX, state.listenerZ);
+          const mix = spatialAudio(
+            anchor.x,
+            anchor.z,
+            state.listenerX,
+            state.listenerZ,
+            state.listenerYaw,
+            def.range,
+          );
+          targetGain *= mix.gain;
+          targetPan = mix.pan;
+        }
+        // Im Gebäude sind nur die Innenraum-Schleifen aktiv (kein Hafen/Kiez von draußen).
+        if (inside && (def.positional || layer === 'subway' || layer === 'market' || layer === 'city_crowd' || layer === 'park_birds')) {
+          targetGain = 0;
+        }
+        // Menschenmenge: nachts und bei Regen deutlich leiser.
+        if (layer === 'city_crowd') {
+          targetGain *= (1 - clamp(state.nightFactor, 0, 1) * 0.55) * (1 - clamp(state.rain, 0, 1) * 0.45);
+        }
+        // Parkvögel: nur tagsüber und bei Trockenheit.
+        if (layer === 'park_birds') {
+          const night = clamp(state.nightFactor, 0, 1);
+          const rain = clamp(state.rain, 0, 1);
+          targetGain *= Math.max(0, 1 - night * 0.9) * Math.max(0, 1 - rain * 1.1);
+        }
       }
-      // Im Gebäude sind nur die Innenraum-Schleifen aktiv (kein Hafen/Kiez von draußen).
-      if (inside && (def.positional || layer === 'subway' || layer === 'market')) targetGain = 0;
       this.setLoopLevel(node, targetGain, targetPan, now);
     }
   }
@@ -507,9 +542,11 @@ export class CitySoundscape {
   ): void {
     const ctx = this.ctx;
     if (!ctx) return;
+    if (this.activeOneShots >= this.maxOneShots) return;
     preloadSamples(ctx, [sampleName]);
     const sample = getSample(ctx, sampleName);
     if (!sample) return;
+    this.activeOneShots += 1;
     const src = ctx.createBufferSource();
     src.buffer = sample;
     src.playbackRate.value = rate;
@@ -520,6 +557,7 @@ export class CitySoundscape {
     src.connect(gainNode).connect(panner).connect(destination);
     src.start(ctx.currentTime, Math.random() * Math.max(0.01, sample.duration - 0.15));
     src.onended = () => {
+      this.activeOneShots = Math.max(0, this.activeOneShots - 1);
       try {
         src.disconnect();
         gainNode.disconnect();
@@ -568,6 +606,7 @@ export class CitySoundscape {
     this.output = null;
     this.sfxOutput = null;
     this.ctx = null;
+    this.activeOneShots = 0;
   }
 }
 

@@ -8,16 +8,26 @@ import { getSample, preloadSamples, startBuffer, type SampleName } from './Sampl
  * Sprung, Landung, leeres Magazin und Nitro bleiben synthetisch.
  */
 
-const FOOTSTEP_SAMPLES: Readonly<Record<FootstepSurface, SampleName | null>> = {
-  asphalt: 'footstep_concrete',
-  concrete: 'footstep_concrete',
-  hard: 'footstep_concrete',
-  grass: 'footstep_grass',
-  soft: 'footstep_grass',
-  sand: 'footstep_sand',
+export type FootstepSurface = 'asphalt' | 'concrete' | 'grass' | 'sand' | 'water' | 'hard' | 'soft';
+
+/** Erste geladene Aufnahme gewinnt; fehlt sie, greift die nächste bzw. Synthese. */
+const FOOTSTEP_SAMPLES: Readonly<Record<FootstepSurface, readonly SampleName[]>> = {
+  asphalt: ['footstep_asphalt', 'footstep_concrete'],
+  concrete: ['footstep_concrete'],
+  hard: ['footstep_concrete'],
+  grass: ['footstep_grass'],
+  soft: ['footstep_grass'],
+  sand: ['footstep_sand'],
+  water: ['footstep_water'],
 };
 
-export type FootstepSurface = 'asphalt' | 'concrete' | 'grass' | 'sand' | 'hard' | 'soft';
+const FOOTSTEP_PRELOAD: readonly SampleName[] = [
+  'footstep_concrete',
+  'footstep_grass',
+  'footstep_sand',
+  'footstep_asphalt',
+  'footstep_water',
+];
 
 interface FootstepProfile {
   readonly filter: BiquadFilterType;
@@ -34,6 +44,7 @@ const FOOTSTEP_PROFILES: Readonly<Record<FootstepSurface, FootstepProfile>> = {
   concrete: { filter: 'bandpass', baseFreq: 1750, jitter: 650, q: 1.5, peak: 0.09, attack: 0.004, duration: 0.065 },
   grass: { filter: 'lowpass', baseFreq: 340, jitter: 120, q: 0.7, peak: 0.075, attack: 0.014, duration: 0.14 },
   sand: { filter: 'bandpass', baseFreq: 640, jitter: 240, q: 0.6, peak: 0.08, attack: 0.012, duration: 0.13 },
+  water: { filter: 'bandpass', baseFreq: 780, jitter: 320, q: 0.7, peak: 0.11, attack: 0.008, duration: 0.2 },
   hard: { filter: 'bandpass', baseFreq: 1150, jitter: 520, q: 1.1, peak: 0.11, attack: 0.006, duration: 0.085 },
   soft: { filter: 'lowpass', baseFreq: 380, jitter: 140, q: 0.7, peak: 0.085, attack: 0.008, duration: 0.12 },
 };
@@ -62,28 +73,27 @@ export class SfxAudio {
     return this.disposed ? null : this.audio.noiseBufferData;
   }
 
-  /** Schritt zu Fuss auf Asphalt, Beton, Gras oder Sand, Tempo-abhängig. */
+  /** Schritt zu Fuss auf Asphalt, Beton, Gras, Sand oder Wasser, Tempo-abhängig. */
   playFootstep(surface: FootstepSurface, intensity = 1): void {
     const ctx = this.ctx;
     const bus = this.bus;
     if (!ctx || !bus) return;
     const level = clamp(intensity, 0.3, 1.2);
-    const sampleKey = FOOTSTEP_SAMPLES[surface] ?? 'footstep_concrete';
-    if (sampleKey) {
-      preloadSamples(ctx, ['footstep_concrete', 'footstep_grass', 'footstep_sand']);
+    preloadSamples(ctx, FOOTSTEP_PRELOAD);
+    const candidates = FOOTSTEP_SAMPLES[surface] ?? FOOTSTEP_SAMPLES.concrete;
+    for (const sampleKey of candidates) {
       const sample = getSample(ctx, sampleKey);
-      if (sample) {
-        const stepLen = 0.42;
-        const span = Math.max(0.1, sample.duration - stepLen);
-        const offset = Math.random() * span;
-        startBuffer(ctx, sample, bus, {
-          offset,
-          duration: stepLen,
-          gain: level * 0.55,
-          playbackRate: 0.94 + Math.random() * 0.12,
-        });
-        return;
-      }
+      if (!sample) continue;
+      const stepLen = Math.min(0.42, sample.duration);
+      const span = Math.max(0.05, sample.duration - stepLen);
+      const offset = Math.random() * span;
+      startBuffer(ctx, sample, bus, {
+        offset,
+        duration: stepLen,
+        gain: level * (surface === 'water' ? 0.65 : 0.55),
+        playbackRate: surface === 'water' ? 0.96 + Math.random() * 0.08 : 0.94 + Math.random() * 0.12,
+      });
+      return;
     }
     const noise = this.noise;
     if (!noise) return;
@@ -391,6 +401,34 @@ export class SfxAudio {
   playBuildingDoor(open: boolean): void {
     const ok = this.playRecorded([open ? 'door_building_open' : 'door_building_close'], 0.68);
     if (!ok) this.playDoor(open);
+  }
+
+  /** Aufzug-Ding (Etage erreicht). */
+  playElevatorDing(): void {
+    this.playRecorded(['elevator_ding'], 0.62, 0.01);
+  }
+
+  /** Aufzugstür öffnet/schließt. */
+  playElevatorDoor(): void {
+    this.playRecorded(['elevator_door'], 0.55, 0.02);
+  }
+
+  /** Aufzug kommt an: erst Ding, kurz darauf die Tür. */
+  playElevatorArrive(): void {
+    const ctx = this.ctx;
+    const bus = this.bus;
+    if (!ctx || !bus) return;
+    preloadSamples(ctx, ['elevator_ding', 'elevator_door']);
+    const ding = getSample(ctx, 'elevator_ding');
+    const door = getSample(ctx, 'elevator_door');
+    const now = ctx.currentTime;
+    if (ding) startBuffer(ctx, ding, bus, { time: now, gain: 0.62 });
+    if (door) startBuffer(ctx, door, bus, { time: now + 0.35, gain: 0.5 });
+  }
+
+  /** Bremsen (kurzes Quietschen/Schleifen) für scharfe Bremsmanöver. */
+  playBrake(intensity = 1): void {
+    this.playRecorded(['car_brake'], clamp(0.45 + intensity * 0.3, 0.4, 0.8), 0.03);
   }
 
   /** Ladenkasse: Scan-Blip, Schublade, Münzen. */

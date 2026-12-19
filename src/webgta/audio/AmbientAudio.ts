@@ -19,6 +19,7 @@ const AMBIENT_SAMPLES: readonly SampleName[] = [
   'rain',
   'thunder',
   'seagulls',
+  'lake_water',
   'siren_wail',
   'police_radio',
 ];
@@ -36,6 +37,8 @@ export interface AmbientEnvironment {
   nightFactor?: number;
   /** 0..1 Tagesanteil; Standard aus nightFactor abgeleitet. */
   dayFactor?: number;
+  /** Abstand zum Kiefernsee in Metern (0 = am See). */
+  lakeDistance?: number;
 }
 
 export class AmbientAudio {
@@ -64,9 +67,11 @@ export class AmbientAudio {
   private sampleSeaGain: GainNode | null = null;
   private sampleCityDayGain: GainNode | null = null;
   private sampleCityNightGain: GainNode | null = null;
+  private sampleLakeGain: GainNode | null = null;
   private lastSampleWind = -1;
   private lastSampleRain = -1;
   private lastSampleSea = -1;
+  private lastSampleLake = -1;
   private lastSampleCityDay = -1;
   private lastSampleCityNight = -1;
 
@@ -237,6 +242,8 @@ export class AmbientAudio {
     const wind = Math.pow(clamp((speed - 7) / 32, 0, 1), 1.4);
     const rainLevel = clamp(rain, 0, 1);
     const sea = clamp(1 - Math.max(0, waterDistance) / 140, 0, 1) * 0.9;
+    const lakeDistance = Math.max(0, env?.lakeDistance ?? 999);
+    const lake = clamp(1 - lakeDistance / 140, 0, 1) * 0.85;
     // 1 = mitten in der Stadt (weit weg vom Wasser), 0 = direkt am Strand.
     const cityProximity = clamp((waterDistance - 80) / 180, 0, 1);
     const voices = (0.012 + nightFactor * 0.012) * cityProximity * (1 - rainLevel * 0.4);
@@ -246,7 +253,7 @@ export class AmbientAudio {
     // Echte Aufnahmen bevorzugen; Synthese-Schichten dienen nur als Fallback.
     this.ensureSampleLayers(ctx, bus, now);
     if (this.sampleBuilt) {
-      this.updateSampleLevels(now, wind, rainLevel, sea, cityProximity, nightFactor, dayFactor);
+      this.updateSampleLevels(now, wind, rainLevel, sea, lake, cityProximity, nightFactor, dayFactor);
     } else {
       if (this.windGain && Math.abs(wind - this.lastWind) > 0.01) {
         this.lastWind = wind;
@@ -338,10 +345,11 @@ export class AmbientAudio {
   /** Baut die Sample-Endlosschleifen, sobald die Dateien dekodiert sind. */
   private ensureSampleLayers(ctx: AudioContext, bus: GainNode, now: number): void {
     if (this.sampleBuilt) return;
-    const entries: Array<[SampleName, 'wind' | 'rain' | 'sea' | 'city_day' | 'city_night']> = [
+    const entries: Array<[SampleName, 'wind' | 'rain' | 'sea' | 'lake_water' | 'city_day' | 'city_night']> = [
       ['wind', 'wind'],
       ['rain', 'rain'],
       ['sea', 'sea'],
+      ['lake_water', 'lake_water'],
       ['city_day', 'city_day'],
       ['city_night', 'city_night'],
     ];
@@ -362,6 +370,7 @@ export class AmbientAudio {
       if (role === 'wind') this.sampleWindGain = gain;
       else if (role === 'rain') this.sampleRainGain = gain;
       else if (role === 'sea') this.sampleSeaGain = gain;
+      else if (role === 'lake_water') this.sampleLakeGain = gain;
       else if (role === 'city_day') this.sampleCityDayGain = gain;
       else this.sampleCityNightGain = gain;
     }
@@ -384,6 +393,7 @@ export class AmbientAudio {
     wind: number,
     rainLevel: number,
     sea: number,
+    lake: number,
     cityProximity: number,
     nightFactor: number,
     dayFactor: number,
@@ -392,6 +402,7 @@ export class AmbientAudio {
     const windLevel = 0.02 + wind * 0.2;
     const rainLevelTarget = rainLevel * 0.18;
     const seaLevel = sea * 0.2;
+    const lakeLevel = lake * 0.19;
     const cityDayLevel = cityBase * (0.03 + dayFactor * 0.045);
     const cityNightLevel = cityBase * (0.025 + nightFactor * 0.03);
     if (this.sampleWindGain && Math.abs(windLevel - this.lastSampleWind) > 0.005) {
@@ -405,6 +416,10 @@ export class AmbientAudio {
     if (this.sampleSeaGain && Math.abs(seaLevel - this.lastSampleSea) > 0.005) {
       this.lastSampleSea = seaLevel;
       this.sampleSeaGain.gain.setTargetAtTime(seaLevel, now, 0.6);
+    }
+    if (this.sampleLakeGain && Math.abs(lakeLevel - this.lastSampleLake) > 0.005) {
+      this.lastSampleLake = lakeLevel;
+      this.sampleLakeGain.gain.setTargetAtTime(lakeLevel, now, 0.6);
     }
     if (this.sampleCityDayGain && Math.abs(cityDayLevel - this.lastSampleCityDay) > 0.002) {
       this.lastSampleCityDay = cityDayLevel;
@@ -628,6 +643,7 @@ export class AmbientAudio {
     this.sampleWindGain = null;
     this.sampleRainGain = null;
     this.sampleSeaGain = null;
+    this.sampleLakeGain = null;
     this.sampleCityDayGain = null;
     this.sampleCityNightGain = null;
     this.cityGain = null;

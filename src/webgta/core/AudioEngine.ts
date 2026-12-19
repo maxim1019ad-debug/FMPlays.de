@@ -1,4 +1,5 @@
 import { getSample, preloadSamples, startBuffer, type SampleName } from '../audio/SampleLibrary';
+import { roomCutoffHz } from '../audio/urbanAudioLogic';
 
 /**
  * Web-Audio-Engine für Web GTA: nutzt echte Aufnahmen aus /assets/webgta/audio/
@@ -81,6 +82,8 @@ export class AudioEngine {
   private master: GainNode | null = null;
   private underwaterFilter: BiquadFilterNode | null = null;
   private underwaterAmount = 0;
+  private roomFilter: BiquadFilterNode | null = null;
+  private roomDamping = 0;
   private sfxBus: GainNode | null = null;
   private musicBus: GainNode | null = null;
   private bgmBus: GainNode | null = null;
@@ -353,6 +356,26 @@ export class AudioEngine {
     return this.underwaterAmount;
   }
 
+  /** Raumdämpfung 0 (draußen) .. 0.9 (Tunnel): Gebäude, Garagen und Tunnel klingen dumpfer. */
+  setRoomDamping(amount: number): void {
+    const next = clamp(Number.isFinite(amount) ? amount : 0, 0, 1);
+    if (Math.abs(next - this.roomDamping) < 0.01) return;
+    this.roomDamping = next;
+    this.applyRoomFilter();
+  }
+
+  get roomDampingLevel(): number {
+    return this.roomDamping;
+  }
+
+  private applyRoomFilter(): void {
+    const ctx = this.ctx;
+    const filter = this.roomFilter;
+    if (!ctx || !filter) return;
+    const now = ctx.currentTime;
+    filter.frequency.setTargetAtTime(roomCutoffHz(this.roomDamping), now, 0.12);
+  }
+
   private applyUnderwaterFilter(): void {
     const ctx = this.ctx;
     const filter = this.underwaterFilter;
@@ -531,11 +554,20 @@ export class AudioEngine {
   playGunshot(kind: GunSoundKind = 'pistol'): void {
     const ctx = this.ctx;
     if (!ctx || !this.sfxBus || !this.noiseBuffer) return;
-    const sampleKey: SampleName =
-      kind === 'smg' ? 'gun_smg' : kind === 'shotgun' ? 'gun_shotgun' : kind === 'pistol' ? 'gun_pistol' : 'gun_pistol';
-    // Neue Waffen nutzen eigene Synthese-Profile (echte Aufnahmen nur für Pistole/SMG/Schrotflinte).
-    const useSample = kind === 'pistol' || kind === 'smg' || kind === 'shotgun';
-    const sample = useSample ? getSample(ctx, sampleKey) : null;
+    const SAMPLE_FOR_KIND: Readonly<Record<GunSoundKind, SampleName>> = {
+      pistol: 'gun_pistol',
+      smg: 'gun_smg',
+      shotgun: 'gun_shotgun',
+      revolver: 'gun_revolver',
+      rifle: 'gun_rifle',
+      sniper: 'gun_sniper',
+      pdw: 'gun_pdw',
+      carbine: 'gun_carbine',
+    };
+    const sampleKey = SAMPLE_FOR_KIND[kind] ?? 'gun_pistol';
+    // Alle Waffen nutzen echte CC0-Aufnahmen; nur wenn sie (noch) fehlen, greift Synthese.
+    preloadSamples(ctx, [sampleKey]);
+    const sample = getSample(ctx, sampleKey);
     if (sample) {
       startBuffer(ctx, sample, this.sfxBus, { gain: 0.9, playbackRate: 0.97 + Math.random() * 0.06 });
       return;
@@ -629,12 +661,25 @@ export class AudioEngine {
     };
   }
 
-  /** Donner im Gewitter: tiefes, langes Grollen aus gefiltertem Rauschen (verzögert zum Blitz). */
+  /** Donner im Gewitter: echte ferne/nahe Aufnahme, sonst gefiltertes Rauschen (verzögert zum Blitz). */
   playThunder(delayMs = 0, strength = 1): void {
     const ctx = this.ctx;
     if (!ctx || !this.sfxBus || !this.noiseBuffer) return;
-    const now = ctx.currentTime + Math.max(0, delayMs) / 1000;
+    const delay = Math.max(0, delayMs) / 1000;
+    const now = ctx.currentTime + delay;
     const size = clamp(strength, 0.35, 1.2);
+    // Kurze Verzögerung = naher Einschlag, lange = ferner Donner.
+    const near = delay * 1000 < 1100 || size > 1.05;
+    preloadSamples(ctx, ['thunder_far', 'thunder_near']);
+    const thunderSample = getSample(ctx, near ? 'thunder_near' : 'thunder_far');
+    if (thunderSample) {
+      startBuffer(ctx, thunderSample, this.sfxBus, {
+        time: now,
+        gain: (near ? 0.72 : 0.6) * size,
+        playbackRate: near ? 0.98 + Math.random() * 0.04 : 0.94 + Math.random() * 0.08,
+      });
+      return;
+    }
     const duration = 2.2 + size * 1.1;
 
     const source = ctx.createBufferSource();
@@ -1339,6 +1384,7 @@ export class AudioEngine {
     this.ctx = null;
     this.master = null;
     this.underwaterFilter = null;
+    this.roomFilter = null;
     this.sfxBus = null;
     this.musicBus = null;
     this.bgmBus = null;
@@ -1366,7 +1412,16 @@ export class AudioEngine {
     this.underwaterFilter.type = 'lowpass';
     this.underwaterFilter.frequency.value = underwaterCutoffHz(this.underwaterAmount);
     this.underwaterFilter.Q.value = 0.4 + this.underwaterAmount * 1.2;
-    this.master.connect(this.underwaterFilter).connect(compressor).connect(ctx.destination);
+    // Raum-Filter (Gebäude/Tunnel/Garage): normal offen, nur bei Dämpfung dumpfer.
+    this.roomFilter = ctx.createBiquadFilter();
+    this.roomFilter.type = 'lowpass';
+    this.roomFilter.frequency.value = roomCutoffHz(this.roomDamping);
+    this.roomFilter.Q.value = 0.5;
+    this.master
+      .connect(this.underwaterFilter)
+      .connect(this.roomFilter)
+      .connect(compressor)
+      .connect(ctx.destination);
 
     this.sfxBus = ctx.createGain();
     this.sfxBus.gain.value = this.sfxVolume;
@@ -1395,6 +1450,13 @@ export class AudioEngine {
       'gun_pistol',
       'gun_smg',
       'gun_shotgun',
+      'gun_revolver',
+      'gun_rifle',
+      'gun_sniper',
+      'gun_pdw',
+      'gun_carbine',
+      'thunder_far',
+      'thunder_near',
       'engine_car_1',
       'tire_screech',
       'siren_wail',

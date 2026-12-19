@@ -99,12 +99,20 @@ test('Ambience-Auswahl: Ort und Gebäude liefern die richtigen Klänge', () => {
   const downtown = selectAmbientPlan({ ...BASE, x: -200, z: -200 });
   assert.ok(downtown.layers.includes('subway'));
   assert.ok(downtown.layers.includes('aircraft'));
+  assert.ok(downtown.layers.includes('city_crowd'), 'Menschenmenge in der City');
 
   const quiet = selectAmbientPlan({ ...BASE, x: 400, z: -200 });
   assert.equal(quiet.place, 'quiet');
   assert.ok(quiet.layers.includes('quiet_air'));
+  assert.ok(quiet.layers.includes('park_birds'), 'Vögel im Park');
+  assert.ok(!quiet.layers.includes('city_crowd'), 'Seitenstraßen ruhiger ohne Menge');
   assert.ok(!quiet.layers.includes('construction'));
   assert.ok(quiet.voiceDensity < downtown.voiceDensity);
+
+  const lake = selectAmbientPlan({ ...BASE, x: -1250, z: -250 });
+  assert.equal(lake.place, 'land');
+  assert.ok(lake.layers.includes('lake_water'), 'Wasser am Kiefernsee');
+  assert.ok(lake.layers.includes('park_birds'));
 
   const bar = selectAmbientPlan({ ...BASE, x: 0, z: 0, interior: 'harborBar' });
   assert.equal(bar.place, 'bar');
@@ -135,6 +143,7 @@ test('Tageszeit und Regen ändern die Ambience', () => {
   const night = selectAmbientPlan({ ...BASE, x: 9.2, z: -88, hours: 23, nightFactor: 0.9 });
   assert.ok(night.layers.includes('city_night'));
   assert.ok(!night.layers.includes('city_day'));
+  assert.ok(night.voiceDensity < day.voiceDensity, 'nachts ruhiger');
 
   const rain = selectAmbientPlan({ ...BASE, x: 9.2, z: -88, rain: 0.4 });
   assert.ok(rain.layers.includes('rain'));
@@ -209,19 +218,23 @@ test('Sound-Einstellungen: Standard, Grenzen und ungültige Werte', () => {
     ambienceVolume: -1,
     musicVolume: 0.2,
     radioVolume: 'laut',
+    voiceVolume: 0.35,
     musicEnabled: false,
   });
   assert.equal(clamped.sfxVolume, 1);
   assert.equal(clamped.ambienceVolume, 0);
   assert.equal(clamped.musicVolume, 0.2);
   assert.equal(clamped.radioVolume, DEFAULT_SOUND_SETTINGS.radioVolume);
+  assert.equal(clamped.voiceVolume, 0.35);
   assert.equal(clamped.musicEnabled, false);
+  assert.equal(sanitizeSoundSettings({ voiceVolume: 5 }).voiceVolume, 1);
 
   const defaults = createDefaultSave(10);
   assert.equal(defaults.settings.sfxVolume, DEFAULT_SOUND_SETTINGS.sfxVolume);
   assert.equal(defaults.settings.ambienceVolume, DEFAULT_SOUND_SETTINGS.ambienceVolume);
   assert.equal(defaults.settings.musicVolume, DEFAULT_SOUND_SETTINGS.musicVolume);
   assert.equal(defaults.settings.radioVolume, DEFAULT_SOUND_SETTINGS.radioVolume);
+  assert.equal(defaults.settings.voiceVolume, DEFAULT_SOUND_SETTINGS.voiceVolume);
   assert.equal(defaults.settings.musicEnabled, true);
 });
 
@@ -267,6 +280,7 @@ test('Save: getrennte Lautstärken werden gespeichert, begrenzt und neu geladen'
     ambienceVolume: 0.55,
     musicVolume: 0.15,
     radioVolume: 0.35,
+    voiceVolume: 0.65,
     musicEnabled: false,
   });
   manager.save('settings');
@@ -276,6 +290,7 @@ test('Save: getrennte Lautstärken werden gespeichert, begrenzt und neu geladen'
   assert.equal(reloaded.state.settings.ambienceVolume, 0.55);
   assert.equal(reloaded.state.settings.musicVolume, 0.15);
   assert.equal(reloaded.state.settings.radioVolume, 0.35);
+  assert.equal(reloaded.state.settings.voiceVolume, 0.65);
   assert.equal(reloaded.state.settings.musicEnabled, false);
 
   manager.updateSettings({ sfxVolume: 9, ambienceVolume: -3, musicVolume: 0.5, musicEnabled: true });

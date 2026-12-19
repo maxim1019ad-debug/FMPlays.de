@@ -5,6 +5,8 @@ Es werden keine echten Marken, Logos oder Fahrzeugnamen verwendet. Fahrzeuge und
 
 > **v4.7 (Wetter und Stadtleben):** Keine neuen Assets. Regen, Schnee, Blitze, Marktstände, Café-Tische, Figuren und Innenraum-Gäste sind Code-Geometrie, Partikel und Web Audio.
 >
+> **v5.6 (Stadt-Sound):** Neue CC0-Aufnahmen von Freesound für Motoren (Kleinwagen, Sport, Muscle, Bus, Motorrad, Quad), Stadt (Menschenmenge, Parkvögel, See, Verkehr, Bremsen, Gewitter fern/nah), Waffen (Revolver, Gewehr, Scharfschütze, PDW, Karabiner), Schritte (Asphalt, Wasser), Aufzug, echte Gebäudetür, Kasse und U-Bahn. Die früher synthetischen Dateien `traffic_pass_1/2`, `subway`, `door_building_open/close` und `checkout` sind jetzt echte Freesound-Aufnahmen (unten gelistet). Keine KI-Stimmen; Menschenmenge ist eine echte Aufnahme.
+>
 > **v5.1 (Grafik-Update):** Keine neuen Assets. SMAA, Bewegungsunschärfe, Morgen-Bodennebel, weichere Schatten, Sonnenuntergangs-Glühen, dichtere Wolken und zusätzliches Blattwerk sind Code/Shader und prozedurale Texturen. Alle vorhandenen HDRIs (Poly Haven), PBR-Texturen (ambientCG) und Modelle (Kenney, Grab3D, Mint) stehen unverändert unter **CC0 1.0** (Liste unten).
 
 ## Übersicht
@@ -190,7 +192,7 @@ Die unten gelisteten Aufnahmen unter `audio/` stammen von **Freesound.org** und 
 Dazu kommen die im Abschnitt „Audio (Web GTA) – eigene Synthese (ab v2.5)“ genannten, selbst erzeugten Klänge (keine Fremdaufnahmen).
 Es wurden die HQ-MP3-Vorschauversionen der jeweiligen CC0-Uploads geladen (Freesound-ID im Quelllink) und mit ffmpeg
 auf Web-Größe gebracht (MP3, 44,1 kHz, 80–96 kbit/s, mono für Effekte, stereo für Ambiente/Musik, leichte Lautheitsanpassung,
-Loops/Kürzungen mit kurzen Ein-/Ausblendungen). Gesamtgröße: 6.3 MB (Stand dieser Bearbeitung).
+Loops/Kürzungen mit kurzen Ein-/Ausblendungen). Gesamtgröße des Audio-Ordners: 11 MB (Stand v5.6, 128 Dateien).
 Im Spiel werden diese Aufnahmen über die Web Audio API abgespielt; nur wenn eine Datei nicht geladen werden kann,
 greift die frühere Synthese als Fallback. Sounds ohne freie Aufnahme (Sprung, Landung, leeres Magazin, Nitro-Zündung,
 Mückensummen sowie der optionale Synthese-Fallback) bleiben weiterhin synthetisch.
@@ -239,20 +241,65 @@ Mückensummen sowie der optionale Synthese-Fallback) bleiben weiterhin synthetis
 | `audio/thunder.mp3` | https://freesound.org/people/Emulius/sounds/744722/ | Emulius | Thunder 07 by Emulius | CC0 1.0 |
 | `audio/tire_screech.mp3` | https://freesound.org/people/audible-edge/sounds/71736/ | audible-edge | Chrysler LHS tire squeal 01 (04-25-2009).wav by audible-edge | CC0 1.0 |
 | `audio/wind.mp3` | https://freesound.org/people/florianreichelt/sounds/459981/ | florianreichelt | Strong Wind by florianreichelt | CC0 1.0 |
+| `audio/engine_compact_idle.mp3` | https://freesound.org/people/GiocoSound/sounds/401552/ | GiocoSound | SFX_Car_Engine_Outside_Idle.wav | CC0 1.0 |
+| `audio/engine_compact_accel.mp3` | https://freesound.org/people/TheLittleCrow/sounds/669622/ | TheLittleCrow | Car Engine Contact Recording-Mini Cooper S 2019_Gunning_it.wav | CC0 1.0 |
+| `audio/engine_compact_cruise.mp3` | https://freesound.org/people/TheLittleCrow/sounds/669623/ | TheLittleCrow | Car Engine Contact Recording-Mini Cooper S 2019_Gear Shift.wav | CC0 1.0 |
+| `audio/engine_compact_decel.mp3` | https://freesound.org/people/TheLittleCrow/sounds/669623/ | TheLittleCrow | Car Engine Contact Recording-Mini Cooper S 2019_Gear Shift.wav | CC0 1.0 |
+| `audio/engine_sport_idle.mp3` | https://freesound.org/people/victormalloy/sounds/113216/ | victormalloy | Porsche idle.aif | CC0 1.0 |
+| `audio/engine_sport_accel.mp3` | https://freesound.org/people/florianreichelt/sounds/457560/ | florianreichelt | Acceleration of a Sports Car Engine like Ferrari or Lamborghini or Porsche | CC0 1.0 |
+| `audio/engine_sport_cruise.mp3` | https://freesound.org/people/Kinoton/sounds/478597/ | Kinoton | Car, BMW M6, Start, Idle, Accelerate | CC0 1.0 |
+| `audio/engine_sport_decel.mp3` | https://freesound.org/people/victormalloy/sounds/113217/ | victormalloy | Porsche off growl.aif | CC0 1.0 |
+| `audio/engine_muscle_idle.mp3` | https://freesound.org/people/FreeCarSoundsGaming/sounds/535038/ | FreeCarSoundsGaming | Muscle_Idle.ogg | CC0 1.0 |
+| `audio/engine_muscle_accel.mp3` | https://freesound.org/people/kyles/sounds/413906/ | kyles | dune buggy muscle car approach pass medium speed nearby full engine rev and trail off to right.wav | CC0 1.0 |
+| `audio/engine_muscle_cruise.mp3` | https://freesound.org/people/romanholtwick/sounds/391671/ | romanholtwick | Chevrolet Caprice (motor at different speeds & driving away) | CC0 1.0 |
+| `audio/engine_muscle_decel.mp3` | https://freesound.org/people/kyles/sounds/413906/ | kyles | dune buggy muscle car approach pass medium speed nearby full engine rev and trail off to right.wav | CC0 1.0 |
+| `audio/engine_bus_idle.mp3` | https://freesound.org/people/bikesnbassboi/sounds/540398/ | bikesnbassboi | Bus Engine Idling | CC0 1.0 |
+| `audio/engine_bus_accel.mp3` | https://freesound.org/people/chungus43A/sounds/721010/ | chungus43A | International 3800 bus engine | CC0 1.0 |
+| `audio/engine_bus_cruise.mp3` | https://freesound.org/people/supersnd/sounds/330391/ | supersnd | bus engine | CC0 1.0 |
+| `audio/engine_bus_decel.mp3` | https://freesound.org/people/letaidye/sounds/803191/ | letaidye | Bus Driving | CC0 1.0 |
+| `audio/engine_motorcycle_idle.mp3` | https://freesound.org/people/Natha_mf./sounds/560387/ | Natha_mf. | motorcycle engine | CC0 1.0 |
+| `audio/engine_motorcycle_accel.mp3` | https://freesound.org/people/Yarmonics/sounds/441859/ | Yarmonics | MCycle_1 motorcycle driving away.wav | CC0 1.0 |
+| `audio/engine_motorcycle_cruise.mp3` | https://freesound.org/people/martian/sounds/181161/ | martian | motorbike hornet 600 onboard.clip 0005.N3.F.wav | CC0 1.0 |
+| `audio/engine_motorcycle_decel.mp3` | https://freesound.org/people/martian/sounds/181161/ | martian | motorbike hornet 600 onboard.clip 0005.N3.F.wav | CC0 1.0 |
+| `audio/engine_quad_idle.mp3` | https://freesound.org/people/Alex_hears_things/sounds/379915/ | Alex_hears_things | Quad Bike_ATV Engine.wav | CC0 1.0 |
+| `audio/engine_quad_accel.mp3` | https://freesound.org/people/SomeoneCool15/sounds/419091/ | SomeoneCool15 | ATV Revving engine.mp3 | CC0 1.0 |
+| `audio/engine_quad_cruise.mp3` | https://freesound.org/people/Alex_hears_things/sounds/379915/ | Alex_hears_things | Quad Bike_ATV Engine.wav | CC0 1.0 |
+| `audio/engine_quad_decel.mp3` | https://freesound.org/people/mickyman5000/sounds/340675/ | mickyman5000 | ATV_Engine_Revving.wav | CC0 1.0 |
+| `audio/city_crowd.mp3` | https://freesound.org/people/BerlinGameScene/sounds/267250/ | BerlinGameScene | BerlinGameScene.com Crowd Mumble 2 | CC0 1.0 |
+| `audio/park_birds.mp3` | https://freesound.org/people/nick121087/sounds/234315/ | nick121087 | Bird Park Ambience | CC0 1.0 |
+| `audio/lake_water.mp3` | https://freesound.org/people/kyles/sounds/637945/ | kyles | water lake waves light gentle lap at boats on beach.flac | CC0 1.0 |
+| `audio/thunder_far.mp3` | https://freesound.org/people/bastipictures/sounds/243782/ | bastipictures | peal of thunder - distant | CC0 1.0 |
+| `audio/thunder_near.mp3` | https://freesound.org/people/Yoyodaman234/sounds/267551/ | Yoyodaman234 | Thunder2 | CC0 1.0 |
+| `audio/traffic_pass_1.mp3` | https://freesound.org/people/IENBA/sounds/828205/ | IENBA | Traffic Passing By | CC0 1.0 |
+| `audio/traffic_pass_2.mp3` | https://freesound.org/people/sengjinn/sounds/176215/ | sengjinn | TRANSPORTATION CAR PASS BY 01.wav | CC0 1.0 |
+| `audio/car_brake.mp3` | https://freesound.org/people/IlpoTervamäki/sounds/715806/ | IlpoTervamäki | Car_data_(heavy braking) | CC0 1.0 |
+| `audio/gun_revolver.mp3` | https://freesound.org/people/Nox_Sound/sounds/541818/ | Nox_Sound | Weapon_Revolver_Shots_Stereo.wav | CC0 1.0 |
+| `audio/gun_rifle.mp3` | https://freesound.org/people/serøutōnin--deprivəd/sounds/882374/ | serøutōnin--deprivəd | An M16 Assault Rifle being shot once with crackly tail // one take | CC0 1.0 |
+| `audio/gun_sniper.mp3` | https://freesound.org/people/qubodup/sounds/855607/ | qubodup | Sniper Shot in Field 2 (M2010 Enhanced Sniper Rifle ESR) | CC0 1.0 |
+| `audio/gun_pdw.mp3` | https://freesound.org/people/serøutōnin--deprivəd/sounds/855655/ | serøutōnin--deprivəd | An automatic rifle being shot once // metallic and punchy sounding | CC0 1.0 |
+| `audio/gun_carbine.mp3` | https://freesound.org/people/db465/sounds/865985/ | db465 | m4carbine_fire | CC0 1.0 |
+| `audio/footstep_asphalt.mp3` | https://freesound.org/people/kyles/sounds/637556/ | kyles | footsteps shoes walk road asphalt hard.flac | CC0 1.0 |
+| `audio/footstep_water.mp3` | https://freesound.org/people/coffeemakessounds/sounds/849638/ | coffeemakessounds | step_water | CC0 1.0 |
+| `audio/door_building_open.mp3` | https://freesound.org/people/Aiyumi/sounds/191953/ | Aiyumi | door-open-close01.flac (Öffnen-Teil) | CC0 1.0 |
+| `audio/door_building_close.mp3` | https://freesound.org/people/Aiyumi/sounds/191953/ | Aiyumi | door-open-close01.flac (Schließen-Teil) | CC0 1.0 |
+| `audio/checkout.mp3` | https://freesound.org/people/CapsLok/sounds/184438/ | CapsLok | Cash Register Fake.wav | CC0 1.0 |
+| `audio/elevator_ding.mp3` | https://freesound.org/people/Qvantor/sounds/879807/ | Qvantor | Elevator Ding | CC0 1.0 |
+| `audio/elevator_door.mp3` | https://freesound.org/people/GilPS/sounds/241763/ | GilPS | Elevator_opening | CC0 1.0 |
+| `audio/subway.mp3` | https://freesound.org/people/chungus43A/sounds/721022/ | chungus43A | H5 subway train hum | CC0 1.0 |
 
 ## Audio (Web GTA) – eigene Synthese (ab v2.5)
 
-Die folgenden 40 Dateien unter `audio/` wurden komplett selbst erzeugt: mit einem kleinen Node-Skript
+Die folgenden 33 Dateien unter `audio/` wurden komplett selbst erzeugt: mit einem kleinen Node-Skript
 (`scripts/generate-webgta-sounds.mjs`) aus Sinustönen, gefiltertem Rauschen, Hüllkurven und einfachen
 Soundeffekt-Bausteinen. Es sind **keine fremden Aufnahmen** enthalten; die Dateien stehen wie der übrige
 Spielcode unter **CC0 1.0 Universal (Public Domain)**. Format: MP3 (44,1 kHz, mono, 48–80 kbit/s,
-kurze Länge), insgesamt ca. 675 KB. Damit ist der Audio-Ordner zusammen mit den Freesound-Dateien ca. 7,1 MB groß.
+kurze Länge). In v5.6 wurden sechs früher synthetische Dateien (`traffic_pass_1`, `traffic_pass_2`, `subway`, `door_building_open`, `door_building_close`, `checkout`) durch echte CC0-Aufnahmen ersetzt; sie stehen oben in der Freesound-Tabelle.
 
 | Gruppe | Dateien | Inhalt |
 |---|---|---|
-| Stadt & Orte | `traffic_pass_1.mp3`, `traffic_pass_2.mp3`, `construction.mp3`, `pub_music.mp3`, `market.mp3`, `harbor_crane.mp3`, `lagoon_waves.mp3`, `subway.mp3`, `aircraft_heli.mp3`, `aircraft_plane.mp3` | Vorbeifahrender Verkehr, Baustelle, Kneipenmusik, Markt, Hafenkran, Lagunenwellen, U-Bahn/Zug, Helikopter, Flugzeug |
+| Stadt & Orte | `construction.mp3`, `pub_music.mp3`, `market.mp3`, `harbor_crane.mp3`, `lagoon_waves.mp3`, `aircraft_heli.mp3`, `aircraft_plane.mp3` | Baustelle, Kneipenmusik, Markt, Hafenkran, Lagunenwellen, Helikopter, Flugzeug |
 | Stimmen & Atmosphäre | `voices_1.mp3`–`voices_4.mp3`, `laugh_1.mp3`, `laugh_2.mp3`, `cafe_murmur.mp3`, `cafe_cups.mp3`, `bar_crowd.mp3` | Ambientes Stimmengewirr, Lachen, Café- und Kneipenstimmung |
-| Gebäude & Läden | `door_building_open.mp3`, `door_building_close.mp3`, `checkout.mp3`, `tool_screw.mp3`, `tool_impact.mp3`, `workshop_motor.mp3` | Gebäudetüren, Ladenkasse, Schraubendreher, Schlagschrauber, Werkstattmotor |
+| Gebäude & Läden | `tool_screw.mp3`, `tool_impact.mp3`, `workshop_motor.mp3` | Schraubendreher, Schlagschrauber, Werkstattmotor |
 | Spieler-Aktionen | `sprint_burst.mp3`, `jump.mp3`, `land.mp3`, `vault.mp3`, `crouch.mp3`, `weapon_draw.mp3`, `phone_vibrate.mp3`, `phone_ring.mp3`, `medkit.mp3`, `parachute_open.mp3`, `parachute_land.mp3`, `flat_tire.mp3` | Sprint, Sprung, Landung, Vaulten, Ducken, Waffe ziehen, Handy, Medkit, Fallschirm, platter Reifen (Schleifen) |
 | Hintergrundmusik | `music_day.mp3`, `music_night.mp3`, `music_kiez.mp3`, `music_quiet.mp3` | Dezente Endlos-Schleifen für Tag, Nacht, Kiez und ruhige Gegend |
 
@@ -360,8 +407,9 @@ Spielcode unter CC0 1.0.
 Es wurden **keine neuen Assets** hinzugefügt oder ersetzt. Die Modelle von Wespe P-9, Luchs K-5
 und Rauchgranate, der Rauch, Mündungsfeuer und Explosionen bestehen aus Code-Geometrie bzw.
 Partikeln in `src/webgta/player/PlayerRig.ts`, `src/webgta/player/Throwables.ts` und
-`src/webgta/gfx/Vfx.ts`; die Sounds für PDW und Karabiner werden synthetisch per WebAudio
-erzeugt (`src/webgta/core/AudioEngine.ts`). Neue HUD-Elemente (Nachladebalken, Schadenspfeil)
+`src/webgta/gfx/Vfx.ts`; die Sounds für PDW und Karabiner sind seit v5.6 echte CC0-Aufnahmen
+(`audio/gun_pdw.mp3`, `audio/gun_carbine.mp3`), die frühere WebAudio-Synthese bleibt nur als Fallback.
+Alle übrigen Waffen-Sounds (Revolver, Sturmgewehr, Präzisionsgewehr) sind ebenfalls echte CC0-Aufnahmen. Neue HUD-Elemente (Nachladebalken, Schadenspfeil)
 und die Drive-by-Hervorhebung des Feuerknopfs sind reines CSS in `src/webgta/ui/ui.css`.
 Alles steht wie der übrige Spielcode unter CC0 1.0.
 
