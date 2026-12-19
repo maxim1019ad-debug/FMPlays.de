@@ -105,6 +105,12 @@ import {
   sanitizeBusinessSave,
   type BusinessSave,
 } from '../business/businessData';
+import {
+  createDefaultTutorialSave,
+  sanitizeTutorialSave,
+  TUTORIAL_TOTAL_STEPS,
+  type TutorialSave,
+} from '../tutorial/tutorialLogic';
 
 /** LocalStorage-Schlüssel laut Inhalte-Plan. */
 export const SAVE_KEY = 'nebelhafen.save.v1';
@@ -130,6 +136,9 @@ export type CarCameraRecenter = 'off' | 'low' | 'normal' | 'high';
 export type CarView = 'exterior' | 'interior';
 /** Ducken: Taste halten (Standard) oder umschalten (Toggle). */
 export type CrouchMode = 'hold' | 'toggle';
+/** Farbschema für das HUD (ab v5.8): Standard dunkel, hoher Kontrast, hell. */
+export type HudColorScheme = 'standard' | 'contrast' | 'light';
+export const DEFAULT_HUD_COLOR_SCHEME: HudColorScheme = 'standard';
 
 /** Faktoren relativ zu Normal: Niedrig ca. 0,6x, Hoch ca. 1,5x. */
 export const LOOK_SENSITIVITY_FACTORS: Readonly<Record<LookSensitivity, number>> = {
@@ -312,6 +321,8 @@ export interface SettingsSave {
   voiceVolume: number;
   /** Freie KI-Gespräche über WebLLM/WebGPU (Standard aus, additiv ab v4.9). */
   llmDialogue: boolean;
+  /** Farbschema für das HUD (additiv ab v5.8, Standard 'standard'). */
+  hudColorScheme: HudColorScheme;
 }
 
 export interface GarageSave {
@@ -497,6 +508,8 @@ export interface GameSave {
   businesses: BusinessSave;
   /** Schießstand (additiv, ab v5.7): Bestzeit, beste Trefferquote, Übungen, verdientes Geld. */
   shootingRange: ShootingRangeSave;
+  /** Tutorial beim ersten Start (additiv, ab v5.9): Schritt/Fortschritt; alte Stände = erledigt. */
+  tutorial: TutorialSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -660,6 +673,10 @@ function isPresetName(value: unknown): value is GraphicsPresetName {
   return value === 'low' || value === 'medium' || value === 'high' || value === 'ultra';
 }
 
+export function isValidHudColorScheme(value: unknown): value is HudColorScheme {
+  return value === 'standard' || value === 'contrast' || value === 'light';
+}
+
 function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
   const base: SettingsSave = {
     preset: 'medium',
@@ -683,6 +700,7 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
     gangRetaliation: true,
     voiceVolume: 0.8,
     llmDialogue: false,
+    hudColorScheme: DEFAULT_HUD_COLOR_SCHEME,
   };
   if (!overrides) return base;
   if (isPresetName(overrides.preset)) base.preset = overrides.preset;
@@ -725,6 +743,7 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
     base.voiceVolume = Math.max(0, Math.min(1, overrides.voiceVolume));
   }
   if (typeof overrides.llmDialogue === 'boolean') base.llmDialogue = overrides.llmDialogue;
+  if (isValidHudColorScheme(overrides.hudColorScheme)) base.hudColorScheme = overrides.hudColorScheme;
   return base;
 }
 
@@ -826,6 +845,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     sideMissions: createDefaultSideMissionsSave(),
     businesses: createDefaultBusinessSave(),
     shootingRange: createDefaultShootingRangeSave(),
+    tutorial: createDefaultTutorialSave(),
   };
 }
 
@@ -1020,6 +1040,9 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     voiceVolume: clampNumber(settingsRaw.voiceVolume, fallback.voiceVolume, 0, 1),
     llmDialogue:
       typeof settingsRaw.llmDialogue === 'boolean' ? settingsRaw.llmDialogue : fallback.llmDialogue,
+    hudColorScheme: isValidHudColorScheme(settingsRaw.hudColorScheme)
+      ? settingsRaw.hudColorScheme
+      : fallback.hudColorScheme,
   };
 
   const weatherRaw = asRecord(root.weather);
@@ -1140,6 +1163,9 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     wardrobe: sanitizeWardrobeSave(appearanceRaw.wardrobe),
   };
   const christmas: ChristmasSave = sanitizeChristmasSave(root.christmas);
+  // Tutorial (ab v5.8): fehlt das Feld in einem alten Spielstand, gilt es als erledigt.
+  const tutorial: TutorialSave =
+    root.tutorial === undefined ? sanitizeTutorialSave(undefined, true) : sanitizeTutorialSave(root.tutorial, false);
 
   // Unbekannte Felder aus dem Spielstand erhalten (Pflicht-Migration / Vorwärtskompatibilität).
   return {
@@ -1180,6 +1206,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     sideMissions,
     businesses,
     shootingRange,
+    tutorial,
   };
 }
 
@@ -1369,6 +1396,27 @@ export class SaveManager {
     const settings = { ...this.current.settings };
     this.current = createDefaultSave(this.now(), this.defaultSettings);
     this.current.settings = settings;
+  }
+
+  /** Setzt alle Einstellungen auf den Standard zurück; Spielstand und Fortschritt bleiben erhalten. */
+  resetSettings(): SettingsSave {
+    this.current.settings = defaultSettingsWith(this.defaultSettings);
+    this.mirrorLegacySettings();
+    return { ...this.current.settings };
+  }
+
+  /** Tutorial-Fortschritt aktualisieren (additiv ab v5.8). */
+  updateTutorial(patch: Partial<TutorialSave>): void {
+    const next = { ...this.current.tutorial };
+    if (typeof patch.completed === 'boolean') next.completed = patch.completed;
+    if (typeof patch.skipped === 'boolean') next.skipped = patch.skipped;
+    if (typeof patch.step === 'number' && Number.isFinite(patch.step)) {
+      next.step = Math.max(0, Math.min(TUTORIAL_TOTAL_STEPS, Math.floor(patch.step)));
+    }
+    if (next.completed) next.step = TUTORIAL_TOTAL_STEPS;
+    if (next.step >= TUTORIAL_TOTAL_STEPS) next.completed = true;
+    if (typeof patch.bonusGranted === 'boolean') next.bonusGranted = patch.bonusGranted;
+    this.current.tutorial = next;
   }
 
   clear(): void {
@@ -2010,6 +2058,9 @@ export class SaveManager {
     }
     if (patch.llmDialogue !== undefined && typeof patch.llmDialogue === 'boolean') {
       this.current.settings.llmDialogue = patch.llmDialogue;
+    }
+    if (patch.hudColorScheme !== undefined && isValidHudColorScheme(patch.hudColorScheme)) {
+      this.current.settings.hudColorScheme = patch.hudColorScheme;
     }
     this.mirrorLegacySettings();
   }

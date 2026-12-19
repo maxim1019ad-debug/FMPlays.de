@@ -12,6 +12,7 @@ import {
   type CarCameraMode,
   type CarCameraRecenter,
   type CarView,
+  type HudColorScheme,
 } from '../save/SaveManager';
 import type {
   CrouchMode,
@@ -23,6 +24,15 @@ import type {
   SteeringSensitivity,
   TouchMode,
 } from '../save/SaveManager';
+import {
+  TUTORIAL_TOTAL_STEPS,
+  advanceTutorial,
+  currentTutorialStep,
+  restartTutorial,
+  skipTutorial,
+  tutorialStepText,
+  type TutorialSignals,
+} from '../tutorial/tutorialLogic';
 import type { PauseMapModel, PauseMissionItem, PauseTaxiDestination } from './pauseModel';
 import {
   MISSION_START_HINT,
@@ -153,6 +163,10 @@ export interface GameUiOptions {
   onTaxiTravel?(destination: PauseTaxiDestination): void;
   /** Pause-Menü v3.2: fertige Missions-/Job-Liste für den Tab „Missionen“. */
   getPauseMissions?(): PauseMissionItem[];
+  /** Tutorial abgeschlossen oder übersprungen (ab v5.8): Startbonus und erste Schritte. */
+  onTutorialFinished?(info: { skipped: boolean }): void;
+  /** Tutorial neu gestartet (ab v5.8): Tracking im Hauptmodul zurücksetzen. */
+  onTutorialRestarted?(): void;
 }
 
 /**
@@ -210,6 +224,8 @@ export class GameUi {
   private readonly isPanelOpenCallback?: () => boolean;
   private readonly getPhoneMissionModelCallback?: () => PhoneMissionModel;
   private readonly getPauseMissionsCallback?: () => PauseMissionItem[];
+  private readonly onTutorialFinishedCallback?: (info: { skipped: boolean }) => void;
+  private readonly onTutorialRestartedCallback?: () => void;
   private phone: PhoneUi | null = null;
   private mpManager: MultiplayerManager | null = null;
   private mpPanel: MultiplayerPanel | null = null;
@@ -223,6 +239,14 @@ export class GameUi {
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
     if (event.repeat) return;
+    if (this.menus.isControlsBoardOpen()) {
+      if (event.code === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        this.menus.closeControlsBoard();
+      }
+      return;
+    }
     if (this.phone?.isOpen()) {
       if (event.code === 'Escape' || event.code === 'KeyH') {
         event.preventDefault();
@@ -334,6 +358,8 @@ export class GameUi {
     this.isPanelOpenCallback = options.isPanelOpen;
     this.getPhoneMissionModelCallback = options.getPhoneMissionModel;
     this.getPauseMissionsCallback = options.getPauseMissions;
+    this.onTutorialFinishedCallback = options.onTutorialFinished;
+    this.onTutorialRestartedCallback = options.onTutorialRestarted;
     this.touchDevice =
       options.touchDevice ??
       (typeof window !== 'undefined' &&
@@ -350,12 +376,14 @@ export class GameUi {
     }
 
     const settings = this.save.state.settings;
+    this.applyHudColorScheme(settings.hudColorScheme);
 
     this.hud = new Hud({
       root: options.root,
       bus: options.bus,
       onPause: () => this.pause(),
       onHelp: () => this.showTutorial(),
+      onTutorialSkip: () => this.skipTutorial(),
       onPhotoMode: options.onPhotoMode ? () => this.onPhotoModeCallback?.() : undefined,
       onTeleport: options.onTeleportToTarget ? () => options.onTeleportToTarget?.() : undefined,
       onPhone: () => this.openPhone(),
@@ -398,6 +426,9 @@ export class GameUi {
       onStoryContinue: () => this.handleStoryContinue(),
       onEndingsGallery: () => this.onEndingsGalleryCallback?.(),
       onCrouchMode: (mode) => this.changeCrouchMode(mode),
+      onHudColorScheme: (value) => this.changeHudColorScheme(value),
+      onResetAll: () => this.resetAllSettings(),
+      onRestartTutorial: () => this.restartTutorial(),
       onUiSound: () => {
         this.unlockAudio();
         this.audio.playUiClick(660);
@@ -586,7 +617,9 @@ export class GameUi {
     this.hud.applySaveState(this.save.state);
     this.beginPlay();
     this.hud.addToast(TOAST_TEXTS.newGame, 'info', 2200);
-    this.hud.addToast(MISSION_START_HINT, 'info', 3600);
+    if (!this.save.state.tutorial || this.save.state.tutorial.completed) {
+      this.hud.addToast(MISSION_START_HINT, 'info', 3600);
+    }
   }
 
   private continueGame(): void {
@@ -622,6 +655,7 @@ export class GameUi {
     this.unlockAudio();
     this.menus.setSettings(state.settings);
     this.applySoundSettings(state.settings);
+    this.applyHudColorScheme(state.settings.hudColorScheme);
     this.onAimAssistCallback?.(state.settings.aimAssist);
     this.onMotionBlurCallback?.(state.settings.motionBlur !== false);
     this.onSteeringSensitivityCallback?.(state.settings.steeringSensitivity);
@@ -657,7 +691,7 @@ export class GameUi {
     this.loop.resume();
     this.loop.resetClock();
     this.updateTouchVisibility();
-    this.showTutorial();
+    this.syncTutorialBanner();
     if (this.pendingToast) {
       this.hud.addToast(this.pendingToast.text, this.pendingToast.tone, 3200);
       this.pendingToast = null;
@@ -757,6 +791,7 @@ export class GameUi {
     this.loop.resume();
     this.loop.resetClock();
     this.updateTouchVisibility();
+    this.syncTutorialBanner();
     this.hud.addToast('Spielstand geladen.', 'success', 2000);
   }
 
@@ -818,14 +853,73 @@ export class GameUi {
     this.updateTouchVisibility();
     this.loop.resume();
     this.loop.resetClock();
-    this.showTutorial();
+    this.syncTutorialBanner();
     this.hud.addToast(TOAST_TEXTS.restarted, 'info', 2200);
-    this.hud.addToast(MISSION_START_HINT, 'info', 3600);
+    if (!this.save.state.tutorial || this.save.state.tutorial.completed) {
+      this.hud.addToast(MISSION_START_HINT, 'info', 3600);
+    }
   }
 
   private showTutorial(): void {
     const text = this.touchVisible ? TUTORIAL_TOUCH : TUTORIAL_DESKTOP;
     this.hud.showTutorial(text, TUTORIAL_DURATION_SEC);
+  }
+
+  /** Zeigt das aktuelle Tutorial-Banner (nur beim ersten Start / nach Neustart). */
+  private syncTutorialBanner(): void {
+    if (!this.playing) return;
+    const tutorial = this.save.state.tutorial;
+    const step = tutorial ? currentTutorialStep(tutorial) : null;
+    if (!step) {
+      this.hud.hideTutorial();
+      return;
+    }
+    this.hud.showTutorialStep(tutorialStepText(step, this.touchVisible), tutorial.step, TUTORIAL_TOTAL_STEPS);
+  }
+
+  /** Kriterien aus dem Spiel (Laufen, Auto, Mission …) für den aktuellen Tutorial-Schritt. */
+  updateTutorial(signals: Partial<TutorialSignals>): void {
+    if (!this.playing) return;
+    const current = this.save.state.tutorial;
+    if (!current || current.completed) return;
+    const result = advanceTutorial(current, {
+      ...signals,
+      phoneOpened: signals.phoneOpened === true || this.phone?.isOpen() === true,
+      mapOpened: signals.mapOpened === true || this.hud.isBigMapOpen(),
+    });
+    if (!result.advanced) return;
+    this.save.updateTutorial(result.tutorial);
+    this.save.save('auto');
+    if (result.completedNow) {
+      this.hud.hideTutorial();
+      this.onTutorialFinishedCallback?.({ skipped: false });
+    } else {
+      this.syncTutorialBanner();
+    }
+  }
+
+  /** Tutorial überspringen (Banner-Knopf „Überspringen“). */
+  skipTutorial(): void {
+    const current = this.save.state.tutorial;
+    if (!current || current.completed) return;
+    this.save.updateTutorial(skipTutorial(current));
+    this.save.save('auto');
+    this.hud.hideTutorial();
+    this.onTutorialFinishedCallback?.({ skipped: true });
+  }
+
+  /** Tutorial neu starten (Pausenmenü/Einstellungen). */
+  restartTutorial(): void {
+    const current = this.save.state.tutorial;
+    this.save.updateTutorial(restartTutorial(current));
+    this.save.save('settings');
+    this.onTutorialRestartedCallback?.();
+    if (this.playing) {
+      if (this.menus.isPauseOpen()) this.resume();
+      this.syncTutorialBanner();
+    } else {
+      this.hud.addToast('Tutorial startet beim nächsten Spielstart.', 'info', 2600);
+    }
   }
 
   private unlockAudio(): void {
@@ -1043,8 +1137,53 @@ export class GameUi {
   private applyTouchMode(mode: TouchMode): void {
     this.touchVisible = mode === 'on' || (mode === 'auto' && this.touchDevice);
     this.hud.setTouchLayout(this.touchVisible);
+    this.menus.setTouchActive(this.touchVisible);
     this.root.classList.toggle('wg-touch-mode', this.touchVisible);
     this.updateTouchVisibility();
+    this.syncTutorialBanner();
+  }
+
+  /** HUD-Farbschema anwenden (Standard dunkel, hoher Kontrast, hell; ab v5.8). */
+  private applyHudColorScheme(value: HudColorScheme | undefined): void {
+    const scheme: HudColorScheme = value === 'contrast' || value === 'light' ? value : 'standard';
+    if (scheme === 'standard') this.root.removeAttribute('data-wg-hud-theme');
+    else this.root.setAttribute('data-wg-hud-theme', scheme);
+  }
+
+  private changeHudColorScheme(value: HudColorScheme): void {
+    this.save.updateSettings({ hudColorScheme: value });
+    this.save.save('settings');
+    this.applyHudColorScheme(this.save.state.settings.hudColorScheme);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  /** „Alles zurücksetzen“ mit Sicherheitsabfrage: alle Einstellungen auf Standard, Spielstand bleibt. */
+  private resetAllSettings(): void {
+    const defaults = this.save.resetSettings();
+    this.save.save('settings');
+    this.menus.setPresetAutoNote(null);
+    this.applyPresetCallback(defaults.preset);
+    this.applySoundSettings(defaults);
+    this.onAimAssistCallback?.(defaults.aimAssist);
+    this.onMotionBlurCallback?.(defaults.motionBlur !== false);
+    this.onSteeringSensitivityCallback?.(defaults.steeringSensitivity);
+    this.onLookSensitivityCallback?.(defaults.lookSensitivity);
+    this.onCarCameraDistanceCallback?.(defaults.carCameraDistance);
+    this.onCarCameraModeCallback?.(defaults.carCameraMode);
+    this.onCarCameraRecenterCallback?.(defaults.carCameraRecenter);
+    this.onInvertYCallback?.(defaults.invertY);
+    this.onCameraShakeCallback?.(defaults.cameraShake);
+    this.onChristmasModeCallback?.(defaults.christmasMode !== false);
+    this.onCarViewCallback?.(defaults.carView);
+    this.onJoystickModeCallback?.(defaults.joystickMode);
+    this.onCrouchModeCallback?.(defaults.crouchMode);
+    this.onGangRetaliationCallback?.(defaults.gangRetaliation);
+    this.haptics.setEnabled(defaults.vibration);
+    this.applyHudColorScheme(defaults.hudColorScheme);
+    this.applyTouchMode(defaults.touchControls);
+    this.menus.setSettings(this.save.state.settings);
+    this.syncWeatherMenu();
+    this.hud.addToast('Alle Einstellungen zurückgesetzt.', 'success', 2400);
   }
 
   private updateTouchVisibility(): void {

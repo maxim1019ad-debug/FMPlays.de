@@ -23,6 +23,8 @@ export interface HudOptions {
   onPause: () => void;
   /** Hilfe/Tutorial erneut anzeigen (auch per Touch-Button). */
   onHelp?: () => void;
+  /** Tutorial-Banner überspringen (ab v5.8). */
+  onTutorialSkip?: () => void;
   /** Fotomodus starten/beenden (Kamera-Knopf im HUD, auch per Touch). */
   onPhotoMode?: () => void;
   /** Story: Spieler zum aktuellen Navigationsziel teleportieren. */
@@ -117,7 +119,10 @@ export class Hud {
   private readonly missionTimerEl: HTMLElement;
   private readonly missionProgressFill: HTMLSpanElement;
   private readonly tutorialEl: HTMLDivElement;
+  private readonly tutorialProgressEl: HTMLSpanElement;
   private readonly tutorialTextEl: HTMLParagraphElement;
+  private readonly tutorialCloseEl: HTMLButtonElement;
+  private tutorialMode: 'help' | 'step' = 'help';
   private readonly toastsEl: HTMLDivElement;
   private readonly crosshairEl: HTMLDivElement;
   private readonly hitmarkerEl: HTMLDivElement;
@@ -283,12 +288,17 @@ export class Hud {
     this.tutorialEl = make('div', 'wg-tutorial', topCenter);
     this.tutorialEl.hidden = true;
     const tutorialRow = make('div', 'wg-tutorial__row', this.tutorialEl);
+    this.tutorialProgressEl = make('span', 'wg-tutorial__progress', tutorialRow);
+    this.tutorialProgressEl.hidden = true;
     this.tutorialTextEl = make('p', 'wg-tutorial__text', tutorialRow);
-    const tutorialClose = make('button', 'wg-icon-btn wg-tutorial__close', tutorialRow);
-    tutorialClose.type = 'button';
-    tutorialClose.setAttribute('aria-label', 'Tutorial schließen');
-    tutorialClose.textContent = 'OK';
-    tutorialClose.addEventListener('click', () => this.hideTutorial());
+    this.tutorialCloseEl = make('button', 'wg-icon-btn wg-tutorial__close', tutorialRow);
+    this.tutorialCloseEl.type = 'button';
+    this.tutorialCloseEl.setAttribute('aria-label', 'Tutorial schließen');
+    this.tutorialCloseEl.textContent = 'OK';
+    this.tutorialCloseEl.addEventListener('click', () => {
+      if (this.tutorialMode === 'step') options.onTutorialSkip?.();
+      else this.hideTutorial();
+    });
 
     // --- Unterwasser-Filter und Wasserlinie (liegen unter den HUD-Elementen)
     this.waterOverlayEl = make('div', 'wg-water-overlay', this.root);
@@ -473,9 +483,27 @@ export class Hud {
   }
 
   showTutorial(text: string, durationSec = 12): void {
+    this.tutorialMode = 'help';
+    this.tutorialProgressEl.hidden = true;
+    this.tutorialEl.classList.remove('wg-tutorial--step');
     this.tutorialTextEl.textContent = text;
+    this.tutorialCloseEl.setAttribute('aria-label', 'Tutorial schließen');
+    this.tutorialCloseEl.textContent = 'OK';
     this.tutorialEl.hidden = false;
     this.tutorialRemaining = durationSec;
+  }
+
+  /** Kleines Tutorial-Banner für einen Schritt (bleibt, bis die Aktion erledigt ist). */
+  showTutorialStep(text: string, stepIndex: number, total: number): void {
+    this.tutorialMode = 'step';
+    this.tutorialProgressEl.textContent = `Tutorial ${Math.max(1, stepIndex + 1)}/${Math.max(1, total)}`;
+    this.tutorialProgressEl.hidden = false;
+    this.tutorialEl.classList.add('wg-tutorial--step');
+    this.tutorialTextEl.textContent = text;
+    this.tutorialCloseEl.setAttribute('aria-label', 'Tutorial überspringen');
+    this.tutorialCloseEl.textContent = 'Überspringen';
+    this.tutorialEl.hidden = false;
+    this.tutorialRemaining = 0;
   }
 
   hideTutorial(): void {
@@ -874,8 +902,8 @@ export class Hud {
     if (this.disposed) return;
     const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.1) : 0;
 
-    // Tutorial-Timer
-    if (this.tutorialRemaining > 0) {
+    // Tutorial-Timer (nur Hilfe-Hinweis; Schritt-Banner bleiben bis zur Aktion stehen)
+    if (this.tutorialMode === 'help' && this.tutorialRemaining > 0) {
       this.tutorialRemaining -= safeDt;
       if (this.tutorialRemaining <= 0) this.hideTutorial();
     }

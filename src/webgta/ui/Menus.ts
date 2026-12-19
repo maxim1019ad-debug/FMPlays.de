@@ -8,12 +8,14 @@ import type {
   CarCameraRecenter,
   CarView,
   CrouchMode,
+  HudColorScheme,
   JoystickMode,
   LookSensitivity,
   SteeringSensitivity,
   TouchMode,
 } from '../save/SaveManager';
 import { CONTROL_HELP, GAME_SUBTITLE, GAME_TAGLINE, GAME_TITLE, WEBGTA_VERSION } from './content';
+import { controlsBoardFor, controlsBoardLabel } from './controlsBoardData';
 import { PauseMap } from './PauseMap';
 import type { PauseMapModel, PauseMissionItem, PauseTaxiDestination } from './pauseModel';
 import type { MinimapData } from './minimapData';
@@ -51,6 +53,8 @@ export interface MenuSettings {
   voiceVolume?: number;
   /** Freie KI-Gespräche über WebLLM/WebGPU (additiv ab v4.9). */
   llmDialogue?: boolean;
+  /** Farbschema für das HUD (additiv ab v5.8). */
+  hudColorScheme?: HudColorScheme;
 }
 
 export interface MenuStats {
@@ -140,6 +144,12 @@ export interface MenusCallbacks {
   onTaxiTravel?(destination: PauseTaxiDestination): void;
   /** Pause-Menü v3.2: Missionsliste für den Tab „Missionen“. */
   getPauseMissions?(): PauseMissionItem[];
+  /** Farbschema für das HUD (additiv ab v5.8). */
+  onHudColorScheme?(value: HudColorScheme): void;
+  /** Alle Einstellungen zurücksetzen (mit Sicherheitsabfrage, ab v5.8). */
+  onResetAll?(): void;
+  /** Tutorial neu starten (Pausenmenü/Einstellungen, ab v5.8). */
+  onRestartTutorial?(): void;
 }
 
 function formatCash(value: number): string {
@@ -218,6 +228,12 @@ const CROUCH_LABELS: ReadonlyArray<[CrouchMode, string]> = [
   ['toggle', 'Umschalten'],
 ];
 
+const HUD_COLOR_LABELS: ReadonlyArray<[HudColorScheme, string]> = [
+  ['standard', 'Standard'],
+  ['contrast', 'Hoher Kontrast'],
+  ['light', 'Hell'],
+];
+
 function weatherButtonsHtml(): string {
   return WEATHER_KINDS.map(
     (kind: WeatherKind) =>
@@ -288,6 +304,13 @@ function crouchButtonsHtml(): string {
   ).join('');
 }
 
+function hudColorButtonsHtml(): string {
+  return HUD_COLOR_LABELS.map(
+    ([id, label]) =>
+      `<button type="button" class="wg-menu-btn wg-hudcolor-btn" data-wg-hudcolor="${id}">${label}</button>`,
+  ).join('');
+}
+
 function settingsHtml(): string {
   return `
     <div class="wg-menu-settings">
@@ -342,16 +365,20 @@ function settingsHtml(): string {
         <button type="button" class="wg-menu-btn wg-aimassist-btn" role="switch" aria-checked="true" data-wg-aimassist><span class="wg-aimassist-state">An</span></button>
       </div>
       <div class="wg-menu-field">
-        <span class="wg-menu-label">Lenk-Empfindlichkeit</span>
-        <div class="wg-menu-row" role="group" aria-label="Lenk-Empfindlichkeit">${steerButtonsHtml()}</div>
+        <span class="wg-menu-label">Steuerungsempfindlichkeit – Lenken</span>
+        <div class="wg-menu-row" role="group" aria-label="Steuerungsempfindlichkeit Lenken">${steerButtonsHtml()}</div>
       </div>
       <div class="wg-menu-field">
-        <span class="wg-menu-label">Kamera-Empfindlichkeit</span>
-        <div class="wg-menu-row" role="group" aria-label="Kamera-Empfindlichkeit">${lookButtonsHtml()}</div>
+        <span class="wg-menu-label">Steuerungsempfindlichkeit – Kamera</span>
+        <div class="wg-menu-row" role="group" aria-label="Steuerungsempfindlichkeit Kamera">${lookButtonsHtml()}</div>
       </div>
       <div class="wg-menu-field">
-        <span class="wg-menu-label">Kamera Y invertieren</span>
+        <span class="wg-menu-label">Kamera invertieren (Y)</span>
         <button type="button" class="wg-menu-btn wg-inverty-btn" role="switch" aria-checked="false" data-wg-inverty><span class="wg-inverty-state">Aus</span></button>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Farbschema HUD</span>
+        <div class="wg-menu-row wg-menu-row--hudcolor" role="group" aria-label="Farbschema HUD">${hudColorButtonsHtml()}</div>
       </div>
       <div class="wg-menu-field">
         <span class="wg-menu-label">Kamera-Wackeln</span>
@@ -390,6 +417,21 @@ function settingsHtml(): string {
         <button type="button" class="wg-menu-btn wg-llm-btn" role="switch" aria-checked="false" data-wg-llm><span class="wg-llm-state">Aus</span></button>
         <p class="wg-llm-warning">Lädt ein kleines Sprachmodell (Llama 3.2 1B) direkt im Browser: <strong>ca. 0,7 GB Download</strong>, braucht viel Grafikspeicher (VRAM). Auf Handys nur High-End geeignet. Ohne Modell bleiben die festen Antworten; nach 10 s ohne Antwort kommt automatisch der feste Satz.</p>
       </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Tutorial</span>
+        <button type="button" class="wg-menu-btn wg-tutorial-restart">Tutorial neu starten</button>
+      </div>
+      <div class="wg-menu-field wg-reset-wrap">
+        <span class="wg-menu-label">Alles zurücksetzen</span>
+        <button type="button" class="wg-menu-btn wg-menu-btn--danger wg-reset-all">Alles zurücksetzen</button>
+        <div class="wg-reset-confirm" hidden>
+          <p>Wirklich alle Einstellungen zurücksetzen? Spielstand und Fortschritt bleiben erhalten.</p>
+          <div class="wg-menu-row">
+            <button type="button" class="wg-menu-btn wg-menu-btn--danger wg-reset-yes">Ja, zurücksetzen</button>
+            <button type="button" class="wg-menu-btn wg-reset-no">Abbrechen</button>
+          </div>
+        </div>
+      </div>
     </div>`;
 }
 
@@ -427,7 +469,12 @@ export class Menus {
   private readonly pauseMissionsEl: HTMLDivElement;
   private readonly saveInfoEl: HTMLParagraphElement;
   private readonly saveMsgEl: HTMLParagraphElement;
+  private readonly controlsEl: HTMLDivElement;
+  private readonly controlsBodyEl: HTMLDivElement;
+  private readonly controlsSubEl: HTMLParagraphElement;
   private readonly callbacks: MenusCallbacks;
+  private touchActive = false;
+  private controlsOpen = false;
   private pauseMapModel: PauseMapModel | null = null;
   private activeTab = 'karte';
   private weatherKind: WeatherKind = 'clear';
@@ -457,6 +504,7 @@ export class Menus {
           <button type="button" class="wg-menu-btn wg-start-story" hidden>Story fortsetzen</button>
           <button type="button" class="wg-menu-btn wg-start-gallery">Enden-Galerie</button>
           <button type="button" class="wg-menu-btn wg-start-multiplayer">Multiplayer</button>
+          <button type="button" class="wg-menu-btn wg-start-controls">Steuerungstafel</button>
         </div>
         <p class="wg-menu-save-note" hidden>Spielstand gefunden – „Weiter“ lädt deinen letzten Stand.</p>
         <p class="wg-menu-tagline">Start: zu Fuß neben dem Kestrel 240 · Gelbe Marker = Missionen</p>
@@ -475,7 +523,11 @@ export class Menus {
       <div class="wg-menu-panel wg-menu-panel--pause" role="dialog" aria-modal="true" aria-label="Pausenmenü">
         <div class="wg-pause-head">
           <p class="wg-menu-heading">Pause <span class="wg-menu-version">${WEBGTA_VERSION}</span></p>
-          <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-pause-resume">Weiter</button>
+          <div class="wg-pause-head-actions">
+            <button type="button" class="wg-menu-btn wg-pause-controls">Steuerungstafel</button>
+            <button type="button" class="wg-menu-btn wg-pause-tutorial">Tutorial</button>
+            <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-pause-resume">Weiter</button>
+          </div>
         </div>
         <div class="wg-pause-tabs" role="tablist" aria-label="Bereiche im Pausenmenü">
           <button type="button" class="wg-menu-btn wg-pause-tab is-active" role="tab" aria-selected="true" data-wg-tab="karte">Karte</button>
@@ -541,6 +593,28 @@ export class Menus {
         ${helpHtml()}
       </div>`;
     this.root.appendChild(this.pauseEl);
+
+    // --- Steuerungstafel (Overlay, aus Start- und Pausenmenü erreichbar, ab v5.8)
+    this.controlsEl = document.createElement('div');
+    this.controlsEl.className = 'wg-controls-board';
+    this.controlsEl.hidden = true;
+    this.controlsEl.setAttribute('role', 'dialog');
+    this.controlsEl.setAttribute('aria-modal', 'true');
+    this.controlsEl.setAttribute('aria-label', 'Steuerungstafel');
+    this.controlsEl.innerHTML = `
+      <div class="wg-controls-board__box">
+        <div class="wg-controls-board__head">
+          <div>
+            <h3 class="wg-controls-board__title">Steuerungstafel</h3>
+            <p class="wg-controls-board__sub"></p>
+          </div>
+          <button type="button" class="wg-menu-btn wg-controls-board__close">Schließen</button>
+        </div>
+        <div class="wg-controls-board__body"></div>
+      </div>`;
+    this.root.appendChild(this.controlsEl);
+    this.controlsBodyEl = this.query<HTMLDivElement>(this.controlsEl, '.wg-controls-board__body');
+    this.controlsSubEl = this.query<HTMLParagraphElement>(this.controlsEl, '.wg-controls-board__sub');
     this.callbacks = callbacks;
     this.pausePanelEl = this.query<HTMLDivElement>(this.pauseEl, '.wg-menu-panel');
     this.confirmEl = this.query<HTMLDivElement>(this.pauseEl, '.wg-confirm');
@@ -567,6 +641,53 @@ export class Menus {
     this.wireEvents(callbacks);
   }
 
+  /** Handy-/Desktop-Beschriftung der Steuerungstafel umschalten. */
+  setTouchActive(active: boolean): void {
+    if (this.touchActive === active) return;
+    this.touchActive = active;
+    if (this.controlsOpen) this.renderControlsBoard();
+  }
+
+  isControlsBoardOpen(): boolean {
+    return this.controlsOpen;
+  }
+
+  openControlsBoard(): void {
+    this.controlsOpen = true;
+    this.controlsEl.hidden = false;
+    this.renderControlsBoard();
+  }
+
+  closeControlsBoard(): void {
+    if (!this.controlsOpen) return;
+    this.controlsOpen = false;
+    this.controlsEl.hidden = true;
+  }
+
+  private renderControlsBoard(): void {
+    const touch = this.touchActive;
+    this.controlsSubEl.textContent = controlsBoardLabel(touch);
+    const fragment = document.createDocumentFragment();
+    for (const group of controlsBoardFor(touch)) {
+      const section = document.createElement('section');
+      section.className = 'wg-controls-board__group';
+      const heading = document.createElement('h4');
+      heading.textContent = group.title;
+      section.appendChild(heading);
+      const dl = document.createElement('dl');
+      for (const [action, keys] of group.rows) {
+        const dt = document.createElement('dt');
+        dt.textContent = action;
+        const dd = document.createElement('dd');
+        dd.textContent = keys;
+        dl.append(dt, dd);
+      }
+      section.appendChild(dl);
+      fragment.appendChild(section);
+    }
+    this.controlsBodyEl.replaceChildren(fragment);
+  }
+
   /** Hinweis zur automatischen Grafik-Empfehlung beim ersten Start (null = ausblenden). */
   setPresetAutoNote(text: string | null): void {
     for (const el of Array.from(this.root.querySelectorAll<HTMLParagraphElement>('.wg-preset-auto-note'))) {
@@ -580,17 +701,20 @@ export class Menus {
     this.pauseEl.hidden = true;
     this.startOpen = true;
     this.startEl.hidden = false;
+    this.closeControlsBoard();
     this.setHasSave(hasSave);
   }
 
   hideStart(): void {
     this.startOpen = false;
     this.startEl.hidden = true;
+    this.closeControlsBoard();
   }
 
   showPause(): void {
     this.startOpen = false;
     this.startEl.hidden = true;
+    this.closeControlsBoard();
     this.pauseOpen = true;
     this.pauseEl.hidden = false;
     this.confirmEl.hidden = true;
@@ -607,6 +731,7 @@ export class Menus {
 
   hidePause(): void {
     this.pauseOpen = false;
+    this.closeControlsBoard();
     this.pauseEl.hidden = true;
     this.confirmEl.hidden = true;
     this.pausePanelEl.classList.remove('has-confirm');
@@ -882,6 +1007,11 @@ export class Menus {
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
     }
+    for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-hudcolor]'))) {
+      const active = btn.dataset.wgHudcolor === (settings.hudColorScheme ?? 'standard');
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
     for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-steer]'))) {
       const active = btn.dataset.wgSteer === settings.steeringSensitivity;
       btn.classList.toggle('is-active', active);
@@ -1037,8 +1167,33 @@ export class Menus {
     this.query<HTMLButtonElement>(this.startEl, '.wg-start-multiplayer').addEventListener('click', () => {
       callbacks.onMultiplayer?.();
     });
+    this.query<HTMLButtonElement>(this.startEl, '.wg-start-controls').addEventListener('click', (event) => {
+      event.preventDefault();
+      this.openControlsBoard();
+    });
     this.query<HTMLButtonElement>(this.pauseEl, '.wg-pause-multiplayer').addEventListener('click', () => {
       callbacks.onMultiplayer?.();
+    });
+    this.query<HTMLButtonElement>(this.pauseEl, '.wg-pause-controls').addEventListener('click', (event) => {
+      event.preventDefault();
+      this.openControlsBoard();
+    });
+    this.query<HTMLButtonElement>(this.pauseEl, '.wg-pause-tutorial').addEventListener('click', (event) => {
+      event.preventDefault();
+      callbacks.onRestartTutorial?.();
+    });
+    for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('.wg-tutorial-restart'))) {
+      btn.addEventListener('click', (event) => {
+        event.preventDefault();
+        callbacks.onRestartTutorial?.();
+      });
+    }
+    this.query<HTMLButtonElement>(this.controlsEl, '.wg-controls-board__close').addEventListener('click', (event) => {
+      event.preventDefault();
+      this.closeControlsBoard();
+    });
+    this.controlsEl.addEventListener('click', (event) => {
+      if (event.target === this.controlsEl) this.closeControlsBoard();
     });
 
     this.query<HTMLButtonElement>(this.pauseEl, '.wg-pause-resume').addEventListener('click', () => {
@@ -1100,6 +1255,34 @@ export class Menus {
       const target = event.target as HTMLElement | null;
       if (!target) return;
       if (target.closest('.wg-menu-btn')) callbacks.onUiSound?.();
+      const resetAllBtn = target.closest<HTMLButtonElement>('.wg-reset-all');
+      if (resetAllBtn) {
+        const wrap = resetAllBtn.closest<HTMLElement>('.wg-reset-wrap');
+        const confirm = wrap?.querySelector<HTMLElement>('.wg-reset-confirm');
+        if (confirm) confirm.hidden = false;
+        return;
+      }
+      const resetNoBtn = target.closest<HTMLButtonElement>('.wg-reset-no');
+      if (resetNoBtn) {
+        const confirm = resetNoBtn.closest<HTMLElement>('.wg-reset-confirm');
+        if (confirm) confirm.hidden = true;
+        return;
+      }
+      const resetYesBtn = target.closest<HTMLButtonElement>('.wg-reset-yes');
+      if (resetYesBtn) {
+        const confirm = resetYesBtn.closest<HTMLElement>('.wg-reset-confirm');
+        if (confirm) confirm.hidden = true;
+        callbacks.onResetAll?.();
+        return;
+      }
+      const hudColorBtn = target.closest<HTMLButtonElement>('[data-wg-hudcolor]');
+      if (hudColorBtn) {
+        const value = hudColorBtn.dataset.wgHudcolor;
+        if (value === 'standard' || value === 'contrast' || value === 'light') {
+          callbacks.onHudColorScheme?.(value);
+        }
+        return;
+      }
       const presetBtn = target.closest<HTMLButtonElement>('[data-wg-preset]');
       if (presetBtn) {
         const value = presetBtn.dataset.wgPreset;

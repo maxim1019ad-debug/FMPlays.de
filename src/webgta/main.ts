@@ -101,7 +101,14 @@ import { PoliceSystem, WANTED_THRESHOLDS } from './police';
 import { PrisonSystem } from './police/PrisonSystem';
 import { EmergencySystem } from './emergency/EmergencySystem';
 import { findTireHit, type TireTarget } from './vehicle/tires';
-import { SaveManager, createDefaultSave, lookSensitivityFactor, type GameSave, type WeaponsSave } from './save/SaveManager';
+import {
+  START_OWNED_VEHICLE,
+  SaveManager,
+  createDefaultSave,
+  lookSensitivityFactor,
+  type GameSave,
+  type WeaponsSave,
+} from './save/SaveManager';
 import { RuralAmbience } from './rural/RuralAmbience';
 import { activePlayTimeDelta, travelDelta } from './save/playStats';
 import { TrafficSystem, type PlayerVehicleInfo, type TrafficCarKind } from './traffic';
@@ -134,6 +141,8 @@ import { Extras } from './gameplay/Extras';
 import { AchievementManager } from './gameplay/Achievements';
 import { computeMenuStats } from './gameplay/achievementsData';
 import { GameUi } from './ui/GameUi';
+import { FIRST_STEPS_HINT, FIRST_STEPS_REWARD_HINT } from './ui/content';
+import { TUTORIAL_START_BONUS } from './tutorial/tutorialLogic';
 import { MultiplayerManager } from './multiplayer/MultiplayerManager';
 import { readRoomCodeFromUrl, stripRoomCodeFromUrl } from './multiplayer/roomCode';
 import { captureMpAnchor, restoreMpAnchor, type MpPlayerAnchor } from './multiplayer/saveGuard';
@@ -1202,6 +1211,20 @@ async function boot(): Promise<void> {
   // Letzte Position für die Distanz-Statistik (null = noch kein Frame).
   let statsPrevX: number | null = null;
   let statsPrevZ: number | null = null;
+  // Tutorial-Fortschritt (ab v5.8): Baselines werden bei jedem Schrittwechsel zurückgesetzt.
+  let tutorialStepSeen = -1;
+  let tutorialLastX = 0;
+  let tutorialLastZ = 0;
+  let tutorialLastYaw = 0;
+  let tutorialWalkAccum = 0;
+  let tutorialYawAccum = 0;
+  let tutorialJumpSeen = false;
+  const resetTutorialTracking = (): void => {
+    tutorialStepSeen = -1;
+    tutorialWalkAccum = 0;
+    tutorialYawAccum = 0;
+    tutorialJumpSeen = false;
+  };
   // Fahndung-Entkommen-Zähler (v3.2).
   let lastWantedStars = 0;
   let wantedOutcomeAt = -Infinity;
@@ -1582,6 +1605,52 @@ async function boot(): Promise<void> {
         ui.setTouchContext(touchContext);
       }
       ui?.update(dt, performance.now());
+      // Tutorial (ab v5.8): Aktionen des Spielers prüfen und Banner fortschreiben.
+      if (ui?.isPlaying) {
+        const tutorial = save.state.tutorial;
+        const stepIdx = tutorial && !tutorial.completed ? tutorial.step : -1;
+        const pc = player.controller;
+        const act = vehicles.manager.active;
+        const onFoot = !act && !awActive && !milHeliActive && !(train?.isRiding ?? false);
+        if (stepIdx !== tutorialStepSeen) {
+          tutorialStepSeen = stepIdx;
+          tutorialWalkAccum = 0;
+          tutorialYawAccum = 0;
+          tutorialJumpSeen = false;
+        }
+        const dx = pc.position.x - tutorialLastX;
+        const dz = pc.position.z - tutorialLastZ;
+        tutorialLastX = pc.position.x;
+        tutorialLastZ = pc.position.z;
+        let yawDelta = player.camera.yaw - tutorialLastYaw;
+        while (yawDelta > Math.PI) yawDelta -= Math.PI * 2;
+        while (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
+        tutorialLastYaw = player.camera.yaw;
+        if (stepIdx >= 0) {
+          if (stepIdx === 0 && onFoot) tutorialWalkAccum += Math.hypot(dx, dz);
+          if (stepIdx === 1) tutorialYawAccum += Math.abs(yawDelta);
+          if (stepIdx === 2 && !pc.grounded && pc.velocity.y > 0.4) tutorialJumpSeen = true;
+          const missionActive =
+            (missions?.getDebugState().activeId ?? null) !== null ||
+            storyMissions?.isActive() === true ||
+            sideMissions?.isActive() === true ||
+            landStory?.isActive() === true ||
+            (jobs?.getDebugState().activeId ?? null) !== null ||
+            (jobs2?.getDebugState().activeId ?? null) !== null ||
+            story?.isStoryActive() === true;
+          ui.updateTutorial({
+            walkedOnFoot: stepIdx === 0 && tutorialWalkAccum >= 3.5,
+            lookedAround: stepIdx === 1 && tutorialYawAccum >= 0.35,
+            jumped: stepIdx === 2 && tutorialJumpSeen,
+            enteredVehicle: stepIdx === 3 && act !== null && act !== undefined && !act.physics.destroyed,
+            droveVehicle:
+              stepIdx === 4 && act !== null && act !== undefined && !act.physics.destroyed && act.physics.speed >= 2.5,
+            mapOpened: ui.hud.isBigMapOpen(),
+            routeSet: stepIdx === 7 && save.state.phone.waypoint !== null,
+            missionStarted: stepIdx === 8 && missionActive,
+          });
+        }
+      }
       perf.updateOverlay(dt);
 
       hudAccumulator += dt;
@@ -1818,6 +1887,7 @@ async function boot(): Promise<void> {
   applyOutfit(save.state.appearance?.outfit ?? 'klassik');
 
   const resetToNewGameState = (): void => {
+    resetTutorialTracking();
     prison?.forceClose();
     appearance?.closePanel();
     interiors?.forceLeave();
@@ -2813,16 +2883,19 @@ async function boot(): Promise<void> {
     onStartNew: () => {
       statsPrevX = null;
       statsPrevZ = null;
+      resetTutorialTracking();
       resetToNewGameState();
     },
     onContinue: (state) => {
       statsPrevX = null;
       statsPrevZ = null;
+      resetTutorialTracking();
       restoreFromSave(state);
     },
     onRestart: () => {
       statsPrevX = null;
       statsPrevZ = null;
+      resetTutorialTracking();
       resetToNewGameState();
     },
     onAimAssist: (enabled) => {
@@ -2875,6 +2948,34 @@ async function boot(): Promise<void> {
       } else if (ui.isPlaying && !ui.isPaused && !ui.menus.isOpen()) {
         photoMode.enter();
       }
+    },
+    onTutorialFinished: ({ skipped }) => {
+      const tutorial = save.state.tutorial;
+      if (!tutorial.bonusGranted) {
+        player.controller.addCash(TUTORIAL_START_BONUS);
+        save.updatePlayer({ cash: player.controller.cash });
+        if (!save.state.garage.owned.includes(START_OWNED_VEHICLE)) {
+          save.addOwnedVehicle(START_OWNED_VEHICLE);
+        }
+        save.updateTutorial({ bonusGranted: true });
+        bus.emit('onCashTransaction', { label: 'Startpaket Tutorial', amount: TUTORIAL_START_BONUS, kind: 'reward' });
+      }
+      bus.emit('onNotification', {
+        text: FIRST_STEPS_HINT,
+        tone: 'success',
+        durationMs: 9000,
+      });
+      bus.emit('onNotification', {
+        text: skipped
+          ? `Tutorial übersprungen – Startauto Kestrel 240 steht am Start bereit.`
+          : FIRST_STEPS_REWARD_HINT,
+        tone: 'info',
+        durationMs: 6500,
+      });
+      save.save('manual');
+    },
+    onTutorialRestarted: () => {
+      resetTutorialTracking();
     },
   });
   ui.setMinimapData(world.minimap);
