@@ -26,6 +26,7 @@ export type InteriorId =
   | 'arcadeHall'
   | 'clothingShop'
   | 'barberShop'
+  | 'moebelhaus'
   | 'landBarn'
   | 'landInn'
   | 'landRast'
@@ -51,6 +52,7 @@ export type InteriorTheme =
   | 'arcade'
   | 'clothing'
   | 'barber'
+  | 'moebel'
   | 'barn'
   | 'inn'
   | 'rasthof'
@@ -82,6 +84,8 @@ export interface InteriorDef {
   minigame?: 'bowling' | 'darts' | 'billiards' | 'arcade';
   /** Öffnet an der Theke Bekleidungsgeschäft bzw. Friseur (ab v5.6). */
   appearanceShop?: 'clothing' | 'barber';
+  /** Öffnet an der Theke den Möbelkatalog für die eigene Wohnung (ab v6.3). */
+  furnitureStore?: boolean;
   npcName: string;
   npcRole: string;
   npcLine: string;
@@ -471,6 +475,26 @@ export const INTERIORS: readonly InteriorDef[] = [
     width: 13,
     depth: 11,
     height: 3.6,
+  },
+  {
+    id: 'moebelhaus',
+    name: 'Möbelhaus Wohnraum',
+    shortName: 'Möbel',
+    district: 'Eisenkai',
+    doorX: -234,
+    doorZ: 240,
+    doorYaw: Math.PI / 2,
+    radius: 3.4,
+    color: 0xffb36b,
+    accent: '#ffb36b',
+    furnitureStore: true,
+    npcName: 'Herr Lehmann',
+    npcRole: 'Einrichtungsberater',
+    npcLine: '„Sofa, Tisch, Bett und mehr – bestell an der Theke für deine Wohnung.“',
+    theme: 'moebel',
+    width: 16,
+    depth: 13,
+    height: 4.4,
   },
   {
     id: 'landBarn',

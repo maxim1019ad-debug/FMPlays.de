@@ -69,6 +69,7 @@ import type { World } from '../world';
 import type { Autohaus } from './Autohaus';
 import type { Shops } from './Shops';
 import {
+  SAFEHOUSE_BY_ID,
   SAFEHOUSE_SLEEP_HOURS,
   SAFEHOUSES,
   evaluateSafehouseEnter,
@@ -81,11 +82,30 @@ import {
 } from './safehouseData';
 import {
   applySafehouseDeco,
+  applySafehouseLamp,
+  applySafehouseTv,
   buildSafehouseRoom,
   currentSafehouseDecoLabel,
   disposeSafehouseRoom,
+  setSafehouseFurnitureSelection,
+  updateSafehouseFurniture,
   type BuiltSafehouse,
 } from './safehouseRooms';
+import {
+  FURNITURE_DEFS,
+  TV_NEWS_PROGRAM,
+  eatInKitchen,
+  getFurnitureColor,
+  getFurnitureDef,
+  moveFurnitureItem,
+  orderFurniture,
+  removeFurnitureItem,
+  rotateFurnitureItem,
+  tvNewsHeadline,
+  type FurnitureItem,
+  type FurnitureType,
+} from './furnitureData';
+import { createFurnitureObject } from './furnitureRooms';
 import './safehouses.css';
 import {
   INTERIORS,
@@ -256,6 +276,10 @@ const PALETTES: Readonly<Record<InteriorTheme, RoomPalette>> = {
   arcade: {
     floor: 0x151826, wall: 0x1a2038, ceiling: 0x0e1120, accent: 0x35d7ff,
     counter: 0x1f2540, counterTop: 0x35d7ff, light: 0xe6f7ff, uniform: 0x1f3a6b, skin: 0xe2b18a,
+  },
+  moebel: {
+    floor: 0xc9a678, wall: 0xf2e6d4, ceiling: 0xf7efe2, accent: 0xffb36b,
+    counter: 0x6f4426, counterTop: 0xffb36b, light: 0xfff1d8, uniform: 0x7a5236, skin: 0xe2b18a, tile: true,
   },
 };
 
@@ -502,6 +526,10 @@ function buildGuestFigure(def: AmbientGuestDef, halfW: number, halfD: number, in
   group.rotation.y = def.facing;
   group.scale.setScalar(def.scale);
   return { group, pivot, baseX, baseZ, baseFacing: def.facing, phase: index * 1.7 + def.facing };
+}
+
+function offsetSafePoster(halfD: number): number {
+  return halfD - 0.14;
 }
 
 function buildRoom(def: InteriorDef): BuiltInterior {
@@ -1494,6 +1522,43 @@ function buildRoom(def: InteriorDef): BuiltInterior {
     }
   }
 
+  if (def.theme === 'moebel') {
+    // Möbelhaus Wohnraum (ab v6.3): Ausstellungsstücke aus dem Katalog verteilt im Raum.
+    const displays: Array<{ type: FurnitureType; color: string; x: number; z: number; rot: number }> = [
+      { type: 'sofa', color: '#3f6fa8', x: -halfW + 2.2, z: -0.4, rot: Math.PI / 2 },
+      { type: 'table', color: '#8a5a36', x: -halfW + 2.2, z: 2.4, rot: 0 },
+      { type: 'bed', color: '#8a929c', x: halfW - 2.2, z: -1.6, rot: Math.PI / 2 },
+      { type: 'shelf', color: '#e8e4dc', x: halfW - 4.0, z: -halfD + 1.1, rot: 0 },
+      { type: 'kitchen', color: '#22252b', x: -1.6, z: -halfD + 1.2, rot: 0 },
+      { type: 'lamp', color: '#ffcf8a', x: 2.6, z: 1.6, rot: 0 },
+      { type: 'chair', color: '#b8433c', x: -1.2, z: 2.2, rot: 0 },
+      { type: 'plant', color: '#2e8b4a', x: 4.4, z: 3.4, rot: 0 },
+      { type: 'rug', color: '#8a3a3a', x: 0.4, z: 0.6, rot: 0 },
+      { type: 'poster', color: '#ff5fa2', x: 4.0, z: offsetSafePoster(halfD), rot: 0 },
+    ];
+    for (const entry of displays) {
+      const def = getFurnitureDef(entry.type);
+      const obj = createFurnitureObject(entry.type, entry.color);
+      obj.position.set(entry.x, 0, entry.z);
+      obj.rotation.y = entry.rot;
+      scene.add(obj);
+      if (!def.noCollider) solid(colliders, entry.x, entry.z, def.width, def.depth, def.height);
+    }
+    // Kasse auf der Theke
+    addBox(scene, 0.55, 0.4, 0.45, 1.2, 1.32, counterZ, darkMat);
+    addBox(scene, 0.4, 0.28, 0.04, 1.2, 1.65, counterZ - 0.1, new THREE.MeshBasicMaterial({ color: 0xffb36b, toneMapped: false }));
+    const moebelTex = makeTextTexture(
+      [
+        { text: 'MÖBELHAUS WOHNRAUM', size: 46, color: '#fff4e2' },
+        { text: 'Sofa · Tisch · Bett · Lampen · Deko', size: 26, color: '#ffb36b', weight: 700 },
+      ],
+      { width: 720, height: 160, bg: 'rgba(28, 16, 10, 0.94)', border: '#ffb36b' },
+    );
+    const moebelSign = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.05), new THREE.MeshBasicMaterial({ map: moebelTex, toneMapped: false }));
+    moebelSign.position.set(0, h - 0.62, -halfD + 0.14);
+    scene.add(moebelSign);
+  }
+
   if (def.id === 'harborBar') {
     // Dartscheibe an der rechten Wand (ab v4.4): klassische Farben, Fadenkreuz, Oche-Markierung.
     const dx = halfW - 0.2;
@@ -1568,6 +1633,9 @@ export class Interiors {
   private readonly rangeAgainBtn: HTMLButtonElement;
   private nearSafehouseBed = false;
   private nearSafehouseLocker = false;
+  private nearSafehouseTv = false;
+  private nearSafehouseKitchen = false;
+  private nearSafehouseLamp = false;
   private transition: {
     kind: 'enter' | 'leave';
     targetKind: 'interior' | 'safehouse' | 'garage';
@@ -1585,6 +1653,29 @@ export class Interiors {
   private purchaseSafehouseDef: SafehouseDef | null = null;
   private lockerPanelOpen = false;
   private unsubscribeSave: (() => void) | null = null;
+
+  // Einrichtung (ab v6.3): Möbelkatalog, Platzieren per Tippen/Ziehen, Drehen per Knopf.
+  private furniturePanelOpen = false;
+  private furnitureTarget: 'apartment' | 'store' | null = null;
+  private selectedFurnitureId: string | null = null;
+  private furnitureCanvas: HTMLCanvasElement | null = null;
+  private readonly furniturePointerHandlers: Array<{ canvas: HTMLCanvasElement; type: string; fn: EventListener }> = [];
+  private furnitureDrag: { id: string; pointerId: number; moved: boolean } | null = null;
+  private readonly raycaster = new THREE.Raycaster();
+  private readonly floorPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+  private tvOverlayUntil = 0;
+
+  private readonly furnBtn: HTMLButtonElement;
+  private readonly furnEl: HTMLDivElement;
+  private readonly furnTitleEl: HTMLDivElement;
+  private readonly furnSubEl: HTMLDivElement;
+  private readonly furnCashEl: HTMLDivElement;
+  private readonly furnLayoutEl: HTMLDivElement;
+  private readonly furnCatalogEl: HTMLDivElement;
+  private readonly furnMsgEl: HTMLParagraphElement;
+  private readonly tvEl: HTMLDivElement;
+  private readonly tvHeadEl: HTMLDivElement;
+  private readonly tvBodyEl: HTMLDivElement;
 
   private readonly purchaseEl: HTMLDivElement;
   private readonly purchaseTitleEl: HTMLDivElement;
@@ -1827,6 +1918,60 @@ export class Interiors {
       this.closeGaragePanel();
     });
 
+    // Einrichten-Knopf (in der Wohnung sichtbar) + Möbelkatalog-Panel.
+    this.furnBtn = document.createElement('button');
+    this.furnBtn.type = 'button';
+    this.furnBtn.className = 'wg-furniture-open';
+    this.furnBtn.textContent = 'Einrichten';
+    this.furnBtn.hidden = true;
+    this.furnBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!this.currentSafehouseDef) return;
+      if (this.furniturePanelOpen) this.closeFurniturePanel();
+      else this.openFurniturePanel('apartment');
+    });
+    options.root.appendChild(this.furnBtn);
+
+    this.furnEl = document.createElement('div');
+    this.furnEl.className = 'wg-safehouse-panel wg-furniture-panel';
+    this.furnEl.hidden = true;
+    this.furnEl.innerHTML = `
+      <div class="wg-safehouse-panel__head">
+        <div class="wg-safehouse-panel__title">Einrichten</div>
+        <button type="button" class="wg-safehouse-close" aria-label="Schließen">×</button>
+      </div>
+      <div class="wg-furniture-sub"></div>
+      <div class="wg-furniture-cash"></div>
+      <div class="wg-furniture-layout"></div>
+      <div class="wg-furniture-catalog-title">Möbelkatalog</div>
+      <div class="wg-furniture-catalog"></div>
+      <p class="wg-safehouse-panel__msg wg-furniture-msg"></p>`;
+    options.root.appendChild(this.furnEl);
+    this.furnTitleEl = this.furnEl.querySelector<HTMLDivElement>('.wg-safehouse-panel__title')!;
+    this.furnSubEl = this.furnEl.querySelector<HTMLDivElement>('.wg-furniture-sub')!;
+    this.furnCashEl = this.furnEl.querySelector<HTMLDivElement>('.wg-furniture-cash')!;
+    this.furnLayoutEl = this.furnEl.querySelector<HTMLDivElement>('.wg-furniture-layout')!;
+    this.furnCatalogEl = this.furnEl.querySelector<HTMLDivElement>('.wg-furniture-catalog')!;
+    this.furnMsgEl = this.furnEl.querySelector<HTMLParagraphElement>('.wg-furniture-msg')!;
+    this.furnEl.querySelector<HTMLButtonElement>('.wg-safehouse-close')!.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.closeFurniturePanel();
+    });
+
+    // Fernseh-Nachrichten (kurze Szene, Hinweis auf die Fahndung).
+    this.tvEl = document.createElement('div');
+    this.tvEl.className = 'wg-furniture-tv';
+    this.tvEl.hidden = true;
+    this.tvEl.innerHTML = `
+      <div class="wg-furniture-tv__head">Neon Bay Nachrichten</div>
+      <div class="wg-furniture-tv__title"></div>
+      <div class="wg-furniture-tv__body"></div>`;
+    options.root.appendChild(this.tvEl);
+    this.tvHeadEl = this.tvEl.querySelector<HTMLDivElement>('.wg-furniture-tv__title')!;
+    this.tvBodyEl = this.tvEl.querySelector<HTMLDivElement>('.wg-furniture-tv__body')!;
+
     window.addEventListener('keydown', this.handleSafehouseKeyDown);
     this.unsubscribeSave = options.save.subscribe(() => this.refreshSafehouseUi());
     this.refreshSafehouseUi();
@@ -1842,6 +1987,7 @@ export class Interiors {
       this.purchaseSafehouseDef !== null ||
       this.purchaseGarageDef !== null ||
       this.lockerPanelOpen ||
+      this.furniturePanelOpen ||
       this.isPanelOpenInternal()
     );
   }
@@ -2172,6 +2318,9 @@ export class Interiors {
     this.closePurchasePanel();
     this.closeLockerPanel();
     this.closeGaragePanel();
+    this.closeFurniturePanel();
+    this.detachFurniturePointerHandlers();
+    this.tvEl.hidden = true;
     this.sleepFade = null;
     if (this.currentGarageDef) {
       this.performLeaveGarage(this.currentGarageDef, false);
@@ -2436,7 +2585,8 @@ export class Interiors {
       def.autohaus === true ||
       def.flightSchool === true ||
       def.minigame !== undefined ||
-      def.appearanceShop !== undefined;
+      def.appearanceShop !== undefined ||
+      def.furnitureStore === true;
 
     if (!panelOpen) {
       // NPC-Dialog nur, wenn weder Theke noch Ausgang gerade E brauchen.
@@ -2460,6 +2610,10 @@ export class Interiors {
             ? touch
               ? 'Flughafen öffnen'
               : 'E: Flughafen (Flugschule, Hangar, Herausforderungen)'
+            : def.furnitureStore
+            ? touch
+              ? 'Möbelkatalog'
+              : 'E: Möbelkatalog (Möbel für deine Wohnung bestellen)'
             : def.appearanceShop === 'clothing'
               ? touch
                 ? 'Kleidung ansehen'
@@ -2521,6 +2675,10 @@ export class Interiors {
   }
 
   private openCounter(def: InteriorDef): void {
+    if (def.furnitureStore) {
+      this.openFurniturePanel('store');
+      return;
+    }
     if (def.minigame) {
       this.opts.minigames?.open(def.minigame);
       return;
@@ -2803,6 +2961,7 @@ export class Interiors {
   }
 
   private performLeave(def: InteriorDef, playSound: boolean): void {
+    this.closeFurniturePanel();
     this.abortRangeExercise();
     this.nearRange = false;
     this.unregisterRangeTargets();
@@ -2850,10 +3009,8 @@ export class Interiors {
       return;
     }
     if (this.currentSafehouseDef) {
-      if (this.lockerPanelOpen) return;
-      if (this.nearSafehouseLocker) this.openLockerPanel();
-      else if (this.nearSafehouseBed) this.sleepInSafehouse();
-      else if (this.nearExit) this.leave();
+      if (this.lockerPanelOpen || this.furniturePanelOpen) return;
+      this.triggerSafehouseAction();
       return;
     }
     if (this.nearGarageInVehicle && this.nearGarageDef) {
@@ -2864,7 +3021,7 @@ export class Interiors {
       if (this.isPanelOpenInternal()) return;
       const def = this.currentDef;
       if (!def) return;
-      if (this.nearCounter && (def.shopId || def.autohaus || def.flightSchool || def.minigame || def.appearanceShop)) this.openCounter(def);
+      if (this.nearCounter && (def.shopId || def.autohaus || def.flightSchool || def.minigame || def.appearanceShop || def.furnitureStore)) this.openCounter(def);
       else if (this.nearDart) this.opts.minigames?.open('darts');
       else if (this.nearExit) this.leave();
       return;
@@ -2894,7 +3051,8 @@ export class Interiors {
       this.opts.autohaus.isPanelOpen ||
       this.opts.flightSchool?.isPanelOpen === true ||
       this.opts.minigames?.isOpen === true ||
-      this.opts.appearance?.isPanelOpen === true
+      this.opts.appearance?.isPanelOpen === true ||
+      this.furniturePanelOpen
     );
   }
 
@@ -2922,6 +3080,10 @@ export class Interiors {
       event.preventDefault();
       event.stopPropagation();
       this.closeNpcDialogue(true);
+    } else if (this.furniturePanelOpen) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.closeFurniturePanel();
     } else if (this.lockerPanelOpen) {
       event.preventDefault();
       event.stopPropagation();
@@ -2944,16 +3106,29 @@ export class Interiors {
     if (!built) return;
     const pos = this.opts.player.controller.position;
 
+    // TV-Nachrichten nach kurzer Szene wieder ausblenden.
+    if (!this.tvEl.hidden && this.elapsed >= this.tvOverlayUntil) this.tvEl.hidden = true;
+
+    const nearSpot = (spot: { x: number; z: number } | null, range: number): boolean =>
+      spot !== null && Math.hypot(pos.x - spot.x, pos.z - spot.z) <= range;
+    const idle = !this.lockerPanelOpen && !this.furniturePanelOpen;
     this.nearExit = Math.hypot(pos.x - 0, pos.z - (def.depth / 2 - 0.35)) <= 1.6;
-    this.nearSafehouseBed = !this.lockerPanelOpen && Math.hypot(pos.x - built.bed.x, pos.z - built.bed.z) <= 2.1;
-    this.nearSafehouseLocker =
-      !this.lockerPanelOpen && Math.hypot(pos.x - built.locker.x, pos.z - built.locker.z) <= 1.55;
+    this.nearSafehouseBed = idle && nearSpot(built.spots.bed, 2.1);
+    this.nearSafehouseTv = idle && nearSpot(built.spots.tv, 2.0);
+    this.nearSafehouseKitchen = idle && nearSpot(built.spots.kitchen, 2.1);
+    this.nearSafehouseLamp = idle && nearSpot(built.spots.lamp, 1.7);
+    this.nearSafehouseLocker = idle && Math.hypot(pos.x - built.locker.x, pos.z - built.locker.z) <= 1.55;
 
     const touch = this.isTouchUi();
     this.exitBtn.classList.toggle('is-touch', touch);
-    if (this.exitBtn.hidden !== this.lockerPanelOpen) this.exitBtn.hidden = this.lockerPanelOpen;
+    this.furnBtn.classList.toggle('is-touch', touch);
+    const panelOpen = this.lockerPanelOpen || this.furniturePanelOpen;
+    if (this.exitBtn.hidden !== panelOpen) this.exitBtn.hidden = panelOpen;
+    if (this.furnBtn.hidden !== this.lockerPanelOpen) this.furnBtn.hidden = this.lockerPanelOpen;
+    const furnLabel = this.furniturePanelOpen ? 'Fertig' : 'Einrichten';
+    if (this.furnBtn.textContent !== furnLabel) this.furnBtn.textContent = furnLabel;
 
-    if (this.lockerPanelOpen) {
+    if (panelOpen) {
       this.hideHint();
       return;
     }
@@ -2962,17 +3137,46 @@ export class Interiors {
       this.showHint(touch ? 'Kleiderschrank & Waffe' : 'E: Kleiderschrank/Waffenschrank (Outfit, Waffe, Deko)');
     } else if (this.nearSafehouseBed) {
       this.showHint(touch ? 'Schlafen (bis 8:00)' : 'E: Schlafen bis 8:00 Uhr (heilt, Fahndung sinkt)');
+    } else if (this.nearSafehouseTv) {
+      this.showHint(
+        touch
+          ? built.tvOn
+            ? 'Fernseher aus'
+            : 'Fernseher an (Nachrichten)'
+          : built.tvOn
+            ? 'E: Fernseher ausschalten'
+            : 'E: Fernseher einschalten (Nachrichten)',
+      );
+    } else if (this.nearSafehouseKitchen) {
+      this.showHint(touch ? 'Essen (+Leben)' : 'E: Essen aus der Küche (+30 Leben)');
+    } else if (this.nearSafehouseLamp) {
+      this.showHint(
+        touch
+          ? built.lampOn
+            ? 'Lampe aus'
+            : 'Lampe an'
+          : built.lampOn
+            ? 'E: Lampe ausschalten'
+            : 'E: Lampe einschalten',
+      );
     } else if (this.nearExit) {
       this.showHint(touch ? 'Verlassen' : 'E: Verlassen');
     } else {
       this.hideHint();
     }
 
-    if (this.opts.input.wasPressed('interact')) {
-      if (this.nearSafehouseLocker) this.openLockerPanel();
-      else if (this.nearSafehouseBed) this.sleepInSafehouse();
-      else if (this.nearExit) this.leave();
-    }
+    if (this.opts.input.wasPressed('interact')) this.triggerSafehouseAction();
+  }
+
+  /** Eine Aktion in der Wohnung auslösen (Waffenschrank, Bett, TV, Küche, Lampe, Ausgang). */
+  private triggerSafehouseAction(): void {
+    if (!this.currentSafehouseDef) return;
+    if (this.nearSafehouseLocker) this.openLockerPanel();
+    else if (this.nearSafehouseBed) this.sleepInSafehouse();
+    else if (this.nearSafehouseTv) this.toggleSafehouseTv();
+    else if (this.nearSafehouseKitchen) this.eatFromSafehouseKitchen();
+    else if (this.nearSafehouseLamp) this.toggleSafehouseLamp();
+    else if (this.nearExit) this.leave();
   }
 
   private performEnterSafehouse(def: SafehouseDef): void {
@@ -2981,10 +3185,14 @@ export class Interiors {
       built = buildSafehouseRoom(def);
       this.safehouseBuilt.set(def.id, built);
     }
+    this.syncSafehouseFurniture(built, def, this.opts.save.getFurnitureLayout(def.id));
     this.currentDef = null;
     this.currentSafehouseDef = def;
+    this.selectedFurnitureId = null;
+    setSafehouseFurnitureSelection(built, null);
     this.activeColliders.length = 0;
     for (const box of built.colliders) this.activeColliders.push(box);
+    this.attachFurniturePointerHandlers();
 
     // Spielerfigur in die Wohnung holen, Stadt bleibt versteckt.
     built.scene.add(this.opts.player.rig.root);
@@ -3008,6 +3216,8 @@ export class Interiors {
     this.sfx.playBuildingDoor(true);
 
     this.exitBtn.hidden = false;
+    this.furnBtn.hidden = false;
+    this.furnBtn.textContent = 'Einrichten';
     this.bannerTitleEl.textContent = def.name;
     this.bannerSubEl.textContent = `${def.district} · Deine Wohnung · Auto-Speicher`;
     this.bannerEl.hidden = false;
@@ -3025,12 +3235,19 @@ export class Interiors {
     this.opts.save.updatePlayer({ x: exit.x, y: groundY, z: exit.z, heading: exit.yaw });
     this.opts.player.controller.teleport(exit.x, groundY, exit.z, exit.yaw);
     this.opts.player.camera.setYaw(exit.yaw);
+    this.closeFurniturePanel();
+    this.detachFurniturePointerHandlers();
+    this.tvEl.hidden = true;
     this.currentSafehouseDef = null;
     this.activeColliders.length = 0;
     this.nearExit = false;
     this.nearSafehouseBed = false;
     this.nearSafehouseLocker = false;
+    this.nearSafehouseTv = false;
+    this.nearSafehouseKitchen = false;
+    this.nearSafehouseLamp = false;
     this.exitBtn.hidden = true;
+    this.furnBtn.hidden = true;
     this.bannerEl.hidden = true;
     this.hideHint();
     if (playSound) this.sfx.playBuildingDoor(false);
@@ -3091,6 +3308,437 @@ export class Interiors {
       text: `Ausgeschlafen (${sleptText}, 8:00 Uhr) – Leben voll${wantedDropped ? ', Fahndung gesunken' : ''}, Spielstand gespeichert.`,
       tone: 'success',
       durationMs: 3000,
+    });
+  }
+
+  // ------------------------------------------------------------ Einrichtung (v6.3)
+
+  private syncSafehouseFurniture(built: BuiltSafehouse, def: SafehouseDef, items: readonly FurnitureItem[]): void {
+    updateSafehouseFurniture(built, def, items);
+    if (this.currentSafehouseDef?.id === def.id) {
+      this.activeColliders.length = 0;
+      for (const box of built.colliders) this.activeColliders.push(box);
+    }
+    if (this.selectedFurnitureId && !built.furniture.some((item) => item.id === this.selectedFurnitureId)) {
+      this.selectedFurnitureId = null;
+    }
+    setSafehouseFurnitureSelection(built, this.selectedFurnitureId);
+  }
+
+  private openFurniturePanel(target: 'apartment' | 'store'): void {
+    if (target === 'apartment' && !this.currentSafehouseDef) return;
+    this.closeLockerPanel();
+    this.furnitureTarget = target;
+    this.furniturePanelOpen = true;
+    this.furnEl.hidden = false;
+    this.furnMsgEl.textContent = '';
+    this.furnMsgEl.className = 'wg-safehouse-panel__msg wg-furniture-msg';
+    if (target === 'store') {
+      const owned = this.opts.save.state.safehouses.owned;
+      if (owned.length === 0) {
+        this.furnMsgEl.textContent = 'Du besitzt noch keine Wohnung. Kaufe zuerst eine Wohnungstür in der Stadt.';
+        this.furnMsgEl.className = 'wg-safehouse-panel__msg wg-furniture-msg is-warn';
+      }
+    }
+    this.renderFurniturePanel();
+    this.hideHint();
+  }
+
+  private closeFurniturePanel(): void {
+    if (!this.furniturePanelOpen && this.furnEl.hidden) return;
+    this.furniturePanelOpen = false;
+    this.furnitureDrag = null;
+    this.furnEl.hidden = true;
+    this.furnitureTarget = null;
+    this.selectedFurnitureId = null;
+    if (this.currentSafehouseDef) {
+      const built = this.safehouseBuilt.get(this.currentSafehouseDef.id);
+      if (built) setSafehouseFurnitureSelection(built, null);
+    }
+  }
+
+  private renderFurniturePanel(): void {
+    const target = this.furnitureTarget;
+    if (!target) return;
+    const controller = this.opts.player.controller;
+    const last = this.opts.save.lastSafehouse;
+    const roomDef =
+      target === 'apartment' ? this.currentSafehouseDef : last ? SAFEHOUSE_BY_ID[last] : null;
+    const built = this.currentSafehouseDef ? this.safehouseBuilt.get(this.currentSafehouseDef.id) : undefined;
+    this.furnTitleEl.textContent = target === 'store' ? 'Möbelhaus Wohnraum' : 'Einrichten';
+    this.furnSubEl.textContent = roomDef
+      ? target === 'store'
+        ? `Lieferung in deine Wohnung: ${roomDef.name}`
+        : `${roomDef.name} · Antippen wählt, Ziehen verschiebt, Knopf dreht`
+      : 'Noch keine Wohnung im Besitz';
+    this.furnCashEl.textContent = `Konto: ${Math.round(controller.cash)} $`;
+
+    // Liste der platzierten Möbel (nur in der eigenen Wohnung).
+    this.furnLayoutEl.replaceChildren();
+    this.furnLayoutEl.hidden = target !== 'apartment';
+    if (target === 'apartment' && built && roomDef) {
+      const title = document.createElement('div');
+      title.className = 'wg-furniture-catalog-title';
+      title.textContent = `Im Raum (${built.furniture.length})`;
+      this.furnLayoutEl.appendChild(title);
+      const list = document.createElement('div');
+      list.className = 'wg-furniture-items';
+      for (const item of built.furniture) {
+        const def = getFurnitureDef(item.type);
+        const color = getFurnitureColor(def, item.color);
+        const row = document.createElement('div');
+        row.className = `wg-furniture-item${item.id === this.selectedFurnitureId ? ' is-selected' : ''}`;
+        const swatch = document.createElement('span');
+        swatch.className = 'wg-furniture-swatch';
+        swatch.style.background = color.hex;
+        const label = document.createElement('span');
+        label.className = 'wg-furniture-item__name';
+        label.textContent = `${def.name} · ${color.label}`;
+        const pick = document.createElement('button');
+        pick.type = 'button';
+        pick.className = 'wg-furniture-item__pick';
+        pick.textContent = item.id === this.selectedFurnitureId ? 'Ausgewählt' : 'Wählen';
+        pick.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          this.selectFurnitureItem(item.id);
+        });
+        row.append(swatch, label, pick);
+        list.appendChild(row);
+      }
+      this.furnLayoutEl.appendChild(list);
+      if (this.selectedFurnitureId) {
+        const actions = document.createElement('div');
+        actions.className = 'wg-furniture-actions';
+        const rotate = document.createElement('button');
+        rotate.type = 'button';
+        rotate.className = 'wg-furniture-action';
+        rotate.textContent = 'Drehen 45°';
+        rotate.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          this.rotateSelectedFurniture();
+        });
+        const remove = document.createElement('button');
+        remove.type = 'button';
+        remove.className = 'wg-furniture-action is-danger';
+        remove.textContent = 'Entfernen';
+        remove.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          this.removeSelectedFurniture();
+        });
+        actions.append(rotate, remove);
+        this.furnLayoutEl.appendChild(actions);
+      }
+    }
+
+    // Katalog: jede Art in mehreren Farben mit Preis.
+    const fragment = document.createDocumentFragment();
+    for (const def of FURNITURE_DEFS) {
+      const card = document.createElement('div');
+      card.className = 'wg-furniture-card';
+      const head = document.createElement('div');
+      head.className = 'wg-furniture-card__head';
+      const name = document.createElement('span');
+      name.className = 'wg-furniture-card__name';
+      name.textContent = def.name;
+      const price = document.createElement('span');
+      price.className = 'wg-furniture-card__price';
+      price.textContent = `${def.price} $`;
+      head.append(name, price);
+      const colors = document.createElement('div');
+      colors.className = 'wg-furniture-colors';
+      for (const color of def.colors) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'wg-furniture-color';
+        btn.dataset.type = def.type;
+        btn.dataset.color = color.id;
+        btn.disabled = controller.cash < def.price || !roomDef;
+        btn.title = `${def.name} ${color.label} – ${def.price} $`;
+        const dot = document.createElement('span');
+        dot.className = 'wg-furniture-swatch';
+        dot.style.background = color.hex;
+        const text = document.createElement('span');
+        text.textContent = `${color.label} · ${def.price} $`;
+        btn.append(dot, text);
+        btn.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          this.orderFurnitureFromPanel(def.type, color.id);
+        });
+        colors.appendChild(btn);
+      }
+      card.append(head, colors);
+      fragment.appendChild(card);
+    }
+    this.furnCatalogEl.replaceChildren(fragment);
+  }
+
+  private furnitureRoomForPanel(): SafehouseDef | null {
+    if (this.furnitureTarget === 'apartment') return this.currentSafehouseDef;
+    const last = this.opts.save.lastSafehouse;
+    return last ? SAFEHOUSE_BY_ID[last] : null;
+  }
+
+  private orderFurnitureFromPanel(type: FurnitureType, colorId: string): void {
+    const roomDef = this.furnitureRoomForPanel();
+    if (!roomDef) {
+      this.setFurnitureMsg('Kaufe zuerst eine Wohnung, um Möbel zu bestellen.', true);
+      return;
+    }
+    const controller = this.opts.player.controller;
+    const items = this.opts.save.getFurnitureLayout(roomDef.id);
+    const result = orderFurniture(roomDef, items, type, colorId, controller.cash);
+    if (!result.ok) {
+      this.setFurnitureMsg(result.message, true);
+      this.renderFurniturePanel();
+      return;
+    }
+    if (result.cashDelta !== 0) controller.addCash(result.cashDelta);
+    this.opts.bus.emit('onCashTransaction', {
+      label: `Möbel: ${getFurnitureDef(type).name}`,
+      amount: result.cashDelta,
+      kind: 'purchase',
+    });
+    this.opts.save.updatePlayer({ cash: controller.cash });
+    this.opts.save.setFurnitureLayout(roomDef.id, result.items);
+    this.opts.save.save('safehouse');
+    const built = this.safehouseBuilt.get(roomDef.id);
+    if (built) {
+      this.syncSafehouseFurniture(built, roomDef, result.items);
+      if (this.currentSafehouseDef?.id === roomDef.id) {
+        this.selectedFurnitureId = result.item.id;
+        setSafehouseFurnitureSelection(built, result.item.id);
+      }
+    }
+    const delivered = this.furnitureTarget === 'store' ? ` · geliefert in ${roomDef.name}` : ' · im Raum platziert';
+    this.setFurnitureMsg(`${result.message}${delivered}`, false);
+    this.opts.bus.emit('onNotification', { text: `${result.message}${delivered}`, tone: 'success', durationMs: 2400 });
+    this.renderFurniturePanel();
+  }
+
+  private setFurnitureMsg(text: string, warn: boolean): void {
+    this.furnMsgEl.textContent = text;
+    this.furnMsgEl.className = `wg-safehouse-panel__msg wg-furniture-msg ${warn ? 'is-warn' : 'is-ok'}`;
+  }
+
+  private selectFurnitureItem(id: string | null): void {
+    this.selectedFurnitureId = id;
+    if (this.currentSafehouseDef) {
+      const built = this.safehouseBuilt.get(this.currentSafehouseDef.id);
+      if (built) setSafehouseFurnitureSelection(built, id);
+    }
+    this.renderFurniturePanel();
+  }
+
+  private rotateSelectedFurniture(): void {
+    const def = this.currentSafehouseDef;
+    const id = this.selectedFurnitureId;
+    if (!def || !id) return;
+    const built = this.safehouseBuilt.get(def.id);
+    if (!built) return;
+    const items = this.opts.save.getFurnitureLayout(def.id);
+    const result = rotateFurnitureItem(def, items, id, 1);
+    if (!result) {
+      this.setFurnitureMsg('Kein Platz zum Drehen – erst etwas wegrücken.', true);
+      return;
+    }
+    this.opts.save.setFurnitureLayout(def.id, result.items);
+    this.opts.save.save('safehouse');
+    this.syncSafehouseFurniture(built, def, result.items);
+    this.setFurnitureMsg('Gedreht (45°).', false);
+    this.renderFurniturePanel();
+  }
+
+  private removeSelectedFurniture(): void {
+    const def = this.currentSafehouseDef;
+    const id = this.selectedFurnitureId;
+    if (!def || !id) return;
+    const built = this.safehouseBuilt.get(def.id);
+    if (!built) return;
+    const items = this.opts.save.getFurnitureLayout(def.id);
+    const next = removeFurnitureItem(items, id);
+    this.selectedFurnitureId = null;
+    this.opts.save.setFurnitureLayout(def.id, next);
+    this.opts.save.save('safehouse');
+    this.syncSafehouseFurniture(built, def, next);
+    this.setFurnitureMsg('Möbelstück entfernt.', false);
+    this.renderFurniturePanel();
+  }
+
+  private attachFurniturePointerHandlers(): void {
+    if (this.furniturePointerHandlers.length > 0) return;
+    const canvas =
+      this.furnitureCanvas ??
+      this.opts.root.querySelector('canvas') ??
+      document.querySelector('canvas');
+    if (!canvas) return;
+    this.furnitureCanvas = canvas;
+    const down = (event: Event) => this.onFurniturePointerDown(event as PointerEvent);
+    const move = (event: Event) => this.onFurniturePointerMove(event as PointerEvent);
+    const up = (event: Event) => this.onFurniturePointerUp(event as PointerEvent);
+    for (const [type, fn] of [
+      ['pointerdown', down],
+      ['pointermove', move],
+      ['pointerup', up],
+      ['pointercancel', up],
+    ] as const) {
+      canvas.addEventListener(type, fn, { capture: true });
+      this.furniturePointerHandlers.push({ canvas, type, fn });
+    }
+  }
+
+  private detachFurniturePointerHandlers(): void {
+    for (const entry of this.furniturePointerHandlers) {
+      entry.canvas.removeEventListener(entry.type, entry.fn, { capture: true });
+    }
+    this.furniturePointerHandlers.length = 0;
+  }
+
+  private furniturePointerNdc(event: PointerEvent): THREE.Vector2 | null {
+    const canvas = this.furnitureCanvas;
+    if (!canvas) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    return new THREE.Vector2(
+      ((event.clientX - rect.left) / rect.width) * 2 - 1,
+      -((event.clientY - rect.top) / rect.height) * 2 + 1,
+    );
+  }
+
+  private onFurniturePointerDown(event: PointerEvent): void {
+    if (!this.furniturePanelOpen || this.furnitureTarget !== 'apartment' || !this.currentSafehouseDef) return;
+    if (this.opts.isPaused?.() === true) return;
+    const built = this.safehouseBuilt.get(this.currentSafehouseDef.id);
+    if (!built) return;
+    const ndc = this.furniturePointerNdc(event);
+    if (!ndc) return;
+    this.raycaster.setFromCamera(ndc, this.opts.camera);
+    const hits = this.raycaster.intersectObjects(built.furnitureGroup.children, true);
+    if (hits.length === 0) return;
+    let object: THREE.Object3D | null = hits[0]!.object;
+    let id: string | null = null;
+    while (object && !id) {
+      const value = object.userData.furnitureId;
+      if (typeof value === 'string') id = value;
+      object = object.parent;
+    }
+    if (!id) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.selectedFurnitureId = id;
+    setSafehouseFurnitureSelection(built, id);
+    this.furnitureDrag = { id, pointerId: event.pointerId, moved: false };
+    const target = event.target;
+    if (target instanceof Element && 'setPointerCapture' in target) {
+      try {
+        (target as HTMLElement).setPointerCapture(event.pointerId);
+      } catch {
+        // Capture ist optional (ältere Browser).
+      }
+    }
+    this.setFurnitureMsg('Ziehen verschiebt das Möbelstück. Drehen per Knopf.', false);
+    this.renderFurniturePanel();
+  }
+
+  private onFurniturePointerMove(event: PointerEvent): void {
+    const drag = this.furnitureDrag;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    if (!this.furniturePanelOpen || this.furnitureTarget !== 'apartment' || !this.currentSafehouseDef) return;
+    const def = this.currentSafehouseDef;
+    const built = this.safehouseBuilt.get(def.id);
+    if (!built) return;
+    const ndc = this.furniturePointerNdc(event);
+    if (!ndc) return;
+    this.raycaster.setFromCamera(ndc, this.opts.camera);
+    const hit = new THREE.Vector3();
+    if (!this.raycaster.ray.intersectPlane(this.floorPlane, hit)) return;
+    const items = this.opts.save.getFurnitureLayout(def.id);
+    const result = moveFurnitureItem(def, items, drag.id, hit.x, hit.z);
+    if (!result) return;
+    event.preventDefault();
+    event.stopPropagation();
+    drag.moved = true;
+    this.opts.save.setFurnitureLayout(def.id, result.items);
+    updateSafehouseFurniture(built, def, result.items);
+    this.activeColliders.length = 0;
+    for (const box of built.colliders) this.activeColliders.push(box);
+    setSafehouseFurnitureSelection(built, drag.id);
+  }
+
+  private onFurniturePointerUp(event: PointerEvent): void {
+    const drag = this.furnitureDrag;
+    if (!drag || drag.pointerId !== event.pointerId) return;
+    this.furnitureDrag = null;
+    if (drag.moved) {
+      this.opts.save.save('safehouse');
+      this.setFurnitureMsg('Verschoben und gespeichert.', false);
+    }
+    if (this.furniturePanelOpen) this.renderFurniturePanel();
+  }
+
+  /** Fernseher: kurze Nachrichtenszene mit Hinweis auf die Fahndung. */
+  private toggleSafehouseTv(): void {
+    const def = this.currentSafehouseDef;
+    if (!def) return;
+    const built = this.safehouseBuilt.get(def.id);
+    if (!built || !built.spots.tv) return;
+    const on = !built.tvOn;
+    applySafehouseTv(built, on);
+    if (!on) {
+      this.tvEl.hidden = true;
+      this.opts.bus.emit('onNotification', { text: 'Fernseher ausgeschaltet', tone: 'info', durationMs: 1500 });
+      return;
+    }
+    const level = Math.max(0, Math.round(this.opts.save.state.wanted.level));
+    const headline = tvNewsHeadline(level);
+    this.tvHeadEl.textContent = headline;
+    this.tvBodyEl.textContent = TV_NEWS_PROGRAM;
+    this.tvEl.classList.toggle('is-wanted', level > 0);
+    this.tvEl.hidden = false;
+    this.tvOverlayUntil = this.elapsed + 7;
+    this.opts.bus.emit('onNotification', {
+      text: `TV-Nachrichten: ${headline}`,
+      tone: level > 0 ? 'warning' : 'info',
+      durationMs: 4200,
+    });
+  }
+
+  /** Küchenzeile: Mahlzeit essen und Leben heilen. */
+  private eatFromSafehouseKitchen(): void {
+    const def = this.currentSafehouseDef;
+    if (!def) return;
+    const built = this.safehouseBuilt.get(def.id);
+    if (!built || !built.spots.kitchen) return;
+    const controller = this.opts.player.controller;
+    const result = eatInKitchen(controller.health);
+    if (result.healed <= 0) {
+      this.opts.bus.emit('onNotification', { text: 'Du bist satt – das Leben ist schon voll.', tone: 'info', durationMs: 1800 });
+      return;
+    }
+    controller.heal(result.healed);
+    this.opts.save.updatePlayer({ health: controller.health });
+    this.opts.save.save('safehouse');
+    this.opts.bus.emit('onNotification', {
+      text: `Mahlzeit aus der Küche (+${result.healed} Leben)`,
+      tone: 'success',
+      durationMs: 2200,
+    });
+  }
+
+  /** Lampe: Licht im Raum an- oder ausschalten. */
+  private toggleSafehouseLamp(): void {
+    const def = this.currentSafehouseDef;
+    if (!def) return;
+    const built = this.safehouseBuilt.get(def.id);
+    if (!built || !built.spots.lamp) return;
+    applySafehouseLamp(built, !built.lampOn);
+    this.opts.bus.emit('onNotification', {
+      text: built.lampOn ? 'Lampe an – warmes Licht' : 'Lampe aus – Raum ist dunkler',
+      tone: 'info',
+      durationMs: 1600,
     });
   }
 
@@ -4080,6 +4728,10 @@ export class Interiors {
     this.purchaseEl.remove();
     this.lockerEl.remove();
     this.garageEl.remove();
+    this.furnBtn.remove();
+    this.furnEl.remove();
+    this.tvEl.remove();
+    this.detachFurniturePointerHandlers();
     this.npcUi.dispose();
     this.sfx.dispose();
   }

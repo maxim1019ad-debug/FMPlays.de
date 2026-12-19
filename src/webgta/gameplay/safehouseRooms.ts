@@ -1,6 +1,12 @@
 import * as THREE from 'three';
 import { boxFromCenter, type WorldBox } from '../player/collision';
 import type { SafehouseDef } from './safehouseData';
+import {
+  FURNITURE_BY_TYPE,
+  furnitureFootprint,
+  type FurnitureItem,
+} from './furnitureData';
+import { buildFurnitureFromItem, disposeObject3D } from './furnitureRooms';
 
 /**
  * Baut die begehbaren Innenräume der 3 Wohnungen (Bude, Meerblick-Wohnung, Penthouse).
@@ -16,14 +22,38 @@ export interface SafehouseDeco {
   variant: number;
 }
 
+export interface SafehouseFurnitureSpots {
+  bed: { x: number; z: number } | null;
+  tv: { x: number; z: number } | null;
+  kitchen: { x: number; z: number } | null;
+  lamp: { x: number; z: number } | null;
+}
+
 export interface BuiltSafehouse {
   scene: THREE.Scene;
+  /** Live-Kollisionen: Wände + Waffenschrank + platzierte Möbel. */
   colliders: WorldBox[];
-  /** Interaktionspunkt Bett (Schlafen). */
-  bed: { x: number; z: number };
+  /** Kollisionen der festen Raumteile (ohne Möbel). */
+  baseColliders: WorldBox[];
+  /** Interaktionspunkte der platzierten Möbel (Nutzen statt Deko). */
+  spots: SafehouseFurnitureSpots;
+  /** Möbelgruppe (wird beim Umstellen neu aufgebaut). */
+  furnitureGroup: THREE.Group;
+  /** Markierung um das ausgewählte Möbelstück beim Einrichten. */
+  selectionRing: THREE.Mesh;
+  /** Aktuelle Einrichtung. */
+  furniture: FurnitureItem[];
+  tvOn: boolean;
+  lampOn: boolean;
   /** Interaktionspunkt Waffenschrank / Deko (Waffe wechseln/Deko). */
   locker: { x: number; z: number };
   deco: SafehouseDeco;
+  ambientLight: THREE.AmbientLight;
+  mainLight: THREE.PointLight;
+  baseAmbient: number;
+  baseMain: number;
+  baseMainColor: number;
+  decoLight: THREE.PointLight;
 }
 
 /** Deko-Farben je Variante: Akzentfarbe, Lampenton, Neonstreifen. */
@@ -223,9 +253,6 @@ export function buildSafehouseRoom(def: SafehouseDef): BuiltSafehouse {
   const wallColor = def.priceClass === 'budget' ? 0xb7a58c : def.priceClass === 'seaview' ? 0xe9e2d4 : 0x25283a;
   const ceilingColor = def.priceClass === 'budget' ? 0x8f8270 : def.priceClass === 'seaview' ? 0xf4efe6 : 0x1c1f2c;
   const wood = standard(0x7a5234, 0.7, 0.08);
-  const darkWood = standard(0x3a2a20, 0.75, 0.08);
-  const fabric = standard(def.priceClass === 'penthouse' ? 0x3b3f5c : 0x6a7f8f, 0.92, 0.02);
-  const sheet = standard(0xf1ece2, 0.9, 0.0);
   const dark = standard(0x14161c, 0.7, 0.2);
   const metal = standard(0x9aa3ad, 0.35, 0.75);
 
@@ -340,7 +367,8 @@ export function buildSafehouseRoom(def: SafehouseDef): BuiltSafehouse {
   scene.add(exitSign);
 
   // Licht: Ambient + Hauptlicht + Deko-Licht
-  scene.add(new THREE.AmbientLight(0xffffff, def.priceClass === 'budget' ? 0.42 : 0.55));
+  const ambientLight = new THREE.AmbientLight(0xffffff, def.priceClass === 'budget' ? 0.42 : 0.55);
+  scene.add(ambientLight);
   const mainLight = new THREE.PointLight(0xffe8cc, def.priceClass === 'penthouse' ? 26 : 20, 0, 2);
   mainLight.position.set(0, h - 0.8, 0.4);
   scene.add(mainLight);
@@ -389,20 +417,6 @@ export function buildSafehouseRoom(def: SafehouseDef): BuiltSafehouse {
     return mesh;
   };
 
-  // Gemeinsames Bett (hinten links) + Nachttisch
-  const bedX = -halfW + 1.3;
-  const bedZ = -halfD + 1.55;
-  const bedWidth = def.priceClass === 'budget' ? 1.0 : 1.9;
-  const bedDepth = 2.1;
-  addProp(bedWidth, 0.42, bedDepth, bedX, bedZ, darkWood, 0.21);
-  addBox(scene, bedWidth - 0.08, 0.18, bedDepth - 0.1, bedX, 0.5, bedZ, sheet);
-  addBox(scene, bedWidth - 0.1, 0.12, 0.55, bedX, 0.62, bedZ - bedDepth / 2 + 0.4, standard(0xdfe8f2, 0.9, 0));
-  // Kissen
-  addBox(scene, bedWidth - 0.36, 0.12, 0.42, bedX, 0.68, bedZ - bedDepth / 2 + 0.62, standard(0xffffff, 0.9, 0));
-  addBox(scene, 0.5, 0.5, 0.42, bedX + bedWidth / 2 + 0.42, 0.25, bedZ - bedDepth / 2 + 0.35, wood);
-  solid(colliders, bedX + bedWidth / 2 + 0.42, bedZ - bedDepth / 2 + 0.35, 0.55, 0.48, 0.55);
-  const bed = { x: bedX, z: bedZ };
-
   // Waffenschrank / Deko-Schrank (vorne rechts, neben der Tür)
   const lockerX = halfW - 1.15;
   const lockerZ = halfD - 2.2;
@@ -422,116 +436,37 @@ export function buildSafehouseRoom(def: SafehouseDef): BuiltSafehouse {
   scene.add(lockerSign);
   const locker = { x: lockerX, z: lockerZ };
 
-  if (def.priceClass === 'budget') {
-    // Kleiner Teppich, TV-Kommode, Kochnische an der rechten Wand, Regal
-    addBox(scene, 2.4, 0.03, 1.6, 0.4, 0.015, 0.6, standard(0x4a5a6b, 0.95, 0));
-    addProp(1.8, 0.5, 0.48, 0.2, -halfD + 0.38, wood, 0.25);
-    solid(colliders, 0.2, -halfD + 0.38, 1.85, 0.53, 0.55);
-    addBox(scene, 1.05, 0.62, 0.06, 0.2, 0.92, -halfD + 0.2, dark);
-    addBox(scene, 0.95, 0.52, 0.02, 0.2, 0.92, -halfD + 0.24, new THREE.MeshBasicMaterial({ color: 0x244a63, toneMapped: false }));
-    // Kochnische rechts vorn
-    addProp(0.65, 0.9, 2.6, halfW - 0.42, -0.4, standard(0xd9d2c4, 0.7, 0.05), 0.45);
-    addBox(scene, 0.72, 0.07, 2.7, halfW - 0.42, 0.93, -0.4, standard(0x3b3f45, 0.4, 0.2));
-    addBox(scene, 0.45, 0.5, 0.55, halfW - 0.42, 1.25, -1.2, metal);
-    // Regal an der Rückwand rechts
-    addProp(1.6, 0.08, 0.35, 1.4, -halfD + 0.3, wood, 1.6, false);
-    for (let i = 0; i < 5; i += 1) {
-      addBox(scene, 0.16, 0.28 + (i % 2) * 0.08, 0.22, 0.78 + i * 0.3, 1.8, -halfD + 0.3, standard([0xc0392b, 0x2e86c1, 0x27ae60, 0xd9a441, 0x8e44ad][i]!, 0.6, 0));
-    }
-    // Hocker
-    addProp(0.45, 0.45, 0.45, -0.9, 1.6, decoAccent, 0.225);
-  } else if (def.priceClass === 'seaview') {
-    // Wohnzimmer: Sofa + Couchtisch + Teppich (rechts), Esstisch am Fenster, Kochnische hinten rechts
-    addBox(scene, 5.2, 0.03, 3.2, 1.0, 0.015, 1.0, standard(0xcfd8dc, 0.95, 0));
-    addProp(2.6, 0.8, 0.95, 1.2, 2.5, fabric, 0.4);
-    addBox(scene, 2.6, 0.5, 0.18, 1.2, 0.75, 2.92, fabric);
-    addProp(1.2, 0.4, 0.65, 1.2, 1.2, wood, 0.2);
-    solid(colliders, 1.2, 1.2, 1.25, 0.7, 0.45);
-    // Fernseher an der rechten Wand
-    addProp(0.3, 0.5, 1.7, halfW - 0.3, 1.0, wood, 0.25);
-    addBox(scene, 0.05, 0.95, 1.6, halfW - 0.27, 1.5, 1.0, dark);
-    addBox(scene, 0.02, 0.82, 1.46, halfW - 0.31, 1.5, 1.0, new THREE.MeshBasicMaterial({ color: 0x284f6b, toneMapped: false }));
-    // Esstisch mit 2 Stühlen vorne links
-    addProp(1.7, 0.08, 0.95, -1.2, 1.0, wood, 0.78);
-    addBox(scene, 0.12, 0.75, 0.12, -1.85, 0.4, 1.0, metal);
-    addBox(scene, 0.12, 0.75, 0.12, -0.55, 0.4, 1.0, metal);
-    solid(colliders, -1.2, 1.0, 1.8, 1.05, 0.82);
-    addProp(0.5, 0.5, 0.5, -1.2, 0.1, decoAccent, 0.25);
-    addProp(0.5, 0.5, 0.5, -1.2, 1.9, decoAccent, 0.25);
-    // Kochnische hinten rechts
-    addProp(3.0, 0.9, 0.65, 1.3, -halfD + 0.42, standard(0xe9e2d4, 0.7, 0.05), 0.45);
-    addBox(scene, 3.1, 0.07, 0.72, 1.3, 0.93, -halfD + 0.42, standard(0x3b3f45, 0.4, 0.2));
-    addBox(scene, 0.65, 0.55, 0.5, 0.4, 1.25, -halfD + 0.42, metal);
-    addBox(scene, 0.7, 1.9, 0.68, 2.5, 0.95, -halfD + 0.42, standard(0xcfd8dc, 0.4, 0.3));
-    // Pflanze
-    const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.22, 0.5, 14), standard(0x8a8078, 0.8, 0.05));
-    pot.position.set(-halfW + 0.7, 0.25, 2.6);
-    scene.add(pot);
-    const leaves = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.5, 10), standard(0x2e8b4a, 0.85, 0));
-    leaves.position.set(-halfW + 0.7, 1.25, 2.6);
-    scene.add(leaves);
-    solid(colliders, -halfW + 0.7, 2.6, 0.6, 0.6, 1.2);
-  } else {
-    // Penthouse: Lounge rechts, große Couch + Sessel + Couchtisch, Bar hinten rechts, Pflanzen, Kronleuchter
-    addBox(scene, 7.0, 0.03, 4.4, 1.8, 0.015, 0.6, standard(0x3a3550, 0.95, 0.02));
-    addProp(3.2, 0.85, 1.05, 1.6, 2.6, standard(0x4b4f78, 0.9, 0.02), 0.42);
-    addBox(scene, 3.2, 0.52, 0.2, 1.6, 0.8, 3.08, standard(0x4b4f78, 0.9, 0.02));
-    addProp(1.0, 0.8, 0.95, -0.6, 2.5, standard(0x5b3f6b, 0.9, 0.02), 0.4);
-    addProp(1.6, 0.42, 0.85, 1.4, 1.2, darkWood, 0.21);
-    solid(colliders, 1.4, 1.2, 1.65, 0.9, 0.46);
-    addBox(scene, 0.7, 0.06, 0.5, 1.4, 0.46, 1.2, decoNeon);
-    // Bar hinten rechts
-    addProp(4.0, 1.05, 0.8, halfW - 2.6, -halfD + 1.0, standard(0x241c2e, 0.5, 0.2), 0.52);
-    addBox(scene, 4.15, 0.09, 0.95, halfW - 2.6, 1.09, -halfD + 1.0, decoAccent);
-    for (let i = 0; i < 4; i += 1) {
-      const stool = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.1, 14), standard(0x4b4f78, 0.7, 0.1));
-      stool.position.set(halfW - 4.1 + i * 1.0, 0.72, -halfD + 1.75);
-      scene.add(stool);
-      addBox(scene, 0.07, 0.68, 0.07, halfW - 4.1 + i * 1.0, 0.34, -halfD + 1.75, metal);
-      solid(colliders, halfW - 4.1 + i * 1.0, -halfD + 1.75, 0.4, 0.4, 0.8);
-    }
-    // Flaschenregal an der Rückwand hinter der Bar
-    addBox(scene, 4.0, 1.7, 0.14, halfW - 2.6, 2.0, -halfD + 0.16, standard(0x1c1424, 0.8, 0.1));
-    const bottleColors = [0x3fa34d, 0xd9a441, 0xc0392b, 0x2e86c1, 0xe8e8ea, 0x8e44ad];
-    for (let row = 0; row < 2; row += 1) {
-      for (let i = 0; i < 11; i += 1) {
-        if ((i * 3 + row) % 4 === 0) continue;
-        const bottle = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.05, 0.06, 0.32, 8),
-          standard(bottleColors[(i + row) % bottleColors.length]!, 0.3, 0.2),
-        );
-        bottle.position.set(halfW - 4.3 + i * 0.34, 1.45 + row * 0.5, -halfD + 0.3);
-        scene.add(bottle);
-      }
-    }
-    // Pflanzen
-    for (const [px, pz] of [[-halfW + 0.7, 2.9], [halfW - 0.8, 2.8]] as const) {
-      const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.25, 0.62, 14), standard(0x3a3f47, 0.75, 0.1));
-      pot.position.set(px, 0.31, pz);
-      scene.add(pot);
-      const leaves = new THREE.Mesh(new THREE.ConeGeometry(0.62, 1.7, 10), standard(0x2e8b4a, 0.85, 0));
-      leaves.position.set(px, 1.45, pz);
-      scene.add(leaves);
-      solid(colliders, px, pz, 0.75, 0.75, 1.3);
-    }
-    // Kronleuchter
-    const chandelier = new THREE.Mesh(
-      new THREE.SphereGeometry(0.42, 18, 12),
-      new THREE.MeshBasicMaterial({ color: 0xffe2a8, toneMapped: false }),
-    );
-    chandelier.position.set(0.2, h - 1.05, 0.6);
-    scene.add(chandelier);
-    const chLight = new THREE.PointLight(0xffd27a, 14, 18, 2);
-    chLight.position.set(0.2, h - 1.15, 0.6);
-    scene.add(chLight);
-    // Neonlinie an der Rückwand
-    addBox(scene, w * 0.55, 0.06, 0.05, -halfW * 0.1, h - 0.22, -halfD + 0.07, decoNeon);
-  }
+  // Möbelgruppe + Markierung fürs Einrichten (ab v6.3)
+  const furnitureGroup = new THREE.Group();
+  furnitureGroup.name = 'SafehouseFurniture';
+  scene.add(furnitureGroup);
+  const selectionRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.55, 0.66, 28),
+    new THREE.MeshBasicMaterial({
+      color: 0xffd27a,
+      transparent: true,
+      opacity: 0.9,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      toneMapped: false,
+    }),
+  );
+  selectionRing.rotation.x = -Math.PI / 2;
+  selectionRing.position.y = 0.04;
+  selectionRing.visible = false;
+  selectionRing.name = 'FurnitureSelectionRing';
+  scene.add(selectionRing);
 
   const built: BuiltSafehouse = {
     scene,
     colliders,
-    bed,
+    baseColliders: colliders.map((box) => ({ ...box })),
+    spots: { bed: null, tv: null, kitchen: null, lamp: null },
+    furnitureGroup,
+    selectionRing,
+    furniture: [],
+    tvOn: false,
+    lampOn: true,
     locker,
     deco: {
       lights: decoLights,
@@ -539,9 +474,89 @@ export function buildSafehouseRoom(def: SafehouseDef): BuiltSafehouse {
       baseColors: [def.color, DECO_VARIANTS[0]!.neon],
       variant: 0,
     },
+    ambientLight,
+    mainLight,
+    baseAmbient: ambientLight.intensity,
+    baseMain: mainLight.intensity,
+    baseMainColor: mainLight.color.getHex(),
+    decoLight,
   };
   applySafehouseDeco(built, 0);
   return built;
+}
+
+/** Baut die Möbel einer Wohnung neu auf und aktualisiert Kollisionen, Interaktionspunkte und Licht. */
+export function updateSafehouseFurniture(
+  built: BuiltSafehouse,
+  _def: SafehouseDef,
+  items: readonly FurnitureItem[],
+): void {
+  for (const child of [...built.furnitureGroup.children]) {
+    built.furnitureGroup.remove(child);
+    disposeObject3D(child);
+  }
+  built.furniture = items.map((item) => ({ ...item }));
+  built.colliders.length = 0;
+  for (const box of built.baseColliders) built.colliders.push({ ...box });
+  const spots: SafehouseFurnitureSpots = { bed: null, tv: null, kitchen: null, lamp: null };
+  for (const item of built.furniture) {
+    const object = buildFurnitureFromItem(item);
+    built.furnitureGroup.add(object);
+    const def = FURNITURE_BY_TYPE[item.type];
+    if (!def.noCollider) {
+      const { ex, ez } = furnitureFootprint(item.type, item.rot);
+      built.colliders.push(boxFromCenter(item.x, def.height / 2, item.z, ex * 2, def.height, ez * 2));
+    }
+    if (item.type === 'bed' && !spots.bed) spots.bed = { x: item.x, z: item.z };
+    if (item.type === 'tv' && !spots.tv) spots.tv = { x: item.x, z: item.z };
+    if (item.type === 'kitchen' && !spots.kitchen) spots.kitchen = { x: item.x, z: item.z };
+    if (item.type === 'lamp' && !spots.lamp) spots.lamp = { x: item.x, z: item.z };
+  }
+  built.spots = spots;
+  if (built.tvOn) applySafehouseTv(built, true);
+  applySafehouseLamp(built, built.lampOn);
+  if (built.selectionRing.visible) {
+    const selected = built.furnitureGroup.children.find((child) => child.userData.furnitureId === built.selectionRing.userData.selectedId);
+    if (selected) built.selectionRing.position.set(selected.position.x, 0.04, selected.position.z);
+    else built.selectionRing.visible = false;
+  }
+}
+
+/** Zeigt/versteckt die Auswahl-Markierung um ein Möbelstück. */
+export function setSafehouseFurnitureSelection(built: BuiltSafehouse, itemId: string | null): void {
+  const selected = itemId ? built.furniture.find((item) => item.id === itemId) : undefined;
+  if (!selected) {
+    built.selectionRing.visible = false;
+    built.selectionRing.userData.selectedId = null;
+    return;
+  }
+  built.selectionRing.userData.selectedId = selected.id;
+  built.selectionRing.position.set(selected.x, 0.04, selected.z);
+  built.selectionRing.visible = true;
+}
+
+/** Fernseher an/aus: Bildschirm leuchtet und zeigt die Nachrichtenfarbe. */
+export function applySafehouseTv(built: BuiltSafehouse, on: boolean): void {
+  built.tvOn = on;
+  built.furnitureGroup.traverse((object) => {
+    if (object instanceof THREE.Mesh && object.name === 'FurnitureTvScreen') {
+      const material = object.material;
+      if (material instanceof THREE.MeshStandardMaterial) {
+        material.color.setHex(on ? 0x16324a : 0x0f1a24);
+        material.emissive.setHex(on ? 0x8fd8ff : 0x1d3d55);
+        material.emissiveIntensity = on ? 1.2 : 0.35;
+      }
+    }
+  });
+}
+
+/** Lampe an/aus: Hauptlicht und Deko-Licht wechseln zwischen warm und dunkel-blau. */
+export function applySafehouseLamp(built: BuiltSafehouse, on: boolean): void {
+  built.lampOn = on;
+  built.ambientLight.intensity = built.baseAmbient * (on ? 1 : 0.7);
+  built.mainLight.intensity = built.baseMain * (on ? 1 : 0.22);
+  built.mainLight.color.setHex(on ? built.baseMainColor : 0x4a6cff);
+  built.decoLight.intensity = on ? 10 : 2.5;
 }
 
 /** Wechselt die Deko (Akzentfarbe, Lampenton, Neon) einer Wohnung. */

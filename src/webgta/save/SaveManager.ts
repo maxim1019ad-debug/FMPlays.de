@@ -17,7 +17,14 @@ import {
   type WeaponUpgradeId,
 } from '../player/equipment';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
-import { isSafehouseId, type SafehouseId } from '../gameplay/safehouseData';
+import { SAFEHOUSE_BY_ID, isSafehouseId, type SafehouseId } from '../gameplay/safehouseData';
+import {
+  createDefaultFurnitureSave,
+  sanitizeFurnitureLayout,
+  sanitizeFurnitureSave,
+  type FurnitureItem,
+  type FurnitureSave,
+} from '../gameplay/furnitureData';
 import {
   createDefaultGaragesSave,
   isGarageId,
@@ -488,6 +495,8 @@ export interface GameSave {
   story: StoryState;
   /** Kaufte Wohnungen + letzte Wohnung (additiv, fehlt in alten Spielständen). */
   safehouses: SafehouseSave;
+  /** Einrichtung je Wohnung (additiv, ab v6.3): alte Spielstände laden Standardmöbel. */
+  furniture: FurnitureSave;
   /** NPC-Gespräche (additiv, fehlt in alten Spielständen). */
   npcs: NpcSave;
   /** Nebenjobs, Rennen und Heist "Neon-Bank": Fortschritt, Bestzeiten, aktiver Job (additiv, ab v2.6). */
@@ -853,6 +862,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     garage: { owned: [START_OWNED_VEHICLE], tuning: {} },
     story: createDefaultStoryState(),
     safehouses: { owned: [], last: null },
+    furniture: createDefaultFurnitureSave(),
     npcs: { met: [], completed: [], gifts: [] },
     jobs: createDefaultJobsSave(),
     jobs2: createDefaultJobs2Save(),
@@ -1125,6 +1135,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
       ? safehousesRaw.last
       : null;
   const safehouses: SafehouseSave = { owned: ownedSafehouses, last: lastSafehouse };
+  // Einrichtung (additiv, ab v6.3): fehlt sie in einem alten Spielstand, gibt es Standardmöbel.
+  const furniture: FurnitureSave = sanitizeFurnitureSave(root.furniture);
 
   // NPC-Gespräche (additiv): alte Spielstände ohne npcs bekommen leere Listen.
   const npcsRaw = asRecord(root.npcs);
@@ -1226,6 +1238,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     garage,
     story,
     safehouses,
+    furniture,
     npcs,
     jobs,
     jobs2,
@@ -1834,6 +1847,24 @@ export class SaveManager {
 
   ownsSafehouse(id: SafehouseId): boolean {
     return this.current.safehouses.owned.includes(id);
+  }
+
+  /** Einrichtung einer Wohnung (Kopie der platzierten Möbel). */
+  getFurnitureLayout(id: SafehouseId): FurnitureItem[] {
+    return this.current.furniture.layouts[id].map((item) => ({ ...item }));
+  }
+
+  /** Einrichtung einer Wohnung speichern (bereinigt und begrenzt wie beim Laden). */
+  setFurnitureLayout(id: SafehouseId, items: readonly FurnitureItem[]): void {
+    if (!isSafehouseId(id)) return;
+    const room = SAFEHOUSE_BY_ID[id];
+    this.current.furniture.layouts[id] = sanitizeFurnitureLayout(room, items);
+  }
+
+  /** Einrichtung einer Wohnung auf die Standardmöbel zurücksetzen. */
+  resetFurnitureLayout(id: SafehouseId): void {
+    if (!isSafehouseId(id)) return;
+    this.current.furniture.layouts[id] = sanitizeFurnitureLayout(SAFEHOUSE_BY_ID[id], undefined);
   }
 
   /** NPC wurde angesprochen (true = neu eingetragen). */

@@ -1975,6 +1975,46 @@ export const INTERIOR_NPCS: readonly InteriorNpcDef[] = [
       ]),
     }),
   },
+  /* ---------------------------------------------------- Möbelhaus Wohnraum (v6.3) */
+  {
+    id: 'in-moebel-rita',
+    interior: 'moebelhaus',
+    name: 'Rita Sommer',
+    role: 'Einrichtungsberaterin im Möbelhaus',
+    district: 'Eisenkai · Möbelhaus Wohnraum',
+    bio: 'Kennt jeden Stoff und jede Farbe und berät gern beim Einrichten.',
+    x: -4.6,
+    z: -1.2,
+    facing: Math.PI / 2,
+    pose: 'guest',
+    height: 1.68,
+    model: 1,
+    tint: 0xfff1dc,
+    accent: 0xffb36b,
+    skin: 0xf2cdb0,
+    cloth: 0x8a5a36,
+    accessory: 'none',
+    accentColor: 0xffb36b,
+    dialogue: dlg({
+      start: n('Willkommen im Möbelhaus Wohnraum! An der Theke bestellst du Sofa, Tisch, Bett und Deko für deine Wohnung.', [
+        ['Wie richte ich ein?', 'story'],
+        ['Was gibt es Neues?', 'rumor'],
+        ['Danke.', 'start'],
+      ]),
+      story: n('Bestellte Möbel werden direkt in deine Wohnung geliefert. Drinnen öffnest du mit „Einrichten“ den Katalog, tippst ein Möbel an und ziehst es an seinen Platz. Drehen geht per Knopf.', [
+        ['Und der Fernseher?', 'rumor'],
+        ['Noch ein Tipp?', 'story2'],
+      ]),
+      rumor: n('Bett, Fernseher, Küchenzeile und Lampe sind nicht nur Deko: Schlafen heilt, die Küche macht satt und der Fernseher zeigt die Nachrichten über deine Fahndung.', [
+        ['Gut zu wissen.', 'story'],
+        ['Noch ein Tipp?', 'story2'],
+      ]),
+      story2: n('Ein Tipp: Stell die Möbel nicht zu dicht an die Wände, sonst lässt sich das Sofa nicht mehr drehen. Einfach kurz ein Stück wegrücken und dann drehen.', [
+        ['Danke für den Tipp.', 'start'],
+        ['Bis bald.', 'start'],
+      ]),
+    }),
+  },
 ];
 
 export const INTERIOR_NPCS_BY_ID: Readonly<Record<string, InteriorNpcDef>> = Object.fromEntries(

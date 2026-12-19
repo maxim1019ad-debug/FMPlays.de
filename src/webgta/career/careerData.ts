@@ -10,6 +10,7 @@ import { RACE_TRACK_DEFS, RACE_TRACK_ORDER, formatRaceTime, type RaceTrackId } f
 import { BUSINESS_ORDER } from '../business/businessData';
 import { STORY_MISSION_ORDER } from '../story/missions/storyMissionsData';
 import { KIEZPAKETE } from '../gameplay/extrasData';
+import { countFurnitureItems, countFurnitureTypes } from '../gameplay/furnitureData';
 import {
   COLLECTION_TOTAL,
   PHOTO_MOTIF_TOTAL,
@@ -742,6 +743,8 @@ export function getCareerStats(save: GameSave): CareerStatsSummary {
     { label: 'Firmen', value: `${metrics.businessesOwned}/${BUSINESS_ORDER.length}` },
     { label: 'Sammlung', value: `${collection.found}/${COLLECTION_TOTAL}` },
     { label: 'Foto-Album', value: `${collection.photosFound}/${PHOTO_MOTIF_TOTAL}` },
+    { label: 'Platzierte Möbel', value: String(countFurnitureItems(save.furniture?.layouts)) },
+    { label: 'Möbelarten', value: String(countFurnitureTypes(save.furniture?.layouts)) },
   ];
   return {
     playTimeSec: Math.max(0, stats?.playTimeSec ?? 0),

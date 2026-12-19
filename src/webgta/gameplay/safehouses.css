@@ -305,3 +305,244 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Einrichtung (ab v6.3): Knopf, Katalog-Panel, TV-Nachrichten. */
+
+.wg-furniture-open {
+  position: absolute;
+  right: 16px;
+  bottom: 86px;
+  z-index: 33;
+  appearance: none;
+  min-height: 46px;
+  padding: 10px 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 210, 122, 0.65);
+  background: rgba(7, 11, 22, 0.88);
+  color: #fff3d6;
+  font-family: var(--wg-font, "Segoe UI", system-ui, sans-serif);
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.wg-furniture-open.is-touch {
+  min-height: 54px;
+  min-width: 130px;
+  font-size: 16px;
+}
+
+.wg-furniture-open[hidden] {
+  display: none;
+}
+
+.wg-furniture-panel {
+  width: min(420px, calc(100vw - 16px));
+  bottom: 14%;
+  max-height: calc(100vh - 110px);
+  max-height: calc(100dvh - 110px);
+}
+
+.wg-furniture-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffd27a;
+}
+
+.wg-furniture-cash {
+  margin: 8px 0 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(125, 211, 252, 0.25);
+  font-size: 13px;
+  font-weight: 700;
+  color: #7dffb2;
+}
+
+.wg-furniture-catalog-title {
+  margin: 10px 0 6px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #ffd27a;
+}
+
+.wg-furniture-items {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wg-furniture-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.75);
+  border: 1px solid rgba(125, 211, 252, 0.18);
+}
+
+.wg-furniture-item.is-selected {
+  border-color: rgba(255, 210, 122, 0.8);
+  background: rgba(255, 210, 122, 0.12);
+}
+
+.wg-furniture-item__name {
+  flex: 1 1 auto;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+
+.wg-furniture-item__pick,
+.wg-furniture-action {
+  appearance: none;
+  min-height: 40px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(125, 211, 252, 0.4);
+  background: rgba(15, 23, 42, 0.9);
+  color: #eaf2ff;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.wg-furniture-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.wg-furniture-action {
+  flex: 1 1 0;
+  min-height: 46px;
+  border-color: rgba(255, 210, 122, 0.55);
+  background: rgba(255, 210, 122, 0.14);
+  color: #fff3d6;
+}
+
+.wg-furniture-action.is-danger {
+  border-color: rgba(255, 120, 120, 0.6);
+  background: rgba(255, 120, 120, 0.12);
+  color: #ffd6d6;
+}
+
+.wg-furniture-catalog {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wg-furniture-card {
+  padding: 7px 8px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid rgba(125, 211, 252, 0.16);
+}
+
+.wg-furniture-card__head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.wg-furniture-card__price {
+  color: #ffd27a;
+}
+
+.wg-furniture-colors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.wg-furniture-color {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 40px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(125, 211, 252, 0.35);
+  background: rgba(8, 12, 22, 0.85);
+  color: #eaf2ff;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.wg-furniture-color:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.wg-furniture-swatch {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+}
+
+.wg-furniture-tv {
+  position: absolute;
+  left: 50%;
+  top: 16%;
+  transform: translateX(-50%);
+  z-index: 36;
+  width: min(460px, calc(100vw - 24px));
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 2px solid rgba(143, 216, 255, 0.7);
+  background: rgba(6, 14, 26, 0.94);
+  color: #eaf6ff;
+  font-family: var(--wg-font, "Segoe UI", system-ui, sans-serif);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+  pointer-events: none;
+}
+
+.wg-furniture-tv[hidden] {
+  display: none;
+}
+
+.wg-furniture-tv__head {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #8fd8ff;
+}
+
+.wg-furniture-tv__title {
+  margin-top: 6px;
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.wg-furniture-tv.is-wanted .wg-furniture-tv__title {
+  color: #ffb36b;
+}
+
+.wg-furniture-tv__body {
+  margin-top: 6px;
+  font-size: 12px;
+  color: #b8cbe0;
+}
