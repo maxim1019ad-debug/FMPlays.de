@@ -69,6 +69,7 @@ import {
 import { bustedDurationSec, prisonFine, prisonSentenceSec } from './justice';
 import type { ArrestInfo } from './PrisonSystem';
 import { POLICE_MOTO_ID, SWAT_VAN_ID, registerEmergencyVehicles } from '../emergency/emergencyVehicles';
+import { nearestEmergencyStation } from '../emergency/emergencyLogic';
 
 /** Verbrechen, die Hitze erzeugen (öffentliche Schnittstelle für andere Module, z. B. Verkehr/Fussgänger). */
 export type CrimeKind =
@@ -223,6 +224,8 @@ interface PoliceCar {
   crewTimer: number;
   /** Wie lange das Auto schon (fast) steht, während der Spieler im Auto sitzt. */
   stopTimer: number;
+  /** Notruf-Streife (110): startet an der Wache und steigt auch ohne Fahndung aus. */
+  backup?: boolean;
   /** Effekt-Takt für Qualm/Funken bei platten Reifen. */
   flatFxTimer: number;
 }
@@ -950,12 +953,27 @@ export class PoliceSystem {
     this.heliLastSeenVehicleId = null;
   }
 
-  /** Notruf 110: schickt eine zusätzliche Streife los, ohne die Fahndung zu erhöhen. */
+  /**
+   * Notruf 110: schickt eine zusätzliche Streife von der nächstgelegenen Polizeiwache
+   * zum Einsatzort (ohne die Fahndung zu erhöhen). Die Streife fährt mit Blaulicht/Sirene
+   * selbstständig hin; erst am Spieler steigen die Beamten aus.
+   */
   requestBackup(): boolean {
     if (this.disposed) return false;
-    const mode = this.wantedSystem.level > 0 ? 'pursue' : 'patrol';
-    if (this.spawnPatrolOrPursuit(mode)) return true;
-    return this.spawnPatrolOrPursuit(mode);
+    const car = this.findFreeCar();
+    if (!car) return false;
+    const station = nearestEmergencyStation('police', this.poseX, this.poseZ);
+    const fromStation = pickLaneSpawn(this.graph, station.x, station.z, 0, 46, this.random, this.collectAvoid());
+    const spawn = fromStation ?? pickLaneSpawn(this.graph, this.poseX, this.poseZ, 46, 100, this.random, this.collectAvoid());
+    if (!spawn) return false;
+    this.activateCar(car, spawn.x, spawn.z, spawn.heading, 'pursue');
+    car.backup = true;
+    if (this.wantedSystem.level < 1) {
+      // Auch ohne Fahndung steigt ein Beamter am Einsatzort aus.
+      car.crew = 1;
+      car.crewTimer = 0.8;
+    }
+    return true;
   }
 
   // ------------------------------------------------------------ Fester Simulationsschritt
@@ -2225,10 +2243,12 @@ export class PoliceSystem {
    */
   private updateCrewDeploy(step: number): void {
     const level = this.wantedSystem.level;
-    if (level < 1) return;
+    const hasBackupCrew = this.cars.some((car) => car.active && car.backup === true && car.crew > 0);
+    if (level < 1 && !hasBackupCrew) return;
     for (let i = 0; i < this.cars.length; i += 1) {
       const car = this.cars[i]!;
       if (!car.active || car.mode === 'wreck' || car.mode === 'inactive') continue;
+      if (level < 1 && car.backup !== true) continue;
       if (car.crew <= 0) continue;
       const dist = Math.hypot(car.physics.x - this.poseX, car.physics.z - this.poseZ);
       const playerInVehicle = !this.poseOnFoot;
@@ -2312,6 +2332,7 @@ export class PoliceSystem {
     car.target.center.set(x, 0.9, z);
     car.active = true;
     car.mode = mode;
+    car.backup = false;
     car.thinkTimer = this.random() * 0.12;
     car.repathTimer = 0;
     car.stuckTimer = 0;
@@ -2345,6 +2366,7 @@ export class PoliceSystem {
   private deactivateCar(car: PoliceCar): void {
     car.active = false;
     car.mode = 'inactive';
+    car.backup = false;
     car.crew = 0;
     car.crewTimer = 0;
     car.stopTimer = 0;

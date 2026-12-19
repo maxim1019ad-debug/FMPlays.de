@@ -127,3 +127,78 @@ export function emergencyReward(service: EmergencyService, playerDrove: boolean)
   if (!playerDrove) return 0;
   return EMERGENCY_REWARD[service] ?? 0;
 }
+
+// ------------------------------------------------------------ Wachen und Anfahrt (ab v4.6)
+
+/** Dienst, der eine Wache/ein Krankenhaus besitzt. */
+export type StationService = 'fire' | 'ambulance' | 'police';
+
+export interface EmergencyStation {
+  id: string;
+  name: string;
+  service: StationService;
+  x: number;
+  z: number;
+}
+
+/** Startpunkte der Notdienste (passend zu den POIs in cityPlan.ts). */
+export const EMERGENCY_STATIONS: readonly EmergencyStation[] = [
+  { id: 'rettungswache', name: 'Rettungswache Lagune', service: 'fire', x: 200, z: 200 },
+  { id: 'neon-medical', name: 'Neon Medical Center', service: 'ambulance', x: -280, z: -280 },
+  { id: 'revier-1', name: 'Polizeihauptwache Neon Heights', service: 'police', x: -120, z: -120 },
+  { id: 'hafenwache', name: 'Polizei Hafenwache', service: 'police', x: -280, z: 200 },
+];
+
+/** Tempo des Einsatzfahrzeugs auf der Anfahrt (Meter pro Sekunde). */
+export const EMERGENCY_DRIVE_SPEED = 15;
+/** Ab diesem Abstand zum Einsatzort gilt das Fahrzeug als angekommen. */
+export const EMERGENCY_ARRIVE_RADIUS = 7;
+
+/** Nächstgelegene Wache für einen Dienst (deterministisch, ohne Weltzugriff). */
+export function nearestEmergencyStation(service: StationService, x: number, z: number): EmergencyStation {
+  const safeX = Number.isFinite(x) ? x : 0;
+  const safeZ = Number.isFinite(z) ? z : 0;
+  let best: EmergencyStation | null = null;
+  let bestDist = Infinity;
+  for (const station of EMERGENCY_STATIONS) {
+    if (station.service !== service) continue;
+    const dist = Math.hypot(station.x - safeX, station.z - safeZ);
+    if (dist < bestDist) {
+      best = station;
+      bestDist = dist;
+    }
+  }
+  return best ?? EMERGENCY_STATIONS[0]!;
+}
+
+export interface DrivePose {
+  x: number;
+  z: number;
+  heading: number;
+}
+
+/**
+ * Ein kinematischer Anfahrtschritt: fährt gerade auf das Ziel zu.
+ * Liefert die neue Pose und `arrived`, sobald der Ankunftsradius erreicht ist.
+ */
+export function stepEmergencyDrive(
+  pose: DrivePose,
+  target: { x: number; z: number },
+  dt: number,
+  speed = EMERGENCY_DRIVE_SPEED,
+  arriveRadius = EMERGENCY_ARRIVE_RADIUS,
+): { x: number; z: number; heading: number; arrived: boolean } {
+  const dx = target.x - pose.x;
+  const dz = target.z - pose.z;
+  const dist = Math.hypot(dx, dz);
+  if (dist <= arriveRadius) {
+    return { x: pose.x, z: pose.z, heading: pose.heading, arrived: true };
+  }
+  const step = Math.max(0, Number.isFinite(dt) ? dt : 0) * Math.max(0, speed);
+  const travel = Math.min(step, Math.max(0, dist - arriveRadius));
+  const heading = Math.atan2(dx, dz);
+  if (dist < 1e-6) return { x: pose.x, z: pose.z, heading, arrived: true };
+  const nx = pose.x + (dx / dist) * travel;
+  const nz = pose.z + (dz / dist) * travel;
+  return { x: nx, z: nz, heading, arrived: dist - travel <= arriveRadius + 1e-6 };
+}

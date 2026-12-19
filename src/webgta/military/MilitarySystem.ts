@@ -25,6 +25,18 @@ import type { VehicleManager } from '../vehicle/VehicleManager';
 import { defaultTuning } from '../vehicle/tuning';
 import { HeliPhysics, type FlightEnv, type FlightInput } from '../airwater/flightPhysics';
 import { AirWaterAudio } from '../airwater/AirWaterAudio';
+import type { ColliderWorld } from '../world/colliders';
+
+/** Höchste feste Gebäude-/Wandkante an (x, z) für die Helikopter-Kollision. */
+function militaryBuildingTopAt(colliders: ColliderWorld, x: number, z: number): number {
+  let top = 0;
+  for (const box of colliders.queryAABB(x, z, x, z)) {
+    if (box.kind !== 'building' && box.kind !== 'wall' && box.kind !== 'prop') continue;
+    if (x < box.minX || x > box.maxX || z < box.minZ || z > box.maxZ) continue;
+    if (box.maxY > top) top = box.maxY;
+  }
+  return top;
+}
 import {
   FLARE_CHARGES_MAX,
   FLARE_COOLDOWN_SEC,
@@ -676,6 +688,7 @@ export class MilitarySystem {
       const env: FlightEnv = {
         groundAt: (x, z) => this.o.groundHeight(x, z),
         waterAt: () => false,
+        buildingTopAt: (x, z) => militaryBuildingTopAt(this.o.world.colliders, x, z),
         timeSec: this.timeSec,
       };
       this.heliPhysics.step(step, input, env);

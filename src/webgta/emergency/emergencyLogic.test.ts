@@ -1,16 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  EMERGENCY_ARRIVE_RADIUS,
+  EMERGENCY_DRIVE_SPEED,
   EMERGENCY_REWARD,
+  EMERGENCY_STATIONS,
   FIRE_AUTO_BURNOUT_SEC,
   FIRE_SPRAY_POWER,
   createFire,
   canDispatch,
   emergencyReward,
   isValidEmergencyNumber,
+  nearestEmergencyStation,
   needsParamedic,
   paramedicHeal,
   serviceForNumber,
+  stepEmergencyDrive,
   stepFire,
   waterPowerAt,
 } from './emergencyLogic.ts';
@@ -84,4 +89,40 @@ test('Einsatz-Belohnung nur, wenn der Spieler das Einsatzfahrzeug gefahren hat',
   assert.equal(canDispatch(100, 90), true);
   assert.equal(canDispatch(95, 90), false);
   assert.equal(canDispatch(0, Number.NaN), true);
+});
+
+test('Notdienste starten an ihrer Wache bzw. am Krankenhaus (nicht am Einsatzort)', () => {
+  assert.ok(EMERGENCY_STATIONS.length >= 4);
+  const fire = nearestEmergencyStation('fire', -900, 400);
+  assert.equal(fire.id, 'rettungswache');
+  assert.deepEqual([fire.x, fire.z], [200, 200]);
+  const ambulance = nearestEmergencyStation('ambulance', 900, 500);
+  assert.equal(ambulance.id, 'neon-medical');
+  assert.deepEqual([ambulance.x, ambulance.z], [-280, -280]);
+  // Polizei: je nach Einsatzort die nächstgelegene Wache.
+  assert.equal(nearestEmergencyStation('police', -100, -100).id, 'revier-1');
+  assert.equal(nearestEmergencyStation('police', -400, 400).id, 'hafenwache');
+});
+
+test('Einsatzfahrzeug fährt vom Startpunkt mit fester Geschwindigkeit zum Einsatzort', () => {
+  const target = { x: 260, z: 200 };
+  let pose = { x: 200, z: 200, heading: 0 };
+  let steps = 0;
+  let arrived = false;
+  while (!arrived && steps < 500) {
+    const next = stepEmergencyDrive(pose, target, 0.1);
+    pose = { x: next.x, z: next.z, heading: next.heading };
+    arrived = next.arrived;
+    steps += 1;
+  }
+  assert.equal(arrived, true);
+  // 60 m bei 15 m/s bis auf 7 m heran: ca. 3,5 s.
+  assert.ok(steps >= 30 && steps <= 40, `Schritte: ${steps}`);
+  assert.ok(Math.hypot(pose.x - target.x, pose.z - target.z) <= EMERGENCY_ARRIVE_RADIUS + 0.01);
+  assert.ok(Math.abs(pose.heading - Math.PI / 2) < 1e-6);
+  // Kein Überschießen bei großen Zeitschritten.
+  const jump = stepEmergencyDrive({ x: 200, z: 200, heading: 0 }, target, 100);
+  assert.equal(jump.arrived, true);
+  assert.ok(Math.hypot(jump.x - target.x, jump.z - target.z) <= EMERGENCY_ARRIVE_RADIUS + 0.01);
+  assert.equal(EMERGENCY_DRIVE_SPEED, 15);
 });

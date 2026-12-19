@@ -9,7 +9,7 @@ import type { PlayerModule } from '../player/PlayerModule.ts';
 import type { PoliceSystem } from '../police/PoliceSystem.ts';
 import type { SaveManager } from '../save/SaveManager.ts';
 import type { VehicleManager } from '../vehicle/VehicleManager.ts';
-import { STUNT_RAMPS, type StuntRamp } from '../world/cityPlan.ts';
+import { STUNT_RAMPS, rampLocalPoint } from '../world/cityPlan.ts';
 import type { World } from '../world/index.ts';
 import {
   CITY_EVENT_COLORS,
@@ -1249,18 +1249,19 @@ export class CityLifeSystem {
     }
     if (!physics) return;
 
-    // Auf einer Rampe? (Auffahrtrichtung = lokale +X der Rampe.)
+    // Auf einer Rampe? (Auffahrtrichtung = lokale +X der Rampe, wie im Mesh gebaut.)
     let onRamp = false;
     for (const ramp of STUNT_RAMPS) {
-      const local = this.rampLocal(ramp, physics.x, physics.z);
+      const local = rampLocalPoint(ramp, physics.x, physics.z);
       if (local === null) continue;
       const forwardX = Math.cos(ramp.yaw);
       const forwardZ = -Math.sin(ramp.yaw);
       const along = physics.vx * forwardX + physics.vz * forwardZ;
-      if (along < STUNT_MIN_LAUNCH_SPEED) continue;
       onRamp = true;
+      // Auch bei langsamer Fahrt auf der Rampe bleiben (kein Einsinken ins Mesh);
+      // erst ab Sprungtempo und nahe der Kante hebt das Fahrzeug ab.
       physics.y = local.height;
-      if (local.t >= 0.88) {
+      if (along >= STUNT_MIN_LAUNCH_SPEED && local.t >= 0.88) {
         physics.airborne = true;
         physics.vy = along * (ramp.height / ramp.length) * 1.55 + 1.0;
         this.jump = {
@@ -1279,18 +1280,6 @@ export class CityLifeSystem {
       break;
     }
     if (!onRamp) physics.y = 0;
-  }
-
-  private rampLocal(ramp: StuntRamp, x: number, z: number): { t: number; height: number } | null {
-    const dx = x - ramp.x;
-    const dz = z - ramp.z;
-    const cos = Math.cos(-ramp.yaw);
-    const sin = Math.sin(-ramp.yaw);
-    const lx = dx * cos - dz * sin;
-    const lz = dx * sin + dz * cos;
-    if (Math.abs(lx) > ramp.length / 2 || Math.abs(lz) > ramp.width / 2) return null;
-    const t = (lx + ramp.length / 2) / ramp.length;
-    return { t, height: Math.max(0, t) * ramp.height };
   }
 
   private triggerSlowMo(): void {

@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { WEBGTA_VERSION } from './content.ts';
+import { TOUCH_BUTTONS, touchButtonsForContext } from './TouchControls.ts';
 
 const ROOT = process.cwd();
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
@@ -15,14 +16,18 @@ test('Spielversion ist mindestens v1.7 im Format vX.Y', () => {
 
 test('Hochformat: Nähe-Hinweise stehen über Navi-Panel und Minimap (kein Tap-Abfangen)', () => {
   const css = read('src/webgta/ui/ui.css');
-  const start = css.lastIndexOf('@media (max-width: 720px) and (orientation: portrait)');
-  assert.ok(start >= 0, 'Portrait-Medienabfrage fehlt');
-  const block = css.slice(start, css.indexOf('}', css.indexOf('}', start) + 1) + 1);
+  const heads = [...css.matchAll(/@media \(max-width: 720px\) and \(orientation: portrait\) \{/g)].map((m) => m.index ?? -1);
+  const start = [...heads].reverse().find((i) => css.slice(i, i + 2500).includes('.wg-mission-hint')) ?? -1;
+  assert.ok(start >= 0, 'Portrait-Medienabfrage mit Nähe-Hinweisen fehlt');
+  const block = css.slice(start, start + 1500);
   for (const sel of ['.wg-mission-hint', '.wg-shop-hint', '.wg-extra-hint']) {
     assert.ok(block.includes(sel), `${sel} fehlt im Portrait-Block`);
   }
-  // Touch-Stapel unten links: 16 + 140 (Joystick-Freiraum) + 124 (Minimap) + 6 (Abstand) + 96 (Navi) + 12.
-  assert.match(block, /bottom:\s*calc\(max\(16px, env\(safe-area-inset-bottom\)\) \+ 140px \+ 124px \+ 6px \+ 96px \+ 12px\)/);
+  // Touch-Stapel unten links: 12 + 120 (Joystick-Freiraum) + 104 (kleinere Minimap) + 6 + 96 (Navi) + 12.
+  assert.match(block, /bottom:\s*calc\(max\(12px, env\(safe-area-inset-bottom\)\) \+ 120px \+ 104px \+ 6px \+ 96px \+ 12px\)/);
+  // Hochformat: Missions-Banner unter der oberen Leiste, volle Breite, kompakt.
+  assert.match(block, /\.wg-hud__topcenter\s*\{[^}]*top:\s*calc\(max\(10px, env\(safe-area-inset-top\)\) \+ 112px\)/);
+  assert.match(block, /\.wg-hud__topcenter\s*\{[^}]*width:\s*calc\(100vw - 20px\)/);
 });
 
 test('Grafikstufen: vier Stufen im Menü, Buttons mindestens 44 px, Ultra wählbar', () => {
@@ -45,19 +50,42 @@ test('Grafikstufen: vier Stufen im Menü, Buttons mindestens 44 px, Ultra wählb
   }
 });
 
-test('Querformat (844×390): Touch-Knöpfe belegen getrennte Rasterzellen (Reihe 5: RAD, AUSW, LICHT, AKTION)', () => {
+test('Touch-Knöpfe sind kontextabhängig (Auto vs. zu Fuß), mindestens 44 px, ohne festes Überlapp-Raster', () => {
+  // Im Auto: Gas, Bremse, Handbremse, Nitro, Aussteigen, Waffe, Feuer, Sonderfunktion, Rad, Licht.
+  const vehicle = touchButtonsForContext('vehicle');
+  for (const id of ['gas', 'brake', 'handbrake', 'nitro', 'action', 'fire', 'vehicleAction']) {
+    assert.ok(vehicle.includes(id), `Auto-Kontext braucht ${id}`);
+  }
+  for (const id of ['jump', 'crouch', 'dive', 'cover', 'parachute', 'aim', 'reload']) {
+    assert.ok(!vehicle.includes(id), `Auto-Kontext darf ${id} nicht zeigen`);
+  }
+  // Zu Fuß: Sprint (nitro-id), Sprung, Deckung, Aktion.
+  const foot = touchButtonsForContext('foot');
+  for (const id of ['nitro', 'jump', 'cover', 'action']) assert.ok(foot.includes(id), `Fuß-Kontext braucht ${id}`);
+  for (const id of ['gas', 'brake', 'handbrake', 'dive', 'parachute', 'crouch', 'vehicleAction']) {
+    assert.ok(!foot.includes(id), `Fuß-Kontext darf ${id} nicht zeigen`);
+  }
+  assert.ok(touchButtonsForContext('water').includes('dive'), 'Wasser-Kontext zeigt TAUCHEN');
+  assert.ok(touchButtonsForContext('air').includes('parachute'), 'Luft-Kontext zeigt SCHIRM');
+  assert.ok(touchButtonsForContext('prison').includes('action'), 'Gefängnis-Kontext zeigt AKTION');
+  assert.ok(foot.length < TOUCH_BUTTONS.length, 'zu Fuß werden weniger Knöpfe gezeigt als insgesamt definiert');
+
   const uiCss = read('src/webgta/ui/ui.css');
-  const cellsOf = (cls: string): string[] =>
-    [...uiCss.matchAll(new RegExp(`\\.wg-ctl-btn--${cls}\\s*\\{[^}]*grid-column:\\s*(\\d+);\\s*grid-row:\\s*(\\d+);`, 'g'))].map(
-      (m) => `${m[1]},${m[2]}`,
-    );
-  // AKTION liegt in Reihe 5 in Spalte 4 (nicht mehr Spalte 3 wie LICHT → kein Überlappen).
-  const action = cellsOf('vehicle-action');
-  assert.ok(action.length >= 1, 'Regel für AKTION fehlt');
-  assert.ok(action.every((cell) => cell === '4,5'), `AKTION-Zelle falsch: ${action.join(' / ')}`);
-  assert.deepEqual(cellsOf('wheel'), ['1,5']);
-  assert.deepEqual(cellsOf('dodge'), ['2,5']);
-  assert.deepEqual(cellsOf('light'), ['3,5']);
+  // Mindestgröße 44 px bleibt.
+  assert.match(uiCss, /\.wg-ctl-btn\s*\{\s*min-width:\s*44px;\s*min-height:\s*44px;/);
+  assert.match(uiCss, /grid-template-columns:\s*repeat\(4, 48px\);\s*grid-auto-rows:\s*48px;/);
+  // Keine festen grid-row/grid-column-Zellen mehr (ausgeblendete Knöpfe hinterlassen keine Lücken).
+  assert.ok(!/\.wg-ctl-btn--(wheel|dodge|light|action|jump|brake)\s*\{[^}]*grid-row/.test(uiCss));
+});
+
+test('HUD: nur ein Missions-Banner gleichzeitig (Warteschlange, kompakt) und kleineres Touch-Minimap', () => {
+  const hud = read('src/webgta/ui/Hud.ts');
+  assert.ok(hud.includes('bannerQueue'), 'Missions-Warteschlange fehlt');
+  assert.ok(hud.includes('showNextBanner'), 'nächstes Banner wird nicht nachgerückt');
+  assert.match(hud, /this\.minimap\.resize\(active \? 104 : 164\)/, 'Touch-Minimap muss kleiner sein');
+  const uiCss = read('src/webgta/ui/ui.css');
+  assert.match(uiCss, /\.wg-hud--touch \.wg-hud__bottomleft\s*\{[^}]*112px/);
+  assert.ok(read('src/webgta/police/prison.css').includes('.wg-in-prison .wg-hud'), 'Im Gefängnis muss das normale HUD ausgeblendet sein');
 });
 
 test('Grafik-Empfehlung: Hinweis im Startmenü vorhanden und gestaltet', () => {

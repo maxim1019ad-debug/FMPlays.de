@@ -1,14 +1,16 @@
+/* Gefängnis: transparentes HUD-Kärtchen über der sichtbaren 3D-Szene.
+   Die Szene bleibt bedienbar (Joystick/Touch links/rechts), das Kärtchen liegt unten mittig. */
 .wg-prison {
-  position: fixed;
+  position: absolute;
   inset: 0;
   z-index: 60;
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   justify-content: center;
-  padding: max(16px, env(safe-area-inset-top)) 16px max(16px, env(safe-area-inset-bottom));
-  background: radial-gradient(circle at 50% 35%, rgba(24, 30, 42, 0.94), rgba(4, 6, 10, 0.98));
+  padding: 12px 12px max(16px, env(safe-area-inset-bottom));
+  pointer-events: none;
   color: #e9eef7;
-  font-family: inherit;
+  font-family: var(--wg-font, "Segoe UI", system-ui, -apple-system, sans-serif);
   text-align: center;
 }
 
@@ -16,47 +18,41 @@
   display: none;
 }
 
-.wg-prison__scene,
-.wg-prison__cell {
-  width: min(420px, 100%);
+.wg-prison__card {
+  width: min(430px, 100%);
   max-height: 100%;
   overflow-y: auto;
-  border: 1px solid rgba(130, 160, 200, 0.35);
-  border-radius: 16px;
-  background: linear-gradient(180deg, rgba(22, 28, 38, 0.96), rgba(10, 13, 18, 0.96));
-  padding: 18px 16px;
-  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.6);
+  border: 1px solid rgba(130, 160, 200, 0.4);
+  border-radius: 14px;
+  background: rgba(10, 14, 22, 0.7);
+  padding: 10px 14px 10px;
+  box-shadow: 0 12px 34px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  pointer-events: auto;
 }
 
-.wg-prison__scene[hidden],
-.wg-prison__cell[hidden] {
-  display: none;
+.wg-prison__card.is-compact {
+  width: min(390px, 100%);
 }
 
 .wg-prison__kicker {
-  margin: 0 0 6px;
-  font-size: 11px;
+  margin: 0 0 2px;
+  font-size: 10px;
   letter-spacing: 0.12em;
   color: #8fb5e6;
 }
 
 .wg-prison__title {
-  margin: 0 0 8px;
-  font-size: 22px;
+  margin: 0 0 4px;
+  font-size: 17px;
   font-weight: 800;
   color: #ffffff;
 }
 
-.wg-prison__text {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.45;
-  color: #c8d4e6;
-}
-
 .wg-prison__timer {
-  margin: 10px 0 6px;
-  font-size: 40px;
+  margin: 2px 0 4px;
+  font-size: 26px;
   font-weight: 800;
   letter-spacing: 0.06em;
   color: #ffd23f;
@@ -64,28 +60,61 @@
 }
 
 .wg-prison__status {
-  margin: 0 0 12px;
-  min-height: 1.4em;
-  font-size: 13px;
-  color: #a9bad0;
+  margin: 0 0 6px;
+  min-height: 1.3em;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: #d7e2f2;
+}
+
+.wg-prison__progress {
+  height: 6px;
+  margin: 0 0 8px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.25);
+  overflow: hidden;
+}
+
+.wg-prison__progress[hidden] {
+  display: none;
+}
+
+.wg-prison__progress span {
+  display: block;
+  height: 100%;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38d9ff, #7dffb2);
+  transition: width 0.1s linear;
 }
 
 .wg-prison__actions {
   display: flex;
-  flex-direction: column;
-  gap: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: center;
+}
+
+.wg-prison__actions:empty {
+  display: none;
 }
 
 .wg-prison__btn {
-  min-height: 48px;
-  padding: 10px 14px;
-  border-radius: 12px;
+  flex: 1 1 130px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 11px;
   border: 1px solid rgba(140, 170, 210, 0.45);
-  background: #1d2a3c;
+  background: rgba(29, 42, 60, 0.85);
   color: #eaf1fb;
-  font-size: 15px;
+  font-size: 13px;
   font-weight: 700;
   cursor: pointer;
+  touch-action: manipulation;
+}
+
+.wg-prison__btn[hidden] {
+  display: none;
 }
 
 .wg-prison__btn:active:not(:disabled) {
@@ -93,40 +122,78 @@
 }
 
 .wg-prison__btn:disabled {
-  opacity: 0.45;
+  opacity: 0.42;
   cursor: default;
 }
 
 .wg-prison__btn--gold {
   border-color: rgba(255, 210, 63, 0.6);
-  background: #3a2f12;
+  background: rgba(58, 47, 18, 0.85);
   color: #ffe791;
 }
 
 .wg-prison__note {
-  margin: 12px 0 0;
-  font-size: 12px;
-  color: #8ea0b8;
+  margin: 7px 0 0;
+  font-size: 10.5px;
+  color: #9fb0c8;
 }
 
-@media (max-height: 420px) {
-  .wg-prison__timer {
-    font-size: 28px;
-    margin: 4px 0;
+/* Im Gefängnis: normales HUD und Stadt-Hinweise ausblenden, Touch-Steuerung bleibt. */
+.wg-in-prison .wg-hud {
+  display: none !important;
+}
+
+.wg-in-prison .wg-ls-prompt,
+.wg-in-prison .wg-ls-bar,
+.wg-in-prison .wg-extra-hint,
+.wg-in-prison .wg-citylife-hint,
+.wg-in-prison .wg-mission-hint,
+.wg-in-prison .wg-shop-hint,
+.wg-in-prison .wg-extra-job,
+.wg-in-prison .wg-job-panel,
+.wg-in-prison .wg-job2-panel,
+.wg-in-prison .wg-toasts {
+  display: none !important;
+}
+
+@media (max-height: 460px) {
+  .wg-prison {
+    align-items: flex-end;
+    padding: 8px 10px max(10px, env(safe-area-inset-bottom));
+  }
+  .wg-prison__card {
+    width: min(460px, 62vw);
+    padding: 8px 12px;
   }
   .wg-prison__title {
-    font-size: 18px;
+    font-size: 15px;
+    margin-bottom: 2px;
   }
-  .wg-prison__scene,
-  .wg-prison__cell {
-    padding: 12px 14px;
+  .wg-prison__timer {
+    font-size: 20px;
+    margin: 0 0 2px;
   }
-  .wg-prison__actions {
-    flex-direction: row;
+  .wg-prison__status {
+    font-size: 11.5px;
+    margin-bottom: 5px;
+  }
+  .wg-prison__note {
+    display: none;
   }
   .wg-prison__btn {
-    flex: 1;
     min-height: 44px;
-    font-size: 13px;
+    font-size: 12px;
+    padding: 6px 10px;
+  }
+}
+
+@media (max-width: 720px) and (orientation: portrait) {
+  .wg-prison {
+    /* Kärtchen oben mittig, damit die Touch-Knöpfe unten frei bleiben. */
+    align-items: flex-start;
+    padding: max(10px, env(safe-area-inset-top)) 10px 10px;
+  }
+  .wg-prison__card {
+    width: 100%;
   }
 }

@@ -194,8 +194,10 @@ export class RuralWorld {
   private buildTerrain(): void {
     const width = LAND_MAX_X - LAND_MIN_X;
     const depth = LAND_MAX_Z - LAND_MIN_Z;
-    const segX = 48;
-    const segZ = 96;
+    // Feinere Auflösung, damit Hügel, Seebecken und Strandabfall im Mesh genauso verlaufen
+    // wie ruralGroundHeight (vorher ~15 m × 17 m Raster → sichtbare Kanten und Versatz).
+    const segX = 120;
+    const segZ = 200;
     const geo = new THREE.PlaneGeometry(width, depth, segX, segZ);
     geo.rotateX(-Math.PI / 2);
     geo.translate((LAND_MIN_X + LAND_MAX_X) / 2, 0, (LAND_MIN_Z + LAND_MAX_Z) / 2);
@@ -276,7 +278,8 @@ export class RuralWorld {
       opacity: 0.9,
     });
     const lake = new THREE.Mesh(geo, mat);
-    lake.scale.set(RURAL_LAKE.rx * 0.9, 1, RURAL_LAKE.rz * 0.9);
+    // Wasserfläche endet knapp innen am Ufer (Untergrund liegt dort bereits über dem Wasserspiegel).
+    lake.scale.set(RURAL_LAKE.rx * 0.84, 1, RURAL_LAKE.rz * 0.84);
     lake.position.set(RURAL_LAKE.x, RURAL_LAKE.waterY, RURAL_LAKE.z);
     lake.name = 'Kiefernsee';
     this.root.add(lake);
@@ -297,7 +300,8 @@ export class RuralWorld {
     // Ruderboot am Steg (Deko).
     const boatMat = new THREE.MeshStandardMaterial({ color: 0x8a3a2a, roughness: 0.7 });
     const boat = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.4, 3.4), boatMat);
-    boat.position.set(RURAL_PIER.x + 4.2, RURAL_LAKE.waterY + 0.12, -316);
+    // Boot liegt im Wasser neben dem Steg (z = -282 ist südlich des Stegende bei -292 im Seebecken).
+    boat.position.set(RURAL_PIER.x + 4.2, RURAL_LAKE.waterY + 0.12, -282);
     boat.rotation.y = 0.25;
     this.root.add(boat);
   }

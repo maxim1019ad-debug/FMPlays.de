@@ -36,6 +36,16 @@ interface ToastEntry {
   remaining: number;
 }
 
+interface MissionBanner {
+  missionId: string;
+  title: string;
+  msg: string;
+  timer: string;
+  timerLow: boolean;
+  progress: number;
+  duration: number;
+}
+
 function formatCash(value: number): string {
   const rounded = Math.round(value);
   const sign = rounded < 0 ? '-' : '';
@@ -158,6 +168,8 @@ export class Hud {
   private lastGear = Number.NaN;
   private lastNitro = Number.NaN;
   private lastMissionKey = '';
+  private bannerQueue: MissionBanner[] = [];
+  private activeBanner: (MissionBanner & { remaining: number }) | null = null;
   private lastVignetteOpacity = -1;
   private lastArrowVisible = false;
   private lastArrowAngle = Number.NaN;
@@ -456,7 +468,7 @@ export class Hud {
     if (this.touchLayout === active) return;
     this.touchLayout = active;
     this.root.classList.toggle('wg-hud--touch', active);
-    this.minimap.resize(active ? 124 : 164);
+    this.minimap.resize(active ? 104 : 164);
   }
 
   showTutorial(text: string, durationSec = 12): void {
@@ -489,6 +501,8 @@ export class Hud {
   resetTransient(): void {
     this.hideTutorial();
     this.lastMissionKey = '';
+    this.bannerQueue = [];
+    this.activeBanner = null;
     this.missionEl.hidden = true;
     this.hitRemaining = 0;
     if (this.lastHitActive) {
@@ -863,6 +877,15 @@ export class Hud {
       if (this.tutorialRemaining <= 0) this.hideTutorial();
     }
 
+    // Missions-Banner: immer nur EIN Banner, der Rest wartet in der Warteschlange.
+    if (this.activeBanner) {
+      this.activeBanner.remaining -= safeDt;
+      if (this.activeBanner.remaining <= 0) {
+        this.activeBanner = null;
+        this.showNextBanner();
+      }
+    }
+
     // Wasted/Busted-Overlay
     if (this.outcomeTimer > 0) {
       this.outcomeTimer -= safeDt;
@@ -1162,23 +1185,64 @@ export class Hud {
       const key = `${missionId}|${status}|${checkpointIndex}|${checkpointTotal}|${timer}|${message}`;
       if (key === this.lastMissionKey) return;
       this.lastMissionKey = key;
-      this.missionEl.hidden = false;
-      this.missionTitleEl.textContent = title;
-      this.missionMsgEl.textContent = message || missionId;
-      this.missionTimerEl.textContent = timer;
-      this.missionTimerEl.hidden = timer === '';
-      this.missionTimerEl.classList.toggle('is-low', timeLeftSec !== null && timeLeftSec <= 10);
-      this.missionProgressFill.style.width = `${Math.round(progress * 100)}%`;
+      const banner: MissionBanner = {
+        missionId,
+        title,
+        msg: message || missionId,
+        timer,
+        timerLow: timeLeftSec !== null && timeLeftSec <= 10,
+        progress,
+        duration: status === 'started' ? 3.6 : 2.6,
+      };
+      // Gleiche Mission aktualisiert das laufende Banner, alles andere wird eingereiht.
+      if (this.activeBanner && this.activeBanner.missionId === missionId) {
+        const remaining = Math.max(this.activeBanner.remaining, banner.duration);
+        this.activeBanner = { ...banner, remaining };
+        this.renderBanner(this.activeBanner);
+        return;
+      }
+      const queuedIndex = this.bannerQueue.findIndex((entry) => entry.missionId === missionId);
+      if (queuedIndex >= 0) this.bannerQueue[queuedIndex] = banner;
+      else {
+        this.bannerQueue.push(banner);
+        if (this.bannerQueue.length > 4) this.bannerQueue.shift();
+      }
+      if (!this.activeBanner) this.showNextBanner();
       return;
     }
     // completed / failed / cancelled
     this.lastMissionKey = '';
-    if (!this.missionEl.hidden) this.missionEl.hidden = true;
+    this.bannerQueue = this.bannerQueue.filter((entry) => entry.missionId !== missionId);
+    if (this.activeBanner?.missionId === missionId) {
+      this.activeBanner = null;
+      this.missionEl.hidden = true;
+      this.showNextBanner();
+    }
     if (status === 'completed') {
       this.addToast(message ? `${TOAST_TEXTS.missionCompleted}: ${message}` : TOAST_TEXTS.missionCompleted, 'success', 3200);
     } else if (status === 'failed') {
       this.addToast(message ? `${TOAST_TEXTS.missionFailed}: ${message}` : TOAST_TEXTS.missionFailed, 'danger', 3200);
     }
+  }
+
+  private showNextBanner(): void {
+    const next = this.bannerQueue.shift();
+    if (!next) {
+      this.missionEl.hidden = true;
+      return;
+    }
+    this.activeBanner = { ...next, remaining: next.duration };
+    this.renderBanner(this.activeBanner);
+  }
+
+  private renderBanner(banner: MissionBanner): void {
+    this.missionEl.hidden = false;
+    this.missionTitleEl.textContent = banner.title;
+    this.missionMsgEl.textContent = banner.msg;
+    this.missionTimerEl.textContent = banner.timer;
+    this.missionTimerEl.hidden = banner.timer === '';
+    this.missionTimerEl.classList.toggle('is-low', banner.timerLow);
+    this.missionProgressFill.style.width = `${Math.round(banner.progress * 100)}%`;
   }
 
   private showHitmarker(): void {

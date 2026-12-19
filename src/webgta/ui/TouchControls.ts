@@ -10,36 +10,48 @@ export interface TouchControlsOptions {
   canvas: HTMLCanvasElement;
 }
 
-interface TouchButtonDef {
+/** Kontext der Touch-Steuerung: zeigt nur die Knöpfe, die gerade passen. */
+export type TouchContext = 'foot' | 'vehicle' | 'water' | 'air' | 'prison';
+
+export interface TouchButtonDef {
   id: string;
   label: string;
   actions: readonly InputAction[];
   className: string;
   ariaLabel: string;
+  contexts: readonly TouchContext[];
 }
 
-const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
-  { id: 'gas', label: TOUCH_BUTTON_LABELS.gas, actions: ['forward'], className: 'wg-ctl-btn--gas', ariaLabel: 'Gas' },
-  { id: 'brake', label: TOUCH_BUTTON_LABELS.brake, actions: ['backward'], className: 'wg-ctl-btn--brake', ariaLabel: 'Bremse / Rückwärts' },
-  { id: 'handbrake', label: TOUCH_BUTTON_LABELS.handbrake, actions: ['handbrake'], className: 'wg-ctl-btn--handbrake', ariaLabel: 'Handbremse' },
-  { id: 'nitro', label: TOUCH_BUTTON_LABELS.nitro, actions: ['nitro', 'sprint'], className: 'wg-ctl-btn--nitro', ariaLabel: 'Sprint zu Fuß / Nitro im Auto' },
-  { id: 'jump', label: TOUCH_BUTTON_LABELS.jump, actions: ['jump'], className: 'wg-ctl-btn--jump', ariaLabel: 'Sprung' },
-  { id: 'action', label: TOUCH_BUTTON_LABELS.action, actions: ['enterVehicle', 'interact'], className: 'wg-ctl-btn--action', ariaLabel: 'Einsteigen / Interagieren' },
-  { id: 'weapon', label: TOUCH_BUTTON_LABELS.weapon, actions: ['nextWeapon'], className: 'wg-ctl-btn--weapon', ariaLabel: 'Waffe wechseln' },
-  { id: 'fire', label: TOUCH_BUTTON_LABELS.fire, actions: ['fire'], className: 'wg-ctl-btn--fire', ariaLabel: 'Schießen' },
-  { id: 'reload', label: TOUCH_BUTTON_LABELS.reload, actions: ['reload'], className: 'wg-ctl-btn--reload', ariaLabel: 'Nachladen' },
-  { id: 'aim', label: TOUCH_BUTTON_LABELS.aim, actions: ['aim'], className: 'wg-ctl-btn--aim', ariaLabel: 'Zielen' },
-  { id: 'crouch', label: TOUCH_BUTTON_LABELS.crouch, actions: ['crouch'], className: 'wg-ctl-btn--crouch', ariaLabel: 'Ducken / Schleichen' },
-  { id: 'view', label: TOUCH_BUTTON_LABELS.view, actions: ['cameraView'], className: 'wg-ctl-btn--view', ariaLabel: 'Ansicht innen / außen wechseln' },
-  { id: 'dive', label: TOUCH_BUTTON_LABELS.dive, actions: ['crouch'], className: 'wg-ctl-btn--dive', ariaLabel: 'Tauchen / Ducken' },
-  { id: 'cover', label: TOUCH_BUTTON_LABELS.cover, actions: ['cover'], className: 'wg-ctl-btn--cover', ariaLabel: 'Deckung' },
-  { id: 'heal', label: TOUCH_BUTTON_LABELS.heal, actions: ['heal'], className: 'wg-ctl-btn--heal', ariaLabel: 'Medkit benutzen' },
-  { id: 'parachute', label: TOUCH_BUTTON_LABELS.parachute, actions: ['parachute'], className: 'wg-ctl-btn--parachute', ariaLabel: 'Fallschirm öffnen' },
-  { id: 'vehicleAction', label: TOUCH_BUTTON_LABELS.vehicleAction, actions: ['vehicleAction'], className: 'wg-ctl-btn--vehicle-action', ariaLabel: 'Sonderfunktion: Gabel, Mulde, Türen, Auflieger' },
-  { id: 'wheel', label: TOUCH_BUTTON_LABELS.wheel, actions: ['weaponWheel'], className: 'wg-ctl-btn--wheel', ariaLabel: 'Waffenrad öffnen' },
-  { id: 'dodge', label: TOUCH_BUTTON_LABELS.dodge, actions: ['dodge'], className: 'wg-ctl-btn--dodge', ariaLabel: 'Ausweichen' },
-  { id: 'light', label: TOUCH_BUTTON_LABELS.light, actions: ['flashlight'], className: 'wg-ctl-btn--light', ariaLabel: 'Taschenlampe an/aus' },
+/** Alle Touch-Knöpfe mit ihren Kontexten (Reihenfolge = Rasterreihenfolge). */
+export const TOUCH_BUTTONS: readonly TouchButtonDef[] = [
+  // Fahrzeug
+  { id: 'gas', label: TOUCH_BUTTON_LABELS.gas, actions: ['forward'], className: 'wg-ctl-btn--gas', ariaLabel: 'Gas', contexts: ['vehicle'] },
+  { id: 'brake', label: TOUCH_BUTTON_LABELS.brake, actions: ['backward'], className: 'wg-ctl-btn--brake', ariaLabel: 'Bremse / Rückwärts', contexts: ['vehicle'] },
+  { id: 'handbrake', label: TOUCH_BUTTON_LABELS.handbrake, actions: ['handbrake'], className: 'wg-ctl-btn--handbrake', ariaLabel: 'Handbremse', contexts: ['vehicle'] },
+  { id: 'nitro', label: TOUCH_BUTTON_LABELS.nitro, actions: ['nitro', 'sprint'], className: 'wg-ctl-btn--nitro', ariaLabel: 'Sprint zu Fuß / Nitro im Auto', contexts: ['foot', 'vehicle', 'water', 'air', 'prison'] },
+  // Zu Fuß / in der Luft / im Gefängnis
+  { id: 'jump', label: TOUCH_BUTTON_LABELS.jump, actions: ['jump'], className: 'wg-ctl-btn--jump', ariaLabel: 'Sprung', contexts: ['foot'] },
+  { id: 'action', label: TOUCH_BUTTON_LABELS.action, actions: ['enterVehicle', 'interact'], className: 'wg-ctl-btn--action', ariaLabel: 'Einsteigen / Interagieren', contexts: ['foot', 'vehicle', 'water', 'air', 'prison'] },
+  { id: 'weapon', label: TOUCH_BUTTON_LABELS.weapon, actions: ['nextWeapon'], className: 'wg-ctl-btn--weapon', ariaLabel: 'Waffe wechseln', contexts: ['foot', 'vehicle'] },
+  { id: 'fire', label: TOUCH_BUTTON_LABELS.fire, actions: ['fire'], className: 'wg-ctl-btn--fire', ariaLabel: 'Schießen', contexts: ['foot', 'vehicle'] },
+  { id: 'reload', label: TOUCH_BUTTON_LABELS.reload, actions: ['reload'], className: 'wg-ctl-btn--reload', ariaLabel: 'Nachladen', contexts: ['foot'] },
+  { id: 'aim', label: TOUCH_BUTTON_LABELS.aim, actions: ['aim'], className: 'wg-ctl-btn--aim', ariaLabel: 'Zielen', contexts: ['foot'] },
+  { id: 'crouch', label: TOUCH_BUTTON_LABELS.crouch, actions: ['crouch'], className: 'wg-ctl-btn--crouch', ariaLabel: 'Ducken / Schleichen', contexts: ['prison'] },
+  { id: 'view', label: TOUCH_BUTTON_LABELS.view, actions: ['cameraView'], className: 'wg-ctl-btn--view', ariaLabel: 'Ansicht innen / außen wechseln', contexts: [] },
+  { id: 'dive', label: TOUCH_BUTTON_LABELS.dive, actions: ['crouch'], className: 'wg-ctl-btn--dive', ariaLabel: 'Tauchen / Ducken', contexts: ['water'] },
+  { id: 'cover', label: TOUCH_BUTTON_LABELS.cover, actions: ['cover'], className: 'wg-ctl-btn--cover', ariaLabel: 'Deckung', contexts: ['foot'] },
+  { id: 'heal', label: TOUCH_BUTTON_LABELS.heal, actions: ['heal'], className: 'wg-ctl-btn--heal', ariaLabel: 'Medkit benutzen', contexts: ['water'] },
+  { id: 'parachute', label: TOUCH_BUTTON_LABELS.parachute, actions: ['parachute'], className: 'wg-ctl-btn--parachute', ariaLabel: 'Fallschirm öffnen', contexts: ['air'] },
+  { id: 'vehicleAction', label: TOUCH_BUTTON_LABELS.vehicleAction, actions: ['vehicleAction'], className: 'wg-ctl-btn--vehicle-action', ariaLabel: 'Sonderfunktion: Gabel, Mulde, Türen, Auflieger', contexts: ['vehicle'] },
+  { id: 'wheel', label: TOUCH_BUTTON_LABELS.wheel, actions: ['weaponWheel'], className: 'wg-ctl-btn--wheel', ariaLabel: 'Waffenrad öffnen', contexts: ['vehicle'] },
+  { id: 'dodge', label: TOUCH_BUTTON_LABELS.dodge, actions: ['dodge'], className: 'wg-ctl-btn--dodge', ariaLabel: 'Ausweichen', contexts: [] },
+  { id: 'light', label: TOUCH_BUTTON_LABELS.light, actions: ['flashlight'], className: 'wg-ctl-btn--light', ariaLabel: 'Taschenlampe an/aus', contexts: ['vehicle'] },
 ];
+
+/** Reine Hilfsfunktion: welche Knopf-IDs sind in einem Kontext sichtbar? */
+export function touchButtonsForContext(context: TouchContext): string[] {
+  return TOUCH_BUTTONS.filter((def) => def.contexts.includes(context)).map((def) => def.id);
+}
 
 const LOOK_SENSITIVITY_MULTIPLIER = 2.2;
 
@@ -62,6 +74,8 @@ export class TouchControls {
   private visible = false;
   private enabled = false;
   private disposed = false;
+  private context: TouchContext = 'foot';
+  private readonly buttonEls = new Map<string, HTMLButtonElement>();
 
   // Joystick
   private stickPointerId: number | null = null;
@@ -121,8 +135,11 @@ export class TouchControls {
       btn.addEventListener('pointercancel', this.handleButtonUp);
       btn.addEventListener('lostpointercapture', this.handleButtonUp);
       btn.addEventListener('contextmenu', preventDefault);
+      btn.hidden = !def.contexts.includes(this.context);
+      this.buttonEls.set(def.id, btn);
       buttonsEl.appendChild(btn);
     }
+    this.root.dataset.context = this.context;
 
     // Kamera-Wischgeste auf der Szene
     this.canvas.addEventListener('pointerdown', this.handleCanvasDown);
@@ -130,6 +147,29 @@ export class TouchControls {
     this.canvas.addEventListener('pointerup', this.handleCanvasUp);
     this.canvas.addEventListener('pointercancel', this.handleCanvasUp);
     this.canvas.addEventListener('lostpointercapture', this.handleCanvasUp);
+  }
+
+  /** Kontext umschalten: blendet nicht passende Knöpfe aus und löst sie. */
+  setContext(context: TouchContext): void {
+    if (this.context === context) return;
+    this.context = context;
+    this.root.dataset.context = context;
+    for (const def of TOUCH_BUTTONS) {
+      const el = this.buttonEls.get(def.id);
+      if (el) el.hidden = !def.contexts.includes(context);
+    }
+    // Gehaltene Aktionen ausgeblendeter Knöpfe loslassen.
+    for (const [pointerId, entry] of [...this.buttonPointers]) {
+      if (entry.el.hidden) {
+        for (const action of entry.actions) this.input.setVirtualAction(action, entry.sourceId, false);
+        entry.el.classList.remove('is-active');
+        this.buttonPointers.delete(pointerId);
+      }
+    }
+  }
+
+  getContext(): TouchContext {
+    return this.context;
   }
 
   /** Sichtbarkeit (nur Touch-Gerät oder Einstellung). */

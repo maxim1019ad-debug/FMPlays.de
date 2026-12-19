@@ -637,7 +637,18 @@ async function boot(): Promise<void> {
   });
 
   // Gefängnis (Overlay + Logik) und Notdienste (Brände, Sanitäter, Feuerwehr, Krankenwagen).
-  prison = new PrisonSystem({ root: appElement, bus, player, world, save, audio });
+  prison = new PrisonSystem({
+    root: appElement,
+    bus,
+    player,
+    world,
+    save,
+    audio,
+    scene: renderer.scene,
+    camera: renderer.camera,
+    input,
+    vehicles: vehicles.manager,
+  });
   emergency = new EmergencySystem({
     scene: renderer.scene,
     bus,
@@ -1198,9 +1209,15 @@ async function boot(): Promise<void> {
         return;
       }
       if (prison?.isActive()) {
-        // Gefängnis: Szene/Timer/Ausbruch laufen, der Rest der Stadt pausiert.
+        // Gefängnis: spielbare 3D-Szene (Spieler läuft/kriecht selbst), der Rest der Stadt pausiert.
         elapsedSeconds += dt;
+        player.update(dt);
         prison.tick(dt);
+        ui?.setTouchContext('prison');
+        if (ui && ui.isPlaying && ui.isTouchVisible) {
+          ui.touch.setVisible(true);
+          ui.touch.setEnabled(true);
+        }
         gameAudio?.update(dt);
         ui?.update(dt, performance.now());
         return;
@@ -1515,6 +1532,18 @@ async function boot(): Promise<void> {
         renderer.camera.lookAt(cam.tx, cam.ty, cam.tz);
       }
       multiplayer?.update(dt);
+      // Kontextabhängige Touch-Knöpfe: nur passende Knöpfe je Situation zeigen.
+      if (ui) {
+        const pc = player.controller;
+        const touchContext = activeVehicle
+          ? 'vehicle'
+          : pc.inWater
+            ? 'water'
+            : milHeliActive || awActive || pc.parachuteDeployed
+              ? 'air'
+              : 'foot';
+        ui.setTouchContext(touchContext);
+      }
       ui?.update(dt, performance.now());
       perf.updateOverlay(dt);
 

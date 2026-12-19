@@ -1194,6 +1194,11 @@ export class GameUi {
     }
   }
 
+  /** Touch-Knöpfe an den Spielkontext anpassen (zu Fuß, Auto, Wasser, Luft, Gefängnis). */
+  setTouchContext(context: import('./TouchControls').TouchContext): void {
+    this.touch.setContext(context);
+  }
+
   /** Fahrzeugdaten im HUD-Takt (z. B. 10×/s) setzen. */
   setTelemetry(inVehicle: boolean, speedKmh: number, gear: number, nitro: number): void {
     this.hud.setTelemetry(inVehicle, speedKmh, gear, nitro);

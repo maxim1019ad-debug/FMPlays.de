@@ -6,6 +6,7 @@ import {
   RURAL_POIS,
   RURAL_STUNT_RAMPS,
   isOnRuralRoad,
+  ruralBuildingColliders,
   ruralGroundHeight,
 } from '../rural/ruralPlan';
 
@@ -1001,19 +1002,90 @@ const RAMP_BY_BLOCK: Readonly<Record<string, StuntRamp>> = (() => {
 })();
 
 /** Höhe der Rampe an (x, z) oder null, wenn der Punkt nicht auf einer Rampe liegt. */
+export interface RampLocalPoint {
+  /** 0 = Rampe Anfang (flach), 1 = Sprungkante. */
+  t: number;
+  /** Höhe der Rampenoberseite an diesem Punkt. */
+  height: number;
+  lx: number;
+  lz: number;
+}
+
+/**
+ * Rechnet einen Weltpunkt in das lokale Rampenraster um. Lokal +X ist die Auffahrtrichtung,
+ * die Drehung entspricht genau geo.addRamp/THREE.Object3D (x = lx*cos + lz*sin, z = -lx*sin + lz*cos).
+ * Hinweis: Die frühere Version nutzte die umgekehrte Drehrichtung und spiegelte damit die
+ * Rampe an der XZ-Ebene – Fahrzeuge und Spieler liefen neben der sichtbaren Rampe ins Leere.
+ */
+export function rampLocalPoint(ramp: StuntRamp, x: number, z: number): RampLocalPoint | null {
+  const dx = x - ramp.x;
+  const dz = z - ramp.z;
+  const cos = Math.cos(ramp.yaw);
+  const sin = Math.sin(ramp.yaw);
+  const lx = dx * cos - dz * sin;
+  const lz = dx * sin + dz * cos;
+  if (Math.abs(lx) > ramp.length / 2 || Math.abs(lz) > ramp.width / 2) return null;
+  const t = (lx + ramp.length / 2) / ramp.length;
+  return { t, height: Math.max(0, t) * ramp.height, lx, lz };
+}
+
 export function getRampHeight(x: number, z: number): number | null {
   for (const ramp of STUNT_RAMPS) {
-    const dx = x - ramp.x;
-    const dz = z - ramp.z;
-    const cos = Math.cos(-ramp.yaw);
-    const sin = Math.sin(-ramp.yaw);
-    const lx = dx * cos - dz * sin;
-    const lz = dx * sin + dz * cos;
-    if (Math.abs(lx) > ramp.length / 2 || Math.abs(lz) > ramp.width / 2) continue;
-    const t = (lx + ramp.length / 2) / ramp.length;
-    return t * ramp.height;
+    const local = rampLocalPoint(ramp, x, z);
+    if (local) return local.height;
   }
   return null;
+}
+
+/* ------------------------------------------------------------------ Hindernisse für Flug-/Helikopter-Kollision */
+
+interface ObstacleBox {
+  x0: number;
+  x1: number;
+  z0: number;
+  z1: number;
+  top: number;
+}
+
+let obstacleCache: ObstacleBox[] | null = null;
+
+/** Alle festen Gebäude-Kästen (Stadtblöcke + Land) als einfache Hindernisliste. */
+function obstacleBoxes(): ObstacleBox[] {
+  if (obstacleCache) return obstacleCache;
+  const list: ObstacleBox[] = [];
+  for (let bx = 0; bx < 20; bx += 1) {
+    for (let bz = 0; bz < 20; bz += 1) {
+      const plan = getBlockPlan(bx, bz);
+      const baseY = plan.outer && plan.bounds.z0 >= 560 ? 0.04 : SIDEWALK_HEIGHT;
+      for (const b of plan.buildings) {
+        list.push({
+          x0: b.x - b.w / 2,
+          x1: b.x + b.w / 2,
+          z0: b.z - b.d / 2,
+          z1: b.z + b.d / 2,
+          top: baseY + b.h,
+        });
+      }
+    }
+  }
+  for (const c of ruralBuildingColliders()) {
+    const cx = (c.x0 + c.x1) / 2;
+    const cz = (c.z0 + c.z1) / 2;
+    list.push({ x0: c.x0, x1: c.x1, z0: c.z0, z1: c.z1, top: Math.max(0, ruralGroundHeight(cx, cz)) + c.h });
+  }
+  obstacleCache = list;
+  return list;
+}
+
+/** Höchste Gebäude-Oberkante an (x, z) in Metern oder 0, wenn dort frei ist (für Heli-Kollision). */
+export function cityObstacleTopAt(x: number, z: number): number {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return 0;
+  let top = 0;
+  for (const box of obstacleBoxes()) {
+    if (x < box.x0 || x > box.x1 || z < box.z0 || z > box.z1) continue;
+    if (box.top > top) top = box.top;
+  }
+  return top;
 }
 
 /* ------------------------------------------------------------------ Stege (Hafen) */

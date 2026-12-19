@@ -57,12 +57,14 @@ export interface FlightEnv {
   waterAt: (x: number, z: number) => boolean;
   /** Wasseroberfläche an (x, z); Standard: Meereshöhe WATER_LEVEL. */
   waterLevelAt?: (x: number, z: number) => number;
+  /** Höchste Gebäude-/Hindernis-Oberkante an (x, z) in Metern (0 = frei); nur für Helikopter. */
+  buildingTopAt?: (x: number, z: number) => number;
   /** Zeit für Böen/Turbulenz. */
   timeSec: number;
 }
 
 export interface FlightImpact {
-  kind: 'ground' | 'water' | 'ceiling';
+  kind: 'ground' | 'water' | 'ceiling' | 'building';
   x: number;
   z: number;
   /** Aufprallgeschwindigkeit (m/s, positiv). */
@@ -536,9 +538,49 @@ export class HeliPhysics {
     const turb = Math.sin(env.timeSec * 1.1 + this.z * 0.01) * 0.35 + Math.sin(env.timeSec * 2.3) * 0.12;
     this.vy = approach(this.vy, targetVy + (this.destroyed || this.altHoldActive ? 0 : turb), this.altHoldActive ? 0.1 : 0.4, safeDt);
 
+    const prevX = this.x;
+    const prevZ = this.z;
+    const prevY = this.y;
     this.x += this.vx * safeDt;
     this.z += this.vz * safeDt;
     this.y += this.vy * safeDt;
+
+    // Gebäude-Kollision: nicht durch Häuser fliegen.
+    if (env.buildingTopAt) {
+      const clearance = 0.85;
+      const roofHere = env.buildingTopAt(this.x, this.z);
+      if (roofHere > 0 && this.y < roofHere + clearance) {
+        const roofBefore = env.buildingTopAt(prevX, prevZ);
+        if (roofBefore > 0) {
+          // Kam von oben (oder schwebt schon über dem Dach): auf der Dachhöhe abfangen.
+          this.y = roofHere + clearance;
+          if (this.vy < 0) {
+            const impactVy = -this.vy;
+            this.vy = 0;
+            if (impactVy > 4.5 && !this.destroyed) {
+              const damage = clamp((impactVy - 4.5) * 4.5, 0, 60);
+              this.health = Math.max(0, this.health - damage);
+              if (this.health <= 0) this.destroyed = true;
+              this.impacts.push({ kind: 'building', x: this.x, z: this.z, strength: impactVy, damage });
+            }
+          }
+        } else {
+          // Seitenwand getroffen: an die letzte freie Position zurück und abprallen.
+          const speed = Math.hypot(this.vx, this.vz);
+          this.x = prevX;
+          this.z = prevZ;
+          this.y = prevY;
+          this.vx *= -0.25;
+          this.vz *= -0.25;
+          if (speed > 3 && !this.destroyed) {
+            const damage = clamp((speed - 3) * 1.6, 0, 50);
+            this.health = Math.max(0, this.health - damage);
+            if (this.health <= 0) this.destroyed = true;
+            this.impacts.push({ kind: 'building', x: this.x, z: this.z, strength: speed, damage });
+          }
+        }
+      }
+    }
 
     // Weltgrenzen
     const border = WORLD_BORDER;

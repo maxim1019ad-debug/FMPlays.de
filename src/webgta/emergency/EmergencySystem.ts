@@ -10,6 +10,7 @@ import type { VfxSystem } from '../vfx/VfxSystem';
 import type { World } from '../world';
 import type { PoliceSystem } from '../police/PoliceSystem';
 import {
+  EMERGENCY_DRIVE_SPEED,
   EMERGENCY_SCENE_RANGE,
   FIRE_SPRAY_POWER,
   FIRE_SPRAY_RANGE,
@@ -21,9 +22,12 @@ import {
   emergencyReward,
   needsParamedic,
   paramedicHeal,
+  nearestEmergencyStation,
+  stepEmergencyDrive,
   stepFire,
   waterPowerAt,
   type EmergencyService,
+  type EmergencyStation,
   type EmergencyVehicleKind,
   type FireKind,
   type FireState,
@@ -68,12 +72,26 @@ interface Responder {
   linger: number;
 }
 
+interface PendingCrew {
+  kind: 'firefighter' | 'paramedic';
+  fireId: number;
+  count: number;
+}
+
 interface EmergencyUnit {
   id: number;
   kind: EmergencyVehicleKind;
   entry: EmergencyVehicleEntry;
   callId: number;
   retireAt: number | null;
+  /** Anfahrt von der Wache zum Einsatzort, danach vor Ort. */
+  phase: 'driving' | 'onScene';
+  station: EmergencyStation;
+  targetX: number;
+  targetZ: number;
+  pendingCrew: PendingCrew | null;
+  crewSpawned: boolean;
+  lightGroup: THREE.Group | null;
 }
 
 interface EmergencyCall {
@@ -104,7 +122,15 @@ export interface EmergencyDebugState {
   fires: Array<{ id: number; kind: FireKind; x: number; z: number; health: number; active: boolean }>;
   activeFires: number;
   responders: Array<{ kind: string; x: number; z: number; spraying: boolean; treating: boolean }>;
-  units: Array<{ kind: string; x: number; z: number; callId: number }>;
+  units: Array<{
+    kind: string;
+    x: number;
+    z: number;
+    callId: number;
+    phase: string;
+    stationId: string;
+    crewSpawned: boolean;
+  }>;
   calls: Array<{ id: number; service: string; completed: boolean; playerDrove: boolean; rewarded: boolean }>;
   patients: Array<{ x: number; z: number; progress: number; done: boolean }>;
   playerSpraying: boolean;
@@ -154,6 +180,10 @@ export class EmergencySystem {
 
   private sirenVoice: SirenVoice | null = null;
   private sirenRetry = 0;
+  // Blaulicht: zwei abwechselnd blinkende Leuchtkörper pro Einsatzfahrzeug.
+  private readonly alertRedMat: THREE.MeshBasicMaterial;
+  private readonly alertBlueMat: THREE.MeshBasicMaterial;
+  private readonly alertGeo = new THREE.SphereGeometry(0.17, 8, 6);
   private fireVoice: NoiseLoopVoice | null = null;
   private waterVoice: NoiseLoopVoice | null = null;
 
@@ -194,6 +224,9 @@ export class EmergencySystem {
     };
     this.trashMat = mk(0x2a2f36);
     this.geometries.push(this.trashGeo);
+    this.alertRedMat = new THREE.MeshBasicMaterial({ color: 0xff2a2a, toneMapped: false });
+    this.alertBlueMat = new THREE.MeshBasicMaterial({ color: 0x2a6bff, toneMapped: false });
+    this.geometries.push(this.alertGeo);
 
     for (let i = 0; i < MAX_RESPONDERS; i += 1) {
       const kind: Responder['kind'] = i % 2 === 0 ? 'firefighter' : 'paramedic';
@@ -310,12 +343,12 @@ export class EmergencySystem {
     };
     this.calls.push(call);
     if (unit) {
-      for (let i = 0; i < crew; i += 1) this.spawnResponder('firefighter', unit, callId, fire.state.id, i);
+      // Die Feuerwehrleute steigen erst am Einsatzort aus (siehe updateUnits/arriveUnit).
+      unit.pendingCrew = { kind: 'firefighter', fireId: fire.state.id, count: crew };
     }
     this.audio?.playRadioChatter(1);
-    this.audio?.playDoorSlam();
     this.bus.emit('onNotification', {
-      text: 'Notruf 112: Feuerwehr unterwegs! Fahre das Feuerwehrauto selbst hin oder lass die Feuerwehrleute löschen.',
+      text: 'Notruf 112: Feuerwehr rückt von der Wache aus und fährt zum Einsatzort.',
       tone: 'warning',
       durationMs: 3400,
     });
@@ -355,14 +388,14 @@ export class EmergencySystem {
     };
     this.calls.push(call);
     if (unit) {
-      for (let i = 0; i < crew; i += 1) this.spawnResponder('paramedic', unit, callId, -1, i);
+      // Die Sanitäter steigen erst am Einsatzort aus (siehe updateUnits/arriveUnit).
+      unit.pendingCrew = { kind: 'paramedic', fireId: -1, count: crew };
     }
     this.audio?.playRadioChatter(1);
-    this.audio?.playDoorSlam();
     this.bus.emit('onNotification', {
       text: playerHurt
-        ? 'Notruf 112: Krankenwagen unterwegs! Die Sanitäter versorgen dich.'
-        : 'Notruf 112: Krankenwagen unterwegs zu einer verletzten Person.',
+        ? 'Notruf 112: Krankenwagen rückt vom Krankenhaus aus und fährt zu dir.'
+        : 'Notruf 112: Krankenwagen rückt vom Krankenhaus aus zum Patienten.',
       tone: 'warning',
       durationMs: 3200,
     });
@@ -521,13 +554,60 @@ export class EmergencySystem {
     return { x: ax + 3, z: az + 3 };
   }
 
+  /**
+   * Spawnt das Einsatzfahrzeug an seiner Wache bzw. am Krankenhaus und lässt es
+   * selbstständig zum Einsatzort fahren. Einsatzkräfte steigen erst dort aus.
+   */
   private spawnUnit(kind: EmergencyVehicleKind, sceneX: number, sceneZ: number, callId: number): EmergencyUnit | null {
-    const spot = this.findSpotNear(sceneX, sceneZ, 12, 20, 3.2);
+    const station = nearestEmergencyStation(kind === 'ambulance' ? 'ambulance' : 'fire', sceneX, sceneZ);
+    const spot = this.findSpotNear(station.x, station.z, 4, 16, 3.6);
     const heading = Math.atan2(sceneX - spot.x, sceneZ - spot.z);
     const entry = this.vehicles.spawnVehicle(kind === 'ambulance' ? AMBULANCE_ID : FIRETRUCK_ID, spot.x, spot.z, heading);
-    const unit: EmergencyUnit = { id: this.nextId++, kind, entry, callId, retireAt: null };
+    const unit: EmergencyUnit = {
+      id: this.nextId++, kind, entry, callId, retireAt: null,
+      phase: 'driving',
+      station,
+      targetX: sceneX,
+      targetZ: sceneZ,
+      pendingCrew: null,
+      crewSpawned: false,
+      lightGroup: this.createUnitLights(entry),
+    };
     this.units.push(unit);
     return unit;
+  }
+
+  /** Blaulicht am Dach des Einsatzfahrzeugs (rot/blau, blinkt in updateUnits). */
+  private createUnitLights(entry: EmergencyVehicleEntry): THREE.Group {
+    const group = new THREE.Group();
+    group.name = 'Einsatz-Blaulicht';
+    const height = entry.physics.spec.height + 0.14;
+    const red = new THREE.Mesh(this.alertGeo, this.alertRedMat);
+    red.position.set(-0.22, height, 0.1);
+    const blue = new THREE.Mesh(this.alertGeo, this.alertBlueMat);
+    blue.position.set(0.22, height, 0.1);
+    group.add(red, blue);
+    entry.rig.root.add(group);
+    return group;
+  }
+
+  /** Einsatzkräfte steigen am Einsatzort aus dem Fahrzeug. */
+  private arriveUnit(unit: EmergencyUnit): void {
+    if (unit.phase !== 'driving') return;
+    unit.phase = 'onScene';
+    const p = unit.entry.physics;
+    p.vx = 0;
+    p.vz = 0;
+    p.vLong = 0;
+    p.speed = 0;
+    p.braking = true;
+    if (!unit.crewSpawned && unit.pendingCrew) {
+      unit.crewSpawned = true;
+      for (let i = 0; i < unit.pendingCrew.count; i += 1) {
+        this.spawnResponder(unit.pendingCrew.kind, unit, unit.callId, unit.pendingCrew.fireId, i);
+      }
+      this.audio?.playDoorSlam();
+    }
   }
 
   private spawnResponder(
@@ -897,20 +977,57 @@ export class EmergencySystem {
   }
 
   private updateUnits(step: number): void {
+    // Blaulicht: rot/blau wechseln sich ab (ca. 3× pro Sekunde).
+    const redOn = Math.floor(this.time / 0.16) % 2 === 0;
+    this.alertRedMat.color.setHex(redOn ? 0xff2a2a : 0x3a0808);
+    this.alertBlueMat.color.setHex(redOn ? 0x101c44 : 0x2a7bff);
+
     for (const unit of this.units) {
       const p = unit.entry.physics;
-      const destroyed = p.destroyed;
+      const playerDriving = this.vehicles.active === unit.entry;
+      // Automatisch gesteuerte Einsatzfahrzeuge bleiben heil (Kollisionen auf der Kinematik-Strecke).
+      if (!playerDriving && !p.destroyed) p.health = p.spec.maxHealth;
+      if (unit.phase === 'driving' && !p.destroyed) {
+        if (playerDriving) {
+          // Spieler fährt selbst: kein Auto-Fahren, Ankunft am Einsatzort zählt.
+          if (Math.hypot(p.x - unit.targetX, p.z - unit.targetZ) <= EMERGENCY_SCENE_RANGE) {
+            this.arriveUnit(unit);
+          }
+        } else {
+          const next = stepEmergencyDrive(
+            { x: p.x, z: p.z, heading: p.heading },
+            { x: unit.targetX, z: unit.targetZ },
+            step,
+            EMERGENCY_DRIVE_SPEED,
+          );
+          p.x = next.x;
+          p.z = next.z;
+          p.heading = next.heading;
+          const gy = this.world.getGroundHeight(p.x, p.z);
+          p.y = gy;
+          p.vx = Math.sin(p.heading) * EMERGENCY_DRIVE_SPEED;
+          p.vz = Math.cos(p.heading) * EMERGENCY_DRIVE_SPEED;
+          p.vLong = EMERGENCY_DRIVE_SPEED;
+          p.speed = EMERGENCY_DRIVE_SPEED;
+          p.health = p.spec.maxHealth;
+          unit.entry.rig.root.position.set(p.x, gy, p.z);
+          unit.entry.rig.root.rotation.y = p.heading;
+          if (next.arrived) this.arriveUnit(unit);
+        }
+      }
       if (unit.retireAt !== null && this.time >= unit.retireAt && this.vehicles.active !== unit.entry) {
+        unit.lightGroup?.removeFromParent();
+        unit.lightGroup = null;
         this.vehicles.despawnVehicle(unit.entry);
         unit.retireAt = -1;
       }
-      void destroyed;
-      void step;
     }
     // Abgerückte Einheiten aus der Liste entfernen.
     for (let i = this.units.length - 1; i >= 0; i -= 1) {
       const unit = this.units[i]!;
       if (unit.retireAt === -1 || !this.vehicles.vehicles.includes(unit.entry)) {
+        unit.lightGroup?.removeFromParent();
+        unit.lightGroup = null;
         this.units.splice(i, 1);
       }
     }
@@ -986,6 +1103,9 @@ export class EmergencySystem {
         x: Math.round(u.entry.physics.x * 10) / 10,
         z: Math.round(u.entry.physics.z * 10) / 10,
         callId: u.callId,
+        phase: u.phase,
+        stationId: u.station.id,
+        crewSpawned: u.crewSpawned,
       })),
       calls: this.calls.map((c) => ({
         id: c.id,
@@ -1018,8 +1138,11 @@ export class EmergencySystem {
     this.fireVoice = null;
     this.waterVoice?.stop();
     this.waterVoice = null;
+    for (const unit of this.units) unit.lightGroup?.removeFromParent();
     for (const r of this.responders) r.group.removeFromParent();
     for (const patient of this.patients) patient.group.removeFromParent();
+    this.alertRedMat.dispose();
+    this.alertBlueMat.dispose();
     for (const fire of this.fires) fire.visual?.removeFromParent();
     for (const geo of this.geometries) geo.dispose();
     for (const mat of this.materials) mat.dispose();

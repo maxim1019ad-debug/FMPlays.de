@@ -5,7 +5,7 @@ import type { InputManager } from '../core/InputManager';
 import type { SaveManager } from '../save/SaveManager';
 import type { PlayerModule } from '../player/PlayerModule';
 import type { ThirdPersonCamera } from '../render/camera';
-import { WATER_LEVEL } from '../world/cityPlan';
+import { WATER_LEVEL, cityObstacleTopAt } from '../world/cityPlan';
 import { airportWaterLevelAt, isOnKiefernsee } from '../airport/airportPlan';
 import { isWaterAt } from '../player/water';
 import {
@@ -656,6 +656,7 @@ export class AirWaterSystem {
           groundAt: this.terrainAt,
           waterAt: (x, z) => isWaterAt(x, z) || isOnKiefernsee(x, z),
           waterLevelAt: (x, z) => airportWaterLevelAt(x, z) ?? WATER_LEVEL,
+          buildingTopAt: cityObstacleTopAt,
           timeSec: this.timeSec,
         };
         entry.physics.step(safeDt, input, env);
@@ -710,7 +711,9 @@ export class AirWaterSystem {
         text:
           impact.kind === 'water'
             ? 'Wasserung!'
-            : `Aufgesetzt (${Math.round(impact.strength * 3.6)} km/h Sinkgeschwindigkeit)`,
+            : impact.kind === 'building'
+              ? `Gebäude getroffen (${Math.round(impact.strength * 3.6)} km/h)`
+              : `Aufgesetzt (${Math.round(impact.strength * 3.6)} km/h Sinkgeschwindigkeit)`,
         tone: impact.damage > 12 ? 'warning' : 'info',
         durationMs: 1800,
       });
