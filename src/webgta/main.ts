@@ -15,6 +15,8 @@ import { STORY_CHAPTERS } from './story/storyData';
 import { STORY_MISSION_DEFS } from './story/missions/storyMissionsData';
 import type { StoryMissionId } from './story/missions/storyMissionTypes';
 import { StoryMissionSystem } from './story/missions/StoryMissionSystem';
+import { CityLifeSystem } from './citylife/CityLifeSystem';
+import type { CityEventKind } from './citylife/cityLifeData';
 import type { PhoneCarCallResult, PhoneMapModel, PhoneMissionModel } from './phone/PhoneUi';
 import { PHONE_CAR_CALL_DELAY_MS, planCarCall } from './phone/phoneState';
 import { NaviSystem } from './nav/NaviSystem';
@@ -1025,6 +1027,7 @@ async function boot(): Promise<void> {
   let npcs: NpcSystem | null = null;
   let extras: Extras | null = null;
   let jobs: JobsSystem | null = null;
+  let citylife: CityLifeSystem | null = null;
   let achievements: AchievementManager | null = null;
   // Letzte Position für die Distanz-Statistik (null = noch kein Frame).
   let statsPrevX: number | null = null;
@@ -1080,6 +1083,7 @@ async function boot(): Promise<void> {
         shops?.update(dt);
         autohaus?.update(dt);
         interiors.update(dt);
+        citylife?.update(dt);
         gameAudio?.update(dt);
         ui?.update(dt, performance.now());
         perf.updateOverlay(dt);
@@ -1224,6 +1228,7 @@ async function boot(): Promise<void> {
       missions?.update(dt);
       storyMissions?.update(dt);
       jobs?.update(dt);
+      citylife?.update(dt);
       // Navigation: Route, 3D-Marker und HUD-Zustand (Story, Missionen, freies Spiel).
       if (navi) {
         const navVehicle = vehicles.manager.active;
@@ -1541,6 +1546,7 @@ async function boot(): Promise<void> {
     autohaus?.closePanel();
     extras?.syncFromSave();
     jobs?.syncFromSave();
+    citylife?.syncFromSave();
     npcs?.syncFromSave();
   };
 
@@ -1612,6 +1618,7 @@ async function boot(): Promise<void> {
     story?.syncFromSave();
     extras?.syncFromSave();
     jobs?.syncFromSave();
+    citylife?.syncFromSave();
     npcs?.syncFromSave();
     // Gespeichertes Gefängnis (justice.prison) wiederherstellen – additiv, alte Saves haben nichts.
     prison?.restoreFromSave();
@@ -2546,6 +2553,31 @@ async function boot(): Promise<void> {
   });
   void npcs.loadModels();
 
+  // Stadtleben (v3.1): Zufallsereignisse, Stunt-Rampen, 20 versteckte Pakete.
+  citylife = new CityLifeSystem({
+    scene: renderer.scene,
+    root: appElement,
+    bus,
+    input,
+    audio,
+    player,
+    vehicles: vehicles.manager,
+    police,
+    save,
+    world,
+    getPlayerInside: () => ({ inside: interiors?.isInside === true, interiorId: interiors?.insideId ?? null }),
+    getInteriorScene: () => (interiors?.isInside ? interiors.activeScene : null),
+    getDay: () => Math.floor(elapsedSeconds / 1200) + 1,
+    isPaused: () => ui?.isPaused === true || ui?.menus.isOpen() === true,
+    isMissionActive: () => missions?.getDebugState().activeId !== null,
+    setTimeScale: (scale) => {
+      loop.timeScale = scale;
+    },
+    lowQuality: device.mobile || renderer.preset.name === 'low',
+    onMapMarkers: (markers) => ui?.setCityLifeMarkers(markers),
+    onMapTarget: (x, z, active, color) => ui?.setCityLifeTarget(x, z, active, color),
+  });
+
   // Erfolge: leitet sich aus Save-Werten und vorhandenen Events ab, meldet einmalig per Toast.
   achievements = new AchievementManager({
     save,
@@ -2914,6 +2946,13 @@ async function boot(): Promise<void> {
     extras,
     jobs,
     npcs,
+    citylife: {
+      getState: () => citylife?.getDebugState() ?? null,
+      startEvent: (kind: CityEventKind) => citylife?.startEvent(kind) ?? false,
+      forceNext: () => citylife?.forceNextEvent() ?? false,
+      acceptChallenge: () => citylife?.acceptChallenge() ?? false,
+      dismissChallenge: () => citylife?.dismissChallenge(),
+    },
     achievements,
     getAchievements: () => achievements?.getDebugState() ?? null,
     getStats: () => ({ ...save.state.stats, ...computeMenuStats(save.state) }),
@@ -3046,6 +3085,7 @@ async function boot(): Promise<void> {
     shops?.dispose();
     extras?.dispose();
     jobs?.dispose();
+    citylife?.dispose();
     npcs?.dispose();
     parachuteLaunch.dispose();
     achievements?.dispose();

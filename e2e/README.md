@@ -43,3 +43,11 @@ fehlschlagenden Checks für die noch offenen Fehler H3, M2 und K1 aus `docs/WEB_
   Der 60-s-Fahrtest misst dann auch deutlich mehr Spielzeit.
 - Der Touch-Modus wird im Test über das Startmenü auf „An" gestellt, weil die Erkennung
   `device.mobile` an der User-Agent-Kennung hängt (siehe Bericht, Punkt M2).
+
+## Stadtleben (v3.3): `e2e/webgta-events.mjs`
+
+Prüft in beiden Handy-Formaten (390×844 und 844×390): Version v3.3, 6 Stunt-Rampen, Paket einsammeln
+(1/20 + Save), Stunt-Sprung mit Rekord im Save, Ladenüberfall starten → Räuber mit Schüssen
+ausschalten → 1000 $ Belohnung, Geldtransporter-Start (einmal pro Spieltag). Screenshots landen unter
+`docs/webgta-events-*.png`. Der Test braucht Playwright wie oben beschrieben; in der Freebuff-VM
+fehlen Chromium-Systembibliotheken, dann im Cloud-Browser mit `window.__webgta.citylife` prüfen.

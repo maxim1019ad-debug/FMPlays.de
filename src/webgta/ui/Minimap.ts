@@ -90,6 +90,11 @@ export class Minimap {
   private jobTargetX = 0;
   private jobTargetZ = 0;
   private jobTargetColor = '#5cffa8';
+  private cityLifeMarkers: readonly { x: number; z: number; color: string; label: string }[] = [];
+  private cityLifeTargetActive = false;
+  private cityLifeTargetX = 0;
+  private cityLifeTargetZ = 0;
+  private cityLifeTargetColor = '#ff5a5a';
 
   private route: readonly { x: number; z: number }[] | null = null;
   private viewSpan: number;
@@ -221,6 +226,29 @@ export class Minimap {
 
   setPackages(packages: readonly { x: number; z: number }[]): void {
     this.packages = packages;
+    this.dirty = true;
+  }
+
+  /** Stadtleben: Stunt-Rampen und Event-Orte (farbige Punkte). */
+  setCityLifeMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.cityLifeMarkers = markers;
+    this.dirty = true;
+  }
+
+  /** Stadtleben: aktives Event-Ziel (am Rand geklemmt). */
+  setCityLifeTarget(x: number, z: number, active: boolean, color = '#ff5a5a'): void {
+    if (
+      x === this.cityLifeTargetX &&
+      z === this.cityLifeTargetZ &&
+      active === this.cityLifeTargetActive &&
+      color === this.cityLifeTargetColor
+    ) {
+      return;
+    }
+    this.cityLifeTargetX = x;
+    this.cityLifeTargetZ = z;
+    this.cityLifeTargetActive = active;
+    this.cityLifeTargetColor = color;
     this.dirty = true;
   }
 
@@ -465,6 +493,22 @@ export class Minimap {
       const jx = Math.max(margin, Math.min(size - margin, sx(this.jobTargetX)));
       const jy = Math.max(margin, Math.min(size - margin, sy(this.jobTargetZ)));
       this.drawDiamond(ctx, jx, jy, 5.4, this.jobTargetColor, 'rgba(4, 16, 10, 0.92)', 2.2);
+    }
+
+    // Stadtleben: Stunt-Rampen und Event-Orte (kleine Punkte)
+    for (const marker of this.cityLifeMarkers) {
+      const px = sx(marker.x);
+      const py = sy(marker.z);
+      if (px < 5 || py < 5 || px > size - 5 || py > size - 5) continue;
+      this.drawDiamond(ctx, px, py, 3.0, marker.color, 'rgba(4, 8, 16, 0.95)', 1.2);
+    }
+
+    // Aktives Stadtleben-Event (am Rand geklemmt)
+    if (this.cityLifeTargetActive) {
+      const margin = 10;
+      const ex = Math.max(margin, Math.min(size - margin, sx(this.cityLifeTargetX)));
+      const ey = Math.max(margin, Math.min(size - margin, sy(this.cityLifeTargetZ)));
+      this.drawDiamond(ctx, ex, ey, 5.6, this.cityLifeTargetColor, 'rgba(16, 4, 4, 0.92)', 2.2);
     }
 
     // Taxi-Ziel (orange, eigener Diamant)

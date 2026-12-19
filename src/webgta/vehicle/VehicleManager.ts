@@ -634,7 +634,7 @@ export class VehicleManager {
     const p = entry.physics;
     const rig = entry.rig;
 
-    rig.root.position.set(p.x, 0, p.z);
+    rig.root.position.set(p.x, p.y, p.z);
     rig.root.rotation.y = p.heading;
     rig.setSpotEnabled(isPlayer && !p.destroyed);
     rig.setWipers(isPlayer && !p.destroyed && this.rainIntensity > 0.25);

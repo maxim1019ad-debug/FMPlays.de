@@ -1038,6 +1038,15 @@ export class GameUi {
     this.hud.setJobTarget(x, z, active, color);
   }
 
+  /** Stadtleben: Stunt-Rampen/Event-Orte und aktives Event-Ziel auf Minimap + großer Karte. */
+  setCityLifeMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.hud.setCityLifeMarkers(markers);
+  }
+
+  setCityLifeTarget(x: number, z: number, active: boolean, color?: string): void {
+    this.hud.setCityLifeTarget(x, z, active, color);
+  }
+
   setNaviRoute(points: readonly { x: number; z: number }[] | null): void {
     this.hud.setNaviRoute(points);
     this.phone?.setNaviRoute(points);

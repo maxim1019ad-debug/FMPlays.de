@@ -811,6 +811,33 @@ export const POIS: readonly PointOfInterest[] = [
     description: 'Sprungschanze am Parkplatz an der Lagunenstraße.',
   },
   {
+    id: 'stunt-altstadt',
+    name: 'Stunt-Rampe Altstadt',
+    kind: 'stunt',
+    district: 'altstadt',
+    x: 280,
+    z: -680,
+    description: 'Sprungschanze an der Baustelle im Kronenviertel.',
+  },
+  {
+    id: 'stunt-lindenpark',
+    name: 'Stunt-Rampe Lindenpark',
+    kind: 'stunt',
+    district: 'wohnpark',
+    x: -680,
+    z: 200,
+    description: 'Sprungschanze an der Baustelle in Lindenpark.',
+  },
+  {
+    id: 'stunt-neonstrip',
+    name: 'Stunt-Rampe Neon Strip',
+    kind: 'stunt',
+    district: 'neonstrip',
+    x: 680,
+    z: -280,
+    description: 'Sprungschanze an der Baustelle am Neon Strip.',
+  },
+  {
     id: 'marktplatz-altstadt',
     name: 'Marktplatz Altstadt',
     kind: 'market',
@@ -892,6 +919,10 @@ export const STUNT_RAMPS: readonly StuntRamp[] = [
   { id: 'stunt-eisenkai', x: -360, z: 360, yaw: -Math.PI / 2, length: 10, width: 7, height: 2.4 },
   { id: 'stunt-lagune', x: 200, z: 440, yaw: 0, length: 10, width: 7, height: 2.4 },
   { id: 'stunt-ost', x: 360, z: 200, yaw: Math.PI / 2, length: 10, width: 7, height: 2.4 },
+  // v3.1: je eine Rampe in Altstadt, Lindenpark und Neon Strip (Baustellen-Blöcke).
+  { id: 'stunt-altstadt', x: 280, z: -680, yaw: 0, length: 10, width: 7, height: 2.4 },
+  { id: 'stunt-lindenpark', x: -680, z: 200, yaw: Math.PI / 2, length: 10, width: 7, height: 2.4 },
+  { id: 'stunt-neonstrip', x: 680, z: -280, yaw: Math.PI, length: 10, width: 7, height: 2.4 },
 ];
 
 const RAMP_BY_BLOCK: Readonly<Record<string, StuntRamp>> = (() => {

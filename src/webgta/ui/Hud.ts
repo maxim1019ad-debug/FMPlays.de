@@ -742,6 +742,17 @@ export class Hud {
     this.bigMap.setJobTarget(x, z, active, color);
   }
 
+  /** Stadtleben: Stunt-Rampen/Event-Orte und aktives Event-Ziel auf Minimap + großer Karte. */
+  setCityLifeMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.minimap.setCityLifeMarkers(markers);
+    this.bigMap.setCityLifeMarkers(markers);
+  }
+
+  setCityLifeTarget(x: number, z: number, active: boolean, color = '#ff5a5a'): void {
+    this.minimap.setCityLifeTarget(x, z, active, color);
+    this.bigMap.setCityLifeTarget(x, z, active, color);
+  }
+
   setPhoneBadge(count: number): void {
     const safe = Math.max(0, Math.floor(Number.isFinite(count) ? count : 0));
     this.phoneBadgeEl.hidden = safe === 0;

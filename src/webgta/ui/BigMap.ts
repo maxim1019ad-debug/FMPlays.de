@@ -126,6 +126,14 @@ export class BigMap {
     this.minimap.setJobTarget(x, z, active, color);
   }
 
+  setCityLifeMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.minimap.setCityLifeMarkers(markers);
+  }
+
+  setCityLifeTarget(x: number, z: number, active: boolean, color = '#ff5a5a'): void {
+    this.minimap.setCityLifeTarget(x, z, active, color);
+  }
+
   /** Zeichnet die Karte (nur wenn offen). */
   update(nowMs: number): void {
     if (!this.open || this.disposed) return;

@@ -1156,3 +1156,66 @@ Mission über das Missionsfenster neu (nach 2 Fehlversuchen darfst du sie übers
 - **Rennen:** Checkpoints der Reihe nach treffen, bevor die Schritt-Zeit abläuft.
 - **Fliegen/Boot:** am Helipad bzw. Anleger mit **F** einsteigen und das Ziel erreichen.
 - **Entscheidung:** Dialog mit 2–3 Optionen; die Folge wird sofort als Hinweis angezeigt.
+## Stadtleben: Zufallsereignisse, Stunt-Rampen und versteckte Pakete (ab v3.3)
+
+Ab v3.3 ist in Neon Bay mehr los. Alles läuft im Browser, ohne Backend und ohne neue Asset-Dateien.
+
+### Zufallsereignisse
+
+Alle paar Minuten (erstes Event nach ca. 40 s, danach alle 90–150 s) startet ein Event, solange
+kein anderes Event und keine Mission läuft. Ab 2 Sternen Fahndung sind die illegalen Events immer
+dabei, im friedlichen Spiel nur mit etwas Glück. Jedes Event hat ein eigenes Panel oben am Bildschirm
+mit Titel, Timer und Hinweis, ein Symbol auf Minimap und großer Karte (Taste B) sowie eine Belohnung
+aufs Konto (Handy → Bank).
+
+- **Ladenüberfall:** Drei Räuber überfallen einen begehbaren Laden (Tankstelle Lindenhof,
+  24/7 Späti Palmenhain oder Casino Neon Bay). Du hast 75 s Zeit. Schieße die Räuber mit einer Waffe
+  oder Nahkampf aus der Nähe ab (Fadenkreuz auf den Räuber). Sind alle drei ausgeschaltet, bekommst
+  du **1000 $** (850 $ + 150 $ Beute). Nach 16 s trifft die Polizei am Tatort ein. Fliehen die Räuber
+  vorher, ist das Event verloren.
+- **Straßenrennen-Herausforderung:** Fährst du Auto, taucht neben dir ein Herausforderer auf
+  (Hinweis-Tipp unten oder **E** drücken). Nimmst du an, kostet der Einsatz **150 $** (wenn du genug
+  Geld hast) und du fährst gegen ihn zu 3–4 Checkpoints (Stadt, Lagune, Hafen oder Altstadt, je
+  nachdem wo du gerade bist). Der nächste Checkpoint ist auf der Karte markiert. Kommst du vor dem
+  Herausforderer und vor Ablauf der Zeit ins Ziel, gibt es **700 $**. Aussteigen, Verhaftung oder
+  Zeitablauf = verloren.
+- **Geldtransporter-Überfall:** Ein gepanzerter Transporter fährt eine Runde durch Hafen und
+  Innenstadt. Seine Tür hat 100 Punkte – beschieße sie (oder schlag mit Nahkampf drauf), dann bricht
+  sie auf. Sicherheitspersonal schießt ab dann auf dich (6 Schaden alle 1,4 s in Reichweite).
+  Schnapp dir den Geldkoffer (Nähe reicht) – **ab jetzt läuft die Fahndung** (ca. 3 Sterne). Bringe
+  den Koffer zum Hehler in der Kneipe „Zum Rostigen Anker“ am Hafenkai (grüner Marker). Dort gibt es
+  **2500 $**. Der Transporter kommt **nur einmal pro Spieltag** (Tag = 20 Minuten Spielzeit).
+  Läuft die Zeit ab (160 s), ist das Event verfallen.
+
+Waffen und Munition für die Events findest du wie gewohnt bei Ammu-Neon. Die Fahndung nutzt die
+bestehende Polizei-Logik (Sterne, Streifenwagen, Heli).
+
+### Stunt-Rampen (6 Stück)
+
+Es gibt sechs Auffahrrampen aus eigener Geometrie: **Eisenkai** (−360, 360), **Lagune** (200, 440),
+**Ostkai** (360, 200), **Altstadt** (280, −680), **Lindenpark** (−680, 200) und **Neon Strip**
+(680, −280). Sie sind auf Minimap und großer Karte pink markiert.
+
+Fahre mit dem Auto mit mindestens 8 m/s (ca. 29 km/h) die Rampe hoch. Am oberen Ende startet der
+Sprung: Bei normaler Grafik gibt es eine kurze Zeitlupe (nicht auf „Niedrig“). Während des Flugs
+zeigt das HUD **Höhe**, **Weite** und **Drehung**. Mit Lenken drehst du dich in der Luft – eine volle
+360°-Drehung gibt Extra-Punkte. Bei der Landung erscheint die Anzeige **„STUNT-AKTION ERFOLGREICH“**
+mit Punkten, Note (C bis S) und Geldbonus (10–500 $). Je weiter, höher und sauberer die Landung
+(und je mehr Drehungen), desto mehr Punkte. Dein persönlicher Rekord (Punkte, Weite, Drehung)
+wird im Spielstand gespeichert.
+
+### 20 versteckte Pakete
+
+20 leuchtende grüne Pakete sind in der Stadt und in vier begehbaren Innenräumen versteckt
+(16 draußen, je eines in Tankstelle Lindenhof, Casino Neon Bay, 24/7 Späti und Lichtspielhaus).
+Der Zähler oben links im HUD zeigt **„Versteckte Pakete: X/20“**. Lauf einfach nah heran – Pakete
+werden einmalig automatisch eingesammelt (mit Ton). Meilensteine:
+
+| Pakete | Belohnung |
+| --- | --- |
+| 5 | 500 $ |
+| 10 | 1000 $ und +50 Rüstung |
+| 15 | 1500 $ und Munition für deine Waffen |
+| 20 | 3000 $ und das besondere Fahrzeug **Falke GP** für die Garage |
+
+Der Fortschritt wird additiv unter `nebelhafen.save.v1` gespeichert; alte Spielstände laden weiter.

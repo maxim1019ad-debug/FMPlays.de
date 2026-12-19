@@ -34,6 +34,11 @@ import {
   sanitizeJobsSave,
   type JobsSaveData,
 } from '../jobs/jobTypes';
+import {
+  createDefaultCityLifeSave,
+  sanitizeCityLifeSave,
+  type CityLifeSave,
+} from '../citylife/cityLifeData';
 
 /** LocalStorage-Schlüssel laut Inhalte-Plan. */
 export const SAVE_KEY = 'nebelhafen.save.v1';
@@ -352,6 +357,8 @@ export interface GameSave {
   equipment: EquipmentSave;
   /** Justiz & Notdienste: Gefängnis, Strafen, Einsätze (additiv, ab v2.9). */
   justice: JusticeSave;
+  /** Stadtleben (ab v3.3): versteckte Pakete, Stunt-Rekorde, Event-Zähler (additiv). */
+  citylife: CityLifeSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -643,6 +650,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     airwater: createDefaultAirwaterSave(),
     equipment: { owned: [], upgrades: {} },
     justice: createDefaultJusticeSave(),
+    citylife: createDefaultCityLifeSave(),
   };
 }
 
@@ -891,6 +899,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const airwater: AirwaterSave = sanitizeAirwaterSave(root.airwater);
   // Justiz & Notdienste (additiv): alte Spielstände ohne justice bekommen Standardwerte.
   const justice: JusticeSave = sanitizeJusticeSave(root.justice);
+  // Stadtleben (additiv): alte Spielstände ohne citylife bekommen leere Paket-/Stunt-Daten.
+  const citylife: CityLifeSave = sanitizeCityLifeSave(root.citylife);
 
   // Ausrüstung + Waffen-Upgrades (additiv): alte Spielstände bekommen leere Listen.
   const equipmentRaw = asRecord(root.equipment);
@@ -924,6 +934,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     airwater,
     equipment,
     justice,
+    citylife,
   };
 }
 
@@ -1414,6 +1425,11 @@ export class SaveManager {
   /** Justiz-/Notdienst-Zustand additiv aktualisieren (Gefängnis, Strafen, Einsätze). */
   updateJustice(patch: Partial<JusticeSave>): void {
     this.current.justice = sanitizeJusticeSave({ ...this.current.justice, ...patch });
+  }
+
+  /** Stadtleben (Pakete, Stunt-Rekorde, Events) additiv aktualisieren. */
+  updateCitylife(patch: Partial<CityLifeSave>): void {
+    this.current.citylife = sanitizeCityLifeSave({ ...this.current.citylife, ...patch });
   }
 
   hasMetNpc(id: string): boolean {

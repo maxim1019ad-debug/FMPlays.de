@@ -103,6 +103,12 @@ export class VehiclePhysics {
   heading = 0;
   vx = 0;
   vz = 0;
+  /** Höhe über dem Boden (nur Stunt-Sprünge, sonst 0). */
+  y = 0;
+  /** Senkrechte Geschwindigkeit in der Luft (m/s). */
+  vy = 0;
+  /** true während eines Stunt-Sprungs in der Luft. */
+  airborne = false;
 
   /** Aktueller (geglätteter) Lenkwinkel in Radiant, positiv = rechts. */
   steer = 0;
@@ -207,6 +213,9 @@ export class VehiclePhysics {
     this.heading = heading;
     this.vx = 0;
     this.vz = 0;
+    this.y = 0;
+    this.vy = 0;
+    this.airborne = false;
     this.steer = 0;
     this.vLong = 0;
     this.vLat = 0;
