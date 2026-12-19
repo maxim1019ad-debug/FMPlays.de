@@ -87,6 +87,7 @@ import {
   GRAPHICS_PRESET_NAMES,
   detectPresetFromGpu,
   isValidPresetName,
+  presetSwitchHint,
   readDeviceInfo,
   readRendererString,
   type GraphicsPresetName,
@@ -336,6 +337,7 @@ async function boot(): Promise<void> {
 
   // Gespeicherten Wetterstand aus dem Spielstand wiederherstellen (sonst klar mit Automatik).
   renderer.weather.restore(save.state.weather.kind, save.state.weather.auto);
+  renderer.setMotionBlurEnabled(save.state.settings.motionBlur !== false);
 
   loadingText.textContent = 'Texturen und 3D-Modelle werden geladen …';
   let world: World;
@@ -909,7 +911,7 @@ async function boot(): Promise<void> {
   const syncPresetUi = (): void => {
     const preset = renderer.preset;
     qualityEl.textContent = preset.label;
-    presetNoteEl.textContent = preset.summary;
+    presetNoteEl.textContent = `${preset.summary} ${presetSwitchHint(preset.name)}`;
     for (const button of presetButtons) {
       button.classList.toggle('wg-btn--active', button.dataset.preset === preset.name);
       button.setAttribute('aria-pressed', String(button.dataset.preset === preset.name));
@@ -2628,6 +2630,9 @@ async function boot(): Promise<void> {
     onChristmasMode: (enabled) => {
       applyChristmasMode(enabled);
     },
+    onMotionBlur: (enabled) => {
+      renderer.setMotionBlurEnabled(enabled);
+    },
     onWeather: (kind) => {
       applyManualWeather(kind);
     },
@@ -4185,6 +4190,7 @@ async function boot(): Promise<void> {
         carCameraRecenter: save.state.settings.carCameraRecenter,
         invertY: save.state.settings.invertY,
         cameraShake: save.state.settings.cameraShake,
+        motionBlur: save.state.settings.motionBlur !== false,
         christmasMode: save.state.settings.christmasMode,
       },
       christmas: christmas?.getDebugState() ?? null,

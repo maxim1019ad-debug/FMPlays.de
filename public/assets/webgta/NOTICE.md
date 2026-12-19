@@ -4,6 +4,8 @@ Alle Dateien in diesem Ordner stammen aus kostenlosen Quellen und stehen unter *
 Es werden keine echten Marken, Logos oder Fahrzeugnamen verwendet. Fahrzeuge und Gebäude sind fiktiv.
 
 > **v4.7 (Wetter und Stadtleben):** Keine neuen Assets. Regen, Schnee, Blitze, Marktstände, Café-Tische, Figuren und Innenraum-Gäste sind Code-Geometrie, Partikel und Web Audio.
+>
+> **v5.1 (Grafik-Update):** Keine neuen Assets. SMAA, Bewegungsunschärfe, Morgen-Bodennebel, weichere Schatten, Sonnenuntergangs-Glühen, dichtere Wolken und zusätzliches Blattwerk sind Code/Shader und prozedurale Texturen. Alle vorhandenen HDRIs (Poly Haven), PBR-Texturen (ambientCG) und Modelle (Kenney, Grab3D, Mint) stehen unverändert unter **CC0 1.0** (Liste unten).
 
 ## Übersicht
 

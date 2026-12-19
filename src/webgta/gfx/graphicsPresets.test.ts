@@ -7,6 +7,8 @@ import {
   detectPresetFromGpu,
   getPreset,
   isValidPresetName,
+  PRESET_SWITCH_HINTS,
+  presetSwitchHint,
   readRendererString,
 } from './GraphicsPresets.ts';
 import { fbm2D, hash2D, hexToLinearRgb, mulberry32, valueNoise2D } from './noise.ts';
@@ -95,6 +97,28 @@ test('Presets: vier Stufen Niedrig/Mittel/Hoch/Ultra mit klaren Schaltern', () =
   assert.equal(medium.godRays, false);
   assert.equal(high.godRays, true);
   assert.equal(ultra.godRays, true);
+  // v5.1: Post-Kantenglättung (SMAA) nur Hoch/Ultra, Bewegungsunschärfe nur Hoch/Ultra,
+  // weichere Schattenkanten und weiterer Schattenbereich auf Ultra, Morgen-Bodennebel ab Mittel.
+  assert.equal(low.postAntialias, false);
+  assert.equal(medium.postAntialias, false);
+  assert.equal(high.postAntialias, true);
+  assert.equal(ultra.postAntialias, true);
+  assert.equal(low.motionBlur, false);
+  assert.equal(medium.motionBlur, false);
+  assert.equal(high.motionBlur, true);
+  assert.equal(ultra.motionBlur, true);
+  assert.ok(ultra.motionBlurStrength > high.motionBlurStrength && high.motionBlurStrength > 0);
+  assert.equal(low.groundFog, 0);
+  assert.ok(medium.groundFog > 0 && high.groundFog > medium.groundFog && ultra.groundFog > high.groundFog);
+  assert.equal(low.shadowSoftness, 0);
+  assert.ok(medium.shadowSoftness > 0 && high.shadowSoftness > medium.shadowSoftness && ultra.shadowSoftness > high.shadowSoftness);
+  assert.ok(ultra.shadowCameraSize > high.shadowCameraSize && high.shadowCameraSize > medium.shadowCameraSize);
+  // Jede Stufe hat einen Hinweistext beim Umschalten.
+  for (const name of GRAPHICS_PRESET_NAMES) {
+    assert.ok(presetSwitchHint(name).length > 20, `Hinweis fehlt für ${name}`);
+    assert.equal(PRESET_SWITCH_HINTS[name], presetSwitchHint(name));
+  }
+  assert.match(presetSwitchHint('ultra'), /starken PC/i);
   assert.equal(getPreset('medium').name, 'medium');
   assert.equal(getPreset('ultra').name, 'ultra');
   assert.equal(isValidPresetName('ultra'), true);
@@ -116,19 +140,28 @@ test('Geräteerkennung: Handy Standard Mittel, PC Standard Hoch, schwache Gerät
   assert.equal(detectDefaultPreset({ ...base, mobile: true, hardwareConcurrency: 4, deviceMemoryGb: 3 }), 'low');
 });
 
-test('Grafik-Vorschlag mit GPU-Kennung: Software-Renderer und schwache Handy-GPUs → Niedrig, Ultra nie automatisch', () => {
+test('Grafik-Vorschlag mit GPU-Kennung: Software/schwache Handy-GPUs → Niedrig, starker Desktop → Ultra, Handys nie Ultra', () => {
   const pc = { hardwareConcurrency: 8, deviceMemoryGb: 8, devicePixelRatio: 1, reducedMotion: false, mobile: false };
   const phone = { ...pc, mobile: true, hardwareConcurrency: 8, deviceMemoryGb: 6 };
   assert.equal(detectPresetFromGpu(pc, null), 'high');
-  assert.equal(detectPresetFromGpu(pc, 'ANGLE (NVIDIA GeForce RTX 3060)'), 'high');
+  // Starke Desktop-GPU mit genug Kernen/RAM bekommt Ultra vorgeschlagen.
+  assert.equal(detectPresetFromGpu(pc, 'ANGLE (NVIDIA GeForce RTX 3060)'), 'ultra');
+  assert.equal(detectPresetFromGpu(pc, 'ANGLE (NVIDIA GeForce RTX 4090)'), 'ultra');
+  assert.equal(detectPresetFromGpu(pc, 'ANGLE (AMD, Radeon RX 6700 XT)'), 'ultra');
+  assert.equal(detectPresetFromGpu(pc, 'ANGLE (Apple, Apple M2 Pro)'), 'ultra');
+  // Schwache/kleine Desktops oder unbekannte GPUs bleiben bei Hoch/Mittel.
+  assert.equal(detectPresetFromGpu({ ...pc, hardwareConcurrency: 4 }, 'ANGLE (NVIDIA GeForce RTX 3060)'), 'medium');
+  assert.equal(detectPresetFromGpu({ ...pc, deviceMemoryGb: 4 }, 'ANGLE (NVIDIA GeForce RTX 3060)'), 'medium');
+  assert.equal(detectPresetFromGpu(pc, 'ANGLE (Intel, Intel UHD Graphics 630)'), 'high');
   assert.equal(detectPresetFromGpu(pc, 'Google SwiftShader'), 'low');
   assert.equal(detectPresetFromGpu(pc, 'llvmpipe (LLVM 15.0, 256 bits)'), 'low');
   assert.equal(detectPresetFromGpu(phone, 'ANGLE (ARM, Mali-G720)'), 'medium');
   assert.equal(detectPresetFromGpu(phone, 'ANGLE (Qualcomm, Adreno (TM) 610)'), 'medium');
   assert.equal(detectPresetFromGpu(phone, 'Mali-T720'), 'low');
   assert.equal(detectPresetFromGpu(phone, 'PowerVR Rogue GE8320'), 'low');
-  // Ultra wird nie automatisch vorgeschlagen, auch nicht bei starker GPU.
-  assert.notEqual(detectPresetFromGpu(pc, 'ANGLE (NVIDIA GeForce RTX 4090)'), 'ultra');
+  // Handys bekommen nie Ultra vorgeschlagen, auch nicht mit starker GPU-Kennung.
+  assert.equal(detectPresetFromGpu({ ...phone, hardwareConcurrency: 12, deviceMemoryGb: 12 }, 'ANGLE (NVIDIA GeForce RTX 4090)') !== 'ultra', true);
+  assert.notEqual(detectPresetFromGpu(phone, 'ANGLE (ARM, Mali-G720)'), 'ultra');
   // readRendererString ist ohne Kontext sicher und liest den RENDERER-Fallback.
   assert.equal(readRendererString(null), null);
   assert.equal(

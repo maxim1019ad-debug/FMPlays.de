@@ -263,6 +263,8 @@ export interface SettingsSave {
   touchControls: TouchMode;
   /** Zielhilfe an/aus (Standard an). */
   aimAssist: boolean;
+  /** Leichte Bewegungsunschärfe bei hoher Geschwindigkeit (Standard an, additiv ab v5.1). */
+  motionBlur: boolean;
   /** Lenk-Empfindlichkeit (Standard normal). */
   steeringSensitivity: SteeringSensitivity;
   /** Kamera-Empfindlichkeit für Maus-/Touch-Blick (Standard normal). */
@@ -644,6 +646,7 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
     ...DEFAULT_SOUND_SETTINGS,
     touchControls: 'auto',
     aimAssist: true,
+    motionBlur: true,
     steeringSensitivity: 'normal',
     lookSensitivity: 'normal',
     carCameraDistance: 'medium',
@@ -673,6 +676,7 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
   base.musicEnabled = soundOverrides.musicEnabled;
   if (isValidTouchMode(overrides.touchControls)) base.touchControls = overrides.touchControls;
   if (typeof overrides.aimAssist === 'boolean') base.aimAssist = overrides.aimAssist;
+  if (typeof overrides.motionBlur === 'boolean') base.motionBlur = overrides.motionBlur;
   if (isValidSteeringSensitivity(overrides.steeringSensitivity)) {
     base.steeringSensitivity = overrides.steeringSensitivity;
   }
@@ -961,6 +965,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
       ? settingsRaw.touchControls
       : fallback.touchControls,
     aimAssist: typeof settingsRaw.aimAssist === 'boolean' ? settingsRaw.aimAssist : fallback.aimAssist,
+    motionBlur: typeof settingsRaw.motionBlur === 'boolean' ? settingsRaw.motionBlur : fallback.motionBlur,
     steeringSensitivity: isValidSteeringSensitivity(settingsRaw.steeringSensitivity)
       ? settingsRaw.steeringSensitivity
       : fallback.steeringSensitivity,
@@ -1904,6 +1909,9 @@ export class SaveManager {
     }
     if (patch.aimAssist !== undefined && typeof patch.aimAssist === 'boolean') {
       this.current.settings.aimAssist = patch.aimAssist;
+    }
+    if (patch.motionBlur !== undefined && typeof patch.motionBlur === 'boolean') {
+      this.current.settings.motionBlur = patch.motionBlur;
     }
     if (patch.steeringSensitivity !== undefined && isValidSteeringSensitivity(patch.steeringSensitivity)) {
       this.current.settings.steeringSensitivity = patch.steeringSensitivity;

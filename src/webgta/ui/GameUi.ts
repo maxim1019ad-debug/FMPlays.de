@@ -3,7 +3,7 @@ import type { EventBus } from '../core/EventBus';
 import type { WebGtaEvents } from '../core/events';
 import type { GameLoop } from '../core/GameLoop';
 import type { InputManager } from '../core/InputManager';
-import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
+import { presetSwitchHint, type GraphicsPresetName } from '../gfx/GraphicsPresets';
 import type { WeatherKind } from '../gfx/weather';
 import { Haptics } from '../core/haptics';
 import {
@@ -68,6 +68,8 @@ export interface GameUiOptions {
   onRestart?(): void;
   /** Zielhilfe an/aus an das Spielermodul weitergeben. */
   onAimAssist?(enabled: boolean): void;
+  /** Bewegungsunschärfe an/aus an den Renderer weitergeben (ab v5.1). */
+  onMotionBlur?(enabled: boolean): void;
   /** Lenk-Empfindlichkeit an das Fahrzeugmodul weitergeben. */
   onSteeringSensitivity?(value: SteeringSensitivity): void;
   /** Kamera-Empfindlichkeit (Maus-/Touch-Blick) weitergeben. */
@@ -173,6 +175,7 @@ export class GameUi {
   private readonly onContinueCallback?: (state: GameSave) => void;
   private readonly onRestartCallback?: () => void;
   private readonly onAimAssistCallback?: (enabled: boolean) => void;
+  private readonly onMotionBlurCallback?: (enabled: boolean) => void;
   private readonly onSteeringSensitivityCallback?: (value: SteeringSensitivity) => void;
   private readonly onLookSensitivityCallback?: (value: LookSensitivity) => void;
   private readonly onCarCameraDistanceCallback?: (value: CarCameraDistance) => void;
@@ -297,6 +300,7 @@ export class GameUi {
     this.onContinueCallback = options.onContinue;
     this.onRestartCallback = options.onRestart;
     this.onAimAssistCallback = options.onAimAssist;
+    this.onMotionBlurCallback = options.onMotionBlur;
     this.onSteeringSensitivityCallback = options.onSteeringSensitivity;
     this.onLookSensitivityCallback = options.onLookSensitivity;
     this.onCarCameraDistanceCallback = options.onCarCameraDistance;
@@ -367,6 +371,7 @@ export class GameUi {
       onMusicEnabled: (enabled) => this.changeMusicEnabled(enabled),
       onTouchMode: (mode) => this.changeTouchMode(mode),
       onAimAssist: (enabled) => this.changeAimAssist(enabled),
+      onMotionBlur: (enabled) => this.changeMotionBlur(enabled),
       onSteeringSensitivity: (value) => this.changeSteeringSensitivity(value),
       onLookSensitivity: (value) => this.changeLookSensitivity(value),
       onCarCameraDistance: (value) => this.changeCarCameraDistance(value),
@@ -497,6 +502,7 @@ export class GameUi {
     this.syncWeatherMenu();
     this.applySoundSettings(settings);
     this.onAimAssistCallback?.(settings.aimAssist);
+    this.onMotionBlurCallback?.(settings.motionBlur !== false);
     this.onSteeringSensitivityCallback?.(settings.steeringSensitivity);
     this.onLookSensitivityCallback?.(settings.lookSensitivity);
     this.onCarCameraDistanceCallback?.(settings.carCameraDistance);
@@ -601,6 +607,7 @@ export class GameUi {
     this.menus.setSettings(state.settings);
     this.applySoundSettings(state.settings);
     this.onAimAssistCallback?.(state.settings.aimAssist);
+    this.onMotionBlurCallback?.(state.settings.motionBlur !== false);
     this.onSteeringSensitivityCallback?.(state.settings.steeringSensitivity);
     this.onLookSensitivityCallback?.(state.settings.lookSensitivity);
     this.onCarCameraDistanceCallback?.(state.settings.carCameraDistance);
@@ -851,10 +858,17 @@ export class GameUi {
   private changePreset(preset: GraphicsPresetName): void {
     this.save.updateSettings({ preset });
     this.save.save('settings');
-    // Ab jetzt ist die Stufe manuell gewählt – Hinweis zur Auto-Empfehlung ausblenden.
-    this.menus.setPresetAutoNote(null);
+    // Hinweis zur gewählten Stufe zeigen (z. B. Ultra braucht einen starken PC).
+    this.menus.setPresetAutoNote(presetSwitchHint(preset));
     // Renderer informiert über onPresetChange → syncSettingsUi.
     this.applyPresetCallback(preset);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeMotionBlur(enabled: boolean): void {
+    this.save.updateSettings({ motionBlur: enabled });
+    this.save.save('settings');
+    this.onMotionBlurCallback?.(enabled);
     this.menus.setSettings(this.save.state.settings);
   }
 

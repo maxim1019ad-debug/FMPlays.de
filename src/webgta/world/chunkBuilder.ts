@@ -197,6 +197,11 @@ export function updateChunkSignals(block: SignalBlock, timeSeconds: number, grap
   return changed;
 }
 
+function hashUnit(a: number, b: number): number {
+  const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453;
+  return s - Math.floor(s);
+}
+
 export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedChunk {
   const key = chunkKey(cx, cz);
   const bundleKey = key;
@@ -562,6 +567,30 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     batch.matrices.push(
       composeMatrix(x, Number.isFinite(y) ? y : baseY, z, yaw, height * template.aspectX, height, height * template.aspectZ),
     );
+    // Ultra: Bäume/Palmen bekommen eine zweite, leicht versetzte Krone für dichteres Blattwerk
+    // (gleicher Instanced-Batch = kein zusätzlicher Draw Call, nur in nahen Chunks).
+    if (
+      presetName === 'ultra' &&
+      !farLod &&
+      (modelKey === 'real-tree' || modelKey === 'real-palm') &&
+      hashUnit(x * 1.7 + 3.1, z * 2.3 - 1.7) < 0.75
+    ) {
+      const ox = (hashUnit(x, z + 7) - 0.5) * 1.5;
+      const oz = (hashUnit(x + 11, z) - 0.5) * 1.5;
+      const oy = getGroundHeight(x + ox, z + oz) + 0.01;
+      const leafHeight = height * (0.86 + hashUnit(x - 5, z + 3) * 0.14);
+      batch.matrices.push(
+        composeMatrix(
+          x + ox,
+          Number.isFinite(oy) ? oy : Number.isFinite(y) ? y : baseY,
+          z + oz,
+          yaw + 1.3 + hashUnit(x + 2, z - 4) * 1.4,
+          leafHeight * template.aspectX * 0.94,
+          leafHeight,
+          leafHeight * template.aspectZ * 0.94,
+        ),
+      );
+    }
   };
 
   const addVegetation = (plan: BlockPlan, baseY: number): void => {

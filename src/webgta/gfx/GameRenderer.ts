@@ -5,8 +5,9 @@ import { NightLights } from '../vfx/NightLights';
 import { VfxSystem } from '../vfx/VfxSystem';
 import { ContactShadows } from '../vfx/ContactShadows';
 import { WetRoadReflections } from '../vfx/WetRoadReflections';
+import { GroundFog } from '../vfx/GroundFog';
 import { WATERLINE_Z } from '../world/cityPlan';
-import { evaluateDayCycle, type DayCycleState } from './dayCycle';
+import { evaluateDayCycle, morningFogAmount, type DayCycleState } from './dayCycle';
 import { WeatherSystem, applyWeatherToDayState, type WeatherState } from './weather';
 import { EnvironmentMap } from './Environment';
 import {
@@ -70,8 +71,17 @@ export class GameRenderer {
   readonly wetReflections: WetRoadReflections;
   /** Kontaktschatten unter Fahrzeugen (High/Ultra, 1 Draw Call). */
   readonly contactShadows: ContactShadows;
+  /** Morgen-Bodennebel (1 Draw Call, Low aus). */
+  readonly groundFog: GroundFog;
 
   private post: PostProcessor | null = null;
+  /** Bewegungsunschärfe vom Nutzer erlaubt (Menü-Schalter, Standard an). */
+  private motionBlurEnabled = true;
+  private readonly prevCamPos = new THREE.Vector3();
+  private hasPrevCam = false;
+  private readonly camDelta = new THREE.Vector3();
+  private readonly camQuatInv = new THREE.Quaternion();
+  private readonly fogTint = new THREE.Color();
   private currentPreset: GraphicsPreset;
   /** Ungefilterter Tag-/Nacht-Zustand (Basis) und der mit Wetter überblendete Zustand. */
   private baseState: DayCycleState;
@@ -152,6 +162,7 @@ export class GameRenderer {
 
     this.sky = new SkyDome();
     this.sky.setDetail(preset.skyDetail);
+    this.sky.setGodRays(preset.godRays);
     this.scene.add(this.sky.mesh);
 
     // HDRI-Umgebung (Tag/Sonnenuntergang/Nacht/Regen-Bewölkt) mit sauberem Sky-Fallback,
@@ -190,6 +201,9 @@ export class GameRenderer {
     this.contactShadows.setEnabled(preset.contactShadows);
     this.scene.add(this.contactShadows.root);
 
+    this.groundFog = new GroundFog();
+    this.scene.add(this.groundFog.root);
+
     this.weather = new WeatherSystem();
     this.rain.setWaterSurface(WATERLINE_Z, -0.32);
 
@@ -222,6 +236,11 @@ export class GameRenderer {
     shadowMapSize: number;
     bloom: boolean;
     ssao: boolean;
+    postAntialias: boolean;
+    motionBlur: boolean;
+    motionBlurEnabled: boolean;
+    motionBlurActive: boolean;
+    groundFog: number;
     colorGrading: boolean;
     vignette: number;
     filmGrain: number;
@@ -244,6 +263,11 @@ export class GameRenderer {
       shadowMapSize: this.currentPreset.shadowMapSize,
       bloom: !!this.post,
       ssao: !!this.post?.ssaoPass,
+      postAntialias: !!this.post?.smaaPass,
+      motionBlur: this.currentPreset.motionBlur,
+      motionBlurEnabled: this.motionBlurEnabled,
+      motionBlurActive: this.post?.motionBlurStrength ? this.post.motionBlurStrength > 0.01 : false,
+      groundFog: Math.round(this.groundFog.strength * 100) / 100,
       colorGrading: !!this.post && this.currentPreset.colorGrading,
       vignette: this.currentPreset.vignette,
       filmGrain: this.currentPreset.filmGrain,
@@ -266,6 +290,12 @@ export class GameRenderer {
   /** Aktuelle Render-Skalierung (dynamische Auflösung 0.6..1.0). */
   get renderScale(): number {
     return this.resolutionScale;
+  }
+
+  /** Bewegungsunschärfe zur Laufzeit an-/abschalten (Menü). */
+  setMotionBlurEnabled(enabled: boolean): void {
+    this.motionBlurEnabled = enabled !== false;
+    if (!this.motionBlurEnabled) this.post?.setMotionBlur(0, 0, 0, false);
   }
 
   /** Aktualisiert den Basis-Tag-/Nacht-Zustand; Wetter wird weich darübergeblendet. */
@@ -486,11 +516,68 @@ export class GameRenderer {
       elapsedSeconds,
     );
 
+    // Morgen-Bodennebel: Stärke aus Uhrzeit (Morgen) + Wetternebel, geschaltet über das Preset.
+    const groundStrength = Math.min(
+      1,
+      (morningFogAmount(this.state.timeHours) * (1 - this.weather.state.rain * 0.25) + this.weather.state.fog * 0.6) *
+        this.currentPreset.groundFog,
+    );
+    this.fogTint.setRGB(
+      Math.min(1, this.state.fogColor.r * 1.15 + 0.05),
+      Math.min(1, this.state.fogColor.g * 1.12 + 0.05),
+      Math.min(1, this.state.fogColor.b * 1.1 + 0.05),
+    );
+    this.groundFog.update(this.camera, elapsedSeconds, groundStrength, this.weather.state.wind, this.fogTint);
+
     if (this.post) {
+      // Leichte Bewegungsunschärfe: nur bei hoher Kamerageschwindigkeit (Fahren/Fliegen).
+      this.updateMotionBlur(dt);
       this.post.render(vfxStep, elapsedSeconds);
     } else {
       this.renderer.render(this.scene, this.camera);
     }
+    this.hasPrevCam = true;
+    this.prevCamPos.copy(this.camera.position);
+  }
+
+  /** Bildschirm-Geschwindigkeit der Kamera für die Bewegungsunschärfe (0 = aus). */
+  private updateMotionBlur(dt: number): void {
+    const post = this.post;
+    if (!post) return;
+    let vx = 0;
+    let vy = 0;
+    let strength = 0;
+    if (
+      this.motionBlurEnabled &&
+      this.currentPreset.motionBlur &&
+      this.hasPrevCam &&
+      dt > 0.0005 &&
+      dt < 0.2
+    ) {
+      this.camDelta.copy(this.camera.position).sub(this.prevCamPos);
+      const dist = this.camDelta.length();
+      const speed = dist / dt;
+      // Teleport/Schnitt (großer Sprung) nicht verwischen; erst ab ~16 m/s, voll ab ~48 m/s.
+      if (dist < 30 && speed > 14) {
+        this.camQuatInv.copy(this.camera.quaternion).invert();
+        this.camDelta.applyQuaternion(this.camQuatInv);
+        const halfFov = THREE.MathUtils.degToRad(this.camera.fov * 0.5);
+        const ref = 10;
+        const tan = Math.tan(halfFov);
+        // Bildschirmverschiebung eines Punkts in 10 m Entfernung, in UV-Einheiten (0..1).
+        vx = (this.camDelta.x / (ref * tan * Math.max(0.1, this.camera.aspect))) * 0.5;
+        vy = (this.camDelta.y / (ref * tan)) * 0.5;
+        const speedFactor = THREE.MathUtils.smoothstep(speed, 16, 48);
+        strength = speedFactor * this.currentPreset.motionBlurStrength;
+        // Zu große Einzel-Schritte begrenzen (Ruckler/Netzwerk-Sprünge).
+        const mag = Math.hypot(vx, vy);
+        if (mag > 0.05) {
+          vx = (vx / mag) * 0.05;
+          vy = (vy / mag) * 0.05;
+        }
+      }
+    }
+    post.setMotionBlur(vx, vy, strength, this.motionBlurEnabled);
   }
 
   /**
@@ -501,6 +588,7 @@ export class GameRenderer {
     if (this.disposed) return;
     this.renderer.info.reset();
     this.trackFrameTime();
+    this.hasPrevCam = false;
     this.renderer.render(scene, this.camera);
   }
 
@@ -562,6 +650,7 @@ export class GameRenderer {
     this.nightLights.dispose();
     this.wetReflections.dispose();
     this.contactShadows.dispose();
+    this.groundFog.dispose();
     this.environment.dispose();
     this.sky.dispose();
     this.textures.dispose();
@@ -586,11 +675,12 @@ export class GameRenderer {
     shadow.camera.top = camSize;
     shadow.camera.bottom = -camSize;
     shadow.camera.near = 1;
-    shadow.camera.far = 380;
+    shadow.camera.far = Math.max(380, camSize * 4.2);
     shadow.camera.updateProjectionMatrix();
     shadow.bias = -0.00035;
     shadow.normalBias = Math.max(0.02, 0.09 / Math.max(1, preset.shadowMapSize / 1024));
-    shadow.radius = preset.shadowMapSize >= 4096 ? 3.2 : preset.shadowMapSize >= 2048 ? 2.6 : 2.2;
+    // Weichere Schattenkanten (PCF-Soft-Radius) je Stufe; Ultra hat die weichsten und weitesten Schatten.
+    shadow.radius = preset.shadowSoftness > 0 ? preset.shadowSoftness : 2;
   }
 
   /** Umgebungskarte nach Tageszeit und Wetter anwenden (Tag/Sonnenuntergang/Nacht/Regen). */

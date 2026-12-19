@@ -8,11 +8,20 @@ export interface GraphicsPreset {
   /** Maximales Pixelverhältnis (devicePixelRatio wird darauf begrenzt). */
   pixelRatioCap: number;
   antialias: boolean;
+  /** Kantenglättung im Post-Pfad (SMAA) – wirkt auch hinter SSAO/Bloom (Hoch/Ultra). */
+  postAntialias: boolean;
   shadows: boolean;
   shadowMapSize: number;
   shadowCameraSize: number;
+  /** Weichheit der Schattenkanten (Radius für PCF-Soft, 0 = hart/aus). */
+  shadowSoftness: number;
   /** Schattenkarte höchstens so oft pro Sekunde neu backen (0 = jeden Frame). */
   shadowUpdateHz: number;
+  /** Leichte Bewegungsunschärfe (nur bei hoher Geschwindigkeit, im Menü abschaltbar). */
+  motionBlur: boolean;
+  motionBlurStrength: number;
+  /** Dichte des Morgen-Bodennebels 0..1 (0 = aus). */
+  groundFog: number;
   bloom: boolean;
   bloomResolutionScale: number;
   bloomStrength: number;
@@ -73,10 +82,15 @@ export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPresetName, GraphicsPrese
     label: 'Niedrig',
     pixelRatioCap: 0.9,
     antialias: false,
+    postAntialias: false,
     shadows: false,
     shadowMapSize: 512,
     shadowCameraSize: 40,
+    shadowSoftness: 0,
     shadowUpdateHz: 0,
+    motionBlur: false,
+    motionBlurStrength: 0,
+    groundFog: 0,
     bloom: false,
     bloomResolutionScale: 0.5,
     bloomStrength: 0.35,
@@ -115,10 +129,15 @@ export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPresetName, GraphicsPrese
     label: 'Mittel',
     pixelRatioCap: 1.5,
     antialias: false,
+    postAntialias: false,
     shadows: true,
     shadowMapSize: 1024,
     shadowCameraSize: 55,
+    shadowSoftness: 1.6,
     shadowUpdateHz: 20,
+    motionBlur: false,
+    motionBlurStrength: 0,
+    groundFog: 0.35,
     bloom: true,
     bloomResolutionScale: 0.5,
     bloomStrength: 0.38,
@@ -157,10 +176,15 @@ export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPresetName, GraphicsPrese
     label: 'Hoch',
     pixelRatioCap: 2,
     antialias: true,
+    postAntialias: true,
     shadows: true,
     shadowMapSize: 2048,
     shadowCameraSize: 70,
+    shadowSoftness: 2.8,
     shadowUpdateHz: 30,
+    motionBlur: true,
+    motionBlurStrength: 0.6,
+    groundFog: 0.7,
     bloom: true,
     bloomResolutionScale: 1,
     bloomStrength: 0.5,
@@ -192,22 +216,27 @@ export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPresetName, GraphicsPrese
     atmosphere: true,
     reflections: true,
     contactShadows: true,
-    summary: 'Schatten 2048 px, volles Bloom, SSAO, Color Grading, Vignette, Filmkorn, nasse Straßen-Reflexionen, Kontaktschatten, dichte Stadt – für PC-GPUs.',
+    summary: 'Schatten 2048 px (weich), volles Bloom, SSAO, SMAA, Color Grading, Vignette, Filmkorn, nasse Straßen-Reflexionen, Kontaktschatten, leichte Bewegungsunschärfe, Morgen-Bodennebel, dichte Stadt – für PC-GPUs.',
   },
   ultra: {
     name: 'ultra',
     label: 'Ultra',
     pixelRatioCap: 2,
     antialias: true,
+    postAntialias: true,
     shadows: true,
     shadowMapSize: 4096,
-    shadowCameraSize: 85,
+    shadowCameraSize: 110,
+    shadowSoftness: 4.5,
     shadowUpdateHz: 60,
+    motionBlur: true,
+    motionBlurStrength: 1,
+    groundFog: 1,
     bloom: true,
     bloomResolutionScale: 1,
-    bloomStrength: 0.58,
-    bloomRadius: 0.55,
-    bloomThreshold: 0.52,
+    bloomStrength: 0.62,
+    bloomRadius: 0.6,
+    bloomThreshold: 0.5,
     ssao: true,
     ssaoIntensity: 1,
     colorGrading: true,
@@ -222,8 +251,8 @@ export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPresetName, GraphicsPrese
     minResolutionScale: 0.85,
     skyDetail: 1,
     hdri: true,
-    envIntensity: 1.15,
-    materialReflection: 1.2,
+    envIntensity: 1.25,
+    materialReflection: 1.3,
     godRays: true,
     trafficDensity: 1.25,
     pedestrianDensity: 1.25,
@@ -234,7 +263,7 @@ export const GRAPHICS_PRESETS: Readonly<Record<GraphicsPresetName, GraphicsPrese
     atmosphere: true,
     reflections: true,
     contactShadows: true,
-    summary: 'Maximale Grafik: Schatten 4096 px, SSAO volle Stärke, kräftiges Bloom, dichter Nebel, mehr Verkehr, weite Sicht, 16× Texturfilter – nur für starke PCs.',
+    summary: 'Maximale Grafik: Schatten 4096 px mit weiten, weichen Kanten, SSAO volle Stärke, SMAA, kräftiges Bloom, ACES-Tonemapping, starke Reflexionen, dichter Morgen-Bodennebel, mehr Verkehr, weite Sicht – nur für starke PCs.',
   },
 };
 
@@ -253,7 +282,7 @@ export interface DeviceInfo {
 /**
  * Leitet aus Geräte-Eigenschaften ein sinnvolles Start-Preset ab.
  * Handy: Standard Mittel, schwache Geräte (wenig Kerne/RAM) Niedrig.
- * Desktop: Standard Hoch, schwache Hardware Mittel. Ultra wird nie automatisch gewählt.
+ * Desktop: Standard Hoch, schwache Hardware Mittel. Ultra schlägt erst die GPU-Erkennung vor.
  */
 export function detectDefaultPreset(info: DeviceInfo): GraphicsPresetName {
   if (info.mobile) {
@@ -267,9 +296,13 @@ export function detectDefaultPreset(info: DeviceInfo): GraphicsPresetName {
 /** Software-Renderer und sehr schwache GPUs (nur Vorschlag beim ersten Start, nie Ultra). */
 const SOFTWARE_RENDERER_RE = /swiftshader|llvmpipe|softpipe|software|basic render|microsoft basic/i;
 const WEAK_MOBILE_GPU_RE = /mali-[4t]|mali-400|adreno \(?[tm]?[1-4]\d\d|powervr|intel hd graphics [23]/i;
+/** Starke Desktop-GPUs (RTX 20–50, Radeon RX 5000–9000, Apple M, GTX 16/20/30, Arc, Quadro RTX). */
+const STRONG_DESKTOP_GPU_RE = /rtx\s*\d|radeon\s*(rx|pro)\s*\d|apple\s*m[1-9]|geforce\s*gtx\s*(16|20|30)|intel\s*arc\s*a\d|quadro\s*rtx/i;
 
 /**
- * Verbessert den Start-Vorschlag mit der WebGL-GPU-Kennung (z. B. Software-Renderer → Niedrig).
+ * Verbessert den Start-Vorschlag mit der WebGL-GPU-Kennung:
+ * Software-Renderer und schwache Handy-GPUs → Niedrig; starker Desktop (≥ 8 Kerne, ≥ 8 GB,
+ * starke GPU-Kennung) → Ultra. Handys bekommen nie Ultra vorgeschlagen.
  * Reine Funktion, testbar. Max kann die Stufe im Menü jederzeit umstellen; die Wahl wird gespeichert.
  */
 export function detectPresetFromGpu(info: DeviceInfo, rendererString: string | null | undefined): GraphicsPresetName {
@@ -277,7 +310,28 @@ export function detectPresetFromGpu(info: DeviceInfo, rendererString: string | n
   if (!rendererString) return base;
   if (SOFTWARE_RENDERER_RE.test(rendererString)) return 'low';
   if (info.mobile && WEAK_MOBILE_GPU_RE.test(rendererString)) return 'low';
+  if (
+    !info.mobile &&
+    info.hardwareConcurrency >= 8 &&
+    info.deviceMemoryGb >= 8 &&
+    STRONG_DESKTOP_GPU_RE.test(rendererString)
+  ) {
+    return 'ultra';
+  }
   return base;
+}
+
+/** Kurzer Hinweis beim Umschalten der Grafikstufe (Start-/Pausenmenü und HUD-Leiste). */
+export const PRESET_SWITCH_HINTS: Readonly<Record<GraphicsPresetName, string>> = {
+  low: 'Niedrig gewählt: schnellste Stufe für schwache Geräte – Schatten, Bloom, SSAO und HDRI sind aus.',
+  medium: 'Mittel gewählt: guter Kompromiss für Handys – Schatten 1024 px, Bloom, HDRI, keine Nachbearbeitungs-Kantenglättung.',
+  high: 'Hoch gewählt: Schatten 2048 px (weich), SSAO, SMAA, Bloom, nasse Reflexionen, Bewegungsunschärfe – für PC-GPUs.',
+  ultra:
+    'Ultra gewählt: maximale Grafik (Schatten 4096 px mit weiten, weichen Kanten, SSAO, SMAA, starkes Bloom, Bewegungsunschärfe, Bodennebel). Braucht einen starken PC – auf Handys kann es ruckeln, dann einfach eine Stufe zurückschalten.',
+};
+
+export function presetSwitchHint(name: GraphicsPresetName): string {
+  return PRESET_SWITCH_HINTS[name];
 }
 
 /** Liest die GPU-Kennung aus einem WebGL-Kontext (leer, wenn der Browser sie verbirgt). */

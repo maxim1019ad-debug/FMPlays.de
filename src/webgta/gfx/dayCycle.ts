@@ -127,7 +127,7 @@ const KEYFRAMES: readonly CycleKeyframe[] = [
     windowGlow: 1,
     starVisibility: 1,
     exposure: 1.18,
-    cloudCoverage: 0.48,
+    cloudCoverage: 0.56,
   },
   {
     hour: 4.6,
@@ -138,29 +138,29 @@ const KEYFRAMES: readonly CycleKeyframe[] = [
     windowGlow: 0.95,
     starVisibility: 0.9,
     exposure: 1.15,
-    cloudCoverage: 0.52,
+    cloudCoverage: 0.6,
   },
   {
     hour: 6.2,
     palette: palette('#1d2c66', '#f2925c', '#735a76', '#7872b4', '#2e2634', '#ff9a5a', '#4a4270', '#ff9c72'),
     hemiIntensity: 0.52,
-    fogDensity: 0.0044,
+    fogDensity: 0.0058,
     sunIntensity: 1.55,
     windowGlow: 0.62,
     starVisibility: 0.25,
     exposure: 1.08,
-    cloudCoverage: 0.5,
+    cloudCoverage: 0.6,
   },
   {
     hour: 8.6,
     palette: palette('#2f6fd0', '#b9d8f5', '#9db8d6', '#a9c8ff', '#4a4238', '#fff0d0', '#c4d6ee', '#e8eef8'),
     hemiIntensity: 0.8,
-    fogDensity: 0.0029,
+    fogDensity: 0.0034,
     sunIntensity: 2.5,
     windowGlow: 0.05,
     starVisibility: 0,
     exposure: 1.0,
-    cloudCoverage: 0.42,
+    cloudCoverage: 0.5,
   },
   {
     hour: 12.5,
@@ -171,7 +171,7 @@ const KEYFRAMES: readonly CycleKeyframe[] = [
     windowGlow: 0,
     starVisibility: 0,
     exposure: 0.95,
-    cloudCoverage: 0.36,
+    cloudCoverage: 0.44,
   },
   {
     hour: 16.4,
@@ -182,7 +182,7 @@ const KEYFRAMES: readonly CycleKeyframe[] = [
     windowGlow: 0.18,
     starVisibility: 0,
     exposure: 1.0,
-    cloudCoverage: 0.46,
+    cloudCoverage: 0.54,
   },
   {
     hour: 17.6,
@@ -193,7 +193,7 @@ const KEYFRAMES: readonly CycleKeyframe[] = [
     windowGlow: 0.44,
     starVisibility: 0,
     exposure: 1.04,
-    cloudCoverage: 0.52,
+    cloudCoverage: 0.6,
   },
   {
     hour: 18.7,
@@ -204,7 +204,7 @@ const KEYFRAMES: readonly CycleKeyframe[] = [
     windowGlow: 0.82,
     starVisibility: 0.2,
     exposure: 1.08,
-    cloudCoverage: 0.54,
+    cloudCoverage: 0.62,
   },
   {
     hour: 20.2,
@@ -215,7 +215,7 @@ const KEYFRAMES: readonly CycleKeyframe[] = [
     windowGlow: 1,
     starVisibility: 0.78,
     exposure: 1.16,
-    cloudCoverage: 0.5,
+    cloudCoverage: 0.58,
   },
   {
     hour: 22.5,
@@ -226,7 +226,7 @@ const KEYFRAMES: readonly CycleKeyframe[] = [
     windowGlow: 1,
     starVisibility: 1,
     exposure: 1.18,
-    cloudCoverage: 0.48,
+    cloudCoverage: 0.56,
   },
   {
     hour: 24,
@@ -237,13 +237,20 @@ const KEYFRAMES: readonly CycleKeyframe[] = [
     windowGlow: 1,
     starVisibility: 1,
     exposure: 1.18,
-    cloudCoverage: 0.48,
+    cloudCoverage: 0.56,
   },
 ];
 
 function normalizeHours(hours: number): number {
   if (!Number.isFinite(hours)) return 0;
   return ((hours % 24) + 24) % 24;
+}
+
+/** Morgen-Bodennebel 0..1 (Maximum ca. 6,2 Uhr, spürbar von 4,3 bis 8,3 Uhr). */
+export function morningFogAmount(hours: number): number {
+  const h = normalizeHours(hours);
+  const d = (h - 6.2) / 1.25;
+  return Math.exp(-0.5 * d * d);
 }
 
 /** Uhrzeit + reale Sekunden → neue Uhrzeit (0..24). */

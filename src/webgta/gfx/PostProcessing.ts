@@ -3,6 +3,7 @@ import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
+import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { SSAOPass } from 'three/addons/postprocessing/SSAOPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
 import type { GraphicsPreset } from './GraphicsPresets';
@@ -29,6 +30,47 @@ const BLOOM_MIX_SHADER = {
       vec4 base = texture2D(tDiffuse, vUv);
       vec3 bloom = texture2D(tBloom, vUv).rgb;
       gl_FragColor = vec4(base.rgb + bloom, base.a);
+    }
+  `,
+};
+
+/**
+ * Leichte Bewegungsunschärfe (läuft auf 0..1-Bildwerten): zieht eine Handvoll Proben
+ * entlang der Bildschirm-Geschwindigkeit der Kamera. Die Stärke kommt aus GameRenderer
+ * (nur bei hoher Geschwindigkeit > 0) und ist im Menü abschaltbar.
+ */
+const MOTION_BLUR_SHADER = {
+  name: 'WebGtaMotionBlur',
+  uniforms: {
+    tDiffuse: { value: null as THREE.Texture | null },
+    uVelocity: { value: new THREE.Vector2(0, 0) },
+    uStrength: { value: 0 },
+  },
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform vec2 uVelocity;
+    uniform float uStrength;
+    varying vec2 vUv;
+    void main() {
+      float s = clamp(uStrength, 0.0, 1.0);
+      if (s <= 0.001) {
+        gl_FragColor = texture2D(tDiffuse, vUv);
+        return;
+      }
+      vec2 stepUv = uVelocity * s;
+      vec3 acc = texture2D(tDiffuse, vUv).rgb * 0.3;
+      acc += texture2D(tDiffuse, clamp(vUv + stepUv * 0.25, 0.0, 1.0)).rgb * 0.2;
+      acc += texture2D(tDiffuse, clamp(vUv - stepUv * 0.25, 0.0, 1.0)).rgb * 0.2;
+      acc += texture2D(tDiffuse, clamp(vUv + stepUv * 0.6, 0.0, 1.0)).rgb * 0.15;
+      acc += texture2D(tDiffuse, clamp(vUv - stepUv * 0.6, 0.0, 1.0)).rgb * 0.15;
+      gl_FragColor = vec4(acc, 1.0);
     }
   `,
 };
@@ -97,7 +139,7 @@ const GRADE_SHADER = {
 /**
  * Selektiver Post-Processing-Pfad: ACESFilmic + sRGB über OutputPass.
  *
- * 1. Hauptkette: RenderPass (ganze Szene) → [SSAO] → BloomMix → OutputPass → Color Grading/Vignette/Korn.
+ * 1. Hauptkette: RenderPass (ganze Szene) → [SSAO] → BloomMix → OutputPass → [Bewegungsunschärfe] → Color Grading/Vignette/Korn → [SMAA].
  * 2. Bloom-Kette (separater Composer, halbe/volle Auflösung): rendert NUR Layer `BLOOM_LAYER`
  *    auf schwarzem Hintergrund und lässt UnrealBloomPass die Lichter verwischen.
  *    Nur die reine Bloom-Textur wird additiv auf das Hauptbild gelegt.
@@ -112,7 +154,13 @@ export class PostProcessor {
   readonly bloomPass: UnrealBloomPass;
   readonly mixPass: ShaderPass;
   readonly gradePass: ShaderPass;
+  readonly motionBlurPass: ShaderPass;
   readonly ssaoPass: SSAOPass | null = null;
+  readonly smaaPass: SMAAPass | null = null;
+  /** Aktuell angewandte Bewegungsunschärfe 0..1 (0 = aus; für Debug/HUD). */
+  motionBlurStrength = 0;
+  /** Ob die Stufe Bewegungsunschärfe erlaubt (Hoch/Ultra). */
+  readonly motionBlurAllowed: boolean;
   private readonly renderPass: RenderPass;
   private readonly bloomRenderPass: RenderPass;
   private readonly outputPass: OutputPass;
@@ -147,9 +195,10 @@ export class PostProcessor {
     this.renderPass = new RenderPass(scene, camera);
     this.composer.addPass(this.renderPass);
 
+    this.motionBlurAllowed = preset.motionBlur;
     if (preset.ssao) {
       const ssao = new SSAOPass(scene, camera, width, height);
-      ssao.kernelRadius = preset.ssaoIntensity >= 0.95 ? 12 : 8;
+      ssao.kernelRadius = preset.ssaoIntensity >= 0.95 ? 14 : 8;
       ssao.minDistance = 0.002;
       ssao.maxDistance = 0.16;
       ssao.output = SSAOPass.OUTPUT.Default;
@@ -163,12 +212,22 @@ export class PostProcessor {
     this.outputPass = new OutputPass();
     this.composer.addPass(this.outputPass);
 
+    this.motionBlurPass = new ShaderPass(MOTION_BLUR_SHADER);
+    this.composer.addPass(this.motionBlurPass);
+
     this.gradePass = new ShaderPass(GRADE_SHADER);
     const gu = this.gradePass.uniforms;
     gu.uGrading!.value = preset.colorGrading ? 1 : 0;
     gu.uVignette!.value = preset.vignette;
     gu.uGrain!.value = preset.filmGrain;
     this.composer.addPass(this.gradePass);
+
+    // SMAA glättet als letzter Schritt die Kanten (auch nach SSAO/Bloom) auf Hoch/Ultra.
+    if (preset.postAntialias) {
+      const smaa = new SMAAPass();
+      this.smaaPass = smaa;
+      this.composer.addPass(smaa);
+    }
 
     // --- Bloom-Kette auf eigenem Render-Target
     const targetWidth = Math.max(1, Math.round(width * renderer.getPixelRatio() * this.bloomScale));
@@ -212,6 +271,18 @@ export class PostProcessor {
     this.bloomPass.setSize(targetWidth, targetHeight);
   }
 
+  /** Setzt Bildschirm-Geschwindigkeit (UV-Anteil) und Stärke der Bewegungsunschärfe. */
+  setMotionBlur(velocityX: number, velocityY: number, strength: number, enabled: boolean): void {
+    const s = enabled && this.motionBlurAllowed ? Math.max(0, Math.min(1, strength)) : 0;
+    this.motionBlurStrength = s;
+    const u = this.motionBlurPass.uniforms;
+    (u.uVelocity!.value as THREE.Vector2).set(
+      Number.isFinite(velocityX) ? velocityX : 0,
+      Number.isFinite(velocityY) ? velocityY : 0,
+    );
+    u.uStrength!.value = s;
+  }
+
   render(dt: number, elapsedSeconds = 0): void {
     if (this.disposed) return;
 
@@ -243,6 +314,8 @@ export class PostProcessor {
     if (this.disposed) return;
     this.disposed = true;
     this.ssaoPass?.dispose();
+    this.smaaPass?.dispose();
+    this.motionBlurPass.dispose();
     this.bloomPass.dispose();
     this.outputPass.dispose();
     this.renderPass.dispose();

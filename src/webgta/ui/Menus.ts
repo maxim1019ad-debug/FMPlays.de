@@ -29,6 +29,8 @@ export interface MenuSettings {
   musicEnabled?: boolean;
   touchControls: TouchMode;
   aimAssist: boolean;
+  /** Leichte Bewegungsunschärfe bei hoher Geschwindigkeit (additiv ab v5.1, Standard an). */
+  motionBlur?: boolean;
   steeringSensitivity: SteeringSensitivity;
   lookSensitivity: LookSensitivity;
   carCameraDistance: CarCameraDistance;
@@ -100,6 +102,8 @@ export interface MenusCallbacks {
   onMusicEnabled?(enabled: boolean): void;
   onTouchMode(mode: TouchMode): void;
   onAimAssist(enabled: boolean): void;
+  /** Bewegungsunschärfe an/aus (additiv ab v5.1). */
+  onMotionBlur?(enabled: boolean): void;
   onSteeringSensitivity(value: SteeringSensitivity): void;
   onLookSensitivity(value: LookSensitivity): void;
   onCarCameraDistance(value: CarCameraDistance): void;
@@ -291,6 +295,10 @@ function settingsHtml(): string {
         <span class="wg-menu-label">Grafik</span>
         <div class="wg-menu-row wg-menu-row--presets" role="group" aria-label="Grafik-Stufe">${presetButtonsHtml()}</div>
         <p class="wg-preset-auto-note" hidden></p>
+        <div class="wg-menu-field">
+          <span class="wg-menu-label">Bewegungsunschärfe <small>(nur bei hoher Geschwindigkeit)</small></span>
+          <button type="button" class="wg-menu-btn wg-motionblur-btn" role="switch" aria-checked="true" data-wg-motionblur><span class="wg-motionblur-state">An</span></button>
+        </div>
       </div>
       <div class="wg-menu-field">
         <span class="wg-menu-label">Wetter <span class="wg-weather-current"></span></span>
@@ -980,6 +988,13 @@ export class Menus {
       const label = btn.querySelector<HTMLSpanElement>('.wg-aimassist-state');
       if (label) label.textContent = settings.aimAssist ? 'An' : 'Aus';
     }
+    const motionBlurOn = settings.motionBlur !== false;
+    for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-motionblur]'))) {
+      btn.classList.toggle('is-active', motionBlurOn);
+      btn.setAttribute('aria-checked', String(motionBlurOn));
+      const label = btn.querySelector<HTMLSpanElement>('.wg-motionblur-state');
+      if (label) label.textContent = motionBlurOn ? 'An' : 'Aus';
+    }
   }
 
   private readonly handleWindowResize = (): void => {
@@ -1122,6 +1137,11 @@ export class Menus {
       const aimBtn = target.closest<HTMLButtonElement>('[data-wg-aimassist]');
       if (aimBtn) {
         callbacks.onAimAssist(aimBtn.getAttribute('aria-checked') !== 'true');
+        return;
+      }
+      const motionBlurBtn = target.closest<HTMLButtonElement>('[data-wg-motionblur]');
+      if (motionBlurBtn) {
+        callbacks.onMotionBlur?.(motionBlurBtn.getAttribute('aria-checked') !== 'true');
         return;
       }
       const steerBtn = target.closest<HTMLButtonElement>('[data-wg-steer]');

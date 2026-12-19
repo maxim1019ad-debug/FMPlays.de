@@ -92,6 +92,12 @@ void main() {
   float sunGlow = sunHalo * uSunDisc + (pow(sunDot, 5.0) * horizonMask * 0.42 + lensGlow * horizonMask) * uSunDisc;
   color += uSunColor * (sunDisc * 7.5 + sunGlow) * (1.0 - uNight * 0.82);
 
+  // Sonnenuntergang: breites, warmes Glühen am Horizont rund um die Sonne.
+  float lowSunAmt = smoothstep(0.5, 0.02, abs(sunDirNorm.y)) * (1.0 - uNight * 0.65);
+  float sunsetGlow = pow(sunDot, 3.0) * (1.0 - smoothstep(0.0, 0.55, abs(h)));
+  float sunsetBand = exp(-abs(h - 0.06) * 5.2) * (0.3 + 0.7 * pow(sunDot, 1.6));
+  color += uSunColor * (sunsetGlow * 0.5 + sunsetBand * 0.34) * lowSunAmt;
+
   // Leichte God-Rays bei tief stehender Sonne (nur Hoch/Ultra, sehr günstig: 1 Winkelprobe).
   if (uRays > 0.01) {
     float lowSun = smoothstep(0.5, 0.02, abs(sunDirNorm.y)) * (1.0 - uNight);
@@ -155,7 +161,7 @@ void main() {
     float litSample = cloudFbm(cloudUv + sunUv);
     fakeLight = clamp((cloudNoise - litSample) * 2.6 + 0.42, 0.0, 1.0);
   }
-  float threshold = mix(0.76, 0.47, clamp((uCloudCoverage - 0.3) / 0.3, 0.0, 1.0));
+  float threshold = mix(0.72, 0.44, clamp((uCloudCoverage - 0.3) / 0.3, 0.0, 1.0));
   float cloud = smoothstep(threshold, threshold + 0.19, cloudNoise);
   float cloudSoft = smoothstep(threshold - 0.07, threshold + 0.38, cloudNoise);
   float cloudFade = smoothstep(0.0, 0.16, h) * (1.0 - smoothstep(0.85, 1.0, h) * 0.35);
@@ -168,7 +174,7 @@ void main() {
   cloudColor += uSunColor * silver * (1.0 - uNight * 0.75);
   cloudColor += uMoonColor * pow(moonDot, 10.0) * 0.2 * uNight;
   vec3 colorBeforeClouds = color;
-  color = mix(color, cloudColor, cloud * cloudFade * 0.92);
+  color = mix(color, cloudColor, cloud * cloudFade * 0.95);
   // Dünne hohe Cirrus-Schleier (nur High, günstig: eine Rauschprobe)
   if (uDetail > 0.8) {
     vec2 cirrusUv = cloudUv * 0.55 + vec2(uTime * 0.006, uTime * 0.002) * uWind;
