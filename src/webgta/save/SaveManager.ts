@@ -126,6 +126,11 @@ import {
   sanitizeCareerSave,
   type CareerSave,
 } from '../career/careerData';
+import {
+  createDefaultRacesSave,
+  sanitizeRacesSave,
+  type RacesSave,
+} from '../races/raceData';
 
 /** LocalStorage-Schlüssel laut Inhalte-Plan. */
 export const SAVE_KEY = 'nebelhafen.save.v1';
@@ -531,6 +536,8 @@ export interface GameSave {
   career: CareerSave;
   /** Sammlungen & Foto-Album (additiv, ab v6.1): 60 Objekte, 12 Motive, Belohnungen, Sammelansicht. */
   collections: CollectionSave;
+  /** Straßenrennen (additiv, ab v6.3): Bestzeiten je Strecke, Siege, Turniere, Freischaltung. */
+  races: RacesSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -870,6 +877,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     tutorial: createDefaultTutorialSave(),
     career: createDefaultCareerSave(),
     collections: createDefaultCollectionSave(),
+    races: createDefaultRacesSave(),
   };
 }
 
@@ -1196,6 +1204,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const career: CareerSave = sanitizeCareerSave(root.career);
   // Sammlungen & Foto-Album (additiv, ab v6.1): alte Spielstände ohne collections starten leer.
   const collections: CollectionSave = sanitizeCollectionSave(root.collections);
+  // Straßenrennen (additiv, ab v6.3): alte Spielstände ohne races starten ohne Bestzeiten.
+  const races: RacesSave = sanitizeRacesSave(root.races);
 
   // Unbekannte Felder aus dem Spielstand erhalten (Pflicht-Migration / Vorwärtskompatibilität).
   return {
@@ -1240,6 +1250,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     tutorial,
     career,
     collections,
+    races,
   };
 }
 
@@ -1608,6 +1619,7 @@ export class SaveManager {
     this.current.shootingRange = createDefaultShootingRangeSave();
     this.current.career = createDefaultCareerSave();
     this.current.collections = createDefaultCollectionSave();
+    this.current.races = createDefaultRacesSave();
   }
 
   /** Garagen-Daten (gekauft + eingelagert) additiv aktualisieren. */
@@ -2032,6 +2044,11 @@ export class SaveManager {
       counters: { ...cur.counters, ...(patch.counters ?? {}) },
       maxWantedLevel: patch.maxWantedLevel ?? cur.maxWantedLevel,
     });
+  }
+
+  /** Straßenrennen (v6.3) additiv aktualisieren (Bestzeiten, Siege, Turniere, Freischaltung). */
+  updateRaces(races: RacesSave): void {
+    this.current.races = sanitizeRacesSave(races);
   }
 
   /** Markiert einen Karriere-Erfolg als freigeschaltet. true, wenn er neu war. */

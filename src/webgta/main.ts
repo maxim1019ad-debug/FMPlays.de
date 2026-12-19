@@ -155,6 +155,8 @@ import { CareerSystem } from './career/CareerSystem';
 import { CollectionsSystem } from './collections/CollectionsSystem';
 import { getCollectionMapAreas } from './collections/collectionData';
 import { renderCollectionPhone } from './collections/CollectionsUi';
+import { RaceSystem } from './races/RaceSystem';
+import { isRaceTrackId, type RaceTrackId } from './races/raceData';
 import { computeMenuStats } from './gameplay/achievementsData';
 import { GameUi } from './ui/GameUi';
 import { FIRST_STEPS_HINT, FIRST_STEPS_REWARD_HINT } from './ui/content';
@@ -1241,6 +1243,7 @@ async function boot(): Promise<void> {
   let achievements: AchievementManager | null = null;
   let career: CareerSystem | null = null;
   let collections: CollectionsSystem | null = null;
+  let races: RaceSystem | null = null;
   // Letzte Position für die Distanz-Statistik (null = noch kein Frame).
   let statsPrevX: number | null = null;
   let statsPrevZ: number | null = null;
@@ -1280,6 +1283,8 @@ async function boot(): Promise<void> {
       }
       // 1-4 sind für Waffen reserviert; Pause öffnet das Pausenmenü (GameUi).
       vehicles.fixedUpdate(dt);
+      // Straßenrennen (v6.2): KI-Fahrer und Checkpoint-Prüfung nach dem Fahrzeug-Physikschritt.
+      races?.fixedUpdate(dt);
       airwater?.fixedUpdate(dt);
       military?.fixedUpdate(dt);
       police.fixedUpdate(dt);
@@ -1526,6 +1531,7 @@ async function boot(): Promise<void> {
       storyMissions?.update(dt);
       landStory?.update(dt);
       sideMissions?.update(dt);
+      races?.update(dt);
       jobs?.update(dt);
       jobs2?.update(dt);
       shifts?.update(dt);
@@ -1552,7 +1558,7 @@ async function boot(): Promise<void> {
         navi.setTarget(resolveNaviTarget());
         navi.update(dt, navPose, renderer.camera);
       }
-      ui?.setTeleportAvailable(story?.isStoryActive() === true);
+      ui?.setTeleportAvailable(story?.isStoryActive() === true && !races?.isActive());
       // Handy-Wegpunkt erreicht? Dann automatisch löschen (nur wenn er gerade das Navi-Ziel ist).
       {
         const waypoint = save.state.phone.waypoint;
@@ -1971,6 +1977,7 @@ async function boot(): Promise<void> {
     missions?.syncFromSave();
     storyMissions?.syncFromSave();
     sideMissions?.syncFromSave();
+    races?.syncFromSave();
     landStory?.syncFromSave();
     story?.syncFromSave();
     save.updateMissions({ active: null, checkpointIndex: 0 });
@@ -2058,6 +2065,7 @@ async function boot(): Promise<void> {
     missions?.syncFromSave();
     storyMissions?.syncFromSave();
     sideMissions?.syncFromSave();
+    races?.syncFromSave();
     landStory?.syncFromSave();
     story?.syncFromSave();
     business?.syncFromSave();
@@ -2672,6 +2680,14 @@ async function boot(): Promise<void> {
 
   const taxiFastTravel = (destination: PauseTaxiDestination): void => {
     const controller = player.controller;
+    if (races?.isActive()) {
+      bus.emit('onNotification', {
+        text: 'Während eines Rennens ist kein Taxi-Transfer möglich.',
+        tone: 'warning',
+        durationMs: 2400,
+      });
+      return;
+    }
     if (controller.dead) {
       bus.emit('onNotification', { text: 'Taxi nicht möglich – Spieler ist ausgeschieden.', tone: 'warning', durationMs: 2200 });
       return;
@@ -2842,6 +2858,7 @@ async function boot(): Promise<void> {
     getPauseMissions: () => buildPauseMissions(),
     onCallCar: (specId) => callGarageCar(specId),
     onStartJob: (jobId) => {
+      if (races?.isActive()) return;
       if (jobId.startsWith(SIDE_MISSION_PHONE_PREFIX)) {
         const id = jobId.slice(SIDE_MISSION_PHONE_PREFIX.length);
         if (isSideMissionId(id)) sideMissions?.startMission(id);
@@ -3575,6 +3592,7 @@ async function boot(): Promise<void> {
     root: appElement,
     // E im offenen Laden-Panel, an einer Tür oder im Gebäude darf keinen Mission-Start auslösen.
     isInteractionBlocked: () =>
+      races?.isActive() === true ||
       shops?.isPanelOpen === true ||
       autohaus?.isPanelOpen === true ||
       flightSchool?.isPanelOpen === true ||
@@ -3616,6 +3634,7 @@ async function boot(): Promise<void> {
       landStory?.isActive() === true ||
       jobs?.getDebugState().activeId !== null ||
       jobs2?.isActive === true ||
+      races?.isActive() === true ||
       shops?.isPanelOpen === true ||
       autohaus?.isPanelOpen === true ||
       interiors?.isBusy === true,
@@ -3636,6 +3655,49 @@ async function boot(): Promise<void> {
       });
       save.save('mission');
       ui?.phoneUi?.refresh();
+    },
+    onPhoneRefresh: () => ui?.phoneUi?.refresh(),
+  });
+
+  // Straßenrennen (ab v6.2): 6 Strecken, KI-Gegner, Bestzeiten und Turnier.
+  races = new RaceSystem({
+    scene: renderer.scene,
+    bus,
+    input,
+    player,
+    vehicles: vehicles.manager,
+    save,
+    root: appElement,
+    getGroundHeight: (x, z) => world.getGroundHeight(x, z),
+    isBlocked: () =>
+      storyMissions?.isActive() === true ||
+      story?.isStoryActive() === true ||
+      (missions?.getDebugState().activeId ?? null) !== null ||
+      landStory?.isActive() === true ||
+      jobs?.getDebugState().activeId !== null ||
+      jobs2?.isActive === true ||
+      shifts?.isActive === true ||
+      shops?.isPanelOpen === true ||
+      autohaus?.isPanelOpen === true ||
+      interiors?.isBusy === true,
+    onCashReward: (label, amount) => {
+      if (amount > 0) {
+        player.controller.addCash(amount);
+        save.updatePlayer({ cash: player.controller.cash });
+        bus.emit('onCashTransaction', { label, amount, kind: 'reward' });
+      }
+    },
+    onUnlockVehicle: (specId) => {
+      const before = save.state.garage.owned.includes(specId);
+      save.addOwnedVehicle(specId);
+      if (!before) {
+        const name = VEHICLE_SPECS[specId]?.name ?? specId;
+        bus.emit('onNotification', {
+          text: `Fahrzeug freigeschaltet: ${name}`,
+          tone: 'success',
+          durationMs: 3400,
+        });
+      }
     },
     onPhoneRefresh: () => ui?.phoneUi?.refresh(),
   });
@@ -3793,6 +3855,7 @@ async function boot(): Promise<void> {
     world,
     onState: (state) => ui?.setNavigation(state),
     onRoute: (points) => ui?.setNaviRoute(points),
+    getRouteOverride: () => races?.getTrackRoutePoints() ?? null,
   });
 
   resolveNaviTarget = (): NavTarget | null => {
@@ -3803,6 +3866,11 @@ async function boot(): Promise<void> {
         const target = storyMissions.getTarget(storyMissionId);
         if (target) return target;
       }
+    }
+    // Aktives Straßenrennen (v6.2): Pfeil und Route zum nächsten Checkpoint.
+    if (races?.isActive()) {
+      const raceTarget = races.getNavTarget();
+      if (raceTarget) return raceTarget;
     }
     // Aktive Nebenmission (wiederholbar): aktueller Schritt.
     if (sideMissions?.isActive()) {
@@ -3877,6 +3945,7 @@ async function boot(): Promise<void> {
   };
 
   teleportToStoryTarget = (): boolean => {
+    if (races?.isActive()) return false;
     if (!story?.isStoryActive()) return false;
     // Teleport nutzt immer das Story-Ziel (nicht einen manuellen Handy-Wegpunkt).
     const target = story.getNavigationTarget() ?? resolveNaviTarget();
@@ -3991,8 +4060,9 @@ async function boot(): Promise<void> {
   let jobs2Markers: Jobs2MapMarker[] = [];
   let shiftMarkers: ShiftSystemMapMarker[] = [];
   const refreshJobMarkers = (): void => {
-    ui?.setJobMarkers([...legacyJobMarkers, ...jobs2Markers, ...shiftMarkers]);
+    ui?.setJobMarkers([...legacyJobMarkers, ...jobs2Markers, ...shiftMarkers, ...(races?.getMapMarkers() ?? [])]);
   };
+  refreshJobMarkers();
 
   // Nebenjobs, Straßenrennen und Heist "Neon-Bank" (ab v2.6): Marker, Handy-Start, Belohnung.
   jobs = new JobsSystem({
@@ -4043,7 +4113,7 @@ async function boot(): Promise<void> {
     save,
     emergency,
     root: appElement,
-    isMissionActive: () => storyOrMissionActive(),
+    isMissionActive: () => storyOrMissionActive() || races?.isActive() === true,
     isNearMissionStart: () => {
       const state = missions?.getDebugState();
       if (!state || state.activeId !== null) return false;
@@ -4079,12 +4149,13 @@ async function boot(): Promise<void> {
     police,
     save,
     root: appElement,
-    isMissionActive: () => storyOrMissionActive(),
+    isMissionActive: () => storyOrMissionActive() || races?.isActive() === true,
     isStoryActive: () =>
       storyMissions?.isActive() === true ||
       story?.isStoryActive() === true ||
       landStory?.isActive() === true ||
-      sideMissions?.isActive() === true,
+      sideMissions?.isActive() === true ||
+      races?.isActive() === true,
     isNearMissionStart: () => {
       const state = missions?.getDebugState();
       if (!state || state.activeId !== null) return false;
@@ -4682,6 +4753,7 @@ async function boot(): Promise<void> {
         christmasMode: save.state.settings.christmasMode,
       },
       christmas: christmas?.getDebugState() ?? null,
+      races: races?.getDebugState() ?? null,
       weather: {
         kind: renderer.weather.state.kind,
         label: WEATHER_LABELS[renderer.weather.state.kind],
@@ -4750,6 +4822,18 @@ async function boot(): Promise<void> {
       start: (id: string) => (isSideMissionId(id) ? sideMissions?.startMission(id) ?? false : false),
       cancel: () => sideMissions?.cancelMission(),
       target: () => sideMissions?.getNavTarget() ?? null,
+    },
+    races: {
+      getState: () => races?.getDebugState() ?? null,
+      openSetup: (id: string) => (isRaceTrackId(id) ? races?.openSetup(id as RaceTrackId) ?? false : false),
+      startRace: (
+        id: string,
+        config?: { difficulty?: 'easy' | 'normal' | 'hard'; laps?: number; vehicleChoice?: 'own' | 'provided' },
+      ) => (isRaceTrackId(id) ? races?.startRace(id as RaceTrackId, config) ?? false : false),
+      startTournament: () => races?.startTournament() ?? false,
+      cancel: () => races?.cancelRace(),
+      close: () => races?.closeRace(),
+      trackRoute: () => races?.getTrackRoutePoints() ?? null,
     },
     landStory: {
       getState: () => landStory?.getDebugState() ?? null,
@@ -5124,6 +5208,7 @@ async function boot(): Promise<void> {
     achievements?.dispose();
     career?.dispose();
     collections?.dispose();
+    races?.dispose();
     player.dispose();
     ui?.dispose();
     save.dispose();

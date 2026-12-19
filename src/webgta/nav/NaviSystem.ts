@@ -11,6 +11,8 @@ export interface NaviSystemOptions {
   onState: (state: NaviHudState | null) => void;
   /** Neue Route für Minimap/große Karte (null = keine Route). */
   onRoute: (points: readonly RoutePoint[] | null) => void;
+  /** Optionale Linie (z. B. aktive Rennstrecke), die die Route auf der Karte ersetzt. */
+  getRouteOverride?: () => readonly RoutePoint[] | null;
 }
 
 export interface NaviPose {
@@ -32,6 +34,7 @@ export class NaviSystem {
   private readonly world: World;
   private readonly onState: NaviSystemOptions['onState'];
   private readonly onRoute: NaviSystemOptions['onRoute'];
+  private readonly getRouteOverride: NaviSystemOptions['getRouteOverride'];
   private readonly marker: NaviMarker;
 
   private target: NavTarget | null = null;
@@ -50,6 +53,7 @@ export class NaviSystem {
     this.world = options.world;
     this.onState = options.onState;
     this.onRoute = options.onRoute;
+    this.getRouteOverride = options.getRouteOverride;
     this.marker = new NaviMarker(options.scene);
   }
 
@@ -101,10 +105,15 @@ export class NaviSystem {
       this.routeTargetX = target.x;
       this.routeTargetZ = target.z;
       const route = this.route;
-      const routeKey = `${targetKey}|${route.points.length}|${Math.round(route.distanceM)}|${Math.round(route.durationSec)}`;
+      const override = this.getRouteOverride?.() ?? null;
+      const emitted = override && override.length >= 2 ? override : route.points;
+      const overrideKey = override && override.length >= 2
+        ? `o${override.length}:${Math.round(override[0]!.x)},${Math.round(override[0]!.z)}`
+        : 'n';
+      const routeKey = `${targetKey}|${route.points.length}|${Math.round(route.distanceM)}|${Math.round(route.durationSec)}|${overrideKey}`;
       if (routeKey !== this.lastRouteKey) {
         this.lastRouteKey = routeKey;
-        this.onRoute(route.points);
+        this.onRoute(emitted);
       }
     }
 

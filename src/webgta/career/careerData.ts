@@ -6,6 +6,7 @@ import {
   DEFAULT_OWNED_HAIR_STYLES,
 } from '../appearance/clothingData';
 import { SIDE_MISSION_ORDER } from '../sidemissions/sideMissionsData';
+import { RACE_TRACK_DEFS, RACE_TRACK_ORDER, formatRaceTime, type RaceTrackId } from '../races/raceData';
 import { BUSINESS_ORDER } from '../business/businessData';
 import { STORY_MISSION_ORDER } from '../story/missions/storyMissionsData';
 import { KIEZPAKETE } from '../gameplay/extrasData';
@@ -668,6 +669,9 @@ export interface CareerStatsSummary {
   bestShootingSec: number | null;
   bestBoatRaceSec: number | null;
   bestAirRaceSec: number | null;
+  bestRaceTimesSec: Record<RaceTrackId, number | null>;
+  racesCompleted: number;
+  racesWon: number;
   vehiclesBought: number;
   businessesOwned: number;
   rows: CareerStatsRow[];
@@ -709,6 +713,15 @@ export function getCareerStats(save: GameSave): CareerStatsSummary {
   const bestAirRaceSec = save.airwater?.airRaceBestSec ?? null;
   const vehiclesBought = Math.max(0, (save.garage?.owned?.length ?? 0) - 1);
   const collection = getCollectionProgress(save.collections);
+  const racesSave = save.races;
+  const bestRaceTimesSec = {} as Record<RaceTrackId, number | null>;
+  let racesWon = 0;
+  for (const id of RACE_TRACK_ORDER) {
+    const best = racesSave?.bestTimesSec?.[id] ?? null;
+    bestRaceTimesSec[id] = best;
+    racesWon += Math.max(0, Math.round(racesSave?.wins?.[id] ?? 0));
+  }
+  const racesCompleted = Math.max(0, Math.round(stats?.racesCompleted ?? 0));
   const rows: CareerStatsRow[] = [
     { label: 'Spielzeit', value: formatPlayTime(stats?.playTimeSec ?? 0) },
     { label: 'Gefahrene Kilometer', value: `${distanceCarKm.toFixed(1).replace('.', ',')} km` },
@@ -720,6 +733,11 @@ export function getCareerStats(save: GameSave): CareerStatsSummary {
     { label: 'Bestzeit Schießstand', value: formatSeconds(bestShootingSec) },
     { label: 'Bestzeit Bootsrennen', value: formatSeconds(bestBoatRaceSec) },
     { label: 'Bestzeit Luftrennen', value: formatSeconds(bestAirRaceSec) },
+    ...RACE_TRACK_ORDER.map((id) => ({
+      label: `Bestzeit ${RACE_TRACK_DEFS[id].shortName}`,
+      value: formatRaceTime(bestRaceTimesSec[id]),
+    })),
+    { label: 'Rennen gewonnen', value: `${racesWon} (${racesCompleted} gefahren)` },
     { label: 'Gekaufte Fahrzeuge', value: String(vehiclesBought) },
     { label: 'Firmen', value: `${metrics.businessesOwned}/${BUSINESS_ORDER.length}` },
     { label: 'Sammlung', value: `${collection.found}/${COLLECTION_TOTAL}` },
@@ -736,6 +754,9 @@ export function getCareerStats(save: GameSave): CareerStatsSummary {
     bestShootingSec,
     bestBoatRaceSec,
     bestAirRaceSec,
+    bestRaceTimesSec,
+    racesCompleted,
+    racesWon,
     vehiclesBought,
     businessesOwned: metrics.businessesOwned,
     rows,

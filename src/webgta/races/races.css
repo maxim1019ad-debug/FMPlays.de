@@ -1,0 +1,429 @@
+/* Straßenrennen (ab v6.3): Marker-Hinweis, Setup, Renn-HUD, Countdown, Zieltafel. */
+
+.wg-race-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 27%;
+  transform: translateX(-50%);
+  z-index: 31;
+  appearance: none;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 95, 210, 0.7);
+  background: rgba(18, 8, 22, 0.92);
+  color: #fff2fb;
+  font-family: var(--wg-font, "Segoe UI", system-ui, sans-serif);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  max-width: calc(100vw - 28px);
+  text-align: center;
+}
+
+.wg-race-hint[hidden] {
+  display: none;
+}
+
+.wg-race-btn {
+  appearance: none;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f6fbff;
+  font-family: var(--wg-font, "Segoe UI", system-ui, sans-serif);
+  font-size: 13px;
+  font-weight: 700;
+  padding: 10px 14px;
+  min-height: 44px;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.wg-race-btn--option {
+  padding: 8px 12px;
+  min-height: 40px;
+}
+
+.wg-race-btn--option.is-active {
+  border-color: var(--race-accent, #ff5fd2);
+  background: color-mix(in srgb, var(--race-accent, #ff5fd2) 26%, transparent);
+  color: #fff;
+}
+
+.wg-race-btn--primary {
+  border-color: var(--race-accent, #ff5fd2);
+  background: color-mix(in srgb, var(--race-accent, #ff5fd2) 35%, #0b0f18);
+  color: #fff;
+}
+
+.wg-race-btn--gold {
+  border-color: #ffd23f;
+  background: rgba(255, 210, 63, 0.18);
+  color: #fff5cf;
+}
+
+.wg-race-btn--ghost {
+  border-color: rgba(255, 255, 255, 0.22);
+  background: rgba(0, 0, 0, 0.3);
+}
+
+.wg-race-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.wg-race-setup {
+  --race-accent: #ff5fd2;
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 40;
+  width: min(430px, calc(100vw - 24px));
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  padding: 14px 16px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--race-accent);
+  background: rgba(10, 12, 20, 0.96);
+  color: #f6fbff;
+  font-family: var(--wg-font, "Segoe UI", system-ui, sans-serif);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
+  pointer-events: auto;
+}
+
+.wg-race-setup[hidden] {
+  display: none;
+}
+
+.wg-race-setup__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wg-race-setup__title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: #fff;
+}
+
+.wg-race-setup__best {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--race-accent);
+}
+
+.wg-race-setup__sub {
+  margin: 8px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--race-accent);
+}
+
+.wg-race-setup__desc {
+  margin: 4px 0 10px;
+  font-size: 13px;
+  line-height: 1.35;
+  color: #dbe6f5;
+}
+
+.wg-race-setup__row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.wg-race-setup__label {
+  flex: 0 0 92px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #b9c6d8;
+}
+
+.wg-race-setup__options {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wg-race-setup__options .wg-race-btn {
+  flex: 1 1 72px;
+}
+
+.wg-race-setup__actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.wg-race-hud {
+  --race-accent: #ff5fd2;
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 33;
+  width: min(440px, calc(100vw - 20px));
+  padding: 8px 12px 9px;
+  border-radius: 12px;
+  border: 1px solid var(--race-accent);
+  background: rgba(10, 12, 20, 0.9);
+  color: #f6fbff;
+  font-family: var(--wg-font, "Segoe UI", system-ui, sans-serif);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  pointer-events: auto;
+}
+
+.wg-race-hud[hidden] {
+  display: none;
+}
+
+.wg-race-hud__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wg-race-hud__title {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--race-accent);
+}
+
+.wg-race-hud__abort {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+  color: #ffe9e9;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 5px 9px;
+  min-height: 30px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.wg-race-hud__stats {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 3px;
+}
+
+.wg-race-hud__stat {
+  font-size: 14px;
+  font-weight: 800;
+  color: #fff;
+}
+
+.wg-race-hud__place {
+  color: #ffd23f;
+}
+
+.wg-race-hud__time {
+  font-family: var(--wg-mono, ui-monospace, monospace);
+  font-variant-numeric: tabular-nums;
+}
+
+.wg-race-hud__next {
+  margin-top: 3px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #e6f0ff;
+}
+
+.wg-race-hud__split {
+  margin-top: 2px;
+  font-size: 11px;
+  color: #a9b8cc;
+}
+
+.wg-race-countdown {
+  position: absolute;
+  left: 50%;
+  top: 38%;
+  transform: translate(-50%, -50%);
+  z-index: 36;
+  font-family: var(--wg-font, "Segoe UI", system-ui, sans-serif);
+  font-size: clamp(64px, 16vw, 140px);
+  font-weight: 900;
+  color: #fff;
+  text-shadow: 0 0 24px rgba(255, 95, 210, 0.85), 0 6px 18px rgba(0, 0, 0, 0.7);
+  pointer-events: none;
+  user-select: none;
+}
+
+.wg-race-countdown.is-go {
+  color: #7dffb2;
+  text-shadow: 0 0 24px rgba(125, 255, 178, 0.85), 0 6px 18px rgba(0, 0, 0, 0.7);
+}
+
+.wg-race-countdown[hidden] {
+  display: none;
+}
+
+.wg-race-board {
+  --race-accent: #ff5fd2;
+  position: absolute;
+  inset: 0;
+  z-index: 42;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  background: rgba(4, 6, 12, 0.55);
+  pointer-events: auto;
+}
+
+.wg-race-board[hidden] {
+  display: none;
+}
+
+.wg-race-board__box {
+  width: min(460px, calc(100vw - 24px));
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  padding: 14px 16px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--race-accent);
+  background: rgba(10, 12, 20, 0.97);
+  color: #f6fbff;
+  font-family: var(--wg-font, "Segoe UI", system-ui, sans-serif);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
+}
+
+.wg-race-board__title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: var(--race-accent);
+}
+
+.wg-race-board__place {
+  margin: 4px 0 0;
+  font-size: 22px;
+  font-weight: 900;
+  color: #ffd23f;
+}
+
+.wg-race-board__time {
+  margin: 2px 0 0;
+  font-family: var(--wg-mono, ui-monospace, monospace);
+  font-size: 16px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.wg-race-board__best {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #b9c6d8;
+}
+
+.wg-race-board__best.is-new {
+  color: #7dffb2;
+}
+
+.wg-race-board__reward {
+  margin: 4px 0 8px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #7dffb2;
+}
+
+.wg-race-board__results {
+  margin: 0 0 8px;
+  padding-left: 18px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #dbe6f5;
+}
+
+.wg-race-board__results .is-player,
+.wg-race-board__standings .is-player {
+  color: #ffd23f;
+  font-weight: 800;
+}
+
+.wg-race-board__subtitle {
+  margin-top: 8px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--race-accent);
+}
+
+.wg-race-board__splits,
+.wg-race-board__standings {
+  max-height: 130px;
+  overflow-y: auto;
+  margin-top: 3px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #dbe6f5;
+}
+
+.wg-race-board__final {
+  margin: 8px 0 0;
+  font-size: 13px;
+  font-weight: 800;
+  color: #7dffb2;
+}
+
+.wg-race-board__next {
+  margin: 8px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #e6f0ff;
+}
+
+.wg-race-board__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.wg-race-board__actions .wg-race-btn {
+  flex: 1 1 140px;
+}
+
+@media (max-width: 720px) and (orientation: portrait) {
+  .wg-race-hint {
+    bottom: 34%;
+  }
+  .wg-race-setup__row {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .wg-race-setup__label {
+    flex: none;
+  }
+  .wg-race-setup__options {
+    width: 100%;
+  }
+}
