@@ -14,7 +14,7 @@ import { TRAFFIC_CAR_KINDS, TRAFFIC_CAR_SPECS, type TrafficCarKind } from './tra
  * Es wird pro Frame nichts neu erzeugt.
  */
 
-const MAX_CARS = 52;
+const MAX_CARS = 84;
 
 interface KindParts {
   body: THREE.InstancedMesh;
@@ -176,7 +176,80 @@ export class CarVisuals {
     }
   }
 
+  /** Motorrad-Verkehr: schmaler Rahmen, zwei Räder, aufrechter Fahrer. */
+  private buildMotorcycleKind(kind: TrafficCarKind): KindVisual {
+    const spec = TRAFFIC_CAR_SPECS[kind];
+    const L = spec.length;
+    const W = spec.width;
+    const H = spec.height;
+    const radius = 0.3;
+    const bodyParts = [
+      translatedBox(W * 0.62, H * 0.2, L * 0.32, 0, H * 0.56, L * 0.08),
+      translatedBox(W * 0.4, H * 0.1, L * 0.3, 0, H * 0.64, -L * 0.2),
+      translatedBox(W * 0.36, 0.07, L * 0.2, 0, 0.52, L * 0.36),
+    ];
+    const glassParts = [translatedBox(W * 0.52, H * 0.16, 0.04, 0, H * 0.84, L * 0.3)];
+    const darkParts = [
+      translatedBox(W * 0.3, H * 0.3, L * 0.55, 0, H * 0.42, 0),
+      translatedBox(0.07, H * 0.56, 0.07, 0, H * 0.54, L * 0.36),
+      translatedBox(W + 0.26, 0.04, 0.05, 0, H * 0.88, L * 0.3),
+      translatedBox(0.09, 0.09, L * 0.42, W * 0.32, 0.3, -L * 0.16),
+    ];
+    const headParts = [translatedBox(0.15, 0.13, 0.07, 0, H * 0.72, L * 0.47)];
+    const tailParts = [translatedBox(0.11, 0.06, 0.05, 0, H * 0.64, -L * 0.49)];
+    const brakeParts = [translatedBox(0.13, 0.08, 0.06, 0, H * 0.64, -L * 0.5)];
+    const driverParts = [
+      translatedBox(0.34, 0.46, 0.22, 0, H * 0.8, -L * 0.06),
+      translatedBox(0.22, 0.22, 0.22, 0, H * 0.8 + 0.34, -L * 0.04),
+      translatedBox(0.62, 0.08, 0.08, 0, H * 0.86, L * 0.16),
+    ];
+    const bodyGeo = mergeOrFirst(bodyParts);
+    const glassGeo = mergeOrFirst(glassParts);
+    const darkGeo = mergeOrFirst(darkParts);
+    const headGeo = mergeOrFirst(headParts);
+    const tailGeo = mergeOrFirst(tailParts);
+    const brakeGeo = mergeOrFirst(brakeParts);
+    const driverGeo = mergeOrFirst(driverParts);
+    const wheelGeo = new THREE.CylinderGeometry(radius, radius, 0.16, 12);
+    wheelGeo.rotateZ(Math.PI / 2);
+    const farParts = [
+      translatedBox(W * 0.7, H * 0.42, L * 0.96, 0, 0.34 + H * 0.21, 0),
+      translatedBox(0.26, 0.55, 0.22, 0, H * 0.82, -L * 0.06),
+    ];
+    const farGeometry = mergeOrFirst(farParts);
+    const geometries: THREE.BufferGeometry[] = [bodyGeo, glassGeo, darkGeo, headGeo, tailGeo, brakeGeo, wheelGeo, driverGeo, farGeometry];
+    const parts: KindParts = {
+      body: makeInstanced(bodyGeo, this.paintMat, MAX_CARS, `NpcBody_${kind}`),
+      glass: makeInstanced(glassGeo, this.glassMat, MAX_CARS, `NpcGlass_${kind}`),
+      dark: makeInstanced(darkGeo, this.wheelMat, MAX_CARS, `NpcDark_${kind}`),
+      wheels: makeInstanced(wheelGeo, this.wheelMat, MAX_CARS * 2, `NpcWheels_${kind}`),
+      head: makeInstanced(headGeo, this.headMat, MAX_CARS, `NpcHead_${kind}`),
+      tail: makeInstanced(tailGeo, this.tailMat, MAX_CARS, `NpcTail_${kind}`),
+      brake: makeInstanced(brakeGeo, this.brakeMat, MAX_CARS, `NpcBrake_${kind}`),
+      driver: makeInstanced(driverGeo, this.driverMat, MAX_CARS, `NpcDriver_${kind}`),
+      sign: null,
+    };
+    this.root.add(parts.body, parts.glass, parts.dark, parts.wheels, parts.head, parts.tail, parts.brake, parts.driver);
+    const farMesh = makeInstanced(farGeometry, this.farMat, MAX_CARS, `FarCars_${kind}`);
+    farMesh.castShadow = false;
+    this.root.add(farMesh);
+    return {
+      kind,
+      parts,
+      counts: { body: 0, glass: 0, dark: 0, wheels: 0, head: 0, tail: 0, brake: 0, driver: 0, sign: 0 },
+      wheelOffsets: [
+        { x: 0, y: radius, z: spec.wheelBase * 0.5 },
+        { x: 0, y: radius, z: -spec.wheelBase * 0.5 },
+      ],
+      farMesh,
+      farGeometry,
+      geometries,
+      farCount: 0,
+    };
+  }
+
   private buildKind(kind: TrafficCarKind): KindVisual {
+    if (kind === 'motorcycle') return this.buildMotorcycleKind(kind);
     const spec = TRAFFIC_CAR_SPECS[kind];
     const L = spec.length;
     const W = spec.width;
@@ -186,15 +259,18 @@ export class CarVisuals {
     let wheelRadius = Math.max(0.3, Math.min(0.48, H * 0.21));
     if (heavyKind) wheelRadius = 0.5;
     if (kind === 'tractor') wheelRadius = 0.42;
+    if (kind === 'quad') wheelRadius = 0.34;
 
     const isTruck = heavyKind;
-    const isVan = kind === 'van' || kind === 'pickup' || kind === 'delivery' || kind === 'minibus';
-    const isBusBox = kind === 'minibus' || kind === 'delivery';
-    const isCoupe = kind === 'coupe';
-    const cabinFactor = isCoupe ? 0.38 : kind === 'sport' ? 0.4 : kind === 'suv' ? 0.56 : isBusBox ? 0.74 : isTruck ? 0.2 : isVan ? 0.66 : 0.48;
-    const cabinHeight = H * (isBusBox ? 0.42 : isTruck ? 0.36 : isVan ? 0.38 : 0.33);
-    const bodyLowerH = H * (isTruck ? 0.34 : 0.42);
+    const isBusBox = kind === 'minibus' || kind === 'delivery' || kind === 'camperVan' || kind === 'midibus';
+    const isVan = kind === 'van' || kind === 'pickup' || kind === 'delivery' || kind === 'minibus' || kind === 'offroadPickup' || isBusBox || kind === 'estate';
+    const isCoupe = kind === 'coupe' || kind === 'trackSport' || kind === 'superSport' || kind === 'muscleGT';
+    const isQuad = kind === 'quad';
+    const cabinFactor = kind === 'superSport' || kind === 'trackSport' ? 0.36 : kind === 'coupe' || kind === 'muscleGT' ? 0.4 : kind === 'suv' ? 0.56 : kind === 'citycar' ? 0.4 : kind === 'estate' ? 0.56 : isBusBox ? 0.76 : isTruck ? 0.2 : isVan ? 0.66 : kind === 'sport' ? 0.4 : 0.48;
+    const cabinHeight = H * (isBusBox ? 0.42 : isTruck ? 0.36 : isVan ? 0.38 : kind === 'superSport' || kind === 'trackSport' ? 0.3 : 0.33);
+    const bodyLowerH = H * (isTruck ? 0.34 : isQuad ? 0.36 : 0.42);
     const floor = 0.3;
+    const cabinZ = isCoupe ? -L * 0.06 : kind === 'sport' ? -L * 0.07 : isBusBox ? -L * 0.02 : -L * 0.04;
 
     const bodyParts: THREE.BufferGeometry[] = [];
     const glassParts: THREE.BufferGeometry[] = [];
@@ -215,24 +291,72 @@ export class CarVisuals {
       glassParts.push(
         translatedBox(W * 0.8, cabinHeight * 0.62, 0.06, 0, floor + bodyLowerH + cabinHeight * 0.45, L * 0.42),
       );
+    } else if (isQuad) {
+      // Quad: schmale Karosserie, Kotflügel an allen Rädern, Lenker, kein Dach.
+      bodyParts.push(translatedBox(W * 0.6, bodyLowerH, L * 0.86, 0, floor + bodyLowerH * 0.5, 0));
+      bodyParts.push(translatedBox(W * 0.48, H * 0.16, L * 0.34, 0, floor + bodyLowerH + H * 0.05, L * 0.14));
+      glassParts.push(translatedBox(W * 0.44, H * 0.2, 0.05, 0, floor + bodyLowerH + H * 0.14, L * 0.28));
+      for (const side of [1, -1]) {
+        for (const z of [L * 0.32, -L * 0.32]) {
+          bodyParts.push(translatedBox(0.2, 0.12, L * 0.28, side * W * 0.42, floor + 0.08, z));
+        }
+      }
+      darkParts.push(translatedBox(W * 0.7, 0.05, 0.05, 0, floor + H * 0.72, L * 0.18));
+      darkParts.push(translatedBox(0.6, 0.34, 0.08, 0, floor + H * 0.52, L * 0.16));
     } else {
       bodyParts.push(translatedBox(W, bodyLowerH, L * 0.96, 0, floor + bodyLowerH * 0.5, 0));
       const cabinLen = L * cabinFactor;
       const cabinY = floor + bodyLowerH + cabinHeight * 0.5 - 0.02;
-      const cabinZ = isCoupe ? -L * 0.06 : kind === 'sport' ? -L * 0.07 : isBusBox ? -L * 0.02 : -L * 0.04;
       glassParts.push(translatedBox(W * 0.82, cabinHeight, cabinLen, 0, cabinY, cabinZ));
       bodyParts.push(translatedBox(W * 0.76, H * 0.07, cabinLen * 0.84, 0, cabinY + cabinHeight * 0.5, cabinZ));
       if (isBusBox) {
-        // Hohe Seitenwand + Schiebetür-Fuge beim Kleinbus/Lieferwagen.
+        // Hohe Seitenwand + Schiebetür-Fuge beim Kleinbus/Lieferwagen/Van/Bus.
         bodyParts.push(translatedBox(W * 0.98, H * 0.2, L * 0.95, 0, cabinY + cabinHeight * 0.5 + H * 0.03, -L * 0.01));
         darkParts.push(translatedBox(0.03, H * 0.42, L * 0.1, W * 0.5 + 0.005, floor + H * 0.46, L * 0.04));
         darkParts.push(translatedBox(0.03, H * 0.42, L * 0.1, -(W * 0.5 + 0.005), floor + H * 0.46, L * 0.04));
+      }
+      if (kind === 'midibus') {
+        // Bus: Fensterband an der Seite + Haltestangen-Tür.
+        glassParts.push(translatedBox(W * 0.97, H * 0.22, L * 0.78, 0, cabinY + cabinHeight * 0.1, -L * 0.06));
+      }
+      if (kind === 'camperVan') {
+        // Van: Dachbox und Markise.
+        bodyParts.push(translatedBox(W * 0.7, 0.22, L * 0.4, 0, cabinY + cabinHeight * 0.5 + H * 0.14, -L * 0.02));
+        darkParts.push(translatedBox(0.06, 0.06, L * 0.5, W * 0.5, cabinY + cabinHeight * 0.5 + H * 0.06, -L * 0.02));
+      }
+      if (kind === 'estate') {
+        // Kombi: Dachreling und lange Heckklappe.
+        for (const side of [1, -1]) darkParts.push(translatedBox(0.06, 0.05, L * 0.58, side * W * 0.34, cabinY + cabinHeight * 0.5 + H * 0.09, -L * 0.06));
+        glassParts.push(translatedBox(W * 0.74, H * 0.18, 0.05, 0, cabinY, -L * 0.44));
       }
       if (isCoupe) {
         // Heckspoiler in Wagenfarbe.
         bodyParts.push(translatedBox(W * 0.82, 0.06, 0.26, 0, floor + H * 0.62, -L * 0.47));
         darkParts.push(translatedBox(0.06, H * 0.16, 0.1, W * 0.3, floor + H * 0.54, -L * 0.47));
         darkParts.push(translatedBox(0.06, H * 0.16, 0.1, -W * 0.3, floor + H * 0.54, -L * 0.47));
+      }
+      if (kind === 'superSport') {
+        // Supersportwagen: großer GT-Flügel, tiefe Front, Lufteinlässe.
+        bodyParts.push(translatedBox(W * 0.9, 0.05, 0.34, 0, floor + H * 0.72, -L * 0.46));
+        darkParts.push(translatedBox(0.06, H * 0.28, 0.12, W * 0.34, floor + H * 0.58, -L * 0.46));
+        darkParts.push(translatedBox(0.06, H * 0.28, 0.12, -W * 0.34, floor + H * 0.58, -L * 0.46));
+        darkParts.push(translatedBox(W * 0.86, 0.08, 0.3, 0, 0.34, L * 0.46));
+      }
+      if (kind === 'trackSport') {
+        // Sportwagen: Frontsplitter und seitliche Lufteinlässe.
+        bodyParts.push(translatedBox(W * 0.9, 0.05, 0.24, 0, 0.36, L * 0.45));
+        for (const side of [1, -1]) darkParts.push(translatedBox(0.05, 0.14, L * 0.2, side * (W * 0.5), floor + bodyLowerH * 0.6, -L * 0.18));
+      }
+      if (kind === 'muscleGT') {
+        // Muscle Car: Hutze auf der Haube und breite Streifen.
+        darkParts.push(translatedBox(0.62, 0.12, L * 0.2, 0, floor + bodyLowerH + 0.08, L * 0.24));
+        glassParts.push(translatedBox(W * 0.84, H * 0.2, 0.05, 0, cabinY, -L * 0.42));
+      }
+      if (kind === 'offroadPickup') {
+        // Pickup: Ladefläche mit Reling und Reserverad.
+        darkParts.push(translatedBox(W * 0.84, 0.06, L * 0.4, 0, floor + bodyLowerH + 0.02, -L * 0.26));
+        for (const side of [1, -1]) darkParts.push(translatedBox(0.06, 0.08, L * 0.4, side * W * 0.36, floor + bodyLowerH + 0.12, -L * 0.26));
+        darkParts.push(translatedBox(0.16, 0.5, 0.5, 0, floor + bodyLowerH * 0.6, -L * 0.5));
       }
     }
 
@@ -253,7 +377,7 @@ export class CarVisuals {
     const driverY = isTruck
       ? floor + bodyLowerH + cabinHeight * 0.42
       : floor + bodyLowerH + cabinHeight * 0.42;
-    const driverZ = isTruck ? L * 0.3 : (isCoupe ? -L * 0.06 : kind === 'sport' ? -L * 0.07 : isBusBox ? -L * 0.02 : -L * 0.04) + L * cabinFactor * 0.1;
+    const driverZ = isTruck ? L * 0.3 : isQuad ? L * 0.1 : cabinZ + L * cabinFactor * 0.1;
     const driverParts: THREE.BufferGeometry[] = [
       translatedBox(0.42, 0.3, 0.22, driverX, driverY - 0.14, driverZ),
       translatedBox(0.22, 0.22, 0.22, driverX, driverY + 0.12, driverZ),

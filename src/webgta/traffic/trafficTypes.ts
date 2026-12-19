@@ -21,7 +21,17 @@ export type TrafficCarKind =
   | 'tractor'
   | 'coupe'
   | 'minibus'
-  | 'delivery';
+  | 'delivery'
+  | 'citycar'
+  | 'estate'
+  | 'offroadPickup'
+  | 'camperVan'
+  | 'midibus'
+  | 'trackSport'
+  | 'superSport'
+  | 'muscleGT'
+  | 'motorcycle'
+  | 'quad';
 
 export interface TrafficCarSpec {
   id: TrafficCarKind;
@@ -214,6 +224,117 @@ export const TRAFFIC_CAR_SPECS: Readonly<Record<TrafficCarKind, TrafficCarSpec>>
     maxHealth: 160,
     colors: [0xf2f2ef, 0x2a6fb0, 0xf2c200, 0xb5202c, 0x8a9099, 0x365d45],
   },
+  // Neue Fahrzeugarten (v5.2): Kleinwagen, Kombi, Pickup, Van, Bus, zwei Sportwagen, Muscle, Motorrad, Quad.
+  citycar: {
+    id: 'citycar',
+    label: 'Kleinwagen',
+    length: 3.72,
+    width: 1.62,
+    height: 1.48,
+    wheelBase: 2.34,
+    mass: 980,
+    maxHealth: 80,
+    colors: [0x2f8fbf, 0xf2c200, 0xd7263d, 0xf2f2f0, 0x7b6cc4, 0x2e8b3a],
+  },
+  estate: {
+    id: 'estate',
+    label: 'Kombi',
+    length: 4.82,
+    width: 1.9,
+    height: 1.56,
+    wheelBase: 2.86,
+    mass: 1560,
+    maxHealth: 115,
+    colors: [0x3d6b55, 0x2f5d8a, 0x8a3a2a, 0xd8d5cc, 0x6e7480, 0x1b4fa8],
+  },
+  offroadPickup: {
+    id: 'offroadPickup',
+    label: 'Pickup',
+    length: 5.25,
+    width: 2.06,
+    height: 1.88,
+    wheelBase: 3.28,
+    mass: 2080,
+    maxHealth: 150,
+    colors: [0x4f6d8a, 0x8a3a2a, 0x365d45, 0xd8d5cc, 0x6b7a5a, 0x1b1d21],
+  },
+  camperVan: {
+    id: 'camperVan',
+    label: 'Van',
+    length: 5.45,
+    width: 2.06,
+    height: 2.35,
+    wheelBase: 3.35,
+    mass: 2350,
+    maxHealth: 145,
+    colors: [0xe8e4d8, 0xd8d5cc, 0x2f8f6a, 0x2a6fb0, 0xb5202c],
+  },
+  midibus: {
+    id: 'midibus',
+    label: 'Bus',
+    length: 8.4,
+    width: 2.4,
+    height: 2.95,
+    wheelBase: 4.6,
+    mass: 7200,
+    maxHealth: 230,
+    colors: [0x2f8f6a, 0x41a7ff, 0xf2c200, 0xd9d9d4],
+  },
+  trackSport: {
+    id: 'trackSport',
+    label: 'Sportwagen',
+    length: 4.35,
+    width: 1.88,
+    height: 1.17,
+    wheelBase: 2.5,
+    mass: 1190,
+    maxHealth: 86,
+    colors: [0xff5a1f, 0xd7263d, 0xf2c200, 0x18b7b0, 0x1b1d21],
+  },
+  superSport: {
+    id: 'superSport',
+    label: 'Supersportwagen',
+    length: 4.5,
+    width: 1.96,
+    height: 1.1,
+    wheelBase: 2.62,
+    mass: 1180,
+    maxHealth: 82,
+    colors: [0x6a2cd6, 0x39ff14, 0xff2fd6, 0x18e0ff, 0xf2f2f0],
+  },
+  muscleGT: {
+    id: 'muscleGT',
+    label: 'Muscle Car',
+    length: 4.75,
+    width: 2.02,
+    height: 1.26,
+    wheelBase: 2.78,
+    mass: 1660,
+    maxHealth: 110,
+    colors: [0x1b1d21, 0xe0661a, 0xb5202c, 0xf2c200, 0x2f5d8a],
+  },
+  motorcycle: {
+    id: 'motorcycle',
+    label: 'Motorrad',
+    length: 2.1,
+    width: 0.66,
+    height: 1.25,
+    wheelBase: 1.38,
+    mass: 185,
+    maxHealth: 52,
+    colors: [0x2b3a5c, 0xd7263d, 0x1b1d21, 0xf2c200, 0x2e8b3a],
+  },
+  quad: {
+    id: 'quad',
+    label: 'Quad',
+    length: 2.35,
+    width: 1.64,
+    height: 1.3,
+    wheelBase: 1.5,
+    mass: 360,
+    maxHealth: 70,
+    colors: [0xffc21a, 0xd7263d, 0x2e8b3a, 0x18b7b0, 0xff5a1f],
+  },
 };
 
 export const TRAFFIC_CAR_KINDS: readonly TrafficCarKind[] = [
@@ -233,11 +354,22 @@ export const TRAFFIC_CAR_KINDS: readonly TrafficCarKind[] = [
   'coupe',
   'minibus',
   'delivery',
+  'citycar',
+  'estate',
+  'offroadPickup',
+  'camperVan',
+  'midibus',
+  'trackSport',
+  'superSport',
+  'muscleGT',
+  'motorcycle',
+  'quad',
 ];
 
 /** Relative Häufigkeit der Fahrzeugarten beim Spawn (Summe = 1). */
 export const TRAFFIC_CAR_WEIGHTS: readonly number[] = [
-  0.185, 0.095, 0.125, 0.065, 0.095, 0.05, 0.055, 0.045, 0.04, 0.018, 0.015, 0.018, 0.014, 0.06, 0.04, 0.08,
+  0.148, 0.076, 0.1, 0.052, 0.076, 0.04, 0.044, 0.036, 0.032, 0.0144, 0.012, 0.0144, 0.0112, 0.048, 0.032, 0.064,
+  0.03, 0.02, 0.02, 0.02, 0.015, 0.025, 0.015, 0.02, 0.02, 0.015,
 ];
 
 export interface TrafficPresetConfig {

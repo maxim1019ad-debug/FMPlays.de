@@ -202,6 +202,16 @@ const NPC_KIND_TO_SPEC: Record<TrafficCarKind, string> = {
   coupe: 'piratGT',
   minibus: 'cityliner',
   delivery: 'kurier300',
+  citycar: 'flitzer130',
+  estate: 'fernweh240',
+  offroadPickup: 'kompass280',
+  camperVan: 'nomade300',
+  midibus: 'kolibri45',
+  trackSport: 'kometRS',
+  superSport: 'phantomX',
+  muscleGT: 'vulkan460',
+  motorcycle: 'rabe600',
+  quad: 'sandfloh400',
 };
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -4416,6 +4426,18 @@ async function boot(): Promise<void> {
       list: () => GARAGES.map((def) => ({ id: def.id, name: def.name, price: def.price, owned: save.ownsGarage(def.id) })),
       stored: (id: string) => (save.ownsGarage(id) ? save.storedVehicles(id as Parameters<typeof save.storedVehicles>[0]) : []),
       owned: () => [...save.state.garages.owned],
+      // Garage v5.2: gekaufte Autos + gespeichertes Tuning (bleiben erhalten und sind abholbar).
+      ownedVehicles: () => [...save.state.garage.owned],
+      tuning: (specId: string) => sanitizeTuning(save.state.garage.tuning[specId]),
+      spawnOwned: (specId: string) => {
+        if (!save.state.garage.owned.includes(specId)) return false;
+        const ax = vehicles.manager.active ? vehicles.manager.active.physics.x : player.controller.position.x;
+        const az = vehicles.manager.active ? vehicles.manager.active.physics.z : player.controller.position.z;
+        const tuning = sanitizeTuning(save.state.garage.tuning[specId]);
+        const entry = vehicles.manager.spawnVehicle(specId, ax, az + 6, 0, tuning);
+        entry.rig.applyTuning(tuning);
+        return true;
+      },
     },
     outfits: {
       current: () => save.state.appearance.outfit,

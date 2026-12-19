@@ -12,7 +12,7 @@ import { starsForHeat } from '../police/wanted';
 import type { SaveManager } from '../save/SaveManager';
 import type { Minimap } from '../ui/Minimap';
 import type { VehicleManager } from '../vehicle/VehicleManager';
-import { describeTuning, sanitizeTuning } from '../vehicle/tuning';
+import { describeTuning, sanitizeTuning, type VehicleTuning } from '../vehicle/tuning';
 import type { VfxSystem } from '../vfx/VfxSystem';
 import type { World } from '../world';
 import {
@@ -20,6 +20,7 @@ import {
   WORKSHOP_TIPS,
   evaluateWorkshopAction,
   getWorkshopActions,
+  workshopEffectText,
   type WorkshopAction,
   type WorkshopCategoryId,
   type WorkshopContext,
@@ -171,6 +172,12 @@ export class Shops {
   private readonly wsTipEl: HTMLDivElement;
   private readonly wsProgressEl: HTMLDivElement;
   private readonly wsProgressFill: HTMLSpanElement;
+  /** Teile-Shop: Bestätigungsleiste (Kauf erst nach Bestätigung). */
+  private readonly wsConfirmEl: HTMLDivElement;
+  private readonly wsConfirmText: HTMLSpanElement;
+  private readonly wsConfirmBuy: HTMLButtonElement;
+  private readonly wsConfirmCancel: HTMLButtonElement;
+  private wsPending: { actionId: string; label: string; price: number; effect: string; tuning: VehicleTuning | null } | null = null;
   private readonly wsTabButtons = new Map<WorkshopCategoryId, HTMLButtonElement>();
   private wsCategory: WorkshopCategoryId = 'paint';
   private wsKey = '';
@@ -375,6 +382,8 @@ export class Shops {
         event.preventDefault();
         event.stopPropagation();
         this.wsCategory = category.id;
+        this.wsPending = null;
+        this.updateWorkshopConfirm();
         this.refreshWorkshop(true);
       });
       this.wsTabButtons.set(category.id, tab);
@@ -408,7 +417,33 @@ export class Shops {
     this.wsProgressFill = document.createElement('span');
     this.wsProgressEl.appendChild(this.wsProgressFill);
 
-    this.wsEl.append(wsHead, this.wsTabsEl, this.wsPreviewEl, this.wsProgressEl, this.wsMsgEl, this.wsBodyEl, wsFoot);
+    // Teile-Shop (v5.2): Vorschau + Kauf erst nach Bestätigung.
+    this.wsConfirmEl = document.createElement('div');
+    this.wsConfirmEl.className = 'wg-workshop__confirm';
+    this.wsConfirmEl.hidden = true;
+    this.wsConfirmText = document.createElement('span');
+    this.wsConfirmText.className = 'wg-workshop__confirm-text';
+    this.wsConfirmBuy = document.createElement('button');
+    this.wsConfirmBuy.type = 'button';
+    this.wsConfirmBuy.className = 'wg-workshop__confirm-buy';
+    this.wsConfirmBuy.textContent = 'Kaufen';
+    this.wsConfirmBuy.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.confirmWorkshopPurchase();
+    });
+    this.wsConfirmCancel = document.createElement('button');
+    this.wsConfirmCancel.type = 'button';
+    this.wsConfirmCancel.className = 'wg-workshop__confirm-cancel';
+    this.wsConfirmCancel.textContent = 'Abbrechen';
+    this.wsConfirmCancel.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.cancelWorkshopPurchase();
+    });
+    this.wsConfirmEl.append(this.wsConfirmText, this.wsConfirmBuy, this.wsConfirmCancel);
+
+    this.wsEl.append(wsHead, this.wsTabsEl, this.wsPreviewEl, this.wsProgressEl, this.wsConfirmEl, this.wsMsgEl, this.wsBodyEl, wsFoot);
     options.root.appendChild(this.wsEl);
 
     window.addEventListener('keydown', this.handleKeyDown);
@@ -454,6 +489,8 @@ export class Shops {
     this.renderedKey = '';
     this.wsKey = '';
     this.wsInstalling = false;
+    this.wsPending = null;
+    this.updateWorkshopConfirm();
     if (this.wsInstallTimer) {
       window.clearTimeout(this.wsInstallTimer);
       this.wsInstallTimer = 0;
@@ -486,7 +523,7 @@ export class Shops {
         } catch {
           spec = null;
         }
-        this.wsPreview.setVehicle(spec, vehicle.tuning);
+        this.wsPreview.setVehicle(spec, this.wsPending?.tuning ?? vehicle.tuning);
       } else {
         this.wsPreview.setVehicle(null, null);
       }
@@ -670,6 +707,8 @@ export class Shops {
       this.wsKey = '';
       this.wsTipIndex = (this.wsTipIndex + 1) % WORKSHOP_TIPS.length;
       this.wsInstalling = false;
+      this.wsPending = null;
+      this.updateWorkshopConfirm();
       this.wsProgressEl.hidden = true;
       this.startWorkshopPreview();
       // Gespeichertes Tuning auf das Ziel-Auto anwenden (z. B. nach Fahrzeugwechsel).
@@ -928,7 +967,7 @@ export class Shops {
       }
     }
 
-    let key = `${this.wsCategory}|${vehicle ? `${vehicle.health}:${vehicle.color}:${vehicle.flatTireMask ?? 0}` : 'none'}|${ctx.cash}|${ctx.ownedVehicles.join(',')}`;
+    let key = `${this.wsCategory}|${this.wsPending?.actionId ?? ''}|${vehicle ? `${vehicle.health}:${vehicle.color}:${vehicle.flatTireMask ?? 0}` : 'none'}|${ctx.cash}|${ctx.ownedVehicles.join(',')}`;
     for (const action of actions) {
       key += `|${action.id}:${action.enabled ? 1 : 0}:${action.current ? 1 : 0}:${action.price}:${action.label}:${action.detail}`;
     }
@@ -1006,6 +1045,7 @@ export class Shops {
       btn.className = 'wg-workshop__item';
       if (action.current) btn.classList.add('is-current');
       if (!action.enabled) btn.classList.add('is-disabled');
+      if (this.wsPending?.actionId === action.id) btn.classList.add('is-pending');
       if (action.swatch !== undefined) {
         const swatch = document.createElement('span');
         swatch.className = 'wg-workshop__swatch';
@@ -1024,7 +1064,12 @@ export class Shops {
       row.append(label, price);
       const detail = document.createElement('span');
       detail.className = 'wg-workshop__item-detail';
-      detail.textContent = action.enabled ? action.detail : (action.reason ?? action.detail);
+      const fx = action.enabled ? workshopEffectText(this.wsCategory, action.id) : '';
+      detail.textContent = action.enabled
+        ? fx && !action.detail.includes(fx)
+          ? `${fx} · ${action.detail}`
+          : fx || action.detail
+        : (action.reason ?? action.detail);
       main.append(row, detail);
       btn.appendChild(main);
       btn.addEventListener('click', (event) => {
@@ -1041,7 +1086,75 @@ export class Shops {
     this.wsMsgEl.classList.toggle('is-warn', tone === 'warn');
   }
 
+  /** Teile-Shop (v5.2): Teil auswählen → Vorschau + Effekt in Worten → Kauf erst nach Bestätigung. */
   private activateWorkshopAction(actionId: string): void {
+    if (this.wsInstalling) return;
+    const ctx = this.buildWorkshopContext();
+    const result = evaluateWorkshopAction(this.wsCategory, actionId, ctx);
+    if (!result.ok) {
+      this.audio.playUiClick(180);
+      this.setWorkshopMessage(result.message, 'warn');
+      this.notify(result.message, 'warning');
+      this.refreshWorkshop(true);
+      return;
+    }
+    const actions = getWorkshopActions(this.wsCategory, ctx);
+    const action = actions.find((candidate) => candidate.id === actionId);
+    if (!action) return;
+    // Reines Fahrzeug-Wechseln (schon im Besitz) braucht keine Kaufbestätigung.
+    const isDirectDrive = this.wsCategory === 'vehicles' && actionId.startsWith('drive:');
+    if (isDirectDrive || action.current) {
+      this.wsPending = null;
+      this.updateWorkshopConfirm();
+      this.runWorkshopInstall(actionId);
+      return;
+    }
+    const effect = workshopEffectText(this.wsCategory, actionId) || action.detail;
+    this.wsPending = {
+      actionId,
+      label: action.label,
+      price: action.price,
+      effect,
+      tuning: result.effect.tuning ?? ctx.vehicle?.tuning ?? null,
+    };
+    this.updateWorkshopConfirm();
+    this.setWorkshopMessage('Vorschau: bitte Kauf bestätigen oder abbrechen.', 'ok');
+    this.audio.playUiClick(660);
+    this.updateWorkshopPreview(ctx);
+    this.refreshWorkshop(true);
+  }
+
+  private updateWorkshopConfirm(): void {
+    if (!this.wsConfirmEl) return;
+    const pending = this.wsPending;
+    if (!pending) {
+      this.wsConfirmEl.hidden = true;
+      return;
+    }
+    this.wsConfirmEl.hidden = false;
+    this.wsConfirmText.textContent = `${pending.label} · ${pending.price > 0 ? `${formatCash(pending.price)} · ` : ''}Effekt: ${pending.effect}`;
+    this.wsConfirmBuy.textContent = pending.price > 0 ? `Kaufen – ${formatCash(pending.price)}` : 'Einbauen';
+  }
+
+  private confirmWorkshopPurchase(): void {
+    const pending = this.wsPending;
+    if (!pending || this.wsInstalling) return;
+    const actionId = pending.actionId;
+    this.wsPending = null;
+    this.updateWorkshopConfirm();
+    this.runWorkshopInstall(actionId);
+  }
+
+  private cancelWorkshopPurchase(): void {
+    if (!this.wsPending) return;
+    this.wsPending = null;
+    this.updateWorkshopConfirm();
+    this.setWorkshopMessage('Kauf abgebrochen.', 'warn');
+    this.audio.playUiClick(180);
+    this.refreshWorkshop(true);
+  }
+
+  private runWorkshopInstall(actionId: string): void {
     if (this.wsInstalling) return;
     const result = evaluateWorkshopAction(this.wsCategory, actionId, this.buildWorkshopContext());
     if (!result.ok) {

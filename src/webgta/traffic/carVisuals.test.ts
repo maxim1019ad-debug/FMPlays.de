@@ -47,7 +47,7 @@ test('CarVisuals bündelt nahe und ferne Autos zu wenigen Draw Calls', () => {
   // Je Art 2 Autos nah (Radius 82 m) und 1 Auto fern.
   for (const kind of TRAFFIC_CAR_KINDS) {
     for (let i = 0; i < 2; i += 1) {
-      cars.push(fakeCar(slot, kind, 2 + slot * 1.5, 1, slot % 3));
+      cars.push(fakeCar(slot, kind, 2 + (slot % 24) * 3, 1, slot % 3));
       slot += 1;
     }
     cars.push(fakeCar(slot, kind, 300 + slot, 300, 0));
@@ -60,6 +60,8 @@ test('CarVisuals bündelt nahe und ferne Autos zu wenigen Draw Calls', () => {
   // (+Taxischild nah) plus je Art ein fernes InstancedMesh. Alle Arten bleiben gebündelt:
   // höchstens 13×8 + 1 = 105 statt 26×13 = 338 Einzel-Meshes.
   const kindCount = TRAFFIC_CAR_KINDS.length;
+  // Pro Art: 8 InstancedMeshes (Körper, Glas, dunkle Teile, Räder, Licht, Rücklicht, Bremse, Fahrer)
+  // plus 1 fernes LOD-Mesh; Taxi hat ein zusätzliches Schild.
   assert.ok(visible.length <= kindCount * 8 + 1, `sichtbare Meshes: ${visible.length}`);
   assert.equal(visible.length, kindCount * 7 + 1 + kindCount);
   // Jede Autoart hat eine Fahrer-Silhouette (2 nahe Autos = 2 Instanzen).

@@ -478,6 +478,62 @@
   transition: width 420ms linear;
 }
 
+/* Teile-Shop (v5.2): Bestätigungsleiste mit Preis und Effekt in Worten. */
+.wg-workshop__confirm {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 2px 0 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(125, 211, 252, 0.45);
+  background: linear-gradient(135deg, rgba(16, 34, 48, 0.96), rgba(10, 18, 28, 0.96));
+}
+
+.wg-workshop__confirm[hidden] {
+  display: none;
+}
+
+.wg-workshop__confirm-text {
+  flex: 1 1 160px;
+  min-width: 0;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: #d8f2ff;
+  overflow-wrap: anywhere;
+}
+
+.wg-workshop__confirm-buy,
+.wg-workshop__confirm-cancel {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.wg-workshop__confirm-buy {
+  color: #081118;
+  background: linear-gradient(135deg, #7fe3ff, #35d7ff);
+}
+
+.wg-workshop__confirm-cancel {
+  color: #eaf7ff;
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+.wg-workshop__item.is-pending {
+  border-color: #35d7ff;
+  box-shadow: 0 0 0 1px rgba(53, 215, 255, 0.55) inset;
+}
+
 @media (max-height: 460px) {
   .wg-workshop__preview {
     margin: 0 0 4px;

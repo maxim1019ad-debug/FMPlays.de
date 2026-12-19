@@ -427,6 +427,28 @@ bestätigst mit Enter oder Klick.
 **Schrauberei Kalle (Eisenkai)** – Werkstatt:
 - Auto reparieren: 50–150 $ (je nach Schaden)
 - Auto umlackieren: 100 $. Bei weniger als 50 Hitze verlierst du dabei **einen Fahndungsstern**.
+- **Teile-Shop (ab v5.4):** Teil antippen → die Drehansicht zeigt das Auto mit dem Teil, dazu Preis und Effekt in Worten (z. B. „+8 % Leistung · +10 km/h Spitze“). Der Kauf wird erst mit **Kaufen** bestätigt, **Abbrechen** ändert nichts.
+
+## Zehn neue Fahrzeuge und Motorrad (ab v5.4)
+
+Im **Autohaus Neon Bay** und im Verkehr (Verkehrsarten `citycar`, `estate`, `offroadPickup`, `camperVan`, `midibus`, `trackSport`, `superSport`, `muscleGT`, `motorcycle`, `quad`) gibt es zehn neue Fahrzeuge aus dem Code-Baukasten, alle ohne Markennamen:
+
+| Fahrzeug | Art | Profil | Preis |
+| --- | --- | --- | --- |
+| Flitzer 130 | Kleinwagen | Kompakt | 950 $ |
+| Fernweh 240 | Kombi | Kombi | 1.900 $ |
+| Kompass 280 | Pickup | Pickup | 3.100 $ |
+| Nomade 300 | Van | Van | 2.600 $ |
+| Kolibri 45 | Bus | Bus | 4.200 $ |
+| Komet RS | Sportwagen | Sport | 3.900 $ |
+| Phantom X | Supersportwagen | Hyper | 6.500 $ |
+| Vulkan 460 | Muscle Car | Muscle | 2.900 $ |
+| Rabe 600 | Motorrad | Superbike | 2.400 $ |
+| Sandfloh 400 | Quad | Offroad | 2.100 $ |
+
+- **Motorrad Rabe 600:** eigenes Fahrverhalten – kippt in Kurven, enger Wendekreis, Fahrer sitzt aufrecht. Bei **Vollbremsung über 16 m/s** für ca. 0,35 s stürzt der Fahrer (Sturz-Animation, kurzer Hinweis, 1,6 s Liegezeit, 12 Schaden). Kein Drive-by und kein Beifahrer.
+- **Tuning (Werkstatt):** Motor, Reifen, Bremsen, Fahrwerk (tiefer und härter, auch sichtbar), Farbe, Scheiben tönen, Spoiler, Felgen, Auspuff mit Sound – jede Stufe kostet Geld, wirkt sofort und bleibt im Spielstand (`garage.tuning`).
+- **Garage:** gekaufte und getunte Fahrzeuge bleiben im Besitz und im gespeicherten Tuning erhalten; „Auto rufen“ und die Werkstatt holen sie mit ihrem Tuning wieder.
 
 **Eisen & Oel (Palmenhain)** – Waffenladen:
 - Munition: 20 $ (Pistole), 35 $ (SMG), 40 $ (Schrotflinte)
@@ -2191,9 +2213,9 @@ keine Fahndung, keine Events, kein Teleport.
 - Alte beendete Spielstände (Kapitel 1–6) bleiben mit ihrem Ende und der Enden-Galerie erhalten und setzen mit Kapitel 7 fort.
 - Build und Tests (v5.1): `npm run build` grün, `npm test` **830/830** grün (inkl. 8 neuer Nebenmissions-Tests und neuer Kapitel-7/8-Tests).
 
-## Polizei wie in GTA: Straßensperren, SWAT, Heli-Absetzen (ab v5.2)
+## Polizei wie in GTA: Straßensperren, SWAT, Heli-Absetzen (ab v5.4)
 - **Straßensperren (ab 3 Sternen):** Zwei Streifenwagen quer über die Fahrbahn, Absperrplanken mit Verkehrskegeln, Reifenstachel davor und zwei Beamte dahinter. Die Sperre entsteht bevorzugt auf deiner Fluchtroute vor dir. Mit Tempo (über ~22 km/h) durchbrichst du sie – dein Auto nimmt Schaden, das Polizeiauto wird zur Seite geschleudert. Zu langsam prallst du ab. Zu Fuß kannst du zwischen den Autos vorbeikommen (die Beamten schießen).
 - **SWAT (ab 4 Sternen):** Ein schwerer Transporter mit vier Beamten rückt an. SWAT trägt Schutzweste, Helm, Schild und MP (mehr Treffer nötig), nimmt Deckung hinter Autos und rückt in Gruppen vor (ein Teil gibt Deckung, der andere rückt vor).
 - **Helikopter (ab 4 Sternen):** Suchscheinwerfer auf dem Boden, verfolgt dich und hält die Fahndung oben. Steht dein Auto, landet er daneben und setzt zwei Beamte ab; fährst du los, bricht er die Landung ab. Danach dauert es 20 s bis zur nächsten Landung.
 - **Fahndung loswerden:** Nur schnelles Wegfahren (außerhalb des Fahndungsradius, ohne Heli in Sicht), Verstecken in Gebäuden/Garagen oder in der U-Bahn (Tunnel) senkt die Sterne. Bloßes Warten im Blickfeld der Polizei bringt nichts. Die Suche hebt die Fahndung höchstens auf 3 Sterne; 4 und 5 Sterne gibt es nur durch Taten. In Story-Missionen bleibt die freie Polizei aus.
-- Tests (v5.2): `npm test` **838/838** grün (u. a. Sperre vor dem Spieler, Durchbrechen, SWAT-Deckung/Gruppen-Vorstoß, Heli-Landung/Abbruch, Tunnel-Verstecken).
+- Tests (v5.4): `npm test` **838/838** grün (u. a. Sperre vor dem Spieler, Durchbrechen, SWAT-Deckung/Gruppen-Vorstoß, Heli-Landung/Abbruch, Tunnel-Verstecken).

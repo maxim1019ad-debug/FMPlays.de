@@ -453,6 +453,24 @@ export class VehicleManager {
       entry.throttleInput = isPlayer ? input.throttle : 0;
       entry.physics.step(dt, input, this.colliders, { wetness: this.weatherWetness });
 
+      // Motorrad-Sturz bei Vollbremsung: Hinweis + Schaden-Event + Kamera-Ruck.
+      if (entry.physics.justCrashed) {
+        this.audio.playImpact(0.9);
+        this.effects.spawnCollisionSparks(entry.physics.x, 0.4, entry.physics.z, 3);
+        if (isPlayer) this.camera.addImpactShake(0.9);
+        this.bus?.emit('onNotification', {
+          text: 'Sturz! Bei Vollbremsung mit dem Motorrad nicht zu stark zupacken.',
+          tone: 'warning',
+          durationMs: 2400,
+        });
+        this.bus?.emit('onVehicleDamage', {
+          vehicleId: entry.id,
+          health: entry.physics.health,
+          maxHealth: entry.physics.spec.maxHealth,
+          amount: 12,
+        });
+      }
+
       // Aufpralle: Funken, Schaden-Event, Aufprallsound.
       for (const impact of entry.physics.impacts) {
         this.effects.spawnCollisionSparks(impact.x, 0.55, impact.z, impact.strength);

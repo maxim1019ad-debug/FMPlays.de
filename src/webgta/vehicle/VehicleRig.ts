@@ -20,7 +20,21 @@ import {
 import { steeringWheelAngle } from './carView';
 
 const upgradedMaterials = new WeakSet<THREE.Material>();
-const MODERN_PROCEDURAL_IDS = new Set(['piratGT', 'ranger250', 'kurier300', 'cityliner']);
+const MODERN_PROCEDURAL_IDS = new Set([
+  'piratGT',
+  'ranger250',
+  'kurier300',
+  'cityliner',
+  'flitzer130',
+  'fernweh240',
+  'kompass280',
+  'nomade300',
+  'kolibri45',
+  'kometRS',
+  'phantomX',
+  'vulkan460',
+  'sandfloh400',
+]);
 
 /** Matrix eines Knotens relativ zu einer Wurzel (nur lokale TRS-Matrizen). */
 function matrixRelativeTo(obj: THREE.Object3D, root: THREE.Object3D, out: THREE.Matrix4): THREE.Matrix4 {
@@ -291,6 +305,8 @@ export class VehicleRig {
   private paintColor: number | null = null;
   private roll = 0;
   private pitch = 0;
+  /** Fahrwerk-Tuning: tieferer Karosserie-Schwerpunkt (m). */
+  private suspensionDrop = 0;
   private spinAngle = 0;
   private time = 0;
   private indicatorPhase = 0;
@@ -660,6 +676,10 @@ export class VehicleRig {
       material.needsUpdate = true;
     }
 
+    // Fahrwerk: Stufe 1/2 legt die Karosserie sichtbar tiefer und härter.
+    const suspLevel = tuning.suspension ?? 0;
+    this.suspensionDrop = this.isTwoWheeler ? 0 : suspLevel >= 2 ? 0.075 : suspLevel === 1 ? 0.04 : 0;
+
     const tire = TIRE_VISUAL[tuning.tires] ?? TIRE_VISUAL.standard;
     const rimSize = RIM_SIZES.find((s) => s.level === (tuning.rimSize ?? 0)) ?? RIM_SIZES[0]!;
     for (const wheel of this.wheels) {
@@ -980,9 +1000,10 @@ export class VehicleRig {
     g.visible = true;
     const seatY = H * (this.isBikeBicycle ? 0.58 : 0.52);
     const seatZ = -hl * 0.16;
-    const lean = style === 'chopper' ? -0.24 : style === 'enduro' ? 0.06 : style === 'scooter' ? -0.02 : 0.3;
-    const barY = style === 'chopper' ? H * 1.0 : H * 0.84;
-    const barZ = hl * (style === 'chopper' ? 0.46 : 0.4);
+    // 'upright' (Motorrad ab v5.2): Fahrer sitzt aufrecht, Lenker hoch und nah.
+    const lean = style === 'chopper' ? -0.24 : style === 'enduro' ? 0.06 : style === 'scooter' ? -0.02 : style === 'upright' ? 0.02 : 0.3;
+    const barY = style === 'chopper' ? H * 1.0 : style === 'upright' ? H * 0.92 : H * 0.84;
+    const barZ = hl * (style === 'chopper' ? 0.46 : style === 'upright' ? 0.32 : 0.4);
     const torsoY = seatY + 0.36;
     const torsoZ = seatZ + 0.06 + lean * 0.25;
 
@@ -1000,7 +1021,7 @@ export class VehicleRig {
     // Arme reichen zur Stange (Chopper: hoch und weit, Sportler: flach)
     for (const side of [1, -1]) {
       const sx = side * 0.22;
-      add(g, box(0.11, 0.11, 0.62), cloth, sx, (torsoY + 0.2 + barY) / 2 - 0.05, (torsoZ + barZ) / 2, style === 'chopper' ? -0.85 : -0.42, side * 0.06);
+      add(g, box(0.11, 0.11, 0.62), cloth, sx, (torsoY + 0.2 + barY) / 2 - 0.05, (torsoZ + barZ) / 2, style === 'chopper' ? -0.85 : style === 'upright' ? -0.2 : -0.42, side * 0.06);
       add(g, box(0.09, 0.09, 0.09), skin, side * 0.26, barY - 0.02, barZ, 0, 0);
     }
 
@@ -1856,7 +1877,16 @@ export class VehicleRig {
       return mesh;
     };
 
-    const wheelRadius = spec.id === 'piratGT' ? 0.34 : spec.id === 'ranger250' ? 0.42 : 0.38;
+    const wheelRadius =
+      spec.id === 'piratGT' || spec.id === 'kometRS' || spec.id === 'phantomX'
+        ? 0.34
+        : spec.id === 'ranger250' || spec.id === 'kompass280' || spec.id === 'kolibri45'
+          ? 0.42
+          : spec.id === 'nomade300'
+            ? 0.4
+            : spec.id === 'sandfloh400'
+              ? 0.34
+              : 0.38;
     const axleZ = spec.wheelBase * 0.5;
     const trackHalf = spec.halfWidth - 0.12;
 
@@ -1903,6 +1933,131 @@ export class VehicleRig {
       add(W * 0.98, 0.2, 0.22, 0, 0.4, L * 0.5, darkMat);
       add(W * 0.98, 0.2, 0.22, 0, 0.4, -L * 0.5, darkMat);
       add(W * 0.9, 0.07, L * 0.54, 0, 0.34 + H * 0.34 + H * 0.72, -L * 0.14, darkMat);
+    } else if (spec.id === 'flitzer130') {
+      // Kleinwagen: kurze Schnauze, hohe kompakte Kabine, steiles Heck.
+      add(W, H * 0.42, L * 0.94, 0, 0.32 + H * 0.21, 0, this.bodyMaterial);
+      add(W * 0.9, H * 0.36, L * 0.56, 0, 0.32 + H * 0.42 + H * 0.16, -L * 0.04, this.bodyMaterial);
+      add(W * 0.84, H * 0.26, L * 0.54, 0, 0.32 + H * 0.42 + H * 0.15, -L * 0.04, this.glassMaterial);
+      add(W * 0.86, H * 0.28, 0.06, 0, 0.32 + H * 0.42 + H * 0.16, L * 0.27, this.glassMaterial, -0.22);
+      add(W * 0.86, H * 0.24, 0.05, 0, 0.32 + H * 0.42 + H * 0.15, -L * 0.34, this.glassMaterial, 0.2);
+      for (const side of [1, -1]) add(0.09, H * 0.1, L * 0.84, side * (spec.halfWidth + 0.005), 0.36, 0, darkMat);
+      add(W * 0.96, 0.18, 0.2, 0, 0.4, L * 0.5, darkMat);
+      add(W * 0.96, 0.18, 0.2, 0, 0.4, -L * 0.5, darkMat);
+      for (const side of [1, -1]) add(0.34, 0.12, 0.06, side * (W * 0.5 - 0.26), 0.64, -hl + 0.02, tailMat);
+    } else if (spec.id === 'fernweh240') {
+      // Kombi: langes Dach, große Heckklappe, Dachreling.
+      add(W, H * 0.38, L * 0.96, 0, 0.32 + H * 0.19, 0, this.bodyMaterial);
+      add(W * 0.86, H * 0.36, L * 0.68, 0, 0.32 + H * 0.38 + H * 0.17, -L * 0.08, this.bodyMaterial);
+      add(W * 0.8, H * 0.27, L * 0.64, 0, 0.32 + H * 0.38 + H * 0.16, -L * 0.08, this.glassMaterial);
+      add(W * 0.78, H * 0.26, 0.06, 0, 0.32 + H * 0.38 + H * 0.16, L * 0.26, this.glassMaterial, -0.25);
+      add(W * 0.76, H * 0.25, 0.05, 0, 0.32 + H * 0.38 + H * 0.16, -L * 0.42, this.glassMaterial, 0.14);
+      for (const side of [1, -1]) add(0.05, 0.06, L * 0.6, side * W * 0.34, 0.32 + H * 0.38 + H * 0.36, -L * 0.08, darkMat);
+      add(W * 0.98, 0.2, 0.2, 0, 0.42, L * 0.5, darkMat);
+      add(W * 0.98, 0.2, 0.2, 0, 0.42, -L * 0.5, darkMat);
+      for (const side of [1, -1]) add(0.32, 0.12, 0.06, side * (W * 0.5 - 0.26), 0.66, -hl + 0.02, tailMat);
+    } else if (spec.id === 'kompass280') {
+      // Pickup: Fahrerhaus, Pritsche mit Reling, Reserverad und Überrollbügel.
+      add(W, H * 0.4, L * 0.96, 0, 0.34 + H * 0.2, 0, this.bodyMaterial);
+      add(W * 0.94, H * 0.34, L * 0.38, 0, 0.34 + H * 0.4 + H * 0.15, L * 0.1, this.bodyMaterial);
+      add(W * 0.86, H * 0.25, L * 0.32, 0, 0.34 + H * 0.4 + H * 0.15, L * 0.1, this.glassMaterial);
+      add(W * 0.84, H * 0.3, 0.06, 0, 0.34 + H * 0.4 + H * 0.15, L * 0.285, this.glassMaterial, -0.18);
+      add(W * 0.94, 0.08, L * 0.44, 0, 0.34 + H * 0.4 + 0.03, -L * 0.26, darkMat);
+      for (const side of [1, -1]) {
+        add(0.1, H * 0.26, L * 0.44, side * (W * 0.5 - 0.05), 0.34 + H * 0.4 + H * 0.13, -L * 0.26, this.bodyMaterial);
+        add(0.06, 0.07, L * 0.42, side * W * 0.32, H * 0.88, -L * 0.25, darkMat);
+      }
+      add(W * 0.94, H * 0.28, 0.1, 0, 0.34 + H * 0.4 + H * 0.14, -L * 0.49, this.bodyMaterial);
+      add(W * 0.82, 0.07, 0.07, 0, H * 0.94, -L * 0.4, darkMat);
+      for (const side of [1, -1]) add(0.07, 0.5, 0.07, side * W * 0.34, 0.34 + H * 0.4 + 0.25, -L * 0.4, darkMat);
+      add(W * 0.98, 0.2, 0.22, 0, 0.46, L * 0.5, darkMat);
+      add(W * 0.98, 0.2, 0.22, 0, 0.46, -L * 0.5, darkMat);
+    } else if (spec.id === 'nomade300') {
+      // Van: hoher Wohnkasten, Fensterband, Dachbox und Markise.
+      add(W, H * 0.3, L * 0.96, 0, 0.36 + H * 0.15, 0, this.bodyMaterial);
+      add(W * 0.99, H * 0.7, L * 0.9, 0, 0.36 + H * 0.3 + H * 0.35, -L * 0.04, this.bodyMaterial);
+      add(W * 0.94, H * 0.36, L * 0.2, 0, 0.36 + H * 0.3 + H * 0.2, L * 0.28, this.bodyMaterial, 0.1);
+      add(W * 0.88, H * 0.28, 0.06, 0, 0.36 + H * 0.3 + H * 0.28, L * 0.385, this.glassMaterial, -0.2);
+      add(W * 0.96, H * 0.2, L * 0.58, 0, 0.36 + H * 0.3 + H * 0.48, -L * 0.1, this.glassMaterial);
+      add(W * 0.78, H * 0.14, L * 0.42, 0, 0.36 + H * 0.3 + H * 0.72, -L * 0.06, darkMat);
+      for (const side of [1, -1]) {
+        add(0.04, H * 0.5, L * 0.1, side * (W * 0.5 + 0.005), 0.36 + H * 0.3 + H * 0.28, L * 0.1, darkMat);
+        add(0.05, 0.05, L * 0.52, side * W * 0.5, 0.36 + H * 0.3 + H * 0.66, -L * 0.04, darkMat);
+      }
+      add(W * 0.98, 0.2, 0.22, 0, 0.42, L * 0.5, darkMat);
+      add(W * 0.98, 0.2, 0.22, 0, 0.42, -L * 0.5, darkMat);
+      for (const side of [1, -1]) add(0.3, 0.1, 0.06, side * (W * 0.5 - 0.26), 0.7, -hl + 0.02, tailMat);
+    } else if (spec.id === 'kolibri45') {
+      // Bus: hoher Kasten mit Fensterband, zwei Türen, Dachgerät.
+      add(W, H * 0.3, L * 0.97, 0, 0.4 + H * 0.15, 0, this.bodyMaterial);
+      add(W * 0.99, H * 0.66, L * 0.96, 0, 0.4 + H * 0.3 + H * 0.33, -L * 0.01, this.bodyMaterial);
+      add(W * 0.99, H * 0.22, L * 0.86, 0, 0.4 + H * 0.3 + H * 0.46, -L * 0.03, this.glassMaterial);
+      add(W * 0.9, H * 0.26, 0.07, 0, 0.4 + H * 0.3 + H * 0.42, L * 0.48, this.glassMaterial, -0.12);
+      for (const side of [1, -1]) {
+        add(0.05, H * 0.66, 0.09, side * (W * 0.5 + 0.01), 0.4 + H * 0.3 + H * 0.33, L * 0.18, darkMat);
+        add(0.3, H * 0.2, 0.06, side * (W * 0.5 - 0.28), 0.4 + H * 0.3 + H * 0.46, -L * 0.34, this.glassMaterial);
+      }
+      add(W * 0.86, H * 0.1, L * 0.34, 0, 0.4 + H * 0.3 + H * 0.68, -L * 0.02, darkMat);
+      add(W * 0.98, 0.22, 0.24, 0, 0.46, L * 0.5, darkMat);
+      add(W * 0.98, 0.22, 0.24, 0, 0.46, -L * 0.5, darkMat);
+      for (const side of [1, -1]) add(0.32, 0.14, 0.06, side * (W * 0.5 - 0.28), 0.72, -hl + 0.02, tailMat);
+    } else if (spec.id === 'kometRS') {
+      // Sportwagen: Keilform, flache Glaskuppel, Seiteneinlässe, Hecklippe.
+      add(W, H * 0.32, L * 0.96, 0, 0.3 + H * 0.16, 0, this.bodyMaterial);
+      add(W * 0.92, H * 0.14, L * 0.34, 0, 0.3 + H * 0.27, L * 0.32, this.bodyMaterial, 0.12);
+      add(W * 0.84, H * 0.05, L * 0.9, 0, 0.3 + H * 0.34, 0, this.bodyMaterial);
+      add(W * 0.76, H * 0.3, L * 0.36, 0, 0.3 + H * 0.34 + H * 0.14, -L * 0.06, this.glassMaterial);
+      add(W * 0.7, H * 0.05, L * 0.28, 0, 0.3 + H * 0.34 + H * 0.29, -L * 0.08, this.bodyMaterial);
+      add(W * 0.86, 0.05, 0.26, 0, H * 0.82, -hl * 0.86, this.bodyMaterial);
+      for (const side of [1, -1]) {
+        add(0.06, 0.16, L * 0.24, side * W * 0.5, 0.3 + H * 0.24, -L * 0.16, darkMat);
+        add(W * 0.24, H * 0.1, 0.05, side * W * 0.22, 0.56, L * 0.475, darkMat);
+        add(0.34, 0.08, 0.06, side * (W * 0.5 - 0.28), 0.54, -hl + 0.02, tailMat);
+      }
+      add(W * 0.96, 0.16, 0.2, 0, 0.36, L * 0.5, darkMat);
+      add(W * 0.96, 0.16, 0.2, 0, 0.36, -L * 0.5, darkMat);
+    } else if (spec.id === 'phantomX') {
+      // Supersportwagen: extrem flach, GT-Flügel, Splitter, Diffusor, Karbon-Dach.
+      add(W, H * 0.28, L * 0.96, 0, 0.28 + H * 0.14, 0, this.bodyMaterial);
+      add(W * 0.9, H * 0.1, L * 0.36, 0, 0.28 + H * 0.22, L * 0.3, this.bodyMaterial, 0.16);
+      add(W * 0.82, H * 0.04, L * 0.9, 0, 0.28 + H * 0.28, 0, this.bodyMaterial);
+      add(W * 0.72, H * 0.27, L * 0.32, 0, 0.28 + H * 0.28 + H * 0.13, -L * 0.06, this.glassMaterial);
+      add(W * 0.62, 0.05, L * 0.22, 0, 0.28 + H * 0.28 + H * 0.26, -L * 0.08, darkMat);
+      add(W * 0.94, 0.05, 0.4, 0, H * 0.84, -hl * 0.84, this.bodyMaterial);
+      for (const side of [1, -1]) {
+        add(0.06, H * 0.3, 0.14, side * W * 0.36, H * 0.68, -hl * 0.84, darkMat);
+        add(0.06, 0.15, L * 0.26, side * W * 0.5, 0.3 + H * 0.2, -L * 0.14, darkMat);
+      }
+      add(W * 0.96, 0.07, 0.3, 0, 0.31, L * 0.48, darkMat);
+      add(W * 0.8, 0.1, 0.16, 0, 0.32, -L * 0.5, darkMat);
+      add(W * 0.96, 0.14, 0.2, 0, 0.34, L * 0.5, darkMat);
+      add(W * 0.96, 0.16, 0.2, 0, 0.34, -L * 0.5, darkMat);
+      for (const side of [1, -1]) add(0.36, 0.07, 0.06, side * (W * 0.5 - 0.28), 0.5, -hl + 0.02, tailMat);
+    } else if (spec.id === 'vulkan460') {
+      // Muscle Car: lange Haube mit Hutze, kurze Kabine, breites Heck, Doppelstreifen.
+      add(W, H * 0.38, L * 0.96, 0, 0.3 + H * 0.19, 0, this.bodyMaterial);
+      add(W * 0.94, H * 0.14, L * 0.42, 0, 0.3 + H * 0.33, L * 0.25, this.bodyMaterial, 0.04);
+      add(W * 0.86, H * 0.06, L * 0.94, 0, 0.3 + H * 0.4, 0, this.bodyMaterial);
+      add(W * 0.8, H * 0.3, L * 0.34, 0, 0.3 + H * 0.4 + H * 0.14, -L * 0.1, this.glassMaterial);
+      add(W * 0.74, H * 0.05, L * 0.3, 0, 0.3 + H * 0.4 + H * 0.29, -L * 0.11, this.bodyMaterial);
+      add(0.62, 0.1, L * 0.2, 0, 0.3 + H * 0.4 + 0.06, L * 0.22, darkMat);
+      add(W * 0.7, 0.08, 0.05, 0, 0.3 + H * 0.4 + 0.045, L * 0.42, darkMat);
+      for (const side of [1, -1]) add(0.08, 0.12, L * 0.7, side * (spec.halfWidth + 0.005), 0.3 + H * 0.16, 0, darkMat);
+      add(W * 0.98, 0.17, 0.2, 0, 0.38, L * 0.5, darkMat);
+      add(W * 0.98, 0.17, 0.2, 0, 0.38, -L * 0.5, darkMat);
+      for (const side of [1, -1]) add(0.44, 0.1, 0.06, side * (W * 0.5 - 0.3), 0.6, -hl + 0.02, tailMat);
+    } else if (spec.id === 'sandfloh400') {
+      // Quad: schmale Karosserie, Kotflügel, Lenker, kein Dach, Überrollbügel.
+      add(W * 0.56, H * 0.34, L * 0.84, 0, 0.32 + H * 0.17, 0, this.bodyMaterial);
+      add(W * 0.44, H * 0.14, L * 0.32, 0, 0.32 + H * 0.34 + H * 0.05, L * 0.14, this.bodyMaterial);
+      add(W * 0.4, H * 0.2, 0.05, 0, 0.32 + H * 0.34 + H * 0.12, L * 0.28, this.glassMaterial, -0.2);
+      for (const side of [1, -1]) {
+        for (const z of [L * 0.32, -L * 0.32]) add(W * 0.22, 0.12, L * 0.28, side * W * 0.64, 0.34, z, this.bodyMaterial);
+        add(0.07, 0.6, 0.07, side * W * 0.28, 0.32 + H * 0.34 + 0.25, -L * 0.14, darkMat);
+      }
+      add(W * 0.66, 0.07, 0.07, 0, 0.32 + H * 0.34 + 0.55, -L * 0.14, darkMat);
+      add(W * 0.7, 0.05, 0.05, 0, 0.32 + H * 0.34 + H * 0.2, L * 0.16, darkMat);
+      add(0.6, 0.3, 0.08, 0, 0.32 + H * 0.16 + H * 0.1, L * 0.18, darkMat);
+      for (const side of [1, -1]) add(0.16, 0.08, 0.05, side * W * 0.26, 0.32 + H * 0.34 + H * 0.12, L * 0.3, tailMat);
     } else {
       // Kleinbus: hoher durchgehender Kasten mit Fensterband und Türen.
       add(W, H * 0.34, L * 0.96, 0, 0.36 + H * 0.17, 0, this.bodyMaterial);
@@ -2287,7 +2442,7 @@ export class VehicleRig {
     this.bodyRoll.rotation.z = this.roll;
     this.bodyRoll.rotation.x = this.pitch;
     // Leichtes Wanken bei starkem Drift.
-    this.bodyRoll.position.y = this.isTwoWheeler ? 0 : Math.sin(this.time * 9) * 0.008 * Math.min(1, speedFrac * 3);
+    this.bodyRoll.position.y = this.isTwoWheeler ? 0 : -this.suspensionDrop + Math.sin(this.time * 9) * 0.008 * Math.min(1, speedFrac * 3);
 
     // Sonderteile: Gabelhub, Bustüren, Kippmulde, Fahrrad-Pedalieren.
     if (this.spec.hasLift) {

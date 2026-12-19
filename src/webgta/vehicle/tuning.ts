@@ -521,6 +521,17 @@ export const VEHICLE_OFFERS: readonly VehicleOffer[] = [
   { specId: 'kurier300', name: 'Kurier 300', classLabel: 'Lieferwagen', price: 2600 },
   { specId: 'cityliner', name: 'Cityliner', classLabel: 'Kleinbus', price: 5200 },
   { specId: 'hornet750', name: 'Hornet 750', classLabel: 'Naked Bike', price: 3400 },
+  // Neue Fahrzeuge (v5.2): Kleinwagen, Kombi, Pickup, Van, Bus, zwei Sportwagen, Muscle Car, Motorrad, Quad.
+  { specId: 'flitzer130', name: 'Flitzer 130', classLabel: 'Kleinwagen', price: 950 },
+  { specId: 'fernweh240', name: 'Fernweh 240', classLabel: 'Kombi', price: 1900 },
+  { specId: 'kompass280', name: 'Kompass 280', classLabel: 'Pickup', price: 3100 },
+  { specId: 'nomade300', name: 'Nomade 300', classLabel: 'Van', price: 2600 },
+  { specId: 'kolibri45', name: 'Kolibri 45', classLabel: 'Bus', price: 4200 },
+  { specId: 'kometRS', name: 'Komet RS', classLabel: 'Sportwagen', price: 3900 },
+  { specId: 'phantomX', name: 'Phantom X', classLabel: 'Supersportwagen', price: 6500 },
+  { specId: 'vulkan460', name: 'Vulkan 460', classLabel: 'Muscle Car', price: 2900 },
+  { specId: 'rabe600', name: 'Rabe 600', classLabel: 'Motorrad', price: 2400 },
+  { specId: 'sandfloh400', name: 'Sandfloh 400', classLabel: 'Quad', price: 2100 },
   // Militärfahrzeuge (v3.4): nur im Militaria-Bunker kaufbar/mietbar, nicht im Autohaus.
   { specId: 'wolf', name: 'Wolf 4x4', classLabel: 'Militär-Jeep', price: 12000 },
   { specId: 'mule', name: 'Mule LKW', classLabel: 'Militär-LKW', price: 9000 },

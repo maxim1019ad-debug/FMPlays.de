@@ -152,7 +152,17 @@ export class VehiclePhysics {
   /** Zweirad (Motorrad/Roller/Fahrrad): kippt in Kurven, schmaler. */
   readonly isTwoWheeler: boolean;
   readonly isBicycle: boolean;
+  /** Motorrad (Kategorie 'bike'): kippt, enger Wendekreis, Sturz bei Vollbremsung. */
+  readonly isMotorcycle: boolean;
   readonly isTrailer: boolean;
+  /** true = Motorrad-Fahrer ist gestürzt (Vollbremsung), Fahrzeug liegt kurz am Boden. */
+  crashed = false;
+  /** Restzeit des Sturzes in Sekunden. */
+  crashTimer = 0;
+  /** Nur im Sturz-Schritt true (für Benachrichtigung/Effekte). */
+  justCrashed = false;
+  /** Zeit unter Vollbremsung (für Stoppie/Sturz-Erkennung). */
+  stoppieTimer = 0;
   /** Schräglage in Radiant (negativ = rechts), für Rig und Tests. */
   lean = 0;
   /** Fahrrad-Tritt-Ausdauer 0..1. */
@@ -191,6 +201,7 @@ export class VehiclePhysics {
     this.health = spec.maxHealth;
     this.isTwoWheeler = spec.category === 'bike' || spec.category === 'bicycle';
     this.isBicycle = spec.category === 'bicycle';
+    this.isMotorcycle = spec.category === 'bike';
     this.isTrailer = spec.category === 'trailer';
     this.trailerHalfLength = spec.trailerSpecId ? getVehicleSpec(spec.trailerSpecId).halfLength : 0;
     this.resetTrailer();
@@ -243,6 +254,10 @@ export class VehiclePhysics {
     this.collisionCooldown = 0;
     this.lastAccel = 0;
     this.lean = 0;
+    this.crashed = false;
+    this.crashTimer = 0;
+    this.justCrashed = false;
+    this.stoppieTimer = 0;
     this.pedalStamina = 1;
     this.pedalExhausted = false;
     this.pedaling = false;
@@ -383,9 +398,24 @@ export class VehiclePhysics {
     } else {
       this.pedaling = false;
     }
-    const brake = this.destroyed ? 0 : clamp(input.brake, 0, 1);
-    const steerInput = this.destroyed ? 0 : clamp(input.steer, -1, 1);
-    const handbrake = !this.destroyed && input.handbrake;
+    this.justCrashed = false;
+    if (this.crashed) {
+      this.crashTimer -= safeDt;
+      if (this.crashTimer <= 0) {
+        this.crashed = false;
+        this.crashTimer = 0;
+        this.stoppieTimer = 0;
+      }
+    }
+    let brake = this.destroyed ? 0 : clamp(input.brake, 0, 1);
+    let steerInput = this.destroyed ? 0 : clamp(input.steer, -1, 1);
+    let handbrake = !this.destroyed && input.handbrake;
+    if (this.crashed) {
+      throttle = 0;
+      brake = 0;
+      steerInput = 0;
+      handbrake = false;
+    }
 
     if (this.collisionCooldown > 0) this.collisionCooldown -= safeDt;
     if (this.nitroCooldown > 0) this.nitroCooldown -= safeDt;
@@ -397,9 +427,31 @@ export class VehiclePhysics {
     let vLat = this.vx * -cosH + this.vz * sinH;
     const absLong = Math.abs(vLong);
 
+    // Motorrad: Vollbremsung bei Tempo kann zum Sturz über das Vorderrad führen (Stoppie).
+    if (this.isMotorcycle && !this.crashed && !this.destroyed) {
+      if (brake >= 0.85 && vLong > 16) {
+        this.stoppieTimer += safeDt;
+        if (this.stoppieTimer >= 0.35) {
+          this.crashed = true;
+          this.crashTimer = 1.6;
+          this.stoppieTimer = 0;
+          this.justCrashed = true;
+          this.health = Math.max(1, this.health - 12);
+          vLong *= 0.4;
+          vLat = 0;
+          this.lastActionMessage = 'Sturz bei Vollbremsung';
+          brake = 0;
+          steerInput = 0;
+        }
+      } else {
+        this.stoppieTimer = 0;
+      }
+    }
+
     // ---------------------------------------------------------- Lenkung (tempabhängig)
     const speedFrac = clamp(absLong / effMaxSpeed, 0, 1);
-    const steerFactor = spec.steering * perf.steerMul * profile.steerMul;
+    // Motorrad: enger Wendekreis durch extra Lenkeinschlag.
+    const steerFactor = spec.steering * perf.steerMul * profile.steerMul * (this.isMotorcycle ? 1.22 : 1);
     const maxSteer = lerp(0.58, 0.13, Math.pow(speedFrac, 0.65)) * steerFactor;
     const targetSteer = steerInput * maxSteer;
     const steerRate = lerp(4.2, 2.0, speedFrac) * (0.85 + 0.15 * profile.steerMul);
@@ -503,6 +555,12 @@ export class VehiclePhysics {
     }
     if (prevLong > 0 && nextLong < 0 && brake === 0) nextLong = 0;
     if (prevLong < 0 && nextLong > 0 && throttle === 0) nextLong = 0;
+    if (this.crashed) {
+      // Gestürztes Motorrad rutscht aus und steht schnell.
+      nextLong = moveToward(Math.max(0, nextLong), 0, 18 * safeDt);
+      this.braking = false;
+      this.reversing = false;
+    }
     if (handbrake && throttle === 0 && ((prevLong > 0 && nextLong < 0) || (prevLong < 0 && nextLong > 0))) {
       nextLong = 0;
     }
@@ -542,9 +600,10 @@ export class VehiclePhysics {
       // Auf glattem Grund (Eis/Nässe) folgt das Auto dem Lenkrad träger.
       const surfaceSteer = 0.55 + 0.45 * clamp(gripSurface, 0, 1);
       yawRate = -(vLong / spec.wheelBase) * Math.tan(this.steer) * yawGain * surfaceSteer;
+      const motoYaw = this.isMotorcycle ? 1.5 : 1;
       const maxYaw = handbrake
         ? 2.1
-        : clamp((13.5 * perf.steerMul * profile.steerMul * surfaceSteer) / Math.max(absLong, 1), 0, 2.4 * perf.steerMul * profile.steerMul);
+        : clamp((13.5 * perf.steerMul * profile.steerMul * surfaceSteer * motoYaw) / Math.max(absLong, 1), 0, 2.4 * perf.steerMul * profile.steerMul * motoYaw);
       yawRate = clamp(yawRate, -maxYaw, maxYaw);
     }
     // Einseitig platte Reifen ziehen auch die Fahrtrichtung schief.
@@ -556,12 +615,20 @@ export class VehiclePhysics {
     if (this.heading > Math.PI) this.heading -= Math.PI * 2;
     if (this.heading < -Math.PI) this.heading += Math.PI * 2;
 
-    // Zweirad: Schräglage in Kurven (weich nachgeführt).
+    // Zweirad: Schräglage in Kurven (weich nachgeführt); gestürzt liegt es am Boden.
     if (this.isTwoWheeler) {
-      const maxLean = this.isBicycle ? 0.2 : this.spec.bikeStyle === 'superbike' ? 0.46 : this.spec.bikeStyle === 'scooter' ? 0.28 : 0.36;
+      const maxLean = this.isBicycle
+        ? 0.2
+        : this.spec.bikeStyle === 'superbike'
+          ? 0.46
+          : this.spec.bikeStyle === 'upright'
+            ? 0.42
+            : this.spec.bikeStyle === 'scooter'
+              ? 0.28
+              : 0.36;
       const speedRef = this.isBicycle ? 4 : 7;
-      const targetLean = twoWheelerLean(this.steer, Math.abs(vLong), maxLean, speedRef);
-      this.lean += (targetLean - this.lean) * (1 - Math.exp(-safeDt * 8));
+      const targetLean = this.crashed ? 1.15 : twoWheelerLean(this.steer, Math.abs(vLong), maxLean, speedRef);
+      this.lean += (targetLean - this.lean) * (1 - Math.exp(-safeDt * (this.crashed ? 10 : 8)));
     } else {
       this.lean = 0;
     }

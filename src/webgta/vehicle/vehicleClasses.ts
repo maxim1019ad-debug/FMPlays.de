@@ -618,6 +618,16 @@ const SPEC_ID_FALLBACK: Readonly<Record<string, VehicleProfileId>> = {
   kurier300: 'van',
   cityliner: 'bus',
   hornet750: 'superbike',
+  flitzer130: 'compact',
+  fernweh240: 'wagon',
+  kompass280: 'pickup',
+  nomade300: 'van',
+  kolibri45: 'bus',
+  kometRS: 'sport',
+  phantomX: 'hyper',
+  vulkan460: 'muscle',
+  rabe600: 'superbike',
+  sandfloh400: 'offroad',
 };
 
 const CLASS_ID_FALLBACK: Readonly<Record<string, VehicleProfileId>> = {
@@ -632,6 +642,7 @@ const CLASS_ID_FALLBACK: Readonly<Record<string, VehicleProfileId>> = {
   suv: 'suv',
   offroad: 'offroad',
   pickup: 'pickup',
+  quad: 'offroad',
   van: 'van',
   taxi: 'taxi',
   stretch: 'stretch',
@@ -697,6 +708,26 @@ export function profileForTrafficKind(kind: string): VehicleClassProfile {
       return VEHICLE_CLASS_PROFILES.bus;
     case 'delivery':
       return VEHICLE_CLASS_PROFILES.van;
+    case 'citycar':
+      return VEHICLE_CLASS_PROFILES.compact;
+    case 'estate':
+      return VEHICLE_CLASS_PROFILES.wagon;
+    case 'offroadPickup':
+      return VEHICLE_CLASS_PROFILES.pickup;
+    case 'camperVan':
+      return VEHICLE_CLASS_PROFILES.van;
+    case 'midibus':
+      return VEHICLE_CLASS_PROFILES.bus;
+    case 'trackSport':
+      return VEHICLE_CLASS_PROFILES.sport;
+    case 'superSport':
+      return VEHICLE_CLASS_PROFILES.hyper;
+    case 'muscleGT':
+      return VEHICLE_CLASS_PROFILES.muscle;
+    case 'motorcycle':
+      return VEHICLE_CLASS_PROFILES.superbike;
+    case 'quad':
+      return VEHICLE_CLASS_PROFILES.offroad;
     default:
       return VEHICLE_CLASS_PROFILES.sedan;
   }

@@ -1087,6 +1087,119 @@ export function evaluateWorkshopAction(
   return { ok: false, message: 'Unbekannte Aktion' };
 }
 
+/** Effekt eines Werkstatt-Teils in klaren Worten, z. B. "+8 % Leistung · +10 km/h Spitze". */
+export function workshopEffectText(category: WorkshopCategoryId, actionId: string): string {
+  const parsed = parseArg(actionId);
+  if (!parsed) return '';
+  const pct = (mul: number): number => Math.round((mul - 1) * 100);
+  if (category === 'engine') {
+    const stage = ENGINE_STAGES.find((s) => s.level === Number(parsed.arg));
+    if (stage) return `+${pct(stage.accelMul)} % Leistung · +${stage.topSpeedKmh} km/h Spitze`;
+  }
+  if (category === 'exhaust') {
+    const stage = EXHAUST_STAGES.find((s) => s.level === Number(parsed.arg));
+    if (stage) return `+${pct(stage.accelMul)} % Leistung · +${stage.topSpeedKmh} km/h · sportlicherer Klang`;
+  }
+  if (category === 'gearbox') {
+    const stage = GEARBOX_STAGES.find((s) => s.level === Number(parsed.arg));
+    if (stage) return `+${pct(stage.accelMul)} % Leistung · ${Math.round((1 - stage.shiftTimeMul) * 100)} % kürzere Schaltpausen`;
+  }
+  if (category === 'turbo') {
+    const stage = TURBO_STAGES.find((s) => s.level === Number(parsed.arg));
+    if (stage) return `+${pct(stage.thrustMul)} % Nitro-Schub · +${pct(stage.topMul)} % Nitro-Spitze · längerer Vorrat`;
+  }
+  if (category === 'suspension') {
+    const stage = SUSPENSION_STAGES.find((s) => s.level === Number(parsed.arg));
+    if (stage) {
+      const harder = Math.round((1 - stage.bodyRollMul) * 100);
+      const lower = stage.level === 0 ? 0 : stage.level === 1 ? 3 : 6;
+      return `${lower > 0 ? `ca. ${lower} cm tiefer · ` : ''}${harder > 0 ? `${harder} % härter · ` : ''}+${pct(stage.gripMul)} % Grip · +${pct(stage.steerMul)} % Lenkung`;
+    }
+  }
+  if (category === 'tires') {
+    if (parsed.kind === 'tires') {
+      const tire = TIRES.find((t) => t.id === parsed.arg);
+      if (tire) {
+        if (tire.id === 'standard') return 'Serienreifen (100 % Grip)';
+        const extra = tire.id === 'offroad' ? ' · besser auf Schotter und Gras' : ' · mehr Seitenhalt in Kurven';
+        return `${tire.gripMul >= 1 ? '+' : ''}${pct(tire.gripMul)} % Grip${extra}`;
+      }
+    }
+    if (parsed.kind === 'rims') {
+      const rim = RIM_COLORS.find((r) => r.id === parsed.arg);
+      if (rim) return `Felgenfarbe ${rim.name} (Optik)`;
+    }
+    if (parsed.kind === 'spare') return 'Alle platten Reifen wieder heil';
+  }
+  if (category === 'brakes') {
+    const stage = BRAKE_STAGES.find((s) => s.level === Number(parsed.arg));
+    if (stage) return `+${pct(stage.brakeMul)} % Bremskraft · +${pct(stage.steerMul)} % Lenkung`;
+  }
+  if (category === 'rims') {
+    if (parsed.kind === 'rimStyle') {
+      const design = RIM_DESIGNS.find((d) => d.id === parsed.arg);
+      if (design) return `${design.name} (Optik)`;
+    }
+    if (parsed.kind === 'rimSize') {
+      const size = RIM_SIZES.find((s) => s.level === Number(parsed.arg));
+      if (size) return `+${Math.round((size.scale - 1) * 100)} % Felgengröße · +${pct(size.gripMul)} % Grip`;
+    }
+  }
+  if (category === 'windows') {
+    const tint = WINDOW_TINTS.find((t) => t.id === parsed.arg);
+    if (tint) return `Scheiben ${Math.round(tint.opacity * 100)} % abgedunkelt (Optik)`;
+  }
+  if (category === 'spoiler') {
+    const def = SPOILERS.find((s) => s.id === parsed.arg);
+    if (def) return def.id === 'none' ? 'Ohne Spoiler (Optik)' : `${def.name}: Heckflügel-Optik`;
+  }
+  if (category === 'paint') {
+    if (parsed.kind === 'finish') {
+      const def = PAINT_FINISHES.find((f) => f.id === parsed.arg);
+      if (def) return `Lackart ${def.name} (Optik)`;
+    }
+    if (parsed.kind === 'paint') {
+      const tone = PAINT_TONES.find((t) => t.hex === Number(parsed.arg));
+      if (tone) return `Farbe ${tone.name} (Optik)`;
+    }
+    if (parsed.kind === 'accent') return parsed.arg === 'off' ? 'Zweifarbe entfernen' : 'Zweifarben-Lack (Optik)';
+  }
+  if (category === 'body') {
+    const kit = BODY_KITS.find((k) => k.id === parsed.arg);
+    if (kit) return kit.id === 'none' ? 'Anbauteile abmontieren' : `${kit.name} (Optik)`;
+  }
+  if (category === 'exhaustTip') {
+    const tip = EXHAUST_TIPS.find((e) => e.id === parsed.arg);
+    if (tip) return `${tip.name} (Optik)`;
+  }
+  if (category === 'decals') {
+    const def = DECALS.find((d) => d.id === parsed.arg);
+    if (def) return def.id === 'none' ? 'Aufkleber entfernen (Optik)' : `${def.name} (Optik)`;
+  }
+  if (category === 'interior') {
+    const def = INTERIOR_STYLES.find((i) => i.id === parsed.arg);
+    if (def) return `${def.name} (Optik)`;
+  }
+  if (category === 'underglow') {
+    const def = UNDERGLOWS.find((u) => u.id === parsed.arg);
+    if (def) return def.id === 'off' ? 'Unterbodenlicht aus' : `${def.name} (Optik)`;
+  }
+  if (category === 'skirts') {
+    const def = SKIRTS.find((s) => s.id === parsed.arg);
+    if (def) return def.id === 'none' ? 'Schweller abmontieren' : `${def.name} (Optik)`;
+  }
+  if (category === 'scoop') {
+    const def = SCOOPS.find((s) => s.id === parsed.arg);
+    if (def) return def.id === 'none' ? 'Hutze abmontieren' : `${def.name} (Optik)`;
+  }
+  if (category === 'horn') {
+    const def = HORNS.find((h) => h.id === parsed.arg);
+    if (def) return def.id === 'standard' ? 'Serien-Hupe' : `${def.name}: ${def.description}`;
+  }
+  if (category === 'repair') return 'Auto auf 100 % · Reifen wieder heil';
+  return '';
+}
+
 /** Für Tests/Hinweise: alle Preise sind positiv und Tuning-Kosten liegen im Rahmen. */
 export const WORKSHOP_REPAINT_RANGE = { min: 100, max: 220 } as const;
 export { REPAINT_MAX_HEAT };
