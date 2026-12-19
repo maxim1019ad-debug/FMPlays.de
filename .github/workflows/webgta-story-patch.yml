@@ -1,0 +1,60 @@
+name: webgta-story-patch
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/webgta-story-patch.yml'
+permissions:
+  contents: write
+jobs:
+  patch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Patch anwenden
+        run: |
+          python3 - <<'PYEOF'
+          p='src/webgta/police/PoliceSystem.ts'
+          s=open(p).read()
+          a='  private time = 0;\n'
+          assert s.count(a)==1
+          s=s.replace(a,a+'''  private storyWorld = false;
+
+  setStoryWorld(on: boolean): void {
+    this.storyWorld = on;
+    if (on) {
+      this.wantedSystem.load({ heat: 0, cooldownAt: 0 });
+    }
+  }
+''',1)
+          b='  reportCrime(kind: CrimeKind, amount?: number): void {\n    if (this.disposed) return;\n'
+          assert s.count(b)==1
+          s=s.replace(b,'  reportCrime(kind: CrimeKind, amount?: number): void {\n    if (this.disposed || this.storyWorld) return;\n',1)
+          c='    this.time += step;\n    this.refreshPose();\n'
+          assert s.count(c)==1
+          s=s.replace(c,'    this.time += step;\n    if (this.storyWorld) {\n      this.wantedSystem.load({ heat: 0, cooldownAt: 0 });\n    }\n    this.refreshPose();\n',1)
+          open(p,'w').write(s)
+          p='src/webgta/main.ts'
+          s=open(p).read()
+          d='      story?.update(dt);\n      police.setNightFactor(renderer.dayState.nightFactor);\n      police.update(dt);\n'
+          assert s.count(d)==1
+          s=s.replace(d,'      story?.update(dt);\n      police.setStoryWorld(storyMissions?.isActive() ?? false);\n      police.setNightFactor(renderer.dayState.nightFactor);\n      police.update(dt);\n',1)
+          open(p,'w').write(s)
+          PYEOF
+      - name: Installieren
+        run: npm ci
+      - name: Typecheck
+        run: npm run typecheck:webgta
+      - name: Tests
+        run: npm test
+      - name: Workflow entfernen und pushen
+        run: |
+          git config user.name 'Freebuff'
+          git config user.email 'noreply@freebuff.com'
+          git rm .github/workflows/webgta-story-patch.yml
+          git add -A
+          git commit -m 'Web GTA: keine Polizei waehrend Story-Missionen (Fahndung aus, Verbrechen ignoriert)'
+          git push
