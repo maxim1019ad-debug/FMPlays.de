@@ -284,6 +284,10 @@ export interface SettingsSave {
   christmasMode: boolean;
   /** Banden-Rache: Reviere können zurückerobert werden (Standard an, additiv ab v4.5). */
   gangRetaliation: boolean;
+  /** Lautstärke echter Stimmen für Story und wichtige NPCs, 0..1 (additiv ab v4.9, Standard 0.8). */
+  voiceVolume: number;
+  /** Freie KI-Gespräche über WebLLM/WebGPU (Standard aus, additiv ab v4.9). */
+  llmDialogue: boolean;
 }
 
 export interface GarageSave {
@@ -646,6 +650,8 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
     carCameraRecenter: 'normal',
     christmasMode: true,
     gangRetaliation: true,
+    voiceVolume: 0.8,
+    llmDialogue: false,
   };
   if (!overrides) return base;
   if (isPresetName(overrides.preset)) base.preset = overrides.preset;
@@ -683,6 +689,10 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
   }
   if (typeof overrides.christmasMode === 'boolean') base.christmasMode = overrides.christmasMode;
   if (typeof overrides.gangRetaliation === 'boolean') base.gangRetaliation = overrides.gangRetaliation;
+  if (typeof overrides.voiceVolume === 'number' && Number.isFinite(overrides.voiceVolume)) {
+    base.voiceVolume = Math.max(0, Math.min(1, overrides.voiceVolume));
+  }
+  if (typeof overrides.llmDialogue === 'boolean') base.llmDialogue = overrides.llmDialogue;
   return base;
 }
 
@@ -969,6 +979,9 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
       typeof settingsRaw.christmasMode === 'boolean' ? settingsRaw.christmasMode : fallback.christmasMode,
     gangRetaliation:
       typeof settingsRaw.gangRetaliation === 'boolean' ? settingsRaw.gangRetaliation : fallback.gangRetaliation,
+    voiceVolume: clampNumber(settingsRaw.voiceVolume, fallback.voiceVolume, 0, 1),
+    llmDialogue:
+      typeof settingsRaw.llmDialogue === 'boolean' ? settingsRaw.llmDialogue : fallback.llmDialogue,
   };
 
   const weatherRaw = asRecord(root.weather);
@@ -1911,6 +1924,12 @@ export class SaveManager {
     }
     if (patch.gangRetaliation !== undefined && typeof patch.gangRetaliation === 'boolean') {
       this.current.settings.gangRetaliation = patch.gangRetaliation;
+    }
+    if (patch.voiceVolume !== undefined) {
+      this.current.settings.voiceVolume = clampNumber(patch.voiceVolume, this.current.settings.voiceVolume, 0, 1);
+    }
+    if (patch.llmDialogue !== undefined && typeof patch.llmDialogue === 'boolean') {
+      this.current.settings.llmDialogue = patch.llmDialogue;
     }
     this.mirrorLegacySettings();
   }

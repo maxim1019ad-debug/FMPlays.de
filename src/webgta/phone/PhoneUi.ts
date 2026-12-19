@@ -216,6 +216,8 @@ export interface PhoneUiOptions {
   onAmbienceVolume?(volume: number): void;
   onMusicVolume?(volume: number): void;
   onRadioVolume?(volume: number): void;
+  /** Lautstärke echter Stimmen (Story & wichtige NPCs, ab v4.9). */
+  onVoiceVolume?(volume: number): void;
   onMusicEnabled?(enabled: boolean): void;
   onLookSensitivity(value: LookSensitivity): void;
   onCarCameraMode(value: CarCameraMode): void;
@@ -232,6 +234,8 @@ export interface PhoneUiOptions {
   onCancelGangContract?(): void;
   /** Einstellungen: Banden-Rache (Rückeroberung) an/aus. */
   onGangRetaliation?(enabled: boolean): void;
+  /** Einstellungen: KI-Gespräche (WebLLM/WebGPU) an/aus (ab v4.9). */
+  onLlmDialogue?(enabled: boolean): void;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -1523,6 +1527,7 @@ export class PhoneUi {
       ['Umgebung', 'ambience', settings.ambienceVolume, this.opts.onAmbienceVolume],
       ['Musik', 'music', settings.musicVolume, this.opts.onMusicVolume],
       ['Radio', 'radio', settings.radioVolume, this.opts.onRadioVolume],
+      ['Stimmen', 'voice', settings.voiceVolume, this.opts.onVoiceVolume],
     ];
     for (const [label, key, current, onChange] of mixSliders) {
       const row = el('div', 'wg-phone-field__slider');
@@ -1627,6 +1632,16 @@ export class PhoneUi {
     toggle('Vibration', settings.vibration, 'vibration', (next) => this.opts.onVibration(next));
     toggle('Banden-Rache', settings.gangRetaliation !== false, 'gangretal', (next) =>
       this.opts.onGangRetaliation?.(next),
+    );
+    toggle('KI-Gespräche (Beta)', settings.llmDialogue === true, 'llm', (next) =>
+      this.opts.onLlmDialogue?.(next),
+    );
+    wrap.appendChild(
+      el(
+        'p',
+        'wg-phone-note',
+        'KI-Gespräche: kleines Sprachmodell im Browser (WebLLM/WebGPU), ca. 0,7 GB Download, viel Grafikspeicher nötig – auf Handys nur High-End. Ohne Modell bleiben die festen Antworten.',
+      ),
     );
 
     wrap.appendChild(el('p', 'wg-phone-note', 'Diese Einstellungen gelten sofort und werden im Spielstand gespeichert.'));

@@ -44,6 +44,10 @@ export interface StoryUiCallbacks {
   onCloseGallery(): void;
   onRestartStory(): void;
   onTeleport(): void;
+  /** Echte Stimme erneut abspielen (nur wenn hasVoice true liefert). */
+  onReplayVoice?(speaker: string, line: string): void;
+  /** Gibt es für diesen Sprecher eine echte Sprachaufnahme? */
+  hasVoice?(speaker: string): boolean;
 }
 
 function escapeHtml(value: string): string {
@@ -65,6 +69,7 @@ export class StoryUi implements StoryUiPort {
   private readonly callbacks: StoryUiCallbacks;
   private galleryOpen = false;
   private disposed = false;
+  private currentVoice: { speaker: string; line: string } | null = null;
 
   private readonly handleClick = (event: MouseEvent): void => {
     const target = event.target as HTMLElement | null;
@@ -107,6 +112,11 @@ export class StoryUi implements StoryUiPort {
       case 'teleport-target':
         this.callbacks.onTeleport();
         break;
+      case 'voice':
+        if (this.currentVoice) {
+          this.callbacks.onReplayVoice?.(this.currentVoice.speaker, this.currentVoice.line);
+        }
+        break;
       default:
         break;
     }
@@ -128,6 +138,7 @@ export class StoryUi implements StoryUiPort {
   hideAll(): void {
     if (this.disposed) return;
     this.galleryOpen = false;
+    this.currentVoice = null;
     this.root.hidden = true;
     this.root.innerHTML = '';
   }
@@ -137,6 +148,8 @@ export class StoryUi implements StoryUiPort {
     const radio = beat.kind === 'radio';
     const line = beat.lines[lineIndex] ?? '';
     const total = beat.lines.length;
+    const hasVoice = this.callbacks.hasVoice?.(beat.speaker) === true;
+    this.currentVoice = hasVoice ? { speaker: beat.speaker, line } : null;
     this.galleryOpen = false;
     this.root.hidden = false;
     this.root.innerHTML = `
@@ -151,6 +164,7 @@ export class StoryUi implements StoryUiPort {
           <p class="wg-story-text">${escapeHtml(line)}</p>
           <div class="wg-story-actions">
             <button type="button" class="wg-story-btn wg-story-btn--primary" data-wg-story-action="next">Weiter</button>
+            ${hasVoice ? '<button type="button" class="wg-story-btn wg-story-btn--voice" data-wg-story-action="voice" aria-label="Stimme erneut abspielen">▶ Stimme</button>' : ''}
             <button type="button" class="wg-story-btn" data-wg-story-action="skip">Überspringen</button>
           </div>
         </div>

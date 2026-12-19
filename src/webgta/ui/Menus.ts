@@ -45,6 +45,10 @@ export interface MenuSettings {
   /** Aktuelles Wetter (nur Anzeige in den Menüs, additiv ab v4.6). */
   weatherKind?: WeatherKind;
   weatherAuto?: boolean;
+  /** Lautstärke echter Stimmen 0..1 (additiv ab v4.9). */
+  voiceVolume?: number;
+  /** Freie KI-Gespräche über WebLLM/WebGPU (additiv ab v4.9). */
+  llmDialogue?: boolean;
 }
 
 export interface MenuStats {
@@ -89,6 +93,10 @@ export interface MenusCallbacks {
   onAmbienceVolume?(volume: number): void;
   onMusicVolume?(volume: number): void;
   onRadioVolume?(volume: number): void;
+  /** Lautstärke der echten Stimmen (Story & wichtige NPCs, ab v4.9). */
+  onVoiceVolume?(volume: number): void;
+  /** KI-Gespräche (WebLLM/WebGPU) an/aus (ab v4.9). */
+  onLlmDialogue?(enabled: boolean): void;
   onMusicEnabled?(enabled: boolean): void;
   onTouchMode(mode: TouchMode): void;
   onAimAssist(enabled: boolean): void;
@@ -310,6 +318,10 @@ function settingsHtml(): string {
         <input type="range" class="wg-menu-slider wg-mix-slider" data-wg-mix="radio" min="0" max="100" step="5" value="60" aria-label="Lautstärke Radio" />
       </div>
       <div class="wg-menu-field">
+        <label class="wg-menu-label">Stimmen (Story &amp; NPCs) <span class="wg-vol-value" data-wg-mix-value="voice">80 %</span></label>
+        <input type="range" class="wg-menu-slider wg-mix-slider" data-wg-mix="voice" min="0" max="100" step="5" value="80" aria-label="Lautstärke Stimmen" />
+      </div>
+      <div class="wg-menu-field">
         <span class="wg-menu-label">Hintergrundmusik</span>
         <button type="button" class="wg-menu-btn wg-music-btn" role="switch" aria-checked="true" data-wg-music><span class="wg-music-state">An</span></button>
       </div>
@@ -364,6 +376,11 @@ function settingsHtml(): string {
       <div class="wg-menu-field">
         <span class="wg-menu-label">Vibration</span>
         <button type="button" class="wg-menu-btn wg-vibration-btn" role="switch" aria-checked="false" data-wg-vibration><span class="wg-vibration-state">Aus</span></button>
+      </div>
+      <div class="wg-menu-field wg-menu-field--llm">
+        <span class="wg-menu-label">KI-Gespräche (Beta, WebLLM/WebGPU)</span>
+        <button type="button" class="wg-menu-btn wg-llm-btn" role="switch" aria-checked="false" data-wg-llm><span class="wg-llm-state">Aus</span></button>
+        <p class="wg-llm-warning">Lädt ein kleines Sprachmodell (Llama 3.2 1B) direkt im Browser: <strong>ca. 0,7 GB Download</strong>, braucht viel Grafikspeicher (VRAM). Auf Handys nur High-End geeignet. Ohne Modell bleiben die festen Antworten; nach 10 s ohne Antwort kommt automatisch der feste Satz.</p>
       </div>
     </div>`;
 }
@@ -920,6 +937,13 @@ export class Menus {
       const label = btn.querySelector<HTMLSpanElement>('.wg-vibration-state');
       if (label) label.textContent = settings.vibration ? 'An' : 'Aus';
     }
+    const llmOn = settings.llmDialogue === true;
+    for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-llm]'))) {
+      btn.classList.toggle('is-active', llmOn);
+      btn.setAttribute('aria-checked', String(llmOn));
+      const label = btn.querySelector<HTMLSpanElement>('.wg-llm-state');
+      if (label) label.textContent = llmOn ? 'An' : 'Aus';
+    }
     const percent = Math.round(settings.volume * 100);
     for (const slider of Array.from(this.root.querySelectorAll<HTMLInputElement>('.wg-vol-slider'))) {
       if (Number(slider.value) !== percent) slider.value = String(percent);
@@ -932,6 +956,7 @@ export class Menus {
       ambience: settings.ambienceVolume ?? 0.85,
       music: settings.musicVolume ?? 0.45,
       radio: settings.radioVolume ?? 0.6,
+      voice: settings.voiceVolume ?? 0.8,
     };
     for (const [key, value] of Object.entries(mixValues)) {
       const mixPercent = Math.round(value * 100);
@@ -1179,6 +1204,11 @@ export class Menus {
       const vibrationBtn = target.closest<HTMLButtonElement>('[data-wg-vibration]');
       if (vibrationBtn) {
         callbacks.onVibration(vibrationBtn.getAttribute('aria-checked') !== 'true');
+        return;
+      }
+      const llmBtn = target.closest<HTMLButtonElement>('[data-wg-llm]');
+      if (llmBtn) {
+        callbacks.onLlmDialogue?.(llmBtn.getAttribute('aria-checked') !== 'true');
       }
     });
 
@@ -1196,6 +1226,7 @@ export class Menus {
         else if (kind === 'ambience') callbacks.onAmbienceVolume?.(volume);
         else if (kind === 'music') callbacks.onMusicVolume?.(volume);
         else if (kind === 'radio') callbacks.onRadioVolume?.(volume);
+        else if (kind === 'voice') callbacks.onVoiceVolume?.(volume);
       }
     });
   }

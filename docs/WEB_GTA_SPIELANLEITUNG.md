@@ -2122,3 +2122,46 @@ keine Fahndung, keine Events, kein Teleport.
   Konto/Save, Rekord und Highscore nach Neuladen, Handy-Liste, Pausen-Karte/Taxi-Ziele,
   keine JS-Fehler. Screenshots `docs/webgta-freizeit-*.png`.
 - e2e-Skript: `e2e/webgta-freizeit.mjs`.
+
+## KI-Gespräche und echte Stimmen (ab v5.0)
+
+### Mit NPCs frei reden (WebLLM, optional)
+
+- **Standard aus:** Passanten, Ladenbesitzer und Kneipen-NPCs nutzen weiter die festen
+  Antworten. Es wird nichts heruntergeladen.
+- **Zuschalten:** Start- oder Pausenmenü → Einstellungen → **KI-Gespräche (Beta, WebLLM/WebGPU)**
+  auf „An“ (auch im Handy unter Einstellungen). Da lädst du beim ersten Mal ein kleines
+  Sprachmodell (Llama 3.2 1B Instruct, 4 Bit) direkt im Browser: **ca. 0,7 GB Download**
+  und viel Grafikspeicher (VRAM). Auf Handys nur für High-End-Geräte geeignet. Kein Server,
+  kein bezahlter Dienst, keine Anmeldung.
+- **Im Gespräch:** Mit KI an erscheint unter dem Satz ein Eingabefeld. Schreib z. B.
+  „Wo ist die Kneipe?“ oder „Was machst du heute Abend?“ und tippe auf **Senden**.
+  Die Antwort kommt auf Deutsch, kurz (1–2 Sätze) und im Ton der Figur; der Prompt kennt
+  Ort, Figur, Fahndung und Uhrzeit. Die festen Antwortknöpfe bleiben weiter nutzbar.
+- **Sicherer Rückfall:** Solange das Modell noch lädt, ohne WebGPU oder wenn keine Antwort
+  innerhalb von **10 s** kommt, zeigt das Spiel automatisch den festen Satz und sagt kurz,
+  warum. Das Gespräch hängt nie.
+- **Grenzen ohne Server:** Das Modell läuft nur auf Geräten mit WebGPU (PC mit modernem
+  Chrome/Edge, teils Android-High-End; iPhone/Safari meist ohne). Die erste Antwort nach
+  dem Laden dauert einige Sekunden; die Qualität eines kleinen 1B-Modells ist begrenzt
+  (es kann sich vertun oder aus der Rolle fallen). Das Modell wird nicht auf dem Gerät
+  gespeichert und muss nach einem Neustart erneut heruntergeladen werden, wenn der
+  Browser-Cache es nicht behält.
+
+### Echte Stimmen für Story und wichtige NPCs
+
+- **Quellen:** Sechs kurze Sprachausschnitte aus gemeinfreien LibriVox-Lesungen
+  (Archive.org, Public Domain Mark 1.0) unter `public/assets/webgta/audio/voice_*.mp3`.
+  Keine KI-Stimmen. Quellen, Vorleser und Ausschnitte stehen in
+  `public/assets/webgta/NOTICE.md`.
+- **Wann sie sprechen:** Bei Story-Dialogen und Funksprüchen (Mara, Kalle, Ida Kern,
+  Vince) erklingt beim Zeigen der Zeile die Stimme; bei wichtigen NPCs (Kneipe, Café,
+  Läden, Werkstatt, Dorfkneipe u. a.) beim Öffnen des Gesprächs. Im Story-Dialog gibt es
+  einen Knopf **▶ Stimme** zum erneuten Abspielen.
+- **Untertitel:** Der Szenentext steht immer als Untertitel da. Fehlt eine Stimme, ist
+  das Audio aus oder blockiert der Browser den Ton, bleibt nur der Untertitel.
+- **Lautstärke:** Einstellungen → **Stimmen (Story & NPCs)** (Start-/Pausenmenü und Handy),
+  zusätzlich zur Gesamtlautstärke. Standard 80 %.
+- **Ehrliche Grenze:** Die Ausschnitte sind Stimmproben je Figur und **nicht wörtlich**
+  auf den Spieltext synchronisiert. Ohne eigene Sprachaufnahmen (oder bezahlte/KI-Stimmen)
+  ist eine lippensynchrone Vertonung der vielen Story-Texte ohne Server nicht möglich.

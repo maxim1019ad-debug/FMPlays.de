@@ -191,6 +191,68 @@
   user-select: text;
 }
 
+.wg-npc-llm-note {
+  margin: -6px 0 10px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #9fd8ff;
+}
+
+.wg-npc-free {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.wg-npc-free__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(125, 211, 252, 0.4);
+  background: rgba(7, 11, 22, 0.92);
+  color: #eaf2ff;
+  font-family: inherit;
+  font-size: 14px;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.wg-npc-free__input:focus {
+  outline: none;
+  border-color: #38d9ff;
+}
+
+.wg-npc-free__send {
+  appearance: none;
+  flex: 0 0 auto;
+  min-width: 76px;
+  min-height: 44px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(56, 217, 255, 0.65);
+  background: rgba(18, 62, 92, 0.9);
+  color: #eaf2ff;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.wg-npc-free__send:disabled,
+.wg-npc-free__input:disabled {
+  opacity: 0.55;
+}
+
+.wg-npc-llm-status {
+  margin: 0 0 8px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #9fb0c8;
+}
+
 .wg-npc-dialog__options {
   display: flex;
   flex-direction: column;
@@ -340,6 +402,12 @@
   .wg-npc-option {
     min-height: 44px;
     padding: 6px 10px;
+    font-size: 13px;
+  }
+
+  .wg-npc-free__input,
+  .wg-npc-free__send {
+    min-height: 40px;
     font-size: 13px;
   }
 

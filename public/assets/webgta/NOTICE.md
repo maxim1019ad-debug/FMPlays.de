@@ -373,3 +373,45 @@ das Bowling-/Darts-/Arcade-Overlay und der 2D-Billardtisch werden per Canvas 2D 
 werden synthetisch mit der Web Audio API erzeugt (`MiniGameSystem.ts`), ohne Audiodateien.
 Namen, Formen und Texte sind eigenständig (keine fremden Marken oder Logos). Alles steht wie
 der übrige Spielcode unter CC0 1.0.
+
+## KI-Gespräche und echte Stimmen (v4.9)
+
+### Echte menschliche Stimmen (keine KI-Stimmen)
+
+Die sechs Dateien `audio/voice_*.mp3` sind kurze Ausschnitte (je 6,5 s, MP3, mono) aus
+deutschsprachigen **LibriVox**-Lesungen auf Archive.org. Die Aufnahmen stehen unter
+**Public Domain Mark 1.0** (gemeinfrei, ohne Einschränkungen nutzbar); es werden keine
+KI-Stimmen erzeugt oder verwendet. Die Ausschnitte wurden mit `soundfile` aus den
+Quelldateien geschnitten, auf −1,4 dB Spitze normalisiert und mit 60 ms Ein-/Ausblendung
+versehen (sonst unverändert).
+
+| Datei | Quelle (Archive.org) | Vorleser/in | Ausschnitt | Lizenz |
+|---|---|---|---|---|
+| `audio/voice_ida.mp3` | https://archive.org/details/sammlung_kurzer_deutscher_prosa_052_1807_librivox – `germancollection052_04_siestehtdochstill_ea_128kb.mp3` | Elisa | 12,85–19,35 s | Public Domain Mark 1.0 |
+| `audio/voice_mara.mp3` | https://archive.org/details/sammlung_kurzer_deutscher_prosa_052_1807_librivox – `germancollection052_02_natterundeidechse_loa_128kb.mp3` | lorda | 108,40–114,90 s | Public Domain Mark 1.0 |
+| `audio/voice_kalle.mp3` | https://archive.org/details/sammlung_kurzer_deutscher_prosa_052_1807_librivox – `germancollection052_01_leichtestoerungen_bg_128kb.mp3` | Boris | 137,75–144,25 s | Public Domain Mark 1.0 |
+| `audio/voice_vince.mp3` | https://archive.org/details/sammlung_kurzer_deutscher_prosa_052_1807_librivox – `germancollection052_08_bote_schrm_128kb.mp3` | schrm | 40,55–47,05 s | Public Domain Mark 1.0 |
+| `audio/voice_shop.mp3` | https://archive.org/details/sammlung_prosa_027_librivox – `germancollection027_04_marionettentheater_hf_64kb.mp3` | hf | 44,10–50,60 s | Public Domain Mark 1.0 |
+| `audio/voice_bar.mp3` | https://archive.org/details/sammlung_prosa_027_librivox – `germancollection027_03_brudermord_elli_64kb.mp3` | Elli | 63,80–70,30 s | Public Domain Mark 1.0 |
+
+**Wichtig und ehrlich:** Die Ausschnitte sind Stimmproben je Figur, keine auf den
+Spieltext zugeschnittenen Synchronaufnahmen. Was die Vorleser in den Ausschnitten
+tatsächlich sagen, ist ein Satz aus dem jeweiligen gemeinfreien Prosatext und stimmt
+**nicht wörtlich** mit dem Untertitel überein. Im Spiel erscheint immer der richtige
+Szenentext als Untertitel; die Stimme läuft im richtigen Moment (Story-Dialog, Funkspruch,
+Öffnen eines Gesprächs mit wichtigen NPCs). Fehlt eine Datei oder ist der Ton blockiert,
+bleibt der Untertitel allein stehen. Ein Import in `public/` ist nicht nötig, die Dateien
+liegen direkt unter `public/assets/webgta/audio/` (zusammen ca. 400 KB).
+
+### Sprachmodell im Browser (WebLLM)
+
+Für die freien KI-Gespräche (standardmäßig **aus**, in den Einstellungen zuschaltbar)
+wird zur Laufzeit die freie Bibliothek `@mlc-ai/web-llm` (Apache-2.0, nicht in diesem
+Repo enthalten) per dynamischem Import von jsDelivr geladen und das Modell
+**Llama 3.2 1B Instruct (4 Bit, `Llama-3.2-1B-Instruct-q4f16_1-MLC`)** von Hugging Face
+über WebGPU in den Browser geladen (Llama-3.2-Lizenz, kostenlos; ca. 0,7 GB Download).
+Es läuft kein Server und es wird kein bezahlter Dienst genutzt. Ohne WebGPU, ohne
+Einwilligung oder bei Timeout (10 s) bleiben die festen Antworten aktiv.
+
+Die neuen Quelltexte (`src/webgta/npc/llmDialogue.ts`, `WebLlmNpcEngine.ts`, `NpcLlmChat.ts`,
+`src/webgta/audio/VoiceLines.ts`) stehen wie der übrige Spielcode unter CC0 1.0.

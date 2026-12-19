@@ -5,6 +5,8 @@ export interface NpcDialogueUiCallbacks {
   onChoose(optionIndex: number): void;
   onEnd(): void;
   onPromptClick(): void;
+  /** Freie Antwort im KI-Modus (WebLLM). Fehlt sie, bleibt der feste Dialog. */
+  onFreeText?(text: string): void;
 }
 
 export interface NpcDialogueView {
@@ -18,6 +20,18 @@ export interface NpcDialogueView {
   giftAlreadyTaken: boolean;
   /** Knoten-ID des aktuellen Satzes (für Tests/Debug). */
   nodeId: string;
+  /** KI-Gespräche in den Einstellungen aktiv? Dann erscheint das Eingabefeld. */
+  llmEnabled?: boolean;
+  /** Kurzer Statustext unter dem Eingabefeld (z. B. „KI-Modell lädt … 42 %“). */
+  llmStatusText?: string;
+  /** Wartet gerade auf eine Modellantwort. */
+  llmPending?: boolean;
+  /** Letzte freie Antwort (ersetzt den festen Satz des Knotens). */
+  llmAnswer?: string | null;
+  /** Quelle der angezeigten Antwort. */
+  llmSource?: 'llm' | 'fallback' | null;
+  /** Hinweis, warum auf den festen Satz zurückgefallen wurde. */
+  llmNote?: string | null;
 }
 
 function escapeHtml(value: string): string {
@@ -70,6 +84,26 @@ export class NpcDialogueUi {
   private renderedKey = '';
   private disposed = false;
 
+  private submitFreeText(): void {
+    const input = this.dialogEl.querySelector<HTMLInputElement>('.wg-npc-free__input');
+    if (!input) return;
+    const text = input.value.trim();
+    if (!text) return;
+    this.callbacks.onFreeText?.(text);
+  }
+
+  private readonly handleKeyDown = (event: KeyboardEvent): void => {
+    const target = event.target as HTMLElement | null;
+    if (!target || !target.classList.contains('wg-npc-free__input')) return;
+    if (event.key === 'Escape') return;
+    // Im Eingabefeld keine Spiel-Tasten (E/AKTION, Leertaste …) auslösen.
+    event.stopPropagation();
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      this.submitFreeText();
+    }
+  };
+
   private readonly handleClick = (event: MouseEvent): void => {
     const target = event.target as HTMLElement | null;
     if (!target) return;
@@ -85,6 +119,8 @@ export class NpcDialogueUi {
       if (Number.isInteger(idx) && idx >= 0) this.callbacks.onChoose(idx);
     } else if (action === 'end') {
       this.callbacks.onEnd();
+    } else if (action === 'send') {
+      this.submitFreeText();
     }
   };
 
@@ -105,6 +141,7 @@ export class NpcDialogueUi {
     this.dialogEl = document.createElement('div');
     this.dialogEl.className = 'wg-npc-dialog';
     this.dialogEl.hidden = true;
+    this.dialogEl.addEventListener('keydown', this.handleKeyDown);
     this.root.appendChild(this.dialogEl);
 
     root.appendChild(this.root);
@@ -144,6 +181,15 @@ export class NpcDialogueUi {
       </button>`;
   }
 
+  /** Aktualisiert nur den KI-Statustext, ohne das Eingabefeld neu aufzubauen. */
+  setLlmStatus(text: string): void {
+    if (this.disposed) return;
+    const status = this.dialogEl.querySelector<HTMLParagraphElement>('.wg-npc-llm-status');
+    if (!status) return;
+    status.textContent = text;
+    status.hidden = !text;
+  }
+
   /** Öffnet bzw. aktualisiert das Gesprächspanel. */
   render(view: NpcDialogueView): void {
     if (this.disposed) return;
@@ -154,9 +200,14 @@ export class NpcDialogueUi {
     this.dialogEl.hidden = false;
 
     const { npc, node, met, gift, giftAlreadyTaken, nodeId } = view;
-    const key = `${npc.id}|${nodeId}|${met ? 1 : 0}|${gift ? 1 : 0}|${giftAlreadyTaken ? 1 : 0}`;
+    const llmEnabled = view.llmEnabled === true;
+    const llmAnswer = view.llmAnswer?.trim() ? view.llmAnswer.trim() : null;
+    const llmPending = view.llmPending === true;
+    const key = `${npc.id}|${nodeId}|${met ? 1 : 0}|${gift ? 1 : 0}|${giftAlreadyTaken ? 1 : 0}|${llmEnabled ? 1 : 0}|${llmPending ? 1 : 0}|${llmAnswer ?? ''}|${view.llmSource ?? ''}|${view.llmNote ?? ''}`;
     if (key === this.renderedKey) return;
     this.renderedKey = key;
+    const shownText = llmPending && !llmAnswer ? '…' : llmAnswer ?? node.text;
+    const llmNote = view.llmNote?.trim() || (view.llmSource === 'llm' ? 'KI-Antwort' : '');
 
     const optionButtons = node.options
       .map((option, index) => {
@@ -185,7 +236,17 @@ export class NpcDialogueUi {
             <span class="wg-npc-dialog__badges">${metBadge}${giftBadge}</span>
           </div>
         </div>
-        <p class="wg-npc-dialog__text">${escapeHtml(node.text)}</p>
+        <p class="wg-npc-dialog__text">${escapeHtml(shownText)}</p>
+        ${llmNote ? `<p class="wg-npc-llm-note">${escapeHtml(llmNote)}</p>` : ''}
+        ${
+          llmEnabled
+            ? `<div class="wg-npc-free">
+          <input type="text" class="wg-npc-free__input" maxlength="180" placeholder="Eigene Antwort schreiben …" aria-label="Eigene Antwort an ${escapeHtml(npc.name)}" autocomplete="off" ${llmPending ? 'disabled' : ''} />
+          <button type="button" class="wg-npc-free__send" data-wg-npc-action="send" ${llmPending ? 'disabled' : ''}>${llmPending ? '…' : 'Senden'}</button>
+        </div>
+        <p class="wg-npc-llm-status"${view.llmStatusText ? '' : ' hidden'}>${escapeHtml(view.llmStatusText ?? '')}</p>`
+            : ''
+        }
         <div class="wg-npc-dialog__options" role="group" aria-label="Antworten">${optionButtons}</div>
         <div class="wg-npc-dialog__footer">
           <button type="button" class="wg-npc-end" data-wg-npc-action="end">Beenden</button>
@@ -205,6 +266,7 @@ export class NpcDialogueUi {
     if (this.disposed) return;
     this.disposed = true;
     this.root.removeEventListener('click', this.handleClick);
+    this.dialogEl.removeEventListener('keydown', this.handleKeyDown);
     this.root.remove();
   }
 }

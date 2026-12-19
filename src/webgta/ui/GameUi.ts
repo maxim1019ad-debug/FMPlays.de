@@ -92,6 +92,8 @@ export interface GameUiOptions {
   getWeather?(): { kind: WeatherKind; auto: boolean };
   /** Banden-Rache (Rückeroberung) an/aus (additiv ab v4.5). */
   onGangRetaliation?(enabled: boolean): void;
+  /** KI-Gespräche (WebLLM/WebGPU) an/aus (additiv ab v4.9). */
+  onLlmDialogue?(enabled: boolean): void;
   /** Fahrzeug-Ansicht (außen/innen) weitergeben. */
   onCarView?(value: CarView): void;
   /** Joystick-Modus (analog/digital) weitergeben. */
@@ -183,6 +185,7 @@ export class GameUi {
   private readonly onWeatherAutoCallback?: (enabled: boolean) => void;
   private readonly getWeatherCallback?: () => { kind: WeatherKind; auto: boolean };
   private readonly onGangRetaliationCallback?: (enabled: boolean) => void;
+  private readonly onLlmDialogueCallback?: (enabled: boolean) => void;
   private readonly onCarViewCallback?: (value: CarView) => void;
   private readonly onJoystickModeCallback?: (mode: JoystickMode) => void;
   private readonly onCrouchModeCallback?: (mode: CrouchMode) => void;
@@ -306,6 +309,7 @@ export class GameUi {
     this.onWeatherAutoCallback = options.onWeatherAuto;
     this.getWeatherCallback = options.getWeather;
     this.onGangRetaliationCallback = options.onGangRetaliation;
+    this.onLlmDialogueCallback = options.onLlmDialogue;
     this.onCarViewCallback = options.onCarView;
     this.onJoystickModeCallback = options.onJoystickMode;
     this.onCrouchModeCallback = options.onCrouchMode;
@@ -358,6 +362,8 @@ export class GameUi {
       onAmbienceVolume: (volume) => this.changeMixSetting('ambienceVolume', volume),
       onMusicVolume: (volume) => this.changeMixSetting('musicVolume', volume),
       onRadioVolume: (volume) => this.changeMixSetting('radioVolume', volume),
+      onVoiceVolume: (volume) => this.changeMixSetting('voiceVolume', volume),
+      onLlmDialogue: (enabled) => this.changeLlmDialogue(enabled),
       onMusicEnabled: (enabled) => this.changeMusicEnabled(enabled),
       onTouchMode: (mode) => this.changeTouchMode(mode),
       onAimAssist: (enabled) => this.changeAimAssist(enabled),
@@ -472,6 +478,8 @@ export class GameUi {
       onAmbienceVolume: (volume) => this.changeMixSetting('ambienceVolume', volume),
       onMusicVolume: (volume) => this.changeMixSetting('musicVolume', volume),
       onRadioVolume: (volume) => this.changeMixSetting('radioVolume', volume),
+      onVoiceVolume: (volume) => this.changeMixSetting('voiceVolume', volume),
+      onLlmDialogue: (enabled) => this.changeLlmDialogue(enabled),
       onMusicEnabled: (enabled) => this.changeMusicEnabled(enabled),
       onLookSensitivity: (value) => this.changeLookSensitivity(value),
       onCarCameraMode: (value) => this.changeCarCameraMode(value),
@@ -814,12 +822,13 @@ export class GameUi {
       ambience: settings.ambienceVolume,
       music: settings.musicEnabled ? settings.musicVolume : 0,
       radio: settings.radioVolume,
+      voice: settings.voiceVolume,
     });
   }
 
   /** Getrennte Lautstärke (Effekte/Umgebung/Musik/Radio) ändern, anwenden und speichern. */
   private changeMixSetting(
-    key: 'sfxVolume' | 'ambienceVolume' | 'musicVolume' | 'radioVolume',
+    key: 'sfxVolume' | 'ambienceVolume' | 'musicVolume' | 'radioVolume' | 'voiceVolume',
     value: number,
   ): void {
     const clamped = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
@@ -937,6 +946,14 @@ export class GameUi {
     this.save.updateSettings({ gangRetaliation: enabled });
     this.save.save('settings');
     this.onGangRetaliationCallback?.(enabled);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  /** KI-Gespräche (WebLLM/WebGPU) ein-/ausschalten; Laden startet bei „An“ sofort. */
+  private changeLlmDialogue(enabled: boolean): void {
+    this.save.updateSettings({ llmDialogue: enabled });
+    this.save.save('settings');
+    this.onLlmDialogueCallback?.(enabled);
     this.menus.setSettings(this.save.state.settings);
   }
 

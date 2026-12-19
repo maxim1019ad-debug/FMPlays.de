@@ -98,6 +98,8 @@ import { activePlayTimeDelta, travelDelta } from './save/playStats';
 import { TrafficSystem, type PlayerVehicleInfo, type TrafficCarKind } from './traffic';
 import { TrainSystem } from './train';
 import { NpcSystem } from './npc/NpcSystem';
+import { NpcLlmChat } from './npc/NpcLlmChat';
+import { VOICE_PROFILES, voiceProfileForNpc, voiceProfileForSpeaker, type VoiceProfileId } from './audio/VoiceLines';
 import { Shops } from './gameplay/Shops';
 import { Autohaus } from './gameplay/Autohaus';
 import { Interiors } from './gameplay/Interiors';
@@ -948,6 +950,7 @@ async function boot(): Promise<void> {
         ambience: sound.ambienceVolume,
         music: sound.musicEnabled ? sound.musicVolume : 0,
         radio: sound.radioVolume,
+        voice: sound.voiceVolume,
       });
       bus.emit('onAudioUnlock', { ready: true });
     }
@@ -1157,6 +1160,7 @@ async function boot(): Promise<void> {
   let teleportToStoryTarget: () => boolean = () => false;
   let shops: Shops | null = null;
   let npcs: NpcSystem | null = null;
+  let npcLlm: NpcLlmChat | null = null;
   let extras: Extras | null = null;
   let jobs: JobsSystem | null = null;
   let jobs2: Jobs2System | null = null;
@@ -2652,6 +2656,29 @@ async function boot(): Promise<void> {
     onGangRetaliation: () => {
       ui?.phoneUi?.refresh();
     },
+    onLlmDialogue: (enabled) => {
+      if (!enabled || !npcLlm) return;
+      if (!npcLlm.getStatus().supported) {
+        bus.emit('onNotification', {
+          text: 'WebGPU fehlt in diesem Browser – KI-Gespräche nicht möglich, feste Antworten bleiben.',
+          tone: 'warning',
+          durationMs: 4200,
+        });
+        return;
+      }
+      bus.emit('onNotification', {
+        text: 'KI-Gespräche an: kleines Sprachmodell wird geladen (ca. 0,7 GB).',
+        tone: 'info',
+        durationMs: 3600,
+      });
+      void npcLlm.prepare().then((ok) => {
+        bus.emit('onNotification', {
+          text: ok ? 'KI-Gespräche bereit.' : 'KI-Modell konnte nicht geladen werden – feste Antworten bleiben.',
+          tone: ok ? 'success' : 'warning',
+          durationMs: 3200,
+        });
+      });
+    },
     getPhoneMapModel: () => buildPhoneMapModel(),
     getPhoneMissionModel: () => buildPhoneMissionModel(),
     isPanelOpen: () =>
@@ -2988,6 +3015,15 @@ async function boot(): Promise<void> {
     isTouch: () => ui?.isTouchVisible === true,
   });
 
+  // Echte Stimmen (gemeinfreie LibriVox-Aufnahmen) und optionales KI-Gespräch (WebLLM/WebGPU).
+  npcLlm = new NpcLlmChat({ isEnabled: () => save.state.settings.llmDialogue === true });
+  const playVoiceProfile = (id: VoiceProfileId): void => {
+    const profile = VOICE_PROFILES[id];
+    void unlockAudio().then((ready) => {
+      if (ready) void audio.playVoice(profile.file);
+    });
+  };
+
   // Begehbare Gebäude: Türen in der Stadt, Innenräume als eigene Szene, Theken öffnen Panels.
   interiors = new Interiors({
     worldScene: renderer.scene,
@@ -3021,6 +3057,13 @@ async function boot(): Promise<void> {
     isTouchUi: () => ui?.isTouchVisible === true,
     isPaused: () => ui?.isPaused === true || ui?.menus.isOpen() === true,
     onDialogueChange: (open) => ui?.setDialogueBlocking(open),
+    llm: npcLlm ?? undefined,
+    playNpcVoice: (npc) => {
+      const voiceId = voiceProfileForNpc(npc);
+      if (voiceId) playVoiceProfile(voiceId);
+    },
+    getHours: () => hours,
+    getWantedLevel: () => save.state.wanted.level,
     // Schlafen im Safehouse: Uhrzeit vorspulen (+8 h), Tag bei Mitternacht hochzählen.
     advanceTime: (sleepHours) => {
       const currentDay = Math.floor(elapsedSeconds / 1200) + 1;
@@ -3263,6 +3306,11 @@ async function boot(): Promise<void> {
       bus.emit('onNotification', { text, tone, durationMs: 2600 });
     },
     onTeleportToTarget: () => teleportToStoryTarget(),
+    playVoice: (speaker) => {
+      const voiceId = voiceProfileForSpeaker(speaker);
+      if (voiceId) playVoiceProfile(voiceId);
+    },
+    hasVoice: (speaker) => voiceProfileForSpeaker(speaker) !== null,
   });
 
   // Navigation (A*-Route über das Straßennetz, 3D-Marker, Minimap/große Karte).
@@ -3570,6 +3618,13 @@ async function boot(): Promise<void> {
     isPaused: () => ui?.isPaused === true || ui?.menus.isOpen() === true,
     isTouch: () => ui?.isTouchVisible === true,
     onDialogueChange: (open) => ui?.setDialogueBlocking(open),
+    llm: npcLlm ?? undefined,
+    playNpcVoice: (npc) => {
+      const voiceId = voiceProfileForNpc(npc);
+      if (voiceId) playVoiceProfile(voiceId);
+    },
+    getHours: () => hours,
+    getWantedLevel: () => save.state.wanted.level,
   });
   void npcs.loadModels();
 
@@ -4142,6 +4197,19 @@ async function boot(): Promise<void> {
       recordText: (game: MiniGameId) => formatMinigameRecord(game, save.state.minigames.records[game] ?? 0),
     },
     npcs,
+    llm: {
+      status: () => npcLlm?.getStatus() ?? null,
+      engine: () => npcLlm?.engine.getStatus() ?? null,
+      prepare: () => npcLlm?.prepare() ?? Promise.resolve(false),
+    },
+    voices: {
+      profiles: () => Object.values(VOICE_PROFILES).map((p) => ({ id: p.id, file: p.file, reader: p.reader, license: p.license })),
+      preview: (id: VoiceProfileId) => {
+        if (!VOICE_PROFILES[id]) return false;
+        playVoiceProfile(id);
+        return true;
+      },
+    },
     military: {
       getState: () => military?.getDebugState() ?? null,
       buy: (id: string, mode: 'buy' | 'rent' = 'buy') => military?.debugPurchase(id, mode) ?? 'nicht bereit',

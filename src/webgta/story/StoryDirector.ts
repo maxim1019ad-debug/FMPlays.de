@@ -61,6 +61,10 @@ export interface StoryDirectorOptions {
   onBeatBoundary?(state: StoryState): void;
   /** Teleport zum aktuellen Story-Ziel (HUD-Knopf / Taste T). */
   onTeleportToTarget?: () => boolean;
+  /** Echte Stimme im richtigen Moment abspielen (Dialog, Funk/Anruf). */
+  playVoice?(speaker: string, line: string, kind: 'dialogue' | 'radio'): void;
+  /** Gibt es für diesen Sprecher eine echte Sprachaufnahme? */
+  hasVoice?(speaker: string): boolean;
 }
 
 const MAX_AUTO_ADVANCE = 64;
@@ -90,6 +94,8 @@ export class StoryDirector {
   private readonly notify?: StoryDirectorOptions['onNotification'];
   private readonly onBeatBoundary?: StoryDirectorOptions['onBeatBoundary'];
   private readonly onTeleportToTarget?: StoryDirectorOptions['onTeleportToTarget'];
+  private readonly playVoiceFn?: StoryDirectorOptions['playVoice'];
+  private readonly hasVoiceFn?: StoryDirectorOptions['hasVoice'];
   private readonly cutscene = new CutsceneCamera();
   private readonly unsubscribers: Array<() => void> = [];
 
@@ -117,6 +123,8 @@ export class StoryDirector {
     this.notify = options.onNotification;
     this.onBeatBoundary = options.onBeatBoundary;
     this.onTeleportToTarget = options.onTeleportToTarget;
+    this.playVoiceFn = options.playVoice;
+    this.hasVoiceFn = options.hasVoice;
     this.state = sanitizeStoryState(this.save.state.story, this.save.state.missions.completed);
     const callbacks: StoryUiCallbacks = {
       onNext: () => this.handleNext(),
@@ -129,6 +137,12 @@ export class StoryDirector {
       onCloseGallery: () => this.handleCloseGallery(),
       onRestartStory: () => this.handleRestartStory(),
       onTeleport: () => this.handleTeleportToTarget(),
+      onReplayVoice: (speaker, line) => {
+        const beat = this.currentBeat();
+        const kind = beat?.kind === 'radio' ? 'radio' : 'dialogue';
+        this.playVoiceFn?.(speaker, line, kind);
+      },
+      hasVoice: (speaker) => this.hasVoiceFn?.(speaker) === true,
     };
     this.ui = options.uiFactory
       ? options.uiFactory(options.root, callbacks)
@@ -364,10 +378,12 @@ export class StoryDirector {
       }
       case 'dialogue': {
         this.ui.showDialogue(beat as StoryDialogueBeat, this.lineIndex);
+        this.cueVoice(beat as StoryDialogueBeat);
         return;
       }
       case 'radio': {
         this.ui.showDialogue(beat as StoryRadioBeat, this.lineIndex);
+        this.cueVoice(beat as StoryRadioBeat);
         return;
       }
       case 'mission':
@@ -417,6 +433,13 @@ export class StoryDirector {
       default:
         return;
     }
+  }
+
+  /** Spricht die aktuelle Zeile eines Dialogs/Funkspruchs mit echter Stimme (falls vorhanden). */
+  private cueVoice(beat: StoryDialogueBeat | StoryRadioBeat): void {
+    const line = beat.lines[this.lineIndex] ?? '';
+    if (!line) return;
+    this.playVoiceFn?.(beat.speaker, line, beat.kind);
   }
 
   /** Schreibt die Beat-Zeit dem aktuellen Kapitel gut (für die Abschluss-Statistik). */
@@ -484,6 +507,7 @@ export class StoryDirector {
       if (this.lineIndex + 1 < lines.length) {
         this.lineIndex += 1;
         this.ui.showDialogue(beat as StoryDialogueBeat | StoryRadioBeat, this.lineIndex);
+        this.cueVoice(beat as StoryDialogueBeat | StoryRadioBeat);
         return;
       }
       this.finishScene();

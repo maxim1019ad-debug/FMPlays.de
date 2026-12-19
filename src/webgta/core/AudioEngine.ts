@@ -85,6 +85,11 @@ export class AudioEngine {
   private musicBus: GainNode | null = null;
   private bgmBus: GainNode | null = null;
   private ambienceBus: GainNode | null = null;
+  private voiceBus: GainNode | null = null;
+  private voiceVolume = 0.8;
+  private activeVoiceSource: { src: AudioBufferSourceNode; gain: GainNode } | null = null;
+  private readonly voiceBuffers = new Map<string, AudioBuffer>();
+  private readonly voicePending = new Map<string, Promise<AudioBuffer | null>>();
   private noiseBuffer: AudioBuffer | null = null;
   private distortionCurve: Float32Array<ArrayBuffer> | null = null;
   private volume = 0.7;
@@ -235,17 +240,104 @@ export class AudioEngine {
     this.applyBusGains();
   }
 
+  /** Stimmen-Pegel 0..1 für echte Sprachaufnahmen (zusätzlich zum Master). */
+  setVoiceVolume(volume: number): void {
+    this.voiceVolume = clamp(volume, 0, 1);
+    this.applyBusGains();
+  }
+
+  /**
+   * Spielt eine echte Sprachaufnahme (z. B. voice_ida.mp3) über den Stimmen-Bus.
+   * Gibt false zurück, wenn Audio (noch) nicht bereit ist oder die Datei fehlt –
+   * der Untertitel bleibt dann einfach stehen. Eine neue Stimme stoppt die alte.
+   */
+  async playVoice(file: string): Promise<boolean> {
+    const ctx = this.ctx;
+    if (this.disposed || !ctx || !this.voiceBus) return false;
+    try {
+      if (ctx.state === 'suspended') await ctx.resume();
+      if (ctx.state !== 'running') return false;
+      let buffer = this.voiceBuffers.get(file) ?? null;
+      if (!buffer) {
+        let pending = this.voicePending.get(file);
+        if (!pending) {
+          pending = (async (): Promise<AudioBuffer | null> => {
+            try {
+              const response = await fetch(`/assets/webgta/audio/${file}`);
+              if (!response.ok) return null;
+              const data = await response.arrayBuffer();
+              const decoded = await new Promise<AudioBuffer>((resolve, reject) => {
+                try {
+                  const result = ctx.decodeAudioData(data, resolve, reject);
+                  if (result && typeof (result as Promise<AudioBuffer>).then === 'function') {
+                    (result as Promise<AudioBuffer>).then(resolve, reject);
+                  }
+                } catch (error) {
+                  reject(error);
+                }
+              });
+              this.voiceBuffers.set(file, decoded);
+              return decoded;
+            } catch {
+              return null;
+            } finally {
+              this.voicePending.delete(file);
+            }
+          })();
+          this.voicePending.set(file, pending);
+        }
+        buffer = await pending;
+      }
+      if (!buffer || this.disposed || !this.voiceBus) return false;
+      this.stopVoice();
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      const gain = ctx.createGain();
+      gain.gain.value = 1;
+      src.connect(gain).connect(this.voiceBus);
+      const active = { src, gain };
+      this.activeVoiceSource = active;
+      src.onended = () => {
+        if (this.activeVoiceSource === active) this.activeVoiceSource = null;
+        try {
+          src.disconnect();
+          gain.disconnect();
+        } catch {
+          // Nodes waren bereits getrennt.
+        }
+      };
+      src.start();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Stoppt die aktuell laufende Sprachaufnahme. */
+  stopVoice(): void {
+    const active = this.activeVoiceSource;
+    if (!active) return;
+    this.activeVoiceSource = null;
+    try {
+      active.src.stop();
+    } catch {
+      // Quelle war schon gestoppt.
+    }
+  }
+
   /** Getrennte Lautstärken auf einmal setzen (aus den Spiel-Einstellungen). */
   setMixLevels(levels: {
     sfx?: number;
     ambience?: number;
     music?: number;
     radio?: number;
+    voice?: number;
   }): void {
     if (levels.sfx !== undefined) this.sfxVolume = clamp(levels.sfx, 0, 1);
     if (levels.ambience !== undefined) this.ambienceVolume = clamp(levels.ambience, 0, 1);
     if (levels.music !== undefined) this.musicVolume = clamp(levels.music, 0, 1);
     if (levels.radio !== undefined) this.radioVolume = clamp(levels.radio, 0, 1);
+    if (levels.voice !== undefined) this.voiceVolume = clamp(levels.voice, 0, 1);
     this.applyBusGains();
   }
 
@@ -1240,6 +1332,9 @@ export class AudioEngine {
       }
     }
     this.activeVoices.clear();
+    this.stopVoice();
+    this.voiceBuffers.clear();
+    this.voicePending.clear();
     const ctx = this.ctx;
     this.ctx = null;
     this.master = null;
@@ -1248,6 +1343,7 @@ export class AudioEngine {
     this.musicBus = null;
     this.bgmBus = null;
     this.ambienceBus = null;
+    this.voiceBus = null;
     this.noiseBuffer = null;
     if (ctx) {
       void ctx.close().catch(() => {
@@ -1288,6 +1384,10 @@ export class AudioEngine {
     this.ambienceBus.gain.value = this.ambienceVolume;
     this.ambienceBus.connect(this.master);
 
+    this.voiceBus = ctx.createGain();
+    this.voiceBus.gain.value = this.voiceVolume;
+    this.voiceBus.connect(this.master);
+
     this.noiseBuffer = createNoiseBuffer(ctx);
     this.distortionCurve = createDistortionCurve(18);
     preloadSamples(ctx, [
@@ -1317,5 +1417,6 @@ export class AudioEngine {
     this.bgmBus?.gain.setTargetAtTime(this.musicVolume, now, 0.03);
     this.sfxBus?.gain.setTargetAtTime(this.sfxVolume, now, 0.03);
     this.ambienceBus?.gain.setTargetAtTime(this.ambienceVolume, now, 0.03);
+    this.voiceBus?.gain.setTargetAtTime(this.voiceVolume, now, 0.03);
   }
 }

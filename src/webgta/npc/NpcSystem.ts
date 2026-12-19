@@ -11,8 +11,9 @@ import {
   startDialogue,
   type DialogueSession,
 } from './dialogueState';
-import { NPCS, getNpcById, type NpcDef } from './npcData';
+import { NPCS, getNpcById, type NpcDef, type NpcSpeaker } from './npcData';
 import { NpcDialogueUi } from './NpcDialogueUi';
+import type { NpcLlmChat } from './NpcLlmChat';
 import { NpcSim, type NpcAgent } from './npcSim';
 
 /** Modell der echten Charaktere aus pedestrians.glb (4 Figuren, ohne Skelett). */
@@ -56,6 +57,14 @@ export interface NpcSystemOptions {
   isTouch(): boolean;
   /** Wird beim Öffnen/Schließen eines Gesprächs gerufen (Touch/Input umschalten). */
   onDialogueChange?(open: boolean): void;
+  /** Optionaler KI-Gesprächs-Dienst (WebLLM/WebGPU); ohne ihn bleiben feste Antworten. */
+  llm?: NpcLlmChat;
+  /** Spielt die echte Stimme eines wichtigen NPCs (öffentlich-rechtliche Aufnahme). */
+  playNpcVoice?(npc: NpcSpeaker): void;
+  /** Aktuelle Spielzeit in Stunden (für den KI-Prompt). */
+  getHours?(): number;
+  /** Aktuelle Fahndungsstufe (für den KI-Prompt). */
+  getWantedLevel?(): number;
 }
 
 interface NpcTemplate {
@@ -116,6 +125,12 @@ export class NpcSystem {
   private nearNpc: NpcDef | null = null;
   private modelsLoaded = false;
   private disposed = false;
+  private llmAnswer: string | null = null;
+  private llmPending = false;
+  private llmSource: 'llm' | 'fallback' | null = null;
+  private llmNote: string | null = null;
+  private llmRequestSeq = 0;
+  private readonly unsubLlm: (() => void) | null = null;
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
     if (event.code !== 'Escape' || !this.dialogueOpen || event.repeat) return;
@@ -135,7 +150,14 @@ export class NpcSystem {
       onPromptClick: () => {
         if (this.nearNpc && !this.dialogueOpen) this.openDialogue(this.nearNpc.id);
       },
+      onFreeText: (text) => this.sendFreeText(text),
     });
+    if (options.llm) {
+      const llm = options.llm;
+      this.unsubLlm = llm.subscribe(() => {
+        if (this.dialogueOpen) this.ui.setLlmStatus(llm.getStatus().text);
+      });
+    }
 
     for (const agent of this.sim.agents) {
       const visual = this.createVisual(agent.def);
@@ -305,6 +327,14 @@ export class NpcSystem {
     this.opts.save.markNpcMet(id);
     this.dialogueOpen = true;
     this.nearNpc = npc;
+    this.llmRequestSeq += 1;
+    this.llmAnswer = null;
+    this.llmPending = false;
+    this.llmSource = null;
+    this.llmNote = null;
+    this.opts.llm?.resetConversation(id);
+    this.opts.llm?.onDialogueOpen();
+    this.opts.playNpcVoice?.(npc);
     this.ui.setPrompt(null, this.opts.isTouch());
     this.opts.onDialogueChange?.(true);
     this.renderSession();
@@ -317,8 +347,47 @@ export class NpcSystem {
     if (!npc) return;
     const next = chooseDialogueOption(npc, this.session, index);
     if (next === this.session || next.nodeId === this.session.nodeId) return;
+    this.llmRequestSeq += 1;
+    this.llmAnswer = null;
+    this.llmPending = false;
+    this.llmSource = null;
+    this.llmNote = null;
     this.session = next;
     this.renderSession();
+  }
+
+  /** Freie Antwort im KI-Modus; bei Timeout/Fehler kommt der feste Satz des Knotens. */
+  private sendFreeText(text: string): void {
+    if (!this.dialogueOpen || !this.session) return;
+    const llm = this.opts.llm;
+    const npc = getNpcById(this.session.npcId);
+    if (!llm || !npc) return;
+    const node = currentDialogueNode(npc, this.session);
+    const fallbackText = node?.text ?? '';
+    const seq = this.llmRequestSeq + 1;
+    this.llmRequestSeq = seq;
+    this.llmPending = true;
+    this.llmAnswer = null;
+    this.llmSource = null;
+    this.llmNote = null;
+    this.renderSession();
+    const ctx = {
+      npcName: npc.name,
+      role: npc.role,
+      district: npc.district,
+      bio: npc.bio,
+      locationLabel: npc.district,
+      hours: this.opts.getHours?.() ?? this.opts.getContext().hours,
+      wantedLevel: this.opts.getWantedLevel?.() ?? this.opts.save.state.wanted.level,
+    };
+    void llm.reply(npc.id, ctx, text, fallbackText).then(({ result, note }) => {
+      if (seq !== this.llmRequestSeq || !this.dialogueOpen || !this.session || this.session.npcId !== npc.id) return;
+      this.llmPending = false;
+      this.llmAnswer = result.text;
+      this.llmSource = result.source;
+      this.llmNote = note || null;
+      this.renderSession();
+    });
   }
 
   private renderSession(): void {
@@ -338,6 +407,7 @@ export class NpcSystem {
         durationMs: 4200,
       });
     }
+    const llmStatus = this.opts.llm?.getStatus() ?? null;
     this.ui.render({
       npc,
       node,
@@ -345,6 +415,12 @@ export class NpcSystem {
       met: this.wasMet,
       gift,
       giftAlreadyTaken: already,
+      llmEnabled: llmStatus?.enabled === true,
+      llmStatusText: llmStatus?.text ?? '',
+      llmPending: this.llmPending,
+      llmAnswer: this.llmAnswer,
+      llmSource: this.llmSource,
+      llmNote: this.llmNote,
     });
   }
 
@@ -352,6 +428,11 @@ export class NpcSystem {
   closeDialogue(markCompleted: boolean): void {
     if (!this.dialogueOpen) return;
     const npcId = this.session?.npcId ?? null;
+    this.llmRequestSeq += 1;
+    this.llmPending = false;
+    this.llmAnswer = null;
+    this.llmSource = null;
+    this.llmNote = null;
     this.dialogueOpen = false;
     this.session = null;
     this.sim.stopTalking();
@@ -483,6 +564,7 @@ export class NpcSystem {
     if (this.disposed) return;
     this.disposed = true;
     window.removeEventListener('keydown', this.handleKeyDown);
+    this.unsubLlm?.();
     for (const off of this.unsubscribers) off();
     this.unsubscribers.length = 0;
     this.ui.dispose();

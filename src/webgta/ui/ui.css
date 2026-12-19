@@ -1539,9 +1539,28 @@
 }
 
 .wg-aimassist-btn,
-.wg-vibration-btn {
+.wg-vibration-btn,
+.wg-llm-btn {
   width: 100%;
   min-height: 44px;
+}
+
+.wg-llm-btn.is-active {
+  border-color: rgba(255, 63, 164, 0.75);
+  background: linear-gradient(180deg, rgba(255, 63, 164, 0.28), rgba(255, 63, 164, 0.08));
+  color: #fff;
+  box-shadow: 0 0 12px rgba(255, 63, 164, 0.22);
+}
+
+.wg-llm-warning {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #ffd0a8;
+}
+
+.wg-llm-warning strong {
+  color: #ffd76a;
 }
 
 .wg-aimassist-btn.is-active {

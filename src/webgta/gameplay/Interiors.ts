@@ -25,6 +25,7 @@ import {
   type InteriorNpcDef,
 } from '../npc/interiorNpcData';
 import { NpcDialogueUi } from '../npc/NpcDialogueUi';
+import type { NpcLlmChat } from '../npc/NpcLlmChat';
 import type { Minimap } from '../ui/Minimap';
 import type { VehicleManager } from '../vehicle/VehicleManager';
 import { VehicleRig } from '../vehicle/VehicleRig';
@@ -122,6 +123,14 @@ export interface InteriorsOptions {
   isPaused?(): boolean;
   /** Wird beim Öffnen/Schließen eines Innenraum-Gesprächs gerufen (Touch/Input umschalten). */
   onDialogueChange?(open: boolean): void;
+  /** Optionaler KI-Gesprächs-Dienst (WebLLM/WebGPU); ohne ihn bleiben feste Antworten. */
+  llm?: NpcLlmChat;
+  /** Spielt die echte Stimme eines wichtigen NPCs (Ladenbesitzer, Kneipe). */
+  playNpcVoice?(npc: InteriorNpcDef): void;
+  /** Aktuelle Spielzeit in Stunden (für den KI-Prompt). */
+  getHours?(): number;
+  /** Aktuelle Fahndungsstufe (für den KI-Prompt). */
+  getWantedLevel?(): number;
 }
 
 interface RoomPalette {
@@ -1401,6 +1410,12 @@ export class Interiors {
   private npcSession: DialogueSession | null = null;
   private npcDialogueOpen = false;
   private npcWasMet = false;
+  private llmAnswer: string | null = null;
+  private llmPending = false;
+  private llmSource: 'llm' | 'fallback' | null = null;
+  private llmNote: string | null = null;
+  private llmRequestSeq = 0;
+  private readonly unsubLlm: (() => void) | null = null;
   private nearInteriorNpc: InteriorNpcDef | null = null;
   private activeNpcs: readonly BuiltInteriorNpc[] = [];
   private npcElapsed = 0;
@@ -1541,7 +1556,14 @@ export class Interiors {
       onPromptClick: () => {
         if (this.nearInteriorNpc && !this.npcDialogueOpen) this.openNpcDialogue(this.nearInteriorNpc.id);
       },
+      onFreeText: (text) => this.sendNpcFreeText(text),
     });
+    if (options.llm) {
+      const llm = options.llm;
+      this.unsubLlm = llm.subscribe(() => {
+        if (this.npcDialogueOpen) this.npcUi.setLlmStatus(llm.getStatus().text);
+      });
+    }
 
     // Safehouse- und Garagentore in der Stadt + Schilder.
     for (const def of SAFEHOUSES) this.buildSafehouseDoor(def);
@@ -1724,6 +1746,14 @@ export class Interiors {
     this.opts.save.markNpcMet(id);
     this.npcDialogueOpen = true;
     this.nearInteriorNpc = npc;
+    this.llmRequestSeq += 1;
+    this.llmAnswer = null;
+    this.llmPending = false;
+    this.llmSource = null;
+    this.llmNote = null;
+    this.opts.llm?.resetConversation(id);
+    this.opts.llm?.onDialogueOpen();
+    this.opts.playNpcVoice?.(npc);
     this.npcUi.setPrompt(null, this.isTouchUi());
     this.hideHint();
     this.opts.onDialogueChange?.(true);
@@ -1737,8 +1767,47 @@ export class Interiors {
     if (!npc) return;
     const next = chooseDialogueOption(npc, this.npcSession, index);
     if (next === this.npcSession || next.nodeId === this.npcSession.nodeId) return;
+    this.llmRequestSeq += 1;
+    this.llmAnswer = null;
+    this.llmPending = false;
+    this.llmSource = null;
+    this.llmNote = null;
     this.npcSession = next;
     this.renderNpcSession();
+  }
+
+  /** Freie Antwort im KI-Modus; bei Timeout/Fehler kommt der feste Satz des Knotens. */
+  private sendNpcFreeText(text: string): void {
+    if (!this.npcDialogueOpen || !this.npcSession) return;
+    const llm = this.opts.llm;
+    const npc = getInteriorNpcById(this.npcSession.npcId);
+    if (!llm || !npc) return;
+    const node = currentDialogueNode(npc, this.npcSession);
+    const fallbackText = node?.text ?? '';
+    const seq = this.llmRequestSeq + 1;
+    this.llmRequestSeq = seq;
+    this.llmPending = true;
+    this.llmAnswer = null;
+    this.llmSource = null;
+    this.llmNote = null;
+    this.renderNpcSession();
+    const ctx = {
+      npcName: npc.name,
+      role: npc.role,
+      district: npc.district,
+      bio: npc.bio,
+      locationLabel: npc.district,
+      hours: this.opts.getHours?.() ?? this.opts.save.state.time.hours,
+      wantedLevel: this.opts.getWantedLevel?.() ?? this.opts.save.state.wanted.level,
+    };
+    void llm.reply(npc.id, ctx, text, fallbackText).then(({ result, note }) => {
+      if (seq !== this.llmRequestSeq || !this.npcDialogueOpen || !this.npcSession || this.npcSession.npcId !== npc.id) return;
+      this.llmPending = false;
+      this.llmAnswer = result.text;
+      this.llmSource = result.source;
+      this.llmNote = note || null;
+      this.renderNpcSession();
+    });
   }
 
   private renderNpcSession(): void {
@@ -1758,6 +1827,7 @@ export class Interiors {
         durationMs: 4200,
       });
     }
+    const llmStatus = this.opts.llm?.getStatus() ?? null;
     this.npcUi.render({
       npc,
       node,
@@ -1765,6 +1835,12 @@ export class Interiors {
       met: this.npcWasMet,
       gift,
       giftAlreadyTaken: already,
+      llmEnabled: llmStatus?.enabled === true,
+      llmStatusText: llmStatus?.text ?? '',
+      llmPending: this.llmPending,
+      llmAnswer: this.llmAnswer,
+      llmSource: this.llmSource,
+      llmNote: this.llmNote,
     });
   }
 
@@ -1772,6 +1848,11 @@ export class Interiors {
   closeNpcDialogue(markCompleted: boolean): void {
     if (!this.npcDialogueOpen) return;
     const npcId = this.npcSession?.npcId ?? null;
+    this.llmRequestSeq += 1;
+    this.llmPending = false;
+    this.llmAnswer = null;
+    this.llmSource = null;
+    this.llmNote = null;
     this.npcDialogueOpen = false;
     this.npcSession = null;
     this.npcUi.close();
@@ -3626,6 +3707,7 @@ export class Interiors {
     if (this.disposed) return;
     this.disposed = true;
     this.forceLeave();
+    this.unsubLlm?.();
     window.removeEventListener('keydown', this.handleSafehouseKeyDown);
     this.unsubscribeSave?.();
     this.unsubscribeSave = null;
