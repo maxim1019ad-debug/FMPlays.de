@@ -32,6 +32,7 @@ export type VehicleProfileId =
   | 'dump'
   | 'tractor'
   | 'forklift'
+  | 'wheelLoader'
   | 'tank'
   | 'trailer'
   | 'train';
@@ -514,6 +515,23 @@ export const VEHICLE_CLASS_PROFILES: Readonly<Record<VehicleProfileId, VehicleCl
     description: 'Klein und extrem wendig, Gabel heben und senken',
     family: 'construction',
   },
+  wheelLoader: {
+    id: 'wheelLoader',
+    label: 'Radlader',
+    mass: 8500,
+    powerMul: 0.72,
+    topSpeedMul: 0.55,
+    gripMul: 0.95,
+    suspension: 1.15,
+    brakeMul: 0.85,
+    steerMul: 1.05,
+    engineTone: 0.62,
+    gearCount: 3,
+    driftFactor: 0.55,
+    offRoadGrip: 1.35,
+    description: 'Langsam und stark, Schaufel hebt Autos und Kisten',
+    family: 'construction',
+  },
   trailer: {
     id: 'trailer',
     label: 'Auflieger',
@@ -609,6 +627,7 @@ const SPEC_ID_FALLBACK: Readonly<Record<string, VehicleProfileId>> = {
   kipplaster: 'dump',
   traktor: 'tractor',
   gabelstapler: 'forklift',
+  radlader: 'wheelLoader',
   ubahn: 'train',
   rhino: 'tank',
   wolf: 'offroad',

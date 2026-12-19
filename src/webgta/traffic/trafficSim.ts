@@ -64,6 +64,10 @@ export interface NpcCar {
   burnTimer: number;
   soot: number;
   explodeSerial: number;
+  /** Radlader trägt das Auto (Schaufel): keine Spur/KI, Position kommt vom Träger. */
+  carried?: boolean;
+  /** Hebehöhe durch den Radlader (m) für die Darstellung. */
+  liftY?: number;
 }
 
 const MAX_CARS_CAPACITY = 52;
@@ -177,6 +181,8 @@ export class CarSim {
       burnTimer: 0,
       soot: 0,
       explodeSerial: 0,
+      carried: false,
+      liftY: 0,
     };
   }
 
@@ -213,6 +219,8 @@ export class CarSim {
   private despawn(car: NpcCar): void {
     if (!car.active) return;
     car.active = false;
+    car.carried = false;
+    car.liftY = 0;
     car.lane = null;
     car.conn = null;
     car.nextConn = null;
@@ -311,6 +319,8 @@ export class CarSim {
     car.breakoutSpin = 0;
     car.burnTimer = 0;
     car.soot = 0;
+    car.carried = false;
+    car.liftY = 0;
     this.activeCount += 1;
   }
 
@@ -331,6 +341,7 @@ export class CarSim {
 
     for (const car of this.cars) {
       if (!car.active) continue;
+      if (car.carried === true) continue;
       if (car.collisionCooldown > 0) car.collisionCooldown -= safeDt;
       if (car.honkCooldown > 0) car.honkCooldown -= safeDt;
       if (car.honkTimer > 0) car.honkTimer -= safeDt;
@@ -846,7 +857,7 @@ export class CarSim {
     const pSin = Math.sin(player.heading);
     const pCos = Math.cos(player.heading);
     for (const car of this.cars) {
-      if (!car.active || car.state === 'wreck') continue;
+      if (!car.active || car.state === 'wreck' || car.carried === true) continue;
       const dx = player.x - car.x;
       const dz = player.z - car.z;
       if (dx * dx + dz * dz > 100) continue;

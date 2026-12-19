@@ -491,6 +491,11 @@ export class TrafficSystem implements TrafficEventSink {
 
   // ------------------------------------------------------------------ Schnittstellen (Waffen, Spieler, Polizei)
 
+  /** Bus: Fußgänger nahe der Haltestelle einsteigen lassen (Person verlässt die Simulation). */
+  boardPedestrianNear(x: number, z: number, radius: number): string | null {
+    return this.pedestrians.boardAt(x, z, radius);
+  }
+
   getPedestrianAt(x: number, z: number, radius: number): { id: string; x: number; z: number; state: string } | null {
     const ped = this.pedestrians.findPedAt(x, z, radius);
     if (!ped) return null;

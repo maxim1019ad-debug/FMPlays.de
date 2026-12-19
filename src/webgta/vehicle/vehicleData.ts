@@ -79,6 +79,8 @@ export interface VehicleSpec {
   trailerSpecId?: string;
   /** Gabelstapler: Gabel heben/senken (Taste X). */
   hasLift?: boolean;
+  /** Radlader: Schaufel stufenlos heben/senken (Aktion halten). */
+  hasBucket?: boolean;
   /** Kipplaster: Mulde kippen (Taste X). */
   hasTipper?: boolean;
   /** Busse: Anzahl Türen (Taste X öffnet/schließt). */
@@ -761,6 +763,40 @@ export const VEHICLE_SPECS: Readonly<Record<string, VehicleSpec>> = {
     hasLightbar: false,
     hasRoofSign: false,
     stats: { speed: 1, acceleration: 3, handling: 5 },
+  },
+  radlader: {
+    id: 'radlader',
+    profileId: 'wheelLoader',
+    name: 'Radlader',
+    classId: 'construction',
+    classLabel: 'Radlader',
+    category: 'construction',
+    hasBucket: true,
+    actionHint: 'Schaufel heben (halten) / senken',
+    glb: '',
+    bodyColor: 0xf2a900,
+    length: 5.6,
+    halfWidth: 1.25,
+    halfLength: 2.8,
+    height: 3.1,
+    wheelBase: 2.7,
+    maxSpeed: 16,
+    reverseSpeed: 6,
+    accel: 4.8,
+    brake: 15,
+    rolling: 2.0,
+    drag: 0.04,
+    grip: 9.0,
+    steering: 1.1,
+    driftFactor: 0.55,
+    mass: 8500,
+    maxHealth: 320,
+    gearCount: 3,
+    engineTone: 0.62,
+    hasLightbar: false,
+    hasRoofSign: false,
+    stats: { speed: 1, acceleration: 2, handling: 3 },
+    seats: 1,
   },
   // ------------------------------------------------------------ Militär (v3.4)
   rhino: MILITARY_GROUND_SPECS.rhino,

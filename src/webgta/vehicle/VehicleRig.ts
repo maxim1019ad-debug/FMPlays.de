@@ -34,6 +34,7 @@ const MODERN_PROCEDURAL_IDS = new Set([
   'phantomX',
   'vulkan460',
   'sandfloh400',
+  'radlader',
 ]);
 
 /** Matrix eines Knotens relativ zu einer Wurzel (nur lokale TRS-Matrizen). */
@@ -1055,6 +1056,28 @@ export class VehicleRig {
     const doorGlass = new THREE.MeshStandardMaterial({ color: 0x16222c, roughness: 0.12, metalness: 0.4, transparent: true, opacity: 0.72, envMapIntensity: 1.4 });
     this.ownedMaterials.push(dark, warn, doorGlass);
 
+    if (spec.hasBucket) {
+      // Radlader: Hubarme + breite Schaufel, die stufenlos mit dem Hub steigt.
+      for (const side of [1, -1]) {
+        const arm = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.16, 1.3, 0.22)), dark);
+        arm.position.set(side * 0.72, 1.75, hl - 0.2);
+        arm.rotation.x = 0.32;
+        this.specialGroup.add(arm);
+      }
+      const bucketBack = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(2.05, 1.15, 0.18)), warn);
+      bucketBack.position.set(0, 0.98, hl + 1.05);
+      const bucketFloor = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(2.05, 0.16, 1.3)), dark);
+      bucketFloor.position.set(0, 0.42, hl + 1.62);
+      for (const side of [1, -1]) {
+        const cheek = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.16, 1.1, 1.3)), warn);
+        cheek.position.set(side * 0.95, 0.82, hl + 1.62);
+        this.liftGroup.add(cheek);
+      }
+      this.liftGroup.add(bucketBack, bucketFloor);
+      this.liftGroup.name = 'LoaderBucket';
+      this.specialGroup.add(this.liftGroup);
+    }
+
     if (spec.hasLift) {
       const mast = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.7, 1.9, 0.1)), dark);
       mast.position.set(0, 1.15, hl + 0.12);
@@ -1880,8 +1903,10 @@ export class VehicleRig {
     const wheelRadius =
       spec.id === 'piratGT' || spec.id === 'kometRS' || spec.id === 'phantomX'
         ? 0.34
-        : spec.id === 'ranger250' || spec.id === 'kompass280' || spec.id === 'kolibri45'
-          ? 0.42
+        : spec.id === 'radlader'
+          ? 0.58
+          : spec.id === 'ranger250' || spec.id === 'kompass280' || spec.id === 'kolibri45'
+            ? 0.42
           : spec.id === 'nomade300'
             ? 0.4
             : spec.id === 'sandfloh400'
@@ -2058,6 +2083,20 @@ export class VehicleRig {
       add(W * 0.7, 0.05, 0.05, 0, 0.32 + H * 0.34 + H * 0.2, L * 0.16, darkMat);
       add(0.6, 0.3, 0.08, 0, 0.32 + H * 0.16 + H * 0.1, L * 0.18, darkMat);
       for (const side of [1, -1]) add(0.16, 0.08, 0.05, side * W * 0.26, 0.32 + H * 0.34 + H * 0.12, L * 0.3, tailMat);
+    } else if (spec.id === 'radlader') {
+      // Radlader: gedrungene Maschine, Fahrerhaus hinten, Motorhaube, Hubarme vorn.
+      add(W * 0.92, H * 0.22, L * 0.86, 0, 0.62, 0, darkMat);
+      add(W * 0.96, H * 0.3, L * 0.46, 0, 0.62 + H * 0.3, -L * 0.08, this.bodyMaterial);
+      add(W * 0.78, H * 0.34, L * 0.32, 0, 0.62 + H * 0.3 + H * 0.36, -L * 0.12, this.bodyMaterial);
+      add(W * 0.7, H * 0.26, L * 0.28, 0, 0.62 + H * 0.3 + H * 0.36, -L * 0.12, this.glassMaterial);
+      add(W * 0.7, H * 0.28, 0.06, 0, 0.62 + H * 0.3 + H * 0.34, -L * 0.12 + L * 0.16, this.glassMaterial, -0.12);
+      add(W * 0.88, H * 0.26, L * 0.3, 0, 0.62 + H * 0.3 + H * 0.1, L * 0.28, this.bodyMaterial, 0.16);
+      add(W * 0.8, 0.16, 0.2, 0, 0.62, L * 0.48, darkMat);
+      add(W * 0.8, 0.16, 0.2, 0, 0.62, -L * 0.48, darkMat);
+      for (const side of [1, -1]) {
+        add(0.14, 0.18, L * 0.5, side * W * 0.42, H * 0.44, L * 0.24, darkMat);
+        add(0.1, 0.12, 0.08, side * (W * 0.5 + 0.02), 0.62 + H * 0.44, L * 0.34, tailMat);
+      }
     } else {
       // Kleinbus: hoher durchgehender Kasten mit Fensterband und Türen.
       add(W, H * 0.34, L * 0.96, 0, 0.36 + H * 0.17, 0, this.bodyMaterial);
@@ -2444,9 +2483,14 @@ export class VehicleRig {
     // Leichtes Wanken bei starkem Drift.
     this.bodyRoll.position.y = this.isTwoWheeler ? 0 : -this.suspensionDrop + Math.sin(this.time * 9) * 0.008 * Math.min(1, speedFrac * 3);
 
-    // Sonderteile: Gabelhub, Bustüren, Kippmulde, Fahrrad-Pedalieren.
+    // Sonderteile: Gabelhub, Schaufelhub, Bustüren, Kippmulde, Fahrrad-Pedalieren.
     if (this.spec.hasLift) {
       this.liftGroup.position.y = clamp(state.lift ?? 0, 0, 1) * 1.55;
+    }
+    if (this.spec.hasBucket) {
+      const lift = clamp(state.lift ?? 0, 0, 1);
+      this.liftGroup.position.y = lift * 1.75;
+      this.liftGroup.rotation.x = -lift * 0.18;
     }
     if (this.doorPanels.length > 0) {
       const open = state.doorsOpen === true;

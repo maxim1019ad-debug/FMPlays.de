@@ -545,7 +545,7 @@ export class CarVisuals {
 
       if (near) {
         this.lastNear[car.slot] = 1;
-        this.dummy.position.set(car.x, 0, car.z);
+        this.dummy.position.set(car.x, car.liftY ?? 0, car.z);
         this.dummy.rotation.set(0, car.heading, 0);
         this.dummy.scale.set(1, 1, 1);
         this.dummy.updateMatrix();
@@ -589,7 +589,7 @@ export class CarVisuals {
         const idx = kv.farCount;
         if (idx >= MAX_CARS) continue;
         kv.farCount = idx + 1;
-        this.dummy.position.set(car.x, 0, car.z);
+        this.dummy.position.set(car.x, car.liftY ?? 0, car.z);
         this.dummy.rotation.set(0, car.heading, 0);
         this.dummy.scale.set(1, 1, 1);
         this.dummy.updateMatrix();

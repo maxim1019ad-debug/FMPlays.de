@@ -118,6 +118,8 @@ import { PoliceSystem, WANTED_THRESHOLDS } from './police';
 import { PrisonSystem } from './police/PrisonSystem';
 import { EmergencySystem } from './emergency/EmergencySystem';
 import { findTireHit, type TireTarget } from './vehicle/tires';
+import { canBoardPassengers, canSmashLightProps } from './vehicle/attachments';
+import { LoaderCarrySystem } from './vehicle/LoaderCarrySystem';
 import {
   START_OWNED_VEHICLE,
   SaveManager,
@@ -1195,11 +1197,14 @@ async function boot(): Promise<void> {
     const active = vehicles.manager.active;
     const fx = active ? active.physics.x : player.controller.position.x;
     const fz = active ? active.physics.z : player.controller.position.z;
+    const smashProps = active !== null && canSmashLightProps(active.physics.spec);
     const boxes = world.colliders.queryAABB(fx - 160, fz - 160, fx + 160, fz + 160);
     vehicleColliders.length = 0;
     for (let i = 0; i < boxes.length; i += 1) {
       const box = boxes[i]!;
       if (box.kind === 'curb' || box.kind === 'ramp') continue;
+      // Kasten-LKW, Busse und Radlader fahren leichte Deko (Zäune, Tonnen, Schilder) ohne Tempo-Verlust um.
+      if (smashProps && box.kind === 'prop') continue;
       vehicleColliders.push(box);
     }
     vehicles.manager.setColliders(vehicleColliders);
@@ -1208,6 +1213,18 @@ async function boot(): Promise<void> {
   };
   refreshVehicleColliders();
   let vehicleColliderTimer = 0;
+  let busBoardTimer = 0;
+  // Radlader-Kisten auf der Baustelle im Kronenviertel (Block 13,1).
+  const loaderCarry = new LoaderCarrySystem({
+    scene: renderer.scene,
+    crates: [
+      { x: 276, z: -678 },
+      { x: 279, z: -676 },
+      { x: 282, z: -678 },
+    ],
+    groundHeight: (x, z) => world.getGroundHeight(x, z),
+    bus,
+  });
 
   const loop = new GameLoop();
   loop.maxFps = renderer.preset.maxFps;
@@ -1298,6 +1315,44 @@ async function boot(): Promise<void> {
       military?.fixedUpdate(dt);
       police.fixedUpdate(dt);
       traffic.fixedUpdate(dt);
+      loaderCarry.fixedUpdate(dt, vehicles.manager.active, traffic);
+      // Schwere Nutzfahrzeuge räumen leichte Deko ohne Tempo-Verlust um.
+      {
+        const heavy = vehicles.manager.active;
+        if (heavy && !heavy.physics.destroyed && heavy.physics.speed > 1.2 && canSmashLightProps(heavy.physics.spec)) {
+          const hp = heavy.physics;
+          const dirX = Math.sin(hp.heading);
+          const dirZ = Math.cos(hp.heading);
+          const reach = hp.spec.halfLength * 1.6;
+          const stepSize = Math.max(1.2, hp.spec.halfWidth);
+          for (let d = -reach * 0.5; d <= reach; d += stepSize) {
+            world.ram(hp.x + dirX * d, hp.z + dirZ * d, dirX, dirZ, hp.speed, hp.spec.halfWidth + 1.1);
+          }
+        }
+      }
+      // Busse nehmen Fußgänger auf, wenn sie langsam stehen und die Türen offen sind.
+      {
+        const busEntry = vehicles.manager.active;
+        const bp = busEntry && !busEntry.physics.destroyed ? busEntry.physics : null;
+        if (bp && canBoardPassengers(bp.spec, bp.speed, bp.doorsOpen)) {
+          busBoardTimer -= dt;
+          if (busBoardTimer <= 0) {
+            busBoardTimer = 0.7;
+            if (bp.passengers < (bp.spec.seats ?? 0)) {
+              const pedId = traffic.boardPedestrianNear(bp.x, bp.z, bp.spec.halfLength + 2.2);
+              if (pedId && bp.boardPassenger()) {
+                bus.emit('onNotification', {
+                  text: `Fahrgast eingestiegen (${bp.passengers}/${bp.spec.seats ?? 0})`,
+                  tone: 'info',
+                  durationMs: 1600,
+                });
+              }
+            }
+          }
+        } else {
+          busBoardTimer = 0.3;
+        }
+      }
       train?.fixedUpdate(dt);
       missions?.fixedUpdate(dt);
       storyMissions?.fixedUpdate(dt);
@@ -1738,7 +1793,9 @@ async function boot(): Promise<void> {
             ui.setVehicleExtra({
               pedalStamina: p.isBicycle ? p.pedalStamina : null,
               actionLabel: p.actionHint,
-              actionActive: p.spec.hasLift
+              actionActive: p.spec.hasBucket
+                ? p.lift > 0.05
+                : p.spec.hasLift
                 ? p.liftTarget > 0.5
                 : p.spec.hasTipper
                   ? p.bedTiltTarget > 0.1

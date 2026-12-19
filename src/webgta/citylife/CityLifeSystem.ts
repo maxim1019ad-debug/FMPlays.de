@@ -1279,7 +1279,7 @@ export class CityLifeSystem {
       }
       break;
     }
-    if (!onRamp) physics.y = 0;
+    if (!onRamp && !physics.bunnyHopActive) physics.y = 0;
   }
 
   private triggerSlowMo(): void {

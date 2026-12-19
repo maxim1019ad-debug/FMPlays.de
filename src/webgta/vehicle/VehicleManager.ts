@@ -332,7 +332,9 @@ export class VehicleManager {
       handbrake: this.input.isDown('handbrake'),
       nitro: this.input.isDown('sprint'),
     };
-    return this.driveInput.update(dt, raw, entry.physics.speed, entry.physics.spec.maxSpeed);
+    const state = this.driveInput.update(dt, raw, entry.physics.speed, entry.physics.spec.maxSpeed);
+    state.bucketHold = this.input.isDown('vehicleAction');
+    return state;
   }
 
   /** Aktuelle geglättete Fahr-Eingabe (für Debug/Anzeige). */
@@ -550,8 +552,12 @@ export class VehicleManager {
     if (this.input.wasPressed('cameraView') && this.active) {
       this.cycleCameraMode();
     }
-    // Sonderfunktion (Taste X / Touch-Knopf AKTION): Gabel, Mulde, Türen, Auflieger.
-    if (this.input.wasPressed('vehicleAction') && this.active) {
+    // Fahrrad: Bunny-Hop mit Sprungtaste (Leertaste / Touch).
+    if (this.active && this.active.physics.isBicycle && this.input.wasPressed('jump')) {
+      this.active.physics.hop();
+    }
+    // Sonderfunktion (Taste X bzw. E / Touch-Knopf AKTION): Gabel, Schaufel, Mulde, Türen, Auflieger.
+    if ((this.input.wasPressed('vehicleAction') || this.input.wasPressed('interact')) && this.active) {
       const entry = this.active;
       if (entry.physics.triggerAction()) {
         this.bus?.emit('onNotification', {
@@ -869,7 +875,8 @@ export class VehicleManager {
     trailerX: number;
     trailerZ: number;
     trailerHeading: number;
-    actionHint: string;
+          actionHint: string;
+      passengers: number;
     list: Array<{ id: string; name: string; x: number; z: number; template: boolean; health: number }>;
   } {
     const active = this.active;
@@ -905,6 +912,7 @@ export class VehicleManager {
       trailerZ: ap?.trailerPose.z ?? 0,
       trailerHeading: ap?.trailerPose.heading ?? 0,
       actionHint: ap?.actionHint ?? '',
+      passengers: ap?.passengers ?? 0,
       list: this.vehicles.map((v) => ({
         id: v.id,
         name: v.physics.spec.name,

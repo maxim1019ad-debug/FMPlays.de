@@ -409,6 +409,24 @@ export class PedestrianSim {
     return null;
   }
 
+  /** Bus nimmt einen Fußgänger auf: Person verschwindet aus der Simulation. */
+  boardAt(x: number, z: number, radius: number): string | null {
+    let best: Pedestrian | null = null;
+    let bestSq = radius * radius;
+    for (const ped of this.peds) {
+      if (!ped.active || ped.state === 'down') continue;
+      const dSq = (ped.x - x) ** 2 + (ped.z - z) ** 2;
+      if (dSq <= bestSq) {
+        bestSq = dSq;
+        best = ped;
+      }
+    }
+    if (!best) return null;
+    const id = best.id;
+    this.despawn(best);
+    return id;
+  }
+
   findPedAt(x: number, z: number, radius: number): Pedestrian | null {
     let best: Pedestrian | null = null;
     let bestSq = radius * radius;

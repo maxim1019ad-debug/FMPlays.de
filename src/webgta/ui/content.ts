@@ -9,7 +9,7 @@ import type { WeaponId } from '../core/events';
 export const GAME_TITLE = 'WEB GTA';
 export const GAME_SUBTITLE = 'NEON BAY';
 /** Spielversion (sichtbar im Start- und Pausenmenü); pro Update-Chat +0.1. */
-export const WEBGTA_VERSION = 'v6.7';
+export const WEBGTA_VERSION = 'v6.8';
 export const GAME_TAGLINE = 'Open-World-Action in Neon Bay';
 
 /** Fiktive Waffennamen – identisch mit player/playerConfig.ts. */
@@ -108,9 +108,13 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Radio-Sender weiter', 'R'],
       ['Radio stumm / an', 'M'],
       ['Kamera umschalten', 'V – Nah / Mittel / Fern / Ego (Cockpit) / Kino'],
-      ['Sonderfunktion (Gabel, Mulde, Türen, Auflieger)', 'X'],
+      ['Sonderfunktion (Gabel, Schaufel, Mulde, Türen, Auflieger)', 'X oder E (Handy: AKTION)'],
       ['U-Bahn ein-/aussteigen (an Stationen, Türen offen)', 'F'],
       ['Fahrrad treten', 'W / Gas – verbraucht Tritt-Ausdauer, Rollen erholt sie'],
+      ['Fahrrad Bunny-Hop', 'Leertaste (Handy: Sprung) – springt über Bordsteine und Hindernisse, kein Motorgeräusch, kein Drive-by'],
+      ['Radlader Schaufel', 'Aktion halten hebt die Schaufel stufenlos, loslassen senkt sie – hebt Autos und Holzkisten auf (Baustelle Kronenviertel)'],
+      ['Sattelzug', 'Auflieger mit X/E abkuppeln; er bleibt stehen. Nah an die Sattelkupplung fahren und erneut kuppeln. Schiebt Autos weg, langer Bremsweg'],
+      ['Kasten-LKW & Busse', 'Fahren Zäune, Tonnen und leichte Deko ohne Tempo-Verlust um. Bus: Türen mit X/E öffnen, langsam stehen – Fahrgäste steigen ein'],
     ],
   },
   {

@@ -70,7 +70,7 @@ test('Autohaus: alle 14 neuen Kauf-Fahrzeuge mit Preis, Auflieger/U-Bahn nicht k
     assert.ok(offer, `${id} fehlt im Autohaus`);
     assert.ok(offer.price > 0, `${id} ohne Preis`);
   }
-  assert.equal(VEHICLE_OFFERS.length, 39);
+  assert.equal(VEHICLE_OFFERS.length, 40);
   assert.ok(!VEHICLE_OFFERS.some((o) => o.specId === 'semiTrailer' || o.specId === 'ubahn'));
 
   const rich = getAutohausActions({ cash: 20000, owned: [] });

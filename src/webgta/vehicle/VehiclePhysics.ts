@@ -1,6 +1,9 @@
 import { clamp, getVehicleSpec, lerp, moveToward, type VehicleSpec } from './vehicleData';
 import {
+  BUNNY_HOP_GRAVITY,
+  BUNNY_HOP_VY,
   canCoupleTrailer,
+  stepBucketLift,
   stepPedalStamina,
   stepTrailerPose,
   twoWheelerLean,
@@ -41,6 +44,8 @@ export interface VehicleInputState {
   steer: number;
   handbrake: boolean;
   nitro: boolean;
+  /** Radlader: Aktion gehalten = Schaufel hebt, loslassen = senkt. */
+  bucketHold?: boolean;
 }
 
 /** Umgebung für den Physikschritt (Wetter). */
@@ -182,6 +187,10 @@ export class VehiclePhysics {
   /** Gabelstapler-Hub 0..1 (weich nachgeführt). */
   lift = 0;
   liftTarget = 0;
+  /** Fahrrad: Bunny-Hop gerade in der Luft. */
+  bunnyHopActive = false;
+  /** Bus: Anzahl aufgenommener Fahrgäste (0..seats). */
+  passengers = 0;
   /** Kipplaster-Mulde 0..1 (weich nachgeführt). */
   bedTilt = 0;
   bedTiltTarget = 0;
@@ -273,6 +282,8 @@ export class VehiclePhysics {
     this.pedaling = false;
     this.lift = 0;
     this.liftTarget = 0;
+    this.bunnyHopActive = false;
+    this.passengers = 0;
     this.bedTilt = 0;
     this.bedTiltTarget = 0;
     this.doorsOpen = false;
@@ -288,6 +299,10 @@ export class VehiclePhysics {
   triggerAction(): boolean {
     const spec = this.spec;
     if (this.destroyed || this.isTrailer) return false;
+    if (spec.hasBucket) {
+      this.lastActionMessage = this.liftTarget > 0.5 ? 'Schaufel senken (loslassen)' : 'Schaufel heben (Aktion halten)';
+      return true;
+    }
     if (spec.hasLift) {
       this.liftTarget = this.liftTarget > 0.5 ? 0 : 1;
       this.lastActionMessage = this.liftTarget > 0.5 ? 'Gabel hebt' : 'Gabel senkt';
@@ -325,6 +340,23 @@ export class VehiclePhysics {
   /** Hilfstext für die Sonderfunktion (leer = keine). */
   get actionHint(): string {
     return this.spec.actionHint ?? '';
+  }
+
+  /** Fahrrad-Bunny-Hop: kurzer Absprung am Boden (nur Fahrräder). */
+  hop(): boolean {
+    if (!this.isBicycle || this.destroyed || this.bunnyHopActive || this.y > 0.02) return false;
+    this.bunnyHopActive = true;
+    this.airborne = true;
+    this.vy = BUNNY_HOP_VY;
+    return true;
+  }
+
+  /** Bus: nimmt einen Fahrgast auf, wenn Plätze frei sind. */
+  boardPassenger(): boolean {
+    const seats = this.spec.seats ?? 0;
+    if (seats <= 0 || this.passengers >= seats) return false;
+    this.passengers += 1;
+    return true;
   }
 
   /** Beschleunigung (m/s²) für die visuelle Nickbewegung der Karosserie. */
@@ -697,7 +729,22 @@ export class VehiclePhysics {
       stepTrailerPose(this.trailerPose, hitchX, hitchZ, this.trailerHalfLength);
     }
     if (spec.hasLift) this.lift = moveToward(this.lift, this.liftTarget, 0.45 * safeDt);
+    if (spec.hasBucket) {
+      this.lift = stepBucketLift(this.lift, safeDt, input.bucketHold === true && !this.destroyed);
+      this.liftTarget = this.lift > 0.001 ? 1 : 0;
+    }
     if (spec.hasTipper) this.bedTilt = moveToward(this.bedTilt, this.bedTiltTarget, 0.5 * safeDt);
+    // Fahrrad-Bunny-Hop: senkrechte Bewegung in der Luft, dann Landung.
+    if (this.bunnyHopActive) {
+      this.y += this.vy * safeDt;
+      this.vy -= BUNNY_HOP_GRAVITY * safeDt;
+      if (this.y <= 0) {
+        this.y = 0;
+        this.vy = 0;
+        this.airborne = false;
+        this.bunnyHopActive = false;
+      }
+    }
 
     // ---------------------------------------------------------- Abgeleitete Werte
     this.vLong = this.vx * nSin + this.vz * nCos;

@@ -515,6 +515,7 @@ export const VEHICLE_OFFERS: readonly VehicleOffer[] = [
   { specId: 'kipplaster', name: 'Kipplaster', classLabel: 'Kipplaster', price: 8000 },
   { specId: 'traktor', name: 'Traktor', classLabel: 'Traktor', price: 4200 },
   { specId: 'gabelstapler', name: 'Gabelstapler', classLabel: 'Gabelstapler', price: 2500 },
+  { specId: 'radlader', name: 'Radlader', classLabel: 'Radlader', price: 6800 },
   // Neue Fahrzeuge (v3.9): Coupé, Pickup, Lieferwagen, Kleinbus, Naked Bike – komplett aus Code-Geometrie.
   { specId: 'piratGT', name: 'Pirat GT', classLabel: 'Sport-Coupé', price: 4200 },
   { specId: 'ranger250', name: 'Ranger 250', classLabel: 'Pickup', price: 3000 },

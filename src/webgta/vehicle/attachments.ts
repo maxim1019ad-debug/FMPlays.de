@@ -93,3 +93,72 @@ export const COUPLE_RANGE = 13;
 export function canCoupleTrailer(trailer: TrailerPose, hitchX: number, hitchZ: number): boolean {
   return Math.hypot(hitchX - trailer.x, hitchZ - trailer.z) <= COUPLE_RANGE;
 }
+
+/** Sattelzug: Auflieger bleibt beim Abkuppeln stehen (nur Kinematik, wenn gekuppelt). */
+export function trailerFollows(hitchCoupled: boolean): boolean {
+  return hitchCoupled;
+}
+
+/* ------------------------------------------------------------------ Fahrrad (Bunny-Hop) */
+
+/** Senkrechter Absprung beim Bunny-Hop in m/s. */
+export const BUNNY_HOP_VY = 4.4;
+/** Schwerkraft beim Bunny-Hop in m/s². */
+export const BUNNY_HOP_GRAVITY = 15;
+/** Maximale Hop-Höhe (m) für Anzeige/Tests. */
+export const BUNNY_HOP_MAX_HEIGHT = (BUNNY_HOP_VY * BUNNY_HOP_VY) / (2 * BUNNY_HOP_GRAVITY);
+
+/* ------------------------------------------------------------------ Radlader-Schaufel */
+
+/** Hebe-/Senkgeschwindigkeit der Schaufel (0..1 pro Sekunde, stufenlos). */
+export const BUCKET_SPEED = 0.55;
+/** Ab dieser Hubhöhe (0..1) nimmt die Schaufel Autos und Kisten auf. */
+export const BUCKET_GRAB_MIN_LIFT = 0.12;
+/** Maximales Fahrzeuggewicht, das der Radlader anheben kann (kg). */
+export const BUCKET_MAX_CAR_MASS = 3000;
+export const BUCKET_GRAB_RADIUS = 3.2;
+
+/** Stufenloser Schaufel-Hub: halten hebt, loslassen senkt (weich begrenzt). */
+export function stepBucketLift(lift: number, dt: number, hold: boolean): number {
+  const safeLift = Number.isFinite(lift) ? Math.min(1, Math.max(0, lift)) : 0;
+  const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(0.05, dt) : 0;
+  const dir = hold ? 1 : -1;
+  return Math.min(1, Math.max(0, safeLift + dir * BUCKET_SPEED * safeDt));
+}
+
+/** Kann die Schaufel bei dieser Höhe und Nähe ein Objekt aufnehmen? */
+export function canScoopObject(lift: number, distance: number, mass: number, maxMass = BUCKET_MAX_CAR_MASS): boolean {
+  return lift >= BUCKET_GRAB_MIN_LIFT && distance <= BUCKET_GRAB_RADIUS && mass <= maxMass;
+}
+
+/** Tragepunkt der Schaufel in Weltkoordinaten (vor dem Radlader, mit Hubhöhe). */
+export function bucketCarryPoint(
+  x: number,
+  z: number,
+  heading: number,
+  halfLength: number,
+  lift: number,
+): { x: number; z: number; y: number; heading: number } {
+  const reach = halfLength + 1.5;
+  const h = Math.min(1, Math.max(0, lift));
+  return {
+    x: x + Math.sin(heading) * reach,
+    z: z + Math.cos(heading) * reach,
+    y: 0.35 + h * 2.1,
+    heading,
+  };
+}
+
+/* ------------------------------------------------------------------ Schwere Nutzfahrzeuge */
+
+/** LKW/Bus/Radlader mit hoher Masse fährt leichte Deko (Zäune, Schilder, Tonnen) ohne Tempo-Verlust um. */
+export function canSmashLightProps(spec: { mass: number; category?: string }): boolean {
+  if (spec.mass < 6000) return false;
+  return spec.category === 'truck' || spec.category === 'bus' || spec.category === 'construction';
+}
+
+/** Bus nimmt Fußgänger auf, wenn er langsam steht und die Türen offen sind. */
+export function canBoardPassengers(spec: { category?: string; seats?: number; doorCount?: number }, speed: number, doorsOpen: boolean): boolean {
+  if (spec.category !== 'bus' || !spec.doorCount || (spec.seats ?? 0) <= 0) return false;
+  return doorsOpen && Math.abs(speed) <= 1.5;
+}
