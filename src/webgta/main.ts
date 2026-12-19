@@ -351,8 +351,10 @@ async function boot(): Promise<void> {
   // Ohne manuell gespeichertes Preset das erkannte Start-Preset in die Einstellungen schreiben,
   // damit automatische Spielstände es nicht später durch den Standardwert („medium“) ersetzen.
   if (storedPreset === null) {
+    // Nur das Preset ablegen, keinen Spielstand anlegen: sonst zeigt das Startmenü
+    // beim ersten Besuch fälschlich „Weiter“/„Story fortsetzen“.
     save.updateSettings({ preset: initialPreset });
-    save.save('settings');
+    storePreset(initialPreset);
   }
 
   let renderer: GameRenderer;

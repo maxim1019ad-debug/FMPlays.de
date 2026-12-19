@@ -732,6 +732,7 @@ const MISSION_SCRIPT_NAMES: Readonly<Record<MissionId, { title: string; contact:
 };
 
 export function missionStartedScripts(missionId: MissionId): PhoneScript[] {
+  if (!Object.prototype.hasOwnProperty.call(MISSION_SCRIPT_NAMES, missionId)) return [];
   const info = MISSION_SCRIPT_NAMES[missionId];
   const map: Record<MissionId, Omit<PhoneScript, 'id' | 'threadId' | 'senderName'>> = {
     race: {
@@ -766,6 +767,7 @@ export function missionStartedScripts(missionId: MissionId): PhoneScript[] {
 }
 
 export function missionCompletedScripts(missionId: MissionId): PhoneScript[] {
+  if (!Object.prototype.hasOwnProperty.call(MISSION_SCRIPT_NAMES, missionId)) return [];
   const info = MISSION_SCRIPT_NAMES[missionId];
   const texts: Record<MissionId, string> = {
     race: 'Sauberer Lauf bei der Küstenjagd! Die Kohle ist unterwegs. Nächstes Mal vielleicht Platz 1.',

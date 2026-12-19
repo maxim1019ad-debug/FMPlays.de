@@ -17,7 +17,7 @@ import { renderCareerPhoneApp } from '../career/CareerUi';
 import type { CollectionMapArea } from '../collections/collectionData';
 import { searchRadiusForLevel } from '../police/gtaSearch';
 import { VEHICLE_SPECS } from '../vehicle/vehicleData';
-import { MISSION_DEFS, MISSION_ORDER, type MissionId } from '../missions/types';
+import { MISSION_DEFS, MISSION_ORDER, isMissionId } from '../missions/types';
 import { STORY_CHAPTERS } from '../story/storyData';
 import { isStoryMissionId } from '../story/missions/storyMissionsData';
 import { isLandMissionId } from '../landstory/landStoryData';
@@ -492,8 +492,10 @@ export class PhoneUi {
     window.addEventListener('resize', this.handleResize);
     this.unsubscribers.push(
       options.bus.on('onMissionUpdate', ({ missionId, status }) => {
-        if (status === 'started') this.deliverScripts(missionStartedScripts(missionId as MissionId));
-        else if (status === 'completed') this.deliverScripts(missionCompletedScripts(missionId as MissionId));
+        // Stadtleben-Events nutzen denselben Kanal mit IDs wie „event-robbery“ – dafür gibt es keine Handy-Skripte.
+        if (!isMissionId(missionId)) return;
+        if (status === 'started') this.deliverScripts(missionStartedScripts(missionId));
+        else if (status === 'completed') this.deliverScripts(missionCompletedScripts(missionId));
       }),
       options.bus.on('onStoryMissionUpdate', ({ missionId, status }) => {
         if (!isStoryMissionId(missionId)) return;
@@ -519,7 +521,7 @@ export class PhoneUi {
       }),
     );
 
-    this.syncFromSave(false);
+    this.syncFromSave(false, false);
     options.onBadgeChange(unreadCount(this.save.phone));
   }
 
@@ -727,7 +729,7 @@ export class PhoneUi {
   }
 
   /** Nachrichten, Kontakte, Story-Kapitel und Wohnungen aus dem Spielstand nachziehen. */
-  private syncFromSave(allowWelcome: boolean): void {
+  private syncFromSave(allowWelcome: boolean, allowPersist = true): void {
     let phone = this.save.phone;
     const original = phone;
     const at = Date.now();
@@ -820,7 +822,7 @@ export class PhoneUi {
         messages: phone.messages,
         contacts: phone.contacts,
       });
-      if (persist) this.save.save('phone');
+      if (persist && allowPersist) this.save.save('phone');
       this.opts.onBadgeChange(unreadCount(this.save.phone));
     }
   }

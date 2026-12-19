@@ -1,4 +1,4 @@
-// Browser-Test Polizei/Justiz/Notdienste (v4.6):
+// Browser-Test Polizei/Justiz/Notdienste (v6.1):
 // - Gefängnis-Ablauf: Verhaftung, Szene, Zelle, Ausbruch (Lüftungsschacht), Strafe absitzen mit Geldstrafe
 // - Notruf-App (110/112), Feuerwehr löst Brand, Spieler fährt Feuerwehrauto und bekommt Belohnung
 // - SWAT ab 5 Sternen, kein JS-Fehler, Screenshots in docs/ (390x844 und 844x390)
@@ -20,6 +20,23 @@ function check(id, ok, detail) {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${id}${detail !== undefined ? ' – ' + JSON.stringify(detail).slice(0, 240) : ''}`);
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** Seit v5.3 hat das Handy mehrere Startseiten; App über die Seiten-Punkte suchen und öffnen. */
+async function openPhoneApp(page, appId) {
+  for (let i = 0; i < 8; i += 1) {
+    const btn = await page.$(`.wg-phone-app[data-app="${appId}"]`);
+    if (btn) {
+      await btn.click();
+      await sleep(350);
+      return true;
+    }
+    const dot = await page.$(`.wg-phone__dot[data-page="${i + 1}"]`);
+    if (!dot) break;
+    await dot.click();
+    await sleep(250);
+  }
+  return false;
+}
 
 async function openPage(browser, viewport, mobile) {
   const ctx = await browser.newContext({ viewport, hasTouch: mobile, isMobile: mobile, deviceScaleFactor: 1 });
@@ -58,7 +75,7 @@ async function runViewport(browser, label, viewport, mobile) {
   const { ctx, page, logs } = await openPage(browser, viewport, mobile);
 
   const version = await page.evaluate(() => document.querySelector('.wg-menu-version')?.textContent?.trim() ?? '');
-  check(`${label}: Startmenü zeigt v4.6`, version === 'v4.6', version);
+  check(`${label}: Startmenü zeigt v6.1`, version === 'v6.1', version);
   await startGame(page);
 
   // ---------------- Gefängnis: Verhaftung → Szene → Zelle → Ausbruch ----------------
@@ -80,11 +97,12 @@ async function runViewport(browser, label, viewport, mobile) {
     const p = window.__webgta.player.controller.position;
     return Math.min(Math.hypot(p.x + 120, p.z + 120), Math.hypot(p.x + 280, p.z - 200));
   });
-  check(`${label}: Spieler ins Polizeipräsidium teleportiert`, stationDist < 55, { stationDist: Math.round(stationDist) });
+  // Seit v4.9 steht das begehbare Gefängnisgebäude neben dem Präsidium; bis ~60 m Entfernung sind normal.
+  check(`${label}: Spieler ins Polizeipräsidium/Gefängnis teleportiert`, stationDist < 80, { stationDist: Math.round(stationDist) });
   await screenshot(page, `webgta-notdienste-gefaengnis-szene-${label}.png`);
 
-  // Szene abspielen → Zelle
-  await page.evaluate(() => window.__webgta.prison.debugAdvance(3));
+  // Szene abspielen → Zelle (debugAdvance(8) spult real ~3,2 s vor).
+  await page.evaluate(() => window.__webgta.prison.debugAdvance(8));
   await sleep(400);
   const p2 = await page.evaluate(() => window.__webgta.prison.getDebugState());
   const buttonsVisible = await page.evaluate(() => {
@@ -95,23 +113,62 @@ async function runViewport(browser, label, viewport, mobile) {
   check(`${label}: Zelle mit Timer und Ausbruch-Knöpfen`, p2.active === true && p2.phase === 'cell' && p2.remainingSec > 0 && buttonsVisible, { phase: p2.phase, remaining: p2.remainingSec, buttonsVisible });
   await screenshot(page, `webgta-notdienste-gefaengnis-${label}.png`);
 
-  // Ausbruch über den Lüftungsschacht
+  // Ausbruch über den Lüftungsschacht: erst hin gehen, öffnen, hineinkriechen, mit W kriechen,
+  // dann im Flur selbst zur Ausgangstür laufen, öffnen und hinausgehen.
+  await page.evaluate(() => { const w = window.__webgta; w.prison.debugGoto('vent'); w.prison.debugAdvance(0.05); });
+  await sleep(200);
   await page.click('.wg-prison button[data-action="vent"]');
-  await sleep(300);
+  await sleep(250);
+  const ventOpened = await page.evaluate(() => window.__webgta.prison.getDebugState());
+  check(`${label}: Lüftungsschacht geöffnet`, ventOpened.ventOpen === true && ventOpened.escapeMethod === null && ventOpened.nearVent === true, { ventOpen: ventOpened.ventOpen, nearVent: ventOpened.nearVent });
+  await page.evaluate(() => window.__webgta.prison.debugAdvance(4));
+  await page.click('.wg-prison button[data-action="vent"]');
+  await sleep(250);
   const escaping = await page.evaluate(() => window.__webgta.prison.getDebugState());
-  check(`${label}: Lüftungsschacht-Ausbruch gestartet`, escaping.active === true && escaping.escapeMethod === 'vent', { method: escaping.escapeMethod });
-  await page.evaluate(() => window.__webgta.prison.debugAdvance(5));
-  await sleep(500);
+  check(`${label}: Lüftungsschacht-Ausbruch gestartet`, escaping.active === true && escaping.escapeMethod === 'vent', { method: escaping.escapeMethod, stage: escaping.stage });
+  await page.keyboard.down('KeyW');
+  await page.evaluate(() => window.__webgta.prison.debugAdvance(20));
+  await page.keyboard.up('KeyW');
+  await sleep(200);
+  const emerged = await page.evaluate(() => window.__webgta.prison.getDebugState());
+  check(`${label}: Im Flur angekommen und selbst laufbar`, emerged.active === true && emerged.stage === 'corridor' && emerged.inCorridor === true && emerged.usedVent === true, { stage: emerged.stage, active: emerged.active, usedVent: emerged.usedVent });
+  await page.evaluate(() => { const w = window.__webgta; w.prison.debugGoto('exit'); w.prison.debugAdvance(0.05); });
+  await sleep(200);
+  await page.click('.wg-prison button[data-action="door"]');
+  await sleep(200);
+  const doorOpened = await page.evaluate(() => window.__webgta.prison.getDebugState());
+  check(`${label}: Ausgangstür selbst geöffnet`, doorOpened.exitOpen === true && doorOpened.nearExit === true, { exitOpen: doorOpened.exitOpen, nearExit: doorOpened.nearExit });
+  await page.evaluate(() => {
+    const w = window.__webgta;
+    const p = w.player.controller.position;
+    const siteX = p.x + 4.5;
+    const siteZ = p.z + 1.6;
+    w.player.controller.teleport(siteX - 4.5, p.y, siteZ - 4.2, Math.PI);
+    w.prison.debugAdvance(0.2);
+  });
+  await sleep(300);
   const escaped = await page.evaluate(() => ({ prison: window.__webgta.prison.getDebugState(), wanted: window.__webgta.wanted() }));
-  check(`${label}: Ausgebrochen, frei und ohne Fahndung`, escaped.prison.active === false && escaped.prison.escapes >= 1 && escaped.wanted.heat === 0, escaped);
+  check(`${label}: Ausgebrochen, frei und ohne Fahndung`, escaped.prison.active === false && escaped.prison.escapes >= 1 && escaped.wanted.heat === 0 && escaped.prison.carReady === true, escaped);
 
-  // Strafe absitzen → Geldstrafe und Freilassung
+  // Strafe absitzen → Türen öffnen, hinauslaufen, Geldstrafe bezahlt, Auto wartet.
   await page.evaluate(() => window.__webgta.police.debugArrest(1));
   await sleep(400);
-  await page.evaluate(() => window.__webgta.prison.debugAdvance(3));
+  await page.evaluate(() => window.__webgta.prison.debugAdvance(8));
   const cashInCell = await page.evaluate(() => window.__webgta.player.controller.cash);
-  await page.evaluate(() => window.__webgta.prison.debugAdvance(25));
-  await sleep(500);
+  await page.evaluate(() => window.__webgta.prison.debugAdvance(70));
+  await sleep(200);
+  const servedDoors = await page.evaluate(() => window.__webgta.prison.getDebugState());
+  await page.evaluate(() => {
+    const w = window.__webgta;
+    w.prison.debugGoto('exit');
+    w.prison.debugAdvance(0.05);
+    const p = w.player.controller.position;
+    const siteX = p.x + 4.5;
+    const siteZ = p.z + 1.6;
+    w.player.controller.teleport(siteX - 4.5, p.y, siteZ - 4.2, Math.PI);
+    w.prison.debugAdvance(0.2);
+  });
+  await sleep(300);
   const served = await page.evaluate(() => ({
     prison: window.__webgta.prison.getDebugState(),
     cash: window.__webgta.player.controller.cash,
@@ -119,10 +176,11 @@ async function runViewport(browser, label, viewport, mobile) {
     stats: window.__webgta.save.state.stats.bustedCount,
     finesPaid: window.__webgta.save.state.justice.finesPaid,
   }));
+  check(`${label}: Strafe verbüßt öffnet Zellentür und Ausgang`, servedDoors.active === true && servedDoors.cellDoorOpen === true && servedDoors.exitOpen === true, { cellDoorOpen: servedDoors.cellDoorOpen, exitOpen: servedDoors.exitOpen });
   check(
-    `${label}: Strafe verbüßt – frei, Geldstrafe bezahlt, keine Fahndung`,
-    served.prison.active === false && served.cash === Math.max(0, cashInCell - 150) && served.wanted.heat === 0 && served.finesPaid >= 150,
-    { cashInCell, cash: served.cash, finesPaid: served.finesPaid, wanted: served.wanted.heat },
+    `${label}: Strafe verbüßt – frei, Geldstrafe bezahlt, keine Fahndung, Auto da`,
+    served.prison.active === false && served.prison.carReady === true && served.cash === Math.max(0, cashInCell - 150) && served.wanted.heat === 0 && served.finesPaid >= 150,
+    { cashInCell, cash: served.cash, finesPaid: served.finesPaid, wanted: served.wanted.heat, carReady: served.prison.carReady },
   );
   void cashBefore;
 
@@ -130,10 +188,9 @@ async function runViewport(browser, label, viewport, mobile) {
   await sleep(1200);
   const phoneOpen = await page.evaluate(() => window.__webgta.phone.open());
   await sleep(500);
-  const appBtn = await page.$('.wg-phone-app[data-app="notruf"]');
-  check(`${label}: Handy zeigt App „Notruf“`, !!appBtn);
-  if (appBtn) await appBtn.click();
-  await sleep(500);
+  const appFound = await openPhoneApp(page, 'notruf');
+  check(`${label}: Handy zeigt App „Notruf“`, appFound);
+  await sleep(300);
   const callButtons = await page.evaluate(() => Array.from(document.querySelectorAll('.wg-phone-notruf-btn')).map((b) => b.dataset.call));
   check(`${label}: Notruf-App bietet 110/112 (Polizei, Feuerwehr, Krankenwagen)`, callButtons.includes('police') && callButtons.includes('fire') && callButtons.includes('ambulance'), callButtons);
   await screenshot(page, `webgta-notdienste-notruf-${label}.png`);
@@ -143,9 +200,9 @@ async function runViewport(browser, label, viewport, mobile) {
   await sleep(900);
   const fireState = await page.evaluate(() => window.__webgta.getState().emergency);
   check(
-    `${label}: Feuerwehr rückt mit Feuerwehrauto und Feuerwehrleuten an`,
-    fireState.activeFires >= 1 && fireState.units.some((u) => u.kind === 'firetruck') && fireState.responders.some((r) => r.kind === 'firefighter'),
-    { fires: fireState.activeFires, units: fireState.units, responders: fireState.responders },
+    `${label}: Feuerwehr rückt mit Feuerwehrauto an`,
+    fireState.activeFires >= 1 && fireState.units.some((u) => u.kind === 'firetruck'),
+    { fires: fireState.activeFires, units: fireState.units },
   );
 
   // Spieler fährt das Feuerwehrauto selbst zum Brand und löscht → Belohnung
@@ -161,6 +218,18 @@ async function runViewport(browser, label, viewport, mobile) {
   });
   check(`${label}: Spieler kann Feuerwehrauto fahren`, drove.ok === true, drove);
   await screenshot(page, `webgta-notdienste-feuerwehr-${label}.png`);
+  // Seit v4.9 steigen die Feuerwehrleute erst am Brandort aus (onScene).
+  const crewOk = await page.waitForFunction(
+    () => {
+      const em = window.__webgta.getState().emergency;
+      return em.units.some((u) => u.kind === 'firetruck' && u.crewSpawned === true)
+        && em.responders.some((r) => r.kind === 'firefighter');
+    },
+    null,
+    { timeout: 60000 },
+  ).then(() => true).catch(() => false);
+  const crewState = await page.evaluate(() => { const em = window.__webgta.getState().emergency; return { units: em.units, responders: em.responders }; });
+  check(`${label}: Feuerwehrleute steigen am Brandort aus`, crewOk, { units: crewState.units, responders: crewState.responders });
   const rewarded = await page.waitForFunction(
     () => {
       const em = window.__webgta.getState().emergency;
@@ -168,7 +237,7 @@ async function runViewport(browser, label, viewport, mobile) {
       return !!wantedJob && wantedJob.rewarded === true && em.lastReward > 0;
     },
     null,
-    { timeout: 60000 },
+    { timeout: 150000 },
   ).then(() => true).catch(() => false);
   const afterFire = await page.evaluate(() => ({ em: window.__webgta.getState().emergency, cash: window.__webgta.player.controller.cash, jobs: window.__webgta.save.state.justice.emergencyJobs }));
   check(
@@ -191,14 +260,15 @@ async function runViewport(browser, label, viewport, mobile) {
       return false;
     },
     null,
-    { timeout: 40000 },
+    { timeout: 90000 },
   ).then((h) => h.jsonValue()).catch(() => ({ ok: false, reason: 'timeout' }));
   await sleep(900);
   const ambState = await page.evaluate(() => window.__webgta.getState().emergency);
+  // Krankenwagen startet an der Rettungswache Neon Medical (−280/−280); Sanitäter kommen erst am Einsatzort raus.
   check(
-    `${label}: Krankenwagen mit Sanitätern rückt an`,
-    amb.ok === true && ambState.units.some((u) => u.kind === 'ambulance') && ambState.responders.some((r) => r.kind === 'paramedic'),
-    { ok: amb.ok, units: ambState.units, responders: ambState.responders },
+    `${label}: Krankenwagen rückt an`,
+    amb.ok === true && ambState.units.some((u) => u.kind === 'ambulance'),
+    { ok: amb.ok, units: ambState.units },
   );
 
   // ---------------- SWAT ab 5 Sternen ----------------

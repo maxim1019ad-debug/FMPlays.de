@@ -80,3 +80,17 @@ fehlen Chromium-Systembibliotheken, dann im Cloud-Browser mit `window.__webgta.c
 
 ## KI-Gespräche und echte Stimmen (v5.0)
 Kein eigenes e2e-Skript in dieser Runde. Der Browser-Test lief im Cloud-Browser (Preview-Tools, Dev-Server Port 3009, Software-Renderer): Startmenü v5.0, KI-Schalter + Warnung + Stimmen-Slider, KI an → WebLLM/Modell-Ladevorgang bis 96 % und Fehler-Toast im Cloud-Browser (kein echtes WebGPU), danach sofortiger Rückfall auf den festen Satz im Mara-Dialog, Story-Dialog mit Untertitel, „▶ Stimme“-Knopf und Abruf `voice_mara.mp3` (200). Die Versionschecks aller e2e-Skripte wurden auf v5.0 angepasst.
+
+## Tages-Volltest #2 (v6.5): `e2e/webgta-daily.mjs`
+
+`webgta-daily.mjs` prüft in drei Viewports (390×844, 844×390, 1280×800) Startmenü/Version (erster
+Besuch ohne „Weiter“), Grafikstufen, Speichern/Laden, Bewegung zu Fuß/Auto, Leben/Schaden, HUD,
+freie Missionen mit Belohnung, Läden/Autohaus/Werkstatt/Safehouse, Gefängnis (Szene, Bestechung,
+Strafe absitzen, Türen öffnen, hinauslaufen, Auto vor der Wache), Fallschirm, Navi/Karte, Story mit
+allen 6 Kapiteln und 17 Story-Missionen (Teleport nur zum Start, keine Polizei/Fahndung),
+Entscheidungen, Ende und Galerie. Screenshots unter `WEBGTA_OUT`.
+
+- `webgta-notdienste.mjs` (v6.5): Gefängnis-Ausbruch spielbar (Schacht öffnen, mit W kriechen, im
+  Flur zur Ausgangstür, öffnen, hinauslaufen), Strafe absitzen mit Auto, Bestechung, Notruf-App,
+  Feuerwehr fährt selbst zum Brand und löscht, SWAT; Krankenwagen-Wartezeit 150 s (Software-Renderer).
+- `webgta-events.mjs` (v6.5): Stunt-Rampen-Prüfung `>= 6`, Console-Filter für abgebrochene Bild-Assets.

@@ -1,4 +1,4 @@
-// Browser-Test Stadtleben (v4.6): Zufallsereignis (Ladenüberfall starten, Räuber ausschalten,
+// Browser-Test Stadtleben (v6.1): Zufallsereignis (Ladenüberfall starten, Räuber ausschalten,
 // Belohnung), Stunt-Sprung an einer Rampe, verstecktes Paket einsammeln. Zwei Handy-Formate,
 // Screenshots unter docs/. Voraussetzungen wie in e2e/README.md.
 import { chromium } from 'playwright';
@@ -29,7 +29,8 @@ async function openPage(browser, viewport, mobile) {
   await ctx.route(/\.(webp|jpg|jpeg|png|hdr|exr|mp3|ogg|wav)$/i, (route) => route.abort());
   const page = await ctx.newPage();
   const logs = { consoleErrors: [], pageErrors: [], httpErrors: [] };
-  page.on('console', (m) => { if (m.type() === 'error') logs.consoleErrors.push(m.text().slice(0, 240)); });
+  // Abgebrochene Bild-Assets (Test spart Ladezeit) erzeugen erwartete „Failed to load resource“-Meldungen.
+  page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|Couldn't load texture/.test(m.text())) logs.consoleErrors.push(m.text().slice(0, 240)); });
   page.on('pageerror', (e) => logs.pageErrors.push(String(e).slice(0, 240)));
   page.on('response', (r) => { if (r.status() >= 400) logs.httpErrors.push(`${r.status()} ${r.url()}`); });
   await page.goto(BASE_URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
@@ -43,7 +44,7 @@ async function runViewport(browser, label, viewport, mobile) {
   const shot = (name) => path.join(ROOT, 'docs', `webgta-events-${name}-${label}.png`);
 
   const version = await page.evaluate(() => document.querySelector('.wg-menu-version')?.textContent?.trim() ?? '');
-  check(`${label}: Startmenü zeigt v4.6`, version === 'v4.6', version);
+  check(`${label}: Startmenü zeigt v6.1`, version === 'v6.1', version);
 
   await page.evaluate(() => document.querySelector('.wg-start-new')?.click());
   await page.waitForFunction(() => window.__webgta.ui?.isPlaying === true, null, { timeout: 30000 });
@@ -51,9 +52,9 @@ async function runViewport(browser, label, viewport, mobile) {
   await page.evaluate(() => document.querySelector('.wg-tutorial__close')?.click());
   await sleep(300);
 
-  // 1) Stadtleben-Daten: 6 Rampen, 20 Pakete, Zähler im HUD.
+  // 1) Stadtleben-Daten: mindestens 6 Rampen, 20 Pakete, Zähler im HUD.
   const base = await page.evaluate(() => window.__webgta.citylife.getState());
-  check(`${label}: 6 Stunt-Rampen, 0/20 Pakete`, base.ramps === 6 && base.total === 20 && base.packages === 0, { ramps: base.ramps, total: base.total });
+  check(`${label}: Stunt-Rampen (>= 6), 0/20 Pakete`, base.ramps >= 6 && base.total === 20 && base.packages === 0, { ramps: base.ramps, total: base.total });
   const counter = await page.locator('.wg-citylife-packages').first().textContent();
   check(`${label}: Paket-Zähler im HUD`, /0\/20/.test(counter ?? ''), counter);
 
@@ -70,6 +71,8 @@ async function runViewport(browser, label, viewport, mobile) {
   await page.screenshot({ path: shot('paket') });
 
   // 3) Stunt-Sprung an der Lagunen-Rampe (200,440, yaw 0 -> Auffahrt +X).
+  // Automatische Rennen/Events (ab 40 s Spielzeit) vorher wegräumen, damit sie nicht dazwischenfunken.
+  await page.evaluate(() => window.__webgta.citylife.dismissChallenge?.());
   await page.evaluate(() => {
     const gta = window.__webgta;
     const entry = gta.vehicles.spawnVehicle('kestrel240', 191, 440, Math.PI / 2);
@@ -79,21 +82,20 @@ async function runViewport(browser, label, viewport, mobile) {
     entry.physics.vz = 0;
     entry.physics.heading = Math.PI / 2;
   });
-  let stunt = null;
-  for (let i = 0; i < 120; i += 1) {
-    await sleep(150);
-    const state = await page.evaluate(() => window.__webgta.citylife.getState());
-    if (state?.lastStunt) { stunt = state.lastStunt; break; }
-  }
-  check(`${label}: Stunt-Sprung gelandet und gewertet`, !!stunt && stunt.points > 0, stunt);
+  // Software-Renderer läuft langsam: großzügig auf die Landung warten statt feste Schleife.
+  await page.waitForFunction(() => !!window.__webgta.citylife.getState()?.lastStunt, null, { timeout: 90000 }).catch(() => {});
+  const stuntState = await page.evaluate(() => window.__webgta.citylife.getState());
+  const stunt = stuntState?.lastStunt ?? null;
+  check(`${label}: Stunt-Sprung gelandet und gewertet`, !!stunt && stunt.points > 0, { stunt, state: { jump: stuntState?.stunt, event: stuntState?.event, challenge: stuntState?.challenge } });
   const citySave = await page.evaluate(() => JSON.parse(localStorage.getItem('nebelhafen.save.v1') ?? '{}').citylife ?? {});
   check(`${label}: Stunt-Rekord im Save`, (citySave.stuntBestScore ?? 0) > 0 && (citySave.stuntsLanded ?? 0) >= 1, { best: citySave.stuntBestScore, landed: citySave.stuntsLanded });
   await page.screenshot({ path: shot('stunt') });
 
   // 4) Ladenüberfall starten, Panel/Karte prüfen, Räuber mit Schüssen ausschalten.
   await page.evaluate(() => window.__webgta.vehicles.exitVehicle());
+  await page.evaluate(() => window.__webgta.citylife.dismissChallenge?.());
   await page.evaluate(() => window.__webgta.citylife.startEvent('storeRobbery'));
-  await sleep(500);
+  await sleep(600);
   const evState = await page.evaluate(() => window.__webgta.citylife.getState());
   check(`${label}: Ladenüberfall gestartet`, evState?.event?.kind === 'storeRobbery', evState?.event);
   const panelVisible = await page.locator('.wg-citylife-panel').first().isVisible();

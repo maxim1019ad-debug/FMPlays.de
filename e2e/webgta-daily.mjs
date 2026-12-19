@@ -157,7 +157,7 @@ async function main() {
       cards: document.querySelectorAll('.wg-story-gallery-card').length,
       locked: document.querySelectorAll('.wg-story-gallery-card.is-locked').length,
     }));
-    check('Enden-Galerie öffnet mit 3 gesperrten Enden', 'Start', gallery.open && gallery.cards === 3 && gallery.locked === 3, gallery);
+    check('Enden-Galerie öffnet mit 5 gesperrten Enden', 'Start', gallery.open && gallery.cards === 5 && gallery.locked === 5, gallery);
     await click(page, '[data-wg-story-action="close-gallery"]');
     await sleep(250);
 
@@ -203,11 +203,15 @@ async function main() {
     const stam0 = await page.evaluate(() => window.__webgta.player.controller.stamina);
     await page.keyboard.down('ShiftLeft');
     await page.keyboard.down('KeyW');
-    await sleep(1200);
+    // Software-Renderer: auf den ersten Sprint-Frame warten statt fester Pause.
+    const sprintOk = await page.waitForFunction(
+      (s0) => { const c = window.__webgta.player.controller; return c.sprinting === true && c.stamina < s0; },
+      stam0, { timeout: 10000 },
+    ).then(() => true).catch(() => false);
     const stamSprint = await page.evaluate(() => ({ stamina: window.__webgta.player.controller.stamina, sprinting: window.__webgta.player.controller.sprinting }));
     await page.keyboard.up('KeyW');
     await page.keyboard.up('ShiftLeft');
-    check('Free Roam: Sprinten senkt Ausdauer', 'Free Roam', stamSprint.sprinting === true && stamSprint.stamina < stam0, { stam0, stamSprint });
+    check('Free Roam: Sprinten senkt Ausdauer', 'Free Roam', sprintOk && stamSprint.sprinting === true && stamSprint.stamina < stam0, { stam0, stamSprint });
 
     // Bei ~2 fps im Software-Renderer: Taste halten und auf den Zustandswechsel warten.
     await page.keyboard.down('Space');
@@ -324,19 +328,104 @@ async function main() {
     const wastedAfter = await page.evaluate(() => { const w = window.__webgta; const c = w.player.controller; return { cash: c.cash, health: c.health, dead: c.dead, x: c.position.x, z: c.position.z }; });
     check('Free Roam: Wasted setzt zurück (Krankenhaus, Geld weg, Leben voll)', 'Free Roam', wastedUi.cash < wasted.before.cash && /WASTED/.test(wastedUi.outcome) && wastedAfter.cash < wasted.before.cash && wastedAfter.health > 50 && wastedAfter.dead === false, { wasted, wastedUi, wastedAfter });
 
-    // Busted: echte Verhaftungslogik (Geldstrafe, Polizeiwache, HUD-Overlay)
-    const bustedBefore = await page.evaluate(() => {
+    // Gefängnis: Verhaftung führt in die Zelle, Bestechung kauft sofort frei.
+    await page.evaluate(() => {
       const w = window.__webgta; const c = w.player.controller;
       c.addCash(500);
-      return { cash: c.cash, x: c.position.x, z: c.position.z };
+      w.police.debugArrest(1);
     });
-    await page.evaluate(() => { window.__webgta.police.triggerBusted(); });
-    await sleep(700);
-    const bustedAfter = await page.evaluate(() => {
-      const w = window.__webgta; const c = w.player.controller;
-      return { cash: c.cash, x: c.position.x, z: c.position.z, dead: c.dead, outcome: document.querySelector('.wg-outcome')?.textContent ?? '', toasts: Array.from(document.querySelectorAll('.wg-toast')).map((t) => t.textContent) };
+    await sleep(600);
+    const arrestState = await page.evaluate(() => {
+      const w = window.__webgta;
+      return { prison: w.prison.getDebugState(), overlay: document.querySelector('.wg-prison')?.hidden === false, cash: w.player.controller.cash };
     });
-    check('Free Roam: Busted (Geldstrafe, Polizeiwache, HUD-Overlay)', 'Free Roam', bustedAfter.cash < bustedBefore.cash && /BUSTED/.test(bustedAfter.outcome) && Math.hypot(bustedAfter.x - bustedBefore.x, bustedAfter.z - bustedBefore.z) > 10 && bustedAfter.dead === false, { bustedBefore, bustedAfter });
+    check('Gefängnis: Verhaftung startet Szene im Polizeipräsidium', 'Gefängnis', arrestState.prison.active === true && arrestState.prison.phase === 'scene' && arrestState.overlay, arrestState);
+    // debugAdvance(8) spult real ~3,2 s vor (Tick begrenzt auf 0,1 s pro Schritt) → Szene zu Ende.
+    await page.evaluate(() => window.__webgta.prison.debugAdvance(8));
+    await sleep(400);
+    // An die Gitter zur Wache gehen (Knopf ist nur dort aktiv) und bestechen.
+    await page.evaluate(() => { const w = window.__webgta; w.prison.debugGoto('guard'); w.prison.debugAdvance(0.05); });
+    await sleep(200);
+    const bribeBefore = await page.evaluate(() => ({ cash: window.__webgta.player.controller.cash, cost: window.__webgta.prison.getDebugState().bribeCost, phase: window.__webgta.prison.getDebugState().phase, nearGuard: window.__webgta.prison.getDebugState().nearGuard }));
+    await page.evaluate(() => document.querySelector('.wg-prison button[data-action="bribe"]')?.click());
+    // Geldübergabe-Animation (1,5 s) vorspulen, dann selbst zur Ausgangstür laufen.
+    await page.evaluate(() => window.__webgta.prison.debugAdvance(4));
+    await sleep(200);
+    await page.evaluate(() => {
+      const w = window.__webgta;
+      w.prison.debugGoto('exit');
+      w.prison.debugAdvance(0.05);
+      const p = w.player.controller.position;
+      const siteX = p.x + 4.5;
+      const siteZ = p.z + 1.6;
+      w.player.controller.teleport(siteX - 4.5, p.y, siteZ - 4.2, Math.PI);
+      w.prison.debugAdvance(0.2);
+    });
+    await sleep(250);
+    const bribed = await page.evaluate(() => {
+      const w = window.__webgta;
+      return { prison: w.prison.getDebugState(), cash: w.player.controller.cash, wanted: w.wanted().heat, overlayHidden: document.querySelector('.wg-prison')?.hidden === true };
+    });
+    check('Gefängnis: Bestechung kostet Bargeld und lässt frei', 'Gefängnis', bribed.prison.active === false && bribed.prison.bribes >= 1 && bribed.cash === Math.max(0, bribeBefore.cash - bribeBefore.cost) && bribed.wanted === 0 && bribed.overlayHidden && bribed.prison.carReady === true, { bribeBefore, bribed });
+
+    // Strafe absitzen: Türen gehen auf, hinauslaufen, Auto wartet vor der Wache.
+    await page.evaluate(() => window.__webgta.police.debugArrest(1));
+    await sleep(500);
+    const serveBefore = await page.evaluate(() => ({ cash: window.__webgta.player.controller.cash, fine: window.__webgta.prison.getDebugState().fine }));
+    await page.evaluate(() => { const w = window.__webgta; w.prison.debugAdvance(8); w.prison.debugAdvance(70); });
+    await sleep(200);
+    const doorsOpen = await page.evaluate(() => { const s = window.__webgta.prison.getDebugState(); return { active: s.active, cellDoorOpen: s.cellDoorOpen, exitOpen: s.exitOpen, remainingSec: s.remainingSec }; });
+    await page.evaluate(() => {
+      const w = window.__webgta;
+      w.prison.debugGoto('exit');
+      w.prison.debugAdvance(0.05);
+      const p = w.player.controller.position;
+      const siteX = p.x + 4.5;
+      const siteZ = p.z + 1.6;
+      w.player.controller.teleport(siteX - 4.5, p.y, siteZ - 4.2, Math.PI);
+      w.prison.debugAdvance(0.2);
+      // Nächstes Auto am Ausgang nehmen (nicht das irgendwo geparkte Startauto).
+      const pp = w.player.controller.position;
+      let car = null;
+      let bestDist = Infinity;
+      for (const v of w.vehicles.vehicles) {
+        if (v.physics.spec.id !== 'kestrel240' || v.physics.destroyed) continue;
+        const d = Math.hypot(v.physics.x - pp.x, v.physics.z - pp.z);
+        if (d < bestDist) { car = v; bestDist = d; }
+      }
+      if (car) { w.vehicles.enterVehicle(car); w.player.setOnFoot(false); }
+    });
+    await sleep(250);
+    const servedRelease = await page.evaluate(() => {
+      const w = window.__webgta;
+      const a = w.vehicles.active;
+      const c = w.player.controller;
+      const p = w.player.controller.position;
+      let car = a;
+      if (!car) {
+        let bestDist = Infinity;
+        for (const v of w.vehicles.vehicles) {
+          if (v.physics.spec.id !== 'kestrel240' || v.physics.destroyed) continue;
+          const d = Math.hypot(v.physics.x - p.x, v.physics.z - p.z);
+          if (d < bestDist) { car = v; bestDist = d; }
+        }
+      }
+      return {
+        prisonActive: w.prison.getDebugState().active,
+        carReady: w.prison.getDebugState().carReady,
+        carExists: !!car,
+        carDist: car ? Math.round(Math.hypot(car.physics.x - p.x, car.physics.z - p.z) * 10) / 10 : null,
+        inCar: !!a,
+        vehicle: a?.physics?.spec?.id ?? null,
+        cash: c.cash,
+        wanted: w.wanted().heat,
+        finesPaid: w.save.state.justice.finesPaid,
+      };
+    });
+    check('Gefängnis: Strafe absitzen öffnet Türen', 'Gefängnis', doorsOpen.active === true && doorsOpen.exitOpen === true && doorsOpen.cellDoorOpen === true && doorsOpen.remainingSec <= 0, doorsOpen);
+    check('Gefängnis: Entlassung nach Haftstrafe mit Auto vor der Wache', 'Gefängnis', servedRelease.prisonActive === false && servedRelease.carReady === true && servedRelease.carExists === true && servedRelease.inCar === true && servedRelease.vehicle === 'kestrel240' && servedRelease.carDist !== null && servedRelease.carDist < 6 && servedRelease.cash === Math.max(0, serveBefore.cash - serveBefore.fine) && servedRelease.wanted === 0 && servedRelease.finesPaid >= serveBefore.fine, { serveBefore, servedRelease });
+    await page.evaluate(() => { const w = window.__webgta; if (w.vehicles.active) w.vehicles.exitVehicle(); });
+    await sleep(400);
 
     // Fallschirm
     await page.evaluate(() => { const c = window.__webgta.player.controller; c.launchAirborne(0, 60, 0, 0); });
@@ -352,7 +441,8 @@ async function main() {
 
     // ============================================================ Navi / Karte / freie Mission per Tap
     await teleport(page, -156.5, -78, 0);
-    await sleep(1800);
+    await page.waitForFunction(() => { const el = document.querySelector('.wg-mission-hint'); return !!el && !el.hidden; }, null, { timeout: 12000 }).catch(() => {});
+    await sleep(300);
     const hint = await page.evaluate(() => {
       const el = document.querySelector('.wg-mission-hint');
       if (!el || el.hidden) return null;
@@ -516,18 +606,21 @@ async function main() {
     await sleep(600);
     const safePanel = await page.evaluate(() => ({ open: !document.querySelector('.wg-safehouse-panel')?.hidden, buy: document.querySelector('.wg-safehouse-buy')?.textContent ?? '' }));
     await click(page, '.wg-safehouse-buy');
-    await sleep(1500);
+    // Software-Renderer: Kauf + Betreten kann ein paar Frames dauern.
+    await page.waitForFunction(() => window.__webgta.interiors.isInside === true, null, { timeout: 12000 }).catch(() => {});
+    await sleep(400);
     const safeOwned = await page.evaluate(() => { const w = window.__webgta; return { owned: w.save.state.safehouses?.owned ?? [], inside: w.interiors.isInside, cash: w.player.controller.cash }; });
     // Schlafen: zum Bett gehen (Bude 9x7: Bett bei -3.2, -1.95) und Hinweis antippen
     await page.evaluate(() => window.__webgta.player.controller.teleport(-2.2, 0.1, -1.2, 0));
     await sleep(600);
     const bedHint = await page.waitForFunction(
-      () => { const el = document.querySelector('.wg-interior-hint'); return !!el && !el.hidden && /Schlafen|Bett/i.test(el.textContent || ''); },
+      () => { const el = document.querySelector('.wg-interior-hint:not([hidden])'); return !!el && /Schlafen|Bett/i.test(el.textContent || ''); },
       null, { timeout: 8000 },
     ).then(() => true).catch(() => false);
     const timeBeforeSleep = await page.evaluate(() => window.__webgta.getState().hours);
-    if (bedHint) await page.evaluate(() => document.querySelector('.wg-interior-hint')?.click());
-    await sleep(700);
+    if (bedHint) await page.evaluate(() => document.querySelector('.wg-interior-hint:not([hidden])')?.click());
+    await page.waitForFunction((h) => Math.abs(window.__webgta.getState().hours - h) > 0.5, timeBeforeSleep, { timeout: 6000 }).catch(() => {});
+    await sleep(300);
     const sleeper = await page.evaluate(() => {
       const w = window.__webgta;
       return { hours: w.getState().hours, toasts: Array.from(document.querySelectorAll('.wg-toast')).map((t) => t.textContent), health: w.player.controller.health };
@@ -536,10 +629,10 @@ async function main() {
     await page.evaluate(() => window.__webgta.player.controller.teleport(2.6, 0.1, 0.8, 0));
     await sleep(600);
     const lockerHint = await page.waitForFunction(
-      () => { const el = document.querySelector('.wg-interior-hint'); return !!el && !el.hidden && /Waffenschrank/i.test(el.textContent || ''); },
+      () => { const el = document.querySelector('.wg-interior-hint:not([hidden])'); return !!el && /Kleiderschrank|Waffenschrank/i.test(el.textContent || ''); },
       null, { timeout: 8000 },
     ).then(() => true).catch(() => false);
-    if (lockerHint) await page.evaluate(() => document.querySelector('.wg-interior-hint')?.click());
+    if (lockerHint) await page.evaluate(() => document.querySelector('.wg-interior-hint:not([hidden])')?.click());
     await sleep(600);
     const lockerOpen = await page.evaluate(() => { const el = document.querySelector('.wg-safehouse-locker'); return !!el && !el.hidden; });
     if (lockerOpen) await page.evaluate(() => document.querySelector('.wg-safehouse-locker .wg-safehouse-close')?.click());
@@ -554,21 +647,24 @@ async function main() {
     const respawnInfo = await page.evaluate(() => ({ last: window.__webgta.save.state.safehouses?.last ?? null }));
     check('Wohnung: als letzte Wohnung für Respawn gemerkt', 'Safehouse', respawnInfo.last === 'bude-eisenkai', respawnInfo);
 
-    // ============================================================ Story (3 Kapitel, 2 Entscheidungen, Ende)
+    // ============================================================ Story (6 Kapitel, alle Missionen, Entscheidungen, Ende)
     await page.evaluate(() => { const w = window.__webgta; w.player.controller.teleport(-24, 0.3, 10, Math.PI); w.story.syncFromSave(); w.story.continueStory(); });
     await sleep(800);
     const seenCards = new Set();
     const seenDecisionIds = new Set();
+    const seenStoryMissions = new Set();
+    const storyTeleports = [];
+    const storyPolice = [];
     let endingTitle = '';
     let teleportChecked = false;
     let naviStoryChecked = false;
-    for (let step = 0; step < 120; step += 1) {
+    for (let step = 0; step < 360; step += 1) {
       const st = await page.evaluate(() => {
         const w = window.__webgta;
         const s = w.story.getDebugState();
         const card = document.querySelector('.wg-story--card .wg-story-title')?.textContent ?? null;
         const ending = document.querySelector('.wg-story--ending .wg-story-title')?.textContent ?? null;
-        return { ...s, card, ending, finished: s.state.finished, activeId: w.missions.getDebugState().activeId };
+        return { ...s, card, ending, finished: s.state.finished, activeId: w.missions.getDebugState().activeId, storyActiveId: w.storyMissions.getDebugState().activeId };
       });
       if (st.finished) break;
       if (st.beatKind === 'chapterCard') {
@@ -592,6 +688,11 @@ async function main() {
         };
         const missionId = missionMap[st.activeBeatId];
         if (!st.activeId) {
+          await page.evaluate(() => {
+            const b = document.querySelector('[data-wg-story-action="reopen-mission"]');
+            if (b && b.offsetParent !== null) b.click();
+          });
+          await sleep(200);
           // Story-Teleport-Knopf + Navi einmal in Kapitel 1 prüfen (Zum Missionsstart)
           if (!teleportChecked && st.activeBeatId === 'ch1-mission-delivery') {
             const tpBtn = await page.evaluate(() => {
@@ -646,6 +747,77 @@ async function main() {
         await sleep(300);
         continue;
       }
+      if (st.beatKind === 'storyMission') {
+        // Nach dem vorherigen Beat kann das Missionspanel eingeklappt sein (Pill „Mission öffnen“).
+        const reopened = await page.evaluate(() => {
+          const b = document.querySelector('[data-wg-story-action="reopen-mission"]');
+          if (b && b.offsetParent !== null) { b.click(); return true; }
+          return false;
+        });
+        if (reopened) await sleep(350);
+        if (!st.storyActiveId) {
+          const target = await page.evaluate(() => {
+            const t = window.__webgta.story.getNavigationTarget();
+            return t ? { x: t.x, z: t.z, requiresVehicle: t.start?.requiresVehicle === true, label: t.label } : null;
+          });
+          await click(page, '[data-wg-story-action="teleport-target"]');
+          await sleep(650);
+          const tp = await page.evaluate(() => {
+            const w = window.__webgta;
+            const c = w.player.controller;
+            const t = w.story.getNavigationTarget();
+            const a = w.vehicles.active;
+            return { dist: Math.hypot(c.position.x - t.x, c.position.z - t.z), inVehicle: !!a, carDist: a ? Math.hypot(a.physics.x - t.x, a.physics.z - t.z) : null, vehicle: a?.physics?.spec?.id ?? null };
+          });
+          storyTeleports.push({ beat: st.activeBeatId, target, tp });
+          await click(page, '[data-wg-story-action="start-mission"]');
+          await page.waitForFunction(() => window.__webgta.storyMissions.getDebugState().activeId !== null, null, { timeout: 12000 }).catch(() => {});
+          await sleep(600);
+        }
+        const smId = await page.evaluate(() => window.__webgta.storyMissions.getDebugState().activeId);
+        if (smId) {
+          seenStoryMissions.add(smId);
+          // ch7-mission-einbruch (Stealth) platzt absichtlich bei Fahndung; Kapitel 8 ist der
+          // Polizei-Showdown (ab v6.1) – dort keine „keine Polizei“-Prüfung.
+          const policeExempt = String(st.activeBeatId).startsWith('ch8-') || st.activeBeatId === 'ch7-mission-einbruch';
+          if (!policeExempt) {
+            // Polizei aus: Verbrechen werden während der Story-Mission ignoriert; direktes AddHeat
+            // wird im nächsten Frame zurückgesetzt (deshalb auf 0 warten statt feste Pause).
+            await page.evaluate(() => {
+              const w = window.__webgta;
+              w.police.reportCrime('gunshot');
+              w.police.wantedSystem.addHeat(90, 'e2e');
+            });
+            await page.waitForFunction(() => window.__webgta.wanted().heat === 0, null, { timeout: 10000 }).catch(() => {});
+            await sleep(400);
+            const pol = await page.evaluate(() => {
+              const w = window.__webgta;
+              const p = w.police.getDebugState();
+              return { mission: w.storyMissions.getDebugState().activeId, heat: w.wanted().heat, level: p.level, patrolCars: p.patrolCars, officers: p.officers };
+            });
+            storyPolice.push({ beat: st.activeBeatId, ...pol });
+          }
+          // Erst den Story-Missions-Core beenden, dann Abschluss melden: sonst zeigt der nächste
+          // Beat bereits die Pill, während der alte Kern noch aktiv ist (missionRunning bleibt hängen).
+          await page.evaluate(() => { const w = window.__webgta; if (w.storyMissions.getDebugState().activeId) w.storyMissions.cancelMission(); });
+          await sleep(200);
+          await page.evaluate((id) => window.__webgta.bus.emit('onStoryMissionUpdate', { missionId: id, status: 'completed', message: 'e2e' }), smId);
+          await sleep(450);
+          await page.evaluate(() => { const w = window.__webgta; if (w.vehicles.active) w.vehicles.exitVehicle(); });
+          await sleep(250);
+        }
+        continue;
+      }
+      if (st.beatKind === 'reward') {
+        await click(page, '.wg-story--reward [data-wg-story-action="next"]');
+        await sleep(300);
+        continue;
+      }
+      if (st.beatKind === 'chapterSummary') {
+        await click(page, '.wg-story--summary [data-wg-story-action="next"]');
+        await sleep(300);
+        continue;
+      }
       if (st.beatKind === 'decision') {
         const info = await page.evaluate(() => Array.from(document.querySelectorAll('[data-wg-story-option]')).map((b) => b.getAttribute('data-wg-story-option')));
         info.forEach((id) => seenDecisionIds.add(id));
@@ -668,7 +840,12 @@ async function main() {
       const s = w.story.getDebugState();
       return { finished: s.state.finished, endingsSeen: s.state.endingsSeen, ending: s.state.ending, decisions: s.state.decisions, galleryOpen: !!document.querySelector('.wg-story--gallery') };
     });
-    check('Story: alle 3 Kapitelkarten gesehen', 'Story', seenCards.size === 3, [...seenCards]);
+    check('Story: alle 8 Kapitelkarten gesehen', 'Story', seenCards.size === 8, [...seenCards]);
+    check('Story: alle 22 Missionen aus Kapitel 4–8 gespielt', 'Story', seenStoryMissions.size === 22, [...seenStoryMissions]);
+    const teleportsOk = storyTeleports.length === 22 && storyTeleports.every((e) => e.target && e.tp.dist < 25 && (!e.target.requiresVehicle || (e.tp.inVehicle && e.tp.carDist !== null && e.tp.carDist < 25)));
+    check('Story: Teleport führt nur zum Missionsstart (alle 22, Fahr-Missionen ins Auto)', 'Story', teleportsOk, { count: storyTeleports.length, bad: storyTeleports.filter((e) => !e.target || e.tp.dist >= 25 || (e.target.requiresVehicle && !(e.tp.inVehicle && e.tp.carDist !== null && e.tp.carDist < 25))) });
+    // 22 Story-Missionen minus ch7-Einbruch (Stealth, platzt bei Fahndung) und 2× Kapitel 8 (Polizei-Showdown).
+    check('Story: keine Polizei/Fahndung in Story-Missionen (ohne Stealth-Einbruch und Kapitel 8)', 'Story', storyPolice.length === 19 && storyPolice.every((p) => p.heat === 0 && p.level === 0 && p.patrolCars === 0), { count: storyPolice.length, bad: storyPolice.filter((p) => p.heat !== 0 || p.level !== 0 || p.patrolCars !== 0) });
     check('Story: beide Entscheidungen getroffen', 'Story', seenDecisionIds.size >= 4 && !!storyEnd.decisions?.kalle && !!storyEnd.decisions?.finale, { seenDecisionIds: [...seenDecisionIds], decisions: storyEnd.decisions });
     check('Story: echtes Ende erreicht + Galerie geöffnet', 'Story', storyEnd.finished && storyEnd.endingsSeen.length >= 1 && storyEnd.galleryOpen && endingTitle.length > 0, { endingTitle, storyEnd });
 
@@ -737,7 +914,8 @@ async function main() {
     const land = await newPage(browser, { width: 844, height: 390 }, true);
     await startNew(land.page);
     await teleport(land.page, -156.5, -78, 0);
-    await sleep(1700);
+    await land.page.waitForFunction(() => { const el = document.querySelector('.wg-mission-hint'); return !!el && !el.hidden; }, null, { timeout: 12000 }).catch(() => {});
+    await sleep(300);
     const landHint = await land.page.evaluate(() => { const el = document.querySelector('.wg-mission-hint'); if (!el || el.hidden) return null; const r = el.getBoundingClientRect(); return { x: r.x, y: r.y, w: Math.round(r.width), h: Math.round(r.height) }; });
     let landStart = false;
     if (landHint) {
@@ -761,9 +939,14 @@ async function main() {
     const desk = await newPage(browser, { width: 1280, height: 800 }, false);
     await startNew(desk.page);
     await teleport(desk.page, -156.5, -78, 0);
-    await sleep(1700);
+    // Software-Renderer bei 1280x800: Hinweis erscheint erst nach ein paar Sekunden.
+    await desk.page.waitForFunction(() => { const el = document.querySelector('.wg-mission-hint'); return !!el && !el.hidden; }, null, { timeout: 12000 }).catch(() => {});
+    await sleep(300);
     const deskHint = await desk.page.evaluate(() => { const el = document.querySelector('.wg-mission-hint'); return el && !el.hidden ? el.textContent : null; });
-    await desk.page.keyboard.press('KeyE');
+    // Taste gedrückt halten, damit der langsame Frame sie sicher als „gedrückt“ sieht.
+    await desk.page.keyboard.down('KeyE');
+    await sleep(600);
+    await desk.page.keyboard.up('KeyE');
     await sleep(1500);
     const deskStart = await desk.page.evaluate(() => window.__webgta.missions.getDebugState().activeId === 'delivery');
     check('Mission Desktop per E startbar (Hinweis sichtbar)', 'Mission', deskStart && !!deskHint, { deskHint });

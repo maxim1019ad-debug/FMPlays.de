@@ -185,7 +185,7 @@ async function runViewport(browser, viewport) {
     startMenu.presets.filter((p) => p.w < 44 || p.h < 44 || !p.inside),
   );
   const startVersion = await page.evaluate(() => document.querySelector('.wg-menu--start .wg-menu-version')?.textContent?.trim());
-  check(`${tag}: Startmenü zeigt Version v6.3`, 'Version', startVersion === 'v6.3', startVersion);
+  check(`${tag}: Startmenü zeigt Version v6.5`, 'Version', startVersion === 'v6.5', startVersion);
 
   // 2. Spiel starten, Tutorial schließen.
   await click(page, '.wg-start-new');
@@ -303,15 +303,18 @@ async function runViewport(browser, viewport) {
   // 5. Pausenmenü: vier Stufen, >= 44 px, Ultra per Klick wählen → gespeichert.
   await page.evaluate(() => document.querySelector('.wg-pause-btn')?.click());
   await sleep(500);
+  // Andere Pausen-Tabs sind ausgeblendet (Rechtecke 0) – für die Grafikstufen erst „Einstellungen“ öffnen.
+  await page.evaluate(() => document.querySelector('.wg-menu--pause .wg-pause-tab[data-wg-tab="settings"]')?.click());
+  await sleep(300);
   const pauseMenu = await probeMenuButtons(page, '.wg-menu--pause');
   const pauseVersion = await page.evaluate(() => document.querySelector('.wg-menu--pause .wg-menu-version')?.textContent?.trim());
   check(
-    `${tag}: Pausenmenü zeigt 4 Grafikstufen und Version v6.3`,
+    `${tag}: Pausenmenü zeigt 4 Grafikstufen und Version v6.5`,
     'Menü',
     pauseMenu.open &&
       pauseMenu.presets.map((p) => p.id).join(',') === 'low,medium,high,ultra' &&
       pauseMenu.presets.find((p) => p.id === 'low')?.active === true &&
-      pauseVersion === 'v6.3',
+      pauseVersion === 'v6.5',
     { version: pauseVersion, presets: pauseMenu.presets },
   );
   check(

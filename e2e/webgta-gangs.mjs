@@ -1,4 +1,4 @@
-// Browser-Test Banden & Reviere (v4.6): Straßengang im Revier sehen, angreifen,
+// Browser-Test Banden & Reviere (v6.1): Straßengang im Revier sehen, angreifen,
 // Revier übernehmen (4 Mitglieder + 10 s Haltezeit), Einnahmen/Statistik, Handy-App
 // „Reviere“, Bandenauftrag starten + abschließen + abbrechen, Story/Jobs/Polizei intakt.
 // Zwei Handy-Formate (390x844 und 844x390), Screenshots unter docs/.
@@ -50,7 +50,7 @@ async function runViewport(browser, label, viewport, mobile) {
   const shot = (name) => path.join(ROOT, 'docs', `webgta-gangs-${name}-${label}.png`);
 
   const version = await page.evaluate(() => document.querySelector('.wg-menu-version')?.textContent?.trim() ?? '');
-  check(`${label}: Startmenü zeigt v4.6`, version === 'v4.6', version);
+  check(`${label}: Startmenü zeigt v6.1`, version === 'v6.1', version);
   const hasHook = await page.evaluate(() => typeof window.__webgta.gangs?.getState === 'function' && typeof window.__webgta.gangs?.damageMember === 'function');
   check(`${label}: Debug-Schnittstelle window.__webgta.gangs vorhanden`, hasHook === true);
 

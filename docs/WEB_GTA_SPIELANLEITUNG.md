@@ -250,7 +250,7 @@ nächsten Missionsstart.
   hell auf. Der Teleport kostet kein Leben und keinen Schaden; die Mission läuft danach normal
   weiter. Das Navi führt dich dann wie gewohnt vom Start zum Ziel. Das geht auch bei Kapitel- und
   Beat-Zielen und wenn du im Story-Modus zurück ins freie Spiel gehst.
-- **Spielversion:** Im Start- und Pausenmenü steht die aktuelle Version (ab v4.6: **v4.6**).
+- **Spielversion:** Im Start- und Pausenmenü steht die aktuelle Version (ab v6.5: **v6.5**).
 - **Taste B** öffnet und schließt die große Karte.
 
 ## Begehbare Gebäude
@@ -637,9 +637,9 @@ Oben im HUD siehst du Sterne. Sie zeigen, wie sehr die Polizei dich sucht:
 - **Verhaftung:** Bist du zu Fuß oder im Auto langsam und ein Beamter ist nah genug, läuft ein Timer. Wie lange er dauert, hängt von den Sternen und der Situation ab: Widerstand (du rennst weg oder bewegst dich) und eine Waffe in der Hand verlängern ihn. Mit Widerstand und Waffe dauert es am längsten.
 - **Szene im Polizeipräsidium:** Nach der Verhaftung wirst du zur Wache teleportiert (im Multiplayer werden Spieler kurz ins Gefängnis teleportiert). Du gibst deinen Ausweis ab, deine Ausrüstung und Munition werden weggenommen. Es erscheint eine kurze Gefängnis-Szene mit **BUSTED**.
 - **Haftstrafe:** Die Strafe dauert je nach Sternen 20 bis 52 Sekunden (1 Stern 20 s, 2 Sterne 28 s, 3 Sterne 36 s, 4 Sterne 44 s, 5 Sterne 52 s). In der Zelle läuft ein Timer.
-- **Absitzen:** Ist die Zeit abgelaufen, wirst du mit einer **Geldstrafe** (1 Stern 150 $, 2 Sterne 300 $, 3 Sterne 500 $, 4 Sterne 750 $, 5 Sterne 1000 $) entlassen. Danach bist du frei und die Fahndung ist weg.
-- **Ausbruch – Lüftungsschacht:** In der Zelle kannst du durch den Lüftungsschacht ausbrechen. Der Ausbruch dauert 4 Sekunden. Danach bist du frei – ohne Geldstrafe und ohne Fahndung.
-- **Ausbruch – Wächter bestechen:** Alternativ bestichst du den Wächter. Das kostet 60 % der Strafe in Bargeld (mindestens 60 $). Du kommst sofort frei, die Geldstrafe entfällt.
+- **Absitzen:** Ist die Zeit abgelaufen, gehen Zellentür und Ausgang auf. Du läufst selbst durch den Flur und die Ausgangstür hinaus. Dabei wird die **Geldstrafe** abgezogen (1 Stern 150 $, 2 Sterne 300 $, 3 Sterne 500 $, 4 Sterne 750 $, 5 Sterne 1000 $). Danach bist du frei und die Fahndung ist weg. Vor der Wache wartet ein **Auto** (Kestrel 240), in das du einsteigen kannst.
+- **Ausbruch – Lüftungsschacht:** Geh in der Zelle zum Schacht, öffne ihn (E / AKTION oder Knopf) und krieche hinein. Im Schacht bewegst du dich mit W bzw. Joystick vorwärts. Im Flur angekommen, läufst du zur Ausgangstür, öffnest sie und gehst hinaus. Danach bist du frei – ohne Geldstrafe und ohne Fahndung; auch hier wartet dein Auto draußen.
+- **Ausbruch – Wächter bestechen:** Alternativ gehst du an die Gitter zur Wache und bestichst sie (E / AKTION oder Knopf). Das kostet 60 % der Strafe in Bargeld (mindestens 60 $). Nach der kurzen Geldübergabe sind Zellentür und Ausgang offen; du läufst selbst hinaus. Die Geldstrafe entfällt, und dein Auto wartet draußen.
 - **Speichern:** Eine laufende Haft wird gespeichert. Beim nächsten Laden sitzt du weiter in der Zelle.
 - Ein Gericht oder Ordnungsamt gibt es nur als Textmeldung („Fahndung beendet“, Hinweis auf die Strafe).
 
