@@ -884,6 +884,14 @@ const STORY_MISSION_LINES: Readonly<Record<StoryMissionId, { start: string; done
     start: 'Vor der Wache Altstadt warten zwei Wellen. Halte durch und entscheide, wie die Nacht endet.',
     done: 'Showdown vorbei. Deine letzte Entscheidung steht.',
   },
+  'ch10-vorbereitung': {
+    start: 'Vorbereitung: Ausrüstung an der Wache holen, zu Kalle in die Schrauberei, dann zu Vince ans Neonrad. Unauffällig bleiben.',
+    done: 'Ausrüstung, Wagen, Rückendeckung. Es fehlt nur noch der Schlag.',
+  },
+  'ch10-durchfuehrung': {
+    start: 'Das letzte Spiel: Kronenturm stürmen, zwei Wellen ausschalten, Akte sichern, Fahndung abschütteln und zur Abrechnung an den Hafenkai.',
+    done: 'Alle stehen am Hafenkai. Jetzt entscheidest du, wie Neon Bay endet.',
+  },
 };
 
 export function storyMissionStartedScripts(missionId: StoryMissionId): PhoneScript[] {

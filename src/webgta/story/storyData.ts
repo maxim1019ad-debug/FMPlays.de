@@ -22,6 +22,8 @@ import type {
  * Kapitel 6: Finale Lindenpark – Stadion, Kronenturm, Lagune, mehrere Enden.
  * Kapitel 7: Stille Beute – Verfolgungsjagd und stiller Einbruch am Hafenkai.
  * Kapitel 8: Showdown an der Wache – Fahndung, Showdown mit der Polizei und letzte Entscheidung.
+ * Kapitel 9: Stille Nacht – ruhiger Auftakt, Figuren reagieren auf die Entscheidung aus Kapitel 8.
+ * Kapitel 10: Das letzte Spiel – große Finalmission in mehreren Phasen, drei Enden.
  */
 
 export const STORY_CHAPTERS: readonly StoryChapter[] = [
@@ -1016,10 +1018,263 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         kind: 'chapterSummary',
         chapterLabel: 'Kapitel 8',
         title: 'Showdown an der Wache',
-        text: 'Alle Kapitel abgeschlossen. Sieh dir an, welches Ende du erreicht hast.',
+        text: 'Kapitel 8 abgeschlossen. Die Straße ist still – aber noch nicht leer.',
+      },
+    ],
+  },
+  {
+    id: 'stille-nacht',
+    number: 9,
+    title: 'Stille Nacht',
+    subtitle: 'Kein Schuss, kein Blaulicht. Nur offene Rechnungen.',
+    beats: [
+      {
+        id: 'ch9-card',
+        kind: 'chapterCard',
+        chapterLabel: 'Kapitel 9',
+        title: 'Stille Nacht',
+        subtitle: 'Die Nacht ist vorbei. Die Folgen nicht.',
+        durationSec: 3,
       },
       {
-        id: 'ch8-ending',
+        id: 'ch9-ida-radio',
+        kind: 'radio',
+        speaker: 'Kommissarin Ida Kern',
+        channel: 'FUNK',
+        portrait: 'IK',
+        lines: [
+          'Die Wache Altstadt ist still. Zu still.',
+          'Ruh dich aus. Aber bleib erreichbar.',
+        ],
+        variants: {
+          stellen: [
+            'Du hast die Waffe fallen gelassen. Die Akte liegt bei mir.',
+            'Die Wache Altstadt ist still. Aber die Straße redet.',
+          ],
+          deal: [
+            'Der Deal steht. Auf Papier bist du frei.',
+            'Die Wache Altstadt ist still. Zu still.',
+          ],
+          flucht: [
+            'Du bist weg aus der Altstadt. Die Streifen suchen dich noch.',
+            'Bleib unter dem Radar. Ein Fehler reicht.',
+          ],
+        },
+        camera: {
+          id: 'cam-ch9-ida',
+          durationSec: 6,
+          from: { x: 130, y: 14, z: -700, tx: 169, ty: 2, tz: -680 },
+          to: { x: 152, y: 7, z: -686, tx: 169, ty: 1.5, tz: -680 },
+        },
+      },
+      {
+        id: 'ch9-mara',
+        kind: 'dialogue',
+        speaker: 'Mara',
+        lines: [
+          'Sitzt du noch. Gut. Ich bau dir was Neues auf.',
+          'Kein Sturmangriff. Erst schauen, dann handeln.',
+        ],
+        variants: {
+          stellen: [
+            'Du hast dich gestellt. Ich hätte es nicht getan.',
+            'Aber die Straße respektiert es. Das ist auch was wert.',
+          ],
+          deal: [
+            'Ein Deal mit der Staatsanwaltschaft. Schläuer, als ich dachte.',
+            'Die Straße nennt dich einen Verräter. Die Straße redet viel.',
+          ],
+          flucht: [
+            'Du bist abgehauen. Ich hab dich gedeckt, so gut es geht.',
+            'Jetzt schulden uns beide was. Wir zahlen es zurück.',
+          ],
+        },
+        camera: {
+          id: 'cam-ch9-mara',
+          durationSec: 6,
+          from: { x: -180, y: 12, z: -60, tx: -160, ty: 2, tz: -80 },
+          to: { x: -166, y: 6, z: -72, tx: -160, ty: 1.5, tz: -80 },
+        },
+      },
+      {
+        id: 'ch9-kalle',
+        kind: 'dialogue',
+        speaker: 'Kalle',
+        portrait: 'KA',
+        lines: [
+          'Meine Werkstatt läuft. Die Stadt atmet durch.',
+          'Aber irgendwer räumt gerade auf. Und zwar nicht wir.',
+        ],
+        variants: {
+          stellen: [
+            'Du hast dich stellen wollen. Ich hab nichts gesagt. Kein Wort.',
+            'Und ich sag dir was: Es war die richtige Wahl.',
+          ],
+          deal: [
+            'Du hast geredet. Die Staatsanwaltschaft hat alles mitschrieben.',
+            'Pass auf, dass mein Name nicht in dem Papier auftaucht.',
+          ],
+          flucht: [
+            'Du bist abgehauen. Ich hab deine Spuren verwischt.',
+            'Das kostet extra. Und irgendwann kassiere ich.',
+          ],
+        },
+      },
+      {
+        id: 'ch9-vince',
+        kind: 'dialogue',
+        speaker: 'Vince Marlow',
+        portrait: 'VM',
+        lines: [
+          'Neon Strip schläft nie. Aber heute ist es ruhig.',
+          'Das gefällt mir nicht. Jemand zieht Fäden im Hintergrund.',
+        ],
+        variants: {
+          stellen: [
+            'Du hast dich gestellt. Mutig. Dumm, aber mutig.',
+            'Die Leute an den Tischen reden schon von dir.',
+          ],
+          deal: [
+            'Dein Deal mit der Wache macht mir Sorgen.',
+            'Wenn du singst, singst du besser schön. Verstehst du?',
+          ],
+          flucht: [
+            'Du tauchst unter und kommst zu mir? Gewagt.',
+            'Die Fahndung sucht dich. Und ich hab ein Foto von dir.',
+          ],
+        },
+      },
+      {
+        id: 'ch9-summary',
+        kind: 'chapterSummary',
+        chapterLabel: 'Kapitel 9',
+        title: 'Stille Nacht',
+        text: 'Kapitel 9 abgeschlossen. Morgen geht keiner mehr nach Hause, wie er gekommen ist.',
+      },
+    ],
+  },
+  {
+    id: 'letztes-spiel',
+    number: 10,
+    title: 'Das letzte Spiel',
+    subtitle: 'Vorbereitung, Durchführung, Abrechnung.',
+    beats: [
+      {
+        id: 'ch10-card',
+        kind: 'chapterCard',
+        chapterLabel: 'Kapitel 10',
+        title: 'Das letzte Spiel',
+        subtitle: 'Heute endet alles. Diesmal wirklich.',
+        durationSec: 3,
+      },
+      {
+        id: 'ch10-ida-radio',
+        kind: 'radio',
+        speaker: 'Kommissarin Ida Kern',
+        channel: 'FUNK',
+        portrait: 'IK',
+        lines: [
+          'Wir schlagen zu. Erst die Vorbereitung, dann der Schlag.',
+          'Die Wache gibt dir den Schlüssel zum Waffenschrank. Danach bist du auf dich gestellt.',
+        ],
+        camera: {
+          id: 'cam-ch10-vorbereitung',
+          durationSec: 6,
+          from: { x: 140, y: 14, z: -702, tx: 169, ty: 2, tz: -680 },
+          to: { x: 160, y: 7, z: -688, tx: 169, ty: 1.5, tz: -680 },
+        },
+      },
+      {
+        id: 'ch10-mara-radio',
+        kind: 'radio',
+        speaker: 'Mara',
+        channel: 'FUNK',
+        lines: [
+          'Ich geb dir das Signal. Aber diesmal führt der Weg nicht nur in die Stadt.',
+          'Kalle hält die Schrauben fest, Vince hält die Leute ruhig. Und Ida hält die Akte.',
+        ],
+        camera: {
+          id: 'cam-ch10-vorbereitung2',
+          durationSec: 5,
+          from: { x: 100, y: 12, z: -660, tx: 130, ty: 2, tz: -672 },
+          to: { x: 118, y: 6, z: -668, tx: 130, ty: 1.5, tz: -672 },
+        },
+      },
+      {
+        id: 'ch10-mission-vorbereitung',
+        kind: 'storyMission',
+        missionId: 'ch10-vorbereitung',
+        title: 'Vorbereitung',
+        briefing: 'Hol dir an der Wache Altstadt die Ausrüstung, triff Kalle in seiner Werkstatt und Vince am Neonrad. Bleib unauffällig.',
+      },
+      {
+        id: 'ch10-reward-vorbereitung',
+        kind: 'reward',
+        title: 'Belohnung: Vorbereitung',
+        text: 'Ausrüstung, Wagen, Rückendeckung. Es fehlt nur noch der Schlag.',
+        cash: 3000,
+      },
+      {
+        id: 'ch10-kalle-radio',
+        kind: 'radio',
+        speaker: 'Kalle',
+        channel: 'FUNK',
+        lines: [
+          'Der Wagen steht warm. Motor nicht abwürgen, das ist mein Ernst.',
+          'Und wenn es schiefgeht: Der Hinterausgang am Hafenkai ist offen.',
+        ],
+      },
+      {
+        id: 'ch10-mission-durchfuehrung',
+        kind: 'storyMission',
+        missionId: 'ch10-durchfuehrung',
+        title: 'Das letzte Spiel',
+        briefing: 'Sturm auf den Kronenturm, zwei Wellen ausschalten, die Akte sichern, der Fahndung entkommen und sich am Hafenkai zur Abrechnung treffen.',
+      },
+      {
+        id: 'ch10-reward-durchfuehrung',
+        kind: 'reward',
+        title: 'Belohnung: Das letzte Spiel',
+        text: 'Der Staub legt sich. Alle stehen am Hafenkai. Jetzt entscheidest du.',
+        cash: 6000,
+      },
+      {
+        id: 'ch10-vince-radio',
+        kind: 'radio',
+        speaker: 'Vince Marlow',
+        channel: 'FUNK',
+        portrait: 'VM',
+        lines: [
+          'Alle warten auf dich. Ida mit der Akte, Kalle mit dem Wagen, Mara mit dem Funkgerät.',
+          'Ein Wort von dir, und Neon Bay gehört dir. Oder du machst reinen Tisch. Deine Wahl.',
+        ],
+        camera: {
+          id: 'cam-ch10-abrechnung',
+          durationSec: 6,
+          from: { x: -220, y: 14, z: 580, tx: -240, ty: 2, tz: 560 },
+          to: { x: -232, y: 7, z: 568, tx: -240, ty: 1.5, tz: 560 },
+        },
+      },
+      {
+        id: 'ch10-decision',
+        kind: 'decision',
+        decisionId: 'finale10',
+        prompt: 'Die Abrechnung am Hafenkai. Wie endet deine Geschichte in Neon Bay?',
+        options: [
+          { id: 'sauber', label: 'Sauber raus', hint: 'Übergib Akte und Waffe. Reinen Tisch machen, ohne Deal, ohne Krone.' },
+          { id: 'krone', label: 'Die Stadt gehört dir', hint: 'Nimm die Krone. Von der Lagune bis zum Hafen läuft alles über dich.' },
+          { id: 'untertauchen', label: 'Untertauchen', hint: 'Verschwinde in der Nacht. Kein Name, kein Gesicht, keine Spur.' },
+        ],
+      },
+      {
+        id: 'ch10-summary',
+        kind: 'chapterSummary',
+        chapterLabel: 'Kapitel 10',
+        title: 'Das letzte Spiel',
+        text: 'Alle Kapitel abgeschlossen. Neon Bay gehört dir – oder du bist raus.',
+      },
+      {
+        id: 'ch10-ending',
         kind: 'ending',
       },
     ],
@@ -1032,6 +1287,9 @@ export const STORY_ENDING_ORDER: readonly StoryEndingId[] = [
   'kronzeuge',
   'lagunenlegende',
   'nachtfalter',
+  'sauber',
+  'stadt',
+  'untergetaucht',
 ];
 
 export const STORY_ENDINGS: Readonly<Record<StoryEndingId, StoryEndingDef>> = {
@@ -1041,6 +1299,11 @@ export const STORY_ENDINGS: Readonly<Record<StoryEndingId, StoryEndingDef>> = {
     subtitle: 'Die Krone bleibt, wo sie hingehört.',
     description:
       'Du hast den richtigen Namen genannt, die Akte übergeben und nebenbei genug Nebenjobs erledigt, dass ganz Neon Bay hinter dir steht. Der Kronenturm leuchtet wieder – als Wahrzeichen einer Stadt, die aufgeräumt hat.',
+    scene: [
+      'Der Kronenturm leuchtet. Die Akte liegt bei Ida.',
+      'Zum ersten Mal seit Jahren schläft die Altstadt ruhig.',
+    ],
+    effectText: 'Kein besonderer Effekt im freien Spiel.',
   },
   'neon-koenig': {
     id: 'neon-koenig',
@@ -1048,6 +1311,11 @@ export const STORY_ENDINGS: Readonly<Record<StoryEndingId, StoryEndingDef>> = {
     subtitle: 'Die Stadt gehört dir.',
     description:
       'Du hast am Kronenturm die Krone genommen. Von der Lagunenbucht bis zum Hafenkai läuft alles über dich. Neon Bay nennt dich den Neon-Koenig.',
+    scene: [
+      'Die Krone sitzt. Der Neon Strip verneigt sich.',
+      'Wer in Neon Bay etwas will, fragt ab jetzt zuerst dich.',
+    ],
+    effectText: 'Kein besonderer Effekt im freien Spiel.',
   },
   kronzeuge: {
     id: 'kronzeuge',
@@ -1055,6 +1323,11 @@ export const STORY_ENDINGS: Readonly<Record<StoryEndingId, StoryEndingDef>> = {
     subtitle: 'Du hast ausgepackt.',
     description:
       'Deine Aussage bringt die Bande hinter Gitter. Die Polizei lässt dich laufen – und Neon Bay hat einen neuen Namen auf der Zeugenliste.',
+    scene: [
+      'Du sitzt im Verhörraum. Ein letztes Mal.',
+      'Danach gehst du durch die Hintertür hinaus in die Nacht.',
+    ],
+    effectText: 'Kein besonderer Effekt im freien Spiel.',
   },
   lagunenlegende: {
     id: 'lagunenlegende',
@@ -1062,6 +1335,11 @@ export const STORY_ENDINGS: Readonly<Record<StoryEndingId, StoryEndingDef>> = {
     subtitle: 'Du bist raus aufs Wasser.',
     description:
       'Mit dem Boot bist du raus auf die offene Lagune gefahren, die Beute im Rücken und die Fahndung im Rückspiegel. Neon Bay erzählt sich noch lange von dem Fahrer, der einfach verschwand.',
+    scene: [
+      'Das Boot schneidet durch die dunkle Lagune.',
+      'Hinter dir schrumpfen die Lichter von Neon Bay zu Punkten.',
+    ],
+    effectText: 'Kein besonderer Effekt im freien Spiel.',
   },
   nachtfalter: {
     id: 'nachtfalter',
@@ -1069,6 +1347,53 @@ export const STORY_ENDINGS: Readonly<Record<StoryEndingId, StoryEndingDef>> = {
     subtitle: 'Du bist verschwunden.',
     description:
       'Kein Deal, keine Krone, kein Ruhm. Du tauchst unter und lässt Neon Bay mit offenen Rechnungen zurück. Vielleicht sieht man dich wieder – vielleicht auch nicht.',
+    scene: [
+      'Kein Name, kein Gesicht. Nur eine Jacke im Schatten.',
+      'Neon Bay hat eine Rechnung mehr, die offen bleibt.',
+    ],
+    effectText: 'Kein besonderer Effekt im freien Spiel.',
+  },
+  sauber: {
+    id: 'sauber',
+    title: 'Sauber raus',
+    subtitle: 'Reiner Tisch. Kein Deal, keine Krone.',
+    description:
+      'Am Hafenkai legst du die Akte auf den Tisch und die Waffe daneben. Ida nickt nur. Kein Deal, keine Forderung, keine Krone. Du gehst zu Fuß nach Hause, und zum ersten Mal seit Langem dreht sich niemand nach dir um.',
+    scene: [
+      'Das letzte Licht am Hafen geht aus.',
+      'Du legst die Akte hin. Und die Waffe daneben.',
+      'Ida sagt kein Wort. Sie muss nicht.',
+      'Du gehst zu Fuß nach Hause. Niemand folgt dir.',
+    ],
+    effectText: 'Die Polizei bleibt gelassen: neue Fahndung steigt 25 % langsamer.',
+  },
+  stadt: {
+    id: 'stadt',
+    title: 'Die Stadt gehört dir',
+    subtitle: 'Von der Lagune bis zum Hafen läuft alles über dich.',
+    description:
+      'Mara legt das Funkgerät weg, Kalle lässt den Motor laufen, Vince grinst. Am Hafenkai nimmst du die Krone nicht aus Idas Hand – du nimmst sie dir einfach. Ab morgen kassiert jeder auf dem Neon Strip für dich.',
+    scene: [
+      'Kalle startet den Wagen. Vince nickt dir zu.',
+      'Ida legt die Akte hin und geht. Sie weiß, wem die Stadt gehört.',
+      'Auf dem Kronenturm brennt ein Licht. Dein Licht.',
+      'Neon Bay schläft nie. Und jetzt schläft es für dich.',
+    ],
+    effectText: 'Deine Firmen bringen 25 % mehr Einnahmen. Dazu das Krone-Outfit.',
+  },
+  untergetaucht: {
+    id: 'untergetaucht',
+    title: 'Untergetaucht',
+    subtitle: 'Kein Name, kein Gesicht, keine Spur.',
+    description:
+      'Während Ida und Vince am Hafenkai noch reden, bist du schon im Schatten des Lagerhauses verschwunden. Mara deckt dich, Kalle verwischt die Spuren. Neon Bay sucht einen Namen, der morgen keiner mehr ist.',
+    scene: [
+      'Du hörst Vince lachen. Dann hörst du nichts mehr.',
+      'Der Hinterausgang am Hafenkai schließt sich hinter dir.',
+      'Mara funkt: „Keine Spur. Kein Name.“',
+      'Irgendwo in der Nacht zieht jemand eine neue Jacke an.',
+    ],
+    effectText: 'Die Polizei ist angespannt (Fahndung 15 % schneller). Dazu das Nacht-Outfit.',
   },
 };
 

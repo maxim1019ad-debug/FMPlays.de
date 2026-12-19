@@ -11,7 +11,9 @@ import {
   getChapterStats,
   getCurrentBeat,
   getCurrentChapter,
+  getEndingEffects,
   isReplayActive,
+  resolveBeatForState,
   resolveEnding,
   sanitizeStoryState,
   storyReducer,
@@ -65,6 +67,8 @@ export interface StoryDirectorOptions {
   playVoice?(speaker: string, line: string, kind: 'dialogue' | 'radio'): void;
   /** Gibt es für diesen Sprecher eine echte Sprachaufnahme? */
   hasVoice?(speaker: string): boolean;
+  /** Story gerade beendet (Ende gewählt): Effekt im freien Spiel anwenden, Hinweis zeigen. */
+  onStoryFinished?(ending: StoryState['ending'], state: StoryState): void;
 }
 
 const MAX_AUTO_ADVANCE = 64;
@@ -96,6 +100,7 @@ export class StoryDirector {
   private readonly onTeleportToTarget?: StoryDirectorOptions['onTeleportToTarget'];
   private readonly playVoiceFn?: StoryDirectorOptions['playVoice'];
   private readonly hasVoiceFn?: StoryDirectorOptions['hasVoice'];
+  private readonly onStoryFinishedFn?: StoryDirectorOptions['onStoryFinished'];
   private readonly cutscene = new CutsceneCamera();
   private readonly unsubscribers: Array<() => void> = [];
 
@@ -125,6 +130,7 @@ export class StoryDirector {
     this.onTeleportToTarget = options.onTeleportToTarget;
     this.playVoiceFn = options.playVoice;
     this.hasVoiceFn = options.hasVoice;
+    this.onStoryFinishedFn = options.onStoryFinished;
     this.state = sanitizeStoryState(this.save.state.story, this.save.state.missions.completed);
     const callbacks: StoryUiCallbacks = {
       onNext: () => this.handleNext(),
@@ -270,6 +276,7 @@ export class StoryDirector {
     beatKind: string | null;
     beatElapsedSec: number;
     replayChapterIndex: number | null;
+    endingEffect: ReturnType<typeof getEndingEffects>;
   } {
     const beat = getCurrentBeat(this.state);
     return {
@@ -293,6 +300,7 @@ export class StoryDirector {
       beatKind: beat?.kind ?? null,
       beatElapsedSec: this.beatElapsedSec,
       replayChapterIndex: this.state.replayChapterIndex,
+      endingEffect: getEndingEffects(this.state.ending),
     };
   }
 
@@ -377,13 +385,15 @@ export class StoryDirector {
         return;
       }
       case 'dialogue': {
-        this.ui.showDialogue(beat as StoryDialogueBeat, this.lineIndex);
-        this.cueVoice(beat as StoryDialogueBeat);
+        const shown = resolveBeatForState(beat, this.state.decisions) as StoryDialogueBeat;
+        this.ui.showDialogue(shown, this.lineIndex);
+        this.cueVoice(shown);
         return;
       }
       case 'radio': {
-        this.ui.showDialogue(beat as StoryRadioBeat, this.lineIndex);
-        this.cueVoice(beat as StoryRadioBeat);
+        const shown = resolveBeatForState(beat, this.state.decisions) as StoryRadioBeat;
+        this.ui.showDialogue(shown, this.lineIndex);
+        this.cueVoice(shown);
         return;
       }
       case 'mission':
@@ -479,6 +489,7 @@ export class StoryDirector {
     this.finishing = false;
     this.ui.hideAll();
     if (this.state.finished && !isReplayActive(this.state)) {
+      this.onStoryFinishedFn?.(this.state.ending, this.state);
       this.ui.showGallery(this.state.endingsSeen, this.state.ending, true);
       return;
     }
@@ -503,11 +514,12 @@ export class StoryDirector {
     const beat = this.currentBeat();
     if (!beat || beat.id !== this.activeBeatId) return;
     if (beat.kind === 'dialogue' || beat.kind === 'radio') {
-      const lines = (beat as StoryDialogueBeat | StoryRadioBeat).lines;
+      const shown = resolveBeatForState(beat, this.state.decisions) as StoryDialogueBeat | StoryRadioBeat;
+      const lines = shown.lines;
       if (this.lineIndex + 1 < lines.length) {
         this.lineIndex += 1;
-        this.ui.showDialogue(beat as StoryDialogueBeat | StoryRadioBeat, this.lineIndex);
-        this.cueVoice(beat as StoryDialogueBeat | StoryRadioBeat);
+        this.ui.showDialogue(shown, this.lineIndex);
+        this.cueVoice(shown);
         return;
       }
       this.finishScene();

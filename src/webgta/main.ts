@@ -29,7 +29,14 @@ import {
   minigamesPhoneList,
   type MiniGameId,
 } from './minigames/minigamesData';
-import { getCurrentBeat, getCurrentChapter, isChapterCompleted, isChapterUnlocked } from './story/storyState';
+import {
+  getCurrentBeat,
+  getCurrentChapter,
+  getEndingEffects,
+  getFreeRoamOpenItems,
+  isChapterCompleted,
+  isChapterUnlocked,
+} from './story/storyState';
 import { STORY_CHAPTERS } from './story/storyData';
 import { STORY_MISSION_DEFS } from './story/missions/storyMissionsData';
 import type { StoryMissionId } from './story/missions/storyMissionTypes';
@@ -3531,11 +3538,14 @@ async function boot(): Promise<void> {
     getCash: () => player.controller.cash,
     addCash: (delta, label) => {
       if (!Number.isFinite(delta) || delta === 0) return;
-      player.controller.addCash(delta);
+      // Story-Ende „Stadt gehört dir“: Firmen-Einnahmen +25 % (additiv, v6.5).
+      const scale = delta > 0 ? getEndingEffects(save.state.story.ending).incomeScale : 1;
+      const amount = delta > 0 ? Math.round(delta * scale) : delta;
+      player.controller.addCash(amount);
       save.updatePlayer({ cash: player.controller.cash });
       bus.emit('onCashTransaction', {
         label,
-        amount: delta,
+        amount,
         kind: delta > 0 ? 'reward' : 'purchase',
       });
     },
@@ -3819,7 +3829,17 @@ async function boot(): Promise<void> {
     ui?.phoneUi?.refresh();
   };
 
-  // Story-Modus: 8 Kapitel, 5 Entscheidungen, 5 Enden. Speichert nur an Beat-Grenzen.
+  // Bleibender Effekt des Story-Endes im freien Spiel (Polizei-Härte, Outfit).
+  const applyStoryEndingEffects = (): void => {
+    const effect = getEndingEffects(save.state.story.ending);
+    police.setWantedHeatScale(effect.policeHeatScale);
+    if (effect.outfitId && save.state.appearance.outfit !== effect.outfitId) {
+      save.setOutfit(effect.outfitId);
+      applyOutfit(effect.outfitId);
+    }
+  };
+
+  // Story-Modus: 10 Kapitel, 5 Entscheidungen, 8 Enden (5 alte + 3 neue aus Kapitel 10). Speichert nur an Beat-Grenzen.
   story = new StoryDirector({
     root: appElement,
     bus,
@@ -3849,7 +3869,34 @@ async function boot(): Promise<void> {
       if (voiceId) playVoiceProfile(voiceId);
     },
     hasVoice: (speaker) => voiceProfileForSpeaker(speaker) !== null,
+    onStoryFinished: () => {
+      applyStoryEndingEffects();
+      save.save('story');
+      const side = save.state.sideMissions.completed;
+      const sideKeys = Object.keys(side);
+      const bizKeys = Object.keys(save.state.businesses.businesses);
+      const raceKeys = Object.keys(save.state.races.completed);
+      const open = getFreeRoamOpenItems({
+        sideMissionsDone: sideKeys.filter((key) => (side[key as keyof typeof side] ?? 0) > 0).length,
+        sideMissionsTotal: sideKeys.length,
+        collectionsFound: save.state.collections.found.length,
+        collectionsTotal: 60,
+        businessesOwned: bizKeys.filter((key) => save.state.businesses.businesses[key as keyof typeof save.state.businesses.businesses]?.owned === true).length,
+        businessesTotal: bizKeys.length,
+        racesDone: raceKeys.filter((key) => (save.state.races.completed[key as keyof typeof save.state.races.completed] ?? 0) > 0).length,
+        racesTotal: raceKeys.length,
+      });
+      const effect = getEndingEffects(save.state.story.ending);
+      bus.emit('onNotification', {
+        text: open.length > 0
+          ? `Freies Spiel – noch offen: ${open.join(' · ')}. ${effect.text}`
+          : `Freies Spiel – alles erledigt. ${effect.text}`,
+        tone: 'success',
+        durationMs: 7000,
+      });
+    },
   });
+  applyStoryEndingEffects();
 
   // Navigation (A*-Route über das Straßennetz, 3D-Marker, Minimap/große Karte).
   navi = new NaviSystem({

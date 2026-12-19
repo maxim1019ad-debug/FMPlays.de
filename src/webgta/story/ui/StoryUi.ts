@@ -301,6 +301,10 @@ export class StoryUi implements StoryUiPort {
           <h2 class="wg-story-title">${escapeHtml(ending.title)}</h2>
           <p class="wg-story-sub">${escapeHtml(ending.subtitle)}</p>
           <p class="wg-story-text">${escapeHtml(ending.description)}</p>
+          <ul class="wg-story-rewards wg-story-ending-scene">
+            ${ending.scene.map((line) => `<li class="wg-story-reward-item">${escapeHtml(line)}</li>`).join('')}
+          </ul>
+          <p class="wg-story-sub">Im freien Spiel: ${escapeHtml(ending.effectText)}</p>
           <div class="wg-story-actions">
             <button type="button" class="wg-story-btn wg-story-btn--primary" data-wg-story-action="next">Weiter</button>
           </div>
@@ -334,6 +338,8 @@ export class StoryUi implements StoryUiPort {
           <strong class="wg-story-gallery-title">${escapeHtml(def.title)}</strong>
           <span class="wg-story-gallery-sub">${escapeHtml(def.subtitle)}</span>
           <span class="wg-story-gallery-desc">${escapeHtml(def.description)}</span>
+          <span class="wg-story-gallery-scene">${def.scene.map((line) => escapeHtml(line)).join(' ')}</span>
+          <span class="wg-story-gallery-effect">Freies Spiel: ${escapeHtml(def.effectText)}</span>
         </li>`;
     }).join('');
     this.root.innerHTML = `

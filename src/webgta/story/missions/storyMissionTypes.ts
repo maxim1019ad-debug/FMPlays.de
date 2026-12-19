@@ -30,7 +30,10 @@ export type StoryMissionId =
   | 'ch7-flucht'
   // Kapitel 8 – Showdown an der Wache (Fahndung & letzte Entscheidung)
   | 'ch8-fahndung'
-  | 'ch8-showdown';
+  | 'ch8-showdown'
+  // Kapitel 10 – Das letzte Spiel (Finale: Vorbereitung, Durchführung)
+  | 'ch10-vorbereitung'
+  | 'ch10-durchfuehrung';
 
 export type StoryObjectiveKind =
   | 'reach'

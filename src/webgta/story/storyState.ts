@@ -16,13 +16,14 @@ import type {
   StoryChapterStats,
   StoryDecisionId,
   StoryDecisionOptionId,
+  StoryEndingEffect,
   StoryEndingId,
   StoryState,
 } from './storyTypes';
 
 export type { StoryState } from './storyTypes';
 
-const DECISION_IDS: readonly StoryDecisionId[] = ['kalle', 'finale', 'anklage', 'verrat', 'finale6', 'finale8'];
+const DECISION_IDS: readonly StoryDecisionId[] = ['kalle', 'finale', 'anklage', 'verrat', 'finale6', 'finale8', 'finale10'];
 const ENDING_IDS: readonly StoryEndingId[] = STORY_ENDING_ORDER;
 const DECISION_OPTION_IDS: Readonly<Record<StoryDecisionId, readonly StoryDecisionOptionId[]>> = {
   kalle: ['decken', 'verpfeifen'],
@@ -31,9 +32,10 @@ const DECISION_OPTION_IDS: Readonly<Record<StoryDecisionId, readonly StoryDecisi
   verrat: ['vince-warnen', 'vince-ausliefern', 'selbst-kassieren'],
   finale6: ['stellen', 'krone', 'flucht'],
   finale8: ['stellen', 'deal', 'flucht'],
+  finale10: ['sauber', 'krone', 'untertauchen'],
 };
-/** Entscheidungen aus den Story-Missionen (Kapitel 4–6). */
-const MISSION_DECISION_IDS: readonly StoryDecisionId[] = ['anklage', 'verrat', 'finale6', 'finale8'];
+/** Entscheidungen aus den Story-Missionen (Kapitel 4–10). */
+const MISSION_DECISION_IDS: readonly StoryDecisionId[] = ['anklage', 'verrat', 'finale6', 'finale8', 'finale10'];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -265,6 +267,11 @@ function markCompletedMissions(state: StoryState, completedMissions: readonly st
  * - alte Spielstände ohne finale6: bisherige Logik (Kalle/finale) → Neon-Koenig/Kronzeuge/Nachtfalter
  */
 export function resolveEnding(decisions: StoryState['decisions'], sideProgress = 0): StoryEndingId {
+  // Kapitel 10 (Finale): drei klar getrennte Enden.
+  const finale10 = decisions.finale10;
+  if (finale10 === 'sauber') return 'sauber';
+  if (finale10 === 'krone') return 'stadt';
+  if (finale10 === 'untertauchen') return 'untergetaucht';
   const finale6 = decisions.finale6;
   if (finale6 === 'flucht') return 'lagunenlegende';
   if (finale6 === 'krone') return 'neon-koenig';
@@ -276,6 +283,97 @@ export function resolveEnding(decisions: StoryState['decisions'], sideProgress =
   if (decisions.kalle === 'decken' && decisions.finale === 'krone') return 'neon-koenig';
   if (decisions.kalle === 'verpfeifen' && decisions.finale === 'aussage') return 'kronzeuge';
   return 'nachtfalter';
+}
+
+/**
+ * Löst die Zeilen eines Dialogs/Funkspruchs auf: Kapitel 9 reagiert auf die Entscheidung
+ * aus Kapitel 8 (stellen/deal/flucht). Ohne passende Variante gelten die Standardzeilen.
+ */
+export function getBeatLines(
+  beat: StoryBeat,
+  decisions: StoryState['decisions'],
+): readonly string[] {
+  if (beat.kind !== 'dialogue' && beat.kind !== 'radio') return [];
+  const choice = decisions.finale8;
+  if (choice && beat.variants && beat.variants[choice] && beat.variants[choice]!.length > 0) {
+    return beat.variants[choice]!;
+  }
+  return beat.lines;
+}
+
+/** Kopie eines Beats mit aufgelösten Zeilen (für Darstellung und Stimme). */
+export function resolveBeatForState(beat: StoryBeat, decisions: StoryState['decisions']): StoryBeat {
+  if (beat.kind !== 'dialogue' && beat.kind !== 'radio') return beat;
+  const lines = getBeatLines(beat, decisions);
+  if (lines === beat.lines) return beat;
+  return { ...beat, lines };
+}
+
+/** Bleibender Effekt eines Endes im freien Spiel (additiv, alte Enden bleiben neutral). */
+export function getEndingEffects(endingId: StoryEndingId | null): StoryEndingEffect {
+  switch (endingId) {
+    case 'sauber':
+      return {
+        ending: 'sauber',
+        title: 'Sauber raus',
+        policeHeatScale: 0.75,
+        incomeScale: 1,
+        outfitId: null,
+        text: 'Die Polizei bleibt gelassen: neue Fahndung steigt 25 % langsamer.',
+      };
+    case 'stadt':
+      return {
+        ending: 'stadt',
+        title: 'Die Stadt gehört dir',
+        policeHeatScale: 1,
+        incomeScale: 1.25,
+        outfitId: 'koenig',
+        text: 'Deine Firmen bringen 25 % mehr Einnahmen. Dazu das Krone-Outfit.',
+      };
+    case 'untergetaucht':
+      return {
+        ending: 'untergetaucht',
+        title: 'Untergetaucht',
+        policeHeatScale: 1.15,
+        incomeScale: 1,
+        outfitId: 'nacht',
+        text: 'Die Polizei ist angespannt (Fahndung 15 % schneller). Dazu das Nacht-Outfit.',
+      };
+    default:
+      return {
+        ending: endingId,
+        title: endingId ? STORY_ENDINGS[endingId].title : 'Kein Ende',
+        policeHeatScale: 1,
+        incomeScale: 1,
+        outfitId: null,
+        text: 'Kein besonderer Effekt im freien Spiel.',
+      };
+  }
+}
+
+export interface FreeRoamProgress {
+  sideMissionsDone: number;
+  sideMissionsTotal: number;
+  collectionsFound: number;
+  collectionsTotal: number;
+  businessesOwned: number;
+  businessesTotal: number;
+  racesDone: number;
+  racesTotal: number;
+}
+
+/** Hinweis nach dem Finale: was im freien Spiel noch offen ist (nur Bereiche mit Rest). */
+export function getFreeRoamOpenItems(progress: FreeRoamProgress): string[] {
+  const items: string[] = [];
+  const sideOpen = Math.max(0, progress.sideMissionsTotal - progress.sideMissionsDone);
+  if (sideOpen > 0) items.push(`Nebenmissionen: ${sideOpen} offen`);
+  const colOpen = Math.max(0, progress.collectionsTotal - progress.collectionsFound);
+  if (colOpen > 0) items.push(`Sammlungen: ${colOpen} Fundstücke offen`);
+  const bizOpen = Math.max(0, progress.businessesTotal - progress.businessesOwned);
+  if (bizOpen > 0) items.push(`Firmen: ${bizOpen} zu kaufen`);
+  const raceOpen = Math.max(0, progress.racesTotal - progress.racesDone);
+  if (raceOpen > 0) items.push(`Rennen: ${raceOpen} Strecken offen`);
+  return items;
 }
 
 /** Statistik eines Kapitels (Zeit, Fehlversuche, Missionen) für die Abschlusskarte. */

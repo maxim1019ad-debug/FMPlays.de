@@ -493,6 +493,7 @@ export class PoliceSystem {
   private hadThreats = false;
   private neutralizedHandled = false;
   private disposed = false;
+  private wantedHeatScale = 1;
 
   private readonly crimeTimes: Record<CrimeKind, number> = {
     speeding: -999,
@@ -602,10 +603,19 @@ export class PoliceSystem {
     this.wantedSystem.load(state);
   }
 
+  /** Multiplikator auf neue Fahndungshitze (Story-Ende im freien Spiel, 1 = normal). */
+  setWantedHeatScale(scale: number): void {
+    this.wantedHeatScale = Number.isFinite(scale) ? Math.max(0.25, Math.min(2, scale)) : 1;
+  }
+
+  getWantedHeatScale(): number {
+    return this.wantedHeatScale;
+  }
+
   /** Meldet ein Verbrechen (z. B. aus Verkehr/Fussgänger). Respektiert interne Cooldowns. */
   reportCrime(kind: CrimeKind, amount?: number): void {
     if (this.disposed || this.storyWorld) return;
-    const heat = amount ?? CRIME_HEAT[kind];
+    const heat = (amount ?? CRIME_HEAT[kind]) * this.wantedHeatScale;
     const cooldown = CRIME_COOLDOWN[kind];
     if (this.time - this.crimeTimes[kind] < cooldown) return;
     this.crimeTimes[kind] = this.time;

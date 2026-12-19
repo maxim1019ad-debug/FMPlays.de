@@ -47,7 +47,9 @@ class FakeUi implements StoryUiPort {
     this.callbacks = callbacks;
   }
 
+  lastDialogueLines: readonly string[] = [];
   showDialogue(beat: StoryDialogueBeat | StoryRadioBeat, lineIndex: number): void {
+    this.lastDialogueLines = beat.lines;
     this.calls.push(`dialogue:${beat.id}:${lineIndex}`);
   }
   showChapterCard(beat: StoryChapterCardBeat): void {
@@ -129,6 +131,7 @@ interface Harness {
   storyDecisions: Record<string, string>;
   sideProgress: number;
   completedStoryRewards: StoryMissionId[];
+  finishedEvents: Array<string | null>;
   emitMission(missionId: string, status: 'started' | 'completed' | 'failed' | 'cancelled'): void;
   emitStoryMission(missionId: StoryMissionId, status: 'started' | 'step' | 'completed' | 'failed' | 'cancelled'): void;
 }
@@ -152,6 +155,7 @@ function createHarness(saved?: Record<string, unknown>): Harness {
     storyDecisions: {} as Record<string, string>,
     sideProgress: 0,
     completedStoryRewards: [] as StoryMissionId[],
+    finishedEvents: [] as Array<string | null>,
   } as unknown as Harness;
   let ui: FakeUi | null = null;
   const director = new StoryDirector({
@@ -188,6 +192,9 @@ function createHarness(saved?: Record<string, unknown>): Harness {
     getSideProgress: () => h.sideProgress,
     onStoryMissionCompleted: (missionId) => {
       h.completedStoryRewards.push(missionId);
+    },
+    onStoryFinished: (ending) => {
+      h.finishedEvents.push(ending);
     },
     uiFactory: (_root, callbacks) => {
       ui = new FakeUi(callbacks);
@@ -229,6 +236,7 @@ interface PlayOptions {
   verrat?: string;
   finale6?: string;
   finale8?: string;
+  finale10?: StoryDecisionOptionId;
   sideProgress?: number;
   /** Beim Erreichen dieses Beats anhalten (er bleibt aktiv). */
   stopAtBeatId?: string;
@@ -244,7 +252,7 @@ const OLD_MISSION_BY_BEAT: Record<string, string> = {
 const STORY_MISSION_BY_BEAT = new Map(getStoryMissionBeats().map((beat) => [beat.id, beat.missionId]));
 
 function playToEnd(h: Harness, options: PlayOptions = {}): void {
-  const { kalle = 'verpfeifen', finale = 'aussage', anklage = 'kommissar', verrat = 'vince-warnen', finale6 = 'stellen', finale8 = 'deal', sideProgress = 0 } = options;
+  const { kalle = 'verpfeifen', finale = 'aussage', anklage = 'kommissar', verrat = 'vince-warnen', finale6 = 'stellen', finale8 = 'deal', finale10 = 'sauber', sideProgress = 0 } = options;
   h.sideProgress = sideProgress;
   for (let guard = 0; guard < 400; guard += 1) {
     const debug = h.director.getDebugState();
@@ -273,7 +281,7 @@ function playToEnd(h: Harness, options: PlayOptions = {}): void {
       assert.equal(h.activeStoryMission.id, missionId);
       h.emitStoryMission(missionId, 'completed');
     } else if (kind === 'decision') {
-      h.ui.choose(beatId === 'ch2-decision-kalle' ? kalle : finale);
+      h.ui.choose(beatId === 'ch2-decision-kalle' ? kalle : beatId === 'ch10-decision' ? finale10 : finale);
     } else if (kind === 'reward' || kind === 'chapterSummary') {
       h.ui.next();
     } else if (kind === 'ending') {
@@ -346,53 +354,80 @@ test('Mission: 2 Fehlversuche, dann Mission überspringen; Free Roam über Ausbl
   assert.equal(h.storage.writes, writesBeforeFail + 1);
 });
 
-test('Kompletter Durchlauf über 8 Kapitel: Story-Missionen, Belohnungen, Statistik, Ende Kronenwaechter', () => {
+test('Kompletter Durchlauf über 10 Kapitel: Story-Missionen, Belohnungen, Statistik, Ende Sauber raus', () => {
   const h = createHarness();
   h.director.continueStory();
-  playToEnd(h, { kalle: 'verpfeifen', finale: 'aussage', anklage: 'kommissar', finale6: 'stellen', sideProgress: 2 });
+  playToEnd(h, { kalle: 'verpfeifen', finale: 'aussage', anklage: 'kommissar', finale6: 'stellen', sideProgress: 2, finale10: 'sauber' });
   const final = h.director.getDebugState();
-  assert.equal(final.state.ending, 'kronenwaechter');
+  assert.equal(final.state.ending, 'sauber');
   assert.equal(final.state.finished, true);
-  assert.equal(final.state.completedStoryMissions.length, 22);
+  assert.equal(final.state.completedStoryMissions.length, 24);
   assert.deepEqual(final.state.decisions.anklage, 'kommissar');
   assert.deepEqual(final.state.decisions.finale6, 'stellen');
-  assert.equal(h.completedStoryRewards.length, 22, 'jede Story-Mission löst die Belohnung aus');
+  assert.deepEqual(final.state.decisions.finale10, 'sauber');
+  assert.equal(h.completedStoryRewards.length, 24, 'jede Story-Mission löst die Belohnung aus');
   assert.ok(h.ui.calls.some((call) => call.startsWith('reward:ch4-reward-schrotflinte:1400')));
   assert.ok(h.ui.calls.some((call) => call.startsWith('summary:ch4-summary:')));
   assert.ok(h.ui.calls.some((call) => call.startsWith('summary:ch6-summary:')));
   assert.ok(h.ui.calls.some((call) => call.startsWith('summary:ch7-summary:')));
   assert.ok(h.ui.calls.some((call) => call.startsWith('summary:ch8-summary:')));
-  assert.equal(h.ui.last(), 'gallery:kronenwaechter:kronenwaechter:restart');
+  assert.ok(h.ui.calls.some((call) => call.startsWith('summary:ch9-summary:')));
+  assert.ok(h.ui.calls.some((call) => call.startsWith('summary:ch10-summary:')));
+  assert.equal(h.ui.last(), 'gallery:sauber:sauber:restart');
   assert.equal(h.ui.isGalleryOpen(), true);
-  assert.equal(h.save.state.story.ending, 'kronenwaechter');
+  assert.equal(h.save.state.story.ending, 'sauber');
+  assert.deepEqual(h.finishedEvents, ['sauber'], 'Ende meldet sich einmal für den Effekt im freien Spiel');
+  assert.equal(final.endingEffect.policeHeatScale, 0.75);
 
   // Enden-Galerie öffnen/schließen über Director.
   h.ui.closeGallery();
   h.director.openGallery();
-  assert.equal(h.ui.last(), 'gallery:kronenwaechter:kronenwaechter:restart');
+  assert.equal(h.ui.last(), 'gallery:sauber:sauber:restart');
 
   // Story neu spielen: Enden bleiben erhalten, Fortschritt beginnt von vorn.
   h.ui.restartStory();
   assert.equal(h.ui.last(), 'card:ch1-card');
   assert.equal(h.save.state.story.started, true);
   assert.equal(h.save.state.story.finished, false);
-  assert.deepEqual(h.save.state.story.endingsSeen, ['kronenwaechter']);
+  assert.deepEqual(h.save.state.story.endingsSeen, ['sauber']);
   assert.deepEqual(h.save.state.story.completedBeats, []);
   assert.deepEqual(h.save.state.story.completedStoryMissions, []);
 });
 
-test('Ende Lagunenlegende und Neon-Koenig werden über Kapitel-6-Entscheidungen aufgelöst', () => {
-  const lagune = createHarness();
-  lagune.director.continueStory();
-  playToEnd(lagune, { anklage: 'vince', finale6: 'flucht' });
-  assert.equal(lagune.save.state.story.ending, 'lagunenlegende');
-  assert.equal(lagune.ui.last(), 'gallery:lagunenlegende:lagunenlegende:restart');
+test('Kapitel 10 löst die drei neuen Enden mit eigenem Effekt auf', () => {
+  const stadt = createHarness();
+  stadt.director.continueStory();
+  playToEnd(stadt, { finale10: 'krone' });
+  assert.equal(stadt.save.state.story.ending, 'stadt');
+  assert.equal(stadt.ui.last(), 'gallery:stadt:stadt:restart');
+  assert.deepEqual(stadt.finishedEvents, ['stadt']);
+  assert.equal(stadt.director.getDebugState().endingEffect.incomeScale, 1.25);
+  assert.equal(stadt.director.getDebugState().endingEffect.outfitId, 'koenig');
 
-  const koenig = createHarness();
-  koenig.director.continueStory();
-  playToEnd(koenig, { anklage: 'kommissar', finale6: 'krone' });
-  assert.equal(koenig.save.state.story.ending, 'neon-koenig');
-  assert.equal(koenig.ui.last(), 'gallery:neon-koenig:neon-koenig:restart');
+  const unter = createHarness();
+  unter.director.continueStory();
+  playToEnd(unter, { finale10: 'untertauchen' });
+  assert.equal(unter.save.state.story.ending, 'untergetaucht');
+  assert.equal(unter.ui.last(), 'gallery:untergetaucht:untergetaucht:restart');
+  assert.equal(unter.director.getDebugState().endingEffect.policeHeatScale, 1.15);
+  assert.equal(unter.director.getDebugState().endingEffect.outfitId, 'nacht');
+});
+
+test('Kapitel 9 zeigt Figuren-Reaktionen passend zur Kapitel-8-Entscheidung', () => {
+  const h = createHarness();
+  h.director.continueStory();
+  playToEnd(h, { finale8: 'flucht', stopAtBeatId: 'ch9-ida-radio' });
+  assert.ok(h.ui.lastDialogueLines.join(' ').includes('Streifen'), 'Flucht-Reaktion von Ida');
+  const firstLines = [...h.ui.lastDialogueLines];
+  h.ui.skip();
+  assert.equal(h.director.getDebugState().activeBeatId, 'ch9-mara');
+  assert.ok(h.ui.lastDialogueLines.join(' ').includes('abgehauen'), 'Flucht-Reaktion von Mara');
+  assert.notDeepEqual(h.ui.lastDialogueLines, firstLines);
+
+  const deal = createHarness();
+  deal.director.continueStory();
+  playToEnd(deal, { finale8: 'deal', stopAtBeatId: 'ch9-mara' });
+  assert.ok(deal.ui.lastDialogueLines.join(' ').includes('Deal'), 'Deal-Reaktion von Mara');
 });
 
 test('Bereits erledigte Missionen werden beim Fortsetzen automatisch übersprungen', () => {
@@ -470,7 +505,7 @@ test('Kapitel 4 startet nach Kapitel 3 sauber: Karte, Dialog, erste Mission, Feh
 test('Kapitel-Wiederholung über den Director: abgeschlossenes Kapitel erneut spielbar', () => {
   const h = createHarness();
   h.director.continueStory();
-  playToEnd(h, { anklage: 'kommissar', finale6: 'flucht' });
+  playToEnd(h, { anklage: 'kommissar', finale6: 'flucht', finale10: 'untertauchen' });
   assert.equal(h.save.state.story.finished, true);
   assert.equal(h.director.replayChapter(4), true, 'Kapitel 5 wiederholbar');
   assert.equal(h.ui.last(), 'card:ch5-card');
@@ -487,7 +522,7 @@ test('Kapitel-Wiederholung über den Director: abgeschlossenes Kapitel erneut sp
   }
   assert.equal(h.director.getDebugState().replayChapterIndex, null);
   assert.equal(h.ui.isGalleryOpen(), true);
-  assert.equal(h.save.state.story.ending, 'lagunenlegende');
+  assert.equal(h.save.state.story.ending, 'untergetaucht');
 });
 
 /** Spielt genau einen Beat ab (für gezielte Kapitel-Tests). */
@@ -515,7 +550,7 @@ function playSingleBeat(h: Harness): void {
     h.ui.startMission();
     h.emitStoryMission(missionId, 'completed');
   } else if (kind === 'decision') {
-    h.ui.choose(beatId === 'ch2-decision-kalle' ? 'verpfeifen' : 'aussage');
+    h.ui.choose(beatId === 'ch2-decision-kalle' ? 'verpfeifen' : beatId === 'ch10-decision' ? 'sauber' : 'aussage');
   } else if (kind === 'reward' || kind === 'chapterSummary' || kind === 'ending') {
     h.ui.next();
   }

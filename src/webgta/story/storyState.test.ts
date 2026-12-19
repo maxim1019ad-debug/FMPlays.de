@@ -5,12 +5,16 @@ import { STORY_MISSION_DEFS } from './missions/storyMissionsData.ts';
 import {
   createDefaultStoryState,
   getActiveChapterNumber,
+  getBeatLines,
   getChapterStats,
   getCurrentBeat,
+  getEndingEffects,
+  getFreeRoamOpenItems,
   isChapterCompleted,
   isChapterUnlocked,
   isReplayActive,
   migrateStorySave,
+  resolveBeatForState,
   resolveEnding,
   sanitizeStoryState,
   storyReducer,
@@ -24,6 +28,7 @@ interface PlayOptions {
   verrat?: 'vince-warnen' | 'vince-ausliefern' | 'selbst-kassieren';
   finale6?: 'stellen' | 'krone' | 'flucht';
   finale8?: 'stellen' | 'deal' | 'flucht';
+  finale10?: 'sauber' | 'krone' | 'untertauchen';
   sideProgress?: number;
   stopAfterChapter?: number;
 }
@@ -36,6 +41,7 @@ function playThrough(options: PlayOptions = {}): StoryState {
     verrat = 'vince-warnen',
     finale6 = 'stellen',
     finale8 = 'deal',
+    finale10 = 'sauber',
     sideProgress = 0,
     stopAfterChapter,
   } = options;
@@ -48,7 +54,8 @@ function playThrough(options: PlayOptions = {}): StoryState {
     const beat = getCurrentBeat(state);
     if (!beat) break;
     if (beat.kind === 'decision') {
-      const optionId = beat.decisionId === 'kalle' ? kalle : finale;
+      const optionId =
+        beat.decisionId === 'kalle' ? kalle : beat.decisionId === 'finale10' ? finale10 : finale;
       state = storyReducer(state, {
         type: 'choose',
         beatId: beat.id,
@@ -175,12 +182,11 @@ test('resolveEnding: Kapitel-6-Endungen je nach Entscheidung und Nebenjob-Fortsc
   assert.equal(resolveEnding({}), 'nachtfalter');
 });
 
-test('Kompletter Durchlauf erreicht jedes Kapitel-6-Ende und trägt es in die Galerie ein', () => {
+test('Kapitel-10-Entscheidung ergibt drei klar getrennte Enden und trägt sie in die Galerie ein', () => {
   const combos: Array<PlayOptions & { expected: StoryEndingId }> = [
-    { anklage: 'kommissar', finale6: 'stellen', sideProgress: 3, expected: 'kronenwaechter' },
-    { anklage: 'kommissar', finale6: 'stellen', sideProgress: 0, expected: 'kronzeuge' },
-    { anklage: 'buergermeister', finale6: 'krone', expected: 'neon-koenig' },
-    { anklage: 'vince', finale6: 'flucht', expected: 'lagunenlegende' },
+    { finale10: 'sauber', expected: 'sauber' },
+    { finale10: 'krone', expected: 'stadt' },
+    { finale10: 'untertauchen', expected: 'untergetaucht' },
   ];
   for (const combo of combos) {
     const state = playThrough(combo);
@@ -189,20 +195,90 @@ test('Kompletter Durchlauf erreicht jedes Kapitel-6-Ende und trägt es in die Ga
     assert.deepEqual(state.endingsSeen, [combo.expected]);
     assert.equal(state.started, false);
     assert.equal(getCurrentBeat(state), null);
-    assert.equal(state.completedStoryMissions.length, 22, 'alle Story-Missionen erledigt');
-    assert.equal(state.decisions.anklage, combo.anklage);
-    assert.equal(state.decisions.finale6, combo.finale6);
+    assert.equal(state.completedStoryMissions.length, 24, 'alle Story-Missionen erledigt');
+    assert.equal(state.decisions.anklage, combo.anklage ?? 'kommissar');
+    assert.equal(state.decisions.finale6, combo.finale6 ?? 'stellen');
     assert.equal(state.decisions.finale8, 'deal');
+    assert.equal(state.decisions.finale10, combo.finale10);
     const allBeats = STORY_CHAPTERS.flatMap((chapter) => chapter.beats).map((beat) => beat.id);
     for (const id of allBeats) assert.ok(state.completedBeats.includes(id), `Beat ${id} fehlt`);
   }
 });
 
+test('Kapitel 9 reagiert auf die Entscheidung aus Kapitel 8 (stellen/deal/flucht)', () => {
+  const state = playThrough({ stopAfterChapter: 8, finale8: 'flucht' });
+  const beat = getCurrentBeat(state);
+  assert.equal(beat?.id, 'ch9-card');
+  // Cursor auf ch9-ida-radio, dann Varianten prüfen.
+  const next = storyReducer(state, { type: 'advance', beatId: 'ch9-card' });
+  const radio = getCurrentBeat(next);
+  assert.equal(radio?.id, 'ch9-ida-radio');
+  assert.ok(radio && radio.kind === 'radio');
+  if (!radio || radio.kind !== 'radio') return;
+  const stellen = getBeatLines(radio, { finale8: 'stellen' }).join(' ');
+  const deal = getBeatLines(radio, { finale8: 'deal' }).join(' ');
+  const flucht = getBeatLines(radio, { finale8: 'flucht' }).join(' ');
+  assert.notEqual(stellen, deal);
+  assert.notEqual(deal, flucht);
+  assert.ok(stellen.includes('Waffe') || stellen.includes('Akte'));
+  assert.ok(deal.includes('Deal'));
+  assert.ok(flucht.includes('Streifen') || flucht.includes('Radar'));
+  assert.equal(getBeatLines(radio, {}).join(' '), radio.lines.join(' '), 'ohne Entscheidung gelten Standardzeilen');
+  const resolved = resolveBeatForState(radio, { finale8: 'deal' });
+  assert.ok(resolved.kind === 'radio' && resolved.lines.join(' ').includes('Deal'));
+  assert.equal(radio.lines.join(' ').includes('Deal'), false, 'Original bleibt unverändert');
+});
+
+test('Enden-Effekte und Freie-Spiel-Hinweis sind unterschiedlich', () => {
+  const sauber = getEndingEffects('sauber');
+  const stadt = getEndingEffects('stadt');
+  const unter = getEndingEffects('untergetaucht');
+  const neutral = getEndingEffects(null);
+  assert.ok(sauber.policeHeatScale < 1 && stadt.policeHeatScale === 1 && unter.policeHeatScale > 1);
+  assert.ok(stadt.incomeScale > 1 && sauber.incomeScale === 1 && unter.incomeScale === 1);
+  assert.equal(stadt.outfitId, 'koenig');
+  assert.equal(unter.outfitId, 'nacht');
+  assert.equal(sauber.outfitId, null);
+  assert.equal(neutral.policeHeatScale, 1);
+  assert.equal(neutral.incomeScale, 1);
+  assert.notEqual(sauber.text, stadt.text);
+  assert.notEqual(stadt.text, unter.text);
+
+  const open = getFreeRoamOpenItems({
+    sideMissionsDone: 3,
+    sideMissionsTotal: 10,
+    collectionsFound: 60,
+    collectionsTotal: 60,
+    businessesOwned: 1,
+    businessesTotal: 6,
+    racesDone: 2,
+    racesTotal: 6,
+  });
+  assert.equal(open.length, 3);
+  assert.ok(open.some((line) => line.includes('Nebenmissionen: 7 offen')));
+  assert.ok(open.some((line) => line.includes('Firmen: 5 zu kaufen')));
+  assert.ok(open.some((line) => line.includes('Rennen: 4 Strecken offen')));
+  assert.equal(open.some((line) => line.includes('Sammlungen')), false, 'fertige Sammlungen nicht nennen');
+  assert.deepEqual(
+    getFreeRoamOpenItems({
+      sideMissionsDone: 10,
+      sideMissionsTotal: 10,
+      collectionsFound: 60,
+      collectionsTotal: 60,
+      businessesOwned: 6,
+      businessesTotal: 6,
+      racesDone: 6,
+      racesTotal: 6,
+    }),
+    [],
+  );
+});
+
 test('restart setzt Fortschritt zurück, behält aber gesehene Enden', () => {
-  const finished = playThrough({ anklage: 'kommissar', finale6: 'flucht' });
-  assert.equal(finished.ending, 'lagunenlegende');
+  const finished = playThrough({ anklage: 'kommissar', finale6: 'flucht', finale10: 'untertauchen' });
+  assert.equal(finished.ending, 'untergetaucht');
   const restarted = storyReducer(finished, { type: 'restart' });
-  assert.deepEqual(restarted.endingsSeen, ['lagunenlegende']);
+  assert.deepEqual(restarted.endingsSeen, ['untergetaucht']);
   assert.equal(restarted.started, true);
   assert.equal(restarted.finished, false);
   assert.equal(restarted.ending, null);
@@ -220,7 +296,7 @@ test('restart setzt Fortschritt zurück, behält aber gesehene Enden', () => {
         type: 'choose',
         beatId: beat.id,
         decisionId: beat.decisionId,
-        optionId: beat.decisionId === 'kalle' ? 'decken' : 'krone',
+        optionId: beat.decisionId === 'kalle' ? 'decken' : beat.decisionId === 'finale10' ? 'krone' : 'krone',
       });
     } else if (beat.kind === 'storyMission') {
       state = storyReducer(state, {
@@ -235,8 +311,8 @@ test('restart setzt Fortschritt zurück, behält aber gesehene Enden', () => {
       state = storyReducer(state, { type: 'advance', beatId: beat.id });
     }
   }
-  assert.equal(state.ending, 'neon-koenig');
-  assert.deepEqual(state.endingsSeen, ['lagunenlegende', 'neon-koenig']);
+  assert.equal(state.ending, 'stadt');
+  assert.deepEqual(state.endingsSeen, ['untergetaucht', 'stadt']);
 });
 
 test('Fehlversuche und Überspringen funktionieren für alte Missionen und Story-Missionen', () => {
@@ -291,7 +367,7 @@ test('Erledigte Missionen werden als erledigte Beats übernommen (Cursor rückt 
 });
 
 test('Kapitel-Wiederholung: Cursor springt ins Kapitel, danach zurück zum alten Stand', () => {
-  const finished = playThrough({ anklage: 'kommissar', finale6: 'flucht' });
+  const finished = playThrough({ anklage: 'kommissar', finale6: 'flucht', finale10: 'untertauchen' });
   assert.equal(finished.finished, true);
   assert.equal(isChapterUnlocked(finished, 3), true);
   let state = storyReducer(finished, { type: 'replayChapter', chapterIndex: 3 });
@@ -325,7 +401,7 @@ test('Kapitel-Wiederholung: Cursor springt ins Kapitel, danach zurück zum alten
   assert.equal(state.replayChapterIndex, null);
   assert.equal(state.chapterIndex, STORY_CHAPTERS.length);
   assert.equal(state.finished, true);
-  assert.equal(state.ending, 'lagunenlegende');
+  assert.equal(state.ending, 'untergetaucht');
   // Entscheidung aus der Wiederholung wurde übernommen, Fortschritt bleibt vollständig.
   assert.equal(state.decisions.anklage, 'vince');
 });
@@ -462,14 +538,59 @@ test('Save-Migration: alter nach Kapitel 6 beendeter Spielstand lädt weiter und
   assert.equal(isChapterUnlocked(migrated, 6), true);
   assert.equal(isChapterUnlocked(migrated, 7), false);
   assert.equal(migrated.completedBeats.includes('ch6-ending'), false);
-  // Ein vollständig bis Kapitel 8 gespielter Stand bleibt dagegen finished.
-  const complete = playThrough({ anklage: 'kommissar', finale6: 'stellen', sideProgress: 3, finale8: 'stellen' });
+  // Ein vollständig bis Kapitel 10 gespielter Stand bleibt finished und behält das neue Ende.
+  const complete = playThrough({ anklage: 'kommissar', finale6: 'stellen', sideProgress: 3, finale8: 'stellen', finale10: 'krone' });
   assert.equal(complete.finished, true);
   assert.equal(complete.decisions.finale8, 'stellen');
+  assert.equal(complete.decisions.finale10, 'krone');
   const roundTrip = sanitizeStoryState(complete);
   assert.equal(roundTrip.finished, true);
-  assert.equal(roundTrip.ending, 'kronenwaechter');
+  assert.equal(roundTrip.ending, 'stadt');
   assert.equal(getCurrentBeat(roundTrip), null);
+});
+
+test('Save-Migration: alter nach Kapitel 8 beendeter Spielstand lädt weiter und setzt bei Kapitel 9 fort', () => {
+  // So sah ein Spielstand vor Kapitel 9/10 aus (8 Kapitel, altes Ende).
+  const chapters8 = STORY_CHAPTERS.slice(0, 8);
+  const beats8: string[] = [];
+  for (const chapter of chapters8) for (const beat of chapter.beats) beats8.push(beat.id);
+  beats8.push('ch8-ending');
+  const oldSave = {
+    started: false,
+    finished: true,
+    chapterIndex: 8,
+    beatIndex: 0,
+    completedBeats: beats8,
+    decisions: { kalle: 'verpfeifen', finale: 'aussage', anklage: 'kommissar', verrat: 'vince-warnen', finale6: 'stellen', finale8: 'deal' },
+    ending: 'kronenwaechter',
+    endingsSeen: ['kronenwaechter', 'kronzeuge'],
+    attempts: {},
+    skippedMissions: [],
+    completedStoryMissions: Object.keys(STORY_MISSION_DEFS).filter(
+      (id) => id.startsWith('ch4') || id.startsWith('ch5') || id.startsWith('ch6') || id.startsWith('ch7') || id.startsWith('ch8'),
+    ),
+    skippedStoryMissions: [],
+    chapterTimesSec: {},
+  };
+  // Der alte Ending-Beat von Kapitel 8 existiert nicht mehr (jetzt ch10-ending).
+  const migrated = migrateStorySave(oldSave);
+  assert.equal(migrated.finished, false, 'alter Stand läuft additiv weiter');
+  assert.equal(migrated.started, true);
+  assert.equal(migrated.ending, 'kronenwaechter', 'altes Ende bleibt erhalten');
+  assert.deepEqual(migrated.endingsSeen, ['kronenwaechter', 'kronzeuge']);
+  assert.equal(getCurrentBeat(migrated)?.id, 'ch9-card');
+  assert.equal(isChapterUnlocked(migrated, 8), true);
+  assert.equal(isChapterUnlocked(migrated, 9), false, 'Kapitel 10 erst nach Kapitel 9');
+  // Neue Entscheidung finale10 fehlt noch → alte Ende-Logik bleibt gültig.
+  assert.equal(resolveEnding(migrated.decisions, 2), 'kronenwaechter');
+  assert.equal(resolveEnding(migrated.decisions, 0), 'kronzeuge');
+  // Neues Ende aus Kapitel 10 überlebt Speichern/Laden und wird in der Galerie geführt.
+  const fresh = playThrough({ finale10: 'untertauchen' });
+  const restored = sanitizeStoryState(JSON.parse(JSON.stringify(fresh)));
+  assert.equal(restored.finished, true);
+  assert.equal(restored.ending, 'untergetaucht');
+  assert.equal(restored.decisions.finale10, 'untertauchen');
+  assert.ok(restored.endingsSeen.includes('untergetaucht'));
 });
 
 test('Save-Migration: alter laufender Spielstand (Kapitel 2) lädt weiter und bekommt neue Felder', () => {

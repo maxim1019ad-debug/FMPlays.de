@@ -10,7 +10,7 @@ import type {
 } from './storyMissionTypes';
 
 /**
- * Story-Missionen für Kapitel 4–8 (22 Missionen, 6/6/5 + 3/2).
+ * Story-Missionen für Kapitel 4–10 (24 Missionen, 6/6/5 + 3/2 + 2).
  * Schauplätze: Altstadt Kronenviertel, Neon Strip, Lindenpark, Kronenturm, Lagune,
  * Hafenkai und Polizeiwache Altstadt.
  */
@@ -640,6 +640,52 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
     reward: reward(2500),
     poi: 'Polizeiwache Altstadt',
   },
+
+  /* ------------------------------------------------------------------ Kapitel 10 – Das letzte Spiel */
+
+  'ch10-vorbereitung': {
+    id: 'ch10-vorbereitung',
+    chapter: 10,
+    contactId: 'ida',
+    contactName: 'Kommissarin Ida Kern',
+    title: 'Vorbereitung',
+    tagline: 'Erst ruhig, dann bereit',
+    briefing:
+      'Bevor der Schlag kommt, wird vorbereitet: Hol an der Wache Altstadt die Ausrüstung, triff Kalle in der Schrauberei und Vince am Neonrad. Bleib unauffällig, noch läuft keine Fahndung.',
+    start: { x: 130, z: -662, yaw: Math.PI / 2, radius: 8, label: 'Vor der Wache Altstadt' },
+    spawnVehicleSpecId: null,
+    steps: [
+      interact(169, -668, 9, 4, 'Ausrüstung an der Wache', 'Hol die Ausrüstung aus dem Waffenschrank der Wache (4 s).'),
+      reach(-234, 200, 12, 'Schrauberei Kalle', 'Fahr zu Kalle in die Schrauberei und lass den Wagen vorbereiten.', 'any'),
+      stealth(680, -440, 14, 'Neonrad – Vince', 'Triff Vince am Neonrad, ohne Aufsehen zu erregen.', 'any'),
+    ],
+    timeLimitSec: 220,
+    reward: reward(3000),
+    poi: 'Wache Altstadt → Schrauberei → Neonrad',
+  },
+  'ch10-durchfuehrung': {
+    id: 'ch10-durchfuehrung',
+    chapter: 10,
+    contactId: 'ida',
+    contactName: 'Kommissarin Ida Kern',
+    title: 'Das letzte Spiel',
+    tagline: 'Sturm, Akte, Flucht, Abrechnung',
+    briefing:
+      'Jetzt zählt es: Sturm auf den Kronenturm, zwei Wellen ausschalten, die Akte sichern, der Fahndung entkommen und am Hafenkai zur Abrechnung erscheinen. Alle sind dabei.',
+    start: { x: 100, z: -640, yaw: Math.PI, radius: 9, label: 'Kronenturm' },
+    spawnVehicleSpecId: 'viperaRS',
+    steps: [
+      reach(120, -672, 12, 'Kronenturm', 'Fahr zum Fuß des Kronenturms.'),
+      interact(120, -672, 10, 4, 'Turm ersteigen', 'Erreiche die Plattform des Kronenturms (4 s).'),
+      shoot(120, -672, 34, 8, 4, 'Die letzte Wache', 'Schalte die Schützen am Turm in zwei Wellen aus.'),
+      interact(120, -672, 12, 5, 'Die Akte', 'Sichere die Akte auf der Plattform (5 s).'),
+      escape(-240, 560, 16, 'car', 55, 'Flucht zum Hafenkai', 'Bring die Akte unter Fahndung zum Hafenkai.'),
+      reach(-240, 560, 14, 'Abrechnung am Hafenkai', 'Triff alle zur Abrechnung am Hafenkai.', 'any'),
+    ],
+    timeLimitSec: 300,
+    reward: reward(6000),
+    poi: 'Kronenturm → Hafenkai',
+  },
 };
 
 export const STORY_MISSION_ORDER: readonly StoryMissionId[] = [
@@ -665,6 +711,8 @@ export const STORY_MISSION_ORDER: readonly StoryMissionId[] = [
   'ch7-flucht',
   'ch8-fahndung',
   'ch8-showdown',
+  'ch10-vorbereitung',
+  'ch10-durchfuehrung',
 ];
 
 const STORY_MISSION_IDS = new Set<string>(STORY_MISSION_ORDER);

@@ -23,6 +23,8 @@ export const STORY_CHAPTER_ANCHORS: readonly StoryChapterAnchor[] = [
   { x: 120, z: -672, label: 'Kronenturm – Finale' },
   { x: -240, z: 560, label: 'Lagerhaus Hafenkai' },
   { x: 150, z: -662, label: 'Polizeiwache Altstadt' },
+  { x: -160, z: -80, label: 'Neon Heights – Stille Nacht' },
+  { x: -240, z: 560, label: 'Hafenkai – Abrechnung' },
 ];
 
 /** Fahr-Missionen: Teleport setzt den Spieler in ein passendes Auto am Start. */

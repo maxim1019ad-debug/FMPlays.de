@@ -8,8 +8,16 @@ import type { StoryMissionId, StoryRewardWeaponId } from './missions/storyMissio
  * Kapitel 7–8 (Stille Beute, Showdown an der Wache) sind additiv ergänzt.
  */
 
-export type StoryEndingId = 'kronzeuge' | 'neon-koenig' | 'nachtfalter' | 'kronenwaechter' | 'lagunenlegende';
-export type StoryDecisionId = 'kalle' | 'finale' | 'anklage' | 'verrat' | 'finale6' | 'finale8';
+export type StoryEndingId =
+  | 'kronzeuge'
+  | 'neon-koenig'
+  | 'nachtfalter'
+  | 'kronenwaechter'
+  | 'lagunenlegende'
+  | 'sauber'
+  | 'stadt'
+  | 'untergetaucht';
+export type StoryDecisionId = 'kalle' | 'finale' | 'anklage' | 'verrat' | 'finale6' | 'finale8' | 'finale10';
 export type StoryDecisionOptionId =
   | 'decken'
   | 'verpfeifen'
@@ -23,7 +31,9 @@ export type StoryDecisionOptionId =
   | 'vince-ausliefern'
   | 'selbst-kassieren'
   | 'stellen'
-  | 'deal';
+  | 'deal'
+  | 'sauber'
+  | 'untertauchen';
 export type StoryBeatKind =
   | 'chapterCard'
   | 'dialogue'
@@ -75,6 +85,8 @@ export interface StoryDialogueBeat extends StoryBeatBase {
   /** Optionales Porträt-Kürzel (z. B. Figur-Monogramm/Emoji). */
   portrait?: string;
   lines: readonly string[];
+  /** Kapitel 9: andere Zeilen je nach Entscheidung aus Kapitel 8 (stellen/deal/flucht). */
+  variants?: Partial<Record<StoryDecisionOptionId, readonly string[]>>;
 }
 
 export interface StoryRadioBeat extends StoryBeatBase {
@@ -83,6 +95,8 @@ export interface StoryRadioBeat extends StoryBeatBase {
   channel: string;
   portrait?: string;
   lines: readonly string[];
+  /** Kapitel 9: andere Zeilen je nach Entscheidung aus Kapitel 8 (stellen/deal/flucht). */
+  variants?: Partial<Record<StoryDecisionOptionId, readonly string[]>>;
 }
 
 export interface StoryMissionBeat extends StoryBeatBase {
@@ -161,6 +175,24 @@ export interface StoryEndingDef {
   title: string;
   subtitle: string;
   description: string;
+  /** Eigene Abschluss-Szene (Zeilen) für Endkarte und Enden-Galerie. */
+  scene: readonly string[];
+  /** Kleiner bleibender Effekt im freien Spiel, in Worten. */
+  effectText: string;
+}
+
+/** Bleibender Effekt eines Endes im freien Spiel. */
+export interface StoryEndingEffect {
+  ending: StoryEndingId | null;
+  title: string;
+  /** Multiplikator auf neue Fahndungshitze (1 = normal, < 1 = milder). */
+  policeHeatScale: number;
+  /** Multiplikator auf Firmen-Einnahmen (1 = normal). */
+  incomeScale: number;
+  /** Outfit, das beim Erreichen des Endes angezogen wird. */
+  outfitId: 'koenig' | 'nacht' | null;
+  /** Kurzbeschreibung des Effekts. */
+  text: string;
 }
 
 /** Statistik eines abgeschlossenen Kapitels für die Abschlusskarte. */
