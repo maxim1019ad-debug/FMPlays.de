@@ -22,6 +22,7 @@ import { DrivingInputProcessor, type RawDrivingInput } from './drivingInput';
 import { VehicleRig, type RigVisualState } from './VehicleRig';
 import { interiorEyeOffset, shouldRenderInterior } from './carView';
 import type { VehicleTemplateCache } from './VehicleAssets';
+import { getGroundHeight, getRampHeight } from '../world/cityPlan';
 import { clamp, getVehicleSpec, lerp, type VehicleSpec } from './vehicleData';
 import { computePerformance, defaultTuning, sanitizeTuning, type VehicleTuning } from './tuning';
 
@@ -445,13 +446,22 @@ export class VehicleManager {
 
   // ------------------------------------------------------------ Fester Physikschritt
 
+  /** Geländehöhe ohne Stunt-Rampen (Rampen setzt CityLifeSystem als physics.y). */
+  private terrainHeightAt = (x: number, z: number): number => {
+    if (getRampHeight(x, z) !== null) return 0;
+    return getGroundHeight(x, z);
+  };
+
   fixedUpdate(dt: number): void {
     if (this.disposed) return;
     for (const entry of this.vehicles) {
       const isPlayer = entry === this.active;
       const input = isPlayer ? this.readDrivingInput(dt, entry) : IDLE_INPUT;
       entry.throttleInput = isPlayer ? input.throttle : 0;
-      entry.physics.step(dt, input, this.colliders, { wetness: this.weatherWetness });
+      entry.physics.step(dt, input, this.colliders, {
+        wetness: this.weatherWetness,
+        groundHeight: this.terrainHeightAt,
+      });
 
       // Motorrad-Sturz bei Vollbremsung: Hinweis + Schaden-Event + Kamera-Ruck.
       if (entry.physics.justCrashed) {
@@ -594,7 +604,7 @@ export class VehicleManager {
           nitro: p.nitroActive,
         });
       } else {
-        this.camera.update(safeDt, this.tempA.set(p.x, 0, p.z), {
+        this.camera.update(safeDt, this.tempA.set(p.x, p.groundOffset + p.y, p.z), {
           heading: p.heading,
           speed: p.speed,
           maxSpeed: p.spec.maxSpeed,
@@ -652,7 +662,7 @@ export class VehicleManager {
     const p = entry.physics;
     const rig = entry.rig;
 
-    rig.root.position.set(p.x, p.y, p.z);
+    rig.root.position.set(p.x, p.groundOffset + p.y, p.z);
     rig.root.rotation.y = p.heading;
     rig.setSpotEnabled(isPlayer && !p.destroyed);
     rig.setWipers(isPlayer && !p.destroyed && this.rainIntensity > 0.25);

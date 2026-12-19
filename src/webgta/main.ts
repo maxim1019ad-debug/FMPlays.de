@@ -110,6 +110,8 @@ import {
   type WeaponsSave,
 } from './save/SaveManager';
 import { RuralAmbience } from './rural/RuralAmbience';
+import { ViewpointSystem } from './outskirts/ViewpointSystem';
+import { isInOutskirtsTunnel, photoMotifAt } from './outskirts/mountainPlan';
 import { activePlayTimeDelta, travelDelta } from './save/playStats';
 import { TrafficSystem, type PlayerVehicleInfo, type TrafficCarKind } from './traffic';
 import { TrainSystem } from './train';
@@ -665,8 +667,14 @@ async function boot(): Promise<void> {
     preset: renderer.preset.name,
     // Im Gebäude ist der Spieler für den Heli nicht sichtbar (Untertauchen).
     isPlayerHidden: () => interiors?.isInside === true,
-    // In der U-Bahn (Untergrund/Tunnel) ist der Spieler ebenfalls untergetaucht.
-    isInTunnel: () => train?.isRiding === true,
+    // Im Bergtunnel (oder in der U-Bahn) ist der Spieler für die Polizei nicht sichtbar.
+    isInTunnel: () => {
+      if (train?.isRiding === true) return true;
+      const active = vehicles?.manager.active;
+      const px = active ? active.physics.x : player.controller.position.x;
+      const pz = active ? active.physics.z : player.controller.position.z;
+      return isInOutskirtsTunnel(px, pz);
+    },
     // Verhaftung: Gefängnis-Ablauf im Polizeipräsidium (Szene, Timer, Ausbruch, Geldstrafe).
     onArrest: (info) => {
       prison?.arrest(info);
@@ -1185,6 +1193,7 @@ async function boot(): Promise<void> {
   let mpAnchor: MpPlayerAnchor | null = null;
   let gameAudio: GameAudio | null = null;
   let ruralAmbience: RuralAmbience | null = null;
+  let viewpointSystem: ViewpointSystem | null = null;
   let missions: MissionSystem | null = null;
   let story: StoryDirector | null = null;
   let storyMissions: StoryMissionSystem | null = null;
@@ -1533,6 +1542,7 @@ async function boot(): Promise<void> {
           }
         }
       }
+      viewpointSystem?.update(dt);
       shops?.update(dt);
       extras?.update(dt);
       interiors?.update(dt);
@@ -1591,6 +1601,7 @@ async function boot(): Promise<void> {
         renderer.camera.position.set(cam.px, cam.py, cam.pz);
         renderer.camera.lookAt(cam.tx, cam.ty, cam.tz);
       }
+      viewpointSystem?.applyCamera();
       multiplayer?.update(dt);
       // Kontextabhängige Touch-Knöpfe: nur passende Knöpfe je Situation zeigen.
       if (ui) {
@@ -2820,6 +2831,16 @@ async function boot(): Promise<void> {
         const ctx = out.getContext('2d');
         if (!ctx) return null;
         ctx.drawImage(canvas, 0, 0, out.width, out.height);
+        // Foto-Motiv an den Aussichtspunkten im Berggebiet erkennen und kurz melden.
+        const p = player.controller.position;
+        const motif = photoMotifAt(p.x, p.z);
+        if (motif) {
+          bus.emit('onNotification', {
+            text: `Foto-Motiv: ${motif}`,
+            tone: 'success',
+            durationMs: 2400,
+          });
+        }
         return out.toDataURL('image/jpeg', 0.55);
       } catch {
         return null;
@@ -2979,6 +3000,28 @@ async function boot(): Promise<void> {
     },
   });
   ui.setMinimapData(world.minimap);
+  // Aussichtspunkte im Berggebiet: Fernglas mit E/AKTION, Blick über die Stadt, Foto-Motiv.
+  viewpointSystem = new ViewpointSystem({
+    input,
+    camera: renderer.camera,
+    parentElement: appElement,
+    getPlayerPosition: () => {
+      if (vehicles.manager.active) return null;
+      if (interiors?.isInside || train?.isRiding) return null;
+      const p = player.controller.position;
+      return { x: p.x, z: p.z };
+    },
+    isBlocked: () =>
+      !(ui?.isPlaying ?? false) ||
+      (ui?.isPaused ?? false) ||
+      (ui?.menus.isOpen() ?? false) ||
+      ui?.arePhoneOpen?.() === true ||
+      shops?.isPanelOpen === true ||
+      autohaus?.isPanelOpen === true ||
+      flightSchool?.isPanelOpen === true ||
+      business?.isPanelOpen === true ||
+      photoMode?.active === true,
+  });
   // Luft- und Wasserfahrzeuge (Boote, Flugzeuge, Helikopter, Rennen, NPC-Verkehr).
   airwater = new AirWaterSystem({
     scene: renderer.scene,
@@ -4473,6 +4516,8 @@ async function boot(): Promise<void> {
       minigames: minigames?.getDebugState() ?? null,
       businesses: business?.getDebugState() ?? null,
       rural: world.rural.getDebugState(),
+      outskirts: world.outskirts.getDebugState(),
+      viewpoints: viewpointSystem?.getDebugState() ?? null,
       survival: {
         health: player.controller.health,
         armor: player.controller.armor,
@@ -4638,6 +4683,22 @@ async function boot(): Promise<void> {
       },
     },
     rural: world.rural,
+    outskirts: {
+      getState: () => world.outskirts.getDebugState(),
+      getViewpoints: () => viewpointSystem?.getDebugState() ?? null,
+      startView: (id: string) => viewpointSystem?.debugStart(id) ?? false,
+      stopView: () => viewpointSystem?.debugStop(),
+      photoMotifAt,
+      isInTunnel: isInOutskirtsTunnel,
+      teleportToViewpoint: (id: string) => {
+        const vp = world.outskirts.getDebugState().viewpoints.includes(id) ? id : 'stadtblick';
+        const target = vp === 'adlerwarte' ? { x: 814, z: -97 } : { x: 818, z: -134 };
+        if (vehicles.manager.active) vehicles.manager.exitVehicle();
+        const ty = world.getGroundHeight(target.x, target.z);
+        player.controller.teleport(target.x, ty, target.z, 0);
+        save.updatePlayer({ x: target.x, y: ty, z: target.z, heading: 0 });
+      },
+    },
     ruralAmbience,
     achievements,
     getAchievements: () => achievements?.getDebugState() ?? null,
@@ -4853,6 +4914,7 @@ async function boot(): Promise<void> {
     renderer.dispose();
     input.dispose();
     ruralAmbience?.dispose();
+    viewpointSystem?.dispose();
     gameAudio?.dispose();
     audio.dispose();
     bus.clear();

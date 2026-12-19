@@ -37,6 +37,8 @@ const ROAD_STYLE: Record<string, { width: number; color: string }> = {
   collector: { width: 3.2, color: '#93a3b8' },
   rural: { width: 2.8, color: '#e2d3ad' },
   track: { width: 1.8, color: '#b09868' },
+  tunnel: { width: 4.4, color: '#ffd27a' },
+  mountain: { width: 2.4, color: '#f0b95c' },
 };
 
 const DISTRICT_LABEL_ALPHA = 0.62;
@@ -850,6 +852,7 @@ export class Minimap {
         else if (area.kind === 'meadow') ctx.fillStyle = '#3c6e3e';
         else if (area.kind === 'beach') ctx.fillStyle = '#c9b27a';
         else if (area.kind === 'water') ctx.fillStyle = '#2a7fae';
+        else if (area.kind === 'mountain') ctx.fillStyle = '#4a5548';
         else ctx.fillStyle = '#2f6b40';
         ctx.fillRect(ax, az, aw, ah);
         if (area.kind === 'forest' || area.kind === 'park' || area.kind === 'beachPark') {
@@ -958,12 +961,15 @@ export class Minimap {
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     const trace = (road: MinimapRoad, extra: number): void => {
-      const style = ROAD_STYLE[road.kind ?? ''] ?? ROAD_STYLE.collector!;
+      const style = ROAD_STYLE[road.style ?? road.kind ?? ''] ?? ROAD_STYLE.collector!;
       ctx.lineWidth = style.width + extra;
+      ctx.save();
+      if (road.style === 'tunnel') ctx.setLineDash([10, 7]);
       ctx.beginPath();
       ctx.moveTo(px(road.x0), pz(road.z0));
       ctx.lineTo(px(road.x1), pz(road.z1));
       ctx.stroke();
+      ctx.restore();
     };
     ctx.strokeStyle = 'rgba(4, 8, 16, 0.9)';
     for (const road of roads) trace(road, 2.6);
@@ -977,8 +983,18 @@ export class Minimap {
     for (const [kind, color] of order) {
       ctx.strokeStyle = color;
       for (const road of roads) {
-        if ((road.kind ?? 'collector') !== kind) continue;
+        if (road.style || (road.kind ?? 'collector') !== kind) continue;
         trace(road, 0);
+      }
+    }
+    // Berggebiet: Bergstraße gelb-orange, Tunnel gestrichelt hervorgehoben.
+    for (const [style, color] of [
+      ['mountain', ROAD_STYLE.mountain!.color],
+      ['tunnel', ROAD_STYLE.tunnel!.color],
+    ] as const) {
+      ctx.strokeStyle = color;
+      for (const road of roads) {
+        if (road.style === style) trace(road, 0);
       }
     }
 
@@ -989,7 +1005,7 @@ export class Minimap {
         const lz = pz(lm.z);
         ctx.beginPath();
         ctx.arc(lx, lz, 4, 0, Math.PI * 2);
-        ctx.fillStyle = lm.kind === 'crane' ? '#ff9a4d' : lm.kind === 'lighthouse' ? '#ff6a6a' : lm.kind === 'ferris' ? '#ff6fd0' : lm.kind === 'church' ? '#d9c8a3' : '#ffe08a';
+        ctx.fillStyle = lm.kind === 'crane' ? '#ff9a4d' : lm.kind === 'lighthouse' ? '#ff6a6a' : lm.kind === 'ferris' ? '#ff6fd0' : lm.kind === 'church' ? '#d9c8a3' : lm.kind === 'viewpoint' ? '#4be3ff' : lm.kind === 'hut' ? '#d9a066' : '#ffe08a';
         ctx.fill();
         ctx.lineWidth = 1.5;
         ctx.strokeStyle = 'rgba(6, 10, 20, 0.9)';

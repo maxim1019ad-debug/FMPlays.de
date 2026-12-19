@@ -49,6 +49,10 @@ export interface VehicleStepEnv {
   wetness?: number;
   /** Optionaler fester Untergrund (Tests/Debug); sonst Erkennung an der Position. */
   surface?: SurfaceKind | null;
+  /** Bodenhöhe (für Steigung/Steigungsverhalten und Höhe über Grund). */
+  groundHeight?: (x: number, z: number) => number;
+  /** Feste Steigung (Höhe/Länge, positiv = bergauf) für Tests/Debug. */
+  slope?: number;
 }
 
 export interface VehicleImpact {
@@ -105,6 +109,10 @@ export class VehiclePhysics {
   vz = 0;
   /** Höhe über dem Boden (nur Stunt-Sprünge, sonst 0). */
   y = 0;
+  /** Höhe des Geländes unter dem Fahrzeug (Bergstraße/Hügel), für Darstellung/Kamera. */
+  groundOffset = 0;
+  /** Aktuelle Steigung (Höhe/Länge, positiv = bergauf). */
+  slope = 0;
   /** Senkrechte Geschwindigkeit in der Luft (m/s). */
   vy = 0;
   /** true während eines Stunt-Sprungs in der Luft. */
@@ -225,6 +233,8 @@ export class VehiclePhysics {
     this.vx = 0;
     this.vz = 0;
     this.y = 0;
+    this.groundOffset = 0;
+    this.slope = 0;
     this.vy = 0;
     this.airborne = false;
     this.steer = 0;
@@ -422,6 +432,20 @@ export class VehiclePhysics {
 
     const sinH = Math.sin(this.heading);
     const cosH = Math.cos(this.heading);
+    // Steigung aus Bodenhöhe vor/hinter dem Fahrzeug (positive Steigung = bergauf).
+    let slope = Number.isFinite(env?.slope) ? clamp(env!.slope as number, -0.4, 0.4) : 0;
+    if (env?.groundHeight && !Number.isFinite(env.slope)) {
+      const hAhead = env.groundHeight(this.x + sinH * 2.2, this.z + cosH * 2.2);
+      const hBehind = env.groundHeight(this.x - sinH * 2.2, this.z - cosH * 2.2);
+      if (Number.isFinite(hAhead) && Number.isFinite(hBehind)) slope = clamp((hAhead - hBehind) / 4.4, -0.4, 0.4);
+    }
+    this.slope = slope;
+    if (env?.groundHeight) {
+      const ground = env.groundHeight(this.x, this.z);
+      this.groundOffset = Number.isFinite(ground) ? ground : 0;
+    } else {
+      this.groundOffset = 0;
+    }
     // Vorwärts = +Z bei heading 0, rechts = -X.
     let vLong = this.vx * sinH + this.vz * cosH;
     let vLat = this.vx * -cosH + this.vz * sinH;
@@ -478,7 +502,10 @@ export class VehiclePhysics {
     const torque = gearInfo.shifting ? 0.35 : torqueCurve(gearInfo.rpmFrac);
 
     // ---------------------------------------------------------- Längsrichtung
-    const topSpeed = effMaxSpeed * (this.nitroActive ? nitroTop : 1);
+    // Steigung: bergauf weniger Spitze und zusätzliche Hangabtriebskraft, bergab mehr Schub.
+    const uphill = Math.max(0, slope);
+    const slopeTopMul = 1 - Math.min(0.45, uphill * 1.8);
+    const topSpeed = effMaxSpeed * (this.nitroActive ? nitroTop : 1) * slopeTopMul;
     // ABS: Bremskraft wird auf die Haftgrenze begrenzt, das Auto bleibt lenkbar.
     const absLimit = 11.5 * perf.brakeMul * profile.brakeMul * sample.tractionMul;
     const brakeFull = spec.brake * perf.brakeMul * profile.brakeMul * (0.72 + 0.28 * sample.tractionMul) * (flatCount > 0 ? 0.8 : 1);
@@ -535,6 +562,10 @@ export class VehiclePhysics {
       accel -= Math.sign(vLong) * brakeFull * 0.22;
       if (vLong > 0.6) this.braking = true;
     }
+    // Schwerkraft entlang der Steigung (bergauf bremsen, bergab beschleunigen).
+    if (Math.abs(slope) > 0.001) {
+      accel -= 9.81 * slope * 1.55;
+    }
 
     // Rollwiderstand (untergrundabhängig) bremst bis auf 0, plus geschwindigkeitsabhängige Dämpfung.
     const prevLong = vLong;
@@ -564,10 +595,11 @@ export class VehiclePhysics {
     if (handbrake && throttle === 0 && ((prevLong > 0 && nextLong < 0) || (prevLong < 0 && nextLong > 0))) {
       nextLong = 0;
     }
+    const slopeMax = effMaxSpeed * (this.nitroActive ? Math.max(1.16, nitroTop) : 1.16) * slopeTopMul;
     nextLong = clamp(
       nextLong,
       -spec.reverseSpeed * (0.7 + 0.3 * sample.tractionMul),
-      effMaxSpeed * (this.nitroActive ? Math.max(1.16, nitroTop) : 1.16),
+      slopeMax,
     );
     this.lastAccel = (nextLong - vLong) / safeDt;
     vLong = nextLong;
@@ -653,6 +685,10 @@ export class VehiclePhysics {
     this.x += this.vx * safeDt;
     this.z += this.vz * safeDt;
     this.resolveCollisions(colliders);
+    if (env?.groundHeight) {
+      const ground = env.groundHeight(this.x, this.z);
+      this.groundOffset = Number.isFinite(ground) ? ground : 0;
+    }
 
     // Auflieger folgt der Sattelkupplung; Gabel/Mulde fahren weich zum Ziel.
     if (spec.trailerSpecId && this.trailerCoupled) {

@@ -35,6 +35,8 @@ export interface MinimapRoad {
   z1: number;
   width?: number;
   color?: string;
+  /** Besondere Darstellung (z. B. 'tunnel' gestrichelt, 'mountain'). */
+  style?: string;
 }
 
 export interface MinimapBeach {

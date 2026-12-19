@@ -9,6 +9,7 @@ import {
   type RoadDef,
 } from './cityPlan';
 import { RURAL_NODES, ruralGraphEdges } from '../rural/ruralPlan';
+import { outskirtsGraphEdges, outskirtsGraphNodes } from '../outskirts/mountainPlan';
 import type { RoadAxis, RoadKind, SignalColor, SignalGroup, Vec2 } from './types';
 
 /**
@@ -273,6 +274,7 @@ function buildRoadGraph(): RoadGraph {
   }
 
   appendRuralEdges(nodes, nodeById, edges, edgeById);
+  appendOutskirtsEdges(nodes, nodeById, edges, edgeById);
 
   return { nodes, edges, nodeById, edgeById };
 }
@@ -381,6 +383,120 @@ function appendRuralEdges(
       lanesForward,
       lanesBackward,
       lanes: [...lanesForward, ...lanesBackward],
+    };
+    edges.push(edge);
+    edgeById.set(edge.id, edge);
+    fromNode.edgeIds.push(edge.id);
+    toNode.edgeIds.push(edge.id);
+  }
+}
+
+/**
+ * Hängt das Berggebiet (Bergtunnel, Bergstraße, Schotterpiste) an den Stadtgraph an.
+ * Tunnelkante startet an der Stadtkreuzung n_720_-160; Berg- und Pistenkanten sind
+ * gerade Abschnitte ohne Ampeln, damit A* und Navi die Route durch den Tunnel rechnen.
+ */
+function appendOutskirtsEdges(
+  nodes: RoadGraphNode[],
+  nodeById: Map<string, RoadGraphNode>,
+  edges: RoadEdge[],
+  edgeById: Map<string, RoadEdge>,
+): void {
+  for (const point of outskirtsGraphNodes()) {
+    if (nodeById.has(point.id)) continue;
+    const node: RoadGraphNode = {
+      id: point.id,
+      index: nodes.length,
+      x: point.x,
+      z: point.z,
+      signalized: false,
+      offset: 0,
+      edgeIds: [],
+      halfWidthX: 4,
+      halfWidthZ: 4,
+    };
+    nodes.push(node);
+    nodeById.set(node.id, node);
+  }
+
+  for (const def of outskirtsGraphEdges()) {
+    const fromNode = nodeById.get(def.from);
+    const toNode = nodeById.get(def.to);
+    if (!fromNode || !toNode || edgeById.has(def.id)) continue;
+    const dx = def.toX - def.fromX;
+    const dz = def.toZ - def.fromZ;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.01) continue;
+    const dir = { x: dx / len, z: dz / len };
+    const rightX = -dir.z;
+    const rightZ = dir.x;
+    const offset = Math.max(1.4, def.width / 4);
+    const sx = def.fromX + rightX * offset;
+    const sz = def.fromZ + rightZ * offset;
+    const ex = def.toX + rightX * offset;
+    const ez = def.toZ + rightZ * offset;
+    const axis: RoadAxis = Math.abs(dx) >= Math.abs(dz) ? 'x' : 'z';
+    const kind: RoadKind = def.surface === 'asphalt' ? 'rural' : 'track';
+    const bx = def.fromX - rightX * offset;
+    const bz = def.fromZ - rightZ * offset;
+    const exb = def.toX - rightX * offset;
+    const ezb = def.toZ - rightZ * offset;
+    const forward: Lane = {
+      id: `${def.id}:f0`,
+      edgeId: def.id,
+      index: 0,
+      waypoints: [
+        { x: sx, z: sz },
+        { x: (sx + ex) / 2, z: (sz + ez) / 2 },
+        { x: ex, z: ez },
+      ],
+      dir,
+      lateralOffset: offset,
+      speedLimit: def.speedLimit,
+      stopLine: null,
+      stopNodeId: def.to,
+      fromNodeId: def.from,
+      signalGroup: axis === 'x' ? 'ew' : 'ns',
+      signalized: false,
+      roadName: def.roadName,
+      kind,
+    };
+    const backward: Lane = {
+      id: `${def.id}:b0`,
+      edgeId: def.id,
+      index: 1,
+      waypoints: [
+        { x: exb, z: ezb },
+        { x: (exb + bx) / 2, z: (ezb + bz) / 2 },
+        { x: bx, z: bz },
+      ],
+      dir: { x: -dir.x, z: -dir.z },
+      lateralOffset: offset,
+      speedLimit: def.speedLimit,
+      stopLine: null,
+      stopNodeId: def.from,
+      fromNodeId: def.to,
+      signalGroup: axis === 'x' ? 'ew' : 'ns',
+      signalized: false,
+      roadName: def.roadName,
+      kind,
+    };
+    const edge: RoadEdge = {
+      id: def.id,
+      from: def.from,
+      to: def.to,
+      axis,
+      roadId: def.roadId,
+      roadName: def.roadName,
+      kind,
+      coord: axis === 'x' ? (def.fromZ + def.toZ) / 2 : (def.fromX + def.toX) / 2,
+      length: len,
+      width: def.width,
+      lanesPerDirection: 1,
+      speedLimit: def.speedLimit,
+      lanesForward: [forward],
+      lanesBackward: [backward],
+      lanes: [forward, backward],
     };
     edges.push(edge);
     edgeById.set(edge.id, edge);

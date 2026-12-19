@@ -9,6 +9,12 @@ import {
   ruralBuildingColliders,
   ruralGroundHeight,
 } from '../rural/ruralPlan';
+import {
+  OUTSKIRTS_POIS,
+  OUTSKIRTS_RAMPS,
+  outskirtsGroundHeight,
+  outskirtsSurfaceAt,
+} from '../outskirts/mountainPlan';
 
 export type { DistrictId, Rect, RoadAxis, RoadKind, SignalColor, SignalGroup, Vec2 } from './types';
 
@@ -966,6 +972,7 @@ export const POIS: readonly PointOfInterest[] = [
     description: 'Billardclub in der Altstadt mit zwei Tischen (ab v4.4).',
   },
   ...RURAL_POIS,
+  ...OUTSKIRTS_POIS,
 ];
 
 /* ------------------------------------------------------------------ Stunt-Rampen */
@@ -990,6 +997,7 @@ export const STUNT_RAMPS: readonly StuntRamp[] = [
   { id: 'stunt-lindenpark', x: -680, z: 200, yaw: Math.PI / 2, length: 10, width: 7, height: 2.4 },
   { id: 'stunt-neonstrip', x: 680, z: -280, yaw: Math.PI, length: 10, width: 7, height: 2.4 },
   ...RURAL_STUNT_RAMPS,
+  ...OUTSKIRTS_RAMPS,
 ];
 
 const RAMP_BY_BLOCK: Readonly<Record<string, StuntRamp>> = (() => {
@@ -1164,6 +1172,7 @@ export function isOnPier(x: number, z: number): boolean {
 /** Ist (x, z) auf einer Fahrbahn (nicht Gehweg/Block)? */
 export function isOnRoad(x: number, z: number): boolean {
   if (x < LAND_MAX_X) return isOnRuralRoad(x, z);
+  if (x > WORLD_HALF && z < PROMENADE_START_Z) return outskirtsSurfaceAt(x, z) === 'asphalt';
   const gx = Math.round(x / 80) * 80;
   const gz = Math.round(z / 80) * 80;
   const vs = verticalSpan(gx);
@@ -1182,6 +1191,8 @@ export function getGroundHeight(x: number, z: number): number {
   if (ramp !== null) return ramp;
   // Regionalflughafen östlich der Stadt (ab v3.7): eigene Slab-/Bahn-Höhe.
   if (isOnAirport(x, z)) return airportGroundHeight(x, z);
+  // Berggebiet östlich der Stadt (Bergtunnel, Bergstraße, Schotterpiste).
+  if (x > WORLD_HALF && z < PROMENADE_START_Z) return outskirtsGroundHeight(x, z);
   if (x < LAND_MAX_X) return ruralGroundHeight(x, z);
   if (isOnPier(x, z)) return 0.12;
   if (z >= PROMENADE_START_Z) {

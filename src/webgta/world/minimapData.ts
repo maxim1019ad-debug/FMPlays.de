@@ -24,6 +24,11 @@ import {
   nodePoint,
   ruralMinimapAreas,
 } from '../rural/ruralPlan';
+import {
+  OUTSKIRTS_LANDMARKS,
+  outskirtsMinimapAreas,
+  outskirtsMinimapRoads,
+} from '../outskirts/mountainPlan';
 import { AIRPORT } from '../airport/airportPlan';
 
 export type { PoiKind, PointOfInterest };
@@ -51,6 +56,8 @@ export interface MinimapRoad {
   width: number;
   /** Farbe für die Karte (Hex). */
   color: string;
+  /** Besondere Darstellung (Tunnel gestrichelt, Bergstraße, Schotterpiste). */
+  style?: 'tunnel' | 'mountain' | 'track';
 }
 
 export interface MinimapDistrict {
@@ -92,7 +99,7 @@ export interface MinimapArea {
   z0: number;
   x1: number;
   z1: number;
-  kind: 'park' | 'beachPark' | 'forest' | 'plaza' | 'field' | 'meadow' | 'water' | 'beach';
+  kind: 'park' | 'beachPark' | 'forest' | 'plaza' | 'field' | 'meadow' | 'water' | 'beach' | 'mountain';
 }
 
 export interface MinimapData {
@@ -186,6 +193,7 @@ export function buildMinimapData(): MinimapData {
     buildings.push({ x: b.x, z: b.z, w: b.w, d: b.d, kind: `rural-${b.kind}` });
   }
   for (const area of ruralMinimapAreas()) areas.push({ x0: area.x0, z0: area.z0, x1: area.x1, z1: area.z1, kind: area.kind });
+  for (const area of outskirtsMinimapAreas()) areas.push({ ...area });
   const landmarks = [
     ...LANDMARKS.map((lm) => ({ id: lm.id, kind: lm.kind as string, x: lm.x, z: lm.z })),
     { id: 'ferris-wheel-strand', kind: 'ferris', x: 430, z: 672 },
@@ -193,6 +201,7 @@ export function buildMinimapData(): MinimapData {
     { id: 'weihnachtsbaum-altstadt', kind: 'tree', x: -41.5, z: -700.5 },
     { id: 'weihnachtsbaum-dorf', kind: 'tree', x: -1124, z: -482 },
     ...RURAL_LANDMARKS.map((lm) => ({ id: lm.id, kind: lm.kind, x: lm.x, z: lm.z })),
+    ...OUTSKIRTS_LANDMARKS.map((lm) => ({ id: lm.id, kind: lm.kind, x: lm.x, z: lm.z })),
   ];
   // Landstraßen als Liniensegmente für die Karte.
   for (const road of RURAL_ROADS) {
@@ -214,6 +223,23 @@ export function buildMinimapData(): MinimapData {
         color,
       });
     }
+  }
+
+  // Berggebiet: Tunnel, Bergstraße und Schotterpiste für Minimap/Handy-Karte/Pause-Karte.
+  for (const road of outskirtsMinimapRoads()) {
+    roads.push({
+      id: road.id,
+      name: road.name,
+      kind: road.kind,
+      axis: Math.abs(road.x1 - road.x0) >= Math.abs(road.z1 - road.z0) ? 'x' : 'z',
+      x0: road.x0,
+      z0: road.z0,
+      x1: road.x1,
+      z1: road.z1,
+      width: road.width,
+      color: road.style === 'tunnel' ? '#ffd27a' : road.style === 'mountain' ? '#f0b95c' : ROAD_COLORS.track,
+      style: road.style,
+    });
   }
 
   // Regionalflughafen (ab v3.7): Zufahrt, Bahn, Gebäude und Fläche für Minimap/Pause-Karte.

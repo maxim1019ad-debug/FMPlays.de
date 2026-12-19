@@ -2,11 +2,13 @@ import {
   PROMENADE_END_Z,
   PROMENADE_START_Z,
   WATERLINE_Z,
+  WORLD_HALF,
   blockIndexOfPoint,
   getBlockPlan,
   isOnRoad,
 } from '../world/cityPlan';
 import { LAND_MAX_X, ruralSurfaceAt } from '../rural/ruralPlan';
+import { OUTSKIRTS_MAX_Z, OUTSKIRTS_MIN_Z, outskirtsSurfaceAt } from '../outskirts/mountainPlan';
 
 /**
  * Untergrund-Erkennung für die Fahrphysik (ohne Three/DOM, testbar).
@@ -147,6 +149,10 @@ export function baseSurfaceAt(x: number, z: number): Exclude<SurfaceKind, 'ice'>
   if (x < LAND_MAX_X) {
     const rural = ruralSurfaceAt(x, z);
     return rural === 'asphalt' ? 'asphalt' : rural === 'gravel' ? 'gravel' : 'grass';
+  }
+  // Berggebiet östlich der Stadt: Tunnel/Bergstraße = Asphalt, Schotterpiste = Schotter, sonst Gras.
+  if (x > WORLD_HALF && z >= OUTSKIRTS_MIN_Z && z <= OUTSKIRTS_MAX_Z) {
+    return outskirtsSurfaceAt(x, z);
   }
   // Südband: Promenade, Strand, Wasser (Sand gilt als Schotter/Sand).
   if (x >= 0 && z >= PROMENADE_START_Z) {

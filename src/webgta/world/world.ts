@@ -5,6 +5,8 @@ import { AssetLibrary, MODEL_BASE } from './assets';
 import { buildChunk, disposeChunk, setChunkLod, updateChunkSignals, type ChunkResources, type LoadedChunk } from './chunkBuilder';
 import { CHUNKS_PER_SIDE, CHUNK_SIZE, PLAYER_SPAWN, WATERLINE_Z, WORLD_HALF, chunkKey, getGroundHeight, type Vec2 } from './cityPlan';
 import { RuralWorld } from '../rural/RuralWorld';
+import { OutskirtsWorld } from '../outskirts/OutskirtsWorld';
+import { OUTSKIRTS_MIN_Z } from '../outskirts/mountainPlan';
 import { LAND_MIN_X, RURAL_SEA_BLOCK_Z } from '../rural/ruralPlan';
 import { ColliderWorld } from './colliders';
 import { createWorldMaterials, type WorldMaterials } from './materials';
@@ -85,6 +87,8 @@ export class World {
   readonly minimap: MinimapData;
   /** Landregion Kiefernbrunn westlich der Stadt. */
   rural!: RuralWorld;
+  /** Berggebiet östlich der Stadt (Bergtunnel, Bergstraße, Schotterpiste, Aussichtspunkte). */
+  outskirts!: OutskirtsWorld;
 
   props!: DestructiblePropSystem;
   private materials!: WorldMaterials;
@@ -193,6 +197,8 @@ export class World {
     this.buildBoundaryColliders();
     this.rural = new RuralWorld({ colliders: this.colliders, parent: this.root, preset: this.options.preset ?? 'medium' });
     this.root.add(this.rural.root);
+    this.outskirts = new OutskirtsWorld({ colliders: this.colliders, parent: this.root, preset: this.options.preset ?? 'medium' });
+    this.root.add(this.outskirts.root);
 
     this.streamer = new ChunkStreamer<LoadedChunk>({
       build: (cx, cz) => this.buildChunk(cx, cz),
@@ -286,14 +292,15 @@ export class World {
     };
     // Westgrenze liegt jetzt am Rand der Landregion (früher bei -800, Westausfahrt ist offen).
     add(minX - t, minX, -half - t, half + t);
-    // Ostgrenze: Stadtmauer bei x=800 nur nördlich des Flughafens; der Flughafen (z 430..700)
-    // reicht bis x=1240 und hat dort seine eigene Wand (ab v3.7).
+    // Ostgrenze: Das Berggebiet (x 800..1240, z -620..420) ist östlich offen;
+    // der Flughafen (z 430..700) reicht bis x=1240 und hat dort seine eigene Wand (ab v3.7).
     const airportMaxX = 1240;
-    add(half, half + t, -half - t, 430);
     add(airportMaxX, airportMaxX + t, -half - t, half + t);
     add(half, airportMaxX, 700, 700 + t);
     add(half, airportMaxX, half, half + t);
-    add(minX, half, -half - t, -half);
+    add(minX, airportMaxX, -half - t, -half);
+    // Nordrand des Berggebiets (Terrain endet bei z = -620).
+    add(half, airportMaxX, OUTSKIRTS_MIN_Z - t, OUTSKIRTS_MIN_Z);
     // Meeresschutz vor der Klippenküste (Landregion): Spieler bleibt am Strand.
     add(-half, LAND_MIN_X, RURAL_SEA_BLOCK_Z, half + t);
   }
@@ -325,6 +332,7 @@ export class World {
     this.materials?.setReflectionScale(cfg.materialReflection);
     this.options.textures.setAnisotropy(cfg.anisotropy);
     this.rural?.setPreset(preset);
+    this.outskirts?.setPreset(preset);
     const detailChanged = !!this.resources && this.resources.preset !== preset;
     if (this.resources) this.resources.preset = preset;
     if (detailChanged && this.streamer) {
@@ -375,6 +383,7 @@ export class World {
   setNightGlow(glow: number): void {
     this.materials?.setWindowGlow(glow);
     this.rural?.setNightGlow(glow);
+    this.outskirts?.setNightGlow(glow);
   }
 
   /** Wetter auf Straße, Pfützen, Wasser und Gischt anwenden (weiche Werte 0..1). */
@@ -422,6 +431,7 @@ export class World {
     }
     this.updateSignals(elapsedSeconds);
     this.rural?.update(dt, elapsedSeconds, focusX, focusZ);
+    this.outskirts?.update(dt);
     this.props.update(dt);
     this.materials.updateWater(elapsedSeconds, this.weatherWind);
   }
@@ -479,6 +489,7 @@ export class World {
     if (this.disposed) return;
     this.disposed = true;
     this.rural?.dispose();
+    this.outskirts?.dispose();
     this.streamer?.dispose();
     this.props?.dispose();
     this.colliders.clear();
