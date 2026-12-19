@@ -156,7 +156,12 @@ export default function App() {
   const [searchQuery, setSearchQuery] = useState('');
   const [multiplayerOpen, setMultiplayerOpen] = useState<boolean>(() => inviteRoomCode.length >= 4);
   const [friendsOpen, setFriendsOpen] = useState(false);
-  const [authOpen, setAuthOpen] = useState(false);
+  const [authOpen, setAuthOpen] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return new URLSearchParams(window.location.search).get('login') === '1';
+    }
+    return false;
+  });
   const [authUser, setAuthUser] = useState<ServerAccountProfile | null>(null);
 
   const [portalState, setPortalState] = useState<PortalState>(() => {

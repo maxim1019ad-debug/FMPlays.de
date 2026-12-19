@@ -11,6 +11,10 @@ Vercel-API (`api/index.ts` → `src/server/vercelApi.ts`) und die Spiele.
 Web Audio, LocalStorage) – ohne Backend und ohne zusätzliche Serverless Function.
 
 - **Spielseite:** `/webgta` (lokal über `server.ts` oder Vite)
+- **Vorab-Zugang:** Standardmäßig ist `/webgta` nur für Admins (`role === 'admin'`) spielbar;
+  alle anderen sehen eine Sperrseite mit Login-Knopf, Three.js und Assets werden nicht geladen.
+  Für alle öffnen: Umgebungsvariable `NEXT_PUBLIC_WEBGTA_ADMIN_ONLY=false` setzen und neu
+  deployen (Build-Zeit, auf Vercel unter Settings → Environment Variables).
 - **Stadt:** Neon Bay mit vier Distrikten (Neon Heights, Palmenhain, Eisenkai, Lagunenbucht)
 - **Features:** Tag/Nacht und Wetter, realistische Grafik, Autos mit Physik, Spieler zu Fuß mit
   Waffen und Zielhilfe, Verkehr, Polizei/Fahndung, 5 Missionen, 3 Läden, Taxi-Job „Nachtfahrt“,

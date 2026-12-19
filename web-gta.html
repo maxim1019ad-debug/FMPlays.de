@@ -65,7 +65,8 @@
         display: block;
       }
       .webgta-loading,
-      .webgta-error {
+      .webgta-error,
+      .webgta-access {
         position: absolute;
         inset: 0;
         z-index: 20;
@@ -75,9 +76,61 @@
         background: radial-gradient(circle at 50% 35%, #12203e 0%, #05070f 70%);
         padding: 20px;
       }
+      .webgta-access {
+        z-index: 25;
+      }
       .webgta-loading[hidden],
-      .webgta-error[hidden] {
+      .webgta-error[hidden],
+      .webgta-access[hidden] {
         display: none;
+      }
+      .wg-lock-badge {
+        margin: 0 0 10px;
+        font-size: 15px;
+        font-weight: 800;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        color: #38d9ff;
+      }
+      .wg-lock-denied {
+        margin: 0 0 14px;
+        padding: 10px 12px;
+        border: 1px solid rgba(255, 63, 164, 0.45);
+        border-radius: 12px;
+        background: rgba(255, 63, 164, 0.1);
+        color: #ffd0e8;
+        font-size: 13px;
+        font-weight: 700;
+      }
+      .wg-lock-denied[hidden] {
+        display: none;
+      }
+      .wg-lock-actions {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        margin-top: 4px;
+      }
+      .wg-lock-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 44px;
+        padding: 10px 16px;
+        border-radius: 12px;
+        background: linear-gradient(90deg, #38d9ff, #8b7cf6 55%, #ff3fa4);
+        color: #05070f;
+        font-size: 14px;
+        font-weight: 800;
+        text-decoration: none;
+      }
+      .wg-lock-btn:hover {
+        filter: brightness(1.08);
+      }
+      .wg-lock-btn--ghost {
+        background: transparent;
+        border: 1px solid rgba(125, 211, 252, 0.3);
+        color: #eaf2ff;
       }
       .wg-loader-card {
         width: min(380px, 92vw);
@@ -237,8 +290,35 @@
           <a class="wg-btn" href="/">Zurück zu FMPlays</a>
         </div>
       </div>
+
+      <!-- Vorab-Zugang (Weihnachten/Silvester): Sperrseite im gleichen Look wie das Spiel. -->
+      <div
+        id="webgta-access"
+        class="webgta-access"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="webgta-access-title"
+        hidden
+      >
+        <div class="wg-loader-card">
+          <p id="webgta-access-title" class="wg-loader-title">WEB GTA</p>
+          <p id="webgta-access-sub" class="wg-loader-sub">NEON BAY</p>
+          <p id="webgta-access-badge" class="wg-lock-badge">Bald verfügbar</p>
+          <p id="webgta-access-text" class="wg-loader-text">
+            Vorab-Zugang für Admins – Web GTA wird bald für alle geöffnet.
+          </p>
+          <p id="webgta-access-denied" class="wg-lock-denied" hidden>
+            Kein Zugang – dieses Konto ist kein Admin-Konto.
+          </p>
+          <div class="wg-lock-actions">
+            <a id="webgta-access-login" class="wg-lock-btn" href="/?login=1">Anmelden</a>
+            <a class="wg-lock-btn wg-lock-btn--ghost" href="/">Zurück zu FMPlays</a>
+          </div>
+          <p id="webgta-access-version" class="wg-loader-tip">Version</p>
+        </div>
+      </div>
     </div>
 
-    <script type="module" src="/src/webgta/main.ts"></script>
+    <script type="module" src="/src/webgta/gate.ts"></script>
   </body>
 </html>

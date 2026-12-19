@@ -7,6 +7,9 @@ import {defineConfig} from 'vite';
 export default defineConfig(() => {
   const rootDir = import.meta.dirname;
   return {
+    // NEXT_PUBLIC_* wird wie VITE_* zur Build-Zeit in den Client eingebettet
+    // (z. B. NEXT_PUBLIC_WEBGTA_ADMIN_ONLY für den Web-GTA-Vorabzugang).
+    envPrefix: ['VITE_', 'NEXT_PUBLIC_'],
     plugins: [
       react(),
       tailwindcss(),
