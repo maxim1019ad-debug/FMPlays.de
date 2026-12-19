@@ -13,7 +13,11 @@ export type OutfitId =
   /** Weihnachts-Update (v3.6): Belohnung für alle 10 Fundstücke. */
   | 'weihnachtsmann'
   /** Weihnachts-Update (v3.6): Belohnung für die Geschenkelieferung. */
-  | 'elf';
+  | 'elf'
+  /** Fest-Update (v6.5): Belohnung für das Fest-Event „Baum schmücken“. */
+  | 'fest'
+  /** Fest-Update (v6.5): besonderes Türchen 24 im Adventskalender. */
+  | 'glitzer';
 
 export interface OutfitDef {
   id: OutfitId;
@@ -101,6 +105,24 @@ export const OUTFITS: readonly OutfitDef[] = [
     topDark: 0x145229,
     pants: 0x7a1f1f,
     cap: 0xd93a3a,
+  },
+  {
+    id: 'fest',
+    name: 'Festtag',
+    description: 'Bordeauxrote Jacke, goldene Kappe – Belohnung für das Fest-Event „Baum schmücken“',
+    top: 0x8a1f2c,
+    topDark: 0x551018,
+    pants: 0x1d2430,
+    cap: 0xd4a437,
+  },
+  {
+    id: 'glitzer',
+    name: 'Silvester-Glitzer',
+    description: 'Glänzende Silberjacke, goldene Kappe – besonderes Türchen 24 im Adventskalender',
+    top: 0xb9c4d6,
+    topDark: 0x6f7d95,
+    pants: 0x14161c,
+    cap: 0xffcf5a,
   },
 ];
 

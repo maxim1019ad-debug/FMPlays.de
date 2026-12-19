@@ -88,7 +88,7 @@ export const CHRISTMAS_VILLAGE = {
 /** Großer geschmückter Baum auf dem Markt. */
 export const MARKET_TREE = { x: -41.5, z: -700.5, height: 13.5, radius: 3.2 } as const;
 
-export type StallKind = 'bratwurst' | 'gluehwein' | 'geschenke' | 'lebkuchen';
+export type StallKind = 'bratwurst' | 'gluehwein' | 'geschenke' | 'lebkuchen' | 'crepe';
 
 export interface ChristmasStallDef {
   id: string;
@@ -108,6 +108,8 @@ export const CHRISTMAS_STALLS: readonly ChristmasStallDef[] = [
   { id: 'bude-gluehwein', kind: 'gluehwein', label: 'Glühweinbude', x: -21, z: -696, yaw: -0.75, roof: 0x8a1f2c, wood: 0x5e3a20 },
   { id: 'bude-geschenke', kind: 'geschenke', label: 'Geschenkestand', x: -64, z: -658, yaw: 2.35, roof: 0x1f6b3a, wood: 0x6b4426 },
   { id: 'bude-lebkuchen', kind: 'lebkuchen', label: 'Lebkuchenstand', x: -19, z: -662, yaw: -2.35, roof: 0xb8862b, wood: 0x5e3a20 },
+  // Fest-Update (v6.5): Crêpe-Stand mit warmem Gebäck.
+  { id: 'bude-crepe', kind: 'crepe', label: 'Crêpe-Stand', x: -56, z: -664, yaw: 2.25, roof: 0xc46a2a, wood: 0x6b4426 },
 ];
 
 /** Sprechende NPCs am Markt (3–4 plus Weihnachtsmann für die Mission). */
@@ -201,6 +203,44 @@ export const CHRISTMAS_NPCS: readonly ChristmasNpcDef[] = [
       'Tipp: Mit dem Weihnachtsmodus in den Einstellungen kommt oder geht der Schnee.',
       'Tipp: Der Schnee fällt auf Niedrig dünner – schalte bei Bedarf die Grafik hoch.',
       'Tipp: Am Lagunenstrand und am Hafenkai warten auch Glöckchen auf dich.',
+    ],
+  },
+  {
+    id: 'emil',
+    name: 'Emil',
+    role: 'Crêpe-Stand',
+    x: -53.4,
+    z: -663.8,
+    yaw: 2.25,
+    coat: 0xc46a2a,
+    hat: 0xf2e8d8,
+    lines: [
+      'Frohe Weihnachten! Frische Crêpes mit Zucker und Zimt – noch warm, direkt vom Blech.',
+      'Ein Crêpe mitten in der Kälte heilt kleine Wehwehchen. Guten Appetit!',
+    ],
+    tips: [
+      'Tipp: Geh nah an den Stand und drücke E/AKTION, um einen Crêpe zu kaufen.',
+      'Tipp: Neben der Bude liegt die Schlittschuhbahn – dort kann man eine Runde drehen.',
+      'Tipp: Am Glühweinstand bekommst du etwas Warmes für kalte Hände.',
+    ],
+  },
+  {
+    id: 'mira',
+    name: 'Mira',
+    role: 'Fest-Event: Baum schmücken',
+    x: -37.5,
+    z: -690.5,
+    yaw: 0.2,
+    coat: 0x2f6b4a,
+    hat: 0xd93a3a,
+    lines: [
+      'Hallo! Unser großer Baum steht noch ganz ohne Schmuck da. Hilfst du uns?',
+      'Fünf Kugeln liegen rund um den Marktplatz. Sammle sie ein und bring sie zum Baum!',
+    ],
+    tips: [
+      'Tipp: Für das Schmücken gibt es 450 $ und ein Fest-Outfit für den Kleiderschrank.',
+      'Tipp: Die Kugeln findest du auf der Karte und in der Nähe der Buden.',
+      'Tipp: Beeil dich – das Schmücken hat ein Zeitlimit von 3:30 Minuten.',
     ],
   },
   {

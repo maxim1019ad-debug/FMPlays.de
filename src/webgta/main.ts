@@ -2839,6 +2839,10 @@ async function boot(): Promise<void> {
     onChristmasMode: (enabled) => {
       applyChristmasMode(enabled);
     },
+    onFestivalMode: (mode) => {
+      save.updateSettings({ festivalMode: mode });
+      christmas?.setFestivalMode(mode);
+    },
     onMotionBlur: (enabled) => {
       renderer.setMotionBlurEnabled(enabled);
     },
@@ -2920,6 +2924,7 @@ async function boot(): Promise<void> {
       applyWardrobe();
     },
     renderCollectionPhone: () => renderCollectionPhone(save.state),
+    renderAdventPhone: () => christmas?.renderAdventPhone() ?? null,
     isCollectionMapOn: () => save.state.collections?.mapView === true,
     onToggleCollectionMap: () => {
       collections?.toggleMapView();
@@ -4398,6 +4403,11 @@ async function boot(): Promise<void> {
     onDialogueBlocking: (open) => ui?.setDialogueBlocking(open),
     onMapMarkers: (markers) => ui?.setChristmasMarkers(markers),
     onMapTarget: (x, z, active, color) => ui?.setChristmasTarget(x, z, active, color),
+    onOutfitUnlocked: () => {
+      ui?.phoneUi?.refresh();
+    },
+    getFestivalMode: () => save.state.settings.festivalMode ?? 'auto',
+    onPhoneRefresh: () => ui?.phoneUi?.refresh(),
   });
 
   // Erfolge: leitet sich aus Save-Werten und vorhandenen Events ab, meldet einmalig per Toast.
@@ -4800,6 +4810,7 @@ async function boot(): Promise<void> {
         cameraShake: save.state.settings.cameraShake,
         motionBlur: save.state.settings.motionBlur !== false,
         christmasMode: save.state.settings.christmasMode,
+        festivalMode: save.state.settings.festivalMode ?? 'auto',
       },
       christmas: christmas?.getDebugState() ?? null,
       races: races?.getDebugState() ?? null,
@@ -4985,6 +4996,17 @@ async function boot(): Promise<void> {
       completeMission: () => christmas?.completeMissionForDebug() ?? false,
       openNpc: (id: string) => christmas?.openNpcDialogue(id) ?? false,
       setMode: (enabled: boolean) => applyChristmasMode(enabled !== false),
+      setFestivalMode: (mode: 'auto' | 'christmas' | 'silvester') => {
+        save.updateSettings({ festivalMode: mode });
+        christmas?.setFestivalMode(mode);
+        ui?.phoneUi?.refresh();
+      },
+      buy: (id: string) => christmas?.buyMarketItem(id) ?? false,
+      startEvent: () => christmas?.startEvent() ?? false,
+      cancelEvent: () => christmas?.cancelEvent(),
+      completeEvent: () => christmas?.completeEventForDebug() ?? false,
+      claimAdvent: (day: number) => christmas?.claimAdvent(day) ?? null,
+      triggerNewYear: () => christmas?.triggerNewYear() ?? false,
       teleportToMarket: (which: 'market' | 'village' = 'market') => {
         const p = which === 'village' ? CHRISTMAS_VILLAGE : CHRISTMAS_MARKET;
         const tx = p.x;

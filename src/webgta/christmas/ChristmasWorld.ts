@@ -15,6 +15,7 @@ import {
   type ChristmasQuality,
   type ChristmasStallDef,
 } from './christmasData';
+import { FEST_EVENT, FIREWORK_SHOW_SECONDS, ICE_RINK } from './festivalData';
 
 export interface ChristmasWorldOptions {
   parent: THREE.Object3D;
@@ -144,12 +145,34 @@ export class ChristmasWorld {
   private stallCount = 0;
   private npcCount = 0;
 
+  // Fest-Update (v6.5): Schlittschuhbahn, Event-Kugeln, Atemwolke, Schnee auf Straßen,
+  // Menschenmenge und Feuerwerk für Silvester.
+  private readonly eventOrnamentMeshes = new Map<string, THREE.Object3D>();
+  private crowdGroup: THREE.Group | null = null;
+  private nyeCrowdWanted = false;
+  private readonly crowdBobbers: Array<{ object: THREE.Object3D; baseY: number; phase: number }> = [];
+  private breath: THREE.Points | null = null;
+  private breathPositions: Float32Array | null = null;
+  private breathTimer = 0;
+
+  private fireworkPoints: THREE.Points | null = null;
+  private fireworkPositions: Float32Array | null = null;
+  private fireworkColors: Float32Array | null = null;
+  private fireworkBursts: Array<{ born: number; x: number; y: number; z: number; r: number; g: number; b: number; seed: number }> = [];
+  private fireworksActive = false;
+  private fireworksElapsed = 0;
+  private fireworksDuration = FIREWORK_SHOW_SECONDS;
+  private nextBurstIn = 0;
+  private fireworkLightA: THREE.PointLight | null = null;
+  private fireworkLightB: THREE.PointLight | null = null;
+
   constructor(options: ChristmasWorldOptions) {
     this.options = options;
     this.colliders = options.colliders;
     this.quality = qualityFromPreset(options.preset);
     this.root.name = 'ChristmasWorld';
     this.buildMarket();
+    this.buildStreetSnow();
     this.buildVillage();
     this.buildDecoTrees();
     this.buildSnowmen();
@@ -157,6 +180,11 @@ export class ChristmasWorld {
     this.buildCollectibles();
     this.buildSnow();
     this.buildPointLights();
+    this.buildIceRink();
+    this.buildEventOrnaments();
+    this.buildNyeCrowd();
+    this.buildBreath();
+    this.buildFireworks();
     this.rebuildBulbs();
     this.applyQuality();
     options.parent.add(this.root);
@@ -373,8 +401,8 @@ export class ChristmasWorld {
     const bake = this.standardMat('bake', 0xc98a4a, 0.9);
     for (let i = 0; i < 3; i += 1) {
       const bx = -0.95 + i * 0.95;
-      const kindMat = def.kind === 'lebkuchen' ? bake : i % 2 === 0 ? giftA : i === 1 ? giftB : giftC;
-      const size = def.kind === 'lebkuchen' ? 0.28 : 0.36 + (i % 2) * 0.08;
+      const kindMat = def.kind === 'lebkuchen' || def.kind === 'crepe' ? bake : i % 2 === 0 ? giftA : i === 1 ? giftB : giftC;
+      const size = def.kind === 'lebkuchen' || def.kind === 'crepe' ? 0.28 : 0.36 + (i % 2) * 0.08;
       this.addBox(group, size, size, size, bx, 1.12 + size / 2, 0.35, kindMat, 0.3 * i);
       this.addBox(group, size + 0.04, 0.06, size + 0.04, bx, 1.12 + size + 0.01, 0.35, gold, 0.3 * i);
     }
@@ -843,6 +871,335 @@ export class ChristmasWorld {
     for (const light of this.pointLights) light.visible = this.enabled && lightsOn;
   }
 
+  // ------------------------------------------------------------ Fest-Update (v6.5)
+
+  /** Weiße Schnee-Flächen auf den wichtigsten Straßen und Plätzen rund um Altstadt/Start. */
+  private buildStreetSnow(): void {
+    const patches: Array<[number, number, number, number]> = [
+      [9, -88, 24, 20],
+      [0, -160, 8, 70],
+      [0, -60, 8, 55],
+      [-60, -160, 58, 7.5],
+      [-160, -160, 62, 7.5],
+      [60, -160, 48, 7.5],
+      [-80, -80, 7.5, 55],
+      [80, -80, 7.5, 55],
+      [-41.5, -640, 34, 7],
+      [-41.5, -722, 34, 7],
+      [-160, -700, 7.5, 60],
+      [160, -680, 7.5, 60],
+      [0, -400, 8, 70],
+      [-320, -160, 7.5, 80],
+      [320, -160, 7.5, 80],
+    ];
+    for (const [x, z, rx, rz] of patches) {
+      const y = this.options.getGroundHeight(x, z);
+      this.addSnowPatch(x, z, rx, rz, y + 0.035);
+    }
+  }
+
+  /** Schlittschuhbahn auf dem Marktplatz (Eisfläche, Bande, Bänke, Schnee). */
+  private buildIceRink(): void {
+    const y = this.options.getGroundHeight(ICE_RINK.x, ICE_RINK.z);
+    const group = new THREE.Group();
+    group.name = 'IceRink';
+    group.position.set(ICE_RINK.x, y, ICE_RINK.z);
+    this.root.add(group);
+    const iceGeo = this.geometry('ice-rink', () => {
+      const g = new THREE.CircleGeometry(1, 36);
+      g.rotateX(-Math.PI / 2);
+      return g;
+    });
+    const iceMat = this.mat(
+      'ice-mat',
+      () => new THREE.MeshStandardMaterial({ color: 0xbfe4f5, roughness: 0.12, metalness: 0.15, transparent: true, opacity: 0.92 }),
+    );
+    const ice = new THREE.Mesh(iceGeo, iceMat);
+    ice.scale.set(ICE_RINK.width / 2 + 1.7, 1, ICE_RINK.depth / 2 + 1.2);
+    ice.position.y = 0.06;
+    ice.name = 'IceRinkSurface';
+    group.add(ice);
+    const border = this.standardMat('rink-border', 0xf2f6fb, 0.7);
+    const board = this.standardMat('rink-board', 0x2f6f9a, 0.6);
+    const w = ICE_RINK.width + 3.4;
+    const d = ICE_RINK.depth + 2.4;
+    // Bande um die Eisfläche (niedrig, damit man hineinlaufen kann).
+    this.addBox(group, w, 0.16, 0.22, 0, 0.3, -d / 2, border);
+    this.addBox(group, w, 0.2, 0.12, 0, 0.18, -d / 2, board);
+    this.addBox(group, d, 0.16, 0.22, -w / 2, 0.3, 0, border, Math.PI / 2);
+    this.addBox(group, d, 0.2, 0.12, -w / 2, 0.18, 0, board, Math.PI / 2);
+    // Markierungen auf dem Eis.
+    const mark = this.glowMat('rink-mark', 0xffffff, 1.15);
+    this.addBox(group, w * 0.82, 0.02, 0.12, 0, 0.1, 0, mark);
+    // Bänke neben der Bahn.
+    const bench = this.standardMat('rink-bench', 0x6b4426, 0.85);
+    for (const bx of [-ICE_RINK.width / 2 - 1.6, ICE_RINK.width / 2 + 1.6]) {
+      this.addBox(group, 0.45, 0.1, 2.2, bx, 0.55, 0, bench);
+      this.addBox(group, 0.12, 0.5, 0.12, bx, 0.25, -0.9, bench);
+      this.addBox(group, 0.12, 0.5, 0.12, bx, 0.25, 0.9, bench);
+    }
+    // Laterne mit kaltem Licht an der Bahn.
+    this.addFestiveLamp(ICE_RINK.x + 9.5, ICE_RINK.z + 5.5, y, 4.8);
+  }
+
+  /** Glühende Kugeln für das Fest-Event (anfangs unsichtbar). */
+  private buildEventOrnaments(): void {
+    for (const ornament of FEST_EVENT.ornaments) {
+      const y = this.options.getGroundHeight(ornament.x, ornament.z);
+      const group = new THREE.Group();
+      group.name = `FestOrnament_${ornament.id}`;
+      group.position.set(ornament.x, y + 1.0, ornament.z);
+      group.visible = false;
+      this.root.add(group);
+      const mat = this.glowMat(`fest-ornament-${ornament.color}`, ornament.color, 2.2);
+      const sphere = this.addSphere(group, 0.32, 0, 0, 0, mat);
+      sphere.name = 'FestOrnamentBall';
+      const cap = this.addCylinder(group, 0.08, 0.08, 0.14, 0, 0.36, 0, this.glowMat('ornament-gold', 0xffd27a, 1.7));
+      cap.name = 'FestOrnamentCap';
+      const halo = new THREE.Mesh(this.torusGeo(), this.glowMat('ornament-halo', 0xfff2c0, 1.4));
+      halo.scale.set(0.95, 0.95, 0.95);
+      halo.rotation.x = Math.PI / 2;
+      group.add(halo);
+      enableBloom(sphere);
+      this.eventOrnamentMeshes.set(ornament.id, group);
+      this.bobbers.push({ object: group, baseY: y + 1.0, phase: ornament.x * 0.17 + ornament.z * 0.09, spin: 1.2 });
+    }
+  }
+
+  /** Menschenmenge am Marktplatz für Mitternacht (anfangs unsichtbar). */
+  private buildNyeCrowd(): void {
+    const group = new THREE.Group();
+    group.name = 'NyeCrowd';
+    group.visible = false;
+    this.root.add(group);
+    this.crowdGroup = group;
+    const coats = [0xb01f24, 0x2f6b4a, 0x2a5f9e, 0xc46a2a, 0x6b3fa0, 0xd9c27a, 0x3d7a8a];
+    const hats = [0xf4f4f0, 0xd93a3a, 0x2a2f3a, 0xffcf5a];
+    const skin = this.standardMat('crowd-skin', 0xe2b48c, 0.8);
+    const dark = this.standardMat('crowd-dark', 0x23252c, 0.85);
+    const count = 14;
+    for (let i = 0; i < count; i += 1) {
+      const angle = (i / count) * Math.PI * 2 + 0.35;
+      const radius = 12.5 + (i % 3) * 2.2;
+      const x = CHRISTMAS_MARKET.x + Math.cos(angle) * radius;
+      const z = CHRISTMAS_MARKET.z + 1.5 + Math.sin(angle) * radius;
+      const y = this.options.getGroundHeight(x, z);
+      const figure = new THREE.Group();
+      figure.position.set(x, y, z);
+      figure.rotation.y = Math.atan2(CHRISTMAS_MARKET.x - x, CHRISTMAS_MARKET.z - z);
+      group.add(figure);
+      const coat = this.standardMat(`crowd-coat-${coats[i % coats.length]}`, coats[i % coats.length]!, 0.8);
+      const hat = this.standardMat(`crowd-hat-${hats[i % hats.length]}`, hats[i % hats.length]!, 0.8);
+      this.addBox(figure, 0.2, 0.75, 0.22, -0.14, 0.42, 0, dark);
+      this.addBox(figure, 0.2, 0.75, 0.22, 0.14, 0.42, 0, dark);
+      this.addBox(figure, 0.62, 0.78, 0.36, 0, 1.15, 0, coat);
+      // Beide Arme hochgestreckt zum Feiern.
+      this.addBox(figure, 0.16, 0.72, 0.2, -0.42, 1.62, 0.02, coat, 0.2);
+      this.addBox(figure, 0.16, 0.72, 0.2, 0.42, 1.62, 0.02, coat, -0.2);
+      this.addSphere(figure, 0.22, 0, 1.72, 0.02, skin);
+      this.addCylinder(figure, 0.22, 0.24, 0.16, 0, 1.94, 0, hat);
+      this.crowdBobbers.push({ object: figure, baseY: y, phase: i * 0.7 });
+    }
+  }
+
+  /** Sichtbare Atemwolke vor dem Spieler (leichte weiße Puffs). */
+  private buildBreath(): void {
+    const count = 10;
+    const positions = new Float32Array(count * 3);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      color: 0xf4f8ff,
+      size: 0.22,
+      map: this.snowThermal ?? undefined,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+      sizeAttenuation: true,
+      fog: false,
+    });
+    this.disposables.push(geo, mat);
+    const points = new THREE.Points(geo, mat);
+    points.name = 'PlayerBreath';
+    points.frustumCulled = false;
+    points.renderOrder = 6;
+    this.breath = points;
+    this.breathPositions = positions;
+    this.root.add(points);
+  }
+
+  /** Feuerwerk-Pool (max. 8 gleichzeitige Bursts mit je 28 Partikeln). */
+  private buildFireworks(): void {
+    const maxBursts = 8;
+    const perBurst = 28;
+    const positions = new Float32Array(maxBursts * perBurst * 3);
+    const colors = new Float32Array(maxBursts * perBurst * 3);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    geo.setDrawRange(0, 0);
+    const mat = new THREE.PointsMaterial({
+      size: 1.9,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.98,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      sizeAttenuation: true,
+      fog: false,
+      toneMapped: false,
+    });
+    this.disposables.push(geo, mat);
+    const points = new THREE.Points(geo, mat);
+    points.name = 'Fireworks';
+    points.frustumCulled = false;
+    points.renderOrder = 8;
+    points.visible = false;
+    this.fireworkPoints = points;
+    this.fireworkPositions = positions;
+    this.fireworkColors = colors;
+    this.root.add(points);
+    const lightA = new THREE.PointLight(0xff8a5a, 0, 160, 1.2);
+    const lightB = new THREE.PointLight(0x6ad1ff, 0, 160, 1.2);
+    lightA.visible = false;
+    lightB.visible = false;
+    this.root.add(lightA, lightB);
+    this.fireworkLightA = lightA;
+    this.fireworkLightB = lightB;
+  }
+
+  /** Blendet die Event-Kugeln passend zum Fortschritt ein/aus. */
+  setEventOrnaments(remainingIds: readonly string[]): void {
+    for (const [id, object] of this.eventOrnamentMeshes) {
+      object.visible = remainingIds.includes(id);
+    }
+  }
+
+  setNyeCrowd(visible: boolean): void {
+    this.nyeCrowdWanted = visible;
+    if (this.crowdGroup) this.crowdGroup.visible = this.enabled && visible;
+  }
+
+  get hasActiveNyeCrowd(): boolean {
+    return this.crowdGroup?.visible === true;
+  }
+
+  /** Startet das große Feuerwerk über der Stadt (Silvester). */
+  startFireworks(durationSeconds = FIREWORK_SHOW_SECONDS): void {
+    this.fireworksActive = true;
+    this.fireworksElapsed = 0;
+    this.fireworksDuration = Math.max(4, durationSeconds);
+    this.fireworkBursts = [];
+    this.nextBurstIn = 0;
+    if (this.fireworkPoints) {
+      this.fireworkPoints.visible = this.enabled;
+    }
+    if (this.fireworkLightA) this.fireworkLightA.visible = this.enabled;
+    if (this.fireworkLightB) this.fireworkLightB.visible = this.enabled;
+    this.nyeCrowdWanted = true;
+    if (this.crowdGroup) this.crowdGroup.visible = this.enabled;
+  }
+
+  get isFireworksActive(): boolean {
+    return this.fireworksActive;
+  }
+
+  private updateFireworks(dt: number, focusX: number, focusZ: number, elapsed: number): void {
+    if (!this.fireworksActive || !this.fireworkPoints || !this.fireworkPositions || !this.fireworkColors) return;
+    const step = Math.min(0.1, Math.max(0, dt));
+    this.fireworksElapsed += step;
+    this.nextBurstIn -= step;
+    const maxBursts = 8;
+    const palette: Array<[number, number, number]> = [
+      [1, 0.55, 0.25],
+      [1, 0.85, 0.3],
+      [0.4, 0.75, 1],
+      [1, 0.35, 0.6],
+      [0.45, 1, 0.55],
+      [0.8, 0.55, 1],
+      [1, 1, 1],
+    ];
+    if (this.fireworksElapsed < this.fireworksDuration && this.nextBurstIn <= 0 && this.fireworkBursts.length < maxBursts) {
+      this.nextBurstIn = this.quality === 'low' ? 1.1 : 0.5;
+      const seed = Math.floor(this.fireworksElapsed * 1000) + this.fireworkBursts.length * 17;
+      const a = seed * 0.37;
+      const dist = 14 + ((seed * 13) % 46);
+      const bx = focusX + Math.cos(a) * dist;
+      const bz = focusZ + Math.sin(a) * dist;
+      const by = 34 + ((seed * 7) % 22);
+      const color = palette[seed % palette.length]!;
+      this.fireworkBursts.push({ born: this.fireworksElapsed, x: bx, y: by, z: bz, r: color[0], g: color[1], b: color[2], seed });
+    }
+    // Alte Bursts entfernen.
+    this.fireworkBursts = this.fireworkBursts.filter((burst) => this.fireworksElapsed - burst.born < 1.9);
+    const perBurst = 28;
+    let index = 0;
+    for (const burst of this.fireworkBursts) {
+      const age = this.fireworksElapsed - burst.born;
+      const life = 1.9;
+      const t = Math.min(1, age / life);
+      const radius = (1 - Math.pow(1 - t, 2)) * 22;
+      const fade = 1 - Math.max(0, (t - 0.65) / 0.35);
+      for (let p = 0; p < perBurst; p += 1) {
+        const theta = (p / perBurst) * Math.PI * 2 + burst.seed * 0.11;
+        const phi = ((p * 37 + burst.seed) % 23) / 23 * Math.PI - Math.PI / 2;
+        const horizontal = Math.cos(phi) * radius;
+        const o = index * 3;
+        this.fireworkPositions[o] = burst.x + Math.cos(theta) * horizontal;
+        this.fireworkPositions[o + 1] = burst.y + Math.sin(phi) * radius - 4.5 * age * age;
+        this.fireworkPositions[o + 2] = burst.z + Math.sin(theta) * horizontal;
+        this.fireworkColors[o] = burst.r * fade;
+        this.fireworkColors[o + 1] = burst.g * fade;
+        this.fireworkColors[o + 2] = burst.b * fade;
+        index += 1;
+      }
+    }
+    const geo = this.fireworkPoints.geometry;
+    geo.setDrawRange(0, index);
+    (geo.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+    (geo.getAttribute('color') as THREE.BufferAttribute).needsUpdate = true;
+    // Licht im Himmel pulsiert mit den Bursts.
+    const pulse = 0.5 + 0.5 * Math.sin(elapsed * 9);
+    if (this.fireworkLightA) {
+      this.fireworkLightA.position.set(focusX - 18, 42, focusZ - 16);
+      this.fireworkLightA.intensity = (this.fireworksElapsed < this.fireworksDuration ? 260 : 60) * (0.55 + 0.45 * pulse);
+      this.fireworkLightA.color.setRGB(1, 0.55 + pulse * 0.3, 0.3);
+    }
+    if (this.fireworkLightB) {
+      this.fireworkLightB.position.set(focusX + 20, 46, focusZ + 18);
+      this.fireworkLightB.intensity = (this.fireworksElapsed < this.fireworksDuration ? 220 : 40) * (0.7 - 0.4 * pulse);
+      this.fireworkLightB.color.setRGB(0.4, 0.7, 1);
+    }
+    if (this.fireworksElapsed > this.fireworksDuration + 2) {
+      this.fireworksActive = false;
+      this.fireworkBursts = [];
+      geo.setDrawRange(0, 0);
+      this.fireworkPoints.visible = false;
+      if (this.fireworkLightA) this.fireworkLightA.visible = false;
+      if (this.fireworkLightB) this.fireworkLightB.visible = false;
+    }
+  }
+
+  private updateBreath(dt: number, elapsed: number, focusX: number, focusZ: number): void {
+    if (!this.breath || !this.breathPositions) return;
+    this.breath.visible = this.enabled;
+    if (!this.enabled) return;
+    const y = this.options.getGroundHeight(focusX, focusZ) + 1.55;
+    this.breath.position.set(focusX, y, focusZ);
+    this.breathTimer += Math.min(0.1, Math.max(0, dt));
+    const cycle = 2.4;
+    const pos = this.breathPositions;
+    const count = pos.length / 3;
+    for (let i = 0; i < count; i += 1) {
+      const age = ((this.breathTimer / cycle + i / count) % 1 + 1) % 1;
+      const drift = 0.25 + age * 0.7;
+      pos[i * 3] = Math.sin(i * 2.1 + elapsed * 0.7) * 0.1 + drift * 0.35;
+      pos[i * 3 + 1] = age * 0.55;
+      pos[i * 3 + 2] = Math.cos(i * 1.7 + elapsed * 0.5) * 0.08 + drift * 0.3;
+    }
+    (this.breath.geometry.getAttribute('position') as THREE.BufferAttribute).needsUpdate = true;
+  }
+
   private addCollider(x: number, z: number, half: number, minY: number, maxY: number, id: string): void {
     if (!this.colliders) return;
     this.colliders.add(
@@ -860,6 +1217,10 @@ export class ChristmasWorld {
     this.enabled = enabled;
     this.root.visible = enabled;
     this.applyQuality();
+    if (this.fireworkPoints) this.fireworkPoints.visible = enabled && this.fireworksActive;
+    if (this.fireworkLightA) this.fireworkLightA.visible = enabled && this.fireworksActive;
+    if (this.fireworkLightB) this.fireworkLightB.visible = enabled && this.fireworksActive;
+    if (this.crowdGroup) this.crowdGroup.visible = enabled && this.nyeCrowdWanted;
   }
 
   get isEnabled(): boolean {
@@ -911,6 +1272,14 @@ export class ChristmasWorld {
       const base = typeof light.userData.baseIntensity === 'number' ? light.userData.baseIntensity : 10;
       light.intensity = base * lightFactor;
     }
+    // Fest-Update (v6.5): Atemwolke, feiernde Menge und Feuerwerk.
+    this.updateBreath(dt, elapsed, focusX, focusZ);
+    if (this.crowdGroup && this.crowdGroup.visible) {
+      for (const bob of this.crowdBobbers) {
+        bob.object.position.y = bob.baseY + Math.abs(Math.sin(elapsed * 4.2 + bob.phase)) * 0.38;
+      }
+    }
+    this.updateFireworks(dt, focusX, focusZ, elapsed);
     // Schneefall: Flocken fallen um den Kamerafokus und werden oben wieder eingesetzt.
     if (this.snow && this.snowPositions && this.snowVelocities) {
       const pos = this.snowPositions;
@@ -956,9 +1325,17 @@ export class ChristmasWorld {
     pointLights: number;
     items: number;
     itemsVisible: number;
+    iceRink: boolean;
+    eventOrnaments: number;
+    eventOrnamentsVisible: number;
+    breath: boolean;
+    nyeCrowd: boolean;
+    fireworksActive: boolean;
   } {
     let itemsVisible = 0;
     for (const object of this.itemMeshes.values()) if (object.visible) itemsVisible += 1;
+    let eventOrnamentsVisible = 0;
+    for (const object of this.eventOrnamentMeshes.values()) if (object.visible) eventOrnamentsVisible += 1;
     return {
       enabled: this.enabled,
       quality: this.quality,
@@ -971,6 +1348,12 @@ export class ChristmasWorld {
       pointLights: this.pointLights.filter((light) => light.visible).length,
       items: this.itemMeshes.size,
       itemsVisible,
+      iceRink: true,
+      eventOrnaments: this.eventOrnamentMeshes.size,
+      eventOrnamentsVisible,
+      breath: this.breath?.visible === true,
+      nyeCrowd: this.crowdGroup?.visible === true,
+      fireworksActive: this.fireworksActive,
     };
   }
 

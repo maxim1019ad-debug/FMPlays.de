@@ -45,6 +45,13 @@ import {
   sanitizeChristmasSave,
   type ChristmasSave,
 } from '../christmas/christmasData';
+import {
+  createDefaultFestivalSave,
+  isFestivalMode,
+  sanitizeFestivalSave,
+  type FestivalMode,
+  type FestivalSave,
+} from '../christmas/festivalData';
 import { isRaceJob, isJobId } from '../jobs/jobTypes';
 import { isWeatherKind, type WeatherKind } from '../gfx/weather';
 import { GARAGE_VEHICLE_IDS, sanitizeTuning, type VehicleTuning } from '../vehicle/tuning';
@@ -342,6 +349,8 @@ export interface SettingsSave {
   carCameraRecenter: CarCameraRecenter;
   /** Weihnachtsmodus (Winter-Atmosphäre, Markt, Schnee; Standard an, additiv ab v3.6). */
   christmasMode: boolean;
+  /** Festtage testen: Auto (echter Kalender) oder Weihnachten/Silvester erzwungen (additiv ab v6.5). */
+  festivalMode: FestivalMode;
   /** Banden-Rache: Reviere können zurückerobert werden (Standard an, additiv ab v4.5). */
   gangRetaliation: boolean;
   /** Lautstärke echter Stimmen für Story und wichtige NPCs, 0..1 (additiv ab v4.9, Standard 0.8). */
@@ -525,6 +534,8 @@ export interface GameSave {
   military: MilitarySave;
   /** Weihnachts-Update (ab v3.6): Geschenke, Glöckchen, Lieferung, NPCs (additiv). */
   christmas: ChristmasSave;
+  /** Fest-Update (ab v6.5): Adventskalender, Fest-Event, Neujahrsgeschenk (additiv). */
+  festivals: FestivalSave;
   /** Regionalflughafen (ab v3.7): gekaufte Flugzeuge, Flugstunden, Challenge-Rekorde (additiv). */
   airport: AirportSave;
   /** Nebenstory „Landluft“ rund um Kiefernbrunn (additiv, ab v3.8): Missionen, Entscheidungen, Bestzeiten. */
@@ -734,6 +745,7 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
     carCameraMode: 'medium',
     carCameraRecenter: 'normal',
     christmasMode: true,
+    festivalMode: 'auto',
     gangRetaliation: true,
     voiceVolume: 0.8,
     llmDialogue: false,
@@ -877,6 +889,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     rural: createDefaultRuralSave(),
     military: createDefaultMilitarySave(),
     christmas: createDefaultChristmasSave(),
+    festivals: createDefaultFestivalSave(),
     airport: createDefaultAirportSave(),
     landStory: createDefaultLandStorySave(),
     gangs: createDefaultGangSave(),
@@ -1077,6 +1090,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
       : fallback.carCameraRecenter,
     christmasMode:
       typeof settingsRaw.christmasMode === 'boolean' ? settingsRaw.christmasMode : fallback.christmasMode,
+    festivalMode: isFestivalMode(settingsRaw.festivalMode) ? settingsRaw.festivalMode : fallback.festivalMode,
     gangRetaliation:
       typeof settingsRaw.gangRetaliation === 'boolean' ? settingsRaw.gangRetaliation : fallback.gangRetaliation,
     voiceVolume: clampNumber(settingsRaw.voiceVolume, fallback.voiceVolume, 0, 1),
@@ -1209,6 +1223,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     wardrobe: sanitizeWardrobeSave(appearanceRaw.wardrobe),
   };
   const christmas: ChristmasSave = sanitizeChristmasSave(root.christmas);
+  // Fest-Update (ab v6.5):alte Spielstände ohne festivals starten mit leerem Kalender.
+  const festivals: FestivalSave = sanitizeFestivalSave(root.festivals);
   // Tutorial (ab v5.8): fehlt das Feld in einem alten Spielstand, gilt es als erledigt.
   const tutorial: TutorialSave =
     root.tutorial === undefined ? sanitizeTutorialSave(undefined, true) : sanitizeTutorialSave(root.tutorial, false);
@@ -1253,6 +1269,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     rural,
     military,
     christmas,
+    festivals,
     airport,
     landStory,
     gangs,
@@ -1618,6 +1635,7 @@ export class SaveManager {
     this.current.garages = createDefaultGaragesSave();
     this.current.appearance = { outfit: 'klassik', unlockedOutfits: [], wardrobe: createDefaultWardrobeSave() };
     this.current.christmas = createDefaultChristmasSave();
+    this.current.festivals = createDefaultFestivalSave();
     this.current.stats.distanceFootM = 0;
     this.current.stats.distanceCarM = 0;
     this.current.stats.moneyEarned = 0;
@@ -1719,6 +1737,11 @@ export class SaveManager {
   /** Weihnachts-Fortschritt additiv aktualisieren (bereinigt wie beim Laden). */
   updateChristmas(patch: Partial<ChristmasSave>): void {
     this.current.christmas = sanitizeChristmasSave({ ...this.current.christmas, ...patch });
+  }
+
+  /** Fest-Fortschritt (Adventskalender, Fest-Event, Neujahr) additiv aktualisieren. */
+  updateFestivals(patch: Partial<FestivalSave>): void {
+    this.current.festivals = sanitizeFestivalSave({ ...this.current.festivals, ...patch });
   }
 
   get outfit(): OutfitId {
@@ -2161,6 +2184,9 @@ export class SaveManager {
     }
     if (patch.christmasMode !== undefined && typeof patch.christmasMode === 'boolean') {
       this.current.settings.christmasMode = patch.christmasMode;
+    }
+    if (patch.festivalMode !== undefined && isFestivalMode(patch.festivalMode)) {
+      this.current.settings.festivalMode = patch.festivalMode;
     }
     if (patch.gangRetaliation !== undefined && typeof patch.gangRetaliation === 'boolean') {
       this.current.settings.gangRetaliation = patch.gangRetaliation;

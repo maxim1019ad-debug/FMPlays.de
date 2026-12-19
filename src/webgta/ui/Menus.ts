@@ -1,4 +1,5 @@
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
+import { FESTIVAL_MODES, FESTIVAL_MODE_LABELS, type FestivalMode } from '../christmas/festivalData';
 import { WEATHER_KINDS, WEATHER_LABELS, type WeatherKind } from '../gfx/weather';
 import type { SafehouseOverviewItem } from '../gameplay/safehouseData';
 import type {
@@ -45,6 +46,8 @@ export interface MenuSettings {
   cameraShake?: boolean;
   /** Weihnachtsmodus an/aus (additiv ab v3.6, Standard an). */
   christmasMode?: boolean;
+  /** Festtage testen: Auto/Weihnachten/Silvester (additiv ab v6.5). */
+  festivalMode?: FestivalMode;
   /** Aktuelles Wetter (nur Anzeige in den Menüs, additiv ab v4.6). */
   weatherKind?: WeatherKind;
   weatherAuto?: boolean;
@@ -85,6 +88,8 @@ export interface MenusCallbacks {
   onCameraShake(enabled: boolean): void;
   /** Weihnachtsmodus an/aus (additiv ab v3.6). */
   onChristmasMode?(enabled: boolean): void;
+  /** Festtage testen: Auto/Weihnachten/Silvester (additiv ab v6.5). */
+  onFestivalMode?(mode: FestivalMode): void;
   /** Wetter manuell wählen (Klar/Bewölkt/Regen/Gewitter/Nebel/Schnee). */
   onWeather?(kind: WeatherKind): void;
   /** Wetter-Automatik an/aus. */
@@ -260,6 +265,13 @@ function hudColorButtonsHtml(): string {
   ).join('');
 }
 
+function festivalModeButtonsHtml(): string {
+  return FESTIVAL_MODES.map(
+    (mode) =>
+      `<button type="button" class="wg-menu-btn wg-festival-btn" data-wg-festival="${mode}">${FESTIVAL_MODE_LABELS[mode]}</button>`,
+  ).join('');
+}
+
 function settingsHtml(): string {
   return `
     <div class="wg-menu-settings">
@@ -356,6 +368,10 @@ function settingsHtml(): string {
       <div class="wg-menu-field">
         <span class="wg-menu-label">Weihnachtsmodus</span>
         <button type="button" class="wg-menu-btn wg-christmas-btn" role="switch" aria-checked="true" data-wg-christmas><span class="wg-christmas-state">An</span></button>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Festtage testen</span>
+        <div class="wg-menu-row" role="group" aria-label="Festtage testen">${festivalModeButtonsHtml()}</div>
       </div>
       <div class="wg-menu-field">
         <span class="wg-menu-label">Vibration</span>
@@ -967,6 +983,12 @@ export class Menus {
       const label = btn.querySelector<HTMLSpanElement>('.wg-christmas-state');
       if (label) label.textContent = christmasOn ? 'An' : 'Aus';
     }
+    const festivalMode = settings.festivalMode ?? 'auto';
+    for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-festival]'))) {
+      const active = btn.dataset.wgFestival === festivalMode;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
     for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-inverty]'))) {
       const on = settings.invertY === true;
       btn.classList.toggle('is-active', on);
@@ -1342,6 +1364,14 @@ export class Menus {
       const christmasBtn = target.closest<HTMLButtonElement>('[data-wg-christmas]');
       if (christmasBtn) {
         callbacks.onChristmasMode?.(christmasBtn.getAttribute('aria-checked') !== 'true');
+        return;
+      }
+      const festivalBtn = target.closest<HTMLButtonElement>('[data-wg-festival]');
+      if (festivalBtn) {
+        const value = festivalBtn.dataset.wgFestival;
+        if (value === 'auto' || value === 'christmas' || value === 'silvester') {
+          callbacks.onFestivalMode?.(value);
+        }
         return;
       }
       const vibrationBtn = target.closest<HTMLButtonElement>('[data-wg-vibration]');

@@ -284,6 +284,8 @@ export interface PhoneUiOptions {
   onWardrobeChange?(): void;
   /** Album-App (ab v6.1): Sammlung & Foto-Album rendern. */
   renderCollectionPhone?(): HTMLElement | null;
+  /** Adventskalender-App (ab v6.5): 24 Türchen rendern. */
+  renderAdventPhone?(): HTMLElement | null;
   /** Karte (ab v6.1): optionale Sammelansicht (grobe Gebiete) an/aus. */
   isCollectionMapOn?(): boolean;
   onToggleCollectionMap?(): void;
@@ -1001,6 +1003,12 @@ export class PhoneUi {
         const album = this.opts.renderCollectionPhone?.() ?? null;
         if (album) content.appendChild(album);
         else content.appendChild(el('p', 'wg-phone-empty', 'Album ist gerade nicht verfügbar.'));
+        break;
+      }
+      case 'advent': {
+        const advent = this.opts.renderAdventPhone?.() ?? null;
+        if (advent) content.appendChild(advent);
+        else content.appendChild(el('p', 'wg-phone-empty', 'Adventskalender ist gerade nicht verfügbar.'));
         break;
       }
       default:

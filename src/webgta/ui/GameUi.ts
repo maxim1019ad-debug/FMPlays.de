@@ -96,6 +96,8 @@ export interface GameUiOptions {
   onCameraShake?(enabled: boolean): void;
   /** Weihnachtsmodus an/aus (additiv ab v3.6). */
   onChristmasMode?(enabled: boolean): void;
+  /** Festtage testen: Auto/Weihnachten/Silvester (additiv ab v6.5). */
+  onFestivalMode?(mode: import('../christmas/festivalData').FestivalMode): void;
   /** Wetter manuell wählen (additiv ab v4.6). */
   onWeather?(kind: WeatherKind): void;
   /** Wetter-Automatik an/aus (additiv ab v4.6). */
@@ -142,6 +144,8 @@ export interface GameUiOptions {
   onWardrobeChange?(): void;
   /** Handy-App „Album“ (ab v6.1): Sammlung & Foto-Album rendern. */
   renderCollectionPhone?(): HTMLElement | null;
+  /** Handy-App „Adventskalender“ (ab v6.5): 24 Türchen rendern. */
+  renderAdventPhone?(): HTMLElement | null;
   /** Handy-Karte (ab v6.1): optionale Sammelansicht (grobe Gebiete) an/aus. */
   isCollectionMapOn?(): boolean;
   onToggleCollectionMap?(): void;
@@ -214,6 +218,7 @@ export class GameUi {
   private readonly onInvertYCallback?: (enabled: boolean) => void;
   private readonly onCameraShakeCallback?: (enabled: boolean) => void;
   private readonly onChristmasModeCallback?: (enabled: boolean) => void;
+  private readonly onFestivalModeCallback?: (mode: import('../christmas/festivalData').FestivalMode) => void;
   private readonly onWeatherCallback?: (kind: WeatherKind) => void;
   private readonly onWeatherAutoCallback?: (enabled: boolean) => void;
   private readonly getWeatherCallback?: () => { kind: WeatherKind; auto: boolean };
@@ -357,6 +362,7 @@ export class GameUi {
     this.onInvertYCallback = options.onInvertY;
     this.onCameraShakeCallback = options.onCameraShake;
     this.onChristmasModeCallback = options.onChristmasMode;
+    this.onFestivalModeCallback = options.onFestivalMode;
     this.onWeatherCallback = options.onWeather;
     this.onWeatherAutoCallback = options.onWeatherAuto;
     this.getWeatherCallback = options.getWeather;
@@ -432,6 +438,7 @@ export class GameUi {
       onInvertY: (enabled) => this.changeInvertY(enabled),
       onCameraShake: (enabled) => this.changeCameraShake(enabled),
       onChristmasMode: (enabled) => this.changeChristmasMode(enabled),
+      onFestivalMode: (mode) => this.changeFestivalMode(mode),
       onWeather: (kind) => this.changeWeather(kind),
       onWeatherAuto: (enabled) => this.changeWeatherAuto(enabled),
       onCarView: (value) => this.changeCarView(value),
@@ -517,6 +524,7 @@ export class GameUi {
       capturePhoto: () => options.capturePhonePhoto?.() ?? null,
       onWardrobeChange: () => options.onWardrobeChange?.(),
       renderCollectionPhone: () => options.renderCollectionPhone?.() ?? null,
+      renderAdventPhone: () => options.renderAdventPhone?.() ?? null,
       isCollectionMapOn: () => options.isCollectionMapOn?.() === true,
       onToggleCollectionMap: () => options.onToggleCollectionMap?.(),
       getCollectionMapAreas: () => options.getCollectionMapAreas?.() ?? [],
@@ -1078,6 +1086,12 @@ export class GameUi {
   }
 
   /** Weihnachtsmodus umschalten (Einstellungen, sofort wirksam, im Save haltbar). */
+  private changeFestivalMode(mode: import('../christmas/festivalData').FestivalMode): void {
+    this.save.updateSettings({ festivalMode: mode });
+    this.onFestivalModeCallback?.(mode);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
   private changeChristmasMode(enabled: boolean): void {
     this.save.updateSettings({ christmasMode: enabled });
     this.save.save('settings');
