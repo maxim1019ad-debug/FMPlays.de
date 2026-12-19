@@ -1527,6 +1527,129 @@ export const INTERIOR_NPCS: readonly InteriorNpcDef[] = [
     }),
   },
 
+  /* ------------------------------------------- Freizeit: Neon Bowl */
+  {
+    id: 'in-bowl-lena',
+    interior: 'neonBowl',
+    name: 'Lena Vogt',
+    role: 'Bahnmeisterin im Neon Bowl',
+    district: 'Neon Strip · Neon Bowl',
+    bio: 'Räumt Pins auf und erklärt jedem Neuling, wie man mit Gefühl und Spin wirft.',
+    x: 6.4,
+    z: 1.2,
+    facing: -Math.PI / 2,
+    pose: 'attend',
+    height: 1.7,
+    model: 1,
+    tint: 0xffe9f6,
+    accent: 0xff4fd8,
+    skin: 0xeac0a0,
+    cloth: 0x5a1f4a,
+    accessory: 'none',
+    accentColor: 0xff4fd8,
+    dialogue: dlg({
+      start: n('Hallo! Ich bin Lena von der Bahn hinter der Theke. Willst du eine Runde kegeln oder erst wissen, wie man hier einen Strike wirft?', [
+        ['Wie werfe ich einen Strike?', 'story'],
+        ['Hast du einen Tipp?', 'hint'],
+        ['Was gibt es Neues auf dem Strip?', 'rumor'],
+      ]),
+      story: n('Schwenke die Zielhilfe nah an die Mitte, wähle mittlere Kraft und etwas Spin. Der Kraftbalken läuft hin und her – drück im grünen Bereich auf Wurf!', [
+        ['Hast du noch einen Tipp?', 'hint'],
+        ['Zurück zum Anfang.', 'start'],
+      ]),
+      hint: n('Drei Frames gegen mich, Lena. Ein Strike bringt die nächsten Würfe als Bonus, ein Spare den nächsten Wurf. Pro Tag ist der Gewinn gedeckelt, aber dein Rekord bleibt für immer.', [
+        ['Danke, Lena.', 'rumor'],
+        ['Zurück zum Anfang.', 'start'],
+      ]),
+      rumor: n('Neben dem Casino steht der Pixel-Palast mit dem Automaten, und im alten Anker hängen seit Neuestem Dartscheiben an der Wand. Für jeden Geschmack ist etwas dabei.', [
+        ['Danke für den Tipp.', 'hint'],
+        ['Bis später.', 'start'],
+      ]),
+    }),
+  },
+
+  /* ------------------------------------------- Freizeit: Billiardclub Alte Münze */
+  {
+    id: 'in-billard-falk',
+    interior: 'billiardClub',
+    name: 'Herr Falk',
+    role: 'Clubbesitzer der Alten Münze',
+    district: 'Altstadt · Billiardclub Alte Münze',
+    bio: 'Putzt die Queues, zählt die Kugeln und kennt jeden Trick an der Bande.',
+    x: 4.6,
+    z: 0.8,
+    facing: -Math.PI / 2,
+    pose: 'attend',
+    height: 1.82,
+    model: 3,
+    tint: 0xeafff2,
+    accent: 0x2fbf71,
+    skin: 0xd8a685,
+    cloth: 0x1f4a3a,
+    accessory: 'none',
+    accentColor: 0x2fbf71,
+    dialogue: dlg({
+      start: n('Guten Abend, ich bin Falk. Die Alte Münze ist der älteste Billardclub der Altstadt. Möchtest du eine Partie spielen oder etwas über den Tisch lernen?', [
+        ['Wie spiele ich hier?', 'story'],
+        ['Hast du einen Tipp?', 'hint'],
+        ['Was gibt es Neues in der Altstadt?', 'rumor'],
+      ]),
+      story: n('Zieh auf dem Tisch von der weißen Kugel weg, um Richtung und Kraft zu setzen. Lass los, dann rollt sie. Jede eingelochte Kugel bringt zehn Punkte, die Weiße im Loch kostet fünf.', [
+        ['Hast du einen Tipp?', 'hint'],
+        ['Zurück zum Anfang.', 'start'],
+      ]),
+      hint: n('Ziele ruhig auf die Bande, damit die Weiße nach dem Stoß günstig liegt. In 75 Sekunden zählt jede Kugel – sechs Kugeln liegen auf dem Tisch, mehr geht nicht.', [
+        ['Danke, Falk.', 'rumor'],
+        ['Zurück zum Anfang.', 'start'],
+      ]),
+      rumor: n('Im Neon Bowl auf dem Strip gibt es jetzt Bowling, und die Spielhalle Pixel-Palast hat einen neuen Ufo-Automaten. Die halbe Altstadt redet davon.', [
+        ['Danke für den Tipp.', 'hint'],
+        ['Bis später.', 'start'],
+      ]),
+    }),
+  },
+
+  /* ------------------------------------------- Freizeit: Pixel-Palast */
+  {
+    id: 'in-arcade-mika',
+    interior: 'arcadeHall',
+    name: 'Mika Sander',
+    role: 'Spielhallen-Chef im Pixel-Palast',
+    district: 'Neon Strip · Pixel-Palast',
+    bio: 'Repariert Automaten, tauscht Münzen und jagt selbst jeden Highscore.',
+    x: -4.6,
+    z: 1.2,
+    facing: Math.PI / 2,
+    pose: 'attend',
+    height: 1.76,
+    model: 2,
+    tint: 0xe6f7ff,
+    accent: 0x35d7ff,
+    skin: 0xe2b18a,
+    cloth: 0x1f3a6b,
+    accessory: 'cap',
+    accentColor: 0x35d7ff,
+    dialogue: dlg({
+      start: n('Hey, ich bin Mika! Der Pixel-Palast ist klein, aber der Automat an der Theke hat es in sich. Willst du wissen, wie du den Highscore knackst?', [
+        ['Wie funktioniert der Automat?', 'story'],
+        ['Hast du einen Tipp?', 'hint'],
+        ['Was gibt es Neues auf dem Strip?', 'rumor'],
+      ]),
+      story: n('Sechzig Sekunden Ufo-Jagd: bewege dein Schiff links und rechts und halte Feuer gedrückt. Jeder Treffer bringt Punkte, die besten fünf landen in der Highscore-Liste.', [
+        ['Hast du einen Tipp?', 'hint'],
+        ['Zurück zum Anfang.', 'start'],
+      ]),
+      hint: n('Bleib in der Mitte und feuere dauerhaft, dann triffst du die UFOs, bevor sie unten verschwinden. Ab 120 Punkten gilt die Runde als Unentschieden, ab 300 als Sieg.', [
+        ['Danke, Mika.', 'rumor'],
+        ['Zurück zum Anfang.', 'start'],
+      ]),
+      rumor: n('Zwei Türen weiter im Neon Bowl kann man kegeln, und im Hafen hängen Dartscheiben im Rostigen Anker. Jeder Ort hat seinen eigenen Rekord.', [
+        ['Danke für den Tipp.', 'hint'],
+        ['Bis später.', 'start'],
+      ]),
+    }),
+  },
+
   /* ------------------------------------------- Land: Dorfkneipe Stube */
   {
     id: 'in-land-otto',

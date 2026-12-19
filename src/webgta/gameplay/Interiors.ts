@@ -103,6 +103,12 @@ export interface InteriorsOptions {
   autohaus: Autohaus;
   /** Flughafen-Panel (Flugschule/Hangar) für das Terminal (ab v3.7). */
   flightSchool?: { isPanelOpen: boolean; openPanel(): void; closePanel(): void };
+  /** Freizeit-Mini-Spiele (ab v4.4): Bowling, Darts, Billard, Arcade. */
+  minigames?: {
+    isOpen: boolean;
+    open(game: 'bowling' | 'darts' | 'billiards' | 'arcade'): boolean;
+    close(): void;
+  };
   /** true, wenn die Touch-Steuerung sichtbar ist (große Buttons am Handy). */
   isTouchUi?: () => boolean;
   /** Spult die Uhrzeit vor (Safehouse-Schlaf). `sleepHours` = Anzahl Stunden. */
@@ -202,6 +208,18 @@ const PALETTES: Readonly<Record<InteriorTheme, RoomPalette>> = {
   airport: {
     floor: 0xc9d1d8, wall: 0xe6ecf2, ceiling: 0xf2f6fa, accent: 0x35d7ff,
     counter: 0x24425c, counterTop: 0x35d7ff, light: 0xf4fbff, uniform: 0x1f4a78, skin: 0xe2b592, tile: true,
+  },
+  bowling: {
+    floor: 0x2a1a2e, wall: 0x241430, ceiling: 0x160c1e, accent: 0xff4fd8,
+    counter: 0x3a1f3a, counterTop: 0xff4fd8, light: 0xffe6fb, uniform: 0x5a1f4a, skin: 0xe6b590,
+  },
+  billiard: {
+    floor: 0x3a2a1c, wall: 0x1f4a3a, ceiling: 0x16281f, accent: 0x2fbf71,
+    counter: 0x2a1f14, counterTop: 0x2fbf71, light: 0xfff0d6, uniform: 0x1f4a3a, skin: 0xd8a685,
+  },
+  arcade: {
+    floor: 0x151826, wall: 0x1a2038, ceiling: 0x0e1120, accent: 0x35d7ff,
+    counter: 0x1f2540, counterTop: 0x35d7ff, light: 0xe6f7ff, uniform: 0x1f3a6b, skin: 0xe2b18a,
   },
 };
 
@@ -330,6 +348,8 @@ interface BuiltInterior {
   range?: Array<{ def: RangeTargetDef; mesh: THREE.Mesh }>;
   /** Munitionsautomat (Ammu-Neon): Position für die Interaktion. */
   machine?: { x: number; z: number };
+  /** Dartscheibe (Kneipe Zum Rostigen Anker, ab v4.4): Position für die Interaktion. */
+  dartSpot?: { x: number; z: number };
 }
 
 function addBox(
@@ -566,6 +586,7 @@ function buildRoom(def: InteriorDef): BuiltInterior {
 
   let range: BuiltInterior['range'];
   let machine: BuiltInterior['machine'];
+  let dartSpot: BuiltInterior['dartSpot'];
 
   // Themen-Möbel
   const addProp = (width: number, height: number, depth: number, x: number, z: number, material: THREE.Material, y = height / 2, collide = true): THREE.Mesh => {
@@ -575,6 +596,112 @@ function buildRoom(def: InteriorDef): BuiltInterior {
   };
 
   switch (def.theme) {
+    case 'bowling': {
+      // Drei 3D-Bowlingbahnen links, Pins am hinteren Ende, Kugelrücklauf und Neon-Schild.
+      const laneMat = standard(0x8a5a2e, 0.45, 0.05);
+      const laneDark = standard(0x2a1610, 0.7, 0.1);
+      const pinMat = standard(0xf4f1ea, 0.45, 0.05);
+      const pinStripe = standard(0xe23b4e, 0.5, 0.05);
+      const laneXs = [-7.6, -5.2, -2.8];
+      const laneStart = 6.4;
+      const laneEnd = -2.4;
+      for (const lx of laneXs) {
+        addBox(scene, 1.9, 0.06, laneStart - laneEnd, lx, 0.05, (laneStart + laneEnd) / 2, laneMat);
+        addBox(scene, 0.08, 0.18, laneStart - laneEnd, lx - 1.0, 0.09, (laneStart + laneEnd) / 2, laneDark);
+        addBox(scene, 0.08, 0.18, laneStart - laneEnd, lx + 1.0, 0.09, (laneStart + laneEnd) / 2, laneDark);
+        addBox(scene, 0.5, 0.2, 0.1, lx, 0.1, laneStart + 0.05, accentMat);
+        // Pins in Dreiecksform am Bahnende (Richtung -z).
+        const rows = 4;
+        for (let row = 0; row < rows; row += 1) {
+          for (let i = 0; i <= row; i += 1) {
+            const px = lx + (i - row / 2) * 0.24;
+            const pz = laneEnd + 0.45 + row * 0.2;
+            const pin = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.085, 0.34, 10), pinMat);
+            pin.position.set(px, 0.26, pz);
+            scene.add(pin);
+            addBox(scene, 0.13, 0.04, 0.13, px, 0.36, pz, pinStripe);
+          }
+        }
+        // Kugelrücklauf am Bahnanfang
+        addBox(scene, 0.34, 0.42, 1.2, lx + 1.2, 0.21, 4.6, darkMat);
+      }
+      const neonTexBowl = makeTextTexture(
+        [
+          { text: 'NEON BOWL', size: 62, color: '#07121a' },
+          { text: '3 Bahnen · 3 Frames · Rekordjagd', size: 26, color: '#1a0b18', weight: 700 },
+        ],
+        { width: 700, height: 160, bg: 'rgba(255, 79, 216, 0.96)', border: '#5a1f4a' },
+      );
+      const bowlSign = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.05), new THREE.MeshBasicMaterial({ map: neonTexBowl, toneMapped: false }));
+      bowlSign.position.set(0, h - 0.62, -halfD + 0.14);
+      scene.add(bowlSign);
+      break;
+    }
+    case 'billiard': {
+      // Zwei Billardtische mit grünem Tuch, Banden, Taschen und Kugeln.
+      const feltMat = standard(0x1f7a4a, 0.85, 0.02);
+      const railMat = standard(0x5a3620, 0.55, 0.1);
+      const pocketMat = standard(0x08090c, 0.9, 0.0);
+      const ballColors = [0xf4f1ea, 0xf2c53d, 0x3a7bd5, 0xd94a4a, 0x8a4fd8, 0xe67e22, 0x101216];
+      const tables: Array<[number, number]> = [[-4.2, 0.2], [4.2, 2.1]];
+      for (const [tx, tz] of tables) {
+        addBox(scene, 2.5, 0.16, 1.3, tx, 0.8, tz, railMat);
+        addBox(scene, 2.3, 0.04, 1.1, tx, 0.9, tz, feltMat);
+        for (const [lx, lz] of [[-1.05, -0.5], [1.05, -0.5], [-1.05, 0.5], [1.05, 0.5]] as const) {
+          addBox(scene, 0.14, 0.72, 0.14, tx + lx, 0.36, tz + lz, railMat);
+        }
+        for (const [px, pz] of [[-1.2, -0.6], [1.2, -0.6], [-1.2, 0.6], [1.2, 0.6], [0, -0.6], [0, 0.6]] as const) {
+          addBox(scene, 0.16, 0.08, 0.16, tx + px, 0.9, tz + pz, pocketMat);
+        }
+        for (let i = 0; i < 7; i += 1) {
+          const ball = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 10), standard(ballColors[i]!, 0.3, 0.1));
+          const bx = i === 0 ? tx - 0.6 : tx + 0.45 + (i % 3) * 0.11;
+          const bz = i === 0 ? tz + 0.12 : tz - 0.12 + Math.floor((i - 1) / 3) * 0.12;
+          ball.position.set(bx, 0.97, bz);
+          scene.add(ball);
+        }
+        solid(colliders, tx, tz, 2.6, 1.4, 0.95);
+      }
+      // Queue-Ständer an der linken Wand
+      addProp(0.3, 1.3, 0.8, -halfW + 0.5, -1.2, standard(0x3a2414, 0.7, 0.1));
+      const billTex = makeTextTexture(
+        [
+          { text: 'ALTE MÜNZE', size: 58, color: '#effff6' },
+          { text: 'Billiardclub · 2 Tische · 75 Sekunden', size: 26, color: '#2fbf71', weight: 700 },
+        ],
+        { width: 680, height: 160, bg: 'rgba(10, 26, 18, 0.94)', border: '#2fbf71' },
+      );
+      const billSign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.0), new THREE.MeshBasicMaterial({ map: billTex, toneMapped: false }));
+      billSign.position.set(0, h - 0.62, -halfD + 0.14);
+      scene.add(billSign);
+      break;
+    }
+    case 'arcade': {
+      // Spielautomaten-Reihe rechts mit leuchtenden Bildschirmen.
+      const cabColors = [0x35d7ff, 0xff4fd8, 0xffd23f, 0x7dff8a];
+      for (let i = 0; i < 4; i += 1) {
+        const cz = -1.8 + i * 1.75;
+        addProp(0.95, 2.0, 0.8, halfW - 1.05, cz, standard(0x161a2a, 0.5, 0.25));
+        addBox(scene, 0.06, 0.62, 0.66, halfW - 1.56, 1.46, cz, new THREE.MeshBasicMaterial({ color: cabColors[i]!, toneMapped: false }));
+        addBox(scene, 0.3, 0.08, 0.6, halfW - 1.62, 0.98, cz, standard(0x2a3050, 0.6, 0.2));
+        addBox(scene, 0.06, 0.14, 0.5, halfW - 1.56, 1.94, cz, new THREE.MeshBasicMaterial({ color: cabColors[(i + 1) % cabColors.length]!, toneMapped: false }));
+      }
+      solid(colliders, halfW - 1.05, 0.8, 1.0, 5.9, 2.0);
+      // Münzwechsler links
+      addProp(0.8, 1.6, 0.8, -halfW + 0.9, -3.0, standard(0x1f2540, 0.55, 0.2));
+      addBox(scene, 0.5, 0.3, 0.04, -halfW + 0.9, 1.3, -halfW + 0.9 + 0.02, accentMat);
+      const arcTex = makeTextTexture(
+        [
+          { text: 'PIXEL-PALAST', size: 60, color: '#e6f7ff' },
+          { text: 'Ufo-Jagd · 60 Sekunden · Highscore', size: 26, color: '#35d7ff', weight: 700 },
+        ],
+        { width: 700, height: 160, bg: 'rgba(8, 12, 28, 0.94)', border: '#35d7ff' },
+      );
+      const arcSign = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 1.0), new THREE.MeshBasicMaterial({ map: arcTex, toneMapped: false }));
+      arcSign.position.set(0, h - 0.62, -halfD + 0.14);
+      scene.add(arcSign);
+      break;
+    }
     case 'airport': {
       // Wartebänke, Gepäckband, Abflugtafel und Kiosk im Terminal.
       const benchMat = standard(0x2f6fa8, 0.6, 0.2);
@@ -1202,7 +1329,19 @@ function buildRoom(def: InteriorDef): BuiltInterior {
     }
   }
 
-  return { scene, colliders, counterFrontZ: counterZ + 1.05, npcs: roomNpcs, range, machine };
+  if (def.id === 'harborBar') {
+    // Dartscheibe an der rechten Wand (ab v4.4): klassische Farben, Fadenkreuz, Oche-Markierung.
+    const dx = halfW - 0.2;
+    const dz = 2.7;
+    addBox(scene, 0.1, 1.05, 1.05, dx, 2.0, dz, standard(0x14110f, 0.8, 0.1));
+    addBox(scene, 0.05, 0.86, 0.86, dx - 0.08, 2.0, dz, standard(0x1f6b3a, 0.8, 0.05));
+    addBox(scene, 0.05, 0.56, 0.56, dx - 0.11, 2.0, dz, standard(0xd7263d, 0.8, 0.05));
+    addBox(scene, 0.05, 0.22, 0.22, dx - 0.14, 2.0, dz, new THREE.MeshBasicMaterial({ color: 0xffd23f, toneMapped: false }));
+    addBox(scene, 0.06, 0.04, 2.2, halfW - 2.2, 0.02, dz, accentMat);
+    dartSpot = { x: halfW - 2.2, z: dz };
+  }
+
+  return { scene, colliders, counterFrontZ: counterZ + 1.05, npcs: roomNpcs, range, machine, dartSpot };
 }
 
 /**
@@ -1242,6 +1381,7 @@ export class Interiors {
   private nearExit = false;
   private nearCounter = false;
   private nearMachine = false;
+  private nearDart = false;
   /** Schießstand-Scheiben (nur drinnen in Ammu-Neon registriert). */
   private rangeTargets: Array<{ target: DamageTarget; mesh: THREE.Mesh; timer: number; unregister: () => void }> = [];
   private nearSafehouseBed = false;
@@ -1735,6 +1875,7 @@ export class Interiors {
 
   /** Sofort verlassen ohne Überblendung (Neustart / Spielstand laden). */
   forceLeave(): void {
+    this.opts.minigames?.close();
     this.closePurchasePanel();
     this.closeLockerPanel();
     this.closeGaragePanel();
@@ -1975,16 +2116,17 @@ export class Interiors {
     this.nearExit = Math.hypot(pos.x - spawn.x, pos.z - spawn.z) <= 1.75;
     this.nearCounter = Math.hypot(pos.x, pos.z - built.counterFrontZ) <= 2.5;
     this.nearMachine = built.machine !== undefined && Math.hypot(pos.x - built.machine.x, pos.z - built.machine.z) <= 1.7;
+    this.nearDart = built.dartSpot !== undefined && Math.hypot(pos.x - built.dartSpot.x, pos.z - built.dartSpot.z) <= 1.9;
     this.updateRangeTargets(step);
 
     const panelOpen = this.isPanelOpenInternal();
     this.exitBtn.classList.toggle('is-touch', touch);
     if (this.exitBtn.hidden !== panelOpen) this.exitBtn.hidden = panelOpen;
-    const hasCounter = def.shopId !== undefined || def.autohaus === true || def.flightSchool === true;
+    const hasCounter = def.shopId !== undefined || def.autohaus === true || def.flightSchool === true || def.minigame !== undefined;
 
     if (!panelOpen) {
       // NPC-Dialog nur, wenn weder Theke noch Ausgang gerade E brauchen.
-      const npcBlocked = this.nearCounter || this.nearExit || this.nearMachine || this.opts.flightSchool?.isPanelOpen === true;
+      const npcBlocked = this.nearCounter || this.nearExit || this.nearMachine || this.nearDart || this.opts.flightSchool?.isPanelOpen === true;
       const nearNpc =
         !npcBlocked
           ? findNearestInteriorNpc(def.id, pos.x, pos.z, INTERIOR_NPC_TALK_RANGE)
@@ -1992,7 +2134,11 @@ export class Interiors {
       this.nearInteriorNpc = nearNpc ? nearNpc.npc : null;
       this.npcUi.setPrompt(this.nearInteriorNpc, touch);
       if (this.nearCounter && hasCounter) {
-        const label = def.autohaus
+        const label = def.minigame
+          ? touch
+            ? `${def.name} spielen`
+            : `E: ${def.name} spielen`
+          : def.autohaus
           ? touch
             ? 'Laden öffnen'
             : 'E: Laden öffnen (Autos kaufen/verkaufen)'
@@ -2004,6 +2150,8 @@ export class Interiors {
               ? 'Theke'
               : 'E: Theke (Waffen, Munition, Upgrades, Ausrüstung)';
         this.showHint(label);
+      } else if (this.nearDart) {
+        this.showHint(touch ? 'Darts spielen' : 'E: Darts spielen (Dart & Anker)');
       } else if (this.nearMachine) {
         this.showHint(touch ? `Munitionsautomat (${AMMO_MACHINE_PRICE} $)` : `E: Munitionsautomat (+1 Magazin, ${AMMO_MACHINE_PRICE} $)`);
       } else if (this.nearExit) {
@@ -2014,6 +2162,8 @@ export class Interiors {
       if (this.opts.input.wasPressed('interact')) {
         if (this.nearCounter && hasCounter) {
           this.openCounter(def);
+        } else if (this.nearDart) {
+          this.opts.minigames?.open('darts');
         } else if (this.nearMachine) {
           this.buyAmmoMachine();
         } else if (this.nearExit) {
@@ -2035,6 +2185,10 @@ export class Interiors {
   }
 
   private openCounter(def: InteriorDef): void {
+    if (def.minigame) {
+      this.opts.minigames?.open(def.minigame);
+      return;
+    }
     if (def.shopId) {
       this.opts.shops.openShop(def.shopId, def.name);
       return;
@@ -2208,6 +2362,8 @@ export class Interiors {
   private performLeave(def: InteriorDef, playSound: boolean): void {
     this.unregisterRangeTargets();
     this.nearMachine = false;
+    this.nearDart = false;
+    this.opts.minigames?.close();
     this.closeNpcDialogue(false);
     this.nearInteriorNpc = null;
     this.npcUi.setPrompt(null, this.isTouchUi());
@@ -2262,7 +2418,8 @@ export class Interiors {
       if (this.isPanelOpenInternal()) return;
       const def = this.currentDef;
       if (!def) return;
-      if (this.nearCounter && (def.shopId || def.autohaus)) this.openCounter(def);
+      if (this.nearCounter && (def.shopId || def.autohaus || def.flightSchool || def.minigame)) this.openCounter(def);
+      else if (this.nearDart) this.opts.minigames?.open('darts');
       else if (this.nearExit) this.leave();
       return;
     }
@@ -2286,7 +2443,12 @@ export class Interiors {
   }
 
   private isPanelOpenInternal(): boolean {
-    return this.opts.shops.isPanelOpen || this.opts.autohaus.isPanelOpen || this.opts.flightSchool?.isPanelOpen === true;
+    return (
+      this.opts.shops.isPanelOpen ||
+      this.opts.autohaus.isPanelOpen ||
+      this.opts.flightSchool?.isPanelOpen === true ||
+      this.opts.minigames?.isOpen === true
+    );
   }
 
   private isTouchUi(): boolean {

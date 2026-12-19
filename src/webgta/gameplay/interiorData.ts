@@ -21,6 +21,9 @@ export type InteriorId =
   | 'gasStation'
   | 'casino'
   | 'cinema'
+  | 'neonBowl'
+  | 'billiardClub'
+  | 'arcadeHall'
   | 'landBarn'
   | 'landInn'
   | 'landRast'
@@ -41,6 +44,9 @@ export type InteriorTheme =
   | 'gas'
   | 'casino'
   | 'cinema'
+  | 'bowling'
+  | 'billiard'
+  | 'arcade'
   | 'barn'
   | 'inn'
   | 'rasthof'
@@ -68,6 +74,8 @@ export interface InteriorDef {
   autohaus?: boolean;
   /** Öffnet an der Theke das Flughafen-Panel (Flugschule, Hangar, Herausforderungen, ab v3.7). */
   flightSchool?: boolean;
+  /** Öffnet an der Theke das Freizeit-Mini-Spiel (ab v4.4). */
+  minigame?: 'bowling' | 'darts' | 'billiards' | 'arcade';
   npcName: string;
   npcRole: string;
   npcLine: string;
@@ -357,6 +365,66 @@ export const INTERIORS: readonly InteriorDef[] = [
     width: 15,
     depth: 12,
     height: 4.4,
+  },
+  {
+    id: 'neonBowl',
+    name: 'Neon Bowl',
+    shortName: 'Bowling',
+    district: 'Neon Strip · Vergnügungsmeile',
+    doorX: 646.2,
+    doorZ: -200,
+    doorYaw: -Math.PI / 2,
+    radius: 3.6,
+    color: 0xff4fd8,
+    accent: '#ff4fd8',
+    minigame: 'bowling',
+    npcName: 'Lena',
+    npcRole: 'Bahnmeisterin',
+    npcLine: '„Willkommen im Neon Bowl – die Bahnen glänzen, ein Queue brauchst du nicht.“',
+    theme: 'bowling',
+    width: 20,
+    depth: 16,
+    height: 4.4,
+  },
+  {
+    id: 'billiardClub',
+    name: 'Billiardclub Alte Münze',
+    shortName: 'Billard',
+    district: 'Altstadt · Kronenviertel',
+    doorX: -169.2,
+    doorZ: -600,
+    doorYaw: Math.PI / 2,
+    radius: 3.6,
+    color: 0x2fbf71,
+    accent: '#2fbf71',
+    minigame: 'billiards',
+    npcName: 'Herr Falk',
+    npcRole: 'Clubbesitzer',
+    npcLine: '„Ein Tisch ist frei – die Tücher sind frisch gewachst.“',
+    theme: 'billiard',
+    width: 16,
+    depth: 13,
+    height: 3.8,
+  },
+  {
+    id: 'arcadeHall',
+    name: 'Pixel-Palast Spielhalle',
+    shortName: 'Arcade',
+    district: 'Neon Strip · Vergnügungsmeile',
+    doorX: 646.2,
+    doorZ: 120,
+    doorYaw: -Math.PI / 2,
+    radius: 3.6,
+    color: 0x35d7ff,
+    accent: '#35d7ff',
+    minigame: 'arcade',
+    npcName: 'Mika',
+    npcRole: 'Spielhallen-Chef',
+    npcLine: '„Der Automat läuft – 60 Sekunden für den Highscore.“',
+    theme: 'arcade',
+    width: 17,
+    depth: 14,
+    height: 4.0,
   },
   {
     id: 'landBarn',

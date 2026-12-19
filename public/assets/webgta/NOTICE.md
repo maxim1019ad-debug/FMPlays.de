@@ -360,3 +360,14 @@ Partikeln in `src/webgta/player/PlayerRig.ts`, `src/webgta/player/Throwables.ts`
 erzeugt (`src/webgta/core/AudioEngine.ts`). Neue HUD-Elemente (Nachladebalken, Schadenspfeil)
 und die Drive-by-Hervorhebung des Feuerknopfs sind reines CSS in `src/webgta/ui/ui.css`.
 Alles steht wie der übrige Spielcode unter CC0 1.0.
+
+
+## Freizeit-Mini-Spiele v4.6 (Bowling, Darts, Billard, Arcade)
+
+Es wurden **keine neuen Asset-Dateien** hinzugefügt. Bowlingbahnen, Pins, Billardtische,
+Dartscheibe und Arcade-Automaten sind Code-Geometrie in `src/webgta/gameplay/Interiors.ts`;
+das Bowling-/Darts-/Arcade-Overlay und der 2D-Billardtisch werden per Canvas 2D gezeichnet
+(`src/webgta/minigames/`). Kegel-Klirren, Darts-Aufprall, Billard-Klick und Arcade-Töne
+werden synthetisch mit der Web Audio API erzeugt (`MiniGameSystem.ts`), ohne Audiodateien.
+Namen, Formen und Texte sind eigenständig (keine fremden Marken oder Logos). Alles steht wie
+der übrige Spielcode unter CC0 1.0.

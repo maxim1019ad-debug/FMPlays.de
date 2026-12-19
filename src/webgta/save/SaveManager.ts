@@ -80,6 +80,11 @@ import {
   sanitizeGangSave,
   type GangSave,
 } from '../gangs/gangData';
+import {
+  createDefaultMinigamesSave,
+  sanitizeMinigamesSave,
+  type MinigamesSave,
+} from '../minigames/minigamesData';
 
 /** LocalStorage-Schlüssel laut Inhalte-Plan. */
 export const SAVE_KEY = 'nebelhafen.save.v1';
@@ -456,6 +461,8 @@ export interface GameSave {
   landStory: LandStorySave;
   /** Banden & Reviere (additiv, ab v4.5): Respekt, Reviere, Einnahmen, Aufträge. */
   gangs: GangSave;
+  /** Freizeit-Mini-Spiele (additiv, ab v4.6): Rekorde, Einsätze/Gewinne, Arcade-Highscores. */
+  minigames: MinigamesSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -773,6 +780,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     airport: createDefaultAirportSave(),
     landStory: createDefaultLandStorySave(),
     gangs: createDefaultGangSave(),
+    minigames: createDefaultMinigamesSave(),
   };
 }
 
@@ -1044,6 +1052,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const landStory: LandStorySave = sanitizeLandStorySave(root.landStory);
   // Banden & Reviere (additiv, ab v4.5): alte Spielstände ohne gangs bekommen Standardwerte.
   const gangs: GangSave = sanitizeGangSave(root.gangs);
+  // Freizeit-Mini-Spiele (additiv, ab v4.6): alte Spielstände bekommen Standardwerte.
+  const minigames: MinigamesSave = sanitizeMinigamesSave(root.minigames);
 
   // Ausrüstung + Waffen-Upgrades (additiv): alte Spielstände bekommen leere Listen.
   const equipmentRaw = asRecord(root.equipment);
@@ -1106,6 +1116,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     airport,
     landStory,
     gangs,
+    minigames,
   };
 }
 
@@ -1446,6 +1457,7 @@ export class SaveManager {
     this.current.stats.jobsCompleted = 0;
     this.current.stats.wantedEscapes = 0;
     this.current.jobs2 = createDefaultJobs2Save();
+    this.current.minigames = createDefaultMinigamesSave();
   }
 
   /** Garagen-Daten (gekauft + eingelagert) additiv aktualisieren. */
@@ -1711,6 +1723,11 @@ export class SaveManager {
   /** Banden & Reviere (Respekt, Reviere, Einnahmen, Aufträge) additiv aktualisieren. */
   updateGangs(patch: Partial<GangSave>): void {
     this.current.gangs = sanitizeGangSave({ ...this.current.gangs, ...patch });
+  }
+
+  /** Aktualisiert die Freizeit-Mini-Spiele (Rekorde, Einsätze, Highscores) additiv (ab v4.6). */
+  updateMinigames(minigames: MinigamesSave): void {
+    this.current.minigames = sanitizeMinigamesSave(minigames);
   }
 
   /** Landregion-Zustand (eingesammelte Hofkisten) additiv aktualisieren. */

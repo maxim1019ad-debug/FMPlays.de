@@ -937,6 +937,33 @@ export const POIS: readonly PointOfInterest[] = [
     z: 40,
     description: 'Traditionskino an der Vergnügungsmeile mit begehbarem Foyer.',
   },
+  {
+    id: 'neon-bowl',
+    name: 'Neon Bowl',
+    kind: 'fun',
+    district: 'neonstrip',
+    x: 646,
+    z: -200,
+    description: 'Bowling-Bahn an der Neon-Strip-Allee mit drei Bahnen und Rekordliste (ab v4.4).',
+  },
+  {
+    id: 'pixel-palast',
+    name: 'Pixel-Palast Spielhalle',
+    kind: 'fun',
+    district: 'neonstrip',
+    x: 646,
+    z: 120,
+    description: 'Kleine Spielhalle mit Ufo-Automat und Highscore-Liste (ab v4.4).',
+  },
+  {
+    id: 'billiardclub-alte-muenze',
+    name: 'Billiardclub Alte Münze',
+    kind: 'fun',
+    district: 'altstadt',
+    x: -169,
+    z: -600,
+    description: 'Billardclub in der Altstadt mit zwei Tischen (ab v4.4).',
+  },
   ...RURAL_POIS,
 ];
 

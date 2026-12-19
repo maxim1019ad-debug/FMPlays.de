@@ -12,6 +12,14 @@ import { JobsSystem } from './jobs/JobsSystem';
 import { JOB_DEFS, JOB_ORDER, isJobId, type JobId } from './jobs/jobTypes';
 import { Jobs2System, type Jobs2MapMarker } from './jobs2/Jobs2System';
 import { JOBS2_DEFS, JOBS2_ORDER, isJobs2JobId, jobs2PhoneJobList, type Jobs2JobId } from './jobs2/jobs2Data';
+import { MiniGameSystem } from './minigames/MiniGameSystem';
+import {
+  MINIGAME_DEFS,
+  MINIGAME_ORDER,
+  formatMinigameRecord,
+  minigamesPhoneList,
+  type MiniGameId,
+} from './minigames/minigamesData';
 import { getCurrentBeat, getCurrentChapter, isChapterCompleted, isChapterUnlocked } from './story/storyState';
 import { STORY_CHAPTERS } from './story/storyData';
 import { STORY_MISSION_DEFS } from './story/missions/storyMissionsData';
@@ -1125,6 +1133,7 @@ async function boot(): Promise<void> {
   let extras: Extras | null = null;
   let jobs: JobsSystem | null = null;
   let jobs2: Jobs2System | null = null;
+  let minigames: MiniGameSystem | null = null;
   let citylife: CityLifeSystem | null = null;
   let gangs: GangsSystem | null = null;
   let christmas: ChristmasSystem | null = null;
@@ -1180,6 +1189,14 @@ async function boot(): Promise<void> {
         return;
       }
       if (interiors?.isInside) {
+        // Freizeit-Mini-Spiel offen: Spieler und Raum stehen still, nur das Overlay läuft.
+        if (minigames?.isOpen) {
+          minigames.update(dt);
+          gameAudio?.update(dt);
+          ui?.update(dt, performance.now());
+          perf.updateOverlay(dt);
+          return;
+        }
         // Innenraum: nur der Spieler zu Fuß, die Innenraum-Szene und die UI laufen.
         elapsedSeconds += dt;
         player.update(dt);
@@ -1939,6 +1956,14 @@ async function boot(): Promise<void> {
           color: JOBS2_DEFS[id].accent,
           active: jobs2?.getDebugState().activeId === id,
         })),
+        ...MINIGAME_ORDER.map((id) => ({
+          id: `mg-${id}`,
+          title: MINIGAME_DEFS[id].title,
+          x: INTERIOR_BY_ID[MINIGAME_DEFS[id].interior]?.doorX ?? 0,
+          z: INTERIOR_BY_ID[MINIGAME_DEFS[id].interior]?.doorZ ?? 0,
+          color: MINIGAME_DEFS[id].color,
+          active: minigames?.activeGame === id,
+        })),
       ],
     };
   };
@@ -2111,6 +2136,7 @@ async function boot(): Promise<void> {
       storyMissionActive,
       landMissionActive,
       landStory: landStoryPhoneModel(save.state.landStory),
+      minigames: minigamesPhoneList(save.state.minigames),
       jobs: phoneJobs,
       activeJob,
     };
@@ -2234,6 +2260,15 @@ async function boot(): Promise<void> {
       addTaxi('poi-werkstatt', 'Schrauberei Kalle (Werkstatt)', p.x, p.z);
       markers.push({ x: workshopDef.doorX, z: workshopDef.doorZ, color: '#ff8a3d', label: 'Werkstatt' });
     }
+    // v4.4: Freizeit-Mini-Spiele als Taxi-Ziele und Pause-Karten-Marker.
+    for (const id of MINIGAME_ORDER) {
+      const def = MINIGAME_DEFS[id];
+      const interiorDef = INTERIOR_BY_ID[def.interior];
+      if (!interiorDef) continue;
+      const p = doorExitPosition(interiorDef);
+      addTaxi(`minigame-${id}`, `Freizeit: ${def.title}`, p.x, p.z);
+      markers.push({ x: interiorDef.doorX, z: interiorDef.doorZ, color: def.color, label: def.title });
+    }
     for (const id of MISSION_ORDER) {
       const start = mdbg?.starts[id];
       if (!start) continue;
@@ -2337,6 +2372,16 @@ async function boot(): Promise<void> {
         detail: `Beim Weihnachtsmann am Altstadt-Markt · ${CHRISTMAS_MISSION.rewardCash} $`,
         done: c.missionCompleted,
         active: christmas?.isMissionRunning === true,
+      });
+    }
+    // Freizeit-Mini-Spiele (ab v4.4) mit Rekord in der Pausen-Missionsliste.
+    for (const game of phoneModel.minigames ?? []) {
+      items.push({
+        title: `Freizeit: ${game.title}`,
+        state: `${game.recordLabel}: ${game.recordText}`,
+        detail: `${game.venue} · ${game.tagline} · ${game.plays}× gespielt`,
+        done: game.plays > 0,
+        active: false,
       });
     }
     // Nebenstory „Landluft“ (ab v4.0): alle 8 Missionen in der Pausen-Missionsliste.
@@ -2553,6 +2598,7 @@ async function boot(): Promise<void> {
       interiors?.isPanelOpen === true ||
       interiors?.isDialogueOpen === true ||
       npcs?.isDialogueOpen === true ||
+      minigames?.isOpen === true ||
       military?.isPanelOpen === true,
     onStartNew: () => {
       statsPrevX = null;
@@ -2862,6 +2908,24 @@ async function boot(): Promise<void> {
     root: appElement,
   });
 
+  // Freizeit-Mini-Spiele (ab v4.4): Bowling, Darts, Billard, Arcade als Overlay in den Innenräumen.
+  minigames = new MiniGameSystem({
+    root: appElement,
+    bus,
+    save,
+    getDay: () => Math.floor(elapsedSeconds / 1200) + 1,
+    getCash: () => player.controller.cash,
+    addCash: (delta, label) => {
+      if (!Number.isFinite(delta) || delta === 0) return;
+      player.controller.addCash(delta);
+      save.updatePlayer({ cash: player.controller.cash });
+      bus.emit('onCashTransaction', { label, amount: delta, kind: delta > 0 ? 'reward' : 'other' });
+    },
+    onOpenChange: (open) => ui?.setDialogueBlocking(open),
+    onUiSound: () => audio.playUiClick(),
+    isTouch: () => ui?.isTouchVisible === true,
+  });
+
   // Begehbare Gebäude: Türen in der Stadt, Innenräume als eigene Szene, Theken öffnen Panels.
   interiors = new Interiors({
     worldScene: renderer.scene,
@@ -2884,6 +2948,13 @@ async function boot(): Promise<void> {
       },
       openPanel: () => flightSchool?.openPanel(),
       closePanel: () => flightSchool?.closePanel(),
+    },
+    minigames: {
+      get isOpen() {
+        return minigames?.isOpen === true;
+      },
+      open: (game) => minigames?.open(game) ?? false,
+      close: () => minigames?.close(),
     },
     isTouchUi: () => ui?.isTouchVisible === true,
     isPaused: () => ui?.isPaused === true || ui?.menus.isOpen() === true,
@@ -3918,6 +3989,7 @@ async function boot(): Promise<void> {
       prison: prison?.getDebugState() ?? null,
       emergency: emergency?.getDebugState() ?? null,
       jobs2: jobs2?.getDebugState() ?? null,
+      minigames: minigames?.getDebugState() ?? null,
       rural: world.rural.getDebugState(),
       survival: {
         health: player.controller.health,
@@ -3980,6 +4052,17 @@ async function boot(): Promise<void> {
       tap: () => jobs2?.debugTap() ?? false,
       hold: (active: boolean) => jobs2?.debugSetHold(active === true),
       advance: (seconds: number) => jobs2?.debugAdvance(seconds) ?? false,
+    },
+    minigames: {
+      getState: () => minigames?.getDebugState() ?? null,
+      list: () => minigamesPhoneList(save.state.minigames),
+      open: (game: MiniGameId) => minigames?.open(game) ?? false,
+      close: () => minigames?.close(),
+      start: (game: MiniGameId, stake?: number) => minigames?.debugStart(game, stake) ?? false,
+      action: () => minigames?.debugPrimaryAction() ?? false,
+      advance: (seconds: number) => minigames?.debugAdvance(seconds),
+      finish: (outcome: 'win' | 'draw' | 'loss', score?: number) => minigames?.debugFinishRound(outcome, score) ?? false,
+      recordText: (game: MiniGameId) => formatMinigameRecord(game, save.state.minigames.records[game] ?? 0),
     },
     npcs,
     military: {
@@ -4191,6 +4274,7 @@ async function boot(): Promise<void> {
     story?.dispose();
     navi?.dispose();
     interiors?.dispose();
+    minigames?.dispose();
     autohaus?.dispose();
     shops?.dispose();
     extras?.dispose();

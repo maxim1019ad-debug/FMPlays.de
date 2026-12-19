@@ -240,7 +240,12 @@ export function placeAt(
       case 'casino':
         return 'casino';
       case 'cinema':
+      case 'arcadeHall':
         return 'cinema';
+      case 'neonBowl':
+        return 'casino';
+      case 'billiardClub':
+        return 'bar';
       case 'landBarn':
         return 'store';
       case 'landInn':

@@ -18,7 +18,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const DOCS_DIR = path.join(ROOT, 'docs');
 const BASE_URL = process.env.WEBGTA_URL ?? 'http://127.0.0.1:3033/web-gta.html';
-const VERSION = 'v4.5';
+const VERSION = 'v4.6';
 fs.mkdirSync(DOCS_DIR, { recursive: true });
 
 const BLOCKED_RE = /\.(webp|jpg|jpeg|png|hdr|exr)(\?|$)/i;

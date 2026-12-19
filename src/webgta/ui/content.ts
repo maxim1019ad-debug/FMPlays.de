@@ -9,7 +9,7 @@ import type { WeaponId } from '../core/events';
 export const GAME_TITLE = 'WEB GTA';
 export const GAME_SUBTITLE = 'NEON BAY';
 /** Spielversion (sichtbar im Start- und Pausenmenü); pro Update-Chat +0.1. */
-export const WEBGTA_VERSION = 'v4.5';
+export const WEBGTA_VERSION = 'v4.6';
 export const GAME_TAGLINE = 'Open-World-Action in Neon Bay';
 
 /** Fiktive Waffennamen – identisch mit player/playerConfig.ts. */
@@ -245,6 +245,7 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Safehouse', 'Im Bett schlafen: Schwarzblende, Zeit springt auf 8:00 Uhr, Wetter und Verkehr aktualisieren sich, Fahndung sinkt um einen Stern, Leben voll, Auto-Save. Kleiderschrank: 6 Outfits wechseln.'],
       ['Pausenmenü', 'ESC/P: Tabs Karte (Ziehen, Zoom +/− oder 2 Finger, Tippen = Wegpunkt, Taxi-Schnellreise), Missionen, Statistiken, Einstellungen, Speichern/Laden.'],
       ['Notdienste', 'Handy → Notruf: 110 Polizei, 112 Feuerwehr (löscht brennende Autos/Mülltonnen) oder Krankenwagen (Sanitäter versorgen dich). Du kannst Feuerwehrauto und Krankenwagen selbst fahren und verdienst dabei Geld.'],
+      ['Freizeit: Mini-Spiele (ab v4.6)', 'Vier Orte in der Stadt: Neon Bowl (Bowling, 3 Frames gegen Lena, Ziel/Spin/Kraftbalken), Kneipe Zum Rostigen Anker (Darts 301 gegen Kai, bewegtes Fadenkreuz), Billiardclub Alte Münze (6 Kugeln in 75 s einlochen), Pixel-Palast (Arcade Ufo-Jagd, 60 s, Highscore). An der Theke bzw. Dartscheibe E drücken bzw. Knopf tippen, Einsatz 0/20/50/100 $ wählen, spielen, Ergebnis und Rekord speichern. Abbruch im Spiel erstattet den Einsatz.'],
       ['Nebenjobs Runde 2 (ab v4.2)', 'Handy → Missionen oder Startmarker: Fahrdienst (eigenes Auto oder Miet-Taxi, Trinkgeld, Streik/Sturm), Rettungsdienst (Krankenwagen, EKG-Rhythmus mit E/TAKT tippen, ins Krankenhaus), Feuerwehr (Feuerwehrauto, Wasserwerfer, Hindernis räumen, Person retten), Fischer-Lieferant am Kiefernsee (Pickup, Netze/Kisten, Schmugglerfund). Nach 3 Erfolgen pro Stufe gibt es ein Zertifikat und mehr Lohn (Stufe 1–3).'],
     ],
   },

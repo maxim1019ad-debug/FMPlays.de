@@ -17,6 +17,7 @@ Du bist frei. Du musst keine Mission machen. Du kannst:
 - mit Fußgängern reden und Tipps, Gerüchte und Geheimcodes bekommen,
 - das In-Game-Handy nutzen (Karte, Nachrichten, Auto rufen, Kontakte, Bank),
 - Erfolge sammeln,
+- vier Freizeit-Mini-Spiele spielen: Bowling, Darts, Billard und Arcade (ab v4.6),
 - Radio hören und die Hupe benutzen.
 
 Die Stadt hat sieben Viertel: die vier inneren **Neon Heights**, **Palmenhain**, **Eisenkai** und **Lagunenbucht** sowie außen herum die drei neuen **Altstadt Kronenviertel** (Norden), **Lindenpark** (Westen) und **Neon Strip** (Osten).
@@ -232,7 +233,7 @@ nächsten Missionsstart.
   hell auf. Der Teleport kostet kein Leben und keinen Schaden; die Mission läuft danach normal
   weiter. Das Navi führt dich dann wie gewohnt vom Start zum Ziel. Das geht auch bei Kapitel- und
   Beat-Zielen und wenn du im Story-Modus zurück ins freie Spiel gehst.
-- **Spielversion:** Im Start- und Pausenmenü steht die Version **v4.0**.
+- **Spielversion:** Im Start- und Pausenmenü steht die aktuelle Version (ab v4.6: **v4.6**).
 - **Taste B** öffnet und schließt die große Karte.
 
 ## Begehbare Gebäude
@@ -2010,3 +2011,97 @@ das Navi-Ziel des Auftrags hat Vorrang vor einem Wegpunkt. Abbruch jederzeit im 
   Reviere sind durch Unit-Tests abgedeckt, nicht im Browser durchgespielt; `e2e/webgta-gangs.mjs`
   nicht lokal mit Playwright ausgeführt; bestehende e2e-Skripte nach der Versionsanhebung nicht neu
   im Browser ausgeführt.
+
+
+## Freizeit: Mini-Spiele – Bowling, Darts, Billard, Arcade (ab v4.6)
+
+In Neon Bay gibt es jetzt vier echte Mini-Spiele. Jedes liegt in einem begehbaren Gebäude
+mit Außenschild, Innenraum und Interaktion an Theke bzw. Dartscheibe. Du kannst gratis
+spielen (Einsatz 0 $) oder mit kleinem Einsatz (20, 50 oder 100 $) um Gewinn/Verlust spielen.
+Runden dauern etwa 30–90 Sekunden. Während ein Mini-Spiel offen ist, steht die Welt still:
+keine Fahndung, keine Events, kein Teleport.
+
+### Orte und wie du startest
+
+| Spiel | Ort | Wo in der Stadt | Start |
+| --- | --- | --- | --- |
+| **Neon Bowl** (Bowling) | Neon Bowl | Neon Strip, Vergnügungsmeile | Drinnen an die Theke gehen, **E** bzw. AKTION-Knopf |
+| **Dart & Anker** (Darts 301) | Kneipe „Zum Rostigen Anker“ | Eisenkai | Drinnen zur Dartscheibe an der Wand gehen, **E** bzw. AKTION-Knopf |
+| **Billiardclub Alte Münze** (Billard) | Billiardclub Alte Münze | Altstadt, Kronenviertel | Drinnen an die Theke gehen, **E** bzw. AKTION-Knopf |
+| **Pixel-Palast** (Arcade) | Pixel-Palast Spielhalle | Neon Strip | Drinnen an die Theke/Automaten gehen, **E** bzw. AKTION-Knopf |
+
+- Die vier Orte stehen auf der **Karte**, der **Minimap**, im **Pausenmenü → Karte** und als
+  **Taxi-Ziele** („Freizeit: Neon Bowl“, „Freizeit: Dart & Anker“, „Freizeit: Billiardclub
+  Alte Münze“, „Freizeit: Pixel-Palast“).
+- Im **Handy → Missionen** gibt es den Bereich **„Freizeit: Mini-Spiele“** mit Rekord,
+  Anzahl der Runden und einem **Wegpunkt**-Knopf je Spiel.
+- Im **Pausenmenü → Missionen** stehen die vier Spiele mit ihrem Rekord.
+
+### Steuerung (PC und Handy)
+
+| Spiel | PC | Handy (Touch) |
+| --- | --- | --- |
+| **Neon Bowl** | **A/D** oder **←/→**: zielen · **Q/E**: Spin · **Leertaste**: werfen (Kraftbalken stoppen) | Ziel-Regler und Spin-Regler schieben, großer **WURF**-Knopf |
+| **Dart & Anker** | **Leertaste** oder Klick auf die Scheibe: werfen | Auf die Scheibe tippen oder **WERFEN**-Knopf |
+| **Billiardclub** | Maus ziehen (Richtung/Kraft), loslassen · **←/→** zielen, **Leertaste** halten und loslassen | Auf dem Tisch ziehen und loslassen |
+| **Pixel-Palast** | **A/D** oder **←/→**: bewegen · **Leertaste**: feuern | **◀ ▶** bewegen, **FEUER** halten |
+
+- Jedes Overlay zeigt zuerst die **Regeln**, den **Rekord** und die **Einsatzwahl**
+  (Gratis / 20 $ / 50 $ / 100 $), dann „Spiel starten“. Nach der Runde erscheint das
+  Ergebnis mit „Nochmal spielen“ und „Verlassen“.
+- Im laufenden Spiel gibt es oben **Abbrechen** (PC: **Esc**): die Runde wird ohne Wertung
+  beendet, der Einsatz kommt vollständig zurück, du bist wieder im Raum.
+- Pause-Knopf/ESC öffnet während eines Mini-Spiels nicht das Pausenmenü; erst abbrechen
+  oder beenden.
+
+### Regeln der Spiele
+
+- **Neon Bowl:** 3 Frames gegen Lena (NPC), pro Frame bis zu 2 Würfe (Strike = 1 Wurf).
+  Strike = 10 + die nächsten zwei Würfe, Spare = 10 + der nächste Wurf. Wer nach 3 Frames
+  mehr Punkte hat, gewinnt. Rekord: beste Punkte.
+- **Dart & Anker:** 301 herunterwerfen gegen Kai (NPC), pro Aufnahme 3 Darts, höchstens
+  7 Aufnahmen. Ein bewegtes Fadenkreuz zeigt das Ziel; Doppelfeld ×2, Triple ×3, Bull 25,
+  Bullseye 50. Genau 0 = Checkout (Sieg), unter 0 oder Rest 1 = Bust (Aufnahme zählt nicht).
+  Rekord: schnellster Checkout (wenigste Darts).
+- **Billiardclub Alte Münze:** 75 Sekunden Zeit, 6 Kugeln einlochen. Echte 2D-Tischphysik
+  mit Kugel-Kugel-Stoß, Banden und Taschen. Jede Kugel +10 Punkte, weiße Kugel (−5 Punkte,
+  kommt zurück). Rekord: meiste Kugeln.
+- **Pixel-Palast:** 60 Sekunden Ufo- und Asteroiden-Jagd (eigene Namen/Formen, keine
+  fremden Marken). Ufos +10/+20, Asteroiden +5/+10, höchstens 3 Schüsse gleichzeitig.
+  Highscore-Liste (Top 5) steht am Automaten und im Handy. Rekord: Highscore.
+
+### Einsatz, Gewinn, Deckel und Speicherung
+
+- Der Einsatz wird beim Start vom Konto abgezogen und beim Ergebnis automatisch gebucht
+  (Auszahlung = Einsatz + Netto-Gewinn). Bei Abbruch kommt der Einsatz voll zurück.
+- **Gewinn bei Sieg:** höchstens der Einsatz (max. 20/20/20/20 $ Netto bei 20 $ Einsatz),
+  zusätzlich gedeckelt durch die **Maximalauszahlung** je Spiel: Neon Bowl 200 $,
+  Darts 200 $, Billard 200 $, Arcade 150 $.
+- **Tagesdeckel pro Spiel** auf positive Gewinne: Neon Bowl 300 $, Darts 300 $, Billard
+  300 $, Arcade 200 $. Verluste bleiben voll; wer den Deckel erreicht, sieht im Ergebnis
+  „Tagesdeckel erreicht – Gewinn gekürzt“. Gratis-Runden (0 $) geben kein Geld, zählen
+  aber für Rekord und Statistik.
+- Alles liegt additiv unter `minigames` in `nebelhafen.save.v1`: `records`, `plays`, `wins`,
+  `totalNet`, `daily: { day, profit }` und `arcadeHighscores` (Top 5). Alte Spielstände
+  laden weiter und bekommen Standardwerte (0 Rekorde, 0 Runden).
+- Während eines Mini-Spiels ist die Spielwelt pausiert (keine Fahndung, keine Events,
+  keine Teleports). Trinkgeld/Jobs/Story laufen unverändert weiter.
+
+### Sounds und Grafik
+
+- Kegel-Klirren, Darts-Aufprall, Billard-Klick und Arcade-Töne kommen aus **Web Audio**
+  (synthetisch, keine Dateien). Deko und Automaten sind Code-Geometrie; der Billardtisch
+  wird als 2D-Canvas gezeichnet. Keine neuen Asset-Dateien.
+- Die Innenräume sind leicht (wenige Code-Objekte, kleine Texturen); die Qualitätsstufen
+  Niedrig/Mittel bleiben auf dem Handy flüssig.
+
+### Testergebnisse (v4.6)
+
+- Unit-Tests: 20 Tests in `src/webgta/minigames/minigames.test.ts` (Bowling-Punkte inkl.
+  Strike/Spare, Darts-Wertung/Checkout/Doppel/Triple, Billard-Stoß/Bande/Tasche/Scratch,
+  Arcade-Highscore, Einsatz/Gewinn/Deckel, Abbruch, Save-Migration, Handy-Liste, Orte).
+- Browser-Test mit Playwright bei 390×844 und 844×390: Bowling über echte Knopf-Klicks
+  komplett durchgespielt, Darts/Billard/Arcade über die Debug-API, Abbruch mit Erstattung,
+  Konto/Save, Rekord und Highscore nach Neuladen, Handy-Liste, Pausen-Karte/Taxi-Ziele,
+  keine JS-Fehler. Screenshots `docs/webgta-freizeit-*.png`.
+- e2e-Skript: `e2e/webgta-freizeit.mjs`.

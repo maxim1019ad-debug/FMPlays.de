@@ -1,5 +1,5 @@
 /**
- * Browser-Test für Nebenjobs, Rennen und Heist "Neon-Bank" (Web GTA v4.5):
+ * Browser-Test für Nebenjobs, Rennen und Heist "Neon-Bank" (Web GTA v4.6):
  * 390x844 (Hochformat) und 844x390 (Querformat).
  * Startet Taxi-Job und Rennen über das In-Game-Handy, spielt sie über die echte
  * Spielschleife durch und prüft Belohnung, Bank-Umsatz, Bestzeit, Heist-Start,
@@ -109,9 +109,9 @@ async function openPhoneMissions(page) {
 async function runViewport(browser, tag, viewport, touch) {
   const { ctx, page, logs } = await newPage(browser, viewport, touch);
   try {
-    // Startmenü: Version v4.5 sichtbar.
+    // Startmenü: Version v4.6 sichtbar.
     const startVersion = await page.evaluate(() => document.querySelector('.wg-menu-version')?.textContent ?? '');
-    check('Startmenü zeigt Version v4.5', tag, startVersion === 'v4.5', startVersion);
+    check('Startmenü zeigt Version v4.6', tag, startVersion === 'v4.6', startVersion);
     await startNew(page);
 
     // Handy → Missionen-App: alle 8 Jobs + Startknöpfe.
@@ -332,11 +332,11 @@ async function runViewport(browser, tag, viewport, touch) {
     await page.keyboard.press('Escape');
     await sleep(250);
 
-    // Pausenmenü zeigt Version v4.5.
+    // Pausenmenü zeigt Version v4.6.
     await page.keyboard.press('Escape');
     await sleep(400);
     const pauseVersion = await page.evaluate(() => document.querySelector('.wg-menu-version')?.textContent ?? '');
-    check('Pausenmenü zeigt Version v4.5', tag, pauseVersion === 'v4.5', pauseVersion);
+    check('Pausenmenü zeigt Version v4.6', tag, pauseVersion === 'v4.6', pauseVersion);
 
     const errs = {
       consoleErrors: logs.consoleErrors.filter((m) => !/Failed to load resource|Couldn't load texture/.test(m)),

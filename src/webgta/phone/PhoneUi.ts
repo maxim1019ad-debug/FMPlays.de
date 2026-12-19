@@ -18,6 +18,7 @@ import { MISSION_DEFS, MISSION_ORDER, type MissionId } from '../missions/types';
 import { STORY_CHAPTERS } from '../story/storyData';
 import { isStoryMissionId } from '../story/missions/storyMissionsData';
 import { isLandMissionId } from '../landstory/landStoryData';
+import type { MinigamePhoneItem } from '../minigames/minigamesData';
 import type { LandMissionId } from '../landstory/landStoryTypes';
 import {
   GANGS,
@@ -129,6 +130,8 @@ export interface PhoneMissionModel {
   landMissionActive?: boolean;
   /** Nebenstory „Landluft“ (Missionen, Status, Freischaltung). */
   landStory?: ReturnType<typeof landStoryPhoneModel>;
+  /** Freizeit-Mini-Spiele mit Rekorden (ab v4.4). */
+  minigames?: MinigamePhoneItem[];
 }
 
 export interface PhoneCarCallResult {
@@ -1051,6 +1054,39 @@ export class PhoneUi {
       }
       landCard.appendChild(landList);
       wrap.appendChild(landCard);
+    }
+
+    // Freizeit-Mini-Spiele (ab v4.4): Bowling, Darts, Billard, Arcade mit Rekord.
+    const minigames = model.minigames ?? [];
+    if (minigames.length > 0) {
+      const mgCard = el('section', 'wg-phone-card wg-phone-card--minigames');
+      mgCard.dataset.section = 'minigames';
+      mgCard.appendChild(el('p', 'wg-phone-section-title', 'Freizeit: Mini-Spiele'));
+      mgCard.appendChild(el('p', 'wg-phone-card__text', 'Bowling, Darts, Billard und Arcade – in der Stadt betreten, Einsatz wählen, Rekord holen.'));
+      const mgList = el('div', 'wg-phone-list');
+      for (const game of minigames) {
+        const row = el('div', 'wg-phone-row wg-phone-minigame');
+        row.dataset.minigame = game.id;
+        const icon = el('span', 'wg-phone-row__icon', game.id === 'bowling' ? '🎳' : game.id === 'darts' ? '🎯' : game.id === 'billiards' ? '🎱' : '👾');
+        const body = el('span', 'wg-phone-row__body');
+        body.append(
+          el('strong', 'wg-phone-row__title', `${game.title} · ${game.venue}`),
+          el('span', 'wg-phone-row__sub', `${game.recordLabel}: ${game.recordText} · ${game.plays}× gespielt`),
+        );
+        row.append(icon, body);
+        const wpBtn = el('button', 'wg-phone-btn wg-phone-btn--small', 'Wegpunkt');
+        wpBtn.type = 'button';
+        wpBtn.dataset.action = `minigame-waypoint-${game.id}`;
+        wpBtn.addEventListener('click', () => {
+          this.opts.onUiSound?.();
+          this.opts.onSetWaypoint?.(game.x, game.z, game.venue);
+          this.close();
+        });
+        row.appendChild(wpBtn);
+        mgList.appendChild(row);
+      }
+      mgCard.appendChild(mgList);
+      wrap.appendChild(mgCard);
     }
 
     const active = el('section', 'wg-phone-card');

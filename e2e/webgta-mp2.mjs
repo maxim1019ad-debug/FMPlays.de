@@ -1,4 +1,4 @@
-// Browser-Test Multiplayer Runde 2 (v4.5): zwei getrennte Browser-Kontexte verbinden sich im
+// Browser-Test Multiplayer Runde 2 (v4.6): zwei getrennte Browser-Kontexte verbinden sich im
 // öffentlichen Raum (Public 2, damit nichts Kollidiert), Bewegung/Auto des anderen sehen,
 // Emote senden, Chat, Stadtrennen starten (Countdown/Status), verlassen ohne Fehler.
 // Zusätzlich UI-Checks bei 390x844 und 844x390 (HUD-Leiste, TURN-Hinweis, Stumm-Knopf).
@@ -73,7 +73,7 @@ async function main() {
     // ---------- Solo-UI-Checks (A, 390x844)
     await enterGame(a.page);
     const version = await a.page.evaluate(() => document.querySelector('.wg-menu-version')?.textContent?.trim() ?? '');
-    check('390x844: Startmenü zeigt v4.5', version === 'v4.5', version);
+    check('390x844: Startmenü zeigt v4.6', version === 'v4.6', version);
     await openMp(a.page);
     await a.page.screenshot({ path: path.resolve(ROOT, 'docs', 'webgta-mp2-390x844-menue.png') });
     const menuUi = await a.page.evaluate(() => ({
