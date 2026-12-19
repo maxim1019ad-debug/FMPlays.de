@@ -53,6 +53,7 @@ import {
   territoryOfGang,
   type GangId,
   type GangStance,
+  type TerritoryId,
 } from './gangs/gangData';
 import { MilitarySystem } from './military/MilitarySystem';
 import { ChristmasSystem } from './christmas/ChristmasSystem';
@@ -4694,6 +4695,11 @@ async function boot(): Promise<void> {
       taunt: (gangId?: GangId) => gangs?.tauntNearest(gangId) ?? false,
       forceIncome: () => gangs?.forceIncomePayout() ?? false,
       setRespect: (gangId: GangId, value: number) => gangs?.setRespectDebug(gangId, value),
+      startRaid: (campId?: string) => gangs?.startRaid(campId) ?? false,
+      cancelRaid: () => gangs?.cancelRaid() ?? false,
+      routGroup: (territoryId: TerritoryId) => gangs?.routGroupDebug(territoryId) ?? false,
+      setInfluence: (territoryId: TerritoryId, value: number) => gangs?.setInfluenceDebug(territoryId, value),
+      forceRetaliation: (territoryId: TerritoryId) => gangs?.forceRetaliationDebug(territoryId) ?? false,
       damageMember: (targetId: string, amount = 200) => {
         const target = player.targets.get(targetId);
         if (!target) return false;

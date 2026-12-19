@@ -31,6 +31,9 @@ import {
   GANG_CAR_SPEED,
   GANG_DESPAWN_RADIUS,
   GANG_IDS,
+  GANG_OWNED_PATROL_MEMBERS,
+  GROUP_ROUT_KILLS,
+  GROUP_ROUT_WINDOW_SEC,
   GANG_MELEE_DAMAGE,
   GANG_MELEE_RANGE,
   GANG_MEMBER_HEALTH,
@@ -42,14 +45,22 @@ import {
   GANG_VEHICLE_RAM_SPEED,
   INCOME_INTERVAL_SEC,
   OWNED_HEAT_COOL_BONUS,
+  RAID_CAMPS,
+  RAID_ESCAPE_RADIUS,
+  RAID_GUARDS,
+  RAID_LOOT_RADIUS,
+  RAID_RADIO_FAILED,
+  RAID_RADIO_SUCCESS,
+  RAID_SCOUT_RADIUS,
+  RAID_TIME_LIMIT_SEC,
   RESPECT_CAR_DESTROY,
   RESPECT_KILL_DEBTOR,
   RESPECT_KILL_MEMBER,
   RESPECT_TAUNT,
   RETALIATION_CANCEL_RADIUS,
   RETALIATION_TRIGGER_RADIUS,
+  RETALIATION_WAVE_COUNT,
   RETALIATION_WAVE_SEC,
-  RETALIATION_WAVE_SIZE,
   STANCE_LABELS,
   TAUNT_AGGRO_SEC,
   TAUNT_RANGE,
@@ -58,6 +69,9 @@ import {
   TERRITORIES,
   TERRITORY_IDS,
   advanceTakeoverHold,
+  applyInfluenceEvent,
+  applyRaidFailure,
+  applyRaidVictory,
   applyRespect,
   applyRetaliationResult,
   claimTerritoryInSave,
@@ -70,14 +84,22 @@ import {
   countOwnedTerritories,
   inTerritory,
   isHostileWithoutProvocation,
+  nextRaidCampId,
   ownedTerritoryAt,
+  raidCampById,
+  raidObjective,
+  raidRadioLine,
   retaliationDue,
+  retaliationWaveSize,
   stanceForRespect,
   takeoverPhase,
   type ContractOfferDef,
   type GangDef,
   type GangId,
   type GangStance,
+  type InfluenceEventKind,
+  type RaidCampDef,
+  type RaidStage,
   type TerritoryId,
 } from './gangData.ts';
 import './gangs.css';
@@ -118,7 +140,7 @@ export interface GangsSystemOptions {
   onPhoneRefresh: () => void;
 }
 
-type MemberKind = 'patrol' | 'assault' | 'retaliation' | 'contract';
+type MemberKind = 'patrol' | 'assault' | 'retaliation' | 'contract' | 'raid';
 
 interface MemberRuntime {
   targetId: string;
@@ -171,6 +193,18 @@ interface RetaliationState {
   gangId: GangId;
   ids: Set<string>;
   timeLeft: number;
+  wave: number;
+  totalWaves: number;
+}
+
+interface ActiveRaidState {
+  camp: RaidCampDef;
+  stage: RaidStage;
+  timeLeft: number;
+  guardsSpawned: boolean;
+  guardsDefeated: number;
+  guardsRequired: number;
+  radio: string;
 }
 
 interface ActiveContractState {
@@ -182,7 +216,7 @@ interface ActiveContractState {
 }
 
 interface HintAction {
-  type: 'contract' | 'taunt';
+  type: 'contract' | 'taunt' | 'raid';
   id: string;
 }
 
@@ -222,6 +256,14 @@ export class GangsSystem {
   private assault: AssaultState | null = null;
   private retaliation: RetaliationState | null = null;
   private activeContract: ActiveContractState | null = null;
+  private activeRaid: ActiveRaidState | null = null;
+  private readonly routWindows: Record<TerritoryId, { count: number; expiresAt: number }> = {
+    kronenmarkt: { count: 0, expiresAt: -999 },
+    neonstrip: { count: 0, expiresAt: -999 },
+    lindenpark: { count: 0, expiresAt: -999 },
+  };
+  private lastTerritorySeen: TerritoryId | null = null;
+  private readonly campLootMeshes = new Map<string, THREE.Group>();
   private readonly aggroUntil: Record<GangId, number> = { kronen: 0, neon: 0, linden: 0 };
   private readonly greetedAt: Record<GangId, number> = { kronen: -999, neon: -999, linden: -999 };
 
@@ -352,6 +394,46 @@ export class GangsSystem {
       this.territoryGroup.add(pole, cloth);
       this.flagMaterials.set(id, flagMat);
     }
+
+    // Banden-Lager (v6.1): sichtbarer Ring + Beutestapel je Lager.
+    for (const camp of RAID_CAMPS) {
+      const gang = GANGS[camp.gangId];
+      const campRingGeo = new THREE.TorusGeometry(9, 0.2, 6, low ? 28 : 48);
+      campRingGeo.rotateX(Math.PI / 2);
+      const campRingMat = new THREE.MeshBasicMaterial({
+        color: gang.colorHex,
+        transparent: true,
+        opacity: 0.22,
+        depthWrite: false,
+        fog: true,
+      });
+      const campRing = new THREE.Mesh(campRingGeo, campRingMat);
+      campRing.position.set(camp.x, this.world.getGroundHeight(camp.x, camp.z) + 0.12, camp.z);
+      campRing.name = `GangCampRing_${camp.id}`;
+      this.territoryGroup.add(campRing);
+
+      const loot = new THREE.Group();
+      loot.name = `GangCampLoot_${camp.id}`;
+      const lootY = this.world.getGroundHeight(camp.x, camp.z);
+      const crateMat = new THREE.MeshStandardMaterial({ color: gang.car.bodyColor, roughness: 0.7, metalness: 0.15 });
+      const bandMat = new THREE.MeshStandardMaterial({
+        color: gang.colorHex,
+        roughness: 0.45,
+        metalness: 0.1,
+        emissive: gang.colorHex,
+        emissiveIntensity: low ? 0.16 : 0.35,
+      });
+      const crate = new THREE.Mesh(new THREE.BoxGeometry(1.7, 1.25, 1.7), crateMat);
+      crate.position.y = 0.63;
+      const band = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.22, 1.78), bandMat);
+      band.position.y = 0.86;
+      const lid = new THREE.Mesh(new THREE.BoxGeometry(1.84, 0.14, 1.84), bandMat);
+      lid.position.y = 1.3;
+      loot.add(crate, band, lid);
+      loot.position.set(camp.x, lootY, camp.z);
+      this.territoryGroup.add(loot);
+      this.campLootMeshes.set(camp.id, loot);
+    }
     this.scene.add(this.territoryGroup);
 
     // ------------------------------------------------------------ DOM (Hinweis + Panel)
@@ -396,6 +478,10 @@ export class GangsSystem {
     this.assault = null;
     this.retaliation = null;
     this.activeContract = null;
+    this.activeRaid = null;
+    for (const id of TERRITORY_IDS) this.routWindows[id] = { count: 0, expiresAt: -999 };
+    this.lastTerritorySeen = null;
+    for (const loot of this.campLootMeshes.values()) loot.visible = true;
     this.aggroUntil.kronen = 0;
     this.aggroUntil.neon = 0;
     this.aggroUntil.linden = 0;
@@ -483,6 +569,125 @@ export class GangsSystem {
     this.refreshPhone();
   }
 
+  /** Startet einen Lager-Überfall (ohne Angabe: das andere Lager als zuletzt). */
+  startRaid(campId?: string): boolean {
+    if (this.disposed) return false;
+    if (this.activeRaid) {
+      this.notify('Es läuft schon ein Überfall – erst abschließen oder abbrechen.', 'info', 2600);
+      return false;
+    }
+    if (this.assault) {
+      this.notify('Beende erst den Revierkampf, bevor du einen Überfall planst.', 'warning', 2600);
+      return false;
+    }
+    if (this.retaliation) {
+      this.notify('Verteidige erst dein Revier, bevor du einen Überfall planst.', 'warning', 2600);
+      return false;
+    }
+    if (this.activeContract) {
+      this.notify('Es läuft schon ein Bandenauftrag – erst abbrechen oder abschließen.', 'info', 2600);
+      return false;
+    }
+    const camp = (campId ? raidCampById(campId) : null) ?? raidCampById(nextRaidCampId(this.save.state.gangs.lastRaidCampId));
+    if (!camp) return false;
+    const loot = this.campLootMeshes.get(camp.id);
+    if (loot) loot.visible = true;
+    this.activeRaid = {
+      camp,
+      stage: 'scout',
+      timeLeft: RAID_TIME_LIMIT_SEC,
+      guardsSpawned: false,
+      guardsDefeated: 0,
+      guardsRequired: RAID_GUARDS,
+      radio: raidRadioLine('scout', camp),
+    };
+    this.audio.playUiClick(820);
+    this.notify(`Überfall geplant: ${camp.name} – zuerst auskundschaften (Marker folgen).`, 'info', 3600);
+    this.notify(this.activeRaid.radio, 'info', 5000);
+    this.lastMapTargetKey = 'force';
+    this.updateMapTarget();
+    this.refreshPhone();
+    return true;
+  }
+
+  cancelRaid(): boolean {
+    if (!this.activeRaid || this.disposed) return false;
+    this.finishRaid(false, 'Überfall abgebrochen.');
+    return true;
+  }
+
+  /** Nur für Tests/Debug: eine Patrouillen-Gruppe im Revier vertreiben. */
+  routGroupDebug(territoryId: TerritoryId): boolean {
+    if (this.disposed) return false;
+    this.addInfluence(territoryId, 'groupRout');
+    this.notify(`Gruppe der ${GANGS[TERRITORIES[territoryId].gangId].name} vertrieben!`, 'success', 2600);
+    return true;
+  }
+
+  /** Nur für Tests/Debug: Einfluss im Revier direkt setzen (0 = Übernahme). */
+  setInfluenceDebug(territoryId: TerritoryId, value: number): void {
+    if (this.disposed) return;
+    const data = this.save.state.gangs;
+    const entry = data.territories[territoryId];
+    const clamped = Math.max(0, Math.min(100, Math.round(Number.isFinite(value) ? value : 0)));
+    if (entry.owner === 'player') {
+      this.save.updateGangs({
+        territories: {
+          ...data.territories,
+          [territoryId]: { ...entry, playerInfluence: Math.max(1, clamped) },
+        },
+      });
+    } else if (clamped <= 0) {
+      this.save.updateGangs({
+        territories: {
+          ...data.territories,
+          [territoryId]: { ...entry, gangInfluence: 0 },
+        },
+      });
+      this.addInfluence(territoryId, 'kill');
+    } else {
+      this.save.updateGangs({
+        territories: {
+          ...data.territories,
+          [territoryId]: { ...entry, gangInfluence: Math.max(1, clamped) },
+        },
+      });
+    }
+    this.save.save('auto');
+    this.updateTerritoryVisuals();
+    this.emitMinimap();
+    this.refreshPhone();
+  }
+
+  /** Nur für Tests/Debug: Rückeroberungswelle sofort starten. */
+  forceRetaliationDebug(territoryId: TerritoryId): boolean {
+    if (this.disposed || this.retaliation) return false;
+    const entry = this.save.state.gangs.territories[territoryId];
+    if (entry.owner !== 'player') return false;
+    const def = TERRITORIES[territoryId];
+    const gangId = def.gangId;
+    const wave: RetaliationState = {
+      territoryId,
+      gangId,
+      ids: new Set(),
+      timeLeft: RETALIATION_WAVE_SEC,
+      wave: 1,
+      totalWaves: RETALIATION_WAVE_COUNT,
+    };
+    this.retaliation = wave;
+    this.spawnRetaliationWave(wave, 1);
+    this.aggroUntil[gangId] = Math.max(this.aggroUntil[gangId], this.elapsed + RETALIATION_WAVE_SEC + 40);
+    this.audio.playWantedAlert(2);
+    this.notify(
+      `Die ${GANGS[gangId].name} wollen ${def.name} zurück! Welle 1/${RETALIATION_WAVE_COUNT}.`,
+      'danger',
+      4400,
+    );
+    this.lastMapTargetKey = 'force';
+    this.refreshPhone();
+    return true;
+  }
+
   getDebugState(): {
     respect: Record<GangId, number>;
     stances: Record<GangId, GangStance>;
@@ -497,12 +702,30 @@ export class GangsSystem {
       capturedAt: number;
       lastIncomeAt: number;
       retakeAt: number;
+      gangInfluence: number;
+      playerInfluence: number;
     }>;
     incomeTotal: number;
     captures: number;
     contractsDone: number;
     contractsFailed: number;
     defenseWins: number;
+    raidsDone: number;
+    raidsFailed: number;
+    groupsRouted: number;
+    lastRaidCampId: string | null;
+    activeRaid: {
+      id: string;
+      campName: string;
+      gangId: GangId;
+      stage: RaidStage;
+      guardsDefeated: number;
+      guardsRequired: number;
+      timeLeftSec: number;
+      radio: string;
+      target: { x: number; z: number; label: string } | null;
+    } | null;
+    camps: Array<{ id: string; name: string; gangId: GangId; territoryId: TerritoryId; x: number; z: number }>;
     activeContract: {
       id: string;
       kind: string;
@@ -522,7 +745,7 @@ export class GangsSystem {
       phase: string;
       timeout: number;
     } | null;
-    retaliation: { territoryId: TerritoryId; gangId: GangId; alive: number; total: number; timeLeftSec: number } | null;
+    retaliation: { territoryId: TerritoryId; gangId: GangId; alive: number; total: number; timeLeftSec: number; wave: number; totalWaves: number } | null;
     members: Array<{ id: string; gangId: GangId; kind: MemberKind; territoryId: TerritoryId | null; x: number; z: number; health: number; alive: boolean }>;
     cars: Array<{ id: string; gangId: GangId; territoryId: TerritoryId; x: number; z: number; health: number; alive: boolean }>;
     hint: string;
@@ -559,6 +782,8 @@ export class GangsSystem {
           capturedAt: t.capturedAt,
           lastIncomeAt: t.lastIncomeAt,
           retakeAt: t.retakeAt,
+          gangInfluence: t.gangInfluence,
+          playerInfluence: t.playerInfluence,
         };
       }),
       incomeTotal: gs.incomeTotal,
@@ -566,6 +791,36 @@ export class GangsSystem {
       contractsDone: gs.contractsDone,
       contractsFailed: gs.contractsFailed,
       defenseWins: gs.defenseWins,
+      raidsDone: gs.raidsDone,
+      raidsFailed: gs.raidsFailed,
+      groupsRouted: gs.groupsRouted,
+      lastRaidCampId: gs.lastRaidCampId,
+      activeRaid: this.activeRaid
+        ? {
+            id: this.activeRaid.camp.id,
+            campName: this.activeRaid.camp.name,
+            gangId: this.activeRaid.camp.gangId,
+            stage: this.activeRaid.stage,
+            guardsDefeated: this.activeRaid.guardsDefeated,
+            guardsRequired: this.activeRaid.guardsRequired,
+            timeLeftSec: Math.round(this.activeRaid.timeLeft * 10) / 10,
+            radio: this.activeRaid.radio,
+            target: raidObjective(
+              this.activeRaid.camp,
+              this.activeRaid.stage,
+              this.activeRaid.guardsDefeated,
+              this.activeRaid.guardsRequired,
+            ),
+          }
+        : null,
+      camps: RAID_CAMPS.map((camp) => ({
+        id: camp.id,
+        name: camp.name,
+        gangId: camp.gangId,
+        territoryId: camp.territoryId,
+        x: camp.x,
+        z: camp.z,
+      })),
       activeContract: c
         ? {
             id: c.offer.id,
@@ -596,6 +851,8 @@ export class GangsSystem {
             alive: retAlive,
             total: this.retaliation.ids.size,
             timeLeftSec: Math.round(this.retaliation.timeLeft * 10) / 10,
+            wave: this.retaliation.wave,
+            totalWaves: this.retaliation.totalWaves,
           }
         : null,
       members: [...this.members.values()].map((m) => ({
@@ -627,6 +884,11 @@ export class GangsSystem {
 
   /** Navigationsziel für die laufende Story/Nebenjobs (nur aktiver Bandenauftrag). */
   getNavigationTarget(): { x: number; z: number; label: string } | null {
+    if (this.activeRaid) {
+      const r = this.activeRaid;
+      const target = raidObjective(r.camp, r.stage, r.guardsDefeated, r.guardsRequired);
+      return { ...target, label: `Überfall: ${target.label}` };
+    }
     const c = this.activeContract;
     if (!c) return null;
     const target = contractTarget(c.offer, c.stage);
@@ -708,12 +970,14 @@ export class GangsSystem {
       }
     }
 
-    // Revierkampf, Rückeroberung, Auftrag, Einnahmen.
+    // Revierkampf, Rückeroberung, Überfall, Auftrag, Einnahmen.
     this.tickAssault(step, now, pose.x, pose.z);
     this.tickRetaliation(step, now, pose.x, pose.z);
+    this.tickRaid(step, pose.x, pose.z);
     this.tickContract(step, pose.x, pose.z, vehicleOk);
     this.processIncome(now);
     this.maybeStartRetaliation(now, pose.x, pose.z);
+    this.tickTerritoryEntry(pose.x, pose.z);
 
     // Revierbonus: Fahndung kühlt im eigenen Revier schneller ab.
     this.heatBonusTimer += step;
@@ -747,6 +1011,8 @@ export class GangsSystem {
     this.assault = null;
     this.retaliation = null;
     this.activeContract = null;
+    this.activeRaid = null;
+    this.campLootMeshes.clear();
     this.scene.remove(this.territoryGroup);
     this.territoryGroup.traverse((child) => {
       const mesh = child as THREE.Mesh;
@@ -790,20 +1056,21 @@ export class GangsSystem {
       const dist = Math.hypot(px - def.x, pz - def.z);
       if (dist > GANG_ACTIVE_RADIUS) continue;
       const owner = gs.territories[id].owner;
-      if (owner !== 'gang') continue;
       if (this.assault?.territoryId === id) continue;
+      if (this.activeRaid?.camp.territoryId === id) continue;
 
-      // Banden-Auto (eines pro Revier).
-      if (!this.carForTerritory(id) && this.cars.size < TERRITORY_IDS.length) {
+      // Banden-Auto nur in Banden-Revieren (eines pro Revier).
+      if (owner === 'gang' && !this.carForTerritory(id) && this.cars.size < TERRITORY_IDS.length) {
         this.spawnCar(id);
       }
 
-      // Patrouille: höchstens GANG_PATROL_MEMBERS pro Revier, global gedeckelt.
+      // Patrouille: in eigenen Revieren sind weniger Feinde unterwegs, global gedeckelt.
+      const patrolLimit = owner === 'player' ? GANG_OWNED_PATROL_MEMBERS : GANG_PATROL_MEMBERS;
       let count = 0;
       for (const m of this.members.values()) {
         if (m.kind === 'patrol' && m.territoryId === id) count += 1;
       }
-      if (count >= GANG_PATROL_MEMBERS) continue;
+      if (count >= patrolLimit) continue;
       if (this.members.size >= GANG_MAX_ACTIVE_MEMBERS) continue;
       const wp = def.patrol[(this.nextSeq + count) % def.patrol.length] ?? def.patrol[0]!;
       const ox = wp.x + (Math.random() - 0.5) * 2.4;
@@ -873,7 +1140,7 @@ export class GangsSystem {
   }
 
   private ensureAssault(territoryId: TerritoryId): void {
-    if (this.assault) return;
+    if (this.assault || this.activeRaid) return;
     const gs = this.save.state.gangs;
     if (gs.territories[territoryId].owner === 'player') return;
     const def = TERRITORIES[territoryId];
@@ -951,9 +1218,19 @@ export class GangsSystem {
   }
 
   private captureTerritory(a: AssaultState, now: number): void {
-    this.assault = null;
     const def = TERRITORIES[a.territoryId];
+    const already = this.save.state.gangs.territories[a.territoryId].owner === 'player';
+    this.assault = null;
     this.removeAssaultRemainder();
+    if (already) {
+      this.notify(`${def.name} gehört bereits deiner Crew.`, 'info', 2600);
+      this.lastMapTargetKey = 'force';
+      this.refreshPhone();
+      return;
+    }
+    // Sieg im Revierkampf senkt den Einfluss; fällt er auf 0, übernimmt der Einfluss-Pfad.
+    const result = this.addInfluence(a.territoryId, 'assaultWin');
+    if (result?.captured) return;
     for (const m of [...this.members.values()]) {
       if (m.kind === 'patrol' && m.territoryId === a.territoryId) this.removeMember(m);
     }
@@ -963,7 +1240,7 @@ export class GangsSystem {
     this.save.save('auto');
     this.lastCaptureNote = def.name;
     this.notify(
-      `${def.name} gehört jetzt deiner Crew! +$${CAPTURE_REWARD} · Einnahmen alle ${Math.round(INCOME_INTERVAL_SEC / 60)} Min. Spielzeit.`,
+      `${def.name} gehört jetzt deiner Crew! +$${CAPTURE_REWARD} · weniger Feinde · Einnahmen alle ${Math.round(INCOME_INTERVAL_SEC / 60)} Min. Spielzeit.`,
       'success',
       4800,
     );
@@ -980,11 +1257,15 @@ export class GangsSystem {
     if (this.disposed || !member.alive) return;
     const byPlayer = info.sourceId === 'player' || info.sourceId === 'vehicle' || info.sourceId === 'ram';
     if (byPlayer) {
+      // Polizei reagiert auf Kämpfe wie im freien Spiel; in Story-Missionen ignoriert sie reportCrime.
+      this.police.reportCrime('npcHit');
+      this.police.reportCrime('assault');
       this.aggroUntil[member.gangId] = Math.max(this.aggroUntil[member.gangId], this.elapsed + ASSAULT_AGGRO_SEC);
       if (
         member.territoryId &&
         member.kind !== 'contract' &&
         member.kind !== 'retaliation' &&
+        member.kind !== 'raid' &&
         TERRITORIES[member.territoryId].gangId === member.gangId &&
         this.save.state.gangs.territories[member.territoryId].owner === 'gang'
       ) {
@@ -999,7 +1280,6 @@ export class GangsSystem {
     if (!member.alive) return;
     member.alive = false;
     this.removeMember(member);
-    const now = Math.floor(this.getPlayTimeSec());
 
     // Auftrags-Schuldner?
     const contract = this.activeContract;
@@ -1009,10 +1289,17 @@ export class GangsSystem {
       this.refreshPhone();
     }
 
-    // Rückeroberungs-Welle?
-    if (this.retaliation && member.kind === 'retaliation') {
-      const remaining = [...this.retaliation.ids].filter((id) => this.members.has(id)).length;
-      if (remaining <= 0) this.finishRetaliation('defended', now);
+    // Überfall auf ein Bandenlager: Wache ausgeschaltet?
+    if (this.activeRaid && member.kind === 'raid') {
+      const r = this.activeRaid;
+      r.guardsDefeated = Math.min(r.guardsRequired, r.guardsDefeated + 1);
+      if (r.stage === 'assault' && r.guardsDefeated >= r.guardsRequired) {
+        r.stage = 'loot';
+        r.radio = raidRadioLine('loot', r.camp);
+        this.audio.playPickup();
+        this.notify(r.radio, 'success', 4200);
+        this.lastMapTargetKey = 'force';
+      }
     }
 
     // Revierkampf?
@@ -1025,6 +1312,25 @@ export class GangsSystem {
         this.notify(`Widerstand gebrochen! Halte jetzt ${TAKEOVER_HOLD_SEC} s die Stellung im Revier.`, 'success', 3400);
       } else if (a.defeated <= TAKEOVER_KILLS_REQUIRED) {
         this.notify(`Bandenmitglied ausgeschaltet (${a.defeated}/${TAKEOVER_KILLS_REQUIRED})`, 'info', 1900);
+      }
+    }
+
+    // Einfluss: Kämpfe senken den Banden-Einfluss und heben den Spieler-Einfluss.
+    if (byPlayer && member.territoryId && member.kind !== 'contract' && member.kind !== 'retaliation') {
+      this.addInfluence(member.territoryId, 'kill');
+      if (member.kind === 'patrol') {
+        const window = this.routWindows[member.territoryId];
+        if (this.elapsed > window.expiresAt) window.count = 0;
+        window.count += 1;
+        window.expiresAt = this.elapsed + GROUP_ROUT_WINDOW_SEC;
+        if (
+          window.count >= GROUP_ROUT_KILLS &&
+          this.save.state.gangs.territories[member.territoryId].owner === 'gang'
+        ) {
+          window.count = 0;
+          this.addInfluence(member.territoryId, 'groupRout');
+          this.notify(`Gruppe der ${GANGS[member.gangId].name} vertrieben!`, 'success', 2600);
+        }
       }
     }
 
@@ -1138,7 +1444,7 @@ export class GangsSystem {
   private isAggro(m: MemberRuntime, stance: GangStance, px: number, pz: number): boolean {
     if (this.player.controller.dead) return false;
     if (this.aggroUntil[m.gangId] > this.elapsed) return true;
-    if (m.kind === 'contract' || m.kind === 'retaliation' || m.kind === 'assault') return true;
+    if (m.kind === 'contract' || m.kind === 'retaliation' || m.kind === 'assault' || m.kind === 'raid') return true;
     if (this.assault && this.assault.gangId === m.gangId) return true;
     if (!m.territoryId) return false;
     if (isHostileWithoutProvocation(stance, true)) {
@@ -1269,6 +1575,7 @@ export class GangsSystem {
     if (this.disposed || !car.alive) return;
     const byPlayer = info.sourceId === 'player' || info.sourceId === 'ram';
     if (byPlayer) {
+      this.police.reportCrime('npcHit');
       this.aggroUntil[car.gangId] = Math.max(this.aggroUntil[car.gangId], this.elapsed + ASSAULT_AGGRO_SEC);
     }
     car.health = Math.max(0, info.health);
@@ -1278,12 +1585,100 @@ export class GangsSystem {
       this.removeCar(car);
       this.audio.playExplosion(0.7);
       if (byPlayer) {
+        this.addInfluence(car.territoryId, 'carDestroy');
         this.addRespect(car.gangId, RESPECT_CAR_DESTROY, `${gang.name}: Banden-Auto zerstört`);
       }
       this.notify(`Banden-Auto der ${gang.name} zerstört!`, 'success', 2200);
       // Nachschub nach kurzer Zeit wieder verfügbar (kein Dauer-Exploit).
       this.save.save('auto');
     }
+  }
+
+  // ------------------------------------------------------------ Einfluss-Kontrolle (v6.1)
+
+  private addInfluence(territoryId: TerritoryId, kind: InfluenceEventKind): ReturnType<typeof applyInfluenceEvent> | null {
+    if (this.disposed) return null;
+    const data = this.save.state.gangs;
+    const before = data.territories[territoryId];
+    if (!before) return null;
+    const wasOwned = before.owner === 'player';
+    const result = applyInfluenceEvent(data, territoryId, kind, Math.floor(this.getPlayTimeSec()));
+    const changed =
+      result.captured || result.gangInfluence !== before.gangInfluence || result.playerInfluence !== before.playerInfluence;
+    if (!changed && kind !== 'groupRout') return result;
+    this.save.updateGangs(result.save);
+    if (kind === 'groupRout') {
+      this.save.updateGangs({ groupsRouted: this.save.state.gangs.groupsRouted + 1 });
+    }
+    this.save.save('auto');
+    if (result.captured && !wasOwned) {
+      this.onInfluenceCapture(territoryId);
+    }
+    this.updateTerritoryVisuals();
+    this.emitMinimap();
+    this.refreshPhone();
+    return result;
+  }
+
+  private onInfluenceCapture(territoryId: TerritoryId): void {
+    const def = TERRITORIES[territoryId];
+    const gang = GANGS[def.gangId];
+    if (this.assault?.territoryId === territoryId) {
+      this.assault = null;
+      this.removeAssaultRemainder();
+    }
+    for (const m of [...this.members.values()]) {
+      if (m.kind === 'patrol' && m.territoryId === territoryId) this.removeMember(m);
+    }
+    this.reward(CAPTURE_REWARD, `Revierübernahme: ${def.name}`);
+    this.save.save('auto');
+    this.lastCaptureNote = def.name;
+    this.notify(
+      `${def.name}: Einfluss der ${gang.name} auf 0 – das Revier gehört deiner Crew! +$${CAPTURE_REWARD} · weniger Feinde, Einnahmen laufen.`,
+      'success',
+      5200,
+    );
+    this.audio.playPickup();
+    this.updateTerritoryVisuals();
+    this.emitMinimap();
+    this.lastMapTargetKey = 'force';
+    this.refreshPhone();
+  }
+
+  private tickTerritoryEntry(px: number, pz: number): void {
+    let inside: TerritoryId | null = null;
+    for (const id of TERRITORY_IDS) {
+      if (inTerritory(TERRITORIES[id], px, pz)) {
+        inside = id;
+        break;
+      }
+    }
+    if (inside === this.lastTerritorySeen) return;
+    this.lastTerritorySeen = inside;
+    if (!inside) return;
+    const def = TERRITORIES[inside];
+    const t = this.save.state.gangs.territories[inside];
+    const gang = GANGS[def.gangId];
+    if (t.owner === 'player') {
+      this.notify(
+        `Dein Revier ${def.name} · Einfluss ${t.playerInfluence} · weniger Feinde, Einnahmen laufen.`,
+        'info',
+        3400,
+      );
+      return;
+    }
+    const stance = stanceForRespect(this.save.state.gangs.respect[def.gangId]);
+    const mood =
+      stance === 'friendly'
+        ? 'Sie grüßen dich, beobachten dich aber genau.'
+        : stance === 'hostile' || this.aggroUntil[def.gangId] > this.elapsed
+          ? 'Sie greifen dich in ihrem Revier an!'
+          : 'Sie haben dich bemerkt – mach keinen Ärger.';
+    this.notify(
+      `${gang.name} · ${def.name}: Einfluss ${t.gangInfluence} · Deiner ${t.playerInfluence}. ${mood}`,
+      'info',
+      4200,
+    );
   }
 
   // ------------------------------------------------------------ Respekt
@@ -1380,8 +1775,23 @@ export class GangsSystem {
 
   // ------------------------------------------------------------ Rückeroberung
 
+  private spawnRetaliationWave(r: RetaliationState, waveIndex: number): number {
+    const def = TERRITORIES[r.territoryId];
+    r.ids.clear();
+    r.wave = waveIndex;
+    const size = retaliationWaveSize(waveIndex - 1);
+    for (let i = 0; i < size; i += 1) {
+      const angle = (i / size) * Math.PI * 2 + 0.7 * waveIndex;
+      const x = def.hangout.x + Math.cos(angle) * (4.5 + (waveIndex - 1) * 1.5);
+      const z = def.hangout.z + Math.sin(angle) * (4.5 + (waveIndex - 1) * 1.5);
+      const member = this.spawnMember(r.gangId, 'retaliation', r.territoryId, x, z);
+      if (member) r.ids.add(member.targetId);
+    }
+    return r.ids.size;
+  }
+
   private maybeStartRetaliation(now: number, px: number, pz: number): void {
-    if (this.retaliation || this.assault) return;
+    if (this.retaliation || this.assault || this.activeRaid) return;
     const enabled = this.retaliationEnabled();
     if (!enabled) return;
     const data = this.save.state.gangs;
@@ -1393,22 +1803,23 @@ export class GangsSystem {
       if (!retaliationDue(territory, now, stance, enabled)) continue;
       if (Math.hypot(px - def.x, pz - def.z) > RETALIATION_TRIGGER_RADIUS) continue;
       const gangId = def.gangId;
-      const wave: RetaliationState = { territoryId: id, gangId, ids: new Set(), timeLeft: RETALIATION_WAVE_SEC };
-      for (let i = 0; i < RETALIATION_WAVE_SIZE; i += 1) {
-        const angle = (i / RETALIATION_WAVE_SIZE) * Math.PI * 2 + 0.7;
-        const x = def.hangout.x + Math.cos(angle) * 4.5;
-        const z = def.hangout.z + Math.sin(angle) * 4.5;
-        const member = this.spawnMember(gangId, 'retaliation', id, x, z);
-        if (member) wave.ids.add(member.targetId);
-      }
-      if (wave.ids.size === 0) return;
+      const wave: RetaliationState = {
+        territoryId: id,
+        gangId,
+        ids: new Set(),
+        timeLeft: RETALIATION_WAVE_SEC,
+        wave: 1,
+        totalWaves: RETALIATION_WAVE_COUNT,
+      };
+      const spawned = this.spawnRetaliationWave(wave, 1);
+      if (spawned === 0) return;
       this.retaliation = wave;
-      this.aggroUntil[gangId] = Math.max(this.aggroUntil[gangId], this.elapsed + RETALIATION_WAVE_SEC + 20);
+      this.aggroUntil[gangId] = Math.max(this.aggroUntil[gangId], this.elapsed + RETALIATION_WAVE_SEC + 40);
       this.audio.playWantedAlert(2);
       this.notify(
-        `Die ${GANGS[gangId].name} wollen ${def.name} zurück! Verteidige das Revier (${RETALIATION_WAVE_SIZE} Angreifer).`,
+        `Die ${GANGS[gangId].name} wollen ${def.name} zurück! Verteidige das Revier (Welle 1/${RETALIATION_WAVE_COUNT}, ${spawned} Angreifer).`,
         'danger',
-        4400,
+        4600,
       );
       this.lastMapTargetKey = 'force';
       this.refreshPhone();
@@ -1441,6 +1852,22 @@ export class GangsSystem {
     r.timeLeft -= dt;
     const alive = [...r.ids].filter((id) => this.members.has(id)).length;
     if (alive <= 0) {
+      if (r.wave < r.totalWaves) {
+        const nextWave = r.wave + 1;
+        const spawned = this.spawnRetaliationWave(r, nextWave);
+        if (spawned > 0) {
+          this.aggroUntil[r.gangId] = Math.max(this.aggroUntil[r.gangId], this.elapsed + 30);
+          this.audio.playWantedAlert(2);
+          this.notify(
+            `Welle ${nextWave}/${r.totalWaves}! Die ${GANGS[r.gangId].name} schicken ${spawned} neue Angreifer.`,
+            'danger',
+            4200,
+          );
+          this.lastMapTargetKey = 'force';
+          this.refreshPhone();
+          return;
+        }
+      }
       this.finishRetaliation('defended', now);
       return;
     }
@@ -1462,7 +1889,11 @@ export class GangsSystem {
     this.save.updateGangs(updated);
     this.save.save('auto');
     if (outcome === 'defended') {
-      this.notify(`${def.name} verteidigt! Die ${gang.name} ziehen ab.`, 'success', 3600);
+      this.notify(
+        `${def.name} verteidigt! Alle ${r.totalWaves} Wellen der ${gang.name} abgewehrt. Einfluss gestiegen.`,
+        'success',
+        4000,
+      );
       this.audio.playPickup();
     } else {
       this.notify(`${def.name} ist an die ${gang.name} zurückgefallen.`, 'danger', 4200);
@@ -1471,6 +1902,101 @@ export class GangsSystem {
     this.updateTerritoryVisuals();
     this.emitMinimap();
     this.lastMapTargetKey = 'force';
+    this.refreshPhone();
+  }
+
+  // ------------------------------------------------------------ Lager-Überfälle (v6.1)
+
+  private tickRaid(dt: number, px: number, pz: number): void {
+    const r = this.activeRaid;
+    if (!r) return;
+    if (this.player.controller.dead) {
+      this.finishRaid(false, 'Du bist beim Überfall ausgeschieden.');
+      return;
+    }
+    r.timeLeft -= dt;
+    if (r.timeLeft <= 0) {
+      this.finishRaid(false, 'Zeit abgelaufen – der Überfall ist geplatzt.');
+      return;
+    }
+    const camp = r.camp;
+    if (r.stage === 'scout') {
+      if (Math.hypot(px - camp.scout.x, pz - camp.scout.z) <= RAID_SCOUT_RADIUS) {
+        r.stage = 'assault';
+        r.guardsSpawned = true;
+        let spawned = 0;
+        for (let i = 0; i < RAID_GUARDS; i += 1) {
+          const angle = (i / RAID_GUARDS) * Math.PI * 2 + 0.4;
+          const gx = camp.x + Math.cos(angle) * 4.5;
+          const gz = camp.z + Math.sin(angle) * 4.5;
+          if (this.spawnMember(camp.gangId, 'raid', camp.territoryId, gx, gz)) spawned += 1;
+        }
+        if (spawned === 0) {
+          this.finishRaid(false, 'Das Lager ist leer – keine Wachen gefunden.');
+          return;
+        }
+        r.guardsRequired = spawned;
+        r.guardsDefeated = 0;
+        r.radio = raidRadioLine('assault', camp);
+        this.aggroUntil[camp.gangId] = Math.max(this.aggroUntil[camp.gangId], this.elapsed + 120);
+        this.audio.playWantedAlert(1);
+        this.notify(r.radio, 'warning', 4600);
+        this.lastMapTargetKey = 'force';
+      }
+      return;
+    }
+    if (r.stage === 'assault') {
+      if (r.guardsDefeated >= r.guardsRequired) {
+        r.stage = 'loot';
+        r.radio = raidRadioLine('loot', camp);
+        this.audio.playPickup();
+        this.notify(r.radio, 'success', 4200);
+        this.lastMapTargetKey = 'force';
+      }
+      return;
+    }
+    if (r.stage === 'loot') {
+      if (Math.hypot(px - camp.x, pz - camp.z) <= RAID_LOOT_RADIUS) {
+        r.stage = 'escape';
+        r.radio = raidRadioLine('escape', camp);
+        const loot = this.campLootMeshes.get(camp.id);
+        if (loot) loot.visible = false;
+        this.audio.playPickup();
+        this.notify(r.radio, 'success', 4600);
+        this.lastMapTargetKey = 'force';
+      }
+      return;
+    }
+    if (r.stage === 'escape') {
+      if (Math.hypot(px - camp.escape.x, pz - camp.escape.z) <= RAID_ESCAPE_RADIUS) {
+        this.finishRaid(true, 'Überfall abgeschlossen!');
+      }
+    }
+  }
+
+  private finishRaid(success: boolean, message: string): void {
+    const r = this.activeRaid;
+    if (!r) return;
+    this.activeRaid = null;
+    for (const m of [...this.members.values()]) {
+      if (m.kind === 'raid') this.removeMember(m);
+    }
+    const now = Math.floor(this.getPlayTimeSec());
+    if (success) {
+      const result = applyRaidVictory(this.save.state.gangs, r.camp.id, now);
+      this.save.updateGangs(result.save);
+      this.reward(r.camp.reward, `Überfall: ${r.camp.name}`);
+      this.save.save('auto');
+      this.notify(`${message} ${RAID_RADIO_SUCCESS} Lohn: +$${r.camp.reward}`, 'success', 5400);
+      this.audio.playPickup();
+      if (result.captured) this.onInfluenceCapture(r.camp.territoryId);
+    } else {
+      this.save.updateGangs(applyRaidFailure(this.save.state.gangs));
+      this.save.save('auto');
+      this.notify(`${message} ${RAID_RADIO_FAILED}`, 'warning', 3800);
+    }
+    this.lastMapTargetKey = 'force';
+    this.updateMapTarget();
     this.refreshPhone();
   }
 
@@ -1593,6 +2119,12 @@ export class GangsSystem {
       this.hintEl.hidden = true;
       return;
     }
+    if (action.type === 'raid') {
+      this.startRaid(action.id);
+      this.lastHintText = '';
+      this.hintEl.hidden = true;
+      return;
+    }
     if (action.type === 'taunt') {
       this.tauntGang(action.id as GangId);
     }
@@ -1602,14 +2134,24 @@ export class GangsSystem {
     let text = '';
     let action: HintAction | null = null;
     if (!this.isBusy()) {
-      if (!this.activeContract && !this.assault) {
-        for (const id of TERRITORY_IDS) {
-          const def = TERRITORIES[id];
-          if (Math.hypot(px - def.hangout.x, pz - def.hangout.z) <= 6.5) {
-            const offer = contractOfferForGang(def.gangId);
-            text = `Auftrag annehmen: ${offer.title} (E)`;
-            action = { type: 'contract', id: offer.id };
+      if (!this.activeContract && !this.assault && !this.activeRaid && !this.retaliation) {
+        // Lager-Überfall planen (zwei Lager, wiederholbar im jeweils anderen).
+        for (const camp of RAID_CAMPS) {
+          if (Math.hypot(px - camp.x, pz - camp.z) <= 10) {
+            text = `Überfall planen: ${camp.name} (E)`;
+            action = { type: 'raid', id: camp.id };
             break;
+          }
+        }
+        if (!action) {
+          for (const id of TERRITORY_IDS) {
+            const def = TERRITORIES[id];
+            if (Math.hypot(px - def.hangout.x, pz - def.hangout.z) <= 6.5) {
+              const offer = contractOfferForGang(def.gangId);
+              text = `Auftrag annehmen: ${offer.title} (E)`;
+              action = { type: 'contract', id: offer.id };
+              break;
+            }
           }
         }
       }
@@ -1665,7 +2207,17 @@ export class GangsSystem {
       accent = '#ffd23f';
       title = `REVIER VERTEIDIGEN · ${def.name.toUpperCase()}`;
       timer = formatTime(r.timeLeft);
-      msg = `Angreifer der ${GANGS[r.gangId].name} übrig: ${alive}/${r.ids.size}`;
+      msg = `Welle ${r.wave}/${r.totalWaves} · Angreifer der ${GANGS[r.gangId].name} übrig: ${alive}/${r.ids.size}`;
+    } else if (this.activeRaid) {
+      const r = this.activeRaid;
+      const camp = r.camp;
+      accent = GANGS[camp.gangId].color;
+      title = `ÜBERFALL · ${camp.name.toUpperCase()}`;
+      timer = formatTime(r.timeLeft);
+      if (r.stage === 'scout') msg = `1/4 Auskundschaften · Marker am Lagerrand`;
+      else if (r.stage === 'assault') msg = `2/4 Wachen ausschalten: ${r.guardsDefeated}/${r.guardsRequired}`;
+      else if (r.stage === 'loot') msg = `3/4 Beute nehmen am ${camp.name}`;
+      else msg = `4/4 Raus zum Fluchtpunkt: ${camp.escape.label}`;
     } else if (this.activeContract) {
       const c = this.activeContract;
       const target = contractTarget(c.offer, c.stage);
@@ -1709,6 +2261,9 @@ export class GangsSystem {
       zones.push({ x: def.x, z: def.z, radius: def.radius, color });
       markers.push({ x: def.hangout.x, z: def.hangout.z, color, label: def.name });
     }
+    for (const camp of RAID_CAMPS) {
+      markers.push({ x: camp.x, z: camp.z, color: GANGS[camp.gangId].color, label: `Lager: ${camp.name}` });
+    }
     this.onMapTerritories(zones);
     this.onMapMarkers(markers);
   }
@@ -1721,6 +2276,15 @@ export class GangsSystem {
     } else if (this.retaliation) {
       const def = TERRITORIES[this.retaliation.territoryId];
       target = { x: def.x, z: def.z, color: '#ffd23f', key: `retake-${this.retaliation.territoryId}` };
+    } else if (this.activeRaid) {
+      const r = this.activeRaid;
+      const t = raidObjective(r.camp, r.stage, r.guardsDefeated, r.guardsRequired);
+      target = {
+        x: t.x,
+        z: t.z,
+        color: GANGS[r.camp.gangId].color,
+        key: `raid-${r.camp.id}-${r.stage}`,
+      };
     } else if (this.activeContract) {
       const t = contractTarget(this.activeContract.offer, this.activeContract.stage);
       if (t) {

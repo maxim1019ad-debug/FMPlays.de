@@ -238,6 +238,130 @@ export function territoryOfGang(gangId: GangId): TerritoryDef {
   return TERRITORIES[id];
 }
 
+/* ------------------------------------------------------------------ Einfluss & Spieltage */
+
+/** Länge eines Spieltags in Sekunden (wie bei den Firmen). */
+export const GAME_DAY_SEC = 1200;
+export const INFLUENCE_MAX = 100;
+/** Einfluss-Deltas: Bande (negativ = sinkt) und Spieler (positiv = steigt). */
+export const INFLUENCE_DELTAS = {
+  kill: { gang: -12, player: 8 },
+  groupRout: { gang: -15, player: 10 },
+  carDestroy: { gang: -6, player: 4 },
+  raid: { gang: -40, player: 25 },
+  assaultWin: { gang: -20, player: 15 },
+  defenseWin: { gang: -10, player: 20 },
+} as const;
+export type InfluenceEventKind = keyof typeof INFLUENCE_DELTAS;
+/** Anzahl Patrouillen-Mitglieder, die eine Gruppe im Revier vertreiben. */
+export const GROUP_ROUT_KILLS = 2;
+export const GROUP_ROUT_WINDOW_SEC = 40;
+
+/* ------------------------------------------------------------------ Banden-Lager (Überfälle) */
+
+export type RaidCampId = 'neon-lager' | 'linden-lager';
+export type RaidStage = 'scout' | 'assault' | 'loot' | 'escape';
+
+export interface RaidCampDef {
+  id: RaidCampId;
+  name: string;
+  gangId: GangId;
+  territoryId: TerritoryId;
+  /** Lager in der Welt. */
+  x: number;
+  z: number;
+  /** Auskundschaften: Marker am Lagerrand. */
+  scout: TerritoryVec & { label: string };
+  /** Fluchtpunkt nach der Beute. */
+  escape: TerritoryVec & { label: string };
+  reward: number;
+}
+
+export const RAID_GUARDS = 3;
+export const RAID_REWARD = 650;
+export const RAID_TIME_LIMIT_SEC = 300;
+export const RAID_SCOUT_RADIUS = 11;
+export const RAID_LOOT_RADIUS = 6;
+export const RAID_ESCAPE_RADIUS = 9;
+export const RAID_STAGES: readonly RaidStage[] = ['scout', 'assault', 'loot', 'escape'];
+
+/** Zwei Überfälle: Neon Strip (Neonkobras) und Lindenpark (Lindenwölfe). */
+export const RAID_CAMPS: readonly RaidCampDef[] = [
+  {
+    id: 'neon-lager',
+    name: 'Neon-Lager',
+    gangId: 'neon',
+    territoryId: 'neonstrip',
+    x: 690,
+    z: -88,
+    scout: { x: 676, z: -72, label: 'Neon-Lager – Rand auskundschaften' },
+    escape: { x: 640, z: 60, label: 'Fluchtpunkt Neon Strip' },
+    reward: RAID_REWARD,
+  },
+  {
+    id: 'linden-lager',
+    name: 'Linden-Lager',
+    gangId: 'linden',
+    territoryId: 'lindenpark',
+    x: -690,
+    z: -50,
+    scout: { x: -676, z: -38, label: 'Linden-Lager – Rand auskundschaften' },
+    escape: { x: -640, z: -20, label: 'Fluchtpunkt Lindenpark' },
+    reward: RAID_REWARD,
+  },
+];
+
+export const RAID_CAMP_IDS: readonly RaidCampId[] = ['neon-lager', 'linden-lager'];
+
+export function isRaidCampId(value: unknown): value is RaidCampId {
+  return value === 'neon-lager' || value === 'linden-lager';
+}
+
+export function raidCampById(id: string): RaidCampDef | null {
+  return RAID_CAMPS.find((camp) => camp.id === id) ?? null;
+}
+
+/** Wiederholbar in einem anderen Lager: das zuletzt überfallene Lager wird nicht sofort wieder angeboten. */
+export function nextRaidCampId(lastCampId: string | null | undefined): RaidCampId {
+  if (lastCampId === 'neon-lager') return 'linden-lager';
+  if (lastCampId === 'linden-lager') return 'neon-lager';
+  return 'neon-lager';
+}
+
+export function raidObjective(
+  camp: RaidCampDef,
+  stage: RaidStage,
+  guardsDefeated = 0,
+  guardsRequired = RAID_GUARDS,
+): { x: number; z: number; label: string } {
+  if (stage === 'scout') return { x: camp.scout.x, z: camp.scout.z, label: camp.scout.label };
+  if (stage === 'assault') {
+    return {
+      x: camp.x,
+      z: camp.z,
+      label: `${camp.name} stürmen – Wachen ${Math.min(guardsDefeated, guardsRequired)}/${guardsRequired}`,
+    };
+  }
+  if (stage === 'loot') return { x: camp.x, z: camp.z, label: `${camp.name} – Beute nehmen` };
+  return { x: camp.escape.x, z: camp.escape.z, label: camp.escape.label };
+}
+
+export function nextRaidStage(stage: RaidStage): RaidStage | null {
+  const index = RAID_STAGES.indexOf(stage);
+  return index >= 0 && index < RAID_STAGES.length - 1 ? RAID_STAGES[index + 1]! : null;
+}
+
+export function raidRadioLine(stage: RaidStage, camp: RaidCampDef): string {
+  const gang = GANGS[camp.gangId];
+  if (stage === 'scout') return `Funk: „Kundschafte ${camp.name} aus – der Marker sitzt am Lagerrand der ${gang.name}.“`;
+  if (stage === 'assault') return `Funk: „Du bist am ${camp.name}. Setz ${RAID_GUARDS} Wachen der ${gang.name} außer Gefecht.“`;
+  if (stage === 'loot') return `Funk: „Lager ist ruhig. Nimm die Beute und verschwinde.“`;
+  return `Funk: „Beute gesichert! Raus zum Fluchtpunkt, bevor die ${gang.name} aufwacht.“`;
+}
+
+export const RAID_RADIO_SUCCESS = 'Funk: „Saubere Arbeit. Lohn ist unterwegs.“';
+export const RAID_RADIO_FAILED = 'Funk: „Überfall abgebrochen. Wir versuchen es später nochmal.“';
+
 /* ------------------------------------------------------------------ Balance / Kampfwerte */
 
 export const RESPECT_MIN = -100;
@@ -256,6 +380,7 @@ export const RESPECT_CAR_DESTROY = -4;
 export const RESPECT_DEFENSE_WIN = -4;
 export const RESPECT_CAPTURE_OWNER = -25;
 export const RESPECT_CAPTURE_OTHER = 5;
+export const RESPECT_RAID_CAMP = -10;
 
 /** Anzahl Bandenmitglieder, die im Revier besiegt werden müssen. */
 export const TAKEOVER_KILLS_REQUIRED = 4;
@@ -268,6 +393,8 @@ export const CAPTURE_REWARD = 150;
 /** Aktive Bandenmitglieder (gesamt und pro Revier) – eng begrenzt für Handy-FPS. */
 export const GANG_MAX_ACTIVE_MEMBERS = 16;
 export const GANG_PATROL_MEMBERS = 3;
+/** In einem eigenen Revier sind weniger Feinde unterwegs. */
+export const GANG_OWNED_PATROL_MEMBERS = 1;
 export const GANG_ASSAULT_SQUAD = TAKEOVER_KILLS_REQUIRED;
 /** Innerhalb dieses Radius um ein Revier werden Mitglieder/Autos simuliert. */
 export const GANG_ACTIVE_RADIUS = 150;
@@ -301,12 +428,19 @@ export const INCOME_MAX_PER_TICK = INCOME_PER_TERRITORY * TERRITORY_IDS.length;
 /** Zusätzliche Abkühlung der Fahndung pro Sekunde im eigenen Revier. */
 export const OWNED_HEAT_COOL_BONUS = 0.9;
 
-/** Rückeroberung: frühestens nach 5 Minuten Spielzeit, kleine Welle, 80 s Zeit. */
-export const RETALIATION_DELAY_SEC = 300;
+/** Rückeroberung: nach 3 Spieltagen versucht die Bande, ein Revier zurückzuholen (Wellen). */
+export const RETALIATION_DELAY_SEC = GAME_DAY_SEC * 3;
 export const RETALIATION_WAVE_SIZE = 3;
+export const RETALIATION_WAVE_COUNT = 2;
 export const RETALIATION_WAVE_SEC = 80;
 export const RETALIATION_TRIGGER_RADIUS = 115;
 export const RETALIATION_CANCEL_RADIUS = 230;
+
+/** Wellengröße: jede weitere Welle hat einen Angreifer mehr. */
+export function retaliationWaveSize(waveIndex: number): number {
+  const safe = Math.max(0, Math.floor(Number.isFinite(waveIndex) ? waveIndex : 0));
+  return RETALIATION_WAVE_SIZE + safe;
+}
 
 /* ------------------------------------------------------------------ Speicher (additiv) */
 
@@ -320,6 +454,10 @@ export interface TerritorySave {
   lastIncomeAt: number;
   /** Spielzeit (s), ab der die Bande zurückerobern darf (0 = nie). */
   retakeAt: number;
+  /** Einfluss der Bande (0..100). Bei 0 gehört das Revier dem Spieler. */
+  gangInfluence: number;
+  /** Einfluss des Spielers (0..100). */
+  playerInfluence: number;
 }
 
 export interface GangSave {
@@ -332,10 +470,15 @@ export interface GangSave {
   contractsDone: number;
   contractsFailed: number;
   defenseWins: number;
+  /** Überfälle auf Bandenlager (ab v6.1). */
+  raidsDone: number;
+  raidsFailed: number;
+  groupsRouted: number;
+  lastRaidCampId: string | null;
 }
 
 export function defaultTerritorySave(): TerritorySave {
-  return { owner: 'gang', capturedAt: 0, lastIncomeAt: 0, retakeAt: 0 };
+  return { owner: 'gang', capturedAt: 0, lastIncomeAt: 0, retakeAt: 0, gangInfluence: INFLUENCE_MAX, playerInfluence: 0 };
 }
 
 export function createDefaultGangSave(): GangSave {
@@ -352,6 +495,10 @@ export function createDefaultGangSave(): GangSave {
     contractsDone: 0,
     contractsFailed: 0,
     defenseWins: 0,
+    raidsDone: 0,
+    raidsFailed: 0,
+    groupsRouted: 0,
+    lastRaidCampId: null,
   };
 }
 
@@ -383,13 +530,36 @@ export function sanitizeGangSave(raw: unknown): GangSave {
     const entry = asRecord(territoriesRaw[id]);
     const owner: TerritoryOwner = entry.owner === 'player' ? 'player' : 'gang';
     const capturedAt = Math.round(clampNumber(entry.capturedAt, 0, 0, 1e9));
+    // Altbestand ohne Einfluss: Besitz leitet den Einfluss ab (Spieler = 0/100, Bande = 100/0).
+    const hasGangInfluence = typeof entry.gangInfluence === 'number' && Number.isFinite(entry.gangInfluence);
+    const hasPlayerInfluence = typeof entry.playerInfluence === 'number' && Number.isFinite(entry.playerInfluence);
+    let gangInfluence = hasGangInfluence
+      ? Math.round(clampNumber(entry.gangInfluence, owner === 'player' ? 0 : INFLUENCE_MAX, 0, INFLUENCE_MAX))
+      : owner === 'player'
+        ? 0
+        : INFLUENCE_MAX;
+    let playerInfluence = hasPlayerInfluence
+      ? Math.round(clampNumber(entry.playerInfluence, owner === 'player' ? INFLUENCE_MAX : 0, 0, INFLUENCE_MAX))
+      : owner === 'player'
+        ? INFLUENCE_MAX
+        : 0;
+    if (owner === 'player') {
+      gangInfluence = 0;
+      playerInfluence = Math.max(1, playerInfluence);
+    } else {
+      gangInfluence = Math.max(1, gangInfluence);
+      playerInfluence = Math.min(INFLUENCE_MAX - 1, playerInfluence);
+    }
     territories[id] = {
       owner,
       capturedAt: owner === 'player' ? capturedAt : 0,
       lastIncomeAt: owner === 'player' ? Math.round(clampNumber(entry.lastIncomeAt, capturedAt, 0, 1e9)) : 0,
       retakeAt: owner === 'player' ? Math.round(clampNumber(entry.retakeAt, 0, 0, 1e9)) : 0,
+      gangInfluence,
+      playerInfluence,
     };
   }
+  const lastRaidRaw = source.lastRaidCampId;
   return {
     respect,
     territories,
@@ -399,6 +569,10 @@ export function sanitizeGangSave(raw: unknown): GangSave {
     contractsDone: Math.round(clampNumber(source.contractsDone, 0, 0, 1e6)),
     contractsFailed: Math.round(clampNumber(source.contractsFailed, 0, 0, 1e6)),
     defenseWins: Math.round(clampNumber(source.defenseWins, 0, 0, 1e6)),
+    raidsDone: Math.round(clampNumber(source.raidsDone, 0, 0, 1e6)),
+    raidsFailed: Math.round(clampNumber(source.raidsFailed, 0, 0, 1e6)),
+    groupsRouted: Math.round(clampNumber(source.groupsRouted, 0, 0, 1e6)),
+    lastRaidCampId: isRaidCampId(lastRaidRaw) ? lastRaidRaw : null,
   };
 }
 
@@ -501,6 +675,8 @@ export function claimTerritoryInSave(
         capturedAt: now,
         lastIncomeAt: now,
         retakeAt: now + RETALIATION_DELAY_SEC,
+        gangInfluence: 0,
+        playerInfluence: INFLUENCE_MAX,
       },
     },
   };
@@ -564,7 +740,12 @@ export function applyRetaliationResult(
       defenseWins: save.defenseWins + 1,
       territories: {
         ...save.territories,
-        [territoryId]: { ...save.territories[territoryId], retakeAt: now + RETALIATION_DELAY_SEC },
+        [territoryId]: {
+          ...save.territories[territoryId],
+          retakeAt: now + RETALIATION_DELAY_SEC,
+          gangInfluence: 0,
+          playerInfluence: applyInfluenceCap(save.territories[territoryId].playerInfluence + INFLUENCE_DELTAS.defenseWin.player),
+        },
       },
     };
   }
@@ -714,4 +895,90 @@ export function contractRespectDelta(offer: ContractOfferDef): Array<{ gangId: G
   ];
   if (offer.rivalGangId) list.push({ gangId: offer.rivalGangId, delta: RESPECT_RIVAL_CONTRACT });
   return list;
+}
+
+/* ------------------------------------------------------------------ Einfluss-Kontrolle (v6.1) */
+
+export function applyInfluenceCap(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.round(Math.min(INFLUENCE_MAX, Math.max(0, value)));
+}
+
+export interface InfluenceResult {
+  save: GangSave;
+  gangInfluence: number;
+  playerInfluence: number;
+  /** Wahr, wenn der Einfluss der Bande in diesem Schritt auf 0 gefallen ist. */
+  captured: boolean;
+}
+
+/**
+ * Einfluss-Änderung in einem Revier: senkt den Banden-Einfluss, hebt den Spieler-Einfluss.
+ * Fällt der Banden-Einfluss auf 0 (oder darunter), gehört das Revier dem Spieler
+ * (Übernahme inkl. Respekt, Zähler und Rückeroberungs-Frist).
+ */
+export function applyInfluenceEvent(
+  save: GangSave,
+  territoryId: TerritoryId,
+  kind: InfluenceEventKind,
+  nowSec: number,
+): InfluenceResult {
+  const entry = save.territories[territoryId];
+  if (!entry) return { save, gangInfluence: 0, playerInfluence: 0, captured: false };
+  const delta = INFLUENCE_DELTAS[kind] ?? { gang: 0, player: 0 };
+  if (entry.owner === 'player') {
+    const playerInfluence = applyInfluenceCap(entry.playerInfluence + Math.max(0, delta.player));
+    const next: GangSave = {
+      ...save,
+      territories: {
+        ...save.territories,
+        [territoryId]: { ...entry, owner: 'player', gangInfluence: 0, playerInfluence: Math.max(1, playerInfluence) },
+      },
+    };
+    return { save: next, gangInfluence: 0, playerInfluence: Math.max(1, playerInfluence), captured: false };
+  }
+  const gangInfluence = applyInfluenceCap(entry.gangInfluence + delta.gang);
+  const playerInfluence = Math.min(INFLUENCE_MAX - 1, applyInfluenceCap(entry.playerInfluence + Math.max(0, delta.player)));
+  if (gangInfluence <= 0) {
+    const claimed = claimTerritoryInSave(save, territoryId, nowSec);
+    const capturedEntry: TerritorySave = { ...claimed.territories[territoryId], gangInfluence: 0, playerInfluence: INFLUENCE_MAX };
+    return {
+      save: { ...claimed, territories: { ...claimed.territories, [territoryId]: capturedEntry } },
+      gangInfluence: 0,
+      playerInfluence: INFLUENCE_MAX,
+      captured: true,
+    };
+  }
+  const next: GangSave = {
+    ...save,
+    territories: {
+      ...save.territories,
+      [territoryId]: { ...entry, gangInfluence, playerInfluence },
+    },
+  };
+  return { save: next, gangInfluence, playerInfluence, captured: false };
+}
+
+/** Erfolgreicher Überfall: Einfluss-Verlust im Revier, Respekt-Verlust, Zähler und letztes Lager. */
+export function applyRaidVictory(save: GangSave, campId: string, nowSec: number): InfluenceResult {
+  const camp = raidCampById(campId);
+  if (!camp) {
+    const entry = save.territories.kronenmarkt;
+    return { save, gangInfluence: entry.gangInfluence, playerInfluence: entry.playerInfluence, captured: false };
+  }
+  const result = applyInfluenceEvent(save, camp.territoryId, 'raid', nowSec);
+  const respect = { ...result.save.respect };
+  respect[camp.gangId] = applyRespect(respect[camp.gangId], RESPECT_RAID_CAMP);
+  const next: GangSave = {
+    ...result.save,
+    respect,
+    raidsDone: result.save.raidsDone + 1,
+    lastRaidCampId: camp.id,
+  };
+  return { ...result, save: next };
+}
+
+/** Fehlgeschlagener/abgebrochener Überfall: nur der Fehlversuch wird gezählt. */
+export function applyRaidFailure(save: GangSave): GangSave {
+  return { ...save, raidsFailed: save.raidsFailed + 1 };
 }

@@ -9,7 +9,7 @@ import type { WeaponId } from '../core/events';
 export const GAME_TITLE = 'WEB GTA';
 export const GAME_SUBTITLE = 'NEON BAY';
 /** Spielversion (sichtbar im Start- und Pausenmenü); pro Update-Chat +0.1. */
-export const WEBGTA_VERSION = 'v6.0';
+export const WEBGTA_VERSION = 'v6.1';
 export const GAME_TAGLINE = 'Open-World-Action in Neon Bay';
 
 /** Fiktive Waffennamen – identisch mit player/playerConfig.ts. */
@@ -257,6 +257,7 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Notdienste', 'Handy → Notruf: 110 Polizei, 112 Feuerwehr (löscht brennende Autos/Mülltonnen) oder Krankenwagen (Sanitäter versorgen dich). Du kannst Feuerwehrauto und Krankenwagen selbst fahren und verdienst dabei Geld.'],
       ['Freizeit: Mini-Spiele (ab v4.6)', 'Vier Orte in der Stadt: Neon Bowl (Bowling, 3 Frames gegen Lena, Ziel/Spin/Kraftbalken), Kneipe Zum Rostigen Anker (Darts 301 gegen Kai, bewegtes Fadenkreuz), Billiardclub Alte Münze (6 Kugeln in 75 s einlochen), Pixel-Palast (Arcade Ufo-Jagd, 60 s, Highscore). An der Theke bzw. Dartscheibe E drücken bzw. Knopf tippen, Einsatz 0/20/50/100 $ wählen, spielen, Ergebnis und Rekord speichern. Abbruch im Spiel erstattet den Einsatz.'],
       ['Eigene Firmen (ab v5.6)', 'Sechs Betriebe kaufen: Kiosk (Palmenhain), Imbiss (Lagunenbucht), Waschanlage (Lindenhof), Werkstatt (Eisenkai), Pfandleihe (Altstadt), Nachtclub (Neon Strip). Knopf „Firmen“ rechts oder Firmen-Tresen im Betrieb (E/AKTION): kaufen, in zwei Stufen ausbauen, Tagesertrag abholen. Tagesertrag kommt beim Tageswechsel dazu, wird aber nicht still gutgeschrieben – beim Betreten des eigenen Betriebs oder über „Abholen“ einsammeln. Einmal pro Tag am Tresen die Aufgabe machen (Waren auffüllen, Kunden bedienen, Kasse leeren, 10–16 s), sonst gibt es an dem Tag weniger Geld.'],
+      ['Banden, Reviere & Lager-Überfälle (ab v6.1)', 'Drei Banden: Kronenjungs (Altstadt), Neonkobras (Neon Strip), Lindenwölfe (Lindenpark) – eigene Farben, Autos und Waffen. Betrittst du ihr Revier, erkennen sie dich; machst du Ärger, greifen sie an. Jedes Revier hat einen Einfluss-Wert: Kämpfe, vertriebene Gruppen (2 Patrouillen erledigen) und Überfälle auf Bandenlager senken den Banden-Einfluss und heben deinen. Bei 0 gehört das Revier dir: weniger Feinde und alle 3 Minuten Spielzeit 90 $ Einnahmen. Zwei Lager (Neon Strip, Lindenpark): am Lager E drücken oder „Überfall planen“ – erst auskundschaften (Marker), dann reingehen, Wachen ausschalten, Beute nehmen und raus zum Fluchtpunkt. Funk begleitet, es gibt 650 $ Lohn, und der nächste Überfall ist im anderen Lager möglich. Nach 3 Spieltagen versucht die Bande, ein eigenes Revier in 2 Wellen zurückzuholen – verteidige es. Die Polizei reagiert auf Kämpfe wie im freien Spiel; in Story-Missionen bleibt sie aus.'],
       ['Nebenjobs Runde 2 (ab v4.2)', 'Handy → Missionen oder Startmarker: Fahrdienst (eigenes Auto oder Miet-Taxi, Trinkgeld, Streik/Sturm), Rettungsdienst (Krankenwagen, EKG-Rhythmus mit E/TAKT tippen, ins Krankenhaus), Feuerwehr (Feuerwehrauto, Wasserwerfer, Hindernis räumen, Person retten), Fischer-Lieferant am Kiefernsee (Pickup, Netze/Kisten, Schmugglerfund). Nach 3 Erfolgen pro Stufe gibt es ein Zertifikat und mehr Lohn (Stufe 1–3).'],
     ],
   },
