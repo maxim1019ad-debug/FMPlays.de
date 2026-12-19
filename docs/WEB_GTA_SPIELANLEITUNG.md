@@ -232,7 +232,7 @@ nächsten Missionsstart.
   hell auf. Der Teleport kostet kein Leben und keinen Schaden; die Mission läuft danach normal
   weiter. Das Navi führt dich dann wie gewohnt vom Start zum Ziel. Das geht auch bei Kapitel- und
   Beat-Zielen und wenn du im Story-Modus zurück ins freie Spiel gehst.
-- **Spielversion:** Im Start- und Pausenmenü steht die Version **v3.4**.
+- **Spielversion:** Im Start- und Pausenmenü steht die Version **v3.5**.
 - **Taste B** öffnet und schließt die große Karte.
 
 ## Begehbare Gebäude
@@ -1250,3 +1250,51 @@ Das Pausenmenü ist jetzt in **5 Tabs** geteilt; „Weiter“ oben rechts setzt 
 - **Einstellungen:** Grafikstufe, Lautstärke-Regler, Touch-Bedienung, Kamera-/Lenkempfindlichkeit, Zielhilfe und Vibration gebündelt.
 - **Speichern/Laden:** „Spielstand speichern“, „Letzten Spielstand laden“, Story fortsetzen, Enden-Galerie, Multiplayer und „Neustart“ mit Bestätigung.
 - **Screenshots (Handy):** `docs/webgta-safehouse-garage-*.png`, `docs/webgta-safehouse-outfits-*.png`, `docs/webgta-safehouse-pause-*.png` (je 390x844 und 844x390).
+
+## Landregion Kiefernbrunn (ab v3.5)
+
+Westlich von Neon Bay liegt jetzt das Dorf **Kiefernbrunn** mit Bauernhof, Scheune/Hofladen,
+Dorfkneipe, Kapelle, Wohnhäusern, Tankstelle/Raststätte und Feldern. Die Welt ist nach Westen
+größer (x von −1500 bis 800). Karte, Minimap, Navi, Pause-Karte und die Wegpunkt-Funktion der
+Pause-Karte decken die neuen Gebiete ab.
+
+### Anfahrt
+- **Vom Stadtring (Norden):** Auf der Ringautobahn nach Westen bis zur Ausfahrt bei z = −560.
+  Die **Landstraße** führt direkt ins Dorf (Kiefernbrunn) und weiter zur Küste.
+- **Von der Südseite:** Auf der Ost-West-Straße bei z = 160 nach Westen. Die **Küstenstraße**
+  verbindet die Stadt mit der Klippenküste. Von dort geht es über die **Waldstraße** nach Norden
+  zum Dorf und zum See.
+- **Mit dem Navi:** Ziel auf der Karte antippen (z. B. Dorf Kiefernbrunn, Aussichtspunkt,
+  Klippenstrand, Raststätte). Die Route nutzt die Landstraßen automatisch.
+
+### Was es zu sehen und zu tun gibt
+- **Dorf Kiefernbrunn:** Dorfplatz mit Brunnen, Kapelle, Bauernhaus, Wohnhäuser, Ortsschilder.
+  Auf der Weide stehen Kühe und Schafe, im Dorf laufen Leute und ein Hofhund.
+- **Bauernhof & Hofladen (betretbar):** Die Scheune an der Hofeinfahrt. Drinnen: Bäuerin Marta
+  und Knecht Jonas mit Tipps. Theme „barn“ (Holzbalken, Stroh, Regale).
+- **Dorfkneipe „Kiefernbrunner Stube“ (betretbar):** Wirt Otto und Bedienung Henni. Tipps zu
+  Hofkisten, Aussichtspunkt und Küste.
+- **Raststätte an der Landstraße (betretbar):** Pächterin Nele und Tankwart Timur. Tipp: Kaffee,
+  Snacks und Landkarte.
+- **Kiefernsee mit Steg und Boot:** Im Westen des Dorfes, Angeln/Aussicht am Steg.
+- **Aussichtspunkt auf dem Hügel:** Bank und Schild auf dem Berg bei (−1125, −744). Dort steht
+  auch eine Hofkiste.
+- **Klippenküste mit Strand:** Im Süden bei z ≈ 650–716, Sandstrand, Klippen und Klippenstraße.
+- **Hofkisten (Nebenaufgabe):** 5 Kisten im Dorf und an der Küste einsammeln (je 60 $,
+  alle 5 zusammen +300 $ Bonus). Gefundene Kisten bleiben im Spielstand gespeichert.
+- **Kurierjob:** Bei „Kurier“ ist jetzt auch ein Paket-Stopp in Kiefernbrunn dabei.
+- **Landverkehr:** Pickups, Traktoren, Kleinbus und LKW fahren auf dem Rundkurs
+  Landstraße → Dorf → See → Küstenstraße → Waldstraße. Wanderer laufen auf den Wegen.
+
+### Geräusche und Grafikstufen
+- Auf dem Land hört man Wind, Vögel (tags), Wasser am See und an der Küste und Grillen (nachts).
+  Die Lautstärke folgt dem Ambience-Regler in den Einstellungen.
+- **Niedrig:** weniger Bäume (nur Fern-LOD), 4 Wanderer, 3 Fahrzeuge, keine Vogelrufe.
+- **Mittel/Hoch/Ultra:** mehr Bäume mit Nah-LOD rund ums Dorf, alle 8 Wanderer und 6 Fahrzeuge.
+
+### Neue Tasten/Tipps
+- **B** öffnet die große Karte: links siehst du jetzt den **Landkreis Kiefernbrunn** mit Feldern,
+  Wald, See, Strand und Dorfgebäuden. Die Karte heißt jetzt „Neon Bay & Kiefernbrunn“.
+- **Hofkisten** erscheinen als kleine Kisten mit Licht; einfach hingehen.
+- **Türen** der drei neuen Gebäude haben ein Schild (Hofladen, Stube, Rast) – mit **E** (Handy:
+  Aktionsknopf) hineingehen, im Raum mit **E** wieder hinaus.

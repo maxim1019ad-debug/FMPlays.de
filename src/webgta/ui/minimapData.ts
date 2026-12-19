@@ -106,6 +106,8 @@ export interface MinimapData {
   areas?: readonly MinimapArea[];
   /** Optional: markante Wahrzeichen. */
   landmarks?: readonly { id: string; kind: string; x: number; z: number }[];
+  /** Optional: Wasserflächen als Ellipsen (z. B. Kiefernsee). */
+  waterBodies?: readonly { x: number; z: number; rx: number; rz: number; color?: string }[];
   colors?: {
     background?: string;
     poi?: Readonly<Record<string, string>>;

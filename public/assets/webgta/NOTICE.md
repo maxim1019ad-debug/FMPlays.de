@@ -284,3 +284,10 @@ sind sauber aus Three.js-Grundkörpern gebaut (`src/webgta/player/PlayerRig.ts`)
 in der `AudioEngine` synthetisiert, alle Effekte (Mündungsfeuer, Hülsen, Einschusslöcher,
 Trefferfeedback, Bogenanzeige) entstehen im Code. Der Laden Ammu-Neon und der Schießstand sind
 Texturen/Modelle aus dem Spielcode. Alles steht wie der übrige Spielcode unter CC0 1.0.
+
+## Landregion Kiefernbrunn (v3.3)
+
+Für die Landregion (Dorf, Gebäude, Bäume, Tiere, Fahrzeuge, Terrain, Geräusche) wurden **keine
+neuen Assets** hinzugefügt. Alle Modelle entstehen als Code-Geometrie (Three.js), die Geräusche
+(Wind, Vögel, Wasser, Grillen) werden per Web Audio synthetisiert. Die bestehenden CC0-Quellen
+oben gelten unverändert weiter.

@@ -29,10 +29,10 @@ import { SIGNAL_TIMING, getOutgoingLanes, getRoadGraph, getSignalGroupColor, get
 import { ChunkStreamer } from './streamer';
 import { AssetLibrary } from './assets';
 
-test('Stadtplan: 1600 m, 7 Distrikte (4 alt + 3 neu), Raster und Ringautobahn', () => {
+test('Stadtplan: 1600 m, 8 Distrikte (4 alt + 3 neu + Land), Raster und Ringautobahn', () => {
   assert.equal(WORLD_SIZE, 1600);
   assert.equal(CHUNK_SIZE * CHUNKS_PER_SIDE, 1600);
-  assert.equal(DISTRICT_IDS.length, 7);
+  assert.equal(DISTRICT_IDS.length, 8);
   assert.notEqual(DISTRICTS.downtown.mapFill, DISTRICTS.beach.mapFill);
   assert.equal(districtAt(-100, -100), 'downtown');
   assert.equal(districtAt(100, -100), 'residential');
@@ -42,6 +42,9 @@ test('Stadtplan: 1600 m, 7 Distrikte (4 alt + 3 neu), Raster und Ringautobahn', 
   assert.equal(districtAt(0, -700), 'altstadt');
   assert.equal(districtAt(-700, 0), 'wohnpark');
   assert.equal(districtAt(700, -100), 'neonstrip');
+  // Landregion westlich der Stadt.
+  assert.equal(districtAt(-1100, -500), 'land');
+  assert.equal(districtAt(-1000, 600), 'land');
   assert.equal(roadWidthAt(640), 8);
   assert.equal(roadWidthAt(-720), 8);
   // Ringautobahn (20 m) und Hauptstraßen (14 m) / Seitenstraßen (8 m)
@@ -135,15 +138,18 @@ test('Straßengraph: Knoten, Kanten, Spuren mit Waypoints, Haltelinien und Ampel
       // Waypoints laufen in Fahrtrichtung und unterscheiden sich
       const start = lane.waypoints[0]!;
       const end = lane.waypoints[2]!;
-      assert.ok(Math.hypot(end.x - start.x, end.z - start.z) > 30);
-      assert.equal(lane.signalGroup, edge.axis === 'x' ? 'ew' : 'ns');
-      if (edge.kind !== 'collector') assert.ok(lane.stopLine !== null, 'Haltelinie an ampelgeregelter Kreuzung');
+      const isRural = edge.kind === 'rural' || edge.kind === 'track';
+      if (!isRural) {
+        assert.ok(Math.hypot(end.x - start.x, end.z - start.z) > 30);
+        assert.equal(lane.signalGroup, edge.axis === 'x' ? 'ew' : 'ns');
+        if (edge.kind !== 'collector') assert.ok(lane.stopLine !== null, 'Haltelinie an ampelgeregelter Kreuzung');
+      }
       // Spuren derselben Richtung liegen seitlich versetzt
     }
     const offsets = edge.lanesForward.map((l) => l.lateralOffset);
     if (offsets.length === 2) assert.notEqual(offsets[0], offsets[1]);
-    // Rings und Hauptstraßen haben 2 Spuren je Richtung, Seitenstraßen 1
-    assert.equal(edge.lanesForward.length, edge.kind === 'collector' ? 1 : 2);
+    // Rings und Hauptstraßen haben 2 Spuren je Richtung, Seitenstraßen und Landwege 1
+    assert.equal(edge.lanesForward.length, edge.kind === 'collector' || edge.kind === 'rural' || edge.kind === 'track' ? 1 : 2);
   }
   // Knoten mit Ampel haben Signalgruppen, Seitenstraße × Seitenstraße nicht
   const nodeSignal = graph.nodeById.get('n_0_0')!;
@@ -227,7 +233,7 @@ test('Chunk-Streamer: lädt im Radius, entlädt außerhalb und ruft dispose()', 
 
 test('Minimap-Daten: Straßen, Distrikt-Farben und wichtige Orte', () => {
   const data = getMinimapData();
-  assert.equal(data.districts.length, 7);
+  assert.equal(data.districts.length, 8);
   assert.ok(data.roads.length >= 30);
   assert.ok(data.roads.every((r) => r.width > 0 && r.color.startsWith('#')));
   assert.equal(data.world.size, 1600);

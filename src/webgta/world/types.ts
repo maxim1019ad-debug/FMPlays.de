@@ -7,12 +7,13 @@ export type DistrictId =
   | 'beach'
   | 'altstadt'
   | 'wohnpark'
-  | 'neonstrip';
+  | 'neonstrip'
+  | 'land';
 
 /** 'x' = Straße verläuft entlang der X-Achse (Ost-West), 'z' = entlang der Z-Achse (Nord-Süd). */
 export type RoadAxis = 'x' | 'z';
 
-export type RoadKind = 'ring' | 'arterial' | 'collector';
+export type RoadKind = 'ring' | 'arterial' | 'collector' | 'rural' | 'track';
 
 export type SignalGroup = 'ns' | 'ew';
 

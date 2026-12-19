@@ -1,4 +1,4 @@
-// Browser-Test Polizei/Justiz/Notdienste (v3.4):
+// Browser-Test Polizei/Justiz/Notdienste (v3.5):
 // - Gefängnis-Ablauf: Verhaftung, Szene, Zelle, Ausbruch (Lüftungsschacht), Strafe absitzen mit Geldstrafe
 // - Notruf-App (110/112), Feuerwehr löst Brand, Spieler fährt Feuerwehrauto und bekommt Belohnung
 // - SWAT ab 5 Sternen, kein JS-Fehler, Screenshots in docs/ (390x844 und 844x390)
@@ -58,7 +58,7 @@ async function runViewport(browser, label, viewport, mobile) {
   const { ctx, page, logs } = await openPage(browser, viewport, mobile);
 
   const version = await page.evaluate(() => document.querySelector('.wg-menu-version')?.textContent?.trim() ?? '');
-  check(`${label}: Startmenü zeigt v3.4`, version === 'v3.4', version);
+  check(`${label}: Startmenü zeigt v3.5`, version === 'v3.5', version);
   await startGame(page);
 
   // ---------------- Gefängnis: Verhaftung → Szene → Zelle → Ausbruch ----------------

@@ -184,6 +184,18 @@ const PALETTES: Readonly<Record<InteriorTheme, RoomPalette>> = {
     floor: 0x3a2a2a, wall: 0x4a1f1f, ceiling: 0x241414, accent: 0xff8a5c,
     counter: 0x5a2a1a, counterTop: 0xff8a5c, light: 0xffe2c8, uniform: 0x8a2f1a, skin: 0xe4b48d,
   },
+  barn: {
+    floor: 0x8a6a44, wall: 0x7a4a2a, ceiling: 0x3a2414, accent: 0xd9a441,
+    counter: 0x5a3a22, counterTop: 0xd9a441, light: 0xffe6b8, uniform: 0x3f6b3a, skin: 0xe0b089,
+  },
+  inn: {
+    floor: 0x6a4326, wall: 0xe6d6b8, ceiling: 0x3a2414, accent: 0xffb347,
+    counter: 0x4a2f1c, counterTop: 0xffb347, light: 0xffd9a6, uniform: 0x8a2f3a, skin: 0xdcab86,
+  },
+  rasthof: {
+    floor: 0xd8dde0, wall: 0xf0f2ee, ceiling: 0xf4f6f2, accent: 0x7dffb2,
+    counter: 0x2f8a5a, counterTop: 0xffffff, light: 0xffffff, uniform: 0x2f8a5a, skin: 0xe2b18a, tile: true,
+  },
 };
 
 const sharedWindowTextures = new Map<string, THREE.CanvasTexture>();
@@ -1055,6 +1067,109 @@ function buildRoom(def: InteriorDef): BuiltInterior {
       const cinSign = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.1), new THREE.MeshBasicMaterial({ map: cinTex, toneMapped: false }));
       cinSign.position.set(0, h - 0.68, -halfD + 0.14);
       scene.add(cinSign);
+      break;
+    }
+    case 'barn': {
+      // Scheune/Hofladen: Heuballen, Holzkisten, Regale mit Hofprodukten
+      const hayMat = standard(0xd9b85a, 0.95, 0);
+      for (let i = 0; i < 3; i += 1) {
+        addProp(1.1, 0.8, 0.8, halfW - 1.4, -2.2 + i * 1.0, hayMat);
+        addProp(1.1, 0.8, 0.8, halfW - 2.7, -1.8 + i * 1.0, hayMat);
+      }
+      const crateMat = standard(0x9a6a3a, 0.85, 0.05);
+      const productColors = [0xe74c3c, 0xf1c40f, 0x2ecc71, 0xf5f0e0, 0xe67e22, 0x8e5a2a];
+      for (const side of [-1, 1] as const) {
+        const sx = side * (halfW - 4.6);
+        addBox(scene, 2.6, 1.0, 0.9, sx, 0.5, -halfD + 0.9, crateMat);
+        solid(colliders, sx, -halfD + 0.9, 2.6, 0.9, 1.0);
+        for (let i = 0; i < 5; i += 1) {
+          addBox(scene, 0.3, 0.34, 0.3, sx - 1.0 + i * 0.5, 1.17, -halfD + 0.9, standard(productColors[(i + (side > 0 ? 2 : 0)) % productColors.length]!, 0.6, 0.05));
+        }
+      }
+      // Milchkannen an der linken Wand
+      const canMat = standard(0xc8ccd2, 0.35, 0.7);
+      for (let i = 0; i < 3; i += 1) {
+        const can = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.24, 0.62, 12), canMat);
+        can.position.set(-halfW + 1.0, 0.31, 0.4 + i * 0.6);
+        scene.add(can);
+      }
+      solid(colliders, -halfW + 1.0, 1.0, 0.8, 2.2, 0.7);
+      const barnTex = makeTextTexture(
+        [
+          { text: 'HOFLADEN KIEFERNBRUNN', size: 44, color: '#fff2d8' },
+          { text: 'Frisch vom Hof · Brot, Milch, Eier', size: 26, color: '#d9a441', weight: 700 },
+        ],
+        { width: 700, height: 160, bg: 'rgba(34, 20, 10, 0.94)', border: '#d9a441' },
+      );
+      const barnSign = new THREE.Mesh(new THREE.PlaneGeometry(4.8, 1.1), new THREE.MeshBasicMaterial({ map: barnTex, toneMapped: false }));
+      barnSign.position.set(0, h - 0.7, -halfD + 0.14);
+      scene.add(barnSign);
+      break;
+    }
+    case 'inn': {
+      // Dorfkneipe: Hocker, Fässer, Kamin und Wirtshausschild
+      const stoolMat = standard(0x7a4a2a, 0.7, 0.05);
+      for (let i = 0; i < 4; i += 1) {
+        const sx = -1.65 + i * 1.1;
+        const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.1, 14), stoolMat);
+        seat.position.set(sx, 0.72, counterZ + 0.95);
+        scene.add(seat);
+        addBox(scene, 0.08, 0.68, 0.08, sx, 0.34, counterZ + 0.95, metalMat);
+        solid(colliders, sx, counterZ + 0.95, 0.45, 0.45, 0.8);
+      }
+      const barrelMat = standard(0x5a3a22, 0.8, 0.1);
+      for (let i = 0; i < 3; i += 1) {
+        const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 1.0, 16), barrelMat);
+        barrel.position.set(-halfW + 1.0, 0.5, 0.2 + i * 0.95);
+        scene.add(barrel);
+      }
+      solid(colliders, -halfW + 1.0, 1.0, 1.0, 2.9, 1.0);
+      // Kamin an der rechten Wand
+      addBox(scene, 0.7, 1.8, 2.2, halfW - 0.5, 0.9, 0.6, standard(0x6a6460, 0.9, 0.05));
+      solid(colliders, halfW - 0.5, 0.6, 0.8, 2.3, 1.8);
+      const fire = addBox(scene, 0.1, 0.5, 0.9, halfW - 0.86, 0.55, 0.6, new THREE.MeshBasicMaterial({ color: 0xff8a3d, toneMapped: false }));
+      void fire;
+      const innTex = makeTextTexture(
+        [
+          { text: 'KIEFERNBRUNNER STUBE', size: 44, color: '#fff0d8' },
+          { text: 'Dorfkneipe · Bauernsuppe & Radler', size: 26, color: '#ffb347', weight: 700 },
+        ],
+        { width: 720, height: 160, bg: 'rgba(28, 14, 8, 0.94)', border: '#ffb347' },
+      );
+      const innSign = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.05), new THREE.MeshBasicMaterial({ map: innTex, toneMapped: false }));
+      innSign.position.set(0, h - 0.7, -halfD + 0.14);
+      scene.add(innSign);
+      break;
+    }
+    case 'rasthof': {
+      // Raststätten-Shop: Regale, Kaffeemaschine, Kühlbox, Kasse
+      const shelfMat = standard(0xe4e8ea, 0.6, 0.1);
+      const productColors = [0xe74c3c, 0xf1c40f, 0x3498db, 0x2ecc71, 0x9b59b6, 0xe67e22];
+      for (const side of [-1, 1] as const) {
+        const sx = side * (halfW - 0.9);
+        addBox(scene, 0.7, 2.0, 3.4, sx, 1.0, -1.0, shelfMat);
+        solid(colliders, sx, -1.0, 0.8, 3.4, 2.0);
+        for (let row = 0; row < 4; row += 1) {
+          for (let i = 0; i < 7; i += 1) {
+            addBox(scene, 0.16, 0.26, 0.26, sx - side * 0.42, 0.6 + row * 0.44, -2.4 + i * 0.42, standard(productColors[(i + row * 2 + (side > 0 ? 1 : 0)) % productColors.length]!, 0.55, 0.05));
+          }
+        }
+      }
+      addBox(scene, 0.8, 2.0, 1.2, halfW - 0.6, 1.0, 2.6, standard(0x8fd8ff, 0.2, 0.2));
+      solid(colliders, halfW - 0.6, 2.6, 0.9, 1.3, 2.0);
+      // Kaffeemaschine auf der Theke
+      addBox(scene, 0.7, 0.6, 0.5, -1.3, 1.42, counterZ, darkMat);
+      addBox(scene, 0.3, 0.16, 0.04, -1.3, 1.5, counterZ + 0.26, new THREE.MeshBasicMaterial({ color: 0xffb347, toneMapped: false }));
+      const rastTex = makeTextTexture(
+        [
+          { text: 'RASTSTÄTTE KIEFERNBRUNN', size: 42, color: '#eafff2' },
+          { text: 'Kaffee · Snacks · Landkarten', size: 28, color: '#7dffb2', weight: 700 },
+        ],
+        { width: 720, height: 160, bg: 'rgba(8, 22, 14, 0.94)', border: '#2fbf71' },
+      );
+      const rastSign = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 1.05), new THREE.MeshBasicMaterial({ map: rastTex, toneMapped: false }));
+      rastSign.position.set(0, h - 0.66, -halfD + 0.14);
+      scene.add(rastSign);
       break;
     }
   }

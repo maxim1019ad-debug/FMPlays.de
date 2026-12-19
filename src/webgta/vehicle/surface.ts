@@ -6,6 +6,7 @@ import {
   getBlockPlan,
   isOnRoad,
 } from '../world/cityPlan';
+import { LAND_MAX_X, ruralSurfaceAt } from '../rural/ruralPlan';
 
 /**
  * Untergrund-Erkennung für die Fahrphysik (ohne Three/DOM, testbar).
@@ -142,6 +143,11 @@ export function isIceAt(x: number, z: number): boolean {
 
 /** Untergrund ohne Wetter/Sonderfall (Straße, Gehweg, Blockfläche, Strand). */
 export function baseSurfaceAt(x: number, z: number): Exclude<SurfaceKind, 'ice'> {
+  // Landregion westlich der Stadt: Asphalt auf der Landstraße, Schotter auf Wegen/Hof, sonst Gras.
+  if (x < LAND_MAX_X) {
+    const rural = ruralSurfaceAt(x, z);
+    return rural === 'asphalt' ? 'asphalt' : rural === 'gravel' ? 'gravel' : 'grass';
+  }
   // Südband: Promenade, Strand, Wasser (Sand gilt als Schotter/Sand).
   if (x >= 0 && z >= PROMENADE_START_Z) {
     if (z <= PROMENADE_END_Z) return 'curb';

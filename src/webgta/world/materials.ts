@@ -326,6 +326,7 @@ export function createWorldMaterials(
     altstadt: concreteGround,
     wohnpark: grass,
     neonstrip: concreteGround,
+    land: grass,
   };
 
   const concrete = track(

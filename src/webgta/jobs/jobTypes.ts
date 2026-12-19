@@ -312,6 +312,7 @@ export const COURIER_STOPS: readonly JobStopDef[] = [
   { x: 280, z: 320, radius: 9, label: 'Paket: Grand Lagoon Hotel' },
   { x: -160, z: 240, radius: 8, label: 'Paket: Eisenkai' },
   { x: 320, z: 400, radius: 9, label: 'Paket: Lagunenbucht' },
+  { x: -960, z: -560, radius: 9, label: 'Paket: Kiefernbrunn' },
 ];
 export const COURIER_PICKUP_HOLD_SEC = 1.0;
 export const COURIER_PACKAGE_BASE = 110;

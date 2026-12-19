@@ -51,3 +51,4 @@ Prüft in beiden Handy-Formaten (390×844 und 844×390): Version v3.3, 6 Stunt-R
 ausschalten → 1000 $ Belohnung, Geldtransporter-Start (einmal pro Spieltag). Screenshots landen unter
 `docs/webgta-events-*.png`. Der Test braucht Playwright wie oben beschrieben; in der Freebuff-VM
 fehlen Chromium-Systembibliotheken, dann im Cloud-Browser mit `window.__webgta.citylife` prüfen.
+- `webgta-land.mjs` – Landregion Kiefernbrunn (v3.5): Fahrt Stadtring → Landstraße, Dorf, Hofkiste, Hofladen, Küste, Aussichtspunkt, große Karte; Screenshots `docs/webgta-land-*.png`.

@@ -1,4 +1,4 @@
-// Browser-Test Stadtleben (v3.4): Zufallsereignis (Ladenüberfall starten, Räuber ausschalten,
+// Browser-Test Stadtleben (v3.5): Zufallsereignis (Ladenüberfall starten, Räuber ausschalten,
 // Belohnung), Stunt-Sprung an einer Rampe, verstecktes Paket einsammeln. Zwei Handy-Formate,
 // Screenshots unter docs/. Voraussetzungen wie in e2e/README.md.
 import { chromium } from 'playwright';
@@ -43,7 +43,7 @@ async function runViewport(browser, label, viewport, mobile) {
   const shot = (name) => path.join(ROOT, 'docs', `webgta-events-${name}-${label}.png`);
 
   const version = await page.evaluate(() => document.querySelector('.wg-menu-version')?.textContent?.trim() ?? '');
-  check(`${label}: Startmenü zeigt v3.4`, version === 'v3.4', version);
+  check(`${label}: Startmenü zeigt v3.5`, version === 'v3.5', version);
 
   await page.evaluate(() => document.querySelector('.wg-start-new')?.click());
   await page.waitForFunction(() => window.__webgta.ui?.isPlaying === true, null, { timeout: 30000 });

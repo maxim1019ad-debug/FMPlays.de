@@ -28,7 +28,8 @@ export type SoundPlace =
   | 'police'
   | 'gas'
   | 'casino'
-  | 'cinema';
+  | 'cinema'
+  | 'land';
 
 export type AmbientLayerId =
   | 'city_day'
@@ -95,6 +96,7 @@ export const SOUND_PLACE_LABEL: Readonly<Record<SoundPlace, string>> = {
   gas: 'Tankstelle',
   casino: 'Casino',
   cinema: 'Kino',
+  land: 'Landkreis Kiefernbrunn',
 };
 
 export interface SoundscapeInput {
@@ -239,8 +241,16 @@ export function placeAt(
         return 'casino';
       case 'cinema':
         return 'cinema';
+      case 'landBarn':
+        return 'store';
+      case 'landInn':
+        return 'bar';
+      case 'landRast':
+        return 'gas';
     }
   }
+  // Landregion westlich der Stadt (Kiefernbrunn, See, Küste).
+  if (x < -800) return 'land';
   // Hafen (Eisenkai, Süden) und Lagune (Osten, Süden) liegen an der Wasserlinie.
   // Der Kiez liegt direkt an der Kneipe (Nordrand des Hafens).
   if (z >= 560 && x < 0) {
@@ -341,6 +351,8 @@ function basePlaceLayers(place: SoundPlace): AmbientLayerId[] {
       return ['pub_music', 'bar_crowd', 'voices', 'laughs'];
     case 'cinema':
       return ['lobby_hum', 'voices', 'laughs'];
+    case 'land':
+      return ['quiet_air', 'wind', 'voices'];
   }
 }
 
@@ -382,7 +394,7 @@ export function selectMusicMood(
   ) {
     return null;
   }
-  if (place === 'quiet' || place === 'safehouse' || place === 'lagoon') return 'quiet';
+  if (place === 'quiet' || place === 'safehouse' || place === 'lagoon' || place === 'land') return 'quiet';
   const night = nightFactor >= 0.5 || hours >= 20 || hours < 6;
   return night ? 'night' : 'day';
 }

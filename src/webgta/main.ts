@@ -50,6 +50,7 @@ import { PrisonSystem } from './police/PrisonSystem';
 import { EmergencySystem } from './emergency/EmergencySystem';
 import { findTireHit, type TireTarget } from './vehicle/tires';
 import { SaveManager, createDefaultSave, lookSensitivityFactor, type GameSave, type WeaponsSave } from './save/SaveManager';
+import { RuralAmbience } from './rural/RuralAmbience';
 import { activePlayTimeDelta, travelDelta } from './save/playStats';
 import { TrafficSystem, type PlayerVehicleInfo, type TrafficCarKind } from './traffic';
 import { TrainSystem } from './train';
@@ -313,6 +314,8 @@ async function boot(): Promise<void> {
 
   // Echte Straßenmaterialien werden bei Regen nass und glänzend.
   world.attachRain(renderer.rain);
+  // Bereits eingesammelte Hofkisten aus dem Spielstand ausblenden (additiv, alte Saves ohne rural = leer).
+  world.rural.markCollected(save.state.rural.discovered);
 
   const spawnPoint = PLAYER_START;
   const spawnGround = world.getGroundHeight(spawnPoint.x, spawnPoint.z);
@@ -1024,6 +1027,7 @@ async function boot(): Promise<void> {
   let ui: GameUi | null = null;
   let multiplayer: MultiplayerManager | null = null;
   let gameAudio: GameAudio | null = null;
+  let ruralAmbience: RuralAmbience | null = null;
   let missions: MissionSystem | null = null;
   let story: StoryDirector | null = null;
   let storyMissions: StoryMissionSystem | null = null;
@@ -1211,6 +1215,28 @@ async function boot(): Promise<void> {
       const focusX = debugCamera ? debugCamera.px : awActive ? awActive.physics.x : trainPose ? trainPose.x : activeVehicle ? activeVehicle.physics.x : playerPos.x;
       const focusZ = debugCamera ? debugCamera.pz : awActive ? awActive.physics.z : trainPose ? trainPose.z : activeVehicle ? activeVehicle.physics.z : playerPos.z;
       world.update(dt, elapsedSeconds, focusX, focusZ);
+      // Hofkisten im Landkreis: einsammeln → Geld, Ton, Meldung und Spielstand.
+      {
+        const ruralEvents = world.rural.takeEvents();
+        for (const ev of ruralEvents) {
+          if (ev.cash > 0) {
+            player.controller.addCash(ev.cash);
+            save.updatePlayer({ cash: player.controller.cash });
+            bus.emit('onCashTransaction', { label: ev.type === 'crateBonus' ? 'Hofkisten-Bonus' : 'Hofkiste', amount: ev.cash, kind: 'reward' });
+          }
+          save.updateRural({ discovered: world.rural.getCollectedIds() });
+          save.save('auto');
+          bus.emit('onNotification', {
+            text: ev.type === 'crateBonus' ? `${ev.label} – +${ev.cash} $ Bonus!` : `${ev.label} eingesammelt – +${ev.cash} $`,
+            tone: 'success',
+            durationMs: 2600,
+          });
+          audio.playPickup();
+        }
+        if (ruralAmbience) {
+          ruralAmbience.update(dt, focusX, focusZ, renderer.dayState.nightFactor, device.mobile || renderer.preset.name === 'low');
+        }
+      }
       shadowFocus.set(focusX, 0, focusZ);
       renderer.updateShadowFollow(shadowFocus);
       // Weicher Kamera-Übergang zwischen Fuß- und Fahrzeugkamera.
@@ -3081,6 +3107,8 @@ async function boot(): Promise<void> {
   };
 
   // Kleine Debug-Schnittstelle für die Konsole (nur lesend/Steuerung, kein Spielzustand).
+  ruralAmbience = new RuralAmbience(audio);
+
   (window as unknown as { __webgta?: unknown }).__webgta = {
     getInput: readInputDebug,
     // Waffen-/Ausrüstungs-Debug für Browser-Tests (v2.8).
@@ -3151,6 +3179,7 @@ async function boot(): Promise<void> {
       police: police.getDebugState(),
       prison: prison?.getDebugState() ?? null,
       emergency: emergency?.getDebugState() ?? null,
+      rural: world.rural.getDebugState(),
       survival: {
         health: player.controller.health,
         armor: player.controller.armor,
@@ -3189,6 +3218,8 @@ async function boot(): Promise<void> {
       acceptChallenge: () => citylife?.acceptChallenge() ?? false,
       dismissChallenge: () => citylife?.dismissChallenge(),
     },
+    rural: world.rural,
+    ruralAmbience,
     achievements,
     getAchievements: () => achievements?.getDebugState() ?? null,
     getStats: () => ({ ...save.state.stats, ...computeMenuStats(save.state) }),
@@ -3345,6 +3376,7 @@ async function boot(): Promise<void> {
     world.dispose();
     renderer.dispose();
     input.dispose();
+    ruralAmbience?.dispose();
     gameAudio?.dispose();
     audio.dispose();
     bus.clear();

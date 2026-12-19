@@ -4,6 +4,8 @@ import type { TextureLibrary } from '../gfx/ProceduralTextures';
 import { AssetLibrary, MODEL_BASE } from './assets';
 import { buildChunk, disposeChunk, setChunkLod, updateChunkSignals, type ChunkResources, type LoadedChunk } from './chunkBuilder';
 import { CHUNKS_PER_SIDE, CHUNK_SIZE, PLAYER_SPAWN, WATERLINE_Z, WORLD_HALF, chunkKey, getGroundHeight, type Vec2 } from './cityPlan';
+import { RuralWorld } from '../rural/RuralWorld';
+import { LAND_MIN_X, RURAL_SEA_BLOCK_Z } from '../rural/ruralPlan';
 import { ColliderWorld } from './colliders';
 import { createWorldMaterials, type WorldMaterials } from './materials';
 import { getMinimapData, type MinimapData } from './minimapData';
@@ -66,6 +68,8 @@ export class World {
   readonly colliders = new ColliderWorld();
   readonly graph: RoadGraph;
   readonly minimap: MinimapData;
+  /** Landregion Kiefernbrunn westlich der Stadt. */
+  rural!: RuralWorld;
 
   props!: DestructiblePropSystem;
   private materials!: WorldMaterials;
@@ -140,6 +144,8 @@ export class World {
 
     this.buildGlobalSurfaces();
     this.buildBoundaryColliders();
+    this.rural = new RuralWorld({ colliders: this.colliders, parent: this.root, preset: this.options.preset ?? 'medium' });
+    this.root.add(this.rural.root);
 
     this.streamer = new ChunkStreamer<LoadedChunk>({
       build: (cx, cz) => this.buildChunk(cx, cz),
@@ -219,13 +225,17 @@ export class World {
     const half = WORLD_HALF;
     const t = 8;
     const h = 20;
+    const minX = LAND_MIN_X;
     const add = (x0: number, x1: number, z0: number, z1: number): void => {
       this.colliders.add({ minX: x0, maxX: x1, minY: -2, maxY: h, minZ: z0, maxZ: z1 }, 'boundary', 'world', { id: `boundary-${x0}-${z0}` });
     };
-    add(-half - t, -half, -half - t, half + t);
+    // Westgrenze liegt jetzt am Rand der Landregion (früher bei -800, Westausfahrt ist offen).
+    add(minX - t, minX, -half - t, half + t);
     add(half, half + t, -half - t, half + t);
-    add(-half, half, -half - t, -half);
-    add(-half, half, half, half + t);
+    add(minX, half, -half - t, -half);
+    add(minX, half, half, half + t);
+    // Meeresschutz vor der Klippenküste (Landregion): Spieler bleibt am Strand.
+    add(-half, LAND_MIN_X, RURAL_SEA_BLOCK_Z, half + t);
   }
 
   /** Sichtweite in Metern setzen (Chunk-Radius wird daraus abgeleitet). */
@@ -254,6 +264,7 @@ export class World {
     this.materials?.setAnisotropy(cfg.anisotropy);
     this.materials?.setReflectionScale(cfg.materialReflection);
     this.options.textures.setAnisotropy(cfg.anisotropy);
+    this.rural?.setPreset(preset);
     const detailChanged = !!this.resources && this.resources.preset !== preset;
     if (this.resources) this.resources.preset = preset;
     if (detailChanged && this.streamer) {
@@ -300,6 +311,7 @@ export class World {
   /** Nachtfenster/Leuchtreklamen/Laternen steuern (0 = Tag, 1 = volle Nacht). */
   setNightGlow(glow: number): void {
     this.materials?.setWindowGlow(glow);
+    this.rural?.setNightGlow(glow);
   }
 
   /** Wetter auf Straße, Pfützen, Wasser und Gischt anwenden (weiche Werte 0..1). */
@@ -339,6 +351,7 @@ export class World {
     this.streamer.update(focusX, focusZ, this.radiusChunks, CHUNKS_PER_SIDE - 1, 1, focusX, focusZ);
     this.updateBuildingLods(focusX, focusZ);
     this.updateSignals(elapsedSeconds);
+    this.rural?.update(dt, elapsedSeconds, focusX, focusZ);
     this.props.update(dt);
     this.materials.updateWater(elapsedSeconds, this.weatherWind);
   }
@@ -395,6 +408,7 @@ export class World {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.rural?.dispose();
     this.streamer?.dispose();
     this.props?.dispose();
     this.colliders.clear();

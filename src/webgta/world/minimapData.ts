@@ -15,6 +15,15 @@ import {
   type PointOfInterest,
   type RoadKind,
 } from './cityPlan';
+import {
+  LAND_MIN_X,
+  RURAL_BUILDINGS,
+  RURAL_LANDMARKS,
+  RURAL_LAKE,
+  RURAL_ROADS,
+  nodePoint,
+  ruralMinimapAreas,
+} from '../rural/ruralPlan';
 
 export type { PoiKind, PointOfInterest };
 
@@ -82,7 +91,7 @@ export interface MinimapArea {
   z0: number;
   x1: number;
   z1: number;
-  kind: 'park' | 'beachPark' | 'forest' | 'plaza';
+  kind: 'park' | 'beachPark' | 'forest' | 'plaza' | 'field' | 'meadow' | 'water' | 'beach';
 }
 
 export interface MinimapData {
@@ -99,6 +108,8 @@ export interface MinimapData {
   areas: MinimapArea[];
   /** Markante Wahrzeichen (Kräne, Leuchtturm, Rettungstürme, Riesenrad). */
   landmarks: { id: string; kind: string; x: number; z: number }[];
+  /** Wasserflächen der Landregion (Kiefernsee) als Ellipsen. */
+  waterBodies?: { x: number; z: number; rx: number; rz: number; color: string }[];
   colors: {
     background: string;
     roadRing: string;
@@ -118,6 +129,8 @@ const ROAD_COLORS: Record<RoadKind, string> = {
   ring: '#f2b13c',
   arterial: '#e8e6dd',
   collector: '#9aa3ad',
+  rural: '#d9c8a3',
+  track: '#a8906a',
 };
 
 export function buildMinimapData(): MinimapData {
@@ -167,16 +180,43 @@ export function buildMinimapData(): MinimapData {
       }
     }
   }
+  for (const b of RURAL_BUILDINGS) {
+    if (b.kind === 'canopy') continue;
+    buildings.push({ x: b.x, z: b.z, w: b.w, d: b.d, kind: `rural-${b.kind}` });
+  }
+  for (const area of ruralMinimapAreas()) areas.push({ x0: area.x0, z0: area.z0, x1: area.x1, z1: area.z1, kind: area.kind });
   const landmarks = [
     ...LANDMARKS.map((lm) => ({ id: lm.id, kind: lm.kind as string, x: lm.x, z: lm.z })),
     { id: 'ferris-wheel-strand', kind: 'ferris', x: 430, z: 672 },
+    ...RURAL_LANDMARKS.map((lm) => ({ id: lm.id, kind: lm.kind, x: lm.x, z: lm.z })),
   ];
+  // Landstraßen als Liniensegmente für die Karte.
+  for (const road of RURAL_ROADS) {
+    const kind = road.surface === 'asphalt' ? 'rural' : 'track';
+    const color = ROAD_COLORS[kind];
+    for (let i = 0; i < road.nodes.length - 1; i += 1) {
+      const a = nodePoint(road.nodes[i]!);
+      const b = nodePoint(road.nodes[i + 1]!);
+      roads.push({
+        id: `rural-${road.id}-${i}`,
+        name: road.name,
+        kind: kind as RoadKind,
+        axis: Math.abs(b.x - a.x) >= Math.abs(b.z - a.z) ? 'x' : 'z',
+        x0: a.x,
+        z0: a.z,
+        x1: b.x,
+        z1: b.z,
+        width: road.width,
+        color,
+      });
+    }
+  }
 
   return {
     world: {
       size: WORLD_SIZE,
       half: WORLD_HALF,
-      minX: -WORLD_HALF,
+      minX: LAND_MIN_X,
       minZ: -WORLD_HALF,
       maxX: WORLD_HALF,
       maxZ: WORLD_HALF,
@@ -185,7 +225,7 @@ export function buildMinimapData(): MinimapData {
     districts,
     roads,
     water: {
-      x0: -WORLD_HALF,
+      x0: LAND_MIN_X,
       z0: WATERLINE_Z,
       x1: WORLD_HALF,
       z1: 790,
@@ -198,6 +238,7 @@ export function buildMinimapData(): MinimapData {
     buildings,
     areas,
     landmarks,
+    waterBodies: [{ x: RURAL_LAKE.x, z: RURAL_LAKE.z, rx: RURAL_LAKE.rx, rz: RURAL_LAKE.rz, color: '#2a7fae' }],
     colors: {
       background: '#0d1520',
       roadRing: ROAD_COLORS.ring,

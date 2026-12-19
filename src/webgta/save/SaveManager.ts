@@ -291,6 +291,21 @@ export function sanitizeAirwaterSave(raw: unknown): AirwaterSave {
   };
 }
 
+/** Landregion Kiefernbrunn (additiv, fehlt in alten Spielständen): eingesammelte Hofkisten. */
+export interface RuralSave {
+  discovered: string[];
+}
+
+export function createDefaultRuralSave(): RuralSave {
+  return { discovered: [] };
+}
+
+export function sanitizeRuralSave(raw: unknown): RuralSave {
+  const source = asRecord(raw);
+  const ids = cleanStringArray(source.discovered, 20).filter((id) => id.startsWith('kiste-'));
+  return { discovered: [...new Set(ids)] };
+}
+
 /** Justiz & Notdienste (additiv, fehlt in alten Spielständen): Gefängnis, Strafen, Einsätze. */
 export interface JusticeSave {
   arrests: number;
@@ -390,6 +405,8 @@ export interface GameSave {
   appearance: AppearanceSave;
   /** Stadtleben (ab v3.3): versteckte Pakete, Stunt-Rekorde, Event-Zähler (additiv). */
   citylife: CityLifeSave;
+  /** Landregion Kiefernbrunn: Hofkisten (additiv, ab v3.3). */
+  rural: RuralSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -690,6 +707,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     garages: createDefaultGaragesSave(),
     appearance: { outfit: 'klassik' },
     citylife: createDefaultCityLifeSave(),
+    rural: createDefaultRuralSave(),
   };
 }
 
@@ -946,6 +964,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const justice: JusticeSave = sanitizeJusticeSave(root.justice);
   // Stadtleben (additiv): alte Spielstände ohne citylife bekommen leere Paket-/Stunt-Daten.
   const citylife: CityLifeSave = sanitizeCityLifeSave(root.citylife);
+  // Landregion (additiv): alte Spielstände ohne rural bekommen eine leere Kistenliste.
+  const rural: RuralSave = sanitizeRuralSave(root.rural);
 
   // Ausrüstung + Waffen-Upgrades (additiv): alte Spielstände bekommen leere Listen.
   const equipmentRaw = asRecord(root.equipment);
@@ -990,6 +1010,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     garages,
     appearance,
     citylife,
+    rural,
   };
 }
 
@@ -1549,6 +1570,11 @@ export class SaveManager {
   /** Stadtleben (Pakete, Stunt-Rekorde, Events) additiv aktualisieren. */
   updateCitylife(patch: Partial<CityLifeSave>): void {
     this.current.citylife = sanitizeCityLifeSave({ ...this.current.citylife, ...patch });
+  }
+
+  /** Landregion-Zustand (eingesammelte Hofkisten) additiv aktualisieren. */
+  updateRural(patch: Partial<RuralSave>): void {
+    this.current.rural = sanitizeRuralSave({ ...this.current.rural, ...patch });
   }
 
   hasMetNpc(id: string): boolean {

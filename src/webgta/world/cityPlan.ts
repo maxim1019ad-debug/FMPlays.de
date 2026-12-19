@@ -1,5 +1,12 @@
 import { mulberry32 } from '../gfx/noise';
 import type { DistrictId, Rect, RoadAxis, RoadKind, Vec2 } from './types';
+import {
+  LAND_MAX_X,
+  RURAL_POIS,
+  RURAL_STUNT_RAMPS,
+  isOnRuralRoad,
+  ruralGroundHeight,
+} from '../rural/ruralPlan';
 
 export type { DistrictId, Rect, RoadAxis, RoadKind, SignalColor, SignalGroup, Vec2 } from './types';
 
@@ -122,6 +129,15 @@ export const DISTRICTS: Readonly<Record<DistrictId, DistrictDef>> = {
     accent: '#ff5fd2',
     fallbackBuilding: 0x6a4a8a,
   },
+  land: {
+    id: 'land',
+    name: 'Landkreis Kiefernbrunn',
+    tagline: 'Dorf, Bauernhof, Kiefernsee, Aussichtshügel und Klippenküste',
+    bounds: { x0: -1500, z0: -800, x1: -800, z1: 800 },
+    mapFill: '#3f5f36',
+    accent: '#cfe38a',
+    fallbackBuilding: 0xc9b18a,
+  },
 };
 
 export const DISTRICT_IDS: readonly DistrictId[] = [
@@ -132,10 +148,12 @@ export const DISTRICT_IDS: readonly DistrictId[] = [
   'altstadt',
   'wohnpark',
   'neonstrip',
+  'land',
 ];
 
 /** Stadtteil an einer Weltposition (Innenstadt ±560, Außenband: Nord = Altstadt, West = Lindenpark, Ost = Neon Strip). */
 export function districtAt(x: number, z: number): DistrictId {
+  if (x < LAND_MAX_X) return 'land';
   if (z < -RING_COORD) return 'altstadt';
   if (x < -RING_COORD) return z >= RING_COORD ? 'industrial' : 'wohnpark';
   if (x > RING_COORD) return z >= RING_COORD ? 'beach' : 'neonstrip';
@@ -900,6 +918,7 @@ export const POIS: readonly PointOfInterest[] = [
     z: 40,
     description: 'Traditionskino an der Vergnügungsmeile mit begehbarem Foyer.',
   },
+  ...RURAL_POIS,
 ];
 
 /* ------------------------------------------------------------------ Stunt-Rampen */
@@ -923,6 +942,7 @@ export const STUNT_RAMPS: readonly StuntRamp[] = [
   { id: 'stunt-altstadt', x: 280, z: -680, yaw: 0, length: 10, width: 7, height: 2.4 },
   { id: 'stunt-lindenpark', x: -680, z: 200, yaw: Math.PI / 2, length: 10, width: 7, height: 2.4 },
   { id: 'stunt-neonstrip', x: 680, z: -280, yaw: Math.PI, length: 10, width: 7, height: 2.4 },
+  ...RURAL_STUNT_RAMPS,
 ];
 
 const RAMP_BY_BLOCK: Readonly<Record<string, StuntRamp>> = (() => {
@@ -1025,6 +1045,7 @@ export function isOnPier(x: number, z: number): boolean {
 
 /** Ist (x, z) auf einer Fahrbahn (nicht Gehweg/Block)? */
 export function isOnRoad(x: number, z: number): boolean {
+  if (x < LAND_MAX_X) return isOnRuralRoad(x, z);
   const gx = Math.round(x / 80) * 80;
   const gz = Math.round(z / 80) * 80;
   const vs = verticalSpan(gx);
@@ -1041,6 +1062,7 @@ export function isOnRoad(x: number, z: number): boolean {
 export function getGroundHeight(x: number, z: number): number {
   const ramp = getRampHeight(x, z);
   if (ramp !== null) return ramp;
+  if (x < LAND_MAX_X) return ruralGroundHeight(x, z);
   if (isOnPier(x, z)) return 0.12;
   if (z >= PROMENADE_START_Z) {
     if (x >= 0) {

@@ -108,6 +108,7 @@ const SIDEWALK_TINT: Record<DistrictId, number> = {
   altstadt: 0xd8cbb4,
   wohnpark: 0xd8d2c0,
   neonstrip: 0xcfc4dc,
+  land: 0xb8b09a,
 };
 const GROUND_TINT: Record<DistrictId, number> = {
   downtown: 0xb8bcc2,
@@ -117,6 +118,7 @@ const GROUND_TINT: Record<DistrictId, number> = {
   altstadt: 0xc4b8a8,
   wohnpark: 0xc8d6b0,
   neonstrip: 0xb4aac4,
+  land: 0x8aa86a,
 };
 
 const COL = {

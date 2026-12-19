@@ -34,7 +34,7 @@ export class BigMap {
     head.className = 'wg-bigmap__head';
     const title = document.createElement('strong');
     title.className = 'wg-bigmap__title';
-    title.textContent = 'KARTE · NEON BAY';
+    title.textContent = 'KARTE · NEON BAY & KIEFERNBRUNN';
     const close = document.createElement('button');
     close.type = 'button';
     close.className = 'wg-bigmap__close';
@@ -64,8 +64,8 @@ export class BigMap {
     this.minimap = new Minimap(this.canvas, {
       size: 360,
       maxFps: 10,
-      viewSpanMeters: 1600,
-      fixedCenter: { x: 0, z: 0 },
+      viewSpanMeters: 2360,
+      fixedCenter: { x: -350, z: 0 },
     });
     this.resize();
   }

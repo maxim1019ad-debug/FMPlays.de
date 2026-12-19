@@ -22,6 +22,7 @@ import {
   roadWidthAt,
   verticalSpan,
 } from './cityPlan';
+import { isInWorldBounds } from '../rural/ruralPlan';
 import { getRoadGraph } from './roadGraph';
 import { getMinimapData } from './minimapData';
 import { INTERIORS, doorExitPosition, interiorSpawn, type InteriorId } from '../gameplay/interiorData';
@@ -50,10 +51,10 @@ class MemoryStorage {
 }
 
 test('Neue Stadtteile: 3 Außenbezirke mit Namen, Fläche und eigener Farbe in Stadtplan und Minimap', () => {
-  assert.equal(DISTRICT_IDS.length, 7);
+  assert.equal(DISTRICT_IDS.length, 8);
   const data = getMinimapData();
   const fills = new Set(data.districts.map((d) => d.fill));
-  assert.equal(fills.size, 7, 'jeder Stadtteil hat eine eigene Kartenfarbe');
+  assert.equal(fills.size, 8, 'jeder Stadtteil hat eine eigene Kartenfarbe');
   for (const id of NEW_DISTRICTS) {
     const def = DISTRICTS[id];
     assert.ok(def.name.length > 3 && def.tagline.length > 3, `${id}: Name/Slogan`);
@@ -62,6 +63,7 @@ test('Neue Stadtteile: 3 Außenbezirke mit Namen, Fläche und eigener Farbe in S
     assert.ok(md && md.name === def.name, `${id}: Name in Minimap`);
     assert.ok(md!.x1 > md!.x0 && md!.z1 > md!.z0, `${id}: Fläche`);
   }
+  assert.equal(districtAt(-1100, -500), 'land');
   assert.equal(districtAt(-40, -680), 'altstadt');
   assert.equal(districtAt(-680, -40), 'wohnpark');
   assert.equal(districtAt(680, -120), 'neonstrip');
@@ -71,6 +73,8 @@ test('Neue Stadtteile: 3 Außenbezirke mit Namen, Fläche und eigener Farbe in S
     assert.ok(b.x0 < -560 || b.x1 > 560 || b.z0 < -560, `${id}: im Außenband`);
     assert.ok(b.x0 >= -WORLD_HALF && b.x1 <= WORLD_HALF && b.z0 >= -WORLD_HALF && b.z1 <= WORLD_HALF);
   }
+  // Landregion liegt westlich außerhalb der alten 1600-m-Karte.
+  assert.ok(DISTRICTS.land.bounds.x0 < -WORLD_HALF);
 });
 
 test('Neue Straßen: Achsen, Kreuzungen, Straßenbelag und Fußgängerüberwege in den Außenbezirken', () => {
@@ -176,7 +180,7 @@ test('Minimap und POIs: neue Orte und Straßen erscheinen mit Namen', () => {
     assert.ok(poi, `POI ${id}`);
     assert.ok(poi!.name.length > 2, `POI-Name ${id}`);
     assert.ok(data.colors.poi[poi!.kind], `POI-Farbe ${poi!.kind}`);
-    assert.ok(Math.abs(poi!.x) <= WORLD_HALF && Math.abs(poi!.z) <= WORLD_HALF);
+    assert.ok(isInWorldBounds(poi!.x, poi!.z), `${id}: in der erweiterten Welt`);
     assert.equal(isOnRoad(poi!.x, poi!.z), false, `${id}: nicht auf der Fahrbahn`);
   }
   assert.ok(data.pois.length >= 15);

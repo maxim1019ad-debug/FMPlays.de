@@ -8,6 +8,7 @@ import {
   verticalSpan,
   type RoadDef,
 } from './cityPlan';
+import { RURAL_NODES, ruralGraphEdges } from '../rural/ruralPlan';
 import type { RoadAxis, RoadKind, SignalColor, SignalGroup, Vec2 } from './types';
 
 /**
@@ -271,7 +272,121 @@ function buildRoadGraph(): RoadGraph {
     }
   }
 
+  appendRuralEdges(nodes, nodeById, edges, edgeById);
+
   return { nodes, edges, nodeById, edgeById };
+}
+
+/**
+ * Hängt das Landstraßennetz (Kiefernbrunn) an den Stadtgraph an.
+ * Kanten sind gerade Abschnitte zwischen Knoten; Ampeln gibt es auf dem Land nicht.
+ * Navi/A* und Tests nutzen den erweiterten Graphen automatisch mit.
+ */
+function appendRuralEdges(
+  nodes: RoadGraphNode[],
+  nodeById: Map<string, RoadGraphNode>,
+  edges: RoadEdge[],
+  edgeById: Map<string, RoadEdge>,
+): void {
+  for (const [id, point] of Object.entries(RURAL_NODES)) {
+    if (nodeById.has(id)) continue;
+    const node: RoadGraphNode = {
+      id,
+      index: nodes.length,
+      x: point.x,
+      z: point.z,
+      signalized: false,
+      offset: 0,
+      edgeIds: [],
+      halfWidthX: 5,
+      halfWidthZ: 5,
+    };
+    nodes.push(node);
+    nodeById.set(id, node);
+  }
+
+  const makeLanes = (
+    edgeId: string,
+    def: ReturnType<typeof ruralGraphEdges>[number],
+    fromX: number,
+    fromZ: number,
+    toX: number,
+    toZ: number,
+    fromId: string,
+    toId: string,
+    kind: RoadKind,
+    index: number,
+    suffix: string,
+  ): Lane[] => {
+    const dx = toX - fromX;
+    const dz = toZ - fromZ;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.01) return [];
+    const dir = { x: dx / len, z: dz / len };
+    // Rechtsversatz: Fahrt +Z → rechts ist -X, Fahrt +X → rechts ist +Z.
+    const rightX = -dir.z;
+    const rightZ = dir.x;
+    const offset = def.width / 4;
+    const sx = fromX + rightX * offset;
+    const sz = fromZ + rightZ * offset;
+    const ex = toX + rightX * offset;
+    const ez = toZ + rightZ * offset;
+    const axis: RoadAxis = Math.abs(dx) >= Math.abs(dz) ? 'x' : 'z';
+    return [
+      {
+        id: `${edgeId}:${suffix}0`,
+        edgeId,
+        index,
+        waypoints: [
+          { x: sx, z: sz },
+          { x: (sx + ex) / 2, z: (sz + ez) / 2 },
+          { x: ex, z: ez },
+        ],
+        dir,
+        lateralOffset: offset,
+        speedLimit: def.speedLimit,
+        stopLine: null,
+        stopNodeId: toId,
+        fromNodeId: fromId,
+        signalGroup: axis === 'x' ? 'ew' : 'ns',
+        signalized: false,
+        roadName: def.roadName,
+        kind,
+      },
+    ];
+  };
+
+  for (const def of ruralGraphEdges()) {
+    const fromNode = nodeById.get(def.from);
+    const toNode = nodeById.get(def.to);
+    if (!fromNode || !toNode || edgeById.has(def.id)) continue;
+    const kind: RoadKind = def.surface === 'asphalt' ? 'rural' : 'track';
+    const axis: RoadAxis = Math.abs(def.toX - def.fromX) >= Math.abs(def.toZ - def.fromZ) ? 'x' : 'z';
+    const lanesForward = makeLanes(def.id, def, def.fromX, def.fromZ, def.toX, def.toZ, def.from, def.to, kind, 0, 'f');
+    const lanesBackward = makeLanes(def.id, def, def.toX, def.toZ, def.fromX, def.fromZ, def.to, def.from, kind, 1, 'b');
+    if (lanesForward.length === 0 || lanesBackward.length === 0) continue;
+    const edge: RoadEdge = {
+      id: def.id,
+      from: def.from,
+      to: def.to,
+      axis,
+      roadId: def.roadId,
+      roadName: def.roadName,
+      kind,
+      coord: axis === 'x' ? (def.fromZ + def.toZ) / 2 : (def.fromX + def.toX) / 2,
+      length: Math.hypot(def.toX - def.fromX, def.toZ - def.fromZ),
+      width: def.width,
+      lanesPerDirection: 1,
+      speedLimit: def.speedLimit,
+      lanesForward,
+      lanesBackward,
+      lanes: [...lanesForward, ...lanesBackward],
+    };
+    edges.push(edge);
+    edgeById.set(edge.id, edge);
+    fromNode.edgeIds.push(edge.id);
+    toNode.edgeIds.push(edge.id);
+  }
 }
 
 let cachedGraph: RoadGraph | null = null;

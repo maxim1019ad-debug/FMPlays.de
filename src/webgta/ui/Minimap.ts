@@ -34,6 +34,8 @@ const ROAD_STYLE: Record<string, { width: number; color: string }> = {
   ring: { width: 9.5, color: '#ffd166' },
   arterial: { width: 6.2, color: '#e6edf7' },
   collector: { width: 3.2, color: '#93a3b8' },
+  rural: { width: 2.8, color: '#e2d3ad' },
+  track: { width: 1.8, color: '#b09868' },
 };
 
 const DISTRICT_LABEL_ALPHA = 0.62;
@@ -714,9 +716,13 @@ export class Minimap {
         const ah = (area.z1 - area.z0) * sz;
         if (area.kind === 'plaza') ctx.fillStyle = '#5b6676';
         else if (area.kind === 'forest') ctx.fillStyle = '#24482f';
+        else if (area.kind === 'field') ctx.fillStyle = '#8a8a3c';
+        else if (area.kind === 'meadow') ctx.fillStyle = '#3c6e3e';
+        else if (area.kind === 'beach') ctx.fillStyle = '#c9b27a';
+        else if (area.kind === 'water') ctx.fillStyle = '#2a7fae';
         else ctx.fillStyle = '#2f6b40';
         ctx.fillRect(ax, az, aw, ah);
-        if (area.kind !== 'plaza') {
+        if (area.kind === 'forest' || area.kind === 'park' || area.kind === 'beachPark') {
           // Dezente Baum-Punkte in Grünflächen
           ctx.fillStyle = 'rgba(120, 200, 130, 0.28)';
           const step = 14;
@@ -728,6 +734,19 @@ export class Minimap {
             }
           }
         }
+      }
+    }
+
+    // Wasserflächen der Landregion (Kiefernsee & Co.) als Ellipsen
+    if (data.waterBodies) {
+      for (const body of data.waterBodies) {
+        ctx.beginPath();
+        ctx.ellipse(px(body.x), pz(body.z), body.rx * sx, body.rz * sz, 0, 0, Math.PI * 2);
+        ctx.fillStyle = body.color ?? '#2a7fae';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#8fe6ff';
+        ctx.stroke();
       }
     }
 
@@ -819,6 +838,8 @@ export class Minimap {
     ctx.strokeStyle = 'rgba(4, 8, 16, 0.9)';
     for (const road of roads) trace(road, 2.6);
     const order: Array<[string, string]> = [
+      ['track', ROAD_STYLE.track!.color],
+      ['rural', ROAD_STYLE.rural!.color],
       ['collector', ROAD_STYLE.collector!.color],
       ['arterial', ROAD_STYLE.arterial!.color],
       ['ring', ROAD_STYLE.ring!.color],
@@ -838,7 +859,7 @@ export class Minimap {
         const lz = pz(lm.z);
         ctx.beginPath();
         ctx.arc(lx, lz, 4, 0, Math.PI * 2);
-        ctx.fillStyle = lm.kind === 'crane' ? '#ff9a4d' : lm.kind === 'lighthouse' ? '#ff6a6a' : lm.kind === 'ferris' ? '#ff6fd0' : '#ffe08a';
+        ctx.fillStyle = lm.kind === 'crane' ? '#ff9a4d' : lm.kind === 'lighthouse' ? '#ff6a6a' : lm.kind === 'ferris' ? '#ff6fd0' : lm.kind === 'church' ? '#d9c8a3' : '#ffe08a';
         ctx.fill();
         ctx.lineWidth = 1.5;
         ctx.strokeStyle = 'rgba(6, 10, 20, 0.9)';

@@ -14,6 +14,7 @@ import {
   type Rect,
 } from './cityPlan';
 import { getMinimapData } from './minimapData';
+import { isInWorldBounds } from '../rural/ruralPlan';
 import { MISSION_DEFS } from '../missions/types';
 import { SHOPS } from '../gameplay/shopData';
 import { SAFEHOUSES, safehouseExitPosition } from '../gameplay/safehouseData';
@@ -104,7 +105,7 @@ test('POI-Erreichbarkeit: Missionsstart/-ziele, Läden, Taxi, Pakete, Start und 
 
 test('POI-Erreichbarkeit: Karten-POIs liegen in der Welt und nicht im Wasser', () => {
   for (const poi of POIS) {
-    assert.ok(Math.abs(poi.x) <= WORLD_HALF && Math.abs(poi.z) <= WORLD_HALF, `${poi.id} in der Welt`);
+    assert.ok(isInWorldBounds(poi.x, poi.z), `${poi.id} in der Welt`);
     assert.ok(poi.z < WATERLINE_Z || isOnPier(poi.x, poi.z), `${poi.id} nicht im Wasser`);
   }
 });
@@ -153,7 +154,7 @@ test('Minimap-Daten: Gebäude, Grünflächen, Wahrzeichen und Straßen-Hierarchi
   assert.equal(data.piers.length, 3);
   // Jedes Gebäude liegt in der Welt
   for (const b of data.buildings) {
-    assert.ok(Math.abs(b.x) <= WORLD_HALF && Math.abs(b.z) <= WORLD_HALF);
+    assert.ok(isInWorldBounds(b.x, b.z), `${b.kind} bei ${b.x}/${b.z} in der Welt`);
     assert.ok(b.w > 0 && b.d > 0);
   }
 });

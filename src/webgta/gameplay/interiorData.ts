@@ -20,7 +20,10 @@ export type InteriorId =
   | 'policeStation'
   | 'gasStation'
   | 'casino'
-  | 'cinema';
+  | 'cinema'
+  | 'landBarn'
+  | 'landInn'
+  | 'landRast';
 
 export type InteriorTheme =
   | 'garage'
@@ -36,7 +39,10 @@ export type InteriorTheme =
   | 'police'
   | 'gas'
   | 'casino'
-  | 'cinema';
+  | 'cinema'
+  | 'barn'
+  | 'inn'
+  | 'rasthof';
 
 export interface InteriorDef {
   id: InteriorId;
@@ -347,6 +353,63 @@ export const INTERIORS: readonly InteriorDef[] = [
     width: 15,
     depth: 12,
     height: 4.4,
+  },
+  {
+    id: 'landBarn',
+    name: 'Hofladen & Scheune Kiefernbrunn',
+    shortName: 'Hofladen',
+    district: 'Land · Kiefernbrunn',
+    doorX: -992,
+    doorZ: -686,
+    doorYaw: 0,
+    radius: 3.8,
+    color: 0xd9a441,
+    accent: '#d9a441',
+    npcName: 'Bäuerin Marta',
+    npcRole: 'Hofladen-Chefin',
+    npcLine: '„Frisches Brot, Milch und Eier – im Hofladen an der Theke gibt es alles vom Hof.“',
+    theme: 'barn',
+    width: 17,
+    depth: 13,
+    height: 5.2,
+  },
+  {
+    id: 'landInn',
+    name: 'Kiefernbrunner Stube',
+    shortName: 'Stube',
+    district: 'Land · Kiefernbrunn',
+    doorX: -1134,
+    doorZ: -452,
+    doorYaw: Math.PI / 2,
+    radius: 3.6,
+    color: 0xffb347,
+    accent: '#ffb347',
+    npcName: 'Wirt Otto',
+    npcRole: 'Dorfwirt',
+    npcLine: '„Setz dich an die Theke, ein Radler und eine Bauernsuppe stehen bereit.“',
+    theme: 'inn',
+    width: 14,
+    depth: 11,
+    height: 3.8,
+  },
+  {
+    id: 'landRast',
+    name: 'Raststätte Kiefernbrunn',
+    shortName: 'Rast',
+    district: 'Land · Landstraße',
+    doorX: -938,
+    doorZ: -601,
+    doorYaw: 0,
+    radius: 3.6,
+    color: 0x7dffb2,
+    accent: '#7dffb2',
+    npcName: 'Pächterin Nele',
+    npcRole: 'Raststätten-Chefin',
+    npcLine: '„Kaffee, Snacks und eine Landkarte für unterwegs – frag einfach an der Theke.“',
+    theme: 'rasthof',
+    width: 15,
+    depth: 11,
+    height: 3.8,
   },
 ];
 
