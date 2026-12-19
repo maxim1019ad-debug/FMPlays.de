@@ -73,6 +73,17 @@ export interface WebGtaEvents {
     rewardCash?: number;
   };
 
+  // Nebenstory „Landluft“ rund um Kiefernbrunn (eigener Zustandsautomat, additiv ab v3.8)
+  onLandStoryUpdate: {
+    missionId: string;
+    status: 'started' | 'step' | 'decision' | 'decisionMade' | 'completed' | 'failed' | 'cancelled';
+    stepIndex: number;
+    stepTotal: number;
+    timeLeftSec: number | null;
+    message: string;
+    rewardCash?: number;
+  };
+
   // Kampf
   onWeaponFire: {
     weaponId: WeaponId;

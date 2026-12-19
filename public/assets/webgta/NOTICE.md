@@ -329,3 +329,11 @@ Befeuerung, Deko-Verkehrsflugzeug und Parkautos sind reine Three.js-Code-Geometr
 bestehenden Code-Geometrie in `src/webgta/airwater/AirWaterRigs.ts`. Schilder und Bahnnummern
 sind Canvas-Texturen im Code. Motor-/Wind-Sound nutzt die oben gelisteten CC0-Klänge
 (`audio/aircraft_plane.mp3`, `audio/wind.mp3`). Alles steht wie der übrige Spielcode unter CC0 1.0.
+## Nebenstory „Landluft“ (v4.0)
+
+Es wurden **keine neuen Assets** hinzugefügt oder ersetzt. Missionsmarker nutzen die vorhandene
+`MissionMarkers`-Geometrie, Feuerstellen und Gegner bestehen aus Code-Geometrie in
+`src/webgta/landstory/LandStorySystem.ts`, und die Hinweis-/Entscheidungsflächen sind reines
+CSS (`src/webgta/landstory/landStorySystem.css`). Fahrzeuge (Traktor, Pickup 90, Chase-Pickup),
+Sounds und Umgebung kommen aus den bereits oben dokumentierten CC0-Quellen. Alles steht wie der
+übrige Spielcode unter CC0 1.0.

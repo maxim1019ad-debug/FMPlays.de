@@ -182,7 +182,7 @@ test('Save: military additiv, alte Stände ohne Feld laden weiter', () => {
 });
 
 test('Version und Flug-Spec des Kampfhubschraubers', () => {
-  assert.match(WEBGTA_VERSION, /^v3\.\d+$/);
+  assert.match(WEBGTA_VERSION, /^v\d+\.\d+$/);
   const [major, minor] = WEBGTA_VERSION.slice(1).split('.').map(Number);
   assert.ok(major > 3 || (major === 3 && minor >= 4), `Version muss mindestens v3.4 sein: ${WEBGTA_VERSION}`);
   assert.ok(MILITARY_HELI_SPEC.maxHealth >= 400);

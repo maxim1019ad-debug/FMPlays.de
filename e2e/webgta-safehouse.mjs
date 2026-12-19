@@ -1,4 +1,4 @@
-// Browser-Test Garagen, Safehouses und Pausenmenü (v3.8):
+// Browser-Test Garagen, Safehouses und Pausenmenü (v4.0):
 // - Garage kaufen, Fahrzeug am Tor einlagern, in der Garage heraus holen und verkaufen
 // - Safehouse: im Bett bis 8:00 schlafen (Schwarzblende, Auto-Save), Outfit im Kleiderschrank wechseln
 // - Pausenmenü: Tabs, Karte mit Zoom, Wegpunkt per Tap, Taxi-Schnellreise, Statistiken, Speichern/Laden
@@ -59,7 +59,7 @@ async function runViewport(browser, label, viewport, mobile) {
   const { ctx, page, logs } = await openPage(browser, viewport, mobile);
 
   const version = await page.evaluate(() => document.querySelector('.wg-menu-version')?.textContent?.trim() ?? '');
-  check(`${label}: Startmenü zeigt v3.8`, version === 'v3.8', version);
+  check(`${label}: Startmenü zeigt v4.0`, version === 'v4.0', version);
   await startGame(page);
 
   // ============================================================ Garagen

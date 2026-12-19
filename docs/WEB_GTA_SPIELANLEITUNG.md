@@ -232,7 +232,7 @@ nächsten Missionsstart.
   hell auf. Der Teleport kostet kein Leben und keinen Schaden; die Mission läuft danach normal
   weiter. Das Navi führt dich dann wie gewohnt vom Start zum Ziel. Das geht auch bei Kapitel- und
   Beat-Zielen und wenn du im Story-Modus zurück ins freie Spiel gehst.
-- **Spielversion:** Im Start- und Pausenmenü steht die Version **v3.8**.
+- **Spielversion:** Im Start- und Pausenmenü steht die Version **v4.0**.
 - **Taste B** öffnet und schließt die große Karte.
 
 ## Begehbare Gebäude
@@ -1521,3 +1521,84 @@ Dazu **3 Ring-Herausforderungen** mit Zeitlimit und Rekord im Save:
   den Flughafen, keine JS-Spielefehler. Screenshots: `docs/webgta-airport-*.png`.
   e2e-Skript: `e2e/webgta-airport.mjs` (in der Freebuff-VM nicht lokal ausgeführt, Ablauf im
   Cloud-Browser nachgestellt).
+---
+
+## Nebenstory „Landluft“ rund um Kiefernbrunn (ab v4.0)
+
+Kiefernbrunn hat jetzt eine eigene kleine Nebenstory. Sie läuft **unabhängig von der Hauptstory**
+und ist auch im freien Spiel spielbar. Kontakt ist **Hannes Brandl** vom Bauernhof
+(`Hannes Brandl · Bauernhof Kiefernbrunn`), Startort ist der **Bauernhof Kiefernbrunn**
+(−1006, −644). Dort steht ein grüner Leuchtmarker; zu Fuß oder im Auto zeigt ein Hinweis
+`E / AKTION – Landluft starten: …`. Alternativ startest du jede freigeschaltete Mission im Handy
+unter **Missionen → Nebenstory: Landluft** (Karte/Handy-Karte, Navi und Taxi-Schnellreise im
+Pausenmenü kennen die Orte).
+
+### Ablauf und Freischaltung
+
+- 8 Missionen, **lose aneinander gereiht**: Die erste ist offen, jede weitere wird freigeschaltet,
+  sobald die vorige abgeschlossen ist. Erledigte Missionen lassen sich wiederholen.
+- Jede Mission startet mit einem kurzen Dialog von Hannes (2–4 Sätze), hat eine Hinweiszeile oben
+  mit Timer und **Abbrechen**-Knopf, ein Zeitlimit und eine klare Abschlussmeldung
+  („… – geschafft! Belohnung: $…“). Fehlschlag (Zeit abgelaufen, ausgeschieden, verhaftet,
+  Fahrzeug zerstört, Ziel entwischt) setzt die Mission zurück; sie kann sofort neu gestartet werden.
+- Fortschritt, Entscheidungen und Bestzeiten stehen additiv im Spielstand (`landStory` in
+  `nebelhafen.save.v1`). Alte Spielstände laden weiter und starten mit leerer Landluft-Liste.
+
+| # | Mission | Art | Aufgabe | Belohnung |
+|---|---------|-----|---------|-----------|
+| 1 | **Ernte auf dem Hof** | Fahr-Mission mit Traktor (Zeitlimit) | Über die Feldpunkte Weizenfeld → Feldrain → Feldweg zum Hofladen fahren | 700 $ |
+| 2 | **Schmuggler am Kiefernsee** | Kiste holen + Verfolgung + Abliefern | Kiste am Steg sichern, Schmuggler-Pickup über Dorfstraße/Hofweg verfolgen (nicht weiter als 42 m weg), Kiste beim Hofladen abliefern | 900 $ |
+| 3 | **Feldbrand** | Löschen mit Haltezeit + Evakuieren | 4 Feuerstellen im Weizenfeld löschen (je 1,2 s am Brandherd), dann Anwohner am Dorfplatz in Sicherheit bringen (70 s fürs Löschen) | 650 $ |
+| 4 | **Vieh entlaufen** | Tier-Nähe-Logik | 4 Schafe an der Seewiese eintreiben (jedem Tier nahe kommen), danach Zaun flicken (2 s) | 600 $ |
+| 5 | **Wilderer im Wald** | Schleichen, Beweis, Entscheidung | Zum Waldrand West, Beweisstück sichern, dann **Überreden** (kein Kampf) oder **Festnehmen** (3 Gegner), Beweis auf dem Hof abgeben | 800 $ |
+| 6 | **Sturm an der Klippenküste** | Bergung gegen die Zeit | Zur Klippenküste fahren, 2 Frachtstücke vom gestrandeten Kutter bergen (je 2,2 s, 55 s Zeitlimit), zurück zum Pickup | 1000 $ |
+| 7 | **Verfolgungsjagd auf der Landstraße** | Fahr-Mission mit Pickup + Fahndung | 7 Checkpoints über Dorfstraße, Seestraße, Klippenstraße, Küstenstraße, Waldstraße zum Stadtrand (100 s), dann Fahndung an der Raststätte abschütteln | 1200 $ |
+| 8 | **Showdown am Aussichtspunkt** | Finale mit Entscheidung | Auf den Aussichtspunkt steigen, dann **Verpfeifen** (Polizei rufen) oder **Selbst einsacken** (+1000 $ Bonus), zurück auf den Hof | 2500 $ + Pickup 90 „Grimm“ + Hof-Traktor |
+
+**Fahrzeuge als Andenken:** Das Finale schaltet den **Pickup 90 „Grimm“** und den **Hof-Traktor**
+in der Garage frei (einmalige Meldung „Fahrzeug freigeschaltet: …“).
+
+### Einfachere Umsetzungen (mit vorhandenen Mitteln)
+
+- **Feuer löschen:** kein eigener Feuerlöscher-Gegenstand; du löschst jede Feuerstelle, indem du
+  kurz am leuchtenden Brandkegel stehen bleibst (Haltezeit 1,2 s). Die Feuerstellen werden als
+  orange Kegel aus Code-Geometrie dargestellt (keine neuen Assets).
+- **Vieh eintreiben:** Die Tiere werden nicht physisch geschoben; „Eintreiben“ ist eine
+  Nähe-Prüfung an vier Weidepunkten an der Seewiese, danach Zaun flicken per Haltezeit.
+- **Kutter-Bergung:** kein Boot/kein Raketenrucksack an der Klippenküste nötig; du bergst die
+  Fracht zu Fuß vom Strand, während ein Sturm-Zeitlimit läuft (Anfahrt mit dem Pickup).
+- **Strassenblockade der Polizei:** nicht eigens geskriptet; die Verfolgungsjagd gibt Fahndung
+  (30 Hitze) und die vorhandene Polizei reagiert mit Strassensperren ab 4 Sternen.
+- **Karte:** Die grosse Karte, die Pause-Karte, die Minimap und das Navi kennen alle
+  Landluft-Orte. Die Handy-Karte bleibt die Stadtkarte (Neon Bay); die Missionen stehen in der
+  Handy-App **Missionen** mit Status und Start-Knopf.
+
+### Handy, Nachrichten und Karte
+
+- Neuer Kontakt **Hannes Brandl** unter **Kontakte** (wird automatisch eingetragen).
+- **Nachrichten:** Start- und Abschluss-SMS von Hannes je Mission (mit Belohnung, z. B.
+  „+$900“ oder „Fahrzeug: Pickup „Grimm““).
+- **Missionen-App:** Karte „Nebenstory: Landluft“ mit Fortschritt (`x/8 Missionen erledigt`),
+  Status je Mission (Erledigt / Als Nächstes / Offen / Gesperrt), Knopf **Starten** bzw.
+  **Wiederholen** und **Mission abbrechen** für die laufende Landluft-Mission.
+- **Pausenmenü:** Taxi-Schnellreise „Landluft: <nächste Mission> (Bauernhof)“, Missionsliste mit
+  allen 8 Landluft-Missionen, Kartenmarker an den Startorten.
+
+### Testergebnisse (v4.0)
+
+- `npx tsc -p tsconfig.webgta.json --noEmit`: grün
+- `npm test`: 677/677 grün (651 alte + 26 neue in `src/webgta/landstory/landStory.test.ts`)
+- `npm run build`: grün
+- Browser-Test (Cloud-Browser): Version **v4.0**, Start-Hinweis und E-Start am Bauernhof,
+  Mission 1 „Ernte auf dem Hof“ mit dem Traktor durchgefahren (+700 $, Save, Bestzeit),
+  Mission 2 „Schmuggler am Kiefernsee“ per Handy gestartet, Kiste am Steg geholt,
+  Pickup-Verfolgung bis zum Hofladen, abgeliefert (+900 $, Save, Freischaltung Mission 3),
+  Handy-Kontakt Hannes mit Nachrichten, Handy-Karte „Nebenstory: Landluft“ (390×844 und
+  844×390, kein Querscrollen, Knöpfe ≥ 44 px), Pause-Menü mit Taxi-Ziel „Landluft: Feldbrand
+  (Bauernhof)“, Mission 3 „Feldbrand“ gestartet (4 Feuerstellen) und per Abbrechen zurückgesetzt,
+  keine JS-Spielefehler. Screenshots `docs/webgta-landstory-*.png`.
+  Das e2e-Skript `e2e/webgta-landstory.mjs` bildet den Ablauf mit Playwright nach (lokal mit
+  Playwright ausführbar, siehe `e2e/README.md`; in der Freebuff-VM ohne Playwright nicht
+  ausgeführt).
+- Offen: echte Handy-FPS nicht neu gemessen; die Missionen 4–8 wurden im Browser nicht
+  durchgespielt (nur per Unit-Tests: Erfolg, Fehlschlag, Belohnung, Entscheidungen).

@@ -15,6 +15,10 @@ import { STORY_CHAPTERS } from './story/storyData';
 import { STORY_MISSION_DEFS } from './story/missions/storyMissionsData';
 import type { StoryMissionId } from './story/missions/storyMissionTypes';
 import { StoryMissionSystem } from './story/missions/StoryMissionSystem';
+import { LandStorySystem } from './landstory/LandStorySystem';
+import { LAND_MISSION_DEFS, LAND_MISSION_ORDER, LAND_STORY_START } from './landstory/landStoryData';
+import { getNextOpenLandMission, getLandStoryProgressText } from './landstory/landStoryCore';
+import type { LandMissionId } from './landstory/landStoryTypes';
 import { CityLifeSystem } from './citylife/CityLifeSystem';
 import { MilitarySystem } from './military/MilitarySystem';
 import { ChristmasSystem } from './christmas/ChristmasSystem';
@@ -29,7 +33,7 @@ import { FlightSchoolSystem } from './airport/FlightSchoolSystem';
 import { AIRPORT, AIRPORT_TAXI_POINT, airportColliders } from './airport/airportPlan';
 import type { CityEventKind } from './citylife/cityLifeData';
 import type { PhoneCarCallResult, PhoneMapModel, PhoneMissionModel } from './phone/PhoneUi';
-import { PHONE_CAR_CALL_DELAY_MS, planCarCall } from './phone/phoneState';
+import { PHONE_CAR_CALL_DELAY_MS, landStoryPhoneModel, planCarCall } from './phone/phoneState';
 import { NaviSystem } from './nav/NaviSystem';
 import type { NavTarget } from './nav/navTypes';
 import { planTeleport, DEFAULT_TELEPORT_VEHICLE } from './nav/teleportPlan';
@@ -1082,6 +1086,7 @@ async function boot(): Promise<void> {
   let missions: MissionSystem | null = null;
   let story: StoryDirector | null = null;
   let storyMissions: StoryMissionSystem | null = null;
+  let landStory: LandStorySystem | null = null;
   let navi: NaviSystem | null = null;
   // Werden nach der UI-/Missions-Erzeugung gesetzt; Platzhalter, da die Loop früh startet.
   let resolveNaviTarget: () => NavTarget | null = () => null;
@@ -1125,6 +1130,7 @@ async function boot(): Promise<void> {
       train?.fixedUpdate(dt);
       missions?.fixedUpdate(dt);
       storyMissions?.fixedUpdate(dt);
+      landStory?.fixedUpdate(dt);
       jobs?.fixedUpdate(dt);
     },
     update(dt) {
@@ -1328,6 +1334,7 @@ async function boot(): Promise<void> {
       npcs?.update(dt);
       missions?.update(dt);
       storyMissions?.update(dt);
+      landStory?.update(dt);
       jobs?.update(dt);
       citylife?.update(dt);
       christmas?.update(dt);
@@ -1693,6 +1700,7 @@ async function boot(): Promise<void> {
     syncTimeUi();
     missions?.syncFromSave();
     storyMissions?.syncFromSave();
+    landStory?.syncFromSave();
     story?.syncFromSave();
     save.updateMissions({ active: null, checkpointIndex: 0 });
     shops?.closePanel();
@@ -1773,6 +1781,7 @@ async function boot(): Promise<void> {
     // Aktive Mission aus dem Spielstand wiederherstellen (nicht vorher löschen).
     missions?.syncFromSave();
     storyMissions?.syncFromSave();
+    landStory?.syncFromSave();
     story?.syncFromSave();
     extras?.syncFromSave();
     jobs?.syncFromSave();
@@ -1878,6 +1887,8 @@ async function boot(): Promise<void> {
     const activeId = mdbg?.activeId ?? null;
     const smDbg = storyMissions?.getDebugState() ?? null;
     const storyMissionActive = smDbg?.activeId !== null && smDbg?.activeId !== undefined;
+    const ldbg = landStory?.getDebugState() ?? null;
+    const landMissionActive = ldbg?.activeId !== null && ldbg?.activeId !== undefined;
     let activeTitle: string | null = null;
     let activeObjective: string | null = null;
     let progressText = '';
@@ -1899,6 +1910,23 @@ async function boot(): Promise<void> {
       }
       progressFrac = Math.min(1, stepIndex / stepTotal);
       timeLeftSec = smDbg.timeLeftSec;
+    } else if (landMissionActive && ldbg?.activeId) {
+      const def = LAND_MISSION_DEFS[ldbg.activeId];
+      const runtime = ldbg.runtime;
+      activeTitle = `Landluft: ${def.title}`;
+      activeObjective = runtime?.hint ?? def.briefing;
+      const stepTotal = Math.max(1, runtime?.stepTotal ?? def.steps.length);
+      const stepIndex = runtime?.stepIndex ?? 0;
+      progressText = `Schritt ${Math.min(stepTotal, stepIndex + 1)}/${stepTotal}`;
+      if (runtime?.stepKind === 'race') {
+        progressText += ` · Checkpoint ${Math.min(runtime.checkpointTotal, runtime.checkpointIndex + 1)}/${runtime.checkpointTotal}`;
+      } else if (runtime?.stepKind === 'collect') {
+        progressText += ` · ${Math.min(runtime.collectTotal, runtime.collectIndex + 1)}/${runtime.collectTotal}`;
+      } else if (runtime?.stepKind === 'shoot') {
+        progressText += ` · Gegner ${runtime.defeated}/${runtime.enemies}`;
+      }
+      progressFrac = Math.min(1, stepIndex / stepTotal);
+      timeLeftSec = ldbg.timeLeftSec;
     } else if (activeId) {
       const def = MISSION_DEFS[activeId];
       activeTitle = def.title;
@@ -2006,6 +2034,8 @@ async function boot(): Promise<void> {
       canTeleport: storyActive,
       chapters,
       storyMissionActive,
+      landMissionActive,
+      landStory: landStoryPhoneModel(save.state.landStory),
       jobs: phoneJobs,
       activeJob,
     };
@@ -2082,6 +2112,13 @@ async function boot(): Promise<void> {
       const def = JOB_DEFS[id];
       markers.push({ x: def.start.x, z: def.start.z, color: def.accent, label: def.title });
     }
+    // Nebenstory „Landluft“: Missionsorte rund um Kiefernbrunn auf der Pause-Karte.
+    const landDbg = landStory?.getDebugState() ?? null;
+    for (const id of LAND_MISSION_ORDER) {
+      const def = LAND_MISSION_DEFS[id];
+      const done = landDbg?.completed.includes(id) === true;
+      markers.push({ x: def.start.x, z: def.start.z, color: done ? '#7dffb2' : '#9be26a', label: `Landluft: ${def.title}` });
+    }
     const taxi: PauseTaxiDestination[] = [];
     const addTaxi = (id: string, label: string, x: number, z: number): void => {
       taxi.push({ id, label, x, z, price: taxiPriceForDistance(Math.hypot(x - pose.x, z - pose.z)) });
@@ -2119,6 +2156,11 @@ async function boot(): Promise<void> {
     // Weihnachts-Update (v3.6): Markt & Weihnachtsdorf als Taxi-Ziele.
     addTaxi('poi-weihnachtsmarkt', CHRISTMAS_MARKET.name, CHRISTMAS_MARKET.taxiX, CHRISTMAS_MARKET.taxiZ);
     addTaxi('poi-weihnachtsdorf', CHRISTMAS_VILLAGE.name, CHRISTMAS_VILLAGE.taxiX, CHRISTMAS_VILLAGE.taxiZ);
+    // Taxi-Schnellreise zur Landluft-Nebenstory (Bauernhof Kiefernbrunn).
+    const nextLand = landDbg?.nextId ?? null;
+    if (nextLand) {
+      addTaxi(`land-story-${nextLand}`, `Landluft: ${LAND_MISSION_DEFS[nextLand].title} (Bauernhof)`, LAND_STORY_START.x, LAND_STORY_START.z);
+    }
     taxi.sort((a, b) => a.price - b.price);
     // Weihnachts-Update (v3.6): Markt, Dorf, offene Fundstücke und Lieferziel auf der Pause-Karte.
     if (save.state.settings.christmasMode !== false) {
@@ -2209,6 +2251,17 @@ async function boot(): Promise<void> {
         detail: `Beim Weihnachtsmann am Altstadt-Markt · ${CHRISTMAS_MISSION.rewardCash} $`,
         done: c.missionCompleted,
         active: christmas?.isMissionRunning === true,
+      });
+    }
+    // Nebenstory „Landluft“ (ab v4.0): alle 8 Missionen in der Pausen-Missionsliste.
+    for (const mission of phoneModel.landStory?.missions ?? []) {
+      const active = landStory?.getDebugState().activeId === mission.id;
+      items.push({
+        title: `Landluft: ${mission.title}`,
+        state: mission.status === 'completed' ? 'Erledigt' : active ? 'Aktiv' : mission.status === 'open' ? 'Offen' : 'Gesperrt',
+        detail: `${mission.tagline} · Belohnung $${mission.rewardCash}`,
+        done: mission.status === 'completed',
+        active,
       });
     }
     return items;
@@ -2308,6 +2361,12 @@ async function boot(): Promise<void> {
     },
     onCancelStoryMission: () => {
       storyMissions?.cancelMission();
+    },
+    onStartLandMission: (missionId) => {
+      landStory?.startMission(missionId);
+    },
+    onCancelLandMission: () => {
+      landStory?.cancelMission();
     },
     getPhoneMapModel: () => buildPhoneMapModel(),
     getPhoneMissionModel: () => buildPhoneMissionModel(),
@@ -2712,6 +2771,74 @@ async function boot(): Promise<void> {
     root: appElement,
   });
 
+  // Nebenstory „Landluft“ rund um Kiefernbrunn (Start am Bauernhof, 8 Missionen, eigene Belohnungen).
+  landStory = new LandStorySystem({
+    scene: renderer.scene,
+    bus,
+    world,
+    input,
+    player,
+    vehicles: vehicles.manager,
+    police,
+    save,
+    getGroundHeight: (x, z) => world.getGroundHeight(x, z),
+    isInteractionBlocked: () =>
+      ui?.isPaused === true ||
+      ui?.menus.isOpen() === true ||
+      photoMode?.active === true ||
+      shops?.isPanelOpen === true ||
+      autohaus?.isPanelOpen === true ||
+      shops?.nearShop !== null ||
+      interiors?.isBusy === true ||
+      npcs?.isDialogueOpen === true,
+    isOtherMissionActive: () =>
+      (missions?.getDebugState().activeId ?? null) !== null ||
+      storyMissions?.isActive() === true ||
+      story?.isStoryActive() === true,
+    root: appElement,
+    onCompleted: (missionId, rewardCash, decisions, elapsedSec) => {
+      const def = LAND_MISSION_DEFS[missionId];
+      const state = save.state.landStory;
+      const completed = state.completed.includes(missionId) ? state.completed : [...state.completed, missionId];
+      const bestTimesSec = { ...state.bestTimesSec };
+      const prev = bestTimesSec[missionId];
+      if (typeof prev !== 'number' || elapsedSec < prev) bestTimesSec[missionId] = Math.round(elapsedSec * 10) / 10;
+      save.updateLandStory({ completed, decisions, bestTimesSec });
+      if (rewardCash > 0) {
+        player.controller.addCash(rewardCash);
+        save.updatePlayer({ cash: player.controller.cash });
+        bus.emit('onCashTransaction', { label: `Landluft: ${def.title}`, amount: rewardCash, kind: 'reward' });
+      }
+      for (const vehicle of def.reward.vehicles ?? []) {
+        const before = save.state.garage.owned.includes(vehicle.specId);
+        save.addOwnedVehicle(vehicle.specId);
+        if (!before) {
+          bus.emit('onNotification', {
+            text: `Fahrzeug freigeschaltet: ${vehicle.name}`,
+            tone: 'success',
+            durationMs: 3400,
+          });
+        }
+      }
+      const next = getNextOpenLandMission(save.state.landStory);
+      if (next) {
+        bus.emit('onNotification', {
+          text: `Neue Landluft-Mission: ${LAND_MISSION_DEFS[next].title} (${getLandStoryProgressText(save.state.landStory)})`,
+          tone: 'info',
+          durationMs: 3400,
+        });
+      } else {
+        bus.emit('onNotification', {
+          text: 'Nebenstory „Landluft“ abgeschlossen! Hannes dankt dir.',
+          tone: 'success',
+          durationMs: 4200,
+        });
+      }
+      save.save('mission');
+      ui?.phoneUi?.refresh();
+    },
+  });
+
   const computeSideProgress = (): number => {
     let total = 0;
     for (const count of Object.values(save.state.jobs.completed)) {
@@ -2798,6 +2925,11 @@ async function boot(): Promise<void> {
         if (target) return target;
       }
     }
+    // Aktive Landluft-Mission hat Vorrang (aktueller Schritt bzw. Zielwagen).
+    if (landStory?.isActive()) {
+      const landTarget = landStory.getNavTarget();
+      if (landTarget) return landTarget;
+    }
     // Aktive Mission hat immer Vorrang (laufender Checkpoint / Zielwagen / Vipera RS).
     const missionActive = missions?.getDebugState().activeId ?? null;
     if (missionActive !== null) return missions?.getNavigationTarget() ?? null;
@@ -2819,6 +2951,11 @@ async function boot(): Promise<void> {
     if (story?.isStoryActive()) {
       const storyTarget = story.getNavigationTarget();
       if (storyTarget) return storyTarget;
+    }
+    // In der Landregion zeigt das Navi ohne anderes Ziel auf den nächsten Landluft-Start.
+    if (player.controller.position.x < -780) {
+      const landIdle = landStory?.getNavTarget() ?? null;
+      if (landIdle) return landIdle;
     }
     return missions?.getNavigationTarget() ?? null;
   };
@@ -3464,6 +3601,13 @@ async function boot(): Promise<void> {
     missions,
     story,
     storyMissions,
+    landStory: {
+      getState: () => landStory?.getDebugState() ?? null,
+      start: (id: LandMissionId) => landStory?.startMission(id) ?? false,
+      cancel: () => landStory?.cancelMission(),
+      choose: (optionId: string) => landStory?.choose(optionId) ?? false,
+      target: () => landStory?.getNavTarget() ?? null,
+    },
     navigation: {
       getState: () => navi?.getDebugState() ?? null,
       resolveTarget: () => resolveNaviTarget(),
@@ -3668,6 +3812,7 @@ async function boot(): Promise<void> {
     emergency?.dispose();
     missions?.dispose();
     storyMissions?.dispose();
+    landStory?.dispose();
     story?.dispose();
     navi?.dispose();
     interiors?.dispose();

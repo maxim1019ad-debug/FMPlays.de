@@ -65,6 +65,11 @@ import {
   sanitizeAirportSave,
   type AirportSave,
 } from '../airport/flightSchool';
+import {
+  createDefaultLandStorySave,
+  sanitizeLandStorySave,
+  type LandStorySave,
+} from '../landstory/landStoryCore';
 
 /** LocalStorage-Schlüssel laut Inhalte-Plan. */
 export const SAVE_KEY = 'nebelhafen.save.v1';
@@ -433,6 +438,8 @@ export interface GameSave {
   christmas: ChristmasSave;
   /** Regionalflughafen (ab v3.7): gekaufte Flugzeuge, Flugstunden, Challenge-Rekorde (additiv). */
   airport: AirportSave;
+  /** Nebenstory „Landluft“ rund um Kiefernbrunn (additiv, ab v3.8): Missionen, Entscheidungen, Bestzeiten. */
+  landStory: LandStorySave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -739,6 +746,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     military: createDefaultMilitarySave(),
     christmas: createDefaultChristmasSave(),
     airport: createDefaultAirportSave(),
+    landStory: createDefaultLandStorySave(),
   };
 }
 
@@ -1002,6 +1010,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const military: MilitarySave = sanitizeMilitarySave(root.military);
   // Flughafen (additiv, ab v3.7): alte Spielstände ohne airport bekommen leere Listen.
   const airport: AirportSave = sanitizeAirportSave(root.airport);
+  // Nebenstory „Landluft“ (additiv): alte Spielstände bekommen leere Listen.
+  const landStory: LandStorySave = sanitizeLandStorySave(root.landStory);
 
   // Ausrüstung + Waffen-Upgrades (additiv): alte Spielstände bekommen leere Listen.
   const equipmentRaw = asRecord(root.equipment);
@@ -1061,6 +1071,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     military,
     christmas,
     airport,
+    landStory,
   };
 }
 
@@ -1660,6 +1671,16 @@ export class SaveManager {
   /** Landregion-Zustand (eingesammelte Hofkisten) additiv aktualisieren. */
   updateRural(patch: Partial<RuralSave>): void {
     this.current.rural = sanitizeRuralSave({ ...this.current.rural, ...patch });
+  }
+
+  /** Nebenstory „Landluft“ (Missionen, Entscheidungen, Bestzeiten) additiv aktualisieren. */
+  updateLandStory(patch: Partial<LandStorySave>): void {
+    const current = this.current.landStory ?? createDefaultLandStorySave();
+    this.current.landStory = sanitizeLandStorySave({
+      completed: patch.completed ?? current.completed,
+      decisions: { ...current.decisions, ...(patch.decisions ?? {}) },
+      bestTimesSec: { ...current.bestTimesSec, ...(patch.bestTimesSec ?? {}) },
+    });
   }
 
   hasMetNpc(id: string): boolean {

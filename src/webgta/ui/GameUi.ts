@@ -110,6 +110,9 @@ export interface GameUiOptions {
   /** Handy-Missionen-App: Kapitel wiederholen bzw. laufende Story-Mission abbrechen. */
   onReplayChapter?(chapterIndex: number): void;
   onCancelStoryMission?(): void;
+  /** Handy-Missionen-App: Landluft-Mission starten bzw. abbrechen (ab v3.8). */
+  onStartLandMission?(missionId: import('../landstory/landStoryTypes').LandMissionId): void;
+  onCancelLandMission?(): void;
   /** Daten für die Handy-Karte (Spieler, Missionen, Ziel). */
   getPhoneMapModel?(): PhoneMapModel;
   /** Daten für die Handy-App „Missionen/Story“. */
@@ -409,6 +412,8 @@ export class GameUi {
       onEmergencyCall: (service) => options.onEmergencyCall?.(service) ?? { ok: false, reason: 'unavailable' },
       onReplayChapter: (chapterIndex) => options.onReplayChapter?.(chapterIndex),
       onCancelStoryMission: () => options.onCancelStoryMission?.(),
+      onStartLandMission: (missionId) => options.onStartLandMission?.(missionId),
+      onCancelLandMission: () => options.onCancelLandMission?.(),
       onCallCar: (specId) => {
         const result = options.onCallCar?.(specId) ?? {
           ok: false,

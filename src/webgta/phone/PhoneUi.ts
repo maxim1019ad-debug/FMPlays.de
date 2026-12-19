@@ -17,8 +17,14 @@ import { VEHICLE_SPECS } from '../vehicle/vehicleData';
 import { MISSION_DEFS, MISSION_ORDER, type MissionId } from '../missions/types';
 import { STORY_CHAPTERS } from '../story/storyData';
 import { isStoryMissionId } from '../story/missions/storyMissionsData';
+import { isLandMissionId } from '../landstory/landStoryData';
+import type { LandMissionId } from '../landstory/landStoryTypes';
 import {
   PHONE_APPS,
+  ensureLandContact,
+  landMissionCompletedScripts,
+  landMissionStartedScripts,
+  landStoryPhoneModel,
   PHONE_CAR_CALL_DELAY_MS,
   PHONE_MAP_SPAN,
   PHONE_STORY_CONTACTS,
@@ -106,6 +112,10 @@ export interface PhoneMissionModel {
   storyMissionActive?: boolean;
   jobs?: PhoneJobModel[];
   activeJob?: PhoneActiveJobModel | null;
+  /** Läuft gerade eine Landluft-Mission? */
+  landMissionActive?: boolean;
+  /** Nebenstory „Landluft“ (Missionen, Status, Freischaltung). */
+  landStory?: ReturnType<typeof landStoryPhoneModel>;
 }
 
 export interface PhoneCarCallResult {
@@ -131,6 +141,10 @@ export interface PhoneUiOptions {
   onReplayChapter?(chapterIndex: number): void;
   /** Laufende Story-Mission (Kapitel 4–6) abbrechen. */
   onCancelStoryMission?(): void;
+  /** Landluft-Mission über das Handy starten (öffnet/schließt das Handy). */
+  onStartLandMission?(missionId: LandMissionId): void;
+  /** Laufende Landluft-Mission abbrechen. */
+  onCancelLandMission?(): void;
   onCallCar(specId: string | null): PhoneCarCallResult;
   onVolume(volume: number): void;
   onSfxVolume?(volume: number): void;
@@ -271,6 +285,11 @@ export class PhoneUi {
         if (!isStoryMissionId(missionId)) return;
         if (status === 'started') this.deliverScripts(storyMissionStartedScripts(missionId));
         else if (status === 'completed') this.deliverScripts(storyMissionCompletedScripts(missionId));
+      }),
+      options.bus.on('onLandStoryUpdate', ({ missionId, status, rewardCash }) => {
+        if (!isLandMissionId(missionId)) return;
+        if (status === 'started') this.deliverScripts(landMissionStartedScripts(missionId));
+        else if (status === 'completed') this.deliverScripts(landMissionCompletedScripts(missionId, rewardCash));
       }),
       options.bus.on('onCashTransaction', ({ label, amount, kind }) => {
         this.recordTransaction(label, amount, kind);
@@ -473,6 +492,15 @@ export class PhoneUi {
 
     // Begrüßung, sobald das Spiel läuft (nur wenn noch keine Nachricht da ist).
     if (allowWelcome && phone.messages.length === 0) pushScript(welcomeScript());
+
+    // Nebenstory „Landluft“: Hannes Brandl ist immer als Kontakt eingetragen.
+    {
+      const result = ensureLandContact(phone);
+      if (result.added) {
+        phone = result.phone;
+        persist = true;
+      }
+    }
 
     // Story-Kapitel: Mara meldet sich beim Kapitelwechsel.
     const story = this.save.state.story;
@@ -897,6 +925,45 @@ export class PhoneUi {
     }
     wrap.appendChild(story);
 
+    // Nebenstory „Landluft“ (Kiefernbrunn): Fortschritt, Freischaltung, Start/Wiederholen.
+    const land = model.landStory ?? null;
+    if (land) {
+      const landCard = el('section', 'wg-phone-card wg-phone-card--land');
+      landCard.dataset.section = 'landluft';
+      landCard.appendChild(el('p', 'wg-phone-section-title', 'Nebenstory: Landluft'));
+      landCard.appendChild(el('strong', 'wg-phone-card__title', `Hannes Brandl · Bauernhof Kiefernbrunn`));
+      landCard.appendChild(el('p', 'wg-phone-card__text', 'Acht Aufträge rund um Dorf, See, Wald und Küste – unabhängig von der Hauptstory.'));
+      landCard.appendChild(el('p', 'wg-phone-card__meta', land.progressText));
+      const landList = el('div', 'wg-phone-list');
+      for (const mission of land.missions) {
+        const row = el('div', `wg-phone-row wg-phone-land wg-phone-land--${mission.status}`);
+        row.dataset.landMission = mission.id;
+        const icon = el('span', 'wg-phone-row__icon', mission.status === 'completed' ? '✓' : mission.isNext ? '➤' : mission.status === 'locked' ? '🔒' : '★');
+        const body = el('span', 'wg-phone-row__body');
+        const sub = mission.status === 'completed'
+          ? `Erledigt · ${mission.tagline}`
+          : mission.status === 'locked'
+            ? 'Noch gesperrt – erst die vorige Mission abschließen'
+            : `${mission.isNext ? 'Als Nächstes' : 'Offen'} · ${mission.tagline}`;
+        body.append(el('strong', 'wg-phone-row__title', mission.title), el('span', 'wg-phone-row__sub', sub));
+        row.append(icon, body);
+        if (mission.playable) {
+          const startBtn = el('button', 'wg-phone-btn wg-phone-btn--small', mission.status === 'completed' ? 'Wiederholen' : 'Starten');
+          startBtn.type = 'button';
+          startBtn.dataset.action = `land-start-${mission.id}`;
+          startBtn.addEventListener('click', () => {
+            this.opts.onUiSound?.();
+            this.opts.onStartLandMission?.(mission.id);
+            this.close();
+          });
+          row.appendChild(startBtn);
+        }
+        landList.appendChild(row);
+      }
+      landCard.appendChild(landList);
+      wrap.appendChild(landCard);
+    }
+
     const active = el('section', 'wg-phone-card');
     active.appendChild(el('p', 'wg-phone-section-title', 'Aktuelle Mission'));
     if (model.activeTitle) {
@@ -919,6 +986,17 @@ export class PhoneUi {
         cancel.addEventListener('click', () => {
           this.opts.onUiSound?.();
           this.opts.onCancelStoryMission?.();
+          this.render();
+        });
+        active.appendChild(cancel);
+      }
+      if (model.landMissionActive) {
+        const cancel = el('button', 'wg-phone-btn wg-phone-btn--danger', 'Mission abbrechen');
+        cancel.type = 'button';
+        cancel.dataset.action = 'cancel-land-mission';
+        cancel.addEventListener('click', () => {
+          this.opts.onUiSound?.();
+          this.opts.onCancelLandMission?.();
           this.render();
         });
         active.appendChild(cancel);

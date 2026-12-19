@@ -3,6 +3,9 @@ import type { SafehouseId } from '../gameplay/safehouseData';
 import { VEHICLE_SPECS } from '../vehicle/vehicleData';
 import { STORY_MISSION_DEFS, STORY_MISSION_ORDER } from '../story/missions/storyMissionsData';
 import type { StoryMissionId } from '../story/missions/storyMissionTypes';
+import { LAND_CONTACT, LAND_MISSION_DEFS, LAND_MISSION_ORDER } from '../landstory/landStoryData';
+import type { LandMissionId, LandStorySave } from '../landstory/landStoryTypes';
+import { getLandStoryOverview, getNextOpenLandMission, isLandMissionUnlockedInSave } from '../landstory/landStoryCore';
 
 /**
  * In-Game-Handy: reiner Zustand (ohne DOM/Three), damit testbar.
@@ -451,7 +454,115 @@ export const PHONE_STORY_CONTACTS: Readonly<Record<string, PhoneScriptContact>> 
     role: 'Kontakt auf dem Neon Strip',
     info: 'Casino, Kino, Riesenrad. Spielt gern doppelt – in Kapitel 5 brauchst du ihn trotzdem.',
   },
+  hannes: {
+    id: LAND_CONTACT.id,
+    name: LAND_CONTACT.name,
+    role: LAND_CONTACT.role,
+    info: LAND_CONTACT.info,
+  },
 };
+
+/** Kontakt der Nebenstory „Landluft“ (Hannes Brandl vom Bauernhof). */
+export const LAND_STORY_CONTACT = PHONE_STORY_CONTACTS.hannes!;
+
+/** Trägt Hannes Brandl als Handy-Kontakt ein (falls noch nicht vorhanden). */
+export function ensureLandContact(phone: PhoneSave): { phone: PhoneSave; added: boolean } {
+  return addPhoneContact(phone, { ...LAND_STORY_CONTACT });
+}
+
+/** Kurzinfos der Landluft-Missionen (Funktext beim Start / Abschluss). */
+const LAND_MISSION_LINES: Readonly<Record<LandMissionId, { start: string; done: string }>> = {
+  'land-ernte': {
+    start: 'Ernte auf dem Hof: Der Traktor steht am Hof. Fahr über die Felder und liefer beim Hofladen ab – die Uhr läuft!',
+    done: 'Die Ernte ist im Hofladen. Sauber gefahren!',
+  },
+  'land-schmuggler': {
+    start: 'Schmuggler am Kiefernsee: Sicher die Kiste am Steg, bleib am Pickup dran und liefere beim Hofladen ab.',
+    done: 'Kiste ist im Hofladen. Die Schmuggler haben sich verzogen – fürs Erste.',
+  },
+  'land-feldbrand': {
+    start: 'Feldbrand! Lösch alle Feuerstellen im Weizenfeld und schick die Leute am Dorfplatz in Sicherheit.',
+    done: 'Feuer aus, alle in Sicherheit. Das Feld ist gerettet.',
+  },
+  'land-vieh': {
+    start: 'Vieh entlaufen: Treib die Schafe an der Seewiese ein und flick den Zaun.',
+    done: 'Alle Tiere sind zurück auf der Weide. Der Zaun hält wieder.',
+  },
+  'land-wilderer': {
+    start: 'Wilderer im Wald: Schleich zum Waldrand West, sichere das Beweisstück und stell sie zur Rede.',
+    done: 'Beweisstück ist auf dem Hof. Die Wilderer sind erstmal weg.',
+  },
+  'land-kutter': {
+    start: 'Sturm an der Klippenküste! Fahr runter und berg die Fracht vom gestrandeten Kutter, bevor der Sturm sie fortreißt.',
+    done: 'Bergung ist in Sicherheit. Der Sturm kam zu spät.',
+  },
+  'land-verfolgung': {
+    start: 'Verfolgungsjagd auf der Landstraße: Fahr durch alle Checkpoints und schüttle die Fahndung an der Raststätte ab.',
+    done: 'Fahndung abgeschüttelt. Die Raststätte ist ruhig.',
+  },
+  'land-finale': {
+    start: 'Showdown am Aussichtspunkt: Steig hinauf, stell die Bande und entscheide, was mit der Beute passiert.',
+    done: 'Die Bande ist geschlagen. Was für ein Finale!',
+  },
+};
+
+export function landMissionStartedScripts(missionId: LandMissionId): PhoneScript[] {
+  const def = LAND_MISSION_DEFS[missionId];
+  return [
+    {
+      id: `m:land-mission-start:${missionId}`,
+      threadId: def.contactId,
+      senderName: def.contactName,
+      text: LAND_MISSION_LINES[missionId].start,
+      replies: ['Bin unterwegs.', 'Verstanden, Hannes.'],
+    },
+  ];
+}
+
+export function landMissionCompletedScripts(missionId: LandMissionId, rewardCash?: number): PhoneScript[] {
+  const def = LAND_MISSION_DEFS[missionId];
+  const cash = typeof rewardCash === 'number' && Number.isFinite(rewardCash) ? rewardCash : def.reward.cash;
+  const rewardParts = [`+$${cash}`];
+  for (const vehicle of def.reward.vehicles ?? []) rewardParts.push(`Fahrzeug: ${vehicle.name}`);
+  return [
+    {
+      id: `m:land-mission-done:${missionId}`,
+      threadId: def.contactId,
+      senderName: def.contactName,
+      text: `${LAND_MISSION_LINES[missionId].done} Belohnung: ${rewardParts.join(' · ')}.`,
+      replies: ['Danke, Hannes.', 'Was kommt als Nächstes?'],
+    },
+  ];
+}
+
+/** Handy-Modell der Nebenstory „Landluft“ (Missionen mit Status, nächste offene). */
+export function landStoryPhoneModel(save: LandStorySave): {
+  title: string;
+  progressText: string;
+  nextId: LandMissionId | null;
+  missions: Array<{
+    id: LandMissionId;
+    title: string;
+    tagline: string;
+    status: 'completed' | 'open' | 'locked';
+    isNext: boolean;
+    playable: boolean;
+    rewardCash: number;
+  }>;
+} {
+  const overview = getLandStoryOverview(save);
+  const done = overview.filter((entry) => entry.status === 'completed').length;
+  return {
+    title: 'Landluft',
+    progressText: `${done}/${LAND_MISSION_ORDER.length} Missionen erledigt`,
+    nextId: getNextOpenLandMission(save),
+    missions: overview.map((entry) => ({
+      ...entry,
+      playable: isLandMissionUnlockedInSave(save, entry.id),
+      rewardCash: LAND_MISSION_DEFS[entry.id].reward.cash,
+    })),
+  };
+}
 
 function toMessage(script: PhoneScript, at: number, read = false): PhoneMessage {
   const replies: PhoneReply[] = (script.replies ?? []).map((label, index) => ({
