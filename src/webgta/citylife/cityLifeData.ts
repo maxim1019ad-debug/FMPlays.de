@@ -6,6 +6,8 @@
  * Ohne Three/DOM, dadurch deterministisch testbar.
  */
 
+import { HEHLER_LOCATION } from '../fence/fenceData.ts';
+
 /* ------------------------------------------------------------------ Speicher (additiv) */
 
 export interface CityLifeSave {
@@ -290,11 +292,11 @@ export const TRANSPORTER_ROUTE: readonly RoutePoint[] = [
   { x: -320, z: 480 },
 ];
 
-/** Hehler (Kneipe Zum Rostigen Anker am Hafenkai) nimmt die Geldkoffer ab. */
+/** Hehlerwerkstatt im Hinterhof Eisenkai nimmt die Geldkoffer ab (v6.7). */
 export const FENCE_SPOT: RoutePoint & { label: string } = {
-  x: -198.7,
-  z: 648,
-  label: 'Hehler · Kneipe Zum Rostigen Anker',
+  x: HEHLER_LOCATION.x,
+  z: HEHLER_LOCATION.z,
+  label: HEHLER_LOCATION.label,
 };
 
 export const TRANSPORTER_SPEED = 8;

@@ -163,6 +163,8 @@ import { AchievementManager } from './gameplay/Achievements';
 import { CareerSystem } from './career/CareerSystem';
 import { CollectionsSystem } from './collections/CollectionsSystem';
 import { getCollectionMapAreas } from './collections/collectionData';
+import { FenceSystem } from './fence/FenceSystem';
+import { HEHLER_LOCATION, SALE_RISK_HEAT, type OfferId } from './fence/fenceData';
 import { renderCollectionPhone } from './collections/CollectionsUi';
 import { RaceSystem } from './races/RaceSystem';
 import { isRaceTrackId, type RaceTrackId } from './races/raceData';
@@ -1269,6 +1271,7 @@ async function boot(): Promise<void> {
   let achievements: AchievementManager | null = null;
   let career: CareerSystem | null = null;
   let collections: CollectionsSystem | null = null;
+  let fence: FenceSystem | null = null;
   let races: RaceSystem | null = null;
   // Letzte Position für die Distanz-Statistik (null = noch kein Frame).
   let statsPrevX: number | null = null;
@@ -1406,6 +1409,7 @@ async function boot(): Promise<void> {
         flightSchool?.update(dt);
         citylife?.update(dt);
         collections?.update(dt);
+        fence?.update(dt);
         gangs?.update(dt);
         airportWorld.update(dt, renderer.dayState.nightFactor);
         gameAudio?.update(dt);
@@ -1601,6 +1605,7 @@ async function boot(): Promise<void> {
       shifts?.update(dt);
       citylife?.update(dt);
       collections?.update(dt);
+      fence?.update(dt);
       streetlife?.update(dt);
       gangs?.update(dt);
       christmas?.update(dt);
@@ -2056,6 +2061,7 @@ async function boot(): Promise<void> {
     shifts?.syncFromSave();
     citylife?.syncFromSave();
     collections?.syncFromSave();
+    fence?.syncFromSave();
     gangs?.syncFromSave();
     christmas?.syncFromSave();
     npcs?.syncFromSave();
@@ -2141,6 +2147,7 @@ async function boot(): Promise<void> {
     shifts?.syncFromSave();
     citylife?.syncFromSave();
     collections?.syncFromSave();
+    fence?.syncFromSave();
     gangs?.syncFromSave();
     christmas?.syncFromSave();
     npcs?.syncFromSave();
@@ -2219,6 +2226,15 @@ async function boot(): Promise<void> {
         });
       }
     }
+    // Hehlerwerkstatt (v6.7): fester Ort auf der Handy-Karte.
+    storyMapMissions.push({
+      id: 'hehlerwerkstatt',
+      title: HEHLER_LOCATION.shortLabel,
+      x: HEHLER_LOCATION.markerX,
+      z: HEHLER_LOCATION.markerZ,
+      done: false,
+      active: fence?.isPanelOpen === true,
+    });
     return {
       playerX: pose.x,
       playerZ: pose.z,
@@ -3077,7 +3093,8 @@ async function boot(): Promise<void> {
       npcs?.isDialogueOpen === true ||
       minigames?.isOpen === true ||
       business?.isPanelOpen === true ||
-      military?.isPanelOpen === true,
+      military?.isPanelOpen === true ||
+      fence?.isPanelOpen === true,
     onStartNew: () => {
       statsPrevX = null;
       statsPrevZ = null;
@@ -3197,6 +3214,7 @@ async function boot(): Promise<void> {
       autohaus?.isPanelOpen === true ||
       flightSchool?.isPanelOpen === true ||
       business?.isPanelOpen === true ||
+      fence?.isPanelOpen === true ||
       photoMode?.active === true,
   });
   // Luft- und Wasserfahrzeuge (Boote, Flugzeuge, Helikopter, Rennen, NPC-Verkehr).
@@ -3711,7 +3729,8 @@ async function boot(): Promise<void> {
       races?.isActive() === true ||
       shops?.isPanelOpen === true ||
       autohaus?.isPanelOpen === true ||
-      interiors?.isBusy === true,
+      interiors?.isBusy === true ||
+      fence?.isPanelOpen === true,
     onCompleted: (id: SideMissionId, rewardCash: number) => {
       if (rewardCash > 0) {
         player.controller.addCash(rewardCash);
@@ -3753,7 +3772,8 @@ async function boot(): Promise<void> {
       shifts?.isActive === true ||
       shops?.isPanelOpen === true ||
       autohaus?.isPanelOpen === true ||
-      interiors?.isBusy === true,
+      interiors?.isBusy === true ||
+      fence?.isPanelOpen === true,
     onCashReward: (label, amount) => {
       if (amount > 0) {
         player.controller.addCash(amount);
@@ -4323,7 +4343,8 @@ async function boot(): Promise<void> {
       shops?.nearShop !== null ||
       autohaus?.isPanelOpen === true ||
       interiors?.isPanelOpen === true ||
-      interiors?.isBusy === true,
+      interiors?.isBusy === true ||
+      fence?.isPanelOpen === true,
     isPaused: () => ui?.isPaused === true || ui?.menus.isOpen() === true,
     isTouch: () => ui?.isTouchVisible === true,
     onDialogueChange: (open) => ui?.setDialogueBlocking(open),
@@ -4358,7 +4379,16 @@ async function boot(): Promise<void> {
       loop.timeScale = scale;
     },
     lowQuality: device.mobile || renderer.preset.name === 'low',
-    onMapMarkers: (markers) => ui?.setCityLifeMarkers(markers),
+    onMapMarkers: (markers) =>
+      ui?.setCityLifeMarkers([
+        ...markers,
+        {
+          x: HEHLER_LOCATION.markerX,
+          z: HEHLER_LOCATION.markerZ,
+          color: HEHLER_LOCATION.color,
+          label: HEHLER_LOCATION.shortLabel,
+        },
+      ]),
     onMapTarget: (x, z, active, color) => ui?.setCityLifeTarget(x, z, active, color),
   });
 
@@ -4398,7 +4428,8 @@ async function boot(): Promise<void> {
       interiors?.isPanelOpen === true ||
       interiors?.isDialogueOpen === true ||
       npcs?.isDialogueOpen === true ||
-      ui?.arePhoneOpen() === true,
+      ui?.arePhoneOpen() === true ||
+      fence?.isPanelOpen === true,
     lowQuality: device.mobile || renderer.preset.name === 'low',
     onMapTerritories: (zones) => ui?.setGangTerritories(zones),
     onMapMarkers: (markers) => ui?.setGangMarkers(markers),
@@ -4455,7 +4486,8 @@ async function boot(): Promise<void> {
       autohaus?.isPanelOpen === true ||
       interiors?.isPanelOpen === true ||
       interiors?.isDialogueOpen === true ||
-      npcs?.isDialogueOpen === true,
+      npcs?.isDialogueOpen === true ||
+      fence?.isPanelOpen === true,
     isMissionActive: () => missions?.getDebugState().activeId !== null,
     onDialogueBlocking: (open) => ui?.setDialogueBlocking(open),
     onMapMarkers: (markers) => ui?.setChristmasMarkers(markers),
@@ -4513,6 +4545,7 @@ async function boot(): Promise<void> {
       business?.isPanelOpen === true ||
       minigames?.isOpen === true ||
       military?.isPanelOpen === true ||
+      fence?.isPanelOpen === true ||
       photoMode?.active === true,
     lowQuality: device.mobile || renderer.preset.name === 'low',
     addCash: (delta, label) => {
@@ -4521,6 +4554,75 @@ async function boot(): Promise<void> {
       save.updatePlayer({ cash: player.controller.cash });
       bus.emit('onCashTransaction', { label, amount: delta, kind: 'reward' });
     },
+  });
+
+  // Hehlerwerkstatt (ab v6.7): Hinterhof Eisenkai, Autos, Waren, Schwarzmarkt.
+  fence = new FenceSystem({
+    scene: renderer.scene,
+    root: appElement,
+    bus,
+    input,
+    audio,
+    player,
+    vehicles: vehicles.manager,
+    save,
+    world,
+    getDay: () => Math.floor(elapsedSeconds / 1200) + 1,
+    getWantedLevel: () => police.wantedSystem.level,
+    isPaused: () => ui?.isPaused === true || ui?.menus.isOpen() === true,
+    isBlocked: () =>
+      ui?.isPlaying !== true ||
+      ui?.arePhoneOpen() === true ||
+      shops?.isPanelOpen === true ||
+      autohaus?.isPanelOpen === true ||
+      interiors?.isPanelOpen === true ||
+      interiors?.isDialogueOpen === true ||
+      npcs?.isDialogueOpen === true ||
+      flightSchool?.isPanelOpen === true ||
+      business?.isPanelOpen === true ||
+      minigames?.isOpen === true ||
+      military?.isPanelOpen === true ||
+      photoMode?.active === true,
+    isInside: () => interiors?.isInside === true,
+    isStoryActive: () => storyMissions?.isActive() === true || story?.isStoryActive() === true,
+    lowQuality: device.mobile || renderer.preset.name === 'low',
+    addCash: (delta, label) => {
+      if (!Number.isFinite(delta) || delta === 0) return;
+      player.controller.addCash(delta);
+      save.updatePlayer({ cash: player.controller.cash });
+      bus.emit('onCashTransaction', { label, amount: delta, kind: 'reward' });
+    },
+    onDialogueBlocking: (open) => ui?.setDialogueBlocking(open),
+    onOfferEffect: (id: OfferId) => {
+      if (id === 'fakePapers') {
+        const wanted = police.wantedSystem;
+        const nextHeat = Math.max(0, wanted.heat - 40);
+        police.wantedAdapter.load({ heat: nextHeat, cooldownAt: nextHeat > 0 ? wanted.time + 20 : 0 });
+        return `Fahndung gesenkt (Hitze ${Math.round(wanted.heat)}/100)`;
+      }
+      if (id === 'spareTires') {
+        let repaired = 0;
+        for (const entry of vehicles.manager.vehicles) {
+          if ((entry.physics.tireMask & 15) === 0) continue;
+          entry.physics.tireMask = 0;
+          entry.rig.setFlatTires(0);
+          repaired += 1;
+        }
+        return repaired > 0 ? `${repaired} Fahrzeug(e) mit frischen Reifen` : 'Alle Reifen sind heil';
+      }
+      return null;
+    },
+    getFlatTireCount: () => {
+      let count = 0;
+      for (const entry of vehicles.manager.vehicles) {
+        if ((entry.physics.tireMask & 15) !== 0) count += 1;
+      }
+      return count;
+    },
+    reportPoliceSale: () => {
+      police.wantedSystem.addHeat(SALE_RISK_HEAT, 'Hehlerverkauf – Polizeimeldung');
+    },
+    onPhoneRefresh: () => ui?.phoneUi?.refresh(),
   });
 
   // ---------------------------------------------------------------- Geheimcodes & Fotomodus-Eingabe
@@ -4896,6 +4998,7 @@ async function boot(): Promise<void> {
       businesses: business?.getDebugState() ?? null,
       career: career?.getDebugState() ?? null,
       collections: collections?.getDebugState() ?? null,
+      fence: fence?.getDebugState() ?? null,
       rural: world.rural.getDebugState(),
       outskirts: world.outskirts.getDebugState(),
       viewpoints: viewpointSystem?.getDebugState() ?? null,
@@ -5129,6 +5232,12 @@ async function boot(): Promise<void> {
       collect: (id: string) => collections?.collectById(id) ?? false,
       toggleMapView: () => collections?.toggleMapView() ?? false,
     },
+    fence: {
+      getState: () => fence?.getDebugState() ?? null,
+      open: () => fence?.openPanel(),
+      close: () => fence?.closePanel(),
+      tab: (tab: 'cars' | 'goods' | 'market') => fence?.setTab(tab),
+    },
     getStats: () => ({ ...save.state.stats, ...computeMenuStats(save.state) }),
     garages: {
       list: () => GARAGES.map((def) => ({ id: def.id, name: def.name, price: def.price, owned: save.ownsGarage(def.id) })),
@@ -5336,6 +5445,7 @@ async function boot(): Promise<void> {
     achievements?.dispose();
     career?.dispose();
     collections?.dispose();
+    fence?.dispose();
     races?.dispose();
     player.dispose();
     ui?.dispose();

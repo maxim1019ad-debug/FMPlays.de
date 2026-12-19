@@ -1281,12 +1281,37 @@ aufs Konto (Handy → Bank).
   Innenstadt. Seine Tür hat 100 Punkte – beschieße sie (oder schlag mit Nahkampf drauf), dann bricht
   sie auf. Sicherheitspersonal schießt ab dann auf dich (6 Schaden alle 1,4 s in Reichweite).
   Schnapp dir den Geldkoffer (Nähe reicht) – **ab jetzt läuft die Fahndung** (ca. 3 Sterne). Bringe
-  den Koffer zum Hehler in der Kneipe „Zum Rostigen Anker“ am Hafenkai (grüner Marker). Dort gibt es
-  **2500 $**. Der Transporter kommt **nur einmal pro Spieltag** (Tag = 20 Minuten Spielzeit).
+  den Koffer zur Hehlerwerkstatt im Hinterhof Eisenkai (grüner Marker, ab v6.7). Der Koffer wandert
+  in den Hehlerbestand und wird dort an der Theke für **2500 $** verkauft. Der Transporter kommt
+  **nur einmal pro Spieltag** (Tag = 20 Minuten Spielzeit).
   Läuft die Zeit ab (160 s), ist das Event verfallen.
 
 Waffen und Munition für die Events findest du wie gewohnt bei Ammu-Neon. Die Fahndung nutzt die
 bestehende Polizei-Logik (Sterne, Streifenwagen, Heli).
+
+### Hehlerwerkstatt Eisenkai (ab v6.7)
+
+Im Hinterhof Eisenkai (Block südlich der Schrauberei Kalle, Karte: grüner Marker
+„Hehlerwerkstatt Eisenkai“) steht eine begehbare Halle mit Theke. Dort arbeitet der Hehler
+**Schraube**. An der Theke **E / AKTION** drücken (am Handy den Hinweis-Knopf antippen) – der Dialog
+öﬀnet das Panel mit drei Bereichen:
+
+- **Autos:** Ein Auto in die Halle fahren oder auf dem Vorplatz abstellen, aussteigen und mit Schraube
+  reden. Das Angebot zeigt Zustand in Prozent, Fahndungsstand, Basiswert und Abzüge. Bessere Preise
+  gibt es bei wenig Schaden und ohne Fahndung; ein gefälschter Fahrzeugbrief gibt einmalig +25 %.
+  Verkauf nur mit Bestätigung.
+- **Waren:** Sammelobjekte (60 Stück) und Geldkoffer aus dem Transporter-Überfall lassen sich zu Geld
+  machen. Bei Sammelobjekten steht dabei, was der Verkauf kostet: Das Objekt verlässt dauerhaft die
+  Sammlung, der Gruppenfortschritt sinkt und eine noch offene Gruppen-/Vollbelohnung rückt weiter weg.
+- **Schwarzmarkt:** Jeden Spieltag wechseln 2–3 Artikel (z. B. gefälschte Papiere senken sofort die
+  Fahndung, ein Dietrich halbiert das Verkaufsrisiko, ein Ersatzreifen-Set repariert platte Reifen,
+  ein gefälschter Fahrzeugbrief gibt +25 % beim nächsten Autoverkauf). Kauf nur mit Bestätigung und
+  genug Bargeld.
+
+**Risiko:** Direkt nach jedem Verkauf besteht eine kleine Chance (14 %, mit Dietrich 7 %), dass ein
+Zeuge die Polizei ruft (Polizeimeldung, +26 Hitze ≈ 2 Sterne). Es gibt keinen Auto-Escape – fahr
+selbst weg. Während laufender Story-Missionen ist die Hehlerwerkstatt gesperrt (keine Angebote, keine
+Polizeimeldung). Der Hehler-Bestand liegt additiv im Spielstand; alte Spielstände bleiben lesbar.
 
 ### Stunt-Rampen (6 Stück)
 

@@ -145,6 +145,11 @@ import {
   sanitizeRacesSave,
   type RacesSave,
 } from '../races/raceData';
+import {
+  createDefaultFenceSave,
+  sanitizeFenceSave,
+  type FenceSave,
+} from '../fence/fenceData';
 
 /** LocalStorage-Schlüssel laut Inhalte-Plan. */
 export const SAVE_KEY = 'nebelhafen.save.v1';
@@ -558,6 +563,8 @@ export interface GameSave {
   collections: CollectionSave;
   /** Straßenrennen (additiv, ab v6.3): Bestzeiten je Strecke, Siege, Turniere, Freischaltung. */
   races: RacesSave;
+  /** Hehlerwerkstatt (additiv, ab v6.7): Transporter-Beute, verkaufte Sammelobjekte, Schwarzmarkt. */
+  fence: FenceSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -901,6 +908,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     career: createDefaultCareerSave(),
     collections: createDefaultCollectionSave(),
     races: createDefaultRacesSave(),
+    fence: createDefaultFenceSave(),
   };
 }
 
@@ -1234,6 +1242,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const collections: CollectionSave = sanitizeCollectionSave(root.collections);
   // Straßenrennen (additiv, ab v6.3): alte Spielstände ohne races starten ohne Bestzeiten.
   const races: RacesSave = sanitizeRacesSave(root.races);
+  // Hehlerwerkstatt (additiv, ab v6.7): alte Spielstände ohne fence starten mit leerem Bestand.
+  const fence: FenceSave = sanitizeFenceSave(root.fence);
 
   // Unbekannte Felder aus dem Spielstand erhalten (Pflicht-Migration / Vorwärtskompatibilität).
   return {
@@ -1281,6 +1291,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     career,
     collections,
     races,
+    fence,
   };
 }
 
@@ -1973,6 +1984,11 @@ export class SaveManager {
   /** Sammlungen & Foto-Album (v6.1) additiv speichern (bereinigt wie beim Laden). */
   setCollections(collections: CollectionSave): void {
     this.current.collections = sanitizeCollectionSave(collections);
+  }
+
+  /** Hehlerwerkstatt (ab v6.7) additiv aktualisieren (bereinigt wie beim Laden). */
+  updateFence(patch: Partial<FenceSave>): void {
+    this.current.fence = sanitizeFenceSave({ ...this.current.fence, ...patch });
   }
 
   /** Schießstand-Ergebnis (Bestzeit, Trefferquote, Übungen) additiv aktualisieren (ab v5.7). */

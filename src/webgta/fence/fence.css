@@ -1,0 +1,359 @@
+/* Hehlerwerkstatt Eisenkai (v6.7): Hinweis-Button und Verkaufs-Panel. */
+
+.wg-fence-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 22%;
+  transform: translateX(-50%);
+  z-index: 29;
+  appearance: none;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(92, 255, 168, 0.75);
+  background: rgba(8, 20, 14, 0.9);
+  color: #dcffec;
+  font-family: var(--wg-font, 'Segoe UI', system-ui, sans-serif);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  max-width: calc(100vw - 28px);
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wg-fence-hint[hidden] {
+  display: none;
+}
+
+.wg-fence-panel {
+  --fence-accent: #5cffa8;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 55;
+  width: min(560px, calc(100vw - 24px));
+  max-height: min(78vh, 640px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(92, 255, 168, 0.55);
+  background: rgba(10, 14, 12, 0.96);
+  color: #f0fff7;
+  font-family: var(--wg-font, 'Segoe UI', system-ui, sans-serif);
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.6);
+  pointer-events: auto;
+  touch-action: manipulation;
+}
+
+.wg-fence-panel[hidden] {
+  display: none;
+}
+
+.wg-fence-panel__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wg-fence-panel__titles {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wg-fence-panel__title {
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: var(--fence-accent);
+}
+
+.wg-fence-panel__sub {
+  font-size: 11px;
+  color: #b8c9c0;
+}
+
+.wg-fence-close {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  border-radius: 9px;
+  font-size: 16px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.wg-fence-dialogue {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(92, 255, 168, 0.25);
+  background: rgba(20, 34, 27, 0.75);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.wg-fence-dialogue__speaker {
+  font-weight: 800;
+  color: var(--fence-accent);
+  white-space: nowrap;
+}
+
+.wg-fence-dialogue__text {
+  flex: 1;
+  min-width: 0;
+  color: #e6f5ec;
+}
+
+.wg-fence-talk {
+  appearance: none;
+  border: 1px solid rgba(92, 255, 168, 0.5);
+  background: rgba(92, 255, 168, 0.14);
+  color: #dcffec;
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  min-height: 32px;
+}
+
+.wg-fence-tabs {
+  display: flex;
+  gap: 6px;
+}
+
+.wg-fence-tab {
+  appearance: none;
+  flex: 1;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.05);
+  color: #cfe2d7;
+  border-radius: 9px;
+  padding: 9px 6px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  min-height: 40px;
+}
+
+.wg-fence-tab.is-active {
+  border-color: var(--fence-accent);
+  background: rgba(92, 255, 168, 0.16);
+  color: #fff;
+}
+
+.wg-fence-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 2px;
+  overscroll-behavior: contain;
+}
+
+.wg-fence-note {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #b8c9c0;
+}
+
+.wg-fence-empty {
+  margin: 0;
+  padding: 10px;
+  border-radius: 9px;
+  border: 1px dashed rgba(255, 255, 255, 0.16);
+  font-size: 12px;
+  color: #a9b8b0;
+}
+
+.wg-fence-section {
+  margin: 4px 0 0;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--fence-accent);
+}
+
+.wg-fence-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wg-fence-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.wg-fence-row__info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wg-fence-row__name {
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.wg-fence-row__meta {
+  font-size: 11px;
+  color: #b8c9c0;
+  line-height: 1.35;
+}
+
+.wg-fence-row__cost {
+  font-size: 11px;
+  color: #ffd27a;
+  line-height: 1.35;
+}
+
+.wg-fence-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+  border-radius: 9px;
+  padding: 9px 12px;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  min-height: 40px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.wg-fence-btn--primary {
+  border-color: var(--fence-accent);
+  background: rgba(92, 255, 168, 0.2);
+  color: #eafff3;
+}
+
+.wg-fence-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.wg-fence-confirm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 210, 122, 0.65);
+  background: rgba(40, 30, 10, 0.7);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.wg-fence-confirm__title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #fff3d0;
+}
+
+.wg-fence-confirm__detail {
+  font-size: 11px;
+  line-height: 1.4;
+  color: #ffe3ad;
+}
+
+.wg-fence-confirm__cost {
+  font-size: 11px;
+  line-height: 1.4;
+  color: #b8e0c9;
+}
+
+.wg-fence-confirm__buttons {
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+}
+
+.wg-fence-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 11px;
+  color: #a9b8b0;
+}
+
+.wg-fence-cash {
+  font-family: var(--wg-mono, ui-monospace, monospace);
+  font-weight: 800;
+  color: var(--fence-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.wg-fence-foot__hint {
+  flex: 1;
+  min-width: 160px;
+  text-align: right;
+}
+
+@media (max-width: 520px) {
+  .wg-fence-panel {
+    width: calc(100vw - 16px);
+    max-height: 82vh;
+    padding: 10px;
+  }
+  .wg-fence-row {
+    flex-wrap: wrap;
+  }
+  .wg-fence-row .wg-fence-btn {
+    width: 100%;
+  }
+  .wg-fence-foot__hint {
+    text-align: left;
+  }
+}
+
+@media (max-height: 460px) {
+  .wg-fence-panel {
+    max-height: 88vh;
+    gap: 6px;
+    padding: 8px 10px;
+  }
+  .wg-fence-hint {
+    bottom: 24%;
+  }
+  .wg-fence-dialogue {
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+}

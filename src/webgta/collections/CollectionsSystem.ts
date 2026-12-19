@@ -298,7 +298,7 @@ export class CollectionsSystem {
 
     const paused = this.options.isPaused();
     const blocked = this.options.isBlocked();
-    const found = new Set(this.save.state.collections?.found ?? []);
+    const found = this.hiddenItemIds();
 
     // Spielerstand bestimmen (zu Fuß oder im Fahrzeug, drinnen lokale Koordinaten).
     let px = 0;
@@ -536,7 +536,7 @@ export class CollectionsSystem {
       }
       this.interiorGroup.visible = false;
     }
-    const found = new Set(this.save.state.collections?.found ?? []);
+    const found = this.hiddenItemIds();
     for (const def of COLLECTION_ITEMS) {
       if (!def.interiorId) continue;
       const obj = this.itemObjects.get(def.id);
@@ -544,8 +544,16 @@ export class CollectionsSystem {
     }
   }
 
+  /** Gefundene und beim Hehler verkaufte Objekte (verkaufte bleiben dauerhaft weg). */
+  private hiddenItemIds(): Set<string> {
+    const hidden = new Set<string>(this.save.state.collections?.found ?? []);
+    const sold = this.save.state.fence?.soldCollectibles ?? [];
+    for (const id of sold) hidden.add(id);
+    return hidden;
+  }
+
   private updateAllVisibility(): void {
-    const found = new Set(this.save.state.collections?.found ?? []);
+    const found = this.hiddenItemIds();
     const info = this.options.getPlayerInside();
     for (const def of COLLECTION_ITEMS) {
       const obj = this.itemObjects.get(def.id);

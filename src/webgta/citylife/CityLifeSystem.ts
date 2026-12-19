@@ -43,7 +43,6 @@ import {
   TRANSPORTER_GUARD_INTERVAL_SEC,
   TRANSPORTER_GUARD_RANGE,
   TRANSPORTER_HEAT,
-  TRANSPORTER_REWARD,
   TRANSPORTER_ROUTE,
   TRANSPORTER_SPEED,
   advanceCheckpoints,
@@ -953,10 +952,10 @@ export class CityLifeSystem {
       }
     }
 
-    // Abliefern beim Hehler.
+    // Abliefern beim Hehler: Koffer wandert in den Hehlerbestand und wird dort an der Theke verkauft (v6.7).
     if (ev.hasCase && Math.hypot(pose.x - FENCE_SPOT.x, pose.z - FENCE_SPOT.z) <= 8.5) {
-      this.finishEvent(ev, true, `Geldkoffer beim Hehler abgeliefert: +$${TRANSPORTER_REWARD}`, 'success');
-      this.reward(TRANSPORTER_REWARD, 'Geldtransporter: Beute');
+      this.save.updateFence({ transporterLoot: this.save.state.fence.transporterLoot + 1 });
+      this.finishEvent(ev, true, 'Geldkoffer beim Hehler abgeliefert – verkaufe die Beute an der Theke der Werkstatt.', 'success');
       return;
     }
 
