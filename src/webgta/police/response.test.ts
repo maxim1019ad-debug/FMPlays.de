@@ -11,6 +11,7 @@ import {
   officerLoadout,
   roadblocksForLevel,
   spikeFlatMask,
+  swatGear,
   swatShouldDeploy,
   swatTeamSize,
   vehicleHitsSpikeStrip,
@@ -60,26 +61,29 @@ test('Motorrad-Polizei und Strassensperren skalieren mit Sternen', () => {
   assert.ok(roadblocksForLevel(5) >= 1);
 });
 
-test('Schwer bewaffnete Beamte ab 3 Sternen, SWAT ab 5 Sternen', () => {
+test('Schwer bewaffnete Beamte ab 3 Sternen, SWAT-Transporter ab 4 Sternen', () => {
   assert.equal(officerLoadout(1, 0), 'pistol');
   assert.equal(officerGear(1, 0).vest, false);
   assert.ok(HEAVY_OFFICER_FROM_LEVEL === 3);
   assert.equal(officerLoadout(3, 0), 'shotgun');
   assert.equal(officerLoadout(3, 1), 'smg');
+  assert.equal(officerLoadout(4, 0), 'shotgun');
+  assert.equal(officerLoadout(5, 1), 'smg');
   const heavy = officerGear(3, 0);
   assert.equal(heavy.vest, true);
   assert.ok(heavy.health > officerGear(1, 0).health);
 
-  assert.ok(SWAT_FROM_LEVEL === 5);
-  assert.equal(swatShouldDeploy(4), false);
+  assert.ok(SWAT_FROM_LEVEL === 4);
+  assert.equal(swatShouldDeploy(3), false);
+  assert.equal(swatShouldDeploy(4), true);
   assert.equal(swatShouldDeploy(5), true);
-  assert.equal(officerLoadout(5, 0), 'swat');
-  const swat = officerGear(5, 0);
+  const swat = swatGear();
+  assert.equal(swat.loadout, 'swat');
   assert.equal(swat.helmet, true);
   assert.equal(swat.shield, true);
   assert.equal(swat.vest, true);
-  assert.ok(swat.health >= heavy.health);
-  assert.ok(swatTeamSize('high') >= 4);
+  assert.ok(swat.health > heavy.health, 'Weste: mehr Treffer nötig');
+  assert.ok(swatTeamSize('high') >= 4, '4 Beamte im Transporter');
   assert.ok(swatTeamSize('low') >= 2 && swatTeamSize('low') < swatTeamSize('high'));
 });
 

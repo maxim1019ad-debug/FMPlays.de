@@ -2190,3 +2190,10 @@ keine Fahndung, keine Events, kein Teleport.
 - `SAVE_VERSION` ist jetzt **3**. Alte Spielstände mit Version 1 oder 2 werden beim Laden migriert und behalten alle Felder (unbekannte Felder bleiben erhalten).
 - Alte beendete Spielstände (Kapitel 1–6) bleiben mit ihrem Ende und der Enden-Galerie erhalten und setzen mit Kapitel 7 fort.
 - Build und Tests (v5.1): `npm run build` grün, `npm test` **830/830** grün (inkl. 8 neuer Nebenmissions-Tests und neuer Kapitel-7/8-Tests).
+
+## Polizei wie in GTA: Straßensperren, SWAT, Heli-Absetzen (ab v5.2)
+- **Straßensperren (ab 3 Sternen):** Zwei Streifenwagen quer über die Fahrbahn, Absperrplanken mit Verkehrskegeln, Reifenstachel davor und zwei Beamte dahinter. Die Sperre entsteht bevorzugt auf deiner Fluchtroute vor dir. Mit Tempo (über ~22 km/h) durchbrichst du sie – dein Auto nimmt Schaden, das Polizeiauto wird zur Seite geschleudert. Zu langsam prallst du ab. Zu Fuß kannst du zwischen den Autos vorbeikommen (die Beamten schießen).
+- **SWAT (ab 4 Sternen):** Ein schwerer Transporter mit vier Beamten rückt an. SWAT trägt Schutzweste, Helm, Schild und MP (mehr Treffer nötig), nimmt Deckung hinter Autos und rückt in Gruppen vor (ein Teil gibt Deckung, der andere rückt vor).
+- **Helikopter (ab 4 Sternen):** Suchscheinwerfer auf dem Boden, verfolgt dich und hält die Fahndung oben. Steht dein Auto, landet er daneben und setzt zwei Beamte ab; fährst du los, bricht er die Landung ab. Danach dauert es 20 s bis zur nächsten Landung.
+- **Fahndung loswerden:** Nur schnelles Wegfahren (außerhalb des Fahndungsradius, ohne Heli in Sicht), Verstecken in Gebäuden/Garagen oder in der U-Bahn (Tunnel) senkt die Sterne. Bloßes Warten im Blickfeld der Polizei bringt nichts. Die Suche hebt die Fahndung höchstens auf 3 Sterne; 4 und 5 Sterne gibt es nur durch Taten. In Story-Missionen bleibt die freie Polizei aus.
+- Tests (v5.2): `npm test` **838/838** grün (u. a. Sperre vor dem Spieler, Durchbrechen, SWAT-Deckung/Gruppen-Vorstoß, Heli-Landung/Abbruch, Tunnel-Verstecken).

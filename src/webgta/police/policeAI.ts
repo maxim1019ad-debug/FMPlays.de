@@ -201,6 +201,76 @@ export function pickLaneSpawn(
   return node ? { x: node.x + 3, z: node.z, heading: 0 } : null;
 }
 
+/**
+ * Sucht eine Straßensperre bevorzugt auf der Fluchtroute VOR dem Spieler: Kandidat auf einer
+ * Fahrspur im Abstand [minDist..maxDist], dessen Richtung vom Spieler aus gesehen mindestens
+ * `minAlign` mit der Fahrtrichtung (dirX, dirZ) übereinstimmt. Wählt den am besten
+ * ausgerichteten Kandidaten. Fällt auf die zufällige Auswahl zurück, wenn nichts passt.
+ */
+export function pickAheadLaneSpawn(
+  graph: RoadGraph,
+  px: number,
+  pz: number,
+  dirX: number,
+  dirZ: number,
+  minDist: number,
+  maxDist: number,
+  random: () => number = Math.random,
+  avoid: readonly AvoidPoint[] = [],
+  avoidDist = 11,
+  minAlign = 0.5,
+): SpawnPoint | null {
+  const dirLen = Math.hypot(dirX, dirZ);
+  if (dirLen < 0.001 || graph.edges.length === 0) {
+    return pickLaneSpawn(graph, px, pz, minDist, maxDist, random, avoid, avoidDist);
+  }
+  const ux = dirX / dirLen;
+  const uz = dirZ / dirLen;
+  const minSq = minDist * minDist;
+  const maxSq = maxDist * maxDist;
+  const avoidSq = avoidDist * avoidDist;
+  let best: SpawnPoint | null = null;
+  let bestScore = -Infinity;
+  // Feste, ausreichende Stichprobe: bei gleich vielen Versuchen gewinnt der beste Winkel.
+  const attempts = Math.min(180, Math.max(60, graph.edges.length * 2));
+  for (let attempt = 0; attempt < attempts; attempt += 1) {
+    const edge = graph.edges[Math.floor(random() * graph.edges.length) % graph.edges.length];
+    if (!edge || edge.lanes.length === 0) continue;
+    const lane = edge.lanes[Math.floor(random() * edge.lanes.length) % edge.lanes.length]!;
+    const a = lane.waypoints[0]!;
+    const b = lane.waypoints[lane.waypoints.length - 1]!;
+    const t = 0.12 + random() * 0.76;
+    const x = a.x + (b.x - a.x) * t;
+    const z = a.z + (b.z - a.z) * t;
+    const dx = x - px;
+    const dz = z - pz;
+    const distSq = dx * dx + dz * dz;
+    if (distSq < minSq || distSq > maxSq) continue;
+    const dist = Math.sqrt(distSq);
+    const align = (dx * ux + dz * uz) / dist;
+    if (align < minAlign) continue;
+    let blocked = false;
+    for (let i = 0; i < avoid.length; i += 1) {
+      const other = avoid[i]!;
+      const ox = x - other.x;
+      const oz = z - other.z;
+      if (ox * ox + oz * oz < avoidSq) {
+        blocked = true;
+        break;
+      }
+    }
+    if (blocked) continue;
+    // Bester Winkel gewinnt; bei Gleichstand der nähere Punkt.
+    const score = align - dist / (maxDist * 20);
+    if (score > bestScore) {
+      bestScore = score;
+      best = { x, z, heading: Math.atan2(lane.dir.x, lane.dir.z) };
+    }
+  }
+  if (best) return best;
+  return pickLaneSpawn(graph, px, pz, minDist, maxDist, random, avoid, avoidDist);
+}
+
 /** Faltet einen Winkel auf [-PI, PI]. */
 export function wrapAngle(angle: number): number {
   if (!Number.isFinite(angle)) return 0;

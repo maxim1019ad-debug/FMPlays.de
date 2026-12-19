@@ -1,8 +1,9 @@
 /**
  * Fahndungs-Ausbau (rein rechnerisch, testbar):
  * - Reifenstachel (Strassensperre)
- * - Motorrad-Polizei, schwer bewaffnete Beamte ab 3 Sternen, SWAT ab 5 Sternen
- * - realistische Sicht: dunkle Ecken, Dächer, Gebäude, Fahrzeugwechsel, Verkleidung
+ * - Motorrad-Polizei, schwer bewaffnete Beamte ab 3 Sternen, SWAT ab 4 Sternen
+ * - Straßensperren: Durchbrechen per Auto oder vorbei zu Fuß
+ * - realistische Sicht: dunkle Ecken, Dächer, Gebäude, Tunnel, Fahrzeugwechsel, Verkleidung
  */
 
 export type OfficerLoadout = 'pistol' | 'shotgun' | 'smg' | 'swat';
@@ -19,20 +20,22 @@ export interface OfficerGear {
 
 /** Schwer bewaffnete Beamte (Schrotflinte/SMG + Weste) kommen ab dieser Stufe. */
 export const HEAVY_OFFICER_FROM_LEVEL = 3;
-/** SWAT-Team mit Van kommt ab dieser Stufe. */
-export const SWAT_FROM_LEVEL = 5;
+/** SWAT-Team mit Van kommt ab dieser Stufe (ab 4 Sternen). */
+export const SWAT_FROM_LEVEL = 4;
 
+/** Reguläre Beamte: ab 3 Sternen schwer bewaffnet (Schrotflinte/SMG), sonst Pistole. */
 export function officerLoadout(level: number, index = 0): OfficerLoadout {
-  if (level >= SWAT_FROM_LEVEL) return 'swat';
   if (level >= HEAVY_OFFICER_FROM_LEVEL) return index % 2 === 0 ? 'shotgun' : 'smg';
   return 'pistol';
 }
 
+/** Ausrüstung des SWAT-Teams: Weste, Helm, Schild und MP (mehr Treffer nötig). */
+export function swatGear(): OfficerGear {
+  return { loadout: 'swat', vest: true, helmet: true, shield: true, health: 150 };
+}
+
 export function officerGear(level: number, index = 0): OfficerGear {
   const loadout = officerLoadout(level, index);
-  if (loadout === 'swat') {
-    return { loadout, vest: true, helmet: true, shield: true, health: 150 };
-  }
   if (loadout === 'shotgun' || loadout === 'smg') {
     return { loadout, vest: true, helmet: false, shield: false, health: 120 };
   }
@@ -61,6 +64,33 @@ export function roadblocksForLevel(level: number, preset = 'high'): number {
   const safe = Math.max(0, Math.min(5, Math.round(Number.isFinite(level) ? level : 0)));
   const table = preset === 'low' ? [0, 0, 0, 1, 1, 1] : [0, 0, 0, 1, 1, 2];
   return table[safe] ?? 0;
+}
+
+// ------------------------------------------------------------ Straßensperre durchbrechen
+
+/** Ab diesem Tempo (m/s, ~22 km/h) durchbricht das Spielerauto eine Straßensperre. */
+export const ROADBLOCK_BREAK_SPEED = 6;
+
+export interface RoadblockImpact {
+  /** true = Sperre durchbrochen, das blockierende Auto wird zur Seite geschleudert. */
+  breaks: boolean;
+  /** Schaden am Spielerauto. */
+  playerDamage: number;
+  /** Schaden am blockierenden Polizeiauto. */
+  carDamage: number;
+}
+
+/** Schaden und Wirkung, wenn das Spielerauto auf ein Sperrfahrzeug trifft. */
+export function roadblockImpact(playerSpeed: number): RoadblockImpact {
+  const speed = Math.max(0, Number.isFinite(playerSpeed) ? playerSpeed : 0);
+  if (speed < ROADBLOCK_BREAK_SPEED) {
+    return { breaks: false, playerDamage: 4, carDamage: 8 };
+  }
+  return {
+    breaks: true,
+    playerDamage: Math.round(10 + speed * 1.1),
+    carDamage: Math.round(35 + speed * 1.5),
+  };
 }
 
 // ------------------------------------------------------------ Reifenstachel
@@ -138,6 +168,8 @@ export interface StealthInput {
   inCover: boolean;
   /** Spieler ist in einem Gebäude (Innenraum). */
   inBuilding: boolean;
+  /** Spieler ist in einem Tunnel / unterirdisch (z. B. U-Bahn). */
+  inTunnel?: boolean;
   /** Spieler steht auf einem Dach (deutlich über dem Boden). */
   onRoof: boolean;
   /** Nachtfaktor 0..1. */
@@ -166,6 +198,9 @@ export function computeStealth(input: StealthInput): StealthResult {
   const reasons: string[] = [];
   if (input.inBuilding) {
     return { multiplier: 0, hiddenFromGround: true, heliMultiplier: 0, reasons: ['Gebäude'] };
+  }
+  if (input.inTunnel) {
+    return { multiplier: 0, hiddenFromGround: true, heliMultiplier: 0, reasons: ['Tunnel'] };
   }
   let mult = 1;
   let heli = 1;

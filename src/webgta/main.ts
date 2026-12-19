@@ -642,6 +642,8 @@ async function boot(): Promise<void> {
     preset: renderer.preset.name,
     // Im Gebäude ist der Spieler für den Heli nicht sichtbar (Untertauchen).
     isPlayerHidden: () => interiors?.isInside === true,
+    // In der U-Bahn (Untergrund/Tunnel) ist der Spieler ebenfalls untergetaucht.
+    isInTunnel: () => train?.isRiding === true,
     // Verhaftung: Gefängnis-Ablauf im Polizeipräsidium (Szene, Timer, Ausbruch, Geldstrafe).
     onArrest: (info) => {
       prison?.arrest(info);

@@ -160,20 +160,36 @@ export class PoliceHeli {
 
   /**
    * Pro Frame: kreist über (targetX, targetZ) in Höhe targetY + 26 und richtet den Scheinwerfer darauf.
-   * Liefert die aktuelle Position.
+   * `landing` (optional): Der Heli landet an dieser Stelle (Absetzen von Beamten) und bleibt
+   * dort, bis `landing` wieder null ist. Liefert die aktuelle Position.
    */
-  update(dt: number, targetX: number, targetY: number, targetZ: number): { x: number; y: number; z: number } {
+  update(
+    dt: number,
+    targetX: number,
+    targetY: number,
+    targetZ: number,
+    landing: { x: number; y: number; z: number } | null = null,
+  ): { x: number; y: number; z: number } {
     const step = Math.min(Math.max(dt, 0), 0.1);
     if (this.active && step > 0) {
-      this.orbitAngle += step * 0.55;
-      const radius = 14;
-      const desiredX = targetX + Math.cos(this.orbitAngle) * radius;
-      const desiredZ = targetZ + Math.sin(this.orbitAngle) * radius;
-      const desiredY = Math.max(targetY, 0) + 26;
-      const k = 1 - Math.exp(-step * 3.4);
+      let desiredX: number;
+      let desiredY: number;
+      let desiredZ: number;
+      if (landing) {
+        desiredX = landing.x;
+        desiredY = landing.y + 2.3;
+        desiredZ = landing.z;
+      } else {
+        this.orbitAngle += step * 0.55;
+        const radius = 14;
+        desiredX = targetX + Math.cos(this.orbitAngle) * radius;
+        desiredZ = targetZ + Math.sin(this.orbitAngle) * radius;
+        desiredY = Math.max(targetY, 0) + 26;
+      }
+      const k = 1 - Math.exp(-step * (landing ? 2.8 : 3.4));
       this.x += (desiredX - this.x) * k;
       this.z += (desiredZ - this.z) * k;
-      this.y += (desiredY - this.y) * (1 - Math.exp(-step * 2.2));
+      this.y += (desiredY - this.y) * (1 - Math.exp(-step * (landing ? 2.6 : 2.2)));
       const targetYaw = Math.atan2(targetX - this.x, targetZ - this.z);
       let diff = targetYaw - this.yaw;
       while (diff > Math.PI) diff -= Math.PI * 2;

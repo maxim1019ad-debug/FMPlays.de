@@ -44,6 +44,10 @@ export class PoliceModelKit {
   private readonly spikeBaseMat: THREE.Material;
   private readonly spikeTeethMat: THREE.Material;
 
+  // Verkehrskegel für Straßensperren.
+  private readonly coneGeo: THREE.BufferGeometry;
+  private readonly coneMat: THREE.Material;
+
   constructor() {
     // Figur je Material verschmelzen (Positionen sind bereits eingebaut).
     const torso = new THREE.BoxGeometry(0.5, 0.62, 0.28).translate(0, 1.16, 0);
@@ -102,6 +106,15 @@ export class PoliceModelKit {
     this.spikeTeethMat = this.trackMat(
       new THREE.MeshStandardMaterial({ color: 0xd8dee8, roughness: 0.35, metalness: 0.7, emissive: 0x222831, emissiveIntensity: 0.4 }),
     );
+    // Verkehrskegel: Kegel + Sockel, eine Reihe quer vor der Absperrung.
+    const coneParts: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < 6; i += 1) {
+      const cx = -3.1 + i * 1.24;
+      coneParts.push(new THREE.ConeGeometry(0.16, 0.44, 10).translate(cx, 0.24, 0.42));
+      coneParts.push(new THREE.BoxGeometry(0.36, 0.05, 0.36).translate(cx, 0.025, 0.42));
+    }
+    this.coneGeo = this.trackGeo(mergeOr(...coneParts));
+    this.coneMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0xff6a1a, roughness: 0.6, metalness: 0.05 }));
     this.gearDarkMat = this.trackMat(new THREE.MeshStandardMaterial({ color: 0x0e1116, roughness: 0.62, metalness: 0.18 }));
     this.shieldMat = this.trackMat(
       new THREE.MeshStandardMaterial({ color: 0x24303f, roughness: 0.4, metalness: 0.35, transparent: true, opacity: 0.88 }),
@@ -207,11 +220,15 @@ export class PoliceModelKit {
     return group;
   }
 
-  /** Erzeugt eine Absperrung quer zur Fahrbahn. */
+  /** Erzeugt eine Absperrung quer zur Fahrbahn (Planke, Pfosten und Kegel davor). */
   createBarrier(): THREE.Group {
     const group = new THREE.Group();
     group.name = 'PoliceBarrier';
-    group.add(new THREE.Mesh(this.plankGeo, this.plankMat), new THREE.Mesh(this.postGeo, this.darkMat));
+    group.add(
+      new THREE.Mesh(this.plankGeo, this.plankMat),
+      new THREE.Mesh(this.postGeo, this.darkMat),
+      new THREE.Mesh(this.coneGeo, this.coneMat),
+    );
     group.visible = false;
     return group;
   }

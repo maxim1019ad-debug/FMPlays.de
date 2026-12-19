@@ -82,3 +82,77 @@ export function shouldCarDriveBy(input: CarDriveByInput): boolean {
 export function carDriveByDamage(random: () => number = Math.random): number {
   return 3 + random() * 3;
 }
+
+// ------------------------------------------------------------ SWAT: Deckung & Gruppen-Vorstoß
+
+/** Dauer einer Phase im Gruppen-Vorstoß (Sekunden): Deckung und Vorgehen wechseln sich ab. */
+export const SWAT_BOUND_SECONDS = 4;
+/** Abstand eines SWAT-Beamten hinter einem Auto (Deckung). */
+export const SWAT_COVER_RADIUS = 2.9;
+
+/**
+ * Rückt Beamter `index` in dieser Phase vor? Gerade/ungerade wechseln sich ab, alle
+ * SWAT_BOUND_SECONDS dreht die Phase: ein Teil der Gruppe rückt vor, der andere gibt Deckung.
+ */
+export function swatAdvancing(index: number, time: number): boolean {
+  const safeTime = Number.isFinite(time) ? Math.max(0, time) : 0;
+  const phase = Math.floor(safeTime / SWAT_BOUND_SECONDS);
+  return ((Math.round(index) + phase) % 2 + 2) % 2 === 0;
+}
+
+/** Deckungspunkt auf der vom Ziel abgewandten Seite eines Autos. */
+export function swatCoverPoint(
+  officerX: number,
+  officerZ: number,
+  targetX: number,
+  targetZ: number,
+  carX: number,
+  carZ: number,
+  radius = SWAT_COVER_RADIUS,
+): { x: number; z: number } {
+  void officerX;
+  void officerZ;
+  const dx = carX - targetX;
+  const dz = carZ - targetZ;
+  const len = Math.hypot(dx, dz);
+  if (len < 0.001) return { x: carX + radius, z: carZ };
+  return { x: carX + (dx / len) * radius, z: carZ + (dz / len) * radius };
+}
+
+export interface SwatCoverCar {
+  x: number;
+  z: number;
+}
+
+/**
+ * Wählt das nächste Auto als Deckung (Index) oder -1. Bevorzugt Autos, die zwischen
+ * Beamten und Ziel liegen (Deckungspunkt näher am Beamten als das Ziel).
+ */
+export function pickSwatCoverCar(
+  officerX: number,
+  officerZ: number,
+  targetX: number,
+  targetZ: number,
+  cars: readonly SwatCoverCar[],
+  maxDist = 18,
+): number {
+  let best = -1;
+  let bestScore = Infinity;
+  for (let i = 0; i < cars.length; i += 1) {
+    const car = cars[i]!;
+    const d = Math.hypot(car.x - officerX, car.z - officerZ);
+    if (d > maxDist) continue;
+    const cover = swatCoverPoint(officerX, officerZ, targetX, targetZ, car.x, car.z);
+    const coverToOfficer = Math.hypot(cover.x - officerX, cover.z - officerZ);
+    const coverToTarget = Math.hypot(cover.x - targetX, cover.z - targetZ);
+    const carToTarget = Math.hypot(car.x - targetX, car.z - targetZ);
+    // Auto soll nicht schon hinter dem Ziel stehen: Deckungspunkt muss weiter weg sein.
+    if (coverToTarget < carToTarget - 0.5) continue;
+    const score = coverToOfficer + Math.max(0, d - 10) * 0.5;
+    if (score < bestScore) {
+      bestScore = score;
+      best = i;
+    }
+  }
+  return best;
+}
