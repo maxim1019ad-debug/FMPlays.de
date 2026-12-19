@@ -261,7 +261,14 @@ export const VEHICLE_OFFERS: readonly VehicleOffer[] = [
   { specId: 'kipplaster', name: 'Kipplaster', classLabel: 'Kipplaster', price: 8000 },
   { specId: 'traktor', name: 'Traktor', classLabel: 'Traktor', price: 4200 },
   { specId: 'gabelstapler', name: 'Gabelstapler', classLabel: 'Gabelstapler', price: 2500 },
+  // Militärfahrzeuge (v3.4): nur im Militaria-Bunker kaufbar/mietbar, nicht im Autohaus.
+  { specId: 'wolf', name: 'Wolf 4x4', classLabel: 'Militär-Jeep', price: 12000 },
+  { specId: 'mule', name: 'Mule LKW', classLabel: 'Militär-LKW', price: 9000 },
+  { specId: 'rhino', name: 'Rhino KPz', classLabel: 'Kampfpanzer', price: 45000 },
 ];
+
+/** Fahrzeuge, die nur über den Militaria-Bunker laufen (nicht im Autohaus). */
+export const MILITARY_ONLY_SPEC_IDS: readonly string[] = ['wolf', 'mule', 'rhino'];
 
 /** Alle gültigen Fahrzeug-IDs für Garage/Save (inkl. Laufzeit-Van). */
 export const GARAGE_VEHICLE_IDS: readonly string[] = VEHICLE_OFFERS.map((offer) => offer.specId);

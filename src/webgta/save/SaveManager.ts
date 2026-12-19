@@ -49,6 +49,11 @@ import {
   sanitizeCityLifeSave,
   type CityLifeSave,
 } from '../citylife/cityLifeData';
+import {
+  createDefaultMilitarySave,
+  sanitizeMilitarySave,
+  type MilitarySave,
+} from '../military/militaryData';
 
 /** LocalStorage-Schlüssel laut Inhalte-Plan. */
 export const SAVE_KEY = 'nebelhafen.save.v1';
@@ -407,6 +412,8 @@ export interface GameSave {
   citylife: CityLifeSave;
   /** Landregion Kiefernbrunn: Hofkisten (additiv, ab v3.3). */
   rural: RuralSave;
+  /** Militärfahrzeuge (ab v3.4): Falke AH, Schusszähler, Käufe (additiv). */
+  military: MilitarySave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -708,6 +715,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     appearance: { outfit: 'klassik' },
     citylife: createDefaultCityLifeSave(),
     rural: createDefaultRuralSave(),
+    military: createDefaultMilitarySave(),
   };
 }
 
@@ -966,6 +974,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const citylife: CityLifeSave = sanitizeCityLifeSave(root.citylife);
   // Landregion (additiv): alte Spielstände ohne rural bekommen eine leere Kistenliste.
   const rural: RuralSave = sanitizeRuralSave(root.rural);
+  const military: MilitarySave = sanitizeMilitarySave(root.military);
 
   // Ausrüstung + Waffen-Upgrades (additiv): alte Spielstände bekommen leere Listen.
   const equipmentRaw = asRecord(root.equipment);
@@ -1011,6 +1020,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     appearance,
     citylife,
     rural,
+    military,
   };
 }
 
@@ -1568,6 +1578,10 @@ export class SaveManager {
   }
 
   /** Stadtleben (Pakete, Stunt-Rekorde, Events) additiv aktualisieren. */
+  updateMilitary(patch: Partial<MilitarySave>): void {
+    this.current.military = sanitizeMilitarySave({ ...this.current.military, ...patch });
+  }
+
   updateCitylife(patch: Partial<CityLifeSave>): void {
     this.current.citylife = sanitizeCityLifeSave({ ...this.current.citylife, ...patch });
   }

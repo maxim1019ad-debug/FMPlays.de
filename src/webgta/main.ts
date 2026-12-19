@@ -16,6 +16,7 @@ import { STORY_MISSION_DEFS } from './story/missions/storyMissionsData';
 import type { StoryMissionId } from './story/missions/storyMissionTypes';
 import { StoryMissionSystem } from './story/missions/StoryMissionSystem';
 import { CityLifeSystem } from './citylife/CityLifeSystem';
+import { MilitarySystem } from './military/MilitarySystem';
 import type { CityEventKind } from './citylife/cityLifeData';
 import type { PhoneCarCallResult, PhoneMapModel, PhoneMissionModel } from './phone/PhoneUi';
 import { PHONE_CAR_CALL_DELAY_MS, planCarCall } from './phone/phoneState';
@@ -376,6 +377,7 @@ async function boot(): Promise<void> {
   let airwater: AirWaterSystem | null = null;
   let prison: PrisonSystem | null = null;
   let emergency: EmergencySystem | null = null;
+  let military: MilitarySystem | null = null;
 
   // Autos (eigene und Verkehr) als zusaetzliche Deckungsflaechen nahe dem Spieler.
   const extraCoverBoxes: WorldBox[] = [];
@@ -473,6 +475,11 @@ async function boot(): Promise<void> {
     onEnterVehicle: () => {
       // Drinnen ist kein Auto fahrbar.
       if (interiors?.isInside) return;
+      // Kampfhubschrauber am Militaria-Bunker (nur gekauft/gemietet).
+      if (military?.tryEnterHeliNear(player.controller.position.x, player.controller.position.z)) {
+        player.setOnFoot(false);
+        return;
+      }
       // Boote und Fluggeräte (Steg, Wasser, Piste, Helipad) haben Vorrang, wenn näher als ein Auto.
       if (airwater?.tryEnterNear(player.controller.position.x, player.controller.position.z)) {
         return;
@@ -1067,6 +1074,7 @@ async function boot(): Promise<void> {
       // 1-4 sind für Waffen reserviert; Pause öffnet das Pausenmenü (GameUi).
       vehicles.fixedUpdate(dt);
       airwater?.fixedUpdate(dt);
+      military?.fixedUpdate(dt);
       police.fixedUpdate(dt);
       traffic.fixedUpdate(dt);
       train?.fixedUpdate(dt);
@@ -1177,8 +1185,14 @@ async function boot(): Promise<void> {
           }
         }
       }
-      const awActive = airwater?.active ?? null;
-      if (awActive) {
+      const milHeliActive = military?.isHeliActive === true;
+      const awActive = milHeliActive ? null : airwater?.active ?? null;
+      if (milHeliActive) {
+        // Kampfhubschrauber aktiv: eigene Kamera, Physik und HUD; Autos nur LOD pflegen.
+        military?.update(dt);
+        vehicles.manager.updateLodOnly(renderer.camera.position);
+        airwater?.update(dt);
+      } else if (awActive) {
         // Luft-/Wasserfahrzeug aktiv: eigene Kamera, Physik und HUD; Autos nur LOD pflegen.
         airwater?.update(dt);
         vehicles.manager.updateLodOnly(renderer.camera.position);
@@ -1199,6 +1213,7 @@ async function boot(): Promise<void> {
         vehicles.manager.updateLodOnly(renderer.camera.position);
         airwater?.update(dt);
       }
+      if (!milHeliActive) military?.update(dt);
       if (train) {
         train.update(dt);
         for (const ev of train.takeEvents()) {
@@ -1212,8 +1227,9 @@ async function boot(): Promise<void> {
       // Debug-Kamera streamt die Chunks um ihren Blickpunkt (nur für Tests/Screenshots).
       const playerPos = player.controller.position;
       const trainPose = train?.isRiding ? train.getRiderPose() : null;
-      const focusX = debugCamera ? debugCamera.px : awActive ? awActive.physics.x : trainPose ? trainPose.x : activeVehicle ? activeVehicle.physics.x : playerPos.x;
-      const focusZ = debugCamera ? debugCamera.pz : awActive ? awActive.physics.z : trainPose ? trainPose.z : activeVehicle ? activeVehicle.physics.z : playerPos.z;
+      const milPose = milHeliActive ? military?.getDebugState().heli ?? null : null;
+      const focusX = debugCamera ? debugCamera.px : milPose ? milPose.x : awActive ? awActive.physics.x : trainPose ? trainPose.x : activeVehicle ? activeVehicle.physics.x : playerPos.x;
+      const focusZ = debugCamera ? debugCamera.pz : milPose ? milPose.z : awActive ? awActive.physics.z : trainPose ? trainPose.z : activeVehicle ? activeVehicle.physics.z : playerPos.z;
       world.update(dt, elapsedSeconds, focusX, focusZ);
       // Hofkisten im Landkreis: einsammeln → Geld, Ton, Meldung und Spielstand.
       {
@@ -1271,7 +1287,9 @@ async function boot(): Promise<void> {
       if (navi) {
         const navVehicle = vehicles.manager.active;
         const navTrain = train?.isRiding ? train.getRiderPose() : null;
-        const navPose = awActive && !awActive.physics.destroyed
+        const navPose = milHeliActive && military
+          ? { x: military.getDebugState().heli.x, z: military.getDebugState().heli.z, heading: military.getDebugState().heli.heading }
+          : awActive && !awActive.physics.destroyed
           ? { x: awActive.physics.x, z: awActive.physics.z, heading: awActive.physics.heading }
           : navTrain
             ? { x: navTrain.x, z: navTrain.z, heading: navTrain.heading }
@@ -1370,8 +1388,16 @@ async function boot(): Promise<void> {
         // Fahrzeug-/Spielerdaten für HUD, Minimap und Spielstand (max. 10×/s, ohne HUD-DOM-Spam).
         if (ui) {
           const active = vehicles.manager.active;
-          const aw = airwater?.active ?? null;
-          if (aw) {
+          const aw = milHeliActive ? null : airwater?.active ?? null;
+          const milHeli = milHeliActive && military ? military.getDebugState().heli : null;
+          if (milHeli) {
+            ui.setTelemetry(false, 0, 0, 0);
+            ui.setVehicleExtra(null);
+            ui.setTrainInfo(null);
+            ui.setPlayerPose(milHeli.x, milHeli.z, milHeli.heading);
+            save.updateVehicle(null);
+            save.updatePlayer({ x: milHeli.x, y: milHeli.y, z: milHeli.z, heading: milHeli.heading, medkits: player.controller.medkits });
+          } else if (aw) {
             const p = aw.physics;
             ui.setTelemetry(false, 0, 0, 0);
             ui.setPlayerPose(p.x, p.z, p.heading);
@@ -1547,6 +1573,7 @@ async function boot(): Promise<void> {
   };
 
   const leaveVehicle = (): void => {
+    if (military?.isHeliActive) military.forceExitHeli();
     if (airwater?.active) airwater.exitActive();
     if (!vehicles.manager.active) return;
     vehicles.manager.exitVehicle();
@@ -1609,6 +1636,7 @@ async function boot(): Promise<void> {
     jobs?.syncFromSave();
     citylife?.syncFromSave();
     npcs?.syncFromSave();
+    military?.syncFromSave();
   };
 
   /** „Weiter“: gespeicherten Stand vollständig wiederherstellen. */
@@ -1682,6 +1710,7 @@ async function boot(): Promise<void> {
     jobs?.syncFromSave();
     citylife?.syncFromSave();
     npcs?.syncFromSave();
+    military?.syncFromSave();
     // Gespeichertes Gefängnis (justice.prison) wiederherstellen – additiv, alte Saves haben nichts.
     prison?.restoreFromSave();
   };
@@ -2145,7 +2174,8 @@ async function boot(): Promise<void> {
       autohaus?.isPanelOpen === true ||
       interiors?.isPanelOpen === true ||
       interiors?.isDialogueOpen === true ||
-      npcs?.isDialogueOpen === true,
+      npcs?.isDialogueOpen === true ||
+      military?.isPanelOpen === true,
     onStartNew: () => {
       statsPrevX = null;
       statsPrevZ = null;
@@ -2840,6 +2870,35 @@ async function boot(): Promise<void> {
     onMapTarget: (x, z, active, color) => ui?.setCityLifeTarget(x, z, active, color),
   });
 
+  // Militärfahrzeuge (v3.4): Militaria-Bunker, Panzer, Kampfhubschrauber, Jeep, LKW.
+  military = new MilitarySystem({
+    scene: renderer.scene,
+    root: appElement,
+    input,
+    bus,
+    save,
+    audio,
+    vfx: renderer.vfx,
+    world,
+    player,
+    vehicles: vehicles.manager,
+    camera: vehicles.camera,
+    police,
+    traffic,
+    groundHeight: (x, z) => world.getGroundHeight(x, z),
+    isInside: () => interiors?.isInside === true,
+    isTouch: () => ui?.isTouchVisible === true,
+    isPaused: () => ui?.isPaused === true || ui?.menus.isOpen() === true,
+    onCameraBlend: () => {
+      cameraBlendPending = true;
+    },
+    qualityScale: () => {
+      const name = renderer.preset.name;
+      return name === 'low' ? 0.55 : name === 'medium' ? 0.8 : name === 'ultra' ? 1.25 : 1;
+    },
+    lowQuality: device.mobile || renderer.preset.name === 'low',
+  });
+
   // Erfolge: leitet sich aus Save-Werten und vorhandenen Events ab, meldet einmalig per Toast.
   achievements = new AchievementManager({
     save,
@@ -3211,6 +3270,18 @@ async function boot(): Promise<void> {
     extras,
     jobs,
     npcs,
+    military: {
+      getState: () => military?.getDebugState() ?? null,
+      buy: (id: string, mode: 'buy' | 'rent' = 'buy') => military?.debugPurchase(id, mode) ?? 'nicht bereit',
+      spawn: (id: string) => military?.debugSpawn(id) ?? false,
+      openShop: () => military?.openShop(),
+      closeShop: () => military?.closeShop(),
+      enterHeli: () => military?.enterHeli() ?? false,
+      exitHeli: () => military?.exitHeli() ?? false,
+      fire: () => military?.debugFire() ?? false,
+      teleportHeli: (x: number, y: number | null, z: number, heading = 0) => military?.debugTeleportHeli(x, y, z, heading) ?? false,
+      outpost: () => military?.outpostInfo ?? null,
+    },
     citylife: {
       getState: () => citylife?.getDebugState() ?? null,
       startEvent: (kind: CityEventKind) => citylife?.startEvent(kind) ?? false,
@@ -3366,6 +3437,7 @@ async function boot(): Promise<void> {
     extras?.dispose();
     jobs?.dispose();
     citylife?.dispose();
+    military?.dispose();
     npcs?.dispose();
     parachuteLaunch.dispose();
     achievements?.dispose();

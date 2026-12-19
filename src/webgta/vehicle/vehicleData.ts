@@ -4,6 +4,7 @@
  */
 
 import type { VehicleProfileId } from './vehicleClasses';
+import { MILITARY_GROUND_SPECS } from '../military/militaryData';
 
 export type VehicleClassId =
   | 'sedan'
@@ -19,6 +20,7 @@ export type VehicleClassId =
   | 'bus'
   | 'coach'
   | 'construction'
+  | 'military'
   | 'train';
 
 /** Grobe Fahrzeugfamilie (steuert Zweirad-/LKW-Logik, Rig und Sound). */
@@ -81,6 +83,10 @@ export interface VehicleSpec {
   seats?: number;
   /** Hinweistext für die Sonderfunktion (Taste X / Touch-Knopf AKTION). */
   actionHint?: string;
+  /** Panzerung: Faktor auf eingehenden Schaden (1 = normal, 0.12 = Panzer). */
+  armor?: number;
+  /** Militärfahrzeug-Art (steuert Turm/Waffe/Rig, z. B. 'tank' | 'jeep' | 'truck'). */
+  militaryKind?: 'tank' | 'jeep' | 'truck';
 }
 
 export const VEHICLE_SPECS: Readonly<Record<string, VehicleSpec>> = {
@@ -752,6 +758,10 @@ export const VEHICLE_SPECS: Readonly<Record<string, VehicleSpec>> = {
     hasRoofSign: false,
     stats: { speed: 1, acceleration: 3, handling: 5 },
   },
+  // ------------------------------------------------------------ Militär (v3.4)
+  rhino: MILITARY_GROUND_SPECS.rhino,
+  wolf: MILITARY_GROUND_SPECS.wolf,
+  mule: MILITARY_GROUND_SPECS.mule,
   // ------------------------------------------------------------ Schiene
   ubahn: {
     id: 'ubahn',

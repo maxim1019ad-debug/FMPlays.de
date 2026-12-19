@@ -1,4 +1,4 @@
-import { VEHICLE_OFFERS, vehiclePrice } from '../vehicle/tuning';
+import { MILITARY_ONLY_SPEC_IDS, VEHICLE_OFFERS, vehiclePrice } from '../vehicle/tuning';
 import type { ShopId } from './shopData';
 
 /**
@@ -502,6 +502,8 @@ export function getAutohausActions(ctx: AutohausContext): AutohausAction[] {
   const safeCash = Number.isFinite(ctx.cash) ? ctx.cash : 0;
 
   for (const offer of VEHICLE_OFFERS) {
+    // Militärfahrzeuge laufen über den Militaria-Bunker (Kaufbestätigung + Fahndungshinweis).
+    if (MILITARY_ONLY_SPEC_IDS.includes(offer.specId)) continue;
     if (ctx.owned.includes(offer.specId)) continue;
     const price = vehiclePrice(offer.specId) ?? offer.price;
     const affordable = safeCash >= price;
@@ -518,6 +520,7 @@ export function getAutohausActions(ctx: AutohausContext): AutohausAction[] {
   }
 
   for (const offer of VEHICLE_OFFERS) {
+    if (MILITARY_ONLY_SPEC_IDS.includes(offer.specId)) continue;
     if (!ctx.owned.includes(offer.specId)) continue;
     const price = vehiclePrice(offer.specId) ?? offer.price;
     const payout = sellPrice(price);

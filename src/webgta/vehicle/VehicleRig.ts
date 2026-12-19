@@ -245,6 +245,12 @@ export class VehicleRig {
   private wiperPhase = 0;
   private readonly headSpot: THREE.SpotLight;
   private readonly allBodyMeshes: THREE.Mesh[] = [];
+  /** Ketten-Laufrollen beim Panzer (drehen mit der Geschwindigkeit). */
+  private readonly tankWheels: Array<{ mesh: THREE.Object3D; radius: number }> = [];
+  /** Anbauteile (Turm, Dach-MG) am Fahrzeug-Rumpf. */
+  attachToRoot(object: THREE.Object3D): void {
+    this.root.add(object);
+  }
 
   private hasTemplate = false;
   /** Lackfarbe zur Laufzeit (z. B. gekapertes NPC-Auto); null = Spec-Farbe. */
@@ -1195,6 +1201,190 @@ export class VehicleRig {
     for (const offset of this.exhaustOffsets) offset.set(0.2, 0.3, -spec.halfLength);
   }
 
+  /** Prozedurale Militärfahrzeuge (Panzer, Jeep, LKW) – solide Geometrie, kein KI-Look. */
+  private buildMilitaryProcedural(kind: 'tank' | 'jeep' | 'truck'): void {
+    const spec = this.spec;
+    const W = spec.halfWidth * 2;
+    const L = spec.halfLength * 2;
+    this.detailGroup.visible = false;
+    this.kitGroup.visible = false;
+    this.wiperGroup.visible = false;
+    const group = new THREE.Group();
+    group.name = `Military_${kind}`;
+    this.modelContainer.add(group);
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.82, metalness: 0.25 });
+    const steelMat = new THREE.MeshStandardMaterial({ color: 0x2b2f2c, roughness: 0.55, metalness: 0.65 });
+    const rubberMat = new THREE.MeshStandardMaterial({ color: 0x0e0f11, roughness: 0.94, metalness: 0.02 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0x3a4034, roughness: 0.5, metalness: 0.6 });
+    const canvasMat = new THREE.MeshStandardMaterial({ color: 0x3d4634, roughness: 0.92, metalness: 0.05 });
+    const seatMat = new THREE.MeshStandardMaterial({ color: 0x1c1f1a, roughness: 0.85, metalness: 0.05 });
+    this.ownedMaterials.push(darkMat, steelMat, rubberMat, rimMat, canvasMat, seatMat);
+
+    const addBox = (
+      w: number,
+      h: number,
+      d: number,
+      x: number,
+      y: number,
+      z: number,
+      material: THREE.Material,
+      rotX = 0,
+      body = false,
+    ): THREE.Mesh => {
+      const mesh = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(w, h, d)), material);
+      mesh.position.set(x, y, z);
+      mesh.rotation.x = rotX;
+      mesh.castShadow = true;
+      group.add(mesh);
+      if (body && material === this.bodyMaterial) this.allBodyMeshes.push(mesh);
+      return mesh;
+    };
+    const addCyl = (
+      radius: number,
+      height: number,
+      x: number,
+      y: number,
+      z: number,
+      material: THREE.Material,
+      alongX = false,
+    ): THREE.Mesh => {
+      const geo = this.trackGeometry(new THREE.CylinderGeometry(radius, radius, height, 16));
+      if (alongX) geo.rotateZ(Math.PI / 2);
+      const mesh = new THREE.Mesh(geo, material);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      group.add(mesh);
+      return mesh;
+    };
+    const addWheel = (key: WheelKey, x: number, z: number, radius: number, width: number): void => {
+      const steerPivot = new THREE.Group();
+      steerPivot.position.set(x, radius, z);
+      const spinGroup = new THREE.Group();
+      steerPivot.add(spinGroup);
+      const tireGeo = this.trackGeometry(new THREE.CylinderGeometry(radius, radius, width, 20));
+      tireGeo.rotateZ(Math.PI / 2);
+      const tire = new THREE.Mesh(tireGeo, rubberMat);
+      tire.castShadow = true;
+      const rimGeo = this.trackGeometry(new THREE.CylinderGeometry(radius * 0.58, radius * 0.58, width + 0.03, 12));
+      rimGeo.rotateZ(Math.PI / 2);
+      const rim = new THREE.Mesh(rimGeo, rimMat);
+      // Profilblöcke auf dem Reifen (Offroad-Optik).
+      const blockGeo = this.trackGeometry(new THREE.BoxGeometry(width + 0.05, radius * 0.26, radius * 0.34));
+      for (let i = 0; i < 6; i += 1) {
+        const block = new THREE.Mesh(blockGeo, rubberMat);
+        const a = (i / 6) * Math.PI * 2;
+        block.position.set(0, Math.cos(a) * radius * 0.86, Math.sin(a) * radius * 0.86);
+        block.rotation.x = -a;
+        spinGroup.add(block);
+      }
+      spinGroup.add(tire, rim);
+      group.add(steerPivot);
+      this.wheels.push({ key, steerPivot, spinGroup, radius, front: key === 'fl' || key === 'fr', baseY: radius });
+      const offset = new THREE.Vector3(x, 0, z);
+      if (key === 'fl' || key === 'fr') this.frontWheelOffsets.push(offset);
+      else this.rearWheelOffsets.push(offset);
+    };
+
+    if (kind === 'tank') {
+      // Kettenlaufwerke links/rechts.
+      for (const side of [1, -1]) {
+        const tx = side * (W * 0.5 - 0.3);
+        addBox(0.56, 0.92, L * 0.99, tx, 0.66, 0, darkMat);
+        addBox(0.6, 0.1, L * 0.99, tx, 1.16, 0, steelMat);
+        addBox(0.6, 0.1, L * 0.99, tx, 0.16, 0, steelMat);
+        // Laufrollen (sichtbar außen, drehen mit der Fahrt).
+        const wheelGeo = this.trackGeometry(new THREE.CylinderGeometry(0.34, 0.34, 0.16, 16));
+        wheelGeo.rotateZ(Math.PI / 2);
+        const hubGeo = this.trackGeometry(new THREE.CylinderGeometry(0.12, 0.12, 0.2, 10));
+        hubGeo.rotateZ(Math.PI / 2);
+        for (let i = 0; i < 6; i += 1) {
+          const z = -L * 0.39 + (i / 5) * L * 0.78;
+          const spin = new THREE.Group();
+          spin.position.set(side * (W * 0.5 - 0.02), 0.44, z);
+          spin.add(new THREE.Mesh(wheelGeo, steelMat), new THREE.Mesh(hubGeo, rimMat));
+          group.add(spin);
+          this.tankWheels.push({ mesh: spin, radius: 0.34 });
+        }
+        // Kotflügel über den Ketten.
+        addBox(0.68, 0.12, L * 0.98, side * (W * 0.5 - 0.26), 1.4, 0, this.bodyMaterial, 0, true);
+        // Staukästen auf den Kotflügeln.
+        addBox(0.5, 0.32, 1.1, side * (W * 0.5 - 0.26), 1.62, -L * 0.2, this.bodyMaterial, 0, true);
+      }
+      // Wanne und Oberwanne.
+      addBox(W * 0.76, 0.86, L * 0.94, 0, 1.02, 0, this.bodyMaterial, 0, true);
+      addBox(W * 0.68, 0.42, L * 0.78, 0, 1.62, -0.1, this.bodyMaterial, 0, true);
+      // Schräge Frontpanzerung (Glacis).
+      addBox(W * 0.66, 0.16, 1.55, 0, 1.44, L * 0.31, this.bodyMaterial, -0.62, true);
+      addBox(W * 0.6, 0.12, 0.9, 0, 1.05, L * 0.42, this.bodyMaterial, -0.95, true);
+      // Motorabdeckung hinten mit Lüftungsgittern.
+      addBox(W * 0.6, 0.08, L * 0.2, 0, 1.86, -L * 0.3, steelMat);
+      for (let i = 0; i < 5; i += 1) {
+        addBox(W * 0.5, 0.04, 0.08, 0, 1.91, -L * 0.36 + i * 0.22, darkMat);
+      }
+      // Auspuffe und Abschlepphaken.
+      for (const side of [1, -1]) {
+        addCyl(0.09, 0.6, side * W * 0.3, 1.34, -L * 0.47, steelMat, true);
+        addBox(0.12, 0.16, 0.3, side * W * 0.32, 0.85, L * 0.49, steelMat);
+      }
+      // Antenne.
+      addCyl(0.02, 2.6, -W * 0.28, 2.7, -L * 0.36, darkMat);
+    } else if (kind === 'jeep') {
+      // Offener Aufbau: Wanne, Haube, Seitenteile, Windschutzscheibe, Überrollbügel.
+      addBox(W, 0.56, L * 0.96, 0, 0.7, 0, this.bodyMaterial, 0, true);
+      addBox(W * 0.94, 0.36, L * 0.34, 0, 1.14, L * 0.3, this.bodyMaterial, 0, true);
+      addBox(W * 0.98, 0.1, 0.22, 0, 0.44, L * 0.5, darkMat);
+      addBox(W * 0.98, 0.1, 0.2, 0, 0.44, -L * 0.5, darkMat);
+      for (const side of [1, -1]) {
+        addBox(0.1, 0.46, L * 0.48, side * (W * 0.5 - 0.05), 1.18, -L * 0.2, this.bodyMaterial, 0, true);
+        addBox(0.12, 0.12, L * 0.48, side * (W * 0.5 - 0.05), 1.42, -L * 0.2, steelMat);
+      }
+      addBox(W * 0.96, 0.46, 0.1, 0, 1.18, -L * 0.44, this.bodyMaterial, 0, true);
+      addBox(W * 0.9, 0.46, 0.08, 0, 1.08, L * 0.12, this.bodyMaterial, 0, true);
+      // Windschutzscheibe (Rahmen + Glas).
+      addBox(W * 0.86, 0.56, 0.05, 0, 1.66, L * 0.09, steelMat, -0.22);
+      addBox(W * 0.78, 0.46, 0.04, 0, 1.66, L * 0.1, this.glassMaterial, -0.22);
+      // Sitze.
+      addBox(0.52, 0.14, 0.52, 0.44, 0.96, 0.02, seatMat);
+      addBox(0.52, 0.14, 0.52, -0.44, 0.96, 0.02, seatMat);
+      addBox(0.52, 0.52, 0.12, 0.44, 1.24, -0.26, seatMat);
+      addBox(0.52, 0.52, 0.12, -0.44, 1.24, -0.26, seatMat);
+      addBox(1.36, 0.14, 0.5, 0, 0.96, -L * 0.34, seatMat);
+      // Überrollbügel.
+      for (const side of [1, -1]) {
+        addCyl(0.045, 1.0, side * (W * 0.44), 1.62, -L * 0.1, steelMat);
+      }
+      addCyl(0.045, W * 0.9, 0, 2.1, -L * 0.1, steelMat, true);
+      // Reserverad hinten.
+      addBox(0.24, 0.86, 0.86, 0, 1.18, -L * 0.5, rubberMat);
+      addBox(0.28, 0.3, 0.3, 0, 1.18, -L * 0.5, rimMat);
+      const axleZ = spec.wheelBase * 0.5;
+      const xOff = W * 0.5 - 0.1;
+      addWheel('fl', xOff, axleZ, 0.46, 0.32);
+      addWheel('fr', -xOff, axleZ, 0.46, 0.32);
+      addWheel('rl', xOff, -axleZ, 0.46, 0.32);
+      addWheel('rr', -xOff, -axleZ, 0.46, 0.32);
+    } else {
+      // Militär-LKW: Fahrerhaus, Motorhaube, Pritsche mit Planverdeck.
+      addBox(W * 0.94, 1.7, L * 0.26, 0, 1.95, L * 0.34, this.bodyMaterial, 0, true);
+      addBox(W * 0.86, 0.85, L * 0.2, 0, 1.32, L * 0.42, this.bodyMaterial, 0, true);
+      addBox(W * 0.84, 0.62, 0.05, 0, 2.32, L * 0.475, this.glassMaterial, 0.12);
+      addBox(W * 0.98, 0.26, 0.24, 0, 0.6, L * 0.5, darkMat);
+      addBox(W * 0.98, 0.24, 0.22, 0, 0.72, -L * 0.5, darkMat);
+      addBox(W, 0.22, L * 0.62, 0, 1.32, -L * 0.16, this.bodyMaterial, 0, true);
+      addBox(W * 0.96, 1.62, L * 0.6, 0, 2.22, -L * 0.16, canvasMat);
+      for (let i = 0; i < 4; i += 1) {
+        addBox(W * 0.98, 0.06, 0.07, 0, 2.2, -L * 0.44 + i * L * 0.185, steelMat);
+      }
+      addBox(0.34, 0.1, 0.7, 0, 1.5, L * 0.2, steelMat);
+      const axleZ = spec.wheelBase * 0.5;
+      const xOff = W * 0.5 - 0.12;
+      addWheel('fl', xOff, axleZ, 0.56, 0.36);
+      addWheel('fr', -xOff, axleZ, 0.56, 0.36);
+      addWheel('rl', xOff, -axleZ, 0.56, 0.36);
+      addWheel('rr', -xOff, -axleZ, 0.56, 0.36);
+    }
+  }
+
   private buildProcedural(): void {
     this.clearVisual();
     this.hasTemplate = false;
@@ -1202,6 +1392,10 @@ export class VehicleRig {
     this.rimMaterials.length = 0;
     if (this.isTwoWheeler) {
       this.buildBikeProcedural();
+      return;
+    }
+    if (this.spec.militaryKind) {
+      this.buildMilitaryProcedural(this.spec.militaryKind);
       return;
     }
     const spec = this.spec;
@@ -1640,6 +1834,7 @@ export class VehicleRig {
       this.modelContainer.remove(this.modelContainer.children[0]!);
     }
     this.wheels.length = 0;
+    this.tankWheels.length = 0;
     this.frontWheelOffsets.length = 0;
     this.rearWheelOffsets.length = 0;
     this.allBodyMeshes.length = 0;
@@ -1661,6 +1856,11 @@ export class VehicleRig {
     this.time += safeDt;
     const spec = this.spec;
     const speedFrac = clamp(Math.abs(state.vLong) / spec.maxSpeed, 0, 1.2);
+
+    // Panzer-Ketten: Laufrollen drehen mit der Geschwindigkeit (auch rückwärts).
+    for (const wheel of this.tankWheels) {
+      wheel.mesh.rotation.x += (state.vLong / Math.max(0.2, wheel.radius)) * safeDt;
+    }
 
     // Räder: drehen und vorn lenken; platte Reifen hängen sichtbar tief.
     for (const wheel of this.wheels) {

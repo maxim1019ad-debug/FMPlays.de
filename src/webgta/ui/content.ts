@@ -9,7 +9,7 @@ import type { WeaponId } from '../core/events';
 export const GAME_TITLE = 'WEB GTA';
 export const GAME_SUBTITLE = 'NEON BAY';
 /** Spielversion (sichtbar im Start- und Pausenmenü); pro Update-Chat +0.1. */
-export const WEBGTA_VERSION = 'v3.5';
+export const WEBGTA_VERSION = 'v3.6';
 export const GAME_TAGLINE = 'Open-World-Action in Neon Bay';
 
 /** Fiktive Waffennamen – identisch mit player/playerConfig.ts. */
@@ -40,7 +40,8 @@ export const TUTORIAL_DESKTOP =
   'Sonderfunktion im Fahrzeug (Gabel, Mulde, Türen, Auflieger): X · U-Bahn an Stationen: F · Pause: ESC · ' +
   'Boot (F einsteigen): W/S Gas & Bremse, A/D lenken, F aussteigen · ' +
   'Helikopter: Leertaste/C Kollektiv, W/S vor/zurück, A/D schwenken, Shift Höhe halten, Q/E Trimmung, V Kamera · ' +
-  'Flugzeug: W Schub, A/D rollen, Leertaste ziehen, C drücken, Q/E Trimmung · Absprung in der Luft: F, dann K für den Fallschirm';
+  'Flugzeug: W Schub, A/D rollen, Leertaste ziehen, C drücken, Q/E Trimmung · Absprung in der Luft: F, dann K für den Fallschirm · ' +
+  'Militaria-Bunker am Stadtrand: E öffnet den Laden · Panzer: Linksklick Kanone, X Nachladen nicht nötig (lädt automatisch) · Falke AH: Linksklick Rakete, Rechtsklick Bord-MG, X Täuschkörper · Waffen erzeugen Fahndung bis 5 Sterne';
 
 export const TUTORIAL_TOUCH =
   'Laufen/Lenken: Joystick links (analog) · Kamera: rechte Bildschirmhälfte wischen (nicht auf Buttons) · ' +
@@ -51,7 +52,8 @@ export const TUTORIAL_TOUCH =
   'Medkit: Button MEDKIT · Fallschirm: Button SCHIRM · ' +
   'Im Auto: Buttons HUPE und RADIO rechts · Kamera Nah/Mittel/Fern/Ego/Kino: Button KAMERA · ' +
   'Handy: Knopf Handy oben links (Badge bei neuen Nachrichten) · Hilfe: ? oben links · Foto: Kamera-Knopf · Pause: Button oben links · ' +
-  'Boot/Fluggerät: EIN/AUS zum Ein-/Aussteigen, dazu die Knöpfe ▲/▼ (Gas/Schub), AUF/AB (ziehen/drücken bzw. Kollektiv), TRIM−/TRIM+, HÖHE (Heli) und KAM (Cockpit/Außen) · Absprung: EIN/AUS, dann SCHIRM';
+  'Boot/Fluggerät: EIN/AUS zum Ein-/Aussteigen, dazu die Knöpfe ▲/▼ (Gas/Schub), AUF/AB (ziehen/drücken bzw. Kollektiv), TRIM−/TRIM+, HÖHE (Heli) und KAM (Cockpit/Außen) · Absprung: EIN/AUS, dann SCHIRM · ' +
+  'Militaria-Bunker: EIN/AUS öffnet den Laden · Panzer/Jeep: FEUER schießt, ZIELEN zielt · Falke AH: FEUER = Rakete, ZIELEN = Bord-MG, X = Täuschkörper, Joystick = fliegen, ▲ = Kollektiv hoch';
 
 export const TUTORIAL_DURATION_SEC = 12;
 
@@ -136,6 +138,19 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Kamera Cockpit / Außen', 'V'],
       ['Wasserflugzeug', 'Startet und landet nur auf dem Wasser (Hafenbecken, Lagune); das Propellerflugzeug nur auf der Piste'],
       ['Luftrennen', 'Mit Heli oder Flugzeug durch den ersten Ring über der Stadt fliegen – 900 $ Belohnung'],
+    ],
+  },
+  {
+    title: 'Militaria-Bunker (ab v3.4)',
+    rows: [
+      ['Ort', 'Militaria-Bunker am nördlichen Stadtrand (Karte: Symbol an der Nordstraße) – Eingang mit E öffnen (Handy: EIN/AUS)'],
+      ['Angebot', 'Wolf 4x4 (12.000 $, Miete 1.800 $), Mule LKW (9.000 $, Miete 1.400 $), Rhino KPz (45.000 $, Miete 6.000 $), Falke AH (60.000 $, Miete 7.500 $) – jeweils 10 Minuten Miete, Kauf mit Bestätigung'],
+      ['Rhino KPz (Panzer)', 'W/S Gas und Bremse, A/D lenken, Linksklick = 120-mm-Kanone (24 Granaten, lädt automatisch nach), Turm zielt selbst auf Fahrzeuge und Polizei, Panzerung hält normale Kugeln ab, Polizeiautos werden gerammt'],
+      ['Wolf 4x4 (Jeep)', 'Schnell und robust, Linksklick = Dach-MG (150 Schuss, Feuerstoß, danach kurze Pause)'],
+      ['Falke AH (Kampfhubschrauber)', 'Leertaste = Kollektiv hoch (Start), W/S vor/zurück, A/D schwenken, Shift Höhe halten · Linksklick = Rakete mit Zielerfassung (12, lädt nach), Rechtsklick = Bord-MG (240 Schuss), X = Täuschkörper (3)'],
+      ['Munition auffüllen', 'Am Bunker bzw. Helipad landen und kurz warten – Munition und Täuschkörper werden automatisch aufgefüllt'],
+      ['Fahndung', 'Jeder Schuss mit Panzer, Jeep-MG, Rakete oder Bord-MG erhöht die Fahndung (bis 5 Sterne). Ab 5 Sternen rücken SWAT-Team und Polizeihubschrauber an. Zivile Fußgänger flüchten'],
+      ['Handy-Steuerung', 'Joystick links = fahren/fliegen, FEUER = schießen (Panzer-Kanone, Jeep-MG, Rakete), ZIELEN = zielen bzw. Bord-MG, X = Täuschkörper, ▲ = Kollektiv hoch, EIN/AUS = ein-/aussteigen'],
     ],
   },
   {

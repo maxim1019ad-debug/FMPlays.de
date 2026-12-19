@@ -32,6 +32,7 @@ export type VehicleProfileId =
   | 'dump'
   | 'tractor'
   | 'forklift'
+  | 'tank'
   | 'trailer'
   | 'train';
 
@@ -530,6 +531,23 @@ export const VEHICLE_CLASS_PROFILES: Readonly<Record<VehicleProfileId, VehicleCl
     description: 'Wird vom Sattelzug gezogen',
     family: 'trailer',
   },
+  tank: {
+    id: 'tank',
+    label: 'Kampfpanzer',
+    mass: 52000,
+    powerMul: 0.52,
+    topSpeedMul: 0.5,
+    gripMul: 0.98,
+    suspension: 0.78,
+    brakeMul: 0.9,
+    steerMul: 0.72,
+    engineTone: 0.42,
+    gearCount: 3,
+    driftFactor: 0.3,
+    offRoadGrip: 1.35,
+    description: 'Sehr schwer und langsam, Kettenantrieb, kaum aufzuhalten',
+    family: 'truck',
+  },
   train: {
     id: 'train',
     label: 'U-Bahn',
@@ -592,6 +610,9 @@ const SPEC_ID_FALLBACK: Readonly<Record<string, VehicleProfileId>> = {
   traktor: 'tractor',
   gabelstapler: 'forklift',
   ubahn: 'train',
+  rhino: 'tank',
+  wolf: 'offroad',
+  mule: 'lkw',
 };
 
 const CLASS_ID_FALLBACK: Readonly<Record<string, VehicleProfileId>> = {
@@ -618,6 +639,7 @@ const CLASS_ID_FALLBACK: Readonly<Record<string, VehicleProfileId>> = {
   coach: 'coach',
   construction: 'tractor',
   forklift: 'forklift',
+  military: 'offroad',
   train: 'train',
 };
 

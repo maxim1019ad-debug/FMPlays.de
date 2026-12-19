@@ -1298,3 +1298,88 @@ Pause-Karte decken die neuen Gebiete ab.
 - **Hofkisten** erscheinen als kleine Kisten mit Licht; einfach hingehen.
 - **Türen** der drei neuen Gebäude haben ein Schild (Hofladen, Stube, Rast) – mit **E** (Handy:
   Aktionsknopf) hineingehen, im Raum mit **E** wieder hinaus.
+## Militärfahrzeuge und Militaria-Bunker (ab v3.6)
+
+Ab v3.6 gibt es am nördlichen Stadtrand den **Militaria-Bunker** (Koordinaten ca. **268, −716**,
+auf der Karte und Minimap markiert). Lauf zum Eingang und drücke **E** (am Handy: **EIN/AUS**), um
+den Laden zu öffnen. Alles läuft im Browser, ohne Backend und ohne neue Asset-Dateien: Modelle und
+Sounds entstehen komplett aus Code.
+
+| Fahrzeug | Kauf | Miete (10 Min.) | Bewaffnung |
+| --- | --- | --- | --- |
+| **Wolf 4x4** (Militär-Jeep) | 12.000 $ | 1.800 $ | Dach-MG, 150 Schuss |
+| **Mule LKW** | 9.000 $ | 1.400 $ | keine, stark gepanzert |
+| **Rhino KPz** (Kampfpanzer) | 45.000 $ | 6.000 $ | 120-mm-Kanone, 24 Granaten |
+| **Falke AH** (Kampfhubschrauber) | 60.000 $ | 7.500 $ | 12 lenkbare Raketen, Bord-MG 240 Schuss, 3 Täuschkörper |
+
+Jeder Kauf und jede Miete muss mit **„Ja, wirklich …“** bestätigt werden. Im Laden steht der
+Hinweis, dass Waffen Fahndung bis 5 Sterne erzeugen. Gekaufte Bodenfahrzeuge landen zusätzlich in
+der Garage; der Falke AH steht dauerhaft am Helipad des Bunkers (ca. 282, −712). Mietfahrzeuge
+werden nach 10 Minuten Spielzeit automatisch zurückgegeben. Alte Spielstände laden weiter
+(additives Feld `military` im Save).
+
+### So steuerst du die Fahrzeuge
+
+**Rhino KPz (Panzer):** Einsteigen mit **F** am Bunker. W/S Gas und Bremse, A/D lenken (Ketten,
+langsame Beschleunigung, sehr schwer). Der Turm dreht sich automatisch zum nächsten Fahrzeug oder
+zur Polizei. **Linksklick** (Handy: **FEUER**) feuert die Kanone: Explosion mit Partikeln, Rauch und
+Flächenschaden an Fahrzeugen, Polizei, Fußgängern und Objekten. Danach lädt die Kanone ca.
+2,8 Sekunden nach – kein Dauerfeuer. Normale Kugeln richten an der Panzerung kaum Schaden an
+(Faktor 0,12), der Fahrer kann durch normale Schüsse nicht sterben. Polizeiautos werden beim
+Rammen zerstört.
+
+**Wolf 4x4 (Jeep):** schnell und robust; **Linksklick** (Handy: **FEUER**) feuert einen kurzen
+MG-Feuerstoß (6 Schuss, danach kurze Pause) – insgesamt 150 Schuss.
+
+**Mule LKW:** Begleitfahrzeug ohne Waffe, viel Panzerung.
+
+**Falke AH (Kampfhubschrauber):** Einsteigen mit **F** am Helipad. Er nutzt die vorhandene
+Helikopter-Fluglogik:
+
+| Desktop | Handy (Touch) | Wirkung |
+| --- | --- | --- |
+| Leertaste halten | ▲ halten | Kollektiv hoch – Rotor auf Touren bringen und abheben |
+| W / S | Joystick vor / zurück | vorwärts / rückwärts fliegen |
+| A / D | Joystick links / rechts | schwenken (gieren) |
+| C | ▼ | Kollektiv runter – sinken, landen |
+| Shift | HÖHE | Höhe halten |
+| Q / E | TRIM− / TRIM+ | Trimmung |
+| **Linksklick** | **FEUER** | Rakete (12 Stück, lädt ca. 2,2 s nach, Zielerfassung auf Fahrzeuge/Polizei im Vorwärtskegel) |
+| **Rechtsklick** | **ZIELEN** | Bord-MG (240 Schuss, Feuerstoß) |
+| **X** | **X** | Täuschkörper (3 Ladungen, 9 s Abklingzeit, senkt kurz die Fahndung) |
+| **F** | **EIN/AUS** | aussteigen (am Boden) |
+
+**Munition auffüllen:** Lande mit dem Falke AH auf dem Helipad oder stelle Panzer/Jeep am Bunker
+ab – Munition und Täuschkörper werden automatisch nachgefüllt. Das HUD unten zeigt Waffe,
+Munition, Panzerung bzw. Höhe und Nachladebalken.
+
+### Fahndung und Reaktion der Stadt
+
+Jeder Schuss mit Kanone, Jeep-MG, Rakete oder Bord-MG erzeugt Fahndung (Wärme 26 / 8 / 22 / 6,
+Maximum 5 Sterne). Die Polizei reagiert mit dem vorhandenen System: Streifenwagen, Motorrad,
+schwere Beamte, ab 4 Sternen Straßensperren und Hubschrauber, ab 5 Sternen rüstet sie mit
+**SWAT-Van und Team** auf. Zivile Fußgänger flüchten bei Explosionen und Schüssen. Das bestehende
+Verstecken (nachts, Gebäude, Dach) und Umlackieren senkt die Fahndung wie gewohnt.
+
+### Grafikstufen
+
+Explosionen, Rauch, Partikel, Turm- und MG-Modelle sind an das vorhandene Qualitätssystem
+gekoppelt. Die Effektstärke skaliert mit der Stufe: **Niedrig 0,55×**, **Mittel 0,8×**, **Hoch 1,0×**,
+**Ultra 1,25×**; die Partikelbudgets des VfxSystem bleiben erhalten, damit Handys flüssig bleiben.
+
+### Wiederverwendete Systeme
+
+Garage und Fahrzeugliste kennen `rhino`, `wolf` und `mule` generisch (Autohaus blendet sie aus,
+damit man sie nur am Bunker bekommt). Missionen, Events, Stunt-Rampen, Rennen, Taxi-Schnellreise,
+Save (`nebelhafen.save.v1`) und Pause/Menüs funktionieren unverändert weiter.
+
+### Testergebnisse (v3.4)
+
+- `npx tsc -p tsconfig.webgta.json --noEmit` und `npx tsc --noEmit`: grün
+- `npm test`: 647/647 grün (inkl. neuer Tests in `src/webgta/military/military.test.ts`)
+- `npm run build`: grün
+- Browser-Test (Cloud-Browser, Software-Renderer): 390×844 und 844×390 – Bunker öffnen, Panzer
+  mit Bestätigung kaufen, fahren, schießen (Nachladen, Fahndung, Explosion), 5 Sterne mit
+  SWAT + Polizeihubschrauber, Falke AH kaufen, starten, fliegen, Rakete, keine JS-Fehler.
+  Screenshots: `docs/webgta-militaer-*.png`. Der e2e-Test `e2e/webgta-militaer.mjs` bildet den
+  Ablauf nach (lokal mit Playwright ausführbar, siehe `e2e/README.md`).

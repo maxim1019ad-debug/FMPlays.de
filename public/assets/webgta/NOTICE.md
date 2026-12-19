@@ -291,3 +291,13 @@ Für die Landregion (Dorf, Gebäude, Bäume, Tiere, Fahrzeuge, Terrain, Geräusc
 neuen Assets** hinzugefügt. Alle Modelle entstehen als Code-Geometrie (Three.js), die Geräusche
 (Wind, Vögel, Wasser, Grillen) werden per Web Audio synthetisiert. Die bestehenden CC0-Quellen
 oben gelten unverändert weiter.
+## Militär-Update v3.6 (Rhino KPz, Falke AH, Wolf 4x4, Mule LKW, Militaria-Bunker)
+
+Für die Militärfahrzeuge wurden **keine neuen Asset-Dateien** hinzugefügt. Panzer, Jeep, LKW,
+Kampfhubschrauber, Turm, Bord-MG, Bunker, Sandbags, Fahne, Helipad und Raketen sind sauber aus
+Three.js-Grundkörpern gebaut (`src/webgta/vehicle/VehicleRig.ts`, `src/webgta/military/MilitaryRigs.ts`).
+Schilder und Markierungen entstehen als Canvas-Textur im Code. Kanone, Rakete, MG, Täuschkörper und
+Nachladen werden synthetisch über die vorhandene Web-Audio-Engine erzeugt
+(`src/webgta/military/MilitaryAudio.ts`); Motor-, Ketten- und Rotor-Sound sind Web-Audio-Synthese
+bzw. die bereits oben gelisteten CC0-Klänge `audio/aircraft_heli.mp3` und `audio/engine_car_2.mp3`.
+Alles steht wie der übrige Spielcode unter CC0 1.0.

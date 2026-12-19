@@ -667,7 +667,10 @@ export class VehiclePhysics {
   /** Schaden von außen (z. B. Waffen). Löst bei 0 HP die Explosion aus. */
   applyDamage(amount: number): void {
     if (this.destroyed || !Number.isFinite(amount) || amount <= 0) return;
-    this.health = Math.max(0, this.health - amount);
+    // Panzerung (z. B. Panzer 0.12): normale Kugeln/Aufpralle richten kaum Schaden an.
+    const armor = this.spec.armor;
+    const effective = armor === undefined ? amount : amount * Math.min(1, Math.max(0.02, armor));
+    this.health = Math.max(0, this.health - effective);
     if (this.health <= 0) {
       this.detonate();
     }
@@ -759,7 +762,9 @@ export class VehiclePhysics {
           if (strength > IMPACT_MIN_SPEED && this.collisionCooldown <= 0 && !this.destroyed) {
             this.collisionCooldown = 0.28;
             const damage = clamp((strength - 2) * 1.5 * (spec.mass / 1400), 0, 36);
-            this.health = Math.max(0, this.health - damage);
+            const armor = spec.armor;
+            const effectiveDamage = armor === undefined ? damage : damage * Math.min(1, Math.max(0.02, armor));
+            this.health = Math.max(0, this.health - effectiveDamage);
             const impact: VehicleImpact = {
               x: cx - nx * radius,
               z: cz - nz * radius,

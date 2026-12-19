@@ -75,8 +75,8 @@ test('Werkstatt-Katalog: Kategorien, Preise und Auswahl passen zum Auftrag', () 
 
   const vehicles = getWorkshopActions('vehicles', ctx);
   assert.equal(vehicles.length, VEHICLE_OFFERS.length);
-  assert.equal(VEHICLE_OFFERS.length, 21);
-  for (const offer of VEHICLE_OFFERS) assert.ok(offer.price >= 300 && offer.price <= 10500);
+  assert.equal(VEHICLE_OFFERS.length, 24);
+  for (const offer of VEHICLE_OFFERS) assert.ok(offer.price >= 300 && offer.price <= 45000);
   for (const id of ['falkeGP', 'sattelzug', 'stadtbus', 'gabelstapler', 'stadtrad']) {
     assert.ok(VEHICLE_OFFERS.some((offer) => offer.specId === id), `${id} fehlt im Autohaus`);
   }
