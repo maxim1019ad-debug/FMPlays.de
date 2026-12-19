@@ -693,6 +693,27 @@ export class GameAudio {
     this.updateRadioBadge();
   }
 
+  /** Handy-App „Radio“: aktueller Sender und Stumm-Zustand. */
+  getRadioStateForPhone(): { stationIndex: number; muted: boolean } {
+    return { stationIndex: this.radio.currentStationIndex, muted: this.radio.isMuted };
+  }
+
+  /** Handy-App „Radio“: Sender direkt wählen (-1 = aus, 0..2 = Sender). */
+  setRadioStationForPhone(index: number): { stationIndex: number; muted: boolean } {
+    this.radio.setStation(index);
+    this.showRadioToast();
+    this.updateRadioBadge();
+    return this.getRadioStateForPhone();
+  }
+
+  /** Handy-App „Radio“: Radio stumm oder an schalten. */
+  setRadioMutedForPhone(muted: boolean): { stationIndex: number; muted: boolean } {
+    this.radio.setMuted(muted);
+    this.showRadioToast();
+    this.updateRadioBadge();
+    return this.getRadioStateForPhone();
+  }
+
   /** M: gesamten Ton stumm/an (Master-Gain der AudioEngine). */
   private toggleGlobalMute(): void {
     const nextMuted = !this.audio.isMuted;

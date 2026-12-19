@@ -12,7 +12,19 @@ import { getLandStoryOverview, getNextOpenLandMission, isLandMissionUnlockedInSa
  * Alle Felder werden additiv im Spielstand (nebelhafen.save.v1) gespeichert.
  */
 
-export type PhoneAppId = 'map' | 'missions' | 'gangs' | 'messages' | 'car' | 'contacts' | 'settings' | 'bank' | 'notruf';
+export type PhoneAppId =
+  | 'map'
+  | 'missions'
+  | 'gangs'
+  | 'messages'
+  | 'car'
+  | 'contacts'
+  | 'settings'
+  | 'bank'
+  | 'notruf'
+  | 'camera'
+  | 'radio'
+  | 'notes';
 
 export interface PhoneAppDef {
   id: PhoneAppId;
@@ -34,6 +46,9 @@ export const PHONE_APPS: readonly PhoneAppDef[] = [
   { id: 'settings', label: 'Einstellungen', hint: 'Kamera, Ton, Ducken', icon: '⚙', accent: '#9fb4d0' },
   { id: 'bank', label: 'Bank', hint: 'Konto & Umsätze', icon: '$', accent: '#5cffa8' },
   { id: 'notruf', label: 'Notruf', hint: '110 · 112', icon: '☎', accent: '#ff6b6b' },
+  { id: 'camera', label: 'Kamera', hint: 'Foto & Galerie', icon: '◉', accent: '#ff7ad9' },
+  { id: 'radio', label: 'Radio', hint: 'Sender & Lautstärke', icon: '♫', accent: '#ffb84d' },
+  { id: 'notes', label: 'Notizen', hint: 'Kurze Texte', icon: '✎', accent: '#8ad1ff' },
 ];
 
 export type PhoneMessageFrom = 'contact' | 'player' | 'system';
@@ -79,21 +94,66 @@ export interface PhoneTransaction {
   kind: PhoneTransactionKind;
 }
 
+export interface PhoneNote {
+  id: string;
+  text: string;
+  at: number;
+}
+
+export interface PhonePhoto {
+  id: string;
+  at: number;
+  label: string;
+  /** Kleines JPEG als Data-URL (kann bei fehlender Quelle null sein). */
+  data: string | null;
+}
+
+export interface PhoneRadioSave {
+  /** 0..2 = Sender, -1 = Radio aus. */
+  stationIndex: number;
+  muted: boolean;
+}
+
+export interface PhoneCallRecord {
+  id: string;
+  callerId: string;
+  callerName: string;
+  at: number;
+  durationSec: number;
+}
+
 export interface PhoneSave {
   messages: PhoneMessage[];
   contacts: PhoneContact[];
   waypoint: PhoneWaypoint | null;
   transactions: PhoneTransaction[];
+  notes: PhoneNote[];
+  photos: PhonePhoto[];
+  radio: PhoneRadioSave;
+  calls: PhoneCallRecord[];
 }
 
 export const PHONE_MAX_MESSAGES = 80;
 export const PHONE_MAX_TRANSACTIONS = 40;
+export const PHONE_MAX_NOTES = 30;
+export const PHONE_MAX_PHOTOS = 6;
+export const PHONE_MAX_CALLS = 20;
+export const PHONE_MAX_PHOTO_CHARS = 160000;
 export const PHONE_CAR_CALL_DELAY_MS = 2400;
 /** Kartenausschnitt der Handy-Karte in Metern (ganze Stadt, zentriert um 0,0). */
 export const PHONE_MAP_SPAN = 1600;
 
 export function createDefaultPhoneSave(): PhoneSave {
-  return { messages: [], contacts: [], waypoint: null, transactions: [] };
+  return {
+    messages: [],
+    contacts: [],
+    waypoint: null,
+    transactions: [],
+    notes: [],
+    photos: [],
+    radio: { stationIndex: -1, muted: false },
+    calls: [],
+  };
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -212,6 +272,66 @@ export function sanitizePhoneSave(raw: unknown): PhoneSave {
         kind,
       });
       if (out.transactions.length >= PHONE_MAX_TRANSACTIONS) break;
+    }
+  }
+
+  if (Array.isArray(raw.notes)) {
+    const seen = new Set<string>();
+    for (const item of raw.notes) {
+      if (!isRecord(item)) continue;
+      const id = cleanText(item.id, 80);
+      const text = cleanText(item.text, 280);
+      if (!id || !text.trim() || seen.has(id)) continue;
+      seen.add(id);
+      out.notes.push({ id, text, at: Math.max(0, cleanNumber(item.at)) });
+      if (out.notes.length >= PHONE_MAX_NOTES) break;
+    }
+  }
+
+  if (Array.isArray(raw.photos)) {
+    const seen = new Set<string>();
+    for (const item of raw.photos) {
+      if (!isRecord(item)) continue;
+      const id = cleanText(item.id, 80);
+      if (!id || seen.has(id)) continue;
+      seen.add(id);
+      const data = typeof item.data === 'string' && item.data.startsWith('data:image/')
+        ? item.data.slice(0, PHONE_MAX_PHOTO_CHARS)
+        : null;
+      out.photos.push({
+        id,
+        at: Math.max(0, cleanNumber(item.at)),
+        label: cleanText(item.label, 80) || 'Foto',
+        data,
+      });
+      if (out.photos.length >= PHONE_MAX_PHOTOS) break;
+    }
+  }
+
+  if (isRecord(raw.radio)) {
+    const stationIndex = Math.round(cleanNumber(raw.radio.stationIndex, -1));
+    out.radio = {
+      stationIndex: stationIndex >= 0 && stationIndex <= 2 ? stationIndex : -1,
+      muted: raw.radio.muted === true,
+    };
+  }
+
+  if (Array.isArray(raw.calls)) {
+    const seen = new Set<string>();
+    for (const item of raw.calls) {
+      if (!isRecord(item)) continue;
+      const id = cleanText(item.id, 80);
+      const callerId = cleanText(item.callerId, 60);
+      if (!id || !callerId || seen.has(id)) continue;
+      seen.add(id);
+      out.calls.push({
+        id,
+        callerId,
+        callerName: cleanText(item.callerName, 80) || 'Unbekannt',
+        at: Math.max(0, cleanNumber(item.at)),
+        durationSec: Math.max(0, Math.min(3600, cleanNumber(item.durationSec))),
+      });
+      if (out.calls.length >= PHONE_MAX_CALLS) break;
     }
   }
   return out;
@@ -892,4 +1012,344 @@ export function npcTipScript(npcId: string, name: string, title: string, detail:
 /** Kurzinfo für die Kontakte-App aus einem Tipp. */
 export function npcContactFromGift(npcId: string, name: string, role: string, title: string): PhoneContact {
   return { id: npcId, name, role, info: `Tipp: ${title}` };
+}
+
+// ------------------------------------------------------------ Notizen, Galerie, Radio, Anrufe, SMS, Bank
+
+export function addPhoneNote(phone: PhoneSave, note: PhoneNote): { phone: PhoneSave; added: boolean } {
+  const text = note.text.trim().slice(0, 280);
+  if (!text) return { phone, added: false };
+  if (phone.notes.some((entry) => entry.id === note.id)) return { phone, added: false };
+  const notes = [{ ...note, text }, ...phone.notes].slice(0, PHONE_MAX_NOTES);
+  return { phone: { ...phone, notes }, added: true };
+}
+
+export function deletePhoneNote(phone: PhoneSave, id: string): PhoneSave {
+  if (!phone.notes.some((entry) => entry.id === id)) return phone;
+  return { ...phone, notes: phone.notes.filter((entry) => entry.id !== id) };
+}
+
+export function addPhonePhoto(phone: PhoneSave, photo: PhonePhoto): { phone: PhoneSave; added: boolean } {
+  if (phone.photos.some((entry) => entry.id === photo.id)) return { phone, added: false };
+  const data = typeof photo.data === 'string' && photo.data.startsWith('data:image/')
+    ? photo.data.slice(0, PHONE_MAX_PHOTO_CHARS)
+    : null;
+  const photos = [{ ...photo, data }, ...phone.photos].slice(0, PHONE_MAX_PHOTOS);
+  return { phone: { ...phone, photos }, added: true };
+}
+
+export function deletePhonePhoto(phone: PhoneSave, id: string): PhoneSave {
+  if (!phone.photos.some((entry) => entry.id === id)) return phone;
+  return { ...phone, photos: phone.photos.filter((entry) => entry.id !== id) };
+}
+
+export function setPhoneRadio(phone: PhoneSave, radio: PhoneRadioSave): PhoneSave {
+  const stationIndex = Number.isFinite(radio.stationIndex) ? Math.round(radio.stationIndex) : -1;
+  return {
+    ...phone,
+    radio: {
+      stationIndex: stationIndex >= 0 && stationIndex <= 2 ? stationIndex : -1,
+      muted: radio.muted === true,
+    },
+  };
+}
+
+export function addPhoneCallRecord(
+  phone: PhoneSave,
+  record: PhoneCallRecord,
+): { phone: PhoneSave; added: boolean } {
+  if (phone.calls.some((entry) => entry.id === record.id)) return { phone, added: false };
+  const calls = [record, ...phone.calls].slice(0, PHONE_MAX_CALLS);
+  return { phone: { ...phone, calls }, added: true };
+}
+
+/** Vorgegebene SMS-Antworten beim Verfassen (je Figur leicht angepasst). */
+export function phoneSmsOptions(callerId: string): readonly string[] {
+  const specific: Readonly<Record<string, string>> = {
+    mara: 'Was ist der nächste Auftrag?',
+    kalle: 'Brauche ich ein Auto?',
+    brandt: 'Hast du ein Auto für mich?',
+    ida: 'Wo ist der nächste Hinweis?',
+    vince: 'Was springt für mich raus?',
+    hannes: 'Wie läuft es auf dem Hof?',
+  };
+  const extra = specific[callerId];
+  return extra
+    ? ['Bin unterwegs.', 'Alles klar.', extra]
+    : ['Bin unterwegs.', 'Alles klar.', 'Ich melde mich später.'];
+}
+
+const PHONE_SMS_AUTO_REPLY: Readonly<Record<string, string>> = {
+  mara: 'Alles klar. Ich melde mich, sobald es Neues gibt.',
+  kalle: 'Verstanden. Die Werkstatt ist offen.',
+  brandt: 'Danke für die Nachricht, ich kümmere mich.',
+  ida: 'Notiert. Bleib wachsam in Neon Bay.',
+  vince: 'Schon gehört. Melde dich, wenn du soweit bist.',
+  hannes: 'Grüße vom Hof, bis bald.',
+};
+
+/** Verschickt eine SMS aus vorgegebenen Optionen und speichert eine kurze Antwort der Figur. */
+export function sendPhoneSms(
+  phone: PhoneSave,
+  threadId: string,
+  senderName: string,
+  text: string,
+  at: number,
+): { phone: PhoneSave; sent: boolean; reply: PhoneMessage | null } {
+  const clean = text.trim().slice(0, 280);
+  if (!clean) return { phone, sent: false, reply: null };
+  const contact = phone.contacts.find((entry) => entry.id === threadId) ?? PHONE_STORY_CONTACTS[threadId];
+  const name = contact?.name ?? senderName;
+  const stamp = Math.max(0, Math.round(at));
+  const seq = phone.messages.filter((entry) => entry.threadId === threadId).length;
+  const outId = `sms:${threadId}:${stamp}:${seq}`;
+  const out: PhoneMessage = {
+    id: outId,
+    threadId,
+    from: 'player',
+    senderName: 'Du',
+    text: clean,
+    at: stamp,
+    read: true,
+    replies: [],
+    answeredReplyId: null,
+  };
+  let next: PhoneSave = { ...phone, messages: [...phone.messages, out].slice(-PHONE_MAX_MESSAGES) };
+  const replyId = `sms-reply:${threadId}:${stamp}:${seq}`;
+  if (next.messages.some((entry) => entry.id === replyId)) {
+    return { phone: next, sent: true, reply: null };
+  }
+  const reply: PhoneMessage = {
+    id: replyId,
+    threadId,
+    from: 'contact',
+    senderName: name,
+    text: PHONE_SMS_AUTO_REPLY[threadId] ?? 'Alles klar, ich habe deine Nachricht.',
+    at: stamp + 1,
+    read: false,
+    replies: [],
+    answeredReplyId: null,
+  };
+  next = { ...next, messages: [...next.messages, reply].slice(-PHONE_MAX_MESSAGES) };
+  return { phone: next, sent: true, reply };
+}
+
+export interface PhoneBankTransferResult {
+  ok: boolean;
+  reason?: 'amount' | 'funds' | 'recipient';
+  message: string;
+}
+
+/** Prüft eine Überweisung an eine Figur (Bargeld auf dem Konto). */
+export function validateBankTransfer(cash: number, amount: number, recipientId: string): PhoneBankTransferResult {
+  if (!recipientId) return { ok: false, reason: 'recipient', message: 'Bitte eine Figur wählen.' };
+  const safeAmount = Math.round(Number.isFinite(amount) ? amount : 0);
+  if (safeAmount < 1) return { ok: false, reason: 'amount', message: 'Bitte einen Betrag ab 1 $ eingeben.' };
+  if (!Number.isFinite(cash) || safeAmount > cash) {
+    return { ok: false, reason: 'funds', message: 'Nicht genug Bargeld auf dem Konto.' };
+  }
+  return { ok: true, message: `Überweisung über ${safeAmount} $ bereit.` };
+}
+
+// ------------------------------------------------------------ Anrufe
+
+export interface PhoneCallerDef {
+  id: string;
+  name: string;
+  role: string;
+  info: string;
+}
+
+/** Story-Figuren, die im Handy angerufen werden können. */
+export const PHONE_CALL_CHARACTERS: readonly PhoneCallerDef[] = [
+  PHONE_STORY_CONTACTS.mara!,
+  PHONE_STORY_CONTACTS.kalle!,
+  PHONE_STORY_CONTACTS.brandt!,
+  PHONE_STORY_CONTACTS.ida!,
+  PHONE_STORY_CONTACTS.vince!,
+  PHONE_STORY_CONTACTS.hannes!,
+];
+
+export function getCallerDef(callerId: string): PhoneCallerDef | null {
+  return PHONE_CALL_CHARACTERS.find((entry) => entry.id === callerId) ?? null;
+}
+
+export interface PhoneCallProgress {
+  chapterIndex: number;
+  finished: boolean;
+}
+
+const CALL_HINTS: Readonly<Record<string, { early: string[]; mid: string[]; late: string[] }>> = {
+  mara: {
+    early: [
+      'Hey! Fahr erst mal die Missionen am gelben Marker ab – die bringen dich in der Stadt herum.',
+      'Kleine Jobs wie Küstenjagd und Nachtkurier sind ein guter Start. Spar dein Bargeld!',
+    ],
+    mid: [
+      'Du bist schon weit gekommen. Schau im Handy unter Missionen, welches Kapitel als Nächstes läuft.',
+      'Kalle hat oft heiße Ware. Ruf ihn an, bevor du dich in etwas Großes stürzt.',
+    ],
+    late: [
+      'Die Nacht wird ernst. Bleib in Bewegung und lies die SMS deiner Kontakte genau.',
+      'Wenn es brenzlig wird: Verstecke dich oder ruf die Werkstatt an.',
+    ],
+  },
+  kalle: {
+    early: [
+      'Komm in die Schrauberei am Eisenkai. Autos kaufen und umbauen lohnt sich früh.',
+      'Tuning macht dein Auto schneller – aber pass auf dein Bargeld auf.',
+    ],
+    mid: [
+      'Die Schattenfahrt ist ein guter Test. Bleib dran am Van, dann läuft es.',
+      'In der Garage kannst du Autos einlagern. Rufe sie jederzeit übers Handy.',
+    ],
+    late: [
+      'Mit der Fahndung im Nacken ist ein schnelles Auto Gold wert. Tuning hilft.',
+      'Fahr nicht in Straßensperren. Nimm Abkürzungen durch die Seitenstraßen.',
+    ],
+  },
+  brandt: {
+    early: [
+      'Im Autohaus an der Skyline-Allee bekommst du faire Preise.',
+      'Ein eigenes Auto spart dir viel Laufarbeit in Neon Bay.',
+    ],
+    mid: [
+      'Deine Garage füllt sich. Verkauf, was du nicht brauchst, und rüste auf.',
+      'Rufe dein Auto über die Handy-App, dann steht es an der nächsten Straße.',
+    ],
+    late: [
+      'Für Verfolgungsjagden brauchst du das richtige Fahrzeug. Schau in deiner Garage.',
+      'Ein starkes Auto hält mehr aus als drei Streifenwagen.',
+    ],
+  },
+  ida: {
+    early: [
+      'Ich bin Kommissarin Ida Kern. Die Altstadt wird später wichtig – bleib aufmerksam.',
+      'Sammle Hinweise in der Stadt. Die Story öffnet sich mit jedem Kapitel.',
+    ],
+    mid: [
+      'Schau in der Handy-App Missionen nach dem aktuellen Kapitel und Beat.',
+      'Am Marktplatz und an der Wache Altstadt warten die nächsten Schritte.',
+    ],
+    late: [
+      'Lagerhaus Hafenkai, Hafenkai-Schlüssel, Fahndung abschütteln – die Reihenfolge zählt.',
+      'Vor der Wache Altstadt warten zwei Wellen. Halte Deckung und nutze Deckungsknöpfe.',
+    ],
+  },
+  vince: {
+    early: [
+      'Hier ist Vince vom Neon Strip. Casino, Kino und Riesenrad – ich hab immer einen Plan.',
+      'Später wird es auf dem Strip heiß. Spar dir etwas Geld für den Einsatz.',
+    ],
+    mid: [
+      'Der Tresor im Casino ist voll. Bleib am Tisch ruhig, dann läuft es.',
+      'Das Neon-Rennen ist schnell verdientes Geld – mit gutem Auto.',
+    ],
+    late: [
+      'Vorsicht bei meinen Aufträgen – ich spiele gern doppelt.',
+      'Wenn es am Neonrad knallt, wehr dich und verschwinde zur Lagune.',
+    ],
+  },
+  hannes: {
+    early: [
+      'Hannes Brandl vom Bauernhof Kiefernbrunn. Landluft ist eine eigene Geschichte.',
+      'Fahr raus aufs Land, wenn du eine Pause von der Stadt brauchst.',
+    ],
+    mid: [
+      'Auf dem Hof wartet immer Arbeit: Ernte, Vieh, Feldbrand und mehr.',
+      'In Kiefernbrunn kannst du gut Geld verdienen, ohne Fahndung in der Stadt.',
+    ],
+    late: [
+      'Die Missionen auf dem Land sind auch neben der Hauptstory machbar.',
+      'Schau im Handy unter Missionen bei Landluft, was als Nächstes offen ist.',
+    ],
+  },
+};
+
+/** Fortschrittsabhängige Hinweise einer Story-Figur für den Anruf. */
+export function callHintsFor(callerId: string, progress: PhoneCallProgress): string[] {
+  const entry = CALL_HINTS[callerId] ?? CALL_HINTS.mara!;
+  const chapter = Math.max(0, Math.floor(progress.chapterIndex));
+  if (progress.finished || chapter >= 7) return entry.late;
+  if (chapter >= 3) return entry.mid;
+  return entry.early;
+}
+
+export const PHONE_CALL_RING_MS = 1800;
+export const PHONE_CALL_SUBTITLE_MS = 2600;
+
+export type PhoneCallPhase = 'ringing' | 'connected' | 'ended';
+
+export interface PhoneCallState {
+  id: string;
+  callerId: string;
+  callerName: string;
+  phase: PhoneCallPhase;
+  startedAt: number;
+  connectedAt: number | null;
+  endedAt: number | null;
+  subtitles: string[];
+  subtitleIndex: number;
+}
+
+export function startPhoneCall(
+  callerId: string,
+  callerName: string,
+  subtitles: readonly string[],
+  at: number,
+): PhoneCallState {
+  const lines = subtitles.filter((line) => line.trim().length > 0);
+  return {
+    id: `call:${callerId}:${Math.round(at)}`,
+    callerId,
+    callerName,
+    phase: 'ringing',
+    startedAt: Math.max(0, at),
+    connectedAt: null,
+    endedAt: null,
+    subtitles: lines.length > 0 ? [...lines] : ['…'],
+    subtitleIndex: 0,
+  };
+}
+
+/** Reine Zustandsmaschine: Klingeln → Abnehmen nach kurzer Zeit, Untertitel laufen weiter. */
+export function advancePhoneCall(call: PhoneCallState, now: number): PhoneCallState {
+  if (call.phase === 'ended') return call;
+  const t = Math.max(0, now);
+  if (call.phase === 'ringing') {
+    if (t - call.startedAt < PHONE_CALL_RING_MS) return call;
+    const connectedAt = call.startedAt + PHONE_CALL_RING_MS;
+    const subtitleIndex = Math.floor((t - connectedAt) / PHONE_CALL_SUBTITLE_MS) % call.subtitles.length;
+    return { ...call, phase: 'connected', connectedAt, subtitleIndex };
+  }
+  if (call.connectedAt === null) return call;
+  const subtitleIndex = Math.floor((t - call.connectedAt) / PHONE_CALL_SUBTITLE_MS);
+  const wrapped = ((subtitleIndex % call.subtitles.length) + call.subtitles.length) % call.subtitles.length;
+  if (wrapped === call.subtitleIndex) return call;
+  return { ...call, subtitleIndex: wrapped };
+}
+
+export function endPhoneCall(call: PhoneCallState, now: number): PhoneCallState {
+  if (call.phase === 'ended') return call;
+  return { ...call, phase: 'ended', endedAt: Math.max(call.startedAt, Math.round(now)) };
+}
+
+export function phoneCallDurationSec(call: PhoneCallState, now: number): number {
+  if (call.connectedAt === null) return 0;
+  const end = call.endedAt ?? Math.max(call.connectedAt, now);
+  return Math.max(0, Math.round((end - call.connectedAt) / 1000));
+}
+
+
+/** Spieltasten, die bei offenem Handy nicht auslösen dürfen (ESC/H bleiben frei). */
+const PHONE_BLOCKED_GAME_CODES: ReadonlySet<string> = new Set([
+  'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyE', 'KeyF', 'KeyQ', 'KeyR', 'KeyG', 'KeyZ',
+  'KeyV', 'KeyB', 'KeyP', 'KeyT', 'KeyM', 'KeyK', 'KeyL', 'KeyN', 'KeyX', 'KeyC', 'KeyU',
+  'Space', 'Tab', 'ShiftLeft', 'ControlLeft', 'AltLeft',
+  'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+  'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9',
+]);
+
+export function isGameKeyBlockedWhilePhoneOpen(code: string): boolean {
+  return PHONE_BLOCKED_GAME_CODES.has(code);
 }

@@ -8,11 +8,29 @@ import {
   PHONE_CAR_CALL_DELAY_MS,
   PHONE_MAP_SPAN,
   PHONE_STORY_CONTACTS,
+  PHONE_CALL_RING_MS,
+  PHONE_CALL_SUBTITLE_MS,
+  PHONE_CALL_CHARACTERS,
+  addPhoneCallRecord,
   addPhoneContact,
   addPhoneMessage,
+  addPhoneNote,
+  addPhonePhoto,
   addPhoneTransaction,
+  advancePhoneCall,
   answerPhoneMessage,
+  callHintsFor,
   createDefaultPhoneSave,
+  deletePhoneNote,
+  deletePhonePhoto,
+  endPhoneCall,
+  isGameKeyBlockedWhilePhoneOpen,
+  phoneCallDurationSec,
+  phoneSmsOptions,
+  sendPhoneSms,
+  setPhoneRadio,
+  startPhoneCall,
+  validateBankTransfer,
   mapTapToWorld,
   markThreadRead,
   missionCompletedScripts,
@@ -45,9 +63,12 @@ function memoryStorage(initial?: Record<string, string>): StorageLike & { data: 
   };
 }
 
-test('Handy hat alle neun Apps', () => {
+test('Handy hat alle zwölf Apps (inkl. Kamera, Radio, Notizen)', () => {
   const ids = PHONE_APPS.map((app) => app.id);
-  assert.deepEqual(ids, ['map', 'missions', 'gangs', 'messages', 'car', 'contacts', 'settings', 'bank', 'notruf']);
+  assert.deepEqual(ids, [
+    'map', 'missions', 'gangs', 'messages', 'car', 'contacts', 'settings', 'bank', 'notruf',
+    'camera', 'radio', 'notes',
+  ]);
   for (const app of PHONE_APPS) {
     assert.ok(app.label.length > 0);
     assert.ok(app.hint.length > 0);
@@ -334,4 +355,164 @@ test('Kapitel 4-8: neue Kontakte Ida und Vince, Kapitel-Nachrichten und Story-Mi
   // Schrotflinte und Fahrzeug-Freischaltung stehen in der Abschluss-SMS.
   assert.ok(storyMissionCompletedScripts('ch4-schrotflinte')[0]!.text.includes('Schrotflinte'));
   assert.ok(storyMissionCompletedScripts('ch4-motorradjagd')[0]!.text.includes('Road Rebel'));
+});
+
+
+test('Neue Apps: Notizen, Galerie, Radio und Anrufliste werden im Handy-Zustand gespeichert', () => {
+  let phone = createDefaultPhoneSave();
+  assert.deepEqual(phone.notes, []);
+  assert.deepEqual(phone.photos, []);
+  assert.deepEqual(phone.radio, { stationIndex: -1, muted: false });
+  assert.deepEqual(phone.calls, []);
+
+  const note = addPhoneNote(phone, { id: 'note:1', text: '  Treffpunkt Kino  ', at: 100 });
+  assert.equal(note.added, true);
+  phone = note.phone;
+  assert.equal(phone.notes[0]!.text, 'Treffpunkt Kino');
+  assert.equal(addPhoneNote(phone, { id: 'note:2', text: '   ', at: 200 }).added, false);
+  assert.equal(deletePhoneNote(phone, 'note:1').notes.length, 0);
+
+  const photo = addPhonePhoto(phone, {
+    id: 'photo:1',
+    at: 300,
+    label: 'Foto 1',
+    data: 'data:image/jpeg;base64,AAAA',
+  });
+  assert.equal(photo.added, true);
+  phone = photo.phone;
+  assert.equal(phone.photos[0]!.label, 'Foto 1');
+  assert.equal(addPhonePhoto(phone, { id: 'photo:2', at: 400, label: 'Kalt', data: 'javascript:boom' }).phone.photos[0]!.data, null);
+  assert.equal(deletePhonePhoto(phone, 'photo:1').photos.length, 0);
+
+  phone = setPhoneRadio(phone, { stationIndex: 2, muted: true });
+  assert.deepEqual(phone.radio, { stationIndex: 2, muted: true });
+  assert.equal(setPhoneRadio(phone, { stationIndex: 99, muted: false }).radio.stationIndex, -1);
+
+  const call = addPhoneCallRecord(phone, { id: 'call:1', callerId: 'mara', callerName: 'Mara Vogt', at: 500, durationSec: 12 });
+  assert.equal(call.added, true);
+  assert.equal(call.phone.calls[0]!.callerName, 'Mara Vogt');
+  assert.equal(addPhoneCallRecord(call.phone, { id: 'call:1', callerId: 'mara', callerName: 'Mara Vogt', at: 500, durationSec: 12 }).added, false);
+
+  // Sanitize bereinigt kaputte neue Felder additiv.
+  const cleaned = sanitizePhoneSave({
+    notes: [{ id: 'n1', text: 'Hallo', at: 5 }, { id: 'n1', text: 'doppelt' }, { id: '', text: 'x' }, 'kaputt'],
+    photos: [{ id: 'p1', at: 5, label: 'Foto', data: 'data:image/png;base64,AA' }, { id: 'p2', data: 'http://böse' }],
+    radio: { stationIndex: 7, muted: 'ja' },
+    calls: [{ id: 'c1', callerId: 'mara', callerName: 'Mara', at: 10, durationSec: -5 }, { id: 'c2' }],
+  });
+  assert.equal(cleaned.notes.length, 1);
+  assert.equal(cleaned.photos.length, 2);
+  assert.equal(cleaned.photos[1]!.data, null);
+  assert.deepEqual(cleaned.radio, { stationIndex: -1, muted: false });
+  assert.equal(cleaned.calls.length, 1);
+  assert.equal(cleaned.calls[0]!.durationSec, 0);
+});
+
+test('Neue Handy-Daten landen im Spielstand (additiv, alte Stände bleiben lesbar)', () => {
+  const storage = memoryStorage();
+  const save = new SaveManager({ storage, now: () => 1000, browserTimer: false });
+  save.updatePhone({
+    notes: [{ id: 'note:1', text: 'Geheimcode GELD', at: 100 }],
+    photos: [{ id: 'photo:1', at: 200, label: 'Foto 1', data: 'data:image/jpeg;base64,AAAA' }],
+    radio: { stationIndex: 1, muted: true },
+    calls: [{ id: 'call:1', callerId: 'mara', callerName: 'Mara Vogt', at: 300, durationSec: 9 }],
+  });
+  assert.equal(save.save('phone'), true);
+  const raw = JSON.parse(storage.data.get(SAVE_KEY)!) as { version?: number; phone?: Record<string, unknown> };
+  assert.equal(raw.version, 3);
+  assert.equal((raw.phone?.notes as unknown[]).length, 1);
+  assert.equal((raw.phone?.photos as unknown[]).length, 1);
+  assert.deepEqual(raw.phone?.radio, { stationIndex: 1, muted: true });
+  assert.equal((raw.phone?.calls as unknown[]).length, 1);
+
+  const again = new SaveManager({ storage, now: () => 2000, browserTimer: false });
+  assert.equal(again.status, 'ok');
+  assert.equal(again.state.phone.notes[0]!.text, 'Geheimcode GELD');
+  assert.equal(again.state.phone.photos[0]!.data, 'data:image/jpeg;base64,AAAA');
+  assert.deepEqual(again.state.phone.radio, { stationIndex: 1, muted: true });
+  assert.equal(again.state.phone.calls[0]!.durationSec, 9);
+
+  // Alter Stand ohne neue Handy-Felder bekommt leere Standardwerte.
+  const oldStorage = memoryStorage({ [SAVE_KEY]: JSON.stringify({ version: 3, savedAt: 1, phone: { messages: [], contacts: [] } }) });
+  const oldManager = new SaveManager({ storage: oldStorage, now: () => 1000, browserTimer: false });
+  assert.equal(oldManager.status, 'ok');
+  assert.deepEqual(oldManager.state.phone.notes, []);
+  assert.deepEqual(oldManager.state.phone.photos, []);
+  assert.deepEqual(oldManager.state.phone.radio, { stationIndex: -1, muted: false });
+  assert.deepEqual(oldManager.state.phone.calls, []);
+});
+
+test('Anrufablauf: Klingeln, Abnehmen nach kurzer Zeit, Untertitel laufen, Auflegen', () => {
+  assert.ok(PHONE_CALL_CHARACTERS.some((c) => c.id === 'mara'));
+  assert.ok(PHONE_CALL_CHARACTERS.some((c) => c.id === 'hannes'));
+  const lines = ['Hinweis eins.', 'Hinweis zwei.'];
+  let call = startPhoneCall('mara', 'Mara Vogt', lines, 1000);
+  assert.equal(call.phase, 'ringing');
+  assert.equal(call.connectedAt, null);
+  // Vor Ablauf der Klingelzeit klingelt es weiter.
+  call = advancePhoneCall(call, 1000 + PHONE_CALL_RING_MS - 1);
+  assert.equal(call.phase, 'ringing');
+  // Nach kurzem Klingeln nimmt die Figur ab.
+  call = advancePhoneCall(call, 1000 + PHONE_CALL_RING_MS);
+  assert.equal(call.phase, 'connected');
+  assert.equal(call.connectedAt, 1000 + PHONE_CALL_RING_MS);
+  assert.equal(call.subtitles[call.subtitleIndex], 'Hinweis eins.');
+  // Untertitel wechseln weiter.
+  const later = advancePhoneCall(call, call.connectedAt! + PHONE_CALL_SUBTITLE_MS);
+  assert.equal(later.subtitleIndex, 1);
+  assert.equal(later.subtitles[later.subtitleIndex], 'Hinweis zwei.');
+  const looped = advancePhoneCall(call, call.connectedAt! + PHONE_CALL_SUBTITLE_MS * 2);
+  assert.equal(looped.subtitleIndex, 0);
+  // Auflegen beendet den Anruf und die Dauer wird berechnet.
+  const ended = endPhoneCall(call, call.connectedAt! + 5200);
+  assert.equal(ended.phase, 'ended');
+  assert.equal(phoneCallDurationSec(ended, 999999), 5);
+  assert.equal(endPhoneCall(ended, 100000).endedAt, ended.endedAt);
+});
+
+test('Story-Figuren geben je nach Fortschritt unterschiedliche Anruf-Hinweise', () => {
+  for (const character of PHONE_CALL_CHARACTERS) {
+    const early = callHintsFor(character.id, { chapterIndex: 0, finished: false });
+    const mid = callHintsFor(character.id, { chapterIndex: 4, finished: false });
+    const late = callHintsFor(character.id, { chapterIndex: 7, finished: false });
+    assert.ok(early.length >= 2, `frühe Hinweise fehlen für ${character.id}`);
+    assert.ok(mid.length >= 2);
+    assert.ok(late.length >= 2);
+    assert.notDeepEqual(early, mid);
+    assert.notDeepEqual(mid, late);
+  }
+  // Unbekannte Figur fällt auf Mara zurück.
+  assert.deepEqual(callHintsFor('gibt-es-nicht', { chapterIndex: 0, finished: false }), callHintsFor('mara', { chapterIndex: 0, finished: false }));
+});
+
+test('SMS aus vorgegebenen Optionen verschickt und beantwortet, Bank-Überweisung wird geprüft', () => {
+  let phone = createDefaultPhoneSave();
+  const options = phoneSmsOptions('mara');
+  assert.ok(options.length >= 2);
+  assert.ok(options.includes('Bin unterwegs.'));
+  assert.ok(phoneSmsOptions('ida').some((text) => text.includes('Hinweis')));
+
+  const sent = sendPhoneSms(phone, 'mara', 'Mara Vogt', 'Bin unterwegs.', 5000);
+  assert.equal(sent.sent, true);
+  phone = sent.phone;
+  assert.equal(phone.messages.length, 2);
+  assert.equal(phone.messages[0]!.from, 'player');
+  assert.equal(phone.messages[0]!.text, 'Bin unterwegs.');
+  assert.equal(phone.messages[1]!.from, 'contact');
+  assert.ok(phone.messages[1]!.text.length > 0);
+  assert.equal(sendPhoneSms(phone, 'mara', 'Mara Vogt', '   ', 6000).sent, false);
+
+  assert.equal(validateBankTransfer(500, 50, 'mara').ok, true);
+  assert.equal(validateBankTransfer(500, 0, 'mara').ok, false);
+  assert.equal(validateBankTransfer(500, 900, 'mara').reason, 'funds');
+  assert.equal(validateBankTransfer(500, 50, '').reason, 'recipient');
+});
+
+test('Spieltasten werden bei offenem Handy blockiert, ESC/H bleiben frei', () => {
+  for (const code of ['KeyE', 'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyF', 'Space', 'Tab', 'ArrowUp']) {
+    assert.equal(isGameKeyBlockedWhilePhoneOpen(code), true, `${code} muss blockiert sein`);
+  }
+  assert.equal(isGameKeyBlockedWhilePhoneOpen('Escape'), false);
+  assert.equal(isGameKeyBlockedWhilePhoneOpen('KeyH'), false);
+  assert.equal(isGameKeyBlockedWhilePhoneOpen('KeyM'), true);
 });

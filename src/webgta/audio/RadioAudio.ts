@@ -414,7 +414,16 @@ export class RadioAudio {
   /** R: aus → Sender 1 → 2 → 3 → aus. Liefert den neuen Sender-Index (-1 = aus). */
   cycleStation(): number {
     if (this.disposed) return this.stationIndex;
-    this.stationIndex = nextRadioStation(this.stationIndex);
+    return this.setStation(nextRadioStation(this.stationIndex));
+  }
+
+  /** Sender direkt wählen (-1 = Radio aus, 0..2 = Sender). Liefert den neuen Sender-Index. */
+  setStation(index: number): number {
+    if (this.disposed) return this.stationIndex;
+    const safe = Number.isFinite(index) ? Math.round(index) : -1;
+    const next = safe < 0 ? -1 : Math.min(RADIO_STATIONS.length - 1, safe);
+    if (next === this.stationIndex) return this.stationIndex;
+    this.stationIndex = next;
     const ctx = this.ctx ?? this.audio.audioContext;
     const radioGain = this.radioGain;
     if (ctx && radioGain && ctx.state === 'running') {
@@ -447,6 +456,12 @@ export class RadioAudio {
   /** M: Radio stumm/an. Liefert den neuen Stumm-Zustand. */
   toggleMute(): boolean {
     this.muted = !this.muted;
+    return this.muted;
+  }
+
+  /** Radio direkt stumm oder an schalten. Liefert den neuen Stumm-Zustand. */
+  setMuted(muted: boolean): boolean {
+    this.muted = muted === true;
     return this.muted;
   }
 

@@ -36,13 +36,30 @@ import {
 } from '../gangs/gangData';
 import {
   PHONE_APPS,
+  PHONE_CALL_CHARACTERS,
+  PHONE_STORY_CONTACTS,
+  addPhoneCallRecord,
+  addPhoneNote,
+  addPhonePhoto,
+  advancePhoneCall,
+  callHintsFor,
+  deletePhoneNote,
+  deletePhonePhoto,
+  endPhoneCall,
+  getCallerDef,
+  isGameKeyBlockedWhilePhoneOpen,
+  phoneCallDurationSec,
+  phoneSmsOptions,
+  sendPhoneSms,
+  setPhoneRadio,
+  startPhoneCall,
+  validateBankTransfer,
   ensureLandContact,
   landMissionCompletedScripts,
   landMissionStartedScripts,
   landStoryPhoneModel,
   PHONE_CAR_CALL_DELAY_MS,
   PHONE_MAP_SPAN,
-  PHONE_STORY_CONTACTS,
   addPhoneContact,
   addPhoneMessage,
   addPhoneTransaction,
@@ -67,6 +84,8 @@ import {
   type PhoneMessage,
   type PhoneTransactionKind,
 } from './phoneState';
+import { RADIO_STATIONS } from '../audio/RadioAudio';
+import type { PhoneCallState } from './phoneState';
 import './phone.css';
 
 export interface PhoneMapModel {
@@ -236,6 +255,14 @@ export interface PhoneUiOptions {
   onGangRetaliation?(enabled: boolean): void;
   /** Einstellungen: KI-Gespräche (WebLLM/WebGPU) an/aus (ab v4.9). */
   onLlmDialogue?(enabled: boolean): void;
+  /** Bank-App: Überweisung an eine Story-Figur (ab v5.3). */
+  onTransfer?(recipientId: string, recipientName: string, amount: number): { ok: boolean; message: string } | undefined;
+  /** Radio-App: aktueller Sender/Stumm-Zustand und Steuerung (ab v5.3). */
+  getRadioState?(): { stationIndex: number; muted: boolean } | null;
+  onRadioStation?(index: number): { stationIndex: number; muted: boolean } | void;
+  onRadioMuted?(muted: boolean): { stationIndex: number; muted: boolean } | void;
+  /** Kamera-App: kleines Foto der Spielszene als Data-URL (ab v5.3). */
+  capturePhoto?(): string | null;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -310,6 +337,17 @@ export class PhoneUi {
   private carTimer: ReturnType<typeof setTimeout> | null = null;
   private mapStatus: string | null = null;
   private notrufStatus: string | null = null;
+  private call: PhoneCallState | null = null;
+  private callNow = 0;
+  private homePage = 0;
+  private flash = false;
+  private photoStatus: string | null = null;
+  private noteStatus: string | null = null;
+  private bankRecipient = PHONE_CALL_CHARACTERS[0]?.id ?? 'mara';
+  private bankStatus: string | null = null;
+  private radioStatus: string | null = null;
+  private swipeStart: { x: number; y: number; time: number; edge: boolean } | null = null;
+  private noteDraft = '';
   private lastRenderedKey = '';
   private mapData: MinimapData | null = null;
   private mapRoute: readonly { x: number; z: number }[] | null = null;
@@ -318,6 +356,75 @@ export class PhoneUi {
   private readonly handleResize = (): void => {
     if (this.open && this.app === 'map') this.layoutMap();
   };
+
+  /** Spieltasten (E, WASD, …) blockieren, solange das Handy offen ist. */
+  private readonly handleKeyDownCapture = (event: KeyboardEvent): void => {
+    if (!this.open) return;
+    if (!isGameKeyBlockedWhilePhoneOpen(event.code)) return;
+    const target = event.target as HTMLElement | null;
+    const tag = target?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) {
+      // Tippen in Notizen/Formularen erlaubt, aber keine Spielaktionen.
+      event.stopPropagation();
+      return;
+    }
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  };
+
+  private readonly handleSwipeStart = (event: PointerEvent): void => {
+    if (!this.open) return;
+    if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const rect = this.screenEl.getBoundingClientRect();
+    const edge = rect.width > 0 && event.clientX - rect.left <= 36;
+    this.swipeStart = { x: event.clientX, y: event.clientY, time: performance.now(), edge };
+  };
+
+  private readonly handleSwipeEnd = (event: PointerEvent): void => {
+    const start = this.swipeStart;
+    this.swipeStart = null;
+    if (!start || !this.open) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (Math.abs(dx) < 64 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+    const quick = performance.now() - start.time < 900;
+    if (!quick) return;
+    if (dx > 0) {
+      // Wischen nach rechts: Zurück (aus App zur Startseite, im Thread zur Liste, Startseite: vorige Seite).
+      if (this.call) return;
+      if (this.app === 'messages' && this.openThread) {
+        this.openThread = null;
+        this.opts.onUiSound?.();
+        this.render();
+      } else if (this.app !== null) {
+        this.app = null;
+        this.openThread = null;
+        this.opts.onUiSound?.();
+        this.render();
+      } else if (start.edge && this.homePage > 0) {
+        this.homePage -= 1;
+        this.opts.onUiSound?.();
+        this.render();
+      }
+    } else if (this.app === null) {
+      const pages = this.homePageCount();
+      if (this.homePage < pages - 1) {
+        this.homePage += 1;
+        this.opts.onUiSound?.();
+        this.render();
+      }
+    } else if (start.edge && this.app !== null) {
+      // Wischen von der linken Kante nach links: zurück zur Startseite.
+      this.app = null;
+      this.openThread = null;
+      this.opts.onUiSound?.();
+      this.render();
+    }
+  };
+
+  private homePageCount(): number {
+    return Math.max(1, Math.ceil(PHONE_APPS.length / 6));
+  }
 
   constructor(options: PhoneUiOptions) {
     this.opts = options;
@@ -337,6 +444,12 @@ export class PhoneUi {
     this.root.addEventListener('pointerdown', (event) => {
       if (event.target === this.root) this.close();
     });
+    this.screenEl.addEventListener('pointerdown', this.handleSwipeStart);
+    this.screenEl.addEventListener('pointerup', this.handleSwipeEnd);
+    this.screenEl.addEventListener('pointercancel', () => {
+      this.swipeStart = null;
+    });
+    window.addEventListener('keydown', this.handleKeyDownCapture, { capture: true });
 
     this.mapCanvas = el('canvas', 'wg-phone-map__canvas');
     this.mapCanvas.setAttribute('aria-label', 'Stadtkarte');
@@ -398,7 +511,12 @@ export class PhoneUi {
     this.open = true;
     this.app = null;
     this.openThread = null;
+    this.call = null;
+    this.callNow = 0;
+    this.homePage = 0;
+    this.flash = false;
     this.root.hidden = false;
+    this.root.parentElement?.classList.add('wg-phone-open');
     this.syncFromSave(true);
     this.updateGangMap();
     this.render();
@@ -406,10 +524,13 @@ export class PhoneUi {
 
   close(): void {
     if (!this.open) return;
+    if (this.call && this.call.phase !== 'ended') this.finishCall();
     this.open = false;
     this.app = null;
     this.openThread = null;
+    this.call = null;
     this.root.hidden = true;
+    this.root.parentElement?.classList.remove('wg-phone-open');
     this.opts.onClose();
   }
 
@@ -423,6 +544,16 @@ export class PhoneUi {
     if (this.disposed) return;
     this.syncFromSave(true);
     if (!this.open) return;
+    if (this.call) {
+      const now = Date.now();
+      const next = advancePhoneCall(this.call, now);
+      if (next.phase !== this.call.phase || next.subtitleIndex !== this.call.subtitleIndex) {
+        this.call = next;
+        this.callNow = now;
+        this.render();
+      }
+      return;
+    }
     if (this.app === 'messages' && this.openThread) {
       // Neue Nachrichten im offenen Thread als gelesen markieren.
       const phone = markThreadRead(this.save.phone, this.openThread);
@@ -516,6 +647,8 @@ export class PhoneUi {
     if (this.disposed) return;
     this.disposed = true;
     window.removeEventListener('resize', this.handleResize);
+    window.removeEventListener('keydown', this.handleKeyDownCapture, { capture: true });
+    this.root.parentElement?.classList.remove('wg-phone-open');
     if (this.carTimer) clearTimeout(this.carTimer);
     for (const off of this.unsubscribers) off();
     this.unsubscribers.length = 0;
@@ -695,7 +828,9 @@ export class PhoneUi {
     const right = el('span', 'wg-phone__signal', '▂▄▆█ 89 %');
     status.append(clock, brand, right);
 
-    if (this.app === null) {
+    if (this.call) {
+      this.screenEl.append(status, this.renderCallScreen());
+    } else if (this.app === null) {
       this.screenEl.append(status, this.renderHome());
     } else {
       this.screenEl.append(status, this.renderApp());
@@ -711,9 +846,13 @@ export class PhoneUi {
     const sub = el('p', 'wg-phone__home-sub', this.save.state.player.cash >= 0 ? `Konto ${formatPhoneCash(this.save.state.player.cash)}` : '');
     head.append(title, sub);
 
+    const pages = this.homePageCount();
+    if (this.homePage >= pages) this.homePage = pages - 1;
+    const perPage = 6;
+    const pageApps = PHONE_APPS.slice(this.homePage * perPage, this.homePage * perPage + perPage);
     const grid = el('div', 'wg-phone__apps');
     const unread = unreadCount(this.save.phone);
-    for (const app of PHONE_APPS) {
+    for (const app of pageApps) {
       const btn = el('button', 'wg-phone-app');
       btn.type = 'button';
       btn.dataset.app = app.id;
@@ -739,6 +878,24 @@ export class PhoneUi {
       grid.appendChild(btn);
     }
 
+    if (pages > 1) {
+      const dots = el('div', 'wg-phone__dots');
+      dots.setAttribute('aria-label', `Seite ${this.homePage + 1} von ${pages}`);
+      for (let i = 0; i < pages; i += 1) {
+        const dot = el('button', `wg-phone__dot${i === this.homePage ? ' is-active' : ''}`);
+        dot.type = 'button';
+        dot.dataset.page = String(i);
+        dot.setAttribute('aria-label', `Seite ${i + 1}`);
+        dot.addEventListener('click', () => {
+          this.opts.onUiSound?.();
+          this.homePage = i;
+          this.render();
+        });
+        dots.appendChild(dot);
+      }
+      wrap.appendChild(dots);
+    }
+    wrap.appendChild(el('p', 'wg-phone__gesture-hint', 'Tippen öffnet eine App · Wischen wechselt die Seite · von links wischen = Zurück'));
     const close = el('button', 'wg-phone__close-btn', 'Handy schließen (ESC)');
     close.type = 'button';
     close.addEventListener('click', () => this.close());
@@ -797,6 +954,15 @@ export class PhoneUi {
         break;
       case 'notruf':
         content.appendChild(this.renderNotrufApp());
+        break;
+      case 'camera':
+        content.appendChild(this.renderCameraApp());
+        break;
+      case 'radio':
+        content.appendChild(this.renderRadioApp());
+        break;
+      case 'notes':
+        content.appendChild(this.renderNotesApp());
         break;
       default:
         break;
@@ -1291,6 +1457,29 @@ export class PhoneUi {
           bubbles.appendChild(bubble);
         }
         wrap.appendChild(bubbles);
+        const composer = el('div', 'wg-phone-composer');
+        composer.appendChild(el('p', 'wg-phone-section-title', 'SMS senden (vorgegebene Antworten)'));
+        const opts = el('div', 'wg-phone-replies');
+        for (const text of phoneSmsOptions(this.openThread)) {
+          const btn = el('button', 'wg-phone-btn wg-phone-reply', text);
+          btn.type = 'button';
+          btn.dataset.smsOption = text;
+          btn.addEventListener('click', () => {
+            this.opts.onUiSound?.();
+            const threadId = this.openThread;
+            if (!threadId) return;
+            const senderName = thread.find((m) => m.from !== 'player')?.senderName ?? 'Du';
+            const result = sendPhoneSms(this.save.phone, threadId, senderName, text, Date.now());
+            if (!result.sent) return;
+            this.save.updatePhone({ messages: result.phone.messages });
+            this.save.save('phone');
+            this.opts.onBadgeChange(unreadCount(this.save.phone));
+            this.render();
+          });
+          opts.appendChild(btn);
+        }
+        composer.appendChild(opts);
+        wrap.appendChild(composer);
         return wrap;
       }
     }
@@ -1464,13 +1653,36 @@ export class PhoneUi {
 
   private renderContactsApp(): HTMLElement {
     const wrap = el('div', 'wg-phone-contacts');
-    const contacts = [...this.save.phone.contacts].sort((a, b) => a.name.localeCompare(b.name, 'de'));
-    if (contacts.length === 0) {
-      wrap.appendChild(el('p', 'wg-phone-empty', 'Noch keine Kontakte. Sprich mit Fußgängern (E) oder warte auf Nachrichten – dann erscheinen sie hier.'));
-      return wrap;
-    }
     const list = el('div', 'wg-phone-list');
-    for (const contact of contacts) {
+
+    // Story-Figuren sind immer anrufbar – mit fortschrittsabhängigen Hinweisen.
+    for (const character of PHONE_CALL_CHARACTERS) {
+      const card = el('div', 'wg-phone-contact');
+      card.dataset.contact = character.id;
+      const avatar = el('span', 'wg-phone-row__avatar', character.name.slice(0, 1).toUpperCase());
+      const body = el('span', 'wg-phone-row__body');
+      body.append(
+        el('strong', 'wg-phone-row__title', character.name),
+        el('span', 'wg-phone-row__role', character.role),
+        el('span', 'wg-phone-row__sub', character.info),
+      );
+      const callBtn = el('button', 'wg-phone-btn wg-phone-btn--primary wg-phone-contact__call', 'Anrufen');
+      callBtn.type = 'button';
+      callBtn.dataset.action = `call-${character.id}`;
+      callBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.startCall(character.id);
+      });
+      card.append(avatar, body, callBtn);
+      list.appendChild(card);
+    }
+
+    // Weitere bekannte Kontakte aus dem Spielstand (ohne Dubletten zu den Story-Figuren).
+    const storyIds = new Set(PHONE_CALL_CHARACTERS.map((entry) => entry.id));
+    const others = this.save.phone.contacts
+      .filter((contact) => !storyIds.has(contact.id))
+      .sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    for (const contact of others) {
       const card = el('div', 'wg-phone-contact');
       card.dataset.contact = contact.id;
       const avatar = el('span', 'wg-phone-row__avatar', contact.name.slice(0, 1).toUpperCase());
@@ -1480,8 +1692,364 @@ export class PhoneUi {
         el('span', 'wg-phone-row__role', contact.role),
         el('span', 'wg-phone-row__sub', contact.info),
       );
-      card.append(avatar, body);
+      const callBtn = el('button', 'wg-phone-btn wg-phone-btn--ghost wg-phone-contact__call', 'Anrufen');
+      callBtn.type = 'button';
+      callBtn.dataset.action = `call-${contact.id}`;
+      callBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.startCall(contact.id);
+      });
+      card.append(avatar, body, callBtn);
       list.appendChild(card);
+    }
+    wrap.appendChild(list);
+    wrap.appendChild(
+      el('p', 'wg-phone-note', 'Anrufen: Figur nimmt nach kurzem Klingeln ab und gibt Hinweise passend zu deinem Story-Fortschritt.'),
+    );
+    return wrap;
+  }
+
+  // ------------------------------------------------------------ Anruf, Kamera, Radio, Notizen
+
+  private startCall(callerId: string): void {
+    if (this.call) return;
+    const storyContact = getCallerDef(callerId);
+    const saved = this.save.phone.contacts.find((entry) => entry.id === callerId);
+    const name = storyContact?.name ?? saved?.name ?? 'Unbekannt';
+    const story = this.save.state.story;
+    const hints = callHintsFor(callerId, {
+      chapterIndex: story?.chapterIndex ?? 0,
+      finished: story?.finished === true,
+    });
+    const now = Date.now();
+    this.call = startPhoneCall(callerId, name, hints, now);
+    this.callNow = now;
+    this.opts.onUiSound?.();
+    this.opts.bus.emit('onPhoneCue', { kind: 'ring' });
+    this.render();
+  }
+
+  private finishCall(): void {
+    const call = this.call;
+    if (!call) return;
+    const now = Date.now();
+    const ended = endPhoneCall(call, now);
+    const durationSec = phoneCallDurationSec(ended, now);
+    const result = addPhoneCallRecord(this.save.phone, {
+      id: ended.id,
+      callerId: ended.callerId,
+      callerName: ended.callerName,
+      at: ended.startedAt,
+      durationSec,
+    });
+    if (result.added) {
+      this.save.updatePhone({ calls: result.phone.calls });
+      this.save.save('phone');
+    }
+    this.call = null;
+  }
+
+  private renderCallScreen(): HTMLElement {
+    const call = this.call;
+    const wrap = el('div', 'wg-phone-call');
+    if (!call) return wrap;
+    const now = Math.max(Date.now(), this.callNow);
+    const connected = call.phase === 'connected';
+    const avatar = el('div', 'wg-phone-call__avatar', call.callerName.slice(0, 1).toUpperCase());
+    const name = el('strong', 'wg-phone-call__name', call.callerName);
+    const role = el('span', 'wg-phone-call__role', getCallerDef(call.callerId)?.role ?? 'Kontakt');
+    const status = el(
+      'p',
+      `wg-phone-call__status${connected ? ' is-connected' : ''}`,
+      connected ? 'Verbunden' : 'Klingelt …',
+    );
+    const timer = el('p', 'wg-phone-call__timer', `${Math.max(0, Math.round((now - call.startedAt) / 1000))} s`);
+    wrap.append(avatar, name, role, status, timer);
+
+    if (connected) {
+      const line = call.subtitles[call.subtitleIndex] ?? call.subtitles[0] ?? '…';
+      const sub = el('p', 'wg-phone-call__subtitle', line);
+      sub.dataset.subtitle = String(call.subtitleIndex);
+      const progress = el('div', 'wg-phone-call__dots');
+      for (let i = 0; i < call.subtitles.length; i += 1) {
+        progress.appendChild(el('span', `wg-phone-call__dot${i === call.subtitleIndex ? ' is-active' : ''}`));
+      }
+      wrap.append(sub, progress);
+    } else {
+      wrap.appendChild(el('p', 'wg-phone-call__hint', 'Die Figur nimmt gleich ab …'));
+    }
+
+    const hangup = el('button', 'wg-phone-btn wg-phone-btn--danger wg-phone-call__hangup', 'Auflegen');
+    hangup.type = 'button';
+    hangup.dataset.action = 'call-hangup';
+    hangup.addEventListener('click', () => {
+      this.opts.onUiSound?.();
+      this.finishCall();
+      this.render();
+    });
+    wrap.appendChild(hangup);
+    return wrap;
+  }
+
+  private renderCameraApp(): HTMLElement {
+    const wrap = el('div', 'wg-phone-camera');
+    const viewfinder = el('div', `wg-phone-camera__view${this.flash ? ' is-flash' : ''}`);
+    viewfinder.append(
+      el('span', 'wg-phone-camera__grid', ''),
+      el('span', 'wg-phone-camera__reticle', ''),
+    );
+    wrap.appendChild(viewfinder);
+
+    const shoot = el('button', 'wg-phone-btn wg-phone-btn--primary wg-phone-camera__shoot', 'Foto aufnehmen (mit Blitz)');
+    shoot.type = 'button';
+    shoot.dataset.action = 'take-photo';
+    shoot.addEventListener('click', () => {
+      this.opts.onUiSound?.();
+      const data = this.opts.capturePhoto?.() ?? null;
+      const now = Date.now();
+      const n = this.save.phone.photos.length + 1;
+      const result = addPhonePhoto(this.save.phone, {
+        id: `photo:${now}:${n}`,
+        at: now,
+        label: `Foto ${n}`,
+        data,
+      });
+      if (result.added) {
+        this.save.updatePhone({ photos: result.phone.photos });
+        this.save.save('phone');
+        this.photoStatus = data
+          ? `Foto ${n} in der Galerie gespeichert.`
+          : `Foto ${n} in der Galerie gespeichert (Szene konnte nicht gelesen werden).`;
+      } else {
+        this.photoStatus = 'Galerie ist voll – lösche zuerst ein Foto.';
+      }
+      this.flash = true;
+      this.render();
+      setTimeout(() => {
+        this.flash = false;
+        if (this.open && this.app === 'camera') this.render();
+      }, 180);
+    });
+    wrap.appendChild(shoot);
+    if (this.photoStatus) wrap.appendChild(el('p', 'wg-phone-note wg-phone-note--status', this.photoStatus));
+
+    const photos = this.save.phone.photos;
+    wrap.appendChild(el('p', 'wg-phone-section-title', `Galerie (${photos.length})`));
+    if (photos.length === 0) {
+      wrap.appendChild(el('p', 'wg-phone-empty', 'Noch keine Fotos. Nimm mit dem Knopf oben ein Foto auf.'));
+      return wrap;
+    }
+    const gallery = el('div', 'wg-phone-gallery');
+    for (const photo of photos) {
+      const card = el('figure', 'wg-phone-gallery__item');
+      card.dataset.photo = photo.id;
+      if (photo.data) {
+        const img = el('img', 'wg-phone-gallery__img');
+        img.src = photo.data;
+        img.alt = photo.label;
+        card.appendChild(img);
+      } else {
+        card.appendChild(el('div', 'wg-phone-gallery__placeholder', 'Szenenbild'));
+      }
+      const cap = el('figcaption', 'wg-phone-gallery__cap', photo.label);
+      const actions = el('div', 'wg-phone-gallery__actions');
+      if (photo.data) {
+        const dl = el('a', 'wg-phone-btn wg-phone-btn--ghost wg-phone-btn--small', 'Laden');
+        dl.href = photo.data;
+        dl.download = `${photo.label.replace(/\s+/g, '-').toLowerCase()}.jpg`;
+        actions.appendChild(dl);
+      }
+      const del = el('button', 'wg-phone-btn wg-phone-btn--danger wg-phone-btn--small', 'Löschen');
+      del.type = 'button';
+      del.dataset.action = `delete-photo-${photo.id}`;
+      del.addEventListener('click', () => {
+        this.opts.onUiSound?.();
+        const next = deletePhonePhoto(this.save.phone, photo.id);
+        if (next !== this.save.phone) {
+          this.save.updatePhone({ photos: next.photos });
+          this.save.save('phone');
+          this.render();
+        }
+      });
+      actions.appendChild(del);
+      card.append(cap, actions);
+      gallery.appendChild(card);
+    }
+    wrap.appendChild(gallery);
+    return wrap;
+  }
+
+  private renderRadioApp(): HTMLElement {
+    const wrap = el('div', 'wg-phone-radio');
+    const state = this.opts.getRadioState?.() ?? this.save.phone.radio;
+    const current = state.stationIndex;
+    const muted = state.muted === true;
+
+    const nowPlaying = el('section', 'wg-phone-card wg-phone-card--radio');
+    const station = current >= 0 ? RADIO_STATIONS[current] : null;
+    nowPlaying.append(
+      el('p', 'wg-phone-section-title', 'Jetzt im Radio'),
+      el('strong', 'wg-phone-card__title', station ? station.name : 'Radio aus'),
+      el('p', 'wg-phone-card__text', station ? station.tagline : 'Wähle einen Sender – im Auto oder in der Nähe des Autos hörbar.'),
+      el('p', 'wg-phone-card__meta', `${RADIO_STATIONS.length} Sender · Sender wechselt auch mit R im Auto`),
+    );
+    wrap.appendChild(nowPlaying);
+
+    wrap.appendChild(el('p', 'wg-phone-section-title', 'Sender'));
+    const list = el('div', 'wg-phone-list');
+    const offRow = el('button', 'wg-phone-row wg-phone-row--select');
+    offRow.type = 'button';
+    offRow.dataset.radioStation = 'off';
+    if (current < 0) offRow.classList.add('is-active');
+    offRow.append(el('span', 'wg-phone-row__icon', current < 0 ? '●' : '○'));
+    const offBody = el('span', 'wg-phone-row__body');
+    offBody.append(el('strong', 'wg-phone-row__title', 'Radio aus'), el('span', 'wg-phone-row__sub', 'Stumm geschaltet'));
+    offRow.appendChild(offBody);
+    offRow.addEventListener('click', () => this.setRadioStation(-1));
+    list.appendChild(offRow);
+
+    for (let i = 0; i < RADIO_STATIONS.length; i += 1) {
+      const def = RADIO_STATIONS[i]!;
+      const row = el('button', 'wg-phone-row wg-phone-row--select');
+      row.type = 'button';
+      row.dataset.radioStation = String(i);
+      if (current === i) row.classList.add('is-active');
+      row.setAttribute('aria-pressed', String(current === i));
+      row.append(el('span', 'wg-phone-row__icon', current === i ? '●' : '○'));
+      const body = el('span', 'wg-phone-row__body');
+      body.append(el('strong', 'wg-phone-row__title', def.name), el('span', 'wg-phone-row__sub', def.tagline));
+      row.appendChild(body);
+      row.addEventListener('click', () => this.setRadioStation(i));
+      list.appendChild(row);
+    }
+    wrap.appendChild(list);
+
+    const muteBtn = el('button', 'wg-phone-toggle', muted ? 'Stumm: An' : 'Stumm: Aus');
+    muteBtn.type = 'button';
+    muteBtn.dataset.radioMute = muted ? 'on' : 'off';
+    muteBtn.setAttribute('role', 'switch');
+    muteBtn.setAttribute('aria-checked', String(muted));
+    muteBtn.classList.toggle('is-active', muted);
+    muteBtn.addEventListener('click', () => {
+      this.opts.onUiSound?.();
+      const next = this.opts.onRadioMuted?.(!muted) ?? { stationIndex: current, muted: !muted };
+      this.persistRadio(next.stationIndex, next.muted);
+      this.radioStatus = next.muted ? 'Radio stumm.' : 'Radio-Ton an.';
+      this.render();
+    });
+    const muteField = el('div', 'wg-phone-field');
+    muteField.append(el('span', 'wg-phone-field__label', 'Stumm'), muteBtn);
+    wrap.appendChild(muteField);
+
+    const sliderRow = el('div', 'wg-phone-field__slider');
+    const slider = el('input', 'wg-phone-slider');
+    slider.type = 'range';
+    slider.min = '0';
+    slider.max = '100';
+    slider.step = '5';
+    slider.value = String(Math.round(this.save.state.settings.radioVolume * 100));
+    slider.dataset.mix = 'radio';
+    slider.setAttribute('aria-label', 'Radio-Lautstärke');
+    const valueLabel = el('span', 'wg-phone-field__value', `${Math.round(this.save.state.settings.radioVolume * 100)} %`);
+    slider.addEventListener('input', () => {
+      const value = Math.max(0, Math.min(1, Number(slider.value) / 100));
+      valueLabel.textContent = `${Math.round(value * 100)} %`;
+      this.opts.onRadioVolume?.(value);
+    });
+    sliderRow.append(slider, valueLabel);
+    const volField = el('div', 'wg-phone-field');
+    volField.append(el('span', 'wg-phone-field__label', 'Radio-Lautstärke'), sliderRow);
+    wrap.appendChild(volField);
+
+    if (this.radioStatus) wrap.appendChild(el('p', 'wg-phone-note wg-phone-note--status', this.radioStatus));
+    wrap.appendChild(el('p', 'wg-phone-note', 'Radio im Auto über R weiter oder M stumm. Die Lautstärke gilt sofort und wird gespeichert.'));
+    return wrap;
+  }
+
+  private setRadioStation(index: number): void {
+    this.opts.onUiSound?.();
+    const state = this.opts.onRadioStation?.(index) ?? { stationIndex: index, muted: this.save.phone.radio.muted };
+    this.persistRadio(state.stationIndex, state.muted);
+    this.radioStatus = index < 0 ? 'Radio aus.' : `Sender: ${RADIO_STATIONS[index]?.name ?? 'Radio'}.`;
+    this.render();
+  }
+
+  private persistRadio(stationIndex: number, muted: boolean): void {
+    const next = setPhoneRadio(this.save.phone, { stationIndex, muted });
+    this.save.updatePhone({ radio: next.radio });
+    this.save.save('phone');
+  }
+
+  private renderNotesApp(): HTMLElement {
+    const wrap = el('div', 'wg-phone-notes');
+    const input = el('textarea', 'wg-phone-notes__input');
+    input.rows = 2;
+    input.maxLength = 280;
+    input.placeholder = 'Kurze Notiz (z. B. Treffpunkt, Geheimcode, Vorhaben) …';
+    input.setAttribute('aria-label', 'Neue Notiz');
+    input.value = this.noteDraft;
+    input.addEventListener('input', () => {
+      this.noteDraft = input.value;
+    });
+    const saveBtn = el('button', 'wg-phone-btn wg-phone-btn--primary', 'Notiz speichern');
+    saveBtn.type = 'button';
+    saveBtn.dataset.action = 'add-note';
+    saveBtn.addEventListener('click', () => {
+      const text = this.noteDraft.trim();
+      if (!text) {
+        this.noteStatus = 'Bitte erst etwas schreiben.';
+        this.render();
+        return;
+      }
+      this.opts.onUiSound?.();
+      const now = Date.now();
+      const result = addPhoneNote(this.save.phone, {
+        id: `note:${now}:${this.save.phone.notes.length}`,
+        text,
+        at: now,
+      });
+      if (result.added) {
+        this.save.updatePhone({ notes: result.phone.notes });
+        this.save.save('phone');
+        this.noteDraft = '';
+        this.noteStatus = 'Notiz im Spielstand gespeichert.';
+      } else {
+        this.noteStatus = 'Notiz konnte nicht gespeichert werden.';
+      }
+      this.render();
+    });
+    wrap.append(input, saveBtn);
+    if (this.noteStatus) wrap.appendChild(el('p', 'wg-phone-note wg-phone-note--status', this.noteStatus));
+
+    const notes = this.save.phone.notes;
+    wrap.appendChild(el('p', 'wg-phone-section-title', `Gespeicherte Notizen (${notes.length})`));
+    if (notes.length === 0) {
+      wrap.appendChild(el('p', 'wg-phone-empty', 'Noch keine Notizen. Schreibe oben einen kurzen Text und speichere ihn.'));
+      return wrap;
+    }
+    const list = el('div', 'wg-phone-list');
+    for (const note of notes) {
+      const row = el('div', 'wg-phone-note-card');
+      row.dataset.note = note.id;
+      const body = el('span', 'wg-phone-row__body');
+      body.append(
+        el('span', 'wg-phone-note-card__text', note.text),
+        el('span', 'wg-phone-card__meta', formatTime(note.at)),
+      );
+      const del = el('button', 'wg-phone-btn wg-phone-btn--danger wg-phone-btn--small', 'Löschen');
+      del.type = 'button';
+      del.dataset.action = `delete-note-${note.id}`;
+      del.addEventListener('click', () => {
+        this.opts.onUiSound?.();
+        const next = deletePhoneNote(this.save.phone, note.id);
+        if (next !== this.save.phone) {
+          this.save.updatePhone({ notes: next.notes });
+          this.save.save('phone');
+          this.render();
+        }
+      });
+      row.append(body, del);
+      list.appendChild(row);
     }
     wrap.appendChild(list);
     return wrap;
@@ -1801,6 +2369,87 @@ export class PhoneUi {
       el('p', 'wg-phone-card__meta', `Kiezpakete: ${save.pickups.collected.length} · Missionen: ${save.missions.completed.length}`),
     );
     wrap.appendChild(card);
+
+    // Überweisungen an Story-Figuren (ab v5.3).
+    const transferCard = el('section', 'wg-phone-card wg-phone-card--transfer');
+    transferCard.appendChild(el('p', 'wg-phone-section-title', 'Überweisung an Figur'));
+    const recipientField = el('div', 'wg-phone-field');
+    recipientField.appendChild(el('span', 'wg-phone-field__label', 'Empfänger'));
+    const select = el('select', 'wg-phone-select');
+    select.setAttribute('aria-label', 'Empfänger');
+    for (const character of PHONE_CALL_CHARACTERS) {
+      const option = el('option', undefined, `${character.name} · ${character.role}`);
+      option.value = character.id;
+      if (character.id === this.bankRecipient) option.selected = true;
+      select.appendChild(option);
+    }
+    select.addEventListener('change', () => {
+      this.bankRecipient = select.value;
+      this.bankStatus = null;
+    });
+    recipientField.appendChild(select);
+    transferCard.appendChild(recipientField);
+
+    const amountField = el('div', 'wg-phone-field');
+    amountField.appendChild(el('span', 'wg-phone-field__label', 'Betrag ($)'));
+    const amountInput = el('input', 'wg-phone-input');
+    amountInput.type = 'number';
+    amountInput.min = '1';
+    amountInput.step = '1';
+    amountInput.value = '50';
+    amountInput.setAttribute('aria-label', 'Betrag in Dollar');
+    amountField.appendChild(amountInput);
+    const quick = el('div', 'wg-phone-seg');
+    for (const value of [10, 50, 100, 250]) {
+      const btn = el('button', 'wg-phone-seg__btn', `${value} $`);
+      btn.type = 'button';
+      btn.dataset.amount = String(value);
+      btn.addEventListener('click', () => {
+        amountInput.value = String(value);
+      });
+      quick.appendChild(btn);
+    }
+    amountField.appendChild(quick);
+    transferCard.appendChild(amountField);
+
+    const sendBtn = el('button', 'wg-phone-btn wg-phone-btn--primary', 'Überweisen');
+    sendBtn.type = 'button';
+    sendBtn.dataset.action = 'bank-transfer';
+    sendBtn.addEventListener('click', () => {
+      this.opts.onUiSound?.();
+      const amount = Math.round(Number(amountInput.value));
+      const recipient = getCallerDef(this.bankRecipient);
+      const check = validateBankTransfer(this.save.state.player.cash, amount, this.bankRecipient);
+      if (!check.ok || !recipient) {
+        this.bankStatus = check.message;
+        this.render();
+        return;
+      }
+      const result = this.opts.onTransfer?.(recipient.id, recipient.name, amount);
+      if (result && !result.ok) {
+        this.bankStatus = result.message;
+        this.render();
+        return;
+      }
+      if (!result) {
+        this.save.updatePlayer({ cash: this.save.state.player.cash - amount });
+      }
+      const now = Date.now();
+      const tx = addPhoneTransaction(this.save.phone, {
+        id: `tx:transfer:${now}:${this.save.phone.transactions.length}:${amount}`,
+        label: `Überweisung an ${recipient.name}`,
+        amount: -amount,
+        at: now,
+        kind: 'other',
+      });
+      if (tx.added) this.save.updatePhone({ transactions: tx.phone.transactions });
+      this.save.save('phone');
+      this.bankStatus = `${formatPhoneCash(amount)} an ${recipient.name} überwiesen.`;
+      this.render();
+    });
+    transferCard.appendChild(sendBtn);
+    if (this.bankStatus) transferCard.appendChild(el('p', 'wg-phone-note wg-phone-note--status', this.bankStatus));
+    wrap.appendChild(transferCard);
 
     wrap.appendChild(el('p', 'wg-phone-section-title', 'Letzte Transaktionen'));
     const transactions = save.phone.transactions;

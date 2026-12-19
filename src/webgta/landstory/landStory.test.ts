@@ -264,7 +264,7 @@ test('Landluft: Handy-Kontakt Hannes, Nachrichten und Missionen-Modell', () => {
   assert.equal(PHONE_STORY_CONTACTS.hannes.name, 'Hannes Brandl');
   assert.ok(PHONE_STORY_CONTACTS.hannes.role.includes('Kiefernbrunn'));
   const save = createDefaultLandStorySave();
-  const withContact = ensureLandContact({ messages: [], contacts: [], waypoint: null, transactions: [] });
+  const withContact = ensureLandContact({ messages: [], contacts: [], waypoint: null, transactions: [], notes: [], photos: [], radio: { stationIndex: -1, muted: false }, calls: [] });
   assert.equal(withContact.added, true);
   assert.equal(withContact.phone.contacts[0]!.id, 'hannes');
   assert.equal(withContact.phone.contacts[0]!.name, 'Hannes Brandl');

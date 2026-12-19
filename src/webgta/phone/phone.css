@@ -1,7 +1,7 @@
 /* In-Game-Handy: Smartphone-Optik, dunkel mit Neon-Akzent (390x844 und 844x390 lesbar). */
 
 .wg-phone {
-  position: absolute;
+  position: fixed;
   inset: 0;
   z-index: 62;
   display: flex;
@@ -154,8 +154,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 42px;
-  height: 42px;
+  width: 46px;
+  height: 46px;
   border-radius: 14px;
   border: 1.5px solid currentColor;
   background: rgba(4, 10, 20, 0.75);
@@ -1092,5 +1092,388 @@
 @media (max-height: 430px) {
   .wg-phone-gangs {
     gap: 6px;
+  }
+}
+
+
+/* Handy v5.3: Startseiten, Anruf, Kamera, Radio, Notizen, Bank-Überweisung */
+.wg-phone__dots {
+  display: flex;
+  justify-content: center;
+  gap: 8px;
+}
+
+.wg-phone__dot {
+  appearance: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  position: relative;
+  touch-action: manipulation;
+}
+
+.wg-phone__dot::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+  background: rgba(125, 211, 252, 0.3);
+}
+
+.wg-phone__dot.is-active::after {
+  width: 22px;
+  border-radius: 999px;
+  background: #4be3ff;
+  box-shadow: 0 0 10px rgba(75, 227, 255, 0.7);
+}
+
+.wg-phone__gesture-hint {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.35;
+  text-align: center;
+  color: #7f9ab3;
+}
+
+.wg-phone-contact {
+  align-items: center;
+}
+
+.wg-phone-contact__call {
+  flex: 0 0 auto;
+  min-height: 44px;
+  min-width: 84px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.wg-phone-composer {
+  margin-top: 10px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(125, 211, 252, 0.14);
+}
+
+/* Anruf-Bildschirm */
+.wg-phone-call {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px 18px 20px;
+  text-align: center;
+  overflow-y: auto;
+}
+
+.wg-phone-call__avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  border: 2px solid rgba(125, 255, 178, 0.55);
+  background: rgba(12, 52, 44, 0.85);
+  color: #9dffc4;
+  font-size: 32px;
+  font-weight: 900;
+  box-shadow: 0 0 24px rgba(125, 255, 178, 0.25);
+}
+
+.wg-phone-call__name {
+  font-size: 19px;
+  font-weight: 900;
+  color: #f4fbff;
+}
+
+.wg-phone-call__role {
+  font-size: 12px;
+  color: #9fd8ef;
+}
+
+.wg-phone-call__status {
+  margin: 4px 0 0;
+  font: 800 12px/1.2 var(--wg-mono, ui-monospace, monospace);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #ffd23f;
+}
+
+.wg-phone-call__status.is-connected {
+  color: #7dffb2;
+}
+
+.wg-phone-call__timer {
+  margin: 0;
+  font: 600 11px/1 var(--wg-mono, ui-monospace, monospace);
+  color: #7f9ab3;
+}
+
+.wg-phone-call__subtitle {
+  margin: 8px 0 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  background: rgba(12, 30, 52, 0.92);
+  font-size: 14px;
+  line-height: 1.45;
+  color: #eef7ff;
+  overflow-wrap: anywhere;
+}
+
+.wg-phone-call__hint {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: #9fb8d0;
+}
+
+.wg-phone-call__dots {
+  display: flex;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.wg-phone-call__dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgba(125, 211, 252, 0.3);
+}
+
+.wg-phone-call__dot.is-active {
+  background: #4be3ff;
+  box-shadow: 0 0 8px rgba(75, 227, 255, 0.7);
+}
+
+.wg-phone-call__hangup {
+  width: 100%;
+  max-width: 260px;
+  min-height: 48px;
+  margin-top: 12px;
+  font-weight: 800;
+}
+
+/* Kamera */
+.wg-phone-camera {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wg-phone-camera__view {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  max-height: 34vh;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 122, 217, 0.45);
+  background:
+    radial-gradient(circle at 30% 25%, rgba(255, 122, 217, 0.25), transparent 45%),
+    linear-gradient(160deg, #14233d 0%, #0a1220 60%, #1b1330 100%);
+  overflow: hidden;
+}
+
+.wg-phone-camera__view.is-flash {
+  background: #f6fbff;
+  box-shadow: 0 0 34px rgba(255, 255, 255, 0.9);
+}
+
+.wg-phone-camera__grid {
+  position: absolute;
+  inset: 8%;
+  border: 1px dashed rgba(125, 211, 252, 0.35);
+  border-radius: 10px;
+}
+
+.wg-phone-camera__reticle {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 34px;
+  height: 34px;
+  border: 2px solid rgba(255, 255, 255, 0.75);
+  border-radius: 50%;
+  transform: translate(-50%, -50%);
+}
+
+.wg-phone-camera__shoot {
+  min-height: 48px;
+}
+
+.wg-phone-gallery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.wg-phone-gallery__item {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 6px;
+  border-radius: 14px;
+  border: 1px solid rgba(125, 211, 252, 0.2);
+  background: rgba(10, 20, 36, 0.85);
+}
+
+.wg-phone-gallery__img,
+.wg-phone-gallery__placeholder {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 16 / 10;
+  object-fit: cover;
+  border-radius: 10px;
+  background: linear-gradient(160deg, #1a2c48, #0c1728);
+  color: #7f9ab3;
+  font-size: 11px;
+}
+
+.wg-phone-gallery__cap {
+  font-size: 11px;
+  font-weight: 700;
+  color: #d6f4ff;
+}
+
+.wg-phone-gallery__actions {
+  display: flex;
+  gap: 4px;
+}
+
+.wg-phone-gallery__actions .wg-phone-btn--small {
+  flex: 1 1 0;
+  min-height: 44px;
+  padding: 0 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+  font-size: 11px;
+}
+
+/* Radio */
+.wg-phone-card--radio {
+  border-color: rgba(255, 184, 77, 0.5);
+}
+
+.wg-phone-card--radio .wg-phone-section-title {
+  color: #ffb84d;
+  margin-top: 0;
+}
+
+/* Notizen */
+.wg-phone-notes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wg-phone-notes__input,
+.wg-phone-input,
+.wg-phone-select {
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(125, 211, 252, 0.32);
+  background: rgba(8, 20, 36, 0.9);
+  color: #eaf6ff;
+  font: 500 13px/1.4 inherit;
+  resize: vertical;
+}
+
+.wg-phone-notes__input:focus,
+.wg-phone-input:focus,
+.wg-phone-select:focus {
+  outline: none;
+  border-color: #4be3ff;
+}
+
+.wg-phone-note-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  border: 1px solid rgba(125, 211, 252, 0.18);
+  background: rgba(10, 20, 36, 0.85);
+}
+
+.wg-phone-note-card__text {
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: #eaf6ff;
+  overflow-wrap: anywhere;
+}
+
+/* Bank-Überweisung */
+.wg-phone-card--transfer {
+  border-color: rgba(92, 255, 168, 0.35);
+}
+
+.wg-phone-card--transfer .wg-phone-section-title {
+  color: #5cffa8;
+  margin-top: 0;
+}
+
+.wg-phone-bank {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Querformat: kompaktere Abstände für neue Apps */
+@media (max-height: 520px) and (orientation: landscape) {
+  .wg-phone-call {
+    flex-direction: row;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px 12px;
+    padding: 8px 12px;
+  }
+
+  .wg-phone-call__avatar {
+    width: 48px;
+    height: 48px;
+    font-size: 20px;
+  }
+
+  .wg-phone-call__subtitle {
+    flex: 1 1 100%;
+    margin-top: 2px;
+    font-size: 12.5px;
+  }
+
+  .wg-phone-call__hangup {
+    margin-top: 4px;
+  }
+
+  .wg-phone-camera__view {
+    max-height: 42vh;
+  }
+
+  .wg-phone-gallery {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 380px) {
+  .wg-phone-contact {
+    flex-wrap: wrap;
+  }
+
+  .wg-phone-contact__call {
+    width: 100%;
   }
 }

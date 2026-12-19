@@ -2677,6 +2677,49 @@ async function boot(): Promise<void> {
       if (!jobs?.cancelJob() && !jobs2?.cancelJob()) sideMissions?.cancelMission();
     },
     onEmergencyCall: (service) => emergency?.call(service) ?? { ok: false, reason: 'unavailable' },
+    onPhoneTransfer: (recipientId, recipientName, amount) => {
+      const safeAmount = Math.round(Number.isFinite(amount) ? amount : 0);
+      if (safeAmount < 1 || safeAmount > save.state.player.cash) {
+        return { ok: false, message: 'Nicht genug Bargeld auf dem Konto.' };
+      }
+      if (!recipientId) return { ok: false, message: 'Bitte eine Figur wählen.' };
+      player.controller.addCash(-safeAmount);
+      save.updatePlayer({ cash: player.controller.cash });
+      save.save('phone');
+      bus.emit('onNotification', {
+        text: `${safeAmount} $ an ${recipientName} überwiesen.`,
+        tone: 'info',
+        durationMs: 2200,
+      });
+      return { ok: true, message: 'Überweisung gesendet.' };
+    },
+    getPhoneRadioState: () => gameAudio?.getRadioStateForPhone() ?? save.state.phone.radio,
+    onPhoneRadioStation: (index) => {
+      if (gameAudio) return gameAudio.setRadioStationForPhone(index);
+      const next = { stationIndex: index, muted: save.state.phone.radio.muted };
+      return next;
+    },
+    onPhoneRadioMuted: (muted) => {
+      if (gameAudio) return gameAudio.setRadioMutedForPhone(muted);
+      return { stationIndex: save.state.phone.radio.stationIndex, muted };
+    },
+    capturePhonePhoto: () => {
+      try {
+        const width = Math.max(1, canvas.width);
+        const height = Math.max(1, canvas.height);
+        if (width < 2 || height < 2) return null;
+        const out = document.createElement('canvas');
+        const scale = Math.min(1, 360 / width);
+        out.width = Math.max(1, Math.round(width * scale));
+        out.height = Math.max(1, Math.round(height * scale));
+        const ctx = out.getContext('2d');
+        if (!ctx) return null;
+        ctx.drawImage(canvas, 0, 0, out.width, out.height);
+        return out.toDataURL('image/jpeg', 0.55);
+      } catch {
+        return null;
+      }
+    },
     onReplayChapter: (chapterIndex) => {
       story?.replayChapter(chapterIndex);
     },

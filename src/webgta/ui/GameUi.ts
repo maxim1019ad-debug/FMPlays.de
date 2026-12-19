@@ -120,6 +120,14 @@ export interface GameUiOptions {
   onCancelJob?(): void;
   /** Handy-App „Notruf“: 110/112 (ab v2.9). */
   onEmergencyCall?(service: 'police' | 'fire' | 'ambulance'): { ok: boolean; reason?: string };
+  /** Handy-App „Bank“: Überweisung an eine Story-Figur (ab v5.3). */
+  onPhoneTransfer?(recipientId: string, recipientName: string, amount: number): { ok: boolean; message: string };
+  /** Handy-App „Radio“: aktueller Sender/Stumm-Zustand und Steuerung (ab v5.3). */
+  getPhoneRadioState?(): { stationIndex: number; muted: boolean };
+  onPhoneRadioStation?(index: number): { stationIndex: number; muted: boolean } | void;
+  onPhoneRadioMuted?(muted: boolean): { stationIndex: number; muted: boolean } | void;
+  /** Handy-App „Kamera“: kleines Foto der Spielszene als Data-URL (ab v5.3). */
+  capturePhonePhoto?(): string | null;
   /** Handy-Missionen-App: Kapitel wiederholen bzw. laufende Story-Mission abbrechen. */
   onReplayChapter?(chapterIndex: number): void;
   onCancelStoryMission?(): void;
@@ -452,6 +460,11 @@ export class GameUi {
       onStartJob: (jobId) => options.onStartJob?.(jobId),
       onCancelJob: () => options.onCancelJob?.(),
       onEmergencyCall: (service) => options.onEmergencyCall?.(service) ?? { ok: false, reason: 'unavailable' },
+      onTransfer: (recipientId, recipientName, amount) => options.onPhoneTransfer?.(recipientId, recipientName, amount),
+      getRadioState: () => options.getPhoneRadioState?.() ?? null,
+      onRadioStation: (index) => options.onPhoneRadioStation?.(index),
+      onRadioMuted: (muted) => options.onPhoneRadioMuted?.(muted),
+      capturePhoto: () => options.capturePhonePhoto?.() ?? null,
       onReplayChapter: (chapterIndex) => options.onReplayChapter?.(chapterIndex),
       onCancelStoryMission: () => options.onCancelStoryMission?.(),
       onStartLandMission: (missionId) => options.onStartLandMission?.(missionId),
