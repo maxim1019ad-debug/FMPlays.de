@@ -17,6 +17,7 @@ import type { VfxSystem } from '../vfx/VfxSystem';
 import type { World } from '../world';
 import {
   WORKSHOP_CATEGORIES,
+  WORKSHOP_TIPS,
   evaluateWorkshopAction,
   getWorkshopActions,
   type WorkshopAction,
@@ -24,6 +25,8 @@ import {
   type WorkshopContext,
   type WorkshopEffect,
 } from './workshopData';
+import { WorkshopPreview } from './WorkshopPreview';
+import { getVehicleSpec } from '../vehicle/vehicleData';
 import {
   SHOPS,
   SHOP_BY_ID,
@@ -163,9 +166,18 @@ export class Shops {
   private readonly wsBodyEl: HTMLDivElement;
   private readonly wsMsgEl: HTMLDivElement;
   private readonly wsCloseBtn: HTMLButtonElement;
+  private readonly wsPreviewEl: HTMLDivElement;
+  private readonly wsPreviewStage: HTMLDivElement;
+  private readonly wsTipEl: HTMLDivElement;
+  private readonly wsProgressEl: HTMLDivElement;
+  private readonly wsProgressFill: HTMLSpanElement;
   private readonly wsTabButtons = new Map<WorkshopCategoryId, HTMLButtonElement>();
   private wsCategory: WorkshopCategoryId = 'paint';
   private wsKey = '';
+  private wsPreview: WorkshopPreview | null = null;
+  private wsTipIndex = 0;
+  private wsInstalling = false;
+  private wsInstallTimer = 0;
 
   private readonly doorMode: boolean;
   private interiorMode = false;
@@ -381,7 +393,22 @@ export class Shops {
     this.wsMsgEl.className = 'wg-workshop__msg';
     this.wsMsgEl.setAttribute('aria-live', 'polite');
 
-    this.wsEl.append(wsHead, this.wsTabsEl, this.wsMsgEl, this.wsBodyEl, wsFoot);
+    // v3.9: Drehansicht des Fahrzeugs + Mechaniker-Tipp + Einbau-Fortschrittsbalken.
+    this.wsPreviewEl = document.createElement('div');
+    this.wsPreviewEl.className = 'wg-workshop__preview';
+    this.wsPreviewStage = document.createElement('div');
+    this.wsPreviewStage.className = 'wg-workshop__preview-stage';
+    this.wsTipEl = document.createElement('div');
+    this.wsTipEl.className = 'wg-workshop__tip';
+    this.wsTipEl.textContent = WORKSHOP_TIPS[0]!;
+    this.wsPreviewEl.append(this.wsPreviewStage, this.wsTipEl);
+    this.wsProgressEl = document.createElement('div');
+    this.wsProgressEl.className = 'wg-workshop__progress';
+    this.wsProgressEl.hidden = true;
+    this.wsProgressFill = document.createElement('span');
+    this.wsProgressEl.appendChild(this.wsProgressFill);
+
+    this.wsEl.append(wsHead, this.wsTabsEl, this.wsPreviewEl, this.wsProgressEl, this.wsMsgEl, this.wsBodyEl, wsFoot);
     options.root.appendChild(this.wsEl);
 
     window.addEventListener('keydown', this.handleKeyDown);
@@ -426,6 +453,46 @@ export class Shops {
     this.wsEl.hidden = true;
     this.renderedKey = '';
     this.wsKey = '';
+    this.wsInstalling = false;
+    if (this.wsInstallTimer) {
+      window.clearTimeout(this.wsInstallTimer);
+      this.wsInstallTimer = 0;
+    }
+    this.wsProgressEl.hidden = true;
+    this.wsProgressFill.style.width = '0%';
+    this.wsPreview?.dispose();
+    this.wsPreview = null;
+  }
+
+  /** Startet die Drehansicht beim Öffnen der Werkstatt (leicht, nur bei Bedarf). */
+  private startWorkshopPreview(): void {
+    this.wsPreview?.dispose();
+    this.wsPreviewStage.replaceChildren();
+    this.wsPreview = new WorkshopPreview(this.wsPreviewStage);
+    this.wsPreview.start();
+    if (!this.wsPreview.available) {
+      this.wsPreviewStage.textContent = 'Vorschau nicht verfügbar';
+    }
+  }
+
+  /** Aktualisiert Vorschau und Tipp (Kalle) für das aktuelle Fahrzeug. */
+  private updateWorkshopPreview(ctx: WorkshopContext): void {
+    const vehicle = ctx.vehicle;
+    if (this.wsPreview) {
+      if (vehicle) {
+        let spec = null;
+        try {
+          spec = getVehicleSpec(vehicle.specId);
+        } catch {
+          spec = null;
+        }
+        this.wsPreview.setVehicle(spec, vehicle.tuning);
+      } else {
+        this.wsPreview.setVehicle(null, null);
+      }
+    }
+    const tip = WORKSHOP_TIPS[this.wsTipIndex % WORKSHOP_TIPS.length]!;
+    if (this.wsTipEl.textContent !== tip) this.wsTipEl.textContent = tip;
   }
 
   update(dt: number): void {
@@ -508,6 +575,8 @@ export class Shops {
     this.hintEl.remove();
     this.panelEl.remove();
     this.wsEl.remove();
+    this.wsPreview?.dispose();
+    this.wsPreview = null;
   }
 
   // ------------------------------------------------------------ intern
@@ -599,6 +668,10 @@ export class Shops {
       this.panelEl.hidden = true;
       this.wsEl.hidden = false;
       this.wsKey = '';
+      this.wsTipIndex = (this.wsTipIndex + 1) % WORKSHOP_TIPS.length;
+      this.wsInstalling = false;
+      this.wsProgressEl.hidden = true;
+      this.startWorkshopPreview();
       // Gespeichertes Tuning auf das Ziel-Auto anwenden (z. B. nach Fahrzeugwechsel).
       const vehicle = this.targetVehicle();
       if (vehicle) {
@@ -844,6 +917,7 @@ export class Shops {
       : 'Kein Auto in Reichweite';
     const subText = `Eisenkai · Bargeld ${formatCash(ctx.cash)} · ${carPart}`;
     if (this.wsSubEl.textContent !== subText) this.wsSubEl.textContent = subText;
+    this.updateWorkshopPreview(ctx);
 
     for (const [id, tab] of this.wsTabButtons) {
       const on = id === this.wsCategory;
@@ -863,7 +937,19 @@ export class Shops {
   }
 
   private renderWorkshop(actions: readonly WorkshopAction[]): void {
-    const grid = this.wsCategory === 'paint' || this.wsCategory === 'tires' || this.wsCategory === 'windows' || this.wsCategory === 'body';
+    const grid =
+      this.wsCategory === 'paint' ||
+      this.wsCategory === 'tires' ||
+      this.wsCategory === 'rims' ||
+      this.wsCategory === 'windows' ||
+      this.wsCategory === 'body' ||
+      this.wsCategory === 'spoiler' ||
+      this.wsCategory === 'skirts' ||
+      this.wsCategory === 'scoop' ||
+      this.wsCategory === 'underglow' ||
+      this.wsCategory === 'exhaustTip' ||
+      this.wsCategory === 'decals' ||
+      this.wsCategory === 'interior';
     this.wsBodyEl.classList.toggle('is-grid', grid);
     this.wsBodyEl.replaceChildren();
 
@@ -879,15 +965,33 @@ export class Shops {
 
     for (const action of actions) {
       if (this.wsCategory === 'paint') {
-        addGroupLabel(action.id.startsWith('finish:') ? 'Lackart (Preis je Umlackieren)' : 'Farbton (22 Töne)');
+        if (action.id.startsWith('finish:')) addGroupLabel('Lackart (Preis je Umlackieren)');
+        else if (action.id.startsWith('accent:')) addGroupLabel('Zweifarben-Lack (Zweitfarbe)');
+        else addGroupLabel('Farbton (22 Töne)');
       } else if (this.wsCategory === 'tires') {
         addGroupLabel(action.id.startsWith('tires:') ? 'Reifen' : 'Felgenfarbe');
+      } else if (this.wsCategory === 'rims') {
+        addGroupLabel(action.id.startsWith('rimStyle:') ? 'Felgendesign' : 'Felgengröße');
       } else if (this.wsCategory === 'windows') {
         addGroupLabel('Scheibentönung');
       } else if (this.wsCategory === 'body') {
-        addGroupLabel('Spoiler & Anbauteile');
+        addGroupLabel('Bodykit & Anbauteile');
       } else if (this.wsCategory === 'vehicles') {
         addGroupLabel(action.id.startsWith('drive:') ? 'Im Besitz – fahren' : 'Kaufen');
+      } else if (this.wsCategory === 'spoiler') {
+        addGroupLabel('Heckflügel & Spoiler');
+      } else if (this.wsCategory === 'skirts') {
+        addGroupLabel('Seitenschweller');
+      } else if (this.wsCategory === 'scoop') {
+        addGroupLabel('Dachaufsatz & Lufthutze');
+      } else if (this.wsCategory === 'underglow') {
+        addGroupLabel('Unterbodenlicht (Neon)');
+      } else if (this.wsCategory === 'exhaustTip') {
+        addGroupLabel('Auspuffblenden');
+      } else if (this.wsCategory === 'decals') {
+        addGroupLabel('Aufkleber & Streifen');
+      } else if (this.wsCategory === 'interior') {
+        addGroupLabel('Lenkrad & Sitze');
       }
 
       const btn = document.createElement('button');
@@ -931,6 +1035,7 @@ export class Shops {
   }
 
   private activateWorkshopAction(actionId: string): void {
+    if (this.wsInstalling) return;
     const result = evaluateWorkshopAction(this.wsCategory, actionId, this.buildWorkshopContext());
     if (!result.ok) {
       this.audio.playUiClick(180);
@@ -939,12 +1044,40 @@ export class Shops {
       this.refreshWorkshop(true);
       return;
     }
-    this.applyWorkshopEffect(result.effect);
-    this.audio.playPickup();
-    if (result.effect.sound === 'repair') this.audio.playImpact(0.6, true);
-    this.setWorkshopMessage(result.message, 'ok');
-    this.notify(result.message, 'success');
-    this.refreshWorkshop(true);
+    // Kurze Einbaudauer mit Fortschrittsbalken und Werkzeug-/Pressluft-Sound.
+    this.wsInstalling = true;
+    this.wsProgressEl.hidden = false;
+    this.wsProgressFill.style.transition = 'none';
+    this.wsProgressFill.style.width = '0%';
+    void this.wsProgressFill.offsetWidth;
+    this.wsProgressFill.style.transition = 'width 420ms linear';
+    this.wsProgressFill.style.width = '100%';
+    if (result.effect.sound === 'spray') this.audio.playPneumatic();
+    else if (result.effect.sound === 'repair') this.audio.playImpact(0.6, true);
+    else this.audio.playWorkshopTool();
+    this.setWorkshopMessage('Einbau läuft …', 'ok');
+    this.wsInstallTimer = window.setTimeout(() => {
+      this.wsInstallTimer = 0;
+      this.wsInstalling = false;
+      this.wsProgressEl.hidden = true;
+      this.wsProgressFill.style.width = '0%';
+      if (this.openShopId !== 'workshop') return;
+      // Während der Einbaudauer kann sich der Kontostand geändert haben: erneut prüfen.
+      const retry = evaluateWorkshopAction(this.wsCategory, actionId, this.buildWorkshopContext());
+      if (!retry.ok) {
+        this.audio.playUiClick(180);
+        this.setWorkshopMessage(retry.message, 'warn');
+        this.notify(retry.message, 'warning');
+        this.refreshWorkshop(true);
+        return;
+      }
+      this.applyWorkshopEffect(retry.effect);
+      this.audio.playPickup();
+      this.wsTipIndex = (this.wsTipIndex + 1) % WORKSHOP_TIPS.length;
+      this.setWorkshopMessage(retry.message, 'ok');
+      this.notify(retry.message, 'success');
+      this.refreshWorkshop(true);
+    }, 440);
   }
 
   private applyWorkshopEffect(effect: WorkshopEffect): void {

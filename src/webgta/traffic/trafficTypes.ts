@@ -18,7 +18,10 @@ export type TrafficCarKind =
   | 'coach'
   | 'garbage'
   | 'tipper'
-  | 'tractor';
+  | 'tractor'
+  | 'coupe'
+  | 'minibus'
+  | 'delivery';
 
 export interface TrafficCarSpec {
   id: TrafficCarKind;
@@ -178,6 +181,39 @@ export const TRAFFIC_CAR_SPECS: Readonly<Record<TrafficCarKind, TrafficCarSpec>>
     maxHealth: 220,
     colors: [0x2e8b3a, 0xf2c200, 0xd7263d, 0x2a6fb0],
   },
+  coupe: {
+    id: 'coupe',
+    label: 'Sport-Coupé',
+    length: 4.35,
+    width: 1.9,
+    height: 1.22,
+    wheelBase: 2.56,
+    mass: 1280,
+    maxHealth: 95,
+    colors: [0xff8a1a, 0x1b4fa8, 0xf2c200, 0xd7263d, 0xf2f2f0, 0x1b1d21],
+  },
+  minibus: {
+    id: 'minibus',
+    label: 'Kleinbus',
+    length: 5.6,
+    width: 2.05,
+    height: 2.35,
+    wheelBase: 3.3,
+    mass: 2600,
+    maxHealth: 170,
+    colors: [0xf2f2ef, 0x2a6fb0, 0x2f8f6a, 0xc4cad3, 0xf2c200],
+  },
+  delivery: {
+    id: 'delivery',
+    label: 'Lieferwagen',
+    length: 5.4,
+    width: 2.05,
+    height: 2.3,
+    wheelBase: 3.35,
+    mass: 2400,
+    maxHealth: 160,
+    colors: [0xf2f2ef, 0x2a6fb0, 0xf2c200, 0xb5202c, 0x8a9099, 0x365d45],
+  },
 };
 
 export const TRAFFIC_CAR_KINDS: readonly TrafficCarKind[] = [
@@ -194,11 +230,14 @@ export const TRAFFIC_CAR_KINDS: readonly TrafficCarKind[] = [
   'garbage',
   'tipper',
   'tractor',
+  'coupe',
+  'minibus',
+  'delivery',
 ];
 
 /** Relative Häufigkeit der Fahrzeugarten beim Spawn (Summe = 1). */
 export const TRAFFIC_CAR_WEIGHTS: readonly number[] = [
-  0.22, 0.11, 0.15, 0.08, 0.11, 0.06, 0.07, 0.06, 0.05, 0.025, 0.02, 0.025, 0.02,
+  0.185, 0.095, 0.125, 0.065, 0.095, 0.05, 0.055, 0.045, 0.04, 0.018, 0.015, 0.018, 0.014, 0.06, 0.04, 0.08,
 ];
 
 export interface TrafficPresetConfig {

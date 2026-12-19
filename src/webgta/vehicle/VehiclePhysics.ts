@@ -637,7 +637,7 @@ export class VehiclePhysics {
     if (targetGear !== this.gear) {
       this.gear = targetGear;
       this.shiftCount += 1;
-      this.shiftTimer = SHIFT_TIME;
+      this.shiftTimer = SHIFT_TIME * (this.performance.shiftTimeMul ?? 1);
       shifting = true;
     }
     this.shifting = shifting;

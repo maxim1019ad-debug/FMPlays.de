@@ -337,3 +337,8 @@ Es wurden **keine neuen Assets** hinzugefügt oder ersetzt. Missionsmarker nutze
 CSS (`src/webgta/landstory/landStorySystem.css`). Fahrzeuge (Traktor, Pickup 90, Chase-Pickup),
 Sounds und Umgebung kommen aus den bereits oben dokumentierten CC0-Quellen. Alles steht wie der
 übrige Spielcode unter CC0 1.0.
+## v4.1 – Tuning-Werkstatt, Optik und neue Fahrzeuge
+- Keine neuen Assets. Alle neuen Fahrzeugmodelle (Pirat GT, Ranger 250, Kurier 300, Cityliner, Hornet 750),
+  die neuen Verkehrsarten (Coupé, Kleinbus, Lieferwagen), Optik-Teile (Spoiler, Schweller, Hutze, Endrohre,
+  Aufkleber, Unterbodenlicht) und Werkstatt-Sounds (Werkzeug, Pressluft) sind aus Code-Geometrie bzw.
+  synthetischem Web Audio gebaut.

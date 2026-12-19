@@ -322,6 +322,55 @@ export class AudioEngine {
     });
   }
 
+  /** Werkzeuggeräusch für die Werkstatt (Ratsche/Schlagschrauber, synthetisch). */
+  playWorkshopTool(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.sfxBus) return;
+    const now = ctx.currentTime;
+    for (let i = 0; i < 4; i += 1) {
+      const start = now + i * 0.055;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'square';
+      osc.frequency.setValueAtTime(260 + i * 24, start);
+      osc.frequency.exponentialRampToValueAtTime(150, start + 0.045);
+      gain.gain.setValueAtTime(0.0001, start);
+      gain.gain.exponentialRampToValueAtTime(0.07, start + 0.004);
+      gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.05);
+      osc.connect(gain).connect(this.sfxBus);
+      osc.start(start);
+      osc.stop(start + 0.06);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
+    }
+  }
+
+  /** Pressluft-Zischen (z. B. Lackieren oder Reifenwechsel). */
+  playPneumatic(): void {
+    const ctx = this.ctx;
+    if (!ctx || !this.sfxBus || !this.noiseBuffer) return;
+    const now = ctx.currentTime;
+    const source = ctx.createBufferSource();
+    source.buffer = this.noiseBuffer;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'highpass';
+    filter.frequency.setValueAtTime(2200, now);
+    filter.frequency.exponentialRampToValueAtTime(900, now + 0.35);
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.16, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
+    source.connect(filter).connect(gain).connect(this.sfxBus);
+    source.start(now, Math.random() * 1.2, 0.4);
+    source.onended = () => {
+      source.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
+  }
+
   playHurt(): void {
     const ctx = this.ctx;
     if (!ctx || !this.sfxBus) return;

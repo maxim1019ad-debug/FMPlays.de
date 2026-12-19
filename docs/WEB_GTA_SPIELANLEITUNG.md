@@ -1458,6 +1458,7 @@ funktionieren unverändert weiter.
   bekommen die Felder automatisch.
 
 ### Screenshots (Handy)
+- `docs/webgta-tuning-werkstatt-*.png`, `docs/webgta-tuning-optik-*.png`, `docs/webgta-tuning-nitro-*.png`, `docs/webgta-tuning-neues-fahrzeug-*.png` (Tuning-Update v4.1, je 390x844 und 844x390).
 - `docs/webgta-weihnacht-markt-tag-*.png`, `docs/webgta-weihnacht-markt-nacht-*.png`,
   `docs/webgta-weihnacht-dorf-*.png`, `docs/webgta-weihnacht-aufgabe-*.png`,
   `docs/webgta-weihnacht-mission-*.png`, `docs/webgta-weihnacht-dialog-*.png`,
@@ -1602,3 +1603,47 @@ in der Garage frei (einmalige Meldung „Fahrzeug freigeschaltet: …“).
   ausgeführt).
 - Offen: echte Handy-FPS nicht neu gemessen; die Missionen 4–8 wurden im Browser nicht
   durchgespielt (nur per Unit-Tests: Erfolg, Fehlschlag, Belohnung, Entscheidungen).
+## Tuning-Werkstatt, Optik und neue Fahrzeuge (ab v4.1)
+
+### Leistungstuning, das man fährt
+- **Motor** (3 Stufen: Chip, Turbolader, Rennmotor): +8/+16/+25 % Antritt und +10/+20/+30 km/h Spitze.
+- **Auspuff** (Straßen-, Sport-, Rennauspuff): +2/+4 % Antritt, +3/+6 km/h Spitze, eigener Werkstatt-Sound.
+- **Getriebe** (Sport-, Renngetriebe): kürzere Schaltpausen (0,75× / 0,55×) und +3/+6 % Antritt.
+- **Fahrwerk** (Sport-, Gewindefahrwerk): kürzerer Bremsweg, direktere Lenkung, mehr Grip, weniger Wanken.
+- **Bremsen, Reifen, Turbo/Nitro, Felgengröße** wie bisher. Alles zusammen ist gedeckelt: maximal
+  **+35 % Antritt**, **+40 km/h Spitze**, Grip ×1,45, Bremsen ×1,5, Lenkung ×1,4 – nichts wird absurd stark.
+- **Nitro:** Taste **Shift** (Handy: Nitro-Knopf). Der Balken unten im HUD zeigt den Vorrat; beim Zünden
+  sinkt er, danach lädt er sich beim Rollen wieder auf. Ist er leer, gibt es eine kurze Abkühlzeit.
+- Die Wirkung steht in der Werkstatt (Beschleunigung, Bremsweg, Grip) und im Fahrverhalten.
+
+### Optik (sofort in der Drehansicht sichtbar)
+- **Lack:** 22 Farbtöne, Glanz/Matt/Metallic sowie **Zweifarben-Lack** (Zweitfarbe für Dach, Haube und Akzente).
+- **Felgen:** 4 Designs (Werks-, Speichen-, Renn-Mesh-, Tiefbettfelgen) und 3 Größen (Serie, +5 %, +10 %),
+  dazu 5 Felgenfarben. Größere Felgen geben etwas mehr Grip.
+- **Anbauteile:** Bodykit (Heckflügel, Frontspoiler, Dachgepäck), **Spoiler** (Lippe, GT-Flügel),
+  **Seitenschweller**, **Dachaufsatz/Motorhauben-Hutze**, **Auspuffblenden** (doppelt/vierfach).
+- **Scheiben** tönen, **Aufkleber** (Rennstreifen, Seitenstreifen, Startnummer, Carbon-Akzente).
+- **Unterbodenlicht (Neon)** in 6 Farben (Weiß, Cyan, Pink, Grün, Rot, Amber), sichtbar bei Nacht.
+  Es ist eine leuchtende Geometrie ohne zusätzliche Lichtquelle – bleibt also auch auf Niedrig/Mittel flüssig.
+- **Innenraum:** Sport-, Luxus- oder Renn-Ausstattung (Lenkrad- und Sitzfarben).
+- Alles bleibt pro Fahrzeug im Spielstand gespeichert und bleibt beim Einlagern in der Garage erhalten
+  (Kennzeichen, Lack, Tuning und Zustand).
+
+### Werkstatt-Erlebnis
+- **Schrauberei Kalle** in Eisenkai (Tür bei −234, 200). Das Panel hat jetzt **21 Reiter**, Preise,
+  aktuelle Markierung, **Drehansicht** des Autos, kurze **Einbaudauer mit Fortschrittsbalken** und
+  Werkzeug-/Pressluft-Sounds. Kalle gibt bei jedem Öffnen/Kauf einen kurzen Tipp.
+- **Taxi und Pause:** Im Pausenmenü unter „Karte“ gibt es das Taxi-Ziel **Schrauberei Kalle (Werkstatt)**
+  und einen Werkstatt-Marker.
+- Rückrüsten ist bei Optik-Teilen kostenlos (z. B. Spoiler abwählen, Unterbodenlicht „Aus“).
+
+### Neue Fahrzeuge (Code-Geometrie, im Autohaus, in der Garage und im Verkehr)
+- **Pirat GT** – Sport-Coupé (4.200 $), **Ranger 250** – Pickup (3.000 $), **Kurier 300** – Lieferwagen
+  (2.600 $), **Cityliner** – Kleinbus mit Türen (5.200 $), **Hornet 750** – Naked Bike (3.400 $).
+- Im Straßenverkehr fahren zusätzlich **Sport-Coupés, Kleinbusse und Lieferwagen** in passenden Farben.
+- Diese Modelle werden komplett aus Code-Geometrie gebaut (keine neuen Asset-Dateien).
+
+### Speicherung
+- Der Spielstand bleibt unter `nebelhafen.save.v1` und ist abwärtskompatibel. Neue Tuning-Felder werden
+  additiv ergänzt; alte Stände laden weiter und bekommen die neuen Teile auf „Serie“.
+- Screenshots: `docs/webgta-tuning-{werkstatt,optik,nitro,neues-fahrzeug}-{390x844,844x390}.png`.

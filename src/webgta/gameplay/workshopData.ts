@@ -1,23 +1,44 @@
 import {
+  ACCENT_PAINT_PRICE,
   BODY_KITS,
   BRAKE_STAGES,
+  DECALS,
   ENGINE_STAGES,
+  EXHAUST_STAGES,
+  EXHAUST_TIPS,
+  GEARBOX_STAGES,
   HORNS,
+  INTERIOR_STYLES,
   PAINT_FINISHES,
   PAINT_TONES,
   RIM_COLORS,
+  RIM_DESIGNS,
+  RIM_SIZES,
+  SCOOPS,
+  SKIRTS,
+  SPOILERS,
+  SUSPENSION_STAGES,
   TIRES,
   TURBO_STAGES,
+  UNDERGLOWS,
   VEHICLE_OFFERS,
   WINDOW_TINTS,
   defaultTuning,
   paintPrice,
   vehiclePrice,
   type BodyKitId,
+  type DecalId,
+  type ExhaustTipId,
   type HornTone,
+  type InteriorStyleId,
   type PaintFinish,
   type RimColorId,
+  type RimDesignId,
+  type ScoopId,
+  type SkirtId,
+  type SpoilerId,
   type TireKind,
+  type UnderglowId,
   type VehicleTuning,
   type WindowTint,
 } from '../vehicle/tuning';
@@ -32,11 +53,22 @@ export type WorkshopCategoryId =
   | 'repair'
   | 'paint'
   | 'engine'
+  | 'exhaust'
+  | 'gearbox'
+  | 'suspension'
   | 'turbo'
   | 'tires'
+  | 'rims'
   | 'brakes'
   | 'windows'
   | 'body'
+  | 'spoiler'
+  | 'skirts'
+  | 'scoop'
+  | 'underglow'
+  | 'exhaustTip'
+  | 'decals'
+  | 'interior'
   | 'horn'
   | 'vehicles';
 
@@ -49,13 +81,34 @@ export const WORKSHOP_CATEGORIES: readonly WorkshopCategoryDef[] = [
   { id: 'repair', label: 'Reparatur' },
   { id: 'paint', label: 'Lack' },
   { id: 'engine', label: 'Motor' },
+  { id: 'exhaust', label: 'Auspuff' },
+  { id: 'gearbox', label: 'Getriebe' },
+  { id: 'suspension', label: 'Fahrwerk' },
   { id: 'turbo', label: 'Turbo/Nitro' },
-  { id: 'tires', label: 'Reifen & Felgen' },
+  { id: 'tires', label: 'Reifen' },
+  { id: 'rims', label: 'Felgen' },
   { id: 'brakes', label: 'Bremsen' },
   { id: 'windows', label: 'Scheiben' },
-  { id: 'body', label: 'Spoiler' },
+  { id: 'body', label: 'Bodykit' },
+  { id: 'spoiler', label: 'Spoiler' },
+  { id: 'skirts', label: 'Schweller' },
+  { id: 'scoop', label: 'Hutze' },
+  { id: 'underglow', label: 'Unterbodenlicht' },
+  { id: 'exhaustTip', label: 'Endrohre' },
+  { id: 'decals', label: 'Aufkleber' },
+  { id: 'interior', label: 'Innenraum' },
   { id: 'horn', label: 'Hupe' },
   { id: 'vehicles', label: 'Fahrzeuge' },
+];
+
+/** Kurze Tipps von Mechaniker Kalle (werden im Panel angezeigt). */
+export const WORKSHOP_TIPS: readonly string[] = [
+  'Kalle: „Motor, Auspuff und Getriebe zusammen bringen maximal +35 % Antritt – mehr lässt die Physik nicht zu.“',
+  'Kalle: „Bremsen und Fahrwerk verkürzen den Bremsweg und halten die Kiste in Kurven straff.“',
+  'Kalle: „Sportreifen greifen auf Schotter und Gras besser, Offroad-Reifen auf losem Untergrund.“',
+  'Kalle: „Nitro mit Shift bzw. dem Nitro-Knopf zünden – der Balken füllt sich beim Rollen wieder auf.“',
+  'Kalle: „Unterbodenlicht sieht bei Nacht am besten aus. Auf Niedrig-Grafik bleibt es sparsam.“',
+  'Kalle: „Felgengröße und -design ändern Optik und ein wenig den Grip – Zweifarben-Lack setzt Akzente.“',
 ];
 
 export interface WorkshopVehicleContext {
@@ -162,6 +215,29 @@ export function getWorkshopActions(category: WorkshopCategoryId, ctx: WorkshopCo
           reason: 'Schon lackiert',
         });
       }
+      // Zweifarben-Lack: Akzentfarbe für Streifen/Dach (additiv zum Hauptlack).
+      actions.push({
+        id: 'accent:off',
+        label: 'Zweifarbe entfernen',
+        detail: tuning.accentColor === null ? 'Keine Zweitfarbe aktiv' : 'Akzentfarbe entfernen (kostenlos)',
+        price: 0,
+        enabled: tuning.accentColor !== null,
+        current: tuning.accentColor === null,
+        reason: 'Keine Zweitfarbe aktiv',
+      });
+      for (const tone of PAINT_TONES) {
+        const isCurrent = tuning.accentColor === tone.hex;
+        actions.push({
+          id: `accent:${tone.hex}`,
+          label: `Zweitfarbe ${tone.name}`,
+          detail: isCurrent ? `Aktuell: ${tone.name}` : `Zweifarben-Lack (${ACCENT_PAINT_PRICE} $)`,
+          price: isCurrent ? 0 : ACCENT_PAINT_PRICE,
+          enabled: !isCurrent,
+          current: isCurrent,
+          swatch: tone.hex,
+          reason: 'Schon lackiert',
+        });
+      }
       return actions;
     }
 
@@ -181,6 +257,201 @@ export function getWorkshopActions(category: WorkshopCategoryId, ctx: WorkshopCo
           enabled: !isCurrent && !weaker,
           current: isCurrent,
           reason: weaker ? 'Stärkere Stufe ist schon verbaut' : 'Schon verbaut',
+        };
+      });
+    }
+
+    case 'exhaust': {
+      return EXHAUST_STAGES.map((stage) => {
+        const isCurrent = stage.level === (tuning.exhaust ?? 0);
+        const weaker = stage.level < (tuning.exhaust ?? 0);
+        return {
+          id: `exhaust:${stage.level}`,
+          label: stage.name,
+          detail: isCurrent
+            ? 'Aktuell verbaut'
+            : weaker
+              ? 'Schwächere Stufe – nicht einbaubar'
+              : `${stage.description}`,
+          price: isCurrent ? 0 : stage.price,
+          enabled: !isCurrent && !weaker,
+          current: isCurrent,
+          reason: weaker ? 'Stärkere Stufe ist schon verbaut' : 'Schon verbaut',
+        };
+      });
+    }
+
+    case 'gearbox': {
+      return GEARBOX_STAGES.map((stage) => {
+        const isCurrent = stage.level === (tuning.gearbox ?? 0);
+        const weaker = stage.level < (tuning.gearbox ?? 0);
+        return {
+          id: `gearbox:${stage.level}`,
+          label: stage.name,
+          detail: isCurrent
+            ? 'Aktuell verbaut'
+            : weaker
+              ? 'Schwächere Stufe – nicht einbaubar'
+              : `${stage.description}`,
+          price: isCurrent ? 0 : stage.price,
+          enabled: !isCurrent && !weaker,
+          current: isCurrent,
+          reason: weaker ? 'Stärkere Stufe ist schon verbaut' : 'Schon verbaut',
+        };
+      });
+    }
+
+    case 'suspension': {
+      return SUSPENSION_STAGES.map((stage) => {
+        const isCurrent = stage.level === (tuning.suspension ?? 0);
+        const weaker = stage.level < (tuning.suspension ?? 0);
+        return {
+          id: `suspension:${stage.level}`,
+          label: stage.name,
+          detail: isCurrent
+            ? 'Aktuell verbaut'
+            : weaker
+              ? 'Schwächere Stufe – nicht einbaubar'
+              : `${stage.description}`,
+          price: isCurrent ? 0 : stage.price,
+          enabled: !isCurrent && !weaker,
+          current: isCurrent,
+          reason: weaker ? 'Stärkere Stufe ist schon verbaut' : 'Schon verbaut',
+        };
+      });
+    }
+
+    case 'rims': {
+      const actions: WorkshopAction[] = [];
+      for (const design of RIM_DESIGNS) {
+        const isCurrent = design.id === (tuning.rimStyle ?? 'stock');
+        actions.push({
+          id: `rimStyle:${design.id}`,
+          label: design.name,
+          detail: isCurrent ? 'Aktuell montiert' : design.description,
+          price: isCurrent ? 0 : design.price,
+          enabled: !isCurrent,
+          current: isCurrent,
+          reason: 'Schon montiert',
+        });
+      }
+      for (const size of RIM_SIZES) {
+        const isCurrent = size.level === (tuning.rimSize ?? 0);
+        actions.push({
+          id: `rimSize:${size.level}`,
+          label: size.name,
+          detail: isCurrent ? 'Aktuell montiert' : `Größere Felgen · Grip ×${size.gripMul.toFixed(2)}`,
+          price: isCurrent ? 0 : size.price,
+          enabled: !isCurrent,
+          current: isCurrent,
+          reason: 'Schon montiert',
+        });
+      }
+      return actions;
+    }
+
+    case 'spoiler': {
+      return SPOILERS.map((def) => {
+        const isCurrent = def.id === (tuning.spoiler ?? 'none');
+        return {
+          id: `spoiler:${def.id}`,
+          label: def.name,
+          detail: isCurrent ? 'Aktuell montiert' : def.description,
+          price: isCurrent ? 0 : def.price,
+          enabled: !isCurrent,
+          current: isCurrent,
+          reason: 'Schon montiert',
+        };
+      });
+    }
+
+    case 'skirts': {
+      return SKIRTS.map((def) => {
+        const isCurrent = def.id === (tuning.skirts ?? 'none');
+        return {
+          id: `skirts:${def.id}`,
+          label: def.name,
+          detail: isCurrent ? 'Aktuell montiert' : def.description,
+          price: isCurrent ? 0 : def.price,
+          enabled: !isCurrent,
+          current: isCurrent,
+          reason: 'Schon montiert',
+        };
+      });
+    }
+
+    case 'scoop': {
+      return SCOOPS.map((def) => {
+        const isCurrent = def.id === (tuning.scoop ?? 'none');
+        return {
+          id: `scoop:${def.id}`,
+          label: def.name,
+          detail: isCurrent ? 'Aktuell montiert' : def.description,
+          price: isCurrent ? 0 : def.price,
+          enabled: !isCurrent,
+          current: isCurrent,
+          reason: 'Schon montiert',
+        };
+      });
+    }
+
+    case 'underglow': {
+      return UNDERGLOWS.map((def) => {
+        const isCurrent = def.id === (tuning.underglow ?? 'off');
+        return {
+          id: `underglow:${def.id}`,
+          label: def.name,
+          detail: isCurrent ? 'Aktuell verbaut' : `Unterbodenlicht ${def.name}`,
+          price: isCurrent ? 0 : def.price,
+          enabled: !isCurrent,
+          current: isCurrent,
+          swatch: def.hex ?? 0x22252a,
+          reason: 'Schon verbaut',
+        };
+      });
+    }
+
+    case 'exhaustTip': {
+      return EXHAUST_TIPS.map((def) => {
+        const isCurrent = def.id === (tuning.exhaustTip ?? 'stock');
+        return {
+          id: `exhaustTip:${def.id}`,
+          label: def.name,
+          detail: isCurrent ? 'Aktuell verbaut' : def.description,
+          price: isCurrent ? 0 : def.price,
+          enabled: !isCurrent,
+          current: isCurrent,
+          reason: 'Schon verbaut',
+        };
+      });
+    }
+
+    case 'decals': {
+      return DECALS.map((def) => {
+        const isCurrent = def.id === (tuning.decal ?? 'none');
+        return {
+          id: `decal:${def.id}`,
+          label: def.name,
+          detail: isCurrent ? 'Aktuell montiert' : def.description,
+          price: isCurrent ? 0 : def.price,
+          enabled: !isCurrent,
+          current: isCurrent,
+          reason: 'Schon montiert',
+        };
+      });
+    }
+
+    case 'interior': {
+      return INTERIOR_STYLES.map((def) => {
+        const isCurrent = def.id === (tuning.interior ?? 'stock');
+        return {
+          id: `interior:${def.id}`,
+          label: def.name,
+          detail: isCurrent ? 'Aktuell verbaut' : def.description,
+          price: isCurrent ? 0 : def.price,
+          enabled: !isCurrent,
+          current: isCurrent,
+          reason: 'Schon verbaut',
         };
       });
     }
@@ -473,7 +744,192 @@ export function evaluateWorkshopAction(
           },
         };
       }
+      if (parsed.kind === 'accent') {
+        if (parsed.arg === 'off') {
+          if (tuning.accentColor === null) return { ok: false, message: 'Keine Zweitfarbe aktiv' };
+          tuning.accentColor = null;
+          return {
+            ok: true,
+            message: 'Zweifarbe entfernt',
+            effect: { cashDelta: 0, tuning, sound: 'spray', stat: 'repaint' },
+          };
+        }
+        const hex = Number.parseInt(parsed.arg, 10);
+        if (!Number.isFinite(hex) || hex < 0 || hex > 0xffffff) return { ok: false, message: 'Unbekannte Farbe' };
+        const tone = PAINT_TONES.find((candidate) => candidate.hex === hex);
+        if (!tone) return { ok: false, message: 'Unbekannte Farbe' };
+        if (tuning.accentColor === hex) return { ok: false, message: 'Schon lackiert' };
+        if (ctx.cash < ACCENT_PAINT_PRICE) return { ok: false, message: 'Zu wenig Geld' };
+        tuning.accentColor = hex;
+        const newHeat = repaintHeatAfter(ctx.wantedHeat);
+        return {
+          ok: true,
+          message: `Zweitfarbe ${tone.name} lackiert${priceTag(ACCENT_PAINT_PRICE)}`,
+          effect: {
+            cashDelta: -ACCENT_PAINT_PRICE,
+            tuning,
+            paintColor: tuning.color ?? vehicle.color,
+            wantedHeat: newHeat,
+            sound: 'spray',
+            stat: 'repaint',
+          },
+        };
+      }
       break;
+    }
+    case 'exhaust': {
+      const level = Number.parseInt(parsed.arg, 10);
+      const stage = EXHAUST_STAGES.find((candidate) => candidate.level === level);
+      if (!stage) return { ok: false, message: 'Unbekannte Auspuffstufe' };
+      if ((tuning.exhaust ?? 0) === level) return { ok: false, message: 'Schon verbaut' };
+      if (level < (tuning.exhaust ?? 0)) return { ok: false, message: 'Stärkere Stufe ist schon verbaut' };
+      if (ctx.cash < stage.price) return { ok: false, message: 'Zu wenig Geld' };
+      tuning.exhaust = level;
+      return {
+        ok: true,
+        message: `${stage.name} montiert${priceTag(stage.price)}`,
+        effect: { cashDelta: -stage.price, tuning, sound: 'buy', stat: 'tune' },
+      };
+    }
+    case 'gearbox': {
+      const level = Number.parseInt(parsed.arg, 10);
+      const stage = GEARBOX_STAGES.find((candidate) => candidate.level === level);
+      if (!stage) return { ok: false, message: 'Unbekannte Getriebestufe' };
+      if ((tuning.gearbox ?? 0) === level) return { ok: false, message: 'Schon verbaut' };
+      if (level < (tuning.gearbox ?? 0)) return { ok: false, message: 'Stärkere Stufe ist schon verbaut' };
+      if (ctx.cash < stage.price) return { ok: false, message: 'Zu wenig Geld' };
+      tuning.gearbox = level;
+      return {
+        ok: true,
+        message: `${stage.name} eingebaut${priceTag(stage.price)}`,
+        effect: { cashDelta: -stage.price, tuning, sound: 'buy', stat: 'tune' },
+      };
+    }
+    case 'suspension': {
+      const level = Number.parseInt(parsed.arg, 10);
+      const stage = SUSPENSION_STAGES.find((candidate) => candidate.level === level);
+      if (!stage) return { ok: false, message: 'Unbekannte Fahrwerksstufe' };
+      if ((tuning.suspension ?? 0) === level) return { ok: false, message: 'Schon verbaut' };
+      if (level < (tuning.suspension ?? 0)) return { ok: false, message: 'Stärkere Stufe ist schon verbaut' };
+      if (ctx.cash < stage.price) return { ok: false, message: 'Zu wenig Geld' };
+      tuning.suspension = level;
+      return {
+        ok: true,
+        message: `${stage.name} eingebaut${priceTag(stage.price)}`,
+        effect: { cashDelta: -stage.price, tuning, sound: 'buy', stat: 'tune' },
+      };
+    }
+    case 'rims': {
+      if (parsed.kind === 'rimStyle') {
+        const design = RIM_DESIGNS.find((candidate) => candidate.id === parsed.arg);
+        if (!design) return { ok: false, message: 'Unbekanntes Felgendesign' };
+        if ((tuning.rimStyle ?? 'stock') === design.id) return { ok: false, message: 'Schon montiert' };
+        if (ctx.cash < design.price) return { ok: false, message: 'Zu wenig Geld' };
+        tuning.rimStyle = design.id as RimDesignId;
+        return {
+          ok: true,
+          message: `${design.name} montiert${priceTag(design.price)}`,
+          effect: { cashDelta: design.price === 0 ? 0 : -design.price, tuning, sound: 'buy', stat: 'tune' },
+        };
+      }
+      if (parsed.kind === 'rimSize') {
+        const level = Number.parseInt(parsed.arg, 10);
+        const size = RIM_SIZES.find((candidate) => candidate.level === level);
+        if (!size) return { ok: false, message: 'Unbekannte Felgengröße' };
+        if ((tuning.rimSize ?? 0) === level) return { ok: false, message: 'Schon montiert' };
+        if (ctx.cash < size.price) return { ok: false, message: 'Zu wenig Geld' };
+        tuning.rimSize = level;
+        return {
+          ok: true,
+          message: `${size.name} montiert${priceTag(size.price)}`,
+          effect: { cashDelta: size.price === 0 ? 0 : -size.price, tuning, sound: 'buy', stat: 'tune' },
+        };
+      }
+      break;
+    }
+    case 'spoiler': {
+      const def = SPOILERS.find((candidate) => candidate.id === parsed.arg);
+      if (!def) return { ok: false, message: 'Unbekannter Spoiler' };
+      if ((tuning.spoiler ?? 'none') === def.id) return { ok: false, message: 'Schon montiert' };
+      if (ctx.cash < def.price) return { ok: false, message: 'Zu wenig Geld' };
+      tuning.spoiler = def.id as SpoilerId;
+      return {
+        ok: true,
+        message: def.price === 0 ? 'Spoiler entfernt' : `${def.name} montiert${priceTag(def.price)}`,
+        effect: { cashDelta: def.price === 0 ? 0 : -def.price, tuning, sound: 'buy', stat: 'tune' },
+      };
+    }
+    case 'skirts': {
+      const def = SKIRTS.find((candidate) => candidate.id === parsed.arg);
+      if (!def) return { ok: false, message: 'Unbekannte Schweller' };
+      if ((tuning.skirts ?? 'none') === def.id) return { ok: false, message: 'Schon montiert' };
+      if (ctx.cash < def.price) return { ok: false, message: 'Zu wenig Geld' };
+      tuning.skirts = def.id as SkirtId;
+      return {
+        ok: true,
+        message: def.price === 0 ? 'Seitenschweller entfernt' : `${def.name} montiert${priceTag(def.price)}`,
+        effect: { cashDelta: def.price === 0 ? 0 : -def.price, tuning, sound: 'buy', stat: 'tune' },
+      };
+    }
+    case 'scoop': {
+      const def = SCOOPS.find((candidate) => candidate.id === parsed.arg);
+      if (!def) return { ok: false, message: 'Unbekannte Lufthutze' };
+      if ((tuning.scoop ?? 'none') === def.id) return { ok: false, message: 'Schon montiert' };
+      if (ctx.cash < def.price) return { ok: false, message: 'Zu wenig Geld' };
+      tuning.scoop = def.id as ScoopId;
+      return {
+        ok: true,
+        message: def.price === 0 ? 'Lufthutze entfernt' : `${def.name} montiert${priceTag(def.price)}`,
+        effect: { cashDelta: def.price === 0 ? 0 : -def.price, tuning, sound: 'buy', stat: 'tune' },
+      };
+    }
+    case 'underglow': {
+      const def = UNDERGLOWS.find((candidate) => candidate.id === parsed.arg);
+      if (!def) return { ok: false, message: 'Unbekanntes Unterbodenlicht' };
+      if ((tuning.underglow ?? 'off') === def.id) return { ok: false, message: 'Schon verbaut' };
+      if (ctx.cash < def.price) return { ok: false, message: 'Zu wenig Geld' };
+      tuning.underglow = def.id as UnderglowId;
+      return {
+        ok: true,
+        message: def.price === 0 ? 'Unterbodenlicht ausgebaut' : `${def.name} verbaut${priceTag(def.price)}`,
+        effect: { cashDelta: def.price === 0 ? 0 : -def.price, tuning, sound: 'buy', stat: 'tune' },
+      };
+    }
+    case 'exhaustTip': {
+      const def = EXHAUST_TIPS.find((candidate) => candidate.id === parsed.arg);
+      if (!def) return { ok: false, message: 'Unbekannte Endrohre' };
+      if ((tuning.exhaustTip ?? 'stock') === def.id) return { ok: false, message: 'Schon verbaut' };
+      if (ctx.cash < def.price) return { ok: false, message: 'Zu wenig Geld' };
+      tuning.exhaustTip = def.id as ExhaustTipId;
+      return {
+        ok: true,
+        message: def.price === 0 ? 'Serien-Endrohr montiert' : `${def.name} montiert${priceTag(def.price)}`,
+        effect: { cashDelta: def.price === 0 ? 0 : -def.price, tuning, sound: 'buy', stat: 'tune' },
+      };
+    }
+    case 'decals': {
+      const def = DECALS.find((candidate) => candidate.id === parsed.arg);
+      if (!def) return { ok: false, message: 'Unbekannter Aufkleber' };
+      if ((tuning.decal ?? 'none') === def.id) return { ok: false, message: 'Schon montiert' };
+      if (ctx.cash < def.price) return { ok: false, message: 'Zu wenig Geld' };
+      tuning.decal = def.id as DecalId;
+      return {
+        ok: true,
+        message: def.price === 0 ? 'Aufkleber entfernt' : `${def.name} aufgeklebt${priceTag(def.price)}`,
+        effect: { cashDelta: def.price === 0 ? 0 : -def.price, tuning, sound: 'buy', stat: 'tune' },
+      };
+    }
+    case 'interior': {
+      const def = INTERIOR_STYLES.find((candidate) => candidate.id === parsed.arg);
+      if (!def) return { ok: false, message: 'Unbekannter Innenraum' };
+      if ((tuning.interior ?? 'stock') === def.id) return { ok: false, message: 'Schon verbaut' };
+      if (ctx.cash < def.price) return { ok: false, message: 'Zu wenig Geld' };
+      tuning.interior = def.id as InteriorStyleId;
+      return {
+        ok: true,
+        message: def.price === 0 ? 'Serien-Innenraum eingebaut' : `${def.name} eingebaut${priceTag(def.price)}`,
+        effect: { cashDelta: def.price === 0 ? 0 : -def.price, tuning, sound: 'buy', stat: 'tune' },
+      };
     }
     case 'engine': {
       const level = Number.parseInt(parsed.arg, 10);

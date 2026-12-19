@@ -9,6 +9,21 @@ export type RimColorId = 'silver' | 'black' | 'white' | 'gold' | 'red';
 export type WindowTint = 'light' | 'medium' | 'dark';
 export type BodyKitId = 'none' | 'wing' | 'frontLip' | 'roofRack';
 export type HornTone = 'standard' | 'deep' | 'high';
+export type RimDesignId = 'stock' | 'spoke' | 'mesh' | 'dish';
+export type SpoilerId = 'none' | 'lip' | 'gt';
+export type SkirtId = 'none' | 'sport';
+export type ScoopId = 'none' | 'roof' | 'hood';
+export type UnderglowId = 'off' | 'white' | 'cyan' | 'pink' | 'green' | 'red' | 'amber';
+export type ExhaustTipId = 'stock' | 'dual' | 'quad';
+export type DecalId = 'none' | 'stripes' | 'sideStripes' | 'number' | 'carbon';
+export type InteriorStyleId = 'stock' | 'sport' | 'luxury' | 'race';
+
+/** Maximalwerte: Tuning bleibt spürbar, wird aber nie absurd stark. */
+export const MAX_TOTAL_ACCEL_MUL = 1.35;
+export const MAX_TOTAL_TOP_SPEED_KMH = 40;
+export const MAX_TOTAL_GRIP_MUL = 1.45;
+export const MAX_TOTAL_BRAKE_MUL = 1.5;
+export const MAX_TOTAL_STEER_MUL = 1.4;
 
 export interface VehicleTuning {
   /** Lackfarbe (Hex); null = Werksfarbe des Fahrzeugs. */
@@ -25,6 +40,25 @@ export interface VehicleTuning {
   tint: WindowTint;
   bodyKit: BodyKitId;
   horn: HornTone;
+  /** Getriebe-Stufe 0..2 (schnellere Schaltpausen). */
+  gearbox: number;
+  /** Auspuff-/Abgasanlage 0..2 (Leistung + Sound). */
+  exhaust: number;
+  /** Fahrwerk/Federung 0..2 (Bremsen, Lenkung, Grip, weniger Wanken). */
+  suspension: number;
+  /** Felgen-Design. */
+  rimStyle: RimDesignId;
+  /** Felgengröße 0..2 (Serie/Sport/Renn, optisch größer + etwas Grip). */
+  rimSize: number;
+  spoiler: SpoilerId;
+  skirts: SkirtId;
+  scoop: ScoopId;
+  underglow: UnderglowId;
+  exhaustTip: ExhaustTipId;
+  decal: DecalId;
+  /** Zweitfarbe für Zweifarben-Lack/Akzente (Hex); null = keine. */
+  accentColor: number | null;
+  interior: InteriorStyleId;
 }
 
 export const DEFAULT_TUNING: Readonly<VehicleTuning> = {
@@ -38,6 +72,19 @@ export const DEFAULT_TUNING: Readonly<VehicleTuning> = {
   tint: 'medium',
   bodyKit: 'none',
   horn: 'standard',
+  gearbox: 0,
+  exhaust: 0,
+  suspension: 0,
+  rimStyle: 'stock',
+  rimSize: 0,
+  spoiler: 'none',
+  skirts: 'none',
+  scoop: 'none',
+  underglow: 'off',
+  exhaustTip: 'stock',
+  decal: 'none',
+  accentColor: null,
+  interior: 'stock',
 };
 
 export function defaultTuning(): VehicleTuning {
@@ -229,6 +276,213 @@ export const HORNS: readonly HornDef[] = [
   { id: 'high', name: 'Hochton-Fanfare', price: 90, description: 'Heller, hoher Ton' },
 ];
 
+export interface ExhaustStage {
+  level: number;
+  name: string;
+  price: number;
+  accelMul: number;
+  topSpeedKmh: number;
+  description: string;
+}
+
+/** Auspuff: drei Stufen (Straßen, Sport, Renn) mit kleiner Leistungsspritze und eigenem Klang. */
+export const EXHAUST_STAGES: readonly ExhaustStage[] = [
+  { level: 0, name: 'Serienauspuff', price: 0, accelMul: 1, topSpeedKmh: 0, description: 'Leise und serienmäßig' },
+  { level: 1, name: 'Straßen-Sportauspuff', price: 240, accelMul: 1.02, topSpeedKmh: 3, description: 'Kräftigerer Klang, +2 % Antritt' },
+  { level: 2, name: 'Rennauspuff-Edelstahl', price: 520, accelMul: 1.04, topSpeedKmh: 6, description: 'Freier Durchzug, +4 % Antritt, +6 km/h' },
+];
+
+export interface GearboxStage {
+  level: number;
+  name: string;
+  price: number;
+  accelMul: number;
+  shiftTimeMul: number;
+  description: string;
+}
+
+/** Getriebe: kürzere Schaltpausen und flottere Beschleunigung. */
+export const GEARBOX_STAGES: readonly GearboxStage[] = [
+  { level: 0, name: 'Seriengetriebe', price: 0, accelMul: 1, shiftTimeMul: 1, description: 'Ab Werk' },
+  { level: 1, name: 'Sportgetriebe', price: 320, accelMul: 1.03, shiftTimeMul: 0.75, description: 'Kürzere Schaltpausen, +3 % Antritt' },
+  { level: 2, name: 'Sequenzielles Renngetriebe', price: 680, accelMul: 1.06, shiftTimeMul: 0.55, description: 'Sehr schnelle Schaltvorgänge, +6 % Antritt' },
+];
+
+export interface SuspensionStage {
+  level: number;
+  name: string;
+  price: number;
+  brakeMul: number;
+  steerMul: number;
+  gripMul: number;
+  bodyRollMul: number;
+  description: string;
+}
+
+/** Fahrwerk: stabileres Kurvenfahren, kürzerer Bremsweg, weniger Wanken. */
+export const SUSPENSION_STAGES: readonly SuspensionStage[] = [
+  { level: 0, name: 'Serienfahrwerk', price: 0, brakeMul: 1, steerMul: 1, gripMul: 1, bodyRollMul: 1, description: 'Komfortabel' },
+  { level: 1, name: 'Sportfahrwerk', price: 280, brakeMul: 1.04, steerMul: 1.05, gripMul: 1.03, bodyRollMul: 0.8, description: '+5 % Lenkung, +3 % Grip, weniger Wanken' },
+  { level: 2, name: 'Gewindefahrwerk Rennsport', price: 600, brakeMul: 1.09, steerMul: 1.1, gripMul: 1.06, bodyRollMul: 0.62, description: '+10 % Lenkung, +6 % Grip, straffe Dämpfung' },
+];
+
+export interface RimDesignDef {
+  id: RimDesignId;
+  name: string;
+  price: number;
+  description: string;
+}
+
+export const RIM_DESIGNS: readonly RimDesignDef[] = [
+  { id: 'stock', name: 'Werksfelgen', price: 0, description: 'Serienfelgen' },
+  { id: 'spoke', name: 'Sport-Speichenfelgen', price: 180, description: 'Fünf kräftige Speichen' },
+  { id: 'mesh', name: 'Renn-Mesh-Felgen', price: 320, description: 'Feines Netz, Motorsport-Look' },
+  { id: 'dish', name: 'Tiefbettfelgen', price: 280, description: 'Große Felgenlippe, satter Stand' },
+];
+
+export interface RimSizeDef {
+  level: number;
+  name: string;
+  price: number;
+  scale: number;
+  gripMul: number;
+}
+
+export const RIM_SIZES: readonly RimSizeDef[] = [
+  { level: 0, name: 'Seriengröße', price: 0, scale: 1, gripMul: 1 },
+  { level: 1, name: 'Sportgröße (+5 %)', price: 160, scale: 1.05, gripMul: 1.02 },
+  { level: 2, name: 'Rennformat (+10 %)', price: 320, scale: 1.1, gripMul: 1.04 },
+];
+
+export interface SpoilerDef {
+  id: SpoilerId;
+  name: string;
+  price: number;
+  description: string;
+}
+
+export const SPOILERS: readonly SpoilerDef[] = [
+  { id: 'none', name: 'Ohne Spoiler', price: 0, description: 'Glattes Heck' },
+  { id: 'lip', name: 'Lippen-Spoiler', price: 180, description: 'Dezente Hecklippe' },
+  { id: 'gt', name: 'GT-Flügel', price: 380, description: 'Großer Flügel mit Endplatten' },
+];
+
+export interface SkirtDef {
+  id: SkirtId;
+  name: string;
+  price: number;
+  description: string;
+}
+
+export const SKIRTS: readonly SkirtDef[] = [
+  { id: 'none', name: 'Ohne Seitenschweller', price: 0, description: 'Serienseite' },
+  { id: 'sport', name: 'Seitenschweller Sport', price: 220, description: 'Tiefere Schweller links und rechts' },
+];
+
+export interface ScoopDef {
+  id: ScoopId;
+  name: string;
+  price: number;
+  description: string;
+}
+
+export const SCOOPS: readonly ScoopDef[] = [
+  { id: 'none', name: 'Ohne Lufthutze', price: 0, description: 'Glatte Haube und Dach' },
+  { id: 'roof', name: 'Dachaufsatz / Lufthutze', price: 190, description: 'Lufteinlass auf dem Dach' },
+  { id: 'hood', name: 'Motorhauben-Hutze', price: 210, description: 'Lufthutze auf der Haube' },
+];
+
+export interface UnderglowDef {
+  id: UnderglowId;
+  name: string;
+  price: number;
+  hex: number | null;
+}
+
+export const UNDERGLOWS: readonly UnderglowDef[] = [
+  { id: 'off', name: 'Aus', price: 0, hex: null },
+  { id: 'white', name: 'Neon Weiß', price: 140, hex: 0xf2f6ff },
+  { id: 'cyan', name: 'Neon Cyan', price: 160, hex: 0x18e0ff },
+  { id: 'pink', name: 'Neon Pink', price: 170, hex: 0xff2fd6 },
+  { id: 'green', name: 'Neon Grün', price: 160, hex: 0x39ff14 },
+  { id: 'red', name: 'Neon Rot', price: 160, hex: 0xff2a2a },
+  { id: 'amber', name: 'Neon Amber', price: 150, hex: 0xffa21a },
+];
+
+export const UNDERGLOW_HEX: Readonly<Record<UnderglowId, number | null>> = {
+  off: null,
+  white: 0xf2f6ff,
+  cyan: 0x18e0ff,
+  pink: 0xff2fd6,
+  green: 0x39ff14,
+  red: 0xff2a2a,
+  amber: 0xffa21a,
+};
+
+export interface ExhaustTipDef {
+  id: ExhaustTipId;
+  name: string;
+  price: number;
+  description: string;
+}
+
+export const EXHAUST_TIPS: readonly ExhaustTipDef[] = [
+  { id: 'stock', name: 'Serien-Endrohr', price: 0, description: 'Werksauspuffblende' },
+  { id: 'dual', name: 'Doppel-Endrohre', price: 160, description: 'Zwei verchromte Blenden' },
+  { id: 'quad', name: 'Vier-Endrohre Sport', price: 280, description: 'Vier Blenden, breiter Look' },
+];
+
+export interface DecalDef {
+  id: DecalId;
+  name: string;
+  price: number;
+  description: string;
+}
+
+export const DECALS: readonly DecalDef[] = [
+  { id: 'none', name: 'Ohne Aufkleber', price: 0, description: 'Werkslack' },
+  { id: 'stripes', name: 'Rennstreifen', price: 150, description: 'Zwei Streifen über Haube und Dach' },
+  { id: 'sideStripes', name: 'Seitenstreifen', price: 130, description: 'Akzentstreifen an beiden Seiten' },
+  { id: 'number', name: 'Startnummer', price: 140, description: 'Runde Startnummern an den Türen' },
+  { id: 'carbon', name: 'Carbon-Akzente', price: 240, description: 'Haube und Dach in Carbon-Optik' },
+];
+
+export interface InteriorStyleDef {
+  id: InteriorStyleId;
+  name: string;
+  price: number;
+  description: string;
+}
+
+export const INTERIOR_STYLES: readonly InteriorStyleDef[] = [
+  { id: 'stock', name: 'Serien-Innenraum', price: 0, description: 'Werksausstattung' },
+  { id: 'sport', name: 'Sport-Lenkrad & Sitze', price: 220, description: 'Rotes Lenkrad, dunkle Sportsitze' },
+  { id: 'luxury', name: 'Luxus-Leder', price: 340, description: 'Beige Ledersitze, Holzlenkrad' },
+  { id: 'race', name: 'Renn-Innenraum', price: 300, description: 'Schalensitze, Alcantara-Lenkrad' },
+];
+
+export const ACCENT_PAINT_PRICE = 120;
+
+export function exhaustStage(level: number): ExhaustStage {
+  return EXHAUST_STAGES.find((stage) => stage.level === level) ?? EXHAUST_STAGES[0]!;
+}
+
+export function gearboxStage(level: number): GearboxStage {
+  return GEARBOX_STAGES.find((stage) => stage.level === level) ?? GEARBOX_STAGES[0]!;
+}
+
+export function suspensionStage(level: number): SuspensionStage {
+  return SUSPENSION_STAGES.find((stage) => stage.level === level) ?? SUSPENSION_STAGES[0]!;
+}
+
+export function rimDesignDef(id: RimDesignId): RimDesignDef {
+  return RIM_DESIGNS.find((d) => d.id === id) ?? RIM_DESIGNS[0]!;
+}
+
+export function rimSizeDef(level: number): RimSizeDef {
+  return RIM_SIZES.find((s) => s.level === level) ?? RIM_SIZES[0]!;
+}
+
 export interface VehicleOffer {
   specId: string;
   name: string;
@@ -261,6 +515,12 @@ export const VEHICLE_OFFERS: readonly VehicleOffer[] = [
   { specId: 'kipplaster', name: 'Kipplaster', classLabel: 'Kipplaster', price: 8000 },
   { specId: 'traktor', name: 'Traktor', classLabel: 'Traktor', price: 4200 },
   { specId: 'gabelstapler', name: 'Gabelstapler', classLabel: 'Gabelstapler', price: 2500 },
+  // Neue Fahrzeuge (v3.9): Coupé, Pickup, Lieferwagen, Kleinbus, Naked Bike – komplett aus Code-Geometrie.
+  { specId: 'piratGT', name: 'Pirat GT', classLabel: 'Sport-Coupé', price: 4200 },
+  { specId: 'ranger250', name: 'Ranger 250', classLabel: 'Pickup', price: 3000 },
+  { specId: 'kurier300', name: 'Kurier 300', classLabel: 'Lieferwagen', price: 2600 },
+  { specId: 'cityliner', name: 'Cityliner', classLabel: 'Kleinbus', price: 5200 },
+  { specId: 'hornet750', name: 'Hornet 750', classLabel: 'Naked Bike', price: 3400 },
   // Militärfahrzeuge (v3.4): nur im Militaria-Bunker kaufbar/mietbar, nicht im Autohaus.
   { specId: 'wolf', name: 'Wolf 4x4', classLabel: 'Militär-Jeep', price: 12000 },
   { specId: 'mule', name: 'Mule LKW', classLabel: 'Militär-LKW', price: 9000 },
@@ -313,6 +573,10 @@ export interface VehiclePerformance {
   nitroDrainMul: number;
   nitroRegenMul: number;
   nitroCooldownMul: number;
+  /** Schaltpause-Faktor (Getriebe-Tuning). */
+  shiftTimeMul: number;
+  /** Wank-Faktor der Karosserie (Fahrwerk-Tuning). */
+  bodyRollMul: number;
 }
 
 export const DEFAULT_PERFORMANCE: Readonly<VehiclePerformance> = {
@@ -326,6 +590,8 @@ export const DEFAULT_PERFORMANCE: Readonly<VehiclePerformance> = {
   nitroDrainMul: 1,
   nitroRegenMul: 1,
   nitroCooldownMul: 1,
+  shiftTimeMul: 1,
+  bodyRollMul: 1,
 };
 
 export function engineStage(level: number): EngineStage {
@@ -350,15 +616,24 @@ export function computePerformance(tuning: VehicleTuning, baseMaxSpeed: number):
   const turbo = turboStage(tuning.turbo);
   const tires = tireDef(tuning.tires);
   const brakes = brakeStage(tuning.brakes);
+  const exhaust = exhaustStage(tuning.exhaust ?? 0);
+  const gearbox = gearboxStage(tuning.gearbox ?? 0);
+  const suspension = suspensionStage(tuning.suspension ?? 0);
+  const rimSize = rimSizeDef(tuning.rimSize ?? 0);
+  // Gesamtleistung deckeln: maximal +35 % Antritt und +40 km/h Spitze.
+  const accelMul = Math.min(MAX_TOTAL_ACCEL_MUL, engine.accelMul * exhaust.accelMul * gearbox.accelMul);
+  const addKmh = Math.min(MAX_TOTAL_TOP_SPEED_KMH, engine.topSpeedKmh + exhaust.topSpeedKmh);
   // Die Physik fährt Serie bis 1,16 × maxSpeed aus; die Stufe addiert km/h auf diese reale Spitze.
   const topSpeedMul =
-    baseMaxSpeed > 0 ? 1 + engine.topSpeedKmh / 3.6 / (baseMaxSpeed * 1.16) : 1;
+    baseMaxSpeed > 0 ? 1 + addKmh / 3.6 / (baseMaxSpeed * 1.16) : 1;
   return {
-    accelMul: engine.accelMul,
+    accelMul,
     topSpeedMul,
-    gripMul: tires.gripMul,
-    brakeMul: brakes.brakeMul,
-    steerMul: brakes.steerMul,
+    gripMul: Math.min(MAX_TOTAL_GRIP_MUL, tires.gripMul * rimSize.gripMul * suspension.gripMul),
+    brakeMul: Math.min(MAX_TOTAL_BRAKE_MUL, brakes.brakeMul * suspension.brakeMul),
+    steerMul: Math.min(MAX_TOTAL_STEER_MUL, brakes.steerMul * suspension.steerMul),
+    shiftTimeMul: gearbox.shiftTimeMul,
+    bodyRollMul: suspension.bodyRollMul,
     nitroThrustMul: turbo.thrustMul,
     nitroTopMul: turbo.topMul,
     nitroDrainMul: turbo.drainMul,
@@ -375,6 +650,14 @@ const RIM_IDS: readonly RimColorId[] = ['silver', 'black', 'white', 'gold', 'red
 const TINT_IDS: readonly WindowTint[] = ['light', 'medium', 'dark'];
 const BODY_KIT_IDS: readonly BodyKitId[] = ['none', 'wing', 'frontLip', 'roofRack'];
 const HORN_IDS: readonly HornTone[] = ['standard', 'deep', 'high'];
+const RIM_STYLE_IDS: readonly RimDesignId[] = ['stock', 'spoke', 'mesh', 'dish'];
+const SPOILER_IDS: readonly SpoilerId[] = ['none', 'lip', 'gt'];
+const SKIRT_IDS: readonly SkirtId[] = ['none', 'sport'];
+const SCOOP_IDS: readonly ScoopId[] = ['none', 'roof', 'hood'];
+const UNDERGLOW_IDS: readonly UnderglowId[] = ['off', 'white', 'cyan', 'pink', 'green', 'red', 'amber'];
+const EXHAUST_TIP_IDS: readonly ExhaustTipId[] = ['stock', 'dual', 'quad'];
+const DECAL_IDS: readonly DecalId[] = ['none', 'stripes', 'sideStripes', 'number', 'carbon'];
+const INTERIOR_IDS: readonly InteriorStyleId[] = ['stock', 'sport', 'luxury', 'race'];
 
 function pick<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
   return typeof value === 'string' && (allowed as readonly string[]).includes(value) ? (value as T) : fallback;
@@ -402,6 +685,22 @@ export function sanitizeTuning(raw: unknown): VehicleTuning {
     tint: pick(r.tint, TINT_IDS, DEFAULT_TUNING.tint),
     bodyKit: pick(r.bodyKit, BODY_KIT_IDS, DEFAULT_TUNING.bodyKit),
     horn: pick(r.horn, HORN_IDS, DEFAULT_TUNING.horn),
+    gearbox: clampLevel(r.gearbox, GEARBOX_STAGES.length - 1),
+    exhaust: clampLevel(r.exhaust, EXHAUST_STAGES.length - 1),
+    suspension: clampLevel(r.suspension, SUSPENSION_STAGES.length - 1),
+    rimStyle: pick(r.rimStyle, RIM_STYLE_IDS, DEFAULT_TUNING.rimStyle),
+    rimSize: clampLevel(r.rimSize, RIM_SIZES.length - 1),
+    spoiler: pick(r.spoiler, SPOILER_IDS, DEFAULT_TUNING.spoiler),
+    skirts: pick(r.skirts, SKIRT_IDS, DEFAULT_TUNING.skirts),
+    scoop: pick(r.scoop, SCOOP_IDS, DEFAULT_TUNING.scoop),
+    underglow: pick(r.underglow, UNDERGLOW_IDS, DEFAULT_TUNING.underglow),
+    exhaustTip: pick(r.exhaustTip, EXHAUST_TIP_IDS, DEFAULT_TUNING.exhaustTip),
+    decal: pick(r.decal, DECAL_IDS, DEFAULT_TUNING.decal),
+    accentColor:
+      typeof r.accentColor === 'number' && Number.isFinite(r.accentColor)
+        ? Math.round(Math.min(0xffffff, Math.max(0, r.accentColor)))
+        : null,
+    interior: pick(r.interior, INTERIOR_IDS, DEFAULT_TUNING.interior),
   };
 }
 
@@ -418,5 +717,18 @@ export function describeTuning(tuning: VehicleTuning): string {
   if (tuning.tint !== 'medium') parts.push(`Scheiben ${WINDOW_TINTS.find((t) => t.id === tuning.tint)?.name.toLowerCase() ?? tuning.tint}`);
   if (tuning.bodyKit !== 'none') parts.push(BODY_KITS.find((k) => k.id === tuning.bodyKit)?.name ?? tuning.bodyKit);
   if (tuning.horn !== 'standard') parts.push(HORNS.find((h) => h.id === tuning.horn)?.name ?? tuning.horn);
+  if ((tuning.gearbox ?? 0) > 0) parts.push(`Getriebe ${tuning.gearbox}`);
+  if ((tuning.exhaust ?? 0) > 0) parts.push(`Auspuff ${tuning.exhaust}`);
+  if ((tuning.suspension ?? 0) > 0) parts.push(`Fahrwerk ${tuning.suspension}`);
+  if ((tuning.rimStyle ?? 'stock') !== 'stock') parts.push(rimDesignDef(tuning.rimStyle).name);
+  if ((tuning.rimSize ?? 0) > 0) parts.push(rimSizeDef(tuning.rimSize).name);
+  if ((tuning.spoiler ?? 'none') !== 'none') parts.push(SPOILERS.find((s) => s.id === tuning.spoiler)?.name ?? tuning.spoiler!);
+  if ((tuning.skirts ?? 'none') !== 'none') parts.push(SKIRTS.find((s) => s.id === tuning.skirts)?.name ?? tuning.skirts!);
+  if ((tuning.scoop ?? 'none') !== 'none') parts.push(SCOOPS.find((s) => s.id === tuning.scoop)?.name ?? tuning.scoop!);
+  if ((tuning.underglow ?? 'off') !== 'off') parts.push(UNDERGLOWS.find((u) => u.id === tuning.underglow)?.name ?? tuning.underglow!);
+  if ((tuning.exhaustTip ?? 'stock') !== 'stock') parts.push(EXHAUST_TIPS.find((e) => e.id === tuning.exhaustTip)?.name ?? tuning.exhaustTip!);
+  if ((tuning.decal ?? 'none') !== 'none') parts.push(DECALS.find((d) => d.id === tuning.decal)?.name ?? tuning.decal!);
+  if (tuning.accentColor != null) parts.push('Zweifarben-Lack');
+  if ((tuning.interior ?? 'stock') !== 'stock') parts.push(INTERIOR_STYLES.find((i) => i.id === tuning.interior)?.name ?? tuning.interior!);
   return parts.join(' · ');
 }

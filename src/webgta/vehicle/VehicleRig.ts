@@ -8,14 +8,19 @@ import {
   DEFAULT_TUNING,
   PAINT_FINISH_VALUES,
   RIM_HEX,
+  RIM_SIZES,
   TIRE_VISUAL,
+  UNDERGLOW_HEX,
   WINDOW_TINT_VALUES,
+  type InteriorStyleId,
   type PaintFinish,
+  type RimDesignId,
   type VehicleTuning,
 } from './tuning';
 import { steeringWheelAngle } from './carView';
 
 const upgradedMaterials = new WeakSet<THREE.Material>();
+const MODERN_PROCEDURAL_IDS = new Set(['piratGT', 'ranger250', 'kurier300', 'cityliner']);
 
 /** Matrix eines Knotens relativ zu einer Wurzel (nur lokale TRS-Matrizen). */
 function matrixRelativeTo(obj: THREE.Object3D, root: THREE.Object3D, out: THREE.Matrix4): THREE.Matrix4 {
@@ -149,6 +154,8 @@ export interface RigVisualState {
   doorsOpen?: boolean;
   /** Fahrrad: gerade am Treten. */
   pedaling?: boolean;
+  /** Wank-Faktor der Karosserie (Fahrwerk-Tuning, 1 = Serie). */
+  rollScale?: number;
 }
 
 interface WheelRig {
@@ -209,6 +216,33 @@ export class VehicleRig {
   private readonly kitWing = new THREE.Group();
   private readonly kitFrontLip = new THREE.Group();
   private readonly kitRoofRack = new THREE.Group();
+  // Erweiterte Optik (v3.9): Spoiler, Schweller, Hutze, Endrohre, Aufkleber, Zweifarbe, Unterbodenlicht.
+  private readonly kitSpoilerLip = new THREE.Group();
+  private readonly kitSpoilerGt = new THREE.Group();
+  private readonly kitSkirts = new THREE.Group();
+  private readonly kitScoopRoof = new THREE.Group();
+  private readonly kitScoopHood = new THREE.Group();
+  private readonly kitExhaustDual = new THREE.Group();
+  private readonly kitExhaustQuad = new THREE.Group();
+  private readonly kitDecalStripes = new THREE.Group();
+  private readonly kitDecalSide = new THREE.Group();
+  private readonly kitDecalNumber = new THREE.Group();
+  private readonly kitDecalCarbon = new THREE.Group();
+  private readonly kitTwoTone = new THREE.Group();
+  private readonly kitUnderglow = new THREE.Group();
+  private underglowMat: THREE.MeshStandardMaterial | null = null;
+  private accentMat: THREE.MeshStandardMaterial | null = null;
+  private decalMat: THREE.MeshStandardMaterial | null = null;
+  private carbonMat: THREE.MeshStandardMaterial | null = null;
+  private rimAccentStyle: RimDesignId | 'none' = 'none';
+  private rimAccentWheelCount = 0;
+  private rimAccentMat: THREE.MeshStandardMaterial | null = null;
+  private rimAccentObjects: THREE.Object3D[] = [];
+  private interiorStyle: InteriorStyleId = 'stock';
+  private steeringWheelMat: THREE.MeshStandardMaterial | null = null;
+  private seatMat: THREE.MeshStandardMaterial | null = null;
+  private seatAccentMat: THREE.MeshStandardMaterial | null = null;
+  private dashTrimMat: THREE.MeshStandardMaterial | null = null;
   private finish: PaintFinish = DEFAULT_TUNING.finish;
 
   private readonly wheels: WheelRig[] = [];
@@ -515,7 +549,24 @@ export class VehicleRig {
 
     // Tuning-Anbauteile (Heckflügel, Frontspoiler, Dachgepäck): sichtbar per Tuning, für GLB und prozedural.
     this.kitGroup.name = 'TuningKits';
-    this.kitGroup.add(this.kitWing, this.kitFrontLip, this.kitRoofRack);
+    this.kitGroup.add(
+      this.kitWing,
+      this.kitFrontLip,
+      this.kitRoofRack,
+      this.kitSpoilerLip,
+      this.kitSpoilerGt,
+      this.kitSkirts,
+      this.kitScoopRoof,
+      this.kitScoopHood,
+      this.kitExhaustDual,
+      this.kitExhaustQuad,
+      this.kitDecalStripes,
+      this.kitDecalSide,
+      this.kitDecalNumber,
+      this.kitDecalCarbon,
+      this.kitTwoTone,
+      this.kitUnderglow,
+    );
     this.bodyRoll.add(this.kitGroup);
     const carLike =
       !spec.category ||
@@ -610,14 +661,137 @@ export class VehicleRig {
     }
 
     const tire = TIRE_VISUAL[tuning.tires] ?? TIRE_VISUAL.standard;
+    const rimSize = RIM_SIZES.find((s) => s.level === (tuning.rimSize ?? 0)) ?? RIM_SIZES[0]!;
     for (const wheel of this.wheels) {
-      wheel.steerPivot.scale.set(tire.width, tire.size, tire.size);
+      wheel.steerPivot.scale.set(tire.width * rimSize.scale, tire.size * rimSize.scale, tire.size * rimSize.scale);
     }
 
     const allowKits = !this.isTwoWheeler && this.spec.category !== 'trailer' && this.spec.category !== 'train';
     this.kitWing.visible = allowKits && tuning.bodyKit === 'wing';
     this.kitFrontLip.visible = allowKits && tuning.bodyKit === 'frontLip';
     this.kitRoofRack.visible = allowKits && tuning.bodyKit === 'roofRack';
+
+    // Erweiterte Optik (v3.9).
+    const spoiler = tuning.spoiler ?? 'none';
+    this.kitSpoilerLip.visible = allowKits && spoiler === 'lip';
+    this.kitSpoilerGt.visible = allowKits && spoiler === 'gt';
+    this.kitSkirts.visible = allowKits && (tuning.skirts ?? 'none') === 'sport';
+    this.kitScoopRoof.visible = allowKits && (tuning.scoop ?? 'none') === 'roof';
+    this.kitScoopHood.visible = allowKits && (tuning.scoop ?? 'none') === 'hood';
+    this.kitExhaustDual.visible = allowKits && (tuning.exhaustTip ?? 'stock') === 'dual';
+    this.kitExhaustQuad.visible = allowKits && (tuning.exhaustTip ?? 'stock') === 'quad';
+    const decal = tuning.decal ?? 'none';
+    this.kitDecalStripes.visible = allowKits && decal === 'stripes';
+    this.kitDecalSide.visible = allowKits && decal === 'sideStripes';
+    this.kitDecalNumber.visible = allowKits && decal === 'number';
+    this.kitDecalCarbon.visible = allowKits && decal === 'carbon';
+    const accent = tuning.accentColor ?? null;
+    this.kitTwoTone.visible = allowKits && accent !== null;
+    if (this.accentMat) {
+      this.accentMat.color.setHex(accent ?? 0xf2f2f0);
+      this.accentMat.needsUpdate = true;
+    }
+    if (this.decalMat) {
+      this.decalMat.color.setHex(accent ?? 0xf2f2f0);
+      this.decalMat.needsUpdate = true;
+    }
+    const glowHex = UNDERGLOW_HEX[tuning.underglow ?? 'off'] ?? null;
+    this.kitUnderglow.visible = allowKits && glowHex !== null;
+    if (this.underglowMat && glowHex !== null) {
+      this.underglowMat.color.setHex(glowHex);
+      this.underglowMat.emissive.setHex(glowHex);
+      this.underglowMat.needsUpdate = true;
+    }
+    this.applyRimAccents(tuning.rimStyle ?? 'stock', rimHex);
+    this.applyInteriorStyle(tuning.interior ?? 'stock');
+  }
+
+  /** Setzt Felgen-Design-Akzente an allen Rädern (sichtbar in Vorschau und Fahrt). */
+  private applyRimAccents(style: RimDesignId, rimHex: number): void {
+    if (this.rimAccentMat) {
+      this.rimAccentMat.color.setHex(rimHex);
+      this.rimAccentMat.needsUpdate = true;
+    }
+    const needsRebuild =
+      this.rimAccentStyle !== style ||
+      this.rimAccentWheelCount !== this.wheels.length ||
+      (style !== 'stock' && this.rimAccentObjects.length > 0 && !this.rimAccentObjects[0]!.parent);
+    if (!needsRebuild) return;
+    for (const obj of this.rimAccentObjects) obj.removeFromParent();
+    this.rimAccentObjects.length = 0;
+    this.rimAccentStyle = style;
+    this.rimAccentWheelCount = this.wheels.length;
+    if (style === 'stock' || this.wheels.length === 0) return;
+    if (!this.rimAccentMat) {
+      this.rimAccentMat = new THREE.MeshStandardMaterial({ color: rimHex, roughness: 0.16, metalness: 1.0, envMapIntensity: 1.9 });
+      this.ownedMaterials.push(this.rimAccentMat);
+    }
+    for (const wheel of this.wheels) {
+      const r = wheel.radius;
+      const side = wheel.steerPivot.position.x >= 0 ? 1 : -1;
+      const group = new THREE.Group();
+      group.name = 'RimAccent';
+      const addMesh = (geo: THREE.BufferGeometry, x: number, y = 0, z = 0): void => {
+        const mesh = new THREE.Mesh(this.trackGeometry(geo), this.rimAccentMat!);
+        mesh.position.set(x, y, z);
+        group.add(mesh);
+      };
+      if (style === 'spoke') {
+        const ring = new THREE.TorusGeometry(r * 0.62, r * 0.06, 6, 20);
+        ring.rotateY(Math.PI / 2);
+        addMesh(ring, side * 0.14);
+        for (let i = 0; i < 5; i += 1) {
+          const a = (i / 5) * Math.PI * 2;
+          const spoke = new THREE.BoxGeometry(0.04, r * 0.56, r * 0.12);
+          spoke.translate(0, r * 0.3, 0);
+          spoke.rotateX(a);
+          addMesh(spoke, side * 0.14);
+        }
+      } else if (style === 'mesh') {
+        const ring = new THREE.TorusGeometry(r * 0.64, r * 0.045, 6, 24);
+        ring.rotateY(Math.PI / 2);
+        addMesh(ring, side * 0.14);
+        for (let i = 0; i < 10; i += 1) {
+          const a = (i / 10) * Math.PI * 2;
+          const spoke = new THREE.BoxGeometry(0.025, r * 0.6, r * 0.05);
+          spoke.translate(0, r * 0.3, 0);
+          spoke.rotateX(a);
+          addMesh(spoke, side * 0.145);
+        }
+      } else if (style === 'dish') {
+        const lip = new THREE.TorusGeometry(r * 0.68, r * 0.09, 8, 24);
+        lip.rotateY(Math.PI / 2);
+        addMesh(lip, side * 0.155);
+        const dish = new THREE.CylinderGeometry(r * 0.5, r * 0.58, 0.09, 20);
+        dish.rotateZ(Math.PI / 2);
+        addMesh(dish, side * 0.11);
+      }
+      wheel.spinGroup.add(group);
+      this.rimAccentObjects.push(group);
+    }
+  }
+
+  /** Färbt Lenkrad und Sitze je Innenraum-Stil. */
+  private applyInteriorStyle(style: InteriorStyleId): void {
+    this.interiorStyle = style;
+    const palette: Record<InteriorStyleId, { wheel: number; seat: number; accent: number; trim: number }> = {
+      stock: { wheel: 0x15171b, seat: 0x2a2d33, accent: 0x3a3f48, trim: 0x23262c },
+      sport: { wheel: 0xb3202c, seat: 0x1c1e22, accent: 0xd7263d, trim: 0x2a2d33 },
+      luxury: { wheel: 0x5a3a1e, seat: 0xc9b08a, accent: 0x8a6a3e, trim: 0x6b4a2a },
+      race: { wheel: 0x22252a, seat: 0x14161a, accent: 0xff7f11, trim: 0x2c2f36 },
+    };
+    const p = palette[style] ?? palette.stock;
+    const paint = (mat: THREE.MeshStandardMaterial | null, color: number, rough?: number): void => {
+      if (!mat) return;
+      mat.color.setHex(color);
+      if (rough !== undefined) mat.roughness = rough;
+      mat.needsUpdate = true;
+    };
+    paint(this.steeringWheelMat, p.wheel, style === 'race' ? 0.95 : style === 'luxury' ? 0.45 : 0.7);
+    if (this.steeringWheelMat) this.steeringWheelMat.metalness = style === 'race' ? 0.05 : 0.15;
+    paint(this.seatMat, p.seat, style === 'luxury' ? 0.62 : 0.9);
+    paint(this.seatAccentMat, p.accent, 0.85);
+    paint(this.dashTrimMat, p.trim, 0.7);
   }
 
   private applyPaintFinish(): void {
@@ -669,10 +843,98 @@ export class VehicleRig {
     for (const z of [-L * 0.13, -L * 0.04, L * 0.05]) {
       add(this.kitRoofRack, new THREE.BoxGeometry(W * 0.74, 0.05, 0.06), dark, 0, rackY + 0.015, z);
     }
+
+    // ---- Erweiterte Optik (v3.9): eigene Materialien für Akzent, Aufkleber, Carbon, Unterbodenlicht.
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xd8dde3, roughness: 0.12, metalness: 1.0, envMapIntensity: 2.0 });
+    this.accentMat = new THREE.MeshStandardMaterial({ color: 0xf2f2f0, roughness: 0.28, metalness: 0.6, envMapIntensity: 1.7 });
+    this.decalMat = new THREE.MeshStandardMaterial({ color: 0xf2f2f0, roughness: 0.35, metalness: 0.3 });
+    this.carbonMat = new THREE.MeshStandardMaterial({ color: 0x14161a, roughness: 0.42, metalness: 0.55, envMapIntensity: 1.1 });
+    this.underglowMat = new THREE.MeshStandardMaterial({
+      color: 0x0a0b0d,
+      emissive: new THREE.Color(0x18e0ff),
+      emissiveIntensity: 2.6,
+      roughness: 0.6,
+      metalness: 0.1,
+    });
+    this.ownedMaterials.push(chrome, this.accentMat, this.decalMat, this.carbonMat, this.underglowMat);
+    const glowMat = this.underglowMat;
+
+    // Spoiler: Lippe (dezent) und GT-Flügel (groß, in Wagenfarbe).
+    add(this.kitSpoilerLip, new THREE.BoxGeometry(W * 0.82, 0.055, 0.3), this.bodyMaterial, 0, H * 0.64, -spec.halfLength * 0.965);
+    add(this.kitSpoilerGt, new THREE.BoxGeometry(W * 0.94, 0.07, 0.44), this.bodyMaterial, 0, H * 0.9, -spec.halfLength * 0.9);
+    for (const side of [1, -1]) {
+      add(this.kitSpoilerGt, new THREE.BoxGeometry(0.055, 0.26, 0.48), this.accentMat, side * W * 0.48, H * 0.93, -spec.halfLength * 0.9);
+      add(this.kitSpoilerGt, new THREE.BoxGeometry(0.07, 0.3, 0.14), dark, side * W * 0.3, H * 0.76, -spec.halfLength * 0.9);
+    }
+
+    // Seitenschweller: dunkle Leisten + Akzentkante.
+    for (const side of [1, -1]) {
+      add(this.kitSkirts, new THREE.BoxGeometry(0.1, 0.16, L * 0.64), dark, side * (spec.halfWidth + 0.02), 0.3, 0);
+      add(this.kitSkirts, new THREE.BoxGeometry(0.035, 0.05, L * 0.6), this.accentMat, side * (spec.halfWidth + 0.075), 0.36, 0);
+    }
+
+    // Lufthutzen: Dachaufsatz und Motorhauben-Hutze.
+    add(this.kitScoopRoof, new THREE.BoxGeometry(0.52, 0.13, 0.72), this.accentMat, 0, H + 0.1, -L * 0.08);
+    add(this.kitScoopRoof, new THREE.BoxGeometry(0.36, 0.07, 0.18), dark, 0, H + 0.15, L * 0.22);
+    add(this.kitScoopHood, new THREE.BoxGeometry(0.5, 0.11, 0.74), this.accentMat, 0, H * 0.66, L * 0.24);
+    add(this.kitScoopHood, new THREE.BoxGeometry(0.34, 0.06, 0.16), dark, 0, H * 0.71, L * 0.34);
+
+    // Auspuffblenden: doppelt oder vierfach.
+    const tipGeo = new THREE.CylinderGeometry(0.065, 0.075, 0.3, 14);
+    tipGeo.rotateX(Math.PI / 2);
+    for (const side of [1, -1]) {
+      add(this.kitExhaustDual, tipGeo.clone(), chrome, side * 0.38, 0.27, -spec.halfLength - 0.06);
+      add(this.kitExhaustQuad, tipGeo.clone(), chrome, side * 0.5, 0.27, -spec.halfLength - 0.06);
+      add(this.kitExhaustQuad, tipGeo.clone(), chrome, side * 0.34, 0.27, -spec.halfLength - 0.06);
+    }
+
+    // Aufkleber: Rennstreifen, Seitenstreifen, Startnummer, Carbon-Akzente.
+    for (const sx of [-0.15, 0.15]) {
+      add(this.kitDecalStripes, new THREE.BoxGeometry(0.16, 0.014, L * 0.3), this.decalMat, sx, H * 0.655, L * 0.27);
+      add(this.kitDecalStripes, new THREE.BoxGeometry(0.16, 0.014, L * 0.3), this.decalMat, sx, H * 0.925, -L * 0.05);
+      add(this.kitDecalStripes, new THREE.BoxGeometry(0.16, 0.014, L * 0.2), this.decalMat, sx, H * 0.655, -L * 0.36);
+    }
+    for (const side of [1, -1]) {
+      add(this.kitDecalSide, new THREE.BoxGeometry(0.02, 0.13, L * 0.78), this.decalMat, side * (spec.halfWidth + 0.012), H * 0.45, 0);
+    }
+    const numGeo = new THREE.CylinderGeometry(0.23, 0.23, 0.02, 20);
+    numGeo.rotateZ(Math.PI / 2);
+    const numInner = new THREE.CylinderGeometry(0.23, 0.23, 0.025, 20);
+    numInner.rotateZ(Math.PI / 2);
+    for (const side of [1, -1]) {
+      add(this.kitDecalNumber, numGeo.clone(), this.decalMat, side * (spec.halfWidth + 0.014), H * 0.45, L * 0.08);
+      add(this.kitDecalNumber, new THREE.CylinderGeometry(0.15, 0.15, 0.03, 18).rotateZ(Math.PI / 2), dark, side * (spec.halfWidth + 0.018), H * 0.45, L * 0.08);
+    }
+    void numInner;
+    add(this.kitDecalCarbon, new THREE.BoxGeometry(W * 0.62, 0.02, L * 0.28), this.carbonMat, 0, H * 0.66, L * 0.26);
+    add(this.kitDecalCarbon, new THREE.BoxGeometry(W * 0.76, 0.02, L * 0.32), this.carbonMat, 0, H * 0.905, -L * 0.05);
+    // Zweifarben-Dach.
+    add(this.kitTwoTone, new THREE.BoxGeometry(W * 0.8, 0.03, L * 0.34), this.accentMat, 0, H * 0.945, -L * 0.05);
+    add(this.kitTwoTone, new THREE.BoxGeometry(W * 0.86, 0.035, 0.1), this.accentMat, 0, H * 0.65, L * 0.47);
+
+    // Unterbodenlicht: vier schmale Leuchtleisten (emissiv, blühen nachts).
+    for (const side of [1, -1]) {
+      const strip = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(0.1, 0.04, L * 0.72)), glowMat);
+      strip.position.set(side * spec.halfWidth * 0.62, 0.11, 0);
+      enableBloom(strip);
+      this.kitUnderglow.add(strip);
+    }
+    for (const z of [spec.halfLength * 0.72, -spec.halfLength * 0.72]) {
+      const strip = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(W * 0.66, 0.04, 0.1)), glowMat);
+      strip.position.set(0, 0.11, z);
+      enableBloom(strip);
+      this.kitUnderglow.add(strip);
+    }
+
     this.kitGroup.visible = true;
-    this.kitWing.visible = false;
-    this.kitFrontLip.visible = false;
-    this.kitRoofRack.visible = false;
+    for (const hidden of [
+      this.kitWing, this.kitFrontLip, this.kitRoofRack,
+      this.kitSpoilerLip, this.kitSpoilerGt, this.kitSkirts, this.kitScoopRoof, this.kitScoopHood,
+      this.kitExhaustDual, this.kitExhaustQuad, this.kitDecalStripes, this.kitDecalSide, this.kitDecalNumber,
+      this.kitDecalCarbon, this.kitTwoTone, this.kitUnderglow,
+    ]) {
+      hidden.visible = false;
+    }
   }
 
   // ------------------------------------------------------------ Zweirad & Sonderteile
@@ -948,6 +1210,7 @@ export class VehicleRig {
     const cap = new THREE.MeshStandardMaterial({ color: 0xc4553f, roughness: 0.8 });
     const hair = new THREE.MeshStandardMaterial({ color: 0x1b1a1c, roughness: 0.85 });
     const wheelMat = new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.7, metalness: 0.15 });
+    this.steeringWheelMat = wheelMat;
     this.ownedMaterials.push(skin, hoodie, hoodieDark, pants, cap, hair, wheelMat);
 
     const box = (w: number, h: number, d: number): THREE.BoxGeometry => this.trackGeometry(new THREE.BoxGeometry(w, h, d));
@@ -1042,6 +1305,10 @@ export class VehicleRig {
       roughness: 0.5,
     });
     this.ownedMaterials.push(dashMat, trimMat, seatMat, seatAccent, gaugeMat, mirrorMat, domeMat);
+    this.seatMat = seatMat;
+    this.seatAccentMat = seatAccent;
+    this.dashTrimMat = trimMat;
+    this.applyInteriorStyle(this.interiorStyle);
 
     const box = (w: number, h: number, d: number): THREE.BoxGeometry => this.trackGeometry(new THREE.BoxGeometry(w, h, d));
     const add = (
@@ -1398,6 +1665,10 @@ export class VehicleRig {
       this.buildMilitaryProcedural(this.spec.militaryKind);
       return;
     }
+    if (MODERN_PROCEDURAL_IDS.has(this.spec.id)) {
+      this.buildModernProcedural();
+      return;
+    }
     const spec = this.spec;
     const W = spec.halfWidth * 2;
     const L = spec.halfLength * 2;
@@ -1539,6 +1810,133 @@ export class VehicleRig {
       const rim = new THREE.Mesh(rimMeshGeo, rimMat);
       const hub = new THREE.Mesh(hubGeo, hubMat);
       spinGroup.add(tire, rim, hub);
+      group.add(steerPivot);
+      this.wheels.push({ key: w.key, steerPivot, spinGroup, radius: wheelRadius, front: w.front, baseY: steerPivot.position.y });
+      const offset = new THREE.Vector3(w.x, 0, w.z);
+      if (w.front) this.frontWheelOffsets.push(offset);
+      else this.rearWheelOffsets.push(offset);
+    }
+  }
+
+  /** Prozedurale Modelle der neuen Fahrzeuge (v3.9): Coupé, Pickup, Lieferwagen, Kleinbus. */
+  private buildModernProcedural(): void {
+    const spec = this.spec;
+    const W = spec.halfWidth * 2;
+    const L = spec.halfLength * 2;
+    const H = spec.height;
+    const hl = spec.halfLength;
+    const group = new THREE.Group();
+    group.name = `Modern_${spec.id}`;
+    this.modelContainer.add(group);
+
+    const darkMat = new THREE.MeshStandardMaterial({ color: 0x15171b, roughness: 0.58, metalness: 0.5 });
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x0c0d10, roughness: 0.92, metalness: 0.02 });
+    const rimMat = new THREE.MeshStandardMaterial({ color: 0xd8dde3, roughness: 0.14, metalness: 1.0, envMapIntensity: 1.85 });
+    const tailMat = new THREE.MeshStandardMaterial({ color: 0x4a0606, emissive: new THREE.Color(0xff1a10), emissiveIntensity: 1.2, roughness: 0.3 });
+    this.ownedMaterials.push(darkMat, tireMat, rimMat, tailMat);
+    this.rimMaterials.push(rimMat);
+
+    const add = (
+      w: number,
+      h: number,
+      d: number,
+      x: number,
+      y: number,
+      z: number,
+      mat: THREE.Material,
+      rx = 0,
+    ): THREE.Mesh => {
+      const mesh = new THREE.Mesh(this.trackGeometry(new THREE.BoxGeometry(w, h, d)), mat);
+      mesh.position.set(x, y, z);
+      mesh.rotation.x = rx;
+      mesh.castShadow = mat === this.bodyMaterial;
+      group.add(mesh);
+      if (mat === this.bodyMaterial) this.allBodyMeshes.push(mesh);
+      if (mat === this.glassMaterial) this.glassMeshes.push(mesh);
+      return mesh;
+    };
+
+    const wheelRadius = spec.id === 'piratGT' ? 0.34 : spec.id === 'ranger250' ? 0.42 : 0.38;
+    const axleZ = spec.wheelBase * 0.5;
+    const trackHalf = spec.halfWidth - 0.12;
+
+    if (spec.id === 'piratGT') {
+      // Flaches Sport-Coupé: Keilfront, lange Haube, kurzes Heck, Heckspoiler.
+      add(W, H * 0.34, L * 0.96, 0, 0.3 + H * 0.17, 0, this.bodyMaterial);
+      add(W * 0.94, H * 0.16, L * 0.3, 0, 0.32 + H * 0.3, L * 0.34, this.bodyMaterial, 0.1);
+      add(W * 0.86, H * 0.06, L * 0.92, 0, 0.3 + H * 0.36 + 0.02, 0, this.bodyMaterial);
+      add(W * 0.8, H * 0.3, L * 0.38, 0, 0.3 + H * 0.36 + H * 0.14, -L * 0.05, this.glassMaterial);
+      add(W * 0.74, H * 0.055, L * 0.32, 0, 0.3 + H * 0.36 + H * 0.29, -L * 0.06, this.bodyMaterial);
+      add(W * 0.84, 0.055, 0.3, 0, H * 0.86, -hl * 0.9, this.bodyMaterial);
+      for (const side of [1, -1]) {
+        add(0.06, 0.2, 0.34, side * W * 0.44, H * 0.9, -hl * 0.9, darkMat);
+        add(0.1, 0.14, L * 0.62, side * (spec.halfWidth + 0.01), 0.3, 0, darkMat);
+      }
+      add(W * 0.96, 0.17, 0.2, 0, 0.38, L * 0.5, darkMat);
+      add(W * 0.96, 0.17, 0.2, 0, 0.38, -L * 0.5, darkMat);
+      for (const side of [1, -1]) add(0.36, 0.1, 0.06, side * (W * 0.5 - 0.28), 0.58, -hl + 0.02, tailMat);
+    } else if (spec.id === 'ranger250') {
+      // Pickup: Fahrerhaus vorn, offene Pritsche mit Plane und Ladeboden.
+      add(W, H * 0.4, L * 0.96, 0, 0.34 + H * 0.2, 0, this.bodyMaterial);
+      add(W * 0.94, H * 0.34, L * 0.36, 0, 0.34 + H * 0.4 + H * 0.16, L * 0.12, this.bodyMaterial);
+      add(W * 0.86, H * 0.26, L * 0.3, 0, 0.34 + H * 0.4 + H * 0.16, L * 0.12, this.glassMaterial);
+      add(W * 0.84, H * 0.3, 0.06, 0, 0.34 + H * 0.4 + H * 0.16, L * 0.295, this.glassMaterial, -0.18);
+      add(W * 0.94, 0.08, L * 0.46, 0, 0.34 + H * 0.4 + 0.03, -L * 0.25, darkMat);
+      for (const side of [1, -1]) {
+        add(0.1, H * 0.26, L * 0.46, side * (W * 0.5 - 0.05), 0.34 + H * 0.4 + H * 0.13, -L * 0.25, this.bodyMaterial);
+      }
+      add(W * 0.94, H * 0.26, 0.1, 0, 0.34 + H * 0.4 + H * 0.13, -L * 0.48, this.bodyMaterial);
+      for (const side of [1, -1]) add(0.07, 0.07, L * 0.44, side * W * 0.3, H * 0.86, -L * 0.24, darkMat);
+      add(W * 0.98, 0.2, 0.22, 0, 0.46, L * 0.5, darkMat);
+      add(W * 0.98, 0.2, 0.22, 0, 0.46, -L * 0.5, darkMat);
+    } else if (spec.id === 'kurier300') {
+      // Lieferwagen: kurze Schnauze, hoher Kasten, Schiebetür-Fuge.
+      add(W, H * 0.34, L * 0.96, 0, 0.34 + H * 0.17, 0, this.bodyMaterial);
+      add(W * 0.98, H * 0.72, L * 0.68, 0, 0.34 + H * 0.34 + H * 0.34, -L * 0.14, this.bodyMaterial);
+      add(W * 0.94, H * 0.4, L * 0.24, 0, 0.34 + H * 0.34 + H * 0.22, L * 0.25, this.bodyMaterial, 0.1);
+      add(W * 0.86, H * 0.3, 0.06, 0, 0.34 + H * 0.34 + H * 0.3, L * 0.355, this.glassMaterial, -0.2);
+      add(W * 0.84, H * 0.26, 0.08, 0, 0.34 + H * 0.34 + H * 0.36, -L * 0.48, darkMat);
+      for (const side of [1, -1]) {
+        add(0.04, H * 0.5, L * 0.12, side * (W * 0.5 + 0.005), 0.34 + H * 0.34 + H * 0.26, L * 0.1, darkMat);
+        add(W * 0.3, H * 0.26, 0.05, side * W * 0.22, 0.34 + H * 0.34 + H * 0.36, L * 0.27, this.glassMaterial);
+      }
+      add(W * 0.98, 0.2, 0.22, 0, 0.4, L * 0.5, darkMat);
+      add(W * 0.98, 0.2, 0.22, 0, 0.4, -L * 0.5, darkMat);
+      add(W * 0.9, 0.07, L * 0.54, 0, 0.34 + H * 0.34 + H * 0.72, -L * 0.14, darkMat);
+    } else {
+      // Kleinbus: hoher durchgehender Kasten mit Fensterband und Türen.
+      add(W, H * 0.34, L * 0.96, 0, 0.36 + H * 0.17, 0, this.bodyMaterial);
+      add(W * 0.98, H * 0.74, L * 0.94, 0, 0.36 + H * 0.34 + H * 0.37, -L * 0.02, this.bodyMaterial);
+      add(W * 0.99, H * 0.24, L * 0.8, 0, 0.36 + H * 0.34 + H * 0.5, -L * 0.06, this.glassMaterial);
+      add(W * 0.86, H * 0.28, 0.07, 0, 0.36 + H * 0.34 + H * 0.44, L * 0.475, this.glassMaterial, -0.14);
+      for (const side of [1, -1]) {
+        add(0.05, H * 0.78, 0.08, side * (W * 0.5 + 0.005), 0.36 + H * 0.38, L * 0.16, darkMat);
+      }
+      add(W * 0.9, 0.12, L * 0.9, 0, 0.36 + H * 0.34 + H * 0.74 + 0.02, -L * 0.02, darkMat);
+      add(W * 0.98, 0.22, 0.24, 0, 0.44, L * 0.5, darkMat);
+      add(W * 0.98, 0.22, 0.24, 0, 0.44, -L * 0.5, darkMat);
+      for (const side of [1, -1]) add(0.3, 0.36, 0.06, side * (W * 0.5 - 0.26), 0.64, L * 0.48, this.glassMaterial);
+    }
+
+    // Räder mit Reifen und Felge (drehen/lenken wie bei allen Fahrzeugen).
+    const tireGeoBase = this.trackGeometry(new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.25, 20));
+    tireGeoBase.rotateZ(Math.PI / 2);
+    const rimGeoBase = this.trackGeometry(new THREE.CylinderGeometry(wheelRadius * 0.62, wheelRadius * 0.62, 0.27, 16));
+    rimGeoBase.rotateZ(Math.PI / 2);
+    const layout: { key: WheelKey; x: number; z: number; front: boolean }[] = [
+      { key: 'fl', x: trackHalf, z: axleZ, front: true },
+      { key: 'fr', x: -trackHalf, z: axleZ, front: true },
+      { key: 'rl', x: trackHalf, z: -axleZ, front: false },
+      { key: 'rr', x: -trackHalf, z: -axleZ, front: false },
+    ];
+    for (const w of layout) {
+      const steerPivot = new THREE.Group();
+      steerPivot.position.set(w.x, wheelRadius, w.z);
+      const spinGroup = new THREE.Group();
+      steerPivot.add(spinGroup);
+      const tire = new THREE.Mesh(tireGeoBase, tireMat);
+      tire.castShadow = true;
+      spinGroup.add(tire, new THREE.Mesh(rimGeoBase, rimMat));
       group.add(steerPivot);
       this.wheels.push({ key: w.key, steerPivot, spinGroup, radius: wheelRadius, front: w.front, baseY: steerPivot.position.y });
       const offset = new THREE.Vector3(w.x, 0, w.z);
@@ -1876,7 +2274,7 @@ export class VehicleRig {
 
     // Body-Roll (Neigen in Kurven, Nicken beim Beschleunigen/Bremsen).
     const steerNorm = clamp(state.steer / 0.58, -1, 1);
-    let targetRoll = -steerNorm * Math.min(1, speedFrac * 1.3) * 0.085;
+    let targetRoll = -steerNorm * Math.min(1, speedFrac * 1.3) * 0.085 * (state.rollScale ?? 1);
     let targetPitch = -clamp(state.accel / 16, -1, 1) * 0.04;
     if (this.isTwoWheeler) {
       // Zweirad legt sich in Kurven (Schräglage kommt aus der Physik).
@@ -1939,6 +2337,10 @@ export class VehicleRig {
     }
     if (spec.hasRoofSign) {
       this.roofSignMaterial.emissiveIntensity = state.engineOn ? 1.5 + Math.sin(this.time * 3) * 0.15 : 0.1;
+    }
+    // Unterbodenlicht: sanftes Pulsieren (kein zusätzliches Licht = handyfreundlich).
+    if (this.underglowMat && this.kitUnderglow.visible) {
+      this.underglowMat.emissiveIntensity = 2.3 + Math.sin(this.time * 5) * 0.5;
     }
 
     // Schadens-/Zerstörungs-Look + Regenglanz (Tropfen auf dem Klarlack).

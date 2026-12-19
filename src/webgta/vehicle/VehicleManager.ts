@@ -674,6 +674,7 @@ export class VehicleManager {
       bedTilt: p.bedTilt,
       doorsOpen: p.doorsOpen,
       pedaling: p.pedaling,
+      rollScale: p.performance.bodyRollMul,
     };
     rig.updateVisual(dt, state);
     rig.setFlatTires(p.tireMask);

@@ -188,9 +188,11 @@ export class CarVisuals {
     if (kind === 'tractor') wheelRadius = 0.42;
 
     const isTruck = heavyKind;
-    const isVan = kind === 'van' || kind === 'pickup';
-    const cabinFactor = kind === 'sport' ? 0.4 : kind === 'suv' ? 0.56 : isTruck ? 0.2 : isVan ? 0.66 : 0.48;
-    const cabinHeight = H * (isTruck ? 0.36 : isVan ? 0.38 : 0.33);
+    const isVan = kind === 'van' || kind === 'pickup' || kind === 'delivery' || kind === 'minibus';
+    const isBusBox = kind === 'minibus' || kind === 'delivery';
+    const isCoupe = kind === 'coupe';
+    const cabinFactor = isCoupe ? 0.38 : kind === 'sport' ? 0.4 : kind === 'suv' ? 0.56 : isBusBox ? 0.74 : isTruck ? 0.2 : isVan ? 0.66 : 0.48;
+    const cabinHeight = H * (isBusBox ? 0.42 : isTruck ? 0.36 : isVan ? 0.38 : 0.33);
     const bodyLowerH = H * (isTruck ? 0.34 : 0.42);
     const floor = 0.3;
 
@@ -217,9 +219,21 @@ export class CarVisuals {
       bodyParts.push(translatedBox(W, bodyLowerH, L * 0.96, 0, floor + bodyLowerH * 0.5, 0));
       const cabinLen = L * cabinFactor;
       const cabinY = floor + bodyLowerH + cabinHeight * 0.5 - 0.02;
-      const cabinZ = kind === 'sport' ? -L * 0.07 : -L * 0.04;
+      const cabinZ = isCoupe ? -L * 0.06 : kind === 'sport' ? -L * 0.07 : isBusBox ? -L * 0.02 : -L * 0.04;
       glassParts.push(translatedBox(W * 0.82, cabinHeight, cabinLen, 0, cabinY, cabinZ));
       bodyParts.push(translatedBox(W * 0.76, H * 0.07, cabinLen * 0.84, 0, cabinY + cabinHeight * 0.5, cabinZ));
+      if (isBusBox) {
+        // Hohe Seitenwand + Schiebetür-Fuge beim Kleinbus/Lieferwagen.
+        bodyParts.push(translatedBox(W * 0.98, H * 0.2, L * 0.95, 0, cabinY + cabinHeight * 0.5 + H * 0.03, -L * 0.01));
+        darkParts.push(translatedBox(0.03, H * 0.42, L * 0.1, W * 0.5 + 0.005, floor + H * 0.46, L * 0.04));
+        darkParts.push(translatedBox(0.03, H * 0.42, L * 0.1, -(W * 0.5 + 0.005), floor + H * 0.46, L * 0.04));
+      }
+      if (isCoupe) {
+        // Heckspoiler in Wagenfarbe.
+        bodyParts.push(translatedBox(W * 0.82, 0.06, 0.26, 0, floor + H * 0.62, -L * 0.47));
+        darkParts.push(translatedBox(0.06, H * 0.16, 0.1, W * 0.3, floor + H * 0.54, -L * 0.47));
+        darkParts.push(translatedBox(0.06, H * 0.16, 0.1, -W * 0.3, floor + H * 0.54, -L * 0.47));
+      }
     }
 
     // Stoßstangen (dunkel)
@@ -239,7 +253,7 @@ export class CarVisuals {
     const driverY = isTruck
       ? floor + bodyLowerH + cabinHeight * 0.42
       : floor + bodyLowerH + cabinHeight * 0.42;
-    const driverZ = isTruck ? L * 0.3 : (kind === 'sport' ? -L * 0.07 : -L * 0.04) + L * cabinFactor * 0.1;
+    const driverZ = isTruck ? L * 0.3 : (isCoupe ? -L * 0.06 : kind === 'sport' ? -L * 0.07 : isBusBox ? -L * 0.02 : -L * 0.04) + L * cabinFactor * 0.1;
     const driverParts: THREE.BufferGeometry[] = [
       translatedBox(0.42, 0.3, 0.22, driverX, driverY - 0.14, driverZ),
       translatedBox(0.22, 0.22, 0.22, driverX, driverY + 0.12, driverZ),

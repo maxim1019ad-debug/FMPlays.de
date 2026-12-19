@@ -613,6 +613,11 @@ const SPEC_ID_FALLBACK: Readonly<Record<string, VehicleProfileId>> = {
   rhino: 'tank',
   wolf: 'offroad',
   mule: 'lkw',
+  piratGT: 'sport',
+  ranger250: 'pickup',
+  kurier300: 'van',
+  cityliner: 'bus',
+  hornet750: 'superbike',
 };
 
 const CLASS_ID_FALLBACK: Readonly<Record<string, VehicleProfileId>> = {
@@ -686,6 +691,12 @@ export function profileForTrafficKind(kind: string): VehicleClassProfile {
       return VEHICLE_CLASS_PROFILES.dump;
     case 'tractor':
       return VEHICLE_CLASS_PROFILES.tractor;
+    case 'coupe':
+      return VEHICLE_CLASS_PROFILES.sport;
+    case 'minibus':
+      return VEHICLE_CLASS_PROFILES.bus;
+    case 'delivery':
+      return VEHICLE_CLASS_PROFILES.van;
     default:
       return VEHICLE_CLASS_PROFILES.sedan;
   }

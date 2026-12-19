@@ -160,6 +160,9 @@ const NPC_KIND_TO_SPEC: Record<TrafficCarKind, string> = {
   garbage: 'muellwagen',
   tipper: 'kipplaster',
   tractor: 'traktor',
+  coupe: 'piratGT',
+  minibus: 'cityliner',
+  delivery: 'kurier300',
 };
 
 function byId<T extends HTMLElement>(id: string): T {
@@ -2147,6 +2150,13 @@ async function boot(): Promise<void> {
     if (autohaus) {
       const p = doorExitPosition(autohaus);
       addTaxi('poi-autohaus', 'Autohaus Neon Bay', p.x, p.z);
+    }
+    // v3.9: Werkstatt als Taxi-Ziel und Pause-Karten-Marker.
+    const workshopDef = INTERIOR_BY_ID.workshop;
+    if (workshopDef) {
+      const p = doorExitPosition(workshopDef);
+      addTaxi('poi-werkstatt', 'Schrauberei Kalle (Werkstatt)', p.x, p.z);
+      markers.push({ x: workshopDef.doorX, z: workshopDef.doorZ, color: '#ff8a3d', label: 'Werkstatt' });
     }
     for (const id of MISSION_ORDER) {
       const start = mdbg?.starts[id];
