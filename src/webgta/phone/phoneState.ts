@@ -736,6 +736,26 @@ const STORY_MISSION_LINES: Readonly<Record<StoryMissionId, { start: string; done
     start: 'Kronenturm. Letzte Entscheidung. Was du tust – und was du vorher getan hast – bestimmt das Ende.',
     done: 'Die Nacht ist vorbei. Sieh dir dein Ende an.',
   },
+  'ch7-verfolgung': {
+    start: 'Ein Kurier mit einem Schlüssel fährt vom Marktplatz zum Hafenkai. Bleib dran, aber unauffällig.',
+    done: 'Kurier am Hafenkai gestellt. Der Schlüssel liegt im Lagerhaus.',
+  },
+  'ch7-einbruch': {
+    start: 'Schleich ins Lagerhaus Hafenkai, öffne den Schlüsselschrank und komm unentdeckt raus. Kein Alarm!',
+    done: 'Schlüssel sicher, kein Alarm. Jetzt nur noch weg vom Hafenkai.',
+  },
+  'ch7-flucht': {
+    start: 'Die Fahndung ist wach! Bring den Schlüssel zum Tarnort bei Aurora Park.',
+    done: 'Abgeschüttelt. Der Schlüssel passt zur Polizeiwache Altstadt.',
+  },
+  'ch8-fahndung': {
+    start: 'Die Fahndung läuft heiß. Häng die Streifen ab und komm zum Marktplatz Altstadt.',
+    done: 'Am Marktplatz angekommen. Jetzt geht es zur Wache.',
+  },
+  'ch8-showdown': {
+    start: 'Vor der Wache Altstadt warten zwei Wellen. Halte durch und entscheide, wie die Nacht endet.',
+    done: 'Showdown vorbei. Deine letzte Entscheidung steht.',
+  },
 };
 
 export function storyMissionStartedScripts(missionId: StoryMissionId): PhoneScript[] {
@@ -818,6 +838,24 @@ export function storyChapterScript(chapterIndex: number): PhoneScript | null {
     };
   }
   if (chapterIndex === 6) {
+    return {
+      id: 'm:chapter:7',
+      threadId: 'ida',
+      senderName: 'Kommissarin Ida Kern',
+      text: 'Kapitel 7: Stille Beute. Ein Kurier mit einem Schlüssel führt uns zum Lagerhaus Hafenkai. Erst verfolgen, dann still einsteigen.',
+      replies: ['Ich bin dran.', 'Kein Alarm, verstanden.'],
+    };
+  }
+  if (chapterIndex === 7) {
+    return {
+      id: 'm:chapter:8',
+      threadId: 'ida',
+      senderName: 'Kommissarin Ida Kern',
+      text: 'Kapitel 8: Showdown an der Wache. Die Fahndung läuft heiß – komm zum Marktplatz, dann sehen wir uns vor der Wache.',
+      replies: ['Ich komm.', 'Diesmal endet es hier.'],
+    };
+  }
+  if (chapterIndex === 8) {
     return {
       id: 'm:chapter:ende',
       threadId: 'mara',

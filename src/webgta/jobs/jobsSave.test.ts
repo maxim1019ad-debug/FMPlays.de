@@ -56,7 +56,7 @@ test('Save: Job-Fortschritt (erledigt, Bestzeiten, aktiver Heist) bleibt unter n
   });
   assert.equal(manager.save('mission'), true);
   const raw = JSON.parse(storage.getItem(SAVE_KEY)!) as Record<string, unknown>;
-  assert.equal(raw.version, 2, 'SAVE_VERSION bleibt 2 (additive Änderung)');
+  assert.equal(raw.version, 3, 'SAVE_VERSION 3 (additive Änderung)');
   assert.ok(raw.jobs, 'jobs-Feld wird gespeichert');
 
   const reloaded = new SaveManager({ storage, browserTimer: false, now: () => 2000 });

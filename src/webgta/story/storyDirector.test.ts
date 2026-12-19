@@ -228,6 +228,7 @@ interface PlayOptions {
   anklage?: string;
   verrat?: string;
   finale6?: string;
+  finale8?: string;
   sideProgress?: number;
   /** Beim Erreichen dieses Beats anhalten (er bleibt aktiv). */
   stopAtBeatId?: string;
@@ -243,7 +244,7 @@ const OLD_MISSION_BY_BEAT: Record<string, string> = {
 const STORY_MISSION_BY_BEAT = new Map(getStoryMissionBeats().map((beat) => [beat.id, beat.missionId]));
 
 function playToEnd(h: Harness, options: PlayOptions = {}): void {
-  const { kalle = 'verpfeifen', finale = 'aussage', anklage = 'kommissar', verrat = 'vince-warnen', finale6 = 'stellen', sideProgress = 0 } = options;
+  const { kalle = 'verpfeifen', finale = 'aussage', anklage = 'kommissar', verrat = 'vince-warnen', finale6 = 'stellen', finale8 = 'deal', sideProgress = 0 } = options;
   h.sideProgress = sideProgress;
   for (let guard = 0; guard < 400; guard += 1) {
     const debug = h.director.getDebugState();
@@ -267,6 +268,7 @@ function playToEnd(h: Harness, options: PlayOptions = {}): void {
       if (def.steps.some((step) => step.decision?.key === 'anklage')) h.storyDecisions.anklage = anklage;
       if (def.steps.some((step) => step.decision?.key === 'verrat')) h.storyDecisions.verrat = verrat;
       if (def.steps.some((step) => step.decision?.key === 'finale6')) h.storyDecisions.finale6 = finale6;
+      if (def.steps.some((step) => step.decision?.key === 'finale8')) h.storyDecisions.finale8 = finale8;
       h.ui.startMission();
       assert.equal(h.activeStoryMission.id, missionId);
       h.emitStoryMission(missionId, 'completed');
@@ -344,20 +346,22 @@ test('Mission: 2 Fehlversuche, dann Mission überspringen; Free Roam über Ausbl
   assert.equal(h.storage.writes, writesBeforeFail + 1);
 });
 
-test('Kompletter Durchlauf über 6 Kapitel: Story-Missionen, Belohnungen, Statistik, Ende Kronenwaechter', () => {
+test('Kompletter Durchlauf über 8 Kapitel: Story-Missionen, Belohnungen, Statistik, Ende Kronenwaechter', () => {
   const h = createHarness();
   h.director.continueStory();
   playToEnd(h, { kalle: 'verpfeifen', finale: 'aussage', anklage: 'kommissar', finale6: 'stellen', sideProgress: 2 });
   const final = h.director.getDebugState();
   assert.equal(final.state.ending, 'kronenwaechter');
   assert.equal(final.state.finished, true);
-  assert.equal(final.state.completedStoryMissions.length, 17);
+  assert.equal(final.state.completedStoryMissions.length, 22);
   assert.deepEqual(final.state.decisions.anklage, 'kommissar');
   assert.deepEqual(final.state.decisions.finale6, 'stellen');
-  assert.equal(h.completedStoryRewards.length, 17, 'jede Story-Mission löst die Belohnung aus');
+  assert.equal(h.completedStoryRewards.length, 22, 'jede Story-Mission löst die Belohnung aus');
   assert.ok(h.ui.calls.some((call) => call.startsWith('reward:ch4-reward-schrotflinte:1400')));
   assert.ok(h.ui.calls.some((call) => call.startsWith('summary:ch4-summary:')));
   assert.ok(h.ui.calls.some((call) => call.startsWith('summary:ch6-summary:')));
+  assert.ok(h.ui.calls.some((call) => call.startsWith('summary:ch7-summary:')));
+  assert.ok(h.ui.calls.some((call) => call.startsWith('summary:ch8-summary:')));
   assert.equal(h.ui.last(), 'gallery:kronenwaechter:kronenwaechter:restart');
   assert.equal(h.ui.isGalleryOpen(), true);
   assert.equal(h.save.state.story.ending, 'kronenwaechter');

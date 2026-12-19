@@ -36,7 +36,7 @@ test('Gesprochene NPCs, erledigte Dialoge und Tipps werden gespeichert und gelad
   assert.equal(save.save('manual'), true);
 
   const raw = JSON.parse(storage.data.get(SAVE_KEY)!) as { npcs?: unknown; version?: number };
-  assert.equal(raw.version, 2);
+  assert.equal(raw.version, 3);
   assert.deepEqual(raw.npcs, { met: ['rico'], completed: ['rico'], gifts: ['rico'] });
 
   const again = new SaveManager({ storage, now: () => 2000, browserTimer: false });
@@ -55,7 +55,7 @@ test('Alter Spielstand (Version 1, ohne npcs) lädt weiter und bekommt leere NPC
   const storage = memoryStorage({ [SAVE_KEY]: JSON.stringify(oldSave) });
   const save = new SaveManager({ storage, now: () => 1000, browserTimer: false });
   assert.equal(save.status, 'ok');
-  assert.equal(save.state.version, 2);
+  assert.equal(save.state.version, 3);
   assert.equal(save.state.player.cash, 777);
   assert.deepEqual(save.state.npcs, { met: [], completed: [], gifts: [] });
 });

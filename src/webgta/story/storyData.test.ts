@@ -12,8 +12,8 @@ import {
 } from './storyData.ts';
 import { STORY_MISSION_DEFS, STORY_MISSION_ORDER, getStoryMissionsForChapter } from './missions/storyMissionsData.ts';
 
-test('Story hat 6 Kapitel mit den geforderten Titeln und Missionen', () => {
-  assert.equal(STORY_CHAPTERS.length, 6);
+test('Story hat 8 Kapitel mit den geforderten Titeln und Missionen', () => {
+  assert.equal(STORY_CHAPTERS.length, 8);
   assert.deepEqual(
     STORY_CHAPTERS.map((chapter) => chapter.title),
     [
@@ -23,6 +23,8 @@ test('Story hat 6 Kapitel mit den geforderten Titeln und Missionen', () => {
       'Kronen und Kugeln',
       'Neon Strip',
       'Finale Lindenpark',
+      'Stille Beute',
+      'Showdown an der Wache',
     ],
   );
   assert.deepEqual(
@@ -37,18 +39,20 @@ test('Story hat 6 Kapitel mit den geforderten Titeln und Missionen', () => {
   );
   assert.deepEqual(
     STORY_CHAPTERS.map((chapter) => chapter.number),
-    [1, 2, 3, 4, 5, 6],
+    [1, 2, 3, 4, 5, 6, 7, 8],
   );
 });
 
-test('Kapitel 4-6 haben 17 Story-Missionen (6/6/5) und alle sind als Beat eingebunden', () => {
-  assert.equal(STORY_MISSION_ORDER.length, 17);
-  assert.ok(STORY_MISSION_ORDER.length >= 15 && STORY_MISSION_ORDER.length <= 20);
+test('Kapitel 4-8 haben 22 Story-Missionen (6/6/5/3/2) und alle sind als Beat eingebunden', () => {
+  assert.equal(STORY_MISSION_ORDER.length, 22);
+  assert.ok(STORY_MISSION_ORDER.length >= 20 && STORY_MISSION_ORDER.length <= 24);
   assert.equal(getStoryMissionsForChapter(4).length, 6);
   assert.equal(getStoryMissionsForChapter(5).length, 6);
   assert.equal(getStoryMissionsForChapter(6).length, 5);
+  assert.equal(getStoryMissionsForChapter(7).length, 3);
+  assert.equal(getStoryMissionsForChapter(8).length, 2);
   const beats = getStoryMissionBeats();
-  assert.equal(beats.length, 17);
+  assert.equal(beats.length, 22);
   assert.deepEqual(
     beats.map((beat) => beat.missionId),
     [...STORY_MISSION_ORDER],
@@ -65,7 +69,7 @@ test('Kapitel 4-6 haben 17 Story-Missionen (6/6/5) und alle sind als Beat eingeb
   // Jede Story-Mission hat einen Belohnungs-Beat und jedes Kapitel 4-6 einen Abschluss.
   const rewards = getRewardBeats();
   assert.ok(rewards.length >= 15);
-  assert.equal(getChapterSummaryBeats().length, 4); // Kapitel 3-6
+  assert.equal(getChapterSummaryBeats().length, 6); // Kapitel 3-8
 });
 
 test('Kapitel 4 spielt in der Altstadt, Kapitel 5 am Neon Strip, Kapitel 6 in Lindenpark/Kronenturm/Lagune', () => {
@@ -125,7 +129,7 @@ test('Entscheidungen: Kalle, Finale (Kapitel 3) sowie Anklage, Verrat, Finale6 (
   }
   assert.deepEqual(
     missionDecisions.map((step) => step.decision?.key),
-    ['anklage', 'verrat', 'finale6'],
+    ['anklage', 'verrat', 'finale6', 'finale8'],
   );
 });
 
@@ -150,7 +154,7 @@ test('Enden: Kronenwaechter, Neon-Koenig, Kronzeuge, Lagunenlegende, Nachtfalter
 
 test('Kapitelkarten dauern 2 bis 4 Sekunden, Radio-Texte vorhanden', () => {
   const cards = STORY_CHAPTERS.flatMap((chapter) => chapter.beats).filter((beat) => beat.kind === 'chapterCard');
-  assert.equal(cards.length, 6);
+  assert.equal(cards.length, 8);
   for (const card of cards) {
     if (card.kind !== 'chapterCard') continue;
     assert.ok(card.durationSec >= 2 && card.durationSec <= 4, `Dauer ${card.durationSec} außerhalb 2–4 s`);
@@ -198,4 +202,40 @@ test('Beat-IDs sind eindeutig und Dialoge haben Text', () => {
       }
     }
   }
+});
+
+test('Kapitel 7 hat Verfolgungsjagd und stillen Einbruch, Kapitel 8 Showdown mit Fahndung und Entscheidung', () => {
+  const ch7 = STORY_CHAPTERS[6]!;
+  const ch8 = STORY_CHAPTERS[7]!;
+  assert.equal(ch7.number, 7);
+  assert.equal(ch8.number, 8);
+  const steps7 = STORY_MISSION_ORDER.filter((id) => STORY_MISSION_DEFS[id].chapter === 7).flatMap(
+    (id) => STORY_MISSION_DEFS[id].steps,
+  );
+  assert.ok(steps7.some((step) => step.kind === 'chase' && step.chase && step.mode === 'car'), 'Verfolgungsjagd fehlt');
+  assert.ok(
+    steps7.some((step) => step.kind === 'stealth' && (step.maxWanted ?? 0) === 0),
+    'Stiller Einbruch (stealth) fehlt',
+  );
+  assert.ok(
+    STORY_MISSION_ORDER.filter((id) => STORY_MISSION_DEFS[id].chapter === 7).some((id) =>
+      STORY_MISSION_DEFS[id].steps.some((step) => step.kind === 'interact'),
+    ),
+    'Interact im Einbruch fehlt',
+  );
+  const steps8 = STORY_MISSION_ORDER.filter((id) => STORY_MISSION_DEFS[id].chapter === 8).flatMap(
+    (id) => STORY_MISSION_DEFS[id].steps,
+  );
+  assert.ok(
+    steps8.some((step) => step.kind === 'escape' && (step.heat ?? 0) >= 40),
+    'Fahndung (escape mit heat) fehlt',
+  );
+  assert.ok(steps8.some((step) => step.kind === 'shoot'), 'Showdown (shoot) fehlt');
+  const finale8 = steps8.find((step) => step.kind === 'decision' && step.decision?.key === 'finale8');
+  assert.ok(finale8, 'Entscheidung finale8 fehlt');
+  assert.equal(finale8!.decision!.options.length, 3);
+  assert.ok(ch7.beats.some((beat) => beat.kind === 'radio' && beat.lines.length > 0));
+  assert.ok(ch8.beats.some((beat) => beat.kind === 'radio' && beat.lines.length > 0));
+  assert.equal(ch8.beats[ch8.beats.length - 1]!.kind, 'ending');
+  assert.equal(STORY_CHAPTERS.flatMap((chapter) => chapter.beats).filter((beat) => beat.kind === 'ending').length, 1);
 });

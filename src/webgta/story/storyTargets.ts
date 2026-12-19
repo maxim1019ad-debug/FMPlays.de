@@ -21,6 +21,8 @@ export const STORY_CHAPTER_ANCHORS: readonly StoryChapterAnchor[] = [
   { x: 169, z: -680, label: 'Polizeiwache Altstadt' },
   { x: 646, z: -120, label: 'Casino Neon Bay' },
   { x: 120, z: -672, label: 'Kronenturm – Finale' },
+  { x: -240, z: 560, label: 'Lagerhaus Hafenkai' },
+  { x: 150, z: -662, label: 'Polizeiwache Altstadt' },
 ];
 
 /** Fahr-Missionen: Teleport setzt den Spieler in ein passendes Auto am Start. */

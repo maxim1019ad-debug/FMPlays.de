@@ -10,8 +10,9 @@ import type {
 } from './storyMissionTypes';
 
 /**
- * Story-Missionen für Kapitel 4–6 (17 Missionen, 6/6/5).
- * Schauplätze: Altstadt Kronenviertel, Neon Strip, Lindenpark, Kronenturm, Lagune.
+ * Story-Missionen für Kapitel 4–8 (22 Missionen, 6/6/5 + 3/2).
+ * Schauplätze: Altstadt Kronenviertel, Neon Strip, Lindenpark, Kronenturm, Lagune,
+ * Hafenkai und Polizeiwache Altstadt.
  */
 
 function reach(x: number, z: number, radius: number, label: string, hint: string, mode: StoryTravelMode = 'foot'): StoryStepDef {
@@ -506,6 +507,139 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
     reward: reward(4000),
     poi: 'Kronenturm',
   },
+  'ch7-verfolgung': {
+    id: 'ch7-verfolgung',
+    chapter: 7,
+    contactId: 'ida',
+    contactName: 'Kommissarin Ida Kern',
+    title: 'Verfolgungsjagd',
+    tagline: 'Ein Kurier mit einem Schlüssel',
+    briefing:
+      'Vom Marktplatz Altstadt fährt ein Kurier mit einem gestohlenen Schlüssel zum Hafenkai. Bleib an seinem Van dran, ohne ihn zu verlieren – er führt dich zu unserem Einbruchsziel.',
+    start: { x: -80, z: -640, yaw: Math.PI / 2, radius: 8, label: 'Marktplatz Altstadt' },
+    spawnVehicleSpecId: 'kestrel240',
+    steps: [
+      reach(-40, -680, 10, 'Marktplatz', 'Geh zum Marktplatz und halt nach dem Kurier Ausschau.'),
+      chase('car', 'Kurier verfolgen', 'Bleib am Kurier dran – nicht weiter als 36 m weg.', {
+        x: -40,
+        z: -680,
+        yaw: 0,
+        routeFromX: -40,
+        routeFromZ: -640,
+        destX: -240,
+        destZ: 560,
+        speed: 12,
+        specId: 'neonVan',
+        color: 0x2b3140,
+        leashDist: 36,
+        farGraceSec: 6,
+        finishRadius: 10,
+        finishHoldSec: 2,
+      }),
+    ],
+    timeLimitSec: 190,
+    reward: reward(1700),
+    poi: 'Marktplatz → Hafenkai',
+  },
+  'ch7-einbruch': {
+    id: 'ch7-einbruch',
+    chapter: 7,
+    contactId: 'ida',
+    contactName: 'Kommissarin Ida Kern',
+    title: 'Stiller Einbruch',
+    tagline: 'Kein Alarm, keine Zeugen',
+    briefing:
+      'Am Lagerhaus Hafenkai liegt der Schlüssel im Schrank. Schleich unentdeckt hinein, öffne den Schrank leise und verschwinde wieder – sobald die Fahndung aufleuchtet, ist der Einbruch geplatzt.',
+    start: { x: -240, z: 560, yaw: Math.PI, radius: 8, label: 'Lagerhaus Hafenkai' },
+    spawnVehicleSpecId: null,
+    steps: [
+      stealth(-240, 560, 8, 'Lagerhaus Hafenkai', 'Schleich unentdeckt zum Lagerhaus am Hafenkai.'),
+      stealth(-252, 544, 6, 'Hintereingang', 'Bleib im Schatten und erreich den Hintereingang.'),
+      interact(-252, 544, 6, 4, 'Schlüsselschrank', 'Öffne den Schrank leise und nimm den Schlüssel (4 s).'),
+      stealth(-240, 568, 8, 'Fluchtweg', 'Verschwinde unentdeckt vom Lagerhaus.'),
+    ],
+    timeLimitSec: 200,
+    reward: reward(1900),
+    poi: 'Lagerhaus Hafenkai',
+  },
+  'ch7-flucht': {
+    id: 'ch7-flucht',
+    chapter: 7,
+    contactId: 'ida',
+    contactName: 'Kommissarin Ida Kern',
+    title: 'Ab durch die Nacht',
+    tagline: 'Schlüssel im Gepäck, Fahndung im Nacken',
+    briefing:
+      'Der Schlüssel ist gemacht, aber die Fahndung ist wach. Bring den Wagen zum Tarnort bei Aurora Park und schüttle die Streifen ab, bevor die Nacht zu Ende ist.',
+    start: { x: -240, z: 560, yaw: 0, radius: 8, label: 'Hafenkai Eisenkai' },
+    spawnVehicleSpecId: 'kestrel240',
+    steps: [
+      escape(280, -280, 18, 'car', 45, 'Flucht zum Tarnort', 'Fahr zum Tarnort bei Aurora Park und schüttle die Fahndung ab.'),
+    ],
+    timeLimitSec: 180,
+    reward: reward(2100),
+    poi: 'Hafenkai → Aurora Park',
+  },
+
+  /* ------------------------------------------------------------------ Kapitel 8 – Showdown an der Wache */
+
+  'ch8-fahndung': {
+    id: 'ch8-fahndung',
+    chapter: 8,
+    contactId: 'ida',
+    contactName: 'Kommissarin Ida Kern',
+    title: 'Fahndung',
+    tagline: 'Heiße Sterne über Altstadt',
+    briefing:
+      'Die Fahndung läuft heiß und der Weg zur Wache ist versperrt. Halte Abstand zu den Streifen und komm mit dem Vipera RS zum Marktplatz Altstadt – dort wartet der Treffpunkt.',
+    start: { x: -240, z: 560, yaw: Math.PI, radius: 8, label: 'Hafenkai Eisenkai' },
+    spawnVehicleSpecId: 'viperaRS',
+    steps: [
+      escape(-40, -680, 16, 'car', 65, 'Fahndung abschütteln', 'Die Fahndung läuft heiß – bring dich zum Marktplatz Altstadt.'),
+    ],
+    timeLimitSec: 190,
+    reward: reward(2300),
+    poi: 'Hafenkai → Marktplatz',
+  },
+  'ch8-showdown': {
+    id: 'ch8-showdown',
+    chapter: 8,
+    contactId: 'ida',
+    contactName: 'Kommissarin Ida Kern',
+    title: 'Showdown an der Wache',
+    tagline: 'Die letzte Entscheidung',
+    briefing:
+      'Vor der Polizeiwache Altstadt warten zwei Wellen. Halte in Deckung durch und entscheide danach, wie deine Nacht endet: stellen, einen Deal aushandeln oder fliehen.',
+    start: { x: -80, z: -640, yaw: Math.PI / 2, radius: 8, label: 'Marktplatz Altstadt' },
+    spawnVehicleSpecId: null,
+    steps: [
+      reach(130, -662, 10, 'Vor der Wache', 'Geh vor die Polizeiwache Altstadt.'),
+      shoot(169, -668, 28, 6, 3, 'Showdown an der Wache', 'Bleib in Deckung und halte die beiden Wellen auf.'),
+      decision('finale8', 'Die Wache ist umstellt. Wie entscheidest du?', [
+        {
+          id: 'stellen',
+          label: 'Stellen',
+          hint: 'Übergib dich der Polizei und nimm die Strafe an.',
+          consequence: 'Du legst die Waffe nieder. Die Polizei führt dich ab – Neon Bay atmet auf.',
+        },
+        {
+          id: 'deal',
+          label: 'Deal aushandeln',
+          hint: 'Verhandle mit der Staatsanwaltschaft und liefere die Hintermänner.',
+          consequence: 'Du machst einen Deal. Die Wache lässt dich gehen – unter Auflagen.',
+        },
+        {
+          id: 'flucht',
+          label: 'Fliehen',
+          hint: 'Nutze das Chaos und verschwinde aus der Altstadt.',
+          consequence: 'Du tauchst in der Nacht unter. Neon Bay sucht dich weiter.',
+        },
+      ]),
+    ],
+    timeLimitSec: 200,
+    reward: reward(2500),
+    poi: 'Polizeiwache Altstadt',
+  },
 };
 
 export const STORY_MISSION_ORDER: readonly StoryMissionId[] = [
@@ -526,6 +660,11 @@ export const STORY_MISSION_ORDER: readonly StoryMissionId[] = [
   'ch6-heli-flucht',
   'ch6-lagunenflucht',
   'ch6-letzte-entscheidung',
+  'ch7-verfolgung',
+  'ch7-einbruch',
+  'ch7-flucht',
+  'ch8-fahndung',
+  'ch8-showdown',
 ];
 
 const STORY_MISSION_IDS = new Set<string>(STORY_MISSION_ORDER);

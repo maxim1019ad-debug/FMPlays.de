@@ -25,6 +25,14 @@ import { STORY_CHAPTERS } from './story/storyData';
 import { STORY_MISSION_DEFS } from './story/missions/storyMissionsData';
 import type { StoryMissionId } from './story/missions/storyMissionTypes';
 import { StoryMissionSystem } from './story/missions/StoryMissionSystem';
+import { SideMissionSystem } from './sidemissions/SideMissionSystem';
+import {
+  SIDE_MISSION_DEFS,
+  SIDE_MISSION_PHONE_PREFIX,
+  isSideMissionId,
+  sideMissionPhoneJobList,
+  type SideMissionId,
+} from './sidemissions/sideMissionsData';
 import { LandStorySystem } from './landstory/LandStorySystem';
 import { LAND_MISSION_DEFS, LAND_MISSION_ORDER, LAND_STORY_START } from './landstory/landStoryData';
 import { getNextOpenLandMission, getLandStoryProgressText } from './landstory/landStoryCore';
@@ -1153,6 +1161,7 @@ async function boot(): Promise<void> {
   let missions: MissionSystem | null = null;
   let story: StoryDirector | null = null;
   let storyMissions: StoryMissionSystem | null = null;
+  let sideMissions: SideMissionSystem | null = null;
   let landStory: LandStorySystem | null = null;
   let navi: NaviSystem | null = null;
   // Werden nach der UI-/Missions-Erzeugung gesetzt; Platzhalter, da die Loop früh startet.
@@ -1203,6 +1212,7 @@ async function boot(): Promise<void> {
       missions?.fixedUpdate(dt);
       storyMissions?.fixedUpdate(dt);
       landStory?.fixedUpdate(dt);
+      sideMissions?.fixedUpdate(dt);
       jobs?.fixedUpdate(dt);
       jobs2?.fixedUpdate(dt);
     },
@@ -1435,6 +1445,7 @@ async function boot(): Promise<void> {
       missions?.update(dt);
       storyMissions?.update(dt);
       landStory?.update(dt);
+      sideMissions?.update(dt);
       jobs?.update(dt);
       jobs2?.update(dt);
       citylife?.update(dt);
@@ -1815,6 +1826,7 @@ async function boot(): Promise<void> {
     syncTimeUi();
     missions?.syncFromSave();
     storyMissions?.syncFromSave();
+    sideMissions?.syncFromSave();
     landStory?.syncFromSave();
     story?.syncFromSave();
     save.updateMissions({ active: null, checkpointIndex: 0 });
@@ -1898,6 +1910,7 @@ async function boot(): Promise<void> {
     // Aktive Mission aus dem Spielstand wiederherstellen (nicht vorher löschen).
     missions?.syncFromSave();
     storyMissions?.syncFromSave();
+    sideMissions?.syncFromSave();
     landStory?.syncFromSave();
     story?.syncFromSave();
     extras?.syncFromSave();
@@ -2118,6 +2131,8 @@ async function boot(): Promise<void> {
     const jobDbg = jobs?.getDebugState() ?? null;
     const jobInfo = jobs?.getActiveInfo() ?? null;
     const job2Info = jobInfo ? null : jobs2?.getActiveInfo() ?? null;
+    const sideDbg = sideMissions?.getDebugState() ?? null;
+    const sideActiveId = sideDbg?.activeId ?? null;
     const phoneJobs = [
       ...JOB_ORDER.map((id) => ({
         id,
@@ -2130,7 +2145,9 @@ async function boot(): Promise<void> {
         completedCount: jobDbg?.completedCounts[id] ?? 0,
       })),
       ...jobs2PhoneJobList(save.state.jobs2, job2Info?.id ?? null),
+      ...sideMissionPhoneJobList(save.state.sideMissions, sideActiveId),
     ];
+    const sideRuntime = sideActiveId && sideDbg ? sideDbg.runtime : null;
     const activeJob = jobInfo
       ? {
           id: jobInfo.id,
@@ -2151,7 +2168,20 @@ async function boot(): Promise<void> {
             timeLeftSec: job2Info.timeLeftSec > 0 ? job2Info.timeLeftSec : null,
             alarm: false,
           }
-        : null;
+        : sideActiveId && sideDbg
+          ? {
+              id: `${SIDE_MISSION_PHONE_PREFIX}${sideActiveId}`,
+              title: SIDE_MISSION_DEFS[sideActiveId].title,
+              objective: sideRuntime?.label ?? null,
+              progressText: sideRuntime?.hint ?? '',
+              progressFrac: sideRuntime
+                ? (sideRuntime.stepIndex + Math.min(1, sideRuntime.holdTargetSec > 0 ? sideRuntime.holdSec / sideRuntime.holdTargetSec : 0)) /
+                  Math.max(1, sideRuntime.stepTotal)
+                : 0,
+              timeLeftSec: sideDbg.timeLeftSec > 0 ? sideDbg.timeLeftSec : null,
+              alarm: false,
+            }
+          : null;
     const chapters = STORY_CHAPTERS.map((entry, index) => {
       const completed = isChapterCompleted(storyState, index);
       const unlocked = isChapterUnlocked(storyState, index);
@@ -2623,6 +2653,11 @@ async function boot(): Promise<void> {
     getPauseMissions: () => buildPauseMissions(),
     onCallCar: (specId) => callGarageCar(specId),
     onStartJob: (jobId) => {
+      if (jobId.startsWith(SIDE_MISSION_PHONE_PREFIX)) {
+        const id = jobId.slice(SIDE_MISSION_PHONE_PREFIX.length);
+        if (isSideMissionId(id)) sideMissions?.startMission(id);
+        return;
+      }
       if (jobId.startsWith('j2-')) {
         const id = jobId.slice(3);
         if (isJobs2JobId(id)) jobs2?.startJob(id as Jobs2JobId);
@@ -2632,7 +2667,7 @@ async function boot(): Promise<void> {
       jobs?.startJob(jobId as JobId);
     },
     onCancelJob: () => {
-      if (!jobs?.cancelJob()) jobs2?.cancelJob();
+      if (!jobs?.cancelJob() && !jobs2?.cancelJob()) sideMissions?.cancelMission();
     },
     onEmergencyCall: (service) => emergency?.call(service) ?? { ok: false, reason: 'unavailable' },
     onReplayChapter: (chapterIndex) => {
@@ -3156,7 +3191,7 @@ async function boot(): Promise<void> {
       interiors?.isBusy === true,
   });
 
-  // Story-Missionen Kapitel 4–6: eigener Zustandsautomat, Marker, Gegnerwellen, Entscheidungen.
+  // Story-Missionen Kapitel 4–8: eigener Zustandsautomat, Marker, Gegnerwellen, Entscheidungen.
   storyMissions = new StoryMissionSystem({
     scene: renderer.scene,
     bus,
@@ -3169,6 +3204,48 @@ async function boot(): Promise<void> {
     getGroundHeight: (x, z) => world.getGroundHeight(x, z),
     getActiveStoryMissionId: () => story?.getActiveStoryMissionId() ?? null,
     root: appElement,
+  });
+
+  // Wiederholbare Nebenmissionen (10 Aufträge über die Stadt): blockieren sich mit Story/Mission/Job.
+  sideMissions = new SideMissionSystem({
+    scene: renderer.scene,
+    bus,
+    input,
+    world,
+    player,
+    vehicles: vehicles.manager,
+    save,
+    root: appElement,
+    getGroundHeight: (x, z) => world.getGroundHeight(x, z),
+    isBlocked: () =>
+      storyMissions?.isActive() === true ||
+      story?.isStoryActive() === true ||
+      (missions?.getDebugState().activeId ?? null) !== null ||
+      landStory?.isActive() === true ||
+      jobs?.getDebugState().activeId !== null ||
+      jobs2?.isActive === true ||
+      shops?.isPanelOpen === true ||
+      autohaus?.isPanelOpen === true ||
+      interiors?.isBusy === true,
+    onCompleted: (id: SideMissionId, rewardCash: number) => {
+      if (rewardCash > 0) {
+        player.controller.addCash(rewardCash);
+        save.updatePlayer({ cash: player.controller.cash });
+        bus.emit('onCashTransaction', {
+          label: `Nebenmission: ${SIDE_MISSION_DEFS[id].title}`,
+          amount: rewardCash,
+          kind: 'reward',
+        });
+      }
+      const prev = save.state.sideMissions;
+      save.updateSideMissions({
+        completed: { ...prev.completed, [id]: (prev.completed[id] ?? 0) + 1 },
+        lastPlayed: id,
+      });
+      save.save('mission');
+      ui?.phoneUi?.refresh();
+    },
+    onPhoneRefresh: () => ui?.phoneUi?.refresh(),
   });
 
   // Nebenstory „Landluft“ rund um Kiefernbrunn (Start am Bauernhof, 8 Missionen, eigene Belohnungen).
@@ -3286,16 +3363,21 @@ async function boot(): Promise<void> {
     ui?.phoneUi?.refresh();
   };
 
-  // Story-Modus: 6 Kapitel, 5 Entscheidungen, 5 Enden. Speichert nur an Beat-Grenzen.
+  // Story-Modus: 8 Kapitel, 5 Entscheidungen, 5 Enden. Speichert nur an Beat-Grenzen.
   story = new StoryDirector({
     root: appElement,
     bus,
     save,
-    startMission: (missionId) => missions?.startMission(missionId) ?? false,
+    startMission: (missionId) => {
+      if (missions?.getDebugState().activeId !== null) return false;
+      sideMissions?.cancelMission();
+      return missions?.startMission(missionId) ?? false;
+    },
     isMissionActive: () => missions?.getDebugState().activeId !== null,
     startStoryMission: (missionId) => {
-      if (!missions?.getDebugState().activeId) return storyMissions?.startMission(missionId) ?? false;
-      return false;
+      if (missions?.getDebugState().activeId) return false;
+      sideMissions?.cancelMission();
+      return storyMissions?.startMission(missionId) ?? false;
     },
     isStoryMissionActive: () => storyMissions?.isActive() ?? false,
     getStoryMissionTarget: (missionId) => storyMissions?.getTarget(missionId) ?? null,
@@ -3322,13 +3404,18 @@ async function boot(): Promise<void> {
   });
 
   resolveNaviTarget = (): NavTarget | null => {
-    // Laufende Story-Mission (Kapitel 4–6) hat Vorrang: aktueller Schritt bzw. Zielwagen.
+    // Laufende Story-Mission (Kapitel 4–8) hat Vorrang: aktueller Schritt bzw. Zielwagen.
     if (storyMissions?.isActive()) {
       const storyMissionId = storyMissions.getActiveId();
       if (storyMissionId) {
         const target = storyMissions.getTarget(storyMissionId);
         if (target) return target;
       }
+    }
+    // Aktive Nebenmission (wiederholbar): aktueller Schritt.
+    if (sideMissions?.isActive()) {
+      const sideTarget = sideMissions.getNavTarget();
+      if (sideTarget) return sideTarget;
     }
     // Aktive Landluft-Mission hat Vorrang (aktueller Schritt bzw. Zielwagen).
     if (landStory?.isActive()) {
@@ -4158,6 +4245,12 @@ async function boot(): Promise<void> {
     missions,
     story,
     storyMissions,
+    sideMissions: {
+      getState: () => sideMissions?.getDebugState() ?? null,
+      start: (id: string) => (isSideMissionId(id) ? sideMissions?.startMission(id) ?? false : false),
+      cancel: () => sideMissions?.cancelMission(),
+      target: () => sideMissions?.getNavTarget() ?? null,
+    },
     landStory: {
       getState: () => landStory?.getDebugState() ?? null,
       start: (id: LandMissionId) => landStory?.startMission(id) ?? false,
@@ -4424,6 +4517,7 @@ async function boot(): Promise<void> {
     emergency?.dispose();
     missions?.dispose();
     storyMissions?.dispose();
+    sideMissions?.dispose();
     landStory?.dispose();
     story?.dispose();
     navi?.dispose();

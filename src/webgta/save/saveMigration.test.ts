@@ -24,12 +24,14 @@ class MemoryStorage implements StorageLike {
   }
 }
 
-test('SAVE_VERSION ist 2 und neue Spielstände enthalten den Story-Zustand', () => {
-  assert.equal(SAVE_VERSION, 2);
+test('SAVE_VERSION ist 3 und neue Spielstände enthalten Story-Zustand und Nebenmissionen', () => {
+  assert.equal(SAVE_VERSION, 3);
   const save = createDefaultSave(123);
-  assert.equal(save.version, 2);
+  assert.equal(save.version, 3);
   assert.deepEqual(save.story, createDefaultStoryState());
   assert.equal(save.garage.owned.includes('kestrel240'), true);
+  assert.equal(save.sideMissions.lastPlayed, null);
+  assert.equal(Object.keys(save.sideMissions.completed).length, 10);
 });
 
 test('Migration v1 → v2 erhält garage, tuning, carView und unbekannte Felder', () => {
@@ -73,7 +75,7 @@ test('Migration v1 → v2 erhält garage, tuning, carView und unbekannte Felder'
   const manager = new SaveManager({ storage, browserTimer: false });
   assert.equal(manager.status, 'ok');
   const loaded = manager.state;
-  assert.equal(loaded.version, 2);
+  assert.equal(loaded.version, 3);
   // Bekannte Felder bleiben erhalten.
   assert.equal(loaded.settings.carView, 'interior');
   assert.equal(loaded.settings.lookSensitivity, 'low');
@@ -96,10 +98,10 @@ test('Migration v1 → v2 erhält garage, tuning, carView und unbekannte Felder'
   assert.equal(loaded.story.completedBeats.includes('ch2-mission-shadow'), false);
   assert.equal(loaded.story.finished, false);
 
-  // Speichern schreibt Version 2 und behält unbekannte Felder auch danach.
+  // Speichern schreibt Version 3 und behält unbekannte Felder auch danach.
   manager.save('manual');
   const raw = JSON.parse(storage.getItem(SAVE_KEY) ?? '{}') as Record<string, unknown>;
-  assert.equal(raw.version, 2);
+  assert.equal(raw.version, 3);
   assert.deepEqual(raw.customModData, { version: 7, flags: ['a', 'b'] });
   assert.ok(raw.story);
   const reloaded = new SaveManager({ storage, browserTimer: false });
@@ -120,7 +122,7 @@ test('Migration eines v1-Stands mit laufendem Cursor auf erledigter Mission rüc
   assert.equal(story.beatIndex, 4);
 });
 
-test('migrateSave gibt bei unbekannter Version null zurück; v2 bleibt unverändert', () => {
+test('migrateSave gibt bei unbekannter Version null zurück; v2 wird auf v3 migriert', () => {
   assert.equal(migrateSave(null), null);
   assert.equal(migrateSave('kaputt'), null);
   assert.equal(migrateSave({ version: 42 }), null);
@@ -128,13 +130,23 @@ test('migrateSave gibt bei unbekannter Version null zurück; v2 bleibt unveränd
   const v2 = { version: 2, foo: 'bar', story: createDefaultStoryState() };
   const migrated = migrateSave(v2);
   assert.ok(migrated);
-  assert.equal(migrated!.version, 2);
+  assert.equal(migrated!.version, 3);
   assert.equal(migrated!.foo, 'bar');
+  assert.ok(migrated!.story);
+  assert.ok(migrated!.sideMissions);
+  // v2 mit vorhandenen Nebenmissions-Zählern behält diese.
+  const withSide = migrateSave({
+    version: 2,
+    sideMissions: { completed: { 'kurier-nacht': 2 }, lastPlayed: 'kurier-nacht' },
+  });
+  assert.ok(withSide);
+  assert.equal(withSide!.version, 3);
+  assert.equal((withSide!.sideMissions as { completed: Record<string, number> }).completed['kurier-nacht'], 2);
 });
 
 test('sanitizeSave behält unbekannte Felder und repariert den Story-Zustand', () => {
   const state = sanitizeSave({
-    version: 2,
+    version: 3,
     player: { cash: 77 },
     missions: { completed: ['shadow'] },
     story: { chapterIndex: 9, completedBeats: ['ch1-card', 'quatsch'], zusatz: true },
@@ -199,9 +211,12 @@ test('v2.9-Spielstand (Kapitel 1-3, altes Story-Feld) lädt weiter und bekommt K
   const manager = new SaveManager({ storage, browserTimer: false });
   assert.equal(manager.status, 'ok');
   const story = manager.state.story;
-  assert.equal(story.finished, true);
+  // Alte beendete Stände (6 Kapitel) bleiben erhalten und können Kapitel 7/8 weiterspielen.
+  assert.equal(story.finished, false);
+  assert.equal(story.started, true);
   assert.equal(story.ending, 'kronzeuge');
   assert.deepEqual(story.endingsSeen, ['kronzeuge']);
+  assert.equal(story.completedBeats.includes('ch4-card'), false);
   assert.deepEqual(story.completedStoryMissions, []);
   assert.deepEqual(story.skippedStoryMissions, []);
   assert.deepEqual(story.chapterTimesSec, {});

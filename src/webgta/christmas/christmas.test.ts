@@ -246,7 +246,7 @@ test('SaveManager: Weihnachtsfortschritt speichern, laden und beim Neustart zur√
   assert.equal(save.save('manual'), true);
 
   const raw = JSON.parse(storage.map.get(SAVE_KEY) ?? '{}') as { christmas?: unknown; version?: number };
-  assert.equal(raw.version, 2);
+  assert.equal(raw.version, 3);
   assert.deepEqual(raw.christmas, {
     collected: ['geschenk-markt', 'glocke-dorfplatz'],
     missionCompleted: true,

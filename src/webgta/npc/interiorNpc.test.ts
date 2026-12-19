@@ -155,7 +155,7 @@ test('Speichern: Innenraum-NPCs bleiben im npcs-Format (met/completed/gifts) unt
   assert.equal(save.save('manual'), true);
 
   const raw = JSON.parse(storage.getItem(SAVE_KEY)!) as { version?: number; npcs?: unknown };
-  assert.equal(raw.version, 2);
+  assert.equal(raw.version, 3);
   assert.deepEqual(raw.npcs, {
     met: ['in-auto-brandt', 'in-cafe-frieda'],
     completed: ['in-auto-brandt'],

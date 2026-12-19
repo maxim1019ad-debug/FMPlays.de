@@ -198,7 +198,7 @@ test('Landregion: Spielstand bleibt abwärtskompatibel und speichert Hofkisten',
   delete old.rural;
   const loadedOld = sanitizeSave(JSON.parse(JSON.stringify(old)));
   assert.deepEqual(loadedOld.rural.discovered, []);
-  assert.equal(loadedOld.version, 2);
+  assert.equal(loadedOld.version, 3);
   assert.equal(loadedOld.player.cash, fresh.player.cash, 'alte Spielerdaten bleiben erhalten');
   // Neuer Spielstand enthält das Feld.
   assert.deepEqual(fresh.rural.discovered, []);

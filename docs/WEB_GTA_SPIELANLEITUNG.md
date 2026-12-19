@@ -2165,3 +2165,28 @@ keine Fahndung, keine Events, kein Teleport.
 - **Ehrliche Grenze:** Die Ausschnitte sind Stimmproben je Figur und **nicht wörtlich**
   auf den Spieltext synchronisiert. Ohne eigene Sprachaufnahmen (oder bezahlte/KI-Stimmen)
   ist eine lippensynchrone Vertonung der vielen Story-Texte ohne Server nicht möglich.
+
+## Story Kapitel 7–8 und wiederholbare Nebenmissionen (ab v5.1)
+
+### Kapitel 7: Stille Beute
+- **Verfolgungsjagd** (`ch7-verfolgung`): Vom Marktplatz Altstadt fährst du mit dem Kestrel 240 hinter dem Kurier her bis zum Hafenkai. Bleib näher als 36 m dran.
+- **Stiller Einbruch** (`ch7-einbruch`): Am Lagerhaus Hafenkai schleichst du unentdeckt zum Hintereingang und öffnest den Schlüsselschrank (4 s). Bei Fahndung ≥ 1 Stern ist der Einbruch sofort gescheitert.
+- **Ab durch die Nacht** (`ch7-flucht`): Mit Fahndung zum Tarnort bei Aurora Park fahren und die Sterne abkühlen lassen.
+- Belohnungen: 1.700 $, 1.900 $, 2.100 $. Kapitel 8 wird nach Abschluss von Kapitel 7 frei.
+
+### Kapitel 8: Showdown an der Wache
+- **Fahndung** (`ch8-fahndung`): Mit dem Vipera RS unter hoher Fahndung (65 Hitze) zum Marktplatz Altstadt durchkommen.
+- **Showdown an der Wache** (`ch8-showdown`): Zwei Gegnerwellen vor der Polizeiwache Altstadt aufhalten, danach Entscheidung `finale8`: **Stellen**, **Deal aushandeln** oder **Fliehen**.
+- Belohnungen: 2.300 $, 2.500 $. Danach Kapitelabschluss und Enden-Galerie wie bisher (die Enden hängen weiter an den Entscheidungen aus Kapitel 2/3/6).
+- In allen Story-Missionen bleibt die freilaufende Polizei aus (`PoliceSystem.setStoryWorld`), nur die Skript-Fahndung der Flucht-Schritte aktiviert Sterne.
+
+### Zehn wiederholbare Nebenmissionen
+- Aufträge über die Stadt verteilt: **Nachtkurier** (Neon Heights → Lagune), **Abschleppen** (Eisenkai → Schrauberei), **Personenschutz** (Grand Lagoon → Palmenhain), **Foto-Auftrag** (Palmenhain, Neon Strip, Altstadt), **Wettlauf Hafen** (4 Checkpoints), **Lieferschein Altstadt** (Markt → Wache), **Pannenhilfe** (Südallee), **Stadtführer** (Innenstadt/Palmenhain), **Rennen Neon Strip** (Checkpoints), **Beobachtung**.
+- Jede Mission hat einen farbigen Startmarker mit Hinweis „E: … starten“ (oder Tippen auf dem Handy), kurze Dialoge von Kontakt und Abschluss, Zeitlimit und Bezahlung (200–520 $). Der Start geht auch im Handy unter **Missionen**.
+- Wiederholbar: Nach Erfolg, Fehlschlag oder Abbruch kann dieselbe Mission neu gestartet werden; die Zähler stehen additiv unter `sideMissions` im Spielstand.
+- Kein Konflikt mit der Story: Während Story, Story-Mission, Mission, Job oder Landluft läuft, blockiert der Start; startet eine Story-Mission, wird eine laufende Nebenmission abgebrochen.
+
+### Speicherstand (SAVE_VERSION 3)
+- `SAVE_VERSION` ist jetzt **3**. Alte Spielstände mit Version 1 oder 2 werden beim Laden migriert und behalten alle Felder (unbekannte Felder bleiben erhalten).
+- Alte beendete Spielstände (Kapitel 1–6) bleiben mit ihrem Ende und der Enden-Galerie erhalten und setzen mit Kapitel 7 fort.
+- Build und Tests (v5.1): `npm run build` grün, `npm test` **830/830** grün (inkl. 8 neuer Nebenmissions-Tests und neuer Kapitel-7/8-Tests).

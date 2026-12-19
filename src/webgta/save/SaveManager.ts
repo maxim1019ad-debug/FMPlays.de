@@ -85,11 +85,16 @@ import {
   sanitizeMinigamesSave,
   type MinigamesSave,
 } from '../minigames/minigamesData';
+import {
+  createDefaultSideMissionsSave,
+  sanitizeSideMissionsSave,
+  type SideMissionsSave,
+} from '../sidemissions/sideMissionsData';
 
 /** LocalStorage-Schlüssel laut Inhalte-Plan. */
 export const SAVE_KEY = 'nebelhafen.save.v1';
-/** Version 2: Story-Modus (story-Feld) + Pflicht-Migration von Version 1. */
-export const SAVE_VERSION = 2;
+/** Version 3: wiederholbare Nebenmissionen (sideMissions) + Migration von Version 1/2. */
+export const SAVE_VERSION = 3;
 /** Bisheriger Einstellungs-Schlüssel (Preset) – bleibt für Abwärtskompatibilität erhalten. */
 export const LEGACY_SETTINGS_KEY = 'webgta.settings.v1';
 /** Früherer separater Wetter-Schlüssel; wird beim Laden einmalig ins Save übernommen. */
@@ -467,6 +472,8 @@ export interface GameSave {
   gangs: GangSave;
   /** Freizeit-Mini-Spiele (additiv, ab v4.6): Rekorde, Einsätze/Gewinne, Arcade-Highscores. */
   minigames: MinigamesSave;
+  /** Wiederholbare Nebenmissionen (additiv, ab v5.1, SAVE_VERSION 3): Zähler je Auftrag. */
+  sideMissions: SideMissionsSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -791,13 +798,15 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     landStory: createDefaultLandStorySave(),
     gangs: createDefaultGangSave(),
     minigames: createDefaultMinigamesSave(),
+    sideMissions: createDefaultSideMissionsSave(),
   };
 }
 
 /**
- * Pflicht-Migration: bringt ältere Spielstände auf SAVE_VERSION 2.
+ * Pflicht-Migration: bringt ältere Spielstände auf SAVE_VERSION 3.
  * Unbekannte Felder (z. B. garage, tuning, carView oder spätere Erweiterungen)
- * bleiben vollständig erhalten. Version 1 bekommt das Story-Feld; bereits
+ * bleiben vollständig erhalten. Version 1 und 2 bekommen Story-Feld und
+ * additive Nebenmissions-Daten; bereits
  * erledigte Missionen werden als erledigte Beats übernommen.
  * Gibt null zurück, wenn die Version unbekannt ist.
  */
@@ -805,7 +814,7 @@ export function migrateSave(raw: unknown): Record<string, unknown> | null {
   if (!isRecord(raw)) return null;
   const version = raw.version;
   if (version === SAVE_VERSION) return { ...raw };
-  if (version === 1) {
+  if (version === 1 || version === 2) {
     const missionsRaw = asRecord(raw.missions);
     const completed = Array.isArray(missionsRaw.completed)
       ? missionsRaw.completed.filter((item): item is string => typeof item === 'string')
@@ -814,6 +823,7 @@ export function migrateSave(raw: unknown): Record<string, unknown> | null {
       ...raw,
       version: SAVE_VERSION,
       story: migrateStorySave(raw.story, completed),
+      sideMissions: sanitizeSideMissionsSave(asRecord(raw).sideMissions),
     };
   }
   return null;
@@ -1067,6 +1077,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const gangs: GangSave = sanitizeGangSave(root.gangs);
   // Freizeit-Mini-Spiele (additiv, ab v4.6): alte Spielstände bekommen Standardwerte.
   const minigames: MinigamesSave = sanitizeMinigamesSave(root.minigames);
+  // Nebenmissionen (additiv, ab v5.1 / SAVE_VERSION 3): alte Spielstände bekommen Zähler 0.
+  const sideMissions: SideMissionsSave = sanitizeSideMissionsSave(root.sideMissions);
 
   // Ausrüstung + Waffen-Upgrades (additiv): alte Spielstände bekommen leere Listen.
   const equipmentRaw = asRecord(root.equipment);
@@ -1130,6 +1142,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     landStory,
     gangs,
     minigames,
+    sideMissions,
   };
 }
 
@@ -1471,6 +1484,7 @@ export class SaveManager {
     this.current.stats.wantedEscapes = 0;
     this.current.jobs2 = createDefaultJobs2Save();
     this.current.minigames = createDefaultMinigamesSave();
+    this.current.sideMissions = createDefaultSideMissionsSave();
   }
 
   /** Garagen-Daten (gekauft + eingelagert) additiv aktualisieren. */
@@ -1638,6 +1652,11 @@ export class SaveManager {
   /** Aktualisiert die Nebenjobs Runde 2 (Stufen, Zertifikate, Aufträge) additiv. */
   updateJobs2(jobs2: Jobs2Save): void {
     this.current.jobs2 = sanitizeJobs2Save(jobs2);
+  }
+
+  /** Aktualisiert die wiederholbaren Nebenmissionen additiv. */
+  updateSideMissions(sideMissions: SideMissionsSave): void {
+    this.current.sideMissions = sanitizeSideMissionsSave(sideMissions);
   }
 
   /** Übernimmt den Story-Zustand (wird nur an Beat-Grenzen aufgerufen). */

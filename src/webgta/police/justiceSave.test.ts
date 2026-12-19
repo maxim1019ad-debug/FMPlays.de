@@ -23,7 +23,7 @@ class MemoryStorage implements StorageLike {
 }
 
 test('Save: justice ist additiv und alte v2.8-Spielstände laden weiter', () => {
-  assert.equal(SAVE_VERSION, 2);
+  assert.equal(SAVE_VERSION, 3);
   assert.equal(SAVE_KEY, 'nebelhafen.save.v1');
   const fresh = createDefaultSave();
   assert.equal(fresh.justice.arrests, 0);

@@ -90,8 +90,8 @@ function runMissionToEnd(id: StoryMissionId): { out: StoryMissionSignal[]; core:
   return { out, core };
 }
 
-test('Jede der 17 Story-Missionen läuft über die Zustandsmaschine bis zum Erfolg', () => {
-  assert.equal(STORY_MISSION_ORDER.length, 17);
+test('Jede der 22 Story-Missionen läuft über die Zustandsmaschine bis zum Erfolg', () => {
+  assert.equal(STORY_MISSION_ORDER.length, 22);
   for (const id of STORY_MISSION_ORDER) {
     const def = STORY_MISSION_DEFS[id];
     const { out, core } = runMissionToEnd(id);

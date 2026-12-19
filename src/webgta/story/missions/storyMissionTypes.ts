@@ -23,7 +23,14 @@ export type StoryMissionId =
   | 'ch6-kronenturm'
   | 'ch6-heli-flucht'
   | 'ch6-lagunenflucht'
-  | 'ch6-letzte-entscheidung';
+  | 'ch6-letzte-entscheidung'
+  // Kapitel 7 – Stille Beute (Altstadt / Hafenkai)
+  | 'ch7-verfolgung'
+  | 'ch7-einbruch'
+  | 'ch7-flucht'
+  // Kapitel 8 – Showdown an der Wache (Fahndung & letzte Entscheidung)
+  | 'ch8-fahndung'
+  | 'ch8-showdown';
 
 export type StoryObjectiveKind =
   | 'reach'
@@ -142,7 +149,7 @@ export interface StoryMissionStart {
 
 export interface StoryMissionDef {
   id: StoryMissionId;
-  /** Kapitelnummer 4, 5 oder 6. */
+  /** Kapitelnummer 4–8. */
   chapter: number;
   contactId: string;
   contactName: string;

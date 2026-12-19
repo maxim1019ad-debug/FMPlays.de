@@ -22,7 +22,7 @@ import type {
 
 export type { StoryState } from './storyTypes';
 
-const DECISION_IDS: readonly StoryDecisionId[] = ['kalle', 'finale', 'anklage', 'verrat', 'finale6'];
+const DECISION_IDS: readonly StoryDecisionId[] = ['kalle', 'finale', 'anklage', 'verrat', 'finale6', 'finale8'];
 const ENDING_IDS: readonly StoryEndingId[] = STORY_ENDING_ORDER;
 const DECISION_OPTION_IDS: Readonly<Record<StoryDecisionId, readonly StoryDecisionOptionId[]>> = {
   kalle: ['decken', 'verpfeifen'],
@@ -30,9 +30,10 @@ const DECISION_OPTION_IDS: Readonly<Record<StoryDecisionId, readonly StoryDecisi
   anklage: ['buergermeister', 'kommissar', 'vince'],
   verrat: ['vince-warnen', 'vince-ausliefern', 'selbst-kassieren'],
   finale6: ['stellen', 'krone', 'flucht'],
+  finale8: ['stellen', 'deal', 'flucht'],
 };
 /** Entscheidungen aus den Story-Missionen (Kapitel 4–6). */
-const MISSION_DECISION_IDS: readonly StoryDecisionId[] = ['anklage', 'verrat', 'finale6'];
+const MISSION_DECISION_IDS: readonly StoryDecisionId[] = ['anklage', 'verrat', 'finale6', 'finale8'];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -568,9 +569,18 @@ export function sanitizeStoryState(raw: unknown, completedMissions: readonly str
 
   state = markCompletedMissions(state, completedMissions);
 
-  if (!finished) {
+  if (state.finished) {
+    // Alter Spielstand, der vor den additiven Kapiteln 7–8 beendet wurde:
+    // Ende und Galerie bleiben erhalten, die Story läuft aber additiv weiter.
+    const done = new Set(state.completedBeats);
+    const allDone = getAllBeatIds().every((beatId) => done.has(beatId));
+    if (allDone) return state;
+    state = { ...state, finished: false, started: true, chapterIndex: 0, beatIndex: 0 };
+  }
+
+  {
     let cursor: Cursor;
-    if (cursorIsValid(chapterIndex, beatIndex)) {
+    if (cursorIsValid(chapterIndex, beatIndex) && !finished) {
       cursor = { chapterIndex, beatIndex };
     } else {
       // Alte Spielstände (z. B. Kapitel 3 beendet, vor Einführung von Kapitel 4–6):

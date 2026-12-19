@@ -4,11 +4,12 @@ import type { StoryMissionId, StoryRewardWeaponId } from './missions/storyMissio
 /**
  * Web-GTA-Story-Modus: reine Typen (ohne Three/DOM, dadurch testbar).
  * Kapitel 1–3 (Neon Bay) und Kapitel 4–6 (Altstadt, Neon Strip, Lindenpark).
- * Entscheidungen: kalle, finale (Kapitel 2/3) sowie anklage, verrat, finale6 (Kapitel 4–6).
+ * Entscheidungen: kalle, finale (Kapitel 2/3) sowie anklage, verrat, finale6 (Kapitel 4–6) und finale8 (Kapitel 8).
+ * Kapitel 7–8 (Stille Beute, Showdown an der Wache) sind additiv ergänzt.
  */
 
 export type StoryEndingId = 'kronzeuge' | 'neon-koenig' | 'nachtfalter' | 'kronenwaechter' | 'lagunenlegende';
-export type StoryDecisionId = 'kalle' | 'finale' | 'anklage' | 'verrat' | 'finale6';
+export type StoryDecisionId = 'kalle' | 'finale' | 'anklage' | 'verrat' | 'finale6' | 'finale8';
 export type StoryDecisionOptionId =
   | 'decken'
   | 'verpfeifen'
@@ -21,7 +22,8 @@ export type StoryDecisionOptionId =
   | 'vince-warnen'
   | 'vince-ausliefern'
   | 'selbst-kassieren'
-  | 'stellen';
+  | 'stellen'
+  | 'deal';
 export type StoryBeatKind =
   | 'chapterCard'
   | 'dialogue'

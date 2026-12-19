@@ -247,7 +247,7 @@ test('Spielstand speichert Handy additiv und alte Spielstände laden weiter', ()
   });
   assert.equal(save.save('phone'), true);
   const raw = JSON.parse(storage.data.get(SAVE_KEY)!) as { version?: number; phone?: unknown };
-  assert.equal(raw.version, 2);
+  assert.equal(raw.version, 3);
   assert.ok(raw.phone);
 
   const again = new SaveManager({ storage, now: () => 2000, browserTimer: false });
@@ -272,7 +272,7 @@ test('Spielstand speichert Handy additiv und alte Spielstände laden weiter', ()
   assert.deepEqual(oldManager.state.phone, createDefaultPhoneSave());
 });
 
-test('Kapitel 4-6: neue Kontakte Ida und Vince, Kapitel-Nachrichten und Story-Missions-SMS', () => {
+test('Kapitel 4-8: neue Kontakte Ida und Vince, Kapitel-Nachrichten und Story-Missions-SMS', () => {
   assert.equal(PHONE_STORY_CONTACTS.ida.name, 'Kommissarin Ida Kern');
   assert.equal(PHONE_STORY_CONTACTS.vince.name, 'Vince Marlow');
   assert.equal(PHONE_STORY_CONTACTS.ida.role.includes('Altstadt'), true);
@@ -287,9 +287,15 @@ test('Kapitel 4-6: neue Kontakte Ida und Vince, Kapitel-Nachrichten und Story-Mi
   const ch6 = storyChapterScript(5)!;
   assert.ok(ch6.text.includes('Kapitel 6'));
   assert.equal(ch6.threadId, 'ida');
-  const end = storyChapterScript(6)!;
+  const ch7 = storyChapterScript(6)!;
+  assert.ok(ch7.text.includes('Kapitel 7'));
+  assert.equal(ch7.threadId, 'ida');
+  const ch8 = storyChapterScript(7)!;
+  assert.ok(ch8.text.includes('Kapitel 8'));
+  assert.equal(ch8.threadId, 'ida');
+  const end = storyChapterScript(8)!;
   assert.equal(end.id, 'm:chapter:ende');
-  assert.equal(storyChapterScript(7), null);
+  assert.equal(storyChapterScript(9), null);
 
   const missions = [
     'ch4-fluesterpost',
@@ -309,6 +315,11 @@ test('Kapitel 4-6: neue Kontakte Ida und Vince, Kapitel-Nachrichten und Story-Mi
     'ch6-heli-flucht',
     'ch6-lagunenflucht',
     'ch6-letzte-entscheidung',
+    'ch7-verfolgung',
+    'ch7-einbruch',
+    'ch7-flucht',
+    'ch8-fahndung',
+    'ch8-showdown',
   ] as const;
   for (const id of missions) {
     const start = storyMissionStartedScripts(id);

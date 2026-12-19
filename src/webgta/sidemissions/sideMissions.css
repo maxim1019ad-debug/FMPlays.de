@@ -1,0 +1,121 @@
+/* Nebenmissionen (ab v5.1): Start-Hinweis und HUD-Panel. */
+
+.wg-side-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 22%;
+  transform: translateX(-50%);
+  z-index: 29;
+  appearance: none;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 210, 63, 0.65);
+  background: rgba(16, 14, 6, 0.9);
+  color: #fff7e0;
+  font-family: var(--wg-font, "Segoe UI", system-ui, sans-serif);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  max-width: calc(100vw - 28px);
+  text-align: center;
+}
+
+.wg-side-hint[hidden] {
+  display: none;
+}
+
+.wg-side-panel {
+  --side-accent: #ffd23f;
+  position: absolute;
+  top: max(74px, calc(env(safe-area-inset-top) + 64px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 28;
+  min-width: 220px;
+  max-width: calc(100vw - 150px);
+  padding: 7px 12px 8px;
+  border-radius: 12px;
+  border: 1px solid var(--side-accent);
+  background: rgba(14, 12, 6, 0.88);
+  color: #f6fbff;
+  font-family: var(--wg-font, "Segoe UI", system-ui, sans-serif);
+  text-align: left;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  pointer-events: auto;
+}
+
+.wg-side-panel[hidden] {
+  display: none;
+}
+
+.wg-side-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wg-side-panel__title {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--side-accent);
+  text-transform: uppercase;
+}
+
+.wg-side-panel__timer {
+  font-family: var(--wg-mono, ui-monospace, monospace);
+  font-weight: 700;
+  font-size: 15px;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.wg-side-panel__abort {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.35);
+  color: #ffe9e9;
+  font: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 5px 9px;
+  min-height: 28px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.wg-side-panel__step {
+  margin-top: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.wg-side-panel__hint {
+  margin-top: 2px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: rgba(235, 245, 255, 0.82);
+}
+
+.wg-side-panel__dialogue {
+  margin-top: 5px;
+  padding-top: 5px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  font-size: 11px;
+  line-height: 1.35;
+  color: #ffeab3;
+}
+
+.wg-side-panel__dialogue:empty {
+  display: none;
+}

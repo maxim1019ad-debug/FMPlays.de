@@ -20,6 +20,8 @@ import type {
  * Kapitel 4: Kronen und Kugeln – Altstadt Kronenviertel (Kommissarin Ida Kern).
  * Kapitel 5: Neon Strip – Casino, Rennen, Vince (Vince Marlow).
  * Kapitel 6: Finale Lindenpark – Stadion, Kronenturm, Lagune, mehrere Enden.
+ * Kapitel 7: Stille Beute – Verfolgungsjagd und stiller Einbruch am Hafenkai.
+ * Kapitel 8: Showdown an der Wache – Fahndung, Showdown mit der Polizei und letzte Entscheidung.
  */
 
 export const STORY_CHAPTERS: readonly StoryChapter[] = [
@@ -761,10 +763,263 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         kind: 'chapterSummary',
         chapterLabel: 'Kapitel 6',
         title: 'Finale Lindenpark',
+        text: 'Kapitel 6 abgeschlossen. Eine letzte Spur führt zurück in die Altstadt und an den Hafenkai.',
+      },
+    ],
+  },
+  {
+    id: 'stille-beute',
+    number: 7,
+    title: 'Stille Beute',
+    subtitle: 'Eine Verfolgung, ein Einbruch, keine Zeugen.',
+    beats: [
+      {
+        id: 'ch7-card',
+        kind: 'chapterCard',
+        chapterLabel: 'Kapitel 7',
+        title: 'Stille Beute',
+        subtitle: 'Erst jagen, dann schleichen – ganz leise.',
+        durationSec: 3,
+      },
+      {
+        id: 'ch7-ida-intro',
+        kind: 'dialogue',
+        speaker: 'Kommissarin Ida Kern',
+        portrait: 'IK',
+        lines: [
+          'Ein Kurier fährt mit einem gestohlenen Schlüssel vom Marktplatz zum Hafenkai.',
+          'Bleib an ihm dran – er führt uns direkt zum Lagerhaus. Und danach wird es still.',
+        ],
+        camera: {
+          id: 'cam-ch7-intro',
+          durationSec: 6,
+          from: { x: -150, y: 14, z: -704, tx: -100, ty: 2, tz: -668 },
+          to: { x: -88, y: 7, z: -688, tx: -100, ty: 1.5, tz: -668 },
+        },
+      },
+      {
+        id: 'ch7-ida-radio',
+        kind: 'radio',
+        speaker: 'Ida Kern',
+        channel: 'FUNK',
+        lines: [
+          'Der Kurier startet am Marktplatz in Richtung Hafenkai. Verliere ihn nicht aus den Augen.',
+          'Fahr nah genug dran, aber mach kein Aufsehen. Die Streifen schauen genau hin.',
+        ],
+        camera: {
+          id: 'cam-ch7-chase',
+          durationSec: 5,
+          from: { x: -28, y: 12, z: -626, tx: -40, ty: 1.5, tz: -680 },
+          to: { x: -64, y: 6, z: -650, tx: -40, ty: 1.5, tz: -680 },
+        },
+      },
+      {
+        id: 'ch7-mission-verfolgung',
+        kind: 'storyMission',
+        missionId: 'ch7-verfolgung',
+        title: 'Verfolgungsjagd',
+        briefing: 'Verfolg den Kurier vom Marktplatz bis zum Hafenkai – bleib dran, ohne ihn zu verlieren.',
+      },
+      {
+        id: 'ch7-reward-verfolgung',
+        kind: 'reward',
+        title: 'Belohnung: Verfolgungsjagd',
+        text: 'Der Kurier hat den Schlüssel im Lagerhaus Hafenkai versteckt. Jetzt wird es leise.',
+        cash: 1700,
+      },
+      {
+        id: 'ch7-mara-radio',
+        kind: 'radio',
+        speaker: 'Mara',
+        channel: 'FUNK',
+        lines: [
+          'Das Lagerhaus am Hafenkai ist bewacht. Ein Alarm und der ganze Einbruch ist geplatzt.',
+          'Schleich rein, öffne den Schrank und verschwinde, ohne dass dich jemand sieht.',
+        ],
+        camera: {
+          id: 'cam-ch7-break',
+          durationSec: 5,
+          from: { x: -206, y: 12, z: 584, tx: -244, ty: 2, tz: 552 },
+          to: { x: -226, y: 6, z: 566, tx: -244, ty: 1.5, tz: 552 },
+        },
+      },
+      {
+        id: 'ch7-mission-einbruch',
+        kind: 'storyMission',
+        missionId: 'ch7-einbruch',
+        title: 'Stiller Einbruch',
+        briefing: 'Schleich ins Lagerhaus am Hafenkai, öffne den Schrank und komm unentdeckt wieder raus.',
+      },
+      {
+        id: 'ch7-reward-einbruch',
+        kind: 'reward',
+        title: 'Belohnung: Stiller Einbruch',
+        text: 'Der Schlüssel ist deiner, kein Alarm, keine Zeugen. Doch draußen werden die Lichter mehr.',
+        cash: 1900,
+      },
+      {
+        id: 'ch7-ida-radio2',
+        kind: 'radio',
+        speaker: 'Ida Kern',
+        channel: 'FUNK',
+        lines: [
+          'Die Fahndung ist wach! Bring den Schlüssel zum Tarnort bei Aurora Park.',
+          'Schüttle die Streifen ab, bevor sie dich in der Altstadt einkreisen.',
+        ],
+      },
+      {
+        id: 'ch7-mission-flucht',
+        kind: 'storyMission',
+        missionId: 'ch7-flucht',
+        title: 'Ab durch die Nacht',
+        briefing: 'Bring den Schlüssel unter Fahndungsdruck zum Tarnort bei Aurora Park.',
+      },
+      {
+        id: 'ch7-reward-flucht',
+        kind: 'reward',
+        title: 'Belohnung: Flucht',
+        text: 'Der Wagen steht am Tarnort. Der Schlüssel öffnet mehr als nur ein Lager.',
+        cash: 2100,
+      },
+      {
+        id: 'ch7-outro',
+        kind: 'dialogue',
+        speaker: 'Kommissarin Ida Kern',
+        portrait: 'IK',
+        lines: [
+          'Der Schlüssel passt zur Polizeiwache Altstadt. Dort wartet der Ursprung von allem.',
+          'Wenn du wirklich ein Ende willst, dann ist es Zeit für einen Showdown.',
+        ],
+        camera: {
+          id: 'cam-ch7-outro',
+          durationSec: 5,
+          from: { x: 260, y: 10, z: -264, tx: 280, ty: 2, tz: -280 },
+          to: { x: 272, y: 5, z: -272, tx: 280, ty: 1.5, tz: -280 },
+        },
+      },
+      {
+        id: 'ch7-summary',
+        kind: 'chapterSummary',
+        chapterLabel: 'Kapitel 7',
+        title: 'Stille Beute',
+        text: 'Kapitel 7 abgeschlossen. Der Schlüssel führt direkt zur Polizeiwache Altstadt.',
+      },
+    ],
+  },
+  {
+    id: 'showdown',
+    number: 8,
+    title: 'Showdown an der Wache',
+    subtitle: 'Fahndung, Showdown und eine letzte Entscheidung.',
+    beats: [
+      {
+        id: 'ch8-card',
+        kind: 'chapterCard',
+        chapterLabel: 'Kapitel 8',
+        title: 'Showdown an der Wache',
+        subtitle: 'Die Fahndung läuft heiß. Die Nacht hat keine Ausreden mehr.',
+        durationSec: 3,
+      },
+      {
+        id: 'ch8-ida-intro',
+        kind: 'dialogue',
+        speaker: 'Kommissarin Ida Kern',
+        portrait: 'IK',
+        lines: [
+          'Vor der Wache sammeln sich meine eigenen Leute – jemand hat sie gegen dich aufgehetzt.',
+          'Die Fahndung läuft auf Hochtouren. Wir treffen uns am Marktplatz und kämpfen uns bis zur Wache durch.',
+        ],
+        camera: {
+          id: 'cam-ch8-intro',
+          durationSec: 6,
+          from: { x: -110, y: 14, z: -704, tx: -70, ty: 2, tz: -668 },
+          to: { x: -68, y: 7, z: -686, tx: -70, ty: 1.5, tz: -668 },
+        },
+      },
+      {
+        id: 'ch8-ida-radio',
+        kind: 'radio',
+        speaker: 'Ida Kern',
+        channel: 'FUNK',
+        lines: [
+          'Die Fahndung ist heiß. Bring Abstand zwischen dich und die Streifen.',
+          'Komm mit dem Wagen zum Marktplatz Altstadt – hier ist der Treffpunkt.',
+        ],
+        camera: {
+          id: 'cam-ch8-fahndung',
+          durationSec: 5,
+          from: { x: -252, y: 13, z: 536, tx: -240, ty: 2, tz: 560 },
+          to: { x: -242, y: 6, z: 548, tx: -240, ty: 1.5, tz: 560 },
+        },
+      },
+      {
+        id: 'ch8-mission-fahndung',
+        kind: 'storyMission',
+        missionId: 'ch8-fahndung',
+        title: 'Fahndung',
+        briefing: 'Entkomme der Fahndung und bring dich zum Marktplatz Altstadt.',
+      },
+      {
+        id: 'ch8-reward-fahndung',
+        kind: 'reward',
+        title: 'Belohnung: Fahndung',
+        text: 'Du hast die Streifen abgehängt. Am Marktplatz wartet Ida mit einem Plan.',
+        cash: 2300,
+      },
+      {
+        id: 'ch8-ida-radio2',
+        kind: 'radio',
+        speaker: 'Ida Kern',
+        channel: 'FUNK',
+        lines: [
+          'Vor der Wache warten sie in zwei Wellen. Hol dir Deckung und halte durch.',
+          'Danach musst du entscheiden, wie diese Nacht endet.',
+        ],
+        camera: {
+          id: 'cam-ch8-showdown',
+          durationSec: 5,
+          from: { x: 96, y: 14, z: -690, tx: 150, ty: 2, tz: -668 },
+          to: { x: 128, y: 7, z: -678, tx: 150, ty: 1.5, tz: -668 },
+        },
+      },
+      {
+        id: 'ch8-mission-showdown',
+        kind: 'storyMission',
+        missionId: 'ch8-showdown',
+        title: 'Showdown an der Wache',
+        briefing: 'Stell dich der Polizei vor der Wache Altstadt, halte durch und triff deine letzte Entscheidung.',
+      },
+      {
+        id: 'ch8-reward-showdown',
+        kind: 'reward',
+        title: 'Belohnung: Showdown',
+        text: 'Der Platz vor der Wache ist still. Deine Entscheidung gilt.',
+        cash: 2500,
+      },
+      {
+        id: 'ch8-outro',
+        kind: 'dialogue',
+        speaker: 'Mara',
+        lines: [
+          'Egal wie du dich entschieden hast: Neon Bay wird sich an dich erinnern.',
+          'Die Nacht ist vorbei. Sieh dir an, welches Ende du erreicht hast.',
+        ],
+        camera: {
+          id: 'cam-ch8-outro',
+          durationSec: 5,
+          from: { x: 190, y: 11, z: -660, tx: 169, ty: 2, tz: -680 },
+          to: { x: 178, y: 6, z: -670, tx: 169, ty: 1.5, tz: -680 },
+        },
+      },
+      {
+        id: 'ch8-summary',
+        kind: 'chapterSummary',
+        chapterLabel: 'Kapitel 8',
+        title: 'Showdown an der Wache',
         text: 'Alle Kapitel abgeschlossen. Sieh dir an, welches Ende du erreicht hast.',
       },
       {
-        id: 'ch6-ending',
+        id: 'ch8-ending',
         kind: 'ending',
       },
     ],
