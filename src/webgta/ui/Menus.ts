@@ -260,6 +260,7 @@ function settingsHtml(): string {
       <div class="wg-menu-field">
         <span class="wg-menu-label">Grafik</span>
         <div class="wg-menu-row wg-menu-row--presets" role="group" aria-label="Grafik-Stufe">${presetButtonsHtml()}</div>
+        <p class="wg-preset-auto-note" hidden></p>
       </div>
       <div class="wg-menu-field">
         <label class="wg-menu-label">Gesamtlautstärke <span class="wg-vol-value">70 %</span></label>
@@ -506,6 +507,14 @@ export class Menus {
     }
 
     this.wireEvents(callbacks);
+  }
+
+  /** Hinweis zur automatischen Grafik-Empfehlung beim ersten Start (null = ausblenden). */
+  setPresetAutoNote(text: string | null): void {
+    for (const el of Array.from(this.root.querySelectorAll<HTMLParagraphElement>('.wg-preset-auto-note'))) {
+      el.textContent = text ?? '';
+      el.hidden = !text;
+    }
   }
 
   showStart(hasSave: boolean): void {

@@ -57,6 +57,8 @@ export interface GameUiOptions {
   loop: GameLoop;
   save: SaveManager;
   initialPreset: GraphicsPresetName;
+  /** Hinweis zur automatischen Grafik-Empfehlung beim ersten Start (optional). */
+  presetAutoNote?: string | null;
   applyPreset(preset: GraphicsPresetName): void;
   /** Optional: Touch-Erkennung überschreiben. */
   touchDevice?: boolean;
@@ -476,6 +478,7 @@ export class GameUi {
     this.loop.pause();
     this.menus.showStart(this.save.hasSave());
     this.menus.setSettings({ ...settings, preset: options.initialPreset });
+    this.menus.setPresetAutoNote(options.presetAutoNote ?? null);
   }
 
   get isPlaying(): boolean {
@@ -780,6 +783,8 @@ export class GameUi {
   private changePreset(preset: GraphicsPresetName): void {
     this.save.updateSettings({ preset });
     this.save.save('settings');
+    // Ab jetzt ist die Stufe manuell gewählt – Hinweis zur Auto-Empfehlung ausblenden.
+    this.menus.setPresetAutoNote(null);
     // Renderer informiert über onPresetChange → syncSettingsUi.
     this.applyPresetCallback(preset);
     this.menus.setSettings(this.save.state.settings);

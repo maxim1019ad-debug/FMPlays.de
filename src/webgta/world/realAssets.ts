@@ -47,6 +47,8 @@ export interface RealTextureLoadOptions {
   /** Maximale Kantenlänge in Pixeln (Preset). */
   maxSize: number;
   anisotropy: number;
+  /** Wird nach jeder fertigen Textur aufgerufen (für den Ladefortschritt). */
+  onEach?: (done: number, total: number) => void;
 }
 
 function loadImage(url: string): Promise<HTMLImageElement> {
@@ -59,16 +61,50 @@ function loadImage(url: string): Promise<HTMLImageElement> {
   });
 }
 
-function resizeToCanvas(image: HTMLImageElement, maxSize: number): HTMLCanvasElement {
-  const srcSize = Math.max(image.naturalWidth || 1, image.naturalHeight || 1);
-  const size = Math.max(64, Math.min(maxSize, srcSize));
+function canvasFromSource(source: CanvasImageSource, width: number, height: number): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
+  canvas.width = Math.max(1, Math.round(width));
+  canvas.height = Math.max(1, Math.round(height));
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('2D-Canvas nicht verfügbar.');
-  ctx.drawImage(image, 0, 0, size, size);
+  ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
   return canvas;
+}
+
+/**
+ * Lädt ein Bild und skaliert es auf höchstens `maxSize` Pixel Kantenlänge.
+ * Bevorzugt `createImageBitmap` (Dekodieren und Verkleinern laufen dann außerhalb des
+ * Haupt-Threads, das spart beim Start deutlich Zeit), fällt sonst auf `<img>` zurück.
+ */
+async function loadImageCanvas(url: string, maxSize: number): Promise<HTMLCanvasElement> {
+  if (typeof createImageBitmap === 'function' && typeof fetch === 'function') {
+    try {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const blob = await response.blob();
+      let bitmap = await createImageBitmap(blob);
+      const srcSize = Math.max(bitmap.width || 1, bitmap.height || 1);
+      const size = Math.max(64, Math.min(maxSize, srcSize));
+      if (size < srcSize) {
+        const w = Math.max(1, Math.round((bitmap.width * size) / srcSize));
+        const h = Math.max(1, Math.round((bitmap.height * size) / srcSize));
+        const small = await createImageBitmap(bitmap, { resizeWidth: w, resizeHeight: h, resizeQuality: 'high' });
+        bitmap.close();
+        bitmap = small;
+      }
+      const width = bitmap.width;
+      const height = bitmap.height;
+      const canvas = canvasFromSource(bitmap, width, height);
+      bitmap.close();
+      return canvas;
+    } catch {
+      // Fallback unten (z. B. ältere Browser ohne resizeWidth).
+    }
+  }
+  const image = await loadImage(url);
+  const srcSize = Math.max(image.naturalWidth || 1, image.naturalHeight || 1);
+  const size = Math.max(64, Math.min(maxSize, srcSize));
+  return canvasFromSource(image, size, size);
 }
 
 export class RealTextureStore {
@@ -84,6 +120,7 @@ export class RealTextureStore {
     const maxAniso = Math.max(1, options.anisotropy);
     const queue = [...REAL_TEXTURE_NAMES];
     let cursor = 0;
+    let done = 0;
     const worker = async (): Promise<void> => {
       for (;;) {
         const index = cursor;
@@ -93,8 +130,8 @@ export class RealTextureStore {
         const dir = `${base}/real/textures/${name}`;
         try {
           const loadOne = async (suffix: string, srgb: boolean): Promise<THREE.Texture> => {
-            const image = await loadImage(`${dir}/${name}_2K_${suffix}.webp`);
-            const texture = new THREE.CanvasTexture(resizeToCanvas(image, options.maxSize));
+            const canvas = await loadImageCanvas(`${dir}/${name}_2K_${suffix}.webp`, options.maxSize);
+            const texture = new THREE.CanvasTexture(canvas);
             texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
             texture.wrapS = THREE.RepeatWrapping;
             texture.wrapT = THREE.RepeatWrapping;
@@ -113,8 +150,8 @@ export class RealTextureStore {
           let emissiveMap: THREE.Texture | undefined;
           if (EMISSIVE_FACADES.has(name)) {
             try {
-              const image = await loadImage(`${dir}/${name}_Emissive.webp`);
-              emissiveMap = new THREE.CanvasTexture(resizeToCanvas(image, options.maxSize));
+              const canvas = await loadImageCanvas(`${dir}/${name}_Emissive.webp`, options.maxSize);
+              emissiveMap = new THREE.CanvasTexture(canvas);
               emissiveMap.colorSpace = THREE.SRGBColorSpace;
               emissiveMap.wrapS = THREE.RepeatWrapping;
               emissiveMap.wrapT = THREE.RepeatWrapping;
@@ -138,6 +175,8 @@ export class RealTextureStore {
         } catch (error) {
           console.warn(`[WebGTA] Echte Textur ${name} fehlt – prozeduraler Fallback aktiv.`, error);
         }
+        done += 1;
+        options.onEach?.(done, queue.length);
       }
     };
     const workers = Array.from({ length: Math.min(6, queue.length) }, () => worker());

@@ -1842,7 +1842,8 @@
   .wg-ctl-btn--fire { grid-column: 2; grid-row: 4; }
   .wg-ctl-btn--heal { grid-column: 3; grid-row: 4; }
   .wg-ctl-btn--parachute { grid-column: 4; grid-row: 4; }
-  .wg-ctl-btn--vehicle-action { grid-column: 3; grid-row: 5; }
+  /* Reihe 5: RAD (1), AUSW (2), LICHT (3), AKTION (4) – kein Überlappen (v3.5). */
+  .wg-ctl-btn--vehicle-action { grid-column: 4; grid-row: 5; }
 
   .wg-hud--touch .wg-cover-indicator {
     bottom: calc(max(8px, env(safe-area-inset-bottom)) + 250px);
@@ -2786,6 +2787,14 @@
   font-size: 12px;
   line-height: 1.1;
   touch-action: manipulation;
+}
+
+/* Hinweis zur automatischen Grafik-Empfehlung beim ersten Start (v3.5). */
+.wg-preset-auto-note {
+  margin: 6px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: #9fb0c8;
 }
 
 /* Waffen & Ausrüstung (v2.8): RAD, AUSW, LICHT in Reihe 5 der Touch-Knöpfe. */

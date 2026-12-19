@@ -86,11 +86,22 @@ export class EnvironmentMap {
     this.pendingLoad = false;
     const loader = new RGBELoader();
     const base = import.meta.env.BASE_URL;
-    const jobs = ENVIRONMENT_KINDS.map(
-      async (kind) => ({ kind, slot: await this.bakeEquirectangular(loader, environmentHdriUrl(kind, base)) }),
-    );
+    // Reihenfolge für den Start: Sonnenuntergang zuerst (Startzeit 17,5 Uhr), damit die
+    // erste Umgebung schnell bereitsteht. Die übrigen drei Karten laufen danach parallel.
+    const priority: EnvironmentKind = 'sunset';
+    const rest = ENVIRONMENT_KINDS.filter((kind) => kind !== priority);
     this.loading = (async () => {
-      const results = await Promise.all(jobs);
+      const first = await this.bakeEquirectangular(loader, environmentHdriUrl(priority, base));
+      if (this.disposed) {
+        first?.target.dispose();
+        return;
+      }
+      this.slots[priority]?.target.dispose();
+      this.slots[priority] = first ?? this.bakeProcedural(fallbackState(priority));
+      this.resetApplied();
+      const results = await Promise.all(
+        rest.map(async (kind) => ({ kind, slot: await this.bakeEquirectangular(loader, environmentHdriUrl(kind, base)) })),
+      );
       if (this.disposed) {
         for (const { slot } of results) slot?.target.dispose();
         return;

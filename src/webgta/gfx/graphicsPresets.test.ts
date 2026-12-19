@@ -4,8 +4,10 @@ import {
   GRAPHICS_PRESETS,
   GRAPHICS_PRESET_NAMES,
   detectDefaultPreset,
+  detectPresetFromGpu,
   getPreset,
   isValidPresetName,
+  readRendererString,
 } from './GraphicsPresets.ts';
 import { fbm2D, hash2D, hexToLinearRgb, mulberry32, valueNoise2D } from './noise.ts';
 
@@ -112,6 +114,27 @@ test('Geräteerkennung: Handy Standard Mittel, PC Standard Hoch, schwache Gerät
   assert.equal(detectDefaultPreset({ ...base, mobile: true, hardwareConcurrency: 4 }), 'low');
   assert.equal(detectDefaultPreset({ ...base, mobile: true, deviceMemoryGb: 3 }), 'low');
   assert.equal(detectDefaultPreset({ ...base, mobile: true, hardwareConcurrency: 4, deviceMemoryGb: 3 }), 'low');
+});
+
+test('Grafik-Vorschlag mit GPU-Kennung: Software-Renderer und schwache Handy-GPUs → Niedrig, Ultra nie automatisch', () => {
+  const pc = { hardwareConcurrency: 8, deviceMemoryGb: 8, devicePixelRatio: 1, reducedMotion: false, mobile: false };
+  const phone = { ...pc, mobile: true, hardwareConcurrency: 8, deviceMemoryGb: 6 };
+  assert.equal(detectPresetFromGpu(pc, null), 'high');
+  assert.equal(detectPresetFromGpu(pc, 'ANGLE (NVIDIA GeForce RTX 3060)'), 'high');
+  assert.equal(detectPresetFromGpu(pc, 'Google SwiftShader'), 'low');
+  assert.equal(detectPresetFromGpu(pc, 'llvmpipe (LLVM 15.0, 256 bits)'), 'low');
+  assert.equal(detectPresetFromGpu(phone, 'ANGLE (ARM, Mali-G720)'), 'medium');
+  assert.equal(detectPresetFromGpu(phone, 'ANGLE (Qualcomm, Adreno (TM) 610)'), 'medium');
+  assert.equal(detectPresetFromGpu(phone, 'Mali-T720'), 'low');
+  assert.equal(detectPresetFromGpu(phone, 'PowerVR Rogue GE8320'), 'low');
+  // Ultra wird nie automatisch vorgeschlagen, auch nicht bei starker GPU.
+  assert.notEqual(detectPresetFromGpu(pc, 'ANGLE (NVIDIA GeForce RTX 4090)'), 'ultra');
+  // readRendererString ist ohne Kontext sicher und liest den RENDERER-Fallback.
+  assert.equal(readRendererString(null), null);
+  assert.equal(
+    readRendererString({ getExtension: () => null, getParameter: () => 'FakeGL', RENDERER: 0x1f01 } as unknown as WebGLRenderingContext),
+    'FakeGL',
+  );
 });
 
 test('Presets: Handy-/Desktop-Schalter (Chunk-Radius, FPS-Limit, Auflösung, Schatten)', () => {

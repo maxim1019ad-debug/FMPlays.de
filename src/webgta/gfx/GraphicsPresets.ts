@@ -264,6 +264,34 @@ export function detectDefaultPreset(info: DeviceInfo): GraphicsPresetName {
   return 'high';
 }
 
+/** Software-Renderer und sehr schwache GPUs (nur Vorschlag beim ersten Start, nie Ultra). */
+const SOFTWARE_RENDERER_RE = /swiftshader|llvmpipe|softpipe|software|basic render|microsoft basic/i;
+const WEAK_MOBILE_GPU_RE = /mali-[4t]|mali-400|adreno \(?[tm]?[1-4]\d\d|powervr|intel hd graphics [23]/i;
+
+/**
+ * Verbessert den Start-Vorschlag mit der WebGL-GPU-Kennung (z. B. Software-Renderer → Niedrig).
+ * Reine Funktion, testbar. Max kann die Stufe im Menü jederzeit umstellen; die Wahl wird gespeichert.
+ */
+export function detectPresetFromGpu(info: DeviceInfo, rendererString: string | null | undefined): GraphicsPresetName {
+  const base = detectDefaultPreset(info);
+  if (!rendererString) return base;
+  if (SOFTWARE_RENDERER_RE.test(rendererString)) return 'low';
+  if (info.mobile && WEAK_MOBILE_GPU_RE.test(rendererString)) return 'low';
+  return base;
+}
+
+/** Liest die GPU-Kennung aus einem WebGL-Kontext (leer, wenn der Browser sie verbirgt). */
+export function readRendererString(gl: WebGLRenderingContext | WebGL2RenderingContext | null | undefined): string | null {
+  if (!gl) return null;
+  try {
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const raw = ext ? gl.getParameter((ext as { UNMASKED_RENDERER_WEBGL: number }).UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    return typeof raw === 'string' && raw.length > 0 ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
 export function readDeviceInfo(): DeviceInfo {
   if (typeof navigator === 'undefined' || typeof window === 'undefined') {
     return {

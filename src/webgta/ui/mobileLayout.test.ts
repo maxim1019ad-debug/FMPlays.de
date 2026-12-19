@@ -45,6 +45,26 @@ test('Grafikstufen: vier Stufen im Menü, Buttons mindestens 44 px, Ultra wählb
   }
 });
 
+test('Querformat (844×390): Touch-Knöpfe belegen getrennte Rasterzellen (Reihe 5: RAD, AUSW, LICHT, AKTION)', () => {
+  const uiCss = read('src/webgta/ui/ui.css');
+  const cellsOf = (cls: string): string[] =>
+    [...uiCss.matchAll(new RegExp(`\\.wg-ctl-btn--${cls}\\s*\\{[^}]*grid-column:\\s*(\\d+);\\s*grid-row:\\s*(\\d+);`, 'g'))].map(
+      (m) => `${m[1]},${m[2]}`,
+    );
+  // AKTION liegt in Reihe 5 in Spalte 4 (nicht mehr Spalte 3 wie LICHT → kein Überlappen).
+  const action = cellsOf('vehicle-action');
+  assert.ok(action.length >= 1, 'Regel für AKTION fehlt');
+  assert.ok(action.every((cell) => cell === '4,5'), `AKTION-Zelle falsch: ${action.join(' / ')}`);
+  assert.deepEqual(cellsOf('wheel'), ['1,5']);
+  assert.deepEqual(cellsOf('dodge'), ['2,5']);
+  assert.deepEqual(cellsOf('light'), ['3,5']);
+});
+
+test('Grafik-Empfehlung: Hinweis im Startmenü vorhanden und gestaltet', () => {
+  assert.ok(read('src/webgta/ui/Menus.ts').includes('wg-preset-auto-note'));
+  assert.match(read('src/webgta/ui/ui.css'), /\.wg-preset-auto-note\s*\{[^}]*font-size:/);
+});
+
 test('Nähe-Hinweise sind mindestens 44 px hoch', () => {
   const uiCss = read('src/webgta/ui/ui.css');
   const missionsCss = read('src/webgta/missions/missions.css');

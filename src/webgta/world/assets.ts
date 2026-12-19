@@ -39,40 +39,12 @@ const COLORMAP_FALLBACKS: Readonly<Record<string, string>> = {
 };
 
 const BASE_MODEL_FILES: Record<string, { path: string; category: ModelTemplate['category']; real?: boolean }> = {
-  // Commercial (Downtown)
-  'skyscraper-a': { path: 'city/commercial/building-skyscraper-a.glb', category: 'building' },
-  'skyscraper-b': { path: 'city/commercial/building-skyscraper-b.glb', category: 'building' },
-  'skyscraper-c': { path: 'city/commercial/building-skyscraper-c.glb', category: 'building' },
-  'commercial-a': { path: 'city/commercial/building-a.glb', category: 'building' },
-  'commercial-b': { path: 'city/commercial/building-b.glb', category: 'building' },
-  'commercial-c': { path: 'city/commercial/building-c.glb', category: 'building' },
-  'commercial-d': { path: 'city/commercial/building-d.glb', category: 'building' },
-  'commercial-e': { path: 'city/commercial/building-e.glb', category: 'building' },
-  'commercial-f': { path: 'city/commercial/building-f.glb', category: 'building' },
-  'commercial-g': { path: 'city/commercial/building-g.glb', category: 'building' },
-  'commercial-h': { path: 'city/commercial/building-h.glb', category: 'building' },
-  // Suburban (Wohnviertel / Strand)
-  'house-a': { path: 'city/suburban/building-type-a.glb', category: 'building' },
-  'house-b': { path: 'city/suburban/building-type-b.glb', category: 'building' },
-  'house-c': { path: 'city/suburban/building-type-c.glb', category: 'building' },
-  'house-d': { path: 'city/suburban/building-type-d.glb', category: 'building' },
-  'house-e': { path: 'city/suburban/building-type-e.glb', category: 'building' },
-  'house-f': { path: 'city/suburban/building-type-f.glb', category: 'building' },
-  'house-g': { path: 'city/suburban/building-type-g.glb', category: 'building' },
-  'house-h': { path: 'city/suburban/building-type-h.glb', category: 'building' },
-  'house-i': { path: 'city/suburban/building-type-i.glb', category: 'building' },
-  'house-j': { path: 'city/suburban/building-type-j.glb', category: 'building' },
-  // Industrial / Hafen
-  'industrial-a': { path: 'city/industrial/building-a.glb', category: 'building' },
-  'industrial-b': { path: 'city/industrial/building-b.glb', category: 'building' },
-  'industrial-c': { path: 'city/industrial/building-c.glb', category: 'building' },
-  'industrial-d': { path: 'city/industrial/building-d.glb', category: 'building' },
-  'industrial-e': { path: 'city/industrial/building-e.glb', category: 'building' },
-  'industrial-f': { path: 'city/industrial/building-f.glb', category: 'building' },
-  chimney: { path: 'city/industrial/chimney-large.glb', category: 'building' },
-  tank: { path: 'city/industrial/detail-tank-large.glb', category: 'building' },
-  container: { path: 'city/industrial/shipping-container-a.glb', category: 'building' },
-  'water-tower': { path: 'city/industrial/water-tower.glb', category: 'building' },
+  // Hinweis (v3.5): Die alten Kenney-Gebäude unter city/commercial, city/suburban und
+  // city/industrial werden nicht mehr geladen. Die Stadt nutzt ausschließlich die echten
+  // Gebäude `bld-*` (buildings/) bzw. den prozeduralen Fallback. Die Dateien bleiben als
+  // Nachweis unter public/assets/webgta/city/ liegen, werden aber nicht mehr übertragen.
+  // Straßenmöbel / Props
+  dumpster: { path: 'city/roads/dumpster.glb', category: 'prop' },
   // Nature
   tree_palm: { path: 'nature/tree_palm.glb', category: 'nature' },
   tree_palmTall: { path: 'nature/tree_palmTall.glb', category: 'nature' },
@@ -87,16 +59,10 @@ const BASE_MODEL_FILES: Record<string, { path: string; category: ModelTemplate['
   bush: { path: 'nature/plant_bush.glb', category: 'nature' },
   rock: { path: 'nature/rock_largeA.glb', category: 'nature' },
   grass: { path: 'nature/grass.glb', category: 'nature' },
-  // Straßenmöbel / Props
-  lamp: { path: 'city/roads/light-curved.glb', category: 'prop' },
-  dumpster: { path: 'city/roads/dumpster.glb', category: 'prop' },
-  'traffic-light': { path: 'city/roads/traffic-light.glb', category: 'prop' },
-  cone: { path: 'city/roads/construction-cone.glb', category: 'prop' },
-  'sign-stop': { path: 'city/roads/road-sign-stop.glb', category: 'prop' },
   // Echte Modelle (Poly Haven, CC0) unter real/models/
-  'real-lamp': { path: 'real/models/street_lamp_01/street_lamp_01_1k.gltf', category: 'prop' },
+  // (street_lamp_01 und metal_trash_can werden nicht mehr geladen: Laternen und Mülltonnen
+  // sind günstige Prozedur-Modelle in props.ts und ersetzten die Originale ohnehin.)
   'real-bench': { path: 'real/models/painted_wooden_bench/painted_wooden_bench_1k.gltf', category: 'prop' },
-  'real-trashcan': { path: 'real/models/metal_trash_can/metal_trash_can_1k.gltf', category: 'prop' },
   'real-hydrant': { path: 'real/models/fire_hydrant/fire_hydrant_1k.gltf', category: 'prop' },
   'real-planter': { path: 'real/models/planter_box_01/planter_box_01_1k.gltf', category: 'prop' },
   'real-tree': { path: 'real/models/quiver_tree_02/quiver_tree_02_1k.gltf', category: 'nature' },

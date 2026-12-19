@@ -11,7 +11,7 @@ import { createWorldMaterials, type WorldMaterials } from './materials';
 import { getMinimapData, type MinimapData } from './minimapData';
 import { DestructiblePropSystem, PropLibrary, type PropStats } from './props';
 import { getRoadGraph, type RoadGraph } from './roadGraph';
-import { RealTextureStore } from './realAssets';
+import { REAL_TEXTURE_NAMES, RealTextureStore } from './realAssets';
 import { ChunkStreamer } from './streamer';
 import { getRampHeight } from './cityPlan';
 
@@ -43,6 +43,19 @@ export interface WorldOptions {
   assetBase?: string;
   /** Wird beim Laden der GLBs aufgerufen (für das Ladeoverlay). */
   onProgress?: (loaded: number, total: number) => void;
+  /** Klare Ladephasen für den Ladebildschirm (Assets laden → Welt aufbauen). */
+  onStage?: (stage: WorldLoadStage) => void;
+}
+
+export type WorldLoadStage = 'assets' | 'build';
+
+export interface WorldLoadTimings {
+  /** Dauer aller Assets (Texturen und Modelle liefen parallel), ms. */
+  assetsMs: number;
+  texturesMs: number;
+  modelsMs: number;
+  buildMs: number;
+  totalMs: number;
 }
 
 export interface WorldState {
@@ -55,6 +68,8 @@ export interface WorldState {
   assetsLoaded: number;
   assetsTotal: number;
   assetsFailed: string[];
+  /** Ladezeiten der letzten Initialisierung (für Debug/Doku). */
+  loadTimings: WorldLoadTimings;
   meshes: number;
   graphNodes: number;
   graphEdges: number;
@@ -88,6 +103,9 @@ export class World {
   private disposed = false;
   private weatherWind = 0.2;
   private initialBuildMs = 0;
+  private loadTimings: WorldLoadTimings = { assetsMs: 0, texturesMs: 0, modelsMs: 0, buildMs: 0, totalMs: 0 };
+  private lastLodFocusCx = Number.NaN;
+  private lastLodFocusCz = Number.NaN;
 
   private constructor(options: WorldOptions) {
     this.options = options;
@@ -104,30 +122,59 @@ export class World {
   }
 
   private async init(): Promise<void> {
-    const started = typeof performance !== 'undefined' ? performance.now() : 0;
+    const now = (): number => (typeof performance !== 'undefined' ? performance.now() : 0);
+    const started = now();
     const preset = GRAPHICS_PRESETS[this.options.preset ?? 'medium'];
+    const base = this.options.assetBase ?? MODEL_BASE;
     const store = new RealTextureStore();
     const maxTextureSize = preset.textureSize <= 256 ? 512 : preset.textureSize <= 512 ? 1024 : 2048;
-    await store.load({
-      base: this.options.assetBase ?? MODEL_BASE,
-      maxSize: maxTextureSize,
-      anisotropy: preset.anisotropy,
+    const modelTotal = this.assets.totalCount;
+    const textureTotal = REAL_TEXTURE_NAMES.length;
+    const combinedTotal = modelTotal + textureTotal;
+    let texturesDone = 0;
+    const reportProgress = (): void => {
+      this.options.onProgress?.(Math.min(combinedTotal, this.assets.loadedCount + texturesDone), combinedTotal);
+    };
+    this.options.onStage?.('assets');
+
+    // Texturen und 3D-Modelle parallel laden (früher nacheinander → längerer Start).
+    const progressTimer = this.options.onProgress ? setInterval(reportProgress, 80) : null;
+    let texturesMs = 0;
+    let modelsMs = 0;
+    const texturesPromise = store
+      .load({
+        base,
+        maxSize: maxTextureSize,
+        anisotropy: preset.anisotropy,
+        onEach: (done) => {
+          texturesDone = done;
+          reportProgress();
+        },
+      })
+      .then(() => {
+        texturesMs = now() - started;
+      });
+    const modelsPromise = this.assets.loadAll(base, 12).then(() => {
+      modelsMs = now() - started;
     });
+    try {
+      await Promise.all([texturesPromise, modelsPromise]);
+    } finally {
+      if (progressTimer !== null) clearInterval(progressTimer);
+      reportProgress();
+    }
     this.realTextures = store;
     this.materials = createWorldMaterials(this.options.textures, store);
     this.materials.setWindowGlow(0.3);
     this.materials.setReflectionScale(preset.materialReflection);
+    const assetsMs = now() - started;
 
-    // Assets laden (mit Fortschritt für das Ladeoverlay).
-    const loadPromise = this.assets.loadAll(this.options.assetBase ?? MODEL_BASE, 8);
-    const progressTimer = this.options.onProgress
-      ? setInterval(() => this.options.onProgress?.(this.assets.loadedCount, this.assets.totalCount), 60)
-      : null;
-    try {
-      await loadPromise;
-    } finally {
-      if (progressTimer !== null) clearInterval(progressTimer);
-      this.options.onProgress?.(this.assets.loadedCount, this.assets.totalCount);
+    // Klarer Schritt „Welt aufbauen“ – kurz malen lassen, bevor synchron gebaut wird.
+    const buildStart = now();
+    this.options.onStage?.('build');
+    if (this.options.onStage && typeof requestAnimationFrame === 'function') {
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
 
     this.propLibrary = new PropLibrary(this.assets);
@@ -161,7 +208,15 @@ export class World {
     this.updateSignals(0);
 
     this.options.scene.add(this.root);
-    this.initialBuildMs = (typeof performance !== 'undefined' ? performance.now() : 0) - started;
+    const finished = now();
+    this.initialBuildMs = finished - started;
+    this.loadTimings = {
+      assetsMs: Math.round(assetsMs),
+      texturesMs: Math.round(texturesMs),
+      modelsMs: Math.round(modelsMs),
+      buildMs: Math.round(finished - buildStart),
+      totalMs: Math.round(finished - started),
+    };
   }
 
   private buildChunk(cx: number, cz: number): LoadedChunk {
@@ -280,6 +335,9 @@ export class World {
         this.focusX,
         this.focusZ,
       );
+      // Neue Chunks nutzen die LOD schon beim Bau; Bewertung beim nächsten Fokuswechsel bleibt gültig.
+      this.lastLodFocusCx = Number.NaN;
+      this.lastLodFocusCz = Number.NaN;
     }
   }
 
@@ -349,7 +407,14 @@ export class World {
     this.focusX = focusX;
     this.focusZ = focusZ;
     this.streamer.update(focusX, focusZ, this.radiusChunks, CHUNKS_PER_SIDE - 1, 1, focusX, focusZ);
-    this.updateBuildingLods(focusX, focusZ);
+    const focusCx = Math.floor((focusX + WORLD_HALF) / CHUNK_SIZE);
+    const focusCz = Math.floor((focusZ + WORLD_HALF) / CHUNK_SIZE);
+    // LOD nur neu bewerten, wenn der Fokus-Chunk wechselt (spart Arbeit + Allokationen pro Frame).
+    if (focusCx !== this.lastLodFocusCx || focusCz !== this.lastLodFocusCz) {
+      this.lastLodFocusCx = focusCx;
+      this.lastLodFocusCz = focusCz;
+      this.updateBuildingLods(focusCx, focusCz);
+    }
     this.updateSignals(elapsedSeconds);
     this.rural?.update(dt, elapsedSeconds, focusX, focusZ);
     this.props.update(dt);
@@ -357,19 +422,18 @@ export class World {
   }
 
   /** Volle Gebäude-Modelle nur in Fokusnähe, sonst die leichte Kasten-LOD (auch nach Chunk-Wechsel). */
-  private updateBuildingLods(focusX: number, focusZ: number): void {
-    const focusCx = Math.floor((focusX + WORLD_HALF) / CHUNK_SIZE);
-    const focusCz = Math.floor((focusZ + WORLD_HALF) / CHUNK_SIZE);
-    for (const chunk of this.streamer.values()) {
+  private updateBuildingLods(focusCx: number, focusCz: number): void {
+    this.streamer.forEach((chunk) => {
       const far = Math.hypot(chunk.cx - focusCx, chunk.cz - focusCz) > 1.15;
       setChunkLod(chunk, far);
-    }
+    });
   }
 
   private updateSignals(elapsedSeconds: number): void {
-    for (const chunk of this.streamer.values()) {
-      if (chunk.signals) updateChunkSignals(chunk.signals, elapsedSeconds, this.graph.nodeById);
-    }
+    const nodes = this.graph.nodeById;
+    this.streamer.forEach((chunk) => {
+      if (chunk.signals) updateChunkSignals(chunk.signals, elapsedSeconds, nodes);
+    });
   }
 
   /** Alle aktuell geladenen Chunk-Schlüssel (für Debug/HUD). */
@@ -393,6 +457,7 @@ export class World {
       assetsLoaded: this.assets.templates.size,
       assetsTotal: this.assets.totalCount,
       assetsFailed: [...this.assets.failed],
+      loadTimings: { ...this.loadTimings },
       meshes,
       graphNodes: this.graph.nodes.length,
       graphEdges: this.graph.edges.length,

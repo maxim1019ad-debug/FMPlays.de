@@ -60,6 +60,11 @@ export class ChunkStreamer<T> {
     return Array.from(this.chunks.values(), (entry) => entry.chunk);
   }
 
+  /** Iteriert ohne Array-Allokation über alle geladenen Chunks (für Per-Frame-Updates). */
+  forEach(visit: (chunk: T, cx: number, cz: number) => void): void {
+    for (const entry of this.chunks.values()) visit(entry.chunk, entry.cx, entry.cz);
+  }
+
   stats(): StreamerStats {
     return {
       loaded: this.chunks.size,
@@ -93,10 +98,10 @@ export class ChunkStreamer<T> {
 
     // 1) Entladen, was außerhalb des Radius liegt.
     let unloaded = 0;
-    for (const [key, entry] of Array.from(this.chunks.entries())) {
+    for (const [key, entry] of this.chunks) {
       const dx = entry.cx - focusCx;
       const dz = entry.cz - focusCz;
-      if (Math.hypot(dx, dz) > limit) {
+      if (dx * dx + dz * dz > limit * limit) {
         this.safeDispose(entry.chunk);
         this.chunks.delete(key);
         unloaded += 1;

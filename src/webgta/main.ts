@@ -37,9 +37,10 @@ import { WEATHER_LABELS, type WeatherKind } from './gfx/weather';
 import {
   GRAPHICS_PRESETS,
   GRAPHICS_PRESET_NAMES,
-  detectDefaultPreset,
+  detectPresetFromGpu,
   isValidPresetName,
   readDeviceInfo,
+  readRendererString,
   type GraphicsPresetName,
 } from './gfx/GraphicsPresets';
 import type { WorldBox } from './player/collision';
@@ -230,11 +231,13 @@ async function boot(): Promise<void> {
     return;
   }
 
-  loadingText.textContent = 'Prozedurale Texturen werden erzeugt …';
+  loadingText.textContent = 'Texturen und 3D-Modelle werden geladen …';
 
   const device = readDeviceInfo();
+  const gpuRenderer = readRendererString(probe);
   const storedPreset = readStoredPreset();
-  const initialPreset: GraphicsPresetName = storedPreset ?? detectDefaultPreset(device);
+  const suggestedPreset: GraphicsPresetName = detectPresetFromGpu(device, gpuRenderer);
+  const initialPreset: GraphicsPresetName = storedPreset ?? suggestedPreset;
   const coarsePointer = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
   const touchCapable = isTouchCapable({
     mobile: device.mobile,
@@ -276,7 +279,7 @@ async function boot(): Promise<void> {
   // Gespeicherten Wetterstand aus dem Spielstand wiederherstellen (sonst klar mit Automatik).
   renderer.weather.restore(save.state.weather.kind, save.state.weather.auto);
 
-  loadingText.textContent = 'Stadt, Straßen und Assets werden geladen …';
+  loadingText.textContent = 'Texturen und 3D-Modelle werden geladen …';
   let world: World;
   try {
     world = await World.create({
@@ -284,8 +287,13 @@ async function boot(): Promise<void> {
       textures: renderer.textures,
       renderer: renderer.renderer,
       preset: initialPreset,
+      onStage: (stage) => {
+        if (stage === 'assets') loadingText.textContent = 'Texturen und 3D-Modelle werden geladen … 0 %';
+        else loadingText.textContent = 'Welt wird aufgebaut … (Straßen, Gebäude, Ampeln)';
+      },
       onProgress: (loaded, total) => {
-        loadingText.textContent = `Stadt-Assets werden geladen … ${loaded}/${total}`;
+        const percent = total > 0 ? Math.round((loaded / total) * 100) : 0;
+        loadingText.textContent = `Texturen und 3D-Modelle werden geladen … ${percent} % (${loaded}/${total})`;
       },
     });
   } catch (error) {
@@ -1518,6 +1526,21 @@ async function boot(): Promise<void> {
   dayState = evaluateDayCycle(hours);
   renderer.setDayState(dayState);
 
+  // WebGL-Kontextverlust sauber behandeln: Schleife anhalten, Hinweis zeigen, nach
+  // Wiederherstellung neu laden (Three-Ressourcen sind nach Kontextverlust neu aufzubauen).
+  const onContextLost = (event: Event): void => {
+    event.preventDefault();
+    loop.pause();
+    loop.stop();
+    loading.hidden = false;
+    loadingText.textContent = 'Grafik wurde vom Browser zurückgesetzt – bitte warten, die Seite lädt neu …';
+  };
+  const onContextRestored = (): void => {
+    window.location.reload();
+  };
+  canvas.addEventListener('webglcontextlost', onContextLost, false);
+  canvas.addEventListener('webglcontextrestored', onContextRestored, false);
+
   // Erster Frame synchron, danach Schleife starten und Ladeoverlay ausblenden.
   loop.advance(0);
   loading.hidden = true;
@@ -2130,6 +2153,10 @@ async function boot(): Promise<void> {
     loop,
     save,
     initialPreset: renderer.preset.name,
+    presetAutoNote:
+      storedPreset === null
+        ? `Automatische Grafik-Empfehlung für dein Gerät: ${GRAPHICS_PRESETS[initialPreset].label} – du kannst die Stufe jederzeit umstellen.`
+        : null,
     applyPreset: (name) => {
       renderer.applyPreset(name);
       world.setPreset(name);
@@ -3206,6 +3233,11 @@ async function boot(): Promise<void> {
       hours: dayState.timeHours,
       preset: renderer.preset.name,
       presetLabel: renderer.preset.label,
+      presetAuto: {
+        auto: storedPreset === null,
+        suggested: suggestedPreset,
+        gpu: gpuRenderer,
+      },
       graphics: renderer.graphicsState,
       fps: loop.fps,
       phaseLabel: dayState.phaseLabel,
@@ -3420,6 +3452,8 @@ async function boot(): Promise<void> {
     window.removeEventListener('resize', resize);
     window.removeEventListener('orientationchange', resize);
     document.removeEventListener('visibilitychange', onVisibility);
+    canvas.removeEventListener('webglcontextlost', onContextLost);
+    canvas.removeEventListener('webglcontextrestored', onContextRestored);
     airwater?.dispose();
     traffic.dispose();
     train?.dispose();

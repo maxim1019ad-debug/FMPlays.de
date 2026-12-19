@@ -709,6 +709,7 @@ export function createWorldMaterials(
   let lastWet = 0;
   let lastCloud = 0;
   let lastPour = 0;
+  let lastGlow = -1;
   const applyReflectionScale = (): void => {
     for (const [material, base] of envBases) {
       (material as THREE.MeshStandardMaterial).envMapIntensity = base * reflectionScale;
@@ -759,6 +760,8 @@ export function createWorldMaterials(
     signalLampMaterial,
     setWindowGlow(glow: number): void {
       const value = Math.max(0, Math.min(1.2, glow));
+      if (Math.abs(value - lastGlow) < 0.002) return;
+      lastGlow = value;
       for (const material of emissiveFacades) material.emissiveIntensity = value * 2.35;
       windowLit.emissiveIntensity = value * 2.7;
       shopWindow.emissiveIntensity = 0.12 + value * 2.05;
