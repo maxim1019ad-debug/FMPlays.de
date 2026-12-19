@@ -9,6 +9,11 @@ import type {
 } from '../save/SaveManager';
 import type { MinimapData } from '../ui/minimapData';
 import { Minimap } from '../ui/Minimap';
+import { MapTools } from '../ui/mapTools';
+import { loadMapFilters, type MapFilterId, type MapSearchEntry } from '../ui/mapFilters';
+import { BUSINESS_ORDER, businessDoor } from '../business/businessData';
+import { RACE_TRACK_DEFS, RACE_TRACK_ORDER } from '../races/raceData';
+import { CHRISTMAS_ITEMS, CHRISTMAS_MARKET, CHRISTMAS_VILLAGE } from '../christmas/christmasData';
 import { SHOPS } from '../gameplay/shopData';
 import { SAFEHOUSES } from '../gameplay/safehouseData';
 import { INTERIORS } from '../gameplay/interiorData';
@@ -38,6 +43,7 @@ import {
 } from '../gangs/gangData';
 import {
   PHONE_APPS,
+  type PhoneAppDef,
   PHONE_CALL_CHARACTERS,
   PHONE_STORY_CONTACTS,
   addPhoneCallRecord,
@@ -303,6 +309,26 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+/** Startseiten-Reihenfolge (v7.0): Wichtiges auf Seite 1, Seltenes nach hinten. */
+const PHONE_HOME_ORDER: readonly PhoneAppId[] = [
+  'map',
+  'missions',
+  'messages',
+  'car',
+  'gangs',
+  'bank',
+  'contacts',
+  'notruf',
+  'settings',
+  'camera',
+  'radio',
+  'wardrobe',
+  'notes',
+  'career',
+  'album',
+  'advent',
+];
+
 export function formatPhoneCash(value: number): string {
   const rounded = Math.round(Number.isFinite(value) ? value : 0);
   const sign = rounded < 0 ? '-' : '';
@@ -449,8 +475,22 @@ export class PhoneUi {
     }
   };
 
+  private homeApps(): PhoneAppDef[] {
+    const byId = new Map(PHONE_APPS.map((app) => [app.id, app]));
+    const ordered: PhoneAppDef[] = [];
+    for (const id of PHONE_HOME_ORDER) {
+      const app = byId.get(id);
+      if (app) {
+        ordered.push(app);
+        byId.delete(id);
+      }
+    }
+    for (const app of byId.values()) ordered.push(app);
+    return ordered;
+  }
+
   private homePageCount(): number {
-    return Math.max(1, Math.ceil(PHONE_APPS.length / 6));
+    return Math.max(1, Math.ceil(this.homeApps().length / 6));
   }
 
   constructor(options: PhoneUiOptions) {
@@ -878,7 +918,8 @@ export class PhoneUi {
     const pages = this.homePageCount();
     if (this.homePage >= pages) this.homePage = pages - 1;
     const perPage = 6;
-    const pageApps = PHONE_APPS.slice(this.homePage * perPage, this.homePage * perPage + perPage);
+    const homeApps = this.homeApps();
+    const pageApps = homeApps.slice(this.homePage * perPage, this.homePage * perPage + perPage);
     const grid = el('div', 'wg-phone__apps');
     const unread = unreadCount(this.save.phone);
     for (const app of pageApps) {
@@ -1054,23 +1095,77 @@ export class PhoneUi {
     };
 
     const model = this.opts.getMapModel();
+    const filters = loadMapFilters();
+    const show = (cat: MapFilterId): boolean => filters[cat] !== false;
+    const raceJobs = RACE_TRACK_ORDER.map((id) => {
+      const def = RACE_TRACK_DEFS[id];
+      return { id: `race-${id}`, title: `Rennen: ${def.name}`, x: def.start.x, z: def.start.z, color: '#ffd23f', active: false };
+    });
+    const mapJobs = [...(model.jobs ?? []), ...raceJobs];
+
+    // Karten-Werkzeuge (v7.0): Suche, Filter (gespeichert) und Legende.
+    const tools = new MapTools({
+      variant: 'compact',
+      getEntries: () => {
+        const entries: MapSearchEntry[] = [...this.minimap.getSearchEntries()];
+        for (const mission of model.missions) {
+          entries.push({
+            label: mission.title,
+            x: mission.x,
+            z: mission.z,
+            category: 'mission',
+            icon: '★',
+            color: '#ffd23f',
+            sublabel: mission.done ? 'Mission · erledigt' : mission.active ? 'Mission · läuft' : 'Mission',
+          });
+        }
+        const wp = this.save.phone.waypoint;
+        if (wp) entries.push({ label: wp.label, x: wp.x, z: wp.z, category: 'waypoint', icon: '⚑', color: '#4be3ff', sublabel: 'Wegpunkt' });
+        return entries;
+      },
+      onFiltersChange: (state) => {
+        this.minimap.setFilterState(state);
+        if (this.open && this.app === 'map') this.render();
+      },
+      onSelect: (entry) => this.selectWaypoint(entry.x, entry.z, entry.label),
+    });
+    this.minimap.setFilterState(tools.getState());
+    wrap.appendChild(tools.root);
+
     for (const mission of model.missions) {
       addMarker(mission.x, mission.z, '★', `Mission: ${mission.title}`, 'mission');
     }
-    const mapJobs = model.jobs ?? [];
     for (const job of mapJobs) {
-      addMarker(job.x, job.z, '◆', `Job: ${job.title}`, 'mission');
+      const race = job.id.startsWith('race-');
+      if (!show(race ? 'races' : 'jobs')) continue;
+      addMarker(job.x, job.z, race ? '⚑' : '◆', `${race ? 'Rennen' : 'Job'}: ${job.title}`, 'mission');
     }
     this.minimap.setJobMarkers(mapJobs.map((job) => ({ x: job.x, z: job.z, color: job.color, label: job.title })));
-    for (const def of SAFEHOUSES) {
-      addMarker(def.doorX, def.doorZ, '⌂', `Wohnung: ${def.name}`, 'home');
+    if (show('homes')) {
+      for (const def of SAFEHOUSES) {
+        addMarker(def.doorX, def.doorZ, '⌂', `Wohnung: ${def.name}`, 'home');
+      }
     }
-    for (const def of SHOPS) {
-      addMarker(def.x, def.z, '$', `Laden: ${def.name}`, 'shop');
+    if (show('shops')) {
+      for (const def of SHOPS) {
+        addMarker(def.x, def.z, '$', `Laden: ${def.name}`, 'shop');
+      }
+      for (const def of INTERIORS) {
+        if (!def.shopId && def.id !== 'autohaus') {
+          addMarker(def.doorX, def.doorZ, '▣', def.name, 'interior');
+        }
+      }
     }
-    for (const def of INTERIORS) {
-      if (!def.shopId && def.id !== 'autohaus') {
-        addMarker(def.doorX, def.doorZ, '▣', def.name, 'interior');
+    if (show('companies')) {
+      for (const id of BUSINESS_ORDER) {
+        const door = businessDoor(id);
+        addMarker(door.x, door.z, '$', `Firma: ${door.name}`, 'shop');
+      }
+    }
+    if (show('gangs')) {
+      for (const id of TERRITORY_IDS) {
+        const t = TERRITORIES[id];
+        addMarker(t.hangout.x, t.hangout.z, '⚔', `Bande: ${t.hangout.label}`, 'mission');
       }
     }
     const waypoint = this.save.phone.waypoint;
@@ -1086,7 +1181,7 @@ export class PhoneUi {
     });
 
     // Optionale Sammelansicht (ab v6.1): grobe Gebiete mit offenen Fundstücken.
-    const collectionOn = this.opts.isCollectionMapOn?.() === true;
+    const collectionOn = this.opts.isCollectionMapOn?.() === true && show('collect');
     if (collectionOn) {
       const areas = this.opts.getCollectionMapAreas?.() ?? [];
       const layer = el('div', 'wg-phone-collection-layer');
@@ -1168,18 +1263,36 @@ export class PhoneUi {
       addRow('★', `Mission: ${mission.title}`, mission.done ? 'Erledigt' : mission.active ? 'Läuft gerade' : 'Startpunkt', mission.x, mission.z, `Mission: ${mission.title}`);
     }
     for (const job of mapJobs) {
-      addRow('◆', `Job: ${job.title}`, job.active ? 'Läuft gerade' : 'Startpunkt', job.x, job.z, `Job: ${job.title}`);
+      const race = job.id.startsWith('race-');
+      if (!show(race ? 'races' : 'jobs')) continue;
+      addRow(race ? '⚑' : '◆', `${race ? 'Rennen' : 'Job'}: ${job.title}`, job.active ? 'Läuft gerade' : 'Startpunkt', job.x, job.z, job.title);
     }
-    for (const def of SAFEHOUSES) {
-      const owned = this.save.state.safehouses.owned.includes(def.id);
-      addRow('⌂', def.name, `${def.district} · ${owned ? 'Deine Wohnung' : `Kaufen ${formatPhoneCash(def.price)}`}`, def.doorX, def.doorZ, `Wohnung: ${def.name}`);
+    if (show('homes')) {
+      for (const def of SAFEHOUSES) {
+        const owned = this.save.state.safehouses.owned.includes(def.id);
+        addRow('⌂', def.name, `${def.district} · ${owned ? 'Deine Wohnung' : `Kaufen ${formatPhoneCash(def.price)}`}`, def.doorX, def.doorZ, `Wohnung: ${def.name}`);
+      }
     }
-    for (const def of SHOPS) {
-      addRow('$', def.name, `${def.district} · Laden`, def.x, def.z, `Laden: ${def.name}`);
+    if (show('shops')) {
+      for (const def of SHOPS) {
+        addRow('$', def.name, `${def.district} · Laden`, def.x, def.z, `Laden: ${def.name}`);
+      }
+      for (const def of INTERIORS) {
+        if (def.id === 'autohaus' || !def.shopId) {
+          addRow('▣', def.name, `${def.district} · Gebäude`, def.doorX, def.doorZ, def.name);
+        }
+      }
     }
-    for (const def of INTERIORS) {
-      if (def.id === 'autohaus' || !def.shopId) {
-        addRow('▣', def.name, `${def.district} · Gebäude`, def.doorX, def.doorZ, def.name);
+    if (show('companies')) {
+      for (const id of BUSINESS_ORDER) {
+        const door = businessDoor(id);
+        addRow('$', door.name, `${door.district} · Firma`, door.x, door.z, door.name);
+      }
+    }
+    if (show('gangs')) {
+      for (const id of TERRITORY_IDS) {
+        const t = TERRITORIES[id];
+        addRow('⚔', t.hangout.label, `${GANGS[t.gangId].name} · Bande`, t.hangout.x, t.hangout.z, `Bande: ${t.hangout.label}`);
       }
     }
     wrap.appendChild(list);
@@ -1206,6 +1319,40 @@ export class PhoneUi {
   private updateMap(): void {
     const model = this.opts.getMapModel();
     this.minimap.setData(this.mapData);
+    this.minimap.setFilterState(loadMapFilters());
+    // Banden & Feste auch auf der Handy-Karte (Filter "Banden" / "Feste").
+    this.minimap.setGangTerritories(
+      TERRITORY_IDS.map((id) => ({
+        x: TERRITORIES[id].x,
+        z: TERRITORIES[id].z,
+        radius: TERRITORIES[id].radius,
+        color: GANGS[TERRITORIES[id].gangId].color,
+      })),
+    );
+    this.minimap.setGangMarkers(
+      TERRITORY_IDS.map((id) => ({
+        x: TERRITORIES[id].hangout.x,
+        z: TERRITORIES[id].hangout.z,
+        color: GANGS[TERRITORIES[id].gangId].color,
+        label: TERRITORIES[id].hangout.label,
+      })),
+    );
+    const christmasOn = this.save.state.settings.christmasMode !== false;
+    const collected: readonly string[] = this.save.state.christmas.collected;
+    this.minimap.setChristmasMarkers(
+      christmasOn
+        ? [
+            { x: CHRISTMAS_MARKET.x, z: CHRISTMAS_MARKET.z, color: '#ff5a4a', label: CHRISTMAS_MARKET.name },
+            { x: CHRISTMAS_VILLAGE.x, z: CHRISTMAS_VILLAGE.z, color: '#ff5a4a', label: CHRISTMAS_VILLAGE.name },
+            ...CHRISTMAS_ITEMS.filter((item) => !collected.includes(item.id)).map((item) => ({
+              x: item.x,
+              z: item.z,
+              color: '#ffd23f',
+              label: item.label,
+            })),
+          ]
+        : [],
+    );
     this.minimap.setPlayer(model.playerX, model.playerZ, model.heading);
     this.minimap.setInVehicle(model.inVehicle);
     this.minimap.setWanted(model.wanted?.level ?? 0, model.wanted?.heat ?? 0, model.wanted?.inPursuit ?? false);

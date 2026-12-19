@@ -384,7 +384,7 @@ function settingsHtml(): string {
       </div>
       <div class="wg-menu-field">
         <span class="wg-menu-label">Tutorial</span>
-        <button type="button" class="wg-menu-btn wg-tutorial-restart">Tutorial neu starten</button>
+        <button type="button" class="wg-menu-btn wg-pause-tutorial wg-tutorial-restart">Tutorial neu starten</button>
       </div>
       <div class="wg-menu-field wg-reset-wrap">
         <span class="wg-menu-label">Alles zurücksetzen</span>
@@ -400,18 +400,6 @@ function settingsHtml(): string {
     </div>`;
 }
 
-function helpHtml(): string {
-  const groups = CONTROL_HELP.map(
-    (group) => `
-      <div class="wg-help-group">
-        <h4>${group.title}</h4>
-        <dl>
-          ${group.rows.map(([action, keys]) => `<dt>${action}</dt><dd>${keys}</dd>`).join('')}
-        </dl>
-      </div>`,
-  ).join('');
-  return `<div class="wg-help"><button type="button" class="wg-menu-btn wg-help-toggle">Steuerungs-Hilfe</button><div class="wg-help-body" hidden>${groups}</div></div>`;
-}
 
 /**
  * Start- und Pausenmenü (reines DOM, keine Bibliothek). Maus- und Touch-bedienbar.
@@ -422,7 +410,6 @@ export class Menus {
   private readonly pauseEl: HTMLDivElement;
   private readonly startContinueBtn: HTMLButtonElement;
   private readonly startStoryBtn: HTMLButtonElement;
-  private readonly helpBlocks: Array<{ el: HTMLDivElement; body: HTMLDivElement; toggle: HTMLButtonElement }> = [];
   private readonly confirmEl: HTMLDivElement;
   private readonly pausePanelEl: HTMLDivElement;
   private readonly safehouseListEl: HTMLUListElement;
@@ -468,15 +455,17 @@ export class Menus {
           <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-start-new">Spielen</button>
           <button type="button" class="wg-menu-btn wg-start-continue" hidden>Weiter</button>
           <button type="button" class="wg-menu-btn wg-start-story" hidden>Story fortsetzen</button>
-          <button type="button" class="wg-menu-btn wg-start-gallery">Enden-Galerie</button>
-          <button type="button" class="wg-menu-btn wg-start-multiplayer">Multiplayer</button>
           <button type="button" class="wg-menu-btn wg-start-career">Erfolge &amp; Statistik</button>
-          <button type="button" class="wg-menu-btn wg-start-controls">Steuerungstafel</button>
+          <button type="button" class="wg-menu-btn wg-start-multiplayer">Multiplayer</button>
+          <button type="button" class="wg-menu-btn wg-start-controls">Hilfe &amp; Steuerung</button>
+          <button type="button" class="wg-menu-btn wg-start-settings-toggle" aria-expanded="false" aria-controls="wg-start-settings">Einstellungen</button>
+          <button type="button" class="wg-menu-btn wg-start-gallery">Enden-Galerie</button>
         </div>
         <p class="wg-menu-save-note" hidden>Spielstand gefunden – „Weiter“ lädt deinen letzten Stand.</p>
         <p class="wg-menu-tagline">Start: zu Fuß neben dem Kestrel 240 · Gelbe Marker = Missionen</p>
-        ${settingsHtml()}
-        ${helpHtml()}
+        <div id="wg-start-settings" class="wg-start-settings" hidden>
+          ${settingsHtml()}
+        </div>
       </div>`;
     this.root.appendChild(this.startEl);
     this.startContinueBtn = this.query<HTMLButtonElement>(this.startEl, '.wg-start-continue');
@@ -491,15 +480,14 @@ export class Menus {
         <div class="wg-pause-head">
           <p class="wg-menu-heading">Pause <span class="wg-menu-version">${WEBGTA_VERSION}</span></p>
           <div class="wg-pause-head-actions">
-            <button type="button" class="wg-menu-btn wg-pause-controls">Steuerungstafel</button>
-            <button type="button" class="wg-menu-btn wg-pause-tutorial">Tutorial</button>
+            <button type="button" class="wg-menu-btn wg-pause-controls">Hilfe &amp; Steuerung</button>
             <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-pause-resume">Weiter</button>
           </div>
         </div>
         <div class="wg-pause-tabs" role="tablist" aria-label="Bereiche im Pausenmenü">
           <button type="button" class="wg-menu-btn wg-pause-tab is-active" role="tab" aria-selected="true" data-wg-tab="karte">Karte</button>
           <button type="button" class="wg-menu-btn wg-pause-tab" role="tab" aria-selected="false" data-wg-tab="missionen">Missionen</button>
-          <button type="button" class="wg-menu-btn wg-pause-tab" role="tab" aria-selected="false" data-wg-tab="stats">Statistiken</button>
+          <button type="button" class="wg-menu-btn wg-pause-tab" role="tab" aria-selected="false" data-wg-tab="stats">Erfolge &amp; Statistik</button>
           <button type="button" class="wg-menu-btn wg-pause-tab" role="tab" aria-selected="false" data-wg-tab="settings">Einstellungen</button>
           <button type="button" class="wg-menu-btn wg-pause-tab" role="tab" aria-selected="false" data-wg-tab="save">Speichern/Laden</button>
         </div>
@@ -550,7 +538,6 @@ export class Menus {
             <p class="wg-save-msg"></p>
           </div>
         </div>
-        ${helpHtml()}
       </div>`;
     this.root.appendChild(this.pauseEl);
 
@@ -565,7 +552,7 @@ export class Menus {
       <div class="wg-controls-board__box">
         <div class="wg-controls-board__head">
           <div>
-            <h3 class="wg-controls-board__title">Steuerungstafel</h3>
+            <h3 class="wg-controls-board__title">Hilfe &amp; Steuerung</h3>
             <p class="wg-controls-board__sub"></p>
           </div>
           <button type="button" class="wg-menu-btn wg-controls-board__close">Schließen</button>
@@ -608,11 +595,6 @@ export class Menus {
       onClearWaypoint: () => callbacks.onClearWaypoint?.(),
     });
     window.addEventListener('resize', this.handleWindowResize);
-    for (const block of Array.from(this.root.querySelectorAll<HTMLDivElement>('.wg-help'))) {
-      const body = this.query<HTMLDivElement>(block, '.wg-help-body');
-      const toggle = this.query<HTMLButtonElement>(block, '.wg-help-toggle');
-      this.helpBlocks.push({ el: block, body, toggle });
-    }
 
     this.wireEvents(callbacks);
   }
@@ -671,14 +653,14 @@ export class Menus {
     const touch = this.touchActive;
     this.controlsSubEl.textContent = controlsBoardLabel(touch);
     const fragment = document.createDocumentFragment();
-    for (const group of controlsBoardFor(touch)) {
+    const addGroup = (title: string, rows: ReadonlyArray<readonly [string, string]>): void => {
       const section = document.createElement('section');
       section.className = 'wg-controls-board__group';
       const heading = document.createElement('h4');
-      heading.textContent = group.title;
+      heading.textContent = title;
       section.appendChild(heading);
       const dl = document.createElement('dl');
-      for (const [action, keys] of group.rows) {
+      for (const [action, keys] of rows) {
         const dt = document.createElement('dt');
         dt.textContent = action;
         const dd = document.createElement('dd');
@@ -687,7 +669,10 @@ export class Menus {
       }
       section.appendChild(dl);
       fragment.appendChild(section);
-    }
+    };
+    for (const group of controlsBoardFor(touch)) addGroup(group.title, group.rows);
+    // Alle Erklärungen an einem Ort (v7.0): Freies Spiel, Handy, Kampf, Pausenmenü usw.
+    for (const group of CONTROL_HELP) addGroup(group.title, group.rows);
     this.controlsBodyEl.replaceChildren(fragment);
   }
 
@@ -727,7 +712,6 @@ export class Menus {
     this.pauseEl.hidden = false;
     this.confirmEl.hidden = true;
     this.pausePanelEl.classList.remove('has-confirm');
-    this.closeHelpBlocks();
     this.saveMsgEl.textContent = '';
     this.activeTab = 'karte';
     this.refreshPauseContent();
@@ -1097,13 +1081,6 @@ export class Menus {
     return el;
   }
 
-  private closeHelpBlocks(): void {
-    for (const block of this.helpBlocks) {
-      block.el.classList.remove('is-open');
-      block.body.hidden = true;
-      block.toggle.setAttribute('aria-expanded', 'false');
-    }
-  }
 
   private wireEvents(callbacks: MenusCallbacks): void {
     this.query<HTMLButtonElement>(this.startEl, '.wg-start-new').addEventListener('click', () => {
@@ -1140,10 +1117,7 @@ export class Menus {
       event.preventDefault();
       this.openControlsBoard();
     });
-    this.query<HTMLButtonElement>(this.pauseEl, '.wg-pause-tutorial').addEventListener('click', (event) => {
-      event.preventDefault();
-      callbacks.onRestartTutorial?.();
-    });
+
     for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('.wg-tutorial-restart'))) {
       btn.addEventListener('click', (event) => {
         event.preventDefault();
@@ -1203,15 +1177,15 @@ export class Menus {
       callbacks.onRestart();
     });
 
-    for (const block of this.helpBlocks) {
-      block.toggle.setAttribute('aria-expanded', 'false');
-      block.toggle.addEventListener('click', () => {
-        const open = !block.el.classList.contains('is-open');
-        block.el.classList.toggle('is-open', open);
-        block.body.hidden = !open;
-        block.toggle.setAttribute('aria-expanded', String(open));
-      });
-    }
+    const startSettingsToggle = this.startEl.querySelector<HTMLButtonElement>('.wg-start-settings-toggle');
+    const startSettings = this.startEl.querySelector<HTMLDivElement>('.wg-start-settings');
+    startSettingsToggle?.addEventListener('click', (event) => {
+      event.preventDefault();
+      if (!startSettings) return;
+      const open = startSettings.hidden;
+      startSettings.hidden = !open;
+      startSettingsToggle.setAttribute('aria-expanded', String(open));
+    });
 
     this.root.addEventListener('click', (event) => {
       const target = event.target as HTMLElement | null;

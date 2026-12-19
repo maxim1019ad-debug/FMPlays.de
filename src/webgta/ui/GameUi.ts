@@ -36,9 +36,6 @@ import {
 import type { PauseMapModel, PauseMissionItem, PauseTaxiDestination } from './pauseModel';
 import {
   MISSION_START_HINT,
-  TUTORIAL_DESKTOP,
-  TUTORIAL_DURATION_SEC,
-  TUTORIAL_TOUCH,
   TOAST_TEXTS,
 } from './content';
 import { getSafehouseOverview } from '../gameplay/safehouseData';
@@ -402,7 +399,7 @@ export class GameUi {
       root: options.root,
       bus: options.bus,
       onPause: () => this.pause(),
-      onHelp: () => this.showTutorial(),
+      onHelp: () => this.menus.openControlsBoard(),
       onTutorialSkip: () => this.skipTutorial(),
       onPhotoMode: options.onPhotoMode ? () => this.onPhotoModeCallback?.() : undefined,
       onTeleport: options.onTeleportToTarget ? () => options.onTeleportToTarget?.() : undefined,
@@ -885,11 +882,6 @@ export class GameUi {
     if (!this.save.state.tutorial || this.save.state.tutorial.completed) {
       this.hud.addToast(MISSION_START_HINT, 'info', 3600);
     }
-  }
-
-  private showTutorial(): void {
-    const text = this.touchVisible ? TUTORIAL_TOUCH : TUTORIAL_DESKTOP;
-    this.hud.showTutorial(text, TUTORIAL_DURATION_SEC);
   }
 
   /** Zeigt das aktuelle Tutorial-Banner (nur beim ersten Start / nach Neustart). */

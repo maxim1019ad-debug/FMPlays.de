@@ -1,5 +1,6 @@
 import type { MinimapData } from './minimapData';
 import { Minimap } from './Minimap';
+import { MapTools } from './mapTools';
 
 export interface BigMapOptions {
   root: HTMLElement;
@@ -15,6 +16,7 @@ export class BigMap {
   private readonly root: HTMLDivElement;
   private readonly canvas: HTMLCanvasElement;
   private readonly minimap: Minimap;
+  private readonly tools: MapTools;
   private readonly onClose?: () => void;
   private open = false;
   private disposed = false;
@@ -35,6 +37,16 @@ export class BigMap {
     const title = document.createElement('strong');
     title.className = 'wg-bigmap__title';
     title.textContent = 'KARTE · NEON BAY & KIEFERNBRUNN';
+    const reset = document.createElement('button');
+    reset.type = 'button';
+    reset.className = 'wg-bigmap__close wg-bigmap__reset';
+    reset.setAttribute('aria-label', 'Ganze Karte zeigen');
+    reset.textContent = 'Ganz';
+    reset.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.resetView();
+    });
     const close = document.createElement('button');
     close.type = 'button';
     close.className = 'wg-bigmap__close';
@@ -45,7 +57,10 @@ export class BigMap {
       event.stopPropagation();
       this.close();
     });
-    head.append(title, close);
+    const headActions = document.createElement('div');
+    headActions.className = 'wg-bigmap__head-actions';
+    headActions.append(reset, close);
+    head.append(title, headActions);
 
     const mapWrap = document.createElement('div');
     mapWrap.className = 'wg-bigmap__map';
@@ -67,7 +82,23 @@ export class BigMap {
       viewSpanMeters: 2360,
       fixedCenter: { x: -350, z: 0 },
     });
+    this.tools = new MapTools({
+      getEntries: () => this.minimap.getSearchEntries(),
+      onFiltersChange: (state) => this.minimap.setFilterState(state),
+      onSelect: (entry) => this.focusEntry(entry.x, entry.z),
+    });
+    this.minimap.setFilterState(this.tools.getState());
+    box.insertBefore(this.tools.root, mapWrap);
     this.resize();
+  }
+
+  /** Zentriert die Karte auf einen Suchtreffer. */
+  private focusEntry(x: number, z: number): void {
+    this.minimap.setView({ x, z }, 900);
+  }
+
+  private resetView(): void {
+    this.minimap.setView({ x: -350, z: 0 }, 2360);
   }
 
   isOpen(): boolean {
@@ -78,6 +109,7 @@ export class BigMap {
     if (this.disposed || this.open) return;
     this.open = true;
     this.root.hidden = false;
+    this.minimap.setFilterState(this.tools.getState());
     this.resize();
   }
 
@@ -96,7 +128,7 @@ export class BigMap {
   private resize(): void {
     if (typeof window === 'undefined') return;
     const maxW = Math.max(220, window.innerWidth - 32);
-    const maxH = Math.max(220, window.innerHeight - 96);
+    const maxH = Math.max(220, window.innerHeight - 260);
     const size = Math.round(Math.max(220, Math.min(maxW, maxH, 760)));
     this.minimap.resize(size);
   }

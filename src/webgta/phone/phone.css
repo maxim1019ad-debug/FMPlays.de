@@ -1542,3 +1542,41 @@
 .wg-phone-wardrobe__chip-label {
   white-space: nowrap;
 }
+
+/* Karten-Werkzeuge im Handy (v7.0): kompakt, 44 px, kein Überlappen */
+.wg-maptools--compact {
+  gap: 6px;
+}
+
+.wg-maptools--compact .wg-maptools__filters {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding-bottom: 2px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.wg-maptools--compact .wg-maptools__filter {
+  flex: 0 0 auto;
+  padding: 6px 9px;
+  font-size: 11px;
+}
+
+.wg-maptools--compact .wg-maptools__legend-body {
+  grid-template-columns: 1fr;
+  gap: 3px 8px;
+  padding: 4px 10px 8px;
+}
+
+.wg-maptools--compact .wg-maptools__results {
+  max-height: 150px;
+}
+
+.wg-maptools--compact .wg-maptools__input {
+  font-size: 12px;
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .wg-maptools--compact .wg-maptools__legend-body {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

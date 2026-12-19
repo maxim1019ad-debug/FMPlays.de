@@ -1,5 +1,7 @@
 import type { MinimapData, MinimapRoad } from './minimapData';
 import { searchRadiusForLevel } from '../police/gtaSearch';
+import { BUSINESS_DEFS, BUSINESS_ORDER, businessDoor } from '../business/businessData';
+import { defaultMapFilters, type MapFilterState, type MapSearchEntry } from './mapFilters';
 
 /** Sichtkegel einer Polizeieinheit (für die Minimap). */
 export interface MinimapSightCone {
@@ -129,6 +131,7 @@ export class Minimap {
   private gangTargetColor = '#ff8a3d';
 
   private route: readonly { x: number; z: number }[] | null = null;
+  private filters: MapFilterState = defaultMapFilters();
   private viewSpan: number;
   private fixedCenter: { x: number; z: number } | null;
 
@@ -365,6 +368,81 @@ export class Minimap {
     this.dirty = true;
   }
 
+  /** Kartenfilter (v7.0): steuert, welche Markerarten gezeichnet werden. */
+  setFilterState(filters: MapFilterState): void {
+    const prev = this.filters;
+    let changed = false;
+    for (const key of Object.keys(prev) as (keyof MapFilterState)[]) {
+      if (prev[key] !== filters[key]) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) return;
+    this.filters = { ...filters };
+    this.dirty = true;
+  }
+
+  getFilterState(): MapFilterState {
+    return { ...this.filters };
+  }
+
+  /** Alle durchsuchbaren Orte (Name, Position, Art) für die Kartensuche. */
+  getSearchEntries(): MapSearchEntry[] {
+    const out: MapSearchEntry[] = [];
+    const push = (entry: MapSearchEntry): void => {
+      out.push(entry);
+    };
+    if (this.data?.pois) {
+      for (const poi of this.data.pois) {
+        const isPolice = poi.kind === 'police';
+        push({
+          label: poi.name,
+          x: poi.x,
+          z: poi.z,
+          category: isPolice ? 'police' : 'poi',
+          icon: isPolice ? '★' : '●',
+          color: this.data.colors?.poi?.[poi.kind ?? ''] ?? '#ffffff',
+          sublabel: isPolice ? 'Polizei' : 'Ort',
+        });
+      }
+    }
+    for (const shop of this.shops) {
+      push({ label: 'Laden', x: shop.x, z: shop.z, category: 'shops', icon: '▣', color: shop.color, sublabel: 'Laden' });
+    }
+    for (const id of BUSINESS_ORDER) {
+      const door = businessDoor(id);
+      const def = BUSINESS_DEFS[id];
+      push({ label: door.name, x: door.x, z: door.z, category: 'companies', icon: '$', color: def.color, sublabel: `Firma · ${def.kindLabel}` });
+    }
+    for (const interior of this.interiors) {
+      push({ label: interior.label, x: interior.x, z: interior.z, category: 'shops', icon: '▣', color: interior.color, sublabel: 'Gebäude' });
+    }
+    for (const house of this.safehouses) {
+      push({ label: house.label, x: house.x, z: house.z, category: 'homes', icon: '⌂', color: house.color, sublabel: 'Wohnung' });
+    }
+    for (const garage of this.garages) {
+      push({ label: garage.label, x: garage.x, z: garage.z, category: 'homes', icon: '⌂', color: garage.color, sublabel: 'Garage' });
+    }
+    for (const job of this.jobMarkers) {
+      const isRace = job.label.startsWith('Rennen');
+      push({ label: job.label, x: job.x, z: job.z, category: isRace ? 'races' : 'jobs', icon: isRace ? '⚑' : '◆', color: job.color, sublabel: isRace ? 'Rennen' : 'Job' });
+    }
+    for (const marker of this.cityLifeMarkers) {
+      push({ label: marker.label, x: marker.x, z: marker.z, category: 'collect', icon: '●', color: marker.color, sublabel: 'Sammeln / Event' });
+    }
+    this.packages.forEach((paket, index) => {
+      push({ label: `Kiezpaket ${index + 1}`, x: paket.x, z: paket.z, category: 'collect', icon: '●', color: '#7dffb2', sublabel: 'Sammeln' });
+    });
+    for (const marker of this.christmasMarkers) {
+      push({ label: marker.label, x: marker.x, z: marker.z, category: 'festivals', icon: '✦', color: marker.color, sublabel: 'Fest' });
+    }
+    for (const marker of this.gangMarkers) {
+      push({ label: marker.label, x: marker.x, z: marker.z, category: 'gangs', icon: '⚔', color: marker.color, sublabel: 'Bande' });
+    }
+    return out;
+  }
+
   setWanted(level: number, heat: number, inPursuit: boolean): void {
     if (level === this.wantedLevel && heat === this.wantedHeat && inPursuit === this.wantedPursuit) {
       return;
@@ -468,7 +546,7 @@ export class Minimap {
     }
 
     // Banden & Reviere: dezente farbige Zonen (Fläche + gestrichelter Rand).
-    if (this.gangTerritories.length > 0) {
+    if (this.filters.gangs && this.gangTerritories.length > 0) {
       ctx.save();
       this.roundRectPath(ctx, 0, 0, size, size, CORNER_RADIUS);
       ctx.clip();
@@ -495,6 +573,7 @@ export class Minimap {
     if (this.data.pois) {
       const poiColors = this.data.colors?.poi;
       for (const poi of this.data.pois) {
+        if (poi.kind === 'police' && !this.filters.police) continue;
         const px = sx(poi.x);
         const py = sy(poi.z);
         if (px < 4 || py < 4 || px > size - 4 || py > size - 4) continue;
@@ -509,7 +588,7 @@ export class Minimap {
     }
 
     // Läden (orange/violett/pink, mit hellem Kern)
-    for (const shop of this.shops) {
+    for (const shop of this.filters.shops ? this.shops : []) {
       const px = sx(shop.x);
       const py = sy(shop.z);
       if (px < 5 || py < 5 || px > size - 5 || py > size - 5) continue;
@@ -521,7 +600,7 @@ export class Minimap {
     }
 
     // Begehbare Gebäude: kleines Schild mit Kurzname an der Tür.
-    for (const interior of this.interiors) {
+    for (const interior of this.filters.shops ? this.interiors : []) {
       const px = sx(interior.x);
       const py = sy(interior.z);
       if (px < 12 || py < 8 || px > size - 12 || py > size - 8) continue;
@@ -547,8 +626,25 @@ export class Minimap {
       ctx.fill();
     }
 
+    // Firmen (v7.0): kleines Kassenschild in Betriebsfarbe.
+    if (this.filters.companies) {
+      for (const id of BUSINESS_ORDER) {
+        const door = businessDoor(id);
+        const def = BUSINESS_DEFS[id];
+        const px = sx(door.x);
+        const py = sy(door.z);
+        if (px < 9 || py < 9 || px > size - 9 || py > size - 9) continue;
+        this.drawDiamond(ctx, px, py, 4.6, def.color, 'rgba(4, 12, 8, 0.95)', 1.6);
+        ctx.font = '800 7px "Segoe UI", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillStyle = '#06140c';
+        ctx.fillText('$', px, py + 0.5);
+      }
+    }
+
     // Eigene Wohnungen: Haus-Icon (Dach + Körper + Tür), letzte Wohnung größer mit hellem Rand.
-    for (const house of this.safehouses) {
+    for (const house of this.filters.homes ? this.safehouses : []) {
       const px = sx(house.x);
       const py = sy(house.z);
       if (px < 12 || py < 14 || px > size - 12 || py > size - 8) continue;
@@ -583,7 +679,7 @@ export class Minimap {
     }
 
     // Garagen: kleines Garagentor-Icon (Rechteck mit Lamellen)
-    for (const garage of this.garages) {
+    for (const garage of this.filters.homes ? this.garages : []) {
       const px = sx(garage.x);
       const py = sy(garage.z);
       if (px < 12 || py < 12 || px > size - 12 || py > size - 12) continue;
@@ -644,6 +740,7 @@ export class Minimap {
     // Kiezpakete nur in der Nähe (60 m), grün
     const rangeSq = PACKAGE_RANGE * PACKAGE_RANGE;
     for (let i = 0; i < this.packages.length; i += 1) {
+      if (!this.filters.collect) break;
       const paket = this.packages[i]!;
       const dx = paket.x - this.playerX;
       const dz = paket.z - this.playerZ;
@@ -663,6 +760,8 @@ export class Minimap {
 
     // Job-Startorte (Nebenjobs, Rennen, Heist): kleine farbige Rauten
     for (const job of this.jobMarkers) {
+      const race = job.label.startsWith('Rennen');
+      if (race ? !this.filters.races : !this.filters.jobs) continue;
       const px = sx(job.x);
       const py = sy(job.z);
       if (px < 5 || py < 5 || px > size - 5 || py > size - 5) continue;
@@ -678,13 +777,13 @@ export class Minimap {
     }
 
     // Banden & Reviere: Treffpunkte (Flaggen) und aktives Ziel.
-    for (const marker of this.gangMarkers) {
+    for (const marker of this.filters.gangs ? this.gangMarkers : []) {
       const px = sx(marker.x);
       const py = sy(marker.z);
       if (px < 6 || py < 6 || px > size - 6 || py > size - 6) continue;
       this.drawDiamond(ctx, px, py, 4.2, marker.color, 'rgba(8, 6, 4, 0.95)', 1.6);
     }
-    if (this.gangTargetActive) {
+    if (this.gangTargetActive && this.filters.gangs) {
       const margin = 10;
       const gx = Math.max(margin, Math.min(size - margin, sx(this.gangTargetX)));
       const gy = Math.max(margin, Math.min(size - margin, sy(this.gangTargetZ)));
@@ -692,7 +791,7 @@ export class Minimap {
     }
 
     // Stadtleben: Stunt-Rampen und Event-Orte (kleine Punkte)
-    for (const marker of this.cityLifeMarkers) {
+    for (const marker of this.filters.collect ? this.cityLifeMarkers : []) {
       const px = sx(marker.x);
       const py = sy(marker.z);
       if (px < 5 || py < 5 || px > size - 5 || py > size - 5) continue;
@@ -700,7 +799,7 @@ export class Minimap {
     }
 
     // Aktives Stadtleben-Event (am Rand geklemmt)
-    if (this.cityLifeTargetActive) {
+    if (this.cityLifeTargetActive && this.filters.collect) {
       const margin = 10;
       const ex = Math.max(margin, Math.min(size - margin, sx(this.cityLifeTargetX)));
       const ey = Math.max(margin, Math.min(size - margin, sy(this.cityLifeTargetZ)));
@@ -708,7 +807,7 @@ export class Minimap {
     }
 
     // Weihnachten: Markt, Geschenke & Glöckchen (kleine Punkte)
-    for (const marker of this.christmasMarkers) {
+    for (const marker of this.filters.festivals ? this.christmasMarkers : []) {
       const px = sx(marker.x);
       const py = sy(marker.z);
       if (px < 5 || py < 5 || px > size - 5 || py > size - 5) continue;
@@ -716,7 +815,7 @@ export class Minimap {
     }
 
     // Aktives Weihnachtsziel (am Rand geklemmt)
-    if (this.christmasTargetActive) {
+    if (this.christmasTargetActive && this.filters.festivals) {
       const margin = 10;
       const wx = Math.max(margin, Math.min(size - margin, sx(this.christmasTargetX)));
       const wy = Math.max(margin, Math.min(size - margin, sy(this.christmasTargetZ)));
@@ -748,7 +847,7 @@ export class Minimap {
     // Fahndungsbereich (Ring um den Spieler)
     const playerPx = this.fixedCenter ? sx(this.playerX) : half;
     const playerPy = this.fixedCenter ? sy(this.playerZ) : half;
-    if (this.wantedLevel > 0) {
+    if (this.wantedLevel > 0 && this.filters.police) {
       const radius = Math.max(4, searchRadiusForLevel(this.wantedLevel) * scale);
       ctx.beginPath();
       ctx.arc(playerPx, playerPy, radius, 0, Math.PI * 2);
@@ -762,7 +861,7 @@ export class Minimap {
     }
 
     // Sichtkegel der Polizei (nur bei aktiver Fahndung)
-    if (this.wantedLevel > 0 && this.sightCones.length > 0) {
+    if (this.wantedLevel > 0 && this.filters.police && this.sightCones.length > 0) {
       ctx.save();
       for (let i = 0; i < this.sightCones.length; i += 1) {
         const cone = this.sightCones[i]!;

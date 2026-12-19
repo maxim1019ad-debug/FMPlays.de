@@ -1,5 +1,6 @@
 import type { MinimapData } from './minimapData';
 import { Minimap } from './Minimap';
+import { MapTools } from './mapTools';
 import { SHOPS } from '../gameplay/shopData';
 import { INTERIORS } from '../gameplay/interiorData';
 import {
@@ -28,6 +29,7 @@ export class PauseMap {
   readonly root: HTMLDivElement;
   private readonly canvas: HTMLCanvasElement;
   private readonly minimap: Minimap;
+  private readonly tools: MapTools;
   private readonly onWaypoint?: (x: number, z: number, label: string) => void;
   private readonly onClearWaypoint?: () => void;
   private readonly zoomLabel: HTMLSpanElement;
@@ -98,7 +100,7 @@ export class PauseMap {
     this.shiftJobsEl.className = 'wg-pausemap__shifts';
     this.shiftJobsEl.hidden = true;
 
-    this.root.append(canvasWrap, controls, this.shiftJobsEl, hint);
+    this.root.append(controls, this.shiftJobsEl, hint);
     options.root.appendChild(this.root);
 
     this.minimap = new Minimap(this.canvas, {
@@ -107,6 +109,20 @@ export class PauseMap {
       viewSpanMeters: this.view.span,
       fixedCenter: { x: 0, z: 0 },
     });
+    this.tools = new MapTools({
+      getEntries: () => this.minimap.getSearchEntries(),
+      onFiltersChange: (state) => {
+        this.minimap.setFilterState(state);
+        this.drawNow();
+      },
+      onSelect: (entry) => {
+        this.view = clampMapView({ centerX: entry.x, centerZ: entry.z, span: this.view.span });
+        this.drawNow();
+      },
+    });
+    this.minimap.setFilterState(this.tools.getState());
+    this.root.insertBefore(this.tools.root, canvasWrap);
+    this.root.insertBefore(canvasWrap, controls);
     this.minimap.setShops(SHOPS.map((def) => ({ x: def.x, z: def.z, color: def.accent })));
     this.minimap.setInteriors(
       INTERIORS.map((def) => ({ x: def.doorX, z: def.doorZ, color: def.accent, label: def.shortName })),
@@ -300,6 +316,7 @@ export class PauseMap {
   openMap(): void {
     if (this.disposed) return;
     this.open = true;
+    this.minimap.setFilterState(this.tools.getState());
     this.resize();
   }
 
@@ -317,7 +334,7 @@ export class PauseMap {
     if (typeof window === 'undefined') return;
     const wrap = this.canvas.parentElement;
     const availW = wrap && wrap.clientWidth > 0 ? wrap.clientWidth : Math.max(240, Math.min(window.innerWidth - 48, 560));
-    const availH = Math.max(220, Math.min(window.innerHeight - 210, 560));
+    const availH = Math.max(220, Math.min(window.innerHeight - 330, 560));
     const size = Math.round(Math.max(220, Math.min(availW, availH, 560)));
     if (size === this.size) {
       this.drawNow();
