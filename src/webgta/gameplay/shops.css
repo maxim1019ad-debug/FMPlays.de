@@ -548,3 +548,63 @@
     font-size: 10.5px;
   }
 }
+
+/* Waffenladen: Bestätigungsleiste vor dem Kauf (Preis + Kaufen/Abbrechen). */
+.wg-shop-confirm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  border: 1px solid rgba(125, 255, 178, 0.45);
+  background: rgba(10, 26, 20, 0.82);
+}
+
+.wg-shop-confirm[hidden] {
+  display: none;
+}
+
+.wg-shop-confirm__text {
+  flex: 1 1 140px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: #eaf7ff;
+}
+
+.wg-shop-confirm__buy,
+.wg-shop-confirm__cancel {
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.wg-shop-confirm__buy {
+  color: #07140c;
+  background: linear-gradient(135deg, #a6ffd0, #7dffb2);
+}
+
+.wg-shop-confirm__cancel {
+  color: #eaf7ff;
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+@media (max-height: 460px) {
+  .wg-shop-confirm {
+    margin-top: 4px;
+    padding: 5px 8px;
+  }
+  .wg-shop-confirm__buy,
+  .wg-shop-confirm__cancel {
+    min-height: 36px;
+  }
+}

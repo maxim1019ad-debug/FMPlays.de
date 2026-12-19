@@ -5,6 +5,11 @@ import {
   WEAPON_ORDER,
 } from '../player/playerConfig';
 import {
+  createDefaultShootingRangeSave,
+  sanitizeShootingRangeSave,
+  type ShootingRangeSave,
+} from '../player/shootingRange';
+import {
   cleanEquipmentList,
   cleanUpgradeMap,
   type EquipmentId,
@@ -490,6 +495,8 @@ export interface GameSave {
   sideMissions: SideMissionsSave;
   /** Eigene Firmen (additiv, ab v5.4): 6 kaufbare Betriebe, Ausbau, offene Einnahmen, Aufgaben. */
   businesses: BusinessSave;
+  /** Schießstand (additiv, ab v5.7): Bestzeit, beste Trefferquote, Übungen, verdientes Geld. */
+  shootingRange: ShootingRangeSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -818,6 +825,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     minigames: createDefaultMinigamesSave(),
     sideMissions: createDefaultSideMissionsSave(),
     businesses: createDefaultBusinessSave(),
+    shootingRange: createDefaultShootingRangeSave(),
   };
 }
 
@@ -860,7 +868,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     z: clampNumber(playerRaw.z, base.player.z, -100000, 100000),
     heading: clampNumber(playerRaw.heading, base.player.heading, -Math.PI * 4, Math.PI * 4),
     health: clampNumber(playerRaw.health, base.player.health, 0, 100),
-    armor: clampNumber(playerRaw.armor, base.player.armor, 0, 100),
+    armor: clampNumber(playerRaw.armor, base.player.armor, 0, 150),
     cash: Math.round(clampNumber(playerRaw.cash, base.player.cash, 0, 1e12)),
     stamina: clampNumber(playerRaw.stamina, base.player.stamina, 0, 100),
     medkits: Math.round(clampNumber(playerRaw.medkits, 0, 0, 9)),
@@ -1101,6 +1109,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const sideMissions: SideMissionsSave = sanitizeSideMissionsSave(root.sideMissions);
   // Eigene Firmen (additiv, ab v5.4): alte Spielstände bekommen 6 unverkaufte Betriebe.
   const businesses: BusinessSave = sanitizeBusinessSave(root.businesses);
+  const shootingRange: ShootingRangeSave = sanitizeShootingRangeSave(root.shootingRange);
 
   // Ausrüstung + Waffen-Upgrades (additiv): alte Spielstände bekommen leere Listen.
   const equipmentRaw = asRecord(root.equipment);
@@ -1170,6 +1179,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     minigames,
     sideMissions,
     businesses,
+    shootingRange,
   };
 }
 
@@ -1513,6 +1523,7 @@ export class SaveManager {
     this.current.minigames = createDefaultMinigamesSave();
     this.current.sideMissions = createDefaultSideMissionsSave();
     this.current.businesses = createDefaultBusinessSave();
+    this.current.shootingRange = createDefaultShootingRangeSave();
   }
 
   /** Garagen-Daten (gekauft + eingelagert) additiv aktualisieren. */
@@ -1802,6 +1813,11 @@ export class SaveManager {
   /** Aktualisiert die eigenen Firmen additiv (ab v5.4). */
   updateBusinesses(businesses: BusinessSave): void {
     this.current.businesses = sanitizeBusinessSave(businesses);
+  }
+
+  /** Schießstand-Ergebnis (Bestzeit, Trefferquote, Übungen) additiv aktualisieren (ab v5.7). */
+  updateShootingRange(shootingRange: ShootingRangeSave): void {
+    this.current.shootingRange = sanitizeShootingRangeSave(shootingRange);
   }
 
   /** Landregion-Zustand (eingesammelte Hofkisten) additiv aktualisieren. */
@@ -2222,7 +2238,7 @@ function sanitizePlayerPatch(patch: Partial<PlayerSave>): Partial<PlayerSave> {
   if (patch.z !== undefined) out.z = clampNumber(patch.z, 0, -100000, 100000);
   if (patch.heading !== undefined) out.heading = clampNumber(patch.heading, 0, -Math.PI * 4, Math.PI * 4);
   if (patch.health !== undefined) out.health = clampNumber(patch.health, 100, 0, 100);
-  if (patch.armor !== undefined) out.armor = clampNumber(patch.armor, 0, 0, 100);
+  if (patch.armor !== undefined) out.armor = clampNumber(patch.armor, 0, 0, 150);
   if (patch.cash !== undefined) out.cash = Math.round(clampNumber(patch.cash, 0, 0, 1e12));
   if (patch.stamina !== undefined) out.stamina = clampNumber(patch.stamina, 100, 0, 100);
   if (patch.medkits !== undefined) out.medkits = Math.round(clampNumber(patch.medkits, 0, 0, 9));

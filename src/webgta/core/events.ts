@@ -113,6 +113,8 @@ export interface WebGtaEvents {
   onPlayerStatsChange: {
     health: number;
     armor: number;
+    /** Schildkapazität der getragenen Weste (100 leicht, 150 schwer). */
+    maxArmor?: number;
     stamina: number;
     cash: number;
     oxygen?: number;

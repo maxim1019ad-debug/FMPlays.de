@@ -38,7 +38,8 @@ export const PLAYER_TUNING = {
   crouchStealthFactor: 0.55,
   sprintStealthFactor: 1.2,
   maxHealth: 100,
-  maxArmor: 100,
+  /** Höchste Schildkapazität (schwere Schutzweste Stufe 2: 150). */
+  maxArmor: 150,
   startHealth: 100,
   startArmor: 0,
   startCash: 500,

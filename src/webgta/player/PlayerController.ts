@@ -125,6 +125,8 @@ export class PlayerController {
 
   health = T.startHealth;
   armor = T.startArmor;
+  /** Anzeige-Kapazität der Weste (setzt PlayerModule aus der Ausrüstung). */
+  armorCap = 100;
   stamina = T.maxStamina;
   cash = T.startCash;
 
@@ -931,6 +933,14 @@ export class PlayerController {
     this.emitStatsIfChanged(true);
   }
 
+  /** Setzt die Anzeige-Kapazität der Weste und kappt mehr Schild als die Weste trägt. */
+  setArmorCap(cap: number): void {
+    const safe = Number.isFinite(cap) && cap > 0 ? cap : 100;
+    this.armorCap = safe;
+    if (this.armor > safe) this.armor = safe;
+    this.emitStatsIfChanged(false);
+  }
+
   /** Übernimmt gespeicherte Spielerwerte (Weiter/Neuladen) und hebt den Tod auf. */
   restoreStats(stats: {
     health: number;
@@ -1075,13 +1085,14 @@ export class PlayerController {
 
   private emitStatsIfChanged(force: boolean): void {
     const key =
-      `${Math.round(this.health * 10)}|${Math.round(this.armor * 10)}|${Math.round(this.stamina)}|` +
+      `${Math.round(this.health * 10)}|${Math.round(this.armor * 10)}|${this.armorCap}|${Math.round(this.stamina)}|` +
       `${this.cash}|${Math.round(this.oxygen)}|${this.medkits}`;
     if (!force && key === this.lastStatsKey) return;
     this.lastStatsKey = key;
     this.bus?.emit('onPlayerStatsChange', {
       health: this.health,
       armor: this.armor,
+      maxArmor: this.armorCap,
       stamina: this.stamina,
       cash: this.cash,
       oxygen: this.oxygen,

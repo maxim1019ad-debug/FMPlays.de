@@ -1418,7 +1418,10 @@ export class CityLifeSystem {
       claimed.add(milestone.count);
       this.reward(milestone.cash, `Paket-Meilenstein ${milestone.count}`);
       if (milestone.armor > 0) {
-        this.player.controller.armor = Math.min(100, this.player.controller.armor + milestone.armor);
+        this.player.controller.armor = Math.min(
+          this.player.controller.armorCap,
+          this.player.controller.armor + milestone.armor,
+        );
       }
       if (milestone.ammo) {
         this.player.combat.addAllAmmo();

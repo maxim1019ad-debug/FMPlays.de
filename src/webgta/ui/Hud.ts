@@ -155,6 +155,7 @@ export class Hud {
   private lastCash = Number.NaN;
   private lastHealth = Number.NaN;
   private lastArmor = Number.NaN;
+  private lastArmorMax = 100;
   private lastStamina = Number.NaN;
   private lastWeapon: string | null = null;
   private lastAmmoKey = '';
@@ -307,8 +308,8 @@ export class Hud {
     this.healthFill = make('span', undefined, healthBar);
     this.healthValue = make('span', 'wg-bar-value', healthRow);
 
-    const armorRow = make('div', 'wg-bar-row', bars);
-    make('span', 'wg-bar-label', armorRow).textContent = 'Rüstung';
+    const armorRow = make('div', 'wg-bar-row wg-bar-row--armor', bars);
+    make('span', 'wg-bar-label', armorRow).textContent = 'Weste';
     const armorBar = make('div', 'wg-bar wg-bar--armor', armorRow);
     this.armorFill = make('span', undefined, armorBar);
     this.armorValue = make('span', 'wg-bar-value', armorRow);
@@ -543,7 +544,9 @@ export class Hud {
 
   /** Übernimmt Spieler-, Waffen- und Fahndungswerte aus einem Spielstand (Start/Weiter/Neustart). */
   applySaveState(state: GameSave): void {
-    this.setStats(state.player.health, state.player.armor, state.player.cash, state.player.medkits ?? 0);
+    const owned = state.equipment?.owned ?? [];
+    const cap = owned.includes('vest2') ? 150 : owned.includes('vest') ? 100 : 100;
+    this.setStats(state.player.health, state.player.armor, state.player.cash, state.player.medkits ?? 0, cap);
     this.setStamina(state.player.stamina);
     const active = state.weapons.active;
     const slot = state.weapons.slots[active];
@@ -979,8 +982,14 @@ export class Hud {
     const bus = this.bus;
 
     this.unsubscribers.push(
-      bus.on('onPlayerStatsChange', ({ health, armor, stamina, cash, medkits }) => {
-        this.setStats(health, armor, cash, medkits ?? (this.lastMedkits >= 0 ? this.lastMedkits : 0));
+      bus.on('onPlayerStatsChange', ({ health, armor, maxArmor, stamina, cash, medkits }) => {
+        this.setStats(
+          health,
+          armor,
+          cash,
+          medkits ?? (this.lastMedkits >= 0 ? this.lastMedkits : 0),
+          maxArmor ?? this.lastArmorMax,
+        );
         this.setStamina(stamina);
       }),
     );
@@ -1089,9 +1098,10 @@ export class Hud {
     this.wantedEl.classList.remove('is-pursuit');
   }
 
-  private setStats(health: number, armor: number, cash: number, medkits = this.lastMedkits): void {
+  private setStats(health: number, armor: number, cash: number, medkits = this.lastMedkits, armorMax = this.lastArmorMax): void {
     const h = Math.round(Math.max(0, Math.min(100, health)));
-    const a = Math.round(Math.max(0, Math.min(100, armor)));
+    const cap = Number.isFinite(armorMax) && armorMax > 0 ? Math.round(armorMax) : 100;
+    const a = Math.round(Math.max(0, Math.min(cap, armor)));
     const m = Math.round(Math.max(0, Number.isFinite(medkits) ? medkits : 0));
     const c = Math.round(cash);
     if (c !== this.lastCash) {
@@ -1104,10 +1114,14 @@ export class Hud {
       this.healthValue.textContent = String(h);
       this.healthFill.parentElement?.classList.toggle('is-low', h <= 25);
     }
-    if (a !== this.lastArmor) {
+    if (a !== this.lastArmor || cap !== this.lastArmorMax) {
       this.lastArmor = a;
-      this.armorFill.style.width = `${a}%`;
-      this.armorValue.textContent = String(a);
+      this.lastArmorMax = cap;
+      this.armorFill.style.width = `${Math.round((a / cap) * 100)}%`;
+      this.armorValue.textContent = a <= 0 ? '0' : `${a}`;
+      this.armorValue.title = `${a} / ${cap}`;
+      this.armorFill.parentElement?.classList.toggle('is-broken', a <= 0);
+      this.armorFill.parentElement?.parentElement?.classList.toggle('is-broken', a <= 0);
     }
     if (m !== this.lastMedkits) {
       this.lastMedkits = m;

@@ -4301,6 +4301,10 @@ async function boot(): Promise<void> {
       },
       openWheel: () => player.weaponWheel.openWheel(true),
       closeWheel: () => player.weaponWheel.closeWheel(),
+      range: {
+        start: () => interiors?.debugStartRange() ?? false,
+        state: () => interiors?.debugRangeState() ?? null,
+      },
       driveBy: () => {
         const active = vehicles.manager.active;
         return {

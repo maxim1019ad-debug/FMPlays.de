@@ -3,16 +3,21 @@ import {
   EQUIPMENT,
   EQUIPMENT_ORDER,
   UPGRADE_ORDER,
+  VEST_ARMOR,
+  VEST_ORDER,
   WEAPON_BASE_PRICES,
   WEAPON_UPGRADES,
   effectiveMaxReserve,
+  equippedVest,
   hasEquipment,
   hasUpgrade,
   upgradeAvailable,
   upgradePrice,
+  vestRepairPrice,
   weaponAmmoPerPurchase,
   weaponPurchasePrice,
   type EquipmentId,
+  type VestId,
   type WeaponUpgradeId,
 } from '../player/equipment';
 import { WEAPONS, isGun, isThrowable } from '../player/playerConfig';
@@ -35,7 +40,15 @@ export type ShopOptionId =
   | `buy:${WeaponId}`
   | `ammo:${WeaponId}`
   | `upgrade:${WeaponId}:${WeaponUpgradeId}`
-  | `equip:${EquipmentId}`;
+  | `equip:${EquipmentId}`
+  | `repair:${VestId}`
+  | `renew:${VestId}`;
+
+/** Zwei Westen-Stufen: leicht (100) und schwer (150). */
+export const VEST_PRICES: Readonly<Record<VestId, number>> = {
+  vest: EQUIPMENT.vest.price,
+  vest2: EQUIPMENT.vest2.price,
+};
 
 export interface ShopDef {
   id: ShopId;
@@ -375,34 +388,58 @@ export function getShopOptions(shopId: ShopId, ctx: ShopContext): ShopOption[] {
       }
     }
 
-    // 5) Ausrüstung: Schutzweste (Schild), Helm, Munitionsgurt, Taschen, Taschenlampe, Nachtsicht.
-    for (const equipId of EQUIPMENT_ORDER) {
-      const def = EQUIPMENT[equipId];
-      const owned = hasEquipment(loadoutOf(ctx), equipId);
-      if (equipId === 'vest') {
-        const armor = ctx.armor ?? 0;
-        if (armor >= 100) {
-          options.push({
-            id: 'equip:vest',
-            label: `${def.name} kaufen`,
-            detail: 'Schild ist schon voll',
-            price: def.price,
-            enabled: false,
-            reason: 'Schild ist schon voll',
-            group: 'Ausrüstung',
-          });
-        } else {
-          options.push({
-            id: 'equip:vest',
-            label: `${def.name} kaufen`,
-            detail: `${def.description} (${def.price} $)`,
-            price: def.price,
-            enabled: true,
-            group: 'Ausrüstung',
-          });
-        }
+    // 5) Schutzwesten in zwei Stufen (leicht 100 / schwer 150), reparierbar und neu kaufbar.
+    const ownedEquip = ctx.equipment ?? [];
+    const armor = Math.max(0, ctx.armor ?? 0);
+    const currentVest = equippedVest(ownedEquip);
+    for (const vestId of VEST_ORDER) {
+      const def = EQUIPMENT[vestId];
+      const owned = ownedEquip.includes(vestId);
+      const cap = VEST_ARMOR[vestId];
+      // Leichte Weste nicht mehr anbieten, wenn die schwere schon da ist.
+      if (vestId === 'vest' && ownedEquip.includes('vest2')) continue;
+      if (!owned) {
+        options.push({
+          id: `equip:${vestId}`,
+          label: `${def.name} kaufen`,
+          detail: `${def.description} (${def.price} $)`,
+          price: def.price,
+          enabled: true,
+          group: 'Schutzwesten',
+        });
         continue;
       }
+      if (currentVest === vestId && armor < cap) {
+        const repair = vestRepairPrice(ownedEquip, armor);
+        options.push({
+          id: `repair:${vestId}`,
+          label: `${def.name} reparieren`,
+          detail:
+            armor <= 0
+              ? `Weste ist kaputt · Schild wieder auf ${cap} (${repair} $)`
+              : `Schild von ${Math.round(armor)} auf ${cap} (${repair} $)`,
+          price: repair,
+          enabled: true,
+          group: 'Schutzwesten',
+        });
+      }
+      if (armor <= 0) {
+        options.push({
+          id: `renew:${vestId}`,
+          label: `${def.name} neu kaufen`,
+          detail: `Kaputte Weste ersetzen · Schild sofort auf ${cap} (${def.price} $)`,
+          price: def.price,
+          enabled: true,
+          group: 'Schutzwesten',
+        });
+      }
+    }
+
+    // 6) weitere Ausrüstung: Helm, Munitionsgurt, Taschen, Taschenlampe, Nachtsicht.
+    for (const equipId of EQUIPMENT_ORDER) {
+      if (equipId === 'vest' || equipId === 'vest2') continue;
+      const def = EQUIPMENT[equipId];
+      const owned = hasEquipment(loadoutOf(ctx), equipId);
       if (owned) continue;
       options.push({
         id: `equip:${equipId}`,
@@ -615,13 +652,48 @@ export function evaluatePurchase(
     if (!def) return { ok: false, message: 'Unbekannte Aktion' };
     const current = ctx.equipment ?? [];
     const next = current.includes(equipId) ? [...current] : [...current, equipId];
+    const vestArmor =
+      equipId === 'vest' ? VEST_ARMOR.vest : equipId === 'vest2' ? VEST_ARMOR.vest2 : undefined;
     return {
       ok: true,
       message: `${def.name} gekauft (${option.price} $)`,
       effect: {
         cashDelta,
         equipment: next,
-        armor: equipId === 'vest' ? 100 : undefined,
+        armor: vestArmor,
+        sound: 'buy',
+      },
+    };
+  }
+  if (optionId.startsWith('repair:')) {
+    const vestId = optionId.slice(7) as VestId;
+    const def = EQUIPMENT[vestId];
+    const current = ctx.equipment ?? [];
+    if (!def || !current.includes(vestId)) return { ok: false, message: 'Keine Weste im Besitz' };
+    const cap = VEST_ARMOR[vestId];
+    if ((ctx.armor ?? 0) >= cap) return { ok: false, message: 'Weste ist schon heil' };
+    return {
+      ok: true,
+      message: `${def.name} repariert · Schild ${cap} (${option.price} $)`,
+      effect: {
+        cashDelta,
+        armor: cap,
+        sound: 'buy',
+      },
+    };
+  }
+  if (optionId.startsWith('renew:')) {
+    const vestId = optionId.slice(6) as VestId;
+    const def = EQUIPMENT[vestId];
+    const current = ctx.equipment ?? [];
+    if (!def || !current.includes(vestId)) return { ok: false, message: 'Keine Weste im Besitz' };
+    const cap = VEST_ARMOR[vestId];
+    return {
+      ok: true,
+      message: `${def.name} neu gekauft · Schild ${cap} (${option.price} $)`,
+      effect: {
+        cashDelta,
+        armor: cap,
         sound: 'buy',
       },
     };

@@ -92,6 +92,7 @@ function shopTxLabel(optionId: ShopOptionId): string {
       return 'Imbiss: Hotdog';
     default:
       if (optionId.startsWith('equip:')) return 'Waffenladen: Ausrüstung';
+      if (optionId.startsWith('repair:') || optionId.startsWith('renew:')) return 'Waffenladen: Schutzweste';
       if (optionId.startsWith('upgrade:')) return 'Waffenladen: Upgrade';
       if (optionId.startsWith('ammo:')) return 'Waffenladen: Munition';
       return 'Waffenladen: Kauf';
@@ -159,6 +160,12 @@ export class Shops {
   private readonly subEl: HTMLDivElement;
   private readonly listEl: HTMLDivElement;
   private readonly closeBtn: HTMLButtonElement;
+  // Waffenladen-Bestätigung: Preis + Kauf erst nach Tipp auf "Kaufen".
+  private readonly confirmEl: HTMLDivElement;
+  private readonly confirmTextEl: HTMLSpanElement;
+  private readonly confirmBuyBtn: HTMLButtonElement;
+  private readonly confirmCancelBtn: HTMLButtonElement;
+  private pendingOption: ShopOption | null = null;
 
   // Großes Werkstatt-Panel (nur für 'workshop').
   private readonly wsEl: HTMLDivElement;
@@ -217,18 +224,25 @@ export class Shops {
       if (this.options.length === 0) return;
       const dir = event.code === 'ArrowDown' ? 1 : -1;
       this.selectedIndex = (this.selectedIndex + dir + this.options.length) % this.options.length;
+      this.pendingOption = null;
+      this.updateConfirm();
       this.renderPanel();
     } else if (event.code === 'Enter') {
       event.preventDefault();
       event.stopPropagation();
       // Gedrückt gehaltene Enter-Taste darf nicht mehrfach kaufen.
       if (event.repeat) return;
-      this.activateSelected();
+      if (this.pendingOption) this.confirmPurchase();
+      else this.activateSelected();
     } else if (event.code === 'Escape') {
       // Panel schließen; die Pause öffnet erst, wenn kein Panel offen ist (GameUi prüft isPanelOpen).
       event.preventDefault();
       event.stopPropagation();
-      this.closePanel();
+      if (this.pendingOption) {
+        this.cancelPurchase();
+      } else {
+        this.closePanel();
+      }
     }
   };
 
@@ -338,7 +352,33 @@ export class Shops {
       this.closePanel();
     });
     foot.append(tip, this.closeBtn);
-    this.panelEl.append(head, this.listEl, foot);
+
+    // Bestätigungsleiste: Preis wird erst nach "Kaufen" abgebucht.
+    this.confirmEl = document.createElement('div');
+    this.confirmEl.className = 'wg-shop-confirm';
+    this.confirmEl.hidden = true;
+    this.confirmTextEl = document.createElement('span');
+    this.confirmTextEl.className = 'wg-shop-confirm__text';
+    this.confirmBuyBtn = document.createElement('button');
+    this.confirmBuyBtn.type = 'button';
+    this.confirmBuyBtn.className = 'wg-shop-confirm__buy';
+    this.confirmBuyBtn.textContent = 'Kaufen';
+    this.confirmBuyBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.confirmPurchase();
+    });
+    this.confirmCancelBtn = document.createElement('button');
+    this.confirmCancelBtn.type = 'button';
+    this.confirmCancelBtn.className = 'wg-shop-confirm__cancel';
+    this.confirmCancelBtn.textContent = 'Abbrechen';
+    this.confirmCancelBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.cancelPurchase();
+    });
+    this.confirmEl.append(this.confirmTextEl, this.confirmBuyBtn, this.confirmCancelBtn);
+    this.panelEl.append(head, this.listEl, this.confirmEl, foot);
     options.root.appendChild(this.panelEl);
 
     // Großes Werkstatt-Panel: Kopf mit Schließen-Knopf, Kategorie-Reiter, scrollbare Aktionsliste.
@@ -484,6 +524,8 @@ export class Shops {
     if (!this.openShopId) return;
     this.openShopId = null;
     this.shopTitleOverride = null;
+    this.pendingOption = null;
+    this.confirmEl.hidden = true;
     this.panelEl.hidden = true;
     this.wsEl.hidden = true;
     this.renderedKey = '';
@@ -587,7 +629,10 @@ export class Shops {
     if (this.input.wasPressed('interact')) {
       if (this.openShopId) {
         // Das große Werkstatt-Panel bedient man per Tipp; E soll dort nichts kaufen.
-        if (this.openShopId !== 'workshop') this.activateSelected();
+        if (this.openShopId !== 'workshop') {
+          if (this.pendingOption) this.confirmPurchase();
+          else this.activateSelected();
+        }
       } else if (this.nearShopId) {
         this.openPanel(this.nearShopId);
       }
@@ -699,6 +744,8 @@ export class Shops {
   private openPanel(shopId: ShopId): void {
     this.openShopId = shopId;
     this.selectedIndex = 0;
+    this.pendingOption = null;
+    this.confirmEl.hidden = true;
     this.refreshTimer = 0.25;
     this.hintEl.hidden = true;
     if (shopId === 'workshop') {
@@ -735,6 +782,11 @@ export class Shops {
     const ctx = this.buildContext();
     this.options = getShopOptions(def.id, ctx);
     if (this.selectedIndex >= this.options.length) this.selectedIndex = 0;
+    if (this.pendingOption) {
+      const fresh = this.options.find((option) => option.id === this.pendingOption?.id && option.enabled);
+      this.pendingOption = fresh ?? null;
+      this.updateConfirm();
+    }
     const title = this.shopTitleOverride ?? def.name;
     if (this.titleEl.textContent !== title) this.titleEl.textContent = title;
     const subText = `${def.district} · Bargeld ${formatCash(ctx.cash)}`;
@@ -777,18 +829,73 @@ export class Shops {
       btn.addEventListener('click', (event) => {
         event.preventDefault();
         event.stopPropagation();
-        this.selectedIndex = i;
-        this.activateSelected();
+        this.chooseOption(i);
       });
       this.listEl.appendChild(btn);
     }
   }
 
   private activateSelected(): void {
+    this.chooseOption(this.selectedIndex);
+  }
+
+  /** Erster Tipp wählt die Option; abgebucht wird erst nach Bestätigung. */
+  private chooseOption(index: number): void {
     if (!this.openShopId) return;
-    const option = this.options[this.selectedIndex];
+    this.selectedIndex = index;
+    const option = this.options[index];
     if (!option) return;
-    this.buy(this.openShopId, option.id);
+    this.pendingOption = null;
+    if (!option.enabled) {
+      this.audio.playUiClick(180);
+      this.notify(option.reason ?? option.detail, 'warning');
+      this.updateConfirm();
+      this.refreshPanel();
+      return;
+    }
+    const ctx = this.buildContext();
+    if (ctx.cash < option.price) {
+      this.audio.playUiClick(180);
+      const missing = Math.max(1, Math.round(option.price - ctx.cash));
+      this.notify(`Zu wenig Geld – es fehlen ${missing} $`, 'warning');
+      this.updateConfirm();
+      this.refreshPanel();
+      return;
+    }
+    this.pendingOption = option;
+    this.audio.playUiClick(660);
+    this.updateConfirm();
+    this.renderPanel();
+  }
+
+  private updateConfirm(): void {
+    if (!this.confirmEl) return;
+    const pending = this.pendingOption;
+    if (!pending) {
+      this.confirmEl.hidden = true;
+      return;
+    }
+    this.confirmEl.hidden = false;
+    this.confirmTextEl.textContent = `${pending.label} · ${formatCash(pending.price)}`;
+    this.confirmBuyBtn.textContent = `Kaufen – ${formatCash(pending.price)}`;
+  }
+
+  private confirmPurchase(): void {
+    const pending = this.pendingOption;
+    if (!this.openShopId || !pending) return;
+    const shopId = this.openShopId;
+    this.pendingOption = null;
+    this.updateConfirm();
+    this.buy(shopId, pending.id);
+  }
+
+  private cancelPurchase(): void {
+    if (!this.pendingOption) return;
+    this.pendingOption = null;
+    this.updateConfirm();
+    this.audio.playUiClick(180);
+    this.notify('Kauf abgebrochen', 'info');
+    this.renderPanel();
   }
 
   private buy(shopId: ShopId, optionId: ShopOptionId): void {
@@ -866,13 +973,14 @@ export class Shops {
       this.player.combat.equip(effect.equip);
       this.save.updateWeapons({ active: effect.equip });
     }
-    if (effect.armor !== undefined) {
-      controller.armor = Math.max(0, Math.min(100, effect.armor));
-      this.save.updatePlayer({ armor: controller.armor });
-    }
     if (effect.equipment) {
       this.save.updateEquipment({ owned: [...effect.equipment] });
       this.applyLoadout();
+    }
+    if (effect.armor !== undefined) {
+      // Schwere Weste: bis 150 Schildpunkte; leichte Weste: 100.
+      controller.armor = Math.max(0, Math.min(150, effect.armor));
+      this.save.updatePlayer({ armor: controller.armor });
     }
     if (effect.upgrade) {
       const prev = this.save.state.equipment.upgrades[effect.upgrade.weaponId] ?? [];

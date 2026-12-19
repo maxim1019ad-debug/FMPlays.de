@@ -20,7 +20,7 @@ import { RagdollMotion } from './Survival';
 import { PlayerHud } from './PlayerHud';
 import { PlayerRig } from './PlayerRig';
 import { PLAYER_START, PLAYER_TUNING, WEAPONS, isGun, isThrowable } from './playerConfig';
-import { emptyLoadout, hasEquipment, mitigateIncomingDamage, type EquipmentId, type Loadout } from './equipment';
+import { armorCapacity, emptyLoadout, hasEquipment, mitigateIncomingDamage, type EquipmentId, type Loadout } from './equipment';
 import { TargetRegistry } from './targets';
 import { ThirdPersonCamera } from './ThirdPersonCamera';
 import { Throwables } from './Throwables';
@@ -373,6 +373,8 @@ export class PlayerModule {
   /** Ausrüstung setzen (nach Ladenkauf/Spielstand): Helm, Taschenlampe, Nachtsicht usw. */
   setEquipment(ids: readonly EquipmentId[]): void {
     this.equipment = [...ids];
+    const cap = armorCapacity(ids);
+    this.controller.setArmorCap(cap > 0 ? cap : 100);
     if (!hasEquipment(this.getLoadout(), 'flashlight')) this.flashlightOn = false;
     if (!hasEquipment(this.getLoadout(), 'nightVision')) this.nvOverride = null;
   }
@@ -432,7 +434,7 @@ export class PlayerModule {
 
   /** Externe Schadensquelle (Polizei, Fahrzeuge, Explosionen). Helm nimmt 20 % weg. */
   applyPlayerDamage(amount: number, sourceId: string, position?: { x: number; y: number; z: number }): void {
-    const mit = mitigateIncomingDamage(amount, this.equipment);
+    const mit = mitigateIncomingDamage(amount, this.equipment, this.controller.armor > 0);
     this.controller.applyDamage(mit.amount, sourceId, position);
   }
 
