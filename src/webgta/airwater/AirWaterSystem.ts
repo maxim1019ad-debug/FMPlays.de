@@ -6,6 +6,7 @@ import type { SaveManager } from '../save/SaveManager';
 import type { PlayerModule } from '../player/PlayerModule';
 import type { ThirdPersonCamera } from '../render/camera';
 import { WATER_LEVEL } from '../world/cityPlan';
+import { airportWaterLevelAt, isOnKiefernsee } from '../airport/airportPlan';
 import { isWaterAt } from '../player/water';
 import {
   AIRCRAFT_SPECS,
@@ -73,6 +74,8 @@ export interface AirWaterSystemOptions {
   /** Kamerablick-Empfindlichkeit (0,6/1/1,5). */
   lookScale?: () => number;
   lowQuality: boolean;
+  /** Nur gekaufte Flugzeuge (Skylark, Möwe) sind nutzbar; alte Saves ohne Kauf = gesperrt. */
+  isAircraftOwned?: (specId: string) => boolean;
   /** true, wenn Menü/Pause offen ist (HUD ausblenden, Sound dämpfen). */
   isPaused: () => boolean;
   onCameraBlend?: () => void;
@@ -98,6 +101,8 @@ interface AircraftEntry {
   rig: AircraftRig;
   respawnTimer: number;
   explodedHandled: boolean;
+  /** true = noch nicht gekauft (nur bei Flugzeugen mit requiresOwnership). */
+  locked: boolean;
 }
 
 export type AirWaterEntry = BoatEntry | AircraftEntry;
@@ -154,6 +159,7 @@ export class AirWaterSystem {
   private readonly isTouch: () => boolean;
   private readonly lookScale: () => number;
   private readonly lowQuality: boolean;
+  private readonly isAircraftOwned: (specId: string) => boolean;
   private readonly isPaused: () => boolean;
   private readonly onCameraBlend: (() => void) | null;
 
@@ -205,6 +211,7 @@ export class AirWaterSystem {
     this.isTouch = options.isTouch;
     this.lookScale = options.lookScale ?? (() => 1);
     this.lowQuality = options.lowQuality;
+    this.isAircraftOwned = options.isAircraftOwned ?? (() => true);
     this.isPaused = options.isPaused;
     this.onCameraBlend = options.onCameraBlend ?? null;
 
@@ -348,6 +355,8 @@ export class AirWaterSystem {
     rig.root.rotation.y = spawn.homeHeading;
     this.scene.add(rig.root);
     if (rig.rotorShadow) this.scene.add(rig.rotorShadow);
+    const locked = spawn.requiresOwnership !== undefined && !this.isAircraftOwned(spawn.requiresOwnership);
+    if (locked) rig.root.visible = false;
     const entry: AircraftEntry = {
       type: 'aircraft',
       id: spawn.id,
@@ -357,6 +366,7 @@ export class AirWaterSystem {
       rig,
       respawnTimer: 0,
       explodedHandled: false,
+      locked,
     };
     this.entries.push(entry);
     return entry;
@@ -377,6 +387,7 @@ export class AirWaterSystem {
     let bestScore = Infinity;
     for (const entry of this.entries) {
       if (entry.physics.destroyed || entry.respawnTimer > 0) continue;
+      if (entry.type === 'aircraft' && entry.locked) continue;
       const range = entry.type === 'boat' ? ENTER_RANGE_BOAT : ENTER_RANGE_AIRCRAFT;
       const p = entry.physics;
       const dist = Math.hypot(p.x - x, p.z - z);
@@ -408,12 +419,14 @@ export class AirWaterSystem {
   enterById(id: string): boolean {
     const entry = this.entries.find((candidate) => candidate.id === id);
     if (!entry || entry.physics.destroyed) return false;
+    if (entry.type === 'aircraft' && entry.locked) return false;
     return this.enterEntry(entry);
   }
 
   enterEntry(entry: AirWaterEntry): boolean {
     if (this.active === entry) return true;
     if (entry.physics.destroyed) return false;
+    if (entry.type === 'aircraft' && entry.locked) return false;
     if (this.active) this.exitActive();
     this.active = entry;
     this.justEntered = true;
@@ -639,10 +652,16 @@ export class AirWaterSystem {
         if (entry.physics.impacts.length > 0) this.handleBoatImpacts(entry, isPlayer);
       } else {
         const input = isPlayer ? this.readFlightInput() : IDLE_FLIGHT_INPUT;
-        const env: FlightEnv = { groundAt: this.terrainAt, waterAt: isWaterAt, timeSec: this.timeSec };
+        const env: FlightEnv = {
+          groundAt: this.terrainAt,
+          waterAt: (x, z) => isWaterAt(x, z) || isOnKiefernsee(x, z),
+          waterLevelAt: (x, z) => airportWaterLevelAt(x, z) ?? WATER_LEVEL,
+          timeSec: this.timeSec,
+        };
         entry.physics.step(safeDt, input, env);
         if (entry.physics.impacts.length > 0) this.handleFlightImpacts(entry, isPlayer);
       }
+      if (entry.type === 'aircraft' && entry.locked) continue;
       if (entry.physics.destroyed && !entry.explodedHandled) {
         entry.explodedHandled = true;
         this.bus.emit('onVehicleExplode', {
@@ -809,7 +828,8 @@ export class AirWaterSystem {
     rig.root.rotation.y = p.heading;
     rig.root.rotation.x = -p.pitch;
     rig.root.rotation.z = p.roll;
-    if (entry.respawnTimer > 0 && entry !== this.active) rig.root.visible = false;
+    if (entry.locked) rig.root.visible = false;
+    else if (entry.respawnTimer > 0 && entry !== this.active) rig.root.visible = false;
     if (p instanceof PlanePhysics) {
       const speedFrac = clamp(p.speed / entry.spec.maxSpeed, 0, 1);
       rig.updateVisual(dt, {
@@ -1260,6 +1280,59 @@ export class AirWaterSystem {
       plane.throttle = 0.8;
     }
     return true;
+  }
+
+  /** Nach einem Flugzeugkauf: gesperrte Maschinen freischalten und am Heimatplatz bereitstellen. */
+  refreshOwnership(): void {
+    for (const entry of this.entries) {
+      if (entry.type !== 'aircraft' || !entry.locked) continue;
+      const owner = entry.spawn.requiresOwnership;
+      if (!owner || !this.isAircraftOwned(owner)) continue;
+      entry.locked = false;
+      entry.explodedHandled = false;
+      entry.respawnTimer = 0;
+      const y = entry.spec.kind === 'heli' ? 0.3 : entry.spawn.y + 0.52;
+      entry.physics.reset(entry.spawn.homeX, y, entry.spawn.homeZ, entry.spawn.homeHeading);
+      entry.rig.root.visible = true;
+      entry.rig.root.position.set(entry.spawn.homeX, y, entry.spawn.homeZ);
+      entry.rig.root.rotation.y = entry.spawn.homeHeading;
+    }
+  }
+
+  /** Kompakte Momentaufnahme des aktiven Fluggeräts (für Flugschule/Ring-Herausforderungen/Funk). */
+  getActiveAircraftSnapshot(): {
+    specId: string;
+    specName: string;
+    x: number;
+    y: number;
+    z: number;
+    heading: number;
+    onGround: boolean;
+    onWater: boolean;
+    speedKmh: number;
+    health: number;
+    waterCapable: boolean;
+    destroyed: boolean;
+  } | null {
+    const entry = this.active;
+    if (!entry || entry.type !== 'aircraft') return null;
+    const p = entry.physics;
+    const onGround = p instanceof PlanePhysics ? p.onGround : p.grounded;
+    const onWater = p instanceof PlanePhysics ? p.onWater : false;
+    return {
+      specId: entry.spec.id,
+      specName: entry.spec.name,
+      x: p.x,
+      y: p.y,
+      z: p.z,
+      heading: p.heading,
+      onGround,
+      onWater,
+      speedKmh: p.hud.speedKmh,
+      health: p.health,
+      waterCapable: entry.spec.waterCapable,
+      destroyed: p.destroyed,
+    };
   }
 
   dispose(): void {

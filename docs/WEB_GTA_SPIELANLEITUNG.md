@@ -1462,3 +1462,62 @@ funktionieren unverändert weiter.
   `docs/webgta-weihnacht-dorf-*.png`, `docs/webgta-weihnacht-aufgabe-*.png`,
   `docs/webgta-weihnacht-mission-*.png`, `docs/webgta-weihnacht-dialog-*.png`,
   `docs/webgta-weihnacht-einstellungen-*.png` (je 390x844 und 844x390).
+## Regionalflughafen „Neon Bay Regional“ mit Flugschule (ab v3.9)
+
+Der Regionalflughafen liegt im **Südosten außerhalb des Stadtrings**, östlich der Stadtgrenze
+(Fläche x 800–1240, z 430–700). Die Zufahrt zweigt an der Ostausfahrt von der Ringautobahn
+(z = 560) ab. Dorf/Landstraße im Westen und der Militaria-Bunker im Norden bleiben unberührt.
+
+### Was es am Flughafen gibt
+- **Bahn 09/27** (310 m, Markierungen, Schwellen, Nummern 09/27, Randfeuer, Windsack), Rollweg,
+  Vorfeld, **Tower**, **Hangar**, **Parkplatz**, Schilder und ein stehendes Verkehrsflugzeug als Deko.
+- **Terminal** (Tür an der Südseite, mit **E** / Aktionsknopf betreten wie andere Innenräume):
+  Wartebänke, Gepäckband, Abflugtafel und **zwei NPCs** – Fluglehrer **Oskar Lind** (Dialog mit
+  Tipps und Rabatt-Hinweis) und **Nele Sommer** am Ticketschalter.
+- An der **Theke im Terminal** oder am **Hangar** (E) öffnet sich das **Flughafen-Panel**:
+  Flugzeuge kaufen, Flugstunden starten, Ring-Herausforderungen starten.
+- Flughafen, Bahn und Terminal erscheinen auf Minimap, großer Karte, Pause-Karte und als
+  **Taxi-Ziel** „Flughafen Neon Bay Regional“.
+
+### Flugzeuge im Hangar
+| Flugzeug | Preis | Art | Start/Landung |
+| --- | --- | --- | --- |
+| **Skylark** | 25.000 $ | Propellerflugzeug, 2 Sitze | Bahn 09/27 am Flughafen |
+| **Möwe** | 32.000 $ | Pontonflugzeug (Wasserflugzeug) | Bahn 09/27 **und** Kiefernsee |
+
+- Nach der **Platzrunde** gibt der Hangar **10 % Rabatt** (Skylark 22.500 $, Möwe 28.800 $).
+- Ein gekauftes Flugzeug steht sofort am Heimatplatz (Skylark auf der Bahn, Möwe auf dem
+  Kiefernsee). Fahren/Fliegen wie bei den vorhandenen Flugzeugen: **W** Schub, **A/D** rollen,
+  **Leertaste** ziehen (abheben ab ca. 86 km/h), **C** Nase runter, **Q/E** Trimmung,
+  **V** Cockpit/Außen, **F** aussteigen (in der Luft Fallschirm mit **K**). HUD zeigt Höhe,
+  Geschwindigkeit, Schub, Trimmung und Lage. Bei Absturz/Explosion wird die Maschine nach
+  kurzer Zeit am Flughafen neu bereitgestellt.
+- **Tower-Funk** erscheint als Toast: Startfreigabe, „Guten Flug“, Landung frei, sauberes
+  Aufsetzen, Absturz und Aufgabenmeldungen.
+
+### Flugschule und Aufträge (beim Fluglehrer / an der Theke)
+1. **Platzrunde** – 5 Ringe rund um den Flughafen, 450 $, 150 s.
+2. **Rundflug über Stadt und Dorf** – 8 Ringe über Neon Bay und Kiefernbrunn, 750 $, 240 s.
+3. **Frachtflug zum Kiefernsee** – 5 Ringe, Landung auf dem Wasser (braucht **Möwe**), 900 $, 240 s.
+4. **Notlande-Übung** – Sinkflug und Landung auf der Bahn, 600 $, 150 s.
+
+Dazu **3 Ring-Herausforderungen** mit Zeitlimit und Rekord im Save:
+**Stadtrunde** (500 $), **Küstenflug** (550 $), **Seenflug** (650 $).
+
+### Save und Steuerung
+- Fortschritt liegt additiv unter `airport` im Save `nebelhafen.save.v1`
+  (`ownedPlanes`, `lessonsDone`, `challengesDone`, `challengeBest`). Alte Spielstände laden
+  weiter, ohne Kauf sind Skylark und Möwe gesperrt.
+- Debug für Tests: `window.__webgta.airport` (`getState`, `openPanel`, `closePanel`, `buy`,
+  `startLesson`, `startChallenge`, `info`).
+
+### Testergebnisse (v3.9)
+- `npx tsc -p tsconfig.webgta.json --noEmit` grün, `npm test` grün (neu:
+  `src/webgta/airport/airport.test.ts` mit 11 Tests), `npm run build` grün.
+- Cloud-Browser bei 390×844 und 844×390 (Niedrig-Preset, Software-Renderer): Terminal betreten,
+  Panel geöffnet, Skylark gekauft, gestartet, abgehoben, Platzrunde (5 Ringe) abgeschlossen
+  (+450 $, Rabatt), auf der Bahn gelandet, Stadtrunde mit Rekord, Möwe mit Rabatt gekauft, am
+  Kiefernsee geschwommen, Frachtflug mit Wasserlandung abgeschlossen (+900 $), Pause-Karte nennt
+  den Flughafen, keine JS-Spielefehler. Screenshots: `docs/webgta-airport-*.png`.
+  e2e-Skript: `e2e/webgta-airport.mjs` (in der Freebuff-VM nicht lokal ausgeführt, Ablauf im
+  Cloud-Browser nachgestellt).

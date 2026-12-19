@@ -292,7 +292,7 @@ export function ruralGroundHeight(x: number, z: number): number {
 
 /** Ist (x, z) innerhalb der erweiterten Spielwelt (Stadt + Land)? */
 export function isInWorldBounds(x: number, z: number): boolean {
-  return x >= LAND_MIN_X && x <= 800 && z >= -800 && z <= 800;
+  return x >= LAND_MIN_X && x <= 1240 && z >= -800 && z <= 800;
 }
 
 /* ------------------------------------------------------------------ Gebäude im Dorf */

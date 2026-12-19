@@ -101,6 +101,8 @@ export interface InteriorsOptions {
   root: HTMLElement;
   shops: Shops;
   autohaus: Autohaus;
+  /** Flughafen-Panel (Flugschule/Hangar) für das Terminal (ab v3.7). */
+  flightSchool?: { isPanelOpen: boolean; openPanel(): void; closePanel(): void };
   /** true, wenn die Touch-Steuerung sichtbar ist (große Buttons am Handy). */
   isTouchUi?: () => boolean;
   /** Spult die Uhrzeit vor (Safehouse-Schlaf). `sleepHours` = Anzahl Stunden. */
@@ -196,6 +198,10 @@ const PALETTES: Readonly<Record<InteriorTheme, RoomPalette>> = {
   rasthof: {
     floor: 0xd8dde0, wall: 0xf0f2ee, ceiling: 0xf4f6f2, accent: 0x7dffb2,
     counter: 0x2f8a5a, counterTop: 0xffffff, light: 0xffffff, uniform: 0x2f8a5a, skin: 0xe2b18a, tile: true,
+  },
+  airport: {
+    floor: 0xc9d1d8, wall: 0xe6ecf2, ceiling: 0xf2f6fa, accent: 0x35d7ff,
+    counter: 0x24425c, counterTop: 0x35d7ff, light: 0xf4fbff, uniform: 0x1f4a78, skin: 0xe2b592, tile: true,
   },
 };
 
@@ -569,6 +575,27 @@ function buildRoom(def: InteriorDef): BuiltInterior {
   };
 
   switch (def.theme) {
+    case 'airport': {
+      // Wartebänke, Gepäckband, Abflugtafel und Kiosk im Terminal.
+      const benchMat = standard(0x2f6fa8, 0.6, 0.2);
+      for (let row = 0; row < 2; row += 1) {
+        for (let i = 0; i < 3; i += 1) {
+          const bx = -6.5 + i * 2.2;
+          const bz = 1.2 + row * 3.0;
+          addProp(1.8, 0.45, 0.6, bx, bz, benchMat);
+          addBox(scene, 1.8, 0.65, 0.12, bx, 0.78, bz - 0.28, benchMat);
+        }
+      }
+      // Gepäckband rechts.
+      addProp(1.2, 0.7, 5.4, halfW - 2.0, 2.2, standard(0x3a4148, 0.7, 0.3));
+      addBox(scene, 0.7, 0.16, 4.8, halfW - 2.0, 0.82, 2.2, standard(0x1b2028, 0.8, 0.1));
+      // Abflugtafel an der Rückwand.
+      addBox(scene, 5.6, 1.4, 0.12, -5.2, 3.4, -halfD + 0.2, darkMat);
+      addBox(scene, 5.2, 1.0, 0.06, -5.2, 3.4, -halfD + 0.28, accentMat);
+      // Kiosk links.
+      addProp(1.4, 1.1, 2.2, -halfW + 1.4, 1.8, standard(0x25506e, 0.6, 0.2));
+      break;
+    }
     case 'garage': {
       // Werkbank + Werkzeugwand rechts
       addProp(0.9, 0.95, 3.4, halfW - 0.75, -1.6, standard(0x5b4a3a, 0.7, 0.1));
@@ -1953,12 +1980,13 @@ export class Interiors {
     const panelOpen = this.isPanelOpenInternal();
     this.exitBtn.classList.toggle('is-touch', touch);
     if (this.exitBtn.hidden !== panelOpen) this.exitBtn.hidden = panelOpen;
-    const hasCounter = def.shopId !== undefined || def.autohaus === true;
+    const hasCounter = def.shopId !== undefined || def.autohaus === true || def.flightSchool === true;
 
     if (!panelOpen) {
       // NPC-Dialog nur, wenn weder Theke noch Ausgang gerade E brauchen.
+      const npcBlocked = this.nearCounter || this.nearExit || this.nearMachine || this.opts.flightSchool?.isPanelOpen === true;
       const nearNpc =
-        !this.nearCounter && !this.nearExit && !this.nearMachine
+        !npcBlocked
           ? findNearestInteriorNpc(def.id, pos.x, pos.z, INTERIOR_NPC_TALK_RANGE)
           : null;
       this.nearInteriorNpc = nearNpc ? nearNpc.npc : null;
@@ -1968,9 +1996,13 @@ export class Interiors {
           ? touch
             ? 'Laden öffnen'
             : 'E: Laden öffnen (Autos kaufen/verkaufen)'
-          : touch
-            ? 'Theke'
-            : 'E: Theke (Waffen, Munition, Upgrades, Ausrüstung)';
+          : def.flightSchool
+            ? touch
+              ? 'Flughafen öffnen'
+              : 'E: Flughafen (Flugschule, Hangar, Herausforderungen)'
+            : touch
+              ? 'Theke'
+              : 'E: Theke (Waffen, Munition, Upgrades, Ausrüstung)';
         this.showHint(label);
       } else if (this.nearMachine) {
         this.showHint(touch ? `Munitionsautomat (${AMMO_MACHINE_PRICE} $)` : `E: Munitionsautomat (+1 Magazin, ${AMMO_MACHINE_PRICE} $)`);
@@ -2008,6 +2040,7 @@ export class Interiors {
       return;
     }
     if (def.autohaus) this.opts.autohaus.openPanel();
+    if (def.flightSchool) this.opts.flightSchool?.openPanel();
   }
 
   /** Munitionsautomat (Ammu-Neon): 1 Magazin für die Waffe in der Hand. */
@@ -2184,6 +2217,7 @@ export class Interiors {
     this.opts.shops.setInteriorMode(false);
     this.opts.shops.closePanel();
     this.opts.autohaus.closePanel();
+    this.opts.flightSchool?.closePanel();
     this.opts.save.updatePlayer({ x: exit.x, y: this.opts.world.getGroundHeight(exit.x, exit.z), z: exit.z, heading: exit.yaw });
     this.opts.player.controller.teleport(exit.x, this.opts.world.getGroundHeight(exit.x, exit.z), exit.z, exit.yaw);
     this.opts.player.camera.setYaw(exit.yaw);
@@ -2252,7 +2286,7 @@ export class Interiors {
   }
 
   private isPanelOpenInternal(): boolean {
-    return this.opts.shops.isPanelOpen || this.opts.autohaus.isPanelOpen;
+    return this.opts.shops.isPanelOpen || this.opts.autohaus.isPanelOpen || this.opts.flightSchool?.isPanelOpen === true;
   }
 
   private isTouchUi(): boolean {

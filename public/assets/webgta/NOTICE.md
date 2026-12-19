@@ -319,3 +319,13 @@ Lichterketten, Geschenke, Glöckchen und NPC-Figuren entstehen als Code-Geometri
 alle Schneeflocken als Partikel im Code. Glocken, Jingle-Bells-Melodie und Jingles werden per
 Web Audio zur Laufzeit synthetisiert; vorhandene CC0-Audiodateien (z. B. `market.mp3`) werden
 unverändert weiterverwendet. Die bestehenden CC0-Quellen oben gelten unverändert weiter.
+
+## Regionalflughafen v3.9 (Neon Bay Regional, Skylark, Möwe, Flugschule)
+
+Für den Regionalflughafen und die beiden neuen Flugzeuge wurden **keine neuen Asset-Dateien**
+hinzugefügt. Bahn, Rollweg, Vorfeld, Tower, Hangar, Terminal, Parkplatz, Windsack, Schilder,
+Befeuerung, Deko-Verkehrsflugzeug und Parkautos sind reine Three.js-Code-Geometrie
+(`src/webgta/airport/AirportWorld.ts`); die Flugzeugmodelle Skylark/Möwe entstehen aus der
+bestehenden Code-Geometrie in `src/webgta/airwater/AirWaterRigs.ts`. Schilder und Bahnnummern
+sind Canvas-Texturen im Code. Motor-/Wind-Sound nutzt die oben gelisteten CC0-Klänge
+(`audio/aircraft_plane.mp3`, `audio/wind.mp3`). Alles steht wie der übrige Spielcode unter CC0 1.0.

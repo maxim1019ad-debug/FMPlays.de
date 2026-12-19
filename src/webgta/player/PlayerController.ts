@@ -684,7 +684,7 @@ export class PlayerController {
     let nextX = this.position.x + this.velocity.x * step;
     let nextZ = this.position.z + this.velocity.z * step;
     const limit = T.worldLimit;
-    nextX = Math.max(T.worldLimitMinX, Math.min(limit, nextX));
+    nextX = Math.max(T.worldLimitMinX, Math.min(T.worldLimitMaxX, nextX));
     nextZ = Math.max(-limit, Math.min(limit, nextZ));
     resolveHorizontal(nextX, this.position.y, nextZ, T.radius, this.height, T.stepHeight, this.colliders, this.moveOut);
     if (this.moveOut.blocked) {

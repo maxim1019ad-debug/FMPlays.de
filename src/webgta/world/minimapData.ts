@@ -24,6 +24,7 @@ import {
   nodePoint,
   ruralMinimapAreas,
 } from '../rural/ruralPlan';
+import { AIRPORT } from '../airport/airportPlan';
 
 export type { PoiKind, PointOfInterest };
 
@@ -215,13 +216,44 @@ export function buildMinimapData(): MinimapData {
     }
   }
 
+  // Regionalflughafen (ab v3.7): Zufahrt, Bahn, Gebäude und Fläche für Minimap/Pause-Karte.
+  roads.push({
+    id: 'airport-runway',
+    name: 'Bahn 09/27',
+    kind: 'rural',
+    axis: 'x',
+    x0: AIRPORT.runway.x0,
+    z0: (AIRPORT.runway.z0 + AIRPORT.runway.z1) / 2,
+    x1: AIRPORT.runway.x1,
+    z1: (AIRPORT.runway.z0 + AIRPORT.runway.z1) / 2,
+    width: 22,
+    color: '#aab4be',
+  });
+  roads.push({
+    id: 'airport-access',
+    name: 'Flughafenzufahrt',
+    kind: 'collector',
+    axis: 'x',
+    x0: AIRPORT.accessRoad.x0,
+    z0: AIRPORT.accessRoad.z,
+    x1: AIRPORT.accessRoad.x1,
+    z1: AIRPORT.accessRoad.z,
+    width: 10,
+    color: ROAD_COLORS.collector,
+  });
+  areas.push({ x0: AIRPORT.minX, z0: AIRPORT.minZ, x1: AIRPORT.maxX, z1: AIRPORT.maxZ, kind: 'plaza' });
+  buildings.push({ x: (AIRPORT.terminal.x0 + AIRPORT.terminal.x1) / 2, z: (AIRPORT.terminal.z0 + AIRPORT.terminal.z1) / 2, w: 60, d: 26, kind: 'airport-terminal' });
+  buildings.push({ x: (AIRPORT.hangar.x0 + AIRPORT.hangar.x1) / 2, z: (AIRPORT.hangar.z0 + AIRPORT.hangar.z1) / 2, w: 70, d: 40, kind: 'airport-hangar' });
+  buildings.push({ x: AIRPORT.tower.x, z: AIRPORT.tower.z, w: 8, d: 8, kind: 'airport-tower' });
+  landmarks.push({ id: 'airport-tower', kind: 'airport', x: AIRPORT.tower.x, z: AIRPORT.tower.z });
+
   return {
     world: {
       size: WORLD_SIZE,
       half: WORLD_HALF,
       minX: LAND_MIN_X,
       minZ: -WORLD_HALF,
-      maxX: WORLD_HALF,
+      maxX: AIRPORT.maxX,
       maxZ: WORLD_HALF,
       waterlineZ: WATERLINE_Z,
     },
@@ -261,6 +293,7 @@ export function buildMinimapData(): MinimapData {
         stunt: '#ff5fd2',
         market: '#ffb86b',
         fun: '#ff6fd0',
+        airport: '#35d7ff',
       },
     },
     districtAt(x: number, z: number): MinimapDistrict {

@@ -4,9 +4,10 @@
  * Sounds und Wasser nutzen die bestehenden CC0-Aufnahmen und Weltdaten.
  */
 import { WATERLINE_Z, WORLD_HALF } from '../world/cityPlan';
+import { AIRPORT, airportGroundHeight } from '../airport/airportPlan';
 
 export type BoatId = 'speedboat' | 'sailboat' | 'jetski';
-export type AircraftId = 'propPlane' | 'seaplane' | 'heli';
+export type AircraftId = 'propPlane' | 'seaplane' | 'heli' | 'skylark' | 'moewe';
 export type AirWaterKind = 'boat' | 'aircraft';
 
 export interface BoatSpec {
@@ -173,6 +174,50 @@ export const AIRCRAFT_SPECS: Readonly<Record<AircraftId, AircraftSpec>> = {
     maxHealth: 110,
     bodyColor: 0xffd166,
   },
+  skylark: {
+    id: 'skylark',
+    name: 'Skylark',
+    classLabel: 'Propellerflugzeug',
+    kind: 'plane',
+    waterCapable: false,
+    length: 7.0,
+    span: 9.2,
+    height: 2.4,
+    maxSpeed: 58,
+    cruiseSpeed: 36,
+    liftOffSpeed: 24,
+    stallSpeed: 14,
+    accel: 12.5,
+    brake: 12,
+    climbRate: 8.5,
+    turnRate: 1.1,
+    yawRate: 0,
+    maxAltitude: 480,
+    maxHealth: 95,
+    bodyColor: 0xe9eef3,
+  },
+  moewe: {
+    id: 'moewe',
+    name: 'Möwe',
+    classLabel: 'Wasserflugzeug',
+    kind: 'plane',
+    waterCapable: true,
+    length: 8.0,
+    span: 11.0,
+    height: 3.0,
+    maxSpeed: 52,
+    cruiseSpeed: 33,
+    liftOffSpeed: 23,
+    stallSpeed: 14,
+    accel: 11,
+    brake: 10,
+    climbRate: 8,
+    turnRate: 0.98,
+    yawRate: 0,
+    maxAltitude: 440,
+    maxHealth: 110,
+    bodyColor: 0xdde9ef,
+  },
   heli: {
     id: 'heli',
     name: 'Bay Ranger',
@@ -221,6 +266,8 @@ export interface SpawnDef {
   homeZ: number;
   homeHeading: number;
   label: string;
+  /** Nur nutzbar, wenn dieses Flugzeug im Hangar gekauft wurde (Save `airport.ownedPlanes`). */
+  requiresOwnership?: string;
 }
 
 /** Helipads (Markierung + Startplatz) und Piste des Flughafens. */
@@ -264,6 +311,9 @@ export function isOnRunway(x: number, z: number): boolean {
 export function airwaterGroundHeight(x: number, z: number, worldGround: (x: number, z: number) => number): number {
   let y = worldGround(x, z);
   if (isOnRunway(x, z)) y = Math.max(y, RUNWAY.y);
+  if (x > AIRPORT.minX && x < AIRPORT.maxX && z > AIRPORT.minZ && z < AIRPORT.maxZ) {
+    y = Math.max(y, airportGroundHeight(x, z));
+  }
   for (const pad of HELIPADS) {
     const d = Math.hypot(x - pad.x, z - pad.z);
     if (d <= pad.radius) y = Math.max(y, 0.22);
@@ -381,6 +431,34 @@ export const AIRWATER_SPAWNS: readonly SpawnDef[] = [
     homeZ: -679,
     homeHeading: Math.PI / 2,
     label: 'Propellerflugzeug auf der Nordpiste',
+  },
+  {
+    id: 'air-skylark',
+    specId: 'skylark',
+    kind: 'aircraft',
+    x: AIRPORT.runway.spawnX,
+    y: AIRPORT.runway.y,
+    z: AIRPORT.runway.spawnZ,
+    heading: AIRPORT.runway.spawnHeading,
+    homeX: AIRPORT.runway.spawnX,
+    homeZ: AIRPORT.runway.spawnZ,
+    homeHeading: AIRPORT.runway.spawnHeading,
+    label: 'Skylark auf Bahn 09/27 (Flughafen Neon Bay Regional)',
+    requiresOwnership: 'skylark',
+  },
+  {
+    id: 'air-moewe',
+    specId: 'moewe',
+    kind: 'aircraft',
+    x: AIRPORT.lakeSpawn.x,
+    y: AIRPORT.lake.waterY,
+    z: AIRPORT.lakeSpawn.z,
+    heading: AIRPORT.lakeSpawn.heading,
+    homeX: AIRPORT.lakeSpawn.x,
+    homeZ: AIRPORT.lakeSpawn.z,
+    homeHeading: AIRPORT.lakeSpawn.heading,
+    label: 'Möwe auf dem Kiefernsee (Flughafen Neon Bay Regional)',
+    requiresOwnership: 'moewe',
   },
   {
     id: 'air-seaplane',

@@ -1,5 +1,6 @@
 import { mulberry32 } from '../gfx/noise';
 import type { DistrictId, Rect, RoadAxis, RoadKind, Vec2 } from './types';
+import { airportGroundHeight, isOnAirport } from '../airport/airportPlan';
 import {
   LAND_MAX_X,
   RURAL_POIS,
@@ -707,7 +708,7 @@ export function getMarkingsInChunk(cx: number, cz: number): MarkingQuad[] {
 
 /* ------------------------------------------------------------------ Wichtige Orte (Minimap / Missionen) */
 
-export type PoiKind = 'center' | 'hospital' | 'police' | 'rescue' | 'park' | 'beach' | 'harbor' | 'landmark' | 'stunt' | 'market' | 'fun';
+export type PoiKind = 'center' | 'hospital' | 'police' | 'rescue' | 'park' | 'beach' | 'harbor' | 'landmark' | 'stunt' | 'market' | 'fun' | 'airport';
 
 export interface PointOfInterest {
   id: string;
@@ -720,6 +721,15 @@ export interface PointOfInterest {
 }
 
 export const POIS: readonly PointOfInterest[] = [
+  {
+    id: 'flughafen-neonbay-regional',
+    name: 'Flughafen Neon Bay Regional',
+    kind: 'airport',
+    district: 'beach',
+    x: 990,
+    z: 560,
+    description: 'Regionalflughafen im Südosten mit Bahn 09/27, Terminal, Hangar und Flugschule.',
+  },
   {
     id: 'neon-zentrum',
     name: 'Neon Bay Zentrum',
@@ -1071,6 +1081,8 @@ export function isOnRoad(x: number, z: number): boolean {
 export function getGroundHeight(x: number, z: number): number {
   const ramp = getRampHeight(x, z);
   if (ramp !== null) return ramp;
+  // Regionalflughafen östlich der Stadt (ab v3.7): eigene Slab-/Bahn-Höhe.
+  if (isOnAirport(x, z)) return airportGroundHeight(x, z);
   if (x < LAND_MAX_X) return ruralGroundHeight(x, z);
   if (isOnPier(x, z)) return 0.12;
   if (z >= PROMENADE_START_Z) {

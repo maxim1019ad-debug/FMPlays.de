@@ -1686,6 +1686,94 @@ export const INTERIOR_NPCS: readonly InteriorNpcDef[] = [
       ]),
     }),
   },
+  /* ---------------------------------------------------------- Flughafen Neon Bay Regional */
+  {
+    id: 'in-air-oskar',
+    interior: 'airportTerminal',
+    name: 'Oskar Lind',
+    role: 'Fluglehrer am Regionalflughafen',
+    district: 'Neon Bay · Flughafen Neon Bay Regional',
+    bio: 'Fliegt seit dreißig Jahren und bringt hier Anfängern die Platzrunde bei.',
+    x: 5.6,
+    z: 0.4,
+    facing: -2.2,
+    pose: 'stand',
+    height: 1.84,
+    model: 1,
+    tint: 0xf2f7ff,
+    accent: 0x35d7ff,
+    skin: 0xdcae86,
+    cloth: 0x1f4a78,
+    accessory: 'cap',
+    accentColor: 0x35d7ff,
+    gift: {
+      kind: 'discount',
+      title: 'Flugschüler-Rabatt 10 %',
+      detail: 'Nach der Platzrunde an der Theke fragen: Der Hangar gibt 10 % Rabatt auf Skylark und Möwe.',
+    },
+    dialogue: dlg({
+      start: n('Willkommen am Flughafen Neon Bay Regional! Ich bin Oskar, Fluglehrer. Die Theke öffnet Flugstunden, Hangar-Käufe und Ring-Herausforderungen.', [
+        ['Wie fliege ich ein Flugzeug?', 'story'],
+        ['Welche Aufgaben gibt es?', 'rumor'],
+        ['Gibt es einen Rabatt?', 'hint'],
+      ]),
+      story: n('Steig am besten in die Skylark auf Bahn 09/27. Mit W gibst du Schub, bei 24 m pro Sekunde ziehst du mit Leertaste hoch. A und D rollen dich in die Kurve, mit C drückst du die Nase runter.', [
+        ['Welche Aufgaben gibt es?', 'rumor'],
+        ['Zurück zum Anfang.', 'start'],
+      ]),
+      rumor: n('Vier Flugstunden warten auf dich: Platzrunde, Rundflug über Stadt und Dorf, Frachtflug zum Kiefernsee mit der Möwe und eine Notlande-Übung. Dazu gibt es drei Ring-Herausforderungen mit Rekordzeiten.', [
+        ['Erzähl mir vom Rabatt.', 'hint'],
+        ['Zurück zum Anfang.', 'start'],
+      ]),
+      hint: n('Schaffst du die Platzrunde, gibt der Hangar zehn Prozent Rabatt auf die Flugzeuge. Das gilt für die Skylark und die Möwe am Kiefernsee.', [
+        ['Danke, Oskar.', 'gift'],
+        ['Bis später.', 'start'],
+      ]),
+      gift: n('Tippe an der Theke auf Starten, sobald du in der Maschine sitzt. Und lande sanft: Schub raus und die Nase nur leicht ziehen, dann passiert nichts.', [
+        ['Alles klar.', 'start'],
+        ['Danke, Oskar.', 'rumor'],
+      ]),
+    }),
+  },
+  {
+    id: 'in-air-nele',
+    interior: 'airportTerminal',
+    name: 'Nele Sommer',
+    role: 'Ticketschalter und Auskunft',
+    district: 'Neon Bay · Flughafen Neon Bay Regional',
+    bio: 'Verkauft Tickets, nennt Gate-Nummern und kennt jede Abflugzeit auswendig.',
+    x: -5.8,
+    z: 2.0,
+    facing: 1.0,
+    pose: 'wait',
+    height: 1.7,
+    model: 3,
+    tint: 0xf0f6ff,
+    accent: 0x35d7ff,
+    skin: 0xe2b592,
+    cloth: 0x24425c,
+    accessory: 'bag',
+    accentColor: 0x35d7ff,
+    dialogue: dlg({
+      start: n('Hallo, ich bin Nele vom Ticketschalter. Die große Maschine am Vorfeld steht nur zur Schau – fliegen kannst du mit Skylark und Möwe.', [
+        ['Wo parken die Flugzeuge?', 'story'],
+        ['Was kostet ein Flug?', 'rumor'],
+        ['Hast du einen Tipp?', 'hint'],
+      ]),
+      story: n('Die Skylark steht auf Bahn 09/27 hinter dem Terminal. Die Möwe wartet auf dem Kiefernsee im Westen. Am Hangar rechts neben dem Terminal kaufst du beide.', [
+        ['Was kostet ein Flug?', 'rumor'],
+        ['Zurück zum Anfang.', 'start'],
+      ]),
+      rumor: n('Die Skylark kostet 25.000 Dollar, die Möwe 32.000 Dollar. Eine Flugstunde bringt dir Geld ein, und der Tower spricht per Funk mit dir.', [
+        ['Hast du einen Tipp?', 'hint'],
+        ['Zurück zum Anfang.', 'start'],
+      ]),
+      hint: n('Steig in ein Flugzeug und drücke F zum Aussteigen. In der Luft öffnet K den Fallschirm. Für den Frachtflug brauchst du unbedingt die Möwe.', [
+        ['Danke, Nele.', 'start'],
+        ['Bis später.', 'rumor'],
+      ]),
+    }),
+  },
 ];
 
 export const INTERIOR_NPCS_BY_ID: Readonly<Record<string, InteriorNpcDef>> = Object.fromEntries(

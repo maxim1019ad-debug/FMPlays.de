@@ -418,7 +418,7 @@ export class AircraftRig {
       shadow.rotation.x = -Math.PI / 2;
       shadow.renderOrder = 2;
       this.rotorShadow = shadow;
-    } else if (spec.id === 'seaplane') {
+    } else if (spec.waterCapable) {
       // Wasserflugzeug: Rumpf, zwei Schwimmer, hochliegende Tragfläche, Propeller
       mesh(g(new THREE.BoxGeometry(1.25, 1.15, 6.2)), this.mats.body, this.root, 0, 0.15, 0.3);
       mesh(g(new THREE.SphereGeometry(0.62, 10, 8)), this.mats.glass, this.root, 0, 0.55, 1.1).scale.set(0.95, 0.9, 1.9);

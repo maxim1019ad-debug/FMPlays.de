@@ -23,7 +23,8 @@ export type InteriorId =
   | 'cinema'
   | 'landBarn'
   | 'landInn'
-  | 'landRast';
+  | 'landRast'
+  | 'airportTerminal';
 
 export type InteriorTheme =
   | 'garage'
@@ -42,7 +43,8 @@ export type InteriorTheme =
   | 'cinema'
   | 'barn'
   | 'inn'
-  | 'rasthof';
+  | 'rasthof'
+  | 'airport';
 
 export interface InteriorDef {
   id: InteriorId;
@@ -64,6 +66,8 @@ export interface InteriorDef {
   shopId?: ShopId;
   /** Öffnet an der Theke das Autohaus-Panel. */
   autohaus?: boolean;
+  /** Öffnet an der Theke das Flughafen-Panel (Flugschule, Hangar, Herausforderungen, ab v3.7). */
+  flightSchool?: boolean;
   npcName: string;
   npcRole: string;
   npcLine: string;
@@ -410,6 +414,26 @@ export const INTERIORS: readonly InteriorDef[] = [
     width: 15,
     depth: 11,
     height: 3.8,
+  },
+  {
+    id: 'airportTerminal',
+    name: 'Flughafen Neon Bay Regional',
+    shortName: 'Flughafen',
+    district: 'Neon Bay · Südosten',
+    doorX: 990,
+    doorZ: 506.4,
+    doorYaw: 0,
+    radius: 4.0,
+    color: 0x35d7ff,
+    accent: '#35d7ff',
+    flightSchool: true,
+    npcName: 'Ticketschalter',
+    npcRole: 'Tickets & Auskunft',
+    npcLine: '„Flugstunden, Hangar-Käufe und Ring-Herausforderungen gibt es an der Theke.“',
+    theme: 'airport',
+    width: 22,
+    depth: 15,
+    height: 4.8,
   },
 ];
 

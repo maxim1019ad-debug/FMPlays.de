@@ -286,9 +286,14 @@ export class World {
     };
     // Westgrenze liegt jetzt am Rand der Landregion (früher bei -800, Westausfahrt ist offen).
     add(minX - t, minX, -half - t, half + t);
-    add(half, half + t, -half - t, half + t);
+    // Ostgrenze: Stadtmauer bei x=800 nur nördlich des Flughafens; der Flughafen (z 430..700)
+    // reicht bis x=1240 und hat dort seine eigene Wand (ab v3.7).
+    const airportMaxX = 1240;
+    add(half, half + t, -half - t, 430);
+    add(airportMaxX, airportMaxX + t, -half - t, half + t);
+    add(half, airportMaxX, 700, 700 + t);
+    add(half, airportMaxX, half, half + t);
     add(minX, half, -half - t, -half);
-    add(minX, half, half, half + t);
     // Meeresschutz vor der Klippenküste (Landregion): Spieler bleibt am Strand.
     add(-half, LAND_MIN_X, RURAL_SEA_BLOCK_Z, half + t);
   }

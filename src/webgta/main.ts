@@ -24,6 +24,9 @@ import {
   CHRISTMAS_MISSION,
   CHRISTMAS_VILLAGE,
 } from './christmas/christmasData';
+import { AirportWorld } from './airport/AirportWorld';
+import { FlightSchoolSystem } from './airport/FlightSchoolSystem';
+import { AIRPORT, AIRPORT_TAXI_POINT, airportColliders } from './airport/airportPlan';
 import type { CityEventKind } from './citylife/cityLifeData';
 import type { PhoneCarCallResult, PhoneMapModel, PhoneMissionModel } from './phone/PhoneUi';
 import { PHONE_CAR_CALL_DELAY_MS, planCarCall } from './phone/phoneState';
@@ -309,6 +312,18 @@ async function boot(): Promise<void> {
     return;
   }
 
+  // Regionalflughafen "Neon Bay Regional" (ab v3.7): eigene 3D-Welt östlich der Stadt.
+  const airportWorld = new AirportWorld(initialPreset === 'low' || device.mobile);
+  renderer.scene.add(airportWorld.root);
+  for (const c of airportColliders()) {
+    world.colliders.add(
+      { minX: c.x0, maxX: c.x1, minY: 0, maxY: c.h, minZ: c.z0, maxZ: c.z1 },
+      'building',
+      'world',
+      { id: c.id },
+    );
+  }
+
   // ---------------------------------------------------------------- Spieler zu Fuss
 
   // Kollisionsboxen der Welt im Umkreis des Spielers (wiederverwendetes Array, kein Frame-Alloc).
@@ -390,6 +405,7 @@ async function boot(): Promise<void> {
   let police: PoliceSystem;
   let traffic: TrafficSystem;
   let airwater: AirWaterSystem | null = null;
+  let flightSchool: FlightSchoolSystem | null = null;
   let prison: PrisonSystem | null = null;
   let emergency: EmergencySystem | null = null;
   let military: MilitarySystem | null = null;
@@ -1136,7 +1152,9 @@ async function boot(): Promise<void> {
         shops?.update(dt);
         autohaus?.update(dt);
         interiors.update(dt);
+        flightSchool?.update(dt);
         citylife?.update(dt);
+        airportWorld.update(dt, renderer.dayState.nightFactor);
         gameAudio?.update(dt);
         ui?.update(dt, performance.now());
         perf.updateOverlay(dt);
@@ -1313,6 +1331,8 @@ async function boot(): Promise<void> {
       jobs?.update(dt);
       citylife?.update(dt);
       christmas?.update(dt);
+      flightSchool?.update(dt);
+      airportWorld.update(dt, renderer.dayState.nightFactor);
       // Navigation: Route, 3D-Marker und HUD-Zustand (Story, Missionen, freies Spiel).
       if (navi) {
         const navVehicle = vehicles.manager.active;
@@ -2080,6 +2100,7 @@ async function boot(): Promise<void> {
       const g = garageGate(def);
       addTaxi(`garage-${def.id}`, def.name, g.x, g.z);
     }
+    addTaxi('poi-airport', 'Flughafen Neon Bay Regional', AIRPORT_TAXI_POINT.x, AIRPORT_TAXI_POINT.z);
     const ammu = INTERIOR_BY_ID.ammuNeon;
     if (ammu) {
       const p = doorExitPosition(ammu);
@@ -2379,14 +2400,36 @@ async function boot(): Promise<void> {
     isTouch: () => ui?.isTouchVisible === true,
     lookScale: () => lookSensitivityFactor(save.state.settings.lookSensitivity),
     lowQuality: renderer.preset.name === 'low',
+    isAircraftOwned: (specId) => {
+      const owned = save.state.airport.ownedPlanes as readonly string[];
+      return owned.includes(specId);
+    },
+    isPaused: () =>
+      !(ui?.isPlaying ?? false) ||
+      (ui?.isPaused ?? false) ||
+      (ui?.menus.isOpen() ?? false) ||
+      flightSchool?.isPanelOpen === true ||
+      photoMode?.active === true,
+    onCameraBlend: () => {
+      cameraBlendPending = true;
+    },
+  });
+  // Flugschule, Ring-Herausforderungen, Hangar-Verkauf und Tower-Funk (ab v3.7).
+  flightSchool = new FlightSchoolSystem({
+    scene: renderer.scene,
+    root: appElement,
+    input,
+    bus,
+    save,
+    player,
+    airwater,
+    isInside: () => interiors?.isInside === true,
+    isTouch: () => ui?.isTouchVisible === true,
     isPaused: () =>
       !(ui?.isPlaying ?? false) ||
       (ui?.isPaused ?? false) ||
       (ui?.menus.isOpen() ?? false) ||
       photoMode?.active === true,
-    onCameraBlend: () => {
-      cameraBlendPending = true;
-    },
   });
   // Deckungs-/Wasserstatus an HUD und Unterwasser-Sound weitergeben.
   player.onStatus = (status) => {
@@ -2552,6 +2595,13 @@ async function boot(): Promise<void> {
     root: appElement,
     shops,
     autohaus,
+    flightSchool: {
+      get isPanelOpen() {
+        return flightSchool?.isPanelOpen === true;
+      },
+      openPanel: () => flightSchool?.openPanel(),
+      closePanel: () => flightSchool?.closePanel(),
+    },
     isTouchUi: () => ui?.isTouchVisible === true,
     isPaused: () => ui?.isPaused === true || ui?.menus.isOpen() === true,
     onDialogueChange: (open) => ui?.setDialogueBlocking(open),
@@ -2642,6 +2692,7 @@ async function boot(): Promise<void> {
     isInteractionBlocked: () =>
       shops?.isPanelOpen === true ||
       autohaus?.isPanelOpen === true ||
+      flightSchool?.isPanelOpen === true ||
       shops?.nearShop !== null ||
       interiors?.isBusy === true,
   });
@@ -3555,6 +3606,15 @@ async function boot(): Promise<void> {
     nightLights: renderer.nightLights,
     player,
     vehicles: vehicles.manager,
+    airport: {
+      getState: () => flightSchool?.getDebugState() ?? null,
+      openPanel: () => flightSchool?.openPanel(),
+      closePanel: () => flightSchool?.closePanel(),
+      buy: (id: string) => flightSchool?.buyPlane(id) ?? false,
+      startLesson: (id: string) => flightSchool?.startLesson(id) ?? false,
+      startChallenge: (id: string) => flightSchool?.startChallenge(id) ?? false,
+      info: () => ({ ...AIRPORT }),
+    },
     airwater: {
       getState: () => airwater?.getDebugState() ?? null,
       enterById: (id: string) => airwater?.enterById(id) ?? false,
@@ -3616,6 +3676,8 @@ async function boot(): Promise<void> {
     extras?.dispose();
     jobs?.dispose();
     citylife?.dispose();
+    flightSchool?.dispose();
+    airportWorld.dispose();
     military?.dispose();
     christmas?.dispose();
     npcs?.dispose();

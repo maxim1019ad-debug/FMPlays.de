@@ -60,6 +60,11 @@ import {
   sanitizeMilitarySave,
   type MilitarySave,
 } from '../military/militaryData';
+import {
+  createDefaultAirportSave,
+  sanitizeAirportSave,
+  type AirportSave,
+} from '../airport/flightSchool';
 
 /** LocalStorage-Schlüssel laut Inhalte-Plan. */
 export const SAVE_KEY = 'nebelhafen.save.v1';
@@ -426,6 +431,8 @@ export interface GameSave {
   military: MilitarySave;
   /** Weihnachts-Update (ab v3.6): Geschenke, Glöckchen, Lieferung, NPCs (additiv). */
   christmas: ChristmasSave;
+  /** Regionalflughafen (ab v3.7): gekaufte Flugzeuge, Flugstunden, Challenge-Rekorde (additiv). */
+  airport: AirportSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -731,6 +738,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     rural: createDefaultRuralSave(),
     military: createDefaultMilitarySave(),
     christmas: createDefaultChristmasSave(),
+    airport: createDefaultAirportSave(),
   };
 }
 
@@ -992,6 +1000,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   // Landregion (additiv): alte Spielstände ohne rural bekommen eine leere Kistenliste.
   const rural: RuralSave = sanitizeRuralSave(root.rural);
   const military: MilitarySave = sanitizeMilitarySave(root.military);
+  // Flughafen (additiv, ab v3.7): alte Spielstände ohne airport bekommen leere Listen.
+  const airport: AirportSave = sanitizeAirportSave(root.airport);
 
   // Ausrüstung + Waffen-Upgrades (additiv): alte Spielstände bekommen leere Listen.
   const equipmentRaw = asRecord(root.equipment);
@@ -1050,6 +1060,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     rural,
     military,
     christmas,
+    airport,
   };
 }
 
@@ -1635,6 +1646,11 @@ export class SaveManager {
   /** Stadtleben (Pakete, Stunt-Rekorde, Events) additiv aktualisieren. */
   updateMilitary(patch: Partial<MilitarySave>): void {
     this.current.military = sanitizeMilitarySave({ ...this.current.military, ...patch });
+  }
+
+  /** Flughafen-Fortschritt (Flugzeuge, Flugstunden, Challenge-Rekorde) additiv aktualisieren. */
+  updateAirport(patch: Partial<AirportSave>): void {
+    this.current.airport = sanitizeAirportSave({ ...this.current.airport, ...patch });
   }
 
   updateCitylife(patch: Partial<CityLifeSave>): void {

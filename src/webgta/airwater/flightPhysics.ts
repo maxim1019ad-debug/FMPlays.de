@@ -53,8 +53,10 @@ export const IDLE_FLIGHT_INPUT: FlightInput = {
 export interface FlightEnv {
   /** Bodenhöhe inkl. Piste/Helipads. */
   groundAt: (x: number, z: number) => number;
-  /** true, wenn an (x, z) Wasser ist (Bucht/Hafen/Meer). */
+  /** true, wenn an (x, z) Wasser ist (Bucht/Hafen/Meer/Kiefernsee). */
   waterAt: (x: number, z: number) => boolean;
+  /** Wasseroberfläche an (x, z); Standard: Meereshöhe WATER_LEVEL. */
+  waterLevelAt?: (x: number, z: number) => number;
   /** Zeit für Böen/Turbulenz. */
   timeSec: number;
 }
@@ -171,10 +173,11 @@ export class PlanePhysics {
 
   private surfaceInfo(env: FlightEnv): { surfaceY: number; water: boolean; radarAlt: number } {
     const ground = env.groundAt(this.x, this.z);
-    const waterHere = env.waterAt(this.x, this.z) && ground <= WATER_LEVEL + 0.06;
+    const waterLevel = env.waterLevelAt ? env.waterLevelAt(this.x, this.z) : WATER_LEVEL;
+    const waterHere = env.waterAt(this.x, this.z) && ground <= waterLevel + 0.06;
     const water = waterHere;
     const clearance = water ? (this.spec.waterCapable ? 0.42 : 0.15) : 0.52;
-    const surfaceY = (water ? WATER_LEVEL : ground) + clearance;
+    const surfaceY = (water ? waterLevel : ground) + clearance;
     return { surfaceY, water, radarAlt: surfaceY };
   }
 
@@ -308,7 +311,7 @@ export class PlanePhysics {
         const damage = clamp(28 + this.speed * 0.75 + Math.max(0, impactVy) * 2.2, 0, 90);
         this.health = Math.max(0, this.health - damage);
         if (this.health <= 0) this.destroyed = true;
-        this.y = WATER_LEVEL + 0.15;
+        this.y = (env.waterLevelAt ? env.waterLevelAt(this.x, this.z) : WATER_LEVEL) + 0.15;
         this.onGround = true;
         this.onWater = true;
         this.vy = 0;
@@ -432,9 +435,10 @@ export class HeliPhysics {
 
   private surfaceInfo(env: FlightEnv): { surfaceY: number; water: boolean } {
     const ground = env.groundAt(this.x, this.z);
-    const waterHere = env.waterAt(this.x, this.z) && ground <= WATER_LEVEL + 0.06;
+    const waterLevel = env.waterLevelAt ? env.waterLevelAt(this.x, this.z) : WATER_LEVEL;
+    const waterHere = env.waterAt(this.x, this.z) && ground <= waterLevel + 0.06;
     const skidHeight = waterHere ? 0.32 : 0.42;
-    return { surfaceY: (waterHere ? WATER_LEVEL : ground) + skidHeight, water: waterHere };
+    return { surfaceY: (waterHere ? waterLevel : ground) + skidHeight, water: waterHere };
   }
 
   step(dt: number, input: FlightInput, env: FlightEnv): void {

@@ -86,6 +86,8 @@ export const PLAYER_TUNING = {
   meleeFinisherMultiplier: 1.75,
   /** Weltgrenze: die Stadt ist 1600 x 1600 m (Rand bei +-800), Ringautobahn bei +-560. */
   worldLimit: 800,
+  /** Ostgrenze der erweiterten Welt (Flughafen Neon Bay Regional, ab v3.7). */
+  worldLimitMaxX: 1240,
   /** Westgrenze der erweiterten Welt (Landregion Kiefernbrunn, ab v3.3). */
   worldLimitMinX: -1500,
 };
