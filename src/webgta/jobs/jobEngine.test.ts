@@ -74,8 +74,8 @@ test('Job-Definitionen: alle Jobs, Startorte auf der Straße und klare Belohnung
   }
   assert.ok(isRaceJob('race-city') && !isRaceJob('taxi'));
   assert.equal(raceRewardForPlace('race-city', 1), RACE_PLACE_REWARDS[0]);
-  assert.equal(raceRewardForPlace('race-city', 2), 750);
-  assert.equal(raceRewardForPlace('race-city', 3), 500);
+  assert.equal(raceRewardForPlace('race-city', 2), 450);
+  assert.equal(raceRewardForPlace('race-city', 3), 250);
   assert.equal(raceRewardForPlace('race-city', 4), 0);
   assert.equal(raceRewardForPlace('taxi', 1), 0);
   // Checkpoints der Rennen liegen auf Straßen.
@@ -150,15 +150,15 @@ test('Taxi-Job: 5 Fahrten mit Anhalten, Einsammeln, Trinkgeld und Kettenbonus', 
       assert.equal(engine.isActive, false);
       assert.equal(engine.getStatus('taxi'), 'completed');
     }
-    totalReward += 70 + taxiTip(ride.timeLimitSec * 0.7, ride.timeLimitSec);
+    totalReward += 40 + taxiTip(ride.timeLimitSec * 0.7, ride.timeLimitSec);
   }
   const completed = out.find((s) => s.type === 'completed');
   assert.ok(completed && completed.type === 'completed');
   if (completed && completed.type === 'completed') {
-    assert.equal(completed.reward, totalReward + 250, 'inkl. Kettenbonus');
-    assert.ok(completed.reward > 600);
+    assert.equal(completed.reward, totalReward + 80, 'inkl. Kettenbonus');
+    assert.ok(completed.reward > 250);
   }
-  assert.equal(engine.lastReward, totalReward + 250);
+  assert.equal(engine.lastReward, totalReward + 80);
   assert.equal(engine.getCompletedCount('taxi'), 1);
   // Trinkgeld steigt mit Restzeit.
   assert.equal(taxiTip(10, 80), 0);
@@ -222,7 +222,7 @@ test('Kurierjob: Pakete abholen, ausliefern, Zeit abgelaufen', () => {
   }
   assert.equal(engine.getStatus('courier'), 'completed');
   const done = out.find((s) => s.type === 'completed');
-  assert.ok(done && done.type === 'completed' && done.reward >= COURIER_STOPS.length * 110);
+  assert.ok(done && done.type === 'completed' && done.reward >= COURIER_STOPS.length * 60);
 
   // Zeit abgelaufen.
   engine.start('courier');
@@ -245,7 +245,7 @@ test('Abschleppjob: anhalten, ankuppeln, zur Werkstatt bringen', () => {
   assert.equal(engine.getStatus('tow'), 'completed');
   assert.equal(engine.lastReward, JOB_DEFS.tow.reward);
   const done = out.find((s) => s.type === 'completed');
-  assert.ok(done && done.type === 'completed' && done.reward === 450);
+  assert.ok(done && done.type === 'completed' && done.reward === 220);
 });
 
 test('Einbruch: nur nachts, schleichen, Beute, Flucht mit und ohne Alarm', () => {
@@ -304,7 +304,7 @@ test('Rennen: Startampel, Checkpoints, Platzierung, Belohnung, Bestzeit', () => 
   engine.tick(RACE_COUNTDOWN_SEC, ctx({ x: 0, z: 0, racePlace: 1 }), out);
   assert.equal(engine.getActiveInfo()?.stage, 'running');
 
-  // Platz 2 mit 42,5 s → $750 und Bestzeit.
+  // Platz 2 mit 42,5 s → $450 und Bestzeit.
   for (let i = 0; i < race.checkpoints.length; i += 1) {
     const cp = race.checkpoints[i]!;
     out.length = 0;
@@ -314,7 +314,7 @@ test('Rennen: Startampel, Checkpoints, Platzierung, Belohnung, Bestzeit', () => 
   const completed = out.find((s) => s.type === 'completed');
   assert.ok(completed && completed.type === 'completed');
   if (completed && completed.type === 'completed') {
-    assert.equal(completed.reward, 750);
+    assert.equal(completed.reward, 450);
     assert.ok(completed.message.includes('Platz 2'));
     assert.equal(completed.newBest, true);
     assert.ok(completed.raceTimeSec && completed.raceTimeSec > 0);
@@ -331,7 +331,7 @@ test('Rennen: Startampel, Checkpoints, Platzierung, Belohnung, Bestzeit', () => 
     engine.tick(faster, ctx({ x: cp.x, z: cp.z, racePlace: 1 }), out);
   }
   const done2 = out.find((s) => s.type === 'completed');
-  assert.ok(done2 && done2.type === 'completed' && done2.reward === 1000 && done2.newBest === true);
+  assert.ok(done2 && done2.type === 'completed' && done2.reward === 700 && done2.newBest === true);
   const best = engine.getBestTime(id)!;
   assert.ok(best < 5);
 

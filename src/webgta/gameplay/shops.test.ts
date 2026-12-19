@@ -68,7 +68,7 @@ test('Laeden liegen in der Stadt und Preise passen zu den Missionen', () => {
   assert.equal(SHOPS.length, 3);
   const ids = SHOPS.map((shop) => shop.id);
   assert.deepEqual(ids, ['workshop', 'weaponShop', 'foodStand']);
-  // 1–2 Missionen (300–800 $) reichen für Reparatur + Munition + SMG.
+  // 1–2 Missionen (300–800 $) reichen für Reparatur + Munition + SMG (Startgeld 300 $).
   const worstCase = 150 + AMMO_PRICES.pistol + (WEAPON_PRICES.smg ?? 0);
   assert.ok(worstCase <= 800, `Worst Case ${worstCase} $ muss in 2 Missionen passen`);
   assert.ok(worstCase > 500, 'Startgeld reicht nicht für alles auf einmal');
@@ -85,13 +85,14 @@ test('Reparaturpreis steigt mit dem Schaden (50–150 $)', () => {
   assert.equal(repairPrice(Number.NaN, 100), 0);
 });
 
-test('Umlackieren senkt die Fahndung nur unter 50 Hitze um einen Stern', () => {
-  assert.equal(repaintHeatAfter(48), 25); // 3★ → 2★
+test('Umlackieren senkt die Fahndung nur unter 78 Hitze um einen Stern', () => {
+  assert.equal(repaintHeatAfter(55), 25); // 3★ → 2★
+  assert.equal(repaintHeatAfter(48), 10); // 2★ → 1★
   assert.equal(repaintHeatAfter(30), 10); // 2★ → 1★
   assert.equal(repaintHeatAfter(12), 0); // 1★ → 0★
   assert.equal(repaintHeatAfter(5), 5); // kein Stern, bleibt
-  assert.equal(repaintHeatAfter(50), 50); // Grenze: keine Senkung
-  assert.equal(repaintHeatAfter(70), 70);
+  assert.equal(repaintHeatAfter(78), 78); // Grenze (4★): keine Senkung
+  assert.equal(repaintHeatAfter(90), 90);
 });
 
 test('Lackfarben wechseln zyklisch', () => {
@@ -148,7 +149,13 @@ test('Werkstatt: umlackieren kostet 100 $, wechselt Farbe und senkt Fahndung', (
   const hotResult = evaluatePurchase('workshop', 'repaint', hot);
   assert.ok(hotResult.ok);
   if (!hotResult.ok) return;
-  assert.equal(hotResult.effect.wantedHeat, 70);
+  assert.equal(hotResult.effect.wantedHeat, 25); // 3★ → 2★
+
+  const tooHot = baseContext({ cash: 200, wantedHeat: 85 });
+  const tooHotResult = evaluatePurchase('workshop', 'repaint', tooHot);
+  assert.ok(tooHotResult.ok);
+  if (!tooHotResult.ok) return;
+  assert.equal(tooHotResult.effect.wantedHeat, 85); // 4★+: keine Senkung
 });
 
 test('Waffenladen: Munition kaufen fuellt das Reserve-Magazin auf', () => {
@@ -220,7 +227,7 @@ test('Imbiss: heilt nur bei Schaden, sonst "schon satt"', () => {
   assert.ok(result.ok);
   if (!result.ok) return;
   assert.equal(result.effect.cashDelta, -15);
-  assert.equal(result.effect.health, 100);
+  assert.equal(result.effect.health, 65);
   assert.equal(result.effect.sound, 'eat');
 
   const broke = baseContext({ health: 35, cash: 10 });

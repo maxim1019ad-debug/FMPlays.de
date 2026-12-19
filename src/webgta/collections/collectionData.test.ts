@@ -187,20 +187,20 @@ test('Belohnungen: je Gruppe und für die volle Sammlung genau einmal', () => {
   }
   assert.equal(groupRewardCount, 6);
   assert.equal(fullRewardCount, 1);
-  // Pakete: 1.000 $, Postkarten 1.200 $, Glücksbringer 1.500 $, Schallplatten 2.000 $.
+  // Pakete: 400 $, Postkarten 500 $, Glücksbringer 600 $, Schallplatten 800 $.
   const cashRewards = allRewards.filter((reward) => reward.kind === 'cash').map((reward) => reward.amount);
-  assert.ok(cashRewards.includes(1000));
-  assert.ok(cashRewards.includes(1200));
-  assert.ok(cashRewards.includes(1500));
-  assert.ok(cashRewards.includes(2000));
+  assert.ok(cashRewards.includes(400));
+  assert.ok(cashRewards.includes(500));
+  assert.ok(cashRewards.includes(600));
+  assert.ok(cashRewards.includes(800));
   // Werkzeugteile -> Sandfloh 400, Alte Münzen -> Komet RS.
   const vehicles = allRewards.filter((reward) => reward.kind === 'vehicle').map((reward) => reward.vehicleId);
   assert.ok(vehicles.includes('sandfloh400'));
   assert.ok(vehicles.includes('kometRS'));
-  // Volle Sammlung: 15.000 $ + Outfit König.
-  assert.equal(FULL_COLLECTION_REWARD.cash, 15000);
+  // Volle Sammlung: 5.000 $ + Outfit König.
+  assert.equal(FULL_COLLECTION_REWARD.cash, 5000);
   assert.equal(FULL_COLLECTION_REWARD.outfitId, 'koenig');
-  assert.equal(cashRewards.filter((amount) => amount === 15000).length, 1);
+  assert.equal(cashRewards.filter((amount) => amount === 5000).length, 1);
   assert.equal(allRewards.filter((reward) => reward.kind === 'outfit' && reward.outfitId === 'koenig').length, 1);
   // Keine Belohnung doppelt nach erneutem Einsammeln.
   const repeat = collectItem(save, 'pk-1');
@@ -221,13 +221,13 @@ test('Belohnungen: je Gruppe und für die volle Sammlung genau einmal', () => {
   }
   assert.equal(vehicleEvents, 1);
   assert.deepEqual(tools.groupRewards, ['tools']);
-  // Pakete isoliert: 1.000 $ genau einmal.
+  // Pakete isoliert: 400 $ genau einmal.
   let packages = createDefaultCollectionSave();
   let cashEvents = 0;
   for (const item of COLLECTION_ITEMS.filter((entry) => entry.group === 'packages')) {
     const step = collectItem(packages, item.id);
     packages = step.save;
-    cashEvents += step.rewards.filter((reward) => reward.kind === 'cash' && reward.amount === 1000).length;
+    cashEvents += step.rewards.filter((reward) => reward.kind === 'cash' && reward.amount === 400).length;
   }
   assert.equal(cashEvents, 1);
   // Unbekannte ID ändert nichts.

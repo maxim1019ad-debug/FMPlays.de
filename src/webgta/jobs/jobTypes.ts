@@ -150,8 +150,8 @@ export const JOB_DEFS: Readonly<Record<JobId, JobDef>> = {
     contactName: 'Taxi-Zentrale',
     contactRole: 'Vermittlung Eisenkai',
     start: JOB_STARTS.taxi,
-    reward: 750,
-    rewardLabel: 'bis $750',
+    reward: 430,
+    rewardLabel: 'bis $430',
     timeLimitSec: 90,
     color: 0x35e8c9,
     accent: '#35e8c9',
@@ -167,9 +167,9 @@ export const JOB_DEFS: Readonly<Record<JobId, JobDef>> = {
     contactName: 'Kurierdepot',
     contactRole: 'Chef vom Dienst',
     start: JOB_STARTS.courier,
-    reward: 640,
-    rewardLabel: 'bis $640',
-    timeLimitSec: 240,
+    reward: 510,
+    rewardLabel: 'bis $510',
+    timeLimitSec: 600,
     color: 0xffb347,
     accent: '#ffb347',
   },
@@ -184,9 +184,9 @@ export const JOB_DEFS: Readonly<Record<JobId, JobDef>> = {
     contactName: 'Schrauberei Kalle',
     contactRole: 'Werkstattmeister',
     start: JOB_STARTS.tow,
-    reward: 450,
-    rewardLabel: '$450',
-    timeLimitSec: 180,
+    reward: 220,
+    rewardLabel: '$220',
+    timeLimitSec: 120,
     color: 0xff8a3d,
     accent: '#ff8a3d',
   },
@@ -201,9 +201,9 @@ export const JOB_DEFS: Readonly<Record<JobId, JobDef>> = {
     contactName: 'Schatten',
     contactRole: 'Hehler',
     start: JOB_STARTS.burglary,
-    reward: 800,
-    rewardLabel: 'bis $800',
-    timeLimitSec: 210,
+    reward: 520,
+    rewardLabel: 'bis $520',
+    timeLimitSec: 240,
     color: 0xb388ff,
     accent: '#b388ff',
   },
@@ -217,8 +217,8 @@ export const JOB_DEFS: Readonly<Record<JobId, JobDef>> = {
     contactName: 'Tarek',
     contactRole: 'Rennveranstalter',
     start: JOB_STARTS['race-city'],
-    reward: 1000,
-    rewardLabel: 'Platz 1: $1000',
+    reward: 700,
+    rewardLabel: 'Platz 1: $700',
     timeLimitSec: 150,
     color: 0xffd23f,
     accent: '#ffd23f',
@@ -233,8 +233,8 @@ export const JOB_DEFS: Readonly<Record<JobId, JobDef>> = {
     contactName: 'Tarek',
     contactRole: 'Rennveranstalter',
     start: JOB_STARTS['race-harbor'],
-    reward: 1000,
-    rewardLabel: 'Platz 1: $1000',
+    reward: 700,
+    rewardLabel: 'Platz 1: $700',
     timeLimitSec: 150,
     color: 0xffa53f,
     accent: '#ffa53f',
@@ -249,8 +249,8 @@ export const JOB_DEFS: Readonly<Record<JobId, JobDef>> = {
     contactName: 'Tarek',
     contactRole: 'Rennveranstalter',
     start: JOB_STARTS['race-kiez'],
-    reward: 800,
-    rewardLabel: 'Platz 1: $800',
+    reward: 700,
+    rewardLabel: 'Platz 1: $700',
     timeLimitSec: 120,
     color: 0xffcf5c,
     accent: '#ffcf5c',
@@ -292,9 +292,9 @@ export const TAXI_RIDES: readonly TaxiRideDef[] = [
 export const TAXI_RIDE_COUNT = TAXI_RIDES.length;
 export const TAXI_PICKUP_HOLD_SEC = 1.2;
 export const TAXI_STOP_SPEED = 1.8;
-export const TAXI_RIDE_BASE = 70;
-export const TAXI_MAX_TIP = 60;
-export const TAXI_CHAIN_BONUS = 250;
+export const TAXI_RIDE_BASE = 40;
+export const TAXI_MAX_TIP = 30;
+export const TAXI_CHAIN_BONUS = 80;
 
 /** Trinkgeld: ab 40 % Restzeit gibt es Trinkgeld, ab 90 % den vollen Betrag. */
 export function taxiTip(timeLeftSec: number, timeLimitSec: number): number {
@@ -317,8 +317,8 @@ export const COURIER_STOPS: readonly JobStopDef[] = [
   { x: -41.5, z: -640, radius: 10, label: 'Paket: Weihnachtsmarkt' },
 ];
 export const COURIER_PICKUP_HOLD_SEC = 1.0;
-export const COURIER_PACKAGE_BASE = 110;
-export const COURIER_PACKAGE_TIME_BONUS = 50;
+export const COURIER_PACKAGE_BASE = 60;
+export const COURIER_PACKAGE_TIME_BONUS = 25;
 
 /* ------------------------------------------------------------------ Abschleppdienst */
 
@@ -339,8 +339,8 @@ export const BURGLARY_SNEAK_HOLD_SEC = 1.5;
 export const BURGLARY_LOOT_HOLD_SEC = 3.0;
 export const BURGLARY_SUSPICION_SEC = 2.5;
 export const BURGLARY_ALARM_HEAT = 35;
-export const BURGLARY_REWARD = 650;
-export const BURGLARY_STEALTH_BONUS = 150;
+export const BURGLARY_REWARD = 420;
+export const BURGLARY_STEALTH_BONUS = 100;
 
 export function isJobNightHour(hours: number): boolean {
   if (!Number.isFinite(hours)) return false;
@@ -350,7 +350,7 @@ export function isJobNightHour(hours: number): boolean {
 
 /* ------------------------------------------------------------------ Rennen */
 
-export const RACE_PLACE_REWARDS: readonly number[] = [1000, 750, 500];
+export const RACE_PLACE_REWARDS: readonly number[] = [700, 450, 250];
 export const RACE_FIELD_SIZE = 5;
 export const RACE_COUNTDOWN_SEC = 3;
 

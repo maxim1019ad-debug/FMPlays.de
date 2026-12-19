@@ -112,25 +112,27 @@ export const REPAIR_MIN_PRICE = 50;
 export const REPAIR_MAX_PRICE = 150;
 export const REPAINT_PRICE = 100;
 export const HOTDOG_PRICE = 15;
-/** Umlackieren senkt die Fahndung nur unterhalb dieser Hitze (0..100). */
-export const REPAINT_MAX_HEAT = 50;
+/** Hotdog heilt 30 Leben (nicht mehr auf 100 %), damit Essen nicht die Heilung ersetzt. */
+export const HOTDOG_HEAL = 30;
+/** Umlackieren senkt die Fahndung nur unterhalb dieser Hitze (0..100): bis 3★ (ab 78 Hitze = 4★). */
+export const REPAINT_MAX_HEAT = 78;
 
 export const AMMO_PRICES: Readonly<Record<WeaponId, number>> = {
   fists: 0,
   pistol: 20,
-  smg: 35,
-  shotgun: 40,
+  smg: 40,
+  shotgun: 50,
   knife: 0,
   bat: 0,
-  revolver: 30,
-  rifle: 45,
-  sniper: 55,
-  molotov: 25,
-  grenade: 35,
-  flashbang: 30,
-  smoke: 25,
-  pdw: 30,
-  carbine: 42,
+  revolver: 35,
+  rifle: 60,
+  sniper: 75,
+  molotov: 30,
+  grenade: 45,
+  flashbang: 35,
+  smoke: 30,
+  pdw: 40,
+  carbine: 55,
 };
 
 /** Legacy-Preise (SMG, Schrotflinte) + alle neuen Waffen. */
@@ -467,7 +469,7 @@ export function getShopOptions(shopId: ShopId, ctx: ShopContext): ShopOption[] {
     options.push({
       id: 'eat',
       label: 'Hotdog essen',
-      detail: `Leben auf 100 % (${HOTDOG_PRICE} $)`,
+      detail: `+${HOTDOG_HEAL} Leben (${HOTDOG_PRICE} $)`,
       price: HOTDOG_PRICE,
       enabled: true,
     });
@@ -576,10 +578,11 @@ export function evaluatePurchase(
     }
     case 'eat': {
       if (ctx.health >= ctx.maxHealth) return { ok: false, message: 'schon satt' };
+      const healed = Math.min(ctx.maxHealth, ctx.health + HOTDOG_HEAL);
       return {
         ok: true,
-        message: `Gegessen – Leben auf 100 % (${option.price} $)`,
-        effect: { cashDelta, health: ctx.maxHealth, sound: 'eat' },
+        message: `Gegessen – +${Math.round(healed - ctx.health)} Leben (${option.price} $)`,
+        effect: { cashDelta, health: healed, sound: 'eat' },
       };
     }
     default:

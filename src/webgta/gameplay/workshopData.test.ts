@@ -62,9 +62,9 @@ test('Werkstatt-Katalog: Kategorien, Preise und Auswahl passen zum Auftrag', () 
   }
 
   const engine = getWorkshopActions('engine', ctx);
-  assert.deepEqual(engine.map((action) => action.price), [0, 200, 500, 900]);
+  assert.deepEqual(engine.map((action) => action.price), [0, 250, 650, 1100]);
   const turbo = getWorkshopActions('turbo', ctx);
-  assert.deepEqual(turbo.map((action) => action.price), [0, 250, 600]);
+  assert.deepEqual(turbo.map((action) => action.price), [0, 300, 750]);
   const tires = getWorkshopActions('tires', ctx);
   assert.equal(tires.filter((action) => action.id.startsWith('tires:')).length, 3);
   assert.equal(tires.filter((action) => action.id.startsWith('rims:')).length, 5);
@@ -190,7 +190,12 @@ test('Werkstatt: Lack, Finish und Fahndungs-Regel bleiben erhalten', () => {
   const hot = baseContext({ cash: 1000, wantedHeat: 70 });
   const hotResult = evaluateWorkshopAction('paint', `paint:${0x1b4fa8}`, hot);
   assert.ok(hotResult.ok);
-  if (hotResult.ok) assert.equal(hotResult.effect.wantedHeat, 70);
+  if (hotResult.ok) assert.equal(hotResult.effect.wantedHeat, 25); // 3★ → 2★
+
+  const tooHot = baseContext({ cash: 1000, wantedHeat: 85 });
+  const tooHotResult = evaluateWorkshopAction('paint', `paint:${0x1b4fa8}`, tooHot);
+  assert.ok(tooHotResult.ok);
+  if (tooHotResult.ok) assert.equal(tooHotResult.effect.wantedHeat, 85); // 4★+: keine Senkung
 
   const poor = baseContext({ cash: 50 });
   const poorResult = evaluateWorkshopAction('paint', `paint:${0x1b4fa8}`, poor);
@@ -206,12 +211,12 @@ test('Werkstatt: Tuning kaufen zieht den richtigen Preis und verbietet Rückschr
   const turbol = evaluateWorkshopAction('turbo', 'turbo:1', ctx);
   assert.ok(turbol.ok);
   if (!turbol.ok) return;
-  assert.equal(turbol.effect.cashDelta, -250);
+  assert.equal(turbol.effect.cashDelta, -300);
   assert.equal(turbol.effect.tuning?.turbo, 1);
 
   const turbo2 = evaluateWorkshopAction('turbo', 'turbo:2', ctx);
   assert.ok(turbo2.ok);
-  if (turbo2.ok) assert.equal(turbo2.effect.cashDelta, -600);
+  if (turbo2.ok) assert.equal(turbo2.effect.cashDelta, -750);
 
   const upgraded = baseContext({ cash: 500, vehicle: { ...baseContext().vehicle!, tuning: { ...defaultTuning(), engine: 2 } } });
   const weaker = evaluateWorkshopAction('engine', 'engine:1', upgraded);
@@ -219,10 +224,10 @@ test('Werkstatt: Tuning kaufen zieht den richtigen Preis und verbietet Rückschr
   const noMoney = evaluateWorkshopAction('engine', 'engine:3', upgraded);
   assert.equal(noMoney.ok, false);
   if (!noMoney.ok) assert.equal(noMoney.message, 'Zu wenig Geld');
-  const stage3 = evaluateWorkshopAction('engine', 'engine:3', baseContext({ cash: 900, vehicle: { ...baseContext().vehicle!, tuning: { ...defaultTuning(), engine: 2 } } }));
+  const stage3 = evaluateWorkshopAction('engine', 'engine:3', baseContext({ cash: 1100, vehicle: { ...baseContext().vehicle!, tuning: { ...defaultTuning(), engine: 2 } } }));
   assert.ok(stage3.ok);
   if (stage3.ok) {
-    assert.equal(stage3.effect.cashDelta, -900);
+    assert.equal(stage3.effect.cashDelta, -1100);
     assert.equal(stage3.effect.tuning?.engine, 3);
   }
 });
@@ -230,11 +235,11 @@ test('Werkstatt: Tuning kaufen zieht den richtigen Preis und verbietet Rückschr
 test('Werkstatt: Felgen, Reifen, Scheiben, Spoiler und Hupe kosten und wirken', () => {
   const ctx = baseContext({ cash: 5000 });
   const expectations: Array<[Parameters<typeof evaluateWorkshopAction>[0], string, number]> = [
-    ['tires', 'tires:sport', -180],
+    ['tires', 'tires:sport', -220],
     ['tires', 'rims:gold', -180],
     ['windows', 'tint:dark', -160],
     ['body', 'body:wing', -350],
-    ['brakes', 'brakes:2', -420],
+    ['brakes', 'brakes:2', -520],
     ['horn', 'horn:deep', -70],
   ];
   for (const [category, id, cost] of expectations) {

@@ -366,7 +366,7 @@ test('Kompletter Durchlauf über 10 Kapitel: Story-Missionen, Belohnungen, Stati
   assert.deepEqual(final.state.decisions.finale6, 'stellen');
   assert.deepEqual(final.state.decisions.finale10, 'sauber');
   assert.equal(h.completedStoryRewards.length, 24, 'jede Story-Mission löst die Belohnung aus');
-  assert.ok(h.ui.calls.some((call) => call.startsWith('reward:ch4-reward-schrotflinte:1400')));
+  assert.ok(h.ui.calls.some((call) => call.startsWith('reward:ch4-reward-schrotflinte:700')));
   assert.ok(h.ui.calls.some((call) => call.startsWith('summary:ch4-summary:')));
   assert.ok(h.ui.calls.some((call) => call.startsWith('summary:ch6-summary:')));
   assert.ok(h.ui.calls.some((call) => call.startsWith('summary:ch7-summary:')));
@@ -479,7 +479,7 @@ test('Kapitel 4 startet nach Kapitel 3 sauber: Karte, Dialog, erste Mission, Feh
   h.ui.startMission();
   h.emitStoryMission('ch4-fluesterpost', 'failed');
   h.ui.skipMission();
-  assert.equal(h.ui.last(), 'reward:ch4-reward-fluesterpost:900');
+  assert.equal(h.ui.last(), 'reward:ch4-reward-fluesterpost:450');
   assert.deepEqual(h.save.state.story.skippedStoryMissions, ['ch4-fluesterpost']);
 
   // Erfolgreiche Mission: Belohnung wird angewendet, Belohnungskarte erscheint, Folgeschritt rückt vor.
@@ -498,7 +498,7 @@ test('Kapitel 4 startet nach Kapitel 3 sauber: Karte, Dialog, erste Mission, Feh
   assert.equal(h.completedStoryRewards.length, before + 1);
   assert.equal(h.completedStoryRewards[h.completedStoryRewards.length - 1], 'ch4-kalte-spur');
   assert.ok(h.save.state.story.completedStoryMissions.includes('ch4-kalte-spur'));
-  assert.equal(h.ui.last(), 'reward:ch4-reward-kalte-spur:1100');
+  assert.equal(h.ui.last(), 'reward:ch4-reward-kalte-spur:550');
   assert.equal(h.storage.writes > writesBefore, true);
 });
 

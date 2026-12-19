@@ -200,7 +200,7 @@ test('Werkstatt v3.9: neue Kategorien, Preise und Grenzen', () => {
   const exhaust2 = evaluateWorkshopAction('exhaust', 'exhaust:2', base);
   assert.ok(exhaust2.ok);
   if (exhaust2.ok) {
-    assert.equal(exhaust2.effect.cashDelta, -520);
+    assert.equal(exhaust2.effect.cashDelta, -650);
     assert.equal(exhaust2.effect.tuning?.exhaust, 2);
   }
   const exhaust1 = evaluateWorkshopAction('exhaust', 'exhaust:1', ctx({
@@ -220,7 +220,7 @@ test('Werkstatt v3.9: neue Kategorien, Preise und Grenzen', () => {
     ['interior', 'interior:race', -300],
     ['rims', 'rimStyle:mesh', -320],
     ['rims', 'rimSize:2', -320],
-    ['suspension', 'suspension:2', -600],
+    ['suspension', 'suspension:2', -750],
   ] as const) {
     const res = evaluateWorkshopAction(category, id, base);
     assert.ok(res.ok, `${category}/${id}`);

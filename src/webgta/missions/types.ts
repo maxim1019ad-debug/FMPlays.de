@@ -78,7 +78,7 @@ export const PACKAGE_START_CONDITION = 100;
 // Verkehrskollisionen jetzt spürbar, aber nicht sofort frustrierend.
 export const PACKAGE_CRASH_FACTOR = 0.85;
 /** Fahndungshitze beim Start der Flucht (3 Sterne ab 45). */
-export const ESCAPE_START_HEAT = 48;
+export const ESCAPE_START_HEAT = 50;
 /** Zusätzliche Abkühlung im Tarnort (Hitze-Punkte pro Sekunde). */
 // Tarnort kühlt deutlich schneller als freie Fahrt (dort 2,0/s): 3 Sterne (48 Hitze) sind
 // nach dem Erreichen in ~2 s abgebaut, damit die 180-s-Fluchtmission sicher machbar bleibt.

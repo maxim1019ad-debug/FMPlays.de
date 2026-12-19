@@ -278,7 +278,7 @@ export interface RaidCampDef {
 }
 
 export const RAID_GUARDS = 3;
-export const RAID_REWARD = 650;
+export const RAID_REWARD = 500;
 export const RAID_TIME_LIMIT_SEC = 300;
 export const RAID_SCOUT_RADIUS = 11;
 export const RAID_LOOT_RADIUS = 6;
@@ -386,9 +386,9 @@ export const RESPECT_RAID_CAMP = -10;
 export const TAKEOVER_KILLS_REQUIRED = 4;
 /** Haltezeit im Revier nach dem letzten Treffer (Sekunden). */
 export const TAKEOVER_HOLD_SEC = 10;
-/** Zeitlimit für einen Revierangriff, bevor er verfällt (Sekunden). */
-export const ASSAULT_TIMEOUT_SEC = 120;
-export const CAPTURE_REWARD = 150;
+/** Zeitlimit für einen Revierangriff, bevor er verfällt (Sekunden, 150 für Touch-Steuerung). */
+export const ASSAULT_TIMEOUT_SEC = 150;
+export const CAPTURE_REWARD = 200;
 
 /** Aktive Bandenmitglieder (gesamt und pro Revier) – eng begrenzt für Handy-FPS. */
 export const GANG_MAX_ACTIVE_MEMBERS = 16;
@@ -404,16 +404,22 @@ export const GANG_DESPAWN_RADIUS = 210;
 export const GANG_MEMBER_HEALTH = 65;
 export const GANG_MEMBER_RADIUS = 0.85;
 export const GANG_MEMBER_WALK_SPEED = 1.5;
-export const GANG_MEMBER_RUN_SPEED = 3.4;
-export const GANG_ATTACK_RANGE = 24;
-export const GANG_ATTACK_INTERVAL = 1.15;
-export const GANG_ATTACK_DAMAGE = 7;
+/** Lauf-Tempo: langsamer als der Spieler-Sprint (6,9 m/s), damit man zu Fuß entkommen kann. */
+export const GANG_MEMBER_RUN_SPEED = 3.1;
+export const GANG_ATTACK_RANGE = 20;
+export const GANG_ATTACK_INTERVAL = 1.5;
+export const GANG_ATTACK_DAMAGE = 6;
+/**
+ * Trefferchance der Banden-Fernkampfschüsse (0..1). Vorher traf jeder Schuss zu 100 %;
+ * mit mehreren Schützen war das auf dem Handy nicht überlebbar. 0,55 ≈ jeder zweite Schuss trifft.
+ */
+export const GANG_ATTACK_HIT_CHANCE = 0.55;
 export const GANG_MELEE_RANGE = 2.2;
-export const GANG_MELEE_DAMAGE = 9;
-export const GANG_VEHICLE_RAM_DAMAGE = 40;
+export const GANG_MELEE_DAMAGE = 7;
+export const GANG_VEHICLE_RAM_DAMAGE = 26;
 export const GANG_VEHICLE_RAM_SPEED = 4.5;
 export const GANG_CAR_HEALTH = 150;
-export const GANG_CAR_SPEED = 7.5;
+export const GANG_CAR_SPEED = 6.5;
 export const GANG_CAR_RADIUS = 2.4;
 export const TAUNT_RANGE = 4.5;
 export const TAUNT_AGGRO_SEC = 40;
@@ -430,9 +436,9 @@ export const OWNED_HEAT_COOL_BONUS = 0.9;
 
 /** Rückeroberung: nach 3 Spieltagen versucht die Bande, ein Revier zurückzuholen (Wellen). */
 export const RETALIATION_DELAY_SEC = GAME_DAY_SEC * 3;
-export const RETALIATION_WAVE_SIZE = 3;
+export const RETALIATION_WAVE_SIZE = 2;
 export const RETALIATION_WAVE_COUNT = 2;
-export const RETALIATION_WAVE_SEC = 80;
+export const RETALIATION_WAVE_SEC = 90;
 export const RETALIATION_TRIGGER_RADIUS = 115;
 export const RETALIATION_CANCEL_RADIUS = 230;
 
@@ -780,9 +786,9 @@ export interface ContractOfferDef {
   reward: number;
 }
 
-export const CONTRACT_DELIVERY_REWARD = 320;
-export const CONTRACT_RACE_REWARD = 420;
-export const CONTRACT_COLLECT_REWARD = 380;
+export const CONTRACT_DELIVERY_REWARD = 260;
+export const CONTRACT_RACE_REWARD = 340;
+export const CONTRACT_COLLECT_REWARD = 300;
 export const CONTRACT_DELIVERY_TIME_SEC = 150;
 export const CONTRACT_RACE_TIME_SEC = 110;
 export const CONTRACT_COLLECT_TIME_SEC = 140;

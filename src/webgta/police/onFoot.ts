@@ -83,9 +83,9 @@ export interface OfficerLoadout {
 
 const OFFICER_LOADOUTS: Readonly<Record<OfficerWeaponId, OfficerLoadout>> = {
   pistol: { weaponId: 'pistol', label: 'Dienstpistole', fireIntervalMul: 1, damageMin: 5, damageMax: 9, pellets: 1, hitChanceMul: 1, stopDistance: OFFICER_STOP_DISTANCE, shootRange: OFFICER_SHOOT_RANGE },
-  shotgun: { weaponId: 'shotgun', label: 'Schrotflinte', fireIntervalMul: 2.1, damageMin: 4, damageMax: 7, pellets: 5, hitChanceMul: 0.85, stopDistance: 2.6, shootRange: 12 },
+  shotgun: { weaponId: 'shotgun', label: 'Schrotflinte', fireIntervalMul: 2.1, damageMin: 3, damageMax: 6, pellets: 4, hitChanceMul: 0.85, stopDistance: 2.6, shootRange: 12 },
   smg: { weaponId: 'smg', label: 'SMG', fireIntervalMul: 0.62, damageMin: 3, damageMax: 5, pellets: 1, hitChanceMul: 0.82, stopDistance: 3.6, shootRange: 15 },
-  rifle: { weaponId: 'rifle', label: 'Sturmgewehr', fireIntervalMul: 1.15, damageMin: 6, damageMax: 10, pellets: 1, hitChanceMul: 1.05, stopDistance: 6.5, shootRange: OFFICER_SHOOT_RANGE + 7 },
+  rifle: { weaponId: 'rifle', label: 'Sturmgewehr', fireIntervalMul: 1.15, damageMin: 5, damageMax: 9, pellets: 1, hitChanceMul: 1.05, stopDistance: 6.5, shootRange: OFFICER_SHOOT_RANGE + 7 },
 };
 
 /** Wählt die Bewaffnung eines Beamten nach Fahndungsstufe aus (ab 3 Sternen schwerere Waffen). */
@@ -99,10 +99,11 @@ export function officerWeaponForLevel(level: number, index: number): OfficerLoad
 }
 
 
-/** Waffe passend zur Rolle des Beamten (response.ts: pistol/shotgun/smg/swat). */
+/** Waffe passend zur Rolle des Beamten (response.ts: pistol/shotgun/smg/swat). SWAT führt das Sturmgewehr. */
 export function officerWeaponForRole(role: 'pistol' | 'shotgun' | 'smg' | 'swat'): OfficerLoadout {
   if (role === 'shotgun') return OFFICER_LOADOUTS.shotgun;
-  if (role === 'smg' || role === 'swat') return OFFICER_LOADOUTS.smg;
+  if (role === 'smg') return OFFICER_LOADOUTS.smg;
+  if (role === 'swat') return OFFICER_LOADOUTS.rifle;
   return OFFICER_LOADOUTS.pistol;
 }
 

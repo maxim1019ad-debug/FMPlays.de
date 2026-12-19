@@ -21,19 +21,24 @@ export interface WantedSnapshot extends WantedState {
   inPursuit: boolean;
 }
 
-/** Untergrenze je Sternstufe: 0, 1★ ab 10, 2★ ab 25, 3★ ab 45, 4★ ab 65, 5★ ab 85. */
-export const WANTED_THRESHOLDS: readonly number[] = [0, 10, 25, 45, 65, 85];
+/**
+ * Untergrenze je Sternstufe: 0, 1★ ab 10, 2★ ab 25, 3★ ab 50, 4★ ab 78, 5★ ab 96.
+ * Balance v6.9: 1–2 Sterne bleiben schnell erreichbar, 4–5 Sterne brauchen deutlich mehr Taten
+ * (vorher 45/65/85), damit hohe Fahndung wirklich die Ausnahme ist.
+ */
+export const WANTED_THRESHOLDS: readonly number[] = [0, 10, 25, 50, 78, 96];
 export const WANTED_MAX_HEAT = 100;
 export const WANTED_MAX_LEVEL = 5;
 /** Ruhezeit ohne Verbrechen und ohne Polizeisicht, bevor die Hitze sinkt. */
 export const WANTED_COOLDOWN_SECONDS = 6;
 /**
- * Abkühlrate in Hitze-Punkten pro Sekunde (2,0 statt 1,5): Nach 6 s ohne Sicht baut sich
- * 1 Stern in ~11 s ab, 3 Sterne in ~30 s, 5 Sterne in ~56 s – fair für Flucht und freies Spiel.
+ * Abkühlrate in Hitze-Punkten pro Sekunde (2,2): Nach 6 s ohne Sicht baut sich
+ * 1 Stern in ~5 s, 2 Sterne in ~11 s, 3 Sterne in ~23 s ab – 1–2 Sterne sind zügig weg,
+ * 3 Sterne fordern Geduld; 4–5 Sterne halten nur, solange der Heli sieht.
  */
-export const WANTED_COOL_RATE = 2.0;
+export const WANTED_COOL_RATE = 2.2;
 /** Zusätzliche Hitze pro Sekunde bei Sichtkontakt (nur wenn der Aufrufer sie aktiviert). */
-export const WANTED_SIGHT_HEAT_RATE = 0.55;
+export const WANTED_SIGHT_HEAT_RATE = 0.45;
 
 /** Optionen für update(): Sichtkontakt, Heli-Verfolgung, schnelle Flucht. */
 export interface WantedUpdateOptions {

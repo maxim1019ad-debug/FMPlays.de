@@ -77,7 +77,7 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
       reach(169.2, -680, 7, 'Polizeiwache Altstadt', 'Bring die Notiz zur Polizeiwache Altstadt.'),
     ],
     timeLimitSec: 180,
-    reward: reward(900),
+    reward: reward(450),
     poi: 'Marktplatz Altstadt',
   },
   'ch4-kalte-spur': {
@@ -97,7 +97,7 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
       interact(120, -672, 9, 4, 'Beweis am Kronenturm', 'Sichere die Beweise am Fuß des Kronenturms (4 s).'),
     ],
     timeLimitSec: 170,
-    reward: reward(1100),
+    reward: reward(550),
     poi: 'Marktplatz / Kronenturm',
   },
   'ch4-fussjagd': {
@@ -131,7 +131,7 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
       reach(169.2, -680, 7, 'Polizeiwache Altstadt', 'Bring den Zeugen zur Polizeiwache Altstadt.'),
     ],
     timeLimitSec: 140,
-    reward: reward(1200),
+    reward: reward(600),
     poi: 'Kronenring / Polizeiwache',
   },
   'ch4-motorradjagd': {
@@ -160,7 +160,7 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
       ),
     ],
     timeLimitSec: 130,
-    reward: reward(1300, { vehicleSpecId: 'roadRebel', vehicleName: 'Road Rebel' }),
+    reward: reward(650, { vehicleSpecId: 'roadRebel', vehicleName: 'Road Rebel' }),
     poi: 'Kronenring',
   },
   'ch4-schrotflinte': {
@@ -180,7 +180,7 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
       interact(169.2, -680, 8, 3, 'Waffenschrank', 'Durchsuch die Wache nach der Schrotflinte (3 s).'),
     ],
     timeLimitSec: 170,
-    reward: reward(1400, { weaponId: 'shotgun', weaponName: 'Schrotflinte' }),
+    reward: reward(700, { weaponId: 'shotgun', weaponName: 'Schrotflinte' }),
     poi: 'Polizeiwache Altstadt',
   },
   'ch4-anklage': {
@@ -219,7 +219,7 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
       reach(-40, -680, 10, 'Marktplatz', 'Bring die Anklage am Marktplatz zu Ende.'),
     ],
     timeLimitSec: 150,
-    reward: reward(1500),
+    reward: reward(750),
     poi: 'Polizeiwache Altstadt',
   },
 
@@ -243,7 +243,7 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
       interact(646, -104, 11, 4, 'Tresor leeren', 'Kassiere den Einsatz aus dem Tresor (4 s).'),
     ],
     timeLimitSec: 190,
-    reward: reward(1800),
+    reward: reward(900),
     poi: 'Casino Neon Bay',
   },
   'ch5-neon-rennen': {
@@ -272,7 +272,7 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
       ),
     ],
     timeLimitSec: 120,
-    reward: reward(2000),
+    reward: reward(1000),
     poi: 'Neon Strip',
   },
   'ch5-vince-auftrag': {
@@ -307,7 +307,7 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
       interact(680, -440, 14, 3, 'Übergabe am Neonrad', 'Sieh dir die Übergabe am Riesenrad an (3 s).'),
     ],
     timeLimitSec: 160,
-    reward: reward(2100),
+    reward: reward(1050),
     poi: 'Lichtspielhaus / Neonrad',
   },
   'ch5-verrat': {
@@ -346,7 +346,7 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
       shoot(680, -440, 28, 4, 2, 'Hinterhalt am Neonrad', 'Wehr dich gegen Vinces Leute (2 Wellen).'),
     ],
     timeLimitSec: 160,
-    reward: reward(2200),
+    reward: reward(1100),
     poi: 'Neonrad',
   },
   'ch5-fahndungsspitze': {
@@ -365,7 +365,7 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
       reach(160, 400, 12, 'Tiefgarage', 'Ab in die Tiefgarage und Motor aus.', 'car'),
     ],
     timeLimitSec: 190,
-    reward: reward(2400),
+    reward: reward(1200),
     poi: 'Neon Strip → Lagunenbucht',
   },
   'ch5-doppelspiel': {
@@ -385,7 +385,7 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
       escape(250, 700, 16, 'any', 30, 'Flucht zum Anleger', 'Renn zum Anleger Lagunenbucht und verschwinde.'),
     ],
     timeLimitSec: 210,
-    reward: reward(2600, { vehicleSpecId: 'viperaRS', vehicleName: 'Vipera RS' }),
+    reward: reward(1300, { vehicleSpecId: 'viperaRS', vehicleName: 'Vipera RS' }),
     poi: 'Lichtspielhaus → Lagune',
   },
 
@@ -408,7 +408,7 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
       interact(-640, -400, 14, 4, 'Akte im Stadion', 'Hol die Akte aus dem Stadion (4 s).'),
     ],
     timeLimitSec: 200,
-    reward: reward(2800),
+    reward: reward(1400),
     poi: 'Lindenstadion',
   },
   'ch6-kronenturm': {
@@ -428,7 +428,7 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
       shoot(120, -672, 32, 6, 3, 'Luftabwehr', 'Schalte die Schützen auf der Plattform aus (2 Wellen).'),
     ],
     timeLimitSec: 190,
-    reward: reward(3000),
+    reward: reward(1500),
     poi: 'Kronenturm',
   },
   'ch6-heli-flucht': {
@@ -447,7 +447,7 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
       escape(120, -672, 38, 'air', 55, 'Flug zum Kronenturm', 'Flieg mit dem Heli zum Kronenturm – die Fahndung ist hinter dir her.'),
     ],
     timeLimitSec: 200,
-    reward: reward(3200),
+    reward: reward(1600),
     poi: 'Helipad Lagune → Kronenturm',
   },
   'ch6-lagunenflucht': {
@@ -466,7 +466,7 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
       escape(60, 770, 42, 'boat', 70, 'Raus auf die Lagune', 'Bring das Boot auf die offene Lagune und schüttle die Fahndung ab.'),
     ],
     timeLimitSec: 170,
-    reward: reward(3400),
+    reward: reward(1700),
     poi: 'Anleger Lagunenbucht',
   },
   'ch6-letzte-entscheidung': {
@@ -504,7 +504,7 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
       ]),
     ],
     timeLimitSec: 150,
-    reward: reward(4000),
+    reward: reward(2000),
     poi: 'Kronenturm',
   },
   'ch7-verfolgung': {
@@ -538,7 +538,7 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
       }),
     ],
     timeLimitSec: 190,
-    reward: reward(1700),
+    reward: reward(850),
     poi: 'Marktplatz → Hafenkai',
   },
   'ch7-einbruch': {
@@ -559,7 +559,7 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
       stealth(-240, 568, 8, 'Fluchtweg', 'Verschwinde unentdeckt vom Lagerhaus.'),
     ],
     timeLimitSec: 200,
-    reward: reward(1900),
+    reward: reward(950),
     poi: 'Lagerhaus Hafenkai',
   },
   'ch7-flucht': {
@@ -577,7 +577,7 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
       escape(280, -280, 18, 'car', 45, 'Flucht zum Tarnort', 'Fahr zum Tarnort bei Aurora Park und schüttle die Fahndung ab.'),
     ],
     timeLimitSec: 180,
-    reward: reward(2100),
+    reward: reward(1050),
     poi: 'Hafenkai → Aurora Park',
   },
 
@@ -598,7 +598,7 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
       escape(-40, -680, 16, 'car', 65, 'Fahndung abschütteln', 'Die Fahndung läuft heiß – bring dich zum Marktplatz Altstadt.'),
     ],
     timeLimitSec: 190,
-    reward: reward(2300),
+    reward: reward(1150),
     poi: 'Hafenkai → Marktplatz',
   },
   'ch8-showdown': {
@@ -637,7 +637,7 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
       ]),
     ],
     timeLimitSec: 200,
-    reward: reward(2500),
+    reward: reward(1250),
     poi: 'Polizeiwache Altstadt',
   },
 
@@ -660,7 +660,7 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
       stealth(680, -440, 14, 'Neonrad – Vince', 'Triff Vince am Neonrad, ohne Aufsehen zu erregen.', 'any'),
     ],
     timeLimitSec: 220,
-    reward: reward(3000),
+    reward: reward(1500),
     poi: 'Wache Altstadt → Schrauberei → Neonrad',
   },
   'ch10-durchfuehrung': {
@@ -683,7 +683,7 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
       reach(-240, 560, 14, 'Abrechnung am Hafenkai', 'Triff alle zur Abrechnung am Hafenkai.', 'any'),
     ],
     timeLimitSec: 300,
-    reward: reward(6000),
+    reward: reward(3000),
     poi: 'Kronenturm → Hafenkai',
   },
 };

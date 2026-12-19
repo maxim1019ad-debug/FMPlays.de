@@ -112,8 +112,8 @@ export const JOBS2_DEFS: Readonly<Record<Jobs2JobId, Jobs2Def>> = {
     contactName: 'Zentrale Lindenallee',
     contactRole: 'Fahrdienst-Vermittlung',
     start: JOBS2_STARTS.fahrdienst,
-    baseReward: 320,
-    rewardLabel: 'ab $320',
+    baseReward: 280,
+    rewardLabel: 'ab $280',
     color: 0x35e8c9,
     accent: '#35e8c9',
   },
@@ -201,10 +201,10 @@ export const FAHRDIENST_SPECIAL_TEXTS: Readonly<Record<FahrdienstSpecial, string
 };
 export const FAHRDIENST_STOP_SPEED = 1.8;
 export const FAHRDIENST_PICKUP_HOLD_SEC = 1.2;
-export const FAHRDIENST_RIDE_BASE = 80;
-export const FAHRDIENST_MAX_TIP = 60;
-export const FAHRDIENST_ACCIDENT_TIP_PENALTY = 20;
-export const FAHRDIENST_CHAIN_BONUS = 150;
+export const FAHRDIENST_RIDE_BASE = 55;
+export const FAHRDIENST_MAX_TIP = 40;
+export const FAHRDIENST_ACCIDENT_TIP_PENALTY = 15;
+export const FAHRDIENST_CHAIN_BONUS = 100;
 export const FAHRDIENST_SPECIAL_BONUS = 120;
 export const FAHRDIENST_SPECIAL_CHANCE = 0.35;
 export const FAHRDIENST_JOB_VEHICLE_ID = 'cityCab90';
@@ -309,7 +309,7 @@ export const FEUERWEHR_RESCUE_HOLD_SEC = 1.5;
 export const FEUERWEHR_BASE_REWARD = 180;
 export const FEUERWEHR_TIME_BONUS = 80;
 export const FEUERWEHR_NO_SPREAD_BONUS = 60;
-export const FEUERWEHR_TIME_LIMIT_SEC = 110;
+export const FEUERWEHR_TIME_LIMIT_SEC = 170;
 
 /** Positionen der Brände einer Szene (inkl. optionaler Ausbreitungs-Brände). */
 export function feuerwehrFireSpots(scene: FeuerwehrScene, spreadCount = 0): Array<{ x: number; z: number }> {

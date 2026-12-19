@@ -29,7 +29,7 @@ export function officerLoadout(level: number, index = 0): OfficerLoadout {
   return 'pistol';
 }
 
-/** Ausrüstung des SWAT-Teams: Weste, Helm, Schild und MP (mehr Treffer nötig). */
+/** Ausrüstung des SWAT-Teams: Weste, Helm, Schild und Sturmgewehr (mehr Treffer nötig). */
 export function swatGear(): OfficerGear {
   return { loadout: 'swat', vest: true, helmet: true, shield: true, health: 150 };
 }

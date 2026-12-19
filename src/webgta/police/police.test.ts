@@ -11,9 +11,12 @@ test('Sterne folgen den Hitze-Schwellen', () => {
   assert.equal(starsForHeat(9.9), 0);
   assert.equal(starsForHeat(10), 1);
   assert.equal(starsForHeat(25), 2);
-  assert.equal(starsForHeat(45), 3);
-  assert.equal(starsForHeat(65), 4);
-  assert.equal(starsForHeat(85), 5);
+  assert.equal(starsForHeat(49.9), 2);
+  assert.equal(starsForHeat(50), 3);
+  assert.equal(starsForHeat(77.9), 3);
+  assert.equal(starsForHeat(78), 4);
+  assert.equal(starsForHeat(95.9), 4);
+  assert.equal(starsForHeat(96), 5);
   assert.equal(starsForHeat(100), 5);
 });
 
@@ -48,10 +51,10 @@ test('Fahndung: Hitze steigt, kühlt nur ohne Sicht und nach Ruhezeit', () => {
 test('Fahndung: Reset und Save-Adapter', () => {
   const bus = new EventBus<WebGtaEvents>();
   const wanted = new WantedSystem(bus);
-  wanted.addHeat(90, 'Schwer');
+  wanted.addHeat(98, 'Schwer');
   assert.equal(wanted.level, 5);
   const saved = wanted.adapter.save();
-  assert.ok(saved.heat === 90);
+  assert.ok(saved.heat === 98);
 
   wanted.reset('Verhaftet');
   assert.equal(wanted.heat, 0);
@@ -62,7 +65,7 @@ test('Fahndung: Reset und Save-Adapter', () => {
 
   wanted.adapter.load(saved);
   assert.equal(wanted.level, 5);
-  assert.equal(wanted.getSaveData().heat, 90);
+  assert.equal(wanted.getSaveData().heat, 98);
 });
 
 test('Fahndung: addHeat deckelt bei 100', () => {

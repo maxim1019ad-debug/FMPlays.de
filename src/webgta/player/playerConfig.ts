@@ -42,7 +42,7 @@ export const PLAYER_TUNING = {
   maxArmor: 150,
   startHealth: 100,
   startArmor: 0,
-  startCash: 500,
+  startCash: 300,
   respawnDelay: 3.2,
   /** Langsame Regeneration nur bis zu diesem Anteil der maximalen Gesundheit. */
   regenCap: 50,

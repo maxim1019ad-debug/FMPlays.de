@@ -196,7 +196,7 @@ test('Waren: Sammelobjekte verkaufen zeigt klar, was es kostet; Fortschritt sink
   assert.ok(offer);
   assert.equal(offer!.price, COLLECTIBLE_SELL_PRICES.packages);
   assert.match(offer!.costLabel, /Kostet 1\/10 Fortschritt/);
-  assert.match(offer!.costLabel, /1\.000 \$/);
+  assert.match(offer!.costLabel, /400 \$/);
   assert.match(offer!.costLabel, /Volle Sammlung/);
   assert.equal(listSellableCollectibles(fresh, collections).length, 3);
 

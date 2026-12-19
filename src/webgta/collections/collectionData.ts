@@ -50,32 +50,32 @@ export const COLLECTION_GROUPS: readonly CollectionGroupDef[] = [
     name: 'Versteckte Pakete',
     itemLabel: 'Paket',
     color: '#ffb347',
-    reward: { cash: 1000 },
-    rewardLabel: '1.000 $',
+    reward: { cash: 400 },
+    rewardLabel: '400 $',
   },
   {
     id: 'postcards',
     name: 'Postkarten',
     itemLabel: 'Postkarte',
     color: '#59e6ff',
-    reward: { cash: 1200 },
-    rewardLabel: '1.200 $',
+    reward: { cash: 500 },
+    rewardLabel: '500 $',
   },
   {
     id: 'charms',
     name: 'Glücksbringer',
     itemLabel: 'Glücksbringer',
     color: '#6dff8f',
-    reward: { cash: 1500 },
-    rewardLabel: '1.500 $',
+    reward: { cash: 600 },
+    rewardLabel: '600 $',
   },
   {
     id: 'vinyls',
     name: 'Schallplatten',
     itemLabel: 'Schallplatte',
     color: '#ff5fd2',
-    reward: { cash: 2000 },
-    rewardLabel: '2.000 $',
+    reward: { cash: 800 },
+    rewardLabel: '800 $',
   },
   {
     id: 'tools',
@@ -102,8 +102,8 @@ export const COLLECTION_GROUP_BY_ID: Readonly<Record<CollectionGroupId, Collecti
 export const COLLECTION_GROUP_SIZE = 10;
 export const COLLECTION_TOTAL = 60;
 
-export const FULL_COLLECTION_REWARD: CollectionRewardDef = { cash: 15000, outfitId: 'koenig' };
-export const FULL_COLLECTION_REWARD_LABEL = '15.000 $ + Outfit „König“';
+export const FULL_COLLECTION_REWARD: CollectionRewardDef = { cash: 5000, outfitId: 'koenig' };
+export const FULL_COLLECTION_REWARD_LABEL = '5.000 $ + Outfit „König“';
 
 /* ------------------------------------------------------------------ Gebiete (grob) */
 
@@ -478,9 +478,9 @@ export const PHOTO_MOTIF_BY_ID: Readonly<Record<string, PhotoMotifDef>> = Object
 
 export const NIGHT_START_HOUR = 20;
 export const NIGHT_END_HOUR = 5;
-export const PHOTO_REWARD_CASH = 120;
-export const PHOTO_ALBUM_REWARD: CollectionRewardDef = { cash: 3000, vehicleId: 'rabe600' };
-export const PHOTO_ALBUM_REWARD_LABEL = '3.000 $ + Fahrzeug Rabe 600 (Motorrad)';
+export const PHOTO_REWARD_CASH = 80;
+export const PHOTO_ALBUM_REWARD: CollectionRewardDef = { cash: 1000, vehicleId: 'rabe600' };
+export const PHOTO_ALBUM_REWARD_LABEL = '1.000 $ + Fahrzeug Rabe 600 (Motorrad)';
 export const MAX_ALBUM_PHOTO_CHARS = 180000;
 
 /** Nacht für das Motiv „Neon Strip bei Nacht“ (20:00 bis 05:00). */

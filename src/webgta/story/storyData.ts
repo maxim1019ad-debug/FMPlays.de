@@ -315,7 +315,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         kind: 'reward',
         title: 'Belohnung: Flüsterpost',
         text: 'Ida legt dir einen Umschlag auf den Tresen. Die Spur ist heiß.',
-        cash: 900,
+        cash: 450,
       },
       {
         id: 'ch4-mara-radio',
@@ -345,7 +345,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         kind: 'reward',
         title: 'Belohnung: Kalte Spur',
         text: 'Die Beweise sind gesichert. Jetzt fehlt nur noch der Zeuge.',
-        cash: 1100,
+        cash: 550,
       },
       {
         id: 'ch4-mission-fussjagd',
@@ -366,7 +366,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         kind: 'reward',
         title: 'Belohnung: Motorradjagd',
         text: 'Der Fluchtwagen steht. Das Motorrad gehört jetzt dir – samt Garage-Platz.',
-        cash: 1300,
+        cash: 650,
         vehicleSpecId: 'roadRebel',
         vehicleName: 'Road Rebel',
       },
@@ -398,7 +398,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         kind: 'reward',
         title: 'Belohnung: Schrotflinte',
         text: 'Die Wache hält. Die Schrotflinte ist ab jetzt in deinem Waffenslot (Taste 4).',
-        cash: 1400,
+        cash: 700,
         weaponId: 'shotgun',
         weaponName: 'Schrotflinte',
       },
@@ -414,7 +414,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         kind: 'reward',
         title: 'Belohnung: Anklage',
         text: 'Die Akte ist geschlossen. Deine Anklage wird Neon Bay noch verfolgen.',
-        cash: 1500,
+        cash: 750,
       },
       {
         id: 'ch4-outro',
@@ -494,7 +494,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         kind: 'reward',
         title: 'Belohnung: Casino-Ueberfall',
         text: 'Der Tresor ist leer und Vince grinst. Der Einsatz ist deiner.',
-        cash: 1800,
+        cash: 900,
       },
       {
         id: 'ch5-mission-neon-rennen',
@@ -508,7 +508,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         kind: 'reward',
         title: 'Belohnung: Neon-Rennen',
         text: 'Die Menge tobt. Auf dem Neon Strip kennt dich jetzt jeder.',
-        cash: 2000,
+        cash: 1000,
       },
       {
         id: 'ch5-vince-radio2',
@@ -545,7 +545,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         kind: 'reward',
         title: 'Belohnung: Verrat',
         text: 'Der Hinterhalt ist vorbei. Vince wird sich an deine Entscheidung erinnern.',
-        cash: 2200,
+        cash: 1100,
       },
       {
         id: 'ch5-mara-radio',
@@ -575,7 +575,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         kind: 'reward',
         title: 'Belohnung: Flucht',
         text: 'Motor aus, Licht aus. Die Fahndung verliert deine Spur.',
-        cash: 2400,
+        cash: 1200,
       },
       {
         id: 'ch5-mission-doppelspiel',
@@ -589,7 +589,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         kind: 'reward',
         title: 'Belohnung: Doppelspiel',
         text: 'Vince ist raus – der Vipera RS steht jetzt in deiner Garage.',
-        cash: 2600,
+        cash: 1300,
         vehicleSpecId: 'viperaRS',
         vehicleName: 'Vipera RS',
       },
@@ -670,7 +670,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         kind: 'reward',
         title: 'Belohnung: Lindenstadion',
         text: 'Die Akte nennt einen Ort: den Kronenturm in der Altstadt.',
-        cash: 2800,
+        cash: 1400,
       },
       {
         id: 'ch6-kalle-radio',
@@ -700,7 +700,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         kind: 'reward',
         title: 'Belohnung: Kronenturm',
         text: 'Die Plattform ist gesichert. Doch die Fahndung schickt ihren Heli.',
-        cash: 3000,
+        cash: 1500,
       },
       {
         id: 'ch6-mission-heli-flucht',
@@ -714,7 +714,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         kind: 'reward',
         title: 'Belohnung: Heli-Flucht',
         text: 'Der Heli setzt auf. Der Weg zurück ist abgeschnitten – der Landweg ist dicht.',
-        cash: 3200,
+        cash: 1600,
       },
       {
         id: 'ch6-mission-lagunenflucht',
@@ -728,7 +728,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         kind: 'reward',
         title: 'Belohnung: Lagunenflucht',
         text: 'Das Boot schneidet durch die Lagune. Jetzt liegt es nur noch an dir.',
-        cash: 3400,
+        cash: 1700,
       },
       {
         id: 'ch6-mara-radio',
@@ -758,7 +758,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         kind: 'reward',
         title: 'Belohnung: Finale',
         text: 'Die Nacht ist vorbei. Deine Entscheidung gilt.',
-        cash: 4000,
+        cash: 2000,
       },
       {
         id: 'ch6-summary',
@@ -827,7 +827,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         kind: 'reward',
         title: 'Belohnung: Verfolgungsjagd',
         text: 'Der Kurier hat den Schlüssel im Lagerhaus Hafenkai versteckt. Jetzt wird es leise.',
-        cash: 1700,
+        cash: 850,
       },
       {
         id: 'ch7-mara-radio',
@@ -857,7 +857,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         kind: 'reward',
         title: 'Belohnung: Stiller Einbruch',
         text: 'Der Schlüssel ist deiner, kein Alarm, keine Zeugen. Doch draußen werden die Lichter mehr.',
-        cash: 1900,
+        cash: 950,
       },
       {
         id: 'ch7-ida-radio2',
@@ -881,7 +881,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         kind: 'reward',
         title: 'Belohnung: Flucht',
         text: 'Der Wagen steht am Tarnort. Der Schlüssel öffnet mehr als nur ein Lager.',
-        cash: 2100,
+        cash: 1050,
       },
       {
         id: 'ch7-outro',
@@ -966,7 +966,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         kind: 'reward',
         title: 'Belohnung: Fahndung',
         text: 'Du hast die Streifen abgehängt. Am Marktplatz wartet Ida mit einem Plan.',
-        cash: 2300,
+        cash: 1150,
       },
       {
         id: 'ch8-ida-radio2',
@@ -996,7 +996,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         kind: 'reward',
         title: 'Belohnung: Showdown',
         text: 'Der Platz vor der Wache ist still. Deine Entscheidung gilt.',
-        cash: 2500,
+        cash: 1250,
       },
       {
         id: 'ch8-outro',
@@ -1212,7 +1212,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         kind: 'reward',
         title: 'Belohnung: Vorbereitung',
         text: 'Ausrüstung, Wagen, Rückendeckung. Es fehlt nur noch der Schlag.',
-        cash: 3000,
+        cash: 1500,
       },
       {
         id: 'ch10-kalle-radio',
@@ -1236,7 +1236,7 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
         kind: 'reward',
         title: 'Belohnung: Das letzte Spiel',
         text: 'Der Staub legt sich. Alle stehen am Hafenkai. Jetzt entscheidest du.',
-        cash: 6000,
+        cash: 3000,
       },
       {
         id: 'ch10-vince-radio',

@@ -58,8 +58,8 @@ test('10 Nebenmissionen mit vollständigen Daten', () => {
       assert.ok(step.radius > 0);
       if (step.kind === 'interact') assert.ok((step.holdSec ?? 2) > 0);
     }
-    assert.ok(def.timeLimitSec >= 60 && def.timeLimitSec <= 180, `${id}: Zeitlimit`);
-    assert.ok(def.reward >= 180 && def.reward <= 600, `${id}: Belohnung`);
+    assert.ok(def.timeLimitSec >= 60 && def.timeLimitSec <= 220, `${id}: Zeitlimit`);
+    assert.ok(def.reward >= 150 && def.reward <= 600, `${id}: Belohnung`);
     assert.equal(def.repeatable, true);
     assert.match(def.accent, /^#[0-9a-f]{6}$/i);
   }

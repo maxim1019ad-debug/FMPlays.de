@@ -114,12 +114,12 @@ test('Schicht-Jobs: fünf feste Standorte mit Ansprechpartner, eigenem Fahrzeug 
 
 test('Schichtablauf: Zeitlimit 6 Minuten, mehrere Aufträge hintereinander, Ziel nur im Job-Fahrzeug', () => {
   const engine = new ShiftsEngine(() => 0);
-  assert.equal(SHIFT_TIME_LIMIT_SEC, 360);
+  assert.equal(SHIFT_TIME_LIMIT_SEC, 420);
   assert.equal(engine.start('taxi'), true);
   assert.equal(engine.start('bus'), false, 'nur eine Schicht gleichzeitig');
   const info0 = engine.getActiveInfo();
   assert.ok(info0);
-  assert.equal(info0.timeLeftSec, 360);
+  assert.equal(info0.timeLeftSec, 420);
   assert.equal(info0.maxOrders, 4, 'Rang 1 hat 4 Aufträge');
   assert.equal(info0.ordersDone, 0);
   const target = engine.getTarget();
@@ -162,7 +162,7 @@ test('Schichtablauf: Zeit abgelaufen ergibt Abrechnung mit erledigten Aufträgen
   holdAtTarget(engine, out);
   holdAtTarget(engine, out);
   assert.equal(engine.getActiveInfo()?.ordersDone, 1);
-  for (let i = 0; i < 400 && engine.isActive; i += 1) engine.tick(1.0, ctxAt(0, 0), out);
+  for (let i = 0; i < SHIFT_TIME_LIMIT_SEC + 5 && engine.isActive; i += 1) engine.tick(1.0, ctxAt(0, 0), out);
   assert.equal(engine.isActive, false);
   const settlement = engine.lastSettlement;
   assert.ok(settlement);

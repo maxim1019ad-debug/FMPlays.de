@@ -200,7 +200,7 @@ test('v5.2: Teile-Shop – Effekt in Worten, Preis, Kauf erst nach Bestätigung 
   const buy = evaluateWorkshopAction('engine', 'engine:1', ctx);
   assert.ok(buy.ok);
   if (buy.ok) {
-    assert.equal(buy.effect.cashDelta, -200);
+    assert.equal(buy.effect.cashDelta, -250);
     assert.equal(buy.effect.tuning?.engine, 1);
   }
   assert.equal(ctx.cash, before);

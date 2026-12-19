@@ -192,9 +192,9 @@ test('Verteidigung: Rückeroberung nach 3 Spieltagen, 2 Wellen, Sieg hebt Spiele
   assert.equal(GAME_DAY_SEC, 1200);
   assert.equal(RETALIATION_DELAY_SEC, GAME_DAY_SEC * 3);
   assert.ok(RETALIATION_WAVE_COUNT >= 2);
-  assert.equal(RETALIATION_WAVE_SIZE, 3);
-  assert.equal(retaliationWaveSize(0), 3);
-  assert.equal(retaliationWaveSize(1), 4);
+  assert.equal(RETALIATION_WAVE_SIZE, 2);
+  assert.equal(retaliationWaveSize(0), 2);
+  assert.equal(retaliationWaveSize(1), 3);
   assert.ok(retaliationWaveSize(1) > retaliationWaveSize(0));
 
   const claimed = claimTerritoryInSave(createDefaultGangSave(), 'lindenpark', 1000);

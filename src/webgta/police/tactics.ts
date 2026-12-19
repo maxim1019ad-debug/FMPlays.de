@@ -78,9 +78,9 @@ export function shouldCarDriveBy(input: CarDriveByInput): boolean {
   return input.carSpeed > 2.5;
 }
 
-/** Schaden eines Polizei-Drive-by-Schusses (leicht, damit es fair bleibt). */
+/** Schaden eines Polizei-Drive-by-Schusses (leicht, damit es auf dem Handy fair bleibt). */
 export function carDriveByDamage(random: () => number = Math.random): number {
-  return 3 + random() * 3;
+  return 2 + random() * 3;
 }
 
 // ------------------------------------------------------------ SWAT: Deckung & Gruppen-Vorstoß

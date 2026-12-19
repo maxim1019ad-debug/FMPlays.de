@@ -154,9 +154,9 @@ export interface EngineStage {
 /** Motor/Leistung: +8/+16/+25 % Beschleunigung und +10/+20/+30 km/h Spitze. */
 export const ENGINE_STAGES: readonly EngineStage[] = [
   { level: 0, name: 'Serie', price: 0, accelMul: 1, topSpeedKmh: 0 },
-  { level: 1, name: 'Stufe 1 – Chip + Sportluftfilter', price: 200, accelMul: 1.08, topSpeedKmh: 10 },
-  { level: 2, name: 'Stufe 2 – Turbolader', price: 500, accelMul: 1.16, topSpeedKmh: 20 },
-  { level: 3, name: 'Stufe 3 – Rennmotor', price: 900, accelMul: 1.25, topSpeedKmh: 30 },
+  { level: 1, name: 'Stufe 1 – Chip + Sportluftfilter', price: 250, accelMul: 1.08, topSpeedKmh: 10 },
+  { level: 2, name: 'Stufe 2 – Turbolader', price: 650, accelMul: 1.16, topSpeedKmh: 20 },
+  { level: 3, name: 'Stufe 3 – Rennmotor', price: 1100, accelMul: 1.25, topSpeedKmh: 30 },
 ];
 
 export interface TurboStage {
@@ -173,8 +173,8 @@ export interface TurboStage {
 /** Turbo/Nitro: mehr Schub, kürzere Ladedauer, langsamerer Verbrauch. */
 export const TURBO_STAGES: readonly TurboStage[] = [
   { level: 0, name: 'Serie', price: 0, thrustMul: 1, topMul: 1, drainMul: 1, regenMul: 1, cooldownMul: 1 },
-  { level: 1, name: 'Turbo Stufe 1', price: 250, thrustMul: 1.19, topMul: 1.05, drainMul: 0.85, regenMul: 1.25, cooldownMul: 0.85 },
-  { level: 2, name: 'Turbo Stufe 2 – Doppelturbo', price: 600, thrustMul: 1.39, topMul: 1.1, drainMul: 0.7, regenMul: 1.6, cooldownMul: 0.65 },
+  { level: 1, name: 'Turbo Stufe 1', price: 300, thrustMul: 1.19, topMul: 1.05, drainMul: 0.85, regenMul: 1.25, cooldownMul: 0.85 },
+  { level: 2, name: 'Turbo Stufe 2 – Doppelturbo', price: 750, thrustMul: 1.39, topMul: 1.1, drainMul: 0.7, regenMul: 1.6, cooldownMul: 0.65 },
 ];
 
 export interface TireDef {
@@ -187,8 +187,8 @@ export interface TireDef {
 
 export const TIRES: readonly TireDef[] = [
   { id: 'standard', name: 'Serienreifen', price: 80, gripMul: 1, description: 'Alltagskosten' },
-  { id: 'sport', name: 'Sportreifen', price: 180, gripMul: 1.18, description: 'Mehr Grip, breitere Optik' },
-  { id: 'offroad', name: 'Offroad-Reifen', price: 150, gripMul: 1.12, description: 'Mehr Grip, grobere Optik' },
+  { id: 'sport', name: 'Sportreifen', price: 220, gripMul: 1.18, description: 'Mehr Grip, breitere Optik' },
+  { id: 'offroad', name: 'Offroad-Reifen', price: 180, gripMul: 1.12, description: 'Mehr Grip, grobere Optik' },
 ];
 
 export interface RimColorDef {
@@ -225,8 +225,8 @@ export interface BrakeStage {
 /** Bremsen/Fahrwerk: kürzerer Bremsweg und stabileres Kurvenfahren. */
 export const BRAKE_STAGES: readonly BrakeStage[] = [
   { level: 0, name: 'Serie', price: 0, brakeMul: 1, steerMul: 1 },
-  { level: 1, name: 'Sportbremsen', price: 180, brakeMul: 1.15, steerMul: 1.08 },
-  { level: 2, name: 'Rennbremsen + Gewindefahrwerk', price: 420, brakeMul: 1.32, steerMul: 1.18 },
+  { level: 1, name: 'Sportbremsen', price: 220, brakeMul: 1.15, steerMul: 1.08 },
+  { level: 2, name: 'Rennbremsen + Gewindefahrwerk', price: 520, brakeMul: 1.32, steerMul: 1.18 },
 ];
 
 export interface WindowTintDef {
@@ -288,8 +288,8 @@ export interface ExhaustStage {
 /** Auspuff: drei Stufen (Straßen, Sport, Renn) mit kleiner Leistungsspritze und eigenem Klang. */
 export const EXHAUST_STAGES: readonly ExhaustStage[] = [
   { level: 0, name: 'Serienauspuff', price: 0, accelMul: 1, topSpeedKmh: 0, description: 'Leise und serienmäßig' },
-  { level: 1, name: 'Straßen-Sportauspuff', price: 240, accelMul: 1.02, topSpeedKmh: 3, description: 'Kräftigerer Klang, +2 % Antritt' },
-  { level: 2, name: 'Rennauspuff-Edelstahl', price: 520, accelMul: 1.04, topSpeedKmh: 6, description: 'Freier Durchzug, +4 % Antritt, +6 km/h' },
+  { level: 1, name: 'Straßen-Sportauspuff', price: 300, accelMul: 1.02, topSpeedKmh: 3, description: 'Kräftigerer Klang, +2 % Antritt' },
+  { level: 2, name: 'Rennauspuff-Edelstahl', price: 650, accelMul: 1.04, topSpeedKmh: 6, description: 'Freier Durchzug, +4 % Antritt, +6 km/h' },
 ];
 
 export interface GearboxStage {
@@ -304,8 +304,8 @@ export interface GearboxStage {
 /** Getriebe: kürzere Schaltpausen und flottere Beschleunigung. */
 export const GEARBOX_STAGES: readonly GearboxStage[] = [
   { level: 0, name: 'Seriengetriebe', price: 0, accelMul: 1, shiftTimeMul: 1, description: 'Ab Werk' },
-  { level: 1, name: 'Sportgetriebe', price: 320, accelMul: 1.03, shiftTimeMul: 0.75, description: 'Kürzere Schaltpausen, +3 % Antritt' },
-  { level: 2, name: 'Sequenzielles Renngetriebe', price: 680, accelMul: 1.06, shiftTimeMul: 0.55, description: 'Sehr schnelle Schaltvorgänge, +6 % Antritt' },
+  { level: 1, name: 'Sportgetriebe', price: 400, accelMul: 1.03, shiftTimeMul: 0.75, description: 'Kürzere Schaltpausen, +3 % Antritt' },
+  { level: 2, name: 'Sequenzielles Renngetriebe', price: 850, accelMul: 1.06, shiftTimeMul: 0.55, description: 'Sehr schnelle Schaltvorgänge, +6 % Antritt' },
 ];
 
 export interface SuspensionStage {
@@ -322,8 +322,8 @@ export interface SuspensionStage {
 /** Fahrwerk: stabileres Kurvenfahren, kürzerer Bremsweg, weniger Wanken. */
 export const SUSPENSION_STAGES: readonly SuspensionStage[] = [
   { level: 0, name: 'Serienfahrwerk', price: 0, brakeMul: 1, steerMul: 1, gripMul: 1, bodyRollMul: 1, description: 'Komfortabel' },
-  { level: 1, name: 'Sportfahrwerk', price: 280, brakeMul: 1.04, steerMul: 1.05, gripMul: 1.03, bodyRollMul: 0.8, description: '+5 % Lenkung, +3 % Grip, weniger Wanken' },
-  { level: 2, name: 'Gewindefahrwerk Rennsport', price: 600, brakeMul: 1.09, steerMul: 1.1, gripMul: 1.06, bodyRollMul: 0.62, description: '+10 % Lenkung, +6 % Grip, straffe Dämpfung' },
+  { level: 1, name: 'Sportfahrwerk', price: 350, brakeMul: 1.04, steerMul: 1.05, gripMul: 1.03, bodyRollMul: 0.8, description: '+5 % Lenkung, +3 % Grip, weniger Wanken' },
+  { level: 2, name: 'Gewindefahrwerk Rennsport', price: 750, brakeMul: 1.09, steerMul: 1.1, gripMul: 1.06, bodyRollMul: 0.62, description: '+10 % Lenkung, +6 % Grip, straffe Dämpfung' },
 ];
 
 export interface RimDesignDef {

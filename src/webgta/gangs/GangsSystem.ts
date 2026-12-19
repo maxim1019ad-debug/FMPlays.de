@@ -24,6 +24,7 @@ import {
   GANG_ACTIVE_RADIUS,
   GANG_ASSAULT_SQUAD,
   GANG_ATTACK_DAMAGE,
+  GANG_ATTACK_HIT_CHANCE,
   GANG_ATTACK_INTERVAL,
   GANG_ATTACK_RANGE,
   GANG_CAR_HEALTH,
@@ -1383,8 +1384,11 @@ export class GangsSystem {
           m.attackTimer = GANG_ATTACK_INTERVAL;
           this.hitPlayer(GANG_MELEE_DAMAGE, m, playerInVehicle);
         } else if (dist <= GANG_ATTACK_RANGE && this.hasLineOfSight(m.x, m.z, px, pz)) {
-          m.attackTimer = GANG_ATTACK_INTERVAL * (0.85 + Math.random() * 0.5);
-          this.hitPlayer(GANG_ATTACK_DAMAGE, m, playerInVehicle);
+          m.attackTimer = GANG_ATTACK_INTERVAL * (0.9 + Math.random() * 0.6);
+          // Nicht jeder Schuss trifft (Touch-fair): Fehlschuss verbraucht nur das Intervall.
+          if (Math.random() < GANG_ATTACK_HIT_CHANCE) {
+            this.hitPlayer(GANG_ATTACK_DAMAGE, m, playerInVehicle);
+          }
         }
       }
     } else if (def) {

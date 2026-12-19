@@ -163,7 +163,7 @@ export const RACE_TRACK_DEFS: Readonly<Record<RaceTrackId, RaceTrackDef>> = {
     ],
     defaultLaps: 2,
     maxLaps: 3,
-    baseReward: 600,
+    baseReward: 480,
     providedVehicleId: 'kometRS',
   },
   altstadt: {
@@ -186,7 +186,7 @@ export const RACE_TRACK_DEFS: Readonly<Record<RaceTrackId, RaceTrackDef>> = {
     ],
     defaultLaps: 2,
     maxLaps: 3,
-    baseReward: 650,
+    baseReward: 500,
     providedVehicleId: 'roadRebel',
   },
   bergstrasse: {
@@ -213,7 +213,7 @@ export const RACE_TRACK_DEFS: Readonly<Record<RaceTrackId, RaceTrackDef>> = {
     ],
     defaultLaps: 1,
     maxLaps: 2,
-    baseReward: 700,
+    baseReward: 550,
     providedVehicleId: 'kometRS',
   },
   tunnel: {
@@ -237,7 +237,7 @@ export const RACE_TRACK_DEFS: Readonly<Record<RaceTrackId, RaceTrackDef>> = {
     ],
     defaultLaps: 1,
     maxLaps: 2,
-    baseReward: 550,
+    baseReward: 430,
     providedVehicleId: 'viperaRS',
   },
   strand: {
@@ -260,7 +260,7 @@ export const RACE_TRACK_DEFS: Readonly<Record<RaceTrackId, RaceTrackDef>> = {
     ],
     defaultLaps: 2,
     maxLaps: 3,
-    baseReward: 600,
+    baseReward: 460,
     providedVehicleId: 'piratGT',
   },
   schotter: {
@@ -295,7 +295,7 @@ export const RACE_TRACK_DEFS: Readonly<Record<RaceTrackId, RaceTrackDef>> = {
     ],
     defaultLaps: 1,
     maxLaps: 2,
-    baseReward: 750,
+    baseReward: 580,
     providedVehicleId: 'sandfloh400',
   },
 };

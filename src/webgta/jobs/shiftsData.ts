@@ -3,7 +3,7 @@
  * Reine Daten und Logik ohne Three/DOM – vollständig testbar.
  *
  * Jeder Job hat eine feste Zentrale mit Ansprechpartner, ein eigenes Fahrzeug,
- * feste Regeln und einen Rang (1–3). Eine Schicht dauert 6 Minuten Spielzeit
+ * feste Regeln und einen Rang (1–3). Eine Schicht dauert 7 Minuten Spielzeit
  * und besteht aus mehreren Aufträgen hintereinander. Schnelle Aufträge bringen
  * Trinkgeld; am Ende gibt es eine Abrechnung und der Rang steigt mit genug Schichten.
  */
@@ -58,7 +58,7 @@ export interface ShiftJobDef {
 }
 
 export const SHIFT_ORDER: readonly ShiftJobId[] = ['taxi', 'bus', 'courier', 'muell', 'tow'];
-export const SHIFT_TIME_LIMIT_SEC = 360;
+export const SHIFT_TIME_LIMIT_SEC = 420;
 export const SHIFT_BASE_ORDERS = 4;
 export const SHIFT_MAX_RANK = 3;
 /** Abgeschlossene Schichten, die für Rang 2 bzw. Rang 3 nötig sind. */
@@ -162,7 +162,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'taxi-1',
         label: 'Fahrgast Kesselgasse → Grand Lagoon Hotel',
         minRank: 1,
-        pay: 90,
+        pay: 70,
         timeLimitSec: 80,
         stops: [
           s(-160, 80, 'Fahrgast Kesselgasse', 'pickup', PICKUP_HOLD),
@@ -173,7 +173,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'taxi-2',
         label: 'Fahrgast Lagunenallee → Lagunenstraße',
         minRank: 1,
-        pay: 80,
+        pay: 60,
         timeLimitSec: 70,
         stops: [
           s(240, 160, 'Fahrgast Lagunenallee', 'pickup', PICKUP_HOLD),
@@ -184,7 +184,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'taxi-3',
         label: 'Fahrgast Innenstadt → Eisenkai',
         minRank: 1,
-        pay: 85,
+        pay: 65,
         timeLimitSec: 80,
         stops: [
           s(0, 320, 'Fahrgast Innenstadt', 'pickup', PICKUP_HOLD),
@@ -195,7 +195,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'taxi-4',
         label: 'Fahrgast Lagunenbucht → Palmenhain',
         minRank: 2,
-        pay: 120,
+        pay: 95,
         timeLimitSec: 85,
         stops: [
           s(320, 400, 'Fahrgast Lagunenbucht', 'pickup', PICKUP_HOLD),
@@ -206,7 +206,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'taxi-5',
         label: 'Fahrgast Werftweg → Neon Heights',
         minRank: 2,
-        pay: 130,
+        pay: 100,
         timeLimitSec: 95,
         stops: [
           s(-320, 320, 'Fahrgast Werftweg', 'pickup', PICKUP_HOLD),
@@ -217,7 +217,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'taxi-6',
         label: 'Fahrgast Hafenkai → Neon Heights (Eiltour)',
         minRank: 3,
-        pay: 170,
+        pay: 130,
         timeLimitSec: 110,
         stops: [
           s(-320, 480, 'Fahrgast Hafenkai', 'pickup', PICKUP_HOLD),
@@ -228,7 +228,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'taxi-7',
         label: 'Fahrgast Amselgasse → Lagunenbucht (Eiltour)',
         minRank: 3,
-        pay: 175,
+        pay: 135,
         timeLimitSec: 115,
         stops: [
           s(-80, -240, 'Fahrgast Amselgasse', 'pickup', PICKUP_HOLD),
@@ -256,7 +256,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'bus-1',
         label: 'Linie 1: Marktplatz → Palmenhain',
         minRank: 1,
-        pay: 100,
+        pay: 80,
         timeLimitSec: 90,
         stops: [
           s(0, 160, 'Haltestelle Marktplatz', 'stop', BUS_HOLD, BUS_SPEED, 9),
@@ -268,7 +268,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'bus-2',
         label: 'Linie 2: Kesselgasse → Hafenkai',
         minRank: 1,
-        pay: 105,
+        pay: 85,
         timeLimitSec: 95,
         stops: [
           s(-160, 80, 'Haltestelle Kesselgasse', 'stop', BUS_HOLD, BUS_SPEED, 9),
@@ -280,7 +280,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'bus-3',
         label: 'Linie 3: Amselgasse → Kesselgasse',
         minRank: 1,
-        pay: 105,
+        pay: 85,
         timeLimitSec: 95,
         stops: [
           s(-80, -240, 'Haltestelle Amselgasse', 'stop', BUS_HOLD, BUS_SPEED, 9),
@@ -292,7 +292,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'bus-4',
         label: 'Linie 4: Innenstadt → Lagunenbucht',
         minRank: 2,
-        pay: 130,
+        pay: 105,
         timeLimitSec: 110,
         stops: [
           s(0, 320, 'Haltestelle Innenstadt', 'stop', BUS_HOLD, BUS_SPEED, 9),
@@ -305,8 +305,8 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'bus-5',
         label: 'Linie 5: Kurierdepot → Palmenhain',
         minRank: 2,
-        pay: 135,
-        timeLimitSec: 115,
+        pay: 110,
+        timeLimitSec: 130,
         stops: [
           s(-80, -160, 'Haltestelle Marktweg', 'stop', BUS_HOLD, BUS_SPEED, 9),
           s(-80, -80, 'Haltestelle Kurierdepot', 'stop', BUS_HOLD, BUS_SPEED, 9),
@@ -318,7 +318,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'bus-6',
         label: 'Express 6: Hafenkai → Lagunenbucht',
         minRank: 3,
-        pay: 165,
+        pay: 130,
         timeLimitSec: 130,
         stops: [
           s(-320, 480, 'Haltestelle Hafenkai', 'stop', BUS_HOLD, BUS_SPEED, 9),
@@ -332,7 +332,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'bus-7',
         label: 'Express 7: Neon Heights → Grand Lagoon Hotel',
         minRank: 3,
-        pay: 170,
+        pay: 135,
         timeLimitSec: 135,
         stops: [
           s(160, -160, 'Haltestelle Neon Heights', 'stop', BUS_HOLD, BUS_SPEED, 9),
@@ -363,7 +363,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'courier-1',
         label: 'Paket → Marktweg',
         minRank: 1,
-        pay: 75,
+        pay: 60,
         timeLimitSec: 65,
         stops: [
           s(-80, -80, 'Paket am Kurierdepot laden', 'pickup', PICKUP_HOLD),
@@ -374,7 +374,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'courier-2',
         label: 'Paket → Neon Heights',
         minRank: 1,
-        pay: 80,
+        pay: 65,
         timeLimitSec: 75,
         stops: [
           s(-80, -80, 'Paket am Kurierdepot laden', 'pickup', PICKUP_HOLD),
@@ -385,7 +385,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'courier-3',
         label: 'Paket → Innenstadt',
         minRank: 1,
-        pay: 90,
+        pay: 70,
         timeLimitSec: 85,
         stops: [
           s(-80, -80, 'Paket am Kurierdepot laden', 'pickup', PICKUP_HOLD),
@@ -396,7 +396,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'courier-4',
         label: 'Paket → Palmenhain',
         minRank: 2,
-        pay: 115,
+        pay: 90,
         timeLimitSec: 90,
         stops: [
           s(-80, -80, 'Paket am Kurierdepot laden', 'pickup', PICKUP_HOLD),
@@ -407,7 +407,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'courier-5',
         label: 'Paket → Lagunenbucht',
         minRank: 2,
-        pay: 125,
+        pay: 100,
         timeLimitSec: 100,
         stops: [
           s(-80, -80, 'Paket am Kurierdepot laden', 'pickup', PICKUP_HOLD),
@@ -418,7 +418,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'courier-6',
         label: 'Eilpaket → Hafenkai',
         minRank: 3,
-        pay: 150,
+        pay: 120,
         timeLimitSec: 115,
         stops: [
           s(-80, -80, 'Eilpaket am Kurierdepot laden', 'pickup', PICKUP_HOLD),
@@ -429,7 +429,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'courier-7',
         label: 'Dorfpaket → Kiefernbrunn',
         minRank: 3,
-        pay: 260,
+        pay: 205,
         timeLimitSec: 210,
         stops: [
           s(-80, -80, 'Dorfpaket am Kurierdepot laden', 'pickup', PICKUP_HOLD),
@@ -457,7 +457,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'muell-1',
         label: 'Tour A: Kesselgasse & Marktweg',
         minRank: 1,
-        pay: 110,
+        pay: 85,
         timeLimitSec: 110,
         stops: [
           s(-160, 80, 'Tonnen Kesselgasse', 'collect', BIN_HOLD),
@@ -469,7 +469,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'muell-2',
         label: 'Tour B: Eisenkai & Werftweg',
         minRank: 1,
-        pay: 115,
+        pay: 90,
         timeLimitSec: 110,
         stops: [
           s(-160, 240, 'Tonnen Eisenkai', 'collect', BIN_HOLD),
@@ -481,8 +481,8 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'muell-3',
         label: 'Tour C: Lagunenbucht & Südallee',
         minRank: 1,
-        pay: 120,
-        timeLimitSec: 120,
+        pay: 95,
+        timeLimitSec: 140,
         stops: [
           s(320, 400, 'Tonnen Lagunenbucht', 'collect', BIN_HOLD),
           s(160, 400, 'Tonnen Südallee', 'collect', BIN_HOLD),
@@ -493,7 +493,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'muell-4',
         label: 'Tour D: Palmenhain & Lagunenallee',
         minRank: 2,
-        pay: 150,
+        pay: 120,
         timeLimitSec: 130,
         stops: [
           s(240, 160, 'Tonnen Palmenhain', 'collect', BIN_HOLD),
@@ -506,8 +506,8 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'muell-5',
         label: 'Tour E: Neon Heights & Kiez',
         minRank: 2,
-        pay: 165,
-        timeLimitSec: 145,
+        pay: 130,
+        timeLimitSec: 180,
         stops: [
           s(160, -160, 'Tonnen Neon Heights', 'collect', BIN_HOLD),
           s(-80, -240, 'Tonnen Amselgasse', 'collect', BIN_HOLD),
@@ -519,7 +519,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'muell-6',
         label: 'Großtour F: Hafen & Kiez',
         minRank: 3,
-        pay: 195,
+        pay: 155,
         timeLimitSec: 165,
         stops: [
           s(-320, 480, 'Tonnen Hafenkai', 'collect', BIN_HOLD),
@@ -533,7 +533,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'muell-7',
         label: 'Großtour G: Süden & Palmenhain',
         minRank: 3,
-        pay: 200,
+        pay: 160,
         timeLimitSec: 170,
         stops: [
           s(320, 400, 'Tonnen Lagunenbucht', 'collect', BIN_HOLD),
@@ -564,7 +564,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'tow-1',
         label: 'Panne Kesselgasse → Werkstatt',
         minRank: 1,
-        pay: 120,
+        pay: 95,
         timeLimitSec: 100,
         stops: [
           s(-160, 80, 'Pannenauto Kesselgasse', 'hook', HOOK_HOLD),
@@ -575,7 +575,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'tow-2',
         label: 'Panne Lagunenallee → Werkstatt',
         minRank: 1,
-        pay: 125,
+        pay: 100,
         timeLimitSec: 110,
         stops: [
           s(240, 160, 'Pannenauto Lagunenallee', 'hook', HOOK_HOLD),
@@ -586,7 +586,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'tow-3',
         label: 'Panne Marktweg → Werkstatt',
         minRank: 1,
-        pay: 115,
+        pay: 90,
         timeLimitSec: 100,
         stops: [
           s(-80, -160, 'Pannenauto Marktweg', 'hook', HOOK_HOLD),
@@ -597,7 +597,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'tow-4',
         label: 'Panne Hafenkai → Werkstatt',
         minRank: 2,
-        pay: 160,
+        pay: 125,
         timeLimitSec: 130,
         stops: [
           s(-320, 480, 'Pannenauto Hafenkai', 'hook', HOOK_HOLD),
@@ -608,7 +608,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'tow-5',
         label: 'Panne Neon Heights → Werkstatt',
         minRank: 2,
-        pay: 165,
+        pay: 130,
         timeLimitSec: 135,
         stops: [
           s(160, -160, 'Pannenauto Neon Heights', 'hook', HOOK_HOLD),
@@ -619,7 +619,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'tow-6',
         label: 'Panne Lagunenbucht → Werkstatt (Eilauftrag)',
         minRank: 3,
-        pay: 195,
+        pay: 155,
         timeLimitSec: 150,
         stops: [
           s(320, 400, 'Pannenauto Lagunenbucht', 'hook', HOOK_HOLD),
@@ -630,7 +630,7 @@ export const SHIFT_DEFS: Readonly<Record<ShiftJobId, ShiftJobDef>> = {
         id: 'tow-7',
         label: 'Panne Kiefernbrunn → Werkstatt (Eilauftrag)',
         minRank: 3,
-        pay: 280,
+        pay: 220,
         timeLimitSec: 240,
         stops: [
           s(-960, -560, 'Pannenauto Kiefernbrunn', 'hook', HOOK_HOLD),

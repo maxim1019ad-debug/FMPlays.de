@@ -50,11 +50,11 @@ export const EVADE_FAST_SPEED = 16;
 export const EVADE_FAST_DISTANCE = 60;
 
 /** Sichtkontakt erhöht die Hitze langsam (Hitze-Punkte pro Sekunde). */
-export const SIGHT_HEAT_RATE = 0.55;
-/** Nur der Heli (ohne Bodeneinheit in Sicht) erhöht noch langsamer. */
-export const HELI_SIGHT_HEAT_RATE = 0.3;
-/** Beschleunigter Abbau bei schneller Flucht ohne Heli. */
-export const FAST_ESCAPE_COOL_MUL = 2.2;
+export const SIGHT_HEAT_RATE = 0.45;
+/** Nur der Heli (ohne Bodeneinheit in Sicht) erhöht noch langsamer, treibt aber 4★ Richtung 5★. */
+export const HELI_SIGHT_HEAT_RATE = 0.35;
+/** Beschleunigter Abbau bei schneller Flucht ohne Heli (belohnt saubere Flucht). */
+export const FAST_ESCAPE_COOL_MUL = 2.6;
 
 export interface EvadeInput {
   /** Aktuelle Sterne 0..5. */
