@@ -1,9 +1,27 @@
 import * as THREE from 'three';
 import { GRAPHICS_PRESETS, type GraphicsPresetName } from '../gfx/GraphicsPresets';
 import type { TextureLibrary } from '../gfx/ProceduralTextures';
-import { AssetLibrary, MODEL_BASE } from './assets';
-import { buildChunk, disposeChunk, setChunkLod, updateChunkSignals, type ChunkResources, type LoadedChunk } from './chunkBuilder';
-import { CHUNKS_PER_SIDE, CHUNK_SIZE, PLAYER_SPAWN, WATERLINE_Z, WORLD_HALF, chunkKey, getGroundHeight, type Vec2 } from './cityPlan';
+import { AssetLibrary, MODEL_BASE, MODEL_FILES } from './assets';
+import {
+  buildChunk,
+  disposeChunk,
+  setChunkBuildingLod,
+  setChunkLod,
+  updateChunkSignals,
+  type ChunkResources,
+  type LoadedChunk,
+} from './chunkBuilder';
+import {
+  CHUNKS_PER_SIDE,
+  CHUNK_SIZE,
+  PLAYER_SPAWN,
+  WATERLINE_Z,
+  WORLD_HALF,
+  chunkKey,
+  getBlockPlansInChunk,
+  getGroundHeight,
+  type Vec2,
+} from './cityPlan';
 import { RuralWorld } from '../rural/RuralWorld';
 import { OutskirtsWorld } from '../outskirts/OutskirtsWorld';
 import { OUTSKIRTS_MIN_Z } from '../outskirts/mountainPlan';
@@ -72,6 +90,8 @@ export interface WorldState {
   assetsFailed: string[];
   /** Ladezeiten der letzten Initialisierung (für Debug/Doku). */
   loadTimings: WorldLoadTimings;
+  /** Nachgeladene Modell-Assets (Gebäude ferner Stadtteile), die erst nach „spielbar“ geladen werden. */
+  deferredAssets: { loaded: number; total: number; done: boolean; chunkRebuilds: number };
   meshes: number;
   graphNodes: number;
   graphEdges: number;
@@ -102,6 +122,7 @@ export class World {
   private readonly options: WorldOptions;
   private viewDistance = 170;
   private radiusChunks = 2;
+  private presetName: GraphicsPresetName = 'medium';
   private focusX = 0;
   private focusZ = 0;
   private disposed = false;
@@ -110,6 +131,12 @@ export class World {
   private loadTimings: WorldLoadTimings = { assetsMs: 0, texturesMs: 0, modelsMs: 0, buildMs: 0, totalMs: 0 };
   private lastLodFocusCx = Number.NaN;
   private lastLodFocusCz = Number.NaN;
+  /** Chunks, die mit prozeduralem Fallback gebaut wurden, weil ein Gebäude-Modell noch nachgeladen wird. */
+  private readonly chunksMissingModels = new WeakSet<LoadedChunk>();
+  private deferredAssetsLoaded = 0;
+  private deferredAssetsTotal = 0;
+  private deferredAssetsDone = false;
+  private deferredChunkRebuilds = 0;
 
   private constructor(options: WorldOptions) {
     this.options = options;
@@ -131,8 +158,13 @@ export class World {
     const preset = GRAPHICS_PRESETS[this.options.preset ?? 'medium'];
     const base = this.options.assetBase ?? MODEL_BASE;
     const store = new RealTextureStore();
-    const maxTextureSize = preset.textureSize <= 256 ? 512 : preset.textureSize <= 512 ? 1024 : 2048;
-    const modelTotal = this.assets.totalCount;
+    // Texturen: 512-px-Varianten für Niedrig, 1K für Mittel, 2K für Hoch/Ultra.
+    const maxTextureSize = preset.textureSize <= 512 ? 512 : preset.textureSize <= 1024 ? 1024 : 2048;
+    // Gestaffeltes Laden: Kern-Assets + Gebäude der ersten Chunks zuerst; Gebäude ferner
+    // Stadtteile (Häuser, Industrie, Strand usw.) werden erst nach „spielbar“ im Hintergrund geladen.
+    const initialKeys = this.initialModelKeys(preset.chunkRadius);
+    const deferredKeys = Object.keys(MODEL_FILES).filter((key) => !initialKeys.includes(key));
+    const modelTotal = initialKeys.length;
     const textureTotal = REAL_TEXTURE_NAMES.length;
     const combinedTotal = modelTotal + textureTotal;
     let texturesDone = 0;
@@ -158,7 +190,7 @@ export class World {
       .then(() => {
         texturesMs = now() - started;
       });
-    const modelsPromise = this.assets.loadAll(base, 12).then(() => {
+    const modelsPromise = this.assets.loadKeys(base, initialKeys, 12, () => reportProgress()).then(() => {
       modelsMs = now() - started;
     });
     try {
@@ -207,6 +239,7 @@ export class World {
     });
 
     const initialPreset = GRAPHICS_PRESETS[this.options.preset ?? 'medium'];
+    this.presetName = initialPreset.name;
     this.setViewDistance(initialPreset.chunkViewDistance);
     this.setChunkRadius(initialPreset.chunkRadius);
     // Erste Ansicht komplett und synchron aufbauen (Ladeoverlay ist noch sichtbar).
@@ -223,6 +256,95 @@ export class World {
       buildMs: Math.round(finished - buildStart),
       totalMs: Math.round(finished - started),
     };
+    this.deferredAssetsTotal = deferredKeys.length;
+    this.deferredAssetsDone = deferredKeys.length === 0;
+    this.startDeferredModels(base, deferredKeys);
+  }
+
+  /**
+   * Modell-Schlüssel, die vor „spielbar“ geladen werden: alle Nicht-Gebäude-Assets sowie die
+   * Gebäude-Modelle der Chunks, die beim Start (und an der Spielerposition) sichtbar sind.
+   */
+  private initialModelKeys(radius: number): string[] {
+    const all = Object.keys(MODEL_FILES);
+    const wanted = new Set<string>(all.filter((key) => !key.startsWith('bld-')));
+    const last = CHUNKS_PER_SIDE - 1;
+    const r = Math.max(1, Math.round(radius));
+    const addAround = (fx: number, fz: number): void => {
+      const fcx = Math.max(0, Math.min(last, Math.floor((fx + WORLD_HALF) / CHUNK_SIZE)));
+      const fcz = Math.max(0, Math.min(last, Math.floor((fz + WORLD_HALF) / CHUNK_SIZE)));
+      for (let cx = Math.max(0, fcx - r); cx <= Math.min(last, fcx + r); cx += 1) {
+        for (let cz = Math.max(0, fcz - r); cz <= Math.min(last, fcz + r); cz += 1) {
+          for (const plan of getBlockPlansInChunk(cx, cz)) {
+            for (const building of plan.buildings) {
+              const key = `bld-${building.key}`;
+              if (MODEL_FILES[key]) wanted.add(key);
+            }
+            if (plan.containers.length > 0 && MODEL_FILES['bld-container']) wanted.add('bld-container');
+          }
+        }
+      }
+    };
+    addAround(this.focusX, this.focusZ);
+    // Spieler startet nahe der Startkreuzung (nicht exakt am Stream-Fokus 0/0).
+    addAround(PLAYER_SPAWN.x, PLAYER_SPAWN.z);
+    return all.filter((key) => wanted.has(key));
+  }
+
+  /** Lädt die übrigen Gebäude-Modelle im Hintergrund nach und baut betroffene Chunks neu. */
+  private startDeferredModels(base: string, keys: string[]): void {
+    if (keys.length === 0) return;
+    const start = (): void => {
+      if (this.disposed) return;
+      void this.assets
+        .loadKeys(base, keys, 4, (done) => {
+          this.deferredAssetsLoaded = done;
+        })
+        .then(() => {
+          if (this.disposed) return;
+          this.deferredAssetsLoaded = this.deferredAssetsTotal;
+          this.deferredAssetsDone = true;
+          this.rebuildChunksMissingModels();
+        });
+    };
+    // Erst nach dem ersten Frame starten, damit „spielbar“ nicht auf die restlichen Modelle wartet.
+    setTimeout(start, 80);
+  }
+
+  /** Baut geladene Chunks neu, die zu früh (ohne nachgeladenes Gebäude-Modell) gebaut wurden. */
+  private rebuildChunksMissingModels(): void {
+    if (!this.streamer) return;
+    let any = false;
+    this.streamer.forEach((chunk) => {
+      if (this.chunksMissingModels.has(chunk)) any = true;
+    });
+    if (!any) return;
+    this.deferredChunkRebuilds += 1;
+    this.streamer.disposeAll();
+    this.streamer.invalidate();
+    this.streamer.update(
+      this.focusX,
+      this.focusZ,
+      this.radiusChunks,
+      CHUNKS_PER_SIDE - 1,
+      999,
+      this.focusX,
+      this.focusZ,
+    );
+    this.lastLodFocusCx = Number.NaN;
+    this.lastLodFocusCz = Number.NaN;
+  }
+
+  /** true, wenn ein Chunk ein Gebäude-Modell braucht, das noch nicht geladen ist (Fallback aktiv). */
+  private chunkAwaitsModels(cx: number, cz: number): boolean {
+    for (const plan of getBlockPlansInChunk(cx, cz)) {
+      for (const building of plan.buildings) {
+        const key = `bld-${building.key}`;
+        if (MODEL_FILES[key] && !this.assets.get(key)) return true;
+      }
+      if (plan.containers.length > 0 && MODEL_FILES['bld-container'] && !this.assets.get('bld-container')) return true;
+    }
+    return false;
   }
 
   private buildChunk(cx: number, cz: number): LoadedChunk {
@@ -230,7 +352,9 @@ export class World {
     const focusCx = Math.floor((this.focusX + WORLD_HALF) / CHUNK_SIZE);
     const focusCz = Math.floor((this.focusZ + WORLD_HALF) / CHUNK_SIZE);
     const far = Math.hypot(cx - focusCx, cz - focusCz) > 1.15;
+    const awaitsModels = !this.deferredAssetsDone && this.chunkAwaitsModels(cx, cz);
     const chunk = buildChunk(cx, cz, { ...this.resources, lod: far ? 'far' : 'near' });
+    if (awaitsModels) this.chunksMissingModels.add(chunk);
     this.root.add(chunk.root);
     return chunk;
   }
@@ -324,6 +448,7 @@ export class World {
   /** Grafik-Preset wechseln (Sichtweite/Chunk-Radius, Detailgrad der Chunks). */
   setPreset(preset: GraphicsPresetName): void {
     const cfg = GRAPHICS_PRESETS[preset];
+    this.presetName = preset;
     this.setViewDistance(cfg.chunkViewDistance);
     this.setChunkRadius(cfg.chunkRadius);
     // Textur-Anisotropie wirkt sofort auf alle geladenen Straßen-/Gebäude-Texturen.
@@ -430,6 +555,10 @@ export class World {
       this.updateBuildingLods(focusCx, focusCz);
     }
     this.updateSignals(elapsedSeconds);
+    // Weit entfernte Regionen (Land im Westen, Berge im Osten) erst zeichnen, wenn der Spieler
+    // in ihre Nähe kommt – spart dauerhaft ~84k Dreiecke (Terrain) in der Stadt.
+    if (this.rural?.root) this.rural.root.visible = focusX < LAND_MIN_X + 420;
+    if (this.outskirts?.root) this.outskirts.root.visible = focusX > 420;
     this.rural?.update(dt, elapsedSeconds, focusX, focusZ);
     this.outskirts?.update(dt);
     this.props.update(dt);
@@ -439,8 +568,12 @@ export class World {
   /** Volle Gebäude-Modelle nur in Fokusnähe, sonst die leichte Kasten-LOD (auch nach Chunk-Wechsel). */
   private updateBuildingLods(focusCx: number, focusCz: number): void {
     this.streamer.forEach((chunk) => {
-      const far = Math.hypot(chunk.cx - focusCx, chunk.cz - focusCz) > 1.15;
+      const dist = Math.hypot(chunk.cx - focusCx, chunk.cz - focusCz);
+      const far = dist > 1.15;
       setChunkLod(chunk, far);
+      // Niedrig (Handy): nur der Fokus-Chunk zeigt volle Gebäude-Modelle, Nachbar-Chunks die
+      // leichte Kasten-LOD – spart in der Innenstadt >50 % der Dreiecke.
+      setChunkBuildingLod(chunk, this.presetName === 'low' ? dist > 0.6 : far);
     });
   }
 
@@ -473,6 +606,12 @@ export class World {
       assetsTotal: this.assets.totalCount,
       assetsFailed: [...this.assets.failed],
       loadTimings: { ...this.loadTimings },
+      deferredAssets: {
+        loaded: this.deferredAssetsLoaded,
+        total: this.deferredAssetsTotal,
+        done: this.deferredAssetsDone,
+        chunkRebuilds: this.deferredChunkRebuilds,
+      },
       meshes,
       graphNodes: this.graph.nodes.length,
       graphEdges: this.graph.edges.length,

@@ -106,6 +106,9 @@ export class CollectionsSystem {
   private lastHintText = '';
   private elapsed = 0;
   private disposed = false;
+  /** Sichtweite für Welt-Sammelobjekte (Niedrig/Handy kürzer) und Zeitpunkt der letzten Sichtprüfung. */
+  private readonly viewDistance: number;
+  private lastCullAt = -1;
   private readonly unsubscribers: Array<() => void> = [];
 
   constructor(options: CollectionsSystemOptions) {
@@ -120,6 +123,7 @@ export class CollectionsSystem {
     this.world = options.world;
     this.groundHeight = (x, z) => this.world.getGroundHeight(x, z);
 
+    this.viewDistance = options.lowQuality ? 120 : 240;
     this.worldGroup.name = 'CollectionItemsWorld';
     this.interiorGroup.name = 'CollectionItemsInterior';
     this.interiorGroup.visible = false;
@@ -325,6 +329,12 @@ export class CollectionsSystem {
       }
     }
 
+    // 0) Sichtbarkeit der Welt-Objekte nur in Spielernähe (spart Draw Calls/Dreiecke ferner Fundstücke).
+    if (!info.inside && this.elapsed - this.lastCullAt >= 0.25) {
+      this.lastCullAt = this.elapsed;
+      this.updateWorldVisibility(px, pz);
+    }
+
     // 1) Drüberlaufen (auto) – außer im Pausenmenü.
     if (!paused) {
       const radius = inVehicle ? COLLECT_RADIUS_VEHICLE : COLLECT_RADIUS_FOOT;
@@ -517,6 +527,20 @@ export class CollectionsSystem {
       const phase = Number(obj.userData.phase) || 0;
       obj.position.y = baseY + Math.sin(this.elapsed * 2.1 + phase) * 0.12;
       obj.rotation.y = this.elapsed * 1.1 + phase;
+    }
+  }
+
+  /** Welt-Sammelobjekte außerhalb der Sichtweite ausblenden (der Renderer überspringt unsichtbare Meshes). */
+  private updateWorldVisibility(px: number, pz: number): void {
+    const hidden = this.hiddenItemIds();
+    const maxDistSq = this.viewDistance * this.viewDistance;
+    for (const def of COLLECTION_ITEMS) {
+      if (def.interiorId) continue;
+      const obj = this.itemObjects.get(def.id);
+      if (!obj) continue;
+      const dx = def.x - px;
+      const dz = def.z - pz;
+      obj.visible = !hidden.has(def.id) && dx * dx + dz * dz <= maxDistSq;
     }
   }
 

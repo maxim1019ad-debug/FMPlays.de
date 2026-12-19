@@ -13,6 +13,10 @@ export interface RealTextureSet {
   emissiveMap?: THREE.Texture;
 }
 
+/**
+ * Echte PBR-Texturen: Originale (2K) für Hoch/Ultra, vorberechnete 1K- (Mittel) und
+ * 512-px-Varianten (Niedrig) unter textures-1k/ und textures-512/.
+ */
 export const REAL_TEXTURE_NAMES = [
   'Asphalt012',
   'Asphalt031',
@@ -127,10 +131,26 @@ export class RealTextureStore {
         cursor += 1;
         if (index >= queue.length) return;
         const name = queue[index]!;
-        const dir = `${base}/real/textures/${name}`;
+        // Kleinere Varianten (1K/512) liegen vorberechnet unter real/textures-1k bzw. -512.
+        // So lädt ein Handy (Niedrig/Mittel) statt ~24 MB 2K-WebP nur ~1,5–7 MB herunter.
+        const variant = options.maxSize <= 512 ? 'textures-512' : options.maxSize <= 1024 ? 'textures-1k' : 'textures';
+        const variantTag = options.maxSize <= 512 ? '512' : options.maxSize <= 1024 ? '1K' : '2K';
+        const dir = `${base}/real/${variant}/${name}`;
+        const bigDir = `${base}/real/textures/${name}`;
+        const textureUrl = (suffix: string): string => `${dir}/${name}_${variantTag}_${suffix}.webp`;
+        const bigUrl = (suffix: string): string => `${bigDir}/${name}_2K_${suffix}.webp`;
         try {
           const loadOne = async (suffix: string, srgb: boolean): Promise<THREE.Texture> => {
-            const canvas = await loadImageCanvas(`${dir}/${name}_2K_${suffix}.webp`, options.maxSize);
+            let url = textureUrl(suffix);
+            let canvas: HTMLCanvasElement;
+            try {
+              canvas = await loadImageCanvas(url, options.maxSize);
+            } catch (variantError) {
+              // Variante fehlt (z. B. altes Deployment) → großes Original als Fallback.
+              if (variant === 'textures') throw variantError;
+              url = bigUrl(suffix);
+              canvas = await loadImageCanvas(url, options.maxSize);
+            }
             const texture = new THREE.CanvasTexture(canvas);
             texture.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
             texture.wrapS = THREE.RepeatWrapping;
@@ -150,7 +170,13 @@ export class RealTextureStore {
           let emissiveMap: THREE.Texture | undefined;
           if (EMISSIVE_FACADES.has(name)) {
             try {
-              const canvas = await loadImageCanvas(`${dir}/${name}_Emissive.webp`, options.maxSize);
+              let canvas: HTMLCanvasElement;
+              try {
+                canvas = await loadImageCanvas(textureUrl('Emissive'), options.maxSize);
+              } catch (variantError) {
+                if (variant === 'textures') throw variantError;
+                canvas = await loadImageCanvas(bigUrl('Emissive'), options.maxSize);
+              }
               emissiveMap = new THREE.CanvasTexture(canvas);
               emissiveMap.colorSpace = THREE.SRGBColorSpace;
               emissiveMap.wrapS = THREE.RepeatWrapping;

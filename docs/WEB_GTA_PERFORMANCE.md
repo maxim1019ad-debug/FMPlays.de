@@ -340,3 +340,125 @@ Runde nicht verändert (Ultra bleibt voll).
   Draw-Call-Senkungen wären nur über sichtbare Detailreduktion oder aufwendiges Atlas-Umbauen möglich.
 - Die entfernten alten GLBs sind noch im Repo (könnten später ganz gelöscht werden, spart nur
   Repo-Größe, keine Ladezeit mehr).
+
+## Runde 5 (v7.2, auf main v7.1): Start auf dem Handy, Code-Splitting, Assets staffeln, Low entschlacken
+
+Ziel dieser Runde: Web GTA soll auf dem Handy schnell starten und flüssig laufen. Harte Zielmarke:
+**Niedrig unter 10 s bis spielbar und dauerhaft über 30 FPS in der Stadt auf einem mittleren Handy.**
+
+### Messmethode (gleich für Vorher/Nachher)
+
+- Freebuff-Cloud-Browser (ANGLE, Intel Arc), Viewport 390×844, DPR 1, Produktions-Build (`vite build`),
+  `vite preview`, Cache warm. Preset per `webgta.settings.v1` gesetzt, Seite neu geladen.
+- **Ladezeit bis spielbar** = Zeit bis `#webgta-hud[data-ready="true"]` (gleiche Definition wie Runde 4).
+- **Dateien/MB** = `performance.getEntriesByType('resource')` (Anzahl bzw. `transferSize`).
+- **Draw Calls / Dreiecke** = `getState().drawCalls/.triangles` nach „Spielen“ + `teleportPlayer` an den Ort,
+  2,5 s warten, 6 Proben à 320 ms (Min = Frame ohne Schatten-Neubau/steady, Max = mit Schatten).
+- **Vorher v6.9** = unveränderter main-Stand `20bb1bc`, gleiche Prozedur, gleicher Browser.
+- FPS im Cloud-Renderer sind **kein Gerätewert** (keine echte Handy-GPU verfügbar), nur ein Trend.
+- Zusatz-Debug: `window.__webgta.sceneStats()` (Meshes/Dreiecke je Szenen-Gruppe),
+  `getState().world.deferredAssets`, `window.__webgtaDeferredTimings`.
+
+### Ergebnis: Ladezeit bis spielbar
+
+| Stufe | Doku v3.7 (alt) | Vorher v6.9 | Nachher v7.2 | Änderung |
+|---|---:|---:|---:|---:|
+| Niedrig | 8,39 s | 8,56 s | **5,14–6,26 s** | **−27 bis −40 %** |
+| Mittel | 11,96 s | 11,29 s | **6,87–8,29 s** | **−27 bis −39 %** |
+| Hoch | 14,68 s | 15,83 s | **13,33–15,05 s** | **−5 bis −16 %** |
+| Ultra | 14,60 s | 13,01 s | **12,66–15,35 s** | **im Rauschen, kein belastbarer Gewinn** |
+
+Spanne = mehrere Läufe im selben Cloud-Browser (Netz-/Cache-Effekte ±1–2 s; auf Hoch/Ultra mit 2K-Texturen
+und allen Gebäude-GLBs unverändert stark schwankend). Die letzte Messung nach dem Rebase auf main v7.1
+(mit Kartenfilter/Slots): Niedrig 6,26 s, Mittel 8,29 s, Hoch 15,05 s, Ultra 15,35 s – gleiche Größenordnung. Welt-Ladezeiten (`loadTimings`, Niedrig):
+Texturen 2,5 → 1,9 s, Modelle 2,8 → 2,2 s, assetsMs 3,4 → 2,7 s, buildMs 0,2–0,3 s.
+
+### Ergebnis: Bundle, Dateien und Netzlast
+
+| Kennzahl | Vorher v6.9 | Nachher v7.2 |
+|---|---:|---:|
+| Haupt-Bundle `main-*.js` | 2.903,76 kB (gzip 849,19 kB) | **2.630,94 kB (gzip 777,35 kB)** auf v6.9-Basis (−273 kB / −72 kB gzip); nach Rebase auf main v7.1 (Kartenfilter/Slots): 2.666,22 kB (gzip 786,92 kB) |
+| Eigene JS-Blöcke (selten gebraucht) | – | Interiors 123,5 kB (33,9 gz), Christmas 56,3 (16,6), MiniGame 44,5 (13,6), Race 30,9 (9,1), Business 15,9 (4,5), Collections 10,1 (3,9) = 281 kB (84,5 gz) + eigene CSS-Blöcke |
+| Ressourcen-Dateien bis spielbar (Niedrig) | 177–181 | 191–197 (mehr, kleinere Dateien) |
+| Netzlast bis spielbar (Niedrig, `transferSize` Summe) | ~53,8–60 MB | **~18,6 MB** (512-px-Texturen, 6 ferne Gebäude-GLBs verzögert) |
+| Netzlast Mittel | ~54–60 MB | ~36,8 MB (1K-Texturen) |
+| Netzlast Hoch/Ultra | ~60–80 MB | ~60–66 MB (2K-Texturen unverändert) |
+| Echte Texturen auf der Platte | 24 MB (2K) | 24 MB (2K) + 7,1 MB (1K) + 1,5 MB (512) |
+
+Verzögerte Systeme (Code-Splitting): Die JS-Blöcke werden während des Welt-Ladens heruntergeladen,
+aufgebaut werden die Systeme erst nach „spielbar“ – gemessen `collections` 377 ms, `interiors` 401 ms,
+`business` 457 ms, `christmas` 467 ms, `races` 468 ms, `minigames` 468 ms (Niedrig, alle parallel).
+Verzögerte Gebäude (Niedrig): 6 GLBs, 6/6 nachgeladen, 1 Chunk-Neubau (einmalig, ohne Fehler).
+
+### Ergebnis: Draw Calls / Dreiecke in der Stadt (Cloud-Browser, 390×844)
+
+Niedrig (Steady-Werte; Vorher 6 Proben, Nachher 6 Proben):
+
+| Ort | Draw Calls vorher | Draw Calls nachher | Dreiecke vorher | Dreiecke nachher |
+|---|---:|---:|---:|---:|
+| Innenstadt (−80, −80) | 387 | **156–163** (−58 %) | 431.846 | **141.869–144.187** (−67 %) |
+| Wohnviertel (140, −120) | 144–175 | **117–120** (−27 %) | 451.920–472.207 | **195.287–196.904** (−57 %) |
+| Strand (360, 655) | 79–82 | **70–72** (−10 %) | 61.438–62.375 | **61.778–62.633** (±0 %) |
+
+Mittel (Min = ohne Schatten-Neubau, Max = Schatten-Frame):
+
+| Ort | Draw Calls vorher | Draw Calls nachher | Dreiecke vorher | Dreiecke nachher |
+|---|---:|---:|---:|---:|
+| Innenstadt | 603–703 | **244–341** | 1,69–2,92 Mio. | **0,33–1,39 Mio.** |
+| Wohnviertel | 321–458 | **194–280** | 2,19–3,18 Mio. | **0,71–1,71 Mio.** |
+| Strand | 120–130 | **110–111** | ~0,74 Mio. | ~0,74 Mio. |
+
+Hoch/Ultra (nur Nachher gemessen, gleiche Kamera; Werte schwanken stark mit Schatten-Frame und Verkehr):
+Hoch Innenstadt 376–547 Calls / 0,73–3,29 Mio. Dreiecke, Ultra 560–766 Calls / 3,07–4,96 Mio. Dreiecke.
+Vorher-Referenz aus Runde 4 (andere Kamera): Hoch 1.620–1.694 Calls / 1,9–3,74 Mio., Ultra 1.832 / 3,89 Mio.
+
+Niedrig-Grafikzustand geprüft (`getState().graphics`): `shadows:false`, `bloom:false`, `ssao:false`,
+`postAntialias:false`, `colorGrading:false`, `vignette:0`, `filmGrain:0`, `reflections:false`,
+`contactShadows:false`, `hdri:false`, `renderDistance:240`, `pixelRatio:0,9` – alle teuren Effekte sind aus,
+es gibt keine Post-Pipeline.
+
+### Was umgesetzt wurde
+
+1. **Texturen kleiner und gestaffelt (`world/realAssets.ts`, `world/world.ts`, neue Dateien unter
+   `public/assets/webgta/real/textures-512/` und `textures-1k/`):** Vorberechnete 512- und 1K-WebP-Varianten
+   aller 15 PBR-Textursets (inkl. Emissive der Fassaden). Niedrig lädt 512 px (~1,5 MB statt 24 MB 2K-Download
+   mit anschließendem Herunterskalieren), Mittel 1K (~7,1 MB), Hoch/Ultra 2K wie bisher. Fehlt eine Variante,
+   fällt der Loader auf das 2K-Original zurück.
+2. **Code-Splitting für selten gebrauchte Systeme (`main.ts`):** `Interiors` (Möbel, Schießstand, alle Räume),
+   `RaceSystem`, `CollectionsSystem`, `BusinessSystem`, `ChristmasSystem`, `MiniGameSystem` sind eigene
+   JS/CSS-Blöcke. Sie werden während des Welt-Ladens vorgeladen und erst nach „spielbar“ aufgebaut
+   (0,3–0,5 s, danach `syncFromSave`, Marker- und Handy-Refresh). Alle Zugriffe sind optional (`?.`),
+   `__webgta.interiors` ist jetzt ein Getter.
+3. **Gebäude-Modelle gestaffelt (`world/assets.ts` `loadKeys`, `world/world.ts`):** Vor „spielbar“ werden
+   alle Nicht-Gebäude-Assets plus die Gebäude-Modelle der Start-Chunks (Blockpläne um Stream-Fokus und
+   Spielerposition) geladen. Übrige Gebäude (auf Niedrig 6 GLBs, ~6 MB) folgen im Hintergrund;
+   Chunks, die ohne Modell gebaut wurden, werden danach einmal neu gebaut.
+4. **Niedrig entschlackt (`world/chunkBuilder.ts` `setChunkBuildingLod`, `world/world.ts`):** Volle
+   Gebäude-Modelle nur im Fokus-Chunk, Nachbar-Chunks nutzen die leichte Kasten-LOD (vorher volle Modelle
+   bis 98k Dreiecke pro Gebäude). Rural- und Outskirts-Terrain (~84k Dreiecke) werden erst gezeichnet, wenn
+   der Spieler in ihre Nähe kommt (Westen/Osten).
+5. **Sammelobjekte in Spielernähe (`collections/CollectionsSystem.ts`):** Welt-Fundstücke sind nur im
+   Umkreis von 120 m (Niedrig/Handy) bzw. 240 m sichtbar und werden alle 0,25 s aktualisiert.
+6. **Version:** `v7.2` (`ui/content.ts`, Tests `save/tutorialSettings.test.ts`, `gameplay/furniture.test.ts`; main war beim Rebase v7.1).
+   Die e2e-Skripte wurden in dieser Runde nicht angefasst (Parallel-Chat).
+
+### Zielmarke im Check
+
+- **Niedrig unter 10 s bis spielbar:** im Cloud-Browser **erreicht** (5,1–6,3 s, vorher 8,56 s; Doku v3.7: 8,39 s).
+  Auf einem echten mittleren Handy mit Mobilfunknetz **nicht gemessen** – die Netzlast ist auf ~18,6 MB
+  (plus 6 nachgeladene Gebäude-GLBs) gefallen, das sollte helfen, ist aber nicht belegt.
+- **Dauerhaft über 30 FPS in der Stadt auf einem mittleren Handy:** **nicht belegt.** Im Cloud-Renderer
+  stieg der Trend auf Niedrig von 3,1–5,3 auf 4,2–13 FPS (Software-/VM-GPU, kein Gerätewert). Was auf einem
+  Handy noch im Weg stehen kann: ~120–160 Draw Calls und ~140–200k Dreiecke in der Stadt (davon volle
+  Gebäude-Modelle im Fokus-Chunk bis ~250k, GLB-Autos mit ~35k je Fahrzeug), 2,6 MB Haupt-JS (777 kB gzip)
+  und die Main-Thread-Arbeit der vielen Systeme. Max muss die FPS am Handy messen.
+
+### Checks
+
+- `npx tsc -p tsconfig.webgta.json --noEmit` grün, `npx tsc --noEmit` grün
+- `npm test` 990/990 grün, `npm run build` grün (nur bestehende Chunk-Warnung; Haupt-Bundle jetzt 2,63 MB)
+- Rebase auf main v7.1: Dabei aufgefallen und mitbehoben – `ui/PauseMap.ts` (aus v7.0 Kartenfilter) hängte
+  `canvasWrap` nicht mehr an, `insertBefore` warf beim Start einen Fehler. Jetzt `root.append(canvasWrap, controls, …)`.
+- Browser (Cloud, 390×844, Produktions-Build): alle 4 Presets laden ohne JS-Fehler, Version `v7.2`,
+  verzögerte Systeme rechtzeitig da (`interiors/races/collections/business/christmas/minigames`), `interiors.enter('neonBowl')`
+  funktioniert im laufenden Spiel, verzögerte Gebäude 6/6 nachgeladen.

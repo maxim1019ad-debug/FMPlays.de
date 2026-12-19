@@ -100,7 +100,8 @@ export class PauseMap {
     this.shiftJobsEl.className = 'wg-pausemap__shifts';
     this.shiftJobsEl.hidden = true;
 
-    this.root.append(controls, this.shiftJobsEl, hint);
+    // canvasWrap muss Kind von root sein, bevor MapTools davor eingefügt wird (Fix nach Rebase auf v7.1).
+    this.root.append(canvasWrap, controls, this.shiftJobsEl, hint);
     options.root.appendChild(this.root);
 
     this.minimap = new Minimap(this.canvas, {

@@ -239,7 +239,20 @@ export class AssetLibrary {
    * Die Kenney-GLBs verweisen auf eine relative `Textures/colormap.png`, die im Kit-Ordner fehlt.
    * Sie liegt als Kopie (gleiches CC0-Kit) unter /assets/webgta/colormaps/… – der URL-Modifier biegt den Pfad dorthin um.
    */
-  async loadAll(base = MODEL_BASE, concurrency = 8): Promise<void> {
+  async loadAll(base = MODEL_BASE, concurrency = 8, onEach?: (done: number, total: number) => void): Promise<void> {
+    await this.loadKeys(base, Object.keys(MODEL_FILES), concurrency, onEach);
+  }
+
+  /**
+   * Lädt nur die genannten Modell-Schlüssel (für gestaffeltes Laden: Kern-Assets zuerst,
+   * entfernte Stadtteile/Gebäude danach). Aktualisiert `loadedCount` und ergänzt LODs.
+   */
+  async loadKeys(
+    base: string,
+    keys: readonly string[],
+    concurrency = 8,
+    onEach?: (done: number, total: number) => void,
+  ): Promise<void> {
     const manager = new THREE.LoadingManager();
     manager.setURLModifier((url) => {
       if (!url.endsWith('Textures/colormap.png')) return url;
@@ -249,9 +262,15 @@ export class AssetLibrary {
       return url;
     });
     const loader = new GLTFLoader(manager);
-    const entries = Object.entries(MODEL_FILES);
+    const entries = keys
+      .map((key): [string, { path: string; category: ModelTemplate['category']; real?: boolean }] | null => {
+        const info = MODEL_FILES[key];
+        return info ? [key, info] : null;
+      })
+      .filter((entry): entry is [string, { path: string; category: ModelTemplate['category']; real?: boolean }] => entry !== null);
     this.loading = true;
     let cursor = 0;
+    let done = 0;
 
     const worker = async (): Promise<void> => {
       for (;;) {
@@ -259,28 +278,34 @@ export class AssetLibrary {
         cursor += 1;
         if (index >= entries.length) return;
         const [key, info] = entries[index]!;
-        try {
-          const gltf = await loader.loadAsync(`${base}/${info.path}`);
-          const template = buildTemplate(key, info.category, gltf, info.real === true);
-          if (template) this.templates.set(key, template);
-          else this.failed.push(key);
-        } catch (error) {
-          this.failed.push(key);
-          console.warn(`[WebGTA] Modell "${key}" fehlt oder lädt nicht – prozeduraler Fallback aktiv.`, error);
+        if (!this.templates.has(key)) {
+          try {
+            const gltf = await loader.loadAsync(`${base}/${info.path}`);
+            const template = buildTemplate(key, info.category, gltf, info.real === true);
+            if (template) this.templates.set(key, template);
+            else this.failed.push(key);
+          } catch (error) {
+            this.failed.push(key);
+            console.warn(`[WebGTA] Modell "${key}" fehlt oder lädt nicht – prozeduraler Fallback aktiv.`, error);
+          }
         }
         this.loadedCount += 1;
+        done += 1;
+        onEach?.(done, entries.length);
       }
     };
 
     const workers = Array.from({ length: Math.max(1, Math.min(concurrency, entries.length)) }, () => worker());
     await Promise.all(workers);
     // Prozedurale Palmen (CC0, zur Laufzeit gebaut) nur als Fallback, falls das echte Palmen-GLB fehlt.
-    try {
-      for (const palm of createPalmTemplates()) {
-        if (!this.templates.has(palm.key)) this.templates.set(palm.key, palm);
+    if (!this.templates.has('real-palm')) {
+      try {
+        for (const palm of createPalmTemplates()) {
+          if (!this.templates.has(palm.key)) this.templates.set(palm.key, palm);
+        }
+      } catch (error) {
+        console.warn('[WebGTA] Prozedurale Palmen konnten nicht erzeugt werden – Kenney-Fallback aktiv.', error);
       }
-    } catch (error) {
-      console.warn('[WebGTA] Prozedurale Palmen konnten nicht erzeugt werden – Kenney-Fallback aktiv.', error);
     }
     // Schwere Modelle durch leichte Varianten ersetzen und Fern-LODs ergänzen.
     try {

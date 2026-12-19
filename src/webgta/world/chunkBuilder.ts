@@ -96,6 +96,8 @@ export interface LoadedChunk {
   buildingFull: THREE.Object3D[];
   buildingLod: THREE.Object3D[];
   farLod: boolean;
+  /** Nur Gebäude: true = Kasten-LOD sichtbar (unabhängig von Vegetation/Props). */
+  buildingLodFar?: boolean;
 }
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -1556,13 +1558,24 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     root.add(mesh);
   }
 
-  return { key, cx, cz, root, merged, instanced, signals, buildingFull, buildingLod, farLod };
+  return { key, cx, cz, root, merged, instanced, signals, buildingFull, buildingLod, farLod, buildingLodFar: farLod };
 }
 
 /** Schaltet einen Chunk zwischen vollen Gebäude-Modellen (nah) und Kasten-LODs (fern) um. */
 export function setChunkLod(chunk: LoadedChunk, far: boolean): void {
   if (chunk.farLod === far) return;
   chunk.farLod = far;
+  for (const mesh of chunk.buildingFull) mesh.visible = !far;
+  for (const mesh of chunk.buildingLod) mesh.visible = far;
+}
+
+/**
+ * Schaltet nur die Gebäude-Modelle eines Chunks zwischen vollem Modell und leichter Kasten-LOD um
+ * (Niedrig nutzt die LOD schon ab dem Nachbar-Chunk, Vegetation/Props bleiben unberührt).
+ */
+export function setChunkBuildingLod(chunk: LoadedChunk, far: boolean): void {
+  if (chunk.buildingLodFar === far) return;
+  chunk.buildingLodFar = far;
   for (const mesh of chunk.buildingFull) mesh.visible = !far;
   for (const mesh of chunk.buildingLod) mesh.visible = far;
 }

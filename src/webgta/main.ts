@@ -21,7 +21,7 @@ import {
   shiftsPhoneJobList,
   type ShiftJobId,
 } from './jobs/shiftsData';
-import { MiniGameSystem } from './minigames/MiniGameSystem';
+import type { MiniGameSystem } from './minigames/MiniGameSystem';
 import {
   MINIGAME_DEFS,
   MINIGAME_ORDER,
@@ -72,7 +72,7 @@ import {
   type TerritoryId,
 } from './gangs/gangData';
 import { MilitarySystem } from './military/MilitarySystem';
-import { ChristmasSystem } from './christmas/ChristmasSystem';
+import type { ChristmasSystem } from './christmas/ChristmasSystem';
 import {
   CHRISTMAS_ITEMS,
   CHRISTMAS_MARKET,
@@ -139,8 +139,8 @@ import { NpcLlmChat } from './npc/NpcLlmChat';
 import { VOICE_PROFILES, voiceProfileForNpc, voiceProfileForSpeaker, type VoiceProfileId } from './audio/VoiceLines';
 import { Shops } from './gameplay/Shops';
 import { Autohaus } from './gameplay/Autohaus';
-import { Interiors } from './gameplay/Interiors';
-import { BusinessSystem } from './business/BusinessSystem';
+import type { Interiors } from './gameplay/Interiors';
+import type { BusinessSystem } from './business/BusinessSystem';
 import { BUSINESS_ORDER, isBusinessId, type BusinessId } from './business/businessData';
 import { ParachuteLaunch } from './gameplay/ParachuteLaunch';
 import {
@@ -161,12 +161,12 @@ import type { PauseMapMarker, PauseMapModel, PauseMissionItem, PauseTaxiDestinat
 import { Extras } from './gameplay/Extras';
 import { AchievementManager } from './gameplay/Achievements';
 import { CareerSystem } from './career/CareerSystem';
-import { CollectionsSystem } from './collections/CollectionsSystem';
+import type { CollectionsSystem } from './collections/CollectionsSystem';
 import { getCollectionMapAreas } from './collections/collectionData';
 import { FenceSystem } from './fence/FenceSystem';
 import { HEHLER_LOCATION, SALE_RISK_HEAT, type OfferId } from './fence/fenceData';
 import { renderCollectionPhone } from './collections/CollectionsUi';
-import { RaceSystem } from './races/RaceSystem';
+import type { RaceSystem } from './races/RaceSystem';
 import { isRaceTrackId, type RaceTrackId } from './races/raceData';
 import { computeMenuStats } from './gameplay/achievementsData';
 import { GameUi } from './ui/GameUi';
@@ -394,6 +394,16 @@ async function boot(): Promise<void> {
   renderer.setMotionBlurEnabled(save.state.settings.motionBlur !== false);
 
   loadingText.textContent = 'Texturen und 3D-Modelle werden geladen …';
+  // Die JS-Blöcke der selten gebrauchten Systeme schon während des Welt-Ladens herunterladen
+  // (Netz ist parallel frei); aufgebaut werden sie erst nach „spielbar“ (v7.0).
+  void Promise.all([
+    import('./collections/CollectionsSystem'),
+    import('./gameplay/Interiors'),
+    import('./business/BusinessSystem'),
+    import('./christmas/ChristmasSystem'),
+    import('./races/RaceSystem'),
+    import('./minigames/MiniGameSystem'),
+  ]).catch(() => undefined);
   let world: World;
   try {
     world = await World.create({
@@ -3461,7 +3471,10 @@ async function boot(): Promise<void> {
   });
 
   // Freizeit-Mini-Spiele (ab v4.4): Bowling, Darts, Billard, Arcade als Overlay in den Innenräumen.
-  minigames = new MiniGameSystem({
+  // Selten gebraucht → eigener JS-Block, der erst nach „spielbar“ geladen wird (v7.0).
+  const initMinigames = async (): Promise<void> => {
+    const { MiniGameSystem } = await import('./minigames/MiniGameSystem');
+    minigames = new MiniGameSystem({
     root: appElement,
     bus,
     save,
@@ -3476,7 +3489,8 @@ async function boot(): Promise<void> {
     onOpenChange: (open) => ui?.setDialogueBlocking(open),
     onUiSound: () => audio.playUiClick(),
     isTouch: () => ui?.isTouchVisible === true,
-  });
+    });
+  };
 
   // Echte Stimmen (gemeinfreie LibriVox-Aufnahmen) und optionales KI-Gespräch (WebLLM/WebGPU).
   npcLlm = new NpcLlmChat({ isEnabled: () => save.state.settings.llmDialogue === true });
@@ -3508,7 +3522,10 @@ async function boot(): Promise<void> {
   });
 
   // Begehbare Gebäude: Türen in der Stadt, Innenräume als eigene Szene, Theken öffnen Panels.
-  interiors = new Interiors({
+  // Enthält Möbel, Schießstand und alle Räume → eigener JS-Block, der erst nach „spielbar“ gebaut wird.
+  const initInteriors = async (): Promise<void> => {
+    const { Interiors } = await import('./gameplay/Interiors');
+    interiors = new Interiors({
     worldScene: renderer.scene,
     camera: renderer.camera,
     renderer,
@@ -3603,10 +3620,14 @@ async function boot(): Promise<void> {
       applyOutfit(id);
       bus.emit('onNotification', { text: `Outfit gewechselt: ${outfitById(id).name}`, tone: 'info', durationMs: 1800 });
     },
-  });
+    });
+  };
 
   // Eigene Firmen (ab v5.4): 6 kaufbare Betriebe, Tagesertrag, Ausbau, Tagesaufgabe, Übersicht.
-  business = new BusinessSystem({
+  // Eigener JS-Block, der erst nach „spielbar“ geladen wird (v7.0).
+  const initBusiness = async (): Promise<void> => {
+    const { BusinessSystem } = await import('./business/BusinessSystem');
+    business = new BusinessSystem({
     root: appElement,
     bus,
     input,
@@ -3645,7 +3666,8 @@ async function boot(): Promise<void> {
     isPlaying: () => ui?.isPlaying === true,
     isTouch: () => ui?.isTouchVisible === true,
     onOpenChange: (open) => ui?.setDialogueBlocking(open),
-  });
+    });
+  };
 
   // Komplettes Audio (Hupe, Radio, Ambience, Zusatz-Effekte) – nutzt die bestehende AudioEngine.
   gameAudio = new GameAudio({
@@ -3753,7 +3775,10 @@ async function boot(): Promise<void> {
   });
 
   // Straßenrennen (ab v6.2): 6 Strecken, KI-Gegner, Bestzeiten und Turnier.
-  races = new RaceSystem({
+  // Eigener JS-Block, der erst nach „spielbar“ geladen wird (v7.0).
+  const initRaces = async (): Promise<void> => {
+    const { RaceSystem } = await import('./races/RaceSystem');
+    races = new RaceSystem({
     scene: renderer.scene,
     bus,
     input,
@@ -3794,7 +3819,8 @@ async function boot(): Promise<void> {
       }
     },
     onPhoneRefresh: () => ui?.phoneUi?.refresh(),
-  });
+    });
+  };
 
   // Nebenstory „Landluft“ rund um Kiefernbrunn (Start am Bauernhof, 8 Missionen, eigene Belohnungen).
   landStory = new LandStorySystem({
@@ -4467,7 +4493,10 @@ async function boot(): Promise<void> {
   });
 
   // Weihnachts-Update (v3.6): Markt, Geschenke/Glöckchen, Lieferung, Schnee & Lichter.
-  christmas = new ChristmasSystem({
+  // Feste sind saisonal → eigener JS-Block, der erst nach „spielbar“ geladen wird (v7.0).
+  const initChristmas = async (): Promise<void> => {
+    const { ChristmasSystem } = await import('./christmas/ChristmasSystem');
+    christmas = new ChristmasSystem({
     root: appElement,
     bus,
     input,
@@ -4497,7 +4526,8 @@ async function boot(): Promise<void> {
     },
     getFestivalMode: () => save.state.settings.festivalMode ?? 'auto',
     onPhoneRefresh: () => ui?.phoneUi?.refresh(),
-  });
+    });
+  };
 
   // Erfolge: leitet sich aus Save-Werten und vorhandenen Events ab, meldet einmalig per Toast.
   achievements = new AchievementManager({
@@ -4519,7 +4549,10 @@ async function boot(): Promise<void> {
   });
 
   // Sammlungen & Foto-Aufträge (ab v6.1): 60 Objekte, 12 Foto-Motive, HUD-Zähler, Album, Sammelansicht.
-  collections = new CollectionsSystem({
+  // Eigener JS-Block, der erst nach „spielbar“ geladen wird (v7.0).
+  const initCollections = async (): Promise<void> => {
+    const { CollectionsSystem } = await import('./collections/CollectionsSystem');
+    collections = new CollectionsSystem({
     scene: renderer.scene,
     root: appElement,
     bus,
@@ -4554,7 +4587,8 @@ async function boot(): Promise<void> {
       save.updatePlayer({ cash: player.controller.cash });
       bus.emit('onCashTransaction', { label, amount: delta, kind: 'reward' });
     },
-  });
+    });
+  };
 
   // Hehlerwerkstatt (ab v6.7): Hinterhof Eisenkai, Autos, Waren, Schwarzmarkt.
   fence = new FenceSystem({
@@ -5070,7 +5104,10 @@ async function boot(): Promise<void> {
     navi,
     shops,
     autohaus,
-    interiors,
+    // Getter, weil Interiors (Möbel, Schießstand, Räume) seit v7.0 erst nach „spielbar“ gebaut wird.
+    get interiors() {
+      return interiors;
+    },
     extras,
     jobs,
     jobs2: {
@@ -5278,6 +5315,41 @@ async function boot(): Promise<void> {
     },
     wanted: () => police.wanted,
     getWorldState: () => world.getState(),
+    // Debug/Performance: Meshes und Dreiecke je Szenen-Gruppe (nur sichtbare Zweige) – zeigt, welche Systeme Draw Calls kosten.
+    sceneStats: (top = 25) => {
+      const groups = new Map<string, { meshes: number; triangles: number }>();
+      renderer.scene.traverseVisible((object) => {
+        const mesh = object as THREE.Mesh;
+        if (!mesh.isMesh && !(object as THREE.Points).isPoints) return;
+        let named: THREE.Object3D | null = object;
+        let key = 'ohne Namen';
+        while (named) {
+          if (named.name) {
+            key = named.name;
+            break;
+          }
+          if (named.parent === renderer.scene) break;
+          named = named.parent;
+        }
+        const geometry = (mesh as THREE.Mesh).geometry as THREE.BufferGeometry | undefined;
+        const index = geometry?.getIndex?.();
+        const position = geometry?.getAttribute?.('position');
+        const baseTris = Math.floor((index ? index.count : position ? position.count : 0) / 3);
+        const instanced = (object as THREE.InstancedMesh).isInstancedMesh
+          ? (object as THREE.InstancedMesh).count
+          : (object as THREE.BatchedMesh).isBatchedMesh
+            ? (object as THREE.BatchedMesh).maxInstanceCount
+            : 1;
+        const entry = groups.get(key) ?? { meshes: 0, triangles: 0 };
+        entry.meshes += 1;
+        entry.triangles += baseTris * instanced;
+        groups.set(key, entry);
+      });
+      return [...groups.entries()]
+        .map(([name, value]) => ({ name, ...value }))
+        .sort((a, b) => b.triangles - a.triangles || b.meshes - a.meshes)
+        .slice(0, top);
+    },
     ramProps: (x: number, z: number, dirX: number, dirZ: number, strength: number, radius = 2.4) =>
       world.ram(x, z, dirX, dirZ, strength, radius),
     teleportPlayer: (x: number, z: number, yaw = 0) => {
@@ -5492,6 +5564,49 @@ async function boot(): Promise<void> {
       durationMs: 2800,
     });
   });
+
+  // Selten gebrauchte Systeme erst nach „spielbar“ laden (Code-Splitting, v7.0): Möbel/Innenräume
+  // (inkl. Schießstand), Rennen, Sammeln, Firmen, Feste und Mini-Spiele liegen in eigenen JS-Blöcken.
+  // Sie werden parallel heruntergeladen und danach aufgebaut; bis dahin sind alle Zugriffe optional.
+  const startDeferredSystems = (): void => {
+    const run = (): void => {
+      const started = performance.now();
+      const times: Record<string, number> = {};
+      const timed = (name: string, task: () => Promise<void>): Promise<void> =>
+        task().then(() => {
+          times[name] = Math.round(performance.now() - started);
+        });
+      void Promise.all([
+        timed('collections', initCollections),
+        timed('interiors', initInteriors),
+        timed('business', initBusiness),
+        timed('christmas', initChristmas),
+        timed('races', initRaces),
+        timed('minigames', initMinigames),
+      ])
+        .then(() => {
+          (window as unknown as { __webgtaDeferredTimings?: Record<string, number> }).__webgtaDeferredTimings = {
+            ...times,
+            total: Math.round(performance.now() - started),
+          };
+          // Zustände nachziehen, die während des Starts schon aus dem Spielstand kamen.
+          collections?.syncFromSave();
+          business?.syncFromSave();
+          christmas?.syncFromSave();
+          christmas?.setMode(christmasMode);
+          races?.syncFromSave();
+          refreshJobMarkers();
+          ui?.phoneUi?.refresh();
+          (window as unknown as { __webgtaDeferredReady?: boolean }).__webgtaDeferredReady = true;
+        })
+        .catch((error) => console.warn('[WebGTA] Verzögerte Systeme konnten nicht geladen werden:', error));
+    };
+    // Kein requestIdleCallback und kein Warten auf das window-load-Event: Der Render-Loop hält den
+    // Main-Thread ausgelastet, und load wartet auf alle Bilder. Die JS-Blöcke starten deshalb
+    // direkt nach dem Boot (wenige Millisekunden nach „spielbar“).
+    setTimeout(run, 20);
+  };
+  startDeferredSystems();
 }
 
 boot().catch((error) => {
