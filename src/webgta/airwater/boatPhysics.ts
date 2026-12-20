@@ -33,6 +33,8 @@ export interface BoatEnv {
   timeSec: number;
   /** Wellenstärke 0..1 (Standard 1). */
   waveScale?: number;
+  /** Optionaler Wasserstand je Ort (Kiefernsee höher als das Meer). */
+  waterLevelAt?: (x: number, z: number) => number;
 }
 
 export interface BoatImpact {
@@ -57,8 +59,8 @@ export function waveHeightAt(x: number, z: number, timeSec: number, waveScale = 
 }
 
 /** Wasseroberfläche (Welt-Y) inkl. Welle an (x, z). */
-export function waterSurfaceAt(x: number, z: number, timeSec: number, waveScale = 1): number {
-  return WATER_LEVEL + waveHeightAt(x, z, timeSec, waveScale);
+export function waterSurfaceAt(x: number, z: number, timeSec: number, waveScale = 1, level = WATER_LEVEL): number {
+  return level + waveHeightAt(x, z, timeSec, waveScale);
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -107,6 +109,20 @@ export class BoatPhysics {
   banking = false;
   /** true, wenn das Boot in dieser Sekunde Schaden durch Grundberührung nahm. */
   aground = false;
+  /** true = in zu schneller Kurve gekentert (nicht zerstört, nur gekippt). */
+  capsized = false;
+  /** Aufgebautes Kentern-Risiko (0..0.95). */
+  capsizeRisk = 0;
+  /** true = Boot springt gerade über eine Welle. */
+  airborne = false;
+  /** Senkrechte Geschwindigkeit beim Wellensprung (m/s). */
+  vy = 0;
+  /** true = am Steg angelegt (vom System gesetzt). */
+  docked = false;
+  /** Gischt-Nachschlag nach der Landung (0..1). */
+  landedSplash = 0;
+  private airTime = 0;
+  private capsizeDir = 1;
 
   readonly impacts: BoatImpact[] = [];
 
@@ -139,6 +155,14 @@ export class BoatPhysics {
     this.foam = 0;
     this.banking = false;
     this.aground = false;
+    this.capsized = false;
+    this.capsizeRisk = 0;
+    this.airborne = false;
+    this.vy = 0;
+    this.docked = false;
+    this.landedSplash = 0;
+    this.airTime = 0;
+    this.capsizeDir = 1;
     this.destroyed = false;
     this.health = this.spec.maxHealth;
     this.collisionCooldown = 0;
@@ -161,12 +185,15 @@ export class BoatPhysics {
     const spec = this.spec;
     const waveScale = env.waveScale ?? 1;
 
-    const throttle = this.destroyed ? 0 : clamp(input.throttle, 0, 1);
-    const brake = this.destroyed ? 0 : clamp(input.brake, 0, 1);
-    const steerIn = this.destroyed ? 0 : clamp(input.steer, -1, 1);
+    const levelAt = env.waterLevelAt ?? (() => WATER_LEVEL);
+    const capsizedNow = this.capsized;
+    const throttle = this.destroyed || capsizedNow ? 0 : clamp(input.throttle, 0, 1);
+    const brake = this.destroyed || capsizedNow ? 0 : clamp(input.brake, 0, 1);
+    const steerIn = this.destroyed || capsizedNow ? 0 : clamp(input.steer, -1, 1);
     const handbrake = !this.destroyed && input.handbrake;
 
     if (this.collisionCooldown > 0) this.collisionCooldown -= safeDt;
+    if (this.landedSplash > 0) this.landedSplash = Math.max(0, this.landedSplash - safeDt * 1.6);
 
     // ---------------------------------------------------------- Lenkung
     const speedAbs = Math.abs(this.speed);
@@ -178,9 +205,10 @@ export class BoatPhysics {
     // ---------------------------------------------------------- Längsrichtung
     const top = spec.maxSpeed;
     let accel = 0;
-    if (spec.sail) {
-      // Segelboot: sanfte Beschleunigung, Wind aus wechselnder Richtung.
-      accel += throttle * spec.accel * (1 - clamp(this.speed / top, 0, 1)) * (0.9 + 0.1 * Math.sin(env.timeSec * 0.4));
+    if (spec.sail || spec.paddle) {
+      // Segelboot/Ruderboot: sanfte Beschleunigung, Wind bzw. Riemenschlag aus wechselnder Stärke.
+      const pulse = spec.paddle ? 0.85 + 0.15 * Math.sin(env.timeSec * 2.2) : 0.9 + 0.1 * Math.sin(env.timeSec * 0.4);
+      accel += throttle * spec.accel * (1 - clamp(this.speed / top, 0, 1)) * pulse;
       accel -= brake * spec.accel * 0.8 * (this.speed > 0.4 ? 1 : -0.5);
     } else {
       if (throttle > 0) {
@@ -227,7 +255,7 @@ export class BoatPhysics {
     // Bug- und Heckpunkte prüfen (Boot ragt länger als der Mittelpunkt).
     const probe = (px: number, pz: number): boolean => {
       if (!env.waterAt(px, pz)) return false;
-      if (env.groundAt(px, pz) > WATER_LEVEL + 0.18) return false;
+      if (env.groundAt(px, pz) > levelAt(px, pz) + 0.18) return false;
       if (env.walls) {
         for (let i = 0; i < env.walls.length; i += 1) {
           const b = env.walls[i]!;
@@ -299,17 +327,40 @@ export class BoatPhysics {
     }
 
     // ---------------------------------------------------------- Auftrieb & Wellen
-    const waveHere = waterSurfaceAt(this.x, this.z, env.timeSec, waveScale);
+    const levelNow = levelAt(this.x, this.z);
+    const waveHere = waterSurfaceAt(this.x, this.z, env.timeSec, waveScale, levelNow);
     const targetY = waveHere - spec.draft * 0.18;
-    // Feder-Dämpfer: das Boot folgt der Wasseroberfläche weich.
-    const k = 22;
-    const c = 7;
-    const dtS = safeDt;
-    const accelY = k * (targetY - this.y) - c * ((this.y - this.lastY) / dtS);
-    if (!Number.isFinite(accelY) || Math.abs(accelY) > 200) {
-      this.y = targetY;
+    // Wellensprung: über einen Wellenkamm bei zügiger Fahrt springt das Boot kurz ab.
+    if (!this.airborne && !this.destroyed && !this.capsized && speedFrac > 0.5) {
+      const ahead = waterSurfaceAt(this.x + sinH * (halfL + 1.6), this.z + cosH * (halfL + 1.6), env.timeSec, waveScale, levelNow);
+      const drop = waveHere - ahead;
+      if (drop > 0.045) {
+        this.airborne = true;
+        this.airTime = 0;
+        this.vy = Math.min(3.4, 0.9 + speedFrac * 1.8 + drop * 6);
+      }
+    }
+    if (this.airborne && !this.destroyed) {
+      this.airTime += safeDt;
+      this.vy -= 9.81 * safeDt;
+      this.y += this.vy * safeDt;
+      if ((this.y <= targetY && this.vy < 0) || this.airTime > 2.2) {
+        this.y = targetY;
+        this.airborne = false;
+        this.vy = 0;
+        this.landedSplash = Math.min(1, 0.35 + speedFrac * 0.65);
+      }
     } else {
-      this.y += (this.y - this.lastY) + accelY * dtS * dtS;
+      // Feder-Dämpfer: das Boot folgt der Wasseroberfläche weich.
+      const k = 22;
+      const c = 7;
+      const dtS = safeDt;
+      const accelY = k * (targetY - this.y) - c * ((this.y - this.lastY) / dtS);
+      if (!Number.isFinite(accelY) || Math.abs(accelY) > 200) {
+        this.y = targetY;
+      } else {
+        this.y += (this.y - this.lastY) + accelY * dtS * dtS;
+      }
     }
     if (this.destroyed) {
       // Gesunkenes Boot bleibt leicht unter der Oberfläche treiben.
@@ -317,17 +368,34 @@ export class BoatPhysics {
     }
 
     // Wellen-Neigung: Bug/Hinten und Backbord/Steuerbord abtasten.
-    const waveBow = waterSurfaceAt(this.x + sinH * halfL, this.z + cosH * halfL, env.timeSec, waveScale);
-    const waveStern = waterSurfaceAt(this.x - sinH * halfL, this.z - cosH * halfL, env.timeSec, waveScale);
-    const waveLeft = waterSurfaceAt(this.x + cosH * halfW, this.z - sinH * halfW, env.timeSec, waveScale);
-    const waveRight = waterSurfaceAt(this.x - cosH * halfW, this.z + sinH * halfW, env.timeSec, waveScale);
+    const waveBow = waterSurfaceAt(this.x + sinH * halfL, this.z + cosH * halfL, env.timeSec, waveScale, levelNow);
+    const waveStern = waterSurfaceAt(this.x - sinH * halfL, this.z - cosH * halfL, env.timeSec, waveScale, levelNow);
+    const waveLeft = waterSurfaceAt(this.x + cosH * halfW, this.z - sinH * halfW, env.timeSec, waveScale, levelNow);
+    const waveRight = waterSurfaceAt(this.x - cosH * halfW, this.z + sinH * halfW, env.timeSec, waveScale, levelNow);
     const wavePitch = Math.atan2(waveBow - waveStern, spec.length) * 0.85;
     const waveRoll = Math.atan2(waveRight - waveLeft, spec.beam) * 0.7;
 
+    // Kentern bei zu schneller Kurve: wer bei hohem Tempo lange voll einlenkt, kippt um.
+    if (!this.destroyed && !this.capsized) {
+      const hardTurn = speedFrac > 0.45 && Math.abs(steerIn) > 0.72 && speedAbs > 0;
+      if (hardTurn) {
+        const rate = ((speedFrac - 0.4) * 3.0 * Math.abs(steerIn)) / Math.max(0.6, spec.maxHeel / 0.28);
+        this.capsizeRisk += rate * safeDt;
+        if (this.capsizeRisk >= 0.7) {
+          this.capsized = true;
+          this.capsizeRisk = 0;
+          this.capsizeDir = Math.sign(this.steer) || 1;
+          this.speed *= 0.25;
+        }
+      } else {
+        this.capsizeRisk = Math.max(0, this.capsizeRisk - 1.4 * safeDt);
+      }
+    }
+
     // Neigung in Kurven + leichte Bug-Anhebung bei Fahrt.
     const heelTarget = clamp(this.steer * speedFrac * spec.maxHeel * (spec.sail ? 1.25 : 1), -spec.maxHeel * 1.4, spec.maxHeel * 1.4);
-    this.banking = Math.abs(heelTarget) > 0.04 && speedAbs > 3;
-    const rollTarget = heelTarget + waveRoll;
+    this.banking = !capsizedNow && !this.capsized && Math.abs(heelTarget) > 0.04 && speedAbs > 3;
+    const rollTarget = this.capsized ? this.capsizeDir * 1.25 : heelTarget + waveRoll;
     const pitchTarget =
       wavePitch + clamp(this.speed / spec.maxSpeed, 0, 1) * (spec.sail ? 0.05 : 0.075) + (this.speed < -1 ? -0.04 : 0);
     this.roll += (rollTarget - this.roll) * (1 - Math.exp(-5 * safeDt));
@@ -340,7 +408,9 @@ export class BoatPhysics {
     this.vLat = this.lateral;
     this.speedFrac = clamp(Math.abs(this.speed) / spec.maxSpeed, 0, 1);
     const fast = clamp((Math.abs(this.speed) - spec.maxSpeed * 0.18) / (spec.maxSpeed * 0.55), 0, 1);
-    this.spray = this.destroyed ? 0 : clamp(fast * (0.55 + 0.45 * throttle) + (this.aground ? 0.4 : 0), 0, 1);
+    this.spray = this.destroyed
+      ? 0
+      : clamp(fast * (0.55 + 0.45 * throttle) + (this.aground ? 0.4 : 0) + this.landedSplash * 0.5 + (this.airborne ? 0.15 : 0), 0, 1);
     this.wake = this.destroyed ? 0 : clamp(this.speedFrac * 1.35 + Math.abs(this.steer) * 0.25 * fast, 0, 1);
     this.foam = this.destroyed ? 0 : clamp(this.speedFrac * 0.8 + Math.abs(this.yawRate) * speedFrac * 0.9, 0, 1);
     void this.lastPitch;

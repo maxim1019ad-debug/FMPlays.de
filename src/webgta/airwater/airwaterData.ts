@@ -3,10 +3,11 @@
  * Alle Modelle werden sauber aus Code gebaut (keine KI-Bilder, keine fremden Assets);
  * Sounds und Wasser nutzen die bestehenden CC0-Aufnahmen und Weltdaten.
  */
-import { WATERLINE_Z, WORLD_HALF } from '../world/cityPlan';
+import { WATERLINE_Z, WATER_LEVEL, WORLD_HALF } from '../world/cityPlan';
 import { AIRPORT, airportGroundHeight } from '../airport/airportPlan';
+import { RURAL_LAKE, isOnRuralPier } from '../rural/ruralPlan';
 
-export type BoatId = 'speedboat' | 'sailboat' | 'jetski';
+export type BoatId = 'rowboat' | 'speedboat' | 'sportboat' | 'sailboat' | 'jetski';
 export type AircraftId = 'propPlane' | 'seaplane' | 'heli' | 'skylark' | 'moewe';
 export type AirWaterKind = 'boat' | 'aircraft';
 
@@ -36,9 +37,53 @@ export interface BoatSpec {
   bodyColor: number;
   /** true = Segelboot (Segel, Windkraft statt Motor). */
   sail: boolean;
+  /** true = Ruderboot (Riemen statt Motor, sanfte Beschleunigung). */
+  paddle: boolean;
 }
 
 export const BOAT_SPECS: Readonly<Record<BoatId, BoatSpec>> = {
+  rowboat: {
+    id: 'rowboat',
+    name: 'Paddel Express',
+    classLabel: 'Ruderboot',
+    length: 3.6,
+    beam: 1.35,
+    height: 0.7,
+    maxSpeed: 7.5,
+    reverseSpeed: 2.4,
+    accel: 2.8,
+    drag: 0.09,
+    turnRate: 1.55,
+    maxHeel: 0.22,
+    mass: 110,
+    maxHealth: 55,
+    draft: 0.16,
+    tone: 0.6,
+    bodyColor: 0x9a6a3c,
+    sail: false,
+    paddle: true,
+  },
+  sportboat: {
+    id: 'sportboat',
+    name: 'Klippenflitzer',
+    classLabel: 'Schnellboot',
+    length: 5.6,
+    beam: 1.95,
+    height: 1.25,
+    maxSpeed: 31,
+    reverseSpeed: 5.5,
+    accel: 9.6,
+    drag: 0.038,
+    turnRate: 1.55,
+    maxHeel: 0.33,
+    mass: 900,
+    maxHealth: 95,
+    draft: 0.36,
+    tone: 1.15,
+    bodyColor: 0xf2c230,
+    sail: false,
+    paddle: false,
+  },
   speedboat: {
     id: 'speedboat',
     name: 'Laguna Racer',
@@ -58,6 +103,7 @@ export const BOAT_SPECS: Readonly<Record<BoatId, BoatSpec>> = {
     tone: 1,
     bodyColor: 0x1f7fa8,
     sail: false,
+    paddle: false,
   },
   sailboat: {
     id: 'sailboat',
@@ -78,6 +124,7 @@ export const BOAT_SPECS: Readonly<Record<BoatId, BoatSpec>> = {
     tone: 0.7,
     bodyColor: 0xf2f4f6,
     sail: true,
+    paddle: false,
   },
   jetski: {
     id: 'jetski',
@@ -98,6 +145,7 @@ export const BOAT_SPECS: Readonly<Record<BoatId, BoatSpec>> = {
     tone: 1.35,
     bodyColor: 0xe8412f,
     sail: false,
+    paddle: false,
   },
 };
 
@@ -268,6 +316,8 @@ export interface SpawnDef {
   label: string;
   /** Nur nutzbar, wenn dieses Flugzeug im Hangar gekauft wurde (Save `airport.ownedPlanes`). */
   requiresOwnership?: string;
+  /** true = Miet-/Kaufboot vom Bootsverleih (gesperrt, bis gemietet oder gekauft). */
+  rental?: boolean;
 }
 
 /** Helipads (Markierung + Startplatz) und Piste des Flughafens. */
@@ -300,6 +350,7 @@ export const DOCKS: ReadonlyArray<{ id: string; name: string; x: number; z: numb
   { id: 'dock-hafen-ost', name: 'Steg Hafenost', x: -80, z: 752, radius: 10, kind: 'pier' },
   { id: 'dock-hafen-west', name: 'Steg Hafenwest', x: -400, z: 752, radius: 10, kind: 'pier' },
   { id: 'dock-lagune', name: 'Anleger Lagunenbucht', x: 250, z: 733, radius: 12, kind: 'buoy' },
+  { id: 'dock-kiefernsee', name: 'Steg Kiefernsee', x: -1250, z: -292, radius: 10, kind: 'pier' },
 ];
 
 /** Ist (x, z) die kurze Flughafen-Piste? */
@@ -321,9 +372,25 @@ export function airwaterGroundHeight(x: number, z: number, worldGround: (x: numb
   return y;
 }
 
-/** Wasserfläche für Boote: südlich der Wasserlinie (Hafenbecken, Bucht, Meer) inkl. Stege als Hindernis. */
+/** Kiefernsee (Landregion): schiffbares Wasser im Seebecken, Steg ausgespart. */
+export function isLakeBoatWater(x: number, z: number): boolean {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
+  if (isOnRuralPier(x, z)) return false;
+  const lr = ((x - RURAL_LAKE.x) / RURAL_LAKE.rx) ** 2 + ((z - RURAL_LAKE.z) / RURAL_LAKE.rz) ** 2;
+  return lr <= 0.84;
+}
+
+/** Wasserfläche für Boote: südlich der Wasserlinie (Hafenbecken, Bucht, Meer) und der Kiefernsee. */
 export function isBoatWater(x: number, z: number): boolean {
-  return x > -WORLD_HALF && x < WORLD_HALF && z > WATERLINE_Z + 0.5 && z < WORLD_HALF + 20;
+  return (
+    (x > -WORLD_HALF && x < WORLD_HALF && z > WATERLINE_Z + 0.5 && z < WORLD_HALF + 20) ||
+    isLakeBoatWater(x, z)
+  );
+}
+
+/** Wasserstand für Boote: Kiefernsee liegt etwas höher als das Meer. */
+export function boatWaterLevelAt(x: number, z: number): number {
+  return isLakeBoatWater(x, z) ? RURAL_LAKE.waterY : WATER_LEVEL;
 }
 
 /** Startfahrzeuge: Boote an Stegen (Hafen) und in der Lagune, Heli/Flugzeuge am Flughafen. */
@@ -392,6 +459,92 @@ export const AIRWATER_SPAWNS: readonly SpawnDef[] = [
     homeZ: 732,
     homeHeading: 0.4,
     label: 'Jetski Lagunenbucht',
+  },
+  // Bootsverleih Kiefernsee (gemietet oder gekauft, ab v9.11)
+  {
+    id: 'boot-rent-rowboat-see',
+    specId: 'rowboat',
+    kind: 'boat',
+    x: -1256,
+    y: -0.1,
+    z: -286,
+    heading: 0,
+    homeX: -1256,
+    homeZ: -286,
+    homeHeading: 0,
+    label: 'Ruderboot am Bootsverleih Kiefernsee',
+    rental: true,
+  },
+  {
+    id: 'boot-rent-speedboat-see',
+    specId: 'speedboat',
+    kind: 'boat',
+    x: -1243,
+    y: -0.1,
+    z: -286,
+    heading: 0,
+    homeX: -1243,
+    homeZ: -286,
+    homeHeading: 0,
+    label: 'Motorboot am Bootsverleih Kiefernsee',
+    rental: true,
+  },
+  {
+    id: 'boot-rent-jetski-see',
+    specId: 'jetski',
+    kind: 'boat',
+    x: -1250,
+    y: -0.1,
+    z: -283.5,
+    heading: 0.25,
+    homeX: -1250,
+    homeZ: -283.5,
+    homeHeading: 0.25,
+    label: 'Jetski am Bootsverleih Kiefernsee',
+    rental: true,
+  },
+  // Bootsverleih Hafenkai (gemietet oder gekauft, ab v9.11)
+  {
+    id: 'boot-rent-rowboat-hafen',
+    specId: 'rowboat',
+    kind: 'boat',
+    x: -226,
+    y: -0.2,
+    z: 764,
+    heading: 0,
+    homeX: -226,
+    homeZ: 764,
+    homeHeading: 0,
+    label: 'Ruderboot am Bootsverleih Hafenkai',
+    rental: true,
+  },
+  {
+    id: 'boot-rent-sportboat-hafen',
+    specId: 'sportboat',
+    kind: 'boat',
+    x: -232,
+    y: -0.2,
+    z: 772,
+    heading: 0,
+    homeX: -232,
+    homeZ: 772,
+    homeHeading: 0,
+    label: 'Schnellboot am Bootsverleih Hafenkai',
+    rental: true,
+  },
+  {
+    id: 'boot-rent-jetski-hafen',
+    specId: 'jetski',
+    kind: 'boat',
+    x: -226,
+    y: -0.2,
+    z: 746,
+    heading: 0.3,
+    homeX: -226,
+    homeZ: 746,
+    homeHeading: 0.3,
+    label: 'Jetski am Bootsverleih Hafenkai',
+    rental: true,
   },
   {
     id: 'air-heli-airport',

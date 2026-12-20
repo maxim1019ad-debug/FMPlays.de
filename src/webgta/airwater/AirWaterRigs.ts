@@ -260,6 +260,45 @@ export class BoatRig {
       const jib = mesh(g(new THREE.ShapeGeometry(jibShape)), this.mats.sail, this.root, 0.02, 1.2, L * 0.5);
       jib.rotation.y = Math.PI / 2;
       jib.scale.x = -1;
+    } else if (spec.id === 'rowboat') {
+      // Ruderboot: offener Holzkasten, Bänke, zwei Riemen
+      mesh(g(new THREE.BoxGeometry(W * 0.82, 0.42, L * 0.82)), this.mats.body, this.root, 0, -0.04, 0);
+      const bow = mesh(g(new THREE.ConeGeometry(W * 0.46, L * 0.3, 4)), this.mats.body, this.root, 0, -0.04, L * 0.5);
+      bow.rotation.x = Math.PI / 2;
+      bow.rotation.y = Math.PI / 4;
+      bow.scale.set(1, 1, 0.6);
+      mesh(g(new THREE.BoxGeometry(W * 0.68, 0.08, L * 0.7)), this.mats.accent, this.root, 0, 0.16, 0);
+      for (const z of [-L * 0.22, L * 0.1, L * 0.32]) {
+        mesh(g(new THREE.BoxGeometry(W * 0.74, 0.07, 0.26)), this.mats.white, this.root, 0, 0.22, z);
+      }
+      for (const side of [-1, 1]) {
+        const oar = mesh(g(new THREE.CylinderGeometry(0.035, 0.035, L * 0.62, 6)), this.mats.metal, this.root, side * W * 0.42, 0.26, 0);
+        oar.rotation.x = 1.32;
+        oar.rotation.z = side * 0.22;
+        mesh(g(new THREE.BoxGeometry(0.26, 0.04, 0.7)), this.mats.body, this.root, side * W * 0.58, 0.04, -L * 0.22);
+      }
+      this.prop = null;
+    } else if (spec.id === 'sportboat') {
+      // Kleines Schnellboot: flacher spitzer Rumpf, niedrige Scheibe, Streifen, Doppelaußenborder
+      const hull = mesh(g(new THREE.BoxGeometry(W * 0.8, 0.62, L * 0.82)), this.mats.body, this.root, 0, -0.04, 0);
+      hull.castShadow = true;
+      const bow = mesh(g(new THREE.ConeGeometry(W * 0.44, L * 0.4, 4)), this.mats.body, this.root, 0, -0.04, L * 0.56);
+      bow.rotation.x = Math.PI / 2;
+      bow.rotation.y = Math.PI / 4;
+      bow.scale.set(1, 1, 0.55);
+      mesh(g(new THREE.BoxGeometry(W * 0.68, 0.09, L * 0.78)), this.mats.white, this.root, 0, 0.29, -0.04);
+      mesh(g(new THREE.BoxGeometry(W * 0.12, 0.05, L * 0.8)), this.mats.dark, this.root, 0, 0.35, -0.04);
+      const shield = mesh(g(new THREE.BoxGeometry(W * 0.56, 0.34, 0.05)), this.mats.glass, this.root, 0, 0.53, 0.6);
+      shield.rotation.x = -0.5;
+      mesh(g(new THREE.BoxGeometry(W * 0.22, 0.3, 0.46)), this.mats.dark, this.root, -W * 0.18, 0.47, -0.4);
+      mesh(g(new THREE.BoxGeometry(W * 0.22, 0.3, 0.46)), this.mats.dark, this.root, W * 0.18, 0.47, -0.4);
+      mesh(g(new THREE.CylinderGeometry(0.045, 0.045, 0.44, 6)), this.mats.metal, this.root, 0, 0.56, 0.24).rotation.z = Math.PI / 2;
+      // Doppelaußenborder am Heck
+      for (const side of [-1, 1]) {
+        mesh(g(new THREE.BoxGeometry(W * 0.22, 0.52, 0.34)), this.mats.dark, this.root, side * W * 0.22, 0.04, -L * 0.52);
+        mesh(g(new THREE.BoxGeometry(W * 0.26, 0.12, 0.42)), this.mats.accent, this.root, side * W * 0.22, 0.38, -L * 0.52);
+      }
+      this.prop = mesh(g(new THREE.BoxGeometry(0.06, 0.3, 0.06)), this.mats.metal, this.root, 0, -0.14, -L * 0.52 - 0.18);
     } else {
       // Motorboot: Rumpf mit Spitzen Bug, Deck, Windschutz, Sitze, Außenborder
       const hull = mesh(g(new THREE.BoxGeometry(W * 0.86, 0.72, L * 0.8)), this.mats.body, this.root, 0, -0.06, 0);

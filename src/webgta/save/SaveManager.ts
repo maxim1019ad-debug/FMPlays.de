@@ -568,6 +568,76 @@ export function sanitizeAirwaterSave(raw: unknown): AirwaterSave {
   };
 }
 
+/** Wasser-Spielteil (additiv, ab v9.11): Bootsverleih, Angeln vom Boot, Schmuggel, Rennen, Tauchen. */
+export interface WaterSportSave {
+  /** Gekaufte Mietboote (Ruderboot, Motorboot, Schnellboot, Jetski). */
+  ownedBoats: string[];
+  /** Gemietet bis Spieltag (Boot-ID → letzter gültiger Tag). */
+  rentedUntil: Record<string, number>;
+  boatFishCaught: number;
+  boatFishBestKg: number;
+  boatFishEarned: number;
+  smuggled: number;
+  smugglingEarned: number;
+  boatRaceWins: number;
+  boatRaceBestSec: number | null;
+  /** Geborgene Wrackteile/Kiste im Kiefernsee. */
+  wreckParts: string[];
+  diveCount: number;
+  diveRewardClaimed: boolean;
+  policeBoatChases: number;
+}
+
+const WATERSPORT_BOAT_IDS: readonly string[] = ['rowboat', 'speedboat', 'sportboat', 'jetski', 'sailboat'];
+const WATERSPORT_DIVE_IDS: readonly string[] = ['wrack-1', 'wrack-2', 'wrack-3', 'kiste'];
+
+export function createDefaultWaterSportSave(): WaterSportSave {
+  return {
+    ownedBoats: [],
+    rentedUntil: {},
+    boatFishCaught: 0,
+    boatFishBestKg: 0,
+    boatFishEarned: 0,
+    smuggled: 0,
+    smugglingEarned: 0,
+    boatRaceWins: 0,
+    boatRaceBestSec: null,
+    wreckParts: [],
+    diveCount: 0,
+    diveRewardClaimed: false,
+    policeBoatChases: 0,
+  };
+}
+
+export function sanitizeWaterSportSave(raw: unknown): WaterSportSave {
+  const source = asRecord(raw);
+  const ownedBoats = cleanStringArray(source.ownedBoats, 10).filter((id) => WATERSPORT_BOAT_IDS.includes(id));
+  const rentedRaw = asRecord(source.rentedUntil);
+  const rentedUntil: Record<string, number> = {};
+  for (const id of WATERSPORT_BOAT_IDS) {
+    const value = rentedRaw[id];
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      rentedUntil[id] = Math.max(0, Math.min(1e7, Math.round(value)));
+    }
+  }
+  const wreckParts = cleanStringArray(source.wreckParts, 10).filter((id) => WATERSPORT_DIVE_IDS.includes(id));
+  return {
+    ownedBoats: [...new Set(ownedBoats)],
+    rentedUntil,
+    boatFishCaught: Math.round(clampNumber(source.boatFishCaught, 0, 0, 1e7)),
+    boatFishBestKg: Math.round(clampNumber(source.boatFishBestKg, 0, 0, 500) * 100) / 100,
+    boatFishEarned: Math.round(clampNumber(source.boatFishEarned, 0, 0, 1e9)),
+    smuggled: Math.round(clampNumber(source.smuggled, 0, 0, 1e7)),
+    smugglingEarned: Math.round(clampNumber(source.smugglingEarned, 0, 0, 1e9)),
+    boatRaceWins: Math.round(clampNumber(source.boatRaceWins, 0, 0, 1e6)),
+    boatRaceBestSec: clampNullable(source.boatRaceBestSec, 0, 86400),
+    wreckParts: [...new Set(wreckParts)],
+    diveCount: Math.round(clampNumber(source.diveCount, 0, 0, 1e7)),
+    diveRewardClaimed: source.diveRewardClaimed === true,
+    policeBoatChases: Math.round(clampNumber(source.policeBoatChases, 0, 0, 1e7)),
+  };
+}
+
 /** Landregion Kiefernbrunn (additiv, fehlt in alten Spielständen): eingesammelte Hofkisten. */
 export interface RuralSave {
   discovered: string[];
@@ -816,6 +886,8 @@ export interface GameSave {
   phone: PhoneSave;
   /** Luft- & Wasserfahrzeuge: Renn-Siege und Bestzeiten (additiv). */
   airwater: AirwaterSave;
+  /** Wasser-Spielteil (additiv, ab v9.11): Bootsverleih, Boot-Angeln, Schmuggel, Tauchen. */
+  waterSport: WaterSportSave;
   /** Ausrüstung (Weste, Helm, Taschenlampe, Nachtsicht) + Waffen-Upgrades (additiv, ab v2.8). */
   equipment: EquipmentSave;
   /** Justiz & Notdienste: Gefängnis, Strafen, Einsätze (additiv, ab v2.9). */
@@ -891,7 +963,8 @@ export type SaveReason =
   | 'safehouse'
   | 'bank'
   | 'phone'
-  | 'airwater';
+  | 'airwater'
+  | 'waterSport';
 
 export interface LoadResult {
   status: LoadStatus;
@@ -1253,6 +1326,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     shifts: createDefaultShiftSave(),
     phone: createDefaultPhoneSave(),
     airwater: createDefaultAirwaterSave(),
+    waterSport: createDefaultWaterSportSave(),
     equipment: { owned: [], upgrades: {} },
     justice: createDefaultJusticeSave(),
     garages: createDefaultGaragesSave(),
@@ -1588,6 +1662,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const phone: PhoneSave = sanitizePhoneSave(root.phone);
   // Luft & Wasser (additiv): alte Spielstände ohne airwater bekommen leere Renndaten.
   const airwater: AirwaterSave = sanitizeAirwaterSave(root.airwater);
+  // Wasser-Spielteil (additiv, ab v9.11): alte Spielstände starten ohne Boote/Wrackteile.
+  const waterSport: WaterSportSave = sanitizeWaterSportSave(root.waterSport);
   // Justiz & Notdienste (additiv): alte Spielstände ohne justice bekommen Standardwerte.
   const justice: JusticeSave = sanitizeJusticeSave(root.justice);
   // Stadtleben (additiv): alte Spielstände ohne citylife bekommen leere Paket-/Stunt-Daten.
@@ -1699,6 +1775,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     shifts,
     phone,
     airwater,
+    waterSport,
     equipment,
     justice,
     garages,
@@ -2797,6 +2874,11 @@ export class SaveManager {
   /** Luft-/Wasser-Renndaten (Siege, Bestzeiten) additiv aktualisieren. */
   updateAirwater(patch: Partial<AirwaterSave>): void {
     this.current.airwater = sanitizeAirwaterSave({ ...this.current.airwater, ...patch });
+  }
+
+  /** Wasser-Spielteil (Bootsverleih, Boot-Angeln, Schmuggel, Tauchen) additiv aktualisieren. */
+  updateWaterSport(patch: Partial<WaterSportSave>): void {
+    this.current.waterSport = sanitizeWaterSportSave({ ...this.current.waterSport, ...patch });
   }
 
   /** Justiz-/Notdienst-Zustand additiv aktualisieren (Gefängnis, Strafen, Einsätze). */

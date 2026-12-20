@@ -10,6 +10,7 @@ import {
   HELIPADS,
   RUNWAY,
   airwaterGroundHeight,
+  boatWaterLevelAt,
   isAircraftId,
   isBoatId,
   isBoatWater,
@@ -65,8 +66,11 @@ test('Luft-/Wasser-Daten: Spawns stehen im Wasser bzw. auf Piste/Helipad', () =>
     if (spawn.kind === 'boat') {
       assert.ok(isBoatId(spawn.specId));
       assert.ok(isBoatWater(spawn.x, spawn.z), `${spawn.id} muss im Wasser liegen`);
-      // Nicht im Steg/Hafenkai
-      assert.ok(airwaterGroundHeight(spawn.x, spawn.z, WORLD_GROUND) <= WATER_LEVEL + 0.1, `${spawn.id} liegt auf Land`);
+      // Nicht im Steg/Hafenkai (See hat einen höheren Wasserstand als das Meer)
+      assert.ok(
+        airwaterGroundHeight(spawn.x, spawn.z, WORLD_GROUND) <= boatWaterLevelAt(spawn.x, spawn.z) + 0.1,
+        `${spawn.id} liegt auf Land`,
+      );
     } else {
       assert.ok(isAircraftId(spawn.specId));
       if (spawn.id === 'air-prop-plane') {

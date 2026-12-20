@@ -13,20 +13,24 @@ import {
   AIRWATER_SPAWNS,
   BOAT_RACE,
   BOAT_SPECS,
+  DOCKS,
   HELIPADS,
   NPC_BOATS,
   NPC_PLANE,
   RACES,
   airwaterGroundHeight,
+  boatWaterLevelAt,
   isBoatId,
   isBoatWater,
   type AircraftId,
   type AircraftSpec,
+  type BoatId,
   type BoatSpec,
   type RaceDef,
   type SpawnDef,
 } from './airwaterData';
 import { BoatPhysics, IDLE_BOAT_INPUT, waterSurfaceAt, type BoatInput } from './boatPhysics';
+import { dockingAt } from './waterSportLogic';
 import {
   HeliPhysics,
   IDLE_FLIGHT_INPUT,
@@ -78,6 +82,10 @@ export interface AirWaterSystemOptions {
   isAircraftOwned?: (specId: string) => boolean;
   /** true, wenn Menü/Pause offen ist (HUD ausblenden, Sound dämpfen). */
   isPaused: () => boolean;
+  /** Darf dieses Mietboot benutzt werden? (kostenlose Boote sind immer frei) */
+  isBoatAvailable?: (specId: BoatId) => boolean;
+  /** true, wenn das Boot gerade nicht steuerbar ist (z. B. beim Tauchen). */
+  isBoatControlLocked?: () => boolean;
   onCameraBlend?: () => void;
 }
 
@@ -90,6 +98,10 @@ interface BoatEntry {
   rig: BoatRig;
   respawnTimer: number;
   explodedHandled: boolean;
+  /** true = Mietboot, noch nicht gemietet/gekauft. */
+  locked: boolean;
+  capsizeHandled: boolean;
+  dockNoticeAt: number;
 }
 
 interface AircraftEntry {
@@ -160,6 +172,8 @@ export class AirWaterSystem {
   private readonly lookScale: () => number;
   private readonly lowQuality: boolean;
   private readonly isAircraftOwned: (specId: string) => boolean;
+  private readonly isBoatAvailable: (specId: BoatId) => boolean;
+  private readonly isBoatControlLocked: () => boolean;
   private readonly isPaused: () => boolean;
   private readonly onCameraBlend: (() => void) | null;
 
@@ -212,6 +226,8 @@ export class AirWaterSystem {
     this.lookScale = options.lookScale ?? (() => 1);
     this.lowQuality = options.lowQuality;
     this.isAircraftOwned = options.isAircraftOwned ?? (() => true);
+    this.isBoatAvailable = options.isBoatAvailable ?? (() => true);
+    this.isBoatControlLocked = options.isBoatControlLocked ?? (() => false);
     this.isPaused = options.isPaused;
     this.onCameraBlend = options.onCameraBlend ?? null;
 
@@ -331,6 +347,7 @@ export class AirWaterSystem {
       rig.root.rotation.order = 'YXZ';
       rig.root.rotation.y = spawn.homeHeading;
       this.scene.add(rig.root);
+      const locked = spawn.rental === true && !this.isBoatAvailable(spec.id);
       const entry: BoatEntry = {
         type: 'boat',
         id: spawn.id,
@@ -340,6 +357,9 @@ export class AirWaterSystem {
         rig,
         respawnTimer: 0,
         explodedHandled: false,
+        locked,
+        capsizeHandled: false,
+        dockNoticeAt: -99,
       };
       this.entries.push(entry);
       return entry;
@@ -388,6 +408,7 @@ export class AirWaterSystem {
     for (const entry of this.entries) {
       if (entry.physics.destroyed || entry.respawnTimer > 0) continue;
       if (entry.type === 'aircraft' && entry.locked) continue;
+      if (entry.type === 'boat' && entry.locked) continue;
       const range = entry.type === 'boat' ? ENTER_RANGE_BOAT : ENTER_RANGE_AIRCRAFT;
       const p = entry.physics;
       const dist = Math.hypot(p.x - x, p.z - z);
@@ -411,8 +432,35 @@ export class AirWaterSystem {
   tryEnterNear(x: number, z: number): boolean {
     if (this.active) return false;
     const entry = this.findEntryNear(x, z);
-    if (!entry) return false;
+    if (!entry) {
+      // Gesperrtes Mietboot in der Nähe? Hinweis auf den Bootsverleih.
+      const locked = this.findLockedBoatNear(x, z);
+      if (locked) {
+        this.bus.emit('onNotification', {
+          text: `${locked.spec.classLabel} ist gesperrt – am Bootsverleih mieten oder kaufen (E).`,
+          tone: 'info',
+          durationMs: 2400,
+        });
+        return true;
+      }
+      return false;
+    }
     return this.enterEntry(entry);
+  }
+
+  /** Nächstes gesperrtes Mietboot am Spieler (nur für den Hinweis). */
+  findLockedBoatNear(x: number, z: number): BoatEntry | null {
+    let best: BoatEntry | null = null;
+    let bestDist = ENTER_RANGE_BOAT;
+    for (const entry of this.entries) {
+      if (entry.type !== 'boat' || !entry.locked || entry.physics.destroyed) continue;
+      const dist = Math.hypot(entry.physics.x - x, entry.physics.z - z);
+      if (dist <= bestDist) {
+        best = entry;
+        bestDist = dist;
+      }
+    }
+    return best;
   }
 
   /** Bestimmtes Fahrzeug per ID betreten (Debug/Test). */
@@ -420,6 +468,7 @@ export class AirWaterSystem {
     const entry = this.entries.find((candidate) => candidate.id === id);
     if (!entry || entry.physics.destroyed) return false;
     if (entry.type === 'aircraft' && entry.locked) return false;
+    if (entry.type === 'boat' && entry.locked) return false;
     return this.enterEntry(entry);
   }
 
@@ -427,6 +476,7 @@ export class AirWaterSystem {
     if (this.active === entry) return true;
     if (entry.physics.destroyed) return false;
     if (entry.type === 'aircraft' && entry.locked) return false;
+    if (entry.type === 'boat' && entry.locked) return false;
     if (this.active) this.exitActive();
     this.active = entry;
     this.justEntered = true;
@@ -458,7 +508,7 @@ export class AirWaterSystem {
   }
 
   /** Steigt aus dem aktiven Fahrzeug aus (Boot → Steg/Wasser, Fluggerät in der Luft → Fallschirm-Absprung). */
-  exitActive(): boolean {
+  exitActive(forceWater = false): boolean {
     const entry = this.active;
     if (!entry) return false;
     const p = entry.physics;
@@ -502,14 +552,19 @@ export class AirWaterSystem {
     } else {
       // Boot: zuerst freien Platz am Steg/Ufer suchen, sonst ins Wasser springen.
       const exit = this.findBoatExit(p.x, p.z, p.heading, entry.spec);
-      if (exit.onLand) {
+      if (exit.onLand && !forceWater) {
         this.player.controller.teleport(exit.x, exit.y, exit.z, p.heading);
       } else {
-        this.player.controller.teleport(exit.x, WATER_LEVEL - 1.0, exit.z, p.heading);
+        const surface = boatWaterLevelAt(p.x, p.z);
+        const sideX = p.x + Math.cos(p.heading) * (entry.spec.beam * 0.5 + 1.3);
+        const sideZ = p.z - Math.sin(p.heading) * (entry.spec.beam * 0.5 + 1.3);
+        this.player.controller.teleport(sideX, surface - 1.0, sideZ, p.heading);
         this.bus.emit('onNotification', {
-          text: 'Ins Wasser gesprungen – schwimmen mit WASD/Joystick, an Land klettern.',
-          tone: 'info',
-          durationMs: 2600,
+          text: forceWater
+            ? 'Gekentert! Du schwimmst zurück – das Boot wird an den Steg geschleppt.'
+            : 'Ins Wasser gesprungen – schwimmen mit WASD/Joystick, an Land klettern.',
+          tone: forceWater ? 'warning' : 'info',
+          durationMs: 2800,
         });
       }
       this.player.camera.setYaw(p.heading);
@@ -590,6 +645,7 @@ export class AirWaterSystem {
   // ------------------------------------------------------------ Eingaben
 
   private readBoatInput(): BoatInput {
+    if (this.isBoatControlLocked()) return IDLE_BOAT_INPUT;
     const axes = this.input.getVirtualAxes();
     const keySteer = (this.input.isDown('right') ? 1 : 0) - (this.input.isDown('left') ? 1 : 0);
     const throttle = this.input.isDown('forward') || this.touch.throttle ? 1 : Math.max(0, axes.y);
@@ -647,9 +703,33 @@ export class AirWaterSystem {
           waterAt: isBoatWater,
           groundAt: this.terrainAt,
           timeSec: this.timeSec,
-          waveScale: 1,
+          waveScale: this.lowQuality ? 0.3 : 1,
+          waterLevelAt: boatWaterLevelAt,
         });
         if (entry.physics.impacts.length > 0) this.handleBoatImpacts(entry, isPlayer);
+        // Kentern: nicht tödlich – Spieler landet im Wasser, Boot wird zurückgeschleppt.
+        if (entry.physics.capsized && !entry.capsizeHandled) {
+          entry.capsizeHandled = true;
+          this.bus.emit('onVehicleDamage', {
+            vehicleId: entry.id,
+            health: entry.physics.health,
+            maxHealth: entry.spec.maxHealth,
+            amount: 0,
+          });
+          if (this.active === entry) this.exitActive(true);
+          entry.respawnTimer = 12;
+        }
+        // Anlegen am Steg: langsam in der Nähe eines Anlegers.
+        const dock = dockingAt(entry.physics.x, entry.physics.z, entry.physics.speed, DOCKS);
+        entry.physics.docked = dock.docked && !entry.physics.destroyed && !entry.physics.capsized;
+        if (isPlayer && entry.physics.docked && dock.dock && this.timeSec - entry.dockNoticeAt > 15) {
+          entry.dockNoticeAt = this.timeSec;
+          this.bus.emit('onNotification', {
+            text: `Am ${dock.dock.name} angelegt – F zum Aussteigen.`,
+            tone: 'success',
+            durationMs: 2000,
+          });
+        }
       } else {
         const input = isPlayer ? this.readFlightInput() : IDLE_FLIGHT_INPUT;
         const env: FlightEnv = {
@@ -724,7 +804,10 @@ export class AirWaterSystem {
     const spawn = entry.spawn;
     if (entry.type === 'boat') {
       entry.physics.reset(spawn.homeX, spawn.homeZ, spawn.homeHeading);
-      entry.physics.y = waterSurfaceAt(spawn.homeX, spawn.homeZ, this.timeSec) - entry.spec.draft * 0.18;
+      const level = boatWaterLevelAt(spawn.homeX, spawn.homeZ);
+      entry.physics.y = waterSurfaceAt(spawn.homeX, spawn.homeZ, this.timeSec, this.lowQuality ? 0.3 : 1, level) - entry.spec.draft * 0.18;
+      entry.capsizeHandled = false;
+      entry.dockNoticeAt = -99;
     } else {
       const y = entry.spec.kind === 'heli' ? 0.3 : spawn.y + 0.52;
       entry.physics.reset(spawn.homeX, y, spawn.homeZ, spawn.homeHeading);
@@ -818,9 +901,10 @@ export class AirWaterSystem {
         steer: p.steer,
         roll: p.roll,
         pitch: p.pitch,
-        wake: p.wake,
-        spray: p.spray,
-        foam: p.foam,
+        // Auf Niedrig nur angedeutete Gischt/Kielwasser (billig).
+        wake: this.lowQuality ? p.wake * 0.5 : p.wake,
+        spray: this.lowQuality ? p.spray * 0.35 : p.spray,
+        foam: this.lowQuality ? p.foam * 0.45 : p.foam,
         destroyed: p.destroyed,
       });
       return;
@@ -1218,6 +1302,8 @@ export class AirWaterSystem {
       heading: number;
       destroyed: boolean;
       respawnTimer: number;
+      locked: boolean;
+      capsized: boolean;
     }>;
     npcBoats: number;
     races: { boatWins: number; airWins: number };
@@ -1259,6 +1345,8 @@ export class AirWaterSystem {
         heading: e.physics.heading,
         destroyed: e.physics.destroyed,
         respawnTimer: e.respawnTimer,
+        locked: e.type === 'boat' ? e.locked : false,
+        capsized: e.type === 'boat' ? e.physics.capsized : false,
       })),
       npcBoats: this.npcBoats.length,
       races: { boatWins: this.save.state.airwater.boatRaceWins, airWins: this.save.state.airwater.airRaceWins },
@@ -1283,6 +1371,56 @@ export class AirWaterSystem {
       plane.throttle = 0.8;
     }
     return true;
+  }
+
+  /** Kompakte Momentaufnahme des aktiven Boots (für Wasser-Aktivitäten). */
+  getActiveBoatInfo(): {
+    id: string;
+    specId: BoatId;
+    classLabel: string;
+    x: number;
+    z: number;
+    y: number;
+    heading: number;
+    speed: number;
+    speedFrac: number;
+    health: number;
+    maxHealth: number;
+    capsized: boolean;
+    destroyed: boolean;
+    docked: boolean;
+  } | null {
+    const entry = this.active;
+    if (!entry || entry.type !== 'boat') return null;
+    const p = entry.physics;
+    return {
+      id: entry.id,
+      specId: entry.spec.id,
+      classLabel: entry.spec.classLabel,
+      x: p.x,
+      z: p.z,
+      y: p.y,
+      heading: p.heading,
+      speed: p.speed,
+      speedFrac: p.speedFrac,
+      health: p.health,
+      maxHealth: entry.spec.maxHealth,
+      capsized: p.capsized,
+      destroyed: p.destroyed,
+      docked: p.docked,
+    };
+  }
+
+  /** Nach Miete/Kauf: gesperrte Mietboote freischalten. */
+  refreshBoatOwnership(): void {
+    for (const entry of this.entries) {
+      if (entry.type !== 'boat' || !entry.locked) continue;
+      if (!this.isBoatAvailable(entry.spec.id)) continue;
+      entry.locked = false;
+      entry.explodedHandled = false;
+      entry.respawnTimer = 0;
+      this.respawnEntry(entry);
+    }
   }
 
   /** Nach einem Flugzeugkauf: gesperrte Maschinen freischalten und am Heimatplatz bereitstellen. */

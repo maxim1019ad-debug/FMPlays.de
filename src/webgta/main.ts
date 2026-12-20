@@ -279,6 +279,9 @@ import { PhotoMode } from './fun/photoMode';
 import './fun/photoMode.css';
 import { VehicleShowcase } from './vehicle/VehicleShowcase';
 import { AirWaterSystem } from './airwater';
+import type { WaterSportSystem } from './airwater/WaterSportSystem';
+import { WATERPLAY_MAP_MARKERS } from './airwater/waterSportData';
+import { boatUsable } from './airwater/waterSportLogic';
 import type { ColliderBox } from './vehicle/VehiclePhysics';
 import { VEHICLE_SPECS, type VehicleSpec } from './vehicle/vehicleData';
 import { defaultTuning, sanitizeTuning } from './vehicle/tuning';
@@ -856,6 +859,7 @@ async function boot(): Promise<void> {
   let traffic: TrafficSystem;
   let playerHornHeld = false;
   let airwater: AirWaterSystem | null = null;
+  let waterSport: WaterSportSystem | null = null;
   let flightSchool: FlightSchoolSystem | null = null;
   let prison: PrisonSystem | null = null;
   let dailyPolice: DailyPoliceSystem | null = null;
@@ -2663,6 +2667,7 @@ async function boot(): Promise<void> {
       collections?.update(dt);
       fence?.update(dt);
       leisure?.update(dt);
+      waterSport?.update(dt);
       auction?.update(dt);
       workshopBusiness?.update(dt);
       streetlife?.update(dt);
@@ -3181,6 +3186,7 @@ async function boot(): Promise<void> {
     collections?.syncFromSave();
     fence?.syncFromSave();
     leisure?.syncFromSave();
+    waterSport?.syncFromSave();
     auction?.syncFromSave();
     workshopBusiness?.syncFromSave();
     gangs?.syncFromSave();
@@ -3291,6 +3297,7 @@ async function boot(): Promise<void> {
     collections?.syncFromSave();
     fence?.syncFromSave();
     leisure?.syncFromSave();
+    waterSport?.syncFromSave();
     auction?.syncFromSave();
     workshopBusiness?.syncFromSave();
     gangs?.syncFromSave();
@@ -3462,6 +3469,17 @@ async function boot(): Promise<void> {
         }),
         ...countrysideMapMarkers().map((m) => ({
           id: `um-${m.id}`,
+          title: m.label,
+          x: m.x,
+          z: m.z,
+          color: m.color,
+          active: false,
+          category: m.category,
+          icon: m.icon,
+          sublabel: m.sublabel,
+        })),
+        ...WATERPLAY_MAP_MARKERS.map((m) => ({
+          id: m.id,
           title: m.label,
           x: m.x,
           z: m.z,
@@ -3795,6 +3813,10 @@ async function boot(): Promise<void> {
     }
     // Umland (ab v9.8): alle neuen Orte mit eigenem Filterpunkt „Umland“.
     for (const marker of countrysideMapMarkers()) {
+      markers.push({ x: marker.x, z: marker.z, color: marker.color, label: marker.label, category: marker.category, icon: marker.icon, sublabel: marker.sublabel });
+    }
+    // Wasser-Spielteil (ab v9.11): Bootsverleih, Stege, Tauchstelle (Freizeit/Umland).
+    for (const marker of WATERPLAY_MAP_MARKERS) {
       markers.push({ x: marker.x, z: marker.z, color: marker.color, label: marker.label, category: marker.category, icon: marker.icon, sublabel: marker.sublabel });
     }
 
@@ -4600,6 +4622,7 @@ async function boot(): Promise<void> {
       business?.isPanelOpen === true ||
       fence?.isPanelOpen === true ||
       leisure?.isPanelOpen === true ||
+      waterSport?.isPanelOpen === true ||
       photoMode?.active === true,
   });
   // Luft- und Wasserfahrzeuge (Boote, Flugzeuge, Helikopter, Rennen, NPC-Verkehr).
@@ -4620,6 +4643,9 @@ async function boot(): Promise<void> {
       const owned = save.state.airport.ownedPlanes as readonly string[];
       return owned.includes(specId);
     },
+    isBoatAvailable: (specId) =>
+      boatUsable(save.state.waterSport, specId, Math.floor(elapsedSeconds / 1200) + 1),
+    isBoatControlLocked: () => waterSport?.isBusyDiving === true,
     isPaused: () =>
       !(ui?.isPlaying ?? false) ||
       (ui?.isPaused ?? false) ||
@@ -5012,6 +5038,7 @@ async function boot(): Promise<void> {
         minigames?.isOpen === true ||
         military?.isPanelOpen === true ||
         fence?.isPanelOpen === true ||
+        waterSport?.isPanelOpen === true ||
         photoMode?.active === true,
       isInside: () => interiors?.isInside === true,
       onPhoneRefresh: () => ui?.phoneUi?.refresh(),
@@ -5020,6 +5047,52 @@ async function boot(): Promise<void> {
     ui?.setLeisureMarkers(
       LEISURE_PLACES.map((place) => ({ x: place.markerX, z: place.markerZ, color: place.color, label: place.title })),
     );
+  };
+
+  // Wasser-Spielteil (ab v9.11): Bootsverleih, Angeln vom Boot, Schmuggel, Rennen, Tauchen.
+  // Eigener JS-Block, der erst nach „spielbar“ geladen wird.
+  const initWaterSport = async (): Promise<void> => {
+    if (!airwater) return;
+    const { WaterSportSystem: WaterSportSystemImpl } = await import('./airwater/WaterSportSystem');
+    waterSport = new WaterSportSystemImpl({
+      scene: renderer.scene,
+      root: appElement,
+      input,
+      bus,
+      save,
+      airwater,
+      getDay: () => Math.floor(elapsedSeconds / 1200) + 1,
+      getHours: () => dayState.timeHours,
+      getWeather: () => renderer.weather.state.kind,
+      getCash: () => player.controller.cash,
+      addCash: (delta, label) => {
+        if (!Number.isFinite(delta) || delta === 0) return;
+        player.controller.addCash(delta);
+        save.updatePlayer({ cash: player.controller.cash });
+        bus.emit('onCashTransaction', { label, amount: delta, kind: delta > 0 ? 'reward' : 'purchase' });
+      },
+      getWantedLevel: () => police.wantedSystem.level,
+      playerPos: () => player.controller.position,
+      isPaused: () => ui?.isPaused === true || ui?.menus.isOpen() === true,
+      isBlocked: () =>
+        ui?.isPlaying !== true ||
+        ui?.arePhoneOpen() === true ||
+        shops?.isPanelOpen === true ||
+        autohaus?.isPanelOpen === true ||
+        interiors?.isPanelOpen === true ||
+        interiors?.isDialogueOpen === true ||
+        npcs?.isDialogueOpen === true ||
+        flightSchool?.isPanelOpen === true ||
+        business?.isPanelOpen === true ||
+        minigames?.isOpen === true ||
+        military?.isPanelOpen === true ||
+        fence?.isPanelOpen === true ||
+        leisure?.isPanelOpen === true ||
+        photoMode?.active === true,
+      isInside: () => interiors?.isInside === true,
+      isTouch: () => ui?.isTouchVisible === true,
+      lowQuality: renderer.preset.name === 'low',
+    });
   };
 
   // Echte Stimmen (gemeinfreie LibriVox-Aufnahmen) und optionales KI-Gespräch (WebLLM/WebGPU).
@@ -5891,6 +5964,16 @@ async function boot(): Promise<void> {
       })),
       // Umland (ab v9.8): eigener Kartenfilter „Umland“.
       ...countrysideMapMarkers().map((m) => ({
+        x: m.x,
+        z: m.z,
+        color: m.color,
+        label: m.label,
+        category: m.category,
+        icon: m.icon,
+        sublabel: m.sublabel,
+      })),
+      // Wasser-Spielteil (ab v9.11): Bootsverleih, Stege, Tauchstelle.
+      ...WATERPLAY_MAP_MARKERS.map((m) => ({
         x: m.x,
         z: m.z,
         color: m.color,
@@ -7025,6 +7108,7 @@ async function boot(): Promise<void> {
       shifts: shifts?.getDebugState() ?? null,
       minigames: minigames?.getDebugState() ?? null,
       leisure: leisure?.getDebugState() ?? null,
+      watersport: waterSport?.getDebugState() ?? null,
       businesses: business?.getDebugState() ?? null,
       career: career?.getDebugState() ?? null,
       collections: collections?.getDebugState() ?? null,
@@ -7571,6 +7655,20 @@ async function boot(): Promise<void> {
       startRace: (raceId: 'boat' | 'air') => airwater?.startRace(raceId) ?? false,
       teleport: (x: number, y: number | null, z: number, heading = 0) => airwater?.teleportActive(x, y, z, heading) ?? false,
     },
+    watersport: {
+      getState: () => waterSport?.getDebugState() ?? null,
+      openRental: (id: string) => waterSport?.openRental(id) ?? false,
+      closeRental: () => waterSport?.closeRental(),
+      rent: (id: string) => waterSport?.rentBoatAction(id) ?? false,
+      buy: (id: string) => waterSport?.buyBoatAction(id) ?? false,
+      fish: () => waterSport?.fishAction() ?? 'idle',
+      pickup: () => waterSport?.pickupAction() ?? false,
+      deliver: () => waterSport?.deliverAction() ?? 0,
+      diveStart: () => waterSport?.startDiveAction() ?? false,
+      diveCollect: (id: string) => waterSport?.collectDiveItem(id) ?? false,
+      surface: () => waterSport?.surfaceDive(),
+      startRace: () => waterSport?.startRaceAction() ?? false,
+    },
     damageVehicle: (amount: number) => vehicles.damageActive(amount),
     getDayPhase,
     ui,
@@ -7651,6 +7749,8 @@ async function boot(): Promise<void> {
     career?.dispose();
     collections?.dispose();
     fence?.dispose();
+    waterSport?.dispose();
+    waterSport = null;
     leisure?.dispose();
     leisure = null;
     races?.dispose();
@@ -7715,6 +7815,7 @@ async function boot(): Promise<void> {
       void Promise.all([
         timed('collections', initCollections),
         timed('leisure', initLeisure),
+        timed('waterSport', initWaterSport),
         timed('interiors', initInteriors),
         timed('business', initBusiness),
         timed('christmas', initChristmas),
@@ -7731,6 +7832,7 @@ async function boot(): Promise<void> {
           // Zustände nachziehen, die während des Starts schon aus dem Spielstand kamen.
           collections?.syncFromSave();
           leisure?.syncFromSave();
+          waterSport?.syncFromSave();
           business?.syncFromSave();
           christmas?.syncFromSave();
           christmas?.setMode(christmasMode);
