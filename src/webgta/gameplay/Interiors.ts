@@ -105,6 +105,21 @@ import {
   type FurnitureItem,
   type FurnitureType,
 } from './furnitureData';
+import {
+  FRIDGE_HEAL,
+  SHOWER_HEAL,
+  SINK_HEAL,
+  applyFurnitureHeal,
+  breakInAlarm,
+  breakInHeat,
+  completeNeighborHelp,
+  festivalSpot,
+  isFestivalTime,
+  pickNeighborEvent,
+  registerRent,
+  type DrinkKind,
+  type NeighborEventDef,
+} from './homeLifeData';
 import { createFurnitureObject } from './furnitureRooms';
 import './safehouses.css';
 import {
@@ -169,6 +184,14 @@ export interface InteriorsOptions {
   getHours?(): number;
   /** Aktuelle Fahndungsstufe (für den KI-Prompt). */
   getWantedLevel?(): number;
+  /** Wohnungsalltag (ab v9.3): Getränk trinken -> Tempo-Bonus in main. */
+  onDrink?: (kind: DrinkKind) => void;
+  /** Wohnungsalltag (ab v9.3): Alarmanlage beim Einbruch -> Fahndung. */
+  onAlarmHeat?: (heat: number, reason: string) => void;
+  /** Wohnungsalltag (ab v9.3): Schreibtisch öffnet die Handy-Aufträge. */
+  openPhoneApp?: (app: 'missions') => void;
+  /** Wohnungsalltag (ab v9.3): aktueller Spieltag und Uhrzeit. */
+  getDay?: () => number;
 }
 
 interface RoomPalette {
@@ -1636,6 +1659,20 @@ export class Interiors {
   private nearSafehouseTv = false;
   private nearSafehouseKitchen = false;
   private nearSafehouseLamp = false;
+  private nearSafehouseShower = false;
+  private nearSafehouseSink = false;
+  private nearSafehouseFridge = false;
+  private nearSafehouseWardrobe = false;
+  private nearSafehouseKettle = false;
+  private nearSafehouseCoffee = false;
+  private nearSafehouseDesk = false;
+  private lockerMode: 'weapons' | 'outfit' = 'weapons';
+  /** Eingebrochen (nicht im Besitz): nur schauen, keine Möbel benutzen. */
+  private breakInSafehouse = false;
+  /** Nachbar-Ereignis: letzter Spieltag und aktive Hilfe-Aufgabe. */
+  private neighborEventDay = 0;
+  private festivalDay = 0;
+  private neighborHelp: { x: number; z: number; radius: number; reward: number; title: string } | null = null;
   private transition: {
     kind: 'enter' | 'leave';
     targetKind: 'interior' | 'safehouse' | 'garage';
@@ -1685,6 +1722,7 @@ export class Interiors {
   private readonly purchaseCashEl: HTMLSpanElement;
   private readonly purchaseMsgEl: HTMLParagraphElement;
   private readonly purchaseBuyBtn: HTMLButtonElement;
+  private readonly purchaseBreakBtn: HTMLButtonElement;
   private readonly purchaseCloseBtn: HTMLButtonElement;
 
   private readonly lockerEl: HTMLDivElement;
@@ -1842,7 +1880,8 @@ export class Interiors {
         <span class="wg-safehouse-panel__cash"></span>
       </div>
       <p class="wg-safehouse-panel__msg"></p>
-      <button type="button" class="wg-safehouse-buy">Kaufen</button>`;
+      <button type="button" class="wg-safehouse-buy">Kaufen</button>
+      <button type="button" class="wg-safehouse-break">Tür aufbrechen</button>`;
     options.root.appendChild(this.purchaseEl);
     this.purchaseTitleEl = this.purchaseEl.querySelector<HTMLDivElement>('.wg-safehouse-panel__title')!;
     this.purchaseSubEl = this.purchaseEl.querySelector<HTMLDivElement>('.wg-safehouse-panel__sub')!;
@@ -1851,7 +1890,13 @@ export class Interiors {
     this.purchaseCashEl = this.purchaseEl.querySelector<HTMLSpanElement>('.wg-safehouse-panel__cash')!;
     this.purchaseMsgEl = this.purchaseEl.querySelector<HTMLParagraphElement>('.wg-safehouse-panel__msg')!;
     this.purchaseBuyBtn = this.purchaseEl.querySelector<HTMLButtonElement>('.wg-safehouse-buy')!;
+    this.purchaseBreakBtn = this.purchaseEl.querySelector<HTMLButtonElement>('.wg-safehouse-break')!;
     this.purchaseCloseBtn = this.purchaseEl.querySelector<HTMLButtonElement>('.wg-safehouse-close')!;
+    this.purchaseBreakBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.breakIntoSafehouse();
+    });
     this.purchaseCloseBtn.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -2483,6 +2528,7 @@ export class Interiors {
         return;
       }
       if (owned) {
+        this.updateNeighborAtDoor(nearSafehouse, pos);
         this.showHint(touch ? `${nearSafehouse.name} betreten` : `E: ${nearSafehouse.name} betreten`);
         if (this.opts.input.wasPressed('interact') && !this.isPanelOpenInternal()) {
           this.enterSafehouse(nearSafehouse.id);
@@ -3112,12 +3158,20 @@ export class Interiors {
     const nearSpot = (spot: { x: number; z: number } | null, range: number): boolean =>
       spot !== null && Math.hypot(pos.x - spot.x, pos.z - spot.z) <= range;
     const idle = !this.lockerPanelOpen && !this.furniturePanelOpen;
+    const solid = idle && !this.breakInSafehouse;
     this.nearExit = Math.hypot(pos.x - 0, pos.z - (def.depth / 2 - 0.35)) <= 1.6;
-    this.nearSafehouseBed = idle && nearSpot(built.spots.bed, 2.1);
-    this.nearSafehouseTv = idle && nearSpot(built.spots.tv, 2.0);
-    this.nearSafehouseKitchen = idle && nearSpot(built.spots.kitchen, 2.1);
-    this.nearSafehouseLamp = idle && nearSpot(built.spots.lamp, 1.7);
-    this.nearSafehouseLocker = idle && Math.hypot(pos.x - built.locker.x, pos.z - built.locker.z) <= 1.55;
+    this.nearSafehouseBed = solid && nearSpot(built.spots.bed, 2.1);
+    this.nearSafehouseTv = solid && (nearSpot(built.spots.tv, 2.0) || (built.spots.tv !== null && nearSpot(built.spots.sofa, 1.9)));
+    this.nearSafehouseKitchen = solid && nearSpot(built.spots.kitchen, 2.1);
+    this.nearSafehouseLamp = solid && nearSpot(built.spots.lamp, 1.7);
+    this.nearSafehouseLocker = solid && Math.hypot(pos.x - built.locker.x, pos.z - built.locker.z) <= 1.55;
+    this.nearSafehouseShower = solid && nearSpot(built.spots.shower, 1.8);
+    this.nearSafehouseSink = solid && nearSpot(built.spots.sink, 1.6);
+    this.nearSafehouseFridge = solid && nearSpot(built.spots.fridge, 1.8);
+    this.nearSafehouseWardrobe = solid && (nearSpot(built.spots.wardrobe, 1.9) || nearSpot(built.spots.dresser, 1.8));
+    this.nearSafehouseKettle = solid && nearSpot(built.spots.kettle, 1.5);
+    this.nearSafehouseCoffee = solid && nearSpot(built.spots.coffee, 1.5);
+    this.nearSafehouseDesk = solid && nearSpot(built.spots.desk, 1.9);
 
     const touch = this.isTouchUi();
     this.exitBtn.classList.toggle('is-touch', touch);
@@ -3125,6 +3179,7 @@ export class Interiors {
     const panelOpen = this.lockerPanelOpen || this.furniturePanelOpen;
     if (this.exitBtn.hidden !== panelOpen) this.exitBtn.hidden = panelOpen;
     if (this.furnBtn.hidden !== this.lockerPanelOpen) this.furnBtn.hidden = this.lockerPanelOpen;
+    if (this.breakInSafehouse) this.furnBtn.hidden = true;
     const furnLabel = this.furniturePanelOpen ? 'Fertig' : 'Einrichten';
     if (this.furnBtn.textContent !== furnLabel) this.furnBtn.textContent = furnLabel;
 
@@ -3134,7 +3189,9 @@ export class Interiors {
     }
 
     if (this.nearSafehouseLocker) {
-      this.showHint(touch ? 'Kleiderschrank & Waffe' : 'E: Kleiderschrank/Waffenschrank (Outfit, Waffe, Deko)');
+      this.showHint(touch ? 'Waffenschrank' : 'E: Waffenschrank (Waffe wechseln, Deko)');
+    } else if (this.nearSafehouseWardrobe) {
+      this.showHint(touch ? 'Kleiderschrank · Outfit' : 'E: Kleiderschrank/Ankleide (Outfit wechseln)');
     } else if (this.nearSafehouseBed) {
       this.showHint(touch ? 'Schlafen (bis 8:00)' : 'E: Schlafen bis 8:00 Uhr (heilt, Fahndung sinkt)');
     } else if (this.nearSafehouseTv) {
@@ -3147,8 +3204,20 @@ export class Interiors {
             ? 'E: Fernseher ausschalten'
             : 'E: Fernseher einschalten (Nachrichten)',
       );
+    } else if (this.nearSafehouseFridge) {
+      this.showHint(touch ? 'Kühlschrank: essen (+Leben)' : `E: Essen aus dem Kühlschrank (+${FRIDGE_HEAL} Leben)`);
     } else if (this.nearSafehouseKitchen) {
       this.showHint(touch ? 'Essen (+Leben)' : 'E: Essen aus der Küche (+30 Leben)');
+    } else if (this.nearSafehouseShower) {
+      this.showHint(touch ? 'Duschen (+Leben)' : `E: Duschen (+${SHOWER_HEAL} Leben)`);
+    } else if (this.nearSafehouseSink) {
+      this.showHint(touch ? 'Waschen (+Leben)' : `E: Hände waschen (+${SINK_HEAL} Leben)`);
+    } else if (this.nearSafehouseKettle) {
+      this.showHint(touch ? 'Tee kochen (Tempo-Bonus)' : 'E: Tee kochen (+Tempo für kurze Zeit)');
+    } else if (this.nearSafehouseCoffee) {
+      this.showHint(touch ? 'Kaffee (Tempo-Bonus)' : 'E: Kaffee kochen (+Tempo für kurze Zeit)');
+    } else if (this.nearSafehouseDesk) {
+      this.showHint(touch ? 'Schreibtisch: Handy-Aufträge' : 'E: Schreibtisch – Handy-Aufträge ansehen');
     } else if (this.nearSafehouseLamp) {
       this.showHint(
         touch
@@ -3168,13 +3237,20 @@ export class Interiors {
     if (this.opts.input.wasPressed('interact')) this.triggerSafehouseAction();
   }
 
-  /** Eine Aktion in der Wohnung auslösen (Waffenschrank, Bett, TV, Küche, Lampe, Ausgang). */
+  /** Eine Aktion in der Wohnung auslösen (Möbel mit Funktion, Ausgang). */
   private triggerSafehouseAction(): void {
     if (!this.currentSafehouseDef) return;
-    if (this.nearSafehouseLocker) this.openLockerPanel();
+    if (this.nearSafehouseLocker) this.openLockerPanel('weapons');
+    else if (this.nearSafehouseWardrobe) this.openLockerPanel('outfit');
     else if (this.nearSafehouseBed) this.sleepInSafehouse();
     else if (this.nearSafehouseTv) this.toggleSafehouseTv();
+    else if (this.nearSafehouseFridge) this.eatFromFridge();
     else if (this.nearSafehouseKitchen) this.eatFromSafehouseKitchen();
+    else if (this.nearSafehouseShower) this.drinkOrHeal('shower');
+    else if (this.nearSafehouseSink) this.drinkOrHeal('sink');
+    else if (this.nearSafehouseKettle) this.drinkFromHome('kettle');
+    else if (this.nearSafehouseCoffee) this.drinkFromHome('coffee');
+    else if (this.nearSafehouseDesk) this.useHomeDesk();
     else if (this.nearSafehouseLamp) this.toggleSafehouseLamp();
     else if (this.nearExit) this.leave();
   }
@@ -3246,6 +3322,14 @@ export class Interiors {
     this.nearSafehouseTv = false;
     this.nearSafehouseKitchen = false;
     this.nearSafehouseLamp = false;
+    this.nearSafehouseShower = false;
+    this.nearSafehouseSink = false;
+    this.nearSafehouseFridge = false;
+    this.nearSafehouseWardrobe = false;
+    this.nearSafehouseKettle = false;
+    this.nearSafehouseCoffee = false;
+    this.nearSafehouseDesk = false;
+    this.breakInSafehouse = false;
     this.exitBtn.hidden = true;
     this.furnBtn.hidden = true;
     this.bannerEl.hidden = true;
@@ -3309,6 +3393,100 @@ export class Interiors {
       tone: 'success',
       durationMs: 3000,
     });
+  }
+
+  /** Nachbar-Ereignis an der eigenen Wohnungstür (ab v9.3): höchstens eines je Spieltag. */
+  private updateNeighborAtDoor(def: SafehouseDef, pos: { x: number; z: number }): void {
+    const day = this.opts.getDay?.() ?? 1;
+    const hours = this.opts.getHours?.() ?? 12;
+    const homeLife = this.opts.save.state.homeLife;
+
+    // Hilfe-Aufgabe abschließen, sobald der Spieler am Ziel ist.
+    if (this.neighborHelp) {
+      const help = this.neighborHelp;
+      if (Math.hypot(pos.x - help.x, pos.z - help.z) <= help.radius) {
+        this.completeHelpTask();
+      }
+    }
+
+    // Nachbarschaftsfest im Hof: einmal je Festtag etwas essen.
+    if (isFestivalTime(day, hours) && this.festivalDay !== day) {
+      const spot = festivalSpot(def);
+      if (Math.hypot(pos.x - spot.x, pos.z - spot.z) <= 4.5) {
+        this.festivalDay = day;
+        const controller = this.opts.player.controller;
+        const result = applyFurnitureHeal(controller.health, 15);
+        if (result.healed > 0) {
+          controller.heal(result.healed);
+          this.opts.save.updatePlayer({ health: controller.health });
+        }
+        this.opts.bus.emit('onNotification', {
+          text: 'Nachbarschaftsfest im Hof: leckeres Essen und gute Gesellschaft (+15 Leben).',
+          tone: 'success',
+          durationMs: 3200,
+        });
+        return;
+      }
+    }
+
+    if (this.neighborEventDay === day) return;
+    const built = this.safehouseBuilt.get(def.id);
+    const tvOn = built?.tvOn === true;
+    const event: NeighborEventDef | null = pickNeighborEvent(day, hours, { tvOn }, def);
+    this.neighborEventDay = day;
+    if (!event) return;
+    this.opts.save.updateHomeLife({ ...homeLife, lastEventDay: day });
+    this.handleNeighborEvent(event, def);
+  }
+
+  private handleNeighborEvent(event: NeighborEventDef, def: SafehouseDef): void {
+    const neighbor = event.neighbor;
+    switch (event.kind) {
+      case 'noise': {
+        const built = this.safehouseBuilt.get(def.id);
+        if (built?.tvOn) applySafehouseTv(built, false);
+        this.opts.bus.emit('onNotification', {
+          text: `${neighbor} beschwert sich über den Lärm! Der Fernseher ist aus. Nachts leise sein, sonst kommt die Polizei.`,
+          tone: 'warning',
+          durationMs: 4200,
+        });
+        break;
+      }
+      case 'festival': {
+        const spot = festivalSpot(def);
+        this.opts.bus.emit('onNotification', {
+          text: `${neighbor}: Nachbarschaftsfest im Hof! Komm vorbei (Hof bei ${Math.round(spot.x)} / ${Math.round(spot.z)}).`,
+          tone: 'info',
+          durationMs: 4200,
+        });
+        break;
+      }
+      case 'help': {
+        if (event.help) {
+          const target = { x: def.doorX + event.help.offsetX, z: def.doorZ + event.help.offsetZ };
+          this.neighborHelp = {
+            x: target.x,
+            z: target.z,
+            radius: event.help.radius,
+            reward: event.help.reward,
+            title: event.help.title,
+          };
+          this.opts.bus.emit('onNotification', {
+            text: `${neighbor} bittet um Hilfe: ${event.help.title} – ${event.help.description} (+${event.help.reward} $)`,
+            tone: 'info',
+            durationMs: 5200,
+          });
+        }
+        break;
+      }
+      default:
+        this.opts.bus.emit('onNotification', {
+          text: `${neighbor} klopft: ${event.text}`,
+          tone: 'info',
+          durationMs: 3200,
+        });
+        break;
+    }
   }
 
   // ------------------------------------------------------------ Einrichtung (v6.3)
@@ -3728,6 +3906,70 @@ export class Interiors {
     });
   }
 
+  /** Möbel-Heilung (Kühlschrank, Dusche, Waschbecken) anwenden. */
+  private healFromFurniture(amount: number, label: string, verb: string): void {
+    const controller = this.opts.player.controller;
+    const result = applyFurnitureHeal(controller.health, amount);
+    if (result.healed <= 0) {
+      this.opts.bus.emit('onNotification', { text: `Du bist schon voll ausgeruht – ${label} bringt nichts mehr.`, tone: 'info', durationMs: 1800 });
+      return;
+    }
+    controller.heal(result.healed);
+    this.opts.save.updatePlayer({ health: controller.health });
+    this.opts.save.save('safehouse');
+    this.opts.bus.emit('onNotification', { text: `${label}: +${result.healed} Leben (${verb})`, tone: 'success', durationMs: 2000 });
+  }
+
+  /** Kühlschrank: Mahlzeit essen heilt bis zu 35 Leben. */
+  private eatFromFridge(): void {
+    this.healFromFurniture(FRIDGE_HEAL, 'Kühlschrank', 'gegessen');
+  }
+
+  /** Dusche oder Waschbecken: kleine Heilung. */
+  private drinkOrHeal(kind: 'shower' | 'sink'): void {
+    if (kind === 'shower') this.healFromFurniture(SHOWER_HEAL, 'Dusche', 'erfrischt');
+    else this.healFromFurniture(SINK_HEAL, 'Waschbecken', 'gewaschen');
+  }
+
+  /** Wasserkocher/Kaffeemaschine: Tempo-Bonus in main setzen. */
+  private drinkFromHome(kind: DrinkKind): void {
+    const label = kind === 'coffee' ? 'Kaffee' : 'Tee';
+    if (!this.opts.onDrink) {
+      this.opts.bus.emit('onNotification', { text: `${label} gekocht – Tempo-Bonus aktiv.`, tone: 'success', durationMs: 1900 });
+      return;
+    }
+    this.opts.onDrink(kind);
+  }
+
+  /** Schreibtisch: Handy-Aufträge öffnen (Missionen/Jobs). */
+  private useHomeDesk(): void {
+    if (this.opts.openPhoneApp) {
+      this.closeLockerPanel();
+      this.opts.openPhoneApp('missions');
+      this.opts.bus.emit('onNotification', { text: 'Schreibtisch: Handy-Aufträge geöffnet.', tone: 'info', durationMs: 2000 });
+      return;
+    }
+    this.opts.bus.emit('onNotification', { text: 'Am Schreibtisch: Prüfe deine Aufträge im Handy.', tone: 'info', durationMs: 2200 });
+  }
+
+  /** Nachbar-Hilfe erledigt: Belohnung auszahlen. */
+  private completeHelpTask(): void {
+    const help = this.neighborHelp;
+    if (!help) return;
+    this.neighborHelp = null;
+    const controller = this.opts.player.controller;
+    controller.addCash(help.reward);
+    this.opts.save.updatePlayer({ cash: controller.cash });
+    this.opts.save.updateHomeLife(completeNeighborHelp(this.opts.save.state.homeLife, help.reward));
+    this.opts.save.save('safehouse');
+    this.opts.bus.emit('onCashTransaction', { label: `Nachbarhilfe: ${help.title}`, amount: help.reward, kind: 'reward' });
+    this.opts.bus.emit('onNotification', {
+      text: `Nachbarhilfe erledigt: +${help.reward} $ Trinkgeld`,
+      tone: 'success',
+      durationMs: 2600,
+    });
+  }
+
   /** Lampe: Licht im Raum an- oder ausschalten. */
   private toggleSafehouseLamp(): void {
     const def = this.currentSafehouseDef;
@@ -3782,6 +4024,32 @@ export class Interiors {
     if (this.purchaseSafehouseDef || this.purchaseGarageDef) this.renderPurchasePanel();
   }
 
+  /** Tür aufbrechen (nicht im Besitz): Einbruch, evtl. Alarmanlage, Nachbar ruft Polizei. */
+  private breakIntoSafehouse(): void {
+    const def = this.purchaseSafehouseDef;
+    if (!def) return;
+    const alarm = breakInAlarm(def);
+    this.closePurchasePanel();
+    this.sfx.playBuildingDoor(true);
+    if (alarm) {
+      this.opts.bus.emit('onNotification', {
+        text: `Tür aufgebrochen! Die Alarmanlage heult – die Nachbarin ruft die Polizei (${def.name}).`,
+        tone: 'warning',
+        durationMs: 4200,
+      });
+      this.opts.onAlarmHeat?.(breakInHeat(def), `Einbruch: Alarmanlage ${def.name}`);
+    } else {
+      this.opts.bus.emit('onNotification', {
+        text: `Tür aufgebrochen (${def.name}). Schnell wieder raus, bevor jemand kommt.`,
+        tone: 'warning',
+        durationMs: 3600,
+      });
+    }
+    this.breakInSafehouse = true;
+    this.performEnterSafehouse(def);
+    this.furnBtn.hidden = true;
+  }
+
   private openPurchasePanel(def: SafehouseDef): void {
     if (this.opts.save.ownsSafehouse(def.id)) {
       this.enterSafehouse(def.id);
@@ -3789,6 +4057,7 @@ export class Interiors {
     }
     this.purchaseSafehouseDef = def;
     this.purchaseEl.hidden = false;
+    this.purchaseBreakBtn.hidden = false;
     this.purchaseMsgEl.textContent = '';
     this.purchaseMsgEl.className = 'wg-safehouse-panel__msg';
     this.renderPurchasePanel();
@@ -3845,6 +4114,8 @@ export class Interiors {
     }
     this.opts.save.updatePlayer({ cash: controller.cash });
     this.opts.save.addOwnedSafehouse(result.id);
+    const day = this.opts.getDay?.() ?? 1;
+    this.opts.save.updateHomeLife(registerRent(this.opts.save.state.homeLife, result.id, day));
     this.opts.save.save('safehouse');
     this.refreshSafehouseUi();
     this.closePurchasePanel();
@@ -3864,6 +4135,7 @@ export class Interiors {
     this.purchaseSafehouseDef = null;
     this.purchaseGarageDef = def;
     this.purchaseEl.hidden = false;
+    this.purchaseBreakBtn.hidden = true;
     this.purchaseMsgEl.textContent = '';
     this.purchaseMsgEl.className = 'wg-safehouse-panel__msg';
     this.renderGaragePurchasePanel();
@@ -3934,19 +4206,33 @@ export class Interiors {
     this.purchaseEl.hidden = true;
   }
 
-  private openLockerPanel(): void {
+  private openLockerPanel(mode: 'weapons' | 'outfit' = 'weapons'): void {
     if (!this.currentSafehouseDef) return;
     const built = this.safehouseBuilt.get(this.currentSafehouseDef.id);
     if (!built) return;
+    this.lockerMode = mode;
     this.lockerPanelOpen = true;
     this.lockerEl.hidden = false;
     this.lockerMsgEl.textContent = '';
     this.lockerMsgEl.className = 'wg-safehouse-panel__msg';
+    const titleEl = this.lockerEl.querySelector<HTMLDivElement>('.wg-safehouse-panel__title');
+    const subEl = this.lockerEl.querySelector<HTMLDivElement>('.wg-safehouse-panel__sub');
+    if (titleEl) titleEl.textContent = mode === 'weapons' ? 'Waffenschrank' : 'Kleiderschrank';
+    if (subEl) {
+      subEl.textContent =
+        mode === 'weapons'
+          ? 'Waffe wechseln (nur hier) · Deko'
+          : 'Outfit wechseln an Kleiderschrank oder Ankleide';
+    }
     this.renderLockerPanel(built);
     this.hideHint();
   }
 
   private renderLockerPanel(built: BuiltSafehouse): void {
+    const weaponsMode = this.lockerMode === 'weapons';
+    this.lockerBodyEl.hidden = !weaponsMode;
+    this.lockerDecoBtn.hidden = !weaponsMode;
+    this.lockerOutfitsEl.hidden = weaponsMode;
     const weapons = this.opts.save.state.weapons.owned;
     const active = this.opts.player.combat.weaponId;
     const names: Record<string, string> = {
@@ -3970,7 +4256,7 @@ export class Interiors {
       fragment.appendChild(btn);
     }
     this.lockerBodyEl.replaceChildren(fragment);
-    // Kleiderschrank: Outfits für die Spielfigur (v3.2).
+    // Kleiderschrank/Ankleide (v9.3): nur hier Outfits wechseln; Waffen nur am Waffenschrank.
     const currentOutfit = outfitById(this.opts.save.outfit).id;
     const outfitFragment = document.createDocumentFragment();
     const outfitTitle = document.createElement('div');
@@ -4009,6 +4295,7 @@ export class Interiors {
     this.renderLockerPanel(built);
     this.lockerMsgEl.textContent = `Outfit: ${outfitById(id).name}`;
     this.lockerMsgEl.className = 'wg-safehouse-panel__msg is-ok';
+    this.opts.bus.emit('onNotification', { text: `Outfit gewechselt: ${outfitById(id).name}`, tone: 'info', durationMs: 1800 });
   }
 
   private equipFromLocker(weaponId: string): void {

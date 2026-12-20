@@ -22,7 +22,15 @@ export type FurnitureType =
   | 'tv'
   | 'plant'
   | 'poster'
-  | 'kitchen';
+  | 'kitchen'
+  | 'shower'
+  | 'sink'
+  | 'fridge'
+  | 'wardrobe'
+  | 'dresser'
+  | 'kettle'
+  | 'coffeeMachine'
+  | 'desk';
 
 export interface FurnitureColor {
   id: string;
@@ -210,6 +218,109 @@ export const FURNITURE_DEFS: readonly FurnitureDef[] = [
       { id: 'weiss', label: 'Weiß', hex: '#e8e4dc' },
       { id: 'schwarz', label: 'Schwarz', hex: '#22252b' },
       { id: 'holz', label: 'Holz', hex: '#8a5a36' },
+    ],
+  },
+  {
+    type: 'shower',
+    name: 'Dusche',
+    price: 380,
+    width: 1.0,
+    depth: 1.0,
+    height: 2.1,
+    colors: [
+      { id: 'weiss', label: 'Weiß', hex: '#eef1f3' },
+      { id: 'silber', label: 'Silber', hex: '#b8bec6' },
+      { id: 'schwarz', label: 'Schwarz', hex: '#22252b' },
+    ],
+  },
+  {
+    type: 'sink',
+    name: 'Waschbecken',
+    price: 160,
+    width: 0.6,
+    depth: 0.45,
+    height: 0.85,
+    colors: [
+      { id: 'weiss', label: 'Weiß', hex: '#eef1f3' },
+      { id: 'schwarz', label: 'Schwarz', hex: '#22252b' },
+      { id: 'holz', label: 'Holz', hex: '#8a5a36' },
+    ],
+  },
+  {
+    type: 'fridge',
+    name: 'Kühlschrank',
+    price: 450,
+    width: 0.7,
+    depth: 0.7,
+    height: 1.85,
+    colors: [
+      { id: 'silber', label: 'Silber', hex: '#b8bec6' },
+      { id: 'weiss', label: 'Weiß', hex: '#eef1f3' },
+      { id: 'schwarz', label: 'Schwarz', hex: '#22252b' },
+    ],
+  },
+  {
+    type: 'wardrobe',
+    name: 'Kleiderschrank',
+    price: 340,
+    width: 1.2,
+    depth: 0.6,
+    height: 2.05,
+    colors: [
+      { id: 'eiche', label: 'Eiche', hex: '#8a5a36' },
+      { id: 'weiss', label: 'Weiß', hex: '#e8e4dc' },
+      { id: 'schwarz', label: 'Schwarz', hex: '#22252b' },
+    ],
+  },
+  {
+    type: 'dresser',
+    name: 'Ankleide',
+    price: 260,
+    width: 1.0,
+    depth: 0.5,
+    height: 1.1,
+    colors: [
+      { id: 'eiche', label: 'Eiche', hex: '#8a5a36' },
+      { id: 'weiss', label: 'Weiß', hex: '#e8e4dc' },
+      { id: 'schwarz', label: 'Schwarz', hex: '#22252b' },
+    ],
+  },
+  {
+    type: 'kettle',
+    name: 'Wasserkocher',
+    price: 65,
+    width: 0.35,
+    depth: 0.35,
+    height: 0.32,
+    colors: [
+      { id: 'silber', label: 'Silber', hex: '#b8bec6' },
+      { id: 'schwarz', label: 'Schwarz', hex: '#22252b' },
+    ],
+  },
+  {
+    type: 'coffeeMachine',
+    name: 'Kaffeemaschine',
+    price: 190,
+    width: 0.4,
+    depth: 0.4,
+    height: 0.45,
+    colors: [
+      { id: 'schwarz', label: 'Schwarz', hex: '#22252b' },
+      { id: 'silber', label: 'Silber', hex: '#b8bec6' },
+      { id: 'rot', label: 'Rot', hex: '#b8433c' },
+    ],
+  },
+  {
+    type: 'desk',
+    name: 'Schreibtisch',
+    price: 300,
+    width: 1.4,
+    depth: 0.7,
+    height: 0.78,
+    colors: [
+      { id: 'eiche', label: 'Eiche', hex: '#8a5a36' },
+      { id: 'schwarz', label: 'Schwarz', hex: '#22252b' },
+      { id: 'weiss', label: 'Weiß', hex: '#e8e4dc' },
     ],
   },
 ];
@@ -480,6 +591,14 @@ export function defaultFurnitureLayout(id: SafehouseId): FurnitureItem[] {
         defaultItem(id, 'rug', 'grau', 0.4, 0.6),
         defaultItem(id, 'shelf', 'eiche', 2.5, 3.05),
         defaultItem(id, 'poster', 'blau', -1.2, -3.38),
+        defaultItem(id, 'desk', 'eiche', -1.15, -3.05),
+        defaultItem(id, 'fridge', 'silber', 4.0, -1.4),
+        defaultItem(id, 'shower', 'weiss', -3.9, 0.9),
+        defaultItem(id, 'sink', 'weiss', 4.15, 0, Math.PI / 2),
+        defaultItem(id, 'wardrobe', 'eiche', 4.1, 2.0, Math.PI / 2),
+        defaultItem(id, 'dresser', 'eiche', -4.1, -2.0, Math.PI / 2),
+        defaultItem(id, 'kettle', 'silber', 4.1, 0.85),
+        defaultItem(id, 'coffeeMachine', 'schwarz', -4.05, 1.9),
       ];
     case 'wohnung-lagune':
       return [
@@ -493,6 +612,14 @@ export function defaultFurnitureLayout(id: SafehouseId): FurnitureItem[] {
         defaultItem(id, 'plant', 'gruen', -0.8, -4.1),
         defaultItem(id, 'shelf', 'eiche', 0.8, 4.15),
         defaultItem(id, 'poster', 'blau', -5.2, -4.38),
+        defaultItem(id, 'desk', 'eiche', -2.6, -4.05),
+        defaultItem(id, 'fridge', 'silber', 4.2, -4.05),
+        defaultItem(id, 'shower', 'weiss', -5.8, 2.5),
+        defaultItem(id, 'sink', 'weiss', -6.2, 0, Math.PI / 2),
+        defaultItem(id, 'wardrobe', 'eiche', 6.1, -1.5, Math.PI / 2),
+        defaultItem(id, 'dresser', 'eiche', 6.15, -3.5, Math.PI / 2),
+        defaultItem(id, 'kettle', 'silber', 6.0, 3.4),
+        defaultItem(id, 'coffeeMachine', 'schwarz', 5.2, -4.05),
       ];
     case 'penthouse-heights':
     default:
@@ -508,6 +635,14 @@ export function defaultFurnitureLayout(id: SafehouseId): FurnitureItem[] {
         defaultItem(id, 'plant', 'gruen', 8.0, -5.8),
         defaultItem(id, 'shelf', 'schwarz', 4.6, 5.9),
         defaultItem(id, 'poster', 'pink', -1.5, -6.38),
+        defaultItem(id, 'desk', 'eiche', -0.8, -6.05),
+        defaultItem(id, 'fridge', 'silber', -1.9, -6.05),
+        defaultItem(id, 'shower', 'weiss', -8.0, 2.0),
+        defaultItem(id, 'sink', 'weiss', -8.65, 0, Math.PI / 2),
+        defaultItem(id, 'wardrobe', 'eiche', 8.6, -1.5, Math.PI / 2),
+        defaultItem(id, 'dresser', 'eiche', 8.65, -4.0, Math.PI / 2),
+        defaultItem(id, 'kettle', 'silber', 8.4, 3.0),
+        defaultItem(id, 'coffeeMachine', 'schwarz', 4.0, -6.05),
       ];
   }
 }

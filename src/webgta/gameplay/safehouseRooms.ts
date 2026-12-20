@@ -27,6 +27,15 @@ export interface SafehouseFurnitureSpots {
   tv: { x: number; z: number } | null;
   kitchen: { x: number; z: number } | null;
   lamp: { x: number; z: number } | null;
+  sofa: { x: number; z: number } | null;
+  shower: { x: number; z: number } | null;
+  sink: { x: number; z: number } | null;
+  fridge: { x: number; z: number } | null;
+  wardrobe: { x: number; z: number } | null;
+  dresser: { x: number; z: number } | null;
+  kettle: { x: number; z: number } | null;
+  coffee: { x: number; z: number } | null;
+  desk: { x: number; z: number } | null;
 }
 
 export interface BuiltSafehouse {
@@ -461,7 +470,10 @@ export function buildSafehouseRoom(def: SafehouseDef): BuiltSafehouse {
     scene,
     colliders,
     baseColliders: colliders.map((box) => ({ ...box })),
-    spots: { bed: null, tv: null, kitchen: null, lamp: null },
+    spots: {
+      bed: null, tv: null, kitchen: null, lamp: null, sofa: null, shower: null, sink: null,
+      fridge: null, wardrobe: null, dresser: null, kettle: null, coffee: null, desk: null,
+    },
     furnitureGroup,
     selectionRing,
     furniture: [],
@@ -498,7 +510,10 @@ export function updateSafehouseFurniture(
   built.furniture = items.map((item) => ({ ...item }));
   built.colliders.length = 0;
   for (const box of built.baseColliders) built.colliders.push({ ...box });
-  const spots: SafehouseFurnitureSpots = { bed: null, tv: null, kitchen: null, lamp: null };
+  const spots: SafehouseFurnitureSpots = {
+    bed: null, tv: null, kitchen: null, lamp: null, sofa: null, shower: null, sink: null,
+    fridge: null, wardrobe: null, dresser: null, kettle: null, coffee: null, desk: null,
+  };
   for (const item of built.furniture) {
     const object = buildFurnitureFromItem(item);
     built.furnitureGroup.add(object);
@@ -511,6 +526,15 @@ export function updateSafehouseFurniture(
     if (item.type === 'tv' && !spots.tv) spots.tv = { x: item.x, z: item.z };
     if (item.type === 'kitchen' && !spots.kitchen) spots.kitchen = { x: item.x, z: item.z };
     if (item.type === 'lamp' && !spots.lamp) spots.lamp = { x: item.x, z: item.z };
+    if (item.type === 'sofa' && !spots.sofa) spots.sofa = { x: item.x, z: item.z };
+    if (item.type === 'shower' && !spots.shower) spots.shower = { x: item.x, z: item.z };
+    if (item.type === 'sink' && !spots.sink) spots.sink = { x: item.x, z: item.z };
+    if (item.type === 'fridge' && !spots.fridge) spots.fridge = { x: item.x, z: item.z };
+    if (item.type === 'wardrobe' && !spots.wardrobe) spots.wardrobe = { x: item.x, z: item.z };
+    if (item.type === 'dresser' && !spots.dresser) spots.dresser = { x: item.x, z: item.z };
+    if (item.type === 'kettle' && !spots.kettle) spots.kettle = { x: item.x, z: item.z };
+    if (item.type === 'coffeeMachine' && !spots.coffee) spots.coffee = { x: item.x, z: item.z };
+    if (item.type === 'desk' && !spots.desk) spots.desk = { x: item.x, z: item.z };
   }
   built.spots = spots;
   if (built.tvOn) applySafehouseTv(built, true);

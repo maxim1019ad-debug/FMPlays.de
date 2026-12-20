@@ -21,6 +21,7 @@ import { INTERIORS } from '../gameplay/interiorData';
 import { NPCS, getNpcById } from '../npc/npcData';
 import { renderCareerPhoneApp } from '../career/CareerUi';
 import { renderDailyPhoneApp } from '../daily/dailyPhoneUi';
+import { renderHomePhoneApp, type HomePhoneAction, type HomePhoneResult } from '../gameplay/homeLifePhoneUi';
 import type { CollectionMapArea } from '../collections/collectionData';
 import { searchRadiusForLevel } from '../police/gtaSearch';
 import { VEHICLE_SPECS } from '../vehicle/vehicleData';
@@ -338,6 +339,8 @@ export interface PhoneUiOptions {
   /** Handy-App „Polizei“ (ab v8.9): Modell und Touch-Aktionen. */
   getPoliceDailyModel?(): PhonePoliceModel | null;
   onPoliceAction?(action: PhonePoliceAction): { ok: boolean; message?: string } | void;
+  /** Handy-App „Wohnung“ (ab v9.3): Miete zahlen, Zuhause wählen, Umzug, Alarmanlage. */
+  onHomeAction?(action: HomePhoneAction): HomePhoneResult;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -358,6 +361,7 @@ const PHONE_HOME_ORDER: readonly PhoneAppId[] = [
   'map',
   'missions',
   'daily',
+  'home',
   'messages',
   'car',
   'gangs',
@@ -1124,6 +1128,15 @@ export class PhoneUi {
         break;
       case 'daily':
         content.appendChild(renderDailyPhoneApp(this.save.state));
+        break;
+      case 'home':
+        content.appendChild(
+          renderHomePhoneApp(this.save.state, (action) => {
+            const result = this.opts.onHomeAction?.(action) ?? { ok: false, message: 'Nicht verfügbar' };
+            if (result.ok) this.render();
+            return result;
+          }),
+        );
         break;
       case 'album': {
         const album = this.opts.renderCollectionPhone?.() ?? null;

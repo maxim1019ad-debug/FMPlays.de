@@ -33,6 +33,10 @@ export interface SafehouseDef {
   width: number;
   depth: number;
   height: number;
+  /** Wohnfläche in Quadratmetern (ab v9.3). */
+  sqm: number;
+  /** Miete je Spieltag in Dollar (ab v9.3). */
+  rent: number;
 }
 
 /** Abstand vor der Tür, an dem der Spieler nach dem Verlassen bzw. Respawn steht. */
@@ -63,6 +67,8 @@ export const SAFEHOUSES: readonly SafehouseDef[] = [
     width: 9,
     depth: 7,
     height: 2.9,
+    sqm: 63,
+    rent: 18,
   },
   {
     id: 'wohnung-lagune',
@@ -82,6 +88,8 @@ export const SAFEHOUSES: readonly SafehouseDef[] = [
     width: 13,
     depth: 9,
     height: 3.4,
+    sqm: 117,
+    rent: 55,
   },
   {
     id: 'penthouse-heights',
@@ -101,6 +109,8 @@ export const SAFEHOUSES: readonly SafehouseDef[] = [
     width: 18,
     depth: 13,
     height: 4.2,
+    sqm: 234,
+    rent: 140,
   },
 ];
 

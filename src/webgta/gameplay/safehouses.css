@@ -546,3 +546,22 @@
   font-size: 12px;
   color: #b8cbe0;
 }
+
+/* Tür aufbrechen (v9.3): Einbruch im Kaufpanel. */
+.wg-safehouse-break {
+  margin-top: 8px;
+  width: 100%;
+  min-height: 42px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 107, 107, 0.6);
+  background: rgba(120, 30, 30, 0.45);
+  color: #ffd0c8;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.wg-safehouse-break[hidden] {
+  display: none;
+}

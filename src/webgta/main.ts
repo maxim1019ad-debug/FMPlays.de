@@ -184,6 +184,21 @@ import {
   reduceWantedAfterSleep,
   safehouseExitPosition,
 } from './gameplay/safehouseData';
+import {
+  applyDrinkBuff,
+  buffSpeedMultiplier,
+  buyAlarm,
+  hasAlarm,
+  payRent,
+  planMove,
+  registerRent,
+  resolveBurglary,
+  rollBurglaryDay,
+  settleRentDay,
+  tickBuff,
+  type HomeLifeSave,
+} from './gameplay/homeLifeData';
+import type { HomePhoneAction, HomePhoneResult } from './gameplay/homeLifePhoneUi';
 import { GARAGES, garageGate, taxiPriceForDistance } from './gameplay/garageData';
 import { outfitById, type OutfitId } from './player/outfits';
 import { AppearanceSystem, type AppearanceShopKind } from './appearance/AppearanceSystem';
@@ -1207,8 +1222,131 @@ async function boot(): Promise<void> {
       dailyBikePendingM -= whole;
       dailyRecord('bikeMeters', whole);
     }
+    homeDayTick();
   };
   resetDailyTracking();
+
+  // ---------------------------------------------------------------- Wohnungsalltag (v9.3)
+  let homeDayProcessed = 0;
+
+  /** Tageswechsel: Miete abbuchen/Mahnung aussprechen, danach Einbruch prüfen. */
+  const homeDayTick = (): void => {
+    const day = currentDay();
+    if (homeDayProcessed === day) return;
+    homeDayProcessed = day;
+    const owned = save.state.safehouses.owned;
+    let homeLife: HomeLifeSave = save.state.homeLife;
+    for (const id of owned) homeLife = registerRent(homeLife, id, day);
+    const settlement = settleRentDay(homeLife, owned, player.controller.cash, day);
+    let changed = false;
+    if (settlement.cash !== player.controller.cash) {
+      player.controller.addCash(settlement.cash - player.controller.cash);
+      save.updatePlayer({ cash: player.controller.cash });
+      changed = true;
+    }
+    if (settlement.owned.length !== owned.length) {
+      save.setOwnedSafehouses(settlement.owned, save.state.safehouses.last);
+      changed = true;
+    }
+    save.updateHomeLife(settlement.save);
+    for (const ev of settlement.events) {
+      const def = SAFEHOUSE_BY_ID[ev.id];
+      if (ev.type === 'mahnung') {
+        bus.emit('onNotification', {
+          text: `Miete für ${def.name} offen (${ev.amount} $): Mahnung! Letzter Spieltag: Spieltag ${ev.lastDay}. Zahle im Handy unter „Wohnung“.`,
+          tone: 'warning',
+          durationMs: 5200,
+        });
+        changed = true;
+      } else if (ev.type === 'evicted') {
+        save.resetFurnitureLayout(ev.id);
+        bus.emit('onNotification', {
+          text: `Rauswurf: ${def.name} wurde wegen offener Miete geräumt. Die Möbel sind weg.`,
+          tone: 'warning',
+          durationMs: 5200,
+        });
+        changed = true;
+      }
+    }
+    if (changed) ui?.phoneUi?.refresh();
+
+    // Einbruch in Abwesenheit: etwas Bargeld weg, Alarmanlage hilft und Nachbarn rufen die Polizei.
+    const ownedNow = save.state.safehouses.owned;
+    if (ownedNow.length > 0 && !(interiors?.isInside === true && interiors?.insideId == null)) {
+      const currentLife = save.state.homeLife;
+      if (rollBurglaryDay(day, currentLife, ownedNow.length)) {
+        const homeId = save.state.safehouses.last ?? ownedNow[0]!;
+        const def = SAFEHOUSE_BY_ID[homeId];
+        const result = resolveBurglary(player.controller.cash, hasAlarm(currentLife, homeId));
+        if (result.loss > 0) {
+          player.controller.addCash(-result.loss);
+          save.updatePlayer({ cash: player.controller.cash });
+          bus.emit('onCashTransaction', { label: `Einbruch: ${def.name}`, amount: -result.loss, kind: 'other' });
+        }
+        save.updateHomeLife({ ...currentLife, burglaryDay: day });
+        if (result.heat > 0) police.wantedSystem.addHeat(result.heat, `Einbruchsalarm: ${def.name}`);
+        bus.emit('onNotification', { text: `${result.message} (${def.name})`, tone: 'warning', durationMs: 5200 });
+        changed = true;
+      }
+    }
+    if (changed) {
+      save.save('safehouse');
+      ui?.phoneUi?.refresh();
+    }
+  };
+
+  /** Aktionen aus der Handy-App „Wohnung“ (Miete, Zuhause, Umzug, Alarmanlage). */
+  const handleHomeAction = (action: HomePhoneAction): HomePhoneResult => {
+    const day = currentDay();
+    if (action.type === 'setHome') {
+      if (!save.ownsSafehouse(action.id)) return { ok: false, message: 'Wohnung ist nicht in deinem Besitz' };
+      save.setLastSafehouse(action.id);
+      save.updateHomeLife(registerRent(save.state.homeLife, action.id, day));
+      save.save('safehouse');
+      ui?.phoneUi?.refresh();
+      return { ok: true, message: `Zuhause: ${SAFEHOUSE_BY_ID[action.id].name}` };
+    }
+    if (action.type === 'payRent') {
+      const res = payRent(save.state.homeLife, action.id, save.state.safehouses.owned, player.controller.cash, day);
+      if (!res.ok) return { ok: false, message: res.message };
+      player.controller.addCash(res.cash - player.controller.cash);
+      save.updatePlayer({ cash: player.controller.cash });
+      save.updateHomeLife(res.save);
+      save.save('safehouse');
+      bus.emit('onCashTransaction', { label: `Miete: ${SAFEHOUSE_BY_ID[action.id].name}`, amount: -res.amount, kind: 'other' });
+      ui?.phoneUi?.refresh();
+      return { ok: true, message: res.message };
+    }
+    if (action.type === 'buyAlarm') {
+      const res = buyAlarm(save.state.homeLife, action.id, save.state.safehouses.owned, player.controller.cash);
+      if (!res.ok) return { ok: false, message: res.message };
+      player.controller.addCash(res.cash - player.controller.cash);
+      save.updatePlayer({ cash: player.controller.cash });
+      save.updateHomeLife(res.save);
+      save.save('safehouse');
+      bus.emit('onCashTransaction', { label: 'Alarmanlage', amount: -350, kind: 'purchase' });
+      ui?.phoneUi?.refresh();
+      return { ok: true, message: res.message };
+    }
+    if (action.type === 'move') {
+      const items = save.getFurnitureLayout(action.from);
+      const res = planMove(action.from, action.to, items, player.controller.cash, save.state.safehouses.owned);
+      if (!res.ok) return { ok: false, message: res.message };
+      player.controller.addCash(res.cashDelta);
+      save.updatePlayer({ cash: player.controller.cash });
+      bus.emit('onCashTransaction', { label: `Umzug: ${SAFEHOUSE_BY_ID[action.to].name}`, amount: res.cashDelta, kind: 'other' });
+      save.setFurnitureLayout(action.from, res.newFromLayout);
+      save.setFurnitureLayout(action.to, res.newToLayout);
+      save.setLastSafehouse(action.to);
+      save.updateHomeLife(registerRent(save.state.homeLife, action.to, day));
+      save.save('safehouse');
+      bus.emit('onNotification', { text: res.message, tone: 'success', durationMs: 4200 });
+      ui?.phoneUi?.refresh();
+      return { ok: true, message: res.message };
+    }
+    return { ok: false, message: 'Unbekannte Aktion' };
+  };
+
   let lastEmittedHour = Math.floor(hours);
   let lastEmittedPhase = dayState.phase;
   let hudAccumulator = 0;
@@ -1602,6 +1740,14 @@ async function boot(): Promise<void> {
       }
       // 1-4 sind für Waffen reserviert; Pause öffnet das Pausenmenü (GameUi).
       vehicles.fixedUpdate(dt);
+      // Tempo-Bonus durch Kaffee/Tee (v9.3): Restzeit läuft ab, Multiplikator gilt zu Fuß.
+      {
+        const buffNow = tickBuff(save.state.homeLife.buffSec, dt);
+        if (buffNow !== save.state.homeLife.buffSec) {
+          save.updateHomeLife({ ...save.state.homeLife, buffSec: buffNow });
+        }
+        player.controller.speedMultiplier = buffSpeedMultiplier(save.state.homeLife.buffSec);
+      }
       // Tagesaufgaben (v9.0): Motorrad-Kilometer sammeln und periodisch Fortschritt prüfen.
       {
         const dailyCar = vehicles.manager.active;
@@ -3530,6 +3676,7 @@ async function boot(): Promise<void> {
     onEmergencyCall: (service) => emergency?.call(service) ?? { ok: false, reason: 'unavailable' },
     getPhonePoliceModel: () => dailyPolice?.getPhoneModel() ?? null,
     onPhonePoliceAction: (action) => dailyPolice?.handlePhoneAction(action) ?? { ok: false, message: 'Nicht verfügbar.' },
+    onHomeAction: (action) => handleHomeAction(action),
     onPhoneTransfer: (recipientId, recipientName, amount) => {
       const safeAmount = Math.round(Number.isFinite(amount) ? amount : 0);
       if (safeAmount < 1 || safeAmount > save.state.player.cash) {
@@ -4208,6 +4355,19 @@ async function boot(): Promise<void> {
     },
     getHours: () => hours,
     getWantedLevel: () => save.state.wanted.level,
+    // Wohnungsalltag (v9.3): Kaffee/Tee gibt Tempo-Bonus, Alarmanlage meldet Einbruch, Schreibtisch öffnet Handy.
+    onDrink: (kind) => {
+      const res = applyDrinkBuff(save.state.homeLife.buffSec, kind);
+      save.updateHomeLife({ ...save.state.homeLife, buffSec: res.buffSec });
+      bus.emit('onNotification', { text: res.message, tone: 'success', durationMs: 2400 });
+    },
+    onAlarmHeat: (heat, reason) => {
+      police.wantedSystem.addHeat(heat, reason);
+    },
+    openPhoneApp: () => {
+      ui?.openPhone();
+    },
+    getDay: () => currentDay(),
     // Schlafen im Safehouse: Uhrzeit vorspulen (+8 h), Tag bei Mitternacht hochzählen.
     advanceTime: (sleepHours) => {
       const currentDay = Math.floor(elapsedSeconds / 1200) + 1;

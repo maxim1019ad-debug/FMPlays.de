@@ -180,6 +180,8 @@ export interface GameUiOptions {
   /** Handy-App „Polizei“ (ab v8.9): Bußgelder, Haftbefehl, Anwalt, Licht. */
   getPhonePoliceModel?(): import('../phone/PhoneUi').PhonePoliceModel | null;
   onPhonePoliceAction?(action: import('../phone/PhoneUi').PhonePoliceAction): { ok: boolean; message?: string } | void;
+  /** Handy-App „Wohnung“ (ab v9.3): Miete zahlen, Zuhause wählen, Umzug, Alarmanlage. */
+  onHomeAction?(action: import('../gameplay/homeLifePhoneUi').HomePhoneAction): import('../gameplay/homeLifePhoneUi').HomePhoneResult;
   /** Handy-Missionen-App: Kapitel wiederholen bzw. laufende Story-Mission abbrechen. */
   onReplayChapter?(chapterIndex: number): void;
   onCancelStoryMission?(): void;
@@ -614,6 +616,7 @@ export class GameUi {
       getCollectionMapAreas: () => options.getCollectionMapAreas?.() ?? [],
       getPoliceDailyModel: () => options.getPhonePoliceModel?.() ?? null,
       onPoliceAction: (action) => options.onPhonePoliceAction?.(action),
+      onHomeAction: (action) => options.onHomeAction?.(action) ?? { ok: false, message: 'Nicht verfügbar' },
       onReplayChapter: (chapterIndex) => options.onReplayChapter?.(chapterIndex),
       onCancelStoryMission: () => options.onCancelStoryMission?.(),
       onStartLandMission: (missionId) => options.onStartLandMission?.(missionId),

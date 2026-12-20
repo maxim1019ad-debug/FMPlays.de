@@ -94,6 +94,8 @@ export class PlayerController {
   deadTimer = 0;
   /** Kletter-/Vault-Bewegung läuft (Hindernis wird übersprungen). */
   vaulting = false;
+  /** Tempo-Multiplikator zu Fuß (z. B. Kaffee-Bonus in der Wohnung, ab v9.3). */
+  speedMultiplier = 1;
 
   /** Deckung aktiv? */
   inCover = false;
@@ -591,6 +593,7 @@ export class PlayerController {
       else if (sprinting) speed = T.sprintSpeed;
       // Rückwärts etwas langsamer (fühlt sich besser an).
       if (input.moveZ < -0.1 && !this.parachuteDeployed) speed *= 0.8;
+      if (Number.isFinite(this.speedMultiplier) && this.speedMultiplier > 0) speed *= this.speedMultiplier;
       targetVx = hasInput ? moveX * speed : 0;
       targetVz = hasInput ? moveZ * speed : 0;
     }

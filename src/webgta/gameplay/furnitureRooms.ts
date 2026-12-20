@@ -175,6 +175,80 @@ export function createFurnitureObject(type: FurnitureType, colorHex: string): TH
       box(group, w - 0.42, 0.08, 0.06, 0, yCenter - 0.02, 0.008, dark);
       break;
     }
+    case 'shower': {
+      // Duschwanne, Fliesenwand, Duschkopf
+      box(group, w, 0.12, d, 0, 0.06, 0, light);
+      box(group, w, h - 0.1, 0.06, 0, h / 2, -d / 2 + 0.03, main);
+      box(group, 0.06, h - 0.1, d, -w / 2 + 0.03, h / 2, 0, mat(0xb8c4cc, 0.3, 0.3));
+      box(group, 0.06, h - 0.1, d, w / 2 - 0.03, h / 2, 0, mat(0xb8c4cc, 0.3, 0.3));
+      cyl(group, 0.03, 0.03, 0.9, 0, h - 0.55, -d / 2 + 0.1, metal, 8);
+      cyl(group, 0.14, 0.18, 0.08, 0, h - 0.15, -d / 2 + 0.22, metal, 12);
+      box(group, 0.5, 1.0, 0.02, w / 2 - 0.08, 1.25, d / 2 - 0.06, mat(0xa8d8ea, 0.1, 0.1));
+      break;
+    }
+    case 'sink': {
+      // Waschbecken mit Spiegel
+      box(group, w, h - 0.1, d * 0.8, 0, (h - 0.1) / 2, 0, main);
+      box(group, w + 0.03, 0.06, d + 0.03, 0, h, 0, light);
+      cyl(group, 0.03, 0.03, 0.18, 0, h + 0.12, -d * 0.3, metal, 8);
+      box(group, w - 0.12, 0.02, d - 0.16, 0, h + 0.035, 0.02, mat(0x8a98a4, 0.25, 0.6));
+      box(group, w * 0.7, 0.7, 0.03, 0, h + 0.55, -d / 2 + 0.02, mat(0xcfe6f2, 0.15, 0.5));
+      break;
+    }
+    case 'fridge': {
+      box(group, w, h, d, 0, h / 2, 0, main);
+      box(group, w * 0.86, 0.03, d * 0.86, 0, h * 0.68, d * 0.08, dark);
+      box(group, 0.04, 0.5, 0.05, w * 0.36, h * 0.78, d / 2 + 0.02, metal);
+      box(group, 0.04, 0.25, 0.05, w * 0.36, h * 0.5, d / 2 + 0.02, metal);
+      box(group, w * 0.82, 0.06, 0.02, 0, h - 0.1, d / 2 + 0.01, mat(0x9ad8ff, 0.3, 0.2));
+      break;
+    }
+    case 'wardrobe': {
+      box(group, w, h, d, 0, h / 2, 0, main);
+      box(group, 0.02, h - 0.16, 0.03, 0, h / 2, d / 2 + 0.015, dark);
+      for (const sx of [-1, 1]) {
+        box(group, 0.04, 0.34, 0.05, sx * 0.1, h * 0.55, d / 2 + 0.03, metal);
+      }
+      box(group, w * 0.9, 0.04, 0.03, 0, h - 0.04, d / 2 + 0.01, dark);
+      break;
+    }
+    case 'dresser': {
+      box(group, w, h - 0.25, d, 0, (h - 0.25) / 2, 0, main);
+      box(group, w + 0.04, 0.05, d + 0.04, 0, h - 0.225, 0, dark);
+      box(group, w * 0.5, 0.5, 0.03, 0, h + 0.25, -d / 2 + 0.02, mat(0xcfe6f2, 0.15, 0.5));
+      for (const sx of [-1, 1]) {
+        box(group, 0.03, 0.22, 0.04, sx * 0.2, h * 0.42, d / 2 + 0.02, metal);
+      }
+      for (let i = 0; i < 3; i += 1) {
+        box(group, w - 0.12, 0.02, 0.03, 0, 0.2 + i * 0.26, d / 2 + 0.01, dark);
+      }
+      break;
+    }
+    case 'kettle': {
+      cyl(group, 0.12, 0.14, 0.24, 0, 0.14, 0, metal, 12);
+      cyl(group, 0.06, 0.08, 0.06, 0, 0.29, 0, dark, 10);
+      box(group, 0.08, 0.04, 0.12, 0.15, 0.16, 0, main);
+      box(group, 0.2, 0.02, 0.2, 0, 0.01, 0, dark);
+      break;
+    }
+    case 'coffeeMachine': {
+      box(group, w, h * 0.42, d, 0, h * 0.21, 0, main);
+      box(group, w * 0.9, h * 0.5, d * 0.5, 0, h * 0.68, -d * 0.2, dark);
+      cyl(group, 0.07, 0.06, 0.16, 0, h * 0.42, d * 0.18, mat(0xf2f4f6, 0.3, 0.1), 12);
+      box(group, 0.05, 0.05, 0.05, w * 0.3, h * 0.62, d * 0.2, metal);
+      break;
+    }
+    case 'desk': {
+      box(group, w, 0.06, d, 0, h - 0.03, 0, main);
+      box(group, w * 0.42, h - 0.1, d - 0.12, -w * 0.24, (h - 0.1) / 2, 0, dark);
+      for (const sz of [-1, 1]) {
+        box(group, 0.07, h - 0.06, 0.07, w / 2 - 0.09, (h - 0.06) / 2, sz * (d / 2 - 0.08), dark);
+      }
+      // Laptop-Andeutung
+      box(group, 0.42, 0.26, 0.03, w * 0.22, h + 0.16, -d * 0.16, mat(0x222831, 0.4, 0.2));
+      box(group, 0.42, 0.02, 0.28, w * 0.22, h + 0.02, 0.0, mat(0x30363f, 0.5, 0.2));
+      break;
+    }
     case 'kitchen':
     default: {
       box(group, w, h - 0.08, d, 0, (h - 0.08) / 2, 0, main);

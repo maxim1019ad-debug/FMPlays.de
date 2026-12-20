@@ -43,10 +43,11 @@ class MemoryStorage implements StorageLike {
   }
 }
 
-test('Möbelkatalog: 11 Arten, mehrere Farben, Preise 40 bis 900 $', () => {
-  assert.equal(FURNITURE_DEFS.length, 11);
+test('Möbelkatalog: 19 Arten, mehrere Farben, Preise 40 bis 900 $', () => {
+  assert.equal(FURNITURE_DEFS.length, 19);
   assert.deepEqual([...FURNITURE_TYPES].sort(), [
-    'bed', 'chair', 'kitchen', 'lamp', 'plant', 'poster', 'rug', 'shelf', 'sofa', 'table', 'tv',
+    'bed', 'chair', 'coffeeMachine', 'desk', 'dresser', 'fridge', 'kettle', 'kitchen', 'lamp', 'plant',
+    'poster', 'rug', 'shelf', 'shower', 'sink', 'sofa', 'table', 'tv', 'wardrobe',
   ]);
   for (const def of FURNITURE_DEFS) {
     assert.ok(def.colors.length >= 2, `${def.type}: mehrere Farben`);
@@ -246,5 +247,5 @@ test('Statistik-Zähler: platzierte Möbel und Möbelarten im Pausenmenü', () =
   assert.ok(career.rows.some((row) => row.label === 'Platzierte Möbel'));
   assert.ok(career.rows.some((row) => row.label === 'Möbelarten'));
   assert.equal(getFurnitureDef('sofa').name, 'Sofa');
-  assert.equal(WEBGTA_VERSION, 'v9.4');
+  assert.equal(WEBGTA_VERSION, 'v9.5');
 });

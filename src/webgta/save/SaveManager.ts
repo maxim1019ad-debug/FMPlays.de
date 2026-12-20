@@ -55,6 +55,11 @@ import {
   type FurnitureSave,
 } from '../gameplay/furnitureData';
 import {
+  createDefaultHomeLifeSave,
+  sanitizeHomeLifeSave,
+  type HomeLifeSave,
+} from '../gameplay/homeLifeData';
+import {
   createDefaultGaragesSave,
   isGarageId,
   sanitizeGaragesSave,
@@ -728,6 +733,8 @@ export interface GameSave {
   safehouses: SafehouseSave;
   /** Einrichtung je Wohnung (additiv, ab v6.3): alte Spielstände laden Standardmöbel. */
   furniture: FurnitureSave;
+  /** Wohnungsalltag (additiv, ab v9.3): Miete, Alarmanlage, Tempo-Bonus, Nachbarn. */
+  homeLife: HomeLifeSave;
   /** NPC-Gespräche (additiv, fehlt in alten Spielständen). */
   npcs: NpcSave;
   /** Nebenjobs, Rennen und Heist "Neon-Bank": Fortschritt, Bestzeiten, aktiver Job (additiv, ab v2.6). */
@@ -1156,6 +1163,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     story: createDefaultStoryState(),
     safehouses: { owned: [], last: null },
     furniture: createDefaultFurnitureSave(),
+    homeLife: createDefaultHomeLifeSave(),
     npcs: { met: [], completed: [], gifts: [] },
     jobs: createDefaultJobsSave(),
     jobs2: createDefaultJobs2Save(),
@@ -1462,6 +1470,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const safehouses: SafehouseSave = { owned: ownedSafehouses, last: lastSafehouse };
   // Einrichtung (additiv, ab v6.3): fehlt sie in einem alten Spielstand, gibt es Standardmöbel.
   const furniture: FurnitureSave = sanitizeFurnitureSave(root.furniture);
+  // Wohnungsalltag (additiv, ab v9.3): alte Spielstände starten ohne Miete/Alarm.
+  const homeLife: HomeLifeSave = sanitizeHomeLifeSave(root.homeLife);
 
   // NPC-Gespräche (additiv): alte Spielstände ohne npcs bekommen leere Listen.
   const npcsRaw = asRecord(root.npcs);
@@ -1581,6 +1591,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     story,
     safehouses,
     furniture,
+    homeLife,
     npcs,
     jobs,
     jobs2,
@@ -2215,6 +2226,7 @@ export class SaveManager {
     this.current.minigames = createDefaultMinigamesSave();
     this.current.sideMissions = createDefaultSideMissionsSave();
     this.current.dailyTasks = createDefaultDailyTasksSave();
+    this.current.homeLife = createDefaultHomeLifeSave();
     this.current.businesses = createDefaultBusinessSave();
     this.current.shootingRange = createDefaultShootingRangeSave();
     this.current.career = createDefaultCareerSave();
@@ -2424,6 +2436,25 @@ export class SaveManager {
   /** Aktualisiert Tagesaufgaben, Serie, Wochenziel und Rabattmarke additiv (ab v9.0). */
   updateDailyTasks(dailyTasks: DailyTasksSave): void {
     this.current.dailyTasks = sanitizeDailyTasksSave(dailyTasks);
+  }
+
+  /** Wohnungsalltag (Miete, Alarm, Tempo-Bonus) additiv aktualisieren (ab v9.3). */
+  updateHomeLife(homeLife: HomeLifeSave): void {
+    this.current.homeLife = sanitizeHomeLifeSave(homeLife);
+  }
+
+  get homeLife(): Readonly<HomeLifeSave> {
+    return this.current.homeLife;
+  }
+
+  /** Besitzliste der Wohnungen ersetzen (Rauswurf, Umzug) und letzte Wohnung prüfen. */
+  setOwnedSafehouses(owned: readonly SafehouseId[], last: SafehouseId | null): void {
+    const clean: SafehouseId[] = [];
+    for (const id of owned) {
+      if (isSafehouseId(id) && !clean.includes(id)) clean.push(id);
+    }
+    this.current.safehouses.owned = clean;
+    this.current.safehouses.last = last && clean.includes(last) ? last : (clean[clean.length - 1] ?? null);
   }
 
   /** Übernimmt den Story-Zustand (wird nur an Beat-Grenzen aufgerufen). */
