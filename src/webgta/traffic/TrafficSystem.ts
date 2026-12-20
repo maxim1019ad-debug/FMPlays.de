@@ -286,7 +286,7 @@ export class TrafficSystem implements TrafficEventSink {
     for (let i = 0; i < this.pedTargets.length; i += 1) {
       const ped = this.pedestrians.peds[i]!;
       const target = this.pedTargets[i]!;
-      const want = ped.active && ped.state !== 'down';
+      const want = ped.active && ped.state !== 'down' && ped.state !== 'inside';
       if (want) {
         if (!this.pedTargetRegistered[i]) {
           this.pedTargetRegistered[i] = true;
@@ -466,8 +466,10 @@ export class TrafficSystem implements TrafficEventSink {
     this.bus?.emit('onVehicleExplode', { vehicleId: carId, position: { x, y: 0.4, z } });
   }
 
-  carHonk(_x: number, _z: number): void {
+  carHonk(x: number, z: number): void {
     this.honkCount += 1;
+    // Fußgänger in Hup-Reichweite erschrecken sich (v8.0).
+    this.pedestrians.onHonk(x, z);
   }
 
   busStop(carId: string, stopId: string, x: number, z: number, alighted: number, boarded: number): void {
@@ -535,6 +537,8 @@ export class TrafficSystem implements TrafficEventSink {
   reportGunshot(x: number, z: number): void {
     if (this.disposed) return;
     this.panicWave(x, z, 46, 1.0);
+    // Zeugen in Sichtweite rufen die Polizei, andere filmen (v8.0).
+    this.pedestrians.crimeAt(x, z);
     this.scareCars(x, z, 36, 0.55);
   }
 

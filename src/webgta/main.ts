@@ -149,6 +149,7 @@ import { TrafficSystem, type PlayerVehicleInfo, type TrafficCarKind } from './tr
 import { TrainSystem } from './train';
 import { NpcSystem } from './npc/NpcSystem';
 import { NpcLlmChat } from './npc/NpcLlmChat';
+import { StreetTalkSystem } from './npc/StreetTalkSystem';
 import { VOICE_PROFILES, voiceProfileForNpc, voiceProfileForSpeaker, type VoiceProfileId } from './audio/VoiceLines';
 import { Shops } from './gameplay/Shops';
 import { Autohaus } from './gameplay/Autohaus';
@@ -539,6 +540,7 @@ async function boot(): Promise<void> {
   let vehicles: VehicleShowcase;
   let police: PoliceSystem;
   let traffic: TrafficSystem;
+  let playerHornHeld = false;
   let airwater: AirWaterSystem | null = null;
   let flightSchool: FlightSchoolSystem | null = null;
   let prison: PrisonSystem | null = null;
@@ -698,6 +700,8 @@ async function boot(): Promise<void> {
       }
       if (best && vehicles.manager.enterVehicle(best)) {
         player.setOnFoot(false);
+      } else if (streetTalk?.tryTalkNear(player.controller.position.x, player.controller.position.z)) {
+        // F redet mit einem Fußgänger in der Nähe (v8.0), wenn kein Fahrzeug da ist.
       } else {
         bus.emit('onNotification', {
           text: 'Kein Fahrzeug in der Nähe.',
@@ -874,6 +878,14 @@ async function boot(): Promise<void> {
   });
   // NPC-Fahrzeuge aus denselben echten CC0-GLBs zeichnen (Instancing, Fallback bleibt Boxen).
   void traffic.loadRealCarModels();
+  // Unfall in der Nähe: Polizei rufen + Fußgänger flüchten oder bleiben als Schaulustige stehen (v8.0).
+  traffic.cars.onPlayerAccident = (x, z, severe) => {
+    police.reportAccident(x, z, severe);
+    traffic.pedestrians.sceneAccident(x, z);
+  };
+  traffic.pedestrians.setPoliceCallHandler(() => {
+    bus.emit('onNotification', { text: 'Ein Zeuge ruft die Polizei!', tone: 'warning', durationMs: 2600 });
+  });
 
   // Wetter an Fußgängern: Regenschirme und Atemwolken (nur Mittel+, Niedrig bleibt ohne Extra-Draw-Calls).
   const pedWeather = new PedestrianWeather();
@@ -1311,6 +1323,7 @@ async function boot(): Promise<void> {
   let appearance: AppearanceSystem | null = null;
   let npcs: NpcSystem | null = null;
   let npcLlm: NpcLlmChat | null = null;
+  let streetTalk: StreetTalkSystem | null = null;
   let extras: Extras | null = null;
   let jobs: JobsSystem | null = null;
   let jobs2: Jobs2System | null = null;
@@ -1381,7 +1394,17 @@ async function boot(): Promise<void> {
       military?.fixedUpdate(dt);
       police.fixedUpdate(dt);
       traffic.setTimeOfDay(hours);
+      traffic.pedestrians.setTimeOfDay(hours);
       traffic.fixedUpdate(dt);
+      // Hupe des Spielerautos: Fußgänger in der Nähe erschrecken sich (v8.0).
+      {
+        const hornCar = vehicles.manager.active;
+        const hornOn = !!hornCar && !hornCar.physics.destroyed && input.isDown('horn');
+        if (hornOn && !playerHornHeld && hornCar) {
+          traffic.pedestrians.onHonk(hornCar.physics.x, hornCar.physics.z);
+        }
+        playerHornHeld = hornOn;
+      }
       // Liegengebliebene Autos (Unfall/Panne): anhalten, kurz warten, dann für Geld abschleppen.
       {
         const towCar = vehicles.manager.active;
@@ -1770,6 +1793,7 @@ async function boot(): Promise<void> {
       ui?.setPoliceSight(police.getSightCones());
       traffic.update(dt);
       npcs?.update(dt);
+      streetTalk?.update();
       missions?.update(dt);
       storyMissions?.update(dt);
       landStory?.update(dt);
@@ -3317,6 +3341,7 @@ async function boot(): Promise<void> {
       interiors?.isPanelOpen === true ||
       interiors?.isDialogueOpen === true ||
       npcs?.isDialogueOpen === true ||
+      streetTalk?.isOpen === true ||
       minigames?.isOpen === true ||
       business?.isPanelOpen === true ||
       military?.isPanelOpen === true ||
@@ -3868,7 +3893,7 @@ async function boot(): Promise<void> {
       ui?.menus.isOpen() === true ||
       photoMode?.active === true ||
       ui?.isPlaying !== true,
-    isDialogueOpen: () => interiors?.isDialogueOpen === true || npcs?.isDialogueOpen === true,
+    isDialogueOpen: () => interiors?.isDialogueOpen === true || npcs?.isDialogueOpen === true || streetTalk?.isOpen === true,
     isOtherPanelOpen: () =>
       shops?.isPanelOpen === true ||
       autohaus?.isPanelOpen === true ||
@@ -4055,7 +4080,8 @@ async function boot(): Promise<void> {
       autohaus?.isPanelOpen === true ||
       shops?.nearShop !== null ||
       interiors?.isBusy === true ||
-      npcs?.isDialogueOpen === true,
+      npcs?.isDialogueOpen === true ||
+      streetTalk?.isOpen === true,
     isOtherMissionActive: () =>
       (missions?.getDebugState().activeId ?? null) !== null ||
       storyMissions?.isActive() === true ||
@@ -4611,6 +4637,34 @@ async function boot(): Promise<void> {
   });
   void npcs.loadModels();
 
+  // Kurze Straßengespräche mit Fußgängern (v8.0): F oder Reden-Knopf antippen.
+  streetTalk = new StreetTalkSystem({
+    root: appElement,
+    pedestrians: traffic.pedestrians,
+    getContext: () => {
+      const active = vehicles.manager.active;
+      const onFoot = !active || active.physics.destroyed;
+      const pos = player.controller.position;
+      return {
+        x: onFoot ? pos.x : active.physics.x,
+        z: onFoot ? pos.z : active.physics.z,
+        onFoot,
+        hours: dayState.timeHours,
+      };
+    },
+    isPaused: () => ui?.isPaused === true || ui?.menus.isOpen() === true,
+    isBlocked: () =>
+      shops?.isPanelOpen === true ||
+      autohaus?.isPanelOpen === true ||
+      interiors?.isPanelOpen === true ||
+      interiors?.isBusy === true ||
+      interiors?.isDialogueOpen === true ||
+      npcs?.isDialogueOpen === true ||
+      fence?.isPanelOpen === true,
+    isTouch: () => ui?.isTouchVisible === true,
+    onDialogueChange: (open) => ui?.setDialogueBlocking(open),
+  });
+
   // Stadtleben (v3.1): Zufallsereignisse, Stunt-Rampen, 20 versteckte Pakete.
   citylife = new CityLifeSystem({
     scene: renderer.scene,
@@ -4695,6 +4749,7 @@ async function boot(): Promise<void> {
       interiors?.isPanelOpen === true ||
       interiors?.isDialogueOpen === true ||
       npcs?.isDialogueOpen === true ||
+      streetTalk?.isOpen === true ||
       ui?.arePhoneOpen() === true ||
       fence?.isPanelOpen === true,
     lowQuality: device.mobile || renderer.preset.name === 'low',
@@ -4763,6 +4818,7 @@ async function boot(): Promise<void> {
       interiors?.isPanelOpen === true ||
       interiors?.isDialogueOpen === true ||
       npcs?.isDialogueOpen === true ||
+      streetTalk?.isOpen === true ||
       fence?.isPanelOpen === true,
     isMissionActive: () => missions?.getDebugState().activeId !== null,
     onDialogueBlocking: (open) => ui?.setDialogueBlocking(open),
@@ -4821,6 +4877,7 @@ async function boot(): Promise<void> {
       interiors?.isPanelOpen === true ||
       interiors?.isDialogueOpen === true ||
       npcs?.isDialogueOpen === true ||
+      streetTalk?.isOpen === true ||
       flightSchool?.isPanelOpen === true ||
       business?.isPanelOpen === true ||
       minigames?.isOpen === true ||
@@ -4859,6 +4916,7 @@ async function boot(): Promise<void> {
       interiors?.isPanelOpen === true ||
       interiors?.isDialogueOpen === true ||
       npcs?.isDialogueOpen === true ||
+      streetTalk?.isOpen === true ||
       flightSchool?.isPanelOpen === true ||
       business?.isPanelOpen === true ||
       minigames?.isOpen === true ||
@@ -4928,6 +4986,7 @@ async function boot(): Promise<void> {
       interiors?.isPanelOpen === true ||
       interiors?.isDialogueOpen === true ||
       npcs?.isDialogueOpen === true ||
+      streetTalk?.isOpen === true ||
       ui?.arePhoneOpen() === true ||
       fence?.isPanelOpen === true,
     isMissionActive: () => storyOrMissionActive(),
@@ -4971,6 +5030,7 @@ async function boot(): Promise<void> {
       interiors?.isPanelOpen === true ||
       interiors?.isDialogueOpen === true ||
       npcs?.isDialogueOpen === true ||
+      streetTalk?.isOpen === true ||
       flightSchool?.isPanelOpen === true ||
       business?.isPanelOpen === true ||
       minigames?.isOpen === true ||
@@ -5013,6 +5073,7 @@ async function boot(): Promise<void> {
       interiors?.isPanelOpen === true ||
       interiors?.isDialogueOpen === true ||
       npcs?.isDialogueOpen === true ||
+      streetTalk?.isOpen === true ||
       flightSchool?.isPanelOpen === true ||
       business?.isPanelOpen === true ||
       minigames?.isOpen === true ||
@@ -5923,6 +5984,7 @@ async function boot(): Promise<void> {
     military?.dispose();
     christmas?.dispose();
     npcs?.dispose();
+    streetTalk?.dispose();
     parachuteLaunch.dispose();
     achievements?.dispose();
     career?.dispose();

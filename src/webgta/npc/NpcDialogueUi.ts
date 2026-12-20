@@ -156,7 +156,7 @@ export class NpcDialogueUi {
   }
 
   /** Zeigt den Sprech-Button für den nächsten NPC (oder blendet ihn aus). */
-  setPrompt(npc: NpcSpeaker | null, touch: boolean): void {
+  setPrompt(npc: NpcSpeaker | null, touch: boolean, desktopHint = 'E drücken zum Reden'): void {
     if (this.disposed) return;
     if (this.openFlag || !npc) {
       if (this.promptNpcId !== null || !this.promptEl.hidden) {
@@ -170,7 +170,7 @@ export class NpcDialogueUi {
     if (this.promptNpcId === npc.id && !this.promptEl.hidden) return;
     this.promptNpcId = npc.id;
     this.promptEl.hidden = false;
-    const hint = touch ? 'Tippen zum Reden' : 'E drücken zum Reden';
+    const hint = touch ? 'Tippen zum Reden' : desktopHint;
     this.promptInner.innerHTML = `
       <button type="button" class="wg-npc-prompt__btn" data-wg-npc-action="prompt" aria-label="Reden mit ${escapeHtml(npc.name)}">
         <span class="wg-npc-portrait wg-npc-portrait--sm">${portraitSvg(npc, true)}</span>

@@ -2,6 +2,23 @@ import { mulberry32 } from '../gfx/noise';
 import { blockBounds, roadWidthAt } from '../world/cityPlan';
 import type { NpcCar } from './trafficSim';
 import {
+  TRANSIT_STOPS,
+  accidentReaction,
+  activityForPhase,
+  crimeReaction,
+  dayLifeInfo,
+  groupComposition,
+  groupPauseCooldown,
+  groupStopDuration,
+  honkStartles,
+  nearestTransitStop,
+  pedestrianLimitFor,
+  pickGroupKind,
+  type DayLifeInfo,
+  type PedActivity,
+  type PedGroupKind,
+} from './pedestrianLife';
+import {
   NOOP_TRAFFIC_SINK,
   PED_LOOKS,
   type PlayerVehicleInfo,
@@ -9,7 +26,8 @@ import {
   type TrafficPresetConfig,
 } from './trafficTypes';
 
-export type PedState = 'walk' | 'flee' | 'return' | 'down';
+export type PedState = 'walk' | 'stand' | 'gawk' | 'enter' | 'inside' | 'flee' | 'return' | 'down';
+export type PedPose = 'none' | 'talk' | 'selfie' | 'smoke' | 'film' | 'phone';
 
 /** Spielerposition zu Fuß; crouching verkleinert den Wahrnehmungsradius. */
 export interface PedPlayerPos {
@@ -60,6 +78,30 @@ export interface Pedestrian {
   fleeX: number;
   fleeZ: number;
   fallSpin: number;
+  // Alltag (v8.0)
+  kind: PedGroupKind;
+  activity: PedActivity;
+  groupId: number;
+  drunk: boolean;
+  /** Körpergröße relativ zum Look (Kinder kleiner). */
+  sizeMul: number;
+  isChild: boolean;
+  hasStroller: boolean;
+  hasDog: boolean;
+  hasBike: boolean;
+  hasPhone: boolean;
+  pose: PedPose;
+  pauseCooldown: number;
+  watchX: number;
+  watchZ: number;
+  /** Pendler: Index in TRANSIT_STOPS oder -1. */
+  travelStop: number;
+  travelS: number;
+  transitKind: 'bus' | 'train' | null;
+  waitingForTransit: boolean;
+  doorX: number;
+  doorZ: number;
+  callingPolice: boolean;
 }
 
 const MAX_PEDS_CAPACITY = 110;
@@ -173,8 +215,11 @@ function lerpAngle(from: number, to: number, t: number): number {
 
 /**
  * Reine Fußgänger-Simulation (ohne Three/DOM):
- * - Gruppen von 1–3 Personen laufen auf den Gehweg-Ringen entlang der Straßen.
- * - Weichen Spieler und Autos aus, rennen bei nahen/rasenden Autos, Schüssen, Explosionen und Sirenen weg.
+ * - Tagesablauf: morgens Arbeit, mittags Imbiss/Café, abends Kneipe/Park, nachts wenig Leute und mehr Betrunkene.
+ * - Gruppen von 1–3 Personen (Paare, Freunde, Familien mit Kinderwagen, Hund, Jogger, Radfahrer) auf den Gehweg-Ringen.
+ * - Sie bleiben stehen und reden, einer macht ein Selfie, jemand raucht, Leute gehen in Häuser/Läden und kommen wieder.
+ * - Pendler laufen in der Stoßzeit zu Bus-/Bahn-Haltestellen und warten dort.
+ * - Reaktionen: erschrecken bei Hupe/Schuss, flüchten bei Unfall, Schaulustige filmen mit dem Handy, Zeugen rufen die Polizei.
  * - Treffer: Blut-/Sturzreaktion, eine Weile liegen bleiben, danach aufstehen und weiterlaufen.
  * - Gestaffelte KI-Ticks, feste Slots (keine Allokation im Frame).
  */
@@ -188,6 +233,10 @@ export class PedestrianSim {
   private limit = MAX_PEDS_CAPACITY;
   private spawnTimer = 0;
   private nextId = 1;
+  private nextGroupId = 1;
+  private hours = 12;
+  private policeCallCooldown = 0;
+  private policeCallHandler: ((x: number, z: number) => void) | null = null;
 
   constructor(seed = 4242, sink: TrafficEventSink = NOOP_TRAFFIC_SINK) {
     this.sink = sink;
@@ -227,11 +276,51 @@ export class PedestrianSim {
       fleeX: 0,
       fleeZ: 0,
       fallSpin: 0,
+      kind: 'single',
+      activity: 'stroll',
+      groupId: 0,
+      drunk: false,
+      sizeMul: 1,
+      isChild: false,
+      hasStroller: false,
+      hasDog: false,
+      hasBike: false,
+      hasPhone: false,
+      pose: 'none',
+      pauseCooldown: 6,
+      watchX: 0,
+      watchZ: 0,
+      travelStop: -1,
+      travelS: 0,
+      transitKind: null,
+      waitingForTransit: false,
+      doorX: 0,
+      doorZ: 0,
+      callingPolice: false,
     };
   }
 
   get activePeds(): number {
     return this.activeCount;
+  }
+
+  /** Aktuelle Uhrzeit (Stunden 0..24) für den Tagesablauf. */
+  setTimeOfDay(hours: number): void {
+    this.hours = Number.isFinite(hours) ? ((hours % 24) + 24) % 24 : 12;
+  }
+
+  get lifeInfo(): DayLifeInfo {
+    return dayLifeInfo(this.hours);
+  }
+
+  /** Wie viele Fußgänger zu dieser Uhrzeit erlaubt sind (nachts weniger). */
+  get effectiveLimit(): number {
+    return pedestrianLimitFor(this.limit, this.hours);
+  }
+
+  /** Zeuge ruft die Polizei (Rückruf für HUD/Polizei). */
+  setPoliceCallHandler(handler: ((x: number, z: number) => void) | null): void {
+    this.policeCallHandler = handler;
   }
 
   setLimit(limit: number, focusX: number, focusZ: number): void {
@@ -257,6 +346,9 @@ export class PedestrianSim {
     if (!ped.active) return;
     ped.active = false;
     ped.loop = null;
+    ped.waitingForTransit = false;
+    ped.callingPolice = false;
+    ped.pose = 'none';
     this.activeCount -= 1;
   }
 
@@ -271,6 +363,7 @@ export class PedestrianSim {
 
   private trySpawnGroup(focusX: number, focusZ: number, cfg: TrafficPresetConfig): boolean {
     if (this.loops.length === 0) return false;
+    const info = this.lifeInfo;
     const minRSq = cfg.pedSpawnMin * cfg.pedSpawnMin;
     const maxRSq = cfg.pedSpawnMax * cfg.pedSpawnMax;
     for (let attempt = 0; attempt < 18; attempt += 1) {
@@ -292,25 +385,30 @@ export class PedestrianSim {
       }
       if (near) continue;
 
-      const groupSize = this.rng() < 0.62 ? 1 : this.rng() < 0.7 ? 2 : 3;
+      const kind = pickGroupKind(this.rng(), info.phase);
+      const comp = groupComposition(kind);
       const dir: 1 | -1 = this.rng() < 0.5 ? 1 : -1;
-      const baseSpeed = WALK_SPEED_MIN + this.rng() * (WALK_SPEED_MAX - WALK_SPEED_MIN);
+      const baseSpeed = (WALK_SPEED_MIN + this.rng() * (WALK_SPEED_MAX - WALK_SPEED_MIN)) * comp.speedMul;
       const look = Math.floor(this.rng() * PED_LOOKS.length);
+      const total = comp.adults + (comp.child ? 1 : 0);
       const offsets = [
         { s: 0, lateral: 0 },
         { s: -0.55 * dir, lateral: 0.58 },
         { s: -0.7 * dir, lateral: -0.55 },
+        { s: 0.45 * dir, lateral: 0.5 },
       ];
-      for (let m = 0; m < groupSize; m += 1) {
+      const groupId = this.nextGroupId++;
+      for (let m = 0; m < total; m += 1) {
         const slot = this.findFreeSlot();
         if (slot < 0) break;
         const ped = this.peds[slot]!;
+        const isChild = comp.child && m === comp.adults;
         ped.active = true;
         ped.id = `ped-${this.nextId++}`;
         ped.loop = loop;
         ped.s = ((baseS + offsets[m]!.s) % loop.perimeter + loop.perimeter) % loop.perimeter;
         ped.dir = dir;
-        ped.baseSpeed = baseSpeed * (0.94 + this.rng() * 0.12);
+        ped.baseSpeed = baseSpeed * (0.96 + this.rng() * 0.08);
         ped.runSpeed = FLEE_SPEED_MIN + this.rng() * (FLEE_SPEED_MAX - FLEE_SPEED_MIN);
         ped.lateral = offsets[m]!.lateral;
         ped.lateralTarget = 0;
@@ -325,12 +423,47 @@ export class PedestrianSim {
         ped.aiTimer = this.rng() * 0.12;
         ped.returnS = ped.s;
         ped.fallSpin = 0;
+        ped.kind = kind;
+        ped.activity = activityForPhase(info.phase, kind);
+        ped.groupId = groupId;
+        ped.isChild = isChild;
+        ped.sizeMul = isChild ? 0.62 : 1;
+        ped.hasStroller = comp.stroller && m === 0;
+        ped.hasDog = comp.dog && m === 0;
+        ped.hasBike = comp.bike && m === 0;
+        ped.drunk = !isChild && !comp.bike && this.rng() < info.drunkChance;
+        ped.hasPhone = this.rng() < (comp.bike ? 0.35 : 0.65);
+        ped.pose = 'none';
+        ped.pauseCooldown = groupPauseCooldown(this.rng());
+        ped.watchX = 0;
+        ped.watchZ = 0;
+        ped.travelStop = -1;
+        ped.travelS = 0;
+        ped.transitKind = null;
+        ped.waitingForTransit = false;
+        ped.doorX = 0;
+        ped.doorZ = 0;
+        ped.callingPolice = false;
         sampleLoop(loop, ped.s, this.loopPoint);
         const rx = -this.loopPoint.tz;
         const rz = this.loopPoint.tx;
         ped.x = this.loopPoint.x + rx * ped.lateral;
         ped.z = this.loopPoint.z + rz * ped.lateral;
         ped.heading = Math.atan2(this.loopPoint.tx * dir, this.loopPoint.tz * dir);
+        // Pendler (keine Kinder, Jogger oder Radfahrer) gehen in der Stoßzeit zur nächsten Haltestelle.
+        if (!isChild && kind !== 'jogger' && kind !== 'cyclist' && this.rng() < info.commuterChance) {
+          const stop = nearestTransitStop(ped.x, ped.z, 85);
+          if (stop) {
+            nearestOnLoop(loop, stop.x, stop.z, this.loopPoint);
+            const stopDist = Math.hypot(stop.x - this.loopPoint.x, stop.z - this.loopPoint.z);
+            const idx = TRANSIT_STOPS.indexOf(stop);
+            if (stopDist < 30 && idx >= 0) {
+              ped.travelStop = idx;
+              ped.travelS = this.loopPoint.s;
+              ped.transitKind = stop.kind;
+            }
+          }
+        }
         this.activeCount += 1;
       }
       return true;
@@ -344,7 +477,7 @@ export class PedestrianSim {
   panicWave(x: number, z: number, radius: number, strength = 1): void {
     const rSq = radius * radius;
     for (const ped of this.peds) {
-      if (!ped.active || ped.state === 'down') continue;
+      if (!ped.active || ped.state === 'down' || ped.state === 'inside') continue;
       const dx = ped.x - x;
       const dz = ped.z - z;
       const dSq = dx * dx + dz * dz;
@@ -354,10 +487,139 @@ export class PedestrianSim {
     }
   }
 
+  /** Hupe: Fußgänger in Reichweite erschrecken sich (kurze Flucht, dann zurück). */
+  onHonk(x: number, z: number, radius = 18): void {
+    for (const ped of this.peds) {
+      if (!ped.active) continue;
+      if (ped.state === 'down' || ped.state === 'inside' || ped.state === 'enter' || ped.state === 'flee') continue;
+      const dist = Math.hypot(ped.x - x, ped.z - z);
+      if (!honkStartles(dist, radius)) continue;
+      // Nicht jeder erschrickt: Rollwert aus Slot/RNG, die meisten aber schon.
+      if (this.rng() < 0.25) continue;
+      this.startFlee(ped, x, z, 0.7 + this.rng() * 0.9);
+    }
+  }
+
+  /** Schuss/Straftat: Zeugen in Sichtweite rufen die Polizei, andere flüchten. */
+  crimeAt(x: number, z: number): void {
+    if (this.policeCallCooldown > 0) {
+      // Flucht läuft weiter, aber nicht mehrfach pro Schuss melden.
+    }
+    let called = false;
+    for (const ped of this.peds) {
+      if (!ped.active || ped.state === 'down' || ped.state === 'inside' || ped.state === 'enter') continue;
+      const dist = Math.hypot(ped.x - x, ped.z - z);
+      const reaction = crimeReaction(dist, this.rng());
+      if (reaction === 'call' && !ped.callingPolice) {
+        ped.state = 'stand';
+        ped.pose = 'phone';
+        ped.callingPolice = true;
+        ped.stateTimer = 4 + this.rng() * 3;
+        ped.speed = 0;
+        ped.waitingForTransit = false;
+        ped.lateralTarget = 0;
+        if (!called && this.policeCallCooldown <= 0) {
+          called = true;
+          this.policeCallCooldown = 5;
+          this.policeCallHandler?.(ped.x, ped.z);
+        }
+      } else if (reaction === 'flee' && ped.state !== 'flee' && !ped.callingPolice) {
+        this.startFlee(ped, x, z, 3 + this.rng() * 2.5);
+      }
+    }
+  }
+
+  /** Unfall in der Nähe: nahe flüchten, mittlere Distanz bleibt als Schaulustige stehen (teils mit Handy). */
+  sceneAccident(x: number, z: number): void {
+    for (const ped of this.peds) {
+      if (!ped.active) continue;
+      if (ped.state === 'down' || ped.state === 'inside' || ped.state === 'enter' || ped.state === 'gawk') continue;
+      const dist = Math.hypot(ped.x - x, ped.z - z);
+      const reaction = accidentReaction(dist, this.rng());
+      if (reaction === 'none') continue;
+      if (reaction === 'flee') {
+        if (!ped.callingPolice) this.startFlee(ped, x, z, 3.5 + this.rng() * 3);
+        continue;
+      }
+      ped.state = 'gawk';
+      ped.stateTimer = 7 + this.rng() * 7;
+      ped.pose = reaction === 'film' && ped.hasPhone ? 'film' : 'none';
+      ped.watchX = x;
+      ped.watchZ = z;
+      ped.speed = 0;
+      ped.lateralTarget = 0;
+      ped.waitingForTransit = false;
+      ped.callingPolice = false;
+    }
+  }
+
+  /** Ped zum Haus-/Ladenbesuch schicken (auch für Tests/Debug). */
+  sendToBuilding(ped: Pedestrian): boolean {
+    if (!ped.active || !ped.loop || ped.state === 'down' || ped.state === 'inside' || ped.state === 'enter') return false;
+    const loop = ped.loop;
+    const b = blockBounds(loop.bx, loop.bz);
+    const cx = (b.x0 + b.x1) * 0.5;
+    const cz = (b.z0 + b.z1) * 0.5;
+    ped.doorX = cx + (this.rng() - 0.5) * (loop.w * 0.35);
+    ped.doorZ = cz + (this.rng() - 0.5) * (loop.d * 0.35);
+    nearestOnLoop(loop, ped.x, ped.z, this.loopPoint);
+    ped.rx = this.loopPoint.x;
+    ped.rz = this.loopPoint.z;
+    ped.returnS = this.loopPoint.s;
+    ped.state = 'enter';
+    ped.pose = 'none';
+    ped.speed = 0;
+    ped.waitingForTransit = false;
+    ped.callingPolice = false;
+    ped.travelStop = -1;
+    return true;
+  }
+
+  /** Ped zur nächsten Bus-/Bahn-Haltestelle schicken (auch für Tests/Debug). */
+  sendToTransit(ped: Pedestrian, stopIndex?: number): boolean {
+    if (!ped.active || !ped.loop || ped.state === 'down' || ped.state === 'inside' || ped.state === 'enter') return false;
+    let idx = stopIndex ?? -1;
+    if (idx < 0) {
+      const stop = nearestTransitStop(ped.x, ped.z, 90);
+      if (!stop) return false;
+      idx = TRANSIT_STOPS.indexOf(stop);
+    }
+    const stop = TRANSIT_STOPS[idx];
+    if (!stop) return false;
+    ped.doorX = stop.x;
+    ped.doorZ = stop.z;
+    ped.transitKind = stop.kind;
+    ped.travelStop = idx;
+    nearestOnLoop(ped.loop, ped.x, ped.z, this.loopPoint);
+    ped.rx = this.loopPoint.x;
+    ped.rz = this.loopPoint.z;
+    ped.returnS = this.loopPoint.s;
+    ped.state = 'enter';
+    ped.pose = 'none';
+    ped.speed = 0;
+    ped.waitingForTransit = false;
+    ped.callingPolice = false;
+    return true;
+  }
+
+  /** Person bleibt für ein Gespräch stehen. */
+  pauseForTalk(pedId: string, seconds = 8): boolean {
+    const ped = this.findPed(pedId);
+    if (!ped || ped.state === 'down' || ped.state === 'inside' || ped.state === 'enter') return false;
+    ped.state = 'stand';
+    ped.pose = 'talk';
+    ped.stateTimer = seconds;
+    ped.speed = 0;
+    ped.callingPolice = false;
+    ped.waitingForTransit = false;
+    ped.lateralTarget = 0;
+    return true;
+  }
+
   /** Treffer durch Waffen/Explosionen: Blut + Sturz, danach liegen bleiben. */
   damagePedestrian(ped: Pedestrian, amount: number, dirX: number, dirZ: number, sourceId: string): void {
     void sourceId;
-    if (!ped.active || ped.state === 'down') return;
+    if (!ped.active || ped.state === 'down' || ped.state === 'inside') return;
     ped.health = Math.max(0, ped.health - amount);
     const len = Math.hypot(dirX, dirZ) || 1;
     const severe = amount >= 18 || ped.health <= 0;
@@ -374,6 +636,9 @@ export class PedestrianSim {
     ped.stateTimer = 8 + this.rng() * 6;
     ped.speed = 0;
     ped.lateralTarget = 0;
+    ped.pose = 'none';
+    ped.callingPolice = false;
+    ped.waitingForTransit = false;
     // Leichte Rutschbewegung in Stoßrichtung, dann liegen bleiben.
     ped.rx = ped.x;
     ped.rz = ped.z;
@@ -382,7 +647,7 @@ export class PedestrianSim {
   }
 
   private startFlee(ped: Pedestrian, threatX: number, threatZ: number, duration: number): void {
-    if (ped.state === 'down') return;
+    if (ped.state === 'down' || ped.state === 'inside') return;
     let dx = ped.x - threatX;
     let dz = ped.z - threatZ;
     let len = Math.hypot(dx, dz);
@@ -400,6 +665,9 @@ export class PedestrianSim {
     ped.stateTimer = duration;
     ped.speed = ped.runSpeed;
     ped.lateralTarget = 0;
+    ped.pose = 'none';
+    ped.callingPolice = false;
+    ped.waitingForTransit = false;
   }
 
   findPed(id: string): Pedestrian | null {
@@ -413,12 +681,24 @@ export class PedestrianSim {
   boardAt(x: number, z: number, radius: number): string | null {
     let best: Pedestrian | null = null;
     let bestSq = radius * radius;
+    // Wartende Fahrgäste an der Haltestelle haben Vorrang.
     for (const ped of this.peds) {
-      if (!ped.active || ped.state === 'down') continue;
+      if (!ped.active || !ped.waitingForTransit) continue;
       const dSq = (ped.x - x) ** 2 + (ped.z - z) ** 2;
       if (dSq <= bestSq) {
         bestSq = dSq;
         best = ped;
+      }
+    }
+    if (!best) {
+      bestSq = radius * radius;
+      for (const ped of this.peds) {
+        if (!ped.active || ped.state === 'down' || ped.state === 'inside') continue;
+        const dSq = (ped.x - x) ** 2 + (ped.z - z) ** 2;
+        if (dSq <= bestSq) {
+          bestSq = dSq;
+          best = ped;
+        }
       }
     }
     if (!best) return null;
@@ -431,7 +711,7 @@ export class PedestrianSim {
     let best: Pedestrian | null = null;
     let bestSq = radius * radius;
     for (const ped of this.peds) {
-      if (!ped.active) continue;
+      if (!ped.active || ped.state === 'inside') continue;
       const dSq = (ped.x - x) ** 2 + (ped.z - z) ** 2;
       if (dSq <= bestSq) {
         bestSq = dSq;
@@ -445,9 +725,39 @@ export class PedestrianSim {
   forEachPedNear(x: number, z: number, radius: number, visit: (ped: Pedestrian, dist: number) => void): void {
     const rSq = radius * radius;
     for (const ped of this.peds) {
-      if (!ped.active) continue;
+      if (!ped.active || ped.state === 'inside') continue;
       const dSq = (ped.x - x) ** 2 + (ped.z - z) ** 2;
       if (dSq <= rSq) visit(ped, Math.sqrt(dSq));
+    }
+  }
+
+  // ------------------------------------------------------------------ Stand/Plausch
+
+  private startPause(ped: Pedestrian): void {
+    if (!ped.loop || ped.state !== 'walk') return;
+    const duration = groupStopDuration(this.rng());
+    const roll = this.rng();
+    let pose: PedPose = 'talk';
+    if (roll < 0.18 && ped.hasPhone) pose = 'selfie';
+    else if (roll < 0.42) pose = 'smoke';
+    ped.state = 'stand';
+    ped.stateTimer = duration;
+    ped.pose = pose;
+    ped.speed = 0;
+    ped.lateralTarget = 0;
+    ped.waitingForTransit = false;
+    // Gruppenmitglieder in der Nähe bleiben mitstehen und reden.
+    for (const other of this.peds) {
+      if (other === ped || !other.active) continue;
+      if (other.groupId !== ped.groupId) continue;
+      if (other.state !== 'walk') continue;
+      if ((other.x - ped.x) ** 2 + (other.z - ped.z) ** 2 > 49) continue;
+      other.state = 'stand';
+      other.stateTimer = duration * (0.85 + this.rng() * 0.3);
+      other.pose = 'talk';
+      other.speed = 0;
+      other.lateralTarget = 0;
+      other.waitingForTransit = false;
     }
   }
 
@@ -464,6 +774,8 @@ export class PedestrianSim {
   ): void {
     const safeDt = Math.min(0.05, Math.max(0.0001, dt));
     const despawnSq = cfg.pedDespawn * cfg.pedDespawn;
+    if (this.policeCallCooldown > 0) this.policeCallCooldown = Math.max(0, this.policeCallCooldown - safeDt);
+    const effectiveLimit = this.effectiveLimit;
 
     for (const ped of this.peds) {
       if (!ped.active) continue;
@@ -471,8 +783,10 @@ export class PedestrianSim {
       if (ped.aiTimer <= 0) {
         ped.aiTimer = 0.09 + (ped.slot % 5) * 0.016;
         this.think(ped, cars, playerVehicle, playerPos);
+        if (!ped.active) continue;
       }
       this.move(ped, safeDt, cars, playerVehicle, playerPos);
+      if (!ped.active) continue;
 
       const dx = ped.x - focusX;
       const dz = ped.z - focusZ;
@@ -481,8 +795,23 @@ export class PedestrianSim {
       }
     }
 
+    // Nachts weniger Leute: überzählige (am weitesten entfernte) nach Hause schicken.
+    if (this.activeCount > effectiveLimit) {
+      let worst = -1;
+      let worstD = -1;
+      for (const ped of this.peds) {
+        if (!ped.active) continue;
+        const d = (ped.x - focusX) ** 2 + (ped.z - focusZ) ** 2;
+        if (d > worstD) {
+          worstD = d;
+          worst = ped.slot;
+        }
+      }
+      if (worst >= 0) this.despawn(this.peds[worst]!);
+    }
+
     this.spawnTimer -= safeDt;
-    if (this.activeCount < this.limit && this.spawnTimer <= 0) {
+    if (this.activeCount < effectiveLimit && this.spawnTimer <= 0) {
       this.spawnTimer = 0.2;
       this.trySpawnGroup(focusX, focusZ, cfg);
     }
@@ -494,7 +823,7 @@ export class PedestrianSim {
     playerVehicle: PlayerVehicleInfo | null,
     playerPos: PedPlayerPos | null,
   ): void {
-    if (ped.state === 'down') return;
+    if (ped.state === 'down' || ped.state === 'inside') return;
     // Bedrohung durch Spielerauto / Autos suchen.
     let threatX = 0;
     let threatZ = 0;
@@ -528,18 +857,18 @@ export class PedestrianSim {
       }
     }
     if (threatSq < Infinity) {
-      this.startFlee(ped, threatX, threatZ, 3.2 + this.rng() * 2.6);
+      if (!ped.callingPolice) this.startFlee(ped, threatX, threatZ, 3.2 + this.rng() * 2.6);
       return;
     }
 
     // Spieler zu Fuß: zur Seite ausweichen. Beim Ducken (Schleichen) ist der Radius kleiner.
-    if (!playerVehicle && playerPos) {
+    if (!playerVehicle && playerPos && (ped.state === 'walk' || ped.state === 'stand')) {
       const dx = ped.x - playerPos.x;
       const dz = ped.z - playerPos.z;
       const dSq = dx * dx + dz * dz;
       const notice = playerPos.crouching ? 0.55 * 0.55 : 1;
       if (dSq < 7.3 * notice) {
-        if (dSq < 1.3 * notice) {
+        if (dSq < 1.3 * notice && ped.state === 'walk') {
           this.startFlee(ped, playerPos.x, playerPos.z, 2.2 + this.rng());
           return;
         }
@@ -552,9 +881,39 @@ export class PedestrianSim {
           const sign = side >= 0 ? -1 : 1;
           ped.lateralTarget = Math.max(-1.25, Math.min(1.25, ped.lateral + sign * 1.15));
         }
-      } else {
+      } else if (ped.state === 'walk') {
         // Langsam zur Gehwegmitte zurückkehren.
         ped.lateralTarget *= 0.92;
+      }
+    }
+
+    if (ped.state !== 'walk' || !ped.loop) return;
+    const info = this.lifeInfo;
+
+    // Pendler: an der Haltestelle angekommen → zur Haltestelle gehen und warten.
+    if (ped.travelStop >= 0 && !ped.waitingForTransit) {
+      const per = ped.loop.perimeter;
+      let d = Math.abs(ped.s - ped.travelS);
+      if (d > per / 2) d = per - d;
+      if (d < 2.2) {
+        this.sendToTransit(ped, ped.travelStop);
+        return;
+      }
+    }
+
+    // Haus-/Ladenbesuch: mit kleiner Wahrscheinlichkeit abbiegen und hineingehen.
+    if (this.rng() < info.visitChance * 0.004) {
+      this.sendToBuilding(ped);
+      return;
+    }
+
+    // Plausch/Selfie/Rauchen: Gruppen bleiben stehen und reden.
+    ped.pauseCooldown = Math.max(0, ped.pauseCooldown - 0.1);
+    if (ped.pauseCooldown <= 0) {
+      ped.pauseCooldown = groupPauseCooldown(this.rng());
+      if (ped.kind !== 'jogger' && ped.kind !== 'cyclist') {
+        const chance = ped.kind === 'single' ? 0.22 : 0.65;
+        if (this.rng() < chance) this.startPause(ped);
       }
     }
   }
@@ -593,6 +952,24 @@ export class PedestrianSim {
       return;
     }
 
+    if (ped.state === 'inside') {
+      ped.stateTimer -= dt;
+      ped.speed = 0;
+      if (ped.stateTimer <= 0) {
+        if (ped.health <= 0) {
+          this.despawn(ped);
+          return;
+        }
+        // Wieder aus dem Haus/Laden heraus und zurück zum Gehweg.
+        ped.state = 'return';
+        ped.speed = 1.5;
+        ped.lateral = 0;
+        ped.lateralTarget = 0;
+        ped.pose = 'none';
+      }
+      return;
+    }
+
     if (ped.state === 'walk' && ped.loop) {
       const loop = ped.loop;
       ped.s += ped.dir * ped.baseSpeed * dt;
@@ -606,15 +983,126 @@ export class PedestrianSim {
       sampleLoop(loop, ped.s, this.loopPoint);
       const rx = -this.loopPoint.tz;
       const rz = this.loopPoint.tx;
-      ped.x = this.loopPoint.x + rx * ped.lateral;
-      ped.z = this.loopPoint.z + rz * ped.lateral;
+      // Betrunkene torkeln seitlich.
+      const sway = ped.drunk ? Math.sin(ped.phase * 0.45 + ped.slot) * 0.22 : 0;
+      ped.x = this.loopPoint.x + rx * (ped.lateral + sway);
+      ped.z = this.loopPoint.z + rz * (ped.lateral + sway);
       ped.heading = lerpAngle(
         ped.heading,
         Math.atan2(this.loopPoint.tx * ped.dir, this.loopPoint.tz * ped.dir),
         1 - Math.exp(-dt * 9),
       );
-      ped.speed = ped.baseSpeed;
-      ped.phase += ped.baseSpeed * dt * 2.6;
+      ped.speed = ped.drunk ? ped.baseSpeed * 0.85 : ped.baseSpeed;
+      ped.phase += ped.speed * dt * 2.6;
+    } else if (ped.state === 'stand' || ped.state === 'gawk') {
+      ped.speed = 0;
+      ped.stateTimer -= dt;
+      // Blickrichtung: Schauplatz bei gawk, sonst zur Gruppe drehen.
+      let lookX = 0;
+      let lookZ = 0;
+      let hasLook = false;
+      if (ped.state === 'gawk') {
+        lookX = ped.watchX;
+        lookZ = ped.watchZ;
+        hasLook = true;
+      } else if (ped.pose === 'talk') {
+        for (const other of this.peds) {
+          if (other === ped || !other.active) continue;
+          if (other.groupId !== ped.groupId) continue;
+          const dx = other.x - ped.x;
+          const dz = other.z - ped.z;
+          const dSq = dx * dx + dz * dz;
+          if (dSq > 0.04 && dSq < 36) {
+            lookX = other.x;
+            lookZ = other.z;
+            hasLook = true;
+            break;
+          }
+        }
+      }
+      if (hasLook) {
+        const dx = lookX - ped.x;
+        const dz = lookZ - ped.z;
+        ped.heading = lerpAngle(ped.heading, Math.atan2(dx, dz), 1 - Math.exp(-dt * 6));
+      }
+      if (ped.stateTimer <= 0) {
+        ped.pose = 'none';
+        ped.callingPolice = false;
+        if (ped.waitingForTransit) {
+          // Kein Bus/Bahn gekommen: zurück zum Gehweg.
+          ped.waitingForTransit = false;
+          if (ped.loop) {
+            nearestOnLoop(ped.loop, ped.x, ped.z, this.loopPoint);
+            ped.returnS = this.loopPoint.s;
+            ped.rx = this.loopPoint.x;
+            ped.rz = this.loopPoint.z;
+            ped.state = 'return';
+            ped.speed = 1.6;
+            ped.lateral = 0;
+            ped.lateralTarget = 0;
+          } else {
+            this.despawn(ped);
+            return;
+          }
+        } else if (ped.loop) {
+          if (ped.state === 'gawk') {
+            nearestOnLoop(ped.loop, ped.x, ped.z, this.loopPoint);
+            ped.returnS = this.loopPoint.s;
+            ped.rx = this.loopPoint.x;
+            ped.rz = this.loopPoint.z;
+            ped.state = 'return';
+            ped.speed = 1.6;
+            ped.lateral = 0;
+            ped.lateralTarget = 0;
+          } else {
+            ped.state = 'walk';
+            ped.speed = ped.baseSpeed;
+          }
+        } else {
+          this.despawn(ped);
+          return;
+        }
+      }
+    } else if (ped.state === 'enter') {
+      const dx = ped.doorX - ped.x;
+      const dz = ped.doorZ - ped.z;
+      const dist = Math.hypot(dx, dz);
+      const enterSpeed = Math.min(4.2, ped.baseSpeed * 1.2);
+      if (dist < 0.7) {
+        if (ped.travelStop >= 0) {
+          const stop = TRANSIT_STOPS[ped.travelStop];
+          if (stop && stop.kind === 'bus') {
+            // An der Bushaltestelle warten, bis der Bus kommt.
+            ped.x = stop.x;
+            ped.z = stop.z;
+            ped.waitingForTransit = true;
+            ped.state = 'stand';
+            ped.stateTimer = 55;
+            ped.pose = 'none';
+            ped.speed = 0;
+            ped.lateral = 0;
+            ped.lateralTarget = 0;
+            ped.heading = Math.atan2(stop.x - ped.x || 1, 0);
+          } else {
+            ped.state = 'inside';
+            ped.stateTimer = 8 + this.rng() * 14;
+            ped.pose = 'none';
+            ped.speed = 0;
+          }
+        } else {
+          ped.state = 'inside';
+          ped.stateTimer = 8 + this.rng() * 20;
+          ped.pose = 'none';
+          ped.speed = 0;
+        }
+      } else {
+        const step = Math.min(dist, enterSpeed * dt);
+        ped.x += (dx / dist) * step;
+        ped.z += (dz / dist) * step;
+        ped.heading = lerpAngle(ped.heading, Math.atan2(dx, dz), 1 - Math.exp(-dt * 10));
+        ped.speed = enterSpeed;
+        ped.phase += enterSpeed * dt * 2.6;
+      }
     } else if (ped.state === 'flee') {
       ped.x += ped.fleeX * ped.runSpeed * dt;
       ped.z += ped.fleeZ * ped.runSpeed * dt;
@@ -664,7 +1152,7 @@ export class PedestrianSim {
     }
 
     // Kollision mit Autos / Spielerauto: umgefahren werden.
-    {
+    if (ped.state !== 'inside') {
       for (let i = 0; i < cars.length; i += 1) {
         const car = cars[i]!;
         if (!car.active || car.state === 'wreck' || car.speed < 1.3) continue;
@@ -716,5 +1204,3 @@ export class PedestrianSim {
     }
   }
 }
-
-
