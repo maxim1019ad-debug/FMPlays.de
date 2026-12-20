@@ -404,6 +404,7 @@ export class RadioAudio {
   private talkItemId: string | null = null;
   private speechActive = false;
   private weatherKind = 'clear';
+  private festivalHeadline = '';
   private wantedLevel = 0;
   private lastRadioLevel = -1;
   private lastMenuLevel = -1;
@@ -446,6 +447,15 @@ export class RadioAudio {
   /** Wetterlage für das Wetter von heute im Nachrichtensender. */
   setWeatherKind(kind: string): void {
     this.weatherKind = kind || 'clear';
+  }
+
+  /** Jahreszeit-Fest (ab v9.1): eine wechselnde Zeile im Nachrichtensender. */
+  setFestivalHeadline(headline: string | null | undefined): void {
+    const next = (headline ?? '').trim();
+    if (next === this.festivalHeadline) return;
+    this.festivalHeadline = next;
+    this.talkItemId = null;
+    this.talkTimer = 0;
   }
 
   /** Fahndungsstufe 0..5: ab 1 Stern leiser, ab 3 Sternen aus. */
@@ -784,7 +794,7 @@ export class RadioAudio {
     }
     this.talkTimer -= Math.max(0, Number.isFinite(dt) ? dt : 0);
     if (this.talkItemId === null || this.talkTimer <= 0) {
-      const item = pickNewsItem(this.talkStep, { weatherKind: this.weatherKind });
+      const item = pickNewsItem(this.talkStep, { weatherKind: this.weatherKind, festivalHeadline: this.festivalHeadline });
       this.talkStep += 1;
       this.talkItemId = item.id;
       this.talkTimer = TALK_ITEM_SECONDS;

@@ -329,6 +329,8 @@ export interface PhoneUiOptions {
   renderCollectionPhone?(): HTMLElement | null;
   /** Adventskalender-App (ab v6.5): 24 Türchen rendern. */
   renderAdventPhone?(): HTMLElement | null;
+  /** Feste-App (ab v9.1): Jahreszeiten-Feste und Ankündigung rendern. */
+  renderFestivalsPhone?(): HTMLElement | null;
   /** Karte (ab v6.1): optionale Sammelansicht (grobe Gebiete) an/aus. */
   isCollectionMapOn?(): boolean;
   onToggleCollectionMap?(): void;
@@ -371,6 +373,7 @@ const PHONE_HOME_ORDER: readonly PhoneAppId[] = [
   'career',
   'album',
   'advent',
+  'feste',
 ];
 
 export function formatPhoneCash(value: number): string {
@@ -1132,6 +1135,12 @@ export class PhoneUi {
         const advent = this.opts.renderAdventPhone?.() ?? null;
         if (advent) content.appendChild(advent);
         else content.appendChild(el('p', 'wg-phone-empty', 'Adventskalender ist gerade nicht verfügbar.'));
+        break;
+      }
+      case 'feste': {
+        const festivals = this.opts.renderFestivalsPhone?.() ?? null;
+        if (festivals) content.appendChild(festivals);
+        else content.appendChild(el('p', 'wg-phone-empty', 'Die Feste sind gerade nicht verfügbar.'));
         break;
       }
       default:

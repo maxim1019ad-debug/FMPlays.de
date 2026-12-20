@@ -1,0 +1,185 @@
+/* Jahreszeit-Feste (v9.1): HUD-Chip, Hinweis, Wettbewerbs-Panel und Handy-App. */
+
+.wg-festival-year-chip {
+  position: fixed;
+  top: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 24;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(26, 22, 40, 0.8);
+  border: 1px solid rgba(255, 160, 220, 0.6);
+  color: #ffe8f4;
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  white-space: nowrap;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+}
+
+.wg-festival-year-chip[hidden] {
+  display: none;
+}
+
+.wg-festival-year-panel {
+  position: fixed;
+  top: 116px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 24;
+  max-width: min(92vw, 560px);
+  padding: 6px 14px;
+  border-radius: 12px;
+  background: rgba(20, 16, 36, 0.84);
+  border: 1px solid rgba(255, 170, 230, 0.65);
+  color: #fff2fb;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  pointer-events: none;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.65);
+}
+
+.wg-festival-year-panel[hidden] {
+  display: none;
+}
+
+.wg-festival-year-panel.is-urgent {
+  border-color: #ff6a8a;
+  color: #ffd4de;
+}
+
+.wg-festival-year-hint {
+  position: fixed;
+  bottom: 206px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 26;
+  padding: 10px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 180, 235, 0.8);
+  background: linear-gradient(180deg, rgba(48, 26, 58, 0.94), rgba(24, 14, 36, 0.94));
+  color: #ffe9fa;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+}
+
+.wg-festival-year-hint[hidden] {
+  display: none;
+}
+
+/* Handy-App „Feste“ */
+.wg-festival-phone {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wg-festival-phone__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 15px;
+  color: #fff2fb;
+}
+
+.wg-festival-phone__head span {
+  font-size: 11.5px;
+  color: #b9c9e2;
+}
+
+.wg-festival-phone__card {
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.wg-festival-phone__card.is-active {
+  border-color: rgba(255, 170, 230, 0.7);
+  background: linear-gradient(180deg, rgba(86, 40, 96, 0.62), rgba(34, 22, 52, 0.7));
+}
+
+.wg-festival-phone__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 800;
+  color: #ffe2f2;
+}
+
+.wg-festival-phone__place {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: #ffd27a;
+  font-weight: 600;
+}
+
+.wg-festival-phone__text {
+  margin: 5px 0 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #dbe6f5;
+}
+
+.wg-festival-phone__meta {
+  margin-top: 5px;
+  font-size: 11px;
+  color: #9fb4d0;
+}
+
+.wg-festival-phone__done {
+  color: #7dffb2;
+  font-weight: 700;
+}
+
+.wg-festival-phone__note {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #a9bcd6;
+}
+
+@media (max-width: 600px) {
+  .wg-festival-year-chip {
+    top: 112px;
+    font-size: 12px;
+    padding: 3px 10px;
+  }
+  .wg-festival-year-panel {
+    top: 140px;
+    font-size: 12px;
+  }
+  .wg-festival-year-hint {
+    bottom: 176px;
+    font-size: 14px;
+    padding: 9px 14px;
+    max-width: 92vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
+
+@media (max-height: 460px) and (min-width: 601px) {
+  .wg-festival-year-chip {
+    top: 38px;
+    font-size: 12px;
+  }
+  .wg-festival-year-panel {
+    top: 64px;
+    font-size: 12px;
+  }
+  .wg-festival-year-hint {
+    bottom: 96px;
+    font-size: 13px;
+    padding: 8px 14px;
+  }
+}

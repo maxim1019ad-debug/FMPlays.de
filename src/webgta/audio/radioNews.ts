@@ -14,6 +14,7 @@ export type NewsTopic =
   | 'race'
   | 'construction'
   | 'police'
+  | 'festival'
   | 'talk';
 
 export interface RadioNewsItem {
@@ -100,12 +101,25 @@ export const TALK_SEGMENTS_PER_SHOW = 3;
 /** Baut die aktuelle Meldung für einen Schritt (Wetter folgt der Wetterlage). */
 export function newsItemAt(
   step: number,
-  options?: { weatherKind?: string | null },
+  options?: { weatherKind?: string | null; festivalHeadline?: string | null },
 ): RadioNewsItem {
-  const count = NEWS_ITEMS.length;
+  const festivalHeadline = (options?.festivalHeadline ?? '').trim();
+  // Jahreszeit-Fest (ab v9.1): eine wechselnde Zeile im Nachrichtensender, solange es steigt.
+  const items: readonly RadioNewsItem[] = festivalHeadline
+    ? [
+        ...NEWS_ITEMS,
+        {
+          id: 'festival',
+          topic: 'festival',
+          headline: 'Fest in Neon Bay',
+          text: festivalHeadline,
+        },
+      ]
+    : NEWS_ITEMS;
+  const count = items.length;
   const raw = Number.isFinite(step) ? Math.floor(step) : 0;
   const index = ((raw % count) + count) % count;
-  const base = NEWS_ITEMS[index]!;
+  const base = items[index]!;
   if (base.topic === 'weather') {
     return { ...base, text: weatherNewsText(options?.weatherKind ?? 'clear') };
   }
@@ -118,7 +132,7 @@ export function newsItemAt(
  */
 export function pickNewsItem(
   step: number,
-  options?: { weatherKind?: string | null },
+  options?: { weatherKind?: string | null; festivalHeadline?: string | null },
 ): RadioNewsItem {
   return newsItemAt(step, options);
 }

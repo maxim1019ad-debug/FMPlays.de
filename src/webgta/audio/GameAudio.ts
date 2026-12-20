@@ -51,6 +51,8 @@ export interface GameAudioOptions {
   getMusicEnabled?: () => boolean;
   /** Polizei-Audio-Zustand (Sirene/Heli) für Position und Nähe. */
   getPoliceAudio?: (listenerX: number, listenerZ: number) => SoundscapePoliceInfo | null;
+  /** Jahreszeit-Fest (ab v9.1): aktuelle Nachrichtensender-Zeile oder ''. */
+  getFestivalHeadline?: () => string;
   /** Aktuelle Fahndungsstufe 0..5: Radio wird leiser bzw. aus. */
   getWantedLevel?: () => number;
   /** Gespeicherter Radio-Zustand (Sender/Stumm) beim Start. */
@@ -108,9 +110,11 @@ export class GameAudio {
     | ((listenerX: number, listenerZ: number) => SoundscapePoliceInfo | null)
     | null;
   private readonly getWantedLevel: (() => number) | null;
+  private readonly getFestivalHeadline: (() => string) | null;
   private readonly onRadioStateChange:
     | ((state: { stationIndex: number; muted: boolean }) => void)
     | null;
+  private festivalHeadlineSignal = '';
   private lastBadgeText = '';
   private lastSubtitleText = '';
 
@@ -175,6 +179,7 @@ export class GameAudio {
     this.getMusicEnabled = options.getMusicEnabled ?? null;
     this.getPoliceAudio = options.getPoliceAudio ?? null;
     this.getWantedLevel = options.getWantedLevel ?? null;
+    this.getFestivalHeadline = options.getFestivalHeadline ?? null;
     this.onRadioStateChange = options.onRadioStateChange ?? null;
 
     this.horn = new HornAudio(this.audio);
@@ -643,6 +648,11 @@ export class GameAudio {
     const wanted = Math.max(0, Math.min(5, Math.round(this.getWantedLevel?.() ?? 0)));
     this.radio.setWantedLevel(wanted);
     this.radio.setWeatherKind(this.renderer.weather?.state?.kind ?? 'clear');
+    const festivalHeadline = this.getFestivalHeadline?.() ?? '';
+    if (festivalHeadline !== this.festivalHeadlineSignal) {
+      this.festivalHeadlineSignal = festivalHeadline;
+      this.radio.setFestivalHeadline(festivalHeadline);
+    }
     this.radio.setInVehicle(inVehicle);
     this.radio.setNearVehicle(near);
     this.radio.setPaused(paused);

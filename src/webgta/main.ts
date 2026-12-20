@@ -90,12 +90,14 @@ import {
 } from './gangs/gangData';
 import { MilitarySystem } from './military/MilitarySystem';
 import type { ChristmasSystem } from './christmas/ChristmasSystem';
+import type { FestivalYearSystem } from './festivals/FestivalYearSystem';
 import {
   CHRISTMAS_ITEMS,
   CHRISTMAS_MARKET,
   CHRISTMAS_MISSION,
   CHRISTMAS_VILLAGE,
 } from './christmas/christmasData';
+import { SEASONAL_FESTIVALS } from './festivals/festivalYearData';
 import { AirportWorld } from './airport/AirportWorld';
 import { FlightSchoolSystem } from './airport/FlightSchoolSystem';
 import { AIRPORT, AIRPORT_TAXI_POINT, airportColliders } from './airport/airportPlan';
@@ -450,6 +452,7 @@ async function boot(): Promise<void> {
     import('./gameplay/Interiors'),
     import('./business/BusinessSystem'),
     import('./christmas/ChristmasSystem'),
+    import('./festivals/FestivalYearSystem'),
     import('./races/RaceSystem'),
     import('./minigames/MiniGameSystem'),
   ]).catch(() => undefined);
@@ -1547,6 +1550,7 @@ async function boot(): Promise<void> {
   let gangs: GangsSystem | null = null;
   let heists: HeistsSystem | null = null;
   let christmas: ChristmasSystem | null = null;
+  let festivalYear: FestivalYearSystem | null = null;
   let achievements: AchievementManager | null = null;
   let career: CareerSystem | null = null;
   let collections: CollectionsSystem | null = null;
@@ -2040,6 +2044,7 @@ async function boot(): Promise<void> {
       gangs?.update(dt);
       heists?.update(dt);
       christmas?.update(dt);
+      festivalYear?.update(dt);
       flightSchool?.update(dt);
       airportWorld.update(dt, renderer.dayState.nightFactor);
       // Navigation: Route, 3D-Marker und HUD-Zustand (Story, Missionen, freies Spiel).
@@ -2522,6 +2527,7 @@ async function boot(): Promise<void> {
     gangs?.syncFromSave();
     heists?.syncFromSave();
     christmas?.syncFromSave();
+    festivalYear?.syncFromSave();
     npcs?.syncFromSave();
     military?.syncFromSave();
   };
@@ -2630,6 +2636,7 @@ async function boot(): Promise<void> {
     gangs?.syncFromSave();
     heists?.syncFromSave();
     christmas?.syncFromSave();
+    festivalYear?.syncFromSave();
     npcs?.syncFromSave();
     military?.syncFromSave();
     // Gespeichertes Gefängnis (justice.prison) wiederherstellen – additiv, alte Saves haben nichts.
@@ -3434,6 +3441,7 @@ async function boot(): Promise<void> {
       traffic.setPreset(name);
       pedWeather.setEnabled(name !== 'low');
       christmas?.setPreset(name);
+      festivalYear?.setPreset(name);
       streetlife?.setPreset(name);
       storePreset(name);
       syncPresetUi();
@@ -3549,6 +3557,7 @@ async function boot(): Promise<void> {
     },
     renderCollectionPhone: () => renderCollectionPhone(save.state),
     renderAdventPhone: () => christmas?.renderAdventPhone() ?? null,
+    renderFestivalsPhone: () => festivalYear?.renderPhone() ?? null,
     isCollectionMapOn: () => save.state.collections?.mapView === true,
     onToggleCollectionMap: () => {
       collections?.toggleMapView();
@@ -4309,6 +4318,7 @@ async function boot(): Promise<void> {
     getMusicEnabled: () => save.state.settings.musicEnabled,
     getPoliceAudio: (listenerX, listenerZ) => police.getAudioState(listenerX, listenerZ),
     getWantedLevel: () => police.wantedSystem.level,
+    getFestivalHeadline: () => festivalYear?.getNewsHeadline() ?? '',
     initialRadio: { ...save.state.phone.radio },
     onRadioStateChange: (radioState) => {
       save.updatePhone({ radio: { ...radioState } });
@@ -5313,6 +5323,41 @@ async function boot(): Promise<void> {
     });
   };
 
+  // Jahreszeit-Feste (v9.1): Frühlingsfest, Sommerfest, Erntedank, Lichterfest, Karneval.
+  // Eigener JS-Block, der erst nach „spielbar“ geladen wird (v7.0).
+  const initFestivalYear = async (): Promise<void> => {
+    const { FestivalYearSystem: FestivalYearRuntime } = await import('./festivals/FestivalYearSystem');
+    festivalYear = new FestivalYearRuntime({
+      root: appElement,
+      bus,
+      input,
+      audio,
+      player,
+      vehicles: vehicles.manager,
+      save,
+      world,
+      preset: renderer.preset.name,
+      lowQuality: device.mobile || renderer.preset.name === 'low',
+      isPaused: () => ui?.isPaused === true || ui?.menus.isOpen() === true,
+      isInside: () => interiors?.isInside === true,
+      isBusy: () =>
+        ui?.arePhoneOpen() === true ||
+        shops?.isPanelOpen === true ||
+        autohaus?.isPanelOpen === true ||
+        interiors?.isPanelOpen === true ||
+        interiors?.isDialogueOpen === true ||
+        npcs?.isDialogueOpen === true ||
+        streetTalk?.isOpen === true ||
+        fence?.isPanelOpen === true ||
+        leisure?.isPanelOpen === true ||
+        christmas?.isDialogueOpen === true,
+      getDay: () => currentDay(),
+      getHours: () => dayState.timeHours,
+      getNightFactor: () => renderer.dayState.nightFactor,
+      onPhoneRefresh: () => ui?.phoneUi?.refresh(),
+    });
+  };
+
   // Erfolge: leitet sich aus Save-Werten und vorhandenen Events ab, meldet einmalig per Toast.
   achievements = new AchievementManager({
     save,
@@ -5919,6 +5964,7 @@ async function boot(): Promise<void> {
         festivalMode: save.state.settings.festivalMode ?? 'auto',
       },
       christmas: christmas?.getDebugState() ?? null,
+      festivalYear: festivalYear?.getDebugState() ?? null,
       races: races?.getDebugState() ?? null,
       weather: {
         kind: renderer.weather.state.kind,
@@ -6125,6 +6171,25 @@ async function boot(): Promise<void> {
       fire: () => military?.debugFire() ?? false,
       teleportHeli: (x: number, y: number | null, z: number, heading = 0) => military?.debugTeleportHeli(x, y, z, heading) ?? false,
       outpost: () => military?.outpostInfo ?? null,
+    },
+    festivalYear: {
+      getState: () => festivalYear?.getDebugState() ?? null,
+      interact: () => festivalYear?.interact() ?? false,
+      startContest: (festivalId: string) => festivalYear?.startContest(festivalId) ?? false,
+      cancelContest: () => festivalYear?.cancelContest(),
+      completeContest: () => festivalYear?.completeContestForDebug() ?? false,
+      teleportToFestival: (festivalId: string) => {
+        const festival = SEASONAL_FESTIVALS.find((entry) => entry.id === festivalId);
+        if (!festival) return false;
+        const tx = festival.contest.startX;
+        const tz = festival.contest.startZ + 4;
+        if (vehicles.manager.active) vehicles.manager.exitVehicle();
+        const ty = world.getGroundHeight(tx, tz);
+        player.controller.teleport(tx, ty, tz, 0);
+        player.camera.setYaw(0);
+        save.updatePlayer({ x: tx, y: ty, z: tz, heading: 0 });
+        return true;
+      },
     },
     christmas: {
       getState: () => christmas?.getDebugState() ?? null,
@@ -6367,6 +6432,7 @@ async function boot(): Promise<void> {
       traffic.setPreset(name);
       pedWeather.setEnabled(name !== 'low');
       christmas?.setPreset(name);
+      festivalYear?.setPreset(name);
       streetlife?.setPreset(name);
       storePreset(name);
       syncPresetUi();
@@ -6508,6 +6574,7 @@ async function boot(): Promise<void> {
     airportWorld.dispose();
     military?.dispose();
     christmas?.dispose();
+    festivalYear?.dispose();
     npcs?.dispose();
     streetTalk?.dispose();
     parachuteLaunch.dispose();
@@ -6581,6 +6648,7 @@ async function boot(): Promise<void> {
         timed('interiors', initInteriors),
         timed('business', initBusiness),
         timed('christmas', initChristmas),
+        timed('festivalYear', initFestivalYear),
         timed('races', initRaces),
         timed('minigames', initMinigames),
       ])
@@ -6595,6 +6663,7 @@ async function boot(): Promise<void> {
           business?.syncFromSave();
           christmas?.syncFromSave();
           christmas?.setMode(christmasMode);
+          festivalYear?.syncFromSave();
           races?.syncFromSave();
           refreshJobMarkers();
           ui?.phoneUi?.refresh();

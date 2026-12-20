@@ -171,6 +171,8 @@ export interface GameUiOptions {
   renderCollectionPhone?(): HTMLElement | null;
   /** Handy-App „Adventskalender“ (ab v6.5): 24 Türchen rendern. */
   renderAdventPhone?(): HTMLElement | null;
+  /** Handy-App „Feste“ (ab v9.1): Jahreszeiten-Feste rendern. */
+  renderFestivalsPhone?(): HTMLElement | null;
   /** Handy-Karte (ab v6.1): optionale Sammelansicht (grobe Gebiete) an/aus. */
   isCollectionMapOn?(): boolean;
   onToggleCollectionMap?(): void;
@@ -606,6 +608,7 @@ export class GameUi {
       onWardrobeChange: () => options.onWardrobeChange?.(),
       renderCollectionPhone: () => options.renderCollectionPhone?.() ?? null,
       renderAdventPhone: () => options.renderAdventPhone?.() ?? null,
+      renderFestivalsPhone: () => options.renderFestivalsPhone?.() ?? null,
       isCollectionMapOn: () => options.isCollectionMapOn?.() === true,
       onToggleCollectionMap: () => options.onToggleCollectionMap?.(),
       getCollectionMapAreas: () => options.getCollectionMapAreas?.() ?? [],

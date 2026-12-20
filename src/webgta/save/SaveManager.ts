@@ -119,6 +119,11 @@ import {
   type CityLifeSave,
 } from '../citylife/cityLifeData';
 import {
+  createDefaultFestivalYearSave,
+  sanitizeFestivalYearSave,
+  type FestivalYearSave,
+} from '../festivals/festivalYearData';
+import {
   createDefaultMilitarySave,
   sanitizeMilitarySave,
   type MilitarySave,
@@ -658,6 +663,8 @@ export interface GameSave {
   christmas: ChristmasSave;
   /** Fest-Update (ab v6.5): Adventskalender, Fest-Event, Neujahrsgeschenk (additiv). */
   festivals: FestivalSave;
+  /** Jahreszeit-Feste (ab v9.1): Erfolg, Stand-Einnahmen, gewonnene Wettbewerbe (additiv). */
+  festivalYear: FestivalYearSave;
   /** Regionalflughafen (ab v3.7): gekaufte Flugzeuge, Flugstunden, Challenge-Rekorde (additiv). */
   airport: AirportSave;
   /** Nebenstory „Landluft“ rund um Kiefernbrunn (additiv, ab v3.8): Missionen, Entscheidungen, Bestzeiten. */
@@ -1069,6 +1076,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     military: createDefaultMilitarySave(),
     christmas: createDefaultChristmasSave(),
     festivals: createDefaultFestivalSave(),
+    festivalYear: createDefaultFestivalYearSave(),
     airport: createDefaultAirportSave(),
     landStory: createDefaultLandStorySave(),
     gangs: createDefaultGangSave(),
@@ -1433,6 +1441,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const christmas: ChristmasSave = sanitizeChristmasSave(root.christmas);
   // Fest-Update (ab v6.5):alte Spielstände ohne festivals starten mit leerem Kalender.
   const festivals: FestivalSave = sanitizeFestivalSave(root.festivals);
+  // Jahreszeit-Feste (ab v9.1): alte Spielstände starten mit leerem Fest-Fortschritt.
+  const festivalYear: FestivalYearSave = sanitizeFestivalYearSave(root.festivalYear);
   // Tutorial (ab v5.8): fehlt das Feld in einem alten Spielstand, gilt es als erledigt.
   const tutorial: TutorialSave =
     root.tutorial === undefined ? sanitizeTutorialSave(undefined, true) : sanitizeTutorialSave(root.tutorial, false);
@@ -1491,6 +1501,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     military,
     christmas,
     festivals,
+    festivalYear,
     airport,
     landStory,
     gangs,
@@ -2096,6 +2107,7 @@ export class SaveManager {
     this.current.appearance = { outfit: 'klassik', unlockedOutfits: [], wardrobe: createDefaultWardrobeSave() };
     this.current.christmas = createDefaultChristmasSave();
     this.current.festivals = createDefaultFestivalSave();
+    this.current.festivalYear = createDefaultFestivalYearSave();
     this.current.stats.distanceFootM = 0;
     this.current.stats.distanceCarM = 0;
     this.current.stats.moneyEarned = 0;
@@ -2207,6 +2219,11 @@ export class SaveManager {
   /** Fest-Fortschritt (Adventskalender, Fest-Event, Neujahr) additiv aktualisieren. */
   updateFestivals(patch: Partial<FestivalSave>): void {
     this.current.festivals = sanitizeFestivalSave({ ...this.current.festivals, ...patch });
+  }
+
+  /** Jahreszeit-Feste (Erfolg, Stand-Einnahmen, Wettbewerbe) additiv aktualisieren. */
+  updateFestivalYear(patch: Partial<FestivalYearSave>): void {
+    this.current.festivalYear = sanitizeFestivalYearSave({ ...this.current.festivalYear, ...patch });
   }
 
   get outfit(): OutfitId {
