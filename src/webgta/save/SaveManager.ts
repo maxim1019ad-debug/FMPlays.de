@@ -155,6 +155,16 @@ import {
   sanitizeHeistSave,
   type HeistSave,
 } from '../heists/heistData';
+import {
+  createDefaultAuctionSave,
+  sanitizeAuctionSave,
+  type AuctionSave,
+} from '../auction/auctionData';
+import {
+  createDefaultWorkshopBusinessSave,
+  sanitizeWorkshopBusinessSave,
+  type WorkshopBusinessSave,
+} from '../workshopBusiness/workshopBusinessData';
 
 import {
   SAVE_KEY,
@@ -588,6 +598,10 @@ export interface GameSave {
   fence: FenceSave;
   /** Raubüberfälle mit Planung (additiv, ab v7.4): Zähler, beste Beute, letzter Spieltag je Heist. */
   heists: HeistSave;
+  /** Auktionshaus Hafenkai (additiv, ab v7.5): gewonnene Gebrauchtwagen, Papiere, Ausgaben. */
+  auction: AuctionSave;
+  /** Werkstatt als eigener Betrieb (additiv, ab v7.5): Ausbau, Angestellter, Einnahmen, Leistungen. */
+  workshopBusiness: WorkshopBusinessSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -933,6 +947,8 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     races: createDefaultRacesSave(),
     fence: createDefaultFenceSave(),
     heists: createDefaultHeistSave(),
+    auction: createDefaultAuctionSave(),
+    workshopBusiness: createDefaultWorkshopBusinessSave(),
   };
 }
 
@@ -1270,6 +1286,9 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const fence: FenceSave = sanitizeFenceSave(root.fence);
   // Raubüberfälle (additiv, ab v7.4): alte Spielstände ohne heists starten mit leeren Zählern.
   const heists: HeistSave = sanitizeHeistSave(root.heists);
+  // Auktionshaus & Werkstatt-Betrieb (additiv, ab v7.5): alte Spielstände starten leer.
+  const auction: AuctionSave = sanitizeAuctionSave(root.auction);
+  const workshopBusiness: WorkshopBusinessSave = sanitizeWorkshopBusinessSave(root.workshopBusiness);
 
   // Unbekannte Felder aus dem Spielstand erhalten (Pflicht-Migration / Vorwärtskompatibilität).
   return {
@@ -1319,6 +1338,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     races,
     fence,
     heists,
+    auction,
+    workshopBusiness,
   };
 }
 
@@ -1921,6 +1942,8 @@ export class SaveManager {
     this.current.career = createDefaultCareerSave();
     this.current.collections = createDefaultCollectionSave();
     this.current.races = createDefaultRacesSave();
+    this.current.auction = createDefaultAuctionSave();
+    this.current.workshopBusiness = createDefaultWorkshopBusinessSave();
   }
 
   /** Garagen-Daten (gekauft + eingelagert) additiv aktualisieren. */
@@ -2253,6 +2276,16 @@ export class SaveManager {
   /** Raubüberfälle (ab v7.4) additiv aktualisieren (bereinigt wie beim Laden). */
   updateHeists(patch: Partial<HeistSave>): void {
     this.current.heists = sanitizeHeistSave({ ...this.current.heists, ...patch });
+  }
+
+  /** Auktionshaus Hafenkai (ab v7.5) additiv aktualisieren (bereinigt wie beim Laden). */
+  updateAuction(patch: Partial<AuctionSave>): void {
+    this.current.auction = sanitizeAuctionSave({ ...this.current.auction, ...patch });
+  }
+
+  /** Werkstatt-Betrieb (ab v7.5) additiv aktualisieren (bereinigt wie beim Laden). */
+  updateWorkshopBusiness(workshopBusiness: WorkshopBusinessSave): void {
+    this.current.workshopBusiness = sanitizeWorkshopBusinessSave(workshopBusiness);
   }
 
   /** Schießstand-Ergebnis (Bestzeit, Trefferquote, Übungen) additiv aktualisieren (ab v5.7). */

@@ -4,6 +4,7 @@
  * Die 3D-/DOM-Umsetzung liegt in garageRooms.ts und Interiors.ts.
  */
 import { sanitizeTuning, vehiclePrice, type VehicleTuning } from '../vehicle/tuning';
+import { sanitizeVehicleCondition, usedCarPriceFactor, DEFAULT_VEHICLE_CONDITION } from '../vehicle/condition';
 
 export type GarageId = 'hafen-garage' | 'kronen-garage' | 'linden-garage';
 
@@ -144,6 +145,12 @@ export interface StoredVehicle {
   /** Lackfarbe (Hex, 0 = Werksfarbe). */
   color: number;
   tuning: VehicleTuning;
+  /** Gebrauchtwagen-Zustand in Prozent (additiv, v7.5; Standard 100). */
+  condition?: number;
+  /** Kilometerstand (additiv, v7.5). */
+  mileage?: number;
+  /** Kfz-Brief/Papiere vorhanden (additiv, v7.5; +25 % Verkaufswert). */
+  papers?: boolean;
 }
 
 /** Garagen im Spielstand: gekaufte Garagen + gespeicherte Fahrzeuge je Garage. */
@@ -209,6 +216,9 @@ export function sanitizeStoredVehicle(raw: unknown, knownSpecIds: readonly strin
     maxHealth: Math.round(maxHealth),
     color: Math.round(clampNumber(r.color, 0, 0, 0xffffff)),
     tuning: sanitizeTuning(r.tuning),
+    condition: sanitizeVehicleCondition({ percent: r.condition, mileage: r.mileage, papers: r.papers }).percent,
+    mileage: sanitizeVehicleCondition({ percent: r.condition, mileage: r.mileage, papers: r.papers }).mileage,
+    papers: sanitizeVehicleCondition({ percent: r.condition, mileage: r.mileage, papers: r.papers }).papers,
   };
 }
 
@@ -281,10 +291,22 @@ export function evaluateRetrieveVehicle(
   return { ok: true, message: 'Fahrzeug herausgeholt', cashDelta: 0 };
 }
 
-/** Verkaufspreis: halber Kaufpreis (mindestens 50 $). */
-export function garageSellPrice(vehicle: Pick<StoredVehicle, 'specId'>): number {
+/** Verkaufspreis: halber Kaufpreis (mindestens 50 $); Zustand und Kfz-Brief zählen mit. */
+export function garageSellPrice(
+  vehicle: Pick<StoredVehicle, 'specId'> & Partial<Pick<StoredVehicle, 'condition' | 'mileage' | 'papers'>>,
+): number {
   const base = vehiclePrice(vehicle.specId) ?? 1000;
-  return Math.max(50, Math.round(base * 0.5));
+  const hasUsedInfo = vehicle.condition !== undefined || vehicle.papers === true || (vehicle.mileage ?? 0) > 0;
+  if (!hasUsedInfo) return Math.max(50, Math.round(base * 0.5));
+  const cond = sanitizeVehicleCondition({
+    percent: vehicle.condition ?? DEFAULT_VEHICLE_CONDITION.percent,
+    mileage: vehicle.mileage ?? 0,
+    papers: vehicle.papers === true,
+  });
+  // Gebrauchtwagen: halber Kaufpreis × Zustand/Kilometer, Papier +25 %.
+  const factor = usedCarPriceFactor({ ...cond, papers: false });
+  const papersFactor = cond.papers ? 1.25 : 1;
+  return Math.max(50, Math.round((base * 0.5 * factor * papersFactor) / 10) * 10);
 }
 
 /** Verkauf eines gespeicherten Fahrzeugs prüfen. */

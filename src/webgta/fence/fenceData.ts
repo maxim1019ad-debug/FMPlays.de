@@ -333,6 +333,8 @@ export interface CarOfferInput {
   statsSum: number;
   /** Gefälschter Fahrzeugbrief aktiv (+25 %, wird beim Verkauf verbraucht). */
   cleanTitle?: boolean;
+  /** Echter Kfz-Brief/Papiere am Auto (Auktion/Garage, +25 %, bleibt beim Auto). */
+  papers?: boolean;
 }
 
 export interface CarOffer {
@@ -355,7 +357,7 @@ export function computeCarOffer(input: CarOfferInput): CarOffer {
   const conditionFactor = 0.35 + 0.65 * ratio;
   const wantedLevel = Math.max(0, Math.min(5, Math.round(Number.isFinite(input.wantedLevel) ? input.wantedLevel : 0)));
   const wantedFactor = Math.max(0.4, 1 - 0.12 * wantedLevel);
-  const titleFactor = input.cleanTitle === true ? 1.25 : 1;
+  const titleFactor = input.cleanTitle === true || input.papers === true ? 1.25 : 1;
   const statsSum = Math.max(0, Number.isFinite(input.statsSum) ? input.statsSum : 0);
   const maxHealth = Math.max(1, Number.isFinite(input.maxHealth) ? input.maxHealth : 1);
   const baseValue = Math.round((900 + maxHealth * 10 + statsSum * 450) / 10) * 10;
@@ -367,7 +369,7 @@ export function computeCarOffer(input: CarOfferInput): CarOffer {
     `Zustand ${pct} % (${conditionLabel(ratio)}): ×${conditionFactor.toFixed(2)}`,
     `Fahndung: ${wantedLabel(wantedLevel)}: ×${wantedFactor.toFixed(2)}`,
   ];
-  if (titleFactor > 1) breakdown.push('Gefälschter Fahrzeugbrief: +25 %');
+  if (titleFactor > 1) breakdown.push(input.papers === true ? 'Kfz-Brief/Papiere: +25 %' : 'Gefälschter Fahrzeugbrief: +25 %');
   return {
     baseValue,
     conditionPct: pct,

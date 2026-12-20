@@ -4192,7 +4192,7 @@ export class Interiors {
       name.textContent = vehicle.name;
       const meta = document.createElement('span');
       meta.className = 'wg-garage-item__meta';
-      meta.textContent = `${vehicle.plate} · Zustand ${vehicleConditionPercent(vehicle)} %`;
+      meta.textContent = `${vehicle.plate} · Zustand ${vehicleConditionPercent(vehicle)} %${vehicle.mileage ? ` · ${vehicle.mileage.toLocaleString('de-DE')} km` : ''}${vehicle.papers ? ' · Kfz-Brief' : ''}`;
       info.append(name, meta);
       const actions = document.createElement('div');
       actions.className = 'wg-garage-item__actions';
@@ -4249,6 +4249,9 @@ export class Interiors {
         ? entry.rig.bodyColor
         : entry.physics.tuning.color ?? 0,
       tuning: sanitizeTuning(entry.physics.tuning),
+      condition: entry.condition?.percent,
+      mileage: entry.condition?.mileage,
+      papers: entry.condition?.papers === true ? true : undefined,
     };
     this.opts.vehicles.exitVehicle();
     this.opts.vehicles.despawnVehicle(entry);
@@ -4310,7 +4313,10 @@ export class Interiors {
     this.opts.save.removeStoredVehicle(def.id, uid);
     this.performLeaveGarage(def, false);
     const tuning = sanitizeTuning(vehicle.tuning);
-    const entry = this.opts.vehicles.spawnVehicle(vehicle.specId, spot.x, spot.z, gate.heading, tuning);
+    const condition = vehicle.condition !== undefined || vehicle.mileage !== undefined || vehicle.papers === true
+      ? { percent: vehicle.condition ?? 100, mileage: vehicle.mileage ?? 0, papers: vehicle.papers === true }
+      : undefined;
+    const entry = this.opts.vehicles.spawnVehicle(vehicle.specId, spot.x, spot.z, gate.heading, tuning, condition);
     entry.rig.applyTuning(tuning);
     if (tuning.color === null && vehicle.color > 0) entry.rig.setBodyColor(vehicle.color);
     const maxHealth = entry.physics.spec.maxHealth;

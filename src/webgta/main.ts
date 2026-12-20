@@ -57,6 +57,8 @@ import { CityLifeSystem } from './citylife/CityLifeSystem';
 import { StreetLifeSystem } from './streetlife/StreetLifeSystem';
 import { GangsSystem, type GangMapMarker } from './gangs/GangsSystem';
 import { HeistsSystem, type HeistMapMarker } from './heists/HeistsSystem';
+import { AuctionSystem } from './auction/AuctionSystem';
+import { WorkshopBusinessSystem } from './workshopBusiness/WorkshopBusinessSystem';
 import {
   CONTRACT_COLLECT_TARGETS,
   CONTRACT_OFFERS,
@@ -1284,6 +1286,8 @@ async function boot(): Promise<void> {
   let career: CareerSystem | null = null;
   let collections: CollectionsSystem | null = null;
   let fence: FenceSystem | null = null;
+  let auction: AuctionSystem | null = null;
+  let workshopBusiness: WorkshopBusinessSystem | null = null;
   let races: RaceSystem | null = null;
   // Letzte Position für die Distanz-Statistik (null = noch kein Frame).
   let statsPrevX: number | null = null;
@@ -1422,6 +1426,8 @@ async function boot(): Promise<void> {
         citylife?.update(dt);
         collections?.update(dt);
         fence?.update(dt);
+        auction?.update(dt);
+        workshopBusiness?.update(dt);
         gangs?.update(dt);
         airportWorld.update(dt, renderer.dayState.nightFactor);
         gameAudio?.update(dt);
@@ -1689,6 +1695,8 @@ async function boot(): Promise<void> {
       citylife?.update(dt);
       collections?.update(dt);
       fence?.update(dt);
+      auction?.update(dt);
+      workshopBusiness?.update(dt);
       streetlife?.update(dt);
       gangs?.update(dt);
       heists?.update(dt);
@@ -2159,6 +2167,8 @@ async function boot(): Promise<void> {
     citylife?.syncFromSave();
     collections?.syncFromSave();
     fence?.syncFromSave();
+    auction?.syncFromSave();
+    workshopBusiness?.syncFromSave();
     gangs?.syncFromSave();
     heists?.syncFromSave();
     christmas?.syncFromSave();
@@ -2246,6 +2256,8 @@ async function boot(): Promise<void> {
     citylife?.syncFromSave();
     collections?.syncFromSave();
     fence?.syncFromSave();
+    auction?.syncFromSave();
+    workshopBusiness?.syncFromSave();
     gangs?.syncFromSave();
     heists?.syncFromSave();
     christmas?.syncFromSave();
@@ -4819,6 +4831,85 @@ async function boot(): Promise<void> {
     onPhoneRefresh: () => ui?.phoneUi?.refresh(),
   });
 
+  // Auktionshaus am Hafenkai (v7.5): begehbare Halle, 6 Gebrauchtwagen alle 3 Spieltage, 3 KI-Bieter.
+  auction = new AuctionSystem({
+    scene: renderer.scene,
+    root: appElement,
+    bus,
+    input,
+    audio,
+    player,
+    vehicles: vehicles.manager,
+    save,
+    world,
+    getDay: () => Math.floor(elapsedSeconds / 1200) + 1,
+    getCash: () => player.controller.cash,
+    addCash: (delta, label) => {
+      if (!Number.isFinite(delta) || delta === 0) return;
+      player.controller.addCash(delta);
+      save.updatePlayer({ cash: player.controller.cash });
+      bus.emit('onCashTransaction', { label, amount: delta, kind: delta > 0 ? 'reward' : 'purchase' });
+    },
+    isPaused: () => ui?.isPaused === true || ui?.menus.isOpen() === true,
+    isBlocked: () =>
+      ui?.isPlaying !== true ||
+      ui?.arePhoneOpen() === true ||
+      shops?.isPanelOpen === true ||
+      autohaus?.isPanelOpen === true ||
+      interiors?.isPanelOpen === true ||
+      interiors?.isDialogueOpen === true ||
+      npcs?.isDialogueOpen === true ||
+      flightSchool?.isPanelOpen === true ||
+      business?.isPanelOpen === true ||
+      minigames?.isOpen === true ||
+      military?.isPanelOpen === true ||
+      fence?.isPanelOpen === true ||
+      workshopBusiness?.isPanelOpen === true ||
+      photoMode?.active === true,
+    isInside: () => interiors?.isInside === true,
+    isStoryActive: () => storyMissions?.isActive() === true || story?.isStoryActive() === true,
+    lowQuality: device.mobile || renderer.preset.name === 'low',
+    onDialogueBlocking: (open) => ui?.setDialogueBlocking(open),
+    onPhoneRefresh: () => ui?.phoneUi?.refresh(),
+  });
+
+  // Werkstatt als eigener Betrieb (v7.5): kaufen, ausbauen, Angestellter, Reparatur/Tuning/Lack.
+  workshopBusiness = new WorkshopBusinessSystem({
+    root: appElement,
+    bus,
+    input,
+    audio,
+    player,
+    vehicles: vehicles.manager,
+    save,
+    getDay: () => Math.floor(elapsedSeconds / 1200) + 1,
+    getCash: () => player.controller.cash,
+    addCash: (delta, label) => {
+      if (!Number.isFinite(delta) || delta === 0) return;
+      const scale = delta > 0 ? getEndingEffects(save.state.story.ending).incomeScale : 1;
+      const amount = delta > 0 ? Math.round(delta * scale) : delta;
+      player.controller.addCash(amount);
+      save.updatePlayer({ cash: player.controller.cash });
+      bus.emit('onCashTransaction', { label, amount, kind: delta > 0 ? 'reward' : 'purchase' });
+    },
+    isPaused: () => ui?.isPaused === true || ui?.menus.isOpen() === true || photoMode?.active === true,
+    isBlocked: () =>
+      ui?.isPlaying !== true ||
+      ui?.arePhoneOpen() === true ||
+      shops?.isPanelOpen === true ||
+      autohaus?.isPanelOpen === true ||
+      interiors?.isPanelOpen === true ||
+      interiors?.isDialogueOpen === true ||
+      npcs?.isDialogueOpen === true ||
+      flightSchool?.isPanelOpen === true ||
+      business?.isPanelOpen === true ||
+      minigames?.isOpen === true ||
+      military?.isPanelOpen === true ||
+      fence?.isPanelOpen === true ||
+      auction?.isPanelOpen === true,
+    onOpenChange: (open) => ui?.setDialogueBlocking(open),
+  });
+
   // ---------------------------------------------------------------- Geheimcodes & Fotomodus-Eingabe
 
   let lastCheat: CheatId | null = null;
@@ -5435,6 +5526,16 @@ async function boot(): Promise<void> {
       close: () => fence?.closePanel(),
       tab: (tab: 'cars' | 'goods' | 'market') => fence?.setTab(tab),
     },
+    auction: {
+      getState: () => auction?.getDebugState() ?? null,
+      open: () => auction?.openPanel(),
+      close: () => auction?.closePanel(),
+    },
+    workshopBusiness: {
+      getState: () => workshopBusiness?.getDebugState() ?? null,
+      open: () => workshopBusiness?.openPanel(),
+      close: () => workshopBusiness?.closePanel(),
+    },
     heists: {
       getState: () => heists?.getDebugState() ?? null,
       startPlanning: (id: string) => heists?.startPlanning(id) ?? false,
@@ -5681,6 +5782,8 @@ async function boot(): Promise<void> {
     streetlife?.dispose();
     gangs?.dispose();
     heists?.dispose();
+    auction?.dispose();
+    workshopBusiness?.dispose();
     flightSchool?.dispose();
     airportWorld.dispose();
     military?.dispose();

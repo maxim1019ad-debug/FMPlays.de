@@ -601,6 +601,7 @@ export class FenceSystem {
       wantedLevel: this.o.getWantedLevel(),
       statsSum,
       cleanTitle: this.save.state.fence.cleanTitle,
+      papers: entry.condition?.papers === true,
     });
   }
 
@@ -617,7 +618,7 @@ export class FenceSystem {
     }
     const offer = this.offerFor(entry);
     const spec = entry.physics.spec;
-    const usedTitle = offer.titleFactor > 1;
+    const usedTitle = offer.titleFactor > 1 && entry.condition?.papers !== true;
     this.vehicles.despawnVehicle(entry);
     this.save.updateFence(recordCarSale(this.save.state.fence, offer.price, usedTitle));
     this.o.addCash(offer.price, `Hehler: ${spec.name} verkauft`);

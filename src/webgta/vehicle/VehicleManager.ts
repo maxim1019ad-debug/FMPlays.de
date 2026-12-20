@@ -25,6 +25,7 @@ import type { VehicleTemplateCache } from './VehicleAssets';
 import { getGroundHeight, getRampHeight } from '../world/cityPlan';
 import { clamp, getVehicleSpec, lerp, type VehicleSpec } from './vehicleData';
 import { computePerformance, defaultTuning, sanitizeTuning, type VehicleTuning } from './tuning';
+import { applyConditionToSpec, sanitizeVehicleCondition, type VehicleCondition } from './condition';
 
 export interface VehicleManagerOptions {
   scene: THREE.Scene;
@@ -62,6 +63,8 @@ interface VehicleEntry {
   flatFxTimer: number;
   /** Optionaler Auflieger (Sattelzug) mit eigener Darstellung. */
   trailer?: { rig: VehicleRig };
+  /** Gebrauchtwagen-Zustand (v7.5): wirkt in Spec/Leistung/Anzeige. */
+  condition?: VehicleCondition;
 }
 
 const EXIT_CLEARANCE = 0.85;
@@ -129,11 +132,21 @@ export class VehicleManager {
 
   // ------------------------------------------------------------ Fahrzeuge anlegen
 
-  spawnVehicle(specId: string, x: number, z: number, heading: number, tuning?: VehicleTuning): VehicleEntry {
-    const spec = getVehicleSpec(specId);
+  spawnVehicle(
+    specId: string,
+    x: number,
+    z: number,
+    heading: number,
+    tuning?: VehicleTuning,
+    condition?: Partial<VehicleCondition>,
+  ): VehicleEntry {
+    const baseSpec = getVehicleSpec(specId);
+    const cleanCondition = condition ? sanitizeVehicleCondition(condition) : undefined;
+    // Gebrauchtwagen-Zustand kommt in der Fahrzeug-Spec an (Leistung, Bremsen, Grip, Anzeige).
+    const spec = cleanCondition ? applyConditionToSpec(baseSpec, cleanCondition) : baseSpec;
     const physics = new VehiclePhysics(spec);
     physics.reset(x, z, heading);
-    const rig = new VehicleRig(spec);
+    const rig = new VehicleRig(baseSpec);
     rig.root.position.set(x, 0, z);
     rig.root.rotation.y = heading;
     this.scene.add(rig.root);
@@ -177,6 +190,7 @@ export class VehicleManager {
       gear: 1,
       flatFxTimer: 0,
       trailer: trailerRig ? { rig: trailerRig } : undefined,
+      condition: cleanCondition,
     };
     this.vehicles.push(entry);
     this.setTuning(entry, tuning ?? defaultTuning());
