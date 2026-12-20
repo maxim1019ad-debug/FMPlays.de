@@ -1645,3 +1645,430 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+/* Handy v10.1: Suchzeile, Meldungen, Seitenordnung, Anheft-/Stift-Modus */
+.wg-phone__home {
+  overflow: hidden;
+  gap: 8px;
+}
+
+.wg-phone__home-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.wg-phone__home-body[hidden],
+.wg-phone__search-results[hidden],
+.wg-phone__search-clear[hidden] {
+  display: none !important;
+}
+
+.wg-phone__search {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wg-phone__search-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(125, 211, 252, 0.4);
+  background: rgba(6, 16, 30, 0.92);
+  color: #eaf2ff;
+  font: 600 14px/1.2 var(--wg-font, "Segoe UI", system-ui, -apple-system, sans-serif);
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.wg-phone__search-input::placeholder {
+  color: #7f9ab3;
+  font-weight: 500;
+}
+
+.wg-phone__search-input:focus {
+  border-color: #4be3ff;
+  box-shadow: 0 0 0 2px rgba(75, 227, 255, 0.2);
+}
+
+.wg-phone__search-clear {
+  flex: 0 0 auto;
+  appearance: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 12px;
+  border: 1px solid rgba(125, 211, 252, 0.32);
+  background: rgba(8, 24, 42, 0.85);
+  color: #d9f4ff;
+  font: 700 18px/1 inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.wg-phone__search-results {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.wg-phone__search-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wg-phone__search-hit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  border: 1px solid rgba(125, 211, 252, 0.24);
+  background: linear-gradient(180deg, rgba(16, 28, 48, 0.92), rgba(8, 14, 26, 0.92));
+  color: #eaf2ff;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.wg-phone__search-hit:hover,
+.wg-phone__search-hit:focus-visible {
+  border-color: #4be3ff;
+  outline: none;
+}
+
+.wg-phone__search-hit-icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  border: 1.5px solid currentColor;
+  background: rgba(4, 10, 20, 0.75);
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.wg-phone__search-hit-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wg-phone__search-hit-title {
+  font-size: 13px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.wg-phone__search-hit-sub {
+  font-size: 11px;
+  line-height: 1.25;
+  color: #9fb8d0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+
+.wg-phone__search-hit-tag {
+  flex: 0 0 auto;
+  max-width: 88px;
+  padding: 3px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  font: 700 9px/1.2 var(--wg-mono, ui-monospace, monospace);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #9fd8ef;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wg-phone__search-hit-tag--content {
+  border-color: rgba(255, 210, 63, 0.4);
+  color: #ffe58f;
+}
+
+.wg-phone-notifs {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wg-phone-notifs__title {
+  margin: 0;
+  font: 800 10px/1.2 var(--wg-mono, ui-monospace, monospace);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #ffd27a;
+}
+
+.wg-phone-notif {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 9px;
+  border-radius: 14px;
+  border: 1px solid rgba(125, 211, 252, 0.22);
+  border-left: 3px solid var(--notif-accent, #4be3ff);
+  background: linear-gradient(180deg, rgba(20, 34, 56, 0.94), rgba(8, 14, 26, 0.94));
+  color: #eaf2ff;
+  text-align: left;
+  cursor: pointer;
+  touch-action: pan-y;
+  transition: transform 0.12s ease, opacity 0.12s ease;
+}
+
+.wg-phone-notif__icon {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: rgba(4, 10, 20, 0.75);
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.wg-phone-notif__body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wg-phone-notif__title {
+  font-size: 12.5px;
+  font-weight: 800;
+}
+
+.wg-phone-notif__detail {
+  font-size: 10.5px;
+  line-height: 1.25;
+  color: #9fb8d0;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+
+.wg-phone-notif__count {
+  flex: 0 0 auto;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: #ff4d6d;
+  color: #fff;
+  font: 800 11px/22px var(--wg-mono, ui-monospace, monospace);
+  text-align: center;
+}
+
+.wg-phone__page-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex: 0 0 auto;
+}
+
+.wg-phone__page-title {
+  font: 800 11px/1.2 var(--wg-mono, ui-monospace, monospace);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #7de3ff;
+}
+
+.wg-phone__edit-toggle {
+  appearance: none;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(125, 211, 252, 0.36);
+  background: rgba(8, 24, 42, 0.85);
+  color: #d9f4ff;
+  font: 700 12px/1 inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.wg-phone__edit-toggle.is-active {
+  border-color: #ffd23f;
+  background: rgba(60, 45, 8, 0.85);
+  color: #ffe58f;
+}
+
+.wg-phone__edit-hint {
+  margin: 0;
+  font-size: 10.5px;
+  line-height: 1.35;
+  text-align: center;
+  color: #ffd27a;
+}
+
+.wg-phone__apps-label {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+  font: 800 10px/1.2 var(--wg-mono, ui-monospace, monospace);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #9fd8ef;
+}
+
+.wg-phone-app {
+  -webkit-touch-callout: none;
+}
+
+.wg-phone-app.is-editing {
+  cursor: default;
+  border-style: dashed;
+}
+
+.wg-phone-app.is-editing.is-fixed {
+  opacity: 0.82;
+}
+
+.wg-phone-app__pin {
+  position: absolute;
+  top: 4px;
+  left: 5px;
+  font-size: 11px;
+  line-height: 1;
+  pointer-events: none;
+  opacity: 0.9;
+}
+
+.wg-phone-app__edit {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.wg-phone-app__edit-btn {
+  appearance: none;
+  flex: 1 1 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 4px;
+  border-radius: 10px;
+  border: 1px solid rgba(125, 211, 252, 0.36);
+  background: rgba(8, 24, 42, 0.92);
+  color: #d9f4ff;
+  font: 700 14px/1 inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.wg-phone-app__edit-btn.is-active {
+  border-color: #ffd23f;
+  color: #ffe58f;
+}
+
+.wg-phone-app__edit-btn:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.is-search-hit {
+  animation: wgPhoneSearchHit 1.5s ease;
+}
+
+@keyframes wgPhoneSearchHit {
+  0%,
+  60% {
+    box-shadow: 0 0 0 2px rgba(255, 210, 63, 0.85);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(255, 210, 63, 0);
+  }
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .wg-phone__home {
+    padding: 4px 8px 6px;
+    gap: 4px;
+  }
+
+  .wg-phone__home-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 8px;
+    padding: 0;
+  }
+
+  .wg-phone__home-title {
+    font-size: 15px;
+  }
+
+  .wg-phone__home-sub {
+    margin: 0;
+    font-size: 10px;
+  }
+
+  .wg-phone__home-body {
+    gap: 5px;
+  }
+
+  .wg-phone__search-input {
+    min-height: 44px;
+    font-size: 13px;
+  }
+
+  .wg-phone-notif {
+    min-height: 44px;
+    padding: 4px 8px;
+  }
+
+  .wg-phone-notif__detail {
+    -webkit-line-clamp: 1;
+  }
+
+  .wg-phone__gesture-hint {
+    display: none;
+  }
+
+  .wg-phone-app.is-editing {
+    min-height: 74px;
+  }
+
+  .wg-phone-app__edit {
+    gap: 3px;
+  }
+
+  .wg-phone-app__edit-btn {
+    flex: 1 1 44px;
+    min-height: 44px;
+  }
+}

@@ -151,6 +151,12 @@ export interface PhoneSave {
   photos: PhonePhoto[];
   radio: PhoneRadioSave;
   calls: PhoneCallRecord[];
+  /** Startseite (ab v10.1): angeheftete Apps in eigener Reihenfolge (optional für alte Stände). */
+  pinnedApps?: PhoneAppId[];
+  /** Eigene App-Reihenfolge (nur gültige App-IDs, additiv, optional für alte Stände). */
+  appOrder?: PhoneAppId[];
+  /** Weggewischte Startseiten-Meldungen (erscheinen bei neuer Lage wieder, optional). */
+  dismissedNotifications?: string[];
 }
 
 export const PHONE_MAX_MESSAGES = 80;
@@ -173,6 +179,9 @@ export function createDefaultPhoneSave(): PhoneSave {
     photos: [],
     radio: { stationIndex: -1, muted: false },
     calls: [],
+    pinnedApps: [],
+    appOrder: [],
+    dismissedNotifications: [],
   };
 }
 
@@ -354,6 +363,33 @@ export function sanitizePhoneSave(raw: unknown): PhoneSave {
       if (out.calls.length >= PHONE_MAX_CALLS) break;
     }
   }
+
+  // Startseite (ab v10.1): alte Stände ohne diese Felder starten leer.
+  const appIds = new Set(PHONE_APPS.map((app) => app.id));
+  const cleanAppIds = (value: unknown): PhoneAppId[] => {
+    if (!Array.isArray(value)) return [];
+    const ids: PhoneAppId[] = [];
+    for (const item of value) {
+      if (typeof item !== 'string' || !appIds.has(item as PhoneAppId) || ids.includes(item as PhoneAppId)) continue;
+      ids.push(item as PhoneAppId);
+    }
+    return ids;
+  };
+  out.pinnedApps = cleanAppIds(raw.pinnedApps);
+  out.appOrder = cleanAppIds(raw.appOrder);
+  const dismissedNotifications: string[] = [];
+  if (Array.isArray(raw.dismissedNotifications)) {
+    const seenDismissed = new Set<string>();
+    for (const item of raw.dismissedNotifications) {
+      if (typeof item !== 'string') continue;
+      const id = cleanText(item, 120);
+      if (!id || seenDismissed.has(id)) continue;
+      seenDismissed.add(id);
+      dismissedNotifications.push(id);
+      if (dismissedNotifications.length >= 40) break;
+    }
+  }
+  out.dismissedNotifications = dismissedNotifications;
   return out;
 }
 

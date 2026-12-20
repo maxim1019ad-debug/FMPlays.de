@@ -94,12 +94,30 @@ import {
   welcomeScript,
   worldToMapPercent,
   type PhoneAppId,
+  type PhoneSave,
   type PhoneContact,
   type PhoneMessage,
   type PhoneTransactionKind,
 } from './phoneState';
 import { RADIO_STATIONS } from '../audio/RadioAudio';
 import type { PhoneCallState } from './phoneState';
+import {
+  buildPhoneBadges,
+  buildPhoneHomePages,
+  buildPhoneSearchEntries,
+  dismissPhoneNotification,
+  isImportantPhoneApp,
+  movePhoneApp,
+  pinPhoneApp,
+  searchPhoneEntries,
+  unpinPhoneApp,
+  visiblePhoneNotifications,
+  type PhoneHomePageId,
+  type PhoneNotification,
+  type PhoneNotificationInput,
+  type PhoneSearchAnchor,
+  type PhoneSearchEntry,
+} from './phoneHome';
 import {
   CLOTHING_ITEM_BY_ID,
   CLOTHING_SLOT_LABELS,
@@ -362,31 +380,6 @@ function el<K extends keyof HTMLElementTagNameMap>(
 
 const COURT_LABEL = 'Revier 1 – Gericht (Neon Heights)';
 
-/** Startseiten-Reihenfolge (v7.0): Wichtiges auf Seite 1, Seltenes nach hinten. */
-const PHONE_HOME_ORDER: readonly PhoneAppId[] = [
-  'map',
-  'missions',
-  'daily',
-  'home',
-  'messages',
-  'car',
-  'gangs',
-  'bank',
-  'contacts',
-  'notruf',
-  'polizei',
-  'settings',
-  'camera',
-  'radio',
-  'wardrobe',
-  'notes',
-  'career',
-  'album',
-  'advent',
-  'feste',
-  'turniere',
-];
-
 export function formatPhoneCash(value: number): string {
   const rounded = Math.round(Number.isFinite(value) ? value : 0);
   const sign = rounded < 0 ? '-' : '';
@@ -452,6 +445,9 @@ export class PhoneUi {
   private call: PhoneCallState | null = null;
   private callNow = 0;
   private homePage = 0;
+  private editMode = false;
+  private searchQuery = '';
+  private pendingAnchor: PhoneSearchAnchor | null = null;
   private flash = false;
   private photoStatus: string | null = null;
   private noteStatus: string | null = null;
@@ -475,6 +471,10 @@ export class PhoneUi {
     if (!isGameKeyBlockedWhilePhoneOpen(event.code)) return;
     const target = event.target as HTMLElement | null;
     const tag = target?.tagName;
+    if (tag === 'INPUT' && target?.classList.contains('wg-phone__search-input')) {
+      // Die Suche bekommt ihre Tasten selbst (Enter/Escape) und blockiert das Tippen nicht.
+      return;
+    }
     if (tag === 'INPUT' || tag === 'TEXTAREA' || target?.isContentEditable) {
       // Tippen in Notizen/Formularen erlaubt, aber keine Spielaktionen.
       event.stopPropagation();
@@ -487,6 +487,9 @@ export class PhoneUi {
   private readonly handleSwipeStart = (event: PointerEvent): void => {
     if (!this.open) return;
     if (event.pointerType === 'mouse' && event.button !== 0) return;
+    const target = event.target as HTMLElement | null;
+    // Suche, Meldungen und der Stift-Modus haben eigene Gesten.
+    if (target?.closest('.wg-phone__search, .wg-phone-notif, .wg-phone-app.is-editing')) return;
     const rect = this.screenEl.getBoundingClientRect();
     const edge = rect.width > 0 && event.clientX - rect.left <= 36;
     this.swipeStart = { x: event.clientX, y: event.clientY, time: performance.now(), edge };
@@ -534,22 +537,8 @@ export class PhoneUi {
     }
   };
 
-  private homeApps(): PhoneAppDef[] {
-    const byId = new Map(PHONE_APPS.map((app) => [app.id, app]));
-    const ordered: PhoneAppDef[] = [];
-    for (const id of PHONE_HOME_ORDER) {
-      const app = byId.get(id);
-      if (app) {
-        ordered.push(app);
-        byId.delete(id);
-      }
-    }
-    for (const app of byId.values()) ordered.push(app);
-    return ordered;
-  }
-
   private homePageCount(): number {
-    return Math.max(1, Math.ceil(this.homeApps().length / 6));
+    return Math.max(1, buildPhoneHomePages(this.save.phone).length);
   }
 
   constructor(options: PhoneUiOptions) {
@@ -647,6 +636,9 @@ export class PhoneUi {
     this.call = null;
     this.callNow = 0;
     this.homePage = 0;
+    this.editMode = false;
+    this.searchQuery = '';
+    this.pendingAnchor = null;
     this.flash = false;
     this.root.hidden = false;
     this.root.parentElement?.classList.add('wg-phone-open');
@@ -661,6 +653,9 @@ export class PhoneUi {
     if (!this.open) this.openPhone();
     this.app = app;
     this.openThread = null;
+    this.editMode = false;
+    this.searchQuery = '';
+    this.pendingAnchor = null;
     this.render();
   }
 
@@ -704,6 +699,10 @@ export class PhoneUi {
         this.opts.onBadgeChange(unreadCount(this.save.phone));
         this.render();
       }
+    } else if (this.app === null) {
+      if (!this.editMode && this.searchQuery.trim() === '' && this.stateKey() !== this.lastRenderedKey) {
+        this.render();
+      }
     } else if (this.app === 'messages' || this.app === 'contacts' || this.app === 'missions' || this.app === 'polizei') {
       if (this.stateKey() !== this.lastRenderedKey) this.render();
     }
@@ -743,6 +742,11 @@ export class PhoneUi {
       id.dailyTasks?.weekly?.completedDays ?? 0,
       id.dailyTasks?.weekly?.claimed ? 1 : 0,
       id.dailyTasks?.discount ? `${id.dailyTasks.discount.pct}:${id.dailyTasks.discount.untilDay}` : '',
+      Object.entries(id.homeLife?.rent ?? {}).map(([key, entry]) => `${key}:${entry?.status}:${entry?.overdue ?? 0}`).join(','),
+      id.tournaments?.racing ? `${id.tournaments.racing.season}:${id.tournaments.racing.registered ? 1 : 0}:${id.tournaments.racing.done ? 1 : 0}` : '',
+      id.tournaments?.shooting ? `${id.tournaments.shooting.season}:${id.tournaments.shooting.registered ? 1 : 0}:${id.tournaments.shooting.done ? 1 : 0}` : '',
+      id.tournaments?.fishing ? `${id.tournaments.fishing.season}:${id.tournaments.fishing.registered ? 1 : 0}:${id.tournaments.fishing.done ? 1 : 0}` : '',
+      id.tournaments?.festivals ? `${id.tournaments.festivals.season}:${id.tournaments.festivals.registered ? 1 : 0}:${id.tournaments.festivals.done ? 1 : 0}` : '',
       id.player.cash,
       this.policeStateKey(),
     ].join('|');
@@ -775,6 +779,71 @@ export class PhoneUi {
     }
     this.updateGangMap();
     this.render();
+  }
+
+  /** Meldungs- und Badge-Quelle aus Spielstand und Polizei-Modell. */
+  private notificationSource(): PhoneNotificationInput {
+    return {
+      save: this.save.state,
+      policeFines: this.opts.getPoliceDailyModel?.()?.fines ?? null,
+    };
+  }
+
+  /** Suchquelle aus Spielstand, Polizei-Frische und Freizeit-Modell. */
+  private searchSource(): Parameters<typeof buildPhoneSearchEntries>[0] {
+    return {
+      save: this.save.state,
+      policeFines: this.opts.getPoliceDailyModel?.()?.fines ?? null,
+      leisure: this.opts.getMissionModel().leisure ?? null,
+    };
+  }
+
+  /** Heften/Verschieben anwenden und im Spielstand sichern. */
+  private applyPhoneLayout(next: PhoneSave): void {
+    if (next === this.save.phone) return;
+    this.save.updatePhone({ pinnedApps: next.pinnedApps ?? [], appOrder: next.appOrder ?? [] });
+    this.save.save('phone');
+    this.render();
+  }
+
+  /** Suchtreffer öffnet die App und springt zum Eintrag. */
+  private openSearchEntry(entry: PhoneSearchEntry): void {
+    this.opts.onUiSound?.();
+    this.app = entry.app;
+    this.openThread = entry.threadId ?? null;
+    this.pendingAnchor = entry.anchor ?? null;
+    this.searchQuery = '';
+    this.editMode = false;
+    this.carStatus = null;
+    this.mapStatus = null;
+    if (entry.app === 'messages' && entry.threadId) {
+      const next = markThreadRead(this.save.phone, entry.threadId);
+      if (next !== this.save.phone) {
+        this.save.updatePhone({ messages: next.messages });
+        this.save.save('phone');
+        this.opts.onBadgeChange(unreadCount(this.save.phone));
+      }
+    }
+    this.render();
+  }
+
+  /** Scrollt nach dem Rendern zum gesuchten Eintrag und hebt ihn kurz hervor. */
+  private applyPendingAnchor(): void {
+    const anchor = this.pendingAnchor;
+    if (!anchor) return;
+    this.pendingAnchor = null;
+    const content = this.screenEl.querySelector('.wg-phone__content');
+    if (!content) return;
+    const attr = anchor.kind === 'section' ? 'section' : anchor.kind === 'task' ? 'task' : anchor.kind === 'house' ? 'house' : 'note';
+    const nodes = Array.from(content.querySelectorAll<HTMLElement>(`[data-${attr}]`));
+    const target = nodes.find((node) => (node.dataset as Record<string, string | undefined>)[attr] === anchor.id);
+    if (!target) return;
+    try {
+      target.scrollIntoView({ block: 'center' });
+    } catch {
+      // Ohne Scroll-Unterstützung bleibt der Eintrag einfach sichtbar.
+    }
+    target.classList.add('is-search-hit');
   }
 
   /** Reviere auf der Handy-Karte dezent farbig einfärben (eigene Reviere grün). */
@@ -1005,6 +1074,7 @@ export class PhoneUi {
     }
     this.lastRenderedKey = this.stateKey();
     if (this.app === 'map') this.layoutMap();
+    if (this.app !== null) this.applyPendingAnchor();
   }
 
   private renderHome(): HTMLElement {
@@ -1014,62 +1084,403 @@ export class PhoneUi {
     const sub = el('p', 'wg-phone__home-sub', this.save.state.player.cash >= 0 ? `Konto ${formatPhoneCash(this.save.state.player.cash)}` : '');
     head.append(title, sub);
 
-    const pages = this.homePageCount();
-    if (this.homePage >= pages) this.homePage = pages - 1;
-    const perPage = 6;
-    const homeApps = this.homeApps();
-    const pageApps = homeApps.slice(this.homePage * perPage, this.homePage * perPage + perPage);
-    const grid = el('div', 'wg-phone__apps');
-    const unread = unreadCount(this.save.phone);
-    for (const app of pageApps) {
-      const btn = el('button', 'wg-phone-app');
-      btn.type = 'button';
-      btn.dataset.app = app.id;
-      btn.style.setProperty('--app-accent', app.accent);
-      const icon = el('span', 'wg-phone-app__icon', app.icon);
-      icon.style.borderColor = app.accent;
-      icon.style.color = app.accent;
-      const label = el('span', 'wg-phone-app__label', app.label);
-      const hint = el('span', 'wg-phone-app__hint', app.hint);
-      btn.append(icon, label, hint);
-      if (app.id === 'messages' && unread > 0) {
-        const badge = el('span', 'wg-phone-app__badge', unread > 99 ? '99+' : String(unread));
-        btn.appendChild(badge);
+    // Suchzeile ganz oben: findet Apps und Inhalte (Miete, Kredit, Fisch, Tagesaufgabe …).
+    const searchWrap = el('div', 'wg-phone__search');
+    const searchInput = el('input', 'wg-phone__search-input');
+    searchInput.type = 'search';
+    searchInput.placeholder = 'Suchen: Miete, Kredit, Fisch, Tagesaufgabe …';
+    searchInput.autocomplete = 'off';
+    searchInput.setAttribute('aria-label', 'Handy durchsuchen');
+    searchInput.value = this.searchQuery;
+    const searchClear = el('button', 'wg-phone__search-clear', '×');
+    searchClear.type = 'button';
+    searchClear.setAttribute('aria-label', 'Suche löschen');
+    const searchResults = el('div', 'wg-phone__search-results');
+    searchResults.hidden = true;
+    searchWrap.append(searchInput, searchClear);
+    const body = el('div', 'wg-phone__home-body');
+
+    const syncSearch = (): void => {
+      const query = searchInput.value;
+      this.searchQuery = query;
+      const active = query.trim().length > 0;
+      searchClear.hidden = !active;
+      searchResults.hidden = !active;
+      body.hidden = active;
+      if (active) this.renderSearchPanel(searchResults, query);
+      else searchResults.replaceChildren();
+    };
+    searchClear.addEventListener('click', () => {
+      this.opts.onUiSound?.();
+      searchInput.value = '';
+      syncSearch();
+      searchInput.focus();
+    });
+    searchInput.addEventListener('input', syncSearch);
+    searchInput.addEventListener('keydown', (event) => {
+      // Tippen in der Suche bleibt normales Tippen; Spieltasten lösen keine Spielaktion aus.
+      event.stopPropagation();
+      if (event.key === 'Enter') {
+        const first = searchPhoneEntries(buildPhoneSearchEntries(this.searchSource()), searchInput.value, 1)[0];
+        if (first) {
+          event.preventDefault();
+          this.openSearchEntry(first);
+        }
+        return;
       }
-      btn.addEventListener('click', () => {
-        this.opts.onUiSound?.();
-        this.app = app.id;
-        this.openThread = null;
-        this.carStatus = null;
-        this.mapStatus = null;
-        this.render();
-      });
-      grid.appendChild(btn);
+      if (event.key === 'Escape' && searchInput.value) {
+        event.preventDefault();
+        event.stopPropagation();
+        searchInput.value = '';
+        syncSearch();
+      }
+    });
+
+    const source = this.notificationSource();
+    const notifications = visiblePhoneNotifications(source);
+    const badges = buildPhoneBadges(source);
+    const pages = buildPhoneHomePages(this.save.phone);
+    if (this.homePage >= pages.length) this.homePage = pages.length - 1;
+    if (this.homePage < 0) this.homePage = 0;
+    const page = pages[this.homePage]!;
+
+    if (this.homePage === 0 && notifications.length > 0) {
+      body.appendChild(this.renderNotifications(notifications));
     }
 
-    if (pages > 1) {
+    const pageHead = el('div', 'wg-phone__page-head');
+    pageHead.appendChild(el('span', 'wg-phone__page-title', page.title));
+    const editBtn = el(
+      'button',
+      `wg-phone__edit-toggle${this.editMode ? ' is-active' : ''}`,
+      this.editMode ? 'Fertig' : '✎ Anpassen',
+    );
+    editBtn.type = 'button';
+    editBtn.dataset.action = 'edit-mode';
+    editBtn.setAttribute('aria-pressed', String(this.editMode));
+    editBtn.addEventListener('click', () => {
+      this.opts.onUiSound?.();
+      this.editMode = !this.editMode;
+      this.render();
+    });
+    pageHead.appendChild(editBtn);
+    body.appendChild(pageHead);
+    if (this.editMode) {
+      body.appendChild(
+        el(
+          'p',
+          'wg-phone__edit-hint',
+          page.id === 'important'
+            ? '📌 heftet an · ◀ ▶ verschiebt angeheftete Apps · lange drücken geht auch'
+            : '📌 heftet an die Startseite · ◀ ▶ verschiebt innerhalb der Seite · lange drücken geht auch',
+        ),
+      );
+    }
+
+    const grid = el('div', 'wg-phone__apps');
+    page.apps.forEach((app, index) => {
+      if (this.homePage === 0 && index === page.fixedCount && page.apps.length > page.fixedCount) {
+        grid.appendChild(el('div', 'wg-phone__apps-label', 'Angeheftet'));
+      }
+      grid.appendChild(this.renderAppTile(app, badges, index, page.apps, page.id));
+    });
+    body.appendChild(grid);
+
+    if (pages.length > 1) {
       const dots = el('div', 'wg-phone__dots');
-      dots.setAttribute('aria-label', `Seite ${this.homePage + 1} von ${pages}`);
-      for (let i = 0; i < pages; i += 1) {
+      dots.setAttribute('aria-label', `Seite ${this.homePage + 1} von ${pages.length}`);
+      for (let i = 0; i < pages.length; i += 1) {
         const dot = el('button', `wg-phone__dot${i === this.homePage ? ' is-active' : ''}`);
         dot.type = 'button';
         dot.dataset.page = String(i);
-        dot.setAttribute('aria-label', `Seite ${i + 1}`);
+        dot.setAttribute('aria-label', `Seite ${i + 1}: ${pages[i]!.title}`);
+        dot.title = pages[i]!.title;
         dot.addEventListener('click', () => {
           this.opts.onUiSound?.();
           this.homePage = i;
+          this.editMode = false;
           this.render();
         });
         dots.appendChild(dot);
       }
-      wrap.appendChild(dots);
+      body.appendChild(dots);
     }
-    wrap.appendChild(el('p', 'wg-phone__gesture-hint', 'Tippen öffnet eine App · Wischen wechselt die Seite · von links wischen = Zurück'));
+    body.appendChild(
+      el(
+        'p',
+        'wg-phone__gesture-hint',
+        'Tippen öffnet eine App · Wischen wechselt die Seite · ✎ oder lange drücken = anheften & verschieben · links wischen = Zurück',
+      ),
+    );
     const close = el('button', 'wg-phone__close-btn', 'Handy schließen (ESC)');
     close.type = 'button';
     close.addEventListener('click', () => this.close());
-    wrap.append(head, grid, close);
+    wrap.append(head, searchWrap, searchResults, body, close);
+    if (this.searchQuery.trim()) syncSearch();
     return wrap;
+  }
+
+  /** Suchtreffer-Liste unter der Suchzeile. */
+  private renderSearchPanel(container: HTMLElement, query: string): void {
+    container.replaceChildren();
+    const entries = searchPhoneEntries(buildPhoneSearchEntries(this.searchSource()), query);
+    if (entries.length === 0) {
+      container.appendChild(
+        el('p', 'wg-phone-empty', `Keine Treffer für „${query.trim()}“. Versuch es mit Miete, Kredit, Fisch oder Tagesaufgabe.`),
+      );
+      return;
+    }
+    const appById = new Map(PHONE_APPS.map((app) => [app.id, app]));
+    const list = el('div', 'wg-phone__search-list');
+    for (const entry of entries) {
+      const def = appById.get(entry.app);
+      const btn = el('button', 'wg-phone__search-hit');
+      btn.type = 'button';
+      btn.dataset.searchHit = entry.id;
+      btn.dataset.app = entry.app;
+      btn.dataset.kind = entry.kind;
+      const icon = el('span', 'wg-phone__search-hit-icon', def?.icon ?? '›');
+      icon.style.color = def?.accent ?? '#4be3ff';
+      icon.style.borderColor = def?.accent ?? '#4be3ff';
+      const text = el('span', 'wg-phone__search-hit-body');
+      text.append(
+        el('strong', 'wg-phone__search-hit-title', entry.title),
+        el('span', 'wg-phone__search-hit-sub', entry.subtitle),
+      );
+      const tag = el(
+        'span',
+        `wg-phone__search-hit-tag wg-phone__search-hit-tag--${entry.kind}`,
+        entry.kind === 'app' ? 'App' : def?.label ?? '',
+      );
+      btn.append(icon, text, tag);
+      btn.addEventListener('click', () => this.openSearchEntry(entry));
+      list.appendChild(btn);
+    }
+    container.appendChild(list);
+  }
+
+  /** Zusammengefasste Meldungen auf der Startseite; wegwischen blendet aus. */
+  private renderNotifications(notifications: readonly PhoneNotification[]): HTMLElement {
+    const wrap = el('section', 'wg-phone-notifs');
+    wrap.dataset.section = 'notifications';
+    wrap.appendChild(el('p', 'wg-phone-notifs__title', 'Meldungen · wegwischen zum Ausblenden'));
+    const appById = new Map(PHONE_APPS.map((app) => [app.id, app]));
+    for (const notification of notifications) {
+      const def = appById.get(notification.app);
+      const card = el('button', 'wg-phone-notif');
+      card.type = 'button';
+      card.dataset.notif = notification.id;
+      card.dataset.app = notification.app;
+      card.style.setProperty('--notif-accent', def?.accent ?? '#4be3ff');
+      const icon = el('span', 'wg-phone-notif__icon', def?.icon ?? '•');
+      icon.style.color = def?.accent ?? '#4be3ff';
+      const text = el('span', 'wg-phone-notif__body');
+      text.append(
+        el('strong', 'wg-phone-notif__title', notification.title),
+        el('span', 'wg-phone-notif__detail', notification.detail),
+      );
+      const count = el('span', 'wg-phone-notif__count', notification.count > 99 ? '99+' : String(notification.count));
+      card.append(icon, text, count);
+
+      let startX = 0;
+      let startY = 0;
+      let dragging = false;
+      let suppressClick = false;
+      card.addEventListener('pointerdown', (event) => {
+        if (event.pointerType === 'mouse' && event.button !== 0) return;
+        startX = event.clientX;
+        startY = event.clientY;
+        dragging = true;
+        suppressClick = false;
+      });
+      card.addEventListener('pointermove', (event) => {
+        if (!dragging) return;
+        const dx = event.clientX - startX;
+        const dy = event.clientY - startY;
+        if (Math.abs(dx) < Math.abs(dy) && Math.abs(dx) < 10) return;
+        const shift = Math.max(-140, Math.min(140, dx));
+        card.style.transform = `translateX(${shift}px)`;
+        card.style.opacity = String(Math.max(0.3, 1 - Math.abs(dx) / 180));
+      });
+      const finishSwipe = (event: PointerEvent): void => {
+        if (!dragging) return;
+        dragging = false;
+        const dx = event.clientX - startX;
+        card.style.transform = '';
+        card.style.opacity = '';
+        if (Math.abs(dx) >= 56) {
+          suppressClick = true;
+          const next = dismissPhoneNotification(this.save.phone, notification.id);
+          if (next !== this.save.phone) {
+            this.save.updatePhone({ dismissedNotifications: next.dismissedNotifications });
+            this.save.save('phone');
+            this.render();
+          }
+        }
+      };
+      card.addEventListener('pointerup', finishSwipe);
+      card.addEventListener('pointercancel', () => {
+        dragging = false;
+        card.style.transform = '';
+        card.style.opacity = '';
+      });
+      card.addEventListener('click', (event) => {
+        if (suppressClick) {
+          suppressClick = false;
+          event.preventDefault();
+          return;
+        }
+        this.opts.onUiSound?.();
+        this.app = notification.app;
+        this.openThread = null;
+        this.editMode = false;
+        this.carStatus = null;
+        this.mapStatus = null;
+        this.render();
+      });
+      wrap.appendChild(card);
+    }
+    return wrap;
+  }
+
+  /** Eine App-Kachel mit Badge, Anheft-Markierung und Stift-Modus. */
+  private renderAppTile(
+    app: PhoneAppDef,
+    badges: Partial<Record<PhoneAppId, number>>,
+    index: number,
+    pageApps: readonly PhoneAppDef[],
+    pageId: PhoneHomePageId,
+  ): HTMLDivElement {
+    // Div statt Button, damit im Stift-Modus echte Knöpfe (anheften/verschieben) hineinpassen.
+    const btn = el('div', 'wg-phone-app');
+    btn.setAttribute('role', 'button');
+    btn.tabIndex = 0;
+    btn.dataset.app = app.id;
+    btn.style.setProperty('--app-accent', app.accent);
+    const isImportant = isImportantPhoneApp(app.id);
+    const isPinned = (this.save.phone.pinnedApps ?? []).includes(app.id);
+    if (isPinned) btn.classList.add('is-pinned');
+    if (isImportant) btn.classList.add('is-fixed');
+    if (this.editMode) btn.classList.add('is-editing');
+    const icon = el('span', 'wg-phone-app__icon', app.icon);
+    icon.style.borderColor = app.accent;
+    icon.style.color = app.accent;
+    const label = el('span', 'wg-phone-app__label', app.label);
+    const hint = el('span', 'wg-phone-app__hint', app.hint);
+    btn.append(icon, label, hint);
+    if (isPinned || isImportant) {
+      btn.appendChild(el('span', 'wg-phone-app__pin', '📌'));
+    }
+    const count = badges[app.id] ?? 0;
+    if (count > 0) {
+      const badge = el('span', 'wg-phone-app__badge', count > 99 ? '99+' : String(count));
+      badge.setAttribute('aria-label', `${count} neu`);
+      btn.appendChild(badge);
+    }
+
+    if (this.editMode && !isImportant) {
+      const editRow = el('div', 'wg-phone-app__edit');
+      const pinBtn = el('button', `wg-phone-app__edit-btn${isPinned ? ' is-active' : ''}`, isPinned ? '📌' : '📍');
+      pinBtn.type = 'button';
+      pinBtn.dataset.action = 'pin';
+      pinBtn.dataset.app = app.id;
+      pinBtn.setAttribute('aria-label', isPinned ? `${app.label} lösen` : `${app.label} anheften`);
+      pinBtn.title = isPinned ? 'Lösen' : 'Anheften';
+      pinBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.opts.onUiSound?.();
+        const phone = this.save.phone;
+        this.applyPhoneLayout(isPinned ? unpinPhoneApp(phone, app.id) : pinPhoneApp(phone, app.id));
+      });
+      const left = el('button', 'wg-phone-app__edit-btn', '◀');
+      left.type = 'button';
+      left.dataset.action = 'move-left';
+      left.dataset.app = app.id;
+      left.setAttribute('aria-label', `${app.label} nach links verschieben`);
+      const right = el('button', 'wg-phone-app__edit-btn', '▶');
+      right.type = 'button';
+      right.dataset.action = 'move-right';
+      right.dataset.app = app.id;
+      right.setAttribute('aria-label', `${app.label} nach rechts verschieben`);
+      const canMove = (delta: -1 | 1): boolean => {
+        const partner = pageApps[index + delta];
+        return !!partner && !isImportantPhoneApp(partner.id);
+      };
+      if (!canMove(-1)) left.disabled = true;
+      if (!canMove(1)) right.disabled = true;
+      left.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.opts.onUiSound?.();
+        this.applyPhoneLayout(movePhoneApp(this.save.phone, app.id, -1, pageId));
+      });
+      right.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.opts.onUiSound?.();
+        this.applyPhoneLayout(movePhoneApp(this.save.phone, app.id, 1, pageId));
+      });
+      editRow.append(pinBtn, left, right);
+      btn.appendChild(editRow);
+    }
+
+    // Lange drücken (ca. 0,6 s) öffnet den Stift-Modus.
+    let pressTimer: ReturnType<typeof setTimeout> | null = null;
+    let pressX = 0;
+    let pressY = 0;
+    let longPressFired = false;
+    const clearPress = (): void => {
+      if (pressTimer) {
+        clearTimeout(pressTimer);
+        pressTimer = null;
+      }
+    };
+    btn.addEventListener('pointerdown', (event) => {
+      if (this.editMode || longPressFired) return;
+      if (event.pointerType === 'mouse' && event.button !== 0) return;
+      pressX = event.clientX;
+      pressY = event.clientY;
+      clearPress();
+      pressTimer = setTimeout(() => {
+        pressTimer = null;
+        longPressFired = true;
+        this.editMode = true;
+        this.opts.onUiSound?.();
+        this.render();
+      }, 600);
+    });
+    btn.addEventListener('pointermove', (event) => {
+      if (!pressTimer) return;
+      if (Math.hypot(event.clientX - pressX, event.clientY - pressY) > 12) clearPress();
+    });
+    btn.addEventListener('pointerup', clearPress);
+    btn.addEventListener('pointercancel', clearPress);
+    btn.addEventListener('pointerleave', clearPress);
+    const activate = (): void => {
+      if (longPressFired) {
+        longPressFired = false;
+        return;
+      }
+      if (this.editMode) return;
+      this.opts.onUiSound?.();
+      this.app = app.id;
+      this.openThread = null;
+      this.carStatus = null;
+      this.mapStatus = null;
+      this.render();
+    };
+    btn.addEventListener('click', (event) => {
+      if (longPressFired) {
+        longPressFired = false;
+        event.preventDefault();
+        return;
+      }
+      activate();
+    });
+    btn.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      activate();
+    });
+    return btn;
   }
 
   private renderApp(): HTMLElement {
