@@ -214,12 +214,18 @@ export class Hud {
   private touchLayout = false;
   private visible = true;
   private disposed = false;
+  private readonly fpsEl: HTMLDivElement;
+  private fpsVisible = false;
+  private lastFpsText = '';
 
   constructor(options: HudOptions) {
     this.bus = options.bus;
     this.root = make('div', 'wg-hud');
     this.root.setAttribute('data-visible', 'false');
     options.root.appendChild(this.root);
+    this.fpsEl = make('div', 'wg-fps-badge', this.root);
+    this.fpsEl.setAttribute('aria-hidden', 'true');
+    this.fpsEl.hidden = true;
 
     // --- Oben links: Pause-Button
     const topLeft = make('div', 'wg-hud__topleft', this.root);
@@ -496,6 +502,28 @@ export class Hud {
     this.touchLayout = active;
     this.root.classList.toggle('wg-hud--touch', active);
     this.minimap.resize(active ? 104 : 164);
+  }
+
+  /** FPS-Anzeige ein-/ausblenden (Einstellung Anzeige, additiv ab v8.5). */
+  setFpsVisible(visible: boolean): void {
+    this.fpsVisible = visible === true;
+    this.fpsEl.hidden = !this.fpsVisible;
+  }
+
+  /** Aktuellen FPS-Wert schreiben (nur bei Änderung ins DOM). */
+  setFps(fps: number): void {
+    if (!this.fpsVisible) return;
+    const rounded = Number.isFinite(fps) && fps > 0 ? Math.round(fps) : 0;
+    const text = `FPS ${rounded}`;
+    if (text === this.lastFpsText) return;
+    this.lastFpsText = text;
+    this.fpsEl.textContent = text;
+  }
+
+  /** Farbenblind-Modus für Minimap und große Karte (additiv ab v8.5). */
+  setColorblindMode(enabled: boolean): void {
+    this.minimap.setColorblindMode(enabled);
+    this.bigMap.setColorblindMode(enabled);
   }
 
   showTutorial(text: string, durationSec = 12): void {

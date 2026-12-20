@@ -134,6 +134,7 @@ export class Minimap {
 
   private route: readonly { x: number; z: number }[] | null = null;
   private filters: MapFilterState = defaultMapFilters();
+  private colorblind = false;
   private viewSpan: number;
   private fixedCenter: { x: number; z: number } | null;
 
@@ -174,6 +175,14 @@ export class Minimap {
     if (this.data === data) return;
     this.data = data;
     this.prerender = null;
+    this.dirty = true;
+  }
+
+  /** Farbenblind-Modus: Marker erhalten unterschiedliche Formen statt nur Farben (ab v8.5). */
+  setColorblindMode(enabled: boolean): void {
+    const next = enabled === true;
+    if (this.colorblind === next) return;
+    this.colorblind = next;
     this.dirty = true;
   }
 
@@ -839,7 +848,7 @@ export class Minimap {
       const px = sx(job.x);
       const py = sy(job.z);
       if (px < 5 || py < 5 || px > size - 5 || py > size - 5) continue;
-      this.drawDiamond(ctx, px, py, 3.4, job.color, 'rgba(4, 8, 16, 0.95)', 1.3);
+      this.drawMarker(ctx, px, py, 3.4, race ? 'triangle' : 'square', job.color, 'rgba(4, 8, 16, 0.95)', 1.3);
     }
 
     // Aktives Job-Ziel (eigene Farbe, geklemmt am Rand)
@@ -847,7 +856,7 @@ export class Minimap {
       const margin = 10;
       const jx = Math.max(margin, Math.min(size - margin, sx(this.jobTargetX)));
       const jy = Math.max(margin, Math.min(size - margin, sy(this.jobTargetZ)));
-      this.drawDiamond(ctx, jx, jy, 5.4, this.jobTargetColor, 'rgba(4, 16, 10, 0.92)', 2.2);
+      this.drawMarker(ctx, jx, jy, 5.4, 'triangle', this.jobTargetColor, 'rgba(4, 16, 10, 0.92)', 2.2);
     }
 
     // Banden & Reviere: Treffpunkte (Flaggen) und aktives Ziel.
@@ -855,13 +864,13 @@ export class Minimap {
       const px = sx(marker.x);
       const py = sy(marker.z);
       if (px < 6 || py < 6 || px > size - 6 || py > size - 6) continue;
-      this.drawDiamond(ctx, px, py, 4.2, marker.color, 'rgba(8, 6, 4, 0.95)', 1.6);
+      this.drawMarker(ctx, px, py, 4.2, 'diamond', marker.color, 'rgba(8, 6, 4, 0.95)', 1.6);
     }
     if (this.gangTargetActive && this.filters.gangs) {
       const margin = 10;
       const gx = Math.max(margin, Math.min(size - margin, sx(this.gangTargetX)));
       const gy = Math.max(margin, Math.min(size - margin, sy(this.gangTargetZ)));
-      this.drawDiamond(ctx, gx, gy, 5.8, this.gangTargetColor, 'rgba(16, 8, 2, 0.92)', 2.4);
+      this.drawMarker(ctx, gx, gy, 5.8, 'diamond', this.gangTargetColor, 'rgba(16, 8, 2, 0.92)', 2.4);
     }
 
     // Freizeit-Orte (v7.9): Angeln, Bolzplatz, Schwimmbad/See, Kneipe.
@@ -869,7 +878,7 @@ export class Minimap {
       const px = sx(marker.x);
       const py = sy(marker.z);
       if (px < 6 || py < 6 || px > size - 6 || py > size - 6) continue;
-      this.drawDiamond(ctx, px, py, 4.0, marker.color, 'rgba(10, 6, 20, 0.95)', 1.6);
+      this.drawMarker(ctx, px, py, 4.0, 'circle', marker.color, 'rgba(10, 6, 20, 0.95)', 1.6);
     }
 
     // Stadtleben: Stunt-Rampen und Event-Orte (kleine Punkte)
@@ -877,7 +886,7 @@ export class Minimap {
       const px = sx(marker.x);
       const py = sy(marker.z);
       if (px < 5 || py < 5 || px > size - 5 || py > size - 5) continue;
-      this.drawDiamond(ctx, px, py, 3.0, marker.color, 'rgba(4, 8, 16, 0.95)', 1.2);
+      this.drawMarker(ctx, px, py, 3.0, 'cross', marker.color, 'rgba(4, 8, 16, 0.95)', 1.2);
     }
 
     // Aktives Stadtleben-Event (am Rand geklemmt)
@@ -885,7 +894,7 @@ export class Minimap {
       const margin = 10;
       const ex = Math.max(margin, Math.min(size - margin, sx(this.cityLifeTargetX)));
       const ey = Math.max(margin, Math.min(size - margin, sy(this.cityLifeTargetZ)));
-      this.drawDiamond(ctx, ex, ey, 5.6, this.cityLifeTargetColor, 'rgba(16, 4, 4, 0.92)', 2.2);
+      this.drawMarker(ctx, ex, ey, 5.6, 'cross', this.cityLifeTargetColor, 'rgba(16, 4, 4, 0.92)', 2.2);
     }
 
     // Weihnachten: Markt, Geschenke & Glöckchen (kleine Punkte)
@@ -893,7 +902,7 @@ export class Minimap {
       const px = sx(marker.x);
       const py = sy(marker.z);
       if (px < 5 || py < 5 || px > size - 5 || py > size - 5) continue;
-      this.drawDiamond(ctx, px, py, 3.0, marker.color, 'rgba(4, 8, 16, 0.95)', 1.2);
+      this.drawMarker(ctx, px, py, 3.0, 'star', marker.color, 'rgba(4, 8, 16, 0.95)', 1.2);
     }
 
     // Aktives Weihnachtsziel (am Rand geklemmt)
@@ -901,7 +910,7 @@ export class Minimap {
       const margin = 10;
       const wx = Math.max(margin, Math.min(size - margin, sx(this.christmasTargetX)));
       const wy = Math.max(margin, Math.min(size - margin, sy(this.christmasTargetZ)));
-      this.drawDiamond(ctx, wx, wy, 5.8, this.christmasTargetColor, 'rgba(16, 10, 4, 0.92)', 2.2);
+      this.drawMarker(ctx, wx, wy, 5.8, 'star', this.christmasTargetColor, 'rgba(16, 10, 4, 0.92)', 2.2);
     }
 
     // Taxi-Ziel (orange, eigener Diamant)
@@ -1254,6 +1263,62 @@ export class Minimap {
     ctx.lineTo(x, y + half);
     ctx.lineTo(x - half, y);
     ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.lineWidth = lineWidth;
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+  }
+
+  /**
+   * Marker zeichnen: im Farbenblind-Modus nach Kategorie unterscheidbare Form
+   * (Dreieck, Quadrat, Kreis, Kreuz, Stern, Raute), sonst wie bisher die Raute.
+   */
+  private drawMarker(
+    ctx: CanvasRenderingContext2D,
+    x: number,
+    y: number,
+    half: number,
+    shape: 'diamond' | 'square' | 'triangle' | 'circle' | 'cross' | 'star',
+    fill: string,
+    stroke: string,
+    lineWidth: number,
+  ): void {
+    if (!this.colorblind) {
+      this.drawDiamond(ctx, x, y, half, fill, stroke, lineWidth);
+      return;
+    }
+    ctx.beginPath();
+    if (shape === 'square') {
+      ctx.rect(x - half, y - half, half * 2, half * 2);
+    } else if (shape === 'triangle') {
+      ctx.moveTo(x, y - half * 1.15);
+      ctx.lineTo(x + half, y + half);
+      ctx.lineTo(x - half, y + half);
+      ctx.closePath();
+    } else if (shape === 'circle') {
+      ctx.arc(x, y, half, 0, Math.PI * 2);
+    } else if (shape === 'cross') {
+      const arm = half * 0.45;
+      ctx.rect(x - arm, y - half, arm * 2, half * 2);
+      ctx.rect(x - half, y - arm, half * 2, arm * 2);
+    } else if (shape === 'star') {
+      for (let i = 0; i < 10; i += 1) {
+        const radius = i % 2 === 0 ? half * 1.15 : half * 0.5;
+        const angle = (Math.PI / 5) * i - Math.PI / 2;
+        const px = x + Math.cos(angle) * radius;
+        const py = y + Math.sin(angle) * radius;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+    } else {
+      ctx.moveTo(x, y - half);
+      ctx.lineTo(x + half, y);
+      ctx.lineTo(x, y + half);
+      ctx.lineTo(x - half, y);
+      ctx.closePath();
+    }
     ctx.fillStyle = fill;
     ctx.fill();
     ctx.lineWidth = lineWidth;

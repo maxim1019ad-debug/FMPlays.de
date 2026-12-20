@@ -22,21 +22,35 @@ export interface MapFilterDef {
   /** Einfaches Symbol für Schalter und Legende. */
   icon: string;
   color: string;
+  /** Eigene Form im Farbenblind-Modus (nicht nur Farbe, ab v8.5). */
+  colorblindShape: 'square' | 'diamond' | 'flag' | 'circle' | 'star' | 'cross' | 'triangle' | 'house' | 'chevron' | 'shield';
+  /** Kontrastreichere Ersatzfarbe für den Farbenblind-Modus. */
+  colorblindColor: string;
 }
 
 /** Reihenfolge der Schalter und Legenden-Einträge (wie im Menü gewünscht). */
 export const MAP_FILTER_DEFS: readonly MapFilterDef[] = [
-  { id: 'shops', label: 'Läden', icon: '▣', color: '#ff9d5c' },
-  { id: 'jobs', label: 'Jobs', icon: '◆', color: '#4be3ff' },
-  { id: 'races', label: 'Rennen', icon: '⚑', color: '#ffd23f' },
-  { id: 'leisure', label: 'Freizeit', icon: '⚽', color: '#b388ff' },
-  { id: 'collect', label: 'Sammeln', icon: '●', color: '#7dffb2' },
-  { id: 'festivals', label: 'Feste', icon: '✦', color: '#ff6f91' },
-  { id: 'companies', label: 'Firmen', icon: '$', color: '#5cffa8' },
-  { id: 'homes', label: 'Wohnungen', icon: '⌂', color: '#7dffb2' },
-  { id: 'gangs', label: 'Banden', icon: '⚔', color: '#ff8a3d' },
-  { id: 'police', label: 'Polizei', icon: '★', color: '#4f8cff' },
+  { id: 'shops', label: 'Läden', icon: '▣', color: '#ff9d5c', colorblindShape: 'square', colorblindColor: '#e69f00' },
+  { id: 'jobs', label: 'Jobs', icon: '◆', color: '#4be3ff', colorblindShape: 'diamond', colorblindColor: '#56b4e9' },
+  { id: 'races', label: 'Rennen', icon: '⚑', color: '#ffd23f', colorblindShape: 'flag', colorblindColor: '#f0e442' },
+  { id: 'leisure', label: 'Freizeit', icon: '⚽', color: '#b388ff', colorblindShape: 'circle', colorblindColor: '#cc79a7' },
+  { id: 'collect', label: 'Sammeln', icon: '●', color: '#7dffb2', colorblindShape: 'cross', colorblindColor: '#009e73' },
+  { id: 'festivals', label: 'Feste', icon: '✦', color: '#ff6f91', colorblindShape: 'star', colorblindColor: '#d55e00' },
+  { id: 'companies', label: 'Firmen', icon: '$', color: '#5cffa8', colorblindShape: 'triangle', colorblindColor: '#0072b2' },
+  { id: 'homes', label: 'Wohnungen', icon: '⌂', color: '#7dffb2', colorblindShape: 'house', colorblindColor: '#009e73' },
+  { id: 'gangs', label: 'Banden', icon: '⚔', color: '#ff8a3d', colorblindShape: 'chevron', colorblindColor: '#d55e00' },
+  { id: 'police', label: 'Polizei', icon: '★', color: '#4f8cff', colorblindShape: 'shield', colorblindColor: '#0072b2' },
 ];
+
+/** Symbol und Farbe eines Kartenfilters – im Farbenblind-Modus mit eigener Form und Palette. */
+export function filterMarkerStyle(
+  filter: MapFilterDef,
+  colorblind: boolean,
+): { icon: string; color: string; shape: MapFilterDef['colorblindShape'] } {
+  return colorblind
+    ? { icon: filter.icon, color: filter.colorblindColor, shape: filter.colorblindShape }
+    : { icon: filter.icon, color: filter.color, shape: filter.colorblindShape };
+}
 
 export type MapFilterState = Record<MapFilterId, boolean>;
 

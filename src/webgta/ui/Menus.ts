@@ -20,6 +20,24 @@ import { PauseMap } from './PauseMap';
 import type { PauseMapModel, PauseMissionItem, PauseTaxiDestination } from './pauseModel';
 import type { MinimapData } from './minimapData';
 import { SLOT_NAME_MAX, type SaveSlotInfo, type SlotId } from '../save/saveSlots';
+import type { InputAction } from '../core/InputManager';
+import {
+  DEFAULT_BRIGHTNESS,
+  DEFAULT_FOV,
+  DEFAULT_FPS_LIMIT,
+  DEFAULT_HUD_SCALE,
+  DEFAULT_MOUSE_SENSITIVITY,
+  DEFAULT_SUBTITLE_SCALE,
+  DEFAULT_TOUCH_BUTTON_OFFSET,
+  DEFAULT_TOUCH_BUTTON_SCALE,
+  DEFAULT_TOUCH_SENSITIVITY,
+  KEY_ACTION_LABELS,
+  KEY_BINDABLE_ACTIONS,
+  formatKeyBinding,
+  resolveKeyBindings,
+  type FpsLimit,
+  type KeyBindingMap,
+} from '../save/gameSettings';
 
 /** Rückmeldung des Imports aus der Sicht der Oberfläche (ab v7.1). */
 export interface SaveImportUiResult {
@@ -69,6 +87,24 @@ export interface MenuSettings {
   hudColorScheme?: HudColorScheme;
   /** Wettereffekte an/aus (additiv ab v7.8). */
   weatherEffects?: boolean;
+  /** Anpassung & Barrierefreiheit (additiv ab v8.5). */
+  fov?: number;
+  brightness?: number;
+  antialias?: boolean;
+  fpsLimit?: FpsLimit;
+  showFps?: boolean;
+  mouseSensitivity?: number;
+  touchSensitivity?: number;
+  keyBindings?: KeyBindingMap;
+  touchButtonScale?: number;
+  touchButtonOffset?: number;
+  leftHanded?: boolean;
+  muteAll?: boolean;
+  subtitles?: boolean;
+  subtitleScale?: number;
+  hudScale?: number;
+  colorblindMode?: boolean;
+  hudTextContrast?: boolean;
 }
 
 export interface MenusCallbacks {
@@ -108,6 +144,25 @@ export interface MenusCallbacks {
   onWeatherAuto?(enabled: boolean): void;
   /** Wettereffekte (Regen, Schnee, Gewitter, Nebel) an/aus. */
   onWeatherEffects?(enabled: boolean): void;
+  /** Anpassung & Barrierefreiheit (additiv ab v8.5). */
+  onFov?(value: number): void;
+  onBrightness?(value: number): void;
+  onAntialias?(enabled: boolean): void;
+  onFpsLimit?(value: FpsLimit): void;
+  onShowFps?(enabled: boolean): void;
+  onMouseSensitivity?(value: number): void;
+  onTouchSensitivity?(value: number): void;
+  onKeyBinding?(action: InputAction, code: string): void;
+  onResetKeyBindings?(): void;
+  onTouchButtonScale?(value: number): void;
+  onTouchButtonOffset?(value: number): void;
+  onLeftHanded?(enabled: boolean): void;
+  onMuteAll?(enabled: boolean): void;
+  onSubtitles?(enabled: boolean): void;
+  onSubtitleScale?(value: number): void;
+  onHudScale?(value: number): void;
+  onColorblindMode?(enabled: boolean): void;
+  onHudTextContrast?(enabled: boolean): void;
   onCarView(value: CarView): void;
   onJoystickMode(mode: JoystickMode): void;
   onVibration(enabled: boolean): void;
@@ -241,6 +296,28 @@ const HUD_COLOR_LABELS: ReadonlyArray<[HudColorScheme, string]> = [
   ['light', 'Hell'],
 ];
 
+const FPS_LIMIT_LABELS: ReadonlyArray<[FpsLimit, string]> = [
+  ['30', '30'],
+  ['60', '60'],
+  ['off', 'Aus'],
+];
+
+function fpsLimitButtonsHtml(): string {
+  return FPS_LIMIT_LABELS.map(
+    ([id, label]) =>
+      `<button type="button" class="wg-menu-btn wg-fpslimit-btn" data-wg-fpslimit="${id}">${label}</button>`,
+  ).join('');
+}
+
+/** Tastaturbelegung: eine Zeile je Aktion mit Aufnahme-Knopf. */
+function keyBindingsHtml(): string {
+  return KEY_BINDABLE_ACTIONS.map(
+    (action) =>
+      `<div class="wg-keybind-row"><span class="wg-keybind-label">${KEY_ACTION_LABELS[action]}</span>` +
+      `<button type="button" class="wg-menu-btn wg-keybind-btn" data-wg-keybind="${action}" aria-label="Taste für ${KEY_ACTION_LABELS[action]} ändern">—</button></div>`,
+  ).join('');
+}
+
 function weatherButtonsHtml(): string {
   return WEATHER_KINDS.map(
     (kind: WeatherKind) =>
@@ -328,117 +405,237 @@ function festivalModeButtonsHtml(): string {
 function settingsHtml(): string {
   return `
     <div class="wg-menu-settings">
+      <h3 class="wg-settings-group">Bild</h3>
       <div class="wg-menu-field">
         <span class="wg-menu-label">Grafik</span>
         <div class="wg-menu-row wg-menu-row--presets" role="group" aria-label="Grafik-Stufe">${presetButtonsHtml()}</div>
         <p class="wg-preset-auto-note" hidden></p>
-        <div class="wg-menu-field">
-          <span class="wg-menu-label">Bewegungsunschärfe <small>(nur bei hoher Geschwindigkeit)</small></span>
-          <button type="button" class="wg-menu-btn wg-motionblur-btn" role="switch" aria-checked="true" data-wg-motionblur><span class="wg-motionblur-state">An</span></button>
-        </div>
+        <p class="wg-menu-hint">Grafik-Stufe: Niedrig schont schwache Handys, Hoch und Ultra sehen schöner aus.</p>
+      </div>
+      <div class="wg-menu-field">
+        <label class="wg-menu-label">Sichtfeld <span class="wg-vol-value wg-fov-value">62°</span></label>
+        <input type="range" class="wg-menu-slider wg-fov-slider" min="60" max="100" step="1" value="62" aria-label="Sichtfeld" />
+        <p class="wg-menu-hint">Sichtfeld: Mehr Grad zeigt mehr von der Umgebung, weniger vergrößert die Mitte.</p>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Bildschirm-Wackeln</span>
+        <button type="button" class="wg-menu-btn wg-shake-btn" role="switch" aria-checked="true" data-wg-shake><span class="wg-shake-state">An</span></button>
+        <p class="wg-menu-hint">Bildschirm-Wackeln: Schaltet das Kamera-Wackeln bei Unfällen und hohem Tempo ab.</p>
+      </div>
+      <div class="wg-menu-field">
+        <label class="wg-menu-label">Helligkeit <span class="wg-vol-value wg-brightness-value">100 %</span></label>
+        <input type="range" class="wg-menu-slider wg-brightness-slider" min="70" max="140" step="5" value="100" aria-label="Helligkeit" />
+        <p class="wg-menu-hint">Helligkeit: Hellt das Spielbild auf, damit man in dunklen Ecken besser sieht.</p>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Kantenglättung</span>
+        <button type="button" class="wg-menu-btn wg-antialias-btn" role="switch" aria-checked="true" data-wg-antialias><span class="wg-antialias-state">An</span></button>
+        <p class="wg-menu-hint">Kantenglättung: Glättet Kanten auf Hoch und Ultra; Aus spart Rechenzeit auf schwachen Geräten.</p>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Bildrate begrenzen</span>
+        <div class="wg-menu-row" role="group" aria-label="Bildrate begrenzen">${fpsLimitButtonsHtml()}</div>
+        <p class="wg-menu-hint">Bildrate: Begrenzt auf 30 oder 60 Bilder pro Sekunde; Aus lässt die Bildrate frei laufen.</p>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">FPS anzeigen</span>
+        <button type="button" class="wg-menu-btn wg-showfps-btn" role="switch" aria-checked="false" data-wg-showfps><span class="wg-showfps-state">Aus</span></button>
+        <p class="wg-menu-hint">FPS anzeigen: Zeigt oben im HUD die aktuelle Bildrate an.</p>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Bewegungsunschärfe <small>(nur bei hoher Geschwindigkeit)</small></span>
+        <button type="button" class="wg-menu-btn wg-motionblur-btn" role="switch" aria-checked="true" data-wg-motionblur><span class="wg-motionblur-state">An</span></button>
+        <p class="wg-menu-hint">Bewegungsunschärfe: Weicht schnelle Fahrten weich auf; Aus schärft das Bild und spart Rechenzeit.</p>
       </div>
       <div class="wg-menu-field">
         <span class="wg-menu-label">Wetter <span class="wg-weather-current"></span></span>
         <div class="wg-menu-row wg-menu-row--weather" role="group" aria-label="Wetter">${weatherButtonsHtml()}</div>
         <button type="button" class="wg-menu-btn wg-weatherauto-btn" role="switch" aria-checked="true" data-wg-weatherauto><span class="wg-weatherauto-state">Automatik: An</span></button>
         <button type="button" class="wg-menu-btn wg-weathereffects-btn" role="switch" aria-checked="true" data-wg-weathereffects><span class="wg-weathereffects-state">Wettereffekte: An</span></button>
+        <p class="wg-menu-hint">Wetter: Wählt Regen, Schnee oder Sonne; Wettereffekte aus spart Rechenzeit für Partikel.</p>
       </div>
-      <div class="wg-menu-field">
-        <label class="wg-menu-label">Gesamtlautstärke <span class="wg-vol-value">70 %</span></label>
-        <input type="range" class="wg-menu-slider wg-vol-slider" min="0" max="100" step="5" value="70" aria-label="Gesamtlautstärke" />
-      </div>
-      <div class="wg-menu-field">
-        <label class="wg-menu-label">Effekte <span class="wg-vol-value" data-wg-mix-value="sfx">85 %</span></label>
-        <input type="range" class="wg-menu-slider wg-mix-slider" data-wg-mix="sfx" min="0" max="100" step="5" value="85" aria-label="Lautstärke Effekte" />
-      </div>
-      <div class="wg-menu-field">
-        <label class="wg-menu-label">Umgebung <span class="wg-vol-value" data-wg-mix-value="ambience">85 %</span></label>
-        <input type="range" class="wg-menu-slider wg-mix-slider" data-wg-mix="ambience" min="0" max="100" step="5" value="85" aria-label="Lautstärke Umgebung" />
-      </div>
-      <div class="wg-menu-field">
-        <label class="wg-menu-label">Musik <span class="wg-vol-value" data-wg-mix-value="music">45 %</span></label>
-        <input type="range" class="wg-menu-slider wg-mix-slider" data-wg-mix="music" min="0" max="100" step="5" value="45" aria-label="Lautstärke Musik" />
-      </div>
-      <div class="wg-menu-field">
-        <label class="wg-menu-label">Radio <span class="wg-vol-value" data-wg-mix-value="radio">60 %</span></label>
-        <input type="range" class="wg-menu-slider wg-mix-slider" data-wg-mix="radio" min="0" max="100" step="5" value="60" aria-label="Lautstärke Radio" />
-      </div>
-      <div class="wg-menu-field">
-        <label class="wg-menu-label">Stimmen (Story &amp; NPCs) <span class="wg-vol-value" data-wg-mix-value="voice">80 %</span></label>
-        <input type="range" class="wg-menu-slider wg-mix-slider" data-wg-mix="voice" min="0" max="100" step="5" value="80" aria-label="Lautstärke Stimmen" />
-      </div>
-      <div class="wg-menu-field">
-        <span class="wg-menu-label">Hintergrundmusik</span>
-        <button type="button" class="wg-menu-btn wg-music-btn" role="switch" aria-checked="true" data-wg-music><span class="wg-music-state">An</span></button>
-      </div>
+
+      <h3 class="wg-settings-group">Steuerung</h3>
       <div class="wg-menu-field">
         <span class="wg-menu-label">Touch-Steuerung</span>
         <div class="wg-menu-row" role="group" aria-label="Touch-Steuerung">${touchButtonsHtml()}</div>
+        <p class="wg-menu-hint">Touch-Steuerung: Auto blendet die Knöpfe nur auf Handys und Touch-Geräten ein.</p>
       </div>
       <div class="wg-menu-field">
-        <span class="wg-menu-label">Zielhilfe</span>
-        <button type="button" class="wg-menu-btn wg-aimassist-btn" role="switch" aria-checked="true" data-wg-aimassist><span class="wg-aimassist-state">An</span></button>
+        <label class="wg-menu-label">Maus-Empfindlichkeit <span class="wg-vol-value wg-mouse-sens-value">100 %</span></label>
+        <input type="range" class="wg-menu-slider wg-mouse-sens-slider" min="50" max="200" step="5" value="100" aria-label="Maus-Empfindlichkeit" />
+        <p class="wg-menu-hint">Maus-Empfindlichkeit: Legt fest, wie weit sich die Kamera pro Mausbewegung dreht.</p>
+      </div>
+      <div class="wg-menu-field">
+        <label class="wg-menu-label">Touch-Empfindlichkeit <span class="wg-vol-value wg-touch-sens-value">100 %</span></label>
+        <input type="range" class="wg-menu-slider wg-touch-sens-slider" min="50" max="200" step="5" value="100" aria-label="Touch-Empfindlichkeit" />
+        <p class="wg-menu-hint">Touch-Empfindlichkeit: Legt fest, wie schnell sich die Kamera beim Wischen dreht.</p>
       </div>
       <div class="wg-menu-field">
         <span class="wg-menu-label">Steuerungsempfindlichkeit – Lenken</span>
         <div class="wg-menu-row" role="group" aria-label="Steuerungsempfindlichkeit Lenken">${steerButtonsHtml()}</div>
+        <p class="wg-menu-hint">Lenken: Niedrig lenkt ruhiger, Hoch lenkt schneller ein.</p>
       </div>
       <div class="wg-menu-field">
         <span class="wg-menu-label">Steuerungsempfindlichkeit – Kamera</span>
         <div class="wg-menu-row" role="group" aria-label="Steuerungsempfindlichkeit Kamera">${lookButtonsHtml()}</div>
+        <p class="wg-menu-hint">Kamera: Grobe Stufe für die Blickgeschwindigkeit, zusätzlich zur Maus- und Touch-Empfindlichkeit.</p>
       </div>
       <div class="wg-menu-field">
         <span class="wg-menu-label">Kamera invertieren (Y)</span>
         <button type="button" class="wg-menu-btn wg-inverty-btn" role="switch" aria-checked="false" data-wg-inverty><span class="wg-inverty-state">Aus</span></button>
+        <p class="wg-menu-hint">Kamera invertieren: Maus oder Wischen nach unten schaut nach oben.</p>
       </div>
       <div class="wg-menu-field">
-        <span class="wg-menu-label">Farbschema HUD</span>
-        <div class="wg-menu-row wg-menu-row--hudcolor" role="group" aria-label="Farbschema HUD">${hudColorButtonsHtml()}</div>
-      </div>
-      <div class="wg-menu-field">
-        <span class="wg-menu-label">Kamera-Wackeln</span>
-        <button type="button" class="wg-menu-btn wg-shake-btn" role="switch" aria-checked="true" data-wg-shake><span class="wg-shake-state">An</span></button>
+        <span class="wg-menu-label">Zielhilfe</span>
+        <button type="button" class="wg-menu-btn wg-aimassist-btn" role="switch" aria-checked="true" data-wg-aimassist><span class="wg-aimassist-state">An</span></button>
+        <p class="wg-menu-hint">Zielhilfe: Zieht den Schuss leicht zum nächsten Ziel, auf dem Handy deutlicher als am PC.</p>
       </div>
       <div class="wg-menu-field">
         <span class="wg-menu-label">Kamera im Auto</span>
         <div class="wg-menu-row" role="group" aria-label="Kamera im Auto">${carCameraButtonsHtml()}</div>
+        <p class="wg-menu-hint">Kamera im Auto: Wählt die Fahrzeugansicht von nah bis Kino.</p>
       </div>
       <div class="wg-menu-field">
         <span class="wg-menu-label">Kamera-Rückzentrierung</span>
         <div class="wg-menu-row" role="group" aria-label="Kamera-Rückzentrierung">${carRecenterButtonsHtml()}</div>
+        <p class="wg-menu-hint">Rückzentrierung: Legt fest, wie stark sich die Fahrkamera wieder hinter das Auto dreht.</p>
       </div>
       <div class="wg-menu-field">
         <span class="wg-menu-label">Ansicht im Auto</span>
         <div class="wg-menu-row" role="group" aria-label="Ansicht im Auto">${carViewButtonsHtml()}</div>
+        <p class="wg-menu-hint">Ansicht im Auto: Außenansicht oder Innenansicht (Cockpit).</p>
       </div>
       <div class="wg-menu-field">
         <span class="wg-menu-label">Joystick</span>
         <div class="wg-menu-row" role="group" aria-label="Joystick-Modus">${joystickButtonsHtml()}</div>
+        <p class="wg-menu-hint">Joystick: Analog lenkt stufenlos nach Auslenkung, Digital schaltet nur ganz an und aus.</p>
       </div>
       <div class="wg-menu-field">
         <span class="wg-menu-label">Ducken</span>
         <div class="wg-menu-row" role="group" aria-label="Ducken">${crouchButtonsHtml()}</div>
+        <p class="wg-menu-hint">Ducken: Halten verlangt gedrückte Taste, Umschalten bleibt nach einem Tipp aktiv.</p>
       </div>
       <div class="wg-menu-field">
-        <span class="wg-menu-label">Weihnachtsmodus</span>
-        <button type="button" class="wg-menu-btn wg-christmas-btn" role="switch" aria-checked="true" data-wg-christmas><span class="wg-christmas-state">An</span></button>
+        <label class="wg-menu-label">Touch-Knopfgröße <span class="wg-vol-value wg-touch-scale-value">100 %</span></label>
+        <input type="range" class="wg-menu-slider wg-touch-scale-slider" min="75" max="150" step="5" value="100" aria-label="Touch-Knopfgröße" />
+        <p class="wg-menu-hint">Touch-Knopfgröße: Macht die Knöpfe am Bildschirm größer, damit man sie leichter trifft.</p>
       </div>
       <div class="wg-menu-field">
-        <span class="wg-menu-label">Festtage testen</span>
-        <div class="wg-menu-row" role="group" aria-label="Festtage testen">${festivalModeButtonsHtml()}</div>
+        <label class="wg-menu-label">Touch-Knopfabstand <span class="wg-vol-value wg-touch-offset-value">0 px</span></label>
+        <input type="range" class="wg-menu-slider wg-touch-offset-slider" min="0" max="120" step="5" value="0" aria-label="Touch-Knopfabstand vom unteren Rand" />
+        <p class="wg-menu-hint">Touch-Knopfabstand: Schiebt Joystick und Knöpfe höher vom unteren Bildrand weg.</p>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Linkshänder-Layout</span>
+        <button type="button" class="wg-menu-btn wg-lefthanded-btn" role="switch" aria-checked="false" data-wg-lefthanded><span class="wg-lefthanded-state">Aus</span></button>
+        <p class="wg-menu-hint">Linkshänder-Layout: Verschiebt den Joystick nach rechts und die Aktionsknöpfe nach links.</p>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Tastaturbelegung</span>
+        <div class="wg-keybind-list">${keyBindingsHtml()}</div>
+        <button type="button" class="wg-menu-btn wg-keybind-reset">Tastaturbelegung zurücksetzen</button>
+        <p class="wg-menu-hint">Tastaturbelegung: Klicke einen Eintrag und drücke dann die neue Taste; Escape bricht ab.</p>
       </div>
       <div class="wg-menu-field">
         <span class="wg-menu-label">Vibration</span>
         <button type="button" class="wg-menu-btn wg-vibration-btn" role="switch" aria-checked="false" data-wg-vibration><span class="wg-vibration-state">Aus</span></button>
+        <p class="wg-menu-hint">Vibration: Handy vibriert bei Unfällen, Verhaftung und Erfolgen.</p>
+      </div>
+
+      <h3 class="wg-settings-group">Ton</h3>
+      <div class="wg-menu-field">
+        <label class="wg-menu-label">Gesamtlautstärke <span class="wg-vol-value">70 %</span></label>
+        <input type="range" class="wg-menu-slider wg-vol-slider" min="0" max="100" step="5" value="70" aria-label="Gesamtlautstärke" />
+        <p class="wg-menu-hint">Gesamtlautstärke: Stellt alle Geräusche zusammen leiser oder lauter.</p>
+      </div>
+      <div class="wg-menu-field">
+        <label class="wg-menu-label">Effekte <span class="wg-vol-value" data-wg-mix-value="sfx">85 %</span></label>
+        <input type="range" class="wg-menu-slider wg-mix-slider" data-wg-mix="sfx" min="0" max="100" step="5" value="85" aria-label="Lautstärke Effekte" />
+        <p class="wg-menu-hint">Effekte: Schritte, Schüsse, Türen und Hupe.</p>
+      </div>
+      <div class="wg-menu-field">
+        <label class="wg-menu-label">Umgebung <span class="wg-vol-value" data-wg-mix-value="ambience">85 %</span></label>
+        <input type="range" class="wg-menu-slider wg-mix-slider" data-wg-mix="ambience" min="0" max="100" step="5" value="85" aria-label="Lautstärke Umgebung" />
+        <p class="wg-menu-hint">Umgebung: Stadtgeräusche, Wind, Regen und Stimmengewirr.</p>
+      </div>
+      <div class="wg-menu-field">
+        <label class="wg-menu-label">Musik <span class="wg-vol-value" data-wg-mix-value="music">45 %</span></label>
+        <input type="range" class="wg-menu-slider wg-mix-slider" data-wg-mix="music" min="0" max="100" step="5" value="45" aria-label="Lautstärke Musik" />
+        <p class="wg-menu-hint">Musik: Dezente Hintergrundmusik nach Ort und Tageszeit.</p>
+      </div>
+      <div class="wg-menu-field">
+        <label class="wg-menu-label">Radio <span class="wg-vol-value" data-wg-mix-value="radio">60 %</span></label>
+        <input type="range" class="wg-menu-slider wg-mix-slider" data-wg-mix="radio" min="0" max="100" step="5" value="60" aria-label="Lautstärke Radio" />
+        <p class="wg-menu-hint">Radio: Lautstärke der Sender im Auto.</p>
+      </div>
+      <div class="wg-menu-field">
+        <label class="wg-menu-label">Stimmen (Story &amp; NPCs) <span class="wg-vol-value" data-wg-mix-value="voice">80 %</span></label>
+        <input type="range" class="wg-menu-slider wg-mix-slider" data-wg-mix="voice" min="0" max="100" step="5" value="80" aria-label="Lautstärke Stimmen" />
+        <p class="wg-menu-hint">Stimmen: Sprachaufnahmen aus Story und Funk.</p>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Hintergrundmusik</span>
+        <button type="button" class="wg-menu-btn wg-music-btn" role="switch" aria-checked="true" data-wg-music><span class="wg-music-state">An</span></button>
+        <p class="wg-menu-hint">Hintergrundmusik: Schaltet die Musik unabhängig vom Regler ganz ab.</p>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Alles stumm</span>
+        <button type="button" class="wg-menu-btn wg-muteall-btn" role="switch" aria-checked="false" data-wg-muteall><span class="wg-muteall-state">Aus</span></button>
+        <p class="wg-menu-hint">Alles stumm: Schaltet alle Geräusche sofort stumm, ohne die Regler zu verändern.</p>
+      </div>
+
+      <h3 class="wg-settings-group">Anzeige</h3>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Untertitel</span>
+        <button type="button" class="wg-menu-btn wg-subtitles-btn" role="switch" aria-checked="true" data-wg-subtitles><span class="wg-subtitles-state">An</span></button>
+        <p class="wg-menu-hint">Untertitel: Zeigt Radio-Meldungen, Story-Sätze und Anruftexte als Text an.</p>
+      </div>
+      <div class="wg-menu-field">
+        <label class="wg-menu-label">Untertitel-Größe <span class="wg-vol-value wg-subtitle-scale-value">100 %</span></label>
+        <input type="range" class="wg-menu-slider wg-subtitle-scale-slider" min="80" max="160" step="5" value="100" aria-label="Untertitel-Größe" />
+        <p class="wg-menu-hint">Untertitel-Größe: Macht die Untertitel größer, wenn man schlecht liest.</p>
+      </div>
+      <div class="wg-menu-field">
+        <label class="wg-menu-label">HUD-Skalierung <span class="wg-vol-value wg-hud-scale-value">100 %</span></label>
+        <input type="range" class="wg-menu-slider wg-hud-scale-slider" min="75" max="150" step="5" value="100" aria-label="HUD-Skalierung" />
+        <p class="wg-menu-hint">HUD-Skalierung: Macht alle Anzeigen im Spiel größer oder kleiner.</p>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Farbschema HUD</span>
+        <div class="wg-menu-row wg-menu-row--hudcolor" role="group" aria-label="Farbschema HUD">${hudColorButtonsHtml()}</div>
+        <p class="wg-menu-hint">Farbschema HUD: Standard dunkel, hoher Kontrast oder helle Anzeigen.</p>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Kontrast für HUD-Texte</span>
+        <button type="button" class="wg-menu-btn wg-hudcontrast-btn" role="switch" aria-checked="false" data-wg-hudcontrast><span class="wg-hudcontrast-state">Aus</span></button>
+        <p class="wg-menu-hint">Text-Kontrast: Gibt HUD-Texte eine dunkle Umrandung und kräftigere Schrift.</p>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Farbenblind-Modus</span>
+        <button type="button" class="wg-menu-btn wg-colorblind-btn" role="switch" aria-checked="false" data-wg-colorblind><span class="wg-colorblind-state">Aus</span></button>
+        <p class="wg-menu-hint">Farbenblind-Modus: Karten-Symbole bekommen eigene Formen und eine besser unterscheidbare Palette.</p>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Weihnachtsmodus</span>
+        <button type="button" class="wg-menu-btn wg-christmas-btn" role="switch" aria-checked="true" data-wg-christmas><span class="wg-christmas-state">An</span></button>
+        <p class="wg-menu-hint">Weihnachtsmodus: Zeigt Winteratmosphäre, Markt und Schnee zur Weihnachtszeit.</p>
+      </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Festtage testen</span>
+        <div class="wg-menu-row" role="group" aria-label="Festtage testen">${festivalModeButtonsHtml()}</div>
+        <p class="wg-menu-hint">Festtage testen: Auto folgt dem echten Kalender; Weihnachten oder Silvester werden erzwungen.</p>
       </div>
       <div class="wg-menu-field wg-menu-field--llm">
         <span class="wg-menu-label">KI-Gespräche (Beta, WebLLM/WebGPU)</span>
         <button type="button" class="wg-menu-btn wg-llm-btn" role="switch" aria-checked="false" data-wg-llm><span class="wg-llm-state">Aus</span></button>
+        <p class="wg-menu-hint">KI-Gespräche: Lädt ein kleines Sprachmodell (ca. 0,7 GB), nur für starke Geräte.</p>
         <p class="wg-llm-warning">Lädt ein kleines Sprachmodell (Llama 3.2 1B) direkt im Browser: <strong>ca. 0,7 GB Download</strong>, braucht viel Grafikspeicher (VRAM). Auf Handys nur High-End geeignet. Ohne Modell bleiben die festen Antworten; nach 10 s ohne Antwort kommt automatisch der feste Satz.</p>
       </div>
       <div class="wg-menu-field">
         <span class="wg-menu-label">Tutorial</span>
         <button type="button" class="wg-menu-btn wg-pause-tutorial wg-tutorial-restart">Tutorial neu starten</button>
+        <p class="wg-menu-hint">Tutorial: Startet die Einführung erneut ab dem ersten Schritt.</p>
       </div>
       <div class="wg-menu-field wg-reset-wrap">
         <span class="wg-menu-label">Alles zurücksetzen</span>
@@ -450,6 +647,7 @@ function settingsHtml(): string {
             <button type="button" class="wg-menu-btn wg-reset-no">Abbrechen</button>
           </div>
         </div>
+        <p class="wg-menu-hint">Alles zurücksetzen: Setzt alle Einstellungen auf Standard, Spielstand und Fortschritt bleiben.</p>
       </div>
     </div>`;
 }
@@ -492,6 +690,8 @@ export class Menus {
   private activeTab = 'karte';
   private weatherKind: WeatherKind = 'clear';
   private weatherAuto = true;
+  private pendingKeyAction: InputAction | null = null;
+  private currentSettings: MenuSettings | null = null;
 
   private startOpen = false;
   private pauseOpen = false;
@@ -682,6 +882,7 @@ export class Menus {
       onClearWaypoint: () => callbacks.onClearWaypoint?.(),
     });
     window.addEventListener('resize', this.handleWindowResize);
+    window.addEventListener('keydown', this.handleKeyCapture, true);
     if (typeof window.matchMedia === 'function') {
       const query = window.matchMedia('(max-width: 720px), (max-height: 460px)');
       if (typeof query.addEventListener === 'function') query.addEventListener('change', this.handleCompactChange);
@@ -866,6 +1067,13 @@ export class Menus {
     } else {
       this.pauseMap.close();
     }
+  }
+
+  /** Farbenblind-Modus für die Pause-Karte weiterreichen (additiv ab v8.5). */
+  setColorblindMode(enabled: boolean): void {
+    this.pauseMap.setColorblindMode(enabled);
+    this.root.classList.toggle('wg-colorblind', enabled);
+    this.root.dataset.wgColorblind = enabled ? 'on' : 'off';
   }
 
   /** Karten-Daten (Straßen, Wasser, POIs) für die Pause-Karte setzen. */
@@ -1395,8 +1603,36 @@ export class Menus {
     }
   }
 
+  /** Nimmt die nächste Taste für die freie Tastaturbelegung auf (ab v8.5). */
+  private readonly handleKeyCapture = (event: KeyboardEvent): void => {
+    if (!this.pendingKeyAction) return;
+    event.preventDefault();
+    event.stopPropagation();
+    // Auch andere Window-Listener (Pause/ESC) dürfen die aufgenommene Taste nicht sehen.
+    event.stopImmediatePropagation?.();
+    const action = this.pendingKeyAction;
+    this.pendingKeyAction = null;
+    if (event.code === 'Escape') {
+      this.refreshKeyBindingButtons();
+      return;
+    }
+    this.callbacks.onKeyBinding?.(action, event.code);
+  };
+
+  /** Beschriftung der Tastaturbelegungs-Knöpfe aus den aktuellen Einstellungen setzen. */
+  private refreshKeyBindingButtons(): void {
+    const resolved = resolveKeyBindings(this.currentSettings?.keyBindings ?? {});
+    for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-keybind]'))) {
+      const action = btn.dataset.wgKeybind as InputAction | undefined;
+      if (!action || !(action in resolved)) continue;
+      btn.classList.remove('is-capturing');
+      btn.textContent = formatKeyBinding(resolved[action]);
+    }
+  }
+
   /** Synchronisiert Preset, Lautstärke, Touch-Modus und Zielhilfe in beiden Menüs. */
   setSettings(settings: MenuSettings): void {
+    this.currentSettings = settings;
     for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-preset]'))) {
       const active = btn.dataset.wgPreset === settings.preset;
       btn.classList.toggle('is-active', active);
@@ -1539,6 +1775,54 @@ export class Menus {
       const label = btn.querySelector<HTMLSpanElement>('.wg-weathereffects-state');
       if (label) label.textContent = weatherEffectsOn ? 'Wettereffekte: An' : 'Wettereffekte: Aus';
     }
+
+    // --- Anpassung & Barrierefreiheit (ab v8.5)
+    const sw = (selector: string, stateSelector: string, on: boolean): void => {
+      for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>(selector))) {
+        btn.classList.toggle('is-active', on);
+        btn.setAttribute('aria-checked', String(on));
+        const label = btn.querySelector<HTMLSpanElement>(stateSelector);
+        if (label) label.textContent = on ? 'An' : 'Aus';
+      }
+    };
+    sw('[data-wg-antialias]', '.wg-antialias-state', settings.antialias !== false);
+    sw('[data-wg-showfps]', '.wg-showfps-state', settings.showFps === true);
+    sw('[data-wg-lefthanded]', '.wg-lefthanded-state', settings.leftHanded === true);
+    sw('[data-wg-muteall]', '.wg-muteall-state', settings.muteAll === true);
+    sw('[data-wg-subtitles]', '.wg-subtitles-state', settings.subtitles !== false);
+    sw('[data-wg-hudcontrast]', '.wg-hudcontrast-state', settings.hudTextContrast === true);
+    sw('[data-wg-colorblind]', '.wg-colorblind-state', settings.colorblindMode === true);
+    const fpsLimit = settings.fpsLimit ?? DEFAULT_FPS_LIMIT;
+    for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-fpslimit]'))) {
+      const active = btn.dataset.wgFpslimit === fpsLimit;
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', String(active));
+    }
+    const setRange = (selector: string, valueText: string, valueLabels: string[]): void => {
+      for (const slider of Array.from(this.root.querySelectorAll<HTMLInputElement>(selector))) {
+        if (slider.value !== valueText) slider.value = valueText;
+      }
+      for (const label of Array.from(this.root.querySelectorAll<HTMLSpanElement>(valueLabels[0]!))) {
+        label.textContent = valueLabels[1] ?? valueText;
+      }
+    };
+    const fov = Math.round(settings.fov ?? DEFAULT_FOV);
+    setRange('.wg-fov-slider', String(fov), ['.wg-fov-value', `${fov}°`]);
+    const brightnessPct = Math.round((settings.brightness ?? DEFAULT_BRIGHTNESS) * 100);
+    setRange('.wg-brightness-slider', String(brightnessPct), ['.wg-brightness-value', `${brightnessPct} %`]);
+    const mousePct = Math.round((settings.mouseSensitivity ?? DEFAULT_MOUSE_SENSITIVITY) * 100);
+    setRange('.wg-mouse-sens-slider', String(mousePct), ['.wg-mouse-sens-value', `${mousePct} %`]);
+    const touchPct = Math.round((settings.touchSensitivity ?? DEFAULT_TOUCH_SENSITIVITY) * 100);
+    setRange('.wg-touch-sens-slider', String(touchPct), ['.wg-touch-sens-value', `${touchPct} %`]);
+    const touchScalePct = Math.round((settings.touchButtonScale ?? DEFAULT_TOUCH_BUTTON_SCALE) * 100);
+    setRange('.wg-touch-scale-slider', String(touchScalePct), ['.wg-touch-scale-value', `${touchScalePct} %`]);
+    const touchOffset = Math.round(settings.touchButtonOffset ?? DEFAULT_TOUCH_BUTTON_OFFSET);
+    setRange('.wg-touch-offset-slider', String(touchOffset), ['.wg-touch-offset-value', `${touchOffset} px`]);
+    const subtitlePct = Math.round((settings.subtitleScale ?? DEFAULT_SUBTITLE_SCALE) * 100);
+    setRange('.wg-subtitle-scale-slider', String(subtitlePct), ['.wg-subtitle-scale-value', `${subtitlePct} %`]);
+    const hudPct = Math.round((settings.hudScale ?? DEFAULT_HUD_SCALE) * 100);
+    setRange('.wg-hud-scale-slider', String(hudPct), ['.wg-hud-scale-value', `${hudPct} %`]);
+    this.refreshKeyBindingButtons();
   }
 
   private readonly handleWindowResize = (): void => {
@@ -1549,6 +1833,7 @@ export class Menus {
     if (this.disposed) return;
     this.disposed = true;
     window.removeEventListener('resize', this.handleWindowResize);
+    window.removeEventListener('keydown', this.handleKeyCapture, true);
     if (typeof window.matchMedia === 'function') {
       const query = window.matchMedia('(max-width: 720px), (max-height: 460px)');
       if (typeof query.removeEventListener === 'function') query.removeEventListener('change', this.handleCompactChange);
@@ -1724,6 +2009,65 @@ export class Menus {
         }
         return;
       }
+      const fpsLimitBtn = target.closest<HTMLButtonElement>('[data-wg-fpslimit]');
+      if (fpsLimitBtn) {
+        const value = fpsLimitBtn.dataset.wgFpslimit;
+        if (value === '30' || value === '60' || value === 'off') callbacks.onFpsLimit?.(value);
+        return;
+      }
+      const antialiasBtn = target.closest<HTMLButtonElement>('[data-wg-antialias]');
+      if (antialiasBtn) {
+        callbacks.onAntialias?.(antialiasBtn.getAttribute('aria-checked') !== 'true');
+        return;
+      }
+      const showFpsBtn = target.closest<HTMLButtonElement>('[data-wg-showfps]');
+      if (showFpsBtn) {
+        callbacks.onShowFps?.(showFpsBtn.getAttribute('aria-checked') !== 'true');
+        return;
+      }
+      const leftHandedBtn = target.closest<HTMLButtonElement>('[data-wg-lefthanded]');
+      if (leftHandedBtn) {
+        callbacks.onLeftHanded?.(leftHandedBtn.getAttribute('aria-checked') !== 'true');
+        return;
+      }
+      const muteAllBtn = target.closest<HTMLButtonElement>('[data-wg-muteall]');
+      if (muteAllBtn) {
+        callbacks.onMuteAll?.(muteAllBtn.getAttribute('aria-checked') !== 'true');
+        return;
+      }
+      const subtitlesBtn = target.closest<HTMLButtonElement>('[data-wg-subtitles]');
+      if (subtitlesBtn) {
+        callbacks.onSubtitles?.(subtitlesBtn.getAttribute('aria-checked') !== 'true');
+        return;
+      }
+      const hudContrastBtn = target.closest<HTMLButtonElement>('[data-wg-hudcontrast]');
+      if (hudContrastBtn) {
+        callbacks.onHudTextContrast?.(hudContrastBtn.getAttribute('aria-checked') !== 'true');
+        return;
+      }
+      const colorblindBtn = target.closest<HTMLButtonElement>('[data-wg-colorblind]');
+      if (colorblindBtn) {
+        callbacks.onColorblindMode?.(colorblindBtn.getAttribute('aria-checked') !== 'true');
+        return;
+      }
+      const keybindBtn = target.closest<HTMLButtonElement>('[data-wg-keybind]');
+      if (keybindBtn) {
+        const action = keybindBtn.dataset.wgKeybind as InputAction | undefined;
+        if (action) {
+          this.pendingKeyAction = action;
+          this.refreshKeyBindingButtons();
+          keybindBtn.classList.add('is-capturing');
+          keybindBtn.textContent = 'Taste drücken …';
+        }
+        return;
+      }
+      const keybindResetBtn = target.closest<HTMLButtonElement>('.wg-keybind-reset');
+      if (keybindResetBtn) {
+        this.pendingKeyAction = null;
+        callbacks.onResetKeyBindings?.();
+        this.refreshKeyBindingButtons();
+        return;
+      }
       const presetBtn = target.closest<HTMLButtonElement>('[data-wg-preset]');
       if (presetBtn) {
         const value = presetBtn.dataset.wgPreset;
@@ -1874,6 +2218,30 @@ export class Menus {
       if (target instanceof HTMLInputElement && target.classList.contains('wg-vol-slider')) {
         const value = Number(target.value);
         if (Number.isFinite(value)) callbacks.onVolume(Math.max(0, Math.min(1, value / 100)));
+      } else if (target instanceof HTMLInputElement && target.classList.contains('wg-fov-slider')) {
+        const value = Number(target.value);
+        if (Number.isFinite(value)) callbacks.onFov?.(value);
+      } else if (target instanceof HTMLInputElement && target.classList.contains('wg-brightness-slider')) {
+        const value = Number(target.value);
+        if (Number.isFinite(value)) callbacks.onBrightness?.(value / 100);
+      } else if (target instanceof HTMLInputElement && target.classList.contains('wg-mouse-sens-slider')) {
+        const value = Number(target.value);
+        if (Number.isFinite(value)) callbacks.onMouseSensitivity?.(value / 100);
+      } else if (target instanceof HTMLInputElement && target.classList.contains('wg-touch-sens-slider')) {
+        const value = Number(target.value);
+        if (Number.isFinite(value)) callbacks.onTouchSensitivity?.(value / 100);
+      } else if (target instanceof HTMLInputElement && target.classList.contains('wg-touch-scale-slider')) {
+        const value = Number(target.value);
+        if (Number.isFinite(value)) callbacks.onTouchButtonScale?.(value / 100);
+      } else if (target instanceof HTMLInputElement && target.classList.contains('wg-touch-offset-slider')) {
+        const value = Number(target.value);
+        if (Number.isFinite(value)) callbacks.onTouchButtonOffset?.(value);
+      } else if (target instanceof HTMLInputElement && target.classList.contains('wg-subtitle-scale-slider')) {
+        const value = Number(target.value);
+        if (Number.isFinite(value)) callbacks.onSubtitleScale?.(value / 100);
+      } else if (target instanceof HTMLInputElement && target.classList.contains('wg-hud-scale-slider')) {
+        const value = Number(target.value);
+        if (Number.isFinite(value)) callbacks.onHudScale?.(value / 100);
       } else if (target instanceof HTMLInputElement && target.classList.contains('wg-mix-slider')) {
         const value = Number(target.value);
         if (!Number.isFinite(value)) return;

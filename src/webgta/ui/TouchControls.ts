@@ -74,6 +74,8 @@ export class TouchControls {
   private visible = false;
   private enabled = false;
   private disposed = false;
+  private lookSensitivityScale = 1;
+  private leftHanded = false;
   private context: TouchContext = 'foot';
   private readonly buttonEls = new Map<string, HTMLButtonElement>();
 
@@ -147,6 +149,21 @@ export class TouchControls {
     this.canvas.addEventListener('pointerup', this.handleCanvasUp);
     this.canvas.addEventListener('pointercancel', this.handleCanvasUp);
     this.canvas.addEventListener('lostpointercapture', this.handleCanvasUp);
+  }
+
+  /** Touch-Wisch-Empfindlichkeit 0,5..2 anwenden (additiv ab v8.5). */
+  setLookSensitivityScale(scale: number): void {
+    this.lookSensitivityScale = Number.isFinite(scale) ? Math.max(0.2, Math.min(4, scale)) : 1;
+  }
+
+  /** Größe, Abstand vom Rand und Linkshänder-Layout der Touch-Knöpfe (additiv ab v8.5). */
+  setLayoutSettings(layout: { scale?: number; offset?: number; leftHanded?: boolean }): void {
+    const scale = Number.isFinite(layout.scale) ? Math.max(0.75, Math.min(1.5, layout.scale as number)) : 1;
+    const offset = Number.isFinite(layout.offset) ? Math.max(0, Math.min(120, layout.offset as number)) : 0;
+    this.leftHanded = layout.leftHanded === true;
+    this.root.style.setProperty('--wg-touch-scale', String(scale));
+    this.root.style.setProperty('--wg-touch-offset', `${Math.round(offset)}px`);
+    this.root.dataset.wgLeftHanded = this.leftHanded ? 'true' : 'false';
   }
 
   /** Kontext umschalten: blendet nicht passende Knöpfe aus und löst sie. */
@@ -292,7 +309,9 @@ export class TouchControls {
     if (!this.enabled || event.pointerType !== 'touch') return;
     // Kamera-Wischen nur auf der rechten Bildschirmhälfte (links liegt der Joystick).
     const viewportWidth = this.canvas.clientWidth || window.innerWidth;
-    if (!isLookTouchZone(event.clientX, viewportWidth)) return;
+    // Linkshänder-Layout: Wischzone gespiegelt, damit der Joystick-Seite ausgewichen wird.
+    const zoneX = this.leftHanded ? viewportWidth - event.clientX : event.clientX;
+    if (!isLookTouchZone(zoneX, viewportWidth)) return;
     event.preventDefault();
     this.lookPointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
     try {
@@ -312,7 +331,8 @@ export class TouchControls {
     last.y = event.clientY;
     if (!this.enabled) return;
     if (dx !== 0 || dy !== 0) {
-      this.input.addVirtualLook(dx * LOOK_SENSITIVITY_MULTIPLIER, dy * LOOK_SENSITIVITY_MULTIPLIER);
+      const factor = LOOK_SENSITIVITY_MULTIPLIER * this.lookSensitivityScale;
+      this.input.addVirtualLook(dx * factor, dy * factor);
     }
   };
 

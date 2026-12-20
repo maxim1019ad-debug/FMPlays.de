@@ -92,6 +92,11 @@ export class BigMap {
     this.resize();
   }
 
+  /** Farbenblind-Modus für die große Karte weiterreichen (ab v8.5). */
+  setColorblindMode(enabled: boolean): void {
+    this.minimap.setColorblindMode(enabled);
+  }
+
   /** Zentriert die Karte auf einen Suchtreffer. */
   private focusEntry(x: number, z: number): void {
     this.minimap.setView({ x, z }, 900);

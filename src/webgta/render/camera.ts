@@ -125,6 +125,7 @@ export class ThirdPersonCamera {
   private readonly distVel: Spring1D = { v: 0 };
   private readonly fovVel: Spring1D = { v: 0 };
   private fov = BASE_FOV;
+  private _baseFov = BASE_FOV;
   private sinceUserLook = 10;
   private sinceUserZoom = 10;
   private hasPivot = false;
@@ -169,6 +170,16 @@ export class ThirdPersonCamera {
         maxY: box.maxY ?? 200,
       });
     }
+  }
+
+  /** Basis-Sichtfeld (60..100 Grad) für Fahr- und Innenansicht setzen (additiv ab v8.5). */
+  setBaseFov(fov: number): void {
+    if (!Number.isFinite(fov)) return;
+    this._baseFov = Math.max(40, Math.min(120, fov));
+  }
+
+  get baseFov(): number {
+    return this._baseFov;
   }
 
   /** Blickgeschwindigkeit skalieren (Kamera-Empfindlichkeit, 1 = Normal). */
@@ -260,7 +271,7 @@ export class ThirdPersonCamera {
     this.camera.lookAt(px + Math.sin(yaw) * 10, options.eyeY - 0.35, pz + Math.cos(yaw) * 10);
     this.camera.rotateZ(this.interiorRoll);
     const speedFrac = clamp(options.speed / Math.max(1, options.maxSpeed), 0, 1.2);
-    let fovTarget = 68 + speedFrac * 5;
+    let fovTarget = this._baseFov + 6 + speedFrac * 5;
     if (options.nitro) fovTarget += 5;
     this.fov = smoothDamp(this.fov, fovTarget, this.fovVel, 0.28, safeDt);
     if (Math.abs(this.camera.fov - this.fov) > 0.01) {
@@ -397,9 +408,9 @@ export class ThirdPersonCamera {
     }
 
     // Dynamischer FOV-Boost (steigt mit Tempo, Nitro zusaetzlich).
-    let fovTarget = BASE_FOV;
+    let fovTarget = this._baseFov;
     if (options.driving) {
-      fovTarget = driveFovTarget(BASE_FOV, options.speed, options.maxSpeed, options.nitro);
+      fovTarget = driveFovTarget(this._baseFov, options.speed, options.maxSpeed, options.nitro);
     } else if (options.sprint) {
       fovTarget += 4;
     }

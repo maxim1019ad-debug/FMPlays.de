@@ -146,6 +146,7 @@ import { RuralAmbience } from './rural/RuralAmbience';
 import { ViewpointSystem } from './outskirts/ViewpointSystem';
 import { isInOutskirtsTunnel, photoMotifAt } from './outskirts/mountainPlan';
 import { activePlayTimeDelta, travelDelta } from './save/playStats';
+import { fpsLimitValue } from './save/gameSettings';
 import { TrafficSystem, type PlayerVehicleInfo, type TrafficCarKind } from './traffic';
 import { TrainSystem } from './train';
 import { NpcSystem } from './npc/NpcSystem';
@@ -417,6 +418,8 @@ async function boot(): Promise<void> {
     renderer.weather.setWeather('clear', { immediate: true });
   }
   renderer.setMotionBlurEnabled(save.state.settings.motionBlur !== false);
+  renderer.setBrightness(save.state.settings.brightness ?? 1);
+  renderer.setAntialiasEnabled(save.state.settings.antialias !== false);
 
   loadingText.textContent = 'Texturen und 3D-Modelle werden geladen …';
   // Die JS-Blöcke der selten gebrauchten Systeme schon während des Welt-Ladens herunterladen
@@ -1296,7 +1299,8 @@ async function boot(): Promise<void> {
   });
 
   const loop = new GameLoop();
-  loop.maxFps = renderer.preset.maxFps;
+  // Bildratenlimit aus den Einstellungen (30/60/aus, additiv ab v8.5); Aus = unbegrenzt.
+  loop.maxFps = fpsLimitValue(save.state.settings.fpsLimit);
   // Kamera-Foto (v7.3): Ohne preserveDrawingBuffer ist das WebGL-Canvas nach dem Frame leer.
   // Vor dem Auslesen im selben Task die Szene synchron neu zeichnen (Stadt oder Innenraum).
   const renderSceneForCapture = (): void => {
@@ -3400,6 +3404,23 @@ async function boot(): Promise<void> {
     },
     onAimAssist: (enabled) => {
       player.setAimAssistEnabled(enabled);
+    },
+    onFieldOfView: (fov) => {
+      player.setFieldOfView(fov);
+      vehicles.manager.setFieldOfView(fov);
+    },
+    onBrightness: (brightness) => {
+      renderer.setBrightness(brightness);
+    },
+    onAntialias: (enabled) => {
+      renderer.setAntialiasEnabled(enabled);
+    },
+    onFpsLimit: (limit) => {
+      loop.maxFps = fpsLimitValue(limit);
+    },
+    onMouseSensitivity: (sensitivity) => {
+      player.setPointerSensitivity(sensitivity);
+      vehicles.manager.setPointerSensitivity(sensitivity);
     },
     onSteeringSensitivity: (value) => {
       vehicles.manager.setSteeringSensitivity(value);

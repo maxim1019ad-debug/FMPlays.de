@@ -100,6 +100,8 @@ export class VehicleManager {
   private interiorView = false;
   /** Aktive Fahrzeug-Kamera (Nah/Mittel/Fern/Ego/Kino). */
   private cameraMode: CarCameraMode = 'medium';
+  private lookSensitivity: LookSensitivity = 'normal';
+  private pointerSensitivity = 1;
   /** Letzte Außen-Kamera, zu der Ego/Kino zurückkehren. */
   private lastExteriorMode: 'near' | 'medium' | 'far' = 'medium';
   /** Fotomodus aktiv: Außenansicht zeigen, damit das Auto im Foto sichtbar bleibt. */
@@ -369,7 +371,23 @@ export class VehicleManager {
 
   /** Kamera-Empfindlichkeit (Maus-/Touch-Blick) für die Fahrkamera anwenden. */
   setLookSensitivity(sensitivity: LookSensitivity): void {
-    this.camera.setLookSensitivityScale(lookSensitivityFactor(sensitivity));
+    this.lookSensitivity = sensitivity;
+    this.applyLookScale();
+  }
+
+  /** Zusätzlicher Maus-Empfindlichkeitsfaktor 0,5..2 (additiv ab v8.5). */
+  setPointerSensitivity(scale: number): void {
+    this.pointerSensitivity = Number.isFinite(scale) ? Math.max(0.1, Math.min(4, scale)) : 1;
+    this.applyLookScale();
+  }
+
+  private applyLookScale(): void {
+    this.camera.setLookSensitivityScale(lookSensitivityFactor(this.lookSensitivity) * this.pointerSensitivity);
+  }
+
+  /** Sichtfeld (60..100 Grad) für die Fahrkamera setzen (additiv ab v8.5). */
+  setFieldOfView(fov: number): void {
+    this.camera.setBaseFov(fov);
   }
 
   /** Abstand der Fahrkamera (Weit/Mittel/Nah) anwenden. */

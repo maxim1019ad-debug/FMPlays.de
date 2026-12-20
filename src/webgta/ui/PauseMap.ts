@@ -38,6 +38,7 @@ export class PauseMap {
   private size = 360;
   private open = false;
   private disposed = false;
+  private colorblind = false;
 
   private readonly pointers = new Map<number, { x: number; y: number }>();
   private downX = 0;
@@ -122,6 +123,7 @@ export class PauseMap {
       },
     });
     this.minimap.setFilterState(this.tools.getState());
+    this.minimap.setColorblindMode(this.colorblind);
     this.root.insertBefore(this.tools.root, canvasWrap);
     this.root.insertBefore(canvasWrap, controls);
     this.minimap.setShops(SHOPS.map((def) => ({ x: def.x, z: def.z, color: def.accent })));
@@ -253,6 +255,12 @@ export class PauseMap {
   resetView(): void {
     this.view = createMapView(0, 0, MAP_DEFAULT_SPAN);
     this.drawNow();
+  }
+
+  /** Farbenblind-Modus für die Pause-Karte (additiv ab v8.5). */
+  setColorblindMode(enabled: boolean): void {
+    this.colorblind = enabled === true;
+    this.minimap.setColorblindMode(this.colorblind);
   }
 
   setMapData(data: MinimapData | null): void {

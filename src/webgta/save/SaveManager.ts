@@ -1,4 +1,27 @@
 import { DEFAULT_SOUND_SETTINGS, sanitizeSoundSettings } from '../audio/soundscape';
+import {
+  DEFAULT_BRIGHTNESS,
+  DEFAULT_FOV,
+  DEFAULT_FPS_LIMIT,
+  DEFAULT_HUD_SCALE,
+  DEFAULT_MOUSE_SENSITIVITY,
+  DEFAULT_SUBTITLE_SCALE,
+  DEFAULT_TOUCH_BUTTON_OFFSET,
+  DEFAULT_TOUCH_BUTTON_SCALE,
+  DEFAULT_TOUCH_SENSITIVITY,
+  clampBrightness,
+  clampFov,
+  clampHudScale,
+  clampMouseSensitivity,
+  clampSubtitleScale,
+  clampTouchButtonOffset,
+  clampTouchButtonScale,
+  clampTouchSensitivity,
+  isValidFpsLimit,
+  sanitizeKeyBindings,
+  type FpsLimit,
+  type KeyBindingMap,
+} from './gameSettings';
 import type { EventBus } from '../core/EventBus';
 import type { WeaponId, WebGtaEvents } from '../core/events';
 import {
@@ -405,6 +428,40 @@ export interface SettingsSave {
   hudColorScheme: HudColorScheme;
   /** Wettereffekte (Regen, Schnee, Gewitter, Nebel) an/aus (additiv ab v7.8, Standard an). */
   weatherEffects: boolean;
+  /** Bild: Sichtfeld 60..100 Grad (additiv ab v8.5, Standard 62 = bisher). */
+  fov: number;
+  /** Bild: Helligkeit 0,7..1,4 (additiv ab v8.5, Standard 1). */
+  brightness: number;
+  /** Bild: Kantenglättung (SMAA auf Hoch/Ultra) an/aus (additiv ab v8.5, Standard an). */
+  antialias: boolean;
+  /** Bild: Bildratenlimit 30/60/aus (additiv ab v8.5, Standard 60). */
+  fpsLimit: FpsLimit;
+  /** Anzeige: FPS-Zähler im HUD ein/aus (additiv ab v8.5, Standard aus). */
+  showFps: boolean;
+  /** Steuerung: Maus-Empfindlichkeit 0,5..2 (additiv ab v8.5, Standard 1). */
+  mouseSensitivity: number;
+  /** Steuerung: Touch-Wisch-Empfindlichkeit 0,5..2 (additiv ab v8.5, Standard 1). */
+  touchSensitivity: number;
+  /** Steuerung: freie Tastaturbelegung (additiv ab v8.5; leer = Standard). */
+  keyBindings: KeyBindingMap;
+  /** Steuerung: Größe der Touch-Knöpfe 0,75..1,5 (additiv ab v8.5, Standard 1). */
+  touchButtonScale: number;
+  /** Steuerung: Abstand der Touch-Knöpfe vom unteren Rand in px, 0..120 (additiv ab v8.5). */
+  touchButtonOffset: number;
+  /** Steuerung: Linkshänder-Layout (Joystick rechts, Knöpfe links; additiv ab v8.5). */
+  leftHanded: boolean;
+  /** Ton: alles auf einmal stumm (additiv ab v8.5, Standard aus). */
+  muteAll: boolean;
+  /** Anzeige: Untertitel (Radio, Story, Anrufe) an/aus (additiv ab v8.5, Standard an). */
+  subtitles: boolean;
+  /** Anzeige: Untertitel-Größe 0,8..1,6 (additiv ab v8.5, Standard 1). */
+  subtitleScale: number;
+  /** Anzeige: HUD-Skalierung 0,75..1,5 (additiv ab v8.5, Standard 1). */
+  hudScale: number;
+  /** Anzeige: Farbenblind-Modus mit unterscheidbaren Symbolformen (additiv ab v8.5). */
+  colorblindMode: boolean;
+  /** Anzeige: hoher Kontrast für HUD-Texte (additiv ab v8.5, Standard aus). */
+  hudTextContrast: boolean;
 }
 
 export interface GarageSave {
@@ -811,6 +868,23 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
     llmDialogue: false,
     hudColorScheme: DEFAULT_HUD_COLOR_SCHEME,
     weatherEffects: true,
+    fov: DEFAULT_FOV,
+    brightness: DEFAULT_BRIGHTNESS,
+    antialias: true,
+    fpsLimit: DEFAULT_FPS_LIMIT,
+    showFps: false,
+    mouseSensitivity: DEFAULT_MOUSE_SENSITIVITY,
+    touchSensitivity: DEFAULT_TOUCH_SENSITIVITY,
+    keyBindings: {},
+    touchButtonScale: DEFAULT_TOUCH_BUTTON_SCALE,
+    touchButtonOffset: DEFAULT_TOUCH_BUTTON_OFFSET,
+    leftHanded: false,
+    muteAll: false,
+    subtitles: true,
+    subtitleScale: DEFAULT_SUBTITLE_SCALE,
+    hudScale: DEFAULT_HUD_SCALE,
+    colorblindMode: false,
+    hudTextContrast: false,
   };
   if (!overrides) return base;
   if (isPresetName(overrides.preset)) base.preset = overrides.preset;
@@ -854,6 +928,23 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
   }
   if (typeof overrides.llmDialogue === 'boolean') base.llmDialogue = overrides.llmDialogue;
   if (isValidHudColorScheme(overrides.hudColorScheme)) base.hudColorScheme = overrides.hudColorScheme;
+  if (overrides.fov !== undefined) base.fov = clampFov(overrides.fov, base.fov);
+  if (overrides.brightness !== undefined) base.brightness = clampBrightness(overrides.brightness, base.brightness);
+  if (typeof overrides.antialias === 'boolean') base.antialias = overrides.antialias;
+  if (isValidFpsLimit(overrides.fpsLimit)) base.fpsLimit = overrides.fpsLimit;
+  if (typeof overrides.showFps === 'boolean') base.showFps = overrides.showFps;
+  if (overrides.mouseSensitivity !== undefined) base.mouseSensitivity = clampMouseSensitivity(overrides.mouseSensitivity, base.mouseSensitivity);
+  if (overrides.touchSensitivity !== undefined) base.touchSensitivity = clampTouchSensitivity(overrides.touchSensitivity, base.touchSensitivity);
+  if (overrides.keyBindings !== undefined) base.keyBindings = sanitizeKeyBindings(overrides.keyBindings);
+  if (overrides.touchButtonScale !== undefined) base.touchButtonScale = clampTouchButtonScale(overrides.touchButtonScale, base.touchButtonScale);
+  if (overrides.touchButtonOffset !== undefined) base.touchButtonOffset = clampTouchButtonOffset(overrides.touchButtonOffset, base.touchButtonOffset);
+  if (typeof overrides.leftHanded === 'boolean') base.leftHanded = overrides.leftHanded;
+  if (typeof overrides.muteAll === 'boolean') base.muteAll = overrides.muteAll;
+  if (typeof overrides.subtitles === 'boolean') base.subtitles = overrides.subtitles;
+  if (overrides.subtitleScale !== undefined) base.subtitleScale = clampSubtitleScale(overrides.subtitleScale, base.subtitleScale);
+  if (overrides.hudScale !== undefined) base.hudScale = clampHudScale(overrides.hudScale, base.hudScale);
+  if (typeof overrides.colorblindMode === 'boolean') base.colorblindMode = overrides.colorblindMode;
+  if (typeof overrides.hudTextContrast === 'boolean') base.hudTextContrast = overrides.hudTextContrast;
   return base;
 }
 
@@ -1171,6 +1262,25 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
       : fallback.hudColorScheme,
     weatherEffects:
       typeof settingsRaw.weatherEffects === 'boolean' ? settingsRaw.weatherEffects : fallback.weatherEffects,
+    fov: clampFov(settingsRaw.fov, fallback.fov),
+    brightness: clampBrightness(settingsRaw.brightness, fallback.brightness),
+    antialias: typeof settingsRaw.antialias === 'boolean' ? settingsRaw.antialias : fallback.antialias,
+    fpsLimit: isValidFpsLimit(settingsRaw.fpsLimit) ? settingsRaw.fpsLimit : fallback.fpsLimit,
+    showFps: typeof settingsRaw.showFps === 'boolean' ? settingsRaw.showFps : fallback.showFps,
+    mouseSensitivity: clampMouseSensitivity(settingsRaw.mouseSensitivity, fallback.mouseSensitivity),
+    touchSensitivity: clampTouchSensitivity(settingsRaw.touchSensitivity, fallback.touchSensitivity),
+    keyBindings: sanitizeKeyBindings(settingsRaw.keyBindings),
+    touchButtonScale: clampTouchButtonScale(settingsRaw.touchButtonScale, fallback.touchButtonScale),
+    touchButtonOffset: clampTouchButtonOffset(settingsRaw.touchButtonOffset, fallback.touchButtonOffset),
+    leftHanded: typeof settingsRaw.leftHanded === 'boolean' ? settingsRaw.leftHanded : fallback.leftHanded,
+    muteAll: typeof settingsRaw.muteAll === 'boolean' ? settingsRaw.muteAll : fallback.muteAll,
+    subtitles: typeof settingsRaw.subtitles === 'boolean' ? settingsRaw.subtitles : fallback.subtitles,
+    subtitleScale: clampSubtitleScale(settingsRaw.subtitleScale, fallback.subtitleScale),
+    hudScale: clampHudScale(settingsRaw.hudScale, fallback.hudScale),
+    colorblindMode:
+      typeof settingsRaw.colorblindMode === 'boolean' ? settingsRaw.colorblindMode : fallback.colorblindMode,
+    hudTextContrast:
+      typeof settingsRaw.hudTextContrast === 'boolean' ? settingsRaw.hudTextContrast : fallback.hudTextContrast,
   };
 
   const weatherRaw = asRecord(root.weather);
@@ -2552,6 +2662,70 @@ export class SaveManager {
     }
     if (patch.hudColorScheme !== undefined && isValidHudColorScheme(patch.hudColorScheme)) {
       this.current.settings.hudColorScheme = patch.hudColorScheme;
+    }
+    if (patch.fov !== undefined) this.current.settings.fov = clampFov(patch.fov, this.current.settings.fov);
+    if (patch.brightness !== undefined) {
+      this.current.settings.brightness = clampBrightness(patch.brightness, this.current.settings.brightness);
+    }
+    if (patch.antialias !== undefined && typeof patch.antialias === 'boolean') {
+      this.current.settings.antialias = patch.antialias;
+    }
+    if (patch.fpsLimit !== undefined && isValidFpsLimit(patch.fpsLimit)) {
+      this.current.settings.fpsLimit = patch.fpsLimit;
+    }
+    if (patch.showFps !== undefined && typeof patch.showFps === 'boolean') {
+      this.current.settings.showFps = patch.showFps;
+    }
+    if (patch.mouseSensitivity !== undefined) {
+      this.current.settings.mouseSensitivity = clampMouseSensitivity(
+        patch.mouseSensitivity,
+        this.current.settings.mouseSensitivity,
+      );
+    }
+    if (patch.touchSensitivity !== undefined) {
+      this.current.settings.touchSensitivity = clampTouchSensitivity(
+        patch.touchSensitivity,
+        this.current.settings.touchSensitivity,
+      );
+    }
+    if (patch.keyBindings !== undefined) {
+      this.current.settings.keyBindings = sanitizeKeyBindings(patch.keyBindings);
+    }
+    if (patch.touchButtonScale !== undefined) {
+      this.current.settings.touchButtonScale = clampTouchButtonScale(
+        patch.touchButtonScale,
+        this.current.settings.touchButtonScale,
+      );
+    }
+    if (patch.touchButtonOffset !== undefined) {
+      this.current.settings.touchButtonOffset = clampTouchButtonOffset(
+        patch.touchButtonOffset,
+        this.current.settings.touchButtonOffset,
+      );
+    }
+    if (patch.leftHanded !== undefined && typeof patch.leftHanded === 'boolean') {
+      this.current.settings.leftHanded = patch.leftHanded;
+    }
+    if (patch.muteAll !== undefined && typeof patch.muteAll === 'boolean') {
+      this.current.settings.muteAll = patch.muteAll;
+    }
+    if (patch.subtitles !== undefined && typeof patch.subtitles === 'boolean') {
+      this.current.settings.subtitles = patch.subtitles;
+    }
+    if (patch.subtitleScale !== undefined) {
+      this.current.settings.subtitleScale = clampSubtitleScale(
+        patch.subtitleScale,
+        this.current.settings.subtitleScale,
+      );
+    }
+    if (patch.hudScale !== undefined) {
+      this.current.settings.hudScale = clampHudScale(patch.hudScale, this.current.settings.hudScale);
+    }
+    if (patch.colorblindMode !== undefined && typeof patch.colorblindMode === 'boolean') {
+      this.current.settings.colorblindMode = patch.colorblindMode;
+    }
+    if (patch.hudTextContrast !== undefined && typeof patch.hudTextContrast === 'boolean') {
+      this.current.settings.hudTextContrast = patch.hudTextContrast;
     }
     this.mirrorLegacySettings();
   }

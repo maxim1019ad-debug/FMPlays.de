@@ -573,6 +573,11 @@ export class PhoneUi {
     options.onBadgeChange(unreadCount(this.save.phone));
   }
 
+  /** Farbenblind-Modus für die Handy-Karte (additiv ab v8.5). */
+  setColorblindMode(enabled: boolean): void {
+    this.minimap.setColorblindMode(enabled);
+  }
+
   isOpen(): boolean {
     return this.open;
   }

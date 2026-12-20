@@ -89,6 +89,12 @@ export class ThirdPersonCamera {
     this.facingForward(this.forward);
   }
 
+  /** Basis-Sichtfeld (60..100 Grad) setzen; Sprint-/Ziel-Boost bleibt relativ erhalten. */
+  setBaseFov(fov: number): void {
+    if (!Number.isFinite(fov)) return;
+    this.tuning.baseFov = Math.max(40, Math.min(120, fov));
+  }
+
   /** Vertikalen Blick invertieren (Einstellung „Invertieren Y“). */
   setInvertY(enabled: boolean): void {
     this._invertY = enabled === true;

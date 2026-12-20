@@ -149,6 +149,8 @@ export class PlayerModule {
   private disposed = false;
   private touchActive = false;
   private aimAssistEnabled = true;
+  private lookSensitivity: LookSensitivity = 'normal';
+  private pointerSensitivity = 1;
   private equipment: EquipmentId[] = [];
   private flashlightOn = false;
   private nvOverride: boolean | null = null;
@@ -299,7 +301,23 @@ export class PlayerModule {
 
   /** Kamera-Empfindlichkeit (Maus-/Touch-Blick) anwenden. */
   setLookSensitivity(sensitivity: LookSensitivity): void {
-    this.camera.setLookSensitivityScale(lookSensitivityFactor(sensitivity));
+    this.lookSensitivity = sensitivity;
+    this.applyLookScale();
+  }
+
+  /** Zusätzlicher Maus-Empfindlichkeitsfaktor 0,5..2 (additiv ab v8.5). */
+  setPointerSensitivity(scale: number): void {
+    this.pointerSensitivity = Number.isFinite(scale) ? Math.max(0.1, Math.min(4, scale)) : 1;
+    this.applyLookScale();
+  }
+
+  private applyLookScale(): void {
+    this.camera.setLookSensitivityScale(lookSensitivityFactor(this.lookSensitivity) * this.pointerSensitivity);
+  }
+
+  /** Sichtfeld (60..100 Grad) für die Fußkamera setzen (additiv ab v8.5). */
+  setFieldOfView(fov: number): void {
+    this.camera.setBaseFov(fov);
   }
 
   /** Maus-/Touch-Blick vertikal invertieren. */

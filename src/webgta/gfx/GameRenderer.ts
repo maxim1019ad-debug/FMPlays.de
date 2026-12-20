@@ -99,6 +99,10 @@ export class GameRenderer {
   private disposed = false;
   /** Dynamische Auflösungsskalierung (0.6..1.0), multipliziert den Pixel-Ratio. */
   private resolutionScale = 1;
+  /** Helligkeitsfaktor (Einstellung Bild, additiv ab v8.5). */
+  private brightness = 1;
+  /** Kantenglättung an/aus (Einstellung Bild, additiv ab v8.5). */
+  private antialiasEnabled = true;
 
   // Schatten nur bei Bedarf neu rendern (statische Welt).
   private readonly lastShadowDir = new THREE.Vector3(1, 1, 1);
@@ -226,6 +230,7 @@ export class GameRenderer {
     this.camera.updateProjectionMatrix();
     if (preset.bloom) {
       this.post = new PostProcessor(this.renderer, this.scene, this.camera, preset, this.width, this.height);
+      if (this.post.smaaPass) this.post.smaaPass.enabled = this.antialiasEnabled;
     }
     this.invalidateShadows();
   }
@@ -302,6 +307,22 @@ export class GameRenderer {
   setMotionBlurEnabled(enabled: boolean): void {
     this.motionBlurEnabled = enabled !== false;
     if (!this.motionBlurEnabled) this.post?.setMotionBlur(0, 0, 0, false);
+  }
+
+  /** Helligkeit (0,7..1,4) als Faktor auf die Belichtung (additiv ab v8.5). */
+  setBrightness(brightness: number): void {
+    const next = Number.isFinite(brightness) ? Math.max(0.5, Math.min(1.8, brightness)) : 1;
+    if (Math.abs(next - this.brightness) < 0.001) return;
+    this.brightness = next;
+    this.applyDayState(this.state);
+  }
+
+  /** Kantenglättung (SMAA) zur Laufzeit an-/abschalten, sofern die Stufe sie nutzt (additiv ab v8.5). */
+  setAntialiasEnabled(enabled: boolean): void {
+    this.antialiasEnabled = enabled !== false;
+    if (this.post?.smaaPass) {
+      this.post.smaaPass.enabled = this.antialiasEnabled;
+    }
   }
 
   /** Jahreszeit + Wetter weich auf den Tag-/Nacht-Zustand anwenden. */
@@ -729,7 +750,7 @@ export class GameRenderer {
     );
     this.keyLight.intensity = state.keyIntensity + flash * 5.2;
     this.hemisphereLight.intensity = state.hemisphereIntensity + flash * 1.6;
-    this.renderer.toneMappingExposure = state.exposure + flash * 0.42;
+    this.renderer.toneMappingExposure = (state.exposure + flash * 0.42) * this.brightness;
     this.updateShadowFollow(this.shadowFocus);
   }
 

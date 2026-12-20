@@ -3,6 +3,20 @@ import type { EventBus } from '../core/EventBus';
 import type { WebGtaEvents } from '../core/events';
 import type { GameLoop } from '../core/GameLoop';
 import type { InputManager } from '../core/InputManager';
+import { INPUT_ACTIONS, type InputAction } from '../core/InputManager';
+import {
+  clampBrightness,
+  clampFov,
+  clampHudScale,
+  clampMouseSensitivity,
+  clampSubtitleScale,
+  clampTouchButtonOffset,
+  clampTouchButtonScale,
+  clampTouchSensitivity,
+  resolveKeyBindings,
+  withKeyBinding,
+  type FpsLimit,
+} from '../save/gameSettings';
 import { presetSwitchHint, type GraphicsPresetName } from '../gfx/GraphicsPresets';
 import type { WeatherKind } from '../gfx/weather';
 import { Haptics } from '../core/haptics';
@@ -93,6 +107,16 @@ export interface GameUiOptions {
   onInvertY?(enabled: boolean): void;
   /** Kamerawackeln an/aus. */
   onCameraShake?(enabled: boolean): void;
+  /** Sichtfeld 60..100 Grad an Kameras weitergeben (additiv ab v8.5). */
+  onFieldOfView?(fov: number): void;
+  /** Helligkeit 0,7..1,4 an den Renderer weitergeben (additiv ab v8.5). */
+  onBrightness?(brightness: number): void;
+  /** Kantenglättung an/aus an den Renderer weitergeben (additiv ab v8.5). */
+  onAntialias?(enabled: boolean): void;
+  /** Bildratenlimit 30/60/aus an die Spielschleife weitergeben (additiv ab v8.5). */
+  onFpsLimit?(limit: FpsLimit): void;
+  /** Maus-Empfindlichkeit 0,5..2 an Spieler/Fahrzeuge weitergeben (additiv ab v8.5). */
+  onMouseSensitivity?(sensitivity: number): void;
   /** Weihnachtsmodus an/aus (additiv ab v3.6). */
   onChristmasMode?(enabled: boolean): void;
   /** Festtage testen: Auto/Weihnachten/Silvester (additiv ab v6.5). */
@@ -218,6 +242,11 @@ export class GameUi {
   private readonly onCarCameraRecenterCallback?: (value: CarCameraRecenter) => void;
   private readonly onInvertYCallback?: (enabled: boolean) => void;
   private readonly onCameraShakeCallback?: (enabled: boolean) => void;
+  private readonly onFieldOfViewCallback?: (fov: number) => void;
+  private readonly onBrightnessCallback?: (brightness: number) => void;
+  private readonly onAntialiasCallback?: (enabled: boolean) => void;
+  private readonly onFpsLimitCallback?: (limit: FpsLimit) => void;
+  private readonly onMouseSensitivityCallback?: (sensitivity: number) => void;
   private readonly onChristmasModeCallback?: (enabled: boolean) => void;
   private readonly onFestivalModeCallback?: (mode: import('../christmas/festivalData').FestivalMode) => void;
   private readonly onWeatherCallback?: (kind: WeatherKind) => void;
@@ -373,6 +402,11 @@ export class GameUi {
     this.onCarCameraRecenterCallback = options.onCarCameraRecenter;
     this.onInvertYCallback = options.onInvertY;
     this.onCameraShakeCallback = options.onCameraShake;
+    this.onFieldOfViewCallback = options.onFieldOfView;
+    this.onBrightnessCallback = options.onBrightness;
+    this.onAntialiasCallback = options.onAntialias;
+    this.onFpsLimitCallback = options.onFpsLimit;
+    this.onMouseSensitivityCallback = options.onMouseSensitivity;
     this.onChristmasModeCallback = options.onChristmasMode;
     this.onFestivalModeCallback = options.onFestivalMode;
     this.onWeatherCallback = options.onWeather;
@@ -443,6 +477,24 @@ export class GameUi {
       onTouchMode: (mode) => this.changeTouchMode(mode),
       onAimAssist: (enabled) => this.changeAimAssist(enabled),
       onMotionBlur: (enabled) => this.changeMotionBlur(enabled),
+      onFov: (value) => this.changeFov(value),
+      onBrightness: (value) => this.changeBrightness(value),
+      onAntialias: (enabled) => this.changeAntialias(enabled),
+      onFpsLimit: (value) => this.changeFpsLimit(value),
+      onShowFps: (enabled) => this.changeShowFps(enabled),
+      onMouseSensitivity: (value) => this.changeMouseSensitivity(value),
+      onTouchSensitivity: (value) => this.changeTouchSensitivity(value),
+      onKeyBinding: (action, code) => this.changeKeyBinding(action, code),
+      onResetKeyBindings: () => this.resetKeyBindings(),
+      onTouchButtonScale: (value) => this.changeTouchButtonScale(value),
+      onTouchButtonOffset: (value) => this.changeTouchButtonOffset(value),
+      onLeftHanded: (enabled) => this.changeLeftHanded(enabled),
+      onMuteAll: (enabled) => this.changeMuteAll(enabled),
+      onSubtitles: (enabled) => this.changeSubtitles(enabled),
+      onSubtitleScale: (value) => this.changeSubtitleScale(value),
+      onHudScale: (value) => this.changeHudScale(value),
+      onColorblindMode: (enabled) => this.changeColorblindMode(enabled),
+      onHudTextContrast: (enabled) => this.changeHudTextContrast(enabled),
       onSteeringSensitivity: (value) => this.changeSteeringSensitivity(value),
       onLookSensitivity: (value) => this.changeLookSensitivity(value),
       onCarCameraDistance: (value) => this.changeCarCameraDistance(value),
@@ -603,6 +655,9 @@ export class GameUi {
     this.menus.setSettings(settings);
     this.syncWeatherMenu();
     this.applySoundSettings(settings);
+    this.applyKeyBindings(settings);
+    this.applyInputSensitivity(settings);
+    this.applyVisualSettings(settings);
     this.onAimAssistCallback?.(settings.aimAssist);
     this.onMotionBlurCallback?.(settings.motionBlur !== false);
     this.onSteeringSensitivityCallback?.(settings.steeringSensitivity);
@@ -892,7 +947,9 @@ export class GameUi {
     this.unlockAudio();
     this.menus.setSettings(state.settings);
     this.applySoundSettings(state.settings);
-    this.applyHudColorScheme(state.settings.hudColorScheme);
+    this.applyKeyBindings(state.settings);
+    this.applyInputSensitivity(state.settings);
+    this.applyVisualSettings(state.settings);
     this.onAimAssistCallback?.(state.settings.aimAssist);
     this.onMotionBlurCallback?.(state.settings.motionBlur !== false);
     this.onSteeringSensitivityCallback?.(state.settings.steeringSensitivity);
@@ -1169,6 +1226,8 @@ export class GameUi {
   /** Setzt Master sowie die getrennten Pegel für Effekte, Umgebung, Musik und Radio. */
   private applySoundSettings(settings: SettingsSave): void {
     this.audio.setVolume(settings.volume);
+    // „Alles stumm“ schaltet Master sofort auf 0, die Einzelregler bleiben erhalten.
+    this.audio.setMuted(settings.muteAll === true);
     this.audio.setMixLevels({
       sfx: settings.sfxVolume,
       ambience: settings.ambienceVolume,
@@ -1293,6 +1352,193 @@ export class GameUi {
     this.menus.setSettings(this.save.state.settings);
   }
 
+  // ------------------------------------------------------------ Anpassung & Barrierefreiheit (ab v8.5)
+
+  /** Tastaturbelegung aus den Einstellungen auf den InputManager anwenden. */
+  private applyKeyBindings(settings: SettingsSave): void {
+    const resolved = resolveKeyBindings(settings.keyBindings);
+    for (const action of INPUT_ACTIONS) {
+      this.input.setBinding(action, resolved[action]);
+    }
+  }
+
+  /** Maus-/Touch-Empfindlichkeit anwenden (Basis 0,5..2). */
+  private applyInputSensitivity(settings: SettingsSave): void {
+    this.input.mouseSensitivity = 0.0022 * settings.mouseSensitivity;
+    this.touch.setLookSensitivityScale(settings.touchSensitivity);
+    this.onMouseSensitivityCallback?.(settings.mouseSensitivity);
+  }
+
+  /** Bild-, Anzeige- und Touch-Layout-Einstellungen auf UI, HUD und Renderer anwenden. */
+  private applyVisualSettings(settings: SettingsSave): void {
+    this.applyHudColorScheme(settings.hudColorScheme);
+    const root = this.root;
+    root.classList.toggle('wg-colorblind', settings.colorblindMode === true);
+    root.dataset.wgColorblind = settings.colorblindMode === true ? 'on' : 'off';
+    root.dataset.wgHudContrast = settings.hudTextContrast === true ? 'high' : 'normal';
+    root.dataset.wgSubtitles = settings.subtitles === false ? 'off' : 'on';
+    root.style.setProperty('--wg-hud-scale', String(clampHudScale(settings.hudScale)));
+    root.style.setProperty('--wg-subtitle-scale', String(clampSubtitleScale(settings.subtitleScale)));
+    if (typeof document !== 'undefined') {
+      const body = document.body;
+      if (body) {
+        body.dataset.wgSubtitles = settings.subtitles === false ? 'off' : 'on';
+        body.dataset.wgColorblind = settings.colorblindMode === true ? 'on' : 'off';
+        body.style.setProperty('--wg-subtitle-scale', String(clampSubtitleScale(settings.subtitleScale)));
+      }
+    }
+    this.touch.setLayoutSettings({
+      scale: settings.touchButtonScale,
+      offset: settings.touchButtonOffset,
+      leftHanded: settings.leftHanded === true,
+    });
+    this.hud.setFpsVisible(settings.showFps === true);
+    this.hud.setColorblindMode(settings.colorblindMode === true);
+    this.phone?.setColorblindMode(settings.colorblindMode === true);
+    this.menus.setColorblindMode?.(settings.colorblindMode === true);
+    this.onFieldOfViewCallback?.(settings.fov);
+    this.onBrightnessCallback?.(settings.brightness);
+    this.onAntialiasCallback?.(settings.antialias !== false);
+    this.onFpsLimitCallback?.(settings.fpsLimit);
+  }
+
+  private changeFov(value: number): void {
+    const fov = clampFov(value, this.save.state.settings.fov);
+    this.save.updateSettings({ fov });
+    this.save.save('settings');
+    this.onFieldOfViewCallback?.(fov);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeBrightness(value: number): void {
+    const brightness = clampBrightness(value, this.save.state.settings.brightness);
+    this.save.updateSettings({ brightness });
+    this.save.save('settings');
+    this.onBrightnessCallback?.(brightness);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeAntialias(enabled: boolean): void {
+    this.save.updateSettings({ antialias: enabled });
+    this.save.save('settings');
+    this.onAntialiasCallback?.(enabled);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeFpsLimit(value: FpsLimit): void {
+    this.save.updateSettings({ fpsLimit: value });
+    this.save.save('settings');
+    this.onFpsLimitCallback?.(value);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeShowFps(enabled: boolean): void {
+    this.save.updateSettings({ showFps: enabled });
+    this.save.save('settings');
+    this.hud.setFpsVisible(enabled);
+    if (enabled) this.hud.setFps(this.loop.fps);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeMouseSensitivity(value: number): void {
+    const next = clampMouseSensitivity(value, this.save.state.settings.mouseSensitivity);
+    this.save.updateSettings({ mouseSensitivity: next });
+    this.save.save('settings');
+    this.applyInputSensitivity(this.save.state.settings);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeTouchSensitivity(value: number): void {
+    const next = clampTouchSensitivity(value, this.save.state.settings.touchSensitivity);
+    this.save.updateSettings({ touchSensitivity: next });
+    this.save.save('settings');
+    this.applyInputSensitivity(this.save.state.settings);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeKeyBinding(action: InputAction, code: string): void {
+    const current = this.save.state.settings.keyBindings;
+    const keyBindings = withKeyBinding(current, action, code);
+    this.save.updateSettings({ keyBindings });
+    this.save.save('settings');
+    this.applyKeyBindings(this.save.state.settings);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private resetKeyBindings(): void {
+    this.save.updateSettings({ keyBindings: {} });
+    this.save.save('settings');
+    this.applyKeyBindings(this.save.state.settings);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeTouchButtonScale(value: number): void {
+    const next = clampTouchButtonScale(value, this.save.state.settings.touchButtonScale);
+    this.save.updateSettings({ touchButtonScale: next });
+    this.save.save('settings');
+    this.applyVisualSettings(this.save.state.settings);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeTouchButtonOffset(value: number): void {
+    const next = clampTouchButtonOffset(value, this.save.state.settings.touchButtonOffset);
+    this.save.updateSettings({ touchButtonOffset: next });
+    this.save.save('settings');
+    this.applyVisualSettings(this.save.state.settings);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeLeftHanded(enabled: boolean): void {
+    this.save.updateSettings({ leftHanded: enabled });
+    this.save.save('settings');
+    this.applyVisualSettings(this.save.state.settings);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeMuteAll(enabled: boolean): void {
+    this.save.updateSettings({ muteAll: enabled });
+    this.save.save('settings');
+    this.applySoundSettings(this.save.state.settings);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeSubtitles(enabled: boolean): void {
+    this.save.updateSettings({ subtitles: enabled });
+    this.save.save('settings');
+    this.applyVisualSettings(this.save.state.settings);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeSubtitleScale(value: number): void {
+    const next = clampSubtitleScale(value, this.save.state.settings.subtitleScale);
+    this.save.updateSettings({ subtitleScale: next });
+    this.save.save('settings');
+    this.applyVisualSettings(this.save.state.settings);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeHudScale(value: number): void {
+    const next = clampHudScale(value, this.save.state.settings.hudScale);
+    this.save.updateSettings({ hudScale: next });
+    this.save.save('settings');
+    this.applyVisualSettings(this.save.state.settings);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeColorblindMode(enabled: boolean): void {
+    this.save.updateSettings({ colorblindMode: enabled });
+    this.save.save('settings');
+    this.applyVisualSettings(this.save.state.settings);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
+  private changeHudTextContrast(enabled: boolean): void {
+    this.save.updateSettings({ hudTextContrast: enabled });
+    this.save.save('settings');
+    this.applyVisualSettings(this.save.state.settings);
+    this.menus.setSettings(this.save.state.settings);
+  }
+
   /** Weihnachtsmodus umschalten (Einstellungen, sofort wirksam, im Save haltbar). */
   private changeFestivalMode(mode: import('../christmas/festivalData').FestivalMode): void {
     this.save.updateSettings({ festivalMode: mode });
@@ -1414,6 +1660,10 @@ export class GameUi {
     this.onCarCameraRecenterCallback?.(defaults.carCameraRecenter);
     this.onInvertYCallback?.(defaults.invertY);
     this.onCameraShakeCallback?.(defaults.cameraShake);
+    this.applyKeyBindings(defaults);
+    this.applyInputSensitivity(defaults);
+    this.applyVisualSettings(defaults);
+    this.onFpsLimitCallback?.(defaults.fpsLimit);
     this.onChristmasModeCallback?.(defaults.christmasMode !== false);
     this.onWeatherEffectsCallback?.(defaults.weatherEffects !== false);
     this.onCarViewCallback?.(defaults.carView);
@@ -1624,6 +1874,7 @@ export class GameUi {
   update(dt: number, nowMs: number): void {
     if (this.disposed) return;
     this.hud.update(dt, nowMs);
+    if (this.save.state.settings.showFps === true) this.hud.setFps(this.loop.fps);
     if (this.playing) {
       this.hud.setAiming(this.input.isDown('aim'));
       this.phone?.tick();
