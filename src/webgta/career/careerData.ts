@@ -16,6 +16,8 @@ import {
   PHOTO_MOTIF_TOTAL,
   getCollectionProgress,
 } from '../collections/collectionData';
+import { computeFullStats } from '../gameplay/achievementsData';
+import { FISH_SPECIES, FISH_SPECIES_ORDER } from '../leisure/leisureData';
 
 /**
  * Karriere: 30 Erfolge in 9 Gruppen und die Statistik-Seite (ab v6.0).
@@ -723,10 +725,27 @@ export function getCareerStats(save: GameSave): CareerStatsSummary {
     racesWon += Math.max(0, Math.round(racesSave?.wins?.[id] ?? 0));
   }
   const racesCompleted = Math.max(0, Math.round(stats?.racesCompleted ?? 0));
+  const full = computeFullStats(save);
+  const fishRows: CareerStatsRow[] = FISH_SPECIES_ORDER.map((id) => ({
+    label: `Fisch · ${FISH_SPECIES[id].name}`,
+    value: String(Math.max(0, Math.round(full.fishBySpecies[id] ?? 0))),
+  }));
   const rows: CareerStatsRow[] = [
     { label: 'Spielzeit', value: formatPlayTime(stats?.playTimeSec ?? 0) },
+    { label: 'Fahrten (Taxi)', value: String(full.rides) },
     { label: 'Gefahrene Kilometer', value: `${distanceCarKm.toFixed(1).replace('.', ',')} km` },
     { label: 'Verdientes Geld', value: formatCash(moneyEarned) },
+    { label: 'Ausgegebenes Geld', value: formatCash(full.moneySpent) },
+    { label: 'Straftaten', value: String(full.crimes) },
+    { label: 'Festnahmen', value: String(full.arrests) },
+    { label: 'Ausbrüche (Gefängnis)', value: String(full.prisonEscapes) },
+    { label: 'Rennen', value: `${full.racesWon} gewonnen · ${full.racesCompleted} gefahren` },
+    { label: 'Jobs', value: String(full.jobsCompleted) },
+    { label: 'Feste', value: String(full.festivalsWon) },
+    { label: 'Heists', value: String(full.heistsCompleted) },
+    { label: 'Umland-Missionen (Landluft)', value: String(full.ruralMissionsDone) },
+    { label: 'Fische gesamt', value: String(full.fishCaught) },
+    ...fishRows,
     { label: 'Missionen', value: String(missionsDone) },
     { label: 'Nebenmissionen', value: String(metrics.sideMissionsDone) },
     { label: 'Sterne-Aktionen', value: String(metrics.starActions) },
@@ -738,7 +757,6 @@ export function getCareerStats(save: GameSave): CareerStatsSummary {
       label: `Bestzeit ${RACE_TRACK_DEFS[id].shortName}`,
       value: formatRaceTime(bestRaceTimesSec[id]),
     })),
-    { label: 'Rennen gewonnen', value: `${racesWon} (${racesCompleted} gefahren)` },
     { label: 'Gekaufte Fahrzeuge', value: String(vehiclesBought) },
     { label: 'Firmen', value: `${metrics.businessesOwned}/${BUSINESS_ORDER.length}` },
     { label: 'Sammlung', value: `${collection.found}/${COLLECTION_TOTAL}` },

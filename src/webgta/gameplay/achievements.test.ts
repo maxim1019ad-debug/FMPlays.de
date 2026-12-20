@@ -7,12 +7,18 @@ import { SaveManager, sanitizeSave, type StorageLike } from '../save/SaveManager
 import { AchievementManager } from './Achievements.ts';
 import {
   ACHIEVEMENTS,
+  computeFullStats,
   computeMenuStats,
   deriveAchievementIds,
+  getAchievementProgress,
   getAchievementViews,
   getMissionTarget,
 } from './achievementsData.ts';
 import { KIEZPAKETE } from './extrasData.ts';
+import { defaultFurnitureLayout } from './furnitureData.ts';
+import { DEFAULT_TUNING } from '../vehicle/tuning.ts';
+import { PHOTO_MOTIFS } from '../collections/collectionData.ts';
+import { getCareerStats } from '../career/careerData.ts';
 
 class MemoryStorage implements StorageLike {
   readonly map = new Map<string, string>();
@@ -44,9 +50,9 @@ function setup(storage = new MemoryStorage()) {
   return { storage, save, bus, toasts, achievements, sounds: () => sounds };
 }
 
-test('Erfolgsliste: 12 Erfolge, anfangs alle offen', () => {
+test('Erfolgsliste: 27 Erfolge, anfangs alle offen', () => {
   const { save, achievements } = setup();
-  assert.equal(ACHIEVEMENTS.length, 12);
+  assert.equal(ACHIEVEMENTS.length, 27);
   assert.deepEqual(ACHIEVEMENTS.map((item) => item.id).sort(), [
     'cityFamous',
     'cleanDriver',
@@ -60,9 +66,24 @@ test('Erfolgsliste: 12 Erfolge, anfangs alle offen', () => {
     'regular',
     'tuner',
     'taxiTycoon',
+    'subwayRing',
+    'angler',
+    'cleanHeist',
+    'allHeists',
+    'workshopMaster',
+    'auctionWinner',
+    'dailyStreak5',
+    'dailyStreak7',
+    'containerStealth',
+    'festivalChampion',
+    'prisonEscapeDual',
+    'homeFurnished',
+    'photoCollector',
+    'streetTalker',
+    'fullTuner',
   ].sort());
   const list = achievements.getList();
-  assert.equal(list.length, 12);
+  assert.equal(list.length, 27);
   assert.ok(list.every((item) => !item.unlocked));
   assert.ok(getMissionTarget() >= 3);
   assert.equal(save.state.achievements.firstJob, undefined);
@@ -289,4 +310,278 @@ test('Pausen-Statistik wird aus dem Spielstand berechnet', () => {
   assert.equal(stats.wantedStars, 3);
   assert.equal(stats.distanceM, 1500);
   assert.equal(stats.playTimeSec, 125);
+});
+
+function fullTuning() {
+  return {
+    ...DEFAULT_TUNING,
+    engine: 3,
+    turbo: 2,
+    brakes: 2,
+    gearbox: 2,
+    exhaust: 2,
+    suspension: 2,
+  };
+}
+
+test('Neue Erfolge: Standardstand schaltet keinen davon frei', () => {
+  const { save } = setup();
+  const ids = new Set(deriveAchievementIds(save.state));
+  for (const id of [
+    'subwayRing',
+    'angler',
+    'cleanHeist',
+    'allHeists',
+    'workshopMaster',
+    'auctionWinner',
+    'dailyStreak5',
+    'dailyStreak7',
+    'containerStealth',
+    'festivalChampion',
+    'prisonEscapeDual',
+    'homeFurnished',
+    'photoCollector',
+    'streetTalker',
+    'fullTuner',
+  ]) {
+    assert.equal(ids.has(id as never), false, `${id} darf am Start nicht freigeschaltet sein`);
+  }
+});
+
+test('Neuer Erfolg: U-Bahn-Ring komplett abgefahren', () => {
+  const { save } = setup();
+  assert.equal(deriveAchievementIds(save.state).includes('subwayRing'), false);
+  save.updateStats({ trainLinesCompleted: 1 });
+  assert.ok(deriveAchievementIds(save.state).includes('subwayRing'));
+});
+
+test('Neuer Erfolg: 10 Fische gefangen', () => {
+  const { save } = setup();
+  save.state.leisure.fishCaught = 9;
+  assert.equal(deriveAchievementIds(save.state).includes('angler'), false);
+  save.state.leisure.fishCaught = 10;
+  assert.ok(deriveAchievementIds(save.state).includes('angler'));
+});
+
+test('Neuer Erfolg: sauberer Heist ohne Sterne', () => {
+  const { save } = setup();
+  save.state.heists.heists.juwelier.completed = 1;
+  save.state.heists.heists.juwelier.lastStars = 2;
+  assert.equal(deriveAchievementIds(save.state).includes('cleanHeist'), false);
+  save.state.heists.heists.juwelier.lastStars = 0;
+  assert.ok(deriveAchievementIds(save.state).includes('cleanHeist'));
+});
+
+test('Neuer Erfolg: alle drei Heists einmal', () => {
+  const { save } = setup();
+  for (const id of ['juwelier', 'bank'] as const) {
+    save.state.heists.heists[id].completed = 1;
+    save.state.heists.heists[id].lastStars = 2;
+  }
+  assert.equal(deriveAchievementIds(save.state).includes('allHeists'), false);
+  save.state.heists.heists.transporter.completed = 1;
+  save.state.heists.heists.transporter.lastStars = 2;
+  assert.ok(deriveAchievementIds(save.state).includes('allHeists'));
+});
+
+test('Neuer Erfolg: Werkstatt auf Stufe 3', () => {
+  const { save } = setup();
+  save.state.workshopBusiness.owned = true;
+  save.state.workshopBusiness.level = 2;
+  assert.equal(deriveAchievementIds(save.state).includes('workshopMaster'), false);
+  save.state.workshopBusiness.level = 3;
+  assert.ok(deriveAchievementIds(save.state).includes('workshopMaster'));
+});
+
+test('Neuer Erfolg: Auktion gewonnen', () => {
+  const { save } = setup();
+  assert.equal(deriveAchievementIds(save.state).includes('auctionWinner'), false);
+  save.state.auction.wonCount = 1;
+  assert.ok(deriveAchievementIds(save.state).includes('auctionWinner'));
+});
+
+test('Neue Erfolge: 5 und 7 Tage Tagesaufgaben-Serie', () => {
+  const { save } = setup();
+  save.state.dailyTasks.bestStreak = 4;
+  assert.equal(deriveAchievementIds(save.state).includes('dailyStreak5'), false);
+  save.state.dailyTasks.bestStreak = 5;
+  assert.ok(deriveAchievementIds(save.state).includes('dailyStreak5'));
+  assert.equal(deriveAchievementIds(save.state).includes('dailyStreak7'), false);
+  save.state.dailyTasks.bestStreak = 7;
+  assert.ok(deriveAchievementIds(save.state).includes('dailyStreak7'));
+});
+
+test('Neuer Erfolg: Container-Überfall ohne Alarm (0 Sterne)', () => {
+  const { save } = setup();
+  assert.equal(deriveAchievementIds(save.state).includes('containerStealth'), false);
+  save.updateStats({ containerRaidsStealth: 1 });
+  assert.ok(deriveAchievementIds(save.state).includes('containerStealth'));
+});
+
+test('Neuer Erfolg: Fest-Wettbewerb gewonnen', () => {
+  const { save } = setup();
+  assert.equal(deriveAchievementIds(save.state).includes('festivalChampion'), false);
+  save.state.festivalYear.completedFestivals = ['fruehlingsfest'];
+  assert.ok(deriveAchievementIds(save.state).includes('festivalChampion'));
+});
+
+test('Neuer Erfolg: Gefängnis-Ausbruch auf zwei Wegen', () => {
+  const { save } = setup();
+  assert.equal(deriveAchievementIds(save.state).includes('prisonEscapeDual'), false);
+  save.state.justice.escapes = 1;
+  save.state.justice.escapeRoutes.laundry = 1;
+  assert.equal(deriveAchievementIds(save.state).includes('prisonEscapeDual'), false);
+  save.state.justice.escapes = 2;
+  save.state.justice.escapeRoutes.yard = 1;
+  assert.ok(deriveAchievementIds(save.state).includes('prisonEscapeDual'));
+
+  // Alte Stände: Ausbruch über Lüftung (escapes) und Bestechung (bribes).
+  const legacy = setup();
+  legacy.save.state.justice.escapes = 1;
+  assert.equal(deriveAchievementIds(legacy.save.state).includes('prisonEscapeDual'), false);
+  legacy.save.state.justice.bribes = 1;
+  assert.ok(deriveAchievementIds(legacy.save.state).includes('prisonEscapeDual'));
+});
+
+test('Neuer Erfolg: Wohnung möbliert', () => {
+  const { save } = setup();
+  assert.equal(deriveAchievementIds(save.state).includes('homeFurnished'), false);
+  save.state.furniture.layouts['bude-eisenkai'] = [
+    ...defaultFurnitureLayout('bude-eisenkai'),
+    { id: 'extra-sofa', type: 'sofa', color: 'grau', x: 0, z: 0, rot: 0 },
+  ];
+  assert.ok(deriveAchievementIds(save.state).includes('homeFurnished'));
+});
+
+test('Neuer Erfolg: Bilder aus der Kamera gesammelt', () => {
+  const { save } = setup();
+  save.state.collections.photoAlbum = PHOTO_MOTIFS.slice(0, 4).map((motif, index) => ({
+    motifId: motif.id,
+    at: index + 1,
+    data: null,
+  }));
+  assert.equal(deriveAchievementIds(save.state).includes('photoCollector'), false);
+  save.state.collections.photoAlbum.push({ motifId: PHOTO_MOTIFS[4]!.id, at: 5, data: null });
+  assert.ok(deriveAchievementIds(save.state).includes('photoCollector'));
+});
+
+test('Neuer Erfolg: 10 Gespräche mit Passanten', () => {
+  const { save } = setup();
+  save.updateStats({ pedestrianTalks: 9 });
+  assert.equal(deriveAchievementIds(save.state).includes('streetTalker'), false);
+  save.updateStats({ pedestrianTalks: 10 });
+  assert.ok(deriveAchievementIds(save.state).includes('streetTalker'));
+});
+
+test('Neuer Erfolg: 3 Fahrzeuge voll getunt', () => {
+  const { save } = setup();
+  save.state.garage.tuning = { a: fullTuning(), b: fullTuning(), c: { ...DEFAULT_TUNING, engine: 3 } };
+  assert.equal(deriveAchievementIds(save.state).includes('fullTuner'), false);
+  save.state.garage.tuning.c = fullTuning();
+  assert.ok(deriveAchievementIds(save.state).includes('fullTuner'));
+});
+
+test('Erfolgs-Zählung und Prozentanzeige mit letzten drei und nächsten Zielen', () => {
+  const { save } = setup();
+  const fresh = getAchievementProgress(save.state);
+  assert.equal(fresh.total, 27);
+  assert.equal(fresh.unlocked, 0);
+  assert.equal(fresh.percent, 0);
+  assert.equal(fresh.lastUnlocked.length, 0);
+  assert.deepEqual(fresh.nextGoals.map((item) => item.id), ['firstJob', 'cityFamous', 'packageCollector']);
+
+  save.setAchievement('firstJob');
+  save.setAchievement('tuner');
+  save.setAchievement('mechanic');
+  const mid = getAchievementProgress(save.state);
+  assert.equal(mid.unlocked, 3);
+  assert.equal(mid.percent, Math.round((3 / 27) * 100));
+  assert.deepEqual(mid.lastUnlocked.map((item) => item.id), ['mechanic', 'tuner', 'firstJob']);
+  assert.deepEqual(mid.nextGoals.map((item) => item.id), ['cityFamous', 'packageCollector', 'taxiTycoon']);
+
+  for (const def of ACHIEVEMENTS) save.setAchievement(def.id);
+  const done = getAchievementProgress(save.state);
+  assert.equal(done.unlocked, 27);
+  assert.equal(done.percent, 100);
+  assert.equal(done.nextGoals.length, 0);
+});
+
+test('Handy-Statistik zählt neue Systeme vollständig', () => {
+  const { save } = setup();
+  save.updateStats({ taxiJobs: 4, distanceM: 2500, moneyEarned: 4000, racesCompleted: 3, jobsCompleted: 2, playTimeSec: 600 });
+  save.state.stats.moneySpent = 1500;
+  save.state.career.counters.starActions = 5;
+  save.state.justice.arrests = 2;
+  save.state.justice.escapes = 1;
+  save.state.justice.bribes = 1;
+  save.state.heists.totalCompleted = 3;
+  save.state.landStory.completed = ['land-ernte', 'land-vieh'];
+  save.state.festivalYear.completedFestivals = ['fruehlingsfest'];
+  save.state.leisure.fishCaught = 3;
+  save.state.leisure.speciesCounts.rotfeder = 2;
+  save.state.leisure.speciesCounts.barsch = 1;
+  save.state.industrie.totalCompleted = 1;
+  const full = computeFullStats(save.state);
+  assert.equal(full.rides, 4);
+  assert.equal(full.km, 2.5);
+  assert.equal(full.moneyEarned, 4000);
+  assert.equal(full.moneySpent, 1500);
+  assert.equal(full.crimes, 5);
+  assert.equal(full.arrests, 2);
+  assert.equal(full.prisonEscapes, 2);
+  assert.equal(full.racesCompleted, 3);
+  assert.equal(full.jobsCompleted, 3);
+  assert.equal(full.festivalsWon, 1);
+  assert.equal(full.fishCaught, 3);
+  assert.equal(full.fishBySpecies.rotfeder, 2);
+  assert.equal(full.heistsCompleted, 3);
+  assert.equal(full.ruralMissionsDone, 2);
+  assert.equal(full.playTimeSec, 600);
+
+  const rows = new Map(getCareerStats(save.state).rows.map((row) => [row.label, row.value]));
+  assert.equal(rows.get('Fahrten (Taxi)'), '4');
+  assert.equal(rows.get('Ausgegebenes Geld'), '$1.500');
+  assert.equal(rows.get('Straftaten'), '5');
+  assert.equal(rows.get('Festnahmen'), '2');
+  assert.equal(rows.get('Ausbrüche (Gefängnis)'), '2');
+  assert.equal(rows.get('Heists'), '3');
+  assert.equal(rows.get('Umland-Missionen (Landluft)'), '2');
+  assert.equal(rows.get('Feste'), '1');
+  assert.equal(rows.get('Fisch · Rotfeder'), '2');
+  assert.equal(rows.get('Fisch · Barsch'), '1');
+});
+
+test('Geld-Zählung: Einnahmen und Ausgaben über Transaktionen', () => {
+  const { save, bus } = setup();
+  bus.emit('onCashTransaction', { label: 'Job', amount: 500, kind: 'reward' });
+  bus.emit('onCashTransaction', { label: 'Waffe', amount: -250, kind: 'purchase' });
+  bus.emit('onCashTransaction', { label: 'Bußgeld', amount: -100, kind: 'fine' });
+  assert.equal(save.state.stats.moneyEarned, 500);
+  assert.equal(save.state.stats.moneySpent, 350);
+  assert.equal(computeFullStats(save.state).moneySpent, 350);
+});
+
+test('Neue Statistik-Zähler werden gespeichert und alte Stände bleiben kompatibel', () => {
+  const old = sanitizeSave({ achievements: { firstJob: true }, stats: { taxiJobs: 3 } });
+  assert.deepEqual(old.achievements, { firstJob: true });
+  assert.equal(old.stats.moneySpent, 0);
+  assert.equal(old.stats.pedestrianTalks, 0);
+  assert.equal(old.stats.containerRaidsStealth, 0);
+  assert.equal(old.stats.trainLinesCompleted, 0);
+  const oldIds = new Set(deriveAchievementIds(old));
+  assert.equal(oldIds.has('streetTalker'), false);
+  assert.equal(oldIds.has('subwayRing'), false);
+
+  const storage = new MemoryStorage();
+  const save = new SaveManager({ storage, now: () => 1000, browserTimer: false });
+  save.setAchievement('firstJob');
+  save.updateStats({ moneySpent: 250, pedestrianTalks: 10, containerRaidsStealth: 1, trainLinesCompleted: 2 });
+  save.save('manual');
+  const loaded = new SaveManager({ storage, now: () => 2000, browserTimer: false });
+  assert.equal(loaded.state.achievements.firstJob, true);
+  assert.equal(loaded.state.achievements.streetTalker ?? undefined, undefined);
+  assert.equal(loaded.state.stats.moneySpent, 250);
+  assert.equal(loaded.state.stats.pedestrianTalks, 10);
+  assert.equal(loaded.state.stats.containerRaidsStealth, 1);
+  assert.equal(loaded.state.stats.trainLinesCompleted, 2);
 });

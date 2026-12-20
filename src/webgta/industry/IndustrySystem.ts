@@ -768,7 +768,13 @@ export class IndustrySystem {
       this.save.updatePlayer({ cash: this.player.controller.cash });
       this.bus.emit('onCashTransaction', { label: `Industrie: ${def.title}`, amount: pay, kind: 'reward' });
     }
-    this.save.updateStats({ jobsCompleted: this.save.state.stats.jobsCompleted + 1 });
+    const statState = this.save.state.stats;
+    this.save.updateStats({
+      jobsCompleted: statState.jobsCompleted + 1,
+      ...(id === 'container-raub' && Math.round(this.save.state.wanted.level) === 0
+        ? { containerRaidsStealth: statState.containerRaidsStealth + 1 }
+        : {}),
+    });
     const next = applyIndustryResult(this.industrySave(), id, { success: true, pay }, this.options.getDay());
     this.writeIndustrySave(next);
     this.save.save('mission');

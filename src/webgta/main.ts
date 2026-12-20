@@ -165,7 +165,7 @@ import { isInOutskirtsTunnel, photoMotifAt } from './outskirts/mountainPlan';
 import { activePlayTimeDelta, travelDelta } from './save/playStats';
 import { fpsLimitValue } from './save/gameSettings';
 import { TrafficSystem, type PlayerVehicleInfo, type TrafficCarKind } from './traffic';
-import { TrainSystem } from './train';
+import { TrainSystem, TRAIN_LINES } from './train';
 import { NpcSystem } from './npc/NpcSystem';
 import { NpcLlmChat } from './npc/NpcLlmChat';
 import { StreetTalkSystem } from './npc/StreetTalkSystem';
@@ -1718,6 +1718,10 @@ async function boot(): Promise<void> {
     tutorialYawAccum = 0;
     tutorialJumpSeen = false;
   };
+  // U-Bahn-Ring (v9.4): besuchte Stationen je Mitfahrt.
+  let trainRideLine: string | null = null;
+  let trainVisitedStations = new Set<string>();
+  let trainRingCredited = false;
   // Fahndung-Entkommen-Zähler (v3.2).
   let lastWantedStars = 0;
   let wantedOutcomeAt = -Infinity;
@@ -1969,6 +1973,9 @@ async function boot(): Promise<void> {
               ridingTrain = true;
               player.setOnFoot(false);
               cameraBlendPending = true;
+              trainRideLine = prompt.lineId;
+              trainVisitedStations = new Set([prompt.station.id]);
+              trainRingCredited = false;
               bus.emit('onNotification', {
                 text: `U-Bahn ${prompt.lineId} eingestiegen · ${prompt.station.name}`,
                 tone: 'info',
@@ -2102,6 +2109,20 @@ async function boot(): Promise<void> {
         }
         for (const ev of train.takeEvents()) {
           const lineId = ev.lineId;
+          if (trainRideLine === lineId && ev.type === 'arrive') {
+            trainVisitedStations.add(ev.station.id);
+            const lineDef = TRAIN_LINES.find((line) => line.id === lineId);
+            if (!trainRingCredited && lineDef && trainVisitedStations.size >= lineDef.route.stations.length) {
+              trainRingCredited = true;
+              const statState = save.state.stats;
+              save.updateStats({ trainLinesCompleted: statState.trainLinesCompleted + 1 });
+              bus.emit('onNotification', {
+                text: `U-Bahn ${lineId} einmal komplett abgefahren – Ring geschafft!`,
+                tone: 'success',
+                durationMs: 3400,
+              });
+            }
+          }
           if (ev.type === 'depart') {
             bus.emit('onNotification', {
               text: `Ansage U-Bahn ${lineId}: Nächster Halt ${ev.nextStation?.name ?? ev.station.name}.`,
@@ -5315,7 +5336,13 @@ async function boot(): Promise<void> {
       npcs?.isDialogueOpen === true ||
       fence?.isPanelOpen === true,
     isTouch: () => ui?.isTouchVisible === true,
-    onDialogueChange: (open) => ui?.setDialogueBlocking(open),
+    onDialogueChange: (open) => {
+      ui?.setDialogueBlocking(open);
+      if (open) {
+        const statState = save.state.stats;
+        save.updateStats({ pedestrianTalks: statState.pedestrianTalks + 1 });
+      }
+    },
   });
 
   // Stadtleben (v3.1): Zufallsereignisse, Stunt-Rampen, 20 versteckte Pakete.

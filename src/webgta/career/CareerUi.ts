@@ -1,5 +1,6 @@
 import './career.css';
 import type { GameSave } from '../save/SaveManager';
+import { getAchievementProgress } from '../gameplay/achievementsData';
 import {
   CAREER_ACHIEVEMENT_TOTAL,
   CAREER_GROUPS,
@@ -58,6 +59,69 @@ export function renderCareerContent(save: GameSave): HTMLDivElement {
   const views = getCareerAchievementViews(save);
   const stats = getCareerStats(save);
   const unlocked = countUnlockedCareer(save);
+  const progress = getAchievementProgress(save);
+
+  // --- Fortschritts-Übersicht (Erfolge gesamt, letzte drei, nächste Ziele)
+  const overviewSection = document.createElement('section');
+  overviewSection.className = 'wg-career-section wg-ach-overview';
+  const overviewTitle = document.createElement('h3');
+  overviewTitle.className = 'wg-career-title';
+  const overviewLabel = document.createElement('span');
+  overviewLabel.textContent = 'Erfolge gesamt';
+  const overviewCount = document.createElement('span');
+  overviewCount.className = 'wg-career-count';
+  overviewCount.textContent = `${progress.unlocked}/${progress.total}`;
+  overviewTitle.append(overviewLabel, overviewCount);
+
+  const percentWrap = document.createElement('div');
+  percentWrap.className = 'wg-ach-percent';
+  const percentText = document.createElement('strong');
+  percentText.textContent = `${progress.percent} %`;
+  const percentBar = document.createElement('div');
+  percentBar.className = 'wg-ach-percent__bar';
+  const percentFill = document.createElement('span');
+  percentFill.style.width = `${progress.percent}%`;
+  percentBar.appendChild(percentFill);
+  percentWrap.append(percentText, percentBar);
+
+  const lastTitle = document.createElement('h4');
+  lastTitle.className = 'wg-ach-subtitle';
+  lastTitle.textContent = 'Zuletzt geschafft';
+  const lastList = document.createElement('ul');
+  lastList.className = 'wg-ach-list';
+  if (progress.lastUnlocked.length === 0) {
+    const empty = document.createElement('li');
+    empty.className = 'wg-ach-empty';
+    empty.textContent = 'Noch keine Erfolge.';
+    lastList.appendChild(empty);
+  } else {
+    for (const view of progress.lastUnlocked) {
+      const li = document.createElement('li');
+      li.className = 'wg-ach-list__item is-done';
+      li.textContent = `✓ ${view.title} – ${view.description}`;
+      lastList.appendChild(li);
+    }
+  }
+
+  const nextTitle = document.createElement('h4');
+  nextTitle.className = 'wg-ach-subtitle';
+  nextTitle.textContent = 'Nächste Ziele';
+  const nextList = document.createElement('ul');
+  nextList.className = 'wg-ach-list';
+  if (progress.nextGoals.length === 0) {
+    const empty = document.createElement('li');
+    empty.className = 'wg-ach-empty';
+    empty.textContent = 'Alle Erfolge geschafft!';
+    nextList.appendChild(empty);
+  } else {
+    for (const view of progress.nextGoals) {
+      const li = document.createElement('li');
+      li.className = 'wg-ach-list__item';
+      li.textContent = `○ ${view.title} – ${view.description}`;
+      nextList.appendChild(li);
+    }
+  }
+  overviewSection.append(overviewTitle, percentWrap, lastTitle, lastList, nextTitle, nextList);
 
   // --- Statistik
   const statsSection = document.createElement('section');
@@ -113,7 +177,7 @@ export function renderCareerContent(save: GameSave): HTMLDivElement {
   }
   achSection.append(achTitle, groupsWrap);
 
-  panel.append(statsSection, achSection);
+  panel.append(overviewSection, statsSection, achSection);
   return panel;
 }
 

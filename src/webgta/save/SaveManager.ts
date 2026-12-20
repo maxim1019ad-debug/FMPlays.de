@@ -387,6 +387,14 @@ export interface StatsSave {
   jobsCompleted: number;
   /** Entkommene Fahndungen (Fahndung endete ohne Verhaftung, additiv ab v3.2). */
   wantedEscapes: number;
+  /** Ausgegebenes Geld in Dollar (additiv ab v9.4). */
+  moneySpent: number;
+  /** Gespräche mit Passanten auf der Straße (additiv ab v9.4). */
+  pedestrianTalks: number;
+  /** Container-Überfälle ohne Fahndungssterne abgeschlossen (additiv ab v9.4). */
+  containerRaidsStealth: number;
+  /** Vollständig abgefahrene U-Bahn-Ringe (additiv ab v9.4). */
+  trainLinesCompleted: number;
 }
 
 /** Aussehen der Spielerfigur (Outfit, additiv ab v3.2). */
@@ -1155,6 +1163,10 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
       racesCompleted: 0,
       jobsCompleted: 0,
       wantedEscapes: 0,
+      moneySpent: 0,
+      pedestrianTalks: 0,
+      containerRaidsStealth: 0,
+      trainLinesCompleted: 0,
     },
     settings: defaultSettingsWith(defaultSettings),
     weather: { kind: 'clear', auto: true, season: 'spring' },
@@ -1334,6 +1346,10 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     racesCompleted: Math.round(clampNumber(statsRaw.racesCompleted, 0, 0, 1e6)),
     jobsCompleted: Math.round(clampNumber(statsRaw.jobsCompleted, 0, 0, 1e6)),
     wantedEscapes: Math.round(clampNumber(statsRaw.wantedEscapes, 0, 0, 1e6)),
+    moneySpent: Math.round(clampNumber(statsRaw.moneySpent, 0, 0, 1e12)),
+    pedestrianTalks: Math.round(clampNumber(statsRaw.pedestrianTalks, 0, 0, 1e6)),
+    containerRaidsStealth: Math.round(clampNumber(statsRaw.containerRaidsStealth, 0, 0, 1e6)),
+    trainLinesCompleted: Math.round(clampNumber(statsRaw.trainLinesCompleted, 0, 0, 1e6)),
   };
 
   const settingsRaw = asRecord(root.settings);
@@ -2722,6 +2738,18 @@ export class SaveManager {
     if (patch.wantedEscapes !== undefined) {
       s.wantedEscapes = Math.round(clampNumber(patch.wantedEscapes, s.wantedEscapes, 0, 1e6));
     }
+    if (patch.moneySpent !== undefined) {
+      s.moneySpent = Math.round(clampNumber(patch.moneySpent, s.moneySpent, 0, 1e12));
+    }
+    if (patch.pedestrianTalks !== undefined) {
+      s.pedestrianTalks = Math.round(clampNumber(patch.pedestrianTalks, s.pedestrianTalks, 0, 1e6));
+    }
+    if (patch.containerRaidsStealth !== undefined) {
+      s.containerRaidsStealth = Math.round(clampNumber(patch.containerRaidsStealth, s.containerRaidsStealth, 0, 1e6));
+    }
+    if (patch.trainLinesCompleted !== undefined) {
+      s.trainLinesCompleted = Math.round(clampNumber(patch.trainLinesCompleted, s.trainLinesCompleted, 0, 1e6));
+    }
   }
 
   /** Markiert einen Erfolg als freigeschaltet. true, wenn er neu war. */
@@ -2965,6 +2993,8 @@ export class SaveManager {
       bus.on('onCashTransaction', ({ amount, kind }) => {
         if (amount > 0 && (kind === 'reward' || kind === 'sale')) {
           this.updateStats({ moneyEarned: this.current.stats.moneyEarned + Math.round(amount) });
+        } else if (amount < 0) {
+          this.updateStats({ moneySpent: this.current.stats.moneySpent + Math.round(-amount) });
         }
       }),
       bus.on('onTimeChange', ({ hours, day }) => {

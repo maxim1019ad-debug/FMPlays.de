@@ -41,6 +41,7 @@
 
 .wg-career-stats dt {
   color: #9fb0c8;
+  overflow-wrap: anywhere;
 }
 
 .wg-career-stats dd {
@@ -173,6 +174,81 @@
 
 .wg-career-item.is-done .wg-career-item__progress {
   color: #7dffb2;
+}
+
+/* Fortschritts-Übersicht der Erfolge (ab v9.4) */
+.wg-ach-overview {
+  min-width: 0;
+}
+
+.wg-ach-percent {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.wg-ach-percent strong {
+  flex: 0 0 auto;
+  font-family: var(--wg-mono, ui-monospace, monospace);
+  font-size: 18px;
+  color: #ffd23f;
+}
+
+.wg-ach-percent__bar {
+  flex: 1 1 auto;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.wg-ach-percent__bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38d9ff, #7dffb2);
+  transition: width 0.25s ease;
+}
+
+.wg-ach-subtitle {
+  margin: 8px 0 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #ffd23f;
+}
+
+.wg-ach-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wg-ach-list__item {
+  padding: 5px 7px;
+  border-radius: 8px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(7, 11, 22, 0.45);
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: #c6d4e8;
+  overflow-wrap: anywhere;
+}
+
+.wg-ach-list__item.is-done {
+  border-color: rgba(125, 255, 178, 0.45);
+  background: rgba(16, 42, 32, 0.5);
+  color: #d9ffe9;
+}
+
+.wg-ach-empty {
+  font-size: 10.5px;
+  color: #8ea4c0;
 }
 
 /* Startmenü-Overlay „Erfolge & Statistik“ */

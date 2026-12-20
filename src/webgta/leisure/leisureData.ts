@@ -880,6 +880,8 @@ export interface CaughtFishRecord {
 export interface LeisureSave {
   rodOwned: boolean;
   fish: CaughtFishRecord[];
+  /** Anzahl Fänge je Art (additiv ab v9.4). */
+  speciesCounts: Record<FishSpeciesId, number>;
   fishCaught: number;
   fishSold: number;
   fishEarned: number;
@@ -901,9 +903,12 @@ export interface LeisureSave {
 export const LEISURE_MAX_FISH = 40;
 
 export function createDefaultLeisureSave(): LeisureSave {
+  const speciesCounts = {} as Record<FishSpeciesId, number>;
+  for (const id of FISH_SPECIES_ORDER) speciesCounts[id] = 0;
   return {
     rodOwned: false,
     fish: [],
+    speciesCounts,
     fishCaught: 0,
     fishSold: 0,
     fishEarned: 0,
@@ -978,6 +983,13 @@ export function sanitizeLeisureSave(raw: unknown): LeisureSave {
     }
   }
   out.fishCaught = Math.max(out.fish.length, clampInt(root.fishCaught, 0, 1e7, out.fish.length));
+  const countsRaw = asRecord(root.speciesCounts);
+  const heldCounts = {} as Record<FishSpeciesId, number>;
+  for (const entry of out.fish) heldCounts[entry.species] = (heldCounts[entry.species] ?? 0) + 1;
+  for (const id of FISH_SPECIES_ORDER) {
+    const stored = clampInt(countsRaw[id], 0, 1e7, 0);
+    out.speciesCounts[id] = Math.max(stored, heldCounts[id] ?? 0);
+  }
   out.fishSold = Math.min(out.fishCaught, clampInt(root.fishSold, 0, 1e7, 0));
   out.fishEarned = clampInt(root.fishEarned, 0, 1e9, 0);
   out.footballBest = clampInt(root.footballBest, 0, 1e4, 0);
@@ -1015,6 +1027,10 @@ export function addCaughtFish(save: LeisureSave, fish: FishCatch, at: number, id
     save: {
       ...base,
       fish: [...list, record],
+      speciesCounts: {
+        ...base.speciesCounts,
+        [fish.species]: (base.speciesCounts[fish.species] ?? 0) + 1,
+      },
       fishCaught: base.fishCaught + 1,
     },
     record,

@@ -24,8 +24,8 @@ class MemoryStorage implements StorageLike {
   }
 }
 
-test('Version ist auf v9.5 erhöht (+0,1 auf v9.4)', () => {
-  assert.equal(WEBGTA_VERSION, 'v9.5');
+test('Version ist auf v9.6 erhöht (+0,1 auf v9.5)', () => {
+  assert.equal(WEBGTA_VERSION, 'v9.6');
 });
 
 test('Tutorial-Fortschritt: neuer Stand startet offen, alter Stand ohne Feld startet ohne Tutorial', () => {
