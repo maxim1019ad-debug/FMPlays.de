@@ -67,6 +67,12 @@ const SMALLTALK: Record<DayPhase, readonly string[]> = {
 };
 
 const TIPS_BY_DISTRICT: Readonly<Record<DistrictId, Partial<Record<DayPhase, string>>>> = {
+  industrie: {
+    morning: 'Frühschicht im Industriegebiet Ost – die Fabrikhalle läuft seit sechs Uhr.',
+    midday: 'Am Containerhof wird wieder umgeladen, die Kräne drehen den ganzen Tag.',
+    evening: 'Schichtwechsel am Industriegebiet: Jetzt strömen die Arbeiter zur U2 Industrie Ost.',
+    night: 'Nachts ist es ruhig im Industriegebiet – nur die Wachen sind in den Hallen unterwegs.',
+  },
   downtown: {
     morning: 'In Neon Heights gibt es morgens an jeder Ecke einen Kaffeestand – und die Werkstatt im Süden hat früh offen.',
     midday: 'Mittags lohnt sich der Imbiss am Kronenmarkt, da bekommst du schnell etwas Warmes.',

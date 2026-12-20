@@ -1,8 +1,9 @@
 import type { MinimapData, MinimapRoad } from './minimapData';
 import { searchRadiusForLevel } from '../police/gtaSearch';
 import { BUSINESS_DEFS, BUSINESS_ORDER, businessDoor } from '../business/businessData';
-import { defaultMapFilters, type MapFilterState, type MapSearchEntry } from './mapFilters';
+import { defaultMapFilters, type JobMapMarker, type MapFilterState, type MapSearchEntry } from './mapFilters';
 import { TRAIN_MAP_LINES, TRAIN_MAP_STATIONS } from '../train/trainMap';
+import { industrySearchEntries } from '../industry/industryPlan';
 
 /** Sichtkegel einer Polizeieinheit (für die Minimap). */
 export interface MinimapSightCone {
@@ -109,7 +110,7 @@ export class Minimap {
   private taxiTargetX = 0;
   private taxiTargetZ = 0;
   private packages: readonly { x: number; z: number }[] = [];
-  private jobMarkers: readonly { x: number; z: number; color: string; label: string }[] = [];
+  private jobMarkers: readonly JobMapMarker[] = [];
   private jobTargetActive = false;
   private jobTargetX = 0;
   private jobTargetZ = 0;
@@ -277,7 +278,7 @@ export class Minimap {
 
   /** Kiezpakete (werden nur in der Nähe von 60 m gezeichnet). */
   /** Nebenjobs, Rennen und Heist: farbige Punkte an den Startorten. */
-  setJobMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+  setJobMarkers(markers: readonly JobMapMarker[]): void {
     this.jobMarkers = markers;
     this.dirty = true;
   }
@@ -450,8 +451,18 @@ export class Minimap {
     }
     for (const job of this.jobMarkers) {
       const isRace = job.label.startsWith('Rennen');
-      push({ label: job.label, x: job.x, z: job.z, category: isRace ? 'races' : 'jobs', icon: isRace ? '⚑' : '◆', color: job.color, sublabel: isRace ? 'Rennen' : 'Job' });
+      const category = job.category ?? (isRace ? 'races' : 'jobs');
+      push({
+        label: job.label,
+        x: job.x,
+        z: job.z,
+        category,
+        icon: job.icon ?? (isRace ? '⚑' : '◆'),
+        color: job.color,
+        sublabel: job.sublabel ?? (isRace ? 'Rennen' : 'Job'),
+      });
     }
+    for (const entry of industrySearchEntries()) push(entry);
     for (const marker of this.cityLifeMarkers) {
       push({ label: marker.label, x: marker.x, z: marker.z, category: 'collect', icon: '●', color: marker.color, sublabel: 'Sammeln / Event' });
     }
@@ -851,11 +862,13 @@ export class Minimap {
     // Job-Startorte (Nebenjobs, Rennen, Heist): kleine farbige Rauten
     for (const job of this.jobMarkers) {
       const race = job.label.startsWith('Rennen');
-      if (race ? !this.filters.races : !this.filters.jobs) continue;
+      const visible = job.category ? this.filters[job.category] !== false : race ? this.filters.races : this.filters.jobs;
+      if (!visible) continue;
       const px = sx(job.x);
       const py = sy(job.z);
       if (px < 5 || py < 5 || px > size - 5 || py > size - 5) continue;
-      this.drawMarker(ctx, px, py, 3.4, race ? 'triangle' : 'square', job.color, 'rgba(4, 8, 16, 0.95)', 1.3);
+      const shape = race ? 'triangle' : job.category === 'industrie' ? 'hex' : 'square';
+      this.drawMarker(ctx, px, py, 3.4, shape, job.color, 'rgba(4, 8, 16, 0.95)', 1.3);
     }
 
     // Aktives Job-Ziel (eigene Farbe, geklemmt am Rand)
@@ -1310,7 +1323,7 @@ export class Minimap {
     x: number,
     y: number,
     half: number,
-    shape: 'diamond' | 'square' | 'triangle' | 'circle' | 'cross' | 'star',
+    shape: 'diamond' | 'square' | 'triangle' | 'circle' | 'cross' | 'star' | 'hex',
     fill: string,
     stroke: string,
     lineWidth: number,
@@ -1339,6 +1352,15 @@ export class Minimap {
         const angle = (Math.PI / 5) * i - Math.PI / 2;
         const px = x + Math.cos(angle) * radius;
         const py = y + Math.sin(angle) * radius;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+    } else if (shape === 'hex') {
+      for (let i = 0; i < 6; i += 1) {
+        const angle = (Math.PI / 3) * i - Math.PI / 2;
+        const px = x + Math.cos(angle) * half * 1.1;
+        const py = y + Math.sin(angle) * half * 1.1;
         if (i === 0) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       }

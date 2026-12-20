@@ -868,7 +868,7 @@ export class Hud {
 
   /** Ungelesene Handy-Nachrichten als Badge am Handy-Knopf zeigen. */
   /** Nebenjobs, Rennen und Heist: Startorte und aktives Ziel auf Minimap + großer Karte. */
-  setJobMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+  setJobMarkers(markers: readonly import('./mapFilters').JobMapMarker[]): void {
     this.minimap.setJobMarkers(markers);
     this.bigMap.setJobMarkers(markers);
   }

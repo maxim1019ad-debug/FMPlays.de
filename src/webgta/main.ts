@@ -13,6 +13,8 @@ import { JOB_DEFS, JOB_ORDER, isJobId, type JobId } from './jobs/jobTypes';
 import { Jobs2System, type Jobs2MapMarker } from './jobs2/Jobs2System';
 import { JOBS2_DEFS, JOBS2_ORDER, isJobs2JobId, jobs2PhoneJobList, type Jobs2JobId } from './jobs2/jobs2Data';
 import { ShiftsSystem, type ShiftSystemMapMarker } from './jobs/ShiftsSystem';
+import { IndustrySystem, industryPhoneJobList } from './industry/IndustrySystem';
+import { INDUSTRY_MAP_MARKERS, type IndustryJobId } from './industry/industryPlan';
 import {
   SHIFT_DEFS,
   SHIFT_ORDER,
@@ -1343,6 +1345,7 @@ async function boot(): Promise<void> {
   let jobs: JobsSystem | null = null;
   let jobs2: Jobs2System | null = null;
   let shifts: ShiftsSystem | null = null;
+  let industry: IndustrySystem | null = null;
   /** Story-/Missionsaufgaben: Schicht-Jobs laufen nur im freien Spiel. */
   const storyOrMissionActive = (): boolean =>
     (missions?.getDebugState().activeId ?? null) !== null ||
@@ -1490,6 +1493,7 @@ async function boot(): Promise<void> {
       jobs?.fixedUpdate(dt);
       jobs2?.fixedUpdate(dt);
       shifts?.fixedUpdate(dt);
+      industry?.fixedUpdate(dt);
     },
     update(dt) {
       if (photoMode?.active) {
@@ -1819,6 +1823,7 @@ async function boot(): Promise<void> {
       jobs?.update(dt);
       jobs2?.update(dt);
       shifts?.update(dt);
+      industry?.update(dt);
       citylife?.update(dt);
       collections?.update(dt);
       fence?.update(dt);
@@ -2297,6 +2302,7 @@ async function boot(): Promise<void> {
     jobs?.syncFromSave();
     jobs2?.syncFromSave();
     shifts?.syncFromSave();
+    industry?.syncFromSave();
     citylife?.syncFromSave();
     collections?.syncFromSave();
     fence?.syncFromSave();
@@ -2404,6 +2410,7 @@ async function boot(): Promise<void> {
     jobs?.syncFromSave();
     jobs2?.syncFromSave();
     shifts?.syncFromSave();
+    industry?.syncFromSave();
     citylife?.syncFromSave();
     collections?.syncFromSave();
     fence?.syncFromSave();
@@ -2546,6 +2553,17 @@ async function boot(): Promise<void> {
           active: minigames?.activeGame === id,
         })),
         ...sideMissionMapMarkers(sideMissions?.getActiveId() ?? null),
+        ...INDUSTRY_MAP_MARKERS.map((m) => ({
+          id: `ind-${m.id}`,
+          title: m.label,
+          x: m.x,
+          z: m.z,
+          color: m.color,
+          active: industry?.activeJobId !== null && industry?.activeJobId !== undefined && m.label.toLowerCase().includes(industry.activeJobId === 'fabrik-schicht' ? 'schichtarbeiter' : industry.activeJobId === 'container-raub' ? 'überfall' : 'gabelstapler'),
+          category: m.category,
+          icon: m.icon,
+          sublabel: m.sublabel,
+        })),
       ],
     };
   };
@@ -2645,6 +2663,7 @@ async function boot(): Promise<void> {
     const jobInfo = jobs?.getActiveInfo() ?? null;
     const job2Info = jobInfo ? null : jobs2?.getActiveInfo() ?? null;
     const shiftInfo = jobInfo || job2Info ? null : shifts?.getActiveInfo() ?? null;
+    const industryInfo = jobInfo || job2Info || shiftInfo ? null : industry?.getActiveInfo() ?? null;
     const sideDbg = sideMissions?.getDebugState() ?? null;
     const sideActiveId = sideDbg?.activeId ?? null;
     const phoneJobs = [
@@ -2660,6 +2679,7 @@ async function boot(): Promise<void> {
       })),
       ...jobs2PhoneJobList(save.state.jobs2, job2Info?.id ?? null),
       ...shiftsPhoneJobList(save.state.shifts, shiftInfo?.id ?? null),
+      ...industryPhoneJobList(save.state.industrie, industry?.activeJobId ?? null, currentDay()),
       ...sideMissionPhoneJobList(save.state.sideMissions, sideActiveId, currentDay()),
     ];
     const sideRuntime = sideActiveId && sideDbg ? sideDbg.runtime : null;
@@ -2693,7 +2713,17 @@ async function boot(): Promise<void> {
               timeLeftSec: shiftInfo.timeLeftSec > 0 ? shiftInfo.timeLeftSec : null,
               alarm: false,
             }
-          : sideActiveId && sideDbg
+          : industryInfo
+            ? {
+                id: `ind-${industryInfo.id}`,
+                title: industryInfo.title,
+                objective: industryInfo.targetLabel || null,
+                progressText: industryInfo.message,
+                progressFrac: industryInfo.progressFrac,
+                timeLeftSec: industryInfo.timeLeftSec !== null && industryInfo.timeLeftSec > 0 ? industryInfo.timeLeftSec : null,
+                alarm: industryInfo.id === 'container-raub' && industryInfo.message.startsWith('Alarm'),
+              }
+            : sideActiveId && sideDbg
             ? {
               id: `${SIDE_MISSION_PHONE_PREFIX}${sideActiveId}`,
               title: SIDE_MISSION_DEFS[sideActiveId].title,
@@ -2845,10 +2875,17 @@ async function boot(): Promise<void> {
     for (const marker of sideMissionMapMarkers(sideMissions?.getActiveId() ?? null)) {
       markers.push({ x: marker.x, z: marker.z, color: marker.color, label: marker.title });
     }
+    // Industriegebiet Ost (v8.8): alle Orte mit eigenem Filterpunkt „Industrie“.
+    for (const marker of INDUSTRY_MAP_MARKERS) {
+      markers.push({ x: marker.x, z: marker.z, color: marker.color, label: marker.label, category: marker.category, icon: marker.icon, sublabel: marker.sublabel });
+    }
+
     const taxi: PauseTaxiDestination[] = [];
     const addTaxi = (id: string, label: string, x: number, z: number): void => {
       taxi.push({ id, label, x, z, price: taxiPriceForDistance(Math.hypot(x - pose.x, z - pose.z)) });
     };
+    addTaxi('poi-industrie-fabrik', 'Industriegebiet Ost – Fabrikhalle', 361.5, 384);
+    addTaxi('poi-industrie-containerhof', 'Industriegebiet Ost – Containerhof', 416, 425);
     const foot = (def: { doorX: number; doorZ: number; doorYaw: number }): { x: number; z: number } => ({
       x: def.doorX + Math.sin(def.doorYaw) * 2.4,
       z: def.doorZ + Math.cos(def.doorYaw) * 2.4,
@@ -3253,11 +3290,16 @@ async function boot(): Promise<void> {
         if (isShiftJobId(id)) shifts?.startShift(id as ShiftJobId);
         return;
       }
+      if (jobId.startsWith('ind-')) {
+        const id = jobId.slice(4);
+        if (id === 'fabrik-schicht' || id === 'container-raub' || id === 'kisten-gabelstapler') industry?.startJob(id as IndustryJobId);
+        return;
+      }
       if (!isJobId(jobId)) return;
       jobs?.startJob(jobId as JobId);
     },
     onCancelJob: () => {
-      if (!shifts?.endShift() && !jobs?.cancelJob() && !jobs2?.cancelJob()) sideMissions?.cancelMission();
+      if (!shifts?.endShift() && !jobs?.cancelJob() && !jobs2?.cancelJob() && !industry?.cancelJob()) sideMissions?.cancelMission();
     },
     onEmergencyCall: (service) => emergency?.call(service) ?? { ok: false, reason: 'unavailable' },
     onPhoneTransfer: (recipientId, recipientName, amount) => {
@@ -4413,6 +4455,8 @@ async function boot(): Promise<void> {
     // Aktive Schicht (ab v6.2) hat Vorrang vor Wegpunkt und freiem Ziel.
     const shiftTarget = shifts?.getNavigationTarget() ?? null;
     if (shiftTarget) return shiftTarget;
+    const industryTarget = industry?.getNavigationTarget() ?? null;
+    if (industryTarget) return industryTarget;
     // Aktiver Heist (ab v7.4) hat Vorrang vor Bandenauftrag und Wegpunkt.
     const heistTarget = heists?.getNavigationTarget() ?? null;
     if (heistTarget) {
@@ -4604,6 +4648,16 @@ async function boot(): Promise<void> {
       ...shiftMarkers,
       ...sideMissionMarkers,
       ...(races?.getMapMarkers() ?? []),
+      // Industriegebiet Ost (v8.8): eigener Kartenfilter „Industrie“.
+      ...INDUSTRY_MAP_MARKERS.map((m) => ({
+        x: m.x,
+        z: m.z,
+        color: m.color,
+        label: m.label,
+        category: m.category,
+        icon: m.icon,
+        sublabel: m.sublabel,
+      })),
     ]);
   };
   refreshJobMarkers();
@@ -4725,6 +4779,64 @@ async function boot(): Promise<void> {
       refreshJobMarkers();
     },
     onMapTarget: (x, z, active, color) => ui?.setJobTarget(x, z, active, color),
+  });
+
+  // Industriegebiet Ost (v8.8): Fabrik, Lagerhallen, Containerhof, Tanklager, Schrottplatz,
+  // eigene Jobs (Schichtarbeiter, Container-Überfall, Gabelstapler-Aufgabe) und Leben.
+  industry = new IndustrySystem({
+    scene: renderer.scene,
+    bus,
+    input,
+    world,
+    player,
+    vehicles: vehicles.manager,
+    save,
+    root: appElement,
+    getDay: () => currentDay(),
+    getHours: () => hours,
+    getPreset: () => renderer.preset.name,
+    getNightFactor: () => dayState.nightFactor,
+    isMissionActive: () => storyOrMissionActive() || races?.isActive() === true,
+    isStoryActive: () =>
+      storyMissions?.isActive() === true ||
+      story?.isStoryActive() === true ||
+      landStory?.isActive() === true ||
+      sideMissions?.isActive() === true ||
+      races?.isActive() === true,
+    isNearMissionStart: () => {
+      const state = missions?.getDebugState();
+      if (!state || state.activeId !== null) return false;
+      const active = vehicles.manager.active;
+      const px = active && !active.physics.destroyed ? active.physics.x : player.controller.position.x;
+      const pz = active && !active.physics.destroyed ? active.physics.z : player.controller.position.z;
+      for (const start of Object.values(state.starts)) {
+        if (start && Math.hypot(px - start.x, pz - start.z) <= 8) return true;
+      }
+      return false;
+    },
+    isShopBusy: () =>
+      (shops !== null && (shops.isPanelOpen || shops.nearShop !== null)) ||
+      autohaus?.isPanelOpen === true ||
+      interiors?.isBusy === true,
+    isOtherJobActive: () =>
+      jobs?.getDebugState().activeId !== null ||
+      jobs2?.isActive === true ||
+      shifts?.isActive === true ||
+      sideMissions?.isActive() === true,
+    isInteractionBlocked: () =>
+      ui?.isPaused === true ||
+      ui?.menus.isOpen() === true ||
+      photoMode?.active === true ||
+      shops?.isPanelOpen === true ||
+      shops?.nearShop !== null ||
+      autohaus?.isPanelOpen === true ||
+      interiors?.isBusy === true ||
+      fence?.isPanelOpen === true ||
+      leisure?.isPanelOpen === true,
+    onAlarmHeat: (heat) => {
+      police.wantedSystem.addHeat(heat, 'Container-Überfall im Industriegebiet Ost');
+    },
+    onPhoneRefresh: () => ui?.phoneUi?.refresh(),
   });
 
   // Fußgänger-NPCs in Neon Bay: Figuren, Dialoge, Reaktionen, Tipps (Client, additiv).
@@ -5706,6 +5818,14 @@ async function boot(): Promise<void> {
       advance: (seconds: number) => shifts?.debugAdvance(seconds) ?? false,
       overview: () => shifts?.getMapOverview() ?? [],
     },
+    industry: {
+      getState: () => industry?.getDebugState() ?? null,
+      start: (id: string) => industry?.startJob(id as IndustryJobId) ?? false,
+      cancel: () => industry?.cancelJob() ?? false,
+      teleport: (x: number, z: number) => industry?.debugTeleport(x, z),
+      advance: (seconds: number) => industry?.debugAdvance(seconds) ?? false,
+      markers: () => INDUSTRY_MAP_MARKERS,
+    },
     minigames: {
       getState: () => minigames?.getDebugState() ?? null,
       list: () => minigamesPhoneList(save.state.minigames),
@@ -6125,6 +6245,7 @@ async function boot(): Promise<void> {
     jobs?.dispose();
     jobs2?.dispose();
     shifts?.dispose();
+    industry?.dispose();
     citylife?.dispose();
     streetlife?.dispose();
     gangs?.dispose();

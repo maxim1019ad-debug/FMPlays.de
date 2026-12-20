@@ -121,7 +121,7 @@ export interface PhoneMapModel {
   targetX: number | null;
   targetZ: number | null;
   missions: Array<{ id: string; title: string; x: number; z: number; done: boolean; active: boolean }>;
-  jobs?: Array<{ id: string; title: string; x: number; z: number; color: string; active: boolean }>;
+  jobs?: Array<{ id: string; title: string; x: number; z: number; color: string; active: boolean; category?: MapFilterId; icon?: string; sublabel?: string }>;
   /** Freizeit-Orte (v7.9) auf der Handy-Karte. */
   leisure?: Pick<LeisurePhoneModel, 'places'>;
   /** Fahndung für Kartenring und Banner (Hitze 0..1). */
@@ -1112,7 +1112,7 @@ export class PhoneUi {
       const def = RACE_TRACK_DEFS[id];
       return { id: `race-${id}`, title: `Rennen: ${def.name}`, x: def.start.x, z: def.start.z, color: '#ffd23f', active: false };
     });
-    const mapJobs = [...(model.jobs ?? []), ...raceJobs];
+    const mapJobs: NonNullable<PhoneMapModel['jobs']> = [...(model.jobs ?? []), ...raceJobs];
 
     // Karten-Werkzeuge (v7.0): Suche, Filter (gespeichert) und Legende.
     const tools = new MapTools({
@@ -1148,10 +1148,20 @@ export class PhoneUi {
     }
     for (const job of mapJobs) {
       const race = job.id.startsWith('race-');
-      if (!show(race ? 'races' : 'jobs')) continue;
-      addMarker(job.x, job.z, race ? '⚑' : '◆', `${race ? 'Rennen' : 'Job'}: ${job.title}`, 'mission');
+      if (job.category ? !show(job.category) : !show(race ? 'races' : 'jobs')) continue;
+      addMarker(job.x, job.z, job.icon ?? (race ? '⚑' : '◆'), `${job.sublabel ?? (race ? 'Rennen' : 'Job')}: ${job.title}`, 'mission');
     }
-    this.minimap.setJobMarkers(mapJobs.map((job) => ({ x: job.x, z: job.z, color: job.color, label: job.title })));
+    this.minimap.setJobMarkers(
+      mapJobs.map((job) => ({
+        x: job.x,
+        z: job.z,
+        color: job.color,
+        label: job.title,
+        category: job.category,
+        icon: job.icon,
+        sublabel: job.sublabel,
+      })),
+    );
     const leisurePlaces = model.leisure?.places ?? [];
     this.minimap.setLeisureMarkers(leisurePlaces.map((place) => ({ x: place.x, z: place.z, color: place.color, label: place.title })));
     if (show('leisure')) {
@@ -1300,8 +1310,8 @@ export class PhoneUi {
     }
     for (const job of mapJobs) {
       const race = job.id.startsWith('race-');
-      if (!show(race ? 'races' : 'jobs')) continue;
-      addRow(race ? '⚑' : '◆', `${race ? 'Rennen' : 'Job'}: ${job.title}`, job.active ? 'Läuft gerade' : 'Startpunkt', job.x, job.z, job.title);
+      if (job.category ? !show(job.category) : !show(race ? 'races' : 'jobs')) continue;
+      addRow(job.icon ?? (race ? '⚑' : '◆'), `${job.sublabel ?? (race ? 'Rennen' : 'Job')}: ${job.title}`, job.active ? 'Läuft gerade' : 'Startpunkt', job.x, job.z, job.title);
     }
     if (show('homes')) {
       for (const def of SAFEHOUSES) {

@@ -110,6 +110,7 @@ const SIDEWALK_TINT: Record<DistrictId, number> = {
   altstadt: 0xd8cbb4,
   wohnpark: 0xd8d2c0,
   neonstrip: 0xcfc4dc,
+  industrie: 0xbdb5a6,
   land: 0xb8b09a,
 };
 const GROUND_TINT: Record<DistrictId, number> = {
@@ -120,6 +121,7 @@ const GROUND_TINT: Record<DistrictId, number> = {
   altstadt: 0xc4b8a8,
   wohnpark: 0xc8d6b0,
   neonstrip: 0xb4aac4,
+  industrie: 0xa8a296,
   land: 0x8aa86a,
 };
 
@@ -896,7 +898,7 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     const lotCZ = (lot.z0 + lot.z1) / 2;
     if (lotW > 0.5 && lotD > 0.5) {
       if (plan.surface === 'concrete') {
-        const lotTint = district === 'downtown' ? 0xb4b8c0 : district === 'altstadt' ? 0xc8b8a2 : district === 'neonstrip' ? 0xb0a8c4 : 0xd2cdc0;
+        const lotTint = district === 'downtown' ? 0xb4b8c0 : district === 'altstadt' ? 0xc8b8a2 : district === 'neonstrip' ? 0xb0a8c4 : district === 'industrie' ? 0xb8b2a6 : 0xd2cdc0;
         concreteBuilder.addGroundQuad(lotCX, lotCZ, lotW, lotD, planBaseY, lotTint);
       }
       else if (plan.surface === 'grass') grassBuilder.addGroundQuad(lotCX, lotCZ, lotW, lotD, planBaseY, 0xffffff, 7);
@@ -1171,7 +1173,9 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
                   : lifeRng() < 0.5
                     ? 'casino'
                     : 'kino'
-                : null;
+                : plan.district === 'industrie'
+                  ? 'industrie'
+                  : null;
         if (signLabel) {
           const sw = Math.min(first.w * 0.62, 8.5);
           signRequests.push({

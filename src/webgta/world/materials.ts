@@ -41,6 +41,7 @@ export type SignKey =
   | 'altstadt'
   | 'lindenpark'
   | 'neonstrip'
+  | 'industrie'
   | 'casino'
   | 'kino'
   | 'restaurant'
@@ -132,6 +133,7 @@ const SIGN_DEFS: ReadonlyArray<readonly [SignKey, string, string]> = [
   ['altstadt', 'ALTSTADT KRONENVIERTEL', '#ffc76b'],
   ['lindenpark', 'LINDENPARK', '#b6e388'],
   ['neonstrip', 'NEON STRIP', '#ff5fd2'],
+  ['industrie', 'INDUSTRIEGEBIET OST', '#ff8a3d'],
   ['casino', 'CASINO NEON BAY', '#ffd23f'],
   ['kino', 'LICHTSPIELHAUS', '#ff8a5c'],
   ['restaurant', 'KRONE & KELLE', '#ffb86b'],
@@ -327,6 +329,7 @@ export function createWorldMaterials(
     altstadt: concreteGround,
     wohnpark: grass,
     neonstrip: concreteGround,
+    industrie: concreteGround,
     land: grass,
   };
 

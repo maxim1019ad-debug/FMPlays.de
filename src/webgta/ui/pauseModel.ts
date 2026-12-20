@@ -13,6 +13,9 @@ export interface PauseMapMarker {
   z: number;
   color: string;
   label: string;
+  category?: import('./mapFilters').MapFilterId;
+  icon?: string;
+  sublabel?: string;
 }
 
 export interface PauseShiftJobItem {

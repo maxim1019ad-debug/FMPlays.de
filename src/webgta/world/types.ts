@@ -8,6 +8,7 @@ export type DistrictId =
   | 'altstadt'
   | 'wohnpark'
   | 'neonstrip'
+  | 'industrie'
   | 'land';
 
 /** 'x' = Straße verläuft entlang der X-Achse (Ost-West), 'z' = entlang der Z-Achse (Nord-Süd). */

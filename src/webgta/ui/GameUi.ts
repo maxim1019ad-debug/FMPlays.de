@@ -1945,7 +1945,7 @@ export class GameUi {
 
   /** Route für Minimap und große Karte. */
   /** Nebenjobs/Rennen/Heist: Startorte und aktives Ziel auf Minimap + großer Karte. */
-  setJobMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+  setJobMarkers(markers: readonly import('./mapFilters').JobMapMarker[]): void {
     this.hud.setJobMarkers(markers);
   }
 

@@ -1,0 +1,167 @@
+/* Industriegebiet Ost (ab v8.8): Hinweis, Job-Panel und Abrechnung. */
+
+.wg-industry-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 22%;
+  transform: translateX(-50%);
+  z-index: 29;
+  appearance: none;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 138, 61, 0.75);
+  background: rgba(18, 12, 6, 0.92);
+  color: #fff4e4;
+  font-family: var(--wg-font, "Segoe UI", system-ui, sans-serif);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+  cursor: pointer;
+  pointer-events: auto;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  max-width: calc(100vw - 28px);
+  text-align: center;
+}
+
+.wg-industry-hint[hidden],
+.wg-industry-panel[hidden],
+.wg-industry-settle[hidden] {
+  display: none;
+}
+
+.wg-industry-panel {
+  --industry-accent: #ff8a3d;
+  position: absolute;
+  top: max(74px, calc(env(safe-area-inset-top) + 64px));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 28;
+  min-width: 220px;
+  max-width: calc(100vw - 150px);
+  padding: 7px 12px 8px;
+  border-radius: 12px;
+  border: 1px solid var(--industry-accent);
+  background: rgba(18, 12, 6, 0.86);
+  color: #fff7ee;
+  font-family: var(--wg-font, "Segoe UI", system-ui, sans-serif);
+  text-align: center;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+
+.wg-industry-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.wg-industry-panel__title {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--industry-accent);
+  text-align: left;
+}
+
+.wg-industry-panel__timer {
+  font-family: var(--wg-mono, ui-monospace, monospace);
+  font-weight: 700;
+  font-size: 15px;
+  color: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.wg-industry-panel__timer.is-low {
+  color: #ff5d7a;
+}
+
+.wg-industry-panel__msg {
+  margin-top: 1px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #fff1e4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wg-industry-panel__stage {
+  margin-top: 2px;
+  font-size: 10px;
+  color: rgba(255, 232, 214, 0.78);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.wg-industry-settle {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(10, 6, 2, 0.55);
+  font-family: var(--wg-font, "Segoe UI", system-ui, sans-serif);
+  pointer-events: auto;
+}
+
+.wg-industry-settle__box {
+  width: min(340px, calc(100vw - 32px));
+  padding: 16px 18px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 138, 61, 0.75);
+  background: rgba(18, 12, 6, 0.97);
+  color: #fff7ee;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55);
+}
+
+.wg-industry-settle__title {
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #ffb47a;
+  margin-bottom: 8px;
+}
+
+.wg-industry-settle__body {
+  margin-bottom: 10px;
+}
+
+.wg-industry-settle__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 3px 0;
+  font-size: 13px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.wg-industry-settle__btn {
+  width: 100%;
+  min-height: 44px;
+  border-radius: 10px;
+  border: 1px solid #ff8a3d;
+  background: rgba(255, 138, 61, 0.18);
+  color: #fff4e8;
+  font-weight: 800;
+  font-size: 14px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+@media (max-width: 720px) and (orientation: portrait) {
+  .wg-industry-hint {
+    bottom: calc(max(16px, env(safe-area-inset-bottom)) + 140px + 124px + 6px + 96px + 12px);
+  }
+
+  .wg-industry-panel {
+    max-width: calc(100vw - 24px);
+  }
+}

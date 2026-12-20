@@ -320,6 +320,7 @@ export function buildMinimapData(): MinimapData {
         market: '#ffb86b',
         fun: '#ff6fd0',
         airport: '#35d7ff',
+        industry: '#ff8a3d',
       },
     },
     districtAt(x: number, z: number): MinimapDistrict {

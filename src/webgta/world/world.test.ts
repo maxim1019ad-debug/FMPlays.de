@@ -29,10 +29,10 @@ import { SIGNAL_TIMING, getOutgoingLanes, getRoadGraph, getSignalGroupColor, get
 import { ChunkStreamer } from './streamer';
 import { AssetLibrary } from './assets';
 
-test('Stadtplan: 1600 m, 8 Distrikte (4 alt + 3 neu + Land), Raster und Ringautobahn', () => {
+test('Stadtplan: 1600 m, 9 Distrikte (4 alt + 3 neu + Industriegebiet + Land), Raster und Ringautobahn', () => {
   assert.equal(WORLD_SIZE, 1600);
   assert.equal(CHUNK_SIZE * CHUNKS_PER_SIDE, 1600);
-  assert.equal(DISTRICT_IDS.length, 8);
+  assert.equal(DISTRICT_IDS.length, 9);
   assert.notEqual(DISTRICTS.downtown.mapFill, DISTRICTS.beach.mapFill);
   assert.equal(districtAt(-100, -100), 'downtown');
   assert.equal(districtAt(100, -100), 'residential');
@@ -233,7 +233,7 @@ test('Chunk-Streamer: lädt im Radius, entlädt außerhalb und ruft dispose()', 
 
 test('Minimap-Daten: Straßen, Distrikt-Farben und wichtige Orte', () => {
   const data = getMinimapData();
-  assert.equal(data.districts.length, 8);
+  assert.equal(data.districts.length, 9);
   assert.ok(data.roads.length >= 30);
   assert.ok(data.roads.every((r) => r.width > 0 && r.color.startsWith('#')));
   assert.equal(data.world.size, 1600);

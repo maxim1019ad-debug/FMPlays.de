@@ -160,7 +160,7 @@ export class BigMap {
     this.minimap.setRoute(points);
   }
 
-  setJobMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+  setJobMarkers(markers: readonly import('./mapFilters').JobMapMarker[]): void {
     this.minimap.setJobMarkers(markers);
   }
 

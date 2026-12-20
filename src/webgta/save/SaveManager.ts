@@ -180,6 +180,11 @@ import {
   type HeistSave,
 } from '../heists/heistData';
 import {
+  createDefaultIndustrySave,
+  sanitizeIndustrySave,
+  type IndustrySave,
+} from '../industry/industryPlan';
+import {
   createDefaultLeisureSave,
   sanitizeLeisureSave,
   type LeisureSave,
@@ -671,6 +676,8 @@ export interface GameSave {
   workshopBusiness: WorkshopBusinessSave;
   /** Freizeit-Orte (additiv, ab v7.9): Angelrute, Fischsammlung, Bolzplatz, Schwimmen, Kneipe. */
   leisure: LeisureSave;
+  /** Industriegebiet Ost (additiv, ab v8.8): Schicht, Überfall, Gabelstapler-Aufgabe. */
+  industrie: IndustrySave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -1062,6 +1069,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     auction: createDefaultAuctionSave(),
     workshopBusiness: createDefaultWorkshopBusinessSave(),
     leisure: createDefaultLeisureSave(),
+    industrie: createDefaultIndustrySave(),
   };
 }
 
@@ -1426,6 +1434,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const workshopBusiness: WorkshopBusinessSave = sanitizeWorkshopBusinessSave(root.workshopBusiness);
   // Freizeit-Orte (additiv, ab v7.9): alte Spielstände starten ohne Rute und mit leerer Sammlung.
   const leisure: LeisureSave = sanitizeLeisureSave(root.leisure);
+  // Industriegebiet Ost (additiv, ab v8.8): alte Spielstände starten mit leeren Zählern.
+  const industrie: IndustrySave = sanitizeIndustrySave(root.industrie);
 
   // Unbekannte Felder aus dem Spielstand erhalten (Pflicht-Migration / Vorwärtskompatibilität).
   return {
@@ -1478,6 +1488,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     auction,
     workshopBusiness,
     leisure,
+    industrie,
   };
 }
 
@@ -2073,6 +2084,7 @@ export class SaveManager {
     this.current.stats.wantedEscapes = 0;
     this.current.jobs2 = createDefaultJobs2Save();
     this.current.shifts = createDefaultShiftSave();
+    this.current.industrie = createDefaultIndustrySave();
     this.current.minigames = createDefaultMinigamesSave();
     this.current.sideMissions = createDefaultSideMissionsSave();
     this.current.businesses = createDefaultBusinessSave();
@@ -2415,6 +2427,11 @@ export class SaveManager {
   /** Raubüberfälle (ab v7.4) additiv aktualisieren (bereinigt wie beim Laden). */
   updateHeists(patch: Partial<HeistSave>): void {
     this.current.heists = sanitizeHeistSave({ ...this.current.heists, ...patch });
+  }
+
+  /** Industriegebiet Ost (ab v8.8) additiv aktualisieren (bereinigt wie beim Laden). */
+  updateIndustrie(industrie: IndustrySave): void {
+    this.current.industrie = sanitizeIndustrySave(industrie);
   }
 
   /** Auktionshaus Hafenkai (ab v7.5) additiv aktualisieren (bereinigt wie beim Laden). */

@@ -14,7 +14,8 @@ export type MapFilterId =
   | 'festivals'
   | 'homes'
   | 'gangs'
-  | 'police';
+  | 'police'
+  | 'industrie';
 
 export interface MapFilterDef {
   id: MapFilterId;
@@ -23,7 +24,7 @@ export interface MapFilterDef {
   icon: string;
   color: string;
   /** Eigene Form im Farbenblind-Modus (nicht nur Farbe, ab v8.5). */
-  colorblindShape: 'square' | 'diamond' | 'flag' | 'circle' | 'star' | 'cross' | 'triangle' | 'house' | 'chevron' | 'shield';
+  colorblindShape: 'square' | 'diamond' | 'flag' | 'circle' | 'star' | 'cross' | 'triangle' | 'house' | 'chevron' | 'shield' | 'hex';
   /** Kontrastreichere Ersatzfarbe für den Farbenblind-Modus. */
   colorblindColor: string;
 }
@@ -40,6 +41,7 @@ export const MAP_FILTER_DEFS: readonly MapFilterDef[] = [
   { id: 'homes', label: 'Wohnungen', icon: '⌂', color: '#7dffb2', colorblindShape: 'house', colorblindColor: '#009e73' },
   { id: 'gangs', label: 'Banden', icon: '⚔', color: '#ff8a3d', colorblindShape: 'chevron', colorblindColor: '#d55e00' },
   { id: 'police', label: 'Polizei', icon: '★', color: '#4f8cff', colorblindShape: 'shield', colorblindColor: '#0072b2' },
+  { id: 'industrie', label: 'Industrie', icon: '⚙', color: '#ff8a3d', colorblindShape: 'hex', colorblindColor: '#8c564b' },
 ];
 
 /** Symbol und Farbe eines Kartenfilters – im Farbenblind-Modus mit eigener Form und Palette. */
@@ -68,6 +70,7 @@ export function defaultMapFilters(): MapFilterState {
     homes: true,
     gangs: true,
     police: true,
+    industrie: true,
   };
 }
 
@@ -116,6 +119,17 @@ export function saveMapFilters(
 }
 
 export type MapSearchCategory = MapFilterId | 'mission' | 'waypoint' | 'poi';
+
+/** Kartenmarker für Startorte/Aktivitäten; optional mit eigenem Filter (z. B. Industrie). */
+export interface JobMapMarker {
+  x: number;
+  z: number;
+  color: string;
+  label: string;
+  category?: MapFilterId;
+  icon?: string;
+  sublabel?: string;
+}
 
 export interface MapSearchEntry {
   label: string;

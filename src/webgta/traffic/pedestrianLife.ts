@@ -186,6 +186,7 @@ const TRAIN_STOPS: readonly TransitStop[] = [
   { id: 'ubahn-ostpark', name: 'Ostpark', x: 320, z: 0, kind: 'train' },
   { id: 'ubahn-suedboulevard', name: 'Südboulevard', x: 0, z: 320, kind: 'train' },
   { id: 'ubahn-eisenkai', name: 'Eisenkai', x: -320, z: 0, kind: 'train' },
+  { id: 'ubahn-industrie-ost', name: 'Industrie Ost', x: 308.284, z: 308.284, kind: 'train' },
 ];
 
 /** Alle Bus- und U-Bahn-Haltestellen (Busse aus trafficLife, U-Bahn-Stationen aus trainRoute). */

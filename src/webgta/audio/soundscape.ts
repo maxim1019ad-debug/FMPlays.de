@@ -274,6 +274,8 @@ export function placeAt(
     return 'harbor';
   }
   if (z >= 560 && x >= 0) return 'lagoon';
+  // Industriegebiet Ost (v8.8): zwischen Innenstadt und Lagune.
+  if (x >= 320 && x < 560 && z >= 320 && z < 560) return 'industrial';
   // Neue Stadtteile im Außenband.
   if (z < -560) return 'altstadt';
   if (x < -560 && z < 560) return 'wohnpark';

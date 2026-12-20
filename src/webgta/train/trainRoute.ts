@@ -1,7 +1,8 @@
 /**
  * Reine Geometrie der U-Bahn-Linien (ohne Three/DOM, testbar):
  * - U1 Ringlinie: abgerundetes Rechteck um Neon Bay (halbe Kantenlänge 600 m), 6 Stationen.
- * - U2 Innenlinie: kleiner Rundkurs (halbe Kantenlänge 320 m), 6 Stationen.
+ * - U2 Innenlinie: kleiner Rundkurs (halbe Kantenlänge 320 m), 7 Stationen
+ *   (seit v8.8 mit „Industrie Ost“ am Südost-Bogen).
  * Jede Linie ist ein geschlossener Rundkurs; Stationen liegen auf der Spline.
  */
 
@@ -71,6 +72,8 @@ const U2_DEFS: readonly StationDef[] = [
   { id: 'ostpark', name: 'Ostpark', x: TRAIN_INNER_HALF, z: 0 },
   { id: 'suedboulevard', name: 'Südboulevard', x: 0, z: TRAIN_INNER_HALF },
   { id: 'eisenkai', name: 'Eisenkai', x: -TRAIN_INNER_HALF, z: 0 },
+  // v8.8: zusätzliche Station am Südost-Bogen der U2, direkt am Industriegebiet Ost.
+  { id: 'industrie-ost', name: 'Industrie Ost', x: 308.284, z: 308.284 },
 ];
 
 function stationDefsFor(lineId: TrainLineId): readonly StationDef[] {

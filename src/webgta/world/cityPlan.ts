@@ -15,6 +15,19 @@ import {
   outskirtsGroundHeight,
   outskirtsSurfaceAt,
 } from '../outskirts/mountainPlan';
+import {
+  BUERO_CONTAINER,
+  CONTAINER_RAID,
+  FACTORY_JOB,
+  INDUSTRY_BOUNDS,
+  INDUSTRY_NAME,
+  INDUSTRY_TAGLINE,
+  INDUSTRY_U2_STATION,
+  LADEHOF,
+  LAGER_A,
+  LAGER_B,
+  TANKLAGER_TANKS,
+} from '../industry/industryPlan';
 
 export type { DistrictId, Rect, RoadAxis, RoadKind, SignalColor, SignalGroup, Vec2 } from './types';
 
@@ -137,6 +150,15 @@ export const DISTRICTS: Readonly<Record<DistrictId, DistrictDef>> = {
     accent: '#ff5fd2',
     fallbackBuilding: 0x6a4a8a,
   },
+  industrie: {
+    id: 'industrie',
+    name: INDUSTRY_NAME,
+    tagline: INDUSTRY_TAGLINE,
+    bounds: INDUSTRY_BOUNDS,
+    mapFill: '#5a4a44',
+    accent: '#ff8a3d',
+    fallbackBuilding: 0x8a8078,
+  },
   land: {
     id: 'land',
     name: 'Landkreis Kiefernbrunn',
@@ -156,6 +178,7 @@ export const DISTRICT_IDS: readonly DistrictId[] = [
   'altstadt',
   'wohnpark',
   'neonstrip',
+  'industrie',
   'land',
 ];
 
@@ -165,6 +188,8 @@ export function districtAt(x: number, z: number): DistrictId {
   if (z < -RING_COORD) return 'altstadt';
   if (x < -RING_COORD) return z >= RING_COORD ? 'industrial' : 'wohnpark';
   if (x > RING_COORD) return z >= RING_COORD ? 'beach' : 'neonstrip';
+  // Industriegebiet Ost (v8.8): Südost-Ecke der Innenstadt, Blöcke 14–16 × 14–16.
+  if (x >= 320 && x < 560 && z >= 320 && z < 560) return 'industrie';
   if (x < 0) return z < 0 ? 'downtown' : 'industrial';
   return z < 0 ? 'residential' : 'beach';
 }
@@ -715,7 +740,7 @@ export function getMarkingsInChunk(cx: number, cz: number): MarkingQuad[] {
 
 /* ------------------------------------------------------------------ Wichtige Orte (Minimap / Missionen) */
 
-export type PoiKind = 'center' | 'hospital' | 'police' | 'rescue' | 'park' | 'beach' | 'harbor' | 'landmark' | 'stunt' | 'market' | 'fun' | 'airport';
+export type PoiKind = 'center' | 'hospital' | 'police' | 'rescue' | 'park' | 'beach' | 'harbor' | 'landmark' | 'stunt' | 'market' | 'fun' | 'airport' | 'industry';
 
 export interface PointOfInterest {
   id: string;
@@ -726,6 +751,20 @@ export interface PointOfInterest {
   z: number;
   description: string;
 }
+
+/** Industriegebiet Ost (v8.8): Fabrik, Lager, Containerhof, Tanklager, Schrott, Büro, Parkplatz. */
+const INDUSTRY_POIS: readonly PointOfInterest[] = [
+  { id: 'fabrikhalle-ost', name: 'Fabrikhalle Industriegebiet Ost', kind: 'industry', district: 'industrie', x: FACTORY_JOB.start.x, z: FACTORY_JOB.start.z, description: 'Begehbare Fabrikhalle mit Maschinen und Förderband. Schichtarbeiter-Job am Tor.' },
+  { id: 'lagerhalle-a', name: 'Lagerhalle A', kind: 'industry', district: 'industrie', x: LAGER_A.x, z: LAGER_A.z, description: 'Offene, leere Lagerhalle – nachts mit Wachen.' },
+  { id: 'lagerhalle-b', name: 'Lagerhalle B', kind: 'industry', district: 'industrie', x: LAGER_B.x, z: LAGER_B.z, description: 'Lagerhalle mit Kistenstapeln.' },
+  { id: 'containerhof-ost', name: 'Containerhof', kind: 'industry', district: 'industrie', x: CONTAINER_RAID.start.x, z: CONTAINER_RAID.start.z, description: 'Stapelbare Container zum Klettern, zwei Kräne und Überfall-Ziel.' },
+  { id: 'tanklager-ost', name: 'Tanklager', kind: 'industry', district: 'industrie', x: TANKLAGER_TANKS[0]!.x, z: TANKLAGER_TANKS[0]!.z, description: 'Vier Tanks im abgesperrten Bereich mit Tor an der Westseite.' },
+  { id: 'buero-container-ost', name: 'Bürocontainer', kind: 'industry', district: 'industrie', x: BUERO_CONTAINER.x, z: BUERO_CONTAINER.z, description: 'Werksbüro am Werksparkplatz.' },
+  { id: 'werksparkplatz-ost', name: 'Werksparkplatz', kind: 'industry', district: 'industrie', x: 515, z: 374, description: 'Parkplatz mit Transportern und LKW.' },
+  { id: 'schrottplatz-ost', name: 'Schrottplatz', kind: 'industry', district: 'industrie', x: 361, z: 520, description: 'Schrottplatz am Südrand des Industriegebiets.' },
+  { id: 'ladehof-ost', name: 'Ladehof', kind: 'industry', district: 'industrie', x: LADEHOF.drop.x, z: LADEHOF.drop.z, description: 'Laderampe und Kisten für die Gabelstapler-Aufgabe.' },
+  { id: 'u2-industrie-ost', name: 'U2 Industrie Ost', kind: 'industry', district: 'industrie', x: INDUSTRY_U2_STATION.x, z: INDUSTRY_U2_STATION.z, description: 'Neue U2-Station am Industriegebiet Ost.' },
+];
 
 export const POIS: readonly PointOfInterest[] = [
   {
@@ -971,6 +1010,7 @@ export const POIS: readonly PointOfInterest[] = [
     z: -600,
     description: 'Billardclub in der Altstadt mit zwei Tischen (ab v4.4).',
   },
+  ...INDUSTRY_POIS,
   ...RURAL_POIS,
   ...OUTSKIRTS_POIS,
 ];
@@ -1356,6 +1396,16 @@ const FORCED_BLOCKS: Readonly<Record<string, ForcedBlock>> = {
   '18,8': { kind: 'commercial', landmark: { name: 'Casino Neon Bay', model: 'commercial-g', height: 34 } },
   '18,10': { kind: 'commercial', landmark: { name: 'Lichtspielhaus', model: 'commercial-b', height: 17 } },
   '18,6': { kind: 'construction' },
+  // ---- Industriegebiet Ost (v8.8): 9 freie Blöcke für die eigene Industrie-Bebauung ----
+  '14,14': { kind: 'open' },
+  '15,14': { kind: 'open' },
+  '16,14': { kind: 'open' },
+  '14,15': { kind: 'open' },
+  '15,15': { kind: 'open' },
+  '16,15': { kind: 'open' },
+  '14,16': { kind: 'open' },
+  '15,16': { kind: 'open' },
+  '16,16': { kind: 'open' },
 };
 
 const TOWER_MODELS = ['skyscraper-a', 'skyscraper-b', 'skyscraper-c'];

@@ -51,10 +51,10 @@ class MemoryStorage {
 }
 
 test('Neue Stadtteile: 3 Außenbezirke mit Namen, Fläche und eigener Farbe in Stadtplan und Minimap', () => {
-  assert.equal(DISTRICT_IDS.length, 8);
+  assert.equal(DISTRICT_IDS.length, 9);
   const data = getMinimapData();
   const fills = new Set(data.districts.map((d) => d.fill));
-  assert.equal(fills.size, 8, 'jeder Stadtteil hat eine eigene Kartenfarbe');
+  assert.equal(fills.size, 9, 'jeder Stadtteil hat eine eigene Kartenfarbe');
   for (const id of NEW_DISTRICTS) {
     const def = DISTRICTS[id];
     assert.ok(def.name.length > 3 && def.tagline.length > 3, `${id}: Name/Slogan`);

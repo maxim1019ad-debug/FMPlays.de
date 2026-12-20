@@ -18,10 +18,10 @@ import { computeStealth } from '../police/response';
 import { getRoadGraph } from '../world/roadGraph';
 import { sanitizeSideMissionsSave, SIDE_MISSION_DEFS } from '../sidemissions/sideMissionsData';
 
-test('U-Bahn: zwei Linien mit je 5 bis 6 Stationen auf geschlossenen Rundkursen', () => {
+test('U-Bahn: zwei Linien mit je 5 bis 7 Stationen auf geschlossenen Rundkursen', () => {
   assert.equal(TRAIN_LINES.length, 2);
   for (const line of TRAIN_LINES) {
-    assert.ok(line.route.stations.length >= 5 && line.route.stations.length <= 6, `${line.id}: Stationen ${line.route.stations.length}`);
+    assert.ok(line.route.stations.length >= 5 && line.route.stations.length <= 7, `${line.id}: Stationen ${line.route.stations.length}`);
     assert.ok(line.route.length > 2000);
     const p0 = routePoint(line.route, 0);
     const pEnd = routePoint(line.route, line.route.length);
@@ -48,7 +48,8 @@ test('U-Bahn: zwei Linien mit je 5 bis 6 Stationen auf geschlossenen Rundkursen'
   );
   const u2 = createTrainLines()[1]!;
   assert.equal(u2.id, 'U2');
-  assert.equal(u2.route.stations.length, 6);
+  assert.equal(u2.route.stations.length, 7);
+  assert.ok(u2.route.stations.some((s) => s.name === 'Industrie Ost'), 'U2 hält am Industriegebiet Ost');
   // U2 Innenlinie hat engere Kurven als die U1 Ringlinie.
   assert.ok(routeCurvatureAt(u2.route, u2.route.straight + 10) > 0);
   assert.equal(routeCurvatureAt(u1.route, 10), 0);
