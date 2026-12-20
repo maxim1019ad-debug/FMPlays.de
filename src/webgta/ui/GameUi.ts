@@ -178,6 +178,8 @@ export interface GameUiOptions {
   renderAdventPhone?(): HTMLElement | null;
   /** Handy-App „Feste“ (ab v9.1): Jahreszeiten-Feste rendern. */
   renderFestivalsPhone?(): HTMLElement | null;
+  /** Handy-App „Turniere“ (ab v9.6): Ligen, Tabellen, Pokale rendern. */
+  renderTournamentsPhone?(): HTMLElement | null;
   /** Handy-Karte (ab v6.1): optionale Sammelansicht (grobe Gebiete) an/aus. */
   isCollectionMapOn?(): boolean;
   onToggleCollectionMap?(): void;
@@ -640,6 +642,7 @@ export class GameUi {
       renderCollectionPhone: () => options.renderCollectionPhone?.() ?? null,
       renderAdventPhone: () => options.renderAdventPhone?.() ?? null,
       renderFestivalsPhone: () => options.renderFestivalsPhone?.() ?? null,
+      renderTournamentsPhone: () => options.renderTournamentsPhone?.() ?? null,
       isCollectionMapOn: () => options.isCollectionMapOn?.() === true,
       onToggleCollectionMap: () => options.onToggleCollectionMap?.(),
       getCollectionMapAreas: () => options.getCollectionMapAreas?.() ?? [],
@@ -2137,6 +2140,11 @@ export class GameUi {
   /** Freizeit-Orte (v7.9): Marker auf Minimap und großer Karte. */
   setLeisureMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
     this.hud.setLeisureMarkers(markers);
+  }
+
+  /** Turniere (v9.6): Marker auf Minimap und großer Karte. */
+  setTournamentMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.hud.setTournamentMarkers(markers);
   }
 
   setCityLifeTarget(x: number, z: number, active: boolean, color?: string): void {

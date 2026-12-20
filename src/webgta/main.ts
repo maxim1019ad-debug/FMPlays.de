@@ -91,6 +91,8 @@ import {
 import { MilitarySystem } from './military/MilitarySystem';
 import type { ChristmasSystem } from './christmas/ChristmasSystem';
 import type { FestivalYearSystem } from './festivals/FestivalYearSystem';
+import type { TournamentSystem } from './tournaments/TournamentSystem';
+import { TOURNAMENT_ORDER, TOURNAMENT_VENUES } from './tournaments/tournamentData';
 import {
   CHRISTMAS_ITEMS,
   CHRISTMAS_MARKET,
@@ -1693,6 +1695,7 @@ async function boot(): Promise<void> {
   let heists: HeistsSystem | null = null;
   let christmas: ChristmasSystem | null = null;
   let festivalYear: FestivalYearSystem | null = null;
+  let tournaments: TournamentSystem | null = null;
   let achievements: AchievementManager | null = null;
   let career: CareerSystem | null = null;
   let collections: CollectionsSystem | null = null;
@@ -2246,6 +2249,7 @@ async function boot(): Promise<void> {
       heists?.update(dt);
       christmas?.update(dt);
       festivalYear?.update(dt);
+      tournaments?.update(dt);
       flightSchool?.update(dt);
       airportWorld.update(dt, renderer.dayState.nightFactor);
       // Navigation: Route, 3D-Marker und HUD-Zustand (Story, Missionen, freies Spiel).
@@ -2989,6 +2993,20 @@ async function boot(): Promise<void> {
           icon: m.icon,
           sublabel: m.sublabel,
         })),
+        ...TOURNAMENT_ORDER.map((id) => {
+          const venue = TOURNAMENT_VENUES[id];
+          return {
+            id: `tour-${id}`,
+            title: venue.title,
+            x: venue.x,
+            z: venue.z,
+            color: venue.color,
+            active: false,
+            category: 'turniere' as const,
+            icon: venue.icon,
+            sublabel: 'Turnier',
+          };
+        }),
       ],
     };
   };
@@ -3410,6 +3428,10 @@ async function boot(): Promise<void> {
         color: place.color,
         label: place.title,
       })),
+      tournamentMarkers: TOURNAMENT_ORDER.map((id) => {
+        const venue = TOURNAMENT_VENUES[id];
+        return { x: venue.x, z: venue.z, color: venue.color, label: `Turnier: ${venue.title}` };
+      }),
       packages: KIEZPAKETE.filter((p) => !save.state.pickups.collected.includes(p.id)).map((p) => ({ x: p.x, z: p.z })),
       taxi,
       shifts: shiftMapOverview(save.state.shifts, shifts?.activeId ?? null).map((item) => ({
@@ -3763,6 +3785,7 @@ async function boot(): Promise<void> {
     renderCollectionPhone: () => renderCollectionPhone(save.state),
     renderAdventPhone: () => christmas?.renderAdventPhone() ?? null,
     renderFestivalsPhone: () => festivalYear?.renderPhone() ?? null,
+    renderTournamentsPhone: () => tournaments?.renderPhone() ?? null,
     isCollectionMapOn: () => save.state.collections?.mapView === true,
     onToggleCollectionMap: () => {
       collections?.toggleMapView();
@@ -4355,6 +4378,7 @@ async function boot(): Promise<void> {
         photoMode?.active === true,
       isInside: () => interiors?.isInside === true,
       onPhoneRefresh: () => ui?.phoneUi?.refresh(),
+      onFishCaught: (fish) => tournaments?.recordFishingCatch(fish),
     });
     ui?.setLeisureMarkers(
       LEISURE_PLACES.map((place) => ({ x: place.markerX, z: place.markerZ, color: place.color, label: place.title })),
@@ -4453,6 +4477,8 @@ async function boot(): Promise<void> {
       ui?.openPhone();
     },
     getDay: () => currentDay(),
+    onRangeResult: (state) => tournaments?.recordShootingAttempt(state),
+    getTrophies: () => save.state.tournaments.trophies,
     // Schlafen im Safehouse: Uhrzeit vorspulen (+8 h), Tag bei Mitternacht hochzählen.
     advanceTime: (sleepHours) => {
       const currentDay = Math.floor(elapsedSeconds / 1200) + 1;
@@ -4713,6 +4739,7 @@ async function boot(): Promise<void> {
       }
     },
     onPhoneRefresh: () => ui?.phoneUi?.refresh(),
+    onRaceFinished: ({ trackId, place, timeSec }) => tournaments?.recordRaceResult(trackId, place, timeSec),
     });
   };
 
@@ -5610,7 +5637,30 @@ async function boot(): Promise<void> {
       getHours: () => dayState.timeHours,
       getNightFactor: () => renderer.dayState.nightFactor,
       onPhoneRefresh: () => ui?.phoneUi?.refresh(),
+      onContestWin: (festivalId, timeLeftSec, timeLimitSec) =>
+        tournaments?.recordFestivalContest(festivalId, timeLeftSec, timeLimitSec),
     });
+  };
+
+  // Turniere & Ligen (v9.6): Renn-Meisterschaft, Schießwettbewerb, Angel-Turnier, Fest-Jahreswertung.
+  // Eigener JS-Block, der erst nach „spielbar“ geladen wird.
+  const initTournaments = async (): Promise<void> => {
+    const { TournamentSystem: TournamentSystemRuntime } = await import('./tournaments/TournamentSystem');
+    tournaments = new TournamentSystemRuntime({
+      bus,
+      save,
+      getDay: () => currentDay(),
+      getHours: () => dayState.timeHours,
+      onCashReward: (label, amount) => {
+        if (!Number.isFinite(amount) || amount <= 0) return;
+        player.controller.addCash(amount);
+        save.updatePlayer({ cash: player.controller.cash });
+        bus.emit('onCashTransaction', { label, amount, kind: 'reward' });
+      },
+      onPhoneRefresh: () => ui?.phoneUi?.refresh(),
+      onStartRaceRound: (trackId, rivals) => races?.startChampionshipRace(trackId, rivals) ?? false,
+    });
+    ui?.setTournamentMarkers(tournaments.getMapMarkers());
   };
 
   // Erfolge: leitet sich aus Save-Werten und vorhandenen Events ab, meldet einmalig per Toast.
@@ -6220,6 +6270,7 @@ async function boot(): Promise<void> {
       },
       christmas: christmas?.getDebugState() ?? null,
       festivalYear: festivalYear?.getDebugState() ?? null,
+      tournaments: tournaments?.getDebugState() ?? null,
       races: races?.getDebugState() ?? null,
       weather: {
         kind: renderer.weather.state.kind,
@@ -6445,6 +6496,21 @@ async function boot(): Promise<void> {
         save.updatePlayer({ x: tx, y: ty, z: tz, heading: 0 });
         return true;
       },
+    },
+    tournaments: {
+      getState: () => tournaments?.getDebugState() ?? null,
+      register: (id: 'rennmeisterschaft' | 'schiesswettbewerb' | 'angelturnier' | 'festwertung') =>
+        tournaments?.register(id) ?? false,
+      cancel: (id: 'rennmeisterschaft' | 'schiesswettbewerb' | 'angelturnier' | 'festwertung') =>
+        tournaments?.cancel(id) ?? false,
+      startRace: () => tournaments?.startRaceRound() ?? false,
+      recordRace: (trackId: RaceTrackId, place: number, timeSec: number) => tournaments?.recordRaceResult(trackId, place, timeSec),
+      recordShooting: (hits: number, timeSec: number) => tournaments?.debugRecordShooting(hits, timeSec) ?? false,
+      recordFishing: (name: string, kg: number, cm: number) => tournaments?.recordFishingCatch({ name, kg, cm }),
+      recordFestival: (festivalId: 'fruehlingsfest' | 'sommerfest' | 'erntedank' | 'lichterfest' | 'karneval', timeLeftSec: number) =>
+        tournaments?.debugRecordFestival(festivalId, timeLeftSec) ?? false,
+      settleFishing: () => tournaments?.debugSettleFishing() ?? false,
+      reset: () => tournaments?.debugReset(),
     },
     christmas: {
       getState: () => christmas?.getDebugState() ?? null,
@@ -6830,6 +6896,7 @@ async function boot(): Promise<void> {
     military?.dispose();
     christmas?.dispose();
     festivalYear?.dispose();
+    tournaments = null;
     npcs?.dispose();
     streetTalk?.dispose();
     parachuteLaunch.dispose();
@@ -6905,6 +6972,7 @@ async function boot(): Promise<void> {
         timed('christmas', initChristmas),
         timed('festivalYear', initFestivalYear),
         timed('races', initRaces),
+        timed('tournaments', initTournaments),
         timed('minigames', initMinigames),
       ])
         .then(() => {

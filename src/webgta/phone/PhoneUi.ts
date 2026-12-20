@@ -332,6 +332,8 @@ export interface PhoneUiOptions {
   renderAdventPhone?(): HTMLElement | null;
   /** Feste-App (ab v9.1): Jahreszeiten-Feste und Ankündigung rendern. */
   renderFestivalsPhone?(): HTMLElement | null;
+  /** Turniere-App (ab v9.6): Renn-Meisterschaft, Schießwettbewerb, Angel-Turnier, Festwertung. */
+  renderTournamentsPhone?(): HTMLElement | null;
   /** Karte (ab v6.1): optionale Sammelansicht (grobe Gebiete) an/aus. */
   isCollectionMapOn?(): boolean;
   onToggleCollectionMap?(): void;
@@ -378,6 +380,7 @@ const PHONE_HOME_ORDER: readonly PhoneAppId[] = [
   'album',
   'advent',
   'feste',
+  'turniere',
 ];
 
 export function formatPhoneCash(value: number): string {
@@ -1154,6 +1157,12 @@ export class PhoneUi {
         const festivals = this.opts.renderFestivalsPhone?.() ?? null;
         if (festivals) content.appendChild(festivals);
         else content.appendChild(el('p', 'wg-phone-empty', 'Die Feste sind gerade nicht verfügbar.'));
+        break;
+      }
+      case 'turniere': {
+        const tournaments = this.opts.renderTournamentsPhone?.() ?? null;
+        if (tournaments) content.appendChild(tournaments);
+        else content.appendChild(el('p', 'wg-phone-empty', 'Die Turniere sind gerade nicht verfügbar.'));
         break;
       }
       default:

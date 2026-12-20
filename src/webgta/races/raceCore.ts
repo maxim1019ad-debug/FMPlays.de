@@ -187,6 +187,8 @@ export interface RaceConfig {
   laps: number;
   vehicleChoice: RaceVehicleChoice;
   tournament?: boolean;
+  /** Eigene Gegner (Turniere, ab v9.6): Name, Tempo-Faktor und Fahrzeug. */
+  rivals?: readonly { name: string; pace: number; specId?: string }[];
 }
 
 export interface RaceSplit {
@@ -201,6 +203,8 @@ export interface RaceCompetitor {
   isPlayer: boolean;
   /** Fahrzeug-Spec für KI bzw. gestelltes Auto. */
   specId: string;
+  /** Individuelles KI-Tempo (Turnier-Gegner mit eigenem Können). */
+  pace?: number;
   lap: number;
   nextCheckpoint: number;
   finished: boolean;
@@ -240,12 +244,15 @@ export function createRaceState(config: RaceConfig): RaceState {
       progressM: 0,
     },
   ];
+  const rivals = config.rivals && config.rivals.length > 0 ? config.rivals.slice(0, RACE_AI_COUNT) : null;
   for (let i = 0; i < RACE_AI_COUNT; i += 1) {
+    const rival = rivals?.[i];
     competitors.push({
       id: `ai-${i}`,
-      name: RACE_AI_NAMES[i] ?? `Fahrer ${i + 1}`,
+      name: rival?.name ?? RACE_AI_NAMES[i] ?? `Fahrer ${i + 1}`,
       isPlayer: false,
-      specId: RACE_AI_SPECS[i] ?? 'viperaRS',
+      specId: rival?.specId ?? RACE_AI_SPECS[i] ?? 'viperaRS',
+      pace: rival?.pace,
       lap: 0,
       nextCheckpoint: 0,
       finished: false,

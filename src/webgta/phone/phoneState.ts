@@ -32,6 +32,7 @@ export type PhoneAppId =
   | 'advent'
   | 'daily'
   | 'feste'
+  | 'turniere'
   | 'home';
 
 export interface PhoneAppDef {
@@ -64,6 +65,7 @@ export const PHONE_APPS: readonly PhoneAppDef[] = [
   { id: 'advent', label: 'Adventskalender', hint: '24 Türchen', icon: '🎄', accent: '#ff5a4a' },
   { id: 'daily', label: 'Tagesaufgaben', hint: '3 Aufgaben täglich', icon: '✓', accent: '#7dffb2' },
   { id: 'feste', label: 'Feste', hint: 'Jahreszeiten-Feste', icon: '🎪', accent: '#ff8ec7' },
+  { id: 'turniere', label: 'Turniere', hint: 'Ligen & Pokale', icon: '🏆', accent: '#ffd23f' },
   { id: 'home', label: 'Wohnung', hint: 'Miete, Möbel, Umzug', icon: '⌂', accent: '#ffb86b' },
 ];
 

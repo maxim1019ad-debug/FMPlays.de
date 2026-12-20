@@ -283,6 +283,7 @@ export class PauseMap {
       this.minimap.setGarages(model.garages);
       this.minimap.setJobMarkers(model.markers);
       this.minimap.setLeisureMarkers(model.leisureMarkers ?? []);
+      this.minimap.setTournamentMarkers(model.tournamentMarkers ?? []);
       this.minimap.setMultiplayerMarkers(model.multiplayerMarkers ?? []);
       this.minimap.setPackages(model.packages);
       this.renderShiftJobs(model.shifts ?? []);

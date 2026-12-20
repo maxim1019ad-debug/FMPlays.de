@@ -43,6 +43,8 @@ export interface PauseMapModel {
   markers: readonly PauseMapMarker[];
   /** Freizeit-Orte (v7.9): eigene Kartenebene „Freizeit“. */
   leisureMarkers?: readonly PauseMapMarker[];
+  /** Turniere (v9.6): eigene Kartenebene „Turniere“. */
+  tournamentMarkers?: readonly PauseMapMarker[];
   /** Multiplayer: Positionen anderer Spieler (Crew-Farbe). */
   multiplayerMarkers?: readonly PauseMapMarker[];
   packages: readonly { x: number; z: number }[];

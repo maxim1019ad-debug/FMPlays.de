@@ -15,7 +15,8 @@ export type MapFilterId =
   | 'homes'
   | 'gangs'
   | 'police'
-  | 'industrie';
+  | 'industrie'
+  | 'turniere';
 
 export interface MapFilterDef {
   id: MapFilterId;
@@ -24,7 +25,7 @@ export interface MapFilterDef {
   icon: string;
   color: string;
   /** Eigene Form im Farbenblind-Modus (nicht nur Farbe, ab v8.5). */
-  colorblindShape: 'square' | 'diamond' | 'flag' | 'circle' | 'star' | 'cross' | 'triangle' | 'house' | 'chevron' | 'shield' | 'hex';
+  colorblindShape: 'square' | 'diamond' | 'flag' | 'circle' | 'star' | 'cross' | 'triangle' | 'house' | 'chevron' | 'shield' | 'hex' | 'pentagon';
   /** Kontrastreichere Ersatzfarbe für den Farbenblind-Modus. */
   colorblindColor: string;
 }
@@ -42,6 +43,7 @@ export const MAP_FILTER_DEFS: readonly MapFilterDef[] = [
   { id: 'gangs', label: 'Banden', icon: '⚔', color: '#ff8a3d', colorblindShape: 'chevron', colorblindColor: '#d55e00' },
   { id: 'police', label: 'Polizei', icon: '★', color: '#4f8cff', colorblindShape: 'shield', colorblindColor: '#0072b2' },
   { id: 'industrie', label: 'Industrie', icon: '⚙', color: '#ff8a3d', colorblindShape: 'hex', colorblindColor: '#8c564b' },
+  { id: 'turniere', label: 'Turniere', icon: '🏆', color: '#ffd23f', colorblindShape: 'pentagon', colorblindColor: '#e6a100' },
 ];
 
 /** Symbol und Farbe eines Kartenfilters – im Farbenblind-Modus mit eigener Form und Palette. */
@@ -71,6 +73,7 @@ export function defaultMapFilters(): MapFilterState {
     gangs: true,
     police: true,
     industrie: true,
+    turniere: true,
   };
 }
 

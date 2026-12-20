@@ -190,6 +190,11 @@ import {
   type RacesSave,
 } from '../races/raceData';
 import {
+  createDefaultTournamentsSave,
+  sanitizeTournamentsSave,
+  type TournamentsSave,
+} from '../tournaments/tournamentData';
+import {
   createDefaultFenceSave,
   sanitizeFenceSave,
   type FenceSave,
@@ -813,6 +818,8 @@ export interface GameSave {
   leisure: LeisureSave;
   /** Industriegebiet Ost (additiv, ab v8.8): Schicht, Überfall, Gabelstapler-Aufgabe. */
   industrie: IndustrySave;
+  /** Turniere & Ligen (additiv, ab v9.6): Meisterschaft, Schießen, Angeln, Festwertung, Pokale. */
+  tournaments: TournamentsSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -1214,6 +1221,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     workshopBusiness: createDefaultWorkshopBusinessSave(),
     leisure: createDefaultLeisureSave(),
     industrie: createDefaultIndustrySave(),
+    tournaments: createDefaultTournamentsSave(),
   };
 }
 
@@ -1592,6 +1600,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const industrie: IndustrySave = sanitizeIndustrySave(root.industrie);
   // Tagesaufgaben (additiv, ab v9.1): alte Spielstände starten mit leeren Standardwerten.
   const dailyTasks: DailyTasksSave = sanitizeDailyTasksSave(root.dailyTasks);
+  // Turniere & Ligen (additiv, ab v9.6): alte Spielstände starten mit leeren Turnierdaten.
+  const tournaments: TournamentsSave = sanitizeTournamentsSave(root.tournaments);
 
   // Unbekannte Felder aus dem Spielstand erhalten (Pflicht-Migration / Vorwärtskompatibilität).
   return {
@@ -1648,6 +1658,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     workshopBusiness,
     leisure,
     industrie,
+    tournaments,
   };
 }
 
@@ -2788,6 +2799,11 @@ export class SaveManager {
   /** Straßenrennen (v6.3) additiv aktualisieren (Bestzeiten, Siege, Turniere, Freischaltung). */
   updateRaces(races: RacesSave): void {
     this.current.races = sanitizeRacesSave(races);
+  }
+
+  /** Turniere & Ligen (v9.6) additiv aktualisieren (Anmeldung, Tabellen, Pokale). */
+  updateTournaments(tournaments: TournamentsSave): void {
+    this.current.tournaments = sanitizeTournamentsSave(tournaments);
   }
 
   /** Markiert einen Karriere-Erfolg als freigeschaltet. true, wenn er neu war. */

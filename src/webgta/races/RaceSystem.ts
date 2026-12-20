@@ -61,6 +61,13 @@ export interface RaceSystemOptions {
   /** Schaltet ein Fahrzeug in die Garage frei (Turnier-Belohnung). */
   onUnlockVehicle(specId: string): void;
   onPhoneRefresh?(): void;
+  /** Meldet jedes beendete Rennen (auch für die Turnier-Meisterschaft, ab v9.6). */
+  onRaceFinished?(info: {
+    trackId: RaceTrackId;
+    results: RaceResultRow[];
+    place: number;
+    timeSec: number;
+  }): void;
 }
 
 interface StartMarker {
@@ -481,6 +488,26 @@ export class RaceSystem {
     });
   }
 
+  /**
+   * Startet ein Meisterschaftsrennen mit eigenen Gegnern (Turnier-App, ab v9.6).
+   * Läuft wie ein normales Einzelrennen, das Ergebnis geht an onRaceFinished.
+   */
+  startChampionshipRace(
+    trackId: RaceTrackId,
+    rivals: readonly { name: string; pace: number; specId?: string }[],
+  ): boolean {
+    const def = RACE_TRACK_DEFS[trackId];
+    if (!def) return false;
+    return this.startRaceInternal({
+      trackId,
+      difficulty: 'normal',
+      laps: def.defaultLaps,
+      vehicleChoice: 'provided',
+      tournament: false,
+      rivals,
+    });
+  }
+
   /** Startet ein Turnier über alle sechs Strecken (ab Track 1 der Reihenfolge). */
   startTournament(): boolean {
     if (this.disposed || this.isActive()) return false;
@@ -827,7 +854,7 @@ export class RaceSystem {
         entry: aiEntry,
         dist: -pose.back,
         speed: 0,
-        pace: RACE_AI_PACE[i - 1] ?? 0.92,
+        pace: comp.pace ?? RACE_AI_PACE[i - 1] ?? 0.92,
         laneOffset,
         finished: false,
       });
@@ -971,6 +998,7 @@ export class RaceSystem {
     }
     this.opts.save.save('mission');
     this.opts.onPhoneRefresh?.();
+    this.opts.onRaceFinished?.({ trackId: state.trackId, results, place, timeSec });
 
     this.finishInfo = {
       trackId: state.trackId,

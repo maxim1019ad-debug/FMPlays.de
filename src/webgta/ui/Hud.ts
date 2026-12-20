@@ -913,6 +913,12 @@ export class Hud {
     this.bigMap.setLeisureMarkers(markers);
   }
 
+  /** Turniere (v9.6): gleiche Marker auf Minimap und großer Karte. */
+  setTournamentMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.minimap.setTournamentMarkers(markers);
+    this.bigMap.setTournamentMarkers(markers);
+  }
+
   setCityLifeTarget(x: number, z: number, active: boolean, color = '#ff5a5a'): void {
     this.minimap.setCityLifeTarget(x, z, active, color);
     this.bigMap.setCityLifeTarget(x, z, active, color);

@@ -20,6 +20,7 @@ import {
   type ShootingRangeState,
 } from '../player/shootingRange';
 import type { SaveManager } from '../save/SaveManager';
+import { RACE_TROPHY_ID } from '../tournaments/tournamentData';
 import { AMMO_MACHINE_PRICE } from './shopData';
 import {
   chooseDialogueOption,
@@ -192,6 +193,10 @@ export interface InteriorsOptions {
   openPhoneApp?: (app: 'missions') => void;
   /** Wohnungsalltag (ab v9.3): aktueller Spieltag und Uhrzeit. */
   getDay?: () => number;
+  /** Schießstand-Ergebnis (für den Schießwettbewerb, ab v9.6). */
+  onRangeResult?: (state: ShootingRangeState) => void;
+  /** Gewonnene Pokale (werden in der Wohnung ausgestellt, ab v9.6). */
+  getTrophies?: () => readonly string[];
 }
 
 interface RoomPalette {
@@ -2915,6 +2920,7 @@ export class Interiors {
     this.rangeDomKey = '';
     this.updateRangeHud();
     this.opts.audio.playPickup();
+    this.opts.onRangeResult?.(state);
   }
 
   // ------------------------------------------------------------ Übergang
@@ -3262,6 +3268,7 @@ export class Interiors {
       this.safehouseBuilt.set(def.id, built);
     }
     this.syncSafehouseFurniture(built, def, this.opts.save.getFurnitureLayout(def.id));
+    this.syncTournamentTrophies(built, def);
     this.currentDef = null;
     this.currentSafehouseDef = def;
     this.selectedFurnitureId = null;
@@ -3298,6 +3305,36 @@ export class Interiors {
     this.bannerSubEl.textContent = `${def.district} · Deine Wohnung · Auto-Speicher`;
     this.bannerEl.hidden = false;
     this.hideHint();
+  }
+
+  /** Stellt gewonnene Turnier-Pokale sichtbar in der Wohnung auf (ab v9.6). */
+  private syncTournamentTrophies(built: BuiltSafehouse, def: SafehouseDef): void {
+    const old = built.scene.getObjectByName('TournamentTrophies');
+    if (old) built.scene.remove(old);
+    const trophies = this.opts.getTrophies?.() ?? [];
+    if (!trophies.includes(RACE_TROPHY_ID)) return;
+    const group = new THREE.Group();
+    group.name = 'TournamentTrophies';
+    const gold = new THREE.MeshStandardMaterial({ color: 0xffd23f, roughness: 0.25, metalness: 0.85 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x2a2320, roughness: 0.6, metalness: 0.3 });
+    const base = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.1, 0.42), dark);
+    base.position.y = 0.05;
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 0.22, 12), gold);
+    stem.position.y = 0.21;
+    const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.09, 0.3, 16), gold);
+    cup.position.y = 0.46;
+    const handleL = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.025, 8, 16), gold);
+    handleL.position.set(-0.2, 0.48, 0);
+    const handleR = handleL.clone();
+    handleR.position.x = 0.2;
+    const plaque = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.07, 0.02), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4, metalness: 0.2 }));
+    plaque.position.set(0, 0.05, 0.22);
+    group.add(base, stem, cup, handleL, handleR, plaque);
+    const x = def.width / 2 - 1.1;
+    const z = -def.depth / 2 + 0.85;
+    group.position.set(x, 0, z);
+    group.rotation.y = -Math.PI / 2;
+    built.scene.add(group);
   }
 
   private performLeaveSafehouse(def: SafehouseDef, playSound: boolean): void {

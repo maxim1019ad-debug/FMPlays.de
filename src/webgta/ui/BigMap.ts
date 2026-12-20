@@ -176,6 +176,10 @@ export class BigMap {
     this.minimap.setLeisureMarkers(markers);
   }
 
+  setTournamentMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.minimap.setTournamentMarkers(markers);
+  }
+
   setCityLifeTarget(x: number, z: number, active: boolean, color = '#ff5a5a'): void {
     this.minimap.setCityLifeTarget(x, z, active, color);
   }

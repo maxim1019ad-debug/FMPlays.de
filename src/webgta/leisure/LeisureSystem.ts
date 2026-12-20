@@ -68,6 +68,8 @@ export interface LeisureSystemOptions {
   isBlocked: () => boolean;
   isInside: () => boolean;
   onPhoneRefresh?: () => void;
+  /** Jeder gefangene Fisch (für das Angel-Turnier, ab v9.6). */
+  onFishCaught?: (fish: FishCatch) => void;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -487,6 +489,7 @@ export class LeisureSystem {
         durationMs: 2600,
       });
       this.o.onPhoneRefresh?.();
+      this.o.onFishCaught?.(res.fish);
     } else if (res.result === 'tooEarly') {
       this.fishingMessage = 'Zu früh gezogen – der Fisch hat sich erschreckt. Wirf nochmal aus.';
       this.o.audio.playUiClick(340);

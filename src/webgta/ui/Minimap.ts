@@ -117,6 +117,7 @@ export class Minimap {
   private jobTargetColor = '#5cffa8';
   private cityLifeMarkers: readonly { x: number; z: number; color: string; label: string }[] = [];
   private leisureMarkers: readonly { x: number; z: number; color: string; label: string }[] = [];
+  private tournamentMarkers: readonly { x: number; z: number; color: string; label: string }[] = [];
   private cityLifeTargetActive = false;
   private cityLifeTargetX = 0;
   private cityLifeTargetZ = 0;
@@ -312,6 +313,12 @@ export class Minimap {
     this.dirty = true;
   }
 
+  /** Turniere (v9.6): Renn-Meisterschaft, Schießstand, Angel-Turnier, Festwertung. */
+  setTournamentMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.tournamentMarkers = markers;
+    this.dirty = true;
+  }
+
   /** Stadtleben: aktives Event-Ziel (am Rand geklemmt). */
   setCityLifeTarget(x: number, z: number, active: boolean, color = '#ff5a5a'): void {
     if (
@@ -468,6 +475,9 @@ export class Minimap {
     }
     for (const marker of this.leisureMarkers) {
       push({ label: marker.label, x: marker.x, z: marker.z, category: 'leisure', icon: '⚽', color: marker.color, sublabel: 'Freizeit' });
+    }
+    for (const marker of this.tournamentMarkers) {
+      push({ label: marker.label, x: marker.x, z: marker.z, category: 'turniere', icon: '🏆', color: marker.color, sublabel: 'Turnier' });
     }
     this.packages.forEach((paket, index) => {
       push({ label: `Kiezpaket ${index + 1}`, x: paket.x, z: paket.z, category: 'collect', icon: '●', color: '#7dffb2', sublabel: 'Sammeln' });
@@ -901,6 +911,14 @@ export class Minimap {
       this.drawMarker(ctx, px, py, 4.0, 'circle', marker.color, 'rgba(10, 6, 20, 0.95)', 1.6);
     }
 
+    // Turniere (v9.6): Renn-Meisterschaft, Schießstand, Angel-Turnier, Festwertung.
+    for (const marker of this.filters.turniere ? this.tournamentMarkers : []) {
+      const px = sx(marker.x);
+      const py = sy(marker.z);
+      if (px < 6 || py < 6 || px > size - 6 || py > size - 6) continue;
+      this.drawMarker(ctx, px, py, 4.4, 'pentagon', marker.color, 'rgba(18, 12, 4, 0.95)', 1.7);
+    }
+
     // Stadtleben: Stunt-Rampen und Event-Orte (kleine Punkte)
     for (const marker of this.filters.collect ? this.cityLifeMarkers : []) {
       const px = sx(marker.x);
@@ -1323,7 +1341,7 @@ export class Minimap {
     x: number,
     y: number,
     half: number,
-    shape: 'diamond' | 'square' | 'triangle' | 'circle' | 'cross' | 'star' | 'hex',
+    shape: 'diamond' | 'square' | 'triangle' | 'circle' | 'cross' | 'star' | 'hex' | 'pentagon',
     fill: string,
     stroke: string,
     lineWidth: number,
@@ -1361,6 +1379,15 @@ export class Minimap {
         const angle = (Math.PI / 3) * i - Math.PI / 2;
         const px = x + Math.cos(angle) * half * 1.1;
         const py = y + Math.sin(angle) * half * 1.1;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+    } else if (shape === 'pentagon') {
+      for (let i = 0; i < 5; i += 1) {
+        const angle = (Math.PI * 2 / 5) * i - Math.PI / 2;
+        const px = x + Math.cos(angle) * half * 1.15;
+        const py = y + Math.sin(angle) * half * 1.15;
         if (i === 0) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       }

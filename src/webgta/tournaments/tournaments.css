@@ -1,0 +1,169 @@
+/* Turniere & Ligen (v9.6): Handy-App „Turniere“ */
+.wg-tournament-phone {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wg-tournament-head {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wg-tournament-head__title {
+  font-size: 16px;
+  color: #fff4d6;
+}
+
+.wg-tournament-head__meta {
+  font-size: 11.5px;
+  color: #b9c9e2;
+}
+
+.wg-tournament-note {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #b9c9e2;
+}
+
+.wg-tournament-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--tournament-accent, #ffd23f) 55%, transparent);
+  background: linear-gradient(180deg, rgba(34, 38, 58, 0.78), rgba(18, 20, 32, 0.72));
+}
+
+.wg-tournament-card__top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wg-tournament-card__title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.wg-tournament-card__icon {
+  font-size: 18px;
+}
+
+.wg-tournament-card__title {
+  font-size: 14px;
+  color: #fff4d6;
+}
+
+.wg-tournament-card__status {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--tournament-accent, #ffd23f);
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, var(--tournament-accent, #ffd23f) 45%, transparent);
+  background: rgba(0, 0, 0, 0.25);
+}
+
+.wg-tournament-card__place {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: #d3dcec;
+}
+
+.wg-tournament-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wg-tournament-btn {
+  padding: 6px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e9f1ff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.wg-tournament-btn.is-primary {
+  border-color: var(--tournament-accent, #ffd23f);
+  background: color-mix(in srgb, var(--tournament-accent, #ffd23f) 28%, rgba(0, 0, 0, 0.35));
+  color: #fff8e0;
+}
+
+.wg-tournament-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.wg-tournament-progress,
+.wg-tournament-table {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.wg-tournament-subtitle {
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #9fb4d0;
+}
+
+.wg-tournament-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: #c8d4e6;
+}
+
+.wg-tournament-row.is-done {
+  color: #9dffc4;
+}
+
+.wg-tournament-row__value {
+  text-align: right;
+}
+
+.wg-tournament-table__row {
+  display: grid;
+  grid-template-columns: 22px 1fr auto;
+  gap: 6px;
+  align-items: baseline;
+  font-size: 11.5px;
+  color: #c8d4e6;
+}
+
+.wg-tournament-table__row.is-player {
+  color: #ffe9a8;
+  font-weight: 700;
+}
+
+.wg-tournament-table__points {
+  text-align: right;
+}
+
+.wg-tournament-trophy {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 210, 63, 0.6);
+  background: rgba(255, 210, 63, 0.12);
+  color: #ffe9a8;
+  font-size: 12px;
+  font-weight: 700;
+}

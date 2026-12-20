@@ -51,6 +51,8 @@ export interface FestivalYearOptions {
   getHours: () => number;
   getNightFactor: () => number;
   onPhoneRefresh?: () => void;
+  /** Gewonnener Fest-Wettbewerb (für die Fest-Jahreswertung, ab v9.6). */
+  onContestWin?: (festivalId: SeasonalFestivalId, timeLeftSec: number, timeLimitSec: number) => void;
 }
 
 interface NearStation {
@@ -478,6 +480,7 @@ export class FestivalYearSystem {
   }
 
   private finishContest(festival: FestivalDef, success: boolean): void {
+    const timeLeftSec = this.contest?.timeLeft ?? 0;
     this.contest = null;
     this.contestFestivalId = null;
     if (!success) {
@@ -503,6 +506,7 @@ export class FestivalYearSystem {
       durationMs: 3600,
     });
     if (result.achievementUnlocked) this.announceAchievement();
+    this.opts.onContestWin?.(festival.id, timeLeftSec, festival.contest.timeLimitSec);
     this.playChime('complete');
     this.updateHud();
     this.opts.onPhoneRefresh?.();
