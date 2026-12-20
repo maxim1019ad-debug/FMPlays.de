@@ -11,6 +11,8 @@ import { LaneNavigator } from './laneNav';
 import { PedestrianSim, type Pedestrian } from './pedestrianSim';
 import { PedestrianVisuals } from './pedestrianVisuals';
 import { CarSim, type NpcCar } from './trafficSim';
+import { ConstructionVisuals, DriverLookVisuals } from './streetPropsVisuals';
+import { TOW_BROKEN_RANGE } from './trafficLife';
 import {
   TRAFFIC_CAR_KINDS,
   TRAFFIC_CAR_SPECS,
@@ -36,6 +38,8 @@ export interface TrafficSystemOptions {
   /** Optional: Ziel-Register des Spieler-/Waffen-Moduls (player.targets) für Treffer auf NPCs. */
   targets?: Pick<TargetRegistry, 'register' | 'unregister'> | null;
   seed?: number;
+  /** Unfall des Spielerautos mit NPC-Auto (Polizei rufen bei zu schnell/gerammt). */
+  onAccident?: (x: number, z: number, severe: boolean) => void;
 }
 
 /** Rückgabe beim Kavern eines NPC-Autos (für das Spieler-/Fahrzeug-Modul). */
@@ -61,6 +65,11 @@ export interface TrafficDebugState {
   driving: number;
   fleeing: number;
   wrecks: number;
+  broken: number;
+  rush: boolean;
+  densityMul: number;
+  construction: string | null;
+  busStops: number;
   pedsWalking: number;
   pedsFleeing: number;
   pedsDown: number;
@@ -82,6 +91,8 @@ export class TrafficSystem implements TrafficEventSink {
   readonly pedestrians: PedestrianSim;
   private readonly carVisuals = new CarVisuals();
   private readonly pedVisuals = new PedestrianVisuals();
+  private readonly constructionVisuals = new ConstructionVisuals();
+  private readonly driverVisuals = new DriverLookVisuals();
   private readonly vfx: VfxSystem | null;
   private readonly bus: EventBus<WebGtaEvents> | null;
   private readonly bridge: TrafficPlayerBridge | null;
@@ -101,6 +112,7 @@ export class TrafficSystem implements TrafficEventSink {
   private focusX = 0;
   private focusZ = 0;
   private honkCount = 0;
+  private busStopCount = 0;
   private eventCounter = 0;
   private fxTimer = 0;
   private fxTick = 0;
@@ -119,6 +131,7 @@ export class TrafficSystem implements TrafficEventSink {
 
     const seed = options.seed ?? 20261;
     this.cars = new CarSim(options.graph, this.navigator, seed, this);
+    if (options.onAccident) this.cars.onPlayerAccident = options.onAccident;
     this.pedestrians = new PedestrianSim(seed + 17, this);
     // Preset-Grenze sofort anwenden (sonst gilt bis zum ersten Preset-Wechsel die Pool-Grenze 52/110).
     this.cars.setLimit(this.cfg.maxCars, this.focusX, this.focusZ);
@@ -137,6 +150,8 @@ export class TrafficSystem implements TrafficEventSink {
 
     this.root.add(this.carVisuals.root);
     this.root.add(this.pedVisuals.root);
+    this.root.add(this.constructionVisuals.root);
+    this.root.add(this.driverVisuals.root);
     options.scene.add(this.root);
     this.applyPresetVisuals();
     this.setupTargets();
@@ -309,6 +324,25 @@ export class TrafficSystem implements TrafficEventSink {
     this.cars.setWeatherWetness(wetness);
   }
 
+  /** Uhrzeit für Stoßzeiten (Stau) weitergeben. */
+  setTimeOfDay(hours: number): void {
+    this.cars.setTimeOfDay(hours);
+  }
+
+  /** Liegengebliebenes NPC-Auto in Reichweite? (fürs Abschleppen) */
+  hasBrokenCarNear(x: number, z: number, range = TOW_BROKEN_RANGE): boolean {
+    return this.cars.hasBrokenCarNear(x, z, range);
+  }
+
+  /** Liegengebliebenes NPC-Auto abschleppen (gibt Fahrzeuginfo + Prämie). */
+  towBrokenVehicleNear(
+    x: number,
+    z: number,
+    range = TOW_BROKEN_RANGE,
+  ): { id: string; kind: TrafficCarKind; label: string; x: number; z: number; reward: number } | null {
+    return this.cars.towBrokenVehicleNear(x, z, range);
+  }
+
   // ------------------------------------------------------------------ Simulation (fester Schritt)
 
   fixedUpdate(dt: number): void {
@@ -335,6 +369,9 @@ export class TrafficSystem implements TrafficEventSink {
     const camZ = this.camera ? this.camera.position.z : this.focusZ;
     this.carVisuals.update(this.cars.cars, camX, camZ, this.cfg.carFarLod);
     this.pedVisuals.update(this.pedestrians.peds, this.focusX, this.focusZ, this.cfg.pedDrawDistance);
+    const site = this.cars.activeConstruction;
+    this.constructionVisuals.update(site ? site.id : null, this.time, camX, camZ, this.preset === 'low' ? 130 : 185);
+    this.driverVisuals.update(this.cars.cars, this.time, camX, camZ, this.preset === 'low' ? 55 : 85);
     this.syncTargets();
     this.updateVfx(safeDt);
   }
@@ -385,6 +422,13 @@ export class TrafficSystem implements TrafficEventSink {
           );
         }
       }
+      if (car.state === 'broken' && (this.fxTick + car.slot) % 9 === 0) {
+        // Liegengebliebener Wagen: leichter Qualm aus der Motorhaube.
+        vfx.spawnSmoke(
+          { x: car.x + fx * car.spec.length * 0.4, y: car.spec.height * 0.7, z: car.z + fz * car.spec.length * 0.4 },
+          { count: 1, size: 0.9, life: 1.3, rise: 1.1, speed: 0.35, brightness: 0.35, color: [0.32, 0.32, 0.34] },
+        );
+      }
       if (car.state === 'breakout' && car.speed > 3.5) {
         // Reifenqualm beim Ausbrechen.
         vfx.spawnTireSmoke(
@@ -424,6 +468,17 @@ export class TrafficSystem implements TrafficEventSink {
 
   carHonk(_x: number, _z: number): void {
     this.honkCount += 1;
+  }
+
+  busStop(carId: string, stopId: string, x: number, z: number, alighted: number, boarded: number): void {
+    this.busStopCount += 1;
+    // Wartende Fußgänger an der Haltestelle einsteigen lassen (verschwinden aus der Simulation).
+    for (let i = 0; i < boarded; i += 1) {
+      if (!this.pedestrians.boardAt(x, z, 7)) break;
+    }
+    void carId;
+    void stopId;
+    void alighted;
   }
 
   pedHit(pedId: string, x: number, z: number, dirX: number, dirZ: number, severe: boolean, amount: number): void {
@@ -622,12 +677,14 @@ export class TrafficSystem implements TrafficEventSink {
     let driving = 0;
     let fleeing = 0;
     let wrecks = 0;
+    let broken = 0;
     const nearCars: TrafficDebugState['nearCars'] = [];
     for (const car of this.cars.cars) {
       if (!car.active) continue;
       if (car.state === 'drive' || car.state === 'breakout') driving += 1;
       else if (car.state === 'flee') fleeing += 1;
       else if (car.state === 'wreck') wrecks += 1;
+      else if (car.state === 'broken') broken += 1;
     }
     for (const car of this.cars.cars) {
       if (!car.active) continue;
@@ -660,6 +717,11 @@ export class TrafficSystem implements TrafficEventSink {
       driving,
       fleeing,
       wrecks,
+      broken,
+      rush: this.cars.rushInfo.rush,
+      densityMul: this.cars.rushInfo.densityMul,
+      construction: this.cars.activeConstruction ? this.cars.activeConstruction.id : null,
+      busStops: this.busStopCount,
       pedsWalking,
       pedsFleeing,
       pedsDown,
@@ -684,6 +746,8 @@ export class TrafficSystem implements TrafficEventSink {
     }
     this.carVisuals.dispose();
     this.pedVisuals.dispose();
+    this.constructionVisuals.dispose();
+    this.driverVisuals.dispose();
     this.root.removeFromParent();
     this.root.clear();
   }

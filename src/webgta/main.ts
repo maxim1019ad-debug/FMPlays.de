@@ -798,6 +798,10 @@ async function boot(): Promise<void> {
     preset: renderer.preset.name,
     camera: renderer.camera,
     targets: player.targets,
+    // Unfall mit NPC-Auto: bei zu schnellem Fahren oder Rempler kommt ein Streifenwagen.
+    onAccident: (x, z, severe) => {
+      police.reportAccident(x, z, severe);
+    },
     player: {
       getPlayerVehicle: () => {
         const active = vehicles.manager.active;
@@ -1229,6 +1233,7 @@ async function boot(): Promise<void> {
   refreshVehicleColliders();
   let vehicleColliderTimer = 0;
   let busBoardTimer = 0;
+  let towBrokenTimer = 0;
   // Radlader-Kisten auf der Baustelle im Kronenviertel (Block 13,1).
   const loaderCarry = new LoaderCarrySystem({
     scene: renderer.scene,
@@ -1343,7 +1348,31 @@ async function boot(): Promise<void> {
       airwater?.fixedUpdate(dt);
       military?.fixedUpdate(dt);
       police.fixedUpdate(dt);
+      traffic.setTimeOfDay(hours);
       traffic.fixedUpdate(dt);
+      // Liegengebliebene Autos (Unfall/Panne): anhalten, kurz warten, dann für Geld abschleppen.
+      {
+        const towCar = vehicles.manager.active;
+        const tp = towCar && !towCar.physics.destroyed ? towCar.physics : null;
+        if (tp && Math.abs(tp.speed) <= 1.2 && traffic.hasBrokenCarNear(tp.x, tp.z, 7)) {
+          towBrokenTimer += dt;
+          if (towBrokenTimer >= 1.4) {
+            towBrokenTimer = 0;
+            const towed = traffic.towBrokenVehicleNear(tp.x, tp.z, 7.5);
+            if (towed) {
+              player.controller.addCash(towed.reward);
+              bus.emit('onCashTransaction', { label: `Abschleppen: ${towed.label}`, amount: towed.reward, kind: 'reward' });
+              bus.emit('onNotification', {
+                text: `Pannenfahrzeug abgeschleppt (+${towed.reward} $)`,
+                tone: 'success',
+                durationMs: 2400,
+              });
+            }
+          }
+        } else {
+          towBrokenTimer = 0;
+        }
+      }
       loaderCarry.fixedUpdate(dt, vehicles.manager.active, traffic);
       // Schwere Nutzfahrzeuge räumen leichte Deko ohne Tempo-Verlust um.
       {

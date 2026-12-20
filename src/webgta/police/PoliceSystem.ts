@@ -481,6 +481,9 @@ export class PoliceSystem {
 
   private spawnTimer = 0;
   private officerSpawnTimer = 0;
+  private accidentPointX = 0;
+  private accidentPointZ = 0;
+  private accidentResponseTimer = 0;
   private bustedTimer = 0;
   private bustedDuration = BUSTED_DURATION;
   private bustedArmed = false;
@@ -622,6 +625,35 @@ export class PoliceSystem {
     this.wantedSystem.addHeat(heat, CRIME_REASON[kind]);
     if (kind === 'officerHit' || kind === 'policeAttacked' || kind === 'policeCarStolen') {
       this.audio?.playUiClick(260);
+    }
+  }
+
+  /**
+   * Verkehrsunfall des Spielers (zu schnell oder gerammt): ein Streifenwagen fährt zur Unfallstelle.
+   * Leichte Fahndungshitze, damit die Streife auch ohne Stern startet.
+   */
+  reportAccident(x: number, z: number, severe = false): void {
+    if (this.disposed || this.storyWorld) return;
+    this.accidentPointX = x;
+    this.accidentPointZ = z;
+    this.accidentResponseTimer = 16;
+    if (this.time - this.crimeTimes.accident >= CRIME_COOLDOWN.accident) {
+      this.crimeTimes.accident = this.time;
+      this.wantedSystem.addHeat((severe ? 4 : 2.5) * this.wantedHeatScale, 'Verkehrsunfall');
+    }
+    let nearby = false;
+    for (let i = 0; i < this.cars.length; i += 1) {
+      const car = this.cars[i]!;
+      if (!car.active || (car.mode !== 'patrol' && car.mode !== 'pursue')) continue;
+      const dx = car.physics.x - x;
+      const dz = car.physics.z - z;
+      if (dx * dx + dz * dz < 90 * 90) {
+        nearby = true;
+        break;
+      }
+    }
+    if (!nearby && this.wantedSystem.level === 0) {
+      this.spawnPatrolOrPursuit('patrol');
     }
   }
 
@@ -1040,6 +1072,7 @@ export class PoliceSystem {
     if (this.disposed) return;
     const step = Math.min(Math.max(dt, 0.0001), 0.05);
     this.refreshPose();
+    if (this.accidentResponseTimer > 0) this.accidentResponseTimer -= step;
 
     for (let i = 0; i < this.cars.length; i += 1) {
       const car = this.cars[i]!;
@@ -1385,6 +1418,27 @@ export class PoliceSystem {
 
   private thinkPatrol(car: PoliceCar): void {
     const p = car.physics;
+    // Unfallstelle anfahren (Streifenwagen kommt zum Unfall).
+    if (this.accidentResponseTimer > 0) {
+      const dx = this.accidentPointX - p.x;
+      const dz = this.accidentPointZ - p.z;
+      const dist = Math.hypot(dx, dz);
+      const input = car.input;
+      const res = steeringToTarget(p.heading, p.x, p.z, this.accidentPointX, this.accidentPointZ);
+      if (dist < 11) {
+        input.steer = p.speed > 4 ? res.steer * 0.5 : res.steer;
+        input.throttle = 0;
+        input.brake = p.vLong > 2.5 ? 1 : 0;
+        input.handbrake = p.vLong <= 2.5;
+      } else {
+        input.steer = res.steer;
+        input.throttle = dist > 30 ? 1 : 0.65;
+        input.brake = 0;
+        input.handbrake = false;
+      }
+      this.applySeparation(car);
+      return;
+    }
     if (!car.lane || car.laneWp >= car.lane.waypoints.length) {
       let next: Lane | null = null;
       if (car.lane) {

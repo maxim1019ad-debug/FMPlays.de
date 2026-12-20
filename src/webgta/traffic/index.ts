@@ -34,4 +34,11 @@ export type {
   PedLook,
 } from './trafficTypes';
 export type { NpcCar, CarState } from './trafficSim';
+export {
+  BUS_STOPS,
+  CONSTRUCTION_SITES,
+  activeConstructionSite,
+  evadeDecision,
+  rushHourInfo,
+} from './trafficLife';
 export type { Pedestrian, PedState } from './pedestrianSim';

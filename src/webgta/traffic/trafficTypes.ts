@@ -476,6 +476,8 @@ export interface TrafficEventSink {
   carExplode(carId: string, x: number, z: number): void;
   carHonk(x: number, z: number): void;
   pedHit(pedId: string, x: number, z: number, dirX: number, dirZ: number, severe: boolean, amount: number): void;
+  /** NPC-Bus hält an einer Haltestelle und lässt Fahrgäste aus-/einsteigen. */
+  busStop?(carId: string, stopId: string, x: number, z: number, alighted: number, boarded: number): void;
 }
 
 export const NOOP_TRAFFIC_SINK: TrafficEventSink = {

@@ -4,6 +4,28 @@ import { getSignalGroupColor, type Lane, type RoadGraph } from '../world/roadGra
 import { bezierPos, bezierTangent, type LaneConnection, type LaneNavigator } from './laneNav';
 import type { Pedestrian } from './pedestrianSim';
 import {
+  MAX_BROKEN_CARS,
+  TOW_BROKEN_RANGE,
+  activeConstructionSite,
+  breakdownDuration,
+  breakdownReward,
+  BUS_STOP_DWELL_SEC,
+  busStopPassengers,
+  collisionCausesBreakdown,
+  constructionAheadGap,
+  constructionBlocksPoint,
+  evadeDecision,
+  findBusStopAhead,
+  followingGap,
+  isBusKind,
+  rushHourInfo,
+  rushSpawnLimit,
+  shouldBreakdown,
+  shouldPoliceRespond,
+  type ConstructionSite,
+  type RushHourInfo,
+} from './trafficLife';
+import {
   NOOP_TRAFFIC_SINK,
   TRAFFIC_CAR_KINDS,
   TRAFFIC_CAR_SPECS,
@@ -16,7 +38,7 @@ import {
   type TrafficPresetConfig,
 } from './trafficTypes';
 
-export type CarState = 'drive' | 'flee' | 'breakout' | 'wreck';
+export type CarState = 'drive' | 'flee' | 'breakout' | 'wreck' | 'broken';
 
 export interface NpcCar {
   active: boolean;
@@ -68,6 +90,21 @@ export interface NpcCar {
   carried?: boolean;
   /** Hebehöhe durch den Radlader (m) für die Darstellung. */
   liftY?: number;
+  // Stadtleben (v7.6): Ausweichen, Panne, Bus-Stopp.
+  /** Aktueller Seitenversatz zum Ausweichen (– = links, + = rechts, Meter). */
+  dodge: number;
+  /** Ziel-Seitenversatz aus der Ausweich-Entscheidung. */
+  evadeTarget: number;
+  /** Restzeit liegengeblieben (s). */
+  brokenTimer: number;
+  /** Fahrer steht neben dem Auto und schaut nach. */
+  driverOut: boolean;
+  /** Restzeit an der Bushaltestelle (s). */
+  busDwell: number;
+  /** Pause bis zur nächsten Haltestelle (s). */
+  busCooldown: number;
+  /** Zähler für Fahrgastwechsel. */
+  busTrip: number;
 }
 
 const MAX_CARS_CAPACITY = 52;
@@ -115,6 +152,14 @@ export class CarSim {
   private limit = MAX_CARS_CAPACITY;
   /** Straßennässe 0..1 (Regen): vorsichtigeres Fahren, längere Bremswege. */
   private wetness = 0;
+  /** Uhrzeit-abhängige Stoßzeit (Stau). */
+  private rush: RushHourInfo = rushHourInfo(12);
+  /** Aktive Baustelle (wechselt alle paar Minuten). */
+  private construction: ConstructionSite | null = null;
+  private breakdownTimer = 8;
+  private accidentCooldown = 0;
+  /** Meldung an die Polizei bei Unfällen des Spielers. */
+  onPlayerAccident: ((x: number, z: number, severe: boolean) => void) | null = null;
 
   // Scratch-Objekte (keine Allokation im Frame).
   private readonly ptA = { x: 0, z: 0 };
@@ -183,6 +228,13 @@ export class CarSim {
       explodeSerial: 0,
       carried: false,
       liftY: 0,
+      dodge: 0,
+      evadeTarget: 0,
+      brokenTimer: 0,
+      driverOut: false,
+      busDwell: 0,
+      busCooldown: 0,
+      busTrip: 0,
     };
   }
 
@@ -193,6 +245,116 @@ export class CarSim {
   /** Nässe 0..1 aus dem Wetter (Regen lässt NPCs langsamer und sanfter fahren). */
   setWeatherWetness(wetness: number): void {
     this.wetness = Number.isFinite(wetness) ? Math.min(1, Math.max(0, wetness)) : 0;
+  }
+
+  /** Uhrzeit für Stoßzeiten (Stau) setzen. */
+  setTimeOfDay(hours: number): void {
+    const next = rushHourInfo(hours);
+    this.rush = next;
+  }
+
+  get rushInfo(): RushHourInfo {
+    return this.rush;
+  }
+
+  get activeConstruction(): ConstructionSite | null {
+    return this.construction;
+  }
+
+  // ------------------------------------------------------------------ Pannen / Abschleppen
+
+  /** Macht ein Auto liegengeblieben (Panne): ausrollen, Fahrer steigt aus. */
+  private startBroken(car: NpcCar, durationSec: number): void {
+    if (!car.active || car.state === 'wreck' || car.state === 'broken') return;
+    car.state = 'broken';
+    car.brokenTimer = Math.max(4, durationSec);
+    car.driverOut = true;
+    car.conn = null;
+    car.nextConn = null;
+    car.changeLane = null;
+    car.dodge = 0;
+    car.evadeTarget = 0;
+    car.busDwell = 0;
+    car.braking = true;
+  }
+
+  /** Selten bleibt ein Auto in Sichtnähe liegen; andere fahren vorbei. */
+  private maybeBreakdown(timeSeconds: number, focusX: number, focusZ: number): void {
+    if (!shouldBreakdown(this.rng(), this.rush.rush)) return;
+    let brokenCount = 0;
+    for (const car of this.cars) {
+      if (car.active && car.state === 'broken') brokenCount += 1;
+    }
+    if (brokenCount >= MAX_BROKEN_CARS) return;
+    // Kandidat in der Nähe des Fokus (sichtbar), kein Bus, kein Wrack.
+    let candidate: NpcCar | null = null;
+    let seen = 0;
+    for (const car of this.cars) {
+      if (!car.active || car.state !== 'drive' || car.carried === true) continue;
+      if (isBusKind(car.kind) || car.kind === 'truck' || car.kind === 'coach') continue;
+      if (car.conn !== null) continue;
+      const dx = car.x - focusX;
+      const dz = car.z - focusZ;
+      if (dx * dx + dz * dz > 110 * 110) continue;
+      if (car.speed < 2) continue;
+      if (this.construction && constructionBlocksPoint(this.construction, car.x, car.z, 4)) continue;
+      seen += 1;
+      if (this.rng() * seen < 1) candidate = car;
+    }
+    if (candidate) {
+      const r = this.rng();
+      this.startBroken(candidate, breakdownDuration(r));
+      if (candidate.honkCooldown <= 0) {
+        candidate.honkCooldown = 2;
+        candidate.honkTimer = 0.45;
+        this.sink.carHonk(candidate.x, candidate.z);
+      }
+    }
+    void timeSeconds;
+  }
+
+  /** Gibt es in der Nähe ein liegengebliebenes Auto zum Abschleppen? */
+  hasBrokenCarNear(x: number, z: number, range = TOW_BROKEN_RANGE): boolean {
+    return this.findBrokenNear(x, z, range) !== null;
+  }
+
+  private findBrokenNear(x: number, z: number, range: number): NpcCar | null {
+    let best: NpcCar | null = null;
+    let bestSq = range * range;
+    for (const car of this.cars) {
+      if (!car.active || car.state !== 'broken') continue;
+      const dSq = (car.x - x) ** 2 + (car.z - z) ** 2;
+      if (dSq <= bestSq) {
+        bestSq = dSq;
+        best = car;
+      }
+    }
+    return best;
+  }
+
+  /** Liegengebliebenes Auto in Reichweite abschleppen (für Geld). */
+  towBrokenVehicleNear(
+    x: number,
+    z: number,
+    range = TOW_BROKEN_RANGE,
+  ): { id: string; kind: TrafficCarKind; label: string; x: number; z: number; reward: number } | null {
+    const car = this.findBrokenNear(x, z, range);
+    if (!car) return null;
+    const info = {
+      id: car.id,
+      kind: car.kind,
+      label: car.spec.label,
+      x: car.x,
+      z: car.z,
+      reward: breakdownReward(car.spec.mass),
+    };
+    this.despawn(car);
+    return info;
+  }
+
+  /** Debug/Test: ein bestimmtes Auto sofort liegenbleiben lassen. */
+  forceBreakdown(car: NpcCar, durationSec = 30): void {
+    this.startBroken(car, durationSec);
   }
 
   /** Setzt die maximale Anzahl aktiver Autos (Preset). Zuviele werden von hinten entladen. */
@@ -221,6 +383,10 @@ export class CarSim {
     car.active = false;
     car.carried = false;
     car.liftY = 0;
+    car.driverOut = false;
+    car.dodge = 0;
+    car.evadeTarget = 0;
+    car.busDwell = 0;
     car.lane = null;
     car.conn = null;
     car.nextConn = null;
@@ -243,6 +409,7 @@ export class CarSim {
       const s = 4 + this.rng() * (len - 10);
       const x = lane.waypoints[0]!.x + lane.dir.x * s;
       const z = lane.waypoints[0]!.z + lane.dir.z * s;
+      if (this.construction && constructionBlocksPoint(this.construction, x, z, 3)) continue;
       const dx = x - focusX;
       const dz = z - focusZ;
       const dSq = dx * dx + dz * dz;
@@ -321,6 +488,13 @@ export class CarSim {
     car.soot = 0;
     car.carried = false;
     car.liftY = 0;
+    car.dodge = 0;
+    car.evadeTarget = 0;
+    car.brokenTimer = 0;
+    car.driverOut = false;
+    car.busDwell = 0;
+    car.busCooldown = this.rng() * 6;
+    car.busTrip += 1;
     this.activeCount += 1;
   }
 
@@ -338,6 +512,14 @@ export class CarSim {
   ): void {
     const safeDt = Math.min(0.05, Math.max(0.0001, dt));
     const despawnSq = cfg.carDespawn * cfg.carDespawn;
+    // Wechselnde Baustelle (rein zeitgesteuert) und seltene Pannen.
+    this.construction = activeConstructionSite(timeSeconds);
+    if (this.accidentCooldown > 0) this.accidentCooldown -= safeDt;
+    this.breakdownTimer -= safeDt;
+    if (this.breakdownTimer <= 0) {
+      this.breakdownTimer = 13;
+      this.maybeBreakdown(timeSeconds, focusX, focusZ);
+    }
 
     for (const car of this.cars) {
       if (!car.active) continue;
@@ -345,6 +527,18 @@ export class CarSim {
       if (car.collisionCooldown > 0) car.collisionCooldown -= safeDt;
       if (car.honkCooldown > 0) car.honkCooldown -= safeDt;
       if (car.honkTimer > 0) car.honkTimer -= safeDt;
+      if (car.busDwell > 0) {
+        car.busDwell -= safeDt;
+        car.targetSpeed = 0;
+        car.braking = Math.sin(timeSeconds * 9 + car.slot) > 0;
+        if (car.busDwell <= 0) {
+          car.busDwell = 0;
+          car.busCooldown = 20;
+          car.braking = false;
+        }
+      } else if (car.busCooldown > 0) {
+        car.busCooldown -= safeDt;
+      }
 
       if (car.state === 'wreck') {
         car.speed = 0;
@@ -353,6 +547,20 @@ export class CarSim {
         if (car.burnTimer <= 0) {
           this.despawn(car);
           continue;
+        }
+      } else if (car.state === 'broken') {
+        // Liegengeblieben: ausrollen, Warnblinker, Fahrer steigt aus und wartet.
+        car.brokenTimer -= safeDt;
+        car.targetSpeed = 0;
+        car.speed = Math.max(0, car.speed - 12 * safeDt);
+        car.braking = Math.sin(timeSeconds * 8 + car.slot) > 0;
+        car.vx = 0;
+        car.vz = 0;
+        if (car.brokenTimer <= 0) {
+          car.state = 'drive';
+          car.driverOut = false;
+          car.braking = false;
+          car.stuckTimer = 0;
         }
       } else {
         car.aiTimer -= safeDt;
@@ -382,10 +590,11 @@ export class CarSim {
       this.updatePlayerCollisions(player);
     }
 
-    // Nachschub: langsam und außerhalb der Sichtweite.
+    // Nachschub: langsam und außerhalb der Sichtweite. In der Stoßzeit etwas mehr Autos.
     this.spawnTimer -= safeDt;
-    if (this.activeCount < this.limit && this.spawnTimer <= 0) {
-      this.spawnTimer = 0.16;
+    const effectiveLimit = rushSpawnLimit(this.limit, this.rush);
+    if (this.activeCount < effectiveLimit && this.spawnTimer <= 0) {
+      this.spawnTimer = this.rush.rush ? 0.12 : 0.16;
       this.trySpawn(focusX, focusZ, cfg);
     }
   }
@@ -415,10 +624,36 @@ export class CarSim {
     let target = car.lane ? car.lane.speedLimit * car.speedFactor : 12;
     // Regen: langsamer und mit mehr Abstand (angepasstes Klassenprofil).
     if (this.wetness > 0) target *= 1 - 0.18 * this.wetness;
+    // Stoßzeit: zäher fließender Verkehr.
+    target *= this.rush.speedMul;
     if (car.state === 'flee') {
       car.fleeTimer -= 0.1;
       target *= 1.25;
       if (car.fleeTimer <= 0) car.state = 'drive';
+    }
+
+    const lane = car.lane;
+
+    // 0) Bushaltestelle: halten, Fahrgäste aus-/einsteigen, dann weiter.
+    if (car.busDwell > 0) {
+      target = 0;
+    } else if (isBusKind(car.kind) && car.conn === null && car.state === 'drive' && car.busCooldown <= 0 && lane) {
+      const bfx = Math.sin(car.heading);
+      const bfz = Math.cos(car.heading);
+      const found = findBusStopAhead(car.x, car.z, bfx, bfz, -bfz, bfx, 20);
+      if (found) {
+        const stopGap = found.forward - car.spec.length * 0.5 - 0.6;
+        target = Math.min(target, this.speedFromGap(stopGap));
+        if (found.forward <= car.spec.length * 0.5 + 1.8 && car.speed < 2.2) {
+          car.busDwell = BUS_STOP_DWELL_SEC;
+          car.busCooldown = 20;
+          car.busTrip += 1;
+          car.braking = true;
+          const swap = busStopPassengers(found.index, car.busTrip);
+          this.sink.busStop?.(car.id, found.stop.id, found.stop.x, found.stop.z, swap.alighted, swap.boarded);
+          target = 0;
+        }
+      }
     }
 
     // 1) Kurven-Tempo und aktive Verbindung.
@@ -434,8 +669,18 @@ export class CarSim {
       }
     }
 
+    // 1b) Baustelle: gesperrte Spur umfahren (Spurwechsel), sonst davor warten.
+    if (this.construction && lane && car.conn === null && car.state !== 'flee' && car.busDwell <= 0) {
+      const cfx = Math.sin(car.heading);
+      const cfz = Math.cos(car.heading);
+      const cGap = constructionAheadGap(this.construction, car.x, car.z, cfx, cfz, car.spec.length * 0.5, 38);
+      if (cGap < Infinity) {
+        target = Math.min(target, this.speedFromGap(cGap));
+        if (car.changeLane === null && cGap < 30) this.tryStartLaneChange(car, lane);
+      }
+    }
+
     // 2) Ampel & Haltelinie.
-    const lane = car.lane;
     if (lane && car.conn === null && lane.signalized && car.laneLen - car.laneS > 0.1) {
       const node = this.graph.nodeById.get(lane.stopNodeId);
       if (node) {
@@ -585,6 +830,12 @@ export class CarSim {
       const limit = this.speedFromGap(bestGap) + bestOtherSpeed * 0.85;
       if (limit < target) target = limit;
     }
+
+    // 4b) Ausweichen vor schnellen Fahrzeugen (Spieler oder schnelle NPCs).
+    const evade = this.planEvade(car, player, fx, fz, rx, rz);
+    car.evadeTarget = evade.dodge;
+    if (evade.brake) target = Math.min(target, Math.max(1.5, target * 0.45));
+    else if (evade.dodge !== 0) target = Math.min(target, Math.max(3, target * 0.78));
     target = Math.max(0, target);
 
     // 5) Hupen, wenn der Spieler im Weg steht; Flucht bei Blockade durch Spieler.
@@ -616,7 +867,7 @@ export class CarSim {
       car.conn === null &&
       lane &&
       car.laneLen - car.laneS > 34 &&
-      bestGap < 15 &&
+      (bestGap < 15 || (bestOtherSpeed < 0.6 && bestGap < 28)) &&
       bestGap > 0 &&
       (bestOtherSpeed < 4 || car.speed < 3)
     ) {
@@ -628,8 +879,52 @@ export class CarSim {
   }
 
   private speedFromGap(gap: number): number {
-    if (gap <= 0.4) return 0;
-    return Math.sqrt(2 * COMFORT_DECEL * Math.max(0, gap - 0.9));
+    const minGap = followingGap(this.rush.rush);
+    if (gap <= minGap * 0.5) return 0;
+    return Math.sqrt(2 * COMFORT_DECEL * Math.max(0, gap - minGap));
+  }
+
+  /** Ausweich-Plan gegen Spielerauto und schnelle NPC-Autos in der Nähe. */
+  private planEvade(
+    car: NpcCar,
+    player: PlayerVehicleInfo | null,
+    fx: number,
+    fz: number,
+    rx: number,
+    rz: number,
+  ): { dodge: number; brake: boolean } {
+    let dodge = 0;
+    let urgency = 0;
+    let brake = false;
+    const consider = (ox: number, oz: number, ovx: number, ovz: number): void => {
+      const dx = ox - car.x;
+      const dz = oz - car.z;
+      const forward = dx * fx + dz * fz;
+      if (forward <= 0 || forward > 28) return;
+      const lateral = dx * rx + dz * rz;
+      if (Math.abs(lateral) > 3.6) return;
+      const otherSpeed = Math.hypot(ovx, ovz);
+      // Annäherungstempo entlang meiner Fahrtrichtung (positiv = kommt auf mich zu).
+      const closing = car.speed - (ovx * fx + ovz * fz);
+      const plan = evadeDecision({ forward, lateral, closingSpeed: closing, otherSpeed });
+      if (plan.urgency > urgency) {
+        urgency = plan.urgency;
+        dodge = plan.dodge;
+      }
+      if (plan.brake) brake = true;
+    };
+    if (player && !player.destroyed) {
+      consider(player.x, player.z, player.vx, player.vz);
+    }
+    for (const other of this.cars) {
+      if (!other.active || other === car || other.state === 'wreck' || other.carried === true) continue;
+      if (other.speed < 9) continue;
+      const dx = other.x - car.x;
+      const dz = other.z - car.z;
+      if (dx * dx + dz * dz > 800) continue;
+      consider(other.x, other.z, other.vx, other.vz);
+    }
+    return { dodge, brake };
   }
 
   private isIntersectionExitBlocked(car: NpcCar, conn: LaneConnection): boolean {
@@ -770,6 +1065,10 @@ export class CarSim {
           const smooth = t * t * (3 - 2 * t);
           extraLat = (car.changeLane.lateralOffset - car.lane.lateralOffset) * smooth;
         }
+        // Ausweichen: seitlicher Versatz gleitet weich zum Ziel und wieder zurück.
+        car.dodge += (car.evadeTarget - car.dodge) * Math.min(1, dt * 4.5);
+        if (Math.abs(car.dodge) < 0.01 && car.evadeTarget === 0) car.dodge = 0;
+        extraLat += car.dodge * 1.35;
         this.nav.lanePoint(car.lane, car.laneS, extraLat, this.ptA);
         car.x = this.ptA.x;
         car.z = this.ptA.z;
@@ -896,6 +1195,24 @@ export class CarSim {
       this.applyDamage(car, carDamage, false);
 
       if ((car.state as CarState) === 'wreck') continue;
+
+      // Polizei: bei Unfall kommt ein Streifenwagen, wenn du zu schnell warst oder gerammt hast.
+      if (
+        this.accidentCooldown <= 0 &&
+        this.onPlayerAccident &&
+        shouldPoliceRespond({ playerSpeed: Math.abs(player.speed), impact })
+      ) {
+        this.accidentCooldown = 6;
+        this.onPlayerAccident((car.x + player.x) * 0.5, (car.z + player.z) * 0.5, impact > 5);
+      }
+      // Harter Rempler: das NPC-Auto bleibt liegen (Unfall/Panne), Fahrer steigt aus.
+      if (car.spec.mass < 3000 && collisionCausesBreakdown(impact, this.rng())) {
+        this.startBroken(car, breakdownDuration(this.rng()));
+        car.speed *= 0.2;
+        car.vx *= 0.2;
+        car.vz *= 0.2;
+        continue;
+      }
 
       const strong = impact > 3.4 && car.spec.mass < 3000;
       if (strong) {
