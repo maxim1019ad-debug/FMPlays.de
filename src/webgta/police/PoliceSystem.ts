@@ -4,6 +4,8 @@ import type { EventBus } from '../core/EventBus';
 import type { WeaponId, WebGtaEvents } from '../core/events';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
 import type { PlayerModule } from '../player/PlayerModule';
+import { segmentBlocked } from '../player/collision';
+import { coverExposureMultiplier } from '../player/cover';
 import type { DamageInfo, DamageTarget } from '../player/targets';
 import { VehiclePhysics, type ColliderBox, type VehicleInputState } from '../vehicle/VehiclePhysics';
 import { VehicleRig } from '../vehicle/VehicleRig';
@@ -46,7 +48,10 @@ import { TIRE_BIT, TIRE_IDS, findTireHit, tireWorldPosition, type TireTarget } f
 import {
   carDriveByDamage,
   flankDirection,
+  maxSimultaneousShooters,
   officerMayFire,
+  shouldAdvanceOnReload,
+  shouldCallPoliceBackup,
   pickSwatCoverCar,
   registerOfficerShot,
   shouldCarDriveBy,
@@ -274,6 +279,8 @@ interface PoliceOfficer {
   fromSwat: boolean;
   /** Feuerstoß/Pause-Taktik (v4.1). */
   burst: BurstState;
+  /** Kurzes Zusammenzucken nach einem Treffer (0..1). */
+  hitFlinch: number;
 }
 
 interface WeaponDrop {
@@ -454,6 +461,8 @@ export class PoliceSystem {
 
   private readonly colliders: ColliderBox[] = [];
   private colliderTimer = 0;
+  /** Abklingzeit für die Verstärkungsrufe zu Fuß (Sekunden). */
+  private backupCallCooldown = 0;
 
   private readonly avoidBuffer: Array<{ x: number; z: number }> = [];
 
@@ -922,6 +931,8 @@ export class PoliceSystem {
         alive: false,
         center: new THREE.Vector3(0, 1.2, 0),
         radius: 0.55,
+        headCenter: new THREE.Vector3(0, 1.6, 0),
+        headRadius: 0.24,
         onDamage: (info: DamageInfo) => this.onOfficerHit(i, info),
       };
       this.unsubscribers.push(this.player.targets.register(target));
@@ -948,6 +959,7 @@ export class PoliceSystem {
         stuckTimer: 0,
         loadout: 'pistol',
         burst: { shots: 0, pauseTimer: 0 },
+        hitFlinch: 0,
         gear,
         fromSwat: false,
       };
@@ -1748,6 +1760,17 @@ export class PoliceSystem {
     this.manageUnits(step);
     this.updateCrewDeploy(step);
     this.updateOfficers(step);
+    // Verstärkung rufen, statt einzeln reinzulaufen (nur ab 2 Sternen, mit Abklingzeit).
+    this.backupCallCooldown = Math.max(0, this.backupCallCooldown - step);
+    let activeOfficerCount = 0;
+    for (let i = 0; i < this.officers.length; i += 1) {
+      const o = this.officers[i]!;
+      if (o.active && o.deadTimer <= 0) activeOfficerCount += 1;
+    }
+    const backupCarActive = this.cars.some((car) => car.active && car.backup === true);
+    if (shouldCallPoliceBackup(this.wantedSystem.level, activeOfficerCount, backupCarActive, this.backupCallCooldown)) {
+      if (this.requestBackup()) this.backupCallCooldown = 22;
+    }
     this.updateCarDriveBy(step);
     this.updateWeaponDrops(step);
     this.updateBusted(step);
@@ -2928,6 +2951,8 @@ export class PoliceSystem {
     officer.target.maxHealth = hp;
     officer.target.alive = true;
     officer.target.center.set(x, y + 1.15, z);
+    officer.target.headCenter?.set(x, y + 1.62, z);
+    officer.hitFlinch = 0;
     officer.group.visible = true;
     officer.group.position.set(x, y, z);
     officer.group.rotation.set(0, officer.yaw, 0);
@@ -3010,6 +3035,7 @@ export class PoliceSystem {
     const officer = this.officers[index];
     if (!officer || !officer.active) return;
     officer.health = info.health;
+    if (!info.killed) officer.hitFlinch = 1;
     if (info.killed) {
       officer.deadTimer = 1.2;
       officer.target.alive = false;
@@ -3096,6 +3122,14 @@ export class PoliceSystem {
     if (this.swatVan.active) {
       this.coverCarsBuffer.push({ x: this.swatVan.physics.x, z: this.swatVan.physics.z });
     }
+    // Fair auf Touch: nur wenige Beamte schießen gleichzeitig (laufende Feuerstöße zählen mit).
+    const shooterCap = maxSimultaneousShooters(this.config.simple ? 'low' : 'high');
+    let activeBursts = 0;
+    for (let i = 0; i < this.officers.length; i += 1) {
+      const o = this.officers[i]!;
+      if (o.active && o.deadTimer <= 0 && o.burst.shots > 0) activeBursts += 1;
+    }
+    const playerReloading = this.player.combat.isReloading;
     for (let i = 0; i < this.officers.length; i += 1) {
       const officer = this.officers[i]!;
       if (!officer.active) continue;
@@ -3129,7 +3163,13 @@ export class PoliceSystem {
       // Bewaffnung passend zur Rolle (Pistole, Schrotflinte, SMG, SWAT).
       const weapon = officerWeaponForRole(officer.loadout);
       // Am Spielerauto bleiben Beamte auf Schussdistanz, statt ans Blech zu laufen.
-      const stopDistance = this.poseOnFoot ? weapon.stopDistance : Math.max(weapon.stopDistance, 8);
+      let stopDistance = this.poseOnFoot ? weapon.stopDistance : Math.max(weapon.stopDistance, 8);
+      // Lädt der Spieler nach, rücken die Beamten vor und lassen die Feuerpause aus.
+      const reloadAdvance = shouldAdvanceOnReload(dist, playerReloading);
+      if (reloadAdvance) {
+        stopDistance = Math.max(OFFICER_STOP_DISTANCE, stopDistance * 0.45);
+        officer.burst.pauseTimer = Math.min(officer.burst.pauseTimer, 0.1);
+      }
       officer.target.facingYaw = officer.yaw;
       officer.target.aware = level > 0;
       // Rueckzug: stark angeschlagene Beamte gehen auf Abstand.
@@ -3223,23 +3263,31 @@ export class PoliceSystem {
         officer.stamina = Math.min(1, officer.stamina + step * 0.32);
         officer.detourTimer = 0;
       }
+      officer.hitFlinch = Math.max(0, officer.hitFlinch - step * 6);
       const bob = moving ? Math.abs(Math.sin(this.time * 11 + officer.index)) * 0.05 : 0;
       officer.group.position.set(officer.x, officer.y + bob, officer.z);
       officer.group.rotation.y = officer.yaw;
+      officer.group.rotation.z = -officer.hitFlinch * 0.16;
       officer.target.center.set(officer.x, officer.y + 1.15, officer.z);
+      officer.target.headCenter?.set(officer.x, officer.y + 1.62, officer.z);
 
       // Schießen nur bei höherer Fahndung (ab 2 Sternen), nicht auf Tuchfühlung,
-      // mit Feuerpause und nicht durch Rauch.
+      // mit Feuerpause, echter Sichtlinie, nicht durch Rauch und nur für wenige gleichzeitig.
       tickOfficerBurst(officer.burst, step);
       const smokeBlocked = this.lineSmokeBlocked(officer.x, officer.z, this.poseX, this.poseZ);
-      if (shouldOfficerShoot(level, dist) && dist <= weapon.shootRange && officerMayFire(officer.burst, smokeBlocked)) {
+      const hasLos = !smokeBlocked && this.hasShotLine(officer.x, officer.y + 1.35, officer.z, this.poseX, this.poseY + 1.15, this.poseZ);
+      const mayStart = officer.burst.shots > 0 || activeBursts < shooterCap;
+      if (shouldOfficerShoot(level, dist) && dist <= weapon.shootRange && officerMayFire(officer.burst, smokeBlocked) && hasLos && mayStart) {
         officer.fireTimer -= step;
         if (officer.fireTimer <= 0) {
           officer.fireTimer = cfg.officerFireInterval * weapon.fireIntervalMul * (0.8 + this.random() * 0.5);
           this.officerShoot(officer, dist, weapon);
+          const wasIdle = officer.burst.shots === 0;
           registerOfficerShot(officer.burst, this.random);
+          if (wasIdle && officer.burst.shots > 0) activeBursts += 1;
+          if (officer.burst.shots === 0) activeBursts = Math.max(0, activeBursts - 1);
         }
-      } else if (smokeBlocked) {
+      } else if (smokeBlocked || !hasLos || !mayStart) {
         officer.fireTimer = Math.max(officer.fireTimer, 0.4);
       } else {
         officer.fireTimer = Math.max(officer.fireTimer, 0.55);
@@ -3294,6 +3342,17 @@ export class PoliceSystem {
     }
   }
 
+  /** Echte Sichtlinie: keine Wand, Mauer oder Auto zwischen Lauf und Spieler. */
+  private hasShotLine(ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
+    const boxes = this.world.colliders.queryAABB(
+      Math.min(ax, bx),
+      Math.min(az, bz),
+      Math.max(ax, bx),
+      Math.max(az, bz),
+    );
+    return !segmentBlocked(ax, ay, az, bx, by, bz, boxes, 0.3);
+  }
+
   private officerShoot(officer: PoliceOfficer, dist: number, weapon: OfficerWeaponConfig = officerWeaponForRole(officer.loadout)): void {
     const yaw = officer.yaw;
     const sin = Math.sin(yaw);
@@ -3323,6 +3382,11 @@ export class PoliceSystem {
     if (this.poseSpeed > 5) hitChance *= 0.6;
     if (this.config.simple) hitChance *= 0.75;
     hitChance *= weapon.hitChanceMul;
+    // Deckung schützt wirklich: blind geduckt fast voll, gezielt über die Deckung halb gedeckt.
+    const playerController = this.player.controller;
+    if (this.poseOnFoot && playerController.inCover) {
+      hitChance *= coverExposureMultiplier(playerController.aiming ? 'aim' : 'blind');
+    }
     let hit = false;
     for (let pellet = 0; pellet < weapon.pellets; pellet += 1) {
       // Schrotflinte: nur ein Teil der Kugeln trifft auf größere Distanz.

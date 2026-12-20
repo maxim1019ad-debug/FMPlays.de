@@ -3,6 +3,8 @@ import type { AudioEngine } from '../core/AudioEngine.ts';
 import type { EventBus } from '../core/EventBus.ts';
 import type { WebGtaEvents } from '../core/events.ts';
 import type { InputManager } from '../core/InputManager.ts';
+import { segmentBlocked } from '../player/collision.ts';
+import { coverExposureMultiplier } from '../player/cover.ts';
 import type { DamageInfo, DamageTarget } from '../player/targets.ts';
 import type { PlayerModule } from '../player/PlayerModule.ts';
 import type { PoliceSystem } from '../police/PoliceSystem.ts';
@@ -103,6 +105,18 @@ import {
   type RaidStage,
   type TerritoryId,
 } from './gangData.ts';
+import {
+  GANG_BURST_DAMAGE_MUL,
+  GANG_BURST_SHOT_GAP,
+  findCoverSpot,
+  gangMayFire,
+  gangShouldAdvanceOnReload,
+  maxGangShooters,
+  registerGangShot,
+  shouldCallGangBackup,
+  tickGangBurst,
+  type GangBurstState,
+} from './gangTactics.ts';
 import './gangs.css';
 
 export interface GangZoneMarker {
@@ -162,6 +176,14 @@ interface MemberRuntime {
   attackTimer: number;
   phase: number;
   greetAt: number;
+  /** Feuerstoß/Pause (Bandentaktik v8.4). */
+  burst: GangBurstState;
+  /** Kurzes Zusammenzucken nach einem Treffer (0..1). */
+  hitFlinch: number;
+  /** Nächste Deckungsposition (oder null = keine Deckung in der Nähe). */
+  coverX: number | null;
+  coverZ: number | null;
+  coverTimer: number;
 }
 
 interface CarRuntime {
@@ -266,6 +288,9 @@ export class GangsSystem {
   private lastTerritorySeen: TerritoryId | null = null;
   private readonly campLootMeshes = new Map<string, THREE.Group>();
   private readonly aggroUntil: Record<GangId, number> = { kronen: 0, neon: 0, linden: 0 };
+  private readonly reinforceCooldownAt: Record<GangId, number> = { kronen: -999, neon: -999, linden: -999 };
+  /** Zählt in diesem Frame gerade feuernde Mitglieder (faire Schützen-Obergrenze). */
+  private shootersBusy = 0;
   private readonly greetedAt: Record<GangId, number> = { kronen: -999, neon: -999, linden: -999 };
 
   // Geteilte Geometrien/Materialien (sparsam für Handy-FPS).
@@ -940,8 +965,12 @@ export class GangsSystem {
       this.ensureAmbient(pose.x, pose.z);
     }
 
-    // Mitglieder-KI.
+    // Mitglieder-KI (faire Schützen-Obergrenze: laufende Feuerstöße zählen mit).
     const playerInVehicle = vehicleOk;
+    this.shootersBusy = 0;
+    for (const m of this.members.values()) {
+      if (m.alive && m.burst.shots > 0) this.shootersBusy += 1;
+    }
     for (const m of [...this.members.values()]) {
       if (!m.alive) continue;
       this.updateMember(m, step, pose.x, pose.z, playerInVehicle);
@@ -1122,6 +1151,11 @@ export class GangsSystem {
       attackTimer: 0.6 + Math.random() * 0.7,
       phase: Math.random() * Math.PI * 2,
       greetAt: 0,
+      burst: { shots: 0, pauseTimer: 0 },
+      hitFlinch: 0,
+      coverX: null,
+      coverZ: null,
+      coverTimer: 0,
     };
     const target: DamageTarget = {
       id: targetId,
@@ -1131,6 +1165,8 @@ export class GangsSystem {
       alive: true,
       center,
       radius: 0.85,
+      headCenter: new THREE.Vector3(mx, gy + 1.62, mz),
+      headRadius: 0.25,
       facingYaw: heading,
       onDamage: (info: DamageInfo) => this.onMemberDamage(member, info),
     };
@@ -1274,7 +1310,55 @@ export class GangsSystem {
       }
     }
     member.health = Math.max(0, info.health);
+    if (!info.killed) member.hitFlinch = 1;
     if (info.killed) this.killMember(member, byPlayer);
+    else this.maybeCallGangReinforcements(member);
+  }
+
+  /**
+   * Banden rufen Verstärkung, statt einzeln in den Kampf zu laufen: im Revierkampf oder
+   * bei der Rückeroberung kommen bis zu zwei weitere Mitglieder aus dem Revier-Eck dazu.
+   */
+  private maybeCallGangReinforcements(member: MemberRuntime): void {
+    if (!member.territoryId) return;
+    const def = TERRITORIES[member.territoryId];
+    if (def.gangId !== member.gangId) return;
+    if (!this.assault && !this.retaliation) return;
+    if (this.reinforceCooldownAt[member.gangId] > this.elapsed) return;
+    let alive = 0;
+    for (const m of this.members.values()) {
+      if (
+        m.alive &&
+        m.gangId === member.gangId &&
+        (m.kind === 'assault' || m.kind === 'retaliation') &&
+        m.territoryId === member.territoryId
+      ) {
+        alive += 1;
+      }
+    }
+    if (!shouldCallGangBackup(alive, GANG_ASSAULT_SQUAD + 1, 0)) return;
+    this.reinforceCooldownAt[member.gangId] = this.elapsed + 20;
+    const kind: MemberKind = this.assault && this.assault.gangId === member.gangId ? 'assault' : 'retaliation';
+    const want = Math.max(1, Math.min(2, GANG_ASSAULT_SQUAD + 1 - alive));
+    const r = Math.max(4, def.radius - 3);
+    let spawnedCount = 0;
+    for (let i = 0; i < want; i += 1) {
+      const angle = Math.random() * Math.PI * 2;
+      const spawned = this.spawnMember(
+        member.gangId,
+        kind,
+        member.territoryId,
+        def.hangout.x + Math.cos(angle) * r,
+        def.hangout.z + Math.sin(angle) * r,
+      );
+      if (!spawned) break;
+      spawnedCount += 1;
+      if (kind === 'retaliation' && this.retaliation) this.retaliation.ids.add(spawned.targetId);
+    }
+    if (spawnedCount > 0) {
+      this.notify(`Die ${GANGS[member.gangId].name} rufen Verstärkung!`, 'warning', 2400);
+      this.audio.playWantedAlert(1);
+    }
   }
 
   private killMember(member: MemberRuntime, byPlayer: boolean): void {
@@ -1362,6 +1446,9 @@ export class GangsSystem {
 
     m.attackTimer = Math.max(0, m.attackTimer - dt);
     m.pauseTimer = Math.max(0, m.pauseTimer - dt);
+    m.hitFlinch = Math.max(0, m.hitFlinch - dt * 6);
+    m.coverTimer -= dt;
+    tickGangBurst(m.burst, dt);
 
     let moveX = 0;
     let moveZ = 0;
@@ -1369,25 +1456,62 @@ export class GangsSystem {
 
     if (aggro && !this.player.controller.dead) {
       const desired = this.preferredDistance(gang.primaryWeapon);
-      if (dist > desired + 1.5 && dist < 48) {
-        moveX = dx / dist;
-        moveZ = dz / dist;
-        speed = GANG_MEMBER_RUN_SPEED;
-      } else if (dist < desired - 2 && dist < 16) {
-        moveX = -dx / Math.max(dist, 0.01);
-        moveZ = -dz / Math.max(dist, 0.01);
-        speed = GANG_MEMBER_RUN_SPEED * 0.55;
+      const ranged = gang.primaryWeapon !== 'bat';
+      const playerReloading = this.player.combat.isReloading;
+      const advance = ranged && gangShouldAdvanceOnReload(dist, desired, playerReloading);
+      // Deckung suchen (alle ~1,5 s neu prüfen, günstig über die Umgebungs-Boxen).
+      if (ranged && m.coverTimer <= 0) {
+        m.coverTimer = 1.4 + Math.random() * 0.6;
+        const boxes = this.world.colliders.queryAABB(m.x - 14, m.z - 14, m.x + 14, m.z + 14);
+        const feet = this.world.getGroundHeight(m.x, m.z);
+        const spot = findCoverSpot(boxes, m.x, m.z, feet, px, pz, 14, 0.5);
+        m.coverX = spot ? spot.x : null;
+        m.coverZ = spot ? spot.z : null;
       }
-      if (dist > 0.01) m.heading = Math.atan2(dx, dz);
-      if (m.attackTimer <= 0) {
-        if (dist <= GANG_MELEE_RANGE) {
+      const hasCover = m.coverX !== null && m.coverZ !== null;
+      const coverDist = hasCover ? Math.hypot(m.coverX! - m.x, m.coverZ! - m.z) : 0;
+      if (ranged && !advance && hasCover && dist > 4 && dist <= GANG_ATTACK_RANGE + 4) {
+        // In Deckung laufen und dort bleiben; Gesicht bleibt zum Spieler gedreht.
+        if (coverDist > 0.45) {
+          moveX = (m.coverX! - m.x) / coverDist;
+          moveZ = (m.coverZ! - m.z) / coverDist;
+          speed = GANG_MEMBER_RUN_SPEED;
+        }
+        if (dist > 0.01) m.heading = Math.atan2(dx, dz);
+      } else {
+        if (dist > desired + 1.5 && dist < 48) {
+          moveX = dx / dist;
+          moveZ = dz / dist;
+          speed = GANG_MEMBER_RUN_SPEED;
+        } else if (dist < desired - 2 && dist < 16) {
+          moveX = -dx / Math.max(dist, 0.01);
+          moveZ = -dz / Math.max(dist, 0.01);
+          speed = GANG_MEMBER_RUN_SPEED * 0.55;
+        }
+        if (dist > 0.01) m.heading = Math.atan2(dx, dz);
+      }
+      if (!ranged) {
+        if (m.attackTimer <= 0 && dist <= GANG_MELEE_RANGE) {
           m.attackTimer = GANG_ATTACK_INTERVAL;
           this.hitPlayer(GANG_MELEE_DAMAGE, m, playerInVehicle);
-        } else if (dist <= GANG_ATTACK_RANGE && this.hasLineOfSight(m.x, m.z, px, pz)) {
-          m.attackTimer = GANG_ATTACK_INTERVAL * (0.9 + Math.random() * 0.6);
+        }
+      } else if (m.attackTimer <= 0) {
+        const los = dist <= GANG_ATTACK_RANGE && this.hasLineOfSight(m.x, m.z, px, pz);
+        const mayStart = m.burst.shots > 0 || this.shootersBusy < maxGangShooters(this.lowQuality);
+        if (gangMayFire(m.burst, los) && mayStart) {
+          m.attackTimer = GANG_BURST_SHOT_GAP * (0.9 + Math.random() * 0.2);
+          const wasIdle = m.burst.shots === 0;
+          registerGangShot(m.burst, Math.random);
+          if (wasIdle && m.burst.shots > 0) this.shootersBusy += 1;
+          if (m.burst.shots === 0) this.shootersBusy = Math.max(0, this.shootersBusy - 1);
+          // Deckung schützt den Spieler: blind geduckt fast voll, gezielt halb gedeckt.
+          const controller = this.player.controller;
+          const exposure = controller.inCover
+            ? coverExposureMultiplier(controller.aiming ? 'aim' : 'blind')
+            : 1;
           // Nicht jeder Schuss trifft (Touch-fair): Fehlschuss verbraucht nur das Intervall.
-          if (Math.random() < GANG_ATTACK_HIT_CHANCE) {
-            this.hitPlayer(GANG_ATTACK_DAMAGE, m, playerInVehicle);
+          if (Math.random() < GANG_ATTACK_HIT_CHANCE * exposure) {
+            this.hitPlayer(GANG_ATTACK_DAMAGE * GANG_BURST_DAMAGE_MUL, m, playerInVehicle);
           }
         }
       }
@@ -1441,7 +1565,9 @@ export class GangsSystem {
     const bob = speed > 0 ? Math.abs(Math.sin(this.elapsed * bobSpeed + m.phase)) * 0.06 : 0;
     m.mesh.position.set(m.x, ground + bob, m.z);
     m.mesh.rotation.y = m.heading;
+    m.mesh.rotation.z = -m.hitFlinch * 0.16;
     m.target.center.set(m.x, ground + 1.1, m.z);
+    m.target.headCenter?.set(m.x, ground + 1.62, m.z);
     m.target.facingYaw = m.heading;
   }
 
@@ -1465,17 +1591,17 @@ export class GangsSystem {
     return 10;
   }
 
+  /** Echte Sichtlinie (Strahl gegen Wände, Mauern und Autos), kein Schuss durch Häuser. */
   private hasLineOfSight(ax: number, az: number, bx: number, bz: number): boolean {
-    const steps = 4;
-    for (let i = 1; i < steps; i += 1) {
-      const t = i / steps;
-      const x = ax + (bx - ax) * t;
-      const z = az + (bz - az) * t;
-      const y = this.world.getGroundHeight(x, z);
-      const hit = this.world.colliders.queryPoint(x, y + 1.25, z);
-      if (hit && hit.maxY > y + 1.0) return false;
-    }
-    return true;
+    const ay = this.world.getGroundHeight(ax, az) + 1.3;
+    const by = this.world.getGroundHeight(bx, bz) + 1.15;
+    const boxes = this.world.colliders.queryAABB(
+      Math.min(ax, bx),
+      Math.min(az, bz),
+      Math.max(ax, bx),
+      Math.max(az, bz),
+    );
+    return !segmentBlocked(ax, ay, az, bx, by, bz, boxes, 0.25);
   }
 
   private hitPlayer(amount: number, m: MemberRuntime, playerInVehicle: boolean): void {

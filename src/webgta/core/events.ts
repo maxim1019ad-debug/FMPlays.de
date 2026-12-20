@@ -25,7 +25,11 @@ export type WeaponId =
   | 'flashbang'
   | 'smoke'
   | 'pdw'
-  | 'carbine';
+  | 'carbine'
+  | 'magnum'
+  | 'mp'
+  | 'doublebarrel'
+  | 'marksman';
 
 export type WantedOutcome = 'none' | 'busted' | 'wasted';
 

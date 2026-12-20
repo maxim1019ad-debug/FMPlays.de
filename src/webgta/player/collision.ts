@@ -117,6 +117,143 @@ export function rayBoxes(
   return best;
 }
 
+export interface WallHit {
+  /** Eintritt in die Box (Meter). */
+  t: number;
+  /** Wandstärke entlang des Strahls (Meter). */
+  thickness: number;
+  box: WorldBox;
+}
+
+/** Schnittintervall [tMin, tMax] eines Strahls mit einer Box (oder null). */
+function rayBoxInterval(
+  ox: number,
+  oy: number,
+  oz: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  box: WorldBox,
+  maxT: number,
+): [number, number] | null {
+  let tMin = 0;
+  let tMax = maxT;
+  const axes: Array<[o: number, d: number, min: number, max: number]> = [
+    [ox, dx, box.minX, box.maxX],
+    [oy, dy, box.minY, box.maxY],
+    [oz, dz, box.minZ, box.maxZ],
+  ];
+  for (const [o, d, min, max] of axes) {
+    if (d !== 0) {
+      const inv = 1 / d;
+      let t1 = (min - o) * inv;
+      let t2 = (max - o) * inv;
+      if (t1 > t2) {
+        const tmp = t1;
+        t1 = t2;
+        t2 = tmp;
+      }
+      if (t1 > tMin) tMin = t1;
+      if (t2 < tMax) tMax = t2;
+      if (tMin > tMax) return null;
+    } else if (o < min || o > max) {
+      return null;
+    }
+  }
+  return [tMin, tMax];
+}
+
+/** Erste getroffene Wand eines Strahls samt Stärke entlang des Strahls. */
+export function firstWallHit(
+  ox: number,
+  oy: number,
+  oz: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  boxes: readonly WorldBox[],
+  maxT: number,
+): WallHit | null {
+  let best: WallHit | null = null;
+  for (let i = 0; i < boxes.length; i += 1) {
+    const box = boxes[i]!;
+    const interval = rayBoxInterval(ox, oy, oz, dx, dy, dz, box, best ? best.t : maxT);
+    if (!interval) continue;
+    const [tMin, tMax] = interval;
+    if (tMin >= (best ? best.t : maxT)) continue;
+    best = { t: tMin, thickness: Math.max(0, tMax - tMin), box };
+  }
+  return best;
+}
+
+export interface WallPass {
+  /** Wo der Schuss endet (Wand oder maxT). */
+  hitT: number;
+  /** Wand getroffen? */
+  hitWall: boolean;
+  /** Wand wurde durchschlagen (dünn genug + Durchschlag erlaubt). */
+  penetrated: boolean;
+}
+
+/**
+ * Wandprüfung mit Durchschlag: Nur Wände bis `maxThickness` Meter werden durchschlagen
+ * (maxThickness <= 0 = kein Durchschlag). Danach zählt die nächste Wand als Ende.
+ */
+export function resolveWallPass(
+  ox: number,
+  oy: number,
+  oz: number,
+  dx: number,
+  dy: number,
+  dz: number,
+  boxes: readonly WorldBox[],
+  maxT: number,
+  maxThickness: number,
+): WallPass {
+  const first = firstWallHit(ox, oy, oz, dx, dy, dz, boxes, maxT);
+  if (!first) return { hitT: maxT, hitWall: false, penetrated: false };
+  if (maxThickness <= 0 || first.thickness > maxThickness || first.thickness <= 0) {
+    return { hitT: first.t, hitWall: true, penetrated: false };
+  }
+  // Hinter der Wand weitersuchen (die durchschlagene Box nicht noch einmal treffen).
+  const exit = first.t + first.thickness + 0.01;
+  const sx = ox + dx * exit;
+  const sy = oy + dy * exit;
+  const sz = oz + dz * exit;
+  const restT = maxT - exit;
+  if (restT <= 0) return { hitT: maxT, hitWall: false, penetrated: true };
+  let nextT = Infinity;
+  for (let i = 0; i < boxes.length; i += 1) {
+    const box = boxes[i]!;
+    if (box === first.box) continue;
+    const t = rayBox(sx, sy, sz, dx, dy, dz, box, restT);
+    if (t < nextT) nextT = t;
+  }
+  if (!Number.isFinite(nextT)) return { hitT: maxT, hitWall: false, penetrated: true };
+  return { hitT: exit + nextT, hitWall: true, penetrated: true };
+}
+
+/** Sichtlinie zwischen zwei Punkten? Wahr, wenn keine Box dazwischen liegt. */
+export function segmentBlocked(
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+  boxes: readonly WorldBox[],
+  padding = 0.05,
+): boolean {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const dz = bz - az;
+  const dist = Math.hypot(dx, dy, dz);
+  if (dist < 1e-4) return false;
+  const inv = 1 / dist;
+  const hitT = rayBoxes(ax, ay, az, dx * inv, dy * inv, dz * inv, boxes, Math.max(dist - padding, 0));
+  return Number.isFinite(hitT);
+}
+
 /**
  * Strahl gegen Kugel (Mittelpunkt + Radius, Richtung normalisiert).
  * Liefert den Eintrittsparameter t >= 0 oder Infinity.

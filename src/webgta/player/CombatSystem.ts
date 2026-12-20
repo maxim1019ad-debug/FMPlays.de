@@ -4,7 +4,7 @@ import type { EventBus } from '../core/EventBus';
 import type { WeaponId, WebGtaEvents } from '../core/events';
 import type { VfxSystem } from '../vfx/VfxSystem';
 import { applyAimAssistDirection } from './aimAssist';
-import { rayBoxes, type WorldBox } from './collision';
+import { rayBoxes, resolveWallPass, type WorldBox } from './collision';
 import { coverSpreadMultiplier, type CoverFireMode } from './cover';
 import {
   DRIVE_BY_DAMAGE_MULTIPLIER,
@@ -27,8 +27,11 @@ import {
 import { ProjectilePool, type ProjectileCallbacks } from './ProjectilePool';
 import {
   AMMO_PICKUP_AMOUNTS,
+  BODY_DAMAGE_MULTIPLIER,
   DEG_TO_RAD,
+  HEADSHOT_DAMAGE_MULTIPLIER,
   PLAYER_TUNING,
+  THIN_WALL_MAX_THICKNESS,
   WEAPONS,
   WEAPON_ORDER,
   canStealthTakedown,
@@ -146,6 +149,8 @@ export class CombatSystem {
   private reloadTimer = 0;
   private reloadTotal = 0;
   private bloom = 0;
+  /** Zeit seit dem letzten Schuss: erst danach läuft die Streuung wieder ab. */
+  private sinceShot = 0;
   private aiming = false;
   private moonShotCounter = 0;
   /** Nahkampf-Kombo: Index des nächsten Schlags (0,1,2) + Restzeit. */
@@ -269,6 +274,7 @@ export class CombatSystem {
     this.reloadTotal = 0;
     this.cooldown = Math.max(this.cooldown, 0.12);
     this.bloom = 0;
+    this.sinceShot = 0;
     this.comboIndex = 0;
     this.comboTimer = 0;
     this.emitWeaponChange();
@@ -370,7 +376,8 @@ export class CombatSystem {
       if (this.reloadTimer <= 0) this.finishReload();
     }
     this.cooldown = Math.max(0, this.cooldown - step);
-    this.bloom = Math.max(0, this.bloom - def.spreadRecoveryPerSec * step);
+    this.sinceShot += step;
+    if (this.sinceShot > 0.18) this.bloom = Math.max(0, this.bloom - def.spreadRecoveryPerSec * step);
 
     if (this.cooldown > 0 || this.reloadTimer > 0) return false;
     if (!ctx.vehicleAllowed || !canDriveByWeapon(this.current)) return false;
@@ -388,6 +395,7 @@ export class CombatSystem {
     this.aimForward.set(base.x, base.y, base.z);
     const spreadRad = driveBySpreadAngle(this.current, ctx.speed, this.aiming) + this.bloom * DEG_TO_RAD;
     this.bloom = Math.min(MAX_BLOOM, this.bloom + def.spreadBloom);
+    this.sinceShot = 0;
     this.cooldown = def.fireInterval;
     state.magazine -= 1;
 
@@ -399,7 +407,14 @@ export class CombatSystem {
       muzzle: ctx.muzzle,
       moveFactor: 0,
     };
-    const hit = this.fireHitscan(spreadRad, def.damage * DRIVE_BY_DAMAGE_MULTIPLIER, def.range, frame, true);
+    const hit = this.fireHitscan(
+      spreadRad,
+      def.damage * DRIVE_BY_DAMAGE_MULTIPLIER,
+      def.range,
+      frame,
+      true,
+      def.penetration ?? 0,
+    );
     this.computeShotDirection(frame, spreadRad, this.shotDir);
 
     const silenced = hasSilencer(this.loadout, def.id);
@@ -455,8 +470,10 @@ export class CombatSystem {
     }
 
     this.cooldown = Math.max(0, this.cooldown - step);
-    // Streuung (Bloom) läuft wieder ab; Nahkampf-Kombo-Fenster ebenso.
-    this.bloom = Math.max(0, this.bloom - def.spreadRecoveryPerSec * step);
+    // Streuung (Bloom) läuft erst kurz nach dem letzten Schuss wieder ab – Dauerfeuer streut stärker.
+    // Nahkampf-Kombo-Fenster läuft ebenso ab.
+    this.sinceShot += step;
+    if (this.sinceShot > 0.18) this.bloom = Math.max(0, this.bloom - def.spreadRecoveryPerSec * step);
     if (this.comboTimer > 0) {
       this.comboTimer -= step;
       if (this.comboTimer <= 0) this.comboIndex = 0;
@@ -491,6 +508,7 @@ export class CombatSystem {
     const def = WEAPONS[this.current];
     const state = this.states[this.current];
     this.cooldown = def.fireInterval;
+    this.sinceShot = 0;
 
     if (isGun(this.current)) {
       state.magazine -= 1;
@@ -552,7 +570,7 @@ export class CombatSystem {
       anyHit = this.fireProjectile(def, spreadRad, def.damage, ctx);
     } else {
       for (let p = 0; p < def.pellets; p += 1) {
-        const hit = this.fireHitscan(spreadRad, def.damage, def.range, ctx, p === 0);
+        const hit = this.fireHitscan(spreadRad, def.damage, def.range, ctx, p === 0, def.penetration ?? 0);
         if (hit) anyHit = true;
       }
     }
@@ -670,7 +688,7 @@ export class CombatSystem {
       dmg = hit.target.health;
       this.callbacks.onStealthTakedown?.(hit.target.id);
     } else {
-      dmg = meleeComboDamage(def, this.comboIndex, isFinisher) * (hit.headshot ? 1.8 : 1);
+      dmg = meleeComboDamage(def, this.comboIndex, isFinisher) * (hit.headshot ? HEADSHOT_DAMAGE_MULTIPLIER : BODY_DAMAGE_MULTIPLIER);
     }
     const info = this.targets.applyDamage(
       hit.target.id,
@@ -693,14 +711,26 @@ export class CombatSystem {
     range: number,
     ctx: CombatFrameContext,
     spawnEffects: boolean,
+    penetration = 0,
   ): boolean {
     this.computeShotDirection(ctx, spreadRad, this.shotDir);
     const ox = ctx.eye.x;
     const oy = ctx.eye.y;
     const oz = ctx.eye.z;
-    let wallT = rayBoxes(ox, oy, oz, this.shotDir.x, this.shotDir.y, this.shotDir.z, this.boxes, range);
-    if (!Number.isFinite(wallT)) wallT = Infinity;
-    const maxT = Math.min(range, wallT);
+    // Nur große Kaliber (penetration > 0) durchschlagen dünne Wände, mit Schadensabzug.
+    const wallPass = resolveWallPass(
+      ox,
+      oy,
+      oz,
+      this.shotDir.x,
+      this.shotDir.y,
+      this.shotDir.z,
+      this.boxes,
+      range,
+      penetration > 0 ? THIN_WALL_MAX_THICKNESS : 0,
+    );
+    const wallT = wallPass.hitWall ? wallPass.hitT : Infinity;
+    const maxT = Math.min(range, wallPass.hitT);
     const hit = this.targets.raycast(ox, oy, oz, this.shotDir.x, this.shotDir.y, this.shotDir.z, maxT);
 
     let endT: number;
@@ -709,7 +739,9 @@ export class CombatSystem {
       endT = hit.t;
       hitTarget = true;
       this.hitPoint.set(ox + this.shotDir.x * endT, oy + this.shotDir.y * endT, oz + this.shotDir.z * endT);
-      const dmg = damage * (hit.headshot ? 1.8 : 1);
+      const zoneMult = hit.headshot ? HEADSHOT_DAMAGE_MULTIPLIER : BODY_DAMAGE_MULTIPLIER;
+      const wallMult = wallPass.penetrated ? penetration : 1;
+      const dmg = damage * zoneMult * wallMult;
       const info = this.targets.applyDamage(
         hit.target.id,
         dmg,
@@ -783,6 +815,7 @@ export class CombatSystem {
     this.reloadTotal = 0;
     this.cooldown = 0;
     this.bloom = 0;
+    this.sinceShot = 0;
     this.comboIndex = 0;
     this.comboTimer = 0;
   }

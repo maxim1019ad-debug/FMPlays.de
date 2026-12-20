@@ -669,6 +669,10 @@ const DEFAULT_WEAPON_SLOTS: Record<WeaponId, WeaponSlotSave> = {
   smoke: { magazine: 0, reserve: 2 },
   pdw: { magazine: 24, reserve: 96 },
   carbine: { magazine: 12, reserve: 48 },
+  magnum: { magazine: 8, reserve: 24 },
+  mp: { magazine: 20, reserve: 80 },
+  doublebarrel: { magazine: 2, reserve: 16 },
+  marksman: { magazine: 10, reserve: 30 },
 };
 
 const MAX_WEAPON_AMMO = 999;
@@ -888,6 +892,10 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
         smoke: { ...DEFAULT_WEAPON_SLOTS.smoke },
         pdw: { ...DEFAULT_WEAPON_SLOTS.pdw },
         carbine: { ...DEFAULT_WEAPON_SLOTS.carbine },
+        magnum: { ...DEFAULT_WEAPON_SLOTS.magnum },
+        mp: { ...DEFAULT_WEAPON_SLOTS.mp },
+        doublebarrel: { ...DEFAULT_WEAPON_SLOTS.doublebarrel },
+        marksman: { ...DEFAULT_WEAPON_SLOTS.marksman },
       },
     },
     wanted: { level: 0, heat: 0, inPursuit: false },

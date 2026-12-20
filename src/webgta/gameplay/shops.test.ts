@@ -59,6 +59,10 @@ function baseContext(overrides: Partial<ShopContext> = {}): ShopContext {
       smoke: { magazine: 0, reserve: 0 },
       pdw: { magazine: 24, reserve: 96 },
       carbine: { magazine: 12, reserve: 48 },
+      magnum: { magazine: 8, reserve: 24 },
+      mp: { magazine: 20, reserve: 80 },
+      doublebarrel: { magazine: 2, reserve: 16 },
+      marksman: { magazine: 10, reserve: 30 },
     },
     ...overrides,
   };
@@ -190,7 +194,7 @@ test('Waffenladen: Vesper MK-2 und Bellwether 12 kaufen (genug / zu wenig Geld)'
   const smg = evaluatePurchase('weaponShop', 'buySmg', ctx);
   assert.ok(smg.ok);
   if (!smg.ok) return;
-  assert.equal(smg.effect.cashDelta, -350);
+  assert.equal(smg.effect.cashDelta, -380);
   assert.deepEqual(smg.effect.owned, ['fists', 'pistol', 'smg']);
   assert.deepEqual(smg.effect.ammo, { weaponId: 'smg', magazine: 30, reserve: 120 });
   assert.equal(smg.effect.equip, 'smg');
@@ -199,11 +203,11 @@ test('Waffenladen: Vesper MK-2 und Bellwether 12 kaufen (genug / zu wenig Geld)'
   assert.equal(shotgun.ok, false);
   if (!shotgun.ok) assert.equal(shotgun.message, 'Zu wenig Geld');
 
-  const rich = baseContext({ cash: 600 });
+  const rich = baseContext({ cash: 650 });
   const bought = evaluatePurchase('weaponShop', 'buyShotgun', rich);
   assert.ok(bought.ok);
   if (!bought.ok) return;
-  assert.equal(bought.effect.cashDelta, -600);
+  assert.equal(bought.effect.cashDelta, -650);
   assert.ok(bought.effect.owned?.includes('shotgun'));
 
   // Bereits im Besitz → Option verschwindet.

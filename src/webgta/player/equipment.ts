@@ -95,20 +95,24 @@ export const UPGRADE_ORDER: readonly WeaponUpgradeId[] = ['scope', 'silencer', '
 /** Basispreis je Waffe für Upgrades (wird mit priceFactor multipliziert). */
 export const WEAPON_BASE_PRICES: Readonly<Record<WeaponId, number>> = {
   fists: 0,
-  pistol: 200,
-  smg: 350,
-  shotgun: 600,
+  pistol: 180,
+  smg: 380,
+  shotgun: 650,
   knife: 120,
   bat: 140,
-  revolver: 480,
-  rifle: 900,
-  sniper: 1400,
+  revolver: 520,
+  rifle: 950,
+  sniper: 1500,
   molotov: 120,
   grenade: 160,
   flashbang: 130,
   smoke: 140,
-  pdw: 520,
-  carbine: 780,
+  pdw: 560,
+  carbine: 820,
+  magnum: 430,
+  mp: 500,
+  doublebarrel: 560,
+  marksman: 1200,
 };
 
 export interface Loadout {
@@ -171,10 +175,7 @@ export function upgradePrice(weaponId: WeaponId, upgrade: WeaponUpgradeId): numb
 }
 
 export function weaponPurchasePrice(weaponId: WeaponId): number {
-  const base = WEAPON_BASE_PRICES[weaponId] ?? 0;
-  if (weaponId === 'smg') return 350;
-  if (weaponId === 'shotgun') return 600;
-  return base;
+  return WEAPON_BASE_PRICES[weaponId] ?? 0;
 }
 
 export function effectiveMagazineSize(def: WeaponDefinition, loadout: Loadout): number {

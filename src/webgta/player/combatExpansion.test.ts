@@ -176,7 +176,7 @@ test('Munition & Zielzoom: neue Waffen laden korrekt, Scharfschütze zoomt per V
 });
 
 test('Ammu-Shop: neue Waffen, Munition und Preise kaufbar', () => {
-  const all: WeaponId[] = ['fists', 'pistol', 'smg', 'shotgun', 'knife', 'bat', 'revolver', 'rifle', 'sniper', 'molotov', 'grenade', 'flashbang', 'smoke', 'pdw', 'carbine'];
+  const all: WeaponId[] = ['fists', 'pistol', 'smg', 'shotgun', 'knife', 'bat', 'revolver', 'rifle', 'sniper', 'molotov', 'grenade', 'flashbang', 'smoke', 'pdw', 'carbine', 'magnum', 'mp', 'doublebarrel', 'marksman'];
   const ammo = {} as Record<WeaponId, { magazine: number; reserve: number }>;
   for (const id of all) ammo[id] = { magazine: 0, reserve: 0 };
   const ctx = (over: Partial<ShopContext> = {}): ShopContext => ({

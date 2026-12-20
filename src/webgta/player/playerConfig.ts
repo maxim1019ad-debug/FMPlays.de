@@ -159,9 +159,17 @@ export interface WeaponDefinition {
   blindSeconds?: number;
   /** Wurfwaffe: Rauchdauer (Rauchgranate) in Sekunden. */
   smokeSeconds?: number;
+  /** Durchschlag dünner Wände: Faktor auf den Schaden nach der Wand (0/fehlt = kein Durchschlag). */
+  penetration?: number;
   /** Beschreibung fürs Ladenmenü. */
   description: string;
 }
+
+/** Kopftreffer machen das 1,8-Fache, Körpertreffer das 1-Fache des Waffenschadens. */
+export const HEADSHOT_DAMAGE_MULTIPLIER = 1.8;
+export const BODY_DAMAGE_MULTIPLIER = 1;
+/** Nur dünnere Wände (Meter) lassen sich von großen Kalibern durchschlagen. */
+export const THIN_WALL_MAX_THICKNESS = 0.45;
 
 /**
  * Waffenreihenfolge: die ersten vier sind die Schnellplätze 1–4 (Fäuste, Pistole, SMG,
@@ -184,6 +192,10 @@ export const WEAPON_ORDER: readonly WeaponId[] = [
   'smoke',
   'pdw',
   'carbine',
+  'magnum',
+  'mp',
+  'doublebarrel',
+  'marksman',
 ];
 
 /** Schnellplätze 1–4 (Tasten 1–4). */
@@ -382,7 +394,8 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDefinition>> = {
     aimZoom: 1.3,
     muzzleSize: 0.55,
     sound: 'revolver',
-    description: 'Revolver mit starkem Einzelschuss und kräftigem Rückstoß.',
+    penetration: 0.25,
+    description: 'Revolver mit starkem Einzelschuss und kräftigem Rückstoß. Durchschlägt dünne Wände.',
   },
   rifle: {
     ...BASE,
@@ -408,7 +421,8 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDefinition>> = {
     automatic: true,
     muzzleSize: 0.5,
     sound: 'rifle',
-    description: 'Sturmgewehr: präzise auf mittlere Distanz, vollautomatisch.',
+    penetration: 0.35,
+    description: 'Sturmgewehr: präzise auf mittlere Distanz, vollautomatisch. Durchschlägt dünne Wände.',
   },
   sniper: {
     ...BASE,
@@ -433,7 +447,8 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDefinition>> = {
     aimZoom: 4.0,
     muzzleSize: 0.68,
     sound: 'sniper',
-    description: 'Präzisionsgewehr mit Zielfernrohr (4× Zoom) für weite Distanzen.',
+    penetration: 0.6,
+    description: 'Präzisionsgewehr mit Zielfernrohr (4× Zoom) für weite Distanzen. Durchschlägt dünne Wände.',
   },
   molotov: {
     ...BASE,
@@ -604,7 +619,114 @@ export const WEAPONS: Readonly<Record<WeaponId, WeaponDefinition>> = {
     aimZoom: 1.65,
     muzzleSize: 0.46,
     sound: 'carbine',
-    description: 'Halbautomatischer Karabiner: präzise Einzelschüsse auf mittlere Distanz.',
+    penetration: 0.3,
+    description: 'Halbautomatischer Karabiner: präzise Einzelschüsse auf mittlere Distanz. Durchschlägt dünne Wände.',
+  },
+  magnum: {
+    ...BASE,
+    id: 'magnum',
+    slot: 16,
+    name: 'Donner .45',
+    shortName: 'DONNER .45',
+    ammoType: '44',
+    damage: 40,
+    fireInterval: 0.34,
+    reloadTime: 1.55,
+    magazineSize: 8,
+    startReserve: 24,
+    maxReserve: 72,
+    spreadHip: 1.3,
+    spreadAim: 0.3,
+    spreadBloom: 0.6,
+    spreadRecoveryPerSec: 5.5,
+    recoilPitch: 2.8,
+    recoilYaw: 0.8,
+    range: 110,
+    aimZoom: 1.3,
+    muzzleSize: 0.5,
+    sound: 'revolver',
+    penetration: 0.25,
+    description: 'Schwere Halbautomatik-Pistole: harter Einzelschuss, kräftiger Rückstoß. Durchschlägt dünne Wände.',
+  },
+  mp: {
+    ...BASE,
+    id: 'mp',
+    slot: 17,
+    name: 'Borke MP-9',
+    shortName: 'BORKE MP-9',
+    kind: 'projectile',
+    ammoType: 'smg9',
+    damage: 19,
+    fireInterval: 0.115,
+    reloadTime: 1.55,
+    magazineSize: 20,
+    startReserve: 80,
+    maxReserve: 200,
+    spreadHip: 1.5,
+    spreadAim: 0.5,
+    spreadBloom: 0.4,
+    spreadRecoveryPerSec: 6,
+    recoilPitch: 1.15,
+    recoilYaw: 0.6,
+    range: 135,
+    aimZoom: 1.2,
+    projectileSpeed: 160,
+    automatic: true,
+    muzzleSize: 0.4,
+    sound: 'smg',
+    description: 'Robuste Maschinenpistole: ruhigeres Dauerfeuer, mehr Schaden pro Schuss als die Vesper.',
+  },
+  doublebarrel: {
+    ...BASE,
+    id: 'doublebarrel',
+    slot: 18,
+    name: 'Kiefer 12',
+    shortName: 'KIEFER 12',
+    ammoType: '12g',
+    damage: 13,
+    fireInterval: 0.42,
+    reloadTime: 1.8,
+    magazineSize: 2,
+    startReserve: 16,
+    maxReserve: 32,
+    spreadHip: 6.4,
+    spreadAim: 4.2,
+    spreadBloom: 1.0,
+    spreadRecoveryPerSec: 3.5,
+    recoilPitch: 5.0,
+    recoilYaw: 1.3,
+    pellets: 10,
+    range: 34,
+    aimZoom: 1.1,
+    muzzleSize: 0.64,
+    sound: 'shotgun',
+    description: 'Kurze Doppellauf-Schrotflinte: zwei schnelle Schüsse mit 10 Kugeln, dann Nachladen.',
+  },
+  marksman: {
+    ...BASE,
+    id: 'marksman',
+    slot: 19,
+    name: 'Reiher M-14',
+    shortName: 'REIHER M-14',
+    ammoType: '762',
+    damage: 62,
+    fireInterval: 0.42,
+    reloadTime: 2.1,
+    magazineSize: 10,
+    startReserve: 30,
+    maxReserve: 90,
+    spreadHip: 2.6,
+    spreadAim: 0.12,
+    spreadBloom: 0.9,
+    spreadRecoveryPerSec: 5.5,
+    recoilPitch: 2.6,
+    recoilYaw: 0.7,
+    range: 210,
+    aimZoom: 2.2,
+    muzzleSize: 0.58,
+    sound: 'rifle',
+    penetration: 0.55,
+    description: 'Halbautomatisches Gewehr: starke Einzelschüsse auf weite Distanz. Durchschlägt dünne Wände.',
   },
 };
 
@@ -625,6 +747,10 @@ export const AMMO_PICKUP_AMOUNTS: Readonly<Record<WeaponId, number>> = {
   smoke: 1,
   pdw: 48,
   carbine: 24,
+  magnum: 16,
+  mp: 40,
+  doublebarrel: 8,
+  marksman: 20,
 };
 
 export const DEG_TO_RAD = Math.PI / 180;

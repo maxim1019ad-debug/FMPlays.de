@@ -24,6 +24,9 @@ export const COVER_TUNING = {
   blindSpreadMultiplier: 2.4,
   /** Streuung gezielt ueber die Deckung (Vielfaches, schlechter als frei). */
   aimedSpreadMultiplier: 1.35,
+  /** Trefferchance feindlicher Schüsse auf den Spieler in Deckung (Vielfaches). */
+  exposureAim: 0.6,
+  exposureBlind: 0.3,
   /** Reichweite fuer Deckungswechsel per Sprint/Dash. */
   dashRange: 9,
   dashSpeed: 10,
@@ -331,5 +334,15 @@ export function findNextCover(
 export function coverSpreadMultiplier(mode: CoverFireMode): number {
   if (mode === 'blind') return COVER_TUNING.blindSpreadMultiplier;
   if (mode === 'aim') return COVER_TUNING.aimedSpreadMultiplier;
+  return 1;
+}
+
+/**
+ * Wie stark feindliches Feuer den Spieler noch treffen kann: frei 1, gezielt
+ * ueber die Deckung gespitzt (halb gedeckt), blind geduckt (fast voll gedeckt).
+ */
+export function coverExposureMultiplier(mode: CoverFireMode): number {
+  if (mode === 'blind') return COVER_TUNING.exposureBlind;
+  if (mode === 'aim') return COVER_TUNING.exposureAim;
   return 1;
 }

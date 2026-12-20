@@ -9,7 +9,7 @@ import type { WeaponId } from '../core/events';
 export const GAME_TITLE = 'WEB GTA';
 export const GAME_SUBTITLE = 'NEON BAY';
 /** Spielversion (sichtbar im Start- und Pausenmenü); pro Update-Chat +0.1. */
-export const WEBGTA_VERSION = 'v8.5';
+export const WEBGTA_VERSION = 'v8.6';
 export const GAME_TAGLINE = 'Open-World-Action in Neon Bay';
 
 /** Fiktive Waffennamen – identisch mit player/playerConfig.ts. */
@@ -29,6 +29,10 @@ export const WEAPON_LABELS: Readonly<Record<WeaponId, string>> = {
   smoke: 'Rauchgranate',
   pdw: 'Wespe P-9',
   carbine: 'Luchs K-5',
+  magnum: 'Donner .45',
+  mp: 'Borke MP-9',
+  doublebarrel: 'Kiefer 12',
+  marksman: 'Reiher M-14',
 };
 
 export const TUTORIAL_DESKTOP =

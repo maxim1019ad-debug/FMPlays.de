@@ -77,11 +77,11 @@ function shopCtx(over: Partial<ShopContext> = {}): ShopContext {
 }
 
 test('Waffenladen: Kauf mit Preis, Bestätigungslogik und klarer Meldung ohne Geld', () => {
-  const ctx = shopCtx({ cash: 900 });
+  const ctx = shopCtx({ cash: 1000 });
   const options = getShopOptions('weaponShop', ctx);
   const sniper = options.find((o) => o.id === 'buy:sniper');
   assert.ok(sniper?.enabled, 'Scharfschütze muss kaufbar sein');
-  assert.equal(sniper?.price, 1400);
+  assert.equal(sniper?.price, 1500);
   const rifle = options.find((o) => o.id === 'buy:rifle');
   assert.ok(rifle?.enabled && rifle.price > 0);
   // Preis wird erst bei Bestätigung abgebucht (evaluatePurchase = Bestätigungsschritt).

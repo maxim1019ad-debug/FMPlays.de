@@ -45,6 +45,7 @@ export class PlayerHud {
         <span class="wg-ph-ch-line wg-ph-ch-left"></span>
         <span class="wg-ph-ch-line wg-ph-ch-right"></span>
         <span class="wg-ph-ch-dot"></span>
+        <span class="wg-ph-sights"><span class="wg-ph-sight-kimme"></span><span class="wg-ph-sight-korn"></span></span>
         <span class="wg-ph-hitmarker"></span>
       </div>
       <div class="wg-ph-stats">

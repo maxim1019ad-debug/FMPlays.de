@@ -83,6 +83,33 @@ export function carDriveByDamage(random: () => number = Math.random): number {
   return 2 + random() * 3;
 }
 
+/** Wie viele Beamte gleichzeitig schießen dürfen (Touch/low fair: 2, sonst 3). */
+export function maxSimultaneousShooters(preset = 'high'): number {
+  return preset === 'low' ? 2 : 3;
+}
+
+/** Rückt ein Beamter vor, während der Spieler nachlädt? (nimmt die Pause weg) */
+export function shouldAdvanceOnReload(dist: number, playerReloading: boolean): boolean {
+  return playerReloading && Number.isFinite(dist) && dist > 2 && dist <= 28;
+}
+
+/**
+ * Ruft die Polizei Verstärkung, statt einzeln reinzulaufen? Erst ab 2 Sternen, wenn
+ * mindestens ein Beamter zu Fuß aktiv ist, noch keine Backup-Streife unterwegs ist
+ * und die Abklingzeit abgelaufen ist.
+ */
+export function shouldCallPoliceBackup(
+  level: number,
+  activeOfficers: number,
+  backupCarActive: boolean,
+  cooldown: number,
+): boolean {
+  if (level < 2) return false;
+  if (activeOfficers < 1) return false;
+  if (backupCarActive) return false;
+  return cooldown <= 0;
+}
+
 // ------------------------------------------------------------ SWAT: Deckung & Gruppen-Vorstoß
 
 /** Dauer einer Phase im Gruppen-Vorstoß (Sekunden): Deckung und Vorgehen wechseln sich ab. */

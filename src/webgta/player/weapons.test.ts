@@ -39,10 +39,10 @@ import { evaluatePurchase, getShopOptions, type ShopContext } from '../gameplay/
 const ALL_IDS: WeaponId[] = [
   'fists', 'pistol', 'smg', 'shotgun', 'knife', 'bat',
   'revolver', 'rifle', 'sniper', 'molotov', 'grenade', 'flashbang',
-  'smoke', 'pdw', 'carbine',
+  'smoke', 'pdw', 'carbine', 'magnum', 'mp', 'doublebarrel', 'marksman',
 ];
 
-test('Waffenprofile: alle 15 Waffen haben ein vollständiges, eigenes Profil', () => {
+test('Waffenprofile: alle 19 Waffen haben ein vollständiges, eigenes Profil', () => {
   assert.deepEqual([...WEAPON_ORDER], ALL_IDS);
   assert.deepEqual([...QUICK_SLOTS], ['fists', 'pistol', 'smg', 'shotgun']);
   const seen = new Set<string>();
@@ -166,7 +166,7 @@ test('Shop: Waffen, Munition, Upgrades und Rüstung kaufen', () => {
   });
 
   const opts = getShopOptions('weaponShop', ctx());
-  for (const id of ['knife', 'bat', 'revolver', 'rifle', 'sniper', 'molotov', 'grenade', 'flashbang', 'smoke', 'pdw', 'carbine'] as const) {
+  for (const id of ['knife', 'bat', 'revolver', 'rifle', 'sniper', 'molotov', 'grenade', 'flashbang', 'smoke', 'pdw', 'carbine', 'magnum', 'mp', 'doublebarrel', 'marksman'] as const) {
     const opt = opts.find((o) => o.id === `buy:${id}`);
     assert.ok(opt, `Kaufoption fehlt: ${id}`);
     assert.ok(opt.enabled, `Kaufoption deaktiviert: ${id}`);

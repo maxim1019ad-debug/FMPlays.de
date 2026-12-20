@@ -68,6 +68,55 @@
   background: rgba(56, 217, 255, 0.95);
 }
 
+/* Kimme und Korn (angedeutet beim Zielen, reines CSS, keine 3D-Last) */
+.wg-ph-sights {
+  position: absolute;
+  left: 0;
+  top: 0;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.wg-ph-crosshair.is-aiming .wg-ph-sights {
+  opacity: 1;
+}
+.wg-ph-sight-kimme,
+.wg-ph-sight-kimme::before,
+.wg-ph-sight-kimme::after {
+  position: absolute;
+  background: rgba(236, 246, 255, 0.85);
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.85);
+}
+/* Kimme: zwei kurze Pfosten links/rechts unten */
+.wg-ph-sight-kimme {
+  left: -14px;
+  top: 10px;
+  width: 28px;
+  height: 2px;
+}
+.wg-ph-sight-kimme::before,
+.wg-ph-sight-kimme::after {
+  content: '';
+  top: -6px;
+  width: 3px;
+  height: 8px;
+}
+.wg-ph-sight-kimme::before {
+  left: 0;
+}
+.wg-ph-sight-kimme::after {
+  right: 0;
+}
+/* Korn: ein Pfosten in der Mitte mit Leuchtpunkt */
+.wg-ph-sight-korn {
+  position: absolute;
+  left: -1.5px;
+  top: -2px;
+  width: 3px;
+  height: 12px;
+  background: rgba(56, 217, 255, 0.95);
+  box-shadow: 0 0 4px rgba(0, 0, 0, 0.9);
+}
+
 /* Treffer-Marker */
 .wg-ph-hitmarker {
   position: absolute;

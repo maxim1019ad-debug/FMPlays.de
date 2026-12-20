@@ -133,6 +133,10 @@ export const AMMO_PRICES: Readonly<Record<WeaponId, number>> = {
   smoke: 30,
   pdw: 40,
   carbine: 55,
+  magnum: 35,
+  mp: 45,
+  doublebarrel: 55,
+  marksman: 70,
 };
 
 /** Legacy-Preise (SMG, Schrotflinte) + alle neuen Waffen. */
@@ -207,8 +211,6 @@ export interface ShopOption {
 }
 
 function weaponPrice(weaponId: WeaponId): number {
-  if (weaponId === 'smg') return 350;
-  if (weaponId === 'shotgun') return 600;
   return weaponPurchasePrice(weaponId);
 }
 

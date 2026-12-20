@@ -225,6 +225,10 @@ export class PlayerRig {
       smoke: this.buildSmokeCan(smokeMat),
       pdw: this.buildPdw(gunMetal, gunGrip, gunAccent),
       carbine: this.buildCarbine(gunMetal, gunGrip, gunAccent),
+      magnum: this.buildMagnum(gunMetal, gunGrip),
+      mp: this.buildMp(gunMetal, gunGrip, gunAccent),
+      doublebarrel: this.buildDoubleBarrel(gunMetal, gunGrip),
+      marksman: this.buildMarksman(gunMetal, gunGrip, gunAccent),
     };
     for (const key of Object.keys(this.weaponModels) as Array<Exclude<WeaponId, 'fists'>>) {
       const model = this.weaponModels[key];
@@ -582,6 +586,83 @@ export class PlayerRig {
     group.add(mag);
     const stock = this.mesh(new THREE.BoxGeometry(0.045, 0.1, 0.2), grip);
     stock.position.set(0, -0.01, -0.24);
+    group.add(stock);
+    return group;
+  }
+
+  private buildMagnum(metal: THREE.Material, grip: THREE.Material): THREE.Group {
+    const group = new THREE.Group();
+    group.name = 'WeaponMagnum';
+    const slide = this.mesh(new THREE.BoxGeometry(0.06, 0.085, 0.32), metal);
+    slide.position.set(0, 0.055, 0.16);
+    group.add(slide);
+    const sight = this.mesh(new THREE.BoxGeometry(0.018, 0.028, 0.03), metal);
+    sight.position.set(0, 0.11, 0.29);
+    group.add(sight);
+    const handle = this.mesh(new THREE.BoxGeometry(0.06, 0.18, 0.1), grip);
+    handle.position.set(0, -0.06, -0.02);
+    handle.rotation.x = -0.24;
+    group.add(handle);
+    return group;
+  }
+
+  private buildMp(metal: THREE.Material, grip: THREE.Material, accent: THREE.Material): THREE.Group {
+    const group = new THREE.Group();
+    group.name = 'WeaponMp';
+    const body = this.mesh(new THREE.BoxGeometry(0.075, 0.1, 0.42), metal);
+    body.position.set(0, 0.03, 0.12);
+    group.add(body);
+    const barrel = this.mesh(new THREE.BoxGeometry(0.03, 0.03, 0.16), accent);
+    barrel.position.set(0, 0.05, 0.4);
+    group.add(barrel);
+    const handle = this.mesh(new THREE.BoxGeometry(0.055, 0.17, 0.06), grip);
+    handle.position.set(0, -0.1, 0);
+    handle.rotation.x = -0.18;
+    group.add(handle);
+    const mag = this.mesh(new THREE.BoxGeometry(0.045, 0.24, 0.06), metal);
+    mag.position.set(0, -0.13, 0.12);
+    mag.rotation.x = 0.08;
+    group.add(mag);
+    const stock = this.mesh(new THREE.BoxGeometry(0.045, 0.1, 0.24), grip);
+    stock.position.set(0, 0.0, -0.2);
+    group.add(stock);
+    return group;
+  }
+
+  private buildDoubleBarrel(metal: THREE.Material, grip: THREE.Material): THREE.Group {
+    const group = new THREE.Group();
+    group.name = 'WeaponDoubleBarrel';
+    const barrelA = this.mesh(new THREE.BoxGeometry(0.05, 0.06, 0.6), metal);
+    barrelA.position.set(-0.03, 0.07, 0.34);
+    group.add(barrelA);
+    const barrelB = this.mesh(new THREE.BoxGeometry(0.05, 0.06, 0.6), metal);
+    barrelB.position.set(0.03, 0.07, 0.34);
+    group.add(barrelB);
+    const stock = this.mesh(new THREE.BoxGeometry(0.085, 0.12, 0.32), grip);
+    stock.position.set(0, 0.0, -0.14);
+    stock.rotation.x = 0.14;
+    group.add(stock);
+    return group;
+  }
+
+  private buildMarksman(metal: THREE.Material, grip: THREE.Material, accent: THREE.Material): THREE.Group {
+    const group = new THREE.Group();
+    group.name = 'WeaponMarksman';
+    const body = this.mesh(new THREE.BoxGeometry(0.08, 0.11, 0.66), metal);
+    body.position.set(0, 0.05, 0.22);
+    group.add(body);
+    const barrel = this.mesh(new THREE.BoxGeometry(0.04, 0.04, 0.6), metal);
+    barrel.position.set(0, 0.07, 0.82);
+    group.add(barrel);
+    const scope = this.mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.28, 9), accent);
+    scope.rotation.x = Math.PI / 2;
+    scope.position.set(0, 0.17, 0.24);
+    group.add(scope);
+    const mag = this.mesh(new THREE.BoxGeometry(0.05, 0.16, 0.08), accent);
+    mag.position.set(0, -0.08, 0.22);
+    group.add(mag);
+    const stock = this.mesh(new THREE.BoxGeometry(0.06, 0.14, 0.34), grip);
+    stock.position.set(0, 0.0, -0.26);
     group.add(stock);
     return group;
   }
