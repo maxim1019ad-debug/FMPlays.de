@@ -546,12 +546,47 @@ export function sanitizeRuralSave(raw: unknown): RuralSave {
   return { discovered: [...new Set(ids)] };
 }
 
+/** Gespeicherter Zustand des ausgebauten Gefängnisses (additiv, ab v9.2). */
+export interface PrisonComplexSave {
+  x: number;
+  z: number;
+  hiddenSpot: string | null;
+  sentenceSec: number;
+  remainingSec: number;
+  fine: number;
+  level: number;
+  privileges: number;
+  failedAttempts: number;
+  hasTool: boolean;
+  grateProgress: number;
+  grateOpen: boolean;
+  hasLadder: boolean;
+  ladderPlaced: boolean;
+  documents: 'none' | 'ordered' | 'ready' | 'holding';
+  documentsLeft: number;
+  cellDoors: boolean[];
+  elapsed: number;
+  gateOpen: boolean;
+  clues: string[];
+}
+
+export interface JusticeEscapeRoutes {
+  laundry: number;
+  yard: number;
+  workshop: number;
+  visitor: number;
+}
+
 /** Justiz & Notdienste (additiv, fehlt in alten Spielständen): Gefängnis, Strafen, Einsätze. */
 export interface JusticeSave {
   arrests: number;
   escapes: number;
   bribes: number;
   finesPaid: number;
+  /** Gescheiterte Ausbruchsversuche (additiv ab v9.2). */
+  failedEscapes: number;
+  /** Erfolgreiche Ausbrüche je Weg (additiv ab v9.2). */
+  escapeRoutes: JusticeEscapeRoutes;
   emergencyJobs: number;
   emergencyEarnings: number;
   prison: {
@@ -561,8 +596,10 @@ export interface JusticeSave {
     remainingSec: number;
     fine: number;
     sentenceSec: number;
-    escapeMethod: 'vent' | 'bribe' | null;
+    escapeMethod: 'vent' | 'bribe' | 'laundry' | 'yard' | 'workshop' | 'visitor' | null;
     escapeProgressSec: number;
+    /** Ausgebautes Gefängnis (v9.2); fehlt in alten Ständen. */
+    complex?: PrisonComplexSave;
   } | null;
   /** Polizei-Alltag (ab v8.9): Bußgelder, Haftbefehl, Anwalt (additiv, alte Stände bekommen Standardwerte). */
   daily: DailyPoliceSave;
@@ -574,6 +611,8 @@ export function createDefaultJusticeSave(): JusticeSave {
     escapes: 0,
     bribes: 0,
     finesPaid: 0,
+    failedEscapes: 0,
+    escapeRoutes: { laundry: 0, yard: 0, workshop: 0, visitor: 0 },
     emergencyJobs: 0,
     emergencyEarnings: 0,
     prison: null,
@@ -581,27 +620,83 @@ export function createDefaultJusticeSave(): JusticeSave {
   };
 }
 
+type EscapeMethodSave = 'vent' | 'bribe' | 'laundry' | 'yard' | 'workshop' | 'visitor';
+
+function sanitizeEscapeMethod(raw: unknown): EscapeMethodSave | null {
+  if (
+    raw === 'vent' ||
+    raw === 'bribe' ||
+    raw === 'laundry' ||
+    raw === 'yard' ||
+    raw === 'workshop' ||
+    raw === 'visitor'
+  ) {
+    return raw;
+  }
+  return null;
+}
+
+function sanitizePrisonComplex(raw: unknown): PrisonComplexSave | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const c = asRecord(raw);
+  const docs = c.documents === 'ordered' || c.documents === 'ready' || c.documents === 'holding' ? c.documents : 'none';
+  return {
+    x: clampNumber(c.x, 5.4, 0, 78),
+    z: clampNumber(c.z, 6.2, 0, 46.5),
+    hiddenSpot: typeof c.hiddenSpot === 'string' && c.hiddenSpot.length <= 40 ? c.hiddenSpot : null,
+    sentenceSec: clampNumber(c.sentenceSec, 20, 0, 3600),
+    remainingSec: clampNumber(c.remainingSec, 20, 0, 3600),
+    fine: Math.round(clampNumber(c.fine, 150, 0, 100000)),
+    level: Math.round(clampNumber(c.level, 1, 1, 5)),
+    privileges: Math.round(clampNumber(c.privileges, 2, 0, 2)),
+    failedAttempts: Math.round(clampNumber(c.failedAttempts, 0, 0, 999)),
+    hasTool: c.hasTool === true,
+    grateProgress: Math.round(clampNumber(c.grateProgress, 0, 0, 3)),
+    grateOpen: c.grateOpen === true,
+    hasLadder: c.hasLadder === true,
+    ladderPlaced: c.ladderPlaced === true,
+    documents: docs,
+    documentsLeft: clampNumber(c.documentsLeft, 0, 0, 120),
+    cellDoors: Array.isArray(c.cellDoors)
+      ? Array.from({ length: 6 }, (_, i) => (Array.isArray(c.cellDoors) ? c.cellDoors[i] === true : false))
+      : [false, false, false, false, false, false],
+    elapsed: clampNumber(c.elapsed, 0, 0, 1e7),
+    gateOpen: c.gateOpen === true,
+    clues: cleanStringArray(c.clues, 20),
+  };
+}
+
 export function sanitizeJusticeSave(raw: unknown): JusticeSave {
   const source = asRecord(raw);
   const prisonRaw = asRecord(source.prison);
   const prisonActive = source.prison !== null && prisonRaw.active === true;
+  const complex = sanitizePrisonComplex(prisonRaw.complex);
   const prison: JusticeSave['prison'] = prisonActive
     ? {
         active: true,
         level: Math.round(clampNumber(prisonRaw.level, 1, 1, 5)),
         phase: prisonRaw.phase === 'scene' ? 'scene' : 'cell',
-        remainingSec: clampNumber(prisonRaw.remainingSec, 20, 0, 600),
+        remainingSec: clampNumber(prisonRaw.remainingSec, 20, 0, 3600),
         fine: Math.round(clampNumber(prisonRaw.fine, 150, 0, 100000)),
-        sentenceSec: clampNumber(prisonRaw.sentenceSec, 20, 0, 600),
-        escapeMethod: prisonRaw.escapeMethod === 'vent' || prisonRaw.escapeMethod === 'bribe' ? prisonRaw.escapeMethod : null,
+        sentenceSec: clampNumber(prisonRaw.sentenceSec, 20, 0, 3600),
+        escapeMethod: sanitizeEscapeMethod(prisonRaw.escapeMethod),
         escapeProgressSec: clampNumber(prisonRaw.escapeProgressSec, 0, 0, 60),
+        ...(complex ? { complex } : {}),
       }
     : null;
+  const routesRaw = asRecord(source.escapeRoutes);
   return {
     arrests: Math.round(clampNumber(source.arrests, 0, 0, 1e6)),
     escapes: Math.round(clampNumber(source.escapes, 0, 0, 1e6)),
     bribes: Math.round(clampNumber(source.bribes, 0, 0, 1e6)),
     finesPaid: Math.round(clampNumber(source.finesPaid, 0, 0, 1e9)),
+    failedEscapes: Math.round(clampNumber(source.failedEscapes, 0, 0, 1e6)),
+    escapeRoutes: {
+      laundry: Math.round(clampNumber(routesRaw.laundry, 0, 0, 1e6)),
+      yard: Math.round(clampNumber(routesRaw.yard, 0, 0, 1e6)),
+      workshop: Math.round(clampNumber(routesRaw.workshop, 0, 0, 1e6)),
+      visitor: Math.round(clampNumber(routesRaw.visitor, 0, 0, 1e6)),
+    },
     emergencyJobs: Math.round(clampNumber(source.emergencyJobs, 0, 0, 1e6)),
     emergencyEarnings: Math.round(clampNumber(source.emergencyEarnings, 0, 0, 1e9)),
     prison,

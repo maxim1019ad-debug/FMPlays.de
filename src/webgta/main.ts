@@ -790,6 +790,10 @@ async function boot(): Promise<void> {
     camera: renderer.camera,
     input,
     vehicles: vehicles.manager,
+    // Ausbruch geschafft: frei, aber mit Fahndung (3 Sterne).
+    onEscaped: () => {
+      police.wantedSystem.addHeat(52, 'Ausbruch');
+    },
   });
   // Polizei-Alltag (v8.9): Verkehrskontrollen, Blitzer, Haftbefehl, Anwalt, Festnahme 0–1 Sterne.
   dailyPolice = new DailyPoliceSystem({
