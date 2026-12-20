@@ -166,7 +166,9 @@ test('Defektes JSON und unbekannte Version starten sauber neu', () => {
   assert.equal(corrupt.status, 'corrupt');
   assert.equal(corrupt.hasSave(), false);
   assert.equal(corrupt.state.player.cash, 300);
-  assert.equal(corruptStorage.getItem(SAVE_KEY), null);
+  // Beschädigter Spielstand bleibt liegen und wird zusätzlich gesichert (v9.10).
+  assert.equal(corruptStorage.getItem(SAVE_KEY), '{ das ist kein json');
+  assert.equal(corrupt.hasCorruptBackup(), true);
 
   const oldStorage = new MemoryStorage();
   oldStorage.setItem(SAVE_KEY, JSON.stringify({ version: 42, player: { cash: 999999 } }));

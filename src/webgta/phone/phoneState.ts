@@ -33,7 +33,8 @@ export type PhoneAppId =
   | 'daily'
   | 'feste'
   | 'turniere'
-  | 'home';
+  | 'home'
+  | 'crashlog';
 
 export interface PhoneAppDef {
   id: PhoneAppId;
@@ -67,6 +68,7 @@ export const PHONE_APPS: readonly PhoneAppDef[] = [
   { id: 'feste', label: 'Feste', hint: 'Jahreszeiten-Feste', icon: '🎪', accent: '#ff8ec7' },
   { id: 'turniere', label: 'Turniere', hint: 'Ligen & Pokale', icon: '🏆', accent: '#ffd23f' },
   { id: 'home', label: 'Wohnung', hint: 'Miete, Möbel, Umzug', icon: '⌂', accent: '#ffb86b' },
+  { id: 'crashlog', label: 'Fehlerprotokoll', hint: 'Abstürze & Meldungen', icon: '⚠', accent: '#ff7a7a' },
 ];
 
 export type PhoneMessageFrom = 'contact' | 'player' | 'system';

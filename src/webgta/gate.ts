@@ -10,6 +10,9 @@ import {
 } from './access/adminAccess';
 import { GAME_SUBTITLE, GAME_TITLE, WEBGTA_VERSION } from './ui/content';
 
+/** Wartezeit für den Start-Code, danach erscheint eine Meldung mit „Erneut versuchen“. */
+const START_TIMEOUT_MS = 30000;
+
 function setAccessState(state: 'loading' | 'allowed' | 'denied'): void {
   document.documentElement.dataset.webgtaAccess = state;
 }
@@ -56,15 +59,35 @@ function showBootError(message: string): void {
   if (error) error.hidden = false;
 }
 
+function hideBootError(): void {
+  const error = document.getElementById('webgta-error');
+  if (error) error.hidden = true;
+}
+
 async function startGame(): Promise<void> {
   setAccessState('allowed');
   const access = document.getElementById('webgta-access');
   if (access) access.hidden = true;
+  const loadingText = document.getElementById('webgta-loading-text');
+  if (loadingText) loadingText.textContent = 'Spiel wird geladen …';
+  // Hängt der Start-Code (z. B. wackliges Netz), nach fester Zeit eine klare Meldung zeigen.
+  let timedOut = false;
+  const watchdog = window.setTimeout(() => {
+    timedOut = true;
+    showBootError(
+      'Das Laden dauert gerade zu lange. Prüfe deine Internetverbindung und tippe auf „Erneut versuchen“. Dein Spielstand ist sicher.',
+    );
+  }, START_TIMEOUT_MS);
   try {
     await import('./main.ts');
+    window.clearTimeout(watchdog);
+    if (timedOut) hideBootError();
   } catch (error) {
+    window.clearTimeout(watchdog);
     console.error('[WebGTA] Start fehlgeschlagen:', error);
-    showBootError('Das Spiel konnte nicht geladen werden. Bitte lade die Seite neu.');
+    showBootError(
+      'Das Spiel konnte nicht geladen werden. Prüfe deine Internetverbindung und tippe auf „Erneut versuchen“.',
+    );
   }
 }
 
@@ -77,7 +100,12 @@ async function resolveAccess(): Promise<void> {
   setAccessState('loading');
   const loadingText = document.getElementById('webgta-loading-text');
   if (loadingText) loadingText.textContent = 'Zugang wird geprüft …';
-  const account = await fetchWebgtaAccount();
+  let account = null;
+  try {
+    account = await fetchWebgtaAccount();
+  } catch {
+    account = null;
+  }
   const decision = evaluateWebgtaAccess(adminOnly, account);
   if (decision.allowed) {
     await startGame();
@@ -85,5 +113,21 @@ async function resolveAccess(): Promise<void> {
   }
   showAccessScreen(decision.loggedIn);
 }
+
+const retryButton = document.getElementById('webgta-error-retry');
+if (retryButton) {
+  retryButton.addEventListener('click', () => {
+    window.location.reload();
+  });
+}
+
+window.addEventListener('error', (event) => {
+  // Fehler beim Laden des Start-Codes (z. B. Netz weg) verständlich melden.
+  if (event.target instanceof HTMLScriptElement) {
+    showBootError(
+      'Eine Datei des Spiels konnte nicht geladen werden. Prüfe deine Internetverbindung und tippe auf „Erneut versuchen“.',
+    );
+  }
+});
 
 void resolveAccess();

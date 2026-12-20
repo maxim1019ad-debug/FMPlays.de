@@ -4,6 +4,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createPalmTemplates } from './palm';
 import { applyTemplateLods } from './assetLods';
 import { realBuildingModelFiles } from './buildingModels';
+import { ASSET_TIMEOUT_MS, withTimeout } from '../stability/loading';
 
 /**
  * Lädt die CC0-GLB-Assets (Kenney) aus /assets/webgta/ und normalisiert sie zu Vorlagen:
@@ -226,6 +227,10 @@ export class AssetLibrary {
   readonly templates = new Map<string, ModelTemplate>();
   /** Schlüssel, deren GLB nicht geladen werden konnte (Fallback aktiv). */
   readonly failed: string[] = [];
+  /** Wird gerufen, wenn ein Modell nicht geladen werden konnte (Fallback aktiv). */
+  onFailed?: (key: string) => void;
+  /** Höchstzeit je Modell-Datei; danach geht das Laden ohne sie weiter. */
+  timeoutMs = ASSET_TIMEOUT_MS;
   loading = false;
   loadedCount = 0;
   totalCount = Object.keys(MODEL_FILES).length;
@@ -280,12 +285,16 @@ export class AssetLibrary {
         const [key, info] = entries[index]!;
         if (!this.templates.has(key)) {
           try {
-            const gltf = await loader.loadAsync(`${base}/${info.path}`);
+            const gltf = await withTimeout(loader.loadAsync(`${base}/${info.path}`), this.timeoutMs, key);
             const template = buildTemplate(key, info.category, gltf, info.real === true);
             if (template) this.templates.set(key, template);
-            else this.failed.push(key);
+            else {
+              this.failed.push(key);
+              this.onFailed?.(key);
+            }
           } catch (error) {
             this.failed.push(key);
+            this.onFailed?.(key);
             console.warn(`[WebGTA] Modell "${key}" fehlt oder lädt nicht – prozeduraler Fallback aktiv.`, error);
           }
         }

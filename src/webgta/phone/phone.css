@@ -323,6 +323,71 @@
   touch-action: manipulation;
 }
 
+/* Fehlerprotokoll (v9.10) */
+.wg-crashlog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wg-crashlog-intro {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--phone-dim, #9fb0c8);
+}
+
+.wg-crashlog-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wg-crashlog-entry {
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 122, 122, 0.32);
+  background: rgba(255, 122, 122, 0.07);
+}
+
+.wg-crashlog-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+  font-size: 11px;
+  color: var(--phone-dim, #9fb0c8);
+}
+
+.wg-crashlog-message {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: #eaf2ff;
+}
+
+.wg-crashlog-detail {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--phone-dim, #9fb0c8);
+}
+
+.wg-crashlog-code {
+  margin: 6px 0 0;
+  padding: 8px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.35);
+  color: #dbe7ff;
+  font-size: 10px;
+  line-height: 1.4;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.wg-crashlog-clear {
+  align-self: flex-start;
+}
+
 .wg-phone-btn--primary {
   width: 100%;
   border-color: rgba(75, 227, 255, 0.85);

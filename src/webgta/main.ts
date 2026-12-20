@@ -126,6 +126,28 @@ import {
   getDayPhase,
   type DayCycleState,
 } from './gfx/dayCycle';
+import {
+  LoadingTracker,
+  LOADING_RETRY_LABEL,
+  bootErrorMessage,
+  loadingFailureMessage,
+  type LoadingStepId,
+} from './stability/loading';
+import {
+  CrashLog,
+  classifyCrash,
+  crashOverlayCopy,
+  memoryFullMessage,
+  webglUnavailableMessage,
+  type CrashKind,
+} from './stability/crashGuard';
+import {
+  NETWORK_BACK_MESSAGE,
+  NETWORK_OFFLINE_MESSAGE,
+  NETWORK_RETRY_LABEL,
+  NetworkWatch,
+  backgroundReturn,
+} from './stability/recovery';
 import { GameRenderer } from './gfx/GameRenderer';
 import { PedestrianWeather } from './vfx/PedestrianWeather';
 import {
@@ -374,8 +396,10 @@ function showFatalError(message: string): void {
   const loading = document.getElementById('webgta-loading');
   const error = document.getElementById('webgta-error');
   const text = document.getElementById('webgta-error-text');
+  const title = document.getElementById('webgta-error-title');
   if (loading) loading.hidden = true;
   if (text && message) text.textContent = message;
+  if (title) title.textContent = 'Spiel konnte nicht starten';
   if (error) error.hidden = false;
 }
 
@@ -413,12 +437,186 @@ async function boot(): Promise<void> {
   photoHint.append(photoHintText, photoExitBtn);
   appElement.appendChild(photoHint);
 
+  // ---------------------------------------------------------------- Stabil (v9.10): Laden, Fehlerfang, Hinweise
+  const loadingBar = document.getElementById('webgta-loading-bar');
+  const loadingFill = document.getElementById('webgta-loading-fill');
+  const loadingPercent = document.getElementById('webgta-loading-percent');
+  const loadingSlow = document.getElementById('webgta-loading-slow');
+  const loadingFail = document.getElementById('webgta-loading-fail');
+  const loadingRetry = document.getElementById('webgta-loading-retry');
+  const loadingStepEls = Array.from(document.querySelectorAll<HTMLLIElement>('[data-load-step]'));
+  const tracker = new LoadingTracker();
+  let loadingTicker: ReturnType<typeof setInterval> | null = null;
+  const renderLoading = (): void => {
+    const percent = tracker.percent;
+    if (loadingBar) {
+      loadingBar.classList.remove('is-indeterminate');
+      loadingBar.setAttribute('aria-valuenow', String(percent));
+    }
+    if (loadingFill) loadingFill.style.width = `${percent}%`;
+    if (loadingPercent) loadingPercent.textContent = tracker.isComplete ? '100 %' : `${percent} %`;
+    loadingText.textContent = tracker.message();
+    for (const li of loadingStepEls) {
+      const id = li.dataset.loadStep as LoadingStepId;
+      const state = tracker.stepState(id);
+      li.classList.toggle('is-active', state === 'active');
+      li.classList.toggle('is-done', state === 'done');
+    }
+    const slow = tracker.slowMessage();
+    if (loadingSlow) {
+      loadingSlow.hidden = slow === null;
+      loadingSlow.textContent = slow ?? '';
+    }
+    const fail = tracker.failureNotice();
+    if (loadingFail) {
+      loadingFail.hidden = fail === null;
+      loadingFail.textContent = fail ?? '';
+    }
+    if (loadingRetry) loadingRetry.hidden = tracker.failedCount === 0;
+  };
+  loadingRetry?.addEventListener('click', () => {
+    window.location.reload();
+  });
+  if (loadingBar) loadingBar.classList.add('is-indeterminate');
+  loadingTicker = setInterval(() => {
+    const slow = tracker.slowMessage();
+    if (loadingSlow) {
+      loadingSlow.hidden = slow === null;
+      loadingSlow.textContent = slow ?? '';
+    }
+  }, 1000);
+  const stopLoadingTicker = (): void => {
+    if (loadingTicker !== null) {
+      clearInterval(loadingTicker);
+      loadingTicker = null;
+    }
+  };
+
+  // Absturz-Log und Fehler-Meldung (Fehler im Spiel beenden das Spiel nicht).
+  const crashStorage = (() => {
+    try {
+      return window.localStorage;
+    } catch {
+      return null;
+    }
+  })();
+  const crashLog = new CrashLog(crashStorage);
+  let crashOverlayOpen = false;
+  let bootFinished = false;
+  let crashRecover: (() => boolean) | null = null;
+  const crashOverlay = document.createElement('div');
+  crashOverlay.className = 'wg-crash-overlay';
+  crashOverlay.hidden = true;
+  crashOverlay.setAttribute('role', 'alertdialog');
+  crashOverlay.setAttribute('aria-modal', 'true');
+  const crashCard = document.createElement('div');
+  crashCard.className = 'wg-crash-card';
+  const crashTitle = document.createElement('p');
+  crashTitle.className = 'wg-crash-title';
+  const crashText = document.createElement('p');
+  crashText.className = 'wg-crash-text';
+  const crashNote = document.createElement('p');
+  crashNote.className = 'wg-crash-note';
+  const crashActions = document.createElement('div');
+  crashActions.className = 'wg-crash-actions';
+  const crashContinueBtn = document.createElement('button');
+  crashContinueBtn.type = 'button';
+  crashContinueBtn.className = 'wg-btn wg-btn--primary';
+  const crashReloadBtn = document.createElement('button');
+  crashReloadBtn.type = 'button';
+  crashReloadBtn.className = 'wg-btn wg-btn--ghost';
+  crashActions.append(crashContinueBtn, crashReloadBtn);
+  crashCard.append(crashTitle, crashText, crashNote, crashActions);
+  crashOverlay.append(crashCard);
+  appElement.appendChild(crashOverlay);
+
+  const showCrashOverlay = (kind: CrashKind): void => {
+    const copy = crashOverlayCopy(kind);
+    crashTitle.textContent = copy.title;
+    crashText.textContent = copy.message;
+    crashNote.textContent = copy.note;
+    crashContinueBtn.textContent = copy.continueLabel;
+    crashReloadBtn.textContent = copy.reloadLabel;
+    crashOverlay.hidden = false;
+    crashOverlayOpen = true;
+    try {
+      loop.pause();
+    } catch {
+      // Loop ist vielleicht noch nicht bereit.
+    }
+  };
+
+  const handleGameError = (error: unknown, where: string): void => {
+    try {
+      const entry = crashLog.record({ error, where });
+      console.error(`[WebGTA] Fehler abgefangen (${where}):`, error);
+      if (!bootFinished || crashOverlayOpen) return;
+      showCrashOverlay(entry.kind);
+    } catch {
+      // Der Fehlerfang darf selbst nie das Spiel beenden.
+    }
+  };
+
+  const showReloadNotice = (message: string): void => {
+    try {
+      let notice = document.getElementById('wg-reload-notice');
+      if (!notice) {
+        notice = document.createElement('div');
+        notice.id = 'wg-reload-notice';
+        notice.className = 'wg-reload-notice';
+        notice.setAttribute('role', 'alert');
+        const span = document.createElement('span');
+        span.className = 'wg-reload-text';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'wg-btn wg-reload-retry';
+        btn.textContent = LOADING_RETRY_LABEL;
+        btn.addEventListener('click', () => window.location.reload());
+        notice.append(span, btn);
+        appElement.appendChild(notice);
+      }
+      const text = notice.querySelector('.wg-reload-text');
+      if (text) text.textContent = message;
+    } catch {
+      // Hinweis ist optional.
+    }
+  };
+
+  crashContinueBtn.addEventListener('click', () => {
+    let ok = false;
+    try {
+      ok = crashRecover ? crashRecover() : false;
+    } catch (error) {
+      console.error('[WebGTA] Wiederherstellen nach Fehler fehlgeschlagen:', error);
+      ok = false;
+    }
+    if (!ok) {
+      window.location.reload();
+      return;
+    }
+    crashOverlayOpen = false;
+    crashOverlay.hidden = true;
+  });
+  crashReloadBtn.addEventListener('click', () => {
+    window.location.reload();
+  });
+  window.addEventListener('error', (event) => {
+    // Ressourcen-Fehler (Bild/Skript) haben ein Element als Ziel und sind keine Abstürze.
+    if (event.target && event.target !== window) return;
+    handleGameError(event.error ?? new Error(event.message || 'Unbekannter Fehler'), 'window.error');
+  });
+  window.addEventListener('unhandledrejection', (event) => {
+    handleGameError(event.reason ?? 'Unbekannter Fehler', 'unhandledrejection');
+  });
+
   // WebGL2-Verfügbarkeit früh und verständlich prüfen.
+  tracker.setStep('engine', 0.4);
+  renderLoading();
   const probe = canvas.getContext('webgl2');
   if (!probe) {
-    showFatalError(
-      'Dieses Spiel braucht WebGL2. Bitte aktiviere die Hardwarebeschleunigung oder nutze einen aktuellen Browser (Chrome, Edge, Firefox, Safari).',
-    );
+    crashLog.record({ error: 'WebGL2 nicht verfügbar', where: 'webgl-probe', kind: 'webgl' });
+    stopLoadingTicker();
+    showFatalError(webglUnavailableMessage());
     return;
   }
 
@@ -450,6 +648,20 @@ async function boot(): Promise<void> {
     save.updateSettings({ preset: initialPreset });
     storePreset(initialPreset);
   }
+  save.onWriteError((kind) => {
+    const message =
+      kind === 'quota'
+        ? 'Der Speicher auf deinem Gerät ist voll. Das Spiel kann gerade nicht speichern. Lösche ein paar Fotos im Handy oder einen alten Spielstand.'
+        : 'Das Speichern hat gerade nicht geklappt. Versuche es im Pausenmenü noch einmal.';
+    bus.emit('onNotification', { text: message, tone: 'warning', durationMs: 6000 });
+  });
+  // Warnung beim Schließen, wenn Fortschritt noch nicht gespeichert ist (v9.10).
+  window.addEventListener('beforeunload', (event) => {
+    if (ui?.isPlaying && save.hasUnsavedChanges()) {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+  });
 
   let renderer: GameRenderer;
   try {
@@ -466,11 +678,15 @@ async function boot(): Promise<void> {
     });
   } catch (error) {
     console.error('[WebGTA] Renderer-Start fehlgeschlagen:', error);
-    showFatalError(
-      'Der WebGL2-Renderer konnte nicht gestartet werden. Bitte schließe andere 3D-Tabs und lade die Seite neu.',
-    );
+    crashLog.record({ error, where: 'renderer' });
+    stopLoadingTicker();
+    const kind = classifyCrash(error);
+    showFatalError(kind === 'memory' ? memoryFullMessage() : webglUnavailableMessage());
     return;
   }
+  tracker.completeStep('engine');
+  tracker.setStep('textures', 0.02);
+  renderLoading();
 
   // Gespeicherten Wetterstand inklusive Jahreszeit aus dem Spielstand wiederherstellen.
   renderer.weather.restore(
@@ -506,19 +722,43 @@ async function boot(): Promise<void> {
       renderer: renderer.renderer,
       preset: initialPreset,
       onStage: (stage) => {
-        if (stage === 'assets') loadingText.textContent = 'Texturen und 3D-Modelle werden geladen … 0 %';
-        else loadingText.textContent = 'Welt wird aufgebaut … (Straßen, Gebäude, Ampeln)';
+        if (stage === 'assets') {
+          tracker.setStep('textures', 0.02);
+        } else {
+          tracker.completeStep('textures');
+          tracker.completeStep('figures');
+          tracker.setStep('world', 0.15);
+        }
+        renderLoading();
       },
-      onProgress: (loaded, total) => {
-        const percent = total > 0 ? Math.round((loaded / total) * 100) : 0;
-        loadingText.textContent = `Texturen und 3D-Modelle werden geladen … ${percent} % (${loaded}/${total})`;
+      onDetail: (detail) => {
+        if (detail.stage === 'assets') {
+          if (detail.texturesTotal > 0) tracker.setStep('textures', detail.texturesDone / detail.texturesTotal);
+          if (detail.modelsTotal > 0) tracker.setStep('figures', detail.modelsDone / detail.modelsTotal);
+        }
+        renderLoading();
+      },
+      onAssetFailed: (name, kind) => {
+        tracker.reportFailure(name, kind);
+        if (bootFinished) showReloadNotice(loadingFailureMessage(tracker.failedCount));
+        else renderLoading();
+      },
+      onProgress: () => {
+        renderLoading();
       },
     });
   } catch (error) {
     console.error('[WebGTA] Welt-Aufbau fehlgeschlagen:', error);
-    showFatalError('Die Stadt konnte nicht aufgebaut werden. Bitte lade die Seite neu.');
+    crashLog.record({ error, where: 'world' });
+    stopLoadingTicker();
+    showFatalError(
+      'Die Stadt konnte nicht aufgebaut werden. Prüfe deine Internetverbindung und tippe auf „Erneut versuchen“.',
+    );
     return;
   }
+  tracker.completeStep('world');
+  tracker.setStep('systems', 0.1);
+  renderLoading();
 
   // Regionalflughafen "Neon Bay Regional" (ab v3.7): eigene 3D-Welt östlich der Stadt.
   const airportWorld = new AirportWorld(initialPreset === 'low' || device.mobile);
@@ -531,6 +771,8 @@ async function boot(): Promise<void> {
       { id: c.id },
     );
   }
+  tracker.setStep('systems', 0.2);
+  renderLoading();
 
   // ---------------------------------------------------------------- Spieler zu Fuss
 
@@ -786,6 +1028,8 @@ async function boot(): Promise<void> {
   });
 
   // Fahrzeuge: Startauto bleibt stehen, der Spieler beginnt zu Fuss und steigt mit F ein.
+  tracker.setStep('systems', 0.4);
+  renderLoading();
   vehicles = new VehicleShowcase({ renderer, input, audioEngine: audio, bus, controls: null });
   if (vehicles.manager.active) {
     vehicles.manager.exitVehicle();
@@ -923,6 +1167,8 @@ async function boot(): Promise<void> {
   });
 
   // Verkehr & Fußgänger (NPC-Autos auf dem Straßengraph, Fußgänger auf Gehwegen).
+  tracker.setStep('systems', 0.65);
+  renderLoading();
   traffic = new TrafficSystem({
     scene: renderer.scene,
     graph: world.graph,
@@ -2716,14 +2962,25 @@ async function boot(): Promise<void> {
   // Tab-Wechsel: Schleife sauber pausieren (kein Weiterrechnen im Hintergrund) und
   // beim Zurückkehren ohne Riesenschritt fortsetzen. Spiel-Pause im Menü bleibt erhalten.
   let hiddenPaused = false;
+  let hiddenAtMs = 0;
   const onVisibility = (): void => {
     if (document.hidden) {
+      hiddenAtMs = Date.now();
       if (loop.isRunning && !loop.isPaused && ui?.isPlaying) {
         loop.pause();
         hiddenPaused = true;
       }
     } else if (hiddenPaused) {
       hiddenPaused = false;
+      // Tab war zu lange im Hintergrund: sauber weiterlaufen statt aufholen (v9.10).
+      const back = backgroundReturn(hiddenAtMs > 0 ? Date.now() - hiddenAtMs : 0);
+      hiddenAtMs = 0;
+      if (back.long) {
+        input.resetState();
+        renderer.invalidateShadows();
+        loop.resetClock();
+        if (back.message) bus.emit('onNotification', { text: back.message, tone: 'info', durationMs: 5000 });
+      }
       if (ui?.isPlaying) {
         loop.resume();
       } else {
@@ -2731,7 +2988,14 @@ async function boot(): Promise<void> {
       }
       renderer.invalidateShadows();
     } else {
+      const back = backgroundReturn(hiddenAtMs > 0 ? Date.now() - hiddenAtMs : 0);
+      hiddenAtMs = 0;
       loop.resetClock();
+      if (back.long) {
+        input.resetState();
+        renderer.invalidateShadows();
+        if (back.message) bus.emit('onNotification', { text: back.message, tone: 'info', durationMs: 5000 });
+      }
     }
   };
   document.addEventListener('visibilitychange', onVisibility);
@@ -2746,10 +3010,14 @@ async function boot(): Promise<void> {
   // Wiederherstellung neu laden (Three-Ressourcen sind nach Kontextverlust neu aufzubauen).
   const onContextLost = (event: Event): void => {
     event.preventDefault();
-    loop.pause();
-    loop.stop();
-    loading.hidden = false;
-    loadingText.textContent = 'Grafik wurde vom Browser zurückgesetzt – bitte warten, die Seite lädt neu …';
+    try {
+      loop.pause();
+      loop.stop();
+    } catch {
+      // Loop ist vielleicht schon gestoppt.
+    }
+    crashLog.record({ message: 'Die Grafik im Browser wurde zurückgesetzt.', error: 'WebGL context lost', where: 'webglcontextlost', kind: 'webgl' });
+    if (!crashOverlayOpen) showCrashOverlay('webgl');
   };
   const onContextRestored = (): void => {
     window.location.reload();
@@ -2759,9 +3027,16 @@ async function boot(): Promise<void> {
 
   // Erster Frame synchron, danach Schleife starten und Ladeoverlay ausblenden.
   loop.advance(0);
+  tracker.completeStep('systems');
+  renderLoading();
+  stopLoadingTicker();
   loading.hidden = true;
   hud.dataset.ready = 'true';
   loop.start();
+  if (tracker.failedCount > 0) {
+    showReloadNotice(loadingFailureMessage(tracker.failedCount));
+    bus.emit('onNotification', { text: loadingFailureMessage(tracker.failedCount), tone: 'warning', durationMs: 6000 });
+  }
 
   // ---------------------------------------------------------------- Spielstand-Integration
 
@@ -4455,6 +4730,99 @@ async function boot(): Promise<void> {
     },
   });
   ui.setMultiplayer(multiplayer);
+
+  // Absturz-Erholung (v9.10): „Weiterspielen“ lädt die Sicherheitskopie und setzt das Spiel fort.
+  crashRecover = (): boolean => {
+    if (!ui) return false;
+    const restored = save.restoreSafetySave();
+    const state = restored.status === 'ok' ? restored.state : save.state;
+    restoreFromSave(state);
+    return ui.recoverFromCrash(state);
+  };
+  bootFinished = true;
+
+  // Netzabbruch im Mehrspieler (v9.10): klare Meldung, Wiederholen, kein Einfrieren.
+  const netWatch = new NetworkWatch(typeof navigator === 'undefined' ? true : navigator.onLine !== false);
+  const netBanner = document.createElement('div');
+  netBanner.className = 'wg-net-banner';
+  netBanner.hidden = true;
+  netBanner.setAttribute('role', 'alert');
+  const netText = document.createElement('p');
+  netText.className = 'wg-net-text';
+  const netRetryBtn = document.createElement('button');
+  netRetryBtn.type = 'button';
+  netRetryBtn.className = 'wg-btn wg-net-retry';
+  netRetryBtn.textContent = NETWORK_RETRY_LABEL;
+  netBanner.append(netText, netRetryBtn);
+  appElement.appendChild(netBanner);
+  let netHideTimer: number | null = null;
+  const showNetBanner = (message: string, showRetry: boolean): void => {
+    if (netHideTimer !== null) {
+      window.clearTimeout(netHideTimer);
+      netHideTimer = null;
+    }
+    netText.textContent = message;
+    netRetryBtn.hidden = !showRetry;
+    netBanner.hidden = false;
+  };
+  const hideNetBanner = (delayMs = 0): void => {
+    if (netHideTimer !== null) window.clearTimeout(netHideTimer);
+    netHideTimer = window.setTimeout(() => {
+      netHideTimer = null;
+      netBanner.hidden = true;
+    }, delayMs);
+  };
+  const mpIsActive = (): boolean => {
+    const view = multiplayer?.getView();
+    return !!view && view.phase !== 'idle';
+  };
+  const onBrowserOffline = (): void => {
+    const result = netWatch.setOnline(false, Date.now());
+    if (result.changed && mpIsActive()) showNetBanner(NETWORK_OFFLINE_MESSAGE, true);
+  };
+  const onBrowserOnline = (): void => {
+    const result = netWatch.setOnline(true, Date.now());
+    if (!mpIsActive()) {
+      if (!netBanner.hidden) hideNetBanner();
+      return;
+    }
+    if (result.recovered || result.changed) {
+      const ok = multiplayer?.retryConnection() ?? false;
+      if (ok) {
+        showNetBanner(NETWORK_BACK_MESSAGE, false);
+        hideNetBanner(3200);
+      } else {
+        showNetBanner(
+          'Du bist wieder online. Die Verbindung zum Raum ist abgebrochen – öffne den Raum bitte über „Multiplayer“ neu. Dein Spiel läuft weiter.',
+          false,
+        );
+      }
+    }
+  };
+  netRetryBtn.addEventListener('click', () => {
+    const onlineNow = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+    if (!onlineNow) {
+      netWatch.setOnline(false, Date.now());
+      showNetBanner(netWatch.requestRetry().message, true);
+      return;
+    }
+    netWatch.setOnline(true, Date.now());
+    const ok = multiplayer?.retryConnection() ?? false;
+    if (ok) {
+      showNetBanner('Verbindung wird wiederhergestellt …', false);
+      netHideTimer = window.setTimeout(() => {
+        netHideTimer = null;
+        if (!mpIsActive()) netBanner.hidden = true;
+      }, 4000);
+    } else {
+      showNetBanner(
+        'Die Verbindung ist abgebrochen. Öffne den Raum bitte über „Multiplayer“ neu. Dein Spiel läuft weiter.',
+        false,
+      );
+    }
+  });
+  window.addEventListener('offline', onBrowserOffline);
+  window.addEventListener('online', onBrowserOnline);
   // Schuss-/Explosions-Ereignisse nur als Darstellung an andere Spieler weitergeben
   // (die Schusslogik bleibt lokal; parallele Kampf-Erweiterungen werden nicht verändert).
   bus.on('onWeaponFire', (event) => {
@@ -7372,7 +7740,13 @@ async function boot(): Promise<void> {
           ui?.phoneUi?.refresh();
           (window as unknown as { __webgtaDeferredReady?: boolean }).__webgtaDeferredReady = true;
         })
-        .catch((error) => console.warn('[WebGTA] Verzögerte Systeme konnten nicht geladen werden:', error));
+        .catch((error) => {
+          console.warn('[WebGTA] Verzögerte Systeme konnten nicht geladen werden:', error);
+          crashLog.record({ error, where: 'deferred-systems', kind: 'network' });
+          showReloadNotice(
+            'Einige Zusatz-Systeme konnten nicht geladen werden. Das Spiel läuft weiter. Tippe auf „Erneut versuchen“, um sie nachzuladen.',
+          );
+        });
     };
     // Kein requestIdleCallback und kein Warten auf das window-load-Event: Der Render-Loop hält den
     // Main-Thread ausgelastet, und load wartet auf alle Bilder. Die JS-Blöcke starten deshalb
@@ -7384,11 +7758,12 @@ async function boot(): Promise<void> {
 
 boot().catch((error) => {
   console.error('[WebGTA] Startfehler:', error);
-  showFatalError(
-    error instanceof Error && error.message
-      ? `Startfehler: ${error.message}`
-      : 'Die Engine konnte nicht gestartet werden. Bitte lade die Seite neu.',
-  );
+  try {
+    new CrashLog(window.localStorage).record({ error, where: 'boot' });
+  } catch {
+    // Protokoll ist optional.
+  }
+  showFatalError(bootErrorMessage(error));
 });
 
 export { GRAPHICS_PRESET_NAMES };

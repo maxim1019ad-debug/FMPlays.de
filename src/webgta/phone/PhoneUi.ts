@@ -23,6 +23,7 @@ import { renderCareerPhoneApp } from '../career/CareerUi';
 import { renderDailyPhoneApp } from '../daily/dailyPhoneUi';
 import { renderHomePhoneApp, type HomePhoneAction, type HomePhoneResult } from '../gameplay/homeLifePhoneUi';
 import { renderBankPhoneApp, type BankPhoneAction, type BankPhoneResult } from '../bank/bankPhoneUi';
+import { renderCrashLogPhoneApp } from '../stability/crashLogPhoneUi';
 import type { CollectionMapArea } from '../collections/collectionData';
 import { searchRadiusForLevel } from '../police/gtaSearch';
 import { VEHICLE_SPECS } from '../vehicle/vehicleData';
@@ -1119,6 +1120,9 @@ export class PhoneUi {
         break;
       case 'bank':
         content.appendChild(this.renderBankApp());
+        break;
+      case 'crashlog':
+        content.appendChild(renderCrashLogPhoneApp());
         break;
       case 'notruf':
         content.appendChild(this.renderNotrufApp());

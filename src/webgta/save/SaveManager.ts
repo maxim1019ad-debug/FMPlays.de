@@ -257,6 +257,8 @@ import {
 } from './saveSlots';
 
 /** LocalStorage-Schlüssel laut Inhalte-Plan (Slot 1; ab v7.1 auch Altstand). */
+export const SAFETY_KEY = 'nebelhafen.safety.v1';
+export const CORRUPT_BACKUP_KEY = 'nebelhafen.corrupt.v1';
 export { SAVE_KEY } from './saveSlots';
 /** Version 3: wiederholbare Nebenmissionen (sideMissions) + Migration von Version 1/2. */
 export const SAVE_VERSION = 3;
@@ -1793,6 +1795,11 @@ export class SaveManager {
   private busUnsubscribers: Array<() => void> = [];
   private listeners = new Set<(reason: SaveReason, state: GameSave) => void>();
   private lastStatus: LoadStatus = 'missing';
+  /** Serialisierter Stand des letzten erfolgreichen Speicherns/Ladens (für „ungespeichert?“). */
+  private lastSavedJson: string | null = null;
+  /** true, sobald ein beschädigter Spielstand gesichert (aber nicht gelöscht) wurde. */
+  private corruptPreserved = false;
+  private writeErrorListeners = new Set<(kind: 'quota' | 'unknown') => void>();
   /** Slots 1–3 (ab v7.1): aktiver Slot + Namen; Daten liegen je Slot in localStorage. */
   private slotsMeta: SaveSlotsMeta = createDefaultSlotsMeta();
 
@@ -1805,6 +1812,112 @@ export class SaveManager {
     this.current = createDefaultSave(this.now(), this.defaultSettings);
     const loaded = this.load();
     this.current = loaded.state;
+    this.lastSavedJson = this.serialize(this.current);
+  }
+
+  /** Meldet einen fehlgeschlagenen Speichervorgang (z. B. Speicher voll). */
+  onWriteError(listener: (kind: 'quota' | 'unknown') => void): () => void {
+    this.writeErrorListeners.add(listener);
+    return () => {
+      this.writeErrorListeners.delete(listener);
+    };
+  }
+
+  private serialize(state: GameSave): string | null {
+    try {
+      return JSON.stringify(state);
+    } catch {
+      return null;
+    }
+  }
+
+  private reportWriteError(kind: 'quota' | 'unknown'): void {
+    for (const listener of this.writeErrorListeners) {
+      try {
+        listener(kind);
+      } catch {
+        // Ein Fehler-Listener darf das Spiel nicht stören.
+      }
+    }
+  }
+
+  /**
+   * Sichert einen beschädigten Spielstand unter eigenem Schlüssel, ohne ihn zu löschen
+   * oder zu überschreiben. So kann Max nachsehen und der Stand geht nicht verloren.
+   */
+  private preserveCorrupt(raw: string | null): void {
+    if (raw === null) return;
+    try {
+      this.storage.setItem(CORRUPT_BACKUP_KEY, raw);
+      this.corruptPreserved = true;
+    } catch {
+      // Speicher voll/blockiert – der beschädigte Stand bleibt trotzdem an Ort und Stelle.
+    }
+  }
+
+  /** true, wenn ein beschädigter Spielstand gesichert wurde. */
+  hasCorruptBackup(): boolean {
+    if (this.corruptPreserved) return true;
+    try {
+      return this.storage.getItem(CORRUPT_BACKUP_KEY) !== null;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Sicherheitskopie: zusätzlich zu den Slots bei jedem Speichern geschrieben. */
+  private writeSafetyCopy(serialized: string): void {
+    try {
+      this.storage.setItem(SAFETY_KEY, serialized);
+    } catch {
+      // Sicherheitskopie ist optional; der Slot selbst wurde schon gespeichert.
+    }
+  }
+
+  hasSafetySave(): boolean {
+    try {
+      return this.storage.getItem(SAFETY_KEY) !== null;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * „Weiterspielen (letzter Speicherpunkt)“: lädt die Sicherheitskopie (falls gültig),
+   * sonst den aktiven Slot. Wirft nie.
+   */
+  restoreSafetySave(): LoadResult {
+    let raw: string | null = null;
+    try {
+      raw = this.storage.getItem(SAFETY_KEY);
+    } catch {
+      raw = null;
+    }
+    if (raw !== null) {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (isRecord(parsed)) {
+          const migrated = migrateSave(parsed);
+          if (migrated) {
+            const state = sanitizeSave(migrated, this.defaultSettings);
+            this.current = state;
+            this.lastStatus = 'ok';
+            this.lastSavedJson = this.serialize(state);
+            return { status: 'ok', state, message: 'Sicherheitskopie geladen.' };
+          }
+        }
+      } catch {
+        // Sicherheitskopie defekt → aktiven Slot versuchen.
+      }
+    }
+    return this.reload();
+  }
+
+  /** true, wenn der aktuelle Stand seit dem letzten Laden/Speichern geändert wurde. */
+  hasUnsavedChanges(): boolean {
+    if (this.lastSavedJson === null) return false;
+    const now = this.serialize(this.current);
+    return now !== null && now !== this.lastSavedJson;
   }
 
   get state(): Readonly<GameSave> {
@@ -1912,21 +2025,21 @@ export class SaveManager {
       try {
         parsed = JSON.parse(raw);
       } catch {
-        this.removeSlotData(active);
+        this.preserveCorrupt(raw);
         this.lastStatus = 'corrupt';
         return {
           status: 'corrupt',
           state: this.defaultState(),
-          message: 'Spielstand war beschädigt und wurde zurückgesetzt.',
+          message: 'Spielstand war beschädigt. Er wurde gesichert und nicht überschrieben.',
         };
       }
       if (!isRecord(parsed)) {
-        this.removeSlotData(active);
+        this.preserveCorrupt(raw);
         this.lastStatus = 'corrupt';
         return {
           status: 'corrupt',
           state: this.defaultState(),
-          message: 'Spielstand war beschädigt und wurde zurückgesetzt.',
+          message: 'Spielstand war beschädigt. Er wurde gesichert und nicht überschrieben.',
         };
       }
       const migrated = migrateSave(parsed);
@@ -1944,6 +2057,7 @@ export class SaveManager {
       const hasWeather = isWeatherKind(savedWeather.kind);
       this.applyLegacyWeather(state, !hasWeather);
       this.lastStatus = 'ok';
+      this.lastSavedJson = this.serialize(state);
       return { status: 'ok', state, message: `Slot ${active} geladen.` };
     }
 
@@ -1963,21 +2077,21 @@ export class SaveManager {
     try {
       parsed = JSON.parse(raw);
     } catch {
-      this.clearStorage();
+      this.preserveCorrupt(raw);
       this.lastStatus = 'corrupt';
       return {
         status: 'corrupt',
         state: this.defaultState(),
-        message: 'Spielstand war beschädigt und wurde zurückgesetzt.',
+        message: 'Spielstand war beschädigt. Er wurde gesichert und nicht überschrieben.',
       };
     }
     if (!isRecord(parsed)) {
-      this.clearStorage();
+      this.preserveCorrupt(raw);
       this.lastStatus = 'corrupt';
       return {
         status: 'corrupt',
         state: this.defaultState(),
-        message: 'Spielstand war beschädigt und wurde zurückgesetzt.',
+        message: 'Spielstand war beschädigt. Er wurde gesichert und nicht überschrieben.',
       };
     }
     const migrated = migrateSave(parsed);
@@ -2000,6 +2114,7 @@ export class SaveManager {
     this.slotsMeta = createDefaultSlotsMeta();
     this.persistSlotsMeta();
     this.lastStatus = 'ok';
+    this.lastSavedJson = this.serialize(state);
     return { status: 'ok', state, message: 'Spielstand geladen (Slot 1).' };
   }
 
@@ -2066,6 +2181,7 @@ export class SaveManager {
     this.persistSlotsMeta();
     this.current = save;
     this.lastStatus = 'ok';
+    this.lastSavedJson = this.serialize(save);
     this.mirrorLegacySettings();
     return { status: 'ok', state: save, message: `Slot ${id} geladen.` };
   }
@@ -2109,6 +2225,7 @@ export class SaveManager {
     }
     this.current = next;
     this.lastStatus = 'ok';
+    this.lastSavedJson = this.serialize(next);
     return true;
   }
 
@@ -2116,6 +2233,7 @@ export class SaveManager {
   reload(): LoadResult {
     const result = this.load();
     this.current = result.state;
+    this.lastSavedJson = result.status === 'ok' ? this.serialize(result.state) : null;
     return result;
   }
 
@@ -2127,13 +2245,22 @@ export class SaveManager {
       this.slotsMeta.names[slotId],
       defaultSlotName(slotId),
     );
-    try {
-      this.storage.setItem(slotDataKey(slotId), JSON.stringify(this.current));
-      this.persistSlotsMeta();
-      this.mirrorLegacySettings();
-    } catch {
+    const serialized = this.serialize(this.current);
+    if (serialized === null) {
+      this.reportWriteError('unknown');
       return false;
     }
+    try {
+      this.storage.setItem(slotDataKey(slotId), serialized);
+      // Sicherheitsnetz zusätzlich zum Slot (v9.10).
+      this.writeSafetyCopy(serialized);
+      this.persistSlotsMeta();
+      this.mirrorLegacySettings();
+    } catch (error) {
+      this.reportWriteError(isQuotaLikeError(error) ? 'quota' : 'unknown');
+      return false;
+    }
+    this.lastSavedJson = serialized;
     for (const listener of this.listeners) {
       try {
         listener(reason, this.current);
@@ -3281,6 +3408,11 @@ export class SaveManager {
       // Optional.
     }
   }
+}
+
+function isQuotaLikeError(error: unknown): boolean {
+  const text = error instanceof Error ? `${error.name} ${error.message}` : String(error ?? '');
+  return /quota|quotaexceeded|dom exception 22|storage full|speicher voll/i.test(text);
 }
 
 function sanitizePlayerPatch(patch: Partial<PlayerSave>): Partial<PlayerSave> {

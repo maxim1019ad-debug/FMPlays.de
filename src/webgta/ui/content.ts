@@ -9,7 +9,7 @@ import type { WeaponId } from '../core/events';
 export const GAME_TITLE = 'WEB GTA';
 export const GAME_SUBTITLE = 'NEON BAY';
 /** Spielversion (sichtbar im Start- und Pausenmenü); pro Update-Chat +0.1. */
-export const WEBGTA_VERSION = 'v9.10';
+export const WEBGTA_VERSION = 'v9.11';
 export const GAME_TAGLINE = 'Open-World-Action in Neon Bay';
 
 /** Fiktive Waffennamen – identisch mit player/playerConfig.ts. */
@@ -296,8 +296,8 @@ export const TOAST_TEXTS = {
   missionStarted: 'Mission gestartet',
   newGame: 'Neues Spiel gestartet',
   restarted: 'Neustart – viel Glück!',
-  saveCorrupt: 'Spielstand war defekt – neu gestartet',
-  saveVersion: 'Alte Spielstand-Version – neu gestartet',
+  saveCorrupt: 'Dein Spielstand war beschädigt. Er wurde gesichert und nicht überschrieben – du startest mit einem neuen Stand.',
+  saveVersion: 'Der Spielstand stammt aus einer älteren oder unbekannten Version und wurde nicht übernommen.',
 } as const;
 
 export const MISSION_STATUS_LABELS: Readonly<Record<string, string>> = {

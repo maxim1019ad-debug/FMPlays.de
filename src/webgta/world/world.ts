@@ -66,9 +66,21 @@ export interface WorldOptions {
   onProgress?: (loaded: number, total: number) => void;
   /** Klare Ladephasen für den Ladebildschirm (Assets laden → Welt aufbauen). */
   onStage?: (stage: WorldLoadStage) => void;
+  /** Genauer Ladefortschritt getrennt nach Texturen und Modellen (v9.10). */
+  onDetail?: (detail: WorldLoadDetail) => void;
+  /** Eine Textur oder ein Modell konnte nicht geladen werden (Spiel läuft mit Ersatz weiter). */
+  onAssetFailed?: (name: string, kind: 'texture' | 'model') => void;
 }
 
 export type WorldLoadStage = 'assets' | 'build';
+
+export interface WorldLoadDetail {
+  stage: WorldLoadStage;
+  texturesDone: number;
+  texturesTotal: number;
+  modelsDone: number;
+  modelsTotal: number;
+}
 
 export interface WorldLoadTimings {
   /** Dauer aller Assets (Texturen und Modelle liefen parallel), ms. */
@@ -141,6 +153,7 @@ export class World {
 
   private constructor(options: WorldOptions) {
     this.options = options;
+    this.assets.onFailed = (key) => this.options.onAssetFailed?.(key, 'model');
     this.root.name = 'WebGtaWorld';
     this.graph = getRoadGraph();
     this.minimap = getMinimapData();
@@ -173,6 +186,17 @@ export class World {
       this.options.onProgress?.(Math.min(combinedTotal, this.assets.loadedCount + texturesDone), combinedTotal);
     };
     this.options.onStage?.('assets');
+    let modelsDone = 0;
+    const reportDetail = (stage: WorldLoadStage): void => {
+      this.options.onDetail?.({
+        stage,
+        texturesDone,
+        texturesTotal: textureTotal,
+        modelsDone,
+        modelsTotal: modelTotal,
+      });
+    };
+    reportDetail('assets');
 
     // Texturen und 3D-Modelle parallel laden (früher nacheinander → längerer Start).
     const progressTimer = this.options.onProgress ? setInterval(reportProgress, 80) : null;
@@ -186,14 +210,22 @@ export class World {
         onEach: (done) => {
           texturesDone = done;
           reportProgress();
+          reportDetail('assets');
         },
+        onFail: (name) => this.options.onAssetFailed?.(name, 'texture'),
       })
       .then(() => {
         texturesMs = now() - started;
       });
-    const modelsPromise = this.assets.loadKeys(base, initialKeys, 12, () => reportProgress()).then(() => {
-      modelsMs = now() - started;
-    });
+    const modelsPromise = this.assets
+      .loadKeys(base, initialKeys, 12, (done) => {
+        modelsDone = done;
+        reportProgress();
+        reportDetail('assets');
+      })
+      .then(() => {
+        modelsMs = now() - started;
+      });
     try {
       await Promise.all([texturesPromise, modelsPromise]);
     } finally {

@@ -297,6 +297,7 @@ export class GameUi {
   private touchVisible = false;
   private disposed = false;
   private pendingToast: { text: string; tone: 'info' | 'success' | 'warning' | 'danger' } | null = null;
+  private startSaveNotice: string | null = null;
   private hintQueue: HintId[] = [];
   private currentHint: HintId | null = null;
   private hintRemaining = 0;
@@ -468,11 +469,12 @@ export class GameUi {
     // Aktuellen Speicherstand lesen (Status für Hinweise).
     const loaded = this.save.reload();
     if (loaded.status === 'corrupt') {
+      // Beschädigter Spielstand wird gemeldet und nicht überschrieben (v9.10).
       this.pendingToast = { text: TOAST_TEXTS.saveCorrupt, tone: 'warning' };
-      this.save.save('manual');
-      this.save.resetProgress();
+      this.startSaveNotice = loaded.message;
     } else if (loaded.status === 'version') {
       this.pendingToast = { text: TOAST_TEXTS.saveVersion, tone: 'warning' };
+      this.startSaveNotice = loaded.message;
     }
 
     const settings = this.save.state.settings;
@@ -752,6 +754,32 @@ export class GameUi {
     this.menus.showStart(this.save.hasSave());
     this.menus.setSettings({ ...settings, preset: options.initialPreset });
     this.menus.setPresetAutoNote(options.presetAutoNote ?? null);
+    if (this.startSaveNotice) this.menus.flashSaveMessage(this.startSaveNotice);
+  }
+
+  /**
+   * Nach einem abgefangenen Fehler (v9.10): an den letzten Speicherpunkt zurück.
+   * Gibt false zurück, wenn das Wiederherstellen nicht geklappt hat (dann neu laden).
+   */
+  recoverFromCrash(state: GameSave): boolean {
+    try {
+      this.restoreLoadedState(state);
+      if (this.playing || this.menus.isPauseOpen() || this.menus.isStartOpen?.()) {
+        this.menus.hideStart();
+        this.menus.hidePause();
+        this.hud.setVisible(true);
+        this.input.setEnabled(true);
+        this.input.resetState();
+        this.playing = true;
+        this.save.setAutoSave(true);
+        this.loop.resume();
+        this.loop.resetClock();
+        this.updateTouchVisibility();
+      }
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   get isPlaying(): boolean {

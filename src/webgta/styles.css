@@ -296,11 +296,259 @@ body {
 
 .wg-loader-bar span {
   display: block;
-  width: 40%;
+  width: 0%;
   height: 100%;
   border-radius: 999px;
   background: linear-gradient(90deg, var(--wg-cyan), var(--wg-pink));
+  transition: width 0.25s ease;
+}
+
+.wg-loader-bar.is-indeterminate span {
+  width: 40%;
   animation: wg-loader-slide 1.15s ease-in-out infinite;
+}
+
+.wg-loader-percent {
+  margin: 6px 0 8px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #eaf2ff;
+}
+
+.wg-loader-steps {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+  text-align: left;
+  font-size: 12px;
+  color: var(--wg-dim);
+}
+
+.wg-loader-steps li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.wg-loader-steps li::before {
+  content: '○';
+  width: 14px;
+  text-align: center;
+  color: rgba(159, 176, 200, 0.7);
+}
+
+.wg-loader-steps li.is-active {
+  color: #eaf2ff;
+  font-weight: 700;
+}
+
+.wg-loader-steps li.is-active::before {
+  content: '●';
+  color: var(--wg-cyan);
+}
+
+.wg-loader-steps li.is-done {
+  color: #7dffb2;
+}
+
+.wg-loader-steps li.is-done::before {
+  content: '✓';
+  color: #7dffb2;
+}
+
+.wg-loader-slow,
+.wg-loader-fail {
+  margin: 0 0 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: left;
+}
+
+.wg-loader-slow {
+  border: 1px solid rgba(255, 210, 63, 0.35);
+  background: rgba(255, 210, 63, 0.08);
+  color: #ffe6a3;
+}
+
+.wg-loader-fail {
+  border: 1px solid rgba(255, 122, 122, 0.45);
+  background: rgba(255, 122, 122, 0.1);
+  color: #ffd0d0;
+}
+
+.wg-loader-retry {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 44px;
+  margin: 0 0 10px;
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 12px;
+  background: linear-gradient(90deg, var(--wg-cyan), #8b7cf6 55%, var(--wg-pink));
+  color: #05070f;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.wg-loader-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.wg-loader-retry[hidden],
+.wg-loader-slow[hidden],
+.wg-loader-fail[hidden] {
+  display: none;
+}
+
+.wg-btn--primary {
+  background: linear-gradient(90deg, var(--wg-cyan), #8b7cf6 55%, var(--wg-pink));
+  color: #05070f;
+  border-color: transparent;
+  font-weight: 800;
+}
+
+.wg-btn--ghost {
+  background: transparent;
+  border: 1px solid var(--wg-panel-border);
+  color: #eaf2ff;
+}
+
+/* Absturz-Meldung (v9.10): Fehler im Spiel beenden das Spiel nicht. */
+.wg-crash-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+  background: rgba(5, 7, 15, 0.82);
+}
+
+.wg-crash-overlay[hidden] {
+  display: none;
+}
+
+.wg-crash-card {
+  width: min(420px, 94vw);
+  max-height: 88vh;
+  overflow-y: auto;
+  padding: 22px 20px;
+  border-radius: 18px;
+  border: 1px solid rgba(255, 122, 122, 0.4);
+  background: rgba(10, 16, 30, 0.96);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  text-align: left;
+}
+
+.wg-crash-title {
+  margin: 0 0 10px;
+  font-size: 18px;
+  font-weight: 800;
+  color: #ffd0d0;
+}
+
+.wg-crash-text {
+  margin: 0 0 10px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: #eaf2ff;
+}
+
+.wg-crash-note {
+  margin: 0 0 14px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--wg-dim);
+}
+
+.wg-crash-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wg-crash-actions .wg-btn {
+  min-height: 46px;
+  width: 100%;
+  justify-content: center;
+  text-align: center;
+}
+
+/* Netz-Banner im Mehrspieler (v9.10). */
+.wg-net-banner {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 55;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(520px, 94vw);
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 170, 80, 0.5);
+  background: rgba(20, 12, 6, 0.94);
+  color: #ffe6c2;
+  font-size: 12px;
+  line-height: 1.45;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.5);
+}
+
+.wg-net-banner[hidden] {
+  display: none;
+}
+
+.wg-net-text {
+  margin: 0;
+  flex: 1 1 auto;
+}
+
+.wg-net-banner .wg-btn {
+  flex: 0 0 auto;
+  min-height: 40px;
+  white-space: nowrap;
+}
+
+/* Hinweis mit „Erneut versuchen“ nach Datei-Fehlern (v9.10). */
+.wg-reload-notice {
+  position: absolute;
+  left: 50%;
+  top: 12px;
+  transform: translateX(-50%);
+  z-index: 58;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(560px, 94vw);
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 122, 122, 0.5);
+  background: rgba(24, 10, 14, 0.94);
+  color: #ffdada;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.wg-reload-text {
+  flex: 1 1 auto;
+}
+
+.wg-reload-notice .wg-btn {
+  flex: 0 0 auto;
+  min-height: 40px;
+  white-space: nowrap;
 }
 
 @keyframes wg-loader-slide {
@@ -384,7 +632,7 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wg-loader-bar span {
+  .wg-loader-bar.is-indeterminate span {
     animation: none;
     width: 100%;
   }

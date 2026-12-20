@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { ASSET_TIMEOUT_MS, withTimeout } from '../stability/loading';
 
 /**
  * Lädt die echten PBR-Texturen (ambientCG, CC0, 2K-WebP) aus /assets/webgta/real/textures/.
@@ -53,6 +54,10 @@ export interface RealTextureLoadOptions {
   anisotropy: number;
   /** Wird nach jeder fertigen Textur aufgerufen (für den Ladefortschritt). */
   onEach?: (done: number, total: number) => void;
+  /** Wird gerufen, wenn eine Textur nicht geladen werden konnte (Ersatztextur aktiv). */
+  onFail?: (name: string) => void;
+  /** Höchstzeit je Textur; danach geht das Laden ohne sie weiter. */
+  timeoutMs?: number;
 }
 
 function loadImage(url: string): Promise<HTMLImageElement> {
@@ -162,11 +167,15 @@ export class RealTextureStore {
             texture.needsUpdate = true;
             return texture;
           };
-          const [map, normalMap, roughnessMap] = await Promise.all([
-            loadOne('Color', true),
-            loadOne('NormalGL', false),
-            loadOne('Roughness', false),
-          ]);
+          const [map, normalMap, roughnessMap] = await withTimeout(
+            Promise.all([
+              loadOne('Color', true),
+              loadOne('NormalGL', false),
+              loadOne('Roughness', false),
+            ]),
+            options.timeoutMs ?? ASSET_TIMEOUT_MS,
+            `Textur ${name}`,
+          );
           let emissiveMap: THREE.Texture | undefined;
           if (EMISSIVE_FACADES.has(name)) {
             try {
@@ -199,6 +208,7 @@ export class RealTextureStore {
           }
           this.sets.set(name, { map, normalMap, roughnessMap, emissiveMap });
         } catch (error) {
+          options.onFail?.(name);
           console.warn(`[WebGTA] Echte Textur ${name} fehlt – prozeduraler Fallback aktiv.`, error);
         }
         done += 1;

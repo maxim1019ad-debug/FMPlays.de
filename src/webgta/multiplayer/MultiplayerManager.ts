@@ -229,6 +229,10 @@ export class MultiplayerManager {
   private lastJoinPassword = '';
   private lastPathCheckAt = 0;
   private playerProfile: PlayerProfile = sanitizePlayerProfile({});
+  /** Letzter Raum für „Erneut verbinden“ nach einem Netzabbruch (v9.10). */
+  private lastRoomCode = '';
+  private lastRoomPublicId: PublicRoomId | null = null;
+  private lastRoomWasHost = false;
   private readonly crewService: CrewService;
   private crewView: CrewView | null = null;
 
@@ -470,6 +474,31 @@ export class MultiplayerManager {
     }
   }
 
+  /**
+   * Nach einem Netzabbruch (v9.10): bestehende Sitzung weiterführen oder den letzten
+   * Raum erneut betreten. Läuft im Hintergrund und wirft nie.
+   */
+  retryConnection(): boolean {
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+    if (this.session && !this.session.isClosed()) {
+      try {
+        this.session.tick();
+      } catch {
+        // Tick-Fehler beendet die Sitzung selbst.
+      }
+      return true;
+    }
+    if (!this.lastRoomCode || this.lastRoomWasHost) return false;
+    const profile = this.profile;
+    const retry = this.lastRoomPublicId
+      ? this.joinPublicRoom(this.lastRoomPublicId, profile)
+      : this.joinRoom(this.lastRoomCode, profile, this.lastJoinPassword || undefined);
+    void retry.catch((error) => {
+      this.notify(describeConnectError(error, this.turnConfig), 'warning');
+    });
+    return true;
+  }
+
   /** Nur für Tests/Diagnose: Sitzungsansicht und dargestellte fremde Spieler. */
   getDebugState(): {
     view: MultiplayerView;
@@ -536,6 +565,9 @@ export class MultiplayerManager {
             transport.close();
             return;
           }
+          this.lastRoomCode = code;
+          this.lastRoomPublicId = null;
+          this.lastRoomWasHost = true;
           this.attachSession(code, profile, transport);
           this.setView({
             ...this.baseView(),
@@ -594,6 +626,9 @@ export class MultiplayerManager {
     this.profile = profile;
     this.adoptStarted = false;
     this.lastJoinPassword = password;
+    this.lastRoomCode = code;
+    this.lastRoomPublicId = null;
+    this.lastRoomWasHost = false;
     this.setView({
       ...this.baseView(),
       phase: 'connecting',
@@ -651,6 +686,9 @@ export class MultiplayerManager {
     this.adoptStarted = false;
     this.activePublicRoom = room;
     this.lastJoinPassword = '';
+    this.lastRoomCode = room.code;
+    this.lastRoomPublicId = room.id;
+    this.lastRoomWasHost = false;
     this.setView({
       ...this.baseView(),
       phase: 'connecting',

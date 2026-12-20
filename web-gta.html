@@ -178,11 +178,103 @@
       }
       .wg-loader-bar span {
         display: block;
-        width: 40%;
+        width: 0%;
         height: 100%;
         border-radius: 999px;
         background: linear-gradient(90deg, #38d9ff, #ff3fa4);
+        transition: width 0.25s ease;
+      }
+      .wg-loader-bar.is-indeterminate span {
+        width: 40%;
         animation: wg-loader-slide 1.15s ease-in-out infinite;
+      }
+      .wg-loader-percent {
+        margin: 6px 0 8px;
+        font-size: 12px;
+        font-weight: 800;
+        color: #eaf2ff;
+      }
+      .wg-loader-steps {
+        list-style: none;
+        margin: 0 0 12px;
+        padding: 0;
+        display: grid;
+        gap: 6px;
+        text-align: left;
+        font-size: 12px;
+        color: #9fb0c8;
+      }
+      .wg-loader-steps li {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .wg-loader-steps li::before {
+        content: '○';
+        width: 14px;
+        text-align: center;
+        color: rgba(159, 176, 200, 0.7);
+      }
+      .wg-loader-steps li.is-active {
+        color: #eaf2ff;
+        font-weight: 700;
+      }
+      .wg-loader-steps li.is-active::before {
+        content: '●';
+        color: #38d9ff;
+      }
+      .wg-loader-steps li.is-done {
+        color: #7dffb2;
+      }
+      .wg-loader-steps li.is-done::before {
+        content: '✓';
+        color: #7dffb2;
+      }
+      .wg-loader-slow,
+      .wg-loader-fail {
+        margin: 0 0 10px;
+        padding: 8px 10px;
+        border-radius: 10px;
+        font-size: 12px;
+        line-height: 1.45;
+        text-align: left;
+      }
+      .wg-loader-slow {
+        border: 1px solid rgba(255, 210, 63, 0.35);
+        background: rgba(255, 210, 63, 0.08);
+        color: #ffe6a3;
+      }
+      .wg-loader-fail {
+        border: 1px solid rgba(255, 122, 122, 0.45);
+        background: rgba(255, 122, 122, 0.1);
+        color: #ffd0d0;
+      }
+      .wg-loader-retry {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        min-height: 44px;
+        margin: 0 0 10px;
+        padding: 10px 16px;
+        border: 0;
+        border-radius: 12px;
+        background: linear-gradient(90deg, #38d9ff, #8b7cf6 55%, #ff3fa4);
+        color: #05070f;
+        font-size: 14px;
+        font-weight: 800;
+        cursor: pointer;
+      }
+      .wg-loader-actions {
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        margin-top: 6px;
+      }
+      .wg-loader-retry[hidden],
+      .wg-loader-slow[hidden],
+      .wg-loader-fail[hidden] {
+        display: none;
       }
       @keyframes wg-loader-slide {
         0% {
@@ -274,20 +366,35 @@
         <div class="wg-loader-card">
           <p class="wg-loader-title">WEB GTA</p>
           <p class="wg-loader-sub">NEON BAY</p>
+          <div id="webgta-loading-bar" class="wg-loader-bar is-indeterminate" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+            <span id="webgta-loading-fill"></span>
+          </div>
+          <p id="webgta-loading-percent" class="wg-loader-percent">…</p>
           <p id="webgta-loading-text" class="wg-loader-text">Engine wird gestartet …</p>
-          <div class="wg-loader-bar"><span></span></div>
+          <ul id="webgta-loading-steps" class="wg-loader-steps" aria-label="Ladefortschritt">
+            <li data-load-step="engine" class="is-active">Grafik wird gestartet</li>
+            <li data-load-step="textures">Texturen werden geladen</li>
+            <li data-load-step="figures">Figuren und Fahrzeuge werden geladen</li>
+            <li data-load-step="world">Welt wird aufgebaut</li>
+            <li data-load-step="systems">Systeme werden vorbereitet</li>
+          </ul>
+          <p id="webgta-loading-slow" class="wg-loader-slow" hidden></p>
+          <p id="webgta-loading-fail" class="wg-loader-fail" role="alert" hidden></p>
+          <button id="webgta-loading-retry" type="button" class="wg-loader-retry" hidden>Erneut versuchen</button>
           <p class="wg-loader-tip">Tipp: F steigt ein und aus · E startet Missionen an gelben Markern · H zeigt zu Fuß die Hilfe</p>
         </div>
       </div>
 
-      <div id="webgta-error" class="webgta-error" hidden>
+      <div id="webgta-error" class="webgta-error" role="alert" hidden>
         <div class="wg-loader-card">
-          <p class="wg-loader-title">WebGL nicht verfügbar</p>
+          <p id="webgta-error-title" class="wg-loader-title">Spiel konnte nicht starten</p>
           <p id="webgta-error-text" class="wg-loader-text">
-            Dieses Spiel braucht WebGL2. Bitte aktiviere Hardwarebeschleunigung oder nutze einen
-            aktuellen Browser.
+            Das Spiel konnte gerade nicht gestartet werden. Tippe auf „Erneut versuchen“.
           </p>
-          <a class="wg-btn" href="/">Zurück zu FMPlays</a>
+          <div class="wg-loader-actions">
+            <button id="webgta-error-retry" type="button" class="wg-loader-retry">Erneut versuchen</button>
+            <a class="wg-btn wg-btn--ghost" href="/">Zurück zu FMPlays</a>
+          </div>
         </div>
       </div>
 
