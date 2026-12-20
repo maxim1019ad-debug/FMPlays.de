@@ -940,7 +940,9 @@ async function testAchievements(page) {
     check('Statistik: Missionen 2, Kiezpakete 25, Taxifahrten 1, Geld 3163 $, Fahndung 0', 'Erfolge/Statistik', st.missionsCompleted === 2 && st.packages === 25 && st.taxiJobs === 1 && st.cash === 3163 && st.wanted === 0, { missionsCompleted: st.missionsCompleted, packages: st.packages, taxiJobs: st.taxiJobs, cash: st.cash, wanted: st.wanted });
     check('Statistik: Distanz und Spielzeit werden fortgeschrieben (>0)', 'Erfolge/Statistik', st.distanceM > 0 && st.playTimeSec > 0, { distanceM: st.distanceM, playTimeSec: st.playTimeSec, pauseText: a1.pauseText.match(/Distanz[^A-Za-z]{0,20}/)?.[0] ?? null });
     await shot(page, 'f2-34-pause-erfolge.png');
-    // Zielhilfe-Toggle
+    // Zielhilfe-Toggle (Einstellungen-Tab im Pausenmenü)
+    await page.evaluate(() => document.querySelector('.wg-pause-tab[data-wg-tab="settings"]')?.click());
+    await sleep(250);
     const aim0 = await page.evaluate(() => {
       const w = window.__webgta;
       const btn = document.querySelector('.wg-menu--pause [data-wg-aimassist]');

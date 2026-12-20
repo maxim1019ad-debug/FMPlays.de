@@ -2163,22 +2163,25 @@ async function boot(): Promise<void> {
   };
 
   const applyWeaponsFromSave = (weapons: WeaponsSave): void => {
-    // Kopie anlegen: setAmmo/equip lösen onWeaponChange aus, das den Spielstand mutiert.
+    // Kopie anlegen: setAmmo/equip/setOwned lösen onWeaponChange aus, das den Spielstand
+    // mutiert. Deshalb owned/active vorher als Schnappschuss lesen, sonst überschreibt
+    // z. B. der Fallback auf Fäuste beim Neustart die gewünschte Startwaffe.
     const ids = WEAPON_ORDER;
-    // Ausrüstung + Upgrades zuerst, damit Magazin-/Reservegrenzen stimmen.
-    player.combat.setLoadout(save.loadout);
-    player.setEquipment(save.state.equipment.owned);
-    player.combat.setOwned(weapons.owned);
+    const owned = [...weapons.owned];
     const active = weapons.active;
     const slots = ids.map((id) => {
       const slot = weapons.slots[id];
       return { id, magazine: slot?.magazine ?? 0, reserve: slot?.reserve ?? 0 };
     });
+    // Ausrüstung + Upgrades zuerst, damit Magazin-/Reservegrenzen stimmen.
+    player.combat.setLoadout(save.loadout);
+    player.setEquipment(save.state.equipment.owned);
+    player.combat.setOwned(owned);
     for (const slot of slots) {
       if (!WEAPONS[slot.id]) continue;
       player.combat.setAmmo(slot.id, slot.magazine, slot.reserve);
     }
-    const fallback = weapons.owned.includes('pistol') ? 'pistol' : 'fists';
+    const fallback = owned.includes('pistol') ? 'pistol' : 'fists';
     if (player.combat.weaponId !== active) {
       player.combat.equip(active);
     }
@@ -2295,9 +2298,15 @@ async function boot(): Promise<void> {
 
   /** „Weiter“: gespeicherten Stand vollständig wiederherstellen. */
   const restoreFromSave = (state: GameSave): void => {
+    // Fahndungsstand vor allen Wiederherstellungs-Callbacks sichern: setStoryWorld(true)
+    // unten setzt das WantedSystem zurück und schreibt über onWantedChange sonst den
+    // gespeicherten Stand in state.wanted. Außerdem darf das Equippen der Waffe keine
+    // "Waffe in der Öffentlichkeit"-Fahndung auslösen.
+    const wantedSnapshot = { level: state.wanted.level, heat: state.wanted.heat };
     prison?.forceClose();
     interiors?.forceLeave();
     leaveVehicle();
+    police.setStoryWorld(true);
 
     const hasPlayerPos = Number.isFinite(state.player.x) && Number.isFinite(state.player.z);
     const px = hasPlayerPos ? state.player.x : spawnPoint.x;
@@ -2334,11 +2343,12 @@ async function boot(): Promise<void> {
     syncTimeUi();
 
     // Fahndung über den Adapter des Polizei-Moduls (Hitze im Save 0..1, im System 0..100).
-    const level = Math.round(Math.max(0, Math.min(5, state.wanted.level)));
-    let heat = Math.max(0, Math.min(1, state.wanted.heat)) * 100;
+    const level = Math.round(Math.max(0, Math.min(5, wantedSnapshot.level)));
+    let heat = Math.max(0, Math.min(1, wantedSnapshot.heat)) * 100;
     if (heat < 0.5 && level > 0) heat = WANTED_THRESHOLDS[level] ?? 0;
     // cooldownAt ist eine absolute Uhrzeit im WantedSystem (nicht relativ).
     police.wantedAdapter.load({ heat, cooldownAt: level > 0 ? police.wantedSystem.time + 6 : 0 });
+    police.setStoryWorld(false);
 
     // Fahrzeugzustand: gespeichertes Auto am Ort mit Zustand wieder aufbauen und betreten.
     if (state.vehicle.id || state.vehicle.name) {

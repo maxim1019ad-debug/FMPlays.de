@@ -17,8 +17,11 @@ npx playwright install chromium   # lädt Chromium + Headless-Shell (~130 MB)
 Dev-Server starten (Vite, Port 3005, oder eigener Port):
 
 ```bash
-__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=<preview-host> npx vite --host 0.0.0.0 --port 3005
+NEXT_PUBLIC_WEBGTA_ADMIN_ONLY=false __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS=<preview-host> npx vite --host 0.0.0.0 --port 3005
 ```
+
+`NEXT_PUBLIC_WEBGTA_ADMIN_ONLY=false` ist für alle E2E-Skripte nötig, sonst zeigt die
+Admin-Schranke nur den gesperrten Zugang statt des Spiels.
 
 ## Ausführen
 
@@ -94,3 +97,16 @@ Entscheidungen, Ende und Galerie. Screenshots unter `WEBGTA_OUT`.
   Flur zur Ausgangstür, öffnen, hinauslaufen), Strafe absitzen mit Auto, Bestechung, Notruf-App,
   Feuerwehr fährt selbst zum Brand und löscht, SWAT; Krankenwagen-Wartezeit 150 s (Software-Renderer).
 - `webgta-events.mjs` (v6.5): Stunt-Rampen-Prüfung `>= 6`, Console-Filter für abgebrochene Bild-Assets.
+
+
+
+## E2E-Aufholtest (v8.3, rebased auf main v8.2)
+
+- `webgta-mobile.mjs` (390×844 + 844×390): **74/74 grün auf v8.1** (vor Freizeit-Orte/Autoradio) – Startmenü/Pause/Settings/Save/Statistik, Touch-Kontexte, Ducken, Laden-Panel, Toasts, Taxi-Job; Steuerungstafel als Overlay (`.wg-start-controls` / `.wg-controls-board`), Neustart-Geld 300 $.
+- `webgta-jobs.mjs`: **28/28 grün auf v7.7** – 27 Job-Karten/Job-IDs, Taxi, Rennen, Heist, Bank über Handy-Seite 2.
+- `webgta-jobs2.mjs`: **34/34 grün auf v7.7** – Fahrdienst, Rettung, Feuerwehr, Fischer wiederholbar/abbrechbar, Statistik-Tab/Erfolge.
+- `webgta-gangs.mjs`: **58/58 grün auf v7.7** – Reviere, Revierkampf, Einnahmen, Handy-App „Reviere“, Aufträge, Missionen-App (Kapitel 1–8, Schichten/Mini-Spiele); Belohnungen 200 $ (Übernahme) / 260 $ (Lieferung) passend zum Balance-Stand.
+- `webgta-e2e.mjs`: **62/62 grün, 0 rot, 4 Hinweise auf v8.1** (vor Freizeit-Orte/Autoradio) (finaler Lauf mit `WEBGTA_SKIP_LEAK=1`) – inkl. Save-Wiederherstellung (Fahndung, Waffe), Neustart mit Kestrel 9, Startgeld 300 $, Touch-„Auto“-Test klickt `.wg-start-new` per JS (Startmenü quer seit v7.1 scrollbar).
+- `webgta-mp2.mjs`: **3/4 grün** (auf v7.7 bestätigt) – Solo-Menü/Stumm grün; echte PeerJS/WebRTC-Verbindung in der Cloud-VM nicht möglich („Verbindung zum Host fehlgeschlagen“), nur mit zwei Geräten/TURN prüfbar.
+- Alle `webgta-*.mjs` prüfen die Version nur noch per Regex `/^v\d+\.\d+$/`; `webgta-grafik.mjs` prüfte zuvor fest „v6.9“.
+- Echte Spiel-Bugs in v8.3 gefixt: `applyWeaponsFromSave` (Neustart startete mit Fäusten statt Kestrel 9), `restoreFromSave` (Waffe-in-der-Öffentlichkeit-Straftat überschrieb den gespeicherten Fahndungsstand), CSS (Menü-Label-Umbruch, Pausen-Tabs, HUD-Stapelung Job/Toast/Radio).

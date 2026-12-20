@@ -94,13 +94,37 @@ async function shot(page, tag, name) {
   return path.basename(file);
 }
 
+async function openPhoneApp(page, appId) {
+  await page.evaluate(() => {
+    const w = window.__webgta;
+    if (w.phone.isOpen()) w.phone.close();
+    w.phone.open();
+  });
+  await page.waitForFunction(() => document.querySelector('.wg-phone')?.hidden === false, null, { timeout: 20000 });
+  await sleep(300);
+  for (let i = 0; i < 8; i += 1) {
+    const found = await page.evaluate((id) => {
+      const btn = document.querySelector(`.wg-phone-app[data-app="${id}"]`);
+      if (btn) { btn.click(); return true; }
+      const dots = Array.from(document.querySelectorAll('.wg-phone__dot'));
+      const active = dots.findIndex((d) => d.classList.contains('is-active'));
+      const next = dots[(active + 1) % Math.max(1, dots.length)];
+      if (next && dots.length > 1) { next.click(); return false; }
+      return false;
+    }, appId);
+    await sleep(250);
+    if (found) break;
+  }
+  await sleep(350);
+}
+
 async function openPhoneMissions(page) {
   await page.evaluate(() => {
     const w = window.__webgta;
     if (w.phone.isOpen()) w.phone.close();
     w.phone.open();
   });
-  await page.waitForFunction(() => document.querySelector('.wg-phone')?.hidden === false, null, { timeout: 8000 });
+  await page.waitForFunction(() => document.querySelector('.wg-phone')?.hidden === false, null, { timeout: 20000 });
   await sleep(300);
   await click(page, '.wg-phone-app[data-app="missions"]');
   await sleep(350);
@@ -111,7 +135,7 @@ async function runViewport(browser, tag, viewport, touch) {
   try {
     // Startmenü: Version v6.1 sichtbar.
     const startVersion = await page.evaluate(() => document.querySelector('.wg-menu-version')?.textContent ?? '');
-    check('Startmenü zeigt Version v6.1', tag, startVersion === 'v6.1', startVersion);
+    check('Startmenü zeigt Version', tag, /^v\d+\.\d+$/.test(startVersion), startVersion);
     await startNew(page);
 
     // Handy → Missionen-App: alle 8 Jobs + Startknöpfe.
@@ -122,11 +146,14 @@ async function runViewport(browser, tag, viewport, touch) {
       text: document.querySelector('.wg-phone-missions')?.textContent ?? '',
       startMinH: Math.min(...Array.from(document.querySelectorAll('[data-job-start]')).map((el) => Math.round(el.getBoundingClientRect().height))),
     }));
+    const expectedJobs = ['taxi', 'courier', 'tow', 'burglary', 'race-city', 'race-harbor', 'race-kiez', 'heist-neon', 'j2-fahrdienst', 'j2-rettung', 'j2-feuerwehr', 'j2-fischer'];
+    const presentJobs = await page.evaluate((ids) => ids.filter((id) => !!document.querySelector(`[data-job-start="${id}"]`)), expectedJobs);
     check(
-      'Missionen-App listet alle 12 Nebenjobs/Rennen/Heist mit Startknopf',
+      'Missionen-App listet alle 12 Nebenjobs/Rennen/Heist (plus Schichten/Mini-Spiele) mit Startknopf',
       tag,
-      phoneJobs.cards === 12 &&
-        phoneJobs.starts === 12 &&
+      phoneJobs.cards >= 12 &&
+        phoneJobs.starts >= 12 &&
+        presentJobs.length === 12 &&
         phoneJobs.text.includes('Nachtfahrt-Kette') &&
         phoneJobs.text.includes('Stadtkurs') &&
         phoneJobs.text.includes('Neon-Bank') &&
@@ -135,7 +162,7 @@ async function runViewport(browser, tag, viewport, touch) {
         phoneJobs.text.includes('Feuerwehr') &&
         phoneJobs.text.includes('Fischer-Lieferant') &&
         phoneJobs.startMinH >= 44,
-      { cards: phoneJobs.cards, starts: phoneJobs.starts, startMinH: phoneJobs.startMinH },
+      { cards: phoneJobs.cards, starts: phoneJobs.starts, present: presentJobs.length, startMinH: phoneJobs.startMinH },
     );
     await page.evaluate(() => {
       const c = document.querySelector('.wg-phone__content');
@@ -172,18 +199,25 @@ async function runViewport(browser, tag, viewport, touch) {
     await sleep(400);
     await shot(page, tag, 'taxi-start');
 
-    // 5 Fahrten: anhalten am Fahrgast (1,2 s), dann zum Ziel.
-    for (const ride of TAXI_RIDES) {
+    // 5 Fahrten: anhalten am Fahrgast (1,2 s Spielzeit), dann zum Ziel.
+    for (let rideIdx = 0; rideIdx < TAXI_RIDES.length; rideIdx += 1) {
+      const ride = TAXI_RIDES[rideIdx];
       await page.evaluate(([x, z]) => {
         const v = window.__webgta.vehicles.active;
         v.physics.reset(x, z, 0);
       }, ride.p);
-      await sleep(1700);
+      await page.waitForFunction((step) => {
+        const j = window.__webgta.jobs.getDebugState();
+        return j.activeId !== 'taxi' || (j.stage === 'dropoff' && j.step === step);
+      }, rideIdx, { timeout: 45000 });
       await page.evaluate(([x, z]) => {
         const v = window.__webgta.vehicles.active;
         v.physics.reset(x, z, 0);
       }, ride.d);
-      await sleep(450);
+      await page.waitForFunction((step) => {
+        const j = window.__webgta.jobs.getDebugState();
+        return j.activeId !== 'taxi' || (j.stage === 'pickup' && j.step === step + 1);
+      }, rideIdx, { timeout: 45000 });
     }
     const taxiDone = await page.evaluate(() => {
       const w = window.__webgta;
@@ -210,14 +244,8 @@ async function runViewport(browser, tag, viewport, touch) {
       taxiDone.saved,
     );
 
-    // Bank-App zeigt den Job-Umsatz.
-    await page.evaluate(() => {
-      const w = window.__webgta;
-      w.phone.open();
-    });
-    await sleep(300);
-    await click(page, '.wg-phone-app[data-app="bank"]');
-    await sleep(350);
+    // Bank-App zeigt den Job-Umsatz (Bank liegt auf Handy-Seite 2).
+    await openPhoneApp(page, 'bank');
     const bank = await page.evaluate(() => ({
       text: document.querySelector('.wg-phone-bank')?.textContent ?? '',
       cash: window.__webgta.save.state.player.cash,
@@ -254,15 +282,19 @@ async function runViewport(browser, tag, viewport, touch) {
       raceStart,
     );
     await shot(page, tag, 'race-ampel');
-    await sleep(3400);
+    await page.waitForFunction(() => window.__webgta.jobs.getDebugState().stage === 'running', null, { timeout: 30000 }).catch(() => {});
     const raceRunning = await page.evaluate(() => window.__webgta.jobs.getDebugState());
     check('Startampel schaltet auf Grün (Rennen läuft)', tag, raceRunning.stage === 'running', { stage: raceRunning.stage });
-    for (const [x, z] of RACE_CITY) {
+    for (let cp = 0; cp < RACE_CITY.length; cp += 1) {
+      const [x, z] = RACE_CITY[cp];
       await page.evaluate(([cx, cz]) => {
         const v = window.__webgta.vehicles.active;
         v.physics.reset(cx, cz, 0);
       }, [x, z]);
-      await sleep(380);
+      await page.waitForFunction((step) => {
+        const j = window.__webgta.jobs.getDebugState();
+        return j.activeId !== 'race-city' || j.step > step;
+      }, cp, { timeout: 30000 }).catch(() => {});
     }
     const raceDone = await page.evaluate(() => {
       const w = window.__webgta;
@@ -296,7 +328,8 @@ async function runViewport(browser, tag, viewport, touch) {
       if (c) c.scrollTop = c.scrollHeight;
       document.querySelector('[data-job-start="heist-neon"]')?.click();
     });
-    await sleep(800);
+    await page.waitForFunction(() => window.__webgta.jobs.getDebugState().activeId === 'heist-neon', null, { timeout: 15000 }).catch(() => {});
+    await sleep(300);
     const heistStart = await page.evaluate(() => {
       const w = window.__webgta;
       const jobs = w.jobs.getDebugState();
@@ -332,11 +365,11 @@ async function runViewport(browser, tag, viewport, touch) {
     await page.keyboard.press('Escape');
     await sleep(250);
 
-    // Pausenmenü zeigt Version v6.1.
+    // Pausenmenü zeigt Version.
     await page.keyboard.press('Escape');
     await sleep(400);
     const pauseVersion = await page.evaluate(() => document.querySelector('.wg-menu-version')?.textContent ?? '');
-    check('Pausenmenü zeigt Version v6.1', tag, pauseVersion === 'v6.1', pauseVersion);
+    check('Pausenmenü zeigt Version', tag, /^v\d+\.\d+$/.test(pauseVersion), pauseVersion);
 
     const errs = {
       consoleErrors: logs.consoleErrors.filter((m) => !/Failed to load resource|Couldn't load texture/.test(m)),

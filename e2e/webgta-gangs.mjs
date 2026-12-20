@@ -33,7 +33,12 @@ async function openPage(browser, viewport, mobile) {
   await ctx.route(/\.(webp|jpg|jpeg|png|hdr|exr|mp3|ogg|wav)$/i, (route) => route.abort());
   const page = await ctx.newPage();
   const logs = { consoleErrors: [], pageErrors: [] };
-  page.on('console', (m) => { if (m.type() === 'error') logs.consoleErrors.push(m.text().slice(0, 240)); });
+  page.on('console', (m) => {
+    if (m.type() !== 'error') return;
+    const t = m.text().slice(0, 240);
+    if (/net::ERR_FAILED|net::ERR_ABORTED|GLTFLoader: Couldn't load texture/.test(t)) return;
+    logs.consoleErrors.push(t);
+  });
   page.on('pageerror', (e) => logs.pageErrors.push(String(e).slice(0, 240)));
   await page.goto(BASE_URL, { waitUntil: 'domcontentloaded', timeout: 120000 });
   await page.waitForFunction(() => !!window.__webgta && document.getElementById('webgta-loading')?.hidden === true, null, { timeout: 300000 });
@@ -50,7 +55,7 @@ async function runViewport(browser, label, viewport, mobile) {
   const shot = (name) => path.join(ROOT, 'docs', `webgta-gangs-${name}-${label}.png`);
 
   const version = await page.evaluate(() => document.querySelector('.wg-menu-version')?.textContent?.trim() ?? '');
-  check(`${label}: Startmenü zeigt v6.1`, version === 'v6.1', version);
+  check(`${label}: Startmenü zeigt Version`, /^v\d+\.\d+$/.test(version), version);
   const hasHook = await page.evaluate(() => typeof window.__webgta.gangs?.getState === 'function' && typeof window.__webgta.gangs?.damageMember === 'function');
   check(`${label}: Debug-Schnittstelle window.__webgta.gangs vorhanden`, hasHook === true);
 
@@ -92,6 +97,10 @@ async function runViewport(browser, label, viewport, mobile) {
   }
   await page.evaluate(() => window.__webgta.teleportPlayer(-50, -668, 0));
   await sleep(500);
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.wg-gangs-panel');
+    return el && !el.hidden && /REVIERKAMPF/.test(el.innerText ?? '');
+  }, null, { timeout: 20000 }).catch(() => {});
   st = await gangState(page);
   const panelText = await page.evaluate(() => document.querySelector('.wg-gangs-panel')?.innerText ?? '');
   const panelVisible = await page.evaluate(() => !document.querySelector('.wg-gangs-panel')?.hidden);
@@ -110,7 +119,7 @@ async function runViewport(browser, label, viewport, mobile) {
   const cashAfterCapture = await page.evaluate(() => window.__webgta.player.controller.cash);
   const savedAfterCapture = await page.evaluate(() => JSON.parse(localStorage.getItem('nebelhafen.save.v1') ?? '{}').gangs ?? null);
   check(`${label}: Revier gehört der Crew (owner player)`, st.territories.find((t) => t.id === 'kronenmarkt')?.owner === 'player' && st.captures === 1, { captures: st.captures, owner: st.territories.find((t) => t.id === 'kronenmarkt')?.owner });
-  check(`${label}: Übernahme-Belohnung 150 $`, cashAfterCapture - cashBeforeCapture === 150, { delta: cashAfterCapture - cashBeforeCapture });
+  check(`${label}: Übernahme-Belohnung 200 $`, cashAfterCapture - cashBeforeCapture === 200, { delta: cashAfterCapture - cashBeforeCapture });
   check(`${label}: Ruf umgeschaltet (Kronen feindlich, andere neutral)`, st.stances.kronen === 'hostile' && st.stances.neon === 'neutral' && st.stances.linden === 'neutral' && st.respect.kronen === -65, { respect: st.respect, stances: st.stances });
   check(`${label}: Save enthält Revier + Respekt (additiv unter gangs)`, savedAfterCapture?.territories?.kronenmarkt?.owner === 'player' && savedAfterCapture?.respect?.kronen === -65 && savedAfterCapture?.captures === 1, { respect: savedAfterCapture?.respect, captures: savedAfterCapture?.captures });
 
@@ -152,7 +161,10 @@ async function runViewport(browser, label, viewport, mobile) {
   check(`${label}: Auftrag „Vorratslieferung“ per Handy gestartet`, offerClick && st.activeContract?.id === 'kronen-delivery' && st.activeContract?.stage === 0 && st.activeContract?.target?.label?.includes('Abholung'), st.activeContract);
   check(`${label}: Handy zeigt laufenden Auftrag mit Abbrechen-Knopf`, /LAUFENDER AUFTRAG/.test(phoneContractText) && /Auftrag abbrechen/.test(phoneContractText), phoneContractText.slice(0, 100));
   await page.evaluate(() => document.querySelector('.wg-phone__x')?.click());
-  await sleep(500);
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.wg-gangs-panel');
+    return el && !el.hidden && /AUFTRAG · VORRATSLIEFERUNG/.test(el.innerText ?? '');
+  }, null, { timeout: 20000 }).catch(() => {});
   const contractPanel = await page.evaluate(() => ({ hidden: document.querySelector('.wg-gangs-panel')?.hidden, text: document.querySelector('.wg-gangs-panel')?.innerText?.replace(/\n+/g, ' | ') ?? '' }));
   check(`${label}: Auftrags-Panel mit Ziel sichtbar`, contractPanel.hidden === false && /AUFTRAG · VORRATSLIEFERUNG/.test(contractPanel.text), contractPanel.text.slice(0, 90));
 
@@ -171,7 +183,7 @@ async function runViewport(browser, label, viewport, mobile) {
   st = await gangState(page);
   const cashAfterDelivery = await page.evaluate(() => window.__webgta.player.controller.cash);
   const savedAfterDelivery = await page.evaluate(() => JSON.parse(localStorage.getItem('nebelhafen.save.v1') ?? '{}').gangs ?? null);
-  check(`${label}: Lieferung abgeschlossen (+320 $)`, cashAfterDelivery - cashBeforeDelivery === 320 && st.contractsDone === 1, { delta: cashAfterDelivery - cashBeforeDelivery, contractsDone: st.contractsDone });
+  check(`${label}: Lieferung abgeschlossen (+260 $)`, cashAfterDelivery - cashBeforeDelivery === 260 && st.contractsDone === 1, { delta: cashAfterDelivery - cashBeforeDelivery, contractsDone: st.contractsDone });
   check(`${label}: Auftrag erhöht Respekt der Kronenjungs (+10)`, st.respect.kronen === -55 && savedAfterDelivery?.contractsDone === 1, { respect: st.respect, savedDone: savedAfterDelivery?.contractsDone });
 
   // 8) Auftrag abbrechen: Bandenrennen starten und über das Handy abbrechen.
@@ -184,21 +196,22 @@ async function runViewport(browser, label, viewport, mobile) {
   await sleep(600);
   const raceActive = await page.evaluate(() => window.__webgta.gangs.getState().activeContract?.id ?? null);
   await page.evaluate(() => document.querySelector('[data-gang-cancel]')?.click());
-  await sleep(600);
+  await page.waitForFunction(() => document.querySelector('.wg-gangs-panel')?.hidden === true, null, { timeout: 15000 }).catch(() => {});
+  await sleep(200);
   const afterCancel = await page.evaluate(() => ({ active: window.__webgta.gangs.getState().activeContract, panelHidden: document.querySelector('.wg-gangs-panel')?.hidden }));
   check(`${label}: Auftrag „Bandenrennen“ gestartet und per Handy abgebrochen`, raceActive === 'neon-race' && afterCancel.active === null && afterCancel.panelHidden === true, { raceActive, afterCancel });
 
   // 9) Missionen-App (Story) und Jobs bleiben intakt.
-  await page.evaluate(() => document.querySelector('.wg-phone-back')?.click());
+  await page.evaluate(() => document.querySelector('.wg-phone__back')?.click());
   await sleep(500);
   await page.evaluate(() => document.querySelector('.wg-phone-app[data-app="missions"]')?.click());
   await sleep(600);
   const missions = await page.evaluate(() => ({
     title: document.querySelector('.wg-phone__app-title')?.textContent ?? '',
     body: document.querySelector('.wg-phone__content')?.innerText ?? '',
-    jobs: [...document.querySelectorAll('[data-job]')].map((b) => b.dataset.job),
+    jobs: [...document.querySelectorAll('[data-job-start]')].map((b) => b.dataset.jobStart),
   }));
-  check(`${label}: Story-Kapitel 1–6 in Missionen-App sichtbar`, missions.title === 'Missionen' && /Kapitel 1/.test(missions.body) && /Kapitel 6/.test(missions.body), missions.body.slice(0, 80));
+  check(`${label}: Story-Kapitel 1–8 in Missionen-App sichtbar`, missions.title === 'Missionen' && /Kapitel 1/.test(missions.body) && /Kapitel 8/.test(missions.body), missions.body.slice(0, 80));
   check(`${label}: Nebenjobs weiter in der Missionen-App`, missions.jobs.length >= 12 && missions.jobs.includes('taxi') && missions.jobs.includes('j2-fahrdienst'), missions.jobs);
   await page.evaluate(() => document.querySelector('.wg-phone__x')?.click());
   await sleep(400);

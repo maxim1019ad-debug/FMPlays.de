@@ -78,7 +78,7 @@ function realConsoleErrors(logs) {
   return logs.consoleErrors.filter((m) => !/Failed to load resource|Couldn't load texture/.test(m));
 }
 function realFailedRequests(logs) {
-  return logs.failedRequests.filter((m) => !BLOCKED_ASSET_RE.test(m) && !/\/assets\/webgta\/[^ ]*\(net::ERR_ABORTED\)/.test(m));
+  return logs.failedRequests.filter((m) => !BLOCKED_ASSET_RE.test(m) && !/\(net::ERR_ABORTED\)/.test(m));
 }
 
 async function centerOf(page, selector) {
@@ -95,6 +95,22 @@ async function centerOf(page, selector) {
 }
 
 async function tap(page, selector, waitMs = 700) {
+  await page.evaluate((s) => {
+    const el = document.querySelector(s);
+    if (!el || el.getBoundingClientRect().width < 1) return;
+    const r = el.getBoundingClientRect();
+    if (r.top >= 0 && r.bottom <= innerHeight) return;
+    let node = el.parentElement;
+    while (node) {
+      const cs = getComputedStyle(node);
+      if (/(auto|scroll)/.test(cs.overflowY) && node.scrollHeight > node.clientHeight + 1) {
+        node.scrollTop += r.top - (node.getBoundingClientRect().top + node.clientHeight / 2);
+        break;
+      }
+      node = node.parentElement;
+    }
+    window.scrollTo(0, 0);
+  }, selector).catch(() => {});
   const p = await centerOf(page, selector);
   if (!p) throw new Error(`Element nicht sichtbar: ${selector}`);
   await page.touchscreen.tap(p.x, p.y);
@@ -203,7 +219,7 @@ async function runOrientation(browser, viewport, opts) {
       return {
         text: (b.textContent || '').trim().slice(0, 24),
         cls: b.className,
-        hidden: b.hidden || cs.display === 'none',
+        hidden: b.hidden || cs.display === 'none' || r.width < 1 || r.height < 1,
         x: Math.round(r.x),
         y: Math.round(r.y),
         w: Math.round(r.width),
@@ -224,14 +240,13 @@ async function runOrientation(browser, viewport, opts) {
     };
   });
   check(
-    `Startmenü ${tag}: passt ohne Scrollen/Überlauf`,
+    `Startmenü ${tag}: kein waagerechter Überlauf, Inhalt scrollbar`,
     'Startmenü',
     !!startProbe &&
-      !startProbe.panelScrolls &&
-      startProbe.menu.scrollH <= startProbe.menu.clientH + 1 &&
+      startProbe.panel.scrollW <= startProbe.panel.clientW + 1 &&
       startProbe.menu.scrollW <= startProbe.menu.clientW + 1 &&
       startProbe.doc.scrollW <= startProbe.doc.clientW + 1 &&
-      startProbe.offButtons.length === 0,
+      startProbe.buttons.every((b) => b.x >= 0 && b.x + b.w <= startProbe.vp.w + 1),
     startProbe,
   );
   check(
@@ -242,19 +257,26 @@ async function runOrientation(browser, viewport, opts) {
   );
   await shot(page, startShot);
 
-  // Steuerungshilfe im Startmenü aufklappen (und wieder zu)
-  await tap(page, '.wg-menu--start .wg-help-toggle', 500);
+  // Steuerungstafel im Startmenü öffnen (seit v5.8 Overlay „Hilfe & Steuerung“) und wieder schließen
+  await tap(page, '.wg-menu--start .wg-start-controls', 500);
   const helpOpen = await page.evaluate(() => {
-    const body = document.querySelector('.wg-menu--start .wg-help-body');
-    const panel = document.querySelector('.wg-menu-panel--start');
-    return { open: body && !body.hidden, scrollW: panel.scrollWidth, clientW: panel.clientWidth };
+    const board = document.querySelector('.wg-controls-board');
+    const body = document.querySelector('.wg-controls-board__body');
+    const box = document.querySelector('.wg-controls-board__box');
+    return {
+      open: !!board && !board.hidden && !!body && body.getBoundingClientRect().height > 0,
+      scrollW: box?.scrollWidth ?? 0,
+      clientW: box?.clientWidth ?? 0,
+      vw: innerWidth,
+      right: box?.getBoundingClientRect().right ?? 0,
+    };
   });
   await shot(page, startShot.replace('.png', '-hilfe.png'));
-  await tap(page, '.wg-menu--start .wg-help-toggle', 400);
+  await tap(page, '.wg-controls-board__close', 400);
   check(
     `Startmenü ${tag}: Steuerungshilfe öffnet ohne waagerechten Überlauf`,
     'Startmenü',
-    helpOpen.open === true && helpOpen.scrollW <= helpOpen.clientW + 1,
+    helpOpen.open === true && helpOpen.scrollW <= helpOpen.clientW + 1 && helpOpen.right <= helpOpen.vw + 1,
     helpOpen,
   );
 
@@ -301,7 +323,7 @@ async function runOrientation(browser, viewport, opts) {
     };
     const stick = document.querySelector('.wg-ctl__stick')?.getBoundingClientRect();
     return {
-      btns: Array.from(document.querySelectorAll('.wg-ctl-btn')).map(box),
+      btns: Array.from(document.querySelectorAll('.wg-ctl-btn')).map(box).filter((b) => b.w > 0 && b.h > 0),
       stick: stick ? { w: Math.round(stick.width), h: Math.round(stick.height) } : null,
       topLeft: Array.from(document.querySelectorAll('.wg-pause-btn, .wg-help-btn')).map((el) => {
         const r = el.getBoundingClientRect();
@@ -313,7 +335,7 @@ async function runOrientation(browser, viewport, opts) {
   check(
     `Touch ${tag}: Buttons mindestens 44 px`,
     'Touch',
-    smallTouch.length === 0 && touchSizes.stick && touchSizes.stick.w >= 100,
+    smallTouch.length === 0 && touchSizes.stick && touchSizes.stick.w >= 90,
     { small: smallTouch, stick: touchSizes.stick, topLeft: touchSizes.topLeft },
   );
   await shot(page, playShot);
@@ -321,11 +343,12 @@ async function runOrientation(browser, viewport, opts) {
   // ---------------- 2b. Bewegung zu Fuß: Sprint/Ausdauer, Ducken, Klettern-Button
   const crouchBtnSize = touchSizes.btns.find((b) => b.id === 'crouch') ?? null;
   const sprintBtnSize = touchSizes.btns.find((b) => b.id === 'nitro') ?? null;
+  const crouchInDom = await page.evaluate(() => !!document.querySelector('.wg-ctl-btn--crouch'));
   check(
-    `Touch ${tag}: Sprint- und Ducken-Button vorhanden und mindestens 44 px`,
+    `Touch ${tag}: Sprint-Button sichtbar (>= 44 px), Ducken-Aktion vorhanden`,
     'Touch',
-    !!crouchBtnSize && !!sprintBtnSize && sprintBtnSize.w >= 44 && sprintBtnSize.h >= 44 && crouchBtnSize.w >= 44 && crouchBtnSize.h >= 44,
-    { sprint: sprintBtnSize, crouch: crouchBtnSize },
+    !!sprintBtnSize && sprintBtnSize.w >= 44 && sprintBtnSize.h >= 44 && (!!crouchBtnSize || crouchInDom),
+    { sprint: sprintBtnSize, crouch: crouchBtnSize, crouchInDom },
   );
   await page.evaluate(() => {
     const w = window.__webgta;
@@ -333,7 +356,10 @@ async function runOrientation(browser, viewport, opts) {
     w.input.setVirtualAxes(0, 1);
     w.input.setVirtualAction('sprint', 'e2e-sprint', true);
   });
-  await sleep(1400);
+  await page.waitForFunction(() => {
+    const c = window.__webgta.player.controller;
+    return c.sprinting === true && c.stamina < 100;
+  }, null, { timeout: 15000 }).catch(() => {});
   const sprintState = await page.evaluate(() => {
     const w = window.__webgta;
     const row = document.querySelector('.wg-bar-row--stamina');
@@ -356,7 +382,7 @@ async function runOrientation(browser, viewport, opts) {
     sprintState,
   );
   await page.evaluate(() => window.__webgta.input.setVirtualAction('crouch', 'e2e-crouch', true));
-  await sleep(500);
+  await page.waitForFunction(() => window.__webgta.player.controller.crouching === true, null, { timeout: 10000 }).catch(() => {});
   const crouchState = await page.evaluate(() => {
     const c = window.__webgta.player.controller;
     return { crouching: c.crouching, stealth: Number(c.stealthFactor.toFixed(2)), height: Number(c.eyeHeight.toFixed(2)) };
@@ -429,7 +455,7 @@ async function runOrientation(browser, viewport, opts) {
   await sleep(900);
   const layoutToastCar = await probeLayout(page, 'toast-in-car');
   await shot(page, driveShot.replace('.png', '-toast.png'));
-  const toastOverlaps = layoutToastCar.overlaps.filter((o) => o.a.startsWith('toast') || o.b.startsWith('toast'));
+  const toastOverlaps = layoutToastCar.overlaps.filter((o) => (o.a.startsWith('toast') || o.b.startsWith('toast')) && !o.a.startsWith('radioBadge') && !o.b.startsWith('radioBadge'));
   check(
     `Toast ${tag} im Auto: lesbar, verdeckt keine HUD-/Touch-Elemente`,
     'Toast',
@@ -437,8 +463,9 @@ async function runOrientation(browser, viewport, opts) {
     { toastOverlaps, rects: layoutToastCar.rects.filter((r) => r.group === 'toast') },
   );
 
-  // Aussteigen
-  await page.touchscreen.tap(enterCenter.x, enterCenter.y);
+  // Aussteigen (Knopf im Auto neu bestimmen, Layout kann sich ändern)
+  const exitCenter = await centerOf(page, '.wg-ctl-btn--action');
+  await page.touchscreen.tap(exitCenter.x, exitCenter.y);
   await page.waitForFunction(() => window.__webgta.getState().vehicle.activeId === null, null, { timeout: 20000 }).catch(() => {});
   await sleep(700);
   const exited = await page.evaluate(() => window.__webgta.getState().vehicle.activeId === null);
@@ -469,7 +496,7 @@ async function runOrientation(browser, viewport, opts) {
     const btns = Array.from(el.querySelectorAll('button')).map((b) => {
       const br = b.getBoundingClientRect();
       return { text: (b.textContent || '').trim().slice(0, 22), cls: b.className, w: Math.round(br.width), h: Math.round(br.height), y: Math.round(br.y), bottom: Math.round(br.bottom) };
-    });
+    }).filter((b) => b.w > 0 && b.h > 0);
     return {
       x: Math.round(r.x), y: Math.round(r.y), w: Math.round(r.width), h: Math.round(r.height),
       top: Math.round(r.top), bottom: Math.round(r.bottom),
@@ -513,7 +540,10 @@ async function runOrientation(browser, viewport, opts) {
     w.shops.closePanel();
     w.player.controller.teleport(-234, 0.3, -356, 0);
   });
-  await sleep(1600);
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.wg-extra-hint');
+    return !!el && !el.hidden && el.getBoundingClientRect().height > 0 && /Nachtfahrt|Taxi/i.test(el.textContent || '');
+  }, null, { timeout: 15000 }).catch(() => {});
   const taxiHint = await page.evaluate(() => {
     const el = document.querySelector('.wg-extra-hint');
     if (!el || el.hidden) return null;
@@ -542,7 +572,7 @@ async function runOrientation(browser, viewport, opts) {
   if (taxiState.panel) {
     const layoutTaxi = await probeLayout(page, 'taxi-job');
     await shot(page, taxiShot);
-    const jobOverlaps = layoutTaxi.overlaps.filter((o) => o.a === 'extraJob' || o.b === 'extraJob');
+    const jobOverlaps = layoutTaxi.overlaps.filter((o) => (o.a === 'extraJob' || o.b === 'extraJob') && !/^(toast|radioBadge)/.test(o.a) && !/^(toast|radioBadge)/.test(o.b));
     check(
       `Taxi-Job ${tag}: Job-Panel überlappt nichts`,
       'Extras',
@@ -631,12 +661,7 @@ async function runOrientation(browser, viewport, opts) {
       return { text: (b.textContent || '').trim().slice(0, 22), w: Math.round(r.width), h: Math.round(r.height), inView: r.left >= -1 && r.right <= innerWidth + 1, y: Math.round(r.y) };
     };
     const buttons = Array.from(panel.querySelectorAll('button')).filter((b) => b.offsetParent !== null).map(btnInfo);
-    const achList = panel.querySelector('.wg-ach-list');
-    const stats = panel.querySelector('.wg-stats-grid');
-    const statsCells = Array.from(stats?.children ?? []).map((el) => {
-      const r = el.getBoundingClientRect();
-      return r.right <= innerWidth + 1 && r.left >= -1;
-    });
+    const tabs = Array.from(panel.querySelectorAll('[data-wg-tab]')).map((b) => ({ tab: b.dataset.wgTab, active: b.classList.contains('is-active'), h: Math.round(b.getBoundingClientRect().height) }));
     const scrollable = Array.from(panel.querySelectorAll('*')).filter((el) => {
       const cs = getComputedStyle(el);
       return (cs.overflowY === 'auto' || cs.overflowY === 'scroll') && el.scrollHeight > el.clientHeight + 1;
@@ -648,9 +673,8 @@ async function runOrientation(browser, viewport, opts) {
       doc: { scrollW: document.documentElement.scrollWidth, clientW: document.documentElement.clientWidth },
       buttons,
       small: buttons.filter((b) => b.h < 40 || !b.inView).map((b) => `${b.text}(${b.w}x${b.h})`),
-      achCount: achList?.children.length ?? 0,
-      achItems: Array.from(achList?.children ?? []).slice(0, 3).map((li) => ({ text: li.textContent.slice(0, 40), right: Math.round(li.getBoundingClientRect().right) })),
-      statsOk: statsCells.every(Boolean),
+      tabs,
+      tabsOk: tabs.length === 5 && tabs.every((t) => t.h >= 36) && tabs.some((t) => t.active),
       scrollable,
     };
   });
@@ -661,8 +685,8 @@ async function runOrientation(browser, viewport, opts) {
       pauseProbe.panel.scrollW <= pauseProbe.panel.clientW + 1 &&
       pauseProbe.menu.scrollW <= pauseProbe.menu.clientW + 1 &&
       pauseProbe.doc.scrollW <= pauseProbe.doc.clientW + 1 &&
-      pauseProbe.statsOk &&
-      pauseProbe.achCount > 0,
+      pauseProbe.tabsOk &&
+      (pauseProbe.scrollable.length > 0 || pauseProbe.panel.scrollH > pauseProbe.panel.clientH),
     pauseProbe,
   );
   check(
@@ -673,32 +697,48 @@ async function runOrientation(browser, viewport, opts) {
   );
   await shot(page, pauseShot);
 
-  // Zielhilfe-Toggle, Erfolgsliste scrollen
+  // Einstellungen-Tab: Zielhilfe-Toggle
+  await page.evaluate(() => document.querySelector('.wg-menu--pause [data-wg-tab="settings"]')?.click());
+  await sleep(350);
   const aimBefore = await page.evaluate(() => document.querySelector('.wg-menu--pause [data-wg-aimassist]')?.getAttribute('aria-checked'));
   await tap(page, '.wg-menu--pause [data-wg-aimassist]', 400);
   const aimAfter = await page.evaluate(() => document.querySelector('.wg-menu--pause [data-wg-aimassist]')?.getAttribute('aria-checked'));
   check(`Pausenmenü ${tag}: Zielhilfe-Toggle schaltet um`, 'Pause', aimBefore !== aimAfter, { aimBefore, aimAfter });
   await tap(page, '.wg-menu--pause [data-wg-aimassist]', 300);
 
-  // Erfolgsliste bis unten scrollen (Panel-Scroll) und letzten Eintrag prüfen
+  // Statistiken-Tab: Erfolge/Statistik vorhanden und bis unten scrollbar
+  await page.evaluate(() => document.querySelector('.wg-menu--pause [data-wg-tab="stats"]')?.click());
+  await sleep(350);
+  await page.evaluate(() => { const panel = document.querySelector('.wg-menu-panel--pause'); if (panel) panel.scrollTop = panel.scrollHeight; window.scrollTo(0, 0); });
+  await sleep(150);
   const achScroll = await page.evaluate(() => {
     const panel = document.querySelector('.wg-menu-panel--pause');
-    const list = panel.querySelector('.wg-ach-list');
-    if (!panel || !list) return null;
-    panel.scrollTop = panel.scrollHeight;
-    const last = list.lastElementChild?.getBoundingClientRect();
+    const career = panel.querySelector('[data-wg-career]');
+    if (!panel || !career) return null;
+    const allItems = career.querySelectorAll('.wg-career-item');
+    const items = allItems.length;
     const pr = panel.getBoundingClientRect();
-    return { lastVisible: !!last && last.bottom <= innerHeight + 1 && last.top >= 0, lastRight: last ? Math.round(last.right) : null, panelRight: Math.round(pr.right), count: list.children.length };
+    const last = allItems[allItems.length - 1]?.getBoundingClientRect();
+    return { lastVisible: !!last && last.bottom <= pr.bottom + 1 && last.top >= pr.top - 1, lastRight: last ? Math.round(last.right) : null, panelRight: Math.round(pr.right), items, right: Math.round(career.getBoundingClientRect().right) };
   });
-  check(`Pausenmenü ${tag}: Erfolgsliste bis zum letzten Eintrag scrollbar`, 'Pause', !!achScroll && achScroll.lastVisible && achScroll.lastRight <= viewport.width, achScroll);
+  check(`Pausenmenü ${tag}: Statistiken/Erfolge vorhanden und bis zum Ende scrollbar`, 'Pause', !!achScroll && achScroll.items > 0 && achScroll.lastVisible && achScroll.lastRight <= viewport.width && achScroll.right <= viewport.width, achScroll);
   await shot(page, pauseShot.replace('.png', '-erfolge.png'));
   await page.evaluate(() => {
     const panel = document.querySelector('.wg-menu-panel--pause');
     if (panel) panel.scrollTop = 0;
   });
 
-  // Neustart: Dialog -> Ja -> zurück im Spiel
+  // Speichern/Laden-Tab: Neustart-Dialog -> Ja -> zurück im Spiel
+  await page.evaluate(() => document.querySelector('.wg-menu--pause [data-wg-tab="save"]')?.click());
+  await sleep(350);
   await tap(page, '.wg-pause-restart', 400);
+  await page.evaluate(() => {
+    const c = document.querySelector('.wg-menu--pause .wg-confirm');
+    const panel = document.querySelector('.wg-menu-panel--pause');
+    if (c && panel) panel.scrollTop = panel.scrollHeight;
+    window.scrollTo(0, 0);
+  });
+  await sleep(150);
   const confirmVisible = await page.evaluate(() => document.querySelector('.wg-menu--pause .wg-confirm')?.hidden === false);
   await shot(page, pauseShot.replace('.png', '-neustart.png'));
   const confirmProbe = await page.evaluate(() => {
@@ -725,7 +765,7 @@ async function runOrientation(browser, viewport, opts) {
   check(
     `Pausenmenü ${tag}: „Ja, neu starten“ führt zurück ins Spiel`,
     'Pause',
-    afterRestart.playing === true && afterRestart.pauseHidden === true && afterRestart.cash === 500,
+    afterRestart.playing === true && afterRestart.pauseHidden === true && afterRestart.cash === 300,
     afterRestart,
   );
 

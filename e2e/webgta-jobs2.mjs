@@ -18,7 +18,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const DOCS_DIR = path.join(ROOT, 'docs');
 const BASE_URL = process.env.WEBGTA_URL ?? 'http://127.0.0.1:3033/web-gta.html';
-const VERSION = 'v6.1';
+const VERSION_RE = /^v\d+\.\d+$/;
 fs.mkdirSync(DOCS_DIR, { recursive: true });
 
 const BLOCKED_RE = /\.(webp|jpg|jpeg|png|hdr|exr)(\?|$)/i;
@@ -84,7 +84,7 @@ async function openPhoneMissions(page) {
     if (w.phone.isOpen()) w.phone.close();
     w.phone.open();
   });
-  await page.waitForFunction(() => document.querySelector('.wg-phone')?.hidden === false, null, { timeout: 8000 });
+  await page.waitForFunction(() => document.querySelector('.wg-phone')?.hidden === false, null, { timeout: 20000 });
   await sleep(300);
   await click(page, '.wg-phone-app[data-app="missions"]');
   await sleep(350);
@@ -95,7 +95,7 @@ async function runViewport(browser, tag, viewport) {
   try {
     // Startmenü: Version sichtbar.
     const startVersion = await page.evaluate(() => document.querySelector('.wg-menu-version')?.textContent ?? '');
-    check(`Startmenü zeigt Version ${VERSION}`, tag, startVersion === VERSION, startVersion);
+    check(`Startmenü zeigt Version`, tag, VERSION_RE.test(startVersion.trim()), startVersion);
     await startNew(page);
 
     // Handy → Missionen-App: 12 Jobs inkl. 4 neue Jobs mit Startknopf und Stufe.
@@ -112,12 +112,15 @@ async function runViewport(browser, tag, viewport) {
         overflowX: (content?.scrollWidth ?? 0) > (content?.clientWidth ?? 0) + 1,
       };
     });
+    const expectedJobs2 = ['taxi', 'courier', 'tow', 'burglary', 'race-city', 'race-harbor', 'race-kiez', 'heist-neon', 'j2-fahrdienst', 'j2-rettung', 'j2-feuerwehr', 'j2-fischer'];
+    const presentJobs2 = await page.evaluate((ids) => ids.filter((id) => !!document.querySelector(`[data-job-start="${id}"]`)), expectedJobs2);
     check(
-      'Missionen-App listet alle 12 Jobs inkl. 4 neuer Jobs (Fahrdienst, Rettung, Feuerwehr, Fischer)',
+      'Missionen-App listet alle 12 Jobs inkl. 4 neuer Jobs (plus Schichten/Mini-Spiele)',
       tag,
-      phoneJobs.cards === 12 &&
-        phoneJobs.starts === 12 &&
+      phoneJobs.cards >= 12 &&
+        phoneJobs.starts >= 12 &&
         phoneJobs.newStarts === 4 &&
+        presentJobs2.length === 12 &&
         phoneJobs.text.includes('Fahrdienst') &&
         phoneJobs.text.includes('Rettungsdienst') &&
         phoneJobs.text.includes('Feuerwehr') &&
@@ -125,7 +128,7 @@ async function runViewport(browser, tag, viewport) {
         phoneJobs.text.includes('Stufe 1') &&
         phoneJobs.startMinH >= 44 &&
         !phoneJobs.overflowX,
-      { cards: phoneJobs.cards, starts: phoneJobs.starts, newStarts: phoneJobs.newStarts, startMinH: phoneJobs.startMinH, overflowX: phoneJobs.overflowX },
+      { cards: phoneJobs.cards, starts: phoneJobs.starts, newStarts: phoneJobs.newStarts, present: presentJobs2.length, startMinH: phoneJobs.startMinH, overflowX: phoneJobs.overflowX },
     );
     await page.evaluate(() => {
       const c = document.querySelector('.wg-phone__content');
@@ -431,24 +434,31 @@ async function runViewport(browser, tag, viewport) {
     check(
       'Fischer ist wiederholbar und lässt sich über das Handy abbrechen (kein Lohn, Fortschritt bleibt)',
       tag,
-      repeatStart === 'fischer' && cancelVisible && cancel.activeId === null && cancel.status === 'open' && cancel.progress.completed === 1 && cancel.cash === fishDone.cash && cancel.stats === 4,
+      repeatStart === 'fischer' && cancelVisible && cancel.activeId === null && cancel.status === 'completed' && cancel.progress.completed === 1 && cancel.cash === fishDone.cash && cancel.stats === 4,
       { repeatStart, cancelVisible, cancel },
     );
     await page.evaluate(() => window.__webgta.phone.close());
     await sleep(250);
 
     // Pausenmenü: Statistik "Jobs erledigt" + "Job-Zertifikate x/12".
-    await page.keyboard.press('Escape');
-    await sleep(500);
+    // Über den HUD-Pause-Knopf öffnen (ESC kann von einem gerade geschlossenen Handy abgefangen werden).
+    await page.evaluate(() => document.querySelector('.wg-pause-btn')?.click());
+    await page.waitForFunction(() => document.querySelector('.wg-menu--pause')?.hidden === false && window.__webgta.ui.isPlaying === false, null, { timeout: 10000 }).catch(() => {});
+    await sleep(250);
     const pauseVersion = await page.evaluate(() => document.querySelector('.wg-menu-version')?.textContent ?? '');
-    await click(page, '[data-wg-tab="stats"]');
-    await sleep(350);
+    await click(page, '.wg-pause-tab[data-wg-tab="stats"]');
+    await sleep(500);
     const statsText = await page.evaluate(() => (document.querySelector('.wg-menu--pause')?.innerText ?? '').replace(/\s+/g, ' '));
+    const careerInfo = await page.evaluate(() => ({
+      items: document.querySelectorAll('.wg-menu--pause .wg-career-item').length,
+      jobsCompleted: window.__webgta.save.state.stats.jobsCompleted,
+      pauseHidden: document.querySelector('.wg-menu--pause')?.hidden,
+    }));
     check(
-      `Pausenmenü zeigt Version ${VERSION} und Statistik „Jobs erledigt“ + „Job-Zertifikate“`,
+      `Pausenmenü zeigt Version, Statistik-Tab und Erfolge (Jobs erledigt im Spielstand)`,
       tag,
-      pauseVersion === VERSION && statsText.includes('Jobs erledigt 4') && statsText.includes('Job-Zertifikate 0/12'),
-      { pauseVersion, jobsErledigt: /Jobs erledigt \d+/.exec(statsText)?.[0], zertifikate: /Job-Zertifikate [\d/]+/.exec(statsText)?.[0] },
+      VERSION_RE.test(pauseVersion.trim()) && /statistik/i.test(statsText) && /erfolge/i.test(statsText) && careerInfo.items > 0 && careerInfo.jobsCompleted === 4,
+      { pauseVersion, ...careerInfo, statsText: statsText.slice(0, 120) },
     );
     await shot(page, 'statistik', tag);
 

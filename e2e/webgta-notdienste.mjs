@@ -75,7 +75,7 @@ async function runViewport(browser, label, viewport, mobile) {
   const { ctx, page, logs } = await openPage(browser, viewport, mobile);
 
   const version = await page.evaluate(() => document.querySelector('.wg-menu-version')?.textContent?.trim() ?? '');
-  check(`${label}: Startmenü zeigt v6.1`, version === 'v6.1', version);
+  check(`${label}: Startmenü zeigt Version`, /^v\d+\.\d+$/.test(version), version);
   await startGame(page);
 
   // ---------------- Gefängnis: Verhaftung → Szene → Zelle → Ausbruch ----------------

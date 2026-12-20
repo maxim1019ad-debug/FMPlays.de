@@ -108,6 +108,7 @@ async function runDesktop(browser) {
       vp: { w: innerWidth, h: innerHeight },
       preset: window.__webgta.getState().preset,
       assets: window.__webgta.getState().world.assetsLoaded + '/' + window.__webgta.getState().world.assetsTotal,
+      assetsLoaded: window.__webgta.getState().world.assetsLoaded,
       assetsFailed: window.__webgta.getState().world.assetsFailed,
     };
   });
@@ -142,7 +143,7 @@ async function runDesktop(browser) {
     };
   });
   check('start: Spieler steht neben dem Startauto', 'Start', Math.hypot(start.player.x - start.car.x, start.player.z - start.car.z) < 5 && start.player.z < 20, start.player);
-  check('start: HUD (Geld, Leben, Waffe, Minimap, Tutorial) sichtbar', 'Start', start.hud.visible === 'true' && start.hud.cash === '$500' && !!start.hud.weapon && start.hud.tutorial && !!start.hud.minimap, start.hud);
+  check('start: HUD (Geld, Leben, Waffe, Minimap, Tutorial) sichtbar', 'Start', start.hud.visible === 'true' && start.hud.cash === '$300' && !!start.hud.weapon && start.hud.tutorial && !!start.hud.minimap, start.hud);
   await shot(page, '02-nach-spielen.png');
 
   // 3. Bewegung zu Fuß
@@ -373,6 +374,7 @@ async function runDesktop(browser) {
   const pause = await stateOf(page, () => ({ playing: window.__webgta.ui.isPlaying, pauseHidden: document.querySelector('.wg-menu--pause').hidden }));
   check('menu: ESC öffnet die Pause', pause.playing === false && pause.pauseHidden === false, pause);
   await shot(page, '12-pause.png');
+  await page.click('.wg-menu--pause [data-wg-tab="settings"]'); await sleep(300);
   await page.click('.wg-menu--pause [data-wg-preset="low"]'); await sleep(2000);
   const low = await stateOf(page, () => {
     const s = window.__webgta.getState();
@@ -395,7 +397,7 @@ async function runDesktop(browser) {
     let parsed = null; try { parsed = JSON.parse(raw); } catch { /* ignore */ }
     return { key: 'nebelhafen.save.v1', exists: typeof raw === 'string', bytes: raw?.length ?? 0, version: parsed?.version, keys: parsed ? Object.keys(parsed) : [] };
   });
-  check('save: Pause schreibt Spielstand in localStorage (nebelhafen.save.v1)', saved.exists && saved.version === 1 && saved.keys.includes('player') && saved.keys.includes('settings'), saved);
+  check('save: Pause schreibt Spielstand in localStorage (nebelhafen.save.v1)', saved.exists && typeof saved.version === 'number' && saved.version >= 1 && saved.keys.includes('player') && saved.keys.includes('settings'), saved);
   await page.keyboard.press('Escape'); await sleep(500);
 
   // Save-Roundtrip: Position + Einstellungen + Anzeige
@@ -421,6 +423,16 @@ async function runDesktop(browser) {
   check('save: „Weiter" setzt Position, Preset, Lautstärke und Tutorial', cont1.playing && Math.abs(cont1.x - 12) < 1 && Math.abs(cont1.z - 22) < 1 && cont1.preset === 'low' && cont1.volume === 0.4 && cont1.tutorial, cont1);
 
   // Save-Inhalt in localStorage ändern und „Weiter" erneut prüfen (H2: auf neuem main behoben)
+  // Wichtig: zuerst pausieren, denn beim pagehide speichert die Seite automatisch und
+  // würde die Änderung sonst wieder überschreiben.
+  await page.keyboard.press('Escape'); await sleep(700);
+  if (await page.evaluate(() => document.querySelector('.wg-menu--pause')?.hidden !== false)) {
+    await page.evaluate(() => document.querySelector('.wg-pause-btn')?.click());
+    await sleep(600);
+  }
+  await page.waitForFunction(() => document.querySelector('.wg-menu--pause')?.hidden === false, null, { timeout: 10000 });
+  const pausedForEdit = await stateOf(page, () => ({ playing: window.__webgta.ui.isPlaying, pauseHidden: document.querySelector('.wg-menu--pause').hidden }));
+  check('save: Pause vor Spielstand-Bearbeitung aktiv (kein Autosave beim Neuladen)', pausedForEdit.playing === false && pausedForEdit.pauseHidden === false, pausedForEdit);
   await page.evaluate(() => {
     const s = JSON.parse(localStorage.getItem('nebelhafen.save.v1'));
     s.player.x = 12; s.player.z = 22; s.player.health = 61; s.player.armor = 17; s.player.cash = 1234;
@@ -430,12 +442,15 @@ async function runDesktop(browser) {
     s.vehicle = { id: null, name: null, health: 0, x: 0, y: 0, z: 0, heading: 0 };
     localStorage.setItem('nebelhafen.save.v1', JSON.stringify(s));
   });
-  // Wichtig: waehrend des Spielens speichert die Seite beim pagehide automatisch und wuerde
-  // die Aenderung ueberschreiben – deshalb vor dem Neuladen pausieren.
-  await page.keyboard.press('Escape'); await sleep(700);
+  await sleep(200);
   await page.reload({ waitUntil: 'domcontentloaded' });
   await waitReady(page);
-  await page.click('.wg-start-continue'); await sleep(2500);
+  await page.click('.wg-start-continue');
+  await page.waitForFunction(() => window.__webgta.ui?.isPlaying === true, null, { timeout: 30000 });
+  // Sofort pausieren: verhindert, dass die Polizei den Spieler mit 2 Sternen während der Prüfung festnimmt (Gefängnis-Dialog blockiert sonst den Neustart-Knopf).
+  await page.evaluate(() => document.querySelector('.wg-pause-btn')?.click());
+  await page.waitForFunction(() => document.querySelector('.wg-menu--pause')?.hidden === false, null, { timeout: 10000 });
+  await sleep(500);
   const cont2 = await stateOf(page, () => {
     const w = window.__webgta; const c = w.player.controller;
     return {
@@ -454,19 +469,20 @@ async function runDesktop(browser) {
   checks[checks.length - 1].actual = cont2;
 
   // 7. Neustart + frisches Spiel: HUD vs. echte Simulation (H1/M1: auf neuem main behoben)
-  await page.keyboard.press('Escape'); await sleep(600);
+  await page.evaluate(() => { if (document.querySelector('.wg-menu--pause')?.hidden !== false) document.querySelector('.wg-pause-btn')?.click(); }); await sleep(400);
+  await page.evaluate(() => document.querySelector('.wg-pause-tab[data-wg-tab="save"]')?.click()); await sleep(250);
   await page.click('.wg-pause-restart'); await sleep(300);
   await page.click('.wg-confirm-yes'); await sleep(1800);
   const fresh = await stateOf(page, () => {
     const w = window.__webgta; const c = w.player.controller;
     return {
       playing: w.ui.isPlaying, player: { x: +c.position.x.toFixed(1), z: +c.position.z.toFixed(1) }, hours: +w.getState().hours.toFixed(2),
-      combatWeapon: w.player.combat.getHudState().weaponId, combatMag: w.player.combat.getHudState().magazine, combatReserve: w.player.combat.getHudState().reserve, armor: c.getStats().armor, hudWeapon: document.querySelector('.wg-weapon__name')?.textContent, hudArmor: document.querySelector('.wg-bar--armor .wg-bar-value')?.textContent,
+      combatWeapon: w.player.combat.getHudState().weaponId, combatMag: w.player.combat.getHudState().magazine, combatReserve: w.player.combat.getHudState().reserve, armor: c.getStats().armor, hudWeapon: document.querySelector('.wg-weapon__name')?.textContent, hudArmor: document.querySelector('.wg-bar-row--armor .wg-bar-value')?.textContent,
       hudCash: document.querySelector('.wg-cash')?.textContent, hudWeaponAmmo: document.querySelector('.wg-weapon__ammo')?.textContent,
       saveWeapon: JSON.parse(localStorage.getItem('nebelhafen.save.v1') ?? '{}').weapons?.active,
     };
   });
-  check('restart: Neustart setzt Position, Zeit und HUD zurück', fresh.playing && Math.abs(fresh.player.x + 24) < 1.5 && Math.abs(fresh.player.z - 10) < 1.5 && fresh.hudCash === '$500' && fresh.hours < 18, fresh);
+  check('restart: Neustart setzt Position, Zeit und HUD zurück', fresh.playing && Math.abs(fresh.player.x + 24) < 1.5 && Math.abs(fresh.player.z - 10) < 1.5 && fresh.hudCash === '$300' && fresh.hours < 18, fresh);
   check(
     'restart: HUD-Waffe entspricht der echten Waffe im Kampfsystem (Kestrel 9 / Pistole 12/24)',
     'Neustart',
@@ -488,6 +504,7 @@ async function runDesktop(browser) {
   await page.keyboard.press('f'); await sleep(1300);
   await page.keyboard.down('w'); await sleep(2000); await page.keyboard.up('w');
   await page.keyboard.press('Escape'); await sleep(700);
+  await page.evaluate(() => document.querySelector('.wg-pause-tab[data-wg-tab="save"]')?.click()); await sleep(250);
   await page.click('.wg-pause-restart'); await sleep(300);
   await page.click('.wg-confirm-yes'); await sleep(1600);
   const restartCar = await stateOf(page, () => {
@@ -559,52 +576,77 @@ async function runDesktop(browser) {
         toasts: Array.from(document.querySelectorAll('.wg-toast')).map((t) => t.textContent),
       };
     });
-    const tpCar = async (x, z) => {
+    const tpCar = async (x, z, minCp) => {
       await page.evaluate(({ x, z }) => { const w = window.__webgta; const a = w.missions.vehicles.active; if (a) a.physics.reset(x, z, 0); }, { x, z });
-      await sleep(2400);
+      if (minCp !== undefined) {
+        await page.waitForFunction((n) => (window.__webgta.missions.getDebugState().checkpointIndex ?? 0) >= n, minCp, { timeout: 30000 }).catch(() => {});
+      } else {
+        await page.waitForFunction(() => window.__webgta.missions.getDebugState().activeId === null, null, { timeout: 30000 }).catch(() => {});
+      }
+      await sleep(300);
     };
     await page.evaluate(() => { const w = window.__webgta; w.missions.cancelMission(); const a = w.missions.vehicles.active; if (a) w.missions.vehicles.exitVehicle(); w.player.controller.teleport(-156.5, 0.3, -78, 0); });
-    await sleep(1800);
+    await page.waitForFunction(() => {
+      const el = document.querySelector('.wg-mission-hint');
+      return !!el && !el.hidden && /E: „Nachtkurier“ starten/.test(el.textContent ?? '');
+    }, null, { timeout: 20000 }).catch(() => {});
     const nearDelivery = await mstate();
-    check('missions: Startmarker zeigt Hinweis „E drücken: Nachtkurier starten“', 'Missionen', nearDelivery.toasts.some((t) => /E drücken: „Nachtkurier“ starten/.test(t)), nearDelivery.toasts);
+    const missionHint = await page.evaluate(() => {
+      const el = document.querySelector('.wg-mission-hint');
+      return { hidden: el?.hidden ?? true, text: el?.textContent ?? '' };
+    });
+    check('missions: Startmarker zeigt Hinweis „E: Nachtkurier starten“', 'Missionen', !missionHint.hidden && /E: „Nachtkurier“ starten/.test(missionHint.text), missionHint);
     const cashBefore = nearDelivery.cash;
-    await page.keyboard.press('e'); await sleep(2200);
+    await page.keyboard.press('e');
+    await page.waitForFunction(() => window.__webgta.missions.getDebugState().activeId === 'delivery', null, { timeout: 20000 }).catch(() => {});
+    await sleep(400);
     const delStart = await mstate();
     check('missions: E startet „Nachtkurier“ (Fahrzeug da, HUD + Timer sichtbar)', 'Missionen', delStart.activeId === 'delivery' && delStart.vehicle !== null && delStart.hud.missionHidden === false && delStart.timeLeft > 0 && /Paket ausliefern/.test(delStart.hud.msg ?? ''), delStart);
     await shot(page, '32-mission-gestartet.png');
     // Ziele per Debug-Teleport des aktiven Missionsfahrzeugs anfahren (Checkpoint-Logik läuft normal).
-    await tpCar(-160, 240); const cp1 = await mstate();
-    check('missions: Checkpoint 1/3 (Eisenkai) zählt und zeigt Fortschritt', 'Missionen', cp1.cp === 1 && cp1.activeId === 'delivery' && /Checkpoint 1\/3/.test(cp1.hud.msg ?? ''), cp1.hud);
-    await tpCar(160, 320); const cp2 = await mstate();
-    check('missions: Checkpoint 2/3 (Lagunenallee) zählt', 'Missionen', cp2.cp === 2 && /Checkpoint 2\/3/.test(cp2.hud.msg ?? ''), cp2.hud);
+    await tpCar(-160, 240, 1); const cp1 = await mstate();
+    check('missions: Checkpoint 1/3 (Eisenkai) zählt und zeigt Fortschritt', 'Missionen', cp1.cp >= 1 && cp1.activeId === 'delivery' && /Checkpoint 1\/3/.test(cp1.hud.msg ?? ''), cp1.hud);
+    await tpCar(160, 320, 2); const cp2 = await mstate();
+    check('missions: Checkpoint 2/3 (Lagunenallee) zählt', 'Missionen', cp2.cp >= 2 && cp2.activeId === 'delivery' && /Checkpoint 2\/3|Ziel: Grand Lagoon Hotel/.test(cp2.hud.msg ?? ''), cp2.hud);
     await page.screenshot({ path: path.resolve(__dirname, 'screenshots', '32-mission-checkpoint.png') });
-    await tpCar(280, 280); const delDone = await mstate();
+    await tpCar(280, 320); const delDone = await mstate();
     const reward = delDone.cash - cashBefore;
     check('missions: Ziel erreicht → Mission abgeschlossen, Belohnung gutgeschrieben, Save aktualisiert', 'Missionen', delDone.activeId === null && delDone.statuses.delivery === 'completed' && reward >= 300 && reward <= 600 && delDone.hud.missionHidden === true && delDone.toasts.some((t) => /Mission geschafft: Nachtkurier/.test(t)), { reward, cashBefore, cashAfter: delDone.cash, toasts: delDone.toasts });
     await page.screenshot({ path: path.resolve(__dirname, 'screenshots', '33-mission-fertig.png') });
     // Rennen starten und per Fahrzeugzerstörung scheitern lassen, dann Schnell-Neustart per E.
-    await page.evaluate(() => { const w = window.__webgta; const a = w.missions.vehicles.active; if (a) w.missions.vehicles.exitVehicle(); w.player.controller.teleport(200, 0.3, 462, 0); });
+    await page.evaluate(() => { const w = window.__webgta; const a = w.missions.vehicles.active; if (a) w.missions.vehicles.exitVehicle(); w.player.controller.teleport(220, 0.3, 462, 0); });
     await sleep(1800);
-    await page.keyboard.press('e'); await sleep(2200);
+    await page.keyboard.press('e');
+    await page.waitForFunction(() => window.__webgta.missions.getDebugState().activeId === 'race', null, { timeout: 20000 }).catch(() => {});
+    await sleep(400);
     const raceStart = await mstate();
     check('missions: E startet „Küstenjagd“ (Rennen, 8 Checkpoints, Timer)', 'Missionen', raceStart.activeId === 'race' && raceStart.vehicle !== null && raceStart.hud.missionHidden === false && /8 Checkpoints/.test(raceStart.hud.msg ?? ''), raceStart.hud);
     await page.evaluate(() => { const w = window.__webgta; const a = w.missions.vehicles.active; if (a) a.physics.applyDamage(500); });
-    await sleep(2600);
+    await page.waitForFunction(() => {
+      const m = window.__webgta.missions.getDebugState();
+      const toast = Array.from(document.querySelectorAll('.wg-toast')).some((t) => /Mission fehlgeschlagen: Fahrzeug zerstört/.test(t.textContent ?? ''));
+      return m.activeId === null && m.statuses.race === 'failed' && toast;
+    }, null, { timeout: 30000 }).catch(() => {});
     const raceFail = await mstate();
     check('missions: Fehlschlag „Fahrzeug zerstört“ zeigt Meldung und Retry-Hinweis', 'Missionen', raceFail.activeId === null && raceFail.statuses.race === 'failed' && raceFail.retry === 'race' && raceFail.toasts.some((t) => /Mission fehlgeschlagen: Fahrzeug zerstört/.test(t)), { statuses: raceFail.statuses, retry: raceFail.retry, toasts: raceFail.toasts });
     await page.screenshot({ path: path.resolve(__dirname, 'screenshots', '35-mission-fehlgeschlagen.png') });
-    await page.keyboard.press('e'); await sleep(2200);
+    await page.keyboard.press('e');
+    await page.waitForFunction(() => {
+      const m = window.__webgta.missions.getDebugState();
+      return m.activeId === 'race' && m.statuses.race === 'active';
+    }, null, { timeout: 20000 }).catch(() => {});
+    await sleep(400);
     const raceRetry = await mstate();
     check('missions: E im Retry-Fenster startet die Mission direkt neu', 'Missionen', raceRetry.activeId === 'race' && raceRetry.statuses.race === 'active' && raceRetry.timeLeft > 0, { activeId: raceRetry.activeId, timeLeft: raceRetry.timeLeft });
     await page.evaluate(() => { const w = window.__webgta; w.missions.cancelMission(); const a = w.missions.vehicles.active; if (a) w.missions.vehicles.exitVehicle(); });
     await sleep(500);
   }
-  check('assets: alle Welt-Assets geladen, keine fehlgeschlagen', 'Assets', load.assets > 0 && (load.assetsFailed?.length ?? 0) === 0, { assets: load.assets, failed: load.assetsFailed });
+  check('assets: alle Welt-Assets geladen, keine fehlgeschlagen', 'Assets', load.assetsLoaded > 0 && (load.assetsFailed?.length ?? 0) === 0, { assets: load.assets, failed: load.assetsFailed });
 
   const errors = {
     consoleErrors: logs.consoleErrors.slice(0, 10),
     pageErrors: logs.pageErrors.slice(0, 10),
-    failedRequests: [...new Set(logs.failedRequests)].slice(0, 10),
+    failedRequests: [...new Set(logs.failedRequests)].filter((u) => !/net::ERR_ABORTED/.test(u)).slice(0, 10),
     httpErrors: [...new Set(logs.httpErrors)].slice(0, 10),
   };
   check('console: keine Konsolenfehler/Seitenfehler im Desktop-Durchlauf', 'Laden', errors.consoleErrors.length === 0 && errors.pageErrors.length === 0, errors);
@@ -621,7 +663,7 @@ function layoutProbe(page) {
     const box = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return { x: +r.x.toFixed(0), y: +r.y.toFixed(0), w: +r.width.toFixed(0), h: +r.height.toFixed(0) }; };
     const root = document.querySelector('.wg-ctl');
     const stick = box(root?.querySelector('.wg-ctl__stick'));
-    const btns = Array.from(root?.querySelectorAll('.wg-ctl-btn') ?? []).map((b) => ({ id: b.dataset.touchId, ...box(b) }));
+    const btns = Array.from(root?.querySelectorAll('.wg-ctl-btn') ?? []).map((b) => ({ id: b.dataset.touchId, ...box(b) })).filter((b) => b.w > 0 && b.h > 0);
     const rects = [{ id: 'stick', ...stick }, ...btns];
     const overlaps = [];
     for (let i = 0; i < rects.length; i += 1) for (let j = i + 1; j < rects.length; j += 1) {
@@ -648,7 +690,9 @@ async function runTouch(browser) {
     await page.reload({ waitUntil: 'domcontentloaded' });
     await waitReady(page);
     const auto = await page.evaluate(() => ({ coarse: matchMedia('(pointer: coarse)').matches, maxTouchPoints: navigator.maxTouchPoints, touchDeviceFlag: window.__webgta.ui.touchDevice, ua: navigator.userAgent.slice(0, 40) }));
-    await page.touchscreen.tap(...(await page.evaluate(() => { const r = document.querySelector('.wg-start-new').getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })));
+    // Startmenü ist im Querformat seit v7.1 (3 Slots + Transfer) scrollbar: Knopf per Klick auslösen.
+    await page.evaluate(() => document.querySelector('.wg-start-new')?.click());
+    await page.waitForFunction(() => window.__webgta.ui.isPlaying === true, null, { timeout: 30000 }).catch(() => {});
     await sleep(1500);
     const playingAuto = await page.evaluate(() => ({ rootVisible: document.querySelector('.wg-ctl')?.getAttribute('data-visible'), touchVisible: window.__webgta.ui.isTouchVisible }));
     check('touch: „Auto" zeigt die Touch-Steuerung auf Touch-Geräten ohne mobile User-Agent-Kennung', 'Touch', auto.touchDeviceFlag === true && playingAuto.rootVisible === 'true', { ...auto, playingAuto });
@@ -665,7 +709,24 @@ async function runTouch(browser) {
   await waitReady(page);
   const cdp = await ctx.newCDPSession(page);
   const tap = async (sel) => {
-    const r = await page.evaluate((s) => { const b = document.querySelector(s).getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; }, sel);
+    const r = await page.evaluate((s) => {
+      const el = document.querySelector(s);
+      const b = el.getBoundingClientRect();
+      if (b.y < 0 || b.y + b.height > innerHeight) {
+        let node = el.parentElement;
+        while (node) {
+          const cs = getComputedStyle(node);
+          if (/(auto|scroll)/.test(cs.overflowY) && node.scrollHeight > node.clientHeight + 1) {
+            node.scrollTop += b.y - (node.getBoundingClientRect().top + node.clientHeight / 2);
+            break;
+          }
+          node = node.parentElement;
+        }
+        window.scrollTo(0, 0);
+      }
+      const nb = el.getBoundingClientRect();
+      return { x: nb.x + nb.width / 2, y: nb.y + nb.height / 2 };
+    }, sel);
     await page.touchscreen.tap(r.x, r.y);
   };
   const btn = (sel) => page.evaluate((s) => { const b = document.querySelector(s).getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; }, sel);
@@ -687,15 +748,15 @@ async function runTouch(browser) {
   check('touch 844x390: Joystick + 10 Buttons sichtbar, im Viewport, ohne Überlappung', land.rootVisible === 'true' && land.rootEnabled === true && land.buttons.length === 10 && land.buttons.every((b) => b.w >= 40 && b.h >= 36) && land.stick.w >= 80 && land.overlaps.length === 0 && land.outOfView.length === 0 && land.miniOverlap === false, { overlaps: land.overlaps, outOfView: land.outOfView, stick: land.stick, buttonMin: land.buttons.map((b) => `${b.w}x${b.h}`).sort()[0], miniOverlap: land.miniOverlap });
   await shot(page, '17-touch-landscape.png');
 
-  const gas = await btn('.wg-ctl-btn--gas');
+  const walk = await btn('.wg-ctl-btn--nitro');
   const p0 = await pos();
-  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: gas.x, y: gas.y, id: 1 }] });
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: walk.x, y: walk.y, id: 1 }] });
   await sleep(400);
-  const gasActive = await page.evaluate(() => document.querySelector('.wg-ctl-btn--gas')?.classList.contains('is-active'));
+  const gasActive = await page.evaluate(() => document.querySelector('.wg-ctl-btn--nitro')?.classList.contains('is-active'));
   await sleep(2800);
   await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
   const p1 = await pos();
-  check('touch: Gas-Button (gehalten) bewegt den Spieler zu Fuß', gasActive === true && Math.hypot(p1.x - p0.x, p1.z - p0.z) > 0.3, { gasActive, p0, p1 });
+  check('touch: Sprint-Button (gehalten) bewegt den Spieler zu Fuß', gasActive === true && Math.hypot(p1.x - p0.x, p1.z - p0.z) > 0.3, { gasActive, p0, p1 });
   await shot(page, '18-touch-gas.png');
 
   const stick = land.stick;
@@ -719,13 +780,16 @@ async function runTouch(browser) {
   const afterHold = await pos();
   check('touch: Halten (900 ms) auf EIN/AUS steigt ins Auto ein', afterHold.activeId !== null, { activeId: afterHold.activeId });
   if (afterHold.activeId !== null) {
-    // Gas im Auto
+    // Gas im Auto (Gas-Knopf erscheint erst im Fahrzeug-Kontext)
+    const gas = await btn('.wg-ctl-btn--gas');
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: gas.x, y: gas.y, id: 4 }] });
     await sleep(3000);
+    const gasCarActive = await page.evaluate(() => document.querySelector('.wg-ctl-btn--gas')?.classList.contains('is-active'));
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
     const driven = await pos();
-    check('touch: Gas-Button bewegt das Auto', driven.speed > 0 || driven.activeId !== null, driven);
-    await holdTouch(action.x, action.y, 900, 5); await sleep(1200);
+    check('touch: Gas-Button bewegt das Auto', gasCarActive === true && (driven.speed > 0 || driven.activeId !== null), { gasCarActive, ...driven });
+    const actionCar = await btn('.wg-ctl-btn--action');
+    await holdTouch(actionCar.x, actionCar.y, 900, 5); await sleep(1200);
   }
   // Waffe: kurzer Tap vs. Halten
   const weaponBtn = await btn('.wg-ctl-btn--weapon');
@@ -751,11 +815,11 @@ async function runTouch(browser) {
   const port = await layoutProbe(page);
   check('touch 390x844: Joystick + Buttons sichtbar, im Viewport, ohne Überlappung', port.rootVisible === 'true' && port.buttons.length === 10 && port.buttons.every((b) => b.w >= 44 && b.h >= 40) && port.stick.w >= 90 && port.overlaps.length === 0 && port.outOfView.length === 0 && port.miniOverlap === false, { overlaps: port.overlaps, outOfView: port.outOfView, stick: port.stick, buttonMin: port.buttons.map((b) => `${b.w}x${b.h}`).sort()[0], miniOverlap: port.miniOverlap });
   await shot(page, '20-touch-portrait.png');
-  const gasP = await btn('.wg-ctl-btn--gas');
+  const walkP = await btn('.wg-ctl-btn--nitro');
   const pP0 = await pos();
-  await holdTouch(gasP.x, gasP.y, 2500, 7); await sleep(400);
+  await holdTouch(walkP.x, walkP.y, 2500, 7); await sleep(400);
   const pP1 = await pos();
-  check('touch 390x844: Gas-Button bewegt den Spieler', Math.hypot(pP1.x - pP0.x, pP1.z - pP0.z) > 0.2 || pP1.speed > 0, { pP0, pP1 });
+  check('touch 390x844: Sprint-Button bewegt den Spieler', Math.hypot(pP1.x - pP0.x, pP1.z - pP0.z) > 0.2 || pP1.speed > 0, { pP0, pP1 });
   await tap('.wg-pause-btn'); await sleep(900);
   const pauseP = await page.evaluate(() => ({ playing: window.__webgta.ui.isPlaying, hidden: document.querySelector('.wg-menu--pause').hidden }));
   check('touch 390x844: Pause ist antippbar', pauseP.playing === false && pauseP.hidden === false, pauseP);

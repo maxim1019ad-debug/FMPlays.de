@@ -32,6 +32,22 @@ const click = (page, sel) =>
     return true;
   }, sel);
 
+
+async function openPhoneApp(page, appId) {
+  await page.evaluate((id) => {
+    if (document.querySelector('.wg-phone')?.hidden !== false) window.__webgta.phone.open();
+    if (document.querySelector('.wg-phone')?.hidden !== false) return;
+    for (let i = 0; i < 8; i += 1) {
+      const btn = document.querySelector(`.wg-phone-app[data-app="${id}"]`);
+      if (btn) { btn.click(); return; }
+      const dots = Array.from(document.querySelectorAll('.wg-phone__dot'));
+      if (dots.length < 2) return;
+      const active = dots.findIndex((d) => d.classList.contains('is-active'));
+      dots[(active + 1) % dots.length]?.click();
+    }
+  }, appId);
+  await sleep(350);
+}
 async function newPage(browser, viewport, touch) {
   const ctx = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, deviceScaleFactor: 1 });
   await ctx.addInitScript(() => {
@@ -280,8 +296,7 @@ async function runViewport(browser, tag, viewport, touch) {
       bus.emit('onCashTransaction', { label: 'Strafe: Verhaftung', amount: -100, kind: 'fine' });
     });
     await sleep(250);
-    await click(page, '.wg-phone-app[data-app="bank"]');
-    await sleep(250);
+    await openPhoneApp(page, 'bank');
     const bank = await page.evaluate(() => ({
       cash: document.querySelector('.wg-phone-bank__cash')?.textContent ?? '',
       rows: Array.from(document.querySelectorAll('.wg-phone-tx')).map((e) => e.textContent),
@@ -293,8 +308,7 @@ async function runViewport(browser, tag, viewport, touch) {
     await sleep(150);
 
     // 9. Missionen/Story-App + „Zum Start“ bei laufender Story.
-    await click(page, '.wg-phone-app[data-app="missions"]');
-    await sleep(250);
+    await openPhoneApp(page, 'missions');
     const missionsApp = await page.evaluate(() => ({
       rows: document.querySelectorAll('.wg-phone-missions .wg-phone-row').length,
       text: document.querySelector('.wg-phone-missions')?.textContent ?? '',

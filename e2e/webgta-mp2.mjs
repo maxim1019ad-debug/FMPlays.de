@@ -73,7 +73,7 @@ async function main() {
     // ---------- Solo-UI-Checks (A, 390x844)
     await enterGame(a.page);
     const version = await a.page.evaluate(() => document.querySelector('.wg-menu-version')?.textContent?.trim() ?? '');
-    check('390x844: Startmenü zeigt v6.1', version === 'v6.1', version);
+    check('390x844: Startmenü zeigt Version', /^v\d+\.\d+$/.test(version), version);
     await openMp(a.page);
     await a.page.screenshot({ path: path.resolve(ROOT, 'docs', 'webgta-mp2-390x844-menue.png') });
     const menuUi = await a.page.evaluate(() => ({

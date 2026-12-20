@@ -250,7 +250,7 @@ nächsten Missionsstart.
   hell auf. Der Teleport kostet kein Leben und keinen Schaden; die Mission läuft danach normal
   weiter. Das Navi führt dich dann wie gewohnt vom Start zum Ziel. Das geht auch bei Kapitel- und
   Beat-Zielen und wenn du im Story-Modus zurück ins freie Spiel gehst.
-- **Spielversion:** Im Start- und Pausenmenü steht die aktuelle Version (ab v6.5: **v6.5**).
+- **Spielversion:** Im Start- und Pausenmenü steht die aktuelle Version (ab v8.1: **v8.1**).
 - **Taste B** öffnet und schließt die große Karte.
 
 ## Begehbare Gebäude

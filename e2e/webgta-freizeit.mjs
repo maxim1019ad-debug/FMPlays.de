@@ -19,7 +19,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const DOCS_DIR = path.join(ROOT, 'docs');
 const BASE_URL = process.env.WEBGTA_URL ?? 'http://127.0.0.1:3000/web-gta.html';
-const VERSION = 'v6.1';
+const VERSION_RE = /^v\d+\.\d+$/;
 fs.mkdirSync(DOCS_DIR, { recursive: true });
 
 const BLOCKED_RE = /\.(webp|jpg|jpeg|png|hdr|exr)(\?|$)/i;
@@ -117,7 +117,7 @@ async function runViewport(browser, tag, viewport) {
   try {
     // 1. Startmenü: Version.
     const startVersion = await page.evaluate(() => document.querySelector('.wg-menu-version')?.textContent ?? '');
-    check(`Startmenü zeigt Version ${VERSION}`, tag, startVersion === VERSION, startVersion);
+    check(`Startmenü zeigt Version`, tag, VERSION_RE.test(startVersion.trim()), startVersion);
     await startNew(page);
 
     // 2. Pause öffnen: Karte/Taxi-Ziele und Pausen-Missionen enthalten die Mini-Spiele.

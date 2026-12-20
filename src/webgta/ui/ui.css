@@ -1420,6 +1420,7 @@
 
 .wg-menu-row {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -1470,7 +1471,7 @@
 }
 
 .wg-menu-row .wg-menu-btn {
-  flex: 1 1 0;
+  flex: 1 1 auto;
 }
 
 .wg-menu-save-note {
@@ -2997,18 +2998,20 @@
 }
 
 .wg-pause-tabs {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-bottom: 10px;
 }
 
 .wg-pause-tab {
+  flex: 1 1 auto;
   min-height: 44px;
-  padding: 8px 6px;
+  padding: 8px 10px;
   font-size: 12px;
   line-height: 1.15;
   text-align: center;
+  white-space: nowrap;
 }
 
 .wg-pause-tab.is-active {
@@ -4559,4 +4562,32 @@
   .wg-save-transfer.wg-collapsible[open] .wg-save-transfer__body {
     margin-top: 2px;
   }
+}
+
+
+/* v8.1: Menü-Beschriftungen umbrechen, damit lange Namen (z. B. Steuerungsempfindlichkeit)
+   auf schmalen Handys nicht rechts aus dem Panel ragen. */
+.wg-menu-label {
+  flex-wrap: wrap;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Überlagernde HUD-Panels klar stapeln: Job-/Missionspanels über Toasts und Radio-Anzeige,
+   damit im Querformat keine Texte doppelt übereinander liegen. */
+.wg-extra-job,
+.wg-job-panel,
+.wg-job2-panel,
+.wg-gangs-panel,
+.wg-shift-panel,
+.wg-mission {
+  z-index: 45;
+}
+
+.wg-toasts {
+  z-index: 44;
+}
+
+.wg-audio-radio-badge {
+  z-index: 10;
 }
