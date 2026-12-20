@@ -396,7 +396,7 @@ test('Radio: Stumm pausiert sauber, Nähe zum Auto spielt leise weiter, Menü-Mu
   radio.update(0.016);
   assert.ok(ctx.created.oscillators + ctx.created.sources > mutedBefore, 'Nach Stumm weiter');
 
-  // Aussteigen, aber in Autonähe: Radio läuft leise weiter.
+  // Aussteigen: Radio geht aus (auch in Autonähe keine neuen Noten).
   radio.setInVehicle(false);
   radio.setNearVehicle(true);
   const nearBefore = ctx.created.oscillators + ctx.created.sources;
@@ -404,7 +404,7 @@ test('Radio: Stumm pausiert sauber, Nähe zum Auto spielt leise weiter, Menü-Mu
     ctx.currentTime += 0.1;
     radio.update(0.1);
   }
-  assert.ok(ctx.created.oscillators + ctx.created.sources > nearBefore, 'Nähe spielt leise weiter');
+  assert.equal(ctx.created.oscillators + ctx.created.sources, nearBefore, 'Aussteigen schaltet das Radio aus');
 
   // Menü-Musik (Startmenü/Pause): eigener Loop, stoppt wieder sauber.
   radio.setNearVehicle(false);
@@ -775,13 +775,22 @@ test('Radio: spielt geladene Musikschleifen, wechselt mit Crossfade und nutzt Me
   const oscBefore = ctx.created.oscillators;
   ctx.currentTime = 0.1;
   radio.update(0.016);
-  assert.equal(ctx.created.sources, srcBefore + 1, 'eine Aufnahme-Schleife für Sender 1');
+  assert.equal(ctx.created.sources, srcBefore + 1, 'eine Aufnahme-Schleife für den Pop-Sender');
   assert.equal(ctx.created.oscillators, oscBefore, 'kein Sequencer mit echter Musik');
-  // Senderwechsel: neuer Track startet mit Crossfade, alter Track läuft aus.
+  assert.equal(radio.currentTrackTitle, RADIO_STATIONS[0]!.tracks![0]!.title);
+  // Sender 1 = Nachrichten/Labern: WebAudio-Bett + Meldung als Untertitel, keine Musikdatei.
   assert.equal(radio.cycleStation(), 1);
+  const oscBeforeTalk = ctx.created.oscillators;
+  ctx.currentTime += 0.1;
   radio.update(0.016);
-  // Neuer Track + Tuning-Rauschen für den Senderwechsel.
-  assert.equal(ctx.created.sources, srcBefore + 3);
+  assert.ok(ctx.created.oscillators > oscBeforeTalk, 'Labersender nutzt den WebAudio-Sequencer');
+  assert.ok((radio.currentSubtitle ?? '').length > 10, 'Meldung als Untertitel');
+  // Sender 2 = Rock: echte Aufnahme + Tuning-Rauschen für den Senderwechsel.
+  ctx.currentTime += 0.1;
+  const srcBeforeRock = ctx.created.sources;
+  assert.equal(radio.cycleStation(), 2);
+  radio.update(0.016);
+  assert.equal(ctx.created.sources, srcBeforeRock + 2, 'Tuning + Rock-Aufnahme');
   // Nach dem Crossfade wird die alte Schleife entfernt.
   ctx.currentTime += 2;
   radio.update(0.016);

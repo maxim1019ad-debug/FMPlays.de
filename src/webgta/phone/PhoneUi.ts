@@ -2231,7 +2231,7 @@ export class PhoneUi {
     nowPlaying.append(
       el('p', 'wg-phone-section-title', 'Jetzt im Radio'),
       el('strong', 'wg-phone-card__title', station ? station.name : 'Radio aus'),
-      el('p', 'wg-phone-card__text', station ? station.tagline : 'Wähle einen Sender – im Auto oder in der Nähe des Autos hörbar.'),
+      el('p', 'wg-phone-card__text', station ? station.tagline : 'Wähle einen Sender – im Auto hörbar, beim Aussteigen aus.'),
       el('p', 'wg-phone-card__meta', `${RADIO_STATIONS.length} Sender · Sender wechselt auch mit R im Auto`),
     );
     wrap.appendChild(nowPlaying);
@@ -2303,7 +2303,7 @@ export class PhoneUi {
     wrap.appendChild(volField);
 
     if (this.radioStatus) wrap.appendChild(el('p', 'wg-phone-note wg-phone-note--status', this.radioStatus));
-    wrap.appendChild(el('p', 'wg-phone-note', 'Radio im Auto über R weiter oder M stumm. Die Lautstärke gilt sofort und wird gespeichert.'));
+    wrap.appendChild(el('p', 'wg-phone-note', 'Radio im Auto über R weiter oder M stumm (am Handy der RADIO-Knopf). Beim Aussteigen geht das Radio aus, bei Fahndung wird es leiser. Die Lautstärke gilt sofort und wird gespeichert.'));
     return wrap;
   }
 

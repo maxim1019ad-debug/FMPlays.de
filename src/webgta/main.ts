@@ -3989,6 +3989,13 @@ async function boot(): Promise<void> {
     getInTunnel: () => train?.isHidingFromPolice === true,
     getMusicEnabled: () => save.state.settings.musicEnabled,
     getPoliceAudio: (listenerX, listenerZ) => police.getAudioState(listenerX, listenerZ),
+    getWantedLevel: () => police.wantedSystem.level,
+    initialRadio: { ...save.state.phone.radio },
+    onRadioStateChange: (radioState) => {
+      save.updatePhone({ radio: { ...radioState } });
+      save.save('phone');
+      ui?.phoneUi?.refresh();
+    },
     getUiMode: () => ({
       startMenu: ui?.menus.isStartOpen() ?? false,
       paused: (ui?.isPaused ?? false) || photoMode?.active === true,

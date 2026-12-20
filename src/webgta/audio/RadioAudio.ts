@@ -1,5 +1,12 @@
 import type { AudioEngine } from '../core/AudioEngine';
 import { getSample, preloadSamples, type SampleName } from './SampleLibrary';
+import {
+  cancelRadioSpeech,
+  pickNewsItem,
+  radioTargetLevel,
+  radioWantedFactor,
+  speakRadioNews,
+} from './radioNews';
 
 /**
  * Autoradio: 3 fiktive Sender. Bevorzugt echte Musikschleifen aus
@@ -19,12 +26,24 @@ import { getSample, preloadSamples, type SampleName } from './SampleLibrary';
  * (Radio-Lautstärke → Master → Kompressor).
  *
  * Sender (fiktiv, keine echten Marken oder Songs):
- *   1. Neonwelle 98.6       – Synthwave (Bass-Line, Arpeggio, Pad, Kick/Snare/Hat)
- *   2. Hafenloft 87.9       – Lo-Fi Hip-Hop (warmes E-Piano, weicher Kick, Swung-Hats, Vinyl)
- *   3. Stahl & Strom 104.5  – Rock (verzerrte Gitarren-Riffs per Waveshaper, Bass, treibende Drums)
+ *   1. Neonwelle 98.6       – Pop (Synthwave: Bass-Line, Arpeggio, Pad, Kick/Snare/Hat), 3 Titel
+ *   2. Hafenlotse 87.9      – Nachrichten & Stadtgeflüster (Labersender): WebAudio-Bett,
+ *                             abwechselnde Meldungen mit Untertitel und kurzer Sprachansage
+ *   3. Stahl & Strom 104.5  – Rock (verzerrte Gitarren-Riffs per Waveshaper, Bass, Drums), 3 Titel
+ *
+ * Jeder Musik-Sender wechselt nach dem Ende eines Titels zum nächsten (2–3 Stücke,
+ * danach von vorn). Der Nachrichtensender wechselt seine Meldungen im Takt der Sendung.
  */
 
 export type RadioStyle = 'synthwave' | 'lofi' | 'rock';
+export type RadioKind = 'music' | 'talk';
+
+export interface RadioTrackDef {
+  readonly id: string;
+  readonly title: string;
+  /** Optionale echte Aufnahme; fehlt sie, spielt der Sequencer den Stil. */
+  readonly sample?: SampleName;
+}
 
 export interface RadioChord {
   /** Grundton als MIDI-Note (tiefe Lage für Bass). */
@@ -66,6 +85,10 @@ export interface RadioStationDef {
   readonly tagline: string;
   readonly bpm: number;
   readonly style: RadioStyle;
+  /** Musik-Sender oder Nachrichten-/Labersender. */
+  readonly kind?: RadioKind;
+  /** 2–3 Stücke (Musik) bzw. Sendungsbausteine (Nachrichten), die abwechseln. */
+  readonly tracks?: readonly RadioTrackDef[];
   /** Swing-Anteil auf ungeraden 16teln (0 = gerade). */
   readonly swing: number;
   readonly sections: readonly RadioSectionDef[];
@@ -75,9 +98,15 @@ export const RADIO_STATIONS: readonly RadioStationDef[] = [
   {
     id: 'neonwelle',
     name: 'Neonwelle 98.6',
-    tagline: 'Synthwave & Elektro',
+    tagline: 'Pop & Synthwave',
     bpm: 112,
     style: 'synthwave',
+    kind: 'music',
+    tracks: [
+      { id: 'neon-bucht', title: 'Neon über der Bucht', sample: 'radio_neon_1' },
+      { id: 'letzte-bahn', title: 'Letzte Bahn nach Haus', sample: 'radio_neon_2' },
+      { id: 'sommer-block', title: 'Sommer ohne Schlaf', sample: 'radio_neon_3' },
+    ],
     swing: 0,
     sections: [
       {
@@ -127,11 +156,17 @@ export const RADIO_STATIONS: readonly RadioStationDef[] = [
     ],
   },
   {
-    id: 'hafenloft',
-    name: 'Hafenloft 87.9',
-    tagline: 'Lo-Fi & Hip-Hop',
+    id: 'hafenlotse',
+    name: 'Hafenlotse 87.9',
+    tagline: 'Nachrichten & Stadtgeflüster',
     bpm: 84,
     style: 'lofi',
+    kind: 'talk',
+    tracks: [
+      { id: 'nachrichten', title: 'Nachrichten' },
+      { id: 'wetter-verkehr', title: 'Wetter & Verkehr' },
+      { id: 'gefluester', title: 'Stadtgeflüster' },
+    ],
     swing: 0.22,
     sections: [
       {
@@ -183,9 +218,15 @@ export const RADIO_STATIONS: readonly RadioStationDef[] = [
   {
     id: 'stahlstrom',
     name: 'Stahl & Strom 104.5',
-    tagline: 'Rock & Synth-Gitarren',
+    tagline: 'Rock & Gitarren',
     bpm: 132,
     style: 'rock',
+    kind: 'music',
+    tracks: [
+      { id: 'blech-benzin', title: 'Blech und Benzin', sample: 'radio_rock_1' },
+      { id: 'nachtfahrt', title: 'Nachtfahrt', sample: 'radio_rock_2' },
+      { id: 'kronen-stahl', title: 'Kronen aus Stahl', sample: 'radio_rock_3' },
+    ],
     swing: 0,
     sections: [
       {
@@ -246,22 +287,25 @@ const NORMAL_FADE_IN = 0.45;
 const RADIO_LEVEL_FADE = 0.18;
 const MENU_FADE_IN = 0.8;
 const MENU_FADE_OUT = 0.6;
-const NEAR_GAIN = 0.3;
-const PAUSED_DUCK = 0.4;
 const MENU_LEVEL = 0.36;
 
-const RADIO_TRACK_SAMPLES: Readonly<Record<RadioStyle, readonly SampleName[]>> = {
-  synthwave: ['radio_neon_1', 'radio_neon_2', 'radio_neon_3'],
-  lofi: ['radio_loft_1', 'radio_loft_2', 'radio_loft_3'],
-  rock: ['radio_rock_1', 'radio_rock_2', 'radio_rock_3'],
-};
 const MENU_TRACK_SAMPLE: SampleName = 'menu_music';
 const ALL_RADIO_SAMPLES: readonly SampleName[] = [
   MENU_TRACK_SAMPLE,
-  ...RADIO_TRACK_SAMPLES.synthwave,
-  ...RADIO_TRACK_SAMPLES.lofi,
-  ...RADIO_TRACK_SAMPLES.rock,
+  ...RADIO_STATIONS.flatMap((station) =>
+    (station.tracks ?? [])
+      .map((track) => track.sample)
+      .filter((sample): sample is SampleName => sample !== undefined),
+  ),
 ];
+
+/** Dauer einer Nachrichten-Meldung im Labersender (Sekunden). */
+export const TALK_ITEM_SECONDS = 10;
+
+/** Sender ist ein Nachrichten-/Labersender. */
+export function isTalkStation(station: RadioStationDef | undefined): boolean {
+  return station?.kind === 'talk';
+}
 
 /** Position eines Schritts in der Abschnittsfolge eines Senders. */
 export interface RadioSectionPosition {
@@ -334,6 +378,7 @@ interface TrackDeck {
   source: AudioBufferSourceNode;
   fadingUntil: number | null;
   isMenu: boolean;
+  ended: boolean;
 }
 
 export class RadioAudio {
@@ -344,7 +389,6 @@ export class RadioAudio {
   private stationIndex = -1;
   private muted = false;
   private inVehicle = false;
-  private nearVehicle = false;
   private menuRequested = false;
   private paused = false;
   private lowQuality = false;
@@ -352,7 +396,15 @@ export class RadioAudio {
   private menuDeck: RadioDeck | null = null;
   private trackDecks: TrackDeck[] = [];
   private menuTrack: TrackDeck | null = null;
-  private stationTrackPick: Record<RadioStyle, number> = { synthwave: 0, lofi: 0, rock: 0 };
+  private stationTrackCursor: Record<string, number> = {};
+  private currentTitleValue: string | null = null;
+  private currentSubtitleValue: string | null = null;
+  private talkStep = 0;
+  private talkTimer = 0;
+  private talkItemId: string | null = null;
+  private speechActive = false;
+  private weatherKind = 'clear';
+  private wantedLevel = 0;
   private lastRadioLevel = -1;
   private lastMenuLevel = -1;
   private lastTuningTime = -999;
@@ -381,6 +433,26 @@ export class RadioAudio {
     return station ? station.name : null;
   }
 
+  /** Aktueller Titel (Musik) bzw. aktuelle Meldung (Nachrichten) für das HUD. */
+  get currentTrackTitle(): string | null {
+    return this.currentTitleValue;
+  }
+
+  /** Untertitel der laufenden Nachrichten-Meldung (nur Labersender). */
+  get currentSubtitle(): string | null {
+    return this.currentSubtitleValue;
+  }
+
+  /** Wetterlage für das Wetter von heute im Nachrichtensender. */
+  setWeatherKind(kind: string): void {
+    this.weatherKind = kind || 'clear';
+  }
+
+  /** Fahndungsstufe 0..5: ab 1 Stern leiser, ab 3 Sternen aus. */
+  setWantedLevel(level: number): void {
+    this.wantedLevel = Number.isFinite(level) ? Math.max(0, Math.min(5, Math.round(level))) : 0;
+  }
+
   /** Menü-Musik aktiv (Startmenue/Pause ohne laufendes Radio). */
   get isMenuMusicActive(): boolean {
     return this.menuDeck !== null;
@@ -391,9 +463,9 @@ export class RadioAudio {
     this.inVehicle = inVehicle;
   }
 
-  /** Zu Fuss in der Nähe des Autos: Radio läuft leise weiter. */
-  setNearVehicle(near: boolean): void {
-    this.nearVehicle = near;
+  /** Früher: leises Weiterlaufen in Autonähe. Jetzt ist das Radio beim Aussteigen aus. */
+  setNearVehicle(_near: boolean): void {
+    // Absichtlich ohne Wirkung: Aussteigen schaltet das Radio aus.
   }
 
   /** Startmenü oder Pause ohne Radio: leiser Synthwave-Loop. */
@@ -424,6 +496,16 @@ export class RadioAudio {
     const next = safe < 0 ? -1 : Math.min(RADIO_STATIONS.length - 1, safe);
     if (next === this.stationIndex) return this.stationIndex;
     this.stationIndex = next;
+    cancelRadioSpeech();
+    this.speechActive = false;
+    this.currentSubtitleValue = null;
+    this.currentTitleValue = null;
+    this.talkTimer = 0;
+    this.talkItemId = null;
+    if (next >= 0) {
+      const nextDef = RADIO_STATIONS[next];
+      if (isTalkStation(nextDef)) this.currentTitleValue = nextDef?.tagline ?? null;
+    }
     const ctx = this.ctx ?? this.audio.audioContext;
     const radioGain = this.radioGain;
     if (ctx && radioGain && ctx.state === 'running') {
@@ -438,7 +520,8 @@ export class RadioAudio {
       for (const track of this.trackDecks) {
         if (track.fadingUntil === null) this.fadeOutTrackDeck(track, now, RADIO_CROSSFADE_SEC);
       }
-      const audible = this.stationIndex >= 0 && !this.muted && (this.inVehicle || this.nearVehicle);
+      const audible =
+        this.stationIndex >= 0 && !this.muted && this.inVehicle && radioWantedFactor(this.wantedLevel) > 0;
       if (audible && this.stationIndex >= 0) {
         const station = RADIO_STATIONS[this.stationIndex];
         if (station) {
@@ -466,7 +549,7 @@ export class RadioAudio {
   }
 
   /** Jeden Frame aufrufen (aus dem GameLoop bzw. dem Scheduler-Pump). Plant fällige Schritte ein. */
-  update(_dt: number): void {
+  update(dt: number): void {
     if (this.disposed) return;
     const ctx = this.audio.audioContext;
     const musicBus = this.audio.musicBusNode;
@@ -484,11 +567,15 @@ export class RadioAudio {
 
     // --- Pegel: Radio (Fahrzeug / Nähe / Pause) und Menü-Musik
     const stationActive = this.stationIndex >= 0 && !this.muted;
-    let radioTarget = 0;
-    if (stationActive) {
-      if (this.inVehicle) radioTarget = this.paused ? PAUSED_DUCK : 1;
-      else if (this.nearVehicle) radioTarget = this.paused ? NEAR_GAIN * 0.6 : NEAR_GAIN;
-    }
+    // Aussteigen = aus; bei Fahndung leiser bzw. ab 3 Sternen aus.
+    const radioTarget = stationActive
+      ? radioTargetLevel({
+          inVehicle: this.inVehicle,
+          muted: this.muted,
+          paused: this.paused,
+          wantedLevel: this.wantedLevel,
+        })
+      : 0;
     if (Math.abs(radioTarget - this.lastRadioLevel) > 0.004) {
       this.lastRadioLevel = radioTarget;
       radioGain.gain.setTargetAtTime(radioTarget, now, RADIO_LEVEL_FADE);
@@ -500,10 +587,13 @@ export class RadioAudio {
     }
 
     // --- Radio-Decks: echte Aufnahme bevorzugen, sonst prozeduralen Sequencer
-    const radioSchedule = stationActive && (this.inVehicle || this.nearVehicle);
+    const radioSchedule =
+      stationActive && this.inVehicle && radioWantedFactor(this.wantedLevel) > 0;
     if (radioSchedule) {
       const primary = this.decks.find((deck) => deck.fadingUntil === null);
-      const primaryTrack = this.trackDecks.find((track) => !track.isMenu && track.fadingUntil === null);
+      const primaryTrack = this.trackDecks.find(
+        (track) => !track.isMenu && track.fadingUntil === null && !track.ended,
+      );
       if (!primary && !primaryTrack && this.stationIndex >= 0) {
         const station = RADIO_STATIONS[this.stationIndex];
         if (station) {
@@ -517,6 +607,10 @@ export class RadioAudio {
     for (let i = this.trackDecks.length - 1; i >= 0; i -= 1) {
       const track = this.trackDecks[i]!;
       if (track.fadingUntil !== null && now >= track.fadingUntil) {
+        this.destroyTrackDeck(track);
+        this.trackDecks.splice(i, 1);
+      } else if (track.ended && !track.isMenu && track.fadingUntil === null) {
+        // Titel zu Ende: nächster Titel desselben Senders startet unten.
         this.destroyTrackDeck(track);
         this.trackDecks.splice(i, 1);
       }
@@ -538,6 +632,11 @@ export class RadioAudio {
         this.scheduleDeck(ctx, deck, now);
       }
     }
+
+    // --- Nachrichten-/Labersender: abwechselnde Meldungen mit Untertitel + Ansage
+    const talkActive =
+      stationActive && this.inVehicle && !this.paused && radioWantedFactor(this.wantedLevel) > 0;
+    this.updateTalk(talkActive, dt);
 
     // --- Menü-Musik (Startmenü bzw. Pause ohne Radio): echte Aufnahme, sonst Sequencer
     if (this.menuRequested) {
@@ -588,8 +687,13 @@ export class RadioAudio {
     if (this.disposed) return;
     this.disposed = true;
     this.inVehicle = false;
-    this.nearVehicle = false;
     this.menuRequested = false;
+    cancelRadioSpeech();
+    this.speechActive = false;
+    this.currentSubtitleValue = null;
+    this.currentTitleValue = null;
+    this.talkItemId = null;
+    this.talkTimer = 0;
     this.stationIndex = -1;
     for (const deck of this.decks) this.destroyDeck(deck);
     this.decks = [];
@@ -628,19 +732,25 @@ export class RadioAudio {
     fadeIn: number,
     isMenu: boolean,
   ): TrackDeck | null {
-    const samples = RADIO_TRACK_SAMPLES[station.style];
-    if (!samples || samples.length === 0) return null;
-    const pick = this.stationTrackPick[station.style] % samples.length;
-    const buffer = getSample(ctx, samples[pick] ?? samples[0]!);
+    // Nachrichten-/Labersender laufen über den Sequencer plus Ansage, nicht über Musikdateien.
+    if (isTalkStation(station)) return null;
+    const tracks = (station.tracks ?? []).filter((track) => track.sample !== undefined);
+    if (tracks.length === 0) return null;
+    const cursor = this.stationTrackCursor[station.id] ?? 0;
+    const pick = ((cursor % tracks.length) + tracks.length) % tracks.length;
+    const trackDef = tracks[pick]!;
+    const buffer = trackDef.sample ? getSample(ctx, trackDef.sample) : null;
     if (!buffer) return null;
-    this.stationTrackPick[station.style] = pick + 1;
+    this.stationTrackCursor[station.id] = pick + 1;
+    if (!isMenu) this.currentTitleValue = trackDef.title;
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, startTime);
     gain.gain.linearRampToValueAtTime(1, startTime + Math.max(0.05, fadeIn));
     gain.connect(output);
     const source = ctx.createBufferSource();
     source.buffer = buffer;
-    source.loop = true;
+    // Kein Loop: nach dem Titelende wechselt der Sender zum nächsten Stück.
+    source.loop = false;
     source.connect(gain);
     source.start(startTime);
     const track: TrackDeck = {
@@ -649,9 +759,39 @@ export class RadioAudio {
       source,
       fadingUntil: null,
       isMenu,
+      ended: false,
+    };
+    source.onended = () => {
+      track.ended = true;
     };
     this.trackDecks.push(track);
     return track;
+  }
+
+  /** Nachrichten-/Labersender: Meldungen abwechseln, Untertitel setzen, kurz ansagen. */
+  private updateTalk(active: boolean, dt: number): void {
+    const station = RADIO_STATIONS[this.stationIndex];
+    if (!isTalkStation(station)) return;
+    if (!active) {
+      this.talkTimer = 0;
+      this.talkItemId = null;
+      this.currentSubtitleValue = null;
+      if (this.speechActive) {
+        this.speechActive = false;
+        cancelRadioSpeech();
+      }
+      return;
+    }
+    this.talkTimer -= Math.max(0, Number.isFinite(dt) ? dt : 0);
+    if (this.talkItemId === null || this.talkTimer <= 0) {
+      const item = pickNewsItem(this.talkStep, { weatherKind: this.weatherKind });
+      this.talkStep += 1;
+      this.talkItemId = item.id;
+      this.talkTimer = TALK_ITEM_SECONDS;
+      this.currentTitleValue = item.headline;
+      this.currentSubtitleValue = item.text;
+      this.speechActive = speakRadioNews(item.text);
+    }
   }
 
   private startMenuTrackDeck(ctx: AudioContext, output: GainNode, startTime: number, fadeIn: number): TrackDeck | null {
@@ -666,7 +806,7 @@ export class RadioAudio {
     source.loop = true;
     source.connect(gain);
     source.start(startTime);
-    this.menuTrack = { stationIndex: 0, gain, source, fadingUntil: null, isMenu: true };
+    this.menuTrack = { stationIndex: 0, gain, source, fadingUntil: null, isMenu: true, ended: false };
     return this.menuTrack;
   }
 
@@ -743,6 +883,16 @@ export class RadioAudio {
       bedSources: [],
       bedNodes: [],
     };
+    if (!isMenu && !isTalkStation(station)) {
+      // Sequencer-Fallback für Musik: Titel trotzdem der Reihe nach durchzählen.
+      const tracks = station.tracks ?? [];
+      if (tracks.length > 0) {
+        const cursor = this.stationTrackCursor[station.id] ?? 0;
+        const pick = ((cursor % tracks.length) + tracks.length) % tracks.length;
+        this.stationTrackCursor[station.id] = pick + 1;
+        this.currentTitleValue = tracks[pick]!.title;
+      }
+    }
     if (station.style === 'lofi') this.startVinylBed(ctx, deck, startTime);
     return deck;
   }

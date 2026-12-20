@@ -14,7 +14,7 @@ import { CitySoundscape, type SoundscapePoliceInfo, type SoundscapeTrafficCar } 
 import { HornAudio, type HornKind } from './HornAudio';
 import { RADIO_STATIONS, RadioAudio } from './RadioAudio';
 import { SfxAudio, type FootstepSurface } from './SfxAudio';
-import { RADIO_NEAR_RADIUS, selectAmbientPlan } from './soundscape';
+import { selectAmbientPlan } from './soundscape';
 import {
   engineSoundClassForSpec,
   lakeDistanceAt,
@@ -51,6 +51,12 @@ export interface GameAudioOptions {
   getMusicEnabled?: () => boolean;
   /** Polizei-Audio-Zustand (Sirene/Heli) für Position und Nähe. */
   getPoliceAudio?: (listenerX: number, listenerZ: number) => SoundscapePoliceInfo | null;
+  /** Aktuelle Fahndungsstufe 0..5: Radio wird leiser bzw. aus. */
+  getWantedLevel?: () => number;
+  /** Gespeicherter Radio-Zustand (Sender/Stumm) beim Start. */
+  initialRadio?: { stationIndex: number; muted: boolean };
+  /** Sender oder Stumm geändert: zum Speichern melden. */
+  onRadioStateChange?: (state: { stationIndex: number; muted: boolean }) => void;
 }
 
 /** Bodenbelag für Schritte nach Stadtlage. */
@@ -101,9 +107,16 @@ export class GameAudio {
   private readonly getPoliceAudio:
     | ((listenerX: number, listenerZ: number) => SoundscapePoliceInfo | null)
     | null;
+  private readonly getWantedLevel: (() => number) | null;
+  private readonly onRadioStateChange:
+    | ((state: { stationIndex: number; muted: boolean }) => void)
+    | null;
+  private lastBadgeText = '';
+  private lastSubtitleText = '';
 
   private readonly overlay: HTMLDivElement;
   private readonly radioBadge: HTMLDivElement;
+  private readonly radioSubtitle: HTMLDivElement;
   private readonly hornButton: HTMLButtonElement;
   private readonly radioButton: HTMLButtonElement;
   private overlayTimer: number | null = null;
@@ -158,6 +171,8 @@ export class GameAudio {
     this.getInSafehouse = options.getInSafehouse ?? null;
     this.getMusicEnabled = options.getMusicEnabled ?? null;
     this.getPoliceAudio = options.getPoliceAudio ?? null;
+    this.getWantedLevel = options.getWantedLevel ?? null;
+    this.onRadioStateChange = options.onRadioStateChange ?? null;
 
     this.horn = new HornAudio(this.audio);
     this.radio = new RadioAudio(this.audio);
@@ -169,6 +184,10 @@ export class GameAudio {
     this.radio.setLowQuality(this.lowQuality);
     this.ambient.setLowQuality(this.lowQuality);
     this.radio.setInVehicle(this.vehicles.manager.active !== null);
+    if (options.initialRadio) {
+      this.radio.setStation(options.initialRadio.stationIndex);
+      this.radio.setMuted(options.initialRadio.muted === true);
+    }
 
     // Radio-Einblendung (eigenes DOM-Element, nur ~2 s sichtbar).
     this.overlay = document.createElement('div');
@@ -195,6 +214,18 @@ export class GameAudio {
       'white-space:nowrap;pointer-events:none;display:none;z-index:39;' +
       'border:1px solid rgba(120,220,255,0.22);';
     options.root.appendChild(this.radioBadge);
+
+    // Untertitel für Nachrichten-/Labersender (nur im Auto sichtbar).
+    this.radioSubtitle = document.createElement('div');
+    this.radioSubtitle.className = 'wg-audio-radio-subtitle';
+    this.radioSubtitle.setAttribute('aria-live', 'polite');
+    this.radioSubtitle.style.cssText =
+      'position:fixed;left:50%;transform:translateX(-50%);bottom:158px;max-width:min(76vw,520px);' +
+      'padding:7px 14px;border-radius:10px;background:rgba(8,12,20,0.82);color:#fff3d0;' +
+      'font:600 13px/1.35 system-ui,-apple-system,Segoe UI,sans-serif;text-align:center;' +
+      'pointer-events:none;display:none;z-index:40;border:1px solid rgba(255,210,120,0.4);' +
+      'box-shadow:0 4px 18px rgba(0,0,0,0.45);';
+    options.root.appendChild(this.radioSubtitle);
 
     // Touch-Hupe (nur im Fahrzeug auf Touch-Geräten sichtbar, oberhalb der Touch-Buttons).
     this.hornButton = document.createElement('button');
@@ -244,6 +275,11 @@ export class GameAudio {
         this.sfx.playDoor(false);
         this.radio.setInVehicle(true);
         this.radio.setNearVehicle(false);
+        // Im Auto läuft das Radio: ohne gewählten Sender startet Sender 1.
+        if (this.radio.currentStationIndex < 0) {
+          this.radio.setStation(0);
+          this.notifyRadioState();
+        }
         this.hornHeld = false;
         this.hornButtonHeld = false;
         this.stepTimer = 0;
@@ -253,6 +289,7 @@ export class GameAudio {
       this.bus.on('onVehicleExit', () => {
         this.sfx.playDoor(true);
         this.radio.setInVehicle(false);
+        this.radio.setNearVehicle(false);
         this.hornHeld = false;
         this.hornButtonHeld = false;
         this.horn.stop();
@@ -410,7 +447,7 @@ export class GameAudio {
       this.prevInteriorId = interiorId;
     }
 
-    // --- Radio (Sequencer über AudioContext-Zeit) inkl. Menü/Pause/Nähe
+    // --- Radio (Sequencer über AudioContext-Zeit) inkl. Menü/Pause/Fahndung
     this.syncRadioState();
     this.radio.update(step);
 
@@ -567,6 +604,7 @@ export class GameAudio {
     this.sfx.dispose();
     this.overlay.remove();
     this.radioBadge.remove();
+    this.radioSubtitle.remove();
     this.hornButton.remove();
     this.radioButton.remove();
   }
@@ -577,18 +615,8 @@ export class GameAudio {
   private syncRadioState(): void {
     const active = this.vehicles.manager.active;
     const inVehicle = active !== null;
-    let near = false;
-    const vehicleList = this.vehicles.manager.vehicles;
-    if (!inVehicle && vehicleList && this.isInteriorCheck?.() !== true) {
-      const pos = this.player.controller.position;
-      for (const entry of vehicleList) {
-        if (entry.physics.destroyed) continue;
-        if (Math.hypot(entry.physics.x - pos.x, entry.physics.z - pos.z) <= RADIO_NEAR_RADIUS) {
-          near = true;
-          break;
-        }
-      }
-    }
+    // Beim Aussteigen geht das Radio aus (kein Leise-Weiterlaufen am Auto).
+    const near = false;
     let startMenu = false;
     let paused = false;
     if (this.getUiMode) {
@@ -609,11 +637,13 @@ export class GameAudio {
     // Stadt-Ambience und Hintergrundmusik in Menü/Pause weich absenken.
     this.city.setDucked(startMenu || paused);
     this.bgm.setSuspended(startMenu || paused);
+    const wanted = Math.max(0, Math.min(5, Math.round(this.getWantedLevel?.() ?? 0)));
+    this.radio.setWantedLevel(wanted);
+    this.radio.setWeatherKind(this.renderer.weather?.state?.kind ?? 'clear');
     this.radio.setInVehicle(inVehicle);
-    this.radio.setNearVehicle(!inVehicle && near);
+    this.radio.setNearVehicle(near);
     this.radio.setPaused(paused);
-    const radioAudible =
-      this.radio.currentStationIndex >= 0 && !this.radio.isMuted && (inVehicle || near);
+    const radioAudible = this.radio.currentStationIndex >= 0 && !this.radio.isMuted && inVehicle;
     this.radio.setMenuMode(startMenu || (paused && !radioAudible));
     // Radio-Einblendung, Badge und Touch-Radio/Hupe nicht über Start-/Pausen-Menüs legen.
     this.setMenuOverlayHidden(startMenu || paused);
@@ -638,6 +668,8 @@ export class GameAudio {
         this.overlayTimer = null;
       }
       this.radioBadge.style.display = 'none';
+      this.radioSubtitle.style.display = 'none';
+      this.lastSubtitleText = '';
       this.hornButton.style.display = 'none';
       this.radioButton.style.display = 'none';
       this.hornButtonVisible = false;
@@ -656,6 +688,7 @@ export class GameAudio {
       if (this.disposed) return;
       this.syncRadioState();
       this.radio.update(0);
+      if (this.vehicles.manager.active !== null && !this.menuOverlayHidden) this.updateRadioBadge();
       this.pumpHandle = window.requestAnimationFrame(tick);
     };
     this.pumpHandle = window.requestAnimationFrame(tick);
@@ -746,6 +779,14 @@ export class GameAudio {
     this.radio.cycleStation();
     this.showRadioToast();
     this.updateRadioBadge();
+    this.notifyRadioState();
+  }
+
+  private notifyRadioState(): void {
+    this.onRadioStateChange?.({
+      stationIndex: this.radio.currentStationIndex,
+      muted: this.radio.isMuted,
+    });
   }
 
   /** Handy-App „Radio“: aktueller Sender und Stumm-Zustand. */
@@ -758,6 +799,7 @@ export class GameAudio {
     this.radio.setStation(index);
     this.showRadioToast();
     this.updateRadioBadge();
+    this.notifyRadioState();
     return this.getRadioStateForPhone();
   }
 
@@ -766,6 +808,7 @@ export class GameAudio {
     this.radio.setMuted(muted);
     this.showRadioToast();
     this.updateRadioBadge();
+    this.notifyRadioState();
     return this.getRadioStateForPhone();
   }
 
@@ -798,14 +841,29 @@ export class GameAudio {
     const station = RADIO_STATIONS[index];
     if (!station) return 'Radio aus · R = Sender';
     if (this.radio.isMuted) return `Radio stumm · ${station.name}`;
-    return `Radio · ${station.name}`;
+    const title = this.radio.currentTrackTitle;
+    return title ? `Radio · ${station.name} · ${title}` : `Radio · ${station.name}`;
   }
 
   private updateRadioBadge(): void {
     const inVehicle = this.vehicles.manager.active !== null;
-    this.radioBadge.textContent = this.radioBadgeText();
-    this.radioBadge.style.display = inVehicle && !this.menuOverlayHidden ? 'block' : 'none';
+    const show = inVehicle && !this.menuOverlayHidden;
+    const text = this.radioBadgeText();
+    if (text !== this.lastBadgeText) {
+      this.lastBadgeText = text;
+      this.radioBadge.textContent = text;
+    }
+    this.radioBadge.style.display = show ? 'block' : 'none';
     this.radioBadge.style.bottom = this.touchDevice ? '260px' : '122px';
+    // Untertitel des Nachrichtensenders (nur wenn hörbar und vorhanden).
+    const subtitle =
+      show && !this.audio.isMuted && !this.radio.isMuted ? (this.radio.currentSubtitle ?? '') : '';
+    if (subtitle !== this.lastSubtitleText) {
+      this.lastSubtitleText = subtitle;
+      this.radioSubtitle.textContent = subtitle;
+    }
+    this.radioSubtitle.style.display = subtitle ? 'block' : 'none';
+    this.radioSubtitle.style.bottom = this.touchDevice ? '358px' : '158px';
   }
 
   private showRadioToast(): void {
@@ -814,7 +872,10 @@ export class GameAudio {
     let text: string;
     if (!station) text = 'Radio aus · R = Sender wechseln';
     else if (this.radio.isMuted) text = `Radio stumm · ${station.name}`;
-    else text = `Radio · ${station.name} – ${station.tagline}`;
+    else {
+      const title = this.radio.currentTrackTitle;
+      text = `Radio · ${station.name} – ${title ?? station.tagline}`;
+    }
     this.overlay.textContent = text;
     if (this.menuOverlayHidden) {
       // Im Start-/Pausenmenü bleibt die Einblendung unsichtbar.

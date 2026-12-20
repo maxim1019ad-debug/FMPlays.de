@@ -9,7 +9,7 @@ import type { WeaponId } from '../core/events';
 export const GAME_TITLE = 'WEB GTA';
 export const GAME_SUBTITLE = 'NEON BAY';
 /** Spielversion (sichtbar im Start- und Pausenmenü); pro Update-Chat +0.1. */
-export const WEBGTA_VERSION = 'v8.1';
+export const WEBGTA_VERSION = 'v8.2';
 export const GAME_TAGLINE = 'Open-World-Action in Neon Bay';
 
 /** Fiktive Waffennamen – identisch mit player/playerConfig.ts. */
@@ -251,7 +251,7 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Fußgänger & Dialoge', 'E in der Nähe (am Handy großer Reden-Knopf) – Tipps, Gerüchte, Aufgaben, Geheimcodes'],
       ['NPCs in Gebäuden', 'In den 8 begehbaren Gebäuden stehen NPCs mit Dialogen (Herr Brandt im Autohaus). Reden-Knopf vs. Theke trennen: E an der Theke öffnet den Laden, E beim NPC öffnet das Gespräch.'],
       ['Erfolge / Statistik', '30 Erfolge in 9 Gruppen mit Fortschritt, Statistik-Seite (Spielzeit, Kilometer, Geld, Missionen, Nebenmissionen, Sterne-Aktionen, Trefferquote, Bestzeiten, Fahrzeuge, Firmen) im Startmenü („Erfolge & Statistik“), im Pausenmenü-Tab „Statistiken“ und als Handy-App „Statistik“. Freischaltungen erscheinen kurz oben im HUD (unter dem Missionsbanner). Alles im Spielstand, ohne Server.'],
-      ['Radio (im Auto)', 'R = Sender, M = stumm'],
+      ['Radio (im Auto)', 'R = Sender (Pop, Rock, Nachrichten), M = stumm · Radio-Lautstärke in den Einstellungen'],
       ['Speichern', 'automatisch · „Weiter“ im Startmenü'],
       ['Geheimcodes', 'Es gibt Geheimcodes: Tippe z.B. GELD, STERNE, REGEN oder REPARATUR im laufenden Spiel (nicht in Menüs).'],
       ['Fahndung', 'Ab 2 Sternen Motorrad-Polizei, ab 3 Sternen schwer bewaffnete Beamte, ab 4 Sternen Heli und Strassensperren mit Reifenstacheln, ab 5 Sternen SWAT-Team mit Van. Verstecke dich nachts in dunklen Ecken, in Gebäuden oder auf Dächern; Umlackieren in der Werkstatt senkt die Fahndung.'],
