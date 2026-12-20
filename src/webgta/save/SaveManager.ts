@@ -164,6 +164,11 @@ import {
   type SideMissionsSave,
 } from '../sidemissions/sideMissionsData';
 import {
+  createDefaultStreetJobsSave,
+  sanitizeStreetJobsSave,
+  type StreetJobsSave,
+} from '../streetjobs/streetJobsData';
+import {
   createDefaultDailyTasksSave,
   sanitizeDailyTasksSave,
   type DailyTasksSave,
@@ -799,6 +804,8 @@ export interface GameSave {
   minigames: MinigamesSave;
   /** Wiederholbare Nebenmissionen (additiv, ab v5.1, SAVE_VERSION 3): Zähler je Auftrag. */
   sideMissions: SideMissionsSave;
+  /** Straßenaufträge (additiv, ab v9.9): Zähler, Portemonnaie-Ausgang, offene Hilfen/Empfehlungen. */
+  streetJobs: StreetJobsSave;
   /** Tagesaufgaben, Serie, Wochenziel, Rabattmarke (additiv, ab v9.0). */
   dailyTasks: DailyTasksSave;
   /** Eigene Firmen (additiv, ab v5.4): 6 kaufbare Betriebe, Ausbau, offene Einnahmen, Aufgaben. */
@@ -1217,6 +1224,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     gangs: createDefaultGangSave(),
     minigames: createDefaultMinigamesSave(),
     sideMissions: createDefaultSideMissionsSave(),
+    streetJobs: createDefaultStreetJobsSave(),
     dailyTasks: createDefaultDailyTasksSave(),
     businesses: createDefaultBusinessSave(),
     shootingRange: createDefaultShootingRangeSave(),
@@ -1552,6 +1560,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const minigames: MinigamesSave = sanitizeMinigamesSave(root.minigames);
   // Nebenmissionen (additiv, ab v5.1 / SAVE_VERSION 3): alte Spielstände bekommen Zähler 0.
   const sideMissions: SideMissionsSave = sanitizeSideMissionsSave(root.sideMissions);
+  // Straßenaufträge (additiv, ab v9.9): alte Spielstände starten mit offenen Aufträgen.
+  const streetJobs: StreetJobsSave = sanitizeStreetJobsSave(root.streetJobs);
   // Eigene Firmen (additiv, ab v5.4): alte Spielstände bekommen 6 unverkaufte Betriebe.
   const businesses: BusinessSave = sanitizeBusinessSave(root.businesses);
   const shootingRange: ShootingRangeSave = sanitizeShootingRangeSave(root.shootingRange);
@@ -1657,6 +1667,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     gangs,
     minigames,
     sideMissions,
+    streetJobs,
     dailyTasks,
     businesses,
     shootingRange,
@@ -2275,6 +2286,7 @@ export class SaveManager {
     this.current.industrie = createDefaultIndustrySave();
     this.current.minigames = createDefaultMinigamesSave();
     this.current.sideMissions = createDefaultSideMissionsSave();
+    this.current.streetJobs = createDefaultStreetJobsSave();
     this.current.dailyTasks = createDefaultDailyTasksSave();
     this.current.homeLife = createDefaultHomeLifeSave();
     this.current.bank = createDefaultBankSave();
@@ -2482,6 +2494,11 @@ export class SaveManager {
   /** Aktualisiert die wiederholbaren Nebenmissionen additiv. */
   updateSideMissions(sideMissions: SideMissionsSave): void {
     this.current.sideMissions = sanitizeSideMissionsSave(sideMissions);
+  }
+
+  /** Aktualisiert die Straßenaufträge additiv (ab v9.9). */
+  updateStreetJobs(streetJobs: StreetJobsSave): void {
+    this.current.streetJobs = sanitizeStreetJobsSave(streetJobs);
   }
 
   /** Aktualisiert Tagesaufgaben, Serie, Wochenziel und Rabattmarke additiv (ab v9.0). */

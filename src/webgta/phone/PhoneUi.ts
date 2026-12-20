@@ -1865,16 +1865,22 @@ export class PhoneUi {
         body.append(el('strong', 'wg-phone-row__title', job.title), el('span', 'wg-phone-row__sub', subParts.join(' · ')));
         head.append(icon, body);
         card.appendChild(head);
-        const startBtn = el('button', 'wg-phone-btn wg-phone-btn--primary wg-phone-job__start', job.status === 'active' ? 'Läuft' : job.status === 'cooldown' ? 'Pause' : 'Starten');
-        startBtn.type = 'button';
-        startBtn.dataset.action = 'job-start';
-        startBtn.dataset.jobStart = job.id;
-        startBtn.addEventListener('click', () => {
-          this.opts.onUiSound?.();
-          this.opts.onStartJob?.(job.id);
-          this.close();
-        });
-        card.appendChild(startBtn);
+        if (job.category === 'street') {
+          // Straßenaufträge (ab v9.9): nur vor Ort ansprechen, kein Start aus dem Handy.
+          const note = el('span', 'wg-phone-note', job.status === 'active' ? 'Läuft' : 'Person ansprechen');
+          card.appendChild(note);
+        } else {
+          const startBtn = el('button', 'wg-phone-btn wg-phone-btn--primary wg-phone-job__start', job.status === 'active' ? 'Läuft' : job.status === 'cooldown' ? 'Pause' : 'Starten');
+          startBtn.type = 'button';
+          startBtn.dataset.action = 'job-start';
+          startBtn.dataset.jobStart = job.id;
+          startBtn.addEventListener('click', () => {
+            this.opts.onUiSound?.();
+            this.opts.onStartJob?.(job.id);
+            this.close();
+          });
+          card.appendChild(startBtn);
+        }
         jobList.appendChild(card);
       }
       wrap.appendChild(jobList);

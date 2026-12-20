@@ -52,6 +52,14 @@ import {
   sideMissionPhoneJobList,
   type SideMissionId,
 } from './sidemissions/sideMissionsData';
+import { StreetJobsSystem } from './streetjobs/StreetJobsSystem';
+import {
+  STREET_JOB_DEFS,
+  STREET_JOB_FRAUD_HEAT,
+  STREET_JOB_PHONE_PREFIX,
+  streetJobMapMarkers,
+  streetJobPhoneJobList,
+} from './streetjobs/streetJobsData';
 import { LandStorySystem } from './landstory/LandStorySystem';
 import { LAND_MISSION_DEFS, LAND_MISSION_ORDER, LAND_STORY_START } from './landstory/landStoryData';
 import { getNextOpenLandMission, getLandStoryProgressText } from './landstory/landStoryCore';
@@ -1824,6 +1832,7 @@ async function boot(): Promise<void> {
   let story: StoryDirector | null = null;
   let storyMissions: StoryMissionSystem | null = null;
   let sideMissions: SideMissionSystem | null = null;
+  let streetJobs: StreetJobsSystem | null = null;
   let landStory: LandStorySystem | null = null;
   let navi: NaviSystem | null = null;
   // Werden nach der UI-/Missions-Erzeugung gesetzt; Platzhalter, da die Loop früh startet.
@@ -1845,7 +1854,8 @@ async function boot(): Promise<void> {
     storyMissions?.isActive() === true ||
     story?.isStoryActive() === true ||
     landStory?.isActive() === true ||
-    sideMissions?.isActive() === true;
+    sideMissions?.isActive() === true ||
+    streetJobs?.isActive() === true;
   let minigames: MiniGameSystem | null = null;
   let business: BusinessSystem | null = null;
   let citylife: CityLifeSystem | null = null;
@@ -2042,6 +2052,7 @@ async function boot(): Promise<void> {
       storyMissions?.fixedUpdate(dt);
       landStory?.fixedUpdate(dt);
       sideMissions?.fixedUpdate(dt);
+      streetJobs?.fixedUpdate(dt);
       jobs?.fixedUpdate(dt);
       jobs2?.fixedUpdate(dt);
       shifts?.fixedUpdate(dt);
@@ -2392,6 +2403,7 @@ async function boot(): Promise<void> {
       storyMissions?.update(dt);
       landStory?.update(dt);
       sideMissions?.update(dt);
+      streetJobs?.update(dt);
       races?.update(dt);
       jobs?.update(dt);
       jobs2?.update(dt);
@@ -2873,6 +2885,7 @@ async function boot(): Promise<void> {
     missions?.syncFromSave();
     storyMissions?.syncFromSave();
     sideMissions?.syncFromSave();
+    streetJobs?.syncFromSave();
     races?.syncFromSave();
     landStory?.syncFromSave();
     story?.syncFromSave();
@@ -2985,6 +2998,7 @@ async function boot(): Promise<void> {
     missions?.syncFromSave();
     storyMissions?.syncFromSave();
     sideMissions?.syncFromSave();
+    streetJobs?.syncFromSave();
     races?.syncFromSave();
     landStory?.syncFromSave();
     story?.syncFromSave();
@@ -3141,6 +3155,7 @@ async function boot(): Promise<void> {
           active: minigames?.activeGame === id,
         })),
         ...sideMissionMapMarkers(sideMissions?.getActiveId() ?? null),
+        ...streetJobMapMarkers(streetJobs?.getActiveId() ?? null),
         ...INDUSTRY_MAP_MARKERS.map((m) => ({
           id: `ind-${m.id}`,
           title: m.label,
@@ -3268,6 +3283,8 @@ async function boot(): Promise<void> {
     const industryInfo = jobInfo || job2Info || shiftInfo ? null : industry?.getActiveInfo() ?? null;
     const sideDbg = sideMissions?.getDebugState() ?? null;
     const sideActiveId = sideDbg?.activeId ?? null;
+    const streetJobsActiveId = streetJobs?.getActiveId() ?? null;
+    const streetPhoneJob = streetJobs?.getPhoneActiveJob() ?? null;
     const phoneJobs = [
       ...JOB_ORDER.map((id) => ({
         id,
@@ -3283,6 +3300,7 @@ async function boot(): Promise<void> {
       ...shiftsPhoneJobList(save.state.shifts, shiftInfo?.id ?? null),
       ...industryPhoneJobList(save.state.industrie, industry?.activeJobId ?? null, currentDay()),
       ...sideMissionPhoneJobList(save.state.sideMissions, sideActiveId, currentDay()),
+      ...streetJobPhoneJobList(save.state.streetJobs, streetJobsActiveId),
     ];
     const sideRuntime = sideActiveId && sideDbg ? sideDbg.runtime : null;
     const activeJob = jobInfo
@@ -3338,7 +3356,7 @@ async function boot(): Promise<void> {
               timeLeftSec: sideDbg.timeLeftSec > 0 ? sideDbg.timeLeftSec : null,
               alarm: false,
             }
-          : null;
+          : streetPhoneJob;
     const chapters = STORY_CHAPTERS.map((entry, index) => {
       const completed = isChapterCompleted(storyState, index);
       const unlocked = isChapterUnlocked(storyState, index);
@@ -3475,6 +3493,10 @@ async function boot(): Promise<void> {
     }
     // Nebenmissionen (Stadt, Land und See): eigene Marker auf der Pause-Karte.
     for (const marker of sideMissionMapMarkers(sideMissions?.getActiveId() ?? null)) {
+      markers.push({ x: marker.x, z: marker.z, color: marker.color, label: marker.title });
+    }
+    // Straßenaufträge (ab v9.9): Kontakte auf der Pause-Karte.
+    for (const marker of streetJobMapMarkers(streetJobs?.getActiveId() ?? null)) {
       markers.push({ x: marker.x, z: marker.z, color: marker.color, label: marker.title });
     }
     // Industriegebiet Ost (v8.8): alle Orte mit eigenem Filterpunkt „Industrie“.
@@ -3882,6 +3904,14 @@ async function boot(): Promise<void> {
     onCallCar: (specId) => callGarageCar(specId),
     onStartJob: (jobId) => {
       if (races?.isActive()) return;
+      if (jobId.startsWith(STREET_JOB_PHONE_PREFIX)) {
+        bus.emit('onNotification', {
+          text: 'Straßenauftrag: Sprich die Person auf der Straße an, um sie anzunehmen.',
+          tone: 'info',
+          durationMs: 2600,
+        });
+        return;
+      }
       if (jobId.startsWith(SIDE_MISSION_PHONE_PREFIX)) {
         const id = jobId.slice(SIDE_MISSION_PHONE_PREFIX.length);
         if (isSideMissionId(id)) sideMissions?.startMission(id);
@@ -3906,7 +3936,10 @@ async function boot(): Promise<void> {
       jobs?.startJob(jobId as JobId);
     },
     onCancelJob: () => {
-      if (!shifts?.endShift() && !jobs?.cancelJob() && !jobs2?.cancelJob() && !industry?.cancelJob()) sideMissions?.cancelMission();
+      if (!shifts?.endShift() && !jobs?.cancelJob() && !jobs2?.cancelJob() && !industry?.cancelJob()) {
+        if (streetJobs?.isActive()) streetJobs.cancelJob();
+        else sideMissions?.cancelMission();
+      }
     },
     onEmergencyCall: (service) => emergency?.call(service) ?? { ok: false, reason: 'unavailable' },
     getPhonePoliceModel: () => dailyPolice?.getPhoneModel() ?? null,
@@ -4827,6 +4860,7 @@ async function boot(): Promise<void> {
       landStory?.isActive() === true ||
       jobs?.getDebugState().activeId !== null ||
       jobs2?.isActive === true ||
+      streetJobs?.isActive() === true ||
       races?.isActive() === true ||
       shops?.isPanelOpen === true ||
       autohaus?.isPanelOpen === true ||
@@ -4851,6 +4885,65 @@ async function boot(): Promise<void> {
       });
       dailyRecord('sideMission', 1);
       if (id === 'abschleppen' || id === 'pannenhilfe') dailyRecord('tow', 1);
+      save.save('mission');
+      ui?.phoneUi?.refresh();
+    },
+    onPhoneRefresh: () => ui?.phoneUi?.refresh(),
+  });
+
+  // Straßenaufträge (ab v9.9): acht kurze Aufträge von Leuten auf der Straße.
+  streetJobs = new StreetJobsSystem({
+    scene: renderer.scene,
+    bus,
+    input,
+    world,
+    player,
+    vehicles: vehicles.manager,
+    save,
+    root: appElement,
+    getGroundHeight: (x, z) => world.getGroundHeight(x, z),
+    isBlocked: () =>
+      storyMissions?.isActive() === true ||
+      story?.isStoryActive() === true ||
+      (missions?.getDebugState().activeId ?? null) !== null ||
+      landStory?.isActive() === true ||
+      sideMissions?.isActive() === true ||
+      jobs?.getDebugState().activeId !== null ||
+      jobs2?.isActive === true ||
+      shifts?.isActive === true ||
+      (industry?.activeJobId ?? null) !== null ||
+      races?.isActive() === true ||
+      shops?.isPanelOpen === true ||
+      autohaus?.isPanelOpen === true ||
+      interiors?.isBusy === true ||
+      interiors?.isDialogueOpen === true ||
+      npcs?.isDialogueOpen === true ||
+      streetTalk?.isOpen === true ||
+      fence?.isPanelOpen === true ||
+      leisure?.isPanelOpen === true,
+    isPaused: () => ui?.isPaused === true || ui?.menus.isOpen() === true,
+    onCompleted: (signal) => {
+      const { jobId, reward, outcome, neighborBonus, touristBonus, grantTouristRecommend } = signal;
+      if (reward > 0) {
+        player.controller.addCash(reward);
+        save.updatePlayer({ cash: player.controller.cash });
+        bus.emit('onCashTransaction', {
+          label: `Straßenauftrag: ${STREET_JOB_DEFS[jobId].title}`,
+          amount: reward,
+          kind: 'reward',
+        });
+      }
+      const prev = save.state.streetJobs;
+      save.updateStreetJobs({
+        completed: { ...prev.completed, [jobId]: (prev.completed[jobId] ?? 0) + 1 },
+        walletOutcome: outcome === 'returned' || outcome === 'kept' ? outcome : prev.walletOutcome,
+        neighborFavor: Math.max(0, prev.neighborFavor - (neighborBonus > 0 ? 1 : 0) + (jobId === 'medikament' ? 1 : 0)),
+        touristRecommend: Math.max(0, prev.touristRecommend - (touristBonus > 0 ? 1 : 0) + (grantTouristRecommend ? 1 : 0)),
+      });
+      // Nur der Betrug (Portemonnaie behalten) ändert die Fahndung.
+      if (outcome === 'kept') {
+        police.wantedSystem.addHeat(STREET_JOB_FRAUD_HEAT, 'Gefundenes Portemonnaie behalten');
+      }
       save.save('mission');
       ui?.phoneUi?.refresh();
     },
@@ -5121,6 +5214,11 @@ async function boot(): Promise<void> {
       const sideTarget = sideMissions.getNavTarget();
       if (sideTarget) return sideTarget;
     }
+    // Aktiver Straßenauftrag (ab v9.9): aktueller Schritt.
+    if (streetJobs?.isActive()) {
+      const streetTarget = streetJobs.getNavTarget();
+      if (streetTarget) return streetTarget;
+    }
     // Aktive Landluft-Mission hat Vorrang (aktueller Schritt bzw. Zielwagen).
     if (landStory?.isActive()) {
       const landTarget = landStory.getNavTarget();
@@ -5323,12 +5421,19 @@ async function boot(): Promise<void> {
     color: marker.color,
     label: marker.title,
   }));
+  const streetJobMarkers = streetJobMapMarkers().map((marker) => ({
+    x: marker.x,
+    z: marker.z,
+    color: marker.color,
+    label: marker.title,
+  }));
   const refreshJobMarkers = (): void => {
     ui?.setJobMarkers([
       ...legacyJobMarkers,
       ...jobs2Markers,
       ...shiftMarkers,
       ...sideMissionMarkers,
+      ...streetJobMarkers,
       ...(races?.getMapMarkers() ?? []),
       // Industriegebiet Ost (v8.8): eigener Kartenfilter „Industrie“.
       ...INDUSTRY_MAP_MARKERS.map((m) => ({
@@ -6524,6 +6629,14 @@ async function boot(): Promise<void> {
       cancel: () => sideMissions?.cancelMission(),
       target: () => sideMissions?.getNavTarget() ?? null,
     },
+    streetJobs: {
+      getState: () => streetJobs?.getDebugState() ?? null,
+      start: (id: string) => (typeof id === 'string' && id in STREET_JOB_DEFS ? streetJobs?.startJob(id as keyof typeof STREET_JOB_DEFS) ?? false : false),
+      cancel: () => streetJobs?.cancelJob(),
+      choose: (option: 'returned' | 'kept') => streetJobs?.choose(option) ?? false,
+      openOffer: (id: string) => (typeof id === 'string' && id in STREET_JOB_DEFS ? streetJobs?.openOffer(id as keyof typeof STREET_JOB_DEFS) ?? false : false),
+      target: () => streetJobs?.getNavTarget() ?? null,
+    },
     races: {
       getState: () => races?.getDebugState() ?? null,
       openSetup: (id: string) => (isRaceTrackId(id) ? races?.openSetup(id as RaceTrackId) ?? false : false),
@@ -7035,6 +7148,7 @@ async function boot(): Promise<void> {
     missions?.dispose();
     storyMissions?.dispose();
     sideMissions?.dispose();
+    streetJobs?.dispose();
     landStory?.dispose();
     story?.dispose();
     navi?.dispose();
