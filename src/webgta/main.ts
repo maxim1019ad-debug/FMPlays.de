@@ -55,7 +55,8 @@ import { getNextOpenLandMission, getLandStoryProgressText } from './landstory/la
 import type { LandMissionId } from './landstory/landStoryTypes';
 import { CityLifeSystem } from './citylife/CityLifeSystem';
 import { StreetLifeSystem } from './streetlife/StreetLifeSystem';
-import { GangsSystem } from './gangs/GangsSystem';
+import { GangsSystem, type GangMapMarker } from './gangs/GangsSystem';
+import { HeistsSystem, type HeistMapMarker } from './heists/HeistsSystem';
 import {
   CONTRACT_COLLECT_TARGETS,
   CONTRACT_OFFERS,
@@ -1277,6 +1278,7 @@ async function boot(): Promise<void> {
   let citylife: CityLifeSystem | null = null;
   let streetlife: StreetLifeSystem | null = null;
   let gangs: GangsSystem | null = null;
+  let heists: HeistsSystem | null = null;
   let christmas: ChristmasSystem | null = null;
   let achievements: AchievementManager | null = null;
   let career: CareerSystem | null = null;
@@ -1689,6 +1691,7 @@ async function boot(): Promise<void> {
       fence?.update(dt);
       streetlife?.update(dt);
       gangs?.update(dt);
+      heists?.update(dt);
       christmas?.update(dt);
       flightSchool?.update(dt);
       airportWorld.update(dt, renderer.dayState.nightFactor);
@@ -2157,6 +2160,7 @@ async function boot(): Promise<void> {
     collections?.syncFromSave();
     fence?.syncFromSave();
     gangs?.syncFromSave();
+    heists?.syncFromSave();
     christmas?.syncFromSave();
     npcs?.syncFromSave();
     military?.syncFromSave();
@@ -2243,6 +2247,7 @@ async function boot(): Promise<void> {
     collections?.syncFromSave();
     fence?.syncFromSave();
     gangs?.syncFromSave();
+    heists?.syncFromSave();
     christmas?.syncFromSave();
     npcs?.syncFromSave();
     military?.syncFromSave();
@@ -4136,6 +4141,18 @@ async function boot(): Promise<void> {
     // Aktive Schicht (ab v6.2) hat Vorrang vor Wegpunkt und freiem Ziel.
     const shiftTarget = shifts?.getNavigationTarget() ?? null;
     if (shiftTarget) return shiftTarget;
+    // Aktiver Heist (ab v7.4) hat Vorrang vor Bandenauftrag und Wegpunkt.
+    const heistTarget = heists?.getNavigationTarget() ?? null;
+    if (heistTarget) {
+      return {
+        id: `heist|${heistTarget.label}`,
+        x: heistTarget.x,
+        z: heistTarget.z,
+        label: heistTarget.label,
+        requiresVehicle: false,
+        kind: 'free',
+      };
+    }
     // Aktiver Bandenauftrag hat Vorrang vor Wegpunkt und freiem Ziel (ab v4.5).
     const gangTarget = gangs?.getNavigationTarget() ?? null;
     if (gangTarget) {
@@ -4519,6 +4536,20 @@ async function boot(): Promise<void> {
     getPreset: () => renderer.preset.name,
   });
 
+  // Kartenmarker/-ziel von Banden und Heists teilen sich die bestehende Karten-Ebene.
+  let gangMapMarkers: readonly GangMapMarker[] = [];
+  let heistMapMarkers: readonly HeistMapMarker[] = [];
+  let gangMapTarget: { x: number; z: number; color?: string } | null = null;
+  let heistMapTarget: { x: number; z: number; color?: string } | null = null;
+  const pushSharedMarkers = (): void => {
+    ui?.setGangMarkers([...gangMapMarkers, ...heistMapMarkers]);
+  };
+  const pushSharedTarget = (): void => {
+    const target = heistMapTarget ?? gangMapTarget;
+    if (target) ui?.setGangTarget(target.x, target.z, true, target.color);
+    else ui?.setGangTarget(0, 0, false);
+  };
+
   // Banden & Reviere (v4.5): 3 Straßengangs, Revierkämpfe, Respekt, Einnahmen, Aufträge.
   gangs = new GangsSystem({
     scene: renderer.scene,
@@ -4544,8 +4575,14 @@ async function boot(): Promise<void> {
       fence?.isPanelOpen === true,
     lowQuality: device.mobile || renderer.preset.name === 'low',
     onMapTerritories: (zones) => ui?.setGangTerritories(zones),
-    onMapMarkers: (markers) => ui?.setGangMarkers(markers),
-    onMapTarget: (x, z, active, color) => ui?.setGangTarget(x, z, active, color),
+    onMapMarkers: (markers) => {
+      gangMapMarkers = markers;
+      pushSharedMarkers();
+    },
+    onMapTarget: (x, z, active, color) => {
+      gangMapTarget = active ? { x, z, color } : null;
+      pushSharedTarget();
+    },
     onPhoneRefresh: () => ui?.phoneUi?.refresh(),
   });
 
@@ -4741,6 +4778,43 @@ async function boot(): Promise<void> {
     },
     reportPoliceSale: () => {
       police.wantedSystem.addHeat(SALE_RISK_HEAT, 'Hehlerverkauf – Polizeimeldung');
+    },
+    onPhoneRefresh: () => ui?.phoneUi?.refresh(),
+  });
+
+  // Raubüberfälle mit Planung (v7.4): Juwelier, Kronenbank, Geldtransporter.
+  heists = new HeistsSystem({
+    scene: renderer.scene,
+    root: appElement,
+    bus,
+    input,
+    audio,
+    player,
+    vehicles: vehicles.manager,
+    police,
+    save,
+    world,
+    getPlayTimeSec: () => elapsedSeconds,
+    getDay: () => Math.floor(elapsedSeconds / 1200) + 1,
+    isPaused: () => ui?.isPaused === true || ui?.menus.isOpen() === true,
+    isInside: () => interiors?.isInside === true,
+    isBusy: () =>
+      shops?.isPanelOpen === true ||
+      autohaus?.isPanelOpen === true ||
+      interiors?.isPanelOpen === true ||
+      interiors?.isDialogueOpen === true ||
+      npcs?.isDialogueOpen === true ||
+      ui?.arePhoneOpen() === true ||
+      fence?.isPanelOpen === true,
+    isMissionActive: () => storyOrMissionActive(),
+    lowQuality: device.mobile || renderer.preset.name === 'low',
+    onMapMarkers: (markers) => {
+      heistMapMarkers = markers;
+      pushSharedMarkers();
+    },
+    onMapTarget: (x, z, active, color) => {
+      heistMapTarget = active ? { x, z, color } : null;
+      pushSharedTarget();
     },
     onPhoneRefresh: () => ui?.phoneUi?.refresh(),
   });
@@ -5361,6 +5435,18 @@ async function boot(): Promise<void> {
       close: () => fence?.closePanel(),
       tab: (tab: 'cars' | 'goods' | 'market') => fence?.setTab(tab),
     },
+    heists: {
+      getState: () => heists?.getDebugState() ?? null,
+      startPlanning: (id: string) => heists?.startPlanning(id) ?? false,
+      chooseEntry: (entry: string) => heists?.debugChooseEntry(entry) ?? false,
+      toggleCrew: (id: string) => heists?.debugToggleCrew(id) ?? false,
+      confirmPlan: () => heists?.debugConfirmPlan() ?? false,
+      buyPrep: (id: string) => heists?.debugBuyPrep(id) ?? false,
+      triggerAlarm: () => heists?.debugTriggerAlarm() ?? false,
+      killGuard: () => heists?.debugKillGuard() ?? false,
+      cancel: () => heists?.cancelHeist() ?? false,
+      teleportTo: (x: number, z: number) => heists?.debugTeleportTo(x, z) ?? false,
+    },
     getStats: () => ({ ...save.state.stats, ...computeMenuStats(save.state) }),
     garages: {
       list: () => GARAGES.map((def) => ({ id: def.id, name: def.name, price: def.price, owned: save.ownsGarage(def.id) })),
@@ -5594,6 +5680,7 @@ async function boot(): Promise<void> {
     citylife?.dispose();
     streetlife?.dispose();
     gangs?.dispose();
+    heists?.dispose();
     flightSchool?.dispose();
     airportWorld.dispose();
     military?.dispose();

@@ -150,6 +150,11 @@ import {
   sanitizeFenceSave,
   type FenceSave,
 } from '../fence/fenceData';
+import {
+  createDefaultHeistSave,
+  sanitizeHeistSave,
+  type HeistSave,
+} from '../heists/heistData';
 
 import {
   SAVE_KEY,
@@ -581,6 +586,8 @@ export interface GameSave {
   races: RacesSave;
   /** Hehlerwerkstatt (additiv, ab v6.7): Transporter-Beute, verkaufte Sammelobjekte, Schwarzmarkt. */
   fence: FenceSave;
+  /** Raubüberfälle mit Planung (additiv, ab v7.4): Zähler, beste Beute, letzter Spieltag je Heist. */
+  heists: HeistSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -925,6 +932,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     collections: createDefaultCollectionSave(),
     races: createDefaultRacesSave(),
     fence: createDefaultFenceSave(),
+    heists: createDefaultHeistSave(),
   };
 }
 
@@ -1260,6 +1268,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const races: RacesSave = sanitizeRacesSave(root.races);
   // Hehlerwerkstatt (additiv, ab v6.7): alte Spielstände ohne fence starten mit leerem Bestand.
   const fence: FenceSave = sanitizeFenceSave(root.fence);
+  // Raubüberfälle (additiv, ab v7.4): alte Spielstände ohne heists starten mit leeren Zählern.
+  const heists: HeistSave = sanitizeHeistSave(root.heists);
 
   // Unbekannte Felder aus dem Spielstand erhalten (Pflicht-Migration / Vorwärtskompatibilität).
   return {
@@ -1308,6 +1318,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     collections,
     races,
     fence,
+    heists,
   };
 }
 
@@ -2237,6 +2248,11 @@ export class SaveManager {
   /** Hehlerwerkstatt (ab v6.7) additiv aktualisieren (bereinigt wie beim Laden). */
   updateFence(patch: Partial<FenceSave>): void {
     this.current.fence = sanitizeFenceSave({ ...this.current.fence, ...patch });
+  }
+
+  /** Raubüberfälle (ab v7.4) additiv aktualisieren (bereinigt wie beim Laden). */
+  updateHeists(patch: Partial<HeistSave>): void {
+    this.current.heists = sanitizeHeistSave({ ...this.current.heists, ...patch });
   }
 
   /** Schießstand-Ergebnis (Bestzeit, Trefferquote, Übungen) additiv aktualisieren (ab v5.7). */
