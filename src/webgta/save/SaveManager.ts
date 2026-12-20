@@ -25,6 +25,11 @@ import {
 import type { EventBus } from '../core/EventBus';
 import type { WeaponId, WebGtaEvents } from '../core/events';
 import {
+  createDefaultDailyPoliceSave,
+  sanitizeDailyPoliceSave,
+  type DailyPoliceSave,
+} from '../police/dailyPolice';
+import {
   PLAYER_TUNING,
   WEAPON_ORDER,
 } from '../player/playerConfig';
@@ -554,6 +559,8 @@ export interface JusticeSave {
     escapeMethod: 'vent' | 'bribe' | null;
     escapeProgressSec: number;
   } | null;
+  /** Polizei-Alltag (ab v8.9): Bußgelder, Haftbefehl, Anwalt (additiv, alte Stände bekommen Standardwerte). */
+  daily: DailyPoliceSave;
 }
 
 export function createDefaultJusticeSave(): JusticeSave {
@@ -565,6 +572,7 @@ export function createDefaultJusticeSave(): JusticeSave {
     emergencyJobs: 0,
     emergencyEarnings: 0,
     prison: null,
+    daily: createDefaultDailyPoliceSave(),
   };
 }
 
@@ -592,6 +600,7 @@ export function sanitizeJusticeSave(raw: unknown): JusticeSave {
     emergencyJobs: Math.round(clampNumber(source.emergencyJobs, 0, 0, 1e6)),
     emergencyEarnings: Math.round(clampNumber(source.emergencyEarnings, 0, 0, 1e9)),
     prison,
+    daily: sanitizeDailyPoliceSave(source.daily),
   };
 }
 

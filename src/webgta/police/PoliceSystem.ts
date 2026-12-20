@@ -83,6 +83,15 @@ import {
   type HeliAssaultState,
 } from './heliAssault';
 import { bustedDurationSec, prisonFine, prisonSentenceSec } from './justice';
+import {
+  CUSTODY_MAX_LEVEL,
+  IDLE_CUSTODY,
+  custodyLine,
+  stepCustody,
+  warrantSightFactors,
+  type CustodyPhase,
+  type CustodyState,
+} from './dailyPolice';
 import type { ArrestInfo } from './PrisonSystem';
 import { POLICE_MOTO_ID, SWAT_VAN_ID, registerEmergencyVehicles } from '../emergency/emergencyVehicles';
 import { nearestEmergencyStation } from '../emergency/emergencyLogic';
@@ -374,6 +383,11 @@ export interface PoliceDebugState {
   roadblockOfficers: number;
   /** SWAT-Beamte am Boden. */
   swatOnGround: number;
+  /** Polizei-Alltag (v8.9): Haftbefehl aktiv, Verkehrskontrolle unterwegs, Festnahme-Phase 0–1 Sterne. */
+  warrantActive: boolean;
+  trafficStop: boolean;
+  custodyPhase: CustodyPhase;
+  custodyTimer: number;
 }
 
 /**
@@ -474,7 +488,68 @@ export class PoliceSystem {
     this.storyWorld = on;
     if (on) {
       this.wantedSystem.load({ heat: 0, cooldownAt: 0 });
+      this.trafficStopTimer = 0;
+      this.custody = IDLE_CUSTODY;
+      this.custodyNotified = '';
     }
+  }
+
+  /** Haftbefehl aktiv (v8.9): Polizisten erkennen den Spieler schneller. */
+  setWarrantActive(on: boolean): void {
+    this.warrantActive = on === true;
+  }
+
+  getWarrantActive(): boolean {
+    return this.warrantActive;
+  }
+
+  isStoryWorld(): boolean {
+    return this.storyWorld;
+  }
+
+  /** Zeitpunkt (Sekunden) der letzten Verhaftung – für die Haftbefehl-Prüfung. */
+  getArrestTime(): number {
+    return this.arrestTime;
+  }
+
+  getCustodyPhase(): CustodyPhase {
+    return this.custody.phase;
+  }
+
+  /**
+   * Verkehrskontrolle (v8.9): schickt einen Streifenwagen zum Spieler, der ihn anhält.
+   * Der Wagen steuert den Spieler an und bremst in Sichtweite ab.
+   */
+  requestTrafficStop(): boolean {
+    if (this.disposed || this.storyWorld) return false;
+    const car = this.findFreeCar();
+    if (!car) return false;
+    const station = nearestEmergencyStation('police', this.poseX, this.poseZ);
+    const fromStation = pickLaneSpawn(this.graph, station.x, station.z, 0, 46, this.random, this.collectAvoid());
+    const spawn = fromStation ?? pickLaneSpawn(this.graph, this.poseX, this.poseZ, 26, 60, this.random, this.collectAvoid());
+    if (!spawn) return false;
+    this.activateCar(car, spawn.x, spawn.z, spawn.heading, 'patrol');
+    car.thinkTimer = 0;
+    this.trafficStopTimer = 14;
+    this.trafficStopX = this.poseX;
+    this.trafficStopZ = this.poseZ;
+    return true;
+  }
+
+  endTrafficStop(): void {
+    this.trafficStopTimer = 0;
+  }
+
+  /** Abstand zum nächsten aktiven Streifenwagen (für die Verkehrskontrolle). */
+  distanceToNearestPatrol(): number {
+    let best = Infinity;
+    for (let i = 0; i < this.cars.length; i += 1) {
+      const car = this.cars[i]!;
+      if (!car.active || car.mode === 'wreck') continue;
+      const d = Math.hypot(car.physics.x - this.poseX, car.physics.z - this.poseZ);
+      if (d < best) best = d;
+    }
+    return best;
   }
   /** Straßennässe 0..1 (Regen): Polizei fährt vorsichtiger. */
   private wetness = 0;
@@ -495,6 +570,14 @@ export class PoliceSystem {
   private accidentPointX = 0;
   private accidentPointZ = 0;
   private accidentResponseTimer = 0;
+  /** Polizei-Alltag (v8.9): Verkehrskontrolle, Haftbefehl, Festnahme bei 0–1 Sternen. */
+  private trafficStopTimer = 0;
+  private trafficStopX = 0;
+  private trafficStopZ = 0;
+  private warrantActive = false;
+  private arrestTime = -999;
+  private custody: CustodyState = IDLE_CUSTODY;
+  private custodyNotified = '';
   private bustedTimer = 0;
   private bustedDuration = BUSTED_DURATION;
   private bustedArmed = false;
@@ -788,6 +871,10 @@ export class PoliceSystem {
       heliDeployments: this.heliAssault.deployments,
       roadblockOfficers: this.countRoadblockOfficers(),
       swatOnGround: this.officers.filter((o) => o.active && o.deadTimer <= 0 && o.loadout === 'swat').length,
+      warrantActive: this.warrantActive,
+      trafficStop: this.trafficStopTimer > 0,
+      custodyPhase: this.custody.phase,
+      custodyTimer: Math.round(this.custody.timer * 100) / 100,
     };
   }
 
@@ -1087,6 +1174,12 @@ export class PoliceSystem {
     const step = Math.min(Math.max(dt, 0.0001), 0.05);
     this.refreshPose();
     if (this.accidentResponseTimer > 0) this.accidentResponseTimer -= step;
+    if (this.trafficStopTimer > 0) {
+      this.trafficStopTimer -= step;
+      // Streifenwagen folgt dem Spieler, bis er anhält.
+      this.trafficStopX = this.poseX;
+      this.trafficStopZ = this.poseZ;
+    }
 
     for (let i = 0; i < this.cars.length; i += 1) {
       const car = this.cars[i]!;
@@ -1441,6 +1534,27 @@ export class PoliceSystem {
 
   private thinkPatrol(car: PoliceCar): void {
     const p = car.physics;
+    // Verkehrskontrolle (v8.9): Streifenwagen fährt zum Spieler und bremst in Sichtweite ab.
+    if (this.trafficStopTimer > 0) {
+      const dx = this.trafficStopX - p.x;
+      const dz = this.trafficStopZ - p.z;
+      const dist = Math.hypot(dx, dz);
+      const input = car.input;
+      const res = steeringToTarget(p.heading, p.x, p.z, this.trafficStopX, this.trafficStopZ);
+      if (dist < 12) {
+        input.steer = p.speed > 4 ? res.steer * 0.5 : res.steer;
+        input.throttle = 0;
+        input.brake = p.vLong > 2.5 ? 1 : 0;
+        input.handbrake = p.vLong <= 2.5;
+      } else {
+        input.steer = res.steer;
+        input.throttle = 1;
+        input.brake = 0;
+        input.handbrake = false;
+      }
+      this.applySeparation(car);
+      return;
+    }
     // Unfallstelle anfahren (Streifenwagen kommt zum Unfall).
     if (this.accidentResponseTimer > 0) {
       const dx = this.accidentPointX - p.x;
@@ -1746,6 +1860,15 @@ export class PoliceSystem {
     this.currentStealth = this.computeStealthNow();
     this.updateHeli(step);
     const sight = this.updateSight();
+    // Aktiver Haftbefehl: Streifen erkennen den Spieler auch ohne Sterne.
+    if (this.warrantActive && !this.storyWorld && !this.player.controller.dead && this.wantedSystem.level === 0 && sight.warrantSpotted) {
+      this.wantedSystem.addHeat(11 * this.wantedHeatScale, 'Haftbefehl – erkannt');
+      this.bus.emit('onNotification', {
+        text: 'Haftbefehl! Die Polizei hat dich erkannt.',
+        tone: 'danger',
+        durationMs: 2800,
+      });
+    }
     this.wantedSystem.update(step, sight.inSight, sight.heliHolds ? 'Helikopter verfolgt' : '', {
       sightHeatRate: sight.sightHeatRate,
       holdCooldown: sight.holdCooldown,
@@ -1840,16 +1963,19 @@ export class PoliceSystem {
     coolRateMul: number;
     fastEscape: boolean;
     nearestPursuerDist: number;
+    warrantSpotted: boolean;
   } {
     const level = this.wantedSystem.level;
     let ground = false;
+    let warrantSpotted = false;
     let nearest = Infinity;
     const stealthResult = this.currentStealth;
-    const stealth = this.poseStealth * stealthResult.multiplier;
-    if (level >= 1 && !stealthResult.hiddenFromGround) {
+    const warrantFactors = warrantSightFactors(this.warrantActive);
+    const stealth = this.poseStealth * stealthResult.multiplier * warrantFactors.stealthMul;
+    if ((level >= 1 || this.warrantActive) && !stealthResult.hiddenFromGround) {
       for (let i = 0; i < this.cars.length; i += 1) {
         const car = this.cars[i]!;
-        if (!car.active || (car.mode !== 'pursue' && car.mode !== 'roadblock')) continue;
+        if (!car.active || (car.mode !== 'pursue' && car.mode !== 'roadblock' && car.mode !== 'patrol')) continue;
         const dx = car.physics.x - this.poseX;
         const dz = car.physics.z - this.poseZ;
         const dist = Math.hypot(dx, dz);
@@ -1862,7 +1988,7 @@ export class PoliceSystem {
               z: car.physics.z,
               heading: car.physics.heading,
               halfAngle: CAR_SIGHT_HALF_ANGLE,
-              range: this.config.sightRange * this.weatherVisibility,
+              range: this.config.sightRange * this.weatherVisibility * warrantFactors.rangeMul,
             },
             this.poseX,
             this.poseZ,
@@ -1870,6 +1996,7 @@ export class PoliceSystem {
           )
         ) {
           ground = true;
+          if (car.mode === 'patrol') warrantSpotted = true;
         }
       }
       for (let i = 0; i < this.officers.length; i += 1) {
@@ -1887,7 +2014,7 @@ export class PoliceSystem {
               z: officer.z,
               heading: officer.yaw,
               halfAngle: OFFICER_SIGHT_HALF_ANGLE,
-              range: 30 * this.weatherVisibility,
+              range: 30 * this.weatherVisibility * warrantFactors.rangeMul,
             },
             this.poseX,
             this.poseZ,
@@ -1895,6 +2022,7 @@ export class PoliceSystem {
           )
         ) {
           ground = true;
+          if (level === 0) warrantSpotted = true;
         }
       }
       if (this.heli.active) {
@@ -1926,6 +2054,7 @@ export class PoliceSystem {
       coolRateMul: plan.coolRateMul,
       fastEscape: plan.fastEscape,
       nearestPursuerDist: nearest,
+      warrantSpotted: this.warrantActive && level === 0 && warrantSpotted,
     };
   }
 
@@ -3458,6 +3587,56 @@ export class PoliceSystem {
       }
     }
     const slow = this.poseOnFoot ? this.poseSpeed < BUSTED_FOOT_SPEED : this.poseSpeed < BUSTED_CAR_SPEED;
+    // 0–1 Sterne (v8.9): Polizei stellt den Spieler, statt zu schießen – Ansprache, dann Handschellen.
+    if (this.wantedSystem.level <= CUSTODY_MAX_LEVEL) {
+      let custodyNear = false;
+      for (let i = 0; i < this.cars.length; i += 1) {
+        const car = this.cars[i]!;
+        if (!car.active) continue;
+        if (car.mode !== 'patrol' && car.mode !== 'pursue' && car.mode !== 'roadblock') continue;
+        const dx = car.physics.x - this.poseX;
+        const dz = car.physics.z - this.poseZ;
+        if (dx * dx + dz * dz <= 6 * 6) {
+          custodyNear = true;
+          break;
+        }
+      }
+      if (!custodyNear) {
+        for (let i = 0; i < this.officers.length; i += 1) {
+          const officer = this.officers[i]!;
+          if (!officer.active || officer.deadTimer > 0) continue;
+          const dx = officer.x - this.poseX;
+          const dz = officer.z - this.poseZ;
+          if (dx * dx + dz * dz <= 4.2 * 4.2) {
+            custodyNear = true;
+            break;
+          }
+        }
+      }
+      const result = stepCustody(this.custody, {
+        dt: step,
+        level: this.wantedSystem.level,
+        near: custodyNear,
+        slow,
+      });
+      this.custody = result.state;
+      if (result.event === 'talk' && this.custodyNotified !== 'talk') {
+        this.custodyNotified = 'talk';
+        this.bus.emit('onNotification', { text: custodyLine('talk'), tone: 'warning', durationMs: 2400 });
+      } else if (result.event === 'cuff') {
+        this.custodyNotified = 'cuff';
+        this.audio?.playUiClick(320);
+        this.bus.emit('onNotification', { text: custodyLine('cuff'), tone: 'warning', durationMs: 2200 });
+      } else if (result.event === 'arrest') {
+        this.custody = IDLE_CUSTODY;
+        this.custodyNotified = '';
+        this.triggerBusted();
+      }
+      if (this.custody.phase === 'none') this.custodyNotified = '';
+      return;
+    }
+    this.custody = IDLE_CUSTODY;
+    this.custodyNotified = '';
     // Verhaftung hängt von Sternen und Situation ab: Waffe in der Hand, Widerstand, im Fahrzeug.
     const armed = this.poseOnFoot && this.player.combat.weaponId !== 'fists';
     const resisted =
@@ -3479,6 +3658,10 @@ export class PoliceSystem {
   }
 
   private triggerBusted(): void {
+    this.arrestTime = this.time;
+    this.trafficStopTimer = 0;
+    this.custody = IDLE_CUSTODY;
+    this.custodyNotified = '';
     const level = this.wantedSystem.level;
     const fine = Math.max(prisonFine(level), level * 100);
     const armed = this.bustedArmed;
@@ -3586,6 +3769,9 @@ export class PoliceSystem {
       spikeSlot.group.visible = false;
     }
     this.bustedTimer = 0;
+    this.trafficStopTimer = 0;
+    this.custody = IDLE_CUSTODY;
+    this.custodyNotified = '';
     this.hadThreats = false;
     this.neutralizedHandled = false;
     this.heli.setActive(false);

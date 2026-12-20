@@ -9,7 +9,7 @@ import type { WeaponId } from '../core/events';
 export const GAME_TITLE = 'WEB GTA';
 export const GAME_SUBTITLE = 'NEON BAY';
 /** Spielversion (sichtbar im Start- und Pausenmenü); pro Update-Chat +0.1. */
-export const WEBGTA_VERSION = 'v9.1';
+export const WEBGTA_VERSION = 'v9.2';
 export const GAME_TAGLINE = 'Open-World-Action in Neon Bay';
 
 /** Fiktive Waffennamen – identisch mit player/playerConfig.ts. */
@@ -260,6 +260,7 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Geheimcodes', 'Es gibt Geheimcodes: Tippe z.B. GELD, STERNE, REGEN oder REPARATUR im laufenden Spiel (nicht in Menüs).'],
       ['Fahndung', 'Ab 2 Sternen Motorrad-Polizei, ab 3 Sternen schwer bewaffnete Beamte, ab 4 Sternen Heli und Strassensperren mit Reifenstacheln, ab 5 Sternen SWAT-Team mit Van. Verstecke dich nachts in dunklen Ecken, in Gebäuden oder auf Dächern; Umlackieren in der Werkstatt senkt die Fahndung.'],
       ['Gefängnis', 'Bei Verhaftung kommst du ins Polizeipräsidium: Ausweis abgeben, Ausrüstung weg. Sitze die Strafe ab (Timer, danach Geldstrafe) oder brich durch den Lüftungsschacht aus / bestich den Wächter.'],
+      ['Polizei-Alltag (ab v8.9)', 'Verkehrskontrollen: Streifenwagen halten dich an bei zu schnellem Fahren, ohne Licht bei Nacht (Taste U oder Handy → Polizei → Licht) oder mit beschädigtem Auto – anhalten, im Handy → Polizei Strafe zahlen oder abhauen. 3 feste Blitzer + 1 mobiler Blitzer (wechselt je Spieltag): zu schnell = Blitz, Bußgeldbescheid per Nachricht von der Stadtkasse, zahlbar in der Polizei-App. Nach Flucht ab 3 Sternen bleibt ein Haftbefehl für 3 Spieltage (Polizei erkennt dich schneller); loswerden beim Gericht (Revier 1) oder per Anwalt (Handy → Polizei, kostet Geld, ca. 25 s Wartezeit, senkt auch die Fahndung). Bei 0–1 Sternen nimmt die Polizei dich fest (Ansprechen, Handschellen), erst ab 2 Sternen schießt sie.'],
       ['Garagen', '3 Garagen (Hafen, Altstadt Kronenviertel, Lindenpark) an der Tür kaufen (E). Mit dem Auto ans Tor fahren und E drücken = Fahrzeug einlagern (bis 4, Zustand bleibt). In der Garage Herausholen am Tor oder Verkaufen zum halben Preis.'],
       ['Safehouse', 'Im Bett schlafen: Schwarzblende, Zeit springt auf 8:00 Uhr, Wetter und Verkehr aktualisieren sich, Fahndung sinkt um einen Stern, Leben voll, Auto-Save. Kleiderschrank: 6 Outfits wechseln.'],
       ['Pausenmenü', 'ESC/P: Tabs Karte (Ziehen, Zoom +/− oder 2 Finger, Tippen = Wegpunkt, Taxi-Schnellreise), Missionen, Statistiken, Einstellungen, Speichern/Laden.'],

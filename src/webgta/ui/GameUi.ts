@@ -175,6 +175,9 @@ export interface GameUiOptions {
   isCollectionMapOn?(): boolean;
   onToggleCollectionMap?(): void;
   getCollectionMapAreas?(): import('../collections/collectionData').CollectionMapArea[];
+  /** Handy-App „Polizei“ (ab v8.9): Bußgelder, Haftbefehl, Anwalt, Licht. */
+  getPhonePoliceModel?(): import('../phone/PhoneUi').PhonePoliceModel | null;
+  onPhonePoliceAction?(action: import('../phone/PhoneUi').PhonePoliceAction): { ok: boolean; message?: string } | void;
   /** Handy-Missionen-App: Kapitel wiederholen bzw. laufende Story-Mission abbrechen. */
   onReplayChapter?(chapterIndex: number): void;
   onCancelStoryMission?(): void;
@@ -606,6 +609,8 @@ export class GameUi {
       isCollectionMapOn: () => options.isCollectionMapOn?.() === true,
       onToggleCollectionMap: () => options.onToggleCollectionMap?.(),
       getCollectionMapAreas: () => options.getCollectionMapAreas?.() ?? [],
+      getPoliceDailyModel: () => options.getPhonePoliceModel?.() ?? null,
+      onPoliceAction: (action) => options.onPhonePoliceAction?.(action),
       onReplayChapter: (chapterIndex) => options.onReplayChapter?.(chapterIndex),
       onCancelStoryMission: () => options.onCancelStoryMission?.(),
       onStartLandMission: (missionId) => options.onStartLandMission?.(missionId),

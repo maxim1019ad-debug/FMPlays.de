@@ -193,6 +193,36 @@ export interface PhoneCarCallResult {
   delayMs?: number;
 }
 
+/** Handy-App „Polizei“ (ab v8.9): Bußgelder, Verkehrskontrolle, Haftbefehl, Anwalt, Licht. */
+export interface PhonePoliceModel {
+  wantedLevel: number;
+  heat: number;
+  warrant: { daysLeft: number; reason: string } | null;
+  lawyer: { target: 'warrant' | 'wanted'; readyInSec: number; cost: number } | null;
+  lawyerOffer: { target: 'warrant' | 'wanted'; cost: number; label: string } | null;
+  fines: Array<{ id: string; reason: string; amount: number; day: number; paid: boolean }>;
+  stop: {
+    phase: 'pull_over' | 'conversation';
+    reason: string;
+    dialog: string;
+    fine: number;
+    canPay: boolean;
+  } | null;
+  nearCourt: boolean;
+  courtCost: number;
+  canPayCourt: boolean;
+  inVehicle: boolean;
+  lightsOn: boolean;
+}
+
+export type PhonePoliceAction =
+  | { type: 'traffic_pay' }
+  | { type: 'traffic_flee' }
+  | { type: 'pay_fine'; id: string }
+  | { type: 'court_pay' }
+  | { type: 'call_lawyer' }
+  | { type: 'toggle_lights' };
+
 export interface PhoneGangStatusModel {
   id: GangId;
   name: string;
@@ -303,6 +333,9 @@ export interface PhoneUiOptions {
   isCollectionMapOn?(): boolean;
   onToggleCollectionMap?(): void;
   getCollectionMapAreas?(): CollectionMapArea[];
+  /** Handy-App „Polizei“ (ab v8.9): Modell und Touch-Aktionen. */
+  getPoliceDailyModel?(): PhonePoliceModel | null;
+  onPoliceAction?(action: PhonePoliceAction): { ok: boolean; message?: string } | void;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -316,6 +349,8 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+const COURT_LABEL = 'Revier 1 – Gericht (Neon Heights)';
+
 /** Startseiten-Reihenfolge (v7.0): Wichtiges auf Seite 1, Seltenes nach hinten. */
 const PHONE_HOME_ORDER: readonly PhoneAppId[] = [
   'map',
@@ -327,6 +362,7 @@ const PHONE_HOME_ORDER: readonly PhoneAppId[] = [
   'bank',
   'contacts',
   'notruf',
+  'polizei',
   'settings',
   'camera',
   'radio',
@@ -398,6 +434,7 @@ export class PhoneUi {
   private carTimer: ReturnType<typeof setTimeout> | null = null;
   private mapStatus: string | null = null;
   private notrufStatus: string | null = null;
+  private policeStatus: string | null = null;
   private call: PhoneCallState | null = null;
   private callNow = 0;
   private homePage = 0;
@@ -644,7 +681,7 @@ export class PhoneUi {
         this.opts.onBadgeChange(unreadCount(this.save.phone));
         this.render();
       }
-    } else if (this.app === 'messages' || this.app === 'contacts' || this.app === 'missions') {
+    } else if (this.app === 'messages' || this.app === 'contacts' || this.app === 'missions' || this.app === 'polizei') {
       if (this.stateKey() !== this.lastRenderedKey) this.render();
     }
     if (this.app === 'map') {
@@ -684,7 +721,27 @@ export class PhoneUi {
       id.dailyTasks?.weekly?.claimed ? 1 : 0,
       id.dailyTasks?.discount ? `${id.dailyTasks.discount.pct}:${id.dailyTasks.discount.untilDay}` : '',
       id.player.cash,
+      this.policeStateKey(),
     ].join('|');
+  }
+
+  private policeStateKey(): string {
+    const model = this.opts.getPoliceDailyModel?.();
+    if (!model) return '';
+    const fines = model.fines.map((fine) => `${fine.id}:${fine.paid ? 1 : 0}`).join(',');
+    return [
+      model.wantedLevel,
+      model.heat,
+      model.warrant?.daysLeft ?? 0,
+      model.lawyer ? Math.ceil(model.lawyer.readyInSec) : 0,
+      model.lawyerOffer?.target ?? '',
+      fines,
+      model.stop ? `${model.stop.phase}:${model.stop.fine}:${model.stop.canPay ? 1 : 0}` : '',
+      model.nearCourt ? 1 : 0,
+      model.canPayCourt ? 1 : 0,
+      model.inVehicle ? 1 : 0,
+      model.lightsOn ? 1 : 0,
+    ].join('~');
   }
 
   /** Nach externen Änderungen (z. B. Einstellungen aus dem Pausenmenü) neu zeichnen. */
@@ -1043,6 +1100,9 @@ export class PhoneUi {
         break;
       case 'notruf':
         content.appendChild(this.renderNotrufApp());
+        break;
+      case 'polizei':
+        content.appendChild(this.renderPoliceApp());
         break;
       case 'camera':
         content.appendChild(this.renderCameraApp());
@@ -1977,6 +2037,177 @@ export class PhoneUi {
     });
     wrap.appendChild(callBtn);
     if (this.carStatus) wrap.appendChild(el('p', 'wg-phone-note wg-phone-note--status', this.carStatus));
+    return wrap;
+  }
+
+  // ------------------------------------------------------------ Polizei (Alltag, v8.9)
+
+  private renderPoliceApp(): HTMLElement {
+    const wrap = el('div', 'wg-phone-police');
+    const model = this.opts.getPoliceDailyModel?.();
+    if (!model) {
+      wrap.appendChild(el('p', 'wg-phone-empty', 'Polizei-Infos sind gerade nicht verfügbar.'));
+      return wrap;
+    }
+    const act = (action: PhonePoliceAction): void => {
+      this.opts.onUiSound?.();
+      const result = this.opts.onPoliceAction?.(action);
+      if (result && typeof result === 'object') this.policeStatus = result.message ?? (result.ok ? 'Erledigt.' : 'Nicht möglich.');
+      this.render();
+    };
+    const card = (title: string, warn = false): { box: HTMLElement; body: HTMLElement; actions: HTMLElement } => {
+      const box = el('div', `wg-phone-police__card${warn ? ' wg-phone-police__card--warn' : ''}`);
+      box.appendChild(el('strong', 'wg-phone-police__title', title));
+      const body = el('div', 'wg-phone-police__actions');
+      box.appendChild(body);
+      const actions = el('div', 'wg-phone-police__actions');
+      box.appendChild(actions);
+      wrap.appendChild(box);
+      return { box, body, actions };
+    };
+
+    // Laufende Verkehrskontrolle
+    if (model.stop) {
+      const c = card(model.stop.phase === 'conversation' ? 'Verkehrskontrolle' : 'Streifenwagen hält dich an', true);
+      if (model.stop.phase === 'pull_over') {
+        c.box.insertBefore(
+          el('span', 'wg-phone-police__text', 'Anhalten! Sobald du stehst, beginnt das Gespräch mit dem Beamten.'),
+          c.body,
+        );
+      } else {
+        c.box.insertBefore(el('span', 'wg-phone-police__text', model.stop.dialog), c.body);
+        const pay = el('button', 'wg-phone-btn wg-phone-btn--primary', `Strafe zahlen ($${model.stop.fine})`);
+        pay.type = 'button';
+        pay.dataset.action = 'traffic-pay';
+        pay.disabled = !model.stop.canPay;
+        pay.addEventListener('click', () => act({ type: 'traffic_pay' }));
+        const flee = el('button', 'wg-phone-btn wg-phone-btn--danger', 'Abhauen');
+        flee.type = 'button';
+        flee.dataset.action = 'traffic-flee';
+        flee.addEventListener('click', () => act({ type: 'traffic_flee' }));
+        c.actions.append(pay, flee);
+        if (!model.stop.canPay) {
+          c.box.insertBefore(el('span', 'wg-phone-police__text', 'Nicht genug Bargeld – dann bleibt nur abhauen.'), c.actions);
+        }
+      }
+    }
+
+    // Haftbefehl
+    const warrantCard = card(model.warrant ? 'Haftbefehl aktiv' : 'Haftbefehl', !!model.warrant);
+    if (model.warrant) {
+      warrantCard.box.insertBefore(
+        el(
+          'span',
+          'wg-phone-police__text',
+          `Noch ${model.warrant.daysLeft} Spieltag(e) aktiv (${model.warrant.reason}). Polizei erkennt dich schneller. Beim Gericht (${COURT_LABEL}) zahlen oder Anwalt rufen.`,
+        ),
+        warrantCard.body,
+      );
+      const court = el('button', 'wg-phone-btn wg-phone-btn--primary', `Gericht: $${model.courtCost} zahlen`);
+      court.type = 'button';
+      court.dataset.action = 'court-pay';
+      court.disabled = !model.canPayCourt;
+      court.addEventListener('click', () => act({ type: 'court_pay' }));
+      warrantCard.actions.appendChild(court);
+      if (!model.nearCourt) {
+        warrantCard.box.insertBefore(el('span', 'wg-phone-police__text', `Nur in der Nähe des Gerichts möglich: ${COURT_LABEL}.`), warrantCard.actions);
+      } else if (!model.canPayCourt) {
+        warrantCard.box.insertBefore(el('span', 'wg-phone-police__text', `Nicht genug Bargeld (${model.courtCost} $ nötig).`), warrantCard.actions);
+      }
+    } else {
+      warrantCard.box.insertBefore(el('span', 'wg-phone-police__text', 'Kein Haftbefehl. Nach Flucht ab 3 Sternen bleibt einer für 3 Spieltage.'), warrantCard.body);
+    }
+
+    // Anwalt
+    const lawyerCard = card('Anwalt', false);
+    if (model.lawyer) {
+      lawyerCard.box.insertBefore(
+        el(
+          'span',
+          'wg-phone-police__text',
+          model.lawyer.target === 'warrant'
+            ? `Anwalt arbeitet am Haftbefehl – wirkt in ca. ${model.lawyer.readyInSec} s.`
+            : `Anwalt bereitet die Fahndungssenkung vor – wirkt in ca. ${model.lawyer.readyInSec} s.`,
+        ),
+        lawyerCard.body,
+      );
+    } else if (model.lawyerOffer) {
+      lawyerCard.box.insertBefore(
+        el(
+          'span',
+          'wg-phone-police__text',
+          `${model.lawyerOffer.label} – kostet $${model.lawyerOffer.cost}, Wartezeit ca. 25 s.`,
+        ),
+        lawyerCard.body,
+      );
+      const call = el('button', 'wg-phone-btn wg-phone-btn--primary', `Anwalt anrufen ($${model.lawyerOffer.cost})`);
+      call.type = 'button';
+      call.dataset.action = 'call-lawyer';
+      call.addEventListener('click', () => act({ type: 'call_lawyer' }));
+      lawyerCard.actions.appendChild(call);
+    } else {
+      lawyerCard.box.insertBefore(
+        el('span', 'wg-phone-police__text', 'Kein Haftbefehl und keine Fahndung – der Anwalt hat gerade nichts zu tun.'),
+        lawyerCard.body,
+      );
+    }
+
+    // Fahndung
+    const wantedCard = card('Fahndung', model.wantedLevel >= 2);
+    wantedCard.box.insertBefore(
+      el(
+        'span',
+        'wg-phone-police__text',
+        model.wantedLevel > 0
+          ? `${model.wantedLevel} Stern(e) · Hitze ${model.heat}/100. Ab 0–1 Sternen wird festgenommen statt geschossen.`
+          : 'Keine Fahndung aktiv. Ab 2 Sternen schießt die Polizei, bei 0–1 Sternen nimmt sie dich fest.',
+      ),
+      wantedCard.body,
+    );
+
+    // Bußgelder (per Post / Kontrolle)
+    const finesCard = card('Bußgelder', false);
+    if (model.fines.length === 0) {
+      finesCard.box.insertBefore(el('span', 'wg-phone-police__text', 'Keine Bußgelder.'), finesCard.body);
+    } else {
+      for (const fine of model.fines) {
+        const row = el('div', 'wg-phone-police__card');
+        row.append(
+          el('strong', 'wg-phone-police__title', `${fine.reason} · $${fine.amount}`),
+          el('span', 'wg-phone-police__text', `Spieltag ${fine.day} · ${fine.paid ? 'bezahlt' : 'offen'}`),
+        );
+        if (!fine.paid) {
+          const pay = el('button', 'wg-phone-btn wg-phone-btn--primary', `Zahlen ($${fine.amount})`);
+          pay.type = 'button';
+          pay.dataset.action = 'fine-pay';
+          pay.dataset.fine = fine.id;
+          pay.addEventListener('click', () => act({ type: 'pay_fine', id: fine.id }));
+          row.appendChild(pay);
+        }
+        finesCard.box.appendChild(row);
+      }
+    }
+
+    // Licht (nur im Auto)
+    const lightsCard = card('Abblendlicht', false);
+    if (model.inVehicle) {
+      lightsCard.box.insertBefore(
+        el('span', 'wg-phone-police__text', `Abblendlicht ist ${model.lightsOn ? 'an' : 'aus'}. Nachts ohne Licht hält die Polizei dich an.`),
+        lightsCard.body,
+      );
+      const toggle = el('button', 'wg-phone-btn wg-phone-btn--ghost', model.lightsOn ? 'Licht ausschalten' : 'Licht einschalten');
+      toggle.type = 'button';
+      toggle.dataset.action = 'toggle-lights';
+      toggle.addEventListener('click', () => act({ type: 'toggle_lights' }));
+      lightsCard.actions.appendChild(toggle);
+    } else {
+      lightsCard.box.insertBefore(el('span', 'wg-phone-police__text', 'Nur im Auto verfügbar.'), lightsCard.body);
+    }
+
+    if (this.policeStatus) wrap.appendChild(el('p', 'wg-phone-note wg-phone-note--status', this.policeStatus));
+    wrap.appendChild(
+      el('p', 'wg-phone-note', 'Alles per Touch: Strafe zahlen, Anwalt rufen, Gericht oder Licht. Bußgeldbescheide kommen als Nachricht von der Stadtkasse.'),
+    );
     return wrap;
   }
 

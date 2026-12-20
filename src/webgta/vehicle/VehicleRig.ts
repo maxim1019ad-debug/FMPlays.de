@@ -164,6 +164,8 @@ export interface RigVisualState {
   healthFrac: number;
   lightbarOn: boolean;
   engineOn: boolean;
+  /** Abblendlicht an (Standard true; aus bei Nacht = Verkehrskontrolle, additiv v8.9). */
+  headlightsOn?: boolean;
   /** Zweirad-Schräglage in Radiant (negativ = rechts). */
   lean?: number;
   /** Gabelstapler-Hub 0..1. */
@@ -2596,7 +2598,7 @@ export class VehicleRig {
     this.tailMaterial.emissiveIntensity = this.brakeGlow;
 
     // Scheinwerfer (Emissive über 1).
-    this.headMaterial.emissiveIntensity = state.engineOn ? 2.4 : 0.05;
+    this.headMaterial.emissiveIntensity = state.engineOn && state.headlightsOn !== false ? 2.4 : 0.05;
 
     // Blinker (2,4 Hz).
     this.indicatorPhase += safeDt;

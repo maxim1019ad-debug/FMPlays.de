@@ -143,6 +143,8 @@ import { PlayerModule } from './player/PlayerModule';
 import { canDriveByVehicle, canDriveByWeapon, firstDriveByWeapon } from './player/driveBy';
 import { PoliceSystem, WANTED_THRESHOLDS } from './police';
 import { PrisonSystem } from './police/PrisonSystem';
+import { DailyPoliceSystem } from './police/DailyPoliceSystem';
+import { speedLimitAt } from './police/dailyPolice';
 import { EmergencySystem } from './emergency/EmergencySystem';
 import { findTireHit, type TireTarget } from './vehicle/tires';
 import { canBoardPassengers, canSmashLightProps } from './vehicle/attachments';
@@ -569,6 +571,7 @@ async function boot(): Promise<void> {
   let airwater: AirWaterSystem | null = null;
   let flightSchool: FlightSchoolSystem | null = null;
   let prison: PrisonSystem | null = null;
+  let dailyPolice: DailyPoliceSystem | null = null;
   let emergency: EmergencySystem | null = null;
   let military: MilitarySystem | null = null;
 
@@ -767,6 +770,8 @@ async function boot(): Promise<void> {
     // Verhaftung: Gefängnis-Ablauf im Polizeipräsidium (Szene, Timer, Ausbruch, Geldstrafe).
     onArrest: (info) => {
       prison?.arrest(info);
+      // Kein Haftbefehl aus einer Verhaftung machen (v8.9).
+      dailyPolice?.syncFromSave();
     },
   });
 
@@ -782,6 +787,38 @@ async function boot(): Promise<void> {
     camera: renderer.camera,
     input,
     vehicles: vehicles.manager,
+  });
+  // Polizei-Alltag (v8.9): Verkehrskontrollen, Blitzer, Haftbefehl, Anwalt, Festnahme 0–1 Sterne.
+  dailyPolice = new DailyPoliceSystem({
+    root: appElement,
+    bus,
+    save,
+    player,
+    vehicles: vehicles.manager,
+    police,
+    getDay: () => Math.floor(elapsedSeconds / 1200) + 1,
+    getClock: () => elapsedSeconds,
+    getNightFactor: () => renderer.dayState.nightFactor,
+    getSpeedLimit: (x, z) => speedLimitAt(world.graph, x, z, 14),
+    onPhoneRefresh: () => ui?.phoneUi?.refresh(),
+  });
+  // Abblendlicht im Auto umschalten (Taste U; am Handy: Polizei-App → Licht).
+  window.addEventListener('keydown', (event) => {
+    if (event.repeat || event.code !== 'KeyU') return;
+    const target = event.target as HTMLElement | null;
+    if (target) {
+      const tag = target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || target.isContentEditable) return;
+    }
+    if (ui?.arePhoneOpen() === true || ui?.isPaused === true || ui?.menus.isStartOpen() === true) return;
+    if (!vehicles.manager.active || vehicles.manager.active.physics.destroyed) return;
+    const on = vehicles.manager.toggleHeadlights();
+    bus.emit('onNotification', {
+      text: on ? 'Abblendlicht an.' : 'Abblendlicht aus – nachts gibt das Ärger!',
+      tone: on ? 'info' : 'warning',
+      durationMs: 2000,
+    });
+    ui?.phoneUi?.refresh();
   });
   emergency = new EmergencySystem({
     scene: renderer.scene,
@@ -1374,7 +1411,7 @@ async function boot(): Promise<void> {
       const dz = p.z - cam.z;
       if (dx * dx + dz * dz > maxDistSq) continue;
       const isActive = vehicles.manager.active === entry;
-      lights.addHeadlightBeam(p.x, p.z, p.heading, isActive ? 1 : 0.8);
+      if (vehicles.manager.headlightsOn) lights.addHeadlightBeam(p.x, p.z, p.heading, isActive ? 1 : 0.8);
       contacts.add(p.x, p.z, p.heading, p.spec.halfWidth, p.spec.halfLength);
       if (p.spec.hasLightbar) {
         lights.addLightbarGlow(p.x, p.z, p.heading, phase * 1.7);
@@ -1978,6 +2015,7 @@ async function boot(): Promise<void> {
       police.setStoryWorld(storyMissions?.isActive() ?? false);
       police.setNightFactor(renderer.dayState.nightFactor);
       police.update(dt);
+      dailyPolice?.tick(dt);
       emergency?.update(dt);
       ui?.setPoliceSight(police.getSightCones());
       traffic.update(dt);
@@ -2446,6 +2484,7 @@ async function boot(): Promise<void> {
     applyOutfit('klassik');
     save.updateWanted({ level: 0, heat: 0, inPursuit: false });
     police.wantedAdapter.load({ heat: 0, cooldownAt: 0 });
+    dailyPolice?.syncFromSave();
     save.updateTime({ hours: 17.5, day: 1 });
     hours = 17.5;
     autoCycle = true;
@@ -2597,6 +2636,8 @@ async function boot(): Promise<void> {
     prison?.restoreFromSave();
     // Tagesaufgaben: Zählerstände auf den geladenen Stand setzen.
     resetDailyTracking();
+    // Polizei-Alltag (justice.daily): Kontrolle beenden, Haftbefehl an die Polizei melden.
+    dailyPolice?.syncFromSave();
   };
 
   // ---------------------------------------------------------------- In-Game-Handy (v2.1)
@@ -3475,6 +3516,8 @@ async function boot(): Promise<void> {
       if (!shifts?.endShift() && !jobs?.cancelJob() && !jobs2?.cancelJob() && !industry?.cancelJob()) sideMissions?.cancelMission();
     },
     onEmergencyCall: (service) => emergency?.call(service) ?? { ok: false, reason: 'unavailable' },
+    getPhonePoliceModel: () => dailyPolice?.getPhoneModel() ?? null,
+    onPhonePoliceAction: (action) => dailyPolice?.handlePhoneAction(action) ?? { ok: false, message: 'Nicht verfügbar.' },
     onPhoneTransfer: (recipientId, recipientName, amount) => {
       const safeAmount = Math.round(Number.isFinite(amount) ? amount : 0);
       if (safeAmount < 1 || safeAmount > save.state.player.cash) {
@@ -5900,6 +5943,7 @@ async function boot(): Promise<void> {
       traffic: traffic.getDebugState(),
       world: world.getState(),
       police: police.getDebugState(),
+      dailyPolice: dailyPolice?.getDebugState() ?? null,
       prison: prison?.getDebugState() ?? null,
       emergency: emergency?.getDebugState() ?? null,
       jobs2: jobs2?.getDebugState() ?? null,
@@ -5926,6 +5970,10 @@ async function boot(): Promise<void> {
     trafficSystem: traffic,
     train,
     police,
+    policeDaily: {
+      state: () => dailyPolice?.getDebugState() ?? null,
+      action: (action: Parameters<DailyPoliceSystem['handlePhoneAction']>[0]) => dailyPolice?.handlePhoneAction(action) ?? null,
+    },
     prison,
     emergency,
     multiplayer: () => multiplayer?.getDebugState() ?? null,

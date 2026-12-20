@@ -22,6 +22,7 @@ export type PhoneAppId =
   | 'settings'
   | 'bank'
   | 'notruf'
+  | 'polizei'
   | 'camera'
   | 'radio'
   | 'notes'
@@ -51,6 +52,7 @@ export const PHONE_APPS: readonly PhoneAppDef[] = [
   { id: 'settings', label: 'Einstellungen', hint: 'Kamera, Ton, Ducken', icon: '⚙', accent: '#9fb4d0' },
   { id: 'bank', label: 'Bank', hint: 'Konto & Umsätze', icon: '$', accent: '#5cffa8' },
   { id: 'notruf', label: 'Notruf', hint: '110 · 112', icon: '☎', accent: '#ff6b6b' },
+  { id: 'polizei', label: 'Polizei', hint: 'Bußgeld, Anwalt, Haftbefehl', icon: '⚖', accent: '#4f8cff' },
   { id: 'camera', label: 'Kamera', hint: 'Foto & Galerie', icon: '◉', accent: '#ff7ad9' },
   { id: 'radio', label: 'Radio', hint: 'Sender & Lautstärke', icon: '♫', accent: '#ffb84d' },
   { id: 'notes', label: 'Notizen', hint: 'Kurze Texte', icon: '✎', accent: '#8ad1ff' },

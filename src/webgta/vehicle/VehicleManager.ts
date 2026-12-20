@@ -106,6 +106,8 @@ export class VehicleManager {
   private lastExteriorMode: 'near' | 'medium' | 'far' = 'medium';
   /** Fotomodus aktiv: Außenansicht zeigen, damit das Auto im Foto sichtbar bleibt. */
   private photoMode = false;
+  /** Abblendlicht an (Standard true, additiv v8.9: Polizei kontrolliert Licht bei Nacht). */
+  private headlightsOnValue = true;
 
   private readonly tempA = new THREE.Vector3();
   private readonly tempB = new THREE.Vector3();
@@ -459,6 +461,21 @@ export class VehicleManager {
     return this.interiorView;
   }
 
+  /** Abblendlicht an/aus (Standard an). */
+  get headlightsOn(): boolean {
+    return this.headlightsOnValue;
+  }
+
+  setHeadlights(on: boolean): void {
+    this.headlightsOnValue = on === true;
+  }
+
+  /** Abblendlicht umschalten; Rückgabe = neuer Zustand. */
+  toggleHeadlights(): boolean {
+    this.headlightsOnValue = !this.headlightsOnValue;
+    return this.headlightsOnValue;
+  }
+
   get activeCameraMode(): CarCameraMode {
     return this.cameraMode;
   }
@@ -743,6 +760,7 @@ export class VehicleManager {
       healthFrac,
       lightbarOn: spec.hasLightbar && !p.destroyed,
       engineOn: !p.destroyed,
+      headlightsOn: this.headlightsOnValue,
       lean: p.lean,
       lift: p.lift,
       bedTilt: p.bedTilt,
@@ -773,6 +791,7 @@ export class VehicleManager {
         healthFrac,
         lightbarOn: false,
         engineOn: !p.destroyed,
+        headlightsOn: this.headlightsOnValue,
       });
       const tdx = pose.x - this.camera.getCamera().position.x;
       const tdz = pose.z - this.camera.getCamera().position.z;
