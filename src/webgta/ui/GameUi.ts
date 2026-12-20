@@ -42,11 +42,16 @@ import {
   TUTORIAL_TOTAL_STEPS,
   advanceTutorial,
   currentTutorialStep,
+  markHelpSeen,
+  markHintSeen,
+  markWelcomeDone as markWelcomeDoneState,
   restartTutorial,
+  shouldShowHint,
   skipTutorial,
   tutorialStepText,
   type TutorialSignals,
 } from '../tutorial/tutorialLogic';
+import { HINT_DURATION_SEC, hintText, type HintId, type StartGoalId } from '../tutorial/onboardingData';
 import type { PauseMapModel, PauseMissionItem, PauseTaxiDestination } from './pauseModel';
 import {
   MISSION_START_HINT,
@@ -209,6 +214,8 @@ export interface GameUiOptions {
   onTutorialFinished?(info: { skipped: boolean }): void;
   /** Tutorial neu gestartet (ab v5.8): Tracking im Hauptmodul zurücksetzen. */
   onTutorialRestarted?(): void;
+  /** Startziel aus dem offenen Startbildschirm (Story, Job, Umsehen; ab v9.5). */
+  onStartGoal?(goalId: StartGoalId): void;
 }
 
 /**
@@ -275,6 +282,7 @@ export class GameUi {
   private readonly getPauseMissionsCallback?: () => PauseMissionItem[];
   private readonly onTutorialFinishedCallback?: (info: { skipped: boolean }) => void;
   private readonly onTutorialRestartedCallback?: () => void;
+  private readonly onStartGoalCallback?: (goalId: StartGoalId) => void;
   private phone: PhoneUi | null = null;
   private mpManager: MultiplayerManager | null = null;
   private mpPanel: MultiplayerPanel | null = null;
@@ -285,6 +293,10 @@ export class GameUi {
   private touchVisible = false;
   private disposed = false;
   private pendingToast: { text: string; tone: 'info' | 'success' | 'warning' | 'danger' } | null = null;
+  private hintQueue: HintId[] = [];
+  private currentHint: HintId | null = null;
+  private hintRemaining = 0;
+  private hintGap = 0;
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
     if (event.repeat) return;
@@ -297,6 +309,15 @@ export class GameUi {
         const type = (editTarget as HTMLInputElement).type;
         if (type !== 'range' && type !== 'checkbox' && type !== 'radio' && type !== 'button') return;
       }
+    }
+    if (this.menus.isStartGoalsOpen()) {
+      if (event.code === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        this.menus.closeStartGoals();
+        this.handleStartGoalsClosed();
+      }
+      return;
     }
     if (this.menus.isControlsBoardOpen()) {
       if (event.code === 'Escape') {
@@ -434,6 +455,7 @@ export class GameUi {
     this.getPauseMissionsCallback = options.getPauseMissions;
     this.onTutorialFinishedCallback = options.onTutorialFinished;
     this.onTutorialRestartedCallback = options.onTutorialRestarted;
+    this.onStartGoalCallback = options.onStartGoal;
     this.touchDevice =
       options.touchDevice ??
       (typeof window !== 'undefined' &&
@@ -458,6 +480,7 @@ export class GameUi {
       onPause: () => this.pause(),
       onHelp: () => this.menus.openControlsBoard(),
       onTutorialSkip: () => this.skipTutorial(),
+      onHintClose: () => this.hintClosed(),
       onPhotoMode: options.onPhotoMode ? () => this.onPhotoModeCallback?.() : undefined,
       onTeleport: options.onTeleportToTarget ? () => options.onTeleportToTarget?.() : undefined,
       onPhone: () => this.openPhone(),
@@ -523,6 +546,12 @@ export class GameUi {
       onHudColorScheme: (value) => this.changeHudColorScheme(value),
       onResetAll: () => this.resetAllSettings(),
       onRestartTutorial: () => this.restartTutorial(),
+      onHintsEnabled: (enabled) => this.changeHintsEnabled(enabled),
+      isFirstHelpOpen: () => this.save.state.tutorial?.helpSeen !== true,
+      onHelpOpened: () => this.markHelpOpened(),
+      onShowStartGoals: () => this.openStartGoals(),
+      onStartGoal: (goalId) => this.handleStartGoal(goalId),
+      onStartGoalsClosed: () => this.handleStartGoalsClosed(),
       renderCareer: (container) => {
         container.replaceChildren(renderCareerContent(this.save.state));
       },
@@ -976,6 +1005,7 @@ export class GameUi {
     this.onCrouchModeCallback?.(state.settings.crouchMode);
     this.haptics.setEnabled(state.settings.vibration);
     this.applyTouchMode(state.settings.touchControls);
+    this.resetHints();
     this.hud.resetTransient();
     this.syncWeatherMenu();
     // Erst Spielstand wiederherstellen, dann Preset anwenden (Polizei-Preset feuert onWantedChange)
@@ -1001,6 +1031,7 @@ export class GameUi {
       this.hud.addToast(this.pendingToast.text, this.pendingToast.tone, 3200);
       this.pendingToast = null;
     }
+    this.maybeShowStartGoals();
   }
 
   /** Handy öffnen: blockiert Eingabe und Touch-Knöpfe, solange das Panel offen ist. */
@@ -1150,6 +1181,7 @@ export class GameUi {
     this.save.resetProgress();
     this.onRestartCallback?.();
     this.save.save('manual');
+    this.resetHints();
     this.hud.resetTransient();
     this.hud.applySaveState(this.save.state);
     this.hud.setAiming(false);
@@ -1185,17 +1217,14 @@ export class GameUi {
     if (!this.playing) return;
     const current = this.save.state.tutorial;
     if (!current || current.completed) return;
-    const result = advanceTutorial(current, {
-      ...signals,
-      phoneOpened: signals.phoneOpened === true || this.phone?.isOpen() === true,
-      mapOpened: signals.mapOpened === true || this.hud.isBigMapOpen(),
-    });
+    const result = advanceTutorial(current, signals);
     if (!result.advanced) return;
     this.save.updateTutorial(result.tutorial);
     this.save.save('auto');
     if (result.completedNow) {
       this.hud.hideTutorial();
       this.onTutorialFinishedCallback?.({ skipped: false });
+      this.maybeShowStartGoals();
     } else {
       this.syncTutorialBanner();
     }
@@ -1209,6 +1238,7 @@ export class GameUi {
     this.save.save('auto');
     this.hud.hideTutorial();
     this.onTutorialFinishedCallback?.({ skipped: true });
+    this.maybeShowStartGoals();
   }
 
   /** Tutorial neu starten (Pausenmenü/Einstellungen). */
@@ -1223,6 +1253,140 @@ export class GameUi {
     } else {
       this.hud.addToast('Tutorial startet beim nächsten Spielstart.', 'info', 2600);
     }
+  }
+
+  /** Offener Startbildschirm mit drei Startzielen (ab v9.5): nur nach dem Einstieg, nie für alte Spielstände. */
+  private maybeShowStartGoals(): void {
+    if (!this.playing) return;
+    const tutorial = this.save.state.tutorial;
+    if (!tutorial || !tutorial.completed || tutorial.welcomeDone) return;
+    if (this.menus.isStartGoalsOpen() || this.menus.isControlsBoardOpen() || this.phone?.isOpen()) return;
+    this.openStartGoals();
+  }
+
+  openStartGoals(): void {
+    if (!this.playing) return;
+    if (this.menus.isStartGoalsOpen()) return;
+    this.menus.openStartGoals();
+    this.input.setEnabled(false);
+    this.input.resetState();
+    this.touch.setEnabled(false);
+    this.touch.setVisible(false);
+    this.hud.setAiming(false);
+  }
+
+  private handleStartGoal(goalId: StartGoalId): void {
+    this.menus.closeStartGoals();
+    this.markWelcomeDone();
+    this.releaseGoalsBlocking();
+    this.onStartGoalCallback?.(goalId);
+  }
+
+  private handleStartGoalsClosed(): void {
+    this.markWelcomeDone();
+    this.releaseGoalsBlocking();
+  }
+
+  private markWelcomeDone(): void {
+    const current = this.save.state.tutorial;
+    if (!current || current.welcomeDone) return;
+    this.save.updateTutorial(markWelcomeDoneState(current));
+    this.save.save('auto');
+  }
+
+  private releaseGoalsBlocking(): void {
+    if (!this.playing) return;
+    this.input.setEnabled(true);
+    this.input.resetState();
+    this.updateTouchVisibility();
+  }
+
+  /** Erstes Öffnen der Hilfe (?): dauerhaft vermerken, damit später die Themenauswahl erscheint. */
+  private markHelpOpened(): void {
+    const current = this.save.state.tutorial;
+    if (!current || current.helpSeen) return;
+    this.save.updateTutorial(markHelpSeen(current));
+    this.save.save('settings');
+  }
+
+  /** Einstellung „Hinweise“ an/aus (ab v9.5). */
+  private changeHintsEnabled(enabled: boolean): void {
+    this.save.updateSettings({ hintsEnabled: enabled });
+    this.save.save('settings');
+    this.menus.setSettings(this.save.state.settings);
+    if (!enabled) this.clearHint();
+  }
+
+  /** Einmaligen Situations-Hinweis anstoßen (ab v9.5): höchstens einmal, nie während des Einstiegs. */
+  showHint(id: HintId): void {
+    if (!this.playing || this.disposed) return;
+    const tutorial = this.save.state.tutorial;
+    if (!tutorial || !shouldShowHint(tutorial, id, this.save.state.settings.hintsEnabled !== false)) return;
+    if (this.currentHint === id || this.hintQueue.includes(id)) return;
+    if (this.currentHint || this.hintQueue.length > 0) {
+      this.hintQueue.push(id);
+      return;
+    }
+    this.displayHint(id);
+  }
+
+  private displayHint(id: HintId): void {
+    const tutorial = this.save.state.tutorial;
+    if (!tutorial || !shouldShowHint(tutorial, id, this.save.state.settings.hintsEnabled !== false)) return;
+    this.save.updateTutorial(markHintSeen(tutorial, id));
+    this.save.save('auto');
+    this.currentHint = id;
+    this.hintRemaining = HINT_DURATION_SEC;
+    this.hintGap = 0;
+    this.hud.showHint(hintText(id, this.touchVisible));
+  }
+
+  private hintClosed(): void {
+    if (!this.currentHint) return;
+    this.currentHint = null;
+    this.hintRemaining = 0;
+    this.hintGap = 0.9;
+    this.hud.hideTutorial();
+  }
+
+  private clearHint(): void {
+    this.hintQueue = [];
+    this.currentHint = null;
+    this.hintRemaining = 0;
+    this.hintGap = 0;
+    this.hud.hideTutorial();
+  }
+
+  private resetHints(): void {
+    this.hintQueue = [];
+    this.currentHint = null;
+    this.hintRemaining = 0;
+    this.hintGap = 0;
+  }
+
+  private updateHints(dt: number): void {
+    if (!this.playing) return;
+    const tutorial = this.save.state.tutorial;
+    if (!tutorial || !tutorial.completed) return;
+    if (this.save.state.settings.hintsEnabled === false) {
+      if (this.currentHint) this.clearHint();
+      return;
+    }
+    const blocked = this.phone?.isOpen() === true || this.menus.isOpen() || this.menus.isControlsBoardOpen();
+    if (this.currentHint) {
+      if (!blocked) {
+        this.hintRemaining -= dt;
+        if (this.hintRemaining <= 0) this.hintClosed();
+      }
+      return;
+    }
+    if (blocked) return;
+    if (this.hintGap > 0) {
+      this.hintGap -= dt;
+      return;
+    }
+    const next = this.hintQueue.shift();
+    if (next) this.displayHint(next);
   }
 
   private unlockAudio(): void {
@@ -1894,6 +2058,7 @@ export class GameUi {
     if (this.playing) {
       this.hud.setAiming(this.input.isDown('aim'));
       this.phone?.tick();
+      this.updateHints(dt);
     } else if (this.menus.isPauseOpen()) {
       this.menus.updatePauseMap(nowMs);
     }

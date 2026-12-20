@@ -14,8 +14,16 @@ import type {
   SteeringSensitivity,
   TouchMode,
 } from '../save/SaveManager';
-import { CONTROL_HELP, GAME_SUBTITLE, GAME_TAGLINE, GAME_TITLE, WEBGTA_VERSION } from './content';
-import { controlsBoardFor, controlsBoardLabel } from './controlsBoardData';
+import { GAME_SUBTITLE, GAME_TAGLINE, GAME_TITLE, WEBGTA_VERSION } from './content';
+import {
+  HELP_TOPICS,
+  HELP_TOPIC_IDS,
+  START_GOAL_CARDS,
+  helpTopicById,
+  isStartGoalId,
+  type HelpTopicId,
+  type StartGoalId,
+} from '../tutorial/onboardingData';
 import { PauseMap } from './PauseMap';
 import type { PauseMapModel, PauseMissionItem, PauseTaxiDestination } from './pauseModel';
 import type { MinimapData } from './minimapData';
@@ -105,6 +113,8 @@ export interface MenuSettings {
   hudScale?: number;
   colorblindMode?: boolean;
   hudTextContrast?: boolean;
+  /** Einmalige Situations-Hinweise an/aus (additiv ab v9.5). */
+  hintsEnabled?: boolean;
 }
 
 export interface MenusCallbacks {
@@ -192,6 +202,15 @@ export interface MenusCallbacks {
   onResetAll?(): void;
   /** Tutorial neu starten (Pausenmenü/Einstellungen, ab v5.8). */
   onRestartTutorial?(): void;
+  /** Einmalige Situations-Hinweise an/aus (ab v9.5). */
+  onHintsEnabled?(enabled: boolean): void;
+  /** Hilfe (?) wurde geöffnet: erstes Mal Grundsteuerung, danach Themenauswahl (ab v9.5). */
+  isFirstHelpOpen?(): boolean;
+  onHelpOpened?(): void;
+  /** Offener Startbildschirm mit drei Startzielen (ab v9.5). */
+  onShowStartGoals?(): void;
+  onStartGoal?(goalId: StartGoalId): void;
+  onStartGoalsClosed?(): void;
   /** Statistik & Erfolge rendern (Pausenmenü-Tab und Startmenü-Overlay, ab v6.0). */
   renderCareer?(container: HTMLElement): void;
   /** Spielstand-Slots (ab v7.1): aktuelle Übersicht der drei Slots. */
@@ -637,6 +656,11 @@ function settingsHtml(): string {
         <button type="button" class="wg-menu-btn wg-pause-tutorial wg-tutorial-restart">Tutorial neu starten</button>
         <p class="wg-menu-hint">Tutorial: Startet die Einführung erneut ab dem ersten Schritt.</p>
       </div>
+      <div class="wg-menu-field">
+        <span class="wg-menu-label">Hinweise</span>
+        <button type="button" class="wg-menu-btn wg-hints-btn" role="switch" aria-checked="true" data-wg-hints><span class="wg-hints-state">An</span></button>
+        <p class="wg-menu-hint">Hinweise: Einmalige Tipps beim ersten Mal in einer Situation (z. B. Waffenladen, Job). Abschalten blendet sie aus.</p>
+      </div>
       <div class="wg-menu-field wg-reset-wrap">
         <span class="wg-menu-label">Alles zurücksetzen</span>
         <button type="button" class="wg-menu-btn wg-menu-btn--danger wg-reset-all">Alles zurücksetzen</button>
@@ -679,6 +703,9 @@ export class Menus {
   private readonly controlsEl: HTMLDivElement;
   private readonly controlsBodyEl: HTMLDivElement;
   private readonly controlsSubEl: HTMLParagraphElement;
+  private readonly startGoalsEl: HTMLDivElement;
+  private helpTopic: HelpTopicId | null = null;
+  private startGoalsOpen = false;
   private readonly careerOverlayEl: HTMLDivElement;
   private readonly careerOverlayBodyEl: HTMLDivElement;
   private readonly careerPanelEl: HTMLDivElement;
@@ -836,16 +863,40 @@ export class Menus {
       <div class="wg-controls-board__box">
         <div class="wg-controls-board__head">
           <div>
-            <h3 class="wg-controls-board__title">Hilfe &amp; Steuerung</h3>
+            <h3 class="wg-controls-board__title">Hilfe</h3>
             <p class="wg-controls-board__sub"></p>
           </div>
-          <button type="button" class="wg-menu-btn wg-controls-board__close">Schließen</button>
+          <div class="wg-controls-board__head-actions">
+            <button type="button" class="wg-menu-btn wg-controls-board__goals">Startziele</button>
+            <button type="button" class="wg-menu-btn wg-controls-board__close">Schließen</button>
+          </div>
         </div>
+        <div class="wg-controls-board__topics" role="tablist" aria-label="Hilfe-Themen"></div>
         <div class="wg-controls-board__body"></div>
       </div>`;
     this.root.appendChild(this.controlsEl);
     this.controlsBodyEl = this.query<HTMLDivElement>(this.controlsEl, '.wg-controls-board__body');
     this.controlsSubEl = this.query<HTMLParagraphElement>(this.controlsEl, '.wg-controls-board__sub');
+
+    // --- Offener Startbildschirm mit drei Startzielen (ab v9.5)
+    this.startGoalsEl = document.createElement('div');
+    this.startGoalsEl.className = 'wg-start-goals';
+    this.startGoalsEl.hidden = true;
+    this.startGoalsEl.setAttribute('role', 'dialog');
+    this.startGoalsEl.setAttribute('aria-modal', 'true');
+    this.startGoalsEl.setAttribute('aria-label', 'Startziele');
+    this.startGoalsEl.innerHTML = `
+      <div class="wg-start-goals__box">
+        <div class="wg-start-goals__head">
+          <div>
+            <h3 class="wg-start-goals__title">Wo soll es losgehen?</h3>
+            <p class="wg-start-goals__sub">Drei Vorschläge für deinen Start. Die Hilfe findest du jederzeit über ? oben links.</p>
+          </div>
+          <button type="button" class="wg-menu-btn wg-start-goals__close">Später</button>
+        </div>
+        <div class="wg-start-goals__cards"></div>
+      </div>`;
+    this.root.appendChild(this.startGoalsEl);
 
     // --- Statistik & Erfolge als Overlay aus dem Startmenü (ab v6.0)
     this.careerOverlayEl = document.createElement('div');
@@ -921,6 +972,10 @@ export class Menus {
 
   openControlsBoard(): void {
     this.closeCareerOverlay();
+    // Erstes Öffnen zeigt die Grundsteuerung, danach startet die Hilfe in der Themenauswahl.
+    const first = this.callbacks.isFirstHelpOpen?.() === true;
+    this.helpTopic = first ? 'steuern' : null;
+    this.callbacks.onHelpOpened?.();
     this.controlsOpen = true;
     this.controlsEl.hidden = false;
     this.renderControlsBoard();
@@ -930,6 +985,51 @@ export class Menus {
     if (!this.controlsOpen) return;
     this.controlsOpen = false;
     this.controlsEl.hidden = true;
+  }
+
+  isStartGoalsOpen(): boolean {
+    return this.startGoalsOpen;
+  }
+
+  openStartGoals(): void {
+    this.closeControlsBoard();
+    this.closeCareerOverlay();
+    this.helpTopic = null;
+    this.startGoalsOpen = true;
+    this.renderStartGoals();
+    this.startGoalsEl.hidden = false;
+  }
+
+  closeStartGoals(): void {
+    if (!this.startGoalsOpen) return;
+    this.startGoalsOpen = false;
+    this.startGoalsEl.hidden = true;
+  }
+
+  private renderStartGoals(): void {
+    const host = this.query<HTMLDivElement>(this.startGoalsEl, '.wg-start-goals__cards');
+    const fragment = document.createDocumentFragment();
+    for (const card of START_GOAL_CARDS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'wg-start-goal';
+      btn.dataset.wgGoal = card.id;
+      const kicker = document.createElement('span');
+      kicker.className = 'wg-start-goal__kicker';
+      kicker.textContent = card.kicker;
+      const title = document.createElement('strong');
+      title.className = 'wg-start-goal__title';
+      title.textContent = card.title;
+      const text = document.createElement('span');
+      text.className = 'wg-start-goal__text';
+      text.textContent = card.text;
+      const path = document.createElement('span');
+      path.className = 'wg-start-goal__path';
+      path.textContent = card.path;
+      btn.append(kicker, title, text, path);
+      fragment.appendChild(btn);
+    }
+    host.replaceChildren(fragment);
   }
 
   isCareerOverlayOpen(): boolean {
@@ -960,28 +1060,59 @@ export class Menus {
 
   private renderControlsBoard(): void {
     const touch = this.touchActive;
-    this.controlsSubEl.textContent = controlsBoardLabel(touch);
+    const topic = this.helpTopic;
+    const topicsEl = this.query<HTMLDivElement>(this.controlsEl, '.wg-controls-board__topics');
+    const topicFrag = document.createDocumentFragment();
+    for (const def of HELP_TOPICS) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = `wg-menu-btn wg-help-topic${topic === def.id ? ' is-active' : ''}`;
+      btn.dataset.wgHelptopic = def.id;
+      btn.setAttribute('role', 'tab');
+      btn.setAttribute('aria-selected', String(topic === def.id));
+      btn.textContent = def.title;
+      topicFrag.appendChild(btn);
+    }
+    topicsEl.replaceChildren(topicFrag);
+    this.controlsSubEl.textContent = topic
+      ? `${touch ? 'Handy' : 'PC'} · kurze Hilfe`
+      : 'Wähle ein Thema. Beim ersten Öffnen steht die Grundsteuerung bereit.';
     const fragment = document.createDocumentFragment();
-    const addGroup = (title: string, rows: ReadonlyArray<readonly [string, string]>): void => {
-      const section = document.createElement('section');
-      section.className = 'wg-controls-board__group';
-      const heading = document.createElement('h4');
-      heading.textContent = title;
-      section.appendChild(heading);
-      const dl = document.createElement('dl');
-      for (const [action, keys] of rows) {
-        const dt = document.createElement('dt');
-        dt.textContent = action;
-        const dd = document.createElement('dd');
-        dd.textContent = keys;
-        dl.append(dt, dd);
+    if (!topic) {
+      for (const def of HELP_TOPICS) {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'wg-help-card';
+        btn.dataset.wgHelptopic = def.id;
+        const title = document.createElement('strong');
+        title.textContent = def.title;
+        const summary = document.createElement('span');
+        summary.textContent = def.summary;
+        btn.append(title, summary);
+        fragment.appendChild(btn);
       }
-      section.appendChild(dl);
-      fragment.appendChild(section);
-    };
-    for (const group of controlsBoardFor(touch)) addGroup(group.title, group.rows);
-    // Alle Erklärungen an einem Ort (v7.0): Freies Spiel, Handy, Kampf, Pausenmenü usw.
-    for (const group of CONTROL_HELP) addGroup(group.title, group.rows);
+      this.controlsBodyEl.replaceChildren(fragment);
+      return;
+    }
+    const def = helpTopicById(topic as HelpTopicId);
+    const section = document.createElement('section');
+    section.className = 'wg-controls-board__group';
+    const heading = document.createElement('h4');
+    heading.textContent = def.title;
+    const summary = document.createElement('p');
+    summary.className = 'wg-help-topic__summary';
+    summary.textContent = def.summary;
+    section.append(heading, summary);
+    const dl = document.createElement('dl');
+    for (const [action, keys] of touch ? def.touch : def.desktop) {
+      const dt = document.createElement('dt');
+      dt.textContent = action;
+      const dd = document.createElement('dd');
+      dd.textContent = keys;
+      dl.append(dt, dd);
+    }
+    section.appendChild(dl);
+    fragment.appendChild(section);
     this.controlsBodyEl.replaceChildren(fragment);
   }
 
@@ -1000,6 +1131,7 @@ export class Menus {
     this.startEl.hidden = false;
     this.closeControlsBoard();
     this.closeCareerOverlay();
+    this.closeStartGoals();
     this.setHasSave(hasSave);
     this.refreshCareerContent();
     this.resetTransferUi();
@@ -1013,6 +1145,7 @@ export class Menus {
     this.startEl.hidden = true;
     this.closeControlsBoard();
     this.closeCareerOverlay();
+    this.closeStartGoals();
   }
 
   showPause(): void {
@@ -1020,6 +1153,7 @@ export class Menus {
     this.startEl.hidden = true;
     this.closeControlsBoard();
     this.closeCareerOverlay();
+    this.closeStartGoals();
     this.refreshCareerContent();
     this.pauseOpen = true;
     this.pauseEl.hidden = false;
@@ -1041,6 +1175,7 @@ export class Menus {
     this.pauseOpen = false;
     this.closeControlsBoard();
     this.closeCareerOverlay();
+    this.closeStartGoals();
     this.pauseEl.hidden = true;
     this.confirmEl.hidden = true;
     this.pausePanelEl.classList.remove('has-confirm');
@@ -1533,7 +1668,7 @@ export class Menus {
   }
 
   isOpen(): boolean {
-    return this.startOpen || this.pauseOpen;
+    return this.startOpen || this.pauseOpen || this.startGoalsOpen;
   }
 
   isStartOpen(): boolean {
@@ -1792,6 +1927,7 @@ export class Menus {
     sw('[data-wg-subtitles]', '.wg-subtitles-state', settings.subtitles !== false);
     sw('[data-wg-hudcontrast]', '.wg-hudcontrast-state', settings.hudTextContrast === true);
     sw('[data-wg-colorblind]', '.wg-colorblind-state', settings.colorblindMode === true);
+    sw('[data-wg-hints]', '.wg-hints-state', settings.hintsEnabled !== false);
     const fpsLimit = settings.fpsLimit ?? DEFAULT_FPS_LIMIT;
     for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-fpslimit]'))) {
       const active = btn.dataset.wgFpslimit === fpsLimit;
@@ -1841,6 +1977,7 @@ export class Menus {
     }
     this.pauseMap.dispose();
     this.careerOverlayEl.remove();
+    this.startGoalsEl.remove();
     this.root.remove();
   }
 
@@ -1918,8 +2055,38 @@ export class Menus {
       event.preventDefault();
       this.closeControlsBoard();
     });
+    this.query<HTMLButtonElement>(this.controlsEl, '.wg-controls-board__goals').addEventListener('click', (event) => {
+      event.preventDefault();
+      callbacks.onShowStartGoals?.();
+    });
     this.controlsEl.addEventListener('click', (event) => {
-      if (event.target === this.controlsEl) this.closeControlsBoard();
+      const target = event.target as HTMLElement | null;
+      if (target === this.controlsEl) {
+        this.closeControlsBoard();
+        return;
+      }
+      const topicBtn = target?.closest<HTMLElement>('[data-wg-helptopic]');
+      const topicId = topicBtn?.dataset.wgHelptopic;
+      if (topicId && (HELP_TOPIC_IDS as readonly string[]).includes(topicId)) {
+        this.helpTopic = topicId as HelpTopicId;
+        this.renderControlsBoard();
+      }
+    });
+    this.query<HTMLButtonElement>(this.startGoalsEl, '.wg-start-goals__close').addEventListener('click', (event) => {
+      event.preventDefault();
+      this.closeStartGoals();
+      callbacks.onStartGoalsClosed?.();
+    });
+    this.startGoalsEl.addEventListener('click', (event) => {
+      const target = event.target as HTMLElement | null;
+      if (target === this.startGoalsEl) {
+        this.closeStartGoals();
+        callbacks.onStartGoalsClosed?.();
+        return;
+      }
+      const card = target?.closest<HTMLButtonElement>('[data-wg-goal]');
+      const goalId = card?.dataset.wgGoal;
+      if (isStartGoalId(goalId)) callbacks.onStartGoal?.(goalId);
     });
 
     this.query<HTMLButtonElement>(this.pauseEl, '.wg-pause-resume').addEventListener('click', () => {
@@ -2110,6 +2277,11 @@ export class Menus {
       const aimBtn = target.closest<HTMLButtonElement>('[data-wg-aimassist]');
       if (aimBtn) {
         callbacks.onAimAssist(aimBtn.getAttribute('aria-checked') !== 'true');
+        return;
+      }
+      const hintsBtn = target.closest<HTMLButtonElement>('[data-wg-hints]');
+      if (hintsBtn) {
+        callbacks.onHintsEnabled?.(hintsBtn.getAttribute('aria-checked') !== 'true');
         return;
       }
       const motionBlurBtn = target.closest<HTMLButtonElement>('[data-wg-motionblur]');

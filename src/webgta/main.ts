@@ -221,7 +221,7 @@ import { isRaceTrackId, type RaceTrackId } from './races/raceData';
 import { computeMenuStats } from './gameplay/achievementsData';
 import { GameUi } from './ui/GameUi';
 import { FIRST_STEPS_HINT, FIRST_STEPS_REWARD_HINT } from './ui/content';
-import { TUTORIAL_START_BONUS } from './tutorial/tutorialLogic';
+import { TUTORIAL_START_BONUS, currentTutorialStep } from './tutorial/tutorialLogic';
 import { MultiplayerManager } from './multiplayer/MultiplayerManager';
 import { readRoomCodeFromUrl, stripRoomCodeFromUrl } from './multiplayer/roomCode';
 import { captureMpAnchor, restoreMpAnchor, type MpPlayerAnchor } from './multiplayer/saveGuard';
@@ -1711,12 +1711,39 @@ async function boot(): Promise<void> {
   let tutorialLastYaw = 0;
   let tutorialWalkAccum = 0;
   let tutorialYawAccum = 0;
-  let tutorialJumpSeen = false;
   const resetTutorialTracking = (): void => {
     tutorialStepSeen = -1;
     tutorialWalkAccum = 0;
     tutorialYawAccum = 0;
-    tutorialJumpSeen = false;
+  };
+  // Einmalige Situations-Hinweise (ab v9.5): nur nach dem Einstieg, nie doppelt, abschaltbar.
+  const pollHints = (): void => {
+    if (!ui || !ui.isPlaying) return;
+    const tutorial = save.state.tutorial;
+    if (!tutorial || !tutorial.completed) return;
+    if (save.state.settings.hintsEnabled === false) return;
+    if (ui.hud.isBigMapOpen()) ui.showHint('map');
+    if (ui.arePhoneOpen()) ui.showHint('phone');
+    if (shops?.activeShop === 'weaponShop') ui.showHint('weaponShop');
+    if (fence?.isPanelOpen === true) ui.showHint('fence');
+    if (auction?.isPanelOpen === true) ui.showHint('auction');
+    if (prison?.isActive() === true) ui.showHint('prison');
+    const jobActive =
+      (jobs?.getDebugState().activeId ?? null) !== null ||
+      (jobs2?.getDebugState().activeId ?? null) !== null ||
+      (shifts?.activeId ?? null) !== null ||
+      sideMissions?.isActive() === true ||
+      (industry?.getDebugState().activeId ?? null) !== null;
+    if (jobActive) ui.showHint('job');
+    if (ui.isTouchVisible) {
+      const active = vehicles.manager.active;
+      if (active && !active.physics.destroyed) {
+        ui.showHint('firstEnter');
+        if (Math.abs(active.physics.speed) >= 2.5) ui.showHint('touchDrive');
+      }
+      if (input.isDown('aim') && save.state.settings.aimAssist !== false) ui.showHint('touchAim');
+      if (input.isDown('fire')) ui.showHint('firstFight');
+    }
   };
   // U-Bahn-Ring (v9.4): besuchte Stationen je Mitfahrt.
   let trainRideLine: string | null = null;
@@ -1874,12 +1901,14 @@ async function boot(): Promise<void> {
           ui.touch.setVisible(true);
           ui.touch.setEnabled(true);
         }
+        pollHints();
         gameAudio?.update(dt);
         ui?.update(dt, performance.now());
         return;
       }
       // Eigene Firmen (ab v5.4): Tagesabrechnung, Tresen-Aufgabe, Betreten/Abholen, Übersicht.
       business?.update(dt);
+      if (!interiors?.isInside) pollHints();
       if (interiors?.isInside) {
         // Freizeit-Mini-Spiel offen: Spieler und Raum stehen still, nur das Overlay läuft.
         if (minigames?.isOpen) {
@@ -1908,6 +1937,7 @@ async function boot(): Promise<void> {
         workshopBusiness?.update(dt);
         gangs?.update(dt);
         airportWorld.update(dt, renderer.dayState.nightFactor);
+        pollHints();
         gameAudio?.update(dt);
         ui?.update(dt, performance.now());
         perf.updateOverlay(dt);
@@ -2330,18 +2360,17 @@ async function boot(): Promise<void> {
         ui.setTouchContext(touchContext);
       }
       ui?.update(dt, performance.now());
-      // Tutorial (ab v5.8): Aktionen des Spielers prüfen und Banner fortschreiben.
+      // Tutorial (ab v5.8, neu ab v9.5): kurzer Einstieg – laufen, umsehen, Auto, erste Mission.
       if (ui?.isPlaying) {
         const tutorial = save.state.tutorial;
-        const stepIdx = tutorial && !tutorial.completed ? tutorial.step : -1;
+        const stepId = tutorial && !tutorial.completed ? currentTutorialStep(tutorial) : null;
         const pc = player.controller;
         const act = vehicles.manager.active;
         const onFoot = !act && !awActive && !milHeliActive && !(train?.isRiding ?? false);
-        if (stepIdx !== tutorialStepSeen) {
-          tutorialStepSeen = stepIdx;
+        if (tutorial.step !== tutorialStepSeen) {
+          tutorialStepSeen = tutorial.step;
           tutorialWalkAccum = 0;
           tutorialYawAccum = 0;
-          tutorialJumpSeen = false;
         }
         const dx = pc.position.x - tutorialLastX;
         const dz = pc.position.z - tutorialLastZ;
@@ -2351,12 +2380,12 @@ async function boot(): Promise<void> {
         while (yawDelta > Math.PI) yawDelta -= Math.PI * 2;
         while (yawDelta < -Math.PI) yawDelta += Math.PI * 2;
         tutorialLastYaw = player.camera.yaw;
-        if (stepIdx >= 0) {
-          if (stepIdx === 0 && onFoot) tutorialWalkAccum += Math.hypot(dx, dz);
-          if (stepIdx === 1) tutorialYawAccum += Math.abs(yawDelta);
-          if (stepIdx === 2 && !pc.grounded && pc.velocity.y > 0.4) tutorialJumpSeen = true;
+        if (stepId) {
+          if (stepId === 'walk' && onFoot) tutorialWalkAccum += Math.hypot(dx, dz);
+          if (stepId === 'look') tutorialYawAccum += Math.abs(yawDelta);
+          const mdbg = missions?.getDebugState();
           const missionActive =
-            (missions?.getDebugState().activeId ?? null) !== null ||
+            (mdbg?.activeId ?? null) !== null ||
             storyMissions?.isActive() === true ||
             sideMissions?.isActive() === true ||
             landStory?.isActive() === true ||
@@ -2364,16 +2393,20 @@ async function boot(): Promise<void> {
             (jobs2?.getDebugState().activeId ?? null) !== null ||
             (shifts?.getDebugState().activeId ?? null) !== null ||
             story?.isStoryActive() === true;
+          let nearMissionStart = false;
+          if (!missionActive && mdbg && stepId === 'mission') {
+            for (const start of Object.values(mdbg.starts)) {
+              if (start && Math.hypot(pc.position.x - start.x, pc.position.z - start.z) <= 8) {
+                nearMissionStart = true;
+                break;
+              }
+            }
+          }
           ui.updateTutorial({
-            walkedOnFoot: stepIdx === 0 && tutorialWalkAccum >= 3.5,
-            lookedAround: stepIdx === 1 && tutorialYawAccum >= 0.35,
-            jumped: stepIdx === 2 && tutorialJumpSeen,
-            enteredVehicle: stepIdx === 3 && act !== null && act !== undefined && !act.physics.destroyed,
-            droveVehicle:
-              stepIdx === 4 && act !== null && act !== undefined && !act.physics.destroyed && act.physics.speed >= 2.5,
-            mapOpened: ui.hud.isBigMapOpen(),
-            routeSet: stepIdx === 7 && save.state.phone.waypoint !== null,
-            missionStarted: stepIdx === 8 && missionActive,
+            walkedOnFoot: stepId === 'walk' && tutorialWalkAccum >= 3.5,
+            lookedAround: stepId === 'look' && tutorialYawAccum >= 0.35,
+            enteredVehicle: stepId === 'car' && act !== null && act !== undefined && !act.physics.destroyed,
+            missionStarted: stepId === 'mission' && (missionActive || nearMissionStart),
           });
         }
       }
@@ -3944,6 +3977,37 @@ async function boot(): Promise<void> {
     },
     onTutorialRestarted: () => {
       resetTutorialTracking();
+    },
+    onStartGoal: (goalId) => {
+      if (goalId === 'explore') {
+        ui?.hud.toggleBigMap();
+        return;
+      }
+      if (goalId === 'story') {
+        if (!story?.isStoryActive()) story?.continueStory();
+        const target = story?.getNavigationTarget() ?? resolveNaviTarget();
+        if (target) {
+          save.updatePhone({ waypoint: { x: target.x, z: target.z, label: target.label } });
+          save.save('phone');
+          bus.emit('onNotification', {
+            text: `Wegpunkt gesetzt: ${target.label} – folge der Route.`,
+            tone: 'info',
+            durationMs: 3200,
+          });
+        }
+        return;
+      }
+      if (goalId === 'job') {
+        const id = JOB_ORDER[0]!;
+        const start = JOB_DEFS[id].start;
+        save.updatePhone({ waypoint: { x: start.x, z: start.z, label: start.label } });
+        save.save('phone');
+        bus.emit('onNotification', {
+          text: `Wegpunkt gesetzt: ${start.label} – dort startet der Job.`,
+          tone: 'info',
+          durationMs: 3200,
+        });
+      }
     },
   });
   ui.setMinimapData(world.minimap);

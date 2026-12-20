@@ -25,6 +25,8 @@ export interface HudOptions {
   onHelp?: () => void;
   /** Tutorial-Banner überspringen (ab v5.8). */
   onTutorialSkip?: () => void;
+  /** Einmaligen Hinweis schließen (ab v9.5). */
+  onHintClose?: () => void;
   /** Fotomodus starten/beenden (Kamera-Knopf im HUD, auch per Touch). */
   onPhotoMode?: () => void;
   /** Story: Spieler zum aktuellen Navigationsziel teleportieren. */
@@ -122,7 +124,7 @@ export class Hud {
   private readonly tutorialProgressEl: HTMLSpanElement;
   private readonly tutorialTextEl: HTMLParagraphElement;
   private readonly tutorialCloseEl: HTMLButtonElement;
-  private tutorialMode: 'help' | 'step' = 'help';
+  private tutorialMode: 'help' | 'step' | 'hint' = 'help';
   private readonly careerHintEl: HTMLDivElement;
   private readonly careerHintTitleEl: HTMLElement;
   private readonly careerHintSubEl: HTMLElement;
@@ -308,7 +310,10 @@ export class Hud {
     this.tutorialCloseEl.textContent = 'OK';
     this.tutorialCloseEl.addEventListener('click', () => {
       if (this.tutorialMode === 'step') options.onTutorialSkip?.();
-      else this.hideTutorial();
+      else if (this.tutorialMode === 'hint') {
+        this.hideTutorial();
+        options.onHintClose?.();
+      } else this.hideTutorial();
     });
 
     // Erfolgs-Hinweis (ab v6.0): eigener Block im oberen Stapel, kollidiert nicht mit dem Missionsbanner.
@@ -530,6 +535,7 @@ export class Hud {
     this.tutorialMode = 'help';
     this.tutorialProgressEl.hidden = true;
     this.tutorialEl.classList.remove('wg-tutorial--step');
+    this.tutorialEl.classList.remove('wg-tutorial--hint');
     this.tutorialTextEl.textContent = text;
     this.tutorialCloseEl.setAttribute('aria-label', 'Tutorial schließen');
     this.tutorialCloseEl.textContent = 'OK';
@@ -543,6 +549,7 @@ export class Hud {
     this.tutorialProgressEl.textContent = `Tutorial ${Math.max(1, stepIndex + 1)}/${Math.max(1, total)}`;
     this.tutorialProgressEl.hidden = false;
     this.tutorialEl.classList.add('wg-tutorial--step');
+    this.tutorialEl.classList.remove('wg-tutorial--hint');
     this.tutorialTextEl.textContent = text;
     this.tutorialCloseEl.setAttribute('aria-label', 'Tutorial überspringen');
     this.tutorialCloseEl.textContent = 'Überspringen';
@@ -550,8 +557,24 @@ export class Hud {
     this.tutorialRemaining = 0;
   }
 
+  /** Einmaliger Situations-Hinweis (ab v9.5): ein Text, OK schließt ihn. */
+  showHint(text: string): void {
+    this.tutorialMode = 'hint';
+    this.tutorialProgressEl.hidden = true;
+    this.tutorialEl.classList.remove('wg-tutorial--step');
+    this.tutorialEl.classList.add('wg-tutorial--hint');
+    this.tutorialTextEl.textContent = text;
+    this.tutorialCloseEl.setAttribute('aria-label', 'Hinweis schließen');
+    this.tutorialCloseEl.textContent = 'OK';
+    this.tutorialEl.hidden = false;
+    this.tutorialRemaining = 0;
+  }
+
   hideTutorial(): void {
     this.tutorialRemaining = 0;
+    if (this.tutorialEl.classList.contains('wg-tutorial--hint')) {
+      this.tutorialEl.classList.remove('wg-tutorial--hint');
+    }
     if (!this.tutorialEl.hidden) this.tutorialEl.hidden = true;
   }
 

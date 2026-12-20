@@ -1,25 +1,18 @@
 /**
- * Tutorial beim ersten Start (ab v5.8): reine Zustandslogik ohne DOM/Three.
- * Jeder Schritt ist ein kleines Banner mit einem Satz und verschwindet,
- * sobald die jeweilige Aktion erledigt ist. Alte Spielstände (ohne tutorial-Feld)
- * starten mit completed=true und sehen kein Tutorial.
+ * Tutorial beim ersten Start (ab v5.8, neu ab v9.5): reine Zustandslogik ohne DOM/Three.
+ * Kurzer Einstieg in vier Schritten: laufen, umsehen, Auto stehlen/einsteigen,
+ * erste Mission. Immer nur ein Hinweis; jeder Schritt verschwindet, sobald die
+ * Aktion erledigt ist. Alte Spielstände (ohne tutorial-Feld) starten mit
+ * completed=true, allen Hinweisen als gesehen und ohne Startziele.
  */
 
-export const TUTORIAL_STEPS = [
-  'walk',
-  'look',
-  'jump',
-  'enterCar',
-  'drive',
-  'phone',
-  'map',
-  'route',
-  'mission',
-] as const;
+import { ALL_HINT_IDS, isHintId, type HintId } from './onboardingData';
+
+export const TUTORIAL_STEPS = ['walk', 'look', 'car', 'mission'] as const;
 
 export type TutorialStepId = (typeof TUTORIAL_STEPS)[number];
 export const TUTORIAL_TOTAL_STEPS = TUTORIAL_STEPS.length;
-export const TUTORIAL_SAVE_VERSION = 1;
+export const TUTORIAL_SAVE_VERSION = 2;
 /** Startbonus, der einmalig nach dem Tutorial (auch nach Überspringen) gutgeschrieben wird. */
 export const TUTORIAL_START_BONUS = 200;
 
@@ -30,29 +23,25 @@ export interface TutorialSave {
   step: number;
   /** Startbonus bereits gutgeschrieben (verhindert doppelte Auszahlung bei Neustart). */
   bonusGranted: boolean;
+  /** Einmalige Situations-Hinweise, die schon gezeigt wurden (ab v9.5). */
+  hintsSeen: string[];
+  /** Offener Startbildschirm mit den drei Startzielen gesehen/geschlossen (ab v9.5). */
+  welcomeDone: boolean;
+  /** Hilfe (?) mindestens einmal geöffnet – danach startet sie in der Themenauswahl (ab v9.5). */
+  helpSeen: boolean;
 }
 
 export interface TutorialSignals {
   walkedOnFoot: boolean;
   lookedAround: boolean;
-  jumped: boolean;
   enteredVehicle: boolean;
-  droveVehicle: boolean;
-  phoneOpened: boolean;
-  mapOpened: boolean;
-  routeSet: boolean;
   missionStarted: boolean;
 }
 
 export const EMPTY_TUTORIAL_SIGNALS: Readonly<TutorialSignals> = {
   walkedOnFoot: false,
   lookedAround: false,
-  jumped: false,
   enteredVehicle: false,
-  droveVehicle: false,
-  phoneOpened: false,
-  mapOpened: false,
-  routeSet: false,
   missionStarted: false,
 };
 
@@ -64,10 +53,13 @@ export function createDefaultTutorialSave(): TutorialSave {
     skipped: false,
     step: 0,
     bonusGranted: false,
+    hintsSeen: [],
+    welcomeDone: false,
+    helpSeen: false,
   };
 }
 
-/** Alter Spielstand ohne tutorial-Feld: Tutorial gilt als erledigt. */
+/** Alter Spielstand ohne tutorial-Feld: Tutorial erledigt, alle Hinweise gesehen, nichts wird aufgezwungen. */
 export function createLegacyTutorialSave(): TutorialSave {
   return {
     version: TUTORIAL_SAVE_VERSION,
@@ -75,6 +67,9 @@ export function createLegacyTutorialSave(): TutorialSave {
     skipped: false,
     step: TUTORIAL_TOTAL_STEPS,
     bonusGranted: true,
+    hintsSeen: [...ALL_HINT_IDS],
+    welcomeDone: true,
+    helpSeen: true,
   };
 }
 
@@ -82,17 +77,33 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+function cleanHintsSeen(raw: unknown, legacyLike: boolean): string[] {
+  if (!Array.isArray(raw)) return legacyLike ? [...ALL_HINT_IDS] : [];
+  const seen: string[] = [];
+  for (const item of raw) {
+    if (isHintId(item) && !seen.includes(item)) seen.push(item);
+  }
+  return seen;
+}
+
 export function sanitizeTutorialSave(raw: unknown, legacy = false): TutorialSave {
   if (!isRecord(raw)) return legacy ? createLegacyTutorialSave() : createDefaultTutorialSave();
-  const completed = typeof raw.completed === 'boolean' ? raw.completed : legacy;
+  const completedFlag = typeof raw.completed === 'boolean' ? raw.completed : legacy;
   const rawStep = typeof raw.step === 'number' && Number.isFinite(raw.step) ? Math.floor(raw.step) : 0;
-  const step = completed ? TUTORIAL_TOTAL_STEPS : Math.max(0, Math.min(TUTORIAL_TOTAL_STEPS, rawStep));
+  const boundedStep = Math.max(0, Math.min(TUTORIAL_TOTAL_STEPS, rawStep));
+  const completed = completedFlag || boundedStep >= TUTORIAL_TOTAL_STEPS;
+  // Frühere Stände (v5.8–v9.4) kennen hintsSeen/welcomeDone/helpSeen nicht:
+  // wer das Tutorial schon erledigt hat, bekommt keine neuen Hinweise oder Startziele aufgezwungen.
+  const legacyLike = legacy || (completed && raw.hintsSeen === undefined);
   return {
     version: TUTORIAL_SAVE_VERSION,
-    completed: completed || step >= TUTORIAL_TOTAL_STEPS,
+    completed,
     skipped: raw.skipped === true,
-    step: completed || step >= TUTORIAL_TOTAL_STEPS ? TUTORIAL_TOTAL_STEPS : step,
+    step: completed ? TUTORIAL_TOTAL_STEPS : boundedStep,
     bonusGranted: raw.bonusGranted === true,
+    hintsSeen: cleanHintsSeen(raw.hintsSeen, legacyLike),
+    welcomeDone: typeof raw.welcomeDone === 'boolean' ? raw.welcomeDone : legacyLike,
+    helpSeen: typeof raw.helpSeen === 'boolean' ? raw.helpSeen : legacyLike,
   };
 }
 
@@ -108,25 +119,15 @@ export function currentTutorialStep(tutorial: TutorialSave): TutorialStepId | nu
 const DESKTOP_TEXTS: Readonly<Record<TutorialStepId, string>> = {
   walk: 'Laufe ein Stück geradeaus: Drücke W, A, S oder D.',
   look: 'Sieh dich um: Bewege die Maus.',
-  jump: 'Springe mit der Leertaste.',
-  enterCar: 'Steig ins Auto: Geh zum Kestrel 240 und drücke F.',
-  drive: 'Fahr los: Gib mit W Gas.',
-  phone: 'Öffne dein Handy mit H oder dem Handy-Knopf oben links.',
-  map: 'Öffne die Karte mit B oder dem Karte-Knopf oben links.',
-  route: 'Setze eine Route: Öffne Pause (ESC) → Karte und tippe auf ein Ziel.',
-  mission: 'Hol dir deinen ersten Auftrag: Starte eine Mission an einem gelben Marker mit E oder über Handy → Missionen.',
+  car: 'Steig in ein Auto: Geh zum Kestrel 240 und drücke F.',
+  mission: 'Ab zur ersten Mission: Folge dem gelben Marker und drücke E.',
 };
 
 const TOUCH_TEXTS: Readonly<Record<TutorialStepId, string>> = {
   walk: 'Laufe ein Stück los: Ziehe den linken Joystick nach vorn.',
   look: 'Sieh dich um: Wische über die rechte Bildschirmhälfte.',
-  jump: 'Springe mit dem Knopf „Sprung“.',
-  enterCar: 'Steig ins Auto: Geh zum Kestrel 240 und tippe EIN/AUS.',
-  drive: 'Fahr los: Halte den Gas-Knopf gedrückt.',
-  phone: 'Öffne dein Handy mit dem Handy-Knopf oben links.',
-  map: 'Öffne die Karte mit dem Karte-Knopf oben links.',
-  route: 'Setze eine Route: Öffne Pause → Karte oder Handy → Karte und tippe auf ein Ziel.',
-  mission: 'Hol dir deinen ersten Auftrag: Starte eine Mission an einem gelben Marker mit EIN/AUS oder über Handy → Missionen.',
+  car: 'Steig ins Auto: Geh zum Kestrel 240 und tippe EIN/AUS.',
+  mission: 'Ab zur ersten Mission: Folge dem gelben Marker und tippe EIN/AUS.',
 };
 
 /** Banner-Satz für einen Tutorial-Schritt (Handy und Desktop unterschiedlich beschriftet). */
@@ -154,18 +155,8 @@ function stepDone(step: TutorialStepId, signals: Partial<TutorialSignals>): bool
       return signals.walkedOnFoot === true;
     case 'look':
       return signals.lookedAround === true;
-    case 'jump':
-      return signals.jumped === true;
-    case 'enterCar':
+    case 'car':
       return signals.enteredVehicle === true;
-    case 'drive':
-      return signals.droveVehicle === true;
-    case 'phone':
-      return signals.phoneOpened === true;
-    case 'map':
-      return signals.mapOpened === true;
-    case 'route':
-      return signals.routeSet === true;
     case 'mission':
       return signals.missionStarted === true;
     default:
@@ -196,7 +187,7 @@ export function advanceTutorial(tutorial: TutorialSave, signals: Partial<Tutoria
   };
 }
 
-/** Tutorial neu starten: Schritt 0, Bonus-Vermerk bleibt erhalten. */
+/** Tutorial neu starten: Schritt 0; Hinweise/Startziele bleiben wie sie sind. */
 export function restartTutorial(tutorial: TutorialSave): TutorialSave {
   return {
     version: TUTORIAL_SAVE_VERSION,
@@ -204,10 +195,13 @@ export function restartTutorial(tutorial: TutorialSave): TutorialSave {
     skipped: false,
     step: 0,
     bonusGranted: tutorial.bonusGranted === true,
+    hintsSeen: [...tutorial.hintsSeen],
+    welcomeDone: false,
+    helpSeen: tutorial.helpSeen === true,
   };
 }
 
-/** Tutorial überspringen: gilt als erledigt, kein weiteres Banner. */
+/** Tutorial überspringen: gilt als erledigt, kein weiteres Banner; Startziele kommen danach. */
 export function skipTutorial(tutorial: TutorialSave): TutorialSave {
   return {
     version: TUTORIAL_SAVE_VERSION,
@@ -215,5 +209,35 @@ export function skipTutorial(tutorial: TutorialSave): TutorialSave {
     skipped: true,
     step: TUTORIAL_TOTAL_STEPS,
     bonusGranted: tutorial.bonusGranted === true,
+    hintsSeen: [...tutorial.hintsSeen],
+    welcomeDone: false,
+    helpSeen: tutorial.helpSeen === true,
   };
+}
+
+/* ------------------------------------------------------------------ Einmalige Hinweise & Onboarding */
+
+export function isHintSeen(tutorial: TutorialSave, id: HintId): boolean {
+  return tutorial.hintsSeen.includes(id);
+}
+
+/** Einmaligen Hinweis als gesehen vermerken (idempotent). */
+export function markHintSeen(tutorial: TutorialSave, id: HintId): TutorialSave {
+  if (!isHintId(id) || tutorial.hintsSeen.includes(id)) return tutorial;
+  return { ...tutorial, hintsSeen: [...tutorial.hintsSeen, id] };
+}
+
+/** Darf der Hinweis jetzt gezeigt werden? Einmalig, abschaltbar, erst nach dem Einstieg. */
+export function shouldShowHint(tutorial: TutorialSave, id: HintId, hintsEnabled: boolean): boolean {
+  return hintsEnabled === true && tutorial.completed && !isHintSeen(tutorial, id);
+}
+
+export function markWelcomeDone(tutorial: TutorialSave): TutorialSave {
+  if (tutorial.welcomeDone) return tutorial;
+  return { ...tutorial, welcomeDone: true };
+}
+
+export function markHelpSeen(tutorial: TutorialSave): TutorialSave {
+  if (tutorial.helpSeen) return tutorial;
+  return { ...tutorial, helpSeen: true };
 }

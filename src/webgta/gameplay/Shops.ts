@@ -503,6 +503,11 @@ export class Shops {
     return this.openShopId !== null;
   }
 
+  /** Aktuell geöffneter Laden (für einmalige Hinweise, ab v9.5). */
+  get activeShop(): ShopId | null {
+    return this.openShopId;
+  }
+
   /**
    * Öffnet ein Ladenpanel von der Theke im Innenraum (ohne Nähe-Prüfung).
    * Im Innenraum bleibt das Panel offen, bis der Spieler es schließt.

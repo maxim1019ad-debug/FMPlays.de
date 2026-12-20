@@ -495,6 +495,8 @@ export interface SettingsSave {
   colorblindMode: boolean;
   /** Anzeige: hoher Kontrast für HUD-Texte (additiv ab v8.5, Standard aus). */
   hudTextContrast: boolean;
+  /** Hilfe: einmalige Situations-Hinweise an/aus (additiv ab v9.5, Standard an). */
+  hintsEnabled: boolean;
 }
 
 export interface GarageSave {
@@ -1025,6 +1027,7 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
     hudScale: DEFAULT_HUD_SCALE,
     colorblindMode: false,
     hudTextContrast: false,
+    hintsEnabled: true,
   };
   if (!overrides) return base;
   if (isPresetName(overrides.preset)) base.preset = overrides.preset;
@@ -1085,6 +1088,7 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
   if (overrides.hudScale !== undefined) base.hudScale = clampHudScale(overrides.hudScale, base.hudScale);
   if (typeof overrides.colorblindMode === 'boolean') base.colorblindMode = overrides.colorblindMode;
   if (typeof overrides.hudTextContrast === 'boolean') base.hudTextContrast = overrides.hudTextContrast;
+  if (typeof overrides.hintsEnabled === 'boolean') base.hintsEnabled = overrides.hintsEnabled;
   return base;
 }
 
@@ -1433,6 +1437,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
       typeof settingsRaw.colorblindMode === 'boolean' ? settingsRaw.colorblindMode : fallback.colorblindMode,
     hudTextContrast:
       typeof settingsRaw.hudTextContrast === 'boolean' ? settingsRaw.hudTextContrast : fallback.hudTextContrast,
+    hintsEnabled:
+      typeof settingsRaw.hintsEnabled === 'boolean' ? settingsRaw.hintsEnabled : fallback.hintsEnabled,
   };
 
   const weatherRaw = asRecord(root.weather);
@@ -2083,6 +2089,11 @@ export class SaveManager {
     if (next.completed) next.step = TUTORIAL_TOTAL_STEPS;
     if (next.step >= TUTORIAL_TOTAL_STEPS) next.completed = true;
     if (typeof patch.bonusGranted === 'boolean') next.bonusGranted = patch.bonusGranted;
+    if (Array.isArray(patch.hintsSeen)) {
+      next.hintsSeen = [...new Set(patch.hintsSeen.filter((id) => typeof id === 'string'))];
+    }
+    if (typeof patch.welcomeDone === 'boolean') next.welcomeDone = patch.welcomeDone;
+    if (typeof patch.helpSeen === 'boolean') next.helpSeen = patch.helpSeen;
     this.current.tutorial = next;
   }
 
@@ -2940,6 +2951,9 @@ export class SaveManager {
     }
     if (patch.hudTextContrast !== undefined && typeof patch.hudTextContrast === 'boolean') {
       this.current.settings.hudTextContrast = patch.hudTextContrast;
+    }
+    if (patch.hintsEnabled !== undefined && typeof patch.hintsEnabled === 'boolean') {
+      this.current.settings.hintsEnabled = patch.hintsEnabled;
     }
     this.mirrorLegacySettings();
   }

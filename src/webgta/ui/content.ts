@@ -9,7 +9,7 @@ import type { WeaponId } from '../core/events';
 export const GAME_TITLE = 'WEB GTA';
 export const GAME_SUBTITLE = 'NEON BAY';
 /** Spielversion (sichtbar im Start- und Pausenmenü); pro Update-Chat +0.1. */
-export const WEBGTA_VERSION = 'v9.6';
+export const WEBGTA_VERSION = 'v9.7';
 export const GAME_TAGLINE = 'Open-World-Action in Neon Bay';
 
 /** Fiktive Waffennamen – identisch mit player/playerConfig.ts. */
@@ -70,7 +70,7 @@ export const MISSION_START_HINT =
 
 /** Erste Schritte nach dem Tutorial (ab v5.8): wo Missionen, Läden und Garagen sind. */
 export const FIRST_STEPS_HINT =
-  'Erste Schritte: Gelbe ★-Marker = Missionen (E oder Handy → Missionen) · Läden mit E an der Tür: Werkstatt Eisenkai, Waffenladen Palmenhain, Imbiss Lagunenbucht · Garagen: Eisenkai, Altstadt, Lindenpark.';
+  'Startziele: Story-Mission, Job oder Stadt ansehen – Hilfe jederzeit über ? oben links.';
 
 export const FIRST_STEPS_REWARD_HINT =
   'Startpaket: 200 $ Bonus und dein erster Wagen Kestrel 240 stehen am Start bereit.';

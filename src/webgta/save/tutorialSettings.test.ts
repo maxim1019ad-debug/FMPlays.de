@@ -24,8 +24,8 @@ class MemoryStorage implements StorageLike {
   }
 }
 
-test('Version ist auf v9.6 erhöht (+0,1 auf v9.5)', () => {
-  assert.equal(WEBGTA_VERSION, 'v9.6');
+test('Version ist auf v9.7 erhöht (+0,1 auf v9.6)', () => {
+  assert.equal(WEBGTA_VERSION, 'v9.7');
 });
 
 test('Tutorial-Fortschritt: neuer Stand startet offen, alter Stand ohne Feld startet ohne Tutorial', () => {
@@ -33,6 +33,9 @@ test('Tutorial-Fortschritt: neuer Stand startet offen, alter Stand ohne Feld sta
   assert.equal(fresh.tutorial.completed, false);
   assert.equal(fresh.tutorial.step, 0);
   assert.equal(fresh.tutorial.bonusGranted, false);
+  assert.deepEqual(fresh.tutorial.hintsSeen, []);
+  assert.equal(fresh.tutorial.welcomeDone, false);
+  assert.equal(fresh.tutorial.helpSeen, false);
 
   // Alter Spielstand (Version 3, ohne tutorial-Feld) → Tutorial gilt als erledigt.
   const old = sanitizeSave({ version: 3, player: { cash: 900 } });
@@ -50,12 +53,12 @@ test('Tutorial-Fortschritt: neuer Stand startet offen, alter Stand ohne Feld sta
 test('Tutorial-Fortschritt wird gespeichert und wieder geladen (additiv)', () => {
   const storage = new MemoryStorage();
   const manager = new SaveManager({ storage, browserTimer: false });
-  manager.updateTutorial({ step: 4, completed: false });
+  manager.updateTutorial({ step: 2, completed: false });
   manager.save('manual');
 
   const reloaded = new SaveManager({ storage, browserTimer: false });
   assert.equal(reloaded.status, 'ok');
-  assert.equal(reloaded.state.tutorial.step, 4);
+  assert.equal(reloaded.state.tutorial.step, 2);
   assert.equal(reloaded.state.tutorial.completed, false);
 
   // Abschluss setzt Schritt auf Ende, Bonus-Vermerk bleibt erhalten.
@@ -115,7 +118,7 @@ test('Alles zurücksetzen setzt nur Einstellungen zurück, Spielstand und Tutori
   const storage = new MemoryStorage();
   const manager = new SaveManager({ storage, browserTimer: false });
   manager.updatePlayer({ cash: 4321 });
-  manager.updateTutorial({ step: 5, bonusGranted: true });
+  manager.updateTutorial({ step: 2, bonusGranted: true });
   manager.updateSettings({
     preset: 'ultra',
     volume: 0.2,
@@ -141,8 +144,9 @@ test('Alles zurücksetzen setzt nur Einstellungen zurück, Spielstand und Tutori
   assert.equal(defaults.musicVolume, 0.45);
   assert.equal(defaults.sfxVolume, 0.85);
   assert.equal(defaults.voiceVolume, 0.8);
+  assert.equal(defaults.hintsEnabled, true);
   assert.equal(manager.state.player.cash, 4321, 'Bargeld bleibt erhalten');
-  assert.equal(manager.state.tutorial.step, 5, 'Tutorial-Fortschritt bleibt erhalten');
+  assert.equal(manager.state.tutorial.step, 2, 'Tutorial-Fortschritt bleibt erhalten');
 
   manager.save('settings');
   const reloaded = new SaveManager({ storage, browserTimer: false });
