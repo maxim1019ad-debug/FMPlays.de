@@ -462,3 +462,101 @@ es gibt keine Post-Pipeline.
 - Browser (Cloud, 390×844, Produktions-Build): alle 4 Presets laden ohne JS-Fehler, Version `v7.2`,
   verzögerte Systeme rechtzeitig da (`interiors/races/collections/business/christmas/minigames`), `interiors.enter('neonBowl')`
   funktioniert im laufenden Spiel, verzögerte Gebäude 6/6 nachgeladen.
+
+## Runde 5 (v8.4, auf main v8.3): Figuren- und Fahrzeug-Optik mit Detailstufen
+
+Ziel: Fußgänger und (prozedurale) NPC-Autos deutlich besser aussehen lassen, ohne auf Niedrig teurer zu
+werden und ohne zusätzliche Draw Calls. Geändert: `traffic/pedestrianVisuals.ts`,
+`traffic/carVisuals.ts`, neu `traffic/carShapes.ts`, `vehicle/carTextures.ts` (Nummernschild-Atlas),
+`traffic/TrafficSystem.ts` (Detailstufe je Preset). Keine Audio-, Freizeit-, Passanten-Logik-, Heist-,
+Startmenü- oder e2e-Dateien geändert.
+
+### Was besser aussieht
+
+**Fußgänger** (weiter 7 InstancedMeshes, gleiches Instancing-System):
+- Echte Körperform statt Kasten: elliptischer Torso (Taille/Schultern), Arme mit Ellbogen und Hand,
+  Beine mit Knie und Schuh, Kopf als Kugel mit Kinn und Hals.
+- Kopf mit selbst gezeichneter Textur (Augen, Brauen, Nase, Mund, Ohren, Haare oben/hinten/seitlich);
+  die Hautfarbe kommt je Person über `instanceColor` (10 Hauttöne in `PED_LOOKS`), Haare werden
+  dadurch automatisch hellbraun bis dunkelbraun eingefärbt.
+- Kleidung mit Mustern über Vertex-Farben × Instanzfarbe: Längsstreifen, Saum, Kragen, Ärmelbändchen,
+  dunkle Schuhe. Drei Körperbau-Varianten (schmal/normal/kräftig) plus die bestehenden Größen
+  (`look.height` 0,93–1,05, Kinder 0,62).
+- Gehanimation unverändert (Schwung gegenphasig), Kopf nickt leicht; nur aktive Instanzen werden
+  gezeichnet (`mesh.count` statt immer 110).
+
+**Autos** (weiter dieselben InstancedMesh-Plätze je Art, gleiche Draw Calls):
+- Sechs Karosserieformen aus extrudierten Seitenprofilen mit Fase: Limousine/Kombi, Kleinwagen,
+  SUV, Sportwagen/Coupé/Muscle, Van/Bus, LKW/Pickup (plus Traktor, Motorrad, Quad als Sonderformen).
+- Klare Sicken entlang der Flanken und Haube, Radlauf-Blenden, lackiertes Dach mit A-/B-/C-Säulen,
+  Glasform für Windschutz-, Heck- und Seitenfenster, Spiegel, Stoßstangen, Kühlergrill mit
+  Chromleisten, Türgriffe und Fensterzierleisten in Chrom, Auspuff, Nummernschild vorn/hinten
+  (Atlas-Textur auf dem Detail-Mesh).
+- Scheinwerfer und Rückleuchten leuchten (Emissive), Bremslicht-Overlay wie zuvor.
+- Räder mit Reifen, Felge, Nabe und fünf Speichen (Vertex-Farben in einem Mesh, weiter gedreht über
+  die Instanzmatrix).
+- Innenraum angedeutet: Armaturenbrett, Sitze mit Kopfstützen, Rückbank, Lenkrad, Fahrer-Silhouette
+  hinter der Scheibe (durch das transparente Glas sichtbar).
+- Varianten-Extras bleiben: Taxischild, Kombi-Dachreling, Camper-Dachbox, Heckspoiler, GT-Flügel,
+  Pickup-Ladefläche/Überrollbügel/Reserverad, Muscle-Hutze, Bus-Fenstersäulen.
+
+**Materialien:**
+- Lack: `MeshPhysicalMaterial` mit Klarlack (clearcoat 1) und Umgebungsreflexion – auf Mittel/Hoch/Ultra
+  mit HDRI-Reflexion (`materialReflection` 0,75/1,0/1,3), auf Niedrig matt (metalness 0, clearcoat 0,
+  envMapIntensity 0, also einfacher Lack ohne Reflexion).
+- Glas: transparent (opacity 0,42, depthWrite aus) auf Mittel/Hoch/Ultra, auf Niedrig opak (kein Blending).
+- Gummi/Trim: matt (roughness 0,92, metalness 0,03); Felgen/Chrom: höhere Metalness bzw. Vertex-Farbe
+  Silber; Details (Chrom, Schild, Fahrer) mit `vertexColors` + Atlas-Textur.
+- Figuren: Stoff matt (roughness 0,86), Haut leicht glänzend (roughness 0,62); auf Niedrig ohne
+  Umgebungsreflexion.
+
+**LOD/Stufen:**
+- Niedrig: Autos = bisherige Kastenform (unverändert 24 Dreiecke Fern-LOD, gleiche Nah-Geometrie wie
+  vorher), Figuren = bisherige Kastenform (12 Dreiecke je Teil). Kein zusätzlicher Aufwand.
+- Mittel/Hoch/Ultra: detaillierte Formen; fern weiterhin ein zusammengeführtes Low-Mesh je Art
+  (24 Dreiecke, kein Schatten-Draw-Call). Umgeschaltet wird in `TrafficSystem.applyPresetVisuals()`
+  über `setDetail(preset !== 'low')`.
+- Die sechs echten CC0-Grab3D-GLBs (Limousine, Taxi, SUV, Sportwagen, Van, LKW) werden wie bisher
+  über `applyRealModels()` eingesetzt (unverändert); die detaillierten Formen gelten für die übrigen
+  20 Fahrzeugarten und als Fallback vor dem GLB-Laden.
+
+**Quellen:** Nur selbst erzeugte Geometrie (Three.js-Primitive/Extrude) und selbst gezeichnete
+Canvas-Texturen (Gesicht, Nummernschild-Atlas). Keine externen Assets hinzugefügt; die vorhandenen
+CC0-GLBs von Grab3D bleiben unverändert.
+
+### Messung vorher/nachher
+
+Methode: `node --import tsx scripts/measure-traffic-optics.ts` (ohne Renderer; zählt sichtbare
+Mesh-Typen = Draw Calls und `Dreiecke × Instanzen`, Szenario: je Fahrzeugart 1 nahes Auto bei
+Fahrer-Fokus, 26 Arten, plus 24 Fußgänger im Blickfeld; ohne GLB-Ersetzung, also alle 26 Arten
+prozedural). Werte sind deterministisch.
+
+| Messgröße | Vorher (v8.3) | Nachher Niedrig (v8.4) | Nachher Hoch (v8.4) |
+|---|---:|---:|---:|
+| Autos: Draw Calls (26 Arten nah) | 183 | **183** | **183** |
+| Autos: Dreiecke (26 Arten nah) | 8.952 | **8.952** | 43.864 (+39,0k) |
+| Auto: Dreiecke je nahem Sedan | 324 | **324** | 1.892 |
+| Auto: Dreiecke fern (je Art) | 24 | **24** | **24** |
+| Fußgänger: Draw Calls (24 Peds) | 7 | **6** | **6** |
+| Fußgänger: Dreiecke (24 Peds) | 9.240 (immer 110 Instanzen je Mesh) | **1.728** (−81 %) | 14.880 |
+| Fußgänger: Dreiecke je Person | 84 (Kasten) | **72** | 620 |
+
+Einordnung:
+- **Niedrig wird nicht teurer:** Autos identisch (Draw Calls 183 → 183, Dreiecke 8.952 → 8.952),
+  Fußgänger günstiger (9.240 → 1.728 Dreiecke bei 24 Peds, ein Draw Call weniger, weil das leere
+  Zubehör-Mesh ausgeblendet wird). Die günstigsten 6 GLB-Arten sind unverändert.
+- **Hoch/Ultra** zahlt für die Details: ein nahes Auto ~1.892 statt 324 Dreiecke (26 Arten nah
+  43,9k statt 9,0k), Figuren 620 statt 84 Dreiecke je Person (bei 110 Peds max. ~68k). Draw Calls
+  bleiben exakt gleich; kein neues Mesh, keine neuen Materialien je Art.
+- Echte FPS auf Handy/Desktop wurden **nicht** gemessen (keine GPU und kein Browser-Test in dieser
+  Runde möglich, siehe unten).
+
+### Was nicht geprüft werden konnte
+
+- **Optik im Browser:** Der Cloud-Browser konnte die Vorschau in dieser Runde nicht öffnen
+  (Anmeldung/Netzwerkzugriff blockiert); es gab keinen Screenshot. Geometrie, Materialattribute und
+  Dreieckszahlen wurden per Node-Skript geprüft (`scripts/measure-traffic-optics.ts`,
+  Bounding-Boxen/Attribute aller 26 Arten und beider Detailstufen), nicht mit Augen im Spiel.
+- Echte FPS auf Geräten und das Zusammenspiel mit HDRI/Post-Pipeline (Bloom, SSAO) im laufenden
+  Renderer.
+- Die GLB-Modelle (6 Arten) selbst – sie wurden nicht verändert.

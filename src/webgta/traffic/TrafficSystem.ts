@@ -190,9 +190,12 @@ export class TrafficSystem implements TrafficEventSink {
   }
 
   private applyPresetVisuals(): void {
+    const detailed = this.preset !== 'low';
     this.carVisuals.setShadows(this.cfg.shadows);
+    this.carVisuals.setDetail(detailed);
     this.carVisuals.setReflectionScale(GRAPHICS_PRESETS[this.preset].materialReflection);
     this.pedVisuals.setShadows(this.cfg.shadows);
+    this.pedVisuals.setDetail(detailed);
   }
 
   // ------------------------------------------------------------------ Waffen-Ziele (optional)

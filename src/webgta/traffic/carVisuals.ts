@@ -1,16 +1,24 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { getTrafficPlateAtlas } from '../vehicle/carTextures';
 import type { RealCarGeometry } from './carModelLoader';
+import { buildDetailedCarParts, type CarPartGeometries } from './carShapes';
 import type { NpcCar } from './trafficSim';
 import { TRAFFIC_CAR_KINDS, TRAFFIC_CAR_SPECS, type TrafficCarKind } from './trafficTypes';
 
 /**
- * Darstellung der NPC-Autos mit zwei LOD-Stufen und Instancing in beiden Stufen:
+ * Darstellung der NPC-Autos mit zwei LOD-Stufen, Instancing in beiden Stufen und
+ * zwei Detailstufen (Niedrig = einfache Kastenform, Mittel/Hoch/Ultra = detaillierte Formen):
  * - Nah (< carFarLod): je Fahrzeugart gebündelte InstancedMeshes (Lack, Glas, dunkle Anbauteile,
- *   Räder, Scheinwerfer, Rücklichter, Taxischild). Jedes Teil ist eine verschmolzene Geometrie;
- *   die Lackfarbe kommt je Instanz (instanceColor), die Räder drehen sich über die Instanzmatrix.
+ *   Räder, Scheinwerfer, Rücklichter, Bremslicht, Details/Fahrer, Taxischild). Jedes Teil ist
+ *   eine verschmolzene Geometrie; die Lackfarbe kommt je Instanz (instanceColor), die Räder
+ *   drehen sich über die Instanzmatrix.
  * - Fern: ein einziges zusammengeführtes Low-Mesh je Fahrzeugart (Karosserie + Kabine),
  *   Farbe je Instanz, ohne eigenen Schatten-Draw-Call.
+ * - Auf Niedrig bleiben Draw Calls und Dreiecke wie vorher (Kasten-Geometrien); die
+ *   detaillierten Formen (carShapes.ts) laufen erst ab Mittel.
+ * - Materialien: Lack mit Klarlack/Reflexion (Hoch/Ultra mit HDRI, Niedrig matt ohne
+ *   Reflexion), Glas transparent (Niedrig opak), Gummi matt, Chrom über Vertex-Farben.
  * Es wird pro Frame nichts neu erzeugt.
  */
 
@@ -25,7 +33,7 @@ interface KindParts {
   tail: THREE.InstancedMesh;
   /** Zusätzliche helle Bremslicht-Overlays (nur für Autos, die gerade bremsen). */
   brake: THREE.InstancedMesh;
-  /** Einfache Fahrer-Silhouette (Kopf + Schultern) hinter der Scheibe. */
+  /** Details/Fahrer (Chrom, Nummernschild, Innenraum-Silhouette) hinter der Scheibe. */
   driver: THREE.InstancedMesh;
   sign: THREE.InstancedMesh | null;
 }
@@ -50,11 +58,15 @@ interface WheelOffset {
 
 interface KindVisual {
   kind: TrafficCarKind;
+  wheelRadius: number;
   parts: KindParts;
   counts: KindCounts;
   wheelOffsets: WheelOffset[];
   farMesh: THREE.InstancedMesh;
   farGeometry: THREE.BufferGeometry;
+  lowGeos: CarPartGeometries;
+  highGeos: CarPartGeometries;
+  modelParts: Pick<CarPartGeometries, 'body' | 'glass' | 'dark' | 'wheels'> | null;
   geometries: THREE.BufferGeometry[];
   farCount: number;
 }
@@ -67,15 +79,39 @@ function translatedBox(w: number, h: number, d: number, x: number, y: number, z:
 }
 
 function mergeOrFirst(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  if (parts.length === 0) return new THREE.BufferGeometry();
   if (parts.length === 1) return parts[0]!;
   const merged = mergeGeometries(parts, false);
   if (merged) {
     for (const part of parts) part.dispose();
     return merged;
   }
-  // Fallback (sollte nicht auftreten): erste Geometrie behalten, Rest entsorgen.
   for (let i = 1; i < parts.length; i += 1) parts[i]!.dispose();
   return parts[0]!;
+}
+
+/** Fügt eine einheitliche Vertex-Farbe hinzu (für Materialien mit vertexColors). */
+function withColor(geo: THREE.BufferGeometry, hex: number): THREE.BufferGeometry {
+  const c = new THREE.Color(hex);
+  const count = geo.getAttribute('position').count;
+  const arr = new Float32Array(count * 3);
+  for (let i = 0; i < count; i += 1) {
+    arr[i * 3] = c.r;
+    arr[i * 3 + 1] = c.g;
+    arr[i * 3 + 2] = c.b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(arr, 3));
+  return geo;
+}
+
+/** Setzt alle UVs auf einen festen Punkt (weißer Bereich des Detail-Atlasses). */
+function withWhiteUv(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  const uv = geo.getAttribute('uv');
+  if (uv) {
+    for (let i = 0; i < uv.count; i += 1) uv.setXY(i, 0.03, 0.5);
+    uv.needsUpdate = true;
+  }
+  return geo;
 }
 
 function makeInstanced(
@@ -102,47 +138,62 @@ export class CarVisuals {
   private readonly kindList: KindVisual[] = [];
   private readonly glassMat: THREE.MeshStandardMaterial;
   private readonly wheelMat: THREE.MeshStandardMaterial;
+  private readonly trimMat: THREE.MeshStandardMaterial;
   private readonly headMat: THREE.MeshStandardMaterial;
   private readonly tailMat: THREE.MeshStandardMaterial;
   private readonly brakeMat: THREE.MeshStandardMaterial;
   private readonly signMat: THREE.MeshStandardMaterial;
   private readonly driverMat: THREE.MeshStandardMaterial;
-  private readonly paintMat: THREE.MeshStandardMaterial;
+  private readonly paintMat: THREE.MeshPhysicalMaterial;
   private readonly farMat: THREE.MeshStandardMaterial;
   private readonly dummy = new THREE.Object3D();
   private readonly wheelLocal = new THREE.Matrix4();
   private readonly wheelWorld = new THREE.Matrix4();
   private readonly tmpColor = new THREE.Color();
   private readonly lastNear = new Uint8Array(MAX_CARS);
-  private readonly envBases = new Map<THREE.Material, number>();
   private reflectionScale = 1;
+  private detailed = true;
   private shadows = false;
   private disposed = false;
 
   constructor() {
     this.root.name = 'TrafficCarVisuals';
+    const hasCanvas = typeof document !== 'undefined';
     this.glassMat = new THREE.MeshStandardMaterial({
-      color: 0x0e141c,
-      metalness: 0.4,
-      roughness: 0.1,
-      envMapIntensity: 1.6,
-      // Leicht durchsichtig, damit die Fahrer-Silhouette hinter der Scheibe sichtbar ist.
+      color: 0x16222c,
+      metalness: 0.25,
+      roughness: 0.07,
+      envMapIntensity: 2.0,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.42,
       depthWrite: false,
     });
-    this.wheelMat = new THREE.MeshStandardMaterial({ color: 0x101114, roughness: 0.85, metalness: 0.1, envMapIntensity: 0.5 });
+    this.trimMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.92,
+      metalness: 0.03,
+      envMapIntensity: 0.25,
+    });
+    this.wheelMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      roughness: 0.62,
+      metalness: 0.35,
+      envMapIntensity: 0.9,
+    });
     this.headMat = new THREE.MeshStandardMaterial({
       color: 0xfff2d0,
       emissive: new THREE.Color(0xfff0c8),
-      emissiveIntensity: 1.6,
-      roughness: 0.3,
+      emissiveIntensity: 1.7,
+      roughness: 0.25,
+      metalness: 0.1,
     });
     this.tailMat = new THREE.MeshStandardMaterial({
       color: 0x520808,
       emissive: new THREE.Color(0xff2014),
-      emissiveIntensity: 1.1,
-      roughness: 0.35,
+      emissiveIntensity: 1.3,
+      roughness: 0.3,
     });
     this.brakeMat = new THREE.MeshStandardMaterial({
       color: 0xff3a24,
@@ -156,27 +207,36 @@ export class CarVisuals {
       emissiveIntensity: 0.9,
       roughness: 0.4,
     });
-    // Gemeinsames Lackmaterial mit per-Instanz-Farbe (weiß als Basis).
-    this.paintMat = new THREE.MeshStandardMaterial({
+    // Lack: Klarlack + Reflexion (HDRI auf Mittel/Hoch/Ultra, auf Niedrig matt ohne Reflexion).
+    this.paintMat = new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
-      metalness: 0.45,
+      metalness: 0.5,
       roughness: 0.3,
-      envMapIntensity: 1.35,
+      clearcoat: 1,
+      clearcoatRoughness: 0.05,
+      envMapIntensity: 1.5,
     });
-    this.driverMat = new THREE.MeshStandardMaterial({ color: 0x1c2028, roughness: 0.85, metalness: 0.05 });
+    // Details: Chrom, Nummernschild (Atlas), Innenraum-Silhouette.
+    this.driverMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      vertexColors: true,
+      map: hasCanvas ? getTrafficPlateAtlas() : null,
+      roughness: 0.32,
+      metalness: 0.5,
+      envMapIntensity: 1.3,
+    });
     this.farMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.42, metalness: 0.32, envMapIntensity: 1.1 });
-    for (const material of [this.glassMat, this.wheelMat, this.paintMat, this.farMat]) {
-      this.envBases.set(material, material.envMapIntensity);
-    }
 
     for (const kind of TRAFFIC_CAR_KINDS) {
       const kv = this.buildKind(kind);
       this.kinds.set(kind, kv);
       this.kindList.push(kv);
     }
+    this.applyGeometrySet();
+    this.applyLook();
   }
 
-  /** Motorrad-Verkehr: schmaler Rahmen, zwei Räder, aufrechter Fahrer. */
+  /** Motorrad-Verkehr: schmaler Rahmen, zwei Räder, aufrechter Fahrer (Niedrig-Geometrie). */
   private buildMotorcycleKind(kind: TrafficCarKind): KindVisual {
     const spec = TRAFFIC_CAR_SPECS[kind];
     const L = spec.length;
@@ -205,23 +265,29 @@ export class CarVisuals {
     ];
     const bodyGeo = mergeOrFirst(bodyParts);
     const glassGeo = mergeOrFirst(glassParts);
-    const darkGeo = mergeOrFirst(darkParts);
+    const darkGeo = withColor(mergeOrFirst(darkParts), 0x14161a);
     const headGeo = mergeOrFirst(headParts);
     const tailGeo = mergeOrFirst(tailParts);
     const brakeGeo = mergeOrFirst(brakeParts);
-    const driverGeo = mergeOrFirst(driverParts);
+    const driverGeo = withWhiteUv(withColor(mergeOrFirst(driverParts), 0x1c2028));
     const wheelGeo = new THREE.CylinderGeometry(radius, radius, 0.16, 12);
     wheelGeo.rotateZ(Math.PI / 2);
+    withColor(wheelGeo, 0x101114);
     const farParts = [
       translatedBox(W * 0.7, H * 0.42, L * 0.96, 0, 0.34 + H * 0.21, 0),
       translatedBox(0.26, 0.55, 0.22, 0, H * 0.82, -L * 0.06),
     ];
     const farGeometry = mergeOrFirst(farParts);
-    const geometries: THREE.BufferGeometry[] = [bodyGeo, glassGeo, darkGeo, headGeo, tailGeo, brakeGeo, wheelGeo, driverGeo, farGeometry];
+    const lowGeos: CarPartGeometries = { body: bodyGeo, glass: glassGeo, dark: darkGeo, wheels: wheelGeo, head: headGeo, tail: tailGeo, brake: brakeGeo, driver: driverGeo, sign: null };
+    const highGeos = buildDetailedCarParts(kind, spec, radius);
+    const geometries: THREE.BufferGeometry[] = [
+      bodyGeo, glassGeo, darkGeo, headGeo, tailGeo, brakeGeo, wheelGeo, driverGeo, farGeometry,
+      highGeos.body, highGeos.glass, highGeos.dark, highGeos.wheels, highGeos.head, highGeos.tail, highGeos.brake, highGeos.driver,
+    ];
     const parts: KindParts = {
       body: makeInstanced(bodyGeo, this.paintMat, MAX_CARS, `NpcBody_${kind}`),
       glass: makeInstanced(glassGeo, this.glassMat, MAX_CARS, `NpcGlass_${kind}`),
-      dark: makeInstanced(darkGeo, this.wheelMat, MAX_CARS, `NpcDark_${kind}`),
+      dark: makeInstanced(darkGeo, this.trimMat, MAX_CARS, `NpcDark_${kind}`),
       wheels: makeInstanced(wheelGeo, this.wheelMat, MAX_CARS * 2, `NpcWheels_${kind}`),
       head: makeInstanced(headGeo, this.headMat, MAX_CARS, `NpcHead_${kind}`),
       tail: makeInstanced(tailGeo, this.tailMat, MAX_CARS, `NpcTail_${kind}`),
@@ -235,6 +301,7 @@ export class CarVisuals {
     this.root.add(farMesh);
     return {
       kind,
+      wheelRadius: radius,
       parts,
       counts: { body: 0, glass: 0, dark: 0, wheels: 0, head: 0, tail: 0, brake: 0, driver: 0, sign: 0 },
       wheelOffsets: [
@@ -243,6 +310,9 @@ export class CarVisuals {
       ],
       farMesh,
       farGeometry,
+      lowGeos,
+      highGeos,
+      modelParts: null,
       geometries,
       farCount: 0,
     };
@@ -279,20 +349,16 @@ export class CarVisuals {
     const tailParts: THREE.BufferGeometry[] = [];
     const brakeParts: THREE.BufferGeometry[] = [];
 
-    // Unterbau / Karosserie (Lack)
+    // Unterbau / Karosserie (Niedrig-Geometrie, gleiche Kastenform wie zuvor)
     if (isTruck) {
-      // Fahrerhaus vorn
       bodyParts.push(
         translatedBox(W * 0.94, bodyLowerH + cabinHeight * 0.5, L * 0.24, 0, floor + (bodyLowerH + cabinHeight * 0.5) * 0.5, L * 0.3),
       );
-      // Ladefläche/Container hinten
       bodyParts.push(translatedBox(W, H * 0.72, L * 0.62, 0, floor + 0.1 + H * 0.36, -L * 0.17));
-      // Frontscheibe
       glassParts.push(
         translatedBox(W * 0.8, cabinHeight * 0.62, 0.06, 0, floor + bodyLowerH + cabinHeight * 0.45, L * 0.42),
       );
     } else if (isQuad) {
-      // Quad: schmale Karosserie, Kotflügel an allen Rädern, Lenker, kein Dach.
       bodyParts.push(translatedBox(W * 0.6, bodyLowerH, L * 0.86, 0, floor + bodyLowerH * 0.5, 0));
       bodyParts.push(translatedBox(W * 0.48, H * 0.16, L * 0.34, 0, floor + bodyLowerH + H * 0.05, L * 0.14));
       glassParts.push(translatedBox(W * 0.44, H * 0.2, 0.05, 0, floor + bodyLowerH + H * 0.14, L * 0.28));
@@ -310,50 +376,41 @@ export class CarVisuals {
       glassParts.push(translatedBox(W * 0.82, cabinHeight, cabinLen, 0, cabinY, cabinZ));
       bodyParts.push(translatedBox(W * 0.76, H * 0.07, cabinLen * 0.84, 0, cabinY + cabinHeight * 0.5, cabinZ));
       if (isBusBox) {
-        // Hohe Seitenwand + Schiebetür-Fuge beim Kleinbus/Lieferwagen/Van/Bus.
         bodyParts.push(translatedBox(W * 0.98, H * 0.2, L * 0.95, 0, cabinY + cabinHeight * 0.5 + H * 0.03, -L * 0.01));
         darkParts.push(translatedBox(0.03, H * 0.42, L * 0.1, W * 0.5 + 0.005, floor + H * 0.46, L * 0.04));
         darkParts.push(translatedBox(0.03, H * 0.42, L * 0.1, -(W * 0.5 + 0.005), floor + H * 0.46, L * 0.04));
       }
       if (kind === 'midibus') {
-        // Bus: Fensterband an der Seite + Haltestangen-Tür.
         glassParts.push(translatedBox(W * 0.97, H * 0.22, L * 0.78, 0, cabinY + cabinHeight * 0.1, -L * 0.06));
       }
       if (kind === 'camperVan') {
-        // Van: Dachbox und Markise.
         bodyParts.push(translatedBox(W * 0.7, 0.22, L * 0.4, 0, cabinY + cabinHeight * 0.5 + H * 0.14, -L * 0.02));
         darkParts.push(translatedBox(0.06, 0.06, L * 0.5, W * 0.5, cabinY + cabinHeight * 0.5 + H * 0.06, -L * 0.02));
       }
       if (kind === 'estate') {
-        // Kombi: Dachreling und lange Heckklappe.
         for (const side of [1, -1]) darkParts.push(translatedBox(0.06, 0.05, L * 0.58, side * W * 0.34, cabinY + cabinHeight * 0.5 + H * 0.09, -L * 0.06));
         glassParts.push(translatedBox(W * 0.74, H * 0.18, 0.05, 0, cabinY, -L * 0.44));
       }
       if (isCoupe) {
-        // Heckspoiler in Wagenfarbe.
         bodyParts.push(translatedBox(W * 0.82, 0.06, 0.26, 0, floor + H * 0.62, -L * 0.47));
         darkParts.push(translatedBox(0.06, H * 0.16, 0.1, W * 0.3, floor + H * 0.54, -L * 0.47));
         darkParts.push(translatedBox(0.06, H * 0.16, 0.1, -W * 0.3, floor + H * 0.54, -L * 0.47));
       }
       if (kind === 'superSport') {
-        // Supersportwagen: großer GT-Flügel, tiefe Front, Lufteinlässe.
         bodyParts.push(translatedBox(W * 0.9, 0.05, 0.34, 0, floor + H * 0.72, -L * 0.46));
         darkParts.push(translatedBox(0.06, H * 0.28, 0.12, W * 0.34, floor + H * 0.58, -L * 0.46));
         darkParts.push(translatedBox(0.06, H * 0.28, 0.12, -W * 0.34, floor + H * 0.58, -L * 0.46));
         darkParts.push(translatedBox(W * 0.86, 0.08, 0.3, 0, 0.34, L * 0.46));
       }
       if (kind === 'trackSport') {
-        // Sportwagen: Frontsplitter und seitliche Lufteinlässe.
         bodyParts.push(translatedBox(W * 0.9, 0.05, 0.24, 0, 0.36, L * 0.45));
         for (const side of [1, -1]) darkParts.push(translatedBox(0.05, 0.14, L * 0.2, side * (W * 0.5), floor + bodyLowerH * 0.6, -L * 0.18));
       }
       if (kind === 'muscleGT') {
-        // Muscle Car: Hutze auf der Haube und breite Streifen.
         darkParts.push(translatedBox(0.62, 0.12, L * 0.2, 0, floor + bodyLowerH + 0.08, L * 0.24));
         glassParts.push(translatedBox(W * 0.84, H * 0.2, 0.05, 0, cabinY, -L * 0.42));
       }
       if (kind === 'offroadPickup') {
-        // Pickup: Ladefläche mit Reling und Reserverad.
         darkParts.push(translatedBox(W * 0.84, 0.06, L * 0.4, 0, floor + bodyLowerH + 0.02, -L * 0.26));
         for (const side of [1, -1]) darkParts.push(translatedBox(0.06, 0.08, L * 0.4, side * W * 0.36, floor + bodyLowerH + 0.12, -L * 0.26));
         darkParts.push(translatedBox(0.16, 0.5, 0.5, 0, floor + bodyLowerH * 0.6, -L * 0.5));
@@ -374,19 +431,17 @@ export class CarVisuals {
 
     // Fahrer-Silhouette (Kopf + Schultern) auf der Fahrerseite hinter der Scheibe.
     const driverX = W * 0.2;
-    const driverY = isTruck
-      ? floor + bodyLowerH + cabinHeight * 0.42
-      : floor + bodyLowerH + cabinHeight * 0.42;
+    const driverY = floor + bodyLowerH + cabinHeight * 0.42;
     const driverZ = isTruck ? L * 0.3 : isQuad ? L * 0.1 : cabinZ + L * cabinFactor * 0.1;
     const driverParts: THREE.BufferGeometry[] = [
       translatedBox(0.42, 0.3, 0.22, driverX, driverY - 0.14, driverZ),
       translatedBox(0.22, 0.22, 0.22, driverX, driverY + 0.12, driverZ),
     ];
-    const driverGeo = mergeOrFirst(driverParts);
+    const driverGeo = withWhiteUv(withColor(mergeOrFirst(driverParts), 0x1c2028));
 
     const bodyGeo = mergeOrFirst(bodyParts);
     const glassGeo = mergeOrFirst(glassParts);
-    const darkGeo = mergeOrFirst(darkParts);
+    const darkGeo = withColor(mergeOrFirst(darkParts), 0x14161a);
     const headGeo = mergeOrFirst(headParts);
     const tailGeo = mergeOrFirst(tailParts);
     const brakeGeo = mergeOrFirst(brakeParts);
@@ -394,12 +449,18 @@ export class CarVisuals {
     // Radgeometrie (ein Rad, wird 4× je Auto instanziert und über die Matrix gedreht).
     const wheelGeo = new THREE.CylinderGeometry(wheelRadius, wheelRadius, 0.24, 12);
     wheelGeo.rotateZ(Math.PI / 2);
+    withColor(wheelGeo, 0x101114);
 
-    const geometries: THREE.BufferGeometry[] = [bodyGeo, glassGeo, darkGeo, headGeo, tailGeo, brakeGeo, wheelGeo, driverGeo];
+    const lowGeos: CarPartGeometries = { body: bodyGeo, glass: glassGeo, dark: darkGeo, wheels: wheelGeo, head: headGeo, tail: tailGeo, brake: brakeGeo, driver: driverGeo, sign: null };
+    const highGeos = buildDetailedCarParts(kind, spec, wheelRadius);
+    const geometries: THREE.BufferGeometry[] = [
+      bodyGeo, glassGeo, darkGeo, headGeo, tailGeo, brakeGeo, wheelGeo, driverGeo,
+      highGeos.body, highGeos.glass, highGeos.dark, highGeos.wheels, highGeos.head, highGeos.tail, highGeos.brake, highGeos.driver,
+    ];
     const parts: KindParts = {
       body: makeInstanced(bodyGeo, this.paintMat, MAX_CARS, `NpcBody_${kind}`),
       glass: makeInstanced(glassGeo, this.glassMat, MAX_CARS, `NpcGlass_${kind}`),
-      dark: makeInstanced(darkGeo, this.wheelMat, MAX_CARS, `NpcDark_${kind}`),
+      dark: makeInstanced(darkGeo, this.trimMat, MAX_CARS, `NpcDark_${kind}`),
       wheels: makeInstanced(wheelGeo, this.wheelMat, MAX_CARS * 4, `NpcWheels_${kind}`),
       head: makeInstanced(headGeo, this.headMat, MAX_CARS, `NpcHead_${kind}`),
       tail: makeInstanced(tailGeo, this.tailMat, MAX_CARS, `NpcTail_${kind}`),
@@ -412,6 +473,8 @@ export class CarVisuals {
     if (kind === 'taxi') {
       const signGeo = translatedBox(0.5, 0.14, 0.2, 0, H + 0.02, -L * 0.04);
       geometries.push(signGeo);
+      lowGeos.sign = signGeo;
+      highGeos.sign = highGeos.sign ?? signGeo;
       parts.sign = makeInstanced(signGeo, this.signMat, MAX_CARS, `NpcSign_${kind}`);
       this.root.add(parts.sign);
     }
@@ -445,11 +508,15 @@ export class CarVisuals {
 
     return {
       kind,
+      wheelRadius,
       parts,
       counts: { body: 0, glass: 0, dark: 0, wheels: 0, head: 0, tail: 0, brake: 0, driver: 0, sign: 0 },
       wheelOffsets,
       farMesh,
       farGeometry,
+      lowGeos,
+      highGeos,
+      modelParts: null,
       geometries,
       farCount: 0,
     };
@@ -465,25 +532,80 @@ export class CarVisuals {
       const model = models[kind];
       const kv = this.kinds.get(kind);
       if (!model || !kv) continue;
-      const p = kv.parts;
-      const swap = (mesh: THREE.InstancedMesh, geo: THREE.BufferGeometry, old: THREE.BufferGeometry): void => {
-        mesh.geometry = geo;
-        const idx = kv.geometries.indexOf(old);
-        if (idx >= 0) kv.geometries.splice(idx, 1);
-        old.dispose();
-        kv.geometries.push(geo);
-      };
-      swap(p.body, model.body, p.body.geometry);
-      swap(p.glass, model.glass, p.glass.geometry);
-      swap(p.dark, model.dark, p.dark.geometry);
-      swap(p.wheels, model.wheels, p.wheels.geometry);
-      swap(kv.farMesh, model.far, kv.farMesh.geometry);
+      kv.modelParts = { body: model.body, glass: model.glass, dark: model.dark, wheels: model.wheels };
+      kv.geometries.push(model.body, model.glass, model.dark, model.wheels, model.far);
+      kv.farMesh.geometry = model.far;
       kv.farGeometry = model.far;
       if (model.wheelOffsets.length === 4) {
         kv.wheelOffsets.length = 0;
         for (const off of model.wheelOffsets) kv.wheelOffsets.push({ x: off.x, y: off.y, z: off.z });
       }
     }
+    this.applyGeometrySet();
+  }
+
+  private applyGeometrySet(): void {
+    for (const kv of this.kindList) {
+      const set = this.detailed ? kv.highGeos : kv.lowGeos;
+      const p = kv.parts;
+      const body = kv.modelParts?.body ?? set.body;
+      const glass = kv.modelParts?.glass ?? set.glass;
+      const dark = kv.modelParts?.dark ?? set.dark;
+      const wheels = kv.modelParts?.wheels ?? set.wheels;
+      p.body.geometry = body;
+      p.glass.geometry = glass;
+      p.dark.geometry = dark;
+      p.wheels.geometry = wheels;
+      p.head.geometry = set.head;
+      p.tail.geometry = set.tail;
+      p.brake.geometry = set.brake;
+      p.driver.geometry = set.driver;
+      if (p.sign && set.sign) p.sign.geometry = set.sign;
+    }
+  }
+
+  /** Detailstufe: false = Niedrig (einfache Kastenform, Lack matt ohne Reflexion). */
+  setDetail(detailed: boolean): void {
+    if (this.disposed || this.detailed === detailed) return;
+    this.detailed = detailed;
+    this.applyGeometrySet();
+    this.applyLook();
+  }
+
+  /** Materialwerte je Detailstufe und Reflexionsstärke (HDRI auf Mittel/Hoch/Ultra). */
+  private applyLook(): void {
+    const low = !this.detailed;
+    const scale = this.reflectionScale;
+    this.paintMat.metalness = low ? 0 : 0.5;
+    this.paintMat.roughness = low ? 0.62 : 0.3;
+    this.paintMat.clearcoat = low ? 0 : 1;
+    this.paintMat.clearcoatRoughness = low ? 0.6 : 0.05;
+    this.paintMat.envMapIntensity = low ? 0 : 1.5 * scale;
+    this.paintMat.needsUpdate = true;
+
+    this.glassMat.transparent = !low;
+    this.glassMat.opacity = low ? 1 : 0.42;
+    this.glassMat.depthWrite = low;
+    this.glassMat.roughness = low ? 0.45 : 0.07;
+    this.glassMat.metalness = low ? 0.05 : 0.25;
+    this.glassMat.envMapIntensity = low ? 0 : 2.0 * scale;
+    this.glassMat.needsUpdate = true;
+
+    this.trimMat.roughness = low ? 0.95 : 0.92;
+    this.trimMat.metalness = 0.03;
+    this.trimMat.envMapIntensity = low ? 0 : 0.25 * scale;
+
+    this.wheelMat.roughness = low ? 0.9 : 0.62;
+    this.wheelMat.metalness = low ? 0 : 0.35;
+    this.wheelMat.envMapIntensity = low ? 0 : 0.9 * scale;
+
+    this.driverMat.roughness = low ? 0.85 : 0.32;
+    this.driverMat.metalness = low ? 0 : 0.5;
+    this.driverMat.envMapIntensity = low ? 0 : 1.3 * scale;
+
+    this.farMat.roughness = low ? 0.6 : 0.42;
+    this.farMat.metalness = low ? 0 : 0.32;
+    this.farMat.envMapIntensity = low ? 0 : 1.1 * scale;
   }
 
   /** Skaliert die Umgebungsreflexion (Lack, Glas, Fern-LOD) je Grafikstufe. */
@@ -491,9 +613,7 @@ export class CarVisuals {
     const next = Math.max(0.2, Math.min(2, Number.isFinite(scale) ? scale : 1));
     if (Math.abs(next - this.reflectionScale) < 0.001) return;
     this.reflectionScale = next;
-    for (const [material, base] of this.envBases) {
-      (material as THREE.MeshStandardMaterial).envMapIntensity = base * next;
-    }
+    if (!this.disposed) this.applyLook();
   }
 
   setShadows(shadows: boolean): void {
@@ -670,6 +790,7 @@ export class CarVisuals {
     this.kinds.clear();
     this.glassMat.dispose();
     this.wheelMat.dispose();
+    this.trimMat.dispose();
     this.headMat.dispose();
     this.tailMat.dispose();
     this.brakeMat.dispose();

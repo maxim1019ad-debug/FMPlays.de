@@ -20,7 +20,45 @@ let flakeCache: THREE.CanvasTexture | null = null;
 let beadCache: THREE.CanvasTexture | null = null;
 let lensCache: THREE.CanvasTexture | null = null;
 let treadCache: THREE.CanvasTexture | null = null;
+let plateAtlasCache: THREE.CanvasTexture | null = null;
 const plateCache = new Map<string, THREE.CanvasTexture>();
+
+/**
+ * Kleinatlas für NPC-Auto-Details: linker Rand = reines Weiß (für Chrom/Innenraum über
+ * Vertex-Farben), rechts ein Nummernschild (Bereich u 0.078–0.977, v 0.1875–0.71875).
+ * Wird einmal erzeugt und von allen Fahrzeugen geteilt.
+ */
+export function getTrafficPlateAtlas(): THREE.CanvasTexture {
+  if (plateAtlasCache) return plateAtlasCache;
+  const { canvas, ctx } = canvas2d(256, 128);
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, 256, 128);
+  // Nummernschild im Bereich x 20..250, y 36..104.
+  const x = 20;
+  const y = 36;
+  const w = 230;
+  const h = 68;
+  ctx.fillStyle = '#f2f3ee';
+  ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = '#1b1d20';
+  ctx.lineWidth = 4;
+  ctx.strokeRect(x + 2, y + 2, w - 4, h - 4);
+  ctx.fillStyle = '#123a8a';
+  ctx.fillRect(x + 2, y + 2, 26, h - 4);
+  ctx.fillStyle = '#ffd24a';
+  ctx.font = '700 11px Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('NB', x + 15, y + 22);
+  ctx.fillStyle = '#101215';
+  ctx.font = '900 44px "Arial Narrow", Arial, sans-serif';
+  ctx.fillText('NB K 240', x + w * 0.56, y + h * 0.55);
+  plateAtlasCache = new THREE.CanvasTexture(canvas);
+  plateAtlasCache.colorSpace = THREE.SRGBColorSpace;
+  plateAtlasCache.anisotropy = 4;
+  plateAtlasCache.needsUpdate = true;
+  return plateAtlasCache;
+}
 
 /** Feine Metallic-Flakes als Normalmap (sehr subtil, normalScale ≈ 0.05). */
 export function getFlakeNormalMap(): THREE.CanvasTexture {
