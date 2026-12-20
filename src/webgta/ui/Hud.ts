@@ -856,6 +856,12 @@ export class Hud {
     this.bigMap.setCityLifeMarkers(markers);
   }
 
+  /** Freizeit-Orte (v7.9): gleiche Marker auf Minimap und großer Karte. */
+  setLeisureMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.minimap.setLeisureMarkers(markers);
+    this.bigMap.setLeisureMarkers(markers);
+  }
+
   setCityLifeTarget(x: number, z: number, active: boolean, color = '#ff5a5a'): void {
     this.minimap.setCityLifeTarget(x, z, active, color);
     this.bigMap.setCityLifeTarget(x, z, active, color);

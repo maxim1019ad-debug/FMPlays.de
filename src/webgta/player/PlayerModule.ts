@@ -12,7 +12,8 @@ import { CombatSystem, type CombatInput, type DriveByFrameContext } from './Comb
 import { canDriveByVehicle, pickDriveByTarget } from './driveBy';
 import type { WorldBox } from './collision';
 import { coverContactAt, type CoverFireMode } from './cover';
-import { WATER_TUNING } from './water';
+import { WATER_TUNING, isWaterAt } from './water';
+import { isLeisureWaterAt } from '../leisure/leisureData';
 import { MedPacks } from './MedPacks';
 import { ParachuteVisual } from './ParachuteVisual';
 import { PlayerController, type PlayerInputState, type RespawnSpot } from './PlayerController';
@@ -68,6 +69,8 @@ export interface PlayerModuleOptions {
   spawn?: { x: number; y: number; z: number; yaw: number };
   onInteract?: () => void;
   onEnterVehicle?: () => void;
+  /** Optional: Wasserflächen (Standard: Bucht/Hafen plus Freibad/See aus der Freizeit). */
+  isWater?: (x: number, z: number) => boolean;
   /** Optional: true, wenn der Spieler in einem Gebäude ist (Nachtsicht automatisch). */
   isIndoors?: () => boolean;
   /** Optional: Blendgranate explodiert (Polizei blenden). */
@@ -187,6 +190,7 @@ export class PlayerModule {
       groundHeight: options.groundHeight,
       coverBoxes: options.coverBoxes,
       respawnSpot: options.respawnSpot,
+      isWater: options.isWater ?? ((x, z) => isWaterAt(x, z) || isLeisureWaterAt(x, z)),
     });
     this.rig = new PlayerRig();
     this.scene.add(this.rig.root);

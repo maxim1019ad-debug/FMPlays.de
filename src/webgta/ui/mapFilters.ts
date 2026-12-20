@@ -9,6 +9,7 @@ export type MapFilterId =
   | 'companies'
   | 'jobs'
   | 'races'
+  | 'leisure'
   | 'collect'
   | 'festivals'
   | 'homes'
@@ -28,6 +29,7 @@ export const MAP_FILTER_DEFS: readonly MapFilterDef[] = [
   { id: 'shops', label: 'Läden', icon: '▣', color: '#ff9d5c' },
   { id: 'jobs', label: 'Jobs', icon: '◆', color: '#4be3ff' },
   { id: 'races', label: 'Rennen', icon: '⚑', color: '#ffd23f' },
+  { id: 'leisure', label: 'Freizeit', icon: '⚽', color: '#b388ff' },
   { id: 'collect', label: 'Sammeln', icon: '●', color: '#7dffb2' },
   { id: 'festivals', label: 'Feste', icon: '✦', color: '#ff6f91' },
   { id: 'companies', label: 'Firmen', icon: '$', color: '#5cffa8' },
@@ -46,6 +48,7 @@ export function defaultMapFilters(): MapFilterState {
     companies: true,
     jobs: true,
     races: true,
+    leisure: true,
     collect: true,
     festivals: true,
     homes: true,

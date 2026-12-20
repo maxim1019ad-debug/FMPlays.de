@@ -177,6 +177,8 @@ import { AchievementManager } from './gameplay/Achievements';
 import { CareerSystem } from './career/CareerSystem';
 import type { CollectionsSystem } from './collections/CollectionsSystem';
 import { getCollectionMapAreas } from './collections/collectionData';
+import type { LeisureSystem } from './leisure/LeisureSystem';
+import { LEISURE_PLACES, leisurePhoneModel } from './leisure/leisureData';
 import { FenceSystem } from './fence/FenceSystem';
 import { HEHLER_LOCATION, SALE_RISK_HEAT, type OfferId } from './fence/fenceData';
 import { renderCollectionPhone } from './collections/CollectionsUi';
@@ -1346,6 +1348,7 @@ async function boot(): Promise<void> {
   let career: CareerSystem | null = null;
   let collections: CollectionsSystem | null = null;
   let fence: FenceSystem | null = null;
+  let leisure: LeisureSystem | null = null;
   let auction: AuctionSystem | null = null;
   let workshopBusiness: WorkshopBusinessSystem | null = null;
   let races: RaceSystem | null = null;
@@ -1520,6 +1523,7 @@ async function boot(): Promise<void> {
         citylife?.update(dt);
         collections?.update(dt);
         fence?.update(dt);
+        leisure?.update(dt);
         auction?.update(dt);
         workshopBusiness?.update(dt);
         gangs?.update(dt);
@@ -1805,6 +1809,7 @@ async function boot(): Promise<void> {
       citylife?.update(dt);
       collections?.update(dt);
       fence?.update(dt);
+      leisure?.update(dt);
       auction?.update(dt);
       workshopBusiness?.update(dt);
       streetlife?.update(dt);
@@ -2278,6 +2283,7 @@ async function boot(): Promise<void> {
     citylife?.syncFromSave();
     collections?.syncFromSave();
     fence?.syncFromSave();
+    leisure?.syncFromSave();
     auction?.syncFromSave();
     workshopBusiness?.syncFromSave();
     gangs?.syncFromSave();
@@ -2377,6 +2383,7 @@ async function boot(): Promise<void> {
     citylife?.syncFromSave();
     collections?.syncFromSave();
     fence?.syncFromSave();
+    leisure?.syncFromSave();
     auction?.syncFromSave();
     workshopBusiness?.syncFromSave();
     gangs?.syncFromSave();
@@ -2480,6 +2487,7 @@ async function boot(): Promise<void> {
         inPursuit: police.wantedSystem.inPursuit,
       },
       missions: storyMapMissions,
+      leisure: { places: leisurePhoneModel(save.state.leisure).places },
       jobs: [
         ...JOB_ORDER.map((id) => ({
           id,
@@ -2715,6 +2723,7 @@ async function boot(): Promise<void> {
       landMissionActive,
       landStory: landStoryPhoneModel(save.state.landStory),
       minigames: minigamesPhoneList(save.state.minigames),
+      leisure: leisurePhoneModel(save.state.leisure),
       jobs: phoneJobs,
       activeJob,
     };
@@ -2903,6 +2912,12 @@ async function boot(): Promise<void> {
         label: def.shortName,
       })),
       markers,
+      leisureMarkers: LEISURE_PLACES.map((place) => ({
+        x: place.markerX,
+        z: place.markerZ,
+        color: place.color,
+        label: place.title,
+      })),
       packages: KIEZPAKETE.filter((p) => !save.state.pickups.collected.includes(p.id)).map((p) => ({ x: p.x, z: p.z })),
       taxi,
       shifts: shiftMapOverview(save.state.shifts, shifts?.activeId ?? null).map((item) => ({
@@ -3345,7 +3360,8 @@ async function boot(): Promise<void> {
       minigames?.isOpen === true ||
       business?.isPanelOpen === true ||
       military?.isPanelOpen === true ||
-      fence?.isPanelOpen === true,
+      fence?.isPanelOpen === true ||
+      leisure?.isPanelOpen === true,
     onStartNew: () => {
       statsPrevX = null;
       statsPrevZ = null;
@@ -3466,6 +3482,7 @@ async function boot(): Promise<void> {
       flightSchool?.isPanelOpen === true ||
       business?.isPanelOpen === true ||
       fence?.isPanelOpen === true ||
+      leisure?.isPanelOpen === true ||
       photoMode?.active === true,
   });
   // Luft- und Wasserfahrzeuge (Boote, Flugzeuge, Helikopter, Rennen, NPC-Verkehr).
@@ -3733,6 +3750,53 @@ async function boot(): Promise<void> {
     });
   };
 
+  // Freizeit-Orte (ab v7.9): Angeln, Bolzplatz, Freibad/See, Kneipe (Dart & Billard).
+  // Eigener JS-Block, der erst nach „spielbar“ geladen wird; auf Niedrig mit dabei.
+  const initLeisure = async (): Promise<void> => {
+    const { LeisureSystem } = await import('./leisure/LeisureSystem');
+    leisure = new LeisureSystem({
+      scene: renderer.scene,
+      root: appElement,
+      bus,
+      input,
+      audio,
+      player,
+      vehicles: vehicles.manager,
+      save,
+      world,
+      getHours: () => dayState.timeHours,
+      getWeather: () => renderer.weather.state.kind,
+      getDay: () => Math.floor(elapsedSeconds / 1200) + 1,
+      getCash: () => player.controller.cash,
+      addCash: (delta, label) => {
+        if (!Number.isFinite(delta) || delta === 0) return;
+        player.controller.addCash(delta);
+        save.updatePlayer({ cash: player.controller.cash });
+        bus.emit('onCashTransaction', { label, amount: delta, kind: delta > 0 ? 'reward' : 'purchase' });
+      },
+      isPaused: () => ui?.isPaused === true || ui?.menus.isOpen() === true,
+      isBlocked: () =>
+        ui?.isPlaying !== true ||
+        ui?.arePhoneOpen() === true ||
+        shops?.isPanelOpen === true ||
+        autohaus?.isPanelOpen === true ||
+        interiors?.isPanelOpen === true ||
+        interiors?.isDialogueOpen === true ||
+        npcs?.isDialogueOpen === true ||
+        flightSchool?.isPanelOpen === true ||
+        business?.isPanelOpen === true ||
+        minigames?.isOpen === true ||
+        military?.isPanelOpen === true ||
+        fence?.isPanelOpen === true ||
+        photoMode?.active === true,
+      isInside: () => interiors?.isInside === true,
+      onPhoneRefresh: () => ui?.phoneUi?.refresh(),
+    });
+    ui?.setLeisureMarkers(
+      LEISURE_PLACES.map((place) => ({ x: place.markerX, z: place.markerZ, color: place.color, label: place.title })),
+    );
+  };
+
   // Echte Stimmen (gemeinfreie LibriVox-Aufnahmen) und optionales KI-Gespräch (WebLLM/WebGPU).
   npcLlm = new NpcLlmChat({ isEnabled: () => save.state.settings.llmDialogue === true });
   const playVoiceProfile = (id: VoiceProfileId): void => {
@@ -3991,7 +4055,8 @@ async function boot(): Promise<void> {
       shops?.isPanelOpen === true ||
       autohaus?.isPanelOpen === true ||
       interiors?.isBusy === true ||
-      fence?.isPanelOpen === true,
+      fence?.isPanelOpen === true ||
+      leisure?.isPanelOpen === true,
     onCompleted: (id: SideMissionId, rewardCash: number) => {
       if (rewardCash > 0) {
         player.controller.addCash(rewardCash);
@@ -4037,7 +4102,8 @@ async function boot(): Promise<void> {
       shops?.isPanelOpen === true ||
       autohaus?.isPanelOpen === true ||
       interiors?.isBusy === true ||
-      fence?.isPanelOpen === true,
+      fence?.isPanelOpen === true ||
+      leisure?.isPanelOpen === true,
     onCashReward: (label, amount) => {
       if (amount > 0) {
         player.controller.addCash(amount);
@@ -4623,7 +4689,8 @@ async function boot(): Promise<void> {
       autohaus?.isPanelOpen === true ||
       interiors?.isPanelOpen === true ||
       interiors?.isBusy === true ||
-      fence?.isPanelOpen === true,
+      fence?.isPanelOpen === true ||
+      leisure?.isPanelOpen === true,
     isPaused: () => ui?.isPaused === true || ui?.menus.isOpen() === true,
     isTouch: () => ui?.isTouchVisible === true,
     onDialogueChange: (open) => ui?.setDialogueBlocking(open),
@@ -4751,7 +4818,8 @@ async function boot(): Promise<void> {
       npcs?.isDialogueOpen === true ||
       streetTalk?.isOpen === true ||
       ui?.arePhoneOpen() === true ||
-      fence?.isPanelOpen === true,
+      fence?.isPanelOpen === true ||
+      leisure?.isPanelOpen === true,
     lowQuality: device.mobile || renderer.preset.name === 'low',
     onMapTerritories: (zones) => ui?.setGangTerritories(zones),
     onMapMarkers: (markers) => {
@@ -4819,7 +4887,8 @@ async function boot(): Promise<void> {
       interiors?.isDialogueOpen === true ||
       npcs?.isDialogueOpen === true ||
       streetTalk?.isOpen === true ||
-      fence?.isPanelOpen === true,
+      fence?.isPanelOpen === true ||
+      leisure?.isPanelOpen === true,
     isMissionActive: () => missions?.getDebugState().activeId !== null,
     onDialogueBlocking: (open) => ui?.setDialogueBlocking(open),
     onMapMarkers: (markers) => ui?.setChristmasMarkers(markers),
@@ -4883,6 +4952,7 @@ async function boot(): Promise<void> {
       minigames?.isOpen === true ||
       military?.isPanelOpen === true ||
       fence?.isPanelOpen === true ||
+      leisure?.isPanelOpen === true ||
       photoMode?.active === true,
     lowQuality: device.mobile || renderer.preset.name === 'low',
     addCash: (delta, label) => {
@@ -4988,7 +5058,8 @@ async function boot(): Promise<void> {
       npcs?.isDialogueOpen === true ||
       streetTalk?.isOpen === true ||
       ui?.arePhoneOpen() === true ||
-      fence?.isPanelOpen === true,
+      fence?.isPanelOpen === true ||
+      leisure?.isPanelOpen === true,
     isMissionActive: () => storyOrMissionActive(),
     lowQuality: device.mobile || renderer.preset.name === 'low',
     onMapMarkers: (markers) => {
@@ -5036,6 +5107,7 @@ async function boot(): Promise<void> {
       minigames?.isOpen === true ||
       military?.isPanelOpen === true ||
       fence?.isPanelOpen === true ||
+      leisure?.isPanelOpen === true ||
       workshopBusiness?.isPanelOpen === true ||
       photoMode?.active === true,
     isInside: () => interiors?.isInside === true,
@@ -5079,6 +5151,7 @@ async function boot(): Promise<void> {
       minigames?.isOpen === true ||
       military?.isPanelOpen === true ||
       fence?.isPanelOpen === true ||
+      leisure?.isPanelOpen === true ||
       auction?.isPanelOpen === true,
     onOpenChange: (open) => ui?.setDialogueBlocking(open),
   });
@@ -5459,6 +5532,7 @@ async function boot(): Promise<void> {
       jobs2: jobs2?.getDebugState() ?? null,
       shifts: shifts?.getDebugState() ?? null,
       minigames: minigames?.getDebugState() ?? null,
+      leisure: leisure?.getDebugState() ?? null,
       businesses: business?.getDebugState() ?? null,
       career: career?.getDebugState() ?? null,
       collections: collections?.getDebugState() ?? null,
@@ -5568,6 +5642,10 @@ async function boot(): Promise<void> {
       advance: (seconds: number) => minigames?.debugAdvance(seconds),
       finish: (outcome: 'win' | 'draw' | 'loss', score?: number) => minigames?.debugFinishRound(outcome, score) ?? false,
       recordText: (game: MiniGameId) => formatMinigameRecord(game, save.state.minigames.records[game] ?? 0),
+    },
+    leisure: {
+      getState: () => leisure?.getDebugState() ?? null,
+      list: () => leisurePhoneModel(save.state.leisure),
     },
     businesses: {
       getState: () => business?.getDebugState() ?? null,
@@ -5990,6 +6068,8 @@ async function boot(): Promise<void> {
     career?.dispose();
     collections?.dispose();
     fence?.dispose();
+    leisure?.dispose();
+    leisure = null;
     races?.dispose();
     player.dispose();
     ui?.dispose();
@@ -6050,6 +6130,7 @@ async function boot(): Promise<void> {
         });
       void Promise.all([
         timed('collections', initCollections),
+        timed('leisure', initLeisure),
         timed('interiors', initInteriors),
         timed('business', initBusiness),
         timed('christmas', initChristmas),
@@ -6063,6 +6144,7 @@ async function boot(): Promise<void> {
           };
           // Zustände nachziehen, die während des Starts schon aus dem Spielstand kamen.
           collections?.syncFromSave();
+          leisure?.syncFromSave();
           business?.syncFromSave();
           christmas?.syncFromSave();
           christmas?.setMode(christmasMode);

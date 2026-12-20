@@ -1,0 +1,373 @@
+/* Freizeit-Orte (v7.9): Hinweis, Panels, Dart/Billard, Bolzplatz-HUD. Leichtgewichtig, mobiltauglich. */
+
+.wg-leisure-hint {
+  position: fixed;
+  left: 50%;
+  bottom: 118px;
+  transform: translateX(-50%);
+  z-index: 46;
+  padding: 10px 18px;
+  border: 1px solid rgba(125, 255, 178, 0.55);
+  border-radius: 999px;
+  background: rgba(8, 16, 24, 0.86);
+  color: #e9f6ff;
+  font: 600 14px/1.2 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.35);
+  touch-action: manipulation;
+}
+
+.wg-leisure-hint[hidden],
+.wg-leisure-hehler-btn[hidden],
+.wg-leisure-panel[hidden],
+.wg-leisure-match[hidden] {
+  display: none;
+}
+
+.wg-leisure-hehler-btn {
+  position: fixed;
+  right: 18px;
+  bottom: 150px;
+  z-index: 46;
+  padding: 10px 16px;
+  border: 1px solid rgba(92, 255, 168, 0.6);
+  border-radius: 12px;
+  background: rgba(8, 24, 16, 0.9);
+  color: #c8ffe2;
+  font: 600 13px/1.2 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.wg-leisure-panel {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 70;
+  width: min(460px, calc(100vw - 24px));
+  max-height: min(78vh, 640px);
+  overflow-y: auto;
+  border: 1px solid rgba(125, 255, 178, 0.35);
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(12, 20, 30, 0.97), rgba(8, 12, 20, 0.97));
+  color: #e9f6ff;
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+  font: 14px/1.4 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.wg-leisure-panel__inner {
+  padding: 14px 16px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.wg-leisure-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wg-leisure-panel__title {
+  font-size: 16px;
+  letter-spacing: 0.01em;
+}
+
+.wg-leisure-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.06);
+  color: #e9f6ff;
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.wg-leisure-body,
+.wg-leisure-collection {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.wg-leisure-text {
+  margin: 0;
+  color: #d5e4f0;
+}
+
+.wg-leisure-meta {
+  margin: 0;
+  color: #9fb4d0;
+  font-size: 12.5px;
+}
+
+.wg-leisure-msg {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(75, 227, 255, 0.1);
+  border: 1px solid rgba(75, 227, 255, 0.25);
+  color: #d9f6ff;
+  font-weight: 600;
+}
+
+.wg-leisure-msg--bite {
+  background: rgba(255, 90, 95, 0.18);
+  border-color: rgba(255, 120, 120, 0.7);
+  color: #ffe3e3;
+  animation: wg-leisure-bite 0.22s ease-in-out infinite alternate;
+}
+
+.wg-leisure-result {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  color: #7dffb2;
+}
+
+.wg-leisure-hintline {
+  margin: 0;
+  color: #8fa6bd;
+  font-size: 12px;
+}
+
+@keyframes wg-leisure-bite {
+  from { transform: translateX(-2px); }
+  to { transform: translateX(2px); }
+}
+
+.wg-leisure-bitebar {
+  height: 10px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.wg-leisure-bitebar__fill {
+  display: block;
+  height: 100%;
+  width: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #4be3ff, #7dffb2);
+  transition: width 0.12s linear;
+}
+
+.wg-leisure-bitebar--bite .wg-leisure-bitebar__fill {
+  background: linear-gradient(90deg, #ff5a5f, #ffd23f);
+}
+
+.wg-leisure-btn {
+  appearance: none;
+  padding: 10px 14px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e9f6ff;
+  font: 600 14px/1.2 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.wg-leisure-btn:active { transform: scale(0.98); }
+.wg-leisure-btn:disabled { opacity: 0.45; cursor: default; }
+
+.wg-leisure-btn--primary {
+  background: linear-gradient(180deg, #2fbf71, #1d8a52);
+  border-color: rgba(125, 255, 178, 0.7);
+  color: #04140b;
+}
+
+.wg-leisure-btn--bite {
+  background: linear-gradient(180deg, #ff6b6b, #c0392b);
+  border-color: #ffb3b3;
+  color: #fff;
+  font-size: 16px;
+  animation: wg-leisure-bite 0.16s ease-in-out infinite alternate;
+}
+
+.wg-leisure-btn--ghost {
+  background: transparent;
+  font-size: 12px;
+  padding: 7px 10px;
+}
+
+.wg-leisure-btn--small {
+  padding: 6px 10px;
+  font-size: 12px;
+  border-radius: 9px;
+}
+
+.wg-leisure-btn.is-active {
+  background: rgba(125, 255, 178, 0.22);
+  border-color: #7dffb2;
+  color: #d9ffe9;
+}
+
+.wg-leisure-tabs,
+.wg-leisure-stakes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.wg-leisure-tabs .wg-leisure-btn { flex: 1 1 auto; }
+
+.wg-leisure-board {
+  position: relative;
+  width: min(260px, 74vw);
+  aspect-ratio: 1;
+  margin: 4px auto;
+  border-radius: 14px;
+  cursor: crosshair;
+  touch-action: manipulation;
+}
+
+.wg-leisure-board--dart {
+  border-radius: 50%;
+  background:
+    radial-gradient(circle, #e74c3c 0 6%, #f5f5dc 6% 12%, #27ae60 12% 22%, #f5f5dc 22% 30%, #1c1c1c 30% 32%, #f5f5dc 32% 44%, #27ae60 44% 48%, #e74c3c 48% 54%, #1c1c1c 54% 56%, #f5f5dc 56% 68%, #27ae60 68% 74%, #f5f5dc 74% 82%, #e74c3c 82% 88%, #111 88% 100%);
+  border: 4px solid #111;
+  box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.55);
+}
+
+.wg-leisure-board__bull {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  text-shadow: 0 1px 2px #000;
+  pointer-events: none;
+}
+
+.wg-leisure-board--billiards {
+  aspect-ratio: 2 / 1;
+  width: min(380px, 88vw);
+  border-radius: 14px;
+  background: radial-gradient(circle at 50% 45%, #2f9e5a, #17643a 75%);
+  border: 8px solid #5b3a22;
+  box-shadow: inset 0 0 20px rgba(0, 0, 0, 0.5);
+}
+
+.wg-leisure-pocket {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #0a0a0a;
+  border: 2px solid #3a2414;
+  pointer-events: none;
+}
+
+.wg-leisure-pocket--tl { left: -6px; top: -6px; }
+.wg-leisure-pocket--tr { right: -6px; top: -6px; }
+.wg-leisure-pocket--bl { left: -6px; bottom: -6px; }
+.wg-leisure-pocket--br { right: -6px; bottom: -6px; }
+.wg-leisure-pocket--ml { left: -8px; top: 50%; transform: translateY(-50%); }
+.wg-leisure-pocket--mr { right: -8px; top: 50%; transform: translateY(-50%); }
+
+.wg-leisure-ball--white {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fff, #c9c9c9);
+  pointer-events: none;
+}
+
+.wg-leisure-fishgrid {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.wg-leisure-fishrow {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #7f93a8;
+  font-size: 12.5px;
+}
+
+.wg-leisure-fishrow.is-found {
+  color: #e9f6ff;
+  background: rgba(255, 255, 255, 0.08);
+  border-left: 3px solid var(--fish-color, #4be3ff);
+}
+
+.wg-leisure-fishrow__name { font-weight: 700; }
+.wg-leisure-fishrow__stat { text-align: right; color: #9fb4d0; }
+
+.wg-leisure-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 190px;
+  overflow-y: auto;
+}
+
+.wg-leisure-listrow {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.05);
+  font-size: 12.5px;
+}
+
+.wg-leisure-listrow__sub { color: #9fb4d0; }
+
+/* Bolzplatz-HUD */
+.wg-leisure-match {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 45;
+  width: min(360px, calc(100vw - 24px));
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid rgba(125, 255, 178, 0.45);
+  background: rgba(8, 16, 20, 0.88);
+  color: #e9f6ff;
+  font: 14px/1.3 system-ui, -apple-system, 'Segoe UI', sans-serif;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.4);
+}
+
+.wg-leisure-match__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wg-leisure-match__score { font-weight: 800; color: #7dffb2; }
+.wg-leisure-match__time { font-weight: 700; font-variant-numeric: tabular-nums; }
+.wg-leisure-match__msg { min-height: 16px; color: #ffd23f; font-size: 12.5px; font-weight: 600; }
+.wg-leisure-btn--kick { background: linear-gradient(180deg, #2fbf71, #1d8a52); color: #04140b; padding: 8px 14px; }
+
+@media (max-width: 640px) {
+  .wg-leisure-panel { top: auto; bottom: 10px; transform: translateX(-50%); max-height: 62vh; }
+  .wg-leisure-match { top: 64px; }
+  .wg-leisure-hint { bottom: 136px; font-size: 13px; }
+}

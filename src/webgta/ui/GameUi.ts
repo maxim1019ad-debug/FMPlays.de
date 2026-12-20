@@ -1702,6 +1702,11 @@ export class GameUi {
     this.hud.setCityLifeMarkers(markers);
   }
 
+  /** Freizeit-Orte (v7.9): Marker auf Minimap und großer Karte. */
+  setLeisureMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.hud.setLeisureMarkers(markers);
+  }
+
   setCityLifeTarget(x: number, z: number, active: boolean, color?: string): void {
     this.hud.setCityLifeTarget(x, z, active, color);
   }

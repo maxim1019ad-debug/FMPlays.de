@@ -28,6 +28,7 @@ import { STORY_CHAPTERS } from '../story/storyData';
 import { isStoryMissionId } from '../story/missions/storyMissionsData';
 import { isLandMissionId } from '../landstory/landStoryData';
 import type { MinigamePhoneItem } from '../minigames/minigamesData';
+import type { LeisurePhoneModel } from '../leisure/leisureData';
 import type { LandMissionId } from '../landstory/landStoryTypes';
 import {
   GANGS,
@@ -121,6 +122,8 @@ export interface PhoneMapModel {
   targetZ: number | null;
   missions: Array<{ id: string; title: string; x: number; z: number; done: boolean; active: boolean }>;
   jobs?: Array<{ id: string; title: string; x: number; z: number; color: string; active: boolean }>;
+  /** Freizeit-Orte (v7.9) auf der Handy-Karte. */
+  leisure?: Pick<LeisurePhoneModel, 'places'>;
   /** Fahndung für Kartenring und Banner (Hitze 0..1). */
   wanted?: { level: number; heat: number; inPursuit: boolean };
 }
@@ -178,6 +181,8 @@ export interface PhoneMissionModel {
   landStory?: ReturnType<typeof landStoryPhoneModel>;
   /** Freizeit-Mini-Spiele mit Rekorden (ab v4.4). */
   minigames?: MinigamePhoneItem[];
+  /** Freizeit-Orte & Fischsammlung (ab v7.9). */
+  leisure?: LeisurePhoneModel;
 }
 
 export interface PhoneCarCallResult {
@@ -1142,6 +1147,13 @@ export class PhoneUi {
       addMarker(job.x, job.z, race ? '⚑' : '◆', `${race ? 'Rennen' : 'Job'}: ${job.title}`, 'mission');
     }
     this.minimap.setJobMarkers(mapJobs.map((job) => ({ x: job.x, z: job.z, color: job.color, label: job.title })));
+    const leisurePlaces = model.leisure?.places ?? [];
+    this.minimap.setLeisureMarkers(leisurePlaces.map((place) => ({ x: place.x, z: place.z, color: place.color, label: place.title })));
+    if (show('leisure')) {
+      for (const place of leisurePlaces) {
+        addMarker(place.x, place.z, place.icon, `Freizeit: ${place.title}`, 'mission');
+      }
+    }
     if (show('homes')) {
       for (const def of SAFEHOUSES) {
         addMarker(def.doorX, def.doorZ, '⌂', `Wohnung: ${def.name}`, 'home');
@@ -1536,6 +1548,66 @@ export class PhoneUi {
       }
       mgCard.appendChild(mgList);
       wrap.appendChild(mgCard);
+    }
+
+    // Freizeit-Orte & Fischsammlung (ab v7.9): Angeln, Bolzplatz, Freibad/See, Kneipe.
+    if (model.leisure) {
+      const leisure = model.leisure;
+      const leisureCard = el('section', 'wg-phone-card wg-phone-card--leisure');
+      leisureCard.dataset.section = 'leisure';
+      leisureCard.appendChild(el('p', 'wg-phone-section-title', 'Freizeit: Orte & Fischsammlung'));
+      leisureCard.appendChild(
+        el(
+          'p',
+          'wg-phone-card__text',
+          'Angeln, Bolzplatz, Schwimmbad/See und Kneipe – ohne Mission etwas erleben.',
+        ),
+      );
+      const placeList = el('div', 'wg-phone-list');
+      for (const place of leisure.places) {
+        const row = el('div', 'wg-phone-row wg-phone-leisure');
+        row.dataset.leisurePlace = place.id;
+        const body = el('span', 'wg-phone-row__body');
+        body.append(
+          el('strong', 'wg-phone-row__title', `${place.icon} ${place.title}`),
+          el('span', 'wg-phone-row__sub', place.subtitle),
+        );
+        row.appendChild(body);
+        const wpBtn = el('button', 'wg-phone-btn wg-phone-btn--small', 'Wegpunkt');
+        wpBtn.type = 'button';
+        wpBtn.dataset.action = `leisure-waypoint-${place.id}`;
+        wpBtn.addEventListener('click', () => {
+          this.opts.onUiSound?.();
+          this.opts.onSetWaypoint?.(place.x, place.z, place.title);
+          this.close();
+        });
+        row.appendChild(wpBtn);
+        placeList.appendChild(row);
+      }
+      leisureCard.appendChild(placeList);
+      const fishTitle = el(
+        'p',
+        'wg-phone-section-title',
+        `Fischsammlung · ${leisure.fishCount} im Eimer · ${leisure.totalKg.toFixed(2)} kg · Wert $${leisure.fishValue}`,
+      );
+      leisureCard.appendChild(fishTitle);
+      if (leisure.recent.length === 0) {
+        leisureCard.appendChild(el('p', 'wg-phone-card__text', 'Noch keine Fische gefangen. Rute am Angelsteg kaufen und auswerfen.'));
+      } else {
+        const fishList = el('div', 'wg-phone-list');
+        for (const fish of leisure.recent) {
+          const row = el('div', 'wg-phone-row wg-phone-fish');
+          const body = el('span', 'wg-phone-row__body');
+          body.append(
+            el('strong', 'wg-phone-row__title', fish.name),
+            el('span', 'wg-phone-row__sub', `${fish.cm.toFixed(1)} cm · ${fish.kg.toFixed(2)} kg · Wert $${fish.price}`),
+          );
+          row.appendChild(body);
+          fishList.appendChild(row);
+        }
+        leisureCard.appendChild(fishList);
+      }
+      wrap.appendChild(leisureCard);
     }
 
     const active = el('section', 'wg-phone-card');

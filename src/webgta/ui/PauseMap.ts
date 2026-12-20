@@ -274,6 +274,7 @@ export class PauseMap {
       this.minimap.setSafehouses(model.safehouses);
       this.minimap.setGarages(model.garages);
       this.minimap.setJobMarkers(model.markers);
+      this.minimap.setLeisureMarkers(model.leisureMarkers ?? []);
       this.minimap.setPackages(model.packages);
       this.renderShiftJobs(model.shifts ?? []);
     }

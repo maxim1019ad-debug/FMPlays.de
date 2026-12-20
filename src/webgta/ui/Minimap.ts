@@ -115,6 +115,7 @@ export class Minimap {
   private jobTargetZ = 0;
   private jobTargetColor = '#5cffa8';
   private cityLifeMarkers: readonly { x: number; z: number; color: string; label: string }[] = [];
+  private leisureMarkers: readonly { x: number; z: number; color: string; label: string }[] = [];
   private cityLifeTargetActive = false;
   private cityLifeTargetX = 0;
   private cityLifeTargetZ = 0;
@@ -294,6 +295,12 @@ export class Minimap {
     this.dirty = true;
   }
 
+  /** Freizeit-Orte (v7.9): Angeln, Bolzplatz, Freibad/See, Kneipe (eigene Kartenebene). */
+  setLeisureMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.leisureMarkers = markers;
+    this.dirty = true;
+  }
+
   /** Stadtleben: aktives Event-Ziel (am Rand geklemmt). */
   setCityLifeTarget(x: number, z: number, active: boolean, color = '#ff5a5a'): void {
     if (
@@ -431,6 +438,9 @@ export class Minimap {
     }
     for (const marker of this.cityLifeMarkers) {
       push({ label: marker.label, x: marker.x, z: marker.z, category: 'collect', icon: '●', color: marker.color, sublabel: 'Sammeln / Event' });
+    }
+    for (const marker of this.leisureMarkers) {
+      push({ label: marker.label, x: marker.x, z: marker.z, category: 'leisure', icon: '⚽', color: marker.color, sublabel: 'Freizeit' });
     }
     this.packages.forEach((paket, index) => {
       push({ label: `Kiezpaket ${index + 1}`, x: paket.x, z: paket.z, category: 'collect', icon: '●', color: '#7dffb2', sublabel: 'Sammeln' });
@@ -852,6 +862,14 @@ export class Minimap {
       const gx = Math.max(margin, Math.min(size - margin, sx(this.gangTargetX)));
       const gy = Math.max(margin, Math.min(size - margin, sy(this.gangTargetZ)));
       this.drawDiamond(ctx, gx, gy, 5.8, this.gangTargetColor, 'rgba(16, 8, 2, 0.92)', 2.4);
+    }
+
+    // Freizeit-Orte (v7.9): Angeln, Bolzplatz, Schwimmbad/See, Kneipe.
+    for (const marker of this.filters.leisure ? this.leisureMarkers : []) {
+      const px = sx(marker.x);
+      const py = sy(marker.z);
+      if (px < 6 || py < 6 || px > size - 6 || py > size - 6) continue;
+      this.drawDiamond(ctx, px, py, 4.0, marker.color, 'rgba(10, 6, 20, 0.95)', 1.6);
     }
 
     // Stadtleben: Stunt-Rampen und Event-Orte (kleine Punkte)

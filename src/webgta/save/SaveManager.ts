@@ -157,6 +157,11 @@ import {
   type HeistSave,
 } from '../heists/heistData';
 import {
+  createDefaultLeisureSave,
+  sanitizeLeisureSave,
+  type LeisureSave,
+} from '../leisure/leisureData';
+import {
   createDefaultAuctionSave,
   sanitizeAuctionSave,
   type AuctionSave,
@@ -607,6 +612,8 @@ export interface GameSave {
   auction: AuctionSave;
   /** Werkstatt als eigener Betrieb (additiv, ab v7.5): Ausbau, Angestellter, Einnahmen, Leistungen. */
   workshopBusiness: WorkshopBusinessSave;
+  /** Freizeit-Orte (additiv, ab v7.9): Angelrute, Fischsammlung, Bolzplatz, Schwimmen, Kneipe. */
+  leisure: LeisureSave;
 }
 
 export type LoadStatus = 'ok' | 'missing' | 'corrupt' | 'version';
@@ -955,6 +962,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     heists: createDefaultHeistSave(),
     auction: createDefaultAuctionSave(),
     workshopBusiness: createDefaultWorkshopBusinessSave(),
+    leisure: createDefaultLeisureSave(),
   };
 }
 
@@ -1298,6 +1306,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   // Auktionshaus & Werkstatt-Betrieb (additiv, ab v7.5): alte Spielstände starten leer.
   const auction: AuctionSave = sanitizeAuctionSave(root.auction);
   const workshopBusiness: WorkshopBusinessSave = sanitizeWorkshopBusinessSave(root.workshopBusiness);
+  // Freizeit-Orte (additiv, ab v7.9): alte Spielstände starten ohne Rute und mit leerer Sammlung.
+  const leisure: LeisureSave = sanitizeLeisureSave(root.leisure);
 
   // Unbekannte Felder aus dem Spielstand erhalten (Pflicht-Migration / Vorwärtskompatibilität).
   return {
@@ -1349,6 +1359,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     heists,
     auction,
     workshopBusiness,
+    leisure,
   };
 }
 
@@ -1953,6 +1964,7 @@ export class SaveManager {
     this.current.races = createDefaultRacesSave();
     this.current.auction = createDefaultAuctionSave();
     this.current.workshopBusiness = createDefaultWorkshopBusinessSave();
+    this.current.leisure = createDefaultLeisureSave();
   }
 
   /** Garagen-Daten (gekauft + eingelagert) additiv aktualisieren. */
@@ -2295,6 +2307,11 @@ export class SaveManager {
   /** Werkstatt-Betrieb (ab v7.5) additiv aktualisieren (bereinigt wie beim Laden). */
   updateWorkshopBusiness(workshopBusiness: WorkshopBusinessSave): void {
     this.current.workshopBusiness = sanitizeWorkshopBusinessSave(workshopBusiness);
+  }
+
+  /** Freizeit-Orte (ab v7.9) additiv aktualisieren (bereinigt wie beim Laden). */
+  updateLeisure(leisure: LeisureSave): void {
+    this.current.leisure = sanitizeLeisureSave(leisure);
   }
 
   /** Schießstand-Ergebnis (Bestzeit, Trefferquote, Übungen) additiv aktualisieren (ab v5.7). */

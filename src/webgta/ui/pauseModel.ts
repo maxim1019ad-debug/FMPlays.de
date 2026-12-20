@@ -38,6 +38,8 @@ export interface PauseMapModel {
   safehouses: readonly { x: number; z: number; color: string; label: string; last: boolean }[];
   garages: readonly { x: number; z: number; color: string; label: string }[];
   markers: readonly PauseMapMarker[];
+  /** Freizeit-Orte (v7.9): eigene Kartenebene „Freizeit“. */
+  leisureMarkers?: readonly PauseMapMarker[];
   packages: readonly { x: number; z: number }[];
   taxi: readonly PauseTaxiDestination[];
   /** Schicht-Jobs (ab v6.2): feste Standorte und ob gerade eine Schicht läuft. */
