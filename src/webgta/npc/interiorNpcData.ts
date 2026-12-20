@@ -2015,6 +2015,86 @@ export const INTERIOR_NPCS: readonly InteriorNpcDef[] = [
       ]),
     }),
   },
+
+  /* ------------------------------------------ Kronenbank Altstadt (ab v9.9) */
+  {
+    id: 'in-bank-hermann',
+    interior: 'bank',
+    name: 'Hermann Roth',
+    role: 'Stammkunde am Bankschalter',
+    district: 'Altstadt · Kronenbank',
+    bio: 'Vergleicht Zinsen und kennt die Laufzeiten der Kronenbank auswendig.',
+    x: -4.5,
+    z: 1.5,
+    facing: 1.2,
+    pose: 'wait',
+    height: 1.76,
+    model: 0,
+    tint: 0xe8f1ff,
+    accent: 0x4f9fe0,
+    skin: 0xf0c3a0,
+    cloth: 0x24384f,
+    accessory: 'cap',
+    accentColor: 0x4f9fe0,
+    dialogue: dlg({
+      start: n('Ich warte hier auf meinen Kontoauszug. Willst du auch etwas über die Kronenbank wissen, bevor du zur Theke gehst?', [
+        ['Was gibt es für Konten?', 'story'],
+        ['Wie läuft ein Kredit?', 'rumor'],
+        ['Hast du einen Tipp?', 'hint'],
+      ]),
+      story: n('Es gibt das Girokonto für den Alltag, ein Sparkonto mit kleinem Tageszins und den Tresor für Bargeld, das sicher liegen soll.', [
+        ['Und der Kredit?', 'rumor'],
+        ['Zurück zum Anfang.', 'start'],
+      ]),
+      rumor: n('Ein Kredit hat eine feste Laufzeit. Wer die Rate nicht zahlt, bekommt erst eine Mahnung, dann höhere Zinsen und am Ende wird ein Auto gepfändet.', [
+        ['Gibt es einen Tipp?', 'hint'],
+        ['Zurück zum Anfang.', 'start'],
+      ]),
+      hint: n('Öffne im Handy die Bank-App oder sprich an der Theke. Der Tresorraum ist rechts durch die Tür, dort liegt dein Bargeld sicher.', [
+        ['Danke, Hermann.', 'story'],
+        ['Bis später.', 'start'],
+      ]),
+    }),
+  },
+  {
+    id: 'in-bank-gerda',
+    interior: 'bank',
+    name: 'Gerda Sommer',
+    role: 'Hausverwalterin auf Immobiliensuche',
+    district: 'Altstadt · Kronenbank',
+    bio: 'Verwaltet Häuser in der Altstadt und prüft Angebote für Ladenlokale und Garagen.',
+    x: 2.6,
+    z: 2.4,
+    facing: -2.2,
+    pose: 'guest',
+    height: 1.66,
+    model: 1,
+    tint: 0xf2e8d8,
+    accent: 0x4f9fe0,
+    skin: 0xe0b089,
+    cloth: 0x5a3a4a,
+    accessory: 'bag',
+    accentColor: 0x4f9fe0,
+    dialogue: dlg({
+      start: n('Ich schaue mir gerade Immobilienangebote der Bank an. Möchtest du wissen, wie man mit Miete Geld verdient?', [
+        ['Welche Immobilien gibt es?', 'story'],
+        ['Lohnt sich Renovierung?', 'rumor'],
+        ['Hast du einen Tipp?', 'hint'],
+      ]),
+      story: n('Die Bank verkauft ein Ladenlokal in der Altstadt, eine Garage am Eisenkai und einen Baugrund im Lindenpark. Jeden Spieltag kommt Miete aufs Girokonto.', [
+        ['Und die Renovierung?', 'rumor'],
+        ['Zurück zum Anfang.', 'start'],
+      ]),
+      rumor: n('Eine Renovierung kostet Geld, hebt aber die Miete und die Auslastung. In guter Lage ist die Auslastung höher als am Stadtrand, also lohnt sich der Blick auf die Zahlen.', [
+        ['Hast du einen Tipp?', 'hint'],
+        ['Zurück zum Anfang.', 'start'],
+      ]),
+      hint: n('Kauf erst eine günstige Garage oder den Baugrund, dann renoviere in Ruhe. Alles findest du im Handy unter Bank bei Immobilien.', [
+        ['Danke, Gerda.', 'story'],
+        ['Bis später.', 'start'],
+      ]),
+    }),
+  },
 ];
 
 export const INTERIOR_NPCS_BY_ID: Readonly<Record<string, InteriorNpcDef>> = Object.fromEntries(

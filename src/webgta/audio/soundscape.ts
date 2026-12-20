@@ -241,6 +241,7 @@ export function placeAt(
         return 'shop';
       case 'lobby':
       case 'autohaus':
+      case 'bank':
         return 'lobby';
       case 'restaurant':
         return 'restaurant';

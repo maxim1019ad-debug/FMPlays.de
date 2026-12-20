@@ -22,6 +22,7 @@ import { NPCS, getNpcById } from '../npc/npcData';
 import { renderCareerPhoneApp } from '../career/CareerUi';
 import { renderDailyPhoneApp } from '../daily/dailyPhoneUi';
 import { renderHomePhoneApp, type HomePhoneAction, type HomePhoneResult } from '../gameplay/homeLifePhoneUi';
+import { renderBankPhoneApp, type BankPhoneAction, type BankPhoneResult } from '../bank/bankPhoneUi';
 import type { CollectionMapArea } from '../collections/collectionData';
 import { searchRadiusForLevel } from '../police/gtaSearch';
 import { VEHICLE_SPECS } from '../vehicle/vehicleData';
@@ -343,6 +344,8 @@ export interface PhoneUiOptions {
   onPoliceAction?(action: PhonePoliceAction): { ok: boolean; message?: string } | void;
   /** Handy-App „Wohnung“ (ab v9.3): Miete zahlen, Zuhause wählen, Umzug, Alarmanlage. */
   onHomeAction?(action: HomePhoneAction): HomePhoneResult;
+  /** Handy-App „Bank“ (ab v9.9): Konten, Kredit, Immobilien. */
+  onBankAction?(action: BankPhoneAction): BankPhoneResult;
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(
@@ -648,6 +651,15 @@ export class PhoneUi {
     this.root.parentElement?.classList.add('wg-phone-open');
     this.syncFromSave(true);
     this.updateGangMap();
+    this.render();
+  }
+
+  /** Öffnet eine bestimmte App (z. B. Bank am Bankschalter). */
+  openApp(app: PhoneAppId): void {
+    if (this.disposed) return;
+    if (!this.open) this.openPhone();
+    this.app = app;
+    this.openThread = null;
     this.render();
   }
 
@@ -3121,13 +3133,20 @@ export class PhoneUi {
   private renderBankApp(): HTMLElement {
     const wrap = el('div', 'wg-phone-bank');
     const save: GameSave = this.save.state;
-    const card = el('section', 'wg-phone-card wg-phone-card--bank');
-    card.appendChild(el('p', 'wg-phone-section-title', 'Konto · Bargeld'));
-    card.appendChild(el('strong', 'wg-phone-bank__cash', formatPhoneCash(save.player.cash)));
-    card.appendChild(
-      el('p', 'wg-phone-card__meta', `Kiezpakete: ${save.pickups.collected.length} · Missionen: ${save.missions.completed.length}`),
+    wrap.appendChild(
+      el(
+        'p',
+        'wg-phone-card__meta',
+        `Kiezpakete: ${save.pickups.collected.length} · Missionen: ${save.missions.completed.length}`,
+      ),
     );
-    wrap.appendChild(card);
+    wrap.appendChild(
+      renderBankPhoneApp(this.save.state, (action) => {
+        const result = this.opts.onBankAction?.(action) ?? { ok: false, message: 'Nicht verfügbar' };
+        if (result.ok) this.render();
+        return result;
+      }),
+    );
 
     // Überweisungen an Story-Figuren (ab v5.3).
     const transferCard = el('section', 'wg-phone-card wg-phone-card--transfer');

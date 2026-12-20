@@ -201,6 +201,21 @@ import {
   type HomeLifeSave,
 } from './gameplay/homeLifeData';
 import type { HomePhoneAction, HomePhoneResult } from './gameplay/homeLifePhoneUi';
+import {
+  PROPERTY_BY_ID,
+  buyProperty,
+  loanLimit,
+  ownedPropertyIds,
+  payLoanRate,
+  renovateProperty,
+  settleBankDay,
+  settleLoanEarly,
+  setLoanAutoPay,
+  takeLoan,
+  transferBankMoney,
+  type BankActionResult,
+} from './bank/bankData';
+import type { BankPhoneAction, BankPhoneResult } from './bank/bankPhoneUi';
 import { GARAGES, garageGate, taxiPriceForDistance } from './gameplay/garageData';
 import { outfitById, type OutfitId } from './player/outfits';
 import { AppearanceSystem, type AppearanceShopKind } from './appearance/AppearanceSystem';
@@ -1225,6 +1240,7 @@ async function boot(): Promise<void> {
       dailyRecord('bikeMeters', whole);
     }
     homeDayTick();
+    bankDayTick();
   };
   resetDailyTracking();
 
@@ -1347,6 +1363,149 @@ async function boot(): Promise<void> {
       return { ok: true, message: res.message };
     }
     return { ok: false, message: 'Unbekannte Aktion' };
+  };
+
+  // ---------------------------------------------------------------- Bank, Kredit, Immobilien (v9.9)
+  let bankDayProcessed = 0;
+
+  /** Übernimmt Ergebnis einer Bank-Aktion: Bargeld, Spielstand, Umsatz und Meldung. */
+  const applyBankResult = (res: BankActionResult, label: string): BankPhoneResult => {
+    if (!res.ok) return { ok: false, message: res.message };
+    const delta = res.cash - player.controller.cash;
+    if (delta !== 0) {
+      player.controller.addCash(delta);
+      save.updatePlayer({ cash: player.controller.cash });
+    }
+    save.updateBank(res.bank);
+    save.save('bank');
+    if (delta !== 0) bus.emit('onCashTransaction', { label, amount: delta, kind: 'other' });
+    bus.emit('onNotification', { text: res.message, tone: res.ok ? 'success' : 'info', durationMs: 3600 });
+    ui?.phoneUi?.refresh();
+    return { ok: true, message: res.message };
+  };
+
+  /** Aktionen aus der Handy-App „Bank“ (Konten, Kredit, Immobilien). */
+  const handleBankAction = (action: BankPhoneAction): BankPhoneResult => {
+    const day = currentDay();
+    const cash = player.controller.cash;
+    const bank = save.state.bank;
+    if (action.type === 'transfer') {
+      const res = transferBankMoney(bank, cash, action.from, action.to, action.amount);
+      return applyBankResult(res, `Bank: ${Math.round(action.amount)} $ umgebucht`);
+    }
+    if (action.type === 'takeLoan') {
+      const limit = loanLimit({
+        storyBeats: save.state.story.completedBeats.length,
+        missionsCompleted: save.state.missions.completed.length,
+        vehicles: save.state.garage.owned,
+        properties: ownedPropertyIds(bank),
+      });
+      const res = takeLoan(bank, cash, action.amount, { day, limit, autoPay: action.autoPay });
+      return applyBankResult(res, 'Kredit aufgenommen');
+    }
+    if (action.type === 'toggleAutoPay') {
+      const res = setLoanAutoPay(bank, cash, action.autoPay);
+      return applyBankResult(res, 'Kreditrate');
+    }
+    if (action.type === 'payRate') {
+      const res = payLoanRate(bank, cash);
+      return applyBankResult(res, 'Kreditrate');
+    }
+    if (action.type === 'settleLoan') {
+      const res = settleLoanEarly(bank, cash);
+      return applyBankResult(res, 'Kredit abgelöst');
+    }
+    if (action.type === 'buyProperty') {
+      const res = buyProperty(bank, cash, action.id, day);
+      return applyBankResult(res, 'Immobilie gekauft');
+    }
+    if (action.type === 'renovate') {
+      const res = renovateProperty(bank, cash, action.id);
+      return applyBankResult(res, 'Renovierung');
+    }
+    return { ok: false, message: 'Unbekannte Aktion' };
+  };
+
+  /** Tageswechsel: Sparkonto-Zinsen, Kreditrate (auto oder offen), Mahnung/Zins/Pfändung/Konkurs, Miete. */
+  const bankDayTick = (): void => {
+    const day = currentDay();
+    if (bankDayProcessed === day) return;
+    bankDayProcessed = day;
+    const res = settleBankDay(save.state.bank, {
+      day,
+      cash: player.controller.cash,
+      garage: save.state.garage.owned,
+    });
+    if (!res.changed) return;
+    if (res.cash !== player.controller.cash) {
+      player.controller.addCash(res.cash - player.controller.cash);
+      save.updatePlayer({ cash: player.controller.cash });
+    }
+    save.updateBank(res.bank);
+    if (res.garage.join('|') !== save.state.garage.owned.join('|')) {
+      save.updateGarage({ owned: res.garage });
+    }
+
+    let interest = 0;
+    let rent = 0;
+    let autoPaid = 0;
+    const rentNames: string[] = [];
+    for (const ev of res.events) {
+      if (ev.type === 'interest') {
+        interest += ev.amount;
+      } else if (ev.type === 'rent') {
+        rent += ev.amount;
+        const name = PROPERTY_BY_ID[ev.id].name;
+        if (!rentNames.includes(name)) rentNames.push(name);
+      } else if (ev.type === 'installment-paid' && ev.auto) {
+        autoPaid += ev.amount;
+      } else if (ev.type === 'mahnung') {
+        bus.emit('onNotification', {
+          text: `Mahnung Kredit: Rate ${ev.due} $ offen, ${ev.fee} $ Mahngebühr. Zahle im Handy unter „Bank“.`,
+          tone: 'warning',
+          durationMs: 5200,
+        });
+      } else if (ev.type === 'mahnung-erhoeht') {
+        bus.emit('onNotification', {
+          text: `Kredit weiter offen (${ev.balance} $): ab jetzt doppelter Zins pro Spieltag.`,
+          tone: 'warning',
+          durationMs: 5200,
+        });
+      } else if (ev.type === 'repossessed') {
+        bus.emit('onNotification', {
+          text: `Pfändung: ${VEHICLE_SPECS[ev.specId]?.name ?? ev.specId} wurde abgeholt. ${ev.credited} $ wurden auf die Kreditsschuld angerechnet.`,
+          tone: 'warning',
+          durationMs: 6000,
+        });
+      } else if (ev.type === 'bankruptcy') {
+        bus.emit('onNotification', {
+          text: `Konkurs: Kredit erlassen, ${ev.startCash} $ Startgeld gutgeschrieben. Bis Spieltag ${ev.blockedUntilDay} kein neuer Kredit. Deine Wohnung bleibt.`,
+          tone: 'warning',
+          durationMs: 6500,
+        });
+        if (ev.startCash > 0) {
+          bus.emit('onCashTransaction', { label: 'Startgeld nach Konkurs', amount: ev.startCash, kind: 'reward' });
+        }
+      } else if (ev.type === 'loan-cleared' && ev.reason === 'paid') {
+        bus.emit('onNotification', { text: 'Kredit vollständig zurückgezahlt. Du bist schuldenfrei.', tone: 'success', durationMs: 4200 });
+      } else if (ev.type === 'loan-cleared' && ev.reason === 'repossessed') {
+        bus.emit('onNotification', { text: 'Kredit durch die Pfändung getilgt. Du bist schuldenfrei.', tone: 'info', durationMs: 4200 });
+      }
+    }
+    if (interest > 0) {
+      bus.emit('onNotification', { text: `Sparkonto-Zinsen: +${interest} $ (Spieltag ${day}).`, tone: 'success', durationMs: 3200 });
+    }
+    if (rent > 0) {
+      const names = rentNames.join(', ');
+      bus.emit('onNotification', { text: `Mieteinnahmen: +${rent} $ von ${names}.`, tone: 'success', durationMs: 4200 });
+      bus.emit('onCashTransaction', { label: `Miete: ${names}`, amount: rent, kind: 'reward' });
+    }
+    if (autoPaid > 0) {
+      bus.emit('onNotification', { text: `Kreditrate automatisch abgebucht: −${autoPaid} $.`, tone: 'info', durationMs: 3200 });
+      bus.emit('onCashTransaction', { label: 'Kreditrate (automatisch)', amount: -autoPaid, kind: 'other' });
+    }
+    save.save('bank');
+    ui?.phoneUi?.refresh();
   };
 
   let lastEmittedHour = Math.floor(hours);
@@ -3753,6 +3912,7 @@ async function boot(): Promise<void> {
     getPhonePoliceModel: () => dailyPolice?.getPhoneModel() ?? null,
     onPhonePoliceAction: (action) => dailyPolice?.handlePhoneAction(action) ?? { ok: false, message: 'Nicht verfügbar.' },
     onHomeAction: (action) => handleHomeAction(action),
+    onBankAction: (action) => handleBankAction(action),
     onPhoneTransfer: (recipientId, recipientName, amount) => {
       const safeAmount = Math.round(Number.isFinite(amount) ? amount : 0);
       if (safeAmount < 1 || safeAmount > save.state.player.cash) {
@@ -4475,6 +4635,10 @@ async function boot(): Promise<void> {
     },
     openPhoneApp: () => {
       ui?.openPhone();
+    },
+    // Bankfiliale (v9.9): Schalter öffnet die Handy-App „Bank“.
+    onBankCounter: () => {
+      ui?.openPhoneApp('bank');
     },
     getDay: () => currentDay(),
     onRangeResult: (state) => tournaments?.recordShootingAttempt(state),

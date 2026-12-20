@@ -60,6 +60,11 @@ import {
   type HomeLifeSave,
 } from '../gameplay/homeLifeData';
 import {
+  createDefaultBankSave,
+  sanitizeBankSave,
+  type BankSave,
+} from '../bank/bankData';
+import {
   createDefaultGaragesSave,
   isGarageId,
   sanitizeGaragesSave,
@@ -750,6 +755,8 @@ export interface GameSave {
   furniture: FurnitureSave;
   /** Wohnungsalltag (additiv, ab v9.3): Miete, Alarmanlage, Tempo-Bonus, Nachbarn. */
   homeLife: HomeLifeSave;
+  /** Bank, Kredit und Immobilien (additiv, ab v9.9): Sparkonto, Tresor, Kredit, Miete. */
+  bank: BankSave;
   /** NPC-Gespräche (additiv, fehlt in alten Spielständen). */
   npcs: NpcSave;
   /** Nebenjobs, Rennen und Heist "Neon-Bank": Fortschritt, Bestzeiten, aktiver Job (additiv, ab v2.6). */
@@ -831,6 +838,7 @@ export type SaveReason =
   | 'settings'
   | 'story'
   | 'safehouse'
+  | 'bank'
   | 'phone'
   | 'airwater';
 
@@ -1187,6 +1195,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     safehouses: { owned: [], last: null },
     furniture: createDefaultFurnitureSave(),
     homeLife: createDefaultHomeLifeSave(),
+    bank: createDefaultBankSave(),
     npcs: { met: [], completed: [], gifts: [] },
     jobs: createDefaultJobsSave(),
     jobs2: createDefaultJobs2Save(),
@@ -1502,6 +1511,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const furniture: FurnitureSave = sanitizeFurnitureSave(root.furniture);
   // Wohnungsalltag (additiv, ab v9.3): alte Spielstände starten ohne Miete/Alarm.
   const homeLife: HomeLifeSave = sanitizeHomeLifeSave(root.homeLife);
+  // Bank, Kredit und Immobilien (additiv, ab v9.9): alte Spielstände starten mit leeren Konten.
+  const bank: BankSave = sanitizeBankSave(root.bank);
 
   // NPC-Gespräche (additiv): alte Spielstände ohne npcs bekommen leere Listen.
   const npcsRaw = asRecord(root.npcs);
@@ -1624,6 +1635,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     safehouses,
     furniture,
     homeLife,
+    bank,
     npcs,
     jobs,
     jobs2,
@@ -2265,6 +2277,7 @@ export class SaveManager {
     this.current.sideMissions = createDefaultSideMissionsSave();
     this.current.dailyTasks = createDefaultDailyTasksSave();
     this.current.homeLife = createDefaultHomeLifeSave();
+    this.current.bank = createDefaultBankSave();
     this.current.businesses = createDefaultBusinessSave();
     this.current.shootingRange = createDefaultShootingRangeSave();
     this.current.career = createDefaultCareerSave();
@@ -2483,6 +2496,15 @@ export class SaveManager {
 
   get homeLife(): Readonly<HomeLifeSave> {
     return this.current.homeLife;
+  }
+
+  /** Bank, Kredit und Immobilien additiv aktualisieren (ab v9.9). */
+  updateBank(bank: BankSave): void {
+    this.current.bank = sanitizeBankSave(bank);
+  }
+
+  get bank(): Readonly<BankSave> {
+    return this.current.bank;
   }
 
   /** Besitzliste der Wohnungen ersetzen (Rauswurf, Umzug) und letzte Wohnung prüfen. */

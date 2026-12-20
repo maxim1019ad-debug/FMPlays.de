@@ -30,7 +30,8 @@ export type InteriorId =
   | 'landBarn'
   | 'landInn'
   | 'landRast'
-  | 'airportTerminal';
+  | 'airportTerminal'
+  | 'bank';
 
 export type InteriorTheme =
   | 'garage'
@@ -56,7 +57,8 @@ export type InteriorTheme =
   | 'barn'
   | 'inn'
   | 'rasthof'
-  | 'airport';
+  | 'airport'
+  | 'bank';
 
 export interface InteriorDef {
   id: InteriorId;
@@ -80,6 +82,8 @@ export interface InteriorDef {
   autohaus?: boolean;
   /** Öffnet an der Theke das Flughafen-Panel (Flugschule, Hangar, Herausforderungen, ab v3.7). */
   flightSchool?: boolean;
+  /** Öffnet am Schalter die Handy-App „Bank“ (Konten, Kredit, Immobilien, ab v9.9). */
+  bankBranch?: boolean;
   /** Öffnet an der Theke das Freizeit-Mini-Spiel (ab v4.4). */
   minigame?: 'bowling' | 'darts' | 'billiards' | 'arcade';
   /** Öffnet an der Theke Bekleidungsgeschäft bzw. Friseur (ab v5.6). */
@@ -572,6 +576,26 @@ export const INTERIORS: readonly InteriorDef[] = [
     width: 22,
     depth: 15,
     height: 4.8,
+  },
+  {
+    id: 'bank',
+    name: 'Kronenbank Altstadt',
+    shortName: 'Bank',
+    district: 'Altstadt · Kronenviertel',
+    doorX: -118.5,
+    doorZ: -743.5,
+    doorYaw: 0,
+    radius: 3.4,
+    color: 0x2f6fb3,
+    accent: '#4f9fe0',
+    bankBranch: true,
+    npcName: 'Frau Albrecht',
+    npcRole: 'Bankberaterin',
+    npcLine: '„Willkommen in der Kronenbank. Konten, Kredit und Immobilien gibt es am Schalter, der Tresorraum ist rechts.“',
+    theme: 'bank',
+    width: 22,
+    depth: 16,
+    height: 4.4,
   },
 ];
 

@@ -189,6 +189,8 @@ export interface GameUiOptions {
   onPhonePoliceAction?(action: import('../phone/PhoneUi').PhonePoliceAction): { ok: boolean; message?: string } | void;
   /** Handy-App „Wohnung“ (ab v9.3): Miete zahlen, Zuhause wählen, Umzug, Alarmanlage. */
   onHomeAction?(action: import('../gameplay/homeLifePhoneUi').HomePhoneAction): import('../gameplay/homeLifePhoneUi').HomePhoneResult;
+  /** Handy-App „Bank“ (ab v9.9): Konten, Kredit, Immobilien. */
+  onBankAction?(action: import('../bank/bankPhoneUi').BankPhoneAction): import('../bank/bankPhoneUi').BankPhoneResult;
   /** Handy-Missionen-App: Kapitel wiederholen bzw. laufende Story-Mission abbrechen. */
   onReplayChapter?(chapterIndex: number): void;
   onCancelStoryMission?(): void;
@@ -649,6 +651,7 @@ export class GameUi {
       getPoliceDailyModel: () => options.getPhonePoliceModel?.() ?? null,
       onPoliceAction: (action) => options.onPhonePoliceAction?.(action),
       onHomeAction: (action) => options.onHomeAction?.(action) ?? { ok: false, message: 'Nicht verfügbar' },
+      onBankAction: (action) => options.onBankAction?.(action) ?? { ok: false, message: 'Nicht verfügbar' },
       onReplayChapter: (chapterIndex) => options.onReplayChapter?.(chapterIndex),
       onCancelStoryMission: () => options.onCancelStoryMission?.(),
       onStartLandMission: (missionId) => options.onStartLandMission?.(missionId),
@@ -1048,6 +1051,13 @@ export class GameUi {
     this.touch.setVisible(false);
     this.hud.setAiming(false);
     this.phone.openPhone();
+  }
+
+  /** Handy öffnen und direkt eine App zeigen (z. B. „bank“ am Bankschalter). */
+  openPhoneApp(app: import('../phone/phoneState').PhoneAppId): void {
+    if (!this.phone || !this.playing) return;
+    if (!this.phone.isOpen()) this.openPhone();
+    this.phone.openApp(app);
   }
 
   private handlePhoneClosed(): void {

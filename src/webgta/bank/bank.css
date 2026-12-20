@@ -1,0 +1,212 @@
+/* Handy-App „Bank“ (v9.9): Konten, Kredit, Immobilien */
+.wg-bankapp {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 4px 2px 10px;
+}
+
+.wg-bankapp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 14px;
+  background: rgba(14, 22, 34, 0.92);
+  border: 1px solid rgba(92, 255, 168, 0.28);
+}
+
+.wg-bankapp-card.is-warn {
+  border-color: rgba(255, 138, 61, 0.65);
+}
+
+.wg-bankapp-head {
+  border-color: rgba(92, 255, 168, 0.55);
+}
+
+.wg-bankapp-section-title {
+  margin: 0;
+  font-size: 0.82rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #5cffa8;
+}
+
+.wg-bankapp-subtitle {
+  margin: 0;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #dbe9ff;
+}
+
+.wg-bankapp-meta {
+  margin: 0;
+  font-size: 0.76rem;
+  line-height: 1.4;
+  color: #9fb4d0;
+}
+
+.wg-bankapp-warn {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: #ffb36b;
+  font-weight: 600;
+}
+
+.wg-bankapp-due {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: #ffd23f;
+  font-weight: 700;
+}
+
+.wg-bankapp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wg-bankapp-name {
+  font-size: 0.9rem;
+  color: #f2f7ff;
+}
+
+.wg-bankapp-value {
+  font-size: 0.95rem;
+  color: #5cffa8;
+  white-space: nowrap;
+}
+
+.wg-bankapp-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  background: rgba(92, 255, 168, 0.16);
+  color: #5cffa8;
+  white-space: nowrap;
+}
+
+.wg-bankapp-accounts {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wg-bankapp-account {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.wg-bankapp-transfer {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+}
+
+.wg-bankapp-input {
+  width: 100%;
+  min-height: 38px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(159, 180, 208, 0.4);
+  background: rgba(6, 12, 20, 0.85);
+  color: #f2f7ff;
+  font-size: 0.9rem;
+}
+
+.wg-bankapp-check {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.76rem;
+  line-height: 1.35;
+  color: #cfe0f5;
+}
+
+.wg-bankapp-check input {
+  margin-top: 2px;
+  flex: 0 0 auto;
+}
+
+.wg-bankapp-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wg-bankapp-btn {
+  min-height: 38px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(159, 180, 208, 0.45);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f2f7ff;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.wg-bankapp-btn.is-primary {
+  background: rgba(92, 255, 168, 0.2);
+  border-color: rgba(92, 255, 168, 0.7);
+  color: #d6ffe9;
+}
+
+.wg-bankapp-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.wg-bankapp-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wg-bankapp-fact {
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.06);
+  font-size: 0.72rem;
+  color: #dbe9ff;
+}
+
+.wg-bankapp-property {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(159, 180, 208, 0.2);
+}
+
+.wg-bankapp-property.is-owned {
+  border-color: rgba(92, 255, 168, 0.4);
+}
+
+.wg-bankapp__status {
+  margin: 0;
+  min-height: 1.2em;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: #9fb4d0;
+}
+
+.wg-bankapp__status.is-ok {
+  color: #5cffa8;
+}
+
+.wg-bankapp__status.is-warn {
+  color: #ff8a3d;
+}

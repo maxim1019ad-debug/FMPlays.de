@@ -197,6 +197,8 @@ export interface InteriorsOptions {
   onRangeResult?: (state: ShootingRangeState) => void;
   /** Gewonnene Pokale (werden in der Wohnung ausgestellt, ab v9.6). */
   getTrophies?: () => readonly string[];
+  /** Bankfiliale (ab v9.9): Schalter öffnet die Handy-App „Bank“. */
+  onBankCounter?: () => void;
 }
 
 interface RoomPalette {
@@ -292,6 +294,10 @@ const PALETTES: Readonly<Record<InteriorTheme, RoomPalette>> = {
   airport: {
     floor: 0xc9d1d8, wall: 0xe6ecf2, ceiling: 0xf2f6fa, accent: 0x35d7ff,
     counter: 0x24425c, counterTop: 0x35d7ff, light: 0xf4fbff, uniform: 0x1f4a78, skin: 0xe2b592, tile: true,
+  },
+  bank: {
+    floor: 0x8f9aa3, wall: 0xd4dbe0, ceiling: 0xeef2f5, accent: 0x4f9fe0,
+    counter: 0x24384f, counterTop: 0xd9b36b, light: 0xfff6e2, uniform: 0x1f3a5f, skin: 0xe0b089, tile: true,
   },
   bowling: {
     floor: 0x2a1a2e, wall: 0x241430, ceiling: 0x160c1e, accent: 0xff4fd8,
@@ -1517,6 +1523,84 @@ function buildRoom(def: InteriorDef): BuiltInterior {
       scene.add(innSign);
       break;
     }
+    case 'bank': {
+      // Kronenbank Altstadt (ab v9.9): Schalter mit Glasfenstern, Kasse, Bank-Schild und begehbarer Tresorraum.
+      const glassMat = new THREE.MeshStandardMaterial({
+        color: 0xbfe6ff,
+        roughness: 0.12,
+        metalness: 0.1,
+        transparent: true,
+        opacity: 0.28,
+      });
+      for (const gx of [-1.5, 0, 1.5]) {
+        addBox(scene, 1.25, 1.1, 0.05, gx, 1.72, counterZ - 0.02, glassMat);
+        addBox(scene, 0.06, 1.25, 0.1, gx - 0.66, 1.7, counterZ, accentMat);
+        addBox(scene, 0.06, 1.25, 0.1, gx + 0.66, 1.7, counterZ, accentMat);
+      }
+      addBox(scene, 4.9, 0.08, 0.12, 0, 2.34, counterZ, accentMat);
+      // Kasse, Monitor und Formulare auf der Theke
+      addBox(scene, 0.55, 0.38, 0.45, 1.3, 1.31, counterZ, darkMat);
+      addBox(scene, 0.36, 0.26, 0.04, 1.3, 1.62, counterZ - 0.1, new THREE.MeshBasicMaterial({ color: 0x5cffa8, toneMapped: false }));
+      addBox(scene, 0.6, 0.04, 0.42, -1.3, 1.14, counterZ, standard(0xf4f1ea, 0.8, 0.0));
+      const bankTex = makeTextTexture(
+        [
+          { text: 'KRONENBANK ALTSTADT', size: 46, color: '#f2f7ff' },
+          { text: 'Konten · Kredit · Immobilien · Tresorraum rechts', size: 25, color: '#4f9fe0', weight: 700 },
+        ],
+        { width: 720, height: 160, bg: 'rgba(10, 20, 34, 0.94)', border: '#4f9fe0' },
+      );
+      const bankSign = new THREE.Mesh(new THREE.PlaneGeometry(4.6, 1.05), new THREE.MeshBasicMaterial({ map: bankTex, toneMapped: false }));
+      bankSign.position.set(0, h - 0.62, -halfD + 0.14);
+      scene.add(bankSign);
+
+      // Tresorraum vorne rechts: Trennwände mit Türöffnung (z 1,6 bis 3,2), Stahltür, Schließfächer, Geldstapel.
+      const vaultX0 = 5.5;
+      const vaultMat = standard(0x7d8790, 0.85, 0.05);
+      const wallH = Math.min(3.4, h - 0.6);
+      addProp(0.2, wallH, 1.1, vaultX0, 1.05, vaultMat);
+      addProp(0.2, wallH, 4.8, vaultX0, 5.6, vaultMat);
+      addProp((halfW - vaultX0), wallH, 0.2, (vaultX0 + halfW) / 2, 0.5, vaultMat);
+      const vaultTex = makeTextTexture([{ text: 'TRESORRAUM', size: 52, color: '#ffffff' }], {
+        width: 360,
+        height: 80,
+        bg: 'rgba(10, 16, 26, 0.95)',
+        border: '#4f9fe0',
+      });
+      const vaultSign = new THREE.Mesh(new THREE.PlaneGeometry(1.4, 0.32), new THREE.MeshBasicMaterial({ map: vaultTex, toneMapped: false }));
+      vaultSign.position.set(vaultX0 - 0.12, 2.75, 2.4);
+      vaultSign.rotation.y = -Math.PI / 2;
+      scene.add(vaultSign);
+      // Stahltür an der rechten Wand des Tresorraums
+      const steelMat = standard(0x6b7680, 0.3, 0.8);
+      const doorDisc = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 0.18, 28), steelMat);
+      doorDisc.rotation.z = Math.PI / 2;
+      doorDisc.position.set(halfW - 0.12, 1.55, 5.5);
+      scene.add(doorDisc);
+      const doorRing = new THREE.Mesh(new THREE.TorusGeometry(1.16, 0.07, 10, 28), counterTopMat);
+      doorRing.rotation.y = Math.PI / 2;
+      doorRing.position.set(halfW - 0.22, 1.55, 5.5);
+      scene.add(doorRing);
+      const wheel = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.08, 20), counterTopMat);
+      wheel.rotation.z = Math.PI / 2;
+      wheel.position.set(halfW - 0.26, 1.55, 5.5);
+      scene.add(wheel);
+      addBox(scene, 0.06, 0.06, 0.9, halfW - 0.3, 1.55, 5.5, darkMat);
+      addBox(scene, 0.06, 0.9, 0.06, halfW - 0.3, 1.55, 5.5, darkMat);
+      // Schließfächer an der Rückwand des Tresorraums (z = 0,5)
+      addProp(4.0, 2.2, 0.45, 8.5, 1.0, standard(0x39424c, 0.6, 0.4));
+      for (let row = 0; row < 4; row += 1) {
+        for (let col = 0; col < 4; col += 1) {
+          addBox(scene, 0.82, 0.4, 0.05, 6.98 + col * 1.0, 0.42 + row * 0.52, 1.27, metalMat);
+          addBox(scene, 0.12, 0.12, 0.06, 6.98 + col * 1.0 + 0.22, 0.42 + row * 0.52, 1.3, counterTopMat);
+        }
+      }
+      // Geldstapel auf Paletten
+      const cashMat = standard(0x2f7a4a, 0.7, 0.05);
+      addProp(1.1, 0.55, 0.85, 9.0, 6.9, cashMat);
+      addProp(0.9, 0.45, 0.7, 9.0, 6.9, standard(0x3a8f5c, 0.7, 0.05), 0.78, false);
+      addBox(scene, 1.0, 0.06, 0.05, 9.0, 0.6, 7.06, counterTopMat);
+      break;
+    }
     case 'rasthof': {
       // Raststätten-Shop: Regale, Kaffeemaschine, Kühlbox, Kasse
       const shelfMat = standard(0xe4e8ea, 0.6, 0.1);
@@ -2637,7 +2721,8 @@ export class Interiors {
       def.flightSchool === true ||
       def.minigame !== undefined ||
       def.appearanceShop !== undefined ||
-      def.furnitureStore === true;
+      def.furnitureStore === true ||
+      def.bankBranch === true;
 
     if (!panelOpen) {
       // NPC-Dialog nur, wenn weder Theke noch Ausgang gerade E brauchen.
@@ -2661,6 +2746,10 @@ export class Interiors {
             ? touch
               ? 'Flughafen öffnen'
               : 'E: Flughafen (Flugschule, Hangar, Herausforderungen)'
+            : def.bankBranch
+            ? touch
+              ? 'Bankschalter'
+              : 'E: Bankschalter (Konten, Kredit, Immobilien)'
             : def.furnitureStore
             ? touch
               ? 'Möbelkatalog'
@@ -2726,6 +2815,10 @@ export class Interiors {
   }
 
   private openCounter(def: InteriorDef): void {
+    if (def.bankBranch) {
+      this.opts.onBankCounter?.();
+      return;
+    }
     if (def.furnitureStore) {
       this.openFurniturePanel('store');
       return;
