@@ -25,6 +25,8 @@ export const STORY_CHAPTER_ANCHORS: readonly StoryChapterAnchor[] = [
   { x: 150, z: -662, label: 'Polizeiwache Altstadt' },
   { x: -160, z: -80, label: 'Neon Heights – Stille Nacht' },
   { x: -240, z: 560, label: 'Hafenkai – Abrechnung' },
+  { x: -240, z: 560, label: 'Eisenkai – Neuer Besitzer' },
+  { x: 416, z: 425, label: 'Industriegebiet Ost – Finale' },
 ];
 
 /** Fahr-Missionen: Teleport setzt den Spieler in ein passendes Auto am Start. */

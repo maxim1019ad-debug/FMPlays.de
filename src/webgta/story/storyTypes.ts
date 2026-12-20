@@ -16,8 +16,18 @@ export type StoryEndingId =
   | 'lagunenlegende'
   | 'sauber'
   | 'stadt'
-  | 'untergetaucht';
-export type StoryDecisionId = 'kalle' | 'finale' | 'anklage' | 'verrat' | 'finale6' | 'finale8' | 'finale10';
+  | 'untergetaucht'
+  | 'beute'
+  | 'waechter';
+export type StoryDecisionId =
+  | 'kalle'
+  | 'finale'
+  | 'anklage'
+  | 'verrat'
+  | 'finale6'
+  | 'finale8'
+  | 'finale10'
+  | 'finale12';
 export type StoryDecisionOptionId =
   | 'decken'
   | 'verpfeifen'
@@ -33,7 +43,9 @@ export type StoryDecisionOptionId =
   | 'stellen'
   | 'deal'
   | 'sauber'
-  | 'untertauchen';
+  | 'untertauchen'
+  | 'geld'
+  | 'bleiben';
 export type StoryBeatKind =
   | 'chapterCard'
   | 'dialogue'
@@ -175,6 +187,8 @@ export interface StoryEndingDef {
   title: string;
   subtitle: string;
   description: string;
+  /** Eigener Epilog-Text für Endkarte und Enden-Galerie (Kapitel 12, additiv). */
+  epilogue?: string;
   /** Eigene Abschluss-Szene (Zeilen) für Endkarte und Enden-Galerie. */
   scene: readonly string[];
   /** Kleiner bleibender Effekt im freien Spiel, in Worten. */

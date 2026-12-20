@@ -10,9 +10,9 @@ import type {
 } from './storyMissionTypes';
 
 /**
- * Story-Missionen für Kapitel 4–10 (24 Missionen, 6/6/5 + 3/2 + 2).
+ * Story-Missionen für Kapitel 4–12 (28 Missionen, 6/6/5 + 3/2 + 2 + 3/1).
  * Schauplätze: Altstadt Kronenviertel, Neon Strip, Lindenpark, Kronenturm, Lagune,
- * Hafenkai und Polizeiwache Altstadt.
+ * Hafenkai, Polizeiwache Altstadt, Eisenkai und Industriegebiet Ost.
  */
 
 function reach(x: number, z: number, radius: number, label: string, hint: string, mode: StoryTravelMode = 'foot'): StoryStepDef {
@@ -686,6 +686,103 @@ export const STORY_MISSION_DEFS: Readonly<Record<StoryMissionId, StoryMissionDef
     reward: reward(3000),
     poi: 'Kronenturm → Hafenkai',
   },
+
+  /* ------------------------------------------------------------------ Kapitel 11 – Neues Eisenkai */
+
+  'ch11-verfolgung': {
+    id: 'ch11-verfolgung',
+    chapter: 11,
+    contactId: 'mara',
+    contactName: 'Mara',
+    title: 'Verfolgung durch Eisenkai',
+    tagline: 'Dorns Wagen hat die Baupläne',
+    briefing:
+      'Dorns Leute fahren mit den Bauplänen los. Schnapp dir den Wagen und bleib dran – verliere den Wagen nicht aus den Augen.',
+    start: { x: -240, z: 560, yaw: 0, radius: 8, label: 'Hafenkai Eisenkai' },
+    spawnVehicleSpecId: 'kestrel240',
+    steps: [
+      chase('car', 'Auto-Verfolgung', 'Bleib mit dem Auto hinter Dorns Wagen – nicht weiter als 45 m weg.', {
+        x: -240,
+        z: 520,
+        yaw: Math.PI,
+        routeFromX: -240,
+        routeFromZ: 560,
+        destX: -240,
+        destZ: 200,
+        speed: 13,
+        specId: 'neonVan',
+        color: 0x3a4650,
+        leashDist: 45,
+        farGraceSec: 6,
+        finishRadius: 12,
+        finishHoldSec: 3,
+      }),
+    ],
+    timeLimitSec: 180,
+    reward: reward(2200),
+    poi: 'Eisenkai → Wache am Hafen',
+  },
+  'ch11-einbruch': {
+    id: 'ch11-einbruch',
+    chapter: 11,
+    contactId: 'kalle',
+    contactName: 'Kalle',
+    title: 'Einbruch ins Büro',
+    tagline: 'Leise in den Bürocontainer',
+    briefing:
+      'Die Baupläne liegen im Bürocontainer am Werksparkplatz Industriegebiet Ost. Schleich hinein, ohne Aufsehen zu erregen, und sichere die Unterlagen.',
+    start: { x: 460, z: 380, yaw: -Math.PI / 2, radius: 8, label: 'Werksparkplatz Industriegebiet Ost' },
+    spawnVehicleSpecId: null,
+    steps: [
+      stealth(518, 350, 9, 'Bürocontainer', 'Schleich zum Bürocontainer am Werksparkplatz, ohne gesehen zu werden.'),
+      interact(518, 338.5, 7, 5, 'Baupläne sichern', 'Öffne den Schrank im Büro und sichere die Baupläne (5 s).'),
+    ],
+    timeLimitSec: 180,
+    reward: reward(2400),
+    poi: 'Bürocontainer Industriegebiet Ost',
+  },
+  'ch11-gespraech': {
+    id: 'ch11-gespraech',
+    chapter: 11,
+    contactId: 'kalle',
+    contactName: 'Kalle',
+    title: 'Gespräch mit Kalle',
+    tagline: 'Ein alter Bekannter weiß mehr',
+    briefing:
+      'Fahr von Industriegebiet Ost zurück nach Eisenkai in die Schrauberei und sprich mit Kalle. Er kennt Dorn und weiß, was der Plan ist.',
+    start: { x: 460, z: 380, yaw: Math.PI, radius: 8, label: 'Werksparkplatz Industriegebiet Ost' },
+    spawnVehicleSpecId: 'kestrel240',
+    steps: [
+      reach(-234, 200, 12, 'Schrauberei Kalle', 'Fahr zu Kalle in die Schrauberei nach Eisenkai.', 'any'),
+      interact(-234, 200, 10, 4, 'Gespräch mit Kalle', 'Hör dir an, was Kalle über den neuen Besitzer weiß (4 s).'),
+    ],
+    timeLimitSec: 200,
+    reward: reward(2000),
+    poi: 'Schrauberei Eisenkai',
+  },
+
+  /* ------------------------------------------------------------------ Kapitel 12 – Finale Industriegebiet Ost */
+
+  'ch12-konfrontation': {
+    id: 'ch12-konfrontation',
+    chapter: 12,
+    contactId: 'ida',
+    contactName: 'Kommissarin Ida Kern',
+    title: 'Konfrontation im Industriegebiet Ost',
+    tagline: 'Dorn und seine Leute am Containerhof',
+    briefing:
+      'Dorn wartet mit seinen Leuten am Containerhof im Industriegebiet Ost. Stell dich ihnen, halte in Deckung durch und stell den neuen Besitzer im Bürocontainer zur Rede.',
+    start: { x: 416, z: 425, yaw: 0, radius: 9, label: 'Containerhof Industriegebiet Ost' },
+    spawnVehicleSpecId: 'viperaRS',
+    steps: [
+      reach(416, 425, 12, 'Containerhof', 'Fahr zum Containerhof im Industriegebiet Ost.'),
+      shoot(416, 425, 30, 6, 3, 'Konfrontation', 'Bleib in Deckung und stell dich Dorns Leuten (2 Wellen).'),
+      interact(518, 338.5, 8, 4, 'Dorn im Büro stellen', 'Stell den neuen Besitzer im Bürocontainer zur Rede (4 s).'),
+    ],
+    timeLimitSec: 280,
+    reward: reward(5000),
+    poi: 'Containerhof / Bürocontainer Industriegebiet Ost',
+  },
 };
 
 export const STORY_MISSION_ORDER: readonly StoryMissionId[] = [
@@ -713,6 +810,10 @@ export const STORY_MISSION_ORDER: readonly StoryMissionId[] = [
   'ch8-showdown',
   'ch10-vorbereitung',
   'ch10-durchfuehrung',
+  'ch11-verfolgung',
+  'ch11-einbruch',
+  'ch11-gespraech',
+  'ch12-konfrontation',
 ];
 
 const STORY_MISSION_IDS = new Set<string>(STORY_MISSION_ORDER);

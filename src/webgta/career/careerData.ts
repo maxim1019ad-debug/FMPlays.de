@@ -17,6 +17,7 @@ import {
   getCollectionProgress,
 } from '../collections/collectionData';
 import { computeFullStats } from '../gameplay/achievementsData';
+import { STORY_ENDING_ORDER } from '../story/storyData';
 import { FISH_SPECIES, FISH_SPECIES_ORDER } from '../leisure/leisureData';
 
 /**
@@ -744,6 +745,7 @@ export function getCareerStats(save: GameSave): CareerStatsSummary {
     { label: 'Feste', value: String(full.festivalsWon) },
     { label: 'Heists', value: String(full.heistsCompleted) },
     { label: 'Umland-Missionen (Landluft)', value: String(full.ruralMissionsDone) },
+    { label: 'Gesehene Story-Enden', value: `${full.storyEndingsSeen}/${STORY_ENDING_ORDER.length}` },
     { label: 'Fische gesamt', value: String(full.fishCaught) },
     ...fishRows,
     { label: 'Missionen', value: String(missionsDone) },

@@ -24,6 +24,8 @@ import type {
  * Kapitel 8: Showdown an der Wache – Fahndung, Showdown mit der Polizei und letzte Entscheidung.
  * Kapitel 9: Stille Nacht – ruhiger Auftakt, Figuren reagieren auf die Entscheidung aus Kapitel 8.
  * Kapitel 10: Das letzte Spiel – große Finalmission in mehreren Phasen, drei Enden.
+ * Kapitel 11: Neues Eisenkai – der neue Besitzer will die Stadt umbauen, drei Missionen.
+ * Kapitel 12: Finale Industriegebiet Ost – Konfrontation und Entscheidung mit zwei Ausgängen.
  */
 
 export const STORY_CHAPTERS: readonly StoryChapter[] = [
@@ -1279,6 +1281,254 @@ export const STORY_CHAPTERS: readonly StoryChapter[] = [
       },
     ],
   },
+  {
+    id: 'neues-eisenkai',
+    number: 11,
+    title: 'Neues Eisenkai',
+    subtitle: 'Ein neuer Besitzer, drei Aufträge, ein altes Gesicht.',
+    beats: [
+      {
+        id: 'ch11-card',
+        kind: 'chapterCard',
+        chapterLabel: 'Kapitel 11',
+        title: 'Neues Eisenkai',
+        subtitle: 'Die Stadt soll neu gebaut werden. Ob du willst oder nicht.',
+        durationSec: 3,
+      },
+      {
+        id: 'ch11-intro',
+        kind: 'dialogue',
+        speaker: 'Mara',
+        lines: [
+          'Eisenkai hat einen neuen Besitzer. Er heißt Elias Dorn und kauft gerade alles auf.',
+          'Er will die Stadt umbauen. Und er hat sich ausgerechnet dich dafür ausgesucht.',
+        ],
+        variants: {
+          sauber: [
+            'Du bist sauber raus. Deshalb traut Dorn dir: Ein Mann ohne Krone ist leicht zu kaufen.',
+            'Eisenkai hat einen neuen Besitzer. Er heißt Elias Dorn und will die Stadt umbauen.',
+          ],
+          krone: [
+            'Die Stadt gehört dir – noch. Jetzt tritt Elias Dorn auf den Plan und will sie umbauen.',
+            'Er hat Geld wie Wasser und duldet neben sich keinen zweiten Herrn.',
+          ],
+          untertauchen: [
+            'Du wolltest verschwinden. Dorn hat dich trotzdem gefunden.',
+            'Eisenkai hat einen neuen Besitzer. Er heißt Elias Dorn und will die Stadt umbauen.',
+          ],
+        },
+        camera: {
+          id: 'cam-ch11-intro',
+          durationSec: 6,
+          from: { x: -300, y: 16, z: 620, tx: -240, ty: 3, tz: 560 },
+          to: { x: -270, y: 8, z: 590, tx: -240, ty: 2, tz: 560 },
+        },
+      },
+      {
+        id: 'ch11-dorn-radio',
+        kind: 'radio',
+        speaker: 'Elias Dorn',
+        channel: 'FUNK',
+        portrait: 'ED',
+        lines: [
+          'Guten Abend. Ich bin Elias Dorn, der neue Besitzer von Eisenkai.',
+          'Meine Leute fahren gleich mit den Bauplänen los. Fahr hinterher und sieh zu, wohin sie gehören.',
+        ],
+        camera: {
+          id: 'cam-ch11-dorn',
+          durationSec: 5,
+          from: { x: -200, y: 14, z: 520, tx: -240, ty: 2, tz: 480 },
+          to: { x: -220, y: 7, z: 500, tx: -240, ty: 1.5, tz: 480 },
+        },
+      },
+      {
+        id: 'ch11-mission-verfolgung',
+        kind: 'storyMission',
+        missionId: 'ch11-verfolgung',
+        title: 'Verfolgung durch Eisenkai',
+        briefing: 'Dorns Wagen fährt mit den Bauplänen los. Bleib mit dem Auto dran, ohne ihn zu verlieren.',
+      },
+      {
+        id: 'ch11-reward-verfolgung',
+        kind: 'reward',
+        title: 'Belohnung: Verfolgung',
+        text: 'Der Wagen hält am Werksparkplatz im Industriegebiet Ost. Dort liegen die Pläne in einem Büro.',
+        cash: 2200,
+      },
+      {
+        id: 'ch11-kalle-radio',
+        kind: 'radio',
+        speaker: 'Kalle',
+        channel: 'FUNK',
+        lines: [
+          'Ich hab mir den Wagen angesehen. Die Pläne wandern in den Bürocontainer am Werksparkplatz.',
+          'Wenn du sie willst, musst du leise rein. Danach komm zu mir in die Schrauberei.',
+        ],
+        camera: {
+          id: 'cam-ch11-kalle',
+          durationSec: 5,
+          from: { x: 470, y: 12, z: 400, tx: 518, ty: 2, tz: 344 },
+          to: { x: 496, y: 6, z: 370, tx: 518, ty: 1.5, tz: 344 },
+        },
+      },
+      {
+        id: 'ch11-mission-einbruch',
+        kind: 'storyMission',
+        missionId: 'ch11-einbruch',
+        title: 'Einbruch ins Büro',
+        briefing: 'Schleich zum Bürocontainer am Werksparkplatz und sichere Dorns Baupläne, ohne gesehen zu werden.',
+      },
+      {
+        id: 'ch11-reward-einbruch',
+        kind: 'reward',
+        title: 'Belohnung: Einbruch',
+        text: 'Die Pläne zeigen: Dorn will ganz Eisenkai und das Industriegebiet Ost platt machen. Kalle kennt mehr.',
+        cash: 2400,
+      },
+      {
+        id: 'ch11-mission-gespraech',
+        kind: 'storyMission',
+        missionId: 'ch11-gespraech',
+        title: 'Gespräch mit Kalle',
+        briefing: 'Fahr zurück nach Eisenkai und sprich in der Schrauberei mit einem alten Bekannten: Kalle.',
+      },
+      {
+        id: 'ch11-reward-gespraech',
+        kind: 'reward',
+        title: 'Belohnung: Gespräch',
+        text: 'Kalle weiß, wo Dorn als Nächstes zuschlägt: im Industriegebiet Ost.',
+        cash: 2000,
+      },
+      {
+        id: 'ch11-outro',
+        kind: 'dialogue',
+        speaker: 'Kalle',
+        portrait: 'KA',
+        lines: [
+          'Dorn trifft sich morgen mit seinen Leuten im Industriegebiet Ost.',
+          'Mara und Ida sind dabei. Diesmal entscheidest du, wie es mit der Stadt weitergeht.',
+        ],
+      },
+      {
+        id: 'ch11-summary',
+        kind: 'chapterSummary',
+        chapterLabel: 'Kapitel 11',
+        title: 'Neues Eisenkai',
+        text: 'Kapitel 11 abgeschlossen. Dorn wartet im Industriegebiet Ost.',
+      },
+    ],
+  },
+  {
+    id: 'finale-ost',
+    number: 12,
+    title: 'Finale Industriegebiet Ost',
+    subtitle: 'Konfrontation und die letzte Entscheidung.',
+    beats: [
+      {
+        id: 'ch12-card',
+        kind: 'chapterCard',
+        chapterLabel: 'Kapitel 12',
+        title: 'Finale Industriegebiet Ost',
+        subtitle: 'Zwischen Fabrikhallen und Containern endet alles.',
+        durationSec: 3,
+      },
+      {
+        id: 'ch12-ida-radio',
+        kind: 'radio',
+        speaker: 'Kommissarin Ida Kern',
+        channel: 'FUNK',
+        portrait: 'IK',
+        lines: [
+          'Dorn steht mit seinen Leuten am Containerhof im Industriegebiet Ost.',
+          'Wir stellen ihn. Diesmal ist die Polizei auf deiner Seite – aber töten will Dorn jeden, der sich ihm in den Weg stellt.',
+        ],
+        camera: {
+          id: 'cam-ch12-ida',
+          durationSec: 6,
+          from: { x: 360, y: 16, z: 470, tx: 416, ty: 3, tz: 425 },
+          to: { x: 390, y: 8, z: 448, tx: 416, ty: 2, tz: 425 },
+        },
+      },
+      {
+        id: 'ch12-mission-konfrontation',
+        kind: 'storyMission',
+        missionId: 'ch12-konfrontation',
+        title: 'Konfrontation im Industriegebiet Ost',
+        briefing: 'Stell dich Dorns Leuten am Containerhof, halte in Deckung durch und stell den neuen Besitzer im Bürocontainer zur Rede.',
+      },
+      {
+        id: 'ch12-reward-konfrontation',
+        kind: 'reward',
+        title: 'Belohnung: Konfrontation',
+        text: 'Dorns Leute sind geschlagen. Im Büro liegt ein Koffer mit dem Geld für den Umbau. Und Dorn wartet auf dein Wort.',
+        cash: 5000,
+      },
+      {
+        id: 'ch12-mara-radio',
+        kind: 'radio',
+        speaker: 'Mara',
+        channel: 'FUNK',
+        lines: [
+          'Der Koffer liegt offen. Dorn sagt, das Geld gehört dem, der es nimmt.',
+          'Aber Ida und Kalle stehen draußen. Die Stadt braucht immer noch jemanden, der bleibt.',
+        ],
+        camera: {
+          id: 'cam-ch12-mara',
+          durationSec: 5,
+          from: { x: 500, y: 12, z: 370, tx: 518, ty: 2, tz: 342 },
+          to: { x: 508, y: 6, z: 356, tx: 518, ty: 1.5, tz: 342 },
+        },
+      },
+      {
+        id: 'ch12-decision',
+        kind: 'decision',
+        decisionId: 'finale12',
+        prompt: 'Dorn wartet. Der Koffer liegt offen. Was tust du?',
+        options: [
+          { id: 'geld', label: 'Geld nehmen und verschwinden', hint: 'Nimm Dorns Koffer und verlasse Neon Bay für immer.' },
+          { id: 'bleiben', label: 'Bleiben und die Stadt beschützen', hint: 'Lass das Geld liegen und stell dich zu Ida und Kalle.' },
+        ],
+      },
+      {
+        id: 'ch12-schluss',
+        kind: 'dialogue',
+        speaker: 'Mara',
+        lines: [
+          'Der Wind dreht über dem Industriegebiet Ost.',
+          'Was du jetzt tust, bleibt.',
+        ],
+        variants: {
+          geld: [
+            'Du nimmst den Koffer. Dorn lacht nicht – er nickt nur.',
+            'Mara funkt: „Der Wagen steht am Südtor. Keine Spur. Kein Name.“',
+            'Hinter dir gehen im Industriegebiet Ost die Lichter aus.',
+          ],
+          bleiben: [
+            'Du lässt den Koffer liegen und stellst dich neben Ida und Kalle.',
+            'Dorn begreift, dass sich die Stadt diesmal nicht kaufen lässt.',
+            'Über dem Industriegebiet Ost geht die Sonne auf.',
+          ],
+        },
+        camera: {
+          id: 'cam-ch12-schluss',
+          durationSec: 6,
+          from: { x: 430, y: 20, z: 520, tx: 440, ty: 3, tz: 425 },
+          to: { x: 400, y: 10, z: 470, tx: 440, ty: 2, tz: 425 },
+        },
+      },
+      {
+        id: 'ch12-summary',
+        kind: 'chapterSummary',
+        chapterLabel: 'Kapitel 12',
+        title: 'Finale Industriegebiet Ost',
+        text: 'Alle Kapitel abgeschlossen. Du hast entschieden, was aus Neon Bay wird.',
+      },
+      {
+        id: 'ch12-ending',
+        kind: 'ending',
+      },
+    ],
+  },
 ];
 
 export const STORY_ENDING_ORDER: readonly StoryEndingId[] = [
@@ -1290,6 +1540,8 @@ export const STORY_ENDING_ORDER: readonly StoryEndingId[] = [
   'sauber',
   'stadt',
   'untergetaucht',
+  'beute',
+  'waechter',
 ];
 
 export const STORY_ENDINGS: Readonly<Record<StoryEndingId, StoryEndingDef>> = {
@@ -1394,6 +1646,38 @@ export const STORY_ENDINGS: Readonly<Record<StoryEndingId, StoryEndingDef>> = {
       'Irgendwo in der Nacht zieht jemand eine neue Jacke an.',
     ],
     effectText: 'Die Polizei ist angespannt (Fahndung 15 % schneller). Dazu das Nacht-Outfit.',
+  },
+  beute: {
+    id: 'beute',
+    title: 'Beute und raus',
+    subtitle: 'Geld genommen. Stadt gelassen.',
+    description:
+      'Du nimmst Dorns Koffer und lässt Neon Bay ohne ein Wort zurück. Das Industriegebiet Ost bleibt zurück, wie es war – und Dorn sucht einen Namen, den er nicht mehr findet.',
+    epilogue:
+      'Später erzählt man sich am Hafenkai von einem Fahrer, der mit einem Koffer im Kofferraum verschwand. Wer in Neon Bay bleibt, zahlt weiter Miete an Leute, die nie gefragt haben. Du nicht. Dein Geld liegt sicher, dein Name nicht mehr in der Stadt.',
+    scene: [
+      'Du nimmst den Koffer und steigst in den Wagen.',
+      'Am Südtor wartet Mara mit laufendem Motor.',
+      'Hinter dir gehen im Industriegebiet Ost die Lichter aus.',
+      'Neon Bay sieht dich nicht mehr.',
+    ],
+    effectText: 'Dein Geld arbeitet weiter: Einnahmen +10 %, Fahndung 10 % schneller.',
+  },
+  waechter: {
+    id: 'waechter',
+    title: 'Wächter der Stadt',
+    subtitle: 'Geblieben, als die Stadt dich brauchte.',
+    description:
+      'Du lässt Dorns Koffer liegen und stellst dich neben Ida und Kalle. Dorn wird abgeführt, und das Industriegebiet Ost bleibt in der Hand derer, die dort arbeiten.',
+    epilogue:
+      'Der Umbau von Eisenkai kommt nie so, wie Dorn ihn geplant hat. Statt Bürocontainern baut die Stadt bezahlbare Wohnungen, und am Werksparkplatz hängt ein Schild mit deinem Namen. Ida bringt dir jeden Monat eine neue Akte vorbei. Du bleibst diesmal. Die Stadt braucht jemanden, der nicht geht, wenn es schwer wird.',
+    scene: [
+      'Du lässt den Koffer liegen und stellst dich neben Ida.',
+      'Kalle legt dir eine Hand auf die Schulter.',
+      'Dorn wird abgeführt. Von seinen Bauplänen bleibt nur Papier.',
+      'Über dem Industriegebiet Ost geht die Sonne auf.',
+    ],
+    effectText: 'Die Stadt steht hinter dir: neue Fahndung steigt 15 % langsamer.',
   },
 };
 

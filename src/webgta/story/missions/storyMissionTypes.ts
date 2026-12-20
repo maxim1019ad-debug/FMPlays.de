@@ -33,7 +33,13 @@ export type StoryMissionId =
   | 'ch8-showdown'
   // Kapitel 10 – Das letzte Spiel (Finale: Vorbereitung, Durchführung)
   | 'ch10-vorbereitung'
-  | 'ch10-durchfuehrung';
+  | 'ch10-durchfuehrung'
+  // Kapitel 11 – Neues Eisenkai (Verfolgung, Büroeinbruch, Gespräch)
+  | 'ch11-verfolgung'
+  | 'ch11-einbruch'
+  | 'ch11-gespraech'
+  // Kapitel 12 – Finale Industriegebiet Ost (Konfrontation)
+  | 'ch12-konfrontation';
 
 export type StoryObjectiveKind =
   | 'reach'

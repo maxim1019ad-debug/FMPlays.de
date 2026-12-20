@@ -23,7 +23,7 @@ import type {
 
 export type { StoryState } from './storyTypes';
 
-const DECISION_IDS: readonly StoryDecisionId[] = ['kalle', 'finale', 'anklage', 'verrat', 'finale6', 'finale8', 'finale10'];
+const DECISION_IDS: readonly StoryDecisionId[] = ['kalle', 'finale', 'anklage', 'verrat', 'finale6', 'finale8', 'finale10', 'finale12'];
 const ENDING_IDS: readonly StoryEndingId[] = STORY_ENDING_ORDER;
 const DECISION_OPTION_IDS: Readonly<Record<StoryDecisionId, readonly StoryDecisionOptionId[]>> = {
   kalle: ['decken', 'verpfeifen'],
@@ -33,6 +33,7 @@ const DECISION_OPTION_IDS: Readonly<Record<StoryDecisionId, readonly StoryDecisi
   finale6: ['stellen', 'krone', 'flucht'],
   finale8: ['stellen', 'deal', 'flucht'],
   finale10: ['sauber', 'krone', 'untertauchen'],
+  finale12: ['geld', 'bleiben'],
 };
 /** Entscheidungen aus den Story-Missionen (Kapitel 4–10). */
 const MISSION_DECISION_IDS: readonly StoryDecisionId[] = ['anklage', 'verrat', 'finale6', 'finale8', 'finale10'];
@@ -261,12 +262,18 @@ function markCompletedMissions(state: StoryState, completedMissions: readonly st
 
 /**
  * Entscheidet das Ende:
+ * - finale12 'geld' → Beute und raus
+ * - finale12 'bleiben' → Waechter der Stadt
  * - finale6 'flucht' → Lagunenlegende
  * - finale6 'krone' → Neon-Koenig
  * - finale6 'stellen': richtige Anklage + genug Nebenjob-Fortschritt → Kronenwaechter, sonst Kronzeuge
  * - alte Spielstände ohne finale6: bisherige Logik (Kalle/finale) → Neon-Koenig/Kronzeuge/Nachtfalter
  */
 export function resolveEnding(decisions: StoryState['decisions'], sideProgress = 0): StoryEndingId {
+  // Kapitel 12 (Finale Industriegebiet Ost): zwei klar getrennte Ausgänge.
+  const finale12 = decisions.finale12;
+  if (finale12 === 'geld') return 'beute';
+  if (finale12 === 'bleiben') return 'waechter';
   // Kapitel 10 (Finale): drei klar getrennte Enden.
   const finale10 = decisions.finale10;
   if (finale10 === 'sauber') return 'sauber';
@@ -287,16 +294,20 @@ export function resolveEnding(decisions: StoryState['decisions'], sideProgress =
 
 /**
  * Löst die Zeilen eines Dialogs/Funkspruchs auf: Kapitel 9 reagiert auf die Entscheidung
- * aus Kapitel 8 (stellen/deal/flucht). Ohne passende Variante gelten die Standardzeilen.
+ * aus Kapitel 8 (stellen/deal/flucht), Kapitel 11 auf das Ende aus Kapitel 10
+ * (sauber/krone/untertauchen) und Kapitel 12 auf den Ausgang aus Kapitel 12 (geld/bleiben).
+ * Ohne passende Variante gelten die Standardzeilen.
  */
 export function getBeatLines(
   beat: StoryBeat,
   decisions: StoryState['decisions'],
 ): readonly string[] {
   if (beat.kind !== 'dialogue' && beat.kind !== 'radio') return [];
-  const choice = decisions.finale8;
-  if (choice && beat.variants && beat.variants[choice] && beat.variants[choice]!.length > 0) {
-    return beat.variants[choice]!;
+  const choices = [decisions.finale12, decisions.finale10, decisions.finale8];
+  for (const choice of choices) {
+    if (choice && beat.variants && beat.variants[choice] && beat.variants[choice]!.length > 0) {
+      return beat.variants[choice]!;
+    }
   }
   return beat.lines;
 }
@@ -338,6 +349,24 @@ export function getEndingEffects(endingId: StoryEndingId | null): StoryEndingEff
         incomeScale: 1,
         outfitId: 'nacht',
         text: 'Die Polizei ist angespannt (Fahndung 15 % schneller). Dazu das Nacht-Outfit.',
+      };
+    case 'beute':
+      return {
+        ending: 'beute',
+        title: 'Beute und raus',
+        policeHeatScale: 1.1,
+        incomeScale: 1.1,
+        outfitId: null,
+        text: 'Dein Geld arbeitet weiter: Einnahmen +10 %, Fahndung 10 % schneller.',
+      };
+    case 'waechter':
+      return {
+        ending: 'waechter',
+        title: 'Wächter der Stadt',
+        policeHeatScale: 0.85,
+        incomeScale: 1,
+        outfitId: null,
+        text: 'Die Stadt steht hinter dir: neue Fahndung steigt 15 % langsamer.',
       };
     default:
       return {
@@ -519,6 +548,21 @@ export function storyReducer(state: StoryState, action: StoryAction): StoryState
       const endingsSeen = state.endingsSeen.includes(action.ending)
         ? state.endingsSeen
         : [...state.endingsSeen, action.ending];
+      const chapterIndex = activeChapterIndex(state);
+      const isLastChapter = chapterIndex === STORY_CHAPTERS.length - 1;
+      if (state.replayChapterIndex !== null) {
+        // Wiederholung: Ende wird in die Galerie eingetragen, der normale Cursor bleibt.
+        const next = { ...state, completedBeats, endingsSeen };
+        return exitReplayState(state.finished ? next : { ...next, ending: action.ending });
+      }
+      if (!isLastChapter) {
+        // Kapitel 10 (Ende) und davor: Ende wird eingetragen, die Story läuft danach weiter
+        // (z. B. Kapitel 11 nach dem Ende von Kapitel 10).
+        return advanceCursor(
+          { ...state, completedBeats, ending: action.ending, endingsSeen, finished: false, started: true },
+          completedBeats,
+        );
+      }
       return {
         ...state,
         completedBeats,

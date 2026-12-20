@@ -39,7 +39,9 @@ export type AchievementId =
   | 'homeFurnished'
   | 'photoCollector'
   | 'streetTalker'
-  | 'fullTuner';
+  | 'fullTuner'
+  | 'eisenkaiAbgang'
+  | 'eisenkaiWaechter';
 
 export interface AchievementDef {
   id: AchievementId;
@@ -75,6 +77,8 @@ export const ACHIEVEMENTS: readonly AchievementDef[] = [
   { id: 'photoCollector', title: 'Fotograf', description: '5 Bilder aus der Kamera im Album gesammelt' },
   { id: 'streetTalker', title: 'Stadtgespräch', description: '10 Gespräche mit Passanten geführt' },
   { id: 'fullTuner', title: 'Volltuning', description: '3 Fahrzeuge voll getunt' },
+  { id: 'eisenkaiAbgang', title: 'Abgang mit Beute', description: 'Kapitel 12 mit „Geld nehmen und verschwinden“ beendet' },
+  { id: 'eisenkaiWaechter', title: 'Wächter der Stadt', description: 'Kapitel 12 mit „Bleiben und die Stadt beschützen“ beendet' },
 ];
 
 export const ACHIEVEMENT_TOTAL = ACHIEVEMENTS.length;
@@ -145,6 +149,8 @@ export interface FullStats {
   fishBySpecies: Record<string, number>;
   heistsCompleted: number;
   ruralMissionsDone: number;
+  /** Gesehene Story-Enden (Kapitel 1–12, additiv ab v10.0). */
+  storyEndingsSeen: number;
   playTimeSec: number;
 }
 
@@ -174,6 +180,7 @@ export function computeFullStats(save: GameSave): FullStats {
     fishBySpecies,
     heistsCompleted: Math.max(0, Math.round(save.heists?.totalCompleted ?? 0)),
     ruralMissionsDone: save.landStory?.completed?.length ?? 0,
+    storyEndingsSeen: save.story?.endingsSeen?.length ?? 0,
     playTimeSec: Math.max(0, stats.playTimeSec ?? 0),
   };
 }
@@ -306,6 +313,9 @@ export function deriveAchievementIds(save: GameSave): AchievementId[] {
   if ((save.collections?.photoAlbum?.length ?? 0) >= 5) ids.push('photoCollector');
   if ((save.stats.pedestrianTalks ?? 0) >= 10) ids.push('streetTalker');
   if (countFullyTunedVehicles(save.garage?.tuning) >= 3) ids.push('fullTuner');
+  const storyEndings = save.story?.endingsSeen ?? [];
+  if (storyEndings.includes('beute')) ids.push('eisenkaiAbgang');
+  if (storyEndings.includes('waechter')) ids.push('eisenkaiWaechter');
   return ids;
 }
 

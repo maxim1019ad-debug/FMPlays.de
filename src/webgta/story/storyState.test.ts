@@ -29,6 +29,7 @@ interface PlayOptions {
   finale6?: 'stellen' | 'krone' | 'flucht';
   finale8?: 'stellen' | 'deal' | 'flucht';
   finale10?: 'sauber' | 'krone' | 'untertauchen';
+  finale12?: 'geld' | 'bleiben';
   sideProgress?: number;
   stopAfterChapter?: number;
 }
@@ -42,6 +43,7 @@ function playThrough(options: PlayOptions = {}): StoryState {
     finale6 = 'stellen',
     finale8 = 'deal',
     finale10 = 'sauber',
+    finale12 = 'bleiben',
     sideProgress = 0,
     stopAfterChapter,
   } = options;
@@ -55,7 +57,13 @@ function playThrough(options: PlayOptions = {}): StoryState {
     if (!beat) break;
     if (beat.kind === 'decision') {
       const optionId =
-        beat.decisionId === 'kalle' ? kalle : beat.decisionId === 'finale10' ? finale10 : finale;
+        beat.decisionId === 'kalle'
+          ? kalle
+          : beat.decisionId === 'finale10'
+            ? finale10
+            : beat.decisionId === 'finale12'
+              ? finale12
+              : finale;
       state = storyReducer(state, {
         type: 'choose',
         beatId: beat.id,
@@ -180,26 +188,51 @@ test('resolveEnding: Kapitel-6-Endungen je nach Entscheidung und Nebenjob-Fortsc
   assert.equal(resolveEnding({ kalle: 'decken', finale: 'krone' }), 'neon-koenig');
   assert.equal(resolveEnding({ kalle: 'decken', finale: 'aussage' }), 'nachtfalter');
   assert.equal(resolveEnding({}), 'nachtfalter');
+  // Kapitel 12: zwei Ausgänge.
+  assert.equal(resolveEnding({ finale12: 'geld' }), 'beute');
+  assert.equal(resolveEnding({ finale12: 'bleiben' }), 'waechter');
 });
 
-test('Kapitel-10-Entscheidung ergibt drei klar getrennte Enden und trägt sie in die Galerie ein', () => {
+test('Kapitel 10: jedes der drei alten Enden bleibt erhalten und startet Kapitel 11 mit eigenem Einstiegssatz', () => {
   const combos: Array<PlayOptions & { expected: StoryEndingId }> = [
     { finale10: 'sauber', expected: 'sauber' },
     { finale10: 'krone', expected: 'stadt' },
     { finale10: 'untertauchen', expected: 'untergetaucht' },
   ];
+  const entryLines: string[] = [];
   for (const combo of combos) {
-    const state = playThrough(combo);
-    assert.equal(state.finished, true, `Ende ${combo.expected}: finished`);
+    const state = playThrough({ ...combo, stopAfterChapter: 10 });
+    assert.equal(state.finished, false, `Ende ${combo.expected}: Story läuft nach Kapitel 10 weiter`);
     assert.equal(state.ending, combo.expected, `Ende ${combo.expected}: ending`);
     assert.deepEqual(state.endingsSeen, [combo.expected]);
+    assert.equal(state.started, true);
+    assert.equal(state.decisions.finale10, combo.finale10);
+    assert.equal(getCurrentBeat(state)?.id, 'ch11-card');
+    const intro = storyReducer(state, { type: 'advance', beatId: 'ch11-card' });
+    const beat = getCurrentBeat(intro);
+    assert.equal(beat?.id, 'ch11-intro');
+    const lines = getBeatLines(beat!, state.decisions).join('|');
+    assert.ok(lines.length > 20);
+    entryLines.push(lines);
+  }
+  assert.equal(new Set(entryLines).size, 3, 'Einstiegssatz unterscheidet sich je Ende');
+});
+
+test('Kapitel 12: beide Ausgänge beenden die Story, alle 28 Story-Missionen und Beats sind erledigt', () => {
+  const exits: Array<{ finale12: 'geld' | 'bleiben'; expected: StoryEndingId }> = [
+    { finale12: 'geld', expected: 'beute' },
+    { finale12: 'bleiben', expected: 'waechter' },
+  ];
+  for (const exit of exits) {
+    const state = playThrough({ finale10: 'sauber', finale12: exit.finale12 });
+    assert.equal(state.finished, true, `${exit.expected}: finished`);
+    assert.equal(state.ending, exit.expected, `${exit.expected}: ending`);
+    assert.deepEqual(state.endingsSeen, ['sauber', exit.expected]);
     assert.equal(state.started, false);
     assert.equal(getCurrentBeat(state), null);
-    assert.equal(state.completedStoryMissions.length, 24, 'alle Story-Missionen erledigt');
-    assert.equal(state.decisions.anklage, combo.anklage ?? 'kommissar');
-    assert.equal(state.decisions.finale6, combo.finale6 ?? 'stellen');
-    assert.equal(state.decisions.finale8, 'deal');
-    assert.equal(state.decisions.finale10, combo.finale10);
+    assert.equal(state.completedStoryMissions.length, 28, 'alle Story-Missionen erledigt');
+    assert.equal(state.decisions.finale10, 'sauber');
+    assert.equal(state.decisions.finale12, exit.finale12);
     const allBeats = STORY_CHAPTERS.flatMap((chapter) => chapter.beats).map((beat) => beat.id);
     for (const id of allBeats) assert.ok(state.completedBeats.includes(id), `Beat ${id} fehlt`);
   }
@@ -243,6 +276,13 @@ test('Enden-Effekte und Freie-Spiel-Hinweis sind unterschiedlich', () => {
   assert.equal(neutral.incomeScale, 1);
   assert.notEqual(sauber.text, stadt.text);
   assert.notEqual(stadt.text, unter.text);
+  const beute = getEndingEffects('beute');
+  const waechter = getEndingEffects('waechter');
+  assert.equal(beute.ending, 'beute');
+  assert.equal(waechter.ending, 'waechter');
+  assert.ok(beute.incomeScale > 1 && waechter.incomeScale === 1);
+  assert.ok(waechter.policeHeatScale < 1 && beute.policeHeatScale > 1);
+  assert.notEqual(beute.text, waechter.text);
 
   const open = getFreeRoamOpenItems({
     sideMissionsDone: 3,
@@ -276,9 +316,10 @@ test('Enden-Effekte und Freie-Spiel-Hinweis sind unterschiedlich', () => {
 
 test('restart setzt Fortschritt zurück, behält aber gesehene Enden', () => {
   const finished = playThrough({ anklage: 'kommissar', finale6: 'flucht', finale10: 'untertauchen' });
-  assert.equal(finished.ending, 'untergetaucht');
+  assert.equal(finished.ending, 'waechter');
+  assert.deepEqual(finished.endingsSeen, ['untergetaucht', 'waechter']);
   const restarted = storyReducer(finished, { type: 'restart' });
-  assert.deepEqual(restarted.endingsSeen, ['untergetaucht']);
+  assert.deepEqual(restarted.endingsSeen, ['untergetaucht', 'waechter']);
   assert.equal(restarted.started, true);
   assert.equal(restarted.finished, false);
   assert.equal(restarted.ending, null);
@@ -296,7 +337,14 @@ test('restart setzt Fortschritt zurück, behält aber gesehene Enden', () => {
         type: 'choose',
         beatId: beat.id,
         decisionId: beat.decisionId,
-        optionId: beat.decisionId === 'kalle' ? 'decken' : beat.decisionId === 'finale10' ? 'krone' : 'krone',
+        optionId:
+          beat.decisionId === 'kalle'
+            ? 'decken'
+            : beat.decisionId === 'finale10'
+              ? 'krone'
+              : beat.decisionId === 'finale12'
+                ? 'geld'
+                : 'krone',
       });
     } else if (beat.kind === 'storyMission') {
       state = storyReducer(state, {
@@ -311,8 +359,8 @@ test('restart setzt Fortschritt zurück, behält aber gesehene Enden', () => {
       state = storyReducer(state, { type: 'advance', beatId: beat.id });
     }
   }
-  assert.equal(state.ending, 'stadt');
-  assert.deepEqual(state.endingsSeen, ['untergetaucht', 'stadt']);
+  assert.equal(state.ending, 'beute');
+  assert.deepEqual(state.endingsSeen, ['untergetaucht', 'waechter', 'stadt', 'beute']);
 });
 
 test('Fehlversuche und Überspringen funktionieren für alte Missionen und Story-Missionen', () => {
@@ -401,7 +449,7 @@ test('Kapitel-Wiederholung: Cursor springt ins Kapitel, danach zurück zum alten
   assert.equal(state.replayChapterIndex, null);
   assert.equal(state.chapterIndex, STORY_CHAPTERS.length);
   assert.equal(state.finished, true);
-  assert.equal(state.ending, 'untergetaucht');
+  assert.equal(state.ending, 'waechter');
   // Entscheidung aus der Wiederholung wurde übernommen, Fortschritt bleibt vollständig.
   assert.equal(state.decisions.anklage, 'vince');
 });
@@ -538,15 +586,57 @@ test('Save-Migration: alter nach Kapitel 6 beendeter Spielstand lädt weiter und
   assert.equal(isChapterUnlocked(migrated, 6), true);
   assert.equal(isChapterUnlocked(migrated, 7), false);
   assert.equal(migrated.completedBeats.includes('ch6-ending'), false);
-  // Ein vollständig bis Kapitel 10 gespielter Stand bleibt finished und behält das neue Ende.
-  const complete = playThrough({ anklage: 'kommissar', finale6: 'stellen', sideProgress: 3, finale8: 'stellen', finale10: 'krone' });
+  // Ein vollständig bis Kapitel 12 gespielter Stand bleibt finished und behält beide Enden in der Galerie.
+  const complete = playThrough({ anklage: 'kommissar', finale6: 'stellen', sideProgress: 3, finale8: 'stellen', finale10: 'krone', finale12: 'bleiben' });
   assert.equal(complete.finished, true);
   assert.equal(complete.decisions.finale8, 'stellen');
   assert.equal(complete.decisions.finale10, 'krone');
+  assert.equal(complete.decisions.finale12, 'bleiben');
   const roundTrip = sanitizeStoryState(complete);
   assert.equal(roundTrip.finished, true);
-  assert.equal(roundTrip.ending, 'stadt');
+  assert.equal(roundTrip.ending, 'waechter');
+  assert.deepEqual(roundTrip.endingsSeen, ['stadt', 'waechter']);
   assert.equal(getCurrentBeat(roundTrip), null);
+});
+
+test('Save-Migration: alter nach Kapitel 10 beendeter Spielstand startet bei Kapitel 11 und behält sein Ende', () => {
+  const oldChapters = STORY_CHAPTERS.slice(0, 10);
+  const oldBeats: string[] = [];
+  for (const chapter of oldChapters) for (const beat of chapter.beats) oldBeats.push(beat.id);
+  const oldMissions = Object.keys(STORY_MISSION_DEFS).filter((id) => {
+    const chapter = Number(id.slice(2, 4));
+    return chapter >= 4 && chapter <= 10;
+  });
+  for (const ending of ['sauber', 'stadt', 'untergetaucht'] as const) {
+    const finale10 = ending === 'sauber' ? 'sauber' : ending === 'stadt' ? 'krone' : 'untertauchen';
+    const oldSave = {
+      started: false,
+      finished: true,
+      chapterIndex: 10,
+      beatIndex: 0,
+      completedBeats: oldBeats,
+      decisions: { kalle: 'verpfeifen', finale: 'aussage', anklage: 'kommissar', verrat: 'vince-warnen', finale6: 'stellen', finale8: 'deal', finale10 },
+      ending,
+      endingsSeen: [ending],
+      attempts: {},
+      skippedMissions: [],
+      completedStoryMissions: oldMissions,
+      skippedStoryMissions: [],
+      chapterTimesSec: {},
+    };
+    const migrated = migrateStorySave(oldSave, ['delivery']);
+    assert.equal(migrated.finished, false, `Ende ${ending}: Story läuft additiv weiter`);
+    assert.equal(migrated.started, true);
+    assert.equal(migrated.ending, ending, 'altes Ende bleibt erhalten');
+    assert.deepEqual(migrated.endingsSeen, [ending]);
+    assert.equal(getCurrentBeat(migrated)?.id, 'ch11-card');
+    assert.equal(migrated.chapterIndex, 10);
+    assert.equal(isChapterUnlocked(migrated, 10), true);
+    assert.equal(isChapterUnlocked(migrated, 11), false, 'Kapitel 12 erst nach Kapitel 11');
+    // Kapitel 11 startet für jedes alte Ende mit passendem Einstiegssatz.
+    const introState = storyReducer(migrated, { type: 'advance', beatId: 'ch11-card' });
+    assert.equal(getCurrentBeat(introState)?.id, 'ch11-intro');
+  }
 });
 
 test('Save-Migration: alter nach Kapitel 8 beendeter Spielstand lädt weiter und setzt bei Kapitel 9 fort', () => {
@@ -588,9 +678,11 @@ test('Save-Migration: alter nach Kapitel 8 beendeter Spielstand lädt weiter und
   const fresh = playThrough({ finale10: 'untertauchen' });
   const restored = sanitizeStoryState(JSON.parse(JSON.stringify(fresh)));
   assert.equal(restored.finished, true);
-  assert.equal(restored.ending, 'untergetaucht');
+  assert.equal(restored.ending, 'waechter');
   assert.equal(restored.decisions.finale10, 'untertauchen');
+  assert.equal(restored.decisions.finale12, 'bleiben');
   assert.ok(restored.endingsSeen.includes('untergetaucht'));
+  assert.ok(restored.endingsSeen.includes('waechter'));
 });
 
 test('Save-Migration: alter laufender Spielstand (Kapitel 2) lädt weiter und bekommt neue Felder', () => {

@@ -50,9 +50,9 @@ function setup(storage = new MemoryStorage()) {
   return { storage, save, bus, toasts, achievements, sounds: () => sounds };
 }
 
-test('Erfolgsliste: 27 Erfolge, anfangs alle offen', () => {
+test('Erfolgsliste: 29 Erfolge, anfangs alle offen', () => {
   const { save, achievements } = setup();
-  assert.equal(ACHIEVEMENTS.length, 27);
+  assert.equal(ACHIEVEMENTS.length, 29);
   assert.deepEqual(ACHIEVEMENTS.map((item) => item.id).sort(), [
     'cityFamous',
     'cleanDriver',
@@ -81,9 +81,11 @@ test('Erfolgsliste: 27 Erfolge, anfangs alle offen', () => {
     'photoCollector',
     'streetTalker',
     'fullTuner',
+    'eisenkaiAbgang',
+    'eisenkaiWaechter',
   ].sort());
   const list = achievements.getList();
-  assert.equal(list.length, 27);
+  assert.equal(list.length, 29);
   assert.ok(list.every((item) => !item.unlocked));
   assert.ok(getMissionTarget() >= 3);
   assert.equal(save.state.achievements.firstJob, undefined);
@@ -484,7 +486,7 @@ test('Neuer Erfolg: 3 Fahrzeuge voll getunt', () => {
 test('Erfolgs-Zählung und Prozentanzeige mit letzten drei und nächsten Zielen', () => {
   const { save } = setup();
   const fresh = getAchievementProgress(save.state);
-  assert.equal(fresh.total, 27);
+  assert.equal(fresh.total, 29);
   assert.equal(fresh.unlocked, 0);
   assert.equal(fresh.percent, 0);
   assert.equal(fresh.lastUnlocked.length, 0);
@@ -495,13 +497,13 @@ test('Erfolgs-Zählung und Prozentanzeige mit letzten drei und nächsten Zielen'
   save.setAchievement('mechanic');
   const mid = getAchievementProgress(save.state);
   assert.equal(mid.unlocked, 3);
-  assert.equal(mid.percent, Math.round((3 / 27) * 100));
+  assert.equal(mid.percent, Math.round((3 / 29) * 100));
   assert.deepEqual(mid.lastUnlocked.map((item) => item.id), ['mechanic', 'tuner', 'firstJob']);
   assert.deepEqual(mid.nextGoals.map((item) => item.id), ['cityFamous', 'packageCollector', 'taxiTycoon']);
 
   for (const def of ACHIEVEMENTS) save.setAchievement(def.id);
   const done = getAchievementProgress(save.state);
-  assert.equal(done.unlocked, 27);
+  assert.equal(done.unlocked, 29);
   assert.equal(done.percent, 100);
   assert.equal(done.nextGoals.length, 0);
 });
@@ -536,6 +538,9 @@ test('Handy-Statistik zählt neue Systeme vollständig', () => {
   assert.equal(full.fishBySpecies.rotfeder, 2);
   assert.equal(full.heistsCompleted, 3);
   assert.equal(full.ruralMissionsDone, 2);
+  save.state.story.endingsSeen = ['sauber', 'waechter'];
+  const fullWithStory = computeFullStats(save.state);
+  assert.equal(fullWithStory.storyEndingsSeen, 2);
   assert.equal(full.playTimeSec, 600);
 
   const rows = new Map(getCareerStats(save.state).rows.map((row) => [row.label, row.value]));
@@ -546,6 +551,7 @@ test('Handy-Statistik zählt neue Systeme vollständig', () => {
   assert.equal(rows.get('Ausbrüche (Gefängnis)'), '2');
   assert.equal(rows.get('Heists'), '3');
   assert.equal(rows.get('Umland-Missionen (Landluft)'), '2');
+  assert.equal(rows.get('Gesehene Story-Enden'), '2/10');
   assert.equal(rows.get('Feste'), '1');
   assert.equal(rows.get('Fisch · Rotfeder'), '2');
   assert.equal(rows.get('Fisch · Barsch'), '1');
@@ -584,4 +590,22 @@ test('Neue Statistik-Zähler werden gespeichert und alte Stände bleiben kompati
   assert.equal(loaded.state.stats.pedestrianTalks, 10);
   assert.equal(loaded.state.stats.containerRaidsStealth, 1);
   assert.equal(loaded.state.stats.trainLinesCompleted, 2);
+});
+
+test('Neue Erfolge: beide Ausgänge von Kapitel 12 aus dem Story-Spielstand', () => {
+  const { save, achievements } = setup();
+  assert.equal(deriveAchievementIds(save.state).includes('eisenkaiAbgang'), false);
+  assert.equal(deriveAchievementIds(save.state).includes('eisenkaiWaechter'), false);
+  // Alter Spielstand mit Kapitel-10-Ende zählt nicht als Kapitel-12-Erfolg.
+  save.state.story.endingsSeen = ['sauber'];
+  assert.equal(deriveAchievementIds(save.state).includes('eisenkaiAbgang'), false);
+  assert.equal(deriveAchievementIds(save.state).includes('eisenkaiWaechter'), false);
+  save.state.story.endingsSeen = ['sauber', 'beute'];
+  assert.ok(deriveAchievementIds(save.state).includes('eisenkaiAbgang'));
+  assert.equal(deriveAchievementIds(save.state).includes('eisenkaiWaechter'), false);
+  save.state.story.endingsSeen = ['sauber', 'beute', 'waechter'];
+  save.save('manual');
+  const unlocked = new Set(achievements.getList().filter((item) => item.unlocked).map((item) => item.id));
+  assert.ok(unlocked.has('eisenkaiAbgang'));
+  assert.ok(unlocked.has('eisenkaiWaechter'));
 });

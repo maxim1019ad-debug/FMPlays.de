@@ -906,6 +906,22 @@ const STORY_MISSION_LINES: Readonly<Record<StoryMissionId, { start: string; done
     start: 'Das letzte Spiel: Kronenturm stürmen, zwei Wellen ausschalten, Akte sichern, Fahndung abschütteln und zur Abrechnung an den Hafenkai.',
     done: 'Alle stehen am Hafenkai. Jetzt entscheidest du, wie Neon Bay endet.',
   },
+  'ch11-verfolgung': {
+    start: 'Dorns Leute fahren mit den Bauplänen los. Bleib mit dem Auto dran und verliere den Wagen nicht aus den Augen.',
+    done: 'Der Wagen hat am Werksparkplatz gehalten. Die Pläne liegen im Bürocontainer.',
+  },
+  'ch11-einbruch': {
+    start: 'Einbruch ins Büro: Schleich zum Bürocontainer am Werksparkplatz und sichere die Baupläne, ohne gesehen zu werden.',
+    done: 'Pläne gesichert. Dorn will Eisenkai und das Industriegebiet Ost platt machen.',
+  },
+  'ch11-gespraech': {
+    start: 'Fahr zurück nach Eisenkai und sprich in der Schrauberei mit Kalle. Er weiß mehr über Dorn.',
+    done: 'Kalle kennt Dorns nächsten Schritt: Industriegebiet Ost.',
+  },
+  'ch12-konfrontation': {
+    start: 'Dorn wartet am Containerhof im Industriegebiet Ost. Stell dich seinen Leuten und dann ihm im Bürocontainer.',
+    done: 'Dorn ist gestellt. Der Koffer liegt offen. Jetzt entscheidest du.',
+  },
 };
 
 export function storyMissionStartedScripts(missionId: StoryMissionId): PhoneScript[] {
