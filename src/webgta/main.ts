@@ -46,6 +46,7 @@ import {
   SIDE_MISSION_DEFS,
   SIDE_MISSION_PHONE_PREFIX,
   isSideMissionId,
+  sideMissionMapMarkers,
   sideMissionPhoneJobList,
   type SideMissionId,
 } from './sidemissions/sideMissionsData';
@@ -1001,6 +1002,8 @@ async function boot(): Promise<void> {
   const evaluateDay = (h: number): DayCycleState => evaluateDayCycle(h, { winter: christmasMode, season: currentSeason });
   let dayState: DayCycleState = evaluateDay(hours);
   let elapsedSeconds = 0;
+  /** Aktueller Spieltag (1 Spieltag = 1200 s). */
+  const currentDay = (): number => Math.floor(elapsedSeconds / 1200) + 1;
   let lastEmittedHour = Math.floor(hours);
   let lastEmittedPhase = dayState.phase;
   let hudAccumulator = 0;
@@ -2531,6 +2534,7 @@ async function boot(): Promise<void> {
           color: MINIGAME_DEFS[id].color,
           active: minigames?.activeGame === id,
         })),
+        ...sideMissionMapMarkers(sideMissions?.getActiveId() ?? null),
       ],
     };
   };
@@ -2645,7 +2649,7 @@ async function boot(): Promise<void> {
       })),
       ...jobs2PhoneJobList(save.state.jobs2, job2Info?.id ?? null),
       ...shiftsPhoneJobList(save.state.shifts, shiftInfo?.id ?? null),
-      ...sideMissionPhoneJobList(save.state.sideMissions, sideActiveId),
+      ...sideMissionPhoneJobList(save.state.sideMissions, sideActiveId, currentDay()),
     ];
     const sideRuntime = sideActiveId && sideDbg ? sideDbg.runtime : null;
     const activeJob = jobInfo
@@ -2825,6 +2829,10 @@ async function boot(): Promise<void> {
     for (const id of SHIFT_ORDER) {
       const def = SHIFT_DEFS[id];
       markers.push({ x: def.start.x, z: def.start.z, color: def.accent, label: `Schicht: ${def.title}` });
+    }
+    // Nebenmissionen (Stadt, Land und See): eigene Marker auf der Pause-Karte.
+    for (const marker of sideMissionMapMarkers(sideMissions?.getActiveId() ?? null)) {
+      markers.push({ x: marker.x, z: marker.z, color: marker.color, label: marker.title });
     }
     const taxi: PauseTaxiDestination[] = [];
     const addTaxi = (id: string, label: string, x: number, z: number): void => {
@@ -4061,6 +4069,7 @@ async function boot(): Promise<void> {
     root: appElement,
     getGroundHeight: (x, z) => world.getGroundHeight(x, z),
     getTrainRide: () => (train?.isRiding ? train.getRiderPose() : null),
+    getDay: () => currentDay(),
     isBlocked: () =>
       storyMissions?.isActive() === true ||
       story?.isStoryActive() === true ||
@@ -4088,6 +4097,7 @@ async function boot(): Promise<void> {
       save.updateSideMissions({
         completed: { ...prev.completed, [id]: (prev.completed[id] ?? 0) + 1 },
         lastPlayed: id,
+        lastCompletedDay: { ...(prev.lastCompletedDay ?? {}), [id]: currentDay() },
       });
       save.save('mission');
       ui?.phoneUi?.refresh();
@@ -4552,8 +4562,20 @@ async function boot(): Promise<void> {
   let legacyJobMarkers: { x: number; z: number; color: string; label: string }[] = [];
   let jobs2Markers: Jobs2MapMarker[] = [];
   let shiftMarkers: ShiftSystemMapMarker[] = [];
+  const sideMissionMarkers = sideMissionMapMarkers().map((marker) => ({
+    x: marker.x,
+    z: marker.z,
+    color: marker.color,
+    label: marker.title,
+  }));
   const refreshJobMarkers = (): void => {
-    ui?.setJobMarkers([...legacyJobMarkers, ...jobs2Markers, ...shiftMarkers, ...(races?.getMapMarkers() ?? [])]);
+    ui?.setJobMarkers([
+      ...legacyJobMarkers,
+      ...jobs2Markers,
+      ...shiftMarkers,
+      ...sideMissionMarkers,
+      ...(races?.getMapMarkers() ?? []),
+    ]);
   };
   refreshJobMarkers();
 

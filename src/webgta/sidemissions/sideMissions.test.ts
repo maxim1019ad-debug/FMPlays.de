@@ -37,9 +37,9 @@ function simpleSnapshot(x: number, z: number, mode: 'foot' | 'car' = 'foot') {
   return { x, z, mode, playerDead: false, vehicleDestroyed: false };
 }
 
-test('11 Nebenmissionen mit vollständigen Daten', () => {
-  assert.equal(SIDE_MISSION_ORDER.length, 11);
-  assert.equal(new Set(SIDE_MISSION_ORDER).size, 11);
+test('17 Nebenmissionen mit vollständigen Daten', () => {
+  assert.equal(SIDE_MISSION_ORDER.length, 17);
+  assert.equal(new Set(SIDE_MISSION_ORDER).size, 17);
   for (const id of SIDE_MISSION_ORDER) {
     assert.equal(isSideMissionId(id), true);
     const def = SIDE_MISSION_DEFS[id];
@@ -211,11 +211,11 @@ test('Save: Standardwerte, Sanitize und alte Saves', () => {
   assert.equal(countSideMissionsCompleted(repaired), 7);
 });
 
-test('Handy-Liste: 11 Einträge mit sm-Präfix, Status und Belohnung', () => {
+test('Handy-Liste: 17 Einträge mit sm-Präfix, Status und Belohnung', () => {
   const save = createDefaultSideMissionsSave();
   save.completed['kurier-nacht'] = 2;
   const list = sideMissionPhoneJobList(save, 'abschleppen');
-  assert.equal(list.length, 11);
+  assert.equal(list.length, 17);
   for (const entry of list) {
     assert.ok(entry.id.startsWith(SIDE_MISSION_PHONE_PREFIX));
     assert.ok(isSideMissionId(entry.id.slice(SIDE_MISSION_PHONE_PREFIX.length)));
@@ -231,13 +231,13 @@ test('Handy-Liste: 11 Einträge mit sm-Präfix, Status und Belohnung', () => {
   assert.equal(beobachtung.status, 'open');
   // Ohne Save trotzdem 11 offene Einträge.
   const empty = sideMissionPhoneJobList(undefined, null);
-  assert.equal(empty.length, 11);
+  assert.equal(empty.length, 17);
   assert.ok(empty.every((entry) => entry.status === 'open'));
 });
 
 test('Alle IDs und Startpunkte sind eindeutig', () => {
   const ids = new Set<SideMissionId>(SIDE_MISSION_ORDER);
-  assert.equal(ids.size, 11);
+  assert.equal(ids.size, 17);
   const starts = SIDE_MISSION_ORDER.map((id) => `${SIDE_MISSION_DEFS[id].start.x},${SIDE_MISSION_DEFS[id].start.z}`);
-  assert.equal(new Set(starts).size, 11);
+  assert.equal(new Set(starts).size, 17);
 });

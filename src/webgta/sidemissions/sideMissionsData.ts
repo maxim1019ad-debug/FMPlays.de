@@ -14,7 +14,13 @@ export type SideMissionId =
   | 'stadtfuehrer'
   | 'rennen-neon'
   | 'beobachtung'
-  | 'u-bahn-kurier';
+  | 'u-bahn-kurier'
+  | 'vieh-einfangen'
+  | 'traktorrennen'
+  | 'holzlieferung'
+  | 'sturmwarnung'
+  | 'nachtwache-see'
+  | 'heuernte';
 
 export type SideMissionStepKind = 'reach' | 'interact' | 'checkpoint';
 export type SideMissionTravelMode = 'any' | 'car' | 'foot' | 'train';
@@ -56,6 +62,13 @@ export interface SideMissionDef {
   startLine: string;
   doneLine: string;
   repeatable: true;
+  /** Spieltage Pause nach erfolgreichem Abschluss (nur für Aufträge mit Abklingzeit). */
+  cooldownDays?: number;
+  /** Ab diesem Schritt darf das Fahrzeug höchstens `cargoGraceSec` Sekunden verlassen werden, sonst ist die Ladung verloren. */
+  cargoFromStep?: number;
+  cargoGraceSec?: number;
+  /** Wilde Punkte (z. B. Wilderer): kommt der Spieler näher als `radius`, ist der Auftrag gescheitert. */
+  avoid?: { x: number; z: number; radius: number; label: string };
 }
 
 export const SIDE_MISSION_PHONE_PREFIX = 'sm-';
@@ -547,6 +560,309 @@ export const SIDE_MISSION_DEFS: Readonly<Record<SideMissionId, SideMissionDef>> 
     doneLine: 'Paket am Bahnsteig angekommen. Die U-Bahn war die schnellste Wahl.',
     repeatable: true,
   },
+  'vieh-einfangen': {
+    id: 'vieh-einfangen',
+    title: 'Bauer sucht Hilfe',
+    tagline: 'Ausgerissenes Vieh einfangen und zum Hof bringen',
+    category: 'Landwirtschaft',
+    contactName: 'Bauer Bernd',
+    contactRole: 'Hof Kiefernbrunn',
+    start: { x: -975, z: -648, yaw: 0, radius: 6, label: 'Hofeinfahrt Kiefernbrunn' },
+    steps: [
+      {
+        kind: 'interact',
+        x: -928,
+        z: -472,
+        radius: 8,
+        holdSec: 3,
+        label: 'Ausgerissene Kuh einfangen',
+        hint: 'Finde die Kuh auf der Weide und halte dich 3 s bei ihr auf.',
+        mode: 'any',
+      },
+      {
+        kind: 'reach',
+        x: -1000,
+        z: -655,
+        radius: 12,
+        label: 'Vieh zum Hof bringen',
+        hint: 'Fahr die eingefangene Kuh mit dem Auto zum Hof.',
+        mode: 'car',
+      },
+    ],
+    timeLimitSec: 200,
+    reward: 220,
+    color: 0x7fd16b,
+    accent: '#7fd16b',
+    startLine: 'Moin! Die Kuh ist mir heute Morgen ausgebüxt. Fang sie ein und bring sie mit dem Auto zurück auf den Hof.',
+    doneLine: 'Na endlich, die Kuh ist wieder im Stall. Hier, für deine Mühe.',
+    repeatable: true,
+    cooldownDays: 3,
+  },
+  traktorrennen: {
+    id: 'traktorrennen',
+    title: 'Traktorrennen',
+    tagline: 'Rundkurs durch Kiefernbrunn gegen den alten Nachbarn',
+    category: 'Traktorfahren',
+    contactName: 'Nachbar Willi',
+    contactRole: 'Altbauer, Traktorfreund',
+    start: { x: -1108, z: -462, yaw: 0, radius: 6, label: 'Dorfplatz Kiefernbrunn' },
+    steps: [
+      {
+        kind: 'checkpoint',
+        x: -1300,
+        z: -200,
+        radius: 13,
+        label: 'Checkpoint Klippenstraße',
+        hint: 'Fahr über die Seestraße auf die Klippenstraße.',
+        mode: 'car',
+      },
+      {
+        kind: 'checkpoint',
+        x: -1280,
+        z: 160,
+        radius: 13,
+        label: 'Checkpoint Kreuzung Küstenstraße',
+        hint: 'Weiter zur Kreuzung an der Küstenstraße.',
+        mode: 'car',
+      },
+      {
+        kind: 'checkpoint',
+        x: -1000,
+        z: 160,
+        radius: 13,
+        label: 'Checkpoint Waldstraße',
+        hint: 'Bleib auf der Küstenstraße bis zur Waldstraße.',
+        mode: 'car',
+      },
+      {
+        kind: 'checkpoint',
+        x: -960,
+        z: -560,
+        radius: 13,
+        label: 'Checkpoint Landstraße',
+        hint: 'Zurück über die Waldstraße zur Landstraße.',
+        mode: 'car',
+      },
+      {
+        kind: 'reach',
+        x: -1108,
+        z: -470,
+        radius: 14,
+        label: 'Ziel am Dorfplatz',
+        hint: 'Letzter Sprint zurück zum Dorfplatz!',
+        mode: 'car',
+      },
+    ],
+    timeLimitSec: 210,
+    reward: 320,
+    color: 0xffb347,
+    accent: '#ffb347',
+    startLine: 'Mein Traktor ist frisch poliert. Traust du dich gegen mich auf den Rundkurs?',
+    doneLine: 'Haha, du fährst ja wie ein Junger. Der Sieg ist deiner.',
+    repeatable: true,
+    cooldownDays: 3,
+  },
+  holzlieferung: {
+    id: 'holzlieferung',
+    title: 'Holzlieferung',
+    tagline: 'Anhänger im Wald beladen und zur Sägemühle fahren',
+    category: 'Holztransport',
+    contactName: 'Försterin Ella',
+    contactRole: 'Waldrevier Kiefernbrunn',
+    start: { x: -990, z: -200, yaw: 0, radius: 7, label: 'Waldstraße (Försterhütte)' },
+    steps: [
+      {
+        kind: 'interact',
+        x: -1085,
+        z: 230,
+        radius: 10,
+        holdSec: 4,
+        label: 'Anhänger im Wald beladen',
+        hint: 'Fahr zum Holzplatz am Waldrand und lade 4 s lang Holz auf.',
+        mode: 'car',
+      },
+      {
+        kind: 'reach',
+        x: -1070,
+        z: 160,
+        radius: 14,
+        label: 'Holz zur Sägemühle fahren',
+        hint: 'Bring die Ladung zur Sägemühle an der Küstenstraße – bleib im Auto, sonst geht das Holz verloren.',
+        mode: 'car',
+      },
+    ],
+    timeLimitSec: 200,
+    reward: 260,
+    color: 0xc98a4a,
+    accent: '#c98a4a',
+    startLine: 'Der Anhänger steht am Waldrand. Lade das Holz auf und bring es zur Sägemühle, ohne etwas zu verlieren.',
+    doneLine: 'Die ganze Ladung ist da, kein Stamm fehlt. Stark gefahren!',
+    repeatable: true,
+    cooldownDays: 3,
+    cargoFromStep: 1,
+    cargoGraceSec: 8,
+  },
+  sturmwarnung: {
+    id: 'sturmwarnung',
+    title: 'Sturmwarnung',
+    tagline: 'Nach dem Unwetter Bäume räumen und einen Mast reparieren',
+    category: 'Aufräumen',
+    contactName: 'Dorfhelfer Anton',
+    contactRole: 'Kiefernbrunn Dorfhilfe',
+    start: { x: -1140, z: -560, yaw: 0, radius: 7, label: 'Dorfstraße nach dem Sturm' },
+    steps: [
+      {
+        kind: 'interact',
+        x: -1120,
+        z: -620,
+        radius: 7,
+        holdSec: 3,
+        label: 'Baum von der Dorfstraße räumen',
+        hint: 'Räum den umgestürzten Baum am nördlichen Dorfstraßenrand weg (3 s).',
+        mode: 'any',
+      },
+      {
+        kind: 'interact',
+        x: -1120,
+        z: -390,
+        radius: 7,
+        holdSec: 3,
+        label: 'Zweiten Baum an der Seestraße räumen',
+        hint: 'Räum den zweiten Baum an der Abzweigung Seestraße weg (3 s).',
+        mode: 'any',
+      },
+      {
+        kind: 'interact',
+        x: -1108,
+        z: -470,
+        radius: 7,
+        holdSec: 4,
+        label: 'Umgestürzten Mast reparieren',
+        hint: 'Richte den Strommast am Dorfplatz wieder auf (4 s).',
+        mode: 'any',
+      },
+    ],
+    timeLimitSec: 200,
+    reward: 290,
+    color: 0x8fb8ff,
+    accent: '#8fb8ff',
+    startLine: 'Das Unwetter hat Bäume umgeworfen und einen Mast geknickt. Hilf mir, die Straße wieder frei zu bekommen.',
+    doneLine: 'Straße frei, Strom läuft wieder. Das Dorf dankt dir!',
+    repeatable: true,
+    cooldownDays: 3,
+  },
+  'nachtwache-see': {
+    id: 'nachtwache-see',
+    title: 'Nachtwache am See',
+    tagline: 'Wilderer am Kiefernsee beobachten und melden',
+    category: 'Nachtwache',
+    contactName: 'Nachtwächterin Greta',
+    contactRole: 'Kiefernsee-Nachtwache',
+    start: { x: -1240, z: -348, yaw: 0, radius: 7, label: 'Parkplatz Kiefernsee' },
+    steps: [
+      {
+        kind: 'reach',
+        x: -1160,
+        z: -232,
+        radius: 7,
+        label: 'Versteck am Schilfrand erreichen',
+        hint: 'Schleich zu Fuß zum Versteck am Ostufer – nicht zu nah an die Wilderer!',
+        mode: 'foot',
+      },
+      {
+        kind: 'interact',
+        x: -1160,
+        z: -232,
+        radius: 7,
+        holdSec: 5,
+        label: 'Wilderer beobachten',
+        hint: 'Beobachte die Wilderer 5 s lang aus dem Versteck.',
+        mode: 'foot',
+      },
+      {
+        kind: 'reach',
+        x: -1240,
+        z: -345,
+        radius: 9,
+        label: 'Wilderer melden',
+        hint: 'Bring die Beobachtung zum Parkplatz und melde sie Greta.',
+        mode: 'any',
+      },
+    ],
+    timeLimitSec: 200,
+    reward: 240,
+    color: 0x9a8cff,
+    accent: '#9a8cff',
+    startLine: 'Am Ostufer schleichen Wilderer herum. Beobachte sie aus dem Versteck und melde dich, ohne erwischt zu werden.',
+    doneLine: 'Gut gemacht, die Wilderer sind aufgeflogen. Hier ist dein Lohn.',
+    repeatable: true,
+    cooldownDays: 3,
+    avoid: { x: -1186, z: -252, radius: 11, label: 'Wilderer-Lager' },
+  },
+  heuernte: {
+    id: 'heuernte',
+    title: 'Heuernte',
+    tagline: 'Feld abfahren und Ballen vor dem Regen zum Hof bringen',
+    category: 'Ernte',
+    contactName: 'Bäuerin Marta',
+    contactRole: 'Heuernte Südfeld',
+    start: { x: -1160, z: 230, yaw: 0, radius: 8, label: 'Südfeld (Heuernte)' },
+    steps: [
+      {
+        kind: 'checkpoint',
+        x: -1200,
+        z: 260,
+        radius: 12,
+        label: 'Feld-Ecke Nordwest abfahren',
+        hint: 'Fahr das Südfeld ab – zuerst zur Nordwest-Ecke.',
+        mode: 'car',
+      },
+      {
+        kind: 'checkpoint',
+        x: -1115,
+        z: 260,
+        radius: 12,
+        label: 'Feld-Ecke Nordost abfahren',
+        hint: 'Weiter zur Nordost-Ecke des Feldes.',
+        mode: 'car',
+      },
+      {
+        kind: 'checkpoint',
+        x: -1115,
+        z: 380,
+        radius: 12,
+        label: 'Feld-Ecke Südost abfahren',
+        hint: 'Weiter zur Südost-Ecke des Feldes.',
+        mode: 'car',
+      },
+      {
+        kind: 'checkpoint',
+        x: -1200,
+        z: 380,
+        radius: 12,
+        label: 'Feld-Ecke Südwest abfahren',
+        hint: 'Weiter zur Südwest-Ecke des Feldes.',
+        mode: 'car',
+      },
+      {
+        kind: 'reach',
+        x: -1000,
+        z: -655,
+        radius: 12,
+        label: 'Ballen zum Hof bringen',
+        hint: 'Fahr die Ballen schnell zum Hof, bevor der Regen kommt!',
+        mode: 'car',
+      },
+    ],
+    timeLimitSec: 180,
+    reward: 280,
+    color: 0xf2d14b,
+    accent: '#f2d14b',
+    startLine: 'Das Südfeld muss vor dem Regen rein! Fahr das Feld ab und bring die Ballen zum Hof.',
+    doneLine: 'Trocken eingefahren! Der Regen kann jetzt kommen.',
+    repeatable: true,
+    cooldownDays: 3,
+  },
 };
 
 export const SIDE_MISSION_ORDER: readonly SideMissionId[] = [
@@ -561,6 +877,12 @@ export const SIDE_MISSION_ORDER: readonly SideMissionId[] = [
   'rennen-neon',
   'beobachtung',
   'u-bahn-kurier',
+  'vieh-einfangen',
+  'traktorrennen',
+  'holzlieferung',
+  'sturmwarnung',
+  'nachtwache-see',
+  'heuernte',
 ];
 
 const SIDE_MISSION_IDS = new Set<string>(SIDE_MISSION_ORDER);
@@ -576,6 +898,8 @@ export interface SideMissionsSave {
   completed: Record<SideMissionId, number>;
   /** Zuletzt gespielte Mission (nur Info). */
   lastPlayed: SideMissionId | null;
+  /** Spieltag des letzten Erfolgs je Mission (für die Pause nach ein paar Spieltagen). */
+  lastCompletedDay?: Partial<Record<SideMissionId, number>>;
 }
 
 export function createDefaultSideMissionsSave(): SideMissionsSave {
@@ -592,8 +916,15 @@ export function createDefaultSideMissionsSave(): SideMissionsSave {
       'rennen-neon': 0,
       beobachtung: 0,
       'u-bahn-kurier': 0,
+      'vieh-einfangen': 0,
+      traktorrennen: 0,
+      holzlieferung: 0,
+      sturmwarnung: 0,
+      'nachtwache-see': 0,
+      heuernte: 0,
     },
     lastPlayed: null,
+    lastCompletedDay: {},
   };
 }
 
@@ -617,7 +948,31 @@ export function sanitizeSideMissionsSave(raw: unknown): SideMissionsSave {
     out.completed[id] = clampInt(completedRaw[id], 0, 100000, 0);
   }
   out.lastPlayed = isSideMissionId(src.lastPlayed) ? src.lastPlayed : null;
+  const daysRaw = asRecord(src.lastCompletedDay);
+  const days: Partial<Record<SideMissionId, number>> = {};
+  for (const id of SIDE_MISSION_ORDER) {
+    const value = daysRaw[id];
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 1) {
+      days[id] = Math.min(100000, Math.round(value));
+    }
+  }
+  out.lastCompletedDay = days;
   return out;
+}
+
+/** Verbleibende Spieltage Pause für eine Mission (0 = sofort startbar). */
+export function sideMissionCooldownLeft(
+  save: SideMissionsSave | undefined | null,
+  id: SideMissionId,
+  currentDay: number,
+): number {
+  const def = SIDE_MISSION_DEFS[id];
+  const cooldown = def?.cooldownDays ?? 0;
+  if (cooldown <= 0) return 0;
+  const lastDay = save?.lastCompletedDay?.[id];
+  if (typeof lastDay !== 'number' || !Number.isFinite(lastDay) || lastDay <= 0) return 0;
+  const day = Number.isFinite(currentDay) ? Math.max(1, Math.round(currentDay)) : 1;
+  return Math.max(0, Math.round(lastDay) + cooldown - day);
 }
 
 export function countSideMissionsCompleted(save: SideMissionsSave | undefined | null): number {
@@ -627,6 +982,23 @@ export function countSideMissionsCompleted(save: SideMissionsSave | undefined | 
   return total;
 }
 
+/** Kartenmarker der Nebenmissionen (Kategorie Jobs auf Minimap, großer Karte, Handy- und Pause-Karte). */
+export function sideMissionMapMarkers(
+  activeId: SideMissionId | null = null,
+): { id: string; title: string; x: number; z: number; color: string; active: boolean }[] {
+  return SIDE_MISSION_ORDER.map((id) => {
+    const def = SIDE_MISSION_DEFS[id];
+    return {
+      id: `${SIDE_MISSION_PHONE_PREFIX}${id}`,
+      title: `Nebenmission: ${def.title}`,
+      x: def.start.x,
+      z: def.start.z,
+      color: def.accent,
+      active: activeId === id,
+    };
+  });
+}
+
 /* ------------------------------------------------------------------ Handy-Modell */
 
 export interface SideMissionPhoneJob {
@@ -634,7 +1006,7 @@ export interface SideMissionPhoneJob {
   title: string;
   tagline: string;
   category: string;
-  status: 'open' | 'active' | 'completed';
+  status: 'open' | 'active' | 'completed' | 'cooldown';
   rewardLabel: string;
   bestTimeSec: number | null;
   completedCount: number;
@@ -644,17 +1016,25 @@ export interface SideMissionPhoneJob {
 export function sideMissionPhoneJobList(
   save: SideMissionsSave | undefined | null,
   activeId: SideMissionId | null = null,
+  currentDay = 0,
 ): SideMissionPhoneJob[] {
   const data = save ?? createDefaultSideMissionsSave();
   return SIDE_MISSION_ORDER.map((id) => {
     const def = SIDE_MISSION_DEFS[id];
     const completedCount = Math.max(0, Math.round(data.completed?.[id] ?? 0));
+    const cooldownLeft = currentDay > 0 ? sideMissionCooldownLeft(data, id, currentDay) : 0;
     const status: SideMissionPhoneJob['status'] =
-      activeId === id ? 'active' : completedCount > 0 ? 'completed' : 'open';
+      activeId === id ? 'active' : cooldownLeft > 0 ? 'cooldown' : completedCount > 0 ? 'completed' : 'open';
+    const repeatText =
+      def.cooldownDays && def.cooldownDays > 0
+        ? cooldownLeft > 0
+          ? `wiederholbar in ${cooldownLeft} Spieltag${cooldownLeft === 1 ? '' : 'en'}`
+          : `wiederholbar · Pause ${def.cooldownDays} Spieltage`
+        : 'wiederholbar';
     return {
       id: `${SIDE_MISSION_PHONE_PREFIX}${id}`,
       title: def.title,
-      tagline: `${def.category} · ${def.contactName} · wiederholbar`,
+      tagline: `${def.category} · ${def.contactName} · ${repeatText}`,
       category: 'side',
       status,
       rewardLabel: `$${def.reward}`,

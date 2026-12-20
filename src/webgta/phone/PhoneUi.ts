@@ -133,7 +133,7 @@ export interface PhoneJobModel {
   title: string;
   tagline: string;
   category: string;
-  status: 'open' | 'active' | 'completed';
+  status: 'open' | 'active' | 'completed' | 'cooldown';
   rewardLabel: string;
   bestTimeSec: number | null;
   completedCount: number;
@@ -1719,10 +1719,16 @@ export class PhoneUi {
         const card = el('div', `wg-phone-job wg-phone-job--${job.category}`);
         card.dataset.job = job.id;
         const head = el('div', 'wg-phone-job__head');
-        const icon = el('span', 'wg-phone-row__icon', job.status === 'completed' ? '✓' : job.category === 'race' ? '⚑' : job.category === 'heist' ? '✦' : job.category === 'illegal' ? '☾' : '◆');
+        const icon = el('span', 'wg-phone-row__icon', job.status === 'completed' ? '✓' : job.status === 'cooldown' ? '◷' : job.category === 'race' ? '⚑' : job.category === 'heist' ? '✦' : job.category === 'illegal' ? '☾' : '◆');
         const body = el('span', 'wg-phone-row__body');
         const subParts = [
-          job.status === 'active' ? 'Läuft gerade' : job.status === 'completed' ? `Erledigt (${job.completedCount}×)` : 'Offen',
+          job.status === 'active'
+            ? 'Läuft gerade'
+            : job.status === 'cooldown'
+              ? 'Pause nach dem Auftrag'
+              : job.status === 'completed'
+                ? `Erledigt (${job.completedCount}×)`
+                : 'Offen',
           job.tagline,
           job.rewardLabel,
         ];
@@ -1730,7 +1736,7 @@ export class PhoneUi {
         body.append(el('strong', 'wg-phone-row__title', job.title), el('span', 'wg-phone-row__sub', subParts.join(' · ')));
         head.append(icon, body);
         card.appendChild(head);
-        const startBtn = el('button', 'wg-phone-btn wg-phone-btn--primary wg-phone-job__start', job.status === 'active' ? 'Läuft' : 'Starten');
+        const startBtn = el('button', 'wg-phone-btn wg-phone-btn--primary wg-phone-job__start', job.status === 'active' ? 'Läuft' : job.status === 'cooldown' ? 'Pause' : 'Starten');
         startBtn.type = 'button';
         startBtn.dataset.action = 'job-start';
         startBtn.dataset.jobStart = job.id;

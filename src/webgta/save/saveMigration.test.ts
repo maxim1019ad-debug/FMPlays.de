@@ -31,7 +31,7 @@ test('SAVE_VERSION ist 3 und neue Spielstände enthalten Story-Zustand und Neben
   assert.deepEqual(save.story, createDefaultStoryState());
   assert.equal(save.garage.owned.includes('kestrel240'), true);
   assert.equal(save.sideMissions.lastPlayed, null);
-  assert.equal(Object.keys(save.sideMissions.completed).length, 11);
+  assert.equal(Object.keys(save.sideMissions.completed).length, 17);
 });
 
 test('Migration v1 → v2 erhält garage, tuning, carView und unbekannte Felder', () => {

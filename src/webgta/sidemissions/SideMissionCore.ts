@@ -7,14 +7,16 @@ import {
   type SideMissionStepDef,
 } from './sideMissionsData';
 
-export type SideMissionFailReason = 'timeout' | 'wasted' | 'vehicle_destroyed';
+export type SideMissionFailReason = 'timeout' | 'wasted' | 'vehicle_destroyed' | 'cargo_lost' | 'caught';
 export const SIDE_MISSION_FAIL_TEXTS: Readonly<Record<SideMissionFailReason, string>> = {
   timeout: 'Zeit abgelaufen',
   wasted: 'Ausgeschieden',
   vehicle_destroyed: 'Fahrzeug zerstört',
+  cargo_lost: 'Ladung verloren',
+  caught: 'Erwischt',
 };
 
-export type SideMissionStatus = 'open' | 'active' | 'completed' | 'failed';
+export type SideMissionStatus = 'open' | 'active' | 'completed' | 'failed' | 'cooldown';
 export type SideMissionActualMode = 'foot' | 'car' | 'boat' | 'air' | 'train';
 
 export interface SideMissionSnapshot {
@@ -94,28 +96,48 @@ function dist2D(ax: number, az: number, bx: number, bz: number): number {
 export class SideMissionCore {
   private readonly statuses = {} as Record<SideMissionId, SideMissionStatus>;
   private readonly completedCounts = {} as Record<SideMissionId, number>;
+  private lastCompletedDay: Partial<Record<SideMissionId, number>> = {};
   activeId: SideMissionId | null = null;
   stepIndex = -1;
   timeLeftSec = 0;
   holdSec = 0;
   lastReward = 0;
   lastFailReason: SideMissionFailReason | null = null;
+  /** Aktueller Spieltag (für die Pause nach ein paar Spieltagen). */
+  currentDay = 1;
+  /** Sekunden, die der Spieler in einer geschützten Ladungsphase außerhalb des Fahrzeugs ist. */
+  cargoOffSec = 0;
 
-  constructor(counts?: Partial<Record<SideMissionId, number>>) {
+  constructor(
+    counts?: Partial<Record<SideMissionId, number>>,
+    lastCompletedDay?: Partial<Record<SideMissionId, number>>,
+  ) {
     for (const id of SIDE_MISSION_ORDER) {
       this.statuses[id] = 'open';
       this.completedCounts[id] = 0;
     }
-    this.reset(counts);
+    this.reset(counts, lastCompletedDay);
   }
 
   get isActive(): boolean {
     return this.activeId !== null;
   }
 
-  reset(counts?: Partial<Record<SideMissionId, number>> | readonly string[]): void {
+  reset(
+    counts?: Partial<Record<SideMissionId, number>> | readonly string[],
+    lastCompletedDay?: Partial<Record<SideMissionId, number>>,
+  ): void {
     for (const id of SIDE_MISSION_ORDER) {
       this.completedCounts[id] = 0;
+    }
+    this.lastCompletedDay = {};
+    if (lastCompletedDay && typeof lastCompletedDay === 'object') {
+      for (const id of SIDE_MISSION_ORDER) {
+        const value = lastCompletedDay[id];
+        if (typeof value === 'number' && Number.isFinite(value) && value >= 1) {
+          this.lastCompletedDay[id] = Math.min(100000, Math.round(value));
+        }
+      }
     }
     if (Array.isArray(counts)) {
       for (const id of counts) {
@@ -138,9 +160,28 @@ export class SideMissionCore {
     this.holdSec = 0;
     this.lastReward = 0;
     this.lastFailReason = null;
+    this.cargoOffSec = 0;
+  }
+
+  setDay(day: number): void {
+    if (Number.isFinite(day)) this.currentDay = Math.max(1, Math.round(day));
+  }
+
+  getLastCompletedDays(): Partial<Record<SideMissionId, number>> {
+    return { ...this.lastCompletedDay };
+  }
+
+  /** Verbleibende Spieltage Pause (0 = startbar). */
+  getCooldownLeft(id: SideMissionId): number {
+    const cooldown = SIDE_MISSION_DEFS[id]?.cooldownDays ?? 0;
+    if (cooldown <= 0) return 0;
+    const lastDay = this.lastCompletedDay[id];
+    if (typeof lastDay !== 'number' || lastDay <= 0) return 0;
+    return Math.max(0, lastDay + cooldown - this.currentDay);
   }
 
   getStatus(id: SideMissionId): SideMissionStatus {
+    if (this.activeId !== id && this.getCooldownLeft(id) > 0) return 'cooldown';
     return this.statuses[id];
   }
 
@@ -165,6 +206,7 @@ export class SideMissionCore {
     if (this.activeId !== null) return false;
     const def = SIDE_MISSION_DEFS[id];
     if (!def) return false;
+    if (this.getCooldownLeft(id) > 0) return false;
     this.statuses[id] = 'active';
     this.activeId = id;
     this.stepIndex = -1;
@@ -172,6 +214,7 @@ export class SideMissionCore {
     this.holdSec = 0;
     this.lastReward = 0;
     this.lastFailReason = null;
+    this.cargoOffSec = 0;
     out.push({
       type: 'started',
       missionId: id,
@@ -252,6 +295,31 @@ export class SideMissionCore {
       this.fail(id, 'vehicle_destroyed', out);
       return;
     }
+    // Wilde Punkte (z. B. Wilderer): zu nah herangekommen = erwischt.
+    if (
+      def.avoid &&
+      dist2D(snapshot.x, snapshot.z, def.avoid.x, def.avoid.z) <= def.avoid.radius
+    ) {
+      this.fail(id, 'caught', out);
+      return;
+    }
+    // Ladung (z. B. Holz): zu lange außerhalb des Fahrzeugs = Ladung verloren.
+    if (def.cargoGraceSec != null) {
+      const fromStep = def.cargoFromStep ?? 1;
+      if (this.stepIndex >= fromStep) {
+        if (snapshot.mode === 'car') {
+          this.cargoOffSec = 0;
+        } else {
+          this.cargoOffSec += dt;
+          if (this.cargoOffSec > def.cargoGraceSec) {
+            this.fail(id, 'cargo_lost', out);
+            return;
+          }
+        }
+      } else {
+        this.cargoOffSec = 0;
+      }
+    }
     if (!this.modeOk(step, snapshot)) {
       this.holdSec = 0;
       return;
@@ -295,6 +363,7 @@ export class SideMissionCore {
     }
     this.stepIndex = index;
     this.holdSec = 0;
+    this.cargoOffSec = 0;
     const step = def.steps[index]!;
     out.push({
       type: 'step',
@@ -321,6 +390,9 @@ export class SideMissionCore {
     this.holdSec = 0;
     this.lastReward = def.reward;
     this.lastFailReason = null;
+    if ((def.cooldownDays ?? 0) > 0) {
+      this.lastCompletedDay[id] = this.currentDay;
+    }
     out.push({
       type: 'completed',
       missionId: id,

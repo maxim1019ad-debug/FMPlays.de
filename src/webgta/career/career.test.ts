@@ -233,7 +233,7 @@ test('Nebenmissionen: Anzahl, Wiederholungen und alle 11 Arten', () => {
   const views = career.getViews();
   assert.equal(views.find((view) => view.id === 'side-one')!.unlocked, true);
   assert.equal(views.find((view) => view.id === 'side-ten')!.progressText, '3/10');
-  assert.equal(views.find((view) => view.id === 'side-kinds')!.progressText, '1/11');
+  assert.equal(views.find((view) => view.id === 'side-kinds')!.progressText, '1/17');
   for (const id of SIDE_MISSION_ORDER) completed[id] = 1;
   save.updateSideMissions({ completed: completed as never, lastPlayed: first });
   save.save('manual');

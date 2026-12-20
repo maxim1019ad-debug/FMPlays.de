@@ -37,6 +37,8 @@ export interface SideMissionSystemOptions {
   getGroundHeight(x: number, z: number): number;
   /** Aktuelle Mitfahrt in der U-Bahn (Position + Linie), sonst null. */
   getTrainRide?(): { x: number; z: number } | null;
+  /** Aktueller Spieltag (für die Pause nach ein paar Spieltagen). */
+  getDay?(): number;
   /** true = Story-Mission, andere Mission, Job oder Laden blockiert den Start. */
   isBlocked(): boolean;
   /** Wird bei Erfolg gerufen (Geld/Save bucht der Aufrufer). */
@@ -75,6 +77,7 @@ export class SideMissionSystem {
   private readonly markers: StartMarker[] = [];
   private readonly ringGeometry: THREE.TorusGeometry;
   private readonly beamGeometry: THREE.CylinderGeometry;
+  private readonly figureGeometries: THREE.BufferGeometry[] = [];
   private readonly materials: THREE.MeshBasicMaterial[] = [];
   private readonly targetGroup: THREE.Group;
   private readonly targetRing: THREE.Mesh;
@@ -102,15 +105,23 @@ export class SideMissionSystem {
     this.opts = options;
     const saved = (
       options.save.state as unknown as {
-        sideMissions?: { completed?: Partial<Record<SideMissionId, number>> };
+        sideMissions?: {
+          completed?: Partial<Record<SideMissionId, number>>;
+          lastCompletedDay?: Partial<Record<SideMissionId, number>>;
+        };
       }
     ).sideMissions;
-    this.core = new SideMissionCore(saved?.completed);
+    this.core = new SideMissionCore(saved?.completed, saved?.lastCompletedDay);
 
     this.ringGeometry = new THREE.TorusGeometry(2.1, 0.16, 8, 32);
     this.ringGeometry.rotateX(Math.PI / 2);
     this.beamGeometry = new THREE.CylinderGeometry(0.09, 0.09, 8, 8, 1, true);
     this.beamGeometry.translate(0, 4, 0);
+
+    const bodyGeo = new THREE.CylinderGeometry(0.28, 0.36, 1.0, 8);
+    const headGeo = new THREE.SphereGeometry(0.24, 10, 8);
+    const hatGeo = new THREE.ConeGeometry(0.4, 0.32, 10);
+    this.figureGeometries.push(bodyGeo, headGeo, hatGeo);
 
     for (const id of SIDE_MISSION_ORDER) {
       const def = SIDE_MISSION_DEFS[id];
@@ -136,6 +147,21 @@ export class SideMissionSystem {
       beam.position.y = 0.05;
       enableBloom(beam);
       group.add(ring, beam);
+      // Eigene Ansprechperson je Auftrag: einfache Figur in Auftragsfarbe.
+      const bodyMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(def.color) });
+      const headMat = new THREE.MeshBasicMaterial({ color: 0xf0c9a0 });
+      const hatMat = new THREE.MeshBasicMaterial({ color: 0x2c2f36 });
+      this.materials.push(bodyMat, headMat, hatMat);
+      const figure = new THREE.Group();
+      const body = new THREE.Mesh(bodyGeo, bodyMat);
+      body.position.y = 0.5;
+      const head = new THREE.Mesh(headGeo, headMat);
+      head.position.y = 1.18;
+      const hat = new THREE.Mesh(hatGeo, hatMat);
+      hat.position.y = 1.48;
+      figure.add(body, head, hat);
+      figure.position.set(1.3, 0, 0.7);
+      group.add(figure);
       const y = this.opts.getGroundHeight(def.start.x, def.start.z);
       group.position.set(def.start.x, y, def.start.z);
       options.scene.add(group);
@@ -222,10 +248,14 @@ export class SideMissionSystem {
     if (this.core.isActive) this.cancelMission();
     const saved = (
       this.opts.save.state as unknown as {
-        sideMissions?: { completed?: Partial<Record<SideMissionId, number>> };
+        sideMissions?: {
+          completed?: Partial<Record<SideMissionId, number>>;
+          lastCompletedDay?: Partial<Record<SideMissionId, number>>;
+        };
       }
     ).sideMissions;
-    this.core.reset(saved?.completed);
+    this.core.reset(saved?.completed, saved?.lastCompletedDay);
+    this.syncDay();
     this.targetKey = '';
     this.promptNearId = null;
     this.hideHint();
@@ -248,6 +278,16 @@ export class SideMissionSystem {
     }
     const def = SIDE_MISSION_DEFS[id];
     if (!def) return false;
+    this.syncDay();
+    const cooldownLeft = this.core.getCooldownLeft(id);
+    if (cooldownLeft > 0) {
+      this.notify(
+        `${def.title}: noch ${cooldownLeft} Spieltag${cooldownLeft === 1 ? '' : 'e'} Pause – bald wieder verfügbar.`,
+        'warning',
+        3000,
+      );
+      return false;
+    }
     this.signalBuffer.length = 0;
     if (!this.core.start(id, this.signalBuffer)) return false;
     this.hideHint();
@@ -270,6 +310,7 @@ export class SideMissionSystem {
   /** Simulationsschritt (Position, Timer, Ziele). */
   fixedUpdate(dt: number): void {
     if (this.disposed || !this.core.isActive || !Number.isFinite(dt) || dt <= 0) return;
+    this.syncDay();
     const car = this.opts.vehicles.active;
     let x = this.opts.player.controller.position.x;
     let z = this.opts.player.controller.position.z;
@@ -301,6 +342,7 @@ export class SideMissionSystem {
   /** Frame-Update (Marker, Hinweis, Eingabe, Panel). */
   update(dt: number): void {
     if (this.disposed) return;
+    this.syncDay();
     const step = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.1) : 0;
     this.elapsed += step;
 
@@ -394,6 +436,8 @@ export class SideMissionSystem {
     stepTotal: number;
     timeLeftSec: number;
     completed: Record<SideMissionId, number>;
+    lastCompletedDay: Partial<Record<SideMissionId, number>>;
+    currentDay: number;
     lastReward: number;
     runtime: ReturnType<SideMissionCore['getRuntime']>;
   } {
@@ -405,6 +449,8 @@ export class SideMissionSystem {
       stepTotal: def?.steps.length ?? 0,
       timeLeftSec: Math.round(this.core.timeLeftSec * 10) / 10,
       completed: this.core.getCompletedCounts(),
+      lastCompletedDay: this.core.getLastCompletedDays(),
+      currentDay: this.core.currentDay,
       lastReward: this.core.lastReward,
       runtime: this.core.getRuntime(),
     };
@@ -418,6 +464,8 @@ export class SideMissionSystem {
     this.targetGroup.removeFromParent();
     this.ringGeometry.dispose();
     this.beamGeometry.dispose();
+    for (const geo of this.figureGeometries) geo.dispose();
+    this.figureGeometries.length = 0;
     for (const mat of this.materials) mat.dispose();
     this.materials.length = 0;
     this.targetMaterial.dispose();
@@ -479,6 +527,11 @@ export class SideMissionSystem {
     this.opts.onPhoneRefresh?.();
   }
 
+  private syncDay(): void {
+    const day = this.opts.getDay?.() ?? 1;
+    this.core.setDay(day);
+  }
+
   private notify(text: string, tone: 'info' | 'success' | 'warning' | 'danger', durationMs = 2600): void {
     this.opts.bus.emit('onNotification', { text, tone, durationMs });
   }
@@ -487,7 +540,11 @@ export class SideMissionSystem {
 
   private showHint(id: SideMissionId): void {
     const def = SIDE_MISSION_DEFS[id];
-    const text = `E: ${def.title} starten · ${def.category} · $${def.reward}`;
+    const cooldownLeft = this.core.getCooldownLeft(id);
+    const text =
+      cooldownLeft > 0
+        ? `${def.title} · Pause noch ${cooldownLeft} Spieltag${cooldownLeft === 1 ? '' : 'e'} · $${def.reward}`
+        : `E: ${def.title} starten · ${def.category} · $${def.reward}`;
     if (this.hintEl.textContent !== text) this.hintEl.textContent = text;
     if (this.hintEl.hidden) this.hintEl.hidden = false;
   }
