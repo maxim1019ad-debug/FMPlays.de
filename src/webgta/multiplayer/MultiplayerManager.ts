@@ -29,6 +29,7 @@ import { openClientTransport, openHostTransport, hostPeerIdForCode, probePublicR
 import {
   EMOTE_LABELS,
   MAX_PLAYERS,
+  encodeHello,
   sanitizeColor,
   sanitizePassword,
   sanitizeProfile,
@@ -43,6 +44,20 @@ import {
   type PlayerInfo,
   type RoomAccess,
 } from './protocol.ts';
+import {
+  CombinedHostTransport,
+  LocalClientTransport,
+  LocalHostTransport,
+  probeLocalHost,
+} from './broadcastTransport.ts';
+import { CrewService } from './crewService.ts';
+import {
+  loadPlayerProfile,
+  sanitizePlayerProfile,
+  savePlayerProfile,
+  type CrewView,
+  type PlayerProfile,
+} from './social.ts';
 import {
   PUBLIC_MAX_PLAYERS,
   PUBLIC_ROOMS,
@@ -99,6 +114,10 @@ export interface MultiplayerView {
   reportedPlayers?: string[];
   /** Aktiver Verbindungsweg (LAN, STUN, TURN oder unbekannt). */
   connectionPath?: ConnectionPathKind;
+  /** Lokal gespeichertes Spielerprofil (Name, Aussehen, Lieblingsauto, Text). */
+  playerProfile?: PlayerProfile;
+  /** Crew/Freundesliste mit Online-Status oder null. */
+  crew?: CrewView | null;
 }
 
 export interface MultiplayerManagerOptions {
@@ -141,6 +160,8 @@ const IDLE_VIEW: MultiplayerView = {
   mutedPlayers: [],
   reportedPlayers: [],
   connectionPath: 'unknown',
+  playerProfile: sanitizePlayerProfile({}),
+  crew: null,
 };
 
 const MUTED_STORAGE_KEY = 'webgta.mp.muted.v1';
@@ -207,6 +228,9 @@ export class MultiplayerManager {
   /** Passwort des zuletzt betretenen Raums (für Wiederverbinden). */
   private lastJoinPassword = '';
   private lastPathCheckAt = 0;
+  private playerProfile: PlayerProfile = sanitizePlayerProfile({});
+  private readonly crewService: CrewService;
+  private crewView: CrewView | null = null;
 
   private readonly handleVisibility = (): void => {
     if (this.view.phase === 'idle') return;
@@ -224,9 +248,79 @@ export class MultiplayerManager {
       getGroundHeight: options.getGroundHeight,
     });
     this.activityLayer = new ActivityLayer(options.scene, options.getGroundHeight);
+    this.playerProfile = loadPlayerProfile(undefined, this.profile.name);
+    this.view = { ...this.view, playerProfile: { ...this.playerProfile, look: { ...this.playerProfile.look } } };
+    this.crewService = new CrewService(this.playerProfile, {
+      onCrewChange: () => this.handleCrewChange(),
+    });
+    if (typeof window !== 'undefined') this.crewService.restore();
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', this.handleVisibility);
     }
+  }
+
+  getMapMarkers(): Array<{ x: number; z: number; color: string; label: string }> {
+    return this.avatars.getMapMarkers();
+  }
+
+  getPlayerProfile(): PlayerProfile {
+    return { ...this.playerProfile, look: { ...this.playerProfile.look } };
+  }
+
+  /** Profil lokal speichern und (falls verbunden) Name/Crew-Farbe an die Sitzung geben. */
+  setPlayerProfile(input: PlayerProfile): PlayerProfile {
+    const clean = sanitizePlayerProfile(input);
+    this.playerProfile = clean;
+    savePlayerProfile(typeof localStorage !== 'undefined' ? localStorage : null, clean);
+    this.profile = this.withCrewColor({ ...this.profile, name: clean.name });
+    try {
+      this.session?.setProfile(this.profile);
+    } catch {
+      // Profil muss die Sitzung nie abbrechen.
+    }
+    this.crewService.syncProfile(clean);
+    this.setView({ ...this.view, playerProfile: { ...clean, look: { ...clean.look } } });
+    return clean;
+  }
+
+  createCrew(name = ''): CrewView | null {
+    this.crewService.create(this.playerProfile, name);
+    this.handleCrewChange();
+    return this.crewView;
+  }
+
+  joinCrew(code: string): { ok: boolean; error?: string } {
+    const result = this.crewService.redeem(code, this.playerProfile);
+    this.handleCrewChange();
+    return result;
+  }
+
+  leaveCrew(): void {
+    this.crewService.leave();
+    this.handleCrewChange();
+  }
+
+  private handleCrewChange(): void {
+    this.crewView = this.crewService.getView();
+    const withColor = this.withCrewColor({ ...this.profile, name: this.playerProfile.name });
+    const changed = withColor.crewColor !== this.profile.crewColor || withColor.name !== this.profile.name;
+    this.profile = withColor;
+    if (changed) {
+      try {
+        this.session?.setProfile(this.profile);
+      } catch {
+        // ignorieren
+      }
+    }
+    this.setView({ ...this.view, crew: this.crewView });
+  }
+
+  private withCrewColor(profile: DriverProfile): DriverProfile {
+    const crewColor = this.crewService.getOwnColor();
+    const next: DriverProfile = { ...profile };
+    if (crewColor !== null) next.crewColor = crewColor;
+    else delete next.crewColor;
+    return next;
   }
 
   getView(): MultiplayerView {
@@ -294,6 +388,16 @@ export class MultiplayerManager {
     return this.startActivity('coop');
   }
 
+  /** Nur Host: Heist-Beutezug starten. */
+  startHeist(): boolean {
+    return this.startActivity('heist');
+  }
+
+  /** Nur Host: Spazierfahrt starten. */
+  startCruise(): boolean {
+    return this.startActivity('cruise');
+  }
+
   startActivity(kind: ActivityKind, trackId?: RaceTrackId): boolean {
     if (!this.session || this.session.isClosed()) return false;
     const ok = this.session.startActivity(kind, trackId);
@@ -341,6 +445,11 @@ export class MultiplayerManager {
     this.session?.joinActivity(kind);
   }
 
+  /** Client: laufende Aktivität verlassen. */
+  leaveActivity(kind: ActivityKind): void {
+    this.session?.leaveActivity(kind);
+  }
+
   /** Geste senden (eigene Anzeige + an alle). */
   sendEmote(emote: EmoteId): void {
     if (!this.session || this.session.isClosed()) return;
@@ -381,7 +490,7 @@ export class MultiplayerManager {
     profileInput: DriverProfile,
     options: { name?: string; password?: string } = {},
   ): Promise<void> {
-    const profile = sanitizeProfile(profileInput);
+    const profile = this.withCrewColor(sanitizeProfile(profileInput));
     const seq = this.cancelPending();
     await this.closeCurrent();
     if (seq !== this.opSeq) return;
@@ -405,8 +514,24 @@ export class MultiplayerManager {
       for (let attempt = 0; attempt < 3; attempt += 1) {
         if (seq !== this.opSeq) return;
         const code = generateRoomCode();
+        const local = new LocalHostTransport(code);
         try {
-          const transport = await openHostTransport(code, iceServers);
+          let transport: MultiplayerTransport;
+          try {
+            const remote = await openHostTransport(code, iceServers);
+            transport = local.available ? new CombinedHostTransport(remote, local) : remote;
+            if (!local.available) local.close();
+          } catch (remoteError) {
+            // Ohne Vermittlungsserver (offline/blockiert): lokaler Raum über BroadcastChannel
+            // bleibt nutzbar, damit zwei Tabs auf demselben Rechner sich trotzdem finden.
+            const message = remoteError instanceof Error ? remoteError.message : '';
+            if (local.available && !message.includes('belegt')) {
+              transport = local;
+            } else {
+              local.close();
+              throw remoteError;
+            }
+          }
           if (seq !== this.opSeq) {
             transport.close();
             return;
@@ -425,6 +550,7 @@ export class MultiplayerManager {
           });
           return;
         } catch (error) {
+          local.close();
           lastError = error;
           const message = error instanceof Error ? error.message : '';
           // Nur bei belegtem Code (Kollision) mit neuem Code erneut versuchen.
@@ -460,7 +586,7 @@ export class MultiplayerManager {
     if (!isValidRoomCode(code)) {
       throw new Error('Bitte einen gültigen 6-stelligen Raumcode eingeben.');
     }
-    const profile = sanitizeProfile(profileInput);
+    const profile = this.withCrewColor(sanitizeProfile(profileInput));
     const password = sanitizePassword(passwordInput);
     const seq = this.cancelPending();
     await this.closeCurrent();
@@ -478,6 +604,23 @@ export class MultiplayerManager {
     try {
       const iceServers = await this.loadIce(seq);
       if (iceServers === null || seq !== this.opSeq) return;
+      // 1) Läuft der Raum im gleichen Browser (zweiter Tab)? Dann lokaler Weg ohne Internet.
+      if (await probeLocalHost(code)) {
+        if (seq !== this.opSeq) return;
+        try {
+          const local = new LocalClientTransport(code);
+          await local.open(encodeHello(profile, 'code', password));
+          if (seq !== this.opSeq) {
+            local.close();
+            return;
+          }
+          this.attachSession(code, profile, local);
+          return;
+        } catch {
+          // Kein lokaler Host mehr erreichbar → normal über PeerJS versuchen.
+        }
+      }
+      if (seq !== this.opSeq) return;
       const transport = await openClientTransport(code, profile, iceServers, { password });
       if (seq !== this.opSeq) {
         transport.close();
@@ -500,7 +643,7 @@ export class MultiplayerManager {
     if (!room) {
       throw new Error('Dieser öffentliche Server ist unbekannt.');
     }
-    const profile = sanitizeProfile(profileInput);
+    const profile = this.withCrewColor(sanitizeProfile(profileInput));
     const seq = this.cancelPending();
     await this.closeCurrent();
     if (seq !== this.opSeq) return;
@@ -521,6 +664,24 @@ export class MultiplayerManager {
     try {
       const iceServers = await this.loadIce(seq);
       if (iceServers === null || seq !== this.opSeq) return;
+
+      // 0) Host im gleichen Browser (zweiter Tab): lokaler Weg über BroadcastChannel.
+      if (await probeLocalHost(room.code)) {
+        if (seq !== this.opSeq) return;
+        try {
+          const local = new LocalClientTransport(room.code);
+          await local.open(encodeHello(profile, 'public'));
+          if (seq !== this.opSeq) {
+            local.close();
+            return;
+          }
+          this.attachSession(room.code, profile, local);
+          return;
+        } catch {
+          // normal über PeerJS versuchen
+        }
+      }
+      if (seq !== this.opSeq) return;
 
       // 1) Läuft schon ein Host? Dann als Client beitreten.
       try {
@@ -597,11 +758,13 @@ export class MultiplayerManager {
       turnReady: this.turnConfig?.serverTurn === true,
       mutedPlayers: this.moderation.mutedIds(),
       reportedPlayers: this.moderation.reportedIds(),
+      playerProfile: { ...this.playerProfile, look: { ...this.playerProfile.look } },
+      crew: this.crewView,
     };
   }
 
   setProfile(profileInput: DriverProfile): void {
-    const profile = sanitizeProfile(profileInput);
+    const profile = this.withCrewColor(sanitizeProfile(profileInput));
     this.profile = profile;
     this.session?.setProfile(profile);
   }
@@ -718,6 +881,7 @@ export class MultiplayerManager {
     }
     this.stopTicker();
     this.avatars.dispose();
+    this.crewService.dispose();
   }
 
   // ------------------------------------------------------------ intern
@@ -902,7 +1066,7 @@ export class MultiplayerManager {
     this.avatars.syncPlayers(
       snapshot.players
         .filter((player) => player.id !== snapshot.selfId)
-        .map((player) => ({ id: player.id, name: player.name })),
+        .map((player) => ({ id: player.id, name: player.name, crewColor: player.crewColor })),
     );
   }
 

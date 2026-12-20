@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { activityTargets, type ActivitySnapshot } from './activities.ts';
+import { activityTargets, type ActivityKind, type ActivitySnapshot } from './activities.ts';
 
 /**
  * 3D-Marker für Multiplayer-Aktivitäten: leuchtende Ringe (Stadtrennen) und Pakete (Coop).
@@ -44,13 +44,13 @@ export class ActivityLayer {
       return;
     }
     this.time += dt;
-    const key = `${activity.kind}:${activity.total}`;
+    const key = `${activity.kind}:${activity.trackId ?? ''}:${activity.total}`;
     if (this.builtKey !== key) {
-      this.rebuild(activity.kind);
+      this.rebuild(activity.kind, activity.trackId);
       this.builtKey = key;
     }
     this.group.visible = true;
-    const targets = activityTargets(activity.kind);
+    const targets = activityTargets(activity.kind, activity.trackId);
     for (let i = 0; i < this.meshes.length; i += 1) {
       const mesh = this.meshes[i]!;
       const target = targets[i];
@@ -88,9 +88,9 @@ export class ActivityLayer {
     this.beamMat.dispose();
   }
 
-  private rebuild(kind: 'race' | 'coop'): void {
+  private rebuild(kind: ActivityKind, trackId?: ActivitySnapshot['trackId']): void {
     this.clearMeshes();
-    const targets = activityTargets(kind);
+    const targets = activityTargets(kind, trackId);
     for (let i = 0; i < targets.length; i += 1) {
       let mesh: THREE.Mesh;
       if (kind === 'race') {

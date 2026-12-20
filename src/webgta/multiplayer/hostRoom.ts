@@ -115,6 +115,7 @@ export class HostRoom {
       color: options.hostProfile.color,
       ready: true,
     };
+    if (options.hostProfile.crewColor !== undefined) host.crewColor = options.hostProfile.crewColor;
     const resume = options.resume;
     if (resume?.players && resume.players.length > 0) {
       this.players.set(this.hostId, host);
@@ -122,13 +123,15 @@ export class HostRoom {
       for (const player of resume.players) {
         if (player.id === this.hostId) continue;
         if (this.players.size >= this.maxPlayers) break;
-        this.players.set(player.id, {
+        const resumed: PlayerInfo = {
           id: player.id,
           name: player.name,
           model: player.model,
           color: player.color,
           ready: true,
-        });
+        };
+        if (player.crewColor !== undefined) resumed.crewColor = player.crewColor;
+        this.players.set(player.id, resumed);
         this.lastSeen.set(player.id, now);
       }
       this.started = resume.started === true;
@@ -237,11 +240,13 @@ export class HostRoom {
 
   getHostProfile(): DriverProfile {
     const host = this.players.get(this.hostId);
-    return {
+    const profile: DriverProfile = {
       name: host?.name ?? 'Host',
       model: host?.model ?? 'kestrel240',
       color: host?.color ?? 0x2f6f7a,
     };
+    if (host?.crewColor !== undefined) profile.crewColor = host.crewColor;
+    return profile;
   }
 
   setHostProfile(profile: DriverProfile): void {
@@ -251,6 +256,8 @@ export class HostRoom {
     host.name = profile.name;
     host.model = profile.model;
     host.color = profile.color;
+    if (profile.crewColor !== undefined) host.crewColor = profile.crewColor;
+    else delete host.crewColor;
     this.broadcastRoom();
   }
 
@@ -292,13 +299,16 @@ export class HostRoom {
     const recent = this.recent.get(peerId);
     if (recent && canResumeRecentPeer(recent.expiresAt, this.now())) {
       this.recent.delete(peerId);
-      this.players.set(peerId, {
+      const resumedPlayer: PlayerInfo = {
         ...recent.player,
         name: info.profile.name,
         model: info.profile.model,
         color: info.profile.color,
         ready: true,
-      });
+      };
+      if (info.profile.crewColor !== undefined) resumedPlayer.crewColor = info.profile.crewColor;
+      else delete resumedPlayer.crewColor;
+      this.players.set(peerId, resumedPlayer);
       this.lastSeen.set(peerId, this.now());
       this.sendWelcome(peerId);
       this.broadcastRoom();
@@ -318,13 +328,15 @@ export class HostRoom {
       this.reject(peerId, 'Der Raum ist voll.');
       return false;
     }
-    this.players.set(peerId, {
+    const newPlayer: PlayerInfo = {
       id: peerId,
       name: profile.name,
       model: profile.model,
       color: profile.color,
       ready: false,
-    });
+    };
+    if (profile.crewColor !== undefined) newPlayer.crewColor = profile.crewColor;
+    this.players.set(peerId, newPlayer);
     this.lastSeen.set(peerId, this.now());
     this.sendWelcome(peerId);
     this.broadcastRoom();
@@ -353,6 +365,8 @@ export class HostRoom {
         player.name = message.name;
         player.model = message.model;
         player.color = message.color;
+        if (message.crewColor !== undefined) player.crewColor = message.crewColor;
+        else delete player.crewColor;
         this.broadcastRoom();
         return;
       }
@@ -543,13 +557,22 @@ export class HostRoom {
 
   private handleActivityMessage(
     peerId: string,
-    action: 'join' | 'ring' | 'deliver',
+    action: 'join' | 'leave' | 'ring' | 'deliver',
     kind: ActivityKind,
     index: number,
     x: number,
     z: number,
     now: number,
   ): void {
+    if (action === 'leave') {
+      if (!this.activity || this.activity.kind !== kind) return;
+      const next = removeActivityParticipant(this.activity, peerId, now);
+      if (next !== this.activity) {
+        this.activity = next;
+        this.broadcastActivity();
+      }
+      return;
+    }
     if (action === 'join') {
       if (!this.activity || this.activity.kind !== kind) return;
       const player = this.players.get(peerId);

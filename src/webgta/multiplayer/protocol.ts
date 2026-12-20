@@ -113,6 +113,8 @@ export interface DriverProfile {
   name: string;
   model: MultiplayerVehicleId;
   color: number;
+  /** Optionale Crew-Farbe (aus der Crew/Freundesliste), färbt Namensschild und Kartenpunkt. */
+  crewColor?: number;
 }
 
 export interface PlayerInfo {
@@ -123,6 +125,8 @@ export interface PlayerInfo {
   ready: boolean;
   /** Gemessener Ping in ms (0 = Host, null = unbekannt). */
   ping?: number | null;
+  /** Optionale Crew-Farbe des Spielers. */
+  crewColor?: number;
 }
 
 export interface DriverState {
@@ -168,6 +172,7 @@ export interface HelloMeta {
   via?: JoinVia;
   /** Optionales Raum-Passwort (nur für geschützte private Räume). */
   pass?: string;
+  crewColor?: number;
 }
 
 export interface FxEvent {
@@ -183,14 +188,14 @@ export interface FxEvent {
 
 export type ClientMessage =
   | { t: 'ready'; v: number; ready: boolean }
-  | { t: 'profile'; v: number; name: string; model: MultiplayerVehicleId; color: number }
+  | { t: 'profile'; v: number; name: string; model: MultiplayerVehicleId; color: number; crewColor?: number }
   | { t: 'state'; v: number; x: number; z: number; h: number; s: number; inCar: boolean; model: MultiplayerVehicleId; color: number; hp?: number; emote?: EmoteId | null; horn?: boolean; indicator?: -1 | 0 | 1 }
   | { t: 'ping'; v: number; at: number }
   | { t: 'rtt'; v: number; ms: number }
   | { t: 'chat'; v: number; text: string }
   | { t: 'emote'; v: number; emote: EmoteId }
   | ({ t: 'fx'; v: number } & FxEvent)
-  | { t: 'act'; v: number; action: 'join' | 'ring' | 'deliver'; kind: 'race' | 'coop'; index: number; x: number; z: number }
+  | { t: 'act'; v: number; action: 'join' | 'leave' | 'ring' | 'deliver'; kind: 'race' | 'coop' | 'heist' | 'cruise'; index: number; x: number; z: number }
   | { t: 'leave'; v: number };
 
 export type HostMessage =
@@ -237,12 +242,17 @@ export function sanitizeColor(value: unknown): number {
   return int;
 }
 
-export function sanitizeProfile(input: { name?: unknown; model?: unknown; color?: unknown }): DriverProfile {
-  return {
+export function sanitizeProfile(input: { name?: unknown; model?: unknown; color?: unknown; crewColor?: unknown }): DriverProfile {
+  const profile: DriverProfile = {
     name: sanitizeName(input.name),
     model: sanitizeVehicle(input.model),
     color: sanitizeColor(input.color),
   };
+  if (typeof input.crewColor === 'number' && Number.isFinite(input.crewColor)) {
+    const crew = Math.trunc(input.crewColor);
+    if (crew >= 0 && crew <= 0xffffff) profile.crewColor = crew;
+  }
+  return profile;
 }
 
 /** Bereinigt einen Raumnamen (max. 24 Zeichen, leer erlaubt). */
@@ -350,7 +360,8 @@ function parseFxEvent(data: Record<string, unknown>): FxEvent | null {
 
 function parseActivitySnapshot(raw: unknown): import('./activities.ts').ActivitySnapshot | null {
   if (!isRecord(raw)) return null;
-  const kind = raw.kind === 'race' || raw.kind === 'coop' ? raw.kind : null;
+  const kind =
+    raw.kind === 'race' || raw.kind === 'coop' || raw.kind === 'heist' || raw.kind === 'cruise' ? raw.kind : null;
   const phase = raw.phase === 'countdown' || raw.phase === 'running' || raw.phase === 'finished' ? raw.phase : null;
   if (!kind || !phase) return null;
   if (!Array.isArray(raw.participants)) return null;
@@ -433,6 +444,7 @@ export function encodeHello(profile: DriverProfile, via: JoinVia = 'code', passw
   if (via !== 'code') meta.via = via;
   const pass = sanitizePassword(password);
   if (pass) meta.pass = pass;
+  if (typeof profile.crewColor === 'number' && Number.isFinite(profile.crewColor)) meta.crewColor = profile.crewColor;
   return meta;
 }
 
@@ -441,7 +453,7 @@ export function parseHelloInfo(raw: unknown): { profile: DriverProfile; via: Joi
   if (finite(raw.v) !== PROTOCOL_VERSION) return null;
   const via: JoinVia = raw.via === 'public' || raw.via === 'probe' ? raw.via : 'code';
   return {
-    profile: sanitizeProfile({ name: raw.name, model: raw.model, color: raw.color }),
+    profile: sanitizeProfile({ name: raw.name, model: raw.model, color: raw.color, crewColor: raw.crewColor }),
     via,
     password: sanitizePassword(raw.pass),
   };
@@ -463,6 +475,10 @@ function parsePlayerInfo(raw: unknown): PlayerInfo | null {
     ready: raw.ready === true,
   };
   if (pingRaw !== null) player.ping = Math.max(0, Math.min(PLAYER_PING_MAX_MS, Math.round(pingRaw)));
+  if (typeof raw.crewColor === 'number' && Number.isFinite(raw.crewColor)) {
+    const crew = Math.trunc(raw.crewColor);
+    if (crew >= 0 && crew <= 0xffffff) player.crewColor = crew;
+  }
   return player;
 }
 
@@ -534,13 +550,18 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     return { t: 'ready', v: PROTOCOL_VERSION, ready: data.ready === true };
   }
   if (t === 'profile') {
-    return {
+    const message: Extract<ClientMessage, { t: 'profile' }> = {
       t: 'profile',
       v: PROTOCOL_VERSION,
       name: sanitizeName(data.name),
       model: sanitizeVehicle(data.model),
       color: sanitizeColor(data.color),
     };
+    if (typeof data.crewColor === 'number' && Number.isFinite(data.crewColor)) {
+      const crew = Math.trunc(data.crewColor);
+      if (crew >= 0 && crew <= 0xffffff) message.crewColor = crew;
+    }
+    return message;
   }
   if (t === 'state') {
     const x = finite(data.x);
@@ -578,8 +599,12 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     return fx ? { t: 'fx', v: PROTOCOL_VERSION, ...fx } : null;
   }
   if (t === 'act') {
-    const action = data.action === 'join' || data.action === 'ring' || data.action === 'deliver' ? data.action : null;
-    const kind = data.kind === 'race' || data.kind === 'coop' ? data.kind : null;
+    const action =
+      data.action === 'join' || data.action === 'leave' || data.action === 'ring' || data.action === 'deliver'
+        ? data.action
+        : null;
+    const kind =
+      data.kind === 'race' || data.kind === 'coop' || data.kind === 'heist' || data.kind === 'cruise' ? data.kind : null;
     const x = finite(data.x);
     const z = finite(data.z);
     const index = finite(data.index);

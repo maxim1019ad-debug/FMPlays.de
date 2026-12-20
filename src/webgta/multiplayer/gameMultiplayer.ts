@@ -19,6 +19,7 @@ interface LabelState {
   name: string;
   hp: number;
   emote: string;
+  crewColor: number;
 }
 
 /** Erzeugt eine Namens-Plakette als Sprite (lesbar über dem Auto, günstig auf Handys). */
@@ -47,7 +48,7 @@ function createNameLabel(name: string): {
   let currentKey = '';
   const draw = (status: LabelState): void => {
     if (!ctx) return;
-    const key = `${status.name}|${Math.round(status.hp * 20)}|${status.emote}`;
+    const key = `${status.name}|${Math.round(status.hp * 20)}|${status.emote}|${status.crewColor}`;
     if (key === currentKey) return;
     currentKey = key;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
@@ -60,10 +61,11 @@ function createNameLabel(name: string): {
     ctx.beginPath();
     ctx.roundRect(x, 6, width, 42, 14);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(125, 211, 252, 0.55)';
-    ctx.lineWidth = 2;
+    const crewHex = status.crewColor >= 0 ? `#${(status.crewColor & 0xffffff).toString(16).padStart(6, '0')}` : '';
+    ctx.strokeStyle = crewHex || 'rgba(125, 211, 252, 0.55)';
+    ctx.lineWidth = crewHex ? 3 : 2;
     ctx.stroke();
-    ctx.fillStyle = '#eaf2ff';
+    ctx.fillStyle = crewHex || '#eaf2ff';
     ctx.fillText(status.name, canvas.width / 2, 27, canvas.width - 28);
     // HP-Balken unter dem Namen (nur wenn sichtbar beschädigt).
     if (status.hp < 0.995) {
@@ -89,7 +91,7 @@ function createNameLabel(name: string): {
     }
     texture.needsUpdate = true;
   };
-  draw({ name, hp: 1, emote: '' });
+  draw({ name, hp: 1, emote: '', crewColor: -1 });
 
   return {
     sprite,
@@ -104,6 +106,7 @@ function createNameLabel(name: string): {
 interface Avatar {
   id: string;
   name: string;
+  crewColor: number;
   buffer: InterpolationBuffer;
   rig: VehicleRig | null;
   rigModel: MultiplayerVehicleId | null;
@@ -148,6 +151,12 @@ export interface RemoteAvatarsOptions {
   getGroundHeight: (x: number, z: number) => number;
 }
 
+function sanitizeCrewColor(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return -1;
+  const int = Math.trunc(value);
+  return int >= 0 && int <= 0xffffff ? int : -1;
+}
+
 /**
  * Stellt fremde Spieler in der 3D-Welt dar: Auto mit gewähltem Modell/Lack an interpolierter
  * Position/Blickrichtung, Namensschild darüber (mit HP-Balken und Emote), zu Fuß ein einfacher
@@ -169,7 +178,7 @@ export class RemoteAvatars {
   }
 
   /** Legt fehlende Spieler an und entfernt nicht mehr vorhandene. */
-  syncPlayers(players: ReadonlyArray<{ id: string; name: string }>): void {
+  syncPlayers(players: ReadonlyArray<{ id: string; name: string; crewColor?: number }>): void {
     if (this.disposed) return;
     const wanted = new Set(players.map((player) => player.id));
     for (const [id, avatar] of this.avatars) {
@@ -179,12 +188,27 @@ export class RemoteAvatars {
     }
     for (const player of players) {
       const existing = this.avatars.get(player.id);
+      const crewColor = sanitizeCrewColor(player.crewColor);
       if (existing) {
         existing.name = player.name;
+        existing.crewColor = crewColor;
         continue;
       }
-      this.createAvatar(player.id, player.name);
+      const avatar = this.createAvatar(player.id, player.name);
+      avatar.crewColor = crewColor;
     }
+  }
+
+  /** Positionen fremder Spieler für die Karte (Crew-Farbe, sonst Fahrzeugfarbe). */
+  getMapMarkers(): Array<{ x: number; z: number; color: string; label: string }> {
+    const out: Array<{ x: number; z: number; color: string; label: string }> = [];
+    for (const avatar of this.avatars.values()) {
+      const state = avatar.lastState;
+      if (!state) continue;
+      const color = avatar.crewColor >= 0 ? avatar.crewColor : sanitizeColor(state.color);
+      out.push({ x: state.x, z: state.z, color: `#${(color & 0xffffff).toString(16).padStart(6, '0')}`, label: avatar.name });
+    }
+    return out;
   }
 
   pushState(id: string, state: DriverState, receivedAt: number): void {
@@ -270,7 +294,7 @@ export class RemoteAvatars {
       const emoteActive = avatar.emote !== null && now < avatar.emoteUntil;
       if (avatar.emote !== null && !emoteActive) avatar.emote = null;
       const emoteLabel = avatar.emote ? EMOTE_LABELS[avatar.emote] : '';
-      avatar.label.setStatus({ name: avatar.name, hp, emote: emoteLabel });
+      avatar.label.setStatus({ name: avatar.name, hp, emote: emoteLabel, crewColor: avatar.crewColor });
 
       const hornOn = state.horn === true;
       if (hornOn && !avatar.horn && !emoteActive) {
@@ -391,6 +415,7 @@ export class RemoteAvatars {
     const avatar: Avatar = {
       id,
       name,
+      crewColor: -1,
       buffer: new InterpolationBuffer(),
       rig: null,
       rigModel: null,

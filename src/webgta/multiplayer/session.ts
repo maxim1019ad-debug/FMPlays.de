@@ -313,6 +313,12 @@ export class MultiplayerSession {
     return this.clientRoom.sendActivity('join', kind, 0, 0, 0);
   }
 
+  /** Aktivität verlassen (Client). */
+  leaveActivity(kind: ActivityKind): boolean {
+    if (this.closed || !this.clientRoom) return false;
+    return this.clientRoom.sendActivity('leave', kind, 0, 0, 0);
+  }
+
   /** Nächstes Ziel melden (Ring beim Rennen, Paket beim Coop). */
   reportActivityProgress(kind: ActivityKind, index: number, x: number, z: number): boolean {
     if (this.closed) return false;

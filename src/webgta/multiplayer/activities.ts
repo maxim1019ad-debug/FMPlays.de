@@ -6,7 +6,12 @@
 
 import { RACE_TRACK_DEFS, isRaceTrackId, type RaceTrackId } from '../races/raceData.ts';
 
-export type ActivityKind = 'race' | 'coop';
+export type ActivityKind = 'race' | 'coop' | 'heist' | 'cruise';
+
+/** Rennen ist Einzelwertung; Coop, Heist und Spazierfahrt sind gemeinsame Team-Ziele. */
+export function isGroupActivity(kind: ActivityKind): boolean {
+  return kind !== 'race';
+}
 export type ActivityPhase = 'countdown' | 'running' | 'finished';
 
 export interface ActivityTarget {
@@ -73,6 +78,30 @@ export const COOP_PACKAGES: readonly ActivityTarget[] = [
   { x: -40, z: 0 },
 ];
 
+/** Heist-Beutezug: sechs Beutesäcke über mehrere Straßenblöcke verteilt. */
+export const HEIST_TARGETS: readonly ActivityTarget[] = [
+  { x: -40, z: -80 },
+  { x: -120, z: -80 },
+  { x: -160, z: 0 },
+  { x: -120, z: 80 },
+  { x: -40, z: 120 },
+  { x: 40, z: 80 },
+];
+
+/** Spazierfahrt: fünf entspannte Stopps durch die Stadt (keine Belohnung, nur gemeinsam fahren). */
+export const CRUISE_TARGETS: readonly ActivityTarget[] = [
+  { x: 40, z: -40 },
+  { x: 120, z: -40 },
+  { x: 160, z: 40 },
+  { x: 120, z: 120 },
+  { x: 40, z: 80 },
+];
+
+export const HEIST_TIME_LIMIT_MS = 240000;
+export const CRUISE_TIME_LIMIT_MS = 300000;
+export const HEIST_REWARD_PER_BAG = 120;
+export const CRUISE_REWARD = 0;
+
 export const RACE_COUNTDOWN_MS = 4000;
 export const RACE_TIME_LIMIT_MS = 120000;
 export const COOP_TIME_LIMIT_MS = 240000;
@@ -92,6 +121,8 @@ export const MAX_ACTIVITY_PARTICIPANTS = 8;
 /** Startet der Host ein Rennen ohne Streckenwahl, bleibt die alte Stadtrunde (Kompatibilität). */
 export function activityTargets(kind: ActivityKind, trackId?: RaceTrackId): readonly ActivityTarget[] {
   if (kind === 'coop') return COOP_PACKAGES;
+  if (kind === 'heist') return HEIST_TARGETS;
+  if (kind === 'cruise') return CRUISE_TARGETS;
   if (trackId && isRaceTrackId(trackId)) {
     const track = RACE_TRACK_DEFS[trackId];
     return track.checkpoints.map((checkpoint) => ({
@@ -109,11 +140,13 @@ export function raceTrackLabel(trackId: RaceTrackId): string {
 
 export function activityLabel(kind: ActivityKind, trackName?: string): string {
   if (kind === 'race') return trackName ? `Rennen: ${trackName}` : 'Stadtrennen';
+  if (kind === 'heist') return 'Heist: Beutezug';
+  if (kind === 'cruise') return 'Spazierfahrt';
   return 'Coop-Paketjagd';
 }
 
 export function activityTargetRadius(kind: ActivityKind, trackId?: RaceTrackId, index?: number): number {
-  if (kind === 'coop') return COOP_PACKAGE_RADIUS_M;
+  if (isGroupActivity(kind)) return COOP_PACKAGE_RADIUS_M;
   if (trackId && isRaceTrackId(trackId) && index !== undefined) {
     const target = RACE_TRACK_DEFS[trackId].checkpoints[index];
     if (target) return target.radius;
@@ -135,6 +168,17 @@ export function coopReward(total: number): number {
   return Math.max(0, Math.floor(total)) * COOP_REWARD_PER_PACKAGE;
 }
 
+/** Belohnung je Ziel für gemeinsame Aktivitäten (Coop, Heist, Spazierfahrt). */
+export function groupRewardPerTarget(kind: ActivityKind): number {
+  if (kind === 'heist') return HEIST_REWARD_PER_BAG;
+  if (kind === 'cruise') return CRUISE_REWARD;
+  return COOP_REWARD_PER_PACKAGE;
+}
+
+export function groupReward(kind: ActivityKind, total: number): number {
+  return Math.max(0, Math.floor(total)) * groupRewardPerTarget(kind);
+}
+
 export function totalTeamPoints(state: ActivitySnapshot): number {
   return state.participants.reduce((sum, participant) => sum + Math.max(0, Math.round(participant.points ?? 0)), 0);
 }
@@ -147,7 +191,7 @@ export function cloneActivity(state: ActivitySnapshot): ActivitySnapshot {
   const participantPoints = state.participants.reduce((sum, p) => sum + Math.max(0, Math.round(p.points ?? 0)), 0);
   const teamPoints =
     typeof state.teamPoints === 'number' && Number.isFinite(state.teamPoints)
-      ? Math.max(state.kind === 'coop' ? state.teamPoints : 0, participantPoints)
+      ? Math.max(isGroupActivity(state.kind) ? state.teamPoints : 0, participantPoints)
       : participantPoints;
   return {
     ...state,
@@ -167,7 +211,7 @@ export function createActivity(
   const trackId = kind === 'race' && options.trackId && isRaceTrackId(options.trackId) ? options.trackId : undefined;
   const targets = activityTargets(kind, trackId);
   const total = targets.length;
-  const countdown = kind === 'race' ? RACE_COUNTDOWN_MS : 1500;
+  const countdown = kind === 'race' ? RACE_COUNTDOWN_MS : kind === 'cruise' ? 3000 : kind === 'heist' ? 2500 : 1500;
   const state: ActivitySnapshot = {
     kind,
     phase: 'countdown',
@@ -187,7 +231,7 @@ export function createActivity(
     winnerId: null,
     winnerName: null,
     total,
-    reward: kind === 'race' ? RACE_REWARD_PLACES[0]! : coopReward(total),
+    reward: kind === 'race' ? RACE_REWARD_PLACES[0]! : groupReward(kind, total),
     teamPoints: 0,
     startedAt: now,
     updatedAt: now,
@@ -226,7 +270,7 @@ export function removeActivityParticipant(
   next.participants = next.participants.filter((p) => p.id !== id);
   next.updatedAt = now;
   if (next.participants.length === 0) return null;
-  next.teamPoints = state.kind === 'coop' ? (next.teamPoints ?? 0) : totalTeamPoints(next);
+  next.teamPoints = isGroupActivity(state.kind) ? (next.teamPoints ?? 0) : totalTeamPoints(next);
   if (next.phase !== 'finished') finalizeIfDone(next, now);
   return next;
 }
@@ -242,15 +286,15 @@ export function isValidProgressReport(
   if (state.phase !== 'running') return false;
   const participant = state.participants.find((p) => p.id === id);
   if (!participant) return false;
-  if (state.kind === 'coop') {
-    // Coop: ein gemeinsamer Beute-Strom – jeder kann das nächste Paket liefern.
+  if (isGroupActivity(state.kind)) {
+    // Coop/Heist/Spazierfahrt: ein gemeinsamer Ziel-Strom – jeder kann das nächste Ziel liefern.
     if (participant.finished) return false;
     const delivered = totalProgress(state);
     if (index !== delivered) return false;
-    const target = activityTargets('coop')[delivered];
+    const target = activityTargets(state.kind)[delivered];
     if (!target) return false;
     if (!Number.isFinite(x) || !Number.isFinite(z)) return false;
-    return Math.hypot(x - target.x, z - target.z) <= activityTargetRadius('coop') + 4;
+    return Math.hypot(x - target.x, z - target.z) <= activityTargetRadius(state.kind) + 4;
   }
   if (participant.finished) return false;
   if (index !== participant.progress) return false;
@@ -277,9 +321,10 @@ export function recordProgress(
   const next = cloneActivity(state);
   const participant = next.participants.find((p) => p.id === id)!;
   participant.progress += 1;
-  if (next.kind === 'coop') {
-    // Gemeinsames Ziel: Team-Punkte wachsen mit jedem abgelieferten Beute-Paket.
-    next.teamPoints = Math.max(next.teamPoints ?? 0, 0) + COOP_TEAM_POINTS_PER_PACKAGE;
+  if (isGroupActivity(next.kind)) {
+    // Gemeinsames Ziel: Team-Punkte wachsen mit jedem abgelieferten Ziel (Spazierfahrt: 0).
+    const perTarget = next.kind === 'coop' ? COOP_TEAM_POINTS_PER_PACKAGE : next.kind === 'heist' ? 150 : 0;
+    next.teamPoints = Math.max(next.teamPoints ?? 0, 0) + perTarget;
     if (totalProgress(next) >= next.total) {
       for (const p of next.participants) {
         p.finished = true;
@@ -311,7 +356,15 @@ export function tickActivity(state: ActivitySnapshot | null, now: number): Activ
     if (now < state.startsAt) return state;
     const next = cloneActivity(state);
     next.phase = 'running';
-    next.endsAt = state.startsAt + (state.kind === 'race' ? RACE_TIME_LIMIT_MS : COOP_TIME_LIMIT_MS);
+    next.endsAt =
+      state.startsAt +
+      (state.kind === 'race'
+        ? RACE_TIME_LIMIT_MS
+        : state.kind === 'heist'
+          ? HEIST_TIME_LIMIT_MS
+          : state.kind === 'cruise'
+            ? CRUISE_TIME_LIMIT_MS
+            : COOP_TIME_LIMIT_MS);
     next.updatedAt = now;
     return next;
   }
@@ -324,16 +377,16 @@ export function tickActivity(state: ActivitySnapshot | null, now: number): Activ
 }
 
 function finalizeIfDone(next: ActivitySnapshot, now: number): boolean {
-  const done =
-    next.kind === 'coop'
-      ? totalProgress(next) >= next.total
-      : next.participants.length > 0 && next.participants.every((p) => p.finished);
+  const done = isGroupActivity(next.kind)
+    ? totalProgress(next) >= next.total
+    : next.participants.length > 0 && next.participants.every((p) => p.finished);
   const expired = next.endsAt !== null && now >= next.endsAt;
   if (!done && !expired) return false;
   next.phase = 'finished';
   if (next.endsAt === null || next.endsAt > now) next.endsAt = now;
-  if (next.kind === 'coop') {
-    next.teamPoints = Math.max(next.teamPoints ?? 0, totalProgress(next) * COOP_TEAM_POINTS_PER_PACKAGE);
+  if (isGroupActivity(next.kind)) {
+    const perTarget = next.kind === 'coop' ? COOP_TEAM_POINTS_PER_PACKAGE : 0;
+    next.teamPoints = Math.max(next.teamPoints ?? 0, totalProgress(next) * perTarget);
     next.updatedAt = now;
     return true;
   }
@@ -369,7 +422,8 @@ export function activityRewardFor(state: ActivitySnapshot | null, id: string): n
     return raceRewardForPlace(participant.place);
   }
   if (totalProgress(state) < state.total) return 0;
-  return coopReward(state.total);
+  if (state.kind === 'cruise') return 0;
+  return groupReward(state.kind, state.total);
 }
 
 /** Nächstes Ziel eines Spielers (oder null, wenn fertig/beendet). */
@@ -377,9 +431,9 @@ export function nextActivityTarget(state: ActivitySnapshot | null, id: string): 
   if (!state || state.phase === 'finished') return null;
   const participant = state.participants.find((p) => p.id === id);
   if (!participant || participant.finished) return null;
-  if (state.kind === 'coop') {
+  if (isGroupActivity(state.kind)) {
     const delivered = totalProgress(state);
-    return delivered < state.total ? activityTargets('coop')[delivered] ?? null : null;
+    return delivered < state.total ? activityTargets(state.kind)[delivered] ?? null : null;
   }
   return activityTargets(state.kind, state.trackId)[participant.progress] ?? null;
 }
@@ -412,9 +466,10 @@ export function activityStatusText(state: ActivitySnapshot | null, selfId: strin
       const place = self.place ?? 1;
       return `${label}: Platz ${place} – warte auf die anderen …`;
     }
+    const unit = state.kind === 'coop' ? 'Paket' : state.kind === 'heist' ? 'Beute' : 'Stopp';
     return state.kind === 'race'
       ? `${label}: Checkpoint ${self.progress + 1}/${state.total}`
-      : `${label}: Paket ${Math.min(state.total, totalProgress(state) + 1)}/${state.total} · Team ${totalProgress(state)}/${state.total} · ${state.teamPoints ?? 0} Punkte`;
+      : `${label}: ${unit} ${Math.min(state.total, totalProgress(state) + 1)}/${state.total} · Team ${totalProgress(state)}/${state.total} · ${state.teamPoints ?? 0} Punkte`;
   }
   const reward = activityRewardFor(state, selfId);
   const winner = state.winnerName ? ` · Sieger: ${state.winnerName}` : '';
@@ -423,7 +478,8 @@ export function activityStatusText(state: ActivitySnapshot | null, selfId: strin
     return `${label} beendet${winner}${place} · Team ${state.teamPoints ?? 0} Punkte${reward > 0 ? ` · +${reward} $` : ''}`;
   }
   const delivered = totalProgress(state);
-  return `${label} beendet · ${delivered}/${state.total} Pakete · Team ${state.teamPoints ?? 0} Punkte${reward > 0 ? ` · +${reward} $ für alle` : ''}`;
+  const units = state.kind === 'coop' ? 'Pakete' : state.kind === 'heist' ? 'Beute' : 'Stopps';
+  return `${label} beendet · ${delivered}/${state.total} ${units} · Team ${state.teamPoints ?? 0} Punkte${reward > 0 ? ` · +${reward} $ für alle` : ''}`;
 }
 
 export function totalProgress(state: ActivitySnapshot): number {

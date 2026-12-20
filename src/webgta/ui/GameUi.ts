@@ -1763,6 +1763,11 @@ export class GameUi {
       },
       cancelActivity: () => manager.cancelActivity(),
       joinActivity: (kind) => manager.joinActivity(kind),
+      leaveActivity: (kind) => manager.leaveActivity(kind),
+      setPlayerProfile: (profile) => manager.setPlayerProfile(profile),
+      createCrew: (name) => manager.createCrew(name ?? ''),
+      joinCrew: (code) => manager.joinCrew(code),
+      leaveCrew: () => manager.leaveCrew(),
       sendEmote: (emote) => manager.sendEmote(emote),
       togglePlayerMute: (peerId) => manager.togglePlayerMute(peerId),
       reportPlayer: (peerId) => manager.reportPlayer(peerId),
@@ -1978,6 +1983,10 @@ export class GameUi {
 
   setGangMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
     this.hud.setGangMarkers(markers);
+  }
+
+  setMultiplayerMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.hud.setMultiplayerMarkers(markers);
   }
 
   setGangTarget(x: number, z: number, active: boolean, color?: string): void {

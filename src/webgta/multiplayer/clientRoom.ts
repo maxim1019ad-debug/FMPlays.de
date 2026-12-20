@@ -141,8 +141,8 @@ export class ClientRoom {
     return true;
   }
 
-  /** Aktivität: beitreten oder nächstes Ziel melden. */
-  sendActivity(action: 'join' | 'ring' | 'deliver', kind: ActivityKind, index: number, x: number, z: number): boolean {
+  /** Aktivität: beitreten, verlassen oder nächstes Ziel melden. */
+  sendActivity(action: 'join' | 'leave' | 'ring' | 'deliver', kind: ActivityKind, index: number, x: number, z: number): boolean {
     if (this.closed) return false;
     this.opts.send({ t: 'act', v: PROTOCOL_VERSION, action, kind, index, x, z });
     return true;
@@ -153,13 +153,17 @@ export class ClientRoom {
     this.profile.name = profile.name;
     this.profile.model = profile.model;
     this.profile.color = profile.color;
-    this.opts.send({
+    if (profile.crewColor !== undefined) this.profile.crewColor = profile.crewColor;
+    else delete this.profile.crewColor;
+    const message: { t: 'profile'; v: number; name: string; model: DriverProfile['model']; color: number; crewColor?: number } = {
       t: 'profile',
       v: PROTOCOL_VERSION,
       name: profile.name,
       model: profile.model,
       color: profile.color,
-    });
+    };
+    if (profile.crewColor !== undefined) message.crewColor = profile.crewColor;
+    this.opts.send(message);
   }
 
   setReady(ready: boolean): void {

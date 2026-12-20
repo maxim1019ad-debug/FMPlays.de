@@ -1999,6 +1999,7 @@ async function boot(): Promise<void> {
         frameEl.textContent = `${loop.frameTimeMs.toFixed(1)} ms`;
         syncTimeUi();
         // Fahrzeug-/Spielerdaten für HUD, Minimap und Spielstand (max. 10×/s, ohne HUD-DOM-Spam).
+        ui?.setMultiplayerMarkers(multiplayer?.getMapMarkers() ?? []);
         if (ui) {
           const active = vehicles.manager.active;
           const aw = milHeliActive ? null : airwater?.active ?? null;
@@ -2940,6 +2941,7 @@ async function boot(): Promise<void> {
         label: def.shortName,
       })),
       markers,
+      multiplayerMarkers: multiplayer?.getMapMarkers() ?? [],
       leisureMarkers: LEISURE_PLACES.map((place) => ({
         x: place.markerX,
         z: place.markerZ,
@@ -5627,9 +5629,15 @@ async function boot(): Promise<void> {
       state: () => multiplayer?.getDebugState() ?? null,
       turn: () => multiplayer?.getTurnConfig() ?? null,
       emote: (id: 'wave' | 'dance' | 'laugh' | 'thumbsup' | 'horn') => multiplayer?.sendEmote(id),
-      startActivity: (kind: 'race' | 'coop') => multiplayer?.startActivity(kind) ?? false,
+      startActivity: (kind: 'race' | 'coop' | 'heist' | 'cruise') => multiplayer?.startActivity(kind) ?? false,
       cancelActivity: () => multiplayer?.cancelActivity(),
-      joinActivity: (kind: 'race' | 'coop') => multiplayer?.joinActivity(kind),
+      joinActivity: (kind: 'race' | 'coop' | 'heist' | 'cruise') => multiplayer?.joinActivity(kind),
+      leaveActivity: (kind: 'race' | 'coop' | 'heist' | 'cruise') => multiplayer?.leaveActivity(kind),
+      profile: () => multiplayer?.getPlayerProfile() ?? null,
+      createCrew: (name?: string) => multiplayer?.createCrew(name) ?? null,
+      joinCrew: (code: string) => multiplayer?.joinCrew(code) ?? { ok: false },
+      leaveCrew: () => multiplayer?.leaveCrew(),
+      mapMarkers: () => multiplayer?.getMapMarkers() ?? [],
       toggleMuted: () => multiplayer?.toggleMuted(),
       sendFx: (kind: 'shot' | 'explosion' | 'firework' | 'hit', x: number, y: number, z: number) =>
         multiplayer?.sendFx({ kind, x, y, z, dx: 0, dy: 0, dz: 0, weapon: 'test' }),

@@ -906,6 +906,12 @@ export class Hud {
     this.bigMap.setGangMarkers(markers);
   }
 
+  /** Multiplayer: Positionen anderer Spieler auf Minimap und großer Karte. */
+  setMultiplayerMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.minimap.setMultiplayerMarkers(markers);
+    this.bigMap.setMultiplayerMarkers(markers);
+  }
+
   setGangTarget(x: number, z: number, active: boolean, color = '#ff8a3d'): void {
     this.minimap.setGangTarget(x, z, active, color);
     this.bigMap.setGangTarget(x, z, active, color);

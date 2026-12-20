@@ -198,6 +198,10 @@ export class BigMap {
     this.minimap.setGangMarkers(markers);
   }
 
+  setMultiplayerMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.minimap.setMultiplayerMarkers(markers);
+  }
+
   setGangTarget(x: number, z: number, active: boolean, color = '#ff8a3d'): void {
     this.minimap.setGangTarget(x, z, active, color);
   }

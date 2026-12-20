@@ -40,6 +40,8 @@ export interface PauseMapModel {
   markers: readonly PauseMapMarker[];
   /** Freizeit-Orte (v7.9): eigene Kartenebene „Freizeit“. */
   leisureMarkers?: readonly PauseMapMarker[];
+  /** Multiplayer: Positionen anderer Spieler (Crew-Farbe). */
+  multiplayerMarkers?: readonly PauseMapMarker[];
   packages: readonly { x: number; z: number }[];
   taxi: readonly PauseTaxiDestination[];
   /** Schicht-Jobs (ab v6.2): feste Standorte und ob gerade eine Schicht läuft. */

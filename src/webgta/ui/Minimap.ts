@@ -126,6 +126,7 @@ export class Minimap {
   private christmasTargetZ = 0;
   private christmasTargetColor = '#ffd23f';
   private gangTerritories: readonly { x: number; z: number; radius: number; color: string }[] = [];
+  private multiplayerMarkers: readonly { x: number; z: number; color: string; label: string }[] = [];
   private gangMarkers: readonly { x: number; z: number; color: string; label: string }[] = [];
   private gangTargetActive = false;
   private gangTargetX = 0;
@@ -376,6 +377,12 @@ export class Minimap {
     this.gangTargetZ = z;
     this.gangTargetActive = active;
     this.gangTargetColor = color;
+    this.dirty = true;
+  }
+
+  /** Multiplayer: Positionen anderer Spieler (Crew-Farbe bzw. Fahrzeugfarbe) auf der Karte. */
+  setMultiplayerMarkers(markers: readonly { x: number; z: number; color: string; label: string }[]): void {
+    this.multiplayerMarkers = markers;
     this.dirty = true;
   }
 
@@ -974,6 +981,30 @@ export class Minimap {
         ctx.stroke();
       }
       ctx.restore();
+    }
+
+    // Multiplayer: andere Spieler als farbige Punkte mit Namen (Crew-Farbe).
+    for (const marker of this.multiplayerMarkers) {
+      const mx = sx(marker.x);
+      const my = sy(marker.z);
+      if (mx < -8 || my < -8 || mx > size + 8 || my > size + 8) continue;
+      ctx.beginPath();
+      ctx.arc(mx, my, 4.6, 0, Math.PI * 2);
+      ctx.fillStyle = marker.color;
+      ctx.fill();
+      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = 'rgba(4, 8, 16, 0.95)';
+      ctx.stroke();
+      if (size >= 220 && marker.label) {
+        ctx.font = '700 11px "Segoe UI", system-ui, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(4, 8, 16, 0.95)';
+        ctx.strokeText(marker.label, mx, my - 7);
+        ctx.fillStyle = '#f2f7ff';
+        ctx.fillText(marker.label, mx, my - 7);
+      }
     }
 
     // Spieler: Auto-Symbol im Fahrzeug, sonst Pfeil mit Blickrichtung

@@ -3,9 +3,22 @@ import {
   activityLabel,
   activityPlaces,
   activityStatusText,
+  isGroupActivity,
   totalProgress,
   type ActivityKind,
 } from '../multiplayer/activities.ts';
+import {
+  BIO_MAX_LENGTH,
+  FAV_CAR_MAX_LENGTH,
+  crewInviteUrl,
+  lookLabel,
+  normalizeCrewCode,
+  sanitizePlayerProfile,
+  type CrewView,
+  type PlayerProfile,
+} from '../multiplayer/social.ts';
+import { HAIR_COLORS, HAIR_STYLES } from '../appearance/clothingData.ts';
+import { OUTFITS } from '../player/outfits.ts';
 import {
   CHAT_MAX_LENGTH,
   DRIVER_COLOR_PALETTE,
@@ -59,6 +72,11 @@ export interface MultiplayerPanelCallbacks {
   startActivity(kind: ActivityKind, trackId?: RaceTrackId): void;
   cancelActivity(): void;
   joinActivity(kind: ActivityKind): void;
+  leaveActivity(kind: ActivityKind): void;
+  setPlayerProfile(profile: PlayerProfile): void;
+  createCrew(name?: string): CrewView | null;
+  joinCrew(code: string): { ok: boolean; error?: string };
+  leaveCrew(): void;
   sendEmote(emote: EmoteId): void;
   togglePlayerMute(peerId: string): void;
   reportPlayer(peerId: string): void;
@@ -142,6 +160,50 @@ function colorOptionsHtml(selected: number): string {
   ).join('');
 }
 
+function optionsHtml(entries: ReadonlyArray<{ id: string; name: string }>, selected: string): string {
+  return entries
+    .map(({ id, name }) => `<option value="${escapeHtml(id)}"${id === selected ? ' selected' : ''}>${escapeHtml(name)}</option>`)
+    .join('');
+}
+
+/** Profilfelder: Aussehen (vorhandene Outfits/Frisuren), Lieblingsauto, kurzer Text. */
+function socialProfileFieldsHtml(profile: PlayerProfile, disabled: boolean): string {
+  const dis = disabled ? ' disabled' : '';
+  return `
+    <div class="wg-mp-fields" data-mp-social-profile>
+      <p class="wg-mp-label">Aussehen · ${escapeHtml(lookLabel(profile.look))}</p>
+      <div class="wg-mp-fields">
+        <label class="wg-mp-field">
+          <span class="wg-mp-label">Outfit</span>
+          <select class="wg-mp-input" data-mp-outfit${dis}>${optionsHtml(OUTFITS, profile.look.outfit)}</select>
+        </label>
+        <label class="wg-mp-field">
+          <span class="wg-mp-label">Frisur</span>
+          <select class="wg-mp-input" data-mp-hairstyle${dis}>${optionsHtml(HAIR_STYLES, profile.look.hairStyle)}</select>
+        </label>
+        <label class="wg-mp-field">
+          <span class="wg-mp-label">Haarfarbe</span>
+          <select class="wg-mp-input" data-mp-haircolor${dis}>${optionsHtml(HAIR_COLORS, profile.look.hairColor)}</select>
+        </label>
+      </div>
+      <label class="wg-mp-field">
+        <span class="wg-mp-label">Lieblingsauto</span>
+        <input type="text" class="wg-mp-input" data-mp-favcar maxlength="${FAV_CAR_MAX_LENGTH}" value="${escapeHtml(profile.favCar)}" autocomplete="off" enterkeyhint="done"${dis} />
+      </label>
+      <label class="wg-mp-field">
+        <span class="wg-mp-label">Kurzer Text (${profile.bio.length}/${BIO_MAX_LENGTH})</span>
+        <input type="text" class="wg-mp-input" data-mp-bio maxlength="${BIO_MAX_LENGTH}" placeholder="z. B. Immer für eine Spazierfahrt zu haben" value="${escapeHtml(profile.bio)}" autocomplete="off" enterkeyhint="done"${dis} />
+      </label>
+    </div>`;
+}
+
+function crewConnectionText(crew: CrewView): string {
+  if (crew.connection === 'local') return 'Lokal verbunden (zweiter Tab im selben Browser).';
+  if (crew.connection === 'p2p') return 'Verbunden über Internet (PeerJS/WebRTC).';
+  if (crew.connection === 'connecting') return 'Verbinde mit der Crew …';
+  return 'Crew-Leiter offline – Namen bleiben gespeichert.';
+}
+
 function profileFieldsHtml(profile: DriverProfile, disabled: boolean): string {
   const dis = disabled ? ' disabled' : '';
   return `
@@ -199,7 +261,14 @@ export class MultiplayerPanel {
     mutedPlayers: [],
     reportedPlayers: [],
     connectionPath: 'unknown',
+    playerProfile: sanitizePlayerProfile({}),
+    crew: null,
   };
+  private playerProfile: PlayerProfile = sanitizePlayerProfile({});
+  private crewNameInput = '';
+  private crewCodeInput = '';
+  private crewFeedback = '';
+  private dismissedActivityKey = '';
   /** Nach dem Öffnen automatisch zum Chat/Emote-Bereich scrollen. */
   private pendingFocus: 'chat' | 'emote' | null = null;
   private profile: DriverProfile = loadStoredProfile();
@@ -247,6 +316,35 @@ export class MultiplayerPanel {
       this.callbacks.startActivity('race', this.activityTrackId);
     } else if (action === 'start-coop') {
       this.callbacks.startActivity('coop');
+    } else if (action === 'start-heist') {
+      this.callbacks.startActivity('heist');
+    } else if (action === 'start-cruise') {
+      this.callbacks.startActivity('cruise');
+    } else if (action === 'cancel-activity') {
+      this.callbacks.cancelActivity();
+    } else if (action === 'join-activity') {
+      const kind = actionEl.dataset.mpKind as ActivityKind | undefined;
+      if (kind) {
+        this.dismissedActivityKey = '';
+        this.callbacks.joinActivity(kind);
+      }
+    } else if (action === 'leave-activity') {
+      const kind = actionEl.dataset.mpKind as ActivityKind | undefined;
+      if (kind) this.callbacks.leaveActivity(kind);
+    } else if (action === 'dismiss-activity') {
+      const activity = this.view.activity;
+      if (activity) this.dismissedActivityKey = `${activity.kind}:${activity.startedAt}`;
+      this.lastSignature = '';
+      this.render();
+    } else if (action === 'crew-create') {
+      this.startCreateCrew();
+    } else if (action === 'crew-join') {
+      this.startJoinCrew();
+    } else if (action === 'crew-leave') {
+      this.crewFeedback = '';
+      this.callbacks.leaveCrew();
+    } else if (action === 'crew-copy') {
+      void this.copyCrewInvite();
     } else if (action === 'toggle-player-mute') {
       const peerId = actionEl.dataset.mpPeer;
       if (peerId) this.callbacks.togglePlayerMute(peerId);
@@ -312,6 +410,36 @@ export class MultiplayerPanel {
       this.updateProfile({ color: Number(target.value) });
       return;
     }
+    if (target instanceof HTMLSelectElement && target.matches('[data-mp-outfit]')) {
+      this.updateSocial({ look: { ...this.playerProfile.look, outfit: target.value } });
+      return;
+    }
+    if (target instanceof HTMLSelectElement && target.matches('[data-mp-hairstyle]')) {
+      this.updateSocial({ look: { ...this.playerProfile.look, hairStyle: target.value } });
+      return;
+    }
+    if (target instanceof HTMLSelectElement && target.matches('[data-mp-haircolor]')) {
+      this.updateSocial({ look: { ...this.playerProfile.look, hairColor: target.value } });
+      return;
+    }
+    if (target instanceof HTMLInputElement && target.matches('[data-mp-favcar]')) {
+      this.updateSocial({ favCar: target.value });
+      return;
+    }
+    if (target instanceof HTMLInputElement && target.matches('[data-mp-bio]')) {
+      this.updateSocial({ bio: target.value });
+      return;
+    }
+    if (target instanceof HTMLInputElement && target.matches('[data-mp-crew-code]')) {
+      const normalized = normalizeCrewCode(target.value);
+      if (target.value !== normalized) target.value = normalized;
+      this.crewCodeInput = normalized;
+      return;
+    }
+    if (target instanceof HTMLInputElement && target.matches('[data-mp-crew-name]')) {
+      this.crewNameInput = target.value.slice(0, 24);
+      return;
+    }
     if (target instanceof HTMLInputElement && target.matches('[data-mp-code]')) {
       const normalized = normalizeRoomCode(target.value);
       if (target.value !== normalized) target.value = normalized;
@@ -340,6 +468,12 @@ export class MultiplayerPanel {
     if (!(target instanceof HTMLInputElement)) return;
     if (target.matches('[data-mp-small-chat-input]')) {
       this.smallChatDraft = target.value;
+    } else if (target.matches('[data-mp-crew-code]')) {
+      const normalized = normalizeCrewCode(target.value);
+      if (target.value !== normalized) target.value = normalized;
+      this.crewCodeInput = normalized;
+    } else if (target.matches('[data-mp-crew-name]')) {
+      this.crewNameInput = target.value.slice(0, 24);
     } else if (target.matches('[data-mp-room-name-input]')) {
       this.roomNameInput = target.value.slice(0, ROOM_NAME_MAX_LENGTH);
     } else if (target.matches('[data-mp-room-password]')) {
@@ -365,7 +499,10 @@ export class MultiplayerPanel {
     } else if (target instanceof HTMLInputElement && target.matches('[data-mp-small-chat-input]')) {
       event.preventDefault();
       this.sendSmallChat();
-    } else if (target instanceof HTMLInputElement && target.matches('[data-mp-name]')) {
+    } else if (target instanceof HTMLInputElement && target.matches('[data-mp-crew-code]')) {
+      event.preventDefault();
+      this.startJoinCrew();
+    } else if (target instanceof HTMLInputElement && target.matches('[data-mp-name], [data-mp-bio], [data-mp-favcar], [data-mp-crew-name]')) {
       event.preventDefault();
       target.blur();
     }
@@ -491,7 +628,13 @@ export class MultiplayerPanel {
 
   setView(view: MultiplayerView): void {
     this.view = view;
+    if (view.playerProfile) this.playerProfile = view.playerProfile;
     if (view.phase !== 'playing') this.smallChatOpen = false;
+    // Neue Aktivität: eine frühere Ablehnung gilt nicht mehr.
+    const nextKey = view.activity && view.activity.phase !== 'finished' ? `${view.activity.kind}:${view.activity.startedAt}` : '';
+    const prevKey = this.view.activity && this.view.activity.phase !== 'finished' ? `${this.view.activity.kind}:${this.view.activity.startedAt}` : '';
+    if (nextKey !== prevKey) this.dismissedActivityKey = '';
+    this.view = view;
     this.render();
   }
 
@@ -532,6 +675,57 @@ export class MultiplayerPanel {
     this.profile = sanitizeProfile({ ...this.profile, ...patch });
     storeProfile(this.profile);
     this.callbacks.setProfile(this.profile);
+    if (patch.name !== undefined) this.updateSocial({ name: this.profile.name });
+  }
+
+  private updateSocial(patch: Partial<PlayerProfile>): void {
+    this.playerProfile = sanitizePlayerProfile({ ...this.playerProfile, ...patch });
+    this.callbacks.setPlayerProfile(this.playerProfile);
+    this.lastSignature = '';
+    this.render();
+  }
+
+  private startCreateCrew(): void {
+    const crew = this.callbacks.createCrew(this.crewNameInput.trim());
+    this.crewNameInput = '';
+    this.crewFeedback = crew ? 'Crew erstellt. Teile den Einladungscode.' : 'Crew konnte nicht erstellt werden.';
+    this.lastSignature = '';
+    this.render();
+  }
+
+  private startJoinCrew(): void {
+    const input = this.card.querySelector<HTMLInputElement>('[data-mp-crew-code]');
+    if (input) this.crewCodeInput = normalizeCrewCode(input.value);
+    const code = this.crewCodeInput;
+    if (code.length !== 6) {
+      this.crewFeedback = 'Bitte einen gültigen 6-stelligen Crew-Code eingeben.';
+      this.lastSignature = '';
+      this.render();
+      return;
+    }
+    const result = this.callbacks.joinCrew(code);
+    this.crewFeedback = result.ok ? 'Crew-Code eingelöst – suche Crew-Leiter …' : (result.error ?? 'Code ungültig.');
+    this.lastSignature = '';
+    this.render();
+  }
+
+  private async copyCrewInvite(): Promise<void> {
+    const crew = this.view.crew;
+    if (!crew) return;
+    const url = crewInviteUrl(window.location.href || 'https://fmplays.de/webgta', crew.code);
+    const text = `Komm in meine Web-GTA-Crew! Crew-Code: ${crew.code} · ${url}`;
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        copied = true;
+      }
+    } catch {
+      copied = false;
+    }
+    this.crewFeedback = copied ? `Crew-Code ${crew.code} kopiert!` : `Crew-Code: ${crew.code} · ${url}`;
+    this.lastSignature = '';
+    this.render();
   }
 
   private async startCreate(): Promise<void> {
@@ -776,6 +970,17 @@ export class MultiplayerPanel {
       screen === 'main' ? this.profile.name : '',
       screen === 'main' ? this.profile.model : '',
       screen === 'main' ? this.profile.color : '',
+      this.playerProfile.name,
+      this.playerProfile.look.outfit,
+      this.playerProfile.look.hairStyle,
+      this.playerProfile.look.hairColor,
+      this.playerProfile.favCar,
+      this.playerProfile.bio,
+      JSON.stringify(this.view.crew ?? null),
+      this.crewNameInput,
+      this.crewCodeInput,
+      this.crewFeedback,
+      this.dismissedActivityKey,
     ].join('\u0001');
     if (signature === this.lastSignature) return;
     this.lastSignature = signature;
@@ -949,6 +1154,9 @@ export class MultiplayerPanel {
     const status = activity ? activityStatusText(activity, this.view.selfId) : '';
     const self = activity?.participants.find((p) => p.id === this.view.selfId);
     const running = activity !== null && activity.phase !== 'finished';
+    const activityKey = activity ? `${activity.kind}:${activity.startedAt}` : '';
+    const dismissed = activityKey !== '' && this.dismissedActivityKey === activityKey;
+    const hostName = this.view.players.find((p) => p.id === this.view.players[0]?.id)?.name ?? 'Host';
     const trackOptions = RACE_TRACK_ORDER.map(
       (id) => `<option value="${id}"${id === this.activityTrackId ? ' selected' : ''}>${escapeHtml(RACE_TRACK_DEFS[id].name)}</option>`,
     ).join('');
@@ -962,6 +1170,11 @@ export class MultiplayerPanel {
         .join('');
       places = `<ol class="wg-mp-places">${rows}</ol>`;
     }
+    const participants = activity
+      ? `<p class="wg-mp-participants" data-mp-participants>Macht mit (${activity.participants.length}/${this.view.players.length}): ${activity.participants
+          .map((p) => `${escapeHtml(p.name)}${p.id === this.view.selfId ? ' (Du)' : ''}`)
+          .join(', ')}</p>`
+      : '';
     let actions = '';
     if (isHost) {
       if (running) {
@@ -973,29 +1186,93 @@ export class MultiplayerPanel {
             <select class="wg-mp-input" data-mp-track${this.busy ? ' disabled' : ''}>${trackOptions}</select>
           </label>
           <div class="wg-mp-row">
-            <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-mp-btn" data-mp-action="start-race">Rennen starten</button>
-            <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-mp-btn" data-mp-action="start-coop">Coop-Beutezug starten</button>
+            <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-mp-btn" data-mp-action="start-race">Rennen einladen</button>
+            <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-mp-btn" data-mp-action="start-heist">Heist einladen</button>
+            <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-mp-btn" data-mp-action="start-cruise">Spazierfahrt einladen</button>
+            <button type="button" class="wg-menu-btn wg-mp-btn" data-mp-action="start-coop">Coop-Beutezug starten</button>
           </div>`;
       }
     } else if (activity) {
       if (running && !self) {
-        actions = `<button type="button" class="wg-menu-btn wg-menu-btn--primary wg-mp-btn" data-mp-action="join-activity" data-mp-kind="${activity.kind}">Mitmachen: ${escapeHtml(activityLabel(activity.kind, activity.trackName))}</button>`;
+        if (dismissed) {
+          actions = `<p class="wg-mp-note">Einladung abgelehnt. Du kannst später im Menü noch mitmachen.</p>`;
+        } else {
+          actions = `
+            <p class="wg-mp-invite" data-mp-invite>Einladung von ${escapeHtml(hostName)}: ${escapeHtml(activityLabel(activity.kind, activity.trackName))}</p>
+            <div class="wg-mp-row">
+              <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-mp-btn" data-mp-action="join-activity" data-mp-kind="${activity.kind}">Mitmachen</button>
+              <button type="button" class="wg-menu-btn wg-mp-btn" data-mp-action="dismiss-activity">Ablehnen</button>
+            </div>`;
+        }
       } else if (activity.phase === 'finished') {
-        actions = `<p class="wg-mp-note">Der Host kann ein neues Rennen oder einen neuen Coop-Beutezug starten.</p>`;
+        actions = `<p class="wg-mp-note">Der Host kann eine neue Aktivität starten.</p>`;
       } else {
-        actions = `<p class="wg-mp-note">Du bist dabei. Folge den leuchtenden Markern.</p>`;
+        actions = `
+          <p class="wg-mp-note">Du bist dabei. Folge den leuchtenden Markern.</p>
+          <button type="button" class="wg-menu-btn wg-mp-btn" data-mp-action="leave-activity" data-mp-kind="${activity.kind}">Aktivität verlassen</button>`;
       }
     } else {
-      actions = `<p class="wg-mp-note">Warte auf den Host: Er kann ein Rennen (auf den vorhandenen Strecken) oder einen Coop-Beutezug starten.</p>`;
+      actions = `<p class="wg-mp-note">Warte auf den Host: Er kann zu einem Rennen, Heist, einer Spazierfahrt oder einem Coop-Beutezug einladen.</p>`;
     }
-    const coopInfo = activity?.kind === 'coop' ? ` · Beute im Team: ${totalProgress(activity)}/${activity.total}` : '';
+    const coopInfo = activity && isGroupActivity(activity.kind) ? ` · Team-Ziel: ${totalProgress(activity)}/${activity.total}` : '';
     const teamInfo = activity ? ` · Team-Punkte: ${activity.teamPoints ?? 0}` : '';
     return `
       <div class="wg-mp-activity" data-mp-activity>
         <p class="wg-mp-label">Gemeinsam spielen</p>
-        ${activity ? `<p class="wg-mp-status" data-mp-activity-status>${escapeHtml(status)}${coopInfo}${teamInfo}</p>` : '<p class="wg-mp-note">Noch keine Aktivität. Der Host startet ein Rennen auf einer vorhandenen Strecke oder einen Coop-Beutezug.</p>'}
+        ${activity ? `<p class="wg-mp-status" data-mp-activity-status>${escapeHtml(status)}${coopInfo}${teamInfo}</p>` : '<p class="wg-mp-note">Noch keine Aktivität. Der Host lädt zu Rennen, Heist, Spazierfahrt oder Coop-Beutezug ein.</p>'}
+        ${participants}
         ${places}
         ${actions}
+      </div>`;
+  }
+
+  /** Crew/Freundesliste: Einladungscode erzeugen/einlösen, Mitglieder mit Online-Status, verlassen. */
+  private renderCrewHtml(): string {
+    const crew = this.view.crew;
+    const dis = this.busy ? ' disabled' : '';
+    if (!crew) {
+      return `
+        <div class="wg-mp-crew" data-mp-crew>
+          <p class="wg-mp-label">Crew / Freundesliste</p>
+          <p class="wg-mp-note">Erstelle eine Crew und teile den Einladungscode. Wer den Code eingibt, landet in der Crew und sieht, wer online ist. Zwei Tabs im selben Browser finden sich ohne Internet.</p>
+          <div class="wg-mp-joinrow">
+            <input type="text" class="wg-mp-input" data-mp-crew-name maxlength="24" placeholder="Crew-Name (optional)" value="${escapeHtml(this.crewNameInput)}" autocomplete="off"${dis} />
+            <button type="button" class="wg-menu-btn wg-mp-btn" data-mp-action="crew-create"${dis}>Crew erstellen</button>
+          </div>
+          <div class="wg-mp-joinrow">
+            <input type="text" class="wg-mp-input wg-mp-codeinput" data-mp-crew-code maxlength="6" placeholder="Einladungscode" value="${escapeHtml(this.crewCodeInput)}" autocapitalize="characters" autocomplete="off" spellcheck="false" enterkeyhint="go" aria-label="Crew-Einladungscode"${dis} />
+            <button type="button" class="wg-menu-btn wg-mp-btn" data-mp-action="crew-join"${dis}>Code einlösen</button>
+          </div>
+          ${this.crewFeedback ? `<p class="wg-mp-status" role="status">${escapeHtml(this.crewFeedback)}</p>` : ''}
+        </div>`;
+    }
+    const rows = crew.members
+      .map(
+        (member) => `
+          <li class="wg-mp-player wg-mp-crew__member${member.online ? ' is-ready' : ''}" data-mp-crew-member="${escapeHtml(member.id)}" data-online="${member.online ? '1' : '0'}">
+            <span class="wg-mp-swatch" style="background:${hexColor(member.color)}" aria-hidden="true"></span>
+            <span class="wg-mp-player__body">
+              <span class="wg-mp-player__name">${escapeHtml(member.name)}${member.isSelf ? ' <span class="wg-mp-badge">Du</span>' : ''}${member.isLeader ? ' <span class="wg-mp-badge wg-mp-badge--host">Leiter</span>' : ''}</span>
+              <span class="wg-mp-player__car">${member.online ? 'Online' : 'Offline'} · ${escapeHtml(lookLabel(member.look))}${member.favCar ? ` · ${escapeHtml(member.favCar)}` : ''}${member.bio ? ` · „${escapeHtml(member.bio)}“` : ''}</span>
+            </span>
+          </li>`,
+      )
+      .join('');
+    return `
+      <div class="wg-mp-crew" data-mp-crew data-mp-crew-code="${escapeHtml(crew.code)}">
+        <p class="wg-mp-label">Crew / Freundesliste · ${escapeHtml(crew.name)}</p>
+        <div class="wg-mp-codewrap">
+          <span class="wg-mp-label">Einladungscode</span>
+          <p class="wg-mp-code" aria-label="Crew-Code ${escapeHtml(crew.code)}">${escapeHtml(crew.code)}</p>
+          <p class="wg-mp-note">Wer den Code eingibt (Crew → Code einlösen), landet in der Crew.</p>
+          <button type="button" class="wg-menu-btn wg-mp-btn" data-mp-action="crew-copy">Code kopieren</button>
+        </div>
+        <p class="wg-mp-path" data-mp-crew-connection>${escapeHtml(crewConnectionText(crew))}</p>
+        ${crew.error ? `<p class="wg-mp-error" role="alert" data-mp-crew-error>${escapeHtml(crew.error)}</p>` : ''}
+        ${this.crewFeedback ? `<p class="wg-mp-status" role="status">${escapeHtml(this.crewFeedback)}</p>` : ''}
+        <p class="wg-mp-label">Mitglieder (${crew.members.length}) · Online: ${crew.members.filter((m) => m.online).length}</p>
+        <ul class="wg-mp-players wg-mp-crew__list">${rows}</ul>
+        <button type="button" class="wg-menu-btn wg-menu-btn--danger wg-mp-btn" data-mp-action="crew-leave">Crew verlassen</button>
       </div>`;
   }
 
@@ -1038,6 +1315,8 @@ export class MultiplayerPanel {
       <p class="wg-mp-heading">Multiplayer</p>
       <p class="wg-mp-hint">Spielt zusammen in Neon Bay. Öffentliche Server brauchen keinen Code (bis zu 8 Spieler). Ein privater Raum geht mit Code (bis zu 4 Spieler). Verkehr und Fußgänger laufen bei jedem lokal.</p>
       ${profileFieldsHtml(this.profile, connecting)}
+      ${socialProfileFieldsHtml(this.playerProfile, connecting)}
+      ${this.renderCrewHtml()}
       <div class="wg-mp-sectionhead">
         <p class="wg-mp-label">Öffentliche Server</p>
         <button type="button" class="wg-menu-btn wg-mp-refresh" data-mp-action="refresh-rooms"${this.roomsLoading ? ' disabled' : ''}>${this.roomsLoading ? 'Lade …' : 'Aktualisieren'}</button>
@@ -1177,6 +1456,8 @@ export class MultiplayerPanel {
       ${this.renderEmotesHtml()}
       <p class="wg-mp-label">Dein Name, Auto &amp; Lack</p>
       ${profileFieldsHtml(this.profile, false)}
+      ${socialProfileFieldsHtml(this.playerProfile, false)}
+      ${this.renderCrewHtml()}
       ${
         isHost
           ? `<p class="wg-mp-note">${allReady ? 'Alle sind bereit – du kannst starten.' : 'Warte, bis alle „Bereit“ gedrückt haben.'}</p>

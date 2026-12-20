@@ -853,3 +853,59 @@
 .wg-mp-smallchat .wg-mp-chatrow .wg-mp-btn {
   min-height: 44px;
 }
+
+/* v8.6: Crew/Freundesliste, Profil, Aktivitäts-Einladungen */
+.wg-mp-crew {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 10px 0;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  background: rgba(8, 18, 36, 0.55);
+}
+
+.wg-mp-crew__member[data-online='0'] {
+  opacity: 0.62;
+}
+
+.wg-mp-crew__list {
+  margin: 4px 0;
+}
+
+.wg-mp-participants {
+  margin: 4px 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #cfe4ff;
+  overflow-wrap: anywhere;
+}
+
+.wg-mp-invite {
+  margin: 6px 0;
+  padding: 7px 10px;
+  border-radius: 9px;
+  border: 1px solid rgba(255, 210, 63, 0.5);
+  background: rgba(40, 30, 6, 0.55);
+  color: #ffe9a8;
+  font-size: 12px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+/* Handy quer: kleiner Chat bleibt kompakt und über dem HUD-Bereich. */
+@media (max-height: 460px) {
+  .wg-mp-smallchat {
+    bottom: calc(max(8px, env(safe-area-inset-bottom)) + 56px);
+    max-height: 46vh;
+    width: min(360px, calc(100% - 16px));
+    padding: 6px 8px 8px;
+  }
+  .wg-mp-smallchat .wg-mp-chat__list {
+    max-height: 54px;
+  }
+  .wg-mp-bar {
+    bottom: max(8px, env(safe-area-inset-bottom));
+  }
+}
