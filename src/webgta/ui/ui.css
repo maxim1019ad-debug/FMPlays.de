@@ -4749,3 +4749,110 @@ body[data-wg-subtitles="off"] .wg-phone-call__subtitle {
   transform-origin: bottom left;
   justify-content: start;
 }
+
+/* ------------------------------------------------------------- Touch-Pedale */
+/* Gas und Bremse als echte Pedale unten rechts, Größe wählbar (S/M/L), Lenkung bleibt links. */
+.wg-ctl__pedals {
+  position: absolute;
+  right: max(10px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  display: none;
+  align-items: flex-end;
+  gap: 8px;
+  pointer-events: none;
+  z-index: 2;
+}
+.wg-ctl__pedals.is-visible {
+  display: flex;
+}
+.wg-ctl-btn.wg-ctl__pedal {
+  pointer-events: auto;
+  touch-action: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  border-radius: 18px;
+  padding: 8px 4px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.15;
+  min-width: 0;
+  min-height: 0;
+  color: #f2fbff;
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.4);
+}
+.wg-ctl__pedal--gas {
+  width: 78px;
+  height: 112px;
+  background: linear-gradient(180deg, rgba(20, 70, 54, 0.62), rgba(14, 122, 82, 0.72));
+  border: 2px solid rgba(90, 255, 178, 0.7);
+}
+.wg-ctl__pedal--brake {
+  width: 62px;
+  height: 82px;
+  background: linear-gradient(180deg, rgba(80, 24, 34, 0.62), rgba(168, 36, 52, 0.72));
+  border: 2px solid rgba(255, 120, 140, 0.7);
+  margin-bottom: 15px;
+}
+.wg-ctl__pedals[data-pedal-size="small"] .wg-ctl__pedal--gas {
+  width: 60px;
+  height: 84px;
+  font-size: 10px;
+}
+.wg-ctl__pedals[data-pedal-size="small"] .wg-ctl__pedal--brake {
+  width: 48px;
+  height: 64px;
+  font-size: 9px;
+  margin-bottom: 10px;
+}
+.wg-ctl__pedals[data-pedal-size="large"] .wg-ctl__pedal--gas {
+  width: 96px;
+  height: 136px;
+  font-size: 12px;
+}
+.wg-ctl__pedals[data-pedal-size="large"] .wg-ctl__pedal--brake {
+  width: 78px;
+  height: 100px;
+  font-size: 11px;
+  margin-bottom: 18px;
+}
+.wg-ctl-btn.wg-ctl__pedal.is-active {
+  transform: scale(0.97);
+  background: rgba(56, 217, 255, 0.36);
+  border-color: var(--wg-cyan, #38d9ff);
+}
+.wg-ctl__pedal-size {
+  position: absolute;
+  right: 0;
+  bottom: calc(100% + 6px);
+  appearance: none;
+  pointer-events: auto;
+  touch-action: none;
+  min-width: 44px;
+  min-height: 32px;
+  padding: 4px 8px;
+  border-radius: 10px;
+  border: 1px solid rgba(125, 211, 252, 0.5);
+  background: rgba(7, 11, 22, 0.7);
+  color: #eaf2ff;
+  font: 700 9px/1 var(--wg-font, "Segoe UI", system-ui, sans-serif);
+  letter-spacing: 0.04em;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+/* Knopf-Raster im Auto über die Pedale schieben, damit nichts überlappt. */
+.wg-ctl[data-context="vehicle"] .wg-ctl__buttons {
+  bottom: calc(max(12px, env(safe-area-inset-bottom)) + 126px);
+}
+@media (max-height: 460px) {
+  .wg-ctl__pedals {
+    bottom: max(8px, env(safe-area-inset-bottom));
+    transform: scale(0.86);
+    transform-origin: bottom right;
+  }
+  .wg-ctl[data-context="vehicle"] .wg-ctl__buttons {
+    bottom: calc(max(8px, env(safe-area-inset-bottom)) + 104px);
+  }
+}

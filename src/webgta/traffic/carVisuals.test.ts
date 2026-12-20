@@ -62,8 +62,9 @@ test('CarVisuals bündelt nahe und ferne Autos zu wenigen Draw Calls', () => {
   const kindCount = TRAFFIC_CAR_KINDS.length;
   // Pro Art: 8 InstancedMeshes (Körper, Glas, dunkle Teile, Räder, Licht, Rücklicht, Bremse, Fahrer)
   // plus 1 fernes LOD-Mesh; Taxi hat ein zusätzliches Schild.
-  assert.ok(visible.length <= kindCount * 8 + 1, `sichtbare Meshes: ${visible.length}`);
-  assert.equal(visible.length, kindCount * 7 + 1 + kindCount);
+  // Zwei Arten mit Dachschild (taxi und taxiSign) haben je ein eigenes Schild-Mesh.
+  assert.ok(visible.length <= kindCount * 8 + 2, `sichtbare Meshes: ${visible.length}`);
+  assert.equal(visible.length, kindCount * 7 + 1 + kindCount + 1);
   // Jede Autoart hat eine Fahrer-Silhouette (2 nahe Autos = 2 Instanzen).
   const driver = visuals.root.getObjectByName('NpcDriver_sedan') as THREE.InstancedMesh;
   assert.ok(driver);

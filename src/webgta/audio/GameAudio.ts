@@ -127,6 +127,9 @@ export class GameAudio {
   private readonly unsubscribers: Array<() => void> = [];
   private hornHeld = false;
   private hornButtonHeld = false;
+  /** Touch-Hupe: wartet auf kurzes Halten, damit Lenken nicht versehentlich hupt. */
+  private hornTouchTimer: number | null = null;
+  private hornTouchPointer: number | null = null;
   // Hinweis: Touch-Hupe sitzt oberhalb der Touch-Buttons; Radio-Badge oberhalb der Fahrzeuganzeige.
   private stepTimer = 0;
   private prevGrounded = true;
@@ -756,17 +759,33 @@ export class GameAudio {
   private readonly onHornButtonDown = (event: PointerEvent): void => {
     event.preventDefault();
     event.stopPropagation();
-    this.hornButtonHeld = true;
-    this.hornButton.style.background = 'rgba(60,140,200,0.9)';
+    // Linke Bildschirmhälfte gehört der Lenkung – dort nie hupen.
+    if (event.pointerType === 'touch' && event.clientX < (typeof window !== 'undefined' ? window.innerWidth : 0) * 0.45) {
+      return;
+    }
     try {
       this.hornButton.setPointerCapture(event.pointerId);
     } catch {
       // Pointer-Capture ist optional.
     }
+    if (this.hornTouchTimer !== null) window.clearTimeout(this.hornTouchTimer);
+    this.hornTouchPointer = event.pointerId;
+    // Kurz halten (110 ms): ein Streiftouch beim Lenken hupt nicht.
+    this.hornTouchTimer = window.setTimeout(() => {
+      this.hornTouchTimer = null;
+      if (this.hornTouchPointer !== event.pointerId) return;
+      this.hornButtonHeld = true;
+      this.hornButton.style.background = 'rgba(60,140,200,0.9)';
+    }, 110);
   };
 
   private readonly onHornButtonUp = (event: PointerEvent): void => {
     event.preventDefault();
+    if (this.hornTouchTimer !== null) {
+      window.clearTimeout(this.hornTouchTimer);
+      this.hornTouchTimer = null;
+    }
+    this.hornTouchPointer = null;
     this.hornButtonHeld = false;
     this.hornButton.style.background = 'rgba(18,28,44,0.82)';
   };

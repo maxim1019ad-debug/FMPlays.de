@@ -152,8 +152,8 @@ test('ABS hält das Auto beim Vollbremsen lenkbar, Traktionskontrolle begrenzt a
   assert.ok(p.surface === 'asphalt' || p.surface === 'curb');
 });
 
-test('Klassenprofile: 31 Klassen, jedes Fahrzeug hat ein gültiges Profil mit Werten', () => {
-  assert.equal(VEHICLE_PROFILE_IDS.length, 31);
+test('Klassenprofile: 33 Klassen, jedes Fahrzeug hat ein gültiges Profil mit Werten', () => {
+  assert.equal(VEHICLE_PROFILE_IDS.length, 33);
   for (const id of VEHICLE_PROFILE_IDS) {
     const profile = VEHICLE_CLASS_PROFILES[id];
     assert.ok(profile.label.length > 0, `${id} ohne Label`);

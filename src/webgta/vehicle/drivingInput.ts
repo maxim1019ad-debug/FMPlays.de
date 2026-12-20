@@ -24,12 +24,14 @@ export interface RawDrivingInput {
 }
 
 const STICK_DEADZONE = 0.08;
-/** Zeitkonstante (s): Lenkung folgt dem Zielwert weich. */
-const STEER_ATTACK_TAU = 0.09;
+/** Zeitkonstante (s): Lenkung folgt dem Zielwert weich (v8.7: weicher). */
+const STEER_ATTACK_TAU = 0.15;
 /** Zeitkonstante (s): Loslassen / Gegenlenken federt sanft zur Mitte zurück. */
-const STEER_RELEASE_TAU = 0.16;
-/** Zeitkonstante (s): dosiertes Gas/Bremse per Joystick. */
-const TRIGGER_TAU = 0.08;
+const STEER_RELEASE_TAU = 0.22;
+/** Zeitkonstante (s): Gas/Bremse werden weich aufgebaut (kein ruckartiger Start). */
+const TRIGGER_TAU = 0.13;
+/** Bremse spricht etwas direkter an als das Gas, damit Bremsen spürbar bleibt. */
+const BRAKE_TAU = 0.08;
 
 /**
  * Verarbeitet die Fahrzeug-Eingabe auf Eingabe-Ebene:
@@ -126,9 +128,9 @@ export class DrivingInputProcessor {
     if (throttleTarget >= 0.999) this.brakeValue = 0;
     if (brakeTarget >= 0.999) this.throttleValue = 0;
 
-    // Voller Digitalwert springt sofort auf 1 (Anfahren mit Vollgas bleibt wie bisher).
-    this.throttleValue = smoothTrigger(this.throttleValue, throttleTarget, step);
-    this.brakeValue = smoothTrigger(this.brakeValue, brakeTarget, step);
+    // Auch Tastatur/Knöpfe bauen Gas und Bremse weich auf (kein Durchdrehen bei jedem Start).
+    this.throttleValue = smoothTrigger(this.throttleValue, throttleTarget, step, TRIGGER_TAU);
+    this.brakeValue = smoothTrigger(this.brakeValue, brakeTarget, step, BRAKE_TAU);
 
     this.out.throttle = this.throttleValue;
     this.out.brake = this.brakeValue;
@@ -145,9 +147,9 @@ function approach(current: number, target: number, tau: number, dt: number): num
   return current + (target - current) * factor;
 }
 
-function smoothTrigger(current: number, target: number, dt: number): number {
-  if (target >= 0.999) return 1;
-  const next = approach(current, target, TRIGGER_TAU, dt);
+function smoothTrigger(current: number, target: number, dt: number, tau: number): number {
+  const next = approach(current, target, tau, dt);
   if (target <= 0.001 && next < 0.002) return 0;
+  if (target >= 0.999 && next > 0.998) return 1;
   return next;
 }

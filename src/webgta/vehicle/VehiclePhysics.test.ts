@@ -13,9 +13,9 @@ function drive(physics: VehiclePhysics, input: VehicleInputState, seconds: numbe
 const gas: VehicleInputState = { throttle: 1, brake: 0, steer: 0, handbrake: false, nitro: false };
 const coast: VehicleInputState = { throttle: 0, brake: 0, steer: 0, handbrake: false, nitro: false };
 
-test('Fahrzeugdaten: 41 Fahrzeuge in 19 Klassen, fiktive Namen', () => {
+test('Fahrzeugdaten: 47 Fahrzeuge in 19 Klassen, fiktive Namen', () => {
   const specs = Object.values(VEHICLE_SPECS);
-  assert.equal(specs.length, 41);
+  assert.equal(specs.length, 47);
   assert.ok(new Set(specs.map((s) => s.classId)).size >= 19);
   const classes = new Set(specs.map((s) => s.classId));
   for (const id of [

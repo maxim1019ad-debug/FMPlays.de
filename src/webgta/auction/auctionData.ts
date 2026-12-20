@@ -167,7 +167,8 @@ function seededRng(seed: number): () => number {
 
 /** Fahrzeuge, die bei der Auktion auftauchen dürfen (keine Militärware). */
 export const AUCTION_SPEC_POOL: readonly string[] = VEHICLE_OFFERS.filter(
-  (offer) => !['wolf', 'mule', 'rhino'].includes(offer.specId),
+  // Keine Militärware und keine nur zur Laufzeit registrierten Specs (neonVan fehlt in VEHICLE_SPECS).
+  (offer) => !['wolf', 'mule', 'rhino', 'neonVan'].includes(offer.specId),
 ).map((offer) => offer.specId);
 
 export interface AuctionLot {

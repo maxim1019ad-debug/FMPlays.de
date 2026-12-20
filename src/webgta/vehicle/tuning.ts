@@ -533,6 +533,13 @@ export const VEHICLE_OFFERS: readonly VehicleOffer[] = [
   { specId: 'vulkan460', name: 'Vulkan 460', classLabel: 'Muscle Car', price: 2900 },
   { specId: 'rabe600', name: 'Rabe 600', classLabel: 'Motorrad', price: 2400 },
   { specId: 'sandfloh400', name: 'Sandfloh 400', classLabel: 'Quad', price: 2100 },
+  // Neue Fahrzeuge (v8.7): Kleintransporter, Pick-up mit Ladefläche, Kehrmaschine, Funk-Taxi, zwei Motorräder.
+  { specId: 'kleintransporter', name: 'Kleintransporter', classLabel: 'Kleintransporter', price: 2300 },
+  { specId: 'pritsche250', name: 'Pritsche 250', classLabel: 'Pick-up mit Ladefläche', price: 3300 },
+  { specId: 'kehrmaschine', name: 'Kehrmaschine', classLabel: 'Kehrmaschine', price: 7200 },
+  { specId: 'funkTaxi', name: 'Funk-Taxi 68', classLabel: 'Taxi mit Dachschild', price: 1500 },
+  { specId: 'leichtkraft125', name: 'Leichtkraft 125', classLabel: 'Leichtkraftrad', price: 1400 },
+  { specId: 'donner850', name: 'Donner 850', classLabel: 'Sporttourer', price: 3300 },
   // Militärfahrzeuge (v3.4): nur im Militaria-Bunker kaufbar/mietbar, nicht im Autohaus.
   { specId: 'wolf', name: 'Wolf 4x4', classLabel: 'Militär-Jeep', price: 12000 },
   { specId: 'mule', name: 'Mule LKW', classLabel: 'Militär-LKW', price: 9000 },

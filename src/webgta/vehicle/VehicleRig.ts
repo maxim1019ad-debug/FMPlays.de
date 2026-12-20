@@ -18,6 +18,7 @@ import {
   type VehicleTuning,
 } from './tuning';
 import { steeringWheelAngle } from './carView';
+import { cargoCapacity } from './cargo';
 
 const upgradedMaterials = new WeakSet<THREE.Material>();
 const MODERN_PROCEDURAL_IDS = new Set([
@@ -35,6 +36,10 @@ const MODERN_PROCEDURAL_IDS = new Set([
   'vulkan460',
   'sandfloh400',
   'radlader',
+  'kleintransporter',
+  'pritsche250',
+  'kehrmaschine',
+  'funkTaxi',
 ]);
 
 /** Matrix eines Knotens relativ zu einer Wurzel (nur lokale TRS-Matrizen). */
@@ -210,6 +215,12 @@ export class VehicleRig {
   private readonly detailGroup = new THREE.Group();
   /** Nummernschilder (fiktiv) – auch bei echten GLB-Modellen ergänzt. */
   private readonly plateGroup = new THREE.Group();
+  /** Sichtbare Kratzer bei Blechschaden (v8.7). */
+  private readonly damageGroup = new THREE.Group();
+  private readonly scratchMeshes: THREE.Mesh[] = [];
+  /** Ladung als einfache Holzkisten auf der Pritsche / dem Dach (v8.7). */
+  private readonly cargoGroup = new THREE.Group();
+  private readonly cargoMeshes: THREE.Object3D[] = [];
 
   private readonly bodyMaterial: THREE.MeshPhysicalMaterial;
   private readonly glassMaterial: THREE.MeshPhysicalMaterial;
@@ -614,6 +625,12 @@ export class VehicleRig {
 
     // Start: prozeduraler Bau, bis ein GLB-Template geladen ist.
     this.buildProcedural();
+    // Schadens-Kratzer und Ladungs-Kisten liegen über dem Modell (unabhängig vom Template).
+    this.damageGroup.name = 'DamageScratches';
+    this.cargoGroup.name = 'CargoBoxes';
+    this.bodyRoll.add(this.damageGroup, this.cargoGroup);
+    this.buildDamageScratches();
+    this.buildCargoBoxes();
   }
 
   private trackGeometry<T extends THREE.BufferGeometry>(geometry: T): T {
@@ -1903,17 +1920,19 @@ export class VehicleRig {
     };
 
     const wheelRadius =
-      spec.id === 'piratGT' || spec.id === 'kometRS' || spec.id === 'phantomX'
+      spec.id === 'piratGT' || spec.id === 'kometRS' || spec.id === 'phantomX' || spec.id === 'sandfloh400' || spec.id === 'funkTaxi'
         ? 0.34
         : spec.id === 'radlader'
           ? 0.58
-          : spec.id === 'ranger250' || spec.id === 'kompass280' || spec.id === 'kolibri45'
-            ? 0.42
-          : spec.id === 'nomade300'
-            ? 0.4
-            : spec.id === 'sandfloh400'
-              ? 0.34
-              : 0.38;
+          : spec.id === 'kehrmaschine'
+            ? 0.48
+            : spec.id === 'ranger250' || spec.id === 'kompass280' || spec.id === 'kolibri45' || spec.id === 'pritsche250'
+              ? 0.42
+              : spec.id === 'nomade300'
+                ? 0.4
+                : spec.id === 'kleintransporter'
+                  ? 0.36
+                  : 0.38;
     const axleZ = spec.wheelBase * 0.5;
     const trackHalf = spec.halfWidth - 0.12;
 
@@ -2099,6 +2118,66 @@ export class VehicleRig {
         add(0.14, 0.18, L * 0.5, side * W * 0.42, H * 0.44, L * 0.24, darkMat);
         add(0.1, 0.12, 0.08, side * (W * 0.5 + 0.02), 0.62 + H * 0.44, L * 0.34, tailMat);
       }
+    } else if (spec.id === 'kleintransporter') {
+      // Kleintransporter: kurze Schnauze, hoher Kasten, Schiebetür-Fuge, Dachreling.
+      add(W, H * 0.3, L * 0.95, 0, 0.36 + H * 0.15, 0, this.bodyMaterial);
+      add(W * 0.99, H * 0.66, L * 0.66, 0, 0.36 + H * 0.3 + H * 0.33, -L * 0.14, this.bodyMaterial);
+      add(W * 0.94, H * 0.5, L * 0.26, 0, 0.36 + H * 0.3 + H * 0.25, L * 0.31, this.bodyMaterial, 0.08);
+      add(W * 0.86, H * 0.26, 0.06, 0, 0.36 + H * 0.3 + H * 0.3, L * 0.4, this.glassMaterial, -0.22);
+      for (const side of [1, -1]) {
+        add(0.04, H * 0.24, L * 0.18, side * (W * 0.5 + 0.005), 0.36 + H * 0.3 + H * 0.32, L * 0.28, this.glassMaterial);
+        add(0.04, H * 0.48, L * 0.08, side * (W * 0.5 + 0.005), 0.36 + H * 0.3 + H * 0.28, L * 0.12, darkMat);
+      }
+      add(W * 0.03, H * 0.5, 0.05, 0, 0.36 + H * 0.3 + H * 0.3, -L * 0.475, darkMat);
+      add(W * 0.86, 0.07, L * 0.44, 0, 0.36 + H * 0.3 + H * 0.68, -L * 0.1, darkMat);
+      add(W * 0.98, 0.2, 0.22, 0, 0.44, L * 0.5, darkMat);
+      add(W * 0.98, 0.2, 0.22, 0, 0.44, -L * 0.5, darkMat);
+      for (const side of [1, -1]) add(0.24, 0.2, 0.06, side * (W * 0.5 - 0.22), 0.72, -hl + 0.02, tailMat);
+    } else if (spec.id === 'pritsche250') {
+      // Pick-up mit offener Ladefläche: Pritsche mit niedrigen Bordwänden und Heckklappe.
+      add(W, H * 0.28, L * 0.96, 0, 0.34 + H * 0.14, 0, this.bodyMaterial);
+      add(W * 0.94, H * 0.38, L * 0.36, 0, 0.34 + H * 0.28 + H * 0.16, L * 0.15, this.bodyMaterial);
+      add(W * 0.86, H * 0.26, L * 0.3, 0, 0.34 + H * 0.28 + H * 0.16, L * 0.15, this.glassMaterial);
+      add(W * 0.84, H * 0.3, 0.06, 0, 0.34 + H * 0.28 + H * 0.17, L * 0.33, this.glassMaterial, -0.2);
+      add(W * 0.92, 0.08, L * 0.48, 0, 0.34 + H * 0.28 + 0.03, -L * 0.25, darkMat);
+      for (const side of [1, -1]) {
+        add(0.1, H * 0.22, L * 0.48, side * (W * 0.5 - 0.05), 0.34 + H * 0.28 + H * 0.11, -L * 0.25, this.bodyMaterial);
+        add(0.06, 0.07, L * 0.44, side * W * 0.32, H * 0.9, -L * 0.24, darkMat);
+      }
+      add(W * 0.94, H * 0.22, 0.1, 0, 0.34 + H * 0.28 + H * 0.11, -L * 0.49, this.bodyMaterial);
+      add(W * 0.98, 0.2, 0.22, 0, 0.46, L * 0.5, darkMat);
+      add(W * 0.98, 0.2, 0.22, 0, 0.46, -L * 0.5, darkMat);
+      for (const side of [1, -1]) add(0.3, 0.12, 0.06, side * (W * 0.5 - 0.26), 0.72, -hl + 0.02, tailMat);
+    } else if (spec.id === 'kehrmaschine') {
+      // Kehrmaschine: Fahrerhaus vorn, Kehrgutbehälter hinten, Besen vorn und an den Seiten, Warnleuchte.
+      add(W * 0.94, H * 0.16, L * 0.94, 0, 0.54 + H * 0.08, 0, darkMat);
+      add(W * 0.96, H * 0.46, L * 0.3, 0, 0.54 + H * 0.16 + H * 0.23, L * 0.32, this.bodyMaterial);
+      add(W * 0.88, H * 0.24, L * 0.26, 0, 0.54 + H * 0.16 + H * 0.3, L * 0.32, this.glassMaterial);
+      add(W * 0.86, H * 0.28, 0.06, 0, 0.54 + H * 0.16 + H * 0.3, L * 0.465, this.glassMaterial, -0.14);
+      add(W * 0.98, H * 0.58, L * 0.56, 0, 0.54 + H * 0.16 + H * 0.29, -L * 0.16, this.bodyMaterial);
+      add(W * 0.9, 0.08, L * 0.5, 0, 0.54 + H * 0.16 + H * 0.58, -L * 0.16, darkMat);
+      add(W * 0.72, H * 0.12, 0.5, 0, 0.5, L * 0.47, darkMat);
+      for (const side of [1, -1]) {
+        add(0.16, 0.78, 0.16, side * (W * 0.5 + 0.05), 0.7, L * 0.28, darkMat, 0.18);
+        add(0.62, 0.12, 0.62, side * (W * 0.5 + 0.28), 0.32, L * 0.32, darkMat);
+        add(0.1, 0.1, 0.06, side * (W * 0.5 - 0.24), 0.78, -hl + 0.02, tailMat);
+      }
+      add(0.24, 0.18, 0.24, 0, 0.54 + H * 0.16 + H * 0.46 + H * 0.1, L * 0.26, tailMat);
+      add(W * 0.98, 0.2, 0.22, 0, 0.5, L * 0.5, darkMat);
+      add(W * 0.98, 0.2, 0.22, 0, 0.5, -L * 0.5, darkMat);
+    } else if (spec.id === 'funkTaxi') {
+      // Taxi mit Dachschild: Limousine in Taxigelb, Karo-Streifen an der Seite.
+      add(W, H * 0.36, L * 0.96, 0, 0.32 + H * 0.18, 0, this.bodyMaterial);
+      add(W * 0.86, H * 0.36, L * 0.52, 0, 0.32 + H * 0.36 + H * 0.16, -L * 0.04, this.bodyMaterial);
+      add(W * 0.8, H * 0.26, L * 0.5, 0, 0.32 + H * 0.36 + H * 0.15, -L * 0.04, this.glassMaterial);
+      add(W * 0.8, H * 0.28, 0.06, 0, 0.32 + H * 0.36 + H * 0.16, L * 0.24, this.glassMaterial, -0.24);
+      add(W * 0.78, H * 0.24, 0.05, 0, 0.32 + H * 0.36 + H * 0.15, -L * 0.32, this.glassMaterial, 0.2);
+      for (const side of [1, -1]) {
+        add(0.02, 0.12, L * 0.78, side * (W * 0.5 + 0.008), 0.32 + H * 0.2, 0, darkMat);
+        add(0.3, 0.12, 0.06, side * (W * 0.5 - 0.26), 0.62, -hl + 0.02, tailMat);
+      }
+      add(W * 0.96, 0.18, 0.2, 0, 0.38, L * 0.5, darkMat);
+      add(W * 0.96, 0.18, 0.2, 0, 0.38, -L * 0.5, darkMat);
     } else {
       // Kleinbus: hoher durchgehender Kasten mit Fensterband und Türen.
       add(W, H * 0.34, L * 0.96, 0, 0.36 + H * 0.17, 0, this.bodyMaterial);
@@ -2545,6 +2624,18 @@ export class VehicleRig {
     }
 
     // Schadens-/Zerstörungs-Look + Regenglanz (Tropfen auf dem Klarlack).
+    // Sichtbare Kratzer je Schadensstufe (Blechschaden: Kratzer statt teurer Dellen).
+    const scratchCount =
+      state.healthFrac <= 0 || state.healthFrac < 0.25
+        ? this.scratchMeshes.length
+        : state.healthFrac < 0.5
+          ? 8
+          : state.healthFrac < 0.75
+            ? 4
+            : 0;
+    for (let i = 0; i < this.scratchMeshes.length; i += 1) {
+      this.scratchMeshes[i]!.visible = i < scratchCount && !this.lodFar && !this.interiorViewActive;
+    }
     this.destroyedVisual = state.healthFrac <= 0;
     const soot = clamp(1 - state.healthFrac * 1.5, 0, 1);
     const wet = clamp(this.wetness, 0, 1);
@@ -2591,6 +2682,94 @@ export class VehicleRig {
   /** Zeigt platte Reifen an (Bit-Maske fl=1, fr=2, rl=4, rr=8; 0 = alle heil). */
   setFlatTires(mask: number): void {
     this.flatMask = mask & 15;
+  }
+
+  /** Sichtbare Ladung: 0..n Kisten auf Pritsche bzw. Dach. */
+  setCargoCount(count: number): void {
+    const safe = Number.isFinite(count) ? Math.max(0, Math.min(this.cargoMeshes.length, Math.round(count))) : 0;
+    for (let i = 0; i < this.cargoMeshes.length; i += 1) {
+      this.cargoMeshes[i]!.visible = i < safe;
+    }
+  }
+
+  /** Baut einfache Holzkisten für die Ladefläche (nur Pick-ups/Transporter). */
+  private buildCargoBoxes(): void {
+    const spec = this.spec;
+    if (cargoCapacity(spec) <= 0) return;
+    const W = spec.halfWidth * 2;
+    const L = spec.halfLength * 2;
+    const isPickup = spec.category === 'pickup';
+    const count = Math.min(6, cargoCapacity(spec));
+    const woodMat = new THREE.MeshStandardMaterial({ color: 0xb58a4a, roughness: 0.82, metalness: 0.05 });
+    const edgeMat = new THREE.MeshStandardMaterial({ color: 0x6e4f25, roughness: 0.85, metalness: 0.05 });
+    this.ownedMaterials.push(woodMat, edgeMat);
+    const boxGeo = this.trackGeometry(new THREE.BoxGeometry(0.46, 0.4, 0.46));
+    const edgeGeo = this.trackGeometry(new THREE.BoxGeometry(0.5, 0.06, 0.5));
+    for (let i = 0; i < count; i += 1) {
+      const g = new THREE.Group();
+      const box = new THREE.Mesh(boxGeo, woodMat);
+      box.castShadow = true;
+      const lid = new THREE.Mesh(edgeGeo, edgeMat);
+      lid.position.y = 0.2;
+      g.add(box, lid);
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const x = (col === 0 ? 1 : -1) * W * 0.22;
+      if (isPickup) {
+        g.position.set(x, 0.96 + (row === 2 ? 0.42 : 0), -L * 0.14 - row * L * 0.13);
+      } else {
+        // Transporter: Kisten liegen auf dem Dachgepäck (von außen sichtbar).
+        g.position.set(x, spec.height + 0.22, -L * 0.28 + row * 0.5);
+      }
+      g.visible = false;
+      this.cargoGroup.add(g);
+      this.cargoMeshes.push(g);
+      void lid;
+    }
+  }
+
+  /** Sichtbare Kratzer an den Flanken, Front und Heck (Blechschaden ohne teure Dellen). */
+  private buildDamageScratches(): void {
+    const spec = this.spec;
+    const W = spec.halfWidth * 2;
+    const L = spec.halfLength * 2;
+    const H = spec.height;
+    const scratchMat = new THREE.MeshStandardMaterial({
+      color: 0x9aa2ac,
+      roughness: 0.32,
+      metalness: 0.85,
+      envMapIntensity: 1.4,
+    });
+    this.ownedMaterials.push(scratchMat);
+    // Deterministische Muster statt Zufall (gleiches Auto = gleiche Kratzer).
+    const seeds = [
+      0.18, 0.42, 0.63, 0.27, 0.55, 0.78, 0.34, 0.49, 0.71, 0.22, 0.6, 0.4,
+    ];
+    for (let i = 0; i < seeds.length; i += 1) {
+      const t = seeds[i]!;
+      const side = i % 2 === 0 ? 1 : -1;
+      const long = 0.5 + (i % 3) * 0.28;
+      const geo = this.trackGeometry(new THREE.BoxGeometry(0.012, 0.035, long));
+      const mesh = new THREE.Mesh(geo, scratchMat);
+      if (i < 8) {
+        mesh.position.set(side * (W * 0.5 + 0.012), 0.42 + (H - 0.42) * t, (i % 4 - 1.5) * L * 0.16);
+        mesh.rotation.x = (i % 3 - 1) * 0.16;
+      } else if (i < 10) {
+        // Heckklappe/Stoßstange hinten.
+        mesh.position.set((i % 3 - 1) * W * 0.22, 0.46 + H * 0.16 * t, -spec.halfLength - 0.012);
+        mesh.rotation.y = Math.PI / 2;
+        mesh.rotation.z = t * 0.3;
+      } else {
+        // Vorderfront.
+        mesh.position.set((i % 3 - 1) * W * 0.2, 0.48 + H * 0.14 * t, spec.halfLength + 0.012);
+        mesh.rotation.y = Math.PI / 2;
+        mesh.rotation.z = -t * 0.25;
+      }
+      mesh.visible = false;
+      mesh.castShadow = false;
+      this.damageGroup.add(mesh);
+      this.scratchMeshes.push(mesh);
+    }
   }
 
   /** Schaltet die Scheibenwischer an/aus (sichtbar nur bei Regen am Spielerauto). */

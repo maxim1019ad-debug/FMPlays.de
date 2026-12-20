@@ -31,7 +31,13 @@ export type TrafficCarKind =
   | 'superSport'
   | 'muscleGT'
   | 'motorcycle'
-  | 'quad';
+  | 'quad'
+  | 'transporter'
+  | 'pickupCargo'
+  | 'sweeper'
+  | 'taxiSign'
+  | 'lightBike'
+  | 'tourer';
 
 export interface TrafficCarSpec {
   id: TrafficCarKind;
@@ -335,6 +341,73 @@ export const TRAFFIC_CAR_SPECS: Readonly<Record<TrafficCarKind, TrafficCarSpec>>
     maxHealth: 70,
     colors: [0xffc21a, 0xd7263d, 0x2e8b3a, 0x18b7b0, 0xff5a1f],
   },
+  // Neue Stadtfahrzeuge (v8.7)
+  transporter: {
+    id: 'transporter',
+    label: 'Kleintransporter',
+    length: 5.1,
+    width: 2.0,
+    height: 2.25,
+    wheelBase: 3.2,
+    mass: 2200,
+    maxHealth: 140,
+    colors: [0xe9e7e0, 0xd9d9d4, 0x2a6fb0, 0xb5202c, 0xf2c200],
+  },
+  pickupCargo: {
+    id: 'pickupCargo',
+    label: 'Pick-up',
+    length: 5.35,
+    width: 2.06,
+    height: 1.86,
+    wheelBase: 3.3,
+    mass: 2050,
+    maxHealth: 150,
+    colors: [0x9a4b24, 0x2f5d8a, 0x365d45, 0xd8d5cc, 0x6b7a5a],
+  },
+  sweeper: {
+    id: 'sweeper',
+    label: 'Kehrmaschine',
+    length: 6.2,
+    width: 2.3,
+    height: 2.65,
+    wheelBase: 3.3,
+    mass: 5600,
+    maxHealth: 230,
+    colors: [0xf2c200, 0xf2a900, 0xd9d9d4],
+  },
+  taxiSign: {
+    id: 'taxiSign',
+    label: 'Taxi',
+    length: 4.75,
+    width: 1.86,
+    height: 1.6,
+    wheelBase: 2.82,
+    mass: 1480,
+    maxHealth: 110,
+    colors: [0xf2b705, 0xe8b21a],
+  },
+  lightBike: {
+    id: 'lightBike',
+    label: 'Leichtkraftrad',
+    length: 2.0,
+    width: 0.62,
+    height: 1.16,
+    wheelBase: 1.32,
+    mass: 150,
+    maxHealth: 45,
+    colors: [0x2f7fb8, 0xd7263d, 0xf2c200, 0x1b1d21, 0x2e8b3a],
+  },
+  tourer: {
+    id: 'tourer',
+    label: 'Sporttourer',
+    length: 2.16,
+    width: 0.66,
+    height: 1.2,
+    wheelBase: 1.44,
+    mass: 210,
+    maxHealth: 56,
+    colors: [0xd7263d, 0x1b4fa8, 0x1b1d21, 0xf2c200, 0x18b7b0],
+  },
 };
 
 export const TRAFFIC_CAR_KINDS: readonly TrafficCarKind[] = [
@@ -364,12 +437,19 @@ export const TRAFFIC_CAR_KINDS: readonly TrafficCarKind[] = [
   'muscleGT',
   'motorcycle',
   'quad',
+  'transporter',
+  'pickupCargo',
+  'sweeper',
+  'taxiSign',
+  'lightBike',
+  'tourer',
 ];
 
 /** Relative Häufigkeit der Fahrzeugarten beim Spawn (Summe = 1). */
 export const TRAFFIC_CAR_WEIGHTS: readonly number[] = [
-  0.148, 0.076, 0.1, 0.052, 0.076, 0.04, 0.044, 0.036, 0.032, 0.0144, 0.012, 0.0144, 0.0112, 0.048, 0.032, 0.064,
-  0.03, 0.02, 0.02, 0.02, 0.015, 0.025, 0.015, 0.02, 0.02, 0.015,
+  0.12876, 0.06612, 0.087, 0.04524, 0.06612, 0.0348, 0.03828, 0.03132, 0.02784, 0.012528, 0.01044, 0.012528, 0.009744,
+  0.04176, 0.02784, 0.05568, 0.0261, 0.0174, 0.0174, 0.0174, 0.01305, 0.02175, 0.01305, 0.0174, 0.0174, 0.01305,
+  0.03, 0.024, 0.012, 0.018, 0.028, 0.018,
 ];
 
 export interface TrafficPresetConfig {

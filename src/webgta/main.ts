@@ -272,6 +272,12 @@ const NPC_KIND_TO_SPEC: Record<TrafficCarKind, string> = {
   muscleGT: 'vulkan460',
   motorcycle: 'rabe600',
   quad: 'sandfloh400',
+  transporter: 'kleintransporter',
+  pickupCargo: 'pritsche250',
+  sweeper: 'kehrmaschine',
+  taxiSign: 'funkTaxi',
+  lightBike: 'leichtkraft125',
+  tourer: 'donner850',
 };
 
 function byId<T extends HTMLElement>(id: string): T {

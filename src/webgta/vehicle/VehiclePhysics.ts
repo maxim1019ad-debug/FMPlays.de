@@ -17,6 +17,7 @@ import {
 } from './tuning';
 import { resolveVehicleProfile, type VehicleClassProfile } from './vehicleClasses';
 import { surfaceAt, surfaceFactors, type SurfaceKind } from './surface';
+import { VehicleCargo, cargoCapacity, type CargoKind } from './cargo';
 import {
   TIRE_BIT,
   flatTireAccelMul,
@@ -156,6 +157,10 @@ export class VehiclePhysics {
   surfaceGrip = 1;
   /** true, wenn das Auto auf Bordstein/Gehweg fährt. */
   onCurb = false;
+  /** Ladung (Pick-up/Transporter): Kisten oder Beute, rutscht in schnellen Kurven raus. */
+  readonly cargo: VehicleCargo;
+  /** true, wenn im letzten Schritt Ladung verloren ging. */
+  cargoDroppedLastStep = false;
   /** 0..1: wie locker der Untergrund ist (Staub, Splitt, Sand). */
   surfaceLoose = 0;
   /** Nässe 0..1, falls kein Env übergeben wird. */
@@ -215,11 +220,14 @@ export class VehiclePhysics {
   private collisionCooldown = 0;
   private shiftTimer = 0;
   private lastAccel = 0;
+  /** Leistungsfaktor aus dem aktuellen Schaden (1 = heil). */
+  private damagePower = 1;
 
   constructor(spec: VehicleSpec) {
     this.spec = spec;
     this.profile = resolveVehicleProfile(spec);
     this.health = spec.maxHealth;
+    this.cargo = new VehicleCargo(cargoCapacity(spec));
     this.isTwoWheeler = spec.category === 'bike' || spec.category === 'bicycle';
     this.isBicycle = spec.category === 'bicycle';
     this.isMotorcycle = spec.category === 'bike';
@@ -292,8 +300,77 @@ export class VehiclePhysics {
     this.bedTiltTarget = 0;
     this.doorsOpen = false;
     this.lastActionMessage = '';
+    this.cargo.clear();
+    this.cargoDroppedLastStep = false;
     this.resetTrailer();
     this.impacts.length = 0;
+  }
+
+  /** Motor läuft (bei Totalschaden aus). */
+  get engineOn(): boolean {
+    return !this.destroyed;
+  }
+
+  /** Leistungsfaktor aus dem Schaden: 100 % = 1,0; kurz vor Totalschaden ~0,58. */
+  get damagePowerFactor(): number {
+    if (this.destroyed) return 0;
+    const frac = clamp(this.health / Math.max(1, this.spec.maxHealth), 0, 1);
+    return 0.58 + 0.42 * frac;
+  }
+
+  /** Sichtbarer Schadensgrad: 0 heil, 1 Kratzer, 2 stark, 3 kritisch (bis Totalschaden). */
+  get damageTier(): number {
+    if (this.destroyed || this.health <= 0) return 3;
+    const frac = this.health / Math.max(1, this.spec.maxHealth);
+    if (frac < 0.25) return 3;
+    if (frac < 0.5) return 2;
+    if (frac < 0.75) return 1;
+    return 0;
+  }
+
+  /** Lädt Ladung (nur Pick-ups/Transporter mit Ladefläche). true = hat gepasst. */
+  loadCargo(kind: CargoKind = 'box'): boolean {
+    const loaded = this.cargo.load(kind);
+    if (loaded) {
+      this.lastActionMessage = `${kind === 'loot' ? 'Beute' : 'Kiste'} geladen (${this.cargo.count}/${this.cargo.capacityCount})`;
+    }
+    return loaded;
+  }
+
+  /** Lädt die ganze Ladung ab. Liefert die Anzahl. */
+  unloadCargo(): number {
+    const count = this.cargo.unloadAll();
+    if (count > 0) this.lastActionMessage = `${count} Ladung abgeladen`;
+    return count;
+  }
+
+  /** Reparatur (Werkstatt): setzt Schaden, Motor, Reifen und Kratzer zurück. */
+  repairTo(health: number): void {
+    this.health = clamp(Number.isFinite(health) ? health : this.spec.maxHealth, 1, this.spec.maxHealth);
+    this.destroyed = false;
+    this.nitroActive = false;
+    this.braking = false;
+    this.drifting = false;
+    this.slip = 0;
+    this.absActive = false;
+    this.tcActive = false;
+    this.crashed = false;
+    this.crashTimer = 0;
+    this.stoppieTimer = 0;
+  }
+
+  /** Abschleppen: richtet ein Wrack notdürftig auf einen Teil seiner Gesundheit her. */
+  recoverFromWreck(fraction = 0.35): void {
+    const frac = clamp(Number.isFinite(fraction) ? fraction : 0.35, 0.1, 1);
+    this.repairTo(Math.max(1, this.spec.maxHealth * frac));
+    this.vx = 0;
+    this.vz = 0;
+    this.vLong = 0;
+    this.vLat = 0;
+    this.speed = 0;
+    this.steer = 0;
+    this.gear = 1;
+    this.lastActionMessage = 'Abgeschleppt und notdürftig repariert';
   }
 
   /**
@@ -303,6 +380,16 @@ export class VehiclePhysics {
   triggerAction(): boolean {
     const spec = this.spec;
     if (this.destroyed || this.isTrailer) return false;
+    // Pick-up/Transporter: Kiste laden (wenn Platz) oder die Ladung abladen.
+    if (cargoCapacity(spec) > 0) {
+      if (this.cargo.count > 0) {
+        this.unloadCargo();
+        return true;
+      }
+      if (this.loadCargo('box')) return true;
+      this.lastActionMessage = 'Ladefläche voll';
+      return true;
+    }
     if (spec.hasBucket) {
       this.lastActionMessage = this.liftTarget > 0.5 ? 'Schaufel senken (loslassen)' : 'Schaufel heben (Aktion halten)';
       return true;
@@ -428,12 +515,17 @@ export class VehiclePhysics {
     const gripSurface = sample.gripMul * offRoadBonus;
     const tractionSurface = sample.tractionMul * (sample.kind === 'gravel' || sample.kind === 'grass' ? Math.sqrt(offRoadBonus) : 1);
 
+    // Schaden: Leistungsverlust bei beschädigtem Fahrzeug, Motor aus bei Totalschaden.
+    this.damagePower = this.damagePowerFactor;
+    const damageFrac = this.destroyed ? 0 : clamp(this.health / Math.max(1, spec.maxHealth), 0, 1);
+    const cargoMul = this.cargo.massFactor;
+
     // Plattfuß: weniger Topspeed, weniger Antrieb, mehr Rollwiderstand und Seitenzug.
     const flatMask = this.tireMask & 15;
     const flatCount = flatTireCount(flatMask);
     const flatPull = flatTirePull(flatMask);
     const effMaxSpeed =
-      spec.maxSpeed * perf.topSpeedMul * profile.topSpeedMul * sample.topSpeedMul * flatTireTopSpeedMul(flatMask);
+      spec.maxSpeed * perf.topSpeedMul * profile.topSpeedMul * sample.topSpeedMul * flatTireTopSpeedMul(flatMask) * this.damagePower * cargoMul;
     const nitroThrust = 1.8 * perf.nitroThrustMul;
     const nitroTop = 1.14 * perf.nitroTopMul;
 
@@ -519,7 +611,8 @@ export class VehiclePhysics {
     const steerFactor = spec.steering * perf.steerMul * profile.steerMul * (this.isMotorcycle ? 1.22 : 1);
     const maxSteer = lerp(0.58, 0.13, Math.pow(speedFrac, 0.65)) * steerFactor;
     const targetSteer = steerInput * maxSteer;
-    const steerRate = lerp(4.2, 2.0, speedFrac) * (0.85 + 0.15 * profile.steerMul);
+    // v8.7: weicheres Einlenken (Lenkung folgt sanft statt ruckartig).
+    const steerRate = lerp(3.4, 1.7, speedFrac) * (0.85 + 0.15 * profile.steerMul);
     this.steer = moveToward(this.steer, targetSteer, steerRate * safeDt);
     if (steerInput === 0) {
       this.steer = moveToward(this.steer, 0, steerRate * 1.35 * safeDt);
@@ -548,8 +641,11 @@ export class VehiclePhysics {
     const slopeTopMul = 1 - Math.min(0.45, uphill * 1.8);
     const topSpeed = effMaxSpeed * (this.nitroActive ? nitroTop : 1) * slopeTopMul;
     // ABS: Bremskraft wird auf die Haftgrenze begrenzt, das Auto bleibt lenkbar.
-    const absLimit = 11.5 * perf.brakeMul * profile.brakeMul * sample.tractionMul;
-    const brakeFull = spec.brake * perf.brakeMul * profile.brakeMul * (0.72 + 0.28 * sample.tractionMul) * (flatCount > 0 ? 0.8 : 1);
+    // v8.7: kräftigeres Bremsen (besser spürbar), Schaden senkt die Bremsleistung leicht.
+    const absLimit = 13.5 * perf.brakeMul * profile.brakeMul * sample.tractionMul;
+    const brakeFull =
+      spec.brake * perf.brakeMul * profile.brakeMul * (0.72 + 0.28 * sample.tractionMul) * (flatCount > 0 ? 0.8 : 1) *
+      (0.7 + 0.3 * damageFrac) * cargoMul;
     const brakePower = Math.min(brakeFull, absLimit * 1.05);
     let accel = 0;
     let absActive = false;
@@ -559,7 +655,8 @@ export class VehiclePhysics {
 
     // Traktionsgrenze für den Antrieb (TC begrenzt Durchdrehen auf losem Boden/Nässe).
     let tractionLimit =
-      spec.accel * perf.accelMul * profile.powerMul * tractionSurface * (this.nitroActive ? 1.7 : 1.12);
+      spec.accel * perf.accelMul * profile.powerMul * tractionSurface * this.damagePower * cargoMul *
+      (this.nitroActive ? 1.7 : 1.12);
     if (Math.abs(vLat) > 2.5) {
       tractionLimit *= clamp(1 - Math.abs(vLat) / 22, 0.45, 1);
     }
@@ -571,7 +668,8 @@ export class VehiclePhysics {
         this.braking = true;
       } else {
         const power =
-          spec.accel * perf.accelMul * profile.powerMul * (this.nitroActive ? nitroThrust : 1) * flatTireAccelMul(flatMask);
+          spec.accel * perf.accelMul * profile.powerMul * (this.nitroActive ? nitroThrust : 1) * flatTireAccelMul(flatMask) *
+          this.damagePower * cargoMul;
         const curve = Math.max(0, 1 - Math.max(vLong, 0) / topSpeed);
         const wantAccel = power * throttle * torque * (0.32 + 0.68 * curve);
         if (wantAccel > tractionLimit && throttle > 0.05) {
@@ -593,14 +691,16 @@ export class VehiclePhysics {
       } else {
         this.reversing = true;
         const reverseFrac = clamp(Math.abs(Math.min(vLong, 0)) / spec.reverseSpeed, 0, 1);
-        const wantRev = spec.accel * perf.accelMul * profile.powerMul * 0.55 * brake * (1 - reverseFrac) * torque;
-        const revLimit = spec.accel * perf.accelMul * profile.powerMul * tractionSurface * 1.12;
+        const wantRev =
+          spec.accel * perf.accelMul * profile.powerMul * 0.55 * brake * (1 - reverseFrac) * torque * this.damagePower * cargoMul;
+        const revLimit = spec.accel * perf.accelMul * profile.powerMul * tractionSurface * 1.12 * this.damagePower * cargoMul;
         accel -= Math.min(wantRev, revLimit);
         if (wantRev > revLimit && brake > 0.05) tcActive = true;
       }
     }
     if (handbrake) {
-      accel -= Math.sign(vLong) * brakeFull * 0.22;
+      // Handbremse bremst nur leicht, damit der Drift auf nasser/verschneiter Straße trägt.
+      accel -= Math.sign(vLong) * brakeFull * 0.16;
       if (vLong > 0.6) this.braking = true;
     }
     // Schwerkraft entlang der Steigung (bergauf bremsen, bergab beschleunigen).
@@ -625,8 +725,9 @@ export class VehiclePhysics {
     } else {
       nextLong = moveToward(nextLong, 0, dragLoss);
     }
-    if (prevLong > 0 && nextLong < 0 && brake === 0) nextLong = 0;
-    if (prevLong < 0 && nextLong > 0 && throttle === 0) nextLong = 0;
+    // Sauberer Rückwärtsgang: erst ganz zum Stehen kommen, dann erst rückwärts rollen.
+    if (prevLong > 0.05 && nextLong < 0) nextLong = 0;
+    if (prevLong < -0.05 && nextLong > 0 && throttle === 0) nextLong = 0;
     if (this.crashed) {
       // Gestürztes Motorrad rutscht aus und steht schnell.
       nextLong = moveToward(Math.max(0, nextLong), 0, 18 * safeDt);
@@ -648,8 +749,11 @@ export class VehiclePhysics {
     this.tcActive = tcActive;
 
     // ---------------------------------------------------------- Querrichtung / Drift
+    const gripNow = clamp(gripSurface, 0.2, 1);
+    const lowGrip = 1 - gripNow;
     let gripRate = spec.grip * perf.gripMul * profile.gripMul * gripSurface;
-    if (handbrake) gripRate *= 0.2;
+    // Handbremse: auf trockener Straße bleibt etwas Grip, auf nassem/schneebedecktem Belag bricht das Heck deutlich leichter aus.
+    if (handbrake) gripRate *= Math.max(0.06, 0.34 - 0.26 * lowGrip);
     // Bei sehr niedrigem Tempo stabilisieren (kein Rutschen im Stand).
     if (absLong < 1.2) gripRate = Math.max(gripRate, spec.grip * perf.gripMul * profile.gripMul * 3);
     vLat *= Math.exp(-gripRate * safeDt);
@@ -666,16 +770,17 @@ export class VehiclePhysics {
     if (absLong > 0.45) {
       let yawGain = 1;
       if (handbrake && absLong > 3) {
-        yawGain = 1.4 * driftFactor;
+        // Handbremse: auf nasser/verschneiter Straße dreht das Heck deutlich stärker aus.
+        yawGain = (1.4 + 1.4 * lowGrip) * driftFactor;
       } else {
         yawGain = 1 + clamp(Math.abs(vLat) / 26, 0, 0.3) * (driftFactor - 1);
       }
       // Auf glattem Grund (Eis/Nässe) folgt das Auto dem Lenkrad träger.
-      const surfaceSteer = 0.55 + 0.45 * clamp(gripSurface, 0, 1);
+      const surfaceSteer = 0.55 + 0.45 * gripNow;
       yawRate = -(vLong / spec.wheelBase) * Math.tan(this.steer) * yawGain * surfaceSteer;
       const motoYaw = this.isMotorcycle ? 1.5 : 1;
       const maxYaw = handbrake
-        ? 2.1
+        ? 2.4
         : clamp((13.5 * perf.steerMul * profile.steerMul * surfaceSteer * motoYaw) / Math.max(absLong, 1), 0, 2.4 * perf.steerMul * profile.steerMul * motoYaw);
       yawRate = clamp(yawRate, -maxYaw, maxYaw);
     }
@@ -687,6 +792,14 @@ export class VehiclePhysics {
     this.heading += yawRate * safeDt;
     if (this.heading > Math.PI) this.heading -= Math.PI * 2;
     if (this.heading < -Math.PI) this.heading += Math.PI * 2;
+
+    // Ladung: zu viel Querbeschleunigung in der Kurve → eine Kiste/Beute rutscht raus.
+    const lateralAccel = Math.abs(vLong * yawRate) + Math.abs(this.vLat) * 0.5;
+    this.cargo.step(safeDt, lateralAccel, gripSurface, handbrake, spec.mass);
+    this.cargoDroppedLastStep = this.cargo.droppedLastStep;
+    if (this.cargoDroppedLastStep) {
+      this.lastActionMessage = 'Ladung verrutscht – zu schnell durch die Kurve!';
+    }
 
     // Zweirad: Schräglage in Kurven (weich nachgeführt); gestürzt liegt es am Boden.
     if (this.isTwoWheeler) {
@@ -759,12 +872,14 @@ export class VehiclePhysics {
     this.vLong = this.vx * nSin + this.vz * nCos;
     this.vLat = this.vx * -nCos + this.vz * nSin;
     this.speed = Math.hypot(this.vx, this.vz);
-    const lateralSlip = clamp(Math.abs(this.vLat) / 9, 0, 1);
-    const handbrakeSlip = handbrake && this.speed > 5 ? 0.35 : 0;
+    const lateralSlip = clamp(Math.abs(this.vLat) / 8, 0, 1);
+    const handbrakeSlip = handbrake && this.speed > 4 ? 0.4 : 0;
+    // Kräftiges Bremsen erzeugt hörbares Reifenquietschen (spürbares Bremsen).
+    const brakeSlip = this.braking && Math.abs(vLong) > 4 ? clamp(brake * 0.55 * clamp(Math.abs(vLong) / 16, 0.25, 1), 0, 0.55) : 0;
     const looseSlip = sample.loose * clamp(this.speed / 25, 0, 0.25);
-    this.slip = clamp(lateralSlip + handbrakeSlip + looseSlip, 0, 1);
+    this.slip = clamp(lateralSlip + handbrakeSlip + brakeSlip + looseSlip, 0, 1);
     this.drifting =
-      !this.destroyed && this.speed > 5 && (Math.abs(this.vLat) > 2.2 || (handbrake && this.speed > 7));
+      !this.destroyed && this.speed > 4.5 && (Math.abs(this.vLat) > 1.6 || (handbrake && this.speed > 5) || (this.braking && this.speed > 8 && Math.abs(this.vLat) > 0.8));
 
     // Gang/Drehzahl nach der Bewegung nachführen (Anzeige/Audio).
     this.updateGearRpmOnly(this.speed, effMaxSpeed, throttle);
@@ -785,7 +900,7 @@ export class VehiclePhysics {
     }
     const ratio = clamp(speed / Math.max(1, topSpeed), 0, 1.25);
     let targetGear = this.gear;
-    if (this.vLong < -0.8) {
+    if (this.vLong < -0.2) {
       targetGear = -1;
     } else if (this.gear < 1) {
       targetGear = 1;

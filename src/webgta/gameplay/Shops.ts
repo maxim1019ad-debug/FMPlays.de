@@ -932,7 +932,8 @@ export class Shops {
     if (vehicle) {
       const physics = vehicle.physics;
       if (effect.vehicleHealth !== undefined) {
-        physics.health = Math.max(1, Math.min(physics.spec.maxHealth, effect.vehicleHealth));
+        // Reparatur hebt auch Totalschaden/Motor-aus und Kratzer auf.
+        physics.repairTo(effect.vehicleHealth);
       }
       if (effect.vehicleColor !== undefined) {
         vehicle.rig.setBodyColor(effect.vehicleColor);
@@ -1328,7 +1329,8 @@ export class Shops {
     if (vehicle && (effect.tuning || effect.vehicleHealth !== undefined || effect.repairTires)) {
       const physics = vehicle.physics;
       if (effect.vehicleHealth !== undefined) {
-        physics.health = Math.max(1, Math.min(physics.spec.maxHealth, effect.vehicleHealth));
+        // Reparatur hebt auch Totalschaden/Motor-aus und Kratzer auf.
+        physics.repairTo(effect.vehicleHealth);
       }
       if (effect.repairTires) {
         physics.repairTires();

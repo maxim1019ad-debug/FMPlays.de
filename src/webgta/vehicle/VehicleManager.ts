@@ -591,10 +591,13 @@ export class VehicleManager {
     if (this.active && this.active.physics.isBicycle && this.input.wasPressed('jump')) {
       this.active.physics.hop();
     }
-    // Sonderfunktion (Taste X bzw. E / Touch-Knopf AKTION): Gabel, Schaufel, Mulde, Türen, Auflieger.
+    // Sonderfunktion (Taste X bzw. E / Touch-Knopf AKTION): Gabel, Schaufel, Mulde, Türen, Auflieger, Ladung.
+    // Bei Totalschaden holt AKTION das Wrack per Abschleppen notdürftig zurück (Motor wieder an).
     if ((this.input.wasPressed('vehicleAction') || this.input.wasPressed('interact')) && this.active) {
       const entry = this.active;
-      if (entry.physics.triggerAction()) {
+      if (entry.physics.destroyed && this.towActiveVehicle()) {
+        // bereits benachrichtigt
+      } else if (entry.physics.triggerAction()) {
         this.bus?.emit('onNotification', {
           text: entry.physics.lastActionMessage,
           tone: 'info',
@@ -749,6 +752,7 @@ export class VehicleManager {
     };
     rig.updateVisual(dt, state);
     rig.setFlatTires(p.tireMask);
+    rig.setCargoCount(p.cargo.count);
 
     // Auflieger (Sattelzug) mitbewegen und mitzeichnen.
     const trailer = entry.trailer;
@@ -800,7 +804,8 @@ export class VehicleManager {
     rig.setLod(!interiorActive && distSq > 62 * 62);
 
     // ------------------------------------------------------------ Effekte
-    if (p.drifting && p.speed > 5) {
+    // Drift oder kräftiges Bremsen: Skidmarks und Reifenrauch.
+    if ((p.drifting || (p.braking && p.speed > 8)) && p.speed > 4.5) {
       entry.skidAccum += p.speed * dt;
       if (entry.skidAccum >= 0.3) {
         const length = entry.skidAccum * 1.35;
@@ -869,8 +874,8 @@ export class VehicleManager {
           this.effects.spawnDamageSmoke(this.tempB.x, 0.9, this.tempB.z, true);
         }
       }
-    } else if (healthFrac < 0.6) {
-      const heavy = healthFrac < 0.35;
+    } else if (healthFrac < 0.55) {
+      const heavy = healthFrac < 0.3;
       entry.damageSmokeTimer -= dt;
       if (entry.damageSmokeTimer <= 0) {
         entry.damageSmokeTimer = heavy ? 0.07 : 0.14;
@@ -895,6 +900,28 @@ export class VehicleManager {
   /** Schaden auf das aktive Fahrzeug (für Debug-Konsole/andere Module). */
   damageActive(amount: number): void {
     this.active?.physics.applyDamage(amount);
+  }
+
+  /**
+   * Abschleppen: ein Wrack (Totalschaden, Motor aus) wird gegen eine Gebühr
+   * notdürftig repariert. true = wurde abgeschleppt.
+   */
+  towActiveVehicle(): boolean {
+    const entry = this.active;
+    if (!entry || !entry.physics.destroyed) return false;
+    const p = entry.physics;
+    p.recoverFromWreck(0.35);
+    p.repairTires();
+    entry.rig.setFlatTires(0);
+    entry.explodedHandled = false;
+    entry.burnTimer = 0;
+    entry.damageSmokeTimer = 0;
+    this.bus?.emit('onNotification', {
+      text: 'Abgeschleppt und notdürftig repariert. Motor läuft wieder – die Werkstatt gibt volle Reparatur.',
+      tone: 'info',
+      durationMs: 3200,
+    });
+    return true;
   }
 
   getDebugState(): {

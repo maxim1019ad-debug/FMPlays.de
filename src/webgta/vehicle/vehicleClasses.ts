@@ -33,6 +33,8 @@ export type VehicleProfileId =
   | 'tractor'
   | 'forklift'
   | 'wheelLoader'
+  | 'sweeper'
+  | 'lightbike'
   | 'tank'
   | 'trailer'
   | 'train';
@@ -532,6 +534,40 @@ export const VEHICLE_CLASS_PROFILES: Readonly<Record<VehicleProfileId, VehicleCl
     description: 'Langsam und stark, Schaufel hebt Autos und Kisten',
     family: 'construction',
   },
+  sweeper: {
+    id: 'sweeper',
+    label: 'Kehrmaschine',
+    mass: 5600,
+    powerMul: 0.72,
+    topSpeedMul: 0.58,
+    gripMul: 0.95,
+    suspension: 1.2,
+    brakeMul: 0.9,
+    steerMul: 1.1,
+    engineTone: 0.64,
+    gearCount: 4,
+    driftFactor: 0.65,
+    offRoadGrip: 1.05,
+    description: 'Langsam, wendig und robust für die Straßenreinigung',
+    family: 'truck',
+  },
+  lightbike: {
+    id: 'lightbike',
+    label: 'Leichtkraftrad',
+    mass: 150,
+    powerMul: 0.9,
+    topSpeedMul: 0.82,
+    gripMul: 1.05,
+    suspension: 0.95,
+    brakeMul: 1.05,
+    steerMul: 1.14,
+    engineTone: 1.5,
+    gearCount: 5,
+    driftFactor: 1,
+    offRoadGrip: 0.9,
+    description: 'Leicht und handlich für die Stadt, moderate Leistung',
+    family: 'bike',
+  },
   trailer: {
     id: 'trailer',
     label: 'Auflieger',
@@ -647,6 +683,12 @@ const SPEC_ID_FALLBACK: Readonly<Record<string, VehicleProfileId>> = {
   vulkan460: 'muscle',
   rabe600: 'superbike',
   sandfloh400: 'offroad',
+  kleintransporter: 'van',
+  pritsche250: 'pickup',
+  kehrmaschine: 'sweeper',
+  funkTaxi: 'taxi',
+  leichtkraft125: 'lightbike',
+  donner850: 'superbike',
 };
 
 const CLASS_ID_FALLBACK: Readonly<Record<string, VehicleProfileId>> = {
@@ -747,6 +789,18 @@ export function profileForTrafficKind(kind: string): VehicleClassProfile {
       return VEHICLE_CLASS_PROFILES.superbike;
     case 'quad':
       return VEHICLE_CLASS_PROFILES.offroad;
+    case 'transporter':
+      return VEHICLE_CLASS_PROFILES.van;
+    case 'pickupCargo':
+      return VEHICLE_CLASS_PROFILES.pickup;
+    case 'sweeper':
+      return VEHICLE_CLASS_PROFILES.sweeper;
+    case 'taxiSign':
+      return VEHICLE_CLASS_PROFILES.taxi;
+    case 'lightBike':
+      return VEHICLE_CLASS_PROFILES.lightbike;
+    case 'tourer':
+      return VEHICLE_CLASS_PROFILES.superbike;
     default:
       return VEHICLE_CLASS_PROFILES.sedan;
   }

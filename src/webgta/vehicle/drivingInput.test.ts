@@ -50,7 +50,7 @@ test('Auto-Joystick: Loslassen federt zur Mitte zurück, kein Sprung bei Gegenle
   assert.ok(held.steer > 0.9);
   const shortlyAfterRelease = p.update(DT, raw(), 10, 40);
   assert.ok(shortlyAfterRelease.steer > 0.7, 'nicht sofort 0 (weiches Gegenlenken)');
-  const later = run(p, raw(), 1.0, 10, 40);
+  const later = run(p, raw(), 1.6, 10, 40);
   assert.equal(later.steer, 0, 'Lenkung kehrt in die Mitte zurück');
 
   // Fingerwechsel / Richtungswechsel: weich statt Sprung.
@@ -71,26 +71,31 @@ test('Auto-Joystick: oben = dosierbares Gas, unten = Bremse, Knöpfe bleiben vol
   const halfGas = run(throttle, raw({ stickY: 0.5 }), 1.0, 10, 40);
   assert.ok(halfGas.throttle > 0.25 && halfGas.throttle < 0.6, `halbes Gas dosiert: ${halfGas.throttle}`);
   assert.equal(halfGas.brake, 0);
-  const fullGas = run(throttle, raw({ stickY: 1 }), DT, 10, 40);
-  assert.equal(fullGas.throttle, 1, 'voll nach oben = Vollgas');
+  const fullGas = run(throttle, raw({ stickY: 1 }), 0.9, 10, 40);
+  assert.ok(fullGas.throttle > 0.99, 'voll nach oben = Vollgas');
 
   const brake = new DrivingInputProcessor();
   const halfBrake = run(brake, raw({ stickY: -0.5 }), 1.0, 10, 40);
   assert.ok(halfBrake.brake > 0.25 && halfBrake.brake < 0.6, `halbe Bremse dosiert: ${halfBrake.brake}`);
   assert.equal(halfBrake.throttle, 0);
 
-  // Gas-/Bremse-Knopf (virtuelle Aktion forward/backward) funktioniert wie bisher.
+  // Gas-/Bremse-Knopf baut weich auf (v8.8: kein ruckartiger Vollgasstart) und erreicht voll.
   const button = new DrivingInputProcessor();
-  assert.equal(button.update(DT, raw({ forward: true }), 0, 40).throttle, 1, 'Gas-Knopf sofort voll');
-  assert.equal(button.update(DT, raw({ backward: true }), 0, 40).brake, 1, 'Brems-Knopf sofort voll');
+  const firstGas = button.update(DT, raw({ forward: true }), 0, 40);
+  assert.ok(firstGas.throttle > 0.05 && firstGas.throttle < 1, `Gas-Knopf weich: ${firstGas.throttle}`);
+  assert.ok(run(button, raw({ forward: true }), 0.9, 0, 40).throttle > 0.99, 'Gas-Knopf erreicht voll');
+  const buttonBrake = new DrivingInputProcessor();
+  const firstBrake = buttonBrake.update(DT, raw({ backward: true }), 0, 40);
+  assert.ok(firstBrake.brake > 0.05 && firstBrake.brake < 1, `Brems-Knopf weich: ${firstBrake.brake}`);
+  assert.ok(run(buttonBrake, raw({ backward: true }), 0.9, 0, 40).brake > 0.99, 'Brems-Knopf erreicht voll');
 
   // Gas-Knopf + Joystick nach oben: bleibt voll.
   const both = new DrivingInputProcessor();
-  assert.equal(both.update(DT, raw({ forward: true, stickY: 0.3 }), 0, 40).throttle, 1);
+  assert.ok(run(both, raw({ forward: true, stickY: 0.3 }), 0.9, 0, 40).throttle > 0.99);
 
   // Gegenspiel: Gas-Knopf + Joystick nach unten hebt sich teilweise auf.
   const conflict = new DrivingInputProcessor();
-  const mixed = conflict.update(DT, raw({ forward: true, stickY: -0.5 }), 0, 40);
+  const mixed = run(conflict, raw({ forward: true, stickY: -0.5 }), 0.9, 0, 40);
   assert.ok(mixed.throttle > 0 && mixed.throttle < 1 && mixed.brake === 0, 'gegenläufige Eingaben werden verrechnet');
 });
 
@@ -101,30 +106,33 @@ test('Auto-Tastatur bleibt digital: A/D lenken voll, W/S Gas und Bremse, Handbre
   const left = run(p, raw({ left: true }), 1.0, 10, 40);
   assert.ok(left.steer < -0.95, 'Taste A = voller Linksanschlag');
   const none = run(p, raw(), 1.0, 10, 40);
-  assert.equal(none.steer, 0);
+  assert.ok(Math.abs(none.steer) < 0.02, `Lenkung kehrt zur Mitte zurück: ${none.steer}`);
 
-  const gas = p.update(DT, raw({ forward: true, handbrake: true, nitro: true }), 0, 40);
-  assert.equal(gas.throttle, 1);
+  const gas = run(p, raw({ forward: true, handbrake: true, nitro: true }), 0.9, 0, 40);
+  assert.ok(gas.throttle > 0.99);
   assert.equal(gas.brake, 0);
   assert.equal(gas.handbrake, true);
   assert.equal(gas.nitro, true);
-  const reverse = p.update(DT, raw({ backward: true }), 0, 40);
-  assert.equal(reverse.brake, 1);
+  const reverse = run(p, raw({ backward: true }), 0.9, 0, 40);
+  assert.ok(reverse.brake > 0.99);
   assert.equal(reverse.throttle, 0);
 });
 
-test('Vollgas aus dem Stand: Eingabe bleibt sofort 1, Physik unverändert', () => {
+test('Vollgas aus dem Stand (v8.8): Gas baut weich auf, danach identisch zu direktem Vollgas', () => {
   const p = new DrivingInputProcessor();
   const first = p.update(DT, raw({ forward: true }), 0, 40);
-  assert.equal(first.throttle, 1, 'kein Anfahr-Delay durch Glättung');
+  assert.ok(first.throttle > 0.05 && first.throttle < 1, `Gas baut weich auf: ${first.throttle}`);
+  const settled = run(p, raw({ forward: true }), 0.9, 0, 40);
+  assert.ok(settled.throttle > 0.99, 'nach kurzer Rampe voll');
 
-  // Vergleich mit direktem Vollgas-Input: identische Beschleunigung.
+  // Ab hier verhält sich die Eingabe wie direkter Vollgas-Input.
   const spec = getVehicleSpec('kestrel240');
   const viaProcessor = new VehiclePhysics(spec);
   const direct = new VehiclePhysics(spec);
   viaProcessor.reset(0, 0, 0);
   direct.reset(0, 0, 0);
   const directGas: VehicleInputState = { throttle: 1, brake: 0, steer: 0, handbrake: false, nitro: false };
+  for (let i = 0; i < 60; i += 1) p.update(DT, raw({ forward: true }), 0, spec.maxSpeed);
   for (let i = 0; i < 120; i += 1) {
     viaProcessor.step(DT, p.update(DT, raw({ forward: true }), viaProcessor.speed, spec.maxSpeed), []);
     direct.step(DT, directGas, []);

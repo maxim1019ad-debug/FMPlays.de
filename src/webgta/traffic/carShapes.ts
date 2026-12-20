@@ -55,6 +55,12 @@ const STYLE_BY_KIND: Readonly<Record<Exclude<TrafficCarKind, 'motorcycle' | 'qua
   tractor: 'tractor',
   pickup: 'pickup',
   offroadPickup: 'pickup',
+  pickupCargo: 'pickup',
+  transporter: 'van',
+  sweeper: 'truck',
+  taxiSign: 'sedan',
+  lightBike: 'sedan',
+  tourer: 'sedan',
 };
 
 /** Gesichtsfenster der Kopf-Textur (u-Bereich) und weißer Bereich der Nummernschild-Atlas. */

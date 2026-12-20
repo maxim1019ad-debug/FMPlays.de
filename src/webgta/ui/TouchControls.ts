@@ -78,6 +78,8 @@ export class TouchControls {
   private leftHanded = false;
   private context: TouchContext = 'foot';
   private readonly buttonEls = new Map<string, HTMLButtonElement>();
+  private readonly pedalsEl: HTMLDivElement;
+  private readonly pedalSizeBtn: HTMLButtonElement;
 
   // Joystick
   private stickPointerId: number | null = null;
@@ -121,14 +123,15 @@ export class TouchControls {
     this.stickEl.addEventListener('lostpointercapture', this.handleStickUp);
     this.stickEl.addEventListener('contextmenu', preventDefault);
 
-    // Buttons
+    // Buttons: Gas und Bremse werden unten rechts als echte Pedale gebaut (v8.7),
+    // alle anderen Aktionen bleiben im Knopf-Raster.
     const buttonsEl = document.createElement('div');
     buttonsEl.className = 'wg-ctl__buttons';
     this.root.appendChild(buttonsEl);
-    for (const def of TOUCH_BUTTONS) {
+    const makeButton = (def: TouchButtonDef, extraClass = ''): HTMLButtonElement => {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = `wg-ctl-btn ${def.className}`;
+      btn.className = `wg-ctl-btn ${def.className}${extraClass ? ` ${extraClass}` : ''}`;
       btn.dataset.touchId = def.id;
       btn.setAttribute('aria-label', def.ariaLabel);
       btn.textContent = def.label;
@@ -139,8 +142,41 @@ export class TouchControls {
       btn.addEventListener('contextmenu', preventDefault);
       btn.hidden = !def.contexts.includes(this.context);
       this.buttonEls.set(def.id, btn);
-      buttonsEl.appendChild(btn);
+      return btn;
+    };
+    for (const def of TOUCH_BUTTONS) {
+      if (def.id === 'gas' || def.id === 'brake') continue;
+      buttonsEl.appendChild(makeButton(def));
     }
+
+    // Echte Pedale unten rechts: großes Gaspedal, daneben die Bremse, darüber die Größenwahl.
+    this.pedalsEl = document.createElement('div');
+    this.pedalsEl.className = 'wg-ctl__pedals';
+    this.pedalsEl.dataset.pedalSize = this.loadPedalSize();
+    const brakeDef = TOUCH_BUTTONS.find((def) => def.id === 'brake');
+    const gasDef = TOUCH_BUTTONS.find((def) => def.id === 'gas');
+    if (brakeDef) this.pedalsEl.appendChild(makeButton(brakeDef, 'wg-ctl__pedal wg-ctl__pedal--brake'));
+    if (gasDef) this.pedalsEl.appendChild(makeButton(gasDef, 'wg-ctl__pedal wg-ctl__pedal--gas'));
+    const sizeBtn = document.createElement('button');
+    sizeBtn.type = 'button';
+    sizeBtn.className = 'wg-ctl__pedal-size';
+    sizeBtn.dataset.touchId = 'pedalSize';
+    sizeBtn.setAttribute('aria-label', 'Pedalgröße wechseln (klein, mittel, groß)');
+    sizeBtn.textContent = 'PEDAL ⤢';
+    sizeBtn.hidden = this.context !== 'vehicle';
+    sizeBtn.addEventListener('pointerdown', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+    });
+    sizeBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.cyclePedalSize();
+    });
+    this.pedalSizeBtn = sizeBtn;
+    this.pedalsEl.appendChild(sizeBtn);
+    this.root.appendChild(this.pedalsEl);
+    this.root.dataset.pedalSize = this.pedalsEl.dataset.pedalSize;
     this.root.dataset.context = this.context;
 
     // Kamera-Wischgeste auf der Szene
@@ -175,6 +211,9 @@ export class TouchControls {
       const el = this.buttonEls.get(def.id);
       if (el) el.hidden = !def.contexts.includes(context);
     }
+    const vehicle = context === 'vehicle';
+    this.pedalSizeBtn.hidden = !vehicle;
+    this.pedalsEl.classList.toggle('is-visible', vehicle);
     // Gehaltene Aktionen ausgeblendeter Knöpfe loslassen.
     for (const [pointerId, entry] of [...this.buttonPointers]) {
       if (entry.el.hidden) {
@@ -187,6 +226,37 @@ export class TouchControls {
 
   getContext(): TouchContext {
     return this.context;
+  }
+
+  /** Gespeicherte Pedalgröße (localStorage, unabhängig von den Einstellungen). */
+  private loadPedalSize(): 'small' | 'medium' | 'large' {
+    try {
+      const stored = window.localStorage.getItem('webgta.pedalSize');
+      if (stored === 'small' || stored === 'medium' || stored === 'large') return stored;
+    } catch {
+      // localStorage kann blockiert sein.
+    }
+    return 'medium';
+  }
+
+  /** Pedalgröße weiterschalten: mittel → groß → klein → mittel. */
+  cyclePedalSize(): 'small' | 'medium' | 'large' {
+    const current = (this.pedalsEl.dataset.pedalSize ?? 'medium') as 'small' | 'medium' | 'large';
+    const next = current === 'medium' ? 'large' : current === 'large' ? 'small' : 'medium';
+    this.pedalsEl.dataset.pedalSize = next;
+    this.root.dataset.pedalSize = next;
+    if (this.pedalSizeBtn) this.pedalSizeBtn.textContent = `PEDAL ${next === 'small' ? 'S' : next === 'large' ? 'L' : 'M'}`;
+    try {
+      window.localStorage.setItem('webgta.pedalSize', next);
+    } catch {
+      // Optional.
+    }
+    return next;
+  }
+
+  /** Aktuelle Pedalgröße (für Debug/Tests). */
+  getPedalSize(): 'small' | 'medium' | 'large' {
+    return (this.pedalsEl.dataset.pedalSize ?? 'medium') as 'small' | 'medium' | 'large';
   }
 
   /** Sichtbarkeit (nur Touch-Gerät oder Einstellung). */

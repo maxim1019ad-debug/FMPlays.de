@@ -319,21 +319,21 @@ export class CarVisuals {
   }
 
   private buildKind(kind: TrafficCarKind): KindVisual {
-    if (kind === 'motorcycle') return this.buildMotorcycleKind(kind);
+    if (kind === 'motorcycle' || kind === 'lightBike' || kind === 'tourer') return this.buildMotorcycleKind(kind);
     const spec = TRAFFIC_CAR_SPECS[kind];
     const L = spec.length;
     const W = spec.width;
     const H = spec.height;
 
-    const heavyKind = kind === 'truck' || kind === 'boxtruck' || kind === 'bus' || kind === 'coach' || kind === 'garbage' || kind === 'tipper';
+    const heavyKind = kind === 'truck' || kind === 'boxtruck' || kind === 'bus' || kind === 'coach' || kind === 'garbage' || kind === 'tipper' || kind === 'sweeper';
     let wheelRadius = Math.max(0.3, Math.min(0.48, H * 0.21));
     if (heavyKind) wheelRadius = 0.5;
     if (kind === 'tractor') wheelRadius = 0.42;
     if (kind === 'quad') wheelRadius = 0.34;
 
     const isTruck = heavyKind;
-    const isBusBox = kind === 'minibus' || kind === 'delivery' || kind === 'camperVan' || kind === 'midibus';
-    const isVan = kind === 'van' || kind === 'pickup' || kind === 'delivery' || kind === 'minibus' || kind === 'offroadPickup' || isBusBox || kind === 'estate';
+    const isBusBox = kind === 'minibus' || kind === 'delivery' || kind === 'camperVan' || kind === 'midibus' || kind === 'transporter';
+    const isVan = kind === 'van' || kind === 'pickup' || kind === 'delivery' || kind === 'minibus' || kind === 'offroadPickup' || kind === 'pickupCargo' || isBusBox || kind === 'estate';
     const isCoupe = kind === 'coupe' || kind === 'trackSport' || kind === 'superSport' || kind === 'muscleGT';
     const isQuad = kind === 'quad';
     const cabinFactor = kind === 'superSport' || kind === 'trackSport' ? 0.36 : kind === 'coupe' || kind === 'muscleGT' ? 0.4 : kind === 'suv' ? 0.56 : kind === 'citycar' ? 0.4 : kind === 'estate' ? 0.56 : isBusBox ? 0.76 : isTruck ? 0.2 : isVan ? 0.66 : kind === 'sport' ? 0.4 : 0.48;
@@ -470,7 +470,7 @@ export class CarVisuals {
     };
     this.root.add(parts.body, parts.glass, parts.dark, parts.wheels, parts.head, parts.tail, parts.brake, parts.driver);
 
-    if (kind === 'taxi') {
+    if (kind === 'taxi' || kind === 'taxiSign') {
       const signGeo = translatedBox(0.5, 0.14, 0.2, 0, H + 0.02, -L * 0.04);
       geometries.push(signGeo);
       lowGeos.sign = signGeo;
