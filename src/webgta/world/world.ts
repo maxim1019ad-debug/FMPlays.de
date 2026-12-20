@@ -28,6 +28,7 @@ import { OUTSKIRTS_MIN_Z } from '../outskirts/mountainPlan';
 import { LAND_MIN_X, RURAL_SEA_BLOCK_Z } from '../rural/ruralPlan';
 import { ColliderWorld } from './colliders';
 import { createWorldMaterials, type WorldMaterials } from './materials';
+import { seasonFoliageColor, type Season } from '../gfx/weather';
 import { getMinimapData, type MinimapData } from './minimapData';
 import { DestructiblePropSystem, PropLibrary, type PropStats } from './props';
 import { getRoadGraph, type RoadGraph } from './roadGraph';
@@ -511,11 +512,53 @@ export class World {
     this.outskirts?.setNightGlow(glow);
   }
 
-  /** Wetter auf Straße, Pfützen, Wasser und Gischt anwenden (weiche Werte 0..1). */
-  setWeather(weather: { wetness: number; cloudiness: number; rain: number; wind: number }): void {
+  /** Wetter auf Straße, Pfützen, Wasser, Schnee und Gischt anwenden (weiche Werte 0..1). */
+  setWeather(weather: {
+    wetness: number;
+    cloudiness: number;
+    rain: number;
+    wind: number;
+    groundSnow?: number;
+    season?: Season;
+  }): void {
     if (this.disposed || !this.materials) return;
     this.weatherWind = weather.wind;
-    this.materials.setWeather(weather.wetness, weather.cloudiness, weather.rain);
+    const season = weather.season ?? 'spring';
+    this.materials.setWeather(weather.wetness, weather.cloudiness, weather.rain, weather.groundSnow ?? 0, season);
+    this.applyFoliageSeason(season);
+  }
+
+  private foliageSeason: Season | null = null;
+  private readonly foliageBases = new Map<THREE.MeshStandardMaterial, THREE.Color>();
+
+  /** Baum-/Buschfarben je Jahreszeit (Herbst gelb/rot, Winter kahl, Frühling frisch) – nur Farbtöne, kein Draw Call. */
+  private applyFoliageSeason(season: Season): void {
+    if (this.foliageSeason === season) return;
+    this.foliageSeason = season;
+    const leafy = /tree|bush|palm/i;
+    let variant = 0;
+    for (const [key, template] of this.assets.templates) {
+      if (!leafy.test(key) || key.includes('pine') || key.includes('cone')) continue;
+      for (const part of template.parts) {
+        const material = part.material as THREE.MeshStandardMaterial;
+        if (!material || !material.color) continue;
+        let base = this.foliageBases.get(material);
+        if (!base) {
+          base = material.color.clone();
+          this.foliageBases.set(material, base);
+        }
+        material.color.copy(base);
+        if (season === 'autumn') {
+          const tint = seasonFoliageColor('autumn', variant);
+          material.color.lerp(new THREE.Color(tint.r, tint.g, tint.b), 0.72);
+        } else if (season === 'winter') {
+          material.color.lerp(new THREE.Color(0.5, 0.54, 0.58), 0.55);
+        } else if (season === 'spring') {
+          material.color.lerp(new THREE.Color(0.34, 0.66, 0.24), 0.16);
+        }
+        variant += 1;
+      }
+    }
   }
 
   /** Registriert Straßen-/Gehwegmaterialien beim Regen-System (nasse, glänzende Oberflächen). */

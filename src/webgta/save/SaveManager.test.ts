@@ -238,8 +238,8 @@ test('Wetter liegt im Spielstand und wird wiederhergestellt; alter Schlüssel wi
 
   manager.updateWeather({ kind: 'cloudy', auto: true });
   manager.save('manual');
-  const raw = JSON.parse(storage.getItem(SAVE_KEY) ?? '{}') as { weather?: { kind: string; auto: boolean } };
-  assert.deepEqual(raw.weather, { kind: 'cloudy', auto: true });
+  const raw = JSON.parse(storage.getItem(SAVE_KEY) ?? '{}') as { weather?: { kind: string; auto: boolean; season: string } };
+  assert.deepEqual(raw.weather, { kind: 'cloudy', auto: true, season: 'spring' });
 
   // Ein zweiter alter Schlüssel darf das gespeicherte Wetter nicht mehr überschreiben.
   storage.setItem(LEGACY_WEATHER_KEY, JSON.stringify({ kind: 'rain', auto: true }));

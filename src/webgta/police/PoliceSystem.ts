@@ -469,6 +469,8 @@ export class PoliceSystem {
   }
   /** Straßennässe 0..1 (Regen): Polizei fährt vorsichtiger. */
   private wetness = 0;
+  /** Sichtweiten-Faktor 0..1 aus dem Wetter (Nebel/Regen/Schnee senken die Sicht). */
+  private weatherVisibility = 1;
   private poseX = 0;
   private poseY = 0;
   private poseZ = 0;
@@ -557,7 +559,7 @@ export class PoliceSystem {
         z: car.physics.z,
         heading: car.physics.heading,
         halfAngle: CAR_SIGHT_HALF_ANGLE,
-        range: this.config.sightRange,
+        range: this.config.sightRange * this.weatherVisibility,
         kind: 'car',
       });
     }
@@ -569,7 +571,7 @@ export class PoliceSystem {
         z: officer.z,
         heading: officer.yaw,
         halfAngle: OFFICER_SIGHT_HALF_ANGLE,
-        range: 30,
+        range: 30 * this.weatherVisibility,
         kind: 'officer',
       });
     }
@@ -579,7 +581,7 @@ export class PoliceSystem {
         z: this.heli.z,
         heading: this.heli.yaw,
         halfAngle: 1.15,
-        range: Math.min(HELI_SIGHT_RANGE, 55),
+        range: Math.min(HELI_SIGHT_RANGE, 55) * this.weatherVisibility,
         kind: 'heli',
       });
     }
@@ -1299,6 +1301,15 @@ export class PoliceSystem {
     this.wetness = Number.isFinite(wetness) ? Math.min(1, Math.max(0, wetness)) : 0;
   }
 
+  /** Sichtweiten-Faktor 0..1 aus dem Wetter (Nebel/Regen/Schnee): Polizei und Heli sehen kürzer. */
+  setWeatherVisibility(factor: number): void {
+    this.weatherVisibility = Number.isFinite(factor) ? Math.min(1, Math.max(0.25, factor)) : 1;
+  }
+
+  get weatherSightFactor(): number {
+    return this.weatherVisibility;
+  }
+
   private refreshPose(): void {
     const active = this.vehicles.active;
     if (active) {
@@ -1828,7 +1839,7 @@ export class PoliceSystem {
               z: car.physics.z,
               heading: car.physics.heading,
               halfAngle: CAR_SIGHT_HALF_ANGLE,
-              range: this.config.sightRange,
+              range: this.config.sightRange * this.weatherVisibility,
             },
             this.poseX,
             this.poseZ,
@@ -1848,7 +1859,13 @@ export class PoliceSystem {
         if (
           !ground &&
           unitSeesPlayer(
-            { x: officer.x, z: officer.z, heading: officer.yaw, halfAngle: OFFICER_SIGHT_HALF_ANGLE, range: 30 },
+            {
+              x: officer.x,
+              z: officer.z,
+              heading: officer.yaw,
+              halfAngle: OFFICER_SIGHT_HALF_ANGLE,
+              range: 30 * this.weatherVisibility,
+            },
             this.poseX,
             this.poseZ,
             stealth,
@@ -2014,7 +2031,7 @@ export class PoliceSystem {
     const switchHidden = !this.poseOnFoot && this.vehicleSwitchGrace > 0;
     const hidden = this.hiddenNow || switchHidden;
     const d3 = Math.hypot(pos.x - this.poseX, pos.y - (this.poseY + 1), pos.z - this.poseZ);
-    this.heliSees = !hidden && d3 <= HELI_SIGHT_RANGE * this.currentStealth.heliMultiplier;
+    this.heliSees = !hidden && d3 <= HELI_SIGHT_RANGE * this.weatherVisibility * this.currentStealth.heliMultiplier;
     if (this.heliSees) {
       this.heliLastX = this.poseX;
       this.heliLastZ = this.poseZ;

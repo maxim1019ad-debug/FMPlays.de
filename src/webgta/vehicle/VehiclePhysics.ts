@@ -52,6 +52,8 @@ export interface VehicleInputState {
 export interface VehicleStepEnv {
   /** Straßennässe 0..1 (Regen). */
   wetness?: number;
+  /** Schneedecke 0..1 (Winter: glattere Straßen, längere Bremswege). */
+  snow?: number;
   /** Optionaler fester Untergrund (Tests/Debug); sonst Erkennung an der Position. */
   surface?: SurfaceKind | null;
   /** Bodenhöhe (für Steigung/Steigungsverhalten und Höhe über Grund). */
@@ -158,6 +160,8 @@ export class VehiclePhysics {
   surfaceLoose = 0;
   /** Nässe 0..1, falls kein Env übergeben wird. */
   weatherWetness = 0;
+  /** Schneedecke 0..1, falls kein Env übergeben wird. */
+  weatherSnow = 0;
   /** Platte Reifen als Bit-Maske (fl=1, fr=2, rl=4, rr=8); 0 = alle heil. */
   tireMask = 0;
 
@@ -404,10 +408,15 @@ export class VehiclePhysics {
       0,
       1,
     );
+    const snow = clamp(
+      Number.isFinite(env?.snow) ? (env!.snow as number) : this.weatherSnow,
+      0,
+      1,
+    );
     const forced = env?.surface ?? null;
     const sample = forced
-      ? { kind: forced, ...surfaceFactors(forced, wetness) }
-      : surfaceAt(this.x, this.z, wetness);
+      ? { kind: forced, ...surfaceFactors(forced, wetness, snow) }
+      : surfaceAt(this.x, this.z, wetness, snow);
     this.surface = sample.kind;
     this.surfaceGrip = sample.gripMul;
     this.onCurb = sample.bump;

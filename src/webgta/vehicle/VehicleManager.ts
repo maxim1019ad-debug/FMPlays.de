@@ -94,6 +94,7 @@ export class VehicleManager {
   private readonly driveInput = new DrivingInputProcessor();
   private rainIntensity = 0;
   private weatherWetness = 0;
+  private weatherSnow = 0;
   private disposed = false;
   /** Innenansicht (Cockpit) aktiv? */
   private interiorView = false;
@@ -453,11 +454,12 @@ export class VehicleManager {
     }
   }
 
-  /** Regenstärke 0..1 (für Scheibenwischer am Spielerauto); Nässe der Straße 0..1. */
-  setWeatherRain(rain: number, wetness?: number): void {
+  /** Regenstärke 0..1 (für Scheibenwischer am Spielerauto); Nässe der Straße 0..1; Schneedecke 0..1. */
+  setWeatherRain(rain: number, wetness?: number, snow?: number): void {
     this.rainIntensity = Number.isFinite(rain) ? clamp(rain, 0, 1) : 0;
     const wet = Number.isFinite(wetness) ? (wetness as number) : this.rainIntensity;
     this.weatherWetness = clamp(wet, 0, 1);
+    this.weatherSnow = Number.isFinite(snow) ? clamp(snow as number, 0, 1) : 0;
   }
 
   // ------------------------------------------------------------ Fester Physikschritt
@@ -476,6 +478,7 @@ export class VehicleManager {
       entry.throttleInput = isPlayer ? input.throttle : 0;
       entry.physics.step(dt, input, this.colliders, {
         wetness: this.weatherWetness,
+        snow: this.weatherSnow,
         groundHeight: this.terrainHeightAt,
       });
 
@@ -638,7 +641,8 @@ export class VehicleManager {
         rpm: active.rpm,
         load: active.throttleInput,
         speed: p.speed,
-        slip: p.slip,
+        // Nasser Asphalt: mehr Reifenquietschen (Slip-Anteil steigt mit Nässe).
+        slip: Math.min(1, p.slip * (1 + 0.75 * this.weatherWetness)),
         nitro: p.nitroActive,
         siren: p.spec.hasLightbar && !p.destroyed,
         engineKind: this.engineKindFor(p.profile.family, p.spec.id, p.spec.name),
@@ -687,6 +691,7 @@ export class VehicleManager {
     rig.setSpotEnabled(isPlayer && !p.destroyed);
     rig.setWipers(isPlayer && !p.destroyed && this.rainIntensity > 0.25);
     rig.setWetness(this.rainIntensity);
+    rig.setSnow(this.weatherSnow);
 
     // Blinker: blinkt beim Lenken und läuft kurz nach.
     if (isPlayer && !p.destroyed) {
@@ -797,6 +802,21 @@ export class VehicleManager {
       }
     } else {
       entry.skidAccum = 0;
+      // Gischt: auf nasser Fahrbahn wirbelt Wasser hinter den Rädern hoch (günstig, vorhandener VFX-Pool).
+      if (this.weatherWetness > 0.35 && p.speed > 6 && rig.rearWheelOffsets.length > 0) {
+        entry.smokeTimer -= dt;
+        if (entry.smokeTimer <= 0) {
+          entry.smokeTimer = 0.14;
+          const offset = rig.rearWheelOffsets[entry.flameSide % rig.rearWheelOffsets.length]!;
+          rig.localToWorld(offset, p.x, p.z, p.heading, this.tempB);
+          this.effects.spawnTireSmoke(
+            this.tempB.x,
+            0.22,
+            this.tempB.z,
+            0.18 * this.weatherWetness * clamp(p.speed / 20, 0.35, 1),
+          );
+        }
+      }
     }
 
     // Auspuffflammen bei Nitro.

@@ -162,7 +162,7 @@ test('Wetterstand lässt sich speichern und wiederherstellen', () => {
   const weather = new WeatherSystem(99);
   weather.restore('rain', true);
   const snap = weather.serialize();
-  assert.deepEqual(snap, { kind: 'rain', auto: true });
+  assert.deepEqual(snap, { kind: 'rain', auto: true, season: 'spring' });
 
   const restored = new WeatherSystem(5);
   assert.equal(restored.restoreSnapshot(snap), true);

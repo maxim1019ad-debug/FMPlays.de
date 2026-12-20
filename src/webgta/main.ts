@@ -101,7 +101,17 @@ import {
   type DayCycleState,
 } from './gfx/dayCycle';
 import { GameRenderer } from './gfx/GameRenderer';
-import { WEATHER_LABELS, type WeatherKind } from './gfx/weather';
+import { PedestrianWeather } from './vfx/PedestrianWeather';
+import {
+  SEASON_LABELS,
+  WEATHER_LABELS,
+  isSeason,
+  seasonForDay,
+  weatherVisibilityFactor,
+  type Season,
+  type WeatherKind,
+  type WeatherState,
+} from './gfx/weather';
 import {
   GRAPHICS_PRESETS,
   GRAPHICS_PRESET_NAMES,
@@ -392,8 +402,16 @@ async function boot(): Promise<void> {
     return;
   }
 
-  // Gespeicherten Wetterstand aus dem Spielstand wiederherstellen (sonst klar mit Automatik).
-  renderer.weather.restore(save.state.weather.kind, save.state.weather.auto);
+  // Gespeicherten Wetterstand inklusive Jahreszeit aus dem Spielstand wiederherstellen.
+  renderer.weather.restore(
+    save.state.weather.kind,
+    save.state.weather.auto,
+    isSeason(save.state.weather.season) ? save.state.weather.season : seasonForDay(save.state.time.day ?? 1),
+  );
+  if (save.state.settings.weatherEffects === false) {
+    renderer.weather.setAuto(false);
+    renderer.weather.setWeather('clear', { immediate: true });
+  }
   renderer.setMotionBlurEnabled(save.state.settings.motionBlur !== false);
 
   loadingText.textContent = 'Texturen und 3D-Modelle werden geladen …';
@@ -857,6 +875,11 @@ async function boot(): Promise<void> {
   // NPC-Fahrzeuge aus denselben echten CC0-GLBs zeichnen (Instancing, Fallback bleibt Boxen).
   void traffic.loadRealCarModels();
 
+  // Wetter an Fußgängern: Regenschirme und Atemwolken (nur Mittel+, Niedrig bleibt ohne Extra-Draw-Calls).
+  const pedWeather = new PedestrianWeather();
+  renderer.scene.add(pedWeather.root);
+  pedWeather.setEnabled(renderer.preset.name !== 'low');
+
   // U-Bahn auf eigener Schiene außerhalb der Ringautobahn (4 Stationen, 2 Wagen).
   train = new TrainSystem({ scene: renderer.scene, preset: renderer.preset.name });
 
@@ -933,14 +956,20 @@ async function boot(): Promise<void> {
     });
   });
 
+  // Wetter wirkt auf Welt, Fahrzeuge, Polizei, Verkehr und Sichtweite.
+  const applyWeatherState = (ws: WeatherState): void => {
+    world.setWeather(ws);
+    vehicles.manager.setWeatherRain(ws.rain, ws.wetness, ws.groundSnow);
+    traffic.setWeatherWetness(ws.wetness);
+    police.setWeatherWetness(ws.wetness);
+    police.setWeatherVisibility(weatherVisibilityFactor(ws));
+  };
+
   // Wetter manuell wählen (Start-/Pausenmenü): sofort anwenden und speichern.
   const applyManualWeather = (kind: WeatherKind): void => {
     renderer.weather.setWeather(kind, { immediate: true });
     const ws = renderer.stepWeather(0);
-    world.setWeather(ws);
-    vehicles.manager.setWeatherRain(ws.rain, ws.wetness);
-    traffic.setWeatherWetness(ws.wetness);
-    police.setWeatherWetness(ws.wetness);
+    applyWeatherState(ws);
     persistWeather();
     ui?.refreshWeatherMenu();
   };
@@ -953,7 +982,9 @@ async function boot(): Promise<void> {
   let autoCycle = true;
   // Weihnachtsmodus (v3.6): Winterlicht (kürzere Tage, warmes Licht) standardmäßig an.
   let christmasMode = save.state.settings.christmasMode !== false;
-  const evaluateDay = (h: number): DayCycleState => evaluateDayCycle(h, { winter: christmasMode });
+  // Jahreszeit im Spieltag-Rhythmus (v7.8): ein Spieltag = eine Jahreszeit.
+  let currentSeason: Season = renderer.weather.state.season;
+  const evaluateDay = (h: number): DayCycleState => evaluateDayCycle(h, { winter: christmasMode, season: currentSeason });
   let dayState: DayCycleState = evaluateDay(hours);
   let elapsedSeconds = 0;
   let lastEmittedHour = Math.floor(hours);
@@ -1068,6 +1099,7 @@ async function boot(): Promise<void> {
       world.setPreset(name);
       police.setPreset(name);
       traffic.setPreset(name);
+      pedWeather.setEnabled(name !== 'low');
       storePreset(name);
       syncPresetUi();
       void unlockAudio().then(() => audio.playUiClick(760));
@@ -1493,11 +1525,26 @@ async function boot(): Promise<void> {
         emitTimeIfChanged();
       }
       // Wetter weich fortschreiben (nur wenn die Simulation läuft, also nicht im Pause-Menü).
+      // Jahreszeit folgt dem Spieltag (alle 1200 s ein neuer Tag → nächste Jahreszeit).
+      const seasonNow = seasonForDay(Math.floor(elapsedSeconds / 1200) + 1);
+      if (seasonNow !== currentSeason) {
+        currentSeason = seasonNow;
+        renderer.weather.setSeason(seasonNow);
+        dayState = evaluateDay(hours);
+        renderer.setDayState(dayState);
+        emitTimeIfChanged();
+        syncTimeUi();
+      }
       const weatherState = renderer.stepWeather(dt);
-      world.setWeather(weatherState);
-      vehicles.manager.setWeatherRain(weatherState.rain, weatherState.wetness);
-      police.setWeatherWetness(weatherState.wetness);
-      traffic.setWeatherWetness(weatherState.wetness);
+      applyWeatherState(weatherState);
+      pedWeather.update(
+        traffic.pedestrians.peds,
+        renderer.camera.position.x,
+        renderer.camera.position.z,
+        elapsedSeconds,
+        weatherState.rain,
+        weatherState.groundSnow,
+      );
       weatherSaveTimer += dt;
       if (weatherSaveTimer >= 5) {
         weatherSaveTimer = 0;
@@ -2180,8 +2227,9 @@ async function boot(): Promise<void> {
     save.updateTime({ hours: 17.5, day: 1 });
     hours = 17.5;
     autoCycle = true;
-    renderer.weather.restore('clear', true);
-    save.updateWeather({ kind: 'clear', auto: true });
+    currentSeason = 'spring';
+    renderer.weather.restore('clear', true, 'spring');
+    save.updateWeather({ kind: 'clear', auto: true, season: 'spring' });
     elapsedSeconds = 0;
     lastEmittedHour = -1;
     lastEmittedPhase = dayState.phase;
@@ -2239,9 +2287,19 @@ async function boot(): Promise<void> {
     elapsedSeconds = Math.max(0, state.time.day - 1) * 1200;
     lastEmittedHour = -1;
     lastEmittedPhase = dayState.phase;
-    renderer.weather.restore(state.weather.kind, state.weather.auto);
+    renderer.weather.restore(
+      state.weather.kind,
+      state.weather.auto,
+      isSeason(state.weather.season) ? state.weather.season : seasonForDay(state.time.day ?? 1),
+    );
+    currentSeason = renderer.weather.state.season;
+    if (state.settings.weatherEffects === false) {
+      renderer.weather.setAuto(false);
+      renderer.weather.setWeather('clear', { immediate: true });
+    }
     dayState = evaluateDay(hours);
     renderer.setDayState(dayState);
+    applyWeatherState(renderer.stepWeather(0));
     emitTimeIfChanged();
     syncTimeUi();
 
@@ -3054,6 +3112,7 @@ async function boot(): Promise<void> {
       world.setPreset(name);
       police.setPreset(name);
       traffic.setPreset(name);
+      pedWeather.setEnabled(name !== 'low');
       christmas?.setPreset(name);
       streetlife?.setPreset(name);
       storePreset(name);
@@ -3077,7 +3136,22 @@ async function boot(): Promise<void> {
       persistWeather();
       ui?.refreshWeatherMenu();
     },
-    getWeather: () => ({ kind: renderer.weather.state.kind, auto: renderer.weather.state.auto }),
+    onWeatherEffects: (enabled) => {
+      if (enabled) {
+        renderer.weather.setAuto(true);
+      } else {
+        renderer.weather.setAuto(false);
+        renderer.weather.setWeather('clear', { immediate: true });
+      }
+      applyWeatherState(renderer.stepWeather(0));
+      persistWeather();
+      ui?.refreshWeatherMenu();
+    },
+    getWeather: () => ({
+      kind: renderer.weather.state.kind,
+      auto: renderer.weather.state.auto,
+      season: renderer.weather.state.season,
+    }),
     touchDevice: touchCapable,
     onSetWaypoint: (x, z, label) => {
       save.updatePhone({ waypoint: { x, z, label } });
@@ -3737,10 +3811,7 @@ async function boot(): Promise<void> {
       syncTimeUi();
       save.updateTime({ hours: next.hours, day: next.day });
       const weatherState = renderer.stepWeather(0);
-      world.setWeather(weatherState);
-      vehicles.manager.setWeatherRain(weatherState.rain, weatherState.wetness);
-      traffic.setWeatherWetness(weatherState.wetness);
-      police.setWeatherWetness(weatherState.wetness);
+      applyWeatherState(weatherState);
       persistWeather();
       const wanted = save.state.wanted;
       const reduced = reduceWantedAfterSleep(wanted.level, wanted.heat);
@@ -4984,14 +5055,14 @@ async function boot(): Promise<void> {
       }
       case 'REGEN': {
         renderer.weather.setWeather('rain', { immediate: true });
-        world.setWeather(renderer.stepWeather(0));
+        applyWeatherState(renderer.stepWeather(0));
         persistWeather();
         notifyCheat('Geheimcode aktiv: Regen');
         return true;
       }
       case 'SONNE': {
         renderer.weather.setWeather('clear', { immediate: true });
-        world.setWeather(renderer.stepWeather(0));
+        applyWeatherState(renderer.stepWeather(0));
         persistWeather();
         notifyCheat('Geheimcode aktiv: Sonne');
         return true;
@@ -5302,10 +5373,16 @@ async function boot(): Promise<void> {
       weather: {
         kind: renderer.weather.state.kind,
         label: WEATHER_LABELS[renderer.weather.state.kind],
+        season: renderer.weather.state.season,
+        seasonLabel: SEASON_LABELS[renderer.weather.state.season],
         rain: Math.round(renderer.weather.state.rain * 1000) / 1000,
         wetness: Math.round(renderer.weather.state.wetness * 1000) / 1000,
         cloudiness: Math.round(renderer.weather.state.cloudiness * 1000) / 1000,
+        groundSnow: Math.round(renderer.weather.state.groundSnow * 1000) / 1000,
+        leaves: Math.round(renderer.weather.state.leaves * 1000) / 1000,
+        visibility: Math.round(weatherVisibilityFactor(renderer.weather.state) * 1000) / 1000,
         auto: renderer.weather.state.auto,
+        effects: save.state.settings.weatherEffects !== false,
       },
       textures: renderer.textures.textureCount,
       drawCalls: renderer.renderer.info.render.calls,
@@ -5703,6 +5780,7 @@ async function boot(): Promise<void> {
       world.setPreset(name);
       police.setPreset(name);
       traffic.setPreset(name);
+      pedWeather.setEnabled(name !== 'low');
       christmas?.setPreset(name);
       streetlife?.setPreset(name);
       storePreset(name);
@@ -5713,17 +5791,31 @@ async function boot(): Promise<void> {
       getState: () => streetlife?.getDebugState() ?? null,
       setEnabled: (enabled: boolean) => streetlife?.setEnabled(enabled),
     },
-    getWeather: () => ({ ...renderer.weather.state, label: WEATHER_LABELS[renderer.weather.state.kind] }),
+    getWeather: () => ({
+      ...renderer.weather.state,
+      label: WEATHER_LABELS[renderer.weather.state.kind],
+      seasonLabel: SEASON_LABELS[renderer.weather.state.season],
+      visibility: weatherVisibilityFactor(renderer.weather.state),
+    }),
     setWeather: (kind: WeatherKind, options?: { immediate?: boolean; keepAuto?: boolean }) => {
       renderer.weather.setWeather(kind, options);
-      const ws = renderer.stepWeather(0);
-      world.setWeather(ws);
+      applyWeatherState(renderer.stepWeather(0));
       persistWeather();
       ui?.refreshWeatherMenu();
       return { ...renderer.weather.state, label: WEATHER_LABELS[renderer.weather.state.kind] };
     },
     setWeatherAuto: (enabled: boolean) => {
       renderer.weather.setAuto(enabled);
+      persistWeather();
+      ui?.refreshWeatherMenu();
+    },
+    setSeason: (season: Season) => {
+      if (!isSeason(season)) return;
+      currentSeason = season;
+      renderer.weather.setSeason(season);
+      dayState = evaluateDay(hours);
+      renderer.setDayState(dayState);
+      applyWeatherState(renderer.stepWeather(0));
       persistWeather();
       ui?.refreshWeatherMenu();
     },
@@ -5798,6 +5890,7 @@ async function boot(): Promise<void> {
     canvas.removeEventListener('webglcontextrestored', onContextRestored);
     airwater?.dispose();
     traffic.dispose();
+    pedWeather.dispose();
     train?.dispose();
     train = null;
     police.dispose();

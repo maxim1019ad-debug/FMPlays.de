@@ -101,6 +101,8 @@ export interface GameUiOptions {
   onWeather?(kind: WeatherKind): void;
   /** Wetter-Automatik an/aus (additiv ab v4.6). */
   onWeatherAuto?(enabled: boolean): void;
+  /** Wettereffekte (Regen, Schnee, Gewitter, Nebel) an/aus (additiv ab v7.8). */
+  onWeatherEffects?(enabled: boolean): void;
   /** Aktueller Wetterzustand für die Menü-Anzeige. */
   getWeather?(): { kind: WeatherKind; auto: boolean };
   /** Banden-Rache (Rückeroberung) an/aus (additiv ab v4.5). */
@@ -220,6 +222,7 @@ export class GameUi {
   private readonly onFestivalModeCallback?: (mode: import('../christmas/festivalData').FestivalMode) => void;
   private readonly onWeatherCallback?: (kind: WeatherKind) => void;
   private readonly onWeatherAutoCallback?: (enabled: boolean) => void;
+  private readonly onWeatherEffectsCallback?: (enabled: boolean) => void;
   private readonly getWeatherCallback?: () => { kind: WeatherKind; auto: boolean };
   private readonly onGangRetaliationCallback?: (enabled: boolean) => void;
   private readonly onLlmDialogueCallback?: (enabled: boolean) => void;
@@ -374,6 +377,7 @@ export class GameUi {
     this.onFestivalModeCallback = options.onFestivalMode;
     this.onWeatherCallback = options.onWeather;
     this.onWeatherAutoCallback = options.onWeatherAuto;
+    this.onWeatherEffectsCallback = options.onWeatherEffects;
     this.getWeatherCallback = options.getWeather;
     this.onGangRetaliationCallback = options.onGangRetaliation;
     this.onLlmDialogueCallback = options.onLlmDialogue;
@@ -450,6 +454,7 @@ export class GameUi {
       onFestivalMode: (mode) => this.changeFestivalMode(mode),
       onWeather: (kind) => this.changeWeather(kind),
       onWeatherAuto: (enabled) => this.changeWeatherAuto(enabled),
+      onWeatherEffects: (enabled) => this.changeWeatherEffects(enabled),
       onCarView: (value) => this.changeCarView(value),
       onJoystickMode: (mode) => this.changeJoystickMode(mode),
       onVibration: (enabled) => this.changeVibration(enabled),
@@ -1410,6 +1415,7 @@ export class GameUi {
     this.onInvertYCallback?.(defaults.invertY);
     this.onCameraShakeCallback?.(defaults.cameraShake);
     this.onChristmasModeCallback?.(defaults.christmasMode !== false);
+    this.onWeatherEffectsCallback?.(defaults.weatherEffects !== false);
     this.onCarViewCallback?.(defaults.carView);
     this.onJoystickModeCallback?.(defaults.joystickMode);
     this.onCrouchModeCallback?.(defaults.crouchMode);
@@ -1463,6 +1469,14 @@ export class GameUi {
 
   private changeWeatherAuto(enabled: boolean): void {
     this.onWeatherAutoCallback?.(enabled);
+    this.syncWeatherMenu();
+  }
+
+  private changeWeatherEffects(enabled: boolean): void {
+    this.save.updateSettings({ weatherEffects: enabled });
+    this.save.save('settings');
+    this.onWeatherEffectsCallback?.(enabled);
+    this.menus.setSettings(this.save.state.settings);
     this.syncWeatherMenu();
   }
 

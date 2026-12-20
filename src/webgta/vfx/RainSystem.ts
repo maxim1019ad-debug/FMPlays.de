@@ -11,6 +11,10 @@ const SNOW_COUNT = 420;
 const SNOW_AREA = 46;
 const SNOW_HEIGHT = 24;
 const SNOW_Y_MIN = 6;
+const LEAF_COUNT = 220;
+const LEAF_AREA = 44;
+const LEAF_HEIGHT = 14;
+const LEAF_Y_MIN = 3;
 
 interface RegisteredSurface {
   material: THREE.MeshStandardMaterial;
@@ -71,6 +75,21 @@ export class RainSystem {
   private readonly snowPhase: Float32Array;
   private snowTarget = 0;
   private snowLevel = 0;
+
+  // Herbstlaub: EIN Points-Pool (1 Draw Call), weht seitlich über die Straße (nur Mittel+).
+  private readonly leafGeometry: THREE.BufferGeometry;
+  private readonly leafMaterial: THREE.PointsMaterial;
+  private readonly leafPoints: THREE.Points;
+  private readonly leafPositions: Float32Array;
+  private readonly leafColors: Float32Array;
+  private readonly leafAttr: THREE.BufferAttribute;
+  private readonly leafX: Float32Array;
+  private readonly leafY: Float32Array;
+  private readonly leafZ: Float32Array;
+  private readonly leafSpeed: Float32Array;
+  private readonly leafPhase: Float32Array;
+  private leafTarget = 0;
+  private leafLevel = 0;
 
   constructor() {
     this.positions = new Float32Array(RAIN_COUNT * 6);
@@ -165,6 +184,61 @@ export class RainSystem {
     this.snowPoints.visible = false;
     this.snowPoints.position.copy(this.object.position);
     this.object.add(this.snowPoints);
+
+    // Herbstlaub-Pool (gelb/orange/rot).
+    this.leafPositions = new Float32Array(LEAF_COUNT * 3);
+    this.leafColors = new Float32Array(LEAF_COUNT * 3);
+    this.leafX = new Float32Array(LEAF_COUNT);
+    this.leafY = new Float32Array(LEAF_COUNT);
+    this.leafZ = new Float32Array(LEAF_COUNT);
+    this.leafSpeed = new Float32Array(LEAF_COUNT);
+    this.leafPhase = new Float32Array(LEAF_COUNT);
+    const leafPalette: ReadonlyArray<readonly [number, number, number]> = [
+      [0.95, 0.7, 0.12],
+      [0.9, 0.42, 0.08],
+      [0.74, 0.16, 0.08],
+    ];
+    for (let i = 0; i < LEAF_COUNT; i += 1) {
+      this.leafX[i] = (this.rng() - 0.5) * LEAF_AREA;
+      this.leafY[i] = this.rng() * LEAF_HEIGHT - LEAF_Y_MIN;
+      this.leafZ[i] = (this.rng() - 0.5) * LEAF_AREA;
+      this.leafSpeed[i] = 2.2 + this.rng() * 2.4;
+      this.leafPhase[i] = this.rng() * Math.PI * 2;
+      const col = leafPalette[i % leafPalette.length]!;
+      this.leafColors[i * 3] = col[0];
+      this.leafColors[i * 3 + 1] = col[1];
+      this.leafColors[i * 3 + 2] = col[2];
+    }
+    this.leafGeometry = new THREE.BufferGeometry();
+    this.leafAttr = new THREE.BufferAttribute(this.leafPositions, 3).setUsage(THREE.DynamicDrawUsage);
+    this.leafGeometry.setAttribute('position', this.leafAttr);
+    this.leafGeometry.setAttribute('color', new THREE.BufferAttribute(this.leafColors, 3));
+    this.leafGeometry.setDrawRange(0, 0);
+    this.leafMaterial = new THREE.PointsMaterial({
+      size: 0.24,
+      sizeAttenuation: true,
+      vertexColors: true,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+      toneMapped: true,
+      fog: true,
+    });
+    this.leafPoints = new THREE.Points(this.leafGeometry, this.leafMaterial);
+    this.leafPoints.name = 'VfxLeaves';
+    this.leafPoints.frustumCulled = false;
+    this.leafPoints.renderOrder = 18;
+    this.leafPoints.visible = false;
+    this.object.add(this.leafPoints);
+  }
+
+  /** Ziel-Blätterflug 0..1 (Herbst, weich). */
+  setLeaves(value: number): void {
+    this.leafTarget = THREE.MathUtils.clamp(Number.isFinite(value) ? value : 0, 0, 1);
+  }
+
+  get leafIntensity(): number {
+    return this.leafLevel;
   }
 
   /** Ziel-Schneestärke 0..1 (weich über ~1,5 s). */
@@ -248,6 +322,9 @@ export class RainSystem {
     this.snowLevel += (this.snowTarget - this.snowLevel) * snowBlend;
     if (Math.abs(this.snowTarget - this.snowLevel) < 0.002) this.snowLevel = this.snowTarget;
     this.updateSnow(step, camera);
+    this.leafLevel += (this.leafTarget - this.leafLevel) * snowBlend;
+    if (Math.abs(this.leafTarget - this.leafLevel) < 0.002) this.leafLevel = this.leafTarget;
+    this.updateLeaves(step, camera);
     this.updateRipples(step, camera);
 
     const visible = Math.round(RAIN_COUNT * this.intensity);
@@ -324,6 +401,41 @@ export class RainSystem {
     this.snowGeometry.setDrawRange(0, visible);
   }
 
+  private updateLeaves(step: number, camera: THREE.Camera): void {
+    const visible = Math.round(LEAF_COUNT * this.leafLevel);
+    this.leafPoints.visible = visible > 0;
+    if (visible === 0) {
+      this.leafGeometry.setDrawRange(0, 0);
+      return;
+    }
+    this.leafPoints.position.set(camera.position.x, camera.position.y, camera.position.z);
+    this.leafMaterial.size = 0.2 + 0.1 * this.leafLevel;
+    const half = LEAF_AREA / 2;
+    const t = performanceNowSeconds();
+    const windPush = 1.6 + this.wind * 3.2;
+    for (let i = 0; i < visible; i += 1) {
+      const phase = this.leafPhase[i]!;
+      let y = this.leafY[i]! - this.leafSpeed[i]! * 0.35 * step;
+      if (y < -LEAF_Y_MIN) {
+        y += LEAF_HEIGHT;
+        this.leafX[i] = -half + this.rng() * LEAF_AREA;
+        this.leafZ[i] = (this.rng() - 0.5) * LEAF_AREA;
+      }
+      this.leafY[i] = y;
+      // Blätter wirbeln seitlich über die Straße (Böen + Auf und Ab).
+      let x = this.leafX[i]! + windPush * step + Math.sin(t * 1.4 + phase) * 0.9 * step;
+      if (x > half) x = -half;
+      const z = this.leafZ[i]! + Math.cos(t * 0.9 + phase) * 0.8 * step;
+      this.leafX[i] = x;
+      const p3 = i * 3;
+      this.leafPositions[p3] = x;
+      this.leafPositions[p3 + 1] = y + Math.sin(t * 2.1 + phase) * 0.25;
+      this.leafPositions[p3 + 2] = z;
+    }
+    this.leafAttr.needsUpdate = true;
+    this.leafGeometry.setDrawRange(0, visible);
+  }
+
   private updateRipples(step: number, camera: THREE.Camera): void {
     // Bei Schnee keine Regen-Ringe (Schnee ist kein Aufprall-Regen).
     const show = this.intensity > 0.04 && this.snowLevel < 0.5;
@@ -394,6 +506,8 @@ export class RainSystem {
     this.rippleTexture.dispose();
     this.snowGeometry.dispose();
     this.snowMaterial.dispose();
+    this.leafGeometry.dispose();
+    this.leafMaterial.dispose();
   }
 }
 

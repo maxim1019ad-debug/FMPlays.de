@@ -12,9 +12,121 @@ import type { DayCycleState } from './dayCycle';
 
 export type WeatherKind = 'clear' | 'cloudy' | 'rain' | 'thunderstorm' | 'fog' | 'snow';
 
+/** Vier Jahreszeiten im Spieltag-Rhythmus (ein Spieltag = eine Jahreszeit). */
+export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
+export const SEASONS: readonly Season[] = ['spring', 'summer', 'autumn', 'winter'];
+export const SEASON_LABELS: Readonly<Record<Season, string>> = {
+  spring: 'Frühling',
+  summer: 'Sommer',
+  autumn: 'Herbst',
+  winter: 'Winter',
+};
+/** Reale Sekunden pro Spieltag (24-h-Zyklus); alle 4 Spieltage laufen die Jahreszeiten einmal durch. */
+export const SEASON_DAY_SECONDS = 1200;
+
+export interface SeasonProfile {
+  label: string;
+  /** Tageslicht-Streckung um 12 Uhr (1 = wie Normal, >1 = kürzerer Tag). */
+  daylightScale: number;
+  /** Morgen-Nebel-Faktor für den Bodennebel. */
+  morningFogMul: number;
+  /** Wetter-Häufigkeit 0..1 je Wetterlage (Summe > 0). */
+  weights: Readonly<Record<WeatherKind, number>>;
+  /** Farbtönung des Hauptlichts (Multiplikator-nah, 0..1). */
+  keyTint: Rgb;
+  /** Stärke der Licht-Tönung 0..1. */
+  keyTintAmount: number;
+  /** Multiplikatoren auf Lichtstärke, Nebeldichte, Belichtung und Fensterlicht. */
+  keyIntensityMul: number;
+  fogDensityMul: number;
+  exposureMul: number;
+  windowGlowAdd: number;
+  /** Schnee auf Dächern/Gehwegen/Autos und Straßen (0..1). */
+  snowCover: number;
+  /** Fallende Blätter über der Straße (0..1). */
+  leaves: number;
+  /** Baumfarbe (linear) für Herbst/ Frühling: Grün-Anteil und Herbst-Anteil. */
+  foliage: 'spring' | 'summer' | 'autumn' | 'winter';
+}
+
+export const SEASON_PROFILES: Readonly<Record<Season, SeasonProfile>> = {
+  spring: {
+    label: 'Frühling',
+    daylightScale: 0.93,
+    morningFogMul: 1.25,
+    weights: { clear: 0.3, cloudy: 0.28, rain: 0.24, thunderstorm: 0.05, fog: 0.13, snow: 0 },
+    keyTint: { r: 1, g: 1, b: 0.94 },
+    keyTintAmount: 0.06,
+    keyIntensityMul: 1.02,
+    fogDensityMul: 1.06,
+    exposureMul: 1.02,
+    windowGlowAdd: 0,
+    snowCover: 0,
+    leaves: 0,
+    foliage: 'spring',
+  },
+  summer: {
+    label: 'Sommer',
+    daylightScale: 0.84,
+    morningFogMul: 0.75,
+    weights: { clear: 0.46, cloudy: 0.2, rain: 0.12, thunderstorm: 0.14, fog: 0.08, snow: 0 },
+    keyTint: { r: 1, g: 0.98, b: 0.88 },
+    keyTintAmount: 0.1,
+    keyIntensityMul: 1.08,
+    fogDensityMul: 0.9,
+    exposureMul: 1.05,
+    windowGlowAdd: 0,
+    snowCover: 0,
+    leaves: 0,
+    foliage: 'summer',
+  },
+  autumn: {
+    label: 'Herbst',
+    daylightScale: 1.07,
+    morningFogMul: 1.75,
+    weights: { clear: 0.18, cloudy: 0.3, rain: 0.2, thunderstorm: 0.05, fog: 0.23, snow: 0.04 },
+    keyTint: { r: 1, g: 0.88, b: 0.7 },
+    keyTintAmount: 0.16,
+    keyIntensityMul: 0.97,
+    fogDensityMul: 1.18,
+    exposureMul: 0.98,
+    windowGlowAdd: 0.05,
+    snowCover: 0,
+    leaves: 1,
+    foliage: 'autumn',
+  },
+  winter: {
+    label: 'Winter',
+    daylightScale: 1.16,
+    morningFogMul: 0.9,
+    weights: { clear: 0.16, cloudy: 0.28, rain: 0.05, thunderstorm: 0, fog: 0.07, snow: 0.44 },
+    keyTint: { r: 0.84, g: 0.92, b: 1 },
+    keyTintAmount: 0.15,
+    keyIntensityMul: 0.96,
+    fogDensityMul: 1.1,
+    exposureMul: 0.97,
+    windowGlowAdd: 0.09,
+    snowCover: 1,
+    leaves: 0,
+    foliage: 'winter',
+  },
+};
+
+export function isSeason(value: unknown): value is Season {
+  return value === 'spring' || value === 'summer' || value === 'autumn' || value === 'winter';
+}
+
+/** Jahreszeit eines Spieltags (Tag 1 = Frühling, Tag 2 = Sommer, Tag 3 = Herbst, Tag 4 = Winter, danach von vorn). */
+export function seasonForDay(day: number): Season {
+  const d = Number.isFinite(day) ? Math.max(1, Math.floor(day)) : 1;
+  return SEASONS[(d - 1) % SEASONS.length]!;
+}
+
 export interface WeatherState {
   /** Aktuelles Ziel-Wetter (für Anzeige/Debug). */
   kind: WeatherKind;
+  /** Aktuelle Jahreszeit. */
+  season: Season;
   /** Regenstärke 0..1 (weich). */
   rain: number;
   /** Schneestärke 0..1 (weich). */
@@ -33,11 +145,16 @@ export interface WeatherState {
   wind: number;
   /** true = Automatik mit wechselnden Wetterlagen aktiv. */
   auto: boolean;
+  /** Schnee auf Dächern/Gehwegen/Autos 0..1 (weich). */
+  groundSnow: number;
+  /** Fallende Blätter über der Straße 0..1 (weich). */
+  leaves: number;
 }
 
 export interface WeatherSnapshot {
   kind: WeatherKind;
   auto: boolean;
+  season: Season;
 }
 
 export const WEATHER_KINDS: readonly WeatherKind[] = ['clear', 'cloudy', 'rain', 'thunderstorm', 'fog', 'snow'];
@@ -101,8 +218,8 @@ interface TransitionRow {
   weight: number;
 }
 
-/** Plausible Wetterfolgen für die Automatik (Gewichte > 0). */
-const TRANSITIONS: Readonly<Record<WeatherKind, readonly TransitionRow[]>> = {
+/** Plausible Wetterfolgen für die Automatik (Gewichte > 0, Referenz/Modding). */
+export const TRANSITIONS: Readonly<Record<WeatherKind, readonly TransitionRow[]>> = {
   clear: [
     { kind: 'clear', weight: 0.2 },
     { kind: 'cloudy', weight: 0.38 },
@@ -146,16 +263,30 @@ const TRANSITIONS: Readonly<Record<WeatherKind, readonly TransitionRow[]>> = {
   ],
 };
 
-function pickNextKind(current: WeatherKind, roll: number): WeatherKind {
-  const rows = TRANSITIONS[current];
+function pickNextKind(current: WeatherKind, roll: number, season: Season = 'spring'): WeatherKind {
+  // Jahreszeit bestimmt die Häufigkeit der Wetterlagen; gleiche Lage bleibt leicht bevorzugt.
+  const seasonWeights = SEASON_PROFILES[season].weights;
+  const rows = (Object.keys(seasonWeights) as WeatherKind[])
+    .map((kind) => ({ kind, weight: seasonWeights[kind] ?? 0 }))
+    .filter((row) => row.weight > 0 && row.kind !== current);
   let total = 0;
   for (const row of rows) total += row.weight;
+  if (total <= 0.0001) return 'cloudy';
   let cursor = clamp(roll, 0, 0.9999) * total;
   for (const row of rows) {
     cursor -= row.weight;
     if (cursor < 0) return row.kind;
   }
   return rows[rows.length - 1]!.kind;
+}
+
+/** Sichtweiten-Faktor 0..1 für Polizei, Hubschrauber und Fernsicht (Nebel/Regen/Schnee senken ihn). */
+export function weatherVisibilityFactor(state: Pick<WeatherState, 'rain' | 'snow' | 'fog' | 'thunder'>): number {
+  const fog = clamp(state.fog, 0, 1);
+  const rain = clamp(state.rain, 0, 1);
+  const snow = clamp(state.snow, 0, 1);
+  const thunder = clamp(state.thunder, 0, 1);
+  return clamp(1 - fog * 0.62 - rain * 0.22 - snow * 0.34 - thunder * 0.08, 0.3, 1);
 }
 
 function holdFor(kind: WeatherKind, rng: () => number): number {
@@ -176,10 +307,11 @@ export class WeatherSystem {
   private readonly rng: () => number;
   private holdSeconds = 0;
 
-  constructor(seed = 0x5eed1) {
+  constructor(seed = 0x5eed1, season: Season = 'spring') {
     this.rng = mulberry32(seed);
     this.state = {
       kind: 'clear',
+      season: isSeason(season) ? season : 'spring',
       rain: 0,
       snow: 0,
       thunder: 0,
@@ -189,15 +321,27 @@ export class WeatherSystem {
       gloom: PROFILES.clear.gloom,
       wind: PROFILES.clear.wind,
       auto: true,
+      groundSnow: 0,
+      leaves: 0,
     };
+    this.state.groundSnow = SEASON_PROFILES[this.state.season].snowCover * 0.45;
     this.holdSeconds = 20 + this.rng() * 18;
   }
 
+  /** Wechselt die Jahreszeit (Spieltag-Rhythmus). Das Wetter bleibt, die Häufigkeiten ändern sich. */
+  setSeason(season: Season): void {
+    if (!isSeason(season)) return;
+    this.state.season = season;
+  }
+
   /** Setzt das Wetter sofort (z. B. aus dem Speicherstand oder für Tests). */
-  restore(kind: WeatherKind, auto = true): void {
+  restore(kind: WeatherKind, auto = true, season?: Season): void {
+    if (isSeason(season)) this.state.season = season;
     const p = PROFILES[kind];
     this.state.kind = kind;
     this.state.auto = auto;
+    this.state.groundSnow = SEASON_PROFILES[this.state.season].snowCover * (kind === 'snow' ? 1 : 0.7);
+    this.state.leaves = SEASON_PROFILES[this.state.season].leaves;
     this.state.rain = p.rain;
     this.state.snow = p.snow;
     this.state.thunder = p.thunder;
@@ -251,7 +395,7 @@ export class WeatherSystem {
     if (this.state.auto) {
       this.holdSeconds -= step;
       if (this.holdSeconds <= 0) {
-        const next = pickNextKind(this.state.kind, this.rng());
+        const next = pickNextKind(this.state.kind, this.rng(), this.state.season);
         this.state.kind = next;
         this.holdSeconds = holdFor(next, this.rng);
       }
@@ -270,17 +414,23 @@ export class WeatherSystem {
     const wetTarget = Math.max(this.state.rain, this.state.snow * 0.25);
     const wetRate = wetTarget > this.state.wetness ? WET_RATE : DRY_RATE;
     this.state.wetness = approach(this.state.wetness, wetTarget, step, wetRate);
+
+    // Schneedecke (Dächer/Gehwege/Autos) und fallende Blätter weich nachführen.
+    const seasonProfile = SEASON_PROFILES[this.state.season];
+    const snowTarget = seasonProfile.snowCover > 0 ? Math.max(seasonProfile.snowCover * 0.7, this.state.snow) : this.state.snow * 0.5;
+    this.state.groundSnow = approach(this.state.groundSnow, snowTarget, step, SNOW_RATE);
+    this.state.leaves = approach(this.state.leaves, seasonProfile.leaves, step, 0.3);
   }
 
   serialize(): WeatherSnapshot {
-    return { kind: this.state.kind, auto: this.state.auto };
+    return { kind: this.state.kind, auto: this.state.auto, season: this.state.season };
   }
 
   restoreSnapshot(snapshot: unknown): boolean {
     if (!snapshot || typeof snapshot !== 'object') return false;
-    const raw = snapshot as { kind?: unknown; auto?: unknown };
+    const raw = snapshot as { kind?: unknown; auto?: unknown; season?: unknown };
     if (!isWeatherKind(raw.kind)) return false;
-    this.restore(raw.kind, raw.auto !== false);
+    this.restore(raw.kind, raw.auto !== false, isSeason(raw.season) ? raw.season : undefined);
     return true;
   }
 }
@@ -291,6 +441,47 @@ function mixToward(base: Rgb, target: Rgb, t: number): Rgb {
     g: lerp(base.g, target.g, t),
     b: lerp(base.b, target.b, t),
   };
+}
+
+function clamp01(value: number): number {
+  return clamp(Number.isFinite(value) ? value : 0, 0, 1);
+}
+
+/**
+ * Wendet die Jahreszeit weich auf den Tag-/Nacht-Zustand an (Lichtfarbe, Nebel, Belichtung, Fenster).
+ * Wird vor `applyWeatherToDayState` aufgerufen.
+ */
+export function applySeasonToDayState(state: DayCycleState, season: Season): DayCycleState {
+  const profile = SEASON_PROFILES[season] ?? SEASON_PROFILES.spring;
+  const keyColor = mixToward(state.keyColor, profile.keyTint, profile.keyTintAmount);
+  return {
+    ...state,
+    keyColor: { r: clamp01(keyColor.r), g: clamp01(keyColor.g), b: clamp01(keyColor.b) },
+    keyIntensity: state.keyIntensity * profile.keyIntensityMul,
+    fogDensity: state.fogDensity * profile.fogDensityMul,
+    exposure: state.exposure * profile.exposureMul,
+    windowGlow: clamp(state.windowGlow + profile.windowGlowAdd, 0, 1.05),
+  };
+}
+
+/** Baumfarbe einer Jahreszeit für die Welt (linear RGB): Frühling frisch, Herbst gelb/rot, Winter kahl. */
+export function seasonFoliageColor(season: Season, variant = 0): Rgb {
+  switch (season) {
+    case 'autumn': {
+      // Gelb, Orange und Rot im Wechsel.
+      const pick = Math.abs(Math.floor(variant)) % 3;
+      if (pick === 0) return { r: 0.78, g: 0.58, b: 0.08 };
+      if (pick === 1) return { r: 0.8, g: 0.32, b: 0.06 };
+      return { r: 0.62, g: 0.1, b: 0.06 };
+    }
+    case 'winter':
+      return { r: 0.5, g: 0.55, b: 0.58 };
+    case 'spring':
+      return { r: 0.34, g: 0.66, b: 0.24 };
+    case 'summer':
+    default:
+      return { r: 0.2, g: 0.5, b: 0.16 };
+  }
 }
 
 const OVERCAST_TOP: Rgb = { r: 0.3, g: 0.33, b: 0.38 };

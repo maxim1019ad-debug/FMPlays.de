@@ -2946,8 +2946,10 @@
   touch-action: manipulation;
 }
 
-.wg-weatherauto-btn {
+.wg-weatherauto-btn,
+.wg-weathereffects-btn {
   min-height: 44px;
+  margin-top: 6px;
 }
 
 .wg-weather-current {

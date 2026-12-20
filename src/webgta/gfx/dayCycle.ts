@@ -1,4 +1,5 @@
 import { clamp, hexToLinearRgb, lerp, mixRgb, smoothstep, type Rgb } from './noise';
+import { SEASON_PROFILES, type Season } from './weather';
 
 /**
  * Tag-/Nacht-Zyklus als reine Funktion. Alle Farben sind linear-light RGB (0..1),
@@ -272,8 +273,19 @@ export function winterHours(timeHours: number): number {
   return (((12 + (h - 12) * 1.16) % 24) + 24) % 24;
 }
 
-export function getDayPhase(timeHours: number, options: { winter?: boolean } = {}): DayPhase {
-  const h = options.winter ? winterHours(timeHours) : normalizeHours(timeHours);
+/** Tageslänge je Jahreszeit: Winter kurz, Sommer lang (12 Uhr bleibt Mittag). */
+export function seasonHours(timeHours: number, season: Season): number {
+  const h = normalizeHours(timeHours);
+  const scale = SEASON_PROFILES[season]?.daylightScale ?? 1;
+  return (((12 + (h - 12) * scale) % 24) + 24) % 24;
+}
+
+export function getDayPhase(timeHours: number, options: { winter?: boolean; season?: Season } = {}): DayPhase {
+  const h = options.season
+    ? seasonHours(timeHours, options.season)
+    : options.winter
+      ? winterHours(timeHours)
+      : normalizeHours(timeHours);
   if (h < 5 || h >= 19.6) return 'night';
   if (h < 7.2) return 'dawn';
   if (h < 11) return 'morning';
@@ -282,10 +294,10 @@ export function getDayPhase(timeHours: number, options: { winter?: boolean } = {
   return 'dusk';
 }
 
-export function evaluateDayCycle(timeHours: number, options: { winter?: boolean } = {}): DayCycleState {
+export function evaluateDayCycle(timeHours: number, options: { winter?: boolean; season?: Season } = {}): DayCycleState {
   const rawHours = normalizeHours(timeHours);
   const winter = options.winter === true;
-  const hours = winter ? winterHours(rawHours) : rawHours;
+  const hours = options.season ? seasonHours(rawHours, options.season) : winter ? winterHours(rawHours) : rawHours;
 
   // Sonnenbahn: Aufgang 6 Uhr im Osten (+X), Zenit 12 Uhr, Untergang 18 Uhr im Westen (−X).
   const sunAngle = ((hours - 6) / 12) * Math.PI;

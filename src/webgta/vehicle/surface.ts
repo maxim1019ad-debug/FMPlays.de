@@ -57,13 +57,30 @@ function lerp(a: number, b: number, t: number): number {
   return a + (b - a) * t;
 }
 
-/** Faktoren eines Untergrunds bei gegebener Nässe (0..1). Regen macht Straßen rutschiger. */
-export function surfaceFactors(kind: SurfaceKind, wetness = 0): SurfaceFactors {
+/** Faktoren eines Untergrunds bei gegebener Nässe (0..1) und Schneedecke (0..1). Regen und Schnee machen Straßen rutschiger. */
+export function surfaceFactors(kind: SurfaceKind, wetness = 0, snow = 0): SurfaceFactors {
   const base = BASE_FACTORS[kind] ?? BASE_FACTORS.asphalt;
   const wet = clamp01(wetness);
-  if (wet <= 0) return { ...base };
+  const white = clamp01(snow);
   let gripMul = base.gripMul;
   let tractionMul = base.tractionMul;
+  if (white > 0) {
+    // Schnee/Eisglätte: weniger Grip und deutlich längere Bremswege (weniger Traktion).
+    if (kind === 'asphalt') {
+      gripMul = lerp(gripMul, 0.52, white);
+      tractionMul = lerp(tractionMul, 0.46, white);
+    } else if (kind === 'curb') {
+      gripMul = lerp(gripMul, 0.5, white);
+      tractionMul = lerp(tractionMul, 0.44, white);
+    } else if (kind === 'gravel' || kind === 'grass') {
+      gripMul = base.gripMul * lerp(1, 0.85, white);
+      tractionMul = base.tractionMul * lerp(1, 0.8, white);
+    } else if (kind === 'ice') {
+      gripMul = base.gripMul * lerp(1, 0.8, white);
+      tractionMul = base.tractionMul * lerp(1, 0.8, white);
+    }
+  }
+  if (wet <= 0) return { ...base, gripMul, tractionMul };
   if (kind === 'asphalt') {
     gripMul = lerp(1, 0.66, wet);
     tractionMul = lerp(1, 0.7, wet);
@@ -173,17 +190,17 @@ export interface SurfaceSample extends SurfaceFactors {
 }
 
 /** Vollständiger Untergrund an (x, z) inklusive seltener Eis-Flecken. */
-export function surfaceAt(x: number, z: number, wetness = 0): SurfaceSample {
+export function surfaceAt(x: number, z: number, wetness = 0, snow = 0): SurfaceSample {
   if (!Number.isFinite(x) || !Number.isFinite(z)) {
-    return { kind: 'asphalt', ...surfaceFactors('asphalt', wetness) };
+    return { kind: 'asphalt', ...surfaceFactors('asphalt', wetness, snow) };
   }
   if (isIceAt(x, z)) {
     // Auf Sand/Gras liegt kein Glatteis; dort gilt der normale Untergrund.
     const base = baseSurfaceAt(x, z);
     if (base === 'asphalt' || base === 'curb') {
-      return { kind: 'ice', ...surfaceFactors('ice', wetness) };
+      return { kind: 'ice', ...surfaceFactors('ice', wetness, snow) };
     }
   }
   const kind = baseSurfaceAt(x, z);
-  return { kind, ...surfaceFactors(kind, wetness) };
+  return { kind, ...surfaceFactors(kind, wetness, snow) };
 }

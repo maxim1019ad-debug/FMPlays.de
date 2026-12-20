@@ -5,6 +5,7 @@ import { DISTRICT_IDS, type DistrictId } from './cityPlan';
 import type { RealTextureSet, RealTextureStore } from './realAssets';
 import { createDecalTextures, type DecalTextureSet } from './decals';
 import { pixelRectToUv, type AtlasUV } from './atlasBatch';
+import type { Season } from '../gfx/weather';
 
 /**
  * Gemeinsame Materialien der Welt. Sie werden EINMAL erzeugt, von allen Chunks geteilt
@@ -98,8 +99,8 @@ export interface WorldMaterials {
   signalBulb: THREE.SphereGeometry;
   signalLampMaterial: THREE.MeshBasicMaterial;
   setWindowGlow(glow: number): void;
-  /** Wetter auf Materialien anwenden: Nässe 0..1 (Pfützen/Straße), Bewölkung 0..1, Regen 0..1. */
-  setWeather(wetness: number, cloudiness: number, rain: number): void;
+  /** Wetter/Jahreszeit auf Materialien anwenden: Nässe, Bewölkung, Regen, Schneedecke 0..1, Jahreszeit. */
+  setWeather(wetness: number, cloudiness: number, rain: number, snowCover?: number, season?: Season): void;
   /** Setzt die Textur-Anisotropie der Material-Texturen (Grafikstufe). */
   setAnisotropy(value: number): void;
   /** Skaliert alle Umgebungsreflexionen (envMapIntensity) je Grafikstufe (0.45 … 1.2). */
@@ -705,6 +706,21 @@ export function createWorldMaterials(
     const std = material as THREE.MeshStandardMaterial;
     if (typeof std.envMapIntensity === 'number') envBases.set(material, std.envMapIntensity);
   }
+  // Jahreszeit/Schnee: Grundfarben einmal merken, damit Tönung nicht aufsummiert.
+  const seasonalBases = new Map<THREE.MeshStandardMaterial, THREE.Color>();
+  const seasonalTinted: THREE.MeshStandardMaterial[] = [
+    sidewalk,
+    concreteGround,
+    concrete,
+    sand,
+    road,
+    outerLand,
+    facades.roof,
+    grass,
+  ];
+  const seasonalWhite = new THREE.Color(0.86, 0.9, 0.96);
+  const seasonalAutumn = new THREE.Color(0.62, 0.48, 0.16);
+  const seasonalSpring = new THREE.Color(0.62, 0.82, 0.5);
   let reflectionScale = 1;
   let lastWet = 0;
   let lastCloud = 0;
@@ -773,13 +789,46 @@ export function createWorldMaterials(
       lampGlow.opacity = Math.max(0, value - 0.12) * 0.42;
       lampGlow.visible = lampGlow.opacity > 0.01;
     },
-    setWeather(wetness: number, cloudiness: number, rain: number): void {
+    setWeather(wetness: number, cloudiness: number, rain: number, snowCover = 0, season: Season = 'spring'): void {
       const wet = Math.max(0, Math.min(1, wetness));
       const cloud = Math.max(0, Math.min(1, cloudiness));
       const pour = Math.max(0, Math.min(1, rain));
       lastWet = wet;
       lastCloud = cloud;
       lastPour = pour;
+      // Jahreszeit/Schnee: Schneedecke auf Gehwegen, Dächern, Wiesen und leicht auf der Straße.
+      const snow = Math.max(0, Math.min(1, Number.isFinite(snowCover) ? snowCover : 0));
+      if (seasonalBases.size === 0) {
+        for (const material of seasonalTinted) seasonalBases.set(material, material.color.clone());
+      }
+      const applyTint = (material: THREE.MeshStandardMaterial, color: THREE.Color): void => {
+        const base = seasonalBases.get(material);
+        if (base) material.color.copy(base).lerp(color, snow * (material === road ? 0.42 : 0.78));
+      };
+      const white = seasonalWhite;
+      applyTint(sidewalk, white);
+      applyTint(concreteGround, white);
+      applyTint(concrete, white);
+      applyTint(sand, white);
+      applyTint(road, white);
+      applyTint(outerLand, white);
+      applyTint(facades.roof, white);
+      // Gras/Wiese: im Herbst gelb-braun, im Winter schneebedeckt, im Frühling frisch.
+      const grassBase = seasonalBases.get(grass);
+      if (grassBase) {
+        grass.color.copy(grassBase);
+        if (season === 'autumn') grass.color.lerp(seasonalAutumn, 0.42 * (1 - snow));
+        else if (season === 'spring') grass.color.lerp(seasonalSpring, 0.12);
+        grass.color.lerp(white, snow * 0.8);
+      }
+      const landBase = seasonalBases.get(outerLand);
+      if (landBase) {
+        outerLand.color.copy(landBase);
+        if (season === 'autumn') outerLand.color.lerp(seasonalAutumn, 0.35 * (1 - snow));
+        outerLand.color.lerp(white, snow * 0.7);
+      }
+      // Pfützen im Schnee etwas matter, sonst wie bisher.
+      puddle.opacity = (0.07 + wet * 0.8) * (1 - snow * 0.35);
       // Pfützen: klar nur dezente Reste, im Regen spiegelnd und sichtbar.
       puddle.opacity = 0.07 + wet * 0.8;
       puddle.roughness = 0.14 - wet * 0.115;

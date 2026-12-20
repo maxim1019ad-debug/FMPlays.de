@@ -314,6 +314,8 @@ export class VehicleRig {
   private lightbarPhase = 0;
   private brakeGlow = 1.2;
   private wetness = 0;
+  private snowCover = 0;
+  private readonly snowTint = new THREE.Color(0.9, 0.93, 0.97);
   private lodFar = false;
   private destroyedVisual = false;
   private disposed = false;
@@ -2563,6 +2565,10 @@ export class VehicleRig {
       this.bodyMaterial.clearcoatRoughness = lerp(finish.clearcoatRoughness, finish.clearcoatRoughness * 0.4, wet);
       this.bodyMaterial.envMapIntensity = finish.envMapIntensity + wet * 0.5;
       this.bodyMaterial.clearcoatNormalScale.set(finish.beadScale * wet, finish.beadScale * wet);
+      // Schnee auf dem Auto: Dach/Haube/Lack bekommen eine weiße Schneeschicht.
+      if (this.snowCover > 0.02) {
+        this.bodyMaterial.color.lerp(this.snowTint, clamp(this.snowCover * 0.55, 0, 0.7));
+      }
     }
 
     // Lenkrad + Hände drehen sich beim Lenken mit.
@@ -2595,6 +2601,11 @@ export class VehicleRig {
   /** Regenstärke 0..1: nasser, glänzender Lack mit feinen Tropfen. */
   setWetness(value: number): void {
     this.wetness = clamp(Number.isFinite(value) ? value : 0, 0, 1);
+  }
+
+  /** Schneedecke 0..1: weißer Schnee auf dem Auto. */
+  setSnow(value: number): void {
+    this.snowCover = clamp(Number.isFinite(value) ? value : 0, 0, 1);
   }
 
   /** Aktiviert/deaktiviert das echte SpotLight (nur für das Spielerauto). */

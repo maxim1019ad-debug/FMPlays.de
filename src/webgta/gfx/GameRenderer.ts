@@ -8,7 +8,13 @@ import { WetRoadReflections } from '../vfx/WetRoadReflections';
 import { GroundFog } from '../vfx/GroundFog';
 import { WATERLINE_Z } from '../world/cityPlan';
 import { evaluateDayCycle, morningFogAmount, type DayCycleState } from './dayCycle';
-import { WeatherSystem, applyWeatherToDayState, type WeatherState } from './weather';
+import {
+  SEASON_PROFILES,
+  WeatherSystem,
+  applySeasonToDayState,
+  applyWeatherToDayState,
+  type WeatherState,
+} from './weather';
 import { EnvironmentMap } from './Environment';
 import {
   GRAPHICS_PRESETS,
@@ -208,7 +214,7 @@ export class GameRenderer {
     this.rain.setWaterSurface(WATERLINE_Z, -0.32);
 
     this.baseState = evaluateDayCycle(options.startHours ?? 17.5);
-    this.state = applyWeatherToDayState(this.baseState, this.weather.state);
+    this.state = this.effectiveState(this.baseState);
     this.applyDayState(this.state);
 
     const size = this.readCanvasSize(options.canvas);
@@ -298,10 +304,20 @@ export class GameRenderer {
     if (!this.motionBlurEnabled) this.post?.setMotionBlur(0, 0, 0, false);
   }
 
-  /** Aktualisiert den Basis-Tag-/Nacht-Zustand; Wetter wird weich darübergeblendet. */
+  /** Jahreszeit + Wetter weich auf den Tag-/Nacht-Zustand anwenden. */
+  private effectiveState(base: DayCycleState): DayCycleState {
+    return applyWeatherToDayState(applySeasonToDayState(base, this.weather.state.season), this.weather.state);
+  }
+
+  /** Aktueller Basis-Tag-/Nacht-Zustand (für die Jahreszeit bei Neuberechnung der Uhrzeit). */
+  get baseDayState(): DayCycleState {
+    return this.baseState;
+  }
+
+  /** Aktualisiert den Basis-Tag-/Nacht-Zustand; Jahreszeit und Wetter werden weich darübergeblendet. */
   setDayState(state: DayCycleState): void {
     this.baseState = state;
-    this.state = applyWeatherToDayState(state, this.weather.state);
+    this.state = this.effectiveState(state);
     this.applyDayState(this.state);
   }
 
@@ -313,7 +329,7 @@ export class GameRenderer {
     const step = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.1) : 0;
     this.weather.update(dt);
     this.updateLightning(step);
-    this.state = applyWeatherToDayState(this.baseState, this.weather.state);
+    this.state = this.effectiveState(this.baseState);
     this.applyDayState(this.state);
     this.applyRainIntensity();
     return this.weather.state;
@@ -355,6 +371,8 @@ export class GameRenderer {
     const snowLevel = this.weather.state.snow * scale;
     this.rain.setIntensity(rainLevel);
     this.rain.setSnow(snowLevel);
+    // Herbstlaub nur auf Mittel+ (Niedrig: keine zusätzlichen Partikel-Draw-Calls).
+    this.rain.setLeaves(this.weather.state.leaves * scale);
   }
 
   /** Markiert die Schattenkarte für den nächsten Frame als neu zu rendern. */
@@ -517,10 +535,11 @@ export class GameRenderer {
     );
 
     // Morgen-Bodennebel: Stärke aus Uhrzeit (Morgen) + Wetternebel, geschaltet über das Preset.
+    const seasonFogMul = SEASON_PROFILES[this.weather.state.season]?.morningFogMul ?? 1;
     const groundStrength = Math.min(
       1,
-      (morningFogAmount(this.state.timeHours) * (1 - this.weather.state.rain * 0.25) + this.weather.state.fog * 0.6) *
-        this.currentPreset.groundFog,
+      ((morningFogAmount(this.state.timeHours) * seasonFogMul * (1 - this.weather.state.rain * 0.25) + this.weather.state.fog * 0.6) *
+        this.currentPreset.groundFog),
     );
     this.fogTint.setRGB(
       Math.min(1, this.state.fogColor.r * 1.15 + 0.05),

@@ -67,6 +67,8 @@ export interface MenuSettings {
   llmDialogue?: boolean;
   /** Farbschema für das HUD (additiv ab v5.8). */
   hudColorScheme?: HudColorScheme;
+  /** Wettereffekte an/aus (additiv ab v7.8). */
+  weatherEffects?: boolean;
 }
 
 export interface MenusCallbacks {
@@ -104,6 +106,8 @@ export interface MenusCallbacks {
   onWeather?(kind: WeatherKind): void;
   /** Wetter-Automatik an/aus. */
   onWeatherAuto?(enabled: boolean): void;
+  /** Wettereffekte (Regen, Schnee, Gewitter, Nebel) an/aus. */
+  onWeatherEffects?(enabled: boolean): void;
   onCarView(value: CarView): void;
   onJoystickMode(mode: JoystickMode): void;
   onVibration(enabled: boolean): void;
@@ -335,6 +339,7 @@ function settingsHtml(): string {
         <span class="wg-menu-label">Wetter <span class="wg-weather-current"></span></span>
         <div class="wg-menu-row wg-menu-row--weather" role="group" aria-label="Wetter">${weatherButtonsHtml()}</div>
         <button type="button" class="wg-menu-btn wg-weatherauto-btn" role="switch" aria-checked="true" data-wg-weatherauto><span class="wg-weatherauto-state">Automatik: An</span></button>
+        <button type="button" class="wg-menu-btn wg-weathereffects-btn" role="switch" aria-checked="true" data-wg-weathereffects><span class="wg-weathereffects-state">Wettereffekte: An</span></button>
       </div>
       <div class="wg-menu-field">
         <label class="wg-menu-label">Gesamtlautstärke <span class="wg-vol-value">70 %</span></label>
@@ -1491,6 +1496,13 @@ export class Menus {
       const label = btn.querySelector<HTMLSpanElement>('.wg-motionblur-state');
       if (label) label.textContent = motionBlurOn ? 'An' : 'Aus';
     }
+    const weatherEffectsOn = settings.weatherEffects !== false;
+    for (const btn of Array.from(this.root.querySelectorAll<HTMLButtonElement>('[data-wg-weathereffects]'))) {
+      btn.classList.toggle('is-active', weatherEffectsOn);
+      btn.setAttribute('aria-checked', String(weatherEffectsOn));
+      const label = btn.querySelector<HTMLSpanElement>('.wg-weathereffects-state');
+      if (label) label.textContent = weatherEffectsOn ? 'Wettereffekte: An' : 'Wettereffekte: Aus';
+    }
   }
 
   private readonly handleWindowResize = (): void => {
@@ -1690,6 +1702,11 @@ export class Menus {
       const weatherAutoBtn = target.closest<HTMLButtonElement>('[data-wg-weatherauto]');
       if (weatherAutoBtn) {
         callbacks.onWeatherAuto?.(weatherAutoBtn.getAttribute('aria-checked') !== 'true');
+        return;
+      }
+      const weatherEffectsBtn = target.closest<HTMLButtonElement>('[data-wg-weathereffects]');
+      if (weatherEffectsBtn) {
+        callbacks.onWeatherEffects?.(weatherEffectsBtn.getAttribute('aria-checked') !== 'true');
         return;
       }
       const musicBtn = target.closest<HTMLButtonElement>('[data-wg-music]');

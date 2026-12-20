@@ -54,7 +54,7 @@ import {
   type FestivalSave,
 } from '../christmas/festivalData';
 import { isRaceJob, isJobId } from '../jobs/jobTypes';
-import { isWeatherKind, type WeatherKind } from '../gfx/weather';
+import { isSeason, isWeatherKind, seasonForDay, type Season, type WeatherKind } from '../gfx/weather';
 import { GARAGE_VEHICLE_IDS, sanitizeTuning, type VehicleTuning } from '../vehicle/tuning';
 import { isKnownNpcId } from '../npc/npcData';
 import { isKnownInteriorNpcId } from '../npc/interiorNpcData';
@@ -228,6 +228,8 @@ export const CAR_CAMERA_DISTANCE_SCALES: Readonly<Record<CarCameraDistance, numb
 export interface WeatherSave {
   kind: WeatherKind;
   auto: boolean;
+  /** Jahreszeit (additiv ab v7.8; alte Stände aus dem Spieltag abgeleitet). */
+  season: Season;
 }
 
 export interface PlayerSave {
@@ -396,6 +398,8 @@ export interface SettingsSave {
   llmDialogue: boolean;
   /** Farbschema für das HUD (additiv ab v5.8, Standard 'standard'). */
   hudColorScheme: HudColorScheme;
+  /** Wettereffekte (Regen, Schnee, Gewitter, Nebel) an/aus (additiv ab v7.8, Standard an). */
+  weatherEffects: boolean;
 }
 
 export interface GarageSave {
@@ -795,6 +799,7 @@ function defaultSettingsWith(overrides?: Partial<SettingsSave>): SettingsSave {
     voiceVolume: 0.8,
     llmDialogue: false,
     hudColorScheme: DEFAULT_HUD_COLOR_SCHEME,
+    weatherEffects: true,
   };
   if (!overrides) return base;
   if (isPresetName(overrides.preset)) base.preset = overrides.preset;
@@ -914,7 +919,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
       wantedEscapes: 0,
     },
     settings: defaultSettingsWith(defaultSettings),
-    weather: { kind: 'clear', auto: true },
+    weather: { kind: 'clear', auto: true, season: 'spring' },
     achievements: {},
     garage: { owned: [START_OWNED_VEHICLE], tuning: {} },
     story: createDefaultStoryState(),
@@ -1148,12 +1153,15 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     hudColorScheme: isValidHudColorScheme(settingsRaw.hudColorScheme)
       ? settingsRaw.hudColorScheme
       : fallback.hudColorScheme,
+    weatherEffects:
+      typeof settingsRaw.weatherEffects === 'boolean' ? settingsRaw.weatherEffects : fallback.weatherEffects,
   };
 
   const weatherRaw = asRecord(root.weather);
   const weather: WeatherSave = {
     kind: isWeatherKind(weatherRaw.kind) ? weatherRaw.kind : base.weather.kind,
     auto: typeof weatherRaw.auto === 'boolean' ? weatherRaw.auto : base.weather.auto,
+    season: isSeason(weatherRaw.season) ? weatherRaw.season : seasonForDay(time.day),
   };
 
   const achievements = cleanAchievementRecord(root.achievements);
@@ -2326,6 +2334,9 @@ export class SaveManager {
     if (patch.auto !== undefined && typeof patch.auto === 'boolean') {
       this.current.weather.auto = patch.auto;
     }
+    if (patch.season !== undefined && isSeason(patch.season)) {
+      this.current.weather.season = patch.season;
+    }
   }
 
   updatePickups(patch: Partial<PickupsSave>): void {
@@ -2486,6 +2497,9 @@ export class SaveManager {
     }
     if (patch.invertY !== undefined && typeof patch.invertY === 'boolean') {
       this.current.settings.invertY = patch.invertY;
+    }
+    if (patch.weatherEffects !== undefined && typeof patch.weatherEffects === 'boolean') {
+      this.current.settings.weatherEffects = patch.weatherEffects;
     }
     if (patch.cameraShake !== undefined && typeof patch.cameraShake === 'boolean') {
       this.current.settings.cameraShake = patch.cameraShake;
