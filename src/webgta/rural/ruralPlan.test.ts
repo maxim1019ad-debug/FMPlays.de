@@ -23,6 +23,7 @@ import {
   isInWorldBounds,
   isOnRuralPier,
   isOnRuralRoad,
+  isOnRuralWalkway,
   nodePoint,
   ruralBuildingColliders,
   ruralGroundHeight,
@@ -160,6 +161,27 @@ test('Landregion: Innenräume, Türen und NPCs', () => {
     assert.ok(colliders.some((c) => c.id === b.id), `Kollider für ${b.id}`);
     assert.ok(isInWorldBounds(b.x, b.z), `Gebäude ${b.id} in der Welt`);
   }
+});
+
+test('Landregion: Türen und Ausgänge liegen auf begehbarem Boden, nicht auf der Fahrbahn', () => {
+  for (const id of ['landBarn', 'landInn', 'landRast'] as const) {
+    const def = INTERIOR_BY_ID[id];
+    const exit = doorExitPosition(def);
+    assert.equal(isOnRuralRoad(def.doorX, def.doorZ), false, `${id}: Tür nicht auf der Fahrbahn`);
+    assert.equal(isOnRuralRoad(exit.x, exit.z), false, `${id}: Ausgang nicht auf der Fahrbahn`);
+    assert.ok(ruralGroundHeight(def.doorX, def.doorZ) > 0.01, `${id}: Tür auf begehbarem Boden`);
+    assert.ok(ruralGroundHeight(exit.x, exit.z) > 0.01, `${id}: Ausgang auf begehbarem Boden`);
+    for (const col of ruralBuildingColliders()) {
+      for (const [label, x, z] of [['Tür', def.doorX, def.doorZ], ['Ausgang', exit.x, exit.z]] as const) {
+        const inside = x > col.x0 && x < col.x1 && z > col.z0 && z < col.z1;
+        assert.equal(inside, false, `${id}: ${label} liegt nicht in ${col.id}`);
+      }
+    }
+  }
+  // Die Hofladen-Tür liegt auf dem Gehweg vor der Scheune.
+  const barn = INTERIOR_BY_ID.landBarn;
+  assert.ok(isOnRuralWalkway(barn.doorX, barn.doorZ), 'Hofladen-Tür auf dem Gehweg');
+  assert.ok(ruralGroundHeight(barn.doorX, barn.doorZ) > 0.1, 'Gehweg liegt auf Gehwegniveau');
 });
 
 test('Landregion: Bäume, Tiere, Fußgänger und Verkehr bleiben in der Welt', () => {

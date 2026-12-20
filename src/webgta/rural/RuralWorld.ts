@@ -22,6 +22,7 @@ import {
   RURAL_ROADS,
   RURAL_SIGNS,
   RURAL_TRAFFIC,
+  RURAL_WALKWAYS,
   buildTrafficLoop,
   nodePoint,
   ruralBuildingColliders,
@@ -313,6 +314,7 @@ export class RuralWorld {
     const gravel: FlatBucket = { positions: [], normals: [] };
     const shoulder: FlatBucket = { positions: [], normals: [] };
     const markings: FlatBucket = { positions: [], normals: [] };
+    const walkway: FlatBucket = { positions: [], normals: [] };
     const railMatrix: THREE.Matrix4[] = [];
     const postMatrix: THREE.Matrix4[] = [];
     const dummy = new THREE.Object3D();
@@ -456,6 +458,22 @@ export class RuralWorld {
       addQuad(bucket, pts[0]![0], pts[0]![1], pts[0]![2], pts[3]![0], pts[3]![1], pts[3]![2], pts[2]![0], pts[2]![1], pts[2]![2], pts[1]![0], pts[1]![1], pts[1]![2]);
     }
 
+    // Gehwege (befestigt, leicht erhöht, keine Fahrbahn).
+    for (const walk of RURAL_WALKWAYS) {
+      const x0 = walk.x - walk.w / 2;
+      const x1 = walk.x + walk.w / 2;
+      const z0 = walk.z - walk.d / 2;
+      const z1 = walk.z + walk.d / 2;
+      const y = (x: number, z: number): number => ruralGroundHeight(x, z) + 0.02;
+      addQuad(
+        walkway,
+        x0, y(x0, z0), z0,
+        x0, y(x0, z1), z1,
+        x1, y(x1, z1), z1,
+        x1, y(x1, z0), z0,
+      );
+    }
+
     const addBucketMesh = (bucket: FlatBucket, color: number, name: string, roughness: number): void => {
       if (bucket.positions.length === 0) return;
       const mat = new THREE.MeshStandardMaterial({ color, roughness, metalness: 0 });
@@ -464,6 +482,7 @@ export class RuralWorld {
       mesh.receiveShadow = true;
       this.root.add(mesh);
     };
+    addBucketMesh(walkway, 0xa8a49a, 'RuralWalkways', 0.95);
     addBucketMesh(shoulder, 0x5c5142, 'RuralRoadShoulder', 1);
     addBucketMesh(asphalt, 0x34373d, 'RuralRoads', 0.9);
     addBucketMesh(gravel, 0x8a7862, 'RuralTracks', 1);

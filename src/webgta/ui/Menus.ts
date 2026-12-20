@@ -155,27 +155,29 @@ export interface MenusCallbacks {
 /** Gemeinsamer Block „Spielstand sichern & übertragen“ für Start- und Pausenmenü. */
 function transferHtml(): string {
   return `
-    <div class="wg-save-transfer" aria-label="Spielstand sichern und übertragen">
-      <h4 class="wg-save-transfer__title">Spielstand sichern &amp; übertragen</h4>
-      <p class="wg-save-transfer__hint">Alles bleibt im Browser. Datei oder Code eignet sich als Backup oder für ein anderes Gerät.</p>
-      <div class="wg-transfer-row">
-        <button type="button" class="wg-menu-btn wg-export-file">Als Datei herunterladen</button>
-        <button type="button" class="wg-menu-btn wg-export-code">Als Code kopieren</button>
-      </div>
-      <div class="wg-transfer-import">
-        <label class="wg-menu-btn wg-import-file-btn">Datei wählen<input type="file" class="wg-import-file" accept=".json,application/json,text/plain" hidden /></label>
-        <textarea class="wg-import-code" rows="3" maxlength="2000000" placeholder="Spielstand-Code hier einfügen" aria-label="Spielstand-Code"></textarea>
-        <button type="button" class="wg-menu-btn wg-import-code-btn">Code importieren</button>
-      </div>
-      <div class="wg-transfer-confirm" hidden>
-        <p></p>
-        <div class="wg-menu-row">
-          <button type="button" class="wg-menu-btn wg-menu-btn--danger wg-transfer-confirm-yes">Ja, überschreiben</button>
-          <button type="button" class="wg-menu-btn wg-transfer-confirm-no">Abbrechen</button>
+    <details class="wg-save-transfer wg-collapsible" aria-label="Spielstand sichern und übertragen">
+      <summary class="wg-save-transfer__title">Spielstand sichern &amp; übertragen</summary>
+      <div class="wg-save-transfer__body">
+        <p class="wg-save-transfer__hint">Alles bleibt im Browser. Datei oder Code eignet sich als Backup oder für ein anderes Gerät.</p>
+        <div class="wg-transfer-row">
+          <button type="button" class="wg-menu-btn wg-export-file">Als Datei herunterladen</button>
+          <button type="button" class="wg-menu-btn wg-export-code">Als Code kopieren</button>
         </div>
+        <div class="wg-transfer-import">
+          <label class="wg-menu-btn wg-import-file-btn">Datei wählen<input type="file" class="wg-import-file" accept=".json,application/json,text/plain" hidden /></label>
+          <textarea class="wg-import-code" rows="3" maxlength="2000000" placeholder="Spielstand-Code hier einfügen" aria-label="Spielstand-Code"></textarea>
+          <button type="button" class="wg-menu-btn wg-import-code-btn">Code importieren</button>
+        </div>
+        <div class="wg-transfer-confirm" hidden>
+          <p></p>
+          <div class="wg-menu-row">
+            <button type="button" class="wg-menu-btn wg-menu-btn--danger wg-transfer-confirm-yes">Ja, überschreiben</button>
+            <button type="button" class="wg-menu-btn wg-transfer-confirm-no">Abbrechen</button>
+          </div>
+        </div>
+        <p class="wg-transfer-msg" role="status"></p>
       </div>
-      <p class="wg-transfer-msg" role="status"></p>
-    </div>`;
+    </details>`;
 }
 
 const PRESET_LABELS: ReadonlyArray<[GraphicsPresetName, string]> = [
@@ -494,6 +496,7 @@ export class Menus {
   private startOpen = false;
   private pauseOpen = false;
   private disposed = false;
+  private lastCompact: boolean | null = null;
 
   constructor(root: HTMLElement, callbacks: MenusCallbacks) {
     this.root = document.createElement('div');
@@ -506,28 +509,38 @@ export class Menus {
     this.startEl.hidden = true;
     this.startEl.innerHTML = `
       <div class="wg-menu-panel wg-menu-panel--start" role="dialog" aria-modal="true" aria-label="Startbildschirm">
-        <p class="wg-menu-logo">${GAME_TITLE}</p>
-        <p class="wg-menu-sub">${GAME_SUBTITLE} <span class="wg-menu-version">${WEBGTA_VERSION}</span></p>
-        <p class="wg-menu-tagline">${GAME_TAGLINE}</p>
-        <p class="wg-active-slot-hint wg-start-active-slot"></p>
-        <div class="wg-slots" aria-label="Spielstände">
-          <h3 class="wg-slots__title">Spielstände <small>(3 Slots, automatisch im aktiven Slot gespeichert)</small></h3>
-          <div class="wg-start-slots"></div>
+        <div class="wg-start-head">
+          <p class="wg-menu-logo">${GAME_TITLE}</p>
+          <p class="wg-menu-sub">${GAME_SUBTITLE} <span class="wg-menu-version">${WEBGTA_VERSION}</span></p>
+          <p class="wg-menu-tagline">${GAME_TAGLINE}</p>
+          <p class="wg-active-slot-hint wg-start-active-slot"></p>
+          <p class="wg-menu-save-note" hidden>Spielstand gefunden – „Weiter“ lädt deinen letzten Stand.</p>
         </div>
-        <div class="wg-menu-actions">
-          <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-start-new">Neues Spiel</button>
-          <button type="button" class="wg-menu-btn wg-start-continue" hidden>Weiter</button>
-          <button type="button" class="wg-menu-btn wg-start-story" hidden>Story fortsetzen</button>
-          <button type="button" class="wg-menu-btn wg-start-career">Erfolge &amp; Statistik</button>
-          <button type="button" class="wg-menu-btn wg-start-multiplayer">Multiplayer</button>
-          <button type="button" class="wg-menu-btn wg-start-controls">Hilfe &amp; Steuerung</button>
-          <button type="button" class="wg-menu-btn wg-start-settings-toggle" aria-expanded="false" aria-controls="wg-start-settings">Einstellungen</button>
-          <button type="button" class="wg-menu-btn wg-start-gallery">Enden-Galerie</button>
+        <div class="wg-start-layout">
+          <div class="wg-start-col wg-start-col--main">
+            <div class="wg-menu-actions wg-start-actions-main">
+              <button type="button" class="wg-menu-btn wg-menu-btn--primary wg-start-new">Neues Spiel</button>
+              <button type="button" class="wg-menu-btn wg-start-continue" hidden>Weiter</button>
+              <button type="button" class="wg-menu-btn wg-start-story" hidden>Story fortsetzen</button>
+            </div>
+            <p class="wg-start-msg wg-slot-msg" role="status"></p>
+          </div>
+          <div class="wg-start-col wg-start-col--side">
+            <div class="wg-menu-actions wg-start-actions-side">
+              <button type="button" class="wg-menu-btn wg-start-career">Erfolge &amp; Statistik</button>
+              <button type="button" class="wg-menu-btn wg-start-multiplayer">Multiplayer</button>
+              <button type="button" class="wg-menu-btn wg-start-controls">Hilfe &amp; Steuerung</button>
+              <button type="button" class="wg-menu-btn wg-start-settings-toggle" aria-expanded="false" aria-controls="wg-start-settings">Einstellungen</button>
+              <button type="button" class="wg-menu-btn wg-start-gallery">Enden-Galerie</button>
+            </div>
+            <details class="wg-slots wg-collapsible wg-start-slots-wrap" aria-label="Spielstände">
+              <summary class="wg-slots__title">Spielstände <small>(3 Slots, automatisch im aktiven Slot gespeichert)</small></summary>
+              <div class="wg-start-slots"></div>
+            </details>
+            ${transferHtml()}
+          </div>
         </div>
-        <p class="wg-menu-save-note" hidden>Spielstand gefunden – „Weiter“ lädt deinen letzten Stand.</p>
-        <p class="wg-start-msg wg-slot-msg" role="status"></p>
-        ${transferHtml()}
-        <p class="wg-menu-tagline">Start: zu Fuß neben dem Kestrel 240 · Gelbe Marker = Missionen</p>
+        <p class="wg-menu-tagline wg-start-foot">Start: zu Fuß neben dem Kestrel 240 · Gelbe Marker = Missionen</p>
         <div id="wg-start-settings" class="wg-start-settings" hidden>
           ${settingsHtml()}
         </div>
@@ -669,9 +682,30 @@ export class Menus {
       onClearWaypoint: () => callbacks.onClearWaypoint?.(),
     });
     window.addEventListener('resize', this.handleWindowResize);
+    if (typeof window.matchMedia === 'function') {
+      const query = window.matchMedia('(max-width: 720px), (max-height: 460px)');
+      if (typeof query.addEventListener === 'function') query.addEventListener('change', this.handleCompactChange);
+      else if (typeof query.addListener === 'function') query.addListener(this.handleCompactChange);
+    }
+    this.syncCollapsibles(true);
 
     this.wireEvents(callbacks);
   }
+
+  /** Slot-Karten und Export/Import auf dem Handy eingeklappt halten, auf dem Desktop offen zeigen. */
+  private syncCollapsibles(force: boolean): void {
+    if (typeof window.matchMedia !== 'function') return;
+    const compact = window.matchMedia('(max-width: 720px), (max-height: 460px)').matches;
+    if (!force && compact === this.lastCompact) return;
+    this.lastCompact = compact;
+    for (const el of Array.from(this.root.querySelectorAll<HTMLDetailsElement>('details.wg-collapsible'))) {
+      el.open = !compact;
+    }
+  }
+
+  private readonly handleCompactChange = (): void => {
+    this.syncCollapsibles(true);
+  };
 
   /** Handy-/Desktop-Beschriftung der Steuerungstafel umschalten. */
   setTouchActive(active: boolean): void {
@@ -770,6 +804,7 @@ export class Menus {
     this.resetTransferUi();
     this.refreshSlots();
     this.startMsgEl.textContent = '';
+    this.syncCollapsibles(true);
   }
 
   hideStart(): void {
@@ -792,6 +827,7 @@ export class Menus {
     this.saveMsgEl.textContent = '';
     this.resetTransferUi();
     this.refreshSlots();
+    this.syncCollapsibles(true);
     this.activeTab = 'karte';
     this.refreshPauseContent();
     this.switchTab(this.activeTab);
@@ -1513,6 +1549,11 @@ export class Menus {
     if (this.disposed) return;
     this.disposed = true;
     window.removeEventListener('resize', this.handleWindowResize);
+    if (typeof window.matchMedia === 'function') {
+      const query = window.matchMedia('(max-width: 720px), (max-height: 460px)');
+      if (typeof query.removeEventListener === 'function') query.removeEventListener('change', this.handleCompactChange);
+      else if (typeof query.removeListener === 'function') query.removeListener(this.handleCompactChange);
+    }
     this.pauseMap.dispose();
     this.careerOverlayEl.remove();
     this.root.remove();

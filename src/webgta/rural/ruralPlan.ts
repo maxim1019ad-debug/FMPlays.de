@@ -169,11 +169,33 @@ export interface RuralPadDef {
 /** Befestigte Plätze (Vorplatz Raststätte, Tankstelle, Hof, Dorfplatz, Küstenparkplatz). */
 export const RURAL_PADS: readonly RuralPadDef[] = [
   { id: 'rast-vorplatz', x: -928, z: -581, w: 30, d: 30, surface: 'asphalt' },
-  { id: 'hof-platz', x: -1000, z: -662, w: 46, d: 50, surface: 'gravel' },
+  // Endet vor dem Gehweg an der Scheune (z = -683), damit die Hofladen-Tür nicht auf der Fahrbahn liegt.
+  { id: 'hof-platz', x: -1000, z: -660, w: 46, d: 46, surface: 'gravel' },
   { id: 'dorf-platz', x: -1108, z: -462, w: 20, d: 22, surface: 'gravel' },
   { id: 'see-parkplatz', x: -1240, z: -348, w: 16, d: 14, surface: 'gravel' },
   { id: 'kueste-parkplatz', x: -1330, z: 640, w: 22, d: 16, surface: 'gravel' },
 ];
+
+export interface RuralWalkwayDef {
+  id: string;
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+}
+
+/** Befestigte Gehwege (begehbar, keine Fahrbahn): vor dem Hofladen an der Scheune. */
+export const RURAL_WALKWAYS: readonly RuralWalkwayDef[] = [
+  { id: 'hofladen-gehweg', x: -992, z: -685, w: 30, d: 4 },
+];
+
+/** true, wenn (x, z) auf einem Gehweg im Land liegt. */
+export function isOnRuralWalkway(x: number, z: number): boolean {
+  for (const walk of RURAL_WALKWAYS) {
+    if (Math.abs(x - walk.x) <= walk.w / 2 && Math.abs(z - walk.z) <= walk.d / 2) return true;
+  }
+  return false;
+}
 
 export const RURAL_HILL = { x: -1125, z: -748, radius: 52, height: 15 };
 export const RURAL_LAKE = { x: -1250, z: -250, rx: 62, rz: 48, waterY: -0.1 };
@@ -234,6 +256,7 @@ export function isOnRuralRoad(x: number, z: number): boolean {
       if (distPointSegmentSq(x, z, a.x, a.z, b.x, b.z) <= r * r) return true;
     }
   }
+  if (isOnRuralWalkway(x, z)) return false;
   for (const pad of RURAL_PADS) {
     if (Math.abs(x - pad.x) <= pad.w / 2 && Math.abs(z - pad.z) <= pad.d / 2) return true;
   }
@@ -252,6 +275,7 @@ export function ruralSurfaceAt(x: number, z: number): 'asphalt' | 'gravel' | 'gr
       }
     }
   }
+  if (isOnRuralWalkway(x, z)) return 'asphalt';
   for (const pad of RURAL_PADS) {
     if (Math.abs(x - pad.x) <= pad.w / 2 && Math.abs(z - pad.z) <= pad.d / 2) return pad.surface === 'asphalt' ? 'asphalt' : 'gravel';
   }
@@ -286,6 +310,7 @@ function ruralTerrainBase(x: number, z: number): number {
 export function ruralGroundHeight(x: number, z: number): number {
   if (isOnRuralPier(x, z)) return 0.12;
   const base = ruralTerrainBase(x, z);
+  if (isOnRuralWalkway(x, z)) return base + 0.12;
   if (isOnRuralRoad(x, z)) return base;
   return base + 0.04;
 }

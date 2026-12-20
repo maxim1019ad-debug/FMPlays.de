@@ -4260,9 +4260,15 @@
   gap: 6px;
 }
 
-.wg-transfer-row .wg-menu-btn,
-.wg-transfer-import .wg-menu-btn {
+.wg-transfer-row .wg-menu-btn {
   flex: 1 1 160px;
+  min-height: 48px;
+  font-size: 13px;
+}
+
+.wg-transfer-import .wg-menu-btn {
+  flex: 0 0 auto;
+  width: 100%;
   min-height: 48px;
   font-size: 13px;
 }
@@ -4326,5 +4332,231 @@
 @media (max-width: 359px) and (orientation: portrait) {
   .wg-hud__topleft {
     max-width: 154px;
+  }
+}
+
+/* ------------------------------------------------------------- Startmenü-Layout & eingeklappte Spielstände (v7.7) */
+
+.wg-collapsible > summary {
+  list-style: none;
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.wg-collapsible > summary::-webkit-details-marker {
+  display: none;
+}
+
+.wg-collapsible > summary::before {
+  content: '▸';
+  flex: 0 0 auto;
+  font-size: 11px;
+  line-height: 1;
+  color: #9be9ff;
+}
+
+.wg-collapsible[open] > summary::before {
+  content: '▾';
+}
+
+.wg-start-slots-wrap > summary.wg-slots__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 2px;
+}
+
+.wg-start-slots-wrap > summary.wg-slots__title small {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.wg-start-slots-wrap[open] > summary.wg-slots__title {
+  margin-bottom: 6px;
+}
+
+.wg-save-transfer.wg-collapsible {
+  gap: 0;
+}
+
+.wg-save-transfer.wg-collapsible > summary.wg-save-transfer__title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 2px;
+}
+
+.wg-save-transfer.wg-collapsible[open] > summary.wg-save-transfer__title {
+  margin-bottom: 6px;
+}
+
+.wg-save-transfer__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wg-start-layout {
+  display: flex;
+  flex-direction: column;
+}
+
+.wg-start-col {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.wg-start-msg:empty {
+  min-height: 0;
+  margin: 0;
+}
+
+/* Querformat am Handy (z. B. 844x390): zwei Spalten, kompakt, ohne Scrollen.
+   Links: Spielen / Weiter / Story. Rechts: Erfolge, Multiplayer, Hilfe, Einstellungen, Slots. */
+@media (max-height: 460px) {
+  .wg-menu-panel--start {
+    width: min(900px, 97vw);
+    padding: 6px 12px 8px;
+  }
+
+  .wg-menu-panel--start .wg-start-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 10px;
+  }
+
+  .wg-menu-panel--start .wg-menu-logo {
+    font-size: 18px;
+  }
+
+  .wg-menu-panel--start .wg-menu-sub {
+    margin-top: 0;
+    font-size: 11px;
+    letter-spacing: 0.2em;
+  }
+
+  .wg-menu-panel--start .wg-menu-tagline {
+    margin: 0;
+    font-size: 10px;
+  }
+
+  .wg-menu-panel--start .wg-active-slot-hint {
+    margin: 0;
+    font-size: 10px;
+  }
+
+  .wg-menu-panel--start .wg-menu-save-note {
+    margin: 0;
+    font-size: 10px;
+  }
+
+  .wg-start-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 0.78fr) minmax(0, 1.22fr);
+    gap: 4px 12px;
+    align-items: start;
+  }
+
+  .wg-menu-panel--start .wg-start-col--main .wg-menu-actions {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    gap: 5px;
+    margin-bottom: 0;
+  }
+
+  .wg-menu-panel--start .wg-start-col--main .wg-menu-actions .wg-menu-btn {
+    flex: 0 0 auto;
+    width: 100%;
+    min-height: 44px;
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+
+  .wg-menu-panel--start .wg-start-col--main .wg-menu-actions .wg-start-story {
+    min-height: 44px;
+  }
+
+  .wg-menu-panel--start .wg-start-col--side .wg-menu-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px 6px;
+    margin-bottom: 4px;
+  }
+
+  .wg-menu-panel--start .wg-start-col--side .wg-menu-actions .wg-menu-btn {
+    flex: 0 0 auto;
+    min-height: 44px;
+    padding: 5px 8px;
+    font-size: 11px;
+    line-height: 1.15;
+  }
+
+  .wg-menu-panel--start .wg-start-slots-wrap {
+    margin: 2px 0;
+  }
+
+  .wg-menu-panel--start .wg-start-slots-wrap > summary.wg-slots__title {
+    min-height: 40px;
+    font-size: 12px;
+  }
+
+  .wg-menu-panel--start .wg-start-slots-wrap > summary.wg-slots__title small {
+    font-size: 10px;
+  }
+
+  .wg-menu-panel--start .wg-start-col--side .wg-save-transfer {
+    margin: 2px 0;
+    padding: 4px 10px;
+  }
+
+  .wg-menu-panel--start .wg-save-transfer.wg-collapsible > summary.wg-save-transfer__title {
+    min-height: 40px;
+    font-size: 12px;
+  }
+
+  .wg-menu-panel--start .wg-start-foot {
+    margin: 2px 0 0;
+    font-size: 9.5px;
+  }
+
+  .wg-menu-panel--start .wg-start-settings {
+    margin-top: 6px;
+    max-height: 46vh;
+  }
+
+  .wg-menu-panel--start .wg-start-settings .wg-menu-settings {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Schmale Handys: Pausen-Tabs brechen lange Wörter um, statt in den Nachbar-Knopf zu laufen. */
+@media (max-width: 640px) {
+  .wg-pause-tab {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    hyphens: auto;
+  }
+}
+
+/* Hochformat am Handy: Slots und Export/Import sind eingeklappt (Standard), Karten bleiben scrollbar. */
+@media (max-width: 720px) and (orientation: portrait) {
+  .wg-start-slots-wrap > summary.wg-slots__title {
+    min-height: 44px;
+  }
+
+  .wg-menu-panel--start .wg-start-col--side .wg-menu-actions {
+    margin-bottom: 6px;
+  }
+
+  .wg-start-slots-wrap[open] .wg-start-slots,
+  .wg-save-transfer.wg-collapsible[open] .wg-save-transfer__body {
+    margin-top: 2px;
   }
 }
