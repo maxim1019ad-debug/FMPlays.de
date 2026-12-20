@@ -29,6 +29,7 @@ import {
   outskirtsMinimapAreas,
   outskirtsMinimapRoads,
 } from '../outskirts/mountainPlan';
+import { countrysideMinimapBuildings } from '../rural/countrysidePlan';
 import { AIRPORT } from '../airport/airportPlan';
 
 export type { PoiKind, PointOfInterest };
@@ -192,6 +193,7 @@ export function buildMinimapData(): MinimapData {
     if (b.kind === 'canopy') continue;
     buildings.push({ x: b.x, z: b.z, w: b.w, d: b.d, kind: `rural-${b.kind}` });
   }
+  for (const b of countrysideMinimapBuildings()) buildings.push(b);
   for (const area of ruralMinimapAreas()) areas.push({ x0: area.x0, z0: area.z0, x1: area.x1, z1: area.z1, kind: area.kind });
   for (const area of outskirtsMinimapAreas()) areas.push({ ...area });
   const landmarks = [

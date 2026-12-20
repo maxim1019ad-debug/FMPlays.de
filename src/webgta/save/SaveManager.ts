@@ -39,6 +39,11 @@ import {
   type ShootingRangeSave,
 } from '../player/shootingRange';
 import {
+  REGIONAL_GOODS,
+  createDefaultCountrysideState,
+  type CountrysideState,
+} from '../rural/countrysidePlan';
+import {
   cleanEquipmentList,
   cleanUpgradeMap,
   type EquipmentId,
@@ -576,6 +581,41 @@ export function sanitizeRuralSave(raw: unknown): RuralSave {
   return { discovered: [...new Set(ids)] };
 }
 
+/** Umland-Erweiterung (additiv, ab v9.8): Hofladen, Picknick, Stellplatz, Steinbruch, Turm. */
+export type CountrysideSave = CountrysideState;
+
+export function createDefaultCountrysideSave(): CountrysideSave {
+  return createDefaultCountrysideState();
+}
+
+const COUNTRYSIDE_GOOD_IDS: ReadonlySet<string> = new Set([
+  ...REGIONAL_GOODS.map((good) => good.id),
+  'gestein',
+]);
+
+export function sanitizeCountrysideSave(raw: unknown): CountrysideSave {
+  const source = asRecord(raw);
+  const goodsRaw = asRecord(source.goods);
+  const goods: Record<string, number> = {};
+  for (const [id, value] of Object.entries(goodsRaw)) {
+    if (!COUNTRYSIDE_GOOD_IDS.has(id)) continue;
+    const count = Math.floor(clampNumber(value, 0, 0, 9999));
+    if (count > 0) goods[id] = count;
+  }
+  return {
+    shopPurchases: Math.round(clampNumber(source.shopPurchases, 0, 0, 1e6)),
+    goods,
+    lastGrillDay: Math.round(clampNumber(source.lastGrillDay, -999, -999, 1e9)),
+    stays: Math.round(clampNumber(source.stays, 0, 0, 1e6)),
+    lastStayDay: Math.round(clampNumber(source.lastStayDay, -999, -999, 1e9)),
+    quarryBlasts: Math.round(clampNumber(source.quarryBlasts, 0, 0, 1e6)),
+    lastBlastDay: Math.round(clampNumber(source.lastBlastDay, -999, -999, 1e9)),
+    quarryThefts: Math.round(clampNumber(source.quarryThefts, 0, 0, 1e6)),
+    lastTheftDay: Math.round(clampNumber(source.lastTheftDay, -999, -999, 1e9)),
+    towerVisits: Math.round(clampNumber(source.towerVisits, 0, 0, 1e6)),
+  };
+}
+
 /** Gespeicherter Zustand des ausgebauten Gefängnisses (additiv, ab v9.2). */
 export interface PrisonComplexSave {
   x: number;
@@ -786,6 +826,8 @@ export interface GameSave {
   citylife: CityLifeSave;
   /** Landregion Kiefernbrunn: Hofkisten (additiv, ab v3.3). */
   rural: RuralSave;
+  /** Umland-Erweiterung (additiv, ab v9.8): Orte, Hofladen, Übernachtung, Steinbruch. */
+  countryside: CountrysideSave;
   /** Militärfahrzeuge (ab v3.4): Falke AH, Schusszähler, Käufe (additiv). */
   military: MilitarySave;
   /** Weihnachts-Update (ab v3.6): Geschenke, Glöckchen, Lieferung, NPCs (additiv). */
@@ -1215,6 +1257,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     appearance: { outfit: 'klassik', unlockedOutfits: [], wardrobe: createDefaultWardrobeSave() },
     citylife: createDefaultCityLifeSave(),
     rural: createDefaultRuralSave(),
+    countryside: createDefaultCountrysideSave(),
     military: createDefaultMilitarySave(),
     christmas: createDefaultChristmasSave(),
     festivals: createDefaultFestivalSave(),
@@ -1549,6 +1592,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const citylife: CityLifeSave = sanitizeCityLifeSave(root.citylife);
   // Landregion (additiv): alte Spielstände ohne rural bekommen eine leere Kistenliste.
   const rural: RuralSave = sanitizeRuralSave(root.rural);
+  // Umland-Erweiterung (additiv, ab v9.8): alte Spielstände ohne countryside starten leer.
+  const countryside: CountrysideSave = sanitizeCountrysideSave(root.countryside);
   const military: MilitarySave = sanitizeMilitarySave(root.military);
   // Flughafen (additiv, ab v3.7): alte Spielstände ohne airport bekommen leere Listen.
   const airport: AirportSave = sanitizeAirportSave(root.airport);
@@ -1658,6 +1703,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     appearance,
     citylife,
     rural,
+    countryside,
     military,
     christmas,
     festivals,
@@ -2703,6 +2749,11 @@ export class SaveManager {
   /** Landregion-Zustand (eingesammelte Hofkisten) additiv aktualisieren. */
   updateRural(patch: Partial<RuralSave>): void {
     this.current.rural = sanitizeRuralSave({ ...this.current.rural, ...patch });
+  }
+
+  /** Umland-Zustand (Hofladen, Picknick, Stellplatz, Steinbruch) additiv aktualisieren. */
+  updateCountryside(patch: Partial<CountrysideSave>): void {
+    this.current.countryside = sanitizeCountrysideSave({ ...this.current.countryside, ...patch });
   }
 
   /** Nebenstory „Landluft“ (Missionen, Entscheidungen, Bestzeiten) additiv aktualisieren. */

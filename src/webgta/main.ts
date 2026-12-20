@@ -170,6 +170,8 @@ import {
   type WeaponsSave,
 } from './save/SaveManager';
 import { RuralAmbience } from './rural/RuralAmbience';
+import { CountrysideSystem } from './rural/CountrysideSystem';
+import { COUNTRYSIDE_ACTIONS, countrysideMapMarkers, countrysidePhotoMotifAt } from './rural/countrysidePlan';
 import { ViewpointSystem } from './outskirts/ViewpointSystem';
 import { isInOutskirtsTunnel, photoMotifAt } from './outskirts/mountainPlan';
 import { activePlayTimeDelta, travelDelta } from './save/playStats';
@@ -1828,6 +1830,7 @@ async function boot(): Promise<void> {
   let gameAudio: GameAudio | null = null;
   let ruralAmbience: RuralAmbience | null = null;
   let viewpointSystem: ViewpointSystem | null = null;
+  let countryside: CountrysideSystem | null = null;
   let missions: MissionSystem | null = null;
   let story: StoryDirector | null = null;
   let storyMissions: StoryMissionSystem | null = null;
@@ -2409,6 +2412,7 @@ async function boot(): Promise<void> {
       jobs2?.update(dt);
       shifts?.update(dt);
       industry?.update(dt);
+      countryside?.update(dt, focusX, focusZ, hours);
       citylife?.update(dt);
       collections?.update(dt);
       fence?.update(dt);
@@ -3181,6 +3185,17 @@ async function boot(): Promise<void> {
             sublabel: 'Turnier',
           };
         }),
+        ...countrysideMapMarkers().map((m) => ({
+          id: `um-${m.id}`,
+          title: m.label,
+          x: m.x,
+          z: m.z,
+          color: m.color,
+          active: false,
+          category: m.category,
+          icon: m.icon,
+          sublabel: m.sublabel,
+        })),
       ],
     };
   };
@@ -3501,6 +3516,10 @@ async function boot(): Promise<void> {
     }
     // Industriegebiet Ost (v8.8): alle Orte mit eigenem Filterpunkt „Industrie“.
     for (const marker of INDUSTRY_MAP_MARKERS) {
+      markers.push({ x: marker.x, z: marker.z, color: marker.color, label: marker.label, category: marker.category, icon: marker.icon, sublabel: marker.sublabel });
+    }
+    // Umland (ab v9.8): alle neuen Orte mit eigenem Filterpunkt „Umland“.
+    for (const marker of countrysideMapMarkers()) {
       markers.push({ x: marker.x, z: marker.z, color: marker.color, label: marker.label, category: marker.category, icon: marker.icon, sublabel: marker.sublabel });
     }
 
@@ -4007,9 +4026,9 @@ async function boot(): Promise<void> {
           hours,
           inside: interiors?.isInside === true,
         });
-        // Foto-Motiv an den Aussichtspunkten im Berggebiet erkennen und kurz melden.
+        // Foto-Motiv an den Aussichtspunkten im Berggebiet und am Umland-Aussichtsturm erkennen und kurz melden.
         const p = player.controller.position;
-        const motif = photoMotifAt(p.x, p.z);
+        const motif = countrysidePhotoMotifAt(p.x, p.z) ?? photoMotifAt(p.x, p.z);
         if (motif && handled?.status !== 'new' && handled?.status !== 'already') {
           bus.emit('onNotification', {
             text: `Foto-Motiv: ${motif}`,
@@ -4237,6 +4256,63 @@ async function boot(): Promise<void> {
       if (interiors?.isInside || train?.isRiding) return null;
       const p = player.controller.position;
       return { x: p.x, z: p.z };
+    },
+    isBlocked: () =>
+      !(ui?.isPlaying ?? false) ||
+      (ui?.isPaused ?? false) ||
+      (ui?.menus.isOpen() ?? false) ||
+      ui?.arePhoneOpen?.() === true ||
+      shops?.isPanelOpen === true ||
+      autohaus?.isPanelOpen === true ||
+      flightSchool?.isPanelOpen === true ||
+      business?.isPanelOpen === true ||
+      fence?.isPanelOpen === true ||
+      leisure?.isPanelOpen === true ||
+      photoMode?.active === true,
+  });
+  // Umland-Erweiterung (ab v9.8): neue Orte, Leben draußen, Hofladen, Turm, Picknick, Stellplatz, Steinbruch.
+  countryside = new CountrysideSystem({
+    scene: renderer.scene,
+    root: appElement,
+    input,
+    bus,
+    save,
+    colliders: world.colliders,
+    getPlayerPosition: () => {
+      if (vehicles.manager.active) return null;
+      if (interiors?.isInside || train?.isRiding) return null;
+      const p = player.controller.position;
+      return { x: p.x, z: p.z };
+    },
+    getPreset: () => renderer.preset.name,
+    getDay: () => currentDay(),
+    getHours: () => hours,
+    getCash: () => player.controller.cash,
+    applyCash: (delta) => {
+      player.controller.addCash(delta);
+      save.updatePlayer({ cash: player.controller.cash });
+    },
+    heal: (amount) => {
+      player.controller.heal(amount);
+      save.updatePlayer({ health: player.controller.health });
+    },
+    addHeat: (heat, reason) => {
+      police.wantedSystem.addHeat(heat, reason);
+    },
+    sleepInCamper: () => {
+      const dayBefore = Math.floor(elapsedSeconds / 1200) + 1;
+      const next = advanceTimeForSleep(dayState.timeHours, dayBefore, 8);
+      elapsedSeconds = Math.max(0, next.day - 1) * 1200 + (next.hours / 24) * 1200;
+      hours = next.hours;
+      dayState = evaluateDay(hours);
+      renderer.setDayState(dayState);
+      emitTimeIfChanged();
+      syncTimeUi();
+      save.updateTime({ hours: next.hours, day: next.day });
+      const weatherState = renderer.stepWeather(0);
+      applyWeatherState(weatherState);
+      persistWeather();
+      return next.sleptHours;
     },
     isBlocked: () =>
       !(ui?.isPlaying ?? false) ||
@@ -5445,6 +5521,16 @@ async function boot(): Promise<void> {
         icon: m.icon,
         sublabel: m.sublabel,
       })),
+      // Umland (ab v9.8): eigener Kartenfilter „Umland“.
+      ...countrysideMapMarkers().map((m) => ({
+        x: m.x,
+        z: m.z,
+        color: m.color,
+        label: m.label,
+        category: m.category,
+        icon: m.icon,
+        sublabel: m.sublabel,
+      })),
     ]);
   };
   refreshJobMarkers();
@@ -6576,6 +6662,7 @@ async function boot(): Promise<void> {
       collections: collections?.getDebugState() ?? null,
       fence: fence?.getDebugState() ?? null,
       rural: world.rural.getDebugState(),
+      countryside: countryside?.getDebugState() ?? null,
       outskirts: world.outskirts.getDebugState(),
       viewpoints: viewpointSystem?.getDebugState() ?? null,
       survival: {
@@ -6847,6 +6934,20 @@ async function boot(): Promise<void> {
       },
     },
     rural: world.rural,
+    countryside: {
+      getState: () => countryside?.getDebugState() ?? null,
+      markers: () => countrysideMapMarkers(),
+      actions: COUNTRYSIDE_ACTIONS,
+      photoMotifAt: countrysidePhotoMotifAt,
+      openPanel: () => {
+        const shop = COUNTRYSIDE_ACTIONS.find((a) => a.id === 'hofladen-stand');
+        if (!shop) return;
+        const y = world.getGroundHeight(shop.x, shop.z);
+        if (vehicles.manager.active) vehicles.manager.exitVehicle();
+        player.controller.teleport(shop.x, y, shop.z, 0);
+        save.updatePlayer({ x: shop.x, y, z: shop.z, heading: 0 });
+      },
+    },
     outskirts: {
       getState: () => world.outskirts.getDebugState(),
       getViewpoints: () => viewpointSystem?.getDebugState() ?? null,
@@ -7192,6 +7293,7 @@ async function boot(): Promise<void> {
     world.dispose();
     renderer.dispose();
     input.dispose();
+    countryside?.dispose();
     ruralAmbience?.dispose();
     viewpointSystem?.dispose();
     gameAudio?.dispose();

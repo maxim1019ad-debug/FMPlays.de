@@ -4,6 +4,7 @@ import { BUSINESS_DEFS, BUSINESS_ORDER, businessDoor } from '../business/busines
 import { defaultMapFilters, type JobMapMarker, type MapFilterState, type MapSearchEntry } from './mapFilters';
 import { TRAIN_MAP_LINES, TRAIN_MAP_STATIONS } from '../train/trainMap';
 import { industrySearchEntries } from '../industry/industryPlan';
+import { countrysideSearchEntries } from '../rural/countrysidePlan';
 
 /** Sichtkegel einer Polizeieinheit (für die Minimap). */
 export interface MinimapSightCone {
@@ -470,6 +471,7 @@ export class Minimap {
       });
     }
     for (const entry of industrySearchEntries()) push(entry);
+    for (const entry of countrysideSearchEntries()) push(entry);
     for (const marker of this.cityLifeMarkers) {
       push({ label: marker.label, x: marker.x, z: marker.z, category: 'collect', icon: '●', color: marker.color, sublabel: 'Sammeln / Event' });
     }
@@ -877,7 +879,7 @@ export class Minimap {
       const px = sx(job.x);
       const py = sy(job.z);
       if (px < 5 || py < 5 || px > size - 5 || py > size - 5) continue;
-      const shape = race ? 'triangle' : job.category === 'industrie' ? 'hex' : 'square';
+      const shape = race ? 'triangle' : job.category === 'industrie' ? 'hex' : job.category === 'umland' ? 'mountain' : 'square';
       this.drawMarker(ctx, px, py, 3.4, shape, job.color, 'rgba(4, 8, 16, 0.95)', 1.3);
     }
 
@@ -1341,7 +1343,7 @@ export class Minimap {
     x: number,
     y: number,
     half: number,
-    shape: 'diamond' | 'square' | 'triangle' | 'circle' | 'cross' | 'star' | 'hex' | 'pentagon',
+    shape: 'diamond' | 'square' | 'triangle' | 'circle' | 'cross' | 'star' | 'hex' | 'pentagon' | 'mountain',
     fill: string,
     stroke: string,
     lineWidth: number,
@@ -1391,6 +1393,14 @@ export class Minimap {
         if (i === 0) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       }
+      ctx.closePath();
+    } else if (shape === 'mountain') {
+      // Berg-Silhouette (Umland): zwei Gipfel.
+      ctx.moveTo(x - half * 1.2, y + half);
+      ctx.lineTo(x - half * 0.45, y - half * 0.9);
+      ctx.lineTo(x, y - half * 0.15);
+      ctx.lineTo(x + half * 0.45, y - half * 1.15);
+      ctx.lineTo(x + half * 1.2, y + half);
       ctx.closePath();
     } else {
       ctx.moveTo(x, y - half);

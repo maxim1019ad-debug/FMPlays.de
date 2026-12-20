@@ -16,7 +16,8 @@ export type MapFilterId =
   | 'gangs'
   | 'police'
   | 'industrie'
-  | 'turniere';
+  | 'turniere'
+  | 'umland';
 
 export interface MapFilterDef {
   id: MapFilterId;
@@ -25,7 +26,7 @@ export interface MapFilterDef {
   icon: string;
   color: string;
   /** Eigene Form im Farbenblind-Modus (nicht nur Farbe, ab v8.5). */
-  colorblindShape: 'square' | 'diamond' | 'flag' | 'circle' | 'star' | 'cross' | 'triangle' | 'house' | 'chevron' | 'shield' | 'hex' | 'pentagon';
+  colorblindShape: 'square' | 'diamond' | 'flag' | 'circle' | 'star' | 'cross' | 'triangle' | 'house' | 'chevron' | 'shield' | 'hex' | 'pentagon' | 'mountain';
   /** Kontrastreichere Ersatzfarbe für den Farbenblind-Modus. */
   colorblindColor: string;
 }
@@ -44,6 +45,7 @@ export const MAP_FILTER_DEFS: readonly MapFilterDef[] = [
   { id: 'police', label: 'Polizei', icon: '★', color: '#4f8cff', colorblindShape: 'shield', colorblindColor: '#0072b2' },
   { id: 'industrie', label: 'Industrie', icon: '⚙', color: '#ff8a3d', colorblindShape: 'hex', colorblindColor: '#8c564b' },
   { id: 'turniere', label: 'Turniere', icon: '🏆', color: '#ffd23f', colorblindShape: 'pentagon', colorblindColor: '#e6a100' },
+  { id: 'umland', label: 'Umland', icon: '🌲', color: '#9be26a', colorblindShape: 'mountain', colorblindColor: '#4e8f6a' },
 ];
 
 /** Symbol und Farbe eines Kartenfilters – im Farbenblind-Modus mit eigener Form und Palette. */
@@ -74,6 +76,7 @@ export function defaultMapFilters(): MapFilterState {
     police: true,
     industrie: true,
     turniere: true,
+    umland: true,
   };
 }
 

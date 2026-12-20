@@ -65,6 +65,27 @@ export const RURAL_NODES: Readonly<Record<string, RuralPoint>> = {
   h1: { x: -1118, z: -700 },
   h2: { x: -1122, z: -728 },
   h3: { x: -1128, z: -744 },
+  // Umland-Erweiterung (ab v9.8): Sägewerk, Feldweg, Waldpfad, Steinbruch, See-Rundweg, Stellplatz, Tankstelle.
+  sw0: { x: -997, z: 95 },
+  sw1: { x: -1035, z: 92 },
+  fd1: { x: -955, z: 210 },
+  fd2: { x: -915, z: 290 },
+  fd3: { x: -920, z: 380 },
+  wp1: { x: -920, z: 405 },
+  wp2: { x: -950, z: 445 },
+  wp3: { x: -965, z: 475 },
+  wp4: { x: -1030, z: 520 },
+  wp5: { x: -1080, z: 560 },
+  q1: { x: -1375, z: 470 },
+  q2: { x: -1405, z: 520 },
+  q3: { x: -1410, z: 548 },
+  srE: { x: -1178, z: -252 },
+  srS: { x: -1250, z: -140 },
+  srW: { x: -1328, z: -250 },
+  cp1: { x: -1345, z: -300 },
+  cp2: { x: -1350, z: -325 },
+  as0: { x: -1288.3, z: -20 },
+  as1: { x: -1312, z: -20 },
 };
 
 /** Stadtknoten, an die das Landstraßennetz andockt (Namen wie in roadGraph.nodeIdAt). */
@@ -107,7 +128,7 @@ export const RURAL_ROADS: readonly RuralRoadDef[] = [
     surface: 'asphalt',
     width: 7.5,
     speedLimit: 16,
-    nodes: ['l1', 'l2', 'j3', 'j4', 'j5', 'cp'],
+    nodes: ['l1', 'l2', 'as0', 'j3', 'j4', 'j5', 'cp'],
     markings: true,
   },
   {
@@ -125,7 +146,7 @@ export const RURAL_ROADS: readonly RuralRoadDef[] = [
     surface: 'asphalt',
     width: 6.5,
     speedLimit: 13,
-    nodes: ['r1', 'w1', 'r4'],
+    nodes: ['r1', 'w1', 'sw0', 'r4'],
     markings: true,
   },
   {
@@ -155,6 +176,70 @@ export const RURAL_ROADS: readonly RuralRoadDef[] = [
     nodes: ['l1', 'p1', 'p2'],
     markings: false,
   },
+  // Umland-Erweiterung (ab v9.8): Feldwege, Waldpfade für Motorrad/Quad, Schotter zum Steinbruch, Seerundweg.
+  {
+    id: 'feldweg',
+    name: 'Feldweg',
+    surface: 'gravel',
+    width: 4.2,
+    speedLimit: 7,
+    nodes: ['r4', 'fd1', 'fd2', 'fd3'],
+    markings: false,
+  },
+  {
+    id: 'saegeweg',
+    name: 'Sägewerksweg',
+    surface: 'gravel',
+    width: 4,
+    speedLimit: 7,
+    nodes: ['sw0', 'sw1'],
+    markings: false,
+  },
+  {
+    id: 'waldpfad',
+    name: 'Waldpfad',
+    surface: 'gravel',
+    width: 2.8,
+    speedLimit: 5,
+    nodes: ['fd3', 'wp1', 'wp2', 'wp3', 'wp4', 'wp5'],
+    markings: false,
+  },
+  {
+    id: 'quarry-weg',
+    name: 'Steinbruchweg',
+    surface: 'gravel',
+    width: 5,
+    speedLimit: 8,
+    nodes: ['j4', 'q1', 'q2', 'q3'],
+    markings: false,
+  },
+  {
+    id: 'seerundweg',
+    name: 'Seerundweg',
+    surface: 'gravel',
+    width: 3.2,
+    speedLimit: 6,
+    nodes: ['l1', 'srE', 'srS', 'srW', 'l1'],
+    markings: false,
+  },
+  {
+    id: 'stellplatzweg',
+    name: 'Stellplatzweg',
+    surface: 'gravel',
+    width: 4,
+    speedLimit: 6,
+    nodes: ['srW', 'cp1', 'cp2'],
+    markings: false,
+  },
+  {
+    id: 'tankstellen-weg',
+    name: 'Tankstellenweg',
+    surface: 'gravel',
+    width: 4,
+    speedLimit: 6,
+    nodes: ['as0', 'as1'],
+    markings: false,
+  },
 ];
 
 export interface RuralPadDef {
@@ -174,6 +259,11 @@ export const RURAL_PADS: readonly RuralPadDef[] = [
   { id: 'dorf-platz', x: -1108, z: -462, w: 20, d: 22, surface: 'gravel' },
   { id: 'see-parkplatz', x: -1240, z: -348, w: 16, d: 14, surface: 'gravel' },
   { id: 'kueste-parkplatz', x: -1330, z: 640, w: 22, d: 16, surface: 'gravel' },
+  { id: 'saegewerk-platz', x: -1055, z: 95, w: 22, d: 18, surface: 'gravel' },
+  { id: 'stellplatz', x: -1352, z: -335, w: 26, d: 20, surface: 'gravel' },
+  { id: 'tankstelle-alt', x: -1324, z: -20, w: 22, d: 16, surface: 'gravel' },
+  { id: 'waldhuette-platz', x: -972, z: 482, w: 14, d: 12, surface: 'gravel' },
+  { id: 'steinbruch-platz', x: -1415, z: 552, w: 32, d: 26, surface: 'gravel' },
 ];
 
 export interface RuralWalkwayDef {
@@ -568,6 +658,26 @@ export interface RuralTree {
 
 const TREE_SEED = 0x5eed1a;
 
+const COUNTRYSIDE_CLEARINGS: readonly { x: number; z: number; r: number }[] = [
+  { x: -1055, z: 95, r: 17 },
+  { x: -1058, z: 100, r: 13 },
+  { x: -1135, z: -752, r: 9 },
+  { x: -1100, z: -765, r: 8 },
+  { x: -1150, z: -778, r: 8 },
+  { x: -1162, z: -716, r: 8 },
+  { x: -1352, z: -335, r: 18 },
+  { x: -1324, z: -20, r: 14 },
+  { x: -972, z: 482, r: 14 },
+  { x: -1415, z: 552, r: 24 },
+];
+
+function isInCountrysideClearing(x: number, z: number): boolean {
+  for (const c of COUNTRYSIDE_CLEARINGS) {
+    if (Math.hypot(x - c.x, z - c.z) < c.r) return true;
+  }
+  return false;
+}
+
 function isNearBuilding(x: number, z: number, margin: number): boolean {
   for (const b of RURAL_BUILDINGS) {
     if (Math.abs(x - b.x) <= b.w / 2 + margin && Math.abs(z - b.z) <= b.d / 2 + margin) return true;
@@ -592,8 +702,9 @@ function buildTreeList(): RuralTree[] {
     if (inField(x, z, 2)) return;
     const lr = ((x - RURAL_LAKE.x) / (RURAL_LAKE.rx + 5)) ** 2 + ((z - RURAL_LAKE.z) / (RURAL_LAKE.rz + 5)) ** 2;
     if (lr < 1) return;
-    // Aussichtspunkt auf dem Hügel frei halten.
+    // Aussichtspunkt und neue Umland-Orte auf dem Hügel frei halten.
     if (Math.hypot(x - RURAL_HILL.x, z - RURAL_HILL.z) < 14) return;
+    if (isInCountrysideClearing(x, z)) return;
     const kind: RuralTree['kind'] = rng() < 0.62 ? 'pine' : 'leaf';
     trees.push({ x, z, kind, scale: 0.8 + rng() * 0.65 });
   };
