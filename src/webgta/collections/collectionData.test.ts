@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { SAVE_KEY, SaveManager, sanitizeSave, type StorageLike } from '../save/SaveManager.ts';
 import { INTERIOR_BY_ID } from '../gameplay/interiorData.ts';
-import { getBlockPlan, getGroundHeight, SIDEWALK_HEIGHT } from '../world/cityPlan.ts';
+import { blockIndexOfPoint, getBlockPlan, getGroundHeight, SIDEWALK_HEIGHT } from '../world/cityPlan.ts';
 import {
   COLLECTION_AREAS,
   COLLECTION_GROUPS,
@@ -52,7 +52,7 @@ function collectGroup(save: CollectionSave, group: CollectionGroupId): Collectio
   return next;
 }
 
-test('60 Objekte in 6 Gruppen zu 10, verteilt auf Stadt, Dächer, Tunnel, Berg, Strand und Gebäude', () => {
+test('60 Objekte in 6 Gruppen zu 10, verteilt auf Stadt, Tunnel, Berg, Strand und Gebäude', () => {
   assert.equal(COLLECTION_TOTAL, 60);
   assert.equal(COLLECTION_ITEMS.length, 60);
   assert.equal(COLLECTION_GROUPS.length, 6);
@@ -69,7 +69,7 @@ test('60 Objekte in 6 Gruppen zu 10, verteilt auf Stadt, Dächer, Tunnel, Berg, 
   const mountain = COLLECTION_ITEMS.filter((item) => item.kind === 'mountain');
   const beach = COLLECTION_ITEMS.filter((item) => item.kind === 'beach');
   const interior = COLLECTION_ITEMS.filter((item) => item.kind === 'interior');
-  assert.ok(roof.length >= 5, 'mindestens 5 Objekte auf Dächern');
+  assert.equal(roof.length, 0, 'keine unerreichbaren Dach-Objekte (v7.3: auf den Boden verlegt)');
   assert.ok(tunnel.length >= 2, 'Objekte im Bergtunnel');
   assert.ok(mountain.length >= 3, 'Objekte am Berg/an der Bergstraße');
   assert.ok(beach.length >= 5, 'Objekte am Strand/Hafenkai');
@@ -80,7 +80,7 @@ test('60 Objekte in 6 Gruppen zu 10, verteilt auf Stadt, Dächer, Tunnel, Berg, 
   }
 });
 
-test('Lage der Objekte ist gültig: Dächer über echten Gebäuden, Innenräume in den Raumgrenzen', () => {
+test('Lage der Objekte ist gültig: Boden frei von Gebäuden, Dächer über echten Gebäuden, Innenräume in den Raumgrenzen', () => {
   for (const item of COLLECTION_ITEMS) {
     assert.ok(item.name.length > 0 && item.place.length > 0);
     if (item.kind === 'roof') {
@@ -102,6 +102,13 @@ test('Lage der Objekte ist gültig: Dächer über echten Gebäuden, Innenräume 
       // Straßen/Gehwege/Strand: nicht auf dem Wasser (z <= 720) und in der Karte.
       assert.ok(item.x >= -800 && item.x <= 1240, `${item.id}: x in der Karte`);
       assert.ok(item.z >= -800 && item.z <= 720, `${item.id}: z in der Karte`);
+      // Kein Bodenobjekt in einem Gebäude (dort wäre es ohne Dachzugang/Helikopter unerreichbar).
+      const { bx, bz } = blockIndexOfPoint(item.x, item.z);
+      const plan = getBlockPlan(bx, bz);
+      for (const b of plan.buildings) {
+        const inside = Math.abs(item.x - b.x) < b.w / 2 + 0.5 && Math.abs(item.z - b.z) < b.d / 2 + 0.5;
+        assert.equal(inside, false, `${item.id}: liegt nicht in Gebäude ${b.key}`);
+      }
     }
   }
 });
@@ -125,10 +132,10 @@ test('Einsammeln: einmalig, unbekannte IDs werden ignoriert, Nähe/Drüberlaufen
   const groundY = getGroundHeight(ground.x, ground.z);
   assert.equal(canCollectItem(ground, { x: ground.x + 1, y: groundY, z: ground.z }, { radius: COLLECT_RADIUS_FOOT, groundHeight: getGroundHeight }), true);
   assert.equal(canCollectItem(ground, { x: ground.x + 8, y: groundY, z: ground.z }, { radius: COLLECT_RADIUS_FOOT, groundHeight: getGroundHeight }), false);
-  const roof = COLLECTION_ITEMS.find((item) => item.kind === 'roof')!;
-  const roofY = (roof.y ?? 0) - 1.0;
-  assert.equal(canCollectItem(roof, { x: roof.x, y: roofY, z: roof.z }, { radius: COLLECT_RADIUS_FOOT, groundHeight: getGroundHeight }), true);
-  assert.equal(canCollectItem(roof, { x: roof.x, y: getGroundHeight(roof.x, roof.z), z: roof.z }, { radius: COLLECT_RADIUS_FOOT, groundHeight: getGroundHeight }), false, 'Dachfund zählt nicht von unten');
+  // Höhentoleranz weiterhin für hoch gelegene Objekte (z. B. künftige Dach-Funde):
+  const elevated = { ...ground, roof: { bx: 8, bz: 4, index: 3 }, y: groundY + 6 };
+  assert.equal(canCollectItem(elevated, { x: elevated.x, y: elevated.y - 1.0, z: elevated.z }, { radius: COLLECT_RADIUS_FOOT, groundHeight: getGroundHeight }), true);
+  assert.equal(canCollectItem(elevated, { x: elevated.x, y: groundY, z: elevated.z }, { radius: COLLECT_RADIUS_FOOT, groundHeight: getGroundHeight }), false, 'hoch gelegenes Objekt zählt nicht von unten');
   // Innenraum zählt nur im richtigen Raum.
   const inside = COLLECTION_ITEMS.find((item) => item.interiorId === 'lobby')!;
   assert.equal(canCollectItem(inside, { x: inside.x, y: 0, z: inside.z }, { radius: COLLECT_RADIUS_FOOT, interiorId: 'lobby', groundHeight: getGroundHeight }), true);

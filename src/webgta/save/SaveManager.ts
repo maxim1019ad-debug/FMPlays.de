@@ -2,6 +2,7 @@ import { DEFAULT_SOUND_SETTINGS, sanitizeSoundSettings } from '../audio/soundsca
 import type { EventBus } from '../core/EventBus';
 import type { WeaponId, WebGtaEvents } from '../core/events';
 import {
+  PLAYER_TUNING,
   WEAPON_ORDER,
 } from '../player/playerConfig';
 import {
@@ -852,7 +853,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
       heading: 0,
       health: 100,
       armor: 0,
-      cash: 500,
+      cash: PLAYER_TUNING.startCash,
       stamina: 100,
       medkits: 0,
     },

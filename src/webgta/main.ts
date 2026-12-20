@@ -1243,6 +1243,16 @@ async function boot(): Promise<void> {
 
   const loop = new GameLoop();
   loop.maxFps = renderer.preset.maxFps;
+  // Kamera-Foto (v7.3): Ohne preserveDrawingBuffer ist das WebGL-Canvas nach dem Frame leer.
+  // Vor dem Auslesen im selben Task die Szene synchron neu zeichnen (Stadt oder Innenraum).
+  const renderSceneForCapture = (): void => {
+    const interiorScene = interiors?.isInside ? interiors.activeScene : null;
+    if (interiorScene) {
+      renderer.renderInterior(interiorScene, 0, elapsedSeconds);
+    } else {
+      renderer.render(0, elapsedSeconds);
+    }
+  };
   const perf = new PerfMeter();
   let ui: GameUi | null = null;
   let multiplayer: MultiplayerManager | null = null;
@@ -3125,6 +3135,8 @@ async function boot(): Promise<void> {
         out.height = Math.max(1, Math.round(height * scale));
         const ctx = out.getContext('2d');
         if (!ctx) return null;
+        // Foto-Fix (v7.3): direkt vor drawImage neu rendern, sonst ist das Bild schwarz.
+        renderSceneForCapture();
         ctx.drawImage(canvas, 0, 0, out.width, out.height);
         const dataUrl = out.toDataURL('image/jpeg', 0.55);
         // Sammlungen (v6.1): Foto-Motiv in der Nähe erkennen und ins Album eintragen.

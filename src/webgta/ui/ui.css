@@ -2880,9 +2880,11 @@
 /* Hochformat mit Touch: Nähe-Hinweise (Mission/Laden/Taxi) über Navi-Panel + Minimap,
    damit das Navi-Panel den Tap auf den Hinweis nicht abfängt. */
 @media (max-width: 720px) and (orientation: portrait) {
+  /* v7.3: Kopfzeile (Buttons links, Status rechts) bleibt frei; Mission/Tutorial/Erfolg darunter. */
   .wg-hud__topcenter {
-    top: calc(max(10px, env(safe-area-inset-top)) + 112px);
+    top: calc(max(10px, env(safe-area-inset-top)) + 168px);
     width: calc(100vw - 20px);
+    gap: 6px;
   }
   .wg-toasts {
     top: 34%;
@@ -3403,7 +3405,8 @@
   .wg-ls-bar,
   .wg-stunt-banner,
   .wg-interior-banner {
-    top: calc(max(10px, env(safe-area-inset-top)) + 168px) !important;
+    /* v7.3: unter Mission + Tutorial + Erfolgs-Hinweis, damit sich nichts überlappt. */
+    top: calc(max(10px, env(safe-area-inset-top)) + 382px) !important;
     width: calc(100vw - 20px) !important;
     max-width: calc(100vw - 20px) !important;
     padding: 6px 10px !important;
@@ -4313,5 +4316,13 @@
   .wg-save-panel .wg-save-transfer,
   .wg-save-panel .wg-active-slot-hint {
     grid-column: 1 / -1;
+  }
+}
+
+/* Sehr schmale Handys hochkant (z. B. 320 px): linke Knopfreihe schmaler, damit sie
+   nicht in das Status-Panel (Weste/Munition) ragt (v7.3). */
+@media (max-width: 359px) and (orientation: portrait) {
+  .wg-hud__topleft {
+    max-width: 154px;
   }
 }

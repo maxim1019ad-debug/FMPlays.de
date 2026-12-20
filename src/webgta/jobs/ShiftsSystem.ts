@@ -331,6 +331,7 @@ export class ShiftsSystem {
     maxOrders: number;
     km: number;
     basePay: number;
+    rankBonus: number;
     tipTotal: number;
   } | null {
     const info = this.engine.getActiveInfo();
@@ -348,6 +349,7 @@ export class ShiftsSystem {
       maxOrders: info.maxOrders,
       km: info.km,
       basePay: info.basePay,
+      rankBonus: info.rankBonus,
       tipTotal: info.tipTotal,
     };
   }
@@ -736,7 +738,7 @@ export class ShiftsSystem {
       info.holdNeed > 0 && info.target && info.holdSec > 0
         ? ` · warten ${Math.min(info.holdNeed, info.holdSec).toFixed(1)}/${info.holdNeed.toFixed(1)} s`
         : '';
-    const stageLine = `Auftrag ${Math.min(info.maxOrders, info.ordersDone + 1)}/${info.maxOrders} · ${info.rankLabel} · ${info.km.toFixed(1)} km · Lohn ${info.basePay + info.tipTotal} $ · Beenden im Handy → Missionen`;
+    const stageLine = `Auftrag ${Math.min(info.maxOrders, info.ordersDone + 1)}/${info.maxOrders} · ${info.rankLabel} · ${info.km.toFixed(1)} km · Lohn ${info.basePay + info.rankBonus + info.tipTotal} $ · Beenden im Handy → Missionen`;
     const key = `${info.id}|${info.orderLabel}|${info.stepIndex}|${info.ordersDone}|${info.message}|${holdPart}|${stageLine}|${Math.ceil(info.timeLeftSec)}`;
     if (!force && key === this.lastPanelKey) return;
     this.lastPanelKey = key;

@@ -45,6 +45,8 @@ export interface ShiftActiveInfo {
   maxOrders: number;
   km: number;
   basePay: number;
+  /** Bereits verdienter Rangbonus (Summe der Aufschläge je Auftrag). */
+  rankBonus: number;
   tipTotal: number;
   orderLabel: string;
   orderIndex: number;
@@ -68,6 +70,8 @@ interface ActiveShift {
   kmMeters: number;
   tipTotal: number;
   basePay: number;
+  /** Aufschlag durch den Rang je Auftrag (pay - order.pay), nicht doppelt in finish(). */
+  rankBonus: number;
   order: ShiftOrderTemplate;
   stepIndex: number;
   holdSec: number;
@@ -167,6 +171,7 @@ export class ShiftsEngine {
       kmMeters: 0,
       tipTotal: 0,
       basePay: 0,
+      rankBonus: 0,
       order,
       stepIndex: 0,
       holdSec: 0,
@@ -198,8 +203,7 @@ export class ShiftsEngine {
     const a = this.active!;
     this.active = null;
     const def = SHIFT_DEFS[a.id];
-    const mult = shiftPayMultiplier(a.rank);
-    const rankBonus = Math.round(a.basePay * (mult - 1));
+    const rankBonus = a.rankBonus;
     const total = a.basePay + rankBonus + a.tipTotal;
     const km = Math.round(a.kmMeters / 100) / 10;
     const prog = this.progress[a.id];
@@ -321,7 +325,9 @@ export class ShiftsEngine {
     const maxTip = Math.round(order.pay * 0.5);
     const tip = shiftTip(remaining, order.timeLimitSec, maxTip);
     const pay = Math.round(order.pay * shiftPayMultiplier(a.rank));
-    a.basePay += pay;
+    // Grundlohn roh summieren, Rangaufschlag getrennt: die Abrechnung addiert ihn nur einmal.
+    a.basePay += order.pay;
+    a.rankBonus += pay - order.pay;
     a.tipTotal += tip;
     a.ordersDone += 1;
     out.push({
@@ -391,6 +397,7 @@ export class ShiftsEngine {
       maxOrders: a.maxOrders,
       km: Math.round(a.kmMeters / 100) / 10,
       basePay: a.basePay,
+      rankBonus: a.rankBonus,
       tipTotal: a.tipTotal,
       orderLabel: a.order.label,
       orderIndex,

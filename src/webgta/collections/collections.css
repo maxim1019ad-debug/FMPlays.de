@@ -40,6 +40,27 @@
   }
 }
 
+/* Hochformat (v7.3): Zähler unter die linke Knopfreihe; Missionsbanner beginnt darunter.
+   Der Touch-Modus sitzt auf .wg-ui-root, daher greift :has() am App-Container. */
+@media (max-width: 720px) and (orientation: portrait) {
+  .wg-collections-hud,
+  .webgta-app:has(.wg-touch-mode) .wg-collections-hud {
+    top: calc(max(10px, env(safe-area-inset-top)) + 100px) !important;
+    left: max(10px, env(safe-area-inset-left)) !important;
+    right: auto !important;
+    font-size: 10px;
+    padding: 3px 8px;
+  }
+}
+
+@media (max-width: 359px) and (orientation: portrait) {
+  .wg-collections-hud,
+  .webgta-app:has(.wg-touch-mode) .wg-collections-hud {
+    font-size: 9px;
+    padding: 2px 6px;
+  }
+}
+
 /* Einsammel-Hinweis (E / AKTION) */
 .wg-collections-hint {
   position: fixed;

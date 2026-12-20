@@ -181,7 +181,7 @@ test('v2-Spielstand mit Story wird geladen; unbekannte Version startet weiterhin
   oldStorage.setItem(SAVE_KEY, JSON.stringify({ version: 99, player: { cash: 5 } }));
   const old = new SaveManager({ storage: oldStorage, browserTimer: false });
   assert.equal(old.status, 'version');
-  assert.equal(old.state.player.cash, 500);
+  assert.equal(old.state.player.cash, 300);
 });
 
 test('v2.9-Spielstand (Kapitel 1-3, altes Story-Feld) lädt weiter und bekommt Kapitel-4-6-Felder additiv', () => {

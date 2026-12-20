@@ -25,8 +25,8 @@ test('Hochformat: Nähe-Hinweise stehen über Navi-Panel und Minimap (kein Tap-A
   }
   // Touch-Stapel unten links: 12 + 120 (Joystick-Freiraum) + 104 (kleinere Minimap) + 6 + 96 (Navi) + 12.
   assert.match(block, /bottom:\s*calc\(max\(12px, env\(safe-area-inset-bottom\)\) \+ 120px \+ 104px \+ 6px \+ 96px \+ 12px\)/);
-  // Hochformat: Missions-Banner unter der oberen Leiste, volle Breite, kompakt.
-  assert.match(block, /\.wg-hud__topcenter\s*\{[^}]*top:\s*calc\(max\(10px, env\(safe-area-inset-top\)\) \+ 112px\)/);
+  // Hochformat: Missions-Banner unter der oberen Leiste (v7.3: Kopfzeile + Sammlungs-Zähler frei), volle Breite, kompakt.
+  assert.match(block, /\.wg-hud__topcenter\s*\{[^}]*top:\s*calc\(max\(10px, env\(safe-area-inset-top\)\) \+ 168px\)/);
   assert.match(block, /\.wg-hud__topcenter\s*\{[^}]*width:\s*calc\(100vw - 20px\)/);
 });
 

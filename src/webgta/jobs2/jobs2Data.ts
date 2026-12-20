@@ -59,7 +59,7 @@ export interface Jobs2Def {
   contactName: string;
   contactRole: string;
   start: Jobs2StartDef;
-  /** Grundlohn auf Stufe 1. */
+  /** Garantierte Mindestauszahlung auf Stufe 1 (Basis + feste Boni, ohne Zeit-/Glück-Boni). */
   baseReward: number;
   rewardLabel: string;
   color: number;
@@ -112,8 +112,8 @@ export const JOBS2_DEFS: Readonly<Record<Jobs2JobId, Jobs2Def>> = {
     contactName: 'Zentrale Lindenallee',
     contactRole: 'Fahrdienst-Vermittlung',
     start: JOBS2_STARTS.fahrdienst,
-    baseReward: 280,
-    rewardLabel: 'ab $280',
+    baseReward: 265,
+    rewardLabel: 'ab $265',
     color: 0x35e8c9,
     accent: '#35e8c9',
   },
@@ -127,8 +127,8 @@ export const JOBS2_DEFS: Readonly<Record<Jobs2JobId, Jobs2Def>> = {
     contactName: 'Rettungswache Lagune',
     contactRole: 'Leitstelle 112',
     start: JOBS2_STARTS.rettung,
-    baseReward: 220,
-    rewardLabel: 'ab $220',
+    baseReward: 200,
+    rewardLabel: 'ab $200',
     color: 0xff5d6c,
     accent: '#ff5d6c',
   },
@@ -142,8 +142,8 @@ export const JOBS2_DEFS: Readonly<Record<Jobs2JobId, Jobs2Def>> = {
     contactName: 'Feuerwache Lagune',
     contactRole: 'Einsatzleitung 112',
     start: JOBS2_STARTS.feuerwehr,
-    baseReward: 260,
-    rewardLabel: 'ab $260',
+    baseReward: 180,
+    rewardLabel: 'ab $180',
     color: 0xff8a3d,
     accent: '#ff8a3d',
   },
@@ -157,8 +157,8 @@ export const JOBS2_DEFS: Readonly<Record<Jobs2JobId, Jobs2Def>> = {
     contactName: 'Fischerhütte Kiefernsee',
     contactRole: 'Fischerei Brandl',
     start: JOBS2_STARTS.fischer,
-    baseReward: 210,
-    rewardLabel: 'ab $210',
+    baseReward: 240,
+    rewardLabel: 'ab $240',
     color: 0x5cc8ff,
     accent: '#5cc8ff',
   },

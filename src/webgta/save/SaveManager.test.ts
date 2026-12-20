@@ -47,7 +47,7 @@ test('Startwerte enthalten alle Felder des Speicherformats', () => {
     assert.ok(key in save, `Feld ${key} fehlt`);
   }
   assert.equal(save.player.health, 100);
-  assert.equal(save.player.cash, 500);
+  assert.equal(save.player.cash, 300);
   assert.equal(save.weapons.active, 'fists');
   assert.equal(save.wanted.level, 0);
   assert.equal(save.time.day, 1);
@@ -165,14 +165,14 @@ test('Defektes JSON und unbekannte Version starten sauber neu', () => {
   const corrupt = new SaveManager({ storage: corruptStorage, browserTimer: false });
   assert.equal(corrupt.status, 'corrupt');
   assert.equal(corrupt.hasSave(), false);
-  assert.equal(corrupt.state.player.cash, 500);
+  assert.equal(corrupt.state.player.cash, 300);
   assert.equal(corruptStorage.getItem(SAVE_KEY), null);
 
   const oldStorage = new MemoryStorage();
   oldStorage.setItem(SAVE_KEY, JSON.stringify({ version: 42, player: { cash: 999999 } }));
   const old = new SaveManager({ storage: oldStorage, browserTimer: false });
   assert.equal(old.status, 'version');
-  assert.equal(old.state.player.cash, 500);
+  assert.equal(old.state.player.cash, 300);
   assert.equal(oldStorage.getItem(SAVE_KEY), null);
 });
 
@@ -442,7 +442,7 @@ test('resetProgress löscht Fortschritt, behält aber Einstellungen', () => {
   manager.updatePlayer({ cash: 5000 });
   manager.updateMissions({ completed: ['m1'] });
   manager.resetProgress();
-  assert.equal(manager.state.player.cash, 500);
+  assert.equal(manager.state.player.cash, 300);
   assert.deepEqual(manager.state.missions.completed, []);
   assert.equal(manager.state.settings.preset, 'low');
   assert.equal(manager.state.settings.volume, 0.25);

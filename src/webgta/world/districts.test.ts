@@ -220,6 +220,17 @@ test('Navi erreicht Ziele in allen neuen Stadtteilen über neue Straßen', () =>
   }
 });
 
+test('Stadt-Innenräume: Türen und Ausgänge liegen auf begehbarem Boden, nicht auf der Fahrbahn (v7.3)', () => {
+  for (const def of INTERIORS) {
+    if (def.district.startsWith('Land')) continue; // Landgebäude: eigene Prüfung in ruralPlan.test.ts
+    assert.equal(isOnRoad(def.doorX, def.doorZ), false, `${def.id}: Tür nicht auf der Fahrbahn`);
+    assert.ok(getGroundHeight(def.doorX, def.doorZ) > 0.01, `${def.id}: Tür auf begehbarem Boden`);
+    const exit = doorExitPosition(def);
+    assert.equal(isOnRoad(exit.x, exit.z), false, `${def.id}: Ausgang nicht auf der Fahrbahn`);
+    assert.ok(getGroundHeight(exit.x, exit.z) > 0.01, `${def.id}: Ausgang auf begehbarem Boden`);
+  }
+});
+
 test('Neue Innenräume: 5 begehbare Orte mit Türen auf dem Gehweg, freiem Ausgang und NPC-Dialogen', () => {
   for (const id of NEW_INTERIORS) {
     const def = INTERIORS.find((i) => i.id === id);

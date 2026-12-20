@@ -482,7 +482,7 @@ export const INTERIORS: readonly InteriorDef[] = [
     shortName: 'Möbel',
     district: 'Eisenkai',
     doorX: -234,
-    doorZ: 240,
+    doorZ: 252,
     doorYaw: Math.PI / 2,
     radius: 3.4,
     color: 0xffb36b,
