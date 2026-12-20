@@ -60,6 +60,17 @@ import { CityLifeSystem } from './citylife/CityLifeSystem';
 import { StreetLifeSystem } from './streetlife/StreetLifeSystem';
 import { GangsSystem, type GangMapMarker } from './gangs/GangsSystem';
 import { HeistsSystem, type HeistMapMarker } from './heists/HeistsSystem';
+import { HEIST_DEFS, HEIST_IDS, heistCooldownDaysLeft } from './heists/heistData';
+import {
+  dailyDiscountPct,
+  markDailyFlag,
+  recordDailyEvent,
+  syncDailyTasks,
+  type DailyEligibility,
+  type DailyEvent,
+  type DailyEventKind,
+  type DailyTasksSave,
+} from './daily/dailyTasks';
 import { AuctionSystem } from './auction/AuctionSystem';
 import { WorkshopBusinessSystem } from './workshopBusiness/WorkshopBusinessSystem';
 import {
@@ -1015,6 +1026,145 @@ async function boot(): Promise<void> {
   let elapsedSeconds = 0;
   /** Aktueller Spieltag (1 Spieltag = 1200 s). */
   const currentDay = (): number => Math.floor(elapsedSeconds / 1200) + 1;
+
+  // ---------------------------------------------------------------- Tagesaufgaben (v9.0)
+  let dailyPollTimer = 0;
+  let dailyBikePendingM = 0;
+  let dailyBaseline = { fishCaught: 0, jobTotal: 0, raceWins: 0 };
+  let lastMpActivityKey = '';
+
+  const dailyJobTotal = (): number => {
+    let total = 0;
+    for (const value of Object.values(save.state.jobs.completed)) {
+      if (typeof value === 'number' && value > 0) total += value;
+    }
+    for (const job of Object.values(save.state.jobs2.jobs)) total += Math.max(0, Math.round(job?.completed ?? 0));
+    for (const job of Object.values(save.state.shifts.jobs)) total += Math.max(0, Math.round(job?.shifts ?? 0));
+    return total;
+  };
+  const dailyRaceWins = (): number => {
+    let total = 0;
+    for (const value of Object.values(save.state.races.wins)) {
+      if (typeof value === 'number' && value > 0) total += value;
+    }
+    return total;
+  };
+  const resetDailyTracking = (): void => {
+    dailyPollTimer = 0;
+    dailyBikePendingM = 0;
+    lastMpActivityKey = '';
+    dailyBaseline = {
+      fishCaught: Math.max(0, Math.round(save.state.leisure.fishCaught ?? 0)),
+      jobTotal: dailyJobTotal(),
+      raceWins: dailyRaceWins(),
+    };
+  };
+  const dailyHasMotorcycle = (): boolean => {
+    if (save.state.garage.owned.some((id) => VEHICLE_SPECS[id]?.category === 'bike')) return true;
+    for (const list of Object.values(save.state.garages.stored)) {
+      if (list.some((entry) => entry && VEHICLE_SPECS[entry.specId]?.category === 'bike')) return true;
+    }
+    return false;
+  };
+  const dailyEligibility = (day: number): DailyEligibility => {
+    const flags = save.state.dailyTasks.flags;
+    const heistAvailable = HEIST_IDS.some((id) => heistCooldownDaysLeft(save.state.heists, id, day) === 0);
+    return {
+      heistReady: (flags.heistTableKnown || save.state.heists.totalCompleted > 0) && heistAvailable,
+      rod: save.state.leisure.rodOwned === true,
+      motorcycle: dailyHasMotorcycle(),
+      multiplayer: flags.playedMultiplayer === true,
+    };
+  };
+  const applyDailyEvents = (events: DailyEvent[]): void => {
+    const parts: string[] = [];
+    let cashTotal = 0;
+    for (const ev of events) {
+      if (ev.type === 'cash') {
+        if (ev.amount > 0) {
+          player.controller.addCash(ev.amount);
+          save.updatePlayer({ cash: player.controller.cash });
+          bus.emit('onCashTransaction', { label: ev.label, amount: ev.amount, kind: 'reward' });
+          cashTotal += ev.amount;
+        }
+      } else if (ev.type === 'achievement') {
+        if (save.setAchievement(ev.id)) parts.push(`Erfolg „${ev.title}“`);
+      } else if (ev.type === 'discount') {
+        parts.push(`Rabattmarke ${ev.pct} % bis Spieltag ${ev.untilDay}`);
+      } else if (ev.type === 'taskDone') {
+        parts.push(`${ev.title} erledigt (${ev.rewardText})`);
+      } else if (ev.type === 'dayComplete') {
+        parts.push(`Alle 3 erledigt · Serie ${ev.streak} · +${ev.bonusCash + ev.streakCash} $`);
+      } else if (ev.type === 'weekly') {
+        parts.push(`Wochenziel erreicht (+${ev.cash} $)`);
+      }
+    }
+    if (parts.length > 0) {
+      bus.emit('onNotification', {
+        text: `Tagesaufgaben: ${parts.join(' · ')}`,
+        tone: 'success',
+        durationMs: 4800,
+      });
+    }
+    if (cashTotal > 0) audio.playPickup();
+  };
+  const commitDaily = (result: { save: DailyTasksSave; changed: boolean; events: DailyEvent[] }): void => {
+    if (!result.changed) return;
+    save.updateDailyTasks(result.save);
+    applyDailyEvents(result.events);
+    ui?.phoneUi?.refresh();
+    save.save('auto');
+  };
+  const dailySync = (day = currentDay()): void => {
+    commitDaily(syncDailyTasks(save.state.dailyTasks, { day, eligibility: dailyEligibility(day) }));
+  };
+  const markDaily = (flag: 'heistTableKnown' | 'playedMultiplayer'): void => {
+    const res = markDailyFlag(save.state.dailyTasks, flag);
+    if (!res.changed) return;
+    save.updateDailyTasks(res.save);
+    ui?.phoneUi?.refresh();
+  };
+  const dailyRecord = (kind: DailyEventKind, amount = 1): void => {
+    const day = currentDay();
+    dailySync(day);
+    commitDaily(recordDailyEvent(save.state.dailyTasks, { day, kind, amount }));
+  };
+  const dailyPoll = (): void => {
+    const day = currentDay();
+    dailySync(day);
+    // Planungstisch entdeckt? (Heist-Aufgaben nur, wenn der Tisch bekannt ist)
+    if (!save.state.dailyTasks.flags.heistTableKnown) {
+      const active = vehicles.manager.active;
+      const px = active && !active.physics.destroyed ? active.physics.x : player.controller.position.x;
+      const pz = active && !active.physics.destroyed ? active.physics.z : player.controller.position.z;
+      for (const id of HEIST_IDS) {
+        const table = HEIST_DEFS[id].table;
+        if (Math.hypot(px - table.x, pz - table.z) <= 10) {
+          markDaily('heistTableKnown');
+          break;
+        }
+      }
+    }
+    // Fischerfolge
+    const fish = Math.max(0, Math.round(save.state.leisure.fishCaught ?? 0));
+    if (fish > dailyBaseline.fishCaught) dailyRecord('fish', fish - dailyBaseline.fishCaught);
+    dailyBaseline.fishCaught = fish;
+    // Jobs/Schichten
+    const jobTotal = dailyJobTotal();
+    if (jobTotal > dailyBaseline.jobTotal) dailyRecord('job', jobTotal - dailyBaseline.jobTotal);
+    dailyBaseline.jobTotal = jobTotal;
+    // Rennsiege
+    const wins = dailyRaceWins();
+    if (wins > dailyBaseline.raceWins) dailyRecord('raceWin', wins - dailyBaseline.raceWins);
+    dailyBaseline.raceWins = wins;
+    // Motorrad-Meter (ganze Meter sammeln)
+    if (dailyBikePendingM >= 1) {
+      const whole = Math.floor(dailyBikePendingM);
+      dailyBikePendingM -= whole;
+      dailyRecord('bikeMeters', whole);
+    }
+  };
+  resetDailyTracking();
   let lastEmittedHour = Math.floor(hours);
   let lastEmittedPhase = dayState.phase;
   let hudAccumulator = 0;
@@ -1407,6 +1557,23 @@ async function boot(): Promise<void> {
       }
       // 1-4 sind für Waffen reserviert; Pause öffnet das Pausenmenü (GameUi).
       vehicles.fixedUpdate(dt);
+      // Tagesaufgaben (v9.0): Motorrad-Kilometer sammeln und periodisch Fortschritt prüfen.
+      {
+        const dailyCar = vehicles.manager.active;
+        if (
+          dailyCar &&
+          !dailyCar.physics.destroyed &&
+          dailyCar.physics.spec.category === 'bike' &&
+          Math.abs(dailyCar.physics.speed) > 0.5
+        ) {
+          dailyBikePendingM += Math.abs(dailyCar.physics.speed) * dt;
+        }
+        dailyPollTimer -= dt;
+        if (dailyPollTimer <= 0) {
+          dailyPollTimer = 0.5;
+          dailyPoll();
+        }
+      }
       // Straßenrennen (v6.2): KI-Fahrer und Checkpoint-Prüfung nach dem Fahrzeug-Physikschritt.
       races?.fixedUpdate(dt);
       airwater?.fixedUpdate(dt);
@@ -1436,6 +1603,7 @@ async function boot(): Promise<void> {
             if (towed) {
               player.controller.addCash(towed.reward);
               bus.emit('onCashTransaction', { label: `Abschleppen: ${towed.label}`, amount: towed.reward, kind: 'reward' });
+              dailyRecord('tow', 1);
               bus.emit('onNotification', {
                 text: `Pannenfahrzeug abgeschleppt (+${towed.reward} $)`,
                 tone: 'success',
@@ -2247,12 +2415,15 @@ async function boot(): Promise<void> {
 
   const resetToNewGameState = (): void => {
     resetTutorialTracking();
+    resetDailyTracking();
     prison?.forceClose();
     appearance?.closePanel();
     interiors?.forceLeave();
     leaveVehicle();
     resetStartCar();
     const fresh = createDefaultSave();
+    save.updateDailyTasks(fresh.dailyTasks);
+    resetDailyTracking();
     applyOutfit('klassik');
     player.controller.teleport(spawnPoint.x, spawnGround, spawnPoint.z, spawnPoint.yaw);
     player.camera.setYaw(spawnPoint.yaw);
@@ -2424,6 +2595,8 @@ async function boot(): Promise<void> {
     military?.syncFromSave();
     // Gespeichertes Gefängnis (justice.prison) wiederherstellen – additiv, alte Saves haben nichts.
     prison?.restoreFromSave();
+    // Tagesaufgaben: Zählerstände auf den geladenen Stand setzen.
+    resetDailyTracking();
   };
 
   // ---------------------------------------------------------------- In-Game-Handy (v2.1)
@@ -3647,6 +3820,18 @@ async function boot(): Promise<void> {
     onViewChange: (view) => {
       ui?.handleMultiplayerView(view);
       career?.handleMultiplayerView(view);
+      // Tagesaufgabe „Guter Freund“: gemeinsame Aktivität mit mindestens einem anderen Spieler.
+      const activity = view.activity;
+      if (activity && activity.phase === 'finished' && activity.participants.length >= 2) {
+        const key = `${activity.kind}:${activity.startedAt}:${activity.updatedAt}`;
+        if (key !== lastMpActivityKey) {
+          lastMpActivityKey = key;
+          if (activity.participants.some((p) => p.id === view.selfId)) {
+            markDaily('playedMultiplayer');
+            dailyRecord('favor', 1);
+          }
+        }
+      }
     },
     getCameraPosition: () => renderer.camera.position,
     isHornActive: () => input.isDown('horn'),
@@ -3804,6 +3989,8 @@ async function boot(): Promise<void> {
     root: appElement,
     // Die 3 Läden sind jetzt begehbare Gebäude: Panels öffnen an der Theke im Innenraum.
     doorMode: true,
+    // Aktive Rabattmarke aus den Tagesaufgaben (v9.0).
+    getDiscountPct: () => dailyDiscountPct(save.state.dailyTasks, currentDay()),
   });
 
   // Autohaus "Autohaus Neon Bay" (Herr Brandt): Ausstellung + Kaufen/Verkaufen.
@@ -4170,6 +4357,8 @@ async function boot(): Promise<void> {
         lastPlayed: id,
         lastCompletedDay: { ...(prev.lastCompletedDay ?? {}), [id]: currentDay() },
       });
+      dailyRecord('sideMission', 1);
+      if (id === 'abschleppen' || id === 'pannenhilfe') dailyRecord('tow', 1);
       save.save('mission');
       ui?.phoneUi?.refresh();
     },
@@ -5250,6 +5439,10 @@ async function boot(): Promise<void> {
       heistMapTarget = active ? { x, z, color } : null;
       pushSharedTarget();
     },
+    onCompleted: (_id, result) => {
+      markDaily('heistTableKnown');
+      if (result.clean) dailyRecord('heistClean', 1);
+    },
     onPhoneRefresh: () => ui?.phoneUi?.refresh(),
   });
 
@@ -6038,6 +6231,17 @@ async function boot(): Promise<void> {
       clearSlot: (index: number) => appearance?.clearSlot(index),
     },
     wanted: () => police.wanted,
+    daily: {
+      state: () => save.state.dailyTasks,
+      sync: () => {
+        dailySync(currentDay());
+        return save.state.dailyTasks;
+      },
+      record: (kind: DailyEventKind, amount = 1) => {
+        dailyRecord(kind, amount);
+        return save.state.dailyTasks;
+      },
+    },
     getWorldState: () => world.getState(),
     // Debug/Performance: Meshes und Dreiecke je Szenen-Gruppe (nur sichtbare Zweige) – zeigt, welche Systeme Draw Calls kosten.
     sceneStats: (top = 25) => {

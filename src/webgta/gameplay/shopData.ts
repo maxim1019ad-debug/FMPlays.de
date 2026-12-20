@@ -197,6 +197,8 @@ export interface ShopContext {
   equipment?: readonly EquipmentId[];
   /** Waffen-Upgrades (optional). */
   upgrades?: Partial<Record<WeaponId, readonly WeaponUpgradeId[]>>;
+  /** Aktiver Tagesaufgaben-Rabatt in Prozent (optional, ab v9.0). */
+  discountPct?: number;
 }
 
 export interface ShopOption {
@@ -246,7 +248,7 @@ function ammoOptionFor(weaponId: WeaponId, ctx: ShopContext, id: ShopOptionId, l
   };
 }
 
-export function getShopOptions(shopId: ShopId, ctx: ShopContext): ShopOption[] {
+function buildShopOptions(shopId: ShopId, ctx: ShopContext): ShopOption[] {
   const options: ShopOption[] = [];
   if (shopId === 'workshop') {
     const vehicle = ctx.vehicle;
@@ -477,6 +479,33 @@ export function getShopOptions(shopId: ShopId, ctx: ShopContext): ShopOption[] {
     });
   }
   return options;
+}
+
+/** Preis nach Rabatt (auf ganze $ gerundet, mindestens 1 $). */
+export function discountedShopPrice(price: number, discountPct?: number): number {
+  if (!Number.isFinite(price) || price <= 0) return price;
+  const pct = Number.isFinite(discountPct) ? Math.max(0, Math.min(50, discountPct ?? 0)) : 0;
+  if (pct <= 0) return price;
+  return Math.max(1, Math.round(price * (1 - pct / 100)));
+}
+
+/**
+ * Läden-Optionen mit aktivem Tagesaufgaben-Rabatt (v9.0): Preis und Text zeigen den
+ * reduzierten Betrag; ohne Rabatt bleibt alles unverändert.
+ */
+export function getShopOptions(shopId: ShopId, ctx: ShopContext): ShopOption[] {
+  const options = buildShopOptions(shopId, ctx);
+  const pct = ctx.discountPct ?? 0;
+  if (!Number.isFinite(pct) || pct <= 0) return options;
+  return options.map((option) => {
+    const price = discountedShopPrice(option.price, pct);
+    if (price === option.price) return option;
+    return {
+      ...option,
+      price,
+      detail: option.detail.split(`(${option.price} $)`).join(`(${price} $)`),
+    };
+  });
 }
 
 export interface PurchaseEffect {

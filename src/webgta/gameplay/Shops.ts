@@ -62,6 +62,8 @@ export interface ShopsOptions {
    * Dann entfallen die alten Außen-Marker; die Panels öffnen über openShop() an der Theke.
    */
   doorMode?: boolean;
+  /** Aktiver Rabatt in Prozent aus Tagesaufgaben (v9.0, 0 = keiner). */
+  getDiscountPct?: () => number;
 }
 
 interface ShopMarker {
@@ -144,6 +146,7 @@ export class Shops {
   private readonly police: PoliceSystem;
   private readonly save: SaveManager;
   private readonly world: World;
+  private readonly getDiscountPct: () => number;
 
   private readonly markers: ShopMarker[] = [];
   private readonly ringGeometry: THREE.TorusGeometry;
@@ -256,6 +259,7 @@ export class Shops {
     this.police = options.police;
     this.save = options.save;
     this.world = options.world;
+    this.getDiscountPct = options.getDiscountPct ?? (() => 0);
     this.doorMode = options.doorMode === true;
 
     this.ringGeometry = new THREE.TorusGeometry(2.4, 0.16, 8, 36);
@@ -717,6 +721,7 @@ export class Shops {
       armor: this.player.controller.armor,
       equipment: [...this.save.state.equipment.owned],
       upgrades: { ...this.save.state.equipment.upgrades },
+      discountPct: Math.max(0, Math.min(50, this.getDiscountPct())),
     };
   }
 

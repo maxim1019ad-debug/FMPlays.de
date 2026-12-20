@@ -144,6 +144,11 @@ import {
   type SideMissionsSave,
 } from '../sidemissions/sideMissionsData';
 import {
+  createDefaultDailyTasksSave,
+  sanitizeDailyTasksSave,
+  type DailyTasksSave,
+} from '../daily/dailyTasks';
+import {
   createDefaultBusinessSave,
   sanitizeBusinessSave,
   type BusinessSave,
@@ -654,6 +659,8 @@ export interface GameSave {
   minigames: MinigamesSave;
   /** Wiederholbare Nebenmissionen (additiv, ab v5.1, SAVE_VERSION 3): Zähler je Auftrag. */
   sideMissions: SideMissionsSave;
+  /** Tagesaufgaben, Serie, Wochenziel, Rabattmarke (additiv, ab v9.0). */
+  dailyTasks: DailyTasksSave;
   /** Eigene Firmen (additiv, ab v5.4): 6 kaufbare Betriebe, Ausbau, offene Einnahmen, Aufgaben. */
   businesses: BusinessSave;
   /** Schießstand (additiv, ab v5.7): Bestzeit, beste Trefferquote, Übungen, verdientes Geld. */
@@ -1058,6 +1065,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     gangs: createDefaultGangSave(),
     minigames: createDefaultMinigamesSave(),
     sideMissions: createDefaultSideMissionsSave(),
+    dailyTasks: createDefaultDailyTasksSave(),
     businesses: createDefaultBusinessSave(),
     shootingRange: createDefaultShootingRangeSave(),
     tutorial: createDefaultTutorialSave(),
@@ -1436,6 +1444,8 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const leisure: LeisureSave = sanitizeLeisureSave(root.leisure);
   // Industriegebiet Ost (additiv, ab v8.8): alte Spielstände starten mit leeren Zählern.
   const industrie: IndustrySave = sanitizeIndustrySave(root.industrie);
+  // Tagesaufgaben (additiv, ab v9.1): alte Spielstände starten mit leeren Standardwerten.
+  const dailyTasks: DailyTasksSave = sanitizeDailyTasksSave(root.dailyTasks);
 
   // Unbekannte Felder aus dem Spielstand erhalten (Pflicht-Migration / Vorwärtskompatibilität).
   return {
@@ -1477,6 +1487,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
     gangs,
     minigames,
     sideMissions,
+    dailyTasks,
     businesses,
     shootingRange,
     tutorial,
@@ -2087,6 +2098,7 @@ export class SaveManager {
     this.current.industrie = createDefaultIndustrySave();
     this.current.minigames = createDefaultMinigamesSave();
     this.current.sideMissions = createDefaultSideMissionsSave();
+    this.current.dailyTasks = createDefaultDailyTasksSave();
     this.current.businesses = createDefaultBusinessSave();
     this.current.shootingRange = createDefaultShootingRangeSave();
     this.current.career = createDefaultCareerSave();
@@ -2286,6 +2298,11 @@ export class SaveManager {
   /** Aktualisiert die wiederholbaren Nebenmissionen additiv. */
   updateSideMissions(sideMissions: SideMissionsSave): void {
     this.current.sideMissions = sanitizeSideMissionsSave(sideMissions);
+  }
+
+  /** Aktualisiert Tagesaufgaben, Serie, Wochenziel und Rabattmarke additiv (ab v9.0). */
+  updateDailyTasks(dailyTasks: DailyTasksSave): void {
+    this.current.dailyTasks = sanitizeDailyTasksSave(dailyTasks);
   }
 
   /** Übernimmt den Story-Zustand (wird nur an Beat-Grenzen aufgerufen). */

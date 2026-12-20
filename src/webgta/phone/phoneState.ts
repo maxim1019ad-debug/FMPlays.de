@@ -28,7 +28,8 @@ export type PhoneAppId =
   | 'wardrobe'
   | 'career'
   | 'album'
-  | 'advent';
+  | 'advent'
+  | 'daily';
 
 export interface PhoneAppDef {
   id: PhoneAppId;
@@ -57,6 +58,7 @@ export const PHONE_APPS: readonly PhoneAppDef[] = [
   { id: 'career', label: 'Statistik', hint: 'Erfolge & Zahlen', icon: '▦', accent: '#ffd23f' },
   { id: 'album', label: 'Album', hint: 'Sammlung & Fotos', icon: '◈', accent: '#ffb347' },
   { id: 'advent', label: 'Adventskalender', hint: '24 Türchen', icon: '🎄', accent: '#ff5a4a' },
+  { id: 'daily', label: 'Tagesaufgaben', hint: '3 Aufgaben täglich', icon: '✓', accent: '#7dffb2' },
 ];
 
 export type PhoneMessageFrom = 'contact' | 'player' | 'system';

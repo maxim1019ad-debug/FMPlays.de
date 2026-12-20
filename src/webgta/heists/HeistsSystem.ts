@@ -89,6 +89,8 @@ export interface HeistsSystemOptions {
   onMapMarkers: (markers: readonly HeistMapMarker[]) => void;
   onMapTarget: (x: number, z: number, active: boolean, color?: string) => void;
   onPhoneRefresh: () => void;
+  /** Erfolgreich abgeschlossener Heist (additiv, v9.0: Tagesaufgaben). */
+  onCompleted?: (id: HeistId, result: HeistResult) => void;
 }
 
 interface GuardRuntime {
@@ -145,6 +147,7 @@ export class HeistsSystem {
   private readonly onMapMarkers: (markers: readonly HeistMapMarker[]) => void;
   private readonly onMapTarget: (x: number, z: number, active: boolean, color?: string) => void;
   private readonly onPhoneRefresh: () => void;
+  private readonly onCompleted?: (id: HeistId, result: HeistResult) => void;
 
   private session: HeistSession | null = null;
   private sessionDef: HeistDef | null = null;
@@ -214,6 +217,7 @@ export class HeistsSystem {
     this.onMapMarkers = options.onMapMarkers;
     this.onMapTarget = options.onMapTarget;
     this.onPhoneRefresh = options.onPhoneRefresh;
+    this.onCompleted = options.onCompleted;
 
     // Geteilte Geometrien/Materialien (sparsam für Handy-FPS).
     this.bodyGeo = new THREE.CapsuleGeometry(0.34, 0.62, 4, 8);
@@ -1113,6 +1117,11 @@ export class HeistsSystem {
     }
     this.appliedHeat = 0;
     this.save.save('auto');
+    try {
+      this.onCompleted?.(def.id, result);
+    } catch {
+      // Tagesaufgaben dürfen den Heist-Abschluss nicht abbrechen.
+    }
     const wantedText = result.clean
       ? 'Sauberer Weg – keine Sterne.'
       : `Fahndung ${result.heat}/100 (${formatStars(result.stars)}).`;

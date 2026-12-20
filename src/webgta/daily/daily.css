@@ -1,0 +1,160 @@
+/* Handy-App „Tagesaufgaben“ (v9.0) */
+.wg-daily {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 8px;
+}
+
+.wg-daily-card,
+.wg-daily-task {
+  border: 1px solid rgba(125, 255, 178, 0.22);
+  border-radius: 12px;
+  background: rgba(12, 22, 34, 0.72);
+  padding: 10px 12px;
+}
+
+.wg-daily-head__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wg-daily-section-title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #7dffb2;
+}
+
+.wg-daily-pill {
+  flex: 0 0 auto;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #08131c;
+  background: #7dffb2;
+}
+
+.wg-daily-meta {
+  margin: 5px 0 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #c7d6e6;
+}
+
+.wg-daily-tasks {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.wg-daily-task.is-done,
+.wg-daily-card.is-done {
+  border-color: rgba(125, 255, 178, 0.65);
+  background: rgba(24, 54, 42, 0.72);
+}
+
+.wg-daily-task__top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.wg-daily-check {
+  flex: 0 0 auto;
+  width: 18px;
+  text-align: center;
+  font-size: 15px;
+  color: #7dffb2;
+}
+
+.wg-daily-task__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  color: #f2f7ff;
+}
+
+.wg-daily-task__progress {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: #9fb4d0;
+}
+
+.wg-daily-task__desc {
+  margin: 4px 0 7px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: #c7d6e6;
+}
+
+.wg-daily-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.wg-daily-bar__fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #4be3ff, #7dffb2);
+  transition: width 0.25s ease;
+}
+
+.wg-daily-bar--weekly .wg-daily-bar__fill {
+  background: linear-gradient(90deg, #ffd23f, #ff9d5c);
+}
+
+.wg-daily-task__reward {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 8px;
+  font-size: 12px;
+}
+
+.wg-daily-reward {
+  font-weight: 700;
+  color: #ffe28a;
+}
+
+.wg-daily-reward--discount {
+  color: #8ad1ff;
+}
+
+.wg-daily-reward--achievement {
+  color: #ffb86b;
+}
+
+.wg-daily-task__state {
+  flex: 0 0 auto;
+  font-size: 11px;
+  color: #9fb4d0;
+}
+
+.wg-daily-task.is-done .wg-daily-task__state,
+.wg-daily-card.is-done .wg-daily-task__state {
+  color: #7dffb2;
+  font-weight: 700;
+}
+
+.wg-daily-empty {
+  margin: 0;
+  font-size: 12px;
+  color: #9fb4d0;
+}
+
+@media (max-width: 420px) {
+  .wg-daily-card,
+  .wg-daily-task {
+    padding: 9px 10px;
+  }
+}

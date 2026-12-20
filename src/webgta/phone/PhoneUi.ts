@@ -20,6 +20,7 @@ import { SAFEHOUSES } from '../gameplay/safehouseData';
 import { INTERIORS } from '../gameplay/interiorData';
 import { NPCS, getNpcById } from '../npc/npcData';
 import { renderCareerPhoneApp } from '../career/CareerUi';
+import { renderDailyPhoneApp } from '../daily/dailyPhoneUi';
 import type { CollectionMapArea } from '../collections/collectionData';
 import { searchRadiusForLevel } from '../police/gtaSearch';
 import { VEHICLE_SPECS } from '../vehicle/vehicleData';
@@ -319,6 +320,7 @@ function el<K extends keyof HTMLElementTagNameMap>(
 const PHONE_HOME_ORDER: readonly PhoneAppId[] = [
   'map',
   'missions',
+  'daily',
   'messages',
   'car',
   'gangs',
@@ -675,6 +677,12 @@ export class PhoneUi {
       id.gangs?.captures ?? 0,
       id.gangs?.contractsDone ?? 0,
       id.gangs?.incomeTotal ?? 0,
+      id.dailyTasks?.day ?? 0,
+      id.dailyTasks?.tasks?.map((t) => `${t.id}:${t.progress}:${t.done ? 1 : 0}`).join(',') ?? '',
+      id.dailyTasks?.streak ?? 0,
+      id.dailyTasks?.weekly?.completedDays ?? 0,
+      id.dailyTasks?.weekly?.claimed ? 1 : 0,
+      id.dailyTasks?.discount ? `${id.dailyTasks.discount.pct}:${id.dailyTasks.discount.untilDay}` : '',
       id.player.cash,
     ].join('|');
   }
@@ -1050,6 +1058,9 @@ export class PhoneUi {
         break;
       case 'career':
         content.appendChild(renderCareerPhoneApp(this.save.state));
+        break;
+      case 'daily':
+        content.appendChild(renderDailyPhoneApp(this.save.state));
         break;
       case 'album': {
         const album = this.opts.renderCollectionPhone?.() ?? null;
