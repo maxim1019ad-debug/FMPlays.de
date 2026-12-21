@@ -2,6 +2,7 @@
 import type {GameState, RelationStatus, UnitCount} from '../core/types';
 import {
   CITY_UPGRADE_MANPOWER_COST,
+  PP_COST_DECLARE_WAR,
   PP_COST_OFFER_ALLIANCE,
   PP_COST_OFFER_PEACE,
   UNIT_DEFS,
@@ -20,10 +21,12 @@ import {
   truppenGesamt,
   waehleTruppen,
 } from '../ai';
-import type {Lagebericht, LageKampf, LageNachbar, LageStadt} from './typen';
+import type {Lagebericht, LageKampf, LageNachbar, LageSchwach, LageStadt} from './typen';
 
 /** Hoechstens so viele heisse Laender werden je Tick an die echte KI gegeben. */
 export const ECHTE_KI_MAX_HEISSE = 4;
+/** So viele Ticks nach einem Stadtverlust gilt ein Land noch als heiss. */
+export const ECHTE_KI_STADTVERLUST_TICKS = 15;
 
 function statusDeutsch(status: RelationStatus): 'krieg' | 'frieden' | 'buendnis' {
   if (status === 'war') return 'krieg';
@@ -36,8 +39,8 @@ function statusZwischen(state: GameState, a: string, b: string): RelationStatus 
 }
 
 /**
- * Heisse Laender: im Krieg, in einer laufenden Schlacht um eine Stadt oder direkt an einer
- * Front mit kaempfenden Nachbarn. Hoechstens `maximum` Stueck, wichtigste zuerst.
+ * Heisse Laender: in einer laufenden Schlacht, im Krieg oder frisch von einem
+ * Stadtverlust getroffen. Hoechstens `maximum` Stueck, wichtigste zuerst.
  */
 export function heisseLaender(state: GameState, maximum: number = ECHTE_KI_MAX_HEISSE): string[] {
   if (state.winnerId) return [];
@@ -54,6 +57,14 @@ export function heisseLaender(state: GameState, maximum: number = ECHTE_KI_MAX_H
     const city = state.cities[battle.cityId];
     if (city) schlachtNationen.add(city.ownerId);
   }
+  // Stadtverlust: Eroberungs-Ereignis der letzten Ticks, Verlierer ist targetId.
+  const verlustNationen = new Set<string>();
+  for (const event of state.events) {
+    if (event.type !== 'capture') continue;
+    if (event.tick < state.tick - ECHTE_KI_STADTVERLUST_TICKS) continue;
+    if (event.targetId && state.nations[event.targetId]?.active) verlustNationen.add(event.targetId);
+    if (event.actorId && state.nations[event.actorId]?.active) kriegsNationen.add(event.actorId);
+  }
 
   const eintraege: {landId: string; rang: number}[] = [];
   for (const landId of Object.keys(state.nations).sort()) {
@@ -61,25 +72,11 @@ export function heisseLaender(state: GameState, maximum: number = ECHTE_KI_MAX_H
     if (!nation || !nation.active) continue;
     let rang = 0;
     if (schlachtNationen.has(landId)) {
+      rang = 4;
+    } else if (verlustNationen.has(landId)) {
       rang = 3;
     } else if (kriegsNationen.has(landId)) {
       rang = 2;
-    } else {
-      // Front: eigene Stadt grenzt an eine aktive Nation, die gerade Krieg fuehrt.
-      let front = false;
-      for (const city of eigeneStaedte(state, landId)) {
-        for (const neighborId of city.neighbors) {
-          const neighbor = state.cities[neighborId];
-          if (!neighbor || neighbor.ownerId === landId) continue;
-          if (!kriegsNationen.has(neighbor.ownerId)) continue;
-          if (state.nations[neighbor.ownerId]?.active) {
-            front = true;
-            break;
-          }
-        }
-        if (front) break;
-      }
-      if (front) rang = 1;
     }
     if (rang > 0) eintraege.push({landId, rang});
   }
@@ -165,17 +162,8 @@ export function erstelleLagebericht(state: GameState, landId: string): Lageberic
       };
     });
 
-  // --- Klare Hinweise fuer die KI ---
-  const hinweise: string[] = [];
-  hinweise.push(
-    `Du führst ${nation?.name ?? landId} im Spiel Europa-Krone und willst Europa beherrschen. Spiele klug, entschlossen und gewinnorientiert.`,
-  );
-  hinweise.push(
-    `Deine Stärke: Macht ${Math.round(macht)}, ${truppen} Einheiten, ${Math.round(nation?.money ?? 0)} Geld, ${Math.round(nation?.manpower ?? 0)} Mannstärke, ${Math.round(nation?.politicalPower ?? 0)} politische Macht, ${staedte.length} Städte.`,
-  );
-
-  // Schwache Nachbarn erkennen (Angriff lohnt sich).
-  const schwachHinweise: {text: string; verhaeltnis: number}[] = [];
+  // --- Schwache Nachbarn (Angriff lohnt sich) ---
+  const schwachEintraege: (LageSchwach & {verhaeltnis: number})[] = [];
   for (const city of eigene) {
     if (totalUnits(city.units) === 0) continue;
     for (const neighborId of city.neighbors) {
@@ -191,15 +179,39 @@ export function erstelleLagebericht(state: GameState, landId: string): Lageberic
       if (meine <= 0) continue;
       const verhaeltnis = ihre <= 0 ? 99 : meine / ihre;
       if (verhaeltnis < 1.15) continue;
-      const kriegHinweis = status === 'war' ? '' : ' (dafür zuerst Krieg erklären)';
-      schwachHinweise.push({
+      schwachEintraege.push({
+        landId: owner.id,
+        name: owner.name,
+        vonStadtId: city.id,
+        vonStadtName: city.name,
+        zielStadtId: ziel.id,
+        zielStadtName: ziel.name,
+        eigeneKraft: Math.round(meine),
+        zielKraft: Math.round(ihre),
+        krieg: status === 'war',
         verhaeltnis,
-        text: `Nachbar ${owner.name} ist verwundbar: ${ziel.name} verteidigt sich mit Kraft ${Math.round(ihre)}, du kannst mit Kraft ${Math.round(meine)} aus ${city.name} angreifen${kriegHinweis}.`,
       });
     }
   }
-  schwachHinweise.sort((a, b) => b.verhaeltnis - a.verhaeltnis);
-  for (const hinweis of schwachHinweise.slice(0, 2)) hinweise.push(hinweis.text);
+  schwachEintraege.sort((a, b) => b.verhaeltnis - a.verhaeltnis);
+  const schwach: LageSchwach[] = schwachEintraege
+    .slice(0, 3)
+    .map(({verhaeltnis: _verhaeltnis, ...eintrag}) => eintrag);
+
+  // --- Klare, kurze Hinweise fuer die KI ---
+  const hinweise: string[] = [];
+  hinweise.push(
+    `Du führst ${nation?.name ?? landId} im Spiel Europa-Krone und willst Europa beherrschen. Spiele klug und gewinnorientiert.`,
+  );
+  hinweise.push(
+    `Deine Lage: Macht ${Math.round(macht)}, ${truppen} Einheiten, ${Math.round(nation?.money ?? 0)} Geld, ${Math.round(nation?.manpower ?? 0)} Mannstärke, ${Math.round(nation?.politicalPower ?? 0)} politische Macht, ${staedte.length} Städte.`,
+  );
+  for (const eintrag of schwach.slice(0, 2)) {
+    const kriegHinweis = eintrag.krieg ? '' : ` (dafür zuerst Krieg erklären, kostet ${PP_COST_DECLARE_WAR} politische Macht)`;
+    hinweise.push(
+      `${eintrag.name} ist schwach: ${eintrag.zielStadtName} (Verteidigung ${eintrag.zielKraft}) ist angreifbar aus ${eintrag.vonStadtName} (Kraft ${eintrag.eigeneKraft})${kriegHinweis}.`,
+    );
+  }
 
   // Knapp verteidigte eigene Staedte erkennen.
   const gefahrHinweise: {text: string; gefahr: number}[] = [];
@@ -225,7 +237,7 @@ export function erstelleLagebericht(state: GameState, landId: string): Lageberic
     if (eigeneKraft >= staerksterFeind * 1.05) continue;
     gefahrHinweise.push({
       gefahr: staerksterFeind - eigeneKraft,
-      text: `Deine Stadt ${city.name} ist knapp verteidigt: Verteidigung ${Math.round(eigeneKraft)} gegen feindliche Angriffskraft ${Math.round(staerksterFeind)} aus ${feindStadt} (${feindName}). Baue Verteidigung oder Einheiten oder ziehe Truppen zusammen.`,
+      text: `${city.name} ist knapp verteidigt: ${Math.round(eigeneKraft)} gegen Angriffskraft ${Math.round(staerksterFeind)} aus ${feindStadt} (${feindName}). Baue Einheiten oder Verteidigung.`,
     });
   }
   gefahrHinweise.sort((a, b) => b.gefahr - a.gefahr);
@@ -241,13 +253,7 @@ export function erstelleLagebericht(state: GameState, landId: string): Lageberic
     const billigste = ausbauKandidaten[0];
     const kosten = billigste.ausbauKosten ?? 0;
     if (geld >= kosten && mannschaft >= CITY_UPGRADE_MANPOWER_COST) {
-      hinweise.push(
-        `Geld reicht für einen Ausbau: ${billigste.name} auf Stufe ${billigste.stufe + 1} kostet ${kosten} Geld und ${CITY_UPGRADE_MANPOWER_COST} Mannstärke.`,
-      );
-    } else {
-      hinweise.push(
-        `Für einen Ausbau reicht es gerade nicht: ${billigste.name} kostet ${kosten} Geld und ${CITY_UPGRADE_MANPOWER_COST} Mannstärke (du hast ${Math.round(geld)} Geld, ${Math.round(mannschaft)} Mannstärke).`,
-      );
+      hinweise.push(`Ausbau möglich: ${billigste.name} auf Stufe ${billigste.stufe + 1} für ${kosten} Geld und ${CITY_UPGRADE_MANPOWER_COST} Mannstärke.`);
     }
   }
   const verteidigungKandidaten = staedte
@@ -257,9 +263,7 @@ export function erstelleLagebericht(state: GameState, landId: string): Lageberic
     const billigste = verteidigungKandidaten[0];
     const kosten = billigste.verteidigungKosten ?? 0;
     if (geld >= kosten) {
-      hinweise.push(
-        `Verteidigung ausbaubar: ${billigste.name} auf Verteidigung ${billigste.verteidigung + 1} kostet ${kosten} Geld.`,
-      );
+      hinweise.push(`Verteidigung möglich: ${billigste.name} auf Verteidigung ${billigste.verteidigung + 1} für ${kosten} Geld.`);
     }
   }
   if (nation) {
@@ -269,7 +273,7 @@ export function erstelleLagebericht(state: GameState, landId: string): Lageberic
     if (baukosten.length > 0) {
       const bester = baukosten[baukosten.length - 1];
       hinweise.push(
-        `Du kannst Einheiten bauen, z. B. ${UNIT_DEFS[bester.typ].name} (${bester.kosten.money} Geld, ${bester.kosten.manpower} Mannstärke).`,
+        `Einheiten baubar, z. B. ${UNIT_DEFS[bester.typ].name} (${bester.kosten.money} Geld, ${bester.kosten.manpower} Mannstärke pro Stück).`,
       );
     }
   }
@@ -279,20 +283,18 @@ export function erstelleLagebericht(state: GameState, landId: string): Lageberic
     const staerksterGegner = Math.max(...kriegsgegner.map((id) => nationGesamtkraft(state, id)));
     if (staerksterGegner > macht * 1.4 && (nation?.politicalPower ?? 0) >= PP_COST_OFFER_PEACE) {
       hinweise.push(
-        `Du bist im Krieg klar unterlegen; ein Friedensangebot (kostet ${PP_COST_OFFER_PEACE} politische Macht) kann dir Zeit verschaffen.`,
+        `Du bist im Krieg klar unterlegen; Frieden anbieten (kostet ${PP_COST_OFFER_PEACE} politische Macht) kann dir Zeit verschaffen.`,
       );
     }
   }
   if ((nation?.politicalPower ?? 0) >= PP_COST_OFFER_ALLIANCE) {
     const freund = nachbarn.find((nachbar) => nachbar.status === 'frieden');
     if (freund) {
-      hinweise.push(
-        `Ein Bündnisangebot an ${freund.name} (kostet ${PP_COST_OFFER_ALLIANCE} politische Macht) sichert dir die Flanke.`,
-      );
+      hinweise.push(`Bündnis mit ${freund.name} (kostet ${PP_COST_OFFER_ALLIANCE} politische Macht) sichert dir die Flanke.`);
     }
   }
   if (kaempfe.length > 0) {
-    hinweise.push('Es läuft gerade eine Schlacht um eine Stadt. Schicke Verstärkung oder beende den Kampf schnell.');
+    hinweise.push('Es läuft eine Schlacht um eine Stadt. Schicke Verstärkung oder beende den Kampf schnell.');
   }
 
   return {
@@ -309,39 +311,45 @@ export function erstelleLagebericht(state: GameState, landId: string): Lageberic
     nachbarn,
     kriegsgegner,
     kaempfe,
+    schwach,
     hinweise,
   };
 }
 
-/** Macht aus dem Lagebericht den Text fuer die echte KI (mit fester Aktionsliste). */
+/** Macht aus dem Lagebericht den Text fuer die echte KI (kurz, klare Regeln, feste Aktionsliste). */
 export function lageZuPrompt(lage: Lagebericht): string {
   const einheitenListe = (['infantry', 'tank', 'artillery', 'aircraft', 'battleship'] as const)
     .map((typ) => `${typ} (${UNIT_DEFS[typ].name})`)
     .join(', ');
   return [
-    'Du bist der Oberbefehlshaber einer Nation im Strategiespiel "Europa-Krone".',
-    'Ziel: Europa beherrschen und alle anderen Nationen ausschalten. Wähle den Zug, der dir am meisten nützt.',
+    `Du bist der Oberbefehlshaber von ${lage.name} im Strategiespiel "Europa-Krone". Ziel: Europa beherrschen und alle anderen Nationen ausschalten.`,
     '',
     'Lagebericht (JSON):',
     JSON.stringify(lage),
     '',
     'Erlaubte Aktionen (genau eine wählen):',
-    '- ausbauen: eigene Stadt ausbauen',
-    '- verteidigung: Verteidigung einer eigenen Stadt ausbauen',
-    `- einheit: eine Einheit in einer eigenen Stadt bauen; Typ: ${einheitenListe}`,
-    '- angriff: eine feindliche Stadt mit Einheiten eines Typs aus einer eigenen Stadt angreifen (bei Frieden wird zuerst Krieg erklärt)',
-    '- frieden: einem Kriegsgegner Frieden anbieten',
-    '- buendnis: einem Land im Frieden ein Bündnis anbieten',
-    '- abwarten: nichts tun',
+    '- rekrutieren: Einheiten in einer eigenen Stadt bauen; Felder: stadt (eigene Stadt-ID), typ, anzahl (1 bis 100)',
+    `- angreifen: fremde Stadt angreifen; Felder: von (eigene Stadt-ID mit genug Einheiten), ziel (fremde Stadt-ID), typ, anzahl (1 bis vorhandene Einheiten). Bei Frieden wird zuerst Krieg erklärt (kostet ${PP_COST_DECLARE_WAR} politische Macht)`,
+    '- verteidigen: Verteidigung einer eigenen Stadt ausbauen; Felder: stadt (eigene Stadt-ID)',
+    '- frieden: einem Kriegsgegner Frieden anbieten; Feld: ziel (Land-ID)',
+    '- buendnis: einem Land im Frieden ein Bündnis anbieten; Feld: ziel (Land-ID)',
+    '- nichts: nichts tun',
     '',
-    'Antworte NUR mit genau einem JSON-Objekt, ohne Erklärung und ohne Codeblock. Beispiele:',
-    '{"aktion":"ausbauen","stadt":"<eigene-stadt-id>"}',
-    '{"aktion":"verteidigung","stadt":"<eigene-stadt-id>"}',
-    '{"aktion":"einheit","stadt":"<eigene-stadt-id>","typ":"tank"}',
-    '{"aktion":"angriff","von":"<eigene-stadt-id>","ziel":"<feindliche-stadt-id>","typ":"tank"}',
-    '{"aktion":"frieden","ziel":"<land-id>"}',
-    '{"aktion":"buendnis","ziel":"<land-id>"}',
-    '{"aktion":"abwarten"}',
+    `Einheitentypen: ${einheitenListe}.`,
+    'Regeln:',
+    '- Nutze nur IDs aus dem Lagebericht. Städte immer als Stadt-ID angeben, Länder als Land-ID.',
+    '- Greife nur an, wenn deine Kraft reicht (siehe schwach und hinweise). Verteidige bedrohte Städte zuerst.',
+    '- Rekrutiere nur, wenn Geld und Mannstärke reichen. Baue nicht sinnlos, wenn du im Krieg unterlegen bist.',
+    '- Antworte NUR mit genau einem JSON-Objekt, ohne Erklärung und ohne Codeblock.',
+    '- Die optionale Begründung "begruendung" ist höchstens 200 Zeichen lang und ein kurzer Satz.',
+    '',
+    'Beispiele:',
+    '{"aktion":"rekrutieren","stadt":"<eigene-stadt-id>","typ":"tank","anzahl":2,"begruendung":"Wir brauchen Panzer an der Front."}',
+    '{"aktion":"angreifen","von":"<eigene-stadt-id>","ziel":"<fremde-stadt-id>","typ":"infantry","anzahl":8,"begruendung":"Der Nachbar ist schwach."}',
+    '{"aktion":"verteidigen","stadt":"<eigene-stadt-id>","begruendung":"Die Stadt ist bedroht."}',
+    '{"aktion":"frieden","ziel":"<land-id>","begruendung":"Wir sind unterlegen."}',
+    '{"aktion":"buendnis","ziel":"<land-id>","begruendung":"Sichert unsere Flanke."}',
+    '{"aktion":"nichts","begruendung":"Kein sinnvoller Zug."}',
   ].join('\n');
 }
 
