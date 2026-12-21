@@ -1550,9 +1550,12 @@ async function main(): Promise<void> {
   }
 
   // Lokale Entwicklung/Preview: /webgta und /webgta/ wie auf Vercel auf web-gta.html zeigen.
+  // /europa und /europa/ zeigen auf europa.html (Spiel Europa-Krone).
   app.use((req, _res, next) => {
     if (req.path === '/webgta' || req.path === '/webgta/') {
       req.url = '/web-gta.html';
+    } else if (req.path === '/europa' || req.path === '/europa/') {
+      req.url = '/europa.html';
     }
     next();
   });

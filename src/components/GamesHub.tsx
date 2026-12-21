@@ -154,6 +154,45 @@ export function GamesHub({
         </div>
       </section>
 
+      {/* Europa-Krone – neues Strategiespiel (Grundgerüst v0.1) */}
+      <section
+        aria-label="Europa-Krone"
+        data-testid="europa-banner"
+        className="relative overflow-hidden rounded-2xl border border-amber-300/35 bg-gradient-to-br from-[#1a2440] via-[#101a33] to-[#08101c] p-5 shadow-xl sm:p-6"
+      >
+        <div className="pointer-events-none absolute -right-16 -top-20 h-56 w-56 rounded-full bg-amber-300/20 blur-3xl" />
+        <div className="relative flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0 space-y-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-md bg-gradient-to-r from-amber-200 to-amber-400 px-2.5 py-0.5 text-[11px] font-black uppercase text-[#1b1300]">
+                <Sparkles className="h-3.5 w-3.5" />
+                Neu
+              </span>
+              <span className="inline-flex items-center gap-1.5 rounded-md border border-amber-300/35 bg-[#08101c]/80 px-2 py-0.5 text-[10px] font-bold text-amber-200">
+                <Gamepad2 className="h-3.5 w-3.5" />
+                Strategie · v0.1
+              </span>
+            </div>
+            <h2 className="font-display text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+              Europa-Krone
+            </h2>
+            <p className="max-w-xl text-xs leading-relaxed text-amber-50/85 sm:text-sm">
+              Kostenloses Strategiespiel im Browser: Große Europa-Karte mit allen Ländern und Städten.
+              Erste Version mit Karte – Regeln, Truppen und Forschung folgen.
+            </p>
+          </div>
+          <a
+            href="/europa"
+            data-testid="europa-play-btn"
+            className="inline-flex min-h-[48px] w-full shrink-0 items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-amber-200 to-amber-400 px-6 py-3 text-base font-extrabold text-[#1b1300] shadow-lg shadow-amber-500/20 transition-transform hover:scale-[1.02] active:scale-[0.99] sm:w-auto"
+          >
+            <Play className="h-5 w-5 fill-current" />
+            Karte ansehen
+            <ArrowRight className="h-4 w-4" />
+          </a>
+        </div>
+      </section>
+
       {/* Winter Header + Heiligabend Live Countdown */}
       <section className="rounded-2xl border border-sky-400/25 bg-gradient-to-br from-[#0e2038] via-[#0b1628] to-[#08101c] p-5 sm:p-7 shadow-xl">
         <div className="flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">

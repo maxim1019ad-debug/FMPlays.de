@@ -17,6 +17,14 @@
       "destination": "/web-gta.html"
     },
     {
+      "source": "/europa",
+      "destination": "/europa.html"
+    },
+    {
+      "source": "/europa/",
+      "destination": "/europa.html"
+    },
+    {
       "source": "/((?!api/|models/|assets/|src/|.*\\.glb$|.*\\.gltf$).*)",
       "destination": "/index.html"
     }
@@ -60,6 +68,33 @@
     },
     {
       "source": "/webgta/",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/europa.html",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/europa",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=0, must-revalidate"
+        }
+      ]
+    },
+    {
+      "source": "/europa/",
       "headers": [
         {
           "key": "Cache-Control",

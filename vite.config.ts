@@ -51,9 +51,10 @@ export default defineConfig(() => {
       target: 'es2022',
       rollupOptions: {
         input: {
-          // FMPlays-Portal (bestehend) + eigenständige Web-GTA-Seite (/webgta).
+          // FMPlays-Portal (bestehend) + eigenständige Web-GTA-Seite (/webgta) + Europa-Krone (/europa).
           main: path.resolve(rootDir, 'index.html'),
           'web-gta': path.resolve(rootDir, 'web-gta.html'),
+          europa: path.resolve(rootDir, 'europa.html'),
         },
       },
     },

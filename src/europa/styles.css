@@ -1,0 +1,481 @@
+/* Europa-Krone v0.1 – dunkler, schlichter Look, mobil zuerst. */
+
+:root {
+  --ek-bg: #070c18;
+  --ek-bg-soft: #0e1730;
+  --ek-panel: rgba(11, 18, 36, 0.9);
+  --ek-border: rgba(148, 180, 255, 0.22);
+  --ek-text: #eef4ff;
+  --ek-muted: #a9bad6;
+  --ek-gold: #ffd45c;
+  --ek-gold-soft: rgba(255, 212, 92, 0.16);
+  --ek-sea: #0a1226;
+  --ek-radius: 16px;
+  --ek-safe-top: env(safe-area-inset-top, 0px);
+  --ek-safe-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--ek-bg);
+  color: var(--ek-text);
+  font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+}
+
+.ek-body {
+  overflow: hidden;
+  width: 100%;
+}
+
+.ek-app {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+}
+
+/* ---------- Startscreen ---------- */
+.ek-start {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(20px + var(--ek-safe-top)) 18px calc(20px + var(--ek-safe-bottom));
+  background:
+    radial-gradient(ellipse at 50% 0%, #1b3266 0%, transparent 60%),
+    radial-gradient(ellipse at 85% 100%, #2a1e4d 0%, transparent 55%),
+    var(--ek-bg);
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.ek-start[hidden],
+.ek-map[hidden],
+.ek-city-hint[hidden] {
+  display: none;
+}
+
+/* Hintergrund-Leuchten: eigener Rahmen mit overflow hidden, damit nichts seitlich überläuft. */
+.ek-start-bg {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ek-start-glow {
+  position: absolute;
+  width: min(520px, 120vw);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 212, 92, 0.16) 0%, transparent 65%);
+  top: -18%;
+  right: -22%;
+}
+
+.ek-start-card {
+  position: relative;
+  width: min(460px, 100%);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 14px;
+  padding: 28px 22px 20px;
+  border-radius: 24px;
+  border: 1px solid var(--ek-border);
+  background: linear-gradient(180deg, rgba(20, 32, 62, 0.9) 0%, rgba(9, 15, 30, 0.94) 100%);
+  box-shadow: 0 30px 70px rgba(0, 0, 0, 0.45);
+  text-align: center;
+}
+
+.ek-kicker {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ek-gold);
+}
+
+.ek-title {
+  margin: 0;
+  font-size: clamp(38px, 11vw, 56px);
+  line-height: 1.02;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  background: linear-gradient(180deg, #ffffff 0%, #ffe7a8 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.ek-lead {
+  margin: 0 0 8px;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ek-muted);
+}
+
+.ek-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 54px;
+  padding: 14px 22px;
+  border-radius: 14px;
+  border: 0;
+  font-size: 18px;
+  font-weight: 800;
+  font-family: inherit;
+  text-decoration: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-btn--primary {
+  background: linear-gradient(180deg, #ffe08a 0%, #f5b93a 100%);
+  color: #1b1300;
+  box-shadow: 0 10px 26px rgba(245, 185, 58, 0.3);
+}
+
+.ek-btn--primary:active {
+  transform: translateY(1px);
+}
+
+.ek-btn--ghost {
+  min-height: 48px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ek-text);
+  background: rgba(148, 180, 255, 0.08);
+  border: 1px solid var(--ek-border);
+}
+
+.ek-btn:focus-visible,
+.ek-round-btn:focus-visible {
+  outline: 3px solid var(--ek-gold);
+  outline-offset: 2px;
+}
+
+.ek-foot {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--ek-muted);
+}
+
+/* ---------- Kartenansicht ---------- */
+.ek-map {
+  position: absolute;
+  inset: 0;
+  background: var(--ek-sea);
+}
+
+.ek-stage {
+  position: absolute;
+  inset: 0;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+  background:
+    radial-gradient(ellipse at 50% 40%, #12224a 0%, #0a1226 55%, #070c18 100%);
+}
+
+.ek-stage:active {
+  cursor: grabbing;
+}
+
+.ek-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.ek-neighbor {
+  fill: #243049;
+  stroke: #0b1226;
+  stroke-width: 0.7;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.ek-country {
+  stroke: #0b1226;
+  stroke-width: 0.9;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  cursor: pointer;
+  transition: filter 0.15s ease;
+}
+
+.ek-country.is-selected {
+  stroke: #fff6d6;
+  stroke-width: 2.6;
+  filter: brightness(1.22) saturate(1.15);
+}
+
+.ek-city-dot {
+  fill: #f8fafc;
+  stroke: #0b1226;
+  stroke-width: 1;
+  pointer-events: none;
+}
+
+.ek-city-dot--capital {
+  fill: #fff3c4;
+}
+
+.ek-city-dot.is-selected {
+  fill: var(--ek-gold);
+  stroke: #1b1300;
+  stroke-width: 1.6;
+}
+
+.ek-city-hit {
+  fill: transparent;
+  pointer-events: all;
+  cursor: pointer;
+}
+
+/* Obere Leiste */
+.ek-topbar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 5;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: calc(10px + var(--ek-safe-top)) 12px 8px;
+  pointer-events: none;
+}
+
+.ek-topbar > * {
+  pointer-events: auto;
+}
+
+.ek-brand {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 6px 12px;
+  border-radius: 14px;
+  background: var(--ek-panel);
+  border: 1px solid var(--ek-border);
+  backdrop-filter: blur(8px);
+}
+
+.ek-brand-name {
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ek-brand-sub {
+  font-size: 12px;
+  color: var(--ek-muted);
+}
+
+.ek-zoom {
+  display: flex;
+  gap: 6px;
+}
+
+.ek-round-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  flex: 0 0 auto;
+  border-radius: 14px;
+  border: 1px solid var(--ek-border);
+  background: var(--ek-panel);
+  color: var(--ek-text);
+  font-size: 22px;
+  font-weight: 800;
+  font-family: inherit;
+  line-height: 1;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-round-btn:active {
+  background: rgba(148, 180, 255, 0.22);
+}
+
+.ek-hintbar {
+  position: absolute;
+  top: calc(68px + var(--ek-safe-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  max-width: calc(100vw - 24px);
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(9, 15, 30, 0.78);
+  border: 1px solid var(--ek-border);
+  color: var(--ek-muted);
+  font-size: 12px;
+  line-height: 1.35;
+  text-align: center;
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Städte-Hinweis (kleine Sprechblase über der Stadt) */
+.ek-city-hint {
+  position: absolute;
+  z-index: 6;
+  transform: translate(-50%, -100%);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: rgba(8, 13, 28, 0.96);
+  border: 1px solid rgba(255, 212, 92, 0.55);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+  white-space: nowrap;
+  max-width: 92vw;
+}
+
+.ek-city-hint-name {
+  font-size: 15px;
+  font-weight: 800;
+  color: #fff7dc;
+}
+
+.ek-city-hint-sub {
+  font-size: 12px;
+  color: var(--ek-muted);
+}
+
+/* Untere Infoleiste */
+.ek-info {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: calc(10px + var(--ek-safe-bottom));
+  z-index: 5;
+  min-height: 64px;
+  display: flex;
+  align-items: center;
+  padding: 10px 14px;
+  border-radius: var(--ek-radius);
+  border: 1px solid var(--ek-border);
+  background: var(--ek-panel);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+}
+
+.ek-info-empty {
+  margin: 0;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--ek-muted);
+}
+
+.ek-info-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+
+.ek-flag {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 46px;
+  height: 46px;
+  padding: 0 6px;
+  border-radius: 12px;
+  background: rgba(148, 180, 255, 0.1);
+  border: 1px solid var(--ek-border);
+  font-size: 30px;
+  line-height: 1;
+}
+
+.ek-flag-img {
+  display: block;
+  width: 38px;
+  height: auto;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.18);
+}
+
+.ek-info-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ek-info-name {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.ek-info-stats {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  font-size: 14px;
+  color: var(--ek-muted);
+}
+
+@media (max-height: 480px) {
+  /* Handy quer: Hinweis-Leiste ausblenden, damit die Karte mehr Höhe bekommt. */
+  .ek-hintbar {
+    display: none;
+  }
+
+  .ek-info {
+    min-height: 52px;
+    padding: 6px 12px;
+  }
+}
+
+@media (max-width: 420px) {
+  .ek-hintbar {
+    font-size: 11px;
+    white-space: normal;
+    border-radius: 12px;
+    width: calc(100vw - 24px);
+  }
+
+  .ek-brand-sub {
+    font-size: 11px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ek-country {
+    transition: none;
+  }
+}

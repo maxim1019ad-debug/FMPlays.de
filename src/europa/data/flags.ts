@@ -1,18 +1,14 @@
+/// <reference types="vite/client" />
 // Flaggen-Helfer für "Europa-Krone".
 // Die SVG-Dateien liegen unter ./flags/<iso2>.svg (Quelle: flag-icons, MIT-Lizenz,
 // 6 komplexe Flaggen vereinfacht, siehe NOTICE.md). getFlag liefert die SVG-URL
 // (in Vite gebündelt) oder ein Emoji als Fallback.
 
-type GlobFn = (
-  pattern: string,
-  options: { eager: true; query: string; import: string },
-) => Record<string, string>;
-
-const meta = import.meta as ImportMeta & { glob?: GlobFn };
-
+// Vite ersetzt import.meta.env und import.meta.glob zur Build-/Dev-Zeit.
+// In reinem Node (Tests) fehlt beides, dann bleibt die Liste leer (Emoji-Fallback).
 const FLAG_URLS: Record<string, string> =
-  typeof meta.glob === 'function'
-    ? meta.glob('./flags/*.svg', { eager: true, query: '?url', import: 'default' })
+  typeof import.meta.env !== 'undefined'
+    ? import.meta.glob('./flags/*.svg', {eager: true, query: '?url', import: 'default'})
     : {};
 
 /** ISO-2-Code prüfen (zwei Buchstaben a-z). */

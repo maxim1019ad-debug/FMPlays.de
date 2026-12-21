@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#070c18" />
+    <title>Europa-Krone | FMPlays.de</title>
+    <meta
+      name="description"
+      content="Europa-Krone: kostenloses Strategiespiel im Browser auf einer großen Europa-Karte. Karte ansehen und Länder entdecken – auf PC und Handy."
+    />
+    <link rel="canonical" href="https://fmplays.de/europa" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%91%91%3C/text%3E%3C/svg%3E"
+    />
+    <style>
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #070c18;
+        color: #eef4ff;
+        font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+        -webkit-font-smoothing: antialiased;
+      }
+    </style>
+  </head>
+  <body class="ek-body">
+    <div id="ek-app" class="ek-app">
+      <!-- Startbildschirm -->
+      <section id="ek-start" class="ek-start" data-testid="ek-start" aria-labelledby="ek-title">
+        <div class="ek-start-bg" aria-hidden="true"><div class="ek-start-glow"></div></div>
+        <div class="ek-start-card">
+          <p class="ek-kicker">Kostenloses Strategiespiel im Browser</p>
+          <h1 id="ek-title" class="ek-title">Europa-Krone</h1>
+          <p class="ek-lead">
+            Europa auf einen Blick: Tippe auf ein Land oder eine Stadt und entdecke den Kontinent.
+            Spielregeln, Truppen und Forschung kommen in den nächsten Versionen.
+          </p>
+          <button id="ek-start-btn" class="ek-btn ek-btn--primary" type="button" data-testid="ek-start-btn">
+            Karte ansehen
+          </button>
+          <a class="ek-btn ek-btn--ghost" href="/">Zur FMPlays-Startseite</a>
+          <p class="ek-foot">Version <span id="ek-start-version" data-version>v0.1</span></p>
+        </div>
+      </section>
+
+      <!-- Kartenansicht -->
+      <section id="ek-map" class="ek-map" data-testid="ek-map" aria-label="Europakarte" hidden>
+        <div id="ek-stage" class="ek-stage" data-testid="ek-stage">
+          <svg
+            id="ek-svg"
+            class="ek-svg"
+            role="img"
+            aria-label="Karte von Europa"
+            xmlns="http://www.w3.org/2000/svg"
+          >
+            <g id="ek-world"></g>
+            <g id="ek-cities" class="ek-cities"></g>
+          </svg>
+          <div id="ek-city-hint" class="ek-city-hint" data-testid="ek-city-hint" hidden></div>
+        </div>
+
+        <header id="ek-topbar" class="ek-topbar">
+          <button id="ek-back-btn" class="ek-round-btn" type="button" aria-label="Zurück zum Start" data-testid="ek-back-btn">
+            ←
+          </button>
+          <div class="ek-brand">
+            <span class="ek-brand-name">Europa-Krone</span>
+            <span class="ek-brand-sub">Karte · Version <span data-version>v0.1</span></span>
+          </div>
+          <div class="ek-zoom" role="group" aria-label="Karte zoomen">
+            <button id="ek-zoom-out" class="ek-round-btn" type="button" aria-label="Verkleinern" data-testid="ek-zoom-out">
+              −
+            </button>
+            <button id="ek-zoom-in" class="ek-round-btn" type="button" aria-label="Vergrößern" data-testid="ek-zoom-in">
+              +
+            </button>
+            <button
+              id="ek-zoom-reset"
+              class="ek-round-btn"
+              type="button"
+              aria-label="Ganz Europa anzeigen"
+              data-testid="ek-zoom-reset"
+            >
+              ⟲
+            </button>
+          </div>
+        </header>
+
+        <div id="ek-hint" class="ek-hintbar" data-testid="ek-hint">
+          Ziehen zum Verschieben · Zwei Finger oder Mausrad zum Zoomen · Tippe auf ein Land oder eine Stadt
+        </div>
+
+        <footer id="ek-info" class="ek-info" data-testid="ek-info" aria-live="polite">
+          <p class="ek-info-empty">Tippe auf ein Land oder eine Stadt, um mehr zu sehen.</p>
+        </footer>
+      </section>
+    </div>
+
+    <script type="module" src="/src/europa/main.ts"></script>
+  </body>
+</html>
