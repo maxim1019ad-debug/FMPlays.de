@@ -1,16 +1,21 @@
 // Europa-Krone – alle Balance-Zahlen an einem Ort.
-// 1 Tick = 1 Sekunde = 1 Spieltag. Keine Zufallswerte.
+// 1 Tick = 1 Spieltag = 20 Sekunden. Keine Zufallswerte.
+// Tempo: 10 Minuten Spielzeit sind so 30 Tage. Jeder Tag hat genug Zeit,
+// Ereignisse zu lesen, ohne dass man ewig auf den naechsten Tag wartet.
 
 import type {UnitCount, UnitType} from './types';
 
 // --- Zeit ---
 
-export const TICK_SECONDS = 1;
+export const TICK_SECONDS = 20;
 export const TICKS_PER_DAY = 1;
 
 // --- Startwerte ---
 
+// Startgeld 600 reicht in den ersten 3 Tagen fuer einen Stadtausbau (240) plus
+// Verteidigung oder 2 Infanterie, aber nicht fuer Forschung und Ausbau zusammen.
 export const START_MONEY = 600;
+// 2.000 Mannstaerke = 2 Infanterie sofort; weitere Truppen brauchen Zuwachs.
 export const START_MANPOWER = 2000;
 export const START_POLITICAL_POWER = 100;
 export const MAX_POLITICAL_POWER = 300;
@@ -23,7 +28,7 @@ export const START_DEFENSE_LEVEL = 2;
 
 /** Grund-Einkommen pro Tick und Nation. */
 export const BASE_INCOME = 15;
-/** Einkommen pro Tick je Stadtstufe (Index = Stufe - 1). */
+/** Einkommen pro Tag je Stadtstufe (Index = Stufe - 1). Zwei Staedte auf Stufe 1 geben 45 Geld/Tag. */
 export const CITY_INCOME: readonly number[] = [15, 24, 35, 50, 70, 96, 130, 175, 230, 300];
 
 /** Mannstaerke-Zuwachs pro Tick: Grundwert pro Stadt + je Stadtstufe + Bevoelkerung/15000. */
@@ -42,12 +47,12 @@ export const MAX_DEFENSE_LEVEL = 10;
  * Kosten fuer den Ausbau von Stufe L auf L+1 (Index = aktuelle Stufe).
  * Index 0 ist unbenutzt (Stufe 0 gibt es nicht).
  */
-export const CITY_UPGRADE_COST: readonly number[] = [0, 220, 340, 520, 760, 1080, 1500, 2100, 2900, 4000];
+export const CITY_UPGRADE_COST: readonly number[] = [0, 240, 360, 540, 780, 1100, 1500, 2100, 2900, 4000];
 /** Mannstaerke-Kosten je Stadtausbau (gleich fuer jede Stufe). */
 export const CITY_UPGRADE_MANPOWER_COST = 200;
 
 /** Kosten fuer Verteidigung D -> D+1 (Index = aktuelle Verteidigung). */
-export const DEFENSE_UPGRADE_COST: readonly number[] = [0, 120, 190, 280, 390, 520, 680, 860, 1060, 1300];
+export const DEFENSE_UPGRADE_COST: readonly number[] = [0, 130, 200, 290, 400, 530, 690, 870, 1070, 1300];
 /** Heimvorteil: jeder Verteidiger bekommt diesen Bonus in Prozent. */
 export const BASE_DEFENSE_BONUS_PCT = 20;
 /** Verteidigungsbonus in Prozent je Verteidigungsstufe (Index = Stufe - 1). */
@@ -91,7 +96,7 @@ export const UNIT_DEFS: Record<UnitType, UnitDef> = {
     money: 50,
     manpower: 1000,
     strength: 10,
-    buildTicks: 3,
+    buildTicks: 2,
     maxHops: 1,
     harborToHarbor: false,
     needsAirport: false,
@@ -104,7 +109,7 @@ export const UNIT_DEFS: Record<UnitType, UnitDef> = {
     money: 160,
     manpower: 500,
     strength: 30,
-    buildTicks: 5,
+    buildTicks: 3,
     maxHops: 1,
     harborToHarbor: false,
     needsAirport: false,
@@ -117,7 +122,7 @@ export const UNIT_DEFS: Record<UnitType, UnitDef> = {
     money: 135,
     manpower: 650,
     strength: 22,
-    buildTicks: 4,
+    buildTicks: 3,
     maxHops: 1,
     harborToHarbor: false,
     needsAirport: false,
@@ -130,7 +135,7 @@ export const UNIT_DEFS: Record<UnitType, UnitDef> = {
     money: 250,
     manpower: 250,
     strength: 35,
-    buildTicks: 6,
+    buildTicks: 4,
     maxHops: 2,
     harborToHarbor: false,
     needsAirport: true,
@@ -143,7 +148,7 @@ export const UNIT_DEFS: Record<UnitType, UnitDef> = {
     money: 400,
     manpower: 1500,
     strength: 60,
-    buildTicks: 10,
+    buildTicks: 6,
     maxHops: 0,
     harborToHarbor: true,
     needsAirport: false,
@@ -206,7 +211,7 @@ export const TECHS: readonly TechDef[] = [
     name: 'Landwirtschaft',
     description: '+20 % Einkommen',
     cost: 400,
-    researchTicks: 30,
+    researchTicks: 5,
     effect: {incomePct: 20},
   },
   {
@@ -214,7 +219,7 @@ export const TECHS: readonly TechDef[] = [
     name: 'Wehrpflicht',
     description: '+25 % Mannstaerke-Zuwachs',
     cost: 450,
-    researchTicks: 30,
+    researchTicks: 5,
     effect: {manpowerPct: 25},
   },
   {
@@ -222,7 +227,7 @@ export const TECHS: readonly TechDef[] = [
     name: 'Logistik',
     description: '-25 % Bauzeit fuer Einheiten',
     cost: 500,
-    researchTicks: 35,
+    researchTicks: 6,
     effect: {buildSpeedPct: 25},
   },
   {
@@ -230,7 +235,7 @@ export const TECHS: readonly TechDef[] = [
     name: 'Stahlindustrie',
     description: '+20 % Angriff fuer Panzer',
     cost: 600,
-    researchTicks: 40,
+    researchTicks: 6,
     effect: {tankAttackPct: 20},
   },
   {
@@ -238,7 +243,7 @@ export const TECHS: readonly TechDef[] = [
     name: 'Infanterie-Doktrin',
     description: '+25 % Angriff fuer Infanterie',
     cost: 450,
-    researchTicks: 35,
+    researchTicks: 5,
     effect: {infantryAttackPct: 25},
   },
   {
@@ -246,7 +251,7 @@ export const TECHS: readonly TechDef[] = [
     name: 'Luftkriegs-Doktrin',
     description: '+25 % Angriff fuer Flugzeuge',
     cost: 650,
-    researchTicks: 40,
+    researchTicks: 6,
     effect: {aircraftAttackPct: 25},
   },
   {
@@ -254,7 +259,7 @@ export const TECHS: readonly TechDef[] = [
     name: 'Seekriegs-Doktrin',
     description: '+25 % Angriff fuer Schlachtschiffe',
     cost: 650,
-    researchTicks: 40,
+    researchTicks: 6,
     effect: {battleshipAttackPct: 25},
   },
   {
@@ -262,7 +267,7 @@ export const TECHS: readonly TechDef[] = [
     name: 'Radar',
     description: '+15 % Verteidigung',
     cost: 550,
-    researchTicks: 40,
+    researchTicks: 6,
     effect: {defensePct: 15},
   },
   {
@@ -270,7 +275,7 @@ export const TECHS: readonly TechDef[] = [
     name: 'Totale Mobilmachung',
     description: '+15 % Angriff fuer alle Einheiten',
     cost: 900,
-    researchTicks: 60,
+    researchTicks: 10,
     effect: {attackPct: 15},
   },
   {
@@ -278,7 +283,7 @@ export const TECHS: readonly TechDef[] = [
     name: 'Staatskunst',
     description: '+1 politische Macht pro Tick',
     cost: 600,
-    researchTicks: 40,
+    researchTicks: 6,
     effect: {politicalPowerPerTick: 1},
   },
 ];
@@ -314,6 +319,37 @@ export const TRUST_ON_BREAK_ALLIANCE = -50;
 export const TRUST_ON_PEACE = 5;
 /** Alle anderen Nationen verlieren so viel Vertrauen zum Buendnisbrecher. */
 export const TRUST_PENALTY_BETRAYAL_OTHERS = -10;
+
+// --- Krieg / Eroberung ---
+
+/** Beute bei einer eroberten Stadt: Grundwert plus Betrag je Stadtstufe. */
+export const CONQUEST_LOOT_BASE = 100;
+export const CONQUEST_LOOT_PER_CITY_LEVEL = 40;
+/** Besatzung kostet Truppen: so viel Prozent der Rest-Kampfkraft gehen beim Einmarsch verloren. */
+export const CONQUEST_OCCUPATION_LOSS_PCT = 10;
+
+/** Ein Krieg ist gratis; jeder weitere gleichzeitige Krieg kostet Einkommen (unzufriedene Buerger). */
+export const WAR_EXHAUSTION_FREE_WARS = 1;
+export const WAR_EXHAUSTION_PENALTY_PCT = 20;
+export const WAR_EXHAUSTION_MAX_PCT = 50;
+
+// --- KI-Kriegsregeln (Kernregeln, gelten fuer alle KI-Laender) ---
+
+/** Ab diesem Spieltag darf eine KI-Krieg fuehren. Starke frueher, schwache spaeter. */
+export const AI_WAR_START_DAY: Record<'schwach' | 'mittel' | 'stark', number> = {
+  stark: 5,
+  mittel: 6,
+  schwach: 9,
+};
+export type AiStaerke = keyof typeof AI_WAR_START_DAY;
+/** KI mit KI-Verbuendetem laesst den Spieler bis zu diesem Tag in Ruhe (kein sofortiges Ueberrennen). */
+export const AI_ALLIED_WAR_START_DAY = 10;
+/** So viel staerker muss die KI an der Grenze sein, bevor sie einen Krieg beginnt. */
+export const AI_WAR_READY_RATIO = 1.15;
+/** So viel staerker muss eine angreifende KI-Stadt sein, um einen Angriff zu befehlen. */
+export const AI_ATTACK_RATIO = 1.05;
+/** Eine KI beginnt nur dann einen neuen Krieg, wenn das Ziel noch in keinem anderen Krieg steckt. */
+export const AI_MAX_WARS_ON_TARGET = 1;
 
 // --- Sieg ---
 

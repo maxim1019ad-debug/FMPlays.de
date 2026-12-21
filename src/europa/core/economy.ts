@@ -15,6 +15,9 @@ import {
   TECH_BY_ID,
   UNIT_DEFS,
   UNIT_TYPES,
+  WAR_EXHAUSTION_FREE_WARS,
+  WAR_EXHAUSTION_MAX_PCT,
+  WAR_EXHAUSTION_PENALTY_PCT,
   addUnits,
   cityIncome,
   cityUpgradeCost,
@@ -35,7 +38,28 @@ export type ReachResult = {ok: true; ticks: number} | {ok: false; reason: string
 
 // --- Laufende Werte pro Tick ---
 
-/** Einkommen einer Nation pro Tick (Grundwert + Städte, inkl. Einkommens-Techs). */
+/** Anzahl aktiver Kriege einer Nation (0 = Frieden). */
+export function nationWarCount(state: GameState, nationId: string): number {
+  let count = 0;
+  for (const relation of Object.values(state.relations)) {
+    if (relation.status !== 'war') {
+      continue;
+    }
+    const other = relation.a === nationId ? relation.b : relation.b === nationId ? relation.a : null;
+    if (other && state.nations[other]?.active) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/** Einkommensstrafe in Prozent durch zu viele gleichzeitige Kriege (0 bis MAX). */
+export function warExhaustionPct(state: GameState, nationId: string): number {
+  const extraWars = Math.max(0, nationWarCount(state, nationId) - WAR_EXHAUSTION_FREE_WARS);
+  return Math.min(WAR_EXHAUSTION_MAX_PCT, extraWars * WAR_EXHAUSTION_PENALTY_PCT);
+}
+
+/** Einkommen einer Nation pro Tag (Grundwert + Städte, inkl. Techs, minus Kriegsstrafe). */
 export function nationIncome(state: GameState, nationId: string): number {
   const nation = state.nations[nationId];
   if (!nation) {
@@ -48,7 +72,8 @@ export function nationIncome(state: GameState, nationId: string): number {
     }
   }
   const pct = techTotal(nation.technologies, 'incomePct');
-  return Math.floor((sum * (100 + pct)) / 100);
+  const exhaustion = warExhaustionPct(state, nationId);
+  return Math.floor((sum * (100 + pct) * (100 - exhaustion)) / 10000);
 }
 
 /** Mannstärke-Zuwachs einer Nation pro Tick (inkl. Techs). */

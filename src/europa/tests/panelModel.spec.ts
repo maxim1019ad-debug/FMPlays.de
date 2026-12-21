@@ -16,7 +16,7 @@ describe('Bau-Panel (panelModel.bauLage)', () => {
     expect(lage.staedte.map((s) => s.cityId)).toEqual(['berlin', 'hamburg']);
     expect(lage.staedte[0].isCapital).toBe(true);
     expect(lage.staedte[0].level).toBe(1);
-    expect(lage.staedte[0].upgrade.cost).toBe(220);
+    expect(lage.staedte[0].upgrade.cost).toBe(240);
     expect(lage.staedte[0].upgrade.enabled).toBe(true);
     expect(lage.staedte[0].auftraege).toEqual([]);
     expect(lage.auftraegeGesamt).toBe(0);
@@ -41,10 +41,10 @@ describe('Bau-Panel (panelModel.bauLage)', () => {
     expect(lage.auftraegeGesamt).toBe(3);
     const auftraege = lage.staedte[0].auftraege;
     expect(auftraege.map((a) => a.unit)).toEqual(['infantry', 'tank']);
-    // Infanterie: 3 Ticks Bauzeit, nach 1 Tick noch 2 übrig -> 33 %.
-    expect(auftraege[0]).toMatchObject({anzahl: 2, ticksLeft: 2, totalTicks: 3, prozent: 33});
-    // Panzer: 5 Ticks Bauzeit, nach 1 Tick noch 4 übrig -> 20 %.
-    expect(auftraege[1]).toMatchObject({anzahl: 1, ticksLeft: 4, totalTicks: 5, prozent: 20});
+    // Infanterie: 2 Ticks Bauzeit, nach 1 Tick noch 1 übrig -> 50 %.
+    expect(auftraege[0]).toMatchObject({anzahl: 2, ticksLeft: 1, totalTicks: 2, prozent: 50});
+    // Panzer: 3 Ticks Bauzeit, nach 1 Tick noch 2 übrig -> 33 %.
+    expect(auftraege[1]).toMatchObject({anzahl: 1, ticksLeft: 2, totalTicks: 3, prozent: 33});
     expect(lage.staedte[1].auftraege).toEqual([]);
   });
 
@@ -73,7 +73,7 @@ describe('Armee-Panel (panelModel.armeLage)', () => {
     expect(applyCommand(game, 'p1', {type: 'buildUnit', cityId: 'berlin', unit: 'artillery', count: 1}).ok).toBe(true);
     const lage = armeLage(game, 'DE');
     expect(lage.staedte[0].auftraege).toHaveLength(1);
-    expect(lage.staedte[0].auftraege[0]).toMatchObject({unit: 'artillery', anzahl: 1, ticksLeft: 4, totalTicks: 4, prozent: 0});
+    expect(lage.staedte[0].auftraege[0]).toMatchObject({unit: 'artillery', anzahl: 1, ticksLeft: 3, totalTicks: 3, prozent: 0});
     const offers = lage.staedte[0].offers;
     expect(offers.map((o) => o.unit)).toEqual(['infantry', 'tank', 'artillery', 'aircraft', 'battleship']);
     expect(offers.every((o) => o.ticks > 0 && o.money > 0 && o.manpower > 0)).toBe(true);

@@ -264,7 +264,7 @@ test('Forschung: Techniken aus balance, Start nur mit genug Geld und ohne laufen
   assert.ok(agrar);
   assert.equal(agrar.enabled, true);
   assert.equal(agrar.cost, 400);
-  assert.equal(agrar.ticks, 30);
+  assert.equal(agrar.ticks, 5);
 
   // Zu wenig Geld: gesperrt mit Grund
   state.nations.DE.money = 100;
@@ -279,7 +279,7 @@ test('Forschung: Techniken aus balance, Start nur mit genug Geld und ohne laufen
   const laufend = forschungsLage(state, 'DE');
   assert.ok(laufend.laufend);
   assert.equal(laufend.laufend?.techId, 'agriculture');
-  assert.equal(laufend.laufend?.ticksLeft, 30);
+  assert.equal(laufend.laufend?.ticksLeft, 5);
   assert.equal(laufend.laufend?.prozent, 0);
   const andere = laufend.techniken.find((tech) => tech.techId === 'conscription');
   assert.ok(andere);
@@ -288,10 +288,10 @@ test('Forschung: Techniken aus balance, Start nur mit genug Geld und ohne laufen
   const laufendeTech = laufend.techniken.find((tech) => tech.techId === 'agriculture');
   assert.equal(laufendeTech?.laeuft, true);
 
-  // Nach Ablauf erforscht, Restzeit zählt herunter
-  runTicks(state, 10);
-  assert.equal(forschungsLage(state, 'DE').laufend?.ticksLeft, 20);
-  runTicks(state, 20);
+  // Nach Ablauf erforscht, Restzeit zählt herunter (Landwirtschaft dauert 5 Tage)
+  runTicks(state, 2);
+  assert.equal(forschungsLage(state, 'DE').laufend?.ticksLeft, 3);
+  runTicks(state, 3);
   const fertig = forschungsLage(state, 'DE');
   assert.equal(fertig.laufend, null);
   assert.equal(fertig.erforscht.includes('Landwirtschaft'), true);

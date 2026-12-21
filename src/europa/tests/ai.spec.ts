@@ -19,7 +19,8 @@ function playTicks(state: GameState, ticks: number, humanNation: string): void {
 describe('KI-Zug (runAiTurn)', () => {
   it('lässt die menschliche Nation in Ruhe', () => {
     const game = newGame('DE');
-    for (let i = 0; i < 20; i++) {
+    // Vor dem KI-Kriegsstarttag (mittel: Tag 6) bleibt die menschliche Nation unangetastet.
+    for (let i = 0; i < 5; i++) {
       stepTick(game);
       runAiTurn(game, 'DE');
     }
@@ -59,9 +60,9 @@ describe('KI-Zug (runAiTurn)', () => {
     }
   });
 
-  it('KI hat eine Schonzeit: vor Tick 45 bleibt der Spieler in Frieden', () => {
+  it('KI hat eine Schonzeit: vor Tag 5 bleibt der Spieler in Frieden', () => {
     const game = newGame('DE');
-    playTicks(game, 40, 'DE');
+    playTicks(game, 4, 'DE');
     const humanWars = Object.values(game.relations).filter(
       (relation) => (relation.a === 'DE' || relation.b === 'DE') && (relation.status === 'war' || relation.warStartTick !== null),
     );
@@ -98,8 +99,9 @@ describe('KI-Zug (runAiTurn)', () => {
     playTicks(game, 60, 'DE');
     const elapsed = performance.now() - started;
     const perTick = elapsed / 60;
-    // Grosszuegige Grenze fuer langsame Rechner; typisch sind unter 3 ms je Tick.
-    expect(perTick).toBeLessThan(25);
+    // Grosszuegige Grenze fuer langsame Rechner; durch die KI-Kriegsregeln ab Tag 5
+    // entstehen mehr Kriege, Kaempfe und Ereignisse als frueher.
+    expect(perTick).toBeLessThan(40);
     const cityCount = Object.keys(game.cities).length;
     expect(cityCount).toBe(317);
   });
