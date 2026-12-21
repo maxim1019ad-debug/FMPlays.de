@@ -438,7 +438,12 @@ function render(): void {
       node.dot.classList.remove('ek-city-dot--game', 'ek-city-dot--own');
       showLevel = false;
     }
+    // Goldring: in der freien Karte die Karten-Hauptstadt, im Spiel die aktuelle Hauptstadt des Besitzers.
+    const istHauptstadt = cityState
+      ? gameState?.nations[cityState.ownerId]?.capitalCityId === node.city.id
+      : node.city.capital;
     node.dot.classList.toggle('ek-city-dot--capital', !cityState && node.city.capital);
+    node.dot.classList.toggle('ek-city-dot--hauptstadt', Boolean(cityState) && istHauptstadt);
     if (showLevel) node.level.classList.add('is-visible');
     else node.level.classList.remove('is-visible');
     node.dot.classList.toggle('is-selected', node.city.id === selectedCityId);
@@ -937,10 +942,23 @@ function persistState(): boolean {
   return ok;
 }
 
+/** Nach Kämpfen: Truppen-Zielwahl aus einer verlorenen Stadt schließen und den Stadt-Hinweis neu zeichnen. */
+function aktualisiereNachKampf(): void {
+  if (truppenModus && state && humanNationId) {
+    const quelle = state.cities[truppenModus.fromCityId];
+    if (!quelle || quelle.ownerId !== humanNationId) {
+      truppenModus = null;
+      zielCache = new Map();
+    }
+  }
+  if (selectedCityId) renderCityHint(cityById.get(selectedCityId) ?? null);
+}
+
 function doCommand(command: Command, okText: string): void {
   if (!state) return;
   const result = applyCommand(state, HUMAN_PLAYER_ID, command);
   panelMessage = result.ok ? {text: okText, ok: true} : {text: result.reason ?? 'Das geht gerade nicht.', ok: false};
+  aktualisiereNachKampf();
   if (result.ok) {
     const ton = tonFuerBefehl(command);
     if (ton) tonSpielen(ton);
@@ -1584,6 +1602,7 @@ window.setInterval(() => {
   const neueEreignisse = neueEreignisseSeit(state.events, letztesEreignisVorher);
   for (const ton of tonFuerEreignisse(neueEreignisse, humanNationId)) tonSpielen(ton);
   if (state.tick !== tickVorher) tonSpielen('tag');
+  aktualisiereNachKampf();
   persistState();
   updateHud();
   colorCountries();

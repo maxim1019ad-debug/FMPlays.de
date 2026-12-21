@@ -17,6 +17,8 @@ export interface StadtAnzeige {
   farbe: string | null;
   truppen?: number;
   stufe?: number;
+  /** Aktuelle Hauptstadt ihres Besitzers (Goldring und Krone im Label); fehlt = Karten-Hauptstadt. */
+  capital?: boolean;
 }
 
 /**
