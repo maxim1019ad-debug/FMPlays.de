@@ -6,13 +6,17 @@ import {
   KAMERA_MAX_ABSTAND,
   KAMERA_MIN_ABSTAND,
   KAMERA_START_NEIGUNG,
+  KAMERA_START_NEIGUNG_HOCH,
   begrenzeAbstand,
   begrenzeNeigung,
   dreheKamera,
   folgePunkt,
+  KAMERA_VORLAUF_HOCH,
   kameraPosition,
   kameraZiel,
+  kameraZielVorlauf,
   standardAbstand,
+  standardNeigung,
   zoomMitRad,
 } from '../world/kamera';
 
@@ -31,12 +35,30 @@ describe('Kamera dritte Person (schräg von oben)', () => {
     expect(KAMERA_START_NEIGUNG).toBeCloseTo((44 * Math.PI) / 180, 6);
   });
 
-  it('wählt den Abstand je Gerät: PC 24 m, Handy quer 28 m, Handy hoch 34 m', () => {
+  it('wählt Abstand und Neigung je Gerät: PC 24 m/44°, Handy quer 28 m/44°, Handy hoch 24 m/52°', () => {
     expect(standardAbstand(1280, 720, false)).toBe(24);
     expect(standardAbstand(844, 390, true)).toBe(KAMERA_ABSTAND_QUER);
     expect(standardAbstand(390, 844, true)).toBe(KAMERA_ABSTAND_HOCH);
     expect(standardAbstand(844, 390, true)).toBe(28);
-    expect(standardAbstand(390, 844, true)).toBe(34);
+    expect(standardAbstand(390, 844, true)).toBe(24);
+    // Hochformat: Abstand 22 bis 26 m, Neigung 50 bis 55 Grad.
+    expect(KAMERA_ABSTAND_HOCH).toBeGreaterThanOrEqual(22);
+    expect(KAMERA_ABSTAND_HOCH).toBeLessThanOrEqual(26);
+    expect((KAMERA_START_NEIGUNG_HOCH * 180) / Math.PI).toBeGreaterThanOrEqual(50);
+    expect((KAMERA_START_NEIGUNG_HOCH * 180) / Math.PI).toBeLessThanOrEqual(55);
+    expect(standardNeigung(1280, 720, false)).toBe(KAMERA_START_NEIGUNG);
+    expect(standardNeigung(844, 390, true)).toBe(KAMERA_START_NEIGUNG);
+    expect(standardNeigung(390, 844, true)).toBe(KAMERA_START_NEIGUNG_HOCH);
+  });
+
+  it('Hochformat: Blickziel liegt mit Vorlauf vor der Figur in Blickrichtung', () => {
+    const ziel = kameraZiel({x: 10, y: 0, z: -5});
+    const mit = kameraZielVorlauf(ziel, 0, KAMERA_VORLAUF_HOCH);
+    // yaw = 0: Kamera blickt nach Norden (-z), also liegt das Ziel nördlich der Figur.
+    expect(mit.z).toBeCloseTo(ziel.z - KAMERA_VORLAUF_HOCH, 6);
+    expect(mit.x).toBeCloseTo(ziel.x, 6);
+    expect(KAMERA_VORLAUF_HOCH).toBeGreaterThan(0);
+    expect(KAMERA_VORLAUF_HOCH).toBeLessThanOrEqual(5);
   });
 
   it('zoomt per Mausrad zwischen 15 und 48 m', () => {

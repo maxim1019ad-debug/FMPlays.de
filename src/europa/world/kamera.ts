@@ -5,14 +5,17 @@
 export const KAMERA_ABSTAND = 24;
 /** Standardabstand auf dem Handy quer bzw. hoch. */
 export const KAMERA_ABSTAND_QUER = 28;
-export const KAMERA_ABSTAND_HOCH = 34;
+/** Handy hoch: 24 m (22 bis 26 m), damit die Figur größer im Bild ist. */
+export const KAMERA_ABSTAND_HOCH = 24;
 /** Zoomgrenzen (m). */
 export const KAMERA_MIN_ABSTAND = 15;
 export const KAMERA_MAX_ABSTAND = 48;
 /** Blickziel über den Füßen (m). */
 export const KAMERA_ZIEL_HOEHE = 1.4;
-/** Standard-Neigung: 44 Grad von oben auf die Figur. */
+/** Standard-Neigung: 44 Grad von oben auf die Figur (PC und Handy quer). */
 export const KAMERA_START_NEIGUNG = (44 * Math.PI) / 180;
+/** Handy hoch: 52 Grad (50 bis 55 Grad), damit mehr Karte im Bild liegt. */
+export const KAMERA_START_NEIGUNG_HOCH = (52 * Math.PI) / 180;
 export const KAMERA_MIN_NEIGUNG = 0.35;
 export const KAMERA_MAX_NEIGUNG = 1.3;
 /** Unterkante der Kamera über dem Boden (m). */
@@ -22,10 +25,16 @@ export const KAMERA_EMPFINDLICHKEIT = 0.006;
 /** Sanftes Hinterherziehen: Lerp-Faktor pro Bild bei 60 FPS. */
 export const KAMERA_LERP = 0.12;
 
-/** Standardabstand je Gerät und Ausrichtung: PC 24 m, Handy quer 28 m, Handy hoch 34 m. */
+/** Standardabstand je Gerät und Ausrichtung: PC 24 m, Handy quer 28 m, Handy hoch 24 m. */
 export function standardAbstand(breite: number, hoehe: number, mobil: boolean): number {
   if (!mobil) return KAMERA_ABSTAND;
   return hoehe > breite ? KAMERA_ABSTAND_HOCH : KAMERA_ABSTAND_QUER;
+}
+
+/** Standard-Neigung je Gerät und Ausrichtung: PC/quer 44 Grad, Handy hoch 52 Grad. */
+export function standardNeigung(breite: number, hoehe: number, mobil: boolean): number {
+  if (!mobil) return KAMERA_START_NEIGUNG;
+  return hoehe > breite ? KAMERA_START_NEIGUNG_HOCH : KAMERA_START_NEIGUNG;
 }
 
 export function begrenzeAbstand(abstand: number): number {
@@ -79,6 +88,18 @@ export function kameraPosition(ziel: Vektor3, zustand: KameraZustand): Vektor3 {
 /** Blickziel der Kamera (auf Höhe der Figur). */
 export function kameraZiel(figur: Vektor3): Vektor3 {
   return {x: figur.x, y: figur.y + KAMERA_ZIEL_HOEHE, z: figur.z};
+}
+
+/** Vorlauf im Hochformat (m): Blickziel liegt etwas vor der Figur, Figur sitzt tiefer im Bild. */
+export const KAMERA_VORLAUF_HOCH = 3.5;
+
+/** Blickziel mit Vorlauf in Blickrichtung (x/z in Metern). */
+export function kameraZielVorlauf(ziel: Vektor3, yaw: number, vorlauf: number): Vektor3 {
+  return {
+    x: ziel.x - Math.sin(yaw) * vorlauf,
+    y: ziel.y,
+    z: ziel.z - Math.cos(yaw) * vorlauf,
+  };
 }
 
 /** Sanftes Hinterherziehen: Glättungsfaktor für einen Zeitschritt. */

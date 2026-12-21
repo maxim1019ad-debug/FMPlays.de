@@ -16,16 +16,20 @@ import {
 } from './bewegung';
 import {
   KAMERA_LERP,
-  KAMERA_START_NEIGUNG,
+  KAMERA_VORLAUF_HOCH,
   begrenzeAbstand,
   dreheKamera,
   kameraPosition,
   kameraZiel,
+  kameraZielVorlauf,
   standardAbstand,
+  standardNeigung,
   zoomMitRad,
   type KameraZustand,
   type Vektor3,
 } from './kamera';
+import {BAEUME_MOBIL, BAEUME_PC, verteileBaeume} from './baeume';
+import {landSchriftSegmente} from './landnamen';
 import {
   WASSER_FARBE,
   WASSER_STRUKTUR,
@@ -33,7 +37,6 @@ import {
   begrenzeAufKarte,
   erstelleLandPruefer,
   kartenEinheitZuWelt,
-  landFlaeche,
   landFarbe,
   landPaletteFarbe,
   lonLatZuWelt,
@@ -167,62 +170,18 @@ interface BaumTeile {
   anzahl: number;
 }
 
-/** 900 bis 1500 Bäume, geclustert, nur auf Land und mindestens 4 m von Städten weg. */
+/** 1500 (Handy) bzw. 1700 (PC) Bäume: rund um Städte, an Küsten und in Gruppen, nur auf Land. */
 function baueBaeume(anzahl: number, staedtePunkte: {x: number; z: number}[]): BaumTeile {
-  const rng = mulberry32(20261221);
   const masse = weltMasse();
   const land = erstelleLandPruefer(1024);
-  const zentren: {x: number; z: number}[] = [];
-  let schutz = 0;
-  while (zentren.length < 90 && schutz < 4000) {
-    schutz += 1;
-    const x = (rng() * 2 - 1) * masse.halbBreite * 0.94;
-    const z = (rng() * 2 - 1) * masse.halbTiefe * 0.94;
-    if (land(x, z)) zentren.push({x, z});
-  }
-
-  const staemme: {x: number; z: number; hoehe: number; breite: number; dreh: number}[] = [];
-  // Rund um Städte ein paar Bäume ab 4,5 m Abstand, damit die Nähe nicht leer wirkt.
-  for (const stadt of staedtePunkte) {
-    for (let i = 0; i < 3 && staemme.length < anzahl; i++) {
-      const winkel = rng() * Math.PI * 2;
-      const radius = 4.6 + rng() * 4.5;
-      const x = stadt.x + Math.cos(winkel) * radius;
-      const z = stadt.z + Math.sin(winkel) * radius;
-      if (Math.abs(x) > masse.halbBreite - 3 || Math.abs(z) > masse.halbTiefe - 3) continue;
-      if (!land(x, z)) continue;
-      let zuNah = false;
-      for (const s of staedtePunkte) {
-        if (Math.hypot(s.x - x, s.z - z) < 4) {
-          zuNah = true;
-          break;
-        }
-      }
-      if (zuNah) continue;
-      const hoehe = 1.8 + rng() * 1.4;
-      staemme.push({x, z, hoehe, breite: hoehe * (0.9 + rng() * 0.35), dreh: rng() * Math.PI * 2});
-    }
-  }
-  let versuche = 0;
-  while (staemme.length < anzahl && versuche < anzahl * 30 && zentren.length > 0) {
-    versuche += 1;
-    const zentrum = zentren[Math.floor(rng() * zentren.length)];
-    const winkel = rng() * Math.PI * 2;
-    const radius = Math.sqrt(rng()) * 20;
-    const x = Math.max(-masse.halbBreite + 3, Math.min(masse.halbBreite - 3, zentrum.x + Math.cos(winkel) * radius));
-    const z = Math.max(-masse.halbTiefe + 3, Math.min(masse.halbTiefe - 3, zentrum.z + Math.sin(winkel) * radius));
-    if (!land(x, z)) continue;
-    let zuNah = false;
-    for (const s of staedtePunkte) {
-      if (Math.hypot(s.x - x, s.z - z) < 4) {
-        zuNah = true;
-        break;
-      }
-    }
-    if (zuNah) continue;
-    const hoehe = 1.8 + rng() * 1.4;
-    staemme.push({x, z, hoehe, breite: hoehe * (0.9 + rng() * 0.35), dreh: rng() * Math.PI * 2});
-  }
+  const staemme = verteileBaeume({
+    anzahl,
+    staedte: staedtePunkte,
+    istLand: land,
+    halbBreite: masse.halbBreite,
+    halbTiefe: masse.halbTiefe,
+    rng: mulberry32(20261221),
+  });
 
   // Stamm: Zylinder 0,26 hoch; Krone: zwei Kegel bis 1,0 hoch (Weltmassstab über Instanz-Skalierung).
   const stammGeo = new THREE.CylinderGeometry(0.05, 0.075, 0.26, 5);
@@ -264,7 +223,10 @@ interface LandNameTeile {
   entsorgen: () => void;
 }
 
-/** Große weiße Länderschrift flach im Boden (Y = 0,08 m), fett mit schwarzer Kontur. */
+/**
+ * Große weiße Länderschrift flach im Boden (Y = 0,08 m), fett mit schwarzer Kontur.
+ * Große Länder tragen 2 bis 3 Schriftzüge zu je 3 bis 5 Buchstaben, verteilt im Land.
+ */
 function baueLandnamen(): LandNameTeile {
   const gruppe = new THREE.Group();
   gruppe.name = 'landnamen';
@@ -272,64 +234,57 @@ function baueLandnamen(): LandNameTeile {
   const geometrien: THREE.BufferGeometry[] = [];
   const texturen: THREE.Texture[] = [];
   const font = '900 96px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+  const mess = document.createElement('canvas');
+  const mctx = mess.getContext('2d');
+  if (!mctx) return {gruppe, entsorgen(): void {}};
+  mctx.font = font;
+  const fontPx = 96;
+  const ch = fontPx + 48;
   for (const land of EUROPA_MAP.countries) {
-    const flaeche = landFlaeche(land.path);
-    if (!flaeche) continue;
-    const bboxW = (flaeche.maxX - flaeche.minX) * WELT_SKALA;
-    const bboxH = (flaeche.maxY - flaeche.minY) * WELT_SKALA;
-    if (bboxW < 9 || bboxH < 9) continue;
-    const text = land.name.toUpperCase();
-    const mess = document.createElement('canvas');
-    const mctx = mess.getContext('2d');
-    if (!mctx) continue;
-    mctx.font = font;
-    const textBreite = Math.ceil(mctx.measureText(text).width);
-    const fontPx = 96;
-    const cw = Math.max(16, textBreite + 48);
-    const ch = fontPx + 48;
-    const canvas = document.createElement('canvas');
-    canvas.width = cw;
-    canvas.height = ch;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) continue;
-    ctx.font = font;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 16;
-    ctx.strokeStyle = '#000000';
-    ctx.strokeText(text, cw / 2, ch / 2 + 2);
-    ctx.fillStyle = '#ffffff';
-    ctx.fillText(text, cw / 2, ch / 2 + 2);
+    const segmente = landSchriftSegmente(land.id, land.name, land.path);
+    for (let i = 0; i < segmente.length; i++) {
+      const segment = segmente[i];
+      const text = segment.text;
+      const textBreite = Math.ceil(mctx.measureText(text).width);
+      const cw = Math.max(16, textBreite + 48);
+      const canvas = document.createElement('canvas');
+      canvas.width = cw;
+      canvas.height = ch;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) continue;
+      ctx.font = font;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 16;
+      ctx.strokeStyle = '#000000';
+      ctx.strokeText(text, cw / 2, ch / 2 + 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(text, cw / 2, ch / 2 + 2);
 
-    const textur = new THREE.CanvasTexture(canvas);
-    textur.colorSpace = THREE.SRGBColorSpace;
-    textur.anisotropy = 4;
-    const letterH = Math.min(18, Math.max(5, Math.min(bboxW / (text.length * 0.66), bboxH * 0.5)));
-    let planeH = letterH * (ch / (fontPx * 0.72));
-    let planeW = planeH * (cw / ch);
-    if (planeW > bboxW * 1.05) {
-      const faktor = (bboxW * 1.05) / planeW;
-      planeW *= faktor;
-      planeH *= faktor;
+      const textur = new THREE.CanvasTexture(canvas);
+      textur.colorSpace = THREE.SRGBColorSpace;
+      textur.anisotropy = 4;
+      const planeH = segment.hoehe * (ch / (fontPx * 0.72));
+      const planeW = planeH * (cw / ch);
+      const geo = new THREE.PlaneGeometry(planeW, planeH);
+      const mat = new THREE.MeshBasicMaterial({
+        map: textur,
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+        toneMapped: false,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      const pos = kartenEinheitZuWelt(segment.cx, segment.cy);
+      mesh.position.set(pos.x, 0.08 + (i % 3) * 0.004, pos.z);
+      mesh.renderOrder = 1;
+      gruppe.add(mesh);
+      geometrien.push(geo);
+      materialien.push(mat);
+      texturen.push(textur);
     }
-    const geo = new THREE.PlaneGeometry(planeW, planeH);
-    const mat = new THREE.MeshBasicMaterial({
-      map: textur,
-      transparent: true,
-      opacity: 0.92,
-      depthWrite: false,
-      toneMapped: false,
-    });
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.rotation.x = -Math.PI / 2;
-    const pos = kartenEinheitZuWelt(flaeche.cx, flaeche.cy);
-    mesh.position.set(pos.x, 0.08, pos.z);
-    mesh.renderOrder = 1;
-    gruppe.add(mesh);
-    geometrien.push(geo);
-    materialien.push(mat);
-    texturen.push(textur);
   }
   return {
     gruppe,
@@ -425,7 +380,7 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
 
   // --- Bäume (InstancedMesh) -------------------------------------------------
   const staedtePunkte = EUROPA_MAP.cities.map((c) => lonLatZuWelt(c.lon, c.lat));
-  const baeume = baueBaeume(mobil ? 1000 : 1300, staedtePunkte);
+  const baeume = baueBaeume(mobil ? BAEUME_MOBIL : BAEUME_PC, staedtePunkte);
   scene.add(baeume.staemme, baeume.kronen);
 
   // --- Figur ----------------------------------------------------------------
@@ -453,13 +408,18 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
   // --- Kamera-Zustand -------------------------------------------------------
   const kameraZustand: KameraZustand = {
     yaw: 0,
-    neigung: KAMERA_START_NEIGUNG,
+    neigung: standardNeigung(w, h, mobil),
     abstand: standardAbstand(w, h, mobil),
   };
   let nutzerZoom = false;
+  let nutzerNeigung = false;
+  // Hochformat: Blickziel etwas vor der Figur, damit sie tiefer im Bild sitzt.
+  const blickVorlauf = (): number => (mobil && h > w ? KAMERA_VORLAUF_HOCH : 0);
+  const zielFuerKamera = (): Vektor3 =>
+    kameraZielVorlauf(kameraZiel(koerper), kameraZustand.yaw, blickVorlauf());
   // Figur schaut anfangs dorthin, wohin die Kamera blickt.
   avatar.setzeBlick(Math.atan2(-Math.sin(kameraZustand.yaw), -Math.cos(kameraZustand.yaw)));
-  let zielGeglaettet: Vektor3 = kameraZiel(koerper);
+  let zielGeglaettet: Vektor3 = zielFuerKamera();
 
   // --- Eingabe --------------------------------------------------------------
   const eingabe = new Eingabe({
@@ -468,6 +428,7 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
       const neu = dreheKamera(kameraZustand, dx, dy);
       kameraZustand.yaw = neu.yaw;
       kameraZustand.neigung = neu.neigung;
+      nutzerNeigung = true;
     },
     onRad: (deltaY) => {
       kameraZustand.abstand = zoomMitRad(kameraZustand.abstand, deltaY);
@@ -484,6 +445,7 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
     if (!nutzerZoom) kameraZustand.abstand = standardAbstand(w, h, mobil);
+    if (!nutzerNeigung) kameraZustand.neigung = standardNeigung(w, h, mobil);
   };
   setzeGroesse();
   let beobachter: ResizeObserver | null = null;
@@ -549,7 +511,7 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
     avatar.aktualisiere(dt, schritt.strecke > 0.0004, koerper.amBoden, schritt.blickYaw);
 
     // Kamera zieht sanft hinterher (Lerp 0,12 pro Bild bei 60 FPS).
-    const ziel = kameraZiel(koerper);
+    const ziel = zielFuerKamera();
     const f = 1 - Math.pow(1 - KAMERA_LERP, Math.min(2.5, dt * 60));
     zielGeglaettet = {
       x: zielGeglaettet.x + (ziel.x - zielGeglaettet.x) * f,
@@ -612,7 +574,7 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
       koerper.vy = 0;
       koerper.amBoden = true;
       setzeFigurPosition();
-      zielGeglaettet = kameraZiel(koerper);
+      zielGeglaettet = zielFuerKamera();
       const cam = kameraPosition(zielGeglaettet, kameraZustand);
       camera.position.set(cam.x, cam.y, cam.z);
       camera.lookAt(zielGeglaettet.x, zielGeglaettet.y, zielGeglaettet.z);
@@ -620,8 +582,9 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
 
     fokus(): void {
       kameraZustand.yaw = 0;
-      kameraZustand.neigung = KAMERA_START_NEIGUNG;
-      zielGeglaettet = kameraZiel(koerper);
+      kameraZustand.neigung = standardNeigung(w, h, mobil);
+      nutzerNeigung = false;
+      zielGeglaettet = zielFuerKamera();
     },
 
     avatarPosition(): {x: number; z: number} {
