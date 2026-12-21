@@ -6,14 +6,13 @@ import type {GameSetup, GameState} from '../core/types';
 import {BEGRUENDUNG_MAX_ZEICHEN} from '../ki/typen';
 import {aktionZuBefehlen, beschreibeAktion, parseAktion} from '../ki/aktion';
 import {
-  ECHTE_KI_FEHLER_BIS_PAUSE,
-  ECHTE_KI_PAUSE_MS,
-  anbieterAnfragen,
+  ECHTE_KI_ENDPUNKT,
+  ECHTE_KI_PAUSE_NACH_429_MS,
   echteKiAnbieterZuruecksetzen,
   frageEchteKi,
 } from '../ki/anfrage';
-import {KI_ANBIETER} from '../ki/schluessel';
 import {erstelleLagebericht, heisseLaender, lageZuPrompt} from '../ki/lage';
+import type {Lagebericht} from '../ki/typen';
 import {
   ECHTE_KI_JITTER_MS,
   ECHTE_KI_MAX_GLEICHZEITIG,
@@ -53,49 +52,46 @@ function setzeKrieg(state: GameState, a: string, b: string): void {
   }
 }
 
-function jsonAntwort(text: string): Response {
+function testLage(landId = 'FR'): Lagebericht {
+  const state = createTestGame();
+  if (landId !== 'FR' && state.nations[landId]) return erstelleLagebericht(state, landId);
+  return erstelleLagebericht(state, 'FR');
+}
+
+function serverAntwort(aktion: unknown): Response {
   return new Response(
-    JSON.stringify({choices: [{message: {content: text}}]}),
+    JSON.stringify({ok: true, aktion}),
     {status: 200, headers: {'Content-Type': 'application/json'}},
   );
 }
 
-function anbieterAntwort(art: string, text: string): Response {
-  if (art === 'gemini') {
-    return new Response(
-      JSON.stringify({candidates: [{content: {parts: [{text}]}}]}),
-      {status: 200, headers: {'Content-Type': 'application/json'}},
-    );
-  }
-  return jsonAntwort(text);
-}
-
-function promptAus(init: RequestInit | undefined): string {
-  const body = typeof init?.body === 'string' ? init.body : '';
-  try {
-    const daten = JSON.parse(body) as {messages?: {content: string}[]; contents?: {parts: {text: string}[]}[]};
-    if (daten.messages) return daten.messages.map((m) => m.content).join('\n');
-    if (daten.contents) return daten.contents.map((c) => c.parts.map((p) => p.text).join('')).join('');
-  } catch {
-    // Rohtext
-  }
-  return body;
+function jsonAntwort(payload: unknown, status = 200): Response {
+  return new Response(
+    JSON.stringify(payload),
+    {status, headers: {'Content-Type': 'application/json'}},
+  );
 }
 
 interface MockOptionen {
   antwortFuerPrompt?: (prompt: string) => string | null;
   fehler?: boolean;
   haengen?: boolean;
+  status?: number;
 }
 
 function fetchAttrappe(optionen: MockOptionen = {}) {
-  const aufrufe: {url: string; prompt: string; art: string}[] = [];
+  const aufrufe: {url: string; prompt: string}[] = [];
   const fetchMock = (async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = String(input);
-    const prompt = promptAus(init);
-    const anbieter = KI_ANBIETER.find((a) => url.startsWith(a.basis));
-    const art = anbieter?.art ?? 'openai';
-    aufrufe.push({url, prompt, art});
+    const body = typeof init?.body === 'string' ? init.body : '';
+    let lageText = body;
+    try {
+      const daten = JSON.parse(body) as {lage?: unknown};
+      lageText = JSON.stringify(daten.lage ?? {});
+    } catch {
+      // Rohtext
+    }
+    aufrufe.push({url, prompt: lageText});
     if (optionen.haengen) {
       return await new Promise<Response>((_, reject) => {
         const signal = init?.signal;
@@ -106,9 +102,21 @@ function fetchAttrappe(optionen: MockOptionen = {}) {
       });
     }
     if (optionen.fehler) throw new Error('Netz weg');
-    const text = optionen.antwortFuerPrompt ? optionen.antwortFuerPrompt(prompt) : null;
+    if (optionen.status) {
+      return jsonAntwort({ok: false, code: 'FEHLER', grund: 'test', error: 'Testfehler'}, optionen.status);
+    }
+    const text = optionen.antwortFuerPrompt ? optionen.antwortFuerPrompt(lageText) : null;
     if (text === null) throw new Error('keine Antwort');
-    return anbieterAntwort(art, text);
+    try {
+      const aktion: unknown = JSON.parse(text);
+      if (!aktion || typeof aktion !== 'object' || Array.isArray(aktion)) throw new Error('kein Objekt');
+      return serverAntwort(aktion);
+    } catch {
+      return jsonAntwort(
+        {ok: false, code: 'KI_UNAVAILABLE', grund: 'no_valid_answer', error: 'Keine gueltige KI-Antwort.'},
+        502,
+      );
+    }
   }) as typeof fetch;
   return {fetchMock, aufrufe};
 }
@@ -354,117 +362,78 @@ describe('heisse Laender und Lagebericht', () => {
     expect(prompt).toContain('anzahl');
     expect(prompt).toContain('"schwach"');
     // keine Anbieter-/Markennamen im Prompt
-    for (const anbieter of KI_ANBIETER) {
-      expect(prompt).not.toContain(anbieter.name);
-    }
+    expect(prompt).not.toContain('Groq');
+    expect(prompt).not.toContain('Gemini');
+    expect(prompt).not.toContain('OpenRouter');
   });
 });
 
-describe('Anfrage mit Fallback-Reihenfolge und Anbieter-Pause', () => {
-  it('nimmt die erste gueltige Antwort in der Reihenfolge Groq, Gemini, OpenRouter', async () => {
-    const {fetchMock: mock2} = fetchAttrappe({antwortFuerPrompt: () => NICHTS});
-    const reihenfolge: string[] = [];
-    const fetchReihenfolge = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input);
-      const anbieter = KI_ANBIETER.find((a) => url.startsWith(a.basis));
-      reihenfolge.push(anbieter?.name ?? '?');
-      if (anbieter?.name === 'Groq') return jsonAntwort('kaputt');
-      return mock2(input, init);
-    }) as typeof fetch;
-
-    const aktion = await frageEchteKi('Test', {fetch: fetchReihenfolge, timeoutMs: 100});
+describe('Client-Anfrage an /api/ki', () => {
+  it('schickt nur die Lage an /api/ki und liefert die gepruefte Aktion', async () => {
+    const lage = testLage('FR');
+    const {fetchMock, aufrufe} = fetchAttrappe({antwortFuerPrompt: () => NICHTS});
+    const aktion = await frageEchteKi(lage, {fetch: fetchMock, timeoutMs: 100});
     expect(aktion).toEqual({aktion: 'nichts'});
-    expect(reihenfolge).toEqual(['Groq', 'Gemini']);
+    expect(aufrufe).toHaveLength(1);
+    expect(aufrufe[0].url).toBe(ECHTE_KI_ENDPUNKT);
+    expect(aufrufe[0].prompt).toContain('"landId":"FR"');
   });
 
-  it('liefert null, wenn alle Anbieter ausfallen', async () => {
-    const {fetchMock, aufrufe} = fetchAttrappe({fehler: true});
-    const aktion = await frageEchteKi('Test', {fetch: fetchMock, timeoutMs: 100});
-    expect(aktion).toBeNull();
-    expect(aufrufe.map((a) => a.url)).toHaveLength(KI_ANBIETER.length);
+  it('lehnt eine ungueltige Aktion des Servers ab und liefert null', async () => {
+    const fetchMock = (async () =>
+      jsonAntwort({ok: true, aktion: {aktion: 'unbekannt'}})) as typeof fetch;
+    expect(await frageEchteKi(testLage(), {fetch: fetchMock, timeoutMs: 100})).toBeNull();
+  });
+
+  it('liefert null, wenn der Server fehlt oder nicht antwortet', async () => {
+    const lage = testLage();
+    const fehlerMock = fetchAttrappe({fehler: true});
+    expect(await frageEchteKi(lage, {fetch: fehlerMock.fetchMock, timeoutMs: 100})).toBeNull();
+
+    // Lokal ohne Server: HTML-Antwort statt JSON.
+    const htmlMock = (async () =>
+      new Response('<!doctype html>', {status: 200, headers: {'Content-Type': 'text/html'}})) as typeof fetch;
+    const warn = console.warn;
+    const meldungen: string[] = [];
+    console.warn = (...args: unknown[]) => meldungen.push(args.map(String).join(' '));
+    try {
+      expect(await frageEchteKi(lage, {fetch: htmlMock, timeoutMs: 100})).toBeNull();
+      expect(await frageEchteKi(lage, {fetch: htmlMock, timeoutMs: 100})).toBeNull();
+    } finally {
+      console.warn = warn;
+    }
+    // Hinweis kommt nur einmal.
+    expect(meldungen.filter((m) => m.includes('/api/ki'))).toHaveLength(1);
+  });
+
+  it('pausiert nach einer 429-Antwort fuer 60 Sekunden', async () => {
+    let jetzt = 1_000_000;
+    const {fetchMock, aufrufe} = fetchAttrappe({status: 429});
+    const optionen = {fetch: fetchMock, timeoutMs: 100, jetzt: () => jetzt};
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      expect(await frageEchteKi(testLage(), optionen)).toBeNull();
+      expect(aufrufe).toHaveLength(1);
+      jetzt += ECHTE_KI_PAUSE_NACH_429_MS - 1_000;
+      expect(await frageEchteKi(testLage(), optionen)).toBeNull();
+      expect(aufrufe).toHaveLength(1);
+    } finally {
+      console.warn = warn;
+    }
+    jetzt += 1_000;
+    const ok = fetchAttrappe({antwortFuerPrompt: () => NICHTS});
+    expect(await frageEchteKi(testLage(), {fetch: ok.fetchMock, timeoutMs: 100, jetzt: () => jetzt})).toEqual({
+      aktion: 'nichts',
+    });
   });
 
   it('bricht nach dem Zeitlimit ab und liefert null', async () => {
     const {fetchMock} = fetchAttrappe({haengen: true});
     const start = Date.now();
-    const aktion = await frageEchteKi('Test', {fetch: fetchMock, timeoutMs: 20});
+    const aktion = await frageEchteKi(testLage(), {fetch: fetchMock, timeoutMs: 20});
     expect(aktion).toBeNull();
     expect(Date.now() - start).toBeLessThan(1000);
-  });
-
-  it('anbieterAnfragen nutzt den Gemini-Pfad fuer Gemini', async () => {
-    const gemini = KI_ANBIETER.find((a) => a.art === 'gemini')!;
-    const {fetchMock, aufrufe} = fetchAttrappe({antwortFuerPrompt: () => NICHTS});
-    const text = await anbieterAnfragen(gemini, 'Test', fetchMock, 100);
-    expect(text).toBe(NICHTS);
-    expect(aufrufe[0].url).toContain(':generateContent');
-  });
-
-  it('pausiert einen Anbieter nach 3 Fehlern in Folge fuer 60 Sekunden', async () => {
-    let jetzt = 1_000_000;
-    const anbieterFolge: string[] = [];
-    const fetchMock = (async (input: RequestInfo | URL) => {
-      const url = String(input);
-      const anbieter = KI_ANBIETER.find((a) => url.startsWith(a.basis));
-      anbieterFolge.push(anbieter?.name ?? '?');
-      if (anbieter?.name === 'Groq') throw new Error('Groq kaputt');
-      return anbieterAntwort(anbieter?.art ?? 'openai', NICHTS);
-    }) as typeof fetch;
-    const optionen = {fetch: fetchMock, timeoutMs: 100, jetzt: () => jetzt};
-
-    // 3 Fehler in Folge fuer Groq: danach ist Groq 60 s pausiert.
-    for (let i = 0; i < ECHTE_KI_FEHLER_BIS_PAUSE; i++) {
-      expect(await frageEchteKi('Test', optionen)).toEqual({aktion: 'nichts'});
-    }
-    expect(anbieterFolge.filter((name) => name === 'Groq')).toHaveLength(3);
-    expect(anbieterFolge.filter((name) => name === 'Gemini')).toHaveLength(3);
-
-    // 4. Aufruf: Groq wird uebersprungen.
-    anbieterFolge.length = 0;
-    jetzt += 1_000;
-    expect(await frageEchteKi('Test', optionen)).toEqual({aktion: 'nichts'});
-    expect(anbieterFolge).toEqual(['Gemini']);
-
-    // Kurz vor Ablauf der 60 s ist Groq noch pausiert.
-    jetzt += ECHTE_KI_PAUSE_MS - 2_000;
-    expect(await frageEchteKi('Test', optionen)).toEqual({aktion: 'nichts'});
-    expect(anbieterFolge).toEqual(['Gemini', 'Gemini']);
-
-    // Nach 60 s ist Groq wieder dran.
-    jetzt += 1_000;
-    anbieterFolge.length = 0;
-    expect(await frageEchteKi('Test', optionen)).toEqual({aktion: 'nichts'});
-    expect(anbieterFolge).toEqual(['Groq', 'Gemini']);
-  });
-
-  it('ein gueltiger Treffer setzt den Fehlerzaehler des Anbieters zurueck', async () => {
-    let jetzt = 1_000_000;
-    let groqKaputt = true;
-    const anbieterFolge: string[] = [];
-    const fetchMock = (async (input: RequestInfo | URL) => {
-      const url = String(input);
-      const anbieter = KI_ANBIETER.find((a) => url.startsWith(a.basis));
-      anbieterFolge.push(anbieter?.name ?? '?');
-      if (anbieter?.name === 'Groq') {
-        if (groqKaputt) throw new Error('Groq kaputt');
-        return anbieterAntwort('openai', NICHTS);
-      }
-      return anbieterAntwort(anbieter?.art ?? 'openai', NICHTS);
-    }) as typeof fetch;
-    const optionen = {fetch: fetchMock, timeoutMs: 100, jetzt: () => jetzt};
-
-    for (let i = 0; i < ECHTE_KI_FEHLER_BIS_PAUSE - 1; i++) await frageEchteKi('Test', optionen);
-    groqKaputt = false;
-    anbieterFolge.length = 0;
-    await frageEchteKi('Test', optionen);
-    expect(anbieterFolge).toEqual(['Groq']);
-    groqKaputt = true;
-    // Zaehler steht wieder auf 0: zwei weitere Fehler pausieren noch nicht.
-    for (let i = 0; i < ECHTE_KI_FEHLER_BIS_PAUSE - 1; i++) await frageEchteKi('Test', optionen);
-    anbieterFolge.length = 0;
-    jetzt += 1_000;
-    await frageEchteKi('Test', optionen);
-    expect(anbieterFolge).toEqual(['Groq', 'Gemini']);
   });
 });
 
@@ -561,8 +530,8 @@ describe('Steuerung: Ticks, Schalter, Bremse, Fallback', () => {
     const optionen = optionenMit(fetchMock);
     echteKiTick(state, 'p1', optionen);
     await warteAufEchteKiAnfragen();
-    // alle drei Anbieter wurden fuer beide heissen Laender versucht
-    expect(aufrufe).toHaveLength(KI_ANBIETER.length * 2);
+    // beide heissen Laender haben je eine Anfrage an /api/ki geschickt
+    expect(aufrufe).toHaveLength(2);
     // naechster Tick: kein KI-Ergebnis gespeichert, Regel-Bot macht den Zug (nichts haengt)
     const tickZwei = echteKiTickInfo(state, 'p1', optionen);
     expect(tickZwei.befehle.FR).toBeDefined();
