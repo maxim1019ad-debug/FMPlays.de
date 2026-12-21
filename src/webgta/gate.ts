@@ -9,6 +9,8 @@ import {
   readWebgtaAdminOnlyFlag,
 } from './access/adminAccess';
 import { GAME_SUBTITLE, GAME_TITLE, WEBGTA_VERSION } from './ui/content';
+import { CrashLog, classifyCrash } from './stability/crashGuard';
+import { startErrorDetailMessage } from './stability/loading';
 
 /** Wartezeit für den Start-Code, danach erscheint eine Meldung mit „Erneut versuchen“. */
 const START_TIMEOUT_MS = 30000;
@@ -85,9 +87,18 @@ async function startGame(): Promise<void> {
   } catch (error) {
     window.clearTimeout(watchdog);
     console.error('[WebGTA] Start fehlgeschlagen:', error);
-    showBootError(
-      'Das Spiel konnte nicht geladen werden. Prüfe deine Internetverbindung und tippe auf „Erneut versuchen“.',
-    );
+    try {
+      new CrashLog(window.localStorage).record({ error, where: 'gate-import' });
+    } catch {
+      // Protokoll ist optional.
+    }
+    if (classifyCrash(error) === 'network') {
+      showBootError(
+        'Das Spiel konnte nicht geladen werden. Prüfe deine Internetverbindung und tippe auf „Erneut versuchen“.',
+      );
+    } else {
+      showBootError(startErrorDetailMessage(error, 'Das Spiel konnte nicht geladen werden.'));
+    }
   }
 }
 

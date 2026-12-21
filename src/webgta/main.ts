@@ -131,6 +131,7 @@ import {
   LOADING_RETRY_LABEL,
   bootErrorMessage,
   loadingFailureMessage,
+  startErrorDetailMessage,
   type LoadingStepId,
 } from './stability/loading';
 import {
@@ -754,9 +755,7 @@ async function boot(): Promise<void> {
     console.error('[WebGTA] Welt-Aufbau fehlgeschlagen:', error);
     crashLog.record({ error, where: 'world' });
     stopLoadingTicker();
-    showFatalError(
-      'Die Stadt konnte nicht aufgebaut werden. Prüfe deine Internetverbindung und tippe auf „Erneut versuchen“.',
-    );
+    showFatalError(startErrorDetailMessage(error, 'Die Stadt konnte nicht aufgebaut werden.'));
     return;
   }
   tracker.completeStep('world');
@@ -865,6 +864,9 @@ async function boot(): Promise<void> {
   let dailyPolice: DailyPoliceSystem | null = null;
   let emergency: EmergencySystem | null = null;
   let military: MilitarySystem | null = null;
+  // Spieluhr (v10.3): muss VOR allen Systemen angelegt sein, die im Konstruktor getDay/getClock
+  // aufrufen (DailyPoliceSystem → syncFromSave → this.day). Sonst ReferenceError beim Start.
+  let elapsedSeconds = 0;
 
   // Autos (eigene und Verkehr) als zusaetzliche Deckungsflaechen nahe dem Spieler.
   const extraCoverBoxes: WorldBox[] = [];
@@ -1359,7 +1361,6 @@ async function boot(): Promise<void> {
   let currentSeason: Season = renderer.weather.state.season;
   const evaluateDay = (h: number): DayCycleState => evaluateDayCycle(h, { winter: christmasMode, season: currentSeason });
   let dayState: DayCycleState = evaluateDay(hours);
-  let elapsedSeconds = 0;
   /** Aktueller Spieltag (1 Spieltag = 1200 s). */
   const currentDay = (): number => Math.floor(elapsedSeconds / 1200) + 1;
 

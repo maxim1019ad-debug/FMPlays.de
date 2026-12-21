@@ -190,6 +190,25 @@ export function loadingFailureMessage(count: number): string {
   return `${files} nicht geladen werden. Das Spiel läuft mit einfachen Ersatz-Modellen weiter.`;
 }
 
+/** Kurze technische Info zu einem Startfehler (max. 160 Zeichen, für die Fehlermeldung). */
+export function shortErrorDetail(error: unknown): string {
+  let raw = '';
+  if (error instanceof Error) raw = `${error.name || 'Error'}: ${error.message || ''}`;
+  else raw = String(error ?? 'Unbekannter Fehler');
+  const clean = raw.replace(/\s+/g, ' ').trim();
+  if (!clean) return 'Unbekannter Fehler';
+  return clean.length > 160 ? `${clean.slice(0, 157)}…` : clean;
+}
+
+/** Hinweis auf den Fehlerspeicher im Gerät. */
+export const CRASH_LOG_HINT =
+  'Mehr steht im Fehlerspeicher (localStorage „webgta.crashlog.v1“, im Handy unter „Fehlerprotokoll“).';
+
+/** Startfehler mit kurzer technischer Info und Hinweis auf den Fehlerspeicher. */
+export function startErrorDetailMessage(error: unknown, lead: string): string {
+  return `${lead} Technischer Hinweis: ${shortErrorDetail(error)}. ${CRASH_LOG_HINT}`;
+}
+
 /** Fehlertext für den Start, wenn die Engine oder der Renderer nicht hochkommt. */
 export function bootErrorMessage(error: unknown): string {
   const text = error instanceof Error ? `${error.name} ${error.message}` : String(error ?? '');
@@ -199,5 +218,5 @@ export function bootErrorMessage(error: unknown): string {
   if (/webgl|context|gpu|shader|renderer/i.test(text)) {
     return 'Dein Browser kann die 3D-Grafik gerade nicht starten. Nimm einen aktuellen Browser oder versuche es noch einmal.';
   }
-  return 'Das Spiel konnte nicht gestartet werden. Prüfe deine Internetverbindung und tippe auf „Erneut versuchen“.';
+  return startErrorDetailMessage(error, 'Das Spiel konnte nicht gestartet werden.');
 }

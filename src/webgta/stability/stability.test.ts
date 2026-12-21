@@ -134,6 +134,13 @@ test('Ladeabbruch: hängende Datei blockiert nicht, Fehler wird gemeldet und „
   const msg = bootErrorMessage(new Error('WebGL context creation failed'));
   assertSimpleGerman(msg);
   assert.match(msg, /3D-Grafik/);
+
+  // Echte Startfehler: kurze technische Info + Hinweis auf den Fehlerspeicher statt „Internetverbindung“.
+  const detail = bootErrorMessage(new ReferenceError("Cannot access 'vt' before initialization"));
+  assert.match(detail, /ReferenceError/);
+  assert.match(detail, /webgta\.crashlog\.v1/);
+  assert.doesNotMatch(detail, /Internetverbindung/);
+  assert.ok(detail.length < 480);
 });
 
 // ------------------------------------------------------------ Fehlerfang

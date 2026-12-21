@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { getRoadGraph } from '../world/roadGraph.ts';
 import { shouldOfficerShoot } from './onFoot.ts';
@@ -41,6 +42,16 @@ import {
   warrantSightFactors,
 } from './dailyPolice.ts';
 import { createDefaultSave, sanitizeSave } from '../save/SaveManager.ts';
+
+// ------------------------------------------------------------ Start-Reihenfolge
+test('Start-Reihenfolge: Spieluhr ist vor dem Polizei-Alltag angelegt (kein ReferenceError beim Boot)', () => {
+  const source = readFileSync(new URL('../main.ts', import.meta.url), 'utf8');
+  const clockDecl = source.indexOf('let elapsedSeconds = 0;');
+  const dailyPolice = source.indexOf('new DailyPoliceSystem({');
+  assert.ok(clockDecl > 0, 'Spieluhr wird deklariert');
+  assert.ok(dailyPolice > 0, 'DailyPoliceSystem wird erzeugt');
+  assert.ok(clockDecl < dailyPolice, 'Spieluhr muss vor DailyPoliceSystem stehen (Konstruktor liest getDay)');
+});
 
 // ------------------------------------------------------------ Verkehrskontrolle
 

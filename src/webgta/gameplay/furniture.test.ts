@@ -247,5 +247,5 @@ test('Statistik-Zähler: platzierte Möbel und Möbelarten im Pausenmenü', () =
   assert.ok(career.rows.some((row) => row.label === 'Platzierte Möbel'));
   assert.ok(career.rows.some((row) => row.label === 'Möbelarten'));
   assert.equal(getFurnitureDef('sofa').name, 'Sofa');
-  assert.equal(WEBGTA_VERSION, 'v10.2');
+  assert.equal(WEBGTA_VERSION, 'v10.3');
 });
