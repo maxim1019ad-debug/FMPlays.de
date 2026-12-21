@@ -83,6 +83,16 @@ import {starteLaufwelt, type Laufwelt} from './world/index';
 import {landPaletteFarbe} from './world/welt';
 import {erstelleStaedte3d, type Staedte3d} from './world/staedte3d';
 import {starteMehrspielerUi} from './mp/ui/index.ts';
+import {
+  starteTon,
+  tonAbonnieren,
+  tonIstAn,
+  tonLautstaerke,
+  tonLautstaerkeSetzen,
+  tonSpielen,
+  tonUmschalten,
+} from './audio/index';
+import {neueEreignisseSeit, tonFuerBefehl, tonFuerEreignisse} from './audio/ereignisse';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -124,6 +134,8 @@ const mapView = EUROPA_MAP_VIEW;
 const bounds = worldBounds(mapView);
 const mapData = EUROPA_MAP;
 const storage = browserStorage();
+// Ton laden (Einstellungen) und auf die erste Beruehrung der Seite warten.
+starteTon(storage);
 
 // --- DOM --------------------------------------------------------------------
 const startSection = $<HTMLElement>('ek-start');
@@ -197,6 +209,33 @@ echteKiAnzeige();
 document.querySelectorAll<HTMLElement>('[data-version]').forEach((node) => {
   node.textContent = EUROPA_VERSION;
 });
+
+// --- Ton ----------------------------------------------------------------------
+/** Symbol, Beschriftung und Titel des Ton-Knopfs zeigen den gespeicherten Zustand. */
+function aktualisiereTonKnopf(): void {
+  const btn = $<HTMLButtonElement>('ek-sound-btn');
+  const an = tonIstAn();
+  btn.setAttribute('aria-pressed', an ? 'true' : 'false');
+  btn.setAttribute('aria-label', an ? 'Ton ist an (ausschalten)' : 'Ton ist aus (einschalten)');
+  btn.title = an ? 'Ton an' : 'Ton aus';
+  const status = mehrBody.querySelector<HTMLElement>('[data-testid="ek-ton-status"]');
+  if (status) status.textContent = an ? 'An' : 'Aus';
+}
+tonAbonnieren(aktualisiereTonKnopf);
+aktualisiereTonKnopf();
+
+// Leises Klick fuer jeden Knopf: einmal pro Beruehrung, kein Doppelton.
+document.addEventListener(
+  'pointerdown',
+  (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const ziel = e.target instanceof Element ? e.target.closest('button') : null;
+    if (!ziel || (ziel as HTMLButtonElement).disabled) return;
+    if (ziel.id === 'ek-sound-btn') return;
+    tonSpielen('klick');
+  },
+  true,
+);
 
 // --- Karte aufbauen ---------------------------------------------------------
 for (const neighbor of mapData.neighbors) {
@@ -277,8 +316,6 @@ type OverlayArt = 'diplomatie' | 'forschung' | 'bau' | 'armee' | 'aufgaben' | 'e
 let overlay: OverlayArt | null = null;
 /** Auf dem Startscreen gewähltes Land. */
 let startLandId = 'DE';
-/** Ton-Schalter (nur Zustand, die Seite spielt keine Geräusche ab). */
-let soundOn = false;
 /** Zuletzt in der Kopfzeile gezeigtes Land (für die Flagge). */
 let lastTopFlagLand = '';
 let diplomatieZielId: string | null = null;
@@ -633,6 +670,7 @@ function truppenZielWaehlen(gameState: GameState, toCityId: string): void {
   const pruefung = truppenZielPruefen(gameState, humanNationId, fromCityId, toCityId, auswahl);
   if (!pruefung.ok || !pruefung.art) {
     panelMessage = {text: pruefung.reason ?? 'Das geht gerade nicht.', ok: false};
+    tonSpielen('fehler');
     renderPanel();
     return;
   }
@@ -881,6 +919,12 @@ function doCommand(command: Command, okText: string): void {
   if (!state) return;
   const result = applyCommand(state, HUMAN_PLAYER_ID, command);
   panelMessage = result.ok ? {text: okText, ok: true} : {text: result.reason ?? 'Das geht gerade nicht.', ok: false};
+  if (result.ok) {
+    const ton = tonFuerBefehl(command);
+    if (ton) tonSpielen(ton);
+  } else {
+    tonSpielen('fehler');
+  }
   persistState();
   updateHud();
   renderPanel();
@@ -896,7 +940,9 @@ function selectCity(cityId: string | null): void {
     truppenModus = null;
     zielCache = new Map();
   }
+  const vorherigeStadt = selectedCityId;
   selectedCityId = cityId;
+  if (cityId && cityId !== vorherigeStadt) tonSpielen('stadt');
   panelMessage = null;
   if (mode === 'game') {
     highlightedCountry = cityId ? cityById.get(cityId)?.country ?? null : null;
@@ -1476,8 +1522,14 @@ for (const tabBtn of document.querySelectorAll<HTMLButtonElement>('.ek-start-tab
 window.setInterval(() => {
   if (mode !== 'game' || !state || paused) return;
   if (state.winnerId) return;
+  const tickVorher = state.tick;
+  const letztesEreignisVorher = state.events[state.events.length - 1];
   stepTick(state);
   if (humanNationId) echteKiTick(state, humanNationId);
+  // Auch bei voller Ereignisliste (alte Eintraege fallen vorne heraus) nur die neuen Ereignisse ansehen.
+  const neueEreignisse = neueEreignisseSeit(state.events, letztesEreignisVorher);
+  for (const ton of tonFuerEreignisse(neueEreignisse, humanNationId)) tonSpielen(ton);
+  if (state.tick !== tickVorher) tonSpielen('tag');
   persistState();
   updateHud();
   colorCountries();
@@ -1529,7 +1581,12 @@ function openOverlay(art: OverlayArt): void {
   else if (art === 'armee') armeeBody.scrollTop = 0;
   else if (art === 'aufgaben') aufgabenBody.scrollTop = 0;
   else mehrBody.scrollTop = 0;
-  renderOverlay();
+  if (art === 'einstellungen') {
+    // Einmal aufbauen; der Tick zeichnet die Einstellungen nicht neu, damit der Regler ruhig bleibt.
+    renderMehr('einstellungen');
+  } else {
+    renderOverlay();
+  }
 }
 
 function closeOverlay(): void {
@@ -1571,7 +1628,8 @@ function renderOverlay(): void {
     const scroll = aufgabenBody.scrollTop;
     renderAufgaben();
     aufgabenBody.scrollTop = scroll;
-  } else if (overlay === 'einstellungen' || overlay === 'chat' || overlay === 'rangliste') {
+  } else if (overlay === 'chat' || overlay === 'rangliste') {
+    // Einstellungen bleiben stehen, damit der Lautstaerke-Regler beim Ziehen nicht neu aufgebaut wird.
     renderMehr(overlay);
   }
 }
@@ -1582,6 +1640,38 @@ function renderMehr(art: 'einstellungen' | 'chat' | 'rangliste'): void {
   mehrBody.replaceChildren();
   if (art === 'einstellungen') {
     mehrTitle.textContent = 'Einstellungen';
+
+    // Ton: Zustand (An/Aus) und Lautstaerke 0..100, beides gespeichert.
+    const tonZeile = el('div', 'ek-mehr-row');
+    const tonLabel = el('span', 'ek-mehr-label');
+    tonLabel.textContent = 'Ton';
+    const tonStatus = el('span', 'ek-ton-status', 'ek-ton-status');
+    tonStatus.textContent = tonIstAn() ? 'An' : 'Aus';
+    tonZeile.append(tonLabel, tonStatus);
+    const tonHinweis = el('p', 'ek-sheet-note');
+    tonHinweis.textContent = 'Der Ton-Knopf rechts oben schaltet alle Geräusche an oder aus.';
+    const tonWrap = el('div', 'ek-regler-wrap ek-ton-wrap');
+    const tonReglerLabel = el('label', 'ek-regler-label');
+    tonReglerLabel.setAttribute('for', 'ek-ton-lautstaerke');
+    tonReglerLabel.textContent = `Lautstärke: ${tonLautstaerke()} %`;
+    const tonRegler = el('input', 'ek-regler', 'ek-ton-lautstaerke');
+    tonRegler.type = 'range';
+    tonRegler.id = 'ek-ton-lautstaerke';
+    tonRegler.min = '0';
+    tonRegler.max = '100';
+    tonRegler.step = '1';
+    tonRegler.value = String(tonLautstaerke());
+    tonRegler.setAttribute('aria-label', 'Lautstärke');
+    tonRegler.addEventListener('input', () => {
+      const wert = tonLautstaerkeSetzen(Number(tonRegler.value));
+      tonReglerLabel.textContent = `Lautstärke: ${wert} %`;
+    });
+    tonRegler.addEventListener('change', () => {
+      // Hoerprobe erst beim Loslassen, damit beim Ziehen nichts mehrfach klingt.
+      tonSpielen('klick');
+    });
+    tonWrap.append(tonReglerLabel, tonRegler);
+
     const zeile = el('div', 'ek-mehr-row');
     const label = el('span', 'ek-mehr-label');
     label.textContent = 'KI-Gegner';
@@ -1594,7 +1684,7 @@ function renderMehr(art: 'einstellungen' | 'chat' | 'rangliste'): void {
     startBtn.addEventListener('click', showStartScreen);
     const version = el('p', 'ek-sheet-note');
     version.textContent = `Europa-Krone · Version ${EUROPA_VERSION}`;
-    mehrBody.append(zeile, hinweis, startBtn, version);
+    mehrBody.append(tonZeile, tonHinweis, tonWrap, zeile, hinweis, startBtn, version);
   } else if (art === 'chat') {
     mehrTitle.textContent = 'Chat';
     const gameState = state;
@@ -2191,13 +2281,10 @@ $('ek-focus-btn').addEventListener('click', () => {
   render();
 });
 
-// Ton-Knopf: schaltet den Zustand um (die Seite spielt keine Geräusche ab).
+// Ton-Knopf: schaltet Ton an/aus, speichert den Zustand; beim Einschalten gibt es ein leises Klick.
 $('ek-sound-btn').addEventListener('click', () => {
-  soundOn = !soundOn;
-  const btn = $<HTMLButtonElement>('ek-sound-btn');
-  btn.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
-  btn.setAttribute('aria-label', soundOn ? 'Ton aus' : 'Ton an');
-  btn.title = soundOn ? 'Ton an (aus)' : 'Ton aus (an)';
+  const an = tonUmschalten();
+  if (an) tonSpielen('klick');
 });
 modeBtn.addEventListener('click', () => {
   if (walkMode) leaveWalk();

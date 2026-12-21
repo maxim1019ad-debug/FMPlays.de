@@ -1,0 +1,83 @@
+// Europa-Krone – ordnet Spielbefehle und Spielereignisse einem Ton zu (ohne DOM).
+import type {Command, GameEvent} from '../core/types';
+import type {TonArt} from './toene';
+
+/** Ton fuer einen erfolgreich ausgefuehrten Spielerbefehl (null = nur der Knopf-Klick). */
+export function tonFuerBefehl(command: Command): TonArt | null {
+  switch (command.type) {
+    case 'moveUnits':
+      return 'truppen';
+    case 'attackCity':
+      return 'angriff';
+    case 'declareWar':
+      return 'krieg';
+    case 'offerAlliance':
+    case 'offerPeace':
+      return 'frieden';
+    case 'respondAlliance':
+    case 'respondPeace':
+      return command.accept ? 'frieden' : null;
+    default:
+      return null;
+  }
+}
+
+/** Ton fuer ein einzelnes Ereignis aus dem Spielstand, gesehen aus Sicht des Spielers. */
+export function tonFuerEreignis(event: GameEvent, humanNationId: string | null): TonArt | null {
+  if (!humanNationId) return null;
+  const beteiligt = event.actorId === humanNationId || event.targetId === humanNationId;
+  switch (event.type) {
+    case 'war':
+      return beteiligt ? 'krieg' : null;
+    case 'alliance':
+      return beteiligt && event.text.includes('schließen ein Bündnis') ? 'frieden' : null;
+    // Hinweis: Friedens- und Buendnisangebote sowie Ablehnungen bleiben still.
+    case 'peace':
+      return beteiligt && event.text.includes('schließen Frieden') ? 'frieden' : null;
+    case 'research':
+      // Start ("startet die Forschung") bleibt still, fertig ("hat ... erforscht.") klingt.
+      return event.actorId === humanNationId && event.text.endsWith(' erforscht.') ? 'forschung' : null;
+    case 'build':
+      if (event.actorId !== humanNationId) return null;
+      // Fertige Rekrutierung, Ausbau oder Verteidigung klingen; ein neuer Auftrag nicht.
+      return event.text.endsWith(' fertig.') || event.text.endsWith(' aus.') || event.text.includes('verstärkt die Verteidigung')
+        ? 'baustelle'
+        : null;
+    case 'movement':
+      if (event.actorId !== humanNationId) return null;
+      return event.text.includes(' greift ') || event.text.includes('greift ') ? 'angriff' : 'truppen';
+    case 'combat':
+      return beteiligt && event.text.includes('beginnt die Schlacht') ? 'angriff' : null;
+    default:
+      return null;
+  }
+}
+
+/**
+ * Alle Ereignisse, die nach dem gemerkten letzten Ereignis dazugekommen sind.
+ * Funktioniert auch dann, wenn die Ereignisliste voll ist und alte Eintraege vorne herausfallen.
+ */
+export function neueEreignisseSeit(events: readonly GameEvent[], letztesVorher: GameEvent | undefined): GameEvent[] {
+  if (!letztesVorher) return [...events];
+  let index = -1;
+  for (let i = events.length - 1; i >= 0; i -= 1) {
+    if (events[i] === letztesVorher) {
+      index = i;
+      break;
+    }
+  }
+  return index >= 0 ? events.slice(index + 1) : [];
+}
+
+/**
+ * Toene fuer eine Gruppe neuer Ereignisse (z. B. aus einem Tagesschritt).
+ * Gleiche Toene werden zusammengefasst, damit mehrere Ereignisse nicht doppelt klingen.
+ */
+export function tonFuerEreignisse(events: readonly GameEvent[], humanNationId: string | null): TonArt[] {
+  const result: TonArt[] = [];
+  for (const event of events) {
+    const ton = tonFuerEreignis(event, humanNationId);
+    if (ton && !result.includes(ton)) result.push(ton);
+  }
+  return result;
+}

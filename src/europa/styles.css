@@ -2627,6 +2627,48 @@ body {
 
 
 /* ==========================================================================
+   v0.9: Ton (Knopf-Symbole, Lautstaerke-Regler)
+   ========================================================================== */
+.ek-rail-btn .ek-sound-aus {
+  display: none;
+}
+
+.ek-rail-btn[aria-pressed='false'] .ek-sound-an {
+  display: none;
+}
+
+.ek-rail-btn[aria-pressed='false'] .ek-sound-aus {
+  display: block;
+}
+
+.ek-mehr-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--ek-border);
+  background: rgba(148, 180, 255, 0.06);
+}
+
+.ek-mehr-label {
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ek-text);
+}
+
+.ek-ton-status {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ek-gold);
+}
+
+.ek-ton-wrap {
+  margin-top: -2px;
+}
+
+/* ==========================================================================
    v0.8: Panels Bau, Armee und Aufgaben
    ========================================================================== */
 .ek-panel-card {
