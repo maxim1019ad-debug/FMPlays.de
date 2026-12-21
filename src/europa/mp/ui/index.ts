@@ -1,4 +1,4 @@
-// Mehrspieler-Oberflaeche fuer "Europa-Krone" (v0.5).
+// Mehrspieler-Oberflaeche fuer "Europa-Krone" (Mehrspieler v0.6).
 // Bringt den Knopf "Mit Freunden spielen" auf den Startbildschirm und zeigt
 // Formular (Name, Land, Raum anlegen/beitreten), Lobby und Raum mit Karte.
 // Alles liegt als eigene Ebene ueber der Seite; main.ts ruft nur starteMehrspielerUi().
@@ -7,8 +7,16 @@ import './ui.css';
 import { EUROPA_MAP, EUROPA_MAP_VIEW, flagEmoji } from '../../lib/mapData.ts';
 import { lonLatToWorld, worldBounds } from '../../lib/geo.ts';
 import { EUROPA_VERSION } from '../../version.ts';
-import type { Command, GameState } from '../../core/types.ts';
+import type { Command, GameState, NationState, UnitCount } from '../../core/types.ts';
 import { describeUnits } from '../../core/combat.ts';
+import {
+  MAX_REPARATIONS_PCT,
+  PP_COST_DECLARE_WAR,
+  PP_COST_OFFER_ALLIANCE,
+  PP_COST_OFFER_PEACE,
+  totalUnits,
+} from '../../core/balance.ts';
+import { reparationsBetrag, statusName } from '../../actions/diplomatie.ts';
 import {
   buildNationColors,
   citySummary,
@@ -17,6 +25,21 @@ import {
   formatNumber,
   unitBuildOffers,
 } from '../../game/uiModel.ts';
+import {
+  alleEinheitenWaehlen,
+  angriffQuellen,
+  angriffZielLage,
+  auswahlAendern,
+  diplomatieRaumListe,
+  forschungRaumLage,
+  friedensAngebotPruefen,
+  forschungsStartBefehl,
+  raumBefehle,
+  truppenAuftragPruefen,
+  truppenWahlLage,
+  type RaumTruppenWahl,
+  type RaumTruppenZiel,
+} from './raumModel.ts';
 import type { EuropaSupabaseClient } from '../../net/types.ts';
 import {
   mpFehlerText,
@@ -132,8 +155,19 @@ interface RaumRefs {
   reconnectBtn: HTMLButtonElement;
   countryNodes: Map<string, SVGPathElement>;
   cityNodes: Map<string, { dot: SVGCircleElement }>;
+  tabBar: HTMLElement;
   panel: HTMLElement;
 }
+
+type PanelTab = 'stadt' | 'diplomatie' | 'forschung';
+
+type TruppenModus = {
+  /** Eigene Ausgangsstadt; null, wenn erst noch eine Quelle gewaehlt werden muss. */
+  fromCityId: string | null;
+  auswahl: UnitCount;
+  /** Gesetzt beim Angriff auf eine fremde Stadt (Ziel zuerst gewaehlt). */
+  zielCityId: string | null;
+};
 
 let root: HTMLElement | null = null;
 let steuerung!: MpSteuerung;
@@ -142,6 +176,10 @@ let formularRefs: FormularRefs | null = null;
 let raumRefs: RaumRefs | null = null;
 let lobbySig = '';
 let selectedCityId: string | null = null;
+let panelTab: PanelTab = 'stadt';
+let truppenModus: TruppenModus | null = null;
+let diplomatieZielId: string | null = null;
+const friedensRegler: Record<string, number> = {};
 let panelMeldung: { text: string; ok: boolean } | null = null;
 let panelSig = '';
 let farbenKey = '';
@@ -467,23 +505,52 @@ function baueRaum(z: MpZustand): void {
     const cityId = hit?.getAttribute('data-city') ?? null;
     if (!cityId) return;
     selectedCityId = cityId;
+    panelTab = 'stadt';
+    if (!truppenModus || truppenModus.fromCityId !== cityId) truppenModus = null;
     panelMeldung = null;
     panelSig = '';
     renderRaum(steuerung.zustand());
   });
   mapWrap.appendChild(svg);
 
+  const tabBar = el('div', 'ek-mp-tabs', 'ek-mp-tabs');
+  tabBar.setAttribute('role', 'tablist');
+  tabBar.setAttribute('aria-label', 'Bereiche im Raum');
+  const tabDefs: Array<{ tab: PanelTab; label: string; testId: string }> = [
+    { tab: 'stadt', label: 'Stadt', testId: 'ek-mp-tab-stadt' },
+    { tab: 'diplomatie', label: 'Diplomatie', testId: 'ek-mp-tab-diplomatie' },
+    { tab: 'forschung', label: 'Forschung', testId: 'ek-mp-tab-forschung' },
+  ];
+  for (const def of tabDefs) {
+    const tabBtn = button(def.label, 'ek-mp-tab', def.testId);
+    tabBtn.setAttribute('role', 'tab');
+    tabBtn.dataset.tab = def.tab;
+    tabBtn.addEventListener('click', () => {
+      if (panelTab === def.tab) return;
+      panelTab = def.tab;
+      panelMeldung = null;
+      panelSig = '';
+      renderRaumPanel(steuerung.zustand());
+      raumRefs?.panel.scrollTo({ top: 0 });
+    });
+    tabBar.appendChild(tabBtn);
+  }
+  // tabBar steht zwischen Karte und Panel, damit sie beim Scrollen sichtbar bleibt.
   const panel = el('div', 'ek-mp-panel', 'ek-mp-panel');
   const foot = el('p', 'ek-mp-foot ek-mp-foot--room');
   foot.textContent = `Version ${EUROPA_VERSION}`;
 
-  screen.append(bar, sub, mapWrap, panel, foot);
+  screen.append(bar, sub, mapWrap, tabBar, panel, foot);
   root.replaceChildren(screen);
 
-  raumRefs = { leaveBtn, codeEl, dayEl, connEl, msgEl, reconnectBtn, countryNodes, cityNodes, panel };
+  raumRefs = { leaveBtn, codeEl, dayEl, connEl, msgEl, reconnectBtn, countryNodes, cityNodes, tabBar, panel };
   formularRefs = null;
   lobbySig = '';
   selectedCityId = null;
+  panelTab = 'stadt';
+  truppenModus = null;
+  diplomatieZielId = null;
+  for (const key of Object.keys(friedensRegler)) delete friedensRegler[key];
   panelMeldung = null;
   panelSig = '';
   farbenKey = '';
@@ -519,13 +586,282 @@ function karteAktualisieren(z: MpZustand): void {
   }
 }
 
-async function sendeBefehl(command: Command): Promise<void> {
+async function sendeBefehl(command: Command, erfolgText = 'Befehl gesendet.'): Promise<boolean> {
   const ok = await steuerung.befehlSenden(command);
   panelMeldung = ok
-    ? { text: 'Befehl gesendet.', ok: true }
-    : { text: 'Befehl konnte nicht gesendet werden.', ok: false };
+    ? { text: erfolgText, ok: true }
+    : { text: steuerung.zustand().fehler ?? 'Befehl konnte nicht gesendet werden.', ok: false };
   panelSig = '';
   renderRaumPanel(steuerung.zustand());
+  return ok;
+}
+
+function aktualisierePanel(): void {
+  panelSig = '';
+  renderRaumPanel(steuerung.zustand());
+}
+
+/** Ausgegrauter Knopf mit Grund als sichtbarem Text (wie im Einzelspieler). */
+function baueAktion(
+  parent: HTMLElement,
+  text: string,
+  testId: string,
+  enabled: boolean,
+  reason: string | null,
+  onClick: () => void,
+  primary = false,
+): HTMLButtonElement {
+  const btn = button(
+    text,
+    `ek-mp-btn ek-mp-btn--small ${primary ? 'ek-mp-btn--primary' : 'ek-mp-btn--ghost'}`,
+    testId,
+  );
+  btn.disabled = !enabled;
+  if (!enabled && reason) btn.title = reason;
+  btn.addEventListener('click', () => {
+    if (!enabled) return;
+    onClick();
+  });
+  parent.appendChild(btn);
+  if (!enabled && reason) {
+    const grund = el('p', 'ek-mp-reason', `${testId}-reason`);
+    grund.textContent = reason;
+    parent.appendChild(grund);
+  }
+  return btn;
+}
+
+function baueEinheitenWahl(parent: HTMLElement, state: GameState, fromCityId: string): void {
+  if (!truppenModus) return;
+  const city = state.cities[fromCityId];
+  if (!city) return;
+  const lage = truppenWahlLage(state, city.ownerId, fromCityId, truppenModus.auswahl);
+  if (!lage) return;
+  if (lage.einheiten.length === 0) {
+    const leer = el('p', 'ek-mp-empty', 'ek-mp-troops-empty');
+    leer.textContent = `Keine Truppen in ${city.name}. Baue zuerst Truppen.`;
+    parent.appendChild(leer);
+    return;
+  }
+  const box = el('div', 'ek-mp-troop-picker', 'ek-mp-troop-picker');
+  for (const eintrag of lage.einheiten) {
+    const row = el('div', 'ek-mp-troop-row', `ek-mp-troop-row-${eintrag.unit}`);
+    const nameEl = el('span', 'ek-mp-troop-name');
+    nameEl.textContent = eintrag.name;
+    const aktuell = truppenModus.auswahl[eintrag.unit] ?? 0;
+    const minus = button('−', 'ek-mp-step-btn', `ek-mp-troop-minus-${eintrag.unit}`);
+    minus.setAttribute('aria-label', `${eintrag.name} weniger`);
+    minus.disabled = aktuell <= 0;
+    minus.addEventListener('click', () => {
+      if (!truppenModus) return;
+      truppenModus.auswahl = auswahlAendern(state, fromCityId, truppenModus.auswahl, eintrag.unit, -1);
+      aktualisierePanel();
+    });
+    const wert = el('span', 'ek-mp-troop-count', `ek-mp-troop-count-${eintrag.unit}`);
+    wert.textContent = `${aktuell} / ${eintrag.anzahl}`;
+    const plus = button('+', 'ek-mp-step-btn', `ek-mp-troop-plus-${eintrag.unit}`);
+    plus.setAttribute('aria-label', `${eintrag.name} mehr`);
+    plus.disabled = aktuell >= eintrag.anzahl;
+    plus.addEventListener('click', () => {
+      if (!truppenModus) return;
+      truppenModus.auswahl = auswahlAendern(state, fromCityId, truppenModus.auswahl, eintrag.unit, 1);
+      aktualisierePanel();
+    });
+    row.append(nameEl, minus, wert, plus);
+    box.appendChild(row);
+  }
+  parent.appendChild(box);
+  const alle = button('Alle', 'ek-mp-btn ek-mp-btn--ghost ek-mp-btn--small', 'ek-mp-troop-all');
+  alle.disabled = lage.gesamt >= lage.einheiten.reduce((sum, e) => sum + e.anzahl, 0);
+  alle.addEventListener('click', () => {
+    if (!truppenModus) return;
+    truppenModus.auswahl = alleEinheitenWaehlen(state, fromCityId);
+    aktualisierePanel();
+  });
+  parent.appendChild(alle);
+  const info = el('p', 'ek-mp-note', 'ek-mp-troop-selected');
+  info.textContent = lage.gesamt > 0 ? `Ausgewählt: ${describeUnits(lage.auswahl)}` : 'Noch keine Einheiten gewählt.';
+  parent.appendChild(info);
+}
+
+async function sendeTruppenAuftrag(
+  state: GameState,
+  nationId: string,
+  fromCityId: string,
+  toCityId: string,
+): Promise<void> {
+  if (!truppenModus) return;
+  const auswahl = { ...truppenModus.auswahl };
+  const pruefung = truppenAuftragPruefen(state, nationId, fromCityId, toCityId, auswahl);
+  if (!pruefung.ok || !pruefung.command) {
+    panelMeldung = { text: pruefung.reason ?? 'Das geht gerade nicht.', ok: false };
+    aktualisierePanel();
+    return;
+  }
+  const zielName = state.cities[toCityId]?.name ?? toCityId;
+  const anzahl = describeUnits(auswahl);
+  const tage = pruefung.ticks ?? 0;
+  const tagText = `${tage} ${tage === 1 ? 'Tag' : 'Tage'}`;
+  const text = pruefung.command.type === 'attackCity'
+    ? `${anzahl} greifen ${zielName} an. Ankunft in ${tagText}.`
+    : `${anzahl} nach ${zielName} geschickt. Ankunft in ${tagText}.`;
+  const ok = await sendeBefehl(pruefung.command, text);
+  if (ok) {
+    truppenModus = null;
+    aktualisierePanel();
+  }
+}
+
+function baueZielZeile(
+  parent: HTMLElement,
+  state: GameState,
+  nationId: string,
+  fromCityId: string,
+  ziel: RaumTruppenZiel,
+): void {
+  const tagText = ziel.ticks !== null ? ` · ${ziel.ticks} ${ziel.ticks === 1 ? 'Tag' : 'Tage'}` : '';
+  const label = ziel.art === 'attack' ? 'Angreifen' : 'Truppen schicken';
+  const wrap = el('div', 'ek-mp-target');
+  baueAktion(
+    wrap,
+    `${label} · ${ziel.toName}${tagText}`,
+    `ek-mp-target-${ziel.toCityId}`,
+    ziel.erreichbar,
+    ziel.reason,
+    () => void sendeTruppenAuftrag(state, nationId, fromCityId, ziel.toCityId),
+    ziel.art === 'attack',
+  );
+  if (ziel.erreichbar) {
+    const sub = el('p', 'ek-mp-note');
+    sub.textContent = `Ziel: ${ziel.ownerName}`;
+    wrap.appendChild(sub);
+  }
+  parent.appendChild(wrap);
+}
+
+function renderTruppenVonStadt(parent: HTMLElement, state: GameState, nation: NationState, city: GameState['cities'][string]): void {
+  if (!truppenModus) return;
+  const lage: RaumTruppenWahl | null = truppenWahlLage(state, nation.id, city.id, truppenModus.auswahl);
+  if (!lage) return;
+  const titel = el('p', 'ek-mp-section-title');
+  titel.textContent = `Truppen von ${city.name}`;
+  parent.appendChild(titel);
+  const hinweis = el('p', 'ek-mp-note');
+  hinweis.textContent = 'Eigene Stadt als Ziel = Truppen schicken. Fremde Stadt im Krieg = Angreifen. Wähle Einheiten und dann ein Ziel.';
+  parent.appendChild(hinweis);
+
+  baueEinheitenWahl(parent, state, city.id);
+
+  const erreichbar = lage.ziele.filter((ziel) => ziel.erreichbar).length;
+  const zielTitel = el('p', 'ek-mp-section-title', 'ek-mp-targets-title');
+  zielTitel.textContent = `Ziele (${erreichbar})`;
+  parent.appendChild(zielTitel);
+  if (lage.ziele.length === 0) {
+    const leer = el('p', 'ek-mp-empty');
+    leer.textContent = 'Keine Ziele in Reichweite. Erkläre Krieg oder baue mehr Truppen.';
+    parent.appendChild(leer);
+  }
+  for (const ziel of lage.ziele) baueZielZeile(parent, state, nation.id, city.id, ziel);
+
+  const abbrechen = button('Abbrechen', 'ek-mp-btn ek-mp-btn--ghost ek-mp-btn--small', 'ek-mp-troops-cancel');
+  abbrechen.addEventListener('click', () => {
+    truppenModus = null;
+    panelMeldung = null;
+    aktualisierePanel();
+  });
+  parent.appendChild(abbrechen);
+}
+
+function renderAngriffZiel(parent: HTMLElement, state: GameState, nation: NationState, zielCity: GameState['cities'][string]): void {
+  if (truppenModus && truppenModus.zielCityId === zielCity.id) {
+    const titel = el('p', 'ek-mp-section-title');
+    titel.textContent = `Angriff auf ${zielCity.name}`;
+    parent.appendChild(titel);
+    if (!truppenModus.fromCityId) {
+      const hinweis = el('p', 'ek-mp-note');
+      hinweis.textContent = 'Wähle eine eigene Stadt mit Truppen als Ausgangspunkt.';
+      parent.appendChild(hinweis);
+      const quellen = angriffQuellen(state, nation.id, zielCity.id);
+      if (quellen.length === 0) {
+        const leer = el('p', 'ek-mp-empty', 'ek-mp-attack-empty');
+        leer.textContent = 'Keine eigenen Städte mit Truppen.';
+        parent.appendChild(leer);
+      }
+      for (const quelle of quellen) {
+        const btn = button(`${quelle.fromName} · ${quelle.gesamt} Truppen`, 'ek-mp-btn ek-mp-btn--ghost ek-mp-btn--small', `ek-mp-attack-from-${quelle.fromCityId}`);
+        btn.addEventListener('click', () => {
+          if (!truppenModus) return;
+          truppenModus.fromCityId = quelle.fromCityId;
+          truppenModus.auswahl = {};
+          aktualisierePanel();
+        });
+        parent.appendChild(btn);
+      }
+      const abbrechen = button('Abbrechen', 'ek-mp-btn ek-mp-btn--ghost ek-mp-btn--small', 'ek-mp-attack-cancel');
+      abbrechen.addEventListener('click', () => {
+        truppenModus = null;
+        panelMeldung = null;
+        aktualisierePanel();
+      });
+      parent.appendChild(abbrechen);
+      return;
+    }
+    const quelle = state.cities[truppenModus.fromCityId];
+    if (!quelle) {
+      truppenModus = null;
+      return;
+    }
+    const hinweis = el('p', 'ek-mp-note');
+    hinweis.textContent = `Von ${quelle.name}: Einheiten wählen und angreifen.`;
+    parent.appendChild(hinweis);
+    baueEinheitenWahl(parent, state, quelle.id);
+    const pruefung = truppenAuftragPruefen(state, nation.id, quelle.id, zielCity.id, truppenModus.auswahl);
+    baueAktion(
+      parent,
+      'Angreifen',
+      'ek-mp-attack-confirm',
+      pruefung.ok,
+      pruefung.reason,
+      () => void sendeTruppenAuftrag(state, nation.id, quelle.id, zielCity.id),
+      true,
+    );
+    const andere = button('Andere Stadt', 'ek-mp-btn ek-mp-btn--ghost ek-mp-btn--small', 'ek-mp-attack-other');
+    andere.addEventListener('click', () => {
+      if (!truppenModus) return;
+      truppenModus.fromCityId = null;
+      truppenModus.auswahl = {};
+      aktualisierePanel();
+    });
+    parent.appendChild(andere);
+    const abbrechen = button('Abbrechen', 'ek-mp-btn ek-mp-btn--ghost ek-mp-btn--small', 'ek-mp-attack-cancel');
+    abbrechen.addEventListener('click', () => {
+      truppenModus = null;
+      panelMeldung = null;
+      aktualisierePanel();
+    });
+    parent.appendChild(abbrechen);
+    return;
+  }
+
+  const lage = angriffZielLage(state, nation.id, zielCity.id);
+  const wrap = el('div', 'ek-mp-target ek-mp-target--attack');
+  const titel = el('p', 'ek-mp-section-title');
+  titel.textContent = 'Angreifen';
+  wrap.appendChild(titel);
+  baueAktion(
+    wrap,
+    `Angreifen · ${zielCity.name}`,
+    'ek-mp-attack-target',
+    lage.enabled,
+    lage.reason,
+    () => {
+      truppenModus = { fromCityId: null, auswahl: {}, zielCityId: zielCity.id };
+      panelMeldung = null;
+      aktualisierePanel();
+    },
+    true,
+  );
+  parent.appendChild(wrap);
 }
 
 function baueStadtPanel(panel: HTMLElement, state: GameState, z: MpZustand, cityId: string): void {
@@ -534,6 +870,7 @@ function baueStadtPanel(panel: HTMLElement, state: GameState, z: MpZustand, city
   const mein = (z.meinLand || '').toUpperCase();
   const isOwn = city.ownerId === mein;
   const owner = state.nations[city.ownerId];
+  const nation = state.nations[mein];
 
   const wrapper = el('div', 'ek-mp-city-panel');
 
@@ -548,6 +885,7 @@ function baueStadtPanel(panel: HTMLElement, state: GameState, z: MpZustand, city
   close.setAttribute('aria-label', 'Stadt schließen');
   close.addEventListener('click', () => {
     selectedCityId = null;
+    truppenModus = null;
     panelMeldung = null;
     panelSig = '';
     renderRaum(steuerung.zustand());
@@ -561,12 +899,15 @@ function baueStadtPanel(panel: HTMLElement, state: GameState, z: MpZustand, city
   wrapper.appendChild(stats);
 
   if (!isOwn) {
+    if (nation) renderAngriffZiel(wrapper, state, nation, city);
     const note = el('p', 'ek-mp-empty');
     note.textContent = 'Fremde Stadt: Bauen kannst du nur in deinen eigenen Städten.';
     wrapper.appendChild(note);
-  } else {
-    const nation = state.nations[mein];
-    if (nation) {
+  } else if (nation) {
+    if (truppenModus && truppenModus.fromCityId === city.id && !truppenModus.zielCityId) {
+      renderTruppenVonStadt(wrapper, state, nation, city);
+    } else {
+      if (truppenModus && truppenModus.fromCityId === city.id) truppenModus = null;
       const actions = el('div', 'ek-mp-actions');
       const upgrade = cityUpgradeOffer(nation, city);
       const upgradeBtn = button(
@@ -591,6 +932,23 @@ function baueStadtPanel(panel: HTMLElement, state: GameState, z: MpZustand, city
       actions.append(upgradeBtn, defenseBtn);
       wrapper.appendChild(actions);
 
+      const bestand = totalUnits(city.units);
+      const troopWrap = el('div', 'ek-mp-troop-start');
+      baueAktion(
+        troopWrap,
+        'Truppen schicken',
+        'ek-mp-troops',
+        bestand > 0,
+        bestand > 0 ? null : `Keine Truppen in ${city.name}. Baue zuerst Truppen.`,
+        () => {
+          truppenModus = { fromCityId: city.id, auswahl: {}, zielCityId: null };
+          panelMeldung = null;
+          aktualisierePanel();
+        },
+        true,
+      );
+      wrapper.appendChild(troopWrap);
+
       const armyTitle = el('p', 'ek-mp-section-title');
       armyTitle.textContent = 'Truppen bauen';
       wrapper.appendChild(armyTitle);
@@ -614,27 +972,323 @@ function baueStadtPanel(panel: HTMLElement, state: GameState, z: MpZustand, city
     }
   }
 
+  panel.appendChild(wrapper);
+}
+
+function renderDiplomatiePanel(panel: HTMLElement, state: GameState, z: MpZustand): void {
+  const mein = (z.meinLand || '').toUpperCase();
+  const nation = state.nations[mein];
+  if (!nation) {
+    const p = el('p', 'ek-mp-empty');
+    p.textContent = 'Dein Land ist nicht aktiv.';
+    panel.appendChild(p);
+    return;
+  }
+  const liste = diplomatieRaumListe(state, mein, friedensRegler);
+  if (!diplomatieZielId) {
+    const kopf = el('p', 'ek-mp-note', 'ek-mp-diplo-hint');
+    kopf.textContent = `Politik-Macht: ${formatNumber(nation.politicalPower)}. Wähle ein Land für Krieg, Frieden oder Bündnis.`;
+    panel.appendChild(kopf);
+    for (const eintrag of liste) {
+      const row = el('button', 'ek-mp-diplo-row', `ek-mp-diplo-${eintrag.landId}`);
+      row.type = 'button';
+      row.disabled = eintrag.ausgeschieden;
+      const flag = el('span', 'ek-mp-diplo-flag');
+      flag.setAttribute('aria-hidden', 'true');
+      flag.textContent = mpLandFlag(eintrag.landId);
+      const text = el('span', 'ek-mp-diplo-text');
+      const name = el('strong', 'ek-mp-diplo-name');
+      name.textContent = eintrag.name;
+      const meta = el('span', 'ek-mp-diplo-meta');
+      meta.textContent = eintrag.ausgeschieden
+        ? 'Ausgeschieden'
+        : `${statusName(eintrag.status)} · Vertrauen ${eintrag.trust}${eintrag.frieden.eingehendesAngebot || eintrag.buendnis.angebotVomGegenueber ? ' · Angebot offen' : ''}`;
+      text.append(name, meta);
+      const badge = el('span', `ek-mp-status ek-mp-status--${eintrag.status}`, `ek-mp-diplo-status-${eintrag.landId}`);
+      badge.textContent = eintrag.ausgeschieden ? 'Aus' : statusName(eintrag.status);
+      row.append(flag, text, badge);
+      row.addEventListener('click', () => {
+        if (eintrag.ausgeschieden) return;
+        diplomatieZielId = eintrag.landId;
+        panelMeldung = null;
+        panelSig = '';
+        renderRaumPanel(steuerung.zustand());
+        raumRefs?.panel.scrollTo({ top: 0 });
+      });
+      panel.appendChild(row);
+    }
+    return;
+  }
+
+  const eintrag = liste.find((l) => l.landId === diplomatieZielId);
+  if (!eintrag) {
+    diplomatieZielId = null;
+    renderDiplomatiePanel(panel, state, z);
+    return;
+  }
+  const zielId = eintrag.landId;
+  const back = button('← Alle Länder', 'ek-mp-btn ek-mp-btn--ghost ek-mp-btn--small', 'ek-mp-diplo-back');
+  back.addEventListener('click', () => {
+    diplomatieZielId = null;
+    panelMeldung = null;
+    panelSig = '';
+    renderRaumPanel(steuerung.zustand());
+    raumRefs?.panel.scrollTo({ top: 0 });
+  });
+  panel.appendChild(back);
+
+  const detail = el('div', 'ek-mp-diplo-detail');
+  const head = el('div', 'ek-mp-panel-head');
+  const flag = el('span', 'ek-mp-diplo-flag');
+  flag.setAttribute('aria-hidden', 'true');
+  flag.textContent = mpLandFlag(zielId);
+  const headText = el('div', 'ek-mp-panel-title');
+  const name = el('h3', 'ek-mp-panel-name', 'ek-mp-diplo-detail-name');
+  name.textContent = eintrag.name;
+  const meta = el('p', 'ek-mp-panel-sub', 'ek-mp-diplo-detail-meta');
+  meta.textContent = eintrag.ausgeschieden
+    ? 'Ausgeschieden'
+    : `${statusName(eintrag.status)} · Vertrauen ${eintrag.trust} · Macht ${formatNumber(nation.politicalPower)}`;
+  headText.append(name, meta);
+  head.append(flag, headText);
+  detail.appendChild(head);
+
+  // Krieg
+  const kriegTitel = el('p', 'ek-mp-section-title');
+  kriegTitel.textContent = 'Krieg';
+  detail.appendChild(kriegTitel);
+  baueAktion(
+    detail,
+    `Krieg erklären (${PP_COST_DECLARE_WAR} Macht)`,
+    'ek-mp-declare-war',
+    eintrag.krieg.enabled,
+    eintrag.krieg.reason,
+    () => void sendeBefehl(raumBefehle.krieg(zielId), `Krieg gegen ${eintrag.name} erklärt.`),
+  );
+
+  // Frieden
+  const friedenTitel = el('p', 'ek-mp-section-title');
+  friedenTitel.textContent = 'Frieden';
+  detail.appendChild(friedenTitel);
+  if (eintrag.frieden.eingehendesAngebot) {
+    const angebot = eintrag.frieden.eingehendesAngebot;
+    const note = el('p', 'ek-mp-note ek-mp-note--wichtig', 'ek-mp-peace-incoming');
+    const betrag = reparationsBetrag(state, zielId, angebot.reparationsPct);
+    note.textContent = `${eintrag.name} bietet Frieden an: ${angebot.reparationsPct} % Reparationen (${formatNumber(betrag)} Geld).`;
+    detail.appendChild(note);
+    const antwort = el('div', 'ek-mp-actions');
+    baueAktion(
+      antwort,
+      'Frieden annehmen',
+      'ek-mp-peace-accept',
+      eintrag.frieden.annehmen.enabled,
+      eintrag.frieden.annehmen.reason,
+      () => void sendeBefehl(raumBefehle.friedenAntwort(zielId, true), `Frieden mit ${eintrag.name} geschlossen.`),
+      true,
+    );
+    baueAktion(
+      antwort,
+      'Ablehnen',
+      'ek-mp-peace-reject',
+      eintrag.frieden.ablehnen.enabled,
+      eintrag.frieden.ablehnen.reason,
+      () => void sendeBefehl(raumBefehle.friedenAntwort(zielId, false), `Friedensangebot von ${eintrag.name} abgelehnt.`),
+    );
+    detail.appendChild(antwort);
+  }
+  if (eintrag.frieden.eigenesAngebot) {
+    const eigen = el('p', 'ek-mp-note', 'ek-mp-peace-outgoing');
+    eigen.textContent = `Dein Friedensangebot läuft: ${eintrag.frieden.eigenesAngebot.reparationsPct} % Reparationen (bis Tick ${eintrag.frieden.eigenesAngebot.expiresTick}).`;
+    detail.appendChild(eigen);
+  }
+
+  const pctStart = eintrag.reparationsPct;
+  const reglerWrap = el('div', 'ek-mp-regler-wrap');
+  const reglerLabel = el('label', 'ek-mp-regler-label');
+  reglerLabel.setAttribute('for', 'ek-mp-frieden-regler');
+  reglerLabel.textContent = `Reparationen: ${pctStart} % (${formatNumber(eintrag.reparationsSumme)} Geld)`;
+  const regler = el('input', 'ek-mp-regler', 'ek-mp-reparations');
+  regler.type = 'range';
+  regler.id = 'ek-mp-frieden-regler';
+  regler.min = '0';
+  regler.max = String(MAX_REPARATIONS_PCT);
+  regler.step = '1';
+  regler.value = String(pctStart);
+  regler.disabled = !eintrag.frieden.imKrieg;
+  regler.setAttribute('aria-label', 'Reparationen in Prozent');
+  reglerWrap.append(reglerLabel, regler);
+  detail.appendChild(reglerWrap);
+
+  const angebotBtn = el('button', 'ek-mp-btn ek-mp-btn--small ek-mp-btn--ghost', 'ek-mp-peace-offer');
+  angebotBtn.type = 'button';
+  const angebotGrund = el('p', 'ek-mp-reason', 'ek-mp-peace-offer-reason');
+  const syncAngebot = (): void => {
+    const pct = Math.max(0, Math.min(MAX_REPARATIONS_PCT, Number(regler.value) || 0));
+    friedensRegler[zielId] = pct;
+    const lage = friedensAngebotPruefen(state, mein, zielId, pct);
+    reglerLabel.textContent = `Reparationen: ${pct} % (${formatNumber(lage.betrag)} Geld)`;
+    angebotBtn.textContent = `Frieden anbieten (${pct} %, ${PP_COST_OFFER_PEACE} Macht)`;
+    angebotBtn.disabled = !lage.enabled;
+    angebotBtn.title = lage.reason ?? '';
+    angebotGrund.textContent = lage.enabled ? '' : lage.reason ?? '';
+    angebotGrund.hidden = lage.enabled;
+  };
+  regler.addEventListener('input', syncAngebot);
+  angebotBtn.addEventListener('click', () => {
+    const pct = Math.max(0, Math.min(MAX_REPARATIONS_PCT, Number(regler.value) || 0));
+    const lage = friedensAngebotPruefen(state, mein, zielId, pct);
+    if (!lage.enabled || !lage.command) return;
+    void sendeBefehl(lage.command, `Frieden angeboten: ${pct} % Reparationen.`);
+  });
+  detail.append(angebotBtn, angebotGrund);
+  syncAngebot();
+
+  // Bündnis
+  const buendnisTitel = el('p', 'ek-mp-section-title');
+  buendnisTitel.textContent = 'Bündnis';
+  detail.appendChild(buendnisTitel);
+  if (eintrag.buendnis.angebotVomGegenueber) {
+    const antwort = el('div', 'ek-mp-actions');
+    baueAktion(
+      antwort,
+      'Bündnis annehmen',
+      'ek-mp-alliance-accept',
+      eintrag.buendnis.annehmen.enabled,
+      eintrag.buendnis.annehmen.reason,
+      () => void sendeBefehl(raumBefehle.buendnisAntwort(zielId, true), `Bündnis mit ${eintrag.name} geschlossen.`),
+      true,
+    );
+    baueAktion(
+      antwort,
+      'Bündnis ablehnen',
+      'ek-mp-alliance-reject',
+      eintrag.buendnis.ablehnen.enabled,
+      eintrag.buendnis.ablehnen.reason,
+      () => void sendeBefehl(raumBefehle.buendnisAntwort(zielId, false), `Bündnisangebot von ${eintrag.name} abgelehnt.`),
+    );
+    detail.appendChild(antwort);
+  }
+  if (eintrag.buendnis.angebotVonMir && eintrag.buendnis.angebotLaeuftBisTick !== null) {
+    const laeuft = el('p', 'ek-mp-note', 'ek-mp-alliance-outgoing');
+    laeuft.textContent = `Dein Bündnisangebot läuft bis Tick ${eintrag.buendnis.angebotLaeuftBisTick}.`;
+    detail.appendChild(laeuft);
+  }
+  baueAktion(
+    detail,
+    `Bündnis anbieten (${PP_COST_OFFER_ALLIANCE} Macht)`,
+    'ek-mp-alliance-offer',
+    eintrag.buendnis.enabled,
+    eintrag.buendnis.reason,
+    () => void sendeBefehl(raumBefehle.buendnis(zielId), `Bündnis mit ${eintrag.name} angeboten.`),
+  );
+  panel.appendChild(detail);
+}
+
+function renderForschungPanel(panel: HTMLElement, state: GameState, z: MpZustand): void {
+  const mein = (z.meinLand || '').toUpperCase();
+  const nation = state.nations[mein];
+  if (!nation) {
+    const p = el('p', 'ek-mp-empty');
+    p.textContent = 'Dein Land ist nicht aktiv.';
+    panel.appendChild(p);
+    return;
+  }
+  const lage = forschungRaumLage(state, mein);
+  const kopf = el('p', 'ek-mp-note', 'ek-mp-research-hint');
+  kopf.textContent = `Geld: ${formatNumber(nation.money)}. Es läuft immer nur eine Forschung.`;
+  panel.appendChild(kopf);
+
+  if (lage.laufend) {
+    const box = el('div', 'ek-mp-tech-card ek-mp-tech-card--aktiv', 'ek-mp-research-current');
+    const head = el('div', 'ek-mp-tech-head');
+    const name = el('strong', 'ek-mp-tech-name');
+    name.textContent = `Läuft: ${lage.laufend.name}`;
+    const rest = el('span', 'ek-mp-tech-status', 'ek-mp-research-remaining');
+    rest.textContent = `noch ${lage.laufend.ticksLeft} ${lage.laufend.ticksLeft === 1 ? 'Tag' : 'Tage'}`;
+    head.append(name, rest);
+    const bar = el('div', 'ek-mp-progress');
+    const fill = el('div', 'ek-mp-progress-bar');
+    fill.style.width = `${lage.laufend.prozent}%`;
+    bar.appendChild(fill);
+    const desc = el('p', 'ek-mp-tech-desc');
+    desc.textContent = `${lage.laufend.beschreibung} · ${lage.laufend.prozent} %`;
+    box.append(head, bar, desc);
+    panel.appendChild(box);
+  } else {
+    const idle = el('p', 'ek-mp-note', 'ek-mp-research-idle');
+    idle.textContent = 'Keine Forschung aktiv. Starte unten eine Technik.';
+    panel.appendChild(idle);
+  }
+  if (lage.erforscht.length > 0) {
+    const done = el('p', 'ek-mp-note', 'ek-mp-research-done');
+    done.textContent = `Erforscht: ${lage.erforscht.join(', ')}`;
+    panel.appendChild(done);
+  }
+
+  const liste = el('div', 'ek-mp-tech-liste', 'ek-mp-research-list');
+  for (const tech of lage.techniken) {
+    const card = el(
+      'div',
+      `ek-mp-tech-card${tech.erforscht ? ' ek-mp-tech-card--done' : ''}${tech.laeuft ? ' ek-mp-tech-card--aktiv' : ''}`.trim(),
+      `ek-mp-tech-${tech.techId}`,
+    );
+    const head = el('div', 'ek-mp-tech-head');
+    const name = el('strong', 'ek-mp-tech-name');
+    name.textContent = tech.name;
+    const status = el('span', 'ek-mp-tech-status');
+    status.textContent = tech.erforscht ? 'Erforscht' : tech.laeuft ? 'Läuft' : `${tech.ticks} Tage`;
+    head.append(name, status);
+    const desc = el('p', 'ek-mp-tech-desc');
+    desc.textContent = tech.description;
+    const cost = el('p', 'ek-mp-tech-cost');
+    cost.textContent = `${tech.cost} Geld`;
+    card.append(head, desc, cost);
+    if (!tech.erforscht && !tech.laeuft) {
+      baueAktion(
+        card,
+        'Forschung starten',
+        `ek-mp-research-start-${tech.techId}`,
+        tech.enabled,
+        tech.reason,
+        () => void sendeBefehl(forschungsStartBefehl(tech.techId), `Forschung ${tech.name} gestartet.`),
+        true,
+      );
+    }
+    liste.appendChild(card);
+  }
+  panel.appendChild(liste);
+}
+
+function haengeMeldungenAn(parent: HTMLElement, z: MpZustand): void {
   if (panelMeldung) {
     const msg = el('p', `ek-mp-msg ${panelMeldung.ok ? 'is-ok' : 'is-error'}`, 'ek-mp-panel-msg');
     msg.setAttribute('role', 'status');
     msg.textContent = panelMeldung.text;
-    wrapper.appendChild(msg);
+    parent.appendChild(msg);
   }
   if (z.fehler) {
     const msg = el('p', 'ek-mp-msg is-error', 'ek-mp-panel-fehler');
     msg.setAttribute('role', 'alert');
     msg.textContent = z.fehler;
-    wrapper.appendChild(msg);
+    parent.appendChild(msg);
   }
-  panel.appendChild(wrapper);
 }
 
 function renderRaumPanel(z: MpZustand): void {
   const refs = raumRefs;
   if (!refs) return;
   const state = z.stand?.spielstand ?? null;
+  for (const tabBtn of Array.from(refs.tabBar.querySelectorAll<HTMLButtonElement>('button'))) {
+    const aktiv = tabBtn.dataset.tab === panelTab;
+    tabBtn.classList.toggle('is-active', aktiv);
+    tabBtn.setAttribute('aria-selected', aktiv ? 'true' : 'false');
+  }
   const sig = JSON.stringify([
+    panelTab,
     selectedCityId,
+    truppenModus,
+    diplomatieZielId,
+    friedensRegler,
     z.stand?.version ?? null,
     z.stand?.tick ?? null,
     z.meinLand,
@@ -656,11 +1310,18 @@ function renderRaumPanel(z: MpZustand): void {
     const p = el('p', 'ek-mp-empty', 'ek-mp-panel-empty');
     p.textContent = 'Warte auf den ersten Spielstand. Das dauert nur einen Moment.';
     refs.panel.appendChild(p);
-    if (z.fehler) {
-      const msg = el('p', 'ek-mp-msg is-error');
-      msg.textContent = z.fehler;
-      refs.panel.appendChild(msg);
-    }
+    haengeMeldungenAn(refs.panel, z);
+    return;
+  }
+
+  if (panelTab === 'diplomatie') {
+    renderDiplomatiePanel(refs.panel, state, z);
+    haengeMeldungenAn(refs.panel, z);
+    return;
+  }
+  if (panelTab === 'forschung') {
+    renderForschungPanel(refs.panel, state, z);
+    haengeMeldungenAn(refs.panel, z);
     return;
   }
 
@@ -668,16 +1329,12 @@ function renderRaumPanel(z: MpZustand): void {
     const p = el('p', 'ek-mp-empty', 'ek-mp-panel-hint');
     p.textContent = 'Tippe auf eine Stadt. Dein Land und deine Städte sind gold markiert.';
     refs.panel.appendChild(p);
-    if (z.fehler) {
-      const msg = el('p', 'ek-mp-msg is-error');
-      msg.setAttribute('role', 'alert');
-      msg.textContent = z.fehler;
-      refs.panel.appendChild(msg);
-    }
+    haengeMeldungenAn(refs.panel, z);
     return;
   }
 
   baueStadtPanel(refs.panel, state, z, selectedCityId);
+  haengeMeldungenAn(refs.panel, z);
 }
 
 function renderRaum(z: MpZustand): void {
