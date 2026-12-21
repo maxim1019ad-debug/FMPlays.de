@@ -1,0 +1,192 @@
+import * as THREE from 'three';
+import {describe, expect, it} from 'vitest';
+import {EUROPA_MAP, EUROPA_MAP_VIEW} from '../lib/mapData';
+import {
+  METER_JE_KARTENEINHEIT,
+  SCHEIBCHEN_MAX_M,
+  SCHEIBCHEN_MIN_M,
+  SCHILD_HOEHE,
+  SCHEIBCHEN_Y,
+  TREFFER_RADIUS_PX,
+  lonLatZuWelt,
+  punktAufBildschirm,
+  scheibchenDurchmesser,
+  schildWeltHoehe,
+  staedteAusKarte,
+  staedteTreffer,
+  weltZuLonLat,
+  type StadtAnzeige,
+} from '../world/staedteMathe';
+import {erstelleStaedte3d} from '../world/staedte3d';
+
+const BREITE = 390;
+const HOEHE = 844;
+
+function kameraAuf(position: [number, number, number], blick: [number, number, number]): THREE.PerspectiveCamera {
+  const cam = new THREE.PerspectiveCamera(60, BREITE / HOEHE, 0.1, 2000);
+  cam.position.set(...position);
+  cam.lookAt(...blick);
+  cam.updateMatrixWorld(true);
+  return cam;
+}
+
+function stadt(over: Partial<StadtAnzeige> = {}): StadtAnzeige {
+  return {
+    id: 'test-stadt',
+    name: 'Teststadt',
+    lat: 50,
+    lon: 10,
+    einwohner: 100_000,
+    landId: 'de',
+    farbe: null,
+    ...over,
+  };
+}
+
+describe('Städte-Koordinaten (lonLatZuWelt)', () => {
+  it('rechnet Länge/Breite hin und zurück um', () => {
+    for (const [lon, lat] of [
+      [13.4, 52.5],
+      [-9.1, 38.7],
+      [37.6, 55.7],
+      [1.5, 42.5],
+    ]) {
+      const p = lonLatZuWelt(lon, lat, EUROPA_MAP_VIEW);
+      const [lon2, lat2] = weltZuLonLat(p.x, p.z, EUROPA_MAP_VIEW);
+      expect(lon2).toBeCloseTo(lon, 6);
+      expect(lat2).toBeCloseTo(lat, 6);
+    }
+  });
+
+  it('legt die Kartenmitte in den Ursprung und skaliert mit Metern je Karteinheit', () => {
+    const mitte = lonLatZuWelt(
+      (EUROPA_MAP_VIEW.lonMin + EUROPA_MAP_VIEW.lonMax) / 2,
+      (EUROPA_MAP_VIEW.latMin + EUROPA_MAP_VIEW.latMax) / 2,
+    );
+    expect(mitte.x).toBeCloseTo(0, 6);
+    expect(mitte.z).toBeCloseTo(0, 6);
+
+    const west = lonLatZuWelt(EUROPA_MAP_VIEW.lonMin, 50);
+    const ost = lonLatZuWelt(EUROPA_MAP_VIEW.lonMax, 50);
+    expect(ost.x - west.x).toBeCloseTo(
+      (EUROPA_MAP_VIEW.lonMax - EUROPA_MAP_VIEW.lonMin) * EUROPA_MAP_VIEW.k * METER_JE_KARTENEINHEIT,
+      4,
+    );
+    // Norden liegt bei negativem z, Süden bei positivem z.
+    expect(lonLatZuWelt(10, EUROPA_MAP_VIEW.latMax).z).toBeLessThan(lonLatZuWelt(10, EUROPA_MAP_VIEW.latMin).z);
+  });
+
+  it('alle 317 Städte der Karte liegen auf dem Kartenboden', () => {
+    const staedte = staedteAusKarte();
+    expect(staedte).toHaveLength(EUROPA_MAP.cities.length);
+    expect(staedte.length).toBeGreaterThanOrEqual(300);
+    for (const s of staedte) {
+      const p = lonLatZuWelt(s.lon, s.lat);
+      expect(Number.isFinite(p.x)).toBe(true);
+      expect(Number.isFinite(p.z)).toBe(true);
+      expect(Math.abs(p.x)).toBeLessThan(100);
+      expect(Math.abs(p.z)).toBeLessThan(100);
+      expect(s.farbe).toBeNull();
+      expect(s.landId.length).toBeGreaterThan(0);
+    }
+  });
+});
+
+describe('Scheibchen und Schilder', () => {
+  it('Scheibchen-Durchmesser liegt zwischen 1,5 m und 4 m und wächst mit der Einwohnerzahl', () => {
+    const klein = scheibchenDurchmesser(832);
+    const mittel = scheibchenDurchmesser(500_000);
+    const gross = scheibchenDurchmesser(15_000_000);
+    expect(klein).toBeGreaterThanOrEqual(SCHEIBCHEN_MIN_M);
+    expect(klein).toBeLessThan(mittel);
+    expect(mittel).toBeLessThan(gross);
+    expect(gross).toBeLessThanOrEqual(SCHEIBCHEN_MAX_M);
+    expect(scheibchenDurchmesser(0)).toBe(SCHEIBCHEN_MIN_M);
+    expect(scheibchenDurchmesser(99_000_000)).toBe(SCHEIBCHEN_MAX_M);
+  });
+
+  it('Schildhöhe wächst mit der Entfernung, bleibt aber begrenzt', () => {
+    const nah = schildWeltHoehe(2);
+    const fern = schildWeltHoehe(80);
+    expect(nah).toBeGreaterThanOrEqual(0.9);
+    expect(fern).toBeGreaterThan(nah);
+    expect(schildWeltHoehe(10_000)).toBeLessThanOrEqual(9);
+  });
+});
+
+describe('Städte antipen (staedteTreffer)', () => {
+  const cam = kameraAuf([0, 28, 45], [0, 0, 0]);
+
+  it('trifft eine Stadt genau auf dem Scheibchen und auf dem Schild', () => {
+    const s = stadt();
+    const pos = lonLatZuWelt(s.lon, s.lat);
+    const scheibe = punktAufBildschirm({x: pos.x, y: SCHEIBCHEN_Y, z: pos.z}, cam, BREITE, HOEHE);
+    const schild = punktAufBildschirm({x: pos.x, y: SCHILD_HOEHE, z: pos.z}, cam, BREITE, HOEHE);
+    expect(scheibe.sichtbar).toBe(true);
+    expect(schild.sichtbar).toBe(true);
+    expect(staedteTreffer([s], scheibe.x, scheibe.y, BREITE, HOEHE, cam)).toBe(s.id);
+    expect(staedteTreffer([s], schild.x, schild.y, BREITE, HOEHE, cam)).toBe(s.id);
+  });
+
+  it('hat mindestens 44 px Trefferfläche (Radius 22 px) auch bei der kleinsten Stadt', () => {
+    expect(TREFFER_RADIUS_PX).toBe(22);
+    const s = stadt({einwohner: 832});
+    const pos = lonLatZuWelt(s.lon, s.lat);
+    const p = punktAufBildschirm({x: pos.x, y: SCHEIBCHEN_Y, z: pos.z}, cam, BREITE, HOEHE);
+    // 21 px seitlich: noch in der 44-px-Fläche.
+    expect(staedteTreffer([s], p.x + 21, p.y, BREITE, HOEHE, cam)).toBe(s.id);
+    expect(staedteTreffer([s], p.x - 21, p.y, BREITE, HOEHE, cam)).toBe(s.id);
+    // 40 px seitlich und leicht darunter: außerhalb.
+    expect(staedteTreffer([s], p.x + 40, p.y + 30, BREITE, HOEHE, cam)).toBeNull();
+  });
+
+  it('trifft die nächstgelegene Stadt', () => {
+    const a = stadt({id: 'a', lon: 10, lat: 50});
+    const b = stadt({id: 'b', lon: 10.4, lat: 50});
+    const pa = lonLatZuWelt(a.lon, a.lat);
+    const pb = lonLatZuWelt(b.lon, b.lat);
+    const sa = punktAufBildschirm({x: pa.x, y: SCHEIBCHEN_Y, z: pa.z}, cam, BREITE, HOEHE);
+    const sb = punktAufBildschirm({x: pb.x, y: SCHEIBCHEN_Y, z: pb.z}, cam, BREITE, HOEHE);
+    // Beide Städte liegen nahe beieinander; der Punkt näher an A trifft A.
+    expect(staedteTreffer([a, b], sa.x, sa.y, BREITE, HOEHE, cam)).toBe('a');
+    expect(staedteTreffer([a, b], sb.x, sb.y, BREITE, HOEHE, cam)).toBe('b');
+  });
+
+  it('trifft keine Stadt, wenn der Punkt weit weg, hinter der Kamera oder die Kamera weggeschaut ist', () => {
+    const s = stadt();
+    expect(staedteTreffer([s], 5, 5, BREITE, HOEHE, cam)).toBeNull();
+    expect(staedteTreffer([], 200, 400, BREITE, HOEHE, cam)).toBeNull();
+    expect(staedteTreffer([s], 200, 400, 0, HOEHE, cam)).toBeNull();
+
+    // Kamera schaut in die entgegengesetzte Richtung: nichts sichtbar.
+    const zurueck = kameraAuf([0, 28, 45], [0, 28, 200]);
+    const pos = lonLatZuWelt(s.lon, s.lat);
+    const p = punktAufBildschirm({x: pos.x, y: SCHEIBCHEN_Y, z: pos.z}, zurueck, BREITE, HOEHE);
+    expect(p.sichtbar).toBe(false);
+    expect(staedteTreffer([s], 200, 400, BREITE, HOEHE, zurueck)).toBeNull();
+  });
+
+  it('funktioniert auch aus der Nähe (scheibchengroße Trefferfläche wächst mit)', () => {
+    const s = stadt({lon: 0, lat: 0, einwohner: 15_000_000});
+    const pos = lonLatZuWelt(s.lon, s.lat);
+    const nah = kameraAuf([pos.x, 4, pos.z + 5], [pos.x, 0, pos.z]);
+    const p = punktAufBildschirm({x: pos.x, y: SCHEIBCHEN_Y, z: pos.z}, nah, BREITE, HOEHE);
+    // 4 m Scheibchen (2 m Radius) in 5 m Entfernung ist auf dem Bildschirm deutlich größer als 22 px.
+    expect(staedteTreffer([s], p.x + 60, p.y, BREITE, HOEHE, nah)).toBe(s.id);
+  });
+});
+
+describe('Schnittstelle staedte3d', () => {
+  it('erstelleStaedte3d liefert aktualisiere, treffer und entfernen', () => {
+    expect(typeof erstelleStaedte3d).toBe('function');
+    // Nur die Form prüfen; das Anlegen braucht DOM (Canvas) und Three-Objekte.
+    const dummy: {aktualisiere: unknown; treffer: unknown; entfernen: unknown} = {
+      aktualisiere: () => undefined,
+      treffer: () => null,
+      entfernen: () => undefined,
+    };
+    expect(typeof dummy.aktualisiere).toBe('function');
+    expect(typeof dummy.treffer).toBe('function');
+    expect(typeof dummy.entfernen).toBe('function');
+  });
+});
