@@ -179,6 +179,9 @@
             <svg class="ek-sound-an" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z M16 9a4 4 0 0 1 0 6 M18.5 6.5a8 8 0 0 1 0 11"/></svg>
             <svg class="ek-sound-aus" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z M16.5 9.5l5 5 M21.5 9.5l-5 5"/></svg>
           </button>
+          <button id="ek-help-btn" class="ek-rail-btn ek-rail-btn--hilfe" type="button" data-testid="ek-help-btn" aria-label="Hilfe" aria-expanded="false" title="Hilfe">
+            ?
+          </button>
         </nav>
 
         <div id="ek-hint" class="ek-hintbar" data-testid="ek-hint">
@@ -266,14 +269,44 @@
             <p id="ek-result-kicker" class="ek-result-kicker">Spiel beendet</p>
             <h2 id="ek-result-title" class="ek-result-title" data-testid="ek-result-title">Sieg!</h2>
             <p id="ek-result-text" class="ek-result-text" data-testid="ek-result-text"></p>
+            <dl id="ek-result-stats" class="ek-result-stats" data-testid="ek-result-stats"></dl>
             <div class="ek-result-actions">
               <button id="ek-result-new" class="ek-btn ek-btn--primary" type="button" data-testid="ek-result-new">
-                Neues Spiel
+                Nochmal
               </button>
               <button id="ek-result-start" class="ek-btn ek-btn--ghost" type="button" data-testid="ek-result-start">
-                Zum Start
+                Zurück zum Start
               </button>
             </div>
+          </div>
+        </div>
+
+        <!-- Hilfe: 3 Schritte, einmal automatisch beim ersten Spiel, sonst über "?" -->
+        <div id="ek-hilfe" class="ek-help" data-testid="ek-hilfe" hidden>
+          <div class="ek-help-card" role="dialog" aria-modal="true" aria-labelledby="ek-help-title">
+            <header class="ek-help-head">
+              <h2 id="ek-help-title" class="ek-help-title">So spielst du</h2>
+              <button id="ek-help-close" class="ek-round-btn ek-sheet-close" type="button" aria-label="Hilfe schließen" data-testid="ek-help-close">
+                ✕
+              </button>
+            </header>
+            <ol class="ek-help-steps">
+              <li class="ek-help-step" data-testid="ek-help-step-1">
+                <strong>1. Laufen</strong>
+                <span>Tippe links auf das Kartensymbol, um in 3D zu laufen. Mit dem Joystick bewegst du dich, mit dem runden Knopf springst du.</span>
+              </li>
+              <li class="ek-help-step" data-testid="ek-help-step-2">
+                <strong>2. Stadt antippen</strong>
+                <span>Tippe auf eine Stadt oder ein Land. Deine Städte sind gold markiert. Im Panel baust du aus, forschst und baust Truppen.</span>
+              </li>
+              <li class="ek-help-step" data-testid="ek-help-step-3">
+                <strong>3. Truppen schicken</strong>
+                <span>Öffne deine Stadt, tippe auf „Truppen schicken“, wähle Einheiten und dann ein Ziel auf der Karte. Eigene Stadt = verschieben, fremde Stadt im Krieg = angreifen.</span>
+              </li>
+            </ol>
+            <button id="ek-help-ok" class="ek-btn ek-btn--primary" type="button" data-testid="ek-help-ok">
+              Los geht's
+            </button>
           </div>
         </div>
       </section>

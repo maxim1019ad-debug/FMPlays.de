@@ -68,7 +68,17 @@ import {
 import type {KIAnzeige} from './ai';
 import {echteKiAbonnieren, echteKiAn, echteKiAktiv, echteKiTick} from './ki/steuerung';
 import {HUMAN_PLAYER_ID, buildGameSetup} from './game/setup';
-import {loadGame, saveGame, type StorageLike} from './game/storage';
+import type {StorageLike} from './game/storage';
+import {
+  hilfeGesehen,
+  ladeSpielstand,
+  merkeHilfeGesehen,
+  speichereSpielstand,
+  starteAutosave,
+  weiterText,
+  type SpielstandInfo,
+} from './game/speicher';
+import {spielendePruefen, spielendeZeilen} from './game/spielende';
 import {
   buildNationColors,
   citySummary,
@@ -171,6 +181,9 @@ const resultOverlay = $<HTMLDivElement>('ek-result');
 const resultKicker = $<HTMLParagraphElement>('ek-result-kicker');
 const resultTitle = $<HTMLHeadingElement>('ek-result-title');
 const resultText = $<HTMLParagraphElement>('ek-result-text');
+const resultStats = $<HTMLDListElement>('ek-result-stats');
+const helpOverlay = $<HTMLDivElement>('ek-hilfe');
+const helpBtn = $<HTMLButtonElement>('ek-help-btn');
 const diplomacyBtn = $<HTMLButtonElement>('ek-diplomacy-btn');
 const researchBtn = $<HTMLButtonElement>('ek-research-btn');
 const buildBtn = $<HTMLButtonElement>('ek-build-btn');
@@ -291,6 +304,9 @@ type Mode = 'start' | 'select' | 'view' | 'game';
 let mode: Mode = 'start';
 let state: GameState | null = null;
 let savedGame: GameState | null = null;
+let savedGameInfo: SpielstandInfo | null = null;
+/** Hilfe-Fenster offen (erster Start oder "?"-Knopf). */
+let hilfeOffen = false;
 let humanNationId: string | null = null;
 let nationColors: Record<string, string> = {};
 let paused = false;
@@ -910,8 +926,14 @@ function updateNews(): void {
 // --- Aktionen ----------------------------------------------------------------
 function persistState(): boolean {
   if (!state) return false;
-  const ok = saveGame(storage, state);
+  const now = new Date();
+  const ok = speichereSpielstand(storage, state, HUMAN_PLAYER_ID, now);
   savedGame = state;
+  const nationId = state.playerNation[HUMAN_PLAYER_ID];
+  const nation = nationId ? state.nations[nationId] : undefined;
+  if (nationId && nation) {
+    savedGameInfo = {nationId, landName: nation.name, tag: state.tick + 1, gespeichertAm: now.toISOString()};
+  }
   return ok;
 }
 
@@ -932,7 +954,7 @@ function doCommand(command: Command, okText: string): void {
   render();
   syncWalkStaedte();
   renderOverlay();
-  if (state.winnerId) updateResultOverlay();
+  if (spielendePruefen(state, humanNationId)) updateResultOverlay();
 }
 
 function selectCity(cityId: string | null): void {
@@ -1244,12 +1266,14 @@ function hideAllSections(): void {
 
 function updateContinueButton(): void {
   if (savedGame) {
-    const nationId = savedGame.playerNation[HUMAN_PLAYER_ID];
-    const nation = nationId ? savedGame.nations[nationId] : undefined;
+    const info: SpielstandInfo | null = savedGameInfo;
     continueBtn.hidden = false;
-    continueBtn.textContent = nation
-      ? `Spiel fortsetzen (${nation.name}, Tag ${savedGame.tick + 1})`
-      : 'Spiel fortsetzen';
+    continueBtn.replaceChildren();
+    const main = el('span', 'ek-continue-main');
+    main.textContent = 'Weiterspielen';
+    const sub = el('span', 'ek-continue-sub');
+    sub.textContent = info ? weiterText(info) : `Tag ${savedGame.tick + 1}`;
+    continueBtn.append(main, sub);
   } else {
     continueBtn.hidden = true;
   }
@@ -1264,8 +1288,10 @@ function showStartScreen(): void {
   zielCache = new Map();
   selectedCityId = null;
   highlightedCountry = null;
-  paused = false;
+    paused = false;
   resultOverlay.hidden = true;
+  hilfeSchliessen();
+
   // Die Karte liegt als Hintergrund hinter dem Startscreen (geblurrt).
   mapSection.hidden = false;
   mapSection.classList.remove('ek-map--game');
@@ -1313,7 +1339,7 @@ function continueGame(): void {
   }
   nationColors = buildNationColors(Object.keys(state.nations), humanNationId);
   kiAnzeigen = kiAnzeigeJeLand(state);
-  paused = Boolean(state.winnerId);
+  paused = Boolean(spielendePruefen(state, humanNationId));
   panelMessage = null;
   truppenModus = null;
   zielCache = new Map();
@@ -1342,6 +1368,29 @@ function enterGame(): void {
   refreshSize(false);
   renderPanel();
   syncWalkUi();
+  vielleichtErsteHilfeZeigen();
+}
+
+// --- Hilfe-Fenster -----------------------------------------------------------
+function hilfeOeffnen(): void {
+  if (mode !== 'game' && mode !== 'view') return;
+  hilfeOffen = true;
+  helpOverlay.hidden = false;
+  helpBtn.setAttribute('aria-expanded', 'true');
+  merkeHilfeGesehen(storage);
+}
+
+function hilfeSchliessen(): void {
+  hilfeOffen = false;
+  helpOverlay.hidden = true;
+  helpBtn.setAttribute('aria-expanded', 'false');
+}
+
+/** Beim allerersten Spiel einmal automatisch zeigen; danach nur noch über "?". */
+function vielleichtErsteHilfeZeigen(): void {
+  if (mode !== 'game' || !state || !resultOverlay.hidden) return;
+  if (hilfeGesehen(storage)) return;
+  hilfeOeffnen();
 }
 
 function enterViewMode(): void {
@@ -1374,23 +1423,25 @@ function enterViewMode(): void {
 }
 
 function updateResultOverlay(): void {
-  if (mode !== 'game' || !state || !state.winnerId) {
+  const ende = mode === 'game' && state ? spielendePruefen(state, humanNationId) : null;
+  if (!ende) {
     resultOverlay.hidden = true;
     return;
   }
-  const winner = state.nations[state.winnerId];
-  const human = playerNation();
   resultKicker.textContent = 'Spiel beendet';
-  if (state.winnerId === humanNationId) {
-    resultTitle.textContent = 'Sieg!';
-    resultText.textContent = `Dein Land ${winner ? winner.name : ''} beherrscht Europa an Tag ${state.tick + 1}.`;
-  } else if (human && !human.active) {
-    resultTitle.textContent = 'Ausgeschieden';
-    resultText.textContent = `${winner ? winner.name : 'Ein Nachbarland'} beherrscht Europa. Dein Land ${human.name} wurde annektiert.`;
-  } else {
-    resultTitle.textContent = 'Niederlage';
-    resultText.textContent = `${winner ? winner.name : 'Ein Nachbarland'} beherrscht Europa an Tag ${state.tick + 1}.`;
+  resultTitle.textContent = ende.titel;
+  resultText.textContent = ende.text;
+  resultStats.replaceChildren();
+  for (const zeile of spielendeZeilen(ende)) {
+    const wrap = el('div', 'ek-result-stat');
+    const key = el('dt', 'ek-result-stat-label');
+    key.textContent = zeile.label;
+    const val = el('dd', 'ek-result-stat-value');
+    val.textContent = zeile.wert;
+    wrap.append(key, val);
+    resultStats.appendChild(wrap);
   }
+  hilfeSchliessen();
   resultOverlay.hidden = false;
   paused = true;
   updateHud();
@@ -1520,8 +1571,11 @@ for (const tabBtn of document.querySelectorAll<HTMLButtonElement>('.ek-start-tab
 
 // --- Tick-Schleife -----------------------------------------------------------
 window.setInterval(() => {
-  if (mode !== 'game' || !state || paused) return;
-  if (state.winnerId) return;
+  if (mode !== 'game' || !state || paused || hilfeOffen) return;
+  if (spielendePruefen(state, humanNationId)) {
+    updateResultOverlay();
+    return;
+  }
   const tickVorher = state.tick;
   const letztesEreignisVorher = state.events[state.events.length - 1];
   stepTick(state);
@@ -1537,8 +1591,13 @@ window.setInterval(() => {
   render();
   syncWalkStaedte();
   if (overlay) renderOverlay();
-  if (state.winnerId) updateResultOverlay();
+  if (spielendePruefen(state, humanNationId)) updateResultOverlay();
 }, TICK_SECONDS * 1000);
+
+// Automatisch alle 30 Sekunden speichern (zusaetzlich beim Tick, beim Verlassen und im Hintergrund).
+starteAutosave(() => {
+  if (mode === 'game' && state && !paused && !hilfeOffen) persistState();
+});
 
 // --- Schwierigkeit und schwebende Panels (Diplomatie, Forschung) -------------
 function renderSchwierigkeit(): void {
@@ -2300,11 +2359,25 @@ $('ek-back-btn').addEventListener('click', () => {
 pauseBtn.addEventListener('click', togglePause);
 $('ek-result-new').addEventListener('click', () => {
   resultOverlay.hidden = true;
-  showStartScreen();
+  // "Nochmal": neues Spiel mit demselben Land.
+  const land = humanNationId ?? startLandId;
+  startNewGame(land);
 });
 $('ek-result-start').addEventListener('click', () => {
   resultOverlay.hidden = true;
   showStartScreen();
+});
+helpBtn.addEventListener('click', () => {
+  if (hilfeOffen) hilfeSchliessen();
+  else hilfeOeffnen();
+});
+$('ek-help-close').addEventListener('click', hilfeSchliessen);
+$('ek-help-ok').addEventListener('click', hilfeSchliessen);
+helpOverlay.addEventListener('click', (e) => {
+  if (e.target === helpOverlay) hilfeSchliessen();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && hilfeOffen) hilfeSchliessen();
 });
 $('ek-zoom-in').addEventListener('click', () => zoomByButton(1.45));
 $('ek-zoom-out').addEventListener('click', () => zoomByButton(1 / 1.45));
@@ -2329,14 +2402,20 @@ starteMehrspielerUi();
 window.addEventListener('beforeunload', () => {
   if (mode === 'game' && state) persistState();
 });
+window.addEventListener('pagehide', () => {
+  if (mode === 'game' && state) persistState();
+});
 
 // --- Start -------------------------------------------------------------------
-const initialLoad = loadGame(storage, HUMAN_PLAYER_ID);
+const initialLoad = ladeSpielstand(storage, HUMAN_PLAYER_ID);
 if (initialLoad.status === 'ok') {
   savedGame = initialLoad.state;
+  savedGameInfo = initialLoad.info;
 } else if (initialLoad.status === 'invalid') {
+  savedGame = null;
+  savedGameInfo = null;
   saveHint.hidden = false;
-  saveHint.textContent = 'Ein alter oder beschädigter Spielstand wurde verworfen.';
+  saveHint.textContent = initialLoad.hinweis;
 }
 renderSchwierigkeit();
 befuelleServerListe();
