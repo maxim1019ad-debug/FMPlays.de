@@ -80,6 +80,7 @@ import {
 import {baueStaedteAnzeige, laufweltLandId, startStadtFuerLaufwelt} from './game/laufweltModel';
 import {starteLaufwelt, type Laufwelt} from './world/index';
 import {erstelleStaedte3d, type Staedte3d} from './world/staedte3d';
+import {starteMehrspielerUi} from './mp/ui/index.ts';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -1728,6 +1729,7 @@ window.addEventListener('orientationchange', () => {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && mode === 'game' && state) persistState();
 });
+starteMehrspielerUi();
 window.addEventListener('beforeunload', () => {
   if (mode === 'game' && state) persistState();
 });
