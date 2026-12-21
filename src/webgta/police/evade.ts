@@ -5,9 +5,9 @@ import { searchRadiusForLevel } from './gtaSearch';
  * Flucht- und Sicht-Logik der Fahndung (rein rechnerisch, ohne Three/DOM):
  * - Sichtkegel: Einheiten sehen den Spieler nur im Kegel (oder ganz nah).
  * - Flucht durch schnelles Wegfahren: aus Sicht + weit weg + schnell → Hitze sinkt schneller.
- * - Helikopter (ab hoher Stufe): hält die Fahndung oben, solange er den Spieler sieht.
- *   Schnelles Wegfahren hilft dann nicht. Erst Untertauchen (Gebäude, Deckung, Auto wechseln)
- *   oder aus der Heli-Sicht geraten lässt die Suche wieder sinken.
+ * - Helikopter (ab hoher Stufe): hält die Fahndung oben, solange er in der Luft ist und der
+ *   Spieler nicht untergetaucht ist. Schnelles Wegfahren hilft dann nicht. Erst Untertauchen
+ *   (Gebäude, Deckung, Tunnel) lässt die Suche wieder sinken.
  */
 
 export interface SightUnit {
@@ -93,7 +93,9 @@ export interface EvadePlan {
 }
 
 export function planEvade(input: EvadeInput): EvadePlan {
-  const heliHolds = input.heliActive && input.heliSeesPlayer && !input.hidden && input.level >= HELI_FROM_LEVEL;
+  // v10.4: Solange ein Heli in der Luft ist und der Spieler nicht untergetaucht ist, bleibt die
+  // Fahndung oben – auch in dem Moment, in dem der Heli den Spieler erst wieder sucht.
+  const heliHolds = input.heliActive && !input.hidden && input.level >= HELI_FROM_LEVEL;
   const inSightForWanted = input.inSight || heliHolds;
   const searchRadius = searchRadiusForLevel(input.level);
   const outOfSearchRadius = input.level <= 0 || input.nearestPursuerDist >= Math.max(EVADE_FAST_DISTANCE, searchRadius);

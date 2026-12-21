@@ -4,13 +4,17 @@
  * - Bleibt die Polizei länger an der Suche oder kommen mehr Einheiten dazu, steigen die
  *   Sterne bis zur Such-Obergrenze (3 Sterne) weiter – außer der Spieler ist gerade
  *   schnell außerhalb des Radius und ungesehen auf der Flucht.
+ * - Hat die Polizei den Spieler dabei in Sicht (suchen UND finden), steigt die Fahndung
+ *   weiter bis 5 Sterne (v10.4).
  */
 
 /** Suchradius in Metern je Sternstufe (Index 0..5). */
 export const SEARCH_RADIUS_BY_LEVEL: readonly number[] = [0, 55, 80, 105, 130, 160];
 
-/** Obergrenze, bis zu der Suche/Einheiten die Sterne hochtreiben (4–5 Sterne nur durch Taten). */
+/** Obergrenze für reine Suche/Einheiten (ohne Sichtkontakt). */
 export const SEARCH_ESCALATION_CAP = 3;
+/** Obergrenze, solange die Polizei den Spieler bei der Suche in Sicht hat (findet). */
+export const SEARCH_ESCALATION_MAX_CAP = 5;
 /** So viele Sekunden Suche ohne schnelle Flucht heben die Fahndung um eine Stufe. */
 export const SEARCH_ESCALATE_SECONDS = 18;
 /** Anhaltender Einheiten-Überhang hebt die Fahndung schneller. */
@@ -59,7 +63,8 @@ export function stepSearchEscalation(
 ): SearchEscalationStep {
   const dt = Math.max(0, Math.min(Number.isFinite(input.dt) ? input.dt : 0, 0.25));
   const level = Math.round(Number.isFinite(input.level) ? input.level : 0);
-  if (level <= 0 || level >= SEARCH_ESCALATION_CAP) {
+  const cap = input.inSight ? SEARCH_ESCALATION_MAX_CAP : SEARCH_ESCALATION_CAP;
+  if (level <= 0 || level >= cap) {
     return { state: { searchTimer: 0, unitTimer: 0 }, escalate: false, reason: null };
   }
   // Auf der Flucht nicht hochstufen – sonst könnte man nie entkommen.

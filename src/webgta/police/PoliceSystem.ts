@@ -19,6 +19,7 @@ import { PoliceModelKit } from './policeModel';
 import { WANTED_THRESHOLDS, WantedSystem, type WantedAdapter, type WantedState } from './wanted';
 import {
   SEARCH_ESCALATION_CAP,
+  SEARCH_ESCALATION_MAX_CAP,
   createSearchEscalationState,
   searchRadiusForLevel,
   stepSearchEscalation,
@@ -2075,8 +2076,8 @@ export class PoliceSystem {
   }
 
   /**
-   * Bei längerer Suche oder vielen Einheiten steigen die Sterne weiter (bis 3 Sterne).
-   * Auf schneller Flucht außerhalb des Radius pausiert die Eskalation.
+   * Bei längerer Suche oder vielen Einheiten steigen die Sterne weiter (bis 3 Sterne,
+   * mit Sichtkontakt bis 5 Sterne). Auf schneller Flucht außerhalb des Radius pausiert sie.
    */
   private updateSearchEscalation(
     step: number,
@@ -2096,7 +2097,8 @@ export class PoliceSystem {
     });
     this.searchState = result.state;
     if (!result.escalate || result.reason === null) return;
-    if (this.wantedSystem.level <= 0 || this.wantedSystem.level >= SEARCH_ESCALATION_CAP) return;
+    const maxLevel = sight.inSight ? SEARCH_ESCALATION_MAX_CAP : SEARCH_ESCALATION_CAP;
+    if (this.wantedSystem.level <= 0 || this.wantedSystem.level >= maxLevel) return;
     const nextThreshold = WANTED_THRESHOLDS[this.wantedSystem.level + 1] ?? 0;
     const add = Math.max(0.5, nextThreshold - this.wantedSystem.heat + 0.05);
     this.wantedSystem.addHeat(

@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   SEARCH_ESCALATE_SECONDS,
   SEARCH_ESCALATION_CAP,
+  SEARCH_ESCALATION_MAX_CAP,
   UNIT_ESCALATE_SECONDS,
   createSearchEscalationState,
   searchRadiusForLevel,
@@ -65,6 +66,33 @@ test('Suche: länger suchen hebt die Fahndung bis 3 Sterne', () => {
   });
   assert.equal(capStep.escalate, false);
   assert.equal(capStep.state.searchTimer, 0);
+});
+
+test('Suche: mit Sichtkontakt steigt die Fahndung über 3 Sterne bis 5 Sterne (v10.4)', () => {
+  let state = createSearchEscalationState();
+  const seen = {
+    level: SEARCH_ESCALATION_CAP,
+    units: 1,
+    inSight: true,
+    heliHolds: false,
+    fastEscape: false,
+    outOfSearchRadius: false,
+    dt: 0.2,
+  };
+  let result = stepSearchEscalation(state, seen);
+  for (let i = 0; i < Math.ceil(SEARCH_ESCALATE_SECONDS / 0.2) + 2 && !result.escalate; i += 1) {
+    state = result.state;
+    result = stepSearchEscalation(state, seen);
+  }
+  assert.equal(result.escalate, true, 'bei Sicht steigt die Suche über 3 Sterne');
+  // Ab 5 Sternen ist Schluss.
+  const maxStep = stepSearchEscalation(createSearchEscalationState(), {
+    ...seen,
+    level: SEARCH_ESCALATION_MAX_CAP,
+    units: 9,
+    dt: 60,
+  });
+  assert.equal(maxStep.escalate, false);
 });
 
 test('Suche: mehr Einheiten heben die Fahndung schneller', () => {
@@ -135,6 +163,17 @@ test('Flucht: erst außerhalb des Fahndungsradius gilt schnelle Flucht', () => {
   assert.equal(heli.fastEscape, false);
   assert.equal(heli.heliHolds, true);
   assert.equal(heli.holdCooldown, true);
+  // v10.4: Auch wenn der Heli kurz nicht sieht, bleibt die Fahndung, solange er in der Luft ist.
+  const searching = planEvade({
+    ...evadeBase,
+    level: HELI_FROM_LEVEL,
+    nearestPursuerDist: 300,
+    heliActive: true,
+    heliSeesPlayer: false,
+  });
+  assert.equal(searching.fastEscape, false);
+  assert.equal(searching.heliHolds, true);
+  assert.equal(searching.holdCooldown, true);
 });
 
 test('Flucht: Sterne bauen sich ohne Heli ab, mit Heli nicht', () => {

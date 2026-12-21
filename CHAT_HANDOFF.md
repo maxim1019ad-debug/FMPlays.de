@@ -1,5 +1,14 @@
 # CHAT-HANDOFF – FMPlays
 
+## Letzte Runde umgesetzt: Polizei zu Fuß und Fahndung (v10.4)
+- **Ziel:** Polizei zu Fuß, Reifenschüsse, steigende Sterne bei Suche/Sicht, schnelle Flucht per Auto (Heli blockiert), Handy-Tauglichkeit und Leistung. Bestehende Systeme aus v2.4/v4.8 geprüft und gezielt erweitert, nichts doppelt gebaut.
+- **`police/gtaSearch.ts`:** `SEARCH_ESCALATION_MAX_CAP = 5`; `stepSearchEscalation` hebt die Fahndung bei Sichtkontakt (`inSight`) bis 5 Sterne, reine Suche bleibt bei 3 Sternen gedeckelt.
+- **`police/PoliceSystem.ts`:** nutzt die neue Obergrenze bei Sichtkontakt.
+- **`police/evade.ts`:** `heliHolds` gilt, solange ein Heli in der Luft ist, der Spieler ab 4 Sternen nicht untergetaucht ist und die Fahndung aktiv ist. Schnelle Flucht per Auto bringt dann nichts mehr; Untertauchen (Gebäude/Deckung/Tunnel) lässt die Suche wieder sinken.
+- **Version v10.4** in `ui/content.ts`, `save/tutorialSettings.test.ts`, `gameplay/furniture.test.ts`.
+- **Tests:** neue Tests in `police/gtaPolice.test.ts` (Sterne steigen mit Sichtkontakt von 3 auf 4+, Deckel bei 5; Heli blockiert Flucht auch ohne aktuellen Sichtkontakt). `npx tsc -p tsconfig.webgta.json --noEmit`, `npm run build` und `npm test` (1259/1259) grün.
+- **Browser `/webgta`:** Start v10.4; Polizist steigt aus Streifenwagen (`fromCar 0`, Crew 1→0) und läuft zu Fuß hinterher; Beamter schießt auf Spielerreifen (Maske 4, 1 Reifen platt); Sterne steigen bei Sicht/ Suche von 3 auf 4; schnelle Flucht per Auto (`fastEscape` true) und mit Heli (`heli true`, `fastEscape false`, Hitze bleibt/steigt).
+
 ## Letzte Runde umgesetzt: Handy-Suche, Startseiten-Ordnung, Anheften und Benachrichtigungen (v10.2, nach Rebase auf Wassersport v10.1 / f081874)
 - **Ziel:** Das Handy mit 22 Apps wieder übersichtlich machen: Suchzeile oben (Apps + Inhalte wie Miete, Kredit, Fisch, Tagesaufgabe) mit Sprung zur App/zum Eintrag; Startseite nach Wichtigkeit (Karte, Missionen, Nachrichten, Auto rufen), danach „Geld & Arbeit“, „Freizeit & Wohnen“ und ganz hinten „Seltenes“; eigene Apps per Stift-Modus oder langem Drücken anheften und verschieben (Ordnung bleibt im Spielstand); Badges an App-Symbolen und zusammengefasste, wegwischbare Meldungsliste für Nachricht, Tagesaufgabe, Miete, Bußgeld und Turnierstart. Keine Waffen-, Wasser-, Story-, Lade-/Fehler-, Bank-, Turnier- oder e2e-Dateien geändert.
 - **Neu `phone/phoneHome.ts` (pur, testbar):** `PHONE_HOME_PAGE_DEFS`/`buildPhoneHomePages` (4 Seiten, alle 22 Apps), `pinPhoneApp`/`unpinPhoneApp`/`movePhoneApp` (feste Wichtig-Apps bleiben vorn, Verschieben je angeheftetem Bereich oder Themenseite), `buildPhoneSearchEntries`/`searchPhoneEntries` (Apps + Nachrichten, Kontakte, Notizen, Wohnung/Miete, Tagesaufgaben, Bank, Fischsammlung, Turniere, Bußgelder; Treffer mit Thread/Anker), `buildPhoneBadges`/`buildPhoneNotifications`/`visiblePhoneNotifications`/`dismissPhoneNotification` (stabile IDs, neue Lage erscheint wieder).
