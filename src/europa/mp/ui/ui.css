@@ -1,4 +1,4 @@
-/* Europa-Krone v0.5: Mehrspieler-Ebene (Formular, Lobby, Raum). Mobil zuerst. */
+/* Europa-Krone: Mehrspieler-Ebene v0.6 (Formular, Lobby, Raum mit Diplomatie und Forschung). Mobil zuerst. */
 
 .ek-mp[hidden],
 .ek-mp [hidden] {
@@ -153,7 +153,10 @@
 .ek-mp-btn:focus-visible,
 .ek-mp-mini-btn:focus-visible,
 .ek-mp-icon-btn:focus-visible,
-.ek-mp-unit-btn:focus-visible {
+.ek-mp-unit-btn:focus-visible,
+.ek-mp-step-btn:focus-visible,
+.ek-mp-tab:focus-visible,
+.ek-mp-diplo-row:focus-visible {
   outline: 3px solid var(--ek-gold, #ffd45c);
   outline-offset: 2px;
 }
@@ -608,6 +611,296 @@
   flex: 0 0 auto;
   margin: 4px 0 0;
   padding: 0 10px calc(6px + env(safe-area-inset-bottom, 0px));
+}
+
+/* ---------- Raum v0.6: Tabs, Truppen, Diplomatie, Forschung ---------- */
+.ek-mp-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 6px;
+  padding: 4px 8px 0;
+}
+
+.ek-mp-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 44px;
+  padding: 8px 6px;
+  border-radius: 12px 12px 0 0;
+  border: 1px solid var(--ek-border, rgba(148, 180, 255, 0.22));
+  border-bottom: 0;
+  background: rgba(11, 18, 36, 0.65);
+  color: var(--ek-muted, #a9bad6);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-mp-tab.is-active {
+  background: var(--ek-panel, rgba(11, 18, 36, 0.95));
+  color: var(--ek-gold, #ffd45c);
+  border-color: rgba(255, 212, 92, 0.55);
+}
+
+.ek-mp-panel {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+  margin-top: 0;
+}
+
+.ek-mp-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ek-muted, #a9bad6);
+}
+
+.ek-mp-note--wichtig {
+  color: #ffd9a0;
+  font-weight: 700;
+}
+
+.ek-mp-reason {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #ffb3b3;
+}
+
+.ek-mp-reason[hidden] {
+  display: none !important;
+}
+
+.ek-mp-troop-start {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ek-mp-troop-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ek-mp-troop-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.ek-mp-troop-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.ek-mp-troop-count {
+  flex: 0 0 auto;
+  min-width: 58px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ek-gold, #ffd45c);
+}
+
+.ek-mp-step-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  flex: 0 0 auto;
+  border-radius: 12px;
+  border: 1px solid var(--ek-border, rgba(148, 180, 255, 0.22));
+  background: rgba(148, 180, 255, 0.1);
+  color: var(--ek-text, #eef4ff);
+  font-family: inherit;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-mp-step-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.ek-mp-target {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ek-mp-diplo-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--ek-border, rgba(148, 180, 255, 0.22));
+  background: rgba(148, 180, 255, 0.06);
+  color: var(--ek-text, #eef4ff);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-mp-diplo-row:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ek-mp-diplo-flag {
+  flex: 0 0 auto;
+  font-size: 22px;
+  line-height: 1;
+}
+
+.ek-mp-diplo-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ek-mp-diplo-name {
+  font-size: 14px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.ek-mp-diplo-meta {
+  font-size: 12px;
+  color: var(--ek-muted, #a9bad6);
+}
+
+.ek-mp-status {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ek-border, rgba(148, 180, 255, 0.22));
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.ek-mp-status--war {
+  color: #ffb3b3;
+  border-color: rgba(255, 179, 179, 0.45);
+  background: rgba(255, 179, 179, 0.12);
+}
+
+.ek-mp-status--allied {
+  color: #8ff0b5;
+  border-color: rgba(143, 240, 181, 0.45);
+  background: rgba(143, 240, 181, 0.12);
+}
+
+.ek-mp-status--peace {
+  color: var(--ek-muted, #a9bad6);
+}
+
+.ek-mp-diplo-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ek-mp-regler-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ek-mp-regler-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ek-text, #eef4ff);
+}
+
+.ek-mp-regler {
+  width: 100%;
+  min-height: 44px;
+  accent-color: var(--ek-gold, #ffd45c);
+}
+
+.ek-mp-tech-liste {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ek-mp-tech-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--ek-border, rgba(148, 180, 255, 0.22));
+  background: rgba(148, 180, 255, 0.05);
+}
+
+.ek-mp-tech-card--aktiv {
+  border-color: rgba(255, 212, 92, 0.55);
+}
+
+.ek-mp-tech-card--done {
+  opacity: 0.75;
+}
+
+.ek-mp-tech-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ek-mp-tech-name {
+  font-size: 14px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.ek-mp-tech-status {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ek-gold, #ffd45c);
+  white-space: nowrap;
+}
+
+.ek-mp-tech-desc,
+.ek-mp-tech-cost {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ek-muted, #a9bad6);
+}
+
+.ek-mp-progress {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(148, 180, 255, 0.16);
+  overflow: hidden;
+}
+
+.ek-mp-progress-bar {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #f5b93a 0%, #ffe08a 100%);
 }
 
 @media (max-width: 420px) {

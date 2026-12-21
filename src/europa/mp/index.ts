@@ -1,4 +1,5 @@
-// Einstieg in den Mehrspieler-Teil von "Europa-Krone".
+// Einstieg in den Mehrspieler-Teil von "Europa-Krone" (Mehrspieler v0.6).
+export const MP_VERSION = 'v0.6';
 export { erstelleMehrspielerSession } from './session.ts';
 export {
   lobbyRaumFinden,

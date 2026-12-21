@@ -351,6 +351,19 @@ export class FakeWelt {
     return zeile;
   }
 
+  // --- Test-Helfer ---
+
+  /** Alle Befehle eines Raums (in Eingabereihenfolge). */
+  befehleFuerRaum(raumId: string): Zeile[] {
+    return this.commands.filter((c) => c.raum === raumId).slice();
+  }
+
+  /** Zuletzt gespeicherter Stand eines Raums (Rohdaten, oder null). */
+  letzterStandFuerRaum(raumId: string): Zeile | null {
+    const treffer = this.saves.filter((s) => s.raum === raumId);
+    return treffer.length > 0 ? treffer[treffer.length - 1]! : null;
+  }
+
   // --- Realtime ---
 
   kanalAnmelden(kanal: FakeKanal): void {
@@ -483,6 +496,8 @@ export class FakeWelt {
 export interface FakeClient extends EuropaSupabaseClient {
   aktuellerNutzer(): string | null;
   kanalAnzahl(): number;
+  /** Nur fuer Tests: zuletzt gespeicherter Stand des Raums (Rohdaten). */
+  standFuerRaum(raumId: string): Record<string, unknown> | null;
 }
 
 /** Erzeugt einen Attrappen-Client fuer einen Nutzer (oder mit fester Nutzer-ID). */
@@ -514,6 +529,7 @@ export function fakeClient(welt: FakeWelt, optionen: { userId?: string; mitGetSe
     },
     aktuellerNutzer: () => nutzerId,
     kanalAnzahl: () => welt.kanaele.length,
+    standFuerRaum: (raumId: string) => welt.letzterStandFuerRaum(raumId),
   };
   return client;
 }

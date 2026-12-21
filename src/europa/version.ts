@@ -1,1 +1,1 @@
-export const EUROPA_VERSION = 'v0.9';
+export const EUROPA_VERSION = 'v1.1';
