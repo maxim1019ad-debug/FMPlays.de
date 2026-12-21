@@ -36,7 +36,7 @@ import {TICK_SECONDS, UNIT_DEFS} from './core/balance';
 import {describeUnits} from './core/combat';
 import {applyCommand, createGame, stepTick} from './core/state';
 import type {CityState, Command, GameState, NationState, UnitType} from './core/types';
-import {runAiTurn} from './game/ai';
+import {echteKiAbonnieren, echteKiAn, echteKiAktiv, echteKiTick} from './ki/steuerung';
 import {HUMAN_PLAYER_ID, buildGameSetup} from './game/setup';
 import {loadGame, saveGame, type StorageLike} from './game/storage';
 import {
@@ -110,6 +110,24 @@ const resultOverlay = $<HTMLDivElement>('ek-result');
 const resultKicker = $<HTMLParagraphElement>('ek-result-kicker');
 const resultTitle = $<HTMLHeadingElement>('ek-result-title');
 const resultText = $<HTMLParagraphElement>('ek-result-text');
+
+// Anzeige und Schalter fuer die echte KI in der Kopfzeile.
+const echteKiBtn = document.createElement('button');
+echteKiBtn.type = 'button';
+echteKiBtn.className = 'ek-chip ek-chip--ki';
+echteKiBtn.dataset.testid = 'ek-echte-ki-btn';
+echteKiBtn.style.cursor = 'pointer';
+echteKiBtn.style.font = 'inherit';
+const echteKiAnzeige = (): void => {
+  const an = echteKiAktiv();
+  echteKiBtn.textContent = `Echte KI: ${an ? 'an' : 'aus'}`;
+  echteKiBtn.setAttribute('aria-pressed', an ? 'true' : 'false');
+  echteKiBtn.setAttribute('aria-label', an ? 'Echte KI ausschalten' : 'Echte KI einschalten');
+};
+echteKiBtn.addEventListener('click', () => echteKiAn(!echteKiAktiv()));
+echteKiAbonnieren(echteKiAnzeige);
+echteKiAnzeige();
+hud.appendChild(echteKiBtn);
 
 document.querySelectorAll<HTMLElement>('[data-version]').forEach((node) => {
   node.textContent = EUROPA_VERSION;
@@ -901,7 +919,7 @@ window.setInterval(() => {
   if (mode !== 'game' || !state || paused) return;
   if (state.winnerId) return;
   stepTick(state);
-  if (humanNationId) runAiTurn(state, humanNationId);
+  if (humanNationId) echteKiTick(state, humanNationId);
   persistState();
   updateHud();
   colorCountries();
