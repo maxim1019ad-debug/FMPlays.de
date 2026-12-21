@@ -85,6 +85,55 @@ export function landFarbe(landId: string): string {
   return pruefeFarbe(land?.color, STANDARD_LANDFARBE);
 }
 
+/** Kräftige, matte Länderfarben für die 3D-Karte (Spec-Palette). */
+export const LAND_PALETTE = ['#d94a38', '#3b7dd8', '#4f9d53', '#e0b83a', '#8a5cc2', '#d97f32'] as const;
+
+let paletteCache: Map<string, string> | null = null;
+
+/**
+ * Kräftige Farbe je Land: Nachbarländer bekommen möglichst verschiedene Farben
+ * aus LAND_PALETTE (greedy, deterministisch).
+ */
+export function landPaletteFarbe(landId: string): string {
+  const id = normalisiereLandId(landId);
+  if (!paletteCache) {
+    paletteCache = new Map();
+    const degree = new Map<string, number>();
+    for (const land of EUROPA_MAP.countries) {
+      degree.set(land.id, getLandNeighbors(land.id.toLowerCase()).length);
+    }
+    const order = EUROPA_MAP.countries
+      .slice()
+      .sort((a, b) => (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0) || a.id.localeCompare(b.id));
+    for (const land of order) {
+      const used = new Set<string>();
+      for (const nachbar of getLandNeighbors(land.id.toLowerCase())) {
+        const farbe = paletteCache.get(nachbar.toUpperCase());
+        if (farbe) used.add(farbe);
+      }
+      let wahl: string | undefined = LAND_PALETTE.find((farbe) => !used.has(farbe));
+      if (!wahl) {
+        // Alle sechs Farben bei Nachbarn belegt: die am seltensten genutzte nehmen.
+        let beste: string = LAND_PALETTE[0];
+        let besteZahl = Infinity;
+        for (const farbe of LAND_PALETTE) {
+          let zahl = 0;
+          for (const nachbar of getLandNeighbors(land.id.toLowerCase())) {
+            if (paletteCache.get(nachbar.toUpperCase()) === farbe) zahl += 1;
+          }
+          if (zahl < besteZahl) {
+            besteZahl = zahl;
+            beste = farbe;
+          }
+        }
+        wahl = beste;
+      }
+      paletteCache.set(land.id, wahl);
+    }
+  }
+  return paletteCache.get(id) ?? LAND_PALETTE[0];
+}
+
 /** Landnachbarn innerhalb Europas als Großbuchstaben-IDs. */
 export function nachbarLaender(landId: string): string[] {
   return getLandNeighbors(normalisiereLandId(landId).toLowerCase()).map((id) => id.toUpperCase());
@@ -104,18 +153,95 @@ export function startPunktFuerLand(landId: string): {lat: number; lon: number} {
   return {lat: (latMin + latMax) / 2, lon: (lonMin + lonMax) / 2};
 }
 
-export const WASSER_FARBE = '#1f4e78';
+export const WASSER_FARBE = '#2378c4';
+export const WASSER_STRUKTUR = '#5bb3f0';
+export const KUESTEN_SAUM = '#4da6e8';
+export const KUESTEN_KONTUR = '#101418';
 export const NACHBAR_GRAU = '#8d939c';
-export const GRENZEN_FARBE = '#17202b';
+export const GRENZEN_FARBE = '#111111';
+
+export interface LandFlaeche {
+  /** Grenzen in Karten-Einheiten (x = (lon - lonMin) * k, y = latMax - lat). */
+  minX: number;
+  minY: number;
+  maxX: number;
+  maxY: number;
+  cx: number;
+  cy: number;
+}
+
+/** Umschließendes Rechteck eines SVG-Pfads (nur M/L-Punkte) in Karten-Einheiten. */
+export function landFlaeche(pfadText: string): LandFlaeche | null {
+  const zahlen = pfadText.match(/-?\d+(?:\.\d+)?/g);
+  if (!zahlen || zahlen.length < 4) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  const n = zahlen.length - (zahlen.length % 2);
+  for (let i = 0; i < n; i += 2) {
+    const x = Number(zahlen[i]);
+    const y = Number(zahlen[i + 1]);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    if (x < minX) minX = x;
+    if (x > maxX) maxX = x;
+    if (y < minY) minY = y;
+    if (y > maxY) maxY = y;
+  }
+  if (!Number.isFinite(minX) || !Number.isFinite(minY)) return null;
+  return {minX, minY, maxX, maxY, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2};
+}
+
+/** Karten-Einheit -> Weltkoordinaten (Meter). */
+export function kartenEinheitZuWelt(ex: number, ey: number): WeltPunkt {
+  const {halbBreite, halbTiefe} = weltMasse();
+  return {x: ex * WELT_SKALA - halbBreite, z: ey * WELT_SKALA - halbTiefe};
+}
+
+/**
+ * Prüft, ob ein Weltpunkt auf einem Land der Karte liegt (nicht im Wasser).
+ * Nutzt eine kleine Masken-Zeichenfläche; ohne DOM immer false.
+ */
+export function erstelleLandPruefer(breitePx = 1024): (x: number, z: number) => boolean {
+  if (typeof document === 'undefined') return () => false;
+  const masse = weltMasse();
+  const hoehePx = Math.max(1, Math.round((breitePx * masse.tiefe) / masse.breite));
+  const canvas = document.createElement('canvas');
+  canvas.width = breitePx;
+  canvas.height = hoehePx;
+  const ctx = canvas.getContext('2d', {willReadFrequently: true});
+  if (!ctx) return () => false;
+  const {lonMin, lonMax, latMin, latMax, k} = EUROPA_MAP.view;
+  const mapBreite = (lonMax - lonMin) * k;
+  const mapHoehe = latMax - latMin;
+  ctx.fillStyle = '#000000';
+  ctx.fillRect(0, 0, breitePx, hoehePx);
+  ctx.setTransform(breitePx / mapBreite, 0, 0, hoehePx / mapHoehe, 0, 0);
+  ctx.fillStyle = '#ffffff';
+  for (const land of EUROPA_MAP.countries) {
+    ctx.fill(new Path2D(land.path));
+  }
+  const daten = ctx.getImageData(0, 0, breitePx, hoehePx).data;
+  return (x: number, z: number): boolean => {
+    if (Math.abs(x) > masse.halbBreite || Math.abs(z) > masse.halbTiefe) return false;
+    const px = Math.floor(((x + masse.halbBreite) / (masse.halbBreite * 2)) * breitePx);
+    const py = Math.floor(((z + masse.halbTiefe) / (masse.halbTiefe * 2)) * hoehePx);
+    if (px < 0 || py < 0 || px >= breitePx || py >= hoehePx) return false;
+    return daten[(py * breitePx + px) * 4] > 128;
+  };
+}
 
 export interface KartenOptionen {
   landId: string;
   farbe: string;
+  /** true: Wasser bleibt durchsichtig (darunter liegt die animierte Wasserfläche). */
+  transparentesWasser?: boolean;
 }
 
 /**
  * Malt die Europakarte in einen 2D-Kontext (Canvas): Wasser, graue Nachbarländer,
- * alle Länder in ihren Farben, das eigene Land in `farbe`, Nachbarländer des eigenen Landes grau.
+ * alle Länder in kräftigen Farben, das eigene Land in `farbe`, dicke schwarze Grenzen
+ * und ein heller Küstensaum.
  * Die Zeichenfläche ist für das Kartenverhältnis (Breite x Tiefe) gedacht.
  */
 export function zeichneKarte(ctx: CanvasRenderingContext2D, breitePx: number, hoehePx: number, opt: KartenOptionen): void {
@@ -126,8 +252,12 @@ export function zeichneKarte(ctx: CanvasRenderingContext2D, breitePx: number, ho
 
   ctx.save();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
-  ctx.fillStyle = WASSER_FARBE;
-  ctx.fillRect(0, 0, breitePx, hoehePx);
+  if (opt.transparentesWasser) {
+    if (typeof ctx.clearRect === 'function') ctx.clearRect(0, 0, breitePx, hoehePx);
+  } else {
+    ctx.fillStyle = WASSER_FARBE;
+    ctx.fillRect(0, 0, breitePx, hoehePx);
+  }
   ctx.setTransform(s, 0, 0, s, 0, 0);
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
@@ -138,37 +268,30 @@ export function zeichneKarte(ctx: CanvasRenderingContext2D, breitePx: number, ho
   grau.delete(eigeneId);
 
   // Angrenzende Länder außerhalb der Karte (Nordafrika, Naher Osten) in Grau.
-  ctx.fillStyle = NACHBAR_GRAU;
-  ctx.strokeStyle = GRENZEN_FARBE;
-  ctx.lineWidth = 0.12;
+  const pfade: {path: string; fill: string}[] = [];
   for (const nachbar of EUROPA_MAP.neighbors) {
-    const pfad = new Path2D(nachbar.path);
-    ctx.fill(pfad);
-    ctx.stroke(pfad);
+    pfade.push({path: nachbar.path, fill: NACHBAR_GRAU});
+  }
+  for (const land of EUROPA_MAP.countries) {
+    const fill = land.id === eigeneId ? eigeneFarbe : grau.has(land.id) ? NACHBAR_GRAU : landPaletteFarbe(land.id);
+    pfade.push({path: land.path, fill});
   }
 
-  // Länder der Karte in Reihenfolge zeichnen (kleine Länder liegen oben).
-  for (const land of EUROPA_MAP.countries) {
-    if (land.id === eigeneId) continue;
-    const pfad = new Path2D(land.path);
-    ctx.fillStyle = grau.has(land.id) ? NACHBAR_GRAU : land.color;
+  // 1. Dicke schwarze Außenkontur um alles Land.
+  ctx.strokeStyle = KUESTEN_KONTUR;
+  ctx.lineWidth = 0.62;
+  for (const p of pfade) ctx.stroke(new Path2D(p.path));
+  // 2. Heller Küstensaum.
+  ctx.strokeStyle = KUESTEN_SAUM;
+  ctx.lineWidth = 0.44;
+  for (const p of pfade) ctx.stroke(new Path2D(p.path));
+  // 3. Länderflächen mit dicken schwarzen Grenzen.
+  for (const p of pfade) {
+    const pfad = new Path2D(p.path);
+    ctx.fillStyle = p.fill;
     ctx.fill(pfad);
     ctx.strokeStyle = GRENZEN_FARBE;
     ctx.lineWidth = 0.12;
-    ctx.stroke(pfad);
-  }
-
-  // Eigenes Land zuletzt, damit es über Nachbarn liegt.
-  const eigenes = EUROPA_MAP.countries.find((c) => c.id === eigeneId);
-  if (eigenes) {
-    const pfad = new Path2D(eigenes.path);
-    ctx.fillStyle = eigeneFarbe;
-    ctx.fill(pfad);
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 0.26;
-    ctx.stroke(pfad);
-    ctx.strokeStyle = GRENZEN_FARBE;
-    ctx.lineWidth = 0.1;
     ctx.stroke(pfad);
   }
 

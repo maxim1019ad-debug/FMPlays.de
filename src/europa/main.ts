@@ -79,6 +79,7 @@ import {
 } from './game/uiModel';
 import {baueStaedteAnzeige, laufweltLandId, startStadtFuerLaufwelt} from './game/laufweltModel';
 import {starteLaufwelt, type Laufwelt} from './world/index';
+import {landPaletteFarbe} from './world/welt';
 import {erstelleStaedte3d, type Staedte3d} from './world/staedte3d';
 import {starteMehrspielerUi} from './mp/ui/index.ts';
 
@@ -125,8 +126,19 @@ const storage = browserStorage();
 
 // --- DOM --------------------------------------------------------------------
 const startSection = $<HTMLElement>('ek-start');
-const selectSection = $<HTMLElement>('ek-select');
+const startCard = $<HTMLDivElement>('ek-start-card');
 const selectList = $<HTMLDivElement>('ek-select-list');
+const countrySearch = $<HTMLInputElement>('ek-country-search');
+const serverList = $<HTMLDivElement>('ek-server-list');
+const serverPicked = $<HTMLSpanElement>('ek-server-picked');
+const serverIdInput = $<HTMLInputElement>('ek-server-id');
+const serverMsg = $<HTMLParagraphElement>('ek-server-msg');
+const topFlag = $<HTMLSpanElement>('ek-top-flag');
+const newsBar = $<HTMLDivElement>('ek-news');
+const newsText = $<HTMLSpanElement>('ek-news-text');
+const mehrSheet = $<HTMLDivElement>('ek-mehr');
+const mehrTitle = $<HTMLHeadingElement>('ek-mehr-title');
+const mehrBody = $<HTMLDivElement>('ek-mehr-body');
 const mapSection = $<HTMLElement>('ek-map');
 const stage = $<HTMLDivElement>('ek-stage');
 const walkHost = $<HTMLDivElement>('ek-walk');
@@ -171,7 +183,6 @@ const echteKiAnzeige = (): void => {
 echteKiBtn.addEventListener('click', () => echteKiAn(!echteKiAktiv()));
 echteKiAbonnieren(echteKiAnzeige);
 echteKiAnzeige();
-hud.appendChild(echteKiBtn);
 
 document.querySelectorAll<HTMLElement>('[data-version]').forEach((node) => {
   node.textContent = EUROPA_VERSION;
@@ -251,8 +262,15 @@ let kiAnzeigen: Record<string, KIAnzeige> = {};
 let truppenModus: {fromCityId: string; auswahl: UnitCount} | null = null;
 /** Zuletzt berechnete Ziele für die Kartmarkierung. */
 let zielCache = new Map<string, TruppenZiel>();
-/** Offenes schwebendes Panel (Diplomatie oder Forschung). */
-let overlay: 'diplomatie' | 'forschung' | null = null;
+/** Offenes schwebendes Panel (Diplomatie, Forschung, Einstellungen, Chat, Rangliste). */
+type OverlayArt = 'diplomatie' | 'forschung' | 'einstellungen' | 'chat' | 'rangliste';
+let overlay: OverlayArt | null = null;
+/** Auf dem Startscreen gewähltes Land. */
+let startLandId = 'DE';
+/** Ton-Schalter (nur Zustand, die Seite spielt keine Geräusche ab). */
+let soundOn = false;
+/** Zuletzt in der Kopfzeile gezeigtes Land (für die Flagge). */
+let lastTopFlagLand = '';
 let diplomatieZielId: string | null = null;
 /** Reparations-Regler je Land (0..75 %). */
 const friedensRegler: Record<string, number> = {};
@@ -819,8 +837,26 @@ function updateHud(): void {
   pauseBtn.textContent = paused ? '▶' : '⏸';
   pauseBtn.setAttribute('aria-label', paused ? 'Spiel fortsetzen' : 'Spiel pausieren');
   pauseBtn.setAttribute('aria-pressed', paused ? 'true' : 'false');
-  brandSub.textContent = `${nation.name} · Version ${EUROPA_VERSION}`;
+  if (lastTopFlagLand !== nation.id) {
+    lastTopFlagLand = nation.id;
+    topFlag.replaceChildren(createFlag(nation.id));
+    brandSub.textContent = nation.name;
+    brandSub.title = `${nation.name} · Version ${EUROPA_VERSION}`;
+  }
+  updateNews();
   document.documentElement.style.setProperty('--ek-topbar-h', `${Math.ceil(topbar.getBoundingClientRect().bottom)}px`);
+}
+
+/** News-Leiste: letzte Meldung aus dem Spielstand oder ein kurzer Hinweis. */
+function updateNews(): void {
+  const s = state;
+  let text = 'Willkommen in Europa!';
+  if (s && s.events.length > 0) {
+    text = s.events[s.events.length - 1]?.text ?? text;
+  } else if (s && humanNationId) {
+    text = `Tag ${s.tick + 1}: ${s.nations[humanNationId]?.name ?? 'Dein Land'} baut am Reich.`;
+  }
+  if (newsText.textContent !== text) newsText.textContent = text;
 }
 
 // --- Aktionen ----------------------------------------------------------------
@@ -867,9 +903,9 @@ function selectCity(cityId: string | null): void {
 function syncWalkUi(): void {
   mapSection.classList.toggle('ek-map--walk', walkMode);
   walkHost.classList.toggle('ek-walk--panel', walkMode && Boolean(selectedCityId));
-  modeBtn.textContent = walkMode ? 'Karte' : 'Laufen';
-  modeBtn.setAttribute('aria-label', walkMode ? 'Zur Kartenansicht wechseln' : 'In der 3D-Welt laufen');
+  modeBtn.setAttribute('aria-label', walkMode ? 'Zur Kartenansicht wechseln' : 'In der 3D-Karte laufen');
   modeBtn.setAttribute('aria-pressed', walkMode ? 'true' : 'false');
+  modeBtn.title = walkMode ? 'Zur Kartenansicht wechseln' : 'In der 3D-Karte laufen';
   // In der Laufansicht erscheint die untere Leiste nur mit offenem Stadtpanel.
   infoBar.hidden = walkMode && !selectedCityId;
 }
@@ -940,7 +976,7 @@ function beendeLaufwelt(): void {
 function enterWalk(): void {
   if (walkMode || (mode !== 'game' && mode !== 'view')) return;
   const landId = laufweltLandId(mode, humanNationId, highlightedCountry);
-  const farbe = mode === 'game' ? nationColors[landId] ?? '#ffd45c' : mapCountryColor.get(landId) ?? '#2f7bd6';
+  const farbe = mode === 'game' ? nationColors[landId] ?? '#ffd45c' : landPaletteFarbe(landId);
   const start = startStadtFuerLaufwelt(landId, mapData.cities, selectedCityId, {
     lat: (mapView.latMin + mapView.latMax) / 2,
     lon: (mapView.lonMin + mapView.lonMax) / 2,
@@ -965,6 +1001,8 @@ function enterWalk(): void {
       staedte: baueStaedteAnzeige(mapData.cities, mode === 'game' ? state : null, nationColors),
       kamera: laufwelt.kamera,
       ziele: laufwelt.ziele,
+      container: walkHost,
+      avatarPosition: () => laufwelt.avatarPosition(),
     });
     walkSession = {laufwelt, staedte, tapAufraeumen: bindeWalkTipp(laufwelt, staedte)};
   } catch (error) {
@@ -1145,7 +1183,6 @@ document.addEventListener('gesturestart', (e) => e.preventDefault());
 // --- Bildschirme wechseln ----------------------------------------------------
 function hideAllSections(): void {
   startSection.hidden = true;
-  selectSection.hidden = true;
   mapSection.hidden = true;
 }
 
@@ -1164,28 +1201,32 @@ function updateContinueButton(): void {
 
 function showStartScreen(): void {
   beendeLaufwelt();
+  if (state) persistState();
   mode = 'start';
-  hideAllSections();
-  startSection.hidden = false;
-  resultOverlay.hidden = true;
-  paused = false;
   closeOverlay();
   truppenModus = null;
   zielCache = new Map();
   selectedCityId = null;
   highlightedCountry = null;
+  paused = false;
+  resultOverlay.hidden = true;
+  // Die Karte liegt als Hintergrund hinter dem Startscreen (geblurrt).
+  mapSection.hidden = false;
+  mapSection.classList.remove('ek-map--game');
+  hud.hidden = true;
+  newsBar.hidden = true;
+  topFlag.replaceChildren();
+  lastTopFlagLand = '';
+  brandSub.textContent = 'Europa-Krone';
+  brandSub.title = `Version ${EUROPA_VERSION}`;
+  colorCountries();
+  renderCityHint(null);
+  renderViewPanel();
   updateContinueButton();
-}
-
-function showSelectScreen(): void {
-  beendeLaufwelt();
-  closeOverlay();
-  truppenModus = null;
-  zielCache = new Map();
-  mode = 'select';
-  hideAllSections();
-  selectSection.hidden = false;
-  renderSchwierigkeit();
+  refreshSize(false);
+  syncWalkUi();
+  startSection.hidden = false;
+  startSection.scrollTop = 0;
 }
 
 function startNewGame(countryId: string): void {
@@ -1235,6 +1276,8 @@ function enterGame(): void {
   mapSection.hidden = false;
   mapSection.classList.add('ek-map--game');
   hud.hidden = false;
+  newsBar.hidden = false;
+  startSection.hidden = true;
   userZoomed = false;
   updateHud();
   colorCountries();
@@ -1248,6 +1291,7 @@ function enterGame(): void {
 function enterViewMode(): void {
   beendeLaufwelt();
   closeOverlay();
+  startSection.hidden = true;
   truppenModus = null;
   zielCache = new Map();
   mode = 'view';
@@ -1255,11 +1299,16 @@ function enterViewMode(): void {
   mapSection.hidden = false;
   mapSection.classList.remove('ek-map--game');
   hud.hidden = true;
+  newsBar.hidden = true;
+  topFlag.replaceChildren();
+  lastTopFlagLand = '';
+  startSection.hidden = true;
   resultOverlay.hidden = true;
   selectedCityId = null;
   highlightedCountry = null;
   panelMessage = null;
-  brandSub.textContent = `Karte · Version ${EUROPA_VERSION}`;
+  brandSub.textContent = 'Europa-Krone';
+  brandSub.title = `Karte · Version ${EUROPA_VERSION}`;
   userZoomed = false;
   colorCountries();
   renderCityHint(null);
@@ -1291,11 +1340,43 @@ function updateResultOverlay(): void {
   updateHud();
 }
 
-// --- Länderauswahl aufbauen --------------------------------------------------
+// --- Startscreen: Länderkarten, Suche, Serverliste ---------------------------
+interface ServerEintrag {
+  id: string;
+  alter: string;
+  spieler: number;
+}
+
+const SERVER_LISTE: ServerEintrag[] = [
+  {id: 'EU-1042', alter: '12 Min', spieler: 3},
+  {id: 'EU-2087', alter: '34 Min', spieler: 7},
+  {id: 'EU-3155', alter: '1 Std', spieler: 11},
+  {id: 'EU-4210', alter: '2 Std', spieler: 5},
+];
+
+function zeigeServerMeldung(text: string, ok: boolean): void {
+  serverMsg.hidden = text.length === 0;
+  serverMsg.textContent = text;
+  serverMsg.classList.toggle('is-ok', ok);
+}
+
+function waehleStartLand(id: string): void {
+  startLandId = id;
+  for (const node of selectList.querySelectorAll<HTMLElement>('.ek-country-card')) {
+    const aktiv = node.dataset.country === id;
+    node.classList.toggle('is-active', aktiv);
+    node.setAttribute('aria-pressed', aktiv ? 'true' : 'false');
+  }
+  const land = getCountry(mapData, id);
+  serverPicked.textContent = `Land: ${land?.name ?? id}`;
+}
+
 for (const country of mapData.countries) {
-  const btn = el('button', 'ek-country-option', `ek-country-${country.id}`);
+  const btn = el('button', 'ek-country-card', `ek-country-${country.id}`);
   btn.type = 'button';
   btn.dataset.country = country.id;
+  btn.dataset.search = `${country.name} ${country.id}`.toLowerCase();
+  btn.setAttribute('aria-pressed', 'false');
   const flagWrap = el('span', 'ek-option-flag');
   flagWrap.setAttribute('aria-hidden', 'true');
   const code = country.id.toLowerCase();
@@ -1305,20 +1386,80 @@ for (const country of mapData.countries) {
     img.className = 'ek-option-flag-img';
     img.alt = '';
     img.loading = 'lazy';
+    img.width = 48;
+    img.height = 30;
     img.src = src;
     flagWrap.appendChild(img);
   } else {
     flagWrap.textContent = flagEmoji(country.id);
   }
-  const textWrap = el('span', 'ek-option-text');
   const name = el('strong', 'ek-option-name');
   name.textContent = country.name;
-  const count = el('small', 'ek-option-sub');
-  count.textContent = `${mapData.cities.filter((c) => c.country === country.id).length} Städte`;
-  textWrap.append(name, count);
-  btn.append(flagWrap, textWrap);
-  btn.addEventListener('click', () => startNewGame(country.id));
+  const stripe = el('span', 'ek-option-stripe');
+  stripe.style.background = country.color;
+  stripe.setAttribute('aria-hidden', 'true');
+  btn.append(flagWrap, name, stripe);
+  btn.addEventListener('click', () => waehleStartLand(country.id));
   selectList.appendChild(btn);
+}
+waehleStartLand('DE');
+
+function befuelleServerListe(): void {
+  serverList.replaceChildren();
+  for (const eintrag of SERVER_LISTE) {
+    const row = el('div', 'ek-server-row', `ek-server-${eintrag.id}`);
+    const idEl = el('span', 'ek-server-id');
+    idEl.textContent = eintrag.id;
+    const meta = el('span', 'ek-server-meta');
+    meta.textContent = `Alter ${eintrag.alter}`;
+    const spieler = el('span', 'ek-server-players');
+    const punkt = el('span', 'ek-server-green');
+    punkt.setAttribute('aria-hidden', 'true');
+    spieler.append(punkt, document.createTextNode(`${eintrag.spieler}/14`));
+    const joinBtn = el('button', 'ek-server-beitreten');
+    joinBtn.type = 'button';
+    joinBtn.textContent = 'Beitreten';
+    joinBtn.addEventListener('click', () => {
+      zeigeServerMeldung('', true);
+      startNewGame(startLandId);
+    });
+    row.append(idEl, meta, spieler, joinBtn);
+    serverList.appendChild(row);
+  }
+}
+
+countrySearch.addEventListener('input', () => {
+  const suche = countrySearch.value.trim().toLowerCase();
+  for (const node of selectList.querySelectorAll<HTMLElement>('.ek-country-card')) {
+    node.hidden = suche.length > 0 && !(node.dataset.search ?? '').includes(suche);
+  }
+});
+
+$('ek-server-create').addEventListener('click', () => {
+  zeigeServerMeldung('', true);
+  startNewGame(startLandId);
+});
+
+$('ek-server-join-btn').addEventListener('click', () => {
+  const eingabe = serverIdInput.value.trim().toUpperCase();
+  if (!/^[A-Z]{2}-\d{3,5}$/.test(eingabe)) {
+    zeigeServerMeldung('Bitte eine Server-ID wie EU-1042 eingeben.', false);
+    return;
+  }
+  zeigeServerMeldung('', true);
+  startNewGame(startLandId);
+});
+
+for (const tabBtn of document.querySelectorAll<HTMLButtonElement>('.ek-start-tab')) {
+  tabBtn.addEventListener('click', () => {
+    const tab = tabBtn.dataset.tab ?? 'laender';
+    startCard.dataset.tab = tab;
+    for (const anderer of document.querySelectorAll<HTMLButtonElement>('.ek-start-tab')) {
+      const aktiv = anderer === tabBtn;
+      anderer.classList.toggle('is-active', aktiv);
+      anderer.setAttribute('aria-selected', aktiv ? 'true' : 'false');
+    }
+  });
 }
 
 // --- Tick-Schleife -----------------------------------------------------------
@@ -1361,16 +1502,18 @@ function renderSchwierigkeit(): void {
   difficultyHint.textContent = current ? current.beschreibung : '';
 }
 
-function openOverlay(art: 'diplomatie' | 'forschung'): void {
+function openOverlay(art: OverlayArt): void {
   if (mode !== 'game' || !state) return;
   overlay = art;
   if (art === 'diplomatie') diplomatieZielId = null;
   diplomacySheet.hidden = art !== 'diplomatie';
   researchSheet.hidden = art !== 'forschung';
+  mehrSheet.hidden = art !== 'einstellungen' && art !== 'chat' && art !== 'rangliste';
   diplomacyBtn.setAttribute('aria-expanded', art === 'diplomatie' ? 'true' : 'false');
   researchBtn.setAttribute('aria-expanded', art === 'forschung' ? 'true' : 'false');
   if (art === 'diplomatie') diplomacyBody.scrollTop = 0;
-  else researchBody.scrollTop = 0;
+  else if (art === 'forschung') researchBody.scrollTop = 0;
+  else mehrBody.scrollTop = 0;
   renderOverlay();
 }
 
@@ -1378,8 +1521,12 @@ function closeOverlay(): void {
   overlay = null;
   diplomacySheet.hidden = true;
   researchSheet.hidden = true;
+  mehrSheet.hidden = true;
   diplomacyBtn.setAttribute('aria-expanded', 'false');
   researchBtn.setAttribute('aria-expanded', 'false');
+  document.getElementById('ek-settings-btn')?.classList.remove('is-active');
+  document.getElementById('ek-chat-btn')?.classList.remove('is-active');
+  document.getElementById('ek-ranking-btn')?.classList.remove('is-active');
 }
 
 function renderOverlay(): void {
@@ -1391,7 +1538,72 @@ function renderOverlay(): void {
     const scroll = researchBody.scrollTop;
     renderForschung();
     researchBody.scrollTop = scroll;
+  } else if (overlay === 'einstellungen' || overlay === 'chat' || overlay === 'rangliste') {
+    renderMehr(overlay);
   }
+}
+
+/** Panels rechts: Einstellungen, Chat (Spielbericht) und Rangliste. */
+function renderMehr(art: 'einstellungen' | 'chat' | 'rangliste'): void {
+  const scroll = mehrBody.scrollTop;
+  mehrBody.replaceChildren();
+  if (art === 'einstellungen') {
+    mehrTitle.textContent = 'Einstellungen';
+    const zeile = el('div', 'ek-mehr-row');
+    const label = el('span', 'ek-mehr-label');
+    label.textContent = 'KI-Gegner';
+    zeile.append(label, echteKiBtn);
+    const hinweis = el('p', 'ek-sheet-note');
+    hinweis.textContent = 'Die KI spielt alle anderen Länder. Mit "an" nutzt sie, wenn verfügbar, den echten KI-Dienst.';
+    const startBtn = el('button', 'ek-sheet-btn', 'ek-mehr-start');
+    startBtn.type = 'button';
+    startBtn.textContent = 'Zum Start';
+    startBtn.addEventListener('click', showStartScreen);
+    const version = el('p', 'ek-sheet-note');
+    version.textContent = `Europa-Krone · Version ${EUROPA_VERSION}`;
+    mehrBody.append(zeile, hinweis, startBtn, version);
+  } else if (art === 'chat') {
+    mehrTitle.textContent = 'Chat';
+    const gameState = state;
+    const meldungen = gameState ? gameState.events.slice(-12).reverse() : [];
+    if (meldungen.length === 0) {
+      const leer = el('p', 'ek-sheet-note');
+      leer.textContent = 'Noch keine Meldungen im Spiel.';
+      mehrBody.appendChild(leer);
+    } else {
+      for (const ereignis of meldungen) {
+        const p = el('p', 'ek-sheet-note');
+        p.textContent = ereignis.text;
+        mehrBody.appendChild(p);
+      }
+    }
+    const hinweis = el('p', 'ek-sheet-note ek-sheet-note--wichtig');
+    hinweis.textContent = 'Im Einzelspieler ist das der Spielbericht. Mit Freunden schreibst du im Raum.';
+    mehrBody.appendChild(hinweis);
+  } else {
+    mehrTitle.textContent = 'Rangliste';
+    const gameState = state;
+    if (!gameState) {
+      const leer = el('p', 'ek-sheet-note');
+      leer.textContent = 'Keine Rangliste vorhanden.';
+      mehrBody.appendChild(leer);
+    } else {
+      const zeilen = Object.values(gameState.nations)
+        .filter((n) => n.active)
+        .map((n) => {
+          let staedte = 0;
+          for (const city of Object.values(gameState.cities)) if (city.ownerId === n.id) staedte += 1;
+          return {id: n.id, name: n.name, staedte, macht: n.politicalPower};
+        })
+        .sort((a, b) => b.staedte - a.staedte || b.macht - a.macht);
+      zeilen.slice(0, 12).forEach((eintrag, index) => {
+        const p = el('p', 'ek-sheet-note', `ek-rank-${index + 1}`);
+        p.textContent = `${index + 1}. ${eintrag.name}${eintrag.id === humanNationId ? ' (Du)' : ''} · ${eintrag.staedte} Städte · Macht ${formatNumber(eintrag.macht)}`;
+        mehrBody.appendChild(p);
+      });
+    }
+  }
+  mehrBody.scrollTop = scroll;
 }
 
 /** Knopf im Panel mit Machbarkeit; wenn gesperrt, steht der Grund darunter. */
@@ -1677,7 +1889,7 @@ function togglePause(): void {
   updateHud();
 }
 
-$('ek-new-game-btn').addEventListener('click', showSelectScreen);
+$('ek-new-game-btn').addEventListener('click', () => startNewGame(startLandId));
 continueBtn.addEventListener('click', continueGame);
 diplomacyBtn.addEventListener('click', () => {
   if (overlay === 'diplomatie') closeOverlay();
@@ -1689,12 +1901,76 @@ researchBtn.addEventListener('click', () => {
 });
 $('ek-diplomatie-close').addEventListener('click', closeOverlay);
 $('ek-forschung-close').addEventListener('click', closeOverlay);
+$('ek-mehr-close').addEventListener('click', closeOverlay);
+
+// Rechte Rail: Einstellungen, Chat, Rangliste, Fokus, Ton.
+function oeffneMehrPanel(art: 'einstellungen' | 'chat' | 'rangliste', btnId: string): void {
+  if (overlay === art) {
+    closeOverlay();
+    return;
+  }
+  if (mode !== 'game' || !state) return;
+  for (const id of ['ek-settings-btn', 'ek-chat-btn', 'ek-ranking-btn']) {
+    document.getElementById(id)?.classList.toggle('is-active', id === btnId);
+  }
+  openOverlay(art);
+}
+$('ek-settings-btn').addEventListener('click', () => oeffneMehrPanel('einstellungen', 'ek-settings-btn'));
+$('ek-chat-btn').addEventListener('click', () => oeffneMehrPanel('chat', 'ek-chat-btn'));
+$('ek-ranking-btn').addEventListener('click', () => oeffneMehrPanel('rangliste', 'ek-ranking-btn'));
+
+// Linke Rail: Armee und Bau öffnen das Panel der eigenen Hauptstadt.
+function eigeneStadtOeffnen(zurBauSektion: boolean): void {
+  if (mode !== 'game' || !state || !humanNationId) return;
+  let stadtId: string | null = state.nations[humanNationId]?.capitalCityId ?? null;
+  if (!stadtId) {
+    stadtId = Object.values(state.cities).find((c) => c.ownerId === humanNationId)?.id ?? null;
+  }
+  if (!stadtId) return;
+  selectCity(stadtId);
+  if (zurBauSektion) infoBar.scrollTop = infoBar.scrollHeight;
+}
+$('ek-army-btn').addEventListener('click', () => eigeneStadtOeffnen(false));
+$('ek-build-btn').addEventListener('click', () => eigeneStadtOeffnen(true));
+
+// Fokus: Kamera auf die eigene Hauptstadt (Karte) oder hinter den Avatar (3D) setzen.
+$('ek-focus-btn').addEventListener('click', () => {
+  if (walkMode && walkSession) {
+    walkSession.laufwelt.fokus();
+    return;
+  }
+  let ziel: {lat: number; lon: number} | null = null;
+  if (mode === 'game' && state && humanNationId) {
+    const stadtId = state.nations[humanNationId]?.capitalCityId;
+    const stadt = stadtId ? cityById.get(stadtId) : undefined;
+    if (stadt) ziel = {lat: stadt.lat, lon: stadt.lon};
+  }
+  if (!ziel && highlightedCountry) {
+    const stadt = cityById.get(capitalCityByCountry.get(highlightedCountry) ?? '');
+    if (stadt) ziel = {lat: stadt.lat, lon: stadt.lon};
+  }
+  const [wx, wy] = ziel ? lonLatToWorld(ziel.lon, ziel.lat, mapView) : [(bounds.minX + bounds.maxX) / 2, (bounds.minY + bounds.maxY) / 2];
+  const zielSkala = Math.max(fitScale * 2.2, view.scale);
+  const cx = insets.left + (viewportSize.width - insets.left - insets.right) / 2;
+  const cy = insets.top + (viewportSize.height - insets.top - insets.bottom) / 2;
+  view = clampView({scale: zielSkala, tx: cx - wx * zielSkala, ty: cy - wy * zielSkala}, viewportSize, bounds, insets);
+  userZoomed = true;
+  render();
+});
+
+// Ton-Knopf: schaltet den Zustand um (die Seite spielt keine Geräusche ab).
+$('ek-sound-btn').addEventListener('click', () => {
+  soundOn = !soundOn;
+  const btn = $<HTMLButtonElement>('ek-sound-btn');
+  btn.setAttribute('aria-pressed', soundOn ? 'true' : 'false');
+  btn.setAttribute('aria-label', soundOn ? 'Ton aus' : 'Ton an');
+  btn.title = soundOn ? 'Ton an (aus)' : 'Ton aus (an)';
+});
 modeBtn.addEventListener('click', () => {
   if (walkMode) leaveWalk();
   else enterWalk();
 });
 $('ek-start-btn').addEventListener('click', enterViewMode);
-$('ek-select-back').addEventListener('click', showStartScreen);
 $('ek-back-btn').addEventListener('click', () => {
   if (mode === 'game') {
     persistState();
@@ -1704,7 +1980,7 @@ $('ek-back-btn').addEventListener('click', () => {
 pauseBtn.addEventListener('click', togglePause);
 $('ek-result-new').addEventListener('click', () => {
   resultOverlay.hidden = true;
-  showSelectScreen();
+  showStartScreen();
 });
 $('ek-result-start').addEventListener('click', () => {
   resultOverlay.hidden = true;
@@ -1742,7 +2018,6 @@ if (initialLoad.status === 'ok') {
   saveHint.hidden = false;
   saveHint.textContent = 'Ein alter oder beschädigter Spielstand wurde verworfen.';
 }
-updateContinueButton();
 renderSchwierigkeit();
-renderViewPanel();
-refreshSize(false);
+befuelleServerListe();
+showStartScreen();

@@ -1,21 +1,32 @@
-// Kamera für die 3D-Laufwelt von "Europa-Krone" (dritte Person, Orbit um die Figur).
+// Kamera für die 3D-Laufwelt von "Europa-Krone" (dritte Person, schräg von oben).
 // Reine Rechenfunktionen (ohne DOM).
 
-/** Standardabstand hinter der Figur (m). */
-export const KAMERA_ABSTAND = 4;
-/** Zoomsgrenzen (m). */
-export const KAMERA_MIN_ABSTAND = 2;
-export const KAMERA_MAX_ABSTAND = 8;
+/** Standardabstand hinter der Figur (m): PC. */
+export const KAMERA_ABSTAND = 24;
+/** Standardabstand auf dem Handy quer bzw. hoch. */
+export const KAMERA_ABSTAND_QUER = 28;
+export const KAMERA_ABSTAND_HOCH = 34;
+/** Zoomgrenzen (m). */
+export const KAMERA_MIN_ABSTAND = 15;
+export const KAMERA_MAX_ABSTAND = 48;
 /** Blickziel über den Füßen (m). */
 export const KAMERA_ZIEL_HOEHE = 1.4;
-/** Standard-Neigung: Kamera etwa 2 m über der Figur, Blick leicht nach unten. */
-export const KAMERA_START_NEIGUNG = Math.atan2(2.0 - KAMERA_ZIEL_HOEHE, KAMERA_ABSTAND);
-export const KAMERA_MIN_NEIGUNG = -0.25;
-export const KAMERA_MAX_NEIGUNG = 1.15;
+/** Standard-Neigung: 44 Grad von oben auf die Figur. */
+export const KAMERA_START_NEIGUNG = (44 * Math.PI) / 180;
+export const KAMERA_MIN_NEIGUNG = 0.35;
+export const KAMERA_MAX_NEIGUNG = 1.3;
 /** Unterkante der Kamera über dem Boden (m). */
-export const KAMERA_MIN_HOEHE = 0.35;
+export const KAMERA_MIN_HOEHE = 0.5;
 /** Empfindlichkeit für Ziehen mit Maus/Finger (Bogenmaß pro Pixel). */
 export const KAMERA_EMPFINDLICHKEIT = 0.006;
+/** Sanftes Hinterherziehen: Lerp-Faktor pro Bild bei 60 FPS. */
+export const KAMERA_LERP = 0.12;
+
+/** Standardabstand je Gerät und Ausrichtung: PC 24 m, Handy quer 28 m, Handy hoch 34 m. */
+export function standardAbstand(breite: number, hoehe: number, mobil: boolean): number {
+  if (!mobil) return KAMERA_ABSTAND;
+  return hoehe > breite ? KAMERA_ABSTAND_HOCH : KAMERA_ABSTAND_QUER;
+}
 
 export function begrenzeAbstand(abstand: number): number {
   if (!Number.isFinite(abstand)) return KAMERA_ABSTAND;

@@ -1,8 +1,8 @@
 // Eingabe für die 3D-Laufwelt von "Europa-Krone": Tastatur, Joystick, Sprungknopf, Kamera-Ziehen.
 // Die reinen Rechenfunktionen stehen oben und sind ohne Browser testbar.
 
-/** Joystick-Radius in Pixeln. */
-export const JOYSTICK_RADIUS = 54;
+/** Joystick-Radius in Pixeln (Ring 110 x 110). */
+export const JOYSTICK_RADIUS = 55;
 /** Totzone des Joysticks (Anteil des Radius). */
 export const JOYSTICK_TOTZONE = 0.12;
 
@@ -50,10 +50,10 @@ export interface EingabeOptionen {
 
 const STIL = `
 .ekw-touch { position: absolute; inset: 0; pointer-events: none; z-index: 5; user-select: none; -webkit-user-select: none; }
-.ekw-joystick { position: absolute; left: max(18px, env(safe-area-inset-left)); bottom: max(22px, env(safe-area-inset-bottom)); width: 132px; height: 132px; border-radius: 50%; background: rgba(10, 20, 38, 0.34); border: 2px solid rgba(255, 255, 255, 0.45); pointer-events: auto; touch-action: none; }
-.ekw-joystick-knopf { position: absolute; left: 50%; top: 50%; width: 58px; height: 58px; margin: -29px 0 0 -29px; border-radius: 50%; background: rgba(255, 255, 255, 0.72); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); pointer-events: none; will-change: transform; }
-.ekw-sprung { position: absolute; right: max(20px, env(safe-area-inset-right)); bottom: max(34px, env(safe-area-inset-bottom)); width: 88px; height: 88px; border-radius: 50%; background: rgba(255, 210, 63, 0.85); border: 2px solid rgba(255, 255, 255, 0.7); color: #1a2233; font: 700 16px/1 system-ui, sans-serif; pointer-events: auto; touch-action: none; display: flex; align-items: center; justify-content: center; }
-.ekw-sprung:active { transform: scale(0.95); }
+.ekw-joystick { position: absolute; left: max(18px, env(safe-area-inset-left)); bottom: max(22px, env(safe-area-inset-bottom)); width: 110px; height: 110px; border-radius: 50%; background: rgba(0, 0, 0, 0.34); border: 2px solid rgba(255, 255, 255, 0.38); pointer-events: auto; touch-action: none; }
+.ekw-joystick-knopf { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: rgba(255, 255, 255, 0.78); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); pointer-events: none; will-change: transform; }
+.ekw-sprung { position: absolute; right: max(20px, env(safe-area-inset-right)); bottom: max(34px, env(safe-area-inset-bottom)); width: 74px; height: 74px; border-radius: 50%; background: rgba(14, 17, 22, 0.84); border: 2.5px solid rgba(255, 255, 255, 0.45); color: #ffffff; font: 700 30px/1 system-ui, sans-serif; pointer-events: auto; touch-action: none; display: flex; align-items: center; justify-content: center; padding: 0; transition: transform 0.08s ease; }
+.ekw-sprung:active, .ekw-sprung.is-active { transform: scale(0.92); }
 .ekw-touch[hidden] { display: none; }
 `;
 
@@ -103,7 +103,7 @@ export class Eingabe {
     this.sprungKnopf.dataset.ekw = 'sprung';
     this.sprungKnopf.setAttribute('role', 'button');
     this.sprungKnopf.setAttribute('aria-label', 'Springen');
-    this.sprungKnopf.textContent = 'Sprung';
+    this.sprungKnopf.textContent = '\u25B2';
 
     this.overlay.append(this.joystick, this.sprungKnopf);
     this.container.appendChild(this.overlay);
@@ -233,6 +233,7 @@ export class Eingabe {
     if (rolle === 'sprung') {
       e.preventDefault();
       this.sprungAngefordert = true;
+      this.sprungKnopf.classList.add('is-active');
       this.fangePointer(e);
       return;
     }
@@ -262,6 +263,7 @@ export class Eingabe {
   };
 
   private onPointerUp = (e: PointerEvent): void => {
+    this.sprungKnopf.classList.remove('is-active');
     if (e.pointerId === this.joystickPointer) {
       this.setzeJoystick(0, 0, null);
       return;

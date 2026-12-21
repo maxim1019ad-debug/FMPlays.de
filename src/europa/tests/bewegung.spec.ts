@@ -39,7 +39,7 @@ describe('Bewegung relativ zur Kamera', () => {
     expect(Math.hypot(d.x, d.z)).toBeCloseTo(1, 6);
   });
 
-  it('läuft etwa 4,5 m pro Sekunde', () => {
+  it('läuft 16 m pro Sekunde', () => {
     let k = {...leer};
     const dt = 1 / 60;
     for (let i = 0; i < 60; i++) {
@@ -52,10 +52,13 @@ describe('Bewegung relativ zur Kamera', () => {
 });
 
 describe('Springen', () => {
-  it('erreicht mit normaler Schwerkraft etwa 2 m Höhe', () => {
+  it('erreicht mit Schwerkraft 24 m/s² etwa 2,6 m Höhe', () => {
+    expect(SCHWERKRAFT).toBe(24);
+    expect(SPRUNG_HOEHE).toBe(2.6);
+    expect(LAUF_TEMPO).toBe(16);
     const v0 = sprungGeschwindigkeit();
     expect(v0).toBeCloseTo(Math.sqrt(2 * SCHWERKRAFT * SPRUNG_HOEHE), 6);
-    expect(maximaleSprunghoehe(v0)).toBeCloseTo(2, 6);
+    expect(maximaleSprunghoehe(v0)).toBeCloseTo(2.6, 6);
 
     let k: Koerper = {...leer};
     let maxY = 0;
@@ -68,8 +71,8 @@ describe('Springen', () => {
       maxY = Math.max(maxY, k.y);
       if (k.amBoden) break;
     }
-    expect(maxY).toBeGreaterThan(1.85);
-    expect(maxY).toBeLessThan(2.15);
+    expect(maxY).toBeGreaterThan(2.45);
+    expect(maxY).toBeLessThan(2.7);
     expect(k.amBoden).toBe(true);
     expect(k.y).toBeCloseTo(0, 6);
   });
@@ -92,7 +95,7 @@ describe('Kollision mit Kästen', () => {
     }
     // Der Kasten reicht von x=2 bis x=4; die Figur bleibt mit ihrem Radius davor stehen.
     expect(k.x).toBeLessThanOrEqual(2 - FIGUR_RADIUS + 1e-6);
-    expect(k.x).toBeGreaterThan(1.5);
+    expect(k.x).toBeGreaterThan(1.3);
   });
 
   it('kann auf einen Kasten springen und steht dann oben', () => {

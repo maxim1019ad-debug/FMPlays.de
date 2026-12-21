@@ -1,11 +1,12 @@
-// Klotzfigur für die 3D-Laufwelt von "Europa-Krone": Kopf, Körper, Arme, Beine aus Boxen,
-// etwa 1,7 m hoch, mit Krone, in der Farbe des eigenen Landes. Arme und Beine schwingen beim Laufen.
+// Blockfigur für die 3D-Laufwelt von "Europa-Krone": 2,3 m hoch, 1,1 m breit,
+// Körperfarbe = eigenes Land, dunkle Hose, goldene Krone mit 4 Zacken.
+// Arme und Beine schwingen beim Laufen.
 import * as THREE from 'three';
 import {pruefeFarbe, STANDARD_LANDFARBE} from './welt';
 
 const HAUT_FARBE = '#f0c18f';
-const KRONEN_FARBE = '#ffd23f';
-const SCHUH_FARBE = '#2b2f38';
+const KRONEN_FARBE = '#ffd700';
+const HOSEN_FARBE = '#1e242c';
 
 interface Glied {
   gruppe: THREE.Group;
@@ -18,6 +19,7 @@ export class Avatar {
   /** Innenpunkt für das leichte Wippen beim Laufen. */
   private readonly innen = new THREE.Group();
   private readonly koerperMat: THREE.MeshLambertMaterial;
+  private readonly armMat: THREE.MeshLambertMaterial;
   private readonly beinMat: THREE.MeshLambertMaterial;
   private readonly arme: Glied[] = [];
   private readonly beine: Glied[] = [];
@@ -26,23 +28,26 @@ export class Avatar {
 
   constructor(farbe: string) {
     this.gruppe.add(this.innen);
-    this.koerperMat = new THREE.MeshLambertMaterial({color: new THREE.Color(pruefeFarbe(farbe, STANDARD_LANDFARBE))});
-    this.beinMat = new THREE.MeshLambertMaterial({color: new THREE.Color(pruefeFarbe(farbe, STANDARD_LANDFARBE)).multiplyScalar(0.72)});
+    const landFarbe = pruefeFarbe(farbe, STANDARD_LANDFARBE);
+    this.koerperMat = new THREE.MeshLambertMaterial({color: new THREE.Color(landFarbe)});
+    this.armMat = new THREE.MeshLambertMaterial({color: new THREE.Color(landFarbe)});
+    this.beinMat = new THREE.MeshLambertMaterial({color: new THREE.Color(HOSEN_FARBE)});
     const hautMat = new THREE.MeshLambertMaterial({color: new THREE.Color(HAUT_FARBE)});
-    const kronenMat = new THREE.MeshLambertMaterial({color: new THREE.Color(KRONEN_FARBE), emissive: new THREE.Color('#3a2a00')});
-    const schuhMat = new THREE.MeshLambertMaterial({color: new THREE.Color(SCHUH_FARBE)});
+    const kronenMat = new THREE.MeshLambertMaterial({color: new THREE.Color(KRONEN_FARBE), emissive: new THREE.Color('#4a3600')});
+    const schuhMat = new THREE.MeshLambertMaterial({color: new THREE.Color('#141920')});
 
-    // Maße in Metern. Gesamthöhe ohne Krone: 0,70 Beine + 0,60 Körper + 0,40 Kopf = 1,70.
-    const beinH = 0.7;
-    const beinB = 0.24;
-    const beinT = 0.28;
-    const koerperH = 0.6;
-    const koerperB = 0.5;
-    const koerperT = 0.28;
-    const armH = 0.66;
-    const armB = 0.18;
-    const armT = 0.22;
-    const kopfB = 0.4;
+    // Maße in Metern. Gesamthöhe: 0,95 Beine + 0,78 Körper + 0,57 Kopf = 2,30.
+    // Breite: 0,64 Körper + 2 × 0,23 Arme = 1,10.
+    const beinH = 0.95;
+    const beinB = 0.3;
+    const beinT = 0.34;
+    const koerperH = 0.78;
+    const koerperB = 0.64;
+    const koerperT = 0.34;
+    const armH = 0.8;
+    const armB = 0.23;
+    const armT = 0.3;
+    const kopfB = 0.57;
 
     const box = (b: number, h: number, t: number, mat: THREE.Material, yMitte: number): THREE.Mesh => {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(b, h, t), mat);
@@ -50,12 +55,12 @@ export class Avatar {
       return mesh;
     };
 
-    // Beine: Drehpunkt an der Hüfte (y = 0,7), Box hängt darunter.
+    // Beine: Drehpunkt an der Hüfte (y = 0,95), Box hängt darunter.
     for (const seite of [-1, 1]) {
       const gelenk = new THREE.Group();
-      gelenk.position.set(seite * (beinB / 2 + 0.02), beinH, 0);
+      gelenk.position.set(seite * (beinB / 2 + 0.01), beinH, 0);
       gelenk.add(box(beinB, beinH, beinT, this.beinMat, -beinH / 2));
-      const schuh = box(beinB + 0.02, 0.1, beinT + 0.08, schuhMat, -beinH + 0.05);
+      const schuh = box(beinB + 0.02, 0.12, beinT + 0.08, schuhMat, -beinH + 0.06);
       schuh.position.z = 0.03;
       gelenk.add(schuh);
       this.innen.add(gelenk);
@@ -66,31 +71,29 @@ export class Avatar {
     const koerper = box(koerperB, koerperH, koerperT, this.koerperMat, beinH + koerperH / 2);
     this.innen.add(koerper);
 
-    // Arme: Drehpunkt an der Schulter (y = 1,3), Box hängt darunter.
+    // Arme: Drehpunkt an der Schulter (y = 0,95 + 0,78), Box hängt darunter.
     for (const seite of [-1, 1]) {
       const gelenk = new THREE.Group();
-      gelenk.position.set(seite * (koerperB / 2 + armB / 2 + 0.01), beinH + koerperH - 0.02, 0);
-      gelenk.add(box(armB, armH, armT, this.koerperMat, -armH / 2 + 0.04));
-      // Hand in Hautfarbe.
-      gelenk.add(box(armB - 0.02, 0.12, armT - 0.02, hautMat, -armH + 0.1));
+      gelenk.position.set(seite * (koerperB / 2 + armB / 2 + 0.005), beinH + koerperH, 0);
+      gelenk.add(box(armB, armH, armT, this.armMat, -armH / 2 + 0.02));
+      gelenk.add(box(armB - 0.02, 0.14, armT - 0.02, hautMat, -armH + 0.09));
       this.innen.add(gelenk);
       this.arme.push({gruppe: gelenk, ruhe: 0});
     }
 
     // Kopf.
-    const kopf = box(kopfB, kopfB, kopfB, hautMat, beinH + koerperH + kopfB / 2);
-    this.innen.add(kopf);
+    this.innen.add(box(kopfB, kopfB, kopfB, hautMat, beinH + koerperH + kopfB / 2));
 
-    // Krone: goldener Ring mit Zacken.
+    // Krone: goldener Ring, 0,48 m breit, mit 4 Zacken.
     const krone = new THREE.Group();
     krone.position.y = beinH + koerperH + kopfB;
-    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.17, 0.19, 0.12, 8), kronenMat);
-    ring.position.y = 0.06;
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.15, 8), kronenMat);
+    ring.position.y = 0.075;
     krone.add(ring);
-    for (let i = 0; i < 5; i++) {
-      const winkel = (i / 5) * Math.PI * 2;
-      const zacke = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.12, 4), kronenMat);
-      zacke.position.set(Math.cos(winkel) * 0.155, 0.17, Math.sin(winkel) * 0.155);
+    for (let i = 0; i < 4; i++) {
+      const winkel = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const zacke = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.22, 4), kronenMat);
+      zacke.position.set(Math.cos(winkel) * 0.18, 0.24, Math.sin(winkel) * 0.18);
       krone.add(zacke);
     }
     this.innen.add(krone);
@@ -106,7 +109,7 @@ export class Avatar {
   setzeFarbe(farbe: string): void {
     const farbeOk = pruefeFarbe(farbe, STANDARD_LANDFARBE);
     this.koerperMat.color.set(farbeOk);
-    this.beinMat.color.set(farbeOk).multiplyScalar(0.72);
+    this.armMat.color.set(farbeOk);
   }
 
   /**
@@ -128,26 +131,25 @@ export class Avatar {
     this.gruppe.rotation.y = this.blickYaw;
 
     if (laeuft && amBoden) {
-      // Schrittfrequenz: etwa zwei Schritte pro Sekunde bei 4,5 m/s.
-      this.phase += dtS * 11;
+      // Schrittfrequenz: etwa 2,5 Schritte pro Sekunde bei 16 m/s.
+      this.phase += dtS * 16;
     } else {
       // In der Luft oder im Stand sanft in die Ruhehaltung zurück.
       this.phase = 0;
     }
 
-    const schwung = laeuft && amBoden ? Math.sin(this.phase) * 0.75 : 0;
-    const luft = !amBoden ? 0.35 : 0;
-    const ziel = laeuft && amBoden ? 0 : 0;
+    const schwung = laeuft && amBoden ? Math.sin(this.phase) * 0.85 : 0;
+    const luft = !amBoden ? 0.4 : 0;
 
     // Beine: links vor, rechts zurück (und umgekehrt).
-    this.setzeGlied(this.beine[0], schwung + ziel, dtS);
-    this.setzeGlied(this.beine[1], -schwung + ziel, dtS);
+    this.setzeGlied(this.beine[0], schwung, dtS);
+    this.setzeGlied(this.beine[1], -schwung, dtS);
     // Arme schwingen gegenläufig zu den Beinen; in der Luft leicht nach oben.
     this.setzeGlied(this.arme[0], -schwung - luft, dtS);
     this.setzeGlied(this.arme[1], schwung - luft, dtS);
 
     // Leichtes Wippen beim Laufen.
-    const wippen = laeuft && amBoden ? Math.abs(Math.sin(this.phase)) * 0.04 : 0;
+    const wippen = laeuft && amBoden ? Math.abs(Math.sin(this.phase)) * 0.06 : 0;
     this.innen.position.y = wippen;
   }
 
