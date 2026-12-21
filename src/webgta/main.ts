@@ -66,6 +66,7 @@ import { getNextOpenLandMission, getLandStoryProgressText } from './landstory/la
 import type { LandMissionId } from './landstory/landStoryTypes';
 import { CityLifeSystem } from './citylife/CityLifeSystem';
 import { StreetLifeSystem } from './streetlife/StreetLifeSystem';
+import { AnimalSystem } from './animals/AnimalSystem';
 import { GangsSystem, type GangMapMarker } from './gangs/GangsSystem';
 import { HeistsSystem, type HeistMapMarker } from './heists/HeistsSystem';
 import { HEIST_DEFS, HEIST_IDS, heistCooldownDaysLeft } from './heists/heistData';
@@ -2117,6 +2118,7 @@ async function boot(): Promise<void> {
   let business: BusinessSystem | null = null;
   let citylife: CityLifeSystem | null = null;
   let streetlife: StreetLifeSystem | null = null;
+  let animals: AnimalSystem | null = null;
   let gangs: GangsSystem | null = null;
   let heists: HeistsSystem | null = null;
   let christmas: ChristmasSystem | null = null;
@@ -2675,6 +2677,7 @@ async function boot(): Promise<void> {
       auction?.update(dt);
       workshopBusiness?.update(dt);
       streetlife?.update(dt);
+      animals?.update(dt);
       gangs?.update(dt);
       heists?.update(dt);
       christmas?.update(dt);
@@ -4171,6 +4174,7 @@ async function boot(): Promise<void> {
       christmas?.setPreset(name);
       festivalYear?.setPreset(name);
       streetlife?.setPreset(name);
+      animals?.setPreset(name);
       storePreset(name);
       syncPresetUi();
     },
@@ -6331,6 +6335,37 @@ async function boot(): Promise<void> {
     getPreset: () => renderer.preset.name,
   });
 
+  // Tiere in der Stadt (v10.7): Tauben, Möwen, Taubenschwärme, Hunde an der Leine,
+  // Katzen und Ratten. Instancing, feste Pools, Anzahl/Sichtweite je Grafikstufe.
+  animals = new AnimalSystem({
+    scene: renderer.scene,
+    bus,
+    getGroundHeight: (x, z) => world.getGroundHeight(x, z),
+    getFocus: () => {
+      const active = vehicles.manager.active;
+      if (active && !active.physics.destroyed) return { x: active.physics.x, z: active.physics.z };
+      const pos = player.controller.position;
+      return { x: pos.x, z: pos.z };
+    },
+    getPreset: () => renderer.preset.name,
+    getPlayer: () => {
+      const active = vehicles.manager.active;
+      if (active && !active.physics.destroyed) {
+        return { x: active.physics.x, z: active.physics.z, onFoot: false };
+      }
+      const p = player.controller.position;
+      const onFoot = !(interiors?.isInside || train?.isRiding);
+      return { x: p.x, z: p.z, onFoot };
+    },
+    getCars: () => traffic?.getCarList() ?? [],
+    getPlayerCar: () => {
+      const active = vehicles.manager.active;
+      if (!active || active.physics.destroyed) return null;
+      const p = active.physics;
+      return { x: p.x, z: p.z, speed: p.speed };
+    },
+  });
+
   // Kartenmarker/-ziel von Banden und Heists teilen sich die bestehende Karten-Ebene.
   let gangMapMarkers: readonly GangMapMarker[] = [];
   let heistMapMarkers: readonly HeistMapMarker[] = [];
@@ -7642,6 +7677,7 @@ async function boot(): Promise<void> {
       christmas?.setPreset(name);
       festivalYear?.setPreset(name);
       streetlife?.setPreset(name);
+      animals?.setPreset(name);
       storePreset(name);
       syncPresetUi();
     },
@@ -7649,6 +7685,11 @@ async function boot(): Promise<void> {
     streetlife: {
       getState: () => streetlife?.getDebugState() ?? null,
       setEnabled: (enabled: boolean) => streetlife?.setEnabled(enabled),
+    },
+    animals: {
+      getState: () => animals?.getDebugState() ?? null,
+      setEnabled: (enabled: boolean) => animals?.setEnabled(enabled),
+      panic: (x: number, z: number, radius = 30) => animals?.addPanic(x, z, radius, 1),
     },
     getWeather: () => ({
       ...renderer.weather.state,
@@ -7789,6 +7830,7 @@ async function boot(): Promise<void> {
     industry?.dispose();
     citylife?.dispose();
     streetlife?.dispose();
+    animals?.dispose();
     gangs?.dispose();
     heists?.dispose();
     auction?.dispose();
@@ -7832,6 +7874,7 @@ async function boot(): Promise<void> {
     loop.maxFps = GRAPHICS_PRESETS[preset].maxFps;
     traffic.setPreset(preset);
     streetlife?.setPreset(preset);
+    animals?.setPreset(preset);
     if (presetButtons.some((button) => button.dataset.preset === preset)) {
       qualityEl.textContent = renderer.preset.label;
     }
