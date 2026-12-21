@@ -206,8 +206,12 @@ describe('Mehrspieler-Sitzung (Europa-Krone)', () => {
     await b.s.tickJetzt();
     await a.s.tickJetzt();
     await b.s.tickJetzt();
+    await warte();
     expect(b.s.aktuellerStand()?.tick).toBe(vorher + 2);
-    expect(a.s.aktuellerStand()?.tick).toBe(vorher);
+    // Der alte Host rechnet nicht mit; er sieht nur den Stand des neuen Hosts.
+    expect(a.s.aktuellerStand()?.tick).toBe(vorher + 2);
+    expect(a.s.aktuellerStand()?.version).toBe(b.s.aktuellerStand()?.version);
+    expect(stand.welt.saves[0]!.version).toBe(b.s.aktuellerStand()?.version);
   });
 
   it('Reconnect behaelt die Spieler-ID, laedt den Stand neu und legt keinen Doppel-Spieler an', async () => {
