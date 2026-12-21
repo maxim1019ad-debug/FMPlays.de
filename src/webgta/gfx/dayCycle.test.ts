@@ -6,21 +6,37 @@ function luminance(color: { r: number; g: number; b: number }): number {
   return color.r * 0.2126 + color.g * 0.7152 + color.b * 0.0722;
 }
 
-test('Tagesphasen decken Morgengrauen, Mittag, Golden Hour und Neon-Nacht ab', () => {
-  assert.deepEqual([...DAY_PHASES], ['night', 'dawn', 'morning', 'noon', 'goldenHour', 'dusk']);
+test('Tagesphasen decken Morgengrauen, Mittag, Golden Hour, blaue Stunde und Neon-Nacht ab', () => {
+  assert.deepEqual([...DAY_PHASES], ['night', 'blueHour', 'dawn', 'morning', 'noon', 'goldenHour', 'dusk']);
   assert.equal(getDayPhase(0), 'night');
   assert.equal(getDayPhase(2), 'night');
+  assert.equal(getDayPhase(5.1), 'blueHour');
   assert.equal(getDayPhase(6.3), 'dawn');
   assert.equal(getDayPhase(9), 'morning');
   assert.equal(getDayPhase(12.5), 'noon');
   assert.equal(getDayPhase(17.5), 'goldenHour');
   assert.equal(getDayPhase(18.6), 'dusk');
+  assert.equal(getDayPhase(19.9), 'blueHour');
   assert.equal(getDayPhase(22), 'night');
 
   assert.equal(evaluateDayCycle(6.3).phaseLabel, 'Morgengrauen');
   assert.equal(evaluateDayCycle(12.5).phaseLabel, 'Mittagssonne');
   assert.equal(evaluateDayCycle(17.5).phaseLabel, 'Golden Hour');
+  assert.equal(evaluateDayCycle(19.9).phaseLabel, 'Blaue Stunde');
   assert.equal(evaluateDayCycle(0).phaseLabel, 'Neon-Nacht');
+});
+
+test('Blaue Stunde: tiefer blauer Himmel, warme Fenster, erste Sterne', () => {
+  for (const hours of [5.1, 19.9]) {
+    const state = evaluateDayCycle(hours);
+    assert.equal(state.phase, 'blueHour');
+    assert.ok(state.nightFactor > 0.9, `nightFactor=${state.nightFactor}`);
+    assert.ok(state.skyZenith.b > state.skyZenith.r * 2, 'Himmel ist blau');
+    assert.ok(state.skyHorizon.b > state.skyHorizon.r, 'Horizont bleibt kühl blau');
+    assert.ok(state.skyHorizon.b > state.skyZenith.b, 'Horizont heller als Zenit');
+    assert.ok(state.windowGlow > 0.7, 'Fenster und Laternen leuchten');
+    assert.ok(state.starVisibility > 0.3 && state.starVisibility < 0.8, 'Sterne kommen langsam');
+  }
 });
 
 test('Mittag: Sonne hoch, kein Nachtlicht, Fenster dunkel', () => {

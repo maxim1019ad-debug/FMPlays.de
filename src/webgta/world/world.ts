@@ -35,6 +35,7 @@ import { getRoadGraph, type RoadGraph } from './roadGraph';
 import { REAL_TEXTURE_NAMES, RealTextureStore } from './realAssets';
 import { ChunkStreamer } from './streamer';
 import { getRampHeight } from './cityPlan';
+import { WindFlags } from '../vfx/WindFlags';
 
 /**
  * Die komplette Web-GTA-Welt "Neon Bay":
@@ -140,6 +141,10 @@ export class World {
   private focusZ = 0;
   private disposed = false;
   private weatherWind = 0.2;
+  private readonly windUniforms = { time: { value: 0 }, strength: { value: 0.2 } };
+  private readonly windPatched = new WeakSet<THREE.Material>();
+  private windSwayInstalled = false;
+  private readonly windFlags = new WindFlags();
   private initialBuildMs = 0;
   private loadTimings: WorldLoadTimings = { assetsMs: 0, texturesMs: 0, modelsMs: 0, buildMs: 0, totalMs: 0 };
   private lastLodFocusCx = Number.NaN;
@@ -155,6 +160,7 @@ export class World {
     this.options = options;
     this.assets.onFailed = (key) => this.options.onAssetFailed?.(key, 'model');
     this.root.name = 'WebGtaWorld';
+    this.root.add(this.windFlags.root);
     this.graph = getRoadGraph();
     this.minimap = getMinimapData();
   }
@@ -558,6 +564,54 @@ export class World {
     const season = weather.season ?? 'spring';
     this.materials.setWeather(weather.wetness, weather.cloudiness, weather.rain, weather.groundSnow ?? 0, season);
     this.applyFoliageSeason(season);
+    this.installWindSway();
+  }
+
+  /**
+   * Wind im Blattwerk: Bäume, Palmen und Büsche biegen sich im Vertex-Shader mit der
+   * Windstärke (0 = Windstille, 1 = Sturm). Kein zusätzlicher Draw Call, keine CPU-Arbeit
+   * pro Instanz, funktioniert auch für die LOD-Modelle.
+   */
+  private installWindSway(): void {
+    if (this.windSwayInstalled) return;
+    this.windSwayInstalled = true;
+    const leafy = /tree|bush|palm|leaf|foliage/i;
+    for (const [key, template] of this.assets.templates) {
+      if (!leafy.test(key) || key.includes('rock')) continue;
+      for (const part of template.parts) {
+        const material = part.material as THREE.MeshStandardMaterial;
+        if (!material || !('onBeforeCompile' in material) || this.windPatched.has(material)) continue;
+        this.windPatched.add(material);
+        const uniforms = this.windUniforms;
+        material.onBeforeCompile = (shader) => {
+          shader.uniforms.uWindTime = uniforms.time;
+          shader.uniforms.uWindStrength = uniforms.strength;
+          shader.vertexShader = shader.vertexShader
+            .replace(
+              '#include <common>',
+              '#include <common>\nuniform float uWindTime;\nuniform float uWindStrength;',
+            )
+            .replace(
+              '#include <begin_vertex>',
+              /* glsl */ `#include <begin_vertex>
+{
+  vec3 windBase = vec3(0.0);
+  #ifdef USE_INSTANCING
+    windBase = instanceMatrix[3].xyz;
+  #endif
+  float windPhase = windBase.x * 0.13 + windBase.z * 0.17;
+  float windSway = sin(uWindTime * 1.35 + windPhase) + 0.45 * sin(uWindTime * 2.3 + windPhase * 1.7);
+  float windBend = max(transformed.y, 0.0);
+  windBend = windBend * windBend * 0.22 * (0.1 + uWindStrength * 0.9);
+  transformed.x += windSway * windBend;
+  transformed.z += cos(uWindTime * 1.05 + windPhase * 1.3) * windBend * 0.6;
+}`,
+            );
+        };
+        material.customProgramCacheKey = () => 'webgta-wind-v1';
+        material.needsUpdate = true;
+      }
+    }
   }
 
   private foliageSeason: Season | null = null;
@@ -600,10 +654,11 @@ export class World {
   }): void {
     if (this.rain) return;
     this.rain = rain;
+    // Nur asphaltierte und gepflasterte Flächen werden nass und glänzend;
+    // Sand, Gras und Dächer bleiben matt.
     rain.registerSurface(this.materials.road);
     rain.registerSurface(this.materials.sidewalk);
     rain.registerSurface(this.materials.concreteGround);
-    rain.registerSurface(this.materials.sand);
   }
 
   /** Rammstoß: trifft alle stehenden Props im Umkreis und lässt sie in Stoßrichtung umfallen. */
@@ -638,6 +693,10 @@ export class World {
     this.outskirts?.update(dt);
     this.props.update(dt);
     this.materials.updateWater(elapsedSeconds, this.weatherWind);
+    // Wind: Bäume biegen sich, Fahnen schwingen (nur wenn die Simulation läuft).
+    this.windUniforms.time.value = elapsedSeconds;
+    this.windUniforms.strength.value = Math.max(0, Math.min(1, this.weatherWind));
+    this.windFlags.update(elapsedSeconds, this.weatherWind);
   }
 
   /** Volle Gebäude-Modelle nur in Fokusnähe, sonst die leichte Kasten-LOD (auch nach Chunk-Wechsel). */
@@ -717,9 +776,9 @@ export class World {
       this.rain.unregisterSurface(this.materials.road);
       this.rain.unregisterSurface(this.materials.sidewalk);
       this.rain.unregisterSurface(this.materials.concreteGround);
-      this.rain.unregisterSurface(this.materials.sand);
     }
     this.rain = null;
+    this.windFlags.dispose();
     this.propLibrary?.dispose();
     this.materials?.dispose();
     this.realTextures?.dispose();

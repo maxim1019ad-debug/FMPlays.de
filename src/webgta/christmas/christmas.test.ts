@@ -277,7 +277,7 @@ test('Wintermodus: kürzere Tage, längere Abende, warmes Licht, Normalmodus unv
   assert.equal(getDayPhase(18.0), 'goldenHour');
   assert.equal(getDayPhase(18.0, { winter: true }), 'dusk');
   assert.equal(getDayPhase(18.8), 'dusk');
-  assert.equal(getDayPhase(18.8, { winter: true }), 'night');
+  assert.equal(getDayPhase(18.8, { winter: true }), 'blueHour');
   assert.equal(getDayPhase(7.4), 'morning');
   assert.equal(getDayPhase(7.4, { winter: true }), 'dawn');
 

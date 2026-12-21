@@ -681,8 +681,8 @@ function buildRoom(def: InteriorDef): BuiltInterior {
   scene.add(exitSign);
 
   // Deckenleuchten + Licht
-  scene.add(new THREE.AmbientLight(0xffffff, 0.55));
-  const mainLight = new THREE.PointLight(palette.light, 22, 0, 2);
+  scene.add(new THREE.AmbientLight(0xffffff, 0.72));
+  const mainLight = new THREE.PointLight(palette.light, 26, 0, 2);
   mainLight.position.set(0, h - 0.7, 0.4);
   scene.add(mainLight);
   const counterLight = new THREE.PointLight(palette.accent, 9, 12, 2);

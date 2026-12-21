@@ -227,6 +227,7 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
   const detailBuilder = new GeoBuilder();
   const puddleBuilder = new GeoBuilder();
   const lampGlowBuilder = new GeoBuilder();
+  const lampConeDefs: { x: number; y: number; z: number }[] = [];
   const presetName = res.preset ?? 'high';
   const detailed = presetName !== 'low';
   const quality = Math.max(0, Math.min(2, GRAPHICS_PRESETS[presetName].detailLevel));
@@ -1153,7 +1154,10 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
       if (!farLod) {
         const headX = lamp.x + Math.cos(lamp.yaw) * 1.1;
         const headZ = lamp.z - Math.sin(lamp.yaw) * 1.1;
-        lampGlowBuilder.addDisc(headX, headZ, 3.0, 3.0, getGroundHeight(headX, headZ) + 0.035, 0xffb066, 18, 6.0, 0, 0.06);
+        const headGround = getGroundHeight(headX, headZ);
+        lampGlowBuilder.addDisc(headX, headZ, 3.0, 3.0, headGround + 0.035, 0xffb066, 18, 6.0, 0, 0.06);
+        // Leuchtkegel unter der Laterne nur ab Mittel (Low spart den zusätzlichen Draw Call).
+        if (detailed) lampConeDefs.push({ x: headX, y: headGround, z: headZ });
       }
     }
     for (const trash of plan.trash) destructibles.push({ kind: trash.kind, x: trash.x, z: trash.z, yaw: trash.yaw, baseY: getGroundHeight(trash.x, trash.z) });
@@ -1366,6 +1370,26 @@ export function buildChunk(cx: number, cz: number, res: ChunkResources): LoadedC
     lampGlowMesh.receiveShadow = false;
     lampGlowMesh.renderOrder = 2;
     root.add(lampGlowMesh);
+  }
+  if (lampConeDefs.length > 0) {
+    // Warme Lichtkegel in der Luft unter den Straßenlaternen (ein Mesh je Chunk, nachts sichtbar).
+    const coneParts: THREE.BufferGeometry[] = [];
+    for (const cone of lampConeDefs) {
+      const geometry = new THREE.CylinderGeometry(0.14, 2.5, 5.4, 8, 1, true);
+      geometry.translate(cone.x, cone.y + 2.85, cone.z);
+      coneParts.push(geometry);
+    }
+    const coneMerged = mergeGeometries(coneParts, false);
+    for (const part of coneParts) part.dispose();
+    if (coneMerged) {
+      merged.push(coneMerged);
+      const lampConeMesh = new THREE.Mesh(coneMerged, materials.lampCone);
+      lampConeMesh.name = `lampcone_${key}`;
+      lampConeMesh.castShadow = false;
+      lampConeMesh.receiveShadow = false;
+      lampConeMesh.renderOrder = 2;
+      root.add(lampConeMesh);
+    }
   }
 
   // ---------------------------------------------------------------- Gebäude (mehrteilig, echte Fassaden)

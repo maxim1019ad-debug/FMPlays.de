@@ -87,6 +87,8 @@ export interface WorldMaterials {
   puddle: THREE.MeshPhysicalMaterial;
   /** Warme Lichtkegel der Straßenlaternen am Boden (Additive, nachts an). */
   lampGlow: THREE.MeshBasicMaterial;
+  /** Leuchtkegel unter Straßenlaternen (Additive, nachts über windowGlow). */
+  lampCone: THREE.MeshBasicMaterial;
   /** Gischt-/Schaumstreifen an der Wasserlinie (scrollende Textur). */
   foam: THREE.MeshBasicMaterial;
   /** Breiterer, weicherer Schaum-Saum vor der Wasserlinie (zweite Welle). */
@@ -203,6 +205,40 @@ function createGlowTexture(): THREE.CanvasTexture {
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.wrapS = THREE.ClampToEdgeWrapping;
+  texture.wrapT = THREE.ClampToEdgeWrapping;
+  texture.needsUpdate = true;
+  return texture;
+}
+
+/** Weicher Lichtkegel einer Laterne: oben (v=1) hell, nach unten und zu den Rändern ausblendend. */
+function createLampConeTexture(): THREE.CanvasTexture {
+  const width = 32;
+  const height = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const image = ctx.createImageData(width, height);
+    for (let y = 0; y < height; y += 1) {
+      for (let x = 0; x < width; x += 1) {
+        const v = 1 - y / height;
+        const u = x / width;
+        // Feine senkrechte Streifen wie im Lampenkegel, nach unten weich auslaufend.
+        const streaks = 0.82 + 0.18 * Math.sin(u * Math.PI * 2 * 3 + v * 2.5);
+        const a = Math.max(0, Math.min(1, Math.pow(v, 1.8) * streaks * 0.85));
+        const i = (y * width + x) * 4;
+        image.data[i] = 255;
+        image.data[i + 1] = 220;
+        image.data[i + 2] = 170;
+        image.data[i + 3] = Math.round(a * 255);
+      }
+    }
+    ctx.putImageData(image, 0, 0);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
   texture.wrapT = THREE.ClampToEdgeWrapping;
   texture.needsUpdate = true;
   return texture;
@@ -416,6 +452,22 @@ export function createWorldMaterials(
       polygonOffsetUnits: -2,
     }),
   );
+  const lampConeTexture = createLampConeTexture();
+  ownedTextures.push(lampConeTexture);
+  const lampCone = track(
+    new THREE.MeshBasicMaterial({
+      map: lampConeTexture,
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      toneMapped: true,
+      side: THREE.DoubleSide,
+      fog: true,
+    }),
+  );
+  lampCone.visible = false;
   const outerLand = track(
     new THREE.MeshStandardMaterial({
       color: 0x3c4d34,
@@ -763,6 +815,7 @@ export function createWorldMaterials(
     streetDetail,
     puddle,
     lampGlow,
+    lampCone,
     foam,
     foamWide,
     decalAtlas,
@@ -791,6 +844,9 @@ export function createWorldMaterials(
       // Straßenlaternen: dezente, warme Lichtkegel am Boden (nicht ausgebrannt).
       lampGlow.opacity = Math.max(0, value - 0.12) * 0.42;
       lampGlow.visible = lampGlow.opacity > 0.01;
+      // Lichtkegel unter den Laternen: sichtbarer warmer Kegel in der Luft.
+      lampCone.opacity = Math.max(0, value - 0.1) * 0.42;
+      lampCone.visible = lampCone.opacity > 0.01;
     },
     setWeather(wetness: number, cloudiness: number, rain: number, snowCover = 0, season: Season = 'spring'): void {
       const wet = Math.max(0, Math.min(1, wetness));

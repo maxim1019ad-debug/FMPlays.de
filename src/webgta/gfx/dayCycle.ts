@@ -6,7 +6,7 @@ import { SEASON_PROFILES, type Season } from './weather';
  * passend für Three.js `Color.setRGB(r, g, b, LinearSRGBColorSpace)` und Shader-Uniforms.
  */
 
-export type DayPhase = 'night' | 'dawn' | 'morning' | 'noon' | 'goldenHour' | 'dusk';
+export type DayPhase = 'night' | 'blueHour' | 'dawn' | 'morning' | 'noon' | 'goldenHour' | 'dusk';
 
 export interface DayCycleState {
   /** Uhrzeit 0..24. */
@@ -45,9 +45,10 @@ export interface DayCycleState {
   exposure: number;
 }
 
-export const DAY_PHASES: readonly DayPhase[] = ['night', 'dawn', 'morning', 'noon', 'goldenHour', 'dusk'];
+export const DAY_PHASES: readonly DayPhase[] = ['night', 'blueHour', 'dawn', 'morning', 'noon', 'goldenHour', 'dusk'];
 export const DAY_PHASE_LABELS: Readonly<Record<DayPhase, string>> = {
   night: 'Neon-Nacht',
+  blueHour: 'Blaue Stunde',
   dawn: 'Morgengrauen',
   morning: 'Morgen',
   noon: 'Mittagssonne',
@@ -122,7 +123,7 @@ const KEYFRAMES: readonly CycleKeyframe[] = [
   {
     hour: 0,
     palette: NIGHT_PALETTE,
-    hemiIntensity: 0.36,
+    hemiIntensity: 0.42,
     fogDensity: 0.003,
     sunIntensity: 0,
     windowGlow: 1,
@@ -133,13 +134,25 @@ const KEYFRAMES: readonly CycleKeyframe[] = [
   {
     hour: 4.6,
     palette: palette('#070b1e', '#24254e', '#121433', '#34417a', '#0c0d18', '#ffb066', '#161d3d', '#252c55'),
-    hemiIntensity: 0.4,
+    hemiIntensity: 0.44,
     fogDensity: 0.0036,
     sunIntensity: 0,
     windowGlow: 0.95,
     starVisibility: 0.9,
     exposure: 1.15,
     cloudCoverage: 0.6,
+  },
+  {
+    // Blaue Stunde vor Sonnenaufgang: tiefes Blau, kühler Saum am Horizont, erste Sterne.
+    hour: 4.9,
+    palette: palette('#0a153e', '#46569e', '#1a2550', '#44569c', '#101222', '#ffb066', '#1a2548', '#3a4a78'),
+    hemiIntensity: 0.46,
+    fogDensity: 0.0035,
+    sunIntensity: 0,
+    windowGlow: 0.88,
+    starVisibility: 0.62,
+    exposure: 1.15,
+    cloudCoverage: 0.58,
   },
   {
     hour: 6.2,
@@ -208,9 +221,21 @@ const KEYFRAMES: readonly CycleKeyframe[] = [
     cloudCoverage: 0.62,
   },
   {
+    // Blaue Stunde nach Sonnenuntergang: letztes warmes Rot ist weg, Himmel leuchtet tiefblau.
+    hour: 19.3,
+    palette: palette('#0b1540', '#4b5fa8', '#1b2650', '#46589c', '#0f1120', '#ffb066', '#1a2548', '#3a4a78'),
+    hemiIntensity: 0.45,
+    fogDensity: 0.0033,
+    sunIntensity: 0,
+    windowGlow: 0.9,
+    starVisibility: 0.5,
+    exposure: 1.15,
+    cloudCoverage: 0.58,
+  },
+  {
     hour: 20.2,
     palette: palette('#080c20', '#1e244e', '#0e1230', '#2e3e7c', '#0a0b16', '#ffb066', '#141b3a', '#222b52'),
-    hemiIntensity: 0.36,
+    hemiIntensity: 0.42,
     fogDensity: 0.0032,
     sunIntensity: 0,
     windowGlow: 1,
@@ -221,7 +246,7 @@ const KEYFRAMES: readonly CycleKeyframe[] = [
   {
     hour: 22.5,
     palette: NIGHT_PALETTE,
-    hemiIntensity: 0.36,
+    hemiIntensity: 0.42,
     fogDensity: 0.003,
     sunIntensity: 0,
     windowGlow: 1,
@@ -232,7 +257,7 @@ const KEYFRAMES: readonly CycleKeyframe[] = [
   {
     hour: 24,
     palette: NIGHT_PALETTE,
-    hemiIntensity: 0.36,
+    hemiIntensity: 0.42,
     fogDensity: 0.003,
     sunIntensity: 0,
     windowGlow: 1,
@@ -286,7 +311,10 @@ export function getDayPhase(timeHours: number, options: { winter?: boolean; seas
     : options.winter
       ? winterHours(timeHours)
       : normalizeHours(timeHours);
-  if (h < 5 || h >= 19.6) return 'night';
+  // Blaue Stunde: kurze tiefblaue Phase nach Sonnenuntergang und vor Morgengrauen.
+  if (h >= 19.6 && h < 20.5) return 'blueHour';
+  if (h >= 20.5 || h < 4.5) return 'night';
+  if (h < 5.6) return 'blueHour';
   if (h < 7.2) return 'dawn';
   if (h < 11) return 'morning';
   if (h < 15.5) return 'noon';
@@ -345,7 +373,7 @@ export function evaluateDayCycle(timeHours: number, options: { winter?: boolean;
 
   const sunDiscIntensity = clamp(sunAltitude * 6 + 0.35, 0, 1);
   const moonColor = rgb('#9fb4ff');
-  const moonIntensity = isMoonKey ? 0.42 * (0.55 + nightFactor * 0.45) : 0;
+  const moonIntensity = isMoonKey ? 0.48 * (0.55 + nightFactor * 0.45) : 0;
   const sunIntensity = lerp(a.sunIntensity, b.sunIntensity, blendT);
   const keyIntensity = moonBlend * moonIntensity + sunBlend * sunIntensity;
   // Richtung von der Szene zur Lichtquelle (Sonne am Tag, Mond in der Nacht).

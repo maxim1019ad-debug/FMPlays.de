@@ -416,7 +416,8 @@ export class GameRenderer {
 
     const dir = this.state.keyDirection;
     const distance = 150;
-    const dirY = Math.max(0.22, dir.g);
+    // Tief stehende Sonne (Morgen/Abend) wirft lange Schatten; flacher als ~8° kippt die Karte weg.
+    const dirY = Math.max(0.14, dir.g);
     this.keyLight.position.set(
       snappedX + dir.r * distance,
       focus.y + dirY * distance,
@@ -715,7 +716,7 @@ export class GameRenderer {
     shadow.camera.top = camSize;
     shadow.camera.bottom = -camSize;
     shadow.camera.near = 1;
-    shadow.camera.far = Math.max(380, camSize * 4.2);
+    shadow.camera.far = Math.max(460, camSize * 5.6);
     shadow.camera.updateProjectionMatrix();
     shadow.bias = -0.00035;
     shadow.normalBias = Math.max(0.02, 0.09 / Math.max(1, preset.shadowMapSize / 1024));
