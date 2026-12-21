@@ -9,10 +9,10 @@
 // - Reconnect behaelt die Spieler-ID und laedt den Stand neu.
 // - Befehle werden je Runde nur einmal angewendet; alte Befehle nicht erneut.
 // - KI-Laender (Laender ohne menschlichen Spieler) laufen auf dem Host ueber
-//   die vorhandene KI aus src/europa/game/ai.ts (nur importiert, nicht geaendert).
+//   die vorhandene KI aus src/europa/ai/ (nur importiert, nicht geaendert).
 
+import { alleKiZuege } from '../ai/index.ts';
 import { getCountry } from '../data/countries.ts';
-import { runAiTurn } from '../game/ai.ts';
 import { buildGameSetup } from '../game/setup.ts';
 import {
   applyCommand,
@@ -20,7 +20,7 @@ import {
   deserializeGame,
   stepTick,
 } from '../core/state.ts';
-import type { Command, GameState, NationState, PlayerSetup } from '../core/types.ts';
+import type { Command, GameState, PlayerSetup } from '../core/types.ts';
 import {
   HOST_HERZSCHLAG_MS,
   HOST_TIMEOUT_MS,
@@ -51,9 +51,6 @@ import type {
 } from './typen.ts';
 
 const STANDARD_TICK_MS = 1000;
-
-/** Platzhalter-Spieler-ID, mit der die KI menschliche Nationen ueberspringt. */
-const KI_SPERRE = '__ki_mensch_sperre__';
 
 function kiSpielerId(countryId: string): string {
   return `ai-${countryId.toLowerCase()}`;
@@ -188,30 +185,6 @@ function spielerInSpielAufnehmen(state: GameState, spieler: Spieler): boolean {
   state.playerNation[spieler.id] = land;
   nation.playerId = spieler.id;
   return true;
-}
-
-/**
- * KI-Zuege nur fuer KI-Laender.
- * game/ai.ts fuehrt runAiTurn(state, eineMenschNation) fuer ALLE anderen Nationen
- * aus. Damit mehrere Menschen im Raum nicht von der KI gespielt werden, bekommen
- * die menschlichen Nationen fuer die Dauer des Zuges eine Spieler-ID, die nicht
- * im Spielstand vorkommt; applyCommand lehnt sie dann ab. Die Nation bleibt aktiv,
- * damit die KI sie weiter als Ziel kennt. Danach wird alles zurueckgesetzt.
- */
-function kiZuegeAusfuehren(state: GameState): void {
-  const gesichert: Array<{ nation: NationState; playerId: string }> = [];
-  for (const nation of Object.values(state.nations)) {
-    const player = state.players[nation.playerId];
-    if (player && player.kind === 'human') {
-      gesichert.push({ nation, playerId: nation.playerId });
-      nation.playerId = KI_SPERRE;
-    }
-  }
-  try {
-    runAiTurn(state, '');
-  } finally {
-    for (const eintrag of gesichert) eintrag.nation.playerId = eintrag.playerId;
-  }
 }
 
 function befehlDatenAus(eingabe: BefehlEingabe): { typ: string; daten: Record<string, unknown> } {
@@ -448,7 +421,8 @@ class MehrspielerSessionImpl implements MehrspielerSession {
 
       await this.befehleAnwenden();
       stepTick(state);
-      kiZuegeAusfuehren(state);
+      // src/europa/ai ueberspringt alle Nationen mit einem menschlichen Spieler.
+      alleKiZuege(state);
       await this.standSpeichern();
     } catch (fehler) {
       this.fehlerMelden(fehler);
