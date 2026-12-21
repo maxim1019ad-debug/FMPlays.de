@@ -1717,3 +1717,911 @@ body {
     gap: 6px;
   }
 }
+
+/* ==========================================================================
+   v0.6: Neue Optik nach Design-Spec (Kopfzeile, News, Rail-Knöpfe, Serverbrowser)
+   ========================================================================== */
+
+/* ---------- Kopfzeile (44 px, Handy quer 38 px) ---------- */
+.ek-topbar {
+  gap: 0;
+  padding: 0;
+  z-index: 8;
+}
+
+.ek-topline {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: calc(44px + var(--ek-safe-top));
+  padding: var(--ek-safe-top) 10px 0;
+  background: rgba(14, 17, 23, 0.92);
+  border-bottom: 2px solid #2b323e;
+  pointer-events: auto;
+  min-width: 0;
+}
+
+.ek-top-ic {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(14, 17, 22, 0.7);
+  color: #ffffff;
+  font: 800 17px/1 inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-top-ic:active {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.ek-top-ic:focus-visible {
+  outline: 3px solid var(--ek-gold);
+  outline-offset: 2px;
+}
+
+.ek-pause-btn {
+  display: none;
+  font-size: 14px;
+}
+
+.ek-map--game .ek-pause-btn {
+  display: inline-flex;
+}
+
+.ek-top-flag {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+}
+
+.ek-top-flag:empty {
+  display: none;
+}
+
+.ek-top-flag .ek-flag {
+  min-width: 0;
+  width: 28px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  font-size: 15px;
+  overflow: hidden;
+}
+
+.ek-top-flag .ek-flag-img {
+  width: 28px;
+  height: 18px;
+  object-fit: cover;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.2);
+}
+
+.ek-top-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 34vw;
+}
+
+.ek-hud {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 10px;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.ek-hud[hidden] {
+  display: none;
+}
+
+.ek-top-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  color: #e2e8f0;
+}
+
+.ek-top-stat b {
+  font-weight: 800;
+  color: inherit;
+}
+
+.ek-stat-ico {
+  font-size: 10px;
+  line-height: 1;
+  color: inherit;
+}
+
+.ek-stat-money {
+  color: #f5c518;
+}
+
+.ek-stat-man {
+  color: #5bb8ff;
+}
+
+.ek-stat-power {
+  color: #c69cff;
+}
+
+.ek-stat-day {
+  color: #e2e8f0;
+}
+
+.ek-top-paused {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 212, 92, 0.2);
+  border: 1px solid rgba(255, 212, 92, 0.65);
+  color: #ffe9b0;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.ek-top-paused[hidden] {
+  display: none;
+}
+
+.ek-top-spacer {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ek-zoom {
+  flex: 0 0 auto;
+  display: flex;
+  gap: 5px;
+}
+
+.ek-zoom .ek-round-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(14, 17, 22, 0.7);
+  font-size: 17px;
+}
+
+.ek-map--game .ek-zoom {
+  display: none;
+}
+
+/* News-Leiste */
+.ek-news {
+  align-self: center;
+  margin: 6px auto 0;
+  max-width: 92vw;
+  height: 26px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 999px;
+  background: rgba(12, 15, 20, 0.82);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  pointer-events: none;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.ek-news[hidden] {
+  display: none;
+}
+
+.ek-news-dot {
+  flex: 0 0 auto;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e53e3e;
+}
+
+.ek-news-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- Runde Icon-Knöpfe links und rechts ---------- */
+.ek-rail {
+  position: absolute;
+  top: calc(88px + var(--ek-safe-top));
+  z-index: 7;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.ek-rail--left {
+  left: max(10px, env(safe-area-inset-left));
+}
+
+.ek-rail--right {
+  right: max(10px, env(safe-area-inset-right));
+}
+
+.ek-rail-btn {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  background: rgba(14, 17, 22, 0.86);
+  color: #ffffff;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.08s ease;
+}
+
+.ek-rail-btn svg {
+  width: 22px;
+  height: 22px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.ek-rail-btn:active {
+  transform: scale(0.94);
+}
+
+.ek-rail-btn:focus-visible {
+  outline: 3px solid var(--ek-gold);
+  outline-offset: 2px;
+}
+
+.ek-rail-btn.is-active,
+.ek-rail-btn[aria-expanded='true'],
+.ek-rail-btn[aria-pressed='true'] {
+  border-color: #f2c94c;
+  color: #ffd700;
+  background: rgba(34, 29, 12, 0.9);
+}
+
+.ek-map:not(.ek-map--game) .ek-rail-btn--game {
+  display: none;
+}
+
+.ek-map--walk .ek-rail-btn--game {
+  background: rgba(14, 17, 22, 0.86);
+}
+
+/* ---------- Startscreen wie Serverbrowser ---------- */
+.ek-start {
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(14px + var(--ek-safe-top)) 14px calc(14px + var(--ek-safe-bottom));
+  background: rgba(10, 14, 22, 0.8);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  overflow-y: auto;
+}
+
+.ek-start-card {
+  width: min(920px, 100%);
+  max-width: 920px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1.5px solid #2b3444;
+  background: #131822;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+  text-align: left;
+}
+
+.ek-start-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ek-start-brand {
+  min-width: 0;
+}
+
+.ek-start .ek-kicker {
+  margin: 0;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: #f2c94c;
+}
+
+.ek-start .ek-title {
+  margin: 2px 0 0;
+  font-size: clamp(26px, 5vw, 36px);
+  line-height: 1.05;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  background: none;
+  color: #ffffff;
+  -webkit-text-fill-color: #ffffff;
+  text-align: left;
+}
+
+.ek-start-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ek-start-card .ek-btn {
+  min-height: 38px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.ek-start-card .ek-btn--primary {
+  background: #2b6cb0;
+  color: #ffffff;
+  box-shadow: none;
+}
+
+.ek-start-card .ek-btn--ghost {
+  background: #1b2230;
+  border: 1px solid #2b3444;
+  color: #e2e8f0;
+}
+
+.ek-start-tabs {
+  display: none;
+  gap: 6px;
+}
+
+.ek-start-tab {
+  flex: 1 1 0;
+  height: 38px;
+  border-radius: 10px;
+  border: 1px solid #2b3444;
+  background: #1b2230;
+  color: #9fb0c7;
+  font: 800 13px inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-start-tab.is-active {
+  border-color: #f2c94c;
+  background: #233047;
+  color: #ffffff;
+}
+
+.ek-start-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+  gap: 12px;
+  min-height: 0;
+}
+
+.ek-start-pane {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.ek-start-pane-title {
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.ek-start-search {
+  width: 100%;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid #2b3444;
+  background: #1b2230;
+  color: #ffffff;
+  font: 600 14px inherit;
+  outline: none;
+}
+
+.ek-start-search::placeholder {
+  color: #7f8ea3;
+}
+
+.ek-start-search:focus {
+  border-color: #3b7dd8;
+}
+
+.ek-difficulty--start {
+  flex-direction: row;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1px solid #2b3444;
+  background: #1b2230;
+}
+
+.ek-difficulty--start .ek-difficulty-title {
+  font-size: 10px;
+  color: #9fb0c7;
+}
+
+.ek-difficulty--start .ek-difficulty-options {
+  display: flex;
+  flex: 1 1 auto;
+  gap: 4px;
+}
+
+.ek-difficulty--start .ek-diff-btn {
+  flex: 1 1 0;
+  min-height: 30px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  border: 1px solid #2b3444;
+  background: #131822;
+  color: #e2e8f0;
+  font: 800 11px inherit;
+  cursor: pointer;
+}
+
+.ek-difficulty--start .ek-diff-btn.is-active {
+  border-color: transparent;
+  background: #2b6cb0;
+  color: #ffffff;
+}
+
+.ek-difficulty--start .ek-difficulty-hint {
+  display: none;
+}
+
+.ek-start-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  align-content: start;
+  gap: 6px;
+  max-height: min(44vh, 350px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px;
+}
+
+.ek-country-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  min-height: 74px;
+  padding: 7px 8px 10px;
+  border-radius: 10px;
+  border: 1px solid #2b3444;
+  background: #1b2230;
+  color: #e8eef7;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-country-card[hidden] {
+  display: none;
+}
+
+.ek-country-card:hover {
+  border-color: #3d4b63;
+}
+
+.ek-country-card.is-active {
+  border: 2px solid #f2c94c;
+  padding: 6px 7px 9px;
+  background: #243149;
+}
+
+.ek-country-card:focus-visible {
+  outline: 3px solid var(--ek-gold);
+  outline-offset: 1px;
+}
+
+.ek-country-card .ek-option-flag {
+  width: 48px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+  line-height: 1;
+}
+
+.ek-country-card .ek-option-flag-img {
+  display: block;
+  width: 48px;
+  height: 30px;
+  object-fit: cover;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.15);
+}
+
+.ek-country-card .ek-option-name {
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.ek-option-stripe {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 4px;
+}
+
+/* Serverliste */
+.ek-start-pane--server {
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid #2b3444;
+  background: #0f141e;
+}
+
+.ek-server-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.ek-server-picked {
+  min-width: 0;
+  font-size: 11px;
+  font-weight: 700;
+  color: #f2c94c;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ek-server-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: min(32vh, 270px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ek-server-row {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 52px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid #2b3444;
+  background: #1b2230;
+}
+
+.ek-server-id {
+  flex: 0 0 auto;
+  min-width: 62px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.ek-server-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 11px;
+  color: #9fb0c7;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ek-server-players {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #e2e8f0;
+  white-space: nowrap;
+}
+
+.ek-server-green {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #38c172;
+}
+
+.ek-server-beitreten {
+  flex: 0 0 auto;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: #2b6cb0;
+  color: #ffffff;
+  font: 800 12px inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-server-beitreten:active,
+.ek-server-create:active,
+.ek-server-join-btn:active {
+  transform: translateY(1px);
+}
+
+.ek-server-join {
+  display: flex;
+  gap: 6px;
+}
+
+.ek-server-join .ek-start-search {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ek-server-join-btn {
+  flex: 0 0 auto;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid #3b6ea5;
+  background: #1b3a5c;
+  color: #ffffff;
+  font: 800 12px inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-server-create {
+  width: 100%;
+  height: 44px;
+  border: 0;
+  border-radius: 10px;
+  background: #2f855a;
+  color: #ffffff;
+  font: 800 14px inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-server-msg {
+  margin: 0;
+  min-height: 16px;
+  font-size: 12px;
+  line-height: 1.3;
+  color: #ffb3b3;
+}
+
+.ek-server-msg[hidden] {
+  display: none;
+}
+
+.ek-server-msg.is-ok {
+  color: #8ff0b5;
+}
+
+.ek-start-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.ek-start-card .ek-foot {
+  margin: 0;
+  text-align: center;
+  font-size: 11px;
+  color: #8fa0b8;
+}
+
+/* Handy hoch: gestapelt mit Tabs "Länder" / "Server" */
+@media (max-width: 760px) and (orientation: portrait) {
+  .ek-start {
+    align-items: flex-start;
+    padding: calc(8px + var(--ek-safe-top)) 8px calc(8px + var(--ek-safe-bottom));
+  }
+
+  .ek-start-tabs {
+    display: flex;
+  }
+
+  .ek-start-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ek-start-card[data-tab='laender'] .ek-start-pane--server {
+    display: none;
+  }
+
+  .ek-start-card[data-tab='server'] .ek-start-pane--laender {
+    display: none;
+  }
+
+  .ek-start-grid {
+    max-height: calc(100vh - 330px);
+    min-height: 200px;
+  }
+
+  .ek-server-list {
+    max-height: calc(100vh - 420px);
+    min-height: 120px;
+  }
+}
+
+/* Kleine Handys: 38-px-Knöpfe, kompakte Kopfzeile */
+@media (max-width: 600px) {
+  .ek-rail-btn {
+    width: 38px;
+    height: 38px;
+  }
+
+  .ek-rail-btn svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  .ek-hud {
+    gap: 7px;
+  }
+
+  .ek-top-stat {
+    font-size: 12px;
+  }
+
+  .ek-top-name {
+    font-size: 13px;
+    max-width: 26vw;
+  }
+
+  .ek-top-ic,
+  .ek-zoom .ek-round-btn {
+    width: 32px;
+    height: 32px;
+  }
+}
+
+.ek-top-stat[hidden] {
+  display: none;
+}
+
+@media (max-width: 600px), (max-height: 480px) and (orientation: landscape) {
+  .ek-top-name {
+    flex: 0 0 auto;
+    max-width: 30vw;
+  }
+
+  .ek-top-stat {
+    gap: 3px;
+    font-size: 12px;
+  }
+
+  .ek-stat-ico {
+    display: none;
+  }
+
+  .ek-hud {
+    gap: 7px;
+  }
+
+  .ek-topline {
+    gap: 6px;
+  }
+}
+
+/* Handy quer (flache Bildschirme): Kopfzeile 38 px, Rail ab 76 px */
+@media (max-height: 480px) and (orientation: landscape) {
+  .ek-topline {
+    height: calc(38px + var(--ek-safe-top));
+    gap: 6px;
+    padding-left: 8px;
+    padding-right: 8px;
+  }
+
+  .ek-rail {
+    top: calc(76px + var(--ek-safe-top));
+    gap: 6px;
+  }
+
+  .ek-rail-btn {
+    width: 38px;
+    height: 38px;
+  }
+
+  .ek-rail-btn svg {
+    width: 19px;
+    height: 19px;
+  }
+
+  .ek-top-stat {
+    font-size: 12px;
+  }
+
+  .ek-hud {
+    gap: 8px;
+  }
+
+  .ek-top-ic,
+  .ek-zoom .ek-round-btn {
+    width: 30px;
+    height: 30px;
+    font-size: 15px;
+  }
+
+  .ek-news {
+    margin-top: 4px;
+    height: 24px;
+  }
+
+  .ek-start {
+    align-items: flex-start;
+    padding: calc(6px + var(--ek-safe-top)) 10px calc(6px + var(--ek-safe-bottom));
+  }
+
+  .ek-start-card {
+    padding: 10px;
+    gap: 6px;
+  }
+
+  .ek-start-grid {
+    max-height: calc(100vh - 190px);
+  }
+
+  .ek-server-list {
+    max-height: calc(100vh - 300px);
+  }
+}
+

@@ -4,6 +4,7 @@ import {
   WELT_SKALA,
   begrenzeAufKarte,
   landFarbe,
+  landPaletteFarbe,
   lonLatZuWelt,
   nachbarLaender,
   normalisiereLandId,
@@ -69,6 +70,8 @@ describe('Länder-Hilfen', () => {
   it('kennt Farben und Nachbarn', () => {
     expect(landFarbe('DE')).toBe(EUROPA_MAP.countries.find((c) => c.id === 'DE')?.color);
     expect(landFarbe('XX')).toBe('#2f7bd6');
+    expect(landPaletteFarbe('DE')).toMatch(/^#[0-9a-f]{6}$/);
+    expect(landPaletteFarbe('FR')).not.toBe(landPaletteFarbe('DE'));
     expect(pruefeFarbe('#123456')).toBe('#123456');
     expect(pruefeFarbe('rot')).toBe('#2f7bd6');
     expect(nachbarLaender('de')).toContain('FR');
@@ -117,10 +120,10 @@ describe('Kartenmalerei (mit Attrappe für Canvas)', () => {
     } finally {
       (globalThis as {Path2D?: unknown}).Path2D = original;
     }
-    expect(fills[0]).toBe('#1f4e78'); // Wasser
+    expect(fills[0]).toBe('#2378c4'); // Wasser
     expect(fills).toContain('#123456'); // eigenes Land
     expect(fills).toContain('#8d939c'); // graue Nachbarn
-    // 1 Wasser + 22 Nachbarländer außerhalb + 46 andere Länder + 1 eigenes Land
+    // 1 Wasser + je Nachbarland außerhalb der Karte und je Land der Karte eine Füllung.
     expect(fills.length).toBe(1 + EUROPA_MAP.neighbors.length + EUROPA_MAP.countries.length);
   });
 });

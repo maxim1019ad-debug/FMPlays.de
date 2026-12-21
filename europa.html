@@ -33,52 +33,7 @@
   </head>
   <body class="ek-body">
     <div id="ek-app" class="ek-app">
-      <!-- Startbildschirm -->
-      <section id="ek-start" class="ek-start" data-testid="ek-start" aria-labelledby="ek-title">
-        <div class="ek-start-bg" aria-hidden="true"><div class="ek-start-glow"></div></div>
-        <div class="ek-start-card">
-          <p class="ek-kicker">Kostenloses Strategiespiel im Browser</p>
-          <h1 id="ek-title" class="ek-title">Europa-Krone</h1>
-          <p class="ek-lead">
-            Wähle ein Land, baue deine Städte aus, wirtschaftet und behaupte dich gegen die
-            Nachbarländer. Läuft auf PC und Handy, ohne Anmeldung.
-          </p>
-          <button id="ek-continue-btn" class="ek-btn ek-btn--primary" type="button" data-testid="ek-continue-btn" hidden>
-            Spiel fortsetzen
-          </button>
-          <button id="ek-new-game-btn" class="ek-btn ek-btn--primary" type="button" data-testid="ek-new-game-btn">
-            Neues Spiel
-          </button>
-          <button id="ek-start-btn" class="ek-btn ek-btn--ghost" type="button" data-testid="ek-start-btn">
-            Karte ansehen
-          </button>
-          <a class="ek-btn ek-btn--ghost" href="/">Zur FMPlays-Startseite</a>
-          <p id="ek-save-hint" class="ek-save-hint" data-testid="ek-save-hint" hidden></p>
-          <p class="ek-foot">Version <span id="ek-start-version" data-version>v0.5</span></p>
-        </div>
-      </section>
-
-      <!-- Länderauswahl für ein neues Spiel -->
-      <section id="ek-select" class="ek-select" data-testid="ek-select" aria-labelledby="ek-select-title" hidden>
-        <header class="ek-select-head">
-          <button id="ek-select-back" class="ek-round-btn" type="button" aria-label="Zurück zum Start" data-testid="ek-select-back">
-            ←
-          </button>
-          <div class="ek-select-title-wrap">
-            <h2 id="ek-select-title" class="ek-select-title">Land wählen</h2>
-            <p class="ek-select-sub">Mit welchem Land willst du spielen? Die anderen 46 Länder führen die KI.</p>
-          </div>
-        </header>
-                  <div class="ek-difficulty" role="group" aria-label="KI-Stärke" data-testid="ek-difficulty">
-          <p class="ek-difficulty-title">KI-Stärke</p>
-          <div id="ek-difficulty-options" class="ek-difficulty-options"></div>
-          <p id="ek-difficulty-hint" class="ek-difficulty-hint" data-testid="ek-difficulty-hint"></p>
-        </div>
-        <div id="ek-select-list" class="ek-select-list" data-testid="ek-select-list" role="group" aria-label="Länder"></div>
-        <p class="ek-select-foot">Version <span data-version>v0.5</span></p>
-      </section>
-
-      <!-- Kartenansicht (Freie Karte und Spiel) -->
+      <!-- Kartenansicht (Freie Karte, Spiel und Hintergrund des Startscreens) -->
       <section id="ek-map" class="ek-map" data-testid="ek-map" aria-label="Europakarte" hidden>
         <div id="ek-stage" class="ek-stage" data-testid="ek-stage">
           <svg
@@ -97,24 +52,29 @@
         </div>
 
         <header id="ek-topbar" class="ek-topbar">
-          <div class="ek-topbar-row">
-            <button id="ek-back-btn" class="ek-round-btn" type="button" aria-label="Zurück zum Start" data-testid="ek-back-btn">
+          <div class="ek-topline">
+            <button id="ek-back-btn" class="ek-top-ic" type="button" aria-label="Zurück zum Start" data-testid="ek-back-btn">
               ←
             </button>
-            <div class="ek-brand">
-              <span class="ek-brand-name">Europa-Krone</span>
-              <span class="ek-brand-sub" id="ek-brand-sub" data-testid="ek-brand-sub">Karte · Version <span data-version>v0.5</span></span>
+            <span id="ek-top-flag" class="ek-top-flag" aria-hidden="true"></span>
+            <span id="ek-brand-sub" class="ek-top-name" data-testid="ek-brand-sub">Europa-Krone</span>
+            <div id="ek-hud" class="ek-hud" data-testid="ek-hud" hidden>
+              <span class="ek-top-stat ek-stat-money" data-testid="ek-hud-money" title="Geld">
+                <span class="ek-stat-ico" aria-hidden="true">●</span><b id="ek-hud-money-value">600</b>
+              </span>
+              <span class="ek-top-stat ek-stat-man" data-testid="ek-hud-manpower" title="Mannstärke">
+                <span class="ek-stat-ico" aria-hidden="true">●</span><b id="ek-hud-manpower-value">2.000</b>
+              </span>
+              <span class="ek-top-stat ek-stat-power" data-testid="ek-hud-power" title="Politik-Macht">
+                <span class="ek-stat-ico" aria-hidden="true">▮</span><b id="ek-hud-power-value">100</b>
+              </span>
+              <span class="ek-top-stat ek-stat-day" data-testid="ek-hud-day" title="Tag">
+                <span class="ek-stat-ico" aria-hidden="true">▸</span><b id="ek-hud-day-value">1</b>
+              </span>
+              <span class="ek-top-stat ek-stat-cities" hidden>Städte <b id="ek-hud-cities-value">9</b></span>
             </div>
-            <button
-              id="ek-pause-btn"
-              class="ek-round-btn ek-pause-btn"
-              type="button"
-              aria-label="Spiel pausieren"
-              aria-pressed="false"
-              data-testid="ek-pause-btn"
-            >
-              ⏸
-            </button>
+            <span id="ek-paused-badge" class="ek-top-paused" data-testid="ek-paused-badge" hidden>Pausiert</span>
+            <span class="ek-top-spacer"></span>
             <div class="ek-zoom" role="group" aria-label="Karte zoomen">
               <button id="ek-zoom-out" class="ek-round-btn" type="button" aria-label="Verkleinern" data-testid="ek-zoom-out">
                 −
@@ -132,36 +92,82 @@
                 ⟲
               </button>
             </div>
+            <button
+              id="ek-pause-btn"
+              class="ek-top-ic ek-pause-btn"
+              type="button"
+              aria-label="Spiel pausieren"
+              aria-pressed="false"
+              data-testid="ek-pause-btn"
+            >
+              ⏸
+            </button>
           </div>
-          <div class="ek-subbar">
-            <div id="ek-hud" class="ek-hud" data-testid="ek-hud" hidden>
-              <span class="ek-chip ek-chip--money" data-testid="ek-hud-money">Geld <b id="ek-hud-money-value">600</b></span>
-              <span class="ek-chip" data-testid="ek-hud-manpower">Mannstärke <b id="ek-hud-manpower-value">2.000</b></span>
-              <span class="ek-chip" data-testid="ek-hud-power">Macht <b id="ek-hud-power-value">100</b></span>
-              <span class="ek-chip" data-testid="ek-hud-day">Tag <b id="ek-hud-day-value">1</b></span>
-              <span class="ek-chip" data-testid="ek-hud-cities">Städte <b id="ek-hud-cities-value">9</b></span>
-              <span id="ek-paused-badge" class="ek-chip ek-chip--paused" data-testid="ek-paused-badge" hidden>Pausiert</span>
-            </div>
-            <div class="ek-top-actions">
-              <button id="ek-diplomacy-btn" class="ek-top-action" type="button" data-testid="ek-diplomacy-btn">
-                Diplomatie
-              </button>
-              <button id="ek-research-btn" class="ek-top-action" type="button" data-testid="ek-research-btn">
-                Forschung
-              </button>
-              <button
-                id="ek-mode-btn"
-                class="ek-mode-btn"
-                type="button"
-                data-testid="ek-mode-btn"
-                aria-label="In der 3D-Welt laufen"
-                aria-pressed="false"
-              >
-                Laufen
-              </button>
-            </div>
+          <div id="ek-news" class="ek-news" data-testid="ek-news" hidden>
+            <span class="ek-news-dot" aria-hidden="true"></span>
+            <span id="ek-news-text" class="ek-news-text">Willkommen in Europa!</span>
           </div>
         </header>
+
+        <!-- Runde Icon-Knöpfe links und rechts -->
+        <nav class="ek-rail ek-rail--left" aria-label="Menü links">
+          <button
+            id="ek-mode-btn"
+            class="ek-rail-btn"
+            type="button"
+            data-testid="ek-mode-btn"
+            aria-label="In der 3D-Karte laufen"
+            aria-pressed="false"
+            title="Karte / Laufen"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15 M15 6v15"/></svg>
+          </button>
+          <button
+            id="ek-diplomacy-btn"
+            class="ek-rail-btn ek-rail-btn--game"
+            type="button"
+            data-testid="ek-diplomacy-btn"
+            aria-label="Diplomatie"
+            aria-expanded="false"
+            title="Diplomatie"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/></svg>
+          </button>
+          <button id="ek-army-btn" class="ek-rail-btn ek-rail-btn--game" type="button" data-testid="ek-army-btn" aria-label="Armee" title="Armee">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4l14 14 M19 4L5 18 M4 20l3-1 1-3 M20 20l-3-1-1-3"/></svg>
+          </button>
+          <button id="ek-build-btn" class="ek-rail-btn ek-rail-btn--game" type="button" data-testid="ek-build-btn" aria-label="Bauen" title="Bauen">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4l6 6-3 3-6-6z M11 9L4 16v4h4l7-7"/></svg>
+          </button>
+          <button
+            id="ek-research-btn"
+            class="ek-rail-btn ek-rail-btn--game"
+            type="button"
+            data-testid="ek-research-btn"
+            aria-label="Forschung"
+            aria-expanded="false"
+            title="Forschung"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6 M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/></svg>
+          </button>
+        </nav>
+        <nav class="ek-rail ek-rail--right" aria-label="Menü rechts">
+          <button id="ek-settings-btn" class="ek-rail-btn ek-rail-btn--game" type="button" data-testid="ek-settings-btn" aria-label="Einstellungen" title="Einstellungen">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></svg>
+          </button>
+          <button id="ek-chat-btn" class="ek-rail-btn ek-rail-btn--game" type="button" data-testid="ek-chat-btn" aria-label="Chat" title="Chat">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16v11H9l-5 4z"/></svg>
+          </button>
+          <button id="ek-ranking-btn" class="ek-rail-btn ek-rail-btn--game" type="button" data-testid="ek-ranking-btn" aria-label="Rangliste" title="Rangliste">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>
+          </button>
+          <button id="ek-focus-btn" class="ek-rail-btn ek-rail-btn--game" type="button" data-testid="ek-focus-btn" aria-label="Fokus" title="Fokus">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
+          </button>
+          <button id="ek-sound-btn" class="ek-rail-btn ek-rail-btn--game" type="button" data-testid="ek-sound-btn" aria-label="Ton" aria-pressed="false" title="Ton">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h4l5-4v14l-5-4H4z M16 9a4 4 0 0 1 0 6"/></svg>
+          </button>
+        </nav>
 
         <div id="ek-hint" class="ek-hintbar" data-testid="ek-hint">
           Ziehen zum Verschieben · Zwei Finger oder Mausrad zum Zoomen · Tippe auf ein Land oder eine Stadt
@@ -195,6 +201,19 @@
           </div>
         </div>
 
+        <!-- Weitere Panels: Einstellungen, Chat, Rangliste -->
+        <div id="ek-mehr" class="ek-sheet" data-testid="ek-mehr" hidden>
+          <div class="ek-sheet-card" role="dialog" aria-modal="false" aria-labelledby="ek-mehr-title">
+            <header class="ek-sheet-head">
+              <h2 id="ek-mehr-title" class="ek-sheet-title">Einstellungen</h2>
+              <button id="ek-mehr-close" class="ek-round-btn ek-sheet-close" type="button" aria-label="Panel schließen" data-testid="ek-mehr-close">
+                ✕
+              </button>
+            </header>
+            <div id="ek-mehr-body" class="ek-sheet-body" data-testid="ek-mehr-body"></div>
+          </div>
+        </div>
+
         <!-- Spielende: Sieg, Niederlage oder Ausscheiden -->
         <div id="ek-result" class="ek-result" data-testid="ek-result" hidden>
           <div class="ek-result-card" role="dialog" aria-modal="true" aria-labelledby="ek-result-title">
@@ -210,6 +229,87 @@
               </button>
             </div>
           </div>
+        </div>
+      </section>
+
+      <!-- Startbildschirm wie ein Serverbrowser (über der Karte) -->
+      <section id="ek-start" class="ek-start" data-testid="ek-start" aria-labelledby="ek-title" hidden>
+        <div id="ek-start-card" class="ek-start-card" data-tab="laender">
+          <header class="ek-start-head">
+            <div class="ek-start-brand">
+              <p class="ek-kicker">Kostenloses Strategiespiel im Browser</p>
+              <h1 id="ek-title" class="ek-title">Europa-Krone</h1>
+            </div>
+            <div class="ek-start-actions">
+              <button id="ek-continue-btn" class="ek-btn ek-btn--primary" type="button" data-testid="ek-continue-btn" hidden>
+                Spiel fortsetzen
+              </button>
+              <button id="ek-new-game-btn" class="ek-btn ek-btn--primary" type="button" data-testid="ek-new-game-btn">
+                Neues Spiel
+              </button>
+            </div>
+          </header>
+          <p id="ek-save-hint" class="ek-save-hint" data-testid="ek-save-hint" hidden></p>
+
+          <div class="ek-start-tabs" role="tablist" aria-label="Bereiche">
+            <button type="button" class="ek-start-tab is-active" role="tab" id="ek-tab-laender" data-tab="laender" aria-selected="true">Länder</button>
+            <button type="button" class="ek-start-tab" role="tab" id="ek-tab-server" data-tab="server" aria-selected="false">Server</button>
+          </div>
+
+          <div class="ek-start-body">
+            <div class="ek-start-pane ek-start-pane--laender" data-pane="laender">
+              <label class="ek-start-pane-title" for="ek-country-search">Land wählen</label>
+              <input
+                id="ek-country-search"
+                class="ek-start-search"
+                type="search"
+                placeholder="Land suchen..."
+                autocomplete="off"
+                spellcheck="false"
+                data-testid="ek-country-search"
+              />
+              <div class="ek-difficulty ek-difficulty--start" role="group" aria-label="KI-Stärke" data-testid="ek-difficulty">
+                <span class="ek-difficulty-title">KI-Stärke</span>
+                <div id="ek-difficulty-options" class="ek-difficulty-options"></div>
+                <p id="ek-difficulty-hint" class="ek-difficulty-hint" data-testid="ek-difficulty-hint"></p>
+              </div>
+              <div id="ek-select-list" class="ek-start-grid" data-testid="ek-select-list" role="group" aria-label="Länder"></div>
+            </div>
+
+            <div class="ek-start-pane ek-start-pane--server" data-pane="server">
+              <div class="ek-server-head">
+                <span>Server</span>
+                <span class="ek-server-picked" id="ek-server-picked" data-testid="ek-server-picked">Land: Deutschland</span>
+              </div>
+              <div id="ek-server-list" class="ek-server-list" data-testid="ek-server-list"></div>
+              <div class="ek-server-join">
+                <input
+                  id="ek-server-id"
+                  class="ek-start-search"
+                  type="text"
+                  placeholder="Server-ID"
+                  autocomplete="off"
+                  spellcheck="false"
+                  data-testid="ek-server-id"
+                />
+                <button id="ek-server-join-btn" class="ek-server-join-btn" type="button" data-testid="ek-server-join-btn">
+                  ID beitreten
+                </button>
+              </div>
+              <button id="ek-server-create" class="ek-server-create" type="button" data-testid="ek-server-create">
+                Neuen Server erstellen
+              </button>
+              <p id="ek-server-msg" class="ek-server-msg" role="status" data-testid="ek-server-msg" hidden></p>
+            </div>
+          </div>
+
+          <footer class="ek-start-foot">
+            <button id="ek-start-btn" class="ek-btn ek-btn--ghost" type="button" data-testid="ek-start-btn">
+              Karte ansehen
+            </button>
+            <a class="ek-btn ek-btn--ghost" href="/">Zur FMPlays-Startseite</a>
+          </footer>
+          <p class="ek-foot">Version <span id="ek-start-version" data-version>v0.6</span></p>
         </div>
       </section>
     </div>

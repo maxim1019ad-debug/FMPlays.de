@@ -1,16 +1,16 @@
 // Bewegung und einfache Kollision für die 3D-Laufwelt von "Europa-Krone".
 // Reine Rechenfunktionen, damit sie ohne Browser getestet werden können.
 
-/** Normale Erdbeschleunigung in m/s². */
-export const SCHWERKRAFT = 9.81;
-/** Gewünschte Sprunghöhe in Metern. */
-export const SPRUNG_HOEHE = 2.0;
-/** Laufgeschwindigkeit in m/s. */
-export const LAUF_TEMPO = 4.5;
-/** Radius der Figur für die Kollision (m). */
-export const FIGUR_RADIUS = 0.35;
+/** Schwerkraft in m/s² (Spec: 24). */
+export const SCHWERKRAFT = 24;
+/** Gewünschte Sprunghöhe in Metern (Spec: 2,6). */
+export const SPRUNG_HOEHE = 2.6;
+/** Laufgeschwindigkeit in m/s (Spec: 16). */
+export const LAUF_TEMPO = 16;
+/** Radius der Figur für die Kollision (m): Figur ist 1,1 m breit. */
+export const FIGUR_RADIUS = 0.55;
 /** Höhe der Figur für die Kollision (m). */
-export const FIGUR_HOEHE = 1.7;
+export const FIGUR_HOEHE = 2.3;
 
 /** Absprunggeschwindigkeit für eine Sprunghöhe h bei Schwerkraft g. */
 export function sprungGeschwindigkeit(hoehe = SPRUNG_HOEHE, g = SCHWERKRAFT): number {
