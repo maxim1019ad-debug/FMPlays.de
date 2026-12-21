@@ -284,7 +284,7 @@ describe('Raum-Modell: Truppen, Diplomatie und Forschung mit Regeln aus actions/
     expect(befehl).toEqual({ type: 'startResearch', techId: 'agriculture' });
     expect(applyCommand(state, 'p1', befehl).ok).toBe(true);
     const laufend = forschungRaumLage(state, 'DE');
-    expect(laufend.laufend).toMatchObject({ techId: 'agriculture', ticksLeft: 30 });
+    expect(laufend.laufend).toMatchObject({ techId: 'agriculture', ticksLeft: 5 });
     const andere = laufend.techniken.find((t) => t.techId === 'conscription')!;
     expect(andere.enabled).toBe(false);
     expect(andere.reason).toContain('läuft bereits');

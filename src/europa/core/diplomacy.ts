@@ -3,6 +3,10 @@
 import type {CommandResult, GameState, NationState, Relation} from './types';
 import {nextId, pushEvent} from './types';
 import {
+  AI_ALLIED_WAR_START_DAY,
+  AI_MAX_WARS_ON_TARGET,
+  AI_WAR_START_DAY,
+  type AiStaerke,
   ALLIANCE_BREAK_PREP_TICKS,
   MAX_REPARATIONS_PCT,
   MIN_TRUST_FOR_ALLIANCE,
@@ -19,6 +23,57 @@ import {
   TRUST_ON_PEACE,
   TRUST_PENALTY_BETRAYAL_OTHERS,
 } from './balance';
+
+/** Ist diese Nation eine KI (kein menschlicher Spieler)? */
+export function istKiNation(state: GameState, nationId: string): boolean {
+  const nation = state.nations[nationId];
+  if (!nation) {
+    return false;
+  }
+  const player = state.players[nation.playerId];
+  return Boolean(player && player.kind !== 'human');
+}
+
+/** KI-Stärke aus den gespeicherten Profilen; Standard ist mittel. */
+export function kiStaerke(state: GameState, nationId: string): AiStaerke {
+  const ki = (state as {ki?: {profile?: Record<string, {staerke?: unknown}>}}).ki;
+  const value = ki?.profile?.[nationId]?.staerke;
+  return value === 'schwach' || value === 'stark' ? value : 'mittel';
+}
+
+/** Frühester Spieltag, an dem diese KI Krieg führen darf. */
+export function aiKriegStartTag(state: GameState, nationId: string): number {
+  return AI_WAR_START_DAY[kiStaerke(state, nationId)];
+}
+
+/** Anzahl aktiver Kriege einer Nation gegen noch lebende Gegner. */
+function aktiveKriegsAnzahl(state: GameState, nationId: string): number {
+  let count = 0;
+  for (const relation of Object.values(state.relations)) {
+    if (relation.status !== 'war') {
+      continue;
+    }
+    const other = relation.a === nationId ? relation.b : relation.b === nationId ? relation.a : null;
+    if (other && state.nations[other]?.active) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+/** Hat diese KI einen verbündeten KI-Staat? Dann greift sie den Spieler nicht gemeinsam an. */
+function hatKiVerbuendeten(state: GameState, nationId: string): boolean {
+  for (const relation of Object.values(state.relations)) {
+    if (relation.status !== 'allied') {
+      continue;
+    }
+    const other = relation.a === nationId ? relation.b : relation.b === nationId ? relation.a : null;
+    if (other && other !== nationId && state.nations[other]?.active && istKiNation(state, other)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /** Eindeutiger, richtungsunabhängiger Schlüssel für ein Nationenpaar. */
 export function relationKey(a: string, b: string): string {
@@ -106,6 +161,23 @@ export function declareWar(state: GameState, nationId: string, targetNationId: s
   }
   if (relation.truceUntilTick > 0 && state.tick <= relation.truceUntilTick) {
     return {ok: false, reason: `Waffenruhe mit ${target.name} läuft noch bis Tick ${relation.truceUntilTick}.`};
+  }
+  if (istKiNation(state, nationId)) {
+    // KI-Kriegsregeln: Schonzeit nach Staerke, kein Dogpiling, kein gemeinsamer Angriff mit KI-Verbuendeten.
+    const startTag = aiKriegStartTag(state, nationId);
+    if (state.tick < startTag) {
+      return {ok: false, reason: `${nation.name} ist noch nicht bereit fuer einen Krieg (ab Tag ${startTag}).`};
+    }
+    if (aktiveKriegsAnzahl(state, targetNationId) >= AI_MAX_WARS_ON_TARGET) {
+      return {ok: false, reason: `${target.name} fuehrt bereits Krieg.`};
+    }
+    if (
+      !istKiNation(state, targetNationId) &&
+      state.tick < AI_ALLIED_WAR_START_DAY &&
+      hatKiVerbuendeten(state, nationId)
+    ) {
+      return {ok: false, reason: `${nation.name} greift den Spieler mit Verbuendeten erst ab Tag ${AI_ALLIED_WAR_START_DAY} an.`};
+    }
   }
   if (nation.politicalPower < PP_COST_DECLARE_WAR) {
     return {ok: false, reason: `Nicht genug politische Macht (${PP_COST_DECLARE_WAR} nötig).`};

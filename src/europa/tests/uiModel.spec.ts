@@ -34,12 +34,12 @@ describe('Stadtpanel-Angebote (uiModel)', () => {
 
     const start = cityUpgradeOffer(nation, berlin);
     expect(start.cost).toBe(cityUpgradeCost(1));
-    expect(start.cost).toBe(220);
+    expect(start.cost).toBe(240);
     expect(start.manpowerCost).toBe(CITY_UPGRADE_MANPOWER_COST);
     expect(start.enabled).toBe(true);
 
     // Zu wenig Geld: Knopf gesperrt mit Begruendung.
-    nation.money = 219;
+    nation.money = 239;
     const poor = cityUpgradeOffer(nation, berlin);
     expect(poor.enabled).toBe(false);
     expect(poor.missingMoney).toBe(true);
@@ -100,8 +100,8 @@ describe('Stadtpanel-Angebote (uiModel)', () => {
       expect(offer.enabled).toBe(true);
       expect(offer.reason).toBeNull();
     }
-    expect(offers.find((o) => o.unit === 'infantry')).toMatchObject({money: 50, manpower: 1000, ticks: 3});
-    expect(offers.find((o) => o.unit === 'battleship')).toMatchObject({money: 400, manpower: 1500, ticks: 10});
+    expect(offers.find((o) => o.unit === 'infantry')).toMatchObject({money: 50, manpower: 1000, ticks: 2});
+    expect(offers.find((o) => o.unit === 'battleship')).toMatchObject({money: 400, manpower: 1500, ticks: 6});
   });
 
   it('Truppen bauen: gesperrt bei zu wenig Geld, fehlendem Hafen oder Flughafen', () => {

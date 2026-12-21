@@ -17,6 +17,9 @@ import type {
 } from './types';
 import {GAME_SAVE_VERSION, nextId, pushEvent} from './types';
 import {
+  CONQUEST_LOOT_BASE,
+  CONQUEST_LOOT_PER_CITY_LEVEL,
+  CONQUEST_OCCUPATION_LOSS_PCT,
   MAX_COMBAT_ROUNDS,
   MAX_POLITICAL_POWER,
   START_DEFENSE_LEVEL,
@@ -30,7 +33,8 @@ import {
   clampDefenseLevel,
   totalUnits,
 } from './balance';
-import {attackMultsFor, combatRound, defenseMultsFor, describeUnits} from './combat';
+import {applyDamage, attackMultsFor, combatRound, defenseMultsFor, describeUnits, powerOf} from './combat';
+import {stepAiRegeln} from './aiRegeln';
 import {
   annexNation,
   atWar,
@@ -234,6 +238,7 @@ export function stepTick(state: GameState): void {
   stepDiplomacy(state);
   stepMissions(state);
   stepBattles(state);
+  stepAiRegeln(state);
   checkVictory(state);
 }
 
@@ -470,9 +475,22 @@ function removeBattle(state: GameState, battleId: string): void {
 /** Stadt wechselt den Besitzer; hat der Verlierer keine Städte mehr, wird er annektiert. */
 function captureCity(state: GameState, city: CityState, attackerId: string, remainingUnits: UnitCount, defenderId: string): void {
   const previousOwner = city.ownerId;
+  const attacker = state.nations[attackerId];
+  // Beute: Eroberung bringt Geld, die Besatzung kostet zusaetzlich Truppen.
+  const loot = CONQUEST_LOOT_BASE + CONQUEST_LOOT_PER_CITY_LEVEL * city.level;
+  const occupationDamage = Math.floor(
+    (powerOf(remainingUnits, attackMultsFor(attacker ? attacker.technologies : [])) * CONQUEST_OCCUPATION_LOSS_PCT) / 100,
+  );
+  applyDamage(remainingUnits, occupationDamage);
+  if (attacker && attacker.active) {
+    attacker.money += loot;
+  }
   // Besitzerwechsel, Hauptstadt (Goldring), abbrechende Auftraege und Meldung in game/eroberung.
   const eroberung = erobereStadt(state, city.id, attackerId, remainingUnits, defenderId);
   if (!eroberung) return;
+  if (attacker && attacker.active) {
+    pushEvent(state, 'economy', `${attacker.name} macht in ${city.name} ${loot} Geld Beute.`, {actorId: attackerId, cityId: city.id});
+  }
   // Laufende Friedensangebote/Kriegsdiplomatie bleiben, nur Besitz wechselt.
   if (previousOwner !== attackerId && eroberung.annexion) {
     annexNation(state, defenderId, attackerId);

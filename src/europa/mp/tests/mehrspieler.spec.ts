@@ -144,7 +144,7 @@ describe('Mehrspieler-Sitzung (Europa-Krone)', () => {
     const buildsFr = hostStand.spielstand.builds.filter((b) => b.nationId === 'FR');
     expect(buildsFr).toHaveLength(1);
     expect(buildsFr[0]!.cityId).toBe(PARIS);
-    expect(buildsFr[0]!.ticksLeft).toBe(2);
+    expect(buildsFr[0]!.ticksLeft).toBe(1);
 
     // Gast bekommt den neuen Stand zurueck.
     expect(gast.s.aktuellerStand()?.tick).toBe(1);
