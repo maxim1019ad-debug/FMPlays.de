@@ -58,6 +58,10 @@ export interface Laufwelt {
   istBereit(): boolean;
   /** Aktuelle Position der Figur als Längen- und Breitengrad. */
   aktuellePosition(): {lat: number; lon: number};
+  /** Kamera der Laufwelt (für Städte-Schilder und Antipp-Prüfung, z. B. erstelleStaedte3d). */
+  readonly kamera: THREE.Camera;
+  /** Wurzel der 3D-Welt (ziele[0] = Szene), an die eigene 3D-Inhalte gehängt werden. */
+  readonly ziele: THREE.Object3D[];
 }
 
 interface HindernisAngabe {
@@ -351,6 +355,9 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
     aktuellePosition(): {lat: number; lon: number} {
       return weltZuLonLat(koerper.x, koerper.z);
     },
+
+    kamera: camera,
+    ziele: [scene],
   };
 
   return laufwelt;

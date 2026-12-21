@@ -41,7 +41,8 @@ function besitzerFarbe(farbe: string | null | undefined, ziel: THREE.Color): THR
 }
 
 function signatur(stadt: StadtAnzeige): string {
-  return `${stadt.name}|${stadt.landId}|${stadt.truppen ?? ''}`;
+  // Auch Besitzerfarbe und Stufe gehören dazu, damit das Schild bei Wechsel neu gezeichnet wird.
+  return `${stadt.name}|${stadt.landId}|${stadt.truppen ?? ''}|${stadt.stufe ?? ''}|${stadt.farbe ?? ''}`;
 }
 
 /**

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import {EUROPA_MAP, EUROPA_MAP_VIEW} from '../lib/mapData';
 import type {MapView} from '../lib/geo';
+import {WELT_SKALA} from './welt';
 
 /** Anzeige-Daten einer Stadt in der 3D-Welt (Schnittstelle zum Welt-Chat). */
 export interface StadtAnzeige {
@@ -18,8 +19,11 @@ export interface StadtAnzeige {
   stufe?: number;
 }
 
-/** Meter je Karte-Einheit der Europakarte (Karte ist damit etwa 105 m x 96 m groß). */
-export const METER_JE_KARTENEINHEIT = 2;
+/**
+ * Meter je Karte-Einheit der Europakarte. Muss zur Laufwelt passen (welt.ts: WELT_SKALA);
+ * die Karte ist damit etwa 1047 m x 960 m groß, und Städte liegen auf demselben Boden wie die Figur.
+ */
+export const METER_JE_KARTENEINHEIT = WELT_SKALA;
 
 /** Scheibchen-Durchmesser in Metern: kleinste und größte Stadt. */
 export const SCHEIBCHEN_MIN_M = 1.5;
@@ -34,7 +38,8 @@ export const SCHILD_HOEHE = 2.2;
 /** Kleinste Trefferfläche: 22 px Radius = 44 px Durchmesser (Handy-tauglich). */
 export const TREFFER_RADIUS_PX = 22;
 
-export const SCHILD_SEITENVERHAELTNIS = 2; // Schild ist doppelt so breit wie hoch
+// Schild-Seitenverhältnis passend zur Atlas-Zelle (112 x 48 px in staedteSchilder.ts).
+export const SCHILD_SEITENVERHAELTNIS = 112 / 48;
 export const SCHILD_FAKTOR = 0.045;
 export const SCHILD_MIN_HOEHE = 0.9;
 export const SCHILD_MAX_HOEHE = 9;
