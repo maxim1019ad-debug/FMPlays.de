@@ -33,10 +33,39 @@ import {
 } from './lib/view';
 import {getFlag, hasFlagSvg} from './data/flags';
 import {EUROPA_VERSION} from './version';
-import {TICK_SECONDS, UNIT_DEFS} from './core/balance';
+import {MAX_REPARATIONS_PCT, TICK_SECONDS, UNIT_DEFS, totalUnits} from './core/balance';
 import {describeUnits} from './core/combat';
 import {applyCommand, createGame, stepTick} from './core/state';
-import type {CityState, Command, GameState, NationState, UnitType} from './core/types';
+import type {CityState, Command, GameState, NationState, UnitCount, UnitType} from './core/types';
+import {
+  SCHWIERIGKEITEN,
+  buendnisAntwortBefehl,
+  buendnisBefehl,
+  diplomatieFuerLand,
+  diplomatieListe,
+  forschungsBefehl,
+  forschungsLage,
+  friedensBefehl,
+  friedenAntwortBefehl,
+  friedenMoeglichkeit,
+  kiAnzeigeJeLand,
+  kiStufeText,
+  kriegBefehl,
+  mengeSetzen,
+  reparationsBetrag,
+  schwierigkeitAnwenden,
+  statusName,
+  truppenBefehl,
+  truppenText,
+  truppenZielPruefen,
+  truppenZiele,
+  vorhandeneEinheiten,
+  zielBeschreibung,
+  type AktionMoeglichkeit,
+  type Schwierigkeit,
+  type TruppenZiel,
+} from './actions';
+import type {KIAnzeige} from './ai';
 import {echteKiAbonnieren, echteKiAn, echteKiAktiv, echteKiTick} from './ki/steuerung';
 import {HUMAN_PLAYER_ID, buildGameSetup} from './game/setup';
 import {loadGame, saveGame, type StorageLike} from './game/storage';
@@ -116,6 +145,14 @@ const resultOverlay = $<HTMLDivElement>('ek-result');
 const resultKicker = $<HTMLParagraphElement>('ek-result-kicker');
 const resultTitle = $<HTMLHeadingElement>('ek-result-title');
 const resultText = $<HTMLParagraphElement>('ek-result-text');
+const diplomacyBtn = $<HTMLButtonElement>('ek-diplomacy-btn');
+const researchBtn = $<HTMLButtonElement>('ek-research-btn');
+const diplomacySheet = $<HTMLDivElement>('ek-diplomatie');
+const diplomacyBody = $<HTMLDivElement>('ek-diplomatie-body');
+const researchSheet = $<HTMLDivElement>('ek-forschung');
+const researchBody = $<HTMLDivElement>('ek-forschung-body');
+const difficultyOptions = $<HTMLDivElement>('ek-difficulty-options');
+const difficultyHint = $<HTMLParagraphElement>('ek-difficulty-hint');
 
 // Anzeige und Schalter fuer die echte KI in der Kopfzeile.
 const echteKiBtn = document.createElement('button');
@@ -205,6 +242,19 @@ let userZoomed = false;
 let selectedCityId: string | null = null;
 /** Im Ansichtsmodus: angetipptes Land; im Spiel: Ursprungsland der gewählten Stadt. */
 let highlightedCountry: string | null = null;
+/** Gewählte KI-Stärke für das nächste neue Spiel. */
+let schwierigkeit: Schwierigkeit = 'mittel';
+/** KI-Stufe je Land (kleine Anzeige im Spiel). */
+let kiAnzeigen: Record<string, KIAnzeige> = {};
+/** Aktive Zielwahl beim Truppen-Schicken (Quelle + gewählte Einheiten). */
+let truppenModus: {fromCityId: string; auswahl: UnitCount} | null = null;
+/** Zuletzt berechnete Ziele für die Kartmarkierung. */
+let zielCache = new Map<string, TruppenZiel>();
+/** Offenes schwebendes Panel (Diplomatie oder Forschung). */
+let overlay: 'diplomatie' | 'forschung' | null = null;
+let diplomatieZielId: string | null = null;
+/** Reparations-Regler je Land (0..75 %). */
+const friedensRegler: Record<string, number> = {};
 /** 3D-Laufansicht aktiv (gilt für Spiel und freie Karte). */
 let walkMode = false;
 interface WalkSession {
@@ -223,7 +273,9 @@ function playerNation(): NationState | null {
 function measureInsets(): Insets {
   // Die Hinweis-Leiste ist im Spiel und auf flachen Bildschirmen (Handy quer) ausgeblendet.
   const hintShown = getComputedStyle(hintBar).display !== 'none';
-  const topEdge = hintShown ? hintBar.getBoundingClientRect().bottom : topbar.getBoundingClientRect().bottom;
+  const topbarBottom = topbar.getBoundingClientRect().bottom;
+  document.documentElement.style.setProperty('--ek-topbar-h', `${Math.ceil(topbarBottom)}px`);
+  const topEdge = hintShown ? hintBar.getBoundingClientRect().bottom : topbarBottom;
   const top = Math.ceil(topEdge) + 4;
   const bottom = Math.max(0, Math.ceil(viewportSize.height - infoBar.getBoundingClientRect().top)) + 6;
   return {top: Math.max(0, top), right: 8, bottom, left: 8};
@@ -308,6 +360,10 @@ function render(): void {
     if (showLevel) node.level.classList.add('is-visible');
     else node.level.classList.remove('is-visible');
     node.dot.classList.toggle('is-selected', node.city.id === selectedCityId);
+    const truppenZielInfo = gameState && truppenModus ? zielCache.get(node.city.id) : undefined;
+    node.dot.classList.toggle('ek-city-dot--ziel', Boolean(truppenZielInfo && truppenZielInfo.erreichbar && truppenZielInfo.art === 'move'));
+    node.dot.classList.toggle('ek-city-dot--ziel-angriff', Boolean(truppenZielInfo && truppenZielInfo.erreichbar && truppenZielInfo.art === 'attack'));
+    node.dot.classList.toggle('ek-city-dot--quelle', Boolean(truppenModus && node.city.id === truppenModus.fromCityId));
 
     node.dot.setAttribute('cx', x);
     node.dot.setAttribute('cy', y);
@@ -442,6 +498,133 @@ function describeQueue(gameState: GameState, cityId: string, nationId: string): 
   return `Im Bau: ${parts.join(', ')}`;
 }
 
+/** Zielwahl beim Truppen-Schicken: Einheiten wählen und Ziel antippen (Liste oder Karte). */
+function renderTruppenZielWahl(parent: HTMLElement, gameState: GameState, nation: NationState, city: CityState): void {
+  if (!truppenModus || !humanNationId) return;
+  const titel = el('p', 'ek-panel-section-title');
+  titel.textContent = 'Truppen schicken';
+  parent.appendChild(titel);
+  const hinweis = el('p', 'ek-panel-note');
+  hinweis.textContent = `Von ${city.name}: Eigene Stadt = verschieben, fremde Stadt im Krieg = angreifen. Tippe auch ein hervorgehobenes Ziel auf der Karte an.`;
+  parent.appendChild(hinweis);
+
+  const einheiten = vorhandeneEinheiten(city);
+  const auswahlBox = el('div', 'ek-truppen-auswahl', 'ek-troops-picker');
+  for (const eintrag of einheiten) {
+    const row = el('div', 'ek-truppen-row', `ek-truppen-row-${eintrag.unit}`);
+    const nameEl = el('span', 'ek-truppen-name');
+    nameEl.textContent = eintrag.name;
+    const aktuell = truppenModus.auswahl[eintrag.unit] ?? 0;
+    const minus = el('button', 'ek-step-btn', `ek-truppen-minus-${eintrag.unit}`);
+    minus.type = 'button';
+    minus.textContent = '−';
+    minus.setAttribute('aria-label', `${eintrag.name} weniger`);
+    minus.disabled = aktuell <= 0;
+    minus.addEventListener('click', () => {
+      if (!truppenModus) return;
+      truppenModus.auswahl = mengeSetzen(truppenModus.auswahl, city, eintrag.unit, (truppenModus.auswahl[eintrag.unit] ?? 0) - 1);
+      renderPanel();
+    });
+    const wert = el('span', 'ek-truppen-wert', `ek-truppen-wert-${eintrag.unit}`);
+    wert.textContent = `${aktuell} / ${eintrag.anzahl}`;
+    const plus = el('button', 'ek-step-btn', `ek-truppen-plus-${eintrag.unit}`);
+    plus.type = 'button';
+    plus.textContent = '+';
+    plus.setAttribute('aria-label', `${eintrag.name} mehr`);
+    plus.disabled = aktuell >= eintrag.anzahl;
+    plus.addEventListener('click', () => {
+      if (!truppenModus) return;
+      truppenModus.auswahl = mengeSetzen(truppenModus.auswahl, city, eintrag.unit, (truppenModus.auswahl[eintrag.unit] ?? 0) + 1);
+      renderPanel();
+    });
+    row.append(nameEl, minus, wert, plus);
+    auswahlBox.appendChild(row);
+  }
+  parent.appendChild(auswahlBox);
+
+  const alle = el('button', 'ek-action-btn', 'ek-truppen-all');
+  alle.type = 'button';
+  alle.textContent = 'Alle Truppen wählen';
+  alle.addEventListener('click', () => {
+    if (!truppenModus) return;
+    let neu: UnitCount = {};
+    for (const eintrag of vorhandeneEinheiten(city)) {
+      neu = mengeSetzen(neu, city, eintrag.unit, eintrag.anzahl);
+    }
+    truppenModus.auswahl = neu;
+    renderPanel();
+  });
+  parent.appendChild(alle);
+
+  const ziele = truppenZiele(gameState, nation.id, city.id);
+  zielCache = new Map(ziele.map((ziel) => [ziel.toCityId, ziel]));
+  const erreichbar = ziele.filter((ziel) => ziel.erreichbar).length;
+  const zielTitel = el('p', 'ek-panel-section-title', 'ek-troops-targets-title');
+  zielTitel.textContent = `Mögliche Ziele (${erreichbar})`;
+  parent.appendChild(zielTitel);
+  if (ziele.length === 0) {
+    const leer = el('p', 'ek-panel-note');
+    leer.textContent = 'Keine Ziele in Reichweite. Baue mehr Truppen oder erkläre Krieg.';
+    parent.appendChild(leer);
+  }
+  const liste = el('div', 'ek-ziel-liste', 'ek-troops-targets');
+  for (const ziel of ziele) {
+    const btn = el('button', `ek-ziel-btn${ziel.art === 'attack' ? ' ek-ziel-btn--angriff' : ''}`.trim(), `ek-ziel-${ziel.toCityId}`);
+    btn.type = 'button';
+    btn.disabled = !ziel.erreichbar;
+    if (ziel.reason) btn.title = ziel.reason;
+    const name = el('span', 'ek-ziel-name');
+    name.textContent = zielBeschreibung(ziel);
+    const sub = el('span', 'ek-ziel-sub');
+    sub.textContent = ziel.erreichbar ? ziel.ownerName : ziel.reason ?? 'Nicht erreichbar.';
+    btn.append(name, sub);
+    btn.addEventListener('click', () => truppenZielWaehlen(gameState, ziel.toCityId));
+    liste.appendChild(btn);
+  }
+  parent.appendChild(liste);
+
+  const abbrechen = el('button', 'ek-action-btn', 'ek-btn-troops-cancel');
+  abbrechen.type = 'button';
+  abbrechen.textContent = 'Abbrechen';
+  abbrechen.addEventListener('click', () => {
+    truppenModus = null;
+    zielCache = new Map();
+    panelMessage = null;
+    renderPanel();
+    render();
+  });
+  parent.appendChild(abbrechen);
+}
+
+/** Prüft die gewählten Truppen für ein Ziel und führt den Befehl über applyCommand aus. */
+function truppenZielWaehlen(gameState: GameState, toCityId: string): void {
+  if (!truppenModus || !humanNationId) return;
+  const fromCityId = truppenModus.fromCityId;
+  const auswahl = {...truppenModus.auswahl};
+  const pruefung = truppenZielPruefen(gameState, humanNationId, fromCityId, toCityId, auswahl);
+  if (!pruefung.ok || !pruefung.art) {
+    panelMessage = {text: pruefung.reason ?? 'Das geht gerade nicht.', ok: false};
+    renderPanel();
+    return;
+  }
+  const zielName = gameState.cities[toCityId]?.name ?? zielCache.get(toCityId)?.toName ?? toCityId;
+  const anzahl = truppenText(auswahl);
+  const tage = pruefung.ticks ?? 0;
+  const tagText = `${tage} ${tage === 1 ? 'Tag' : 'Tage'}`;
+  const text =
+    pruefung.art === 'attack'
+      ? `${anzahl} greifen ${zielName} an. Ankunft in ${tagText}.`
+      : `${anzahl} nach ${zielName} geschickt. Ankunft in ${tagText}.`;
+  truppenModus = null;
+  zielCache = new Map();
+  selectedCityId = toCityId;
+  highlightedCountry = cityById.get(toCityId)?.country ?? null;
+  doCommand(truppenBefehl(pruefung.art, fromCityId, toCityId, auswahl), text);
+  renderCityHint(cityById.get(toCityId) ?? null);
+  syncWalkUi();
+  render();
+}
+
 function renderGamePanel(): void {
   infoBar.classList.add('ek-info--game');
   infoBar.replaceChildren();
@@ -479,7 +662,10 @@ function renderGamePanel(): void {
   badge.textContent = `Stufe ${city.level}`;
   titleRow.append(name, badge);
   const sub = el('p', 'ek-panel-sub', 'ek-city-owner');
-  sub.textContent = isOwn ? 'Dein Land' : `Besitzer: ${owner ? owner.name : city.ownerId}${gameState.nations[city.ownerId]?.active === false ? ' (ausgeschieden)' : ''}`;
+  const ownerKiText = isOwn ? '' : kiStufeText(kiAnzeigen[city.ownerId]);
+  sub.textContent = isOwn
+    ? 'Dein Land'
+    : `Besitzer: ${owner ? owner.name : city.ownerId}${gameState.nations[city.ownerId]?.active === false ? ' (ausgeschieden)' : ''}${ownerKiText ? ` · ${ownerKiText}` : ''}`;
   titleWrap.append(titleRow, sub);
   head.appendChild(titleWrap);
   const close = el('button', 'ek-round-btn ek-panel-close', 'ek-panel-close');
@@ -519,7 +705,28 @@ function renderGamePanel(): void {
     const note = el('p', 'ek-panel-note');
     note.textContent = 'Fremde Stadt: Bauen kannst du nur in deinen eigenen Städten.';
     actions.appendChild(note);
+  } else if (truppenModus && truppenModus.fromCityId === city.id && humanNationId) {
+    renderTruppenZielWahl(actions, gameState, nation, city);
   } else {
+    // Truppen verschieben oder angreifen: öffnet die Zielwahl.
+    const troopBtn = el('button', 'ek-action-btn ek-action-btn--main', 'ek-btn-troops');
+    troopBtn.type = 'button';
+    troopBtn.textContent = 'Truppen schicken';
+    const eigenerBestand = totalUnits(city.units);
+    troopBtn.disabled = eigenerBestand <= 0;
+    if (eigenerBestand <= 0) troopBtn.title = `Keine Truppen in ${city.name}.`;
+    troopBtn.addEventListener('click', () => {
+      truppenModus = {fromCityId: city.id, auswahl: {}};
+      panelMessage = null;
+      renderPanel();
+      render();
+    });
+    actions.appendChild(troopBtn);
+    if (eigenerBestand <= 0) {
+      const keine = el('p', 'ek-panel-note', 'ek-troops-empty');
+      keine.textContent = `Keine Truppen in ${city.name}. Baue zuerst Truppen.`;
+      actions.appendChild(keine);
+    }
     const queueText = describeQueue(gameState, city.id, nation.id);
     if (queueText) {
       const queue = el('p', 'ek-panel-note', 'ek-city-queue');
@@ -612,6 +819,7 @@ function updateHud(): void {
   pauseBtn.setAttribute('aria-label', paused ? 'Spiel fortsetzen' : 'Spiel pausieren');
   pauseBtn.setAttribute('aria-pressed', paused ? 'true' : 'false');
   brandSub.textContent = `${nation.name} · Version ${EUROPA_VERSION}`;
+  document.documentElement.style.setProperty('--ek-topbar-h', `${Math.ceil(topbar.getBoundingClientRect().bottom)}px`);
 }
 
 // --- Aktionen ----------------------------------------------------------------
@@ -632,10 +840,15 @@ function doCommand(command: Command, okText: string): void {
   colorCountries();
   render();
   syncWalkStaedte();
+  renderOverlay();
   if (state.winnerId) updateResultOverlay();
 }
 
 function selectCity(cityId: string | null): void {
+  if (truppenModus && cityId !== truppenModus.fromCityId) {
+    truppenModus = null;
+    zielCache = new Map();
+  }
   selectedCityId = cityId;
   panelMessage = null;
   if (mode === 'game') {
@@ -732,6 +945,9 @@ function enterWalk(): void {
     lon: (mapView.lonMin + mapView.lonMax) / 2,
   });
   // Panel schließen, damit Joystick und Sprungknopf am Handy frei sind.
+  closeOverlay();
+  truppenModus = null;
+  zielCache = new Map();
   selectedCityId = null;
   panelMessage = null;
   highlightedCountry = null;
@@ -777,11 +993,19 @@ function leaveWalk(): void {
 function handleTap(sx: number, sy: number): void {
   const [wx, wy] = screenToWorld(view, sx, sy);
   const city = hitTestCity(mapData.cities, wx, wy, view, mapView);
+  const country = city ? null : hitTestCountry(mapData.countries, wx, wy, countryRingCache);
+  if (mode === 'game' && truppenModus && state && humanNationId) {
+    // Zielwahl aktiv: angetippte Stadt (oder Hauptstadt des angetippten Landes) prüfen.
+    const zielStadtId = city ? city.id : country ? capitalCityByCountry.get(country.id) ?? null : null;
+    if (zielStadtId && zielStadtId !== truppenModus.fromCityId) {
+      truppenZielWaehlen(state, zielStadtId);
+      return;
+    }
+  }
   if (city) {
     selectCity(city.id);
     return;
   }
-  const country = hitTestCountry(mapData.countries, wx, wy, countryRingCache);
   if (mode === 'game') {
     // Land antippen wählt die Hauptstadt dieses Landes (großes Ziel am Handy).
     if (country) {
@@ -944,6 +1168,9 @@ function showStartScreen(): void {
   startSection.hidden = false;
   resultOverlay.hidden = true;
   paused = false;
+  closeOverlay();
+  truppenModus = null;
+  zielCache = new Map();
   selectedCityId = null;
   highlightedCountry = null;
   updateContinueButton();
@@ -951,19 +1178,27 @@ function showStartScreen(): void {
 
 function showSelectScreen(): void {
   beendeLaufwelt();
+  closeOverlay();
+  truppenModus = null;
+  zielCache = new Map();
   mode = 'select';
   hideAllSections();
   selectSection.hidden = false;
+  renderSchwierigkeit();
 }
 
 function startNewGame(countryId: string): void {
   const setup = buildGameSetup(countryId);
   state = createGame(setup);
+  schwierigkeitAnwenden(state, schwierigkeit, 1);
+  kiAnzeigen = kiAnzeigeJeLand(state);
   humanNationId = state.playerNation[HUMAN_PLAYER_ID] ?? null;
   if (!humanNationId) throw new Error('Spieler-Nation fehlt.');
   nationColors = buildNationColors(Object.keys(state.nations), humanNationId);
   paused = false;
   panelMessage = null;
+  truppenModus = null;
+  zielCache = new Map();
   selectedCityId = null;
   highlightedCountry = null;
   persistState();
@@ -979,8 +1214,11 @@ function continueGame(): void {
     return;
   }
   nationColors = buildNationColors(Object.keys(state.nations), humanNationId);
+  kiAnzeigen = kiAnzeigeJeLand(state);
   paused = Boolean(state.winnerId);
   panelMessage = null;
+  truppenModus = null;
+  zielCache = new Map();
   selectedCityId = null;
   highlightedCountry = null;
   enterGame();
@@ -988,6 +1226,9 @@ function continueGame(): void {
 
 function enterGame(): void {
   beendeLaufwelt();
+  closeOverlay();
+  truppenModus = null;
+  zielCache = new Map();
   mode = 'game';
   hideAllSections();
   mapSection.hidden = false;
@@ -1005,6 +1246,9 @@ function enterGame(): void {
 
 function enterViewMode(): void {
   beendeLaufwelt();
+  closeOverlay();
+  truppenModus = null;
+  zielCache = new Map();
   mode = 'view';
   hideAllSections();
   mapSection.hidden = false;
@@ -1088,8 +1332,334 @@ window.setInterval(() => {
   renderPanel();
   render();
   syncWalkStaedte();
+  if (overlay === 'forschung') {
+    const forschungScroll = researchBody.scrollTop;
+    renderForschung();
+    researchBody.scrollTop = forschungScroll;
+  }
   if (state.winnerId) updateResultOverlay();
 }, TICK_SECONDS * 1000);
+
+// --- Schwierigkeit und schwebende Panels (Diplomatie, Forschung) -------------
+function renderSchwierigkeit(): void {
+  difficultyOptions.replaceChildren();
+  for (const option of SCHWIERIGKEITEN) {
+    const btn = el('button', 'ek-diff-btn', `ek-diff-${option.id}`);
+    btn.type = 'button';
+    btn.textContent = option.label;
+    const active = schwierigkeit === option.id;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    btn.addEventListener('click', () => {
+      schwierigkeit = option.id;
+      renderSchwierigkeit();
+    });
+    difficultyOptions.appendChild(btn);
+  }
+  const current = SCHWIERIGKEITEN.find((option) => option.id === schwierigkeit);
+  difficultyHint.textContent = current ? current.beschreibung : '';
+}
+
+function openOverlay(art: 'diplomatie' | 'forschung'): void {
+  if (mode !== 'game' || !state) return;
+  overlay = art;
+  if (art === 'diplomatie') diplomatieZielId = null;
+  diplomacySheet.hidden = art !== 'diplomatie';
+  researchSheet.hidden = art !== 'forschung';
+  diplomacyBtn.setAttribute('aria-expanded', art === 'diplomatie' ? 'true' : 'false');
+  researchBtn.setAttribute('aria-expanded', art === 'forschung' ? 'true' : 'false');
+  if (art === 'diplomatie') diplomacyBody.scrollTop = 0;
+  else researchBody.scrollTop = 0;
+  renderOverlay();
+}
+
+function closeOverlay(): void {
+  overlay = null;
+  diplomacySheet.hidden = true;
+  researchSheet.hidden = true;
+  diplomacyBtn.setAttribute('aria-expanded', 'false');
+  researchBtn.setAttribute('aria-expanded', 'false');
+}
+
+function renderOverlay(): void {
+  if (overlay === 'diplomatie') {
+    const scroll = diplomacyBody.scrollTop;
+    renderDiplomatie();
+    diplomacyBody.scrollTop = scroll;
+  } else if (overlay === 'forschung') {
+    const scroll = researchBody.scrollTop;
+    renderForschung();
+    researchBody.scrollTop = scroll;
+  }
+}
+
+/** Knopf im Panel mit Machbarkeit; wenn gesperrt, steht der Grund darunter. */
+function sheetAction(
+  parent: HTMLElement,
+  label: string,
+  testId: string,
+  moeglichkeit: AktionMoeglichkeit,
+  primary: boolean,
+  onClick: () => void,
+): void {
+  const btn = el('button', `ek-sheet-btn${primary ? ' ek-sheet-btn--primary' : ''}`, testId);
+  btn.type = 'button';
+  btn.textContent = label;
+  btn.disabled = !moeglichkeit.enabled;
+  if (moeglichkeit.reason) btn.title = moeglichkeit.reason;
+  btn.addEventListener('click', onClick);
+  parent.appendChild(btn);
+  if (!moeglichkeit.enabled && moeglichkeit.reason) {
+    const reason = el('p', 'ek-sheet-reason', `${testId}-reason`);
+    reason.textContent = moeglichkeit.reason;
+    parent.appendChild(reason);
+  }
+}
+
+function renderDiplomatie(): void {
+  diplomacyBody.replaceChildren();
+  const gameState = state;
+  const nation = playerNation();
+  if (!gameState || !nation || !humanNationId) return;
+  if (diplomatieZielId) {
+    renderDiplomatieDetail(gameState, nation, diplomatieZielId);
+  } else {
+    renderDiplomatieListe(gameState, nation);
+  }
+}
+
+function renderDiplomatieListe(gameState: GameState, nation: NationState): void {
+  const kopf = el('p', 'ek-sheet-note', 'ek-diplo-hint');
+  kopf.textContent = `Politik-Macht: ${formatNumber(nation.politicalPower)}. Wähle ein Land für Krieg, Frieden oder Bündnis.`;
+  diplomacyBody.appendChild(kopf);
+  if (!humanNationId) return;
+  for (const eintrag of diplomatieListe(gameState, humanNationId)) {
+    const row = el('button', 'ek-diplo-row', `ek-diplo-${eintrag.landId}`);
+    row.type = 'button';
+    row.disabled = eintrag.ausgeschieden;
+    const dot = el('span', 'ek-diplo-dot');
+    dot.style.background = nationColors[eintrag.landId] ?? eintrag.color;
+    const text = el('span', 'ek-diplo-text');
+    const name = el('strong', 'ek-diplo-name');
+    name.textContent = eintrag.name;
+    const meta = el('span', 'ek-diplo-meta');
+    const kiText = kiStufeText(kiAnzeigen[eintrag.landId]);
+    meta.textContent = eintrag.ausgeschieden
+      ? 'Ausgeschieden'
+      : `${statusName(eintrag.status)} · Vertrauen ${eintrag.trust}${kiText ? ` · ${kiText}` : ''}`;
+    text.append(name, meta);
+    const badge = el('span', `ek-status ek-status--${eintrag.status}`, `ek-diplo-status-${eintrag.landId}`);
+    badge.textContent = eintrag.ausgeschieden ? 'Aus' : statusName(eintrag.status);
+    row.append(dot, text, badge);
+    row.addEventListener('click', () => {
+      diplomatieZielId = eintrag.landId;
+      renderDiplomatie();
+      diplomacyBody.scrollTop = 0;
+    });
+    diplomacyBody.appendChild(row);
+  }
+}
+
+function renderDiplomatieDetail(gameState: GameState, _nation: NationState, zielId: string): void {
+  if (!humanNationId) return;
+  const eigeneNationId: string = humanNationId;
+  const info = diplomatieFuerLand(gameState, eigeneNationId, zielId);
+
+  const back = el('button', 'ek-sheet-btn ek-sheet-btn--ghost', 'ek-diplo-back');
+  back.type = 'button';
+  back.textContent = '← Alle Länder';
+  back.addEventListener('click', () => {
+    diplomatieZielId = null;
+    renderDiplomatie();
+    diplomacyBody.scrollTop = 0;
+  });
+  diplomacyBody.appendChild(back);
+
+  const head = el('div', 'ek-diplo-detail-head');
+  const dot = el('span', 'ek-diplo-dot');
+  dot.style.background = nationColors[zielId] ?? info.color;
+  const headText = el('div', 'ek-diplo-text');
+  const name = el('h3', 'ek-diplo-detail-name', 'ek-diplo-detail-name');
+  name.textContent = info.name;
+  const meta = el('p', 'ek-sheet-note', 'ek-diplo-detail-meta');
+  const kiText = kiStufeText(kiAnzeigen[zielId]);
+  meta.textContent = info.ausgeschieden
+    ? 'Ausgeschieden'
+    : `${statusName(info.status)} · Vertrauen ${info.trust}${kiText ? ` · ${kiText}` : ''}`;
+  headText.append(name, meta);
+  const badge = el('span', `ek-status ek-status--${info.status}`, 'ek-diplo-detail-status');
+  badge.textContent = statusName(info.status);
+  head.append(dot, headText, badge);
+  diplomacyBody.appendChild(head);
+
+  // Krieg
+  const kriegTitel = el('p', 'ek-panel-section-title');
+  kriegTitel.textContent = 'Krieg';
+  diplomacyBody.appendChild(kriegTitel);
+  sheetAction(diplomacyBody, 'Krieg erklären (30 Macht)', 'ek-diplo-declare-war', info.krieg, false, () =>
+    doCommand(kriegBefehl(zielId), `Krieg gegen ${info.name} erklärt.`),
+  );
+
+  // Frieden
+  const friedenTitel = el('p', 'ek-panel-section-title');
+  friedenTitel.textContent = 'Frieden';
+  diplomacyBody.appendChild(friedenTitel);
+  if (info.frieden.eingehendesAngebot) {
+    const angebot = info.frieden.eingehendesAngebot;
+    const note = el('p', 'ek-sheet-note ek-sheet-note--wichtig', 'ek-diplo-peace-incoming');
+    const betrag = reparationsBetrag(gameState, zielId, angebot.reparationsPct);
+    note.textContent = `${info.name} bietet Frieden an: ${angebot.reparationsPct} % Reparationen (${formatNumber(betrag)} Geld von ${info.name}).`;
+    diplomacyBody.appendChild(note);
+    const antwort = el('div', 'ek-btn-reihe');
+    sheetAction(antwort, 'Frieden annehmen', 'ek-diplo-peace-accept', info.frieden.annehmen, true, () =>
+      doCommand(friedenAntwortBefehl(zielId, true), `Frieden mit ${info.name} geschlossen.`),
+    );
+    sheetAction(antwort, 'Ablehnen', 'ek-diplo-peace-reject', info.frieden.ablehnen, false, () =>
+      doCommand(friedenAntwortBefehl(zielId, false), `Friedensangebot von ${info.name} abgelehnt.`),
+    );
+    diplomacyBody.appendChild(antwort);
+  }
+  if (info.frieden.eigenesAngebot) {
+    const eigen = el('p', 'ek-sheet-note', 'ek-diplo-peace-outgoing');
+    eigen.textContent = `Dein Friedensangebot läuft: ${info.frieden.eigenesAngebot.reparationsPct} % Reparationen (bis Tick ${info.frieden.eigenesAngebot.expiresTick}).`;
+    diplomacyBody.appendChild(eigen);
+  }
+
+  const reglerWrap = el('div', 'ek-regler-wrap');
+  const pctStart = Math.max(0, Math.min(MAX_REPARATIONS_PCT, Math.round(friedensRegler[zielId] ?? 0)));
+  const reglerLabel = el('label', 'ek-regler-label');
+  reglerLabel.setAttribute('for', 'ek-frieden-regler');
+  reglerLabel.textContent = `Reparationen: ${pctStart} % (${formatNumber(reparationsBetrag(gameState, eigeneNationId, pctStart))} Geld)`;
+  const regler = el('input', 'ek-regler', 'ek-diplo-reparations');
+  regler.type = 'range';
+  regler.id = 'ek-frieden-regler';
+  regler.min = '0';
+  regler.max = String(MAX_REPARATIONS_PCT);
+  regler.step = '1';
+  regler.value = String(pctStart);
+  regler.disabled = !info.frieden.imKrieg;
+  regler.setAttribute('aria-label', 'Reparationen in Prozent');
+  reglerWrap.append(reglerLabel, regler);
+  diplomacyBody.appendChild(reglerWrap);
+
+  const angebotBtn = el('button', 'ek-sheet-btn', 'ek-diplo-peace-offer');
+  angebotBtn.type = 'button';
+  angebotBtn.textContent = `Frieden anbieten (${pctStart} %, 10 Macht)`;
+  const angebotGrund = el('p', 'ek-sheet-reason', 'ek-diplo-peace-offer-reason');
+  const syncAngebot = (): void => {
+    const pct = Math.max(0, Math.min(MAX_REPARATIONS_PCT, Number(regler.value) || 0));
+    friedensRegler[zielId] = pct;
+    reglerLabel.textContent = `Reparationen: ${pct} % (${formatNumber(reparationsBetrag(gameState, eigeneNationId, pct))} Geld)`;
+    angebotBtn.textContent = `Frieden anbieten (${pct} %, 10 Macht)`;
+    const moeglich = friedenMoeglichkeit(gameState, eigeneNationId, zielId, pct);
+    angebotBtn.disabled = !moeglich.enabled;
+    angebotBtn.title = moeglich.reason ?? '';
+    angebotGrund.textContent = moeglich.enabled ? '' : moeglich.reason ?? '';
+    angebotGrund.hidden = moeglich.enabled;
+  };
+  regler.addEventListener('input', syncAngebot);
+  angebotBtn.addEventListener('click', () => {
+    const pct = friedensRegler[zielId] ?? 0;
+    const moeglich = friedenMoeglichkeit(gameState, eigeneNationId, zielId, pct);
+    if (!moeglich.enabled) return;
+    doCommand(friedensBefehl(zielId, pct), `Frieden angeboten: ${pct} % Reparationen.`);
+  });
+  diplomacyBody.append(angebotBtn, angebotGrund);
+  syncAngebot();
+
+  // Bündnis
+  const buendnisTitel = el('p', 'ek-panel-section-title');
+  buendnisTitel.textContent = 'Bündnis';
+  diplomacyBody.appendChild(buendnisTitel);
+  if (info.buendnis.angebotVomGegenueber) {
+    const antwort = el('div', 'ek-btn-reihe');
+    sheetAction(antwort, 'Bündnis annehmen', 'ek-diplo-alliance-accept', info.buendnis.annehmen, true, () =>
+      doCommand(buendnisAntwortBefehl(zielId, true), `Bündnis mit ${info.name} geschlossen.`),
+    );
+    sheetAction(antwort, 'Bündnis ablehnen', 'ek-diplo-alliance-reject', info.buendnis.ablehnen, false, () =>
+      doCommand(buendnisAntwortBefehl(zielId, false), `Bündnisangebot von ${info.name} abgelehnt.`),
+    );
+    diplomacyBody.appendChild(antwort);
+  }
+  sheetAction(diplomacyBody, 'Bündnis anbieten (15 Macht)', 'ek-diplo-alliance-offer', info.buendnis, false, () =>
+    doCommand(buendnisBefehl(zielId), `Bündnis mit ${info.name} angeboten.`),
+  );
+}
+
+function renderForschung(): void {
+  researchBody.replaceChildren();
+  const gameState = state;
+  const nation = playerNation();
+  if (!gameState || !nation) return;
+  const lage = forschungsLage(gameState, nation.id);
+  const kopf = el('p', 'ek-sheet-note', 'ek-research-hint');
+  kopf.textContent = `Geld: ${formatNumber(nation.money)}. Es läuft immer nur eine Forschung.`;
+  researchBody.appendChild(kopf);
+
+  if (lage.laufend) {
+    const box = el('div', 'ek-tech-card ek-tech-card--aktiv', 'ek-research-current');
+    const head = el('div', 'ek-tech-head');
+    const name = el('strong', 'ek-tech-name');
+    name.textContent = `Läuft: ${lage.laufend.name}`;
+    const rest = el('span', 'ek-tech-status', 'ek-research-remaining');
+    rest.textContent = `noch ${lage.laufend.ticksLeft} ${lage.laufend.ticksLeft === 1 ? 'Tag' : 'Tage'}`;
+    head.append(name, rest);
+    const bar = el('div', 'ek-progress');
+    const fill = el('div', 'ek-progress-bar');
+    fill.style.width = `${lage.laufend.prozent}%`;
+    bar.appendChild(fill);
+    const desc = el('p', 'ek-tech-desc');
+    desc.textContent = `${lage.laufend.beschreibung} · ${lage.laufend.prozent} %`;
+    box.append(head, bar, desc);
+    researchBody.appendChild(box);
+  } else {
+    const idle = el('p', 'ek-sheet-note', 'ek-research-idle');
+    idle.textContent = 'Keine Forschung aktiv. Starte unten eine Technik.';
+    researchBody.appendChild(idle);
+  }
+
+  if (lage.erforscht.length > 0) {
+    const done = el('p', 'ek-sheet-note', 'ek-research-done');
+    done.textContent = `Erforscht: ${lage.erforscht.join(', ')}`;
+    researchBody.appendChild(done);
+  }
+
+  const liste = el('div', 'ek-tech-liste', 'ek-research-list');
+  for (const tech of lage.techniken) {
+    const card = el(
+      'div',
+      `ek-tech-card${tech.erforscht ? ' ek-tech-card--done' : ''}${tech.laeuft ? ' ek-tech-card--aktiv' : ''}`.trim(),
+      `ek-tech-${tech.techId}`,
+    );
+    const head = el('div', 'ek-tech-head');
+    const name = el('strong', 'ek-tech-name');
+    name.textContent = tech.name;
+    const status = el('span', 'ek-tech-status');
+    status.textContent = tech.erforscht ? 'Erforscht' : tech.laeuft ? 'Läuft' : `${tech.ticks} Tage`;
+    head.append(name, status);
+    const desc = el('p', 'ek-tech-desc');
+    desc.textContent = tech.description;
+    const cost = el('p', 'ek-tech-cost');
+    cost.textContent = `${tech.cost} Geld`;
+    card.append(head, desc, cost);
+    if (!tech.erforscht && !tech.laeuft) {
+      const btn = el('button', 'ek-sheet-btn ek-sheet-btn--primary ek-tech-btn', `ek-research-start-${tech.techId}`);
+      btn.type = 'button';
+      btn.textContent = 'Forschung starten';
+      btn.disabled = !tech.enabled;
+      if (tech.reason) btn.title = tech.reason;
+      btn.addEventListener('click', () => doCommand(forschungsBefehl(tech.techId), `Forschung ${tech.name} gestartet.`));
+      card.appendChild(btn);
+      if (!tech.enabled && tech.reason) {
+        const reason = el('p', 'ek-sheet-reason');
+        reason.textContent = tech.reason;
+        card.appendChild(reason);
+      }
+    }
+    liste.appendChild(card);
+  }
+  researchBody.appendChild(liste);
+}
 
 // --- Knöpfe ------------------------------------------------------------------
 function zoomByButton(factor: number): void {
@@ -1108,6 +1678,16 @@ function togglePause(): void {
 
 $('ek-new-game-btn').addEventListener('click', showSelectScreen);
 continueBtn.addEventListener('click', continueGame);
+diplomacyBtn.addEventListener('click', () => {
+  if (overlay === 'diplomatie') closeOverlay();
+  else openOverlay('diplomatie');
+});
+researchBtn.addEventListener('click', () => {
+  if (overlay === 'forschung') closeOverlay();
+  else openOverlay('forschung');
+});
+$('ek-diplomatie-close').addEventListener('click', closeOverlay);
+$('ek-forschung-close').addEventListener('click', closeOverlay);
 modeBtn.addEventListener('click', () => {
   if (walkMode) leaveWalk();
   else enterWalk();
@@ -1161,5 +1741,6 @@ if (initialLoad.status === 'ok') {
   saveHint.textContent = 'Ein alter oder beschädigter Spielstand wurde verworfen.';
 }
 updateContinueButton();
+renderSchwierigkeit();
 renderViewPanel();
 refreshSize(false);
