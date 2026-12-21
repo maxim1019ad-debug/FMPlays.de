@@ -127,10 +127,31 @@
 
 .wg-shop-panel__foot {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 8px;
   margin-top: 10px;
+}
+
+/* Waffenkammer-Knopf im Waffenladen (ab v9.12), Touch-freundlich. */
+.wg-shop-armory {
+  appearance: none;
+  min-height: 44px;
+  padding: 6px 14px;
+  border-radius: 10px;
+  border: 1px solid rgba(125, 255, 178, 0.55);
+  background: rgba(125, 255, 178, 0.14);
+  color: #eafff3;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.wg-shop-armory[hidden] {
+  display: none;
 }
 
 .wg-shop-panel__tip {

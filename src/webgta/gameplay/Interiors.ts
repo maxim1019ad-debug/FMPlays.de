@@ -6,17 +6,24 @@ import type { WebGtaEvents } from '../core/events';
 import type { InputManager } from '../core/InputManager';
 import { boxFromCenter, type WorldBox } from '../player/collision';
 import type { PlayerModule } from '../player/PlayerModule';
-import { isGun } from '../player/playerConfig';
+import { WEAPONS, isGun } from '../player/playerConfig';
+import { effectivePenetration } from '../player/equipment';
 import type { DamageTarget } from '../player/targets';
 import {
+  RANGE_EXERCISES,
+  RANGE_EXERCISE_ORDER,
   applyRangeResult,
+  bestRangeTimeFor,
   countRangeHit,
   countRangeShot,
   finishShootingRange,
   formatRangeAccuracy,
   formatRangeTime,
+  rangeExerciseNeedsAmmo,
+  rangeHitQualifies,
   startShootingRange,
   updateShootingRange,
+  type RangeExerciseId,
   type ShootingRangeState,
 } from '../player/shootingRange';
 import type { SaveManager } from '../save/SaveManager';
@@ -199,6 +206,10 @@ export interface InteriorsOptions {
   getTrophies?: () => readonly string[];
   /** Bankfiliale (ab v9.9): Schalter öffnet die Handy-App „Bank“. */
   onBankCounter?: () => void;
+  /** Waffenkammer zu Hause (ab v9.12): öffnet das Anpassen/Ausrüsten/Verkaufen-Panel. */
+  openArmory?: () => void;
+  /** true, solange die Waffenkammer offen ist (blockt E-Aktionen). */
+  isArmoryOpen?: () => boolean;
 }
 
 interface RoomPalette {
@@ -1732,7 +1743,18 @@ export class Interiors {
   private nearDart = false;
   private nearRange = false;
   /** Schießstand-Scheiben (nur drinnen in Ammu-Neon registriert). */
-  private rangeTargets: Array<{ target: DamageTarget; mesh: THREE.Mesh; timer: number; unregister: () => void }> = [];
+  private rangeTargets: Array<{
+    target: DamageTarget;
+    mesh: THREE.Mesh;
+    timer: number;
+    baseX: number;
+    pulse: number;
+    unregister: () => void;
+  }> = [];
+  private rangeScale = 1;
+  private rangeQualWarned = false;
+  private readonly rangeMenuEl: HTMLDivElement;
+  private readonly rangeMenuBtn: HTMLButtonElement;
   /** Laufende Schießstand-Übung (Ziele, Zeit, Trefferquote, Belohnung, Bestzeit). */
   private rangeState: ShootingRangeState | null = null;
   private rangeShotUnsub: (() => void) | null = null;
@@ -1910,7 +1932,16 @@ export class Interiors {
     this.rangeAgainBtn.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
-      this.startRangeExercise();
+      this.startRangeExercise(this.rangeState?.exercise ?? 'precision');
+    });
+    this.rangeMenuBtn = document.createElement('button');
+    this.rangeMenuBtn.type = 'button';
+    this.rangeMenuBtn.className = 'wg-range__menu-btn';
+    this.rangeMenuBtn.textContent = 'Übung wählen';
+    this.rangeMenuBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.openRangeMenu();
     });
     const rangeCloseBtn = document.createElement('button');
     rangeCloseBtn.type = 'button';
@@ -1921,15 +1952,20 @@ export class Interiors {
       event.stopPropagation();
       this.closeRangePanel();
     });
-    this.rangeActionsEl.append(this.rangeAgainBtn, rangeCloseBtn);
-    this.rangeEl.append(this.rangeTitleEl, this.rangeStatsEl, this.rangeResultEl, this.rangeActionsEl);
+    this.rangeActionsEl.append(this.rangeAgainBtn, this.rangeMenuBtn, rangeCloseBtn);
+    this.rangeMenuEl = document.createElement('div');
+    this.rangeMenuEl.className = 'wg-range__menu-list';
+    this.rangeMenuEl.hidden = true;
+    this.rangeEl.append(this.rangeTitleEl, this.rangeMenuEl, this.rangeStatsEl, this.rangeResultEl, this.rangeActionsEl);
     options.root.appendChild(this.rangeEl);
     // Schüsse zählen, solange die Übung läuft und der Spieler in Ammu-Neon ist.
     this.rangeShotUnsub = options.bus.on('onWeaponFire', ({ weaponId }) => {
-      if (!this.rangeState || this.rangeState.finished) return;
+      const state = this.rangeState;
+      if (!state || state.finished) return;
       if (this.currentDef?.id !== 'ammuNeon') return;
-      if (!isGun(weaponId)) return;
-      countRangeShot(this.rangeState);
+      const meleeSwing = (state.exercise ?? 'precision') === 'melee' && WEAPONS[weaponId]?.kind === 'melee';
+      if (!isGun(weaponId) && !meleeSwing) return;
+      countRangeShot(state);
       this.updateRangeHud();
     });
 
@@ -2002,7 +2038,7 @@ export class Interiors {
     this.lockerEl = document.createElement('div');
     this.lockerEl.className = 'wg-safehouse-panel wg-safehouse-locker';
     this.lockerEl.hidden = true;
-    this.lockerEl.innerHTML = `
+          this.lockerEl.innerHTML = `
       <div class="wg-safehouse-panel__head">
         <div class="wg-safehouse-panel__title">Waffenschrank</div>
         <button type="button" class="wg-safehouse-close" aria-label="Schließen">×</button>
@@ -2010,6 +2046,7 @@ export class Interiors {
       <div class="wg-safehouse-panel__sub">Waffe wählen oder Deko wechseln</div>
       <div class="wg-safehouse-weapons"></div>
       <div class="wg-safehouse-outfits"></div>
+      <button type="button" class="wg-safehouse-armory">Waffenkammer öffnen (anbauen, ausrüsten, verkaufen)</button>
       <button type="button" class="wg-safehouse-deco">Deko wechseln</button>
       <p class="wg-safehouse-panel__msg"></p>`;
     options.root.appendChild(this.lockerEl);
@@ -2018,6 +2055,11 @@ export class Interiors {
     this.lockerDecoBtn = this.lockerEl.querySelector<HTMLButtonElement>('.wg-safehouse-deco')!;
     this.lockerCloseBtn = this.lockerEl.querySelector<HTMLButtonElement>('.wg-safehouse-close')!;
     this.lockerMsgEl = this.lockerEl.querySelector<HTMLParagraphElement>('.wg-safehouse-panel__msg')!;
+    this.lockerEl.querySelector<HTMLButtonElement>('.wg-safehouse-armory')?.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      this.opts.openArmory?.();
+    });
     this.lockerCloseBtn.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
@@ -2778,8 +2820,8 @@ export class Interiors {
               ? 'Übung abbrechen'
               : 'E: Übung abbrechen'
             : touch
-              ? 'Schießstand-Übung (8 Treffer, 30 s)'
-              : 'E: Schießstand-Übung (8 Treffer in 30 s)',
+              ? 'Schießstand (5 Übungen: Präzision, Tempo, Bewegung, Durchschlag, Nahkampf)'
+              : 'E: Schießstand (5 Übungen mit Bestzeiten)',
         );
       } else if (this.nearExit) {
         this.showHint(touch ? 'Verlassen' : 'E: Verlassen');
@@ -2795,7 +2837,7 @@ export class Interiors {
           this.buyAmmoMachine();
         } else if (this.nearRange) {
           if (this.rangeState && !this.rangeState.finished) this.abortRangeExercise();
-          else this.startRangeExercise();
+          else this.openRangeMenu();
         } else if (this.nearExit) {
           this.leave();
         } else if (this.nearInteriorNpc) {
@@ -2877,17 +2919,41 @@ export class Interiors {
         onDamage: () => {
           const slot = this.rangeTargets.find((r) => r.target === target);
           if (!slot) return;
-          slot.timer = 1.6;
-          entry.mesh.scale.set(1.22, 1.22, 1);
-          if (this.rangeState && !this.rangeState.finished && this.currentDef?.id === 'ammuNeon') {
-            countRangeHit(this.rangeState);
+          const state = this.rangeState;
+          const active = state !== null && !state.finished && this.currentDef?.id === 'ammuNeon';
+          if (active) {
+            const combat = this.opts.player.combat;
+            const weaponId = combat.weaponId;
+            const weapon = WEAPONS[weaponId];
+            const penetration = effectivePenetration(weapon, combat.getLoadout());
+            const exerciseId = state.exercise ?? 'precision';
+            if (!rangeHitQualifies(exerciseId, { kind: weapon.kind, penetration })) {
+              if (!this.rangeQualWarned) {
+                this.rangeQualWarned = true;
+                this.opts.bus.emit('onNotification', {
+                  text:
+                    exerciseId === 'penetration'
+                      ? 'Panzerplatte getroffen – nur großes Kaliber (z. B. Sturmgewehr, Scharfschütze, Revolver) durchschlägt'
+                      : 'Nur Nahkampfwaffen zählen bei „Nahkampf“',
+                  tone: 'warning',
+                  durationMs: 1800,
+                });
+              }
+              return;
+            }
+            slot.timer = RANGE_EXERCISES[exerciseId].respawnSec;
+            slot.pulse = 1;
+            countRangeHit(state);
             this.updateRangeHud();
-            if (this.rangeState.finished) this.finishRangeExercise();
+            if (state.finished) this.finishRangeExercise();
+            return;
           }
+          slot.timer = 1.6;
+          slot.pulse = 1;
         },
       };
       const unregister = this.opts.player.targets.register(target);
-      this.rangeTargets.push({ target, mesh: entry.mesh, timer: 0, unregister });
+      this.rangeTargets.push({ target, mesh: entry.mesh, timer: 0, baseX: entry.def.x, pulse: 0, unregister });
     }
   }
 
@@ -2896,15 +2962,45 @@ export class Interiors {
       slot.unregister();
       slot.mesh.visible = true;
       slot.mesh.scale.set(1, 1, 1);
+      slot.mesh.position.x = slot.baseX;
+      slot.target.center.x = slot.baseX;
     }
     this.rangeTargets.length = 0;
   }
 
-  private updateRangeTargets(step: number): void {
+  /** Setzt Scheiben für eine Übung zurück (Größe, Position, Leben). */
+  private resetRangeTargets(exercise?: RangeExerciseId): void {
+    this.rangeScale = exercise ? RANGE_EXERCISES[exercise].targetScale : 1;
     for (const slot of this.rangeTargets) {
-      if (slot.mesh.scale.x > 1.001) {
-        const s = Math.max(1, slot.mesh.scale.x - step * 3);
-        slot.mesh.scale.set(s, s, 1);
+      slot.target.alive = true;
+      slot.target.health = slot.target.maxHealth;
+      slot.mesh.visible = true;
+      slot.timer = 0;
+      slot.pulse = 0;
+      slot.mesh.scale.set(this.rangeScale, this.rangeScale, 1);
+      slot.mesh.position.x = slot.baseX;
+      slot.target.center.x = slot.baseX;
+    }
+  }
+
+  private updateRangeTargets(step: number): void {
+    const state = this.rangeState;
+    const activeExercise = state && !state.finished ? RANGE_EXERCISES[state.exercise ?? 'precision'] : null;
+    for (let i = 0; i < this.rangeTargets.length; i += 1) {
+      const slot = this.rangeTargets[i]!;
+      if (slot.pulse > 0) {
+        slot.pulse = Math.max(0, slot.pulse - step * 3);
+      }
+      const s = (1 + 0.22 * slot.pulse) * this.rangeScale;
+      slot.mesh.scale.set(s, s, 1);
+      // Bewegliche Ziele fahren seitlich hin und her.
+      const targetX =
+        activeExercise && activeExercise.moveAmplitude > 0 && state
+          ? slot.baseX + Math.sin((state.elapsed + i * 0.7) * activeExercise.moveSpeed) * activeExercise.moveAmplitude
+          : slot.baseX;
+      if (Math.abs(slot.mesh.position.x - targetX) > 0.001) {
+        slot.mesh.position.x = targetX;
+        slot.target.center.x = targetX;
       }
       if (!slot.target.alive) {
         slot.timer -= step;
@@ -2928,10 +3024,52 @@ export class Interiors {
     return false;
   }
 
-  /** Schießstand-Übung in Ammu-Neon starten (8 Treffer in 30 s). */
-  private startRangeExercise(): void {
+  /** Öffnet die Übungsauswahl am Schießstand (fünf Übungen mit Bestzeiten). */
+  private openRangeMenu(): void {
     if (this.currentDef?.id !== 'ammuNeon') return;
-    if (!this.hasRangeAmmo()) {
+    this.rangeState = null;
+    this.rangeResultEl.textContent = '';
+    this.rangeStatsEl.textContent = '';
+    this.rangeTitleEl.textContent = 'Schießstand · Übung wählen';
+    this.rangeActionsEl.hidden = true;
+    this.rangeMenuEl.hidden = false;
+    this.rangeEl.hidden = false;
+    this.rangeDomKey = '';
+    this.resetRangeTargets();
+    this.renderRangeMenu();
+    this.opts.audio.playUiClick(660);
+  }
+
+  private renderRangeMenu(): void {
+    const save = this.opts.save.state.shootingRange;
+    const fragment = document.createDocumentFragment();
+    for (const id of RANGE_EXERCISE_ORDER) {
+      const def = RANGE_EXERCISES[id];
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'wg-range__exercise';
+      btn.dataset.exercise = id;
+      const name = document.createElement('strong');
+      name.textContent = def.name;
+      const desc = document.createElement('span');
+      desc.textContent = def.description;
+      const best = document.createElement('small');
+      best.textContent = `Bestzeit: ${formatRangeTime(bestRangeTimeFor(save, id))}`;
+      btn.append(name, desc, best);
+      btn.addEventListener('click', (event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        this.startRangeExercise(id);
+      });
+      fragment.appendChild(btn);
+    }
+    this.rangeMenuEl.replaceChildren(fragment);
+  }
+
+  /** Schießstand-Übung in Ammu-Neon starten (Standard: Präzision, 8 Treffer in 30 s). */
+  private startRangeExercise(exercise: RangeExerciseId = 'precision'): void {
+    if (this.currentDef?.id !== 'ammuNeon') return;
+    if (rangeExerciseNeedsAmmo(exercise) && !this.hasRangeAmmo()) {
       this.opts.bus.emit('onNotification', {
         text: 'Keine Munition – Waffe und Munition zuerst an der Theke kaufen',
         tone: 'warning',
@@ -2940,13 +3078,11 @@ export class Interiors {
       this.opts.audio.playUiClick(180);
       return;
     }
-    for (const slot of this.rangeTargets) {
-      slot.target.alive = true;
-      slot.target.health = slot.target.maxHealth;
-      slot.mesh.visible = true;
-      slot.timer = 0;
-    }
-    this.rangeState = startShootingRange();
+    this.resetRangeTargets(exercise);
+    this.rangeQualWarned = false;
+    this.rangeState = startShootingRange(exercise);
+    this.rangeTitleEl.textContent = `Schießstand · ${RANGE_EXERCISES[exercise].name}`;
+    this.rangeMenuEl.hidden = true;
     this.rangeResultEl.textContent = '';
     this.rangeActionsEl.hidden = true;
     this.rangeEl.hidden = false;
@@ -2964,16 +3100,21 @@ export class Interiors {
   private closeRangePanel(): void {
     this.rangeState = null;
     this.rangeEl.hidden = true;
+    this.rangeMenuEl.hidden = true;
     this.rangeDomKey = '';
+    this.resetRangeTargets();
   }
 
   private updateRangeHud(): void {
     const state = this.rangeState;
     if (!state || this.rangeEl.hidden) return;
-    const best = this.opts.save.state.shootingRange.bestTimeSec;
-    const key = `${Math.ceil(state.timeLeft)}|${state.hits}|${state.shots}|${state.finished ? 1 : 0}|${best ?? '-'}`;
+    const exerciseId = state.exercise ?? 'precision';
+    const exercise = RANGE_EXERCISES[exerciseId] ?? RANGE_EXERCISES.precision;
+    const best = bestRangeTimeFor(this.opts.save.state.shootingRange, exerciseId);
+    const key = `${exerciseId}|${Math.ceil(state.timeLeft)}|${state.hits}|${state.shots}|${state.finished ? 1 : 0}|${best ?? '-'}`;
     if (key === this.rangeDomKey) return;
     this.rangeDomKey = key;
+    this.rangeTitleEl.textContent = `Schießstand · ${exercise.name}`;
     this.rangeStatsEl.innerHTML =
       `<span>Zeit <b class="wg-range__time">${Math.ceil(state.timeLeft)} s</b></span>` +
       `<span>Treffer <b>${state.hits}/${state.hitsNeeded}</b></span>` +
@@ -3009,7 +3150,7 @@ export class Interiors {
       ? `Geschafft in ${formatRangeTime(state.finishTimeSec)} · +${result.cash} $${result.newBest ? ' · Neue Bestzeit!' : ''}`
       : `Nicht geschafft · Quote ${formatRangeAccuracy(state.accuracy)}${result.cash > 0 ? ` · Trostprämie +${result.cash} $` : ''}`;
     this.rangeActionsEl.hidden = false;
-    this.rangeAgainBtn.disabled = !this.hasRangeAmmo();
+    this.rangeAgainBtn.disabled = rangeExerciseNeedsAmmo(state.exercise ?? 'precision') && !this.hasRangeAmmo();
     this.rangeDomKey = '';
     this.updateRangeHud();
     this.opts.audio.playPickup();
@@ -3197,6 +3338,7 @@ export class Interiors {
       this.opts.flightSchool?.isPanelOpen === true ||
       this.opts.minigames?.isOpen === true ||
       this.opts.appearance?.isPanelOpen === true ||
+      this.opts.isArmoryOpen?.() === true ||
       this.furniturePanelOpen
     );
   }
@@ -3288,7 +3430,7 @@ export class Interiors {
     }
 
     if (this.nearSafehouseLocker) {
-      this.showHint(touch ? 'Waffenschrank' : 'E: Waffenschrank (Waffe wechseln, Deko)');
+      this.showHint(touch ? 'Waffenschrank · Waffenkammer' : 'E: Waffenschrank (Waffenkammer: anbauen, ausrüsten, verkaufen)');
     } else if (this.nearSafehouseWardrobe) {
       this.showHint(touch ? 'Kleiderschrank · Outfit' : 'E: Kleiderschrank/Ankleide (Outfit wechseln)');
     } else if (this.nearSafehouseBed) {
@@ -4351,7 +4493,7 @@ export class Interiors {
     if (subEl) {
       subEl.textContent =
         mode === 'weapons'
-          ? 'Waffe wechseln (nur hier) · Deko'
+          ? 'Waffe wechseln · Waffenkammer für Anbauteile, Plätze und Verkauf'
           : 'Outfit wechseln an Kleiderschrank oder Ankleide';
     }
     this.renderLockerPanel(built);
@@ -5089,9 +5231,9 @@ export class Interiors {
   }
 
   /** Debug: Schießstand-Übung in Ammu-Neon starten (für Browser-Tests). */
-  debugStartRange(): boolean {
+  debugStartRange(exercise: RangeExerciseId = 'precision'): boolean {
     if (this.currentDef?.id !== 'ammuNeon') return false;
-    this.startRangeExercise();
+    this.startRangeExercise(exercise);
     return this.rangeState !== null && this.rangeState.active;
   }
 

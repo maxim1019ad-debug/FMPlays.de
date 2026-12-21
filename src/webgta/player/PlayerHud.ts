@@ -174,6 +174,7 @@ export class PlayerHud {
       this.crosshair.style.setProperty('--wg-ch-gap', `${(6 + spread * 4).toFixed(1)}px`);
     }
     this.crosshair.classList.toggle('is-aiming', weapon.aiming);
+    this.crosshair.classList.toggle('is-scoped', weapon.scoped === true);
     this.crosshair.classList.toggle('is-hidden', dead);
 
     if (this.hitTimer > 0) {

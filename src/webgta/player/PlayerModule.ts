@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { AudioEngine } from '../core/AudioEngine';
 import type { EventBus } from '../core/EventBus';
-import type { WebGtaEvents } from '../core/events';
+import type { WebGtaEvents, WeaponId } from '../core/events';
 import type { InputManager } from '../core/InputManager';
 import { combinePlayerMove } from '../core/analogInput';
 import { lookSensitivityFactor, type CrouchMode, type LookSensitivity } from '../save/SaveManager';
@@ -21,7 +21,16 @@ import { RagdollMotion } from './Survival';
 import { PlayerHud } from './PlayerHud';
 import { PlayerRig } from './PlayerRig';
 import { PLAYER_START, PLAYER_TUNING, WEAPONS, isGun, isThrowable } from './playerConfig';
-import { armorCapacity, emptyLoadout, hasEquipment, mitigateIncomingDamage, type EquipmentId, type Loadout } from './equipment';
+import {
+  armorCapacity,
+  effectiveAimAssistMultiplier,
+  emptyLoadout,
+  hasCamo,
+  hasEquipment,
+  mitigateIncomingDamage,
+  type EquipmentId,
+  type Loadout,
+} from './equipment';
 import { TargetRegistry } from './targets';
 import { ThirdPersonCamera } from './ThirdPersonCamera';
 import { Throwables } from './Throwables';
@@ -401,6 +410,32 @@ export class PlayerModule {
     if (!hasEquipment(this.getLoadout(), 'nightVision')) this.nvOverride = null;
   }
 
+  /** Zwei Waffenplätze aus der Waffenkammer an das Kampfsystem geben. */
+  setWeaponSlots(slots: readonly (WeaponId | null)[]): void {
+    this.combat.setWeaponSlots(slots);
+  }
+
+  private camoKey = '';
+  private camoIds: WeaponId[] = [];
+
+  /** Waffen mit Tarnfarbe (nur Optik) für das Spieler-Rig; zwischengespeichert. */
+  private camoWeaponsForRig(): readonly WeaponId[] {
+    const upgrades = this.combat.getLoadout().upgrades;
+    let key = '';
+    const ids: WeaponId[] = [];
+    for (const id of Object.keys(upgrades) as WeaponId[]) {
+      if (hasCamo({ equipment: [], upgrades }, id)) {
+        key += `${id},`;
+        ids.push(id);
+      }
+    }
+    if (key !== this.camoKey) {
+      this.camoKey = key;
+      this.camoIds = ids;
+    }
+    return this.camoIds;
+  }
+
   getLoadout(): Loadout {
     return { ...emptyLoadout(), equipment: this.equipment };
   }
@@ -709,6 +744,7 @@ export class PlayerModule {
       sprinting: this.controller.sprinting,
       aiming: this.controller.aiming,
       heldWeapon: this.combat.weaponId,
+      camoWeapons: this.camoWeaponsForRig(),
       vy: this.controller.velocity.y,
       lookPitch: this.camera.pitch,
       dead: this.controller.dead,
@@ -787,6 +823,13 @@ export class PlayerModule {
       this.throwables.smokeBlocksLine(this.eye.x, this.eye.z, aimAssist.point.x, aimAssist.point.z)
     ) {
       aimAssist = null;
+    }
+    // Visier-Anbauteil: beim Zielen 25 % stärkere Zielhilfe (klar sichtbares Zielbild im HUD).
+    if (aimAssist && this.controller.aiming) {
+      const scopeMul = effectiveAimAssistMultiplier(this.combat.weaponId, this.combat.getLoadout());
+      if (scopeMul !== 1) {
+        aimAssist = { ...aimAssist, strength: Math.min(1, aimAssist.strength * scopeMul) };
+      }
     }
     // Auf Touch zieht die Kamera leicht mit, solange der Spieler nicht selbst wischt.
     if (

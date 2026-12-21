@@ -11,6 +11,8 @@ export interface RigAnimState {
   sprinting: boolean;
   aiming: boolean;
   heldWeapon: WeaponId;
+  /** Waffen mit Tarnfarbe (nur Optik, ab v9.12). */
+  camoWeapons?: readonly WeaponId[];
   /** Vertikale Geschwindigkeit (für Sprungpose). */
   vy: number;
   /** Kamerablick nach oben/unten in Radiant. */
@@ -107,6 +109,10 @@ export class PlayerRig {
   private swimBlend = 0;
   private vaultBlend = 0;
   private lastHeldWeapon: WeaponId = 'fists';
+  private lastCamo = false;
+  private readonly gunMetal: THREE.MeshStandardMaterial;
+  private readonly gunGrip: THREE.MeshStandardMaterial;
+  private readonly gunAccent: THREE.MeshStandardMaterial;
 
   constructor() {
     this.root.name = 'PlayerRig';
@@ -127,6 +133,9 @@ export class PlayerRig {
     const gunMetal = this.material(0x2b3038, 0.42, 0.75);
     const gunGrip = this.material(0x30251d, 0.7);
     const gunAccent = this.material(0xb64a3a, 0.5, 0.3);
+    this.gunMetal = gunMetal;
+    this.gunGrip = gunGrip;
+    this.gunAccent = gunAccent;
     const bladeMat = this.material(0xc9d2da, 0.25, 0.85);
     const woodMat = this.material(0x9a6a3a, 0.72, 0.05);
     const glassMat = this.material(0x3f7a4a, 0.25, 0.1);
@@ -901,13 +910,18 @@ export class PlayerRig {
     this.weaponMount.rotation.x = 0.32 * sprint * (1 - aim) + 0.55 * reload;
     this.weaponMount.rotation.z = -0.18 * reload;
 
-    // Wählbare Waffe sichtbar schalten.
-    if (state.heldWeapon !== this.lastHeldWeapon) {
+    // Wählbare Waffe sichtbar schalten und Tarnfarbe (nur Optik) färben.
+    const camo = state.camoWeapons?.includes(state.heldWeapon) === true;
+    if (state.heldWeapon !== this.lastHeldWeapon || camo !== this.lastCamo) {
       this.lastHeldWeapon = state.heldWeapon;
+      this.lastCamo = camo;
       for (const key of Object.keys(this.weaponModels) as Array<Exclude<WeaponId, 'fists'>>) {
         this.weaponModels[key].visible = state.heldWeapon === key;
       }
       this.weaponMount.visible = state.heldWeapon !== 'fists';
+      this.gunMetal.color.setHex(camo ? 0x3b4a35 : 0x2b3038);
+      this.gunGrip.color.setHex(camo ? 0x2a3324 : 0x30251d);
+      this.gunAccent.color.setHex(camo ? 0x6f7d3a : 0xb64a3a);
     }
   }
 

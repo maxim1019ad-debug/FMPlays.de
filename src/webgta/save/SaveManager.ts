@@ -50,6 +50,7 @@ import {
   type Loadout,
   type WeaponUpgradeId,
 } from '../player/equipment';
+import { cleanWeaponSlots, defaultWeaponSlots, type WeaponSlots } from '../player/armory';
 import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
 import { SAFEHOUSE_BY_ID, isSafehouseId, type SafehouseId } from '../gameplay/safehouseData';
 import {
@@ -335,6 +336,8 @@ export interface WeaponsSave {
 export interface EquipmentSave {
   owned: EquipmentId[];
   upgrades: Partial<Record<WeaponId, WeaponUpgradeId[]>>;
+  /** Zwei Waffenplätze für die Waffenkammer (additiv, ab v9.12). */
+  weaponSlots: WeaponSlots;
 }
 
 export interface WantedSave {
@@ -1327,7 +1330,7 @@ export function createDefaultSave(nowMs = 0, defaultSettings?: Partial<SettingsS
     phone: createDefaultPhoneSave(),
     airwater: createDefaultAirwaterSave(),
     waterSport: createDefaultWaterSportSave(),
-    equipment: { owned: [], upgrades: {} },
+    equipment: { owned: [], upgrades: {}, weaponSlots: defaultWeaponSlots(['fists', 'pistol']) },
     justice: createDefaultJusticeSave(),
     garages: createDefaultGaragesSave(),
     appearance: { outfit: 'klassik', unlockedOutfits: [], wardrobe: createDefaultWardrobeSave() },
@@ -1694,6 +1697,7 @@ export function sanitizeSave(raw: unknown, fallbackSettings?: Partial<SettingsSa
   const equipment: EquipmentSave = {
     owned: cleanEquipmentList(equipmentRaw.owned),
     upgrades: cleanUpgradeMap(equipmentRaw.upgrades),
+    weaponSlots: cleanWeaponSlots(equipmentRaw.weaponSlots, weapons.owned),
   };
 
   // Garagen (additiv, ab v3.2): alte Spielstände ohne garages bekommen leere Listen.
@@ -2417,6 +2421,7 @@ export class SaveManager {
       }
       this.current.weapons.owned = owned;
       if (!owned.includes(this.current.weapons.active)) this.current.weapons.active = 'fists';
+      this.current.equipment.weaponSlots = cleanWeaponSlots(this.current.equipment.weaponSlots, owned);
     }
     if (patch.active !== undefined && isValidWeaponId(patch.active)) {
       this.current.weapons.active = this.current.weapons.owned.includes(patch.active)
@@ -2441,13 +2446,20 @@ export class SaveManager {
     this.updateWeapons({ slots: { [weaponId]: { magazine, reserve } } as WeaponsSave['slots'] });
   }
 
-  /** Setzt Ausrüstung + Upgrades (additiv). */
-  updateEquipment(patch: { owned?: readonly EquipmentId[]; upgrades?: Partial<Record<WeaponId, readonly WeaponUpgradeId[]>> }): void {
+  /** Setzt Ausrüstung, Upgrades und Waffenplätze (additiv). */
+  updateEquipment(patch: {
+    owned?: readonly EquipmentId[];
+    upgrades?: Partial<Record<WeaponId, readonly WeaponUpgradeId[]>>;
+    weaponSlots?: readonly (WeaponId | null)[];
+  }): void {
     if (patch.owned !== undefined) {
       this.current.equipment.owned = cleanEquipmentList(patch.owned);
     }
     if (patch.upgrades !== undefined) {
       this.current.equipment.upgrades = cleanUpgradeMap(patch.upgrades);
+    }
+    if (patch.weaponSlots !== undefined) {
+      this.current.equipment.weaponSlots = cleanWeaponSlots(patch.weaponSlots, this.current.weapons.owned);
     }
   }
 

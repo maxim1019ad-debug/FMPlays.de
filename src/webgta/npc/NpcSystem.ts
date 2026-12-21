@@ -166,8 +166,8 @@ export class NpcSystem {
 
     window.addEventListener('keydown', this.handleKeyDown);
     this.unsubscribers.push(
-      options.bus.on('onWeaponFire', ({ origin }) => {
-        this.sim.panicWave(origin.x, origin.z, 30);
+      options.bus.on('onWeaponFire', ({ origin, silenced }) => {
+        this.sim.panicWave(origin.x, origin.z, silenced === true ? 10 : 30);
       }),
     );
     this.unsubscribers.push(

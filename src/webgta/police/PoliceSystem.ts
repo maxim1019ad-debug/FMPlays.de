@@ -6,6 +6,7 @@ import type { GraphicsPresetName } from '../gfx/GraphicsPresets';
 import type { PlayerModule } from '../player/PlayerModule';
 import { segmentBlocked } from '../player/collision';
 import { coverExposureMultiplier } from '../player/cover';
+import { SILENCER_NOISE_FACTOR } from '../player/equipment';
 import type { DamageInfo, DamageTarget } from '../player/targets';
 import { VehiclePhysics, type ColliderBox, type VehicleInputState } from '../vehicle/VehiclePhysics';
 import { VehicleRig } from '../vehicle/VehicleRig';
@@ -1081,7 +1082,8 @@ export class PoliceSystem {
     this.unsubscribers.push(
       this.bus.on('onWeaponFire', (event) => {
         if (event.weaponId === 'fists') return;
-        this.reportCrime('shooting');
+        // Schalldämpfer (ab v9.12): deutlich weniger Polizei-Aufmerksamkeit (35 % Hitze).
+        this.reportCrime('shooting', event.silenced ? CRIME_HEAT.shooting * SILENCER_NOISE_FACTOR : undefined);
         this.tryShootPoliceTires(event.origin, event.direction);
       }),
       this.bus.on('onDamage', (event) => {

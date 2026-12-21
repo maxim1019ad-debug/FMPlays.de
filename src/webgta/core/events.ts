@@ -98,6 +98,8 @@ export interface WebGtaEvents {
     origin: Vec3Like;
     direction: Vec3Like;
     hit: boolean;
+    /** Schalldämpfer angebaut: leiser, weniger Polizei-Aufmerksamkeit (ab v9.12). */
+    silenced?: boolean;
   };
   onWeaponChange: { weaponId: WeaponId; ammoInMagazine: number; reserveAmmo: number };
   /** Nachladen gestartet/beendet (für den sichtbaren Nachladebalken im HUD). */

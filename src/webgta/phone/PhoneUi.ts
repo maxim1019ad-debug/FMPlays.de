@@ -24,6 +24,7 @@ import { renderDailyPhoneApp } from '../daily/dailyPhoneUi';
 import { renderHomePhoneApp, type HomePhoneAction, type HomePhoneResult } from '../gameplay/homeLifePhoneUi';
 import { renderBankPhoneApp, type BankPhoneAction, type BankPhoneResult } from '../bank/bankPhoneUi';
 import { renderCrashLogPhoneApp } from '../stability/crashLogPhoneUi';
+import { renderArmoryPhoneApp } from '../player/armoryPhoneUi';
 import type { CollectionMapArea } from '../collections/collectionData';
 import { searchRadiusForLevel } from '../police/gtaSearch';
 import { VEHICLE_SPECS } from '../vehicle/vehicleData';
@@ -1552,6 +1553,9 @@ export class PhoneUi {
         break;
       case 'wardrobe':
         content.appendChild(this.renderWardrobeApp());
+        break;
+      case 'ausruestung':
+        content.appendChild(renderArmoryPhoneApp(this.save.state));
         break;
       case 'career':
         content.appendChild(renderCareerPhoneApp(this.save.state));

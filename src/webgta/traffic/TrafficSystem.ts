@@ -159,8 +159,8 @@ export class TrafficSystem implements TrafficEventSink {
     // Events: Schüsse und Explosionen lösen Panikwellen aus.
     if (this.bus) {
       this.unsubscribers.push(
-        this.bus.on('onWeaponFire', ({ origin }) => {
-          this.reportGunshot(origin.x, origin.z);
+        this.bus.on('onWeaponFire', ({ origin, silenced }) => {
+          this.reportGunshot(origin.x, origin.z, silenced === true);
         }),
       );
       this.unsubscribers.push(
@@ -536,13 +536,13 @@ export class TrafficSystem implements TrafficEventSink {
     });
   }
 
-  /** Schuss in der Nähe (wird automatisch über onWeaponFire aufgerufen). */
-  reportGunshot(x: number, z: number): void {
+  /** Schuss in der Nähe (wird automatisch über onWeaponFire aufgerufen). Schalldämpfer: kleiner Radius, keine Zeugenmeldung. */
+  reportGunshot(x: number, z: number, silenced = false): void {
     if (this.disposed) return;
-    this.panicWave(x, z, 46, 1.0);
-    // Zeugen in Sichtweite rufen die Polizei, andere filmen (v8.0).
-    this.pedestrians.crimeAt(x, z);
-    this.scareCars(x, z, 36, 0.55);
+    this.panicWave(x, z, silenced ? 14 : 46, silenced ? 0.4 : 1.0);
+    // Zeugen in Sichtweite rufen die Polizei, andere filmen (v8.0). Mit Schalldämpfer hört es kaum jemand.
+    if (!silenced) this.pedestrians.crimeAt(x, z);
+    this.scareCars(x, z, silenced ? 8 : 36, silenced ? 0.2 : 0.55);
   }
 
   /** Sirene/Polizei in der Nähe: Fußgänger geraten in Panik. */

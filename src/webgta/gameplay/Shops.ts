@@ -64,6 +64,10 @@ export interface ShopsOptions {
   doorMode?: boolean;
   /** Aktiver Rabatt in Prozent aus Tagesaufgaben (v9.0, 0 = keiner). */
   getDiscountPct?: () => number;
+  /** Öffnet die Waffenkammer aus dem Waffenladen-Panel (ab v9.12). */
+  openArmory?: (shopId: ShopId) => void;
+  /** true, solange die Waffenkammer offen ist (Tasten gehen an sie). */
+  isArmoryOpen?: () => boolean;
 }
 
 interface ShopMarker {
@@ -147,6 +151,8 @@ export class Shops {
   private readonly save: SaveManager;
   private readonly world: World;
   private readonly getDiscountPct: () => number;
+  private readonly openArmory?: (shopId: ShopId) => void;
+  private readonly isArmoryOpen: () => boolean;
 
   private readonly markers: ShopMarker[] = [];
   private readonly ringGeometry: THREE.TorusGeometry;
@@ -168,6 +174,7 @@ export class Shops {
   private readonly confirmTextEl: HTMLSpanElement;
   private readonly confirmBuyBtn: HTMLButtonElement;
   private readonly confirmCancelBtn: HTMLButtonElement;
+  private readonly armoryBtn: HTMLButtonElement;
   private pendingOption: ShopOption | null = null;
 
   // Großes Werkstatt-Panel (nur für 'workshop').
@@ -212,6 +219,13 @@ export class Shops {
 
   private readonly handleKeyDown = (event: KeyboardEvent): void => {
     if (!this.openShopId) return;
+    if (this.isArmoryOpen()) {
+      if (event.code === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      return;
+    }
     if (this.openShopId === 'workshop') {
       // Großes Panel bedient man per Tipp/Klick; nur Escape schließt.
       if (event.code === 'Escape') {
@@ -260,6 +274,8 @@ export class Shops {
     this.save = options.save;
     this.world = options.world;
     this.getDiscountPct = options.getDiscountPct ?? (() => 0);
+    this.openArmory = options.openArmory;
+    this.isArmoryOpen = options.isArmoryOpen ?? (() => false);
     this.doorMode = options.doorMode === true;
 
     this.ringGeometry = new THREE.TorusGeometry(2.4, 0.16, 8, 36);
@@ -355,7 +371,17 @@ export class Shops {
       event.stopPropagation();
       this.closePanel();
     });
-    foot.append(tip, this.closeBtn);
+    this.armoryBtn = document.createElement('button');
+    this.armoryBtn.type = 'button';
+    this.armoryBtn.className = 'wg-shop-armory';
+    this.armoryBtn.textContent = 'Waffenkammer';
+    this.armoryBtn.hidden = true;
+    this.armoryBtn.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (this.openShopId) this.openArmory?.(this.openShopId);
+    });
+    foot.append(tip, this.armoryBtn, this.closeBtn);
 
     // Bestätigungsleiste: Preis wird erst nach "Kaufen" abgebucht.
     this.confirmEl = document.createElement('div');
@@ -797,6 +823,7 @@ export class Shops {
       this.pendingOption = fresh ?? null;
       this.updateConfirm();
     }
+    this.armoryBtn.hidden = this.openShopId !== 'weaponShop' || !this.openArmory;
     const title = this.shopTitleOverride ?? def.name;
     if (this.titleEl.textContent !== title) this.titleEl.textContent = title;
     const subText = `${def.district} · Bargeld ${formatCash(ctx.cash)}`;

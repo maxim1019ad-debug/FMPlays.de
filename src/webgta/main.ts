@@ -206,6 +206,8 @@ import { NpcLlmChat } from './npc/NpcLlmChat';
 import { StreetTalkSystem } from './npc/StreetTalkSystem';
 import { VOICE_PROFILES, voiceProfileForNpc, voiceProfileForSpeaker, type VoiceProfileId } from './audio/VoiceLines';
 import { Shops } from './gameplay/Shops';
+import { ArmoryPanel } from './gameplay/ArmoryPanel';
+import { defaultWeaponSlots } from './player/armory';
 import { Autohaus } from './gameplay/Autohaus';
 import type { Interiors } from './gameplay/Interiors';
 import type { BusinessSystem } from './business/BusinessSystem';
@@ -2093,6 +2095,7 @@ async function boot(): Promise<void> {
   let resolveNaviTarget: () => NavTarget | null = () => null;
   let teleportToStoryTarget: () => boolean = () => false;
   let shops: Shops | null = null;
+  let armory: ArmoryPanel | null = null;
   let appearance: AppearanceSystem | null = null;
   let npcs: NpcSystem | null = null;
   let npcLlm: NpcLlmChat | null = null;
@@ -3070,6 +3073,7 @@ async function boot(): Promise<void> {
     // Ausrüstung + Upgrades zuerst, damit Magazin-/Reservegrenzen stimmen.
     player.combat.setLoadout(save.loadout);
     player.setEquipment(save.state.equipment.owned);
+    player.setWeaponSlots(save.state.equipment.weaponSlots);
     player.combat.setOwned(owned);
     for (const slot of slots) {
       if (!WEAPONS[slot.id]) continue;
@@ -3146,7 +3150,7 @@ async function boot(): Promise<void> {
       cash: fresh.player.cash,
     });
     save.updateWeapons({ active: 'pistol', owned: ['fists', 'pistol'], slots: fresh.weapons.slots });
-    save.updateEquipment({ owned: [], upgrades: {} });
+    save.updateEquipment({ owned: [], upgrades: {}, weaponSlots: defaultWeaponSlots(['fists', 'pistol']) });
     applyWeaponsFromSave(save.state.weapons);
     save.updateVehicle(null);
     save.resetGarage();
@@ -4948,6 +4952,35 @@ async function boot(): Promise<void> {
     },
   });
 
+  // Waffenkammer (ab v9.12): zu Hause am Waffenschrank und im Waffenladen.
+  armory = new ArmoryPanel({
+    root: appElement,
+    save,
+    getCash: () => player.controller.cash,
+    addCash: (delta) => {
+      if (delta !== 0) player.controller.addCash(delta);
+      save.updatePlayer({ cash: player.controller.cash });
+    },
+    onWeaponsChanged: () => {
+      applyWeaponsFromSave(save.state.weapons);
+    },
+    onEquipmentChanged: (info) => {
+      player.combat.setLoadout(save.loadout);
+      player.setEquipment(save.state.equipment.owned);
+      if (info.armor !== undefined) {
+        player.controller.armor = Math.max(0, Math.min(150, info.armor));
+        save.updatePlayer({ armor: player.controller.armor });
+      }
+    },
+    onTransaction: (label, amount) => {
+      bus.emit('onCashTransaction', { label, amount, kind: amount < 0 ? 'purchase' : 'sale' });
+    },
+    onNotify: (text, tone) => {
+      bus.emit('onNotification', { text, tone, durationMs: 2400 });
+    },
+    onSound: () => audio.playUiClick(660),
+  });
+
   // Läden (Werkstatt, Waffenladen, Imbiss): Marker, Hinweis, Kaufpanel, Speichern.
   shops = new Shops({
     scene: renderer.scene,
@@ -4966,6 +4999,9 @@ async function boot(): Promise<void> {
     doorMode: true,
     // Aktive Rabattmarke aus den Tagesaufgaben (v9.0).
     getDiscountPct: () => dailyDiscountPct(save.state.dailyTasks, currentDay()),
+    // Waffenkammer-Knopf im Waffenladen (ab v9.12).
+    openArmory: () => armory?.open(true),
+    isArmoryOpen: () => armory?.isOpen === true,
   });
 
   // Autohaus "Autohaus Neon Bay" (Herr Brandt): Ausstellung + Kaufen/Verkaufen.
@@ -5192,6 +5228,9 @@ async function boot(): Promise<void> {
       ui?.openPhoneApp('bank');
     },
     getDay: () => currentDay(),
+    // Waffenkammer zu Hause am Waffenschrank (ab v9.12).
+    openArmory: () => armory?.open(false),
+    isArmoryOpen: () => armory?.isOpen === true,
     onRangeResult: (state) => tournaments?.recordShootingAttempt(state),
     getTrophies: () => save.state.tournaments.trophies,
     // Schlafen im Safehouse: Uhrzeit vorspulen (+8 h), Tag bei Mitternacht hochzählen.
@@ -7027,6 +7066,23 @@ async function boot(): Promise<void> {
       },
       openWheel: () => player.weaponWheel.openWheel(true),
       closeWheel: () => player.weaponWheel.closeWheel(),
+      // Waffenkammer-Debug für Browser-Tests (v10.5).
+      armory: {
+        open: (shopMode = false) => {
+          armory?.open(shopMode === true);
+          return armory?.isOpen === true;
+        },
+        close: () => armory?.close(),
+        isOpen: () => armory?.isOpen === true,
+        state: () => ({
+          slots: [...save.state.equipment.weaponSlots],
+          upgrades: { ...save.state.equipment.upgrades },
+          equipment: [...save.state.equipment.owned],
+          owned: [...save.state.weapons.owned],
+          armor: save.state.player.armor,
+          cash: player.controller.cash,
+        }),
+      },
       range: {
         start: () => interiors?.debugStartRange() ?? false,
         state: () => interiors?.debugRangeState() ?? null,

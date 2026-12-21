@@ -8,7 +8,7 @@ import { WEAPONS, isGun, isThrowable, type WeaponDefinition } from './playerConf
 
 export type EquipmentId = 'vest' | 'vest2' | 'helmet' | 'ammoBelt' | 'ammoPouch' | 'flashlight' | 'nightVision';
 export type VestId = 'vest' | 'vest2';
-export type WeaponUpgradeId = 'scope' | 'silencer' | 'mag' | 'grip';
+export type WeaponUpgradeId = 'scope' | 'silencer' | 'mag' | 'grip' | 'barrel' | 'camo';
 
 export interface EquipmentDef {
   id: EquipmentId;
@@ -84,13 +84,22 @@ export const EQUIPMENT: Readonly<Record<EquipmentId, EquipmentDef>> = {
 };
 
 export const WEAPON_UPGRADES: Readonly<Record<WeaponUpgradeId, { name: string; description: string; priceFactor: number }>> = {
-  scope: { name: 'Visier', description: '+50 % Ziel-Zoom (Sniper 8×).', priceFactor: 0.4 },
-  silencer: { name: 'Schalldämpfer', description: 'Leiserer Schuss, kein Mündungsfeuer, weniger Fahndung.', priceFactor: 0.45 },
-  mag: { name: 'Größeres Magazin', description: '+50 % Magazingröße und +25 % Reservekapazität.', priceFactor: 0.35 },
-  grip: { name: 'Griff', description: '-25 % Rückstoß und -20 % Streuung.', priceFactor: 0.3 },
+  scope: { name: 'Visier', description: '+50 % Ziel-Zoom und +25 % Zielhilfe, deutliches Zielbild.', priceFactor: 0.4 },
+  grip: { name: 'Griff', description: '−25 % Rückstoß und −20 % Streuung.', priceFactor: 0.3 },
+  barrel: { name: 'Lauf', description: '+25 % Reichweite und +30 % Durchschlag (nur großes Kaliber).', priceFactor: 0.35 },
+  mag: { name: 'Magazin', description: '+50 % Patronen im Magazin, +25 % Reserve, +25 % Nachladezeit.', priceFactor: 0.35 },
+  silencer: { name: 'Schalldämpfer', description: 'Leiser Schuss, kein Mündungsfeuer, −65 % Polizei-Aufmerksamkeit.', priceFactor: 0.45 },
+  camo: { name: 'Tarnfarbe', description: 'Nur Optik: Waffe in Tarnfarbe, keine Wertänderung.', priceFactor: 0.2 },
 };
 
-export const UPGRADE_ORDER: readonly WeaponUpgradeId[] = ['scope', 'silencer', 'mag', 'grip'];
+export const UPGRADE_ORDER: readonly WeaponUpgradeId[] = ['scope', 'grip', 'barrel', 'mag', 'silencer', 'camo'];
+
+/** Wirkung der neuen Anbauteile in Zahlen (auch in der Anzeige verwendet). */
+export const BARREL_RANGE_MULTIPLIER = 1.25;
+export const BARREL_PENETRATION_MULTIPLIER = 1.3;
+export const MAG_RELOAD_MULTIPLIER = 1.25;
+export const SILENCER_NOISE_FACTOR = 0.35;
+export const SCOPE_AIM_ASSIST_MULTIPLIER = 1.25;
 
 /** Basispreis je Waffe für Upgrades (wird mit priceFactor multipliziert). */
 export const WEAPON_BASE_PRICES: Readonly<Record<WeaponId, number>> = {
@@ -164,8 +173,9 @@ export function hasUpgrade(loadout: Loadout, weaponId: WeaponId, upgrade: Weapon
   return loadout.upgrades[weaponId]?.includes(upgrade) === true;
 }
 
-/** Welche Upgrades sind für eine Waffe kaufbar? (nur Schusswaffen) */
-export function upgradeAvailable(weaponId: WeaponId, _upgrade: WeaponUpgradeId): boolean {
+/** Welche Upgrades sind für eine Waffe kaufbar? (Anbauteile nur Schusswaffen, Tarnfarbe für alle außer Fäuste) */
+export function upgradeAvailable(weaponId: WeaponId, upgrade: WeaponUpgradeId): boolean {
+  if (upgrade === 'camo') return weaponId !== 'fists';
   return isGun(weaponId);
 }
 
@@ -220,6 +230,41 @@ export function effectiveAimZoom(def: WeaponDefinition, loadout: Loadout): numbe
   if (!hasUpgrade(loadout, def.id, 'scope')) return base;
   if (def.id === 'sniper') return Math.min(8, base * 2);
   return Math.min(4, base * 1.5);
+}
+
+/** Zielhilfe-Faktor durch das Visier (1 = unverändert). */
+export function effectiveAimAssistMultiplier(weaponId: WeaponId, loadout: Loadout): number {
+  if (isGun(weaponId) && hasUpgrade(loadout, weaponId, 'scope')) return SCOPE_AIM_ASSIST_MULTIPLIER;
+  return 1;
+}
+
+/** Nachladezeit: das größere Magazin braucht 25 % länger. */
+export function effectiveReloadTime(def: WeaponDefinition, loadout: Loadout): number {
+  if (!isGun(def.id) || !hasUpgrade(loadout, def.id, 'mag')) return def.reloadTime;
+  return def.reloadTime * MAG_RELOAD_MULTIPLIER;
+}
+
+/** Reichweite: der Lauf bringt 25 % mehr. */
+export function effectiveRange(def: WeaponDefinition, loadout: Loadout): number {
+  if (isGun(def.id) && hasUpgrade(loadout, def.id, 'barrel')) return def.range * BARREL_RANGE_MULTIPLIER;
+  return def.range;
+}
+
+/** Durchschlag: der Lauf verstärkt großes Kaliber um 30 %. */
+export function effectivePenetration(def: WeaponDefinition, loadout: Loadout): number {
+  const base = def.penetration ?? 0;
+  if (!isGun(def.id) || base <= 0 || !hasUpgrade(loadout, def.id, 'barrel')) return base;
+  return Math.min(1, base * BARREL_PENETRATION_MULTIPLIER);
+}
+
+/** Lärm-Faktor für die Polizei (Schalldämpfer: 0,35 = 65 % weniger Aufmerksamkeit). */
+export function weaponNoiseFactor(weaponId: WeaponId, loadout: Loadout): number {
+  return hasSilencer(loadout, weaponId) ? SILENCER_NOISE_FACTOR : 1;
+}
+
+/** Tarnfarbe ist reine Optik. */
+export function hasCamo(loadout: Loadout, weaponId: WeaponId): boolean {
+  return weaponId !== 'fists' && hasUpgrade(loadout, weaponId, 'camo');
 }
 
 export function hasSilencer(loadout: Loadout, weaponId: WeaponId): boolean {

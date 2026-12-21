@@ -18,10 +18,14 @@ import {
   effectiveAimZoom,
   effectiveMagazineSize,
   effectiveMaxReserve,
+  effectivePenetration,
   effectivePickupAmount,
+  effectiveRange,
   effectiveRecoil,
+  effectiveReloadTime,
   effectiveSpreadMultiplier,
   hasSilencer,
+  hasUpgrade,
   type Loadout,
 } from './equipment';
 import { ProjectilePool, type ProjectileCallbacks } from './ProjectilePool';
@@ -114,6 +118,8 @@ export interface CombatHudState {
   /** Munitionstyp (Anzeige, z. B. 9mm, 12g, Wurf). */
   ammoType: string;
   kind: WeaponDefinition['kind'];
+  /** Visier angebaut und gerade am Zielen (deutliches Zielbild). */
+  scoped: boolean;
 }
 
 const SOURCE_ID = 'player';
@@ -142,6 +148,8 @@ export class CombatSystem {
   private readonly endPoint = new THREE.Vector3();
 
   private loadout: Loadout = emptyLoadout();
+  /** Zwei Waffenplätze aus der Waffenkammer (Taste 1/2); null = alte Schnellplätze. */
+  private weaponSlots: [WeaponId | null, WeaponId | null] = [null, null];
   private current: WeaponId = 'pistol';
   /** Freigeschaltete Waffen; null = alle (Standard für Tests/Showcase). */
   private owned: Set<WeaponId> | null = null;
@@ -208,6 +216,31 @@ export class CombatSystem {
     return this.loadout;
   }
 
+  /** Setzt die zwei Waffenplätze aus der Waffenkammer (Taste 1/2). */
+  setWeaponSlots(slots: readonly (WeaponId | null)[]): void {
+    this.weaponSlots = [slots[0] ?? null, slots[1] ?? null];
+  }
+
+  getWeaponSlots(): [WeaponId | null, WeaponId | null] {
+    return [this.weaponSlots[0], this.weaponSlots[1]];
+  }
+
+  /** Wirkung der Anbauteile für Tests/Anzeige: Reichweite, Durchschlag, Nachladezeit. */
+  getEffectNumbers(weaponId: WeaponId = this.current): {
+    range: number;
+    penetration: number;
+    reloadTime: number;
+    silenced: boolean;
+  } {
+    const def = WEAPONS[weaponId];
+    return {
+      range: effectiveRange(def, this.loadout),
+      penetration: effectivePenetration(def, this.loadout),
+      reloadTime: effectiveReloadTime(def, this.loadout),
+      silenced: hasSilencer(this.loadout, weaponId),
+    };
+  }
+
   effectiveMagazineSize(weaponId: WeaponId = this.current): number {
     return effectiveMagazineSize(WEAPONS[weaponId], this.loadout);
   }
@@ -238,6 +271,7 @@ export class CombatSystem {
       spreadBloom: this.bloom,
       ammoType: def.ammoType,
       kind: def.kind,
+      scoped: this.aiming && isGun(this.current) && hasUpgrade(this.loadout, this.current, 'scope'),
     };
   }
 
@@ -335,9 +369,10 @@ export class CombatSystem {
     if (this.reloadTimer > 0) return;
     const state = this.states[this.current];
     if (state.magazine >= effectiveMagazineSize(def, this.loadout) || state.reserve <= 0) return;
-    this.reloadTotal = def.reloadTime;
-    this.reloadTimer = def.reloadTime;
-    this.bus?.emit('onReload', { weaponId: this.current, reloading: true, durationSec: def.reloadTime });
+    const reloadTime = effectiveReloadTime(def, this.loadout);
+    this.reloadTotal = reloadTime;
+    this.reloadTimer = reloadTime;
+    this.bus?.emit('onReload', { weaponId: this.current, reloading: true, durationSec: reloadTime });
   }
 
   private finishReload(): void {
@@ -410,10 +445,10 @@ export class CombatSystem {
     const hit = this.fireHitscan(
       spreadRad,
       def.damage * DRIVE_BY_DAMAGE_MULTIPLIER,
-      def.range,
+      effectiveRange(def, this.loadout),
       frame,
       true,
-      def.penetration ?? 0,
+      effectivePenetration(def, this.loadout),
     );
     this.computeShotDirection(frame, spreadRad, this.shotDir);
 
@@ -433,6 +468,7 @@ export class CombatSystem {
       origin: { x: ctx.muzzle.x, y: ctx.muzzle.y, z: ctx.muzzle.z },
       direction: { x: this.shotDir.x, y: this.shotDir.y, z: this.shotDir.z },
       hit,
+      silenced,
     });
     if (this.current === def.id) this.emitWeaponChange();
     return true;
@@ -443,7 +479,12 @@ export class CombatSystem {
 
     // Waffenwahl: Schnellplätze 1–4, Q/Mausrad (alle Waffen), Waffenrad über equip().
     if (input.weaponSlot >= 1 && input.weaponSlot <= 4) {
-      const slotWeapon = WEAPON_ORDER[input.weaponSlot - 1];
+      let slotWeapon = WEAPON_ORDER[input.weaponSlot - 1];
+      // Plätze 1 und 2: Waffenkammer-Auswahl hat Vorrang vor den festen Schnellplätzen.
+      if (input.weaponSlot <= 2) {
+        const assigned = this.weaponSlots[input.weaponSlot - 1];
+        if (assigned && assigned in WEAPONS) slotWeapon = assigned;
+      }
       if (slotWeapon && this.isOwned(slotWeapon)) this.equip(slotWeapon);
     } else if (input.nextWeaponPressed || input.wheel !== 0) {
       const index = WEAPON_ORDER.indexOf(this.current);
@@ -534,6 +575,7 @@ export class CombatSystem {
     );
     this.bloom = Math.min(MAX_BLOOM, this.bloom + def.spreadBloom);
 
+    const silenced = hasSilencer(this.loadout, def.id);
     let anyHit = false;
     if (def.kind === 'throwable') {
       this.computeShotDirection(ctx, 0, this.shotDir);
@@ -547,6 +589,7 @@ export class CombatSystem {
           origin: { x: ctx.muzzle.x, y: ctx.muzzle.y, z: ctx.muzzle.z },
           direction: { x: this.shotDir.x, y: this.shotDir.y, z: this.shotDir.z },
           hit: false,
+          silenced: false,
         });
         if (this.current === def.id) this.emitWeaponChange();
       } else {
@@ -569,15 +612,16 @@ export class CombatSystem {
     } else if (def.kind === 'projectile') {
       anyHit = this.fireProjectile(def, spreadRad, def.damage, ctx);
     } else {
+      const range = effectiveRange(def, this.loadout);
+      const penetration = effectivePenetration(def, this.loadout);
       for (let p = 0; p < def.pellets; p += 1) {
-        const hit = this.fireHitscan(spreadRad, def.damage, def.range, ctx, p === 0, def.penetration ?? 0);
+        const hit = this.fireHitscan(spreadRad, def.damage, range, ctx, p === 0, penetration);
         if (hit) anyHit = true;
       }
     }
 
     // Mündungsfeuer, Rauch, Sound (nur bei Schusswaffen; Schalldämpfer unterdrückt den Blitz).
     if (def.kind !== 'melee') {
-      const silenced = hasSilencer(this.loadout, def.id);
       this.computeShotDirection(ctx, spreadRad, this.shotDir);
       if (!silenced) this.vfx.spawnMuzzleFlash(ctx.muzzle, this.shotDir, { size: def.muzzleSize });
       if (def.id === 'shotgun' || def.id === 'smg' || def.id === 'rifle') {
@@ -607,6 +651,7 @@ export class CombatSystem {
       origin: { x: ctx.muzzle.x, y: ctx.muzzle.y, z: ctx.muzzle.z },
       direction: { x: this.shotDir.x, y: this.shotDir.y, z: this.shotDir.z },
       hit: anyHit,
+      silenced,
     });
     if (this.current === def.id) this.emitWeaponChange();
   }
@@ -801,7 +846,7 @@ export class CombatSystem {
       dz: this.shotDir.z,
       speed: def.projectileSpeed,
       damage,
-      range: def.range,
+      range: effectiveRange(def, this.loadout),
       sourceId: SOURCE_ID,
     });
     if (!spawned) return false;

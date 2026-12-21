@@ -160,6 +160,29 @@
   font-size: 14px;
 }
 
+/* Waffenkammer-Knopf im Waffenschrank (ab v9.12). */
+.wg-safehouse-armory {
+  appearance: none;
+  width: 100%;
+  min-height: 50px;
+  margin-top: 6px;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(125, 255, 178, 0.55);
+  background: rgba(125, 255, 178, 0.16);
+  color: #eafff3;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.wg-safehouse-armory[hidden] {
+  display: none;
+}
+
 /* Querformat am Handy (z. B. 844x390): Panel kompakter und mittig. */
 @media (max-height: 460px) {
   .wg-safehouse-panel {

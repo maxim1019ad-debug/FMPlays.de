@@ -232,6 +232,7 @@ const APP_KEYWORDS: Readonly<Record<PhoneAppId, string>> = {
   radio: 'radio sender musik nachrichten pop rock lautstärke',
   notes: 'notiz notizen text merken zettel',
   wardrobe: 'kleidung outfit outfits frisur kleiderschrank anziehen mode',
+  ausruestung: 'ausrüstung ausruestung waffe waffen anbauteile visier griff lauf magazin schalldämpfer tarnfarbe weste helm munition munitionstaschen waffenschrank waffenschrank waffenkammer',
   career: 'statistik erfolge erfolg fortschritt zahlen rekorde karriere',
   album: 'album sammlung fotos sammelobjekte',
   advent: 'adventskalender türchen weihnachten geschenk',

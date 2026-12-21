@@ -27,6 +27,7 @@ export type PhoneAppId =
   | 'radio'
   | 'notes'
   | 'wardrobe'
+  | 'ausruestung'
   | 'career'
   | 'album'
   | 'advent'
@@ -61,6 +62,7 @@ export const PHONE_APPS: readonly PhoneAppDef[] = [
   { id: 'radio', label: 'Radio', hint: 'Sender & Lautstärke', icon: '♫', accent: '#ffb84d' },
   { id: 'notes', label: 'Notizen', hint: 'Kurze Texte', icon: '✎', accent: '#8ad1ff' },
   { id: 'wardrobe', label: 'Kleiderschrank', hint: 'Outfits & Kleidung', icon: '👕', accent: '#ffb86b' },
+  { id: 'ausruestung', label: 'Ausrüstung', hint: 'Waffe, Anbauteile, Schutz', icon: '⛨', accent: '#7dffb2' },
   { id: 'career', label: 'Statistik', hint: 'Erfolge & Zahlen', icon: '▦', accent: '#ffd23f' },
   { id: 'album', label: 'Album', hint: 'Sammlung & Fotos', icon: '◈', accent: '#ffb347' },
   { id: 'advent', label: 'Adventskalender', hint: '24 Türchen', icon: '🎄', accent: '#ff5a4a' },

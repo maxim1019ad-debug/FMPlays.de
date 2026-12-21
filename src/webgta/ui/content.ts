@@ -9,7 +9,7 @@ import type { WeaponId } from '../core/events';
 export const GAME_TITLE = 'WEB GTA';
 export const GAME_SUBTITLE = 'NEON BAY';
 /** Spielversion (sichtbar im Start- und Pausenmenü); pro Update-Chat +0.1. */
-export const WEBGTA_VERSION = 'v10.4';
+export const WEBGTA_VERSION = 'v10.5';
 export const GAME_TAGLINE = 'Open-World-Action in Neon Bay';
 
 /** Fiktive Waffennamen – identisch mit player/playerConfig.ts. */
@@ -184,8 +184,11 @@ export const CONTROL_HELP: ReadonlyArray<{ title: string; rows: ReadonlyArray<[s
       ['Neue Waffen', 'Wespe P-9 (schnelle PDW), Luchs K-5 (Karabiner, halbautomatisch), Rauchgranate (Sichtschutz) – im Ammu-Neon kaufbar'],
       ['Drive-by', 'Im Auto mit Pistole, Revolver, Vesper MK-2 oder Wespe P-9: Linksklick / FEUER schießt zur Seite auf das nächste Ziel'],
       ['Schadensanzeige', 'Roter Pfeil am Bildschirmrand zeigt die Richtung des Angreifers'],
-      ['Schutzwesten', 'Leichte Weste (100 Schildpunkte) und schwere Weste (150, 10 % weniger Schaden) im Waffenladen – Reparatur an der Theke oder neu kaufen, wenn sie kaputt ist'],
-      ['Schießstand', 'In Ammu-Neon hinten links: E startet die Übung (8 Treffer in 30 s) – Geldbelohnung und Bestzeit im Spielstand'],
+      ['Schutzwesten & Ausrüstung', 'Leichte Weste (100 Schildpunkte) und schwere Weste (150, 10 % weniger Schaden), Helm (−20 % Schaden) und Munitionstaschen im Waffenladen – Reparatur an der Theke oder neu kaufen, wenn sie kaputt ist'],
+      ['Waffenkammer', 'Zuhause am Waffenschrank und im Waffenladen: Waffen ansehen, Anbauteile anbauen, in Platz 1/2 legen (Taste 1/2) und verkaufen'],
+      ['Anbauteile', 'Visier: mehr Zoom und Zielhilfe, deutliches Zielbild · Griff: weniger Rückstoß und Streuung · Lauf: mehr Reichweite und Durchschlag · Magazin: mehr Patronen, längeres Nachladen · Schalldämpfer: leise, weniger Polizei · Tarnfarbe: nur Optik'],
+      ['Handy-App Ausrüstung', 'Zeigt beide Waffenplätze mit Anbauteilen, Munition und Wirkung in Zahlen sowie Weste, Helm und Munitionstaschen'],
+      ['Schießstand', 'In Ammu-Neon hinten links: E öffnet die Übungsauswahl mit fünf Übungen (Präzision, Schnelle Ziele, Bewegliche Ziele, Durchschlag, Nahkampf) – Geldbelohnung und Bestzeit je Übung im Spielstand'],
     ],
   },
   {

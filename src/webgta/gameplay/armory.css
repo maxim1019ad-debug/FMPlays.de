@@ -1,0 +1,518 @@
+/* Waffenkammer (ab v9.12): Panel zu Hause und im Waffenladen + Handy-App „Ausrüstung“. */
+
+.wg-armory {
+  position: absolute;
+  left: 50%;
+  top: max(58px, env(safe-area-inset-top));
+  bottom: 88px;
+  transform: translateX(-50%);
+  z-index: 48;
+  width: min(430px, calc(100vw - 16px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 16px;
+  border: 1px solid rgba(125, 255, 178, 0.5);
+  background: rgba(7, 14, 18, 0.96);
+  color: #eaf7ff;
+  font-family: var(--wg-font, "Segoe UI", system-ui, sans-serif);
+  font-size: 13px;
+  box-shadow: 0 14px 38px rgba(0, 0, 0, 0.62);
+  pointer-events: auto;
+  touch-action: manipulation;
+  box-sizing: border-box;
+}
+
+.wg-armory[hidden] {
+  display: none;
+}
+
+.wg-armory *,
+.wg-armory *::before,
+.wg-armory *::after {
+  box-sizing: border-box;
+}
+
+.wg-armory__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.wg-armory__titlewrap {
+  min-width: 0;
+}
+
+.wg-armory__title {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #7dffb2;
+}
+
+.wg-armory__sub {
+  font-size: 11px;
+  color: #a9c6d8;
+  margin-top: 2px;
+}
+
+.wg-armory__close {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.06);
+  color: #eaf7ff;
+  font-size: 22px;
+  line-height: 1;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.wg-armory__body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-right: 2px;
+}
+
+.wg-armory__slots {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.wg-armory__slot {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 1px dashed rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.03);
+  min-width: 0;
+}
+
+.wg-armory__slot.is-filled {
+  border-style: solid;
+  border-color: rgba(125, 255, 178, 0.45);
+  background: rgba(125, 255, 178, 0.08);
+}
+
+.wg-armory__slot-label {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.07em;
+  color: #8fb2c4;
+}
+
+.wg-armory__slot-name {
+  font-size: 12px;
+  color: #fff;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wg-armory__weapons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wg-armory__weapon {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.05);
+  color: #dbeaf5;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.wg-armory__weapon.is-active {
+  border-color: #7dffb2;
+  background: rgba(125, 255, 178, 0.16);
+  color: #fff;
+}
+
+.wg-armory__detail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.wg-armory__detail-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.wg-armory__weapon-name {
+  font-size: 15px;
+  color: #fff;
+}
+
+.wg-armory__weapon-tag {
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  padding: 3px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(123, 211, 255, 0.4);
+  color: #9fdcff;
+}
+
+.wg-armory__desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #b8d0df;
+}
+
+.wg-armory__effects {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 3px;
+}
+
+.wg-armory__effect {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding: 3px 6px;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.035);
+  font-family: var(--wg-mono, ui-monospace, monospace);
+  font-size: 11px;
+}
+
+.wg-armory__effect-label {
+  color: #8fb2c4;
+  flex: 0 0 auto;
+}
+
+.wg-armory__effect-value {
+  color: #eaf7ff;
+  text-align: right;
+  font-weight: 600;
+}
+
+.wg-armory__effect.is-modified .wg-armory__effect-value {
+  color: #7dffb2;
+}
+
+.wg-armory__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.wg-armory__btn {
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(255, 255, 255, 0.06);
+  color: #eaf7ff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.wg-armory__btn.is-active {
+  border-color: #7dffb2;
+  background: rgba(125, 255, 178, 0.18);
+}
+
+.wg-armory__btn:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+
+.wg-armory__btn--sell {
+  margin-left: auto;
+  border-color: rgba(255, 160, 122, 0.5);
+  color: #ffc7ad;
+}
+
+.wg-armory__btn--sell.is-danger {
+  border-color: #ff6b6b;
+  background: rgba(255, 107, 107, 0.2);
+  color: #ffd7d7;
+}
+
+.wg-armory__section {
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #7dffb2;
+}
+
+.wg-armory__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wg-armory__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.035);
+}
+
+.wg-armory__item.is-owned {
+  border-color: rgba(125, 255, 178, 0.3);
+}
+
+.wg-armory__item-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.wg-armory__item-name {
+  font-size: 13px;
+  color: #fff;
+}
+
+.wg-armory__item-effect {
+  font-size: 11px;
+  line-height: 1.3;
+  color: #9fdcff;
+  font-family: var(--wg-mono, ui-monospace, monospace);
+}
+
+.wg-armory__item-desc {
+  font-size: 11px;
+  line-height: 1.3;
+  color: #8fa9ba;
+}
+
+.wg-armory__badge {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 700;
+  color: #7dffb2;
+  white-space: nowrap;
+}
+
+.wg-armory__buy {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 11px;
+  border: 1px solid rgba(125, 255, 178, 0.5);
+  background: rgba(125, 255, 178, 0.14);
+  color: #eafff3;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  white-space: nowrap;
+}
+
+.wg-armory__buy:disabled {
+  opacity: 0.55;
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.04);
+  color: #a9c6d8;
+  cursor: default;
+}
+
+.wg-armory__hint,
+.wg-armory__empty {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #9fb8c9;
+}
+
+.wg-armory__msg {
+  margin: 0;
+  min-height: 15px;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #9fb8c9;
+}
+
+.wg-armory__msg.is-success {
+  color: #7dffb2;
+}
+
+.wg-armory__msg.is-warning {
+  color: #ffd27a;
+}
+
+/* Kurze/lange Handy-Bildschirme: Abstand zum HUD bleibt, Panel scrollt intern. */
+@media (max-height: 460px) {
+  .wg-armory {
+    top: 8px;
+    bottom: 8px;
+    width: min(620px, calc(100vw - 16px));
+  }
+  .wg-armory__effects {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+@media (max-width: 359px) {
+  .wg-armory {
+    padding: 9px;
+    width: calc(100vw - 8px);
+  }
+  .wg-armory__item {
+    flex-wrap: wrap;
+  }
+  .wg-armory__buy {
+    width: 100%;
+  }
+}
+
+/* ------------------------------------------------------------ Handy-App „Ausrüstung“ */
+
+.wg-armapp {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+  color: #eaf7ff;
+}
+
+.wg-armapp__lead {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #9fb8c9;
+}
+
+.wg-armapp__card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(125, 255, 178, 0.3);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.wg-armapp__card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wg-armapp__slot {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  padding: 2px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(123, 211, 255, 0.45);
+  color: #9fdcff;
+  white-space: nowrap;
+}
+
+.wg-armapp__name {
+  font-size: 14px;
+  font-weight: 700;
+  color: #fff;
+}
+
+.wg-armapp__row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.wg-armapp__label {
+  color: #8fb2c4;
+  flex: 0 0 auto;
+}
+
+.wg-armapp__value {
+  color: #eaf7ff;
+  text-align: right;
+  font-weight: 600;
+}
+
+.wg-armapp__value.is-good {
+  color: #7dffb2;
+}
+
+.wg-armapp__attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.wg-armapp__chip {
+  font-size: 10px;
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: rgba(125, 255, 178, 0.14);
+  border: 1px solid rgba(125, 255, 178, 0.35);
+  color: #c9ffe0;
+}
+
+.wg-armapp__chip--empty {
+  background: rgba(255, 255, 255, 0.04);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #8fa9ba;
+}
+
+.wg-armapp__gear {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 11px;
+  color: #b8d0df;
+}
+
+.wg-armapp__gear-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.wg-armapp__gear-row b {
+  color: #fff;
+}
+
+.wg-armapp__empty {
+  margin: 0;
+  font-size: 11px;
+  color: #9fb8c9;
+}
