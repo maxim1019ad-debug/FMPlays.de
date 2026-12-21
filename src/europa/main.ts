@@ -78,6 +78,7 @@ import {
   unitBuildOffers,
 } from './game/uiModel';
 import {baueStaedteAnzeige, laufweltLandId, startStadtFuerLaufwelt} from './game/laufweltModel';
+import {armeLage, aufgabenLage, bauLage, type BauauftragAnzeige} from './game/panelModel';
 import {starteLaufwelt, type Laufwelt} from './world/index';
 import {landPaletteFarbe} from './world/welt';
 import {erstelleStaedte3d, type Staedte3d} from './world/staedte3d';
@@ -160,10 +161,19 @@ const resultTitle = $<HTMLHeadingElement>('ek-result-title');
 const resultText = $<HTMLParagraphElement>('ek-result-text');
 const diplomacyBtn = $<HTMLButtonElement>('ek-diplomacy-btn');
 const researchBtn = $<HTMLButtonElement>('ek-research-btn');
+const buildBtn = $<HTMLButtonElement>('ek-build-btn');
+const armyBtn = $<HTMLButtonElement>('ek-army-btn');
+const tasksBtn = $<HTMLButtonElement>('ek-tasks-btn');
 const diplomacySheet = $<HTMLDivElement>('ek-diplomatie');
 const diplomacyBody = $<HTMLDivElement>('ek-diplomatie-body');
 const researchSheet = $<HTMLDivElement>('ek-forschung');
 const researchBody = $<HTMLDivElement>('ek-forschung-body');
+const bauSheet = $<HTMLDivElement>('ek-bau');
+const bauBody = $<HTMLDivElement>('ek-bau-body');
+const armeeSheet = $<HTMLDivElement>('ek-armee');
+const armeeBody = $<HTMLDivElement>('ek-armee-body');
+const aufgabenSheet = $<HTMLDivElement>('ek-aufgaben');
+const aufgabenBody = $<HTMLDivElement>('ek-aufgaben-body');
 const difficultyOptions = $<HTMLDivElement>('ek-difficulty-options');
 const difficultyHint = $<HTMLParagraphElement>('ek-difficulty-hint');
 
@@ -262,8 +272,8 @@ let kiAnzeigen: Record<string, KIAnzeige> = {};
 let truppenModus: {fromCityId: string; auswahl: UnitCount} | null = null;
 /** Zuletzt berechnete Ziele für die Kartmarkierung. */
 let zielCache = new Map<string, TruppenZiel>();
-/** Offenes schwebendes Panel (Diplomatie, Forschung, Einstellungen, Chat, Rangliste). */
-type OverlayArt = 'diplomatie' | 'forschung' | 'einstellungen' | 'chat' | 'rangliste';
+/** Offenes schwebendes Panel (Diplomatie, Forschung, Bau, Armee, Aufgaben, Einstellungen, Chat, Rangliste). */
+type OverlayArt = 'diplomatie' | 'forschung' | 'bau' | 'armee' | 'aufgaben' | 'einstellungen' | 'chat' | 'rangliste';
 let overlay: OverlayArt | null = null;
 /** Auf dem Startscreen gewähltes Land. */
 let startLandId = 'DE';
@@ -1474,11 +1484,7 @@ window.setInterval(() => {
   renderPanel();
   render();
   syncWalkStaedte();
-  if (overlay === 'forschung') {
-    const forschungScroll = researchBody.scrollTop;
-    renderForschung();
-    researchBody.scrollTop = forschungScroll;
-  }
+  if (overlay) renderOverlay();
   if (state.winnerId) updateResultOverlay();
 }, TICK_SECONDS * 1000);
 
@@ -1508,11 +1514,20 @@ function openOverlay(art: OverlayArt): void {
   if (art === 'diplomatie') diplomatieZielId = null;
   diplomacySheet.hidden = art !== 'diplomatie';
   researchSheet.hidden = art !== 'forschung';
+  bauSheet.hidden = art !== 'bau';
+  armeeSheet.hidden = art !== 'armee';
+  aufgabenSheet.hidden = art !== 'aufgaben';
   mehrSheet.hidden = art !== 'einstellungen' && art !== 'chat' && art !== 'rangliste';
   diplomacyBtn.setAttribute('aria-expanded', art === 'diplomatie' ? 'true' : 'false');
   researchBtn.setAttribute('aria-expanded', art === 'forschung' ? 'true' : 'false');
+  buildBtn.setAttribute('aria-expanded', art === 'bau' ? 'true' : 'false');
+  armyBtn.setAttribute('aria-expanded', art === 'armee' ? 'true' : 'false');
+  tasksBtn.setAttribute('aria-expanded', art === 'aufgaben' ? 'true' : 'false');
   if (art === 'diplomatie') diplomacyBody.scrollTop = 0;
   else if (art === 'forschung') researchBody.scrollTop = 0;
+  else if (art === 'bau') bauBody.scrollTop = 0;
+  else if (art === 'armee') armeeBody.scrollTop = 0;
+  else if (art === 'aufgaben') aufgabenBody.scrollTop = 0;
   else mehrBody.scrollTop = 0;
   renderOverlay();
 }
@@ -1521,9 +1536,15 @@ function closeOverlay(): void {
   overlay = null;
   diplomacySheet.hidden = true;
   researchSheet.hidden = true;
+  bauSheet.hidden = true;
+  armeeSheet.hidden = true;
+  aufgabenSheet.hidden = true;
   mehrSheet.hidden = true;
   diplomacyBtn.setAttribute('aria-expanded', 'false');
   researchBtn.setAttribute('aria-expanded', 'false');
+  buildBtn.setAttribute('aria-expanded', 'false');
+  armyBtn.setAttribute('aria-expanded', 'false');
+  tasksBtn.setAttribute('aria-expanded', 'false');
   document.getElementById('ek-settings-btn')?.classList.remove('is-active');
   document.getElementById('ek-chat-btn')?.classList.remove('is-active');
   document.getElementById('ek-ranking-btn')?.classList.remove('is-active');
@@ -1538,6 +1559,18 @@ function renderOverlay(): void {
     const scroll = researchBody.scrollTop;
     renderForschung();
     researchBody.scrollTop = scroll;
+  } else if (overlay === 'bau') {
+    const scroll = bauBody.scrollTop;
+    renderBau();
+    bauBody.scrollTop = scroll;
+  } else if (overlay === 'armee') {
+    const scroll = armeeBody.scrollTop;
+    renderArmee();
+    armeeBody.scrollTop = scroll;
+  } else if (overlay === 'aufgaben') {
+    const scroll = aufgabenBody.scrollTop;
+    renderAufgaben();
+    aufgabenBody.scrollTop = scroll;
   } else if (overlay === 'einstellungen' || overlay === 'chat' || overlay === 'rangliste') {
     renderMehr(overlay);
   }
@@ -1874,6 +1907,208 @@ function renderForschung(): void {
   researchBody.appendChild(liste);
 }
 
+// --- Panels: Bau, Armee, Aufgaben --------------------------------------------
+function appendFortschritt(parent: HTMLElement, prozent: number): void {
+  const bar = el('div', 'ek-progress');
+  const fill = el('div', 'ek-progress-bar');
+  fill.style.width = `${Math.max(0, Math.min(100, prozent))}%`;
+  bar.appendChild(fill);
+  parent.appendChild(bar);
+}
+
+/** Laufende Baustelle / Rekrutierung einer Stadt mit Restzeit und Balken. */
+function appendAuftraege(parent: HTMLElement, auftraege: BauauftragAnzeige[], testIdPrefix: string): void {
+  for (const auftrag of auftraege) {
+    const box = el('div', 'ek-auftrag', `${testIdPrefix}-${auftrag.unit}`);
+    const head = el('div', 'ek-auftrag-head');
+    const name = el('span', 'ek-auftrag-name');
+    name.textContent = `${auftrag.anzahl}× ${auftrag.name}`;
+    const rest = el('span', 'ek-auftrag-rest');
+    rest.textContent = `noch ${auftrag.ticksLeft} ${auftrag.ticksLeft === 1 ? 'Tag' : 'Tage'}`;
+    head.append(name, rest);
+    box.appendChild(head);
+    appendFortschritt(box, auftrag.prozent);
+    parent.appendChild(box);
+  }
+}
+
+function renderBau(): void {
+  bauBody.replaceChildren();
+  const gameState = state;
+  const nation = playerNation();
+  if (!gameState || !nation || !humanNationId) return;
+
+  const lage = bauLage(gameState, nation.id);
+  const kopf = el('p', 'ek-sheet-note', 'ek-bau-hint');
+  kopf.textContent = `Geld: ${formatNumber(nation.money)} · Mannstärke: ${formatNumber(nation.manpower)}. Ausbau wirkt sofort, Truppen haben Bauzeit.`;
+  bauBody.appendChild(kopf);
+
+  if (lage.staedte.length === 0) {
+    const leer = el('p', 'ek-sheet-note ek-sheet-note--wichtig', 'ek-bau-empty');
+    leer.textContent = 'Keine eigene Stadt vorhanden. Du kannst gerade nichts bauen.';
+    bauBody.appendChild(leer);
+    return;
+  }
+
+  for (const stadt of lage.staedte) {
+    const card = el('div', `ek-panel-card${stadt.upgrade.atMax ? ' ek-panel-card--done' : ''}`, `ek-bau-city-${stadt.cityId}`);
+    const head = el('div', 'ek-panel-card-head');
+    const name = el('strong', 'ek-panel-card-title');
+    name.textContent = stadt.name;
+    const badge = el('span', 'ek-panel-card-badge');
+    badge.textContent = `Stufe ${stadt.level}${stadt.isCapital ? ' · Hauptstadt' : ''}`;
+    head.append(name, badge);
+    card.appendChild(head);
+
+    const kosten = el('p', 'ek-build-cost', `ek-bau-cost-${stadt.cityId}`);
+    kosten.textContent = stadt.upgrade.atMax
+      ? `Ausbaustufe ${stadt.level} ist das Maximum.`
+      : `Ausbau auf Stufe ${stadt.level + 1}: ${stadt.upgrade.cost} Geld + ${formatNumber(stadt.upgrade.manpowerCost)} Mann · sofort fertig`;
+    card.appendChild(kosten);
+
+    const upgradeBtn = el('button', 'ek-sheet-btn ek-sheet-btn--primary', `ek-bau-upgrade-${stadt.cityId}`);
+    upgradeBtn.type = 'button';
+    upgradeBtn.textContent = stadt.upgrade.atMax ? 'Maximalstufe erreicht' : 'Stadt ausbauen';
+    upgradeBtn.disabled = !stadt.upgrade.enabled;
+    if (stadt.upgrade.reason) upgradeBtn.title = stadt.upgrade.reason;
+    upgradeBtn.addEventListener('click', () =>
+      doCommand({type: 'upgradeCity', cityId: stadt.cityId}, `${stadt.name} ausgebaut.`),
+    );
+    card.appendChild(upgradeBtn);
+    if (!stadt.upgrade.enabled && stadt.upgrade.reason) {
+      const grund = el('p', 'ek-build-reason', `ek-bau-upgrade-${stadt.cityId}-reason`);
+      grund.textContent = stadt.upgrade.reason;
+      card.appendChild(grund);
+    }
+
+    const baustelle = el('p', 'ek-panel-section-title');
+    baustelle.textContent = stadt.auftraege.length > 0 ? 'Laufende Baustelle' : 'Baustelle';
+    card.appendChild(baustelle);
+    if (stadt.auftraege.length === 0) {
+      const leer = el('p', 'ek-sheet-note', `ek-bau-idle-${stadt.cityId}`);
+      leer.textContent = 'Keine laufende Baustelle.';
+      card.appendChild(leer);
+    } else {
+      appendAuftraege(card, stadt.auftraege, `ek-bau-order-${stadt.cityId}`);
+    }
+    bauBody.appendChild(card);
+  }
+}
+
+function renderArmee(): void {
+  armeeBody.replaceChildren();
+  const gameState = state;
+  const nation = playerNation();
+  if (!gameState || !nation || !humanNationId) return;
+
+  const lage = armeLage(gameState, nation.id);
+  const kopf = el('p', 'ek-sheet-note', 'ek-armee-hint');
+  kopf.textContent = `Truppen in deinen Städten: ${formatNumber(lage.gesamt)} · Geld: ${formatNumber(nation.money)} · Mannstärke: ${formatNumber(nation.manpower)}`;
+  armeeBody.appendChild(kopf);
+
+  if (lage.staedte.length === 0) {
+    const leer = el('p', 'ek-sheet-note ek-sheet-note--wichtig', 'ek-armee-empty');
+    leer.textContent = 'Keine eigene Stadt vorhanden. Du kannst keine Truppen bauen.';
+    armeeBody.appendChild(leer);
+    return;
+  }
+
+  for (const stadt of lage.staedte) {
+    const card = el('div', 'ek-panel-card', `ek-armee-city-${stadt.cityId}`);
+    const head = el('div', 'ek-panel-card-head');
+    const name = el('strong', 'ek-panel-card-title');
+    name.textContent = stadt.name;
+    const badge = el('span', 'ek-panel-card-badge', `ek-armee-total-${stadt.cityId}`);
+    badge.textContent = `${stadt.gesamt} ${stadt.gesamt === 1 ? 'Einheit' : 'Einheiten'}${stadt.isCapital ? ' · Hauptstadt' : ''}`;
+    head.append(name, badge);
+    card.appendChild(head);
+
+    if (stadt.einheiten.length === 0) {
+      const leer = el('p', 'ek-sheet-note ek-armee-none', `ek-armee-nodata-${stadt.cityId}`);
+      leer.textContent = `Keine Truppen in ${stadt.name}.`;
+      card.appendChild(leer);
+    } else {
+      const liste = el('div', 'ek-army-list', `ek-armee-units-${stadt.cityId}`);
+      for (const einheit of stadt.einheiten) {
+        const row = el('span', 'ek-army-chip');
+        const typ = el('span', 'ek-army-chip-name');
+        typ.textContent = einheit.name;
+        const zahl = el('strong', 'ek-army-chip-count');
+        zahl.textContent = String(einheit.anzahl);
+        row.append(typ, zahl);
+        liste.appendChild(row);
+      }
+      card.appendChild(liste);
+    }
+
+    if (stadt.auftraege.length > 0) {
+      const titel = el('p', 'ek-panel-section-title');
+      titel.textContent = 'Läuft in Rekrutierung';
+      card.appendChild(titel);
+      appendAuftraege(card, stadt.auftraege, `ek-army-order-${stadt.cityId}`);
+    }
+
+    const bauenTitel = el('p', 'ek-panel-section-title');
+    bauenTitel.textContent = 'Truppen bauen';
+    card.appendChild(bauenTitel);
+    const grid = el('div', 'ek-build-grid', `ek-armee-offers-${stadt.cityId}`);
+    for (const offer of stadt.offers) {
+      const cell = el('div', 'ek-build-cell');
+      const btn = el('button', 'ek-build-btn', `ek-army-build-${stadt.cityId}-${offer.unit}`);
+      btn.type = 'button';
+      btn.disabled = !offer.enabled;
+      if (offer.reason) btn.title = offer.reason;
+      const unitName = el('strong', 'ek-unit-name');
+      unitName.textContent = offer.name;
+      const kosten = el('span', 'ek-unit-cost');
+      kosten.textContent = `${offer.money} Geld · ${formatNumber(offer.manpower)} Mann`;
+      const zeit = el('span', 'ek-unit-time');
+      zeit.textContent = `${offer.ticks} ${offer.ticks === 1 ? 'Tag' : 'Tage'} Bauzeit`;
+      btn.append(unitName, kosten, zeit);
+      btn.addEventListener('click', () =>
+        doCommand({type: 'buildUnit', cityId: stadt.cityId, unit: offer.unit, count: 1}, `${offer.name} in ${stadt.name} in Auftrag gegeben.`),
+      );
+      cell.appendChild(btn);
+      if (!offer.enabled && offer.reason) {
+        const grund = el('p', 'ek-build-reason', `ek-army-build-${stadt.cityId}-${offer.unit}-reason`);
+        grund.textContent = offer.reason;
+        cell.appendChild(grund);
+      }
+      grid.appendChild(cell);
+    }
+    card.appendChild(grid);
+    armeeBody.appendChild(card);
+  }
+}
+
+function renderAufgaben(): void {
+  aufgabenBody.replaceChildren();
+  const gameState = state;
+  const nation = playerNation();
+  if (!gameState || !nation || !humanNationId) return;
+  const kopf = el('p', 'ek-sheet-note', 'ek-aufgaben-hint');
+  kopf.textContent = 'Diese Ziele ergeben sich aus deinem Spielstand. Erfüllte Ziele bekommen ein Häkchen.';
+  aufgabenBody.appendChild(kopf);
+  for (const aufgabe of aufgabenLage(gameState, nation.id)) {
+    const row = el('div', `ek-task${aufgabe.erfuellt ? ' ek-task--done' : ''}`, `ek-aufgabe-${aufgabe.id}`);
+    const check = el('span', 'ek-task-check', `ek-aufgabe-check-${aufgabe.id}`);
+    check.textContent = aufgabe.erfuellt ? '✓' : '○';
+    check.setAttribute('aria-label', aufgabe.erfuellt ? 'Erfüllt' : 'Offen');
+    const body = el('div', 'ek-task-body');
+    const head = el('div', 'ek-task-head');
+    const titel = el('strong', 'ek-task-title');
+    titel.textContent = aufgabe.titel;
+    const fortschritt = el('span', 'ek-task-progress', `ek-aufgabe-progress-${aufgabe.id}`);
+    fortschritt.textContent = aufgabe.erfuellt ? `Erfüllt · ${aufgabe.fortschrittText}` : aufgabe.fortschrittText;
+    head.append(titel, fortschritt);
+    const desc = el('p', 'ek-task-desc');
+    desc.textContent = aufgabe.beschreibung;
+    body.append(head, desc);
+    row.append(check, body);
+    aufgabenBody.appendChild(row);
+  }
+}
+
 // --- Knöpfe ------------------------------------------------------------------
 function zoomByButton(factor: number): void {
   const cx = insets.left + (viewportSize.width - insets.left - insets.right) / 2;
@@ -1901,6 +2136,9 @@ researchBtn.addEventListener('click', () => {
 });
 $('ek-diplomatie-close').addEventListener('click', closeOverlay);
 $('ek-forschung-close').addEventListener('click', closeOverlay);
+$('ek-bau-close').addEventListener('click', closeOverlay);
+$('ek-armee-close').addEventListener('click', closeOverlay);
+$('ek-aufgaben-close').addEventListener('click', closeOverlay);
 $('ek-mehr-close').addEventListener('click', closeOverlay);
 
 // Rechte Rail: Einstellungen, Chat, Rangliste, Fokus, Ton.
@@ -1919,19 +2157,14 @@ $('ek-settings-btn').addEventListener('click', () => oeffneMehrPanel('einstellun
 $('ek-chat-btn').addEventListener('click', () => oeffneMehrPanel('chat', 'ek-chat-btn'));
 $('ek-ranking-btn').addEventListener('click', () => oeffneMehrPanel('rangliste', 'ek-ranking-btn'));
 
-// Linke Rail: Armee und Bau öffnen das Panel der eigenen Hauptstadt.
-function eigeneStadtOeffnen(zurBauSektion: boolean): void {
-  if (mode !== 'game' || !state || !humanNationId) return;
-  let stadtId: string | null = state.nations[humanNationId]?.capitalCityId ?? null;
-  if (!stadtId) {
-    stadtId = Object.values(state.cities).find((c) => c.ownerId === humanNationId)?.id ?? null;
-  }
-  if (!stadtId) return;
-  selectCity(stadtId);
-  if (zurBauSektion) infoBar.scrollTop = infoBar.scrollHeight;
+// Linke Rail: Bau, Armee und Aufgaben öffnen ihre eigenen Panels.
+function oeffneRailPanel(art: 'bau' | 'armee' | 'aufgaben'): void {
+  if (overlay === art) closeOverlay();
+  else openOverlay(art);
 }
-$('ek-army-btn').addEventListener('click', () => eigeneStadtOeffnen(false));
-$('ek-build-btn').addEventListener('click', () => eigeneStadtOeffnen(true));
+buildBtn.addEventListener('click', () => oeffneRailPanel('bau'));
+armyBtn.addEventListener('click', () => oeffneRailPanel('armee'));
+tasksBtn.addEventListener('click', () => oeffneRailPanel('aufgaben'));
 
 // Fokus: Kamera auf die eigene Hauptstadt (Karte) oder hinter den Avatar (3D) setzen.
 $('ek-focus-btn').addEventListener('click', () => {

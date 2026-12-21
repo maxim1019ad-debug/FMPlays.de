@@ -150,6 +150,17 @@
           >
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6 M10 3v6l-5 9a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-9V3"/></svg>
           </button>
+          <button
+            id="ek-tasks-btn"
+            class="ek-rail-btn ek-rail-btn--game"
+            type="button"
+            data-testid="ek-tasks-btn"
+            aria-label="Aufgaben"
+            aria-expanded="false"
+            title="Aufgaben"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13 M8 12h13 M8 18h13 M3 6l2 2 3-4 M3 12l2 2 3-4 M3 18l2 2 3-4"/></svg>
+          </button>
         </nav>
         <nav class="ek-rail ek-rail--right" aria-label="Menü rechts">
           <button id="ek-settings-btn" class="ek-rail-btn ek-rail-btn--game" type="button" data-testid="ek-settings-btn" aria-label="Einstellungen" title="Einstellungen">
@@ -198,6 +209,40 @@
               </button>
             </header>
             <div id="ek-forschung-body" class="ek-sheet-body" data-testid="ek-forschung-body"></div>
+          </div>
+        </div>
+
+        <div id="ek-bau" class="ek-sheet" data-testid="ek-bau" hidden>
+          <div class="ek-sheet-card" role="dialog" aria-modal="false" aria-labelledby="ek-bau-title">
+            <header class="ek-sheet-head">
+              <h2 id="ek-bau-title" class="ek-sheet-title">Bau</h2>
+              <button id="ek-bau-close" class="ek-round-btn ek-sheet-close" type="button" aria-label="Bau schließen" data-testid="ek-bau-close">
+                ✕
+              </button>
+            </header>
+            <div id="ek-bau-body" class="ek-sheet-body" data-testid="ek-bau-body"></div>
+          </div>
+        </div>
+        <div id="ek-armee" class="ek-sheet" data-testid="ek-armee" hidden>
+          <div class="ek-sheet-card" role="dialog" aria-modal="false" aria-labelledby="ek-armee-title">
+            <header class="ek-sheet-head">
+              <h2 id="ek-armee-title" class="ek-sheet-title">Armee</h2>
+              <button id="ek-armee-close" class="ek-round-btn ek-sheet-close" type="button" aria-label="Armee schließen" data-testid="ek-armee-close">
+                ✕
+              </button>
+            </header>
+            <div id="ek-armee-body" class="ek-sheet-body" data-testid="ek-armee-body"></div>
+          </div>
+        </div>
+        <div id="ek-aufgaben" class="ek-sheet" data-testid="ek-aufgaben" hidden>
+          <div class="ek-sheet-card" role="dialog" aria-modal="false" aria-labelledby="ek-aufgaben-title">
+            <header class="ek-sheet-head">
+              <h2 id="ek-aufgaben-title" class="ek-sheet-title">Aufgaben</h2>
+              <button id="ek-aufgaben-close" class="ek-round-btn ek-sheet-close" type="button" aria-label="Aufgaben schließen" data-testid="ek-aufgaben-close">
+                ✕
+              </button>
+            </header>
+            <div id="ek-aufgaben-body" class="ek-sheet-body" data-testid="ek-aufgaben-body"></div>
           </div>
         </div>
 
@@ -309,7 +354,7 @@
             </button>
             <a class="ek-btn ek-btn--ghost" href="/">Zur FMPlays-Startseite</a>
           </footer>
-          <p class="ek-foot">Version <span id="ek-start-version" data-version>v0.7</span></p>
+          <p class="ek-foot">Version <span id="ek-start-version" data-version>v0.8</span></p>
         </div>
       </section>
     </div>
