@@ -1,0 +1,480 @@
+// Europa-Krone – alle Balance-Zahlen an einem Ort.
+// 1 Tick = 1 Sekunde = 1 Spieltag. Keine Zufallswerte.
+
+import type {UnitCount, UnitType} from './types';
+
+// --- Zeit ---
+
+export const TICK_SECONDS = 1;
+export const TICKS_PER_DAY = 1;
+
+// --- Startwerte ---
+
+export const START_MONEY = 600;
+export const START_MANPOWER = 2000;
+export const START_POLITICAL_POWER = 100;
+export const MAX_POLITICAL_POWER = 300;
+/** Starttruppen: 30 Einheiten Infanterie = 30.000 Soldaten, verteilt auf die Startstaedte. */
+export const START_INFANTRY_UNITS = 30;
+export const START_CITY_LEVEL = 1;
+export const START_DEFENSE_LEVEL = 2;
+
+// --- Einkommen ---
+
+/** Grund-Einkommen pro Tick und Nation. */
+export const BASE_INCOME = 15;
+/** Einkommen pro Tick je Stadtstufe (Index = Stufe - 1). */
+export const CITY_INCOME: readonly number[] = [15, 24, 35, 50, 70, 96, 130, 175, 230, 300];
+
+/** Mannstaerke-Zuwachs pro Tick: Grundwert pro Stadt + je Stadtstufe + Bevoelkerung/15000. */
+export const MANPOWER_BASE_PER_CITY = 50;
+export const MANPOWER_PER_CITY_LEVEL = 20;
+export const MANPOWER_POP_DIVISOR = 20000;
+
+// --- Staedte ---
+
+export const MIN_CITY_LEVEL = 1;
+export const MAX_CITY_LEVEL = 10;
+export const MIN_DEFENSE_LEVEL = 1;
+export const MAX_DEFENSE_LEVEL = 10;
+
+/**
+ * Kosten fuer den Ausbau von Stufe L auf L+1 (Index = aktuelle Stufe).
+ * Index 0 ist unbenutzt (Stufe 0 gibt es nicht).
+ */
+export const CITY_UPGRADE_COST: readonly number[] = [0, 220, 340, 520, 760, 1080, 1500, 2100, 2900, 4000];
+/** Mannstaerke-Kosten je Stadtausbau (gleich fuer jede Stufe). */
+export const CITY_UPGRADE_MANPOWER_COST = 200;
+
+/** Kosten fuer Verteidigung D -> D+1 (Index = aktuelle Verteidigung). */
+export const DEFENSE_UPGRADE_COST: readonly number[] = [0, 120, 190, 280, 390, 520, 680, 860, 1060, 1300];
+/** Heimvorteil: jeder Verteidiger bekommt diesen Bonus in Prozent. */
+export const BASE_DEFENSE_BONUS_PCT = 20;
+/** Verteidigungsbonus in Prozent je Verteidigungsstufe (Index = Stufe - 1). */
+export const DEFENSE_BONUS_PCT: readonly number[] = [0, 8, 16, 24, 32, 40, 48, 56, 64, 72];
+/** Zusaetzlicher Verteidigungsbonus in Prozent je Stadtstufe (Index = Stufe - 1). */
+export const CITY_LEVEL_DEFENSE_BONUS_PCT: readonly number[] = [0, 4, 8, 12, 16, 20, 24, 28, 32, 36];
+
+/** Stadtstufe, die fuer den Bau von Flugzeugen mindestens noetig ist? Nein: Flughafen genuegt. */
+export const AIRPORT_REQUIRED_FOR_AIRCRAFT = true;
+export const HARBOR_REQUIRED_FOR_BATTLESHIP = true;
+
+// --- Einheiten ---
+
+export interface UnitDef {
+  id: UnitType;
+  name: string;
+  /** Kosten in Geld. */
+  money: number;
+  /** Kosten in Mannstaerke (Soldaten). */
+  manpower: number;
+  /** Staerke je Einheit im Kampf. */
+  strength: number;
+  /** Bauzeit in Ticks. */
+  buildTicks: number;
+  /** Max. Schritte (Staedte-Hops) fuer Landwege; 2 = Flugzeug. */
+  maxHops: number;
+  /** Nur von Hafen zu Hafen. */
+  harborToHarbor: boolean;
+  /** Braucht einen Flughafen in der Zielstadt (Flugzeug). */
+  needsAirport: boolean;
+  /** Braucht einen Hafen in der Baustadt (Schlachtschiff). */
+  needsHarbor: boolean;
+  /** Feste Fahrtzeit in Ticks fuer Seeweg (Hafen zu Hafen). */
+  seaTicks: number;
+}
+
+export const UNIT_DEFS: Record<UnitType, UnitDef> = {
+  infantry: {
+    id: 'infantry',
+    name: 'Infanterie',
+    money: 50,
+    manpower: 1000,
+    strength: 10,
+    buildTicks: 3,
+    maxHops: 1,
+    harborToHarbor: false,
+    needsAirport: false,
+    needsHarbor: false,
+    seaTicks: 0,
+  },
+  tank: {
+    id: 'tank',
+    name: 'Panzer',
+    money: 160,
+    manpower: 500,
+    strength: 30,
+    buildTicks: 5,
+    maxHops: 1,
+    harborToHarbor: false,
+    needsAirport: false,
+    needsHarbor: false,
+    seaTicks: 0,
+  },
+  artillery: {
+    id: 'artillery',
+    name: 'Artillerie',
+    money: 135,
+    manpower: 650,
+    strength: 22,
+    buildTicks: 4,
+    maxHops: 1,
+    harborToHarbor: false,
+    needsAirport: false,
+    needsHarbor: false,
+    seaTicks: 0,
+  },
+  aircraft: {
+    id: 'aircraft',
+    name: 'Flugzeug',
+    money: 250,
+    manpower: 250,
+    strength: 35,
+    buildTicks: 6,
+    maxHops: 2,
+    harborToHarbor: false,
+    needsAirport: true,
+    needsHarbor: false,
+    seaTicks: 0,
+  },
+  battleship: {
+    id: 'battleship',
+    name: 'Schlachtschiff',
+    money: 400,
+    manpower: 1500,
+    strength: 60,
+    buildTicks: 10,
+    maxHops: 0,
+    harborToHarbor: true,
+    needsAirport: false,
+    needsHarbor: true,
+    seaTicks: 2,
+  },
+};
+
+export const UNIT_TYPES: readonly UnitType[] = ['infantry', 'tank', 'artillery', 'aircraft', 'battleship'];
+
+/** Feste Reihenfolge, in der Verluste abgezogen werden (schwaechste zuerst). */
+export const CASUALTY_ORDER: readonly UnitType[] = ['infantry', 'artillery', 'tank', 'aircraft', 'battleship'];
+
+/** Obergrenze fuer Einheiten eines Typs in einer Stadt (Schutz vor Unsinnswerten). */
+export const MAX_UNITS_PER_CITY = 1000000;
+/** Obergrenze fuer einen einzelnen Bauauftrag. */
+export const MAX_BUILD_COUNT = 100;
+
+// --- Kampf ---
+
+/** Anteil der eigenen Kampfkraft, der pro Runde als Schaden beim Gegner ankommt. */
+export const COMBAT_ROUND_FACTOR = 0.3;
+/** Mindestschaden pro Runde, wenn die eigene Kampfkraft > 0 ist. */
+export const COMBAT_MIN_DAMAGE = 1;
+/** Sicherheitsgrenze fuer Runden in einer einzelnen Schlacht (deterministisch). */
+export const MAX_COMBAT_ROUNDS = 200;
+
+// --- Forschung ---
+
+export interface TechEffect {
+  incomePct?: number;
+  manpowerPct?: number;
+  /** Positive Werte verkuerzen die Bauzeit prozentual (25 = 25 % schneller). */
+  buildSpeedPct?: number;
+  /** Angriff fuer alle Einheiten. */
+  attackPct?: number;
+  infantryAttackPct?: number;
+  tankAttackPct?: number;
+  artilleryAttackPct?: number;
+  aircraftAttackPct?: number;
+  battleshipAttackPct?: number;
+  defensePct?: number;
+  /** Negative Werte machen Einheiten billiger. */
+  unitCostPct?: number;
+  politicalPowerPerTick?: number;
+}
+
+export interface TechDef {
+  id: string;
+  name: string;
+  description: string;
+  cost: number;
+  researchTicks: number;
+  effect: TechEffect;
+}
+
+export const TECHS: readonly TechDef[] = [
+  {
+    id: 'agriculture',
+    name: 'Landwirtschaft',
+    description: '+20 % Einkommen',
+    cost: 400,
+    researchTicks: 30,
+    effect: {incomePct: 20},
+  },
+  {
+    id: 'conscription',
+    name: 'Wehrpflicht',
+    description: '+25 % Mannstaerke-Zuwachs',
+    cost: 450,
+    researchTicks: 30,
+    effect: {manpowerPct: 25},
+  },
+  {
+    id: 'logistics',
+    name: 'Logistik',
+    description: '-25 % Bauzeit fuer Einheiten',
+    cost: 500,
+    researchTicks: 35,
+    effect: {buildSpeedPct: 25},
+  },
+  {
+    id: 'steel',
+    name: 'Stahlindustrie',
+    description: '+20 % Angriff fuer Panzer',
+    cost: 600,
+    researchTicks: 40,
+    effect: {tankAttackPct: 20},
+  },
+  {
+    id: 'infantryDoctrine',
+    name: 'Infanterie-Doktrin',
+    description: '+25 % Angriff fuer Infanterie',
+    cost: 450,
+    researchTicks: 35,
+    effect: {infantryAttackPct: 25},
+  },
+  {
+    id: 'airDoctrine',
+    name: 'Luftkriegs-Doktrin',
+    description: '+25 % Angriff fuer Flugzeuge',
+    cost: 650,
+    researchTicks: 40,
+    effect: {aircraftAttackPct: 25},
+  },
+  {
+    id: 'navalDoctrine',
+    name: 'Seekriegs-Doktrin',
+    description: '+25 % Angriff fuer Schlachtschiffe',
+    cost: 650,
+    researchTicks: 40,
+    effect: {battleshipAttackPct: 25},
+  },
+  {
+    id: 'radar',
+    name: 'Radar',
+    description: '+15 % Verteidigung',
+    cost: 550,
+    researchTicks: 40,
+    effect: {defensePct: 15},
+  },
+  {
+    id: 'totalWar',
+    name: 'Totale Mobilmachung',
+    description: '+15 % Angriff fuer alle Einheiten',
+    cost: 900,
+    researchTicks: 60,
+    effect: {attackPct: 15},
+  },
+  {
+    id: 'statecraft',
+    name: 'Staatskunst',
+    description: '+1 politische Macht pro Tick',
+    cost: 600,
+    researchTicks: 40,
+    effect: {politicalPowerPerTick: 1},
+  },
+];
+
+export const TECH_BY_ID: Record<string, TechDef> = Object.fromEntries(TECHS.map((tech) => [tech.id, tech]));
+
+/** Forschungszeit-Bonus gibt es nicht; Forschung laeuft immer volle Zeit. */
+export const MAX_TECH_TICKS = 1000;
+
+// --- Politik / Diplomatie ---
+
+export const POLITICAL_POWER_PER_TICK = 1;
+export const PP_COST_DECLARE_WAR = 30;
+export const PP_COST_OFFER_ALLIANCE = 15;
+export const PP_COST_BREAK_ALLIANCE = 40;
+export const PP_COST_OFFER_PEACE = 10;
+
+/** Vorbereitungszeit fuer einen Buendnisbruch in Ticks (60 Sekunden). */
+export const ALLIANCE_BREAK_PREP_TICKS = 60;
+/** Waffenruhe nach einem Friedensvertrag: so viele Ticks keine neue Kriegserklaerung. */
+export const TRUCE_TICKS = 30;
+/** Angebote (Buendnis/Frieden) verfallen nach so vielen Ticks. */
+export const OFFER_EXPIRE_TICKS = 60;
+
+/** Reparationen bei Frieden: hoechstens 75 % des Geldes des Zahlers. */
+export const MAX_REPARATIONS_PCT = 75;
+
+export const START_TRUST = 50;
+export const MIN_TRUST_FOR_ALLIANCE = 20;
+export const TRUST_ON_DECLARE_WAR = -30;
+export const TRUST_ON_ALLIANCE = 15;
+export const TRUST_ON_BREAK_ALLIANCE = -50;
+export const TRUST_ON_PEACE = 5;
+/** Alle anderen Nationen verlieren so viel Vertrauen zum Buendnisbrecher. */
+export const TRUST_PENALTY_BETRAYAL_OTHERS = -10;
+
+// --- Sieg ---
+
+/** Siegbedingung: letzte aktive Nation (bzw. Nation mit mindestens einer Stadt). */
+export const VICTORY_RULE = 'last-nation-standing';
+
+// --- Hilfsfunktionen fuer Einheiten-Mengen ---
+
+export function emptyUnits(): UnitCount {
+  return {};
+}
+
+export function unitCount(units: UnitCount, type: UnitType): number {
+  return units[type] ?? 0;
+}
+
+export function addUnits(target: UnitCount, add: UnitCount): UnitCount {
+  for (const type of UNIT_TYPES) {
+    const amount = add[type] ?? 0;
+    if (amount !== 0) {
+      target[type] = (target[type] ?? 0) + amount;
+    }
+  }
+  return target;
+}
+
+/** Zieht Einheiten ab, wenn genug vorhanden sind. true = abgezogen. */
+export function subtractUnits(target: UnitCount, remove: UnitCount): boolean {
+  for (const type of UNIT_TYPES) {
+    if ((remove[type] ?? 0) > (target[type] ?? 0)) {
+      return false;
+    }
+  }
+  for (const type of UNIT_TYPES) {
+    const amount = remove[type] ?? 0;
+    if (amount !== 0) {
+      const left = (target[type] ?? 0) - amount;
+      if (left > 0) {
+        target[type] = left;
+      } else {
+        delete target[type];
+      }
+    }
+  }
+  return true;
+}
+
+export function totalUnits(units: UnitCount): number {
+  let sum = 0;
+  for (const type of UNIT_TYPES) {
+    sum += units[type] ?? 0;
+  }
+  return sum;
+}
+
+/** Nur positive ganze Zahlen erlaubt; leere Eingabe ist ungueltig. */
+export function normalizeUnitSelection(units: unknown): {ok: true; units: UnitCount} | {ok: false; reason: string} {
+  if (typeof units !== 'object' || units === null || Array.isArray(units)) {
+    return {ok: false, reason: 'Ungueltige Truppenangabe.'};
+  }
+  const raw = units as Record<string, unknown>;
+  const result: UnitCount = {};
+  for (const key of Object.keys(raw)) {
+    if (!UNIT_TYPES.includes(key as UnitType)) {
+      return {ok: false, reason: `Unbekannter Einheitentyp: ${key}.`};
+    }
+    const value = raw[key];
+    if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0 || value > MAX_UNITS_PER_CITY) {
+      return {ok: false, reason: `Ungueltige Anzahl fuer ${key}.`};
+    }
+    result[key as UnitType] = value;
+  }
+  if (totalUnits(result) <= 0) {
+    return {ok: false, reason: 'Keine Truppen ausgewaehlt.'};
+  }
+  return {ok: true, units: result};
+}
+
+// --- Tabellen-Helfer ---
+
+export function clampCityLevel(level: number): number {
+  if (!Number.isFinite(level)) {
+    return MIN_CITY_LEVEL;
+  }
+  return Math.min(MAX_CITY_LEVEL, Math.max(MIN_CITY_LEVEL, Math.floor(level)));
+}
+
+export function clampDefenseLevel(level: number): number {
+  if (!Number.isFinite(level)) {
+    return MIN_DEFENSE_LEVEL;
+  }
+  return Math.min(MAX_DEFENSE_LEVEL, Math.max(MIN_DEFENSE_LEVEL, Math.floor(level)));
+}
+
+/** Einkommen einer Stadt mit dieser Stufe (ohne Techs). */
+export function cityIncome(level: number): number {
+  return CITY_INCOME[clampCityLevel(level) - 1];
+}
+
+/** Kosten fuer den naechsten Ausbau; null wenn bereits Maximalstufe. */
+export function cityUpgradeCost(currentLevel: number): number | null {
+  const level = clampCityLevel(currentLevel);
+  if (level >= MAX_CITY_LEVEL) {
+    return null;
+  }
+  return CITY_UPGRADE_COST[level];
+}
+
+/** Kosten fuer die naechste Verteidigungsstufe; null wenn bereits Maximalstufe. */
+export function defenseUpgradeCost(currentDefense: number): number | null {
+  const level = clampDefenseLevel(currentDefense);
+  if (level >= MAX_DEFENSE_LEVEL) {
+    return null;
+  }
+  return DEFENSE_UPGRADE_COST[level];
+}
+
+/** Verteidigungsbonus in Prozent aus Verteidigungsstufe + Stadtstufe (ohne Techs). */
+export function cityDefenseBonusPct(defenseLevel: number, cityLevel: number): number {
+  return (
+    BASE_DEFENSE_BONUS_PCT +
+    DEFENSE_BONUS_PCT[clampDefenseLevel(defenseLevel) - 1] +
+    CITY_LEVEL_DEFENSE_BONUS_PCT[clampCityLevel(cityLevel) - 1]
+  );
+}
+
+/** Summe eines Tech-Effekts ueber alle erforschten Technologien. */
+export function techTotal(technologies: readonly string[], ...keys: (keyof TechEffect)[]): number {
+  let sum = 0;
+  for (const techId of technologies) {
+    const tech = TECH_BY_ID[techId];
+    if (!tech) {
+      continue;
+    }
+    for (const key of keys) {
+      sum += tech.effect[key] ?? 0;
+    }
+  }
+  return sum;
+}
+
+/** Angriffs-Multiplikator einer Nation fuer einen Einheitentyp (>= 1). */
+export function unitAttackMultiplier(technologies: readonly string[], unit: UnitType): number {
+  const specificKey = `${unit}AttackPct` as keyof TechEffect;
+  const pct = techTotal(technologies, 'attackPct', specificKey);
+  return 1 + pct / 100;
+}
+
+/** Bauzeit einer Einheit in Ticks inkl. Logistik-Tech (mindestens 1). */
+export function unitBuildTicks(technologies: readonly string[], unit: UnitType): number {
+  const base = UNIT_DEFS[unit].buildTicks;
+  const speedPct = Math.max(-90, techTotal(technologies, 'buildSpeedPct'));
+  return Math.max(1, Math.ceil((base * 100) / (100 + speedPct)));
+}
+
+/** Einheitenkosten inkl. Kosten-Tech (mindestens 1 Geld). */
+export function unitCost(technologies: readonly string[], unit: UnitType): {money: number; manpower: number} {
+  const def = UNIT_DEFS[unit];
+  const costPct = Math.max(-90, techTotal(technologies, 'unitCostPct'));
+  return {
+    money: Math.max(1, Math.ceil((def.money * (100 + costPct)) / 100)),
+    manpower: def.manpower,
+  };
+}
