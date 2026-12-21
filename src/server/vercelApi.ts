@@ -63,6 +63,7 @@ import {
   saveAdminRuntimeConfigPersistent,
 } from './adminRuntimeConfigStore.ts';
 import { handleWebgtaTurn } from './webgtaTurn.ts';
+import { handleEuropaKi } from './europaKi.ts';
 
 export type VercelApiRequest = IncomingMessage & { body?: unknown };
 export type JsonBody = Record<string, unknown>;
@@ -1591,6 +1592,7 @@ const API_ROUTES: Record<string, ApiRouteHandler> = {
   '/api/friends/remove': handleFriendRemove,
   '/api/ai-autopilot': handleAiAutopilot,
   '/api/_internal/ai-autopilot': handleAiAutopilot,
+  '/api/ki': handleEuropaKi,
 };
 
 function readHeader(req: VercelApiRequest, name: string): string | null {

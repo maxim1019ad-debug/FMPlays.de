@@ -1216,6 +1216,11 @@ async function main(): Promise<void> {
     await routeVercelApiRequest(req as unknown as VercelApiRequest, res as unknown as ServerResponse);
   });
 
+  // Europa-Krone: echter KI-Weg über den Server (Schlüssel nur in der Umgebung).
+  app.all('/api/ki', async (req, res) => {
+    await routeVercelApiRequest(req as unknown as VercelApiRequest, res as unknown as ServerResponse);
+  });
+
   app.all('/api/*', (_req, res) => {
     res.status(404).json({ error: 'API-Endpunkt nicht gefunden.' });
   });

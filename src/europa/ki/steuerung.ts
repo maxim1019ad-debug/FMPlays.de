@@ -6,7 +6,7 @@ import {applyCommand} from '../core/state';
 import {kiZug} from '../ai';
 import {aktionZuBefehlen, beschreibeAktion, parseAktion} from './aktion';
 import {brichAlleKiAnfragenAb, echteKiAnbieterZuruecksetzen, frageEchteKi} from './anfrage';
-import {ECHTE_KI_MAX_HEISSE, erstelleLagebericht, heisseLaender, lageZuPrompt} from './lage';
+import {ECHTE_KI_MAX_HEISSE, erstelleLagebericht, heisseLaender} from './lage';
 import type {Aktion} from './typen';
 
 /** Hoechstens alle 10 Sekunden eine Anfrage je heissem Land. */
@@ -27,7 +27,7 @@ export interface EchteKiOptionen {
   jetzt?: () => number;
   /** Fuer Tests: eigener Zufallsgenerator (0..1). */
   zufall?: () => number;
-  /** Zeitlimit je Anbieter in Millisekunden. */
+  /** Zeitlimit fuer die Server-Anfrage in Millisekunden. */
   timeoutMs?: number;
   /** Hoechstzahl heisser Laender je Tick (3 bis 4). */
   maximumHeisse?: number;
@@ -195,7 +195,6 @@ function starteAnfrage(state: GameState, landId: string, optionen: EchteKiOption
   if (!nation) return;
   const generation = zustand.generation;
   const lage = erstelleLagebericht(state, landId);
-  const prompt = lageZuPrompt(lage);
   const jetzt = zustand.jetzt();
   const fetchImpl = zustand.fetchImpl;
   zustand.naechsteErlaubt.set(landId, jetzt + ECHTE_KI_TAKT_MS + zustand.zufall() * ECHTE_KI_JITTER_MS);
@@ -204,7 +203,7 @@ function starteAnfrage(state: GameState, landId: string, optionen: EchteKiOption
   const lauf = (async () => {
     let aktion: Aktion | null = null;
     try {
-      aktion = await frageEchteKi(prompt, {
+      aktion = await frageEchteKi(lage, {
         fetch: (fetchImpl as typeof fetch),
         timeoutMs: optionen.timeoutMs ?? zustand.timeoutMs,
         jetzt: zustand.jetzt,
