@@ -99,6 +99,13 @@ function hashText(text: string): number {
 
 const kartenStadtIndex = new Map(EUROPA_MAP.cities.map((c) => [c.id, c]));
 
+/** Signatur aller sichtbaren Stadtmerkmale; aendert sie sich, wird die 3D-Anzeige neu gebaut. */
+function stadtSignatur(daten: readonly StadtAnzeige[]): string {
+  return daten
+    .map((s) => `${s.id}|${s.name}|${s.farbe ?? ''}|${s.capital ? 1 : 0}|${s.stufe ?? ''}|${s.truppen ?? ''}|${s.einwohner}`)
+    .join(',');
+}
+
 function flaecheSkalierung(radius: number, y: number): THREE.Matrix4 {
   const m = new THREE.Matrix4();
   m.compose(new THREE.Vector3(0, y, 0), new THREE.Quaternion(), new THREE.Vector3(radius, 1, radius));
@@ -127,7 +134,8 @@ function erstelleLayout(daten: StadtAnzeige[], container: HTMLElement): Layout {
   for (const stadt of daten) {
     const pos = lonLatZuWelt(stadt.lon, stadt.lat);
     const kartenStadt = kartenStadtIndex.get(stadt.id);
-    const capital = kartenStadt?.capital ?? false;
+    // Aktuelle Hauptstadt des Besitzers (im Spiel) bzw. Karten-Hauptstadt (freie Karte).
+    const capital = stadt.capital ?? kartenStadt?.capital ?? false;
     const gross = capital || stadt.einwohner >= 1_000_000;
     const radius = capital ? 1.6 : 1.2;
 
@@ -192,6 +200,8 @@ function erstelleLayout(daten: StadtAnzeige[], container: HTMLElement): Layout {
     const el = document.createElement('div');
     el.className = 'ekw-label';
     el.hidden = true;
+    // Label-Rahmen in Besitzerfarbe, damit ein Besitzerwechsel sofort sichtbar ist.
+    if (stadt.farbe) el.style.borderColor = stadt.farbe;
     let kroneEl: HTMLSpanElement | null = null;
     if (capital) {
       kroneEl = document.createElement('span');
@@ -295,7 +305,12 @@ export function erstelleStaedte3d(daten: {
     const discs = new THREE.InstancedMesh(discGeo, discMat, layout.discMatrizen.length);
     discs.frustumCulled = false;
     for (let i = 0; i < layout.discMatrizen.length; i++) discs.setMatrixAt(i, layout.discMatrizen[i]);
+    // Stadt-Punkt in Besitzerfarbe; ohne Besitzer (freie Karte) neutrales Weiß.
+    for (let i = 0; i < layout.staedte.length; i++) {
+      discs.setColorAt(i, farbeTemp.set(layout.staedte[i]?.farbe ?? '#f5f7fa'));
+    }
     discs.instanceMatrix.needsUpdate = true;
+    if (discs.instanceColor) discs.instanceColor.needsUpdate = true;
     gruppe.add(discs);
 
     const rings = new THREE.InstancedMesh(ringGeo, ringMat, layout.ringMatrizen.length);
@@ -351,7 +366,7 @@ export function erstelleStaedte3d(daten: {
       gruppe.add(shadows);
     }
 
-    signatur = neueDaten.map((s) => `${s.id}|${s.name}`).join(',');
+    signatur = stadtSignatur(neueDaten);
   }
 
   function beschriftungAktualisieren(): void {
@@ -399,7 +414,7 @@ export function erstelleStaedte3d(daten: {
       for (const stadt of layout.staedte) {
         const pos = lonLatZuWelt(stadt.lon, stadt.lat);
         const kartenStadt = kartenStadtIndex.get(stadt.id);
-        const capital = kartenStadt?.capital ?? false;
+        const capital = stadt.capital ?? kartenStadt?.capital ?? false;
         const dist = Math.hypot(pos.x - avatar.x, pos.z - avatar.z);
         if (dist <= 4 && (!bester || dist < bester.dist)) {
           bester = {pos, radius: capital ? 2.55 : 2.1, dist};
@@ -429,7 +444,8 @@ export function erstelleStaedte3d(daten: {
 
   function aktualisiere(neueDaten: StadtAnzeige[]): void {
     const liste = Array.isArray(neueDaten) ? neueDaten : [];
-    const neu = liste.map((s) => `${s.id}|${s.name}`).join(',');
+    // Neu aufbauen, sobald sich Besitzerfarbe, Hauptstadt, Stufe, Truppen oder Name aendern.
+    const neu = stadtSignatur(liste);
     if (!layout || neu !== signatur) {
       aufbauen(liste);
     } else {

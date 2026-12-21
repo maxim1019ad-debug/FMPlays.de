@@ -720,6 +720,12 @@ body {
   stroke-width: 1.6;
 }
 
+/* Goldring um die aktuelle Hauptstadt eines Landes (wandert bei Eroberung mit) */
+.ek-city-dot--game.ek-city-dot--hauptstadt {
+  stroke: var(--ek-gold);
+  stroke-width: 2.6;
+}
+
 .ek-city-level {
   display: none;
   font-size: 9px;

@@ -1,5 +1,6 @@
 // Europa-Krone – ordnet Spielbefehle und Spielereignisse einem Ton zu (ohne DOM).
 import type {Command, GameEvent} from '../core/types';
+import {tonFuerEroberungsEreignis} from '../game/eroberung';
 import type {TonArt} from './toene';
 
 /** Ton fuer einen erfolgreich ausgefuehrten Spielerbefehl (null = nur der Knopf-Klick). */
@@ -48,6 +49,11 @@ export function tonFuerEreignis(event: GameEvent, humanNationId: string | null):
       return event.text.includes(' greift ') || event.text.includes('greift ') ? 'angriff' : 'truppen';
     case 'combat':
       return beteiligt && event.text.includes('beginnt die Schlacht') ? 'angriff' : null;
+    // Eroberung: Angriff, wenn der Spieler beteiligt ist; Annexion (Kriegsende) klingt nach Frieden.
+    case 'capture':
+      return tonFuerEroberungsEreignis(event, humanNationId) ?? null;
+    case 'annex':
+      return beteiligt ? 'frieden' : null;
     default:
       return null;
   }
@@ -75,7 +81,13 @@ export function neueEreignisseSeit(events: readonly GameEvent[], letztesVorher: 
  */
 export function tonFuerEreignisse(events: readonly GameEvent[], humanNationId: string | null): TonArt[] {
   const result: TonArt[] = [];
+  // Annexion: Die letzte Eroberung und die Annexion derselben Nation ergeben nur einen Ton (Frieden).
+  const annexPaare = new Set<string>();
   for (const event of events) {
+    if (event.type === 'annex') annexPaare.add(`${event.actorId ?? ''}|${event.targetId ?? ''}`);
+  }
+  for (const event of events) {
+    if (event.type === 'capture' && annexPaare.has(`${event.actorId ?? ''}|${event.targetId ?? ''}`)) continue;
     const ton = tonFuerEreignis(event, humanNationId);
     if (ton && !result.includes(ton)) result.push(ton);
   }

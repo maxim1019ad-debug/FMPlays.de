@@ -44,6 +44,7 @@ import {
   breakAlliance,
   stepDiplomacy,
 } from './diplomacy';
+import {erobereStadt} from '../game/eroberung';
 import {
   attackCity,
   buildUnit,
@@ -468,21 +469,12 @@ function removeBattle(state: GameState, battleId: string): void {
 
 /** Stadt wechselt den Besitzer; hat der Verlierer keine Städte mehr, wird er annektiert. */
 function captureCity(state: GameState, city: CityState, attackerId: string, remainingUnits: UnitCount, defenderId: string): void {
-  const attacker = state.nations[attackerId];
-  const defender = state.nations[defenderId];
   const previousOwner = city.ownerId;
-  city.ownerId = attackerId;
-  city.units = {...remainingUnits};
-  // Laufende Bauaufträge des alten Besitzers in dieser Stadt verfallen.
-  state.builds = state.builds.filter((order) => !(order.cityId === city.id && order.nationId === defenderId));
-  pushEvent(
-    state,
-    'capture',
-    `${attacker ? attacker.name : attackerId} erobert ${city.name} von ${defender ? defender.name : defenderId}.`,
-    {actorId: attackerId, targetId: defenderId, cityId: city.id},
-  );
+  // Besitzerwechsel, Hauptstadt (Goldring), abbrechende Auftraege und Meldung in game/eroberung.
+  const eroberung = erobereStadt(state, city.id, attackerId, remainingUnits, defenderId);
+  if (!eroberung) return;
   // Laufende Friedensangebote/Kriegsdiplomatie bleiben, nur Besitz wechselt.
-  if (previousOwner !== attackerId && defender && defender.active && countNationCities(state, defenderId) === 0) {
+  if (previousOwner !== attackerId && eroberung.annexion) {
     annexNation(state, defenderId, attackerId);
   }
 }

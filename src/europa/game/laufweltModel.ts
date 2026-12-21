@@ -35,9 +35,12 @@ export function baueStaedteAnzeige(
       einwohner: city.pop,
       landId: city.country,
       farbe: null,
+      capital: city.capital,
     };
     const cityState = game?.cities[city.id];
     if (!cityState) return basis;
+    // Hauptstadt des aktuellen Besitzers: nach einer Eroberung wandert der Goldring mit.
+    const owner = game?.nations[cityState.ownerId];
     return {
       ...basis,
       name: cityState.name || city.name,
@@ -45,6 +48,7 @@ export function baueStaedteAnzeige(
       farbe: nationColors[cityState.ownerId] ?? null,
       truppen: truppenAnzahl(cityState.units),
       stufe: cityState.level,
+      capital: owner ? owner.capitalCityId === city.id : false,
     };
   });
 }
