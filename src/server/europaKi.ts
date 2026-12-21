@@ -5,9 +5,141 @@
 // Schluessel werden nie geloggt und nie an den Browser geschickt.
 import type {ServerResponse} from 'node:http';
 import type {VercelApiRequest} from './vercelApi.ts';
-import {parseAktion} from '../europa/ki/aktion.ts';
-import {lageZuPrompt} from '../europa/ki/lage.ts';
-import type {Aktion, Lagebericht} from '../europa/ki/typen.ts';
+// Nur reine Konstanten mit expliziter .ts-Endung importieren: der Client-Code unter
+// src/europa nutzt bundler-Importe ohne Endung, die Vercel (Node ESM) zur Laufzeit nicht findet.
+import {MAX_BUILD_COUNT, PP_COST_DECLARE_WAR, UNIT_DEFS, UNIT_TYPES} from '../europa/core/balance.ts';
+import type {Aktion, AktionName, Lagebericht} from '../europa/ki/typen.ts';
+import type {UnitType} from '../europa/core/types.ts';
+
+const ERLAUBTE_KEYS: Record<AktionName, readonly string[]> = {
+  rekrutieren: ['aktion', 'stadt', 'typ', 'anzahl', 'begruendung'],
+  angreifen: ['aktion', 'von', 'ziel', 'typ', 'anzahl', 'begruendung'],
+  verteidigen: ['aktion', 'stadt', 'begruendung'],
+  frieden: ['aktion', 'ziel', 'begruendung'],
+  buendnis: ['aktion', 'ziel', 'begruendung'],
+  nichts: ['aktion', 'begruendung'],
+};
+
+const PFLICHT_KEYS: Record<AktionName, readonly string[]> = {
+  rekrutieren: ['aktion', 'stadt', 'typ', 'anzahl'],
+  angreifen: ['aktion', 'von', 'ziel', 'typ', 'anzahl'],
+  verteidigen: ['aktion', 'stadt'],
+  frieden: ['aktion', 'ziel'],
+  buendnis: ['aktion', 'ziel'],
+  nichts: ['aktion'],
+};
+
+const ANGRIFF_ANZAHL_MAX = 10_000;
+const BEGRUENDUNG_MAX_ZEICHEN = 200;
+
+function istKiEinheit(wert: unknown): wert is UnitType {
+  return typeof wert === 'string' && (UNIT_TYPES as readonly string[]).includes(wert);
+}
+
+function istKiId(wert: unknown): wert is string {
+  return typeof wert === 'string' && wert.trim().length > 0 && wert.length <= 80;
+}
+
+function istKiAnzahl(wert: unknown, max: number): wert is number {
+  return typeof wert === 'number' && Number.isInteger(wert) && wert >= 1 && wert <= max;
+}
+
+/** Strenge Pruefung der KI-Antwort (gleiche Regeln wie src/europa/ki/aktion.ts). */
+export function parseKiAktion(text: string): Aktion | null {
+  if (typeof text !== 'string') return null;
+  const roh = text.trim();
+  if (roh.length === 0 || roh.length > 2000) return null;
+  let daten: unknown;
+  try {
+    daten = JSON.parse(roh);
+  } catch {
+    return null;
+  }
+  if (typeof daten !== 'object' || daten === null || Array.isArray(daten)) return null;
+  const obj = daten as Record<string, unknown>;
+  const aktion = obj.aktion;
+  if (typeof aktion !== 'string' || !Object.prototype.hasOwnProperty.call(ERLAUBTE_KEYS, aktion)) return null;
+  const name = aktion as AktionName;
+  const erlaubt = ERLAUBTE_KEYS[name];
+  if (Object.keys(obj).some((key) => !erlaubt.includes(key))) return null;
+  if (PFLICHT_KEYS[name].some((key) => !Object.prototype.hasOwnProperty.call(obj, key))) return null;
+
+  let begruendung: string | undefined;
+  if (obj.begruendung !== undefined) {
+    if (typeof obj.begruendung !== 'string') return null;
+    const textTeil = obj.begruendung.trim().slice(0, BEGRUENDUNG_MAX_ZEICHEN);
+    if (textTeil.length > 0) begruendung = textTeil;
+  }
+  const mitBegruendung = begruendung === undefined ? {} : {begruendung};
+
+  switch (name) {
+    case 'rekrutieren':
+      if (!istKiId(obj.stadt) || !istKiEinheit(obj.typ) || !istKiAnzahl(obj.anzahl, MAX_BUILD_COUNT)) return null;
+      return {aktion: 'rekrutieren', stadt: obj.stadt.trim(), typ: obj.typ, anzahl: obj.anzahl, ...mitBegruendung};
+    case 'angreifen':
+      if (
+        !istKiId(obj.von) ||
+        !istKiId(obj.ziel) ||
+        !istKiEinheit(obj.typ) ||
+        !istKiAnzahl(obj.anzahl, ANGRIFF_ANZAHL_MAX)
+      ) {
+        return null;
+      }
+      return {
+        aktion: 'angreifen',
+        von: obj.von.trim(),
+        ziel: obj.ziel.trim(),
+        typ: obj.typ,
+        anzahl: obj.anzahl,
+        ...mitBegruendung,
+      };
+    case 'verteidigen':
+      return istKiId(obj.stadt) ? {aktion: 'verteidigen', stadt: obj.stadt.trim(), ...mitBegruendung} : null;
+    case 'frieden':
+      return istKiId(obj.ziel) ? {aktion: 'frieden', ziel: obj.ziel.trim(), ...mitBegruendung} : null;
+    case 'buendnis':
+      return istKiId(obj.ziel) ? {aktion: 'buendnis', ziel: obj.ziel.trim(), ...mitBegruendung} : null;
+    case 'nichts':
+      return {aktion: 'nichts', ...mitBegruendung};
+  }
+}
+
+/** Baut den Prompt auf dem Server (gleicher Aufbau wie src/europa/ki/lage.ts). */
+export function baueKiPrompt(lage: Lagebericht): string {
+  const einheitenListe = (['infantry', 'tank', 'artillery', 'aircraft', 'battleship'] as const)
+    .map((typ) => `${typ} (${UNIT_DEFS[typ].name})`)
+    .join(', ');
+  return [
+    `Du bist der Oberbefehlshaber von ${lage.name} im Strategiespiel "Europa-Krone". Ziel: Europa beherrschen und alle anderen Nationen ausschalten.`,
+    '',
+    'Lagebericht (JSON):',
+    JSON.stringify(lage),
+    '',
+    'Erlaubte Aktionen (genau eine wählen):',
+    '- rekrutieren: Einheiten in einer eigenen Stadt bauen; Felder: stadt (eigene Stadt-ID), typ, anzahl (1 bis 100)',
+    `- angreifen: fremde Stadt angreifen; Felder: von (eigene Stadt-ID mit genug Einheiten), ziel (fremde Stadt-ID), typ, anzahl (1 bis vorhandene Einheiten). Bei Frieden wird zuerst Krieg erklärt (kostet ${PP_COST_DECLARE_WAR} politische Macht)`,
+    '- verteidigen: Verteidigung einer eigenen Stadt ausbauen; Felder: stadt (eigene Stadt-ID)',
+    '- frieden: einem Kriegsgegner Frieden anbieten; Feld: ziel (Land-ID)',
+    '- buendnis: einem Land im Frieden ein Bündnis anbieten; Feld: ziel (Land-ID)',
+    '- nichts: nichts tun',
+    '',
+    `Einheitentypen: ${einheitenListe}.`,
+    'Regeln:',
+    '- Nutze nur IDs aus dem Lagebericht. Städte immer als Stadt-ID angeben, Länder als Land-ID.',
+    '- Greife nur an, wenn deine Kraft reicht (siehe schwach und hinweise). Verteidige bedrohte Städte zuerst.',
+    '- Rekrutiere nur, wenn Geld und Mannstärke reichen. Baue nicht sinnlos, wenn du im Krieg unterlegen bist.',
+    '- Antworte NUR mit genau einem JSON-Objekt, ohne Erklärung und ohne Codeblock.',
+    '- Die optionale Begründung "begruendung" ist höchstens 200 Zeichen lang und ein kurzer Satz.',
+    '',
+    'Beispiele:',
+    '{"aktion":"rekrutieren","stadt":"<eigene-stadt-id>","typ":"tank","anzahl":2,"begruendung":"Wir brauchen Panzer an der Front."}',
+    '{"aktion":"angreifen","von":"<eigene-stadt-id>","ziel":"<fremde-stadt-id>","typ":"infantry","anzahl":8,"begruendung":"Der Nachbar ist schwach."}',
+    '{"aktion":"verteidigen","stadt":"<eigene-stadt-id>","begruendung":"Die Stadt ist bedroht."}',
+    '{"aktion":"frieden","ziel":"<land-id>","begruendung":"Wir sind unterlegen."}',
+    '{"aktion":"buendnis","ziel":"<land-id>","begruendung":"Sichert unsere Flanke."}',
+    '{"aktion":"nichts","begruendung":"Kein sinnvoller Zug."}',
+  ].join('\n');
+}
 
 export interface KiAnbieter {
   id: 'groq' | 'gemini' | 'openrouter';
@@ -408,7 +540,7 @@ export async function frageAnbieterKette(
       gruende[anbieter.id] = ergebnis.grund;
       continue;
     }
-    const aktion = parseAktion(ergebnis.text);
+    const aktion = parseKiAktion(ergebnis.text);
     if (!aktion) {
       gruende[anbieter.id] = 'ungueltige_aktion';
       continue;
@@ -498,7 +630,7 @@ export async function handleEuropaKi(
       return;
     }
 
-    const prompt = lageZuPrompt(lage);
+    const prompt = baueKiPrompt(lage);
     const ergebnis = await frageAnbieterKette(prompt, optionen);
     if (ergebnis.aktion) {
       sendeJson(res, 200, {ok: true, aktion: ergebnis.aktion});
