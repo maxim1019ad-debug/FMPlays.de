@@ -54,7 +54,7 @@
           </button>
           <a class="ek-btn ek-btn--ghost" href="/">Zur FMPlays-Startseite</a>
           <p id="ek-save-hint" class="ek-save-hint" data-testid="ek-save-hint" hidden></p>
-          <p class="ek-foot">Version <span id="ek-start-version" data-version>v0.3</span></p>
+          <p class="ek-foot">Version <span id="ek-start-version" data-version>v0.4</span></p>
         </div>
       </section>
 
@@ -69,8 +69,13 @@
             <p class="ek-select-sub">Mit welchem Land willst du spielen? Die anderen 46 Länder führen die KI.</p>
           </div>
         </header>
+                  <div class="ek-difficulty" role="group" aria-label="KI-Stärke" data-testid="ek-difficulty">
+          <p class="ek-difficulty-title">KI-Stärke</p>
+          <div id="ek-difficulty-options" class="ek-difficulty-options"></div>
+          <p id="ek-difficulty-hint" class="ek-difficulty-hint" data-testid="ek-difficulty-hint"></p>
+        </div>
         <div id="ek-select-list" class="ek-select-list" data-testid="ek-select-list" role="group" aria-label="Länder"></div>
-        <p class="ek-select-foot">Version <span data-version>v0.3</span></p>
+        <p class="ek-select-foot">Version <span data-version>v0.4</span></p>
       </section>
 
       <!-- Kartenansicht (Freie Karte und Spiel) -->
@@ -98,7 +103,7 @@
             </button>
             <div class="ek-brand">
               <span class="ek-brand-name">Europa-Krone</span>
-              <span class="ek-brand-sub" id="ek-brand-sub" data-testid="ek-brand-sub">Karte · Version <span data-version>v0.3</span></span>
+              <span class="ek-brand-sub" id="ek-brand-sub" data-testid="ek-brand-sub">Karte · Version <span data-version>v0.4</span></span>
             </div>
             <button
               id="ek-pause-btn"
@@ -137,16 +142,24 @@
               <span class="ek-chip" data-testid="ek-hud-cities">Städte <b id="ek-hud-cities-value">9</b></span>
               <span id="ek-paused-badge" class="ek-chip ek-chip--paused" data-testid="ek-paused-badge" hidden>Pausiert</span>
             </div>
-            <button
-              id="ek-mode-btn"
-              class="ek-mode-btn"
-              type="button"
-              data-testid="ek-mode-btn"
-              aria-label="In der 3D-Welt laufen"
-              aria-pressed="false"
-            >
-              Laufen
-            </button>
+            <div class="ek-top-actions">
+              <button id="ek-diplomacy-btn" class="ek-top-action" type="button" data-testid="ek-diplomacy-btn">
+                Diplomatie
+              </button>
+              <button id="ek-research-btn" class="ek-top-action" type="button" data-testid="ek-research-btn">
+                Forschung
+              </button>
+              <button
+                id="ek-mode-btn"
+                class="ek-mode-btn"
+                type="button"
+                data-testid="ek-mode-btn"
+                aria-label="In der 3D-Welt laufen"
+                aria-pressed="false"
+              >
+                Laufen
+              </button>
+            </div>
           </div>
         </header>
 
@@ -157,6 +170,30 @@
         <footer id="ek-info" class="ek-info" data-testid="ek-info" aria-live="polite">
           <p class="ek-info-empty">Tippe auf ein Land oder eine Stadt, um mehr zu sehen.</p>
         </footer>
+
+        <!-- Diplomatie und Forschung: schwebende Panels über der Karte -->
+        <div id="ek-diplomatie" class="ek-sheet" data-testid="ek-diplomatie" hidden>
+          <div class="ek-sheet-card" role="dialog" aria-modal="false" aria-labelledby="ek-diplomatie-title">
+            <header class="ek-sheet-head">
+              <h2 id="ek-diplomatie-title" class="ek-sheet-title">Diplomatie</h2>
+              <button id="ek-diplomatie-close" class="ek-round-btn ek-sheet-close" type="button" aria-label="Diplomatie schließen" data-testid="ek-diplomatie-close">
+                ✕
+              </button>
+            </header>
+            <div id="ek-diplomatie-body" class="ek-sheet-body" data-testid="ek-diplomatie-body"></div>
+          </div>
+        </div>
+        <div id="ek-forschung" class="ek-sheet" data-testid="ek-forschung" hidden>
+          <div class="ek-sheet-card" role="dialog" aria-modal="false" aria-labelledby="ek-forschung-title">
+            <header class="ek-sheet-head">
+              <h2 id="ek-forschung-title" class="ek-sheet-title">Forschung</h2>
+              <button id="ek-forschung-close" class="ek-round-btn ek-sheet-close" type="button" aria-label="Forschung schließen" data-testid="ek-forschung-close">
+                ✕
+              </button>
+            </header>
+            <div id="ek-forschung-body" class="ek-sheet-body" data-testid="ek-forschung-body"></div>
+          </div>
+        </div>
 
         <!-- Spielende: Sieg, Niederlage oder Ausscheiden -->
         <div id="ek-result" class="ek-result" data-testid="ek-result" hidden>

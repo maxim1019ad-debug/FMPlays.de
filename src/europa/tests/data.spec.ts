@@ -155,15 +155,16 @@ describe('Kartendaten Europa-Krone', () => {
     expect(formatPopulation(832)).toBe('832');
   });
 
-  it('Version v0.3 ist gesetzt und die Seite trägt den Arbeitstitel', () => {
-    expect(EUROPA_VERSION).toBe('v0.3');
+  it('Version v0.4 ist gesetzt und die Seite trägt den Arbeitstitel', () => {
+    expect(EUROPA_VERSION).toBe('v0.4');
     const html = fs.readFileSync(path.join(rootDir, 'europa.html'), 'utf8');
     expect(html).toContain('<title>Europa-Krone');
     expect(html).toContain('Europa-Krone');
     expect(html).toContain('Karte ansehen');
     expect(html).toContain('Neues Spiel');
     expect(html).toContain('Land wählen');
-    expect(html).toContain('data-version>v0.3<');
+    expect(html).toContain('data-version>v0.4<');
+    expect(html).not.toContain('data-version>v0.3<');
     expect(html).not.toContain('data-version>v0.2<');
     expect(html).not.toContain('data-version>v0.1<');
   });

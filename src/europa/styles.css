@@ -1102,3 +1102,618 @@ body {
     font-size: 12px;
   }
 }
+
+/* ---------- v0.4: Truppen, Diplomatie, Forschung, Schwierigkeit ---------- */
+.ek-subbar {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.ek-top-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-left: auto;
+  pointer-events: auto;
+}
+
+.ek-top-actions .ek-mode-btn {
+  margin-left: 0;
+  min-height: 44px;
+}
+
+.ek-top-action {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--ek-border);
+  background: var(--ek-panel);
+  color: var(--ek-text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-top-action[aria-expanded='true'] {
+  border-color: rgba(255, 212, 92, 0.8);
+  background: var(--ek-gold-soft);
+  color: #ffe9b0;
+}
+
+.ek-top-action:focus-visible {
+  outline: 3px solid var(--ek-gold);
+  outline-offset: 2px;
+}
+
+.ek-map:not(.ek-map--game) .ek-top-action {
+  display: none;
+}
+
+/* KI-Stärke auf dem Auswahlbildschirm */
+.ek-difficulty {
+  flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--ek-border);
+  background: var(--ek-panel);
+}
+
+.ek-difficulty-title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ek-muted);
+}
+
+.ek-difficulty-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ek-diff-btn {
+  min-height: 46px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  border: 1px solid var(--ek-border);
+  background: rgba(148, 180, 255, 0.08);
+  color: var(--ek-text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.2;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-diff-btn.is-active {
+  border-color: transparent;
+  background: linear-gradient(180deg, #ffe08a 0%, #f5b93a 100%);
+  color: #1b1300;
+}
+
+.ek-diff-btn:focus-visible {
+  outline: 3px solid var(--ek-gold);
+  outline-offset: 2px;
+}
+
+.ek-difficulty-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ek-muted);
+}
+
+/* Zielwahl auf der Karte */
+.ek-city-dot--ziel {
+  stroke: #7ef7a8;
+  stroke-width: 3;
+}
+
+.ek-city-dot--ziel-angriff {
+  stroke: #ff6b6b;
+  stroke-width: 3;
+}
+
+.ek-city-dot--quelle {
+  stroke: #ffd45c;
+  stroke-width: 3.5;
+  stroke-dasharray: 3 2;
+}
+
+/* Truppen-Auswahl und Ziel-Liste im Stadtpanel */
+.ek-truppen-auswahl {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ek-truppen-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 46px;
+}
+
+.ek-truppen-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.ek-step-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid var(--ek-border);
+  background: rgba(148, 180, 255, 0.12);
+  color: var(--ek-text);
+  font-family: inherit;
+  font-size: 20px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-step-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.ek-step-btn:focus-visible {
+  outline: 3px solid var(--ek-gold);
+  outline-offset: 2px;
+}
+
+.ek-truppen-wert {
+  flex: 0 0 auto;
+  min-width: 52px;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ek-text);
+}
+
+.ek-ziel-liste {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ek-ziel-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  min-height: 52px;
+  padding: 7px 9px;
+  border-radius: 12px;
+  border: 1px solid rgba(126, 247, 168, 0.45);
+  background: rgba(126, 247, 168, 0.1);
+  color: var(--ek-text);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-ziel-btn--angriff {
+  border-color: rgba(255, 107, 107, 0.55);
+  background: rgba(255, 107, 107, 0.12);
+}
+
+.ek-ziel-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  border-color: var(--ek-border);
+  background: rgba(148, 180, 255, 0.06);
+}
+
+.ek-ziel-btn:focus-visible {
+  outline: 3px solid var(--ek-gold);
+  outline-offset: 2px;
+}
+
+.ek-ziel-name {
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.ek-ziel-sub {
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--ek-muted);
+  overflow-wrap: anywhere;
+}
+
+/* Schwebende Panels: Diplomatie und Forschung */
+.ek-sheet {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: calc(8px + var(--ek-safe-bottom));
+  z-index: 16;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+
+.ek-sheet[hidden] {
+  display: none;
+}
+
+.ek-sheet-card {
+  pointer-events: auto;
+  width: min(540px, 100%);
+  max-height: min(70vh, 560px, calc(100vh - var(--ek-topbar-h, 150px) - 16px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 18px;
+  border: 1px solid var(--ek-border);
+  background: rgba(9, 15, 30, 0.97);
+  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.55);
+  backdrop-filter: blur(12px);
+}
+
+.ek-sheet-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 14px;
+  border-bottom: 1px solid var(--ek-border);
+}
+
+.ek-sheet-title {
+  flex: 1 1 auto;
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+}
+
+.ek-sheet-close {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  font-size: 16px;
+}
+
+.ek-sheet-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px 14px;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.ek-sheet-note {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--ek-muted);
+}
+
+.ek-sheet-note--wichtig {
+  color: #ffe9b0;
+  font-weight: 700;
+}
+
+.ek-sheet-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--ek-border);
+  background: rgba(148, 180, 255, 0.1);
+  color: var(--ek-text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-sheet-btn--primary {
+  border-color: transparent;
+  background: linear-gradient(180deg, #ffe08a 0%, #f5b93a 100%);
+  color: #1b1300;
+}
+
+.ek-sheet-btn--ghost {
+  background: transparent;
+}
+
+.ek-sheet-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  filter: grayscale(0.45);
+}
+
+.ek-sheet-btn:focus-visible {
+  outline: 3px solid var(--ek-gold);
+  outline-offset: 2px;
+}
+
+.ek-sheet-reason {
+  margin: -4px 0 2px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #ffb3b3;
+}
+
+.ek-sheet-reason[hidden] {
+  display: none;
+}
+
+.ek-btn-reihe {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  align-items: start;
+}
+
+.ek-diplo-dot {
+  flex: 0 0 auto;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.5);
+}
+
+.ek-diplo-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 54px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--ek-border);
+  background: rgba(148, 180, 255, 0.08);
+  color: var(--ek-text);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-diplo-row:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ek-diplo-row:focus-visible {
+  outline: 3px solid var(--ek-gold);
+  outline-offset: 2px;
+}
+
+.ek-diplo-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ek-diplo-name {
+  font-size: 14px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.ek-diplo-meta {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--ek-muted);
+}
+
+.ek-status {
+  flex: 0 0 auto;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ek-border);
+  font-size: 11px;
+  font-weight: 800;
+  white-space: nowrap;
+}
+
+.ek-status--war {
+  border-color: rgba(255, 120, 120, 0.65);
+  background: rgba(255, 90, 90, 0.16);
+  color: #ffb3b3;
+}
+
+.ek-status--allied {
+  border-color: rgba(126, 247, 168, 0.6);
+  background: rgba(126, 247, 168, 0.14);
+  color: #a9f7c6;
+}
+
+.ek-status--peace {
+  border-color: var(--ek-border);
+  background: rgba(148, 180, 255, 0.1);
+  color: var(--ek-muted);
+}
+
+.ek-diplo-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.ek-diplo-detail-name {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.ek-regler-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 10px 2px;
+  border-radius: 12px;
+  border: 1px solid var(--ek-border);
+  background: rgba(148, 180, 255, 0.06);
+}
+
+.ek-regler-label {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ek-text);
+}
+
+.ek-regler {
+  width: 100%;
+  height: 44px;
+  margin: 0;
+  accent-color: var(--ek-gold);
+  cursor: pointer;
+}
+
+.ek-regler:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* Forschung */
+.ek-tech-liste {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ek-tech-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--ek-border);
+  background: rgba(148, 180, 255, 0.07);
+}
+
+.ek-tech-card--aktiv {
+  border-color: rgba(255, 212, 92, 0.6);
+  background: rgba(255, 212, 92, 0.1);
+}
+
+.ek-tech-card--done {
+  opacity: 0.65;
+}
+
+.ek-tech-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ek-tech-name {
+  font-size: 14px;
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+
+.ek-tech-status {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ek-gold);
+  white-space: nowrap;
+}
+
+.ek-tech-desc,
+.ek-tech-cost {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ek-muted);
+}
+
+.ek-progress {
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(148, 180, 255, 0.16);
+  overflow: hidden;
+}
+
+.ek-progress-bar {
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffe08a 0%, #f5b93a 100%);
+}
+
+.ek-tech-btn {
+  min-height: 44px;
+}
+
+@media (max-width: 420px) {
+  .ek-ziel-liste {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ek-difficulty-options {
+    gap: 5px;
+  }
+
+  .ek-diff-btn {
+    font-size: 12px;
+    padding: 6px 4px;
+  }
+}
+
+@media (max-height: 480px) {
+  .ek-top-actions .ek-mode-btn,
+  .ek-top-action {
+    min-height: 44px;
+    padding: 5px 10px;
+    font-size: 12px;
+  }
+
+  .ek-sheet-card {
+    max-height: calc(100vh - var(--ek-topbar-h, 150px) - 16px);
+  }
+
+  .ek-sheet-head {
+    padding: 4px 8px 4px 12px;
+  }
+
+  .ek-sheet-body {
+    padding: 8px 10px 10px;
+    gap: 6px;
+  }
+}
