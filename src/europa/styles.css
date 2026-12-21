@@ -329,7 +329,7 @@ body {
 
 .ek-hintbar {
   position: absolute;
-  top: calc(68px + var(--ek-safe-top));
+  top: calc(110px + var(--ek-safe-top));
   left: 50%;
   transform: translateX(-50%);
   z-index: 4;
@@ -1003,5 +1003,102 @@ body {
   .ek-panel-upgrades,
   .ek-army-grid {
     gap: 6px;
+  }
+}
+
+/* ---------- v0.3: 3D-Laufansicht ---------- */
+.ek-info[hidden],
+.ek-walk[hidden] {
+  display: none;
+}
+
+/* Zweite Kopfzeilen-Reihe: HUD links, Umschalter "Laufen" / "Karte" rechts. */
+.ek-subbar {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.ek-subbar .ek-hud {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ek-mode-btn {
+  flex: 0 0 auto;
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 34px;
+  padding: 5px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 212, 92, 0.65);
+  background: linear-gradient(180deg, #ffe08a 0%, #f5b93a 100%);
+  color: #1b1300;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+  box-shadow: 0 6px 16px rgba(245, 185, 58, 0.25);
+}
+
+.ek-mode-btn:active {
+  transform: translateY(1px);
+}
+
+.ek-mode-btn:focus-visible {
+  outline: 3px solid var(--ek-gold);
+  outline-offset: 2px;
+}
+
+/* 3D-Laufwelt: füllt die Karte, Joystick/Sprung liegen darin. */
+.ek-walk {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  touch-action: none;
+  background: #a9c9e8;
+  cursor: default;
+}
+
+/* In der Laufansicht verschwinden Karten-Zeichnung, Zoom-Knöpfe und Hinweis-Leiste. */
+.ek-map--walk .ek-svg {
+  visibility: hidden;
+}
+
+.ek-map--walk .ek-zoom,
+.ek-map--walk .ek-hintbar,
+.ek-map--walk .ek-city-hint {
+  display: none;
+}
+
+.ek-map--walk .ek-stage,
+.ek-map--walk .ek-stage:active {
+  cursor: default;
+}
+
+.ek-map--walk .ek-mode-btn {
+  background: var(--ek-panel);
+  color: var(--ek-text);
+  border-color: var(--ek-border);
+  box-shadow: none;
+}
+
+/* Solange das Stadtpanel offen ist, liegen Joystick und Sprungknopf nicht darunter. */
+.ek-walk--panel .ekw-touch {
+  display: none !important;
+}
+
+@media (max-height: 480px) {
+  .ek-mode-btn {
+    min-height: 30px;
+    padding: 4px 12px;
+    font-size: 12px;
   }
 }

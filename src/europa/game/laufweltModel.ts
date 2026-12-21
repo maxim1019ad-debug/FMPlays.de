@@ -1,0 +1,78 @@
+// Reine Helfer fuer die 3D-Laufansicht von "Europa-Krone": Städte-Anzeige, Startpunkt und Land.
+// Ohne DOM und ohne Three.js, damit die Daten testbar sind.
+import type {GameState, UnitCount} from '../core/types';
+import type {EuropaCity} from '../lib/mapData';
+import type {StadtAnzeige} from '../world/staedteMathe';
+
+/** Land, dessen Karte und Figur in der freien Karte (ohne Spiel) genutzt werden. */
+export const LAUFWELT_STANDARD_LAND = 'DE';
+
+/** Summe aller in einer Stadt stehenden Truppen (für das Schild in der 3D-Welt). */
+export function truppenAnzahl(units: UnitCount): number {
+  let summe = 0;
+  for (const wert of Object.values(units)) {
+    if (typeof wert === 'number' && Number.isFinite(wert) && wert > 0) summe += wert;
+  }
+  return summe;
+}
+
+/**
+ * Baut die Anzeige-Daten für erstelleStaedte3d.
+ * Mit Spielstand: aktueller Besitzer (Farbe), Stufe und Truppenzahl wie im Stadtpanel.
+ * Ohne Spielstand (freie Karte): neutrale Städte ohne Farbe, Stufe und Truppen.
+ */
+export function baueStaedteAnzeige(
+  cities: readonly EuropaCity[],
+  game: GameState | null,
+  nationColors: Record<string, string>,
+): StadtAnzeige[] {
+  return cities.map((city) => {
+    const basis: StadtAnzeige = {
+      id: city.id,
+      name: city.name,
+      lat: city.lat,
+      lon: city.lon,
+      einwohner: city.pop,
+      landId: city.country,
+      farbe: null,
+    };
+    const cityState = game?.cities[city.id];
+    if (!cityState) return basis;
+    return {
+      ...basis,
+      name: cityState.name || city.name,
+      einwohner: cityState.population > 0 ? cityState.population : city.pop,
+      farbe: nationColors[cityState.ownerId] ?? null,
+      truppen: truppenAnzahl(cityState.units),
+      stufe: cityState.level,
+    };
+  });
+}
+
+/** Startpunkt der Figur: zuletzt gewählte Stadt, sonst Hauptstadt des Landes, sonst Kartenmitte. */
+export function startStadtFuerLaufwelt(
+  landId: string,
+  cities: readonly EuropaCity[],
+  gewaehlteStadtId: string | null,
+  kartenMitte: {lat: number; lon: number},
+): {lat: number; lon: number} {
+  const gewaehlt = gewaehlteStadtId ? cities.find((c) => c.id === gewaehlteStadtId) : undefined;
+  if (gewaehlt) return {lat: gewaehlt.lat, lon: gewaehlt.lon};
+  const land = landId.toUpperCase();
+  const hauptstadt = cities.find((c) => c.country === land && c.capital) ?? cities.find((c) => c.country === land);
+  if (hauptstadt) return {lat: hauptstadt.lat, lon: hauptstadt.lon};
+  return kartenMitte;
+}
+
+/**
+ * Land und Figurfarbe für die Laufansicht: im Spiel das eigene Land,
+ * in der freien Karte das angetippte Land (sonst Deutschland).
+ */
+export function laufweltLandId(
+  mode: 'game' | 'view',
+  humanNationId: string | null,
+  highlightedCountry: string | null,
+): string {
+  if (mode === 'game' && humanNationId) return humanNationId;
+  return highlightedCountry ?? LAUFWELT_STANDARD_LAND;
+}

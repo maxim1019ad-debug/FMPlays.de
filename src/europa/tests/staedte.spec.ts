@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import {describe, expect, it} from 'vitest';
 import {EUROPA_MAP, EUROPA_MAP_VIEW} from '../lib/mapData';
+import {weltMasse} from '../world/welt';
 import {
   METER_JE_KARTENEINHEIT,
   SCHEIBCHEN_MAX_M,
@@ -76,16 +77,21 @@ describe('Städte-Koordinaten (lonLatZuWelt)', () => {
     expect(lonLatZuWelt(10, EUROPA_MAP_VIEW.latMax).z).toBeLessThan(lonLatZuWelt(10, EUROPA_MAP_VIEW.latMin).z);
   });
 
-  it('alle 317 Städte der Karte liegen auf dem Kartenboden', () => {
+  it('alle 317 Städte der Karte liegen auf dem Kartenboden (gleicher Maßstab wie die Laufwelt)', () => {
     const staedte = staedteAusKarte();
     expect(staedte).toHaveLength(EUROPA_MAP.cities.length);
     expect(staedte.length).toBeGreaterThanOrEqual(300);
+    const masse = weltMasse();
+    // Berlin muss auf demselben Boden liegen wie die Figur in welt.ts (lonLatZuWelt).
+    const berlin = lonLatZuWelt(13.405, 52.52);
+    expect(berlin.x).toBeCloseTo((13.405 - EUROPA_MAP_VIEW.lonMin) * EUROPA_MAP_VIEW.k * 20 - masse.halbBreite, 6);
+    expect(berlin.z).toBeCloseTo((EUROPA_MAP_VIEW.latMax - 52.52) * 20 - masse.halbTiefe, 6);
     for (const s of staedte) {
       const p = lonLatZuWelt(s.lon, s.lat);
       expect(Number.isFinite(p.x)).toBe(true);
       expect(Number.isFinite(p.z)).toBe(true);
-      expect(Math.abs(p.x)).toBeLessThan(100);
-      expect(Math.abs(p.z)).toBeLessThan(100);
+      expect(Math.abs(p.x)).toBeLessThanOrEqual(masse.halbBreite);
+      expect(Math.abs(p.z)).toBeLessThanOrEqual(masse.halbTiefe);
       expect(s.farbe).toBeNull();
       expect(s.landId.length).toBeGreaterThan(0);
     }

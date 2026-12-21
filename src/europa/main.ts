@@ -1,5 +1,6 @@
-// Europa-Krone v0.2: Startbildschirm, Länderauswahl, freie Karte und spielbare Partie
+// Europa-Krone v0.3: Startbildschirm, Länderauswahl, freie Karte und spielbare Partie
 // auf der Europakarte (SVG) mit Zoom, Verschieben, Antippen, Kopfzeile, Stadtpanel und KI.
+// Dazu die 3D-Laufansicht: dieselbe Karte als Laufwelt mit Figur, Städten und Stadtpanel.
 import './styles.css';
 import {
   CITY_HIT_RADIUS_PX,
@@ -47,6 +48,9 @@ import {
   formatNumber,
   unitBuildOffers,
 } from './game/uiModel';
+import {baueStaedteAnzeige, laufweltLandId, startStadtFuerLaufwelt} from './game/laufweltModel';
+import {starteLaufwelt, type Laufwelt} from './world/index';
+import {erstelleStaedte3d, type Staedte3d} from './world/staedte3d';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -95,6 +99,8 @@ const selectSection = $<HTMLElement>('ek-select');
 const selectList = $<HTMLDivElement>('ek-select-list');
 const mapSection = $<HTMLElement>('ek-map');
 const stage = $<HTMLDivElement>('ek-stage');
+const walkHost = $<HTMLDivElement>('ek-walk');
+const modeBtn = $<HTMLButtonElement>('ek-mode-btn');
 const worldGroup = $<SVGGElement>('ek-world');
 const citiesGroup = $<SVGGElement>('ek-cities');
 const topbar = $<HTMLElement>('ek-topbar');
@@ -199,6 +205,14 @@ let userZoomed = false;
 let selectedCityId: string | null = null;
 /** Im Ansichtsmodus: angetipptes Land; im Spiel: Ursprungsland der gewählten Stadt. */
 let highlightedCountry: string | null = null;
+/** 3D-Laufansicht aktiv (gilt für Spiel und freie Karte). */
+let walkMode = false;
+interface WalkSession {
+  laufwelt: Laufwelt;
+  staedte: Staedte3d;
+  tapAufraeumen: () => void;
+}
+let walkSession: WalkSession | null = null;
 const countryRingCache = new Map<string, Point[][]>();
 
 function playerNation(): NationState | null {
@@ -305,7 +319,7 @@ function render(): void {
 }
 
 function positionCityHint(): void {
-  if (!selectedCityId) {
+  if (walkMode || !selectedCityId) {
     cityHint.hidden = true;
     return;
   }
@@ -437,9 +451,16 @@ function renderGamePanel(): void {
 
   const city = selectedCityId ? gameState.cities[selectedCityId] : undefined;
   if (!city) {
-    const p = el('p', 'ek-info-empty');
-    p.textContent = 'Tippe auf eine Stadt oder ein Land. Deine Städte und ihr Punkt sind gold markiert.';
-    infoBar.appendChild(p);
+    if (panelMessage) {
+      const msg = el('p', `ek-info-empty ek-panel-msg ${panelMessage.ok ? 'is-ok' : 'is-error'}`, 'ek-panel-msg');
+      msg.setAttribute('role', 'status');
+      msg.textContent = panelMessage.text;
+      infoBar.appendChild(msg);
+    } else {
+      const p = el('p', 'ek-info-empty');
+      p.textContent = 'Tippe auf eine Stadt oder ein Land. Deine Städte und ihr Punkt sind gold markiert.';
+      infoBar.appendChild(p);
+    }
     return;
   }
   const mapCity = cityById.get(city.id);
@@ -565,8 +586,11 @@ function renderGamePanel(): void {
 }
 
 function renderPanel(): void {
+  // Der Tick zeichnet das Panel jede Sekunde neu; die Scrollposition bleibt dabei erhalten.
+  const scrollTop = infoBar.scrollTop;
   if (mode === 'game') renderGamePanel();
   else renderViewPanel();
+  infoBar.scrollTop = scrollTop;
 }
 
 // --- Kopfzeile (HUD) ---------------------------------------------------------
@@ -607,6 +631,7 @@ function doCommand(command: Command, okText: string): void {
   renderPanel();
   colorCountries();
   render();
+  syncWalkStaedte();
   if (state.winnerId) updateResultOverlay();
 }
 
@@ -619,7 +644,133 @@ function selectCity(cityId: string | null): void {
   colorCountries();
   renderCityHint(cityId ? cityById.get(cityId) ?? null : null);
   renderPanel();
+  syncWalkUi();
   render();
+}
+
+// --- 3D-Laufansicht ----------------------------------------------------------
+/** Kopfzeile, Panel und Knopfbeschriftung an den Lauf-Modus anpassen. */
+function syncWalkUi(): void {
+  mapSection.classList.toggle('ek-map--walk', walkMode);
+  walkHost.classList.toggle('ek-walk--panel', walkMode && Boolean(selectedCityId));
+  modeBtn.textContent = walkMode ? 'Karte' : 'Laufen';
+  modeBtn.setAttribute('aria-label', walkMode ? 'Zur Kartenansicht wechseln' : 'In der 3D-Welt laufen');
+  modeBtn.setAttribute('aria-pressed', walkMode ? 'true' : 'false');
+  // In der Laufansicht erscheint die untere Leiste nur mit offenem Stadtpanel.
+  infoBar.hidden = walkMode && !selectedCityId;
+}
+
+/** Städte in der 3D-Welt auf den aktuellen Spielstand bringen (Besitzer, Stufe, Truppen). */
+function syncWalkStaedte(): void {
+  if (!walkSession) return;
+  walkSession.staedte.aktualisiere(baueStaedteAnzeige(mapData.cities, mode === 'game' ? state : null, nationColors));
+}
+
+/** Antippen einer Stadt in der 3D-Welt: kurzer Tipp (kein Ziehen, kein Joystick) öffnet das Stadtpanel. */
+function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
+  const toleranz = 12;
+  let start: {id: number; x: number; y: number} | null = null;
+  const onDown = (e: PointerEvent): void => {
+    if (start) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const ziel = e.target as Element | null;
+    if (ziel?.closest?.('[data-ekw]')) return;
+    start = {id: e.pointerId, x: e.clientX, y: e.clientY};
+  };
+  const onMove = (e: PointerEvent): void => {
+    if (!start || start.id !== e.pointerId) return;
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > toleranz) start = null;
+  };
+  const onUp = (e: PointerEvent): void => {
+    if (!start || start.id !== e.pointerId) return;
+    const s = start;
+    start = null;
+    if (e.type !== 'pointerup') return;
+    if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > toleranz) return;
+    const rect = walkHost.getBoundingClientRect();
+    const treffer = staedte.treffer(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height, laufwelt.kamera);
+    selectCity(treffer);
+  };
+  const onCancel = (e: PointerEvent): void => {
+    if (start && start.id === e.pointerId) start = null;
+  };
+  walkHost.addEventListener('pointerdown', onDown);
+  walkHost.addEventListener('pointermove', onMove);
+  walkHost.addEventListener('pointerup', onUp);
+  walkHost.addEventListener('pointercancel', onCancel);
+  return () => {
+    walkHost.removeEventListener('pointerdown', onDown);
+    walkHost.removeEventListener('pointermove', onMove);
+    walkHost.removeEventListener('pointerup', onUp);
+    walkHost.removeEventListener('pointercancel', onCancel);
+  };
+}
+
+/** Stoppt die 3D-Welt und räumt alles auf (ohne die Karte neu zu zeichnen). */
+function beendeLaufwelt(): void {
+  if (!walkMode && !walkSession) return;
+  const session = walkSession;
+  walkSession = null;
+  walkMode = false;
+  if (session) {
+    session.tapAufraeumen();
+    session.staedte.entfernen();
+    session.laufwelt.stoppe();
+  }
+  walkHost.replaceChildren();
+  walkHost.hidden = true;
+  syncWalkUi();
+}
+
+/** Karte -> Laufen: Laufwelt mit Figur an der eigenen Hauptstadt (oder zuletzt gewählten Stadt) starten. */
+function enterWalk(): void {
+  if (walkMode || (mode !== 'game' && mode !== 'view')) return;
+  const landId = laufweltLandId(mode, humanNationId, highlightedCountry);
+  const farbe = mode === 'game' ? nationColors[landId] ?? '#ffd45c' : mapCountryColor.get(landId) ?? '#2f7bd6';
+  const start = startStadtFuerLaufwelt(landId, mapData.cities, selectedCityId, {
+    lat: (mapView.latMin + mapView.latMax) / 2,
+    lon: (mapView.lonMin + mapView.lonMax) / 2,
+  });
+  // Panel schließen, damit Joystick und Sprungknopf am Handy frei sind.
+  selectedCityId = null;
+  panelMessage = null;
+  highlightedCountry = null;
+  renderCityHint(null);
+  if (mode === 'game') colorCountries();
+  renderPanel();
+  walkHost.hidden = false;
+  walkHost.replaceChildren();
+  walkHost.classList.remove('ek-walk--panel');
+  walkMode = true;
+  try {
+    const laufwelt = starteLaufwelt(walkHost, {landId, farbe, startStadt: start});
+    const staedte = erstelleStaedte3d({
+      staedte: baueStaedteAnzeige(mapData.cities, mode === 'game' ? state : null, nationColors),
+      kamera: laufwelt.kamera,
+      ziele: laufwelt.ziele,
+    });
+    walkSession = {laufwelt, staedte, tapAufraeumen: bindeWalkTipp(laufwelt, staedte)};
+  } catch (error) {
+    walkMode = false;
+    walkSession = null;
+    walkHost.replaceChildren();
+    walkHost.hidden = true;
+    panelMessage = {text: 'Die 3D-Ansicht konnte nicht starten. Dein Browser erlaubt vielleicht kein WebGL.', ok: false};
+    syncWalkUi();
+    renderPanel();
+    render();
+    console.error('Laufwelt konnte nicht starten:', error);
+    return;
+  }
+  syncWalkUi();
+  render();
+}
+
+/** Laufen -> Karte: 3D-Welt stoppen und die Strategiekarte wieder zeigen. */
+function leaveWalk(): void {
+  if (!walkMode) return;
+  beendeLaufwelt();
+  refreshSize(true);
 }
 
 // --- Antippen ---------------------------------------------------------------
@@ -677,6 +828,7 @@ function pinchMetrics(a: PointerInfo, b: PointerInfo): {dist: number; mid: Point
 }
 
 stage.addEventListener('pointerdown', (e) => {
+  if (walkMode) return;
   if (e.pointerType === 'mouse' && e.button !== 0) return;
   const p = stagePoint(e);
   try {
@@ -693,6 +845,7 @@ stage.addEventListener('pointerdown', (e) => {
 });
 
 stage.addEventListener('pointermove', (e) => {
+  if (walkMode) return;
   const prev = pointers.get(e.pointerId);
   if (!prev) return;
   const p = stagePoint(e);
@@ -724,6 +877,7 @@ stage.addEventListener('pointermove', (e) => {
 });
 
 function endPointer(e: PointerEvent, allowTap: boolean): void {
+  if (walkMode) return;
   const p = pointers.get(e.pointerId);
   if (!p) return;
   pointers.delete(e.pointerId);
@@ -740,6 +894,7 @@ stage.addEventListener('pointercancel', (e) => endPointer(e, false));
 stage.addEventListener(
   'wheel',
   (e) => {
+    if (walkMode) return;
     e.preventDefault();
     const [sx, sy] = stagePoint(e);
     const delta = Math.max(-120, Math.min(120, e.deltaY));
@@ -752,6 +907,7 @@ stage.addEventListener(
 );
 
 stage.addEventListener('dblclick', (e) => {
+  if (walkMode) return;
   e.preventDefault();
   const [sx, sy] = stagePoint(e);
   view = zoomAt(view, 1.8, sx, sy, viewportSize, bounds, insets);
@@ -782,6 +938,7 @@ function updateContinueButton(): void {
 }
 
 function showStartScreen(): void {
+  beendeLaufwelt();
   mode = 'start';
   hideAllSections();
   startSection.hidden = false;
@@ -793,6 +950,7 @@ function showStartScreen(): void {
 }
 
 function showSelectScreen(): void {
+  beendeLaufwelt();
   mode = 'select';
   hideAllSections();
   selectSection.hidden = false;
@@ -829,6 +987,7 @@ function continueGame(): void {
 }
 
 function enterGame(): void {
+  beendeLaufwelt();
   mode = 'game';
   hideAllSections();
   mapSection.hidden = false;
@@ -841,9 +1000,11 @@ function enterGame(): void {
   updateResultOverlay();
   refreshSize(false);
   renderPanel();
+  syncWalkUi();
 }
 
 function enterViewMode(): void {
+  beendeLaufwelt();
   mode = 'view';
   hideAllSections();
   mapSection.hidden = false;
@@ -859,6 +1020,7 @@ function enterViewMode(): void {
   renderCityHint(null);
   renderViewPanel();
   refreshSize(false);
+  syncWalkUi();
 }
 
 function updateResultOverlay(): void {
@@ -925,6 +1087,7 @@ window.setInterval(() => {
   colorCountries();
   renderPanel();
   render();
+  syncWalkStaedte();
   if (state.winnerId) updateResultOverlay();
 }, TICK_SECONDS * 1000);
 
@@ -945,6 +1108,10 @@ function togglePause(): void {
 
 $('ek-new-game-btn').addEventListener('click', showSelectScreen);
 continueBtn.addEventListener('click', continueGame);
+modeBtn.addEventListener('click', () => {
+  if (walkMode) leaveWalk();
+  else enterWalk();
+});
 $('ek-start-btn').addEventListener('click', enterViewMode);
 $('ek-select-back').addEventListener('click', showStartScreen);
 $('ek-back-btn').addEventListener('click', () => {

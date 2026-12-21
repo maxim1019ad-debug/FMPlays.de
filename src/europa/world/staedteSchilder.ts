@@ -10,9 +10,10 @@ import {
 } from './staedteMathe';
 import {zeichneFlagge} from './staedteFlaggen';
 
-export const ZELLE_BREITE_PX = 96;
+// Zelle 112 x 48 px: Platz für Flagge, Name, Stufe (oben rechts) und Truppen.
+export const ZELLE_BREITE_PX = 112;
 export const ZELLE_HOEHE_PX = 48;
-export const ATLAS_SPALTEN = 21;
+export const ATLAS_SPALTEN = 18;
 export const ATLAS_ZEILEN = 21;
 export const ATLAS_BREITE_PX = 2048;
 export const ATLAS_HOEHE_PX = 1024;
@@ -71,11 +72,14 @@ export function zeichneSchildZelle(
   ctx.translate(x0, y0);
   ctx.clearRect(0, 0, ZELLE_BREITE_PX, ZELLE_HOEHE_PX);
 
+  const besitzerFarbe = typeof stadt.farbe === 'string' && /^#[0-9a-f]{6}$/i.test(stadt.farbe) ? stadt.farbe : null;
+
   rundeFlaeche(ctx, 1, 1, ZELLE_BREITE_PX - 2, ZELLE_HOEHE_PX - 2, 7);
   ctx.fillStyle = 'rgba(10, 16, 30, 0.84)';
   ctx.fill();
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+  // Besitzer: farbiger Rand in der Nationenfarbe (neutral: dünner weißer Rand).
+  ctx.lineWidth = besitzerFarbe ? 2 : 1;
+  ctx.strokeStyle = besitzerFarbe ?? 'rgba(255, 255, 255, 0.35)';
   ctx.stroke();
 
   // Flagge als einfache farbige Fläche (18 x 13,5 px, Verhältnis 4:3).
@@ -86,9 +90,23 @@ export function zeichneSchildZelle(
 
   ctx.textBaseline = 'middle';
   ctx.textAlign = 'left';
-  ctx.font = 'bold 15px "Segoe UI", Arial, sans-serif';
+
+  // Stufe oben rechts (z. B. "Stufe 3"); der Name bekommt so viel Platz wie übrig bleibt.
+  const stufe = typeof stadt.stufe === 'number' && Number.isFinite(stadt.stufe) ? Math.max(1, Math.round(stadt.stufe)) : null;
+  let nameBreite = 66;
+  if (stufe !== null) {
+    const stufenText = `Stufe ${stufe}`;
+    ctx.font = 'bold 10.5px "Segoe UI", Arial, sans-serif';
+    const stufenBreite = ctx.measureText(stufenText).width;
+    ctx.textAlign = 'right';
+    ctx.fillStyle = '#ffe08a';
+    ctx.fillText(stufenText, ZELLE_BREITE_PX - 5, 15);
+    ctx.textAlign = 'left';
+    nameBreite = Math.max(18, ZELLE_BREITE_PX - 5 - stufenBreite - 3 - 26);
+  }
+  ctx.font = 'bold 14px "Segoe UI", Arial, sans-serif';
   ctx.fillStyle = '#ffffff';
-  const name = kuerzen(ctx, String(stadt.name ?? ''), 66);
+  const name = kuerzen(ctx, String(stadt.name ?? ''), nameBreite);
   ctx.fillText(name, 26, 15);
 
   if (typeof stadt.truppen === 'number' && Number.isFinite(stadt.truppen)) {
@@ -99,7 +117,6 @@ export function zeichneSchildZelle(
     ctx.fillText(text, 26, 33);
   }
   ctx.restore();
-  // `stufe` wird derzeit nicht gezeichnet; bleibt Teil der Anzeige-Daten.
 }
 
 /** Legt die Atlas-Textur an (ein 2048x1024-Canvas, alle Zellen zunächst leer). */
