@@ -1,24 +1,19 @@
 // Europa-Krone – Typen der echten KI: feste Aktionsliste und Lagebericht.
 import type {UnitCount, UnitType} from '../core/types';
 
-export type AktionName =
-  | 'ausbauen'
-  | 'verteidigung'
-  | 'einheit'
-  | 'angriff'
-  | 'frieden'
-  | 'buendnis'
-  | 'abwarten';
+export type AktionName = 'rekrutieren' | 'angreifen' | 'verteidigen' | 'frieden' | 'buendnis' | 'nichts';
 
-/** Eine gewaehlte Aktion. Genau diese Felder sind erlaubt. */
+/** Eine gewaehlte Aktion. Genau diese Felder sind erlaubt; begruendung ist optional (max. 200 Zeichen). */
 export type Aktion =
-  | {aktion: 'ausbauen'; stadt: string}
-  | {aktion: 'verteidigung'; stadt: string}
-  | {aktion: 'einheit'; stadt: string; typ: UnitType}
-  | {aktion: 'angriff'; von: string; ziel: string; typ: UnitType}
-  | {aktion: 'frieden'; ziel: string}
-  | {aktion: 'buendnis'; ziel: string}
-  | {aktion: 'abwarten'};
+  | {aktion: 'rekrutieren'; stadt: string; typ: UnitType; anzahl: number; begruendung?: string}
+  | {aktion: 'angreifen'; von: string; ziel: string; typ: UnitType; anzahl: number; begruendung?: string}
+  | {aktion: 'verteidigen'; stadt: string; begruendung?: string}
+  | {aktion: 'frieden'; ziel: string; begruendung?: string}
+  | {aktion: 'buendnis'; ziel: string; begruendung?: string}
+  | {aktion: 'nichts'; begruendung?: string};
+
+/** Hoechstlaenge der Begruendung in Zeichen. */
+export const BEGRUENDUNG_MAX_ZEICHEN = 200;
 
 export interface LageStadt {
   id: string;
@@ -54,6 +49,22 @@ export interface LageKampf {
   verteidigerTruppen: number;
 }
 
+/** Ein Nachbar, der gerade schwach wirkt und angegriffen werden koennte. */
+export interface LageSchwach {
+  landId: string;
+  name: string;
+  vonStadtId: string;
+  vonStadtName: string;
+  zielStadtId: string;
+  zielStadtName: string;
+  /** Kampfkraft, die aus der eigenen Stadt verfuegbar waere. */
+  eigeneKraft: number;
+  /** Verteidigungskraft der Zielstadt. */
+  zielKraft: number;
+  /** true = schon im Krieg, false = Frieden (Kriegserklaerung noetig). */
+  krieg: boolean;
+}
+
 /** Kurzer Lagebericht, den die echte KI als JSON bekommt. */
 export interface Lagebericht {
   spiel: string;
@@ -69,5 +80,6 @@ export interface Lagebericht {
   nachbarn: LageNachbar[];
   kriegsgegner: string[];
   kaempfe: LageKampf[];
+  schwach: LageSchwach[];
   hinweise: string[];
 }

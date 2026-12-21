@@ -66,7 +66,7 @@ import {
   type TruppenZiel,
 } from './actions';
 import type {KIAnzeige} from './ai';
-import {echteKiAbonnieren, echteKiAn, echteKiAktiv, echteKiTick} from './ki/steuerung';
+import {echteKiAbonnieren, echteKiAn, echteKiAktiv, echteKiTickInfo, echteKiZuletzt} from './ki/steuerung';
 import {HUMAN_PLAYER_ID, buildGameSetup} from './game/setup';
 import type {StorageLike} from './game/storage';
 import {
@@ -218,6 +218,18 @@ const echteKiAnzeige = (): void => {
 echteKiBtn.addEventListener('click', () => echteKiAn(!echteKiAktiv()));
 echteKiAbonnieren(echteKiAnzeige);
 echteKiAnzeige();
+
+// Kleines Zeichen "Echte KI", wenn ein Land gerade von der echten KI entschieden hat.
+function echteKiZeichen(landId: string, tick: number): HTMLSpanElement | null {
+  const aktion = echteKiZuletzt(landId, tick);
+  if (!aktion) return null;
+  const badge = el('span', 'ek-ki-badge', 'ek-ki-badge');
+  badge.textContent = '✦ Echte KI';
+  badge.title = aktion.begruendung
+    ? `Echte KI hat entschieden: ${aktion.begruendung}`
+    : 'Echte KI hat für dieses Land entschieden.';
+  return badge;
+}
 
 document.querySelectorAll<HTMLElement>('[data-version]').forEach((node) => {
   node.textContent = EUROPA_VERSION;
@@ -754,6 +766,10 @@ function renderGamePanel(): void {
   sub.textContent = isOwn
     ? 'Dein Land'
     : `Besitzer: ${owner ? owner.name : city.ownerId}${gameState.nations[city.ownerId]?.active === false ? ' (ausgeschieden)' : ''}${ownerKiText ? ` · ${ownerKiText}` : ''}`;
+  if (!isOwn) {
+    const kiZeichen = echteKiZeichen(city.ownerId, gameState.tick);
+    if (kiZeichen) sub.appendChild(kiZeichen);
+  }
   titleWrap.append(titleRow, sub);
   head.appendChild(titleWrap);
   const close = el('button', 'ek-round-btn ek-panel-close', 'ek-panel-close');
@@ -1597,7 +1613,7 @@ window.setInterval(() => {
   const tickVorher = state.tick;
   const letztesEreignisVorher = state.events[state.events.length - 1];
   stepTick(state);
-  if (humanNationId) echteKiTick(state, humanNationId);
+  if (humanNationId) echteKiTickInfo(state, humanNationId);
   // Auch bei voller Ereignisliste (alte Eintraege fallen vorne heraus) nur die neuen Ereignisse ansehen.
   const neueEreignisse = neueEreignisseSeit(state.events, letztesEreignisVorher);
   for (const ton of tonFuerEreignisse(neueEreignisse, humanNationId)) tonSpielen(ton);
@@ -1755,7 +1771,7 @@ function renderMehr(art: 'einstellungen' | 'chat' | 'rangliste'): void {
     label.textContent = 'KI-Gegner';
     zeile.append(label, echteKiBtn);
     const hinweis = el('p', 'ek-sheet-note');
-    hinweis.textContent = 'Die KI spielt alle anderen Länder. Mit "an" nutzt sie, wenn verfügbar, den echten KI-Dienst.';
+    hinweis.textContent = 'Die KI spielt alle anderen Länder. Mit "an" fragen die 3 bis 4 heißesten Länder (Krieg oder Stadtverlust) höchstens alle 10 Sekunden eine echte KI. Klappt das nicht, spielt der Regel-Bot.';
     const startBtn = el('button', 'ek-sheet-btn', 'ek-mehr-start');
     startBtn.type = 'button';
     startBtn.textContent = 'Zum Start';
@@ -1862,6 +1878,8 @@ function renderDiplomatieListe(gameState: GameState, nation: NationState): void 
       ? 'Ausgeschieden'
       : `${statusName(eintrag.status)} · Vertrauen ${eintrag.trust}${kiText ? ` · ${kiText}` : ''}`;
     text.append(name, meta);
+    const kiZeichen = echteKiZeichen(eintrag.landId, gameState.tick);
+    if (kiZeichen) text.appendChild(kiZeichen);
     const badge = el('span', `ek-status ek-status--${eintrag.status}`, `ek-diplo-status-${eintrag.landId}`);
     badge.textContent = eintrag.ausgeschieden ? 'Aus' : statusName(eintrag.status);
     row.append(dot, text, badge);
@@ -1901,6 +1919,8 @@ function renderDiplomatieDetail(gameState: GameState, _nation: NationState, ziel
     ? 'Ausgeschieden'
     : `${statusName(info.status)} · Vertrauen ${info.trust}${kiText ? ` · ${kiText}` : ''}`;
   headText.append(name, meta);
+  const kiZeichen = echteKiZeichen(zielId, gameState.tick);
+  if (kiZeichen) headText.appendChild(kiZeichen);
   const badge = el('span', `ek-status ek-status--${info.status}`, 'ek-diplo-detail-status');
   badge.textContent = statusName(info.status);
   head.append(dot, headText, badge);

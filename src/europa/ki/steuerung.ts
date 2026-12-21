@@ -1,10 +1,11 @@
 // Europa-Krone – Steuerung der echten KI: Schalter, Bremse, Fallback auf den Regel-Bot.
 // Anfragen laufen nebenher und blockieren den Tick nie. Ergebnisse gelten fuer den naechsten Tick.
 import type {Command, GameState} from '../core/types';
+import {pushEvent} from '../core/types';
 import {applyCommand} from '../core/state';
 import {kiZug} from '../ai';
-import {aktionZuBefehlen, parseAktion} from './aktion';
-import {frageEchteKi} from './anfrage';
+import {aktionZuBefehlen, beschreibeAktion, parseAktion} from './aktion';
+import {brichAlleKiAnfragenAb, echteKiAnbieterZuruecksetzen, frageEchteKi} from './anfrage';
 import {ECHTE_KI_MAX_HEISSE, erstelleLagebericht, heisseLaender, lageZuPrompt} from './lage';
 import type {Aktion} from './typen';
 
@@ -14,6 +15,8 @@ export const ECHTE_KI_TAKT_MS = 10_000;
 export const ECHTE_KI_MAX_GLEICHZEITIG = 3;
 /** Kleiner Zufall (0..1000 ms), damit nicht alle Laender im selben Moment fragen. */
 export const ECHTE_KI_JITTER_MS = 1_000;
+/** So viele Ticks bleibt das Zeichen "Echte KI aktiv" an einem Land stehen. */
+export const ECHTE_KI_ZEICHEN_TICKS = 60;
 export {ECHTE_KI_MAX_HEISSE};
 
 export interface EchteKiOptionen {
@@ -30,10 +33,23 @@ export interface EchteKiOptionen {
   maximumHeisse?: number;
 }
 
+export interface EchteKiTickErgebnis {
+  /** Ausgefuehrte Befehle je Land. */
+  befehle: Record<string, Command[]>;
+  /** Wer den Zug gemacht hat: 'echt' = echte KI, 'regel' = Regel-Bot (auch Fallback). */
+  quelle: Record<string, 'echt' | 'regel'>;
+}
+
+interface LetzteAktion {
+  aktion: Aktion;
+  tick: number;
+}
+
 interface SteuerungsZustand {
   an: boolean;
   generation: number;
   ergebnisse: Map<string, Aktion>;
+  letzteAktion: Map<string, LetzteAktion>;
   laufendJeLand: Map<string, Promise<void>>;
   alleLaufend: Set<Promise<void>>;
   naechsteErlaubt: Map<string, number>;
@@ -52,6 +68,7 @@ const zustand: SteuerungsZustand = {
   an: true,
   generation: 0,
   ergebnisse: new Map(),
+  letzteAktion: new Map(),
   laufendJeLand: new Map(),
   alleLaufend: new Set(),
   naechsteErlaubt: new Map(),
@@ -72,14 +89,16 @@ function melde(): void {
   }
 }
 
-/** Schaltet die echte KI an oder aus. Standard: an. */
+/** Schaltet die echte KI an oder aus. Standard: an. Bei "aus" werden laufende Anfragen abgebrochen. */
 export function echteKiAn(an: boolean): void {
   const neu = an === true;
   if (zustand.an === neu) return;
   zustand.an = neu;
   zustand.generation += 1;
   if (!neu) {
+    brichAlleKiAnfragenAb();
     zustand.ergebnisse.clear();
+    zustand.letzteAktion.clear();
     zustand.laufendJeLand.clear();
     zustand.alleLaufend.clear();
   }
@@ -103,7 +122,9 @@ export function echteKiAbonnieren(listener: () => void): () => void {
 export function echteKiZuruecksetzen(): void {
   zustand.an = true;
   zustand.generation += 1;
+  echteKiAnbieterZuruecksetzen();
   zustand.ergebnisse.clear();
+  zustand.letzteAktion.clear();
   zustand.laufendJeLand.clear();
   zustand.alleLaufend.clear();
   zustand.naechsteErlaubt.clear();
@@ -119,6 +140,22 @@ export async function warteAufEchteKiAnfragen(): Promise<void> {
   while (zustand.alleLaufend.size > 0) {
     await Promise.all([...zustand.alleLaufend]);
   }
+}
+
+/**
+ * Letzte echte KI-Entscheidung eines Landes, wenn sie hoechstens `maxAlterTicks` her ist
+ * und der Schalter an ist. Sonst null. Fuer das kleine Zeichen in Stadt- und Diplomatie-Panel.
+ */
+export function echteKiZuletzt(
+  landId: string,
+  tick: number,
+  maxAlterTicks: number = ECHTE_KI_ZEICHEN_TICKS,
+): Aktion | null {
+  if (!zustand.an) return null;
+  const eintrag = zustand.letzteAktion.get(landId);
+  if (!eintrag) return null;
+  if (tick < eintrag.tick || tick - eintrag.tick > maxAlterTicks) return null;
+  return eintrag.aktion;
 }
 
 function istKiNation(state: GameState, landId: string, menschlicheNationId?: string): boolean {
@@ -170,6 +207,7 @@ function starteAnfrage(state: GameState, landId: string, optionen: EchteKiOption
       aktion = await frageEchteKi(prompt, {
         fetch: (fetchImpl as typeof fetch),
         timeoutMs: optionen.timeoutMs ?? zustand.timeoutMs,
+        jetzt: zustand.jetzt,
       });
     } catch {
       aktion = null;
@@ -194,14 +232,14 @@ function starteAnfrage(state: GameState, landId: string, optionen: EchteKiOption
  *   wenn es gueltig ist. Sonst (und bei Ausfall) uebernimmt sofort der Regel-Bot.
  * - Fuer heisse Laender werden nebenher neue Anfragen gestartet (Bremse: 10 s je Land,
  *   hoechstens 3 gleichzeitig, kleiner Zufall). Der Tick wartet nie auf das Netz.
- * Liefert die tatsaechlich ausgefuehrten Befehle je Land.
+ * Liefert die ausgefuehrten Befehle und die Quelle je Land.
  */
-export function echteKiTick(
+export function echteKiTickInfo(
   state: GameState,
   menschlicheNationId?: string,
   optionen: EchteKiOptionen = {},
-): Record<string, Command[]> {
-  const ergebnis: Record<string, Command[]> = {};
+): EchteKiTickErgebnis {
+  const ergebnis: EchteKiTickErgebnis = {befehle: {}, quelle: {}};
   if (state.winnerId) return ergebnis;
 
   zustand.fetchImpl = optionen.fetch ?? zustand.fetchImpl ?? standardFetch();
@@ -218,12 +256,27 @@ export function echteKiTick(
     const aktion = zustand.ergebnisse.get(landId);
     if (aktion) {
       zustand.ergebnisse.delete(landId);
-      const befehle = aktionZuBefehlen(state, landId, aktion);
-      if (befehle !== null && befehleGueltig(state, landId, befehle)) {
-        befehleAnwenden(state, landId, befehle);
-        ergebnis[landId] = befehle;
-        continue;
+      let echtFertig = false;
+      try {
+        const befehle = aktionZuBefehlen(state, landId, aktion);
+        if (befehle !== null && befehleGueltig(state, landId, befehle)) {
+          befehleAnwenden(state, landId, befehle);
+          ergebnis.befehle[landId] = befehle;
+          ergebnis.quelle[landId] = 'echt';
+          zustand.letzteAktion.set(landId, {aktion, tick: state.tick});
+          const text = beschreibeAktion(state, landId, aktion);
+          if (text) {
+            const extra: {actorId: string; cityId?: string} = {actorId: landId};
+            if (aktion.aktion === 'rekrutieren' || aktion.aktion === 'verteidigen') extra.cityId = aktion.stadt;
+            if (aktion.aktion === 'angreifen') extra.cityId = aktion.ziel;
+            pushEvent(state, 'info', text, extra);
+          }
+          echtFertig = true;
+        }
+      } catch {
+        echtFertig = false;
       }
+      if (echtFertig) continue;
       // Ungueltige Antwort = Ausfall: unten uebernimmt der Regel-Bot fuer denselben Zug.
     }
 
@@ -235,7 +288,8 @@ export function echteKiTick(
       befehle = [];
     }
     befehleAnwenden(state, landId, befehle);
-    ergebnis[landId] = befehle;
+    ergebnis.befehle[landId] = befehle;
+    ergebnis.quelle[landId] = 'regel';
   }
 
   // 3. Nebenher Anfragen fuer heisse KI-Laender starten.
@@ -260,6 +314,15 @@ export function echteKiTick(
   }
 
   return ergebnis;
+}
+
+/** Wie echteKiTickInfo, liefert aber nur die ausgefuehrten Befehle je Land. */
+export function echteKiTick(
+  state: GameState,
+  menschlicheNationId?: string,
+  optionen: EchteKiOptionen = {},
+): Record<string, Command[]> {
+  return echteKiTickInfo(state, menschlicheNationId, optionen).befehle;
 }
 
 export {parseAktion};
