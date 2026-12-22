@@ -188,6 +188,17 @@
           >
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/></svg>
           </button>
+          <button
+            id="ek-secret-btn"
+            class="ek-rail-btn ek-rail-btn--game"
+            type="button"
+            data-testid="ek-secret-btn"
+            aria-label="Geheimdienst"
+            aria-expanded="false"
+            title="Geheimdienst"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12c3-5 7-7 10-7s7 2 10 7c-3 5-7 7-10 7s-7-2-10-7z M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z M4 20L20 4"/></svg>
+          </button>
           <button id="ek-army-btn" class="ek-rail-btn ek-rail-btn--game" type="button" data-testid="ek-army-btn" aria-label="Armee" title="Armee">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4l14 14 M19 4L5 18 M4 20l3-1 1-3 M20 20l-3-1-1-3"/></svg>
           </button>
@@ -326,6 +337,19 @@
               </button>
             </header>
             <div id="ek-aufgaben-body" class="ek-sheet-body" data-testid="ek-aufgaben-body"></div>
+          </div>
+        </div>
+
+        <!-- Geheimdienst: Ausspaehen, Sabotage, Aufhetzen, Bestechen -->
+        <div id="ek-geheimdienst" class="ek-sheet ek-sheet--geheimdienst" data-testid="ek-geheimdienst" hidden>
+          <div class="ek-sheet-card" role="dialog" aria-modal="false" aria-labelledby="ek-geheimdienst-title">
+            <header class="ek-sheet-head">
+              <h2 id="ek-geheimdienst-title" class="ek-sheet-title">Geheimdienst</h2>
+              <button id="ek-geheimdienst-close" class="ek-round-btn ek-sheet-close" type="button" aria-label="Geheimdienst schließen" data-testid="ek-geheimdienst-close">
+                ✕
+              </button>
+            </header>
+            <div id="ek-geheimdienst-body" class="ek-sheet-body" data-testid="ek-geheimdienst-body"></div>
           </div>
         </div>
 

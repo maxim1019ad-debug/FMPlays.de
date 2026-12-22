@@ -50,6 +50,7 @@ import {
   respondPeace,
 } from './diplomacy';
 import {attackCity} from './economy';
+import {geheimdienstTick, kiGeheimdienst} from '../geheimdienst';
 
 interface GeplanterAngriff {
   from: CityState;
@@ -490,6 +491,9 @@ export function stepAiRegeln(state: GameState): void {
   if (state.winnerId) {
     return;
   }
+  // Geheimdienst: Auftraege auswerten (auch die des Spielers) und seltene KI-Aktionen starten.
+  geheimdienstTick(state);
+  kiGeheimdienst(state);
   // Einmal je Aufruf vorbereiten, damit 47 Nationen nicht 47-mal alle Staedte/Beziehungen scannen.
   const staedteJeNation = new Map<string, CityState[]>();
   for (const city of Object.values(state.cities)) {

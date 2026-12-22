@@ -164,6 +164,7 @@ describe('Kartendaten Europa-Krone', () => {
     expect(html).toContain('Neues Spiel');
     expect(html).toContain('Land wählen');
     expect(html).toContain('data-version>v2.7<');
+    expect(html).not.toContain('data-version>v2.6<');
     expect(html).not.toContain('data-version>v2.4<');
     expect(html).not.toContain('data-version>v2.2<');
     expect(html).not.toContain('data-version>v1.8<');

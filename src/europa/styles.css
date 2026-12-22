@@ -4113,3 +4113,87 @@ body {
     width: 100%;
   }
 }
+
+/* ==========================================================================
+   v2.6: Geheimdienst-Panel (eigene kleine Panel-Gruppe)
+   ========================================================================== */
+.ek-geheim-aktionen {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ek-geheim-aktion.is-active {
+  border-color: #f2c94c;
+  color: #ffd700;
+  background: rgba(34, 29, 12, 0.9);
+}
+
+.ek-geheim-feld {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ek-geheim-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ek-muted);
+}
+
+.ek-geheim-select {
+  width: 100%;
+  min-height: 46px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--ek-border);
+  background: rgba(148, 180, 255, 0.1);
+  color: var(--ek-text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-geheim-select:focus-visible {
+  outline: 3px solid var(--ek-gold);
+  outline-offset: 2px;
+}
+
+.ek-geheim-eintrag {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--ek-border);
+  background: rgba(148, 180, 255, 0.06);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ek-text);
+  overflow-wrap: anywhere;
+}
+
+.ek-geheim-abschnitt {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 800;
+  color: #ffe9b0;
+}
+
+.ek-panel-note--geheim {
+  color: #b9e0ff;
+}
+
+/* Handy: Karte zwischen den runden Knoepfen halten, damit das Panel nicht ueberlappt. */
+@media (max-width: 600px) {
+  .ek-sheet--geheimdienst {
+    left: 62px;
+    right: 62px;
+  }
+}
+
+@media (max-height: 480px) and (orientation: landscape) {
+  .ek-sheet--geheimdienst {
+    left: 58px;
+    right: 58px;
+  }
+}

@@ -155,6 +155,22 @@ import {
 } from './audio/index';
 import {neueEreignisseSeit, tonFuerBefehl, tonFuerEreignisse} from './audio/ereignisse';
 import {kriegsLage} from './audio/lage';
+import {
+  AKTION_BESCHREIBUNG,
+  AKTION_NAME,
+  GEHEIMDIENST_AKTIONEN,
+  berichtFuer,
+  fremdeLaender,
+  geheimdienstLesen,
+  geheimdienstMoeglichkeit,
+  rufVon,
+  schadenInStadt,
+  staedteVonLand,
+  starteGeheimdienstAktion,
+  type GeheimdienstAktion,
+  type GeheimdienstZiel,
+  type SabotageZiel,
+} from './geheimdienst';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -250,6 +266,9 @@ const buildBtn = $<HTMLButtonElement>('ek-build-btn');
 const armyBtn = $<HTMLButtonElement>('ek-army-btn');
 const tasksBtn = $<HTMLButtonElement>('ek-tasks-btn');
 const statsBtn = $<HTMLButtonElement>('ek-stats-btn');
+const secretBtn = $<HTMLButtonElement>('ek-secret-btn');
+const geheimdienstSheet = $<HTMLDivElement>('ek-geheimdienst');
+const geheimdienstBody = $<HTMLDivElement>('ek-geheimdienst-body');
 const statsSheet = $<HTMLDivElement>('ek-statistik');
 const statsBody = $<HTMLDivElement>('ek-statistik-body');
 const wirtschaftBtn = $<HTMLButtonElement>('ek-wirtschaft-btn');
@@ -493,8 +512,15 @@ let truppenModus: {fromCityId: string; auswahl: UnitCount} | null = null;
 /** Zuletzt berechnete Ziele für die Kartmarkierung. */
 let zielCache = new Map<string, TruppenZiel>();
 /** Offenes schwebendes Panel (Diplomatie, Forschung, Bau, Armee, Aufgaben, Einstellungen, Chat, Rangliste). */
-type OverlayArt = 'diplomatie' | 'forschung' | 'bau' | 'armee' | 'aufgaben' | 'statistik' | 'wirtschaft' | 'einstellungen' | 'chat' | 'rangliste';
+type OverlayArt = 'diplomatie' | 'forschung' | 'bau' | 'armee' | 'aufgaben' | 'geheimdienst' | 'statistik' | 'wirtschaft' | 'einstellungen' | 'chat' | 'rangliste';
 let overlay: OverlayArt | null = null;
+/** Geheimdienst-Panel: gewählte Aktion und Ziele (bleiben beim Neuzeichnen erhalten). */
+let geheimAktion: GeheimdienstAktion = 'ausspaehen';
+let geheimLandId: string | null = null;
+let geheimStadtId: string | null = null;
+let geheimLandB: string | null = null;
+let geheimSabotage: SabotageZiel = 'verteidigung';
+let geheimMeldung: {text: string; ok: boolean} | null = null;
 /** Im Aufgaben-Panel: Klappe "Weitere Ziele" offen (bleibt beim Neuzeichnen erhalten). */
 let aufgabenMehrOffen = false;
 /** Auf dem Startscreen gewähltes Land. */
@@ -1196,6 +1222,25 @@ function renderGamePanel(): void {
     const from = gameState.nations[mission.nationId];
     const note = el('p', 'ek-panel-note', 'ek-city-mission');
     note.textContent = `${from ? from.name : mission.nationId}: ${mission.kind === 'attack' ? 'Angriff' : 'Zug'} mit ${describeUnits(mission.units)} unterwegs (noch ${mission.ticksLeft} ${mission.ticksLeft === 1 ? 'Tag' : 'Tage'})`;
+    panel.appendChild(note);
+  }
+
+  if (humanNationId) {
+    const bericht = berichtFuer(gameState, humanNationId, city.id);
+    if (bericht) {
+      const tage = bericht.bisTick - gameState.tick + 1;
+      const note = el('p', 'ek-panel-note ek-panel-note--geheim', 'ek-city-geheim-bericht');
+      note.textContent = `Ausspäh-Bericht (noch ${tage} ${tage === 1 ? 'Tag' : 'Tage'}): Truppen ${describeUnits(bericht.truppen)} · Verteidigung ${bericht.verteidigung}`;
+      panel.appendChild(note);
+    }
+  }
+  const schaden = schadenInStadt(gameState, city.id);
+  if (schaden) {
+    const tage = schaden.bisTick - gameState.tick + 1;
+    const note = el('p', 'ek-panel-note ek-panel-note--war', 'ek-city-geheim-schaden');
+    note.textContent = schaden.art === 'verteidigung'
+      ? `Sabotage: Verteidigung gesenkt (noch ${tage} ${tage === 1 ? 'Tag' : 'Tage'})`
+      : `Sabotage: Ein Betrieb steht still, Stufe -1 (noch ${tage} ${tage === 1 ? 'Tag' : 'Tage'})`;
     panel.appendChild(note);
   }
 
@@ -2559,6 +2604,7 @@ function openOverlay(art: OverlayArt): void {
   bauSheet.hidden = art !== 'bau';
   armeeSheet.hidden = art !== 'armee';
   aufgabenSheet.hidden = art !== 'aufgaben';
+  geheimdienstSheet.hidden = art !== 'geheimdienst';
   statsSheet.hidden = art !== 'statistik';
   wirtschaftSheet.hidden = art !== 'wirtschaft';
   mehrSheet.hidden = art !== 'einstellungen' && art !== 'chat' && art !== 'rangliste';
@@ -2569,7 +2615,11 @@ function openOverlay(art: OverlayArt): void {
   tasksBtn.setAttribute('aria-expanded', art === 'aufgaben' ? 'true' : 'false');
   statsBtn.setAttribute('aria-expanded', art === 'statistik' ? 'true' : 'false');
   wirtschaftBtn.setAttribute('aria-expanded', art === 'wirtschaft' ? 'true' : 'false');
-  if (art === 'diplomatie') diplomacyBody.scrollTop = 0;
+  secretBtn.setAttribute('aria-expanded', art === 'geheimdienst' ? 'true' : 'false');
+  if (art === 'geheimdienst') {
+    geheimMeldung = null;
+    geheimdienstBody.scrollTop = 0;
+  } else if (art === 'diplomatie') diplomacyBody.scrollTop = 0;
   else if (art === 'forschung') researchBody.scrollTop = 0;
   else if (art === 'bau') bauBody.scrollTop = 0;
   else if (art === 'armee') armeeBody.scrollTop = 0;
@@ -2593,9 +2643,11 @@ function closeOverlay(): void {
   bauSheet.hidden = true;
   armeeSheet.hidden = true;
   aufgabenSheet.hidden = true;
+  geheimdienstSheet.hidden = true;
   statsSheet.hidden = true;
   wirtschaftSheet.hidden = true;
   mehrSheet.hidden = true;
+  secretBtn.setAttribute('aria-expanded', 'false');
   diplomacyBtn.setAttribute('aria-expanded', 'false');
   researchBtn.setAttribute('aria-expanded', 'false');
   buildBtn.setAttribute('aria-expanded', 'false');
@@ -2630,6 +2682,10 @@ function renderOverlay(): void {
     const scroll = aufgabenBody.scrollTop;
     renderAufgaben();
     aufgabenBody.scrollTop = scroll;
+  } else if (overlay === 'geheimdienst') {
+    const scroll = geheimdienstBody.scrollTop;
+    renderGeheimdienst();
+    geheimdienstBody.scrollTop = scroll;
   } else if (overlay === 'statistik') {
     const scroll = statsBody.scrollTop;
     renderStatistik();
@@ -2793,6 +2849,194 @@ function renderMehr(art: 'einstellungen' | 'chat' | 'rangliste'): void {
     }
   }
   mehrBody.scrollTop = scroll;
+}
+
+/** Kleines Auswahlfeld im Geheimdienst-Panel (mindestens 46 px hoch). */
+function geheimSelect(
+  parent: HTMLElement,
+  label: string,
+  testId: string,
+  options: {value: string; text: string}[],
+  value: string | null,
+  onChange: (value: string) => void,
+): void {
+  if (options.length === 0) return;
+  const wrap = el('label', 'ek-geheim-feld');
+  const titel = el('span', 'ek-geheim-label');
+  titel.textContent = label;
+  const select = el('select', 'ek-geheim-select', testId);
+  for (const option of options) {
+    const o = el('option');
+    o.value = option.value;
+    o.textContent = option.text;
+    if (option.value === value) o.selected = true;
+    select.appendChild(o);
+  }
+  select.addEventListener('change', () => {
+    onChange(select.value);
+    geheimMeldung = null;
+    renderOverlay();
+  });
+  wrap.append(titel, select);
+  parent.appendChild(wrap);
+}
+
+/** Panel "Geheimdienst": Aktion wählen, Ziel wählen, starten; laufende Aufträge und Berichte. */
+function renderGeheimdienst(): void {
+  geheimdienstBody.replaceChildren();
+  const gameState = state;
+  const nation = playerNation();
+  if (!gameState || !nation || !humanNationId) return;
+  const ruf = rufVon(gameState, nation.id);
+  const kopf = el('p', 'ek-sheet-note', 'ek-geheim-kopf');
+  kopf.textContent = `Geld: ${formatNumber(Math.floor(nation.money))} · Politik-Macht: ${formatNumber(Math.floor(nation.politicalPower))} · Ruf: ${ruf === null ? '–' : `${ruf}/100`}`;
+  geheimdienstBody.appendChild(kopf);
+
+  const aktionen = el('div', 'ek-geheim-aktionen', 'ek-geheim-aktionen');
+  for (const aktion of GEHEIMDIENST_AKTIONEN) {
+    const btn = el('button', `ek-sheet-btn ek-geheim-aktion${aktion === geheimAktion ? ' is-active' : ''}`.trim(), `ek-geheim-aktion-${aktion}`);
+    btn.type = 'button';
+    btn.textContent = AKTION_NAME[aktion];
+    btn.setAttribute('aria-pressed', aktion === geheimAktion ? 'true' : 'false');
+    btn.addEventListener('click', () => {
+      geheimAktion = aktion;
+      geheimMeldung = null;
+      renderOverlay();
+    });
+    aktionen.appendChild(btn);
+  }
+  geheimdienstBody.appendChild(aktionen);
+
+  const beschreibung = el('p', 'ek-sheet-note');
+  beschreibung.textContent = AKTION_BESCHREIBUNG[geheimAktion];
+  geheimdienstBody.appendChild(beschreibung);
+
+  const laender = fremdeLaender(gameState, nation.id);
+  if (!geheimLandId || !laender.some((land) => land.id === geheimLandId)) {
+    geheimLandId = laender[0]?.id ?? null;
+    geheimStadtId = null;
+  }
+  const landOptionen = laender.map((land) => ({value: land.id, text: land.name}));
+  const zielOptionen = geheimLandId ? staedteVonLand(gameState, geheimLandId).map((c) => ({value: c.id, text: c.name})) : [];
+  if (!geheimStadtId || !zielOptionen.some((option) => option.value === geheimStadtId)) {
+    geheimStadtId = zielOptionen[0]?.value ?? null;
+  }
+
+  const felder = el('div', 'ek-geheim-felder');
+  if (geheimAktion === 'aufhetzen') {
+    geheimSelect(felder, 'Land A', 'ek-geheim-land', landOptionen, geheimLandId, (value) => {
+      geheimLandId = value;
+    });
+    const bOptionen = laender.filter((land) => land.id !== geheimLandId).map((land) => ({value: land.id, text: land.name}));
+    if (!geheimLandB || !bOptionen.some((option) => option.value === geheimLandB)) {
+      geheimLandB = bOptionen[0]?.value ?? null;
+    }
+    geheimSelect(felder, 'Land B', 'ek-geheim-land-b', bOptionen, geheimLandB, (value) => {
+      geheimLandB = value;
+    });
+  } else {
+    geheimSelect(felder, 'Ziel-Land', 'ek-geheim-land', landOptionen, geheimLandId, (value) => {
+      geheimLandId = value;
+      geheimStadtId = null;
+    });
+    geheimSelect(felder, 'Ziel-Stadt', 'ek-geheim-stadt', zielOptionen, geheimStadtId, (value) => {
+      geheimStadtId = value;
+    });
+    if (geheimAktion === 'sabotage') {
+      geheimSelect(
+        felder,
+        'Was sabotieren?',
+        'ek-geheim-sabotage',
+        [
+          {value: 'verteidigung', text: 'Verteidigung senken'},
+          {value: 'betrieb', text: 'Betrieb zerstören (Stufe -1)'},
+        ],
+        geheimSabotage,
+        (value) => {
+          geheimSabotage = value === 'betrieb' ? 'betrieb' : 'verteidigung';
+        },
+      );
+    }
+  }
+  geheimdienstBody.appendChild(felder);
+
+  const ziel: GeheimdienstZiel = {
+    nationId: geheimLandId ?? '',
+    ...(geheimAktion === 'aufhetzen' ? {nationB: geheimLandB ?? undefined} : {cityId: geheimStadtId ?? undefined}),
+    ...(geheimAktion === 'sabotage' ? {sabotageZiel: geheimSabotage} : {}),
+  };
+  const moeglichkeit = geheimdienstMoeglichkeit(gameState, nation.id, geheimAktion, ziel);
+  const kosten = el('p', 'ek-sheet-note', 'ek-geheim-kosten');
+  kosten.textContent = `Kosten: ${moeglichkeit.kostenGeld} Geld · ${moeglichkeit.kostenMacht} Macht · Ergebnis nach ${moeglichkeit.tage} ${moeglichkeit.tage === 1 ? 'Tag' : 'Tagen'}`;
+  geheimdienstBody.appendChild(kosten);
+
+  const startBtn = el('button', 'ek-sheet-btn ek-sheet-btn--primary', 'ek-geheim-start');
+  startBtn.type = 'button';
+  startBtn.textContent = `${AKTION_NAME[geheimAktion]} starten`;
+  startBtn.disabled = !moeglichkeit.enabled;
+  if (moeglichkeit.reason) startBtn.title = moeglichkeit.reason;
+  startBtn.addEventListener('click', () => {
+    const ergebnis = starteGeheimdienstAktion(gameState, nation.id, geheimAktion, ziel);
+    if (ergebnis.ok) {
+      geheimMeldung = {text: `${AKTION_NAME[geheimAktion]} gestartet. Ergebnis in ${moeglichkeit.tage} ${moeglichkeit.tage === 1 ? 'Tag' : 'Tagen'}.`, ok: true};
+      persistState();
+      updateHud();
+    } else {
+      geheimMeldung = {text: ergebnis.reason ?? 'Das geht gerade nicht.', ok: false};
+    }
+    renderOverlay();
+    renderPanel();
+    render();
+  });
+  geheimdienstBody.appendChild(startBtn);
+  if (!moeglichkeit.enabled && moeglichkeit.reason) {
+    const grund = el('p', 'ek-sheet-reason', 'ek-geheim-grund');
+    grund.textContent = moeglichkeit.reason;
+    geheimdienstBody.appendChild(grund);
+  }
+  if (geheimMeldung) {
+    const meldung = el('p', `ek-sheet-note ${geheimMeldung.ok ? 'ek-sheet-note--wichtig' : 'ek-sheet-reason'}`, 'ek-geheim-meldung');
+    meldung.setAttribute('role', 'status');
+    meldung.textContent = geheimMeldung.text;
+    geheimdienstBody.appendChild(meldung);
+  }
+
+  const gd = geheimdienstLesen(gameState);
+  const auftraege = gd.auftraege.filter((auftrag) => auftrag.nationId === nation.id);
+  const auftragTitel = el('p', 'ek-geheim-abschnitt', 'ek-geheim-auftraege-titel');
+  auftragTitel.textContent = `Laufende Aufträge (${auftraege.length})`;
+  geheimdienstBody.appendChild(auftragTitel);
+  if (auftraege.length === 0) {
+    const leer = el('p', 'ek-sheet-note');
+    leer.textContent = 'Kein Auftrag läuft.';
+    geheimdienstBody.appendChild(leer);
+  } else {
+    for (const auftrag of auftraege) {
+      const eintrag = el('p', 'ek-geheim-eintrag', `ek-geheim-auftrag-${auftrag.id}`);
+      const zielName = auftrag.aktion === 'aufhetzen'
+        ? `${gameState.nations[auftrag.zielNationId]?.name ?? auftrag.zielNationId} und ${auftrag.zielNationB ? gameState.nations[auftrag.zielNationB]?.name ?? auftrag.zielNationB : '?'}`
+        : gameState.cities[auftrag.zielStadtId ?? '']?.name ?? gameState.nations[auftrag.zielNationId]?.name ?? auftrag.zielNationId;
+      eintrag.textContent = `${AKTION_NAME[auftrag.aktion]} → ${zielName} (noch ${auftrag.ticksLeft} ${auftrag.ticksLeft === 1 ? 'Tag' : 'Tage'})`;
+      geheimdienstBody.appendChild(eintrag);
+    }
+  }
+
+  const berichte = gd.berichte.filter((bericht) => bericht.nationId === nation.id && bericht.bisTick >= gameState.tick);
+  const berichtTitel = el('p', 'ek-geheim-abschnitt', 'ek-geheim-berichte-titel');
+  berichtTitel.textContent = `Aufklärungsberichte (${berichte.length})`;
+  geheimdienstBody.appendChild(berichtTitel);
+  if (berichte.length === 0) {
+    const leer = el('p', 'ek-sheet-note');
+    leer.textContent = 'Noch keine Berichte. Mit Ausspähen siehst du Truppen und Verteidigung einer fremden Stadt.';
+    geheimdienstBody.appendChild(leer);
+  } else {
+    for (const bericht of berichte) {
+      const eintrag = el('p', 'ek-geheim-eintrag', `ek-geheim-bericht-${bericht.stadtId}`);
+      const tage = bericht.bisTick - gameState.tick + 1;
+      eintrag.textContent = `${bericht.stadtName} (${bericht.besitzerName}): Truppen ${describeUnits(bericht.truppen)} · Verteidigung ${bericht.verteidigung} · noch ${tage} ${tage === 1 ? 'Tag' : 'Tage'} sichtbar`;
+      geheimdienstBody.appendChild(eintrag);
+    }
+  }
 }
 
 /** Knopf im Panel mit Machbarkeit; wenn gesperrt, steht der Grund darunter. */
@@ -3751,6 +3995,11 @@ researchBtn.addEventListener('click', () => {
   if (overlay === 'forschung') closeOverlay();
   else openOverlay('forschung');
 });
+secretBtn.addEventListener('click', () => {
+  if (overlay === 'geheimdienst') closeOverlay();
+  else openOverlay('geheimdienst');
+});
+$('ek-geheimdienst-close').addEventListener('click', closeOverlay);
 $('ek-diplomatie-close').addEventListener('click', closeOverlay);
 $('ek-forschung-close').addEventListener('click', closeOverlay);
 $('ek-bau-close').addEventListener('click', closeOverlay);
