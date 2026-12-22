@@ -3,6 +3,8 @@
 import {deserializeGame, serializeGame} from '../core/state';
 import {GAME_SAVE_VERSION, type GameState} from '../core/types';
 import {SAVE_KEY, type StorageLike} from './storage';
+import {sanitizeVerlauf, type VerlaufPunkt} from '../statistik/verlauf';
+import {hatErfolgsKennung} from '../statistik/erfolge';
 
 /** Abstand des automatischen Speicherns: 30 Sekunden. */
 export const AUTOSAVE_MS = 30_000;
@@ -20,7 +22,7 @@ export interface SpielstandInfo {
 }
 
 export type LadeErgebnis =
-  | {status: 'ok'; state: GameState; info: SpielstandInfo}
+  | {status: 'ok'; state: GameState; info: SpielstandInfo; verlauf: VerlaufPunkt[]}
   | {status: 'empty'}
   | {status: 'invalid'; grund: 'version' | 'kaputt'; reason: string; hinweis: string};
 
@@ -34,16 +36,20 @@ export function speichereSpielstand(
   state: GameState,
   humanPlayerId: string,
   now: Date = new Date(),
+  verlauf: readonly VerlaufPunkt[] = [],
 ): boolean {
   if (!storage) return false;
   try {
     const raw = JSON.parse(serializeGame(state)) as Record<string, unknown>;
     raw.savedAt = now.toISOString();
     raw.savedCountry = state.playerNation[humanPlayerId] ?? null;
-    // Neueste Ereignisse plus alle Aufgaben-Ereignisse (Belohnung nur einmal, auch nach dem Laden).
+    // Verlauf additiv im Spielstand (alte Staende ohne Verlauf laden mit leerem Verlauf).
+    raw.verlauf = sanitizeVerlauf(verlauf);
+    // Neueste Ereignisse plus alle Aufgaben- und Erfolgs-Ereignisse
+    // (Belohnung/Erfolg nur einmal, auch nach dem Laden).
     const behalten = new Set([
       ...state.events.slice(-GESPEICHERTE_EREIGNISSE),
-      ...state.events.filter((event) => event.aufgabeId !== undefined),
+      ...state.events.filter((event) => event.aufgabeId !== undefined || hatErfolgsKennung(event)),
     ]);
     raw.events = state.events.filter((event) => behalten.has(event));
     storage.setItem(SAVE_KEY, JSON.stringify(raw));
@@ -109,7 +115,7 @@ export function ladeSpielstand(storage: StorageLike | null, humanPlayerId: strin
       tag: state.tick + 1,
       gespeichertAm: typeof savedAt === 'string' && savedAt.length > 0 ? savedAt : null,
     };
-    return {status: 'ok', state, info};
+    return {status: 'ok', state, info, verlauf: sanitizeVerlauf((roh as {verlauf?: unknown}).verlauf)};
   } catch (error) {
     entferne(storage);
     return {

@@ -95,6 +95,10 @@ import {
   merkeStadtAntippen,
   type AufgabeAnzeige,
 } from './game/aufgaben';
+import {VERLAUF_DIAGRAMM_TAGE, verlaufLetzteTage, type VerlaufPunkt} from './statistik/verlauf';
+import {skaliereDiagramm} from './statistik/diagramm';
+import {erfolgEintraege, pruefeErfolge} from './statistik/erfolge';
+import {statistikLage, verlaufNachTick} from './statistik/lage';
 import {starteLaufwelt, type Laufwelt} from './world/index';
 import {landPaletteFarbe} from './world/welt';
 import {lonLatZuWelt, type StadtAnzeige} from './world/staedteMathe';
@@ -201,6 +205,9 @@ const researchBtn = $<HTMLButtonElement>('ek-research-btn');
 const buildBtn = $<HTMLButtonElement>('ek-build-btn');
 const armyBtn = $<HTMLButtonElement>('ek-army-btn');
 const tasksBtn = $<HTMLButtonElement>('ek-tasks-btn');
+const statsBtn = $<HTMLButtonElement>('ek-stats-btn');
+const statsSheet = $<HTMLDivElement>('ek-statistik');
+const statsBody = $<HTMLDivElement>('ek-statistik-body');
 const diplomacySheet = $<HTMLDivElement>('ek-diplomatie');
 const diplomacyBody = $<HTMLDivElement>('ek-diplomatie-body');
 const researchSheet = $<HTMLDivElement>('ek-forschung');
@@ -346,6 +353,9 @@ let mode: Mode = 'start';
 let state: GameState | null = null;
 let savedGame: GameState | null = null;
 let savedGameInfo: SpielstandInfo | null = null;
+/** Verlauf der laufenden Partie (Punkt alle 5 Spieltage) und der Verlauf aus dem Spielstand. */
+let verlauf: VerlaufPunkt[] = [];
+let savedVerlauf: VerlaufPunkt[] = [];
 /** Hilfe-Fenster offen (erster Start oder "?"-Knopf). */
 let hilfeOffen = false;
 let humanNationId: string | null = null;
@@ -369,7 +379,7 @@ let truppenModus: {fromCityId: string; auswahl: UnitCount} | null = null;
 /** Zuletzt berechnete Ziele für die Kartmarkierung. */
 let zielCache = new Map<string, TruppenZiel>();
 /** Offenes schwebendes Panel (Diplomatie, Forschung, Bau, Armee, Aufgaben, Einstellungen, Chat, Rangliste). */
-type OverlayArt = 'diplomatie' | 'forschung' | 'bau' | 'armee' | 'aufgaben' | 'einstellungen' | 'chat' | 'rangliste';
+type OverlayArt = 'diplomatie' | 'forschung' | 'bau' | 'armee' | 'aufgaben' | 'statistik' | 'einstellungen' | 'chat' | 'rangliste';
 let overlay: OverlayArt | null = null;
 /** Im Aufgaben-Panel: Klappe "Weitere Ziele" offen (bleibt beim Neuzeichnen erhalten). */
 let aufgabenMehrOffen = false;
@@ -1002,7 +1012,7 @@ function updateNews(): void {
 function persistState(): boolean {
   if (!state) return false;
   const now = new Date();
-  const ok = speichereSpielstand(storage, state, HUMAN_PLAYER_ID, now);
+  const ok = speichereSpielstand(storage, state, HUMAN_PLAYER_ID, now, verlauf);
   savedGame = state;
   const nationId = state.playerNation[HUMAN_PLAYER_ID];
   const nation = nationId ? state.nations[nationId] : undefined;
@@ -1010,6 +1020,18 @@ function persistState(): boolean {
     savedGameInfo = {nationId, landName: nation.name, tag: state.tick + 1, gespeichertAm: now.toISOString()};
   }
   return ok;
+}
+
+/** Haengt an jedem 5. Spieltag einen Verlaufspunkt an (Tag, Staedte, Geld, Truppen). */
+function verlaufAktualisieren(): void {
+  if (!state || !humanNationId) return;
+  verlauf = verlaufNachTick(verlauf, state, humanNationId);
+}
+
+/** Schreibt neu erfuellte Erfolge einmal als Ereignis gut (Meldung in der Ereignisliste). */
+function erfolgePruefen(): void {
+  if (!state || !humanNationId) return;
+  pruefeErfolge(state, humanNationId);
 }
 
 /** Nach Kämpfen: Truppen-Zielwahl aus einer verlorenen Stadt schließen und den Stadt-Hinweis neu zeichnen. */
@@ -1028,7 +1050,10 @@ function doCommand(command: Command, okText: string): void {
   if (!state) return;
   const geldVorher = humanNationId ? state.nations[humanNationId]?.money ?? 0 : 0;
   const result = applyCommand(state, HUMAN_PLAYER_ID, command);
-  if (result.ok && humanNationId) belohneErfuellteAufgaben(state, humanNationId);
+  if (result.ok && humanNationId) {
+    belohneErfuellteAufgaben(state, humanNationId);
+    erfolgePruefen();
+  }
   const geldNachher = humanNationId ? state.nations[humanNationId]?.money ?? 0 : 0;
   panelMessage = result.ok ? {text: okText, ok: true} : {text: result.reason ?? 'Das geht gerade nicht.', ok: false};
   aktualisiereNachKampf();
@@ -1430,6 +1455,7 @@ function startNewGame(countryId: string): void {
   humanNationId = state.playerNation[HUMAN_PLAYER_ID] ?? null;
   if (!humanNationId) throw new Error('Spieler-Nation fehlt.');
   nationColors = buildNationColors(Object.keys(state.nations), humanNationId);
+  verlauf = [];
   paused = false;
   letztesSpielende = null;
   panelMessage = null;
@@ -1451,8 +1477,11 @@ function continueGame(): void {
   }
   nationColors = buildNationColors(Object.keys(state.nations), humanNationId);
   kiAnzeigen = kiAnzeigeJeLand(state);
+  verlauf = savedVerlauf.slice();
   // Bereits erfuellte Aufgaben aus dem geladenen Stand nachbuchen (nur einmal, steht im Ereignis).
   belohneErfuellteAufgaben(state, humanNationId);
+  // Neue Erfolge aus einem alten Spielstand einmal gutschreiben (bereits erreichte stehen im Ereignis).
+  pruefeErfolge(state, humanNationId);
   paused = Boolean(spielendePruefen(state, humanNationId));
   panelMessage = null;
   truppenModus = null;
@@ -1708,6 +1737,8 @@ window.setInterval(() => {
   stepTick(state);
   if (humanNationId) {
     belohneErfuellteAufgaben(state, humanNationId);
+    erfolgePruefen();
+    verlaufAktualisieren();
     echteKiTickInfo(state, humanNationId);
   }
   const geldNachher = humanNationId ? state.nations[humanNationId]?.money ?? 0 : 0;
@@ -1762,17 +1793,20 @@ function openOverlay(art: OverlayArt): void {
   bauSheet.hidden = art !== 'bau';
   armeeSheet.hidden = art !== 'armee';
   aufgabenSheet.hidden = art !== 'aufgaben';
+  statsSheet.hidden = art !== 'statistik';
   mehrSheet.hidden = art !== 'einstellungen' && art !== 'chat' && art !== 'rangliste';
   diplomacyBtn.setAttribute('aria-expanded', art === 'diplomatie' ? 'true' : 'false');
   researchBtn.setAttribute('aria-expanded', art === 'forschung' ? 'true' : 'false');
   buildBtn.setAttribute('aria-expanded', art === 'bau' ? 'true' : 'false');
   armyBtn.setAttribute('aria-expanded', art === 'armee' ? 'true' : 'false');
   tasksBtn.setAttribute('aria-expanded', art === 'aufgaben' ? 'true' : 'false');
+  statsBtn.setAttribute('aria-expanded', art === 'statistik' ? 'true' : 'false');
   if (art === 'diplomatie') diplomacyBody.scrollTop = 0;
   else if (art === 'forschung') researchBody.scrollTop = 0;
   else if (art === 'bau') bauBody.scrollTop = 0;
   else if (art === 'armee') armeeBody.scrollTop = 0;
   else if (art === 'aufgaben') aufgabenBody.scrollTop = 0;
+  else if (art === 'statistik') statsBody.scrollTop = 0;
   else mehrBody.scrollTop = 0;
   if (art === 'einstellungen') {
     // Einmal aufbauen; der Tick zeichnet die Einstellungen nicht neu, damit der Regler ruhig bleibt.
@@ -1789,12 +1823,14 @@ function closeOverlay(): void {
   bauSheet.hidden = true;
   armeeSheet.hidden = true;
   aufgabenSheet.hidden = true;
+  statsSheet.hidden = true;
   mehrSheet.hidden = true;
   diplomacyBtn.setAttribute('aria-expanded', 'false');
   researchBtn.setAttribute('aria-expanded', 'false');
   buildBtn.setAttribute('aria-expanded', 'false');
   armyBtn.setAttribute('aria-expanded', 'false');
   tasksBtn.setAttribute('aria-expanded', 'false');
+  statsBtn.setAttribute('aria-expanded', 'false');
   document.getElementById('ek-settings-btn')?.classList.remove('is-active');
   document.getElementById('ek-chat-btn')?.classList.remove('is-active');
   document.getElementById('ek-ranking-btn')?.classList.remove('is-active');
@@ -1821,6 +1857,10 @@ function renderOverlay(): void {
     const scroll = aufgabenBody.scrollTop;
     renderAufgaben();
     aufgabenBody.scrollTop = scroll;
+  } else if (overlay === 'statistik') {
+    const scroll = statsBody.scrollTop;
+    renderStatistik();
+    statsBody.scrollTop = scroll;
   } else if (overlay === 'chat' || overlay === 'rangliste') {
     // Einstellungen bleiben stehen, damit der Lautstaerke-Regler beim Ziehen nicht neu aufgebaut wird.
     renderMehr(overlay);
@@ -2466,6 +2506,182 @@ function renderAufgaben(): void {
   }
 }
 
+// --- Statistik: Kennzahlen, Verlauf-Diagramm, Erfolge -----------------------
+function zeichneDiagramm(
+  host: HTMLElement,
+  titel: string,
+  punkte: readonly VerlaufPunkt[],
+  letzterTag: number,
+  wert: (punkt: VerlaufPunkt) => number,
+  breite: number,
+  testId: string,
+): void {
+  const box = el('div', 'ek-chart');
+  box.dataset.testid = testId;
+  const head = el('div', 'ek-chart-head');
+  const name = el('span', 'ek-chart-title');
+  name.textContent = titel;
+  const aktuell = punkte.length > 0 ? formatNumber(wert(punkte[punkte.length - 1])) : '–';
+  const wertEl = el('strong', 'ek-chart-value');
+  wertEl.textContent = aktuell;
+  head.append(name, wertEl);
+  box.appendChild(head);
+  if (punkte.length === 0) {
+    const leer = el('p', 'ek-chart-empty');
+    leer.textContent = 'Noch keine Daten. Alle 5 Tage wird ein Punkt gespeichert.';
+    box.appendChild(leer);
+    host.appendChild(box);
+    return;
+  }
+  const hoehe = 128;
+  const tagMin = Math.max(1, letzterTag - VERLAUF_DIAGRAMM_TAGE + 1);
+  const tagMax = Math.max(1, letzterTag);
+  const skala = skaliereDiagramm(
+    punkte.map((punkt) => ({tag: punkt.tag, wert: wert(punkt)})),
+    {breite, hoehe, randX: 10, randY: 16, tagMin, tagMax},
+  );
+  const svg = svgEl('svg', {
+    class: 'ek-chart-svg',
+    viewBox: `0 0 ${skala.breite} ${skala.hoehe}`,
+    role: 'img',
+    'aria-label': `${titel} der letzten ${VERLAUF_DIAGRAMM_TAGE} Tage`,
+  });
+  for (const y of [skala.oben, skala.unten]) {
+    svg.appendChild(
+      svgEl('line', {
+        class: 'ek-chart-grid',
+        x1: '10',
+        x2: String(skala.breite - 10),
+        y1: String(y),
+        y2: String(y),
+      }),
+    );
+  }
+  svg.appendChild(svgEl('path', {class: 'ek-chart-area', d: skala.flaeche}));
+  svg.appendChild(svgEl('path', {class: 'ek-chart-line', d: skala.pfad}));
+  for (const punkt of skala.punkte) {
+    const dot = svgEl('circle', {class: 'ek-chart-dot', cx: String(punkt.x), cy: String(punkt.y), r: '2.6'});
+    const tip = svgEl('title');
+    tip.textContent = `Tag ${punkt.tag}: ${formatNumber(punkt.wert)}`;
+    dot.appendChild(tip);
+    svg.appendChild(dot);
+  }
+  const maxLabel = svgEl('text', {class: 'ek-chart-label', x: '12', y: '11'});
+  maxLabel.textContent = formatNumber(skala.max);
+  const minLabel = svgEl('text', {class: 'ek-chart-label', x: '12', y: String(hoehe - 4)});
+  minLabel.textContent = formatNumber(skala.min);
+  svg.append(maxLabel, minLabel);
+  box.appendChild(svg);
+  const achse = el('div', 'ek-chart-axis');
+  const start = el('span');
+  start.textContent = `Tag ${tagMin}`;
+  const ende = el('span');
+  ende.textContent = `Tag ${tagMax}`;
+  achse.append(start, ende);
+  box.appendChild(achse);
+  host.appendChild(box);
+}
+
+function renderStatistik(): void {
+  statsBody.replaceChildren();
+  const gameState = state;
+  const nation = playerNation();
+  if (!gameState || !nation || !humanNationId) return;
+  const lage = statistikLage(gameState, nation.id);
+  if (!lage) return;
+
+  const kopf = el('p', 'ek-sheet-note', 'ek-stats-hint');
+  kopf.textContent = `Tag ${lage.tag}: ${nation.name} im Überblick.`;
+  statsBody.appendChild(kopf);
+
+  // Kennzahlen
+  const grid = el('div', 'ek-stats-grid', 'ek-stats-grid');
+  const karte = (label: string, wert: string, extra: string | undefined, testId: string): void => {
+    const box = el('div', 'ek-stats-card', testId);
+    const labelEl = el('span', 'ek-stats-label');
+    labelEl.textContent = label;
+    const wertEl = el('strong', 'ek-stats-value');
+    wertEl.textContent = wert;
+    box.append(labelEl, wertEl);
+    if (extra) {
+      const extraEl = el('span', 'ek-stats-sub');
+      extraEl.textContent = extra;
+      box.appendChild(extraEl);
+    }
+    grid.appendChild(box);
+  };
+  karte('Eigene Städte', formatNumber(lage.staedte), undefined, 'ek-stats-staedte');
+  karte('Geld', formatNumber(lage.geld), undefined, 'ek-stats-geld');
+  karte('Einnahmen pro Tag', `+${formatNumber(lage.einnahmenProTag)}`, undefined, 'ek-stats-einnahmen');
+  karte('Macht', formatNumber(lage.macht), undefined, 'ek-stats-macht');
+  if (lage.ruf !== null) karte('Ruf', `${lage.ruf}/100`, 'Ø Vertrauen der anderen Länder', 'ek-stats-ruf');
+  karte(
+    'Kriege',
+    String(lage.kriege.length),
+    lage.kriege.length > 0 ? lage.kriege.map((gegner) => gegner.name).join(', ') : 'Frieden',
+    'ek-stats-kriege',
+  );
+  karte('Städte erobert', String(lage.erobert), undefined, 'ek-stats-erobert');
+  karte('Städte verloren', String(lage.verloren), undefined, 'ek-stats-verloren');
+  karte('Truppen gesamt', formatNumber(lage.truppen), undefined, 'ek-stats-truppen');
+  karte('Tag', String(lage.tag), undefined, 'ek-stats-tag');
+  statsBody.appendChild(grid);
+
+  // Truppen je Art
+  const artTitel = el('h3', 'ek-stats-section-title');
+  artTitel.textContent = 'Truppen je Art';
+  statsBody.appendChild(artTitel);
+  const artListe = el('div', 'ek-stats-units', 'ek-stats-einheiten');
+  for (const art of UNIT_TYPES) {
+    const row = el('div', 'ek-stats-unit');
+    row.dataset.art = art;
+    const name = el('span', 'ek-stats-unit-name');
+    name.textContent = UNIT_DEFS[art].name;
+    const wert = el('strong', 'ek-stats-unit-wert');
+    wert.textContent = formatNumber(lage.truppenJeArt[art]);
+    row.append(name, wert);
+    artListe.appendChild(row);
+  }
+  statsBody.appendChild(artListe);
+
+  // Verlauf: Linien für Städte und Geld über die letzten 30 Tage
+  const chartTitel = el('h3', 'ek-stats-section-title');
+  chartTitel.textContent = `Verlauf (letzte ${VERLAUF_DIAGRAMM_TAGE} Tage)`;
+  statsBody.appendChild(chartTitel);
+  const chartWrap = el('div', 'ek-stats-charts', 'ek-stats-charts');
+  statsBody.appendChild(chartWrap);
+  const punkte = verlaufLetzteTage(verlauf, lage.tag, VERLAUF_DIAGRAMM_TAGE);
+  const breite = Math.max(200, Math.round((statsBody.clientWidth || 320) - 24));
+  zeichneDiagramm(chartWrap, 'Städte', punkte, lage.tag, (punkt) => punkt.staedte, breite, 'ek-chart-staedte');
+  zeichneDiagramm(chartWrap, 'Geld', punkte, lage.tag, (punkt) => punkt.geld, breite, 'ek-chart-geld');
+
+  // Erfolge
+  const erfolge = erfolgEintraege(gameState, nation.id);
+  const erreichtAnzahl = erfolge.filter((erfolg) => erfolg.erreicht).length;
+  const erfolgTitel = el('h3', 'ek-stats-section-title', 'ek-stats-erfolge-titel');
+  erfolgTitel.textContent = `Erfolge (${erreichtAnzahl}/${erfolge.length})`;
+  statsBody.appendChild(erfolgTitel);
+  const liste = el('ul', 'ek-erfolge-liste', 'ek-erfolge-liste');
+  for (const erfolg of erfolge) {
+    const item = el('li', `ek-erfolg${erfolg.erreicht ? ' ek-erfolg--erreicht' : ''}`, `ek-erfolg-${erfolg.id}`);
+    item.dataset.erreicht = erfolg.erreicht ? 'true' : 'false';
+    const icon = el('span', 'ek-erfolg-icon');
+    icon.textContent = erfolg.erreicht ? '✓' : '○';
+    icon.setAttribute('aria-hidden', 'true');
+    const text = el('div', 'ek-erfolg-text');
+    const titelEl = el('strong', 'ek-erfolg-titel');
+    titelEl.textContent = erfolg.titel;
+    const beschreibung = el('span', 'ek-erfolg-beschr');
+    beschreibung.textContent = erfolg.beschreibung;
+    text.append(titelEl, beschreibung);
+    const fortschritt = el('span', 'ek-erfolg-fortschritt');
+    fortschritt.textContent = erfolg.erreicht ? 'Erreicht' : erfolg.fortschrittText;
+    item.append(icon, text, fortschritt);
+    liste.appendChild(item);
+  }
+  statsBody.appendChild(liste);
+}
+
 // --- Knöpfe ------------------------------------------------------------------
 function zoomByButton(factor: number): void {
   const cx = insets.left + (viewportSize.width - insets.left - insets.right) / 2;
@@ -2514,14 +2730,15 @@ $('ek-settings-btn').addEventListener('click', () => oeffneMehrPanel('einstellun
 $('ek-chat-btn').addEventListener('click', () => oeffneMehrPanel('chat', 'ek-chat-btn'));
 $('ek-ranking-btn').addEventListener('click', () => oeffneMehrPanel('rangliste', 'ek-ranking-btn'));
 
-// Linke Rail: Bau, Armee und Aufgaben öffnen ihre eigenen Panels.
-function oeffneRailPanel(art: 'bau' | 'armee' | 'aufgaben'): void {
+// Linke Rail: Bau, Armee, Aufgaben und Statistik öffnen ihre eigenen Panels.
+function oeffneRailPanel(art: 'bau' | 'armee' | 'aufgaben' | 'statistik'): void {
   if (overlay === art) closeOverlay();
   else openOverlay(art);
 }
 buildBtn.addEventListener('click', () => oeffneRailPanel('bau'));
 armyBtn.addEventListener('click', () => oeffneRailPanel('armee'));
 tasksBtn.addEventListener('click', () => oeffneRailPanel('aufgaben'));
+statsBtn.addEventListener('click', () => oeffneRailPanel('statistik'));
 
 // Fokus: Kamera auf die eigene Hauptstadt (Karte) oder hinter den Avatar (3D) setzen.
 $('ek-focus-btn').addEventListener('click', () => {
@@ -2598,10 +2815,15 @@ $('ek-zoom-reset').addEventListener('click', () => {
 window.addEventListener('resize', () => {
   if (mapSection.hidden) return;
   refreshSize(true);
+  // Diagramm im Statistik-Panel an die neue Breite anpassen.
+  if (overlay === 'statistik') renderOverlay();
 });
 window.addEventListener('orientationchange', () => {
   if (mapSection.hidden) return;
-  window.setTimeout(() => refreshSize(true), 120);
+  window.setTimeout(() => {
+    refreshSize(true);
+    if (overlay === 'statistik') renderOverlay();
+  }, 120);
 });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && mode === 'game' && state) persistState();
@@ -2619,9 +2841,11 @@ const initialLoad = ladeSpielstand(storage, HUMAN_PLAYER_ID);
 if (initialLoad.status === 'ok') {
   savedGame = initialLoad.state;
   savedGameInfo = initialLoad.info;
+  savedVerlauf = initialLoad.verlauf;
 } else if (initialLoad.status === 'invalid') {
   savedGame = null;
   savedGameInfo = null;
+  savedVerlauf = [];
   saveHint.hidden = false;
   saveHint.textContent = initialLoad.hinweis;
 }

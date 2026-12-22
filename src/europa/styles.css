@@ -3283,3 +3283,271 @@ body {
     max-height: 56vh;
   }
 }
+
+/* ==========================================================================
+   v2.4: Statistik-Panel (Kennzahlen, Verlauf-Diagramm, Erfolge)
+   ========================================================================== */
+.ek-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ek-stats-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--ek-border);
+  background: rgba(148, 180, 255, 0.06);
+}
+
+.ek-stats-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ek-muted);
+}
+
+.ek-stats-value {
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--ek-text);
+  overflow-wrap: anywhere;
+}
+
+.ek-stats-sub {
+  font-size: 11px;
+  line-height: 1.3;
+  color: var(--ek-muted);
+  overflow-wrap: anywhere;
+}
+
+.ek-stats-section-title {
+  margin: 6px 0 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ek-gold);
+}
+
+.ek-stats-units {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ek-stats-unit {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ek-border);
+  background: rgba(148, 180, 255, 0.05);
+  font-size: 13px;
+}
+
+.ek-stats-unit-name {
+  color: var(--ek-muted);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ek-stats-unit-wert {
+  font-weight: 800;
+  color: var(--ek-text);
+}
+
+.ek-stats-charts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ek-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 10px 6px;
+  border-radius: 12px;
+  border: 1px solid var(--ek-border);
+  background: rgba(148, 180, 255, 0.05);
+}
+
+.ek-chart-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ek-chart-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ek-muted);
+}
+
+.ek-chart-value {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--ek-text);
+}
+
+.ek-chart-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.ek-chart-grid {
+  stroke: rgba(148, 180, 255, 0.2);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.ek-chart-area {
+  fill: rgba(255, 212, 92, 0.12);
+  stroke: none;
+}
+
+.ek-chart-line {
+  fill: none;
+  stroke: #ffd45c;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.ek-chart-dot {
+  fill: #ffe08a;
+  stroke: #1b1300;
+  stroke-width: 1;
+}
+
+.ek-chart-label {
+  fill: var(--ek-muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.ek-chart-axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--ek-muted);
+}
+
+.ek-chart-empty {
+  margin: 0;
+  padding: 14px 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ek-muted);
+  text-align: center;
+}
+
+.ek-erfolge-liste {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ek-erfolg {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--ek-border);
+  background: rgba(148, 180, 255, 0.04);
+}
+
+.ek-erfolg--erreicht {
+  border-color: rgba(255, 212, 92, 0.55);
+  background: rgba(255, 212, 92, 0.1);
+}
+
+.ek-erfolg-icon {
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px solid var(--ek-border);
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ek-muted);
+}
+
+.ek-erfolg--erreicht .ek-erfolg-icon {
+  border-color: transparent;
+  background: linear-gradient(180deg, #ffe08a 0%, #f5b93a 100%);
+  color: #1b1300;
+}
+
+.ek-erfolg-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ek-erfolg-titel {
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: var(--ek-text);
+}
+
+.ek-erfolg-beschr {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--ek-muted);
+}
+
+.ek-erfolg-fortschritt {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ek-muted);
+  white-space: nowrap;
+}
+
+.ek-erfolg--erreicht .ek-erfolg-fortschritt {
+  color: var(--ek-gold);
+}
+
+/* Statistik-Panel auf schmalen Hochformat-Handys: Platz unter den runden Knoepfen lassen.
+   Die linke Leiste hat 7 Knoepfe (7 x 44 px + 6 x 8 px = 356 px, ab Topbar + 8 px). */
+@media (max-width: 659px) {
+  #ek-statistik .ek-sheet-card {
+    max-height: min(70vh, 560px, calc(100vh - var(--ek-topbar-h, 120px) - 380px));
+  }
+}
+
+@media (max-width: 380px) {
+  .ek-stats-grid {
+    gap: 6px;
+  }
+
+  .ek-stats-value {
+    font-size: 16px;
+  }
+}

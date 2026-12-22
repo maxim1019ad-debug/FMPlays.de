@@ -161,6 +161,17 @@
           >
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13 M8 12h13 M8 18h13 M3 6l2 2 3-4 M3 12l2 2 3-4 M3 18l2 2 3-4"/></svg>
           </button>
+          <button
+            id="ek-stats-btn"
+            class="ek-rail-btn ek-rail-btn--game"
+            type="button"
+            data-testid="ek-stats-btn"
+            aria-label="Statistik"
+            aria-expanded="false"
+            title="Statistik"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4v16h16 M7 15l4-5 3 3 5-7"/></svg>
+          </button>
         </nav>
         <nav class="ek-rail ek-rail--right" aria-label="Menü rechts">
           <button id="ek-settings-btn" class="ek-rail-btn ek-rail-btn--game" type="button" data-testid="ek-settings-btn" aria-label="Einstellungen" title="Einstellungen">
@@ -247,6 +258,19 @@
               </button>
             </header>
             <div id="ek-aufgaben-body" class="ek-sheet-body" data-testid="ek-aufgaben-body"></div>
+          </div>
+        </div>
+
+        <!-- Statistik: Kennzahlen, Verlauf-Diagramm, Erfolge -->
+        <div id="ek-statistik" class="ek-sheet" data-testid="ek-statistik" hidden>
+          <div class="ek-sheet-card" role="dialog" aria-modal="false" aria-labelledby="ek-statistik-title">
+            <header class="ek-sheet-head">
+              <h2 id="ek-statistik-title" class="ek-sheet-title">Statistik</h2>
+              <button id="ek-statistik-close" class="ek-round-btn ek-sheet-close" type="button" aria-label="Statistik schließen" data-testid="ek-statistik-close">
+                ✕
+              </button>
+            </header>
+            <div id="ek-statistik-body" class="ek-sheet-body" data-testid="ek-statistik-body"></div>
           </div>
         </div>
 
@@ -388,7 +412,7 @@
             </button>
             <a class="ek-btn ek-btn--ghost" href="/">Zur FMPlays-Startseite</a>
           </footer>
-          <p class="ek-foot">Version <span id="ek-start-version" data-version>v2.2</span></p>
+          <p class="ek-foot">Version <span id="ek-start-version" data-version>v2.4</span></p>
         </div>
       </section>
     </div>
