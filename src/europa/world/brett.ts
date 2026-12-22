@@ -22,10 +22,10 @@ import {WELT_SKALA, weltMasse} from './welt';
 
 /** Breite des gemalten Kartenbilds in Pixeln (Höhe passend zum Seitenverhältnis der Karte). */
 export const BRETT_TEXTUR_BREITE = 2048;
-/** Deckkraft der Landesfarbe über dem Biom (leichte politische Tönung). */
-export const BRETT_TOENUNG_DECKUNG = 0.31;
-/** Breite der dicken schwarzen Landesgrenze in Metern (in der Textur etwa 5 px). */
-export const BRETT_GRENZE_M = 2.8;
+/** Deckkraft der Landesfarbe über dem Biom (v5.1: kräftige, flache Landesfarben wie im Vorbild). */
+export const BRETT_TOENUNG_DECKUNG = 0.94;
+/** Breite der dunklen Landesgrenze in Metern (v5.1: dünner, wie im Vorbild). */
+export const BRETT_GRENZE_M = 1.5;
 /** Breite des hellen Sandstrands entlang der Küsten in Metern (nach innen). */
 export const BRETT_KUESTEN_SAUM_M = 2.6;
 /** Faktor, mit dem die Landesfarbe für gemalte Ländernamen abgedunkelt wird (Alt-Wert). */
@@ -360,7 +360,7 @@ export function zeichneBrett(
   const rnd = mulberry32(20261222);
   ctx.save();
   ctx.globalCompositeOperation = 'source-atop';
-  const flecken = 2400;
+  const flecken = 0; // v5.1: keine Flecken, flache Landesfarben
   for (let i = 0; i < flecken; i++) {
     const px = rnd() * breitePx;
     const py = rnd() * hoehePx;
@@ -397,7 +397,7 @@ export function zeichneBrett(
   ctx.clip(landPfad, 'evenodd');
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  ctx.strokeStyle = 'rgba(34, 28, 20, 0.5)';
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)'; // v5.1: helle Regionslinien
   ctx.lineWidth = Math.max(1.1, REGION_LINIE_BREITE_M * pxProMeter);
   for (const linie of REGION_LINIEN) {
     if (linie.punkte.length < 2) continue;
@@ -415,8 +415,8 @@ export function zeichneBrett(
   ctx.save();
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  ctx.strokeStyle = '#0c0f13';
-  ctx.lineWidth = Math.max(3.4, BRETT_GRENZE_M * pxProMeter);
+  ctx.strokeStyle = 'rgba(20, 24, 30, 0.6)';
+  ctx.lineWidth = Math.max(2, BRETT_GRENZE_M * pxProMeter);
   for (let i = 0; i < flaechen.length; i++) ctx.stroke(pfade[i]);
   ctx.restore();
 }

@@ -42,8 +42,6 @@ export function withTimeout<T>(promise: Promise<T>, ms: number, label: string): 
       settled = true;
       reject(new Error(`Zeitüberschreitung: ${label}`));
     }, ms);
-    const handle = timer as unknown as { unref?: () => void };
-    if (typeof handle?.unref === 'function') handle.unref();
     promise.then(
       (value) => {
         if (settled) return;

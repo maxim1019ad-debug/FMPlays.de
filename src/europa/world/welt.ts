@@ -86,7 +86,7 @@ export function landFarbe(landId: string): string {
 }
 
 /** Kräftige, matte Länderfarben für die 3D-Karte (Spec-Palette). */
-export const LAND_PALETTE = ['#d94a38', '#3b7dd8', '#4f9d53', '#e0b83a', '#8a5cc2', '#d97f32'] as const;
+export const LAND_PALETTE = ['#e0606a', '#4fbf9f', '#d6a830', '#5b8be0', '#9a7ad6', '#ec9a5a'] as const;
 
 let paletteCache: Map<string, string> | null = null;
 

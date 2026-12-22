@@ -28,8 +28,8 @@ function flaechen(): BrettLand[] {
 describe('Brett v4.0 (gemalte Karte im Wasser)', () => {
   it('Maße liegen in der Vorgabe', () => {
     expect(BRETT_TEXTUR_BREITE).toBe(2048);
-    expect(BRETT_TOENUNG_DECKUNG).toBeGreaterThan(0.3);
-    expect(BRETT_TOENUNG_DECKUNG).toBeLessThan(0.8);
+    expect(BRETT_TOENUNG_DECKUNG).toBeGreaterThan(0.8);
+    expect(BRETT_TOENUNG_DECKUNG).toBeLessThanOrEqual(1);
     expect(BRETT_KUESTEN_SAUM_M).toBeGreaterThanOrEqual(2);
     expect(BRETT_KUESTEN_SAUM_M).toBeLessThanOrEqual(3);
     expect(BRETT_GRENZE_M).toBeGreaterThan(0.5);
