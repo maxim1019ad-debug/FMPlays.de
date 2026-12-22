@@ -2,11 +2,14 @@
 // Körperfarbe = eigenes Land, dunkle Hose, goldene Krone mit 4 Zacken.
 // Arme und Beine schwingen beim Laufen.
 import * as THREE from 'three';
+import {DREH_TEMPO} from './bewegung';
 import {pruefeFarbe, STANDARD_LANDFARBE} from './welt';
 
 const HAUT_FARBE = '#f0c18f';
 const KRONEN_FARBE = '#ffd700';
 const HOSEN_FARBE = '#1e242c';
+/** Sichtbare Größe der Figur: 2,3 m × 0,8 = 1,84 m (passt zur Kapsel mit 1,8 m). */
+export const FIGUR_MASSSTAB = 0.8;
 
 interface Glied {
   gruppe: THREE.Group;
@@ -28,6 +31,7 @@ export class Avatar {
 
   constructor(farbe: string) {
     this.gruppe.add(this.innen);
+    this.innen.scale.setScalar(FIGUR_MASSSTAB);
     const landFarbe = pruefeFarbe(farbe, STANDARD_LANDFARBE);
     this.koerperMat = new THREE.MeshLambertMaterial({color: new THREE.Color(landFarbe)});
     this.armMat = new THREE.MeshLambertMaterial({color: new THREE.Color(landFarbe)});
@@ -52,6 +56,7 @@ export class Avatar {
     const box = (b: number, h: number, t: number, mat: THREE.Material, yMitte: number): THREE.Mesh => {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(b, h, t), mat);
       mesh.position.y = yMitte;
+      mesh.castShadow = true;
       return mesh;
     };
 
@@ -89,11 +94,13 @@ export class Avatar {
     krone.position.y = beinH + koerperH + kopfB;
     const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.15, 8), kronenMat);
     ring.position.y = 0.075;
+    ring.castShadow = true;
     krone.add(ring);
     for (let i = 0; i < 4; i++) {
       const winkel = (i / 4) * Math.PI * 2 + Math.PI / 4;
       const zacke = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.22, 4), kronenMat);
       zacke.position.set(Math.cos(winkel) * 0.18, 0.24, Math.sin(winkel) * 0.18);
+      zacke.castShadow = true;
       krone.add(zacke);
     }
     this.innen.add(krone);
@@ -122,23 +129,25 @@ export class Avatar {
   aktualisiere(dt: number, laeuft: boolean, amBoden: boolean, blickYaw: number | null): void {
     const dtS = Math.min(0.05, Math.max(0, dt));
     if (blickYaw !== null) {
-      // Kürzesten Weg drehen.
+      // Kürzesten Weg drehen, höchstens DREH_TEMPO (10 rad/s).
       let diff = blickYaw - this.blickYaw;
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
-      this.blickYaw += diff * Math.min(1, dtS * 14);
+      const maxSchritt = DREH_TEMPO * dtS;
+      if (Math.abs(diff) <= maxSchritt) this.blickYaw = blickYaw;
+      else this.blickYaw += Math.sign(diff) * maxSchritt;
     }
     this.gruppe.rotation.y = this.blickYaw;
 
     if (laeuft && amBoden) {
-      // Schrittfrequenz: etwa 2,5 Schritte pro Sekunde bei 16 m/s.
-      this.phase += dtS * 16;
+      // Schrittfrequenz bei 5,4 m/s: etwa 2,5 Schritte pro Sekunde.
+      this.phase += dtS * 8.5;
     } else {
       // In der Luft oder im Stand sanft in die Ruhehaltung zurück.
       this.phase = 0;
     }
 
-    const schwung = laeuft && amBoden ? Math.sin(this.phase) * 0.85 : 0;
+    const schwung = laeuft && amBoden ? Math.sin(this.phase) * 0.78 : 0;
     const luft = !amBoden ? 0.4 : 0;
 
     // Beine: links vor, rechts zurück (und umgekehrt).
@@ -149,7 +158,7 @@ export class Avatar {
     this.setzeGlied(this.arme[1], schwung - luft, dtS);
 
     // Leichtes Wippen beim Laufen.
-    const wippen = laeuft && amBoden ? Math.abs(Math.sin(this.phase)) * 0.06 : 0;
+    const wippen = laeuft && amBoden ? Math.abs(Math.sin(this.phase)) * 0.055 : 0;
     this.innen.position.y = wippen;
   }
 

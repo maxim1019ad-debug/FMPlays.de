@@ -16,6 +16,7 @@
     "test:europa": "vitest run --config vitest.config.ts"
   },
   "dependencies": {
+    "@dimforge/rapier3d-compat": "^0.21.0",
     "@google/genai": "^2.4.0",
     "@supabase/supabase-js": "^2.121.0",
     "@tailwindcss/vite": "^4.3.3",

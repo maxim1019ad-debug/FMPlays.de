@@ -135,6 +135,7 @@ import {
   wirtschaftLage,
 } from './wirtschaft';
 import {starteLaufwelt, type Laufwelt} from './world/index';
+import {erstelleWalkHud, walkInfoText, type WalkHud, type WalkMenueZiel} from './world/walkHud';
 import {erstelleBewegungsEbene, type BewegungsEbene} from './world/bewegungen3d';
 import {landPaletteFarbe} from './world/welt';
 import {LAND_TREFFER_RADIUS_MAUS, LAND_TREFFER_RADIUS_TOUCH} from './world/landtreffer';
@@ -564,6 +565,10 @@ let diplomatieZielId: string | null = null;
 const friedensRegler: Record<string, number> = {};
 /** 3D-Laufansicht aktiv (gilt für Spiel und freie Karte). */
 let walkMode = false;
+/** HUD des 3D-Lauf-Modus (Menü-Knopf, Infozeile, aufklappbares Menü). */
+let walkHud: WalkHud | null = null;
+/** Land, dessen 3D-Welt gerade läuft (für die Infozeile in der freien Karte). */
+let walkLandId = '';
 interface WalkSession {
   laufwelt: Laufwelt;
   staedte: Staedte3d;
@@ -1658,6 +1663,7 @@ function updateHud(): void {
   updateNews();
   updateEreignisKnopf();
   renderDiploMeldungen();
+  syncWalkHudInfo();
   document.documentElement.style.setProperty('--ek-topbar-h', `${Math.ceil(topbar.getBoundingClientRect().bottom)}px`);
   measureRailBottom();
   measureToolsBottom();
@@ -1847,16 +1853,51 @@ function selectCity(cityId: string | null): void {
   render();
 }
 
-// --- 3D-Laufansicht ----------------------------------------------------------
+
 /** Kopfzeile, Panel und Knopfbeschriftung an den Lauf-Modus anpassen. */
 function syncWalkUi(): void {
   mapSection.classList.toggle('ek-map--walk', walkMode);
-  walkHost.classList.toggle('ek-walk--panel', walkMode && Boolean(selectedCityId));
+  // Joystick, Sprungknopf und HUD schweigen, solange ein Panel, Menü oder eine Hilfe offen ist.
+  const panelOffen = walkMode && (Boolean(selectedCityId) || overlay !== null || landAktion !== null || hilfeOffen);
+  walkHost.classList.toggle('ek-walk--panel', panelOffen);
   modeBtn.setAttribute('aria-label', walkMode ? 'Zur Kartenansicht wechseln' : 'In der 3D-Karte laufen');
   modeBtn.setAttribute('aria-pressed', walkMode ? 'true' : 'false');
   modeBtn.title = walkMode ? 'Zur Kartenansicht wechseln' : 'In der 3D-Karte laufen';
   // In der Laufansicht erscheint die untere Leiste nur mit offenem Stadtpanel.
   infoBar.hidden = walkMode && !selectedCityId;
+  if (walkHud && !panelOffen) walkHud.setzeOffen(false);
+  syncWalkHudInfo();
+}
+
+/** Kurze Infozeile im Lauf-HUD aktualisieren (Land, Tag, Geld). */
+function syncWalkHudInfo(): void {
+  if (!walkHud || !walkMode) return;
+  if (mode === 'game' && state && humanNationId) {
+    const nation = state.nations[humanNationId];
+    walkHud.setzeInfo(walkInfoText({spiel: true, land: nation?.name ?? '', tag: state.tick + 1, geld: nation?.money ?? 0}));
+  } else {
+    const land = getCountry(mapData, walkLandId);
+    walkHud.setzeInfo(walkInfoText({spiel: false, land: land?.name ?? ''}));
+  }
+}
+
+/** Menü im Lauf-HUD: Eintrag ausführen (Panels, Stadt, Pause, zurück zur Karte). */
+function walkMenueAktion(ziel: WalkMenueZiel): void {
+  if (ziel === 'karte') {
+    leaveWalk();
+    return;
+  }
+  if (mode !== 'game' || !state) return;
+  if (ziel === 'pause') {
+    togglePause();
+    return;
+  }
+  if (ziel === 'stadt') {
+    const cap = (humanNationId ? state.nations[humanNationId]?.capitalCityId : null) ?? capitalCityByCountry.get(humanNationId ?? '') ?? null;
+    if (cap) selectCity(cap);
+    return;
+  }
+  openOverlay(ziel === 'folgen' ? 'ereignisse' : ziel);
 }
 
 /** Bewegungen in der 3D-Welt aktualisieren (flache Streifen knapp ueber dem Boden). */
@@ -1955,6 +1996,7 @@ function schliesseLandAktion(): void {
   landAktion = null;
   landAktionBox.hidden = true;
   landAktionBody.replaceChildren();
+  if (walkMode) syncWalkUi();
 }
 
 /** Plattform antippen: eigenes Land öffnet die eigene Stadt, fremdes Land das Aktionsmenü. */
@@ -1980,6 +2022,7 @@ function oeffneLandAktion(landId: string): void {
   landAktion = {landId, meldung: null};
   renderLandAktion();
   landAktionBox.hidden = false;
+  if (walkMode) syncWalkUi();
 }
 
 /** Nächster eigener Angriff auf ein Land: eigene Stadt mit Truppen, die eine Stadt dort erreichen. */
@@ -2149,6 +2192,8 @@ function beendeLaufwelt(): void {
   walkSession = null;
   walkMode = false;
   schliesseLandAktion();
+  walkHud?.entferne();
+  walkHud = null;
   if (session) {
     session.tapAufraeumen();
     session.staedte.entfernen();
@@ -2161,10 +2206,12 @@ function beendeLaufwelt(): void {
   aktualisiereAudioLage();
 }
 
+// --- 3D-Laufansicht ----------------------------------------------------------
 /** Karte -> Laufen: Laufwelt mit Figur an der eigenen Hauptstadt (oder zuletzt gewählten Stadt) starten. */
-function enterWalk(): void {
+async function enterWalk(): Promise<void> {
   if (walkMode || (mode !== 'game' && mode !== 'view')) return;
   const landId = laufweltLandId(mode, humanNationId, highlightedCountry);
+  walkLandId = landId;
   const farbe = mode === 'game' ? nationColors[landId] ?? '#ffd45c' : landPaletteFarbe(landId);
   const start = startStadtFuerLaufwelt(landId, mapData.cities, selectedCityId, {
     lat: (mapView.latMin + mapView.latMax) / 2,
@@ -2187,7 +2234,12 @@ function enterWalk(): void {
   walkMode = true;
   aktualisiereAudioLage();
   try {
-    const laufwelt = starteLaufwelt(walkHost, {landId, farbe, startStadt: start});
+    const laufwelt = await starteLaufwelt(walkHost, {landId, farbe, startStadt: start});
+    if (!walkMode) {
+      // Während des Ladens wieder verlassen: Laufwelt sofort aufräumen.
+      laufwelt.stoppe();
+      return;
+    }
     const stadtDaten = baueStaedteAnzeige(mapData.cities, mode === 'game' ? state : null, nationColors);
     laufwelt.setzeHindernisse(hindernisseAusStaedten(stadtDaten, (s: StadtAnzeige) => lonLatZuWelt(s.lon, s.lat)));
     const staedte = erstelleStaedte3d({
@@ -2200,15 +2252,29 @@ function enterWalk(): void {
     const bewegungen = erstelleBewegungsEbene();
     laufwelt.ziele[0]?.add(bewegungen.gruppe);
     walkSession = {laufwelt, staedte, bewegungen, tapAufraeumen: bindeWalkTipp(laufwelt, staedte)};
-    // Kleine Prüf-Schnittstelle für den Browser-Test (Position, Kamera, Plattform-Treffer).
+    // Lauf-HUD: Infozeile, Menü-Knopf oben rechts, aufklappbares Menü (höchstens 5 Elemente).
+    walkHud = erstelleWalkHud({
+      container: walkHost,
+      spielAktiv: mode === 'game',
+      schulterAn: laufwelt.schulterAktiv(),
+      onZiel: walkMenueAktion,
+      onSchulter: (an) => laufwelt.setzeSchulter(an),
+    });
+    // Kleine Prüf-Schnittstelle für den Browser-Test (Position, Kamera, Plattform-Treffer, Figurgröße).
     (window as unknown as Record<string, unknown>).__ekLaufwelt = {
       avatar: () => laufwelt.avatarPosition(),
       position: () => laufwelt.aktuellePosition(),
       kamera: laufwelt.kamera,
+      figurImBild: () => laufwelt.figurImBild(),
+      schulter: (an?: boolean) => {
+        if (typeof an === 'boolean') laufwelt.setzeSchulter(an);
+        return laufwelt.schulterAktiv();
+      },
       landUnter: (x: number, y: number, radius = 0) => {
         const rect = walkHost.getBoundingClientRect();
         return laufwelt.landUnter(x - rect.left, y - rect.top, rect.width, rect.height, radius);
       },
+      springeZu: (lat: number, lon: number) => laufwelt.springeZu(lat, lon),
     };
     syncWalkBewegungen();
   } catch (error) {
@@ -2757,12 +2823,14 @@ function hilfeOeffnen(): void {
   helpOverlay.hidden = false;
   helpBtn.setAttribute('aria-expanded', 'true');
   merkeHilfeGesehen(storage);
+  if (walkMode) syncWalkUi();
 }
 
 function hilfeSchliessen(): void {
   hilfeOffen = false;
   helpOverlay.hidden = true;
   helpBtn.setAttribute('aria-expanded', 'false');
+  if (walkMode) syncWalkUi();
 }
 
 /** Beim allerersten Spiel einmal automatisch zeigen; danach nur noch über "?". */
@@ -3072,6 +3140,7 @@ function openOverlay(art: OverlayArt): void {
     renderOverlay();
   }
   tutorialPfeilAktualisieren();
+  if (walkMode) syncWalkUi();
 }
 
 function closeOverlay(): void {
@@ -3101,6 +3170,7 @@ function closeOverlay(): void {
   document.getElementById('ek-chat-btn')?.classList.remove('is-active');
   document.getElementById('ek-ranking-btn')?.classList.remove('is-active');
   tutorialPfeilAktualisieren();
+  if (walkMode) syncWalkUi();
 }
 
 function renderOverlay(): void {
@@ -5045,6 +5115,7 @@ document.addEventListener(
   (e) => {
     const ziel = e.target as Element | null;
     if (landAktion && !ziel?.closest?.('.ek-land-card')) schliesseLandAktion();
+    if (walkHud && walkHud.istOffen() && !ziel?.closest?.('.ekw-hud')) walkHud.setzeOffen(false);
     if (
       overlay &&
       !ziel?.closest?.('.ek-sheet:not([hidden]) .ek-sheet-card') &&

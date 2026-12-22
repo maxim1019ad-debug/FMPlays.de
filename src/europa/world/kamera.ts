@@ -1,46 +1,57 @@
-// Kamera für die 3D-Laufwelt von "Europa-Krone" (dritte Person, schräg von oben).
+// Kamera für die 3D-Laufwelt von "Europa-Krone" (dritte Person, nah an der Figur, optionaler Schulterblick).
 // Reine Rechenfunktionen (ohne DOM).
 
-/** Standardabstand hinter der Figur (m): PC. */
-export const KAMERA_ABSTAND = 24;
-/** Standardabstand auf dem Handy quer bzw. hoch. */
-export const KAMERA_ABSTAND_QUER = 28;
-/** Handy hoch: 24 m (22 bis 26 m), damit die Figur größer im Bild ist. */
-export const KAMERA_ABSTAND_HOCH = 24;
+/** Blickwinkel im Querformat in Grad (Spec 70). */
+export const KAMERA_FOV_QUER = 70;
+/** Blickwinkel im Hochformat in Grad (Spec 80 bis 85). */
+export const KAMERA_FOV_HOCH = 82;
+/** Abstand hinter der Figur im Querformat (m, Spec 5). */
+export const KAMERA_ABSTAND_QUER = 5.0;
+/** Abstand im Hochformat (m, Spec 4,5 bis 5,5): 4,6 m, damit die Figur 20 bis 28 % der Bildhöhe füllt. */
+export const KAMERA_ABSTAND_HOCH = 4.6;
 /** Zoomgrenzen (m). */
-export const KAMERA_MIN_ABSTAND = 15;
-export const KAMERA_MAX_ABSTAND = 48;
+export const KAMERA_MIN_ABSTAND = 3.2;
+export const KAMERA_MAX_ABSTAND = 8.5;
 /** Blickziel über den Füßen (m). */
-export const KAMERA_ZIEL_HOEHE = 1.4;
-/** Standard-Neigung: 44 Grad von oben auf die Figur (PC und Handy quer). */
-export const KAMERA_START_NEIGUNG = (44 * Math.PI) / 180;
-/** Handy hoch: 52 Grad (50 bis 55 Grad), damit mehr Karte im Bild liegt. */
-export const KAMERA_START_NEIGUNG_HOCH = (52 * Math.PI) / 180;
-export const KAMERA_MIN_NEIGUNG = 0.35;
-export const KAMERA_MAX_NEIGUNG = 1.3;
+export const KAMERA_ZIEL_HOEHE = 0.95;
+/** Standard-Neigung: leicht von oben auf die Figur (Grad). */
+export const KAMERA_START_NEIGUNG_GRAD = 12;
+export const KAMERA_START_NEIGUNG = (KAMERA_START_NEIGUNG_GRAD * Math.PI) / 180;
+/** Grenzen der Neigung (Grad von oben; negativ = Kamera blickt leicht nach oben). */
+export const KAMERA_MIN_NEIGUNG = (-10 * Math.PI) / 180;
+export const KAMERA_MAX_NEIGUNG = (55 * Math.PI) / 180;
 /** Unterkante der Kamera über dem Boden (m). */
-export const KAMERA_MIN_HOEHE = 0.5;
-/** Empfindlichkeit für Ziehen mit Maus/Finger (Bogenmaß pro Pixel). */
-export const KAMERA_EMPFINDLICHKEIT = 0.006;
+export const KAMERA_MIN_HOEHE = 0.35;
+/** Wischen rechts: Grad Drehung pro Pixel quer und hoch/runter (Spec 0,45 / 0,34). */
+export const KAMERA_GRAD_PRO_PX_QUER = 0.45;
+export const KAMERA_GRAD_PRO_PX_HOCH = 0.34;
+export const KAMERA_EMPFINDLICHKEIT_QUER = (KAMERA_GRAD_PRO_PX_QUER * Math.PI) / 180;
+export const KAMERA_EMPFINDLICHKEIT_HOCH = (KAMERA_GRAD_PRO_PX_HOCH * Math.PI) / 180;
 /** Sanftes Hinterherziehen: Lerp-Faktor pro Bild bei 60 FPS. */
 export const KAMERA_LERP = 0.12;
-/** Mindestabstand der Kamera zum Blickziel, wenn Häuser oder Türme im Weg stehen (m). */
-export const KAMERA_MINDEST_ABSTAND = 7;
+/** Schulterblick: Kamera und Blickziel 0,5 m nach rechts, Kamera 0,35 m nach oben. */
+export const SCHULTER_RECHTS = 0.5;
+export const SCHULTER_HOCH = 0.35;
+/** Mindestabstand, den die Kamera bei Hindernissen nicht unterschreitet (m). */
+export const KAMERA_MINDEST_ABSTAND = 1.2;
 
-/** Standardabstand je Gerät und Ausrichtung: PC 24 m, Handy quer 28 m, Handy hoch 24 m. */
-export function standardAbstand(breite: number, hoehe: number, mobil: boolean): number {
-  if (!mobil) return KAMERA_ABSTAND;
+/** Blickwinkel je Ausrichtung: Querformat 70°, Hochformat 82°. */
+export function standardFov(breite: number, hoehe: number): number {
+  return hoehe > breite ? KAMERA_FOV_HOCH : KAMERA_FOV_QUER;
+}
+
+/** Standardabstand je Ausrichtung: quer 5 m, hoch 5 m. */
+export function standardAbstand(breite: number, hoehe: number, _mobil = true): number {
   return hoehe > breite ? KAMERA_ABSTAND_HOCH : KAMERA_ABSTAND_QUER;
 }
 
-/** Standard-Neigung je Gerät und Ausrichtung: PC/quer 44 Grad, Handy hoch 52 Grad. */
-export function standardNeigung(breite: number, hoehe: number, mobil: boolean): number {
-  if (!mobil) return KAMERA_START_NEIGUNG;
-  return hoehe > breite ? KAMERA_START_NEIGUNG_HOCH : KAMERA_START_NEIGUNG;
+/** Standard-Neigung (12° von oben). */
+export function standardNeigung(_breite: number, _hoehe: number, _mobil = true): number {
+  return KAMERA_START_NEIGUNG;
 }
 
 export function begrenzeAbstand(abstand: number): number {
-  if (!Number.isFinite(abstand)) return KAMERA_ABSTAND;
+  if (!Number.isFinite(abstand)) return KAMERA_ABSTAND_QUER;
   return Math.min(KAMERA_MAX_ABSTAND, Math.max(KAMERA_MIN_ABSTAND, abstand));
 }
 
@@ -59,14 +70,23 @@ export interface KameraZustand {
   yaw: number;
   neigung: number;
   abstand: number;
+  /** Optionaler Schulterblick (0,5 m rechts, 0,35 m hoch). */
+  schulter?: boolean;
 }
 
 /** Ziehen mit Maus/Finger: dreht die Kamera um die Figur. */
-export function dreheKamera(zustand: KameraZustand, dxPx: number, dyPx: number, empfindlichkeit = KAMERA_EMPFINDLICHKEIT): KameraZustand {
+export function dreheKamera(
+  zustand: KameraZustand,
+  dxPx: number,
+  dyPx: number,
+  quer = KAMERA_EMPFINDLICHKEIT_QUER,
+  hoch = KAMERA_EMPFINDLICHKEIT_HOCH,
+): KameraZustand {
   return {
-    yaw: zustand.yaw - dxPx * empfindlichkeit,
-    neigung: begrenzeNeigung(zustand.neigung + dyPx * empfindlichkeit),
+    yaw: zustand.yaw - dxPx * quer,
+    neigung: begrenzeNeigung(zustand.neigung + dyPx * hoch),
     abstand: zustand.abstand,
+    schulter: zustand.schulter,
   };
 }
 
@@ -76,74 +96,47 @@ export interface Vektor3 {
   z: number;
 }
 
-/** Kameraposition aus Zielpunkt und Orbitwerten. */
+/** Rechte Richtung der Kamera in der XZ-Ebene. */
+export function kameraRechts(yaw: number): {x: number; z: number} {
+  return {x: Math.cos(yaw), z: -Math.sin(yaw)};
+}
+
+/** Kameraposition aus Zielpunkt und Orbitwerten (mit optionalem Schulterblick). */
 export function kameraPosition(ziel: Vektor3, zustand: KameraZustand): Vektor3 {
   const d = begrenzeAbstand(zustand.abstand);
   const n = begrenzeNeigung(zustand.neigung);
   const cosN = Math.cos(n);
-  const x = ziel.x + Math.sin(zustand.yaw) * cosN * d;
-  const z = ziel.z + Math.cos(zustand.yaw) * cosN * d;
-  const y = Math.max(KAMERA_MIN_HOEHE, ziel.y + Math.sin(n) * d);
+  const rechts = kameraRechts(zustand.yaw);
+  const seit = zustand.schulter ? SCHULTER_RECHTS : 0;
+  const hoch = zustand.schulter ? SCHULTER_HOCH : 0;
+  const x = ziel.x + Math.sin(zustand.yaw) * cosN * d + rechts.x * seit;
+  const z = ziel.z + Math.cos(zustand.yaw) * cosN * d + rechts.z * seit;
+  const y = Math.max(KAMERA_MIN_HOEHE, ziel.y + Math.sin(n) * d + hoch);
   return {x, y, z};
 }
 
-/** Blickziel der Kamera (auf Höhe der Figur). */
-export function kameraZiel(figur: Vektor3): Vektor3 {
-  return {x: figur.x, y: figur.y + KAMERA_ZIEL_HOEHE, z: figur.z};
-}
-
-/** Vorlauf im Hochformat (m): Blickziel liegt etwas vor der Figur, Figur sitzt tiefer im Bild. */
-export const KAMERA_VORLAUF_HOCH = 3.5;
-
-/** Blickziel mit Vorlauf in Blickrichtung (x/z in Metern). */
-export function kameraZielVorlauf(ziel: Vektor3, yaw: number, vorlauf: number): Vektor3 {
-  return {
-    x: ziel.x - Math.sin(yaw) * vorlauf,
-    y: ziel.y,
-    z: ziel.z - Math.cos(yaw) * vorlauf,
-  };
+/** Blickziel der Kamera (auf Höhe der Figur), beim Schulterblick 0,5 m nach rechts versetzt. */
+export function kameraZiel(figur: Vektor3, zustand?: Pick<KameraZustand, 'yaw' | 'schulter'>): Vektor3 {
+  const basis = {x: figur.x, y: figur.y + KAMERA_ZIEL_HOEHE, z: figur.z};
+  if (!zustand?.schulter) return basis;
+  const rechts = kameraRechts(zustand.yaw);
+  return {x: basis.x + rechts.x * SCHULTER_RECHTS, y: basis.y, z: basis.z + rechts.z * SCHULTER_RECHTS};
 }
 
 /** Sanftes Hinterherziehen: Glättungsfaktor für einen Zeitschritt. */
-export function glaettungsFaktor(dt: number, staerke = 10): number {
+export function glaettungsFaktor(dt: number, staerke = 14): number {
   const dtS = Math.min(0.05, Math.max(0, dt));
   return 1 - Math.exp(-staerke * dtS);
 }
 
 /** Interpoliert einen Punkt sanft zum Ziel. */
-export function folgePunkt(aktuell: Vektor3, ziel: Vektor3, dt: number, staerke = 10): Vektor3 {
+export function folgePunkt(aktuell: Vektor3, ziel: Vektor3, dt: number, staerke = 14): Vektor3 {
   const f = glaettungsFaktor(dt, staerke);
   return {
     x: aktuell.x + (ziel.x - aktuell.x) * f,
     y: aktuell.y + (ziel.y - aktuell.y) * f,
     z: aktuell.z + (ziel.z - aktuell.z) * f,
   };
-}
-
-/** Nächster Zoomabstand (m): Nahaufnahme bis fast an die Figur/Stadt heran. */
-export const KAMERA_NAH_MIN_ABSTAND = 3.5;
-
-/** Begrenzt den Abstand für die Nahaufnahme (3,5 bis 48 m). */
-export function begrenzeAbstandNah(abstand: number): number {
-  if (!Number.isFinite(abstand)) return KAMERA_ABSTAND;
-  return Math.min(KAMERA_MAX_ABSTAND, Math.max(KAMERA_NAH_MIN_ABSTAND, abstand));
-}
-
-/** Mausrad für die Nahaufnahme: zoomt bis KAMERA_NAH_MIN_ABSTAND. */
-export function zoomMitRadNah(abstand: number, deltaY: number): number {
-  const d = Math.max(-240, Math.min(240, deltaY));
-  return begrenzeAbstandNah(abstand * Math.exp(d * 0.0012));
-}
-
-/** Kameraposition mit Nahbereich (Abstand bis 3,5 m). */
-export function kameraPositionNah(ziel: Vektor3, zustand: KameraZustand): Vektor3 {
-  const d = begrenzeAbstandNah(zustand.abstand);
-  const n = begrenzeNeigung(zustand.neigung);
-  const cosN = Math.cos(n);
-  const x = ziel.x + Math.sin(zustand.yaw) * cosN * d;
-  const z = ziel.z + Math.cos(zustand.yaw) * cosN * d;
-  const y = Math.max(KAMERA_MIN_HOEHE, ziel.y + Math.sin(n) * d);
-  return {x, y, z};
 }
 
 /** Ein Hindernis für die Kamera: senkrechter Zylinder (Berge, Häuser, Türme). */
@@ -166,35 +159,28 @@ export function begrenzeKameraPosition(
   position: Vektor3,
   hindernisse: readonly KameraHindernis[],
   bodenHoehe?: (x: number, z: number) => number,
-  rand = 0.45,
+  rand = 0.35,
 ): Vektor3 {
-  const minBoden = (x: number, z: number): number => (bodenHoehe ? bodenHoehe(x, z) : 0) + 0.7;
-  // Hindernisse, die das Blickziel selbst umschließen (z. B. der Turm direkt neben der Figur),
-  // werden ignoriert. Sonst würde die Kamera am Ziel kleben.
+  const minBoden = (x: number, z: number): number => (bodenHoehe ? bodenHoehe(x, z) : 0) + KAMERA_MIN_HOEHE;
+  // Hindernisse, die das Blickziel selbst umschließen, werden ignoriert.
   const aktive = hindernisse.filter((o) => {
     const dx = ziel.x - o.x;
     const dz = ziel.z - o.z;
     return dx * dx + dz * dz >= (o.r + rand) * (o.r + rand);
   });
-  // Niedrige Häuser blockieren die Sicht von oben nicht; nur wenn die Kamera selbst
-  // darin steckt, wird sie herausgezogen. Türme und Berge (hoch) blockieren immer.
-  const hoch = (o: KameraHindernis): boolean => o.h >= 4.5;
   const punktDrin = (o: KameraHindernis, p: Vektor3): boolean => {
     const dx = p.x - o.x;
     const dz = p.z - o.z;
     return dx * dx + dz * dz < (o.r + rand) * (o.r + rand) && p.y < o.h + rand;
   };
-  const kameraInNiedrig = aktive.some((o) => !hoch(o) && punktDrin(o, position));
   const frei = (p: Vektor3): boolean => {
     if (p.y < minBoden(p.x, p.z)) return false;
     for (const o of aktive) {
-      if (!hoch(o) && !(kameraInNiedrig && punktDrin(o, p))) continue;
       if (punktDrin(o, p)) return false;
     }
     return true;
   };
   if (!frei(position)) {
-    // Kamera steckt selbst im Hindernis: senkrecht über den Boden heben, sonst am Ziel bleiben.
     const nah = {x: ziel.x, y: Math.max(ziel.y, minBoden(ziel.x, ziel.z)), z: ziel.z};
     if (frei(nah)) return nah;
     return {x: position.x, y: Math.max(position.y, minBoden(position.x, position.z)), z: position.z};
@@ -205,7 +191,7 @@ export function begrenzeKameraPosition(
     z: ziel.z + (position.z - ziel.z) * t,
   });
   // Strecke vom Ziel zur Kamera prüfen: beim ersten blockierten Punkt davor haltmachen.
-  const schritte = 24;
+  const schritte = 20;
   for (let i = 1; i <= schritte; i++) {
     const t = i / schritte;
     if (frei(bei(t))) continue;
@@ -223,49 +209,14 @@ export function begrenzeKameraPosition(
   return position;
 }
 
-/** Zieht eine Kameraposition mindestens auf den Mindestabstand vom Ziel hinaus. */
+/** Zieht eine Kameraposition auf den Mindestabstand zum Ziel (nur wenn sie näher liegt). */
 export function halteMindestAbstand(ziel: Vektor3, position: Vektor3, minAbstand = KAMERA_MINDEST_ABSTAND): Vektor3 {
   const dx = position.x - ziel.x;
   const dy = position.y - ziel.y;
   const dz = position.z - ziel.z;
   const d = Math.hypot(dx, dy, dz);
-  if (!Number.isFinite(d)) return {x: ziel.x, y: ziel.y + minAbstand, z: ziel.z};
-  if (d >= minAbstand) return position;
+  if (!Number.isFinite(d) || d >= minAbstand) return position;
   if (d < 1e-6) return {x: ziel.x, y: ziel.y + minAbstand, z: ziel.z};
   const f = minAbstand / d;
   return {x: ziel.x + dx * f, y: ziel.y + dy * f, z: ziel.z + dz * f};
-}
-
-/**
- * Kamerakollision mit Mindestabstand: steht ein Haus oder Turm im Weg, wird die Kamera
- * nicht bis an die Figur gezogen, sondern hebt sich bei gleicher Richtung an, bis sie
- * mindestens KAMERA_MINDEST_ABSTAND entfernt und frei ist.
- */
-export function halteKameraAbstand(
-  ziel: Vektor3,
-  position: Vektor3,
-  hindernisse: readonly KameraHindernis[],
-  bodenHoehe?: (x: number, z: number) => number,
-  minAbstand = KAMERA_MINDEST_ABSTAND,
-  rand = 0.45,
-): Vektor3 {
-  const begrenzt = begrenzeKameraPosition(ziel, position, hindernisse, bodenHoehe, rand);
-  const abstand = (p: Vektor3): number => Math.hypot(p.x - ziel.x, p.y - ziel.y, p.z - ziel.z);
-  if (abstand(begrenzt) >= minAbstand) return begrenzt;
-  const dx = position.x - ziel.x;
-  const dz = position.z - ziel.z;
-  const hLen = Math.hypot(dx, dz);
-  const yaw = hLen > 1e-4 ? Math.atan2(dx, dz) : 0;
-  // Gleiche Blickrichtung, steilere Neigung: Kamera steigt über das Hindernis.
-  for (let neigung = 0.6; neigung <= 1.45; neigung += 0.12) {
-    const cosN = Math.cos(neigung);
-    const kandidat = {
-      x: ziel.x + Math.sin(yaw) * cosN * minAbstand,
-      y: ziel.y + Math.sin(neigung) * minAbstand,
-      z: ziel.z + Math.cos(yaw) * cosN * minAbstand,
-    };
-    const frei = begrenzeKameraPosition(ziel, kandidat, hindernisse, bodenHoehe, rand);
-    if (abstand(frei) >= minAbstand - 0.01) return frei;
-  }
-  return halteMindestAbstand(ziel, begrenzt, minAbstand);
 }

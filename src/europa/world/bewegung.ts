@@ -1,16 +1,33 @@
-// Bewegung und einfache Kollision für die 3D-Laufwelt von "Europa-Krone".
-// Reine Rechenfunktionen, damit sie ohne Browser getestet werden können.
+// Bewegung für die 3D-Laufwelt von "Europa-Krone". Reine Rechenfunktionen (ohne DOM):
+// Tempo, Anfahren, Abbremsen, Drehen, Sprung. Die Kollision macht der Rapier-Charakter-Controller
+// in `physik.ts`.
 
-/** Schwerkraft in m/s² (Spec: 24). */
+/** Laufgeschwindigkeit in m/s (Spec 5,0 bis 5,6). */
+export const LAUF_TEMPO = 5.4;
+/** Zeit bis zum vollen Tempo in s (Spec 0,15 bis 0,20). */
+export const START_ZEIT = 0.18;
+/** Zeit vom vollen Tempo bis zum Stand in s (Spec 0,3 bis 0,4). */
+export const STOPP_ZEIT = 0.35;
+/** Anfahren in m/s². */
+export const BESCHLEUNIGUNG = LAUF_TEMPO / START_ZEIT;
+/** Abbremsen in m/s². */
+export const ABBREMSUNG = LAUF_TEMPO / STOPP_ZEIT;
+/** Drehtempo der Figur in rad/s (Spec 10). */
+export const DREH_TEMPO = 10;
+/** Schwerkraft in m/s². */
 export const SCHWERKRAFT = 24;
-/** Gewünschte Sprunghöhe in Metern (Spec: 2,6). */
-export const SPRUNG_HOEHE = 2.6;
-/** Laufgeschwindigkeit in m/s (Spec: 16). */
-export const LAUF_TEMPO = 16;
-/** Radius der Figur für die Kollision (m): Figur ist 1,1 m breit. */
-export const FIGUR_RADIUS = 0.55;
-/** Höhe der Figur für die Kollision (m). */
-export const FIGUR_HOEHE = 2.3;
+/** Sprunghöhe in Metern (niedrig, die Figur bleibt nah am Boden). */
+export const SPRUNG_HOEHE = 1.1;
+/** Radius der Figur (Kapsel) in Metern. */
+export const FIGUR_RADIUS = 0.35;
+/** Höhe der Figur in Metern. */
+export const FIGUR_HOEHE = 1.8;
+/** Halbe Höhe des Zylinderteils der Kapsel: Figur = 2 * (HALB + RADIUS). */
+export const KAPSEL_HALBHOEHE = (FIGUR_HOEHE - 2 * FIGUR_RADIUS) / 2;
+/** Höhe, die die Figur automatisch hochsteigt (Spec 0,30 m). */
+export const STUFEN_HOEHE = 0.30;
+/** Größte Steigung, die die Figur hochläuft (Spec 45 Grad). */
+export const HAENGE_GRAD = 45;
 
 /** Absprunggeschwindigkeit für eine Sprunghöhe h bei Schwerkraft g. */
 export function sprungGeschwindigkeit(hoehe = SPRUNG_HOEHE, g = SCHWERKRAFT): number {
@@ -45,127 +62,45 @@ export function richtungAusEingabe(eingabe: EingabeVektor, yaw: number): {x: num
   return {x: vx, z: vz, laenge: Math.min(1, laenge)};
 }
 
-export interface Kasten {
-  /** Mittelpunkt in X/Z (Meter). */
+export interface Geschwindigkeit {
   x: number;
   z: number;
-  /** Halbe Ausdehnung in X/Z (Meter). */
-  halbX: number;
-  halbZ: number;
-  /** Unterkante und Oberkante in Metern. */
-  unten: number;
-  oben: number;
-}
-
-export interface Koerper {
-  x: number;
-  y: number;
-  z: number;
-  vy: number;
-  amBoden: boolean;
-}
-
-/** Höchste Fläche unter der Figur (Boden 0 oder Kastendeckel). */
-export function traegendeHoehe(x: number, z: number, radius: number, kaesten: readonly Kasten[], aktuellesY: number): number {
-  let hoehe = 0;
-  for (const k of kaesten) {
-    const dx = Math.max(Math.abs(x - k.x) - k.halbX, 0);
-    const dz = Math.max(Math.abs(z - k.z) - k.halbZ, 0);
-    if (dx * dx + dz * dz > radius * radius) continue;
-    // Nur Kästen, deren Deckel nicht über der Figur liegt (sonst wäre es eine Wand).
-    if (k.oben <= aktuellesY + 0.25 && k.oben > hoehe) hoehe = k.oben;
-  }
-  return hoehe;
-}
-
-/** Schiebt die Figur aus Kästen heraus, in die sie seitlich hineinragt. */
-export function loeseWaagerecht(x: number, y: number, z: number, radius: number, hoehe: number, kaesten: readonly Kasten[]): {x: number; z: number} {
-  let px = x;
-  let pz = z;
-  const kopf = y + hoehe;
-  for (let runde = 0; runde < 2; runde++) {
-    for (const k of kaesten) {
-      // Über oder unter dem Kasten? Dann keine Wand-Kollision.
-      if (kopf <= k.unten + 0.02 || y >= k.oben - 0.05) continue;
-      const dx = px - k.x;
-      const dz = pz - k.z;
-      const ueberX = k.halbX + radius - Math.abs(dx);
-      const ueberZ = k.halbZ + radius - Math.abs(dz);
-      if (ueberX <= 0 || ueberZ <= 0) continue;
-      if (ueberX < ueberZ) {
-        px = k.x + Math.sign(dx || 1) * (k.halbX + radius);
-      } else {
-        pz = k.z + Math.sign(dz || 1) * (k.halbZ + radius);
-      }
-    }
-  }
-  return {x: px, z: pz};
-}
-
-export interface BewegungsSchritt {
-  koerper: Koerper;
-  /** Tatsächlich zurückgelegte waagerechte Strecke (m) für die Lauf-Animation. */
-  strecke: number;
-  /** Blickrichtung der Figur (Bogenmaß) oder null, wenn sie steht. */
-  blickYaw: number | null;
 }
 
 /**
- * Ein Zeitschritt der Bewegung: waagerecht laufen, dann Schwerkraft und Sprung,
- * dann einfache Kollision mit Boden und Kästen.
+ * Beschleunigt oder bremst die waagerechte Geschwindigkeit zum Ziel:
+ * Anfahren mit BESCHLEUNIGUNG (voller Speed in 0,18 s), Bremsen mit ABBREMSUNG (Stand in 0,35 s).
  */
-export function schrittBewegung(
-  vorher: Koerper,
-  eingabe: EingabeVektor,
-  yaw: number,
+export function beschleunigeGeschwindigkeit(
+  vel: Geschwindigkeit,
+  ziel: Geschwindigkeit,
   dt: number,
-  springen: boolean,
-  kaesten: readonly Kasten[],
-  tempo = LAUF_TEMPO,
-  g = SCHWERKRAFT,
-  sprungGeschw = sprungGeschwindigkeit(),
-): BewegungsSchritt {
+  tempoFaktor = 1,
+): Geschwindigkeit {
   const dtS = clamp(dt, 0, 0.05);
-  const koerper: Koerper = {...vorher};
-  const startX = koerper.x;
-  const startZ = koerper.z;
+  const dx = ziel.x - vel.x;
+  const dz = ziel.z - vel.z;
+  const abstand = Math.hypot(dx, dz);
+  if (abstand < 1e-6) return {x: ziel.x, z: ziel.z};
+  const tempoIst = Math.hypot(vel.x, vel.z);
+  const tempoZiel = Math.hypot(ziel.x, ziel.z);
+  // Gleiche Richtung und schneller werden: anfahren. Sonst (loslassen oder Richtung wechseln): abbremsen.
+  const gleicheRichtung = vel.x * ziel.x + vel.z * ziel.z >= 0;
+  const rate = tempoZiel >= tempoIst && gleicheRichtung ? BESCHLEUNIGUNG : ABBREMSUNG;
+  const schritt = rate * dtS * clamp(tempoFaktor, 0.05, 1);
+  if (abstand <= schritt) return {x: ziel.x, z: ziel.z};
+  const f = schritt / abstand;
+  return {x: vel.x + dx * f, z: vel.z + dz * f};
+}
 
-  // Waagerecht bewegen.
-  const richtung = richtungAusEingabe(eingabe, yaw);
-  koerper.x += richtung.x * tempo * dtS;
-  koerper.z += richtung.z * tempo * dtS;
-
-  // Absprung.
-  if (springen && koerper.amBoden) {
-    koerper.vy = sprungGeschw;
-    koerper.amBoden = false;
-  }
-
-  // Schwerkraft und Senkrechte.
-  koerper.vy -= g * dtS;
-  koerper.y += koerper.vy * dtS;
-
-  // Waagerechte Kollision mit Kästen (nur wenn die Figur nicht oben drauf steht).
-  const vorigeHoehe = vorher.y;
-  const geloest = loeseWaagerecht(koerper.x, Math.min(vorigeHoehe, koerper.y), koerper.z, FIGUR_RADIUS, FIGUR_HOEHE, kaesten);
-  koerper.x = geloest.x;
-  koerper.z = geloest.z;
-
-  // Boden oder Kastendeckel.
-  const traegt = traegendeHoehe(koerper.x, koerper.z, FIGUR_RADIUS, kaesten, Math.max(vorigeHoehe, koerper.y));
-  if (koerper.y <= traegt && koerper.vy <= 0) {
-    koerper.y = traegt;
-    koerper.vy = 0;
-    koerper.amBoden = true;
-  } else if (koerper.y > traegt + 0.001) {
-    koerper.amBoden = false;
-  }
-
-  const dx = koerper.x - startX;
-  const dz = koerper.z - startZ;
-  const strecke = Math.hypot(dx, dz);
-  const blickYaw = strecke > 0.0005 ? Math.atan2(dx, dz) : null;
-  return {koerper, strecke, blickYaw};
+/** Dreht die Blickrichtung mit höchstens DREH_TEMPO (10 rad/s) zum Ziel. */
+export function naechsterBlickYaw(aktuell: number, ziel: number, dt: number): number {
+  let diff = ziel - aktuell;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  const maxSchritt = DREH_TEMPO * Math.max(0, dt);
+  if (Math.abs(diff) <= maxSchritt) return ziel;
+  return aktuell + Math.sign(diff) * maxSchritt;
 }
 
 export function clamp(wert: number, min: number, max: number): number {

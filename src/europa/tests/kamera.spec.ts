@@ -1,97 +1,108 @@
 import {describe, expect, it} from 'vitest';
 import {
-  KAMERA_ABSTAND,
   KAMERA_ABSTAND_HOCH,
   KAMERA_ABSTAND_QUER,
+  KAMERA_EMPFINDLICHKEIT_HOCH,
+  KAMERA_EMPFINDLICHKEIT_QUER,
+  KAMERA_FOV_HOCH,
+  KAMERA_FOV_QUER,
+  KAMERA_GRAD_PRO_PX_HOCH,
+  KAMERA_GRAD_PRO_PX_QUER,
   KAMERA_MAX_ABSTAND,
   KAMERA_MIN_ABSTAND,
   KAMERA_START_NEIGUNG,
-  KAMERA_START_NEIGUNG_HOCH,
+  SCHULTER_HOCH,
+  SCHULTER_RECHTS,
   begrenzeAbstand,
+  begrenzeKameraPosition,
   begrenzeNeigung,
   dreheKamera,
   folgePunkt,
-  KAMERA_VORLAUF_HOCH,
+  halteMindestAbstand,
   kameraPosition,
   kameraZiel,
-  kameraZielVorlauf,
   standardAbstand,
+  standardFov,
   standardNeigung,
   zoomMitRad,
 } from '../world/kamera';
 
-describe('Kamera dritte Person (schräg von oben)', () => {
-  it('steht standardmäßig 24 m entfernt und blickt 44 Grad nach unten', () => {
-    const figur = {x: 10, y: 0, z: -5};
-    const ziel = kameraZiel(figur);
-    const pos = kameraPosition(ziel, {yaw: 0, neigung: KAMERA_START_NEIGUNG, abstand: KAMERA_ABSTAND});
-    // yaw = 0: Kamera schaut nach Norden, steht also im Süden (+z) hinter der Figur.
-    const waagerecht = pos.z - figur.z;
-    const hoehe = pos.y - ziel.y;
-    expect(Math.hypot(waagerecht, hoehe)).toBeCloseTo(KAMERA_ABSTAND, 1);
-    expect(pos.x).toBeCloseTo(figur.x, 6);
-    // Neigung 44 Grad: Höhe / waagerechter Abstand = tan(44°).
-    expect(hoehe / waagerecht).toBeCloseTo(Math.tan(KAMERA_START_NEIGUNG), 2);
-    expect(KAMERA_START_NEIGUNG).toBeCloseTo((44 * Math.PI) / 180, 6);
-  });
-
-  it('wählt Abstand und Neigung je Gerät: PC 24 m/44°, Handy quer 28 m/44°, Handy hoch 24 m/52°', () => {
-    expect(standardAbstand(1280, 720, false)).toBe(24);
-    expect(standardAbstand(844, 390, true)).toBe(KAMERA_ABSTAND_QUER);
-    expect(standardAbstand(390, 844, true)).toBe(KAMERA_ABSTAND_HOCH);
-    expect(standardAbstand(844, 390, true)).toBe(28);
-    expect(standardAbstand(390, 844, true)).toBe(24);
-    // Hochformat: Abstand 22 bis 26 m, Neigung 50 bis 55 Grad.
-    expect(KAMERA_ABSTAND_HOCH).toBeGreaterThanOrEqual(22);
-    expect(KAMERA_ABSTAND_HOCH).toBeLessThanOrEqual(26);
-    expect((KAMERA_START_NEIGUNG_HOCH * 180) / Math.PI).toBeGreaterThanOrEqual(50);
-    expect((KAMERA_START_NEIGUNG_HOCH * 180) / Math.PI).toBeLessThanOrEqual(55);
-    expect(standardNeigung(1280, 720, false)).toBe(KAMERA_START_NEIGUNG);
-    expect(standardNeigung(844, 390, true)).toBe(KAMERA_START_NEIGUNG);
-    expect(standardNeigung(390, 844, true)).toBe(KAMERA_START_NEIGUNG_HOCH);
-  });
-
-  it('Hochformat: Blickziel liegt mit Vorlauf vor der Figur in Blickrichtung', () => {
+describe('Kamera dritte Person (nah an der Figur)', () => {
+  it('Querformat: 70 Grad Blickwinkel und 5 m Abstand', () => {
+    expect(KAMERA_FOV_QUER).toBe(70);
+    expect(KAMERA_ABSTAND_QUER).toBe(5);
+    expect(standardFov(844, 390)).toBe(70);
+    expect(standardAbstand(844, 390, true)).toBe(5);
     const ziel = kameraZiel({x: 10, y: 0, z: -5});
-    const mit = kameraZielVorlauf(ziel, 0, KAMERA_VORLAUF_HOCH);
-    // yaw = 0: Kamera blickt nach Norden (-z), also liegt das Ziel nördlich der Figur.
-    expect(mit.z).toBeCloseTo(ziel.z - KAMERA_VORLAUF_HOCH, 6);
-    expect(mit.x).toBeCloseTo(ziel.x, 6);
-    expect(KAMERA_VORLAUF_HOCH).toBeGreaterThan(0);
-    expect(KAMERA_VORLAUF_HOCH).toBeLessThanOrEqual(5);
+    const pos = kameraPosition(ziel, {yaw: 0, neigung: KAMERA_START_NEIGUNG, abstand: 5});
+    // yaw = 0: Kamera steht im Süden (+z) hinter der Figur, 5 m schräg über dem Blickziel.
+    const waagerecht = pos.z - ziel.z;
+    const hoehe = pos.y - ziel.y;
+    expect(Math.hypot(waagerecht, hoehe)).toBeCloseTo(5, 2);
+    expect(pos.x).toBeCloseTo(ziel.x, 6);
+    expect(hoehe / waagerecht).toBeCloseTo(Math.tan(KAMERA_START_NEIGUNG), 2);
   });
 
-  it('zoomt per Mausrad zwischen 15 und 48 m', () => {
-    let d = KAMERA_ABSTAND;
+  it('Hochformat: 80 bis 85 Grad Blickwinkel und 4,5 bis 5,5 m Abstand', () => {
+    expect(KAMERA_FOV_HOCH).toBeGreaterThanOrEqual(80);
+    expect(KAMERA_FOV_HOCH).toBeLessThanOrEqual(85);
+    expect(KAMERA_ABSTAND_HOCH).toBeGreaterThanOrEqual(4.5);
+    expect(KAMERA_ABSTAND_HOCH).toBeLessThanOrEqual(5.5);
+    expect(standardFov(390, 844)).toBe(KAMERA_FOV_HOCH);
+    expect(standardAbstand(390, 844, true)).toBe(KAMERA_ABSTAND_HOCH);
+    // Kein alter 9-m-Abstand mehr.
+    expect(KAMERA_ABSTAND_HOCH).toBeLessThan(6);
+    expect(standardNeigung(390, 844, true)).toBe(KAMERA_START_NEIGUNG);
+  });
+
+  it('Schulterblick: 0,5 m rechts und 0,35 m hoch, abschaltbar', () => {
+    expect(SCHULTER_RECHTS).toBe(0.5);
+    expect(SCHULTER_HOCH).toBe(0.35);
+    const ziel = {x: 0, y: 0, z: 0};
+    // Kameraposition zum selben Blickziel: Schulterblick verschiebt sie 0,5 m rechts und 0,35 m hoch.
+    const ohne = kameraPosition(ziel, {yaw: 0, neigung: KAMERA_START_NEIGUNG, abstand: 5, schulter: false});
+    const mit = kameraPosition(ziel, {yaw: 0, neigung: KAMERA_START_NEIGUNG, abstand: 5, schulter: true});
+    // yaw = 0: rechts ist +x.
+    expect(mit.x - ohne.x).toBeCloseTo(0.5, 6);
+    expect(mit.y - ohne.y).toBeCloseTo(0.35, 6);
+    expect(mit.z - ohne.z).toBeCloseTo(0, 6);
+    // Das Blickziel wandert ebenfalls 0,5 m nach rechts, die Figur steht links im Bild.
+    const blickMit = kameraZiel(ziel, {yaw: 0, schulter: true});
+    expect(blickMit.x - ziel.x).toBeCloseTo(0.5, 6);
+    expect(kameraZiel(ziel, {yaw: 0, schulter: false})).toEqual({x: 0, y: ziel.y + 0.95, z: 0});
+  });
+
+  it('rechts wischen dreht 0,45 Grad pro Pixel quer, 0,34 Grad hoch/runter', () => {
+    expect(KAMERA_GRAD_PRO_PX_QUER).toBe(0.45);
+    expect(KAMERA_GRAD_PRO_PX_HOCH).toBe(0.34);
+    expect(KAMERA_EMPFINDLICHKEIT_QUER).toBeCloseTo((0.45 * Math.PI) / 180, 9);
+    expect(KAMERA_EMPFINDLICHKEIT_HOCH).toBeCloseTo((0.34 * Math.PI) / 180, 9);
+    const start = {yaw: 0, neigung: 0.2, abstand: 5};
+    const gedreht = dreheKamera(start, 100, 0);
+    expect(((start.yaw - gedreht.yaw) * 180) / Math.PI).toBeCloseTo(45, 6);
+    const hoch = dreheKamera(start, 0, 100);
+    expect(((hoch.neigung - start.neigung) * 180) / Math.PI).toBeCloseTo(34, 6);
+    expect(dreheKamera(start, 0, -100000).neigung).toBe(begrenzeNeigung(-100000));
+    expect(dreheKamera(start, 0, 100000).neigung).toBe(begrenzeNeigung(100000));
+    expect(begrenzeNeigung(Number.NaN)).toBe(KAMERA_START_NEIGUNG);
+  });
+
+  it('zoomt per Mausrad nur zwischen 3,2 und 8,5 m', () => {
+    let d = KAMERA_ABSTAND_QUER;
     for (let i = 0; i < 100; i++) d = zoomMitRad(d, 120);
     expect(d).toBe(KAMERA_MAX_ABSTAND);
     for (let i = 0; i < 100; i++) d = zoomMitRad(d, -120);
     expect(d).toBe(KAMERA_MIN_ABSTAND);
-    expect(KAMERA_MIN_ABSTAND).toBe(15);
-    expect(KAMERA_MAX_ABSTAND).toBe(48);
-    expect(begrenzeAbstand(0.1)).toBe(15);
-    expect(begrenzeAbstand(99)).toBe(48);
-    expect(begrenzeAbstand(30)).toBe(30);
-    expect(zoomMitRad(24, 0)).toBe(24);
-  });
-
-  it('dreht beim Ziehen und begrenzt die Neigung', () => {
-    const start = {yaw: 0, neigung: 0.7, abstand: 24};
-    const rechts = dreheKamera(start, 100, 0);
-    expect(rechts.yaw).toBeLessThan(0);
-    const runter = dreheKamera(start, 0, 100);
-    expect(runter.neigung).toBeGreaterThan(start.neigung);
-    const hoch = dreheKamera(start, 0, -100000);
-    expect(hoch.neigung).toBeGreaterThanOrEqual(0.35);
-    const tief = dreheKamera(start, 0, 100000);
-    expect(tief.neigung).toBeLessThanOrEqual(1.3);
-    expect(begrenzeNeigung(Number.NaN)).toBe(KAMERA_START_NEIGUNG);
+    expect(begrenzeAbstand(0.1)).toBe(KAMERA_MIN_ABSTAND);
+    expect(begrenzeAbstand(99)).toBe(KAMERA_MAX_ABSTAND);
+    expect(begrenzeAbstand(5)).toBe(5);
+    expect(zoomMitRad(5, 0)).toBe(5);
   });
 
   it('die Kameraposition bleibt über dem Boden', () => {
     const ziel = kameraZiel({x: 0, y: 0, z: 0});
-    const pos = kameraPosition(ziel, {yaw: 1, neigung: -0.25, abstand: 48});
-    expect(pos.y).toBeGreaterThanOrEqual(0.5);
+    const pos = kameraPosition(ziel, {yaw: 1, neigung: -0.2, abstand: 8});
+    expect(pos.y).toBeGreaterThanOrEqual(0.35);
   });
 
   it('zieht sanft hinterher und erreicht das Ziel', () => {
@@ -103,5 +114,16 @@ describe('Kamera dritte Person (schräg von oben)', () => {
     let p = start;
     for (let i = 0; i < 240; i++) p = folgePunkt(p, ziel, 1 / 60);
     expect(p.x).toBeCloseTo(10, 3);
+  });
+
+  it('weicht Hindernissen aus und hält Mindestabstand', () => {
+    const ziel = {x: 0, y: 1, z: 0};
+    const pos = {x: 0, y: 2, z: 5};
+    // Wand zwischen Figur und Kamera bei z = 2.
+    const wand = [{x: 0, z: 2, r: 1.2, h: 6}];
+    const frei = begrenzeKameraPosition(ziel, pos, wand);
+    expect(frei.z).toBeLessThan(2);
+    const nah = halteMindestAbstand(ziel, {x: 0, y: 1, z: 0.2}, 1.2);
+    expect(Math.hypot(nah.x - ziel.x, nah.y - ziel.y, nah.z - ziel.z)).toBeCloseTo(1.2, 6);
   });
 });
