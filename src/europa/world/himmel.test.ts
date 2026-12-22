@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {lokaleStunde, sonneFuerStunde, wolkenX} from './himmel.ts';
+import {HIMMEL_WOLKEN_MAX, KARTEN_LICHT, lokaleStunde, sonneFuerStunde, tagesLicht, wolkenX} from './himmel.ts';
 import {findeSchiffsrouten, schiffPosition} from './schiffe.ts';
 
 test('Himmel: Sonne steht mittags höher als morgens, nachts ist es dunkel', () => {
@@ -21,6 +21,38 @@ test('Himmel: Sonne steht mittags höher als morgens, nachts ist es dunkel', () 
   // Stunde 24 ist wie Stunde 0.
   assert.deepEqual(sonneFuerStunde(24), sonneFuerStunde(0));
   assert.equal(typeof lokaleStunde(new Date(2026, 0, 1, 15, 30)), 'number');
+});
+
+test('Himmel v4.4: Tageslauf des Lichts – Morgen warm, Mittag hell und neutral, Abend warm und dunkler, am Tageswechsel gleich', () => {
+  const morgen = tagesLicht(0);
+  const mittag = tagesLicht(0.25);
+  const abend = tagesLicht(0.5);
+  const mitte2 = tagesLicht(0.75);
+  // Helligkeit: Mittag am hellsten, Abend am dunkelsten.
+  assert.ok(mittag.sonneStaerke > morgen.sonneStaerke);
+  assert.ok(morgen.sonneStaerke > abend.sonneStaerke);
+  assert.ok(mittag.himmelStaerke > abend.himmelStaerke);
+  // Farbe: Morgen und Abend sind warm (mehr Rot als Blau), Mittag ist neutraler.
+  const rot = (hex: string) => parseInt(hex.slice(1, 3), 16);
+  const blau = (hex: string) => parseInt(hex.slice(5, 7), 16);
+  assert.ok(rot(morgen.lichtFarbe) - blau(morgen.lichtFarbe) > rot(mittag.lichtFarbe) - blau(mittag.lichtFarbe));
+  assert.ok(rot(abend.lichtFarbe) - blau(abend.lichtFarbe) > rot(mittag.lichtFarbe) - blau(mittag.lichtFarbe));
+  // Schatten blaeulich getoent (mehr Blau als Rot).
+  for (const s of [morgen, mittag, abend]) assert.ok(blau(s.schattenFarbe) > rot(s.schattenFarbe));
+  // Zweite Tageshaelfte laeuft zurueck, am Tageswechsel kein Sprung.
+  assert.deepEqual(mitte2, mittag);
+  assert.deepEqual(tagesLicht(1), morgen);
+  assert.deepEqual(tagesLicht(0.5), tagesLicht(0.5));
+  // Dazwischen liegt eine Mischung (langsame Aenderung, nicht hart umgeschaltet).
+  const viertel = tagesLicht(0.125);
+  assert.notDeepEqual(viertel.lichtFarbe, morgen.lichtFarbe);
+  assert.notDeepEqual(viertel.lichtFarbe, mittag.lichtFarbe);
+  // Kartenansicht: ruhiges, neutrales Licht.
+  assert.equal(KARTEN_LICHT.sonneStaerke, 1.0);
+  assert.equal(KARTEN_LICHT.himmelStaerke, 1.0);
+  // Hoechstens 8 flache Wolkenflaechen.
+  assert.ok(HIMMEL_WOLKEN_MAX <= 8);
+  assert.equal(HIMMEL_WOLKEN_MAX, 8);
 });
 
 test('Himmel: Wolken ziehen und kommen am Rand wieder herein', () => {

@@ -1,0 +1,99 @@
+{
+ "start": {
+  "stat": {
+   "calls": 55,
+   "dreiecke": 161440,
+   "pixelVerhaeltnis": 1.5
+  },
+  "licht": {
+   "lichtFarbe": "#ffe6c6",
+   "sonneStaerke": 1.6865139200000066,
+   "schattenFarbe": "#d1e0fa",
+   "himmelFarbe": "#ced4d6",
+   "nebelFarbe": "#ced4d6",
+   "himmelStaerke": 1.0646810000000022,
+   "wolkenAnzahl": 8,
+   "wolkenSichtbar": true,
+   "kuppelSichtbar": true,
+   "tagesAnteil": 0.31832999999999884
+  },
+  "tag": 202
+ },
+ "laufen": {
+  "getroffen": 0.10361999999999827,
+  "licht": {
+   "lichtFarbe": "#ffe4c4",
+   "sonneStaerke": 1.6799462400000023,
+   "schattenFarbe": "#d1e0fa",
+   "himmelFarbe": "#cfd3d4",
+   "nebelFarbe": "#cfd3d4",
+   "himmelStaerke": 1.0624820000000008,
+   "wolkenAnzahl": 8,
+   "wolkenSichtbar": true,
+   "kuppelSichtbar": true,
+   "tagesAnteil": 0.32347499999999707
+  },
+  "stat": {
+   "calls": 55,
+   "dreiecke": 161406,
+   "pixelVerhaeltnis": 1.5
+  }
+ },
+ "abend": {
+  "getroffen": 0.44278999999999646,
+  "licht": {
+   "lichtFarbe": "#ffc897",
+   "sonneStaerke": 1.5000831999999948,
+   "schattenFarbe": "#d4d6f1",
+   "himmelFarbe": "#e1bca3",
+   "nebelFarbe": "#e1bca3",
+   "himmelStaerke": 1.0022599999999982,
+   "wolkenAnzahl": 8,
+   "wolkenSichtbar": true,
+   "kuppelSichtbar": true,
+   "tagesAnteil": 0.5980149999999964
+  }
+ },
+ "pauseGeklickt": true,
+ "pause": {
+  "l1": {
+   "f": "#fff5dd",
+   "s": 1.7784256000000018,
+   "a": 0.7608249999999972
+  },
+  "l2": {
+   "f": "#fff5dd",
+   "s": 1.7784256000000018,
+   "a": 0.7608249999999972
+  },
+  "gleich": true,
+  "badge": true
+ },
+ "resumeGeklickt": true,
+ "weiter": {
+  "a": 0.911049999999997,
+  "wechselt": true
+ },
+ "karte": {
+  "licht": {
+   "lichtFarbe": "#fff8ec",
+   "sonneStaerke": 1.6,
+   "schattenFarbe": "#d2e6f7",
+   "himmelFarbe": "#d6e8f2",
+   "nebelFarbe": "",
+   "himmelStaerke": 1,
+   "wolkenAnzahl": 8,
+   "wolkenSichtbar": false,
+   "kuppelSichtbar": false,
+   "tagesAnteil": 0
+  },
+  "stat": {
+   "calls": 26,
+   "dreiecke": 152270,
+   "pixelVerhaeltnis": 1.5
+  }
+ },
+ "errs": [
+  "rej:Error: WebSocket closed without opened."
+ ]
+}

@@ -2471,7 +2471,13 @@ async function enterWalk(): Promise<void> {
   walkMode = true;
   aktualisiereAudioLage();
   try {
-    const laufwelt = await starteLaufwelt(walkHost, {landId, farbe, startStadt: start});
+    // v4.4: Tagesanteil fuer den leichten Tageslauf des Lichts (im Spiel der Spieltag, sonst ruhiger Mittag).
+    const laufwelt = await starteLaufwelt(walkHost, {
+      landId,
+      farbe,
+      startStadt: start,
+      tagesAnteil: () => (mode === 'game' && state ? tagesAnteil() : 0.25),
+    });
     if (!walkMode) {
       // Während des Ladens wieder verlassen: Laufwelt sofort aufräumen.
       laufwelt.stoppe();
@@ -2570,6 +2576,8 @@ async function enterWalk(): Promise<void> {
       kartenMitte: () => laufwelt.kartenMitte(),
       setzeKartenMitte: (x: number, z: number) => laufwelt.setzeKartenMitte(x, z),
       statistik: () => laufwelt.statistik(),
+      // v4.4: Licht, Himmel, Nebel und Wolken (fuer Browser-Test und Doku).
+      licht: () => laufwelt.lichtLage(),
       schilder: () => staedte.sichtbareSchilder(),
       treffer: (x: number, y: number) => {
         const rect = walkHost.getBoundingClientRect();

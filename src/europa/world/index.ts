@@ -33,7 +33,7 @@ import {landUnterBildschirm} from './landtreffer';
 import {parsePath} from '../lib/geo';
 import {flussBaender, reliefHoehe, verteileRelief, type ReliefPunkt} from './gelaende';
 import {findeSchiffsrouten, schiffPosition} from './schiffe';
-import {lokaleStunde, sonneFuerStunde, wolkenX} from './himmel';
+import {HIMMEL_WOLKEN_MAX, KARTEN_LICHT, tagesLicht, wolkenX, type LichtStimmung} from './himmel';
 import {
   KANTE_BREITE,
   KACHEL_GROESSE,
@@ -67,6 +67,8 @@ export interface LaufweltOptionen {
   startStadt?: {lat: number; lon: number};
   /** Farbe der Figur und des eigenen Landes (#rrggbb). */
   farbe: string;
+  /** v4.4: Tagesanteil des Spieltages (0 bis 1, ein Tag = 20 s) fuer den leichten Tageslauf des Lichts. */
+  tagesAnteil?: () => number;
 }
 
 export interface Laufwelt {
@@ -111,6 +113,21 @@ export interface Laufwelt {
   kartenMitte(): {x: number; z: number};
   /** Zählt die Zeichenaufrufe und Dreiecke des letzten Bilds (für Test und Doku). */
   statistik(): {calls: number; dreiecke: number; pixelVerhaeltnis: number};
+  /** v4.4: aktuelle Lichtstimmung und Himmel (fuer Test und Doku). */
+  lichtLage(): LichtLage;
+}
+
+export interface LichtLage {
+  lichtFarbe: string;
+  sonneStaerke: number;
+  schattenFarbe: string;
+  himmelFarbe: string;
+  nebelFarbe: string;
+  himmelStaerke: number;
+  wolkenAnzahl: number;
+  wolkenSichtbar: boolean;
+  kuppelSichtbar: boolean;
+  tagesAnteil: number;
 }
 
 function istMobil(): boolean {
@@ -553,6 +570,42 @@ function baueWolken(anzahl: number, halbBreite: number, halbTiefe: number): Wolk
 }
 
 /**
+ * v4.4: Himmelskuppel mit weichem Farbverlauf (Zenit -> Horizont), ein Netz, ein Aufruf.
+ * Folgt der Kamera; in der Kartenansicht aus. Der Dunst am Horizont kommt vom Nebel.
+ */
+function baueHimmelskuppel(): {mesh: THREE.Mesh; setzeFarben(zenit: string, horizont: string): void; entsorgen(): void} {
+  const geo = new THREE.SphereGeometry(180, 24, 10);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uZenit: {value: new THREE.Color(KARTEN_LICHT.zenitFarbe)},
+      uHorizont: {value: new THREE.Color(KARTEN_LICHT.horizontFarbe)},
+    },
+    vertexShader: 'varying vec3 vRichtung; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vRichtung = w.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: 'uniform vec3 uZenit; uniform vec3 uHorizont; varying vec3 vRichtung; void main() { float h = clamp(normalize(vRichtung).y, 0.0, 1.0); float f = pow(h, 0.55); gl_FragColor = vec4(mix(uHorizont, uZenit, f), 1.0); #include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',
+    side: THREE.BackSide,
+    depthWrite: false,
+    depthTest: false,
+    fog: false,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = 'himmelkuppel';
+  mesh.renderOrder = -100;
+  mesh.frustumCulled = false;
+  mesh.userData.keinSchatten = true;
+  return {
+    mesh,
+    setzeFarben(zenit: string, horizont: string): void {
+      mat.uniforms.uZenit.value.set(zenit);
+      mat.uniforms.uHorizont.value.set(horizont);
+    },
+    entsorgen(): void {
+      geo.dispose();
+      mat.dispose();
+    },
+  };
+}
+
+/**
  * Deko-Häuser (ein InstancedMesh für Körper, eines für Dächer) und weiche dunkle Schattenkreise
  * unter Bäumen und Häusern (ein InstancedMesh mit weicher Textur, statt Schattenkarte).
  */
@@ -692,33 +745,47 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   renderer.setSize(w, h, false);
   let mobilLayout = mobil;
 
-  // --- Szene, Himmel, Nebel -------------------------------------------------
+  // --- Szene, Himmel, Nebel (v4.4: Kuppel mit Farbverlauf, Dunst am Horizont) -------
   const scene = new THREE.Scene();
-  scene.background = new THREE.Color('#7ec4f2');
-  scene.fog = new THREE.Fog(0x9dd0f2, 90, 230);
+  scene.background = new THREE.Color(KARTEN_LICHT.horizontFarbe);
+  scene.fog = new THREE.Fog(0xc4e2f3, 90, 230);
 
   const camera = new THREE.PerspectiveCamera(standardFov(w, h), w / h, 0.08, 400);
 
-  const hemisphaere = new THREE.HemisphereLight(0xd8efff, 0x5a7052, 1.0);
+  const hemisphaere = new THREE.HemisphereLight(0xcfe6ff, 0x5a7052, 1.0);
   scene.add(hemisphaere);
   const sonne = new THREE.DirectionalLight(0xfff6e0, 1.7);
   sonne.castShadow = false;
   scene.add(sonne);
   scene.add(sonne.target);
+  // Warme Sonne von oben schraeg (Richtung bleibt; nur Farbe und Staerke laufen mit dem Spieltag).
   const sonneRichtung = new THREE.Vector3(-0.5, 0.8, 0.5).normalize();
+  const himmelkuppel = baueHimmelskuppel();
+  scene.add(himmelkuppel.mesh);
 
-  // Sonnenstand passend zur lokalen Tageszeit (alle 30 s neu).
-  let letzteSonne = -Infinity;
-  const wendeSonneAn = (): void => {
-    const stand = sonneFuerStunde(lokaleStunde());
-    sonneRichtung.set(stand.richtung.x, Math.max(0.35, stand.richtung.y), stand.richtung.z).normalize();
-    sonne.intensity = Math.max(1.0, stand.staerke * 1.6);
-    sonne.color.set(stand.lichtFarbe);
-    hemisphaere.intensity = Math.max(0.75, stand.himmelStaerke);
-    (scene.background as THREE.Color).set(stand.himmelFarbe);
-    if (scene.fog instanceof THREE.Fog) scene.fog.color.set(stand.nebelFarbe);
+  // v4.4: Lichtstimmung setzen (Himmel, Nebel, Sonne, Himmelslicht, Wolkenfarbe).
+  const wendeStimmungAn = (stimmung: LichtStimmung): void => {
+    sonne.intensity = stimmung.sonneStaerke * 1.6;
+    sonne.color.set(stimmung.lichtFarbe);
+    hemisphaere.intensity = stimmung.himmelStaerke;
+    hemisphaere.color.set(stimmung.schattenFarbe);
+    (scene.background as THREE.Color).set(stimmung.horizontFarbe);
+    if (scene.fog instanceof THREE.Fog) scene.fog.color.set(stimmung.horizontFarbe);
+    himmelkuppel.setzeFarben(stimmung.zenitFarbe, stimmung.horizontFarbe);
+    (wolken.mesh.material as THREE.MeshBasicMaterial).color.set(stimmung.wolkenFarbe);
   };
-  wendeSonneAn();
+  // Leichter Tageslauf: Tagesanteil des Spieltages (0 bis 1). Bei Pause steht der Anteil und damit das Licht.
+  let letzterAnteil = -1;
+  const tagesAnteilJetzt = (): number => {
+    const a = optionen.tagesAnteil?.();
+    return typeof a === 'number' && Number.isFinite(a) ? Math.max(0, Math.min(1, a)) : 0.25;
+  };
+  const wendeTagesLichtAn = (): void => {
+    const anteil = tagesAnteilJetzt();
+    if (Math.abs(anteil - letzterAnteil) < 0.002) return;
+    letzterAnteil = anteil;
+    wendeStimmungAn(tagesLicht(anteil));
+  };
 
   // --- Wasser (unter den Plattformen) mit scrollender Struktur und leichten Wellen ---
   const wasserTextur = erstelleWasserTextur(masse.breite, masse.tiefe);
@@ -834,8 +901,10 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   );
   scene.add(schiffe.mesh);
 
-  const wolken = baueWolken(mobil ? 40 : 56, masse.halbBreite, masse.halbTiefe);
+  // v4.4: hoechstens 8 flache Wolkenflaechen hoch ueber der Karte (ein InstancedMesh).
+  const wolken = baueWolken(HIMMEL_WOLKEN_MAX, masse.halbBreite, masse.halbTiefe);
   scene.add(wolken.mesh);
+  wendeTagesLichtAn();
 
   // --- Figur ----------------------------------------------------------------
   const avatar = new Avatar(farbe);
@@ -1009,13 +1078,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
     letzteZeit = jetzt;
     zeit += dt;
 
-    // Sonnenstand gelegentlich aktualisieren (Tageszeit).
-    if (zeit - letzteSonne > 30) {
-      letzteSonne = zeit;
-      wendeSonneAn();
-    }
-
-    // Wasser langsam scrollen, Wellenlinien schneller und gegenläufig.
+    // v4.4: Wasser ruhig weiterziehen (nur Textur-Offset, kein neues Netz).
     wasserTextur.offset.x = (wasserTextur.offset.x + dt * 0.012) % 1;
     wasserTextur.offset.y = (wasserTextur.offset.y + dt * 0.007) % 1;
     wellenTextur.offset.x = (wellenTextur.offset.x - dt * 0.021) % 1;
@@ -1051,7 +1114,12 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       return;
     }
 
-    // Wolken ziehen langsam nach Osten.
+    // Leichter Tageslauf: Lichtfarbe und Helligkeit folgen dem Tagesanteil (bei Pause steht er still).
+    wendeTagesLichtAn();
+    // Himmelskuppel folgt der Kamera, damit der Farbverlauf immer im Hintergrund steht.
+    himmelkuppel.mesh.position.copy(camera.position);
+
+    // Wolken (hoechstens 8 flache Flaechen) ziehen langsam nach Osten.
     if (wolken.daten.length > 0) {
       for (let i = 0; i < wolken.daten.length; i++) {
         const w = wolken.daten[i];
@@ -1138,6 +1206,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       relief.entsorgen();
       schiffe.entsorgen();
       wolken.entsorgen();
+      himmelkuppel.entsorgen();
       for (const mesh of [baeume.staemme, baeume.kronen]) {
         mesh.geometry.dispose();
         (mesh.material as THREE.Material).dispose();
@@ -1266,11 +1335,17 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       avatar.gruppe.visible = !an;
       kontaktKreis.visible = !an;
       wolken.mesh.visible = !an;
+      himmelkuppel.mesh.visible = !an;
       eingabe.sperre(an);
       scene.fog = an ? null : himmelFog;
       if (an) {
+        // v4.4: Kartenansicht (ganz raus) – ruhiges, neutrales Licht, keine Wolken ueber der Karte.
+        wendeStimmungAn(KARTEN_LICHT);
+        (scene.background as THREE.Color).set(KARTEN_LICHT.horizontFarbe);
         setzeKartenMitteBegrenzt(kartenMitteWert.x, kartenMitteWert.z);
       } else {
+        // Zurueck zum Laufen: naechstes Bild setzt wieder das Tageslicht.
+        letzterAnteil = -1;
         // Zurück zum Laufen: Kamera wieder hinter die Figur.
         camera.up.set(0, 1, 0);
         camera.near = 0.08;
@@ -1308,6 +1383,21 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
         calls: renderer.info.render.calls,
         dreiecke: renderer.info.render.triangles,
         pixelVerhaeltnis: renderer.getPixelRatio(),
+      };
+    },
+
+    lichtLage(): LichtLage {
+      return {
+        lichtFarbe: `#${sonne.color.getHexString()}`,
+        sonneStaerke: sonne.intensity,
+        schattenFarbe: `#${hemisphaere.color.getHexString()}`,
+        himmelFarbe: `#${(scene.background as THREE.Color).getHexString()}`,
+        nebelFarbe: scene.fog instanceof THREE.Fog ? `#${scene.fog.color.getHexString()}` : '',
+        himmelStaerke: hemisphaere.intensity,
+        wolkenAnzahl: wolken.mesh.count,
+        wolkenSichtbar: wolken.mesh.visible,
+        kuppelSichtbar: himmelkuppel.mesh.visible,
+        tagesAnteil: ansichtKarte ? 0 : tagesAnteilJetzt(),
       };
     },
 

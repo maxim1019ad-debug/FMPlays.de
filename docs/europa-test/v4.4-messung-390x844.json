@@ -1,0 +1,76 @@
+{
+ "zurueck": {
+  "lichtFarbe": "#ffc694",
+  "sonneStaerke": 1.4871987200000008,
+  "schattenFarbe": "#d4d5f1",
+  "himmelFarbe": "#e2bb9f",
+  "nebelFarbe": "#e2bb9f",
+  "himmelStaerke": 0.9979460000000002,
+  "wolkenAnzahl": 8,
+  "wolkenSichtbar": true,
+  "kuppelSichtbar": true,
+  "tagesAnteil": 0.58725
+ },
+ "laufen": {
+  "getroffen": 0.100155,
+  "licht": {
+   "lichtFarbe": "#fff6e0",
+   "sonneStaerke": 1.7904140800000015,
+   "schattenFarbe": "#cfe6ff",
+   "himmelFarbe": "#c4e2f3",
+   "nebelFarbe": "#c4e2f3",
+   "himmelStaerke": 1.0994690000000005,
+   "wolkenAnzahl": 8,
+   "wolkenSichtbar": true,
+   "kuppelSichtbar": true,
+   "tagesAnteil": 0.25767000000000007
+  },
+  "stat": {
+   "calls": 55,
+   "dreiecke": 137806,
+   "pixelVerhaeltnis": 1.5
+  },
+  "tag": 9
+ },
+ "spieleTicks": 191,
+ "tag200": {
+  "tag": 200,
+  "stat": {
+   "calls": 55,
+   "dreiecke": 161466,
+   "pixelVerhaeltnis": 1.5
+  },
+  "licht": {
+   "lichtFarbe": "#ffeccd",
+   "sonneStaerke": 1.6960767999999995,
+   "schattenFarbe": "#cfe4fd",
+   "himmelFarbe": "#d2dfe3",
+   "nebelFarbe": "#d2dfe3",
+   "himmelStaerke": 1.0700239999999999,
+   "wolkenAnzahl": 8,
+   "wolkenSichtbar": true,
+   "kuppelSichtbar": true,
+   "tagesAnteil": 0.8335599999999994
+  }
+ },
+ "karte200": {
+  "stat": {
+   "calls": 28,
+   "dreiecke": 153834,
+   "pixelVerhaeltnis": 1.5
+  },
+  "licht": {
+   "lichtFarbe": "#fff8ec",
+   "sonneStaerke": 1.6,
+   "schattenFarbe": "#d2e6f7",
+   "himmelFarbe": "#d6e8f2",
+   "nebelFarbe": "",
+   "himmelStaerke": 1,
+   "wolkenAnzahl": 8,
+   "wolkenSichtbar": false,
+   "kuppelSichtbar": false,
+   "tagesAnteil": 0
+  }
+ },
+ "errs": []
+}

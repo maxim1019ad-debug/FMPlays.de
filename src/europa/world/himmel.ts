@@ -90,6 +90,93 @@ export function lokaleStunde(datum: Date = new Date()): number {
   return datum.getHours() + datum.getMinutes() / 60;
 }
 
+/** v4.4: Hoechstens so viele flache Wolkenflaechen ueber der Karte (InstancedMesh, 1 Aufruf). */
+export const HIMMEL_WOLKEN_MAX = 8;
+
+export interface LichtStimmung {
+  /** Farbe des Sonnenlichts. */
+  lichtFarbe: string;
+  /** Staerke des Sonnenlichts (etwa 0,85 bis 1,15). */
+  sonneStaerke: number;
+  /** Himmelblau-Toenung im Schatten (Himmelslicht / Hemisphere). */
+  schattenFarbe: string;
+  /** Himmelsfarbe oben (Zenit der Kuppel). */
+  zenitFarbe: string;
+  /** Himmelsfarbe am Horizont (auch Dunst/Nebel und Hintergrund). */
+  horizontFarbe: string;
+  /** Staerke des Himmelslichts. */
+  himmelStaerke: number;
+  /** Leichte Toenung der Wolken. */
+  wolkenFarbe: string;
+}
+
+/** Ruhiges, neutrales Licht fuer die Kartenansicht (ganz raus): kein Tageslauf, keine Wolken. */
+export const KARTEN_LICHT: LichtStimmung = {
+  lichtFarbe: '#fff8ec',
+  sonneStaerke: 1.0,
+  schattenFarbe: '#d2e6f7',
+  zenitFarbe: '#a9cfe8',
+  horizontFarbe: '#d6e8f2',
+  himmelStaerke: 1.0,
+  wolkenFarbe: '#ffffff',
+};
+
+// Drei Haltepunkte des Tageslaufs: Morgen (warm), Mittag (hell, neutral), Abend (warm, etwas dunkler).
+const LICHT_MORGEN: LichtStimmung = {
+  lichtFarbe: '#ffd6a0',
+  sonneStaerke: 0.92,
+  schattenFarbe: '#cfe0f7',
+  zenitFarbe: '#7fb9e8',
+  horizontFarbe: '#f3d9bd',
+  himmelStaerke: 1.0,
+  wolkenFarbe: '#fff0e0',
+};
+const LICHT_MITTAG: LichtStimmung = {
+  lichtFarbe: '#fff6e0',
+  sonneStaerke: 1.12,
+  schattenFarbe: '#cfe6ff',
+  zenitFarbe: '#5aa9e6',
+  horizontFarbe: '#c4e2f3',
+  himmelStaerke: 1.1,
+  wolkenFarbe: '#ffffff',
+};
+const LICHT_ABEND: LichtStimmung = {
+  lichtFarbe: '#ffb070',
+  sonneStaerke: 0.84,
+  schattenFarbe: '#d7cdea',
+  zenitFarbe: '#6f86c2',
+  horizontFarbe: '#f0a878',
+  himmelStaerke: 0.95,
+  wolkenFarbe: '#ffd2b8',
+};
+
+function zwischen(a: LichtStimmung, b: LichtStimmung, t: number): LichtStimmung {
+  const f = runde(t, 0, 1);
+  return {
+    lichtFarbe: mische(a.lichtFarbe, b.lichtFarbe, f),
+    sonneStaerke: a.sonneStaerke + (b.sonneStaerke - a.sonneStaerke) * f,
+    schattenFarbe: mische(a.schattenFarbe, b.schattenFarbe, f),
+    zenitFarbe: mische(a.zenitFarbe, b.zenitFarbe, f),
+    horizontFarbe: mische(a.horizontFarbe, b.horizontFarbe, f),
+    himmelStaerke: a.himmelStaerke + (b.himmelStaerke - a.himmelStaerke) * f,
+    wolkenFarbe: mische(a.wolkenFarbe, b.wolkenFarbe, f),
+  };
+}
+
+/**
+ * v4.4: Leichter Tageslauf ueber einen Spieltag (Tagesanteil 0 bis 1, ein Tag = 20 s).
+ * Erste Haelfte: Morgen -> Mittag -> Abend; zweite Haelfte: Abend -> Mittag -> Morgen.
+ * Am Tageswechsel (0 = 1) ist die Stimmung gleich, sie springt also nicht.
+ * Bei Pause bleibt der Tagesanteil stehen, damit auch das Licht.
+ */
+export function tagesLicht(anteil: number): LichtStimmung {
+  const a = (((Number.isFinite(anteil) ? anteil : 0.25) % 1) + 1) % 1;
+  // phase: 0 = Morgen, 1 = Abend; die zweite Tageshaelfte laeuft zurueck.
+  const phase = a < 0.5 ? a * 2 : (1 - a) * 2;
+  if (phase <= 0.5) return zwischen(LICHT_MORGEN, LICHT_MITTAG, phase * 2);
+  return zwischen(LICHT_MITTAG, LICHT_ABEND, (phase - 0.5) * 2);
+}
+
 /** Wolkenzug: langsam nach Osten, am Kartenrand wieder von vorn. */
 export function wolkenX(startX: number, zeit: number, geschwindigkeit: number, halbBreite: number): number {
   const spanne = halbBreite * 2 + 80;
