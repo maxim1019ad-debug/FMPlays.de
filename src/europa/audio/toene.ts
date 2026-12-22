@@ -13,7 +13,9 @@ export type TonArt =
   | 'forschung'
   | 'baustelle'
   | 'tag'
-  | 'fehler';
+  | 'fehler'
+  | 'muenzen'
+  | 'glocke';
 
 export const TON_ARTEN: readonly TonArt[] = [
   'klick',
@@ -26,6 +28,8 @@ export const TON_ARTEN: readonly TonArt[] = [
   'baustelle',
   'tag',
   'fehler',
+  'muenzen',
+  'glocke',
 ];
 
 export type Wellenform = 'sine' | 'triangle' | 'square' | 'sawtooth';
@@ -86,13 +90,15 @@ export const TON_DEFINITIONEN: Record<TonArt, TonDefinition> = {
     mindestabstandMs: 120,
     noten: [{freq: 392, freqEnde: 523.25, start: 0, dauer: 0.18, wellenform: 'triangle', pegel: 0.34}],
   },
+  // Angriff = Kriegstrommel: zwei dumpfe Schlaege kurz hintereinander.
   angriff: {
     art: 'angriff',
-    dauer: 0.3,
-    mindestabstandMs: 160,
+    dauer: 0.38,
+    mindestabstandMs: 180,
     noten: [
-      {freq: 150, freqEnde: 70, start: 0, dauer: 0.28, wellenform: 'sine', pegel: 0.62},
-      {freq: 92, freqEnde: 58, start: 0, dauer: 0.22, wellenform: 'triangle', pegel: 0.3},
+      {freq: 150, freqEnde: 52, start: 0, dauer: 0.16, wellenform: 'sine', pegel: 0.72},
+      {freq: 95, freqEnde: 45, start: 0, dauer: 0.14, wellenform: 'triangle', pegel: 0.3},
+      {freq: 135, freqEnde: 48, start: 0.17, dauer: 0.19, wellenform: 'sine', pegel: 0.56},
     ],
   },
   krieg: {
@@ -148,6 +154,28 @@ export const TON_DEFINITIONEN: Record<TonArt, TonDefinition> = {
       {freq: 147, freqEnde: 130, start: 0, dauer: 0.16, wellenform: 'triangle', pegel: 0.16},
     ],
   },
+  // Muenzklirren: drei kurze, helle Toene aufsteigend.
+  muenzen: {
+    art: 'muenzen',
+    dauer: 0.3,
+    mindestabstandMs: 250,
+    noten: [
+      {freq: 1318.5, start: 0, dauer: 0.08, wellenform: 'sine', pegel: 0.2},
+      {freq: 1568, start: 0.06, dauer: 0.09, wellenform: 'sine', pegel: 0.18},
+      {freq: 1760, start: 0.13, dauer: 0.14, wellenform: 'sine', pegel: 0.16},
+    ],
+  },
+  // Glocke bei Eroberung: Grundton mit zwei hellen Obertoenen, laengstens 0,58 s.
+  glocke: {
+    art: 'glocke',
+    dauer: 0.58,
+    mindestabstandMs: 350,
+    noten: [
+      {freq: 523.25, start: 0, dauer: 0.56, wellenform: 'sine', pegel: 0.42},
+      {freq: 1046.5, start: 0, dauer: 0.4, wellenform: 'sine', pegel: 0.16},
+      {freq: 1568, start: 0, dauer: 0.26, wellenform: 'triangle', pegel: 0.08},
+    ],
+  },
 };
 
 // --- Schmale Audio-Schnittstelle (Web Audio API + Fake fuer Tests) -----------
@@ -184,6 +212,7 @@ export interface AudioKontextLike {
   createOscillator(): OszillatorLike;
   createGain(): VerstaerkerLike;
   resume?(): Promise<void>;
+  suspend?(): Promise<void>;
 }
 
 export interface TonBausteinOptionen {

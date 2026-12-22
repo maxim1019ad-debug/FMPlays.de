@@ -11,10 +11,15 @@ import {
   type VerstaerkerLike,
 } from '../audio/toene';
 import {
+  STANDARD_EFFEKTE,
   STANDARD_LAUTSTAERKE,
+  STANDARD_MUSIK,
   TON_SPEICHER_KEY,
+  kanalPegel,
   ladeTonEinstellungen,
+  normalisiereEffekte,
   normalisiereLautstaerke,
+  normalisiereMusik,
   speichereTonEinstellungen,
   type TonEinstellungen,
 } from '../audio/einstellungen';
@@ -57,7 +62,7 @@ class FakeOszillator implements OszillatorLike {
   frequency = new FakeParam();
   onended: (() => void) | null = null;
   gestartet: number | null = null;
-  gestoppt: number | null = null;
+  gestopptZiele: number[] = [];
   verbunden: unknown[] = [];
   connect(ziel: unknown): unknown {
     this.verbunden.push(ziel);
@@ -67,7 +72,10 @@ class FakeOszillator implements OszillatorLike {
     this.gestartet = zeit ?? 0;
   }
   stop(zeit?: number): void {
-    this.gestoppt = zeit ?? 0;
+    this.gestopptZiele.push(zeit ?? 0);
+  }
+  get gestoppt(): number | null {
+    return this.gestopptZiele.length > 0 ? this.gestopptZiele[this.gestopptZiele.length - 1] : null;
   }
 }
 
@@ -87,6 +95,7 @@ class FakeAudio implements AudioKontextLike {
   oszillatoren: FakeOszillator[] = [];
   verstaerker: FakeVerstaerker[] = [];
   resumeAufrufe = 0;
+  suspendAufrufe = 0;
   createOscillator(): OszillatorLike {
     const osz = new FakeOszillator();
     this.oszillatoren.push(osz);
@@ -102,6 +111,11 @@ class FakeAudio implements AudioKontextLike {
     this.state = 'running';
     return Promise.resolve();
   }
+  suspend(): Promise<void> {
+    this.suspendAufrufe += 1;
+    this.state = 'suspended';
+    return Promise.resolve();
+  }
 }
 
 function baueBaustein(audio: FakeAudio | null, start = 0): {baustein: TonBaustein; setzeJetzt: (ms: number) => void} {
@@ -114,8 +128,8 @@ function baueBaustein(audio: FakeAudio | null, start = 0): {baustein: TonBaustei
 }
 
 describe('Ton-Definitionen', () => {
-  it('deckt alle zehn Geraeusche ab und jeder Ton bleibt unter 0,6 Sekunden', () => {
-    expect(TON_ARTEN).toHaveLength(10);
+  it('deckt alle zwoelf Geraeusche ab und jeder Ton bleibt unter 0,6 Sekunden', () => {
+    expect(TON_ARTEN).toHaveLength(12);
     for (const art of TON_ARTEN) {
       const def = TON_DEFINITIONEN[art];
       expect(def.art).toBe(art);
@@ -133,12 +147,15 @@ describe('Ton-Definitionen', () => {
     }
   });
 
-  it('Krieg und Angriff sind tief, Frieden hat zwei freundliche Toene, Tag ist sehr leise', () => {
+  it('Krieg und Angriff (Trommel) sind tief, Frieden hat zwei freundliche Toene, Tag ist sehr leise', () => {
     const krieg = TON_DEFINITIONEN.krieg;
     const angriff = TON_DEFINITIONEN.angriff;
     const frieden = TON_DEFINITIONEN.frieden;
     expect(Math.max(...krieg.noten.map((n) => n.freq))).toBeLessThan(200);
     expect(Math.max(...angriff.noten.map((n) => n.freq))).toBeLessThan(200);
+    // Trommel: zwei Schlaege kurz hintereinander.
+    expect(angriff.noten.length).toBeGreaterThanOrEqual(3);
+    expect(Math.max(...angriff.noten.map((n) => n.start))).toBeGreaterThan(0.1);
     expect(frieden.noten).toHaveLength(2);
     expect(frieden.noten[1].freq).toBeGreaterThan(frieden.noten[0].freq);
     const tag = TON_DEFINITIONEN.tag;
@@ -149,44 +166,90 @@ describe('Ton-Definitionen', () => {
     // Das Klick ist das leiseste der normalen Toene.
     expect(TON_DEFINITIONEN.klick.noten[0].pegel).toBeLessThan(TON_DEFINITIONEN.stadt.noten[0].pegel);
   });
+
+  it('Glocke bei Eroberung und Muenzklirren haben eigene, hohe Toene', () => {
+    const glocke = TON_DEFINITIONEN.glocke;
+    const muenzen = TON_DEFINITIONEN.muenzen;
+    expect(glocke.noten.length).toBeGreaterThanOrEqual(2);
+    expect(glocke.noten[0].freq).toBeGreaterThan(400);
+    expect(Math.max(...glocke.noten.map((n) => n.freq))).toBeGreaterThan(1000);
+    // Glocke klingt laenger als ein Klick, bleibt aber unter 0,6 s.
+    expect(glocke.dauer).toBeGreaterThan(0.3);
+    expect(glocke.dauer).toBeLessThan(MAX_TON_DAUER);
+    expect(muenzen.noten.length).toBeGreaterThanOrEqual(3);
+    for (const note of muenzen.noten) expect(note.freq).toBeGreaterThan(1000);
+  });
 });
 
 describe('Ton-Einstellungen (localStorage)', () => {
-  it('Standard: Ton an, Lautstaerke 60', () => {
-    expect(ladeTonEinstellungen(null)).toEqual({an: true, lautstaerke: 60});
-    expect(ladeTonEinstellungen(new FakeStorage())).toEqual({an: true, lautstaerke: STANDARD_LAUTSTAERKE});
+  it('Standard: Ton an, Musik 25, Effekte 60', () => {
+    expect(ladeTonEinstellungen(null)).toEqual({an: true, musik: 25, effekte: 60});
+    expect(ladeTonEinstellungen(new FakeStorage())).toEqual({an: true, musik: STANDARD_MUSIK, effekte: STANDARD_EFFEKTE});
+    expect(STANDARD_MUSIK).toBe(25);
+    expect(STANDARD_EFFEKTE).toBe(60);
     expect(STANDARD_LAUTSTAERKE).toBe(60);
   });
 
-  it('speichert und laedt Zustand und Lautstaerke', () => {
+  it('speichert und laedt alles aus, Musik und Effekte', () => {
     const storage = new FakeStorage();
-    expect(speichereTonEinstellungen(storage, {an: false, lautstaerke: 35})).toBe(true);
-    expect(storage.getItem(TON_SPEICHER_KEY)).toBe('{"an":false,"lautstaerke":35}');
-    expect(ladeTonEinstellungen(storage)).toEqual({an: false, lautstaerke: 35});
+    expect(speichereTonEinstellungen(storage, {an: false, musik: 15, effekte: 35})).toBe(true);
+    expect(storage.getItem(TON_SPEICHER_KEY)).toBe('{"an":false,"musik":15,"effekte":35}');
+    expect(ladeTonEinstellungen(storage)).toEqual({an: false, musik: 15, effekte: 35});
+    // Rundlauf mit anderen Werten.
+    const einstellungen: TonEinstellungen = {an: true, musik: 40, effekte: 80};
+    speichereTonEinstellungen(storage, einstellungen);
+    expect(ladeTonEinstellungen(storage)).toEqual(einstellungen);
   });
 
-  it('begrenzt die Lautstaerke auf 0 bis 100 und rundet', () => {
+  it('liest alte Speicherstaende mit nur lautstaerke weiter (gilt fuer Effekte)', () => {
+    const storage = new FakeStorage();
+    storage.setItem(TON_SPEICHER_KEY, JSON.stringify({an: false, lautstaerke: 35}));
+    expect(ladeTonEinstellungen(storage)).toEqual({an: false, musik: 25, effekte: 35});
+    storage.setItem(TON_SPEICHER_KEY, JSON.stringify({an: true, lautstaerke: 80}));
+    expect(ladeTonEinstellungen(storage)).toEqual({an: true, musik: 25, effekte: 80});
+    // Neuer Wert schlaegt alten.
+    storage.setItem(TON_SPEICHER_KEY, JSON.stringify({an: true, lautstaerke: 80, musik: 10, effekte: 20}));
+    expect(ladeTonEinstellungen(storage)).toEqual({an: true, musik: 10, effekte: 20});
+  });
+
+  it('begrenzt Regler auf 0 bis 100 und rundet', () => {
     expect(normalisiereLautstaerke(-20)).toBe(0);
     expect(normalisiereLautstaerke(140)).toBe(100);
     expect(normalisiereLautstaerke(42.6)).toBe(43);
     expect(normalisiereLautstaerke('70')).toBe(70);
     expect(normalisiereLautstaerke('kaputt')).toBe(60);
     expect(normalisiereLautstaerke(undefined)).toBe(60);
+    // Musik faellt auf 25 zurueck, Effekte auf 60.
+    expect(normalisiereMusik('kaputt')).toBe(25);
+    expect(normalisiereEffekte(undefined)).toBe(60);
+    expect(normalisiereMusik(25.4)).toBe(25);
+    expect(normalisiereEffekte(120)).toBe(100);
     const storage = new FakeStorage();
-    speichereTonEinstellungen(storage, {an: true, lautstaerke: 999});
-    expect(ladeTonEinstellungen(storage)).toEqual({an: true, lautstaerke: 100});
+    speichereTonEinstellungen(storage, {an: true, musik: 999, effekte: -5});
+    expect(ladeTonEinstellungen(storage)).toEqual({an: true, musik: 100, effekte: 0});
+  });
+
+  it('Regler -> wirksame Lautstaerke (0..1), bei "alles aus" immer 0', () => {
+    expect(kanalPegel({an: true, musik: 25, effekte: 60}, 'musik')).toBe(0.25);
+    expect(kanalPegel({an: true, musik: 25, effekte: 60}, 'effekte')).toBe(0.6);
+    expect(kanalPegel({an: true, musik: 0, effekte: 0}, 'musik')).toBe(0);
+    expect(kanalPegel({an: true, musik: 0, effekte: 100}, 'effekte')).toBe(1);
+    expect(kanalPegel({an: false, musik: 100, effekte: 100}, 'musik')).toBe(0);
+    expect(kanalPegel({an: false, musik: 100, effekte: 100}, 'effekte')).toBe(0);
   });
 
   it('faellt bei kaputten oder fremden Daten auf den Standard zurueck', () => {
     const storage = new FakeStorage();
     storage.setItem(TON_SPEICHER_KEY, '{kaputt');
-    expect(ladeTonEinstellungen(storage)).toEqual({an: true, lautstaerke: 60});
+    expect(ladeTonEinstellungen(storage)).toEqual({an: true, musik: 25, effekte: 60});
     storage.setItem(TON_SPEICHER_KEY, '"nur text"');
-    expect(ladeTonEinstellungen(storage)).toEqual({an: true, lautstaerke: 60});
-    storage.setItem(TON_SPEICHER_KEY, JSON.stringify({an: 'ja', lautstaerke: 'laut'}));
-    expect(ladeTonEinstellungen(storage)).toEqual({an: true, lautstaerke: 60});
+    expect(ladeTonEinstellungen(storage)).toEqual({an: true, musik: 25, effekte: 60});
+    storage.setItem(TON_SPEICHER_KEY, JSON.stringify({an: 'ja', musik: 'laut', effekte: 'sehr laut'}));
+    expect(ladeTonEinstellungen(storage)).toEqual({an: true, musik: 25, effekte: 60});
     storage.setItem(TON_SPEICHER_KEY, JSON.stringify({an: false}));
-    expect(ladeTonEinstellungen(storage)).toEqual({an: false, lautstaerke: 60});
+    expect(ladeTonEinstellungen(storage)).toEqual({an: false, musik: 25, effekte: 60});
+    storage.setItem(TON_SPEICHER_KEY, JSON.stringify({musik: 40}));
+    expect(ladeTonEinstellungen(storage)).toEqual({an: true, musik: 40, effekte: 60});
   });
 
   it('kaputter Speicher wirft nicht', () => {
@@ -199,8 +262,8 @@ describe('Ton-Einstellungen (localStorage)', () => {
       },
       removeItem: () => undefined,
     };
-    expect(ladeTonEinstellungen(kaputt)).toEqual({an: true, lautstaerke: 60});
-    expect(speichereTonEinstellungen(kaputt, {an: true, lautstaerke: 60})).toBe(false);
+    expect(ladeTonEinstellungen(kaputt)).toEqual({an: true, musik: 25, effekte: 60});
+    expect(speichereTonEinstellungen(kaputt, {an: true, musik: 25, effekte: 60})).toBe(false);
   });
 });
 
@@ -225,16 +288,36 @@ describe('Ton-Baustein (Web Audio ohne DOM)', () => {
     }
   });
 
-  it('spielt nichts, wenn Ton aus oder Lautstaerke 0 ist', () => {
+  it('Zaehl-Test: Klick erzeugt Geraeusche, bei "aus" wird keiner erzeugt', () => {
     const audio = new FakeAudio();
-    const {baustein} = baueBaustein(audio);
+    const {baustein, setzeJetzt} = baueBaustein(audio);
+    for (let i = 0; i < 10; i += 1) {
+      // 0,7 s Abstand: die laengste Glocke (0,58 s) ist dann sicher vorbei.
+      audio.currentTime = i * 0.7;
+      setzeJetzt(i * 700);
+      expect(baustein.spielen('klick')).toBe(true);
+      expect(baustein.spielen('glocke')).toBe(true);
+      expect(baustein.spielen('muenzen')).toBe(true);
+    }
+    const vorher = audio.oszillatoren.length;
+    expect(vorher).toBeGreaterThan(0);
+    expect(baustein.gespielteAnzahl()).toBe(30);
+    // Ton aus: kein einziger neuer Ton, keine neuen Knoten.
     baustein.setzeAn(false);
-    expect(baustein.spielen('klick')).toBe(false);
+    for (let i = 0; i < 10; i += 1) {
+      audio.currentTime = 10 + i * 0.7;
+      setzeJetzt(10000 + i * 700);
+      expect(baustein.spielen('klick')).toBe(false);
+      expect(baustein.spielen('angriff')).toBe(false);
+    }
+    expect(audio.oszillatoren).toHaveLength(vorher);
+    expect(audio.verstaerker).toHaveLength(vorher);
+    expect(baustein.gespielteAnzahl()).toBe(30);
+    // Wieder an und Lautstaerke 0: ebenfalls still.
     baustein.setzeAn(true);
     baustein.setzeLautstaerke(0);
     expect(baustein.spielen('klick')).toBe(false);
-    expect(audio.oszillatoren).toHaveLength(0);
-    expect(baustein.gespielteAnzahl()).toBe(0);
+    expect(audio.oszillatoren).toHaveLength(vorher);
   });
 
   it('Lautstaerke skaliert den Pegel: 60 ist leiser als 100 und 0 bleibt still', () => {
@@ -350,6 +433,13 @@ describe('Ereignis-Zuordnung', () => {
     expect(tonFuerEreignis(krieg, null)).toBeNull();
   });
 
+  it('Eroberung klingt als Glocke, nur wenn der Spieler beteiligt ist', () => {
+    const capture = event({type: 'capture', text: 'Deutschland erobert Paris von Frankreich.', actorId: 'DE', targetId: 'FR'});
+    expect(tonFuerEreignis(capture, 'DE')).toBe('glocke');
+    expect(tonFuerEreignis(capture, 'FR')).toBe('glocke');
+    expect(tonFuerEreignis(capture, 'PL')).toBeNull();
+  });
+
   it('Frieden und Buendnis klingen nur beim Abschluss mit dem Spieler', () => {
     const frieden = event({type: 'peace', text: 'Deutschland und Frankreich schließen Frieden.', actorId: 'DE', targetId: 'FR'});
     const angebot = event({type: 'peace', text: 'Deutschland bietet Frankreich Frieden an (Reparationen: 0 % = 0 Geld).', actorId: 'DE', targetId: 'FR'});
@@ -423,12 +513,5 @@ describe('Ereignis-Zuordnung', () => {
     expect(neueEreignisseSeit(liste, undefined)).toHaveLength(1000);
     // Gemerktes Ereignis nicht mehr in der Liste: nichts erfinden.
     expect(neueEreignisseSeit(liste, event({tick: 5, text: 'weg'}))).toEqual([]);
-  });
-
-  it('Einstellungen-Rundlauf: aus + 25 bleibt aus + 25', () => {
-    const storage = new FakeStorage();
-    const einstellungen: TonEinstellungen = {an: false, lautstaerke: 25};
-    speichereTonEinstellungen(storage, einstellungen);
-    expect(ladeTonEinstellungen(storage)).toEqual(einstellungen);
   });
 });

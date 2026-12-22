@@ -1,6 +1,5 @@
 // Europa-Krone – ordnet Spielbefehle und Spielereignisse einem Ton zu (ohne DOM).
 import type {Command, GameEvent} from '../core/types';
-import {tonFuerEroberungsEreignis} from '../game/eroberung';
 import type {TonArt} from './toene';
 
 /** Ton fuer einen erfolgreich ausgefuehrten Spielerbefehl (null = nur der Knopf-Klick). */
@@ -49,9 +48,9 @@ export function tonFuerEreignis(event: GameEvent, humanNationId: string | null):
       return event.text.includes(' greift ') || event.text.includes('greift ') ? 'angriff' : 'truppen';
     case 'combat':
       return beteiligt && event.text.includes('beginnt die Schlacht') ? 'angriff' : null;
-    // Eroberung: Angriff, wenn der Spieler beteiligt ist; Annexion (Kriegsende) klingt nach Frieden.
+    // Eroberung: Glocke, wenn der Spieler beteiligt ist; Annexion (Kriegsende) klingt nach Frieden.
     case 'capture':
-      return tonFuerEroberungsEreignis(event, humanNationId) ?? null;
+      return beteiligt ? 'glocke' : null;
     case 'annex':
       return beteiligt ? 'frieden' : null;
     default:

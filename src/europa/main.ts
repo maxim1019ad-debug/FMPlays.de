@@ -100,15 +100,19 @@ import {landPaletteFarbe} from './world/welt';
 import {erstelleStaedte3d, type Staedte3d} from './world/staedte3d';
 import {starteMehrspielerUi} from './mp/ui/index.ts';
 import {
+  audioLageSetzen,
+  ergebnisMusikSpielen,
   starteTon,
   tonAbonnieren,
+  tonEffekteSetzen,
+  tonEinstellungen,
   tonIstAn,
-  tonLautstaerke,
-  tonLautstaerkeSetzen,
+  tonMusikSetzen,
   tonSpielen,
   tonUmschalten,
 } from './audio/index';
 import {neueEreignisseSeit, tonFuerBefehl, tonFuerEreignisse} from './audio/ereignisse';
+import {kriegsLage} from './audio/lage';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -251,9 +255,26 @@ function aktualisiereTonKnopf(): void {
   btn.title = an ? 'Ton an' : 'Ton aus';
   const status = mehrBody.querySelector<HTMLElement>('[data-testid="ek-ton-status"]');
   if (status) status.textContent = an ? 'An' : 'Aus';
+  const aus = mehrBody.querySelector<HTMLInputElement>('#ek-ton-aus');
+  if (aus) aus.checked = !an;
+  for (const id of ['ek-ton-musik', 'ek-ton-effekte']) {
+    const regler = mehrBody.querySelector<HTMLInputElement>(`#${id}`);
+    if (regler) regler.disabled = !an;
+  }
 }
 tonAbonnieren(aktualisiereTonKnopf);
 aktualisiereTonKnopf();
+
+// Ton-Lage: Karte ruhig, Laufen treibender, im Krieg tiefer und schneller.
+let letztesSpielende: 'sieg' | 'niederlage' | null = null;
+function aktualisiereAudioLage(): void {
+  audioLageSetzen({
+    modus: mode,
+    walk: walkMode,
+    krieg: mode === 'game' && kriegsLage(state, humanNationId),
+    beendet: resultOverlay.hidden ? null : letztesSpielende,
+  });
+}
 
 // Leises Klick fuer jeden Knopf: einmal pro Beruehrung, kein Doppelton.
 document.addEventListener(
@@ -980,16 +1001,20 @@ function aktualisiereNachKampf(): void {
 
 function doCommand(command: Command, okText: string): void {
   if (!state) return;
+  const geldVorher = humanNationId ? state.nations[humanNationId]?.money ?? 0 : 0;
   const result = applyCommand(state, HUMAN_PLAYER_ID, command);
   if (result.ok && humanNationId) belohneErfuellteAufgaben(state, humanNationId);
+  const geldNachher = humanNationId ? state.nations[humanNationId]?.money ?? 0 : 0;
   panelMessage = result.ok ? {text: okText, ok: true} : {text: result.reason ?? 'Das geht gerade nicht.', ok: false};
   aktualisiereNachKampf();
   if (result.ok) {
     const ton = tonFuerBefehl(command);
     if (ton) tonSpielen(ton);
+    if (geldNachher > geldVorher) tonSpielen('muenzen');
   } else {
     tonSpielen('fehler');
   }
+  aktualisiereAudioLage();
   persistState();
   updateHud();
   renderPanel();
@@ -1099,6 +1124,7 @@ function beendeLaufwelt(): void {
   walkHost.replaceChildren();
   walkHost.hidden = true;
   syncWalkUi();
+  aktualisiereAudioLage();
 }
 
 /** Karte -> Laufen: Laufwelt mit Figur an der eigenen Hauptstadt (oder zuletzt gewählten Stadt) starten. */
@@ -1124,6 +1150,7 @@ function enterWalk(): void {
   walkHost.replaceChildren();
   walkHost.classList.remove('ek-walk--panel');
   walkMode = true;
+  aktualisiereAudioLage();
   try {
     const laufwelt = starteLaufwelt(walkHost, {landId, farbe, startStadt: start});
     const staedte = erstelleStaedte3d({
@@ -1143,10 +1170,12 @@ function enterWalk(): void {
     syncWalkUi();
     renderPanel();
     render();
+    aktualisiereAudioLage();
     console.error('Laufwelt konnte nicht starten:', error);
     return;
   }
   syncWalkUi();
+  aktualisiereAudioLage();
   render();
 }
 
@@ -1341,6 +1370,7 @@ function showStartScreen(): void {
   highlightedCountry = null;
     paused = false;
   resultOverlay.hidden = true;
+  letztesSpielende = null;
   hilfeSchliessen();
 
   // Die Karte liegt als Hintergrund hinter dem Startscreen (geblurrt).
@@ -1358,6 +1388,7 @@ function showStartScreen(): void {
   updateContinueButton();
   refreshSize(false);
   syncWalkUi();
+  aktualisiereAudioLage();
   startSection.hidden = false;
   startSection.scrollTop = 0;
 }
@@ -1371,6 +1402,7 @@ function startNewGame(countryId: string): void {
   if (!humanNationId) throw new Error('Spieler-Nation fehlt.');
   nationColors = buildNationColors(Object.keys(state.nations), humanNationId);
   paused = false;
+  letztesSpielende = null;
   panelMessage = null;
   truppenModus = null;
   zielCache = new Map();
@@ -1421,6 +1453,7 @@ function enterGame(): void {
   refreshSize(false);
   renderPanel();
   syncWalkUi();
+  aktualisiereAudioLage();
   vielleichtErsteHilfeZeigen();
 }
 
@@ -1462,6 +1495,7 @@ function enterViewMode(): void {
   lastTopFlagLand = '';
   startSection.hidden = true;
   resultOverlay.hidden = true;
+  letztesSpielende = null;
   selectedCityId = null;
   highlightedCountry = null;
   panelMessage = null;
@@ -1473,12 +1507,16 @@ function enterViewMode(): void {
   renderViewPanel();
   refreshSize(false);
   syncWalkUi();
+  aktualisiereAudioLage();
 }
 
 function updateResultOverlay(): void {
   const ende = mode === 'game' && state ? spielendePruefen(state, humanNationId) : null;
   if (!ende) {
+    if (resultOverlay.hidden && letztesSpielende === null) return;
     resultOverlay.hidden = true;
+    letztesSpielende = null;
+    aktualisiereAudioLage();
     return;
   }
   resultKicker.textContent = 'Spiel beendet';
@@ -1498,6 +1536,12 @@ function updateResultOverlay(): void {
   resultOverlay.hidden = false;
   paused = true;
   updateHud();
+  // Eigene kurze Musik bei Sieg und Niederlage statt der Hintergrundmusik.
+  if (letztesSpielende !== ende.art) {
+    letztesSpielende = ende.art;
+    ergebnisMusikSpielen(ende.art);
+  }
+  aktualisiereAudioLage();
 }
 
 // --- Startscreen: Länderkarten, Suche, Serverliste ---------------------------
@@ -1631,15 +1675,19 @@ window.setInterval(() => {
   }
   const tickVorher = state.tick;
   const letztesEreignisVorher = state.events[state.events.length - 1];
+  const geldVorher = humanNationId ? state.nations[humanNationId]?.money ?? 0 : 0;
   stepTick(state);
   if (humanNationId) {
     belohneErfuellteAufgaben(state, humanNationId);
     echteKiTickInfo(state, humanNationId);
   }
+  const geldNachher = humanNationId ? state.nations[humanNationId]?.money ?? 0 : 0;
+  if (geldNachher > geldVorher) tonSpielen('muenzen');
   // Auch bei voller Ereignisliste (alte Eintraege fallen vorne heraus) nur die neuen Ereignisse ansehen.
   const neueEreignisse = neueEreignisseSeit(state.events, letztesEreignisVorher);
   for (const ton of tonFuerEreignisse(neueEreignisse, humanNationId)) tonSpielen(ton);
   if (state.tick !== tickVorher) tonSpielen('tag');
+  aktualisiereAudioLage();
   aktualisiereNachKampf();
   persistState();
   updateHud();
@@ -1757,36 +1805,77 @@ function renderMehr(art: 'einstellungen' | 'chat' | 'rangliste'): void {
   if (art === 'einstellungen') {
     mehrTitle.textContent = 'Einstellungen';
 
-    // Ton: Zustand (An/Aus) und Lautstaerke 0..100, beides gespeichert.
+    // Ton: Schalter "alles aus", Musik und Effekte getrennt, alles gespeichert.
+    const tonWerte = tonEinstellungen();
     const tonZeile = el('div', 'ek-mehr-row');
     const tonLabel = el('span', 'ek-mehr-label');
     tonLabel.textContent = 'Ton';
     const tonStatus = el('span', 'ek-ton-status', 'ek-ton-status');
-    tonStatus.textContent = tonIstAn() ? 'An' : 'Aus';
+    tonStatus.textContent = tonWerte.an ? 'An' : 'Aus';
     tonZeile.append(tonLabel, tonStatus);
-    const tonHinweis = el('p', 'ek-sheet-note');
-    tonHinweis.textContent = 'Der Ton-Knopf rechts oben schaltet alle Geräusche an oder aus.';
-    const tonWrap = el('div', 'ek-regler-wrap ek-ton-wrap');
-    const tonReglerLabel = el('label', 'ek-regler-label');
-    tonReglerLabel.setAttribute('for', 'ek-ton-lautstaerke');
-    tonReglerLabel.textContent = `Lautstärke: ${tonLautstaerke()} %`;
-    const tonRegler = el('input', 'ek-regler', 'ek-ton-lautstaerke');
-    tonRegler.type = 'range';
-    tonRegler.id = 'ek-ton-lautstaerke';
-    tonRegler.min = '0';
-    tonRegler.max = '100';
-    tonRegler.step = '1';
-    tonRegler.value = String(tonLautstaerke());
-    tonRegler.setAttribute('aria-label', 'Lautstärke');
-    tonRegler.addEventListener('input', () => {
-      const wert = tonLautstaerkeSetzen(Number(tonRegler.value));
-      tonReglerLabel.textContent = `Lautstärke: ${wert} %`;
+
+    const tonAusZeile = el('div', 'ek-mehr-row');
+    const tonAusLabel = el('label', 'ek-ton-schalter');
+    const tonAus = el('input', 'ek-ton-check', 'ek-ton-aus');
+    tonAus.type = 'checkbox';
+    tonAus.id = 'ek-ton-aus';
+    tonAus.checked = !tonWerte.an;
+    tonAus.addEventListener('change', () => {
+      // Haken bei "Alles aus" = Ton aus.
+      if (tonIstAn() === tonAus.checked) tonUmschalten();
     });
-    tonRegler.addEventListener('change', () => {
+    const tonAusText = el('span');
+    tonAusText.textContent = 'Alles aus';
+    tonAusLabel.append(tonAusText, tonAus);
+    tonAusZeile.append(tonAusLabel);
+
+    const tonHinweis = el('p', 'ek-sheet-note');
+    tonHinweis.textContent =
+      'Musik startet erst nach der ersten Berührung und pausiert bei Tab-Wechsel. Der Ton-Knopf rechts oben schaltet ebenfalls alles an oder aus.';
+    const tonWrap = el('div', 'ek-ton-wrap');
+
+    const musikReglerLabel = el('label', 'ek-ton-regler-label');
+    musikReglerLabel.setAttribute('for', 'ek-ton-musik');
+    musikReglerLabel.textContent = `Musik: ${tonWerte.musik} %`;
+    const musikRegler = el('input', 'ek-ton-regler', 'ek-ton-musik');
+    musikRegler.type = 'range';
+    musikRegler.id = 'ek-ton-musik';
+    musikRegler.min = '0';
+    musikRegler.max = '100';
+    musikRegler.step = '1';
+    musikRegler.value = String(tonWerte.musik);
+    musikRegler.disabled = !tonWerte.an;
+    musikRegler.setAttribute('aria-label', 'Musik-Lautstärke');
+    musikRegler.addEventListener('input', () => {
+      const wert = tonMusikSetzen(Number(musikRegler.value));
+      musikReglerLabel.textContent = `Musik: ${wert} %`;
+    });
+    const musikBlock = el('div', 'ek-ton-regler-block');
+    musikBlock.append(musikReglerLabel, musikRegler);
+
+    const effektReglerLabel = el('label', 'ek-ton-regler-label');
+    effektReglerLabel.setAttribute('for', 'ek-ton-effekte');
+    effektReglerLabel.textContent = `Effekte: ${tonWerte.effekte} %`;
+    const effektRegler = el('input', 'ek-ton-regler', 'ek-ton-effekte');
+    effektRegler.type = 'range';
+    effektRegler.id = 'ek-ton-effekte';
+    effektRegler.min = '0';
+    effektRegler.max = '100';
+    effektRegler.step = '1';
+    effektRegler.value = String(tonWerte.effekte);
+    effektRegler.disabled = !tonWerte.an;
+    effektRegler.setAttribute('aria-label', 'Effekt-Lautstärke');
+    effektRegler.addEventListener('input', () => {
+      const wert = tonEffekteSetzen(Number(effektRegler.value));
+      effektReglerLabel.textContent = `Effekte: ${wert} %`;
+    });
+    effektRegler.addEventListener('change', () => {
       // Hoerprobe erst beim Loslassen, damit beim Ziehen nichts mehrfach klingt.
       tonSpielen('klick');
     });
-    tonWrap.append(tonReglerLabel, tonRegler);
+    const effektBlock = el('div', 'ek-ton-regler-block');
+    effektBlock.append(effektReglerLabel, effektRegler);
+    tonWrap.append(musikBlock, effektBlock);
 
     const zeile = el('div', 'ek-mehr-row');
     const label = el('span', 'ek-mehr-label');
@@ -1800,7 +1889,7 @@ function renderMehr(art: 'einstellungen' | 'chat' | 'rangliste'): void {
     startBtn.addEventListener('click', showStartScreen);
     const version = el('p', 'ek-sheet-note');
     version.textContent = `Europa-Krone · Version ${EUROPA_VERSION}`;
-    mehrBody.append(tonZeile, tonHinweis, tonWrap, zeile, hinweis, startBtn, version);
+    mehrBody.append(tonZeile, tonAusZeile, tonHinweis, tonWrap, zeile, hinweis, startBtn, version);
   } else if (art === 'chat') {
     mehrTitle.textContent = 'Chat';
     const gameState = state;
