@@ -33,6 +33,7 @@ import {
 } from './balance';
 import {describeUnits} from './combat';
 import {atWar, getRelation} from './diplomacy';
+import {HAFEN_EINKOMMEN, handelsrouteErtragFuerNation, stadtIstGedaempft} from '../wirtschaft/wirtschaft';
 
 export type ReachResult = {ok: true; ticks: number} | {ok: false; reason: string};
 
@@ -66,10 +67,15 @@ export function nationIncome(state: GameState, nationId: string): number {
     return 0;
   }
   let sum = BASE_INCOME;
+  const occupation = state.wirtschaft?.occupation;
   for (const city of Object.values(state.cities)) {
     if (city.ownerId === nationId) {
-      sum += cityIncome(city.level);
+      const betrag = cityIncome(city.level) + (city.harbor ? HAFEN_EINKOMMEN : 0);
+      sum += occupation && occupation[city.id] ? (stadtIstGedaempft(state, city) ? Math.floor(betrag / 2) : betrag) : betrag;
     }
+  }
+  if (state.wirtschaft && state.wirtschaft.routes.length > 0) {
+    sum += handelsrouteErtragFuerNation(state, nationId);
   }
   const pct = techTotal(nation.technologies, 'incomePct');
   const exhaustion = warExhaustionPct(state, nationId);

@@ -29,9 +29,9 @@ import {unitMults} from './testFixture';
 
 test('Einkommen wächst mit Stadtstufe', () => {
   const state = createTestGame();
-  // DE: Grundwert + Berlin (Stufe 1) + Hamburg (Stufe 1)
+  // DE: Grundwert + Berlin (Stufe 1) + Hamburg (Stufe 1, mit Hafen +4)
   const start = nationIncome(state, 'DE');
-  assert.equal(start, BASE_INCOME + CITY_INCOME[0] + CITY_INCOME[0]);
+  assert.equal(start, BASE_INCOME + CITY_INCOME[0] + CITY_INCOME[0] + 4);
   for (let level = 2; level <= MAX_CITY_LEVEL; level++) {
     state.cities.berlin.level = level;
     assert.ok(nationIncome(state, 'DE') > start);

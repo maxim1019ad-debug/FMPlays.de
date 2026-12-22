@@ -3967,3 +3967,149 @@ body {
 .ek-city-level {
   font-size: inherit;
 }
+
+/* ---------- v2.7: Wirtschafts-Panel (Handelsrouten, Häfen, Länderwerte) ---------- */
+#ek-wirtschaft .ek-sheet-body,
+.ek-wirtschaft-liste {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ek-wirtschaft-note {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ek-muted);
+}
+
+.ek-wirtschaft-liste {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.ek-wirtschaft-route,
+.ek-wirtschaft-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ek-border);
+  background: rgba(9, 15, 30, 0.8);
+}
+
+.ek-wirtschaft-route {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ek-wirtschaft-route-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ek-wirtschaft-route-name,
+.ek-wirtschaft-row-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ek-text);
+}
+
+.ek-wirtschaft-route-meta,
+.ek-wirtschaft-row-meta {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ek-muted);
+}
+
+.ek-wirtschaft-route-meta.is-warn,
+.ek-wirtschaft-row.is-warn .ek-wirtschaft-row-meta {
+  color: #ffb36b;
+}
+
+.ek-wirtschaft-row.is-own {
+  border-color: rgba(242, 201, 76, 0.55);
+  background: rgba(34, 29, 12, 0.55);
+}
+
+.ek-wirtschaft-bauen {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 8px;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.ek-wirtschaft-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ek-muted);
+}
+
+.ek-wirtschaft-select {
+  min-height: 44px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ek-border);
+  background: rgba(9, 15, 30, 0.95);
+  color: var(--ek-text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.ek-wirtschaft-build,
+.ek-wirtschaft-remove {
+  min-height: 44px;
+  grid-column: 1 / -1;
+}
+
+.ek-wirtschaft-remove {
+  flex: 0 0 auto;
+  width: auto;
+  padding: 0 14px;
+}
+
+.ek-wirtschaft-reason {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #ffb36b;
+}
+
+.ek-wirtschaft-hafen-liste {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.ek-wirtschaft-hafen-chip {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--ek-border);
+  background: rgba(9, 15, 30, 0.8);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ek-text);
+}
+
+@media (max-width: 600px) {
+  .ek-wirtschaft-route {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ek-wirtschaft-remove {
+    width: 100%;
+  }
+}

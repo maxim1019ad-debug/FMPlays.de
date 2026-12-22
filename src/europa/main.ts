@@ -111,6 +111,15 @@ import {VERLAUF_DIAGRAMM_TAGE, verlaufLetzteTage, type VerlaufPunkt} from './sta
 import {skaliereDiagramm} from './statistik/diagramm';
 import {erfolgEintraege, pruefeErfolge} from './statistik/erfolge';
 import {statistikLage, verlaufNachTick} from './statistik/lage';
+import {
+  MAX_HANDELSROUTEN,
+  HANDELSROUTE_KOSTEN,
+  handleRouteBauen,
+  handleRouteEntfernen,
+  ertragJeEndpunkt,
+  routeBauenGrund,
+  wirtschaftLage,
+} from './wirtschaft';
 import {starteLaufwelt, type Laufwelt} from './world/index';
 import {landPaletteFarbe} from './world/welt';
 import {lonLatZuWelt, type StadtAnzeige} from './world/staedteMathe';
@@ -243,6 +252,9 @@ const tasksBtn = $<HTMLButtonElement>('ek-tasks-btn');
 const statsBtn = $<HTMLButtonElement>('ek-stats-btn');
 const statsSheet = $<HTMLDivElement>('ek-statistik');
 const statsBody = $<HTMLDivElement>('ek-statistik-body');
+const wirtschaftBtn = $<HTMLButtonElement>('ek-wirtschaft-btn');
+const wirtschaftSheet = $<HTMLDivElement>('ek-wirtschaft');
+const wirtschaftBody = $<HTMLDivElement>('ek-wirtschaft-body');
 const diplomacySheet = $<HTMLDivElement>('ek-diplomatie');
 const diplomacyBody = $<HTMLDivElement>('ek-diplomatie-body');
 const diploMeldungen = $<HTMLDivElement>('ek-diplo-meldungen');
@@ -481,7 +493,7 @@ let truppenModus: {fromCityId: string; auswahl: UnitCount} | null = null;
 /** Zuletzt berechnete Ziele für die Kartmarkierung. */
 let zielCache = new Map<string, TruppenZiel>();
 /** Offenes schwebendes Panel (Diplomatie, Forschung, Bau, Armee, Aufgaben, Einstellungen, Chat, Rangliste). */
-type OverlayArt = 'diplomatie' | 'forschung' | 'bau' | 'armee' | 'aufgaben' | 'statistik' | 'einstellungen' | 'chat' | 'rangliste';
+type OverlayArt = 'diplomatie' | 'forschung' | 'bau' | 'armee' | 'aufgaben' | 'statistik' | 'wirtschaft' | 'einstellungen' | 'chat' | 'rangliste';
 let overlay: OverlayArt | null = null;
 /** Im Aufgaben-Panel: Klappe "Weitere Ziele" offen (bleibt beim Neuzeichnen erhalten). */
 let aufgabenMehrOffen = false;
@@ -2548,6 +2560,7 @@ function openOverlay(art: OverlayArt): void {
   armeeSheet.hidden = art !== 'armee';
   aufgabenSheet.hidden = art !== 'aufgaben';
   statsSheet.hidden = art !== 'statistik';
+  wirtschaftSheet.hidden = art !== 'wirtschaft';
   mehrSheet.hidden = art !== 'einstellungen' && art !== 'chat' && art !== 'rangliste';
   diplomacyBtn.setAttribute('aria-expanded', art === 'diplomatie' ? 'true' : 'false');
   researchBtn.setAttribute('aria-expanded', art === 'forschung' ? 'true' : 'false');
@@ -2555,12 +2568,14 @@ function openOverlay(art: OverlayArt): void {
   armyBtn.setAttribute('aria-expanded', art === 'armee' ? 'true' : 'false');
   tasksBtn.setAttribute('aria-expanded', art === 'aufgaben' ? 'true' : 'false');
   statsBtn.setAttribute('aria-expanded', art === 'statistik' ? 'true' : 'false');
+  wirtschaftBtn.setAttribute('aria-expanded', art === 'wirtschaft' ? 'true' : 'false');
   if (art === 'diplomatie') diplomacyBody.scrollTop = 0;
   else if (art === 'forschung') researchBody.scrollTop = 0;
   else if (art === 'bau') bauBody.scrollTop = 0;
   else if (art === 'armee') armeeBody.scrollTop = 0;
   else if (art === 'aufgaben') aufgabenBody.scrollTop = 0;
   else if (art === 'statistik') statsBody.scrollTop = 0;
+  else if (art === 'wirtschaft') wirtschaftBody.scrollTop = 0;
   else mehrBody.scrollTop = 0;
   if (art === 'einstellungen') {
     // Einmal aufbauen; der Tick zeichnet die Einstellungen nicht neu, damit der Regler ruhig bleibt.
@@ -2579,6 +2594,7 @@ function closeOverlay(): void {
   armeeSheet.hidden = true;
   aufgabenSheet.hidden = true;
   statsSheet.hidden = true;
+  wirtschaftSheet.hidden = true;
   mehrSheet.hidden = true;
   diplomacyBtn.setAttribute('aria-expanded', 'false');
   researchBtn.setAttribute('aria-expanded', 'false');
@@ -2586,6 +2602,7 @@ function closeOverlay(): void {
   armyBtn.setAttribute('aria-expanded', 'false');
   tasksBtn.setAttribute('aria-expanded', 'false');
   statsBtn.setAttribute('aria-expanded', 'false');
+  wirtschaftBtn.setAttribute('aria-expanded', 'false');
   document.getElementById('ek-settings-btn')?.classList.remove('is-active');
   document.getElementById('ek-chat-btn')?.classList.remove('is-active');
   document.getElementById('ek-ranking-btn')?.classList.remove('is-active');
@@ -2617,6 +2634,10 @@ function renderOverlay(): void {
     const scroll = statsBody.scrollTop;
     renderStatistik();
     statsBody.scrollTop = scroll;
+  } else if (overlay === 'wirtschaft') {
+    const scroll = wirtschaftBody.scrollTop;
+    renderWirtschaft();
+    wirtschaftBody.scrollTop = scroll;
   } else if (overlay === 'chat' || overlay === 'rangliste') {
     // Einstellungen bleiben stehen, damit der Lautstaerke-Regler beim Ziehen nicht neu aufgebaut wird.
     renderMehr(overlay);
@@ -3518,6 +3539,195 @@ function renderStatistik(): void {
   statsBody.appendChild(liste);
 }
 
+// --- Wirtschaft: Handelsrouten, Häfen, Werte je Land ------------------------
+let wirtschaftVon = '';
+let wirtschaftNach = '';
+let wirtschaftMsg: {text: string; ok: boolean} | null = null;
+
+function renderWirtschaft(): void {
+  wirtschaftBody.replaceChildren();
+  const gameState = state;
+  const nation = playerNation();
+  if (!gameState || !nation || !humanNationId) return;
+  const lage = wirtschaftLage(gameState, nation.id);
+
+  const kopf = el('p', 'ek-sheet-note', 'ek-wirtschaft-hint');
+  kopf.textContent = `Einnahmen: +${formatNumber(lage.einkommenProTag)} Geld/Tag · Routen: ${lage.routenAnzahl}/${lage.maxRouten} · Hafen: +${formatNumber(lage.hafenGesamt)} Geld/Tag`;
+  wirtschaftBody.appendChild(kopf);
+
+  // Handelsrouten: bauen und entfernen
+  const routenTitel = el('h3', 'ek-stats-section-title');
+  routenTitel.textContent = 'Handelsrouten';
+  wirtschaftBody.appendChild(routenTitel);
+  const routenHinweis = el('p', 'ek-wirtschaft-note');
+  routenHinweis.textContent = `Route zwischen zwei eigenen Städten auf eigenem Land (Straße) oder Küste (beide mit Hafen). Kostet ${HANDELSROUTE_KOSTEN} Geld, bringt ${ertragJeEndpunkt(false)} Geld/Tag je Endpunkt. Krieg oder Feinde auf dem Weg halbieren den Ertrag.`;
+  wirtschaftBody.appendChild(routenHinweis);
+
+  const routenListe = el('div', 'ek-wirtschaft-liste', 'ek-wirtschaft-routen');
+  if (lage.routen.length === 0) {
+    const leer = el('p', 'ek-wirtschaft-note', 'ek-wirtschaft-routen-leer');
+    leer.textContent = 'Noch keine Handelsroute. Wähle unten zwei eigene Städte.';
+    routenListe.appendChild(leer);
+  }
+  for (const route of lage.routen) {
+    const row = el('div', 'ek-wirtschaft-route', `ek-wirtschaft-route-${route.id}`);
+    const text = el('div', 'ek-wirtschaft-route-text');
+    const name = el('strong', 'ek-wirtschaft-route-name');
+    name.textContent = `${route.fromName} – ${route.toName}`;
+    const meta = el('span', `ek-wirtschaft-route-meta${route.halbiert ? ' is-warn' : ''}`);
+    meta.textContent = route.halbiert
+      ? `+${route.ertragProTag} Geld/Tag · halbiert (${route.grund ?? 'gestört'})`
+      : `+${route.ertragProTag} Geld/Tag · frei`;
+    text.append(name, meta);
+    const removeBtn = el('button', 'ek-sheet-btn ek-wirtschaft-remove', `ek-wirtschaft-remove-${route.id}`);
+    removeBtn.type = 'button';
+    removeBtn.textContent = 'Entfernen';
+    removeBtn.addEventListener('click', () => {
+      const result = handleRouteEntfernen(gameState, nation.id, route.id);
+      wirtschaftMsg = {text: result.ok ? 'Route entfernt.' : result.reason ?? 'Das geht gerade nicht.', ok: result.ok};
+      if (result.ok) tonSpielen('klick');
+      persistState();
+      updateHud();
+      renderPanel();
+      render();
+      renderOverlay();
+    });
+    row.append(text, removeBtn);
+    routenListe.appendChild(row);
+  }
+  wirtschaftBody.appendChild(routenListe);
+
+  const staedteIds = lage.auswahlStaedte.map((stadt) => stadt.cityId);
+  if (lage.auswahlStaedte.length < 2) {
+    const wenig = el('p', 'ek-wirtschaft-note', 'ek-wirtschaft-zu-wenig');
+    wenig.textContent = 'Für eine Route brauchst du mindestens zwei eigene Städte.';
+    wirtschaftBody.appendChild(wenig);
+  } else {
+    if (!staedteIds.includes(wirtschaftVon)) wirtschaftVon = staedteIds[0];
+    if (!staedteIds.includes(wirtschaftNach) || wirtschaftNach === wirtschaftVon) {
+      wirtschaftNach = staedteIds.find((id) => id !== wirtschaftVon) ?? staedteIds[1];
+    }
+    const bauenBox = el('div', 'ek-wirtschaft-bauen', 'ek-wirtschaft-bauen');
+    const vonLabel = el('label', 'ek-wirtschaft-label');
+    vonLabel.textContent = 'Von';
+    const vonSelect = el('select', 'ek-wirtschaft-select', 'ek-wirtschaft-von');
+    vonSelect.setAttribute('aria-label', 'Startstadt der Route');
+    for (const stadt of lage.auswahlStaedte) {
+      const option = document.createElement('option');
+      option.value = stadt.cityId;
+      option.textContent = stadt.name;
+      if (stadt.cityId === wirtschaftVon) option.selected = true;
+      vonSelect.appendChild(option);
+    }
+    vonSelect.addEventListener('change', () => {
+      wirtschaftVon = vonSelect.value;
+      renderWirtschaft();
+    });
+    const nachLabel = el('label', 'ek-wirtschaft-label');
+    nachLabel.textContent = 'Nach';
+    const nachSelect = el('select', 'ek-wirtschaft-select', 'ek-wirtschaft-nach');
+    nachSelect.setAttribute('aria-label', 'Zielstadt der Route');
+    for (const stadt of lage.auswahlStaedte) {
+      const option = document.createElement('option');
+      option.value = stadt.cityId;
+      option.textContent = stadt.name;
+      if (stadt.cityId === wirtschaftNach) option.selected = true;
+      nachSelect.appendChild(option);
+    }
+    nachSelect.addEventListener('change', () => {
+      wirtschaftNach = nachSelect.value;
+      renderWirtschaft();
+    });
+    const grund = routeBauenGrund(gameState, nation.id, wirtschaftVon, wirtschaftNach);
+    const bauenBtn = el('button', 'ek-sheet-btn ek-sheet-btn--primary ek-wirtschaft-build', 'ek-wirtschaft-bauen-btn');
+    bauenBtn.type = 'button';
+    bauenBtn.textContent = `Route bauen · ${HANDELSROUTE_KOSTEN} Geld`;
+    bauenBtn.disabled = grund !== null;
+    if (grund) bauenBtn.title = grund;
+    bauenBtn.addEventListener('click', () => {
+      const result = handleRouteBauen(gameState, nation.id, wirtschaftVon, wirtschaftNach);
+      wirtschaftMsg = {text: result.ok ? 'Handelsroute gebaut.' : result.reason ?? 'Das geht gerade nicht.', ok: result.ok};
+      if (result.ok) tonSpielen('muenzen');
+      else tonSpielen('fehler');
+      persistState();
+      updateHud();
+      renderPanel();
+      render();
+      renderOverlay();
+    });
+    bauenBox.append(vonLabel, vonSelect, nachLabel, nachSelect, bauenBtn);
+    if (grund) {
+      const grundEl = el('p', 'ek-wirtschaft-reason', 'ek-wirtschaft-bauen-reason');
+      grundEl.textContent = grund;
+      bauenBox.appendChild(grundEl);
+    }
+    wirtschaftBody.appendChild(bauenBox);
+  }
+  if (wirtschaftMsg) {
+    const msg = el('p', `ek-panel-msg ${wirtschaftMsg.ok ? 'is-ok' : 'is-error'}`, 'ek-wirtschaft-msg');
+    msg.setAttribute('role', 'status');
+    msg.textContent = wirtschaftMsg.text;
+    wirtschaftBody.appendChild(msg);
+  }
+
+  // Hafen-Einnahmen mit kleiner Stadtauswahl
+  const hafenTitel = el('h3', 'ek-stats-section-title');
+  hafenTitel.textContent = `Häfen (+${formatNumber(lage.hafenGesamt)} Geld/Tag)`;
+  wirtschaftBody.appendChild(hafenTitel);
+  if (lage.hafenStaedte.length === 0) {
+    const leer = el('p', 'ek-wirtschaft-note', 'ek-wirtschaft-hafen-leer');
+    leer.textContent = 'Keine eigene Hafenstadt. Nur Küstenstädte bringen Hafengeld.';
+    wirtschaftBody.appendChild(leer);
+  } else {
+    const hafenListe = el('div', 'ek-wirtschaft-hafen-liste', 'ek-wirtschaft-hafen');
+    for (const stadt of lage.hafenStaedte) {
+      const chip = el('span', 'ek-wirtschaft-hafen-chip', `ek-wirtschaft-hafen-${stadt.cityId}`);
+      chip.textContent = `${stadt.name} +${formatNumber(stadt.einkommenProTag)}/Tag`;
+      hafenListe.appendChild(chip);
+    }
+    wirtschaftBody.appendChild(hafenListe);
+  }
+
+  // Eigene Städte: Einwohner, Betriebe, Einkommen
+  const stadtTitel = el('h3', 'ek-stats-section-title');
+  stadtTitel.textContent = 'Eigene Städte';
+  wirtschaftBody.appendChild(stadtTitel);
+  const stadtListe = el('div', 'ek-wirtschaft-liste', 'ek-wirtschaft-staedte');
+  for (const stadt of lage.staedte) {
+    const row = el('div', `ek-wirtschaft-row${stadt.gedaempft ? ' is-warn' : ''}`.trim(), `ek-wirtschaft-stadt-${stadt.cityId}`);
+    const name = el('strong', 'ek-wirtschaft-row-name');
+    name.textContent = stadt.name;
+    const meta = el('span', 'ek-wirtschaft-row-meta');
+    const teile = [
+      `${formatPopulation(stadt.population)} Einwohner`,
+      `${formatNumber(stadt.betriebe)} Betriebe`,
+      `+${formatNumber(stadt.einkommenProTag)}/Tag`,
+    ];
+    if (stadt.harbor) teile.push('Hafen');
+    if (stadt.gedaempft) teile.push(`Eroberung: halb, noch ${stadt.restTage} ${stadt.restTage === 1 ? 'Tag' : 'Tage'}`);
+    meta.textContent = teile.join(' · ');
+    row.append(name, meta);
+    stadtListe.appendChild(row);
+  }
+  wirtschaftBody.appendChild(stadtListe);
+
+  // Werte je Land
+  const landTitel = el('h3', 'ek-stats-section-title');
+  landTitel.textContent = 'Werte je Land';
+  wirtschaftBody.appendChild(landTitel);
+  const landListe = el('div', 'ek-wirtschaft-liste', 'ek-wirtschaft-laender');
+  for (const land of lage.laender) {
+    const row = el('div', `ek-wirtschaft-row${land.isHuman ? ' is-own' : ''}`.trim(), `ek-wirtschaft-land-${land.nationId}`);
+    const name = el('strong', 'ek-wirtschaft-row-name');
+    name.textContent = land.isHuman ? `${land.name} (Du)` : land.name;
+    const meta = el('span', 'ek-wirtschaft-row-meta');
+    meta.textContent = `${formatPopulation(land.population)} Einwohner · ${formatNumber(land.betriebe)} Betriebe · ${formatNumber(land.staedte)} Städte · +${formatNumber(land.einkommenProTag)}/Tag`;
+    row.append(name, meta);
+    landListe.appendChild(row);
+  }
+  wirtschaftBody.appendChild(landListe);
+}
+
 // --- Knöpfe ------------------------------------------------------------------
 function zoomByButton(factor: number): void {
   const cx = insets.left + (viewportSize.width - insets.left - insets.right) / 2;
@@ -3565,7 +3775,7 @@ $('ek-chat-btn').addEventListener('click', () => oeffneMehrPanel('chat', 'ek-cha
 $('ek-ranking-btn').addEventListener('click', () => oeffneMehrPanel('rangliste', 'ek-ranking-btn'));
 
 // Linke Rail: Bau, Armee, Aufgaben und Statistik öffnen ihre eigenen Panels.
-function oeffneRailPanel(art: 'bau' | 'armee' | 'aufgaben' | 'statistik'): void {
+function oeffneRailPanel(art: 'bau' | 'armee' | 'aufgaben' | 'statistik' | 'wirtschaft'): void {
   if (overlay === art) closeOverlay();
   else openOverlay(art);
 }
@@ -3573,6 +3783,8 @@ buildBtn.addEventListener('click', () => oeffneRailPanel('bau'));
 armyBtn.addEventListener('click', () => oeffneRailPanel('armee'));
 tasksBtn.addEventListener('click', () => oeffneRailPanel('aufgaben'));
 statsBtn.addEventListener('click', () => oeffneRailPanel('statistik'));
+wirtschaftBtn.addEventListener('click', () => oeffneRailPanel('wirtschaft'));
+$('ek-wirtschaft-close').addEventListener('click', closeOverlay);
 
 // Fokus: Kamera auf die eigene Hauptstadt (Karte) oder hinter den Avatar (3D) setzen.
 $('ek-focus-btn').addEventListener('click', () => {

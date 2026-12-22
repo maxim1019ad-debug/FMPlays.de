@@ -55,6 +55,7 @@ import {
   stepDiplomacy,
 } from './diplomacy';
 import {erobereStadt} from '../game/eroberung';
+import {ensureWirtschaft, recordOccupation, sanitizeWirtschaft, wirtschaftsbericht, wirtschaftsberichtFaellig} from '../wirtschaft/wirtschaft';
 import {
   attackCity,
   buildUnit,
@@ -98,6 +99,7 @@ export function createGame(setup: GameSetup): GameState {
     battles: [],
     events: [],
     winnerId: null,
+    wirtschaft: {routes: [], occupation: {}},
   };
 
   const countryIds = new Set<string>();
@@ -257,6 +259,9 @@ function stepEconomyPhase(state: GameState): void {
     nation.money += nationIncome(state, nation.id);
     nation.manpower += nationManpowerGain(state, nation.id);
     nation.politicalPower = Math.min(MAX_POLITICAL_POWER, nation.politicalPower + nationPoliticalPowerGain(nation));
+  }
+  if (wirtschaftsberichtFaellig(state)) {
+    wirtschaftsbericht(state);
   }
 }
 
@@ -499,6 +504,13 @@ function captureCity(state: GameState, city: CityState, attackerId: string, rema
   if (attacker && attacker.active) {
     pushEvent(state, 'economy', `${attacker.name} macht in ${city.name} ${loot} Geld Beute.`, {actorId: attackerId, cityId: city.id});
   }
+  recordOccupation(state, city.id, attackerId);
+  pushEvent(
+    state,
+    'economy',
+    `${city.name} zahlt nach der Eroberung 5 Tage lang nur halbes Einkommen.`,
+    {actorId: attackerId, cityId: city.id},
+  );
   // Laufende Friedensangebote/Kriegsdiplomatie bleiben, nur Besitz wechselt.
   if (previousOwner !== attackerId && eroberung.annexion) {
     annexNation(state, defenderId, attackerId);
@@ -661,6 +673,9 @@ export function deserializeGame(json: string): GameState {
   if (state.winnerId === undefined) {
     state.winnerId = null;
   }
+  // Alte Spielstaende ohne Wirtschaftsdaten laden mit leerem Wirtschaftsstand (keine Routen).
+  state.wirtschaft = sanitizeWirtschaft(state.wirtschaft);
+  ensureWirtschaft(state);
   // Alte Spielstaende ohne Ruf und ohne Pakt-Felder weiter laden (Standardwerte ergaenzen).
   for (const nation of Object.values(state.nations)) {
     if (typeof nation.reputation !== 'number' || !Number.isFinite(nation.reputation)) {

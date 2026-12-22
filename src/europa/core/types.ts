@@ -237,6 +237,8 @@ export interface GameState {
   events: GameEvent[];
   /** Id der Nation, die allein uebrig ist (sonst null). */
   winnerId: string | null;
+  /** Handelsrouten und Eroberungs-Dämpfung (additiv; alte Spielstände haben das Feld nicht). */
+  wirtschaft?: import('../wirtschaft/wirtschaft').Wirtschaftsstand;
 }
 
 // --- Befehle ---
