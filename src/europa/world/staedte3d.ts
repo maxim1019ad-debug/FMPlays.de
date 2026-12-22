@@ -4,7 +4,7 @@
 import * as THREE from 'three';
 import {EUROPA_MAP} from '../lib/mapData';
 import {lonLatZuWelt, punktAufBildschirm, staedteTreffer, type StadtAnzeige} from './staedteMathe';
-import {stadtBauteile, stadtHoehe} from './staedteBau';
+import {FAHNE_SEGMENTE, fahneWelle, stadtBauteile, stadtHoehe} from './staedteBau';
 
 export type {StadtAnzeige} from './staedteMathe';
 
@@ -201,7 +201,10 @@ export function erstelleStaedte3d(daten: {
   const boxGeo = new THREE.BoxGeometry(1, 1, 1);
   const bodyMat = new THREE.MeshLambertMaterial({color: 0xffffff});
   const roofMat = new THREE.MeshLambertMaterial({color: 0xffffff});
-  const flagMat = new THREE.MeshBasicMaterial({color: 0xffffff});
+  // Fahne: dünne Fläche mit wenigen Abschnitten (2 x 5 Eckpunkte), Wellen nur über 10 Punkte.
+  const flagGeo = new THREE.PlaneGeometry(1, 1, FAHNE_SEGMENTE, 1);
+  flagGeo.translate(0.5, 0, 0);
+  const flagMat = new THREE.MeshBasicMaterial({color: 0xffffff, side: THREE.DoubleSide});
   const shadowGeo = new THREE.CircleGeometry(1, 16);
   shadowGeo.rotateX(-Math.PI / 2);
   const shadowMat = new THREE.MeshBasicMaterial({color: FARBE_SCHATTEN, transparent: true, opacity: 0.26, depthWrite: false});
@@ -218,6 +221,7 @@ export function erstelleStaedte3d(daten: {
   let labelLayer: HTMLElement | null = null;
   let aktiv = true;
   let labelBild = 0;
+  let flagMesh: THREE.InstancedMesh | null = null;
   const farbeTemp = new THREE.Color();
   const matrix = new THREE.Matrix4();
 
@@ -231,6 +235,7 @@ export function erstelleStaedte3d(daten: {
     }
     labelLayer?.remove();
     labelLayer = null;
+    flagMesh = null;
     layout = null;
     signatur = '';
   }
@@ -288,7 +293,21 @@ export function erstelleStaedte3d(daten: {
     // Häuser/Türme, Dächer und Fahnen: je ein InstancedMesh (drei Zeichenaufrufe für alle Städte).
     if (layout.koerper.length > 0) gruppe.add(instanzMesh(layout.koerper, bodyMat, true));
     if (layout.daecher.length > 0) gruppe.add(instanzMesh(layout.daecher, roofMat, true));
-    if (layout.fahnen.length > 0) gruppe.add(instanzMesh(layout.fahnen, flagMat, true));
+    if (layout.fahnen.length > 0) {
+      const mesh = new THREE.InstancedMesh(flagGeo, flagMat, layout.fahnen.length);
+      mesh.frustumCulled = false;
+      for (let i = 0; i < layout.fahnen.length; i++) {
+        const t = layout.fahnen[i];
+        // Geometrie hängt links am Mast (x = 0), daher um die halbe Breite nach links versetzen.
+        matrixSetzen(matrix, t.x - t.w / 2, t.y, t.z, t.w, t.h, 1);
+        mesh.setMatrixAt(i, matrix);
+        mesh.setColorAt(i, farbeTemp.set(t.farbe));
+      }
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      flagMesh = mesh;
+      gruppe.add(mesh);
+    }
 
     if (layout.schatten.length > 0) {
       const shadows = new THREE.InstancedMesh(shadowGeo, shadowMat, layout.schatten.length);
@@ -369,10 +388,20 @@ export function erstelleStaedte3d(daten: {
     }
   }
 
+  function fahnenBewegen(zeit: number): void {
+    if (!flagMesh) return;
+    const attr = flagGeo.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < attr.count; i++) {
+      attr.setZ(i, fahneWelle(attr.getX(i), zeit));
+    }
+    attr.needsUpdate = true;
+  }
+
   function schleife(): void {
     if (!aktiv) return;
     labelBild = requestAnimationFrame(schleife);
     try {
+      fahnenBewegen(performance.now() / 1000);
       beschriftungAktualisieren();
     } catch {
       // Einzelne fehlerhafte Frames dürfen die Schleife nicht beenden.
@@ -395,7 +424,7 @@ export function erstelleStaedte3d(daten: {
     cancelAnimationFrame(labelBild);
     gruppe.removeFromParent();
     bauteileEntfernen();
-    for (const geo of [discGeo, ringGeo, boxGeo, shadowGeo, glowGeo]) geo.dispose();
+    for (const geo of [discGeo, ringGeo, boxGeo, flagGeo, shadowGeo, glowGeo]) geo.dispose();
     for (const mat of [discMat, ringMat, goldMat, bodyMat, roofMat, flagMat, shadowMat, glowMat]) mat.dispose();
   }
 

@@ -24,6 +24,8 @@ export const KAMERA_MIN_HOEHE = 0.5;
 export const KAMERA_EMPFINDLICHKEIT = 0.006;
 /** Sanftes Hinterherziehen: Lerp-Faktor pro Bild bei 60 FPS. */
 export const KAMERA_LERP = 0.12;
+/** Mindestabstand der Kamera zum Blickziel, wenn Häuser oder Türme im Weg stehen (m). */
+export const KAMERA_MINDEST_ABSTAND = 7;
 
 /** Standardabstand je Gerät und Ausrichtung: PC 24 m, Handy quer 28 m, Handy hoch 24 m. */
 export function standardAbstand(breite: number, hoehe: number, mobil: boolean): number {
@@ -219,4 +221,51 @@ export function begrenzeKameraPosition(
     return ergebnis;
   }
   return position;
+}
+
+/** Zieht eine Kameraposition mindestens auf den Mindestabstand vom Ziel hinaus. */
+export function halteMindestAbstand(ziel: Vektor3, position: Vektor3, minAbstand = KAMERA_MINDEST_ABSTAND): Vektor3 {
+  const dx = position.x - ziel.x;
+  const dy = position.y - ziel.y;
+  const dz = position.z - ziel.z;
+  const d = Math.hypot(dx, dy, dz);
+  if (!Number.isFinite(d)) return {x: ziel.x, y: ziel.y + minAbstand, z: ziel.z};
+  if (d >= minAbstand) return position;
+  if (d < 1e-6) return {x: ziel.x, y: ziel.y + minAbstand, z: ziel.z};
+  const f = minAbstand / d;
+  return {x: ziel.x + dx * f, y: ziel.y + dy * f, z: ziel.z + dz * f};
+}
+
+/**
+ * Kamerakollision mit Mindestabstand: steht ein Haus oder Turm im Weg, wird die Kamera
+ * nicht bis an die Figur gezogen, sondern hebt sich bei gleicher Richtung an, bis sie
+ * mindestens KAMERA_MINDEST_ABSTAND entfernt und frei ist.
+ */
+export function halteKameraAbstand(
+  ziel: Vektor3,
+  position: Vektor3,
+  hindernisse: readonly KameraHindernis[],
+  bodenHoehe?: (x: number, z: number) => number,
+  minAbstand = KAMERA_MINDEST_ABSTAND,
+  rand = 0.45,
+): Vektor3 {
+  const begrenzt = begrenzeKameraPosition(ziel, position, hindernisse, bodenHoehe, rand);
+  const abstand = (p: Vektor3): number => Math.hypot(p.x - ziel.x, p.y - ziel.y, p.z - ziel.z);
+  if (abstand(begrenzt) >= minAbstand) return begrenzt;
+  const dx = position.x - ziel.x;
+  const dz = position.z - ziel.z;
+  const hLen = Math.hypot(dx, dz);
+  const yaw = hLen > 1e-4 ? Math.atan2(dx, dz) : 0;
+  // Gleiche Blickrichtung, steilere Neigung: Kamera steigt über das Hindernis.
+  for (let neigung = 0.6; neigung <= 1.45; neigung += 0.12) {
+    const cosN = Math.cos(neigung);
+    const kandidat = {
+      x: ziel.x + Math.sin(yaw) * cosN * minAbstand,
+      y: ziel.y + Math.sin(neigung) * minAbstand,
+      z: ziel.z + Math.cos(yaw) * cosN * minAbstand,
+    };
+    const frei = begrenzeKameraPosition(ziel, kandidat, hindernisse, bodenHoehe, rand);
+    if (abstand(frei) >= minAbstand - 0.01) return frei;
+  }
+  return halteMindestAbstand(ziel, begrenzt, minAbstand);
 }

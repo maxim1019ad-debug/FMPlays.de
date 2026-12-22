@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
+  FAHNE_SEGMENTE,
   HAUPTSTADT_TURM_HOEHE,
+  fahneWelle,
   hauptstadtFlagge,
   hausAnzahl,
   hindernisseAusStaedten,
@@ -56,6 +58,27 @@ test('Städte: Hauptstadt hat hohen Turm und Fahne in Landesfarbe', () => {
   assert.equal(hauptstadtFlagge('FR'), landFarbe('FR'));
   assert.ok(turmAnzahl(10) > turmAnzahl(5));
   assert.equal(turmAnzahl(1), 0);
+});
+
+test('Städte: Fahne wellt leicht und bleibt billig (wenige Eckpunkte)', () => {
+  assert.ok(FAHNE_SEGMENTE >= 3 && FAHNE_SEGMENTE <= 6);
+  assert.equal(fahneWelle(0, 1.7), 0);
+  for (const t of [0, 0.5, 1.3, 4.2]) {
+    for (const u of [0.25, 0.5, 0.75, 1]) {
+      const w = fahneWelle(u, t);
+      assert.ok(Number.isFinite(w) && Math.abs(w) <= 0.18, `Welle zu stark: ${w}`);
+    }
+  }
+  assert.notEqual(fahneWelle(0.6, 0.2), fahneWelle(0.6, 1.1));
+  // Hauptstadt-Turm ist niedriger und schlanker als früher.
+  const hauptstadt = {id: 'h2', name: 'Hauptort', lat: 52.5, lon: 13.4, einwohner: 3_000_000, landId: 'DE', farbe: null, stufe: 8, capital: true};
+  const teile = stadtBauteile(hauptstadt);
+  const turm = teile.find((t) => t.art === 'koerper' && t.dx === 0 && t.dz === 0);
+  assert.ok(turm);
+  assert.ok(turm!.w <= 0.65 && turm!.d <= 0.65, `Turm zu breit: ${turm!.w}`);
+  assert.ok(turmHoehe(8, true) < 8, `Turm zu hoch: ${turmHoehe(8, true)}`);
+  const fahne = teile.find((t) => t.art === 'fahne');
+  assert.ok(fahne && fahne.w <= 1.3 && fahne.h <= 0.8);
 });
 
 test('Städte: Bauteile sind deterministisch', () => {

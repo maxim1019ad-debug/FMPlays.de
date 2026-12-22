@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {EUROPA_MAP} from '../lib/mapData.ts';
 import {
+  LAND_SCHRIFT_FERN_BLASS,
   LAND_SCHRIFT_MAX_HOEHE,
   LAND_SCHRIFT_MAX_BREITE,
   LAND_SCHRIFT_MIN_HOEHE,
+  LAND_SCHRIFT_NAH_WEG,
   landSchriftBreite,
+  landSchriftDarstellung,
   landSchriftHoehe,
   landSchriftSegmente,
   landSchriftText,
@@ -27,14 +30,29 @@ test('Länderschrift: teilt Namen in 3 bis 5 Buchstaben je Schriftzug', () => {
   }
 });
 
-test('Länderschrift: Buchstabenhöhe liegt immer zwischen 8 und 22 m', () => {
-  assert.equal(LAND_SCHRIFT_MIN_HOEHE, 8);
-  assert.equal(LAND_SCHRIFT_MAX_HOEHE, 22);
+test('Länderschrift: Buchstabenhöhe liegt immer zwischen 5 und 13 m', () => {
+  assert.equal(LAND_SCHRIFT_MIN_HOEHE, 5);
+  assert.equal(LAND_SCHRIFT_MAX_HOEHE, 13);
   for (const [bw, bh, len] of [[113, 156, 4], [276, 322, 5], [31, 30, 5], [9, 14, 5], [20, 20, 3]]) {
     const h = landSchriftHoehe(bw, bh, len);
-    assert.ok(h >= 8 && h <= 22, `${bw}x${bh} / ${len}: ${h}`);
+    assert.ok(h >= 5 && h <= 13, `${bw}x${bh} / ${len}: ${h}`);
   }
-  assert.ok(landSchriftBreite(5, 8) <= LAND_SCHRIFT_MAX_BREITE + 0.5);
+  assert.ok(landSchriftBreite(5, 5) <= LAND_SCHRIFT_MAX_BREITE + 0.5);
+});
+
+test('Länderschrift: Schriftgröße und Deckkraft je Kameraabstand', () => {
+  const nah = landSchriftDarstellung(LAND_SCHRIFT_NAH_WEG - 1);
+  assert.equal(nah.sichtbar, false);
+  assert.equal(nah.deckkraft, 0);
+  const mittel = landSchriftDarstellung(90);
+  const fern = landSchriftDarstellung(LAND_SCHRIFT_FERN_BLASS + 200);
+  assert.equal(mittel.sichtbar, true);
+  assert.equal(fern.sichtbar, true);
+  // Fern: blasser und etwas größer, aber nie unsichtbar.
+  assert.ok(fern.deckkraft < mittel.deckkraft);
+  assert.ok(fern.deckkraft > 0.1 && mittel.deckkraft < 0.75);
+  assert.ok(fern.groesse > mittel.groesse && fern.groesse <= 1.15);
+  assert.equal(landSchriftDarstellung(Number.NaN).sichtbar, false);
 });
 
 test('Länderschrift: große Länder haben 2 bis 3 Schriftzüge im eigenen Land', () => {
@@ -51,7 +69,7 @@ test('Länderschrift: große Länder haben 2 bis 3 Schriftzüge im eigenen Land'
     else assert.ok(segmente.length >= 1, `${id}: ${segmente.length}`);
     for (const s of segmente) {
       assert.ok(s.text.length >= 3 && s.text.length <= 5, `${id}: ${s.text}`);
-      assert.ok(s.hoehe >= 8 && s.hoehe <= 22, `${id}: Höhe ${s.hoehe}`);
+      assert.ok(s.hoehe >= 5 && s.hoehe <= 13, `${id}: Höhe ${s.hoehe}`);
       assert.ok(punktImLand(land.path, s.cx, s.cy), `${id}: ${s.text} liegt nicht im Land`);
     }
     if (segmente.length >= 2) {
@@ -68,7 +86,7 @@ test('Länderschrift: alle Schriftzüge liegen im eigenen Land und sind lesbar g
   for (const land of EUROPA_MAP.countries) {
     for (const s of landSchriftSegmente(land.id, land.name, land.path)) {
       anzahl += 1;
-      assert.ok(s.hoehe >= 8 && s.hoehe <= 22, `${land.id}: ${s.hoehe}`);
+      assert.ok(s.hoehe >= 5 && s.hoehe <= 13, `${land.id}: ${s.hoehe}`);
       assert.ok(punktImLand(land.path, s.cx, s.cy), `${land.id}: ${s.text} außerhalb`);
     }
   }

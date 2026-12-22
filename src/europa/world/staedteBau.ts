@@ -57,9 +57,22 @@ export function turmAnzahl(stufe: number): number {
   return Math.min(3, Math.floor((s - 4) / 2));
 }
 
-/** Höhe des Hauptstadt-Turms in Metern (deutlich höher als alle Häuser). */
-export const HAUPTSTADT_TURM_HOEHE = 9;
-export const HAUPTSTADT_TURM_ZUSATZ = 0.45;
+/** Höhe des Hauptstadt-Turms in Metern (etwas niedriger und schlanker als früher). */
+export const HAUPTSTADT_TURM_HOEHE = 6.2;
+export const HAUPTSTADT_TURM_ZUSATZ = 0.3;
+
+/** Eckpunkte der Fahne entlang der Breite (billig: 4 Abschnitte reichen für leichte Wellen). */
+export const FAHNE_SEGMENTE = 4;
+
+/**
+ * Leichte Wellenbewegung der Fahne (reine Logik): u = 0 am Mast, u = 1 an der Spitze.
+ * Gibt den Versatz senkrecht zur Fahne in Metern (bei Fahnenhöhe 1) zurück.
+ */
+export function fahneWelle(u: number, zeit: number, phase = 0): number {
+  const s = Math.min(1, Math.max(0, Number.isFinite(u) ? u : 0));
+  const t = Number.isFinite(zeit) ? zeit : 0;
+  return Math.sin(s * Math.PI * 2 + t * 4.2 + phase) * 0.16 * s;
+}
 
 export function turmHoehe(stufe: number, capital: boolean): number {
   const s = clampGanz(Number.isFinite(stufe) ? stufe : 1, 1, 10);
@@ -158,27 +171,28 @@ export function stadtBauteile(stadt: StadtAnzeige, capital?: boolean): StadtBaut
     teile.push({art: 'dach', dx, dz, y: h, w: 0.96, h: 0.24, d: 0.96, farbe: '#39424e'});
   }
 
-  // Hauptstadt: hoher Turm in der Mitte und Fahne in Landesfarbe obenauf.
+  // Hauptstadt: schlanker Turm in der Mitte und kleinere Fahne in Landesfarbe obenauf.
   if (istHauptstadt) {
     const hoehe = turmHoehe(stufe, true);
-    teile.push({art: 'koerper', dx: 0, dz: 0, y: 0, w: 0.85, h: hoehe, d: 0.85, farbe: '#eef2f6'});
+    teile.push({art: 'koerper', dx: 0, dz: 0, y: 0, w: 0.58, h: hoehe, d: 0.58, farbe: '#eef2f6'});
     // Farbiges Band unter der Turmspitze in Landesfarbe.
-    teile.push({art: 'dach', dx: 0, dz: 0, y: hoehe - 1.5, w: 0.94, h: 0.65, d: 0.94, farbe: hauptstadtFlagge(stadt.landId)});
-    teile.push({art: 'dach', dx: 0, dz: 0, y: hoehe, w: 1.0, h: 0.28, d: 1.0, farbe: '#39424e'});
-    // Große Fahne in Landesfarbe seitlich am Turm, damit man sie aus jeder Blickrichtung sieht.
+    teile.push({art: 'dach', dx: 0, dz: 0, y: hoehe - 1.1, w: 0.66, h: 0.5, d: 0.66, farbe: hauptstadtFlagge(stadt.landId)});
+    teile.push({art: 'dach', dx: 0, dz: 0, y: hoehe, w: 0.72, h: 0.22, d: 0.72, farbe: '#39424e'});
+    // Kleinere Fahne in Landesfarbe seitlich am Turm, damit man sie aus jeder Blickrichtung sieht.
+    const fahneY = Math.max(2.4, hoehe - 2.4);
     teile.push({
       art: 'fahne',
-      dx: 0.8,
+      dx: 0.06 + 1.1 / 2,
       dz: 0,
-      y: Math.max(3, hoehe - 3.4),
-      w: 1.7,
-      h: 1.0,
-      d: 0.12,
+      y: fahneY,
+      w: 1.1,
+      h: 0.68,
+      d: 0.06,
       farbe: hauptstadtFlagge(stadt.landId),
     });
-    teile.push({art: 'dach', dx: 0.06, dz: 0, y: Math.max(3, hoehe - 3.4), w: 0.09, h: 1.0, d: 0.09, farbe: '#f4f6f8'});
+    teile.push({art: 'dach', dx: 0.06, dz: 0, y: fahneY, w: 0.07, h: 0.7, d: 0.07, farbe: '#f4f6f8'});
     // Kurzer Mast mit kleiner Wimpelspitze obenauf.
-    teile.push({art: 'dach', dx: 0, dz: 0, y: hoehe + 0.28, w: 0.08, h: 1.0, d: 0.08, farbe: '#f4f6f8'});
+    teile.push({art: 'dach', dx: 0, dz: 0, y: hoehe + 0.22, w: 0.06, h: 0.8, d: 0.06, farbe: '#f4f6f8'});
   }
 
   return teile;

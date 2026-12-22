@@ -18,8 +18,8 @@ import {
   KAMERA_LERP,
   KAMERA_VORLAUF_HOCH,
   begrenzeAbstand,
-  begrenzeKameraPosition,
   dreheKamera,
+  halteKameraAbstand,
   kameraPositionNah,
   kameraZiel,
   kameraZielVorlauf,
@@ -31,7 +31,7 @@ import {
   type Vektor3,
 } from './kamera';
 import {BAEUME_MOBIL, BAEUME_PC, verteileBaeume} from './baeume';
-import {landSchriftSegmente} from './landnamen';
+import {landSchriftDarstellung, landSchriftSegmente} from './landnamen';
 import {flussBaender, reliefHoehe, verteileRelief, type ReliefPunkt} from './gelaende';
 import {findeSchiffsrouten, schiffPosition} from './schiffe';
 import {lokaleStunde, sonneFuerStunde, wolkenX} from './himmel';
@@ -308,8 +308,16 @@ function baueBaeume(anzahl: number, staedtePunkte: {x: number; z: number}[], lan
   return {staemme: stammMesh, kronen: kronenMesh, anzahl: staemme.length};
 }
 
+interface LandNameEintrag {
+  mesh: THREE.Mesh;
+  mat: THREE.MeshBasicMaterial;
+  x: number;
+  z: number;
+}
+
 interface LandNameTeile {
   gruppe: THREE.Group;
+  eintraege: LandNameEintrag[];
   entsorgen: () => void;
 }
 
@@ -342,13 +350,18 @@ function baueRelief(staedtePunkte: {x: number; z: number}[], land: (x: number, z
   const materialien: THREE.Material[] = [];
 
   if (bergPunkte.length > 0) {
-    const fels = new THREE.ConeGeometry(1, 1, 6);
-    fels.translate(0, 0.5, 0);
-    const schnee = new THREE.ConeGeometry(0.32, 0.32, 6);
-    schnee.translate(0, 0.84, 0);
+    // Einfacher Kegel, oben etwas abgerundet, mit hellem Schnee.
+    const fels = new THREE.ConeGeometry(1, 0.82, 6);
+    fels.translate(0, 0.41, 0);
+    const schnee = new THREE.ConeGeometry(0.36, 0.36, 6);
+    schnee.translate(0, 0.66, 0);
+    const kappe = new THREE.SphereGeometry(0.14, 6, 4);
+    kappe.scale(1, 0.85, 1);
+    kappe.translate(0, 0.9, 0);
     const bergGeo = verschmelzeKronen([
-      {geo: fels, farbe: new THREE.Color('#7b7468')},
-      {geo: schnee, farbe: new THREE.Color('#eef3f8')},
+      {geo: fels, farbe: new THREE.Color('#857e72')},
+      {geo: schnee, farbe: new THREE.Color('#ffffff')},
+      {geo: kappe, farbe: new THREE.Color('#ffffff')},
     ]);
     const bergMat = new THREE.MeshLambertMaterial({vertexColors: true});
     const berge = new THREE.InstancedMesh(bergGeo, bergMat, bergPunkte.length);
@@ -467,7 +480,7 @@ function baueWolken(anzahl: number, halbBreite: number, halbTiefe: number): Wolk
   const texture = erstelleWolkenTextur();
   const geo = new THREE.PlaneGeometry(1, 1);
   geo.rotateX(-Math.PI / 2);
-  const mat = new THREE.MeshBasicMaterial({map: texture, transparent: true, opacity: 0.42, depthWrite: false, fog: false, side: THREE.DoubleSide});
+  const mat = new THREE.MeshBasicMaterial({map: texture, transparent: true, opacity: 0.5, depthWrite: false, fog: false, side: THREE.DoubleSide});
   const rng = mulberry32(20261224);
   const daten: WolkenTeile['daten'] = [];
   for (let i = 0; i < anzahl; i++) {
@@ -475,7 +488,8 @@ function baueWolken(anzahl: number, halbBreite: number, halbTiefe: number): Wolk
     daten.push({
       x0: (rng() * 2 - 1) * halbBreite,
       z: (rng() * 2 - 1) * halbTiefe * 0.9,
-      y: 13 + rng() * 10,
+      // Tiefer als früher, damit die Wolken im Blickfeld liegen und nicht nur über der Kamera schweben.
+      y: 7 + rng() * 5,
       sx,
       sz: sx * (0.5 + rng() * 0.2),
       speed: 0.9 + rng() * 1.4,
@@ -499,8 +513,9 @@ function baueWolken(anzahl: number, halbBreite: number, halbTiefe: number): Wolk
 }
 
 /**
- * Große weiße Länderschrift flach im Boden (Y = 0,08 m), fett mit schwarzer Kontur.
+ * Dünne, leicht durchsichtige Länderschrift flach im Boden (Y = 0,08 m), nur auf Land.
  * Große Länder tragen 2 bis 3 Schriftzüge zu je 3 bis 5 Buchstaben, verteilt im Land.
+ * Deckkraft und Größe hängen vom Kameraabstand ab (im Nahbereich weg, fern blasser).
  */
 function baueLandnamen(): LandNameTeile {
   const gruppe = new THREE.Group();
@@ -508,10 +523,11 @@ function baueLandnamen(): LandNameTeile {
   const materialien: THREE.Material[] = [];
   const geometrien: THREE.BufferGeometry[] = [];
   const texturen: THREE.Texture[] = [];
-  const font = '900 96px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
+  const eintraege: LandNameEintrag[] = [];
+  const font = '600 96px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
   const mess = document.createElement('canvas');
   const mctx = mess.getContext('2d');
-  if (!mctx) return {gruppe, entsorgen(): void {}};
+  if (!mctx) return {gruppe, eintraege, entsorgen(): void {}};
   mctx.font = font;
   const fontPx = 96;
   const ch = fontPx + 48;
@@ -531,8 +547,8 @@ function baueLandnamen(): LandNameTeile {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.lineJoin = 'round';
-      ctx.lineWidth = 16;
-      ctx.strokeStyle = '#000000';
+      ctx.lineWidth = 6;
+      ctx.strokeStyle = 'rgba(20, 28, 38, 0.55)';
       ctx.strokeText(text, cw / 2, ch / 2 + 2);
       ctx.fillStyle = '#ffffff';
       ctx.fillText(text, cw / 2, ch / 2 + 2);
@@ -546,7 +562,7 @@ function baueLandnamen(): LandNameTeile {
       const mat = new THREE.MeshBasicMaterial({
         map: textur,
         transparent: true,
-        opacity: 0.95,
+        opacity: 0.5,
         depthWrite: false,
         toneMapped: false,
       });
@@ -556,6 +572,7 @@ function baueLandnamen(): LandNameTeile {
       mesh.position.set(pos.x, 0.08 + (i % 3) * 0.004, pos.z);
       mesh.renderOrder = 1;
       gruppe.add(mesh);
+      eintraege.push({mesh, mat, x: pos.x, z: pos.z});
       geometrien.push(geo);
       materialien.push(mat);
       texturen.push(textur);
@@ -563,6 +580,7 @@ function baueLandnamen(): LandNameTeile {
   }
   return {
     gruppe,
+    eintraege,
     entsorgen(): void {
       for (const g of geometrien) g.dispose();
       for (const m of materialien) m.dispose();
@@ -709,7 +727,7 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
   );
   scene.add(schiffe.mesh);
 
-  const wolken = baueWolken(mobil ? 9 : 14, masse.halbBreite, masse.halbTiefe);
+  const wolken = baueWolken(mobil ? 40 : 56, masse.halbBreite, masse.halbTiefe);
   scene.add(wolken.mesh);
 
   // --- Figur ----------------------------------------------------------------
@@ -850,6 +868,21 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
       schiffe.mesh.instanceMatrix.needsUpdate = true;
     }
 
+    // Länderschrift: im Nahbereich weg, fern blasser und etwas größer.
+    if (landnamen.eintraege.length > 0) {
+      const camX = camera.position.x;
+      const camY = camera.position.y;
+      const camZ = camera.position.z;
+      for (const e of landnamen.eintraege) {
+        const abstand = Math.hypot(camX - e.x, camY - 0.08, camZ - e.z);
+        const d = landSchriftDarstellung(abstand);
+        if (e.mesh.visible !== d.sichtbar) e.mesh.visible = d.sichtbar;
+        if (!d.sichtbar) continue;
+        if (Math.abs(e.mat.opacity - d.deckkraft) > 0.01) e.mat.opacity = d.deckkraft;
+        if (Math.abs(e.mesh.scale.x - d.groesse) > 0.005) e.mesh.scale.setScalar(d.groesse);
+      }
+    }
+
     // Wolken ziehen langsam nach Osten.
     if (wolken.daten.length > 0) {
       for (let i = 0; i < wolken.daten.length; i++) {
@@ -901,20 +934,21 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
     // Kameraposition mit Nah-Zoom und Kollision gegen Berge, Häuser und Boden.
     const roh = kameraPositionNah(zielGeglaettet, kameraZustand);
     const nahe = naheHindernisse(zielGeglaettet, roh);
-    const sicher = begrenzeKameraPosition(zielGeglaettet, roh, nahe, bodenHoehe);
+    // Mindestabstand halten: bei Hindernis hebt sich die Kamera an, statt an der Figur zu kleben.
+    const sicher = halteKameraAbstand(zielGeglaettet, roh, nahe, bodenHoehe);
     if (!kameraSicher) {
       kameraSicher = sicher;
     } else {
-      // Hindernis: sofort heran, danach langsam wieder heraus (kein Ruckeln).
+      // Sanft nachziehen: etwas schneller heran, langsamer wieder heraus, nie unter den Mindestabstand.
       const dIst = Math.hypot(kameraSicher.x - zielGeglaettet.x, kameraSicher.y - zielGeglaettet.y, kameraSicher.z - zielGeglaettet.z);
       const dSoll = Math.hypot(sicher.x - zielGeglaettet.x, sicher.y - zielGeglaettet.y, sicher.z - zielGeglaettet.z);
-      const f = dSoll <= dIst ? 1 : 1 - Math.pow(0.86, Math.min(2.5, dt * 60));
+      const f = 1 - Math.pow(dSoll <= dIst ? 0.55 : 0.86, Math.min(2.5, dt * 60));
       kameraSicher = {
         x: kameraSicher.x + (sicher.x - kameraSicher.x) * f,
         y: kameraSicher.y + (sicher.y - kameraSicher.y) * f,
         z: kameraSicher.z + (sicher.z - kameraSicher.z) * f,
       };
-      kameraSicher = begrenzeKameraPosition(zielGeglaettet, kameraSicher, nahe, bodenHoehe);
+      kameraSicher = halteKameraAbstand(zielGeglaettet, kameraSicher, nahe, bodenHoehe);
     }
     camera.position.set(kameraSicher.x, kameraSicher.y, kameraSicher.z);
     camera.lookAt(zielGeglaettet.x, zielGeglaettet.y, zielGeglaettet.z);
@@ -982,7 +1016,7 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
       zielGeglaettet = zielFuerKamera();
       kameraSicher = null;
       const roh = kameraPositionNah(zielGeglaettet, kameraZustand);
-      const cam = begrenzeKameraPosition(zielGeglaettet, roh, naheHindernisse(zielGeglaettet, roh), bodenHoehe);
+      const cam = halteKameraAbstand(zielGeglaettet, roh, naheHindernisse(zielGeglaettet, roh), bodenHoehe);
       camera.position.set(cam.x, cam.y, cam.z);
       camera.lookAt(zielGeglaettet.x, zielGeglaettet.y, zielGeglaettet.z);
     },

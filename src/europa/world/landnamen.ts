@@ -5,12 +5,41 @@
 import {EUROPA_MAP} from '../lib/mapData';
 import {WELT_SKALA, landFlaeche, type LandFlaeche} from './welt';
 
-/** Kleinste Buchstabenhöhe der Länderschrift (m). */
-export const LAND_SCHRIFT_MIN_HOEHE = 8;
+/** Kleinste Buchstabenhöhe der Länderschrift (m), dünn und dezent. */
+export const LAND_SCHRIFT_MIN_HOEHE = 5;
 /** Größte Buchstabenhöhe der Länderschrift (m). */
-export const LAND_SCHRIFT_MAX_HOEHE = 22;
+export const LAND_SCHRIFT_MAX_HOEHE = 13;
 /** Größte Breite eines Schriftzugs (m), damit ein Schriftzug in den Blick passt. */
-export const LAND_SCHRIFT_MAX_BREITE = 44;
+export const LAND_SCHRIFT_MAX_BREITE = 30;
+
+/** Bis zu diesem Kameraabstand (m) ist die Schrift im Nahbereich ganz weg. */
+export const LAND_SCHRIFT_NAH_WEG = 30;
+/** Ab diesem Kameraabstand (m) ist die Schrift am blassesten. */
+export const LAND_SCHRIFT_FERN_BLASS = 220;
+
+export interface LandSchriftDarstellung {
+  sichtbar: boolean;
+  /** Deckkraft 0 bis 1. */
+  deckkraft: number;
+  /** Größenfaktor der Schrift (0,85 bis 1,1). */
+  groesse: number;
+}
+
+/**
+ * Schriftgröße und Deckkraft je Kameraabstand (reine Logik): im Nahbereich weg,
+ * bei weiter Sicht etwas größer und deutlich blasser, nie ganz unsichtbar.
+ */
+export function landSchriftDarstellung(abstand: number): LandSchriftDarstellung {
+  if (!Number.isFinite(abstand) || abstand <= LAND_SCHRIFT_NAH_WEG) {
+    return {sichtbar: false, deckkraft: 0, groesse: 0.85};
+  }
+  const t = Math.min(1, Math.max(0, (abstand - LAND_SCHRIFT_NAH_WEG) / (LAND_SCHRIFT_FERN_BLASS - LAND_SCHRIFT_NAH_WEG)));
+  return {
+    sichtbar: true,
+    deckkraft: 0.58 - 0.36 * t,
+    groesse: 0.85 + 0.25 * t,
+  };
+}
 
 /** Zeichenbreite je Meter Buchstabenhöhe (fette Schrift) plus Rand links/rechts. */
 const ZEICHEN_BREITE = 0.92;
@@ -28,7 +57,7 @@ export interface LandSchriftSegment {
   /** Mitte des Schriftzugs in Karten-Einheiten (x = (lon - lonMin) * k, y = latMax - lat). */
   cx: number;
   cy: number;
-  /** Buchstabenhöhe in Metern (8 bis 22). */
+  /** Buchstabenhöhe in Metern (5 bis 13). */
   hoehe: number;
   /** Geschätzte Breite des Schriftzugs in Metern. */
   breite: number;
@@ -59,7 +88,7 @@ export function teileLandname(text: string): string[] {
   return out;
 }
 
-/** Buchstabenhöhe in Metern: größer bei kurzen Schriftzügen, immer 8 bis 22 m. */
+/** Buchstabenhöhe in Metern: größer bei kurzen Schriftzügen, immer 5 bis 13 m. */
 export function landSchriftHoehe(bboxBreiteM: number, bboxHoeheM: number, textLaenge: number): number {
   const faktor = Math.max(1, textLaenge) * ZEICHEN_BREITE + RAND_BREITE;
   const h = Math.min(bboxBreiteM / faktor, bboxHoeheM * 0.45, LAND_SCHRIFT_MAX_BREITE / faktor);
