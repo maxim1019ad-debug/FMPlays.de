@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {JOYSTICK_RADIUS, JOYSTICK_TOTZONE, joystickVektor, joystickWinkelGrad} from '../world/eingabe';
+import {JOYSTICK_RADIUS, JOYSTICK_TOTZONE, istJoystickZone, joystickVektor, joystickWinkelGrad} from '../world/eingabe';
 
 describe('Joystick', () => {
   it('bleibt in der Totzone still', () => {
@@ -40,5 +40,19 @@ describe('Joystick', () => {
     expect(joystickWinkelGrad(joystickVektor(JOYSTICK_RADIUS, 0))).toBeCloseTo(90, 5);
     expect(Math.abs(joystickWinkelGrad(joystickVektor(0, JOYSTICK_RADIUS)))).toBeCloseTo(180, 5);
     expect(joystickWinkelGrad({x: 0, y: 0, laenge: 0})).toBe(0);
+  });
+
+  it('Joystick-Zone: links unten am Handy, nicht rechts und nicht oben', () => {
+    // Hochformat 390 x 844: links unten frei, rechts und oben Kamera.
+    expect(istJoystickZone(80, 700, 390, 844)).toBe(true);
+    expect(istJoystickZone(160, 420, 390, 844)).toBe(true);
+    expect(istJoystickZone(280, 700, 390, 844)).toBe(false);
+    expect(istJoystickZone(80, 200, 390, 844)).toBe(false);
+    // Querformat 844 x 390: linke untere Ecke ja, rechte Hälfte nein.
+    expect(istJoystickZone(90, 330, 844, 390)).toBe(true);
+    expect(istJoystickZone(500, 330, 844, 390)).toBe(false);
+    expect(istJoystickZone(90, 90, 844, 390)).toBe(false);
+    expect(istJoystickZone(Number.NaN, 300, 390, 844)).toBe(false);
+    expect(istJoystickZone(10, 10, 0, 0)).toBe(false);
   });
 });

@@ -4909,3 +4909,218 @@ body {
   background: rgba(58, 16, 16, 0.55);
   color: #ffd4d4;
 }
+
+/* ==========================================================================
+   v3.8: Handy-Steuerung mit Joystick links unten, schmale Seiten-Leisten, Aktionsmenü Plattform
+   ========================================================================== */
+
+/* 3D-Welt und App füllen den echten sichtbaren Bereich (Adressleiste ein/aus, Drehen). */
+.ek-app {
+  height: 100vh;
+  height: 100dvh;
+}
+
+.ek-walk,
+.ek-walk canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.ek-walk canvas {
+  display: block;
+}
+
+/* Leisten: schmal, halbtransparent, kleiner Abstand zum Rand, unter der Notch. */
+.ek-rail {
+  top: calc(var(--ek-topbar-h, 88px) + 6px);
+  gap: 5px;
+}
+
+.ek-rail--left {
+  left: max(8px, env(safe-area-inset-left));
+}
+
+.ek-rail--right {
+  right: max(8px, env(safe-area-inset-right));
+}
+
+.ek-rail-btn {
+  width: 42px;
+  height: 42px;
+  background: rgba(14, 17, 22, 0.56);
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+
+.ek-rail-btn svg {
+  width: 19px;
+  height: 19px;
+}
+
+.ek-map--walk .ek-rail-btn--game {
+  background: rgba(14, 17, 22, 0.56);
+}
+
+.ek-rail-btn.is-active,
+.ek-rail-btn[aria-expanded='true'],
+.ek-rail-btn[aria-pressed='true'] {
+  background: rgba(34, 29, 12, 0.78);
+}
+
+/* Handy quer: zwei schmale Spalten mit 40-px-Knöpfen, Panels bleiben zwischen den Leisten. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .ek-rail {
+    top: calc(var(--ek-topbar-h, 76px) + 4px);
+    grid-template-columns: repeat(2, 40px);
+    gap: 4px;
+  }
+
+  .ek-rail-btn {
+    width: 40px;
+    height: 40px;
+  }
+
+  .ek-rail-btn svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .ek-land-aktion {
+    right: max(102px, calc(env(safe-area-inset-right) + 94px));
+    width: min(300px, calc(100vw - 172px));
+    top: calc(var(--ek-topbar-h, 76px) + 8px);
+    max-height: calc(100vh - var(--ek-topbar-h, 76px) - 20px);
+  }
+}
+
+@media (min-width: 600px) {
+  .ek-sheet {
+    left: 104px;
+    right: 104px;
+  }
+}
+
+/* Kleines Aktionsmenü für ein angetipptes Land (3D-Welt). */
+.ek-land-aktion {
+  position: absolute;
+  z-index: 17;
+  right: max(60px, calc(env(safe-area-inset-right) + 52px));
+  top: calc(var(--ek-topbar-h, 88px) + 10px);
+  width: min(300px, calc(100vw - 128px));
+  max-height: calc(100vh - var(--ek-topbar-h, 88px) - 26px);
+  display: flex;
+  justify-content: flex-end;
+  pointer-events: none;
+}
+
+.ek-land-aktion[hidden] {
+  display: none;
+}
+
+.ek-land-card {
+  pointer-events: auto;
+  width: 100%;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 16px;
+  border: 1px solid var(--ek-border);
+  background: rgba(9, 15, 30, 0.94);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.5);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.ek-land-aktion .ek-sheet-head {
+  padding: 6px 8px 6px 12px;
+}
+
+.ek-land-aktion .ek-sheet-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 16px;
+  min-width: 0;
+}
+
+.ek-land-aktion .ek-sheet-title .ek-flag {
+  min-width: 30px;
+  width: 30px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 18px;
+  overflow: hidden;
+}
+
+.ek-land-aktion .ek-sheet-title .ek-flag-img {
+  width: 28px;
+}
+
+.ek-land-aktion .ek-sheet-body {
+  gap: 6px;
+  padding: 8px 10px 10px;
+}
+
+.ek-land-aktion .ek-sheet-btn {
+  min-height: 44px;
+  font-size: 12.5px;
+  padding: 7px 10px;
+}
+
+.ek-land-status {
+  line-height: 1.35;
+}
+
+@media (max-height: 480px) and (orientation: landscape) {
+  .ek-land-aktion {
+    right: max(102px, calc(env(safe-area-inset-right) + 94px));
+    width: min(300px, calc(100vw - 172px));
+    top: calc(var(--ek-topbar-h, 76px) + 8px);
+    max-height: calc(100vh - var(--ek-topbar-h, 76px) - 20px);
+  }
+}
+
+/* v3.8 Nachschlag: Leisten beginnen unter der News-Zeile, Kopfzeilen-Knöpfe ganz im Bild,
+   Tutorial-Leiste im Laufmodus oben zwischen den Leisten (nicht über Joystick/Sprungknopf). */
+.ek-rail {
+  top: calc(var(--ek-topbar-h, 88px) + 14px);
+}
+
+@media (max-width: 600px) {
+  .ek-top-ic,
+  .ek-toggle-btn {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+.ek-map--walk .ek-tutorial {
+  top: calc(var(--ek-topbar-h, 88px) + 10px);
+  bottom: auto;
+  left: 58px;
+  right: 58px;
+  max-width: none;
+}
+
+@media (max-height: 480px) and (orientation: landscape) {
+  .ek-rail {
+    top: calc(var(--ek-topbar-h, 76px) + 8px);
+  }
+
+  .ek-map--walk .ek-tutorial {
+    top: calc(var(--ek-topbar-h, 76px) + 6px);
+    left: 104px;
+    right: 104px;
+  }
+}
+
+/* Kopfzeilen-Knöpfe (Zurück, Pause, Zoom) bleiben ganz im Bild (nicht 1 px oben abgeschnitten). */
+.ek-topline .ek-top-ic,
+.ek-topline .ek-zoom .ek-round-btn {
+  width: 40px;
+  height: 40px;
+}

@@ -1,10 +1,16 @@
-// Eingabe für die 3D-Laufwelt von "Europa-Krone": Tastatur, Joystick, Sprungknopf, Kamera-Ziehen.
+// Eingabe für die 3D-Laufwelt von "Europa-Krone": Tastatur, Handy-Joystick (Daumen links unten),
+// Sprungknopf und Kamera-Ziehen (Touch rechts, Maus rechts). Mehrere Finger gleichzeitig
+// werden über Pointer-IDs getrennt: ein Daumen joystickt links unten, der andere dreht rechts.
 // Die reinen Rechenfunktionen stehen oben und sind ohne Browser testbar.
 
-/** Joystick-Radius in Pixeln (Ring 110 x 110). */
-export const JOYSTICK_RADIUS = 55;
+/** Joystick-Radius in Pixeln (Ring 120 x 120, Auslenkung bis 56 px). */
+export const JOYSTICK_RADIUS = 56;
 /** Totzone des Joysticks (Anteil des Radius). */
 export const JOYSTICK_TOTZONE = 0.12;
+/** Anteil der Bildschirmbreite links, in dem der Joystick startet (linke Daumenseite). */
+export const JOYSTICK_ZONE_BREITE = 0.45;
+/** Anteil der Bildschirmhöhe, ab dem der Joystick startet (unteres Daumenfeld). */
+export const JOYSTICK_ZONE_OBEN = 0.42;
 
 export interface JoystickWert {
   /** -1 links bis +1 rechts. */
@@ -39,21 +45,29 @@ export function joystickWinkelGrad(wert: JoystickWert): number {
   return (Math.atan2(wert.x, wert.y) * 180) / Math.PI;
 }
 
+/** Startet ein Touch links unten den Joystick? (x/y in Pixeln relativ zum Spielfeld.) */
+export function istJoystickZone(x: number, y: number, breite: number, hoehe: number): boolean {
+  if (!(breite > 0) || !(hoehe > 0)) return false;
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  return x >= 0 && x <= breite * JOYSTICK_ZONE_BREITE && y >= hoehe * JOYSTICK_ZONE_OBEN && y <= hoehe;
+}
+
 export interface EingabeOptionen {
   /** Container, in dem die Figur läuft (Canvas + Bedienelemente). */
   container: HTMLElement;
-  /** Zeigt Joystick und Sprungknopf immer an (z. B. für Tests). */
+  /** Zeigt Sprungknopf und Touch-Bedienung immer an (z. B. für Tests). */
   immerTouchBedienung?: boolean;
   onKameraZiehen?: (dx: number, dy: number) => void;
   onRad?: (deltaY: number) => void;
 }
 
 const STIL = `
-.ekw-touch { position: absolute; inset: 0; pointer-events: none; z-index: 5; user-select: none; -webkit-user-select: none; }
-.ekw-joystick { position: absolute; left: max(18px, env(safe-area-inset-left)); bottom: max(22px, env(safe-area-inset-bottom)); width: 110px; height: 110px; border-radius: 50%; background: rgba(0, 0, 0, 0.34); border: 2px solid rgba(255, 255, 255, 0.38); pointer-events: auto; touch-action: none; }
-.ekw-joystick-knopf { position: absolute; left: 50%; top: 50%; width: 46px; height: 46px; margin: -23px 0 0 -23px; border-radius: 50%; background: rgba(255, 255, 255, 0.78); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); pointer-events: none; will-change: transform; }
-.ekw-sprung { position: absolute; right: max(20px, env(safe-area-inset-right)); bottom: max(34px, env(safe-area-inset-bottom)); width: 74px; height: 74px; border-radius: 50%; background: rgba(14, 17, 22, 0.84); border: 2.5px solid rgba(255, 255, 255, 0.45); color: #ffffff; font: 700 30px/1 system-ui, sans-serif; pointer-events: auto; touch-action: none; display: flex; align-items: center; justify-content: center; padding: 0; transition: transform 0.08s ease; }
-.ekw-sprung:active, .ekw-sprung.is-active { transform: scale(0.92); }
+.ekw-touch { position: absolute; inset: 0; pointer-events: none; z-index: 5; user-select: none; -webkit-user-select: none; touch-action: none; }
+.ekw-joystick { position: absolute; left: 0; top: 0; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, 0.10) 0%, rgba(0, 0, 0, 0.16) 70%, rgba(0, 0, 0, 0.22) 100%); border: 2px solid rgba(255, 255, 255, 0.34); opacity: 0; transition: opacity 0.12s ease; pointer-events: none; will-change: transform; }
+.ekw-joystick.is-active { opacity: 1; }
+.ekw-joystick-knopf { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; background: rgba(255, 255, 255, 0.62); border: 2px solid rgba(255, 255, 255, 0.55); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); pointer-events: none; will-change: transform; }
+.ekw-sprung { position: absolute; right: max(12px, env(safe-area-inset-right)); bottom: max(16px, calc(14px + env(safe-area-inset-bottom))); width: 62px; height: 62px; border-radius: 50%; background: rgba(14, 17, 22, 0.55); border: 2px solid rgba(255, 255, 255, 0.42); color: #ffffff; font: 700 26px/1 system-ui, sans-serif; pointer-events: auto; touch-action: none; display: flex; align-items: center; justify-content: center; padding: 0; transition: transform 0.08s ease; -webkit-tap-highlight-color: transparent; }
+.ekw-sprung:active, .ekw-sprung.is-active { transform: scale(0.92); background: rgba(14, 17, 22, 0.72); }
 .ekw-touch[hidden] { display: none; }
 `;
 
@@ -90,10 +104,11 @@ export class Eingabe {
     this.overlay.className = 'ekw-touch';
     this.overlay.dataset.ekw = 'touch';
 
+    // Unsichtbarer Joystick: erscheint erst, wo der Daumen links unten aufsetzt.
     this.joystick = document.createElement('div');
     this.joystick.className = 'ekw-joystick';
     this.joystick.dataset.ekw = 'joystick';
-    this.joystick.setAttribute('aria-label', 'Joystick zum Laufen');
+    this.joystick.setAttribute('aria-hidden', 'true');
     this.knopf = document.createElement('div');
     this.knopf.className = 'ekw-joystick-knopf';
     this.joystick.appendChild(this.knopf);
@@ -119,6 +134,7 @@ export class Eingabe {
     this.container.addEventListener('wheel', this.onWheel, {passive: false});
     // Scrollen und Zoom-Gesten auf dem Spielfeld verhindern (v. a. iOS).
     this.container.addEventListener('touchmove', this.onTouchMove, {passive: false});
+    this.container.addEventListener('touchstart', this.onTouchStart, {passive: false});
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
@@ -162,6 +178,7 @@ export class Eingabe {
     this.container.removeEventListener('contextmenu', this.onContextMenu);
     this.container.removeEventListener('wheel', this.onWheel);
     this.container.removeEventListener('touchmove', this.onTouchMove);
+    this.container.removeEventListener('touchstart', this.onTouchStart);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
@@ -175,7 +192,15 @@ export class Eingabe {
   };
 
   private onTouchMove = (e: TouchEvent): void => {
+    // Kein Scrollen, kein Gummiband, kein Zoomen auf dem Spielfeld.
+    if (this.overlay.hidden) return;
     e.preventDefault();
+  };
+
+  private onTouchStart = (e: TouchEvent): void => {
+    // Mehrere Finger gleichzeitig erlauben, aber die Seite selbst nicht scrollen lassen.
+    if (this.overlay.hidden) return;
+    if (e.cancelable) e.preventDefault();
   };
 
   private onWheel = (e: WheelEvent): void => {
@@ -202,33 +227,17 @@ export class Eingabe {
 
   private onBlur = (): void => {
     this.tasten.clear();
-    this.setzeJoystick(0, 0, null);
+    this.beendeJoystick();
     this.kameraPointer.clear();
   };
 
   private onPointerDown = (e: PointerEvent): void => {
-    if (e.pointerType === 'touch' && !this.touchSichtbar) this.zeigeTouchBedienung(true);
     const ziel = e.target as Element | null;
-    const rolle = ziel?.closest?.('[data-ekw]')?.getAttribute('data-ekw');
+    // Knöpfe, Panels und Leisten bedienen sich selbst; dort startet kein Joystick und kein Ziehen.
+    if (ziel?.closest?.('button, a, input, textarea, select, label, .ek-rail, .ek-topbar, .ek-info, .ek-sheet, .ek-land-aktion, [data-ek-ui]')) return;
 
-    if (rolle === 'joystick') {
-      e.preventDefault();
-      this.joystickPointer = e.pointerId;
-      const rect = this.joystick.getBoundingClientRect();
-      // Knopf springt dorthin, wo der Finger aufgelegt hat, wenn innerhalb des Joysticks.
-      const relX = e.clientX - (rect.left + rect.width / 2);
-      const relY = e.clientY - (rect.top + rect.height / 2);
-      const maxR = rect.width / 2;
-      const abstand = Math.hypot(relX, relY);
-      if (abstand > maxR * 0.9) {
-        this.joystickMitte = {x: e.clientX, y: e.clientY};
-      } else {
-        this.joystickMitte = {x: rect.left + rect.width / 2, y: rect.top + rect.height / 2};
-      }
-      this.fangePointer(e);
-      this.setzeJoystick(e.clientX - this.joystickMitte.x, e.clientY - this.joystickMitte.y, this.joystickPointer);
-      return;
-    }
+    if (e.pointerType === 'touch' && !this.touchSichtbar) this.zeigeTouchBedienung(true);
+    const rolle = ziel?.closest?.('[data-ekw]')?.getAttribute('data-ekw');
 
     if (rolle === 'sprung') {
       e.preventDefault();
@@ -239,9 +248,33 @@ export class Eingabe {
     }
 
     if (e.pointerType === 'mouse') {
+      // Maus am PC: rechte Taste zieht die Kamera wie bisher, linke Taste bleibt fürs Antippen frei.
       if (e.button !== 2) return;
+      e.preventDefault();
+      this.fangePointer(e);
+      this.kameraPointer.set(e.pointerId, {x: e.clientX, y: e.clientY});
+      return;
     }
-    // Freie Fläche: Kamera drehen (Finger oder rechte Maustaste).
+
+    // Touch/Pen: links unten startet der Joystick genau dort, wo der Daumen aufsetzt.
+    if (this.joystickPointer === null) {
+      const rect = this.container.getBoundingClientRect();
+      const lx = e.clientX - rect.left;
+      const ly = e.clientY - rect.top;
+      if (istJoystickZone(lx, ly, rect.width, rect.height)) {
+        e.preventDefault();
+        this.joystickPointer = e.pointerId;
+        this.joystickMitte = {x: e.clientX, y: e.clientY};
+        this.joystick.style.left = `${lx.toFixed(1)}px`;
+        this.joystick.style.top = `${ly.toFixed(1)}px`;
+        this.joystick.classList.add('is-active');
+        this.fangePointer(e);
+        this.setzeJoystick(0, 0, this.joystickPointer);
+        return;
+      }
+    }
+
+    // Freie Fläche rechts (oder oben): Kamera drehen.
     e.preventDefault();
     this.fangePointer(e);
     this.kameraPointer.set(e.pointerId, {x: e.clientX, y: e.clientY});
@@ -265,7 +298,7 @@ export class Eingabe {
   private onPointerUp = (e: PointerEvent): void => {
     this.sprungKnopf.classList.remove('is-active');
     if (e.pointerId === this.joystickPointer) {
-      this.setzeJoystick(0, 0, null);
+      this.beendeJoystick();
       return;
     }
     this.kameraPointer.delete(e.pointerId);
@@ -279,11 +312,17 @@ export class Eingabe {
     }
   }
 
+  private beendeJoystick(): void {
+    this.joystickPointer = null;
+    this.joystickWert = {x: 0, y: 0, laenge: 0};
+    this.knopf.style.transform = 'translate(0px, 0px)';
+    this.joystick.classList.remove('is-active');
+  }
+
   private setzeJoystick(dx: number, dy: number, pointerId: number | null): void {
     this.joystickPointer = pointerId;
     if (pointerId === null) {
-      this.joystickWert = {x: 0, y: 0, laenge: 0};
-      this.knopf.style.transform = 'translate(0px, 0px)';
+      this.beendeJoystick();
       return;
     }
     this.joystickWert = joystickVektor(dx, dy, JOYSTICK_RADIUS, JOYSTICK_TOTZONE);
@@ -300,5 +339,5 @@ const BEWEGUNGS_TASTEN = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'Ar
 function istTouchGeraet(): boolean {
   if (typeof window === 'undefined') return false;
   const grob = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
-  return grob || 'ontouchstart' in window;
+  return grob || 'ontouchstart' in window || (navigator.maxTouchPoints ?? 0) > 0;
 }
