@@ -1,0 +1,165 @@
+/* Europa-Krone v2.5: Hinweis-Leiste unten (Einstieg und Tipps) + Pfeil.
+   Liegt ueber der Karte, unter den Panels (z-index 4 < Info 5 < Sheets 16)
+   und haelt Abstand zu den runden Knoepfen links und rechts. */
+
+.ek-tutorial {
+  position: absolute;
+  left: max(64px, env(safe-area-inset-left));
+  right: max(64px, env(safe-area-inset-right));
+  bottom: calc(10px + var(--ek-safe-bottom));
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+  padding: 8px 10px 8px 14px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 212, 92, 0.5);
+  background: rgba(9, 15, 30, 0.95);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  pointer-events: none;
+}
+
+.ek-tutorial[hidden],
+.ek-tut-pfeil[hidden],
+.ek-tut-skip[hidden] {
+  display: none;
+}
+
+.ek-tut-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ek-tut-zaehler {
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ek-gold);
+}
+
+.ek-tut-text {
+  font-size: 14px;
+  line-height: 1.35;
+  color: var(--ek-text);
+  overflow-wrap: anywhere;
+}
+
+.ek-tut-skip {
+  flex: 0 0 auto;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--ek-border);
+  background: rgba(148, 180, 255, 0.12);
+  color: var(--ek-text);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  cursor: pointer;
+  pointer-events: auto;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-tut-skip:active {
+  background: rgba(148, 180, 255, 0.24);
+}
+
+.ek-tut-skip:focus-visible {
+  outline: 3px solid var(--ek-gold);
+  outline-offset: 2px;
+}
+
+/* Kleiner Pfeil, zeigt von oben auf das Ziel (Stadt oder Knopf).
+   Darf ueber dem Panel liegen, damit er auf Knoepfe im Panel zeigen kann. */
+.ek-tut-pfeil {
+  position: absolute;
+  z-index: 8;
+  width: 40px;
+  height: 40px;
+  transform: translate(-50%, -100%);
+  pointer-events: none;
+  filter: drop-shadow(0 3px 6px rgba(0, 0, 0, 0.6));
+}
+
+.ek-tut-pfeil svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  animation: ek-tut-wippen 0.8s ease-in-out infinite alternate;
+}
+
+.ek-tut-pfeil path {
+  fill: var(--ek-gold);
+  stroke: #1b1300;
+  stroke-width: 2.5;
+  stroke-linejoin: round;
+}
+
+@keyframes ek-tut-wippen {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-7px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ek-tut-pfeil svg {
+    animation: none;
+  }
+}
+
+/* Das untere Info-/Stadtpanel rueckt ueber die Leiste, damit nichts verdeckt wird. */
+.ek-map--tut .ek-info {
+  bottom: calc(10px + var(--ek-safe-bottom) + var(--ek-tut-h, 76px) + 8px);
+}
+
+.ek-map--tut .ek-info--game {
+  max-height: min(56vh, 460px, calc(100vh - var(--ek-topbar-h, 88px) - 328px - var(--ek-tut-h, 0px)));
+}
+
+/* Schmale Handys: Leiste bleibt zwischen den runden Knoepfen (44 px + Rand). */
+@media (max-width: 420px) {
+  .ek-tutorial {
+    left: max(60px, env(safe-area-inset-left));
+    right: max(60px, env(safe-area-inset-right));
+    gap: 8px;
+    padding: 8px 8px 8px 12px;
+  }
+
+  .ek-tut-text {
+    font-size: 13px;
+  }
+
+  .ek-tut-skip {
+    padding: 0 10px;
+    font-size: 12px;
+  }
+}
+
+/* Handy quer: schmale Raender, Leiste ueber dem Panel. */
+@media (max-height: 480px) and (orientation: landscape) {
+  .ek-tutorial {
+    left: max(58px, env(safe-area-inset-left));
+    right: max(58px, env(safe-area-inset-right));
+  }
+
+  .ek-map--tut .ek-info {
+    bottom: calc(8px + var(--ek-safe-bottom) + var(--ek-tut-h, 60px) + 6px);
+  }
+
+  .ek-map--tut .ek-info--game {
+    max-height: min(56vh, calc(100vh - var(--ek-topbar-h, 76px) - var(--ek-tut-h, 0px) - 24px));
+  }
+}

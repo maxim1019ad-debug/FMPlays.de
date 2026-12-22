@@ -117,6 +117,21 @@ import {lonLatZuWelt, type StadtAnzeige} from './world/staedteMathe';
 import {hindernisseAusStaedten} from './world/staedteBau';
 import {erstelleStaedte3d, type Staedte3d} from './world/staedte3d';
 import {starteMehrspielerUi} from './mp/ui/index.ts';
+import {TutorialAnzeige} from './tutorial/anzeige';
+import {
+  TUTORIAL_SCHRITT_GESAMT,
+  fertigerStand,
+  type TutorialStand,
+} from './tutorial/stand';
+import {
+  starteTutorial,
+  tutorialFortschritt,
+  tutorialNeuStarten,
+  tutorialSchrittText,
+  tutorialStadtGetippt,
+  tutorialUeberspringen,
+} from './tutorial/schritte';
+import {tippFuerTag, tippsAktualisieren} from './tutorial/tipps';
 import {
   audioLageSetzen,
   ergebnisMusikSpielen,
@@ -440,6 +455,9 @@ let savedGameInfo: SpielstandInfo | null = null;
 /** Verlauf der laufenden Partie (Punkt alle 5 Spieltage) und der Verlauf aus dem Spielstand. */
 let verlauf: VerlaufPunkt[] = [];
 let savedVerlauf: VerlaufPunkt[] = [];
+/** Einstieg (Tutorial) der laufenden Partie und aus dem gespeicherten Spielstand. */
+let tutorial: TutorialStand | null = null;
+let savedTutorial: TutorialStand | null = null;
 /** Hilfe-Fenster offen (erster Start oder "?"-Knopf). */
 let hilfeOffen = false;
 let humanNationId: string | null = null;
@@ -531,6 +549,17 @@ function merkeKartenTempo(ms: number): void {
   },
 };
 
+// Hinweis-Leiste unten und Pfeil (Einstieg und Tipps).
+const tutorialAnzeige = new TutorialAnzeige({
+  map: mapSection,
+  onSkip: () => {
+    if (!tutorial || !state) return;
+    tutorial = tutorialUeberspringen(state, tutorial);
+    tutorialAktualisieren();
+    persistState();
+  },
+});
+
 function playerNation(): NationState | null {
   if (!state || !humanNationId) return null;
   return state.nations[humanNationId] ?? null;
@@ -564,6 +593,7 @@ function refreshSize(keepPosition: boolean): void {
   for (const node of cityNodes) node.hit.setAttribute('r', (CITY_HIT_RADIUS_PX / Math.max(0.001, fitScale)).toFixed(3));
   karteDirty = true;
   render();
+  tutorialAnzeige.aktualisiereHoehe();
 }
 
 function zoomFactor(): number {
@@ -807,6 +837,7 @@ function render(): void {
   positionCityHint();
   merkeKartenTempo(performance.now() - t0);
   tempoAktion = 'zeichnen';
+  tutorialPfeilAktualisieren();
 }
 
 function positionCityHint(): void {
@@ -1261,6 +1292,122 @@ function renderPanel(): void {
   if (mode === 'game') renderGamePanel();
   else renderViewPanel();
   infoBar.scrollTop = scrollTop;
+  tutorialPfeilAktualisieren();
+}
+
+// --- Einstieg (Tutorial) und Tipps -------------------------------------------
+/** Bringt Einstieg und Tipps auf den aktuellen Spielstand und zeichnet die Leiste. */
+function tutorialAktualisieren(): void {
+  const s = state;
+  if (mode !== 'game' || !s || !humanNationId || !tutorial) {
+    tutorialAnzeige.zeige(null);
+    tutorialAnzeige.setzePfeil(null);
+    return;
+  }
+  tutorial = tutorialFortschritt(s, humanNationId, tutorial);
+  const tag = s.tick + 1;
+  tutorial = tippsAktualisieren(tutorial, tag);
+  if (!tutorial.fertig) {
+    tutorialAnzeige.zeige({
+      art: 'schritt',
+      nummer: tutorial.schritt + 1,
+      gesamt: TUTORIAL_SCHRITT_GESAMT,
+      text: tutorialSchrittText(s, humanNationId, tutorial),
+    });
+  } else {
+    const tipp = tippFuerTag(tutorial, tag);
+    if (tipp) tutorialAnzeige.zeige({art: 'tipp', text: tipp});
+    else tutorialAnzeige.zeige(null);
+  }
+  tutorialPfeilAktualisieren();
+}
+
+/** Pfeil neu setzen (nur waehrend eines offenen Einstiegs). */
+function tutorialPfeilAktualisieren(): void {
+  if (mode !== 'game' || !state || !humanNationId || !tutorial || tutorial.fertig) {
+    tutorialAnzeige.setzePfeil(null);
+    return;
+  }
+  // Zielknopf im Panel ins Sichtfeld holen, falls er unten oder oben abgeschnitten ist.
+  let zielTestId: string | null = null;
+  if (tutorial.schritt === 1 && selectedCityId === tutorial.quelleStadtId) {
+    zielTestId = tutorial.plan === 'truppen' ? 'ek-btn-build-infantry' : 'ek-btn-upgrade-city';
+  } else if (tutorial.schritt === 3 && truppenModus && truppenModus.fromCityId === tutorial.quelleStadtId) {
+    const gewaehlt = Object.values(truppenModus.auswahl).reduce((summe, anzahl) => summe + (anzahl ?? 0), 0);
+    zielTestId = gewaehlt <= 0 ? 'ek-truppen-all' : `ek-ziel-${tutorial.zielStadtId}`;
+  }
+  if (zielTestId) {
+    const knopf = infoBar.querySelector<HTMLElement>(`[data-testid="${zielTestId}"]`);
+    if (knopf) {
+      const br = knopf.getBoundingClientRect();
+      const ir = infoBar.getBoundingClientRect();
+      if (br.bottom > ir.bottom - 4) infoBar.scrollTop += br.bottom - ir.bottom + 8;
+      else if (br.top < ir.top + 4) infoBar.scrollTop -= ir.top - br.top + 8;
+    }
+  }
+  tutorialAnzeige.setzePfeil(tutorialPfeilZiel());
+}
+
+/** Punkt im Kartenbereich fuer den aktuellen Schritt: Stadt auf der Karte oder Knopf im Panel. */
+function tutorialPfeilZiel(): {x: number; y: number} | null {
+  if (!tutorial || tutorial.fertig) return null;
+  const stadtZiel = (stadtId: string | null): {x: number; y: number} | null => {
+    if (!stadtId || walkMode) return null;
+    const city = cityById.get(stadtId);
+    if (!city) return null;
+    const [wx, wy] = lonLatToWorld(city.lon, city.lat, mapView);
+    const [sx, sy] = worldToScreen(view, wx, wy);
+    if (sx < 0 || sy < 0 || sx > viewportSize.width || sy > viewportSize.height) return null;
+    return {x: sx, y: sy};
+  };
+  const elementZiel = (testId: string): {x: number; y: number} | null => {
+    const node = mapSection.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
+    if (!node) return null;
+    const r = node.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) return null;
+    // Liegt der Knopf im scrollbaren Panel, muss er dort auch sichtbar sein.
+    if (infoBar.contains(node)) {
+      const ir = infoBar.getBoundingClientRect();
+      if (r.bottom < ir.top + 2 || r.top > ir.bottom - 2) return null;
+    }
+    const mapRect = mapSection.getBoundingClientRect();
+    const x = r.left - mapRect.left + r.width / 2;
+    const y = r.top - mapRect.top + r.height / 2;
+    if (x < 0 || y < 0 || x > mapRect.width || y > mapRect.height) return null;
+    return {x, y};
+  };
+  const quelle = tutorial.quelleStadtId;
+  const zielStadt = tutorial.zielStadtId;
+  switch (tutorial.schritt) {
+    case 0:
+      return stadtZiel(quelle);
+    case 1:
+      if (selectedCityId !== quelle) return stadtZiel(quelle);
+      if (tutorial.plan === 'truppen') {
+        return elementZiel('ek-btn-build-infantry') ?? stadtZiel(quelle);
+      }
+      return elementZiel('ek-btn-upgrade-city') ?? stadtZiel(quelle);
+    case 2:
+      if (overlay === 'diplomatie') {
+        if (diplomatieZielId === tutorial.zielNationId) return elementZiel('ek-diplo-declare-war');
+        if (diplomatieZielId === null) return elementZiel(`ek-diplo-${tutorial.zielNationId}`) ?? elementZiel('ek-diplomacy-btn');
+      }
+      return elementZiel('ek-diplomacy-btn');
+    case 3:
+      if (truppenModus && truppenModus.fromCityId === quelle) {
+        const gewaehlt = Object.values(truppenModus.auswahl).reduce((summe, anzahl) => summe + (anzahl ?? 0), 0);
+        if (gewaehlt <= 0) {
+          return elementZiel('ek-truppen-all') ?? elementZiel(`ek-ziel-${zielStadt}`) ?? stadtZiel(zielStadt);
+        }
+        return elementZiel(`ek-ziel-${zielStadt}`) ?? stadtZiel(zielStadt);
+      }
+      if (selectedCityId === quelle) return elementZiel('ek-btn-troops') ?? stadtZiel(quelle);
+      return stadtZiel(quelle);
+    case 4:
+      return stadtZiel(zielStadt);
+    default:
+      return null;
+  }
 }
 
 // --- Kopfzeile (HUD) ---------------------------------------------------------
@@ -1363,7 +1510,7 @@ function updateNews(): void {
 function persistState(): boolean {
   if (!state) return false;
   const now = new Date();
-  const ok = speichereSpielstand(storage, state, HUMAN_PLAYER_ID, now, verlauf);
+  const ok = speichereSpielstand(storage, state, HUMAN_PLAYER_ID, now, verlauf, tutorial);
   savedGame = state;
   const nationId = state.playerNation[HUMAN_PLAYER_ID];
   const nation = nationId ? state.nations[nationId] : undefined;
@@ -1406,6 +1553,7 @@ function doCommand(command: Command, okText: string): void {
     erfolgePruefen();
   }
   const geldNachher = humanNationId ? state.nations[humanNationId]?.money ?? 0 : 0;
+  tutorialAktualisieren();
   panelMessage = result.ok ? {text: okText, ok: true} : {text: result.reason ?? 'Das geht gerade nicht.', ok: false};
   aktualisiereNachKampf();
   if (result.ok) {
@@ -1440,6 +1588,14 @@ function selectCity(cityId: string | null): void {
       persistState();
       updateHud();
       if (overlay) renderOverlay();
+    }
+    if (tutorial) {
+      const neu = tutorialStadtGetippt(state, humanNationId, tutorial, cityId);
+      if (neu !== tutorial) {
+        tutorial = neu;
+        tutorialAktualisieren();
+        persistState();
+      }
     }
   }
   panelMessage = null;
@@ -2026,6 +2182,7 @@ function showStartScreen(): void {
   refreshSize(false);
   syncWalkUi();
   aktualisiereAudioLage();
+  tutorialAktualisieren();
   startSection.hidden = false;
   startSection.scrollTop = 0;
 }
@@ -2046,6 +2203,7 @@ function startNewGame(countryId: string): void {
   zielCache = new Map();
   selectedCityId = null;
   highlightedCountry = null;
+  tutorial = starteTutorial(state, humanNationId);
   persistState();
   enterGame();
 }
@@ -2061,6 +2219,8 @@ function continueGame(): void {
   nationColors = buildNationColors(Object.keys(state.nations), humanNationId);
   kiAnzeigen = kiAnzeigeJeLand(state);
   verlauf = savedVerlauf.slice();
+  // Alte Spielstaende ohne Einstieg gelten als fertig (kein Einstieg mehr).
+  tutorial = savedTutorial ?? fertigerStand(state.tick);
   // Bereits erfuellte Aufgaben aus dem geladenen Stand nachbuchen (nur einmal, steht im Ereignis).
   belohneErfuellteAufgaben(state, humanNationId);
   // Neue Erfolge aus einem alten Spielstand einmal gutschreiben (bereits erreichte stehen im Ereignis).
@@ -2097,6 +2257,7 @@ function enterGame(): void {
   renderPanel();
   syncWalkUi();
   aktualisiereAudioLage();
+  tutorialAktualisieren();
   vielleichtErsteHilfeZeigen();
 }
 
@@ -2155,6 +2316,7 @@ function enterViewMode(): void {
   refreshSize(false);
   syncWalkUi();
   aktualisiereAudioLage();
+  tutorialAktualisieren();
 }
 
 function updateResultOverlay(): void {
@@ -2330,6 +2492,7 @@ window.setInterval(() => {
     verlaufAktualisieren();
     echteKiTickInfo(state, humanNationId);
   }
+  tutorialAktualisieren();
   const geldNachher = humanNationId ? state.nations[humanNationId]?.money ?? 0 : 0;
   if (geldNachher > geldVorher) tonSpielen('muenzen');
   // Auch bei voller Ereignisliste (alte Eintraege fallen vorne heraus) nur die neuen Ereignisse ansehen.
@@ -2338,6 +2501,7 @@ window.setInterval(() => {
   if (state.tick !== tickVorher) tonSpielen('tag');
   aktualisiereAudioLage();
   aktualisiereNachKampf();
+  tutorialAktualisieren();
   persistState();
   updateHud();
   colorCountries();
@@ -2404,6 +2568,7 @@ function openOverlay(art: OverlayArt): void {
   } else {
     renderOverlay();
   }
+  tutorialPfeilAktualisieren();
 }
 
 function closeOverlay(): void {
@@ -2424,6 +2589,7 @@ function closeOverlay(): void {
   document.getElementById('ek-settings-btn')?.classList.remove('is-active');
   document.getElementById('ek-chat-btn')?.classList.remove('is-active');
   document.getElementById('ek-ranking-btn')?.classList.remove('is-active');
+  tutorialPfeilAktualisieren();
 }
 
 function renderOverlay(): void {
@@ -2455,6 +2621,7 @@ function renderOverlay(): void {
     // Einstellungen bleiben stehen, damit der Lautstaerke-Regler beim Ziehen nicht neu aufgebaut wird.
     renderMehr(overlay);
   }
+  tutorialPfeilAktualisieren();
 }
 
 /** Panels rechts: Einstellungen, Chat (Spielbericht) und Rangliste. */
@@ -2546,9 +2713,23 @@ function renderMehr(art: 'einstellungen' | 'chat' | 'rangliste'): void {
     startBtn.type = 'button';
     startBtn.textContent = 'Zum Start';
     startBtn.addEventListener('click', showStartScreen);
+    const tutorialZeile = el('div', 'ek-mehr-row');
+    const tutorialLabel = el('span', 'ek-mehr-label');
+    tutorialLabel.textContent = 'Einstieg';
+    const tutorialBtn = el('button', 'ek-sheet-btn', 'ek-tutorial-neu');
+    tutorialBtn.type = 'button';
+    tutorialBtn.textContent = 'Nochmal zeigen';
+    tutorialBtn.addEventListener('click', () => {
+      if (!state || !humanNationId) return;
+      tutorial = tutorialNeuStarten(state, humanNationId, tutorial);
+      tutorialAktualisieren();
+      persistState();
+      closeOverlay();
+    });
+    tutorialZeile.append(tutorialLabel, tutorialBtn);
     const version = el('p', 'ek-sheet-note');
     version.textContent = `Europa-Krone · Version ${EUROPA_VERSION}`;
-    mehrBody.append(tonZeile, tonAusZeile, tonHinweis, tonWrap, zeile, hinweis, startBtn, version);
+    mehrBody.append(tonZeile, tonAusZeile, tonHinweis, tonWrap, zeile, hinweis, tutorialZeile, startBtn, version);
   } else if (art === 'chat') {
     mehrTitle.textContent = 'Chat';
     const gameState = state;
@@ -2626,6 +2807,7 @@ function renderDiplomatie(): void {
   } else {
     renderDiplomatieListe(gameState, nation);
   }
+  tutorialPfeilAktualisieren();
 }
 
 function renderDiplomatieListe(gameState: GameState, nation: NationState): void {
@@ -3491,10 +3673,12 @@ if (initialLoad.status === 'ok') {
   savedGame = initialLoad.state;
   savedGameInfo = initialLoad.info;
   savedVerlauf = initialLoad.verlauf;
+  savedTutorial = initialLoad.tutorial;
 } else if (initialLoad.status === 'invalid') {
   savedGame = null;
   savedGameInfo = null;
   savedVerlauf = [];
+  savedTutorial = null;
   saveHint.hidden = false;
   saveHint.textContent = initialLoad.hinweis;
 }

@@ -5,6 +5,7 @@ import {GAME_SAVE_VERSION, type GameState} from '../core/types';
 import {SAVE_KEY, type StorageLike} from './storage';
 import {sanitizeVerlauf, type VerlaufPunkt} from '../statistik/verlauf';
 import {hatErfolgsKennung} from '../statistik/erfolge';
+import {normalisiereStand, type TutorialStand} from '../tutorial/stand';
 
 /** Abstand des automatischen Speicherns: 30 Sekunden. */
 export const AUTOSAVE_MS = 30_000;
@@ -22,7 +23,7 @@ export interface SpielstandInfo {
 }
 
 export type LadeErgebnis =
-  | {status: 'ok'; state: GameState; info: SpielstandInfo; verlauf: VerlaufPunkt[]}
+  | {status: 'ok'; state: GameState; info: SpielstandInfo; verlauf: VerlaufPunkt[]; tutorial: TutorialStand}
   | {status: 'empty'}
   | {status: 'invalid'; grund: 'version' | 'kaputt'; reason: string; hinweis: string};
 
@@ -37,6 +38,7 @@ export function speichereSpielstand(
   humanPlayerId: string,
   now: Date = new Date(),
   verlauf: readonly VerlaufPunkt[] = [],
+  tutorial: TutorialStand | null = null,
 ): boolean {
   if (!storage) return false;
   try {
@@ -45,6 +47,8 @@ export function speichereSpielstand(
     raw.savedCountry = state.playerNation[humanPlayerId] ?? null;
     // Verlauf additiv im Spielstand (alte Staende ohne Verlauf laden mit leerem Verlauf).
     raw.verlauf = sanitizeVerlauf(verlauf);
+    // Einstieg (Tutorial) additiv im Spielstand; alte Staende ohne Feld gelten als fertig.
+    raw.tutorial = tutorial ? {...tutorial} : null;
     // Neueste Ereignisse plus alle Aufgaben- und Erfolgs-Ereignisse
     // (Belohnung/Erfolg nur einmal, auch nach dem Laden).
     const behalten = new Set([
@@ -115,7 +119,13 @@ export function ladeSpielstand(storage: StorageLike | null, humanPlayerId: strin
       tag: state.tick + 1,
       gespeichertAm: typeof savedAt === 'string' && savedAt.length > 0 ? savedAt : null,
     };
-    return {status: 'ok', state, info, verlauf: sanitizeVerlauf((roh as {verlauf?: unknown}).verlauf)};
+    return {
+      status: 'ok',
+      state,
+      info,
+      verlauf: sanitizeVerlauf((roh as {verlauf?: unknown}).verlauf),
+      tutorial: normalisiereStand((roh as {tutorial?: unknown}).tutorial, state.tick),
+    };
   } catch (error) {
     entferne(storage);
     return {
