@@ -9,5 +9,8 @@ export default defineConfig({
       'src/europa/tutorial/**/*.spec.ts',
     ],
     environment: 'node',
+    // Der Sim-Test rechnet drei Durchlaeufe a 100 Tage; daneben brauchen auch die
+    // 47-Laender-Tests im Tutorial etwas Luft, damit sie nicht ins 5-s-Limit laufen.
+    testTimeout: 20_000,
   },
 });
