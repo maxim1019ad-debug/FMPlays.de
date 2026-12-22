@@ -33,7 +33,7 @@ import {
 } from './lib/view';
 import {getFlag, hasFlagSvg} from './data/flags';
 import {EUROPA_VERSION} from './version';
-import {MAX_REPARATIONS_PCT, TICK_SECONDS, UNIT_DEFS, totalUnits} from './core/balance';
+import {MAX_REPARATIONS_PCT, TICK_SECONDS, UNIT_DEFS, UNIT_TYPES, totalUnits} from './core/balance';
 import {describeUnits} from './core/combat';
 import {applyCommand, createGame, stepTick} from './core/state';
 import type {CityState, Command, GameState, NationState, UnitCount, UnitType} from './core/types';
@@ -617,43 +617,59 @@ function renderTruppenZielWahl(parent: HTMLElement, gameState: GameState, nation
   hinweis.textContent = `Von ${city.name}: Eigene Stadt = verschieben, fremde Stadt im Krieg = angreifen. Tippe auch ein hervorgehobenes Ziel auf der Karte an.`;
   parent.appendChild(hinweis);
 
-  const einheiten = vorhandeneEinheiten(city);
   const auswahlBox = el('div', 'ek-truppen-auswahl', 'ek-troops-picker');
-  for (const eintrag of einheiten) {
-    const row = el('div', 'ek-truppen-row', `ek-truppen-row-${eintrag.unit}`);
+  // Alle Einheitenarten zeigen, auch mit 0 Bestand: fehlende Arten sind ausgegraut mit Grund.
+  for (const unit of UNIT_TYPES) {
+    const def = UNIT_DEFS[unit];
+    const anzahl = city.units[unit] ?? 0;
+    const aktuell = truppenModus.auswahl[unit] ?? 0;
+    let grund: string | null = null;
+    if (anzahl <= 0) {
+      if (def.needsAirport && !city.airport) grund = 'braucht Flughafen';
+      else if (def.needsHarbor && !city.harbor) grund = 'braucht Hafen';
+      else grund = 'keine vorhanden';
+    }
+    const row = el('div', `ek-truppen-row${anzahl <= 0 ? ' ek-truppen-row--leer' : ''}`.trim(), `ek-truppen-row-${unit}`);
+    const nameBox = el('span', 'ek-truppen-namebox');
     const nameEl = el('span', 'ek-truppen-name');
-    nameEl.textContent = eintrag.name;
-    const aktuell = truppenModus.auswahl[eintrag.unit] ?? 0;
-    const minus = el('button', 'ek-step-btn', `ek-truppen-minus-${eintrag.unit}`);
+    nameEl.textContent = def.name;
+    nameBox.appendChild(nameEl);
+    if (grund) {
+      const grundEl = el('span', 'ek-truppen-grund', `ek-truppen-reason-${unit}`);
+      grundEl.textContent = grund;
+      nameBox.appendChild(grundEl);
+      row.title = `${def.name}: ${grund}`;
+    }
+    const minus = el('button', 'ek-step-btn', `ek-truppen-minus-${unit}`);
     minus.type = 'button';
     minus.textContent = '−';
-    minus.setAttribute('aria-label', `${eintrag.name} weniger`);
-    minus.disabled = aktuell <= 0;
+    minus.setAttribute('aria-label', `${def.name} weniger`);
+    minus.disabled = anzahl <= 0 || aktuell <= 0;
     minus.addEventListener('click', () => {
       if (!truppenModus) return;
-      truppenModus.auswahl = mengeSetzen(truppenModus.auswahl, city, eintrag.unit, (truppenModus.auswahl[eintrag.unit] ?? 0) - 1);
+      truppenModus.auswahl = mengeSetzen(truppenModus.auswahl, city, unit, (truppenModus.auswahl[unit] ?? 0) - 1);
       renderPanel();
     });
-    const wert = el('span', 'ek-truppen-wert', `ek-truppen-wert-${eintrag.unit}`);
-    wert.textContent = `${aktuell} / ${eintrag.anzahl}`;
-    const plus = el('button', 'ek-step-btn', `ek-truppen-plus-${eintrag.unit}`);
+    const wert = el('span', 'ek-truppen-wert', `ek-truppen-wert-${unit}`);
+    wert.textContent = `${aktuell} / ${anzahl}`;
+    const plus = el('button', 'ek-step-btn', `ek-truppen-plus-${unit}`);
     plus.type = 'button';
     plus.textContent = '+';
-    plus.setAttribute('aria-label', `${eintrag.name} mehr`);
-    plus.disabled = aktuell >= eintrag.anzahl;
+    plus.setAttribute('aria-label', `${def.name} mehr`);
+    plus.disabled = anzahl <= 0 || aktuell >= anzahl;
     plus.addEventListener('click', () => {
       if (!truppenModus) return;
-      truppenModus.auswahl = mengeSetzen(truppenModus.auswahl, city, eintrag.unit, (truppenModus.auswahl[eintrag.unit] ?? 0) + 1);
+      truppenModus.auswahl = mengeSetzen(truppenModus.auswahl, city, unit, (truppenModus.auswahl[unit] ?? 0) + 1);
       renderPanel();
     });
-    row.append(nameEl, minus, wert, plus);
+    row.append(nameBox, minus, wert, plus);
     auswahlBox.appendChild(row);
   }
   parent.appendChild(auswahlBox);
 
   const alle = el('button', 'ek-action-btn', 'ek-truppen-all');
   alle.type = 'button';
-  alle.textContent = 'Alle Truppen wählen';
+  alle.textContent = 'Alle';
   alle.addEventListener('click', () => {
     if (!truppenModus) return;
     let neu: UnitCount = {};
@@ -887,11 +903,18 @@ function renderGamePanel(): void {
       unitCostLine.textContent = `${offer.money} Geld · ${formatNumber(offer.manpower)} Mann`;
       const unitTime = el('span', 'ek-unit-time');
       unitTime.textContent = `${offer.ticks} ${offer.ticks === 1 ? 'Tag' : 'Tage'} Bauzeit${offer.missingHarbor ? ' · braucht Hafen' : ''}${offer.missingAirport ? ' · braucht Flughafen' : ''}`;
-      btn.append(unitName, unitCostLine, unitTime);
+      const unitRole = el('span', 'ek-unit-role');
+      unitRole.textContent = UNIT_DEFS[offer.unit].description;
+      btn.append(unitName, unitCostLine, unitTime, unitRole);
       btn.addEventListener('click', () =>
         doCommand({type: 'buildUnit', cityId: city.id, unit: offer.unit, count: 1}, `${offer.name} in Auftrag gegeben.`),
       );
       army.appendChild(btn);
+      if (!offer.enabled && offer.reason) {
+        const grund = el('p', 'ek-build-reason', `ek-btn-build-${offer.unit}-reason`);
+        grund.textContent = offer.reason;
+        army.appendChild(grund);
+      }
     }
     actions.appendChild(army);
   }
@@ -2280,7 +2303,9 @@ function renderArmee(): void {
       kosten.textContent = `${offer.money} Geld · ${formatNumber(offer.manpower)} Mann`;
       const zeit = el('span', 'ek-unit-time');
       zeit.textContent = `${offer.ticks} ${offer.ticks === 1 ? 'Tag' : 'Tage'} Bauzeit`;
-      btn.append(unitName, kosten, zeit);
+      const rolle = el('span', 'ek-unit-role');
+      rolle.textContent = UNIT_DEFS[offer.unit].description;
+      btn.append(unitName, kosten, zeit, rolle);
       btn.addEventListener('click', () =>
         doCommand({type: 'buildUnit', cityId: stadt.cityId, unit: offer.unit, count: 1}, `${offer.name} in ${stadt.name} in Auftrag gegeben.`),
       );

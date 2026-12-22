@@ -1,23 +1,36 @@
 // Europa-Krone – deterministischer Kampf ohne Zufall.
 // Eine Schlacht läuft Runde für Runde (1 Runde pro Tick). Jede Runde:
 //   Schaden beim Gegner = max(1, floor(eigene Kampfkraft * COMBAT_ROUND_FACTOR))
+// Die Kampfkraft kommt aus Angriff (Angreifer) bzw. Verteidigung (Verteidiger),
+// dem Typ-gegen-Typ-Faktor (UNIT_EFFECTIVENESS) und in Städten aus dem Gelände-Faktor.
 // Verluste werden in fester Reihenfolge (schwächste Einheit zuerst) abgezogen.
 // Rest-Schaden bleibt als "Carry" erhalten, damit auch einzelne starke Einheiten fallen.
 
 import type {CityState, NationState, UnitCount, UnitType} from './types';
 import {
+  AIRCRAFT_VS_INFANTRY_CITY_FACTOR,
+  ARTILLERY_ALONE_DEFENSE_FACTOR,
   CASUALTY_ORDER,
+  CITY_ATTACK_FACTORS,
+  CITY_DEFENSE_FACTORS,
   COMBAT_MIN_DAMAGE,
   COMBAT_ROUND_FACTOR,
   UNIT_DEFS,
+  UNIT_EFFECTIVENESS,
   UNIT_TYPES,
   cityDefenseBonusPct,
   emptyUnits,
   techTotal,
+  totalUnits,
   unitAttackMultiplier,
 } from './balance';
 
 export type UnitMults = Record<UnitType, number>;
+
+export interface BattleContext {
+  /** true = Kampf um eine Stadt (Gelände-Faktoren fuer Angriff und Verteidigung). */
+  inCity?: boolean;
+}
 
 function fillMults(value: (unit: UnitType) => number): UnitMults {
   return {
@@ -42,11 +55,79 @@ export function defenseMultsFor(technologies: readonly string[], city: Pick<City
   return fillMults(() => mult);
 }
 
-/** Kampfkraft einer Truppenmenge (Stärke je Einheit * Multiplikator * Anzahl). */
+/** Kampfkraft einer Truppenmenge fuer grobe Vergleiche (Angriffswert je Einheit * Multiplikator * Anzahl). */
 export function powerOf(units: UnitCount, mults: UnitMults): number {
   let power = 0;
   for (const type of UNIT_TYPES) {
-    power += (units[type] ?? 0) * UNIT_DEFS[type].strength * mults[type];
+    power += (units[type] ?? 0) * UNIT_DEFS[type].attack * mults[type];
+  }
+  return power;
+}
+
+/** Anteil je Typ in einer Truppenmenge (Summe 1, leere Menge = leer). */
+function typeShares(units: UnitCount): {type: UnitType; share: number}[] {
+  const total = totalUnits(units);
+  if (total <= 0) return [];
+  const shares: {type: UnitType; share: number}[] = [];
+  for (const type of UNIT_TYPES) {
+    const amount = units[type] ?? 0;
+    if (amount > 0) shares.push({type, share: amount / total});
+  }
+  return shares;
+}
+
+/**
+ * Angriffskraft gegen eine bestimmte Verteidigung:
+ * Angriff * Multiplikator * Typ-Faktor gegen die Gegnerzusammensetzung * Stadt-Faktor.
+ * Artillerie ist im Sturm stark, Panzer schwach; Flugzeuge schwach gegen Infanterie in Staedten.
+ */
+export function attackPowerAgainst(attackers: UnitCount, defenders: UnitCount, attackMults: UnitMults, context: BattleContext = {}): number {
+  const enemy = typeShares(defenders);
+  const infantryShare = enemy.find((entry) => entry.type === 'infantry')?.share ?? 0;
+  let power = 0;
+  for (const type of UNIT_TYPES) {
+    const count = attackers[type] ?? 0;
+    if (count <= 0) continue;
+    let matchup = 1;
+    if (enemy.length > 0) {
+      matchup = 0;
+      for (const entry of enemy) matchup += entry.share * UNIT_EFFECTIVENESS[type][entry.type];
+    }
+    let factor = context.inCity ? CITY_ATTACK_FACTORS[type] : 1;
+    if (context.inCity && type === 'aircraft') {
+      factor *= 1 - infantryShare * (1 - AIRCRAFT_VS_INFANTRY_CITY_FACTOR);
+    }
+    power += count * UNIT_DEFS[type].attack * attackMults[type] * factor * matchup;
+  }
+  return power;
+}
+
+/**
+ * Verteidigungskraft gegen einen bestimmten Angreifer:
+ * Verteidigung * Multiplikator * Typ-Faktor gegen die Angreiferzusammensetzung * Stadt-Faktor.
+ * Infanterie verteidigt in Staedten stark, Panzer/Flugzeuge schwach; Artillerie allein schwach.
+ */
+export function defensePowerAgainst(defenders: UnitCount, attackers: UnitCount, defenseMults: UnitMults, context: BattleContext = {}): number {
+  const enemy = typeShares(attackers);
+  const aloneArtillery =
+    (defenders.artillery ?? 0) > 0 &&
+    (defenders.infantry ?? 0) <= 0 &&
+    (defenders.tank ?? 0) <= 0 &&
+    (defenders.battleship ?? 0) <= 0;
+  let power = 0;
+  for (const type of UNIT_TYPES) {
+    const count = defenders[type] ?? 0;
+    if (count <= 0) continue;
+    let matchup = 1;
+    if (enemy.length > 0) {
+      matchup = 0;
+      for (const entry of enemy) matchup += entry.share * UNIT_EFFECTIVENESS[type][entry.type];
+    }
+    let factor = context.inCity ? CITY_DEFENSE_FACTORS[type] : 1;
+    if (context.inCity && type === 'artillery' && aloneArtillery) {
+      factor *= ARTILLERY_ALONE_DEFENSE_FACTOR;
+    }
+    power += count * UNIT_DEFS[type].defense * defenseMults[type] * factor * matchup;
   }
   return power;
 }
@@ -105,7 +186,7 @@ export interface RoundResult {
 }
 
 /**
- * Spielt eine einzelne Kampfrunde.
+ * Spielt eine einzelne Kampfrunde (alte Regel: Schaden = 30 % der Kampfkraft, min. 1).
  * attackerCarry = Rest-Schaden, der noch beim Angreifer anliegt;
  * defenderCarry = Rest-Schaden, der noch beim Verteidiger anliegt.
  */
@@ -116,9 +197,10 @@ export function combatRound(
   defenderMults: UnitMults,
   attackerCarry = 0,
   defenderCarry = 0,
+  context: BattleContext = {},
 ): RoundResult {
-  const attackerPower = powerOf(attackerUnits, attackerMults);
-  const defenderPower = powerOf(defenderUnits, defenderMults);
+  const attackerPower = attackPowerAgainst(attackerUnits, defenderUnits, attackerMults, context);
+  const defenderPower = defensePowerAgainst(defenderUnits, attackerUnits, defenderMults, context);
 
   const damageToDefender =
     attackerPower > 0 ? Math.max(COMBAT_MIN_DAMAGE, Math.floor(attackerPower * COMBAT_ROUND_FACTOR)) + defenderCarry : defenderCarry;

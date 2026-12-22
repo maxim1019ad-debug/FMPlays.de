@@ -69,12 +69,18 @@ export const HARBOR_REQUIRED_FOR_BATTLESHIP = true;
 export interface UnitDef {
   id: UnitType;
   name: string;
+  /** Kurze Rolle: Staerken und Schwaechen fuer die Anzeige. */
+  description: string;
   /** Kosten in Geld. */
   money: number;
   /** Kosten in Mannstaerke (Soldaten). */
   manpower: number;
-  /** Staerke je Einheit im Kampf. */
+  /** Zaehigkeit je Einheit (Rest-Schaden, den eine Einheit aushaelt). */
   strength: number;
+  /** Angriff: Kampfkraft, wenn die Einheit angreift. */
+  attack: number;
+  /** Verteidigung: Kampfkraft, wenn die Einheit verteidigt. */
+  defense: number;
   /** Bauzeit in Ticks. */
   buildTicks: number;
   /** Max. Schritte (Staedte-Hops) fuer Landwege; 2 = Flugzeug. */
@@ -93,9 +99,12 @@ export const UNIT_DEFS: Record<UnitType, UnitDef> = {
   infantry: {
     id: 'infantry',
     name: 'Infanterie',
+    description: 'Billig und schnell. Stark in Städten und beim Verteidigen.',
     money: 50,
     manpower: 1000,
     strength: 10,
+    attack: 10,
+    defense: 10,
     buildTicks: 2,
     maxHops: 1,
     harborToHarbor: false,
@@ -106,9 +115,12 @@ export const UNIT_DEFS: Record<UnitType, UnitDef> = {
   tank: {
     id: 'tank',
     name: 'Panzer',
-    money: 160,
+    description: 'Teuer, stark im offenen Feld. Schwach in Städten und gegen Flugzeuge.',
+    money: 200,
     manpower: 500,
-    strength: 30,
+    strength: 38,
+    attack: 44,
+    defense: 32,
     buildTicks: 3,
     maxHops: 1,
     harborToHarbor: false,
@@ -119,9 +131,12 @@ export const UNIT_DEFS: Record<UnitType, UnitDef> = {
   artillery: {
     id: 'artillery',
     name: 'Artillerie',
-    money: 135,
+    description: 'Mittel. Stark gegen Verteidigung, langsam. Allein schwach.',
+    money: 160,
     manpower: 650,
-    strength: 22,
+    strength: 24,
+    attack: 34,
+    defense: 16,
     buildTicks: 3,
     maxHops: 1,
     harborToHarbor: false,
@@ -132,9 +147,12 @@ export const UNIT_DEFS: Record<UnitType, UnitDef> = {
   aircraft: {
     id: 'aircraft',
     name: 'Flugzeug',
-    money: 250,
-    manpower: 250,
-    strength: 35,
+    description: 'Teuer und schnell. Stark gegen Panzer und Artillerie. Braucht einen Flughafen.',
+    money: 260,
+    manpower: 300,
+    strength: 36,
+    attack: 56,
+    defense: 30,
     buildTicks: 4,
     maxHops: 2,
     harborToHarbor: false,
@@ -145,9 +163,12 @@ export const UNIT_DEFS: Record<UnitType, UnitDef> = {
   battleship: {
     id: 'battleship',
     name: 'Schlachtschiff',
+    description: 'Stark gegen Artillerie. Braucht einen Hafen.',
     money: 400,
     manpower: 1500,
     strength: 60,
+    attack: 60,
+    defense: 45,
     buildTicks: 6,
     maxHops: 0,
     harborToHarbor: true,
@@ -156,6 +177,43 @@ export const UNIT_DEFS: Record<UnitType, UnitDef> = {
     seaTicks: 2,
   },
 };
+
+// --- Kampf-Tabellen: Typ gegen Typ und Stadt-Gelaende ---
+
+/**
+ * Wie gut Einheit A gegen Einheit B kaempft (1 = neutral).
+ * Angreifer nutzt den Wert A gegen B, Verteidiger den Wert B gegen A.
+ */
+export const UNIT_EFFECTIVENESS: Record<UnitType, Record<UnitType, number>> = {
+  infantry: {infantry: 1.0, tank: 0.8, artillery: 1.3, aircraft: 0.75, battleship: 0.7},
+  tank: {infantry: 1.25, tank: 1.0, artillery: 1.35, aircraft: 0.45, battleship: 0.8},
+  artillery: {infantry: 1.2, tank: 1.3, artillery: 1.0, aircraft: 0.4, battleship: 1.35},
+  aircraft: {infantry: 1.4, tank: 1.7, artillery: 1.6, aircraft: 1.0, battleship: 1.0},
+  battleship: {infantry: 0.9, tank: 1.0, artillery: 1.3, aircraft: 0.6, battleship: 1.0},
+};
+
+/** Angriffs-Faktor beim Sturm auf eine Stadt (Panzer schwach in Staedten, Artillerie stark gegen Verteidigung). */
+export const CITY_ATTACK_FACTORS: Record<UnitType, number> = {
+  infantry: 1.0,
+  tank: 0.6,
+  artillery: 1.25,
+  aircraft: 1.0,
+  battleship: 1.0,
+};
+
+/** Verteidigungs-Faktor in einer Stadt (Infanterie stark, Panzer und Flugzeuge schwach). */
+export const CITY_DEFENSE_FACTORS: Record<UnitType, number> = {
+  infantry: 1.3,
+  tank: 0.75,
+  artillery: 0.85,
+  aircraft: 0.75,
+  battleship: 1.0,
+};
+
+/** Zusatz-Faktor fuer Flugzeuge gegen Infanterie in Staedten (Haeuser schuetzen). */
+export const AIRCRAFT_VS_INFANTRY_CITY_FACTOR = 0.45;
+/** Artillerie ohne Schutz (keine Infanterie/Panzer/Schiff) verteidigt deutlich schwaecher. */
+export const ARTILLERY_ALONE_DEFENSE_FACTOR = 0.6;
 
 export const UNIT_TYPES: readonly UnitType[] = ['infantry', 'tank', 'artillery', 'aircraft', 'battleship'];
 

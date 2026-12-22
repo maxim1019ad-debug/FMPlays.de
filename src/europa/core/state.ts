@@ -28,6 +28,7 @@ import {
   START_MANPOWER,
   START_POLITICAL_POWER,
   UNIT_DEFS,
+  UNIT_TYPES,
   addUnits,
   clampCityLevel,
   clampDefenseLevel,
@@ -427,6 +428,7 @@ function stepBattles(state: GameState): void {
       battle.defenderMults,
       battle.attackerCarry,
       battle.defenderCarry,
+      {inCity: true},
     );
     battle.attackerUnits = result.attackerLeft;
     battle.defenderUnits = result.defenderLeft;
@@ -591,6 +593,22 @@ export function serializeGame(state: GameState): string {
   return JSON.stringify({...state, version: GAME_SAVE_VERSION});
 }
 
+/** Bereinigt eine Truppenmenge: nur bekannte Typen mit positiven ganzen Zahlen (fehlende = 0). */
+function sanitizeUnitCount(raw: unknown): UnitCount {
+  const result: UnitCount = {};
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return result;
+  }
+  const record = raw as Record<string, unknown>;
+  for (const type of UNIT_TYPES) {
+    const value = record[type];
+    if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+      result[type] = Math.floor(value);
+    }
+  }
+  return result;
+}
+
 /** Lädt einen Spielstand aus JSON; wirft bei kaputtem Text oder falscher Version. */
 export function deserializeGame(json: string): GameState {
   let parsed: unknown;
@@ -625,7 +643,17 @@ export function deserializeGame(json: string): GameState {
   if (state.winnerId === undefined) {
     state.winnerId = null;
   }
+  // Alte Spielstaende kennen nur Infanterie: fehlende Arten gelten als 0,
+  // ungueltige Werte werden bereinigt (nichts wird geloescht oder umgeschrieben).
+  for (const city of Object.values(state.cities)) {
+    city.units = sanitizeUnitCount(city.units);
+  }
+  for (const mission of state.missions) {
+    mission.units = sanitizeUnitCount(mission.units);
+  }
   for (const battle of state.battles) {
+    battle.attackerUnits = sanitizeUnitCount(battle.attackerUnits);
+    battle.defenderUnits = sanitizeUnitCount(battle.defenderUnits);
     if (typeof battle.attackerCarry !== 'number') {
       battle.attackerCarry = 0;
     }

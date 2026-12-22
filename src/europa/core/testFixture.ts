@@ -3,7 +3,7 @@
 import type {GameSetup, GameState, UnitCount} from './types';
 import {COMBAT_MIN_DAMAGE, COMBAT_ROUND_FACTOR, UNIT_TYPES, emptyUnits, totalUnits} from './balance';
 import type {UnitMults} from './combat';
-import {combatRound, powerOf} from './combat';
+import {combatRound, powerOf, type BattleContext} from './combat';
 import {createGame, stepTick} from './state';
 
 /**
@@ -73,7 +73,13 @@ export interface FightResult {
 }
 
 /** Kämpft eine Schlacht bis eine Seite leer ist (deterministisch, wie im Spiel). */
-export function fight(attacker: UnitCount, defender: UnitCount, attackerMult: number, defenderMult: number): FightResult {
+export function fight(
+  attacker: UnitCount,
+  defender: UnitCount,
+  attackerMult: number,
+  defenderMult: number,
+  context: BattleContext = {},
+): FightResult {
   const attackerUnits: UnitCount = {...attacker};
   const defenderUnits: UnitCount = {...defender};
   const attackerMults = unitMults(attackerMult);
@@ -82,7 +88,7 @@ export function fight(attacker: UnitCount, defender: UnitCount, attackerMult: nu
   let defenderCarry = 0;
   let rounds = 0;
   while (totalUnits(attackerUnits) > 0 && totalUnits(defenderUnits) > 0 && rounds < 500) {
-    const result = combatRound(attackerUnits, defenderUnits, attackerMults, defenderMults, attackerCarry, defenderCarry);
+    const result = combatRound(attackerUnits, defenderUnits, attackerMults, defenderMults, attackerCarry, defenderCarry, context);
     // Die Schleife nutzt die Rückgabe der Runde (gleiche Logik wie stepBattles).
     for (const type of UNIT_TYPES) {
       if (result.attackerLeft[type] !== undefined) {

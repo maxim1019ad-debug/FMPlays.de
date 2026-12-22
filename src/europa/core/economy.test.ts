@@ -264,7 +264,7 @@ test('Kampf-Hilfsfunktionen: Schaden, Rest-Schaden und Beschreibung sind determi
   assert.deepStrictEqual(units, {tank: 1});
   // Mindestschaden 1
   assert.ok(COMBAT_MIN_DAMAGE >= 1);
-  assert.equal(powerOf({infantry: 2, tank: 1}, unitMults(1)), 2 * 10 + 30);
+  assert.equal(powerOf({infantry: 2, tank: 1}, unitMults(1)), 2 * UNIT_DEFS.infantry.attack + UNIT_DEFS.tank.attack);
   assert.equal(describeUnits({infantry: 2, aircraft: 1}), '2 Infanterie, 1 Flugzeug');
   assert.equal(describeUnits(emptyUnits()), 'keine Truppen');
   assert.ok(MAX_COMBAT_ROUNDS > 0);

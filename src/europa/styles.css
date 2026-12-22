@@ -926,6 +926,13 @@ body {
   color: var(--ek-muted);
 }
 
+.ek-unit-role {
+  font-size: 11px;
+  line-height: 1.25;
+  color: var(--ek-muted);
+  opacity: 0.9;
+}
+
 .ek-action-btn:disabled,
 .ek-unit-btn:disabled {
   opacity: 0.4;
@@ -1273,11 +1280,32 @@ body {
   min-height: 46px;
 }
 
-.ek-truppen-name {
+.ek-truppen-namebox {
   flex: 1 1 auto;
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.ek-truppen-name {
   font-size: 13px;
   font-weight: 800;
+}
+
+.ek-truppen-grund {
+  font-size: 11px;
+  line-height: 1.2;
+  color: var(--ek-muted);
+}
+
+.ek-truppen-row--leer .ek-truppen-name,
+.ek-truppen-row--leer .ek-truppen-wert {
+  opacity: 0.5;
+}
+
+.ek-truppen-row--leer .ek-step-btn {
+  opacity: 0.3;
 }
 
 .ek-step-btn {
