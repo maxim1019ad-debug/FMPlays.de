@@ -40,6 +40,8 @@ import {schrittTraegheit, tempoAusProben, type BewegungProbe} from './map/traegh
 import {getFlag, hasFlagSvg} from './data/flags';
 import {EUROPA_VERSION} from './version';
 import {MAX_REPARATIONS_PCT, PP_COST_ASK_HELP, TICK_SECONDS, UNIT_DEFS, UNIT_TYPES, totalUnits} from './core/balance';
+import {cityIncomeMitVertrauen} from './core/economy';
+import {STEUER_STUFEN, vertrauenFarbe, type SteuerStufe} from './game/vertrauen';
 import {rufText} from './core/diplomacy';
 import {describeUnits} from './core/combat';
 import {applyCommand, createGame, stepTick} from './core/state';
@@ -1246,7 +1248,19 @@ function renderGamePanel(): void {
   // Werte
   const summary = citySummary(city);
   const stats = el('div', 'ek-panel-stats');
-  addStatRow(stats, 'Einkommen', `${summary.income}/Tag`, 'ek-city-income');
+  addStatRow(stats, 'Einkommen', `${cityIncomeMitVertrauen(gameState, city)}/Tag`, 'ek-city-income');
+  // Vertrauen: kleiner Balken mit Zahl und Farbe (rot unter 30, gelb 30-69, gruen ab 70).
+  const trustRow = el('div', 'ek-trust', 'ek-city-trust');
+  const trustLabel = el('span', 'ek-panel-stat-label');
+  trustLabel.textContent = 'Vertrauen';
+  const trustBar = el('div', 'ek-trust-bar');
+  const trustFill = el('div', `ek-trust-fill ek-trust-fill--${vertrauenFarbe(city.vertrauen)}`, 'ek-city-trust-fill');
+  trustFill.style.width = `${Math.max(0, Math.min(100, city.vertrauen))}%`;
+  trustBar.appendChild(trustFill);
+  const trustValue = el('strong', 'ek-panel-stat-value', 'ek-city-trust-value');
+  trustValue.textContent = String(city.vertrauen);
+  trustRow.append(trustLabel, trustBar, trustValue);
+  stats.appendChild(trustRow);
   addStatRow(stats, 'Verteidigung', `${city.defense} (+${summary.defenseBonusPct} %)`, 'ek-city-defense');
   addStatRow(stats, 'Truppen', describeUnits(city.units), 'ek-city-units');
   panel.appendChild(stats);
@@ -1319,6 +1333,27 @@ function renderGamePanel(): void {
       queue.textContent = queueText;
       actions.appendChild(queue);
     }
+
+    // Steuern: hoch (mehr Geld, Vertrauen -6), normal, niedrig (weniger Geld, Vertrauen +4).
+    const steuerTitle = el('p', 'ek-panel-section-title');
+    steuerTitle.textContent = 'Steuern';
+    actions.appendChild(steuerTitle);
+    const steuerRow = el('div', 'ek-steuer-row', 'ek-steuer');
+    const steuerTexte: Record<SteuerStufe, {label: string; titel: string; ok: string}> = {
+      hoch: {label: 'Steuern hoch', titel: 'Mehr Geld pro Tag, Vertrauen -6', ok: 'Steuern erhöht.'},
+      normal: {label: 'Steuern normal', titel: 'Normale Steuern, Vertrauen wie bei normaler Stufe', ok: 'Steuern normal.'},
+      niedrig: {label: 'Steuern niedrig', titel: 'Weniger Geld pro Tag, Vertrauen +4', ok: 'Steuern gesenkt.'},
+    };
+    for (const stufe of STEUER_STUFEN) {
+      const btn = el('button', `ek-steuer-btn${city.steuer === stufe ? ' is-active' : ''}`.trim(), `ek-btn-steuer-${stufe}`);
+      btn.type = 'button';
+      btn.textContent = steuerTexte[stufe].label;
+      btn.title = steuerTexte[stufe].titel;
+      btn.setAttribute('aria-pressed', city.steuer === stufe ? 'true' : 'false');
+      btn.addEventListener('click', () => doCommand({type: 'setSteuer', cityId: city.id, stufe}, steuerTexte[stufe].ok));
+      steuerRow.appendChild(btn);
+    }
+    actions.appendChild(steuerRow);
 
     const upgrade = cityUpgradeOffer(nation, city);
     const defense = defenseUpgradeOffer(nation, city);

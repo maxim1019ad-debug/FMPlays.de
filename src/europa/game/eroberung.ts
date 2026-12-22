@@ -6,6 +6,7 @@ import {pushEvent} from '../core/types';
 import {UNIT_DEFS, totalUnits} from '../core/balance';
 import {describeUnits} from '../core/combat';
 import {countNationCities} from '../core/economy';
+import {VERTRAUEN_EROBERT} from './vertrauen';
 
 /** Ton einer Eroberung: Angriff im Kampf, Frieden wenn die Eroberung den Krieg beendet (Annexion). */
 export type EroberungsTon = 'angriff' | 'frieden';
@@ -86,6 +87,9 @@ export function erobereStadt(
   const hauptstadtErobert = defender.capitalCityId === city.id;
   city.ownerId = attackerId;
   city.units = {...remainingUnits};
+  // Eroberte Stadt startet mit wenig Vertrauen und normalen Steuern.
+  city.vertrauen = VERTRAUEN_EROBERT;
+  city.steuer = 'normal';
   const abgebrochen: AuftragsAbbruch[] = [];
 
   // Bauauftraege des alten Besitzers in dieser Stadt verfallen (Bau- und Armee-Panel).

@@ -15,6 +15,7 @@ import {
 import {attackPowerOf} from '../core/combat';
 import {relationKey} from '../core/diplomacy';
 import {applyCommand} from '../core/state';
+import {VERTRAUEN_REKRUTIERUNG_MIN} from './vertrauen';
 
 /** Geld, das die KI als Reserve fuer Ausbauten zurueckhaelt. */
 export const AI_MONEY_RESERVE = 120;
@@ -75,7 +76,10 @@ function aiEconomy(state: GameState, nation: NationState): void {
   if ((state.tick + seed) % 2 !== 0) return;
   const activeBuilds = state.builds.filter((order) => order.nationId === nation.id).length;
   if (activeBuilds >= AI_MAX_ACTIVE_BUILDS) return;
-  const buildCity = cities.find((city) => city.id === nation.capitalCityId) ?? cities[0];
+  // In Staedten unter 25 Vertrauen wird nicht rekrutiert.
+  const baustaedte = cities.filter((city) => city.vertrauen >= VERTRAUEN_REKRUTIERUNG_MIN);
+  if (baustaedte.length === 0) return;
+  const buildCity = baustaedte.find((city) => city.id === nation.capitalCityId) ?? baustaedte[0];
   const wantsTank = (state.tick + seed) % 8 === 0;
   const money = nation.money - AI_MONEY_RESERVE;
 

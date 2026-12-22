@@ -31,7 +31,7 @@ import {
   UNWETTER_HAFEN_PCT,
   ereignisTitel,
 } from './definitionen';
-import {aufstandKandidaten, istNordland, istSuedland, istWinter, vertrauenZwischen} from './region';
+import {aufstandKandidaten, istNordland, istSuedland, istWinter} from './region';
 
 export interface StartOptionen {
   /** Stadt fuer Aufstand oder Erdbeben. */
@@ -363,7 +363,7 @@ function beendeEreignis(state: GameState, eintrag: AktivesEreignis): void {
         besitzer.active &&
         !belagert &&
         countNationCities(state, besitzer.id) > 1 &&
-        vertrauenZwischen(state, besitzer.id, ursprung.id) < AUFSTAND_MAX_VERTRAUEN
+        city.vertrauen < AUFSTAND_MAX_VERTRAUEN
       ) {
         erobereStadt(state, city.id, ursprung.id, {...city.units}, besitzer.id);
         pushEvent(state, 'ereignis', `${city.name} kehrt nach dem Aufstand zu ${ursprung.name} zurück.`, {

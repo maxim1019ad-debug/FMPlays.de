@@ -55,6 +55,14 @@ import {
   stepDiplomacy,
 } from './diplomacy';
 import {erobereStadt} from '../game/eroberung';
+import {
+  VERTRAUEN_START,
+  clampVertrauen,
+  schrittVertrauen,
+  setzeSteuer,
+  steuerStufeGueltig,
+  vertrauenMachtBonus,
+} from '../game/vertrauen';
 import {ensureWirtschaft, recordOccupation, sanitizeWirtschaft, wirtschaftsbericht, wirtschaftsberichtFaellig} from '../wirtschaft/wirtschaft';
 import {leererEreignisStand, sanitizeEreignisse, schrittEreignisse} from '../ereignisse/ereignisse';
 import {ereignisMachtBonus} from '../ereignisse/wirkung';
@@ -183,6 +191,8 @@ export function createGame(setup: GameSetup): GameState {
         airport: Boolean(cityInput.airport),
         neighbors: [],
         units: {},
+        vertrauen: VERTRAUEN_START,
+        steuer: 'normal',
       };
     }
   }
@@ -245,6 +255,7 @@ export function stepTick(state: GameState): void {
   }
   state.tick += 1;
   schrittEreignisse(state);
+  schrittVertrauen(state);
   stepEconomyPhase(state);
   stepBuilds(state);
   stepResearch(state);
@@ -264,7 +275,10 @@ function stepEconomyPhase(state: GameState): void {
     nation.manpower += nationManpowerGain(state, nation.id);
     nation.politicalPower = Math.min(
       MAX_POLITICAL_POWER,
-      nation.politicalPower + nationPoliticalPowerGain(nation) + ereignisMachtBonus(state, nation.id),
+      nation.politicalPower +
+        nationPoliticalPowerGain(nation) +
+        ereignisMachtBonus(state, nation.id) +
+        vertrauenMachtBonus(state, nation.id),
     );
   }
   if (wirtschaftsberichtFaellig(state)) {
@@ -559,6 +573,7 @@ const COMMAND_TYPES = new Set([
   'respondPact',
   'breakPact',
   'requestAllianceHelp',
+  'setSteuer',
 ]);
 
 /**
@@ -618,6 +633,8 @@ export function applyCommand(state: GameState, playerId: string, command: Comman
       return breakPact(state, nationId, command.targetNationId);
     case 'requestAllianceHelp':
       return askAllianceHelp(state, nationId, command.targetNationId);
+    case 'setSteuer':
+      return setzeSteuer(state, nationId, command.cityId, command.stufe);
     default:
       return {ok: false, reason: 'Unbekannter Befehl.'};
   }
@@ -710,6 +727,10 @@ export function deserializeGame(json: string): GameState {
   // ungueltige Werte werden bereinigt (nichts wird geloescht oder umgeschrieben).
   for (const city of Object.values(state.cities)) {
     city.units = sanitizeUnitCount(city.units);
+    // Alte Spielstaende ohne Vertrauen laden mit 70 und normalen Steuern.
+    const vertrauen = (city as {vertrauen?: unknown}).vertrauen;
+    city.vertrauen = typeof vertrauen === 'number' && Number.isFinite(vertrauen) ? clampVertrauen(vertrauen) : VERTRAUEN_START;
+    city.steuer = steuerStufeGueltig((city as {steuer?: unknown}).steuer) ? city.steuer : 'normal';
   }
   for (const mission of state.missions) {
     mission.units = sanitizeUnitCount(mission.units);

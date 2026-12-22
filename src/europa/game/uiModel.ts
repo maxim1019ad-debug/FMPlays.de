@@ -11,6 +11,7 @@ import {
   unitBuildTicks,
   unitCost,
 } from '../core/balance';
+import {VERTRAUEN_REKRUTIERUNG_MIN} from './vertrauen';
 
 /** Farbe des Spieler-Landes auf der Karte (auffaellig gold). */
 export const PLAYER_COLOR = '#ffd45c';
@@ -74,6 +75,8 @@ export interface UnitBuildOffer {
   missingManpower: boolean;
   missingHarbor: boolean;
   missingAirport: boolean;
+  /** Unter 25 Vertrauen: in dieser Stadt wird nicht rekrutiert. */
+  missingTrust: boolean;
   enabled: boolean;
   reason: string | null;
 }
@@ -86,11 +89,13 @@ export function unitBuildOffers(nation: NationState, city: CityState): UnitBuild
     const ticks = unitBuildTicks(nation.technologies, unit);
     const missingHarbor = def.needsHarbor && !city.harbor;
     const missingAirport = def.needsAirport && !city.airport;
+    const missingTrust = city.vertrauen < VERTRAUEN_REKRUTIERUNG_MIN;
     const missingMoney = nation.money < cost.money;
     const missingManpower = nation.manpower < cost.manpower;
     let reason: string | null = null;
     if (missingHarbor) reason = `${def.name} braucht einen Hafen.`;
     else if (missingAirport) reason = `${def.name} braucht einen Flughafen.`;
+    else if (missingTrust) reason = `Zu wenig Vertrauen in ${city.name} (${city.vertrauen}). Erst ab ${VERTRAUEN_REKRUTIERUNG_MIN} wird rekrutiert.`;
     else if (missingMoney) reason = `Nicht genug Geld (${cost.money} nötig).`;
     else if (missingManpower) reason = `Nicht genug Mannstärke (${cost.manpower} nötig).`;
     return {
@@ -103,6 +108,7 @@ export function unitBuildOffers(nation: NationState, city: CityState): UnitBuild
       missingManpower,
       missingHarbor,
       missingAirport,
+      missingTrust,
       enabled: reason === null,
       reason,
     };

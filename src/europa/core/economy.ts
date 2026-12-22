@@ -40,6 +40,11 @@ import {
   forschungsRabatt,
   manpowerFaktor,
 } from '../ereignisse/wirkung';
+import {
+  VERTRAUEN_REKRUTIERUNG_MIN,
+  steuerErtragFaktor,
+  vertrauenFaktor,
+} from '../game/vertrauen';
 
 export type ReachResult = {ok: true; ticks: number} | {ok: false; reason: string};
 
@@ -66,6 +71,16 @@ export function warExhaustionPct(state: GameState, nationId: string): number {
   return Math.min(WAR_EXHAUSTION_MAX_PCT, extraWars * WAR_EXHAUSTION_PENALTY_PCT);
 }
 
+/**
+ * Tages-Einkommen einer einzelnen Stadt: Stufe + Hafen, mal Vertrauensfaktor (0,6 + Vertrauen/250),
+ * mal Steuerfaktor, bei Eroberung halbiert.
+ */
+export function cityIncomeMitVertrauen(state: GameState, city: CityState): number {
+  const roh = cityIncome(city.level) + (city.harbor ? HAFEN_EINKOMMEN : 0);
+  const mitVertrauen = Math.floor(roh * vertrauenFaktor(city.vertrauen) * steuerErtragFaktor(city.steuer));
+  return stadtIstGedaempft(state, city) ? Math.floor(mitVertrauen / 2) : mitVertrauen;
+}
+
 /** Einkommen einer Nation pro Tag (Grundwert + Städte, inkl. Techs, minus Kriegsstrafe). */
 export function nationIncome(state: GameState, nationId: string): number {
   const nation = state.nations[nationId];
@@ -74,13 +89,13 @@ export function nationIncome(state: GameState, nationId: string): number {
   }
   let staedteSumme = 0;
   let hafenAnteil = 0;
-  const occupation = state.wirtschaft?.occupation;
   for (const city of Object.values(state.cities)) {
     if (city.ownerId === nationId) {
-      const betrag = cityIncome(city.level) + (city.harbor ? HAFEN_EINKOMMEN : 0);
-      const halbiert = Boolean(occupation && occupation[city.id] && stadtIstGedaempft(state, city));
-      staedteSumme += occupation && occupation[city.id] ? (halbiert ? Math.floor(betrag / 2) : betrag) : betrag;
-      if (city.harbor) hafenAnteil += halbiert ? Math.floor(HAFEN_EINKOMMEN / 2) : HAFEN_EINKOMMEN;
+      staedteSumme += cityIncomeMitVertrauen(state, city);
+      if (city.harbor) {
+        const hafenRoh = Math.floor(HAFEN_EINKOMMEN * vertrauenFaktor(city.vertrauen) * steuerErtragFaktor(city.steuer));
+        hafenAnteil += stadtIstGedaempft(state, city) ? Math.floor(hafenRoh / 2) : hafenRoh;
+      }
     }
   }
   // Zufallsereignisse (Duerre, Unwetter, Hungersnot) senken die Staedte-Einnahmen.
@@ -102,7 +117,10 @@ export function nationManpowerGain(state: GameState, nationId: string): number {
   let sum = 0;
   for (const city of Object.values(state.cities)) {
     if (city.ownerId === nationId) {
-      sum += MANPOWER_BASE_PER_CITY + MANPOWER_PER_CITY_LEVEL * city.level + Math.floor(city.population / MANPOWER_POP_DIVISOR);
+      // Unter 25 Vertrauen: keine Rekrutierung in dieser Stadt.
+      if (city.vertrauen < VERTRAUEN_REKRUTIERUNG_MIN) continue;
+      const basis = MANPOWER_BASE_PER_CITY + MANPOWER_PER_CITY_LEVEL * city.level + Math.floor(city.population / MANPOWER_POP_DIVISOR);
+      sum += Math.floor(basis * vertrauenFaktor(city.vertrauen));
     }
   }
   const pct = techTotal(nation.technologies, 'manpowerPct');
@@ -295,6 +313,12 @@ export function buildUnit(state: GameState, nationId: string, cityId: string, un
   const city = getOwnedCity(state, nationId, cityId);
   if (!city) {
     return {ok: false, reason: 'Stadt gehört nicht dem Spieler.'};
+  }
+  if (city.vertrauen < VERTRAUEN_REKRUTIERUNG_MIN) {
+    return {
+      ok: false,
+      reason: `Zu wenig Vertrauen in ${city.name} (${city.vertrauen}). Erst ab ${VERTRAUEN_REKRUTIERUNG_MIN} kann die Stadt Truppen rekrutieren.`,
+    };
   }
   const def = UNIT_DEFS[unit];
   if (def.needsHarbor && !city.harbor) {

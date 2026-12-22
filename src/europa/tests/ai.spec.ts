@@ -72,13 +72,21 @@ describe('KI-Zug (runAiTurn)', () => {
 
   it('KI erklärt nach einiger Zeit Krieg, kämpft und erobert Städte', () => {
     const game = newGame('DE');
-    playTicks(game, 80, 'DE');
+    // Ereignisse waehrend der Partie mitschreiben: die Liste ist auf 1000 Eintraege begrenzt.
+    const gesehen = new Set<string>();
+    for (let i = 0; i < 80; i++) {
+      stepTick(game);
+      runAiTurn(game, 'DE');
+      for (const event of game.events) {
+        if (event.tick === game.tick) gesehen.add(event.type);
+      }
+    }
     expect(game.tick).toBe(80);
     // Irgendein Krieg wurde begonnen (der Spieler erklärt nie selbst Krieg).
     const warsStarted = Object.values(game.relations).filter((relation) => relation.warStartTick !== null);
     expect(warsStarted.length).toBeGreaterThan(0);
     // Es gab Kämpfe und mindestens eine Stadt hat den Besitzer gewechselt.
-    expect(game.events.some((event) => event.type === 'combat')).toBe(true);
+    expect(gesehen.has('combat')).toBe(true);
     const captured = Object.values(game.cities).filter((city) => city.ownerId !== city.countryId);
     expect(captured.length).toBeGreaterThan(0);
     // Der Spieler hat nichts davon selbst ausgelöst: seine Städte wurden nur von KI erobert.

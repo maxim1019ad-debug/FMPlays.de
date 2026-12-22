@@ -43,7 +43,7 @@ export function vertrauenZwischen(state: GameState, a: string, b: string): numbe
 /**
  * Eroberte Staedte einer Nation, in denen ein Aufstand moeglich ist:
  * Stadt gehoert nicht ihrem Ursprungsland, das Ursprungsland ist noch aktiv
- * und das Vertrauen zwischen Besitzer und Ursprungsland ist niedrig.
+ * und das Vertrauen der Stadt selbst ist niedrig (unter 30).
  */
 export function aufstandKandidaten(state: GameState, nationId: string): CityState[] {
   return Object.values(state.cities)
@@ -52,7 +52,7 @@ export function aufstandKandidaten(state: GameState, nationId: string): CityStat
       if (city.countryId === city.ownerId) return false;
       const ursprung = state.nations[city.countryId];
       if (!ursprung || !ursprung.active) return false;
-      return vertrauenZwischen(state, city.ownerId, city.countryId) < AUFSTAND_MAX_VERTRAUEN;
+      return city.vertrauen < AUFSTAND_MAX_VERTRAUEN;
     })
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }

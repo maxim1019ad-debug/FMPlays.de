@@ -9,6 +9,8 @@ export type UnitCount = Partial<Record<UnitType, number>>;
 
 export type RelationStatus = 'peace' | 'war' | 'allied' | 'pact';
 
+export type SteuerStufe = 'hoch' | 'normal' | 'niedrig';
+
 export type GameEventType =
   | 'start'
   | 'economy'
@@ -87,6 +89,10 @@ export interface CityState {
   neighbors: string[];
   /** Stationierte Truppen (waehrend einer Belagerung leer, dann steht der Rest in der Schlacht). */
   units: UnitCount;
+  /** Vertrauen der Stadt 0..100 (Start 70, nach Eroberung 40). */
+  vertrauen: number;
+  /** Steuerstufe der Stadt (hoch = mehr Geld, weniger Vertrauen). */
+  steuer: SteuerStufe;
 }
 
 export interface ResearchState {
@@ -262,7 +268,8 @@ export type Command =
   | {type: 'offerPact'; targetNationId: string}
   | {type: 'respondPact'; targetNationId: string; accept: boolean}
   | {type: 'breakPact'; targetNationId: string}
-  | {type: 'requestAllianceHelp'; targetNationId: string};
+  | {type: 'requestAllianceHelp'; targetNationId: string}
+  | {type: 'setSteuer'; cityId: string; stufe: SteuerStufe};
 
 export interface CommandResult {
   ok: boolean;

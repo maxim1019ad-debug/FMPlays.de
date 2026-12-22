@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createTestGame, runTicks} from './testFixture';
 import {applyCommand, activeNationIds, serializeGame, stepTick} from './state';
 import {nationIncome, nationManpowerGain, nationPoliticalPowerGain} from './economy';
+import {vertrauenFaktor} from '../game/vertrauen';
 import {
   BASE_INCOME,
   CITY_INCOME,
@@ -29,9 +30,10 @@ import {unitMults} from './testFixture';
 
 test('Einkommen wächst mit Stadtstufe', () => {
   const state = createTestGame();
-  // DE: Grundwert + Berlin (Stufe 1) + Hamburg (Stufe 1, mit Hafen +4)
+  // DE: Grundwert + Berlin (Stufe 1) + Hamburg (Stufe 1, mit Hafen +4), je Stadt mal Vertrauensfaktor (Start 70)
   const start = nationIncome(state, 'DE');
-  assert.equal(start, BASE_INCOME + CITY_INCOME[0] + CITY_INCOME[0] + 4);
+  const f = vertrauenFaktor(70);
+  assert.equal(start, BASE_INCOME + Math.floor(CITY_INCOME[0] * f) + Math.floor((CITY_INCOME[0] + 4) * f));
   for (let level = 2; level <= MAX_CITY_LEVEL; level++) {
     state.cities.berlin.level = level;
     assert.ok(nationIncome(state, 'DE') > start);

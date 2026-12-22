@@ -871,6 +871,76 @@ body {
   gap: 8px;
 }
 
+/* Vertrauen je Stadt: kleiner Balken mit Zahl */
+.ek-trust {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 100%;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.ek-trust-bar {
+  flex: 1 1 auto;
+  min-width: 60px;
+  height: 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+
+.ek-trust-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.2s ease;
+}
+
+.ek-trust-fill--rot {
+  background: #ff6b6b;
+}
+
+.ek-trust-fill--gelb {
+  background: #ffd45c;
+}
+
+.ek-trust-fill--gruen {
+  background: #5fe08a;
+}
+
+/* Steuerknoepfe: 44 px hoch, drei nebeneinander */
+.ek-steuer-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ek-steuer-btn {
+  min-height: 44px;
+  padding: 6px 6px;
+  border-radius: 12px;
+  border: 1px solid var(--ek-border);
+  background: rgba(148, 180, 255, 0.1);
+  color: var(--ek-text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 800;
+  line-height: 1.2;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-steuer-btn.is-active {
+  border-color: rgba(255, 212, 92, 0.75);
+  background: var(--ek-gold-soft);
+  color: #ffe7a8;
+}
+
+.ek-steuer-btn:focus-visible {
+  outline: 3px solid var(--ek-gold);
+  outline-offset: 2px;
+}
+
 .ek-action-btn {
   min-height: 46px;
   padding: 8px 10px;

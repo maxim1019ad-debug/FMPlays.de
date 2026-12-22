@@ -3,7 +3,8 @@ import {applyCommand, createGame, deserializeGame, serializeGame, stepTick} from
 import {createTestGame} from '../core/testFixture';
 import {TECHS, TECH_BY_ID, cityIncome} from '../core/balance';
 import {HAFEN_EINKOMMEN} from '../wirtschaft/wirtschaft';
-import {nationIncome, nationManpowerGain} from '../core/economy';
+import {cityIncomeMitVertrauen, nationIncome, nationManpowerGain} from '../core/economy';
+import {vertrauenFaktor} from '../game/vertrauen';
 import {erobereStadt} from '../game/eroberung';
 import {HUMAN_PLAYER_ID, buildGameSetup} from '../game/setup';
 import {
@@ -43,6 +44,18 @@ function aktivArten(game: ReturnType<typeof createTestGame>): string[] {
   return (game.ereignisse?.aktiv ?? []).map((eintrag) => eintrag.art);
 }
 
+/** Staedte-Einkommen (inkl. Vertrauen und Steuern) und Hafenanteil einer Nation. */
+function summen(game: ReturnType<typeof createTestGame>, nationId: string): {summe: number; hafen: number} {
+  let summe = 0;
+  let hafen = 0;
+  for (const city of Object.values(game.cities)) {
+    if (city.ownerId !== nationId) continue;
+    summe += cityIncomeMitVertrauen(game, city);
+    if (city.harbor) hafen += Math.floor(HAFEN_EINKOMMEN * vertrauenFaktor(city.vertrauen));
+  }
+  return {summe, hafen};
+}
+
 describe('Zufallsereignisse: Start, Dauer, Wirkung und Ende', () => {
   it('Grippewelle: Truppen wachsen langsamer, 4 Tage, danach wieder normal', () => {
     const game = ohnePlan(createTestGame());
@@ -69,25 +82,19 @@ describe('Zufallsereignisse: Start, Dauer, Wirkung und Ende', () => {
     // Italien liegt im Sueden und ist deshalb fuer die Duerre zugelassen.
     const game = ohnePlan(createGame(buildGameSetup('IT')));
     const normal = nationIncome(game, 'IT');
-    let staedteSumme = 0;
-    let hafenAnteil = 0;
-    for (const city of Object.values(game.cities)) {
-      if (city.ownerId !== 'IT') continue;
-      staedteSumme += cityIncome(city.level) + (city.harbor ? HAFEN_EINKOMMEN : 0);
-      if (city.harbor) hafenAnteil += HAFEN_EINKOMMEN;
-    }
+    const vorher = summen(game, 'IT');
     const start = starteEreignis(game, 'duerre', 'IT');
     expect(start).not.toBeNull();
     expect(start!.endTick).toBe(4);
     // Betriebe ohne Hafen bringen 25 % weniger.
-    const erwartet = 15 + staedteSumme - Math.floor(((staedteSumme - hafenAnteil) * 25) / 100);
+    const erwartet = 15 + vorher.summe - Math.floor(((vorher.summe - vorher.hafen) * 25) / 100);
     expect(nationIncome(game, 'IT')).toBe(erwartet);
     expect(nationIncome(game, 'IT')).toBeLessThan(normal);
     for (let tag = 0; tag < 4; tag++) stepTick(game);
     expect(hatFolge(game, 'IT', 'duerre')).toBe(true);
     stepTick(game);
     expect(hatFolge(game, 'IT', 'duerre')).toBe(false);
-    expect(nationIncome(game, 'IT')).toBe(normal);
+    expect(nationIncome(game, 'IT')).toBe(15 + summen(game, 'IT').summe);
   });
 
   it('Wintersturm: Bewegung und Angriff dauern länger, 4 Tage', () => {
@@ -120,7 +127,7 @@ describe('Zufallsereignisse: Start, Dauer, Wirkung und Ende', () => {
     game.tick = 10;
     game.relations['DE|FR'].status = 'peace';
     expect(erobereStadt(game, 'lyon', 'DE', {infantry: 3}, 'FR')).not.toBeNull();
-    game.relations['DE|FR'].trust = AUFSTAND_MAX_VERTRAUEN - 5;
+    game.cities.lyon.vertrauen = AUFSTAND_MAX_VERTRAUEN - 5;
     expect(game.cities.lyon.ownerId).toBe('DE');
     expect(bedingungErfuellt(game, 'aufstand', 'DE', 'lyon')).toBe(true);
     // Eigene Stadt (Berlin) bleibt aussen vor.
@@ -146,7 +153,7 @@ describe('Zufallsereignisse: Start, Dauer, Wirkung und Ende', () => {
     game.tick = 10;
     game.relations['DE|FR'].status = 'peace';
     erobereStadt(game, 'lyon', 'DE', {infantry: 3}, 'FR');
-    game.relations['DE|FR'].trust = 10;
+    game.cities.lyon.vertrauen = 10;
     const start = starteEreignis(game, 'aufstand', 'DE', {cityId: 'lyon', wurf: 0.9});
     expect(start).not.toBeNull();
     for (let tag = 0; tag < 3; tag++) ereignisTag(game);
@@ -157,7 +164,7 @@ describe('Zufallsereignisse: Start, Dauer, Wirkung und Ende', () => {
   it('Aufstand: hohes Vertrauen verhindert den Aufstand', () => {
     const game = ohnePlan(createTestGame());
     game.cities.lyon.ownerId = 'DE';
-    game.relations['DE|FR'].trust = 70;
+    game.cities.lyon.vertrauen = 70;
     expect(bedingungErfuellt(game, 'aufstand', 'DE', 'lyon')).toBe(false);
     expect(starteEreignis(game, 'aufstand', 'DE', {cityId: 'lyon'})).toBeNull();
   });
@@ -213,8 +220,11 @@ describe('Zufallsereignisse: Start, Dauer, Wirkung und Ende', () => {
     expect(start).not.toBeNull();
     expect(start!.endTick).toBe(2);
     expect(game.cities.berlin.population).toBe(Math.floor((einwohnerVorher * 95) / 100));
-    // Zuwachs: Grundwert + Staedte + neue (kleinere) Einwohnerzahl, dann 50 % mehr.
-    const summeNachher = 2 * (50 + 20) + Math.floor(game.cities.berlin.population / 20000) + Math.floor(game.cities.hamburg.population / 20000);
+    // Zuwachs: Grundwert + Staedte + neue (kleinere) Einwohnerzahl, je Stadt mal Vertrauensfaktor, dann 50 % mehr.
+    const f = vertrauenFaktor(70);
+    const basis = (pop: number) => 50 + 20 + Math.floor(pop / 20000);
+    const summeNachher =
+      Math.floor(basis(game.cities.berlin.population) * f) + Math.floor(basis(game.cities.hamburg.population) * f);
     expect(nationManpowerGain(game, 'DE')).toBe(Math.floor((summeNachher * FLUCHT_FAKTOR_PCT) / 100));
     expect(nationManpowerGain(game, 'DE')).toBeGreaterThan(normal);
     for (let tag = 0; tag < 3; tag++) stepTick(game);
@@ -252,10 +262,10 @@ describe('Zufallsereignisse: Start, Dauer, Wirkung und Ende', () => {
     const start = starteEreignis(game, 'unwetter', 'DE');
     expect(start).not.toBeNull();
     expect(start!.endTick).toBe(3);
-    expect(nationIncome(game, 'DE')).toBe(normal - Math.floor(HAFEN_EINKOMMEN / 2));
+    expect(nationIncome(game, 'DE')).toBe(normal - Math.floor(summen(game, 'DE').hafen / 2));
     for (let tag = 0; tag < 4; tag++) stepTick(game);
     expect(hatFolge(game, 'DE', 'unwetter')).toBe(false);
-    expect(nationIncome(game, 'DE')).toBe(normal);
+    expect(nationIncome(game, 'DE')).toBe(15 + summen(game, 'DE').summe);
   });
 
   it('Militärparade: kurz mehr Macht pro Tag, 3 Tage', () => {
@@ -284,12 +294,12 @@ describe('Zufallsereignisse: Start, Dauer, Wirkung und Ende', () => {
     game.nations.DE.money = 100;
     expect(bedingungErfuellt(game, 'hungersnot', 'DE')).toBe(true);
     game.nations.DE.politicalPower = 300;
-    const normal = 15 + cityIncome(1) + cityIncome(1) + HAFEN_EINKOMMEN;
     game.relations['DE|FR'].status = 'war';
+    const hungrig = summen(game, 'DE');
     const start = starteEreignis(game, 'hungersnot', 'DE');
     expect(start).not.toBeNull();
     expect(start!.endTick).toBe(3);
-    expect(nationIncome(game, 'DE')).toBe(15 + cityIncome(1) + cityIncome(1) + HAFEN_EINKOMMEN - Math.floor(((cityIncome(1) * 2 + HAFEN_EINKOMMEN) * 30) / 100));
+    expect(nationIncome(game, 'DE')).toBe(15 + hungrig.summe - Math.floor((hungrig.summe * 30) / 100));
     for (let tag = 0; tag < 4; tag++) stepTick(game);
     expect(hatFolge(game, 'DE', 'hungersnot')).toBe(false);
   });

@@ -22,7 +22,7 @@ export const GOLDFUND_MIN = 150;
 export const GOLDFUND_MAX = 300;
 export const HANDELSTAG_PRO_ROUTE = 25;
 export const HANDELSTAG_MAX = 200;
-export const AUFSTAND_MAX_VERTRAUEN = 35;
+export const AUFSTAND_MAX_VERTRAUEN = 30;
 export const HUNGERSNOT_MAX_GELD = 300;
 
 export interface EreignisDefinition {

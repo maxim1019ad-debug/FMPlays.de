@@ -1,7 +1,8 @@
 import {describe, expect, it} from 'vitest';
 import {applyCommand, deserializeGame, serializeGame, stepTick} from '../core/state';
 import {createTestGame, runTicks} from '../core/testFixture';
-import {nationIncome} from '../core/economy';
+import {cityIncomeMitVertrauen, nationIncome} from '../core/economy';
+import {vertrauenFaktor} from '../game/vertrauen';
 import {buildGameSetup} from '../game/setup';
 import {createGame} from '../core/state';
 import {
@@ -171,7 +172,8 @@ describe('Wirtschaft: Hafen und Anzeige', () => {
     expect(hafenEinkommenFuerStadt(game.cities.hamburg)).toBe(HAFEN_EINKOMMEN);
     expect(hafenEinkommenFuerStadt(game.cities.berlin)).toBe(0);
     expect(betriebeJeStadt(game.cities.berlin)).toBeGreaterThan(betriebeJeStadt(game.cities.lyon));
-    expect(nationIncome(game, 'DE')).toBe(15 + 15 + 15 + HAFEN_EINKOMMEN);
+    const f = vertrauenFaktor(70);
+    expect(nationIncome(game, 'DE')).toBe(15 + Math.floor(15 * f) + Math.floor((15 + HAFEN_EINKOMMEN) * f));
 
     const lage = wirtschaftLage(game, 'DE');
     expect(lage.hafenStaedte.map((s) => s.cityId)).toEqual(['hamburg']);
@@ -208,20 +210,21 @@ describe('Wirtschaft: Eroberungs-Dämpfung', () => {
     game.cities.paris.units = {infantry: 20};
     game.cities.lyon.units = {};
 
-    // Einnahmen mit halbem Paris: 15 Grund + Berlin 15 + Hamburg (15+5) + Paris floor(15/2)=7
-    const erwartetHalb = 15 + 15 + 15 + HAFEN_EINKOMMEN + Math.floor(15 / 2);
+    // Einnahmen mit halbem Paris (Vertrauen nach Eroberung 40) plus Berlin und Hamburg.
+    expect(game.cities.paris.vertrauen).toBe(40);
+    const eigen = () => 15 + cityIncomeMitVertrauen(game, game.cities.berlin) + cityIncomeMitVertrauen(game, game.cities.hamburg);
+    const erwartetHalb = eigen() + cityIncomeMitVertrauen(game, game.cities.paris);
     expect(nationIncome(game, 'DE')).toBe(erwartetHalb);
-    // Fuenf weitere Tage lang bleibt es halb.
+    // Fuenf weitere Tage lang bleibt es halb (Wert inkl. Vertrauensveraenderung).
     for (let tag = 0; tag < EROBERUNG_DAMPFUNG_TAGE; tag++) {
       stepTick(game);
       expect(stadtIstGedaempft(game, game.cities.paris)).toBe(true);
-      expect(nationIncome(game, 'DE')).toBeGreaterThanOrEqual(erwartetHalb);
+      expect(nationIncome(game, 'DE')).toBe(eigen() + cityIncomeMitVertrauen(game, game.cities.paris));
     }
     // Danach wieder voll.
     stepTick(game);
     expect(stadtIstGedaempft(game, game.cities.paris)).toBe(false);
-    const erwartetVoll = 15 + 15 + 15 + HAFEN_EINKOMMEN + 15;
-    expect(nationIncome(game, 'DE')).toBe(erwartetVoll);
+    expect(nationIncome(game, 'DE')).toBe(eigen() + cityIncomeMitVertrauen(game, game.cities.paris));
   });
 });
 

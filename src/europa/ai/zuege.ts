@@ -15,6 +15,7 @@ import {
   unitCost,
 } from '../core/balance';
 import {attackMultsFor, powerOf} from '../core/combat';
+import {VERTRAUEN_REKRUTIERUNG_MIN} from '../game/vertrauen';
 import {hashText} from './zufall';
 import {technikReihenfolge} from './staerken';
 import {
@@ -271,7 +272,8 @@ function planeEinheiten(k: BotKontext): void {
   if (praeferenz.length === 0) return;
   const versatz = (k.state.tick + hashText(k.landId)) % praeferenz.length;
   const reihenfolge = [...praeferenz.slice(versatz), ...praeferenz.slice(0, versatz)];
-  const baustaedte = staedte.slice().sort((a, b) => {
+  // In Staedten unter 25 Vertrauen wird nicht rekrutiert.
+  const baustaedte = staedte.filter((c) => c.vertrauen >= VERTRAUEN_REKRUTIERUNG_MIN).sort((a, b) => {
     const ca = a.id === k.nation.capitalCityId ? 0 : 1;
     const cb = b.id === k.nation.capitalCityId ? 0 : 1;
     if (ca !== cb) return ca - cb;
