@@ -34,6 +34,7 @@ import {
 } from './lib/view';
 import {sucheStaedte} from './map/suche';
 import {baueAngriffsLinien, linienPunkte, type AngriffsLinie, type LinienStadt} from './map/angriffe';
+import {bewegungAbbrechen, bewegungenLage, type BewegungEintrag} from './game/bewegungen';
 import {legendeEintraege} from './map/legende';
 import {ansichtAufBereich, ansichtAufStadt, landBereich} from './map/zoom';
 import {schrittTraegheit, tempoAusProben, type BewegungProbe} from './map/traegheit';
@@ -132,6 +133,7 @@ import {
   wirtschaftLage,
 } from './wirtschaft';
 import {starteLaufwelt, type Laufwelt} from './world/index';
+import {erstelleBewegungsEbene, type BewegungsEbene} from './world/bewegungen3d';
 import {landPaletteFarbe} from './world/welt';
 import {lonLatZuWelt, type StadtAnzeige} from './world/staedteMathe';
 import {hindernisseAusStaedten} from './world/staedteBau';
@@ -261,6 +263,7 @@ const viewportGroup = $<SVGGElement>('ek-viewport');
 const coastGroup = $<SVGGElement>('ek-coast');
 const citiesGroup = $<SVGGElement>('ek-cities');
 const attackGroup = $<SVGGElement>('ek-attacks');
+const movementGroup = $<SVGGElement>('ek-movements');
 const mapTools = $<HTMLDivElement>('ek-map-tools');
 const citySearch = $<HTMLInputElement>('ek-city-search');
 const cityResults = $<HTMLDivElement>('ek-city-results');
@@ -558,6 +561,7 @@ let walkMode = false;
 interface WalkSession {
   laufwelt: Laufwelt;
   staedte: Staedte3d;
+  bewegungen: BewegungsEbene;
   tapAufraeumen: () => void;
 }
 let walkSession: WalkSession | null = null;
@@ -578,6 +582,11 @@ let letzterZielCache = zielCache;
 const linienKnoten = new Map<string, {line: SVGPathElement; arrow: SVGPolygonElement}>();
 let letzteAngriffsLinien: AngriffsLinie[] = [];
 let letzteLinienLage = '';
+/** Truppenbewegungen auf der 2D-Karte (eigene Ebene ueber der Karte, ohne Timer). */
+const bewegungsKnoten = new Map<string, {line: SVGPathElement; dot: SVGCircleElement}>();
+let letzteBewegungenLage = '';
+const bewegungsStaedte: Record<string, {lon: number; lat: number}> = {};
+for (const stadt of mapData.cities) bewegungsStaedte[stadt.id] = {lon: stadt.lon, lat: stadt.lat};
 
 // Tempomessung der Karte (Rechenzeit je Bewegung in ms), abfragbar über window.__ekKarteTempo.
 const karteTempo = {letzteMs: 0, maxMs: 0, anzahl: 0, ueberZwei: 0, proben: [] as number[], maxJeAktion: {} as Record<string, number>};
@@ -771,6 +780,69 @@ function renderAngriffe(gameState: GameState | null, dirty: boolean): void {
   }
 }
 
+// --- Truppenbewegungen (2D) ---------------------------------------------------
+function bewegungsFarbe(e: BewegungEintrag, eigeneNation: string | null): string {
+  if (e.eigen && eigeneNation && nationColors[eigeneNation]) return nationColors[eigeneNation];
+  return nationColors[e.nationId] ?? e.farbe;
+}
+
+function aktuelleBewegungen(gameState: GameState | null): BewegungEintrag[] {
+  const eintraege = gameState ? bewegungenLage(gameState, humanNationId) : [];
+  for (const e of eintraege) e.farbe = bewegungsFarbe(e, humanNationId);
+  return eintraege;
+}
+
+function renderBewegungen(gameState: GameState | null, dirty: boolean): void {
+  const eintraege = aktuelleBewegungen(gameState);
+  const lage = gameState
+    ? `${gameState.tick}|${humanNationId ?? ''}|` +
+      eintraege
+        .map((e) => `${e.id}:${e.resttage}:${e.gesamtTage}:${e.fortschritt.toFixed(4)}:${e.farbe}:${e.vonCityId}:${e.zielCityId}`)
+        .join(',')
+    : '';
+  if (dirty || lage !== letzteBewegungenLage) {
+    letzteBewegungenLage = lage;
+    const ids = new Set(eintraege.map((e) => e.id));
+    for (const [id, knoten] of bewegungsKnoten) {
+      if (ids.has(id)) continue;
+      knoten.line.remove();
+      knoten.dot.remove();
+      bewegungsKnoten.delete(id);
+    }
+    for (const e of eintraege) {
+      let knoten = bewegungsKnoten.get(e.id);
+      if (!knoten) {
+        const line = svgEl('path', {class: 'ek-movement-line'});
+        const dot = svgEl('circle', {class: 'ek-movement-dot', r: '3'});
+        movementGroup.append(line, dot);
+        knoten = {line, dot};
+        bewegungsKnoten.set(e.id, knoten);
+      }
+      // Gestrichelt bei Ankunft in mehr als 1 Tag.
+      knoten.line.classList.toggle('is-dashed', e.resttage > 1);
+      knoten.dot.classList.toggle('ek-movement-dot--own', e.eigen);
+    }
+  }
+  // Positionen haengen an der Ansicht (Verschieben/Zoomen) und werden hier gesetzt.
+  for (const e of eintraege) {
+    const knoten = bewegungsKnoten.get(e.id);
+    if (!knoten) continue;
+    const von = bewegungsStaedte[e.vonCityId];
+    const nach = bewegungsStaedte[e.zielCityId];
+    if (!von || !nach) continue;
+    const [wx1, wy1] = lonLatToWorld(von.lon, von.lat, mapView);
+    const [wx2, wy2] = lonLatToWorld(nach.lon, nach.lat, mapView);
+    const [sx1, sy1] = worldToScreen(view, wx1, wy1);
+    const [sx2, sy2] = worldToScreen(view, wx2, wy2);
+    knoten.line.setAttribute('d', `M ${sx1.toFixed(1)} ${sy1.toFixed(1)} L ${sx2.toFixed(1)} ${sy2.toFixed(1)}`);
+    knoten.line.setAttribute('stroke', e.farbe);
+    // Punkt wandert rein rechnerisch aus den Resttagen (kein Timer je Einheit).
+    knoten.dot.setAttribute('cx', (sx1 + (sx2 - sx1) * e.fortschritt).toFixed(1));
+    knoten.dot.setAttribute('cy', (sy1 + (sy2 - sy1) * e.fortschritt).toFixed(1));
+    knoten.dot.setAttribute('fill', e.farbe);
+  }
+}
+
 function render(): void {
   const t0 = performance.now();
   const s = view.scale;
@@ -917,6 +989,7 @@ function render(): void {
   }
 
   renderAngriffe(gameState, dirty);
+  renderBewegungen(gameState, dirty);
   positionCityHint();
   merkeKartenTempo(performance.now() - t0);
   tempoAktion = 'zeichnen';
@@ -1776,12 +1849,19 @@ function syncWalkUi(): void {
   infoBar.hidden = walkMode && !selectedCityId;
 }
 
+/** Bewegungen in der 3D-Welt aktualisieren (flache Streifen knapp ueber dem Boden). */
+function syncWalkBewegungen(): void {
+  if (!walkSession) return;
+  walkSession.bewegungen.aktualisiere(aktuelleBewegungen(mode === 'game' ? state : null), bewegungsStaedte);
+}
+
 /** Städte in der 3D-Welt auf den aktuellen Spielstand bringen (Besitzer, Stufe, Truppen). */
 function syncWalkStaedte(): void {
   if (!walkSession) return;
   const daten = baueStaedteAnzeige(mapData.cities, mode === 'game' ? state : null, nationColors);
   walkSession.staedte.aktualisiere(daten);
   walkSession.laufwelt.setzeHindernisse(hindernisseAusStaedten(daten, (s: StadtAnzeige) => lonLatZuWelt(s.lon, s.lat)));
+  syncWalkBewegungen();
 }
 
 /** Antippen einer Stadt in der 3D-Welt: kurzer Tipp (kein Ziehen, kein Joystick) öffnet das Stadtpanel. */
@@ -1833,6 +1913,7 @@ function beendeLaufwelt(): void {
   if (session) {
     session.tapAufraeumen();
     session.staedte.entfernen();
+    session.bewegungen.entsorge();
     session.laufwelt.stoppe();
   }
   walkHost.replaceChildren();
@@ -1876,7 +1957,10 @@ function enterWalk(): void {
       container: walkHost,
       avatarPosition: () => laufwelt.avatarPosition(),
     });
-    walkSession = {laufwelt, staedte, tapAufraeumen: bindeWalkTipp(laufwelt, staedte)};
+    const bewegungen = erstelleBewegungsEbene();
+    laufwelt.ziele[0]?.add(bewegungen.gruppe);
+    walkSession = {laufwelt, staedte, bewegungen, tapAufraeumen: bindeWalkTipp(laufwelt, staedte)};
+    syncWalkBewegungen();
   } catch (error) {
     walkMode = false;
     walkSession = null;
@@ -3872,6 +3956,36 @@ function renderArmee(): void {
     armeeBody.appendChild(frontListe);
   }
 
+  // 2b. Bewegungen: eigene und fremde Truppen unterwegs, eigene zuerst, nur eigene zurueckholbar
+  const bewegungenTitel = el('h3', 'ek-stats-section-title', 'ek-militaer-bewegungen-titel');
+  bewegungenTitel.textContent = 'Bewegungen';
+  armeeBody.appendChild(bewegungenTitel);
+  const bewegungen = aktuelleBewegungen(gameState);
+  if (bewegungen.length === 0) {
+    const leer = el('p', 'ek-sheet-note', 'ek-militaer-bewegungen-leer');
+    leer.textContent = 'Keine Truppen unterwegs.';
+    armeeBody.appendChild(leer);
+  } else {
+    const liste = el('div', 'ek-bewegungen-liste', 'ek-militaer-bewegungen');
+    for (const b of bewegungen) {
+      const row = el('div', `ek-bewegung${b.eigen ? ' ek-bewegung--own' : ''}`, `ek-bewegung-${b.missionId}`);
+      const punkt = el('span', 'ek-bewegung-dot');
+      punkt.style.background = b.farbe;
+      const text = el('span', 'ek-bewegung-text');
+      text.textContent = b.text;
+      row.append(punkt, text);
+      if (b.abbrechbar) {
+        const btn = el('button', 'ek-sheet-btn ek-bewegung-zurueck', `ek-bewegung-zurueck-${b.missionId}`);
+        btn.type = 'button';
+        btn.textContent = 'Zurückholen';
+        btn.addEventListener('click', () => bewegungZurueckholen(b.missionId));
+        row.appendChild(btn);
+      }
+      liste.appendChild(row);
+    }
+    armeeBody.appendChild(liste);
+  }
+
   // 3. Baustellen: laufende Rekrutierungen mit Resttagen
   const baustellenTitel = el('h3', 'ek-stats-section-title', 'ek-militaer-baustellen-titel');
   baustellenTitel.textContent = 'Baustellen';
@@ -3939,6 +4053,28 @@ function renderArmee(): void {
     card.appendChild(grid);
     armeeBody.appendChild(card);
   }
+}
+
+/** Eigene Bewegung abbrechen: Truppen zurueck in die Startstadt, Eintrag entfernen. */
+function bewegungZurueckholen(missionId: string): void {
+  if (!state || !humanNationId) return;
+  const result = bewegungAbbrechen(state, humanNationId, missionId);
+  panelMessage = result.ok
+    ? {text: 'Truppen werden in die Startstadt zurückgeholt.', ok: true}
+    : {text: result.reason ?? 'Das geht gerade nicht.', ok: false};
+  if (result.ok) {
+    tonSpielen('klick');
+  } else {
+    tonSpielen('fehler');
+  }
+  aktualisiereNachKampf();
+  persistState();
+  updateHud();
+  renderPanel();
+  colorCountries();
+  render();
+  syncWalkStaedte();
+  renderOverlay();
 }
 
 function aufgabeZeile(aufgabe: AufgabeAnzeige): HTMLElement {
