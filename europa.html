@@ -161,6 +161,16 @@
           <div id="ek-news" class="ek-news" data-testid="ek-news" hidden>
             <span class="ek-news-dot" aria-hidden="true"></span>
             <span id="ek-news-text" class="ek-news-text">Willkommen in Europa!</span>
+            <button
+              id="ek-ereignis-btn"
+              class="ek-news-folgen"
+              type="button"
+              data-testid="ek-ereignis-btn"
+              aria-label="Aktive Folgen anzeigen"
+              aria-expanded="false"
+            >
+              Folgen <b id="ek-ereignis-count">0</b>
+            </button>
           </div>
         </header>
 
@@ -379,6 +389,19 @@
           </div>
         </div>
 
+        <!-- Zufallsereignisse: aktive Folgen und letzte Meldungen -->
+        <div id="ek-ereignisse" class="ek-sheet" data-testid="ek-ereignisse" hidden>
+          <div class="ek-sheet-card" role="dialog" aria-modal="false" aria-labelledby="ek-ereignisse-title">
+            <header class="ek-sheet-head">
+              <h2 id="ek-ereignisse-title" class="ek-sheet-title">Aktive Folgen</h2>
+              <button id="ek-ereignisse-close" class="ek-round-btn ek-sheet-close" type="button" aria-label="Aktive Folgen schließen" data-testid="ek-ereignisse-close">
+                ✕
+              </button>
+            </header>
+            <div id="ek-ereignisse-body" class="ek-sheet-body" data-testid="ek-ereignisse-body"></div>
+          </div>
+        </div>
+
         <!-- Weitere Panels: Einstellungen, Chat, Rangliste -->
         <div id="ek-mehr" class="ek-sheet" data-testid="ek-mehr" hidden>
           <div class="ek-sheet-card" role="dialog" aria-modal="false" aria-labelledby="ek-mehr-title">
@@ -517,7 +540,7 @@
             </button>
             <a class="ek-btn ek-btn--ghost" href="/">Zur FMPlays-Startseite</a>
           </footer>
-          <p class="ek-foot">Version <span id="ek-start-version" data-version>v2.9</span></p>        </div>
+          <p class="ek-foot">Version <span id="ek-start-version" data-version>v3.0</span></p>        </div>
       </section>
     </div>
 

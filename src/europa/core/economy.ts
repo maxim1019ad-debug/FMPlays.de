@@ -34,6 +34,12 @@ import {
 import {describeUnits} from './combat';
 import {atWar, getRelation} from './diplomacy';
 import {HAFEN_EINKOMMEN, handelsrouteErtragFuerNation, stadtIstGedaempft} from '../wirtschaft/wirtschaft';
+import {
+  bewegungsZusatz,
+  einkommensAnpassung,
+  forschungsRabatt,
+  manpowerFaktor,
+} from '../ereignisse/wirkung';
 
 export type ReachResult = {ok: true; ticks: number} | {ok: false; reason: string};
 
@@ -66,14 +72,19 @@ export function nationIncome(state: GameState, nationId: string): number {
   if (!nation) {
     return 0;
   }
-  let sum = BASE_INCOME;
+  let staedteSumme = 0;
+  let hafenAnteil = 0;
   const occupation = state.wirtschaft?.occupation;
   for (const city of Object.values(state.cities)) {
     if (city.ownerId === nationId) {
       const betrag = cityIncome(city.level) + (city.harbor ? HAFEN_EINKOMMEN : 0);
-      sum += occupation && occupation[city.id] ? (stadtIstGedaempft(state, city) ? Math.floor(betrag / 2) : betrag) : betrag;
+      const halbiert = Boolean(occupation && occupation[city.id] && stadtIstGedaempft(state, city));
+      staedteSumme += occupation && occupation[city.id] ? (halbiert ? Math.floor(betrag / 2) : betrag) : betrag;
+      if (city.harbor) hafenAnteil += halbiert ? Math.floor(HAFEN_EINKOMMEN / 2) : HAFEN_EINKOMMEN;
     }
   }
+  // Zufallsereignisse (Duerre, Unwetter, Hungersnot) senken die Staedte-Einnahmen.
+  let sum = BASE_INCOME + einkommensAnpassung(state, nationId, staedteSumme, hafenAnteil);
   if (state.wirtschaft && state.wirtschaft.routes.length > 0) {
     sum += handelsrouteErtragFuerNation(state, nationId);
   }
@@ -95,7 +106,9 @@ export function nationManpowerGain(state: GameState, nationId: string): number {
     }
   }
   const pct = techTotal(nation.technologies, 'manpowerPct');
-  return Math.floor((sum * (100 + pct)) / 100);
+  // Grippewelle und Fluechtlingsstrom aendern den Zuwachs prozentual.
+  const faktor = manpowerFaktor(state, nationId);
+  return Math.floor((sum * (100 + pct) * faktor) / 10000);
 }
 
 /** Zuwachs an politischer Macht pro Tick. */
@@ -335,11 +348,17 @@ export function startResearch(state: GameState, nationId: string, techId: string
   if (nation.research) {
     return {ok: false, reason: `Es läuft bereits eine Forschung (${TECH_BY_ID[nation.research.techId]?.name ?? nation.research.techId}).`};
   }
-  if (nation.money < tech.cost) {
-    return {ok: false, reason: `Nicht genug Geld (${tech.cost} nötig).`};
+  // Technikdurchbruch: eine Technik kostet fuer einige Tage weniger.
+  const rabatt = forschungsRabatt(state, nationId, techId);
+  const kosten = rabatt > 0 ? Math.max(1, Math.ceil((tech.cost * (100 - rabatt)) / 100)) : tech.cost;
+  if (nation.money < kosten) {
+    return {ok: false, reason: `Nicht genug Geld (${kosten} nötig).`};
   }
-  nation.money -= tech.cost;
+  nation.money -= kosten;
   nation.research = {techId, ticksLeft: tech.researchTicks, totalTicks: tech.researchTicks};
+  if (rabatt > 0) {
+    pushEvent(state, 'research', `${nation.name} forscht ${tech.name} ${rabatt} % billiger (${kosten} Geld).`, {actorId: nationId});
+  }
   pushEvent(state, 'research', `${nation.name} startet die Forschung ${tech.name} (${tech.researchTicks} Ticks).`, {
     actorId: nationId,
   });
@@ -428,6 +447,8 @@ function orderTroops(
     }
   }
   subtractUnits(fromCity.units, units);
+  // Wintersturm: Zuege und Angriffe dauern einen Tag laenger.
+  const fahrtTicks = reach.ticks + bewegungsZusatz(state, nationId);
   state.missions.push({
     id: nextId(state, 'mission'),
     nationId,
@@ -435,8 +456,8 @@ function orderTroops(
     fromCityId: fromCity.id,
     toCityId: toCity.id,
     units: {...units},
-    ticksLeft: reach.ticks,
-    totalTicks: reach.ticks,
+    ticksLeft: fahrtTicks,
+    totalTicks: fahrtTicks,
   });
   if (kind === 'move') {
     pushEvent(state, 'movement', `${nation.name} verlegt ${describeUnits(units)} von ${fromCity.name} nach ${toCity.name}.`, {

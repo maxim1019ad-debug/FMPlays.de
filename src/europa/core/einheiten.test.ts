@@ -186,6 +186,8 @@ test('Alte Spielstaende ohne neue Arten laden weiter (fehlende Arten = 0)', () =
   assert.deepStrictEqual(geladen.cities.hamburg.units, {});
 
   // Weiterlaufen: Angriff mit alter Infanterie und Bau einer neuen Art funktionieren.
+  // Zufallsereignisse hier ausschalten, damit der Test nur die Einheiten-Regeln prueft.
+  geladen.ereignisse = {aktiv: [], naechsterTick: 99999, letzteArt: null, zaehler: 0};
   geladen.nations.DE.money = 5000;
   geladen.nations.DE.manpower = 20000;
   assert.equal(applyCommand(geladen, 'p1', {type: 'buildUnit', cityId: 'berlin', unit: 'tank'}).ok, true);

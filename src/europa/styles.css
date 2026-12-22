@@ -3998,6 +3998,122 @@ body {
   font-size: inherit;
 }
 
+/* ---------- v3.0: Zufallsereignisse (Folgen-Knopf in der News-Leiste, Panel Aktive Folgen) ---------- */
+.ek-news {
+  pointer-events: none;
+  overflow: visible;
+}
+
+.ek-news-text {
+  flex: 1 1 auto;
+}
+
+.ek-news-folgen {
+  pointer-events: auto;
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 44px;
+  min-height: 44px;
+  margin: -10px -8px -10px 0;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(242, 201, 76, 0.5);
+  background: rgba(34, 29, 12, 0.92);
+  color: #ffe9b0;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-news-folgen b {
+  font-weight: 800;
+  color: #ffd700;
+}
+
+.ek-news-folgen.has-activity {
+  border-color: #f2c94c;
+  background: rgba(64, 48, 12, 0.95);
+}
+
+.ek-news-folgen:focus-visible {
+  outline: 3px solid var(--ek-gold);
+  outline-offset: 2px;
+}
+
+#ek-ereignisse .ek-sheet-body {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ek-ereignis-liste {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 30vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.ek-ereignis-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ek-border);
+  background: rgba(9, 15, 30, 0.8);
+}
+
+.ek-ereignis-row--own {
+  border-color: rgba(242, 201, 76, 0.7);
+  background: rgba(34, 29, 12, 0.75);
+}
+
+.ek-ereignis-titel {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ek-text);
+}
+
+.ek-ereignis-wirkung {
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ek-muted);
+}
+
+.ek-ereignis-rest {
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffe9b0;
+}
+
+.ek-ereignis-meldung {
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ek-border);
+  background: rgba(148, 180, 255, 0.05);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ek-muted);
+}
+
+@media (max-width: 599px) {
+  .ek-news-folgen {
+    min-width: 48px;
+    min-height: 44px;
+    padding: 0 9px;
+  }
+}
+
 /* ---------- v2.7: Wirtschafts-Panel (Handelsrouten, Häfen, Länderwerte) ---------- */
 #ek-wirtschaft .ek-sheet-body,
 .ek-wirtschaft-liste {

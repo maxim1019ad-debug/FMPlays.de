@@ -24,6 +24,7 @@ export type GameEventType =
   | 'annex'
   | 'victory'
   | 'cancelled'
+  | 'ereignis'
   | 'info';
 
 // --- Eingabe fuer die Spielerzeugung (kommt spaeter aus src/europa/data/) ---
@@ -239,6 +240,8 @@ export interface GameState {
   winnerId: string | null;
   /** Handelsrouten und Eroberungs-Dämpfung (additiv; alte Spielstände haben das Feld nicht). */
   wirtschaft?: import('../wirtschaft/wirtschaft').Wirtschaftsstand;
+  /** Zufallsereignisse: aktive Folgen, Zaehler und naechster Termin (additiv; alte Spielstaende haben das Feld nicht). */
+  ereignisse?: import('../ereignisse/typen').EreignisStand;
 }
 
 // --- Befehle ---

@@ -56,6 +56,8 @@ import {
 } from './diplomacy';
 import {erobereStadt} from '../game/eroberung';
 import {ensureWirtschaft, recordOccupation, sanitizeWirtschaft, wirtschaftsbericht, wirtschaftsberichtFaellig} from '../wirtschaft/wirtschaft';
+import {leererEreignisStand, sanitizeEreignisse, schrittEreignisse} from '../ereignisse/ereignisse';
+import {ereignisMachtBonus} from '../ereignisse/wirkung';
 import {
   attackCity,
   buildUnit,
@@ -100,6 +102,7 @@ export function createGame(setup: GameSetup): GameState {
     events: [],
     winnerId: null,
     wirtschaft: {routes: [], occupation: {}},
+    ereignisse: leererEreignisStand(0),
   };
 
   const countryIds = new Set<string>();
@@ -241,6 +244,7 @@ export function stepTick(state: GameState): void {
     return;
   }
   state.tick += 1;
+  schrittEreignisse(state);
   stepEconomyPhase(state);
   stepBuilds(state);
   stepResearch(state);
@@ -258,7 +262,10 @@ function stepEconomyPhase(state: GameState): void {
     }
     nation.money += nationIncome(state, nation.id);
     nation.manpower += nationManpowerGain(state, nation.id);
-    nation.politicalPower = Math.min(MAX_POLITICAL_POWER, nation.politicalPower + nationPoliticalPowerGain(nation));
+    nation.politicalPower = Math.min(
+      MAX_POLITICAL_POWER,
+      nation.politicalPower + nationPoliticalPowerGain(nation) + ereignisMachtBonus(state, nation.id),
+    );
   }
   if (wirtschaftsberichtFaellig(state)) {
     wirtschaftsbericht(state);
@@ -676,6 +683,8 @@ export function deserializeGame(json: string): GameState {
   // Alte Spielstaende ohne Wirtschaftsdaten laden mit leerem Wirtschaftsstand (keine Routen).
   state.wirtschaft = sanitizeWirtschaft(state.wirtschaft);
   ensureWirtschaft(state);
+  // Alte Spielstaende ohne Ereignisse laden mit leerer Liste laufender Folgen.
+  sanitizeEreignisse(state);
   // Alte Spielstaende ohne Ruf und ohne Pakt-Felder weiter laden (Standardwerte ergaenzen).
   for (const nation of Object.values(state.nations)) {
     if (typeof nation.reputation !== 'number' || !Number.isFinite(nation.reputation)) {

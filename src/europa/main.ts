@@ -126,6 +126,13 @@ import {lonLatZuWelt, type StadtAnzeige} from './world/staedteMathe';
 import {hindernisseAusStaedten} from './world/staedteBau';
 import {erstelleStaedte3d, type Staedte3d} from './world/staedte3d';
 import {starteMehrspielerUi} from './mp/ui/index.ts';
+import {
+  MAX_AKTIVE_EREIGNISSE,
+  aktiveEreignisse,
+  ereignisTitel,
+  ereignisWirkungText,
+  restTage,
+} from './ereignisse';
 import {TutorialAnzeige} from './tutorial/anzeige';
 import {
   TUTORIAL_SCHRITT_GESAMT,
@@ -227,6 +234,10 @@ const serverMsg = $<HTMLParagraphElement>('ek-server-msg');
 const topFlag = $<HTMLSpanElement>('ek-top-flag');
 const newsBar = $<HTMLDivElement>('ek-news');
 const newsText = $<HTMLSpanElement>('ek-news-text');
+const ereignisBtn = $<HTMLButtonElement>('ek-ereignis-btn');
+const ereignisCount = $<HTMLElement>('ek-ereignis-count');
+const ereignisseSheet = $<HTMLDivElement>('ek-ereignisse');
+const ereignisseBody = $<HTMLDivElement>('ek-ereignisse-body');
 const mehrSheet = $<HTMLDivElement>('ek-mehr');
 const mehrTitle = $<HTMLHeadingElement>('ek-mehr-title');
 const mehrBody = $<HTMLDivElement>('ek-mehr-body');
@@ -512,7 +523,7 @@ let truppenModus: {fromCityId: string; auswahl: UnitCount} | null = null;
 /** Zuletzt berechnete Ziele für die Kartmarkierung. */
 let zielCache = new Map<string, TruppenZiel>();
 /** Offenes schwebendes Panel (Diplomatie, Forschung, Bau, Armee, Aufgaben, Einstellungen, Chat, Rangliste). */
-type OverlayArt = 'diplomatie' | 'forschung' | 'bau' | 'armee' | 'aufgaben' | 'geheimdienst' | 'statistik' | 'wirtschaft' | 'einstellungen' | 'chat' | 'rangliste';
+type OverlayArt = 'diplomatie' | 'forschung' | 'bau' | 'armee' | 'aufgaben' | 'geheimdienst' | 'statistik' | 'wirtschaft' | 'ereignisse' | 'einstellungen' | 'chat' | 'rangliste';
 let overlay: OverlayArt | null = null;
 /** Geheimdienst-Panel: gewählte Aktion und Ziele (bleiben beim Neuzeichnen erhalten). */
 let geheimAktion: GeheimdienstAktion = 'ausspaehen';
@@ -1514,6 +1525,7 @@ function updateHud(): void {
     brandSub.title = `${nation.name} · Version ${EUROPA_VERSION}`;
   }
   updateNews();
+  updateEreignisKnopf();
   renderDiploMeldungen();
   document.documentElement.style.setProperty('--ek-topbar-h', `${Math.ceil(topbar.getBoundingClientRect().bottom)}px`);
   measureRailBottom();
@@ -1573,6 +1585,16 @@ function renderDiploMeldungen(): void {
     box.append(text, reihe);
     diploMeldungen.appendChild(box);
   }
+}
+
+/** Kleiner Knopf in der News-Leiste: Anzahl der aktiven Folgen (eigene hervorgehoben). */
+function updateEreignisKnopf(): void {
+  if (!state) return;
+  const aktive = aktiveEreignisse(state);
+  const eigene = humanNationId ? aktive.filter((eintrag) => eintrag.nationId === humanNationId).length : 0;
+  ereignisCount.textContent = String(aktive.length);
+  ereignisBtn.classList.toggle('has-activity', eigene > 0);
+  ereignisBtn.setAttribute('aria-label', `Aktive Folgen anzeigen (${aktive.length})`);
 }
 
 /** News-Leiste: letzte Meldung aus dem Spielstand oder ein kurzer Hinweis. */
@@ -2631,6 +2653,7 @@ function openOverlay(art: OverlayArt): void {
   geheimdienstSheet.hidden = art !== 'geheimdienst';
   statsSheet.hidden = art !== 'statistik';
   wirtschaftSheet.hidden = art !== 'wirtschaft';
+  ereignisseSheet.hidden = art !== 'ereignisse';
   mehrSheet.hidden = art !== 'einstellungen' && art !== 'chat' && art !== 'rangliste';
   diplomacyBtn.setAttribute('aria-expanded', art === 'diplomatie' ? 'true' : 'false');
   researchBtn.setAttribute('aria-expanded', art === 'forschung' ? 'true' : 'false');
@@ -2639,6 +2662,7 @@ function openOverlay(art: OverlayArt): void {
   tasksBtn.setAttribute('aria-expanded', art === 'aufgaben' ? 'true' : 'false');
   statsBtn.setAttribute('aria-expanded', art === 'statistik' ? 'true' : 'false');
   wirtschaftBtn.setAttribute('aria-expanded', art === 'wirtschaft' ? 'true' : 'false');
+  ereignisBtn.setAttribute('aria-expanded', art === 'ereignisse' ? 'true' : 'false');
   secretBtn.setAttribute('aria-expanded', art === 'geheimdienst' ? 'true' : 'false');
   if (art === 'geheimdienst') {
     geheimMeldung = null;
@@ -2650,6 +2674,7 @@ function openOverlay(art: OverlayArt): void {
   else if (art === 'aufgaben') aufgabenBody.scrollTop = 0;
   else if (art === 'statistik') statsBody.scrollTop = 0;
   else if (art === 'wirtschaft') wirtschaftBody.scrollTop = 0;
+  else if (art === 'ereignisse') ereignisseBody.scrollTop = 0;
   else mehrBody.scrollTop = 0;
   if (art === 'einstellungen') {
     // Einmal aufbauen; der Tick zeichnet die Einstellungen nicht neu, damit der Regler ruhig bleibt.
@@ -2670,6 +2695,7 @@ function closeOverlay(): void {
   geheimdienstSheet.hidden = true;
   statsSheet.hidden = true;
   wirtschaftSheet.hidden = true;
+  ereignisseSheet.hidden = true;
   mehrSheet.hidden = true;
   secretBtn.setAttribute('aria-expanded', 'false');
   diplomacyBtn.setAttribute('aria-expanded', 'false');
@@ -2679,6 +2705,7 @@ function closeOverlay(): void {
   tasksBtn.setAttribute('aria-expanded', 'false');
   statsBtn.setAttribute('aria-expanded', 'false');
   wirtschaftBtn.setAttribute('aria-expanded', 'false');
+  ereignisBtn.setAttribute('aria-expanded', 'false');
   document.getElementById('ek-settings-btn')?.classList.remove('is-active');
   document.getElementById('ek-chat-btn')?.classList.remove('is-active');
   document.getElementById('ek-ranking-btn')?.classList.remove('is-active');
@@ -2718,6 +2745,10 @@ function renderOverlay(): void {
     const scroll = wirtschaftBody.scrollTop;
     renderWirtschaft();
     wirtschaftBody.scrollTop = scroll;
+  } else if (overlay === 'ereignisse') {
+    const scroll = ereignisseBody.scrollTop;
+    renderEreignisse();
+    ereignisseBody.scrollTop = scroll;
   } else if (overlay === 'chat' || overlay === 'rangliste') {
     // Einstellungen bleiben stehen, damit der Lautstaerke-Regler beim Ziehen nicht neu aufgebaut wird.
     renderMehr(overlay);
@@ -3807,6 +3838,62 @@ function renderStatistik(): void {
   statsBody.appendChild(liste);
 }
 
+// --- Aktive Folgen: Zufallsereignisse fuer Spieler und KI --------------------
+function renderEreignisse(): void {
+  ereignisseBody.replaceChildren();
+  const gameState = state;
+  if (!gameState) return;
+  const aktiv = aktiveEreignisse(gameState);
+  const kopf = el('p', 'ek-sheet-note', 'ek-ereignisse-hint');
+  kopf.textContent =
+    aktiv.length === 0
+      ? 'Gerade laufen keine besonderen Folgen.'
+      : `${aktiv.length} von ${MAX_AKTIVE_EREIGNISSE} Folgen aktiv. Sie treffen dein Land und die KI gleich.`;
+  ereignisseBody.appendChild(kopf);
+  if (aktiv.length > 0) {
+    const titel = el('h3', 'ek-stats-section-title');
+    titel.textContent = 'Laufende Folgen';
+    ereignisseBody.appendChild(titel);
+    const liste = el('div', 'ek-ereignis-liste', 'ek-ereignis-liste');
+    const sortiert = [...aktiv].sort((a, b) => {
+      const eigen = Number(b.nationId === humanNationId) - Number(a.nationId === humanNationId);
+      if (eigen !== 0) return eigen;
+      return a.endTick - b.endTick || a.id.localeCompare(b.id);
+    });
+    for (const eintrag of sortiert) {
+      const nation = gameState.nations[eintrag.nationId];
+      const eigen = eintrag.nationId === humanNationId;
+      const row = el('div', `ek-ereignis-row${eigen ? ' ek-ereignis-row--own' : ''}`, `ek-ereignis-row-${eintrag.id}`);
+      const name = el('strong', 'ek-ereignis-titel');
+      name.textContent = `${ereignisTitel(eintrag.art)} · ${nation ? nation.name : eintrag.nationId}${eigen ? ' (Du)' : ''}`;
+      const wirkung = el('span', 'ek-ereignis-wirkung');
+      wirkung.textContent = ereignisWirkungText(gameState, eintrag);
+      const rest = el('span', 'ek-ereignis-rest');
+      const tage = restTage(gameState, eintrag);
+      rest.textContent = `Noch ${tage} ${tage === 1 ? 'Tag' : 'Tage'}`;
+      row.append(name, wirkung, rest);
+      liste.appendChild(row);
+    }
+    ereignisseBody.appendChild(liste);
+  }
+  const meldungen = gameState.events
+    .filter((event) => event.type === 'ereignis')
+    .slice(-12)
+    .reverse();
+  if (meldungen.length > 0) {
+    const titel = el('h3', 'ek-stats-section-title');
+    titel.textContent = 'Letzte Meldungen';
+    ereignisseBody.appendChild(titel);
+    const meldungsListe = el('div', 'ek-ereignis-liste', 'ek-ereignis-meldungen');
+    for (const meldung of meldungen) {
+      const p = el('p', 'ek-ereignis-meldung');
+      p.textContent = meldung.text;
+      meldungsListe.appendChild(p);
+    }
+    ereignisseBody.appendChild(meldungsListe);
+  }
+}
+
 // --- Wirtschaft: Handelsrouten, Häfen, Werte je Land ------------------------
 let wirtschaftVon = '';
 let wirtschaftNach = '';
@@ -3995,6 +4082,14 @@ function renderWirtschaft(): void {
   }
   wirtschaftBody.appendChild(landListe);
 }
+
+wirtschaftBtn.addEventListener('click', () => oeffneRailPanel('wirtschaft'));
+$('ek-wirtschaft-close').addEventListener('click', closeOverlay);
+ereignisBtn.addEventListener('click', () => {
+  if (overlay === 'ereignisse') closeOverlay();
+  else openOverlay('ereignisse');
+});
+$('ek-ereignisse-close').addEventListener('click', closeOverlay);
 
 // --- Knöpfe ------------------------------------------------------------------
 function zoomByButton(factor: number): void {
