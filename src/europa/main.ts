@@ -4605,7 +4605,7 @@ function renderWirtschaft(): void {
     const hafenListe = el('div', 'ek-wirtschaft-hafen-liste', 'ek-wirtschaft-hafen');
     for (const stadt of lage.hafenStaedte) {
       const chip = el('span', 'ek-wirtschaft-hafen-chip', `ek-wirtschaft-hafen-${stadt.cityId}`);
-      chip.textContent = `${stadt.name} +${formatNumber(stadt.einkommenProTag)}/Tag`;
+      chip.textContent = `${stadt.name} +${formatNumber(stadt.hafenEinkommenProTag)}/Tag`;
       hafenListe.appendChild(chip);
     }
     wirtschaftBody.appendChild(hafenListe);
@@ -4651,7 +4651,6 @@ function renderWirtschaft(): void {
   wirtschaftBody.appendChild(landListe);
 }
 
-wirtschaftBtn.addEventListener('click', () => oeffneRailPanel('wirtschaft'));
 $('ek-wirtschaft-close').addEventListener('click', closeOverlay);
 ereignisBtn.addEventListener('click', () => {
   if (overlay === 'ereignisse') closeOverlay();

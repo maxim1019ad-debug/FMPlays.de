@@ -131,6 +131,32 @@ describe('Militär-Panel: Front (frontLage)', () => {
     expect(front[0].toCityId).toBe('ziel1');
   });
 
+  it('nutzt bei laufender Belagerung die Verteidiger aus der Schlacht statt der leeren Stadt', () => {
+    const game = createTestGame();
+    kriegMit(game, 'FR');
+    game.cities.berlin.units = {infantry: 10};
+    game.cities.paris.units = {};
+    game.battles.push({
+      id: 'b1',
+      cityId: 'paris',
+      attackerId: 'DE',
+      defenderId: 'FR',
+      attackerUnits: {infantry: 4},
+      defenderUnits: {infantry: 3, artillery: 1},
+      attackerMults: {infantry: 1, tank: 1, artillery: 1, aircraft: 1, battleship: 1},
+      defenderMults: {infantry: 1, tank: 1, artillery: 1, aircraft: 1, battleship: 1},
+      attackerCarry: 0,
+      defenderCarry: 0,
+      round: 1,
+      startTick: 0,
+    });
+    const ziel = frontLage(game, 'DE').find((z) => z.toCityId === 'paris');
+    expect(ziel).toBeDefined();
+    // Trotz leerer Stadt sind die Verteidiger der Schlacht sichtbar und das Verhältnis ist berechnet.
+    expect(ziel?.gegnerStaerke).toBeGreaterThan(0);
+    expect(ziel?.verhaeltnis).not.toBeNull();
+  });
+
   it('lässt Verteidigung und Verhältnis weg, wenn ein Ziel keine Truppen hat, und zeigt es trotzdem an', () => {
     const game = createTestGame();
     kriegMit(game, 'FR');

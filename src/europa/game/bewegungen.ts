@@ -165,7 +165,9 @@ export function bewegungAbbrechen(state: GameState, nationId: string, missionId:
     return {ok: false, reason: 'Die Startstadt gehört nicht mehr dir.'};
   }
   state.missions = state.missions.filter((m) => m.id !== missionId);
-  addUnits(fromCity.units, mission.units);
+  // Belagerung der Startstadt: zurueckgeholte Truppen verstaerken die Verteidiger.
+  const belagerung = state.battles.find((battle) => battle.cityId === fromCity.id && battle.defenderId === nationId);
+  addUnits(belagerung ? belagerung.defenderUnits : fromCity.units, mission.units);
   const nation = state.nations[nationId];
   pushEvent(
     state,

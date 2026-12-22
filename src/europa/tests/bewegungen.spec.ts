@@ -129,6 +129,30 @@ describe('bewegungAbbrechen', () => {
     expect(game.events[game.events.length - 1].type).toBe('cancelled');
   });
 
+  it('verstärkt beim Zurückholen die Verteidiger, wenn die Startstadt belagert wird', () => {
+    const game = createTestGame();
+    game.cities.berlin.units = {};
+    game.battles.push({
+      id: 'b1',
+      cityId: 'berlin',
+      attackerId: 'FR',
+      defenderId: 'DE',
+      attackerUnits: {infantry: 5},
+      defenderUnits: {infantry: 2},
+      attackerMults: {infantry: 1, tank: 1, artillery: 1, aircraft: 1, battleship: 1},
+      defenderMults: {infantry: 1, tank: 1, artillery: 1, aircraft: 1, battleship: 1},
+      attackerCarry: 0,
+      defenderCarry: 0,
+      round: 1,
+      startTick: 0,
+    });
+    mitBewegung(game, {units: {infantry: 3}, ticksLeft: 2, totalTicks: 3});
+    const result = bewegungAbbrechen(game, 'DE', 'm1');
+    expect(result.ok).toBe(true);
+    expect(game.battles[0].defenderUnits).toEqual({infantry: 5});
+    expect(game.cities.berlin.units).toEqual({});
+  });
+
   it('verweigert den Abbruch einer fremden Bewegung', () => {
     const game = createTestGame();
     mitBewegung(game, {id: 'fremd', nationId: 'FR', fromCityId: 'paris', toCityId: 'lyon', units: {infantry: 5}, ticksLeft: 2});

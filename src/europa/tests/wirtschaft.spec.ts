@@ -177,7 +177,20 @@ describe('Wirtschaft: Hafen und Anzeige', () => {
 
     const lage = wirtschaftLage(game, 'DE');
     expect(lage.hafenStaedte.map((s) => s.cityId)).toEqual(['hamburg']);
-    expect(lage.hafenGesamt).toBe(HAFEN_EINKOMMEN);
+    // Hafenanteil mit Vertrauensfaktor (70) und normalen Steuern, wie im Stadtpanel.
+    expect(lage.hafenGesamt).toBe(Math.floor(HAFEN_EINKOMMEN * f));
+    const hamburg = lage.staedte.find((s) => s.cityId === 'hamburg')!;
+    expect(hamburg.hafenEinkommenProTag).toBe(Math.floor(HAFEN_EINKOMMEN * f));
+    expect(hamburg.einkommenProTag).toBe(cityIncomeMitVertrauen(game, game.cities.hamburg));
+    expect(lage.staedte.find((s) => s.cityId === 'berlin')?.einkommenProTag).toBe(
+      cityIncomeMitVertrauen(game, game.cities.berlin),
+    );
+    // Steuern wirken auch auf die Anzeige im Wirtschafts-Panel.
+    game.cities.berlin.steuer = 'hoch';
+    const mitSteuer = wirtschaftLage(game, 'DE').staedte.find((s) => s.cityId === 'berlin')!;
+    expect(mitSteuer.einkommenProTag).toBe(cityIncomeMitVertrauen(game, game.cities.berlin));
+    expect(mitSteuer.einkommenProTag).toBeGreaterThan(lage.staedte.find((s) => s.cityId === 'berlin')!.einkommenProTag);
+    game.cities.berlin.steuer = 'normal';
     expect(lage.laender.length).toBe(3);
     const de = lage.laender.find((l) => l.nationId === 'DE')!;
     expect(de.isHuman).toBe(true);

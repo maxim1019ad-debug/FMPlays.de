@@ -174,11 +174,14 @@ export function frontLage(state: GameState, nationId: string, maxZiele = MAX_FRO
       if (!owner || !owner.active) continue;
       const truppen = angriffsTruppen(state, nationId, city.id, toCity.id);
       if (totalUnits(truppen) <= 0) continue;
+      // Laeuft schon eine Belagerung, stehen die Verteidiger in der Schlacht statt in der Stadt.
+      const belagerung = state.battles.find((battle) => battle.cityId === toCity.id && battle.defenderId === toCity.ownerId);
+      const verteidiger = belagerung ? belagerung.defenderUnits : toCity.units;
       const meineStaerke = Math.round(
-        attackPowerAgainst(truppen, toCity.units, attackMultsFor(nation.technologies), {inCity: true}),
+        attackPowerAgainst(truppen, verteidiger, attackMultsFor(nation.technologies), {inCity: true}),
       );
       const gegnerStaerke = Math.round(
-        defensePowerAgainst(toCity.units, truppen, defenseMultsFor(owner.technologies, toCity), {inCity: true}),
+        defensePowerAgainst(verteidiger, truppen, defenseMultsFor(owner.technologies, toCity), {inCity: true}),
       );
       const verhaeltnis = gegnerStaerke > 0 ? meineStaerke / gegnerStaerke : null;
       const eintrag: MilitaerFrontZiel = {

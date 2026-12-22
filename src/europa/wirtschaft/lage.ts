@@ -1,7 +1,9 @@
 // Europa-Krone – Anzeige-Werte der Wirtschaft je Land, Stadt, Hafen und Route (ohne DOM).
 import type {CityState, GameState} from '../core/types';
-import {nationIncome} from '../core/economy';
+import {cityIncomeMitVertrauen, nationIncome} from '../core/economy';
+import {steuerErtragFaktor, vertrauenFaktor} from '../game/vertrauen';
 import {
+  HAFEN_EINKOMMEN,
   HANDELSROUTE_ERTRAG_JE_ENDPUNKT,
   MAX_HANDELSROUTEN,
   betriebeJeStadt,
@@ -10,12 +12,10 @@ import {
   betriebeJeNation,
   ensureWirtschaft,
   findeRoutePfad,
-  hafenEinkommenFuerStadt,
   handelsrouteErtrag,
   routeStoergrund,
   routenAnzahl,
   stadtIstGedaempft,
-  stadtTagesEinkommen,
 } from './wirtschaft';
 
 export interface LandWirtschaft {
@@ -34,6 +34,8 @@ export interface StadtWirtschaft {
   population: number;
   betriebe: number;
   einkommenProTag: number;
+  /** Anteil des Hafens am Tages-Einkommen (0 ohne Hafen). */
+  hafenEinkommenProTag: number;
   harbor: boolean;
   gedaempft: boolean;
   restTage: number;
@@ -83,12 +85,18 @@ export function wirtschaftLage(state: GameState, nationId: string): WirtschaftLa
     .filter((city) => city.ownerId === nationId)
     .sort((a, b) => a.name.localeCompare(b.name, 'de'));
 
+  const hafenAnteil = (city: CityState): number => {
+    if (!city.harbor) return 0;
+    const roh = Math.floor(HAFEN_EINKOMMEN * vertrauenFaktor(city.vertrauen) * steuerErtragFaktor(city.steuer));
+    return stadtIstGedaempft(state, city) ? Math.floor(roh / 2) : roh;
+  };
   const staedte: StadtWirtschaft[] = eigene.map((city) => ({
     cityId: city.id,
     name: city.name,
     population: city.population,
     betriebe: betriebeJeStadt(city),
-    einkommenProTag: stadtTagesEinkommen(state, city),
+    einkommenProTag: cityIncomeMitVertrauen(state, city),
+    hafenEinkommenProTag: hafenAnteil(city),
     harbor: city.harbor,
     gedaempft: stadtIstGedaempft(state, city),
     restTage: daempfungRestTage(state, city),
@@ -140,7 +148,7 @@ export function wirtschaftLage(state: GameState, nationId: string): WirtschaftLa
     maxRouten: MAX_HANDELSROUTEN,
     staedte,
     hafenStaedte,
-    hafenGesamt: hafenStaedte.reduce((sum, stadt) => sum + hafenEinkommenFuerStadt(state.cities[stadt.cityId]), 0),
+    hafenGesamt: hafenStaedte.reduce((sum, stadt) => sum + stadt.hafenEinkommenProTag, 0),
     laender,
     auswahlStaedte: sichtbareStaedte,
   };
