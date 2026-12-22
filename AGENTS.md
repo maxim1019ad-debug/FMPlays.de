@@ -27,3 +27,13 @@ Ablauf:
 3. Der neue Chat liest zuerst `AGENTS.md` und `CHAT_HANDOFF.md` und führt die Regel fort.
 
 Der Nutzer kann die Übergabe jederzeit auch direkt verlangen („Mach eine Chat-Übergabe“ / „Neuer Chat Prompt“).
+
+## Arbeitsweise
+- Erst lesen und verstehen, dann ändern. Projektregeln in AGENTS.md und README gelten.
+- Nur das ändern, was verlangt ist. Keine ungefragten Umbauten, keine Extra-Features.
+- Klein und gezielt ändern, jeden Schritt prüfen.
+- Test, Build und relevante Befehle laufen lassen und das Ergebnis ansehen, bevor „fertig“ gesagt wird.
+- Kurz und ehrlich berichten: was gemacht, was geprüft, was offen. Fehler nennen, auch ungefragt.
+- Bei Unsicherheit nachlesen oder fragen statt raten. Annahmen klar dazusagen.
+- Keine Markennamen im sichtbaren Text.
+- Version bei jeder fertigen Änderung um 0,1 hochziehen, wie im Projekt üblich.
