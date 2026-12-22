@@ -28,6 +28,35 @@ export type LadeErgebnis =
   | {status: 'invalid'; grund: 'version' | 'kaputt'; reason: string; hinweis: string};
 
 /**
+ * Baut den Spielstand-Text wie er im localStorage steht (ohne zu speichern).
+ * Version, Spieler-Land, Datum, Verlauf, Einstieg und die gekuerzte Ereignisliste stecken darin.
+ * Wird auch fuer Teil-Code und Datei-Export benutzt, damit ueberall derselbe Stand steckt.
+ */
+export function baueSpielstandText(
+  state: GameState,
+  humanPlayerId: string,
+  now: Date = new Date(),
+  verlauf: readonly VerlaufPunkt[] = [],
+  tutorial: TutorialStand | null = null,
+): string {
+  const raw = JSON.parse(serializeGame(state)) as Record<string, unknown>;
+  raw.savedAt = now.toISOString();
+  raw.savedCountry = state.playerNation[humanPlayerId] ?? null;
+  // Verlauf additiv im Spielstand (alte Staende ohne Verlauf laden mit leerem Verlauf).
+  raw.verlauf = sanitizeVerlauf(verlauf);
+  // Einstieg (Tutorial) additiv im Spielstand; alte Staende ohne Feld gelten als fertig.
+  raw.tutorial = tutorial ? {...tutorial} : null;
+  // Neueste Ereignisse plus alle Aufgaben- und Erfolgs-Ereignisse
+  // (Belohnung/Erfolg nur einmal, auch nach dem Laden).
+  const behalten = new Set([
+    ...state.events.slice(-GESPEICHERTE_EREIGNISSE),
+    ...state.events.filter((event) => event.aufgabeId !== undefined || hatErfolgsKennung(event)),
+  ]);
+  raw.events = state.events.filter((event) => behalten.has(event));
+  return JSON.stringify(raw);
+}
+
+/**
  * Speichert den Spielstand mit Datum und Spieler-Land in localStorage.
  * Version, Spieler-Land, Laender, Staedte, Truppen, Forschungen, Bauauftraege,
  * Tag und die letzten Ereignisse stecken im Zustand.
@@ -42,67 +71,33 @@ export function speichereSpielstand(
 ): boolean {
   if (!storage) return false;
   try {
-    const raw = JSON.parse(serializeGame(state)) as Record<string, unknown>;
-    raw.savedAt = now.toISOString();
-    raw.savedCountry = state.playerNation[humanPlayerId] ?? null;
-    // Verlauf additiv im Spielstand (alte Staende ohne Verlauf laden mit leerem Verlauf).
-    raw.verlauf = sanitizeVerlauf(verlauf);
-    // Einstieg (Tutorial) additiv im Spielstand; alte Staende ohne Feld gelten als fertig.
-    raw.tutorial = tutorial ? {...tutorial} : null;
-    // Neueste Ereignisse plus alle Aufgaben- und Erfolgs-Ereignisse
-    // (Belohnung/Erfolg nur einmal, auch nach dem Laden).
-    const behalten = new Set([
-      ...state.events.slice(-GESPEICHERTE_EREIGNISSE),
-      ...state.events.filter((event) => event.aufgabeId !== undefined || hatErfolgsKennung(event)),
-    ]);
-    raw.events = state.events.filter((event) => behalten.has(event));
-    storage.setItem(SAVE_KEY, JSON.stringify(raw));
+    storage.setItem(SAVE_KEY, baueSpielstandText(state, humanPlayerId, now, verlauf, tutorial));
     return true;
   } catch {
     return false;
   }
 }
 
-/**
- * Laedt den Spielstand. Alte Versionen und kaputte Staende werden geloescht
- * und mit einem klaren Hinweis gemeldet (kein Absturz).
- */
-export function ladeSpielstand(storage: StorageLike | null, humanPlayerId: string): LadeErgebnis {
-  if (!storage) return {status: 'empty'};
-  let text: string | null;
-  try {
-    text = storage.getItem(SAVE_KEY);
-  } catch {
-    return {status: 'empty'};
-  }
-  if (!text) return {status: 'empty'};
+type StandPruefung =
+  | {ok: true; state: GameState; info: SpielstandInfo; verlauf: VerlaufPunkt[]; tutorial: TutorialStand}
+  | {ok: false; grund: 'version' | 'kaputt'; reason: string};
 
+/** Prueft einen Spielstand-Text (alte Staende werden dabei bereinigt) und liefert die Teile. */
+function pruefeSpielstandText(text: string, humanPlayerId: string): StandPruefung {
   let roh: unknown;
   try {
-    roh = JSON.parse(text);
+    roh = JSON.parse(text.replace(/^\uFEFF/, ''));
   } catch {
-    entferne(storage);
-    return {
-      status: 'invalid',
-      grund: 'kaputt',
-      reason: 'Spielstand ist kein gültiges JSON.',
-      hinweis: 'Ein beschädigter Spielstand wurde verworfen. Starte ein neues Spiel.',
-    };
+    return {ok: false, grund: 'kaputt', reason: 'Spielstand ist kein gültiges JSON.'};
   }
 
   const version = roh && typeof roh === 'object' && !Array.isArray(roh) ? (roh as {version?: unknown}).version : undefined;
   if (typeof version !== 'number' || version !== GAME_SAVE_VERSION) {
-    entferne(storage);
-    return {
-      status: 'invalid',
-      grund: 'version',
-      reason: `Nicht unterstützte Spielstand-Version: ${String(version)}.`,
-      hinweis: 'Dein alter Spielstand gehört zu einer älteren Version und wurde verworfen. Starte ein neues Spiel.',
-    };
+    return {ok: false, grund: 'version', reason: `Nicht unterstützte Spielstand-Version: ${String(version)}.`};
   }
 
   try {
-    const state = deserializeGame(text);
+    const state = deserializeGame(text.replace(/^\uFEFF/, ''));
     const player = state.players[humanPlayerId];
     const nationId = player ? state.playerNation[humanPlayerId] : undefined;
     const nation = nationId ? state.nations[nationId] : undefined;
@@ -120,21 +115,77 @@ export function ladeSpielstand(storage: StorageLike | null, humanPlayerId: strin
       gespeichertAm: typeof savedAt === 'string' && savedAt.length > 0 ? savedAt : null,
     };
     return {
-      status: 'ok',
+      ok: true,
       state,
       info,
       verlauf: sanitizeVerlauf((roh as {verlauf?: unknown}).verlauf),
       tutorial: normalisiereStand((roh as {tutorial?: unknown}).tutorial, state.tick),
     };
   } catch (error) {
-    entferne(storage);
+    return {
+      ok: false,
+      grund: 'kaputt',
+      reason: error instanceof Error ? error.message : 'Spielstand ist ungültig.',
+    };
+  }
+}
+
+/**
+ * Laedt einen Spielstand aus Text (z. B. Code oder Datei), ohne Speicher und ohne den
+ * laufenden Stand anzufassen. Altdaten werden wie beim Laden aus dem Speicher bereinigt.
+ */
+export function ladeSpielstandAusText(text: string, humanPlayerId: string): LadeErgebnis {
+  if (!text || text.trim().length === 0) {
     return {
       status: 'invalid',
       grund: 'kaputt',
-      reason: error instanceof Error ? error.message : 'Spielstand ist ungültig.',
-      hinweis: 'Ein beschädigter Spielstand wurde verworfen. Starte ein neues Spiel.',
+      reason: 'Der Spielstand ist leer.',
+      hinweis: 'Der laufende Spielstand bleibt unverändert.',
     };
   }
+  const pruefung = pruefeSpielstandText(text, humanPlayerId);
+  if (pruefung.ok) {
+    return {status: 'ok', state: pruefung.state, info: pruefung.info, verlauf: pruefung.verlauf, tutorial: pruefung.tutorial};
+  }
+  return {
+    status: 'invalid',
+    grund: pruefung.grund,
+    reason: pruefung.reason,
+    hinweis:
+      pruefung.grund === 'version'
+        ? 'Der Stand gehört zu einer nicht unterstützten Version und kann nicht geladen werden. Der laufende Spielstand bleibt unverändert.'
+        : 'Der Stand ist beschädigt und kann nicht geladen werden. Der laufende Spielstand bleibt unverändert.',
+  };
+}
+
+/**
+ * Laedt den Spielstand. Alte Versionen und kaputte Staende werden geloescht
+ * und mit einem klaren Hinweis gemeldet (kein Absturz).
+ */
+export function ladeSpielstand(storage: StorageLike | null, humanPlayerId: string): LadeErgebnis {
+  if (!storage) return {status: 'empty'};
+  let text: string | null;
+  try {
+    text = storage.getItem(SAVE_KEY);
+  } catch {
+    return {status: 'empty'};
+  }
+  if (!text) return {status: 'empty'};
+
+  const pruefung = pruefeSpielstandText(text, humanPlayerId);
+  if (pruefung.ok) {
+    return {status: 'ok', state: pruefung.state, info: pruefung.info, verlauf: pruefung.verlauf, tutorial: pruefung.tutorial};
+  }
+  entferne(storage);
+  return {
+    status: 'invalid',
+    grund: pruefung.grund,
+    reason: pruefung.reason,
+    hinweis:
+      pruefung.grund === 'version'
+        ? 'Dein alter Spielstand gehört zu einer älteren Version und wurde verworfen. Starte ein neues Spiel.'
+        : 'Ein beschädigter Spielstand wurde verworfen. Starte ein neues Spiel.',
+  };
 }
 
 function entferne(storage: StorageLike): void {

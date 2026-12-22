@@ -80,7 +80,7 @@ import {
 import type {KIAnzeige} from './ai';
 import {echteKiAbonnieren, echteKiAn, echteKiAktiv, echteKiTickInfo, echteKiZuletzt} from './ki/steuerung';
 import {HUMAN_PLAYER_ID, buildGameSetup} from './game/setup';
-import type {StorageLike} from './game/storage';
+import {clearSave, type StorageLike} from './game/storage';
 import {
   hilfeGesehen,
   ladeSpielstand,
@@ -88,8 +88,16 @@ import {
   speichereSpielstand,
   starteAutosave,
   weiterText,
+  type LadeErgebnis,
   type SpielstandInfo,
 } from './game/speicher';
+import {
+  dateiName,
+  erstelleTeilCode,
+  leseSpielstandAusCode,
+  leseSpielstandDatei,
+  spielstandAlsDatei,
+} from './game/teilen';
 import {spielendePruefen, spielendeZeilen} from './game/spielende';
 import {
   buildNationColors,
@@ -264,6 +272,7 @@ const pauseBtn = $<HTMLButtonElement>('ek-pause-btn');
 const brandSub = $<HTMLSpanElement>('ek-brand-sub');
 const continueBtn = $<HTMLButtonElement>('ek-continue-btn');
 const saveHint = $<HTMLParagraphElement>('ek-save-hint');
+const toastBox = $<HTMLDivElement>('ek-toast');
 const resultOverlay = $<HTMLDivElement>('ek-result');
 const resultKicker = $<HTMLParagraphElement>('ek-result-kicker');
 const resultTitle = $<HTMLHeadingElement>('ek-result-title');
@@ -2756,6 +2765,79 @@ function renderOverlay(): void {
   tutorialPfeilAktualisieren();
 }
 
+let toastTimer: number | null = null;
+/** Kurze Meldung oben mittig (z. B. Code kopiert, Stand geladen); verschwindet von selbst. */
+function zeigeToast(text: string, ok: boolean): void {
+  toastBox.textContent = text;
+  toastBox.classList.toggle('is-ok', ok);
+  toastBox.classList.toggle('is-error', !ok);
+  toastBox.hidden = false;
+  if (toastTimer !== null) window.clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => {
+    toastBox.hidden = true;
+    toastTimer = null;
+  }, 3600);
+}
+
+/** Textfeld fuer den Code bleibt klein und waechst nur bis zu einer festen Hoehe mit. */
+function feldHoeheAnpassen(feld: HTMLTextAreaElement): void {
+  feld.style.height = 'auto';
+  const hoehe = Math.min(Math.max(feld.scrollHeight, 44), 110);
+  feld.style.height = `${hoehe}px`;
+}
+
+/** Kopiert Text in die Zwischenablage; wenn das nicht erlaubt ist, ueber das Textfeld. */
+async function kopiereText(text: string, feld: HTMLTextAreaElement): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // Weiter mit dem Auswahl-Weg.
+  }
+  try {
+    feld.focus();
+    feld.select();
+    feld.setSelectionRange(0, text.length);
+    return document.execCommand('copy');
+  } catch {
+    return false;
+  }
+}
+
+/** Uebernimmt einen geladenen Stand (Code oder Datei) und speichert ihn auf dem Geraet. */
+function spielstandUebernehmen(geladen: Extract<LadeErgebnis, {status: 'ok'}>, text: string): void {
+  savedGame = geladen.state;
+  savedGameInfo = geladen.info;
+  savedVerlauf = geladen.verlauf;
+  savedTutorial = geladen.tutorial;
+  continueGame();
+  persistState();
+  zeigeToast(text, true);
+}
+
+/** Neues Spiel: loescht den Spielstand auf dem Geraet und zeigt die Laenderauswahl. */
+function setzeAllesZurueck(): void {
+  beendeLaufwelt();
+  clearSave(storage);
+  state = null;
+  humanNationId = null;
+  nationColors = {};
+  verlauf = [];
+  tutorial = null;
+  savedGame = null;
+  savedGameInfo = null;
+  savedVerlauf = [];
+  savedTutorial = null;
+  saveHint.hidden = true;
+  saveHint.textContent = '';
+  panelMessage = null;
+  showStartScreen();
+  document.getElementById('ek-tab-laender')?.click();
+  zeigeToast('Neues Spiel: Wähle ein Land.', true);
+}
+
 /** Panels rechts: Einstellungen, Chat (Spielbericht) und Rangliste. */
 function renderMehr(art: 'einstellungen' | 'chat' | 'rangliste'): void {
   const scroll = mehrBody.scrollTop;
@@ -2859,9 +2941,137 @@ function renderMehr(art: 'einstellungen' | 'chat' | 'rangliste'): void {
       closeOverlay();
     });
     tutorialZeile.append(tutorialLabel, tutorialBtn);
+    // Spielstand teilen: Code, Datei und neues Spiel (alles bleibt auf dem Geraet).
+    const teilBlock = el('div', 'ek-teil-block', 'ek-teil-block');
+    const teilTitel = el('h3', 'ek-teil-titel', 'ek-teil-titel');
+    teilTitel.textContent = 'Spielstand teilen';
+    const teilStatus = el('p', 'ek-teil-status', 'ek-teil-status');
+    teilStatus.setAttribute('role', 'status');
+    teilStatus.textContent = 'Alles bleibt auf diesem Gerät. Kein Server, kein Netz.';
+    const setzeTeilStatus = (text: string, ok: boolean | null = null): void => {
+      teilStatus.textContent = text;
+      teilStatus.classList.toggle('is-ok', ok === true);
+      teilStatus.classList.toggle('is-error', ok === false);
+    };
+
+    const codeKopierenBtn = el('button', 'ek-sheet-btn', 'ek-teil-code-kopieren');
+    codeKopierenBtn.type = 'button';
+    codeKopierenBtn.textContent = 'Spielstand als Code kopieren';
+    const codeFeld = el('textarea', 'ek-teil-feld', 'ek-teil-code-feld');
+    codeFeld.rows = 2;
+    codeFeld.placeholder = 'Code hier einfügen (beginnt mit EK1-)';
+    codeFeld.setAttribute('aria-label', 'Spielstand-Code');
+    codeFeld.spellcheck = false;
+    codeFeld.autocomplete = 'off';
+    codeFeld.addEventListener('input', () => feldHoeheAnpassen(codeFeld));
+    codeKopierenBtn.addEventListener('click', async () => {
+      if (!state) return;
+      const code = erstelleTeilCode(spielstandAlsDatei(state, HUMAN_PLAYER_ID, new Date(), verlauf, tutorial));
+      codeFeld.value = code;
+      feldHoeheAnpassen(codeFeld);
+      const kopiert = await kopiereText(code, codeFeld);
+      if (kopiert) setzeTeilStatus(`Code kopiert (${code.length} Zeichen). Füge ihn auf dem anderen Gerät ein.`, true);
+      else setzeTeilStatus(`Kopieren war nicht erlaubt. Der Code steht im Textfeld (${code.length} Zeichen): markiere ihn und kopiere ihn von Hand.`, false);
+    });
+    const codeEinfuegenBtn = el('button', 'ek-sheet-btn ek-sheet-btn--primary', 'ek-teil-code-einfuegen');
+    codeEinfuegenBtn.type = 'button';
+    codeEinfuegenBtn.textContent = 'Code einfuegen';
+    codeEinfuegenBtn.addEventListener('click', () => {
+      const ergebnis = leseSpielstandAusCode(codeFeld.value, HUMAN_PLAYER_ID);
+      if (ergebnis.status !== 'ok') {
+        const meldung = ergebnis.status === 'invalid' ? ergebnis.reason : 'Es wurde kein Code eingegeben.';
+        setzeTeilStatus(meldung, false);
+        zeigeToast(meldung, false);
+        return;
+      }
+      spielstandUebernehmen(ergebnis, 'Spielstand aus dem Code geladen.');
+    });
+
+    const dateiSpeichernBtn = el('button', 'ek-sheet-btn', 'ek-teil-datei-speichern');
+    dateiSpeichernBtn.type = 'button';
+    dateiSpeichernBtn.textContent = 'Spielstand speichern (.json)';
+    dateiSpeichernBtn.addEventListener('click', () => {
+      if (!state) return;
+      const jetzt = new Date();
+      const inhalt = spielstandAlsDatei(state, HUMAN_PLAYER_ID, jetzt, verlauf, tutorial);
+      const name = dateiName(jetzt);
+      const url = URL.createObjectURL(new Blob([inhalt], {type: 'application/json'}));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+      setzeTeilStatus(`Datei "${name}" gespeichert.`, true);
+    });
+
+    const dateiLadenBtn = el('button', 'ek-sheet-btn', 'ek-teil-datei-laden');
+    dateiLadenBtn.type = 'button';
+    dateiLadenBtn.textContent = 'Spielstand laden (.json)';
+    const dateiInput = el('input', 'ek-teil-datei-input', 'ek-teil-datei-input');
+    dateiInput.type = 'file';
+    dateiInput.accept = '.json,application/json';
+    dateiInput.tabIndex = -1;
+    dateiInput.setAttribute('aria-hidden', 'true');
+    dateiLadenBtn.addEventListener('click', () => dateiInput.click());
+    dateiInput.addEventListener('change', async () => {
+      const datei = dateiInput.files?.[0];
+      dateiInput.value = '';
+      if (!datei) return;
+      if (datei.size > 5_000_000) {
+        setzeTeilStatus('Die Datei ist zu groß für einen Spielstand.', false);
+        return;
+      }
+      let text: string;
+      try {
+        text = await datei.text();
+      } catch {
+        setzeTeilStatus('Die Datei konnte nicht gelesen werden.', false);
+        return;
+      }
+      const ergebnis = leseSpielstandDatei(text, HUMAN_PLAYER_ID);
+      if (ergebnis.status !== 'ok') {
+        const meldung = ergebnis.status === 'invalid' ? ergebnis.reason : 'Die Datei enthält keinen Spielstand.';
+        setzeTeilStatus(meldung, false);
+        zeigeToast(meldung, false);
+        return;
+      }
+      spielstandUebernehmen(ergebnis, 'Spielstand aus der Datei geladen.');
+    });
+
+    const neuBtn = el('button', 'ek-sheet-btn ek-teil-neu', 'ek-teil-neu');
+    neuBtn.type = 'button';
+    neuBtn.textContent = 'Neues Spiel';
+    const neuFrage = el('div', 'ek-teil-frage', 'ek-teil-neu-frage');
+    neuFrage.hidden = true;
+    const neuFrageText = el('p', 'ek-teil-frage-text');
+    neuFrageText.textContent = 'Wirklich neu starten? Dein Spielstand auf diesem Gerät wird gelöscht. Danach wählst du ein Land.';
+    const neuAktionen = el('div', 'ek-teil-frage-actions');
+    const neuJa = el('button', 'ek-sheet-btn ek-teil-neu', 'ek-teil-neu-ja');
+    neuJa.type = 'button';
+    neuJa.textContent = 'Ja, neu starten';
+    const neuNein = el('button', 'ek-sheet-btn', 'ek-teil-neu-nein');
+    neuNein.type = 'button';
+    neuNein.textContent = 'Abbrechen';
+    neuBtn.addEventListener('click', () => {
+      neuBtn.hidden = true;
+      neuFrage.hidden = false;
+      neuNein.focus();
+    });
+    neuNein.addEventListener('click', () => {
+      neuFrage.hidden = true;
+      neuBtn.hidden = false;
+      neuBtn.focus();
+    });
+    neuJa.addEventListener('click', () => setzeAllesZurueck());
+    neuAktionen.append(neuJa, neuNein);
+    neuFrage.append(neuFrageText, neuAktionen);
+
+    teilBlock.append(teilTitel, codeKopierenBtn, codeFeld, codeEinfuegenBtn, dateiSpeichernBtn, dateiLadenBtn, dateiInput, teilStatus, neuBtn, neuFrage);
     const version = el('p', 'ek-sheet-note');
     version.textContent = `Europa-Krone · Version ${EUROPA_VERSION}`;
-    mehrBody.append(tonZeile, tonAusZeile, tonHinweis, tonWrap, zeile, hinweis, tutorialZeile, startBtn, version);
+    mehrBody.append(tonZeile, tonAusZeile, tonHinweis, tonWrap, zeile, hinweis, teilBlock, tutorialZeile, startBtn, version);
   } else if (art === 'chat') {
     mehrTitle.textContent = 'Chat';
     const gameState = state;
