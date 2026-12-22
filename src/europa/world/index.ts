@@ -32,6 +32,8 @@ import {
 } from './kamera';
 import {BAEUME_MOBIL, BAEUME_PC, verteileBaeume} from './baeume';
 import {landSchriftDarstellung, landSchriftSegmente} from './landnamen';
+import {landUnterBildschirm} from './landtreffer';
+import {parsePath} from '../lib/geo';
 import {flussBaender, reliefHoehe, verteileRelief, type ReliefPunkt} from './gelaende';
 import {findeSchiffsrouten, schiffPosition} from './schiffe';
 import {lokaleStunde, sonneFuerStunde, wolkenX} from './himmel';
@@ -83,6 +85,8 @@ export interface Laufwelt {
   readonly ziele: THREE.Object3D[];
   /** Hindernisse (Häuser, Türme) für die Kamerakollision setzen. */
   setzeHindernisse(hindernisse: readonly KameraHindernis[]): void;
+  /** Land-ID der Plattform unter dem Bildschirmpunkt (x, y); radiusPx > 0 prüft großzügig für Finger. */
+  landUnter(x: number, y: number, breite: number, hoehe: number, radiusPx?: number): string | null;
 }
 
 function istMobil(): boolean {
@@ -618,13 +622,14 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
   });
   let {w, h} = groesse();
   renderer.setSize(w, h, false);
+  let mobilLayout = mobil;
 
   // --- Szene, Himmel, Nebel -------------------------------------------------
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#7ec4f2');
   scene.fog = new THREE.Fog(0x9dd0f2, 130, 290);
 
-  const camera = new THREE.PerspectiveCamera(50, w / h, 0.1, 400);
+  const camera = new THREE.PerspectiveCamera(mobil && h > w ? 58 : 50, w / h, 0.1, 400);
 
   const hemisphaere = new THREE.HemisphereLight(0xd8efff, 0x5a7052, 1.1);
   scene.add(hemisphaere);
@@ -688,7 +693,45 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
   const bodenMat = new THREE.MeshLambertMaterial({map: kartenTextur, transparent: true});
   const boden = new THREE.Mesh(bodenGeo, bodenMat);
   boden.rotation.x = -Math.PI / 2;
+  // Leicht über den Plattformen, damit die Karte (Farben, Grenzen, Küstensaum) oben liegt.
+  boden.position.y = 0.02;
   scene.add(boden);
+
+  // --- Länder als begehbare Plattformen: jede Fläche ist eine flache Platte mit eigener
+  // Farbe und sichtbarer Kante über dem Wasser (Y = 0 oben, 0,7 m hoch). -----------------
+  const plattformGruppe = new THREE.Group();
+  plattformGruppe.name = 'landplattformen';
+  const plattformMaterialien = new Map<string, THREE.MeshLambertMaterial>();
+  const plattformGeos: THREE.BufferGeometry[] = [];
+  const PLATTFORM_HOEHE = 0.7;
+  for (const land of EUROPA_MAP.countries) {
+    const farbeText = landPaletteFarbe(land.id);
+    let material = plattformMaterialien.get(farbeText);
+    if (!material) {
+      // Seitenkante etwas dunkler als die Fläche: so hebt sich jede Plattform vom Wasser ab.
+      material = new THREE.MeshLambertMaterial({color: new THREE.Color(farbeText).multiplyScalar(0.68)});
+      plattformMaterialien.set(farbeText, material);
+    }
+    for (const ring of parsePath(land.path)) {
+      if (ring.length < 3) continue;
+      const form = new THREE.Shape();
+      for (let i = 0; i < ring.length; i++) {
+        const p = kartenEinheitZuWelt(ring[i][0], ring[i][1]);
+        // Spiegeln an z, damit die Extrusion nach der Drehung um X an der richtigen Stelle liegt.
+        if (i === 0) form.moveTo(p.x, -p.z);
+        else form.lineTo(p.x, -p.z);
+      }
+      const geo = new THREE.ExtrudeGeometry(form, {depth: PLATTFORM_HOEHE, bevelEnabled: false, steps: 1, curveSegments: 1});
+      geo.translate(0, -PLATTFORM_HOEHE, 0);
+      geo.computeVertexNormals();
+      const mesh = new THREE.Mesh(geo, material);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.renderOrder = -1;
+      plattformGruppe.add(mesh);
+      plattformGeos.push(geo);
+    }
+  }
+  scene.add(plattformGruppe);
 
   // Flache Uferkante: helle Flachwasser-Zone, die unter dem Land liegt und nur am Saum sichtbar ist.
   const uferTextur = erstelleUferTextur(1024, Math.max(1, Math.round((1024 * masse.tiefe) / masse.breite)));
@@ -800,15 +843,26 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
   });
 
   // --- Größe ändern ---------------------------------------------------------
+  // Das Bild füllt immer den ganzen Container (keine schwarzen Balken): Größe aus dem
+  // sichtbaren Bereich (visualViewport, sonst Fenster), Seitenverhältnis der Kamera nachziehen.
   const setzeGroesse = (): void => {
     const neu = groesse();
+    if (neu.w === w && neu.h === h && Math.abs(camera.aspect - neu.w / neu.h) < 1e-6) return;
     w = neu.w;
     h = neu.h;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
+    // Hochformat am Handy: etwas weiterer Blickwinkel, damit Nation und Umgebung ins Bild passen.
+    // Das Seitenverhältnis bleibt echt (aspect = w/h), nichts wird verzerrt.
+    camera.fov = mobilLayout && h > w ? 58 : 50;
     camera.updateProjectionMatrix();
-    if (!nutzerZoom) kameraZustand.abstand = standardAbstand(w, h, mobil);
-    if (!nutzerNeigung) kameraZustand.neigung = standardNeigung(w, h, mobil);
+    if (!nutzerZoom) kameraZustand.abstand = standardAbstand(w, h, mobilLayout);
+    if (!nutzerNeigung) kameraZustand.neigung = standardNeigung(w, h, mobilLayout);
+  };
+  const groesseNachziehen = (): void => {
+    setzeGroesse();
+    // Adressleiste ein/aus und Drehen brauchen manchmal einen Moment, bis die neue Größe steht.
+    for (const ms of [60, 240, 600]) window.setTimeout(setzeGroesse, ms);
   };
   setzeGroesse();
   let beobachter: ResizeObserver | null = null;
@@ -816,7 +870,11 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
     beobachter = new ResizeObserver(setzeGroesse);
     beobachter.observe(container);
   }
-  window.addEventListener('resize', setzeGroesse);
+  const vv = window.visualViewport;
+  window.addEventListener('resize', groesseNachziehen);
+  window.addEventListener('orientationchange', groesseNachziehen);
+  vv?.addEventListener('resize', groesseNachziehen);
+  vv?.addEventListener('scroll', groesseNachziehen);
 
   // --- Hilfsfunktionen für außen -------------------------------------------
   const setzeFigurPosition = (): void => {
@@ -965,7 +1023,12 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
       cancelAnimationFrame(bildId);
       eingabe.stoppe();
       beobachter?.disconnect();
-      window.removeEventListener('resize', setzeGroesse);
+      window.removeEventListener('resize', groesseNachziehen);
+      window.removeEventListener('orientationchange', groesseNachziehen);
+      vv?.removeEventListener('resize', groesseNachziehen);
+      vv?.removeEventListener('scroll', groesseNachziehen);
+      for (const g of plattformGeos) g.dispose();
+      for (const m of plattformMaterialien.values()) m.dispose();
       avatar.entsorge();
       landnamen.entsorgen();
       relief.entsorgen();
@@ -1031,6 +1094,10 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
 
     setzeHindernisse(hindernisse: readonly KameraHindernis[]): void {
       hausHindernisse = Array.isArray(hindernisse) ? hindernisse : [];
+    },
+
+    landUnter(x: number, y: number, breite: number, hoehe: number, radiusPx = 0): string | null {
+      return landUnterBildschirm(x, y, breite, hoehe, camera, radiusPx);
     },
 
     avatarPosition(): {x: number; z: number} {

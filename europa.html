@@ -432,6 +432,19 @@
           </div>
         </div>
 
+        <!-- Land antippen in der 3D-Welt: kleines Aktionsmenü für dieses Land -->
+        <div id="ek-land-aktion" class="ek-land-aktion" data-testid="ek-land-aktion" hidden>
+          <div class="ek-land-card" role="dialog" aria-modal="false" aria-labelledby="ek-land-aktion-title">
+            <header class="ek-sheet-head">
+              <h2 id="ek-land-aktion-title" class="ek-sheet-title">Land</h2>
+              <button id="ek-land-aktion-close" class="ek-round-btn ek-sheet-close" type="button" aria-label="Aktionsmenü schließen" data-testid="ek-land-aktion-close">
+                ✕
+              </button>
+            </header>
+            <div id="ek-land-aktion-body" class="ek-sheet-body" data-testid="ek-land-aktion-body"></div>
+          </div>
+        </div>
+
         <!-- Spielende: Sieg, Niederlage oder Ausscheiden -->
         <div id="ek-result" class="ek-result" data-testid="ek-result" hidden>
           <div class="ek-result-card" role="dialog" aria-modal="true" aria-labelledby="ek-result-title">
@@ -560,7 +573,7 @@
             </button>
             <a class="ek-btn ek-btn--ghost" href="/">Zur FMPlays-Startseite</a>
           </footer>
-          <p class="ek-foot">Version <span id="ek-start-version" data-version>v3.7</span></p>        </div>
+          <p class="ek-foot">Version <span id="ek-start-version" data-version>v3.8</span></p>        </div>
       </section>
     </div>
 

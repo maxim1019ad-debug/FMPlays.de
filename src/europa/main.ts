@@ -49,6 +49,7 @@ import {describeUnits} from './core/combat';
 import {applyCommand, begrenzeMeldungen, createGame, letzteMeldungen, newsMeldung, stepTick} from './core/state';
 import type {CityState, Command, GameState, NationState, UnitCount, UnitType} from './core/types';
 import {
+  alleTruppen,
   SCHWIERIGKEITEN,
   buendnisAntwortBefehl,
   buendnisBefehl,
@@ -136,6 +137,7 @@ import {
 import {starteLaufwelt, type Laufwelt} from './world/index';
 import {erstelleBewegungsEbene, type BewegungsEbene} from './world/bewegungen3d';
 import {landPaletteFarbe} from './world/welt';
+import {LAND_TREFFER_RADIUS_MAUS, LAND_TREFFER_RADIUS_TOUCH} from './world/landtreffer';
 import {lonLatZuWelt, type StadtAnzeige} from './world/staedteMathe';
 import {hindernisseAusStaedten} from './world/staedteBau';
 import {erstelleStaedte3d, type Staedte3d} from './world/staedte3d';
@@ -1872,30 +1874,55 @@ function syncWalkStaedte(): void {
   syncWalkBewegungen();
 }
 
-/** Antippen einer Stadt in der 3D-Welt: kurzer Tipp (kein Ziehen, kein Joystick) öffnet das Stadtpanel. */
+/** Antippen einer Plattform oder Stadt in der 3D-Welt: kurzer Tipp (kein Ziehen, kein Joystick).
+ *  Stadt -> Stadtpanel, eigene Plattform -> eigene Stadt, fremde Plattform -> kleines Aktionsmenü. */
 function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
-  const toleranz = 12;
-  let start: {id: number; x: number; y: number} | null = null;
+  let start: {id: number; x: number; y: number; touch: boolean; menueOffen: boolean; stadtOffen: boolean} | null = null;
+  const toleranz = (touch: boolean): number => (touch ? 16 : 12);
   const onDown = (e: PointerEvent): void => {
     if (start) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const ziel = e.target as Element | null;
-    if (ziel?.closest?.('[data-ekw]')) return;
-    start = {id: e.pointerId, x: e.clientX, y: e.clientY};
+    if (ziel?.closest?.('[data-ekw], button, .ek-rail, .ek-topbar, .ek-info, .ek-sheet, .ek-land-aktion')) return;
+    start = {
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      touch: e.pointerType !== 'mouse',
+      menueOffen: Boolean(landAktion),
+      stadtOffen: Boolean(selectedCityId),
+    };
   };
   const onMove = (e: PointerEvent): void => {
     if (!start || start.id !== e.pointerId) return;
-    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > toleranz) start = null;
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > toleranz(start.touch)) start = null;
   };
   const onUp = (e: PointerEvent): void => {
     if (!start || start.id !== e.pointerId) return;
     const s = start;
     start = null;
     if (e.type !== 'pointerup') return;
-    if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > toleranz) return;
+    if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > toleranz(s.touch)) return;
     const rect = walkHost.getBoundingClientRect();
-    const treffer = staedte.treffer(e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height, laufwelt.kamera);
-    selectCity(treffer);
+    const lx = e.clientX - rect.left;
+    const ly = e.clientY - rect.top;
+    // Offenes Panel: dieser Tipp daneben schließt nur und öffnet nichts Neues.
+    if (s.menueOffen) {
+      schliesseLandAktion();
+      return;
+    }
+    if (s.stadtOffen) {
+      selectCity(null);
+      return;
+    }
+    const treffer = staedte.treffer(lx, ly, rect.width, rect.height, laufwelt.kamera);
+    if (treffer) {
+      selectCity(treffer);
+      return;
+    }
+    // Länder-Plattform antippen; am Handy großzügig um den Finger herum.
+    const landId = laufwelt.landUnter(lx, ly, rect.width, rect.height, s.touch ? LAND_TREFFER_RADIUS_TOUCH : LAND_TREFFER_RADIUS_MAUS);
+    if (landId) waehleLandPlattform(landId);
   };
   const onCancel = (e: PointerEvent): void => {
     if (start && start.id === e.pointerId) start = null;
@@ -1912,12 +1939,216 @@ function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
   };
 }
 
+// --- Land-Aktionsmenü in der 3D-Welt -----------------------------------------
+interface LandAktion {
+  landId: string;
+  meldung: {text: string; ok: boolean} | null;
+}
+let landAktion: LandAktion | null = null;
+const landAktionBox = $<HTMLDivElement>('ek-land-aktion');
+const landAktionTitel = $<HTMLHeadingElement>('ek-land-aktion-title');
+const landAktionBody = $<HTMLDivElement>('ek-land-aktion-body');
+
+/** Kleines Aktionsmenü für ein fremdes Land schließen. */
+function schliesseLandAktion(): void {
+  if (!landAktion) return;
+  landAktion = null;
+  landAktionBox.hidden = true;
+  landAktionBody.replaceChildren();
+}
+
+/** Plattform antippen: eigenes Land öffnet die eigene Stadt, fremdes Land das Aktionsmenü. */
+function waehleLandPlattform(landId: string): void {
+  if (mode !== 'game' || !state || !humanNationId) {
+    // Freie Karte ohne Spielstand: Hauptstadt des angetippten Landes zeigen.
+    const cap = capitalCityByCountry.get(landId);
+    if (cap) selectCity(cap);
+    return;
+  }
+  if (landId === humanNationId) {
+    const cap = state.nations[humanNationId]?.capitalCityId ?? capitalCityByCountry.get(landId) ?? null;
+    if (cap) selectCity(cap);
+    return;
+  }
+  oeffneLandAktion(landId);
+}
+
+/** Aktionsmenü für ein fremdes Land öffnen (nur im laufenden Spiel). */
+function oeffneLandAktion(landId: string): void {
+  if (mode !== 'game' || !state || !humanNationId) return;
+  if (!getCountry(mapData, landId)) return;
+  landAktion = {landId, meldung: null};
+  renderLandAktion();
+  landAktionBox.hidden = false;
+}
+
+/** Nächster eigener Angriff auf ein Land: eigene Stadt mit Truppen, die eine Stadt dort erreichen. */
+function angriffAufLand(
+  gameState: GameState,
+  nationId: string,
+  landId: string,
+): {fromCityId: string; toCityId: string; auswahl: UnitCount; ticks: number} | {grund: string} {
+  let bester: {fromCityId: string; toCityId: string; auswahl: UnitCount; ticks: number} | null = null;
+  let keineTruppen = true;
+  let grund = '';
+  for (const stadt of Object.values(gameState.cities)) {
+    if (stadt.ownerId !== nationId) continue;
+    const auswahl = alleTruppen(stadt);
+    if (totalUnits(auswahl) <= 0) continue;
+    keineTruppen = false;
+    for (const ziel of truppenZiele(gameState, nationId, stadt.id)) {
+      if (ziel.ownerId !== landId || ziel.art !== 'attack') continue;
+      if (ziel.erreichbar) {
+        if (!bester || (ziel.ticks ?? 0) < bester.ticks) {
+          bester = {fromCityId: stadt.id, toCityId: ziel.toCityId, auswahl, ticks: ziel.ticks ?? 0};
+        }
+      } else if (!grund && ziel.reason) {
+        grund = ziel.reason;
+      }
+    }
+  }
+  if (bester) return bester;
+  if (keineTruppen) return {grund: 'Keine eigenen Truppen vorhanden.'};
+  return {grund: grund || 'Keine eigenen Truppen in Reichweite.'};
+}
+
+/** Zeichnet das Aktionsmenü mit dem, was das Spiel schon kann (Diplomatie, Geheimdienst, Militär). */
+function renderLandAktion(): void {
+  const aktion = landAktion;
+  const gameState = state;
+  const eigeneId = humanNationId;
+  if (!aktion || !gameState || !eigeneId) return;
+  const landId = aktion.landId;
+  const info = diplomatieFuerLand(gameState, eigeneId, landId);
+  landAktionBody.replaceChildren();
+  landAktionTitel.replaceChildren();
+  landAktionTitel.append(createFlag(landId), document.createTextNode(info.name));
+
+  const status = el('p', 'ek-sheet-note ek-land-status', 'ek-land-status');
+  status.textContent = info.ausgeschieden
+    ? 'Ausgeschieden'
+    : `${statusName(info.status)} · Vertrauen ${info.trust} · Politik-Macht ${formatNumber(Math.floor(playerNation()?.politicalPower ?? 0))}`;
+  landAktionBody.appendChild(status);
+
+  /** Führt einen Diplomatie-Befehl aus und zeigt das Ergebnis im Menü. */
+  const befehl = (command: Command, okText: string): void => {
+    doCommand(command, okText);
+    if (!landAktion) return;
+    landAktion.meldung = panelMessage ? {...panelMessage} : null;
+    renderLandAktion();
+  };
+  const option = (
+    id: string,
+    text: string,
+    moeglich: AktionMoeglichkeit,
+    handler: () => void,
+    klasse = 'ek-sheet-btn',
+  ): void => {
+    const btn = el('button', klasse, `ek-land-${id}`);
+    btn.type = 'button';
+    btn.textContent = text;
+    btn.disabled = !moeglich.enabled;
+    if (moeglich.reason) btn.title = moeglich.reason;
+    btn.addEventListener('click', handler);
+    landAktionBody.appendChild(btn);
+    if (!moeglich.enabled && moeglich.reason) {
+      const grund = el('p', 'ek-sheet-reason', `ek-land-${id}-reason`);
+      grund.textContent = moeglich.reason;
+      landAktionBody.appendChild(grund);
+    }
+  };
+
+  option('krieg', 'Krieg erklären (30 Macht)', info.krieg, () =>
+    befehl(kriegBefehl(landId), `Krieg gegen ${info.name} erklärt.`),
+  );
+  const pct = Math.max(0, Math.min(MAX_REPARATIONS_PCT, Math.round(friedensRegler[landId] ?? 0)));
+  option('frieden', `Frieden anbieten (${pct} %, 10 Macht)`, friedenMoeglichkeit(gameState, eigeneId, landId, pct), () =>
+    befehl(friedensBefehl(landId, pct), `Frieden angeboten: ${pct} % Reparationen.`),
+  );
+  option('pakt', 'Nichtangriffspakt anbieten (10 Macht)', info.pakt, () =>
+    befehl(paktBefehl(landId), `Nichtangriffspakt mit ${info.name} angeboten.`),
+  );
+  option('buendnis', 'Bündnis anbieten (15 Macht)', info.buendnis, () =>
+    befehl(buendnisBefehl(landId), `Bündnis mit ${info.name} angeboten.`),
+  );
+
+  // Ausspähen: dieselbe Geheimdienst-Aktion wie im Geheimdienst-Panel, Ziel = Hauptstadt des Landes.
+  const spaehStadtId = capitalCityByCountry.get(landId) ?? staedteVonLand(gameState, landId)[0]?.id ?? null;
+  const spaehZiel: GeheimdienstZiel = {nationId: landId, cityId: spaehStadtId ?? undefined};
+  const spaehMoeglich = spaehStadtId
+    ? geheimdienstMoeglichkeit(gameState, eigeneId, 'ausspaehen', spaehZiel)
+    : {enabled: false, reason: 'Keine Stadt zum Ausspähen vorhanden.', kostenGeld: 0, kostenMacht: 0, tage: 0};
+  option(
+    'ausspaehen',
+    `Ausspähen (${spaehMoeglich.kostenGeld} Geld, ${spaehMoeglich.kostenMacht} Macht)`,
+    spaehMoeglich,
+    () => {
+      if (!spaehStadtId || !landAktion) return;
+      const ergebnis = starteGeheimdienstAktion(gameState, eigeneId, 'ausspaehen', spaehZiel);
+      geheimAktion = 'ausspaehen';
+      geheimLandId = landId;
+      geheimStadtId = spaehStadtId;
+      geheimMeldung = null;
+      landAktion.meldung = ergebnis.ok
+        ? {text: `Ausspähen gestartet. Bericht in ${spaehMoeglich.tage} ${spaehMoeglich.tage === 1 ? 'Tag' : 'Tagen'}.`, ok: true}
+        : {text: ergebnis.reason ?? 'Das geht gerade nicht.', ok: false};
+      if (ergebnis.ok) {
+        persistState();
+        updateHud();
+        renderPanel();
+        render();
+        syncWalkStaedte();
+      }
+      renderLandAktion();
+    },
+  );
+
+  // Angreifen: vorhandene Truppen-Zielwahl weiterbenutzen (nur wenn Truppen in Reichweite).
+  const angriff = angriffAufLand(gameState, eigeneId, landId);
+  if ('grund' in angriff) {
+    option('angriff', 'Angreifen', {enabled: false, reason: angriff.grund}, () => {});
+  } else {
+    const vonName = gameState.cities[angriff.fromCityId]?.name ?? 'eigener Stadt';
+    const nachName = gameState.cities[angriff.toCityId]?.name ?? 'Zielstadt';
+    option(
+      'angriff',
+      `Angreifen: ${nachName} von ${vonName} (${angriff.ticks} ${angriff.ticks === 1 ? 'Tag' : 'Tage'})`,
+      {enabled: true, reason: null},
+      () => {
+        truppenModus = {fromCityId: angriff.fromCityId, auswahl: {...angriff.auswahl}};
+        schliesseLandAktion();
+        selectCity(angriff.fromCityId);
+      },
+      'ek-sheet-btn ek-sheet-btn--primary',
+    );
+  }
+
+  const mehr = el('button', 'ek-sheet-btn ek-sheet-btn--ghost', 'ek-land-mehr');
+  mehr.type = 'button';
+  mehr.textContent = 'Ganze Diplomatie öffnen';
+  mehr.addEventListener('click', () => {
+    schliesseLandAktion();
+    openOverlay('diplomatie');
+    diplomatieZielId = landId;
+    renderDiplomatie();
+  });
+  landAktionBody.appendChild(mehr);
+
+  if (aktion.meldung) {
+    const msg = el('p', `ek-panel-msg ${aktion.meldung.ok ? 'is-ok' : 'is-error'}`, 'ek-land-meldung');
+    msg.setAttribute('role', 'status');
+    msg.textContent = aktion.meldung.text;
+    landAktionBody.appendChild(msg);
+  }
+}
+
 /** Stoppt die 3D-Welt und räumt alles auf (ohne die Karte neu zu zeichnen). */
 function beendeLaufwelt(): void {
   if (!walkMode && !walkSession) return;
   const session = walkSession;
   walkSession = null;
   walkMode = false;
+  schliesseLandAktion();
   if (session) {
     session.tapAufraeumen();
     session.staedte.entfernen();
@@ -1941,6 +2172,7 @@ function enterWalk(): void {
   });
   // Panel schließen, damit Joystick und Sprungknopf am Handy frei sind.
   closeOverlay();
+  schliesseLandAktion();
   truppenModus = null;
   zielCache = new Map();
   selectedCityId = null;
@@ -1968,6 +2200,16 @@ function enterWalk(): void {
     const bewegungen = erstelleBewegungsEbene();
     laufwelt.ziele[0]?.add(bewegungen.gruppe);
     walkSession = {laufwelt, staedte, bewegungen, tapAufraeumen: bindeWalkTipp(laufwelt, staedte)};
+    // Kleine Prüf-Schnittstelle für den Browser-Test (Position, Kamera, Plattform-Treffer).
+    (window as unknown as Record<string, unknown>).__ekLaufwelt = {
+      avatar: () => laufwelt.avatarPosition(),
+      position: () => laufwelt.aktuellePosition(),
+      kamera: laufwelt.kamera,
+      landUnter: (x: number, y: number, radius = 0) => {
+        const rect = walkHost.getBoundingClientRect();
+        return laufwelt.landUnter(x - rect.left, y - rect.top, rect.width, rect.height, radius);
+      },
+    };
     syncWalkBewegungen();
   } catch (error) {
     walkMode = false;
@@ -4796,6 +5038,26 @@ $('ek-zoom-reset').addEventListener('click', () => {
   animiereAnsicht(fitView(viewportSize, bounds, insets), 240);
 });
 
+$('ek-land-aktion-close').addEventListener('click', schliesseLandAktion);
+// Panels schließen per Tippen daneben: Aktionsmenü, schwebende Panels (nicht die Leisten-Knöpfe).
+document.addEventListener(
+  'pointerdown',
+  (e) => {
+    const ziel = e.target as Element | null;
+    if (landAktion && !ziel?.closest?.('.ek-land-card')) schliesseLandAktion();
+    if (
+      overlay &&
+      !ziel?.closest?.('.ek-sheet:not([hidden]) .ek-sheet-card') &&
+      !ziel?.closest?.('.ek-rail') &&
+      !ziel?.closest?.('.ek-topbar') &&
+      !ziel?.closest?.('.ek-land-card') &&
+      !ziel?.closest?.('#ek-diplo-meldungen')
+    ) {
+      closeOverlay();
+    }
+  },
+  true,
+);
 window.addEventListener('resize', () => {
   if (mapSection.hidden) return;
   refreshSize(true);
