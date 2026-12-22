@@ -271,6 +271,9 @@
           <button id="ek-ranking-btn" class="ek-rail-btn ek-rail-btn--game" type="button" data-testid="ek-ranking-btn" aria-label="Rangliste" title="Rangliste">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 20V10M12 20V4M19 20v-7"/></svg>
           </button>
+          <button id="ek-weltlage-btn" class="ek-rail-btn ek-rail-btn--game" type="button" data-testid="ek-weltlage-btn" aria-label="Weltlage" aria-expanded="false" title="Weltlage">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg>
+          </button>
           <button id="ek-focus-btn" class="ek-rail-btn ek-rail-btn--game" type="button" data-testid="ek-focus-btn" aria-label="Fokus" title="Fokus">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg>
           </button>
@@ -387,6 +390,19 @@
               </button>
             </header>
             <div id="ek-wirtschaft-body" class="ek-sheet-body" data-testid="ek-wirtschaft-body"></div>
+          </div>
+        </div>
+
+        <!-- Weltlage: Rangliste aller Nationen, Kriege und Warnungen -->
+        <div id="ek-weltlage" class="ek-sheet" data-testid="ek-weltlage" hidden>
+          <div class="ek-sheet-card" role="dialog" aria-modal="false" aria-labelledby="ek-weltlage-title">
+            <header class="ek-sheet-head">
+              <h2 id="ek-weltlage-title" class="ek-sheet-title">Weltlage</h2>
+              <button id="ek-weltlage-close" class="ek-round-btn ek-sheet-close" type="button" aria-label="Weltlage schließen" data-testid="ek-weltlage-close">
+                ✕
+              </button>
+            </header>
+            <div id="ek-weltlage-body" class="ek-sheet-body" data-testid="ek-weltlage-body"></div>
           </div>
         </div>
 
@@ -544,7 +560,7 @@
             </button>
             <a class="ek-btn ek-btn--ghost" href="/">Zur FMPlays-Startseite</a>
           </footer>
-          <p class="ek-foot">Version <span id="ek-start-version" data-version>v3.4</span></p>        </div>
+          <p class="ek-foot">Version <span id="ek-start-version" data-version>v3.5</span></p>        </div>
       </section>
     </div>
 

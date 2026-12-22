@@ -4792,3 +4792,110 @@ body {
     stroke-dasharray: 4 4;
   }
 }
+
+/* ---------- v3.5: Weltlage-Panel (Rangliste, Kriege, Warnungen) ---------- */
+#ek-weltlage .ek-sheet-body {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+}
+
+.ek-weltlage-kopf {
+  margin: 0;
+}
+
+.ek-weltlage-titel {
+  margin: 6px 0 0;
+  font-size: 14px;
+  font-weight: 800;
+  color: #ffe9b0;
+}
+
+.ek-weltlage-liste,
+.ek-weltlage-kriege,
+.ek-weltlage-warnungen {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ek-weltlage-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ek-border);
+  background: rgba(9, 15, 30, 0.8);
+}
+
+.ek-weltlage-row.is-own {
+  border-color: rgba(242, 201, 76, 0.7);
+  background: rgba(34, 29, 12, 0.75);
+}
+
+.ek-weltlage-platz {
+  flex: 0 0 auto;
+  min-width: 24px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ek-muted);
+  text-align: right;
+}
+
+.ek-weltlage-row .ek-flag {
+  flex: 0 0 auto;
+}
+
+.ek-weltlage-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ek-weltlage-name {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ek-text);
+  overflow-wrap: anywhere;
+}
+
+.ek-weltlage-meta {
+  font-size: 11px;
+  line-height: 1.35;
+  color: var(--ek-muted);
+}
+
+.ek-weltlage-ratio {
+  flex: 0 0 auto;
+  max-width: 96px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.25;
+  text-align: right;
+  color: #ffe9b0;
+}
+
+.ek-weltlage-krieg,
+.ek-weltlage-warnung {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ek-border);
+  background: rgba(9, 15, 30, 0.8);
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--ek-text);
+}
+
+.ek-weltlage-krieg.is-own {
+  border-color: rgba(242, 201, 76, 0.7);
+  background: rgba(34, 29, 12, 0.75);
+}
+
+.ek-weltlage-warnung {
+  border-color: rgba(255, 140, 140, 0.5);
+  background: rgba(58, 16, 16, 0.55);
+  color: #ffd4d4;
+}

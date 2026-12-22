@@ -35,6 +35,7 @@ import {
 import {sucheStaedte} from './map/suche';
 import {baueAngriffsLinien, linienPunkte, type AngriffsLinie, type LinienStadt} from './map/angriffe';
 import {bewegungAbbrechen, bewegungenLage, type BewegungEintrag} from './game/bewegungen';
+import {rangliste as weltlageBerechnen} from './game/rangliste';
 import {legendeEintraege} from './map/legende';
 import {ansichtAufBereich, ansichtAufStadt, landBereich} from './map/zoom';
 import {schrittTraegheit, tempoAusProben, type BewegungProbe} from './map/traegheit';
@@ -297,6 +298,9 @@ const geheimdienstSheet = $<HTMLDivElement>('ek-geheimdienst');
 const geheimdienstBody = $<HTMLDivElement>('ek-geheimdienst-body');
 const statsSheet = $<HTMLDivElement>('ek-statistik');
 const statsBody = $<HTMLDivElement>('ek-statistik-body');
+const weltlageBtn = $<HTMLButtonElement>('ek-weltlage-btn');
+const weltlageSheet = $<HTMLDivElement>('ek-weltlage');
+const weltlageBody = $<HTMLDivElement>('ek-weltlage-body');
 const wirtschaftBtn = $<HTMLButtonElement>('ek-wirtschaft-btn');
 const wirtschaftSheet = $<HTMLDivElement>('ek-wirtschaft');
 const wirtschaftBody = $<HTMLDivElement>('ek-wirtschaft-body');
@@ -538,7 +542,7 @@ let truppenModus: {fromCityId: string; auswahl: UnitCount} | null = null;
 /** Zuletzt berechnete Ziele für die Kartmarkierung. */
 let zielCache = new Map<string, TruppenZiel>();
 /** Offenes schwebendes Panel (Diplomatie, Forschung, Bau, Armee, Aufgaben, Einstellungen, Chat, Rangliste). */
-type OverlayArt = 'diplomatie' | 'forschung' | 'bau' | 'armee' | 'aufgaben' | 'geheimdienst' | 'statistik' | 'wirtschaft' | 'ereignisse' | 'einstellungen' | 'chat' | 'rangliste';
+type OverlayArt = 'diplomatie' | 'forschung' | 'bau' | 'armee' | 'aufgaben' | 'geheimdienst' | 'statistik' | 'weltlage' | 'wirtschaft' | 'ereignisse' | 'einstellungen' | 'chat' | 'rangliste';
 let overlay: OverlayArt | null = null;
 /** Geheimdienst-Panel: gewählte Aktion und Ziele (bleiben beim Neuzeichnen erhalten). */
 let geheimAktion: GeheimdienstAktion = 'ausspaehen';
@@ -2788,6 +2792,8 @@ function openOverlay(art: OverlayArt): void {
   aufgabenSheet.hidden = art !== 'aufgaben';
   geheimdienstSheet.hidden = art !== 'geheimdienst';
   statsSheet.hidden = art !== 'statistik';
+  weltlageSheet.hidden = art !== 'weltlage';
+  weltlageBtn.setAttribute('aria-expanded', art === 'weltlage' ? 'true' : 'false');
   wirtschaftSheet.hidden = art !== 'wirtschaft';
   ereignisseSheet.hidden = art !== 'ereignisse';
   mehrSheet.hidden = art !== 'einstellungen' && art !== 'chat' && art !== 'rangliste';
@@ -2809,6 +2815,7 @@ function openOverlay(art: OverlayArt): void {
   else if (art === 'armee') armeeBody.scrollTop = 0;
   else if (art === 'aufgaben') aufgabenBody.scrollTop = 0;
   else if (art === 'statistik') statsBody.scrollTop = 0;
+  else if (art === 'weltlage') weltlageBody.scrollTop = 0;
   else if (art === 'wirtschaft') wirtschaftBody.scrollTop = 0;
   else if (art === 'ereignisse') ereignisseBody.scrollTop = 0;
   else mehrBody.scrollTop = 0;
@@ -2830,6 +2837,8 @@ function closeOverlay(): void {
   aufgabenSheet.hidden = true;
   geheimdienstSheet.hidden = true;
   statsSheet.hidden = true;
+  weltlageSheet.hidden = true;
+  weltlageBtn.setAttribute('aria-expanded', 'false');
   wirtschaftSheet.hidden = true;
   ereignisseSheet.hidden = true;
   mehrSheet.hidden = true;
@@ -2877,6 +2886,10 @@ function renderOverlay(): void {
     const scroll = statsBody.scrollTop;
     renderStatistik();
     statsBody.scrollTop = scroll;
+  } else if (overlay === 'weltlage') {
+    const scroll = weltlageBody.scrollTop;
+    renderWeltlage();
+    weltlageBody.scrollTop = scroll;
   } else if (overlay === 'wirtschaft') {
     const scroll = wirtschaftBody.scrollTop;
     renderWirtschaft();
@@ -4208,6 +4221,91 @@ function zeichneDiagramm(
   host.appendChild(box);
 }
 
+/** Zahl mit einer Nachkommastelle in deutscher Schreibweise, z. B. 0,7. */
+function formatVerhaeltnis(wert: number): string {
+  const gerundet = Math.round(wert * 10) / 10;
+  return gerundet.toLocaleString('de-DE', {minimumFractionDigits: 1, maximumFractionDigits: 1});
+}
+
+/** Panel "Weltlage": Rangliste (erste 10 plus eigene Nation), Kriege und Warnungen. */
+function renderWeltlage(): void {
+  weltlageBody.replaceChildren();
+  const gameState = state;
+  if (!gameState || !humanNationId) return;
+  const lage = weltlageBerechnen(gameState, humanNationId);
+
+  const kopf = el('p', 'ek-sheet-note ek-weltlage-kopf', 'ek-weltlage-kopf');
+  kopf.textContent = `Tag ${gameState.tick + 1}: ${lage.eintraege.length} Nationen. Wert aus Städten, Truppen und Einkommen.`;
+  weltlageBody.appendChild(kopf);
+
+  const rangTitel = el('h3', 'ek-weltlage-titel', 'ek-weltlage-rangliste-titel');
+  rangTitel.textContent = 'Rangliste';
+  weltlageBody.appendChild(rangTitel);
+  const liste = el('div', 'ek-weltlage-liste', 'ek-weltlage-liste');
+  for (const eintrag of lage.sichtbar) {
+    const own = eintrag.nationId === humanNationId;
+    const row = el('div', `ek-weltlage-row${own ? ' is-own' : ''}`.trim(), `ek-weltlage-${eintrag.nationId}`);
+    const platz = el('span', 'ek-weltlage-platz');
+    platz.textContent = `${eintrag.platz}.`;
+    const flag = createFlag(eintrag.nationId);
+    const text = el('div', 'ek-weltlage-text');
+    const name = el('strong', 'ek-weltlage-name');
+    name.textContent = own ? `${eintrag.name} (Du)` : eintrag.name;
+    const meta = el('span', 'ek-weltlage-meta');
+    const teile = [
+      `${formatNumber(eintrag.staedte)} ${eintrag.staedte === 1 ? 'Stadt' : 'Städte'}`,
+      `${formatNumber(eintrag.truppen)} Truppen`,
+      `+${formatNumber(eintrag.einkommen)}/Tag`,
+      `Macht ${formatNumber(eintrag.macht)}`,
+    ];
+    if (eintrag.buendnispartner.length > 0) teile.push(`Bündnis: ${eintrag.buendnispartner.join(', ')}`);
+    if (eintrag.imKrieg) teile.push('Im Krieg');
+    meta.textContent = teile.join(' · ');
+    text.append(name, meta);
+    const ratio = el('span', 'ek-weltlage-ratio', `ek-weltlage-ratio-${eintrag.nationId}`);
+    if (own) ratio.textContent = 'Deine Nation';
+    else if (eintrag.verhaeltnis === null) ratio.textContent = '–';
+    else ratio.textContent = `${formatVerhaeltnis(eintrag.verhaeltnis)}x so stark`;
+    row.append(platz, flag, text, ratio);
+    liste.appendChild(row);
+  }
+  weltlageBody.appendChild(liste);
+
+  const kriegTitel = el('h3', 'ek-weltlage-titel', 'ek-weltlage-kriege-titel');
+  kriegTitel.textContent = 'Kriege';
+  weltlageBody.appendChild(kriegTitel);
+  if (lage.kriege.length === 0) {
+    const leer = el('p', 'ek-sheet-note', 'ek-weltlage-kriege-leer');
+    leer.textContent = 'Keine Kriege.';
+    weltlageBody.appendChild(leer);
+  } else {
+    const kriegListe = el('div', 'ek-weltlage-kriege', 'ek-weltlage-kriege-liste');
+    lage.kriege.forEach((krieg, index) => {
+      const row = el('div', `ek-weltlage-krieg${krieg.eigene ? ' is-own' : ''}`.trim(), `ek-weltlage-krieg-${index + 1}`);
+      row.textContent = `${krieg.aName} gegen ${krieg.bName}`;
+      kriegListe.appendChild(row);
+    });
+    weltlageBody.appendChild(kriegListe);
+  }
+
+  const warnTitel = el('h3', 'ek-weltlage-titel', 'ek-weltlage-warnungen-titel');
+  warnTitel.textContent = 'Warnungen';
+  weltlageBody.appendChild(warnTitel);
+  if (lage.warnungen.length === 0) {
+    const leer = el('p', 'ek-sheet-note', 'ek-weltlage-warnungen-leer');
+    leer.textContent = 'Keine Warnungen. Die Lage ist ruhig.';
+    weltlageBody.appendChild(leer);
+  } else {
+    const warnListe = el('div', 'ek-weltlage-warnungen', 'ek-weltlage-warnungen-liste');
+    for (const warnung of lage.warnungen) {
+      const row = el('div', 'ek-weltlage-warnung', `ek-weltlage-warnung-${warnung.nationId}`);
+      row.textContent = warnung.text;
+      warnListe.appendChild(row);
+    }
+    weltlageBody.appendChild(warnListe);
+  }
+}
+
 function renderStatistik(): void {
   statsBody.replaceChildren();
   const gameState = state;
@@ -4613,7 +4711,7 @@ $('ek-chat-btn').addEventListener('click', () => oeffneMehrPanel('chat', 'ek-cha
 $('ek-ranking-btn').addEventListener('click', () => oeffneMehrPanel('rangliste', 'ek-ranking-btn'));
 
 // Linke Rail: Bau, Armee, Aufgaben und Statistik öffnen ihre eigenen Panels.
-function oeffneRailPanel(art: 'bau' | 'armee' | 'aufgaben' | 'statistik' | 'wirtschaft'): void {
+function oeffneRailPanel(art: 'bau' | 'armee' | 'aufgaben' | 'statistik' | 'weltlage' | 'wirtschaft'): void {
   if (overlay === art) closeOverlay();
   else openOverlay(art);
 }
@@ -4622,6 +4720,8 @@ armyBtn.addEventListener('click', () => oeffneRailPanel('armee'));
 tasksBtn.addEventListener('click', () => oeffneRailPanel('aufgaben'));
 statsBtn.addEventListener('click', () => oeffneRailPanel('statistik'));
 wirtschaftBtn.addEventListener('click', () => oeffneRailPanel('wirtschaft'));
+weltlageBtn.addEventListener('click', () => oeffneRailPanel('weltlage'));
+$('ek-weltlage-close').addEventListener('click', closeOverlay);
 $('ek-wirtschaft-close').addEventListener('click', closeOverlay);
 
 // Fokus: Kamera auf die eigene Hauptstadt (Karte) oder hinter den Avatar (3D) setzen.
