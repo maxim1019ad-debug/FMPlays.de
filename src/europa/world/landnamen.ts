@@ -50,6 +50,7 @@ const KURZNAMEN: Record<string, string> = {
   BA: 'BOSNIEN',
   GB: 'BRITANNIEN',
   MK: 'MAZEDONIEN',
+  VA: 'VATIKAN',
 };
 
 export interface LandSchriftSegment {

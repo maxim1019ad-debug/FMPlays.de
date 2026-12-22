@@ -1065,10 +1065,11 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   plattformMaterialien.push(detailMat);
   scene.add(plattformGruppe);
 
-  // v5.0: Große, gebogene Ländernamen als eigene scharfe Ebene über dem Boden (nur in der Karte sichtbar).
+  // v5.0/v5.2: Große, gebogene Ländernamen als eigene scharfe Ebene über dem Boden,
+  // in Karte und Laufansicht sichtbar (nur wenige Dreiecke, ein Zeichenaufruf).
   const landnamen = erstelleLandnamenEbene(landnamenPlaetze(brettFlaechen));
   if (landnamen) {
-    landnamen.mesh.visible = false;
+    landnamen.mesh.visible = true;
     scene.add(landnamen.mesh);
   }
 
@@ -1581,7 +1582,6 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       himmelkuppel.mesh.visible = !an;
       detail.visible = !an;
       wellen.visible = !an;
-      if (landnamen) landnamen.mesh.visible = an;
       eingabe.sperre(an);
       scene.fog = an ? null : himmelFog;
       if (an) {

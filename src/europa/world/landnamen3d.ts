@@ -18,6 +18,10 @@ export const LANDNAME_ATLAS = {
 /** Größte und kleinste Buchstabenhöhe auf dem Boden (Meter). */
 export const LANDNAME_MAX_HOEHE = 16;
 export const LANDNAME_MIN_HOEHE = 2.4;
+/** Kleinste Buchstabenhöhe für Zwergstaaten (v5.2: deutlich kleiner, dafür lesbar). */
+export const LANDNAME_KLEIN_MIN_HOEHE = 0.8;
+/** Bis zu dieser Fläche (m²) gilt ein Land als Zwergstaat und darf mit dem Namen überstehen. */
+export const LANDNAME_KLEIN_FLAECHE_M2 = 60;
 /** Bogenhöhe im Verhältnis zur Schriftbreite. */
 export const LANDNAME_BOGEN_ANTEIL = 0.1;
 /** Zeichenbreite je Meter Buchstabenhöhe (fette Schrift). */
@@ -100,8 +104,8 @@ export function landnamePlatz(land: LandnameEingabe, zelle: number): LandnamePla
   const bboxW = (festland.maxX - festland.minX) * WELT_SKALA;
   const bboxH = (festland.maxY - festland.minY) * WELT_SKALA;
   if (bboxW <= 0 || bboxH <= 0) return null;
-  // Winzige Zwergstaaten (nur ein paar Meter) bekommen keinen eigenen Schriftzug.
-  if (bboxW * bboxH < 60) return null;
+  // v5.2: Winzige Zwergstaaten bekommen einen kleinen Namen, der überstehen darf.
+  const klein = bboxW * bboxH < LANDNAME_KLEIN_FLAECHE_M2;
 
   const senkrecht = bboxH > bboxW * 1.15;
   const richtung = senkrecht ? {x: 0, z: -1} : {x: 1, z: 0};
@@ -116,7 +120,7 @@ export function landnamePlatz(land: LandnameEingabe, zelle: number): LandnamePla
     (laenge * 0.95) / (n * ZEICHEN_VORSCHUB),
     (quer * 0.95) / (1 + LANDNAME_BOGEN_ANTEIL * n * ZEICHEN_VORSCHUB),
   );
-  hoehe = Math.max(LANDNAME_MIN_HOEHE, hoehe);
+  hoehe = Math.max(klein ? LANDNAME_KLEIN_MIN_HOEHE : LANDNAME_MIN_HOEHE, hoehe);
   const vorschub = ZEICHEN_VORSCHUB * hoehe;
   const gesamt = n * vorschub;
   const bogen = gesamt * LANDNAME_BOGEN_ANTEIL;
@@ -143,24 +147,29 @@ export function landnamePlatz(land: LandnameEingabe, zelle: number): LandnamePla
   };
 
   // Kandidaten rund um die Mitte des Festlands, der Mitte am nächsten zuerst.
-  const kandidaten: {mx: number; my: number; abstand: number}[] = [];
-  for (let ix = -3; ix <= 3; ix++) {
-    for (let iy = -3; iy <= 3; iy++) {
-      const mx = festland.cx + (ix / 3) * halbBreiteKarte * 0.55;
-      const my = festland.cy + (iy / 3) * halbHoeheKarte * 0.55;
-      kandidaten.push({mx, my, abstand: Math.hypot(ix, iy)});
-    }
-  }
-  kandidaten.sort((a, b) => a.abstand - b.abstand);
   let beste: {mx: number; my: number; drin: number} | null = null;
-  for (const k of kandidaten) {
-    const {drin, alle} = pruefe(k.mx, k.my);
-    if (!beste || drin > beste.drin) beste = {mx: k.mx, my: k.my, drin};
-    if (alle) break;
+  if (klein) {
+    // Zwergstaaten sind kleiner als die Schrift: Name mittig auf das Land setzen.
+    beste = {mx: festland.cx, my: festland.cy, drin: 0};
+  } else {
+    const kandidaten: {mx: number; my: number; abstand: number}[] = [];
+    for (let ix = -3; ix <= 3; ix++) {
+      for (let iy = -3; iy <= 3; iy++) {
+        const mx = festland.cx + (ix / 3) * halbBreiteKarte * 0.55;
+        const my = festland.cy + (iy / 3) * halbHoeheKarte * 0.55;
+        kandidaten.push({mx, my, abstand: Math.hypot(ix, iy)});
+      }
+    }
+    kandidaten.sort((a, b) => a.abstand - b.abstand);
+    for (const k of kandidaten) {
+      const {drin, alle} = pruefe(k.mx, k.my);
+      if (!beste || drin > beste.drin) beste = {mx: k.mx, my: k.my, drin};
+      if (alle) break;
+    }
+    if (!beste || beste.drin === 0) return null;
+    // Bei sehr kleinen Ländern lieber keinen Namen als einen, der nur im Nachbarland steht.
+    if (beste.drin < Math.ceil(n * 0.5) && bboxW * bboxH < 160) return null;
   }
-  if (!beste || beste.drin === 0) return null;
-  // Bei sehr kleinen Ländern lieber keinen Namen als einen, der nur im Nachbarland steht.
-  if (beste.drin < Math.ceil(n * 0.5) && bboxW * bboxH < 160) return null;
 
   const {halbBreite, halbTiefe} = weltMasse();
   return {

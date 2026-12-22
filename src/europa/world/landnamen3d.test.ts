@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {EUROPA_MAP} from '../lib/mapData.ts';
 import {parsePath} from '../lib/geo.ts';
-import {LANDNAME_ATLAS, landnamePlatz, landnamenPlaetze} from './landnamen3d.ts';
+import {LANDNAME_ATLAS, LANDNAME_KLEIN_MIN_HOEHE, landnamePlatz, landnamenPlaetze} from './landnamen3d.ts';
 import {WELT_SKALA, weltMasse} from './welt.ts';
 
 const laender = EUROPA_MAP.countries.map((l) => ({id: l.id, name: l.name, pfad: l.path}));
@@ -14,6 +14,10 @@ test('Ländernamen v5.0: große Namen, gebogen, für die meisten Länder', () =>
   const ids = new Set(plaetze.map((p) => p.id));
   for (const id of ['DE', 'FR', 'ES', 'IT', 'PL', 'SE', 'NO', 'FI', 'UA', 'RU', 'TR', 'GB']) {
     assert.ok(ids.has(id), `kein Name für ${id}`);
+  }
+  // v5.2: Auch die Zwergstaaten haben einen Namen.
+  for (const id of ['AD', 'MC', 'LI', 'SM', 'VA', 'MT']) {
+    assert.ok(ids.has(id), `kein Name für Zwergstaat ${id}`);
   }
   // Zellen sind eindeutig.
   assert.equal(new Set(plaetze.map((p) => p.zelle)).size, plaetze.length);
@@ -35,7 +39,7 @@ test('Ländernamen v5.0: Namen sind groß, gebogen und liegen im Land', () => {
   assert.ok(platzNO && platzNO.hoeheBuchstabe >= 4);
 
   for (const p of landnamenPlaetze(laender)) {
-    assert.ok(p.hoeheBuchstabe >= 2.4 && p.hoeheBuchstabe <= 16.5, `${p.id}: Höhe ${p.hoeheBuchstabe}`);
+    assert.ok(p.hoeheBuchstabe >= LANDNAME_KLEIN_MIN_HOEHE && p.hoeheBuchstabe <= 16.5, `${p.id}: Höhe ${p.hoeheBuchstabe}`);
     assert.ok(p.text.length >= 3, `${p.id}: ${p.text}`);
     assert.ok(Math.abs(p.cx) <= halbBreite && Math.abs(p.cz) <= halbTiefe, `${p.id}: außerhalb der Karte`);
     assert.ok(p.breite > 0 && p.hoehe > 0);
