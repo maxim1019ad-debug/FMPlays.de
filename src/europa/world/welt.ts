@@ -85,8 +85,16 @@ export function landFarbe(landId: string): string {
   return pruefeFarbe(land?.color, STANDARD_LANDFARBE);
 }
 
-/** Kräftige, matte Länderfarben für die 3D-Karte (Spec-Palette). */
-export const LAND_PALETTE = ['#e0606a', '#4fbf9f', '#d6a830', '#5b8be0', '#9a7ad6', '#ec9a5a'] as const;
+/** Matte, helle Länderfarben für die 3D-Karte (wie im Vorbild). */
+export const LAND_PALETTE = ['#e06970', '#57b39b', '#e0c372', '#7b9fe0', '#a293dd', '#e8a374'] as const;
+
+/** Feste Farben für die Länder, die im Vorbild klar zu sehen sind (Schweden, Norwegen, Finnland, Russland). */
+const LAND_FESTFARBEN: Readonly<Record<string, string>> = {
+  SE: '#a293dd',
+  NO: '#e0c372',
+  FI: '#7b9fe0',
+  RU: '#e06970',
+};
 
 let paletteCache: Map<string, string> | null = null;
 
@@ -102,10 +110,13 @@ export function landPaletteFarbe(landId: string): string {
     for (const land of EUROPA_MAP.countries) {
       degree.set(land.id, getLandNeighbors(land.id.toLowerCase()).length);
     }
+    // Feste Vorbildfarben zuerst eintragen, damit Nachbarländer sie meiden.
+    for (const [id, farbe] of Object.entries(LAND_FESTFARBEN)) paletteCache.set(id, farbe);
     const order = EUROPA_MAP.countries
       .slice()
       .sort((a, b) => (degree.get(b.id) ?? 0) - (degree.get(a.id) ?? 0) || a.id.localeCompare(b.id));
     for (const land of order) {
+      if (paletteCache.has(land.id)) continue;
       const used = new Set<string>();
       for (const nachbar of getLandNeighbors(land.id.toLowerCase())) {
         const farbe = paletteCache.get(nachbar.toUpperCase());

@@ -189,8 +189,6 @@ export function erstelleLabelAtlas(staedte: readonly LabelStadt[]): LabelAtlas |
   const zellH = Math.round(LABEL_HOEHE_PX * LABEL_SKALA);
   const zeilenAbstand = 3;
   const font = LABEL_FONT;
-  const punktR = (LABEL_PUNKT_PX * LABEL_SKALA) / 2;
-  const punktMx = 6 + punktR;
   const pilleH = zellH - 6;
   const pilleOben = (zellH - pilleH) / 2;
   const farbPunktR = 3.6 * LABEL_SKALA;
@@ -204,10 +202,10 @@ export function erstelleLabelAtlas(staedte: readonly LabelStadt[]): LabelAtlas |
 
   const zeichne = (stadt: LabelStadt, name: string, extra: string | null): LabelEintrag => {
     const textBreite = Math.ceil(ctx.measureText(name).width);
-    const pilleLinks = Math.ceil(punktMx + punktR + 3);
-    const textX = pilleLinks + 8;
-    const extraBreite = extra ? Math.ceil(farbPunktR * 2 + 4 + ctx.measureText(extra).width) : 0;
-    const zellW = Math.ceil(textX + textBreite + (extra ? 3 + extraBreite : 0) + 9);
+    const extraBreite = extra ? Math.ceil(farbPunktR * 2 + 3 + ctx.measureText(extra).width) : 0;
+    const innenBreite = textBreite + (extra ? 6 + extraBreite : 0);
+    // v5.3: schlichte dunkle Pille mittig über der Stadt (ohne Punkt und Rahmen, wie im Vorbild).
+    const zellW = Math.ceil(innenBreite + 20);
     if (zellW > LABEL_ATLAS_BREITE) return LABEL_LEER;
     if (x + zellW > LABEL_ATLAS_BREITE) {
       x = 0;
@@ -217,30 +215,18 @@ export function erstelleLabelAtlas(staedte: readonly LabelStadt[]): LabelAtlas |
 
     ctx.save();
     ctx.translate(x, y);
-    // Weißer Punkt mit dunklem Rand.
-    ctx.beginPath();
-    ctx.arc(punktMx, zellH / 2, punktR, 0, Math.PI * 2);
-    ctx.fillStyle = '#ffffff';
-    ctx.fill();
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = 'rgba(12, 17, 24, 0.9)';
-    ctx.stroke();
-    // Pille mit Namen.
-    const pilleBreite = zellW - 1 - pilleLinks;
-    rundeFlaeche(ctx, pilleLinks, pilleOben, pilleBreite, pilleH, pilleH / 2);
+    rundeFlaeche(ctx, 0, pilleOben, zellW - 1, pilleH, pilleH / 2);
     ctx.fillStyle = 'rgba(12, 17, 24, 0.84)';
     ctx.fill();
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = stadt.capital ? 'rgba(242, 201, 76, 0.95)' : istHex(stadt.farbe) ? stadt.farbe : 'rgba(255, 255, 255, 0.32)';
-    ctx.stroke();
     ctx.font = font;
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
+    const textX = (zellW - 1 - innenBreite) / 2;
     ctx.fillStyle = '#ffffff';
     ctx.fillText(name, textX, zellH / 2 + 1);
     if (extra) {
       // Farbpunkt in Landesfarbe und Truppenzahl in Klammern.
-      const dotX = textX + textBreite + 3 + farbPunktR;
+      const dotX = textX + textBreite + 6 + farbPunktR;
       ctx.beginPath();
       ctx.arc(dotX, zellH / 2 + 1, farbPunktR, 0, Math.PI * 2);
       ctx.fillStyle = istHex(stadt.farbe) ? stadt.farbe : '#ffffff';
@@ -258,8 +244,8 @@ export function erstelleLabelAtlas(staedte: readonly LabelStadt[]): LabelAtlas |
       u1: (x + zellW) / LABEL_ATLAS_BREITE,
       v1: 1 - y / LABEL_ATLAS_HOEHE,
       v0: 1 - (y + zellH) / LABEL_ATLAS_HOEHE,
-      linksPx: -punktMx / LABEL_SKALA,
-      rechtsPx: (zellW - punktMx) / LABEL_SKALA,
+      linksPx: -(zellW / 2) / LABEL_SKALA,
+      rechtsPx: (zellW / 2) / LABEL_SKALA,
       hoehePx: zellH / LABEL_SKALA,
     };
     x += zellW + 3;

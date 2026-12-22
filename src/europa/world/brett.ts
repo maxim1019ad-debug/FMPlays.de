@@ -24,8 +24,8 @@ import {WELT_SKALA, weltMasse} from './welt';
 export const BRETT_TEXTUR_BREITE = 2048;
 /** Deckkraft der Landesfarbe über dem Biom (v5.1: kräftige, flache Landesfarben wie im Vorbild). */
 export const BRETT_TOENUNG_DECKUNG = 0.94;
-/** Breite der dunklen Landesgrenze in Metern (v5.1: dünner, wie im Vorbild). */
-export const BRETT_GRENZE_M = 1.5;
+/** Breite der schwarzen Landesgrenze in Metern (v5.3: satt und durchgehend wie im Vorbild). */
+export const BRETT_GRENZE_M = 2.6;
 /** Breite des hellen Sandstrands entlang der Küsten in Metern (nach innen). */
 export const BRETT_KUESTEN_SAUM_M = 2.6;
 /** Faktor, mit dem die Landesfarbe für gemalte Ländernamen abgedunkelt wird (Alt-Wert). */
@@ -203,6 +203,7 @@ function zeichneBiomBild(
   breitePx: number,
   hoehePx: number,
   flaechen: readonly BrettLand[],
+  saumCtx?: CanvasRenderingContext2D,
 ): void {
   const bw = Math.max(16, Math.min(BIOM_BILD_BREITE, breitePx));
   const bh = Math.max(16, Math.round((bw * hoehePx) / breitePx));
@@ -262,6 +263,16 @@ function zeichneBiomBild(
   const daten = image.data;
   const sandStrand: [number, number, number] = [241, 227, 186];
   const weisserStrand: [number, number, number] = [255, 250, 237];
+  // Eigener Küstensaum (wird erst NACH der Landesfarbe aufgelegt, damit er sichtbar bleibt).
+  let saumKlein: HTMLCanvasElement | null = null;
+  let saumDaten: Uint8ClampedArray | null = null;
+  if (saumCtx) {
+    saumKlein = document.createElement('canvas');
+    saumKlein.width = bw;
+    saumKlein.height = bh;
+    const sctx = saumKlein.getContext('2d');
+    if (sctx) saumDaten = sctx.createImageData(bw, bh).data;
+  }
 
   for (let y = 0; y < bh; y++) {
     const lat = latMax - ((y + 0.5) / bh) * kartenHoehe;
@@ -283,13 +294,22 @@ function zeichneBiomBild(
 
       // Weißer Sandstrand an der Küste, weich ins Land übergehend.
       const dMeter = (dist[i] / 10) * meterProPx;
-      if (dMeter < BRETT_KUESTEN_SAUM_M) {
-        const t = 1 - dMeter / BRETT_KUESTEN_SAUM_M;
+      const saumBreite = BRETT_KUESTEN_SAUM_M * 2.0;
+      if (dMeter < saumBreite) {
+        const t = 1 - dMeter / saumBreite;
         const ziel = t > 0.62 ? weisserStrand : sandStrand;
         const f = begrenze01(t * 1.7);
         r += (ziel[0] - r) * f;
         g += (ziel[1] - g) * f;
         b += (ziel[2] - b) * f;
+        if (saumDaten) {
+          const so = i * 4;
+          const sfarbe = t > 0.4 ? weisserStrand : sandStrand;
+          saumDaten[so] = sfarbe[0];
+          saumDaten[so + 1] = sfarbe[1];
+          saumDaten[so + 2] = sfarbe[2];
+          saumDaten[so + 3] = Math.round(255 * begrenze01(t * 1.5) * 0.92);
+        }
       }
       const o = i * 4;
       daten[o] = Math.max(0, Math.min(255, r));
@@ -304,6 +324,19 @@ function zeichneBiomBild(
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(bild, 0, 0, breitePx, hoehePx);
   ctx.restore();
+  if (saumCtx && saumKlein && saumDaten) {
+    const sctx = saumKlein.getContext('2d');
+    if (sctx) {
+      const sImage = sctx.createImageData(bw, bh);
+      sImage.data.set(saumDaten);
+      sctx.putImageData(sImage, 0, 0);
+      saumCtx.save();
+      saumCtx.imageSmoothingEnabled = true;
+      saumCtx.imageSmoothingQuality = 'high';
+      saumCtx.drawImage(saumKlein, 0, 0, breitePx, hoehePx);
+      saumCtx.restore();
+    }
+  }
 }
 
 /**
@@ -345,7 +378,10 @@ export function zeichneBrett(
   for (const pfad of pfade) landPfad.addPath(pfad);
 
   // 1. Biome, Maserung und Sandstrand als Pixelbild.
-  zeichneBiomBild(ctx, breitePx, hoehePx, flaechen);
+  const saumBild = document.createElement('canvas');
+  saumBild.width = breitePx;
+  saumBild.height = hoehePx;
+  zeichneBiomBild(ctx, breitePx, hoehePx, flaechen, saumBild.getContext('2d') ?? undefined);
 
   // 2. Landesfarbe als leichte politische Tönung.
   ctx.save();
@@ -354,6 +390,11 @@ export function zeichneBrett(
     ctx.fillStyle = flaechen[i].farbe;
     ctx.fill(pfade[i], 'evenodd');
   }
+  ctx.restore();
+
+  // 2b. Heller Küstensaum über der Landesfarbe (wie im Vorbild entlang der Küste sichtbar).
+  ctx.save();
+  ctx.drawImage(saumBild, 0, 0);
   ctx.restore();
 
   // 3. Feine Flecken und Grasspitzen (nur auf Land, per source-atop).
@@ -379,8 +420,8 @@ export function zeichneBrett(
 
   // 4. Sandsaum um die Seen (der Wasserspiegel selbst kommt aus gewaesser.ts).
   ctx.save();
-  ctx.lineWidth = Math.max(1.5, 2 * 1.4 * pxProMeter);
-  ctx.strokeStyle = 'rgba(246, 236, 208, 0.9)';
+  ctx.lineWidth = Math.max(1, 0.9 * pxProMeter);
+  ctx.strokeStyle = 'rgba(248, 240, 216, 0.65)';
   for (const see of KARTEN_SEEN) {
     const [cx, cy] = lonLatZuPx(see.lon, see.lat);
     const a = see.rx * k * WELT_SKALA * pxProMeter;
@@ -397,8 +438,8 @@ export function zeichneBrett(
   ctx.clip(landPfad, 'evenodd');
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)'; // v5.1: helle Regionslinien
-  ctx.lineWidth = Math.max(1.1, REGION_LINIE_BREITE_M * pxProMeter);
+  ctx.strokeStyle = 'rgba(28, 36, 56, 0.24)'; // v5.3: feine dunkle Regionslinien wie im Vorbild
+  ctx.lineWidth = Math.max(1, REGION_LINIE_BREITE_M * pxProMeter);
   for (const linie of REGION_LINIEN) {
     if (linie.punkte.length < 2) continue;
     ctx.beginPath();
@@ -415,8 +456,8 @@ export function zeichneBrett(
   ctx.save();
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
-  ctx.strokeStyle = 'rgba(20, 24, 30, 0.6)';
-  ctx.lineWidth = Math.max(2, BRETT_GRENZE_M * pxProMeter);
+  ctx.strokeStyle = '#0b0f15'; // v5.3: satte schwarze Grenzen und Küstenlinie
+  ctx.lineWidth = Math.max(3, BRETT_GRENZE_M * pxProMeter);
   for (let i = 0; i < flaechen.length; i++) ctx.stroke(pfade[i]);
   ctx.restore();
 }

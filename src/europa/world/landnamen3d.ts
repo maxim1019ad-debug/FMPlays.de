@@ -242,8 +242,8 @@ export function erstelleLandnamenAtlas(plaetze: readonly LandnamePlatz[]): Landn
     const yEnde = mitteY + bogenPx;
     const aMax = gesamtPx / 2 / radiusPx;
     ctx.lineWidth = Math.max(2, fontPx * 0.13);
-    ctx.strokeStyle = 'rgba(16, 20, 28, 0.92)';
-    ctx.fillStyle = '#fffaf0';
+    ctx.strokeStyle = 'rgba(16, 20, 28, 0.55)';
+    ctx.fillStyle = 'rgba(255, 250, 240, 0.72)';
     let lauf = 0;
     for (let i = 0; i < zeichen.length; i++) {
       const anteil = (lauf + breiten[i] / 2) / summe; // 0 bis 1
