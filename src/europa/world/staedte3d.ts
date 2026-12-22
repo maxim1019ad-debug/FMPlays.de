@@ -8,7 +8,20 @@ import {EUROPA_MAP} from '../lib/mapData';
 import {lonLatZuWelt, punktAufBildschirm, staedteAnkerHoehe, staedteTreffer, stadtMitHaeusern, type StadtAnzeige} from './staedteMathe';
 import {stadtBauteile, stadtHoehe, stadtStufe, turmHoehe} from './staedteBau';
 import {erstelleFigurGeometrie, erstelleGeruestGeometrie, erstelleKronenGeometrie} from './figuren';
-import {FIGUR_BODEN_Y, FIGUR_HOEHE_M, figurenFarbe, figurenPaare, stadtFigurenVersatz, truppenKlammer} from './staedteTruppen';
+import {
+  FIGUR_BAND_BREITE,
+  FIGUR_BAND_TIEFE,
+  FIGUR_BAND_Z_M,
+  FIGUR_BODEN_Y,
+  FIGUR_HOEHE_M,
+  FIGUR_RAND_BREITE,
+  FIGUR_RAND_HOEHE,
+  figurenFarbe,
+  figurenNah,
+  figurenPaare,
+  stadtFigurenVersatz,
+  truppenKlammer,
+} from './staedteTruppen';
 import {
   LABEL_FUSS_ABSTAND,
   LABEL_KARTE_MAX,
@@ -107,6 +120,10 @@ interface Layout {
   fahnen: BauteilInstanz[];
   kronen: {x: number; y: number; z: number}[];
   figuren: FigurInstanz[];
+  /** Je Stadt: Bereich in `figuren` und Index des Farbklecks-Bands (-1 = keine Truppen). */
+  figurStaedte: {start: number; anzahl: number; band: number}[];
+  /** Ein Farbklecks-Band je Stadt mit Truppen (weit weg statt Figuren, v4.2). */
+  figurenBand: FigurInstanz[];
   gerueste: GeruestInstanz[];
   schilder: SchildInstanz[];
   schatten: TurmSchatten[];
@@ -163,6 +180,8 @@ function erstelleLayout(daten: StadtAnzeige[]): Layout {
   const fahnen: BauteilInstanz[] = [];
   const kronen: {x: number; y: number; z: number}[] = [];
   const figuren: FigurInstanz[] = [];
+  const figurStaedte: {start: number; anzahl: number; band: number}[] = [];
+  const figurenBand: FigurInstanz[] = [];
   const gerueste: GeruestInstanz[] = [];
   const schilder: SchildInstanz[] = [];
   const schatten: TurmSchatten[] = [];
@@ -225,10 +244,18 @@ function erstelleLayout(daten: StadtAnzeige[]): Layout {
     }
 
     // Figuren-Paare der Truppen: je 100 Mann ein Paar, hoechstens 6 Paare je Stadt.
+    // Weit weg (ab 40 m) und in der Karte stehen dafuer nur ein billiges Farbklecks-Band.
     const paare = figurenPaare(stadt.maenner ?? 0);
+    const figurStart = figuren.length;
     for (const v of stadtFigurenVersatz(paare)) {
       figuren.push({x: pos.x + v.dx, z: pos.z + v.dz, farbe: figurenFarbe(stadt.farbe)});
     }
+    let bandIndex = -1;
+    if (paare > 0) {
+      figurenBand.push({x: pos.x, z: pos.z + FIGUR_BAND_Z_M, farbe: figurenFarbe(stadt.farbe)});
+      bandIndex = figurenBand.length - 1;
+    }
+    figurStaedte.push({start: figurStart, anzahl: figuren.length - figurStart, band: bandIndex});
 
     // Baustelle: Geruest mit Restzeit-Schild, solange ein Bauauftrag der Stadt laeuft.
     const tage = Math.max(0, Math.round(stadt.baustelle ?? 0));
@@ -261,6 +288,8 @@ function erstelleLayout(daten: StadtAnzeige[]): Layout {
     fahnen,
     kronen,
     figuren,
+    figurStaedte,
+    figurenBand,
     gerueste,
     schilder,
     schatten,
@@ -323,6 +352,11 @@ export function erstelleStaedte3d(daten: {
   // v4.1: Figuren, Kronen und Gerueste (je ein InstancedMesh fuer die ganze Welt).
   const figurGeo = erstelleFigurGeometrie();
   const figurMat = new THREE.MeshLambertMaterial({color: 0xffffff});
+  // v4.2: heller Rand um jede Figur (Inverted Hull: gleiche Geometrie, weiss, Rueckseiten) und
+  // das flache Farbklecks-Band fuer die Ferne (ab 40 m).
+  const figurRandMat = new THREE.MeshBasicMaterial({color: 0xffffff, side: THREE.BackSide});
+  const bandGeo = new THREE.PlaneGeometry(1, 1);
+  bandGeo.rotateX(-Math.PI / 2);
   const kronenGeo = erstelleKronenGeometrie();
   const kronenMat = new THREE.MeshLambertMaterial({color: FARBE_GOLD, emissive: 0x3a2c08});
   const geruestGeo = erstelleGeruestGeometrie();
@@ -342,7 +376,12 @@ export function erstelleStaedte3d(daten: {
   let hausKoerperMesh: THREE.InstancedMesh | null = null;
   let hausDaecherMesh: THREE.InstancedMesh | null = null;
   let figurenMesh: THREE.InstancedMesh | null = null;
+  let figurRandMesh: THREE.InstancedMesh | null = null;
+  let figurenBandMesh: THREE.InstancedMesh | null = null;
   let figurenAnzahl = 0;
+  /** Je Stadt: Figuren nah genug (unter 40 m, Laufmodus)? */
+  let figurNahJetzt: boolean[] = [];
+  let figurNahAnzahl = 0;
   let geruestMesh: THREE.InstancedMesh | null = null;
   let geruestAnzahl = 0;
   let lodNah: boolean[] = [];
@@ -372,7 +411,11 @@ export function erstelleStaedte3d(daten: {
     hausKoerperMesh = null;
     hausDaecherMesh = null;
     figurenMesh = null;
+    figurRandMesh = null;
+    figurenBandMesh = null;
     figurenAnzahl = 0;
+    figurNahJetzt = [];
+    figurNahAnzahl = 0;
     geruestMesh = null;
     geruestAnzahl = 0;
     lodNah = [];
@@ -545,6 +588,31 @@ export function erstelleStaedte3d(daten: {
       figurenMesh = mesh;
       gruppe.add(mesh);
     }
+    // Heller Rand (Inverted Hull) und Farbklecks-Band fuer die Ferne: gleiche Figurenliste.
+    if (figurenAnzahl > 0) {
+      const rand = new THREE.InstancedMesh(figurGeo, figurRandMat, figurenAnzahl);
+      rand.name = 'truppenFigurenRand';
+      rand.frustumCulled = false;
+      rand.count = 0;
+      rand.visible = false;
+      figurRandMesh = rand;
+      gruppe.add(rand);
+    }
+    if (ortsLayout.figurenBand.length > 0) {
+      const band = new THREE.InstancedMesh(bandGeo, figurMat, ortsLayout.figurenBand.length);
+      band.name = 'truppenBand';
+      band.frustumCulled = false;
+      for (let i = 0; i < ortsLayout.figurenBand.length; i++) {
+        const b = ortsLayout.figurenBand[i];
+        matrixSetzen(matrix, b.x, FIGUR_BODEN_Y + 0.01, b.z, FIGUR_BAND_BREITE, 1, FIGUR_BAND_TIEFE);
+        band.setMatrixAt(i, matrix);
+        band.setColorAt(i, farbeTemp.set(b.farbe));
+      }
+      band.instanceMatrix.needsUpdate = true;
+      if (band.instanceColor) band.instanceColor.needsUpdate = true;
+      figurenBandMesh = band;
+      gruppe.add(band);
+    }
 
     // Baustellen: Geruest (EIN InstancedMesh) und Restzeit-Schilder (eigenes kleines Text-Netz).
     geruestAnzahl = ortsLayout.gerueste.length;
@@ -616,8 +684,70 @@ export function erstelleStaedte3d(daten: {
 
     sichtJetzt = new Uint8Array(ortsLayout.anker.length);
     lodNah = [];
+    figurNahJetzt = [];
+    figurNahAnzahl = 0;
     signatur = stadtSignatur(neueDaten);
     lodAktualisieren(daten.kartenAktiv?.() ?? false);
+    figurenLodAktualisieren(daten.kartenAktiv?.() ?? false);
+  }
+
+  /**
+   * v4.2: Im Laufmodus bis 40 m Figuren mit hellem Rand, weiter weg nur das Farbklecks-Band.
+   * In der Karte ist beides aus. Die Entscheidung faellt je Stadt (Abstand zur Kamera) und
+   * wird nur bei Aenderung neu in die InstancedMeshes geschrieben.
+   */
+  function figurenLodAktualisieren(karteAktiv: boolean): void {
+    if (!layout || !figurenMesh || !figurRandMesh) {
+      if (figurenMesh) figurenMesh.visible = false;
+      if (figurRandMesh) figurRandMesh.visible = false;
+      if (figurenBandMesh) figurenBandMesh.visible = false;
+      return;
+    }
+    const kamera = daten.kamera.position;
+    let geaendert = figurNahJetzt.length !== layout.figurStaedte.length;
+    const neu: boolean[] = new Array(layout.figurStaedte.length);
+    for (let i = 0; i < layout.figurStaedte.length; i++) {
+      const f = layout.figurStaedte[i];
+      const a = layout.anker[i];
+      const nah = f.anzahl > 0 && figurenNah(karteAktiv, Math.hypot(a.x - kamera.x, a.z - kamera.z));
+      neu[i] = nah;
+      if (figurNahJetzt[i] !== nah) geaendert = true;
+    }
+    if (geaendert) {
+      figurNahJetzt = neu;
+      let k = 0;
+      for (let i = 0; i < layout.figurStaedte.length; i++) {
+        if (!neu[i]) continue;
+        const f = layout.figurStaedte[i];
+        for (let j = f.start; j < f.start + f.anzahl; j++) {
+          const fi = layout.figuren[j];
+          matrixSetzen(matrix, fi.x, FIGUR_BODEN_Y, fi.z, FIGUR_HOEHE_M, FIGUR_HOEHE_M, FIGUR_HOEHE_M);
+          figurenMesh.setMatrixAt(k, matrix);
+          figurenMesh.setColorAt(k, farbeTemp.set(fi.farbe));
+          matrixSetzen(
+            matrix,
+            fi.x,
+            FIGUR_BODEN_Y,
+            fi.z,
+            FIGUR_HOEHE_M * FIGUR_RAND_BREITE,
+            FIGUR_HOEHE_M * FIGUR_RAND_HOEHE,
+            FIGUR_HOEHE_M * FIGUR_RAND_BREITE,
+          );
+          figurRandMesh.setMatrixAt(k, matrix);
+          k += 1;
+        }
+      }
+      figurNahAnzahl = k;
+      figurenMesh.count = k;
+      figurRandMesh.count = k;
+      figurenMesh.instanceMatrix.needsUpdate = true;
+      figurRandMesh.instanceMatrix.needsUpdate = true;
+      if (figurenMesh.instanceColor) figurenMesh.instanceColor.needsUpdate = true;
+    }
+    const nahSichtbar = !karteAktiv && figurNahAnzahl > 0;
+    figurenMesh.visible = nahSichtbar;
+    figurRandMesh.visible = nahSichtbar;
+    if (figurenBandMesh) figurenBandMesh.visible = !karteAktiv && layout.figurenBand.length > 0;
   }
 
   function beschriftungAktualisieren(): void {
@@ -632,8 +762,9 @@ export function erstelleStaedte3d(daten: {
     const kartenZoom = daten.kartenZoom?.() ?? 1;
     const nurHaupt = nurHauptstaedte(karteAktiv, kartenZoom);
     const maxAnzahl = karteAktiv ? (nurHaupt ? 24 : LABEL_KARTE_MAX) : LABEL_MAX;
-    // v4.1: Figuren, Gerueste und Restzeit-Schilder nur im Laufmodus (in der Karte: Truppenzahl im Schild).
-    if (figurenMesh) figurenMesh.visible = !karteAktiv;
+    // v4.1/v4.2: Figuren (bis 40 m) bzw. Farbklecks-Band, Gerueste und Restzeit-Schilder nur im
+    // Laufmodus (in der Karte: Truppenzahl im Schild).
+    figurenLodAktualisieren(karteAktiv);
     if (geruestMesh) geruestMesh.visible = !karteAktiv;
     if (schildNetz) schildNetz.mesh.visible = !karteAktiv;
     lodAktualisieren(karteAktiv);
@@ -752,8 +883,8 @@ export function erstelleStaedte3d(daten: {
     cancelAnimationFrame(labelBild);
     gruppe.removeFromParent();
     bauteileEntfernen();
-    for (const geo of [discGeo, ringGeo, bodyGeo, roofGeo, flagGeo, shadowGeo, glowGeo, figurGeo, kronenGeo, geruestGeo]) geo.dispose();
-    for (const mat of [discMat, ringMat, goldMat, bodyMat, roofMat, flagMat, shadowMat, glowMat, figurMat, kronenMat, geruestMat]) mat.dispose();
+    for (const geo of [discGeo, ringGeo, bodyGeo, roofGeo, flagGeo, shadowGeo, glowGeo, figurGeo, bandGeo, kronenGeo, geruestGeo]) geo.dispose();
+    for (const mat of [discMat, ringMat, goldMat, bodyMat, roofMat, flagMat, shadowMat, glowMat, figurMat, figurRandMat, kronenMat, geruestMat]) mat.dispose();
     bauAtlas?.entfernen();
   }
 

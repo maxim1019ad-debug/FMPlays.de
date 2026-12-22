@@ -5,6 +5,7 @@ import {UNIT_TYPES, totalUnits} from '../core/balance';
 import {truppenBefehl, truppenZielPruefen} from '../actions/truppen';
 import {
   MAX_FRONT_ZIELE,
+  angriffAufStadt,
   angriffsTruppen,
   formatVerhaeltnis,
   frontLage,
@@ -217,5 +218,63 @@ describe('Militär-Panel: Angreifen-Knopf nutzt dieselbe Aktion wie das Stadtpan
     expect(formatVerhaeltnis(1.4)).toBe('1,4x');
     expect(formatVerhaeltnis(0.75)).toBe('0,8x');
     expect(formatVerhaeltnis(null)).toBe('—');
+  });
+});
+
+describe('Stadt-Panel Laufmodus v4.2: Angreifen-Knopf (angriffAufStadt)', () => {
+  it('liefert im Krieg beide Staerkten und dieselben Truppen wie die Militaer-Front', () => {
+    const game = createTestGame();
+    kriegMit(game, 'FR');
+    game.cities.berlin.units = {infantry: 12, tank: 2};
+    game.cities.paris.units = {infantry: 6};
+    const ergebnis = angriffAufStadt(game, 'DE', 'paris');
+    expect(ergebnis.ok).toBe(true);
+    if (!ergebnis.ok) return;
+    const a = ergebnis.angriff;
+    const front = frontLage(game, 'DE').find((z) => z.toCityId === 'paris');
+    expect(front).toBeDefined();
+    // Gleiche Rechnung wie die Front: eigene Staerke, Staerke der Stadt, Verhaeltnis, Truppen.
+    expect(a.fromCityId).toBe(front?.fromCityId);
+    expect(a.fromCityId).toBe('berlin');
+    expect(a.toCityId).toBe('paris');
+    expect(a.meineStaerke).toBe(front?.meineStaerke);
+    expect(a.meineStaerke).toBeGreaterThan(0);
+    expect(a.gegnerStaerke).toBe(front?.gegnerStaerke);
+    expect(a.gegnerStaerke).toBeGreaterThan(0);
+    expect(a.verhaeltnisText).toBe(front?.verhaeltnisText);
+    expect(a.verhaeltnisText).toMatch(/^\d+,\dx$/);
+    expect(a.angriffsTruppen).toEqual(front?.angriffsTruppen);
+    expect(a.ticks).toBeGreaterThanOrEqual(1);
+    // Der Weg ist derselbe wie im Stadtpanel: Pruefung + truppenBefehl.
+    const befehl = truppenBefehl('attack', a.fromCityId, a.toCityId, a.angriffsTruppen);
+    expect(truppenZielPruefen(game, 'DE', a.fromCityId, a.toCityId, a.angriffsTruppen)).toMatchObject({ok: true, art: 'attack'});
+    expect(applyCommand(game, 'p1', befehl).ok).toBe(true);
+    expect(game.missions[0]).toMatchObject({kind: 'attack', fromCityId: 'berlin', toCityId: 'paris'});
+  });
+
+  it('ohne Krieg und ohne Truppen kommt ein kurzer Grund statt Staerkten', () => {
+    const game = createTestGame();
+    game.cities.berlin.units = {infantry: 12};
+    game.cities.paris.units = {infantry: 6};
+    const frieden = angriffAufStadt(game, 'DE', 'paris');
+    expect(frieden.ok).toBe(false);
+    if (!frieden.ok) expect(frieden.grund).toContain('Kein Krieg');
+    kriegMit(game, 'FR');
+    game.cities.berlin.units = {};
+    const leer = angriffAufStadt(game, 'DE', 'paris');
+    expect(leer.ok).toBe(false);
+    if (!leer.ok) expect(leer.grund.length).toBeGreaterThan(5);
+  });
+
+  it('eigene, unbekannte und fremde Staedte ohne aktives Land ergeben einen Grund', () => {
+    const game = createTestGame();
+    expect(angriffAufStadt(game, 'DE', 'berlin').ok).toBe(false);
+    expect(angriffAufStadt(game, 'DE', 'gibtesnicht').ok).toBe(false);
+    kriegMit(game, 'FR');
+    game.cities.berlin.units = {infantry: 12};
+    game.nations.FR.active = false;
+    const inaktiv = angriffAufStadt(game, 'DE', 'paris');
+    expect(inaktiv.ok).toBe(false);
+    if (!inaktiv.ok) expect(inaktiv.grund.length).toBeGreaterThan(5);
   });
 });

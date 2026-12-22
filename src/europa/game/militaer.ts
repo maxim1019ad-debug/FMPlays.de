@@ -205,6 +205,45 @@ export function frontLage(state: GameState, nationId: string, maxZiele = MAX_FRO
   return [...beste.values()].sort(vergleicheFront).slice(0, Math.max(0, maxZiele));
 }
 
+/** Angriff auf genau eine Stadt (v4.2, Knopf "Angreifen" im Stadt-Panel im Laufmodus). */
+export interface MilitaerStadtAngriff extends MilitaerFrontZiel {
+  /** Fahrtdauer in Spieltagen bis zur Ankunft (null, wenn nicht berechenbar). */
+  ticks: number | null;
+}
+
+export type AngriffAufStadtErgebnis = {ok: true; angriff: MilitaerStadtAngriff} | {ok: false; grund: string};
+
+/**
+ * Prueft den Angriff auf eine fremde Stadt mit demselben Weg wie Militaer-Panel und Stadtpanel
+ * (frontLage -> angriffsTruppen -> truppenZielPruefen). Liefert die Staerken beider Seiten
+ * oder einen kurzen Grund, warum gerade kein Angriff geht.
+ */
+export function angriffAufStadt(state: GameState, nationId: string, toCityId: string): AngriffAufStadtErgebnis {
+  const nation = state.nations[nationId];
+  if (!nation || !nation.active) return {ok: false, grund: 'Eigenes Land ist nicht aktiv.'};
+  const toCity = state.cities[toCityId];
+  if (!toCity) return {ok: false, grund: 'Stadt gibt es nicht.'};
+  if (toCity.ownerId === nationId) return {ok: false, grund: 'Eigene Stadt, kein Angriff nötig.'};
+  const owner = state.nations[toCity.ownerId];
+  if (!owner || !owner.active) return {ok: false, grund: 'Die Stadt gehört keinem aktiven Land.'};
+  const ziel = frontLage(state, nationId, Number.MAX_SAFE_INTEGER).find((z) => z.toCityId === toCityId);
+  if (!ziel) return {ok: false, grund: angriffGrund(state, nationId, toCity, owner.name)};
+  const pruefung = truppenZielPruefen(state, nationId, ziel.fromCityId, toCityId, ziel.angriffsTruppen);
+  return {ok: true, angriff: {...ziel, ticks: pruefung.ok ? pruefung.ticks : null}};
+}
+
+/** Kurzer Grund, warum kein Angriff auf die Stadt moeglich ist (wie im Stadtpanel). */
+function angriffGrund(state: GameState, nationId: string, toCity: {id: string; name: string}, ownerName: string): string {
+  let ersterGrund: string | null = null;
+  for (const city of eigeneStaedte(state, nationId)) {
+    const pruefung = truppenZielPruefen(state, nationId, city.id, toCity.id, {...city.units});
+    if (!pruefung.reason) continue;
+    if (pruefung.reason.startsWith('Kein Krieg')) return pruefung.reason;
+    if (!ersterGrund) ersterGrund = pruefung.reason;
+  }
+  return ersterGrund ?? `Kein Angriff auf ${toCity.name} möglich (keine Truppen in Reichweite oder kein Krieg mit ${ownerName}).`;
+}
+
 /** Alle Angaben fuer das Militaer-Panel: Einheiten nach Art und Stadt, Front, Baustellen. */
 export function militaerLage(state: GameState, nationId: string): MilitaerLage {
   const staedte = militaerStaedte(state, nationId);

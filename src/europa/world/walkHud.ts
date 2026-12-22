@@ -257,12 +257,25 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
 export const WALK_STADT_BREITE = 240;
 export const WALK_STADT_ABSTAND_PX = 10;
 
+/** Knopf "Angreifen" im Stadt-Panel (v4.2, nur im Laufmodus bei fremder Stadt). */
+export interface WalkStadtAngriff {
+  /** Kurze Zeile mit beiden Truppenstaerken, z. B. "Meine Stärke 420 · Stadt 180 · 1,5x". */
+  zeile: string;
+  /** Beschriftung des Knopfes. */
+  text: string;
+  enabled: boolean;
+  /** Grund, warum der Angriff gerade nicht geht (null = geht). */
+  grund: string | null;
+}
+
 export interface WalkStadtInhalt {
   name: string;
   /** Kurze Zeilen unter dem Namen (Land/Stufe, Einkommen, Truppen ...). */
   zeilen: string[];
   /** Farbe des Besitzers (#rrggbb) oder null. */
   farbe: string | null;
+  /** Angriff auf eine fremde Stadt (nur im Laufmodus gesetzt). */
+  angriff?: WalkStadtAngriff | null;
 }
 
 export interface WalkStadtPanel {
@@ -291,6 +304,7 @@ export function walkStadtPanelPosition(
 export function erstelleWalkStadtPanel(opt: {
   container: HTMLElement;
   onDetails: () => void;
+  onAngriff?: () => void;
   onSchliessen: () => void;
 }): WalkStadtPanel {
   const el = document.createElement('div');
@@ -324,7 +338,25 @@ export function erstelleWalkStadtPanel(opt: {
   details.textContent = 'Details öffnen';
   details.addEventListener('click', () => opt.onDetails());
 
-  el.append(kopf, text, details);
+  // v4.2: Kraefte-Zeile und Knopf "Angreifen" (nur bei fremder Stadt im Laufmodus sichtbar).
+  const angriffBox = document.createElement('div');
+  angriffBox.className = 'ekw-stadt-angriff-box';
+  angriffBox.hidden = true;
+  const angriffZeile = document.createElement('div');
+  angriffZeile.className = 'ekw-stadt-zeile ekw-stadt-kraefte';
+  angriffZeile.dataset.testid = 'ek-walk-stadt-kraefte';
+  const angriffBtn = document.createElement('button');
+  angriffBtn.type = 'button';
+  angriffBtn.className = 'ekw-stadt-angriff';
+  angriffBtn.dataset.testid = 'ek-walk-stadt-angriff';
+  angriffBtn.textContent = 'Angreifen';
+  angriffBtn.addEventListener('click', () => opt.onAngriff?.());
+  const angriffGrund = document.createElement('div');
+  angriffGrund.className = 'ekw-stadt-grund';
+  angriffGrund.hidden = true;
+  angriffBox.append(angriffZeile, angriffBtn, angriffGrund);
+
+  el.append(kopf, text, angriffBox, details);
   opt.container.appendChild(el);
 
   let offen = false;
@@ -341,6 +373,16 @@ export function erstelleWalkStadtPanel(opt: {
         p.className = 'ekw-stadt-zeile';
         p.textContent = z;
         text.appendChild(p);
+      }
+      const angriff = inhalt.angriff ?? null;
+      angriffBox.hidden = !angriff;
+      if (angriff) {
+        angriffZeile.textContent = angriff.zeile;
+        angriffBtn.textContent = angriff.text;
+        angriffBtn.disabled = !angriff.enabled;
+        angriffBtn.setAttribute('aria-disabled', angriff.enabled ? 'false' : 'true');
+        angriffGrund.hidden = !angriff.grund;
+        angriffGrund.textContent = angriff.grund ?? '';
       }
       el.hidden = false;
       offen = true;

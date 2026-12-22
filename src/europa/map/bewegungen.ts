@@ -20,7 +20,11 @@ export interface BewegungsStrecke {
   punkt: {lon: number; lat: number};
   /** Ankunft in mehr als 1 Tag: gestrichelt zeichnen. */
   gestrichelt: boolean;
+  /** Zurueckgelegter Anteil 0..1 aus den Resttagen (Stand am Spieltag). */
   fortschritt: number;
+  /** Verbleibende Spieltage und gesamte Fahrtdauer (v4.2: fuer die stetige Bewegung). */
+  resttage: number;
+  gesamtTage: number;
   startTag: number;
 }
 
@@ -48,6 +52,8 @@ export function baueBewegungsStrecken(
       punkt: {lon: von.lon + (nach.lon - von.lon) * f, lat: von.lat + (nach.lat - von.lat) * f},
       gestrichelt: e.resttage > 1,
       fortschritt: f,
+      resttage: e.resttage,
+      gesamtTage: e.gesamtTage,
       startTag: e.startTag,
     });
   }

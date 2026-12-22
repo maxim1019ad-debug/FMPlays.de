@@ -114,7 +114,7 @@ import {
 } from './game/uiModel';
 import {baueStaedteAnzeige, laufweltLandId, startStadtFuerLaufwelt, truppenAnzahl} from './game/laufweltModel';
 import {armeLage, bauLage, type BauauftragAnzeige} from './game/panelModel';
-import {militaerLage} from './game/militaer';
+import {angriffAufStadt, militaerLage} from './game/militaer';
 import {
   aufgabenLage,
   belohneErfuellteAufgaben,
@@ -141,6 +141,7 @@ import {
   walkInfoText,
   type WalkHud,
   type WalkMenueZiel,
+  type WalkStadtAngriff,
   type WalkStadtInhalt,
   type WalkStadtPanel,
 } from './world/walkHud';
@@ -536,6 +537,24 @@ let hilfeOffen = false;
 let humanNationId: string | null = null;
 let nationColors: Record<string, string> = {};
 let paused = false;
+
+// v4.2: Spieluhr fuer die stetige Bewegung der marschierenden Gruppen (1 Tag = TICK_SECONDS = 20 s).
+// Sie zaehlt nur, solange das Spiel laeuft (nicht in Pause, Hilfe oder ausserhalb des Spiels).
+// Die Resttage aus game/bewegungen.ts bleiben die Wahrheit; die Uhr liefert nur den Tagesanteil 0..1.
+const spielUhr = {basis: 0, letzte: performance.now()};
+function tickUhrNeu(): void {
+  spielUhr.basis = 0;
+  spielUhr.letzte = performance.now();
+}
+function tagesAnteil(): number {
+  const jetzt = performance.now();
+  const tag = TICK_SECONDS * 1000;
+  if (mode === 'game' && state && !paused && !hilfeOffen) {
+    spielUhr.basis = Math.min(tag, spielUhr.basis + Math.max(0, jetzt - spielUhr.letzte));
+  }
+  spielUhr.letzte = jetzt;
+  return Math.max(0, Math.min(1, spielUhr.basis / tag));
+}
 let panelMessage: {text: string; ok: boolean} | null = null;
 let view: ViewState = {scale: 1, tx: 0, ty: 0};
 let fitScale = 1;
@@ -1915,7 +1934,31 @@ function setzeKartenmodus(an: boolean): void {
 }
 
 /** Kurze Inhalte für das kleine Stadtpanel (Name, Land/Stufe, Einwohner, Truppen). */
-function walkStadtInhalt(id: string): WalkStadtInhalt {
+/**
+ * v4.2: Knopf "Angreifen" im Stadt-Panel (nur im Laufmodus, nur fremde Stadt).
+ * Zeigt vorher die eigene Truppenstaerke und die der Stadt (gleiche Rechnung wie die Militaer-Front).
+ */
+function walkStadtAngriff(id: string): WalkStadtAngriff | null {
+  if (mode !== 'game' || !state || !humanNationId) return null;
+  const stadt = state.cities[id];
+  if (!stadt || stadt.ownerId === humanNationId) return null;
+  const ergebnis = angriffAufStadt(state, humanNationId, id);
+  if (!ergebnis.ok) {
+    return {zeile: 'Angriff gerade nicht möglich', text: 'Angreifen', enabled: false, grund: ergebnis.grund};
+  }
+  const a = ergebnis.angriff;
+  const zahl = (n: number): string => Math.round(n).toLocaleString('de-DE');
+  const tage = a.ticks === null ? '' : ` · ${a.ticks} ${a.ticks === 1 ? 'Tag' : 'Tage'}`;
+  return {
+    zeile: `Meine Stärke ${zahl(a.meineStaerke)} · Stadt ${zahl(a.gegnerStaerke)} · ${a.verhaeltnisText}${tage}`,
+    text: 'Angreifen',
+    enabled: true,
+    grund: null,
+  };
+}
+
+/** Kurze Inhalte für das kleine Stadtpanel (Name, Land/Stufe, Einwohner, Truppen, ggf. Angreifen). */
+function walkStadtInhalt(id: string, mitAngriff = true): WalkStadtInhalt {
   const stadt = cityById.get(id);
   const gameCity = mode === 'game' && state ? state.cities[id] : undefined;
   const land = getCountry(mapData, stadt?.country ?? '')?.name ?? '';
@@ -1933,6 +1976,7 @@ function walkStadtInhalt(id: string): WalkStadtInhalt {
     name: gameCity?.name || stadt?.name || 'Stadt',
     zeilen,
     farbe: gameCity ? nationColors[gameCity.ownerId] ?? null : null,
+    angriff: mitAngriff ? walkStadtAngriff(id) : null,
   };
 }
 
@@ -1943,12 +1987,14 @@ function zeigeWalkStadt(id: string): void {
   const stadt = cityById.get(id);
   if (!stadt) return;
   walkStadtId = id;
-  if (session.laufwelt.ansichtAktiv()) session.laufwelt.springeZu(stadt.lat, stadt.lon);
+  const inKarte = session.laufwelt.ansichtAktiv();
+  if (inKarte) session.laufwelt.springeZu(stadt.lat, stadt.lon);
   const versuch = (): boolean => {
     const rect = walkHost.getBoundingClientRect();
     const punkt = session.staedte.bildschirmPunkt(id, rect.width, rect.height);
     if (!punkt || !walkStadtPanel) return false;
-    walkStadtPanel.zeige(walkStadtInhalt(id), punkt, {w: rect.width, h: rect.height});
+    // v4.2: "Angreifen" nur im Laufmodus; in der Karte oeffnet der Tipp auf fremdes Land das Aktionsmenue.
+    walkStadtPanel.zeige(walkStadtInhalt(id, !inKarte), punkt, {w: rect.width, h: rect.height});
     return true;
   };
   if (!versuch()) requestAnimationFrame(() => versuch());
@@ -2431,7 +2477,8 @@ async function enterWalk(): Promise<void> {
         return {w: Math.max(1, r.width), h: Math.max(1, r.height)};
       },
     });
-    const bewegungen = erstelleBewegungsEbene();
+    // v4.2: stetige Bewegung (Spieluhr) und LOD ueber die Kamera (ab 40 m nur Farbklecks-Band).
+    const bewegungen = erstelleBewegungsEbene({kamera: laufwelt.kamera, tagesAnteil});
     laufwelt.ziele[0]?.add(bewegungen.gruppe);
     const tippAufraeumen = bindeWalkTipp(laufwelt, staedte);
     const kartenAufraeumen = bindeKartenBedienung(laufwelt);
@@ -2451,6 +2498,19 @@ async function enterWalk(): Promise<void> {
         const id = walkStadtId;
         walkStadtPanel?.verstecke();
         if (id) selectCity(id);
+      },
+      // v4.2: Knopf "Angreifen" nutzt den vorhandenen Weg (truppenZielAusfuehren -> truppenBefehl).
+      onAngriff: () => {
+        const id = walkStadtId;
+        if (!id || mode !== 'game' || !state || !humanNationId) return;
+        const ergebnis = angriffAufStadt(state, humanNationId, id);
+        if (!ergebnis.ok) {
+          tonSpielen('fehler');
+          zeigeWalkStadt(id);
+          return;
+        }
+        truppenZielAusfuehren(state, ergebnis.angriff.fromCityId, id, {...ergebnis.angriff.angriffsTruppen});
+        zeigeWalkStadt(id);
       },
       onSchliessen: () => walkStadtPanel?.verstecke(),
     });
@@ -2511,9 +2571,17 @@ async function enterWalk(): Promise<void> {
         return {
           stadtFiguren: zahl('truppenFiguren'),
           stadtFigurenSichtbar: sichtbar('truppenFiguren'),
+          stadtFigurenRand: zahl('truppenFigurenRand'),
+          stadtBand: zahl('truppenBand'),
+          stadtBandSichtbar: sichtbar('truppenBand'),
           bewegungFiguren: zahl('bewegungsFiguren'),
           bewegungFigurenSichtbar: bewegung?.visible ?? false,
+          bewegungFigurenRand: zahl('bewegungsFigurenRand'),
+          bewegungKlecks: zahl('bewegungsKlecks'),
+          bewegungKlecksSichtbar: sichtbar('bewegungsKlecks'),
           bewegungen: bewegungen.anzahl(),
+          bewegungGezeichnet: bewegungen.figuren(),
+          tagesAnteil: tagesAnteil(),
           kronen: zahl('stadtKronen'),
           gerueste: zahl('baustellenGeruest'),
           flaggen: zahl('stadtFlaggen'),
@@ -2529,6 +2597,7 @@ async function enterWalk(): Promise<void> {
           stepTick(state);
           if (humanNationId) echteKiTickInfo(state, humanNationId);
         }
+        tickUhrNeu();
         persistState();
         updateHud();
         colorCountries();
@@ -3301,6 +3370,8 @@ window.setInterval(() => {
     updateResultOverlay();
     return;
   }
+  // v4.2: neuer Spieltag, die Spieluhr startet wieder bei 0 (die Gruppen laufen stetig weiter).
+  tickUhrNeu();
   const tickVorher = state.tick;
   const letztesEreignisVorher = state.events[state.events.length - 1];
   const geldVorher = humanNationId ? state.nations[humanNationId]?.money ?? 0 : 0;

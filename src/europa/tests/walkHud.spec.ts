@@ -82,10 +82,19 @@ describe('Lauf-HUD v4.0 (höchstens 7 Knöpfe)', () => {
     const stadtW = zahl('.ekw-stadt', 'width');
     expect(stadtW).toBeGreaterThanOrEqual(200);
     expect(stadtW).toBeLessThanOrEqual(260);
+    // v4.2: das Panel traegt jetzt zusaetzlich die Kraefte-Zeile und den Knopf "Angreifen".
     const stadtH = zahl('.ekw-stadt', 'max-height');
-    expect(stadtH).toBeGreaterThanOrEqual(120);
-    expect(stadtH).toBeLessThanOrEqual(170);
+    expect(stadtH).toBeGreaterThanOrEqual(170);
+    expect(stadtH).toBeLessThanOrEqual(340);
     expect(WALK_STADT_BREITE).toBe(stadtW);
+    // v4.2: Knopf "Angreifen" im Stadt-Panel, 44 px hoch, sowie Kraefte-Zeile und Grund.
+    expect(block).toMatch(/\.ekw-stadt-angriff\s*\{[^}]*height:\s*44px;/s);
+    expect(block).toMatch(/\.ekw-stadt-angriff:disabled\s*\{/s);
+    expect(block).toMatch(/\.ekw-stadt-kraefte\s*\{[^}]*white-space:\s*normal;/s);
+    const hudQuelle = readFileSync(path.join(rootDir, 'src/europa/world/walkHud.ts'), 'utf8');
+    expect(hudQuelle).toContain("'Angreifen'");
+    expect(hudQuelle).toContain('ek-walk-stadt-angriff');
+    expect(hudQuelle).toContain('ek-walk-stadt-kraefte');
     // Sprungknopf 64 bis 72 px, Trefferzone 88 bis 130 px.
     const eingabe = readFileSync(path.join(rootDir, 'src/europa/world/eingabe.ts'), 'utf8');
     expect(eingabe).toMatch(/\.ekw-sprung\s*\{[^}]*width:\s*68px;[^}]*height:\s*68px;/s);

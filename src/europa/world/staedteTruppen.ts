@@ -1,6 +1,6 @@
-// Armeen auf dem Brett (v4.1): reine Rechenfunktionen ohne DOM und ohne Three.js.
+// Armeen auf dem Brett (v4.1, v4.2): reine Rechenfunktionen ohne DOM und ohne Three.js.
 // Je 100 Mann ein Figuren-Paar, hoechstens 6 Paare je Stadt; laufende Bewegungen als
-// kleine marschierende Gruppe (2 x 2 Figuren).
+// kleine marschierende Gruppe (2 x 2 Figuren), die stetig auf der Linie weitergeht.
 
 /** So viele Mann sind ein Figuren-Paar. */
 export const TRUPPEN_JE_PAAR = 100;
@@ -10,8 +10,17 @@ export const PAARE_MAX_STADT = 6;
 export const FIGUREN_JE_PAAR = 2;
 /** So viele Figuren marschieren in einer Bewegungsgruppe. */
 export const BEWEGUNG_FIGUREN = 4;
-/** Hoehe einer Figur in Metern (8 bis 12 px aus 5 bis 8 m Entfernung, der Blickhoehe auf dem Brett). */
-export const FIGUR_HOEHE_M = 0.085;
+/** Hoehe einer Figur in Metern (v4.2: 12 bis 16 px aus 6 bis 7,5 m Entfernung, der Blickhoehe auf dem Brett). */
+export const FIGUR_HOEHE_M = 0.125;
+/** Heller Rand um jede Figur (Inverted Hull): etwas breiter und nur wenig hoeher als die Figur. */
+export const FIGUR_RAND_BREITE = 1.38;
+export const FIGUR_RAND_HOEHE = 1.1;
+/** Ab diesem Abstand (Meter) werden die Figuren durch ein billiges Farbklecks-Band ersetzt (Laufmodus). */
+export const FIGUR_LOD_NAH_M = 40;
+/** Farbklecks-Band je Stadt (flaches Viereck, Meter) und sein Versatz nach Sueden. */
+export const FIGUR_BAND_BREITE = 1.0;
+export const FIGUR_BAND_TIEFE = 0.34;
+export const FIGUR_BAND_Z_M = 0.8;
 /** Fusshoehe der Figuren: auf dem Stadtscheibchen (Oberkante 0,16 m) bzw. knapp ueber dem Brett. */
 export const FIGUR_BODEN_Y = 0.17;
 /** Abstand der zwei Figuren eines Paares (Meter). */
@@ -84,6 +93,26 @@ export function figurenFarbe(farbe: string | null | undefined): string {
   const mix = (c: number): number => Math.round(Math.min(1, Math.max(0, c + (ziel - c) * t)) * 255);
   const h = (n: number): string => n.toString(16).padStart(2, '0');
   return `#${h(mix(r))}${h(mix(g))}${h(mix(b))}`;
+}
+
+/**
+ * Figuren oder Farbklecks-Band? Im Laufmodus nur bis FIGUR_LOD_NAH_M als Figuren,
+ * weiter weg (und in der Karte) das billige Band. In der Karte ist beides aus.
+ */
+export function figurenNah(karteAktiv: boolean, abstand: number): boolean {
+  return !karteAktiv && Number.isFinite(abstand) && abstand <= FIGUR_LOD_NAH_M;
+}
+
+/**
+ * Stetiger Fortschritt 0..1 einer laufenden Bewegung aus den Resttagen (game/bewegungen.ts)
+ * und dem Anteil des laufenden Spieltags (0 = Tag beginnt, 1 = Tag ist um; ein Tag = 20 s).
+ * Bei Resttag 0 oder Anteil 1 ist der Fortschritt 1 (Ankunft am Ziel).
+ */
+export function bewegungsFortschritt(resttage: number, gesamtTage: number, tagesAnteil: number): number {
+  const gesamt = Math.max(1, Number.isFinite(gesamtTage) ? gesamtTage : 1);
+  const rest = Number.isFinite(resttage) ? Math.max(0, resttage) : 0;
+  const anteil = Number.isFinite(tagesAnteil) ? Math.max(0, Math.min(1, tagesAnteil)) : 0;
+  return Math.max(0, Math.min(1, (gesamt - rest + anteil) / gesamt));
 }
 
 /** Truppenzahl in Klammern fuer das Schild in der Karte, z. B. "(6)"; null bei 0 oder ohne Angabe. */

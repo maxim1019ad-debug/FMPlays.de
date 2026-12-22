@@ -2,12 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   BEWEGUNG_FIGUREN,
+  FIGUR_BAND_BREITE,
+  FIGUR_BAND_TIEFE,
   FIGUR_HOEHE_M,
+  FIGUR_LOD_NAH_M,
+  FIGUR_RAND_BREITE,
+  FIGUR_RAND_HOEHE,
   FIGUREN_JE_PAAR,
   PAARE_MAX_STADT,
   TRUPPEN_JE_PAAR,
   bewegungGruppenVersatz,
+  bewegungsFortschritt,
   figurenFarbe,
+  figurenNah,
   figurenPaare,
   stadtFigurenVersatz,
   truppenKlammer,
@@ -50,7 +57,7 @@ test('Armeen v4.1: Figuren stehen als Paare auf der Suedseite, hoechstens 12 Fig
   assert.ok(sechs[0].dz < sechs[6].dz);
 });
 
-test('Armeen v4.1: marschierende Gruppe hat 4 Figuren (2 x 2) und eine Figurenhoehe von 8 bis 12 px aus der Naehe', () => {
+test('Armeen v4.2: marschierende Gruppe hat 4 Figuren (2 x 2) und eine Figurenhoehe von 12 bis 16 px aus der Naehe', () => {
   assert.equal(BEWEGUNG_FIGUREN, 4);
   const versatz = bewegungGruppenVersatz();
   assert.equal(versatz.length, BEWEGUNG_FIGUREN);
@@ -58,11 +65,56 @@ test('Armeen v4.1: marschierende Gruppe hat 4 Figuren (2 x 2) und eine Figurenho
   const dzs = new Set(versatz.map((v) => Math.round(v.dz * 1000)));
   assert.equal(dxs.size, 2);
   assert.equal(dzs.size, 2);
-  // Sichtbare Hoehe auf dem Handy-Bild (844 px hoch, 60 Grad Blickfeld): aus 5 bis 8 m Entfernung 8 bis 12 px.
+  // Sichtbare Hoehe auf dem Handy-Bild (844 px hoch, 60 Grad Blickfeld): aus 6 bis 7,5 m Entfernung 12 bis 16 px.
   const sichtbar = (abstand: number): number => (FIGUR_HOEHE_M / (2 * abstand * Math.tan((30 * Math.PI) / 180))) * 844;
-  assert.ok(sichtbar(5) >= 8 && sichtbar(5) <= 12.5, `5 m: ${sichtbar(5).toFixed(1)} px`);
-  assert.ok(sichtbar(8) >= 7.5 && sichtbar(8) <= 12, `8 m: ${sichtbar(8).toFixed(1)} px`);
-  assert.ok(sichtbar(5) > sichtbar(8));
+  assert.ok(sichtbar(6) >= 12 && sichtbar(6) <= 16, `6 m: ${sichtbar(6).toFixed(1)} px`);
+  assert.ok(sichtbar(7.5) >= 12 && sichtbar(7.5) <= 16, `7,5 m: ${sichtbar(7.5).toFixed(1)} px`);
+  assert.ok(sichtbar(6) > sichtbar(7.5));
+});
+
+test('Armeen v4.2: heller Rand um jede Figur (etwas breiter, nur wenig hoeher)', () => {
+  assert.ok(FIGUR_RAND_BREITE > 1.2 && FIGUR_RAND_BREITE < 1.6);
+  assert.ok(FIGUR_RAND_HOEHE > 1 && FIGUR_RAND_HOEHE < 1.3);
+  // Der Rand steht an derselben Stelle wie die Figur: gleiche Basis (Boden), nur groesser skaliert.
+  assert.ok(FIGUR_HOEHE_M * FIGUR_RAND_BREITE > FIGUR_HOEHE_M);
+});
+
+test('Armeen v4.2: ab 40 m im Laufmodus nur Farbklecks-Band, in der Karte nie Figuren', () => {
+  assert.equal(FIGUR_LOD_NAH_M, 40);
+  assert.equal(figurenNah(false, 0), true);
+  assert.equal(figurenNah(false, 39.9), true);
+  assert.equal(figurenNah(false, FIGUR_LOD_NAH_M), true);
+  assert.equal(figurenNah(false, FIGUR_LOD_NAH_M + 0.1), false);
+  // Karte: immer aus (auch direkt vor der Kamera).
+  assert.equal(figurenNah(true, 0), false);
+  assert.equal(figurenNah(false, NaN), false);
+  // Das Band ist billig: ein flaches Viereck in der Naehe der Figuren.
+  assert.ok(FIGUR_BAND_BREITE >= 0.8 && FIGUR_BAND_BREITE <= 1.4);
+  assert.ok(FIGUR_BAND_TIEFE >= 0.2 && FIGUR_BAND_TIEFE <= 0.5);
+});
+
+test('Bewegung v4.2: Fortschritt waechst stetig mit dem Tagesanteil (ein Tag = ein Schritt von 1/gesamtTage)', () => {
+  // 3 Tage Fahrt, 3 Resttage: am Anfang 0, nach einem halben Tag 1/6, nach einem Tag 1/3.
+  assert.equal(bewegungsFortschritt(3, 3, 0), 0);
+  assert.ok(Math.abs(bewegungsFortschritt(3, 3, 0.5) - 0.5 / 3) < 1e-12);
+  assert.ok(Math.abs(bewegungsFortschritt(3, 3, 1) - 1 / 3) < 1e-12);
+  assert.ok(Math.abs(bewegungsFortschritt(2, 3, 0.5) - 1.5 / 3) < 1e-12);
+  // Letzter Tag: Resttag 1, Anteil 0,5 -> 5/6; Anteil 1 -> 1 (Ankunft am Ziel).
+  assert.ok(Math.abs(bewegungsFortschritt(1, 3, 0.5) - 5 / 6) < 1e-12);
+  assert.equal(bewegungsFortschritt(1, 3, 1), 1);
+  assert.equal(bewegungsFortschritt(0, 3, 0), 1);
+  // Gleichmaessig: gleiche Zeitabstaende ergeben gleiche Ortsabstaende.
+  const a = bewegungsFortschritt(3, 3, 0.25);
+  const b = bewegungsFortschritt(3, 3, 0.5);
+  const c = bewegungsFortschritt(3, 3, 0.75);
+  assert.ok(Math.abs(b - a - (c - b)) < 1e-12);
+  // Unsinn und Grenzen: nie unter 0, nie ueber 1, immer eine Zahl.
+  assert.equal(bewegungsFortschritt(4, 3, 0), 0);
+  assert.equal(bewegungsFortschritt(4, 3, 1), 0);
+  assert.equal(bewegungsFortschritt(1, 3, 2), 1);
+  assert.equal(bewegungsFortschritt(1, 3, -1), 2 / 3);
+  assert.ok(Number.isFinite(bewegungsFortschritt(NaN, NaN, NaN)));
+  assert.equal(bewegungsFortschritt(0, 0, 0.5), 1);
 });
 
 test('Armeen v4.1: Figur, Krone und Geruest sind billig (Dreiecke) und stehen auf dem Boden', () => {
