@@ -59,9 +59,31 @@ export function angriffGewinnt(
 }
 
 /**
+ * Wie viele zusaetzliche Infanterien in der Quellstadt noetig sind, damit ein
+ * Angriff die Zielstadt sicher erobert. 0 = die vorhandenen Truppen reichen.
+ * Wird direkt aus der Stadtverteidigung und den Kampfregeln berechnet.
+ */
+export const TUTORIAL_MAX_INFANTERIE = 60;
+
+export function benoetigteInfanterie(
+  state: GameState,
+  nationId: string,
+  quelle: CityState,
+  ziel: CityState,
+): number {
+  if (angriffGewinnt(state, nationId, quelle, ziel, 0)) return 0;
+  for (let anzahl = 1; anzahl <= TUTORIAL_MAX_INFANTERIE; anzahl++) {
+    if (angriffGewinnt(state, nationId, quelle, ziel, anzahl)) return anzahl;
+  }
+  return TUTORIAL_MAX_INFANTERIE + 1;
+}
+
+/**
  * Waehlt ein moeglichst leichtes Ziel fuer den Einstieg: eine eigene Stadt mit
- * fremdem Nachbarn, das mit den eigenen Truppen (oder mit 2 gebauten Infanterien)
- * erobert werden kann. Bevorzugt wird ein Ziel, das ohne Truppenbau geht.
+ * fremdem Nachbarn, das mit den eigenen Truppen oder mit genau der berechneten
+ * Zahl gebauter Infanterien erobert werden kann. Bei starken Nachbarn gewinnt
+ * das schwaechere Nachbarland (weniger noetige Truppen). Bevorzugt wird ein Ziel,
+ * das ohne Truppenbau geht.
  */
 export function findeTutorialZiel(state: GameState, nationId: string): TutorialZiel | null {
   const nation = state.nations[nationId];
@@ -71,6 +93,7 @@ export function findeTutorialZiel(state: GameState, nationId: string): TutorialZ
     quelle: CityState;
     ziel: CityState;
     plan: TutorialPlan;
+    noetig: number;
     score: number;
     istHauptstadt: boolean;
     machbar: boolean;
@@ -84,32 +107,34 @@ export function findeTutorialZiel(state: GameState, nationId: string): TutorialZ
       if (!verteidiger || !verteidiger.active) continue;
       const angreifer = totalUnits(quelle.units);
       const verteidigerAnzahl = totalUnits(ziel.units);
-      const ohneBau = angriffGewinnt(state, nationId, quelle, ziel, 0);
-      const mitBau = !ohneBau && angriffGewinnt(state, nationId, quelle, ziel, 2);
+      const noetig = benoetigteInfanterie(state, nationId, quelle, ziel);
+      const ohneBau = noetig === 0;
       // Ausbau nur, wenn die Stadt noch ausgebaut werden kann.
       const ausbauMoeglich = cityUpgradeCost(quelle.level) !== null && quelle.level < MAX_CITY_LEVEL;
-      let plan: TutorialPlan | null = null;
-      if (ohneBau && ausbauMoeglich) plan = 'ausbau';
-      else if (mitBau || ohneBau) plan = 'truppen';
-      const kraft = angreifer + (plan === 'truppen' ? 2 : 0);
+      const plan: TutorialPlan = ohneBau && ausbauMoeglich ? 'ausbau' : 'truppen';
+      const machbar = noetig <= TUTORIAL_MAX_INFANTERIE;
+      const kraft = angreifer + (plan === 'truppen' ? noetig : 0);
       kandidaten.push({
         quelle,
         ziel,
-        plan: plan ?? 'truppen',
-        score: plan ? kraft / Math.max(1, verteidigerAnzahl) : -1 / Math.max(1, verteidigerAnzahl),
+        plan,
+        noetig,
+        score: machbar ? kraft / Math.max(1, verteidigerAnzahl) : -1 / Math.max(1, verteidigerAnzahl),
         istHauptstadt: quelle.id === nation.capitalCityId,
-        machbar: plan !== null,
+        machbar,
       });
     }
   }
   if (kandidaten.length === 0) return null;
   kandidaten.sort((a, b) => {
-    // Machbare Ziele zuerst; 'ausbau' (ohne Wartezeit) vor 'truppen', dann bester Kraft-Abstand,
-    // dann Hauptstadt, dann Id.
+    // Machbare Ziele zuerst; 'ausbau' (ohne Wartezeit) vor 'truppen'; dann das Ziel
+    // mit der kleinsten noetigen Truppenzahl (schwaecheres Nachbarland), dann
+    // bester Kraft-Abstand, dann Hauptstadt, dann Id.
     const machbarWert = Number(b.machbar) - Number(a.machbar);
     if (machbarWert !== 0) return machbarWert;
     const planWert = Number(b.plan === 'ausbau') - Number(a.plan === 'ausbau');
     if (planWert !== 0) return planWert;
+    if (a.noetig !== b.noetig) return a.noetig - b.noetig;
     if (Math.abs(b.score - a.score) > 1e-9) return b.score - a.score;
     const hauptWert = Number(b.istHauptstadt) - Number(a.istHauptstadt);
     if (hauptWert !== 0) return hauptWert;
@@ -189,7 +214,7 @@ function zielNationName(state: GameState, stand: TutorialStand): string {
   return (stand.zielNationId ? state.nations[stand.zielNationId]?.name : undefined) ?? 'das Nachbarland';
 }
 
-/** Wie viele der zwei bestellten Infanterien in der Quellstadt schon fertig sind (0..2). */
+/** Wie viele bestellte Infanterien in der Quellstadt schon fertig sind. */
 export function gelieferteInfanterie(state: GameState, nationId: string, stand: TutorialStand): number {
   if (!stand.quelleStadtId) return 0;
   const name = quellenName(state, stand);
@@ -201,6 +226,16 @@ export function gelieferteInfanterie(state: GameState, nationId: string, stand: 
       event.cityId === stand.quelleStadtId &&
       event.text.includes(marke),
   ).length;
+}
+
+/** Noetige Infanterien fuer das aktuelle Ziel (mindestens 1 beim Plan 'truppen'). */
+export function benoetigteTruppen(state: GameState, nationId: string, stand: TutorialStand): number {
+  if (!stand.quelleStadtId || !stand.zielStadtId) return 0;
+  const quelle = state.cities[stand.quelleStadtId];
+  const ziel = state.cities[stand.zielStadtId];
+  if (!quelle || !ziel) return 0;
+  if (stand.plan !== 'truppen') return 0;
+  return Math.max(1, benoetigteInfanterie(state, nationId, quelle, ziel));
 }
 
 /** Prueft fuer einen einzelnen Schritt, ob die Handlung wirklich passiert ist. */
@@ -217,7 +252,7 @@ export function schrittErfuellt(
     case 1: {
       if (!stand.quelleStadtId) return false;
       if (stand.plan === 'truppen') {
-        return gelieferteInfanterie(state, nationId, stand) >= 2;
+        return gelieferteInfanterie(state, nationId, stand) >= benoetigteTruppen(state, nationId, stand);
       }
       return seitStart.some(
         (event) =>
@@ -277,8 +312,9 @@ export function tutorialSchrittText(state: GameState, nationId: string, stand: T
       return `Tippe auf deine Stadt ${quelle}.`;
     case 1:
       if (stand.plan === 'truppen') {
-        const fertig = Math.min(2, gelieferteInfanterie(state, nationId, stand));
-        return `Baue in ${quelle} 2× Infanterie (${fertig}/2).`;
+        const noetig = benoetigteTruppen(state, nationId, stand);
+        const fertig = Math.min(noetig, gelieferteInfanterie(state, nationId, stand));
+        return `Baue in ${quelle} ${noetig}× Infanterie (${fertig}/${noetig}).`;
       }
       return `Baue in ${quelle} einen Ausbau.`;
     case 2:

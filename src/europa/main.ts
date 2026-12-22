@@ -603,11 +603,33 @@ function playerNation(): NationState | null {
   return state.nations[humanNationId] ?? null;
 }
 
+/** Unterkante der sichtbaren runden Menue-Knoepfe (fuer Panels, die darunter beginnen muessen). */
+function measureRailBottom(): void {
+  let bottom = 0;
+  for (const node of document.querySelectorAll<HTMLElement>('.ek-rail-btn')) {
+    if (node.offsetParent === null) continue;
+    const r = node.getBoundingClientRect();
+    if (r.width > 0 && r.height > 0) bottom = Math.max(bottom, r.bottom);
+  }
+  document.documentElement.style.setProperty('--ek-rail-bottom', `${Math.ceil(bottom)}px`);
+}
+
+/** Unterkante von Kopfzeile und Kartenwerkzeugen (fuer Panels im Querformat). */
+function measureToolsBottom(): void {
+  const topbarBottom = topbar.getBoundingClientRect().bottom;
+  const toolsRect = mapTools.getBoundingClientRect();
+  const toolsShown = getComputedStyle(mapTools).display !== 'none' && toolsRect.height > 0;
+  const bottom = Math.max(topbarBottom, toolsShown ? toolsRect.bottom : 0);
+  document.documentElement.style.setProperty('--ek-tools-bottom', `${Math.ceil(bottom)}px`);
+}
+
 function measureInsets(): Insets {
   // Die Hinweis-Leiste ist im Spiel und auf flachen Bildschirmen (Handy quer) ausgeblendet.
   const hintShown = getComputedStyle(hintBar).display !== 'none';
   const topbarBottom = topbar.getBoundingClientRect().bottom;
   document.documentElement.style.setProperty('--ek-topbar-h', `${Math.ceil(topbarBottom)}px`);
+  measureRailBottom();
+  measureToolsBottom();
   // Suchfeld und Legenden-Knopf liegen über der Karte: Karte beginnt darunter.
   const toolsShown = getComputedStyle(mapTools).display !== 'none';
   const toolsBottom = toolsShown ? mapTools.getBoundingClientRect().bottom : 0;
@@ -1494,6 +1516,8 @@ function updateHud(): void {
   updateNews();
   renderDiploMeldungen();
   document.documentElement.style.setProperty('--ek-topbar-h', `${Math.ceil(topbar.getBoundingClientRect().bottom)}px`);
+  measureRailBottom();
+  measureToolsBottom();
 }
 
 /** Eingehende Friedensangebote als Meldung mit Annehmen/Ablehnen (verfallen nach 60 Tagen). */

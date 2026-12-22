@@ -810,10 +810,10 @@ body {
 }
 
 .ek-panel-close {
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   border-radius: 12px;
-  font-size: 15px;
+  font-size: 16px;
 }
 
 .ek-panel-stats {
@@ -826,8 +826,8 @@ body {
   display: flex;
   align-items: baseline;
   gap: 6px;
-  font-size: 13px;
-  line-height: 1.3;
+  font-size: 14px;
+  line-height: 1.35;
 }
 
 .ek-panel-stat-label {
@@ -836,6 +836,7 @@ body {
 
 .ek-panel-stat-value {
   color: var(--ek-text);
+  font-size: 15px;
   font-weight: 800;
 }
 
@@ -2227,7 +2228,7 @@ body {
 
 .ek-start-tab {
   flex: 1 1 0;
-  height: 38px;
+  min-height: 44px;
   border-radius: 10px;
   border: 1px solid #2b3444;
   background: #1b2230;
@@ -2308,7 +2309,7 @@ body {
 
 .ek-difficulty--start .ek-diff-btn {
   flex: 1 1 0;
-  min-height: 30px;
+  min-height: 44px;
   padding: 4px 6px;
   border-radius: 8px;
   border: 1px solid #2b3444;
@@ -2499,7 +2500,9 @@ body {
 
 .ek-server-beitreten {
   flex: 0 0 auto;
-  height: 32px;
+  min-height: 44px;
+  padding-top: 4px;
+  padding-bottom: 4px;
   padding: 0 12px;
   border: 0;
   border-radius: 8px;
@@ -2528,7 +2531,7 @@ body {
 
 .ek-server-join-btn {
   flex: 0 0 auto;
-  height: 40px;
+  min-height: 44px;
   padding: 0 12px;
   border-radius: 10px;
   border: 1px solid #3b6ea5;
@@ -2644,8 +2647,16 @@ body {
 
   .ek-top-ic,
   .ek-zoom .ek-round-btn {
-    width: 32px;
-    height: 32px;
+    width: 44px;
+    height: 44px;
+  }
+
+  .ek-top-ic {
+    font-size: 18px;
+  }
+
+  .ek-zoom .ek-round-btn {
+    font-size: 20px;
   }
 }
 
@@ -2680,7 +2691,7 @@ body {
 /* Handy quer (flache Bildschirme): Kopfzeile 38 px, Rail ab 76 px */
 @media (max-height: 480px) and (orientation: landscape) {
   .ek-topline {
-    height: calc(38px + var(--ek-safe-top));
+    height: calc(44px + var(--ek-safe-top));
     gap: 6px;
     padding-left: 8px;
     padding-right: 8px;
@@ -2688,13 +2699,15 @@ body {
 
   .ek-rail {
     top: calc(var(--ek-topbar-h, 76px) + 6px);
+    display: grid;
+    grid-template-columns: repeat(2, 44px);
     gap: 4px;
   }
 
-  /* Querformat: schmale Raender, damit die Knoepfe nicht auf dem Stadtpanel liegen. */
+  /* Querformat: Platz fuer die 44-px-Knoepfe links und rechts lassen. */
   .ek-info {
-    left: 58px;
-    right: 58px;
+    left: 110px;
+    right: 110px;
   }
 
   .ek-info--game {
@@ -2702,13 +2715,13 @@ body {
   }
 
   .ek-rail-btn {
-    width: 38px;
-    height: 38px;
+    width: 44px;
+    height: 44px;
   }
 
   .ek-rail-btn svg {
-    width: 19px;
-    height: 19px;
+    width: 20px;
+    height: 20px;
   }
 
   .ek-top-stat {
@@ -2721,9 +2734,9 @@ body {
 
   .ek-top-ic,
   .ek-zoom .ek-round-btn {
-    width: 30px;
-    height: 30px;
-    font-size: 15px;
+    width: 44px;
+    height: 44px;
+    font-size: 18px;
   }
 
   .ek-news {
@@ -2751,9 +2764,11 @@ body {
 }
 
 
-/* Stadtpanel nie unter die runden Rail-Knoepfe legen (Hochformat). */
-.ek-info--game {
-  max-height: min(56vh, 460px, calc(100vh - var(--ek-topbar-h, 88px) - 328px));
+/* Schmale Hochformat-Handys: Panel beginnt unter den runden Menue-Knoepfen und scrollt intern. */
+@media (max-width: 599px) and (orientation: portrait) {
+  .ek-info--game {
+    max-height: calc(100vh - var(--ek-rail-bottom, 448px) - var(--ek-safe-bottom, 0px) - 24px);
+  }
 }
 
 /* Genug Breite: Panel seitlich zwischen den Rails halten (Tablet quer, PC). */
@@ -2762,6 +2777,25 @@ body {
   .ek-info--game {
     left: 64px;
     right: 64px;
+  }
+
+  /* Auch die schwebenden Panels bleiben zwischen den runden Knoepfen. */
+  .ek-sheet {
+    left: 64px;
+    right: 64px;
+  }
+}
+
+/* Schmale Hochformat-Handys: alle schwebenden Panels beginnen unter den Menue-Knoepfen. */
+@media (max-width: 599px) and (orientation: portrait) {
+  .ek-sheet {
+    top: calc(var(--ek-rail-bottom, 448px) + 6px);
+    bottom: calc(8px + var(--ek-safe-bottom));
+    align-items: flex-end;
+  }
+
+  .ek-sheet-card {
+    max-height: 100%;
   }
 }
 
@@ -3600,12 +3634,6 @@ body {
 
 /* Statistik-Panel auf schmalen Hochformat-Handys: Platz unter den runden Knoepfen lassen.
    Die linke Leiste hat 7 Knoepfe (7 x 44 px + 6 x 8 px = 356 px, ab Topbar + 8 px). */
-@media (max-width: 659px) {
-  #ek-statistik .ek-sheet-card {
-    max-height: min(70vh, 560px, calc(100vh - var(--ek-topbar-h, 120px) - 380px));
-  }
-}
-
 @media (max-width: 380px) {
   .ek-stats-grid {
     gap: 6px;
@@ -3950,6 +3978,8 @@ body {
 @media (max-height: 480px) and (orientation: landscape) {
   .ek-map-tools {
     top: calc(var(--ek-topbar-h, 76px) + 5px);
+    left: 110px;
+    right: 110px;
   }
 
   .ek-city-results,
@@ -4196,4 +4226,86 @@ body {
     left: 58px;
     right: 58px;
   }
+}
+/* ==========================================================================
+   v2.8: Handy-Feinschliff (Panels unter den Menue-Knoepfen, 44-px-Knoepfe)
+   ========================================================================== */
+
+/* Hochformat-Handys: etwas kleinere Abstaende in der Knopfleiste,
+   damit das Stadtpanel darunter mehr Hoehe behalt. */
+@media (max-width: 599px) and (orientation: portrait) {
+  .ek-rail {
+    gap: 4px;
+  }
+}
+
+/* Sehr schmale Hochformat-Handys (360 px): Menue-Knoepfe zweispaltig,
+   Suchleiste und Panels beginnen darunter. */
+@media (max-width: 380px) and (orientation: portrait) {
+  .ek-rail {
+    display: grid;
+    grid-template-columns: repeat(2, 44px);
+    gap: 4px;
+  }
+
+  .ek-map-tools {
+    top: calc(var(--ek-rail-bottom, 320px) + 6px);
+  }
+
+  .ek-sheet {
+    top: calc(var(--ek-tools-bottom, 370px) + 6px);
+  }
+
+  .ek-info--game,
+  .ek-map--tut .ek-info--game {
+    min-height: 0;
+    max-height: calc(100vh - var(--ek-tools-bottom, 370px) - var(--ek-safe-bottom, 0px) - 24px - var(--ek-tut-h, 0px));
+  }
+
+  /* Panel und Stadtname stehen dicht beieinander: Sprechblase ausblenden. */
+  .ek-map--game .ek-city-hint {
+    display: none;
+  }
+}
+
+/* Querformat: Info-Leiste und Kartenwerkzeuge bleiben neben den 2-spaltigen
+   Menue-Knoepfen (Regel steht nach der Tablet-Regel ab 600 px). */
+@media (max-height: 480px) and (orientation: landscape) {
+  .ek-info,
+  .ek-info--game {
+    left: 110px;
+    right: 110px;
+  }
+
+  .ek-info--game,
+  .ek-map--tut .ek-info--game {
+    max-height: calc(100vh - var(--ek-tools-bottom, 121px) - var(--ek-safe-bottom, 0px) - 24px - var(--ek-tut-h, 0px));
+  }
+
+  .ek-map-tools {
+    left: 110px;
+    right: 110px;
+  }
+
+  /* Im Querformat liegt das Panel dicht an der Stadt: Sprechblase nicht darueber. */
+  .ek-map--game .ek-city-hint {
+    display: none;
+  }
+
+  /* Schwebende Panels beginnen unter Suchleiste und Legende. */
+  .ek-sheet {
+    top: calc(var(--ek-tools-bottom, 121px) + 6px);
+    bottom: calc(8px + var(--ek-safe-bottom));
+    align-items: flex-end;
+  }
+
+  .ek-sheet-card {
+    max-height: 100%;
+  }
+}
+
+/* Schalter in den Einstellungen als voller Touch-Zielbereich. */
+.ek-chip--ki {
+  min-height: 44px;
+  padding: 8px 12px;
 }

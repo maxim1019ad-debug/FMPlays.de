@@ -6,6 +6,8 @@ import {ladeSpielstand, speichereSpielstand} from '../game/speicher';
 import {TUTORIAL_SCHRITT_GESAMT, fertigerStand, normalisiereStand} from './stand';
 import {
   angriffGewinnt,
+  benoetigteInfanterie,
+  benoetigteTruppen,
   findeTutorialZiel,
   schrittErfuellt,
   starteTutorial,
@@ -16,6 +18,7 @@ import {
   tutorialUeberspringen,
 } from './schritte';
 import {MAX_TIPPS, TIPPS, tippFuerTag, tippsAktualisieren} from './tipps';
+import {EUROPA_MAP} from '../lib/mapData';
 
 class FakeStorage implements StorageLike {
   data = new Map<string, string>();
@@ -96,26 +99,39 @@ describe('Einstieg: Schritt-Logik', () => {
     expect(tutorialFortschritt(state, nationId, stand)).toBe(stand);
   });
 
-  it('Laender mit gleichem Starttruppenanteil: erst 2 Infanterien bauen, dann erobern', () => {
+  it('Laender mit gleichem Starttruppenanteil: erst die noetige Zahl Infanterien bauen, dann erobern', () => {
     const {state, nationId} = neuePartie('FR');
     let stand = starteTutorial(state, nationId);
     expect(stand.plan).toBe('truppen');
     const quelle = state.cities[stand.quelleStadtId as string];
     const ziel = state.cities[stand.zielStadtId as string];
     expect(ziel.ownerId).not.toBe('FR');
+    const noetig = benoetigteTruppen(state, nationId, stand);
+    expect(noetig).toBeGreaterThanOrEqual(1);
     expect(angriffGewinnt(state, nationId, quelle, ziel, 0)).toBe(false);
-    expect(angriffGewinnt(state, nationId, quelle, ziel, 2)).toBe(true);
+    expect(angriffGewinnt(state, nationId, quelle, ziel, noetig)).toBe(true);
+    if (noetig > 1) expect(angriffGewinnt(state, nationId, quelle, ziel, noetig - 1)).toBe(false);
 
     stand = tutorialStadtGetippt(state, nationId, stand, quelle.id);
     stand = tutorialFortschritt(state, nationId, stand);
     expect(stand.schritt).toBe(1);
-    expect(tutorialSchrittText(state, nationId, stand)).toBe(`Baue in ${quelle.name} 2× Infanterie (0/2).`);
-    expect(applyCommand(state, HUMAN_PLAYER_ID, {type: 'buildUnit', cityId: quelle.id, unit: 'infantry', count: 2}).ok).toBe(true);
-    // Noch nicht fertig gebaut.
-    expect(tutorialFortschritt(state, nationId, stand).schritt).toBe(1);
-    stepTick(state);
-    expect(tutorialFortschritt(state, nationId, stand).schritt).toBe(1);
-    stepTick(state);
+    expect(tutorialSchrittText(state, nationId, stand)).toBe(`Baue in ${quelle.name} ${noetig}× Infanterie (0/${noetig}).`);
+    // In bezahlbaren Stuecken bauen und jeweils zwei Tage warten.
+    let gebaut = 0;
+    while (gebaut < noetig) {
+      let stueck = Math.min(noetig - gebaut, Math.floor(state.nations[nationId].money / 50), Math.floor(state.nations[nationId].manpower / 1000));
+      if (stueck <= 0) {
+        stepTick(state);
+        continue;
+      }
+      expect(applyCommand(state, HUMAN_PLAYER_ID, {type: 'buildUnit', cityId: quelle.id, unit: 'infantry', count: stueck}).ok).toBe(true);
+      gebaut += stueck;
+      // Noch nicht fertig gebaut.
+      expect(tutorialFortschritt(state, nationId, stand).schritt).toBe(1);
+      stepTick(state);
+      expect(tutorialFortschritt(state, nationId, stand).schritt).toBe(1);
+      stepTick(state);
+    }
     stand = tutorialFortschritt(state, nationId, stand);
     expect(stand.schritt).toBe(2);
     expect(applyCommand(state, HUMAN_PLAYER_ID, {type: 'declareWar', targetNationId: ziel.ownerId}).ok).toBe(true);
@@ -132,37 +148,107 @@ describe('Einstieg: Schritt-Logik', () => {
     stand = tutorialFortschritt(state, nationId, stand);
     expect(stand.schritt).toBe(4);
     let runden = 0;
-    while (state.missions.length > 0 || state.battles.length > 0) {
+    while (state.cities[ziel.id].ownerId !== 'FR' && runden < 15) {
       stepTick(state);
       runden += 1;
-      if (runden > 12) break;
     }
-    expect(state.cities[ziel.id].ownerId).toBe('FR');
+    expect(state.cities[ziel.id].ownerId, `${runden} Tage`).toBe('FR');
     stand = tutorialFortschritt(state, nationId, stand);
     expect(stand.fertig).toBe(true);
   });
 
-  it('jedes Land bekommt ein Ziel als direkten Nachbarn einer eigenen Stadt', () => {
-    let mitZiel = 0;
-    const ohneChance: string[] = [];
-    for (const land of ['DE', 'FR', 'PL', 'AT', 'PT', 'BY', 'RU', 'GB', 'TR', 'NO']) {
+  it('alle 47 Laender: Einstieg ist erreichbar, Truppen reichen fuer die Zielstadt', () => {
+    expect(EUROPA_MAP.countries).toHaveLength(47);
+    for (const land of EUROPA_MAP.countries.map((country) => country.id)) {
       const {state, nationId} = neuePartie(land);
+      let stand = starteTutorial(state, nationId);
+      expect(stand.fertig, land).toBe(false);
       const ziel = findeTutorialZiel(state, nationId);
-      expect(ziel).not.toBeNull();
+      expect(ziel, land).not.toBeNull();
       if (!ziel) continue;
-      mitZiel += 1;
       const quelle = state.cities[ziel.quelleStadtId];
       const zielStadt = state.cities[ziel.zielStadtId];
-      const extra = ziel.plan === 'truppen' ? 2 : 0;
-      if (!angriffGewinnt(state, nationId, quelle, zielStadt, extra)) ohneChance.push(land);
-      // Ziel ist ein direkter Nachbar einer eigenen Stadt.
-      expect(quelle.ownerId).toBe(nationId);
-      expect(quelle.neighbors).toContain(zielStadt.id);
-      expect(zielStadt.ownerId).toBe(ziel.zielNationId);
+      // Ziel ist ein direkter Nachbar einer eigenen Stadt und gehoert einem anderen Land.
+      expect(quelle.ownerId, land).toBe(nationId);
+      expect(quelle.neighbors, land).toContain(zielStadt.id);
+      expect(zielStadt.ownerId, land).toBe(ziel.zielNationId);
+      expect(zielStadt.ownerId, land).not.toBe(nationId);
+
+      stand = tutorialStadtGetippt(state, nationId, stand, quelle.id);
+      stand = tutorialFortschritt(state, nationId, stand);
+      expect(stand.schritt, land).toBe(1);
+
+      if (stand.plan === 'truppen') {
+        const noetig = benoetigteTruppen(state, nationId, stand);
+        expect(noetig, land).toBeGreaterThanOrEqual(1);
+        expect(angriffGewinnt(state, nationId, quelle, zielStadt, noetig), land).toBe(true);
+        expect(tutorialSchrittText(state, nationId, stand), land).toContain(`${noetig}× Infanterie`);
+        let gebaut = 0;
+        let wach = 0;
+        while (gebaut < noetig && wach < 40) {
+          wach += 1;
+          const nation = state.nations[nationId];
+          const stueck = Math.min(
+            noetig - gebaut,
+            Math.floor(nation.money / 50),
+            Math.floor(nation.manpower / 1000),
+          );
+          if (stueck <= 0) {
+            stepTick(state);
+            continue;
+          }
+          expect(
+            applyCommand(state, HUMAN_PLAYER_ID, {type: 'buildUnit', cityId: quelle.id, unit: 'infantry', count: stueck}).ok,
+            land,
+          ).toBe(true);
+          gebaut += stueck;
+          stepTick(state);
+          stepTick(state);
+        }
+        expect(gebaut, land).toBe(noetig);
+      } else {
+        expect(applyCommand(state, HUMAN_PLAYER_ID, {type: 'upgradeCity', cityId: quelle.id}).ok, land).toBe(true);
+      }
+      stand = tutorialFortschritt(state, nationId, stand);
+      expect(stand.schritt, land).toBe(2);
+      expect(applyCommand(state, HUMAN_PLAYER_ID, {type: 'declareWar', targetNationId: ziel.zielNationId}).ok, land).toBe(true);
+      stand = tutorialFortschritt(state, nationId, stand);
+      expect(stand.schritt, land).toBe(3);
+      expect(
+        applyCommand(state, HUMAN_PLAYER_ID, {
+          type: 'attackCity',
+          fromCityId: quelle.id,
+          toCityId: zielStadt.id,
+          units: {...quelle.units},
+        }).ok,
+        land,
+      ).toBe(true);
+      stand = tutorialFortschritt(state, nationId, stand);
+      expect(stand.schritt, land).toBe(4);
+      let runden = 0;
+      while (state.cities[zielStadt.id].ownerId !== nationId && runden < 15) {
+        stepTick(state);
+        runden += 1;
+      }
+      expect(state.cities[zielStadt.id].ownerId, `${land} nach ${runden} Tagen`).toBe(nationId);
+      stand = tutorialFortschritt(state, nationId, stand);
+      expect(stand.fertig, land).toBe(true);
     }
-    expect(mitZiel).toBe(10);
-    // Nur Belarus hat keinen Nachbarn, der mit 2 gebauten Infanterien faellt.
-    expect(ohneChance).toEqual(['BY']);
+  });
+
+  it('bei sehr starken Nachbarn wird das schwaechere Nachbarland gewaehlt (BY)', () => {
+    const {state, nationId} = neuePartie('BY');
+    const ziel = findeTutorialZiel(state, nationId);
+    expect(ziel).not.toBeNull();
+    if (!ziel) return;
+    expect(ziel.plan).toBe('truppen');
+    const quelle = state.cities[ziel.quelleStadtId];
+    const zielStadt = state.cities[ziel.zielStadtId];
+    const noetig = benoetigteInfanterie(state, nationId, quelle, zielStadt);
+    expect(noetig).toBeGreaterThan(2);
+    expect(noetig).toBeLessThanOrEqual(60);
+    expect(angriffGewinnt(state, nationId, quelle, zielStadt, noetig)).toBe(true);
+    expect(angriffGewinnt(state, nationId, quelle, zielStadt, noetig - 1)).toBe(false);
   });
 });
 
