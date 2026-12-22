@@ -2959,6 +2959,64 @@ body {
   color: var(--ek-muted);
 }
 
+.ek-task-reward {
+  margin: 1px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.35;
+  color: #ffe9b0;
+  overflow-wrap: anywhere;
+}
+
+.ek-task-reward--done {
+  color: #a9f7c6;
+}
+
+.ek-task-more {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ek-task-more-summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--ek-border);
+  background: rgba(148, 180, 255, 0.08);
+  color: var(--ek-text);
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.25;
+  cursor: pointer;
+  list-style: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-task-more-summary::-webkit-details-marker {
+  display: none;
+}
+
+.ek-task-more-summary::before {
+  content: '▸';
+  display: inline-block;
+  width: 18px;
+  flex: 0 0 auto;
+  color: var(--ek-gold);
+  transition: transform 0.15s ease;
+}
+
+.ek-task-more[open] > .ek-task-more-summary::before {
+  transform: rotate(90deg);
+}
+
+.ek-task-more-summary:focus-visible {
+  outline: 3px solid var(--ek-gold);
+  outline-offset: 2px;
+}
+
 /* ==========================================================================
    v1.0: Speichern/Weiterspielen, Spielende, Hilfe, Handy (44 px)
    ========================================================================== */

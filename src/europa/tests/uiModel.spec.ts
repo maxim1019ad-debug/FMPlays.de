@@ -86,9 +86,10 @@ describe('Stadtpanel-Angebote (uiModel)', () => {
     const game = germanyGame();
     const nation = game.nations.DE;
     const berlin = game.cities[nation.capitalCityId];
-    // Berlin: Hauptstadt an der Kueste -> Hafen und Flughafen vorhanden.
-    expect(berlin.harbor).toBe(true);
+    // Berlin (Hauptstadt, Flughafen) ist kein Kuestenort: fuer den Test Hafen annehmen.
+    expect(berlin.harbor).toBe(false);
     expect(berlin.airport).toBe(true);
+    berlin.harbor = true;
     const offers = unitBuildOffers(nation, berlin);
     expect(offers.map((o) => o.unit)).toEqual(['infantry', 'tank', 'artillery', 'aircraft', 'battleship']);
     for (const offer of offers) {
@@ -104,10 +105,28 @@ describe('Stadtpanel-Angebote (uiModel)', () => {
     expect(offers.find((o) => o.unit === 'battleship')).toMatchObject({money: 400, manpower: 1500, ticks: 6});
   });
 
+  it('Schlachtschiff nur mit Hafen: Berlin gesperrt mit Grund, Hamburg baut es', () => {
+    const game = germanyGame();
+    const nation = game.nations.DE;
+    nation.money = 10000;
+    nation.manpower = 100000;
+    const berlin = game.cities[nation.capitalCityId];
+    expect(berlin.harbor).toBe(false);
+    const berlinShip = unitBuildOffers(nation, berlin).find((o) => o.unit === 'battleship');
+    expect(berlinShip).toMatchObject({enabled: false, missingHarbor: true});
+    expect(berlinShip?.reason).toContain('Hafen');
+    const hamburg = game.cities.c55;
+    expect(hamburg.name).toBe('Hamburg');
+    expect(hamburg.harbor).toBe(true);
+    const hamburgShip = unitBuildOffers(nation, hamburg).find((o) => o.unit === 'battleship');
+    expect(hamburgShip).toMatchObject({enabled: true, missingHarbor: false});
+  });
+
   it('Truppen bauen: gesperrt bei zu wenig Geld, fehlendem Hafen oder Flughafen', () => {
     const game = germanyGame();
     const nation = game.nations.DE;
     const berlin = game.cities[nation.capitalCityId];
+    berlin.harbor = true;
 
     nation.money = 10;
     const poor = unitBuildOffers(nation, berlin);

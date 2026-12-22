@@ -25,8 +25,64 @@ export const LANDLOCKED_COUNTRIES: ReadonlySet<string> = new Set([
   'VA',
 ]);
 
-/** So viele der groessten Staedte eines Kuestenlandes bekommen einen Hafen. */
+/** So viele der groessten Kuestenstaedte eines Landes bekommen einen Hafen. */
 const HARBOR_CITIES_PER_COUNTRY = 3;
+
+/**
+ * Staedte direkt am Meer (Stadt-Ids aus europa-map.json) je Land.
+ * Nordsee, Ostsee, Atlantik, Mittelmeer und Schwarzes Meer sind abgedeckt; Binnenstaedte
+ * wie Berlin, Paris, Warschau oder Wien stehen bewusst nicht auf der Liste.
+ * Kuestenlaender ohne Kuestenstadt in den Kartendaten (SI, BA, ME) bekommen keinen Hafen.
+ */
+export const COASTAL_CITIES: Readonly<Record<string, readonly string[]>> = {
+  // Atlantik
+  PT: ['c1', 'c2', 'c4', 'c5', 'c7', 'c9'], // Lisbon, Porto, Funchal, Setubal, Portimao, Aveiro
+  ES: ['c11', 'c13', 'c14', 'c16'], // Barcelona, Bilbao, Valencia, Malaga
+  FR: ['c22', 'c24', 'c26'], // Marseille, Nice, Bordeaux
+  IE: ['c287', 'c288', 'c289', 'c290', 'c291', 'c292', 'c293', 'c294'],
+  GB: ['c278', 'c283', 'c284', 'c285'], // London, Glasgow, Newcastle, Cardiff
+  IS: ['c269', 'c270', 'c271', 'c273', 'c274', 'c276', 'c277'],
+  // Nordsee
+  DE: ['c55'], // Hamburg
+  NL: ['c39', 'c40', 'c41'], // Amsterdam, The Hague, Rotterdam
+  BE: ['c31', 'c35'], // Antwerpen, Brugge
+  NO: ['c251', 'c252', 'c253', 'c254', 'c258', 'c259'],
+  DK: ['c260', 'c261', 'c263', 'c264', 'c268'],
+  // Ostsee
+  PL: ['c192'], // Gdansk
+  SE: ['c242', 'c243', 'c244', 'c249'],
+  FI: ['c233', 'c235', 'c236', 'c240'],
+  EE: ['c226', 'c230', 'c232'],
+  LV: ['c220', 'c222', 'c224'],
+  LT: ['c217'], // Klaipeda
+  RU: ['c310'], // St. Petersburg
+  // Mittelmeer
+  MC: ['c29'], // Monaco
+  IT: ['c81', 'c84', 'c85', 'c86', 'c87'], // Naples, Salerno, Palermo, Catania, Genoa
+  HR: ['c94', 'c95', 'c98', 'c99', 'c101'],
+  AL: ['c122', 'c123'], // Durres, Vlore
+  GR: ['c131', 'c132', 'c133', 'c134', 'c135', 'c137', 'c139'],
+  MT: ['c90'], // Valletta
+  TR: ['c297', 'c298', 'c304'], // Istanbul, Izmir, Antalya (auch Schwarzes Meer)
+  CY: ['c306', 'c307', 'c308'],
+  // Schwarzes Meer
+  RO: ['c156'], // Constanta
+  BG: ['c142', 'c143'], // Varna, Burgas
+  UA: ['c200', 'c205'], // Odessa, Mykolayiv
+};
+
+/** Stadt-Ids, die in einem Land einen Hafen bekommen (hoechstens 3, nur Kuestenstaedte). */
+export function harborCitiesForCountry(map: EuropaMapData, countryId: string): Set<string> {
+  if (LANDLOCKED_COUNTRIES.has(countryId)) return new Set();
+  const coastal = COASTAL_CITIES[countryId];
+  if (!coastal || coastal.length === 0) return new Set();
+  return new Set(
+    sortedCountryCities(map, countryId)
+      .filter((city) => coastal.includes(city.id))
+      .slice(0, HARBOR_CITIES_PER_COUNTRY)
+      .map((city) => city.id),
+  );
+}
 /** So viele der groessten Staedte eines Landes bekommen einen Flughafen. */
 const AIRPORT_CITIES_PER_COUNTRY = 2;
 
@@ -87,14 +143,22 @@ export function buildCityGraph(map: EuropaMapData = EUROPA_MAP): CityGraph {
     }
   }
 
-  // 3. Seewege (nur Hafenstaedte)
+  // 3. Seewege (nur echte Hafenstaedte)
+  const harborCities = new Map<string, EuropaCity[]>();
+  for (const country of map.countries) {
+    const ids = harborCitiesForCountry(map, country.id);
+    harborCities.set(
+      country.id,
+      sortedCountryCities(map, country.id).filter((city) => ids.has(city.id)),
+    );
+  }
   for (const [aLower, bList] of Object.entries(SEA_ROUTES)) {
     const a = aLower.toUpperCase();
-    const from = sortedCountryCities(map, a).slice(0, HARBOR_CITIES_PER_COUNTRY);
+    const from = harborCities.get(a) ?? [];
     for (const bLower of bList) {
       const b = bLower.toUpperCase();
       // Seewege stehen nur einmal (beim Ausgangsland); doppelte Kanten sind unschädlich.
-      const to = sortedCountryCities(map, b).slice(0, HARBOR_CITIES_PER_COUNTRY);
+      const to = harborCities.get(b) ?? [];
       const pair = closestPair(from, to);
       if (pair) addEdge(pair[0].id, pair[1].id);
     }
@@ -193,13 +257,13 @@ export function buildGameSetup(playerCountryId: string, map: EuropaMapData = EUR
   const players: PlayerSetup[] = [];
   for (const country of map.countries) {
     const ordered = sortedCountryCities(map, country.id);
-    const isCoastal = !LANDLOCKED_COUNTRIES.has(country.id);
+    const harborIds = harborCitiesForCountry(map, country.id);
     const cities: CityInput[] = ordered.map((city, index) => {
       const input: CityInput = {
         id: city.id,
         name: city.name,
         population: city.pop,
-        harbor: isCoastal && index < HARBOR_CITIES_PER_COUNTRY,
+        harbor: harborIds.has(city.id),
         airport: index < AIRPORT_CITIES_PER_COUNTRY,
         neighbors: graph[city.id] ?? [],
       };

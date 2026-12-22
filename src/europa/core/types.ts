@@ -197,6 +197,12 @@ export interface GameEvent {
   actorId?: string;
   targetId?: string;
   cityId?: string;
+  /** Aufgabe, zu der dieses Ereignis gehoert (Fortschritt/Belohnung, additiv). */
+  aufgabeId?: string;
+  /** Bei Belohnungs-Ereignissen: gezahltes Geld (additiv). */
+  belohnungGeld?: number;
+  /** Bei Belohnungs-Ereignissen: gezahlte politische Macht (additiv). */
+  belohnungMacht?: number;
 }
 
 export interface GameState {
@@ -243,6 +249,9 @@ export interface EventExtra {
   actorId?: string;
   targetId?: string;
   cityId?: string;
+  aufgabeId?: string;
+  belohnungGeld?: number;
+  belohnungMacht?: number;
 }
 
 /** Obergrenze fuer die Ereignisliste im Spielstand (die neuesten bleiben). */
@@ -259,6 +268,15 @@ export function pushEvent(state: GameState, type: GameEventType, text: string, e
   }
   if (extra.cityId !== undefined) {
     event.cityId = extra.cityId;
+  }
+  if (extra.aufgabeId !== undefined) {
+    event.aufgabeId = extra.aufgabeId;
+  }
+  if (extra.belohnungGeld !== undefined) {
+    event.belohnungGeld = extra.belohnungGeld;
+  }
+  if (extra.belohnungMacht !== undefined) {
+    event.belohnungMacht = extra.belohnungMacht;
   }
   state.events.push(event);
   if (state.events.length > MAX_EVENTS) {

@@ -40,7 +40,12 @@ export function speichereSpielstand(
     const raw = JSON.parse(serializeGame(state)) as Record<string, unknown>;
     raw.savedAt = now.toISOString();
     raw.savedCountry = state.playerNation[humanPlayerId] ?? null;
-    raw.events = state.events.slice(-GESPEICHERTE_EREIGNISSE);
+    // Neueste Ereignisse plus alle Aufgaben-Ereignisse (Belohnung nur einmal, auch nach dem Laden).
+    const behalten = new Set([
+      ...state.events.slice(-GESPEICHERTE_EREIGNISSE),
+      ...state.events.filter((event) => event.aufgabeId !== undefined),
+    ]);
+    raw.events = state.events.filter((event) => behalten.has(event));
     storage.setItem(SAVE_KEY, JSON.stringify(raw));
     return true;
   } catch {
