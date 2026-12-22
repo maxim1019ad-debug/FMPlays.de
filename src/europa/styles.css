@@ -2740,7 +2740,50 @@ body {
 }
 
 .ek-ton-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
   margin-top: -2px;
+}
+
+.ek-ton-schalter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--ek-text);
+  cursor: pointer;
+}
+
+.ek-ton-check {
+  width: 22px;
+  height: 22px;
+  accent-color: var(--ek-gold);
+  cursor: pointer;
+}
+
+.ek-ton-regler-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ek-ton-regler-label {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ek-text);
+}
+
+.ek-ton-regler {
+  width: 100%;
+  accent-color: var(--ek-gold);
+}
+
+.ek-ton-regler:disabled {
+  opacity: 0.5;
 }
 
 /* ==========================================================================

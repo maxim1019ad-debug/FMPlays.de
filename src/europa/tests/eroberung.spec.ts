@@ -149,12 +149,12 @@ describe('Eroberung (game/eroberung)', () => {
     expect(bauLage(game, 'DE').staedte.map((s) => s.cityId)).toContain('paris');
   });
 
-  it('Ereignis-Ton: Eroberung klingt als Angriff, Annexion als Frieden (nur ein Ton)', () => {
+  it('Ereignis-Ton: Eroberung klingt als Glocke, Annexion als Frieden (nur ein Ton)', () => {
     const game = kriegsLage();
     const vorher = game.events.length;
     erobereStadt(game, 'paris', 'DE', {infantry: 7}, 'FR');
     const nurEroberung = game.events.slice(vorher);
-    expect(tonFuerEreignisse(nurEroberung, 'DE')).toEqual(['angriff']);
+    expect(tonFuerEreignisse(nurEroberung, 'DE')).toEqual(['glocke']);
     expect(tonFuerEreignisse(nurEroberung, 'PL')).toEqual([]);
 
     // Letzte Stadt erobern + Annexion im selben Tick: zusammen nur der Friedens-Ton.
