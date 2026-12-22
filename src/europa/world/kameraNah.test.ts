@@ -6,6 +6,7 @@ import {
   KAMERA_FOV_HOCH,
   KAMERA_FOV_QUER,
   KAMERA_MAX_ABSTAND,
+  KAMERA_MAX_AUSWEICH_HOEHE,
   KAMERA_MINDEST_ABSTAND,
   KAMERA_MIN_ABSTAND,
   begrenzeKameraPosition,
@@ -31,7 +32,7 @@ test('Kamera v3.9: 5 m Abstand, 70°/82° Blickwinkel, Zoom 3,2 bis 8,5 m', () =
   assert.ok(Math.abs(Math.hypot(pos.x - ziel.x, pos.y - ziel.y, pos.z - ziel.z) - 5) < 0.01);
 });
 
-test('Kamera: bleibt frei von Bergen und Häusern', () => {
+test('Kamera: weicht Bergen und Häusern nach oben aus (v4.0)', () => {
   const ziel = {x: 0, y: 1, z: 0};
   const kamera = {x: 0, y: 2, z: 5};
   const berg: KameraHindernis = {x: 0, z: 2, r: 0.6, h: 6};
@@ -39,10 +40,15 @@ test('Kamera: bleibt frei von Bergen und Häusern', () => {
   assert.deepEqual(frei, kamera);
 
   const begrenzt = begrenzeKameraPosition(ziel, kamera, [berg]);
-  // Kamera steht vor dem Berg (näher am Ziel), nicht mehr darin.
-  assert.ok(begrenzt.z < 2);
-  const dist = Math.hypot(begrenzt.x - berg.x, begrenzt.z - berg.z);
-  assert.ok(dist >= berg.r - 0.01, 'Kamera steckt im Berg');
+  // Waagerechter Abstand bleibt (kein Heranziehen an die Figur); die Sichtlinie läuft über den Berg.
+  assert.equal(begrenzt.z, 5);
+  assert.ok(begrenzt.y > berg.h + 0.35, 'Kamera nicht hoch genug');
+  const sichtUeberBerg = ziel.y + (begrenzt.y - ziel.y) * 0.4;
+  assert.ok(sichtUeberBerg >= berg.h);
+  assert.ok(begrenzt.y <= ziel.y + KAMERA_MAX_AUSWEICH_HOEHE + 0.001);
+  // Der Mindestabstand zur Figur bleibt immer erhalten.
+  const dist = Math.hypot(begrenzt.x - ziel.x, begrenzt.y - ziel.y, begrenzt.z - ziel.z);
+  assert.ok(dist >= KAMERA_MINDEST_ABSTAND);
 });
 
 test('Kamera: bleibt über dem Boden (Geländehöhe)', () => {
@@ -52,8 +58,8 @@ test('Kamera: bleibt über dem Boden (Geländehöhe)', () => {
   assert.ok(begrenzt.y >= 3.35 - 0.001);
 });
 
-test('Kamera: Mindestabstand 1,2 m wird gehalten, freie Kamera bleibt unverändert', () => {
-  assert.ok(KAMERA_MINDEST_ABSTAND >= 1 && KAMERA_MINDEST_ABSTAND <= 2);
+test('Kamera: Mindestabstand 3,2 m wird gehalten, freie Kamera bleibt unverändert', () => {
+  assert.equal(KAMERA_MINDEST_ABSTAND, 3.2);
   const ziel = {x: 0, y: 1, z: 0};
   const nah = halteMindestAbstand(ziel, {x: 0, y: 1, z: 0.2});
   assert.ok(Math.hypot(nah.x - ziel.x, nah.y - ziel.y, nah.z - ziel.z) >= KAMERA_MINDEST_ABSTAND - 0.001);

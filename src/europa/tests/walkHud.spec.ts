@@ -1,16 +1,27 @@
 import {describe, expect, it} from 'vitest';
 import {readFileSync} from 'node:fs';
 import path from 'node:path';
-import {WALK_HUD_ELEMENTE, walkInfoText} from '../world/walkHud';
-import {JOYSTICK_RADIUS, JOYSTICK_TOTZONE} from '../world/eingabe';
+import {
+  WALK_HUD_ELEMENTE,
+  WALK_HUD_KNOPFBAR,
+  WALK_STADT_BREITE,
+  walkInfoText,
+  walkStadtPanelPosition,
+} from '../world/walkHud';
+import {JOYSTICK_RADIUS, JOYSTICK_TOTZONE, SPRUNG_GROESSE, SPRUNG_TREFFERZONE} from '../world/eingabe';
 
 const rootDir = path.resolve(__dirname, '../../..');
 
-describe('Lauf-HUD (höchstens 5 Elemente)', () => {
-  it('hat genau 5 Elemente: Joystick, Wischfläche, Sprung, Menü-Knopf, Infozeile', () => {
-    expect(WALK_HUD_ELEMENTE).toBe(5);
+describe('Lauf-HUD v4.0 (höchstens 7 Knöpfe)', () => {
+  it('hat höchstens 7 Elemente, 7 Knöpfe: 5 Seitenknöpfe + Sprung + Menü', () => {
+    expect(WALK_HUD_ELEMENTE).toBe(7);
+    expect(WALK_HUD_KNOPFBAR).toBe(7);
     expect(JOYSTICK_RADIUS).toBe(60);
     expect(JOYSTICK_TOTZONE).toBeCloseTo(0.12, 6);
+    expect(SPRUNG_GROESSE).toBeGreaterThanOrEqual(64);
+    expect(SPRUNG_GROESSE).toBeLessThanOrEqual(72);
+    expect(SPRUNG_TREFFERZONE).toBeGreaterThanOrEqual(88);
+    expect(SPRUNG_TREFFERZONE).toBeLessThanOrEqual(130);
   });
 
   it('Infozeile ist kurz und einzeilig', () => {
@@ -19,16 +30,66 @@ describe('Lauf-HUD (höchstens 5 Elemente)', () => {
     expect(walkInfoText({spiel: true, land: '', tag: 1, geld: 0})).toBe('Europa · Tag 1 · 0 Geld');
   });
 
-  it('Menü enthält alle Bereiche und 48-px-Knöpfe, HUD nur oben rechts und links', () => {
+  it('Seitenknöpfe und Menü enthalten alle Bereiche', () => {
     const quelle = readFileSync(path.join(rootDir, 'src/europa/world/walkHud.ts'), 'utf8');
-    for (const text of ['Stadt', 'Militär', 'Wirtschaft', 'Weltlage', 'Diplomatie', 'Folgen', 'Einstellungen', 'Zur Karte']) {
+    for (const text of ['Stadt', 'Militär', 'Wirtschaft', 'Weltlage', 'Diplomatie', 'Folgen', 'Einstellungen', 'Pause', 'Karte', 'Zu Fuss', 'Zur Strategiekarte']) {
       expect(quelle).toContain(`'${text}'`);
     }
     expect(quelle).toContain('Schulterblick: ');
+    // Links 3, rechts 2 Seitenknöpfe.
+    const links = quelle.slice(quelle.indexOf('const LINKE_KNOEPFE'), quelle.indexOf('const RECHTE_KNOEPFE'));
+    const rechts = quelle.slice(quelle.indexOf('const RECHTE_KNOEPFE'), quelle.indexOf('interface MenueEintrag'));
+    expect((links.match(/ziel:/g) ?? []).length).toBe(3);
+    expect((rechts.match(/ziel:/g) ?? []).length).toBe(2);
+  });
+
+  it('CSS: Pille 44 bis 52 px, Ticker 28 bis 34 px, runde Seitenknöpfe 44 bis 52 px, Sprung 64 bis 72 px, kein backdrop-filter', () => {
     const css = readFileSync(path.join(rootDir, 'src/europa/styles.css'), 'utf8');
-    // Menü-Knopf und Menü-Einträge mindestens 48 px.
-    expect(css).toMatch(/\.ekw-menue-btn\s*\{[^}]*width:\s*52px;[^}]*height:\s*52px;/s);
-    expect(css).toMatch(/\.ekw-menue-item\s*\{[^}]*min-width:\s*48px;[^}]*min-height:\s*48px;/s);
+    const block = css.slice(css.indexOf('v4.0: Optik und HUD naeher ans Vorbild'));
+    expect(block.length).toBeGreaterThan(1000);
+    const zahl = (selektor: string, eigenschaft: string): number => {
+      const m = new RegExp(`\\${selektor}\\s*\\{[^}]*${eigenschaft}:\\s*(\\d+)px;`, 's').exec(block);
+      return m ? Number(m[1]) : NaN;
+    };
+    const pille = zahl('.ekw-pille', 'height');
+    expect(pille).toBeGreaterThanOrEqual(44);
+    expect(pille).toBeLessThanOrEqual(52);
+    expect(block).toMatch(/\.ekw-pille\s*\{[^}]*font-size:\s*1[4-6]px;/s);
+    const ticker = zahl('.ekw-ticker', 'height');
+    expect(ticker).toBeGreaterThanOrEqual(28);
+    expect(ticker).toBeLessThanOrEqual(34);
+    const seite = zahl('.ekw-seite', 'width');
+    expect(seite).toBeGreaterThanOrEqual(44);
+    expect(seite).toBeLessThanOrEqual(52);
+    expect(zahl('.ekw-seite', 'height')).toBe(seite);
+    expect(block).toMatch(/\.ekw-seite\s*\{[^}]*border-radius:\s*50%;/s);
+    expect(block).toMatch(/\.ekw-seiten\s*\{[^}]*gap:\s*(8|9|10|11|12)px;/s);
+    const menue = zahl('.ekw-menue-btn', 'width');
+    expect(menue).toBeGreaterThanOrEqual(44);
+    expect(menue).toBeLessThanOrEqual(48);
+    expect(zahl('.ekw-menue-btn', 'height')).toBe(menue);
+    // Farbe rgba(18, 22, 26, 0.72), kein backdrop-filter im v4.0-Block.
+    expect(block).toContain('rgba(18, 22, 26, 0.72)');
+    expect(block).not.toMatch(/backdrop-filter:\s*blur/);
+    expect(block).not.toMatch(/backdrop-filter:\s*blur/);
+    // Sichere Ränder.
+    expect(block).toContain('env(safe-area-inset-top');
+    expect(block).toContain('env(safe-area-inset-bottom');
+    expect(block).toContain('env(safe-area-inset-left');
+    expect(block).toContain('env(safe-area-inset-right');
+    // Altes Info-Element aus, kleines Stadtpanel 200 bis 260 px breit.
+    expect(block).toMatch(/\.ekw-info\s*\{\s*display:\s*none;/s);
+    const stadtW = zahl('.ekw-stadt', 'width');
+    expect(stadtW).toBeGreaterThanOrEqual(200);
+    expect(stadtW).toBeLessThanOrEqual(260);
+    const stadtH = zahl('.ekw-stadt', 'max-height');
+    expect(stadtH).toBeGreaterThanOrEqual(120);
+    expect(stadtH).toBeLessThanOrEqual(170);
+    expect(WALK_STADT_BREITE).toBe(stadtW);
+    // Sprungknopf 64 bis 72 px, Trefferzone 88 bis 130 px.
+    const eingabe = readFileSync(path.join(rootDir, 'src/europa/world/eingabe.ts'), 'utf8');
+    expect(eingabe).toMatch(/\.ekw-sprung\s*\{[^}]*width:\s*68px;[^}]*height:\s*68px;/s);
+    expect(eingabe).toMatch(/\.ekw-sprung::after\s*\{[^}]*inset:\s*-20px;/s);
     // 100dvh, viewport-fit=cover, ResizeObserver und visualViewport.
     expect(css).toContain('height: 100dvh;');
     const html = readFileSync(path.join(rootDir, 'europa.html'), 'utf8');
@@ -37,5 +98,17 @@ describe('Lauf-HUD (höchstens 5 Elemente)', () => {
     expect(welt).toContain('ResizeObserver');
     expect(welt).toContain('visualViewport');
     expect(welt).toContain('camera.updateProjectionMatrix()');
+  });
+
+  it('kleines Stadtpanel sitzt 10 px über dem Punkt, sonst darunter, immer im Bild', () => {
+    const groesse = {w: WALK_STADT_BREITE, h: 150};
+    const oben = walkStadtPanelPosition({x: 200, y: 400}, groesse, {w: 390, h: 844});
+    expect(oben.y).toBe(400 - 10 - 150);
+    // Nahe am oberen Rand: unterhalb des Punktes.
+    const unten = walkStadtPanelPosition({x: 200, y: 100}, groesse, {w: 390, h: 844});
+    expect(unten.y).toBe(110);
+    // Am linken Rand: bleibt im Bild.
+    expect(walkStadtPanelPosition({x: 5, y: 400}, groesse, {w: 390, h: 844}).x).toBe(8);
+    expect(walkStadtPanelPosition({x: 389, y: 400}, groesse, {w: 390, h: 844}).x).toBe(390 - 240 - 8);
   });
 });

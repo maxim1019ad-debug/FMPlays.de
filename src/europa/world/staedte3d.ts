@@ -1,16 +1,35 @@
-// Städte in der 3D-Laufwelt von "Europa-Krone": weiße Stadt-Punkte mit dunklem Rand
-// (Hauptstädte mit Goldring), Häuser und Türme je Stadtstufe, hoher Hauptstadt-Turm mit
-// Fahne in Landesfarbe, weiche Blob-Schatten, dunkle runde HTML-Labels und Antipp-Prüfung.
+// Städte in der 3D-Laufwelt von "Europa-Krone" (v4.0): weiße Stadt-Punkte mit dunklem Rand
+// (Hauptstädte mit Goldring), Häuser und Türme je Stadtstufe, Fahnen in Landesfarbe,
+// weiche Blob-Schatten. Alle Stadtschilder liegen in EINEM Bildspeicher und werden als
+// EIN Flächennetz gezeichnet (kein HTML); Treffer nur innerhalb 44 px um den weißen Punkt.
 import * as THREE from 'three';
 import {EUROPA_MAP} from '../lib/mapData';
-import {lonLatZuWelt, punktAufBildschirm, staedteTreffer, type StadtAnzeige} from './staedteMathe';
+import {lonLatZuWelt, punktAufBildschirm, staedteAnkerHoehe, staedteTreffer, type StadtAnzeige} from './staedteMathe';
 import {FAHNE_SEGMENTE, fahneWelle, stadtBauteile, stadtHoehe} from './staedteBau';
+import {
+  LABEL_FUSS_ABSTAND,
+  LABEL_KARTE_MAX,
+  LABEL_MAX,
+  LABEL_TREFFER_PX,
+  erstelleLabelAtlas,
+  erstelleLabelNetz,
+  labelWichtigkeit,
+  nurHauptstaedte,
+  waehleSichtbareLabels,
+  type LabelAtlas,
+  type LabelKandidat,
+  type LabelNetz,
+} from './staedteLabels';
 
 export type {StadtAnzeige} from './staedteMathe';
 
 export interface Staedte3d {
   aktualisiere(daten: StadtAnzeige[]): void;
   treffer(x: number, y: number, breite: number, hoehe: number, kamera: THREE.Camera): string | null;
+  /** Bildschirmposition des weißen Punktes einer Stadt (für das kleine Stadtpanel) oder null. */
+  bildschirmPunkt(id: string, breite: number, hoehe: number): {x: number; y: number} | null;
+  /** Wie viele Schilder gerade sichtbar sind (für Test und Doku). */
+  sichtbareSchilder(): number;
   entfernen(): void;
 }
 
@@ -19,15 +38,6 @@ const FARBE_RAND = 0x14181f;
 const FARBE_GOLD = 0xf2c94c;
 const FARBE_SCHATTEN = 0x000000;
 const FARBE_GLOW = 0xffd700;
-const LABEL_ABSTAND = 85;
-const LABEL_MAX = 16;
-
-const LABEL_STIL = `
-.ekw-labels { position: absolute; inset: 0; pointer-events: none; z-index: 4; overflow: hidden; user-select: none; -webkit-user-select: none; }
-.ekw-label { position: absolute; left: 0; top: 0; display: inline-flex; align-items: center; gap: 4px; background: rgba(16, 20, 26, 0.88); border: 1.5px solid rgba(255, 255, 255, 0.28); border-radius: 999px; padding: 2px 10px; font: 700 12px/1.4 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif; color: #ffffff; white-space: nowrap; will-change: transform; }
-.ekw-label-krone { color: #f2c94c; font-size: 11px; line-height: 1; }
-.ekw-label[hidden] { display: none; }
-`;
 
 interface BauteilInstanz {
   x: number;
@@ -45,13 +55,13 @@ interface TurmSchatten {
   r: number;
 }
 
-interface LabelEintrag {
-  el: HTMLDivElement;
-  nameEl: HTMLSpanElement;
-  kroneEl: HTMLSpanElement | null;
+interface AnkerEintrag {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
   capital: boolean;
-  anchorHoehe: number;
-  pos: {x: number; z: number};
+  wichtigkeit: number;
 }
 
 interface Layout {
@@ -64,7 +74,7 @@ interface Layout {
   fahnen: BauteilInstanz[];
   schatten: TurmSchatten[];
   staedte: StadtAnzeige[];
-  labels: LabelEintrag[];
+  anker: AnkerEintrag[];
 }
 
 const kartenStadtIndex = new Map(EUROPA_MAP.cities.map((c) => [c.id, c]));
@@ -76,12 +86,36 @@ function stadtSignatur(daten: readonly StadtAnzeige[]): string {
     .join(',');
 }
 
+/**
+ * Quader 1 x 1 x 1 um den Ursprung, wahlweise mit Deckel und/oder Boden.
+ * Seitenwaende in Gegenrichtung des Uhrzeigers von außen, feste Normalen (8 oder 10 Dreiecke).
+ */
+export function quaderFlaeche(deckel: boolean, boden: boolean): THREE.BufferGeometry {
+  const p: number[] = [];
+  const n: number[] = [];
+  const h = 0.5;
+  const flaeche = (a: number[], b: number[], c: number[], d: number[], nx: number, ny: number, nz: number): void => {
+    p.push(...a, ...b, ...c, ...a, ...c, ...d);
+    for (let i = 0; i < 6; i++) n.push(nx, ny, nz);
+  };
+  flaeche([h, -h, h], [h, -h, -h], [h, h, -h], [h, h, h], 1, 0, 0);
+  flaeche([-h, -h, -h], [-h, -h, h], [-h, h, h], [-h, h, -h], -1, 0, 0);
+  flaeche([-h, -h, h], [h, -h, h], [h, h, h], [-h, h, h], 0, 0, 1);
+  flaeche([h, -h, -h], [-h, -h, -h], [-h, h, -h], [h, h, -h], 0, 0, -1);
+  if (deckel) flaeche([-h, h, h], [h, h, h], [h, h, -h], [-h, h, -h], 0, 1, 0);
+  if (boden) flaeche([-h, -h, -h], [h, -h, -h], [h, -h, h], [-h, -h, h], 0, -1, 0);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3));
+  return geo;
+}
+
 function matrixSetzen(m: THREE.Matrix4, x: number, y: number, z: number, sx: number, sy: number, sz: number): THREE.Matrix4 {
   m.compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(sx, sy, sz));
   return m;
 }
 
-function erstelleLayout(daten: StadtAnzeige[], container: HTMLElement): Layout {
+function erstelleLayout(daten: StadtAnzeige[]): Layout {
   const discMatrizen: THREE.Matrix4[] = [];
   const discRadien: {capital: boolean}[] = [];
   const ringMatrizen: THREE.Matrix4[] = [];
@@ -90,11 +124,7 @@ function erstelleLayout(daten: StadtAnzeige[], container: HTMLElement): Layout {
   const daecher: BauteilInstanz[] = [];
   const fahnen: BauteilInstanz[] = [];
   const schatten: TurmSchatten[] = [];
-  const labels: LabelEintrag[] = [];
-  const layer = document.createElement('div');
-  layer.className = 'ekw-labels';
-  layer.dataset.ekwLabels = '1';
-  container.appendChild(layer);
+  const anker: AnkerEintrag[] = [];
 
   for (const stadt of daten) {
     const pos = lonLatZuWelt(stadt.lon, stadt.lat);
@@ -111,7 +141,7 @@ function erstelleLayout(daten: StadtAnzeige[], container: HTMLElement): Layout {
       goldMatrizen.push(matrixSetzen(new THREE.Matrix4(), pos.x, 0.06, pos.z, 2.2, 1, 2.2));
     }
 
-    for (const teil of stadtBauteile(stadt, capital)) {
+    for (const teil of stadtBauteile(stadt, capital, kartenStadtIndex.get(stadt.id)?.pop)) {
       const instanz: BauteilInstanz = {
         x: pos.x + teil.dx,
         y: teil.y + teil.h / 2,
@@ -123,9 +153,9 @@ function erstelleLayout(daten: StadtAnzeige[], container: HTMLElement): Layout {
       };
       if (teil.art === 'koerper') {
         koerper.push(instanz);
-        // Weicher Blob-Schatten unter hohen Türmen (Sonne von Süd-West).
+        // Weicher dunkler Kreis unter hohen Türmen (weiche Schatten statt Schattenkarte).
         if (teil.y + teil.h >= 4) {
-          schatten.push({x: instanz.x + 0.55, z: instanz.z - 0.4, r: Math.max(0.8, teil.w * 1.2)});
+          schatten.push({x: instanz.x + 0.35, z: instanz.z - 0.25, r: Math.max(0.8, teil.w * 1.25)});
         }
       } else if (teil.art === 'dach') {
         daecher.push(instanz);
@@ -134,41 +164,21 @@ function erstelleLayout(daten: StadtAnzeige[], container: HTMLElement): Layout {
       }
     }
 
-    // HTML-Label (dunkle Pill-Box), Hauptstädte mit kleinem goldenen Kronen-Icon.
-    const el = document.createElement('div');
-    el.className = 'ekw-label';
-    el.hidden = true;
-    // Label-Rahmen in Besitzerfarbe, damit ein Besitzerwechsel sofort sichtbar ist.
-    if (stadt.farbe) el.style.borderColor = stadt.farbe;
-    let kroneEl: HTMLSpanElement | null = null;
-    if (capital) {
-      kroneEl = document.createElement('span');
-      kroneEl.className = 'ekw-label-krone';
-      kroneEl.textContent = '\u265B';
-      kroneEl.setAttribute('aria-hidden', 'true');
-      el.appendChild(kroneEl);
-    }
-    const nameEl = document.createElement('span');
-    nameEl.className = 'ekw-label-name';
-    nameEl.textContent = stadt.name;
-    el.appendChild(nameEl);
-    layer.appendChild(el);
-
-    labels.push({
-      el,
-      nameEl,
-      kroneEl,
+    anker.push({
+      id: stadt.id,
+      x: pos.x,
+      y: Math.max(staedteAnkerHoehe(stadt, capital), stadtHoehe(stadt, capital) + 0.7),
+      z: pos.z,
       capital,
-      anchorHoehe: Math.max(2.8, stadtHoehe(stadt, capital) + 0.7),
-      pos: {x: pos.x, z: pos.z},
+      wichtigkeit: labelWichtigkeit(capital, stadt.einwohner),
     });
   }
 
-  return {discMatrizen, discRadien, ringMatrizen, goldMatrizen, koerper, daecher, fahnen, schatten, staedte: daten, labels};
+  return {discMatrizen, discRadien, ringMatrizen, goldMatrizen, koerper, daecher, fahnen, schatten, staedte: daten, anker};
 }
 
 /**
- * Erstellt Stadt-Punkte, Gebäude, Türme, Fahnen, Schatten und HTML-Labels.
+ * Erstellt Stadt-Punkte, Gebäude, Türme, Fahnen, Schatten und das gemeinsame Schilder-Netz.
  * Die 3D-Gruppe wird an `ziele[0]` gehängt (falls vorhanden).
  */
 export function erstelleStaedte3d(daten: {
@@ -177,6 +187,12 @@ export function erstelleStaedte3d(daten: {
   ziele: THREE.Object3D[];
   container?: HTMLElement;
   avatarPosition?: () => {x: number; z: number} | null;
+  /** Läuft gerade die Kartenansicht (ganze Karte von oben)? */
+  kartenAktiv?: () => boolean;
+  /** Zoom der Kartenansicht (1 = ganz raus). */
+  kartenZoom?: () => number;
+  /** Größe des Containers in CSS-Pixeln (für die Schilder). */
+  groesse?: () => {w: number; h: number};
 }): Staedte3d {
   const gruppe = new THREE.Group();
   gruppe.name = 'staedte3d';
@@ -184,28 +200,24 @@ export function erstelleStaedte3d(daten: {
   ziel?.add(gruppe);
   const container = daten.container ?? document.body;
 
-  if (typeof document !== 'undefined' && !document.getElementById('ekw-label-stil')) {
-    const stil = document.createElement('style');
-    stil.id = 'ekw-label-stil';
-    stil.textContent = LABEL_STIL;
-    document.head.appendChild(stil);
-  }
-
   // Materialien und Grundgeometrien einmal anlegen.
-  const discGeo = new THREE.CylinderGeometry(1, 1, 0.16, 20);
+  const discGeo = new THREE.CylinderGeometry(1, 1, 0.16, 12);
   const discMat = new THREE.MeshLambertMaterial({color: FARBE_STADT});
-  const ringGeo = new THREE.RingGeometry(0.82, 1, 24);
+  const ringGeo = new THREE.RingGeometry(0.82, 1, 16);
   ringGeo.rotateX(-Math.PI / 2);
   const ringMat = new THREE.MeshBasicMaterial({color: FARBE_RAND, side: THREE.DoubleSide});
   const goldMat = new THREE.MeshBasicMaterial({color: FARBE_GOLD, side: THREE.DoubleSide});
-  const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+  // Körper ohne Boden, Dächer ohne Boden (spart je Instanz 2 bis 4 Dreiecke; die Flächen
+  // liegen auf dem Boden oder auf dem Körper und sind nie zu sehen).
+  const bodyGeo = quaderFlaeche(false, false);
+  const roofGeo = quaderFlaeche(true, false);
   const bodyMat = new THREE.MeshLambertMaterial({color: 0xffffff});
   const roofMat = new THREE.MeshLambertMaterial({color: 0xffffff});
   // Fahne: dünne Fläche mit wenigen Abschnitten (2 x 5 Eckpunkte), Wellen nur über 10 Punkte.
   const flagGeo = new THREE.PlaneGeometry(1, 1, FAHNE_SEGMENTE, 1);
   flagGeo.translate(0.5, 0, 0);
   const flagMat = new THREE.MeshBasicMaterial({color: 0xffffff, side: THREE.DoubleSide});
-  const shadowGeo = new THREE.CircleGeometry(1, 16);
+  const shadowGeo = new THREE.CircleGeometry(1, 10);
   shadowGeo.rotateX(-Math.PI / 2);
   const shadowMat = new THREE.MeshBasicMaterial({color: FARBE_SCHATTEN, transparent: true, opacity: 0.26, depthWrite: false});
   const glowGeo = new THREE.RingGeometry(1, 1.12, 32);
@@ -218,30 +230,42 @@ export function erstelleStaedte3d(daten: {
 
   let layout: Layout | null = null;
   let signatur = '';
-  let labelLayer: HTMLElement | null = null;
   let aktiv = true;
   let labelBild = 0;
   let flagMesh: THREE.InstancedMesh | null = null;
+  let labelAtlas: LabelAtlas | null = null;
+  let labelNetz: LabelNetz | null = null;
+  let labelLayer = new THREE.Group();
+  labelLayer.name = 'stadtschilder';
+  gruppe.add(labelLayer);
+  let sichtbarAnzahl = 0;
   const farbeTemp = new THREE.Color();
   const matrix = new THREE.Matrix4();
 
   function bauteileEntfernen(): void {
     for (const kind of [...gruppe.children]) {
-      if (kind === glow) continue;
+      if (kind === glow || kind === labelLayer) continue;
       gruppe.remove(kind);
       const inst = kind as THREE.InstancedMesh;
       if (inst.isInstancedMesh) inst.dispose();
       else if ((kind as THREE.Mesh).isMesh) (kind as THREE.Mesh).geometry.dispose();
     }
-    labelLayer?.remove();
-    labelLayer = null;
+    labelLayer.removeFromParent();
+    labelLayer = new THREE.Group();
+    labelLayer.name = 'stadtschilder';
+    gruppe.add(labelLayer);
+    labelAtlas?.entfernen();
+    labelNetz?.entfernen();
+    labelAtlas = null;
+    labelNetz = null;
+    sichtbarAnzahl = 0;
     flagMesh = null;
     layout = null;
     signatur = '';
   }
 
-  function instanzMesh(teile: BauteilInstanz[], mat: THREE.Material, mitFarbe: boolean, renderOrder?: number): THREE.InstancedMesh {
-    const mesh = new THREE.InstancedMesh(boxGeo, mat, Math.max(1, teile.length));
+  function instanzMesh(teile: BauteilInstanz[], mat: THREE.Material, mitFarbe: boolean, renderOrder?: number, geo: THREE.BufferGeometry = bodyGeo): THREE.InstancedMesh {
+    const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, teile.length));
     mesh.frustumCulled = false;
     mesh.count = teile.length;
     if (renderOrder !== undefined) mesh.renderOrder = renderOrder;
@@ -258,8 +282,7 @@ export function erstelleStaedte3d(daten: {
 
   function aufbauen(neueDaten: StadtAnzeige[]): void {
     bauteileEntfernen();
-    layout = erstelleLayout(neueDaten, container);
-    labelLayer = container.querySelector<HTMLElement>('.ekw-labels');
+    layout = erstelleLayout(neueDaten);
 
     // Weiße Stadt-Punkte (flache Zylinder) in Besitzerfarbe.
     const discs = new THREE.InstancedMesh(discGeo, discMat, Math.max(1, layout.discMatrizen.length));
@@ -291,8 +314,8 @@ export function erstelleStaedte3d(daten: {
     }
 
     // Häuser/Türme, Dächer und Fahnen: je ein InstancedMesh (drei Zeichenaufrufe für alle Städte).
-    if (layout.koerper.length > 0) gruppe.add(instanzMesh(layout.koerper, bodyMat, true));
-    if (layout.daecher.length > 0) gruppe.add(instanzMesh(layout.daecher, roofMat, true));
+    if (layout.koerper.length > 0) gruppe.add(instanzMesh(layout.koerper, bodyMat, true, undefined, bodyGeo));
+    if (layout.daecher.length > 0) gruppe.add(instanzMesh(layout.daecher, roofMat, true, undefined, roofGeo));
     if (layout.fahnen.length > 0) {
       const mesh = new THREE.InstancedMesh(flagGeo, flagMat, layout.fahnen.length);
       mesh.frustumCulled = false;
@@ -322,49 +345,77 @@ export function erstelleStaedte3d(daten: {
       gruppe.add(shadows);
     }
 
+    // Stadtschilder: EIN Bildspeicher (2048 x 1024) und EIN Flächennetz für alle Namen.
+    labelAtlas = erstelleLabelAtlas(
+      layout.staedte.map((s, i) => ({name: s.name, farbe: s.farbe ?? null, capital: layout?.anker[i]?.capital ?? false})),
+    );
+    if (labelAtlas) {
+      const ankerPunkte = new Float32Array(layout.anker.length * 3);
+      for (let i = 0; i < layout.anker.length; i++) {
+        ankerPunkte[i * 3] = layout.anker[i].x;
+        ankerPunkte[i * 3 + 1] = layout.anker[i].y;
+        ankerPunkte[i * 3 + 2] = layout.anker[i].z;
+      }
+      labelNetz = erstelleLabelNetz(labelAtlas, ankerPunkte);
+      const g = daten.groesse?.() ?? {w: Math.max(1, container.clientWidth || window.innerWidth || 800), h: Math.max(1, container.clientHeight || window.innerHeight || 600)};
+      labelNetz.setzeAufloesung(g.w, g.h);
+      labelLayer.add(labelNetz.mesh);
+    }
+
     signatur = stadtSignatur(neueDaten);
   }
 
+  const sichtJetzt = new Set<number>();
+
   function beschriftungAktualisieren(): void {
-    if (!layout) return;
-    const breiteFenster = Math.max(1, window.innerWidth || 800);
-    const hoeheFenster = Math.max(1, window.innerHeight || 600);
-    const rect = container === document.body
-      ? {left: 0, top: 0, width: breiteFenster, height: hoeheFenster}
-      : container.getBoundingClientRect();
-    const breite = rect.width || breiteFenster;
-    const hoehe = rect.height || hoeheFenster;
+    if (!layout || !labelNetz) return;
+    const g = daten.groesse?.() ?? {w: Math.max(1, container.clientWidth || window.innerWidth || 800), h: Math.max(1, container.clientHeight || window.innerHeight || 600)};
+    const breite = g.w;
+    const hoehe = g.h;
+    labelNetz.setzeAufloesung(breite, hoehe);
     daten.kamera.updateMatrixWorld();
-    const kandidaten: {index: number; x: number; y: number; abstand: number}[] = [];
-    for (let i = 0; i < layout.labels.length; i++) {
-      const eintrag = layout.labels[i];
-      const p = punktAufBildschirm(
-        {x: eintrag.pos.x, y: eintrag.anchorHoehe, z: eintrag.pos.z},
-        daten.kamera,
-        breite,
-        hoehe,
-      );
-      if (!p.sichtbar || p.abstand > LABEL_ABSTAND) continue;
-      if (p.x < 24 || p.x > breite - 24 || p.y < 44 || p.y > hoehe - 12) continue;
-      kandidaten.push({index: i, x: p.x, y: p.y, abstand: p.abstand});
+    const karteAktiv = daten.kartenAktiv?.() ?? false;
+    const kartenZoom = daten.kartenZoom?.() ?? 1;
+    const nurHaupt = nurHauptstaedte(karteAktiv, kartenZoom);
+    const maxAnzahl = karteAktiv ? (nurHaupt ? 24 : LABEL_KARTE_MAX) : LABEL_MAX;
+    const kandidaten: LabelKandidat[] = [];
+    for (let i = 0; i < layout.anker.length; i++) {
+      const a = layout.anker[i];
+      if (nurHaupt && !a.capital) continue;
+      const p = punktAufBildschirm({x: a.x, y: a.y, z: a.z}, daten.kamera, breite, hoehe);
+      if (!p.sichtbar) continue;
+      if (!karteAktiv && p.abstand > LABEL_FUSS_ABSTAND) continue;
+      const e = labelAtlas?.eintraege[i];
+      if (!e || e.rechtsPx <= 0) continue;
+      if (p.x < -30 || p.x > breite + 30 || p.y < -30 || p.y > hoehe + 30) continue;
+      kandidaten.push({
+        index: i,
+        x: p.x,
+        y: p.y,
+        links: e.linksPx,
+        rechts: e.rechtsPx,
+        hoehe: e.hoehePx,
+        wichtigkeit: a.wichtigkeit,
+      });
     }
-    kandidaten.sort((a, b) => a.abstand - b.abstand);
-    const sichtbar = new Set<number>();
-    for (let i = 0; i < Math.min(LABEL_MAX, kandidaten.length); i++) sichtbar.add(kandidaten[i].index);
-    for (let i = 0; i < layout.labels.length; i++) {
-      const eintrag = layout.labels[i];
-      if (!sichtbar.has(i)) {
-        if (!eintrag.el.hidden) eintrag.el.hidden = true;
-        continue;
-      }
-      const k = kandidaten.find((eintrag2) => eintrag2.index === i);
-      if (!k) continue;
-      if (eintrag.el.hidden) eintrag.el.hidden = false;
-      eintrag.el.style.transform = `translate(${Math.round(k.x - rect.left)}px, ${Math.round(k.y - rect.top)}px) translate(-50%, -100%)`;
+    // Rand für das HUD: oben die Pille, unten Ticker und Knöpfe, seitlich schmale Ränder.
+    const flaeche = {links: 6, rechts: breite - 6, oben: 64, unten: hoehe - (karteAktiv ? 84 : 104)};
+    const sichtbar = waehleSichtbareLabels(kandidaten, flaeche, maxAnzahl);
+    let geaendert = false;
+    const neu = new Set(sichtbar);
+    for (let i = 0; i < layout.anker.length; i++) {
+      const soll = neu.has(i);
+      if (sichtJetzt.has(i) === soll && Math.abs(labelNetz.sicht[i * 4] - (soll ? 1 : 0)) < 0.5) continue;
+      if (soll) sichtJetzt.add(i);
+      else sichtJetzt.delete(i);
+      labelNetz.setzeSicht(i, soll);
+      geaendert = true;
     }
+    if (geaendert) labelNetz.sichtUebertragen();
+    sichtbarAnzahl = sichtbar.length;
 
     // Bodenring leuchtet gold, wenn der Avatar näher als 4 m an einer Stadt steht.
-    const avatar = daten.avatarPosition?.();
+    const avatar = karteAktiv ? null : daten.avatarPosition?.();
     if (avatar) {
       let bester: {pos: {x: number; z: number}; radius: number; dist: number} | null = null;
       for (const stadt of layout.staedte) {
@@ -424,17 +475,28 @@ export function erstelleStaedte3d(daten: {
     cancelAnimationFrame(labelBild);
     gruppe.removeFromParent();
     bauteileEntfernen();
-    for (const geo of [discGeo, ringGeo, boxGeo, flagGeo, shadowGeo, glowGeo]) geo.dispose();
+    for (const geo of [discGeo, ringGeo, bodyGeo, roofGeo, flagGeo, shadowGeo, glowGeo]) geo.dispose();
     for (const mat of [discMat, ringMat, goldMat, bodyMat, roofMat, flagMat, shadowMat, glowMat]) mat.dispose();
   }
 
   aktualisiere(daten.staedte);
+  beschriftungAktualisieren();
   labelBild = requestAnimationFrame(schleife);
 
   return {
     aktualisiere,
     treffer(x: number, y: number, breite: number, hoehe: number, kamera: THREE.Camera): string | null {
-      return staedteTreffer(layout?.staedte ?? [], x, y, breite, hoehe, kamera);
+      return staedteTreffer(layout?.staedte ?? [], x, y, breite, hoehe, kamera, LABEL_TREFFER_PX);
+    },
+    bildschirmPunkt(id: string, breite: number, hoehe: number): {x: number; y: number} | null {
+      const a = layout?.anker.find((e) => e.id === id);
+      if (!a) return null;
+      daten.kamera.updateMatrixWorld();
+      const p = punktAufBildschirm({x: a.x, y: a.y, z: a.z}, daten.kamera, breite, hoehe);
+      return p.sichtbar ? {x: p.x, y: p.y} : null;
+    },
+    sichtbareSchilder(): number {
+      return sichtbarAnzahl;
     },
     entfernen,
   };

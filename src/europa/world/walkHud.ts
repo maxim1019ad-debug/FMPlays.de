@@ -1,11 +1,14 @@
-// HUD für den 3D-Lauf-Modus von "Europa-Krone" (v3.9): höchstens 5 Elemente.
-// 1. Joystick (erscheint am Daumen, in eingabe.ts), 2. Wischfläche (ganzer Bildschirm, eingabe.ts),
-// 3. Sprungknopf (eingabe.ts), 4. Menü-Knopf oben rechts, 5. kurze Infozeile oben links.
-// Alles andere (Stadt, Militär, Wirtschaft, Weltlage, Diplomatie, Folgen, Einstellungen, Karte)
+// HUD für den 3D-Lauf-Modus von "Europa-Krone" (v4.0): höchstens 7 Knöpfe sichtbar.
+// Links 3 runde Seitenknöpfe (Stadt, Militär, Wirtschaft), rechts 2 (Weltlage, Diplomatie),
+// dazu der Sprungknopf (eingabe.ts) und der Menü-Knopf oben rechts. Dazu oben eine Pille
+// (44 bis 52 px hoch) und unten ein News-Ticker (28 bis 34 px hoch).
+// Alles andere (Folgen, Einstellungen, Pause, Karte / Zu Fuss, Zur Strategiekarte, Schulterblick)
 // liegt im aufklappbaren Menü.
 
-/** Anzahl der HUD-Elemente im Lauf-Modus (Joystick, Wischfläche, Sprung, Menü-Knopf, Infozeile). */
-export const WALK_HUD_ELEMENTE = 5;
+/** Höchstzahl sichtbarer Knöpfe im Lauf-HUD: 5 Seitenknöpfe + Sprung + Menü. */
+export const WALK_HUD_KNOPFBAR = 7;
+/** Höchstzahl der HUD-Elemente im Lauf-Modus (Joystick, Wischfläche, Pille, Ticker, Knöpfe). */
+export const WALK_HUD_ELEMENTE = 7;
 
 export type WalkMenueZiel =
   | 'stadt'
@@ -15,12 +18,13 @@ export type WalkMenueZiel =
   | 'diplomatie'
   | 'folgen'
   | 'einstellungen'
-  | 'karte'
-  | 'pause';
+  | 'pause'
+  | 'strategiekarte'
+  | 'karte';
 
 export interface WalkHudOptionen {
   container: HTMLElement;
-  /** Läuft ein Spiel? Dann gibt es "Stadt" und "Pause". */
+  /** Läuft ein Spiel? Dann gibt es die Seitenknöpfe, "Pause" und "Folgen". */
   spielAktiv: boolean;
   schulterAn: boolean;
   onZiel: (ziel: WalkMenueZiel) => void;
@@ -30,13 +34,16 @@ export interface WalkHudOptionen {
 export interface WalkHud {
   el: HTMLDivElement;
   setzeInfo(text: string): void;
+  setzeTicker(text: string): void;
   setzeOffen(offen: boolean): void;
   istOffen(): boolean;
   setzeSchulter(an: boolean): void;
-  entferne(): void;
+  /** Kartenansicht an/aus: Menü-Eintrag wechselt zwischen "Karte" und "Zu Fuss". */
+  setzeKartenModus(an: boolean): void;
+  entfernen(): void;
 }
 
-/** Kurze Infozeile für den Lauf-Modus (einzeilig, ohne Fachbegriffe). */
+/** Kurze Infozeile für die obere Pille (einzeilig, ohne Fachbegriffe). */
 export function walkInfoText(opt: {spiel: boolean; land: string; tag?: number; geld?: number}): string {
   const land = (opt.land || 'Europa').trim();
   if (!opt.spiel) return `Freie Karte · ${land}`;
@@ -46,6 +53,27 @@ export function walkInfoText(opt: {spiel: boolean; land: string; tag?: number; g
   return `${land} · Tag ${tag} · ${geldText} Geld`;
 }
 
+interface KnopfEintrag {
+  ziel: WalkMenueZiel;
+  text: string;
+  titel: string;
+  testId: string;
+  nurSpiel?: boolean;
+}
+
+/** Linke Seitenknöpfe (immer sichtbar im Spiel). */
+const LINKE_KNOEPFE: readonly KnopfEintrag[] = [
+  {ziel: 'stadt', text: 'Stadt', titel: 'Stadt öffnen', testId: 'ek-walk-stadt', nurSpiel: true},
+  {ziel: 'armee', text: 'Militär', titel: 'Militär öffnen', testId: 'ek-walk-armee', nurSpiel: true},
+  {ziel: 'wirtschaft', text: 'Wirtschaft', titel: 'Wirtschaft öffnen', testId: 'ek-walk-wirtschaft', nurSpiel: true},
+];
+
+/** Rechte Seitenknöpfe (über dem Sprungknopf). */
+const RECHTE_KNOEPFE: readonly KnopfEintrag[] = [
+  {ziel: 'weltlage', text: 'Weltlage', titel: 'Weltlage öffnen', testId: 'ek-walk-weltlage'},
+  {ziel: 'diplomatie', text: 'Diplomatie', titel: 'Diplomatie öffnen', testId: 'ek-walk-diplomatie'},
+];
+
 interface MenueEintrag {
   ziel: WalkMenueZiel;
   text: string;
@@ -54,15 +82,11 @@ interface MenueEintrag {
 }
 
 const MENUE_EINTRAEGE: readonly MenueEintrag[] = [
-  {ziel: 'stadt', text: 'Stadt', testId: 'ek-walk-stadt', nurSpiel: true},
-  {ziel: 'armee', text: 'Militär', testId: 'ek-walk-armee'},
-  {ziel: 'wirtschaft', text: 'Wirtschaft', testId: 'ek-walk-wirtschaft'},
-  {ziel: 'weltlage', text: 'Weltlage', testId: 'ek-walk-weltlage'},
-  {ziel: 'diplomatie', text: 'Diplomatie', testId: 'ek-walk-diplomatie'},
-  {ziel: 'folgen', text: 'Folgen', testId: 'ek-walk-folgen'},
-  {ziel: 'einstellungen', text: 'Einstellungen', testId: 'ek-walk-einstellungen'},
+  {ziel: 'folgen', text: 'Folgen', testId: 'ek-walk-folgen', nurSpiel: true},
+  {ziel: 'einstellungen', text: 'Einstellungen', testId: 'ek-walk-einstellungen', nurSpiel: true},
   {ziel: 'pause', text: 'Pause', testId: 'ek-walk-pause', nurSpiel: true},
-  {ziel: 'karte', text: 'Zur Karte', testId: 'ek-walk-karte'},
+  {ziel: 'karte', text: 'Karte', testId: 'ek-walk-karte'},
+  {ziel: 'strategiekarte', text: 'Zur Strategiekarte', testId: 'ek-walk-strategiekarte'},
 ];
 
 /** Baut das Lauf-HUD in den Container (wird mit walkHost.replaceChildren() wieder entfernt). */
@@ -72,13 +96,13 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
   el.dataset.ekUi = 'walk-hud';
   el.dataset.testid = 'ek-walk-hud';
 
-  // 5. Kurze Infozeile oben links.
+  // Obere Pille: kurze Info (44 bis 52 px hoch, Text 15 px).
   const info = document.createElement('div');
-  info.className = 'ekw-info';
+  info.className = 'ekw-pille';
   info.dataset.testid = 'ek-walk-info';
   info.setAttribute('role', 'status');
 
-  // 4. Ein Menü-Knopf oben rechts (mindestens 48 x 48 px).
+  // Ein Menü-Knopf oben rechts (44 bis 48 px).
   const knopf = document.createElement('button');
   knopf.type = 'button';
   knopf.className = 'ekw-menue-btn';
@@ -95,7 +119,6 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
   menue.hidden = true;
   menue.setAttribute('role', 'menu');
 
-  const eintraege: HTMLButtonElement[] = [];
   for (const e of MENUE_EINTRAEGE) {
     if (e.nurSpiel && !opt.spielAktiv) continue;
     const b = document.createElement('button');
@@ -109,7 +132,6 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
       opt.onZiel(e.ziel);
     });
     menue.appendChild(b);
-    eintraege.push(b);
   }
   // Schulterblick-Schalter (am Handy abschaltbar).
   const schulterBtn = document.createElement('button');
@@ -122,7 +144,67 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
   schulterBtn.setAttribute('aria-checked', opt.schulterAn ? 'true' : 'false');
   menue.appendChild(schulterBtn);
 
+  // Linke und rechte runde Seitenknöpfe.
+  const seitenBtn: HTMLButtonElement[] = [];
+  const baueSeitenknopf = (e: KnopfEintrag, klasse: string): void => {
+    if (e.nurSpiel && !opt.spielAktiv) return;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = `ekw-seite ${klasse}`;
+    b.dataset.testid = e.testId;
+    b.dataset.ekwSeite = e.ziel;
+    b.setAttribute('aria-label', e.titel);
+    b.title = e.titel;
+    b.textContent = e.text;
+    b.addEventListener('click', () => opt.onZiel(e.ziel));
+    el.appendChild(b);
+    seitenBtn.push(b);
+  };
+  // Reihenfolge im DOM: erst links (unten beginnend), damit die CSS-Abstände stimmen.
+  const linksBox = document.createElement('div');
+  linksBox.className = 'ekw-seiten ekw-seiten--links';
+  const rechtsBox = document.createElement('div');
+  rechtsBox.className = 'ekw-seiten ekw-seiten--rechts';
+  el.append(info, linksBox, rechtsBox, knopf, menue);
+  for (const e of [...LINKE_KNOEPFE].reverse()) {
+    if (e.nurSpiel && !opt.spielAktiv) continue;
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'ekw-seite';
+    b.dataset.testid = e.testId;
+    b.dataset.ekwSeite = e.ziel;
+    b.setAttribute('aria-label', e.titel);
+    b.title = e.titel;
+    b.textContent = e.text;
+    b.addEventListener('click', () => opt.onZiel(e.ziel));
+    linksBox.appendChild(b);
+    seitenBtn.push(b);
+  }
+  for (const e of [...RECHTE_KNOEPFE].reverse()) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.className = 'ekw-seite';
+    b.dataset.testid = e.testId;
+    b.dataset.ekwSeite = e.ziel;
+    b.setAttribute('aria-label', e.titel);
+    b.title = e.titel;
+    b.textContent = e.text;
+    b.addEventListener('click', () => opt.onZiel(e.ziel));
+    rechtsBox.appendChild(b);
+    seitenBtn.push(b);
+  }
+  void baueSeitenknopf;
+
+  // News-Ticker unten (28 bis 34 px hoch).
+  const ticker = document.createElement('div');
+  ticker.className = 'ekw-ticker';
+  ticker.dataset.testid = 'ek-walk-ticker';
+  ticker.setAttribute('role', 'status');
+  el.appendChild(ticker);
+
   let menueOffen = false;
+  let kartenModus = false;
+  const karteBtn = menue.querySelector<HTMLButtonElement>('[data-testid="ek-walk-karte"]');
   const setzeOffen = (offen: boolean): void => {
     menueOffen = offen;
     menue.hidden = !offen;
@@ -134,6 +216,11 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
     schulterBtn.textContent = schulterText(an);
     schulterBtn.setAttribute('aria-checked', an ? 'true' : 'false');
   };
+  const setzeKartenModus = (an: boolean): void => {
+    kartenModus = Boolean(an);
+    if (karteBtn) karteBtn.textContent = kartenModus ? 'Zu Fuss' : 'Karte';
+    el.classList.toggle('ekw-hud--karte', kartenModus);
+  };
   knopf.addEventListener('click', () => setzeOffen(!menueOffen));
   schulterBtn.addEventListener('click', () => {
     const an = schulterBtn.getAttribute('aria-checked') !== 'true';
@@ -141,7 +228,6 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
     opt.onSchulter(an);
   });
 
-  el.append(info, knopf, menue);
   opt.container.appendChild(el);
 
   return {
@@ -149,12 +235,130 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
     setzeInfo(text: string): void {
       if (info.textContent !== text) info.textContent = text;
     },
+    setzeTicker(text: string): void {
+      if (ticker.textContent !== text) ticker.textContent = text;
+    },
     setzeOffen,
     istOffen(): boolean {
       return menueOffen;
     },
     setzeSchulter,
-    entferne(): void {
+    setzeKartenModus,
+    entfernen(): void {
+      el.remove();
+    },
+  };
+}
+
+// --- Kleines Stadtpanel im Lauf-Modus ----------------------------------------
+// Nur bei echtem Tipp, 240 x etwa 150 px, nicht modal, kein Schleier, immer nur eines offen,
+// 8 bis 12 px über dem weißen Punkt (sonst darunter). Ein Tipp daneben schließt es.
+
+export const WALK_STADT_BREITE = 240;
+export const WALK_STADT_ABSTAND_PX = 10;
+
+export interface WalkStadtInhalt {
+  name: string;
+  /** Kurze Zeilen unter dem Namen (Land/Stufe, Einkommen, Truppen ...). */
+  zeilen: string[];
+  /** Farbe des Besitzers (#rrggbb) oder null. */
+  farbe: string | null;
+}
+
+export interface WalkStadtPanel {
+  el: HTMLDivElement;
+  zeige(inhalt: WalkStadtInhalt, anker: {x: number; y: number}, flaeche: {w: number; h: number}): void;
+  verstecke(): void;
+  istOffen(): boolean;
+  entfernen(): void;
+}
+
+/** Position des kleinen Stadtpanels: 10 px über dem Punkt, sonst darunter, immer im Bild. */
+export function walkStadtPanelPosition(
+  anker: {x: number; y: number},
+  groesse: {w: number; h: number},
+  flaeche: {w: number; h: number},
+): {x: number; y: number} {
+  const rand = 8;
+  const x = Math.max(rand, Math.min(flaeche.w - groesse.w - rand, anker.x - groesse.w / 2));
+  let y = anker.y - WALK_STADT_ABSTAND_PX - groesse.h;
+  if (y < 64) y = anker.y + WALK_STADT_ABSTAND_PX;
+  // Immer im sichtbaren Bereich halten (unter der Pille, ueber dem Ticker).
+  y = Math.max(64, Math.min(flaeche.h - groesse.h - 70, y));
+  return {x: Math.round(x), y: Math.round(y)};
+}
+
+export function erstelleWalkStadtPanel(opt: {
+  container: HTMLElement;
+  onDetails: () => void;
+  onSchliessen: () => void;
+}): WalkStadtPanel {
+  const el = document.createElement('div');
+  el.className = 'ekw-stadt';
+  el.dataset.ekUi = 'walk-stadt';
+  el.dataset.testid = 'ek-walk-stadt';
+  el.hidden = true;
+  el.setAttribute('role', 'dialog');
+  el.setAttribute('aria-label', 'Stadt');
+
+  const kopf = document.createElement('div');
+  kopf.className = 'ekw-stadt-kopf';
+  const nameEl = document.createElement('strong');
+  nameEl.className = 'ekw-stadt-name';
+  nameEl.dataset.testid = 'ek-walk-stadt-name';
+  const zu = document.createElement('button');
+  zu.type = 'button';
+  zu.className = 'ekw-stadt-zu';
+  zu.dataset.testid = 'ek-walk-stadt-zu';
+  zu.setAttribute('aria-label', 'Stadtpanel schließen');
+  zu.textContent = '✕';
+  zu.addEventListener('click', () => opt.onSchliessen());
+  kopf.append(nameEl, zu);
+
+  const text = document.createElement('div');
+  text.className = 'ekw-stadt-text';
+  const details = document.createElement('button');
+  details.type = 'button';
+  details.className = 'ekw-stadt-details';
+  details.dataset.testid = 'ek-walk-stadt-details';
+  details.textContent = 'Details öffnen';
+  details.addEventListener('click', () => opt.onDetails());
+
+  el.append(kopf, text, details);
+  opt.container.appendChild(el);
+
+  let offen = false;
+  let groesse = {w: WALK_STADT_BREITE, h: 150};
+
+  return {
+    el,
+    zeige(inhalt: WalkStadtInhalt, anker: {x: number; y: number}, flaeche: {w: number; h: number}): void {
+      nameEl.textContent = inhalt.name;
+      el.style.borderColor = inhalt.farbe ?? 'rgba(255, 255, 255, 0.24)';
+      text.replaceChildren();
+      for (const z of inhalt.zeilen) {
+        const p = document.createElement('div');
+        p.className = 'ekw-stadt-zeile';
+        p.textContent = z;
+        text.appendChild(p);
+      }
+      el.hidden = false;
+      offen = true;
+      groesse = {w: el.offsetWidth || WALK_STADT_BREITE, h: el.offsetHeight || 150};
+      const pos = walkStadtPanelPosition(anker, groesse, flaeche);
+      el.style.left = `${pos.x}px`;
+      el.style.top = `${pos.y}px`;
+    },
+    verstecke(): void {
+      if (!offen && el.hidden) return;
+      offen = false;
+      el.hidden = true;
+    },
+    istOffen(): boolean {
+      return offen;
+    },
+    entfernen(): void {
+      offen = false;
       el.remove();
     },
   };

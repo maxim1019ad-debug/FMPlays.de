@@ -13,6 +13,8 @@ import {
   KAMERA_START_NEIGUNG,
   SCHULTER_HOCH,
   SCHULTER_RECHTS,
+  KAMERA_MAX_AUSWEICH_HOEHE,
+  KAMERA_MINDEST_ABSTAND,
   begrenzeAbstand,
   begrenzeKameraPosition,
   begrenzeNeigung,
@@ -116,14 +118,29 @@ describe('Kamera dritte Person (nah an der Figur)', () => {
     expect(p.x).toBeCloseTo(10, 3);
   });
 
-  it('weicht Hindernissen aus und hält Mindestabstand', () => {
+  it('weicht Hindernissen nach oben aus und hält Mindestabstand 3,2 m (v4.0)', () => {
     const ziel = {x: 0, y: 1, z: 0};
     const pos = {x: 0, y: 2, z: 5};
     // Wand zwischen Figur und Kamera bei z = 2.
     const wand = [{x: 0, z: 2, r: 1.2, h: 6}];
     const frei = begrenzeKameraPosition(ziel, pos, wand);
-    expect(frei.z).toBeLessThan(2);
-    const nah = halteMindestAbstand(ziel, {x: 0, y: 1, z: 0.2}, 1.2);
-    expect(Math.hypot(nah.x - ziel.x, nah.y - ziel.y, nah.z - ziel.z)).toBeCloseTo(1.2, 6);
+    // Waagerechter Abstand bleibt: die Kamera weicht nach oben aus statt näher zu rücken.
+    expect(frei.z).toBeCloseTo(5, 6);
+    expect(frei.x).toBeCloseTo(0, 6);
+    // Sichtlinie vom Ziel über die Wand (dort bei 40 % der Strecke) liegt über der Wand.
+    const sichtUeberWand = ziel.y + (frei.y - ziel.y) * 0.4;
+    expect(sichtUeberWand).toBeGreaterThanOrEqual(wand[0].h + 0.35 - 1e-6);
+    expect(frei.y).toBeLessThanOrEqual(ziel.y + KAMERA_MAX_AUSWEICH_HOEHE + 1e-6);
+    // Sehr hohe Wand: Deckel greift, Kamera steigt höchstens KAMERA_MAX_AUSWEICH_HOEHE über das Ziel.
+    const hoch = begrenzeKameraPosition(ziel, pos, [{x: 0, z: 2, r: 1.2, h: 30}]);
+    expect(hoch.y).toBeCloseTo(ziel.y + KAMERA_MAX_AUSWEICH_HOEHE, 6);
+    expect(hoch.z).toBeCloseTo(5, 6);
+    // Ohne Hindernis bleibt die Kamera unverändert.
+    const ohne = begrenzeKameraPosition(ziel, pos, []);
+    expect(ohne).toEqual(pos);
+    // Mindestabstand 3,2 m.
+    expect(KAMERA_MINDEST_ABSTAND).toBe(3.2);
+    const nah = halteMindestAbstand(ziel, {x: 0, y: 1, z: 0.2});
+    expect(Math.hypot(nah.x - ziel.x, nah.y - ziel.y, nah.z - ziel.z)).toBeCloseTo(3.2, 6);
   });
 });

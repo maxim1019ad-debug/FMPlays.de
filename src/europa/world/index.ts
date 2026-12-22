@@ -26,7 +26,9 @@ import {
   type Vektor3,
 } from './kamera';
 import {BAEUME_MOBIL, BAEUME_PC, verteileBaeume} from './baeume';
-import {landSchriftDarstellung, landSchriftSegmente} from './landnamen';
+import {baueBrett, erstelleBrettTextur, type BrettLand} from './brett';
+import {DEKO_HAEUSER_MOBIL, DEKO_HAEUSER_PC, verteileDecoHaeuser, type DecoHausStandort} from './deko';
+import {KARTE_FOV, KARTE_ZOOM_MIN, begrenzeKartenMitte, begrenzeKartenZoom, kartenKameraHoehe, kartenSichtGroesse} from './kartenansicht';
 import {landUnterBildschirm} from './landtreffer';
 import {parsePath} from '../lib/geo';
 import {flussBaender, reliefHoehe, verteileRelief, type ReliefPunkt} from './gelaende';
@@ -37,10 +39,7 @@ import {
   KACHEL_GROESSE,
   PLATTFORM_HOEHE,
   WASSER_HOEHE,
-  bauePlattform,
   erstelleKachelTextur,
-  kantenFarbe,
-  obenFarbe,
   type Punkt2,
 } from './plattformen';
 import {CharakterPhysik, ladeRapier} from './physik';
@@ -99,6 +98,19 @@ export interface Laufwelt {
   setzeHindernisse(hindernisse: readonly KameraHindernis[]): void;
   /** Land-ID der Plattform unter dem Bildschirmpunkt (x, y); radiusPx > 0 prüft großzügig für Finger. */
   landUnter(x: number, y: number, breite: number, hoehe: number, radiusPx?: number): string | null;
+  /** Kartenansicht an- oder ausschalten (ganze Karte von oben als Brett, ohne Figur, feste Kamera). */
+  setzeAnsicht(karte: boolean): void;
+  /** Läuft gerade die Kartenansicht? */
+  ansichtAktiv(): boolean;
+  /** Zoom der Kartenansicht (1 = ganz raus, 2,4 = etwa halb nah). */
+  setzeKartenZoom(zoom: number): void;
+  kartenZoom(): number;
+  /** Kartenmittelpunkt in Weltkoordinaten (Meter, x rechts, z nach Süden), wird begrenzt. */
+  setzeKartenMitte(x: number, z: number): void;
+  /** Aktueller Kartenmittelpunkt in Weltkoordinaten. */
+  kartenMitte(): {x: number; z: number};
+  /** Zählt die Zeichenaufrufe und Dreiecke des letzten Bilds (für Test und Doku). */
+  statistik(): {calls: number; dreiecke: number; pixelVerhaeltnis: number};
 }
 
 function istMobil(): boolean {
@@ -294,6 +306,7 @@ interface BaumTeile {
   staemme: THREE.InstancedMesh;
   kronen: THREE.InstancedMesh;
   anzahl: number;
+  punkte: {x: number; z: number; breite: number}[];
 }
 
 /** 1500 (Handy) bzw. 1700 (PC) Bäume: rund um Städte, an Küsten und in Gruppen, nur auf Land. */
@@ -325,8 +338,6 @@ function baueBaeume(anzahl: number, staedtePunkte: {x: number; z: number}[], lan
   const kronenMesh = new THREE.InstancedMesh(kronenGeo, kronenMat, Math.max(1, staemme.length));
   stammMesh.frustumCulled = false;
   kronenMesh.frustumCulled = false;
-  stammMesh.castShadow = true;
-  kronenMesh.castShadow = true;
   const matrix = new THREE.Matrix4();
   const quat = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
@@ -341,20 +352,12 @@ function baueBaeume(anzahl: number, staedtePunkte: {x: number; z: number}[], lan
   kronenMesh.count = staemme.length;
   stammMesh.instanceMatrix.needsUpdate = true;
   kronenMesh.instanceMatrix.needsUpdate = true;
-  return {staemme: stammMesh, kronen: kronenMesh, anzahl: staemme.length};
-}
-
-interface LandNameEintrag {
-  mesh: THREE.Mesh;
-  mat: THREE.MeshBasicMaterial;
-  x: number;
-  z: number;
-}
-
-interface LandNameTeile {
-  gruppe: THREE.Group;
-  eintraege: LandNameEintrag[];
-  entsorgen: () => void;
+  return {
+    staemme: stammMesh,
+    kronen: kronenMesh,
+    anzahl: staemme.length,
+    punkte: staemme.map((b) => ({x: b.x, z: b.z, breite: b.breite})),
+  };
 }
 
 interface ReliefTeile {
@@ -401,7 +404,6 @@ function baueRelief(staedtePunkte: {x: number; z: number}[], land: (x: number, z
     const bergMat = new THREE.MeshLambertMaterial({vertexColors: true});
     const berge = new THREE.InstancedMesh(bergGeo, bergMat, bergPunkte.length);
     berge.frustumCulled = false;
-    berge.castShadow = true;
     for (let i = 0; i < bergPunkte.length; i++) {
       const p = bergPunkte[i];
       quat.setFromAxisAngle(up, i * 1.7);
@@ -420,8 +422,6 @@ function baueRelief(staedtePunkte: {x: number; z: number}[], land: (x: number, z
     const huegelMat = new THREE.MeshLambertMaterial({color: 0xffffff});
     const huegel = new THREE.InstancedMesh(huegelGeo, huegelMat, huegelPunkte.length);
     huegel.frustumCulled = false;
-    huegel.castShadow = true;
-    huegel.receiveShadow = true;
     const farben = ['#4f7d3b', '#5d8c46', '#69934c'];
     const farbe = new THREE.Color();
     for (let i = 0; i < huegelPunkte.length; i++) {
@@ -553,78 +553,90 @@ function baueWolken(anzahl: number, halbBreite: number, halbTiefe: number): Wolk
 }
 
 /**
- * Dünne, leicht durchsichtige Länderschrift flach auf den Plattformen (Y = 0,04 m), nur auf Land.
- * Im Nahbereich der Figur ausgeblendet, aus der Ferne blasser.
+ * Deko-Häuser (ein InstancedMesh für Körper, eines für Dächer) und weiche dunkle Schattenkreise
+ * unter Bäumen und Häusern (ein InstancedMesh mit weicher Textur, statt Schattenkarte).
  */
-function baueLandnamen(): LandNameTeile {
+function baueDeko(
+  standorte: readonly DecoHausStandort[],
+  baeume: readonly {x: number; z: number; breite: number}[],
+  schattenTextur: THREE.Texture,
+): {gruppe: THREE.Group; anzahlHaeuser: number; anzahlSchatten: number; entsorgen: () => void} {
   const gruppe = new THREE.Group();
-  gruppe.name = 'landnamen';
-  const materialien: THREE.Material[] = [];
-  const geometrien: THREE.BufferGeometry[] = [];
-  const texturen: THREE.Texture[] = [];
-  const eintraege: LandNameEintrag[] = [];
-  const font = '600 96px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
-  const mess = document.createElement('canvas');
-  const mctx = mess.getContext('2d');
-  if (!mctx) return {gruppe, eintraege, entsorgen(): void {}};
-  mctx.font = font;
-  const fontPx = 96;
-  const ch = fontPx + 48;
-  for (const land of EUROPA_MAP.countries) {
-    const segmente = landSchriftSegmente(land.id, land.name, land.path);
-    for (let i = 0; i < segmente.length; i++) {
-      const segment = segmente[i];
-      const text = segment.text;
-      const textBreite = Math.ceil(mctx.measureText(text).width);
-      const cw = Math.max(16, textBreite + 48);
-      const canvas = document.createElement('canvas');
-      canvas.width = cw;
-      canvas.height = ch;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) continue;
-      ctx.font = font;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      ctx.lineJoin = 'round';
-      ctx.lineWidth = 6;
-      ctx.strokeStyle = 'rgba(20, 28, 38, 0.55)';
-      ctx.strokeText(text, cw / 2, ch / 2 + 2);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillText(text, cw / 2, ch / 2 + 2);
-
-      const textur = new THREE.CanvasTexture(canvas);
-      textur.colorSpace = THREE.SRGBColorSpace;
-      textur.anisotropy = 4;
-      const planeH = segment.hoehe * (ch / (fontPx * 0.72));
-      const planeW = planeH * (cw / ch);
-      const geo = new THREE.PlaneGeometry(planeW, planeH);
-      const mat = new THREE.MeshBasicMaterial({
-        map: textur,
-        transparent: true,
-        opacity: 0.5,
-        depthWrite: false,
-        toneMapped: false,
-      });
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.rotation.x = -Math.PI / 2;
-      const pos = kartenEinheitZuWelt(segment.cx, segment.cy);
-      mesh.position.set(pos.x, 0.04 + (i % 3) * 0.004, pos.z);
-      mesh.renderOrder = 1;
-      mesh.userData.keinSchatten = true;
-      gruppe.add(mesh);
-      eintraege.push({mesh, mat, x: pos.x, z: pos.z});
-      geometrien.push(geo);
-      materialien.push(mat);
-      texturen.push(textur);
+  gruppe.name = 'deko';
+  const matrix = new THREE.Matrix4();
+  const quat = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+  const farbe = new THREE.Color();
+  const geos: THREE.BufferGeometry[] = [];
+  const mats: THREE.Material[] = [];
+  if (standorte.length > 0) {
+    const koerperGeo = new THREE.BoxGeometry(1, 1, 1);
+    koerperGeo.translate(0, 0.5, 0);
+    const dachGeo = new THREE.ConeGeometry(0.72, 0.45, 4);
+    dachGeo.rotateY(Math.PI / 4);
+    dachGeo.translate(0, 0.22, 0);
+    const koerperMat = new THREE.MeshLambertMaterial({color: 0xffffff});
+    const dachMat = new THREE.MeshLambertMaterial({color: 0xffffff});
+    const koerper = new THREE.InstancedMesh(koerperGeo, koerperMat, standorte.length);
+    const daecher = new THREE.InstancedMesh(dachGeo, dachMat, standorte.length);
+    koerper.frustumCulled = false;
+    daecher.frustumCulled = false;
+    for (let i = 0; i < standorte.length; i++) {
+      const h = standorte[i];
+      quat.setFromAxisAngle(up, h.yaw);
+      matrix.compose(new THREE.Vector3(h.x, 0, h.z), quat, new THREE.Vector3(h.w, h.h, h.d));
+      koerper.setMatrixAt(i, matrix);
+      koerper.setColorAt(i, farbe.set(h.farbe));
+      matrix.compose(new THREE.Vector3(h.x, h.h, h.z), quat, new THREE.Vector3(h.w, h.h * 0.85, h.d));
+      daecher.setMatrixAt(i, matrix);
+      daecher.setColorAt(i, farbe.set(h.dachFarbe));
     }
+    koerper.instanceMatrix.needsUpdate = true;
+    daecher.instanceMatrix.needsUpdate = true;
+    if (koerper.instanceColor) koerper.instanceColor.needsUpdate = true;
+    if (daecher.instanceColor) daecher.instanceColor.needsUpdate = true;
+    gruppe.add(koerper, daecher);
+    geos.push(koerperGeo, dachGeo);
+    mats.push(koerperMat, dachMat);
+  }
+  const schattenAnz = baeume.length + standorte.length;
+  if (schattenAnz > 0 && schattenTextur) {
+    const schattenGeo = new THREE.PlaneGeometry(1, 1);
+    schattenGeo.rotateX(-Math.PI / 2);
+    const schattenMat = new THREE.MeshBasicMaterial({
+      map: schattenTextur,
+      color: 0x000000,
+      transparent: true,
+      opacity: 0.62,
+      depthWrite: false,
+    });
+    const schatten = new THREE.InstancedMesh(schattenGeo, schattenMat, schattenAnz);
+    schatten.frustumCulled = false;
+    schatten.renderOrder = 2;
+    schatten.userData.keinSchatten = true;
+    let k = 0;
+    for (const b of baeume) {
+      const r = Math.max(0.42, b.breite * 1.35);
+      matrix.compose(new THREE.Vector3(b.x + 0.14, 0.05, b.z - 0.1), quat.identity(), new THREE.Vector3(r, 1, r));
+      schatten.setMatrixAt(k++, matrix);
+    }
+    for (const h of standorte) {
+      const r = Math.max(1.0, Math.max(h.w, h.d) * 1.5);
+      matrix.compose(new THREE.Vector3(h.x + 0.22, 0.05, h.z - 0.14), quat.identity(), new THREE.Vector3(r, 1, r));
+      schatten.setMatrixAt(k++, matrix);
+    }
+    schatten.instanceMatrix.needsUpdate = true;
+    gruppe.add(schatten);
+    geos.push(schattenGeo);
+    mats.push(schattenMat);
   }
   return {
     gruppe,
-    eintraege,
+    anzahlHaeuser: standorte.length,
+    anzahlSchatten: schattenAnz,
     entsorgen(): void {
-      for (const g of geometrien) g.dispose();
-      for (const m of materialien) m.dispose();
-      for (const t of texturen) t.dispose();
+      for (const g of geos) g.dispose();
+      for (const m of mats) m.dispose();
     },
   };
 }
@@ -650,9 +662,9 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
 
   // --- Renderer -------------------------------------------------------------
   const renderer = new THREE.WebGLRenderer({antialias: !mobil, powerPreference: 'high-performance'});
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, mobil ? 1.5 : 2));
-  renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  // Pixelverhältnis immer höchstens 1,5 (Spec v4.0), Schattenkarte aus (weiche Kreise stattdessen).
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.shadowMap.enabled = false;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   const vorherTouchAction = container.style.touchAction;
   const vorherPosition = container.style.position;
@@ -690,17 +702,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   const hemisphaere = new THREE.HemisphereLight(0xd8efff, 0x5a7052, 1.0);
   scene.add(hemisphaere);
   const sonne = new THREE.DirectionalLight(0xfff6e0, 1.7);
-  sonne.castShadow = true;
-  const schattenGroesse = mobil ? 1024 : 2048;
-  sonne.shadow.mapSize.set(schattenGroesse, schattenGroesse);
-  sonne.shadow.camera.near = 1;
-  sonne.shadow.camera.far = 140;
-  sonne.shadow.camera.left = -18;
-  sonne.shadow.camera.right = 18;
-  sonne.shadow.camera.top = 18;
-  sonne.shadow.camera.bottom = -18;
-  sonne.shadow.bias = -0.0008;
-  sonne.shadow.normalBias = 0.04;
+  sonne.castShadow = false;
   scene.add(sonne);
   scene.add(sonne.target);
   const sonneRichtung = new THREE.Vector3(-0.5, 0.8, 0.5).normalize();
@@ -744,54 +746,51 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   let landId = normalisiereLandId(optionen.landId);
   let farbe = pruefeFarbe(optionen.farbe, landFarbe(landId));
 
-  // --- Länder als begehbare, dicke Plattform-Klötze (mindestens 1 m hoch) ---
-  // Oben helle Kachel-Textur (1 Kachel = 2 m) in Landesfarbe, Seitenwände 28 % dunkler,
-  // dunkler Streifen am Wandfuß, helle Kante (6 cm) am Rand. Jeder Klotz wird auch zur
-  // Physik-Fläche für den Rapier-Charakter-Controller.
-  const plattformGruppe = new THREE.Group();
-  plattformGruppe.name = 'landplattformen';
+  // --- Die Karte als gemaltes Brett im Wasser (v4.0) -------------------------
+  // Alle Länder-Klötze sind zu DREI Netzen verschmolzen (Oberseiten, Seitenwände, Kanten):
+  // oben helle Kacheln (1 Kachel = 2 m) mit leichter Landestönung, Seitenwände in Landesfarbe
+  // mit dunklem Fußstreifen, helle Kante am Rand. Darüber liegt EIN gemaltes Overlay
+  // (Landesfarbe als Tönung, heller Küstensaum, dunkle Grenzlinie, gemalte Ländernamen).
   const kachelTextur = erstelleKachelTextur(256);
-  const plattformMaterialien: THREE.Material[] = [];
-  const plattformGeos: THREE.BufferGeometry[] = [];
-  const obenMaterialien = new Map<string, THREE.MeshLambertMaterial>();
-  const seitenMaterialien = new Map<string, THREE.MeshLambertMaterial>();
-  const kantenMaterialien = new Map<string, THREE.MeshBasicMaterial>();
+  const brettFlaechen: BrettLand[] = [];
   for (const land of EUROPA_MAP.countries) {
-    const farbeText = landPaletteFarbe(land.id);
-    const landFarbeWert = new THREE.Color(farbeText);
-    let obenMat = obenMaterialien.get(farbeText);
-    let seitenMat = seitenMaterialien.get(farbeText);
-    let kantenMat = kantenMaterialien.get(farbeText);
-    if (!obenMat) {
-      obenMat = new THREE.MeshLambertMaterial({map: kachelTextur, color: obenFarbe(landFarbeWert)});
-      obenMaterialien.set(farbeText, obenMat);
-      plattformMaterialien.push(obenMat);
-      // Seitenwand: Vertexfarbe (0,72 oben, 0,42 am Fuß) mal Landesfarbe.
-      seitenMat = new THREE.MeshLambertMaterial({vertexColors: true, color: landFarbeWert.clone().multiplyScalar(1.04)});
-      seitenMaterialien.set(farbeText, seitenMat);
-      plattformMaterialien.push(seitenMat);
-      kantenMat = new THREE.MeshBasicMaterial({color: kantenFarbe(landFarbeWert)});
-      kantenMaterialien.set(farbeText, kantenMat);
-      plattformMaterialien.push(kantenMat);
-    }
+    const ringe: Punkt2[][] = [];
     for (const pfadTeile of parsePath(land.path)) {
       if (pfadTeile.length < 3) continue;
-      const ring: Punkt2[] = pfadTeile.map(([ex, ey]) => kartenEinheitZuWelt(ex, ey));
-      const teile = bauePlattform(ring);
-      if (!teile) continue;
-      const obenMesh = new THREE.Mesh(teile.oben, obenMat);
-      obenMesh.receiveShadow = true;
-      obenMesh.renderOrder = -1;
-      const seitenMesh = new THREE.Mesh(teile.seiten, seitenMat as THREE.Material);
-      seitenMesh.castShadow = true;
-      seitenMesh.receiveShadow = true;
-      seitenMesh.renderOrder = -1;
-      const kantenMesh = new THREE.Mesh(teile.kante, kantenMat);
-      kantenMesh.renderOrder = 0;
-      kantenMesh.userData.keinSchatten = true;
-      plattformGruppe.add(obenMesh, seitenMesh, kantenMesh);
-      plattformGeos.push(teile.oben, teile.seiten, teile.kante);
+      ringe.push(pfadTeile.map(([ex, ey]) => kartenEinheitZuWelt(ex, ey)));
     }
+    brettFlaechen.push({id: land.id, name: land.name, farbe: landPaletteFarbe(land.id), pfad: land.path, ringe});
+  }
+  const brett = baueBrett(brettFlaechen);
+  const plattformGruppe = new THREE.Group();
+  plattformGruppe.name = 'landbrett';
+  const plattformMaterialien: THREE.Material[] = [];
+  const plattformGeos: THREE.BufferGeometry[] = [brett.oben, brett.seiten, brett.kante];
+  const brettObenMat = new THREE.MeshLambertMaterial({map: kachelTextur, vertexColors: true});
+  const brettSeitenMat = new THREE.MeshLambertMaterial({vertexColors: true});
+  const brettKanteMat = new THREE.MeshBasicMaterial({vertexColors: true});
+  plattformMaterialien.push(brettObenMat, brettSeitenMat, brettKanteMat);
+  const brettObenMesh = new THREE.Mesh(brett.oben, brettObenMat);
+  brettObenMesh.renderOrder = -1;
+  brettObenMesh.receiveShadow = true;
+  const brettSeitenMesh = new THREE.Mesh(brett.seiten, brettSeitenMat);
+  brettSeitenMesh.renderOrder = -1;
+  const brettKantenMesh = new THREE.Mesh(brett.kante, brettKanteMat);
+  brettKantenMesh.renderOrder = 0;
+  brettKantenMesh.userData.keinSchatten = true;
+  plattformGruppe.add(brettObenMesh, brettSeitenMesh, brettKantenMesh);
+  const brettTextur = erstelleBrettTextur(brettFlaechen);
+  if (brettTextur) {
+    const overlayGeo = new THREE.PlaneGeometry(masse.breite, masse.tiefe);
+    const overlayMat = new THREE.MeshBasicMaterial({map: brettTextur, transparent: true, depthWrite: false, toneMapped: false});
+    const overlay = new THREE.Mesh(overlayGeo, overlayMat);
+    overlay.rotation.x = -Math.PI / 2;
+    overlay.position.y = 0.035;
+    overlay.renderOrder = 1;
+    overlay.userData.keinSchatten = true;
+    plattformGruppe.add(overlay);
+    plattformGeos.push(overlayGeo);
+    plattformMaterialien.push(overlayMat);
   }
   scene.add(plattformGruppe);
 
@@ -805,10 +804,6 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   ufer.renderOrder = -2;
   ufer.userData.keinSchatten = true;
   scene.add(ufer);
-
-  // --- Länderschrift auf den Plattformen ------------------------------------
-  const landnamen = baueLandnamen();
-  scene.add(landnamen.gruppe);
 
   // --- Landprüfer, Bäume, Berge/Hügel/Flüsse, Schiffe, Wolken ---------------
   const landPruefer = erstelleLandPruefer(1024);
@@ -870,6 +865,23 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   kontaktKreis.userData.keinSchatten = true;
   scene.add(kontaktKreis);
 
+  // --- Deko: kleine Häuser auf dem Land und weiche dunkle Schattenkreise ----------
+  // Häuser nur auf begehbarem Land, nicht im Wasser, nicht in Städten; Schattenkreise unter
+  // Bäumen und Häusern als EIN InstancedMesh (keine Schattenkarte).
+  const dekoStandorte = verteileDecoHaeuser({
+    anzahl: mobil ? DEKO_HAEUSER_MOBIL : DEKO_HAEUSER_PC,
+    staedte: EUROPA_MAP.cities.map((c) => {
+      const p = lonLatZuWelt(c.lon, c.lat);
+      return {x: p.x, z: p.z, r: Math.min(7, 2.2 + Math.sqrt(Math.max(0, c.pop ?? 0)) * 0.06)};
+    }),
+    istLand: landPruefer,
+    halbBreite: masse.halbBreite,
+    halbTiefe: masse.halbTiefe,
+    rng: mulberry32(20261225),
+  });
+  const deko = baueDeko(dekoStandorte, baeume.punkte, kontaktTextur);
+  scene.add(deko.gruppe);
+
   // --- Hindernisse für Kamera und Physik: Berge/Hügel (fest) und Häuser/Türme (aus staedte3d) ---
   let hausHindernisse: readonly KameraHindernis[] = [];
   const naheHindernisse = (ziel: Vektor3, pos: Vektor3): KameraHindernis[] => {
@@ -896,6 +908,8 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   };
   let nutzerZoom = false;
   let nutzerNeigung = false;
+  // Kartenansicht "Karte" aktiv? (wird schon in setzeGroesse gebraucht)
+  let ansichtKarte = false;
   const zielFuerKamera = (): Vektor3 => {
     const p = physik.position();
     return kameraZiel({x: p.x, y: p.y, z: p.z}, kameraZustand);
@@ -924,11 +938,11 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   // Änderung werden Canvas-Größe, Kamera-Seitenverhältnis, Blickwinkel und Projektion neu gesetzt.
   const setzeGroesse = (): void => {
     const neu = groesse();
-    const fov = standardFov(neu.w, neu.h);
+    const fov = ansichtKarte ? KARTE_FOV : standardFov(neu.w, neu.h);
     if (neu.w === w && neu.h === h && Math.abs(camera.aspect - neu.w / neu.h) < 1e-6 && Math.abs(camera.fov - fov) < 1e-6) return;
     w = neu.w;
     h = neu.h;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, (mobilLayout || mobil) ? 1.5 : 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.fov = fov;
@@ -976,20 +990,16 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   const quatTemp = new THREE.Quaternion();
   const upTemp = new THREE.Vector3(0, 1, 0);
 
-  const schattenAktivieren = (): void => {
-    scene.traverse((obj) => {
-      const mesh = obj as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      if (mesh.userData.keinSchatten) return;
-      // Plattform-Oberseiten sind Boden (nur Empfänger), alles andere wirft Schatten.
-      if ((mesh.material as THREE.MeshLambertMaterial | undefined)?.map === kachelTextur) {
-        mesh.receiveShadow = true;
-        mesh.castShadow = false;
-        return;
-      }
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-    });
+  // Kartenansicht "Karte": feste Kamera senkrecht von oben, nur Kartenmitte und Zoom ändern sich.
+  let kartenZoomWert = KARTE_ZOOM_MIN;
+  const kartenMitteWert = {x: 0, z: 0};
+  const himmelFog = scene.fog;
+  const setzeKartenMitteBegrenzt = (x: number, z: number): void => {
+    const hoehe = kartenKameraHoehe(w, h, masse.breite, masse.tiefe, kartenZoomWert, KARTE_FOV);
+    const sicht = kartenSichtGroesse(w, h, hoehe, KARTE_FOV);
+    const mitte = begrenzeKartenMitte(x, z, sicht.breite, sicht.tiefe, masse.halbBreite, masse.halbTiefe);
+    kartenMitteWert.x = mitte.x;
+    kartenMitteWert.z = mitte.z;
   };
 
   const neuesBild = (jetzt: number): void => {
@@ -1023,19 +1033,22 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       schiffe.mesh.instanceMatrix.needsUpdate = true;
     }
 
-    // Länderschrift: im Nahbereich weg, fern blasser und etwas größer.
-    if (landnamen.eintraege.length > 0) {
-      const camX = camera.position.x;
-      const camY = camera.position.y;
-      const camZ = camera.position.z;
-      for (const e of landnamen.eintraege) {
-        const abstand = Math.hypot(camX - e.x, camY - 0.04, camZ - e.z);
-        const d = landSchriftDarstellung(abstand);
-        if (e.mesh.visible !== d.sichtbar) e.mesh.visible = d.sichtbar;
-        if (!d.sichtbar) continue;
-        if (Math.abs(e.mat.opacity - d.deckkraft) > 0.01) e.mat.opacity = d.deckkraft;
-        if (Math.abs(e.mesh.scale.x - d.groesse) > 0.005) e.mesh.scale.setScalar(d.groesse);
-      }
+    // Kartenansicht (v4.0): ganze Karte von oben als Brett, feste Kamera, kein Laufen.
+    if (ansichtKarte) {
+      const hoehe = kartenKameraHoehe(w, h, masse.breite, masse.tiefe, kartenZoomWert, KARTE_FOV);
+      setzeKartenMitteBegrenzt(kartenMitteWert.x, kartenMitteWert.z);
+      camera.up.set(0, 0, -1);
+      camera.position.set(kartenMitteWert.x, hoehe, kartenMitteWert.z);
+      camera.near = Math.max(5, hoehe - 150);
+      camera.far = hoehe + 250;
+      camera.fov = KARTE_FOV;
+      camera.aspect = w / h;
+      camera.lookAt(kartenMitteWert.x, 0, kartenMitteWert.z);
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld();
+      renderer.render(scene, camera);
+      if (!bereit) bereit = true;
+      return;
     }
 
     // Wolken ziehen langsam nach Osten.
@@ -1119,8 +1132,9 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       for (const g of plattformGeos) g.dispose();
       for (const m of plattformMaterialien) m.dispose();
       kachelTextur?.dispose();
+      brettTextur?.dispose();
       avatar.entsorge();
-      landnamen.entsorgen();
+      deko.entsorgen();
       relief.entsorgen();
       schiffe.entsorgen();
       wolken.entsorgen();
@@ -1155,6 +1169,11 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
 
     springeZu(lat: number, lon: number): void {
       const punkt = lonLatZuWelt(lon, lat);
+      if (ansichtKarte) {
+        // In der Kartenansicht wird die Karte nur dorthin geschoben (keine Figur in der Nähe).
+        setzeKartenMitteBegrenzt(punkt.x, punkt.z);
+        return;
+      }
       const begrenzt = begrenzeAufKarte(punkt.x, punkt.z, 1);
       const frei = findeStartAufLand(landPruefer, begrenzt.x, begrenzt.z);
       physik.springeZu(frei.x, 0, frei.z);
@@ -1187,6 +1206,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
     },
 
     figurImBild(): number {
+      if (ansichtKarte) return 0;
       const p = physik.position();
       camera.updateMatrixWorld();
       const unten = new THREE.Vector3(p.x, p.y, p.z).project(camera);
@@ -1197,7 +1217,6 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
     setzeHindernisse(hindernisse: readonly KameraHindernis[]): void {
       hausHindernisse = Array.isArray(hindernisse) ? hindernisse : [];
       physik.setzeHindernisse([...reliefPhysik, ...hausHindernisse]);
-      schattenAktivieren();
       // Steckt die Figur in einem neuen Hindernis (z. B. Haus direkt am Start), nach außen schieben.
       const p = physik.position();
       for (const h of hausHindernisse) {
@@ -1239,11 +1258,63 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       return weltZuLonLat(p.x, p.z);
     },
 
+    setzeAnsicht(karte: boolean): void {
+      const an = Boolean(karte);
+      if (an === ansichtKarte) return;
+      ansichtKarte = an;
+      // Figur, Kontaktkreis und Wolken stören die Draufsicht; die Eingabe ist gesperrt.
+      avatar.gruppe.visible = !an;
+      kontaktKreis.visible = !an;
+      wolken.mesh.visible = !an;
+      eingabe.sperre(an);
+      scene.fog = an ? null : himmelFog;
+      if (an) {
+        setzeKartenMitteBegrenzt(kartenMitteWert.x, kartenMitteWert.z);
+      } else {
+        // Zurück zum Laufen: Kamera wieder hinter die Figur.
+        camera.up.set(0, 1, 0);
+        camera.near = 0.08;
+        camera.far = 400;
+        camera.fov = standardFov(w, h);
+        camera.updateProjectionMatrix();
+        zielGeglaettet = zielFuerKamera();
+        kameraSicher = null;
+      }
+    },
+
+    ansichtAktiv(): boolean {
+      return ansichtKarte;
+    },
+
+    setzeKartenZoom(zoom: number): void {
+      kartenZoomWert = begrenzeKartenZoom(zoom);
+      setzeKartenMitteBegrenzt(kartenMitteWert.x, kartenMitteWert.z);
+    },
+
+    kartenZoom(): number {
+      return kartenZoomWert;
+    },
+
+    setzeKartenMitte(x: number, z: number): void {
+      setzeKartenMitteBegrenzt(x, z);
+    },
+
+    kartenMitte(): {x: number; z: number} {
+      return {x: kartenMitteWert.x, z: kartenMitteWert.z};
+    },
+
+    statistik(): {calls: number; dreiecke: number; pixelVerhaeltnis: number} {
+      return {
+        calls: renderer.info.render.calls,
+        dreiecke: renderer.info.render.triangles,
+        pixelVerhaeltnis: renderer.getPixelRatio(),
+      };
+    },
+
     kamera: camera,
     ziele: [scene],
   };
 
-  schattenAktivieren();
   return laufwelt;
 }
 

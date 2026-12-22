@@ -1,0 +1,356 @@
+// Stadtschilder der 3D-Welt von "Europa-Krone" (v4.0): alle Namen in EINEM Bildspeicher
+// (2048 x 1024) und als EIN zusammengelegtes Flächennetz (ein Zeichenaufruf für alle Städte).
+// Die Schilder haben feste Bildschirmgrößen (Höhe 24 px, Schrift 14 px fett, weißer Punkt 9 px)
+// und werden nach Wichtigkeit gesetzt; wer überlappt, wird ausgeblendet.
+import * as THREE from 'three';
+
+/** Höhe eines Schilds auf dem Bildschirm in Pixeln (20 bis 26). */
+export const LABEL_HOEHE_PX = 24;
+/** Schriftgröße auf dem Bildschirm in Pixeln (13 bis 16, fett). */
+export const LABEL_SCHRIFT_PX = 14;
+/** Durchmesser des weißen Punktes auf dem Bildschirm in Pixeln (8 bis 10). */
+export const LABEL_PUNKT_PX = 9;
+/** Trefferfläche rund um den Punkt: 22 px Radius = 44 px Durchmesser. */
+export const LABEL_TREFFER_PX = 22;
+/** Textur-Pixel je Bildschirm-Pixel (1,5-fach für scharfe Schrift). */
+export const LABEL_SKALA = 1.5;
+export const LABEL_ATLAS_BREITE = 2048;
+export const LABEL_ATLAS_HOEHE = 1024;
+/** Höchstens so viele Schilder gleichzeitig (der Rest wird ausgeblendet). */
+export const LABEL_MAX = 40;
+/** Im Laufmodus nur Städte bis zu diesem Abstand (Meter). */
+export const LABEL_FUSS_ABSTAND = 120;
+/** In der Kartenansicht: unter diesem Zoom nur Hauptstädte. */
+export const LABEL_FERN_ZOOM = 1.6;
+/** In der Kartenansicht höchstens so viele Schilder. */
+export const LABEL_KARTE_MAX = 70;
+
+export interface LabelAtlas {
+  textur: THREE.CanvasTexture;
+  /** UV-Ecken und Größe je Stadtindex (Bildschirm-Pixel relativ zum Punkt). */
+  eintraege: {u0: number; v0: number; u1: number; v1: number; linksPx: number; rechtsPx: number; hoehePx: number}[];
+  /** Anzahl der Schilder, die Platz im Atlas gefunden haben. */
+  anzahl: number;
+  entfernen(): void;
+}
+
+/** Wichtigkeit eines Schilds: Hauptstädte zuerst, dann nach Einwohnerzahl. */
+export function labelWichtigkeit(capital: boolean, einwohner: number): number {
+  const pop = Number.isFinite(einwohner) ? Math.max(0, einwohner) : 0;
+  return (capital ? 1e9 : 0) + pop;
+}
+
+/** Aus der Ferne (Karte ganz raus) nur Hauptstädte zeigen. */
+export function nurHauptstaedte(karteAktiv: boolean, kartenZoom: number): boolean {
+  return karteAktiv && !(kartenZoom >= LABEL_FERN_ZOOM);
+}
+
+export interface LabelKandidat {
+  index: number;
+  /** Bildschirmposition des weißen Punktes (Pixel). */
+  x: number;
+  y: number;
+  /** Ausdehnung des Schilds um den Punkt (Pixel). */
+  links: number;
+  rechts: number;
+  hoehe: number;
+  wichtigkeit: number;
+}
+
+export interface LabelFlaeche {
+  links: number;
+  rechts: number;
+  oben: number;
+  unten: number;
+}
+
+/**
+ * Wählt die sichtbaren Schilder: wichtigste zuerst, wer außerhalb der Fläche liegt oder ein
+ * schon gesetztes Schild überlappt, wird ausgeblendet. Gibt die Stadtindizes zurück.
+ */
+export function waehleSichtbareLabels(
+  kandidaten: readonly LabelKandidat[],
+  flaeche: LabelFlaeche,
+  maxAnzahl: number = LABEL_MAX,
+): number[] {
+  const sortiert = kandidaten.slice().sort((a, b) => b.wichtigkeit - a.wichtigkeit);
+  const gesetzt: {l: number; r: number; o: number; u: number}[] = [];
+  const sichtbar: number[] = [];
+  const rand = 2;
+  for (const k of sortiert) {
+    if (sichtbar.length >= maxAnzahl) break;
+    const l = k.x + k.links;
+    const r = k.x + k.rechts;
+    const o = k.y - k.hoehe / 2;
+    const u = k.y + k.hoehe / 2;
+    if (l < flaeche.links || r > flaeche.rechts || o < flaeche.oben || u > flaeche.unten) continue;
+    let ueberlappt = false;
+    for (const g of gesetzt) {
+      if (l - rand < g.r && r + rand > g.l && o - rand < g.u && u + rand > g.o) {
+        ueberlappt = true;
+        break;
+      }
+    }
+    if (ueberlappt) continue;
+    gesetzt.push({l, r, o, u});
+    sichtbar.push(k.index);
+  }
+  return sichtbar;
+}
+
+export interface LabelStadt {
+  name: string;
+  farbe: string | null;
+  capital: boolean;
+}
+
+function rundeFlaeche(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.quadraticCurveTo(x, y, x + r, y);
+  ctx.closePath();
+}
+
+function istHex(farbe: string | null | undefined): farbe is string {
+  return typeof farbe === 'string' && /^#[0-9a-f]{6}$/i.test(farbe);
+}
+
+/**
+ * Packt alle Stadtschilder in EINEN Bildspeicher (2048 x 1024): weißer Punkt links, dahinter
+ * eine dunkle Pille mit dem Namen in fetter Schrift. Ohne DOM null.
+ */
+export function erstelleLabelAtlas(staedte: readonly LabelStadt[]): LabelAtlas | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = LABEL_ATLAS_BREITE;
+  canvas.height = LABEL_ATLAS_HOEHE;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, LABEL_ATLAS_BREITE, LABEL_ATLAS_HOEHE);
+
+  const zellH = Math.round(LABEL_HOEHE_PX * LABEL_SKALA);
+  const zeilenAbstand = 3;
+  const font = `700 ${Math.round(LABEL_SCHRIFT_PX * LABEL_SKALA)}px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif`;
+  const punktR = (LABEL_PUNKT_PX * LABEL_SKALA) / 2;
+  const punktMx = 6 + punktR;
+  const pilleH = zellH - 6;
+  const pilleOben = (zellH - pilleH) / 2;
+  const textGroesse = Math.round(LABEL_SCHRIFT_PX * LABEL_SKALA);
+  ctx.font = font;
+
+  const eintraege: LabelAtlas['eintraege'] = [];
+  let x = 0;
+  let y = 0;
+  let anzahl = 0;
+  for (const stadt of staedte) {
+    const name = String(stadt.name ?? '').trim();
+    const textBreite = Math.ceil(ctx.measureText(name).width);
+    const pilleLinks = Math.ceil(punktMx + punktR + 3);
+    const textX = pilleLinks + 8;
+    const zellW = Math.ceil(textX + textBreite + 9);
+    const leer = {u0: 0, v0: 0, u1: 0, v1: 0, linksPx: 0, rechtsPx: 0, hoehePx: LABEL_HOEHE_PX};
+    if (zellW > LABEL_ATLAS_BREITE) {
+      eintraege.push(leer);
+      continue;
+    }
+    if (x + zellW > LABEL_ATLAS_BREITE) {
+      x = 0;
+      y += zellH + zeilenAbstand;
+    }
+    if (y + zellH > LABEL_ATLAS_HOEHE) {
+      eintraege.push(leer);
+      continue;
+    }
+
+    // Zeichnen: Punkt, Pille, Name.
+    ctx.save();
+    ctx.translate(x, y);
+    // Weißer Punkt mit dunklem Rand.
+    ctx.beginPath();
+    ctx.arc(punktMx, zellH / 2, punktR, 0, Math.PI * 2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = 'rgba(12, 17, 24, 0.9)';
+    ctx.stroke();
+    // Pille mit Namen.
+    const pilleBreite = zellW - 1 - pilleLinks;
+    rundeFlaeche(ctx, pilleLinks, pilleOben, pilleBreite, pilleH, pilleH / 2);
+    ctx.fillStyle = 'rgba(12, 17, 24, 0.84)';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = stadt.capital ? 'rgba(242, 201, 76, 0.95)' : istHex(stadt.farbe) ? stadt.farbe : 'rgba(255, 255, 255, 0.32)';
+    ctx.stroke();
+    ctx.font = font;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText(name, textX, zellH / 2 + 1);
+    ctx.restore();
+
+    eintraege.push({
+      u0: x / LABEL_ATLAS_BREITE,
+      u1: (x + zellW) / LABEL_ATLAS_BREITE,
+      v1: 1 - y / LABEL_ATLAS_HOEHE,
+      v0: 1 - (y + zellH) / LABEL_ATLAS_HOEHE,
+      linksPx: -punktMx / LABEL_SKALA,
+      rechtsPx: (zellW - punktMx) / LABEL_SKALA,
+      hoehePx: zellH / LABEL_SKALA,
+    });
+    x += zellW + 3;
+    anzahl += 1;
+  }
+  void textGroesse;
+
+  const textur = new THREE.CanvasTexture(canvas);
+  // Roh (ohne Farbraum-Umrechnung) im Shader auslesen, damit die Farben genau stimmen.
+  textur.colorSpace = THREE.NoColorSpace;
+  textur.generateMipmaps = false;
+  textur.minFilter = THREE.LinearFilter;
+  textur.magFilter = THREE.LinearFilter;
+  textur.wrapS = THREE.ClampToEdgeWrapping;
+  textur.wrapT = THREE.ClampToEdgeWrapping;
+  return {
+    textur,
+    eintraege,
+    anzahl,
+    entfernen(): void {
+      textur.dispose();
+    },
+  };
+}
+
+const LABEL_VERTEX = /* glsl */ `
+attribute vec2 aEcke;
+attribute float aSicht;
+uniform vec2 uAufloesung;
+varying vec2 vUv;
+void main() {
+  vUv = uv;
+  vec4 clip = projectionMatrix * viewMatrix * vec4(position, 1.0);
+  // Feste Größe in Bildschirm-Pixeln (aEcke in CSS-Pixeln, Ursprung im weißen Punkt).
+  clip.xy += aEcke * aSicht * 2.0 / uAufloesung * clip.w;
+  gl_Position = clip;
+}
+`;
+
+const LABEL_FRAGMENT = /* glsl */ `
+uniform sampler2D uKarte;
+varying vec2 vUv;
+void main() {
+  vec4 c = texture2D(uKarte, vUv);
+  if (c.a < 0.04 || vUv.x < 0.0 || vUv.x > 1.0) discard;
+  gl_FragColor = vec4(c.rgb, c.a);
+}
+`;
+
+export interface LabelNetz {
+  mesh: THREE.Mesh;
+  /** Ankerposition (Weltkoordinaten) je Stadt. */
+  anker: Float32Array;
+  /** Sichtbarkeit (0 oder 1) je Eckpunkt: 4 Einträge je Stadt (das Netz ist nicht indiziert
+   *  nach Stadt, sondern nach Eckpunkt; ein Attribut mit nur einem Wert je Stadt würde
+   *  hinter dem Pufferende lesen und Müll zeichnen). */
+  sicht: Float32Array;
+  /** Setzt die Sichtbarkeit einer Stadt (schreibt alle 4 Eckpunkte in den Puffer). */
+  setzeSicht(index: number, sichtbar: boolean): void;
+  /** Überträgt die Sichtbarkeiten ans GPU-Puffer. */
+  sichtUebertragen(): void;
+  /** Aktuelle Auflösung (CSS-Pixel) für die Pixelgröße. */
+  setzeAufloesung(breite: number, hoehe: number): void;
+  entfernen(): void;
+}
+
+/**
+ * Baut EIN Flächennetz für alle Stadtschilder (4 Ecken je Schild, Anker = Stadtposition).
+ * `anker` enthält je Stadt x, y, z in Weltkoordinaten.
+ */
+export function erstelleLabelNetz(atlas: LabelAtlas, anker: Float32Array): LabelNetz {
+  const anzahl = Math.floor(anker.length / 3);
+  const n = Math.max(1, anzahl);
+  const position = new Float32Array(n * 4 * 3);
+  const ecke = new Float32Array(n * 4 * 2);
+  const uv = new Float32Array(n * 4 * 2);
+  const sicht = new Float32Array(n * 4);
+  const index: number[] = [];
+  for (let i = 0; i < anzahl; i++) {
+    const e = atlas.eintraege[i] ?? {u0: 0, v0: 0, u1: 0, v1: 0, linksPx: 0, rechtsPx: 0, hoehePx: 0};
+    const ax = anker[i * 3];
+    const ay = anker[i * 3 + 1];
+    const az = anker[i * 3 + 2];
+    const halb = e.hoehePx / 2;
+    // Reihenfolge: links unten, rechts unten, rechts oben, links oben.
+    const ecken: [number, number, number, number, number, number][] = [
+      [e.linksPx, -halb, e.u0, e.v0, 0, 0],
+      [e.rechtsPx, -halb, e.u1, e.v0, 0, 0],
+      [e.rechtsPx, halb, e.u1, e.v1, 0, 0],
+      [e.linksPx, halb, e.u0, e.v1, 0, 0],
+    ];
+    for (let c = 0; c < 4; c++) {
+      const v = i * 4 + c;
+      position[v * 3] = ax;
+      position[v * 3 + 1] = ay;
+      position[v * 3 + 2] = az;
+      ecke[v * 2] = ecken[c][0];
+      ecke[v * 2 + 1] = ecken[c][1];
+      uv[v * 2] = ecken[c][2];
+      uv[v * 2 + 1] = ecken[c][3];
+    }
+    const b = i * 4;
+    index.push(b, b + 1, b + 2, b, b + 2, b + 3);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(position, 3));
+  geo.setAttribute('aEcke', new THREE.BufferAttribute(ecke, 2));
+  geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  const sichtAttr = new THREE.BufferAttribute(sicht, 1);
+  geo.setAttribute('aSicht', sichtAttr);
+  geo.setIndex(index);
+  const mat = new THREE.ShaderMaterial({
+    uniforms: {
+      uKarte: {value: atlas.textur},
+      uAufloesung: {value: new THREE.Vector2(390, 844)},
+    },
+    vertexShader: LABEL_VERTEX,
+    fragmentShader: LABEL_FRAGMENT,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    toneMapped: false,
+    side: THREE.DoubleSide,
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.frustumCulled = false;
+  mesh.renderOrder = 8;
+  mesh.userData.keinSchatten = true;
+  return {
+    mesh,
+    anker,
+    sicht,
+    setzeSicht(i: number, sichtbar: boolean): void {
+      if (i < 0 || i >= anzahl) return;
+      const wert = sichtbar ? 1 : 0;
+      sicht[i * 4] = wert;
+      sicht[i * 4 + 1] = wert;
+      sicht[i * 4 + 2] = wert;
+      sicht[i * 4 + 3] = wert;
+    },
+    sichtUebertragen(): void {
+      sichtAttr.needsUpdate = true;
+    },
+    setzeAufloesung(breite: number, hoehe: number): void {
+      (mat.uniforms.uAufloesung.value as THREE.Vector2).set(Math.max(1, breite), Math.max(1, hoehe));
+    },
+    entfernen(): void {
+      geo.dispose();
+      mat.dispose();
+    },
+  };
+}

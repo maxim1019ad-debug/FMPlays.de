@@ -1,0 +1,122 @@
+import * as THREE from 'three';
+import {describe, expect, it} from 'vitest';
+import {
+  LABEL_ATLAS_BREITE,
+  LABEL_ATLAS_HOEHE,
+  LABEL_FERN_ZOOM,
+  LABEL_HOEHE_PX,
+  LABEL_KARTE_MAX,
+  LABEL_MAX,
+  LABEL_PUNKT_PX,
+  LABEL_SCHRIFT_PX,
+  LABEL_SKALA,
+  LABEL_TREFFER_PX,
+  erstelleLabelAtlas,
+  erstelleLabelNetz,
+  labelWichtigkeit,
+  nurHauptstaedte,
+  waehleSichtbareLabels,
+  type LabelAtlas,
+  type LabelKandidat,
+} from '../world/staedteLabels';
+
+const flaeche = {links: 6, rechts: 384, oben: 64, unten: 740};
+
+function kand(index: number, x: number, y: number, wichtigkeit: number): LabelKandidat {
+  return {index, x, y, links: -10, rechts: 70, hoehe: 24, wichtigkeit};
+}
+
+describe('Stadtschilder v4.0 (ein Atlas, ein Netz)', () => {
+  it('Maße liegen in der Vorgabe: Höhe 20 bis 26 px, Schrift 13 bis 16 px fett, Punkt 8 bis 10 px, 44 px Trefferfläche', () => {
+    expect(LABEL_HOEHE_PX).toBeGreaterThanOrEqual(20);
+    expect(LABEL_HOEHE_PX).toBeLessThanOrEqual(26);
+    expect(LABEL_SCHRIFT_PX).toBeGreaterThanOrEqual(13);
+    expect(LABEL_SCHRIFT_PX).toBeLessThanOrEqual(16);
+    expect(LABEL_PUNKT_PX).toBeGreaterThanOrEqual(8);
+    expect(LABEL_PUNKT_PX).toBeLessThanOrEqual(10);
+    expect(LABEL_TREFFER_PX * 2).toBe(44);
+    expect(LABEL_ATLAS_BREITE).toBe(2048);
+    expect(LABEL_ATLAS_HOEHE).toBe(1024);
+    expect(LABEL_SKALA).toBeGreaterThan(1);
+    expect(LABEL_MAX).toBeLessThanOrEqual(60);
+    expect(LABEL_KARTE_MAX).toBeGreaterThanOrEqual(LABEL_MAX);
+  });
+
+  it('Wichtigkeit: Hauptstadt vor großer Stadt vor Rest', () => {
+    expect(labelWichtigkeit(true, 1000)).toBeGreaterThan(labelWichtigkeit(false, 15_000_000));
+    expect(labelWichtigkeit(false, 500_000)).toBeGreaterThan(labelWichtigkeit(false, 50_000));
+    expect(labelWichtigkeit(false, 50_000)).toBeGreaterThan(labelWichtigkeit(false, 0));
+    expect(labelWichtigkeit(false, NaN)).toBe(0);
+  });
+
+  it('aus der Ferne nur Hauptstädte', () => {
+    expect(LABEL_FERN_ZOOM).toBeGreaterThan(1);
+    expect(nurHauptstaedte(true, 1)).toBe(true);
+    expect(nurHauptstaedte(true, 1.4)).toBe(true);
+    expect(nurHauptstaedte(true, 2)).toBe(false);
+    expect(nurHauptstaedte(false, 1)).toBe(false);
+    expect(nurHauptstaedte(false, 2)).toBe(false);
+  });
+
+  it('Überlappung: wichtigstes Schild gewinnt, Verlierer werden ausgeblendet', () => {
+    // Zwei Schilder übereinander: die Hauptstadt gewinnt, die größere Stadt daneben bleibt.
+    const gross = kand(1, 100, 300, 5_000_000);
+    const haupt = kand(2, 110, 305, labelWichtigkeit(true, 50_000));
+    const daneben = kand(3, 250, 300, 1_000_000);
+    const sicht = waehleSichtbareLabels([gross, haupt, daneben], flaeche, 40);
+    expect(sicht).toContain(2);
+    expect(sicht).toContain(3);
+    expect(sicht).not.toContain(1);
+    // Reihenfolge: wichtigstes zuerst.
+    expect(sicht[0]).toBe(2);
+  });
+
+  it('zeigt höchstens maxAnzahl Schilder und blendet Schilder außerhalb der Fläche aus', () => {
+    const liste: LabelKandidat[] = [];
+    for (let i = 0; i < 80; i++) liste.push(kand(i, 20 + (i % 5) * 72, 90 + Math.floor(i / 5) * 30, 1000 - i));
+    const sicht = waehleSichtbareLabels(liste, flaeche, 10);
+    expect(sicht.length).toBe(10);
+    // Keine zwei sichtbaren Schilder überlappen (72 px Raster, Schild 80 px breit → nur jedes zweite).
+    const orte = sicht.map((i) => liste[i]);
+    for (let a = 0; a < orte.length; a++) {
+      for (let b = a + 1; b < orte.length; b++) {
+        const A = orte[a];
+        const B = orte[b];
+        const ueberlappt = A.x + A.links - 2 < B.x + B.rechts && A.x + A.rechts + 2 > B.x + B.links && Math.abs(A.y - B.y) < A.hoehe + 2;
+        expect(ueberlappt).toBe(false);
+      }
+    }
+    // Ganz oben (über der Fläche) und ganz unten wird nichts gesetzt.
+    expect(waehleSichtbareLabels([kand(0, 100, 20, 10), kand(1, 100, 800, 10)], flaeche, 10)).toEqual([]);
+  });
+
+  it('Netz: EIN Flächennetz für alle Schilder, versteckte Schilder sind degeneriert', () => {
+    const eintraege = [0, 1, 2].map(() => ({u0: 0, v0: 0, u1: 0.1, v1: 0.05, linksPx: -9, rechtsPx: 61, hoehePx: 24}));
+    const atlas: LabelAtlas = {textur: null as unknown as THREE.CanvasTexture, eintraege, anzahl: 3, entfernen(): void {}};
+    const anker = new Float32Array([0, 2.8, 0, 10, 2.8, 0, 20, 2.8, 0]);
+    const netz = erstelleLabelNetz(atlas, anker);
+    const geo = netz.mesh.geometry;
+    expect(geo.getAttribute('position').count).toBe(12);
+    expect(geo.getIndex()?.count).toBe(18);
+    expect(netz.mesh.frustumCulled).toBe(false);
+    expect((netz.mesh.material as THREE.ShaderMaterial).transparent).toBe(true);
+    expect((netz.mesh.material as THREE.ShaderMaterial).depthTest).toBe(false);
+    // Alle Schilder hängen am selben Netz (ein Zeichenaufruf).
+    expect(netz.mesh).toBeInstanceOf(THREE.Mesh);
+    // Ein Sichtbarkeitswert je Eckpunkt (4 je Stadt), sonst liest der Shader hinter dem Pufferende.
+    expect(netz.sicht.length).toBe(12);
+    expect(Array.from(netz.sicht)).toEqual(new Array(12).fill(0));
+    expect(geo.getAttribute('aSicht').count).toBe(12);
+    netz.setzeSicht(1, true);
+    expect(Array.from(netz.sicht.slice(4, 8))).toEqual([1, 1, 1, 1]);
+    expect(netz.sicht[0]).toBe(0);
+    netz.setzeSicht(9, true); // außerhalb: kein Fehler
+    netz.sichtUebertragen();
+    netz.setzeAufloesung(390, 844);
+    expect(((netz.mesh.material as THREE.ShaderMaterial).uniforms.uAufloesung.value as THREE.Vector2).x).toBe(390);
+  });
+
+  it('Atlas braucht DOM (in Node null), leere Stadtliste ist erlaubt', () => {
+    expect(erstelleLabelAtlas([{name: 'Berlin', farbe: null, capital: true}])).toBeNull();
+  });
+});

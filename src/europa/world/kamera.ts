@@ -32,8 +32,10 @@ export const KAMERA_LERP = 0.12;
 /** Schulterblick: Kamera und Blickziel 0,5 m nach rechts, Kamera 0,35 m nach oben. */
 export const SCHULTER_RECHTS = 0.5;
 export const SCHULTER_HOCH = 0.35;
-/** Mindestabstand, den die Kamera bei Hindernissen nicht unterschreitet (m). */
-export const KAMERA_MINDEST_ABSTAND = 1.2;
+/** Mindestabstand, den die Kamera zur Figur nie unterschreitet (m, v4.0: 3,2). */
+export const KAMERA_MINDEST_ABSTAND = 3.2;
+/** So hoch steigt die Kamera höchstens über das Blickziel, wenn ein Hindernis im Weg steht (m). */
+export const KAMERA_MAX_AUSWEICH_HOEHE = 14;
 
 /** Blickwinkel je Ausrichtung: Querformat 70°, Hochformat 82°. */
 export function standardFov(breite: number, hoehe: number): number {
@@ -150,9 +152,11 @@ export interface KameraHindernis {
 }
 
 /**
- * Schiebt die Kamera aus Hindernissen und unter den Boden zurück.
- * Geprüft wird die Strecke vom Blickziel zur Kamera: die Kamera wird so weit
- * zum Ziel gezogen, dass sie weder in einem Berg/Haus noch im Boden steckt.
+ * Weicht Hindernissen nach oben aus, statt dicht an die Figur zu rücken (v4.0).
+ * Die waagerechte Entfernung zum Ziel bleibt; die Kamera steigt so weit, dass die Sichtlinie
+ * vom Blickziel zur Kamera über jedem Hindernis verläuft (höchstens KAMERA_MAX_AUSWEICH_HOEHE
+ * über dem Ziel). Der Mindestabstand von 3,2 m bleibt so immer erhalten, und die Kamera
+ * steht nie im Boden.
  */
 export function begrenzeKameraPosition(
   ziel: Vektor3,
@@ -162,51 +166,32 @@ export function begrenzeKameraPosition(
   rand = 0.35,
 ): Vektor3 {
   const minBoden = (x: number, z: number): number => (bodenHoehe ? bodenHoehe(x, z) : 0) + KAMERA_MIN_HOEHE;
-  // Hindernisse, die das Blickziel selbst umschließen, werden ignoriert.
-  const aktive = hindernisse.filter((o) => {
-    const dx = ziel.x - o.x;
-    const dz = ziel.z - o.z;
-    return dx * dx + dz * dz >= (o.r + rand) * (o.r + rand);
-  });
-  const punktDrin = (o: KameraHindernis, p: Vektor3): boolean => {
-    const dx = p.x - o.x;
-    const dz = p.z - o.z;
-    return dx * dx + dz * dz < (o.r + rand) * (o.r + rand) && p.y < o.h + rand;
-  };
-  const frei = (p: Vektor3): boolean => {
-    if (p.y < minBoden(p.x, p.z)) return false;
-    for (const o of aktive) {
-      if (punktDrin(o, p)) return false;
-    }
-    return true;
-  };
-  if (!frei(position)) {
-    const nah = {x: ziel.x, y: Math.max(ziel.y, minBoden(ziel.x, ziel.z)), z: ziel.z};
-    if (frei(nah)) return nah;
-    return {x: position.x, y: Math.max(position.y, minBoden(position.x, position.z)), z: position.z};
+  const basis = Math.max(position.y, minBoden(position.x, position.z));
+  const ergebnis: Vektor3 = {x: position.x, y: basis, z: position.z};
+  const dx = ergebnis.x - ziel.x;
+  const dz = ergebnis.z - ziel.z;
+  const laenge = Math.hypot(dx, dz);
+  const ux = laenge > 1e-6 ? dx / laenge : 0;
+  const uz = laenge > 1e-6 ? dz / laenge : 1;
+  let noetig = basis;
+  for (const o of hindernisse) {
+    const r = o.r + rand;
+    const rx = o.x - ziel.x;
+    const rz = o.z - ziel.z;
+    // Steht das Blickziel im Hindernis, wird es ignoriert (die Kamera soll nicht sinnlos steigen).
+    if (Math.hypot(rx, rz) < r) continue;
+    // Lage des Hindernisses auf der waagerechten Strecke Ziel -> Kamera (0 = Ziel, 1 = Kamera).
+    const t = laenge > 1e-6 ? (rx * ux + rz * uz) / laenge : 1;
+    const s = Math.max(0, Math.min(1, t));
+    const seite = Math.hypot(rx - ux * laenge * s, rz - uz * laenge * s);
+    if (seite > r) continue;
+    if (s <= 1e-3) continue;
+    // Sichtlinie muss an dieser Stelle über dem Hindernis liegen: y(s) = ziel.y + (y - ziel.y) * s.
+    const noetigeHoehe = ziel.y + (o.h + rand - ziel.y) / s;
+    if (noetigeHoehe > noetig) noetig = noetigeHoehe;
   }
-  const bei = (t: number): Vektor3 => ({
-    x: ziel.x + (position.x - ziel.x) * t,
-    y: ziel.y + (position.y - ziel.y) * t,
-    z: ziel.z + (position.z - ziel.z) * t,
-  });
-  // Strecke vom Ziel zur Kamera prüfen: beim ersten blockierten Punkt davor haltmachen.
-  const schritte = 20;
-  for (let i = 1; i <= schritte; i++) {
-    const t = i / schritte;
-    if (frei(bei(t))) continue;
-    let unten = (i - 1) / schritte;
-    let oben = t;
-    for (let k = 0; k < 8; k++) {
-      const mitte = (unten + oben) / 2;
-      if (frei(bei(mitte))) unten = mitte;
-      else oben = mitte;
-    }
-    const ergebnis = bei(unten);
-    ergebnis.y = Math.max(ergebnis.y, minBoden(ergebnis.x, ergebnis.z));
-    return ergebnis;
-  }
-  return position;
+  ergebnis.y = Math.max(basis, Math.min(noetig, ziel.y + KAMERA_MAX_AUSWEICH_HOEHE));
+  return ergebnis;
 }
 
 /** Zieht eine Kameraposition auf den Mindestabstand zum Ziel (nur wenn sie näher liegt). */

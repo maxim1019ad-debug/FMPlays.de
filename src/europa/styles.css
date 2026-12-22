@@ -5352,3 +5352,327 @@ body {
     top: calc(6px + env(safe-area-inset-top, 0px));
   }
 }
+
+/* ==========================================================================
+   v4.0: Optik und HUD naeher ans Vorbild.
+   HUD mit hoechstens 7 Knopfen sichtbar: links 3 runde Seitenknopfe (Stadt, Militaer,
+   Wirtschaft), rechts 2 (Weltlage, Diplomatie) uber dem Sprungknopf, dazu Sprung und
+   Menue-Knopf oben rechts. Oben eine Pille (46 px), unten ein News-Ticker (30 px).
+   Farbe rgba(18, 22, 26, 0.72), KEIN backdrop-filter, sichere Raender.
+   ========================================================================== */
+
+/* Obere Pille: kurze Info, 46 px hoch, Text 15 px. */
+.ekw-pille {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top, 0px));
+  left: max(10px, env(safe-area-inset-left));
+  height: 46px;
+  max-width: calc(100% - 74px - env(safe-area-inset-left) - env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: rgba(18, 22, 26, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Menue-Knopf oben rechts: 46 x 46 px (44 bis 48), ohne backdrop-filter. */
+.ekw-menue-btn {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top, 0px));
+  right: max(10px, env(safe-area-inset-right));
+  width: 46px;
+  height: 46px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 13px;
+  background: rgba(18, 22, 26, 0.72);
+  border: 1.5px solid rgba(255, 255, 255, 0.26);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1;
+  pointer-events: auto;
+  touch-action: manipulation;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.ekw-menue-btn[aria-expanded='true'] {
+  background: rgba(34, 29, 12, 0.9);
+  border-color: #f2c94c;
+  color: #ffd700;
+}
+
+/* Aufklappbares Menue unter dem Menue-Knopf: Eintraege 48 px hoch. */
+.ekw-menue {
+  top: calc(62px + env(safe-area-inset-top, 0px));
+  right: max(10px, env(safe-area-inset-right));
+  max-height: calc(100% - 78px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px));
+  background: rgba(18, 22, 26, 0.92);
+}
+
+/* Seitenknopfe: rund, 48 px (quer 44 px), Abstand 10 px (quer 8 px). */
+.ekw-seiten {
+  position: absolute;
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 10px;
+  pointer-events: none;
+}
+
+.ekw-seiten--links {
+  left: max(10px, env(safe-area-inset-left));
+  bottom: max(48px, calc(14px + env(safe-area-inset-bottom, 0px) + 30px));
+}
+
+.ekw-seiten--rechts {
+  right: max(14px, env(safe-area-inset-right));
+  /* Uber dem Sprungknopf: 12 + 68 + 12 = 92 px. */
+  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+}
+
+.ekw-seite {
+  width: 48px;
+  height: 48px;
+  padding: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(18, 22, 26, 0.72);
+  border: 1.5px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.08;
+  text-align: center;
+  overflow: hidden;
+  pointer-events: auto;
+  touch-action: manipulation;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.ekw-seite:active {
+  background: rgba(18, 22, 26, 0.9);
+  border-color: rgba(242, 201, 76, 0.8);
+}
+
+.ekw-seite:focus-visible {
+  outline: 3px solid var(--ek-gold);
+  outline-offset: 2px;
+}
+
+/* In der Kartenansicht gibt es keinen Sprungknopf: rechte Knopfe ruecken nach unten. */
+.ek-walk--karte .ekw-seiten--rechts {
+  bottom: max(48px, calc(14px + env(safe-area-inset-bottom, 0px) + 30px));
+}
+
+/* News-Ticker unten: 30 px hoch, Text 13 px, einzeilig. */
+.ekw-ticker {
+  position: absolute;
+  left: max(8px, env(safe-area-inset-left));
+  right: max(8px, env(safe-area-inset-right));
+  bottom: max(8px, calc(6px + env(safe-area-inset-bottom, 0px)));
+  height: 30px;
+  display: flex;
+  align-items: center;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: rgba(18, 22, 26, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #f2f6fb;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Im Lauf-Modus endet der Ticker vor dem Sprungknopf, damit kein Text unter dem Knopf liegt. */
+.ek-walk:not(.ek-walk--karte) .ekw-ticker {
+  right: max(92px, calc(84px + env(safe-area-inset-right, 0px)));
+}
+
+/* Das alte Info-Element (v3.9) gibt es nicht mehr; die Pille tritt an seine Stelle. */
+.ekw-info {
+  display: none;
+}
+
+/* Kleines Stadtpanel im Lauf-Modus: 240 x etwa 150 px, nicht modal, kein Schleier. */
+.ekw-stadt {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 8;
+  width: 240px;
+  max-width: calc(100vw - 16px);
+  max-height: 170px;
+  padding: 10px 12px;
+  box-sizing: border-box;
+  overflow: hidden;
+  border-radius: 14px;
+  border: 1.5px solid rgba(255, 255, 255, 0.24);
+  background: rgba(18, 22, 26, 0.9);
+  color: #ffffff;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.38);
+  font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif;
+  pointer-events: auto;
+  touch-action: manipulation;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.ekw-stadt[hidden] {
+  display: none;
+}
+
+.ekw-stadt-kopf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+}
+
+.ekw-stadt-name {
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ekw-stadt-zu {
+  position: relative;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(255, 255, 255, 0.08);
+  color: #ffffff;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ekw-stadt-zu::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+}
+
+.ekw-stadt-text {
+  margin: 2px 0 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  color: #dbe4f0;
+}
+
+.ekw-stadt-zeile {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ekw-stadt-details {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(242, 201, 76, 0.6);
+  background: rgba(242, 201, 76, 0.16);
+  color: #ffe9b0;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Kartenansicht: Kamera fest, Ziehen und Zoomen per Finger. */
+.ek-map--walk .ek-walk--karte,
+.ek-walk--karte canvas {
+  cursor: grab;
+}
+
+/* Im Querformat: Knopfe 44 px, Abstand 8 px, Pille 44 px, Menue-Knopf 44 px. */
+@media (orientation: landscape) {
+  .ekw-pille {
+    height: 44px;
+    font-size: 14px;
+    padding: 0 14px;
+  }
+
+  .ekw-menue-btn {
+    width: 44px;
+    height: 44px;
+    font-size: 18px;
+  }
+
+  .ekw-menue {
+    top: calc(58px + env(safe-area-inset-top, 0px));
+  }
+
+  .ekw-seiten {
+    gap: 8px;
+  }
+
+  .ekw-seite {
+    width: 44px;
+    height: 44px;
+    font-size: 8.5px;
+  }
+
+  .ekw-seiten--links {
+    bottom: max(44px, calc(10px + env(safe-area-inset-bottom, 0px) + 30px));
+  }
+
+  .ekw-seiten--rechts {
+    bottom: calc(84px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .ek-walk--karte .ekw-seiten--rechts {
+    bottom: max(44px, calc(10px + env(safe-area-inset-bottom, 0px) + 30px));
+  }
+
+  .ekw-ticker {
+    height: 28px;
+    font-size: 12px;
+  }
+}

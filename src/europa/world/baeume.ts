@@ -2,9 +2,9 @@
 // Reine Rechenfunktionen (ohne DOM): rund um Städte, an Küsten und in losen Gruppen,
 // immer auf Land und mit mindestens 4 m Abstand zu Städten.
 
-/** Zielanzahl Bäume: Handy 1500, PC 1700 (vorher 1000 bzw. 1300). */
-export const BAEUME_MOBIL = 1500;
-export const BAEUME_PC = 1700;
+/** Zielanzahl Bäume: Handy 900, PC 1400 (Spec v4.0: 500 bis 1500). */
+export const BAEUME_MOBIL = 900;
+export const BAEUME_PC = 1400;
 
 /** Bäume je Stadt im Ring um die Stadt (4,6 bis 9,4 m Abstand). */
 export const BAEUME_JE_STADT = 3;

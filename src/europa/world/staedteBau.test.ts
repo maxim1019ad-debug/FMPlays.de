@@ -14,6 +14,7 @@ import {
   turmHoehe,
   type StadtBauteil,
 } from './staedteBau.ts';
+import {EUROPA_MAP} from '../lib/mapData.ts';
 import {landFarbe} from './welt.ts';
 
 test('Städte: Häuserzahl wächst mit der Stufe von Dorf bis Großstadt', () => {
@@ -53,11 +54,28 @@ test('Städte: Hauptstadt hat hohen Turm und Fahne in Landesfarbe', () => {
   const hoechstes = Math.max(...teile.filter((t) => t.art === 'koerper').map((t: StadtBauteil) => t.y + t.h));
   assert.ok(hoechstes >= HAUPTSTADT_TURM_HOEHE);
 
-  const normal = {...hauptstadt, id: 'n1', capital: false, stufe: 4};
+  const normal = {...hauptstadt, id: 'n1', capital: false, stufe: 4, einwohner: 50_000};
   assert.equal(stadtBauteile(normal).filter((t) => t.art === 'fahne').length, 0);
   assert.equal(hauptstadtFlagge('FR'), landFarbe('FR'));
   assert.ok(turmAnzahl(10) > turmAnzahl(5));
   assert.equal(turmAnzahl(1), 0);
+});
+
+test('Städte v4.0: große Städte bekommen eine Fahne in Landesfarbe (Einwohnerzahl der Karte)', () => {
+  const gross = {id: 'g1', name: 'Grossort', lat: 50, lon: 10, einwohner: 3_000_000, landId: 'FR', farbe: null, stufe: 8, capital: false};
+  const klein = {...gross, id: 'g2', stufe: 7, einwohner: 200_000};
+  const grossFahnen = stadtBauteile(gross).filter((t) => t.art === 'fahne');
+  assert.equal(grossFahnen.length, 1);
+  assert.equal(grossFahnen[0].farbe, landFarbe('FR'));
+  assert.equal(stadtBauteile(klein).filter((t) => t.art === 'fahne').length, 0);
+  // Die Bevölkerungszahl im Spielstand wächst; für die Flagge zählt die feste Einwohnerzahl der Karte.
+  const mitSpielstand = {...gross, stufe: 1, einwohner: 9_000_000};
+  assert.equal(stadtBauteile(mitSpielstand, false, 200_000).filter((t) => t.art === 'fahne').length, 0);
+  assert.equal(stadtBauteile(mitSpielstand, false, 2_000_000).filter((t) => t.art === 'fahne').length, 1);
+  // Flaggen gesamt: alle Hauptstädte plus große Städte (Stufe aus der Einwohnerzahl 8 oder mehr) = 50 bis 150.
+  const alle = EUROPA_MAP.cities;
+  const anzahl = alle.filter((c) => c.capital || stadtStufe({einwohner: c.pop}) >= 8).length;
+  assert.ok(anzahl >= 50 && anzahl <= 150, `Flaggen: ${anzahl}`);
 });
 
 test('Städte: Fahne wellt leicht und bleibt billig (wenige Eckpunkte)', () => {

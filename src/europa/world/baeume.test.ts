@@ -15,9 +15,11 @@ function rng(seed: number): () => number {
   };
 }
 
-test('Bäume: Zielmenge 1400 bis 1800, Handy 1500 und PC 1700', () => {
-  assert.ok(BAEUME_MOBIL >= 1400 && BAEUME_MOBIL <= 1800);
-  assert.ok(BAEUME_PC >= 1400 && BAEUME_PC <= 1800);
+test('Bäume: Zielmenge 500 bis 1500 (Spec v4.0), Handy 900 und PC 1400', () => {
+  assert.ok(BAEUME_MOBIL >= 500 && BAEUME_MOBIL <= 1500);
+  assert.ok(BAEUME_PC >= 500 && BAEUME_PC <= 1500);
+  assert.equal(BAEUME_MOBIL, 900);
+  assert.equal(BAEUME_PC, 1400);
   assert.ok(BAEUME_MOBIL < BAEUME_PC);
 });
 

@@ -112,7 +112,7 @@ import {
   formatNumber,
   unitBuildOffers,
 } from './game/uiModel';
-import {baueStaedteAnzeige, laufweltLandId, startStadtFuerLaufwelt} from './game/laufweltModel';
+import {baueStaedteAnzeige, laufweltLandId, startStadtFuerLaufwelt, truppenAnzahl} from './game/laufweltModel';
 import {armeLage, bauLage, type BauauftragAnzeige} from './game/panelModel';
 import {militaerLage} from './game/militaer';
 import {
@@ -135,7 +135,16 @@ import {
   wirtschaftLage,
 } from './wirtschaft';
 import {starteLaufwelt, type Laufwelt} from './world/index';
-import {erstelleWalkHud, walkInfoText, type WalkHud, type WalkMenueZiel} from './world/walkHud';
+import {
+  erstelleWalkHud,
+  erstelleWalkStadtPanel,
+  walkInfoText,
+  type WalkHud,
+  type WalkMenueZiel,
+  type WalkStadtInhalt,
+  type WalkStadtPanel,
+} from './world/walkHud';
+import {begrenzeKartenZoom, kartenSichtGroesse} from './world/kartenansicht';
 import {erstelleBewegungsEbene, type BewegungsEbene} from './world/bewegungen3d';
 import {landPaletteFarbe} from './world/welt';
 import {LAND_TREFFER_RADIUS_MAUS, LAND_TREFFER_RADIUS_TOUCH} from './world/landtreffer';
@@ -567,6 +576,10 @@ const friedensRegler: Record<string, number> = {};
 let walkMode = false;
 /** HUD des 3D-Lauf-Modus (Menü-Knopf, Infozeile, aufklappbares Menü). */
 let walkHud: WalkHud | null = null;
+/** Kleines Stadtpanel im Lauf-Modus (nur bei echtem Tipp, nicht modal, immer nur eines offen). */
+let walkStadtPanel: WalkStadtPanel | null = null;
+/** Stadt, die im kleinen Panel steht. */
+let walkStadtId: string | null = null;
 /** Land, dessen 3D-Welt gerade läuft (für die Infozeile in der freien Karte). */
 let walkLandId = '';
 interface WalkSession {
@@ -1748,6 +1761,8 @@ function updateNews(): void {
   }
   newsBar.classList.toggle('is-hoch', hoch);
   if (newsText.textContent !== text) newsText.textContent = text;
+  // News-Ticker im Lauf-HUD (v4.0) zeigt dieselbe Meldung.
+  if (walkHud) walkHud.setzeTicker(text);
 }
 
 // --- Aktionen ----------------------------------------------------------------
@@ -1872,6 +1887,7 @@ function syncWalkUi(): void {
 /** Kurze Infozeile im Lauf-HUD aktualisieren (Land, Tag, Geld). */
 function syncWalkHudInfo(): void {
   if (!walkHud || !walkMode) return;
+  walkHud.setzeTicker(newsText.textContent ?? '');
   if (mode === 'game' && state && humanNationId) {
     const nation = state.nations[humanNationId];
     walkHud.setzeInfo(walkInfoText({spiel: true, land: nation?.name ?? '', tag: state.tick + 1, geld: nation?.money ?? 0}));
@@ -1881,23 +1897,91 @@ function syncWalkHudInfo(): void {
   }
 }
 
-/** Menü im Lauf-HUD: Eintrag ausführen (Panels, Stadt, Pause, zurück zur Karte). */
+/** Kartenansicht "Karte" an- oder ausschalten (ganze Karte von oben, ohne Figur, feste Kamera). */
+function setzeKartenmodus(an: boolean): void {
+  const session = walkSession;
+  if (!session) return;
+  session.laufwelt.setzeAnsicht(an);
+  walkHost.classList.toggle('ek-walk--karte', an);
+  walkHud?.setzeKartenModus(an);
+  walkHud?.setzeOffen(false);
+  walkStadtPanel?.verstecke();
+  if (an) {
+    if (landAktion) schliesseLandAktion();
+    if (selectedCityId) selectCity(null);
+  }
+}
+
+/** Kurze Inhalte für das kleine Stadtpanel (Name, Land/Stufe, Einwohner, Truppen). */
+function walkStadtInhalt(id: string): WalkStadtInhalt {
+  const stadt = cityById.get(id);
+  const gameCity = mode === 'game' && state ? state.cities[id] : undefined;
+  const land = getCountry(mapData, stadt?.country ?? '')?.name ?? '';
+  const zeilen: string[] = [];
+  const stufe = gameCity?.level;
+  zeilen.push(stufe !== undefined ? `${land} · Stufe ${stufe}` : land);
+  const einwohner = gameCity && gameCity.population > 0 ? gameCity.population : stadt?.pop ?? 0;
+  zeilen.push(`Einwohner: ${Math.round(einwohner).toLocaleString('de-DE')}`);
+  if (mode === 'game' && state) {
+    zeilen.push(gameCity ? `Truppen: ${truppenAnzahl(gameCity.units)}` : 'Nicht im Spiel');
+  } else {
+    zeilen.push(stadt?.capital ? 'Hauptstadt' : 'Stadt');
+  }
+  return {
+    name: gameCity?.name || stadt?.name || 'Stadt',
+    zeilen,
+    farbe: gameCity ? nationColors[gameCity.ownerId] ?? null : null,
+  };
+}
+
+/** Kleines Stadtpanel an der Stadt zeigen (in der Kartenansicht wird vorher dorthin geschoben). */
+function zeigeWalkStadt(id: string): void {
+  const session = walkSession;
+  if (!session || !walkStadtPanel) return;
+  const stadt = cityById.get(id);
+  if (!stadt) return;
+  walkStadtId = id;
+  if (session.laufwelt.ansichtAktiv()) session.laufwelt.springeZu(stadt.lat, stadt.lon);
+  const versuch = (): boolean => {
+    const rect = walkHost.getBoundingClientRect();
+    const punkt = session.staedte.bildschirmPunkt(id, rect.width, rect.height);
+    if (!punkt || !walkStadtPanel) return false;
+    walkStadtPanel.zeige(walkStadtInhalt(id), punkt, {w: rect.width, h: rect.height});
+    return true;
+  };
+  if (!versuch()) requestAnimationFrame(() => versuch());
+}
+
+/** Menü und Seitenknöpfe im Lauf-HUD: Eintrag ausführen. */
 function walkMenueAktion(ziel: WalkMenueZiel): void {
   if (ziel === 'karte') {
+    // Umschalten zwischen Laufen und Kartenansicht "Karte" (ganze Karte von oben).
+    const session = walkSession;
+    if (session) setzeKartenmodus(!session.laufwelt.ansichtAktiv());
+    return;
+  }
+  if (ziel === 'strategiekarte') {
     leaveWalk();
     return;
   }
-  if (mode !== 'game' || !state) return;
   if (ziel === 'pause') {
     togglePause();
     return;
   }
-  if (ziel === 'stadt') {
-    const cap = (humanNationId ? state.nations[humanNationId]?.capitalCityId : null) ?? capitalCityByCountry.get(humanNationId ?? '') ?? null;
-    if (cap) selectCity(cap);
+  if (ziel === 'folgen') {
+    if (mode === 'game' && state) openOverlay('ereignisse');
     return;
   }
-  openOverlay(ziel === 'folgen' ? 'ereignisse' : ziel);
+  if (ziel === 'stadt') {
+    const eigen = mode === 'game' && state && humanNationId ? state.nations[humanNationId]?.capitalCityId ?? null : null;
+    const cap = eigen ?? capitalCityByCountry.get(mode === 'game' ? humanNationId ?? '' : walkLandId) ?? null;
+    if (cap) zeigeWalkStadt(cap);
+    return;
+  }
+  if (ziel === 'armee' || ziel === 'wirtschaft' || ziel === 'weltlage' || ziel === 'diplomatie' || ziel === 'einstellungen') {
+    openOverlay(ziel);
+    return;
+  }
 }
 
 /** Bewegungen in der 3D-Welt aktualisieren (flache Streifen knapp ueber dem Boden). */
@@ -1918,13 +2002,28 @@ function syncWalkStaedte(): void {
 /** Antippen einer Plattform oder Stadt in der 3D-Welt: kurzer Tipp (kein Ziehen, kein Joystick).
  *  Stadt -> Stadtpanel, eigene Plattform -> eigene Stadt, fremde Plattform -> kleines Aktionsmenü. */
 function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
-  let start: {id: number; x: number; y: number; touch: boolean; menueOffen: boolean; stadtOffen: boolean} | null = null;
-  const toleranz = (touch: boolean): number => (touch ? 16 : 12);
+  let start: {id: number; x: number; y: number; touch: boolean; menueOffen: boolean; stadtOffen: boolean; kleinOffen: boolean} | null = null;
+  // Echter Tipp nur unter 10 px Bewegung (Spec v4.0); sonst war es Ziehen für Kamera oder Karte.
+  const toleranz = (): number => 10;
+  // Nach dem Loslassen schickt der Browser gleich einen Klick an denselben Punkt. Weil dort
+  // gerade das neue Stadtpanel oder Länder-Menü erscheint, würde der Klick den Knopf treffen,
+  // der nun unter dem Finger liegt (z. B. „Krieg erklären“). Diesen einen Klick schlucken.
+  const klickSchlucken = (e: MouseEvent): void => {
+    const ziel = e.target;
+    if (ziel instanceof Element && ziel.closest('.ek-land-aktion, .ekw-stadt')) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
+  };
+  const klickBaldSchlucken = (): void => {
+    window.addEventListener('click', klickSchlucken, true);
+    window.setTimeout(() => window.removeEventListener('click', klickSchlucken, true), 400);
+  };
   const onDown = (e: PointerEvent): void => {
     if (start) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const ziel = e.target as Element | null;
-    if (ziel?.closest?.('[data-ekw], button, .ek-rail, .ek-topbar, .ek-info, .ek-sheet, .ek-land-aktion')) return;
+    if (ziel?.closest?.('[data-ekw], button, [data-ek-ui], .ek-rail, .ek-topbar, .ek-info, .ek-sheet, .ek-land-aktion')) return;
     start = {
       id: e.pointerId,
       x: e.clientX,
@@ -1932,22 +2031,23 @@ function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
       touch: e.pointerType !== 'mouse',
       menueOffen: Boolean(landAktion),
       stadtOffen: Boolean(selectedCityId),
+      kleinOffen: Boolean(walkStadtPanel?.istOffen()),
     };
   };
   const onMove = (e: PointerEvent): void => {
     if (!start || start.id !== e.pointerId) return;
-    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > toleranz(start.touch)) start = null;
+    if (Math.hypot(e.clientX - start.x, e.clientY - start.y) > toleranz()) start = null;
   };
   const onUp = (e: PointerEvent): void => {
     if (!start || start.id !== e.pointerId) return;
     const s = start;
     start = null;
     if (e.type !== 'pointerup') return;
-    if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > toleranz(s.touch)) return;
+    if (Math.hypot(e.clientX - s.x, e.clientY - s.y) > toleranz()) return;
     const rect = walkHost.getBoundingClientRect();
     const lx = e.clientX - rect.left;
     const ly = e.clientY - rect.top;
-    // Offenes Panel: dieser Tipp daneben schließt nur und öffnet nichts Neues.
+    // Offenes Panel: dieser Tipp daneben schließt nur und wird geschluckt (kein Sofort-Angriff).
     if (s.menueOffen) {
       schliesseLandAktion();
       return;
@@ -1956,14 +2056,23 @@ function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
       selectCity(null);
       return;
     }
+    if (s.kleinOffen) {
+      walkStadtPanel?.verstecke();
+      return;
+    }
+    // Stadt nur innerhalb von 44 px um den weißen Punkt (sonst gilt das Land).
     const treffer = staedte.treffer(lx, ly, rect.width, rect.height, laufwelt.kamera);
     if (treffer) {
-      selectCity(treffer);
+      zeigeWalkStadt(treffer);
+      klickBaldSchlucken();
       return;
     }
     // Länder-Plattform antippen; am Handy großzügig um den Finger herum.
     const landId = laufwelt.landUnter(lx, ly, rect.width, rect.height, s.touch ? LAND_TREFFER_RADIUS_TOUCH : LAND_TREFFER_RADIUS_MAUS);
-    if (landId) waehleLandPlattform(landId);
+    if (landId) {
+      waehleLandPlattform(landId);
+      klickBaldSchlucken();
+    }
   };
   const onCancel = (e: PointerEvent): void => {
     if (start && start.id === e.pointerId) start = null;
@@ -1977,6 +2086,61 @@ function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
     walkHost.removeEventListener('pointermove', onMove);
     walkHost.removeEventListener('pointerup', onUp);
     walkHost.removeEventListener('pointercancel', onCancel);
+  };
+}
+
+/** Kartenansicht "Karte": Ziehen mit einem Finger, Zoomen mit zwei Fingern (nur Pan und Zoom). */
+function bindeKartenBedienung(laufwelt: Laufwelt): () => void {
+  const zeiger = new Map<number, {x: number; y: number}>();
+  let zug: {mx: number; mz: number; px: number; py: number} | null = null;
+  let griff = 0;
+  const abstand = (): number => {
+    const p = [...zeiger.values()];
+    return p.length >= 2 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0;
+  };
+  const onDown = (e: PointerEvent): void => {
+    if (!laufwelt.ansichtAktiv()) return;
+    const ziel = e.target as Element | null;
+    if (ziel?.closest?.('button, a, [data-ek-ui], .ekw-stadt, .ekw-hud')) return;
+    zeiger.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    if (zeiger.size === 1) {
+      const mitte = laufwelt.kartenMitte();
+      zug = {mx: mitte.x, mz: mitte.z, px: e.clientX, py: e.clientY};
+    } else if (zeiger.size === 2) {
+      griff = abstand();
+      zug = null;
+    }
+  };
+  const onMove = (e: PointerEvent): void => {
+    if (!laufwelt.ansichtAktiv() || !zeiger.has(e.pointerId)) return;
+    zeiger.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    if (zeiger.size >= 2) {
+      const jetzt = abstand();
+      if (griff > 0 && jetzt > 0) laufwelt.setzeKartenZoom(begrenzeKartenZoom(laufwelt.kartenZoom() * (jetzt / griff)));
+      griff = jetzt;
+      return;
+    }
+    if (zeiger.size === 1 && zug) {
+      const rect = walkHost.getBoundingClientRect();
+      const sicht = kartenSichtGroesse(rect.width, rect.height, laufwelt.kamera.position.y);
+      const mpp = sicht.tiefe / Math.max(1, rect.height);
+      laufwelt.setzeKartenMitte(zug.mx - (e.clientX - zug.px) * mpp, zug.mz - (e.clientY - zug.py) * mpp);
+    }
+  };
+  const onUp = (e: PointerEvent): void => {
+    zeiger.delete(e.pointerId);
+    if (zeiger.size < 2) griff = 0;
+    if (zeiger.size === 0) zug = null;
+  };
+  walkHost.addEventListener('pointerdown', onDown);
+  walkHost.addEventListener('pointermove', onMove);
+  walkHost.addEventListener('pointerup', onUp);
+  walkHost.addEventListener('pointercancel', onUp);
+  return () => {
+    walkHost.removeEventListener('pointerdown', onDown);
+    walkHost.removeEventListener('pointermove', onMove);
+    walkHost.removeEventListener('pointerup', onUp);
+    walkHost.removeEventListener('pointercancel', onUp);
   };
 }
 
@@ -2004,12 +2168,19 @@ function waehleLandPlattform(landId: string): void {
   if (mode !== 'game' || !state || !humanNationId) {
     // Freie Karte ohne Spielstand: Hauptstadt des angetippten Landes zeigen.
     const cap = capitalCityByCountry.get(landId);
-    if (cap) selectCity(cap);
+    if (cap) {
+      if (walkMode) zeigeWalkStadt(cap);
+      else selectCity(cap);
+    }
     return;
   }
   if (landId === humanNationId) {
     const cap = state.nations[humanNationId]?.capitalCityId ?? capitalCityByCountry.get(landId) ?? null;
-    if (cap) selectCity(cap);
+    if (cap) {
+      // Im Lauf-Modus nur das kleine Stadtpanel (nicht modal), sonst das große Stadtpanel.
+      if (walkMode) zeigeWalkStadt(cap);
+      else selectCity(cap);
+    }
     return;
   }
   oeffneLandAktion(landId);
@@ -2192,8 +2363,11 @@ function beendeLaufwelt(): void {
   walkSession = null;
   walkMode = false;
   schliesseLandAktion();
-  walkHud?.entferne();
+  walkHud?.entfernen();
   walkHud = null;
+  walkStadtPanel?.entfernen();
+  walkStadtPanel = null;
+  walkStadtId = null;
   if (session) {
     session.tapAufraeumen();
     session.staedte.entfernen();
@@ -2248,11 +2422,38 @@ async function enterWalk(): Promise<void> {
       ziele: laufwelt.ziele,
       container: walkHost,
       avatarPosition: () => laufwelt.avatarPosition(),
+      kartenAktiv: () => laufwelt.ansichtAktiv(),
+      kartenZoom: () => laufwelt.kartenZoom(),
+      groesse: () => {
+        const r = walkHost.getBoundingClientRect();
+        return {w: Math.max(1, r.width), h: Math.max(1, r.height)};
+      },
     });
     const bewegungen = erstelleBewegungsEbene();
     laufwelt.ziele[0]?.add(bewegungen.gruppe);
-    walkSession = {laufwelt, staedte, bewegungen, tapAufraeumen: bindeWalkTipp(laufwelt, staedte)};
-    // Lauf-HUD: Infozeile, Menü-Knopf oben rechts, aufklappbares Menü (höchstens 5 Elemente).
+    const tippAufraeumen = bindeWalkTipp(laufwelt, staedte);
+    const kartenAufraeumen = bindeKartenBedienung(laufwelt);
+    walkSession = {
+      laufwelt,
+      staedte,
+      bewegungen,
+      tapAufraeumen: () => {
+        tippAufraeumen();
+        kartenAufraeumen();
+      },
+    };
+    // Kleines Stadtpanel im Lauf-Modus: Details öffnet die große Stadtkarte (selectCity).
+    walkStadtPanel = erstelleWalkStadtPanel({
+      container: walkHost,
+      onDetails: () => {
+        const id = walkStadtId;
+        walkStadtPanel?.verstecke();
+        if (id) selectCity(id);
+      },
+      onSchliessen: () => walkStadtPanel?.verstecke(),
+    });
+    // Lauf-HUD (v4.0): obere Pille, News-Ticker, links 3 und rechts 2 runde Seitenknöpfe,
+    // Sprungknopf (eingabe.ts) und Menü-Knopf oben rechts = höchstens 7 Knöpfe sichtbar.
     walkHud = erstelleWalkHud({
       container: walkHost,
       spielAktiv: mode === 'game',
@@ -2260,11 +2461,12 @@ async function enterWalk(): Promise<void> {
       onZiel: walkMenueAktion,
       onSchulter: (an) => laufwelt.setzeSchulter(an),
     });
-    // Kleine Prüf-Schnittstelle für den Browser-Test (Position, Kamera, Plattform-Treffer, Figurgröße).
+    // Kleine Prüf-Schnittstelle für den Browser-Test (Position, Kamera, Treffer, Figur, Karte, Statistik).
     (window as unknown as Record<string, unknown>).__ekLaufwelt = {
       avatar: () => laufwelt.avatarPosition(),
       position: () => laufwelt.aktuellePosition(),
       kamera: laufwelt.kamera,
+      szene: laufwelt.ziele[0],
       figurImBild: () => laufwelt.figurImBild(),
       schulter: (an?: boolean) => {
         if (typeof an === 'boolean') laufwelt.setzeSchulter(an);
@@ -2275,6 +2477,27 @@ async function enterWalk(): Promise<void> {
         return laufwelt.landUnter(x - rect.left, y - rect.top, rect.width, rect.height, radius);
       },
       springeZu: (lat: number, lon: number) => laufwelt.springeZu(lat, lon),
+      ansicht: (an?: boolean) => {
+        if (typeof an === 'boolean') setzeKartenmodus(an);
+        return laufwelt.ansichtAktiv();
+      },
+      kartenZoom: (z?: number) => {
+        if (typeof z === 'number') laufwelt.setzeKartenZoom(z);
+        return laufwelt.kartenZoom();
+      },
+      kartenMitte: () => laufwelt.kartenMitte(),
+      setzeKartenMitte: (x: number, z: number) => laufwelt.setzeKartenMitte(x, z),
+      statistik: () => laufwelt.statistik(),
+      schilder: () => staedte.sichtbareSchilder(),
+      treffer: (x: number, y: number) => {
+        const rect = walkHost.getBoundingClientRect();
+        return staedte.treffer(x - rect.left, y - rect.top, rect.width, rect.height, laufwelt.kamera);
+      },
+      stadtPunkt: (id: string) => {
+        const rect = walkHost.getBoundingClientRect();
+        return staedte.bildschirmPunkt(id, rect.width, rect.height);
+      },
+      panel: () => (walkStadtPanel?.istOffen() ? {offen: true, stadt: walkStadtId, text: walkStadtPanel.el.textContent ?? ''} : {offen: false, stadt: null, text: ''}),
     };
     syncWalkBewegungen();
   } catch (error) {

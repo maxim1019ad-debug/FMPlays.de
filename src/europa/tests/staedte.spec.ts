@@ -13,6 +13,7 @@ import {
   punktAufBildschirm,
   scheibchenDurchmesser,
   schildWeltHoehe,
+  staedteAnkerHoehe,
   staedteAusKarte,
   staedteTreffer,
   weltZuLonLat,
@@ -120,65 +121,67 @@ describe('Scheibchen und Schilder', () => {
   });
 });
 
-describe('Städte antipen (staedteTreffer)', () => {
+describe('Städte antipen (staedteTreffer, v4.0)', () => {
   const cam = kameraAuf([0, 28, 45], [0, 0, 0]);
-
-  it('trifft eine Stadt genau auf dem Scheibchen und auf dem Schild', () => {
-    const s = stadt();
+  const anker = (s: StadtAnzeige) => {
     const pos = lonLatZuWelt(s.lon, s.lat);
-    const scheibe = punktAufBildschirm({x: pos.x, y: SCHEIBCHEN_Y, z: pos.z}, cam, BREITE, HOEHE);
-    const schild = punktAufBildschirm({x: pos.x, y: SCHILD_HOEHE, z: pos.z}, cam, BREITE, HOEHE);
-    expect(scheibe.sichtbar).toBe(true);
-    expect(schild.sichtbar).toBe(true);
-    expect(staedteTreffer([s], scheibe.x, scheibe.y, BREITE, HOEHE, cam)).toBe(s.id);
-    expect(staedteTreffer([s], schild.x, schild.y, BREITE, HOEHE, cam)).toBe(s.id);
+    return {x: pos.x, y: staedteAnkerHoehe(s, false), z: pos.z};
+  };
+
+  it('trifft genau auf dem weißen Punkt (Anker), nicht auf dem Boden-Scheibchen', () => {
+    const s = stadt();
+    const a = punktAufBildschirm(anker(s), cam, BREITE, HOEHE);
+    expect(a.sichtbar).toBe(true);
+    expect(staedteTreffer([s], a.x, a.y, BREITE, HOEHE, cam)).toBe(s.id);
+    const pos = lonLatZuWelt(s.lon, s.lat);
+    const boden = punktAufBildschirm({x: pos.x, y: SCHEIBCHEN_Y, z: pos.z}, cam, BREITE, HOEHE);
+    // Der Bodenpunkt liegt deutlich unter dem weißen Punkt (mehr als 22 px): dort gilt das Land.
+    expect(Math.hypot(boden.x - a.x, boden.y - a.y)).toBeGreaterThan(TREFFER_RADIUS_PX);
+    expect(staedteTreffer([s], boden.x, boden.y, BREITE, HOEHE, cam)).toBeNull();
   });
 
-  it('hat mindestens 44 px Trefferfläche (Radius 22 px) auch bei der kleinsten Stadt', () => {
+  it('Trefferfläche: 22 px Radius (44 px) um den Punkt, auch bei der kleinsten Stadt', () => {
     expect(TREFFER_RADIUS_PX).toBe(22);
     const s = stadt({einwohner: 832});
-    const pos = lonLatZuWelt(s.lon, s.lat);
-    const p = punktAufBildschirm({x: pos.x, y: SCHEIBCHEN_Y, z: pos.z}, cam, BREITE, HOEHE);
-    // 21 px seitlich: noch in der 44-px-Fläche.
-    expect(staedteTreffer([s], p.x + 21, p.y, BREITE, HOEHE, cam)).toBe(s.id);
-    expect(staedteTreffer([s], p.x - 21, p.y, BREITE, HOEHE, cam)).toBe(s.id);
-    // 40 px seitlich und leicht darunter: außerhalb.
-    expect(staedteTreffer([s], p.x + 40, p.y + 30, BREITE, HOEHE, cam)).toBeNull();
+    const a = punktAufBildschirm(anker(s), cam, BREITE, HOEHE);
+    expect(staedteTreffer([s], a.x + 21, a.y, BREITE, HOEHE, cam)).toBe(s.id);
+    expect(staedteTreffer([s], a.x - 21, a.y, BREITE, HOEHE, cam)).toBe(s.id);
+    expect(staedteTreffer([s], a.x, a.y + 21, BREITE, HOEHE, cam)).toBe(s.id);
+    // Außerhalb von 44 px gilt das Land.
+    expect(staedteTreffer([s], a.x + 24, a.y, BREITE, HOEHE, cam)).toBeNull();
+    expect(staedteTreffer([s], a.x - 24, a.y, BREITE, HOEHE, cam)).toBeNull();
+    expect(staedteTreffer([s], a.x, a.y - 24, BREITE, HOEHE, cam)).toBeNull();
   });
 
   it('trifft die nächstgelegene Stadt', () => {
     const a = stadt({id: 'a', lon: 10, lat: 50});
     const b = stadt({id: 'b', lon: 10.4, lat: 50});
-    const pa = lonLatZuWelt(a.lon, a.lat);
-    const pb = lonLatZuWelt(b.lon, b.lat);
-    const sa = punktAufBildschirm({x: pa.x, y: SCHEIBCHEN_Y, z: pa.z}, cam, BREITE, HOEHE);
-    const sb = punktAufBildschirm({x: pb.x, y: SCHEIBCHEN_Y, z: pb.z}, cam, BREITE, HOEHE);
-    // Beide Städte liegen nahe beieinander; der Punkt näher an A trifft A.
+    const sa = punktAufBildschirm(anker(a), cam, BREITE, HOEHE);
+    const sb = punktAufBildschirm(anker(b), cam, BREITE, HOEHE);
     expect(staedteTreffer([a, b], sa.x, sa.y, BREITE, HOEHE, cam)).toBe('a');
     expect(staedteTreffer([a, b], sb.x, sb.y, BREITE, HOEHE, cam)).toBe('b');
   });
 
-  it('trifft keine Stadt, wenn der Punkt weit weg, hinter der Kamera oder die Kamera weggeschaut ist', () => {
+  it('trifft keine Stadt weit weg, hinter der Kamera oder bei Breite 0', () => {
     const s = stadt();
     expect(staedteTreffer([s], 5, 5, BREITE, HOEHE, cam)).toBeNull();
     expect(staedteTreffer([], 200, 400, BREITE, HOEHE, cam)).toBeNull();
     expect(staedteTreffer([s], 200, 400, 0, HOEHE, cam)).toBeNull();
-
     // Kamera schaut in die entgegengesetzte Richtung: nichts sichtbar.
     const zurueck = kameraAuf([0, 28, 45], [0, 28, 200]);
-    const pos = lonLatZuWelt(s.lon, s.lat);
-    const p = punktAufBildschirm({x: pos.x, y: SCHEIBCHEN_Y, z: pos.z}, zurueck, BREITE, HOEHE);
+    const p = punktAufBildschirm(anker(s), zurueck, BREITE, HOEHE);
     expect(p.sichtbar).toBe(false);
     expect(staedteTreffer([s], 200, 400, BREITE, HOEHE, zurueck)).toBeNull();
   });
 
-  it('funktioniert auch aus der Nähe (scheibchengroße Trefferfläche wächst mit)', () => {
+  it('auch aus der Nähe bleibt die Fläche 44 px um den Punkt (kein Mitwachsen)', () => {
     const s = stadt({lon: 0, lat: 0, einwohner: 15_000_000});
     const pos = lonLatZuWelt(s.lon, s.lat);
-    const nah = kameraAuf([pos.x, 4, pos.z + 5], [pos.x, 0, pos.z]);
-    const p = punktAufBildschirm({x: pos.x, y: SCHEIBCHEN_Y, z: pos.z}, nah, BREITE, HOEHE);
-    // 4 m Scheibchen (2 m Radius) in 5 m Entfernung ist auf dem Bildschirm deutlich größer als 22 px.
-    expect(staedteTreffer([s], p.x + 60, p.y, BREITE, HOEHE, nah)).toBe(s.id);
+    const nah = kameraAuf([pos.x, 4, pos.z + 5], [pos.x, 2.8, pos.z]);
+    const p = punktAufBildschirm(anker(s), nah, BREITE, HOEHE);
+    expect(p.sichtbar).toBe(true);
+    expect(staedteTreffer([s], p.x + 20, p.y, BREITE, HOEHE, nah)).toBe(s.id);
+    expect(staedteTreffer([s], p.x + 60, p.y, BREITE, HOEHE, nah)).toBeNull();
   });
 });
 

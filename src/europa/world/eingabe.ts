@@ -11,6 +11,10 @@ export const JOYSTICK_TOTZONE = 0.12;
 export const JOYSTICK_ZONE_BREITE = 0.45;
 /** Anteil der Bildschirmhöhe, ab dem der Joystick startet (unteres Daumenfeld). */
 export const JOYSTICK_ZONE_OBEN = 0.42;
+/** Sichtbare Größe des Sprungknopfs (Spec v4.0: 64 bis 72 px). */
+export const SPRUNG_GROESSE = 68;
+/** Trefferzone des Sprungknopfs: 68 px + 2 x 20 px = 108 px (Spec: 88 bis 130 px). */
+export const SPRUNG_TREFFERZONE = 108;
 
 export interface JoystickWert {
   /** -1 links bis +1 rechts. */
@@ -66,9 +70,11 @@ const STIL = `
 .ekw-joystick { position: absolute; left: 0; top: 0; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, 0.10) 0%, rgba(0, 0, 0, 0.16) 70%, rgba(0, 0, 0, 0.22) 100%); border: 2px solid rgba(255, 255, 255, 0.34); opacity: 0; transition: opacity 0.12s ease; pointer-events: none; will-change: transform; }
 .ekw-joystick.is-active { opacity: 1; }
 .ekw-joystick-knopf { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; background: rgba(255, 255, 255, 0.62); border: 2px solid rgba(255, 255, 255, 0.55); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); pointer-events: none; will-change: transform; }
-.ekw-sprung { position: absolute; right: max(12px, env(safe-area-inset-right)); bottom: max(18px, calc(14px + env(safe-area-inset-bottom))); width: 58px; height: 58px; border-radius: 50%; background: rgba(14, 17, 22, 0.55); border: 2px solid rgba(255, 255, 255, 0.42); color: #ffffff; font: 700 24px/1 system-ui, sans-serif; pointer-events: auto; touch-action: none; display: flex; align-items: center; justify-content: center; padding: 0; transition: transform 0.08s ease; -webkit-tap-highlight-color: transparent; }
-.ekw-sprung:active, .ekw-sprung.is-active { transform: scale(0.92); background: rgba(14, 17, 22, 0.72); }
+.ekw-sprung { position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: max(16px, calc(12px + env(safe-area-inset-bottom))); width: 68px; height: 68px; border-radius: 50%; background: rgba(18, 22, 26, 0.72); border: 2px solid rgba(255, 255, 255, 0.42); color: #ffffff; font: 700 26px/1 system-ui, sans-serif; pointer-events: auto; touch-action: none; display: flex; align-items: center; justify-content: center; padding: 0; transition: transform 0.08s ease; -webkit-tap-highlight-color: transparent; }
+.ekw-sprung::after { content: ''; position: absolute; inset: -20px; border-radius: 50%; }
+.ekw-sprung:active, .ekw-sprung.is-active { transform: scale(0.92); background: rgba(18, 22, 26, 0.88); }
 .ekw-touch[hidden] { display: none; }
+@media (orientation: landscape) { .ekw-sprung { width: 64px; height: 64px; } .ekw-sprung::after { inset: -12px; } }
 `;
 
 /** Tastatur- und Touch-Eingabe. Mehrere Finger gleichzeitig werden über Pointer-IDs getrennt. */
@@ -84,6 +90,7 @@ export class Eingabe {
   private joystickMitte = {x: 0, y: 0};
   private kameraPointer = new Map<number, {x: number; y: number}>();
   private sprungAngefordert = false;
+  private gesperrt = false;
   private touchSichtbar: boolean;
   private onKameraZiehen?: (dx: number, dy: number) => void;
   private onRad?: (deltaY: number) => void;
@@ -167,7 +174,23 @@ export class Eingabe {
 
   zeigeTouchBedienung(zeigt: boolean): void {
     this.touchSichtbar = zeigt;
-    this.overlay.hidden = !zeigt;
+    this.overlay.hidden = !zeigt || this.gesperrt;
+  }
+
+  /** Sperrt die Lauf-Eingabe (z. B. in der Kartenansicht): kein Joystick, kein Ziehen, kein Sprung. */
+  sperre(an: boolean): void {
+    this.gesperrt = Boolean(an);
+    this.overlay.hidden = !this.touchSichtbar || this.gesperrt;
+    if (this.gesperrt) {
+      this.tasten.clear();
+      this.beendeJoystick();
+      this.kameraPointer.clear();
+      this.sprungAngefordert = false;
+    }
+  }
+
+  istGesperrt(): boolean {
+    return this.gesperrt;
   }
 
   stoppe(): void {
@@ -239,6 +262,7 @@ export class Eingabe {
   };
 
   private onPointerDown = (e: PointerEvent): void => {
+    if (this.gesperrt) return;
     const ziel = e.target as Element | null;
     // Knöpfe, Panels und Leisten bedienen sich selbst; dort startet kein Joystick und kein Ziehen.
     if (ziel?.closest?.('button, a, input, textarea, select, label, .ek-rail, .ek-topbar, .ek-info, .ek-sheet, .ek-land-aktion, .ekw-hud, .ekw-menue, [data-ek-ui]')) return;

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import {EUROPA_MAP, EUROPA_MAP_VIEW} from '../lib/mapData';
 import type {MapView} from '../lib/geo';
+import {stadtHoehe} from './staedteBau';
 import {WELT_SKALA} from './welt';
 
 /** Anzeige-Daten einer Stadt in der 3D-Welt (Schnittstelle zum Welt-Chat). */
@@ -37,8 +38,10 @@ export const SCHEIBCHEN_Y = 0.03;
 /** Höhe der Schildmitte über dem Boden in Metern. */
 export const SCHILD_HOEHE = 2.2;
 
-/** Kleinste Trefferfläche: 22 px Radius = 44 px Durchmesser (Handy-tauglich). */
+/** Trefferfläche des Stadt-Labels: 22 px Radius = 44 px Durchmesser um den weißen Punkt. */
 export const TREFFER_RADIUS_PX = 22;
+/** Kleinste Ankerhöhe des Stadt-Labels über dem Boden (Meter). */
+export const LABEL_ANKER_MIN_HOEHE = 2.8;
 
 // Schild-Seitenverhältnis passend zur Atlas-Zelle (112 x 48 px in staedteSchilder.ts).
 export const SCHILD_SEITENVERHAELTNIS = 112 / 48;
@@ -153,10 +156,14 @@ function pixelJeMeter(kamera: THREE.Camera, abstand: number, hoehe: number): num
   return f / Math.max(0.1, abstand);
 }
 
+/** Ankerhöhe eines Stadtschilds über dem Boden (Meter): über dem höchsten Bauteil. */
+export function staedteAnkerHoehe(stadt: StadtAnzeige, capital?: boolean): number {
+  return Math.max(LABEL_ANKER_MIN_HOEHE, stadtHoehe(stadt, capital) + 0.7);
+}
+
 /**
- * Welche Stadt liegt unter dem Bildschirmpunkt (x, y)?
- * Geprüft werden Scheibchen auf dem Boden und das Schild darüber. Die Trefferfläche
- * ist mindestens 44 px im Durchmesser (Radius 22 px) und wächst mit Scheibchen/Schild.
+ * Welche Stadt liegt unter dem Bildschirmpunkt (x, y)? Geprüft wird nur der weiße Punkt
+ * des Stadt-Labels: innerhalb von 22 px (44 px Trefferfläche), sonst gilt das Land (v4.0).
  */
 export function staedteTreffer(
   staedte: readonly StadtAnzeige[],
@@ -169,30 +176,22 @@ export function staedteTreffer(
 ): string | null {
   if (!(breite > 0) || !(hoehe > 0) || staedte.length === 0) return null;
   kamera.updateMatrixWorld();
-  const mindestRadius = Math.max(TREFFER_RADIUS_PX, trefferRadiusPx);
+  const radius = Number.isFinite(trefferRadiusPx) ? Math.max(1, trefferRadiusPx) : TREFFER_RADIUS_PX;
   let besteId: string | null = null;
   let besterAbstand = Infinity;
-
   for (const stadt of staedte) {
     const pos = lonLatZuWelt(stadt.lon, stadt.lat);
-    const durchmesser = scheibchenDurchmesser(stadt.einwohner);
-    const punkte = [
-      {x: pos.x, y: SCHEIBCHEN_Y, z: pos.z},
-      {x: pos.x, y: SCHILD_HOEHE, z: pos.z},
-    ];
-    for (let i = 0; i < punkte.length; i++) {
-      const s = punktAufBildschirm(punkte[i], kamera, breite, hoehe);
-      if (!s.sichtbar) continue;
-      const pxProMeter = pixelJeMeter(kamera, s.abstand, hoehe);
-      const scheibchenRadius = (durchmesser / 2) * pxProMeter;
-      const schildRadius = i === 1 ? (schildWeltHoehe(s.abstand) / 2) * pxProMeter : 0;
-      const radius = Math.max(mindestRadius, scheibchenRadius, schildRadius);
-      const d = Math.hypot(s.x - x, s.y - y);
-      if (d <= radius && d < besterAbstand) {
-        besterAbstand = d;
-        besteId = stadt.id;
-      }
+    const kartenStadt = kartenStadtIndex.get(stadt.id);
+    const capital = stadt.capital ?? kartenStadt?.capital ?? false;
+    const s = punktAufBildschirm({x: pos.x, y: staedteAnkerHoehe(stadt, capital), z: pos.z}, kamera, breite, hoehe);
+    if (!s.sichtbar) continue;
+    const d = Math.hypot(s.x - x, s.y - y);
+    if (d <= radius && d < besterAbstand) {
+      besterAbstand = d;
+      besteId = stadt.id;
     }
   }
   return besteId;
 }
+
+const kartenStadtIndex = new Map(EUROPA_MAP.cities.map((c) => [c.id, c]));

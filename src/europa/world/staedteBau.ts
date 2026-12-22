@@ -112,7 +112,7 @@ function hashText(text: string): number {
 }
 
 /** Bauteile einer Stadt: Häuser je Stufe, Wohntürme, bei Hauptstädten Turm mit Fahne. */
-export function stadtBauteile(stadt: StadtAnzeige, capital?: boolean): StadtBauteil[] {
+export function stadtBauteile(stadt: StadtAnzeige, capital?: boolean, kartenEinwohner?: number): StadtBauteil[] {
   const istHauptstadt = capital ?? Boolean(stadt.capital);
   const stufe = stadtStufe(stadt);
   const rng = mulberry32(hashText(stadt.id + '|' + stadt.name));
@@ -193,6 +193,32 @@ export function stadtBauteile(stadt: StadtAnzeige, capital?: boolean): StadtBaut
     teile.push({art: 'dach', dx: 0.06, dz: 0, y: fahneY, w: 0.07, h: 0.7, d: 0.07, farbe: '#f4f6f8'});
     // Kurzer Mast mit kleiner Wimpelspitze obenauf.
     teile.push({art: 'dach', dx: 0, dz: 0, y: hoehe + 0.22, w: 0.06, h: 0.8, d: 0.06, farbe: '#f4f6f8'});
+  }
+
+  // Große Städte bekommen eine kleine Fahne in Landesfarbe auf den höchsten Turm
+  // (v4.0: 50 bis 150 Flaggen in der Szene, alle in EINEM InstancedMesh).
+  // Maßstab ist die feste Einwohnerzahl der Karte (nicht die im Spielstand wachsende
+  // Zahl und nicht die Stadtstufe), damit die Zahl der Flaggen immer 50 bis 150 bleibt.
+  const stufeEinwohner = stadtStufe({einwohner: kartenEinwohner ?? stadt.einwohner});
+  if (!istHauptstadt && stufeEinwohner >= 8) {
+    let hoechster: {dx: number; dz: number; h: number} | null = null;
+    for (const t of teile) {
+      if (t.art !== 'koerper') continue;
+      if (!hoechster || t.h > hoechster.h) hoechster = {dx: t.dx, dz: t.dz, h: t.h};
+    }
+    if (hoechster) {
+      teile.push({art: 'dach', dx: hoechster.dx, dz: hoechster.dz, y: hoechster.h + 0.24, w: 0.06, h: 0.7, d: 0.06, farbe: '#f4f6f8'});
+      teile.push({
+        art: 'fahne',
+        dx: hoechster.dx + 0.03 + 0.42,
+        dz: hoechster.dz,
+        y: hoechster.h + 0.42,
+        w: 0.84,
+        h: 0.52,
+        d: 0.05,
+        farbe: hauptstadtFlagge(stadt.landId),
+      });
+    }
   }
 
   return teile;
