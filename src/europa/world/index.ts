@@ -18,18 +18,23 @@ import {
   KAMERA_LERP,
   KAMERA_VORLAUF_HOCH,
   begrenzeAbstand,
+  begrenzeKameraPosition,
   dreheKamera,
-  kameraPosition,
+  kameraPositionNah,
   kameraZiel,
   kameraZielVorlauf,
   standardAbstand,
   standardNeigung,
-  zoomMitRad,
+  zoomMitRadNah,
+  type KameraHindernis,
   type KameraZustand,
   type Vektor3,
 } from './kamera';
 import {BAEUME_MOBIL, BAEUME_PC, verteileBaeume} from './baeume';
 import {landSchriftSegmente} from './landnamen';
+import {flussBaender, reliefHoehe, verteileRelief, type ReliefPunkt} from './gelaende';
+import {findeSchiffsrouten, schiffPosition} from './schiffe';
+import {lokaleStunde, sonneFuerStunde, wolkenX} from './himmel';
 import {
   WASSER_FARBE,
   WASSER_STRUKTUR,
@@ -76,6 +81,8 @@ export interface Laufwelt {
   readonly kamera: THREE.Camera;
   /** Wurzel der 3D-Welt (ziele[0] = Szene), an die eigene 3D-Inhalte gehängt werden. */
   readonly ziele: THREE.Object3D[];
+  /** Hindernisse (Häuser, Türme) für die Kamerakollision setzen. */
+  setzeHindernisse(hindernisse: readonly KameraHindernis[]): void;
 }
 
 function istMobil(): boolean {
@@ -140,6 +147,90 @@ function erstelleWasserTextur(breite: number, tiefe: number): THREE.CanvasTextur
   return textur;
 }
 
+/** Wassertextur für die Uferkante: helle Flachwasser-Zone um alle Küsten (transparent über tiefem Wasser). */
+function erstelleUferTextur(breitePx: number, hoehePx: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = breitePx;
+  canvas.height = hoehePx;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const {lonMin, lonMax, latMin, latMax, k} = EUROPA_MAP.view;
+    const mapBreite = (lonMax - lonMin) * k;
+    const mapHoehe = latMax - latMin;
+    const s = Math.min(breitePx / mapBreite, hoehePx / mapHoehe);
+    ctx.setTransform(s, 0, 0, s, 0, 0);
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+    const pfade: Path2D[] = [];
+    for (const nachbar of EUROPA_MAP.neighbors) pfade.push(new Path2D(nachbar.path));
+    for (const land of EUROPA_MAP.countries) pfade.push(new Path2D(land.path));
+    // Außen: breiter Flachwasser-Saum, innen: heller flacher Uferrand.
+    ctx.strokeStyle = '#6fc4ee';
+    ctx.lineWidth = 1.0;
+    for (const p of pfade) ctx.stroke(p);
+    ctx.strokeStyle = '#9fdcf7';
+    ctx.lineWidth = 0.45;
+    for (const p of pfade) ctx.stroke(p);
+    ctx.fillStyle = '#9fdcf7';
+    for (const p of pfade) ctx.fill(p);
+  }
+  const textur = new THREE.CanvasTexture(canvas);
+  textur.colorSpace = THREE.SRGBColorSpace;
+  return textur;
+}
+
+/** Dünne helle Wellenlinien als transparente Textur (bewegt sich über das Wasser). */
+function erstelleWellenTextur(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 128, 128);
+    ctx.strokeStyle = 'rgba(225, 244, 255, 0.85)';
+    ctx.lineWidth = 2;
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 9; i++) {
+      const cx = (i * 47 + 13) % 128;
+      const cy = (i * 71 + 21) % 128;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.quadraticCurveTo(cx + 7, cy - 4, cx + 14, cy);
+      ctx.stroke();
+    }
+  }
+  const textur = new THREE.CanvasTexture(canvas);
+  textur.wrapS = THREE.RepeatWrapping;
+  textur.wrapT = THREE.RepeatWrapping;
+  textur.colorSpace = THREE.SRGBColorSpace;
+  return textur;
+}
+
+/** Weiche Wolkenfläche (ein rundlicher weißer Fleck mit weichem Rand). */
+function erstelleWolkenTextur(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 64;
+  canvas.height = 64;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 64, 64);
+    const fleck = (cx: number, cy: number, r: number): void => {
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      g.addColorStop(0, 'rgba(255,255,255,0.95)');
+      g.addColorStop(0.55, 'rgba(255,255,255,0.55)');
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+    };
+    fleck(24, 34, 20);
+    fleck(40, 30, 22);
+    fleck(32, 24, 16);
+  }
+  const textur = new THREE.CanvasTexture(canvas);
+  textur.colorSpace = THREE.SRGBColorSpace;
+  return textur;
+}
+
 /** Zwei Baumscheiben (2-stufige Krone) zu einer Geometrie mit Vertexfarben verbinden. */
 function verschmelzeKronen(teile: {geo: THREE.BufferGeometry; farbe: THREE.Color}[]): THREE.BufferGeometry {
   const positionen: number[] = [];
@@ -171,9 +262,8 @@ interface BaumTeile {
 }
 
 /** 1500 (Handy) bzw. 1700 (PC) Bäume: rund um Städte, an Küsten und in Gruppen, nur auf Land. */
-function baueBaeume(anzahl: number, staedtePunkte: {x: number; z: number}[]): BaumTeile {
+function baueBaeume(anzahl: number, staedtePunkte: {x: number; z: number}[], land = erstelleLandPruefer(1024)): BaumTeile {
   const masse = weltMasse();
-  const land = erstelleLandPruefer(1024);
   const staemme = verteileBaeume({
     anzahl,
     staedte: staedtePunkte,
@@ -221,6 +311,191 @@ function baueBaeume(anzahl: number, staedtePunkte: {x: number; z: number}[]): Ba
 interface LandNameTeile {
   gruppe: THREE.Group;
   entsorgen: () => void;
+}
+
+interface ReliefTeile {
+  gruppe: THREE.Group;
+  punkte: ReliefPunkt[];
+  entsorgen: () => void;
+}
+
+/** Berge (mit Schneespitze) und Hügel als zwei InstancedMeshes, Flüsse als flache Bänder. */
+function baueRelief(staedtePunkte: {x: number; z: number}[], land: (x: number, z: number) => boolean, faktor: number): ReliefTeile {
+  const masse = weltMasse();
+  const gruppe = new THREE.Group();
+  gruppe.name = 'relief';
+  const punkte = verteileRelief({
+    staedte: staedtePunkte,
+    istLand: land,
+    halbBreite: masse.halbBreite,
+    halbTiefe: masse.halbTiefe,
+    rng: mulberry32(20261222),
+    faktor,
+  });
+  const matrix = new THREE.Matrix4();
+  const quat = new THREE.Quaternion();
+  const up = new THREE.Vector3(0, 1, 0);
+
+  const bergPunkte = punkte.filter((p) => p.art === 'berg');
+  const huegelPunkte = punkte.filter((p) => p.art === 'huegel');
+  const geometrien: THREE.BufferGeometry[] = [];
+  const materialien: THREE.Material[] = [];
+
+  if (bergPunkte.length > 0) {
+    const fels = new THREE.ConeGeometry(1, 1, 6);
+    fels.translate(0, 0.5, 0);
+    const schnee = new THREE.ConeGeometry(0.32, 0.32, 6);
+    schnee.translate(0, 0.84, 0);
+    const bergGeo = verschmelzeKronen([
+      {geo: fels, farbe: new THREE.Color('#7b7468')},
+      {geo: schnee, farbe: new THREE.Color('#eef3f8')},
+    ]);
+    const bergMat = new THREE.MeshLambertMaterial({vertexColors: true});
+    const berge = new THREE.InstancedMesh(bergGeo, bergMat, bergPunkte.length);
+    berge.frustumCulled = false;
+    for (let i = 0; i < bergPunkte.length; i++) {
+      const p = bergPunkte[i];
+      quat.setFromAxisAngle(up, i * 1.7);
+      matrix.compose(new THREE.Vector3(p.x, 0, p.z), quat, new THREE.Vector3(p.radius, p.hoehe, p.radius));
+      berge.setMatrixAt(i, matrix);
+    }
+    berge.instanceMatrix.needsUpdate = true;
+    gruppe.add(berge);
+    geometrien.push(bergGeo);
+    materialien.push(bergMat);
+  }
+
+  if (huegelPunkte.length > 0) {
+    const huegelGeo = new THREE.ConeGeometry(1, 1, 7);
+    huegelGeo.translate(0, 0.5, 0);
+    const huegelMat = new THREE.MeshLambertMaterial({color: 0xffffff});
+    const huegel = new THREE.InstancedMesh(huegelGeo, huegelMat, huegelPunkte.length);
+    huegel.frustumCulled = false;
+    const farben = ['#4f7d3b', '#5d8c46', '#69934c'];
+    const farbe = new THREE.Color();
+    for (let i = 0; i < huegelPunkte.length; i++) {
+      const p = huegelPunkte[i];
+      quat.setFromAxisAngle(up, i * 2.3);
+      matrix.compose(new THREE.Vector3(p.x, 0, p.z), quat, new THREE.Vector3(p.radius, p.hoehe, p.radius));
+      huegel.setMatrixAt(i, matrix);
+      huegel.setColorAt(i, farbe.set(farben[i % farben.length]));
+    }
+    huegel.instanceMatrix.needsUpdate = true;
+    if (huegel.instanceColor) huegel.instanceColor.needsUpdate = true;
+    gruppe.add(huegel);
+    geometrien.push(huegelGeo);
+    materialien.push(huegelMat);
+  }
+
+  // Flüsse: flache helle Bänder auf dem Boden.
+  const band = flussBaender();
+  const flussPositionen = new Float32Array((band.length / 2) * 3);
+  for (let i = 0, j = 0; i < band.length; i += 2, j += 3) {
+    flussPositionen[j] = band[i];
+    flussPositionen[j + 1] = 0.06;
+    flussPositionen[j + 2] = band[i + 1];
+  }
+  const flussGeo = new THREE.BufferGeometry();
+  flussGeo.setAttribute('position', new THREE.BufferAttribute(flussPositionen, 3));
+  flussGeo.computeVertexNormals();
+  const flussMat = new THREE.MeshBasicMaterial({color: 0x8fd3f6, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide});
+  const fluesse = new THREE.Mesh(flussGeo, flussMat);
+  fluesse.frustumCulled = false;
+  gruppe.add(fluesse);
+  geometrien.push(flussGeo);
+  materialien.push(flussMat);
+
+  return {
+    gruppe,
+    punkte,
+    entsorgen(): void {
+      for (const g of geometrien) g.dispose();
+      for (const m of materialien) m.dispose();
+    },
+  };
+}
+
+interface SchiffsTeile {
+  mesh: THREE.InstancedMesh;
+  routen: ReturnType<typeof findeSchiffsrouten>;
+  entsorgen: () => void;
+}
+
+/** Kleine Schiffe auf Seerouten zwischen Küstenstädten (ein InstancedMesh). */
+function baueSchiffe(staedtePunkte: {x: number; z: number; einwohner: number}[], land: (x: number, z: number) => boolean, maxAnzahl: number): SchiffsTeile {
+  const routen = findeSchiffsrouten({
+    staedte: staedtePunkte,
+    istLand: land,
+    maxAnzahl,
+    rng: mulberry32(20261223),
+  });
+  const rumpf = new THREE.BoxGeometry(0.24, 0.1, 0.72);
+  rumpf.translate(0, 0.05, 0);
+  const mast = new THREE.BoxGeometry(0.05, 0.44, 0.05);
+  mast.translate(0, 0.3, 0.02);
+  const segel = new THREE.BoxGeometry(0.04, 0.3, 0.38);
+  segel.translate(0, 0.4, -0.12);
+  const geo = verschmelzeKronen([
+    {geo: rumpf, farbe: new THREE.Color('#5b3b28')},
+    {geo: mast, farbe: new THREE.Color('#e8e2d8')},
+    {geo: segel, farbe: new THREE.Color('#f6f6f2')},
+  ]);
+  const mat = new THREE.MeshLambertMaterial({vertexColors: true});
+  const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, routen.length));
+  mesh.count = routen.length;
+  mesh.frustumCulled = false;
+  return {
+    mesh,
+    routen,
+    entsorgen(): void {
+      geo.dispose();
+      mat.dispose();
+      mesh.dispose();
+    },
+  };
+}
+
+interface WolkenTeile {
+  mesh: THREE.InstancedMesh;
+  daten: {x0: number; z: number; y: number; sx: number; sz: number; speed: number; yaw: number}[];
+  texture: THREE.Texture;
+  entsorgen: () => void;
+}
+
+/** Weiche Wolken hoch über der Karte, langsam nach Osten ziehend (ein InstancedMesh). */
+function baueWolken(anzahl: number, halbBreite: number, halbTiefe: number): WolkenTeile {
+  const texture = erstelleWolkenTextur();
+  const geo = new THREE.PlaneGeometry(1, 1);
+  geo.rotateX(-Math.PI / 2);
+  const mat = new THREE.MeshBasicMaterial({map: texture, transparent: true, opacity: 0.42, depthWrite: false, fog: false, side: THREE.DoubleSide});
+  const rng = mulberry32(20261224);
+  const daten: WolkenTeile['daten'] = [];
+  for (let i = 0; i < anzahl; i++) {
+    const sx = 20 + rng() * 22;
+    daten.push({
+      x0: (rng() * 2 - 1) * halbBreite,
+      z: (rng() * 2 - 1) * halbTiefe * 0.9,
+      y: 13 + rng() * 10,
+      sx,
+      sz: sx * (0.5 + rng() * 0.2),
+      speed: 0.9 + rng() * 1.4,
+      yaw: rng() * Math.PI * 2,
+    });
+  }
+  const mesh = new THREE.InstancedMesh(geo, mat, Math.max(1, daten.length));
+  mesh.count = daten.length;
+  mesh.frustumCulled = false;
+  return {
+    mesh,
+    daten,
+    texture,
+    entsorgen(): void {
+      geo.dispose();
+      mat.dispose();
+      mesh.dispose();
+      texture.dispose();
+    },
+  };
 }
 
 /**
@@ -336,18 +611,41 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
   const hemisphaere = new THREE.HemisphereLight(0xd8efff, 0x5a7052, 1.1);
   scene.add(hemisphaere);
   const sonne = new THREE.DirectionalLight(0xfff6e0, 1.0);
-  // Schräg von Süd-West, 45 Grad.
   sonne.position.set(-60, 80, 60);
   scene.add(sonne);
 
-  // --- Wasser (Y = -0,35 m) mit scrollender Struktur -------------------------
+  // Sonnenstand passend zur lokalen Tageszeit (alle 30 s neu).
+  let letzteSonne = -Infinity;
+  const wendeSonneAn = (): void => {
+    const stand = sonneFuerStunde(lokaleStunde());
+    sonne.position.set(stand.richtung.x * 90, Math.max(8, stand.richtung.y * 90), stand.richtung.z * 90);
+    sonne.intensity = stand.staerke;
+    sonne.color.set(stand.lichtFarbe);
+    hemisphaere.intensity = stand.himmelStaerke;
+    (scene.background as THREE.Color).set(stand.himmelFarbe);
+    if (scene.fog instanceof THREE.Fog) scene.fog.color.set(stand.nebelFarbe);
+  };
+  wendeSonneAn();
+
+  // --- Wasser (Y = -0,35 m) mit scrollender Struktur und leichter Wellenbewegung ---
   const wasserTextur = erstelleWasserTextur(masse.breite, masse.tiefe);
   const wasserGeo = new THREE.PlaneGeometry(masse.breite * 4, masse.tiefe * 4);
-  const wasserMat = new THREE.MeshLambertMaterial({map: wasserTextur});
+  const wasserMat = new THREE.MeshLambertMaterial({color: 0x9fd2f5, map: wasserTextur});
   const wasser = new THREE.Mesh(wasserGeo, wasserMat);
   wasser.rotation.x = -Math.PI / 2;
   wasser.position.y = -0.35;
+  wasser.renderOrder = -4;
   scene.add(wasser);
+
+  // Dünne helle Wellenlinien, die schneller und versetzt über das Wasser ziehen.
+  const wellenTextur = erstelleWellenTextur();
+  wellenTextur.repeat.set(wasserTextur.repeat.x * 1.5, wasserTextur.repeat.y * 1.5);
+  const wellenMat = new THREE.MeshBasicMaterial({map: wellenTextur, transparent: true, opacity: 0.5, depthWrite: false});
+  const wellen = new THREE.Mesh(wasserGeo, wellenMat);
+  wellen.rotation.x = -Math.PI / 2;
+  wellen.position.y = -0.32;
+  wellen.renderOrder = -3;
+  scene.add(wellen);
 
   // --- Karte als Textur auf dem Boden (Y = 0) -------------------------------
   let landId = normalisiereLandId(optionen.landId);
@@ -374,14 +672,45 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
   boden.rotation.x = -Math.PI / 2;
   scene.add(boden);
 
+  // Flache Uferkante: helle Flachwasser-Zone, die unter dem Land liegt und nur am Saum sichtbar ist.
+  const uferTextur = erstelleUferTextur(1024, Math.max(1, Math.round((1024 * masse.tiefe) / masse.breite)));
+  const uferGeo = new THREE.PlaneGeometry(masse.breite, masse.tiefe);
+  const uferMat = new THREE.MeshBasicMaterial({map: uferTextur, transparent: true, depthWrite: false});
+  const ufer = new THREE.Mesh(uferGeo, uferMat);
+  ufer.rotation.x = -Math.PI / 2;
+  ufer.position.y = -0.22;
+  ufer.renderOrder = -2;
+  scene.add(ufer);
+
   // --- Länderschrift im Boden ------------------------------------------------
   const landnamen = baueLandnamen();
   scene.add(landnamen.gruppe);
 
-  // --- Bäume (InstancedMesh) -------------------------------------------------
+  // --- Landprüfer, Bäume, Berge/Hügel/Flüsse, Schiffe, Wolken ---------------
+  const landPruefer = erstelleLandPruefer(1024);
   const staedtePunkte = EUROPA_MAP.cities.map((c) => lonLatZuWelt(c.lon, c.lat));
-  const baeume = baueBaeume(mobil ? BAEUME_MOBIL : BAEUME_PC, staedtePunkte);
+  const baeume = baueBaeume(mobil ? BAEUME_MOBIL : BAEUME_PC, staedtePunkte, landPruefer);
   scene.add(baeume.staemme, baeume.kronen);
+
+  const relief = baueRelief(staedtePunkte, landPruefer, mobil ? 0.6 : 1);
+  scene.add(relief.gruppe);
+  const reliefHindernisse: KameraHindernis[] = relief.punkte.map((p) => ({
+    x: p.x,
+    z: p.z,
+    r: p.radius * (p.art === 'berg' ? 0.78 : 0.62),
+    h: p.hoehe,
+  }));
+  const bodenHoehe = (x: number, z: number): number => reliefHoehe(x, z, relief.punkte);
+
+  const schiffe = baueSchiffe(
+    EUROPA_MAP.cities.map((c) => ({...lonLatZuWelt(c.lon, c.lat), einwohner: c.pop})),
+    landPruefer,
+    mobil ? 12 : 18,
+  );
+  scene.add(schiffe.mesh);
+
+  const wolken = baueWolken(mobil ? 9 : 14, masse.halbBreite, masse.halbTiefe);
+  scene.add(wolken.mesh);
 
   // --- Figur ----------------------------------------------------------------
   const avatar = new Avatar(farbe);
@@ -389,8 +718,8 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
     ? {lat: optionen.startStadt.lat, lon: optionen.startStadt.lon}
     : startPunktFuerLand(landId);
   const startWelt = lonLatZuWelt(start.lon, start.lat);
-  // Die Figur startet etwas südlich der Stadtmitte, damit sie nicht in den Türmen steht.
-  const startZ = startWelt.z + 2.8;
+  // Die Figur startet etwas südlich der Stadtmitte, damit sie nicht in den Häusern steht.
+  const startZ = startWelt.z + 3.9;
   const koerper: Koerper = {x: startWelt.x, y: 0, z: startZ, vy: 0, amBoden: true};
   scene.add(avatar.gruppe);
 
@@ -402,8 +731,24 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
   avatarSchatten.renderOrder = 2;
   scene.add(avatarSchatten);
 
-  // --- Hindernisse: keine zusätzlichen Kästen mehr (Gebäude stehen in staedte3d) ---
+  // --- Hindernisse für die Kamera: Berge/Hügel (fest) und Häuser/Türme (aus staedte3d) ---
   const kaesten: Kasten[] = [];
+  let hausHindernisse: readonly KameraHindernis[] = [];
+  let kameraSicher: Vektor3 | null = null;
+  const naheHindernisse = (ziel: Vektor3, pos: Vektor3): KameraHindernis[] => {
+    const liste: KameraHindernis[] = [];
+    for (const h of reliefHindernisse) {
+      const beiPos = Math.abs(h.x - pos.x) < h.r + 16 && Math.abs(h.z - pos.z) < h.r + 16;
+      const beiZiel = Math.abs(h.x - ziel.x) < h.r + 16 && Math.abs(h.z - ziel.z) < h.r + 16;
+      if (beiPos || beiZiel) liste.push(h);
+    }
+    for (const h of hausHindernisse) {
+      const beiPos = Math.abs(h.x - pos.x) < h.r + 16 && Math.abs(h.z - pos.z) < h.r + 16;
+      const beiZiel = Math.abs(h.x - ziel.x) < h.r + 16 && Math.abs(h.z - ziel.z) < h.r + 16;
+      if (beiPos || beiZiel) liste.push(h);
+    }
+    return liste;
+  };
 
   // --- Kamera-Zustand -------------------------------------------------------
   const kameraZustand: KameraZustand = {
@@ -431,7 +776,7 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
       nutzerNeigung = true;
     },
     onRad: (deltaY) => {
-      kameraZustand.abstand = zoomMitRad(kameraZustand.abstand, deltaY);
+      kameraZustand.abstand = zoomMitRadNah(kameraZustand.abstand, deltaY);
       nutzerZoom = true;
     },
   });
@@ -470,6 +815,9 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
   let letzteZeit = performance.now();
   let bildId = 0;
   let zeit = 0;
+  const matrixTemp = new THREE.Matrix4();
+  const quatTemp = new THREE.Quaternion();
+  const upTemp = new THREE.Vector3(0, 1, 0);
 
   const neuesBild = (jetzt: number): void => {
     if (!aktiv) return;
@@ -478,9 +826,41 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
     letzteZeit = jetzt;
     zeit += dt;
 
-    // Wasser langsam scrollen lassen.
+    // Sonnenstand gelegentlich aktualisieren (Tageszeit).
+    if (zeit - letzteSonne > 30) {
+      letzteSonne = zeit;
+      wendeSonneAn();
+    }
+
+    // Wasser langsam scrollen, Wellenlinien schneller und gegenläufig.
     wasserTextur.offset.x = (wasserTextur.offset.x + dt * 0.012) % 1;
     wasserTextur.offset.y = (wasserTextur.offset.y + dt * 0.007) % 1;
+    wellenTextur.offset.x = (wellenTextur.offset.x - dt * 0.021) % 1;
+    wellenTextur.offset.y = (wellenTextur.offset.y + dt * 0.013) % 1;
+
+    // Schiffe fahren auf ihren Seerouten und schaukeln leicht.
+    if (schiffe.routen.length > 0) {
+      for (let i = 0; i < schiffe.routen.length; i++) {
+        const p = schiffPosition(schiffe.routen[i], zeit);
+        const wippen = Math.sin(zeit * 1.6 + i * 1.3) * 0.035;
+        quatTemp.setFromAxisAngle(upTemp, p.yaw);
+        matrixTemp.compose(new THREE.Vector3(p.x, -0.33 + wippen, p.z), quatTemp, new THREE.Vector3(1.5, 1.5, 1.5));
+        schiffe.mesh.setMatrixAt(i, matrixTemp);
+      }
+      schiffe.mesh.instanceMatrix.needsUpdate = true;
+    }
+
+    // Wolken ziehen langsam nach Osten.
+    if (wolken.daten.length > 0) {
+      for (let i = 0; i < wolken.daten.length; i++) {
+        const w = wolken.daten[i];
+        const x = wolkenX(w.x0, zeit, w.speed, masse.halbBreite);
+        quatTemp.setFromAxisAngle(upTemp, w.yaw);
+        matrixTemp.compose(new THREE.Vector3(x, w.y, w.z), quatTemp, new THREE.Vector3(w.sx, 1, w.sz));
+        wolken.mesh.setMatrixAt(i, matrixTemp);
+      }
+      wolken.mesh.instanceMatrix.needsUpdate = true;
+    }
 
     // Bewegung relativ zur Kamera.
     const eingabeWert: EingabeVektor = eingabe.liesBewegung();
@@ -518,8 +898,25 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
       y: zielGeglaettet.y + (ziel.y - zielGeglaettet.y) * f,
       z: zielGeglaettet.z + (ziel.z - zielGeglaettet.z) * f,
     };
-    const cam = kameraPosition(zielGeglaettet, kameraZustand);
-    camera.position.set(cam.x, cam.y, cam.z);
+    // Kameraposition mit Nah-Zoom und Kollision gegen Berge, Häuser und Boden.
+    const roh = kameraPositionNah(zielGeglaettet, kameraZustand);
+    const nahe = naheHindernisse(zielGeglaettet, roh);
+    const sicher = begrenzeKameraPosition(zielGeglaettet, roh, nahe, bodenHoehe);
+    if (!kameraSicher) {
+      kameraSicher = sicher;
+    } else {
+      // Hindernis: sofort heran, danach langsam wieder heraus (kein Ruckeln).
+      const dIst = Math.hypot(kameraSicher.x - zielGeglaettet.x, kameraSicher.y - zielGeglaettet.y, kameraSicher.z - zielGeglaettet.z);
+      const dSoll = Math.hypot(sicher.x - zielGeglaettet.x, sicher.y - zielGeglaettet.y, sicher.z - zielGeglaettet.z);
+      const f = dSoll <= dIst ? 1 : 1 - Math.pow(0.86, Math.min(2.5, dt * 60));
+      kameraSicher = {
+        x: kameraSicher.x + (sicher.x - kameraSicher.x) * f,
+        y: kameraSicher.y + (sicher.y - kameraSicher.y) * f,
+        z: kameraSicher.z + (sicher.z - kameraSicher.z) * f,
+      };
+      kameraSicher = begrenzeKameraPosition(zielGeglaettet, kameraSicher, nahe, bodenHoehe);
+    }
+    camera.position.set(kameraSicher.x, kameraSicher.y, kameraSicher.z);
     camera.lookAt(zielGeglaettet.x, zielGeglaettet.y, zielGeglaettet.z);
 
     renderer.render(scene, camera);
@@ -537,6 +934,9 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
       window.removeEventListener('resize', setzeGroesse);
       avatar.entsorge();
       landnamen.entsorgen();
+      relief.entsorgen();
+      schiffe.entsorgen();
+      wolken.entsorgen();
       for (const mesh of [baeume.staemme, baeume.kronen]) {
         mesh.geometry.dispose();
         (mesh.material as THREE.Material).dispose();
@@ -546,10 +946,15 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
       schattenMat.dispose();
       kartenTextur.dispose();
       wasserTextur.dispose();
+      wellenTextur.dispose();
+      uferTextur.dispose();
+      uferGeo.dispose();
+      uferMat.dispose();
       bodenGeo.dispose();
       bodenMat.dispose();
       wasserGeo.dispose();
       wasserMat.dispose();
+      wellenMat.dispose();
       renderer.dispose();
       renderer.domElement.remove();
       container.style.touchAction = vorherTouchAction;
@@ -575,7 +980,9 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
       koerper.amBoden = true;
       setzeFigurPosition();
       zielGeglaettet = zielFuerKamera();
-      const cam = kameraPosition(zielGeglaettet, kameraZustand);
+      kameraSicher = null;
+      const roh = kameraPositionNah(zielGeglaettet, kameraZustand);
+      const cam = begrenzeKameraPosition(zielGeglaettet, roh, naheHindernisse(zielGeglaettet, roh), bodenHoehe);
       camera.position.set(cam.x, cam.y, cam.z);
       camera.lookAt(zielGeglaettet.x, zielGeglaettet.y, zielGeglaettet.z);
     },
@@ -585,6 +992,11 @@ export function starteLaufwelt(container: HTMLElement, optionen: LaufweltOptione
       kameraZustand.neigung = standardNeigung(w, h, mobil);
       nutzerNeigung = false;
       zielGeglaettet = zielFuerKamera();
+      kameraSicher = null;
+    },
+
+    setzeHindernisse(hindernisse: readonly KameraHindernis[]): void {
+      hausHindernisse = Array.isArray(hindernisse) ? hindernisse : [];
     },
 
     avatarPosition(): {x: number; z: number} {

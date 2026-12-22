@@ -117,3 +117,106 @@ export function folgePunkt(aktuell: Vektor3, ziel: Vektor3, dt: number, staerke 
     z: aktuell.z + (ziel.z - aktuell.z) * f,
   };
 }
+
+/** Nächster Zoomabstand (m): Nahaufnahme bis fast an die Figur/Stadt heran. */
+export const KAMERA_NAH_MIN_ABSTAND = 3.5;
+
+/** Begrenzt den Abstand für die Nahaufnahme (3,5 bis 48 m). */
+export function begrenzeAbstandNah(abstand: number): number {
+  if (!Number.isFinite(abstand)) return KAMERA_ABSTAND;
+  return Math.min(KAMERA_MAX_ABSTAND, Math.max(KAMERA_NAH_MIN_ABSTAND, abstand));
+}
+
+/** Mausrad für die Nahaufnahme: zoomt bis KAMERA_NAH_MIN_ABSTAND. */
+export function zoomMitRadNah(abstand: number, deltaY: number): number {
+  const d = Math.max(-240, Math.min(240, deltaY));
+  return begrenzeAbstandNah(abstand * Math.exp(d * 0.0012));
+}
+
+/** Kameraposition mit Nahbereich (Abstand bis 3,5 m). */
+export function kameraPositionNah(ziel: Vektor3, zustand: KameraZustand): Vektor3 {
+  const d = begrenzeAbstandNah(zustand.abstand);
+  const n = begrenzeNeigung(zustand.neigung);
+  const cosN = Math.cos(n);
+  const x = ziel.x + Math.sin(zustand.yaw) * cosN * d;
+  const z = ziel.z + Math.cos(zustand.yaw) * cosN * d;
+  const y = Math.max(KAMERA_MIN_HOEHE, ziel.y + Math.sin(n) * d);
+  return {x, y, z};
+}
+
+/** Ein Hindernis für die Kamera: senkrechter Zylinder (Berge, Häuser, Türme). */
+export interface KameraHindernis {
+  x: number;
+  z: number;
+  /** Radius in Metern. */
+  r: number;
+  /** Höhe in Metern. */
+  h: number;
+}
+
+/**
+ * Schiebt die Kamera aus Hindernissen und unter den Boden zurück.
+ * Geprüft wird die Strecke vom Blickziel zur Kamera: die Kamera wird so weit
+ * zum Ziel gezogen, dass sie weder in einem Berg/Haus noch im Boden steckt.
+ */
+export function begrenzeKameraPosition(
+  ziel: Vektor3,
+  position: Vektor3,
+  hindernisse: readonly KameraHindernis[],
+  bodenHoehe?: (x: number, z: number) => number,
+  rand = 0.45,
+): Vektor3 {
+  const minBoden = (x: number, z: number): number => (bodenHoehe ? bodenHoehe(x, z) : 0) + 0.7;
+  // Hindernisse, die das Blickziel selbst umschließen (z. B. der Turm direkt neben der Figur),
+  // werden ignoriert. Sonst würde die Kamera am Ziel kleben.
+  const aktive = hindernisse.filter((o) => {
+    const dx = ziel.x - o.x;
+    const dz = ziel.z - o.z;
+    return dx * dx + dz * dz >= (o.r + rand) * (o.r + rand);
+  });
+  // Niedrige Häuser blockieren die Sicht von oben nicht; nur wenn die Kamera selbst
+  // darin steckt, wird sie herausgezogen. Türme und Berge (hoch) blockieren immer.
+  const hoch = (o: KameraHindernis): boolean => o.h >= 4.5;
+  const punktDrin = (o: KameraHindernis, p: Vektor3): boolean => {
+    const dx = p.x - o.x;
+    const dz = p.z - o.z;
+    return dx * dx + dz * dz < (o.r + rand) * (o.r + rand) && p.y < o.h + rand;
+  };
+  const kameraInNiedrig = aktive.some((o) => !hoch(o) && punktDrin(o, position));
+  const frei = (p: Vektor3): boolean => {
+    if (p.y < minBoden(p.x, p.z)) return false;
+    for (const o of aktive) {
+      if (!hoch(o) && !(kameraInNiedrig && punktDrin(o, p))) continue;
+      if (punktDrin(o, p)) return false;
+    }
+    return true;
+  };
+  if (!frei(position)) {
+    // Kamera steckt selbst im Hindernis: senkrecht über den Boden heben, sonst am Ziel bleiben.
+    const nah = {x: ziel.x, y: Math.max(ziel.y, minBoden(ziel.x, ziel.z)), z: ziel.z};
+    if (frei(nah)) return nah;
+    return {x: position.x, y: Math.max(position.y, minBoden(position.x, position.z)), z: position.z};
+  }
+  const bei = (t: number): Vektor3 => ({
+    x: ziel.x + (position.x - ziel.x) * t,
+    y: ziel.y + (position.y - ziel.y) * t,
+    z: ziel.z + (position.z - ziel.z) * t,
+  });
+  // Strecke vom Ziel zur Kamera prüfen: beim ersten blockierten Punkt davor haltmachen.
+  const schritte = 24;
+  for (let i = 1; i <= schritte; i++) {
+    const t = i / schritte;
+    if (frei(bei(t))) continue;
+    let unten = (i - 1) / schritte;
+    let oben = t;
+    for (let k = 0; k < 8; k++) {
+      const mitte = (unten + oben) / 2;
+      if (frei(bei(mitte))) unten = mitte;
+      else oben = mitte;
+    }
+    const ergebnis = bei(unten);
+    ergebnis.y = Math.max(ergebnis.y, minBoden(ergebnis.x, ergebnis.z));
+    return ergebnis;
+  }
+  return position;
+}

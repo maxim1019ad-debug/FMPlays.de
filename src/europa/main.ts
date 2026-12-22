@@ -97,6 +97,8 @@ import {
 } from './game/aufgaben';
 import {starteLaufwelt, type Laufwelt} from './world/index';
 import {landPaletteFarbe} from './world/welt';
+import {lonLatZuWelt, type StadtAnzeige} from './world/staedteMathe';
+import {hindernisseAusStaedten} from './world/staedteBau';
 import {erstelleStaedte3d, type Staedte3d} from './world/staedte3d';
 import {starteMehrspielerUi} from './mp/ui/index.ts';
 import {
@@ -1042,7 +1044,9 @@ function syncWalkUi(): void {
 /** Städte in der 3D-Welt auf den aktuellen Spielstand bringen (Besitzer, Stufe, Truppen). */
 function syncWalkStaedte(): void {
   if (!walkSession) return;
-  walkSession.staedte.aktualisiere(baueStaedteAnzeige(mapData.cities, mode === 'game' ? state : null, nationColors));
+  const daten = baueStaedteAnzeige(mapData.cities, mode === 'game' ? state : null, nationColors);
+  walkSession.staedte.aktualisiere(daten);
+  walkSession.laufwelt.setzeHindernisse(hindernisseAusStaedten(daten, (s: StadtAnzeige) => lonLatZuWelt(s.lon, s.lat)));
 }
 
 /** Antippen einer Stadt in der 3D-Welt: kurzer Tipp (kein Ziehen, kein Joystick) öffnet das Stadtpanel. */
@@ -1126,8 +1130,10 @@ function enterWalk(): void {
   walkMode = true;
   try {
     const laufwelt = starteLaufwelt(walkHost, {landId, farbe, startStadt: start});
+    const stadtDaten = baueStaedteAnzeige(mapData.cities, mode === 'game' ? state : null, nationColors);
+    laufwelt.setzeHindernisse(hindernisseAusStaedten(stadtDaten, (s: StadtAnzeige) => lonLatZuWelt(s.lon, s.lat)));
     const staedte = erstelleStaedte3d({
-      staedte: baueStaedteAnzeige(mapData.cities, mode === 'game' ? state : null, nationColors),
+      staedte: stadtDaten,
       kamera: laufwelt.kamera,
       ziele: laufwelt.ziele,
       container: walkHost,
