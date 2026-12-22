@@ -4634,3 +4634,77 @@ body {
   border-color: rgba(255, 130, 130, 0.6);
   color: #ffd0d0;
 }
+
+/* ==========================================================================
+   v3.3: Militaer-Panel (Einheiten, Front, Baustellen)
+   ========================================================================== */
+.ek-militaer-arten {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+  gap: 6px;
+}
+
+.ek-militaer-art {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ek-border);
+  background: rgba(148, 180, 255, 0.07);
+}
+
+.ek-militaer-art-name {
+  font-size: 12px;
+  line-height: 1.25;
+  color: var(--ek-muted);
+  overflow-wrap: anywhere;
+}
+
+.ek-militaer-art-count {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--ek-text);
+}
+
+.ek-militaer-chip--leer {
+  opacity: 0.5;
+}
+
+.ek-militaer-front {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ek-militaer-front-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px;
+  border-radius: 12px;
+  border: 1px solid var(--ek-border);
+  background: rgba(148, 180, 255, 0.07);
+}
+
+.ek-militaer-front-meta {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ek-muted);
+  overflow-wrap: anywhere;
+}
+
+.ek-militaer-angriff {
+  min-height: 44px;
+  border-color: rgba(245, 185, 58, 0.55);
+  background: rgba(245, 185, 58, 0.16);
+  color: #ffe9b0;
+}
+
+.ek-militaer-angriff:focus-visible {
+  outline: 3px solid var(--ek-gold);
+  outline-offset: 2px;
+}

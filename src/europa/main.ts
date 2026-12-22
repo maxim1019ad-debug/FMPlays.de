@@ -111,6 +111,7 @@ import {
 } from './game/uiModel';
 import {baueStaedteAnzeige, laufweltLandId, startStadtFuerLaufwelt} from './game/laufweltModel';
 import {armeLage, bauLage, type BauauftragAnzeige} from './game/panelModel';
+import {militaerLage} from './game/militaer';
 import {
   aufgabenLage,
   belohneErfuellteAufgaben,
@@ -1160,11 +1161,12 @@ function renderTruppenZielWahl(parent: HTMLElement, gameState: GameState, nation
   parent.appendChild(abbrechen);
 }
 
-/** Prüft die gewählten Truppen für ein Ziel und führt den Befehl über applyCommand aus. */
-function truppenZielWaehlen(gameState: GameState, toCityId: string): void {
-  if (!truppenModus || !humanNationId) return;
-  const fromCityId = truppenModus.fromCityId;
-  const auswahl = {...truppenModus.auswahl};
+/**
+ * Führt Zug oder Angriff mit fester Auswahl aus. Stadtpanel-Zielwahl und
+ * Militär-Front nutzen denselben Weg (Prüfung, Befehl, applyCommand).
+ */
+function truppenZielAusfuehren(gameState: GameState, fromCityId: string, toCityId: string, auswahl: UnitCount): void {
+  if (!humanNationId) return;
   const pruefung = truppenZielPruefen(gameState, humanNationId, fromCityId, toCityId, auswahl);
   if (!pruefung.ok || !pruefung.art) {
     panelMessage = {text: pruefung.reason ?? 'Das geht gerade nicht.', ok: false};
@@ -1188,6 +1190,12 @@ function truppenZielWaehlen(gameState: GameState, toCityId: string): void {
   renderCityHint(cityById.get(toCityId) ?? null);
   syncWalkUi();
   render();
+}
+
+/** Prüft die gewählten Truppen für ein Ziel und führt den Befehl über applyCommand aus. */
+function truppenZielWaehlen(gameState: GameState, toCityId: string): void {
+  if (!truppenModus || !humanNationId) return;
+  truppenZielAusfuehren(gameState, truppenModus.fromCityId, toCityId, {...truppenModus.auswahl});
 }
 
 function renderGamePanel(): void {
@@ -3770,10 +3778,33 @@ function renderArmee(): void {
   const nation = playerNation();
   if (!gameState || !nation || !humanNationId) return;
 
-  const lage = armeLage(gameState, nation.id);
+  const lage = militaerLage(gameState, nation.id);
   const kopf = el('p', 'ek-sheet-note', 'ek-armee-hint');
-  kopf.textContent = `Truppen in deinen Städten: ${formatNumber(lage.gesamt)} · Geld: ${formatNumber(nation.money)} · Mannstärke: ${formatNumber(nation.manpower)}`;
+  kopf.textContent = `Militär: ${formatNumber(lage.gesamtzahl)} ${lage.gesamtzahl === 1 ? 'Einheit' : 'Einheiten'} · Geld: ${formatNumber(nation.money)} · Mannstärke: ${formatNumber(nation.manpower)}`;
   armeeBody.appendChild(kopf);
+
+  if (panelMessage) {
+    const msg = el('p', `ek-sheet-note ${panelMessage.ok ? 'ek-sheet-note--wichtig' : 'ek-sheet-reason'}`, 'ek-militaer-msg');
+    msg.setAttribute('role', 'status');
+    msg.textContent = panelMessage.text;
+    armeeBody.appendChild(msg);
+  }
+
+  // 1. Einheiten: Gesamtzahl, Art und Zahl je Stadt
+  const einheitenTitel = el('h3', 'ek-stats-section-title', 'ek-militaer-einheiten-titel');
+  einheitenTitel.textContent = `Einheiten (${formatNumber(lage.gesamtzahl)})`;
+  armeeBody.appendChild(einheitenTitel);
+  const arten = el('div', 'ek-militaer-arten', 'ek-militaer-arten');
+  for (const art of lage.arten) {
+    const box = el('div', 'ek-militaer-art', `ek-militaer-art-${art.unit}`);
+    const name = el('span', 'ek-militaer-art-name');
+    name.textContent = art.name;
+    const zahl = el('strong', 'ek-militaer-art-count');
+    zahl.textContent = formatNumber(art.anzahl);
+    box.append(name, zahl);
+    arten.appendChild(box);
+  }
+  armeeBody.appendChild(arten);
 
   if (lage.staedte.length === 0) {
     const leer = el('p', 'ek-sheet-note ek-sheet-note--wichtig', 'ek-armee-empty');
@@ -3782,44 +3813,102 @@ function renderArmee(): void {
     return;
   }
 
+  const stadtTitel = el('p', 'ek-panel-section-title', 'ek-militaer-staedte-titel');
+  stadtTitel.textContent = 'Einheiten je Stadt';
+  armeeBody.appendChild(stadtTitel);
   for (const stadt of lage.staedte) {
+    const card = el('div', 'ek-panel-card', `ek-militaer-city-${stadt.cityId}`);
+    const head = el('div', 'ek-panel-card-head');
+    const name = el('strong', 'ek-panel-card-title');
+    name.textContent = stadt.name;
+    const badge = el('span', 'ek-panel-card-badge', `ek-militaer-total-${stadt.cityId}`);
+    badge.textContent = `${formatNumber(stadt.gesamt)} ${stadt.gesamt === 1 ? 'Einheit' : 'Einheiten'}${stadt.isCapital ? ' · Hauptstadt' : ''}`;
+    head.append(name, badge);
+    card.appendChild(head);
+    const liste = el('div', 'ek-army-list', `ek-militaer-units-${stadt.cityId}`);
+    for (const einheit of stadt.einheiten) {
+      const row = el('span', `ek-army-chip${einheit.anzahl > 0 ? '' : ' ek-militaer-chip--leer'}`.trim(), `ek-militaer-unit-${stadt.cityId}-${einheit.unit}`);
+      const typ = el('span', 'ek-army-chip-name');
+      typ.textContent = einheit.name;
+      const zahl = el('strong', 'ek-army-chip-count');
+      zahl.textContent = formatNumber(einheit.anzahl);
+      row.append(typ, zahl);
+      liste.appendChild(row);
+    }
+    card.appendChild(liste);
+    armeeBody.appendChild(card);
+  }
+
+  // 2. Front: bis zu 5 angreifbare Ziele im Krieg
+  const frontTitel = el('h3', 'ek-stats-section-title', 'ek-militaer-front-titel');
+  frontTitel.textContent = 'Front';
+  armeeBody.appendChild(frontTitel);
+  if (lage.front.length === 0) {
+    const leer = el('p', 'ek-sheet-note', 'ek-militaer-front-leer');
+    leer.textContent = 'Keine angreifbaren Städte. Du brauchst Krieg mit einem Nachbarland und Truppen in einer eigenen Stadt an der Front.';
+    armeeBody.appendChild(leer);
+  } else {
+    const frontListe = el('div', 'ek-militaer-front', 'ek-militaer-front');
+    for (const ziel of lage.front) {
+      const row = el('div', 'ek-militaer-front-row', `ek-militaer-front-${ziel.toCityId}`);
+      const head = el('div', 'ek-panel-card-head');
+      const name = el('strong', 'ek-panel-card-title');
+      name.textContent = ziel.toName;
+      const besitzer = el('span', 'ek-panel-card-badge');
+      besitzer.textContent = ziel.ownerName;
+      head.append(name, besitzer);
+      const meta = el('p', 'ek-militaer-front-meta');
+      meta.textContent = `Von ${ziel.fromName} · Verteidigung ${ziel.verteidigung} · Meine Stärke ${formatNumber(ziel.meineStaerke)} · Verhältnis ${ziel.verhaeltnisText}`;
+      const btn = el('button', 'ek-sheet-btn ek-militaer-angriff', `ek-front-angriff-${ziel.toCityId}`);
+      btn.type = 'button';
+      btn.textContent = 'Angreifen';
+      btn.addEventListener('click', () => {
+        if (!state || !humanNationId) return;
+        truppenZielAusfuehren(state, ziel.fromCityId, ziel.toCityId, {...ziel.angriffsTruppen});
+      });
+      row.append(head, meta, btn);
+      frontListe.appendChild(row);
+    }
+    armeeBody.appendChild(frontListe);
+  }
+
+  // 3. Baustellen: laufende Rekrutierungen mit Resttagen
+  const baustellenTitel = el('h3', 'ek-stats-section-title', 'ek-militaer-baustellen-titel');
+  baustellenTitel.textContent = 'Baustellen';
+  armeeBody.appendChild(baustellenTitel);
+  if (lage.baustellen.length === 0) {
+    const leer = el('p', 'ek-sheet-note', 'ek-militaer-baustellen-leer');
+    leer.textContent = 'Keine laufenden Baustellen.';
+    armeeBody.appendChild(leer);
+  } else {
+    for (const b of lage.baustellen) {
+      const box = el('div', 'ek-auftrag', `ek-militaer-baustelle-${b.cityId}-${b.unit}`);
+      const head = el('div', 'ek-auftrag-head');
+      const name = el('span', 'ek-auftrag-name');
+      name.textContent = `${b.anzahl}× ${b.name} · ${b.cityName}`;
+      const rest = el('span', 'ek-auftrag-rest');
+      rest.textContent = `noch ${b.ticksLeft} ${b.ticksLeft === 1 ? 'Tag' : 'Tage'}`;
+      head.append(name, rest);
+      box.appendChild(head);
+      appendFortschritt(box, b.prozent);
+      armeeBody.appendChild(box);
+    }
+  }
+
+  // 4. Rekrutierung: Truppen bauen (wie bisher, Regeln unverändert)
+  const armee = armeLage(gameState, nation.id);
+  const bauenTitel = el('h3', 'ek-stats-section-title', 'ek-militaer-bauen-titel');
+  bauenTitel.textContent = 'Truppen bauen';
+  armeeBody.appendChild(bauenTitel);
+  for (const stadt of armee.staedte) {
     const card = el('div', 'ek-panel-card', `ek-armee-city-${stadt.cityId}`);
     const head = el('div', 'ek-panel-card-head');
     const name = el('strong', 'ek-panel-card-title');
     name.textContent = stadt.name;
-    const badge = el('span', 'ek-panel-card-badge', `ek-armee-total-${stadt.cityId}`);
-    badge.textContent = `${stadt.gesamt} ${stadt.gesamt === 1 ? 'Einheit' : 'Einheiten'}${stadt.isCapital ? ' · Hauptstadt' : ''}`;
+    const badge = el('span', 'ek-panel-card-badge');
+    badge.textContent = stadt.isCapital ? 'Hauptstadt' : 'Stadt';
     head.append(name, badge);
     card.appendChild(head);
-
-    if (stadt.einheiten.length === 0) {
-      const leer = el('p', 'ek-sheet-note ek-armee-none', `ek-armee-nodata-${stadt.cityId}`);
-      leer.textContent = `Keine Truppen in ${stadt.name}.`;
-      card.appendChild(leer);
-    } else {
-      const liste = el('div', 'ek-army-list', `ek-armee-units-${stadt.cityId}`);
-      for (const einheit of stadt.einheiten) {
-        const row = el('span', 'ek-army-chip');
-        const typ = el('span', 'ek-army-chip-name');
-        typ.textContent = einheit.name;
-        const zahl = el('strong', 'ek-army-chip-count');
-        zahl.textContent = String(einheit.anzahl);
-        row.append(typ, zahl);
-        liste.appendChild(row);
-      }
-      card.appendChild(liste);
-    }
-
-    if (stadt.auftraege.length > 0) {
-      const titel = el('p', 'ek-panel-section-title');
-      titel.textContent = 'Läuft in Rekrutierung';
-      card.appendChild(titel);
-      appendAuftraege(card, stadt.auftraege, `ek-army-order-${stadt.cityId}`);
-    }
-
-    const bauenTitel = el('p', 'ek-panel-section-title');
-    bauenTitel.textContent = 'Truppen bauen';
-    card.appendChild(bauenTitel);
     const grid = el('div', 'ek-build-grid', `ek-armee-offers-${stadt.cityId}`);
     for (const offer of stadt.offers) {
       const cell = el('div', 'ek-build-cell');

@@ -1,0 +1,195 @@
+import {describe, expect, it} from 'vitest';
+import {applyCommand} from '../core/state';
+import {createTestGame} from '../core/testFixture';
+import {UNIT_TYPES, totalUnits} from '../core/balance';
+import {truppenBefehl, truppenZielPruefen} from '../actions/truppen';
+import {
+  MAX_FRONT_ZIELE,
+  angriffsTruppen,
+  formatVerhaeltnis,
+  frontLage,
+  militaerLage,
+} from '../game/militaer';
+
+function kriegMit(game: ReturnType<typeof createTestGame>, zielId: string): void {
+  const result = applyCommand(game, 'p1', {type: 'declareWar', targetNationId: zielId});
+  expect(result.ok).toBe(true);
+}
+
+describe('Militär-Panel: Einheiten nach Art und Stadt (militaerLage)', () => {
+  it('summiert Einheiten je Stadt und je Art zur Gesamtzahl', () => {
+    const game = createTestGame();
+    game.cities.berlin.units = {infantry: 10, tank: 2, aircraft: 1};
+    game.cities.hamburg.units = {infantry: 4, artillery: 3, battleship: 2};
+    const lage = militaerLage(game, 'DE');
+
+    expect(lage.arten.map((a) => a.unit)).toEqual([...UNIT_TYPES]);
+    expect(lage.arten.map((a) => a.anzahl)).toEqual([14, 2, 3, 1, 2]);
+    expect(lage.gesamtzahl).toBe(22);
+
+    const berlin = lage.staedte.find((s) => s.cityId === 'berlin');
+    const hamburg = lage.staedte.find((s) => s.cityId === 'hamburg');
+    expect(berlin?.gesamt).toBe(13);
+    expect(hamburg?.gesamt).toBe(9);
+    expect(berlin?.einheiten.find((e) => e.unit === 'tank')?.anzahl).toBe(2);
+    expect(berlin?.einheiten.find((e) => e.unit === 'battleship')?.anzahl).toBe(0);
+    expect(berlin?.einheiten).toHaveLength(5);
+
+    // Jede Art ist die Summe der Städte; die Städte ergeben die Gesamtzahl.
+    for (const art of lage.arten) {
+      const summe = lage.staedte.reduce((sum, s) => sum + (s.einheiten.find((e) => e.unit === art.unit)?.anzahl ?? 0), 0);
+      expect(summe).toBe(art.anzahl);
+    }
+    expect(lage.staedte.reduce((sum, s) => sum + s.gesamt, 0)).toBe(lage.gesamtzahl);
+  });
+
+  it('listet laufende Rekrutierungen als Baustellen mit Resttagen und Stadt', () => {
+    const game = createTestGame();
+    game.nations.DE.money = 10000;
+    game.nations.DE.manpower = 100000;
+    expect(applyCommand(game, 'p1', {type: 'buildUnit', cityId: 'berlin', unit: 'infantry', count: 2}).ok).toBe(true);
+    expect(applyCommand(game, 'p1', {type: 'buildUnit', cityId: 'hamburg', unit: 'tank', count: 1}).ok).toBe(true);
+    const lage = militaerLage(game, 'DE');
+    expect(lage.baustellen).toHaveLength(2);
+    const berlin = lage.baustellen.find((b) => b.cityId === 'berlin');
+    const hamburg = lage.baustellen.find((b) => b.cityId === 'hamburg');
+    expect(berlin).toMatchObject({cityName: 'Berlin', art: 'rekrutierung', unit: 'infantry', anzahl: 2, ticksLeft: 2, totalTicks: 2});
+    expect(hamburg).toMatchObject({cityName: 'Hamburg', unit: 'tank', anzahl: 1, ticksLeft: 3});
+  });
+
+  it('liefert leere Listen für unbekannte Nationen und Spiele ohne Truppen oder Baustellen', () => {
+    const game = createTestGame();
+    expect(militaerLage(game, 'XX')).toEqual({gesamtzahl: 0, arten: expect.any(Array), staedte: [], front: [], baustellen: []});
+    expect(militaerLage(game, 'XX').arten).toHaveLength(5);
+    expect(militaerLage(game, 'XX').arten.every((a) => a.anzahl === 0)).toBe(true);
+    expect(militaerLage(game, 'DE').baustellen).toEqual([]);
+    game.cities.berlin.units = {};
+    game.cities.hamburg.units = {};
+    const leer = militaerLage(game, 'DE');
+    expect(leer.gesamtzahl).toBe(0);
+    expect(leer.front).toEqual([]);
+  });
+});
+
+describe('Militär-Panel: Front (frontLage)', () => {
+  it('zeigt ohne Krieg keine angreifbaren Ziele', () => {
+    const game = createTestGame();
+    expect(frontLage(game, 'DE')).toEqual([]);
+    expect(frontLage(game, 'XX')).toEqual([]);
+  });
+
+  it('sortiert die Front nach Verhältnis (beste Aussicht zuerst) und nennt alle Werte', () => {
+    const game = createTestGame();
+    kriegMit(game, 'FR');
+    kriegMit(game, 'PL');
+    // Berlin greift Paris (starke Verteidigung) und Warschau (schwache Verteidigung) an.
+    game.cities.berlin.units = {infantry: 20, artillery: 5};
+    game.cities.paris.units = {infantry: 40};
+    game.cities.warschau.units = {infantry: 3};
+    const front = frontLage(game, 'DE');
+
+    expect(front.map((z) => z.toCityId)).toEqual(['warschau', 'paris']);
+    const [warschau, paris] = front;
+    expect(warschau.toName).toBe('Warschau');
+    expect(warschau.ownerName).toBe('Polen');
+    expect(warschau.fromCityId).toBe('berlin');
+    expect(warschau.verteidigung).toBe(game.cities.warschau.defense);
+    expect(warschau.meineStaerke).toBeGreaterThan(0);
+    expect(warschau.verhaeltnis).not.toBeNull();
+    expect(warschau.verhaeltnis!).toBeGreaterThan(paris.verhaeltnis!);
+    expect(warschau.verhaeltnisText).toBe(formatVerhaeltnis(warschau.verhaeltnis));
+    expect(warschau.verhaeltnisText).toMatch(/^\d+,\dx$/);
+    expect(totalUnits(warschau.angriffsTruppen)).toBe(25);
+    // Absteigend sortiert.
+    for (let i = 1; i < front.length; i++) {
+      const vorher = front[i - 1].verhaeltnis ?? -1;
+      const jetzt = front[i].verhaeltnis ?? -1;
+      expect(vorher).toBeGreaterThanOrEqual(jetzt);
+    }
+  });
+
+  it('begrenzt die Front auf höchstens 5 Ziele', () => {
+    const game = createTestGame();
+    kriegMit(game, 'FR');
+    kriegMit(game, 'PL');
+    // Zusätzliche Nachbarstädte von Berlin, die alle erreichbar sind.
+    for (let i = 1; i <= 5; i++) {
+      const id = `ziel${i}`;
+      game.cities[id] = {
+        ...game.cities.paris,
+        id,
+        name: `Ziel ${i}`,
+        neighbors: ['berlin'],
+        units: {infantry: i},
+      };
+      game.cities.berlin.neighbors.push(id);
+    }
+    game.cities.berlin.units = {infantry: 30};
+    const front = frontLage(game, 'DE');
+    expect(front).toHaveLength(MAX_FRONT_ZIELE);
+    expect(front.length).toBeLessThanOrEqual(5);
+    expect(front[0].toCityId).toBe('ziel1');
+  });
+
+  it('lässt Verteidigung und Verhältnis weg, wenn ein Ziel keine Truppen hat, und zeigt es trotzdem an', () => {
+    const game = createTestGame();
+    kriegMit(game, 'FR');
+    game.cities.berlin.units = {infantry: 10};
+    game.cities.paris.units = {};
+    game.cities.lyon.units = {};
+    const front = frontLage(game, 'DE');
+    const paris = front.find((z) => z.toCityId === 'paris');
+    expect(paris).toBeDefined();
+    expect(paris?.gegnerStaerke).toBe(0);
+    expect(paris?.verhaeltnis).toBeNull();
+    expect(paris?.verhaeltnisText).toBe('—');
+    // Ziele ohne Kampfkraft stehen am Ende.
+    expect(front[front.length - 1].toCityId).toBe('paris');
+  });
+});
+
+describe('Militär-Panel: Angreifen-Knopf nutzt dieselbe Aktion wie das Stadtpanel', () => {
+  it('löst mit denselben Truppen denselben Angriffsbefehl aus', () => {
+    const game = createTestGame();
+    kriegMit(game, 'FR');
+    game.cities.berlin.units = {infantry: 12, tank: 2};
+    const ziel = frontLage(game, 'DE').find((z) => z.toCityId === 'paris');
+    expect(ziel).toBeDefined();
+    if (!ziel) return;
+
+    // Stadtpanel-Weg: Prüfung + truppenBefehl('attack', ...).
+    const pruefung = truppenZielPruefen(game, 'DE', 'berlin', 'paris', {...game.cities.berlin.units});
+    expect(pruefung).toMatchObject({ok: true, art: 'attack'});
+    const panelBefehl = truppenBefehl('attack', 'berlin', 'paris', {...game.cities.berlin.units});
+    const frontBefehl = truppenBefehl('attack', ziel.fromCityId, ziel.toCityId, ziel.angriffsTruppen);
+    expect(frontBefehl).toEqual(panelBefehl);
+
+    // Der Befehl aus der Front wird genauso ausgeführt.
+    const result = applyCommand(game, 'p1', frontBefehl);
+    expect(result.ok).toBe(true);
+    expect(game.missions).toHaveLength(1);
+    expect(game.missions[0]).toMatchObject({kind: 'attack', fromCityId: 'berlin', toCityId: 'paris'});
+    expect(totalUnits(game.missions[0].units)).toBe(totalUnits(ziel.angriffsTruppen));
+  });
+
+  it('wählt nur Truppen, die das Ziel erreichen (z.B. kein Schlachtschiff auf Landweg)', () => {
+    const game = createTestGame();
+    kriegMit(game, 'PL');
+    game.cities.berlin.units = {};
+    game.cities.hamburg.units = {infantry: 5, battleship: 2};
+    game.cities.hamburg.neighbors.push('warschau');
+    game.cities.warschau.neighbors.push('hamburg');
+    const truppen = angriffsTruppen(game, 'DE', 'hamburg', 'warschau');
+    // Ohne Hafen in Warschau bleibt das Schlachtschiff zu Hause, Infanterie fährt.
+    expect(truppen).toEqual({infantry: 5});
+    const front = frontLage(game, 'DE');
+    const ziel = front.find((z) => z.toCityId === 'warschau');
+    expect(ziel?.angriffsTruppen).toEqual({infantry: 5});
+  });
+
+  it('formatVerhaeltnis schreibt deutsche Kommazahlen', () => {
+    expect(formatVerhaeltnis(1.4)).toBe('1,4x');
+    expect(formatVerhaeltnis(0.75)).toBe('0,8x');
+    expect(formatVerhaeltnis(null)).toBe('—');
+  });
+});
