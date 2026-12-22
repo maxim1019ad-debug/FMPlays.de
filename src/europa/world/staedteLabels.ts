@@ -85,14 +85,18 @@ export interface LabelFlaeche {
  * schon gesetztes Schild überlappt, wird ausgeblendet. Gibt die Stadtindizes zurück.
  * `belegte` (optional): bereits belegte Flächen (z. B. aus einem ersten Durchgang mit Truppenzahl);
  * die gewählten Flächen werden dort angehängt, damit ein zweiter Durchgang sie meidet.
+ * `bevorzugt` (optional, v4.3): diese Stadtindizes kommen zuerst dran (z. B. das blinkende Schild
+ * einer Stadt im Gefecht), damit es nicht von einem anderen Schild verdraengt wird.
  */
 export function waehleSichtbareLabels(
   kandidaten: readonly LabelKandidat[],
   flaeche: LabelFlaeche,
   maxAnzahl: number = LABEL_MAX,
   belegte?: LabelFlaeche[],
+  bevorzugt?: ReadonlySet<number>,
 ): number[] {
-  const sortiert = kandidaten.slice().sort((a, b) => b.wichtigkeit - a.wichtigkeit);
+  const rang = (k: LabelKandidat): number => (bevorzugt?.has(k.index) ? 1 : 0);
+  const sortiert = kandidaten.slice().sort((a, b) => rang(b) - rang(a) || b.wichtigkeit - a.wichtigkeit);
   const gesetzt: {l: number; r: number; o: number; u: number}[] = [];
   if (belegte) {
     for (const f of belegte) gesetzt.push({l: f.links, r: f.rechts, o: f.oben, u: f.unten});

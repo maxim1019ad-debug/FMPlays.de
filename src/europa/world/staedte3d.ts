@@ -48,6 +48,8 @@ export interface Staedte3d {
   bildschirmPunkt(id: string, breite: number, hoehe: number): {x: number; y: number} | null;
   /** Wie viele Schilder gerade sichtbar sind (für Test und Doku). */
   sichtbareSchilder(): number;
+  /** v4.3: laesst das Schild einer Stadt fuer dauerMs blinken (waehrend des Gefechts). */
+  blinkeStadt(id: string, dauerMs: number): void;
   entfernen(): void;
 }
 
@@ -387,6 +389,9 @@ export function erstelleStaedte3d(daten: {
   let lodNah: boolean[] = [];
   let sichtJetzt = new Uint8Array(0);
   let sichtbarAnzahl = 0;
+  // v4.3: Schild der Stadt im Gefecht (blinkt bis blinkBis).
+  let blinkStadtId: string | null = null;
+  let blinkBis = 0;
   const farbeTemp = new THREE.Color();
   const matrix = new THREE.Matrix4();
 
@@ -805,21 +810,36 @@ export function erstelleStaedte3d(daten: {
     }
     // Rand für das HUD: oben die Pille, unten Ticker und Knöpfe, seitlich schmale Ränder.
     const flaeche = {links: 6, rechts: breite - 6, oben: 64, unten: hoehe - (karteAktiv ? 84 : 104)};
+    // v4.3: Gefecht – das Schild der Stadt blinkt (im 160-ms-Takt an/aus) und wird beim Setzen bevorzugt.
+    const jetztMs = performance.now();
+    if (blinkStadtId !== null && jetztMs >= blinkBis) blinkStadtId = null;
+    let blinkIndex = -1;
+    if (blinkStadtId !== null) {
+      for (let i = 0; i < layout.staedte.length; i++) {
+        if (layout.staedte[i].id === blinkStadtId) {
+          blinkIndex = i;
+          break;
+        }
+      }
+    }
+    const blinkAus = blinkIndex >= 0 && Math.floor(jetztMs / 160) % 2 === 1;
+    const bevorzugt = blinkIndex >= 0 ? new Set<number>([blinkIndex]) : undefined;
     let auswahl: {index: number; truppen: boolean}[];
     if (karteAktiv && kandidatenTruppen.length > 0) {
       // Erst die Fassung mit Truppenzahl setzen; wer keinen Platz mehr findet, bekommt das normale Schild.
       const belegt: LabelFlaeche[] = [];
-      const mit = waehleSichtbareLabels(kandidatenTruppen, flaeche, maxAnzahl, belegt);
+      const mit = waehleSichtbareLabels(kandidatenTruppen, flaeche, maxAnzahl, belegt, bevorzugt);
       const mitSet = new Set(mit);
       const rest = kandidaten.filter((k) => !mitSet.has(k.index));
-      const ohne = waehleSichtbareLabels(rest, flaeche, maxAnzahl - mit.length, belegt);
+      const ohne = waehleSichtbareLabels(rest, flaeche, maxAnzahl - mit.length, belegt, bevorzugt);
       auswahl = [...mit.map((index) => ({index, truppen: true})), ...ohne.map((index) => ({index, truppen: false}))];
     } else {
-      auswahl = waehleSichtbareLabels(kandidaten, flaeche, maxAnzahl).map((index) => ({index, truppen: false}));
+      auswahl = waehleSichtbareLabels(kandidaten, flaeche, maxAnzahl, undefined, bevorzugt).map((index) => ({index, truppen: false}));
     }
     // Variante je Stadt: 0 aus, 1 normale Fassung, 2 Fassung mit Truppenzahl.
     const neu = new Uint8Array(layout.anker.length);
     for (const a of auswahl) neu[a.index] = a.truppen ? 2 : 1;
+    if (blinkAus) neu[blinkIndex] = 0;
     let geaendert = false;
     for (let i = 0; i < layout.anker.length; i++) {
       const soll = neu[i];
@@ -830,7 +850,7 @@ export function erstelleStaedte3d(daten: {
       geaendert = true;
     }
     if (geaendert) labelNetz.sichtUebertragen();
-    sichtbarAnzahl = auswahl.length;
+    sichtbarAnzahl = auswahl.length - (blinkAus ? 1 : 0);
 
     // Bodenring leuchtet gold, wenn der Avatar näher als 4 m an einer Stadt steht.
     const avatar = karteAktiv ? null : daten.avatarPosition?.();
@@ -906,6 +926,10 @@ export function erstelleStaedte3d(daten: {
     },
     sichtbareSchilder(): number {
       return sichtbarAnzahl;
+    },
+    blinkeStadt(id: string, dauerMs: number): void {
+      blinkStadtId = id;
+      blinkBis = performance.now() + Math.max(0, dauerMs);
     },
     entfernen,
   };

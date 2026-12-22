@@ -48,15 +48,27 @@ export function tonFuerEreignis(event: GameEvent, humanNationId: string | null):
       return event.text.includes(' greift ') || event.text.includes('greift ') ? 'angriff' : 'truppen';
     case 'combat':
       return beteiligt && event.text.includes('beginnt die Schlacht') ? 'angriff' : null;
-    // Eroberung: Glocke, wenn der Spieler beteiligt ist; Annexion (Kriegsende) klingt nach Frieden.
+    // Eroberung: Glocke fuer den Eroberer, Verlust-Ton fuer den Verteidiger (v4.3); Annexion klingt nach Frieden.
     case 'capture':
-      return beteiligt ? 'glocke' : null;
+      if (event.actorId === humanNationId) return 'glocke';
+      return event.targetId === humanNationId ? 'verlust' : null;
     case 'annex':
       return beteiligt ? 'frieden' : null;
     default:
       return null;
   }
 }
+
+/** Schritt eines Gefechts (v4.3): Angriff, Treffer, Eroberung, Verlust. */
+export type GefechtTon = 'angriff' | 'treffer' | 'eroberung' | 'verlust';
+
+/** Welcher vorhandene Ton klingt zu welchem Gefechtsschritt? (Eroberung = Glocke.) */
+export const GEFECHTS_TON: Record<GefechtTon, TonArt> = {
+  angriff: 'angriff',
+  treffer: 'treffer',
+  eroberung: 'glocke',
+  verlust: 'verlust',
+};
 
 /**
  * Alle Ereignisse, die nach dem gemerkten letzten Ereignis dazugekommen sind.

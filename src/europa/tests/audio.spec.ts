@@ -128,8 +128,8 @@ function baueBaustein(audio: FakeAudio | null, start = 0): {baustein: TonBaustei
 }
 
 describe('Ton-Definitionen', () => {
-  it('deckt alle zwoelf Geraeusche ab und jeder Ton bleibt unter 0,6 Sekunden', () => {
-    expect(TON_ARTEN).toHaveLength(12);
+  it('deckt alle vierzehn Geraeusche ab und jeder Ton bleibt unter 0,6 Sekunden', () => {
+    expect(TON_ARTEN).toHaveLength(14);
     for (const art of TON_ARTEN) {
       const def = TON_DEFINITIONEN[art];
       expect(def.art).toBe(art);
@@ -165,6 +165,21 @@ describe('Ton-Definitionen', () => {
     }
     // Das Klick ist das leiseste der normalen Toene.
     expect(TON_DEFINITIONEN.klick.noten[0].pegel).toBeLessThan(TON_DEFINITIONEN.stadt.noten[0].pegel);
+  });
+
+  it('Treffer (dumpfer Schlag) und Verlust (zwei absteigende, dunkle Toene) sind kurz und leiser als die Glocke', () => {
+    const treffer = TON_DEFINITIONEN.treffer;
+    const verlust = TON_DEFINITIONEN.verlust;
+    // Treffer: kurzer Schlag mit fallender Tonhoehe.
+    expect(treffer.dauer).toBeLessThanOrEqual(0.3);
+    expect(treffer.noten[0].freqEnde).toBeLessThan(treffer.noten[0].freq);
+    // Verlust: zwei Toene, der zweite tiefer als der erste.
+    expect(verlust.noten).toHaveLength(2);
+    expect(verlust.noten[1].freq).toBeLessThan(verlust.noten[0].freq);
+    expect(verlust.noten[1].start).toBeGreaterThan(0);
+    expect(verlust.dauer).toBeGreaterThan(0.3);
+    expect(verlust.dauer).toBeLessThan(MAX_TON_DAUER);
+    expect(verlust.noten[0].pegel).toBeLessThan(TON_DEFINITIONEN.glocke.noten[0].pegel);
   });
 
   it('Glocke bei Eroberung und Muenzklirren haben eigene, hohe Toene', () => {
@@ -433,10 +448,10 @@ describe('Ereignis-Zuordnung', () => {
     expect(tonFuerEreignis(krieg, null)).toBeNull();
   });
 
-  it('Eroberung klingt als Glocke, nur wenn der Spieler beteiligt ist', () => {
+  it('Eroberung klingt als Glocke fuer den Eroberer und als Verlust fuer den Verteidiger (v4.3)', () => {
     const capture = event({type: 'capture', text: 'Deutschland erobert Paris von Frankreich.', actorId: 'DE', targetId: 'FR'});
     expect(tonFuerEreignis(capture, 'DE')).toBe('glocke');
-    expect(tonFuerEreignis(capture, 'FR')).toBe('glocke');
+    expect(tonFuerEreignis(capture, 'FR')).toBe('verlust');
     expect(tonFuerEreignis(capture, 'PL')).toBeNull();
   });
 

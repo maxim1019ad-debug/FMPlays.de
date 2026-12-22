@@ -1,0 +1,35 @@
+{
+  "version": "v4.3",
+  "datum": "2026-12-22",
+  "geraet": "Cloud-Browser, Touch (CDP Touch-Events), DPR 2",
+  "spielstand": "Profil Deutschland, Angriff aus Berlin (c51, 6 Infanterie) auf das daenische Hamburg (c55, 2 Infanterie, 1 Tag Weg)",
+  "uhr": {
+    "beschreibung": "Tick-Startzeit aus rAF-Proben: start = frameZeit - tagesAnteil * 20000 ms (Tagesanteil = gesamt/20 s - uhrTag, Uhr laeuft ohne Neustart und ohne Deckel weiter)",
+    "lauf_390x844_tickstarts_ms": [231987.8, 251987.8, 271987.8],
+    "lauf_390x844_intervalle_ms": [20000.0, 20000.0],
+    "lauf_844x390_tage": 2,
+    "lauf_844x390_spanne_ms": 40001,
+    "mittel_ms_pro_tag": 20000.3,
+    "drift_ms_pro_tag": 0.3,
+    "vorher_v4_2_ms_pro_tag": 20250,
+    "verlust_vorher_ms_pro_tag": 250
+  },
+  "gefecht_390x844": {
+    "tick_133": { "kaempfer": 8, "wolken_max": 9, "blitze": 0, "stadt_bleibt": "DK", "toene": ["angriff", "treffer"] },
+    "tick_134": { "kaempfer": 8, "wolken_max": 9, "blitze": 1, "stadt_wechselt_zu": "DE", "truppen": { "infantry": 4 }, "toene": ["treffer", "eroberung"] }
+  },
+  "gefecht_844x390": {
+    "tick_133": { "kaempfer": 8, "wolken_max": 8, "blitze": 0, "stadt_bleibt": "DK" },
+    "tick_134": { "kaempfer": 8, "wolken_max": 9, "blitze": 1, "stadt_wechselt_zu": "DE", "truppen": { "infantry": 4 } }
+  },
+  "toene": {
+    "vorher": { "an": true, "musik": 25, "effekte": 60 },
+    "an_aufrufe": { "angriff": true, "treffer": true, "glocke": true, "verlust": true },
+    "effekte_0": { "treffer": false, "angriff": false },
+    "effekte_60": { "treffer": true },
+    "ton_aus": { "angriff": false, "glocke": false },
+    "ton_wieder_an": { "angriff": true },
+    "fehler": []
+  },
+  "fehler_im_browser": ["rej:Error: WebSocket closed without opened. (Vite-HMR, bereits in v4.2)"]
+}

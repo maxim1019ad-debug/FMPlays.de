@@ -15,7 +15,9 @@ export type TonArt =
   | 'tag'
   | 'fehler'
   | 'muenzen'
-  | 'glocke';
+  | 'glocke'
+  | 'treffer'
+  | 'verlust';
 
 export const TON_ARTEN: readonly TonArt[] = [
   'klick',
@@ -30,6 +32,8 @@ export const TON_ARTEN: readonly TonArt[] = [
   'fehler',
   'muenzen',
   'glocke',
+  'treffer',
+  'verlust',
 ];
 
 export type Wellenform = 'sine' | 'triangle' | 'square' | 'sawtooth';
@@ -174,6 +178,26 @@ export const TON_DEFINITIONEN: Record<TonArt, TonDefinition> = {
       {freq: 523.25, start: 0, dauer: 0.56, wellenform: 'sine', pegel: 0.42},
       {freq: 1046.5, start: 0, dauer: 0.4, wellenform: 'sine', pegel: 0.16},
       {freq: 1568, start: 0, dauer: 0.26, wellenform: 'triangle', pegel: 0.08},
+    ],
+  },
+  // Treffer im Gefecht (v4.3): kurzer, dumpfer Schlag beim Aufeinandertreffen.
+  treffer: {
+    art: 'treffer',
+    dauer: 0.22,
+    mindestabstandMs: 140,
+    noten: [
+      {freq: 230, freqEnde: 90, start: 0, dauer: 0.16, wellenform: 'triangle', pegel: 0.6},
+      {freq: 110, freqEnde: 60, start: 0, dauer: 0.2, wellenform: 'sine', pegel: 0.32},
+    ],
+  },
+  // Verlust (v4.3): zwei dunkle, absteigende Toene, leiser als die Eroberungsglocke.
+  verlust: {
+    art: 'verlust',
+    dauer: 0.5,
+    mindestabstandMs: 300,
+    noten: [
+      {freq: 329.63, freqEnde: 311.13, start: 0, dauer: 0.22, wellenform: 'triangle', pegel: 0.34},
+      {freq: 246.94, freqEnde: 196, start: 0.2, dauer: 0.3, wellenform: 'sine', pegel: 0.32},
     ],
   },
 };

@@ -47,7 +47,7 @@ import {STEUER_STUFEN, vertrauenFarbe, type SteuerStufe} from './game/vertrauen'
 import {rufText} from './core/diplomacy';
 import {describeUnits} from './core/combat';
 import {applyCommand, begrenzeMeldungen, createGame, letzteMeldungen, newsMeldung, stepTick} from './core/state';
-import type {CityState, Command, GameState, NationState, UnitCount, UnitType} from './core/types';
+import type {CityState, Command, GameEvent, GameState, NationState, UnitCount, UnitType} from './core/types';
 import {
   alleTruppen,
   SCHWIERIGKEITEN,
@@ -147,6 +147,10 @@ import {
 } from './world/walkHud';
 import {begrenzeKartenZoom, kartenSichtGroesse} from './world/kartenansicht';
 import {erstelleBewegungsEbene, type BewegungsEbene} from './world/bewegungen3d';
+import {erstelleGefechtsEbene, GEFECHT_ANLAUF_MS, GEFECHT_ERGEBNIS_MS, type GefechtsEbene} from './world/gefecht3d';
+import {figurenFarbe} from './world/staedteTruppen';
+import {gefechteImTick, gefechtsVorzustand, type GefechtEintrag} from './game/gefechte';
+import type {TonArt} from './audio/toene';
 import {landPaletteFarbe} from './world/welt';
 import {LAND_TREFFER_RADIUS_MAUS, LAND_TREFFER_RADIUS_TOUCH} from './world/landtreffer';
 import {lonLatZuWelt, type StadtAnzeige} from './world/staedteMathe';
@@ -187,7 +191,7 @@ import {
   tonSpielen,
   tonUmschalten,
 } from './audio/index';
-import {neueEreignisseSeit, tonFuerBefehl, tonFuerEreignisse} from './audio/ereignisse';
+import {GEFECHTS_TON, neueEreignisseSeit, tonFuerBefehl, tonFuerEreignisse} from './audio/ereignisse';
 import {kriegsLage} from './audio/lage';
 import {
   AKTION_BESCHREIBUNG,
@@ -538,22 +542,30 @@ let humanNationId: string | null = null;
 let nationColors: Record<string, string> = {};
 let paused = false;
 
-// v4.2: Spieluhr fuer die stetige Bewegung der marschierenden Gruppen (1 Tag = TICK_SECONDS = 20 s).
+// v4.2/v4.3: Spieluhr fuer die stetige Bewegung der marschierenden Gruppen (1 Tag = TICK_SECONDS = 20 s).
 // Sie zaehlt nur, solange das Spiel laeuft (nicht in Pause, Hilfe oder ausserhalb des Spiels).
 // Die Resttage aus game/bewegungen.ts bleiben die Wahrheit; die Uhr liefert nur den Tagesanteil 0..1.
-const spielUhr = {basis: 0, letzte: performance.now()};
-function tickUhrNeu(): void {
-  spielUhr.basis = 0;
-  spielUhr.letzte = performance.now();
-}
+// v4.3: Die Uhr laeuft ueber den Tageswechsel hinweg weiter (kein Neustart, kein Deckel). Der Tick
+// wird auf die Uhr geplant und feuert genau dann, wenn ein Tag voll ist; dort springt uhrTag weiter,
+// der Tagesanteil schliesst also nahtlos an (vorher verlor jeder Tageswechsel bis 0,25 s).
+const spielUhr = {gesamt: 0, letzte: performance.now()};
+/** Abgeschlossene Tage laut Uhr; wird am Tick erhoeht. */
+let uhrTag = 0;
+let tickTimer = 0;
 function tagesAnteil(): number {
   const jetzt = performance.now();
   const tag = TICK_SECONDS * 1000;
   if (mode === 'game' && state && !paused && !hilfeOffen) {
-    spielUhr.basis = Math.min(tag, spielUhr.basis + Math.max(0, jetzt - spielUhr.letzte));
+    spielUhr.gesamt += Math.max(0, jetzt - spielUhr.letzte);
   }
   spielUhr.letzte = jetzt;
-  return Math.max(0, Math.min(1, spielUhr.basis / tag));
+  // Leicht ueber 1 kurz vor dem Tick ist erlaubt: der Fortschritt deckelt bei 1 (Gruppe wartet am Ziel).
+  const anteil = spielUhr.gesamt / tag - uhrTag;
+  return Math.max(0, Math.min(1.2, anteil));
+}
+/** Uhr an die Wanduhr anschliessen, ohne die vergangene Zeit zu zaehlen (z. B. beim Eintritt in die Laufwelt). */
+function spielUhrAnschliessen(): void {
+  spielUhr.letzte = performance.now();
 }
 let panelMessage: {text: string; ok: boolean} | null = null;
 let view: ViewState = {scale: 1, tx: 0, ty: 0};
@@ -605,6 +617,7 @@ interface WalkSession {
   laufwelt: Laufwelt;
   staedte: Staedte3d;
   bewegungen: BewegungsEbene;
+  gefecht: GefechtsEbene;
   tapAufraeumen: () => void;
 }
 let walkSession: WalkSession | null = null;
@@ -1923,6 +1936,7 @@ function setzeKartenmodus(an: boolean): void {
   session.laufwelt.setzeAnsicht(an);
   // v4.1: In der Karte marschieren keine Figuren, dort steht die Truppenzahl am Schild.
   session.bewegungen.gruppe.visible = !an;
+  session.gefecht.gruppe.visible = !an;
   walkHost.classList.toggle('ek-walk--karte', an);
   walkHud?.setzeKartenModus(an);
   walkHud?.setzeOffen(false);
@@ -2420,6 +2434,7 @@ function beendeLaufwelt(): void {
     session.tapAufraeumen();
     session.staedte.entfernen();
     session.bewegungen.entsorge();
+    session.gefecht.entsorge();
     session.laufwelt.stoppe();
   }
   walkHost.replaceChildren();
@@ -2478,14 +2493,19 @@ async function enterWalk(): Promise<void> {
       },
     });
     // v4.2: stetige Bewegung (Spieluhr) und LOD ueber die Kamera (ab 40 m nur Farbklecks-Band).
+    spielUhrAnschliessen();
     const bewegungen = erstelleBewegungsEbene({kamera: laufwelt.kamera, tagesAnteil});
     laufwelt.ziele[0]?.add(bewegungen.gruppe);
+    // v4.3: Gefecht (Figuren, Staubwolken, Aufblitzen) auf demselben Brett.
+    const gefecht = erstelleGefechtsEbene();
+    laufwelt.ziele[0]?.add(gefecht.gruppe);
     const tippAufraeumen = bindeWalkTipp(laufwelt, staedte);
     const kartenAufraeumen = bindeKartenBedienung(laufwelt);
     walkSession = {
       laufwelt,
       staedte,
       bewegungen,
+      gefecht,
       tapAufraeumen: () => {
         tippAufraeumen();
         kartenAufraeumen();
@@ -2590,6 +2610,19 @@ async function enterWalk(): Promise<void> {
           turmKoerper: zahl('stadtTurmKoerper'),
         };
       },
+      // v4.3: Gefecht (Kaempfer, Staubwolken, Aufblitzen) und Ton-Lage fuer den Browser-Test.
+      gefecht: () => ({
+        ...(walkSession?.gefecht.zahlen() ?? {aktiv: false, kaempfer: 0, wolken: 0, blitze: 0}),
+        tagesAnteil: tagesAnteil(),
+        tag: state?.tick ?? -1,
+        uhrTag,
+      }),
+      ton: {
+        spiele: (art: TonArt) => tonSpielen(art),
+        umschalten: () => tonUmschalten(),
+        effekte: (wert: number) => tonEffekteSetzen(wert),
+        lage: () => ({...tonEinstellungen(), an: tonIstAn()}),
+      },
       // Pruef-Schnittstelle: Spieltage vorstellen (nur fuer den Browser-Test, z. B. Tag 200).
       spieleTicks: (n: number) => {
         if (mode !== 'game' || !state || !(n > 0)) return state ? state.tick : -1;
@@ -2597,7 +2630,6 @@ async function enterWalk(): Promise<void> {
           stepTick(state);
           if (humanNationId) echteKiTickInfo(state, humanNationId);
         }
-        tickUhrNeu();
         persistState();
         updateHud();
         colorCountries();
@@ -3364,17 +3396,89 @@ for (const tabBtn of document.querySelectorAll<HTMLButtonElement>('.ek-start-tab
 }
 
 // --- Tick-Schleife -----------------------------------------------------------
-window.setInterval(() => {
+/**
+ * v4.3: Plant den naechsten Tick so, dass er feuert, wenn die Spieluhr den Tag voll hat (1 Tag = 20 s).
+ * So bleibt der Tageswechsel auch dann genau, wenn ein Tick etwas Rechenzeit braucht.
+ */
+function planeNaechstenTick(): void {
+  if (tickTimer) {
+    window.clearTimeout(tickTimer);
+    tickTimer = 0;
+  }
   if (mode !== 'game' || !state || paused || hilfeOffen) return;
-  if (spielendePruefen(state, humanNationId)) {
-    updateResultOverlay();
+  const tag = TICK_SECONDS * 1000;
+  tagesAnteil();
+  const bisTag = tag - (spielUhr.gesamt - uhrTag * tag);
+  tickTimer = window.setTimeout(tickLauf, Math.max(1, bisTag));
+}
+
+/**
+ * v4.3: Gefecht zeigen (1 bis 2 s): Gruppen treffen aufeinander, Staubwolken, Schild blinkt.
+ * Danach wie bisher: Farbe/Flagge der Stadt uebernehmen; eine eroberte Stadt blitzt kurz auf.
+ * Die Toene kommen aus denselben Ereignissen: Angriff sofort, Treffer beim Aufprall, Ergebnis danach.
+ */
+function zeigeGefechte(gefechte: readonly GefechtEintrag[], ereignisse: readonly GameEvent[]): void {
+  const session = walkSession;
+  if (!session) return;
+  // Toene, die das Gefecht selbst bringt, nicht doppelt aus den Ereignissen spielen.
+  const gefechtsToene = new Set<TonArt>(gefechte.flatMap((g) => g.toene.map((t) => GEFECHTS_TON[t])));
+  for (const ton of tonFuerEreignisse(ereignisse, humanNationId)) {
+    if (!gefechtsToene.has(ton)) tonSpielen(ton);
+  }
+  if (gefechte.some((g) => g.toene.includes('angriff'))) tonSpielen(GEFECHTS_TON.angriff);
+  const ergebnis = (): void => {
+    if (walkSession !== session) return;
+    syncWalkStaedte();
+    const ergebnisToene = new Set<TonArt>();
+    for (const g of gefechte) {
+      const stadt = g.erobert ? cityById.get(g.cityId) : undefined;
+      if (stadt) {
+        const p = lonLatZuWelt(stadt.lon, stadt.lat);
+        session.gefecht.blitze(p.x, p.z, figurenFarbe(nationColors[g.besitzerNachher] ?? '#ffffff'));
+      }
+      for (const t of g.toene) if (t === 'eroberung' || t === 'verlust') ergebnisToene.add(GEFECHTS_TON[t]);
+    }
+    for (const ton of ergebnisToene) tonSpielen(ton);
+  };
+  const kampf = gefechte.find((g) => g.kampf);
+  const stadt = kampf ? cityById.get(kampf.cityId) : undefined;
+  if (!kampf || !stadt) {
+    // Kein Gegenwehr-Gefecht (Stadt faellt sofort): Ergebnis und Aufblitzen gleich zeigen.
+    ergebnis();
     return;
   }
-  // v4.2: neuer Spieltag, die Spieluhr startet wieder bei 0 (die Gruppen laufen stetig weiter).
-  tickUhrNeu();
+  const p = lonLatZuWelt(stadt.lon, stadt.lat);
+  session.gefecht.starte({
+    x: p.x,
+    z: p.z,
+    angreiferFarbe: figurenFarbe(nationColors[kampf.angreiferId] ?? '#d0d0d0'),
+    verteidigerFarbe: figurenFarbe(nationColors[kampf.verteidigerId] ?? '#d0d0d0'),
+  });
+  session.staedte.blinkeStadt(kampf.cityId, GEFECHT_ERGEBNIS_MS);
+  if (gefechte.some((g) => g.toene.includes('treffer'))) {
+    window.setTimeout(() => {
+      if (walkSession === session) tonSpielen(GEFECHTS_TON.treffer);
+    }, GEFECHT_ANLAUF_MS);
+  }
+  window.setTimeout(ergebnis, GEFECHT_ERGEBNIS_MS);
+}
+
+function tickLauf(): void {
+  tickTimer = 0;
+  if (mode !== 'game' || !state || paused || hilfeOffen) return;
+  if (spielendePruefen(state, humanNationId)) {
+    tagesAnteil();
+    updateResultOverlay();
+    planeNaechstenTick();
+    return;
+  }
+  // v4.3: Tageswechsel – die Uhr laeuft weiter, uhrTag springt weiter, der Tagesanteil schliesst nahtlos an.
+  tagesAnteil();
+  uhrTag += 1;
   const tickVorher = state.tick;
   const letztesEreignisVorher = state.events[state.events.length - 1];
   const geldVorher = humanNationId ? state.nations[humanNationId]?.money ?? 0 : 0;
+  const gefechtsVorher = gefechtsVorzustand(state, humanNationId);
   stepTick(state);
   if (humanNationId) {
     belohneErfuellteAufgaben(state, humanNationId);
@@ -3387,8 +3491,14 @@ window.setInterval(() => {
   if (geldNachher > geldVorher) tonSpielen('muenzen');
   // Auch bei voller Ereignisliste (alte Eintraege fallen vorne heraus) nur die neuen Ereignisse ansehen.
   const neueEreignisse = neueEreignisseSeit(state.events, letztesEreignisVorher);
-  for (const ton of tonFuerEreignisse(neueEreignisse, humanNationId)) tonSpielen(ton);
-  if (state.tick !== tickVorher) tonSpielen('tag');
+  const gefechte = gefechteImTick(state, humanNationId, gefechtsVorher, neueEreignisse);
+  const gefechtGezeigt = walkSession !== null && gefechte.length > 0;
+  if (gefechtGezeigt) {
+    zeigeGefechte(gefechte, neueEreignisse);
+  } else {
+    for (const ton of tonFuerEreignisse(neueEreignisse, humanNationId)) tonSpielen(ton);
+    if (state.tick !== tickVorher) tonSpielen('tag');
+  }
   aktualisiereAudioLage();
   aktualisiereNachKampf();
   tutorialAktualisieren();
@@ -3398,10 +3508,21 @@ window.setInterval(() => {
   renderPanel();
   tempoAktion = 'tick';
   render();
-  syncWalkStaedte();
+  // v4.3: Beim gezeigten Gefecht wechseln Farbe und Flagge erst nach dem Aufeinandertreffen (zeigeGefechte).
+  if (!gefechtGezeigt) syncWalkStaedte();
   if (overlay) renderOverlay();
   if (spielendePruefen(state, humanNationId)) updateResultOverlay();
-}, TICK_SECONDS * 1000);
+  planeNaechstenTick();
+}
+
+// Wachhund: plant den Tick nach Pause, Hilfe oder Moduswechsel neu und haelt die Uhr in Pausen an.
+window.setInterval(() => {
+  if (mode === 'game' && state && !paused && !hilfeOffen) {
+    if (!tickTimer) planeNaechstenTick();
+  } else {
+    tagesAnteil();
+  }
+}, 500);
 
 // Automatisch alle 30 Sekunden speichern (zusaetzlich beim Tick, beim Verlassen und im Hintergrund).
 starteAutosave(() => {

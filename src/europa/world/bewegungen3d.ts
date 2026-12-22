@@ -141,12 +141,17 @@ export function erstelleBewegungsEbene(opt: {kamera?: THREE.Camera; tagesAnteil?
     return Number.isFinite(a) ? Math.max(0, Math.min(1, a)) : 0;
   };
 
-  /** Jedes Bild: Gruppe stetig weiterbewegen, solange sie sichtbar ist (nicht in der Karte). */
+  /**
+   * Jedes Bild: Gruppe stetig weiterbewegen, solange sie sichtbar ist (nicht in der Karte).
+   * v4.3: Die Spieluhr wird in jedem Bild nachgezogen (auch in der Karte/Pause), damit sie
+   * Pausen sauber erkennt und ueber den Tageswechsel hinweg nahtlos weiterlaeuft.
+   */
   const schleife = (): void => {
     if (!aktiv) return;
     bild = requestAnimationFrame(schleife);
+    const anteil = aktuellerAnteil();
     if (!gruppe.visible || strecken.length === 0) return;
-    schreibe(aktuellerAnteil());
+    schreibe(anteil);
   };
 
   const aktualisiere = (eintraege: readonly BewegungEintrag[], staedte: Readonly<Record<string, BewegungsStadt>>): void => {
