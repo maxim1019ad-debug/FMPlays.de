@@ -3551,3 +3551,355 @@ body {
     font-size: 16px;
   }
 }
+
+
+/* ==========================================================================
+   v2.3: Kartenoptik, Angriffslinien, Stadtsuche, Legende
+   ========================================================================== */
+
+/* Wasser mit feinen Linien (statisch, kostet bei Bewegung nichts) */
+.ek-stage {
+  background:
+    repeating-linear-gradient(0deg, rgba(126, 180, 255, 0.055) 0 1px, transparent 1px 16px),
+    repeating-linear-gradient(115deg, rgba(126, 180, 255, 0.035) 0 1px, transparent 1px 44px),
+    radial-gradient(ellipse at 50% 38%, #16295a 0%, #0c1733 55%, #070d1d 100%);
+}
+
+/* Küstensaum wie in der 3D-Welt: dunkle Außenkontur, heller Saum, dünne dunkle Grenzen */
+.ek-coast-dark {
+  fill: none;
+  stroke: #101418;
+  stroke-width: 3.6;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.ek-coast-saum {
+  fill: none;
+  stroke: #4da6e8;
+  stroke-width: 2.4;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  pointer-events: none;
+}
+
+.ek-neighbor {
+  fill: #1d2942;
+  stroke: #3a4d73;
+  stroke-width: 0.6;
+}
+
+.ek-country {
+  stroke: #0b1226;
+  stroke-width: 0.8;
+  stroke-linejoin: round;
+}
+
+.ek-country-shade {
+  pointer-events: none;
+}
+
+/* Städte: Umriss bleibt auf dem Bildschirm gleich dick, Farbe folgt dem Zoom */
+.ek-city-dot {
+  vector-effect: non-scaling-stroke;
+}
+
+.ek-city-dot--capital {
+  fill: #ffe08a;
+  stroke: var(--ek-gold);
+  stroke-width: 2.2;
+}
+
+/* Angriffslinien: gestrichelt in Angreiferfarbe, Pfeilspitze in Verteidigerfarbe */
+.ek-attacks {
+  pointer-events: none;
+}
+
+.ek-attack-line {
+  fill: none;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-dasharray: 7 6;
+  opacity: 0.95;
+}
+
+.ek-attack-arrow {
+  stroke-width: 1.2;
+  stroke-linejoin: round;
+  opacity: 0.98;
+}
+
+/* Suchfeld und Legenden-Knopf über der Karte, zwischen den runden Menü-Knöpfen */
+.ek-map-tools {
+  position: absolute;
+  top: calc(var(--ek-topbar-h, 88px) + 6px);
+  left: 60px;
+  right: 60px;
+  z-index: 8;
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.ek-search {
+  position: relative;
+  flex: 1 1 auto;
+  min-width: 0;
+  pointer-events: auto;
+}
+
+.ek-city-search {
+  display: block;
+  width: 100%;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--ek-border);
+  background: rgba(11, 18, 36, 0.92);
+  color: var(--ek-text);
+  font: inherit;
+  font-size: 16px;
+  outline: none;
+  backdrop-filter: blur(8px);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.ek-city-search::placeholder {
+  color: #8fa3c4;
+  opacity: 1;
+}
+
+.ek-city-search:focus {
+  border-color: var(--ek-gold);
+  box-shadow: 0 0 0 2px rgba(255, 212, 92, 0.25);
+}
+
+.ek-city-search::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+}
+
+.ek-legend-btn {
+  flex: 0 0 auto;
+  height: 44px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--ek-border);
+  background: rgba(11, 18, 36, 0.92);
+  color: var(--ek-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  pointer-events: auto;
+  backdrop-filter: blur(8px);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-legend-btn.is-active {
+  border-color: var(--ek-gold);
+  color: #ffe9b0;
+  background: rgba(34, 29, 12, 0.92);
+}
+
+.ek-legend-btn:focus-visible,
+.ek-city-search:focus-visible {
+  outline: 3px solid var(--ek-gold);
+  outline-offset: 2px;
+}
+
+.ek-city-results {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  min-width: min(240px, calc(100vw - 120px));
+  max-width: calc(100vw - 120px);
+  max-height: min(46vh, 320px);
+  overflow-y: auto;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid var(--ek-border);
+  background: rgba(9, 15, 30, 0.98);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5);
+}
+
+.ek-city-results[hidden] {
+  display: none;
+}
+
+.ek-city-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ek-text);
+  font: inherit;
+  font-size: 15px;
+  text-align: left;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-city-result:hover,
+.ek-city-result:focus-visible {
+  background: rgba(148, 180, 255, 0.14);
+  outline: none;
+}
+
+.ek-city-result-name {
+  font-weight: 700;
+}
+
+.ek-city-result-land {
+  font-size: 12px;
+  color: var(--ek-muted);
+  white-space: nowrap;
+}
+
+.ek-city-result-empty {
+  margin: 0;
+  padding: 10px;
+  font-size: 13px;
+  color: var(--ek-muted);
+}
+
+.ek-legend {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: min(250px, calc(100vw - 120px));
+  max-height: min(40vh, 300px);
+  overflow-y: auto;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  border-radius: 14px;
+  border: 1px solid var(--ek-border);
+  background: rgba(9, 15, 30, 0.97);
+  box-shadow: 0 16px 36px rgba(0, 0, 0, 0.5);
+  pointer-events: auto;
+}
+
+.ek-legend[hidden] {
+  display: none;
+}
+
+.ek-legend-title {
+  margin: 0 0 2px;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ek-gold);
+}
+
+.ek-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+}
+
+.ek-legend-swatch {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4);
+}
+
+.ek-legend-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ek-legend-status {
+  flex: 0 0 auto;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ek-muted);
+}
+
+.ek-legend-row--eigen .ek-legend-status {
+  color: #ffe9b0;
+}
+
+.ek-legend-row--krieg .ek-legend-status {
+  color: #ff8f8f;
+}
+
+.ek-legend-row--buendnis .ek-legend-status {
+  color: #8ff0b5;
+}
+
+.ek-legend-empty {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ek-muted);
+}
+
+/* In der 3D-Laufansicht verschwinden Suchfeld und Legende. */
+.ek-map--walk .ek-map-tools,
+.ek-map--walk .ek-attacks {
+  display: none;
+}
+
+/* Hinweis-Leiste rutscht unter Suchfeld und Legenden-Knopf. */
+.ek-hintbar {
+  top: calc(var(--ek-topbar-h, 88px) + 58px);
+}
+
+@media (max-width: 420px) {
+  .ek-map-tools {
+    left: 58px;
+    right: 58px;
+    gap: 5px;
+  }
+
+  .ek-legend-btn {
+    padding: 0 9px;
+    font-size: 12px;
+  }
+}
+
+@media (max-height: 480px) and (orientation: landscape) {
+  .ek-map-tools {
+    top: calc(var(--ek-topbar-h, 76px) + 5px);
+  }
+
+  .ek-city-results,
+  .ek-legend {
+    max-height: 40vh;
+  }
+}
+
+/* Städte-Beschriftung: Umriss bleibt auf dem Bildschirm gleich dick (Größe setzt main.ts) */
+.ek-city-level {
+  vector-effect: non-scaling-stroke;
+}
+
+/* v2.3: Beschriftung erbt die Bildschirmgröße von der Städte-Gruppe (9 px / Zoom). */
+.ek-city-level {
+  font-size: inherit;
+}
