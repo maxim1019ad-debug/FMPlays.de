@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {GAME_SAVE_VERSION, type GameEvent} from '../core/types';
+import {GAME_SAVE_VERSION, begrenzeMeldungen, standardWichtigkeit, type GameEvent} from '../core/types';
 import {createGame, serializeGame, stepTick} from '../core/state';
 import {HUMAN_PLAYER_ID, buildGameSetup} from '../game/setup';
 import {SAVE_KEY, type StorageLike} from '../game/storage';
@@ -77,13 +77,18 @@ function ohneZusatz<T extends object>(state: T): T {
 
 /** Vergleicht den geladenen Stand mit dem Ausgangsstand; die Ereignisliste ist beim Speichern gekuerzt. */
 function erwarteGleichenStand(geladen: object, original: {events: GameEvent[]}): void {
+  // Beim Laden wird die Wichtigkeit ergaenzt (alte Ereignisse ohne Feld).
+  const mitWichtigkeit = original.events.map((event) => ({
+    ...event,
+    wichtigkeit: event.wichtigkeit ?? standardWichtigkeit(event.type, event.text, event),
+  }));
   const behalten = new Set([
-    ...original.events.slice(-60),
-    ...original.events.filter((e) => e.aufgabeId !== undefined || (e as {erfolgId?: string}).erfolgId !== undefined),
+    ...begrenzeMeldungen(mitWichtigkeit, 60),
+    ...mitWichtigkeit.filter((e) => e.aufgabeId !== undefined || (e as {erfolgId?: string}).erfolgId !== undefined),
   ]);
   const {events: geladeneEreignisse, ...restGeladen} = ohneZusatz(geladen) as Record<string, unknown> & {events: GameEvent[]};
   const {events: _originalEreignisse, ...restOriginal} = ohneZusatz(original);
-  expect(geladeneEreignisse).toEqual(original.events.filter((e) => behalten.has(e)));
+  expect(geladeneEreignisse).toEqual(mitWichtigkeit.filter((e) => behalten.has(e)));
   expect(restGeladen).toEqual(restOriginal);
 }
 

@@ -40,12 +40,13 @@ describe('KI-Zug (runAiTurn)', () => {
   it('KI baut Einheiten und entwickelt Städte weiter', () => {
     const game = newGame('DE');
     playTicks(game, 25, 'DE');
+    // KI-Bau wird je Land und Tag zusammengefasst ("N Länder rekrutieren/aus") oder bleibt einzeln.
     const aiBuildEvents = game.events.filter(
-      (event) => event.type === 'build' && event.actorId !== 'DE' && /baut \d+ .* in /.test(event.text),
+      (event) => event.type === 'build' && event.actorId !== 'DE' && /baut \d+ .* in |^\d+ Länder rekrutieren\.$/.test(event.text),
     );
     expect(aiBuildEvents.length).toBeGreaterThan(5);
     const aiUpgrades = game.events.filter(
-      (event) => event.type === 'build' && event.actorId !== 'DE' && /baut .* auf Stufe \d+ aus/.test(event.text),
+      (event) => event.type === 'build' && event.actorId !== 'DE' && /baut .* auf Stufe \d+ aus|^\d+ Länder bauen aus\.$/.test(event.text),
     );
     expect(aiUpgrades.length).toBeGreaterThan(0);
     // KI gibt Geld aus: irgendeine KI-Nation hat weniger Geld als ein reiner Einkommens-Sparer.
@@ -127,7 +128,9 @@ describe('KI-Zug (runAiTurn)', () => {
     playTicks(game, 15, 'DE');
     expect(UNIT_TYPES).toContain('infantry');
     expect(CITY_UPGRADE_MANPOWER_COST).toBeGreaterThan(0);
-    const done = game.events.filter((event) => event.type === 'build' && /stellt 1 /.test(event.text) && event.actorId !== 'DE');
+    const done = game.events.filter(
+      (event) => event.type === 'build' && /stellt 1 |^\d+ Länder rekrutieren\.$/.test(event.text) && event.actorId !== 'DE',
+    );
     expect(done.length).toBeGreaterThan(0);
   });
 });

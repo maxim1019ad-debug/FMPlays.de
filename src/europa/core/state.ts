@@ -15,7 +15,18 @@ import type {
   Relation,
   UnitCount,
 } from './types';
-import {GAME_SAVE_VERSION, nextId, pushEvent} from './types';
+import {GAME_SAVE_VERSION, nextId, pushEvent, standardWichtigkeit} from './types';
+export {
+  HOCH_MINDESTENS,
+  MELDUNGS_LISTE_MAX,
+  MELDUNGS_PLAETZE,
+  SPEICHER_HOCH_RESERVE,
+  begrenzeMeldungen,
+  letzteMeldungen,
+  newsMeldung,
+  standardWichtigkeit,
+} from './types';
+export type {EventImportance, KiBauArt} from './types';
 import {
   CONQUEST_LOOT_BASE,
   CONQUEST_LOOT_PER_CITY_LEVEL,
@@ -744,6 +755,10 @@ export function deserializeGame(json: string): GameState {
     if (typeof battle.defenderCarry !== 'number') {
       battle.defenderCarry = 0;
     }
+  }
+  // Alte Spielstaende ohne Wichtigkeit: aus Art und Zusatzangaben ergaenzen (Reihenfolge bleibt).
+  for (const event of state.events) {
+    event.wichtigkeit = standardWichtigkeit(event.type, event.text, event);
   }
   return state;
 }

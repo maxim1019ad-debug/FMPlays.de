@@ -212,10 +212,21 @@ export interface BattleState {
   startTick: number;
 }
 
+/** Wichtigkeit einer Meldung fuer die Ereignis- und News-Liste. */
+export type EventImportance = 'hoch' | 'mittel' | 'niedrig';
+
+/** Art einer zusammengefassten KI-Bau-Meldung. */
+export type KiBauArt = 'ausbau' | 'verteidigung' | 'rekrutierung';
+
 export interface GameEvent {
   tick: number;
   type: GameEventType;
   text: string;
+  /** hoch = Ereignisse/Krieg/Eroberung, mittel = Geheimdienst/Handel, niedrig = KI-Bau (additiv). */
+  wichtigkeit?: EventImportance;
+  /** Bei KI-Bau-Meldungen: Art und beteiligte Laender (additiv, fuer Zusammenfassen). */
+  kiBauArt?: KiBauArt;
+  kiBauLaender?: string[];
   actorId?: string;
   targetId?: string;
   cityId?: string;
@@ -283,14 +294,192 @@ export interface EventExtra {
   aufgabeId?: string;
   belohnungGeld?: number;
   belohnungMacht?: number;
+  /** Ueberschreibt die Standard-Wichtigkeit (meist nicht noetig). */
+  wichtigkeit?: EventImportance;
 }
 
-/** Obergrenze fuer die Ereignisliste im Spielstand (die neuesten bleiben). */
+/** Obergrenze fuer die Ereignisliste im Speicher (die neuesten bleiben). */
 export const MAX_EVENTS = 1000;
+
+/** Obergrenze fuer die Meldungsliste (Anzeige und Spielstand): 60. */
+export const MELDUNGS_LISTE_MAX = 60;
+/** Feste Plaetze je Wichtigkeit in der Meldungsliste (Summe = MELDUNGS_LISTE_MAX). */
+export const MELDUNGS_PLAETZE: Record<EventImportance, number> = {hoch: 20, mittel: 15, niedrig: 25};
+/** So viele der neuesten hohen Meldungen bleiben immer sichtbar. */
+export const HOCH_MINDESTENS = 3;
+
+/** Standard-Wichtigkeit aus Ereignisart und Zusatzangaben. */
+export function standardWichtigkeit(
+  type: GameEventType,
+  text: string,
+  extra: {targetId?: string; wichtigkeit?: EventImportance} = {},
+): EventImportance {
+  if (extra.wichtigkeit === 'hoch' || extra.wichtigkeit === 'mittel' || extra.wichtigkeit === 'niedrig') {
+    return extra.wichtigkeit;
+  }
+  switch (type) {
+    case 'ereignis':
+    case 'capture':
+    case 'war':
+    case 'betrayal':
+    case 'annex':
+    case 'victory':
+      return 'hoch';
+    case 'economy':
+    case 'combat':
+    case 'alliance':
+    case 'peace':
+      return 'mittel';
+    case 'info':
+      // Geheimdienst-Meldungen nennen Taeter und Ziel; die uebrigen Info-Zeilen sind leichte Kost.
+      return extra.targetId !== undefined ? 'mittel' : 'niedrig';
+    default:
+      void text;
+      return 'niedrig';
+  }
+}
+
+/**
+ * Kuerzt eine Meldungsliste auf hoechstens max Eintraege, ohne hohe Meldungen zu verdraengen.
+ * Je Wichtigkeit bleiben feste Plaetze (neueste zuerst); freie Plaetze werden mit den
+ * neuesten uebrigen Meldungen gefuellt. Die Reihenfolge (alt -> neu) bleibt erhalten.
+ */
+export function begrenzeMeldungen<T extends {wichtigkeit?: EventImportance}>(
+  events: readonly T[],
+  max: number = MELDUNGS_LISTE_MAX,
+): T[] {
+  const grenze = Math.max(0, Math.floor(max));
+  if (events.length <= grenze) return [...events];
+  if (grenze === 0) return [];
+  const stufe = (event: T): EventImportance => event.wichtigkeit ?? 'niedrig';
+  const gewaehlt = new Set<number>();
+  const zaehler: Record<EventImportance, number> = {hoch: 0, mittel: 0, niedrig: 0};
+  // Neueste zuerst: je Wichtigkeit hoechstens die festen Plaetze.
+  for (let i = events.length - 1; i >= 0 && gewaehlt.size < grenze; i--) {
+    const art = stufe(events[i]);
+    if (zaehler[art] < MELDUNGS_PLAETZE[art]) {
+      gewaehlt.add(i);
+      zaehler[art] += 1;
+    }
+  }
+  // Freie Plaetze mit den neuesten uebrigen Meldungen auffuellen.
+  for (let i = events.length - 1; i >= 0 && gewaehlt.size < grenze; i--) {
+    if (!gewaehlt.has(i)) gewaehlt.add(i);
+  }
+  return [...gewaehlt].sort((a, b) => a - b).map((i) => events[i]);
+}
+
+/**
+ * Meldung fuer die News-Leiste: neueste Meldung, aber eine hohe Meldung von heute oder
+ * gestern geht vor und bleibt dadurch einen Tag laenger stehen.
+ */
+export function newsMeldung<T extends {tick: number; wichtigkeit?: EventImportance}>(
+  events: readonly T[],
+  tick: number,
+): T | null {
+  for (let i = events.length - 1; i >= 0; i--) {
+    const event = events[i];
+    if (event.tick < tick - 1) break;
+    if (event.wichtigkeit === 'hoch') return event;
+  }
+  return events.length > 0 ? events[events.length - 1] : null;
+}
+
+/**
+ * Letzte Meldungen fuer eine Anzeige (alt -> neu): die neuesten anzahl Eintraege, aber
+ * mindestens die neuesten hochReserve hohen Meldungen bleiben sichtbar.
+ */
+export function letzteMeldungen<T extends {wichtigkeit?: EventImportance}>(
+  events: readonly T[],
+  anzahl: number,
+  hochReserve: number = HOCH_MINDESTENS,
+): T[] {
+  const n = Math.max(0, Math.floor(anzahl));
+  if (n === 0 || events.length === 0) return [];
+  const start = Math.max(0, events.length - n);
+  const gewaehlt = new Set<number>();
+  for (let i = start; i < events.length; i++) gewaehlt.add(i);
+  let hohe = [...gewaehlt].filter((i) => events[i].wichtigkeit === 'hoch').length;
+  for (let i = start - 1; i >= 0 && hohe < hochReserve; i--) {
+    if (events[i].wichtigkeit !== 'hoch') continue;
+    let opfer = -1;
+    for (const index of [...gewaehlt].sort((a, b) => a - b)) {
+      if (events[index].wichtigkeit !== 'hoch') {
+        opfer = index;
+        break;
+      }
+    }
+    if (opfer < 0) break;
+    gewaehlt.delete(opfer);
+    gewaehlt.add(i);
+    hohe += 1;
+  }
+  return [...gewaehlt].sort((a, b) => a - b).map((i) => events[i]);
+}
+
+/** Art einer KI-Bau-Meldung anhand des Textes (sonst null). */
+function kiBauArtFuer(type: GameEventType, text: string): KiBauArt | null {
+  if (type !== 'build') return null;
+  if (text.includes(' auf Stufe ') && text.endsWith(' aus.')) return 'ausbau';
+  if (text.includes('verstärkt die Verteidigung')) return 'verteidigung';
+  if (text.endsWith(' fertig.') || text.includes(' Ticks Bauzeit)')) return 'rekrutierung';
+  return null;
+}
+
+function kiBauText(art: KiBauArt, anzahl: number, detail: string): string {
+  if (anzahl <= 1) return detail;
+  switch (art) {
+    case 'ausbau':
+      return `${anzahl} Länder bauen aus.`;
+    case 'verteidigung':
+      return `${anzahl} Länder verstärken die Verteidigung.`;
+    case 'rekrutierung':
+      return `${anzahl} Länder rekrutieren.`;
+  }
+}
+
+function istKiNation(state: GameState, nationId: string | undefined): boolean {
+  if (!nationId) return false;
+  const nation = state.nations[nationId];
+  if (!nation) return false;
+  return state.players[nation.playerId]?.kind === 'ai';
+}
+
+/** So viele der neuesten hohen Meldungen bleiben auch im vollen Speicher erhalten. */
+export const SPEICHER_HOCH_RESERVE = 50;
 
 /** Haengt ein Ereignis an (deutsche Meldung fuer die Anzeige). */
 export function pushEvent(state: GameState, type: GameEventType, text: string, extra: EventExtra = {}): GameEvent {
-  const event: GameEvent = {tick: state.tick, type, text};
+  const wichtigkeit = standardWichtigkeit(type, text, extra);
+  const kiBauArt = kiBauArtFuer(type, text);
+  const kiBau = kiBauArt !== null && extra.actorId !== undefined && istKiNation(state, extra.actorId);
+  if (kiBau && kiBauArt && extra.actorId) {
+    // KI-Bauereignisse: hoechstens eine Meldung je Land und Tag.
+    for (let i = state.events.length - 1; i >= 0; i--) {
+      const vorhanden = state.events[i];
+      if (vorhanden.tick !== state.tick) break;
+      if (vorhanden.kiBauArt && vorhanden.kiBauLaender?.includes(extra.actorId)) {
+        return vorhanden;
+      }
+    }
+    // Gleiche Bauart am selben Tag zusammenfassen (z. B. "3 Länder bauen aus.").
+    for (let i = state.events.length - 1; i >= 0; i--) {
+      const vorhanden = state.events[i];
+      if (vorhanden.tick !== state.tick) break;
+      if (vorhanden.kiBauArt === kiBauArt && vorhanden.kiBauLaender) {
+        if (!vorhanden.kiBauLaender.includes(extra.actorId)) {
+          vorhanden.kiBauLaender.push(extra.actorId);
+          vorhanden.text = kiBauText(kiBauArt, vorhanden.kiBauLaender.length, vorhanden.text);
+        }
+        return vorhanden;
+      }
+    }
+  }
+  const event: GameEvent = {tick: state.tick, type, text, wichtigkeit};
+  if (kiBau && kiBauArt && extra.actorId) {
+    event.kiBauArt = kiBauArt;
+    event.kiBauLaender = [extra.actorId];
+  }
   if (extra.actorId !== undefined) {
     event.actorId = extra.actorId;
   }
@@ -311,7 +500,28 @@ export function pushEvent(state: GameState, type: GameEventType, text: string, e
   }
   state.events.push(event);
   if (state.events.length > MAX_EVENTS) {
-    state.events.splice(0, state.events.length - MAX_EVENTS);
+    // Aelteste Meldungen zuerst entfernen, aber die neuesten hohen nicht verdraengen.
+    const ueberzaehlig = state.events.length - MAX_EVENTS;
+    let hoheGesamt = 0;
+    for (const vorhanden of state.events) {
+      if (vorhanden.wichtigkeit === 'hoch') hoheGesamt += 1;
+    }
+    let entfernen = ueberzaehlig;
+    let hoheEntfernbar = Math.max(0, hoheGesamt - SPEICHER_HOCH_RESERVE);
+    const behalten: GameEvent[] = [];
+    for (const vorhanden of state.events) {
+      if (entfernen > 0 && vorhanden.wichtigkeit !== 'hoch') {
+        entfernen -= 1;
+        continue;
+      }
+      if (entfernen > 0 && hoheEntfernbar > 0) {
+        hoheEntfernbar -= 1;
+        entfernen -= 1;
+        continue;
+      }
+      behalten.push(vorhanden);
+    }
+    state.events = behalten;
   }
   return event;
 }

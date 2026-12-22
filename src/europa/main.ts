@@ -46,7 +46,7 @@ import {cityIncomeMitVertrauen} from './core/economy';
 import {STEUER_STUFEN, vertrauenFarbe, type SteuerStufe} from './game/vertrauen';
 import {rufText} from './core/diplomacy';
 import {describeUnits} from './core/combat';
-import {applyCommand, createGame, stepTick} from './core/state';
+import {applyCommand, begrenzeMeldungen, createGame, letzteMeldungen, newsMeldung, stepTick} from './core/state';
 import type {CityState, Command, GameState, NationState, UnitCount, UnitType} from './core/types';
 import {
   SCHWIERIGKEITEN,
@@ -1726,15 +1726,19 @@ function updateEreignisKnopf(): void {
   ereignisBtn.setAttribute('aria-label', `Aktive Folgen anzeigen (${aktive.length})`);
 }
 
-/** News-Leiste: letzte Meldung aus dem Spielstand oder ein kurzer Hinweis. */
+/** News-Leiste: neueste Meldung; hohe Meldungen gehen vor und bleiben einen Tag laenger stehen. */
 function updateNews(): void {
   const s = state;
   let text = 'Willkommen in Europa!';
+  let hoch = false;
   if (s && s.events.length > 0) {
-    text = s.events[s.events.length - 1]?.text ?? text;
+    const meldung = newsMeldung(s.events, s.tick);
+    text = meldung?.text ?? text;
+    hoch = meldung?.wichtigkeit === 'hoch';
   } else if (s && humanNationId) {
     text = `Tag ${s.tick + 1}: ${s.nations[humanNationId]?.name ?? 'Dein Land'} baut am Reich.`;
   }
+  newsBar.classList.toggle('is-hoch', hoch);
   if (newsText.textContent !== text) newsText.textContent = text;
 }
 
@@ -3215,7 +3219,7 @@ function renderMehr(art: 'einstellungen' | 'chat' | 'rangliste'): void {
   } else if (art === 'chat') {
     mehrTitle.textContent = 'Chat';
     const gameState = state;
-    const meldungen = gameState ? gameState.events.slice(-12).reverse() : [];
+    const meldungen = gameState ? letzteMeldungen(begrenzeMeldungen(gameState.events), 12).reverse() : [];
     if (meldungen.length === 0) {
       const leer = el('p', 'ek-sheet-note');
       leer.textContent = 'Noch keine Meldungen im Spiel.';

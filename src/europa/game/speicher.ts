@@ -1,7 +1,7 @@
 // Speichern, Laden, Autosave und Hilfe-Merkung fuer Europa-Krone (ohne DOM).
 // Baut auf dem Format aus storage.ts auf und ergaenzt Datum und Player-Land.
 import {deserializeGame, serializeGame} from '../core/state';
-import {GAME_SAVE_VERSION, type GameState} from '../core/types';
+import {GAME_SAVE_VERSION, begrenzeMeldungen, type GameState} from '../core/types';
 import {SAVE_KEY, type StorageLike} from './storage';
 import {sanitizeVerlauf, type VerlaufPunkt} from '../statistik/verlauf';
 import {hatErfolgsKennung} from '../statistik/erfolge';
@@ -46,10 +46,10 @@ export function baueSpielstandText(
   raw.verlauf = sanitizeVerlauf(verlauf);
   // Einstieg (Tutorial) additiv im Spielstand; alte Staende ohne Feld gelten als fertig.
   raw.tutorial = tutorial ? {...tutorial} : null;
-  // Neueste Ereignisse plus alle Aufgaben- und Erfolgs-Ereignisse
-  // (Belohnung/Erfolg nur einmal, auch nach dem Laden).
+  // Meldungen mit festen Plaetzen je Wichtigkeit (hohe bleiben, max. 60) plus alle
+  // Aufgaben- und Erfolgs-Ereignisse (Belohnung/Erfolg nur einmal, auch nach dem Laden).
   const behalten = new Set([
-    ...state.events.slice(-GESPEICHERTE_EREIGNISSE),
+    ...begrenzeMeldungen(state.events, GESPEICHERTE_EREIGNISSE),
     ...state.events.filter((event) => event.aufgabeId !== undefined || hatErfolgsKennung(event)),
   ]);
   raw.events = state.events.filter((event) => behalten.has(event));

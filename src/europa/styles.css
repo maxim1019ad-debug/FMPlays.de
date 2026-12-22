@@ -4079,6 +4079,16 @@ body {
   flex: 1 1 auto;
 }
 
+/* v3.7: hohe Meldung (Ereignis, Krieg, Eroberung) hebt sich in der News-Leiste ab */
+.ek-news.is-hoch {
+  background: rgba(64, 48, 12, 0.94);
+  color: #ffe9b0;
+}
+
+.ek-news.is-hoch .ek-news-dot {
+  background: #ffd700;
+}
+
 .ek-news-folgen {
   pointer-events: auto;
   flex: 0 0 auto;
