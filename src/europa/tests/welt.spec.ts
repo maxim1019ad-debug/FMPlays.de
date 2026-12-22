@@ -12,7 +12,6 @@ import {
   startPunktFuerLand,
   weltMasse,
   weltZuLonLat,
-  zeichneKarte,
 } from '../world/welt';
 
 describe('Weltkoordinaten', () => {
@@ -87,43 +86,5 @@ describe('Länder-Hilfen', () => {
     const {latMin, latMax, lonMin, lonMax} = EUROPA_MAP.view;
     expect(unbekannt.lat).toBeCloseTo((latMin + latMax) / 2, 6);
     expect(unbekannt.lon).toBeCloseTo((lonMin + lonMax) / 2, 6);
-  });
-});
-
-describe('Kartenmalerei (mit Attrappe für Canvas)', () => {
-  it('malt Wasser, graue Nachbarn, alle Länder und das eigene Land in seiner Farbe', () => {
-    const fills: string[] = [];
-    const ctx = {
-      fillStyle: '',
-      strokeStyle: '',
-      lineWidth: 0,
-      lineJoin: '',
-      lineCap: '',
-      save() {},
-      restore() {},
-      setTransform() {},
-      fillRect() {
-        fills.push(String(this.fillStyle));
-      },
-      fill() {
-        fills.push(String(this.fillStyle));
-      },
-      stroke() {},
-    };
-    const original = (globalThis as {Path2D?: unknown}).Path2D;
-    // Node kennt Path2D nicht: einfache Attrappe, die den Pfadtext merkt.
-    (globalThis as {Path2D?: unknown}).Path2D = class {
-      constructor(public d: string) {}
-    };
-    try {
-      zeichneKarte(ctx as unknown as CanvasRenderingContext2D, 512, 470, {landId: 'DE', farbe: '#123456'});
-    } finally {
-      (globalThis as {Path2D?: unknown}).Path2D = original;
-    }
-    expect(fills[0]).toBe('#2378c4'); // Wasser
-    expect(fills).toContain('#123456'); // eigenes Land
-    expect(fills).toContain('#8d939c'); // graue Nachbarn
-    // 1 Wasser + je Nachbarland außerhalb der Karte und je Land der Karte eine Füllung.
-    expect(fills.length).toBe(1 + EUROPA_MAP.neighbors.length + EUROPA_MAP.countries.length);
   });
 });

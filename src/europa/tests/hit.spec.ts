@@ -1,26 +1,17 @@
 import {describe, expect, it} from 'vitest';
 import {
-  CITY_HIT_RADIUS_PX,
   type Point as GeoPoint,
-  cityRadiusPx,
-  hitTestCity,
   hitTestCountry,
   hitTestRings,
   lonLatToWorld,
   parsePath,
   pointInRing,
-  worldBounds,
   worldToLonLat,
   type Point,
 } from '../lib/geo';
 import {EUROPA_MAP, EUROPA_MAP_VIEW} from '../lib/mapData';
-import {fitView, worldToScreen, zoomAt} from '../lib/view';
 
 const mapView = EUROPA_MAP_VIEW;
-const bounds = worldBounds(mapView);
-const size = {width: 390, height: 844};
-const insets = {top: 110, right: 8, bottom: 96, left: 8};
-const startView = fitView(size, bounds, insets);
 
 function worldOf(lon: number, lat: number): Point {
   return lonLatToWorld(lon, lat, mapView);
@@ -47,6 +38,13 @@ describe('Punkt in Ring', () => {
     expect(rings[0]).toEqual(square);
     expect(hitTestRings(rings, 25, 25)).toBe(true);
     expect(hitTestRings(rings, 15, 15)).toBe(false);
+  });
+
+  it('wandelt Welt- und Geodaten hin und zurück um', () => {
+    const [wx, wy] = worldOf(13.4, 52.5);
+    const [lon, lat] = worldToLonLat(wx, wy, mapView);
+    expect(lon).toBeCloseTo(13.4, 6);
+    expect(lat).toBeCloseTo(52.5, 6);
   });
 });
 
@@ -139,76 +137,5 @@ describe('Länder antipen (hitTestCountry)', () => {
       // Der Punkt liegt wirklich im eigenen Pfad.
       expect(hitTestRings(cache.get(country.id) ?? [], wx, wy), country.name).toBe(true);
     }
-  });
-});
-
-describe('Städte antipen (hitTestCity)', () => {
-  const city = (id: string) => {
-    const c = EUROPA_MAP.cities.find((x) => x.id === id);
-    if (!c) throw new Error(`Stadt fehlt: ${id}`);
-    return c;
-  };
-  const screenOf = (lon: number, lat: number) => {
-    const [wx, wy] = worldOf(lon, lat);
-    return worldToScreen(startView, wx, wy);
-  };
-
-  it('wandelt Welt- und Geodaten hin und zurück um', () => {
-    const [wx, wy] = worldOf(13.4, 52.5);
-    const [lon, lat] = worldToLonLat(wx, wy, mapView);
-    expect(lon).toBeCloseTo(13.4, 6);
-    expect(lat).toBeCloseTo(52.5, 6);
-  });
-
-  it('trifft eine Stadt, wenn man genau darauf tippt', () => {
-    const berlin = city(EUROPA_MAP.cities.find((c) => c.name === 'Berlin')?.id ?? '');
-    const [sx, sy] = screenOf(berlin.lon, berlin.lat);
-    const [wx, wy] = [(sx - startView.tx) / startView.scale, (sy - startView.ty) / startView.scale];
-    const found = hitTestCity(EUROPA_MAP.cities, wx, wy, startView, mapView);
-    expect(found?.name).toBe('Berlin');
-  });
-
-  it('hat eine Mindest-Trefferfläche von 16 Pixeln, auch bei kleinen Städten', () => {
-    // Eine kleine, allein liegende Stadt suchen (mindestens 45 Pixel Abstand zu allen anderen).
-    const screenPositions = EUROPA_MAP.cities.map((c) => ({c, p: screenOf(c.lon, c.lat)}));
-    const candidate = screenPositions.find(
-      ({c, p}) =>
-        cityRadiusPx(c.pop) < 4 &&
-        screenPositions.every(({c: other, p: q}) => other.id === c.id || Math.hypot(q[0] - p[0], q[1] - p[1]) > 45),
-    );
-    expect(candidate, 'einsame kleine Stadt').toBeDefined();
-    if (!candidate) return;
-    const small = city(candidate.c.id);
-    expect(cityRadiusPx(small.pop)).toBeLessThan(4);
-    const [cx, cy] = screenOf(small.lon, small.lat);
-    const near = [(cx + 14 - startView.tx) / startView.scale, (cy - startView.ty) / startView.scale] as const;
-    const far = [(cx - 60 - startView.tx) / startView.scale, (cy - startView.ty) / startView.scale] as const;
-    expect(hitTestCity(EUROPA_MAP.cities, near[0], near[1], startView, mapView)?.id).toBe(small.id);
-    expect(hitTestCity(EUROPA_MAP.cities, far[0], far[1], startView, mapView)).toBeNull();
-    expect(CITY_HIT_RADIUS_PX).toBeGreaterThanOrEqual(14);
-  });
-
-  it('größere Städte haben größere Punkte', () => {
-    expect(cityRadiusPx(3_400_000)).toBeGreaterThan(cityRadiusPx(100_000));
-    expect(cityRadiusPx(832)).toBeGreaterThanOrEqual(2);
-    expect(cityRadiusPx(30_000_000)).toBeLessThanOrEqual(7.5);
-  });
-
-  it('trifft die Stadt auch nach dem Hineinzoomen noch', () => {
-    const paris = EUROPA_MAP.cities.find((c) => c.name === 'Paris');
-    if (!paris) throw new Error('Paris fehlt');
-    const zoomed = zoomAt(startView, 4, 195, 420, size, bounds, insets);
-    const [wx, wy] = worldOf(paris.lon, paris.lat);
-    const [sx, sy] = worldToScreen(zoomed, wx, wy);
-    const tapped = [(sx + 10 - zoomed.tx) / zoomed.scale, (sy - zoomed.ty) / zoomed.scale] as const;
-    expect(hitTestCity(EUROPA_MAP.cities, tapped[0], tapped[1], zoomed, mapView)?.name).toBe('Paris');
-  });
-
-  it('tippt man aufs Meer, wird keine Stadt gefunden', () => {
-    const [wx, wy] = worldOf(-20, 45);
-    expect(hitTestCity(EUROPA_MAP.cities, wx, wy, startView, mapView)).toBeNull();
-    const [sx, sy] = worldToScreen(startView, wx, wy);
-    expect(sx).toBeGreaterThanOrEqual(0);
-    expect(sy).toBeGreaterThanOrEqual(0);
   });
 });

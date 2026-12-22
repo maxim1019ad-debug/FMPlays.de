@@ -2,7 +2,7 @@
 // Links 3 runde Seitenknöpfe (Stadt, Militär, Wirtschaft), rechts 2 (Weltlage, Diplomatie),
 // dazu der Sprungknopf (eingabe.ts) und der Menü-Knopf oben rechts. Dazu oben eine Pille
 // (44 bis 52 px hoch) und unten ein News-Ticker (28 bis 34 px hoch).
-// Alles andere (Folgen, Einstellungen, Pause, Karte / Zu Fuss, Zur Strategiekarte, Schulterblick)
+// Alles andere (Folgen, Einstellungen, Pause, Karte / Zu Fuss, Schulterblick)
 // liegt im aufklappbaren Menü.
 
 /** Höchstzahl sichtbarer Knöpfe im Lauf-HUD: 5 Seitenknöpfe + Sprung + Menü. */
@@ -19,7 +19,6 @@ export type WalkMenueZiel =
   | 'folgen'
   | 'einstellungen'
   | 'pause'
-  | 'strategiekarte'
   | 'karte';
 
 export interface WalkHudOptionen {
@@ -44,9 +43,8 @@ export interface WalkHud {
 }
 
 /** Kurze Infozeile für die obere Pille (einzeilig, ohne Fachbegriffe). */
-export function walkInfoText(opt: {spiel: boolean; land: string; tag?: number; geld?: number}): string {
+export function walkInfoText(opt: {land: string; tag?: number; geld?: number}): string {
   const land = (opt.land || 'Europa').trim();
-  if (!opt.spiel) return `Freie Karte · ${land}`;
   const tag = opt.tag ?? 1;
   const geld = Math.round(opt.geld ?? 0);
   const geldText = geld.toLocaleString('de-DE');
@@ -86,7 +84,6 @@ const MENUE_EINTRAEGE: readonly MenueEintrag[] = [
   {ziel: 'einstellungen', text: 'Einstellungen', testId: 'ek-walk-einstellungen', nurSpiel: true},
   {ziel: 'pause', text: 'Pause', testId: 'ek-walk-pause', nurSpiel: true},
   {ziel: 'karte', text: 'Karte', testId: 'ek-walk-karte'},
-  {ziel: 'strategiekarte', text: 'Zur Strategiekarte', testId: 'ek-walk-strategiekarte'},
 ];
 
 /** Baut das Lauf-HUD in den Container (wird mit walkHost.replaceChildren() wieder entfernt). */

@@ -1,6 +1,4 @@
 // Koordinaten-Umrechnung und Treffer-Erkennung für "Europa-Krone".
-import type {ViewState} from './view';
-import {worldToScreen} from './view';
 
 export interface MapView {
   lonMin: number;
@@ -66,50 +64,6 @@ export function hitTestRings(rings: Point[][], wx: number, wy: number): boolean 
     if (pointInRing(wx, wy, ring)) return true;
   }
   return false;
-}
-
-/** Kreisradius (Bildschirm-Pixel) eines Stadtpunkts, abhängig von der Einwohnerzahl. */
-export function cityRadiusPx(pop: number): number {
-  return Math.min(7.5, 2.2 + Math.sqrt(Math.max(0, pop)) / 420);
-}
-
-/** Mindest-Trefferfläche eines Stadtpunkts in Bildschirm-Pixeln (Radius, also ~30 px Durchmesser). */
-export const CITY_HIT_RADIUS_PX = 16;
-
-export interface CityPoint {
-  id: string;
-  name: string;
-  country: string;
-  lon: number;
-  lat: number;
-  pop: number;
-  capital: boolean;
-}
-
-/** Nächste Stadt innerhalb der Trefferfläche (Bildschirm-Pixel) zum Weltpunkt. */
-export function hitTestCity(
-  cities: CityPoint[],
-  wx: number,
-  wy: number,
-  view: ViewState,
-  mapView: MapView,
-  hitRadiusPx: number = CITY_HIT_RADIUS_PX,
-): CityPoint | null {
-  let best: CityPoint | null = null;
-  let bestDist = Infinity;
-  for (const city of cities) {
-    const [cx, cy] = lonLatToWorld(city.lon, city.lat, mapView);
-    const [sx, sy] = worldToScreen(view, cx, cy);
-    const [px, py] = worldToScreen(view, wx, wy);
-    const d = Math.hypot(sx - px, sy - py);
-    // Große Städte haben eine etwas größere Trefferfläche, mindestens aber hitRadiusPx.
-    const radius = Math.max(hitRadiusPx, cityRadiusPx(city.pop) + 9);
-    if (d <= radius && d < bestDist) {
-      best = city;
-      bestDist = d;
-    }
-  }
-  return best;
 }
 
 /**

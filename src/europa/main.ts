@@ -1,44 +1,14 @@
-// Europa-Krone v0.3: Startbildschirm, Länderauswahl, freie Karte und spielbare Partie
-// auf der Europakarte (SVG) mit Zoom, Verschieben, Antippen, Kopfzeile, Stadtpanel und KI.
-// Dazu die 3D-Laufansicht: dieselbe Karte als Laufwelt mit Figur, Städten und Stadtpanel.
+// Europa-Krone: Startbildschirm, Länderauswahl und spielbare Partie
+// in der 3D-Welt von Europa mit Kopfzeile, Stadtpanel, Panels und KI.
 import './styles.css';
 import {
-  CITY_HIT_RADIUS_PX,
-  cityRadiusPx,
-  hitTestCity,
-  hitTestCountry,
-  lonLatToWorld,
-  worldBounds,
-  type Point,
-} from './lib/geo';
-import {
   EUROPA_MAP,
-  EUROPA_MAP_VIEW,
   flagEmoji,
   formatPopulation,
   getCountry,
-  type EuropaCity,
 } from './lib/mapData';
-import {
-  ZERO_INSETS,
-  clampView,
-  fitView,
-  panBy,
-  screenToWorld,
-  worldToScreen,
-  zoomAt,
-  type Bounds,
-  type Insets,
-  type Size,
-  type ViewState,
-} from './lib/view';
-import {sucheStaedte} from './map/suche';
-import {baueAngriffsLinien, linienPunkte, type AngriffsLinie, type LinienStadt} from './map/angriffe';
 import {bewegungAbbrechen, bewegungenLage, type BewegungEintrag} from './game/bewegungen';
 import {rangliste as weltlageBerechnen} from './game/rangliste';
-import {legendeEintraege} from './map/legende';
-import {ansichtAufBereich, ansichtAufStadt, landBereich} from './map/zoom';
-import {schrittTraegheit, tempoAusProben, type BewegungProbe} from './map/traegheit';
 import {getFlag, hasFlagSvg} from './data/flags';
 import {EUROPA_VERSION} from './version';
 import {MAX_REPARATIONS_PCT, PP_COST_ASK_HELP, TICK_SECONDS, UNIT_DEFS, UNIT_TYPES, totalUnits} from './core/balance';
@@ -151,7 +121,6 @@ import {erstelleGefechtsEbene, GEFECHT_ANLAUF_MS, GEFECHT_ERGEBNIS_MS, type Gefe
 import {figurenFarbe} from './world/staedteTruppen';
 import {gefechteImTick, gefechtsVorzustand, type GefechtEintrag} from './game/gefechte';
 import type {TonArt} from './audio/toene';
-import {landPaletteFarbe} from './world/welt';
 import {LAND_TREFFER_RADIUS_MAUS, LAND_TREFFER_RADIUS_TOUCH} from './world/landtreffer';
 import {lonLatZuWelt, type StadtAnzeige} from './world/staedteMathe';
 import {hindernisseAusStaedten} from './world/staedteBau';
@@ -246,8 +215,6 @@ function browserStorage(): StorageLike | null {
   }
 }
 
-const mapView = EUROPA_MAP_VIEW;
-const bounds = worldBounds(mapView);
 const mapData = EUROPA_MAP;
 const storage = browserStorage();
 // Ton laden (Einstellungen) und auf die erste Beruehrung der Seite warten.
@@ -273,24 +240,9 @@ const mehrSheet = $<HTMLDivElement>('ek-mehr');
 const mehrTitle = $<HTMLHeadingElement>('ek-mehr-title');
 const mehrBody = $<HTMLDivElement>('ek-mehr-body');
 const mapSection = $<HTMLElement>('ek-map');
-const stage = $<HTMLDivElement>('ek-stage');
 const walkHost = $<HTMLDivElement>('ek-walk');
-const modeBtn = $<HTMLButtonElement>('ek-mode-btn');
-const worldGroup = $<SVGGElement>('ek-world');
-const viewportGroup = $<SVGGElement>('ek-viewport');
-const coastGroup = $<SVGGElement>('ek-coast');
-const citiesGroup = $<SVGGElement>('ek-cities');
-const attackGroup = $<SVGGElement>('ek-attacks');
-const movementGroup = $<SVGGElement>('ek-movements');
-const mapTools = $<HTMLDivElement>('ek-map-tools');
-const citySearch = $<HTMLInputElement>('ek-city-search');
-const cityResults = $<HTMLDivElement>('ek-city-results');
-const legendBtn = $<HTMLButtonElement>('ek-legend-btn');
-const legendBox = $<HTMLDivElement>('ek-legend');
 const topbar = $<HTMLElement>('ek-topbar');
-const hintBar = $<HTMLElement>('ek-hint');
 const infoBar = $<HTMLElement>('ek-info');
-const cityHint = $<HTMLDivElement>('ek-city-hint');
 const hud = $<HTMLDivElement>('ek-hud');
 const pauseBtn = $<HTMLButtonElement>('ek-pause-btn');
 const brandSub = $<HTMLSpanElement>('ek-brand-sub');
@@ -412,111 +364,6 @@ document.addEventListener(
   true,
 );
 
-// --- Karte aufbauen ---------------------------------------------------------
-for (const neighbor of mapData.neighbors) {
-  worldGroup.appendChild(svgEl('path', {d: neighbor.path, class: 'ek-neighbor'}));
-}
-
-// Küstensaum wie in der 3D-Welt: erst dunkle Außenkontur, dann heller Saum.
-// Beide Linien laufen unter den Länderflächen, die den inneren Teil verdecken.
-const coastPfad = [...mapData.neighbors.map((n) => n.path), ...mapData.countries.map((c) => c.path)].join(' ');
-coastGroup.append(
-  svgEl('path', {d: coastPfad, class: 'ek-coast-dark'}),
-  svgEl('path', {d: coastPfad, class: 'ek-coast-saum'}),
-);
-
-const countryNodes = new Map<string, SVGPathElement>();
-const mapCountryColor = new Map<string, string>();
-for (const country of mapData.countries) {
-  const path = svgEl('path', {
-    d: country.path,
-    class: 'ek-country',
-    fill: country.color,
-    'data-country': country.id,
-  });
-  // Leichte Schattierung je Land (hell oben links, dunkel unten rechts) über der Füllfarbe.
-  const shade = svgEl('path', {
-    d: country.path,
-    class: 'ek-country-shade',
-    fill: 'url(#ek-land-shade)',
-    'aria-hidden': 'true',
-  });
-  worldGroup.append(path, shade);
-  countryNodes.set(country.id, path);
-  mapCountryColor.set(country.id, country.color);
-}
-
-interface CityNode {
-  city: EuropaCity;
-  dot: SVGCircleElement;
-  hit: SVGCircleElement;
-  level: SVGTextElement;
-  /** Weltkoordinaten (werden einmal berechnet; die SVG-Gruppe bewegt sich per transform). */
-  wx: number;
-  wy: number;
-  r: number;
-  labelVisible: boolean;
-  labelText: string;
-  // Letzter gesetzter Zustand, damit beim Verschieben/Zoomen nichts doppelt gesetzt wird.
-  game: boolean;
-  farbe: string;
-  own: boolean;
-  hpt: boolean;
-  capital: boolean;
-  sel: boolean;
-  ziel: boolean;
-  zielAngriff: boolean;
-  quelle: boolean;
-}
-
-const cityNodes: CityNode[] = [];
-for (const city of mapData.cities) {
-  const [wx, wy] = lonLatToWorld(city.lon, city.lat, mapView);
-  const dot = svgEl('circle', {
-    class: city.capital ? 'ek-city-dot ek-city-dot--capital' : 'ek-city-dot',
-    'data-city': city.id,
-    cx: wx.toFixed(2),
-    cy: wy.toFixed(2),
-    r: cityRadiusPx(city.pop).toFixed(2),
-  });
-  const hit = svgEl('circle', {
-    class: 'ek-city-hit',
-    'data-city': city.id,
-    cx: wx.toFixed(2),
-    cy: wy.toFixed(2),
-    r: '2',
-  });
-  // Beschriftung: Position fest in Weltkoordinaten, Größe einmal pro Zoom über die Gruppe.
-  const level = svgEl('text', {
-    class: 'ek-city-level',
-    'data-city': city.id,
-    'text-anchor': 'start',
-    dx: '1.1em',
-    dy: '0.32em',
-    transform: `translate(${wx.toFixed(2)} ${wy.toFixed(2)})`,
-  });
-  citiesGroup.append(dot, level, hit);
-  cityNodes.push({
-    city,
-    dot,
-    hit,
-    level,
-    wx,
-    wy,
-    r: -1,
-    labelVisible: false,
-    labelText: '',
-    game: false,
-    farbe: '',
-    own: false,
-    hpt: false,
-    capital: city.capital,
-    sel: false,
-    ziel: false,
-    zielAngriff: false,
-    quelle: false,
-  });
-}
 const cityById = new Map(mapData.cities.map((c) => [c.id, c]));
 const capitalCityByCountry = new Map<string, string>();
 for (const country of mapData.countries) {
@@ -525,7 +372,7 @@ for (const country of mapData.countries) {
 }
 
 // --- Zustand ----------------------------------------------------------------
-type Mode = 'start' | 'select' | 'view' | 'game';
+type Mode = 'start' | 'select' | 'game';
 let mode: Mode = 'start';
 let state: GameState | null = null;
 let savedGame: GameState | null = null;
@@ -568,14 +415,7 @@ function spielUhrAnschliessen(): void {
   spielUhr.letzte = performance.now();
 }
 let panelMessage: {text: string; ok: boolean} | null = null;
-let view: ViewState = {scale: 1, tx: 0, ty: 0};
-let fitScale = 1;
-let viewportSize: Size = {width: window.innerWidth, height: window.innerHeight};
-let insets: Insets = ZERO_INSETS;
-let userZoomed = false;
 let selectedCityId: string | null = null;
-/** Im Ansichtsmodus: angetipptes Land; im Spiel: Ursprungsland der gewählten Stadt. */
-let highlightedCountry: string | null = null;
 /** Gewählte KI-Stärke für das nächste neue Spiel. */
 let schwierigkeit: Schwierigkeit = 'mittel';
 /** KI-Stufe je Land (kleine Anzeige im Spiel). */
@@ -611,8 +451,6 @@ let walkHud: WalkHud | null = null;
 let walkStadtPanel: WalkStadtPanel | null = null;
 /** Stadt, die im kleinen Panel steht. */
 let walkStadtId: string | null = null;
-/** Land, dessen 3D-Welt gerade läuft (für die Infozeile in der freien Karte). */
-let walkLandId = '';
 interface WalkSession {
   laufwelt: Laufwelt;
   staedte: Staedte3d;
@@ -621,59 +459,8 @@ interface WalkSession {
   tapAufraeumen: () => void;
 }
 let walkSession: WalkSession | null = null;
-const countryRingCache = new Map<string, Point[][]>();
-const landBereicheCache = new Map<string, Bounds | null>();
-
-// Zwischenspeicher für das schnelle Zeichnen: Bei reinem Verschieben ändert sich nur
-// ein SVG-transform; Städte, Beschriftungen und Klassen bleiben unangetastet.
-let karteDirty = true;
-let letzteSkalierung = -1;
-let letzterModus: Mode | null = null;
-let letzteAuswahl: string | null = null;
-let letzteHervorhebung: string | null = null;
-let letzterMensch: string | null = null;
-let letzterTick = -1;
-let letzterTruppenModus: {fromCityId: string; auswahl: UnitCount} | null = null;
-let letzterZielCache = zielCache;
-const linienKnoten = new Map<string, {line: SVGPathElement; arrow: SVGPolygonElement}>();
-let letzteAngriffsLinien: AngriffsLinie[] = [];
-let letzteLinienLage = '';
-/** Truppenbewegungen auf der 2D-Karte (eigene Ebene ueber der Karte, ohne Timer). */
-const bewegungsKnoten = new Map<string, {line: SVGPathElement; dot: SVGCircleElement}>();
-let letzteBewegungenLage = '';
 const bewegungsStaedte: Record<string, {lon: number; lat: number}> = {};
 for (const stadt of mapData.cities) bewegungsStaedte[stadt.id] = {lon: stadt.lon, lat: stadt.lat};
-
-// Tempomessung der Karte (Rechenzeit je Bewegung in ms), abfragbar über window.__ekKarteTempo.
-const karteTempo = {letzteMs: 0, maxMs: 0, anzahl: 0, ueberZwei: 0, proben: [] as number[], maxJeAktion: {} as Record<string, number>};
-/** Art der laufenden Kartenbewegung (für die Aufschlüsselung der Messung). */
-let tempoAktion = 'zeichnen';
-function merkeKartenTempo(ms: number): void {
-  karteTempo.letzteMs = ms;
-  karteTempo.anzahl += 1;
-  if (ms > karteTempo.maxMs) karteTempo.maxMs = ms;
-  if (ms > (karteTempo.maxJeAktion[tempoAktion] ?? 0)) karteTempo.maxJeAktion[tempoAktion] = Number(ms.toFixed(3));
-  if (ms > 2) karteTempo.ueberZwei += 1;
-  if (karteTempo.proben.length < 4000) karteTempo.proben.push(Number(ms.toFixed(3)));
-}
-(window as unknown as Record<string, unknown>).__ekKarteTempo = {
-  stand: () => ({
-    letzteMs: karteTempo.letzteMs,
-    maxMs: karteTempo.maxMs,
-    anzahl: karteTempo.anzahl,
-    ueberZwei: karteTempo.ueberZwei,
-    maxJeAktion: {...karteTempo.maxJeAktion},
-  }),
-  proben: () => karteTempo.proben.slice(),
-  zuruecksetzen: () => {
-    karteTempo.letzteMs = 0;
-    karteTempo.maxMs = 0;
-    karteTempo.anzahl = 0;
-    karteTempo.ueberZwei = 0;
-    karteTempo.proben.length = 0;
-    karteTempo.maxJeAktion = {};
-  },
-};
 
 // Hinweis-Leiste unten und Pfeil (Einstieg und Tipps).
 const tutorialAnzeige = new TutorialAnzeige({
@@ -702,141 +489,8 @@ function measureRailBottom(): void {
   document.documentElement.style.setProperty('--ek-rail-bottom', `${Math.ceil(bottom)}px`);
 }
 
-/** Unterkante von Kopfzeile und Kartenwerkzeugen (fuer Panels im Querformat). */
-function measureToolsBottom(): void {
-  const topbarBottom = topbar.getBoundingClientRect().bottom;
-  const toolsRect = mapTools.getBoundingClientRect();
-  const toolsShown = getComputedStyle(mapTools).display !== 'none' && toolsRect.height > 0;
-  const bottom = Math.max(topbarBottom, toolsShown ? toolsRect.bottom : 0);
-  document.documentElement.style.setProperty('--ek-tools-bottom', `${Math.ceil(bottom)}px`);
-}
 
-function measureInsets(): Insets {
-  // Die Hinweis-Leiste ist im Spiel und auf flachen Bildschirmen (Handy quer) ausgeblendet.
-  const hintShown = getComputedStyle(hintBar).display !== 'none';
-  const topbarBottom = topbar.getBoundingClientRect().bottom;
-  document.documentElement.style.setProperty('--ek-topbar-h', `${Math.ceil(topbarBottom)}px`);
-  measureRailBottom();
-  measureToolsBottom();
-  // Suchfeld und Legenden-Knopf liegen über der Karte: Karte beginnt darunter.
-  const toolsShown = getComputedStyle(mapTools).display !== 'none';
-  const toolsBottom = toolsShown ? mapTools.getBoundingClientRect().bottom : 0;
-  const topEdge = Math.max(topbarBottom, toolsBottom, hintShown ? hintBar.getBoundingClientRect().bottom : 0);
-  const top = Math.ceil(topEdge) + 4;
-  const bottom = Math.max(0, Math.ceil(viewportSize.height - infoBar.getBoundingClientRect().top)) + 6;
-  return {top: Math.max(0, top), right: 8, bottom, left: 8};
-}
-
-function refreshSize(keepPosition: boolean): void {
-  viewportSize = {width: stage.clientWidth || window.innerWidth, height: stage.clientHeight || window.innerHeight};
-  insets = measureInsets();
-  if (keepPosition && userZoomed) {
-    view = clampView(view, viewportSize, bounds, insets);
-  } else {
-    view = fitView(viewportSize, bounds, insets);
-    userZoomed = false;
-  }
-  fitScale = fitView(viewportSize, bounds, insets).scale;
-  // Trefferfläche der Städte (nur für den Mauszeiger) einmal auf die Startansicht einstellen.
-  for (const node of cityNodes) node.hit.setAttribute('r', (CITY_HIT_RADIUS_PX / Math.max(0.001, fitScale)).toFixed(3));
-  karteDirty = true;
-  render();
-  tutorialAnzeige.aktualisiereHoehe();
-}
-
-function zoomFactor(): number {
-  return Math.min(1.25, Math.max(0.62, Math.sqrt(view.scale / Math.max(0.001, fitScale))));
-}
-
-/** Punktgröße auf dem Bildschirm (Ansichtsmodus): wächst leicht mit dem Zoom. */
-function dotRadius(city: EuropaCity): number {
-  return (cityRadiusPx(city.pop) + (city.capital ? 0.4 : 0)) * zoomFactor();
-}
-
-/** Punktgröße im Spiel: größere Städte (höhere Stufe) bekommen größere Punkte. */
-function gameDotRadius(city: EuropaCity, cityState: CityState): number {
-  return (1.9 + 0.62 * cityState.level + (city.capital ? 0.7 : 0)) * zoomFactor();
-}
-
-// --- Karte zeichnen ---------------------------------------------------------
-function colorCountries(): void {
-  const gameState = mode === 'game' ? state : null;
-  for (const [code, node] of countryNodes) {
-    if (gameState) {
-      const capitalId = capitalCityByCountry.get(code);
-      const owner = capitalId ? gameState.cities[capitalId]?.ownerId : null;
-      node.setAttribute('fill', owner ? nationColors[owner] ?? '#33405c' : '#33405c');
-      node.classList.toggle('ek-country--dead', !owner);
-    } else {
-      node.setAttribute('fill', mapCountryColor.get(code) ?? '#44506a');
-      node.classList.remove('ek-country--dead');
-    }
-    node.classList.toggle('is-selected', code === highlightedCountry);
-  }
-  // Legende offen? Dann Einträge (Kriegsparteien/Nachbarn) aktualisieren.
-  if (!legendBox.hidden) renderLegende();
-}
-
-// --- Angriffslinien -----------------------------------------------------------
-function renderAngriffe(gameState: GameState | null, dirty: boolean): void {
-  const lage = gameState
-    ? `${gameState.tick}|${humanNationId ?? ''}|${gameState.battles.map((b) => `${b.id}:${b.cityId}:${b.attackerId}:${b.defenderId}`).join(',')}`
-    : '';
-  if (dirty || lage !== letzteLinienLage) {
-    letzteLinienLage = lage;
-    const linien: AngriffsLinie[] = [];
-    if (gameState && gameState.battles.length > 0) {
-      const linienStaedte: Record<string, LinienStadt> = {};
-      for (const stadt of mapData.cities) {
-        const cityState = gameState.cities[stadt.id];
-        if (cityState) linienStaedte[stadt.id] = {id: stadt.id, lon: stadt.lon, lat: stadt.lat, ownerId: cityState.ownerId};
-      }
-      linien.push(...baueAngriffsLinien(gameState.battles, linienStaedte, mapView, nationColors));
-    }
-    letzteAngriffsLinien = linien;
-    const ids = new Set(linien.map((l) => l.id));
-    for (const [id, knoten] of linienKnoten) {
-      if (ids.has(id)) continue;
-      knoten.line.remove();
-      knoten.arrow.remove();
-      linienKnoten.delete(id);
-    }
-    for (const linie of linien) {
-      if (linienKnoten.has(linie.id)) continue;
-      const line = svgEl('path', {class: 'ek-attack-line'});
-      const arrow = svgEl('polygon', {class: 'ek-attack-arrow'});
-      attackGroup.append(line, arrow);
-      linienKnoten.set(linie.id, {line, arrow});
-    }
-  }
-  if (letzteAngriffsLinien.length === 0) return;
-  for (const linie of letzteAngriffsLinien) {
-    const knoten = linienKnoten.get(linie.id);
-    if (!knoten) continue;
-    const [sx1, sy1] = worldToScreen(view, linie.von[0], linie.von[1]);
-    const [sx2, sy2] = worldToScreen(view, linie.nach[0], linie.nach[1]);
-    // Auf der Ganz-Europa-Ansicht liegen kurze Wege dicht beieinander: dann kleinere Pfeilspitze.
-    const punkte =
-      linienPunkte([sx1, sy1], [sx2, sy2], 8, 9, 11, 9) ?? linienPunkte([sx1, sy1], [sx2, sy2], 3, 4, 8, 6);
-    if (!punkte) {
-      knoten.line.style.display = 'none';
-      knoten.arrow.style.display = 'none';
-      continue;
-    }
-    knoten.line.style.display = '';
-    knoten.arrow.style.display = '';
-    knoten.line.setAttribute(
-      'd',
-      `M ${punkte.start[0].toFixed(1)} ${punkte.start[1].toFixed(1)} L ${punkte.linienEnde[0].toFixed(1)} ${punkte.linienEnde[1].toFixed(1)}`,
-    );
-    knoten.line.setAttribute('stroke', linie.angreiferFarbe);
-    knoten.arrow.setAttribute('points', punkte.spitze.map((p) => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' '));
-    knoten.arrow.setAttribute('fill', linie.verteidigerFarbe);
-    knoten.arrow.setAttribute('stroke', linie.angreiferFarbe);
-  }
-}
-
-// --- Truppenbewegungen (2D) ---------------------------------------------------
+// --- Truppenbewegungen --------------------------------------------------------
 function bewegungsFarbe(e: BewegungEintrag, eigeneNation: string | null): string {
   if (e.eigen && eigeneNation && nationColors[eigeneNation]) return nationColors[eigeneNation];
   return nationColors[e.nationId] ?? e.farbe;
@@ -848,237 +502,6 @@ function aktuelleBewegungen(gameState: GameState | null): BewegungEintrag[] {
   return eintraege;
 }
 
-function renderBewegungen(gameState: GameState | null, dirty: boolean): void {
-  const eintraege = aktuelleBewegungen(gameState);
-  const lage = gameState
-    ? `${gameState.tick}|${humanNationId ?? ''}|` +
-      eintraege
-        .map((e) => `${e.id}:${e.resttage}:${e.gesamtTage}:${e.fortschritt.toFixed(4)}:${e.farbe}:${e.vonCityId}:${e.zielCityId}`)
-        .join(',')
-    : '';
-  if (dirty || lage !== letzteBewegungenLage) {
-    letzteBewegungenLage = lage;
-    const ids = new Set(eintraege.map((e) => e.id));
-    for (const [id, knoten] of bewegungsKnoten) {
-      if (ids.has(id)) continue;
-      knoten.line.remove();
-      knoten.dot.remove();
-      bewegungsKnoten.delete(id);
-    }
-    for (const e of eintraege) {
-      let knoten = bewegungsKnoten.get(e.id);
-      if (!knoten) {
-        const line = svgEl('path', {class: 'ek-movement-line'});
-        const dot = svgEl('circle', {class: 'ek-movement-dot', r: '3'});
-        movementGroup.append(line, dot);
-        knoten = {line, dot};
-        bewegungsKnoten.set(e.id, knoten);
-      }
-      // Gestrichelt bei Ankunft in mehr als 1 Tag.
-      knoten.line.classList.toggle('is-dashed', e.resttage > 1);
-      knoten.dot.classList.toggle('ek-movement-dot--own', e.eigen);
-    }
-  }
-  // Positionen haengen an der Ansicht (Verschieben/Zoomen) und werden hier gesetzt.
-  for (const e of eintraege) {
-    const knoten = bewegungsKnoten.get(e.id);
-    if (!knoten) continue;
-    const von = bewegungsStaedte[e.vonCityId];
-    const nach = bewegungsStaedte[e.zielCityId];
-    if (!von || !nach) continue;
-    const [wx1, wy1] = lonLatToWorld(von.lon, von.lat, mapView);
-    const [wx2, wy2] = lonLatToWorld(nach.lon, nach.lat, mapView);
-    const [sx1, sy1] = worldToScreen(view, wx1, wy1);
-    const [sx2, sy2] = worldToScreen(view, wx2, wy2);
-    knoten.line.setAttribute('d', `M ${sx1.toFixed(1)} ${sy1.toFixed(1)} L ${sx2.toFixed(1)} ${sy2.toFixed(1)}`);
-    knoten.line.setAttribute('stroke', e.farbe);
-    // Punkt wandert rein rechnerisch aus den Resttagen (kein Timer je Einheit).
-    knoten.dot.setAttribute('cx', (sx1 + (sx2 - sx1) * e.fortschritt).toFixed(1));
-    knoten.dot.setAttribute('cy', (sy1 + (sy2 - sy1) * e.fortschritt).toFixed(1));
-    knoten.dot.setAttribute('fill', e.farbe);
-  }
-}
-
-function render(): void {
-  const t0 = performance.now();
-  const s = view.scale;
-  // Die ganze Karte (Länder, Städte, Beschriftungen) hängt an einer Gruppe. Beim reinen
-  // Verschieben ändert sich nur dieser eine transform-Wert.
-  viewportGroup.setAttribute('transform', `matrix(${s.toFixed(5)} 0 0 ${s.toFixed(5)} ${view.tx.toFixed(2)} ${view.ty.toFixed(2)})`);
-  const zoomRatio = s / Math.max(0.001, fitScale);
-  const gameState = mode === 'game' ? state : null;
-  const showAllLevels = Boolean(gameState) && (zoomRatio >= 1.4 || fitScale >= 9);
-  const scaleChanged = Math.abs(s - letzteSkalierung) > 1e-6;
-  const truppenGeaendert = letzterTruppenModus !== truppenModus || letzterZielCache !== zielCache;
-  const dirty =
-    karteDirty ||
-    truppenGeaendert ||
-    letzterModus !== mode ||
-    letzteAuswahl !== selectedCityId ||
-    letzteHervorhebung !== highlightedCountry ||
-    letzterMensch !== humanNationId ||
-    letzterTick !== (gameState ? gameState.tick : -1);
-
-  if (dirty || scaleChanged) {
-    const zf = zoomFactor();
-    const inv = 1 / s;
-    // Beschriftungen der Städte bleiben auf dem Bildschirm 9 px groß (ein Wert für alle).
-    if (scaleChanged) citiesGroup.style.fontSize = `${(9 * inv).toFixed(4)}px`;
-    for (const node of cityNodes) {
-      const city = node.city;
-      const cityState = gameState ? gameState.cities[city.id] : undefined;
-      const istSpiel = Boolean(cityState);
-      let radius: number;
-      let showLevel = false;
-
-      if (istSpiel && cityState && gameState) {
-        // --- Klassen und Farbe nur setzen, wenn sich etwas geändert hat ---
-        if (!node.game) {
-          node.dot.classList.add('ek-city-dot--game');
-          node.dot.classList.remove('ek-city-dot--capital');
-          node.game = true;
-          node.capital = false;
-        }
-        const farbe = nationColors[cityState.ownerId] ?? '#f8fafc';
-        if (farbe !== node.farbe) {
-          node.dot.setAttribute('fill', farbe);
-          node.farbe = farbe;
-        }
-        const own = cityState.ownerId === humanNationId;
-        if (own !== node.own) {
-          node.dot.classList.toggle('ek-city-dot--own', own);
-          node.own = own;
-        }
-        const hpt = gameState.nations[cityState.ownerId]?.capitalCityId === city.id;
-        if (hpt !== node.hpt) {
-          node.dot.classList.toggle('ek-city-dot--hauptstadt', hpt);
-          node.hpt = hpt;
-        }
-        const levelText = String(cityState.level);
-        if (levelText !== node.labelText) {
-          node.level.textContent = levelText;
-          node.labelText = levelText;
-        }
-        const zielInfo = truppenModus ? zielCache.get(city.id) : undefined;
-        const ziel = Boolean(zielInfo && zielInfo.erreichbar && zielInfo.art === 'move');
-        const zielAngriff = Boolean(zielInfo && zielInfo.erreichbar && zielInfo.art === 'attack');
-        const quelle = Boolean(truppenModus && city.id === truppenModus.fromCityId);
-        if (ziel !== node.ziel) {
-          node.dot.classList.toggle('ek-city-dot--ziel', ziel);
-          node.ziel = ziel;
-        }
-        if (zielAngriff !== node.zielAngriff) {
-          node.dot.classList.toggle('ek-city-dot--ziel-angriff', zielAngriff);
-          node.zielAngriff = zielAngriff;
-        }
-        if (quelle !== node.quelle) {
-          node.dot.classList.toggle('ek-city-dot--quelle', quelle);
-          node.quelle = quelle;
-        }
-        radius = (1.9 + 0.62 * cityState.level + (city.capital ? 0.7 : 0)) * zf;
-        showLevel = showAllLevels || (own && zoomRatio >= 0.95) || city.id === selectedCityId;
-      } else {
-        if (node.game) {
-          node.game = false;
-          node.dot.classList.remove('ek-city-dot--game');
-          node.dot.removeAttribute('fill');
-          node.farbe = '';
-          if (node.own) {
-            node.dot.classList.remove('ek-city-dot--own');
-            node.own = false;
-          }
-          if (node.hpt) {
-            node.dot.classList.remove('ek-city-dot--hauptstadt');
-            node.hpt = false;
-          }
-          if (node.ziel) {
-            node.dot.classList.remove('ek-city-dot--ziel');
-            node.ziel = false;
-          }
-          if (node.zielAngriff) {
-            node.dot.classList.remove('ek-city-dot--ziel-angriff');
-            node.zielAngriff = false;
-          }
-          if (node.quelle) {
-            node.dot.classList.remove('ek-city-dot--quelle');
-            node.quelle = false;
-          }
-        }
-        if (city.capital !== node.capital) {
-          node.dot.classList.toggle('ek-city-dot--capital', city.capital);
-          node.capital = city.capital;
-        }
-        radius = (cityRadiusPx(city.pop) + (city.capital ? 0.4 : 0)) * zf;
-        showLevel = false;
-      }
-      const ausgewaehlt = city.id === selectedCityId;
-      if (ausgewaehlt !== node.sel) {
-        node.dot.classList.toggle('is-selected', ausgewaehlt);
-        node.sel = ausgewaehlt;
-      }
-
-      // Punktgröße in Welt-Einheiten: nur bei Zoomänderung neu setzen.
-      const rWorld = radius * inv;
-      if (Math.abs(node.r - rWorld) > 0.0012) {
-        node.dot.setAttribute('r', rWorld.toFixed(3));
-        node.r = rWorld;
-      }
-      if (showLevel) {
-        if (!node.labelVisible) {
-          node.level.classList.add('is-visible');
-          node.labelVisible = true;
-        }
-      } else if (node.labelVisible) {
-        node.level.classList.remove('is-visible');
-        node.labelVisible = false;
-      }
-    }
-    letzteSkalierung = s;
-    karteDirty = false;
-    letzterTruppenModus = truppenModus;
-    letzterZielCache = zielCache;
-    letzterModus = mode;
-    letzteAuswahl = selectedCityId;
-    letzteHervorhebung = highlightedCountry;
-    letzterMensch = humanNationId;
-    letzterTick = gameState ? gameState.tick : -1;
-  }
-
-  renderAngriffe(gameState, dirty);
-  renderBewegungen(gameState, dirty);
-  positionCityHint();
-  merkeKartenTempo(performance.now() - t0);
-  tempoAktion = 'zeichnen';
-  tutorialPfeilAktualisieren();
-}
-
-function positionCityHint(): void {
-  if (walkMode || !selectedCityId) {
-    cityHint.hidden = true;
-    return;
-  }
-  const city = cityById.get(selectedCityId);
-  if (!city) {
-    cityHint.hidden = true;
-    return;
-  }
-  const [wx, wy] = lonLatToWorld(city.lon, city.lat, mapView);
-  const [sx, sy] = worldToScreen(view, wx, wy);
-  const w = viewportSize.width;
-  const h = viewportSize.height;
-  if (sx < -4 || sx > w + 4 || sy < -4 || sy > h + 4) {
-    cityHint.hidden = true;
-    return;
-  }
-  const cityState = mode === 'game' ? state?.cities[city.id] : undefined;
-  const r = cityState ? gameDotRadius(city, cityState) : dotRadius(city);
-  const halfWidth = Math.min(130, w / 2 - 8);
-  const left = Math.min(w - halfWidth, Math.max(halfWidth, sx));
-  const top = Math.min(h - 12, Math.max(insets.top + 56, sy - r - 10));
-  cityHint.style.left = `${left.toFixed(1)}px`;
-  cityHint.style.top = `${top.toFixed(1)}px`;
-  cityHint.hidden = false;
-}
 
 // --- Flaggen -----------------------------------------------------------------
 function createFlag(countryCodeUpper: string): HTMLSpanElement {
@@ -1101,51 +524,6 @@ function createFlag(countryCodeUpper: string): HTMLSpanElement {
     flag.textContent = flagEmoji(countryCodeUpper);
   }
   return flag;
-}
-
-// --- Städte-Hinweis (Sprechblase) -------------------------------------------
-function renderCityHint(city: EuropaCity | null): void {
-  cityHint.replaceChildren();
-  if (!city) return;
-  const cityState = mode === 'game' ? state?.cities[city.id] : undefined;
-  const title = el('strong', 'ek-city-hint-name', 'ek-city-hint-name');
-  title.textContent = city.name;
-  const sub = el('span', 'ek-city-hint-sub', 'ek-city-hint-pop');
-  if (cityState) {
-    const owner = state?.nations[cityState.ownerId];
-    sub.textContent = `Stufe ${cityState.level}${owner ? ` · ${owner.name}` : ''}`;
-  } else {
-    const country = getCountry(mapData, city.country);
-    sub.textContent = `${formatPopulation(city.pop)} Einwohner${country ? ` · ${country.name}` : ''}`;
-  }
-  cityHint.append(title, sub);
-}
-
-// --- Panel: freie Karte (Ansichtsmodus) --------------------------------------
-function renderViewPanel(): void {
-  infoBar.classList.remove('ek-info--game');
-  infoBar.replaceChildren();
-  const country = getCountry(mapData, highlightedCountry);
-  if (!country) {
-    const p = el('p', 'ek-info-empty', 'ek-info-empty');
-    p.textContent = 'Tippe auf ein Land oder eine Stadt, um mehr zu sehen.';
-    infoBar.appendChild(p);
-    return;
-  }
-  const card = el('div', 'ek-info-card');
-  const flag = createFlag(country.id);
-  const text = el('div', 'ek-info-text');
-  const name = el('h2', 'ek-info-name', 'ek-info-name');
-  name.textContent = country.name;
-  const stats = el('p', 'ek-info-stats');
-  const pop = el('span', undefined, 'ek-info-pop');
-  pop.textContent = `Einwohner: ${formatPopulation(country.pop)}`;
-  const cityCount = el('span', undefined, 'ek-info-cities');
-  cityCount.textContent = `Städte: ${mapData.cities.filter((c) => c.country === country.id).length}`;
-  stats.append(pop, cityCount);
-  text.append(name, stats);
-  card.append(flag, text);
-  infoBar.appendChild(card);
 }
 
 // --- Panel: Spiel ------------------------------------------------------------
@@ -1183,7 +561,7 @@ function renderTruppenZielWahl(parent: HTMLElement, gameState: GameState, nation
   titel.textContent = 'Truppen schicken';
   parent.appendChild(titel);
   const hinweis = el('p', 'ek-panel-note');
-  hinweis.textContent = `Von ${city.name}: Eigene Stadt = verschieben, fremde Stadt im Krieg = angreifen. Tippe auch ein hervorgehobenes Ziel auf der Karte an.`;
+  hinweis.textContent = `Von ${city.name}: Eigene Stadt = verschieben, fremde Stadt im Krieg = angreifen. Tippe ein Ziel in der Liste oder die Stadt in der 3D-Welt an.`;
   parent.appendChild(hinweis);
 
   const auswahlBox = el('div', 'ek-truppen-auswahl', 'ek-troops-picker');
@@ -1285,7 +663,6 @@ function renderTruppenZielWahl(parent: HTMLElement, gameState: GameState, nation
     zielCache = new Map();
     panelMessage = null;
     renderPanel();
-    render();
   });
   parent.appendChild(abbrechen);
 }
@@ -1314,11 +691,8 @@ function truppenZielAusfuehren(gameState: GameState, fromCityId: string, toCityI
   truppenModus = null;
   zielCache = new Map();
   selectedCityId = toCityId;
-  highlightedCountry = cityById.get(toCityId)?.country ?? null;
   doCommand(truppenBefehl(pruefung.art, fromCityId, toCityId, auswahl), text);
-  renderCityHint(cityById.get(toCityId) ?? null);
   syncWalkUi();
-  render();
 }
 
 /** Prüft die gewählten Truppen für ein Ziel und führt den Befehl über applyCommand aus. */
@@ -1456,7 +830,6 @@ function renderGamePanel(): void {
       truppenModus = {fromCityId: city.id, auswahl: {}};
       panelMessage = null;
       renderPanel();
-      render();
     });
     actions.appendChild(troopBtn);
     if (eigenerBestand <= 0) {
@@ -1560,8 +933,7 @@ function renderGamePanel(): void {
 function renderPanel(): void {
   // Der Tick zeichnet das Panel jede Sekunde neu; die Scrollposition bleibt dabei erhalten.
   const scrollTop = infoBar.scrollTop;
-  if (mode === 'game') renderGamePanel();
-  else renderViewPanel();
+  renderGamePanel();
   infoBar.scrollTop = scrollTop;
   tutorialPfeilAktualisieren();
 }
@@ -1623,13 +995,16 @@ function tutorialPfeilAktualisieren(): void {
 function tutorialPfeilZiel(): {x: number; y: number} | null {
   if (!tutorial || tutorial.fertig) return null;
   const stadtZiel = (stadtId: string | null): {x: number; y: number} | null => {
-    if (!stadtId || walkMode) return null;
-    const city = cityById.get(stadtId);
-    if (!city) return null;
-    const [wx, wy] = lonLatToWorld(city.lon, city.lat, mapView);
-    const [sx, sy] = worldToScreen(view, wx, wy);
-    if (sx < 0 || sy < 0 || sx > viewportSize.width || sy > viewportSize.height) return null;
-    return {x: sx, y: sy};
+    if (!stadtId || !walkSession) return null;
+    const rect = walkHost.getBoundingClientRect();
+    const mapRect = mapSection.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return null;
+    const punkt = walkSession.staedte.bildschirmPunkt(stadtId, rect.width, rect.height);
+    if (!punkt) return null;
+    const x = rect.left - mapRect.left + punkt.x;
+    const y = rect.top - mapRect.top + punkt.y;
+    if (x < 0 || y < 0 || x > mapRect.width || y > mapRect.height) return null;
+    return {x, y};
   };
   const elementZiel = (testId: string): {x: number; y: number} | null => {
     const node = mapSection.querySelector<HTMLElement>(`[data-testid="${testId}"]`);
@@ -1709,9 +1084,10 @@ function updateHud(): void {
   updateEreignisKnopf();
   renderDiploMeldungen();
   syncWalkHudInfo();
-  document.documentElement.style.setProperty('--ek-topbar-h', `${Math.ceil(topbar.getBoundingClientRect().bottom)}px`);
+  const topbarBottom = Math.ceil(topbar.getBoundingClientRect().bottom);
+  document.documentElement.style.setProperty('--ek-topbar-h', `${topbarBottom}px`);
+  document.documentElement.style.setProperty('--ek-tools-bottom', `${topbarBottom}px`);
   measureRailBottom();
-  measureToolsBottom();
 }
 
 /** Eingehende Friedensangebote als Meldung mit Annehmen/Ablehnen (verfallen nach 60 Tagen). */
@@ -1823,7 +1199,7 @@ function erfolgePruefen(): void {
   pruefeErfolge(state, humanNationId);
 }
 
-/** Nach Kämpfen: Truppen-Zielwahl aus einer verlorenen Stadt schließen und den Stadt-Hinweis neu zeichnen. */
+/** Nach Kämpfen: Truppen-Zielwahl aus einer verlorenen Stadt schließen. */
 function aktualisiereNachKampf(): void {
   if (truppenModus && state && humanNationId) {
     const quelle = state.cities[truppenModus.fromCityId];
@@ -1832,7 +1208,6 @@ function aktualisiereNachKampf(): void {
       zielCache = new Map();
     }
   }
-  if (selectedCityId) renderCityHint(cityById.get(selectedCityId) ?? null);
 }
 
 function doCommand(command: Command, okText: string): void {
@@ -1858,8 +1233,6 @@ function doCommand(command: Command, okText: string): void {
   persistState();
   updateHud();
   renderPanel();
-  colorCountries();
-  render();
   syncWalkStaedte();
   renderOverlay();
   if (spielendePruefen(state, humanNationId)) updateResultOverlay();
@@ -1890,14 +1263,8 @@ function selectCity(cityId: string | null): void {
     }
   }
   panelMessage = null;
-  if (mode === 'game') {
-    highlightedCountry = cityId ? cityById.get(cityId)?.country ?? null : null;
-  }
-  colorCountries();
-  renderCityHint(cityId ? cityById.get(cityId) ?? null : null);
   renderPanel();
   syncWalkUi();
-  render();
 }
 
 
@@ -1907,9 +1274,6 @@ function syncWalkUi(): void {
   // Joystick, Sprungknopf und HUD schweigen, solange ein Panel, Menü oder eine Hilfe offen ist.
   const panelOffen = walkMode && (Boolean(selectedCityId) || overlay !== null || landAktion !== null || hilfeOffen);
   walkHost.classList.toggle('ek-walk--panel', panelOffen);
-  modeBtn.setAttribute('aria-label', walkMode ? 'Zur Kartenansicht wechseln' : 'In der 3D-Karte laufen');
-  modeBtn.setAttribute('aria-pressed', walkMode ? 'true' : 'false');
-  modeBtn.title = walkMode ? 'Zur Kartenansicht wechseln' : 'In der 3D-Karte laufen';
   // In der Laufansicht erscheint die untere Leiste nur mit offenem Stadtpanel.
   infoBar.hidden = walkMode && !selectedCityId;
   if (walkHud && !panelOffen) walkHud.setzeOffen(false);
@@ -1922,10 +1286,7 @@ function syncWalkHudInfo(): void {
   walkHud.setzeTicker(newsText.textContent ?? '');
   if (mode === 'game' && state && humanNationId) {
     const nation = state.nations[humanNationId];
-    walkHud.setzeInfo(walkInfoText({spiel: true, land: nation?.name ?? '', tag: state.tick + 1, geld: nation?.money ?? 0}));
-  } else {
-    const land = getCountry(mapData, walkLandId);
-    walkHud.setzeInfo(walkInfoText({spiel: false, land: land?.name ?? ''}));
+    walkHud.setzeInfo(walkInfoText({land: nation?.name ?? '', tag: state.tick + 1, geld: nation?.money ?? 0}));
   }
 }
 
@@ -2022,10 +1383,6 @@ function walkMenueAktion(ziel: WalkMenueZiel): void {
     if (session) setzeKartenmodus(!session.laufwelt.ansichtAktiv());
     return;
   }
-  if (ziel === 'strategiekarte') {
-    leaveWalk();
-    return;
-  }
   if (ziel === 'pause') {
     togglePause();
     return;
@@ -2035,8 +1392,7 @@ function walkMenueAktion(ziel: WalkMenueZiel): void {
     return;
   }
   if (ziel === 'stadt') {
-    const eigen = mode === 'game' && state && humanNationId ? state.nations[humanNationId]?.capitalCityId ?? null : null;
-    const cap = eigen ?? capitalCityByCountry.get(mode === 'game' ? humanNationId ?? '' : walkLandId) ?? null;
+    const cap = state && humanNationId ? state.nations[humanNationId]?.capitalCityId ?? null : null;
     if (cap) zeigeWalkStadt(cap);
     return;
   }
@@ -2109,6 +1465,15 @@ function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
     const rect = walkHost.getBoundingClientRect();
     const lx = e.clientX - rect.left;
     const ly = e.clientY - rect.top;
+    // Aktive Truppen-Zielwahl: Tipp auf eine Stadt oder ein Land wählt das Ziel.
+    if (mode === 'game' && truppenModus && state && humanNationId) {
+      const zielStadt = staedte.treffer(lx, ly, rect.width, rect.height, laufwelt.kamera);
+      const zielId = zielStadt
+        ? zielStadt
+        : capitalCityByCountry.get(laufwelt.landUnter(lx, ly, rect.width, rect.height, s.touch ? LAND_TREFFER_RADIUS_TOUCH : LAND_TREFFER_RADIUS_MAUS) ?? '') ?? null;
+      if (zielId) truppenZielWaehlen(state, zielId);
+      return;
+    }
     // Offenes Panel: dieser Tipp daneben schließt nur und wird geschluckt (kein Sofort-Angriff).
     if (s.menueOffen) {
       schliesseLandAktion();
@@ -2227,22 +1592,11 @@ function schliesseLandAktion(): void {
 
 /** Plattform antippen: eigenes Land öffnet die eigene Stadt, fremdes Land das Aktionsmenü. */
 function waehleLandPlattform(landId: string): void {
-  if (mode !== 'game' || !state || !humanNationId) {
-    // Freie Karte ohne Spielstand: Hauptstadt des angetippten Landes zeigen.
-    const cap = capitalCityByCountry.get(landId);
-    if (cap) {
-      if (walkMode) zeigeWalkStadt(cap);
-      else selectCity(cap);
-    }
-    return;
-  }
+  if (!state || !humanNationId) return;
   if (landId === humanNationId) {
     const cap = state.nations[humanNationId]?.capitalCityId ?? capitalCityByCountry.get(landId) ?? null;
-    if (cap) {
-      // Im Lauf-Modus nur das kleine Stadtpanel (nicht modal), sonst das große Stadtpanel.
-      if (walkMode) zeigeWalkStadt(cap);
-      else selectCity(cap);
-    }
+    // Eigenes Land: nur das kleine Stadtpanel (nicht modal) zeigen.
+    if (cap) zeigeWalkStadt(cap);
     return;
   }
   oeffneLandAktion(landId);
@@ -2372,7 +1726,6 @@ function renderLandAktion(): void {
         persistState();
         updateHud();
         renderPanel();
-        render();
         syncWalkStaedte();
       }
       renderLandAktion();
@@ -2446,14 +1799,10 @@ function beendeLaufwelt(): void {
 // --- 3D-Laufansicht ----------------------------------------------------------
 /** Karte -> Laufen: Laufwelt mit Figur an der eigenen Hauptstadt (oder zuletzt gewählten Stadt) starten. */
 async function enterWalk(): Promise<void> {
-  if (walkMode || (mode !== 'game' && mode !== 'view')) return;
-  const landId = laufweltLandId(mode, humanNationId, highlightedCountry);
-  walkLandId = landId;
-  const farbe = mode === 'game' ? nationColors[landId] ?? '#ffd45c' : landPaletteFarbe(landId);
-  const start = startStadtFuerLaufwelt(landId, mapData.cities, selectedCityId, {
-    lat: (mapView.latMin + mapView.latMax) / 2,
-    lon: (mapView.lonMin + mapView.lonMax) / 2,
-  });
+  if (walkMode || mode !== 'game') return;
+  const landId = laufweltLandId(mode, humanNationId, null);
+  const farbe = nationColors[landId] ?? '#ffd45c';
+  const start = startStadtFuerLaufwelt(landId, mapData.cities, selectedCityId, {lat: 50, lon: 10});
   // Panel schließen, damit Joystick und Sprungknopf am Handy frei sind.
   closeOverlay();
   schliesseLandAktion();
@@ -2461,9 +1810,6 @@ async function enterWalk(): Promise<void> {
   zielCache = new Map();
   selectedCityId = null;
   panelMessage = null;
-  highlightedCountry = null;
-  renderCityHint(null);
-  if (mode === 'game') colorCountries();
   renderPanel();
   walkHost.hidden = false;
   walkHost.replaceChildren();
@@ -2471,19 +1817,19 @@ async function enterWalk(): Promise<void> {
   walkMode = true;
   aktualisiereAudioLage();
   try {
-    // v4.4: Tagesanteil fuer den leichten Tageslauf des Lichts (im Spiel der Spieltag, sonst ruhiger Mittag).
+    // v4.4: Tagesanteil fuer den leichten Tageslauf des Lichts.
     const laufwelt = await starteLaufwelt(walkHost, {
       landId,
       farbe,
       startStadt: start,
-      tagesAnteil: () => (mode === 'game' && state ? tagesAnteil() : 0.25),
+      tagesAnteil: () => (state ? tagesAnteil() : 0.25),
     });
     if (!walkMode) {
       // Während des Ladens wieder verlassen: Laufwelt sofort aufräumen.
       laufwelt.stoppe();
       return;
     }
-    const stadtDaten = baueStaedteAnzeige(mapData.cities, mode === 'game' ? state : null, nationColors);
+    const stadtDaten = baueStaedteAnzeige(mapData.cities, state, nationColors);
     laufwelt.setzeHindernisse(hindernisseAusStaedten(stadtDaten, (s: StadtAnzeige) => lonLatZuWelt(s.lon, s.lat)));
     const staedte = erstelleStaedte3d({
       staedte: stadtDaten,
@@ -2544,7 +1890,7 @@ async function enterWalk(): Promise<void> {
     // Sprungknopf (eingabe.ts) und Menü-Knopf oben rechts = höchstens 7 Knöpfe sichtbar.
     walkHud = erstelleWalkHud({
       container: walkHost,
-      spielAktiv: mode === 'game',
+      spielAktiv: true,
       schulterAn: laufwelt.schulterAktiv(),
       onZiel: walkMenueAktion,
       onSchulter: (an) => laufwelt.setzeSchulter(an),
@@ -2640,9 +1986,7 @@ async function enterWalk(): Promise<void> {
         }
         persistState();
         updateHud();
-        colorCountries();
         renderPanel();
-        render();
         syncWalkStaedte();
         return state.tick;
       },
@@ -2656,402 +2000,15 @@ async function enterWalk(): Promise<void> {
     panelMessage = {text: 'Die 3D-Ansicht konnte nicht starten. Dein Browser erlaubt vielleicht kein WebGL.', ok: false};
     syncWalkUi();
     renderPanel();
-    render();
     aktualisiereAudioLage();
     console.error('Laufwelt konnte nicht starten:', error);
     return;
   }
+  syncWalkStaedte();
   syncWalkUi();
   aktualisiereAudioLage();
-  render();
+  tutorialAktualisieren();
 }
-
-/** Laufen -> Karte: 3D-Welt stoppen und die Strategiekarte wieder zeigen. */
-function leaveWalk(): void {
-  if (!walkMode) return;
-  beendeLaufwelt();
-  refreshSize(true);
-}
-
-// --- Antippen ---------------------------------------------------------------
-function handleTap(sx: number, sy: number): void {
-  const [wx, wy] = screenToWorld(view, sx, sy);
-  const city = hitTestCity(mapData.cities, wx, wy, view, mapView);
-  const country = city ? null : hitTestCountry(mapData.countries, wx, wy, countryRingCache);
-  if (mode === 'game' && truppenModus && state && humanNationId) {
-    // Zielwahl aktiv: angetippte Stadt (oder Hauptstadt des angetippten Landes) prüfen.
-    const zielStadtId = city ? city.id : country ? capitalCityByCountry.get(country.id) ?? null : null;
-    if (zielStadtId && zielStadtId !== truppenModus.fromCityId) {
-      truppenZielWaehlen(state, zielStadtId);
-      return;
-    }
-  }
-  if (city) {
-    selectCity(city.id);
-    return;
-  }
-  if (mode === 'game') {
-    // Land antippen wählt die Hauptstadt dieses Landes (großes Ziel am Handy).
-    if (country) {
-      const capitalId = capitalCityByCountry.get(country.id);
-      if (capitalId) selectCity(capitalId);
-    } else {
-      selectCity(null);
-    }
-    return;
-  }
-  selectCity(null);
-  highlightedCountry = country ? country.id : null;
-  colorCountries();
-  renderViewPanel();
-  render();
-}
-
-// --- Gesten: Ziehen mit Trägheit, Pinch-Zoom, Mausrad, Doppeltipp -----------
-interface PointerInfo {
-  x: number;
-  y: number;
-}
-
-const pointers = new Map<number, PointerInfo>();
-let moveDistance = 0;
-const TAP_TOLERANCE_PX = 9;
-const DOPPELTIPP_MS = 320;
-const DOPPELTIPP_ABSTAND_PX = 32;
-const TRAEGHEIT_START_TEMPO = 0.05;
-let letzterTipp: {x: number; y: number; t: number} | null = null;
-let bewegungsProben: BewegungProbe[] = [];
-let ansichtsAnimation = 0;
-let traegheitsFrame = 0;
-
-function stagePoint(e: {clientX: number; clientY: number}): Point {
-  const rect = stage.getBoundingClientRect();
-  return [e.clientX - rect.left, e.clientY - rect.top];
-}
-
-function twoPointers(): [PointerInfo, PointerInfo] | null {
-  if (pointers.size < 2) return null;
-  const list = [...pointers.values()];
-  return [list[0], list[1]];
-}
-
-function pinchMetrics(a: PointerInfo, b: PointerInfo): {dist: number; mid: Point} {
-  return {
-    dist: Math.hypot(a.x - b.x, a.y - b.y),
-    mid: [(a.x + b.x) / 2, (a.y + b.y) / 2],
-  };
-}
-
-function stoppeKartenBewegung(): void {
-  if (ansichtsAnimation) {
-    cancelAnimationFrame(ansichtsAnimation);
-    ansichtsAnimation = 0;
-  }
-  if (traegheitsFrame) {
-    cancelAnimationFrame(traegheitsFrame);
-    traegheitsFrame = 0;
-  }
-}
-
-/** Weiche Fahrt zu einer Zielansicht (z. B. Doppeltipp, Suche, Zoom-Knöpfe). */
-function animiereAnsicht(ziel: ViewState, dauerMs = 260, beiEnde?: () => void): void {
-  stoppeKartenBewegung();
-  const zielAnsicht = clampView(ziel, viewportSize, bounds, insets);
-  const start = view;
-  const startZeit = performance.now();
-  const schritt = (jetzt: number): void => {
-    const t = Math.min(1, Math.max(0, (jetzt - startZeit) / dauerMs));
-    const e = 1 - Math.pow(1 - t, 3);
-    const scale = start.scale * Math.pow(zielAnsicht.scale / start.scale, e);
-    view = clampView(
-      {
-        scale,
-        tx: start.tx + (zielAnsicht.tx - start.tx) * e,
-        ty: start.ty + (zielAnsicht.ty - start.ty) * e,
-      },
-      viewportSize,
-      bounds,
-      insets,
-    );
-    userZoomed = true;
-    tempoAktion = 'fahrt';
-    render();
-    if (t < 1) {
-      ansichtsAnimation = requestAnimationFrame(schritt);
-    } else {
-      ansichtsAnimation = 0;
-      view = zielAnsicht;
-      render();
-      beiEnde?.();
-    }
-  };
-  ansichtsAnimation = requestAnimationFrame(schritt);
-}
-
-/** Nach dem Loslassen auslaufen lassen (Trägheit), Bild für Bild sanft abbremsen. */
-function starteTraegheit(vx: number, vy: number): void {
-  if (traegheitsFrame) cancelAnimationFrame(traegheitsFrame);
-  let tempo = {vx, vy};
-  let letzteZeit = performance.now();
-  const schritt = (jetzt: number): void => {
-    const dt = Math.max(0, jetzt - letzteZeit);
-    letzteZeit = jetzt;
-    const s = schrittTraegheit(tempo, dt);
-    tempo = {vx: s.vx, vy: s.vy};
-    if (s.dx !== 0 || s.dy !== 0) {
-      view = panBy(view, s.dx, s.dy, viewportSize, bounds, insets);
-      userZoomed = true;
-      tempoAktion = 'auslaufen';
-      render();
-    }
-    if (s.aktiv) {
-      traegheitsFrame = requestAnimationFrame(schritt);
-    } else {
-      traegheitsFrame = 0;
-    }
-  };
-  traegheitsFrame = requestAnimationFrame(schritt);
-}
-
-/** Doppeltipp / Doppelklick: zoomt auf das Land unter dem Finger, sonst normal hinein. */
-function doppeltippZoom(sx: number, sy: number): void {
-  const [wx, wy] = screenToWorld(view, sx, sy);
-  const country = hitTestCountry(mapData.countries, wx, wy, countryRingCache);
-  let bereich: Bounds | null = null;
-  if (country) {
-    if (!landBereicheCache.has(country.id)) landBereicheCache.set(country.id, landBereich(country.path));
-    bereich = landBereicheCache.get(country.id) ?? null;
-  }
-  if (bereich) {
-    animiereAnsicht(ansichtAufBereich(bereich, viewportSize, bounds, insets, view, 0.09, 1.6));
-    return;
-  }
-  animiereAnsicht(zoomAt(view, 1.8, sx, sy, viewportSize, bounds, insets), 220);
-}
-
-stage.addEventListener('pointerdown', (e) => {
-  if (walkMode) return;
-  if (e.pointerType === 'mouse' && e.button !== 0) return;
-  // Eine laufende Fahrt/Auslauf stoppen, sobald der Finger/die Maus wieder aufsetzt.
-  stoppeKartenBewegung();
-  const p = stagePoint(e);
-  try {
-    stage.setPointerCapture(e.pointerId);
-  } catch {
-    // Manche Browser (oder synthetische Events) erlauben kein Pointer-Capture; Ziehen klappt trotzdem.
-  }
-  pointers.set(e.pointerId, {x: p[0], y: p[1]});
-  if (pointers.size === 1) {
-    moveDistance = 0;
-    bewegungsProben = [{x: p[0], y: p[1], t: performance.now()}];
-  } else if (pointers.size === 2) {
-    moveDistance = Infinity; // Pinch ist kein Tippen
-    bewegungsProben = [];
-  }
-});
-
-stage.addEventListener('pointermove', (e) => {
-  if (walkMode) return;
-  const prev = pointers.get(e.pointerId);
-  if (!prev) return;
-  const p = stagePoint(e);
-  const pair = twoPointers();
-  if (pair && pointers.size >= 2) {
-    const other = pair[0] === prev ? pair[1] : pair[0];
-    const before = pinchMetrics(prev, other);
-    const after = pinchMetrics({x: p[0], y: p[1]}, other);
-    pointers.set(e.pointerId, {x: p[0], y: p[1]});
-    view = panBy(view, after.mid[0] - before.mid[0], after.mid[1] - before.mid[1], viewportSize, bounds, insets);
-    if (before.dist > 0 && after.dist > 0) {
-      view = zoomAt(view, after.dist / before.dist, after.mid[0], after.mid[1], viewportSize, bounds, insets);
-    }
-    userZoomed = true;
-    tempoAktion = 'pinch';
-    render();
-    return;
-  }
-  const dx = p[0] - prev.x;
-  const dy = p[1] - prev.y;
-  pointers.set(e.pointerId, {x: p[0], y: p[1]});
-  if (pointers.size === 1) {
-    moveDistance += Math.hypot(dx, dy);
-    if (moveDistance > TAP_TOLERANCE_PX) {
-      bewegungsProben.push({x: p[0], y: p[1], t: performance.now()});
-      if (bewegungsProben.length > 8) bewegungsProben.shift();
-      view = panBy(view, dx, dy, viewportSize, bounds, insets);
-      userZoomed = true;
-      tempoAktion = 'ziehen';
-      render();
-    }
-  }
-});
-
-function endPointer(e: PointerEvent, allowTap: boolean): void {
-  if (walkMode) return;
-  const p = pointers.get(e.pointerId);
-  if (!p) return;
-  pointers.delete(e.pointerId);
-  if (allowTap && e.type === 'pointerup' && pointers.size === 0 && moveDistance <= TAP_TOLERANCE_PX) {
-    // Kurzer Tipp ohne Verschieben: Stadt/Land antippen oder Doppeltipp erkennen.
-    const [sx, sy] = stagePoint(e);
-    const jetzt = performance.now();
-    const doppelt =
-      letzterTipp !== null &&
-      jetzt - letzterTipp.t <= DOPPELTIPP_MS &&
-      Math.hypot(sx - letzterTipp.x, sy - letzterTipp.y) <= DOPPELTIPP_ABSTAND_PX;
-    if (doppelt) {
-      letzterTipp = null;
-      doppeltippZoom(sx, sy);
-    } else {
-      letzterTipp = {x: sx, y: sy, t: jetzt};
-      handleTap(sx, sy);
-    }
-  } else if (allowTap && e.type === 'pointerup' && pointers.size === 0 && moveDistance > TAP_TOLERANCE_PX) {
-    // Schnell losgelassen: Karte läuft noch ein Stück mit Trägheit weiter.
-    const tempo = tempoAusProben(bewegungsProben);
-    if (Math.hypot(tempo.vx, tempo.vy) >= TRAEGHEIT_START_TEMPO) starteTraegheit(tempo.vx, tempo.vy);
-    letzterTipp = null;
-  }
-  if (pointers.size === 0) {
-    moveDistance = 0;
-    bewegungsProben = [];
-  }
-}
-
-stage.addEventListener('pointerup', (e) => endPointer(e, true));
-stage.addEventListener('pointercancel', (e) => endPointer(e, false));
-
-stage.addEventListener(
-  'wheel',
-  (e) => {
-    if (walkMode) return;
-    e.preventDefault();
-    stoppeKartenBewegung();
-    const [sx, sy] = stagePoint(e);
-    const delta = Math.max(-120, Math.min(120, e.deltaY));
-    const factor = Math.exp(-delta * 0.0018);
-    view = zoomAt(view, factor, sx, sy, viewportSize, bounds, insets);
-    userZoomed = true;
-    tempoAktion = 'rad';
-    render();
-  },
-  {passive: false},
-);
-
-stage.addEventListener('dblclick', (e) => {
-  if (walkMode) return;
-  e.preventDefault();
-  const [sx, sy] = stagePoint(e);
-  doppeltippZoom(sx, sy);
-});
-
-document.addEventListener('gesturestart', (e) => e.preventDefault());
-
-// --- Stadtsuche über der Karte -------------------------------------------------
-const LAND_NAMEN: Record<string, string> = Object.fromEntries(mapData.countries.map((c) => [c.id, c.name]));
-
-function schliesseSuche(): void {
-  cityResults.hidden = true;
-}
-
-function renderSuchergebnisse(): void {
-  const eingabe = citySearch.value;
-  const treffer = sucheStaedte(mapData.cities, eingabe, LAND_NAMEN, 6);
-  cityResults.replaceChildren();
-  if (treffer.length === 0) {
-    if (eingabe.trim().length > 0) {
-      const leer = el('p', 'ek-city-result-empty', 'ek-city-no-result');
-      leer.textContent = 'Keine Stadt gefunden.';
-      cityResults.appendChild(leer);
-      cityResults.hidden = false;
-    } else {
-      cityResults.hidden = true;
-    }
-    return;
-  }
-  for (const stadt of treffer) {
-    const btn = el('button', 'ek-city-result', `ek-city-result-${stadt.id}`);
-    btn.type = 'button';
-    btn.setAttribute('role', 'option');
-    const name = el('span', 'ek-city-result-name');
-    name.textContent = stadt.name;
-    const land = el('span', 'ek-city-result-land');
-    land.textContent = LAND_NAMEN[stadt.country] ?? stadt.country;
-    btn.append(name, land);
-    btn.addEventListener('click', () => springeZuStadt(stadt.id));
-    cityResults.appendChild(btn);
-  }
-  cityResults.hidden = false;
-}
-
-/** Suchtreffer antippen: Karte fährt weich zur Stadt und das Stadtpanel öffnet sich. */
-function springeZuStadt(stadtId: string): void {
-  const stadt = cityById.get(stadtId);
-  if (!stadt) return;
-  schliesseSuche();
-  citySearch.value = stadt.name;
-  citySearch.blur();
-  const punkt = lonLatToWorld(stadt.lon, stadt.lat, mapView);
-  animiereAnsicht(ansichtAufStadt(punkt, viewportSize, bounds, insets, view), 300);
-  selectCity(stadtId);
-}
-
-citySearch.addEventListener('input', () => renderSuchergebnisse());
-citySearch.addEventListener('focus', () => {
-  if (citySearch.value.trim().length > 0) renderSuchergebnisse();
-});
-citySearch.addEventListener('keydown', (e) => {
-  e.stopPropagation();
-  if (e.key === 'Enter') {
-    e.preventDefault();
-    cityResults.querySelector<HTMLButtonElement>('.ek-city-result')?.click();
-  } else if (e.key === 'Escape') {
-    citySearch.value = '';
-    schliesseSuche();
-    citySearch.blur();
-  }
-});
-document.addEventListener('pointerdown', (e) => {
-  if (e.target instanceof Node && !mapTools.contains(e.target)) schliesseSuche();
-});
-
-// --- Legende (Nachbarn / Kriegsparteien) --------------------------------------
-function renderLegende(): void {
-  if (legendBox.hidden) return;
-  const lage = legendeEintraege(mode === 'game' ? state : null, humanNationId, nationColors);
-  legendBox.replaceChildren();
-  if (lage.eintraege.length === 0) {
-    const leer = el('p', 'ek-legend-empty', 'ek-legend-empty');
-    leer.textContent = 'Starte ein Spiel, um deine Nachbarn und Kriegsparteien zu sehen.';
-    legendBox.appendChild(leer);
-    return;
-  }
-  const titel = el('p', 'ek-legend-title', 'ek-legend-title');
-  titel.textContent = lage.titel;
-  legendBox.appendChild(titel);
-  for (const eintrag of lage.eintraege) {
-    const row = el('div', `ek-legend-row ek-legend-row--${eintrag.status}`, `ek-legend-${eintrag.status}-${eintrag.id}`);
-    const swatch = el('span', 'ek-legend-swatch');
-    swatch.style.background = eintrag.farbe;
-    swatch.setAttribute('aria-hidden', 'true');
-    const name = el('span', 'ek-legend-name');
-    name.textContent = eintrag.name;
-    const status = el('span', 'ek-legend-status');
-    status.textContent = eintrag.statusText;
-    row.append(swatch, name, status);
-    legendBox.appendChild(row);
-  }
-}
-
-function setzeLegendeOffen(offen: boolean): void {
-  legendBox.hidden = !offen;
-  legendBtn.setAttribute('aria-expanded', offen ? 'true' : 'false');
-  legendBtn.setAttribute('aria-pressed', offen ? 'true' : 'false');
-  legendBtn.classList.toggle('is-active', offen);
-  if (offen) renderLegende();
-}
-
-legendBtn.addEventListener('click', () => setzeLegendeOffen(legendBox.hidden === true));
 
 // --- Bildschirme wechseln ----------------------------------------------------
 function hideAllSections(): void {
@@ -3082,17 +2039,12 @@ function showStartScreen(): void {
   truppenModus = null;
   zielCache = new Map();
   selectedCityId = null;
-  highlightedCountry = null;
-  schliesseSuche();
-  setzeLegendeOffen(false);
-    paused = false;
+  paused = false;
   resultOverlay.hidden = true;
   letztesSpielende = null;
   hilfeSchliessen();
 
-  // Die Karte liegt als Hintergrund hinter dem Startscreen (geblurrt).
-  mapSection.hidden = false;
-  mapSection.classList.remove('ek-map--game');
+  mapSection.hidden = true;
   hud.hidden = true;
   newsBar.hidden = true;
   topFlag.replaceChildren();
@@ -3101,11 +2053,7 @@ function showStartScreen(): void {
   diploMeldungen.replaceChildren();
   brandSub.textContent = 'Europa-Krone';
   brandSub.title = `Version ${EUROPA_VERSION}`;
-  colorCountries();
-  renderCityHint(null);
-  renderViewPanel();
   updateContinueButton();
-  refreshSize(false);
   syncWalkUi();
   aktualisiereAudioLage();
   tutorialAktualisieren();
@@ -3128,7 +2076,6 @@ function startNewGame(countryId: string): void {
   truppenModus = null;
   zielCache = new Map();
   selectedCityId = null;
-  highlightedCountry = null;
   tutorial = starteTutorial(state, humanNationId);
   persistState();
   enterGame();
@@ -3156,7 +2103,6 @@ function continueGame(): void {
   truppenModus = null;
   zielCache = new Map();
   selectedCityId = null;
-  highlightedCountry = null;
   enterGame();
 }
 
@@ -3167,29 +2113,24 @@ function enterGame(): void {
   zielCache = new Map();
   mode = 'game';
   hideAllSections();
-  schliesseSuche();
-  setzeLegendeOffen(false);
   mapSection.hidden = false;
   mapSection.classList.add('ek-map--game');
   hud.hidden = false;
   newsBar.hidden = false;
   startSection.hidden = true;
-  userZoomed = false;
   updateHud();
-  colorCountries();
-  renderCityHint(null);
   updateResultOverlay();
-  refreshSize(false);
   renderPanel();
   syncWalkUi();
   aktualisiereAudioLage();
   tutorialAktualisieren();
   vielleichtErsteHilfeZeigen();
+  void enterWalk();
 }
 
 // --- Hilfe-Fenster -----------------------------------------------------------
 function hilfeOeffnen(): void {
-  if (mode !== 'game' && mode !== 'view') return;
+  if (mode !== 'game') return;
   hilfeOffen = true;
   helpOverlay.hidden = false;
   helpBtn.setAttribute('aria-expanded', 'true');
@@ -3209,42 +2150,6 @@ function vielleichtErsteHilfeZeigen(): void {
   if (mode !== 'game' || !state || !resultOverlay.hidden) return;
   if (hilfeGesehen(storage)) return;
   hilfeOeffnen();
-}
-
-function enterViewMode(): void {
-  beendeLaufwelt();
-  closeOverlay();
-  startSection.hidden = true;
-  truppenModus = null;
-  zielCache = new Map();
-  mode = 'view';
-  hideAllSections();
-  mapSection.hidden = false;
-  mapSection.classList.remove('ek-map--game');
-  hud.hidden = true;
-  newsBar.hidden = true;
-  topFlag.replaceChildren();
-  lastTopFlagLand = '';
-  startSection.hidden = true;
-  resultOverlay.hidden = true;
-  letztesSpielende = null;
-  selectedCityId = null;
-  highlightedCountry = null;
-  panelMessage = null;
-  schliesseSuche();
-  setzeLegendeOffen(false);
-  diploMeldungen.hidden = true;
-  diploMeldungen.replaceChildren();
-  brandSub.textContent = 'Europa-Krone';
-  brandSub.title = `Karte · Version ${EUROPA_VERSION}`;
-  userZoomed = false;
-  colorCountries();
-  renderCityHint(null);
-  renderViewPanel();
-  refreshSize(false);
-  syncWalkUi();
-  aktualisiereAudioLage();
-  tutorialAktualisieren();
 }
 
 function updateResultOverlay(): void {
@@ -3512,10 +2417,7 @@ function tickLauf(): void {
   tutorialAktualisieren();
   persistState();
   updateHud();
-  colorCountries();
   renderPanel();
-  tempoAktion = 'tick';
-  render();
   // v4.3: Beim gezeigten Gefecht wechseln Farbe und Flagge erst nach dem Aufeinandertreffen (zeigeGefechte).
   if (!gefechtGezeigt) syncWalkStaedte();
   if (overlay) renderOverlay();
@@ -4169,7 +3071,6 @@ function renderGeheimdienst(): void {
     }
     renderOverlay();
     renderPanel();
-    render();
   });
   geheimdienstBody.appendChild(startBtn);
   if (!moeglichkeit.enabled && moeglichkeit.reason) {
@@ -4862,8 +3763,6 @@ function bewegungZurueckholen(missionId: string): void {
   persistState();
   updateHud();
   renderPanel();
-  colorCountries();
-  render();
   syncWalkStaedte();
   renderOverlay();
 }
@@ -5290,7 +4189,6 @@ function renderWirtschaft(): void {
       persistState();
       updateHud();
       renderPanel();
-      render();
       renderOverlay();
     });
     row.append(text, removeBtn);
@@ -5353,7 +4251,6 @@ function renderWirtschaft(): void {
       persistState();
       updateHud();
       renderPanel();
-      render();
       renderOverlay();
     });
     bauenBox.append(vonLabel, vonSelect, nachLabel, nachSelect, bauenBtn);
@@ -5437,12 +4334,6 @@ ereignisBtn.addEventListener('click', () => {
 $('ek-ereignisse-close').addEventListener('click', closeOverlay);
 
 // --- Knöpfe ------------------------------------------------------------------
-function zoomByButton(factor: number): void {
-  const cx = insets.left + (viewportSize.width - insets.left - insets.right) / 2;
-  const cy = insets.top + (viewportSize.height - insets.top - insets.bottom) / 2;
-  animiereAnsicht(zoomAt(view, factor, cx, cy, viewportSize, bounds, insets), 180);
-}
-
 function togglePause(): void {
   if (mode !== 'game' || !state || state.winnerId) return;
   paused = !paused;
@@ -5501,27 +4392,9 @@ weltlageBtn.addEventListener('click', () => oeffneRailPanel('weltlage'));
 $('ek-weltlage-close').addEventListener('click', closeOverlay);
 $('ek-wirtschaft-close').addEventListener('click', closeOverlay);
 
-// Fokus: Kamera auf die eigene Hauptstadt (Karte) oder hinter den Avatar (3D) setzen.
+// Fokus: Kamera hinter den Avatar setzen.
 $('ek-focus-btn').addEventListener('click', () => {
-  if (walkMode && walkSession) {
-    walkSession.laufwelt.fokus();
-    return;
-  }
-  let ziel: {lat: number; lon: number} | null = null;
-  if (mode === 'game' && state && humanNationId) {
-    const stadtId = state.nations[humanNationId]?.capitalCityId;
-    const stadt = stadtId ? cityById.get(stadtId) : undefined;
-    if (stadt) ziel = {lat: stadt.lat, lon: stadt.lon};
-  }
-  if (!ziel && highlightedCountry) {
-    const stadt = cityById.get(capitalCityByCountry.get(highlightedCountry) ?? '');
-    if (stadt) ziel = {lat: stadt.lat, lon: stadt.lon};
-  }
-  const [wx, wy] = ziel ? lonLatToWorld(ziel.lon, ziel.lat, mapView) : [(bounds.minX + bounds.maxX) / 2, (bounds.minY + bounds.maxY) / 2];
-  const zielSkala = Math.max(fitScale * 2.2, view.scale);
-  const cx = insets.left + (viewportSize.width - insets.left - insets.right) / 2;
-  const cy = insets.top + (viewportSize.height - insets.top - insets.bottom) / 2;
-  animiereAnsicht(clampView({scale: zielSkala, tx: cx - wx * zielSkala, ty: cy - wy * zielSkala}, viewportSize, bounds, insets), 260);
+  walkSession?.laufwelt.fokus();
 });
 
 // Ton-Knopf: schaltet Ton an/aus, speichert den Zustand; beim Einschalten gibt es ein leises Klick.
@@ -5529,11 +4402,6 @@ $('ek-sound-btn').addEventListener('click', () => {
   const an = tonUmschalten();
   if (an) tonSpielen('klick');
 });
-modeBtn.addEventListener('click', () => {
-  if (walkMode) leaveWalk();
-  else enterWalk();
-});
-$('ek-start-btn').addEventListener('click', enterViewMode);
 $('ek-back-btn').addEventListener('click', () => {
   if (mode === 'game') {
     persistState();
@@ -5563,13 +4431,6 @@ helpOverlay.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && hilfeOffen) hilfeSchliessen();
 });
-$('ek-zoom-in').addEventListener('click', () => zoomByButton(1.45));
-$('ek-zoom-out').addEventListener('click', () => zoomByButton(1 / 1.45));
-$('ek-zoom-reset').addEventListener('click', () => {
-  userZoomed = false;
-  animiereAnsicht(fitView(viewportSize, bounds, insets), 240);
-});
-
 $('ek-land-aktion-close').addEventListener('click', schliesseLandAktion);
 // Panels schließen per Tippen daneben: Aktionsmenü, schwebende Panels (nicht die Leisten-Knöpfe).
 document.addEventListener(
@@ -5593,14 +4454,16 @@ document.addEventListener(
 );
 window.addEventListener('resize', () => {
   if (mapSection.hidden) return;
-  refreshSize(true);
+  tutorialAnzeige.aktualisiereHoehe();
+  if (mode === 'game') updateHud();
   // Diagramm im Statistik-Panel an die neue Breite anpassen.
   if (overlay === 'statistik') renderOverlay();
 });
 window.addEventListener('orientationchange', () => {
   if (mapSection.hidden) return;
   window.setTimeout(() => {
-    refreshSize(true);
+    tutorialAnzeige.aktualisiereHoehe();
+    if (mode === 'game') updateHud();
     if (overlay === 'statistik') renderOverlay();
   }, 120);
 });

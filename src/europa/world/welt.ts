@@ -166,10 +166,6 @@ export function startPunktFuerLand(landId: string): {lat: number; lon: number} {
 
 export const WASSER_FARBE = '#2378c4';
 export const WASSER_STRUKTUR = '#5bb3f0';
-export const KUESTEN_SAUM = '#4da6e8';
-export const KUESTEN_KONTUR = '#101418';
-export const NACHBAR_GRAU = '#8d939c';
-export const GRENZEN_FARBE = '#111111';
 
 export interface LandFlaeche {
   /** Grenzen in Karten-Einheiten (x = (lon - lonMin) * k, y = latMax - lat). */
@@ -242,69 +238,3 @@ export function erstelleLandPruefer(breitePx = 1024): (x: number, z: number) => 
   };
 }
 
-export interface KartenOptionen {
-  landId: string;
-  farbe: string;
-  /** true: Wasser bleibt durchsichtig (darunter liegt die animierte Wasserfläche). */
-  transparentesWasser?: boolean;
-}
-
-/**
- * Malt die Europakarte in einen 2D-Kontext (Canvas): Wasser, graue Nachbarländer,
- * alle Länder in kräftigen Farben, das eigene Land in `farbe`, dicke schwarze Grenzen
- * und ein heller Küstensaum.
- * Die Zeichenfläche ist für das Kartenverhältnis (Breite x Tiefe) gedacht.
- */
-export function zeichneKarte(ctx: CanvasRenderingContext2D, breitePx: number, hoehePx: number, opt: KartenOptionen): void {
-  const {lonMin, lonMax, latMin, latMax, k} = EUROPA_MAP.view;
-  const mapBreite = (lonMax - lonMin) * k;
-  const mapHoehe = latMax - latMin;
-  const s = Math.min(breitePx / mapBreite, hoehePx / mapHoehe);
-
-  ctx.save();
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  if (opt.transparentesWasser) {
-    if (typeof ctx.clearRect === 'function') ctx.clearRect(0, 0, breitePx, hoehePx);
-  } else {
-    ctx.fillStyle = WASSER_FARBE;
-    ctx.fillRect(0, 0, breitePx, hoehePx);
-  }
-  ctx.setTransform(s, 0, 0, s, 0, 0);
-  ctx.lineJoin = 'round';
-  ctx.lineCap = 'round';
-
-  const eigeneId = normalisiereLandId(opt.landId);
-  const eigeneFarbe = pruefeFarbe(opt.farbe);
-  const grau = new Set(nachbarLaender(eigeneId));
-  grau.delete(eigeneId);
-
-  // Angrenzende Länder außerhalb der Karte (Nordafrika, Naher Osten) in Grau.
-  const pfade: {path: string; fill: string}[] = [];
-  for (const nachbar of EUROPA_MAP.neighbors) {
-    pfade.push({path: nachbar.path, fill: NACHBAR_GRAU});
-  }
-  for (const land of EUROPA_MAP.countries) {
-    const fill = land.id === eigeneId ? eigeneFarbe : grau.has(land.id) ? NACHBAR_GRAU : landPaletteFarbe(land.id);
-    pfade.push({path: land.path, fill});
-  }
-
-  // 1. Dicke schwarze Außenkontur um alles Land.
-  ctx.strokeStyle = KUESTEN_KONTUR;
-  ctx.lineWidth = 0.62;
-  for (const p of pfade) ctx.stroke(new Path2D(p.path));
-  // 2. Heller Küstensaum.
-  ctx.strokeStyle = KUESTEN_SAUM;
-  ctx.lineWidth = 0.44;
-  for (const p of pfade) ctx.stroke(new Path2D(p.path));
-  // 3. Länderflächen mit dicken schwarzen Grenzen.
-  for (const p of pfade) {
-    const pfad = new Path2D(p.path);
-    ctx.fillStyle = p.fill;
-    ctx.fill(pfad);
-    ctx.strokeStyle = GRENZEN_FARBE;
-    ctx.lineWidth = 0.12;
-    ctx.stroke(pfad);
-  }
-
-  ctx.restore();
-}

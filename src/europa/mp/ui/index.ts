@@ -1444,7 +1444,7 @@ export function starteMehrspielerUi(): void {
       const note = el('p', 'ek-save-hint ek-mp-start-note', 'ek-mp-konfig-hinweis');
       note.setAttribute('role', 'status');
       note.textContent = konfigMeldung ?? 'Mehrspieler ist gerade nicht verfügbar.';
-      const anchor = karte.querySelector('#ek-start-btn');
+      const anchor = karte.querySelector('.ek-start-foot');
       if (anchor && anchor.parentNode === karte) {
         karte.insertBefore(openBtn, anchor);
         karte.insertBefore(note, anchor);
@@ -1453,7 +1453,7 @@ export function starteMehrspielerUi(): void {
       }
     } else {
       openBtn.addEventListener('click', () => steuerung.formularOeffnen());
-      const anchor = karte.querySelector('#ek-start-btn');
+      const anchor = karte.querySelector('.ek-start-foot');
       if (anchor && anchor.parentNode === karte) karte.insertBefore(openBtn, anchor);
       else karte.appendChild(openBtn);
     }

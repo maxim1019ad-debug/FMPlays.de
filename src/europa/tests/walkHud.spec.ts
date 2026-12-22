@@ -25,16 +25,17 @@ describe('Lauf-HUD v4.0 (höchstens 7 Knöpfe)', () => {
   });
 
   it('Infozeile ist kurz und einzeilig', () => {
-    expect(walkInfoText({spiel: true, land: 'Deutschland', tag: 3, geld: 1250})).toBe('Deutschland · Tag 3 · 1.250 Geld');
-    expect(walkInfoText({spiel: false, land: 'Frankreich'})).toBe('Freie Karte · Frankreich');
-    expect(walkInfoText({spiel: true, land: '', tag: 1, geld: 0})).toBe('Europa · Tag 1 · 0 Geld');
+    expect(walkInfoText({land: 'Deutschland', tag: 3, geld: 1250})).toBe('Deutschland · Tag 3 · 1.250 Geld');
+    expect(walkInfoText({land: '', tag: 1, geld: 0})).toBe('Europa · Tag 1 · 0 Geld');
   });
 
   it('Seitenknöpfe und Menü enthalten alle Bereiche', () => {
     const quelle = readFileSync(path.join(rootDir, 'src/europa/world/walkHud.ts'), 'utf8');
-    for (const text of ['Stadt', 'Militär', 'Wirtschaft', 'Weltlage', 'Diplomatie', 'Folgen', 'Einstellungen', 'Pause', 'Karte', 'Zu Fuss', 'Zur Strategiekarte']) {
+    for (const text of ['Stadt', 'Militär', 'Wirtschaft', 'Weltlage', 'Diplomatie', 'Folgen', 'Einstellungen', 'Pause', 'Karte', 'Zu Fuss']) {
       expect(quelle).toContain(`'${text}'`);
     }
+    expect(quelle).not.toContain('strategiekarte');
+    expect(quelle).not.toContain('Strategiekarte');
     expect(quelle).toContain('Schulterblick: ');
     // Links 3, rechts 2 Seitenknöpfe.
     const links = quelle.slice(quelle.indexOf('const LINKE_KNOEPFE'), quelle.indexOf('const RECHTE_KNOEPFE'));

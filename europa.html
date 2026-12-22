@@ -33,78 +33,11 @@
   </head>
   <body class="ek-body">
     <div id="ek-app" class="ek-app">
-      <!-- Kartenansicht (Freie Karte, Spiel und Hintergrund des Startscreens) -->
+      <!-- Spielansicht: 3D-Welt von Europa -->
       <section id="ek-map" class="ek-map" data-testid="ek-map" aria-label="Europakarte" hidden>
         <div id="ek-stage" class="ek-stage" data-testid="ek-stage">
-          <svg
-            id="ek-svg"
-            class="ek-svg"
-            role="img"
-            aria-label="Karte von Europa"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <defs>
-              <linearGradient id="ek-land-shade" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stop-color="#ffffff" stop-opacity="0.16" />
-                <stop offset="0.5" stop-color="#ffffff" stop-opacity="0" />
-                <stop offset="1" stop-color="#000000" stop-opacity="0.24" />
-              </linearGradient>
-            </defs>
-            <g id="ek-viewport">
-              <g id="ek-coast" class="ek-coast" aria-hidden="true"></g>
-              <g id="ek-world"></g>
-              <g id="ek-cities" class="ek-cities"></g>
-            </g>
-            <g id="ek-attacks" class="ek-attacks" aria-hidden="true"></g>
-            <g id="ek-movements" class="ek-movements" aria-hidden="true"></g>
-          </svg>
-          <!-- 3D-Laufansicht (wird nur im Lauf-Modus gefüllt) -->
+          <!-- 3D-Laufansicht -->
           <div id="ek-walk" class="ek-walk" data-testid="ek-walk" hidden></div>
-          <div id="ek-city-hint" class="ek-city-hint" data-testid="ek-city-hint" hidden></div>
-        </div>
-
-        <!-- Kartensuche und Legende (über der Karte, zwischen den runden Menü-Knöpfen) -->
-        <div id="ek-map-tools" class="ek-map-tools" data-testid="ek-map-tools">
-          <div class="ek-search">
-            <input
-              id="ek-city-search"
-              class="ek-city-search"
-              type="search"
-              placeholder="Stadt suchen..."
-              autocomplete="off"
-              spellcheck="false"
-              enterkeyhint="go"
-              aria-label="Stadt suchen"
-              data-testid="ek-city-search"
-            />
-            <div
-              id="ek-city-results"
-              class="ek-city-results"
-              data-testid="ek-city-results"
-              role="listbox"
-              aria-label="Stadtvorschläge"
-              hidden
-            ></div>
-          </div>
-          <button
-            id="ek-legend-btn"
-            class="ek-legend-btn"
-            type="button"
-            aria-expanded="false"
-            aria-controls="ek-legend"
-            aria-label="Legende umschalten"
-            data-testid="ek-legend-btn"
-          >
-            Legende
-          </button>
-          <div
-            id="ek-legend"
-            class="ek-legend"
-            data-testid="ek-legend"
-            role="region"
-            aria-label="Legende"
-            hidden
-          ></div>
         </div>
 
         <header id="ek-topbar" class="ek-topbar">
@@ -131,23 +64,6 @@
             </div>
             <span id="ek-paused-badge" class="ek-top-paused" data-testid="ek-paused-badge" hidden>Pausiert</span>
             <span class="ek-top-spacer"></span>
-            <div class="ek-zoom" role="group" aria-label="Karte zoomen">
-              <button id="ek-zoom-out" class="ek-round-btn" type="button" aria-label="Verkleinern" data-testid="ek-zoom-out">
-                −
-              </button>
-              <button id="ek-zoom-in" class="ek-round-btn" type="button" aria-label="Vergrößern" data-testid="ek-zoom-in">
-                +
-              </button>
-              <button
-                id="ek-zoom-reset"
-                class="ek-round-btn ek-zoom-reset"
-                type="button"
-                aria-label="Ganz Europa anzeigen"
-                data-testid="ek-zoom-reset"
-              >
-                ⟲
-              </button>
-            </div>
             <button
               id="ek-pause-btn"
               class="ek-top-ic ek-pause-btn"
@@ -177,17 +93,6 @@
 
         <!-- Runde Icon-Knöpfe links und rechts -->
         <nav class="ek-rail ek-rail--left" aria-label="Menü links">
-          <button
-            id="ek-mode-btn"
-            class="ek-rail-btn"
-            type="button"
-            data-testid="ek-mode-btn"
-            aria-label="In der 3D-Karte laufen"
-            aria-pressed="false"
-            title="Karte / Laufen"
-          >
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z M9 3v15 M15 6v15"/></svg>
-          </button>
           <button
             id="ek-diplomacy-btn"
             class="ek-rail-btn ek-rail-btn--game"
@@ -287,10 +192,6 @@
         </nav>
 
         <div id="ek-diplo-meldungen" class="ek-diplo-meldungen" data-testid="ek-diplo-meldungen" hidden></div>
-
-        <div id="ek-hint" class="ek-hintbar" data-testid="ek-hint">
-          Ziehen zum Verschieben · Zwei Finger oder Mausrad zum Zoomen · Tippe auf ein Land oder eine Stadt
-        </div>
 
         <footer id="ek-info" class="ek-info" data-testid="ek-info" aria-live="polite">
           <p class="ek-info-empty">Tippe auf ein Land oder eine Stadt, um mehr zu sehen.</p>
@@ -478,11 +379,11 @@
             <ol class="ek-help-steps">
               <li class="ek-help-step" data-testid="ek-help-step-1">
                 <strong>1. Laufen</strong>
-                <span>Tippe links auf das Kartensymbol, um in 3D zu laufen. Mit dem Joystick bewegst du dich, mit dem runden Knopf springst du.</span>
+                <span>Du läufst direkt in der 3D-Welt. Mit dem Joystick bewegst du dich, mit dem runden Knopf springst du.</span>
               </li>
               <li class="ek-help-step" data-testid="ek-help-step-2">
                 <strong>2. Stadt antippen</strong>
-                <span>Tippe auf eine Stadt oder ein Land. Deine Städte sind gold markiert. Im Panel baust du aus, forschst und baust Truppen.</span>
+                <span>Tippe in der 3D-Welt auf eine Stadt oder ein Land. Deine Städte sind gold markiert. Im Panel baust du aus, forschst und baust Truppen.</span>
               </li>
               <li class="ek-help-step" data-testid="ek-help-step-3">
                 <strong>3. Truppen schicken</strong>
@@ -568,12 +469,9 @@
           </div>
 
           <footer class="ek-start-foot">
-            <button id="ek-start-btn" class="ek-btn ek-btn--ghost" type="button" data-testid="ek-start-btn">
-              Karte ansehen
-            </button>
             <a class="ek-btn ek-btn--ghost" href="/">Zur FMPlays-Startseite</a>
           </footer>
-          <p class="ek-foot">Version <span id="ek-start-version" data-version>v5.3</span></p>        </div>
+          <p class="ek-foot">Version <span id="ek-start-version" data-version>v5.4</span></p>        </div>
       </section>
     </div>
 
