@@ -1902,6 +1902,8 @@ function setzeKartenmodus(an: boolean): void {
   const session = walkSession;
   if (!session) return;
   session.laufwelt.setzeAnsicht(an);
+  // v4.1: In der Karte marschieren keine Figuren, dort steht die Truppenzahl am Schild.
+  session.bewegungen.gruppe.visible = !an;
   walkHost.classList.toggle('ek-walk--karte', an);
   walkHud?.setzeKartenModus(an);
   walkHud?.setzeOffen(false);
@@ -1984,7 +1986,7 @@ function walkMenueAktion(ziel: WalkMenueZiel): void {
   }
 }
 
-/** Bewegungen in der 3D-Welt aktualisieren (flache Streifen knapp ueber dem Boden). */
+/** Bewegungen in der 3D-Welt aktualisieren (marschierende Figurengruppen, v4.1). */
 function syncWalkBewegungen(): void {
   if (!walkSession) return;
   walkSession.bewegungen.aktualisiere(aktuelleBewegungen(mode === 'game' ? state : null), bewegungsStaedte);
@@ -2498,6 +2500,43 @@ async function enterWalk(): Promise<void> {
         return staedte.bildschirmPunkt(id, rect.width, rect.height);
       },
       panel: () => (walkStadtPanel?.istOffen() ? {offen: true, stadt: walkStadtId, text: walkStadtPanel.el.textContent ?? ''} : {offen: false, stadt: null, text: ''}),
+      // v4.1: Armeen und Baustellen (Figuren, Gerueste, Kronen, Flaggen, Haeuser im LOD).
+      armeen: () => {
+        const zahl = (name: string): number => {
+          const o = laufwelt.ziele[0]?.getObjectByName(name) as {isInstancedMesh?: boolean; count?: number} | undefined;
+          return o && o.isInstancedMesh && typeof o.count === 'number' ? o.count : 0;
+        };
+        const sichtbar = (name: string): boolean => laufwelt.ziele[0]?.getObjectByName(name)?.visible ?? false;
+        const bewegung = laufwelt.ziele[0]?.getObjectByName('bewegungsFiguren');
+        return {
+          stadtFiguren: zahl('truppenFiguren'),
+          stadtFigurenSichtbar: sichtbar('truppenFiguren'),
+          bewegungFiguren: zahl('bewegungsFiguren'),
+          bewegungFigurenSichtbar: bewegung?.visible ?? false,
+          bewegungen: bewegungen.anzahl(),
+          kronen: zahl('stadtKronen'),
+          gerueste: zahl('baustellenGeruest'),
+          flaggen: zahl('stadtFlaggen'),
+          hausKoerper: zahl('stadtHausKoerper'),
+          hausDaecher: zahl('stadtHausDaecher'),
+          turmKoerper: zahl('stadtTurmKoerper'),
+        };
+      },
+      // Pruef-Schnittstelle: Spieltage vorstellen (nur fuer den Browser-Test, z. B. Tag 200).
+      spieleTicks: (n: number) => {
+        if (mode !== 'game' || !state || !(n > 0)) return state ? state.tick : -1;
+        for (let i = 0; i < n; i++) {
+          stepTick(state);
+          if (humanNationId) echteKiTickInfo(state, humanNationId);
+        }
+        persistState();
+        updateHud();
+        colorCountries();
+        renderPanel();
+        render();
+        syncWalkStaedte();
+        return state.tick;
+      },
     };
     syncWalkBewegungen();
   } catch (error) {

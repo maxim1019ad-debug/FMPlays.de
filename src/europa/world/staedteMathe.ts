@@ -20,6 +20,10 @@ export interface StadtAnzeige {
   stufe?: number;
   /** Aktuelle Hauptstadt ihres Besitzers (Goldring und Krone im Label); fehlt = Karten-Hauptstadt. */
   capital?: boolean;
+  /** Mannstärke der Truppen in der Stadt (v4.1: je 100 Mann ein Figuren-Paar auf dem Brett). */
+  maenner?: number;
+  /** Resttage der laengsten laufenden Baustelle in der Stadt (v4.1: Geruest mit Restzeit-Schild). */
+  baustelle?: number;
 }
 
 /**
@@ -37,6 +41,14 @@ export const SCHEIBCHEN_Y = 0.03;
 
 /** Höhe der Schildmitte über dem Boden in Metern. */
 export const SCHILD_HOEHE = 2.2;
+
+/** Ab diesem Abstand (Meter) werden Haeuser ausgeblendet (v4.1: weit weg nur Turm und Flagge). */
+export const LOD_NAH_M = 70;
+
+/** Haeuser einer Stadt zeichnen? Nur im Laufmodus und nur aus der Naehe (LOD_NAH_M). */
+export function stadtMitHaeusern(karteAktiv: boolean, abstand: number): boolean {
+  return !karteAktiv && Number.isFinite(abstand) && abstand <= LOD_NAH_M;
+}
 
 /** Trefferfläche des Stadt-Labels: 22 px Radius = 44 px Durchmesser um den weißen Punkt. */
 export const TREFFER_RADIUS_PX = 22;

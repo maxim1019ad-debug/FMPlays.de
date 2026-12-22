@@ -1,6 +1,7 @@
 // Reine Helfer fuer die 3D-Laufansicht von "Europa-Krone": Städte-Anzeige, Startpunkt und Land.
 // Ohne DOM und ohne Three.js, damit die Daten testbar sind.
-import type {GameState, UnitCount} from '../core/types';
+import {UNIT_DEFS} from '../core/balance';
+import type {GameState, UnitCount, UnitType} from '../core/types';
 import type {EuropaCity} from '../lib/mapData';
 import type {StadtAnzeige} from '../world/staedteMathe';
 
@@ -12,6 +13,21 @@ export function truppenAnzahl(units: UnitCount): number {
   let summe = 0;
   for (const wert of Object.values(units)) {
     if (typeof wert === 'number' && Number.isFinite(wert) && wert > 0) summe += wert;
+  }
+  return summe;
+}
+
+/**
+ * Mannstärke der Truppen einer Stadt (v4.1): Summe aus Anzahl mal Mann je Einheit
+ * laut Einheitentabelle (1 Infanterie = 1000 Mann, 1 Panzer = 500 Mann usw.).
+ * Reine Anzeige, die Spielregeln bleiben unberührt.
+ */
+export function maennerAnzahl(units: UnitCount): number {
+  let summe = 0;
+  for (const art of Object.keys(units) as UnitType[]) {
+    const anzahl = units[art];
+    const def = UNIT_DEFS[art];
+    if (typeof anzahl === 'number' && Number.isFinite(anzahl) && anzahl > 0 && def) summe += anzahl * def.manpower;
   }
   return summe;
 }
@@ -41,12 +57,19 @@ export function baueStaedteAnzeige(
     if (!cityState) return basis;
     // Hauptstadt des aktuellen Besitzers: nach einer Eroberung wandert der Goldring mit.
     const owner = game?.nations[cityState.ownerId];
+    // Baustelle (v4.1): laufende Bauauftraege der Stadt, Restzeit = laengste Bauzeit in Tagen.
+    let resttage = 0;
+    for (const bau of game?.builds ?? []) {
+      if (bau.cityId === city.id && bau.ticksLeft > resttage) resttage = bau.ticksLeft;
+    }
     return {
       ...basis,
       name: cityState.name || city.name,
       einwohner: cityState.population > 0 ? cityState.population : city.pop,
       farbe: nationColors[cityState.ownerId] ?? null,
       truppen: truppenAnzahl(cityState.units),
+      maenner: maennerAnzahl(cityState.units),
+      baustelle: resttage > 0 ? resttage : undefined,
       stufe: cityState.level,
       capital: owner ? owner.capitalCityId === city.id : false,
     };

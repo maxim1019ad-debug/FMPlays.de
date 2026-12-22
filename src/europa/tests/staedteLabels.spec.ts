@@ -13,6 +13,7 @@ import {
   LABEL_TREFFER_PX,
   erstelleLabelAtlas,
   erstelleLabelNetz,
+  erstelleTextAtlas,
   labelWichtigkeit,
   nurHauptstaedte,
   waehleSichtbareLabels,
@@ -90,25 +91,31 @@ describe('Stadtschilder v4.0 (ein Atlas, ein Netz)', () => {
     expect(waehleSichtbareLabels([kand(0, 100, 20, 10), kand(1, 100, 800, 10)], flaeche, 10)).toEqual([]);
   });
 
-  it('Netz: EIN Flächennetz für alle Schilder, versteckte Schilder sind degeneriert', () => {
+  it('Netz: EIN Flächennetz für alle Schilder, je Stadt normale und Truppen-Fassung (v4.1)', () => {
     const eintraege = [0, 1, 2].map(() => ({u0: 0, v0: 0, u1: 0.1, v1: 0.05, linksPx: -9, rechtsPx: 61, hoehePx: 24}));
-    const atlas: LabelAtlas = {textur: null as unknown as THREE.CanvasTexture, eintraege, anzahl: 3, entfernen(): void {}};
+    const truppen = [0, 1, 2].map((i) => (i === 1 ? {u0: 0, v0: 0, u1: 0.2, v1: 0.05, linksPx: -9, rechtsPx: 95, hoehePx: 24} : null));
+    const atlas: LabelAtlas = {textur: null as unknown as THREE.CanvasTexture, eintraege, eintraegeTruppen: truppen, anzahl: 3, entfernen(): void {}};
     const anker = new Float32Array([0, 2.8, 0, 10, 2.8, 0, 20, 2.8, 0]);
     const netz = erstelleLabelNetz(atlas, anker);
     const geo = netz.mesh.geometry;
-    expect(geo.getAttribute('position').count).toBe(12);
-    expect(geo.getIndex()?.count).toBe(18);
+    expect(geo.getAttribute('position').count).toBe(24);
+    expect(geo.getIndex()?.count).toBe(36);
     expect(netz.mesh.frustumCulled).toBe(false);
     expect((netz.mesh.material as THREE.ShaderMaterial).transparent).toBe(true);
     expect((netz.mesh.material as THREE.ShaderMaterial).depthTest).toBe(false);
     // Alle Schilder hängen am selben Netz (ein Zeichenaufruf).
     expect(netz.mesh).toBeInstanceOf(THREE.Mesh);
-    // Ein Sichtbarkeitswert je Eckpunkt (4 je Stadt), sonst liest der Shader hinter dem Pufferende.
-    expect(netz.sicht.length).toBe(12);
-    expect(Array.from(netz.sicht)).toEqual(new Array(12).fill(0));
-    expect(geo.getAttribute('aSicht').count).toBe(12);
+    // Sichtbarkeitswert je Eckpunkt (8 je Stadt: 4 normal, 4 mit Truppenzahl).
+    expect(netz.sicht.length).toBe(24);
+    expect(Array.from(netz.sicht)).toEqual(new Array(24).fill(0));
+    expect(geo.getAttribute('aSicht').count).toBe(24);
     netz.setzeSicht(1, true);
-    expect(Array.from(netz.sicht.slice(4, 8))).toEqual([1, 1, 1, 1]);
+    expect(Array.from(netz.sicht.slice(8, 12))).toEqual([1, 1, 1, 1]);
+    expect(Array.from(netz.sicht.slice(12, 16))).toEqual([0, 0, 0, 0]);
+    // Fassung mit Truppenzahl: normale Fassung aus, breite Fassung an (95 px rechts).
+    netz.setzeSicht(1, true, true);
+    expect(Array.from(netz.sicht.slice(8, 12))).toEqual([0, 0, 0, 0]);
+    expect(Array.from(netz.sicht.slice(12, 16))).toEqual([1, 1, 1, 1]);
     expect(netz.sicht[0]).toBe(0);
     netz.setzeSicht(9, true); // außerhalb: kein Fehler
     netz.sichtUebertragen();
@@ -116,7 +123,28 @@ describe('Stadtschilder v4.0 (ein Atlas, ein Netz)', () => {
     expect(((netz.mesh.material as THREE.ShaderMaterial).uniforms.uAufloesung.value as THREE.Vector2).x).toBe(390);
   });
 
+  it('Truppenzahl nur wenn Platz ist: erst breite Fassung, Verlierer bekommen das normale Schild (v4.1)', () => {
+    // Zwei Städte: links (b, x 60) und rechts (c, x 140). Mit Truppenzahl (95 px breit) überlappt
+    // b das wichtigere c (131 bis 235), normal (61 px breit, bis 121) nicht.
+    const b = {...kand(1, 60, 300, 10), links: -9, rechts: 61};
+    const c = {...kand(3, 140, 300, 20), links: -9, rechts: 61};
+    const mit: LabelKandidat[] = [
+      {...b, rechts: 95, truppen: true},
+      {...c, rechts: 95, truppen: true},
+    ];
+    const belegt: {links: number; rechts: number; oben: number; unten: number}[] = [];
+    const sichtMit = waehleSichtbareLabels(mit, flaeche, 70, belegt);
+    expect(sichtMit).toEqual([3]);
+    expect(belegt.length).toBe(1);
+    const rest = waehleSichtbareLabels([b], flaeche, 70 - sichtMit.length, belegt);
+    expect(rest).toEqual([1]);
+    expect(belegt.length).toBe(2);
+    // Ohne belegte Flächen (Laufmodus) gibt es nur die normale Fassung, beide haben Platz.
+    expect(waehleSichtbareLabels([b, c], flaeche, 70)).toEqual([3, 1]);
+  });
+
   it('Atlas braucht DOM (in Node null), leere Stadtliste ist erlaubt', () => {
     expect(erstelleLabelAtlas([{name: 'Berlin', farbe: null, capital: true}])).toBeNull();
+    expect(erstelleTextAtlas(['noch 1 Tag'])).toBeNull();
   });
 });

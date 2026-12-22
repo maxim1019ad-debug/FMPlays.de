@@ -1,9 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  FAHNE_SEGMENTE,
   HAUPTSTADT_TURM_HOEHE,
-  fahneWelle,
   hauptstadtFlagge,
   hausAnzahl,
   hindernisseAusStaedten,
@@ -14,7 +12,6 @@ import {
   turmHoehe,
   type StadtBauteil,
 } from './staedteBau.ts';
-import {EUROPA_MAP} from '../lib/mapData.ts';
 import {landFarbe} from './welt.ts';
 
 test('Städte: Häuserzahl wächst mit der Stufe von Dorf bis Großstadt', () => {
@@ -54,40 +51,41 @@ test('Städte: Hauptstadt hat hohen Turm und Fahne in Landesfarbe', () => {
   const hoechstes = Math.max(...teile.filter((t) => t.art === 'koerper').map((t: StadtBauteil) => t.y + t.h));
   assert.ok(hoechstes >= HAUPTSTADT_TURM_HOEHE);
 
-  const normal = {...hauptstadt, id: 'n1', capital: false, stufe: 4, einwohner: 50_000};
+  const normal = {...hauptstadt, id: 'n1', capital: false, stufe: 1, einwohner: 50_000};
   assert.equal(stadtBauteile(normal).filter((t) => t.art === 'fahne').length, 0);
   assert.equal(hauptstadtFlagge('FR'), landFarbe('FR'));
-  assert.ok(turmAnzahl(10) > turmAnzahl(5));
-  assert.equal(turmAnzahl(1), 0);
 });
 
-test('Städte v4.0: große Städte bekommen eine Fahne in Landesfarbe (Einwohnerzahl der Karte)', () => {
-  const gross = {id: 'g1', name: 'Grossort', lat: 50, lon: 10, einwohner: 3_000_000, landId: 'FR', farbe: null, stufe: 8, capital: false};
-  const klein = {...gross, id: 'g2', stufe: 7, einwohner: 200_000};
-  const grossFahnen = stadtBauteile(gross).filter((t) => t.art === 'fahne');
-  assert.equal(grossFahnen.length, 1);
-  assert.equal(grossFahnen[0].farbe, landFarbe('FR'));
-  assert.equal(stadtBauteile(klein).filter((t) => t.art === 'fahne').length, 0);
-  // Die Bevölkerungszahl im Spielstand wächst; für die Flagge zählt die feste Einwohnerzahl der Karte.
-  const mitSpielstand = {...gross, stufe: 1, einwohner: 9_000_000};
-  assert.equal(stadtBauteile(mitSpielstand, false, 200_000).filter((t) => t.art === 'fahne').length, 0);
-  assert.equal(stadtBauteile(mitSpielstand, false, 2_000_000).filter((t) => t.art === 'fahne').length, 1);
-  // Flaggen gesamt: alle Hauptstädte plus große Städte (Stufe aus der Einwohnerzahl 8 oder mehr) = 50 bis 150.
-  const alle = EUROPA_MAP.cities;
-  const anzahl = alle.filter((c) => c.capital || stadtStufe({einwohner: c.pop}) >= 8).length;
-  assert.ok(anzahl >= 50 && anzahl <= 150, `Flaggen: ${anzahl}`);
-});
-
-test('Städte: Fahne wellt leicht und bleibt billig (wenige Eckpunkte)', () => {
-  assert.ok(FAHNE_SEGMENTE >= 3 && FAHNE_SEGMENTE <= 6);
-  assert.equal(fahneWelle(0, 1.7), 0);
-  for (const t of [0, 0.5, 1.3, 4.2]) {
-    for (const u of [0.25, 0.5, 0.75, 1]) {
-      const w = fahneWelle(u, t);
-      assert.ok(Number.isFinite(w) && Math.abs(w) <= 0.18, `Welle zu stark: ${w}`);
+test('Städte v4.1: je Stufe mehr – 1 Turm bei Stufe 1-2, 2 Türme + Flagge bei Stufe 3-4, 3 Türme ab Stufe 5', () => {
+  assert.equal(turmAnzahl(1), 1);
+  assert.equal(turmAnzahl(2), 1);
+  assert.equal(turmAnzahl(3), 2);
+  assert.equal(turmAnzahl(4), 2);
+  assert.equal(turmAnzahl(5), 3);
+  assert.equal(turmAnzahl(10), 3);
+  for (let s = 1; s <= 10; s++) {
+    const id = 't' + s;
+    const stadt = {id, name: 'Ort' + s, lat: 50, lon: 10, einwohner: 200_000, landId: 'FR', farbe: null, stufe: s, capital: false};
+    const teile = stadtBauteile(stadt);
+    const haeuser = teile.filter((t) => t.art === 'koerper' && !t.turm).length;
+    const tuerme = teile.filter((t) => t.art === 'koerper' && t.turm).length;
+    const fahnen = teile.filter((t) => t.art === 'fahne');
+    assert.equal(haeuser, hausAnzahl(s), `Stufe ${s}: Häuserzahl bleibt wie sie ist`);
+    assert.equal(tuerme, turmAnzahl(s), `Stufe ${s}: Türme`);
+    if (s <= 2) assert.equal(fahnen.length, 0, `Stufe ${s}: keine Flagge`);
+    else {
+      assert.equal(fahnen.length, 1, `Stufe ${s}: eine Flagge`);
+      assert.equal(fahnen[0].farbe, landFarbe('FR'));
+    }
+    // Fahne steht auf einem Turm (nicht auf einem Haus).
+    if (s >= 3) {
+      const turmHoehen = teile.filter((t) => t.art === 'koerper' && t.turm).map((t) => t.y + t.h);
+      assert.ok(fahnen[0].y <= Math.max(...turmHoehen) + 0.5, `Stufe ${s}: Fahne über dem höchsten Turm`);
     }
   }
-  assert.notEqual(fahneWelle(0.6, 0.2), fahneWelle(0.6, 1.1));
+});
+
+test('Städte v4.1: Flaggen stehen still (keine Wellen-Funktion mehr) und der Hauptstadt-Turm ist schlank', () => {
   // Hauptstadt-Turm ist niedriger und schlanker als früher.
   const hauptstadt = {id: 'h2', name: 'Hauptort', lat: 52.5, lon: 13.4, einwohner: 3_000_000, landId: 'DE', farbe: null, stufe: 8, capital: true};
   const teile = stadtBauteile(hauptstadt);
