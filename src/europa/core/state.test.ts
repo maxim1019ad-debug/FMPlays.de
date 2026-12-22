@@ -326,12 +326,13 @@ test('600-Tick-Simulation mit 3 einfachen Test-Spielern läuft ohne Fehler durch
     if (state.winnerId) {
       break; // Partie vorzeitig entschieden: stepTick wäre ab hier wirkungslos
     }
+    const tickVorher = state.tick;
     for (const playerId of ['p1', 'p2', 'p3']) {
       botTurn(state, playerId);
     }
     stepTick(state);
     for (const event of state.events) {
-      if (event.tick === state.tick) {
+      if (event.tick >= tickVorher) {
         gesehen.add(event.type);
       }
     }

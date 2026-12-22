@@ -146,6 +146,7 @@ function planeDiplomatie(k: BotKontext): void {
       const relation = relationZwischen(k.state, k.landId, id);
       if (!relation) return false;
       if (relation.allianceOffer) return false;
+      if (relation.allianceCooldownUntilTick > k.state.tick) return false;
       if (relation.trust < MIN_TRUST_FOR_ALLIANCE) return false;
       return true;
     });
@@ -317,7 +318,7 @@ function sammleAngriffe(k: BotKontext): Angriffsziel[] {
       const owner = k.state.nations[to.ownerId];
       if (!owner || !owner.active) continue;
       const status = statusZwischen(k, to.ownerId);
-      if (status === 'allied') continue;
+      if (status === 'allied' || status === 'pact') continue;
       const units = waehleTruppen(k.state, from, to, aggressiv);
       if (totalUnits(units) === 0) continue;
       const meineKraft = angriffskraft(k.state, k.landId, units);

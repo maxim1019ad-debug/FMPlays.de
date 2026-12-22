@@ -7,7 +7,7 @@ export type PlayerKind = 'human' | 'ai';
 export type UnitType = 'infantry' | 'tank' | 'artillery' | 'aircraft' | 'battleship';
 export type UnitCount = Partial<Record<UnitType, number>>;
 
-export type RelationStatus = 'peace' | 'war' | 'allied';
+export type RelationStatus = 'peace' | 'war' | 'allied' | 'pact';
 
 export type GameEventType =
   | 'start'
@@ -108,6 +108,8 @@ export interface NationState {
   /** false = annektiert / ausgeschieden. */
   active: boolean;
   capitalCityId: string;
+  /** Ruf 0..100 (50 = Start); friedlich bleiben hebt ihn, Krieg und Verrat senken ihn. */
+  reputation: number;
 }
 
 export interface BetrayalState {
@@ -146,6 +148,19 @@ export interface Relation {
   betrayal: BetrayalState | null;
   allianceOffer: AllianceOffer | null;
   peaceOffers: PeaceOffer[];
+  /** Laufendes Angebot fuer einen Nichtangriffspakt. */
+  pactOffer: AllianceOffer | null;
+  /** Bis zu diesem Tick gilt der Nichtangriffspakt (0 = keiner). */
+  pactUntilTick: number;
+  /** Bis zu diesem Tick (einschliesslich) ist kein Friedensangebot erlaubt (nach Buendnisbruch). */
+  noPeaceUntilTick: number;
+  /** Pause, bevor wieder ein Angebot gemacht/beantwortet wird (verhindert Endlosschleifen). */
+  peaceCooldownUntilTick: number;
+  allianceCooldownUntilTick: number;
+  pactCooldownUntilTick: number;
+  /** Welche Nation um Buendnis-Hilfe gebeten hat und bis wann. */
+  helpRequestedBy: string | null;
+  helpRequestedUntilTick: number;
 }
 
 export interface BuildOrder {
@@ -238,7 +253,11 @@ export type Command =
   | {type: 'respondAlliance'; targetNationId: string; accept: boolean}
   | {type: 'breakAlliance'; targetNationId: string}
   | {type: 'offerPeace'; targetNationId: string; reparationsPct: number}
-  | {type: 'respondPeace'; targetNationId: string; accept: boolean};
+  | {type: 'respondPeace'; targetNationId: string; accept: boolean}
+  | {type: 'offerPact'; targetNationId: string}
+  | {type: 'respondPact'; targetNationId: string; accept: boolean}
+  | {type: 'breakPact'; targetNationId: string}
+  | {type: 'requestAllianceHelp'; targetNationId: string};
 
 export interface CommandResult {
   ok: boolean;

@@ -27,6 +27,7 @@ import {
   START_MONEY,
   START_MANPOWER,
   START_POLITICAL_POWER,
+  START_REPUTATION,
   UNIT_DEFS,
   UNIT_TYPES,
   addUnits,
@@ -38,15 +39,19 @@ import {applyDamage, attackMultsFor, combatRound, defenseMultsFor, describeUnits
 import {stepAiRegeln} from './aiRegeln';
 import {
   annexNation,
+  askAllianceHelp,
   atWar,
+  breakAlliance,
+  breakPact,
   createRelation,
   declareWar,
   offerAlliance,
+  offerPact,
   offerPeace,
   relationKey,
   respondAlliance,
+  respondPact,
   respondPeace,
-  breakAlliance,
   stepDiplomacy,
 } from './diplomacy';
 import {erobereStadt} from '../game/eroberung';
@@ -144,6 +149,7 @@ export function createGame(setup: GameSetup): GameState {
       research: null,
       active: true,
       capitalCityId: country.cities[0].id,
+      reputation: START_REPUTATION,
     };
     state.nations[nation.id] = nation;
   }
@@ -530,6 +536,10 @@ const COMMAND_TYPES = new Set([
   'breakAlliance',
   'offerPeace',
   'respondPeace',
+  'offerPact',
+  'respondPact',
+  'breakPact',
+  'requestAllianceHelp',
 ]);
 
 /**
@@ -581,6 +591,14 @@ export function applyCommand(state: GameState, playerId: string, command: Comman
       return offerPeace(state, nationId, command.targetNationId, command.reparationsPct);
     case 'respondPeace':
       return respondPeace(state, nationId, command.targetNationId, command.accept === true);
+    case 'offerPact':
+      return offerPact(state, nationId, command.targetNationId);
+    case 'respondPact':
+      return respondPact(state, nationId, command.targetNationId, command.accept === true);
+    case 'breakPact':
+      return breakPact(state, nationId, command.targetNationId);
+    case 'requestAllianceHelp':
+      return askAllianceHelp(state, nationId, command.targetNationId);
     default:
       return {ok: false, reason: 'Unbekannter Befehl.'};
   }
@@ -642,6 +660,27 @@ export function deserializeGame(json: string): GameState {
   const state = raw as GameState;
   if (state.winnerId === undefined) {
     state.winnerId = null;
+  }
+  // Alte Spielstaende ohne Ruf und ohne Pakt-Felder weiter laden (Standardwerte ergaenzen).
+  for (const nation of Object.values(state.nations)) {
+    if (typeof nation.reputation !== 'number' || !Number.isFinite(nation.reputation)) {
+      nation.reputation = START_REPUTATION;
+    } else {
+      nation.reputation = Math.min(100, Math.max(0, Math.round(nation.reputation)));
+    }
+  }
+  for (const relation of Object.values(state.relations)) {
+    if (relation.pactOffer === undefined) relation.pactOffer = null;
+    if (typeof relation.pactUntilTick !== 'number') relation.pactUntilTick = 0;
+    if (typeof relation.noPeaceUntilTick !== 'number') relation.noPeaceUntilTick = 0;
+    if (typeof relation.peaceCooldownUntilTick !== 'number') relation.peaceCooldownUntilTick = 0;
+    if (typeof relation.allianceCooldownUntilTick !== 'number') relation.allianceCooldownUntilTick = 0;
+    if (typeof relation.pactCooldownUntilTick !== 'number') relation.pactCooldownUntilTick = 0;
+    if (typeof relation.helpRequestedBy !== 'string') relation.helpRequestedBy = null;
+    if (typeof relation.helpRequestedUntilTick !== 'number') relation.helpRequestedUntilTick = 0;
+    if (relation.status === 'pact' && !relation.pactUntilTick) {
+      relation.pactUntilTick = state.tick;
+    }
   }
   // Alte Spielstaende kennen nur Infanterie: fehlende Arten gelten als 0,
   // ungueltige Werte werden bereinigt (nichts wird geloescht oder umgeschrieben).

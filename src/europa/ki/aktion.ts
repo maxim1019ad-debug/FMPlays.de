@@ -153,7 +153,7 @@ export function aktionZuBefehlen(state: GameState, landId: string, aktion: Aktio
       if (aktion.anzahl > vorhanden) return null;
 
       const status = statusZwischen(state, landId, ziel.ownerId);
-      if (status === 'allied') return null;
+      if (status === 'allied' || status === 'pact') return null;
       const befehle: Command[] = [];
       if (status !== 'war') {
         const relation = state.relations[relationKey(landId, ziel.ownerId)];

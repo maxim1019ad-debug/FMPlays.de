@@ -29,7 +29,7 @@ const STATUS_TEXT: Record<LegendenStatus, string> = {
   nachbar: 'Nachbar',
 };
 
-function beziehung(state: GameState, a: string, b: string): 'peace' | 'war' | 'allied' {
+function beziehung(state: GameState, a: string, b: string): 'peace' | 'pact' | 'war' | 'allied' {
   for (const relation of Object.values(state.relations ?? {})) {
     if ((relation.a === a && relation.b === b) || (relation.a === b && relation.b === a)) {
       return relation.status;

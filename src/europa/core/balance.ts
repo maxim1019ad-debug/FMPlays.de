@@ -356,15 +356,24 @@ export const MAX_TECH_TICKS = 1000;
 export const POLITICAL_POWER_PER_TICK = 1;
 export const PP_COST_DECLARE_WAR = 30;
 export const PP_COST_OFFER_ALLIANCE = 15;
-export const PP_COST_BREAK_ALLIANCE = 40;
+export const PP_COST_BREAK_ALLIANCE = 50;
 export const PP_COST_OFFER_PEACE = 10;
+export const PP_COST_OFFER_PACT = 10;
+export const PP_COST_BREAK_PACT = 25;
+export const PP_COST_ASK_HELP = 15;
 
 /** Vorbereitungszeit fuer einen Buendnisbruch in Ticks (60 Sekunden). */
 export const ALLIANCE_BREAK_PREP_TICKS = 60;
 /** Waffenruhe nach einem Friedensvertrag: so viele Ticks keine neue Kriegserklaerung. */
 export const TRUCE_TICKS = 30;
-/** Angebote (Buendnis/Frieden) verfallen nach so vielen Ticks. */
+/** Angebote (Buendnis/Frieden/Pakt) verfallen nach so vielen Ticks. */
 export const OFFER_EXPIRE_TICKS = 60;
+/** So viele Ticks gilt ein Nichtangriffspakt. */
+export const PACT_DURATION_TICKS = 30;
+/** Nach einem Buendnisbruch fuehrt der Verratene so viele Ticks Krieg ohne Friedensangebot. */
+export const ALLIANCE_BETRAYAL_WAR_TICKS = 30;
+/** Nach einem abgelehnten Friedensangebot Pause, bevor dieselbe KI wieder anfragt. */
+export const PEACE_REJECT_COOLDOWN_TICKS = 12;
 
 /** Reparationen bei Frieden: hoechstens 75 % des Geldes des Zahlers. */
 export const MAX_REPARATIONS_PCT = 75;
@@ -375,8 +384,42 @@ export const TRUST_ON_DECLARE_WAR = -30;
 export const TRUST_ON_ALLIANCE = 15;
 export const TRUST_ON_BREAK_ALLIANCE = -50;
 export const TRUST_ON_PEACE = 5;
+export const TRUST_ON_PACT = 5;
+export const TRUST_ON_BREAK_PACT = -30;
 /** Alle anderen Nationen verlieren so viel Vertrauen zum Buendnisbrecher. */
 export const TRUST_PENALTY_BETRAYAL_OTHERS = -10;
+
+// --- Ruf (0..100) ---
+
+export const START_REPUTATION = 50;
+export const MIN_REPUTATION = 0;
+export const MAX_REPUTATION = 100;
+/** Alle so vielen Ticks steigt der Ruf im Frieden bzw. sinkt im Krieg. */
+export const REPUTATION_STEP_TICKS = 5;
+export const REPUTATION_PEACE_GAIN = 1;
+export const REPUTATION_WAR_LOSS = 1;
+export const REPUTATION_ON_DECLARE_WAR = -8;
+export const REPUTATION_ON_BREAK_ALLIANCE = -20;
+export const REPUTATION_ON_BREAK_PACT = -10;
+export const REPUTATION_ON_PEACE = 3;
+export const REPUTATION_ON_PACT = 2;
+/** Ab diesem Ruf gilt ein Land als geachtet (KI nimmt Angebote eher an). */
+export const REPUTATION_HIGH = 65;
+/** Unter diesem Ruf gilt ein Land als unzuverlaessig (KI schliesst sich zusammen). */
+export const REPUTATION_LOW = 30;
+export const MIN_TRUST_FOR_PACT = 10;
+
+// --- KI-Diplomatie ---
+export const AI_DIPLO_INTERVAL_TICKS = 4;
+export const AI_PEACE_OFFER_INTERVAL_TICKS = 7;
+export const AI_OFFER_COOLDOWN_TICKS = 15;
+/** So lange darf ein Krieg dauern, bis die KI von sich aus Frieden anbietet. */
+export const AI_WAR_LONG_TICKS = 20;
+/** Ist die KI so viel schwaecher, bietet sie Frieden an. */
+export const AI_PEACE_WHEN_LOSING_RATIO = 0.7;
+/** Ist die KI so viel staerker, lehnt sie Frieden vom Gegner ab. */
+export const AI_REJECT_PEACE_WHEN_AHEAD_RATIO = 1.35;
+export const AI_HELP_REQUEST_TICKS = 10;
 
 // --- Krieg / Eroberung ---
 

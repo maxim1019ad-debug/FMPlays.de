@@ -1,7 +1,7 @@
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 import {createGame} from '../core/state';
 import {createTestGame, testSetup} from '../core/testFixture';
-import {relationKey} from '../core/diplomacy';
+import {createRelation, relationKey} from '../core/diplomacy';
 import type {GameSetup, GameState} from '../core/types';
 import {BEGRUENDUNG_MAX_ZEICHEN} from '../ki/typen';
 import {aktionZuBefehlen, beschreibeAktion, parseAktion} from '../ki/aktion';
@@ -38,16 +38,10 @@ function setzeKrieg(state: GameState, a: string, b: string): void {
     relation.warStartTick = state.tick;
   } else {
     state.relations[key] = {
-      a: a < b ? a : b,
-      b: a < b ? b : a,
-      status: 'war',
+      ...createRelation(a, b, state.tick),
       trust: 0,
-      sinceTick: state.tick,
+      status: 'war',
       warStartTick: state.tick,
-      truceUntilTick: 0,
-      betrayal: null,
-      allianceOffer: null,
-      peaceOffers: [],
     };
   }
 }

@@ -8,6 +8,7 @@ import {EUROPA_MAP, EUROPA_MAP_VIEW} from '../lib/mapData';
 import {lonLatToWorld} from '../lib/geo';
 import {fitView, zoomLimits, type Bounds, type Insets, type Size} from '../lib/view';
 import {applyCommand} from '../core/state';
+import {createRelation} from '../core/diplomacy';
 import {createTestGame} from '../core/testFixture';
 import type {GameState} from '../core/types';
 
@@ -241,18 +242,10 @@ describe('Legenden-Auswahl', () => {
 
   it('markiert Verbündete und kommt ohne Spielstand klar', () => {
     const game = gameMitNachbarn();
-    game.relations['DE|FR'] = {
-      a: 'DE',
-      b: 'FR',
-      status: 'allied',
-      trust: 80,
-      sinceTick: 0,
-      warStartTick: null,
-      truceUntilTick: 0,
-      betrayal: null,
-      allianceOffer: null,
-      peaceOffers: [],
-    };
+    const allianz = createRelation('DE', 'FR');
+    allianz.status = 'allied';
+    allianz.trust = 80;
+    game.relations['DE|FR'] = allianz;
     const lage = legendeEintraege(game, 'DE', {});
     expect(lage.eintraege.find((e) => e.id === 'FR')).toMatchObject({status: 'buendnis', statusText: 'Verbündet'});
     expect(legendeEintraege(null, 'DE', {})).toEqual({modus: 'leer', titel: 'Legende', eintraege: []});

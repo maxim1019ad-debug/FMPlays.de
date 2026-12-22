@@ -1618,6 +1618,17 @@ body {
   color: var(--ek-muted);
 }
 
+.ek-status--pact {
+  border-color: rgba(130, 200, 255, 0.6);
+  background: rgba(90, 170, 255, 0.16);
+  color: #bfe2ff;
+}
+
+.ek-diplo-ruf {
+  color: #ffe9b0;
+  font-weight: 800;
+}
+
 .ek-diplo-detail-head {
   display: flex;
   align-items: center;
@@ -1998,6 +2009,59 @@ body {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Eingehende Friedensangebote als Meldung mit Annehmen/Ablehnen */
+.ek-diplo-meldungen {
+  position: fixed;
+  top: calc(var(--ek-topbar-h, 90px) + 8px);
+  left: 10px;
+  right: 10px;
+  z-index: 15;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.ek-diplo-meldungen[hidden] {
+  display: none;
+}
+
+.ek-map:not(.ek-map--game) .ek-diplo-meldungen {
+  display: none;
+}
+
+.ek-diplo-meldung {
+  pointer-events: auto;
+  width: min(460px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 212, 92, 0.7);
+  background: rgba(9, 15, 30, 0.97);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
+.ek-diplo-meldung-text {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.35;
+  color: var(--ek-text);
+  font-weight: 700;
+}
+
+.ek-diplo-meldung-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.ek-diplo-meldung-actions .ek-sheet-btn {
+  min-height: 44px;
 }
 
 /* ---------- Runde Icon-Knöpfe links und rechts ---------- */

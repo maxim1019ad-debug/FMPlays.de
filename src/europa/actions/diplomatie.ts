@@ -4,8 +4,13 @@ import type {Command, GameState, RelationStatus} from '../core/types';
 import {
   MAX_REPARATIONS_PCT,
   MIN_TRUST_FOR_ALLIANCE,
+  MIN_TRUST_FOR_PACT,
+  PP_COST_ASK_HELP,
+  PP_COST_BREAK_ALLIANCE,
+  PP_COST_BREAK_PACT,
   PP_COST_DECLARE_WAR,
   PP_COST_OFFER_ALLIANCE,
+  PP_COST_OFFER_PACT,
   PP_COST_OFFER_PEACE,
 } from '../core/balance';
 import {getRelation} from '../core/diplomacy';
@@ -33,6 +38,8 @@ export interface FriedenInfo extends AktionMoeglichkeit {
   eingehendesAngebot: FriedensAngebot | null;
   annehmen: AktionMoeglichkeit;
   ablehnen: AktionMoeglichkeit;
+  /** Bis zu diesem Tick ist kein Friedensangebot erlaubt (0 = frei). */
+  keinFriedenBisTick: number;
 }
 
 export interface BuendnisInfo extends AktionMoeglichkeit {
@@ -41,6 +48,21 @@ export interface BuendnisInfo extends AktionMoeglichkeit {
   angebotLaeuftBisTick: number | null;
   annehmen: AktionMoeglichkeit;
   ablehnen: AktionMoeglichkeit;
+  /** Verbündet: um Hilfe bitten (kostet Macht). */
+  hilfe: AktionMoeglichkeit;
+  hilftBisTick: number;
+  bricht: AktionMoeglichkeit;
+}
+
+export interface PaktInfo extends AktionMoeglichkeit {
+  aktiv: boolean;
+  aktivBisTick: number | null;
+  angebotVonMir: boolean;
+  angebotVomGegenueber: boolean;
+  angebotLaeuftBisTick: number | null;
+  annehmen: AktionMoeglichkeit;
+  ablehnen: AktionMoeglichkeit;
+  brechen: AktionMoeglichkeit;
 }
 
 export interface NationDiplomatie {
@@ -53,6 +75,7 @@ export interface NationDiplomatie {
   krieg: AktionMoeglichkeit;
   frieden: FriedenInfo;
   buendnis: BuendnisInfo;
+  pakt: PaktInfo;
 }
 
 function zielPruefen(state: GameState, nationId: string, targetId: string): string | null {
@@ -88,8 +111,18 @@ export function kriegMoeglichkeit(state: GameState, nationId: string, targetId: 
   if (relation.truceUntilTick > 0 && state.tick <= relation.truceUntilTick) {
     return {enabled: false, reason: `Waffenruhe mit ${target.name} läuft noch bis Tick ${relation.truceUntilTick}.`};
   }
-  if (nation.politicalPower < PP_COST_DECLARE_WAR) {
-    return {enabled: false, reason: `Nicht genug politische Macht (${PP_COST_DECLARE_WAR} nötig).`};
+  const pactAktiv = relation.status === 'pact' && (relation.pactUntilTick === 0 || state.tick <= relation.pactUntilTick);
+  const cost = PP_COST_DECLARE_WAR + (pactAktiv ? PP_COST_BREAK_PACT : 0);
+  if (nation.politicalPower < cost) {
+    return {
+      enabled: false,
+      reason: pactAktiv
+        ? `Nicht genug politische Macht (${cost} nötig: Kriegserklärung ${PP_COST_DECLARE_WAR} + Paktbruch ${PP_COST_BREAK_PACT}).`
+        : `Nicht genug politische Macht (${PP_COST_DECLARE_WAR} nötig).`,
+    };
+  }
+  if (pactAktiv) {
+    return {enabled: true, reason: null};
   }
   return {enabled: true, reason: null};
 }
@@ -108,6 +141,9 @@ export function friedenMoeglichkeit(
   const relation = getRelation(state, nationId, targetId);
   if (relation.status !== 'war') {
     return {enabled: false, reason: `Mit ${target.name} besteht kein Krieg.`};
+  }
+  if (relation.noPeaceUntilTick > state.tick) {
+    return {enabled: false, reason: `Kein Friedensangebot mit ${target.name} möglich (erst ab Tick ${relation.noPeaceUntilTick}).`};
   }
   if (!Number.isInteger(reparationsPct) || reparationsPct < 0 || reparationsPct > MAX_REPARATIONS_PCT) {
     return {enabled: false, reason: `Reparationen müssen zwischen 0 und ${MAX_REPARATIONS_PCT} % liegen.`};
@@ -146,9 +182,41 @@ export function buendnisMoeglichkeit(state: GameState, nationId: string, targetI
   return {enabled: true, reason: null};
 }
 
+/** Nichtangriffspakt anbieten: nur im Frieden, mit genug Vertrauen und Macht. */
+export function paktMoeglichkeit(state: GameState, nationId: string, targetId: string): AktionMoeglichkeit {
+  const fehler = zielPruefen(state, nationId, targetId);
+  if (fehler) return {enabled: false, reason: fehler};
+  const nation = state.nations[nationId];
+  const target = state.nations[targetId];
+  const relation = getRelation(state, nationId, targetId);
+  if (relation.status === 'pact') {
+    return {enabled: false, reason: `Mit ${target.name} besteht bereits ein Nichtangriffspakt.`};
+  }
+  if (relation.status === 'allied') {
+    return {enabled: false, reason: `Mit ${target.name} besteht bereits ein Bündnis.`};
+  }
+  if (relation.status === 'war') {
+    return {enabled: false, reason: `Mit ${target.name} besteht Krieg. Erst Frieden schließen.`};
+  }
+  if (relation.pactOffer) {
+    return {enabled: false, reason: 'Es liegt bereits ein Paktangebot vor.'};
+  }
+  if (relation.trust < MIN_TRUST_FOR_PACT) {
+    return {
+      enabled: false,
+      reason: `Vertrauen zu ${target.name} ist zu gering (${Math.round(relation.trust)} von ${MIN_TRUST_FOR_PACT} nötig).`,
+    };
+  }
+  if (nation.politicalPower < PP_COST_OFFER_PACT) {
+    return {enabled: false, reason: `Nicht genug politische Macht (${PP_COST_OFFER_PACT} nötig).`};
+  }
+  return {enabled: true, reason: null};
+}
+
 /** Vollständige Diplomatie-Anzeige für ein Ziel-Land. */
 export function diplomatieFuerLand(state: GameState, nationId: string, targetId: string): NationDiplomatie {
   const target = state.nations[targetId];
+  const nation = state.nations[nationId];
   const relation = getRelation(state, nationId, targetId);
   const ausgeschieden = !target || !target.active;
 
@@ -186,6 +254,7 @@ export function diplomatieFuerLand(state: GameState, nationId: string, targetId:
     ablehnen: eingehend
       ? {enabled: true, reason: null}
       : {enabled: false, reason: 'Kein Friedensangebot vorhanden.'},
+    keinFriedenBisTick: relation.noPeaceUntilTick > state.tick ? relation.noPeaceUntilTick : 0,
   };
 
   // Bündnis
@@ -206,6 +275,9 @@ export function diplomatieFuerLand(state: GameState, nationId: string, targetId:
     ablehnen: antwortMoeglich
       ? {enabled: true, reason: null}
       : {enabled: false, reason: angebotVomGegenueber ? 'Das Bündnisangebot ist abgelaufen.' : 'Kein Bündnisangebot vorhanden.'},
+    hilfe: {enabled: false, reason: 'Nur mit Bündnis möglich.'},
+    hilftBisTick: 0,
+    bricht: {enabled: false, reason: 'Es besteht kein Bündnis.'},
   };
   if (angebotVonMir && offer) {
     buendnis.enabled = false;
@@ -216,6 +288,64 @@ export function diplomatieFuerLand(state: GameState, nationId: string, targetId:
     buendnis.reason = abgelaufen
       ? 'Das Bündnisangebot ist abgelaufen.'
       : `${target ? target.name : targetId} hat ein Bündnisangebot geschickt. Bitte annehmen oder ablehnen.`;
+  }
+  const istVerbuendet = relation.status === 'allied';
+  let hilfeMoeglich: AktionMoeglichkeit = {enabled: false, reason: 'Nur mit Bündnis möglich.'};
+  if (istVerbuendet) {
+    if (relation.helpRequestedBy === nationId && relation.helpRequestedUntilTick > state.tick) {
+      hilfeMoeglich = {enabled: false, reason: `${infoOderName(target, targetId)} hilft bereits (bis Tick ${relation.helpRequestedUntilTick}).`};
+    } else if (nation.politicalPower < PP_COST_ASK_HELP) {
+      hilfeMoeglich = {enabled: false, reason: `Nicht genug politische Macht (${PP_COST_ASK_HELP} nötig).`};
+    } else {
+      hilfeMoeglich = {enabled: true, reason: null};
+    }
+  }
+  buendnis.hilfe = hilfeMoeglich;
+  buendnis.hilftBisTick = relation.helpRequestedBy === nationId && relation.helpRequestedUntilTick > state.tick ? relation.helpRequestedUntilTick : 0;
+  buendnis.bricht = istVerbuendet
+    ? relation.betrayal
+      ? {enabled: false, reason: 'Der Bündnisbruch läuft bereits.'}
+      : nation.politicalPower < PP_COST_BREAK_ALLIANCE
+        ? {enabled: false, reason: `Nicht genug politische Macht (${PP_COST_BREAK_ALLIANCE} nötig).`}
+        : {enabled: true, reason: null}
+    : {enabled: false, reason: 'Es besteht kein Bündnis.'};
+
+  // Nichtangriffspakt
+  const paktBasis = paktMoeglichkeit(state, nationId, targetId);
+  const paktOffer = relation.pactOffer;
+  const paktVonMir = Boolean(paktOffer && paktOffer.fromNationId === nationId && paktOffer.toNationId === targetId);
+  const paktVomGegenueber = Boolean(paktOffer && paktOffer.fromNationId === targetId && paktOffer.toNationId === nationId);
+  const paktAbgelaufen = Boolean(paktOffer && state.tick > paktOffer.expiresTick);
+  const paktAntwort = paktVomGegenueber && !paktAbgelaufen;
+  const paktAktiv = relation.status === 'pact' && (relation.pactUntilTick === 0 || state.tick <= relation.pactUntilTick);
+  const pakt: PaktInfo = {
+    ...paktBasis,
+    aktiv: paktAktiv,
+    aktivBisTick: paktAktiv && relation.pactUntilTick > 0 ? relation.pactUntilTick : null,
+    angebotVonMir: paktVonMir,
+    angebotVomGegenueber: paktVomGegenueber,
+    angebotLaeuftBisTick: paktOffer ? paktOffer.expiresTick : null,
+    annehmen: paktAntwort
+      ? {enabled: true, reason: null}
+      : {enabled: false, reason: paktVomGegenueber ? 'Das Paktangebot ist abgelaufen.' : 'Kein Paktangebot vorhanden.'},
+    ablehnen: paktAntwort
+      ? {enabled: true, reason: null}
+      : {enabled: false, reason: paktVomGegenueber ? 'Das Paktangebot ist abgelaufen.' : 'Kein Paktangebot vorhanden.'},
+    brechen: paktAktiv
+      ? nation.politicalPower < PP_COST_BREAK_PACT
+        ? {enabled: false, reason: `Nicht genug politische Macht (${PP_COST_BREAK_PACT} nötig).`}
+        : {enabled: true, reason: null}
+      : {enabled: false, reason: 'Es besteht kein Nichtangriffspakt.'},
+  };
+  if (paktVonMir && paktOffer) {
+    pakt.enabled = false;
+    pakt.reason = `Angebot läuft bereits (bis Tick ${paktOffer.expiresTick}).`;
+  }
+  if (paktVomGegenueber) {
+    pakt.enabled = false;
+    pakt.reason = paktAbgelaufen
+      ? 'Das Paktangebot ist abgelaufen.'
+      : `${target ? target.name : targetId} hat einen Nichtangriffspakt angeboten. Bitte annehmen oder ablehnen.`;
   }
 
   return {
@@ -228,7 +358,12 @@ export function diplomatieFuerLand(state: GameState, nationId: string, targetId:
     krieg,
     frieden,
     buendnis,
+    pakt,
   };
+}
+
+function infoOderName(target: {name?: string} | undefined, fallback: string): string {
+  return target && target.name ? target.name : fallback;
 }
 
 /**
@@ -236,7 +371,7 @@ export function diplomatieFuerLand(state: GameState, nationId: string, targetId:
  * Krieg, Bündnis, Frieden; innerhalb nach Name.
  */
 export function diplomatieListe(state: GameState, nationId: string): NationDiplomatie[] {
-  const rang: Record<RelationStatus, number> = {war: 0, allied: 1, peace: 2};
+  const rang: Record<RelationStatus, number> = {war: 0, allied: 1, pact: 2, peace: 3};
   return Object.keys(state.nations)
     .filter((id) => id !== nationId)
     .map((id) => diplomatieFuerLand(state, nationId, id))
@@ -275,13 +410,34 @@ export function buendnisAntwortBefehl(targetNationId: string, accept: boolean): 
   return {type: 'respondAlliance', targetNationId, accept};
 }
 
+export function buendnisBruchBefehl(targetNationId: string): Command {
+  return {type: 'breakAlliance', targetNationId};
+}
+
 export function friedenAntwortBefehl(targetNationId: string, accept: boolean): Command {
   return {type: 'respondPeace', targetNationId, accept};
+}
+
+export function paktBefehl(targetNationId: string): Command {
+  return {type: 'offerPact', targetNationId};
+}
+
+export function paktAntwortBefehl(targetNationId: string, accept: boolean): Command {
+  return {type: 'respondPact', targetNationId, accept};
+}
+
+export function paktBruchBefehl(targetNationId: string): Command {
+  return {type: 'breakPact', targetNationId};
+}
+
+export function hilfeBefehl(targetNationId: string): Command {
+  return {type: 'requestAllianceHelp', targetNationId};
 }
 
 /** Kurzer Statusname für die Anzeige. */
 export function statusName(status: RelationStatus): string {
   if (status === 'war') return 'Krieg';
   if (status === 'allied') return 'Bündnis';
+  if (status === 'pact') return 'Nichtangriffspakt';
   return 'Frieden';
 }

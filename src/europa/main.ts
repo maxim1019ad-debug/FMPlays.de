@@ -39,7 +39,8 @@ import {ansichtAufBereich, ansichtAufStadt, landBereich} from './map/zoom';
 import {schrittTraegheit, tempoAusProben, type BewegungProbe} from './map/traegheit';
 import {getFlag, hasFlagSvg} from './data/flags';
 import {EUROPA_VERSION} from './version';
-import {MAX_REPARATIONS_PCT, TICK_SECONDS, UNIT_DEFS, UNIT_TYPES, totalUnits} from './core/balance';
+import {MAX_REPARATIONS_PCT, PP_COST_ASK_HELP, TICK_SECONDS, UNIT_DEFS, UNIT_TYPES, totalUnits} from './core/balance';
+import {rufText} from './core/diplomacy';
 import {describeUnits} from './core/combat';
 import {applyCommand, createGame, stepTick} from './core/state';
 import type {CityState, Command, GameState, NationState, UnitCount, UnitType} from './core/types';
@@ -47,6 +48,7 @@ import {
   SCHWIERIGKEITEN,
   buendnisAntwortBefehl,
   buendnisBefehl,
+  buendnisBruchBefehl,
   diplomatieFuerLand,
   diplomatieListe,
   forschungsBefehl,
@@ -54,6 +56,10 @@ import {
   friedensBefehl,
   friedenAntwortBefehl,
   friedenMoeglichkeit,
+  hilfeBefehl,
+  paktAntwortBefehl,
+  paktBefehl,
+  paktBruchBefehl,
   kiAnzeigeJeLand,
   kiStufeText,
   kriegBefehl,
@@ -224,6 +230,7 @@ const statsSheet = $<HTMLDivElement>('ek-statistik');
 const statsBody = $<HTMLDivElement>('ek-statistik-body');
 const diplomacySheet = $<HTMLDivElement>('ek-diplomatie');
 const diplomacyBody = $<HTMLDivElement>('ek-diplomatie-body');
+const diploMeldungen = $<HTMLDivElement>('ek-diplo-meldungen');
 const researchSheet = $<HTMLDivElement>('ek-forschung');
 const researchBody = $<HTMLDivElement>('ek-forschung-body');
 const bauSheet = $<HTMLDivElement>('ek-bau');
@@ -1281,7 +1288,63 @@ function updateHud(): void {
     brandSub.title = `${nation.name} · Version ${EUROPA_VERSION}`;
   }
   updateNews();
+  renderDiploMeldungen();
   document.documentElement.style.setProperty('--ek-topbar-h', `${Math.ceil(topbar.getBoundingClientRect().bottom)}px`);
+}
+
+/** Eingehende Friedensangebote als Meldung mit Annehmen/Ablehnen (verfallen nach 60 Tagen). */
+function renderDiploMeldungen(): void {
+  if (mode !== 'game' || !state || !humanNationId) {
+    diploMeldungen.hidden = true;
+    diploMeldungen.replaceChildren();
+    return;
+  }
+  const gameState = state;
+  const eigeneId = humanNationId;
+  const angebote: {fromId: string; fromName: string; pct: number; rest: number}[] = [];
+  for (const key of Object.keys(gameState.relations).sort()) {
+    const relation = gameState.relations[key];
+    for (const offer of relation.peaceOffers) {
+      if (offer.toNationId !== eigeneId) continue;
+      const from = gameState.nations[offer.fromNationId];
+      if (!from || !from.active) continue;
+      if (gameState.tick > offer.expiresTick) continue;
+      angebote.push({
+        fromId: offer.fromNationId,
+        fromName: from.name,
+        pct: offer.reparationsPct,
+        rest: Math.max(0, offer.expiresTick - gameState.tick),
+      });
+    }
+  }
+  if (angebote.length === 0) {
+    diploMeldungen.hidden = true;
+    diploMeldungen.replaceChildren();
+    return;
+  }
+  diploMeldungen.hidden = false;
+  diploMeldungen.replaceChildren();
+  for (const angebot of angebote.slice(0, 3)) {
+    const box = el('div', 'ek-diplo-meldung', `ek-diplo-meldung-${angebot.fromId}`);
+    const text = el('p', 'ek-diplo-meldung-text', `ek-diplo-meldung-text-${angebot.fromId}`);
+    text.textContent = `${angebot.fromName} bietet Frieden an (${angebot.pct} % Reparationen, läuft in ${angebot.rest} ${angebot.rest === 1 ? 'Tag' : 'Tagen'} ab).`;
+    const reihe = el('div', 'ek-diplo-meldung-actions');
+    const accept = el('button', 'ek-sheet-btn ek-sheet-btn--primary', `ek-meldung-peace-accept-${angebot.fromId}`);
+    accept.type = 'button';
+    accept.textContent = 'Annehmen';
+    accept.addEventListener('click', () =>
+      doCommand(friedenAntwortBefehl(angebot.fromId, true), `Frieden mit ${angebot.fromName} geschlossen.`),
+    );
+    const reject = el('button', 'ek-sheet-btn', `ek-meldung-peace-reject-${angebot.fromId}`);
+    reject.type = 'button';
+    reject.textContent = 'Ablehnen';
+    reject.addEventListener('click', () =>
+      doCommand(friedenAntwortBefehl(angebot.fromId, false), `Friedensangebot von ${angebot.fromName} abgelehnt.`),
+    );
+    reihe.append(accept, reject);
+    box.append(text, reihe);
+    diploMeldungen.appendChild(box);
+  }
 }
 
 /** News-Leiste: letzte Meldung aus dem Spielstand oder ein kurzer Hinweis. */
@@ -1952,6 +2015,8 @@ function showStartScreen(): void {
   newsBar.hidden = true;
   topFlag.replaceChildren();
   lastTopFlagLand = '';
+  diploMeldungen.hidden = true;
+  diploMeldungen.replaceChildren();
   brandSub.textContent = 'Europa-Krone';
   brandSub.title = `Version ${EUROPA_VERSION}`;
   colorCountries();
@@ -2079,6 +2144,8 @@ function enterViewMode(): void {
   panelMessage = null;
   schliesseSuche();
   setzeLegendeOffen(false);
+  diploMeldungen.hidden = true;
+  diploMeldungen.replaceChildren();
   brandSub.textContent = 'Europa-Krone';
   brandSub.title = `Karte · Version ${EUROPA_VERSION}`;
   userZoomed = false;
@@ -2562,8 +2629,11 @@ function renderDiplomatie(): void {
 }
 
 function renderDiplomatieListe(gameState: GameState, nation: NationState): void {
+  const ruf = el('p', 'ek-sheet-note ek-diplo-ruf', 'ek-diplo-ruf');
+  ruf.textContent = rufText(nation.reputation);
+  diplomacyBody.appendChild(ruf);
   const kopf = el('p', 'ek-sheet-note', 'ek-diplo-hint');
-  kopf.textContent = `Politik-Macht: ${formatNumber(nation.politicalPower)}. Wähle ein Land für Krieg, Frieden oder Bündnis.`;
+  kopf.textContent = `Politik-Macht: ${formatNumber(nation.politicalPower)}. Wähle ein Land für Krieg, Frieden, Pakt oder Bündnis.`;
   diplomacyBody.appendChild(kopf);
   if (!humanNationId) return;
   for (const eintrag of diplomatieListe(gameState, humanNationId)) {
@@ -2595,10 +2665,13 @@ function renderDiplomatieListe(gameState: GameState, nation: NationState): void 
   }
 }
 
-function renderDiplomatieDetail(gameState: GameState, _nation: NationState, zielId: string): void {
+function renderDiplomatieDetail(gameState: GameState, nation: NationState, zielId: string): void {
   if (!humanNationId) return;
   const eigeneNationId: string = humanNationId;
   const info = diplomatieFuerLand(gameState, eigeneNationId, zielId);
+  const ruf = el('p', 'ek-sheet-note ek-diplo-ruf', 'ek-diplo-detail-ruf');
+  ruf.textContent = rufText(nation.reputation);
+  diplomacyBody.appendChild(ruf);
 
   const back = el('button', 'ek-sheet-btn ek-sheet-btn--ghost', 'ek-diplo-back');
   back.type = 'button';
@@ -2661,6 +2734,12 @@ function renderDiplomatieDetail(gameState: GameState, _nation: NationState, ziel
     eigen.textContent = `Dein Friedensangebot läuft: ${info.frieden.eigenesAngebot.reparationsPct} % Reparationen (bis Tick ${info.frieden.eigenesAngebot.expiresTick}).`;
     diplomacyBody.appendChild(eigen);
   }
+  if (info.frieden.keinFriedenBisTick > 0) {
+    const sperre = el('p', 'ek-sheet-note ek-sheet-note--wichtig', 'ek-diplo-peace-blocked');
+    const rest = Math.max(0, info.frieden.keinFriedenBisTick - gameState.tick);
+    sperre.textContent = `Nach dem Bündnisbruch: kein Friedensangebot möglich, noch ${rest} ${rest === 1 ? 'Tag' : 'Tage'}.`;
+    diplomacyBody.appendChild(sperre);
+  }
 
   const reglerWrap = el('div', 'ek-regler-wrap');
   const pctStart = Math.max(0, Math.min(MAX_REPARATIONS_PCT, Math.round(friedensRegler[zielId] ?? 0)));
@@ -2704,6 +2783,40 @@ function renderDiplomatieDetail(gameState: GameState, _nation: NationState, ziel
   diplomacyBody.append(angebotBtn, angebotGrund);
   syncAngebot();
 
+  // Nichtangriffspakt
+  const paktTitel = el('p', 'ek-panel-section-title');
+  paktTitel.textContent = 'Nichtangriffspakt';
+  diplomacyBody.appendChild(paktTitel);
+  if (info.pakt.aktiv) {
+    const aktiv = el('p', 'ek-sheet-note ek-sheet-note--wichtig', 'ek-diplo-pact-active');
+    const rest = info.pakt.aktivBisTick !== null ? Math.max(0, info.pakt.aktivBisTick - gameState.tick) : 0;
+    aktiv.textContent = `Nichtangriffspakt aktiv${info.pakt.aktivBisTick !== null ? ` (noch ${rest} ${rest === 1 ? 'Tag' : 'Tage'})` : ''}: kein Krieg zwischen euch.`;
+    diplomacyBody.appendChild(aktiv);
+  }
+  if (info.pakt.angebotVomGegenueber) {
+    const antwort = el('div', 'ek-btn-reihe');
+    sheetAction(antwort, 'Pakt annehmen', 'ek-diplo-pact-accept', info.pakt.annehmen, true, () =>
+      doCommand(paktAntwortBefehl(zielId, true), `Nichtangriffspakt mit ${info.name} geschlossen.`),
+    );
+    sheetAction(antwort, 'Pakt ablehnen', 'ek-diplo-pact-reject', info.pakt.ablehnen, false, () =>
+      doCommand(paktAntwortBefehl(zielId, false), `Paktangebot von ${info.name} abgelehnt.`),
+    );
+    diplomacyBody.appendChild(antwort);
+  }
+  if (info.pakt.angebotVonMir && info.pakt.angebotLaeuftBisTick !== null) {
+    const eigen = el('p', 'ek-sheet-note', 'ek-diplo-pact-outgoing');
+    eigen.textContent = `Dein Paktangebot läuft bis Tick ${info.pakt.angebotLaeuftBisTick}.`;
+    diplomacyBody.appendChild(eigen);
+  }
+  sheetAction(diplomacyBody, 'Nichtangriffspakt anbieten (10 Macht)', 'ek-diplo-pact-offer', info.pakt, false, () =>
+    doCommand(paktBefehl(zielId), `Nichtangriffspakt mit ${info.name} angeboten.`),
+  );
+  if (info.pakt.aktiv) {
+    sheetAction(diplomacyBody, 'Pakt brechen (25 Macht)', 'ek-diplo-pact-break', info.pakt.brechen, false, () =>
+      doCommand(paktBruchBefehl(zielId), `Nichtangriffspakt mit ${info.name} gebrochen.`),
+    );
+  }
+
   // Bündnis
   const buendnisTitel = el('p', 'ek-panel-section-title');
   buendnisTitel.textContent = 'Bündnis';
@@ -2718,9 +2831,27 @@ function renderDiplomatieDetail(gameState: GameState, _nation: NationState, ziel
     );
     diplomacyBody.appendChild(antwort);
   }
+  if (info.buendnis.angebotVonMir && info.buendnis.angebotLaeuftBisTick !== null) {
+    const eigen = el('p', 'ek-sheet-note', 'ek-diplo-alliance-outgoing');
+    eigen.textContent = `Dein Bündnisangebot läuft bis Tick ${info.buendnis.angebotLaeuftBisTick}.`;
+    diplomacyBody.appendChild(eigen);
+  }
   sheetAction(diplomacyBody, 'Bündnis anbieten (15 Macht)', 'ek-diplo-alliance-offer', info.buendnis, false, () =>
     doCommand(buendnisBefehl(zielId), `Bündnis mit ${info.name} angeboten.`),
   );
+  if (info.status === 'allied') {
+    if (info.buendnis.hilftBisTick > 0) {
+      const hilft = el('p', 'ek-sheet-note ek-sheet-note--wichtig', 'ek-diplo-help-active');
+      hilft.textContent = `${info.name} hilft im Krieg (bis Tick ${info.buendnis.hilftBisTick}).`;
+      diplomacyBody.appendChild(hilft);
+    }
+    sheetAction(diplomacyBody, `Um Hilfe bitten (${PP_COST_ASK_HELP} Macht)`, 'ek-diplo-ask-help', info.buendnis.hilfe, true, () =>
+      doCommand(hilfeBefehl(zielId), `${info.name} um Hilfe gebeten.`),
+    );
+    sheetAction(diplomacyBody, 'Bündnis brechen (50 Macht)', 'ek-diplo-alliance-break', info.buendnis.bricht, false, () =>
+      doCommand(buendnisBruchBefehl(zielId), `Bündnisbruch mit ${info.name} eingeleitet.`),
+    );
+  }
 }
 
 function renderForschung(): void {
