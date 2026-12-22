@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import {EUROPA_MAP} from '../lib/mapData.ts';
+import {parsePath} from '../lib/geo.ts';
+import {LANDNAME_ATLAS, landnamePlatz, landnamenPlaetze} from './landnamen3d.ts';
+import {WELT_SKALA, weltMasse} from './welt.ts';
+
+const laender = EUROPA_MAP.countries.map((l) => ({id: l.id, name: l.name, pfad: l.path}));
+
+test('Ländernamen v5.0: große Namen, gebogen, für die meisten Länder', () => {
+  const plaetze = landnamenPlaetze(laender);
+  assert.ok(plaetze.length >= 38, `nur ${plaetze.length} Namen`);
+  assert.ok(plaetze.length <= LANDNAME_ATLAS.spalten * LANDNAME_ATLAS.zeilen);
+  const ids = new Set(plaetze.map((p) => p.id));
+  for (const id of ['DE', 'FR', 'ES', 'IT', 'PL', 'SE', 'NO', 'FI', 'UA', 'RU', 'TR', 'GB']) {
+    assert.ok(ids.has(id), `kein Name für ${id}`);
+  }
+  // Zellen sind eindeutig.
+  assert.equal(new Set(plaetze.map((p) => p.zelle)).size, plaetze.length);
+});
+
+test('Ländernamen v5.0: Namen sind groß, gebogen und liegen im Land', () => {
+  const {halbBreite, halbTiefe} = weltMasse();
+  const platzDE = landnamePlatz(laender.find((l) => l.id === 'DE')!, 0);
+  assert.ok(platzDE);
+  assert.equal(platzDE.text, 'DEUTSCHLAND');
+  assert.ok(platzDE.hoeheBuchstabe >= 6, `DE nur ${platzDE.hoeheBuchstabe} m hoch`);
+  assert.ok(platzDE.bogen > 4, `DE Bogen nur ${platzDE.bogen}`);
+  assert.ok(platzDE.breite > 100);
+  // Leserichtung ist entweder West->Ost oder Süd->Nord, nie schräg.
+  for (const r of [platzDE.richtung, landnamePlatz(laender.find((l) => l.id === 'NO')!, 1)!.richtung]) {
+    assert.ok((r.x === 1 && r.z === 0) || (r.x === 0 && r.z === -1));
+  }
+  const platzNO = landnamePlatz(laender.find((l) => l.id === 'NO')!, 1);
+  assert.ok(platzNO && platzNO.hoeheBuchstabe >= 4);
+
+  for (const p of landnamenPlaetze(laender)) {
+    assert.ok(p.hoeheBuchstabe >= 2.4 && p.hoeheBuchstabe <= 16.5, `${p.id}: Höhe ${p.hoeheBuchstabe}`);
+    assert.ok(p.text.length >= 3, `${p.id}: ${p.text}`);
+    assert.ok(Math.abs(p.cx) <= halbBreite && Math.abs(p.cz) <= halbTiefe, `${p.id}: außerhalb der Karte`);
+    assert.ok(p.breite > 0 && p.hoehe > 0);
+    assert.ok(Math.abs(Math.hypot(p.richtung.x, p.richtung.z) - 1) < 1e-6);
+    assert.ok(Math.abs(Math.hypot(p.oben.x, p.oben.z) - 1) < 1e-6);
+    assert.ok(p.richtung.x * p.oben.x + p.richtung.z * p.oben.z === 0);
+  }
+  // Text ohne Leerzeichen und in Großbuchstaben.
+  for (const p of landnamenPlaetze(laender)) {
+    assert.ok(!/\s/.test(p.text), `${p.id}: Leerzeichen in "${p.text}"`);
+    assert.equal(p.text, p.text.toUpperCase());
+  }
+  void parsePath;
+  void WELT_SKALA;
+});

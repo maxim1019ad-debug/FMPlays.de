@@ -38,6 +38,7 @@ import {
   type LabelKandidat,
   type LabelNetz,
 } from './staedteLabels';
+import {zeichneFlagge} from './staedteFlaggen';
 
 export type {StadtAnzeige} from './staedteMathe';
 
@@ -107,6 +108,35 @@ interface SchildInstanz {
   tage: number;
 }
 
+/** v5.0: Flaggenmast (weißer Mast mit goldener Kugel) an einer Stadt. */
+interface MastInstanz {
+  x: number;
+  z: number;
+  /** Höhe des Masts in Metern. */
+  h: number;
+}
+
+/** v5.0: Fahnentuch am Mast (weht leicht gewellt nach Osten). */
+interface FahneInstanz {
+  x: number;
+  z: number;
+  /** Mitte des Tuchs über dem Boden. */
+  y: number;
+  w: number;
+  h: number;
+  /** Landes-ID für die Flaggenfarbe. */
+  landId: string;
+  saat: number;
+}
+
+/** v5.0: Weiße Truppenplatte unter den Figuren einer Stadt. */
+interface PlattenInstanz {
+  x: number;
+  z: number;
+  w: number;
+  d: number;
+}
+
 interface Layout {
   discMatrizen: THREE.Matrix4[];
   discRadien: {capital: boolean}[];
@@ -129,6 +159,10 @@ interface Layout {
   gerueste: GeruestInstanz[];
   schilder: SchildInstanz[];
   schatten: TurmSchatten[];
+  /** v5.0: Flaggenmasten, Fahnentücher und weiße Truppenplatten. */
+  masten: MastInstanz[];
+  fahnenTuch: FahneInstanz[];
+  platten: PlattenInstanz[];
   staedte: StadtAnzeige[];
   anker: AnkerEintrag[];
 }
@@ -187,6 +221,9 @@ function erstelleLayout(daten: StadtAnzeige[]): Layout {
   const gerueste: GeruestInstanz[] = [];
   const schilder: SchildInstanz[] = [];
   const schatten: TurmSchatten[] = [];
+  const masten: MastInstanz[] = [];
+  const fahnenTuch: FahneInstanz[] = [];
+  const platten: PlattenInstanz[] = [];
   const anker: AnkerEintrag[] = [];
   let hausAnzahlK = 0;
   let hausAnzahlD = 0;
@@ -197,14 +234,15 @@ function erstelleLayout(daten: StadtAnzeige[]): Layout {
     // Aktuelle Hauptstadt des Besitzers (im Spiel) bzw. Karten-Hauptstadt (freie Karte).
     const capital = stadt.capital ?? kartenStadt?.capital ?? false;
     const stufe = stadtStufe(stadt);
-    const radius = capital ? 1.6 : 1.2;
+    // v5.0: Weiße, runde Stadt-Punkte (etwas größer als früher).
+    const radius = capital ? 1.9 : 1.45;
 
     discMatrizen.push(matrixSetzen(new THREE.Matrix4(), pos.x, 0.08, pos.z, radius, 1, radius));
     discRadien.push({capital});
     // Dunkler Randring; bei Hauptstädten innen, Goldring außen.
-    ringMatrizen.push(matrixSetzen(new THREE.Matrix4(), pos.x, 0.05, pos.z, capital ? 1.95 : 1.45, 1, capital ? 1.95 : 1.45));
+    ringMatrizen.push(matrixSetzen(new THREE.Matrix4(), pos.x, 0.05, pos.z, capital ? 2.35 : 1.8, 1, capital ? 2.35 : 1.8));
     if (capital) {
-      goldMatrizen.push(matrixSetzen(new THREE.Matrix4(), pos.x, 0.06, pos.z, 2.2, 1, 2.2));
+      goldMatrizen.push(matrixSetzen(new THREE.Matrix4(), pos.x, 0.06, pos.z, 2.6, 1, 2.6));
     }
 
     const haeuser: {k: BauteilInstanz[]; d: BauteilInstanz[]} = {k: [], d: []};
@@ -259,6 +297,29 @@ function erstelleLayout(daten: StadtAnzeige[]): Layout {
     }
     figurStaedte.push({start: figurStart, anzahl: figuren.length - figurStart, band: bandIndex});
 
+    // v5.0: Einheiten stehen auf einer weißen Platte (mit Truppenzahl im Stadtschild).
+    if (paare > 0) {
+      const reihen = Math.floor((paare - 1) / 3); // 1 Reihe bis 3 Paare, 2 Reihen bis 6 Paare
+      platten.push({x: pos.x, z: pos.z + 0.62 + reihen * 0.17, w: 1.5, d: 1.08 + reihen * 0.34});
+    }
+
+    // v5.0: Flaggenmast mit Landesflagge an Hauptstädten und großen Städten (ab Stufe 5).
+    if (capital || stufe >= 5) {
+      const dx = capital ? -2.45 : 2.25;
+      const dz = capital ? 0.35 : -1.7;
+      const h = capital ? 5.4 : 4.4;
+      masten.push({x: pos.x + dx, z: pos.z + dz, h});
+      fahnenTuch.push({
+        x: pos.x + dx,
+        z: pos.z + dz,
+        y: h - 0.68,
+        w: capital ? 1.85 : 1.55,
+        h: capital ? 1.15 : 0.98,
+        landId: stadt.landId,
+        saat: (masten.length * 1.7) % 6.28,
+      });
+    }
+
     // Baustelle: Geruest mit Restzeit-Schild, solange ein Bauauftrag der Stadt laeuft.
     const tage = Math.max(0, Math.round(stadt.baustelle ?? 0));
     if (tage > 0) {
@@ -295,9 +356,102 @@ function erstelleLayout(daten: StadtAnzeige[]): Layout {
     gerueste,
     schilder,
     schatten,
+    masten,
+    fahnenTuch,
+    platten,
     staedte: daten,
     anker,
   };
+}
+
+interface FlaggenAtlas {
+  textur: THREE.CanvasTexture;
+  uv: Map<string, [number, number, number, number]>;
+  entfernen(): void;
+}
+
+/** Kleiner Flaggen-Bildspeicher (512 x 512, 8 x 8 Zellen à 64 px) mit echten Flaggen. */
+function erstelleFlaggenAtlas(landIds: readonly string[]): FlaggenAtlas | null {
+  if (typeof document === 'undefined') return null;
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 512;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.clearRect(0, 0, 512, 512);
+  const uv = new Map<string, [number, number, number, number]>();
+  let i = 0;
+  for (const id of landIds) {
+    if (uv.has(id) || i >= 64) continue;
+    const spalte = i % 8;
+    const zeile = Math.floor(i / 8);
+    const fx = spalte * 64 + 4;
+    const fy = zeile * 64 + 13;
+    const fw = 56;
+    const fh = 38;
+    zeichneFlagge(ctx, id, fx, fy, fw, fh);
+    uv.set(id, [fx / 512, 1 - (fy + fh) / 512, (fx + fw) / 512, 1 - fy / 512]);
+    i += 1;
+  }
+  const textur = new THREE.CanvasTexture(canvas);
+  textur.colorSpace = THREE.SRGBColorSpace;
+  textur.generateMipmaps = true;
+  textur.minFilter = THREE.LinearMipmapLinearFilter;
+  textur.magFilter = THREE.LinearFilter;
+  textur.wrapS = THREE.ClampToEdgeWrapping;
+  textur.wrapT = THREE.ClampToEdgeWrapping;
+  return {
+    textur,
+    uv,
+    entfernen(): void {
+      textur.dispose();
+    },
+  };
+}
+
+/** Baut alle Fahnentücher als EIN gewelltes Netz (5 Spalten x 2 Reihen je Fahne, 8 Dreiecke). */
+function fahnenTuchGeometrie(
+  fahnen: readonly FahneInstanz[],
+  atlas: FlaggenAtlas,
+  masten: readonly MastInstanz[],
+): THREE.BufferGeometry {
+  const pos: number[] = [];
+  const uv: number[] = [];
+  const idx: number[] = [];
+  const spalten = 4;
+  let basis = 0;
+  for (let i = 0; i < fahnen.length; i++) {
+    const f = fahnen[i];
+    const zelle = atlas.uv.get(String(f.landId).toLowerCase());
+    const m = masten[i];
+    const mx = m ? m.x : f.x;
+    const mz = m ? m.z : f.z;
+    if (!zelle) continue;
+    const [u0, v0, u1, v1] = zelle;
+    for (let s = 0; s <= spalten; s++) {
+      const t = s / spalten;
+      // Das Tuch weht nach Osten (Welt +x) und wellt sich leicht.
+      const lx = t * f.w;
+      const lz = Math.sin(t * Math.PI * 2.2 + f.saat) * 0.17 * (0.25 + t);
+      const senken = -0.07 * t * t;
+      const u = u0 + (u1 - u0) * t;
+      pos.push(mx + lx, f.y + f.h / 2 + senken, mz + lz);
+      uv.push(u, v1);
+      pos.push(mx + lx, f.y - f.h / 2 + senken, mz + lz);
+      uv.push(u, v0);
+      if (s < spalten) {
+        const a = basis + s * 2;
+        idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+      }
+    }
+    basis += (spalten + 1) * 2;
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  return geo;
 }
 
 /**
@@ -364,6 +518,18 @@ export function erstelleStaedte3d(daten: {
   const geruestGeo = erstelleGeruestGeometrie();
   const geruestMat = new THREE.MeshLambertMaterial({color: FARBE_GERUEST});
   const bauAtlas: LabelAtlas | null = erstelleTextAtlas(BAU_TEXTE, 22);
+  // v5.0: Flaggenmasten (weißer Mast, goldene Kugel), Fahnentuch und weiße Truppenplatten.
+  const mastGeo = new THREE.CylinderGeometry(0.055, 0.08, 1, 6);
+  mastGeo.translate(0, 0.5, 0);
+  const mastMat = new THREE.MeshLambertMaterial({color: 0xf1ede2});
+  const kugelGeo = new THREE.SphereGeometry(0.12, 6, 4);
+  const kugelMat = new THREE.MeshLambertMaterial({color: FARBE_GOLD, emissive: 0x3a2c08});
+  const platteGeo = new THREE.BoxGeometry(1, 1, 1);
+  platteGeo.translate(0, 0.5, 0);
+  const platteMat = new THREE.MeshLambertMaterial({color: 0xfcfbf6});
+  const plattenRandMat = new THREE.MeshLambertMaterial({color: 0xc4ccd6});
+  let flaggenAtlas: FlaggenAtlas | null = null;
+  let fahnenTuchMat: THREE.MeshBasicMaterial | null = null;
 
   let layout: Layout | null = null;
   let signatur = '';
@@ -410,6 +576,10 @@ export function erstelleStaedte3d(daten: {
     labelAtlas?.entfernen();
     labelNetz?.entfernen();
     schildNetz?.entfernen();
+    flaggenAtlas?.entfernen();
+    fahnenTuchMat?.dispose();
+    flaggenAtlas = null;
+    fahnenTuchMat = null;
     labelAtlas = null;
     labelNetz = null;
     schildNetz = null;
@@ -443,6 +613,8 @@ export function erstelleStaedte3d(daten: {
     }
     mesh.instanceMatrix.needsUpdate = true;
     if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
     return mesh;
   }
 
@@ -496,11 +668,13 @@ export function erstelleStaedte3d(daten: {
     discs.frustumCulled = false;
     discs.count = ortsLayout.discMatrizen.length;
     for (let i = 0; i < ortsLayout.discMatrizen.length; i++) discs.setMatrixAt(i, ortsLayout.discMatrizen[i]);
+    // v5.0: Die runden Stadt-Punkte sind immer weiß (wie im Vorbild).
     for (let i = 0; i < ortsLayout.staedte.length; i++) {
-      discs.setColorAt(i, farbeTemp.set(ortsLayout.staedte[i]?.farbe ?? '#f5f7fa'));
+      discs.setColorAt(i, farbeTemp.set('#ffffff'));
     }
     discs.instanceMatrix.needsUpdate = true;
     if (discs.instanceColor) discs.instanceColor.needsUpdate = true;
+    discs.receiveShadow = true;
     gruppe.add(discs);
 
     const rings = new THREE.InstancedMesh(ringGeo, ringMat, Math.max(1, ortsLayout.ringMatrizen.length));
@@ -525,10 +699,14 @@ export function erstelleStaedte3d(daten: {
     hausKoerperMesh = new THREE.InstancedMesh(bodyGeo, bodyMat, Math.max(1, ortsLayout.hausAnzahlK));
     hausKoerperMesh.name = 'stadtHausKoerper';
     hausKoerperMesh.frustumCulled = false;
+    hausKoerperMesh.castShadow = true;
+    hausKoerperMesh.receiveShadow = true;
     hausKoerperMesh.count = 0;
     hausDaecherMesh = new THREE.InstancedMesh(roofGeo, roofMat, Math.max(1, ortsLayout.hausAnzahlD));
     hausDaecherMesh.name = 'stadtHausDaecher';
     hausDaecherMesh.frustumCulled = false;
+    hausDaecherMesh.castShadow = true;
+    hausDaecherMesh.receiveShadow = true;
     hausDaecherMesh.count = 0;
     // Farbpuffer anlegen, damit setColorAt spaeter ohne Neuaufbau schreiben kann.
     hausKoerperMesh.setColorAt(0, farbeTemp.set('#ffffff'));
@@ -562,6 +740,61 @@ export function erstelleStaedte3d(daten: {
       gruppe.add(mesh);
     }
 
+    // v5.0: Weiße Truppenplatten unter den Figuren (heller weißer Rand, dünne graue Kante).
+    if (ortsLayout.platten.length > 0) {
+      const raender = new THREE.InstancedMesh(platteGeo, plattenRandMat, ortsLayout.platten.length);
+      raender.name = 'truppenPlattenRand';
+      raender.frustumCulled = false;
+      raender.receiveShadow = true;
+      const platten = new THREE.InstancedMesh(platteGeo, platteMat, ortsLayout.platten.length);
+      platten.name = 'truppenPlatten';
+      platten.frustumCulled = false;
+      platten.receiveShadow = true;
+      for (let i = 0; i < ortsLayout.platten.length; i++) {
+        const p = ortsLayout.platten[i];
+        matrixSetzen(matrix, p.x, 0.015, p.z, p.w + 0.12, 0.06, p.d + 0.12);
+        raender.setMatrixAt(i, matrix);
+        matrixSetzen(matrix, p.x, 0.07, p.z, p.w, 0.1, p.d);
+        platten.setMatrixAt(i, matrix);
+      }
+      raender.instanceMatrix.needsUpdate = true;
+      platten.instanceMatrix.needsUpdate = true;
+      gruppe.add(raender, platten);
+    }
+
+    // v5.0: Flaggenmasten mit goldener Kugel und Fahnentücher in echten Landesflaggen.
+    if (ortsLayout.masten.length > 0) {
+      const masten = new THREE.InstancedMesh(mastGeo, mastMat, ortsLayout.masten.length);
+      masten.name = 'flaggenMasten';
+      masten.frustumCulled = false;
+      masten.castShadow = true;
+      const kugeln = new THREE.InstancedMesh(kugelGeo, kugelMat, ortsLayout.masten.length);
+      kugeln.name = 'flaggenKugeln';
+      kugeln.frustumCulled = false;
+      for (let i = 0; i < ortsLayout.masten.length; i++) {
+        const m = ortsLayout.masten[i];
+        matrixSetzen(matrix, m.x, 0.02, m.z, 1, m.h, 1);
+        masten.setMatrixAt(i, matrix);
+        matrixSetzen(matrix, m.x, m.h + 0.08, m.z, 1, 1, 1);
+        kugeln.setMatrixAt(i, matrix);
+      }
+      masten.instanceMatrix.needsUpdate = true;
+      kugeln.instanceMatrix.needsUpdate = true;
+      gruppe.add(masten, kugeln);
+    }
+    if (ortsLayout.fahnenTuch.length > 0) {
+      const landIds = [...new Set(ortsLayout.fahnenTuch.map((f) => String(f.landId).toLowerCase()))];
+      flaggenAtlas = erstelleFlaggenAtlas(landIds);
+      if (flaggenAtlas) {
+        const tuchGeo = fahnenTuchGeometrie(ortsLayout.fahnenTuch, flaggenAtlas, ortsLayout.masten);
+        fahnenTuchMat = new THREE.MeshBasicMaterial({map: flaggenAtlas.textur, side: THREE.DoubleSide});
+        const tuch = new THREE.Mesh(tuchGeo, fahnenTuchMat);
+        tuch.name = 'flaggenTuch';
+        tuch.frustumCulled = false;
+        gruppe.add(tuch);
+      }
+    }
+
     // Kronen der Hauptstädte (golden, auf dem Turm).
     if (ortsLayout.kronen.length > 0) {
       const mesh = new THREE.InstancedMesh(kronenGeo, kronenMat, ortsLayout.kronen.length);
@@ -590,6 +823,7 @@ export function erstelleStaedte3d(daten: {
       }
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+      mesh.castShadow = true;
       figurenMesh = mesh;
       gruppe.add(mesh);
     }
@@ -903,8 +1137,8 @@ export function erstelleStaedte3d(daten: {
     cancelAnimationFrame(labelBild);
     gruppe.removeFromParent();
     bauteileEntfernen();
-    for (const geo of [discGeo, ringGeo, bodyGeo, roofGeo, flagGeo, shadowGeo, glowGeo, figurGeo, bandGeo, kronenGeo, geruestGeo]) geo.dispose();
-    for (const mat of [discMat, ringMat, goldMat, bodyMat, roofMat, flagMat, shadowMat, glowMat, figurMat, figurRandMat, kronenMat, geruestMat]) mat.dispose();
+    for (const geo of [discGeo, ringGeo, bodyGeo, roofGeo, flagGeo, shadowGeo, glowGeo, figurGeo, bandGeo, kronenGeo, geruestGeo, mastGeo, kugelGeo, platteGeo]) geo.dispose();
+    for (const mat of [discMat, ringMat, goldMat, bodyMat, roofMat, flagMat, shadowMat, glowMat, figurMat, figurRandMat, kronenMat, geruestMat, mastMat, kugelMat, platteMat, plattenRandMat]) mat.dispose();
     bauAtlas?.entfernen();
   }
 

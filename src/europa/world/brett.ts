@@ -1,10 +1,14 @@
-// Die Europa-Karte als gemaltes Brett (v4.0) für die 3D-Welt von "Europa-Krone".
+// Die Europa-Karte als natürliches 3D-Brett (v5.0) für die 3D-Welt von "Europa-Krone".
 // Alle Länder-Plattformen werden zu je EINEM Netz verschmolzen (Oberseiten, Seitenwände, Kanten),
-// darüber liegt EIN Bildspeicher mit Toenung, heller Küstenlinie, dunkler Grenzlinie und
-// gemalten Ländernamen (kein HTML, keine Text-Geometrie).
+// darüber liegt EIN gemaltes Bodenbild: Biome (Schnee, Sand, Wiese, Steppe) als Pixelbild mit
+// Maserung, weiße Sandstrände an den Küsten, dünne Regionslinien und dicke schwarze Landesgrenzen.
+// Die großen Ländernamen liegen auf einer eigenen scharfen Ebene (landnamen3d.ts).
 import * as THREE from 'three';
+import {EUROPA_MAP} from '../lib/mapData';
 import {parsePath} from '../lib/geo';
-import {landSchriftText, punktImLand} from './landnamen';
+import {biomArt, biomFarbe, biomFleckFarbe} from './biome';
+import {KARTEN_SEEN} from './gewaesser';
+import {REGION_LINIEN, REGION_LINIE_BREITE_M} from './regionen';
 import {
   KANTE_BREITE,
   bauePlattform,
@@ -18,16 +22,20 @@ import {WELT_SKALA, weltMasse} from './welt';
 
 /** Breite des gemalten Kartenbilds in Pixeln (Höhe passend zum Seitenverhältnis der Karte). */
 export const BRETT_TEXTUR_BREITE = 2048;
-/** Deckkraft der Landesfarbe über den hellen Kacheln (leichte Toenung). */
-export const BRETT_TOENUNG_DECKUNG = 0.56;
-/** Breite der dunklen Grenzlinie in Metern (in der Textur etwa 3 px). */
-export const BRETT_GRENZE_M = 1.6;
-/** Breite des hellen Küstensaums in Metern (nach innen). */
+/** Deckkraft der Landesfarbe über dem Biom (leichte politische Tönung). */
+export const BRETT_TOENUNG_DECKUNG = 0.31;
+/** Breite der dicken schwarzen Landesgrenze in Metern (in der Textur etwa 5 px). */
+export const BRETT_GRENZE_M = 2.8;
+/** Breite des hellen Sandstrands entlang der Küsten in Metern (nach innen). */
 export const BRETT_KUESTEN_SAUM_M = 2.6;
-/** Faktor, mit dem die Landesfarbe für die gemalten Ländernamen abgedunkelt wird. */
+/** Faktor, mit dem die Landesfarbe für gemalte Ländernamen abgedunkelt wird (Alt-Wert). */
 export const BRETT_NAME_FAKTOR = 0.6;
 /** Anteil Landesfarbe auf den hellen Kacheln der Oberseite. */
 export const BRETT_OBEN_TINTE = 0.2;
+/** Farbe der Sandstein-Wände unter der Küste. */
+export const BRETT_WAND_FARBE = '#d9c59b';
+/** Auflösung des Biom-Pixelbilds (Breite in Pixeln, wird auf die Textur hochskaliert). */
+export const BIOM_BILD_BREITE = 1024;
 
 /** Ein Land auf dem Brett: Umriss in Weltkoordinaten (Meter) und Kartenpfad. */
 export interface BrettLand {
@@ -44,7 +52,7 @@ export interface BrettLand {
 export interface BrettNetze {
   /** Oberseiten (Y = 0), helle Kachel-UV (1 Kachel = 2 m), leichte Landestoenung in Vertexfarbe. */
   oben: THREE.BufferGeometry;
-  /** Seitenwände mit dunklem Fußstreifen, Vertexfarbe = Landesfarbe mal Bandton. */
+  /** Seitenwände mit dunklem Fußstreifen, Vertexfarbe = Sandstein mal Bandton. */
   seiten: THREE.BufferGeometry;
   /** Helle Kante am Rand (6 cm). */
   kante: THREE.BufferGeometry;
@@ -112,6 +120,7 @@ export function baueBrett(flaechen: readonly BrettLand[]): BrettNetze {
   const obenTeile: TeilMitFarbe[] = [];
   const seitenTeile: TeilMitFarbe[] = [];
   const kantenTeile: TeilMitFarbe[] = [];
+  const wandFarbe = new THREE.Color(BRETT_WAND_FARBE);
   let anzahlKloetze = 0;
   let dreiecke = 0;
   for (const land of flaechen) {
@@ -122,8 +131,9 @@ export function baueBrett(flaechen: readonly BrettLand[]): BrettNetze {
       if (!teile) continue;
       anzahlKloetze += 1;
       obenTeile.push({geo: teile.oben, farbe: brettObenFarbe(landfarbe), mitFarbe: false});
-      seitenTeile.push({geo: teile.seiten, farbe: seitenFarbe(landfarbe), mitFarbe: true});
-      kantenTeile.push({geo: teile.kante, farbe: kantenFarbe(landfarbe), mitFarbe: false});
+      // Sandsteinwände statt Landesfarbe: sieht aus wie eine echte Sandküste.
+      seitenTeile.push({geo: teile.seiten, farbe: seitenFarbe(wandFarbe), mitFarbe: true});
+      kantenTeile.push({geo: teile.kante, farbe: kantenFarbe(wandFarbe), mitFarbe: false});
       dreiecke += (teile.oben.index?.count ?? 0) / 3 + (teile.seiten.getAttribute('position').count ?? 0) / 3 + (teile.kante.index?.count ?? 0) / 3;
     }
   }
@@ -145,152 +155,168 @@ export function baueBrett(flaechen: readonly BrettLand[]): BrettNetze {
   };
 }
 
-interface Rechteck {
-  minX: number;
-  minY: number;
-  maxX: number;
-  maxY: number;
+// --- Pixelbild: Biome, Maserung, Sandstrand ---------------------------------
+
+function mulberry32(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
 
-/** Größtes Ring-Rechteck (Festland) in Karten-Einheiten. */
-function festlandRechteck(pfad: string): Rechteck | null {
-  let beste: Rechteck | null = null;
-  let besteFlaeche = -1;
-  for (const ring of parsePath(pfad)) {
-    if (ring.length < 3) continue;
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
-    for (const [x, y] of ring) {
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-    }
-    const flaeche = (maxX - minX) * (maxY - minY);
-    if (flaeche > besteFlaeche) {
-      besteFlaeche = flaeche;
-      beste = {minX, minY, maxX, maxY};
-    }
-  }
-  return beste;
+function hash2(ix: number, iy: number, seed: number): number {
+  let h = Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
 }
 
-/** Hellt eine Hex-Farbe auf oder dunkelt sie ab (Faktor < 1 = dunkler). */
-function farbeMitFaktor(hex: string, faktor: number): string {
-  const c = new THREE.Color(hex);
-  const s = c.getHexString();
-  void s;
-  // In sRGB-Raum rechnen, damit der Faktor sichtbar gleichmäßig dunkler macht.
-  const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex);
-  if (!m) return hex;
-  const teile = [1, 2, 3].map((i) => Math.max(0, Math.min(255, Math.round(parseInt(m[i], 16) * faktor))));
-  return `rgb(${teile[0]}, ${teile[1]}, ${teile[2]})`;
+function wertRauschen(x: number, y: number, seed: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const u = fx * fx * (3 - 2 * fx);
+  const v = fy * fy * (3 - 2 * fy);
+  const a = hash2(ix, iy, seed);
+  const b = hash2(ix + 1, iy, seed);
+  const c = hash2(ix, iy + 1, seed);
+  const d = hash2(ix + 1, iy + 1, seed);
+  return a + (b - a) * u + (c - a) * v + (a - b - c + d) * u * v;
 }
 
-/** Zeichnet einen leicht gebogenen Schriftzug (Bogen nach oben wie auf einem Globus). */
-function zeichneBogen(
+function begrenze01(x: number): number {
+  return x < 0 ? 0 : x > 1 ? 1 : x;
+}
+
+/**
+ * Malt die Biome als Pixelbild (Schnee, Sand, Wiese, Steppe) mit weichen Übergängen,
+ * feiner Maserung und weißem Sandstrand entlang der Küsten (nur auf Land).
+ * Ohne DOM nicht aufrufbar.
+ */
+function zeichneBiomBild(
   ctx: CanvasRenderingContext2D,
-  text: string,
-  cx: number,
-  cy: number,
-  radius: number,
-  breiten: readonly number[],
-  gesamt: number,
-): void {
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  let u = -gesamt / 2;
-  for (let i = 0; i < text.length; i++) {
-    const mitte = u + breiten[i] / 2;
-    const a = radius > 1e6 ? 0 : mitte / radius;
-    const px = cx + radius * Math.sin(a);
-    const py = cy + radius - radius * Math.cos(a);
-    ctx.save();
-    ctx.translate(px, py);
-    ctx.rotate(a);
-    ctx.fillText(text[i], 0, 0);
-    ctx.restore();
-    u += breiten[i];
-  }
-}
-
-/** Malt den Ländernamen eines Landes groß und leicht gebogen in die Landesfläche (Karten-Einheiten → Pixel). */
-function zeichneLandname(
-  ctx: CanvasRenderingContext2D,
-  land: BrettLand,
   breitePx: number,
   hoehePx: number,
-  kartenBreite: number,
-  kartenHoehe: number,
+  flaechen: readonly BrettLand[],
 ): void {
-  const text = landSchriftText(land.id, land.name);
-  if (!text) return;
-  const rechteck = festlandRechteck(land.pfad);
-  if (!rechteck) return;
-  const bboxW = rechteck.maxX - rechteck.minX;
-  const bboxH = rechteck.maxY - rechteck.minY;
-  if (bboxW <= 0 || bboxH <= 0) return;
-  const sx = breitePx / kartenBreite;
-  const sy = hoehePx / kartenHoehe;
-  const s = Math.min(sx, sy);
-  const wPx = bboxW * s;
-  const hPx = bboxH * s;
-  const mitteX = ((rechteck.minX + rechteck.maxX) / 2) * sx;
-  const mitteY = ((rechteck.minY + rechteck.maxY) / 2) * sy;
-  const zeichen = [...text];
-  const farbe = farbeMitFaktor(land.farbe, BRETT_NAME_FAKTOR);
-  // Schriftgröße: höchstens 34 % der Landes­höhe und so, dass der Name in 88 % der Breite passt.
-  let fontPx = Math.min(hPx * 0.34, (wPx * 0.88) / (text.length * 0.66), 54);
-  fontPx = Math.max(9, fontPx);
-  const imLand = (px: number, py: number): boolean => {
-    const ex = px / sx;
-    const ey = py / sy;
-    return punktImLand(land.pfad, ex, ey);
-  };
-  ctx.save();
-  ctx.fillStyle = farbe;
-  for (const faktor of [1, 0.82, 0.66, 0.52, 0.4]) {
-    const fp = Math.max(8, fontPx * faktor);
-    ctx.font = `800 ${fp.toFixed(1)}px "Plus Jakarta Sans", "Segoe UI", Arial, sans-serif`;
-    const breiten = zeichen.map((z) => ctx.measureText(z).width);
-    const gesamt = breiten.reduce((a, b) => a + b, 0);
-    if (gesamt > wPx * 0.95) continue;
-    const bogen = gesamt * 0.07;
-    const radius = (gesamt * gesamt) / (8 * bogen);
-    for (const versatz of [0, -0.1, 0.1, -0.2, 0.2, 0.3, -0.3]) {
-      const cy = mitteY + bboxH * sy * versatz;
-      // Alle Buchstabenmitten müssen im Land liegen.
-      let drin = 0;
-      let u = -gesamt / 2;
-      for (let i = 0; i < zeichen.length; i++) {
-        const m = u + breiten[i] / 2;
-        const a = m / radius;
-        const px = mitteX + radius * Math.sin(a);
-        const py = cy + radius - radius * Math.cos(a);
-        if (imLand(px, py)) drin += 1;
-        u += breiten[i];
-      }
-      if (drin < zeichen.length) continue;
-      zeichneBogen(ctx, text, mitteX, cy, radius, breiten, gesamt);
-      ctx.restore();
-      return;
+  const bw = Math.max(16, Math.min(BIOM_BILD_BREITE, breitePx));
+  const bh = Math.max(16, Math.round((bw * hoehePx) / breitePx));
+  const {lonMin, lonMax, latMin, latMax, k} = EUROPA_MAP.view;
+  const kartenBreite = (lonMax - lonMin) * k;
+  const kartenHoehe = latMax - latMin;
+  const meterProPx = (kartenBreite * WELT_SKALA) / bw;
+
+  // Landmaske in derselben Auflösung rastern und auslesen.
+  const maske = document.createElement('canvas');
+  maske.width = bw;
+  maske.height = bh;
+  const mctx = maske.getContext('2d', {willReadFrequently: true});
+  if (!mctx) return;
+  mctx.fillStyle = '#000000';
+  mctx.fillRect(0, 0, bw, bh);
+  mctx.setTransform(bw / kartenBreite, 0, 0, bh / kartenHoehe, 0, 0);
+  mctx.fillStyle = '#ffffff';
+  for (const land of flaechen) mctx.fill(new Path2D(land.pfad), 'evenodd');
+  const maskenDaten = mctx.getImageData(0, 0, bw, bh).data;
+
+  // Abstand zum Meer (Chamfer-Distanz, 2 Durchläufe): Grundlage für den Sandstrand.
+  const unendlich = 1 << 28;
+  const dist = new Int32Array(bw * bh);
+  for (let i = 0; i < bw * bh; i++) dist[i] = maskenDaten[i * 4] > 128 ? unendlich : 0;
+  for (let y = 0; y < bh; y++) {
+    for (let x = 0; x < bw; x++) {
+      const i = y * bw + x;
+      if (dist[i] === 0) continue;
+      let d = dist[i];
+      if (x > 0) d = Math.min(d, dist[i - 1] + 10);
+      if (y > 0) d = Math.min(d, dist[i - bw] + 10);
+      if (x > 0 && y > 0) d = Math.min(d, dist[i - bw - 1] + 14);
+      if (x < bw - 1 && y > 0) d = Math.min(d, dist[i - bw + 1] + 14);
+      dist[i] = d;
     }
   }
+  for (let y = bh - 1; y >= 0; y--) {
+    for (let x = bw - 1; x >= 0; x--) {
+      const i = y * bw + x;
+      if (dist[i] === 0) continue;
+      let d = dist[i];
+      if (x < bw - 1) d = Math.min(d, dist[i + 1] + 10);
+      if (y < bh - 1) d = Math.min(d, dist[i + bw] + 10);
+      if (x < bw - 1 && y < bh - 1) d = Math.min(d, dist[i + bw + 1] + 14);
+      if (x > 0 && y < bh - 1) d = Math.min(d, dist[i + bw - 1] + 14);
+      dist[i] = d;
+    }
+  }
+
+  const bild = document.createElement('canvas');
+  bild.width = bw;
+  bild.height = bh;
+  const bctx = bild.getContext('2d');
+  if (!bctx) return;
+  const image = bctx.createImageData(bw, bh);
+  const daten = image.data;
+  const sandStrand: [number, number, number] = [241, 227, 186];
+  const weisserStrand: [number, number, number] = [255, 250, 237];
+
+  for (let y = 0; y < bh; y++) {
+    const lat = latMax - ((y + 0.5) / bh) * kartenHoehe;
+    for (let x = 0; x < bw; x++) {
+      const i = y * bw + x;
+      if (dist[i] === 0) continue; // Meer bleibt durchsichtig
+      const lon = lonMin + (((x + 0.5) / bw) * kartenBreite) / k;
+      // Maserung: zwei Rausch-Ebenen plus feines Korn.
+      const n1 = wertRauschen(lon * 2.1, lat * 2.1, 11);
+      const n2 = wertRauschen(lon * 7.3, lat * 7.3, 37);
+      const n3 = wertRauschen(lon * 19.0, lat * 19.0, 73);
+      const variation = begrenze01(0.5 + (n1 - 0.5) * 0.95 + (n2 - 0.5) * 0.4 + (n3 - 0.5) * 0.16);
+      const farbe = biomFarbe(lon, lat, variation);
+      // Leichte Helligkeitswellen wie bei einer echten Reliefkarte.
+      const relief = (wertRauschen(lon * 1.1 + 5, lat * 1.1 + 3, 5) - 0.5) * 14;
+      let r = farbe.r + relief;
+      let g = farbe.g + relief;
+      let b = farbe.b + relief * 0.8;
+
+      // Weißer Sandstrand an der Küste, weich ins Land übergehend.
+      const dMeter = (dist[i] / 10) * meterProPx;
+      if (dMeter < BRETT_KUESTEN_SAUM_M) {
+        const t = 1 - dMeter / BRETT_KUESTEN_SAUM_M;
+        const ziel = t > 0.62 ? weisserStrand : sandStrand;
+        const f = begrenze01(t * 1.7);
+        r += (ziel[0] - r) * f;
+        g += (ziel[1] - g) * f;
+        b += (ziel[2] - b) * f;
+      }
+      const o = i * 4;
+      daten[o] = Math.max(0, Math.min(255, r));
+      daten[o + 1] = Math.max(0, Math.min(255, g));
+      daten[o + 2] = Math.max(0, Math.min(255, b));
+      daten[o + 3] = 255;
+    }
+  }
+  bctx.putImageData(image, 0, 0);
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bild, 0, 0, breitePx, hoehePx);
   ctx.restore();
 }
 
 /**
- * Malt das Kartenbrett in eine 2D-Zeichenfläche: Landesfarbe als Toenung, heller Küstensaum
- * (nach innen), dunkle Grenzlinie und die Ländernamen. Ohne DOM in Node nicht aufrufbar.
+ * Malt das Kartenbrett in eine 2D-Zeichenfläche: Biome mit Maserung, weiße Sandstrände,
+ * politische Tönung, Sandsaum um Seen, dünne Regionslinien und dicke schwarze Grenzen.
+ * Die großen Ländernamen kommen aus landnamen3d.ts. Ohne DOM nicht aufrufbar.
  */
 export function zeichneBrett(
   ctx: CanvasRenderingContext2D,
   breitePx: number,
   hoehePx: number,
   flaechen: readonly BrettLand[],
-  optionen: {namen?: boolean} = {},
+  _optionen: {namen?: boolean} = {},
 ): void {
   if (!(breitePx > 0) || !(hoehePx > 0)) return;
   const {halbBreite, halbTiefe} = weltMasse();
@@ -299,6 +325,8 @@ export function zeichneBrett(
   const sx = breitePx / kartenBreite;
   const sy = hoehePx / kartenHoehe;
   const pxProMeter = sx / WELT_SKALA;
+  const {lonMin, latMax, k} = EUROPA_MAP.view;
+  const lonLatZuPx = (lon: number, lat: number): [number, number] => [(lon - lonMin) * k * sx, (latMax - lat) * sy];
 
   ctx.clearRect(0, 0, breitePx, hoehePx);
 
@@ -313,8 +341,13 @@ export function zeichneBrett(
     }
     return pfad;
   });
+  const landPfad = new Path2D();
+  for (const pfad of pfade) landPfad.addPath(pfad);
 
-  // 1. Landesfarbe als leichte Toenung über den hellen Kacheln.
+  // 1. Biome, Maserung und Sandstrand als Pixelbild.
+  zeichneBiomBild(ctx, breitePx, hoehePx, flaechen);
+
+  // 2. Landesfarbe als leichte politische Tönung.
   ctx.save();
   ctx.globalAlpha = BRETT_TOENUNG_DECKUNG;
   for (let i = 0; i < flaechen.length; i++) {
@@ -323,31 +356,69 @@ export function zeichneBrett(
   }
   ctx.restore();
 
-  // 2. Heller Küstensaum, nur nach innen (in die Landesfläche geklippt).
+  // 3. Feine Flecken und Grasspitzen (nur auf Land, per source-atop).
+  const rnd = mulberry32(20261222);
   ctx.save();
-  ctx.lineJoin = 'round';
-  ctx.strokeStyle = 'rgba(255, 249, 232, 0.82)';
-  ctx.lineWidth = 2 * BRETT_KUESTEN_SAUM_M * pxProMeter;
-  for (let i = 0; i < flaechen.length; i++) {
-    ctx.save();
-    ctx.clip(pfade[i], 'evenodd');
-    ctx.stroke(pfade[i]);
-    ctx.restore();
+  ctx.globalCompositeOperation = 'source-atop';
+  const flecken = 2400;
+  for (let i = 0; i < flecken; i++) {
+    const px = rnd() * breitePx;
+    const py = rnd() * hoehePx;
+    const lon = lonMin + ((px / breitePx) * kartenBreite) / k;
+    const lat = latMax - (py / hoehePx) * kartenHoehe;
+    const art = biomArt(lon, lat);
+    const hell = rnd() > 0.48;
+    const fc = biomFleckFarbe(art, hell);
+    const r = (1.5 + rnd() * 8) * (breitePx / 2048);
+    ctx.fillStyle = `rgba(${Math.round(fc.r)}, ${Math.round(fc.g)}, ${Math.round(fc.b)}, ${(0.05 + rnd() * 0.1).toFixed(3)})`;
+    ctx.beginPath();
+    ctx.ellipse(px, py, r * (1 + rnd() * 0.7), r, rnd() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
   }
   ctx.restore();
 
-  // 3. Dunkle Grenzlinie (2 bis 4 px in der Textur, aus der Ferne deutlich).
+  // 4. Sandsaum um die Seen (der Wasserspiegel selbst kommt aus gewaesser.ts).
+  ctx.save();
+  ctx.lineWidth = Math.max(1.5, 2 * 1.4 * pxProMeter);
+  ctx.strokeStyle = 'rgba(246, 236, 208, 0.9)';
+  for (const see of KARTEN_SEEN) {
+    const [cx, cy] = lonLatZuPx(see.lon, see.lat);
+    const a = see.rx * k * WELT_SKALA * pxProMeter;
+    const b = see.ry * WELT_SKALA * pxProMeter;
+    if (a < 0.5 && b < 0.5) continue;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, a, b, (see.dreh * Math.PI) / 180, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 5. Dünne Regionslinien innerhalb der Länder (auf Land geklippt).
+  ctx.save();
+  ctx.clip(landPfad, 'evenodd');
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(34, 28, 20, 0.5)';
+  ctx.lineWidth = Math.max(1.1, REGION_LINIE_BREITE_M * pxProMeter);
+  for (const linie of REGION_LINIEN) {
+    if (linie.punkte.length < 2) continue;
+    ctx.beginPath();
+    for (let i = 0; i < linie.punkte.length; i++) {
+      const [px, py] = lonLatZuPx(linie.punkte[i][0], linie.punkte[i][1]);
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 6. Dicke, durchgehende schwarze Landesgrenzen (inkl. Küstenlinie).
   ctx.save();
   ctx.lineJoin = 'round';
-  ctx.strokeStyle = 'rgba(20, 26, 34, 0.8)';
-  ctx.lineWidth = Math.max(2, BRETT_GRENZE_M * pxProMeter);
+  ctx.lineCap = 'round';
+  ctx.strokeStyle = '#0c0f13';
+  ctx.lineWidth = Math.max(3.4, BRETT_GRENZE_M * pxProMeter);
   for (let i = 0; i < flaechen.length; i++) ctx.stroke(pfade[i]);
   ctx.restore();
-
-  // 4. Ländernamen (gemalt, leicht gebogen, in abgedunkelter Landesfarbe).
-  if (optionen.namen !== false) {
-    for (const land of flaechen) zeichneLandname(ctx, land, breitePx, hoehePx, kartenBreite, kartenHoehe);
-  }
 }
 
 /** Legt den Bildspeicher des Bretts an (2048 px breit, Höhe im Kartenverhältnis). Ohne DOM null. */

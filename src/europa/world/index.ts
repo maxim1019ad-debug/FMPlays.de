@@ -31,7 +31,9 @@ import {DEKO_HAEUSER_MOBIL, DEKO_HAEUSER_PC, verteileDecoHaeuser, type DecoHausS
 import {KARTE_FOV, KARTE_ZOOM_MIN, begrenzeKartenMitte, begrenzeKartenZoom, kartenKameraHoehe, kartenSichtGroesse} from './kartenansicht';
 import {landUnterBildschirm} from './landtreffer';
 import {parsePath} from '../lib/geo';
-import {flussBaender, reliefHoehe, verteileRelief, type ReliefPunkt} from './gelaende';
+import {reliefHoehe, verteileRelief, type ReliefPunkt} from './gelaende';
+import {GEWAESSER_Y, baueGewaesserNetz} from './gewaesser';
+import {erstelleLandnamenEbene, landnamenPlaetze} from './landnamen3d';
 import {findeSchiffsrouten, schiffPosition} from './schiffe';
 import {HIMMEL_WOLKEN_MAX, KARTEN_LICHT, tagesLicht, wolkenX, type LichtStimmung} from './himmel';
 import {
@@ -148,46 +150,108 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-/** Wassertextur 128 x 128 mit heller, langsam scrollender Struktur. */
-function erstelleWasserTextur(breite: number, tiefe: number): THREE.CanvasTexture {
+/** Kantenlänge der Wasser-Kachel auf dem Meer (Meter). */
+const MEER_KACHEL_M = 110;
+/** Kantenlänge der Binnenwasser-Kachel (Meter, passend zu gewaesser.ts). */
+const BINNEN_KACHEL_M = 14;
+
+/** Helle, nahtlose Wassertextur (256 px) mit Dünung, Wellenlinien und Glitzer für das Meer. */
+function erstelleWasserTextur(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
+  canvas.width = 256;
+  canvas.height = 256;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = WASSER_FARBE;
-    ctx.fillRect(0, 0, 128, 128);
-    ctx.strokeStyle = WASSER_STRUKTUR;
-    ctx.globalAlpha = 0.6;
-    ctx.lineWidth = 3;
-    ctx.lineCap = 'round';
-    for (let reihe = 0; reihe < 5; reihe++) {
-      const y0 = 14 + reihe * 26;
-      ctx.beginPath();
-      for (let px = 0; px <= 128; px += 8) {
-        const py = y0 + Math.sin((px / 128) * Math.PI * 2 + reihe * 1.3) * 5;
-        if (px === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
+    // Einheitliche helle Grundfarbe (kein Verlauf, damit die Kachel keine sichtbaren Ränder hat).
+    ctx.fillStyle = '#62b6ed';
+    ctx.fillRect(0, 0, 256, 256);
+    // Weiche helle Flecken (Dünung), an den Rändern gespiegelt für den nahtlosen Übergang.
+    let saat = 4711;
+    const rnd = (): number => {
+      saat = (saat * 1664525 + 1013904223) >>> 0;
+      return saat / 4294967296;
+    };
+    for (let i = 0; i < 22; i++) {
+      const cx = rnd() * 256;
+      const cy = rnd() * 256;
+      const r = 22 + rnd() * 46;
+      const dunkel = i % 3 === 0;
+      for (const ox of [-256, 0, 256]) {
+        for (const oy of [-256, 0, 256]) {
+          const rg = ctx.createRadialGradient(cx + ox, cy + oy, 0, cx + ox, cy + oy, r);
+          rg.addColorStop(0, dunkel ? 'rgba(80, 160, 218, 0.09)' : 'rgba(200, 238, 255, 0.09)');
+          rg.addColorStop(1, dunkel ? 'rgba(80, 160, 218, 0)' : 'rgba(200, 238, 255, 0)');
+          ctx.fillStyle = rg;
+          ctx.fillRect(cx + ox - r, cy + oy - r, r * 2, r * 2);
+        }
       }
-      ctx.stroke();
     }
-    ctx.globalAlpha = 0.35;
-    ctx.lineWidth = 2;
-    for (let i = 0; i < 6; i++) {
-      const cx = (i * 53 + 17) % 128;
-      const cy = (i * 37 + 9) % 128;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.quadraticCurveTo(cx + 8, cy - 4, cx + 16, cy);
-      ctx.stroke();
+    // Verstreute, kurze Wellenbögen (kein Muster, keine sichtbaren Kachel-Ränder).
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 22; i++) {
+      const cx = rnd() * 256;
+      const cy = rnd() * 256;
+      const breite = 10 + rnd() * 22;
+      const bogen = 2 + rnd() * 4;
+      const schraeg = (rnd() - 0.5) * 0.5;
+      ctx.strokeStyle = `rgba(206, 240, 255, ${(0.1 + rnd() * 0.12).toFixed(3)})`;
+      ctx.lineWidth = 1.2 + rnd() * 1.1;
+      for (const ox of [-256, 0, 256]) {
+        for (const oy of [-256, 0, 256]) {
+          const px = cx + ox;
+          const py = cy + oy;
+          if (px < -40 || px > 296 || py < -40 || py > 296) continue;
+          ctx.beginPath();
+          ctx.moveTo(px - breite / 2, py - (schraeg * breite) / 2);
+          ctx.quadraticCurveTo(px, py - bogen, px + breite / 2, py + (schraeg * breite) / 2);
+          ctx.stroke();
+        }
+      }
+    }
+    // Feines Glitzern auf den Wellenkämmen.
+    ctx.fillStyle = 'rgba(240, 250, 255, 0.38)';
+    for (let i = 0; i < 36; i++) {
+      ctx.fillRect(rnd() * 256, rnd() * 256, 2 + rnd() * 2, 1.5);
     }
   }
   const textur = new THREE.CanvasTexture(canvas);
   textur.wrapS = THREE.RepeatWrapping;
   textur.wrapT = THREE.RepeatWrapping;
   textur.colorSpace = THREE.SRGBColorSpace;
-  // Kachel ~14 m.
-  textur.repeat.set((breite * 4) / 14, (tiefe * 4) / 14);
+  textur.anisotropy = 4;
+  return textur;
+}
+
+/** Helle Binnenwasser-Textur (128 px) für Flüsse, Seen und Fjorde (blau mit leichten Wellen). */
+function erstelleBinnenwasserTextur(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#2b86d6';
+    ctx.fillRect(0, 0, 128, 128);
+    ctx.lineCap = 'round';
+    for (let reihe = 0; reihe < 5; reihe++) {
+      const y0 = 12 + reihe * 26;
+      ctx.strokeStyle = 'rgba(160, 218, 250, 0.55)';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      for (let px = 0; px <= 128; px += 8) {
+        const py = y0 + Math.sin((px / 128) * Math.PI * 4 + reihe * 1.4) * 4;
+        if (px === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+    ctx.fillStyle = 'rgba(225, 244, 255, 0.55)';
+    for (let i = 0; i < 24; i++) ctx.fillRect((i * 53 + 11) % 128, (i * 37 + 5) % 128, 3, 1.5);
+  }
+  const textur = new THREE.CanvasTexture(canvas);
+  textur.wrapS = THREE.RepeatWrapping;
+  textur.wrapT = THREE.RepeatWrapping;
+  textur.colorSpace = THREE.SRGBColorSpace;
+  textur.anisotropy = 4;
   return textur;
 }
 
@@ -205,17 +269,21 @@ function erstelleUferTextur(breitePx: number, hoehePx: number): THREE.CanvasText
     ctx.setTransform(s, 0, 0, s, 0, 0);
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
+    // Nur die begehbaren Länder bekommen eine helle Flachwasser-Zone (keine Geisterküsten im Meer).
     const pfade: Path2D[] = [];
-    for (const nachbar of EUROPA_MAP.neighbors) pfade.push(new Path2D(nachbar.path));
     for (const land of EUROPA_MAP.countries) pfade.push(new Path2D(land.path));
-    ctx.strokeStyle = '#6fc4ee';
-    ctx.lineWidth = 1.0;
-    for (const p of pfade) ctx.stroke(p);
-    ctx.strokeStyle = '#9fdcf7';
-    ctx.lineWidth = 0.45;
-    for (const p of pfade) ctx.stroke(p);
-    ctx.fillStyle = '#9fdcf7';
-    for (const p of pfade) ctx.fill(p);
+    // Flachwasser-Zone: mehrere weiche Schichten von außen nach innen (türkis -> hell).
+    const schichten: [number, string][] = [
+      [0.8, 'rgba(110, 200, 242, 0.18)'],
+      [0.5, 'rgba(150, 220, 250, 0.28)'],
+      [0.28, 'rgba(200, 236, 254, 0.4)'],
+      [0.12, 'rgba(240, 250, 255, 0.62)'],
+    ];
+    for (const [breite, farbe] of schichten) {
+      ctx.strokeStyle = farbe;
+      ctx.lineWidth = breite;
+      for (const p of pfade) ctx.stroke(p);
+    }
   }
   const textur = new THREE.CanvasTexture(canvas);
   textur.colorSpace = THREE.SRGBColorSpace;
@@ -230,15 +298,19 @@ function erstelleWellenTextur(): THREE.CanvasTexture {
   const ctx = canvas.getContext('2d');
   if (ctx) {
     ctx.clearRect(0, 0, 128, 128);
-    ctx.strokeStyle = 'rgba(225, 244, 255, 0.85)';
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(228, 246, 255, 0.85)';
+    ctx.lineWidth = 1.9;
     ctx.lineCap = 'round';
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 7; i++) {
       const cx = (i * 47 + 13) % 128;
       const cy = (i * 71 + 21) % 128;
       ctx.beginPath();
       ctx.moveTo(cx, cy);
-      ctx.quadraticCurveTo(cx + 7, cy - 4, cx + 14, cy);
+      ctx.quadraticCurveTo(cx + 8, cy - 5, cx + 16, cy);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx + 20, cy + 9);
+      ctx.quadraticCurveTo(cx + 26, cy + 6, cx + 32, cy + 9);
       ctx.stroke();
     }
   }
@@ -249,25 +321,85 @@ function erstelleWellenTextur(): THREE.CanvasTexture {
   return textur;
 }
 
+/** Feine Bodenstruktur (Grasbüschel, Steinchen) als nahtlose Kachel für die Nahansicht. */
+function erstelleDetailTextur(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    let saat = 8123;
+    const rnd = (): number => {
+      saat = (saat * 1664525 + 1013904223) >>> 0;
+      return saat / 4294967296;
+    };
+    const kacheln = [-256, 0, 256];
+    for (let i = 0; i < 420; i++) {
+      const x = rnd() * 256;
+      const y = rnd() * 256;
+      const hell = rnd() > 0.52;
+      const laenge = 3 + rnd() * 9;
+      const winkel = (rnd() - 0.5) * 1.2;
+      ctx.strokeStyle = hell ? `rgba(255, 255, 235, ${(0.1 + rnd() * 0.16).toFixed(3)})` : `rgba(28, 48, 20, ${(0.1 + rnd() * 0.18).toFixed(3)})`;
+      ctx.lineWidth = 0.8 + rnd() * 1.4;
+      for (const ox of kacheln) {
+        for (const oy of kacheln) {
+          const px = x + ox;
+          const py = y + oy;
+          if (px < -20 || px > 276 || py < -20 || py > 276) continue;
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(px + Math.cos(winkel) * laenge, py + Math.sin(winkel) * laenge);
+          ctx.stroke();
+        }
+      }
+    }
+    for (let i = 0; i < 90; i++) {
+      const x = rnd() * 256;
+      const y = rnd() * 256;
+      const r = 1 + rnd() * 2.2;
+      ctx.fillStyle = rnd() > 0.5 ? `rgba(255, 250, 225, ${(0.12 + rnd() * 0.14).toFixed(3)})` : `rgba(20, 36, 16, ${(0.12 + rnd() * 0.14).toFixed(3)})`;
+      for (const ox of kacheln) {
+        for (const oy of kacheln) {
+          ctx.beginPath();
+          ctx.arc(x + ox, y + oy, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+  }
+  const textur = new THREE.CanvasTexture(canvas);
+  textur.wrapS = THREE.RepeatWrapping;
+  textur.wrapT = THREE.RepeatWrapping;
+  textur.colorSpace = THREE.SRGBColorSpace;
+  textur.anisotropy = 4;
+  return textur;
+}
+
 /** Weiche Wolkenfläche (ein rundlicher weißer Fleck mit weichem Rand). */
 function erstelleWolkenTextur(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 64;
-  canvas.height = 64;
+  canvas.width = 128;
+  canvas.height = 128;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.clearRect(0, 0, 64, 64);
-    const fleck = (cx: number, cy: number, r: number): void => {
-      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-      g.addColorStop(0, 'rgba(255,255,255,0.95)');
-      g.addColorStop(0.55, 'rgba(255,255,255,0.55)');
+    ctx.clearRect(0, 0, 128, 128);
+    const fleck = (cx: number, cy: number, r: number, ton: string): void => {
+      const g = ctx.createRadialGradient(cx, cy - r * 0.15, r * 0.1, cx, cy, r);
+      g.addColorStop(0, ton);
+      g.addColorStop(0.6, ton.replace('1)', '0.6)'));
       g.addColorStop(1, 'rgba(255,255,255,0)');
       ctx.fillStyle = g;
       ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
     };
-    fleck(24, 34, 20);
-    fleck(40, 30, 22);
-    fleck(32, 24, 16);
+    // Weiche Schattenseite unten, dann helle Wolkenballen (wie eine echte Wolke).
+    fleck(48, 80, 34, 'rgba(180, 200, 220, 0.55)');
+    fleck(82, 76, 34, 'rgba(180, 200, 220, 0.55)');
+    fleck(36, 70, 28, 'rgba(255, 255, 255, 1)');
+    fleck(64, 52, 36, 'rgba(255, 255, 255, 1)');
+    fleck(92, 66, 30, 'rgba(255, 255, 255, 1)');
+    fleck(58, 78, 34, 'rgba(255, 255, 255, 1)');
+    fleck(84, 86, 22, 'rgba(255, 255, 255, 0.95)');
   }
   const textur = new THREE.CanvasTexture(canvas);
   textur.colorSpace = THREE.SRGBColorSpace;
@@ -421,6 +553,8 @@ function baueRelief(staedtePunkte: {x: number; z: number}[], land: (x: number, z
     const bergMat = new THREE.MeshLambertMaterial({vertexColors: true});
     const berge = new THREE.InstancedMesh(bergGeo, bergMat, bergPunkte.length);
     berge.frustumCulled = false;
+    berge.castShadow = true;
+    berge.receiveShadow = true;
     for (let i = 0; i < bergPunkte.length; i++) {
       const p = bergPunkte[i];
       quat.setFromAxisAngle(up, i * 1.7);
@@ -439,7 +573,9 @@ function baueRelief(staedtePunkte: {x: number; z: number}[], land: (x: number, z
     const huegelMat = new THREE.MeshLambertMaterial({color: 0xffffff});
     const huegel = new THREE.InstancedMesh(huegelGeo, huegelMat, huegelPunkte.length);
     huegel.frustumCulled = false;
-    const farben = ['#4f7d3b', '#5d8c46', '#69934c'];
+    huegel.castShadow = true;
+    huegel.receiveShadow = true;
+    const farben = ['#6d9a4c', '#7aa556', '#86ae5c'];
     const farbe = new THREE.Color();
     for (let i = 0; i < huegelPunkte.length; i++) {
       const p = huegelPunkte[i];
@@ -455,25 +591,7 @@ function baueRelief(staedtePunkte: {x: number; z: number}[], land: (x: number, z
     materialien.push(huegelMat);
   }
 
-  // Flüsse: flache helle Bänder auf dem Boden (nur Anzeige, kein Schatten).
-  const band = flussBaender();
-  const flussPositionen = new Float32Array((band.length / 2) * 3);
-  for (let i = 0, j = 0; i < band.length; i += 2, j += 3) {
-    flussPositionen[j] = band[i];
-    flussPositionen[j + 1] = 0.04;
-    flussPositionen[j + 2] = band[i + 1];
-  }
-  const flussGeo = new THREE.BufferGeometry();
-  flussGeo.setAttribute('position', new THREE.BufferAttribute(flussPositionen, 3));
-  flussGeo.computeVertexNormals();
-  const flussMat = new THREE.MeshBasicMaterial({color: 0x8fd3f6, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide});
-  const fluesse = new THREE.Mesh(flussGeo, flussMat);
-  fluesse.frustumCulled = false;
-  fluesse.userData.keinSchatten = true;
-  gruppe.add(fluesse);
-  geometrien.push(flussGeo);
-  materialien.push(flussMat);
-
+  // Flüsse, Seen und Fjorde kommen seit v5.0 als echtes Wasser aus gewaesser.ts.
   return {
     gruppe,
     punkte,
@@ -538,14 +656,15 @@ function baueWolken(anzahl: number, halbBreite: number, halbTiefe: number): Wolk
   geo.rotateX(-Math.PI / 2);
   const mat = new THREE.MeshBasicMaterial({map: texture, transparent: true, opacity: 0.5, depthWrite: false, fog: false, side: THREE.DoubleSide});
   const rng = mulberry32(20261224);
+  mat.opacity = 0.9;
   const daten: WolkenTeile['daten'] = [];
   for (let i = 0; i < anzahl; i++) {
-    const sx = 20 + rng() * 22;
+    const sx = 30 + rng() * 30;
     daten.push({
       x0: (rng() * 2 - 1) * halbBreite,
       z: (rng() * 2 - 1) * halbTiefe * 0.9,
       // Hoch über der Figur, damit sie im nahen Blickfeld nicht stören.
-      y: 16 + rng() * 8,
+      y: 20 + rng() * 10,
       sx,
       sz: sx * (0.5 + rng() * 0.2),
       speed: 0.9 + rng() * 1.4,
@@ -634,6 +753,10 @@ function baueDeko(
     const daecher = new THREE.InstancedMesh(dachGeo, dachMat, standorte.length);
     koerper.frustumCulled = false;
     daecher.frustumCulled = false;
+    koerper.castShadow = true;
+    daecher.castShadow = true;
+    koerper.receiveShadow = true;
+    daecher.receiveShadow = true;
     for (let i = 0; i < standorte.length; i++) {
       const h = standorte[i];
       quat.setFromAxisAngle(up, h.yaw);
@@ -715,9 +838,10 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
 
   // --- Renderer -------------------------------------------------------------
   const renderer = new THREE.WebGLRenderer({antialias: !mobil, powerPreference: 'high-performance'});
-  // Pixelverhältnis immer höchstens 1,5 (Spec v4.0), Schattenkarte aus (weiche Kreise stattdessen).
+  // Pixelverhältnis immer höchstens 1,5 (Spec v4.0), weiche Schatten (PCFSoft) seit v5.0 an.
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-  renderer.shadowMap.enabled = false;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   const vorherTouchAction = container.style.touchAction;
   const vorherPosition = container.style.position;
@@ -748,14 +872,26 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   // --- Szene, Himmel, Nebel (v4.4: Kuppel mit Farbverlauf, Dunst am Horizont) -------
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(KARTEN_LICHT.horizontFarbe);
-  scene.fog = new THREE.Fog(0xc4e2f3, 90, 230);
+  // v5.0: etwas weiterer Dunst, damit das helle Meer bis zum Horizont reicht.
+  scene.fog = new THREE.Fog(0xcfe7f5, 120, 320);
 
   const camera = new THREE.PerspectiveCamera(standardFov(w, h), w / h, 0.08, 400);
 
-  const hemisphaere = new THREE.HemisphereLight(0xcfe6ff, 0x5a7052, 1.0);
+  // v5.0: Warmes Licht mit weichen Schatten (PCFSoft, 1024 auf dem Handy, 2048 am PC).
+  const hemisphaere = new THREE.HemisphereLight(0xd6e9ff, 0x8d7c63, 1.0);
   scene.add(hemisphaere);
-  const sonne = new THREE.DirectionalLight(0xfff6e0, 1.7);
-  sonne.castShadow = false;
+  const sonne = new THREE.DirectionalLight(0xfff1d6, 1.8);
+  sonne.castShadow = true;
+  sonne.shadow.mapSize.set(mobil ? 1024 : 2048, mobil ? 1024 : 2048);
+  sonne.shadow.camera.near = 1;
+  sonne.shadow.camera.far = 150;
+  sonne.shadow.camera.left = -32;
+  sonne.shadow.camera.right = 32;
+  sonne.shadow.camera.top = 32;
+  sonne.shadow.camera.bottom = -32;
+  sonne.shadow.bias = -0.0003;
+  sonne.shadow.normalBias = 0.06;
+  sonne.shadow.radius = 2.5;
   scene.add(sonne);
   scene.add(sonne.target);
   // Warme Sonne von oben schraeg (Richtung bleibt; nur Farbe und Staerke laufen mit dem Spieltag).
@@ -763,9 +899,37 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   const himmelkuppel = baueHimmelskuppel();
   scene.add(himmelkuppel.mesh);
 
-  // v4.4: Lichtstimmung setzen (Himmel, Nebel, Sonne, Himmelslicht, Wolkenfarbe).
+  // Schattenbereich umschalten: im Laufen eng um die Figur, in der Karte weit über Europa.
+  const setzeSchattenFuerKarte = (karte: boolean): void => {
+    const sc = sonne.shadow.camera;
+    if (karte) {
+      sc.left = -640;
+      sc.right = 640;
+      sc.top = 640;
+      sc.bottom = -640;
+      sc.near = 10;
+      sc.far = 2200;
+      sonne.shadow.normalBias = 0.9;
+      sonne.shadow.bias = -0.0012;
+      sonne.position.set(-430, 780, 370);
+      sonne.target.position.set(0, 0, 0);
+    } else {
+      sc.left = -32;
+      sc.right = 32;
+      sc.top = 32;
+      sc.bottom = -32;
+      sc.near = 1;
+      sc.far = 170;
+      sonne.shadow.normalBias = 0.06;
+      sonne.shadow.bias = -0.0003;
+    }
+    sc.updateProjectionMatrix();
+    sonne.target.updateMatrixWorld();
+  };
+
+  // v4.4/v5.0: Lichtstimmung setzen (Himmel, Nebel, Sonne, Himmelslicht, Wolkenfarbe).
   const wendeStimmungAn = (stimmung: LichtStimmung): void => {
-    sonne.intensity = stimmung.sonneStaerke * 1.6;
+    sonne.intensity = stimmung.sonneStaerke * 1.8;
     sonne.color.set(stimmung.lichtFarbe);
     hemisphaere.intensity = stimmung.himmelStaerke;
     hemisphaere.color.set(stimmung.schattenFarbe);
@@ -787,10 +951,18 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
     wendeStimmungAn(tagesLicht(anteil));
   };
 
-  // --- Wasser (unter den Plattformen) mit scrollender Struktur und leichten Wellen ---
-  const wasserTextur = erstelleWasserTextur(masse.breite, masse.tiefe);
-  const wasserGeo = new THREE.PlaneGeometry(masse.breite * 4, masse.tiefe * 4);
-  const wasserMat = new THREE.MeshLambertMaterial({color: 0x9fd2f5, map: wasserTextur});
+  // --- Meer (unter den Plattformen): hell, groß genug für die ganze Karte, mit sanften Wellen ---
+  const MEER_GROESSE = 16000;
+  const wasserTextur = erstelleWasserTextur();
+  const meerKacheln = MEER_GROESSE / MEER_KACHEL_M;
+  wasserTextur.repeat.set(meerKacheln, meerKacheln);
+  const wasserGeo = new THREE.PlaneGeometry(MEER_GROESSE, MEER_GROESSE);
+  const wasserMat = new THREE.MeshLambertMaterial({
+    color: 0xffffff,
+    map: wasserTextur,
+    emissive: new THREE.Color('#2a72ad'),
+    emissiveIntensity: 0.42,
+  });
   const wasser = new THREE.Mesh(wasserGeo, wasserMat);
   wasser.rotation.x = -Math.PI / 2;
   wasser.position.y = WASSER_HOEHE;
@@ -800,8 +972,9 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
 
   // Dünne helle Wellenlinien, die schneller und versetzt über das Wasser ziehen.
   const wellenTextur = erstelleWellenTextur();
-  wellenTextur.repeat.set(wasserTextur.repeat.x * 1.5, wasserTextur.repeat.y * 1.5);
-  const wellenMat = new THREE.MeshBasicMaterial({map: wellenTextur, transparent: true, opacity: 0.5, depthWrite: false});
+  const wellenKacheln = MEER_GROESSE / 40;
+  wellenTextur.repeat.set(wellenKacheln, wellenKacheln);
+  const wellenMat = new THREE.MeshBasicMaterial({map: wellenTextur, transparent: true, opacity: 0.22, depthWrite: false});
   const wellen = new THREE.Mesh(wasserGeo, wellenMat);
   wellen.rotation.x = -Math.PI / 2;
   wellen.position.y = WASSER_HOEHE + 0.02;
@@ -849,17 +1022,55 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   const brettTextur = erstelleBrettTextur(brettFlaechen);
   if (brettTextur) {
     const overlayGeo = new THREE.PlaneGeometry(masse.breite, masse.tiefe);
-    const overlayMat = new THREE.MeshBasicMaterial({map: brettTextur, transparent: true, depthWrite: false, toneMapped: false});
+    // v5.0: Lambert statt Basic, damit das warme Licht und die weichen Schatten auf dem Boden liegen.
+    const overlayMat = new THREE.MeshLambertMaterial({
+      map: brettTextur,
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
+    });
     const overlay = new THREE.Mesh(overlayGeo, overlayMat);
     overlay.rotation.x = -Math.PI / 2;
     overlay.position.y = 0.035;
     overlay.renderOrder = 1;
+    overlay.receiveShadow = true;
     overlay.userData.keinSchatten = true;
     plattformGruppe.add(overlay);
     plattformGeos.push(overlayGeo);
     plattformMaterialien.push(overlayMat);
   }
+  // v5.0: Feine Bodenstruktur (Grasbüschel, Steinchen) nur beim Laufen – gibt dem Boden Nahdetails.
+  const detailTextur = erstelleDetailTextur();
+  detailTextur.repeat.set(masse.breite / 7, masse.tiefe / 7);
+  const detailGeo = new THREE.PlaneGeometry(masse.breite, masse.tiefe);
+  const detailMat = new THREE.MeshLambertMaterial({
+    map: detailTextur,
+    transparent: true,
+    opacity: 0.7,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -2,
+  });
+  const detail = new THREE.Mesh(detailGeo, detailMat);
+  detail.rotation.x = -Math.PI / 2;
+  detail.position.y = 0.037;
+  detail.renderOrder = 1;
+  detail.receiveShadow = true;
+  detail.userData.keinSchatten = true;
+  plattformGruppe.add(detail);
+  plattformGeos.push(detailGeo);
+  plattformMaterialien.push(detailMat);
   scene.add(plattformGruppe);
+
+  // v5.0: Große, gebogene Ländernamen als eigene scharfe Ebene über dem Boden (nur in der Karte sichtbar).
+  const landnamen = erstelleLandnamenEbene(landnamenPlaetze(brettFlaechen));
+  if (landnamen) {
+    landnamen.mesh.visible = false;
+    scene.add(landnamen.mesh);
+  }
 
   // Flache Uferkante: helle Flachwasser-Zone knapp über dem Wasser, unter den Plattformen verdeckt.
   const uferTextur = erstelleUferTextur(1024, Math.max(1, Math.round((1024 * masse.tiefe) / masse.breite)));
@@ -874,8 +1085,33 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
 
   // --- Landprüfer, Bäume, Berge/Hügel/Flüsse, Schiffe, Wolken ---------------
   const landPruefer = erstelleLandPruefer(1024);
+
+  // v5.0: Flüsse, Seen und Fjorde als echtes Wasser (ein Netz, blaue Flächen mit leichten Wellen).
+  const gewaesserTextur = erstelleBinnenwasserTextur();
+  const gewaesser = baueGewaesserNetz(landPruefer);
+  const gewaesserMat = new THREE.MeshPhongMaterial({
+    map: gewaesserTextur,
+    color: 0xf4fcff,
+    specular: 0xc4ebff,
+    shininess: 80,
+    emissive: new THREE.Color('#0f4a7d'),
+    emissiveIntensity: 0.5,
+    polygonOffset: true,
+    polygonOffsetFactor: -2,
+    polygonOffsetUnits: -2,
+    side: THREE.DoubleSide,
+  });
+  const gewaesserMesh = new THREE.Mesh(gewaesser.geo, gewaesserMat);
+  gewaesserMesh.name = 'binnenwasser';
+  gewaesserMesh.position.y = GEWAESSER_Y;
+  gewaesserMesh.renderOrder = 2;
+  gewaesserMesh.userData.keinSchatten = true;
+  scene.add(gewaesserMesh);
+
   const staedtePunkte = EUROPA_MAP.cities.map((c) => lonLatZuWelt(c.lon, c.lat));
   const baeume = baueBaeume(mobil ? BAEUME_MOBIL : BAEUME_PC, staedtePunkte, landPruefer);
+  baeume.staemme.castShadow = true;
+  baeume.kronen.castShadow = true;
   scene.add(baeume.staemme, baeume.kronen);
 
   const relief = baueRelief(staedtePunkte, landPruefer, mobil ? 0.6 : 1);
@@ -1078,11 +1314,13 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
     letzteZeit = jetzt;
     zeit += dt;
 
-    // v4.4: Wasser ruhig weiterziehen (nur Textur-Offset, kein neues Netz).
-    wasserTextur.offset.x = (wasserTextur.offset.x + dt * 0.012) % 1;
-    wasserTextur.offset.y = (wasserTextur.offset.y + dt * 0.007) % 1;
-    wellenTextur.offset.x = (wellenTextur.offset.x - dt * 0.021) % 1;
-    wellenTextur.offset.y = (wellenTextur.offset.y + dt * 0.013) % 1;
+    // v5.0: Meer und Binnenwasser sanft weiterziehen (nur Textur-Offsets, kein neues Netz).
+    wasserTextur.offset.x = (wasserTextur.offset.x + dt * 0.02) % 1;
+    wasserTextur.offset.y = (wasserTextur.offset.y + dt * 0.012) % 1;
+    wellenTextur.offset.x = (wellenTextur.offset.x - dt * 0.028) % 1;
+    wellenTextur.offset.y = (wellenTextur.offset.y + dt * 0.017) % 1;
+    gewaesserTextur.offset.x = (gewaesserTextur.offset.x + dt * 0.055) % 1;
+    gewaesserTextur.offset.y = (gewaesserTextur.offset.y + dt * 0.03) % 1;
 
     // Schiffe fahren auf ihren Seerouten und schaukeln leicht.
     if (schiffe.routen.length > 0) {
@@ -1201,6 +1439,11 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       for (const m of plattformMaterialien) m.dispose();
       kachelTextur?.dispose();
       brettTextur?.dispose();
+      detailTextur.dispose();
+      landnamen?.entsorgen();
+      gewaesser.geo.dispose();
+      gewaesserMat.dispose();
+      gewaesserTextur.dispose();
       avatar.entsorge();
       deko.entsorgen();
       relief.entsorgen();
@@ -1336,16 +1579,22 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       kontaktKreis.visible = !an;
       wolken.mesh.visible = !an;
       himmelkuppel.mesh.visible = !an;
+      detail.visible = !an;
+      wellen.visible = !an;
+      if (landnamen) landnamen.mesh.visible = an;
       eingabe.sperre(an);
       scene.fog = an ? null : himmelFog;
       if (an) {
         // v4.4: Kartenansicht (ganz raus) – ruhiges, neutrales Licht, keine Wolken ueber der Karte.
         wendeStimmungAn(KARTEN_LICHT);
         (scene.background as THREE.Color).set(KARTEN_LICHT.horizontFarbe);
+        // v5.0: warme Sonne und weiche Schatten über ganz Europa.
+        setzeSchattenFuerKarte(true);
         setzeKartenMitteBegrenzt(kartenMitteWert.x, kartenMitteWert.z);
       } else {
         // Zurueck zum Laufen: naechstes Bild setzt wieder das Tageslicht.
         letzterAnteil = -1;
+        setzeSchattenFuerKarte(false);
         // Zurück zum Laufen: Kamera wieder hinter die Figur.
         camera.up.set(0, 1, 0);
         camera.near = 0.08;
