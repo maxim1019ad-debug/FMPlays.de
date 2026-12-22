@@ -1,6 +1,6 @@
 // Reine Rechen-Helfer fuer die Panels Bau, Armee und Aufgaben (ohne DOM).
 // Nutzt dieselben Kosten- und Zeitregeln wie core/ und uiModel.ts.
-import type {CityState, GameEvent, GameState, UnitType} from '../core/types';
+import type {CityState, GameState, UnitType} from '../core/types';
 import {UNIT_DEFS, UNIT_TYPES, totalUnits} from '../core/balance';
 import {cityUpgradeOffer, unitBuildOffers, type CityUpgradeOffer, type UnitBuildOffer} from './uiModel';
 
@@ -47,16 +47,6 @@ export interface ArmeeStadtAnzeige {
 export interface ArmeeLage {
   staedte: ArmeeStadtAnzeige[];
   gesamt: number;
-}
-
-export interface AufgabeAnzeige {
-  id: string;
-  titel: string;
-  beschreibung: string;
-  fortschritt: number;
-  ziel: number;
-  fortschrittText: string;
-  erfuellt: boolean;
 }
 
 /** Eigene Staedte: Hauptstadt zuerst, danach nach Name. */
@@ -142,84 +132,4 @@ export function armeLage(state: GameState, nationId: string): ArmeeLage {
   return {staedte, gesamt};
 }
 
-/** Zaehlt Friedensschluesse der eigenen Nation (ohne abgelehnte Angebote). */
-function friedensschluesse(state: GameState, nationId: string): number {
-  const partner = new Set<string>();
-  for (const ereignis of state.events as GameEvent[]) {
-    if (ereignis.type !== 'peace') continue;
-    if (!ereignis.text.includes('schließen Frieden')) continue;
-    if (ereignis.actorId === nationId && ereignis.targetId && ereignis.targetId !== nationId) {
-      partner.add(ereignis.targetId);
-    } else if (ereignis.targetId === nationId && ereignis.actorId && ereignis.actorId !== nationId) {
-      partner.add(ereignis.actorId);
-    }
-  }
-  return partner.size;
-}
 
-/** Aufgaben, die sich direkt aus dem Spielstand ergeben (nur Anzeige, keine Belohnung). */
-export function aufgabenLage(state: GameState, nationId: string): AufgabeAnzeige[] {
-  const nation = state.nations[nationId];
-  const eigene = eigeneStaedte(state, nationId);
-
-  const ausgebaut = eigene.filter((city) => city.level >= 2).length;
-  const staedteZiel = 3;
-
-  const frieden = friedensschluesse(state, nationId);
-  const friedenZiel = 2;
-
-  const kriegGewonnen =
-    state.winnerId === nationId ||
-    state.events.some(
-      (ereignis) => ereignis.type === 'annex' && ereignis.actorId === nationId && ereignis.targetId !== nationId,
-    );
-
-  const truppen = eigene.reduce((sum, city) => sum + totalUnits(city.units), 0);
-  const truppenZiel = 40;
-
-  const forschung = nation ? nation.technologies.length : 0;
-
-  const eintraege: {id: string; titel: string; beschreibung: string; fortschritt: number; ziel: number}[] = [
-    {
-      id: 'staedte',
-      titel: '3 Städte ausbauen',
-      beschreibung: 'Bringe 3 eigene Städte auf mindestens Stufe 2.',
-      fortschritt: Math.min(ausgebaut, staedteZiel),
-      ziel: staedteZiel,
-    },
-    {
-      id: 'frieden',
-      titel: 'Frieden mit 2 Ländern schließen',
-      beschreibung: 'Schließe mit 2 Ländern einen Friedensvertrag.',
-      fortschritt: Math.min(frieden, friedenZiel),
-      ziel: friedenZiel,
-    },
-    {
-      id: 'krieg',
-      titel: 'Krieg gewinnen',
-      beschreibung: 'Beherrsche Europa oder annexiere ein gegnerisches Land.',
-      fortschritt: kriegGewonnen ? 1 : 0,
-      ziel: 1,
-    },
-    {
-      id: 'armee',
-      titel: 'Armee auf 40 Einheiten ausbauen',
-      beschreibung: 'Stationiere insgesamt 40 Einheiten in deinen Städten.',
-      fortschritt: Math.min(truppen, truppenZiel),
-      ziel: truppenZiel,
-    },
-    {
-      id: 'forschung',
-      titel: 'Eine Technologie erforschen',
-      beschreibung: 'Schließe eine Forschung ab.',
-      fortschritt: Math.min(forschung, 1),
-      ziel: 1,
-    },
-  ];
-
-  return eintraege.map((eintrag) => ({
-    ...eintrag,
-    fortschrittText: `${eintrag.fortschritt}/${eintrag.ziel}`,
-    erfuellt: eintrag.fortschritt >= eintrag.ziel,
-  }));
-}

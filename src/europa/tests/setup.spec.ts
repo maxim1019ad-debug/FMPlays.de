@@ -8,11 +8,13 @@ import {
 } from '../core/balance';
 import {createGame, deserializeGame, serializeGame, stepTick} from '../core/state';
 import {
+  COASTAL_CITIES,
   HUMAN_PLAYER_ID,
   LANDLOCKED_COUNTRIES,
   buildCityGraph,
   buildGameSetup,
   countCityGraphComponents,
+  harborCitiesForCountry,
   sortedCountryCities,
 } from '../game/setup';
 import {EUROPA_MAP} from '../lib/mapData';
@@ -88,24 +90,61 @@ describe('Spielkonfiguration (buildGameSetup)', () => {
     }
   });
 
-  it('Häfen nur an Küste und Flughäfen nur in den größten Städten', () => {
+  it('Häfen nur an Küstenstädten und Flughäfen nur in den größten Städten', () => {
     const setup = buildGameSetup('DE');
     for (const country of setup.countries) {
+      const harborIds = harborCitiesForCountry(EUROPA_MAP, country.id);
       country.cities.forEach((city, index) => {
         if (LANDLOCKED_COUNTRIES.has(country.id)) {
           expect(city.harbor, `${country.name}: ${city.name}`).toBe(false);
-        } else {
-          expect(city.harbor, `${country.name}: ${city.name}`).toBe(index < 3);
         }
+        if (city.harbor) {
+          expect(harborIds.has(city.id), `${country.name}: ${city.name}`).toBe(true);
+          expect(COASTAL_CITIES[country.id] ?? [], `${country.name}: ${city.name}`).toContain(city.id);
+        }
+        expect(city.harbor, `${country.name}: ${city.name}`).toBe(harborIds.has(city.id));
         expect(city.airport, `${country.name}: ${city.name}`).toBe(index < 2);
         expect(city.neighbors).toEqual(graph[city.id]);
       });
     }
-    // Beispiele: Deutschland (Küste) hat Häfen, Österreich (Binnenland) nicht.
+    // Beispiele: Deutschland hat nur Hamburg als Hafen, Berlin und Österreich nicht.
     const germany = setup.countries.find((c) => c.id === 'DE');
     const austria = setup.countries.find((c) => c.id === 'AT');
-    expect(germany?.cities.filter((c) => c.harbor).length).toBe(3);
+    expect(germany?.cities.filter((c) => c.harbor).map((c) => c.name)).toEqual(['Hamburg']);
+    expect(germany?.cities.find((c) => c.id === 'c51')?.harbor).toBe(false);
     expect(austria?.cities.every((c) => !c.harbor)).toBe(true);
+  });
+
+  it('Küstenliste deckt Nordsee, Ostsee, Mittelmeer, Atlantik und Schwarzes Meer ab und enthält kein Binnenland', () => {
+    const setup = buildGameSetup('DE');
+    const harborNames = (countryId: string) =>
+      (setup.countries.find((c) => c.id === countryId)?.cities ?? [])
+        .filter((c) => c.harbor)
+        .map((c) => c.name);
+    // Nordsee
+    expect(harborNames('DE')).toContain('Hamburg');
+    expect(harborNames('NL')).toContain('Rotterdam');
+    // Ostsee
+    expect(harborNames('PL')).toContain('Gdańsk');
+    expect(harborNames('SE')).toContain('Stockholm');
+    // Mittelmeer
+    expect(harborNames('IT')).toContain('Naples');
+    expect(harborNames('GR')).toContain('Athens');
+    // Atlantik
+    expect(harborNames('PT')).toContain('Lisbon');
+    expect(harborNames('IE')).toContain('Dublin');
+    // Schwarzes Meer
+    expect(harborNames('RO')).toContain('Constanța');
+    expect(harborNames('BG')).toContain('Varna');
+    expect(harborNames('UA')).toContain('Odessa');
+    // Kein Binnenland in der Küstenliste, jede Küstenstadt existiert und gehört zum Land.
+    const cityById = new Map(EUROPA_MAP.cities.map((c) => [c.id, c]));
+    for (const [countryId, ids] of Object.entries(COASTAL_CITIES)) {
+      expect(LANDLOCKED_COUNTRIES.has(countryId), countryId).toBe(false);
+      for (const id of ids) {
+        expect(cityById.get(id)?.country, `${countryId}: ${id}`).toBe(countryId);
+      }
+    }
   });
 
   it('wirft bei unbekanntem Land einen Fehler', () => {

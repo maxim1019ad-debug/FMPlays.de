@@ -88,7 +88,13 @@ import {
   unitBuildOffers,
 } from './game/uiModel';
 import {baueStaedteAnzeige, laufweltLandId, startStadtFuerLaufwelt} from './game/laufweltModel';
-import {armeLage, aufgabenLage, bauLage, type BauauftragAnzeige} from './game/panelModel';
+import {armeLage, bauLage, type BauauftragAnzeige} from './game/panelModel';
+import {
+  aufgabenLage,
+  belohneErfuellteAufgaben,
+  merkeStadtAntippen,
+  type AufgabeAnzeige,
+} from './game/aufgaben';
 import {starteLaufwelt, type Laufwelt} from './world/index';
 import {landPaletteFarbe} from './world/welt';
 import {erstelleStaedte3d, type Staedte3d} from './world/staedte3d';
@@ -342,6 +348,8 @@ let zielCache = new Map<string, TruppenZiel>();
 /** Offenes schwebendes Panel (Diplomatie, Forschung, Bau, Armee, Aufgaben, Einstellungen, Chat, Rangliste). */
 type OverlayArt = 'diplomatie' | 'forschung' | 'bau' | 'armee' | 'aufgaben' | 'einstellungen' | 'chat' | 'rangliste';
 let overlay: OverlayArt | null = null;
+/** Im Aufgaben-Panel: Klappe "Weitere Ziele" offen (bleibt beim Neuzeichnen erhalten). */
+let aufgabenMehrOffen = false;
 /** Auf dem Startscreen gewähltes Land. */
 let startLandId = 'DE';
 /** Zuletzt in der Kopfzeile gezeigtes Land (für die Flagge). */
@@ -973,6 +981,7 @@ function aktualisiereNachKampf(): void {
 function doCommand(command: Command, okText: string): void {
   if (!state) return;
   const result = applyCommand(state, HUMAN_PLAYER_ID, command);
+  if (result.ok && humanNationId) belohneErfuellteAufgaben(state, humanNationId);
   panelMessage = result.ok ? {text: okText, ok: true} : {text: result.reason ?? 'Das geht gerade nicht.', ok: false};
   aktualisiereNachKampf();
   if (result.ok) {
@@ -999,6 +1008,14 @@ function selectCity(cityId: string | null): void {
   const vorherigeStadt = selectedCityId;
   selectedCityId = cityId;
   if (cityId && cityId !== vorherigeStadt) tonSpielen('stadt');
+  if (mode === 'game' && state && humanNationId && cityId) {
+    if (merkeStadtAntippen(state, humanNationId, cityId)) {
+      belohneErfuellteAufgaben(state, humanNationId);
+      persistState();
+      updateHud();
+      if (overlay) renderOverlay();
+    }
+  }
   panelMessage = null;
   if (mode === 'game') {
     highlightedCountry = cityId ? cityById.get(cityId)?.country ?? null : null;
@@ -1373,6 +1390,8 @@ function continueGame(): void {
   }
   nationColors = buildNationColors(Object.keys(state.nations), humanNationId);
   kiAnzeigen = kiAnzeigeJeLand(state);
+  // Bereits erfuellte Aufgaben aus dem geladenen Stand nachbuchen (nur einmal, steht im Ereignis).
+  belohneErfuellteAufgaben(state, humanNationId);
   paused = Boolean(spielendePruefen(state, humanNationId));
   panelMessage = null;
   truppenModus = null;
@@ -1613,7 +1632,10 @@ window.setInterval(() => {
   const tickVorher = state.tick;
   const letztesEreignisVorher = state.events[state.events.length - 1];
   stepTick(state);
-  if (humanNationId) echteKiTickInfo(state, humanNationId);
+  if (humanNationId) {
+    belohneErfuellteAufgaben(state, humanNationId);
+    echteKiTickInfo(state, humanNationId);
+  }
   // Auch bei voller Ereignisliste (alte Eintraege fallen vorne heraus) nur die neuen Ereignisse ansehen.
   const neueEreignisse = neueEreignisseSeit(state.events, letztesEreignisVorher);
   for (const ton of tonFuerEreignisse(neueEreignisse, humanNationId)) tonSpielen(ton);
@@ -2269,31 +2291,58 @@ function renderArmee(): void {
   }
 }
 
+function aufgabeZeile(aufgabe: AufgabeAnzeige): HTMLElement {
+  const row = el('div', `ek-task${aufgabe.erfuellt ? ' ek-task--done' : ''}`, `ek-aufgabe-${aufgabe.id}`);
+  const check = el('span', 'ek-task-check', `ek-aufgabe-check-${aufgabe.id}`);
+  check.textContent = aufgabe.erfuellt ? '✓' : '○';
+  check.setAttribute('aria-label', aufgabe.erfuellt ? 'Erfüllt' : 'Offen');
+  const body = el('div', 'ek-task-body');
+  const head = el('div', 'ek-task-head');
+  const titel = el('strong', 'ek-task-title');
+  titel.textContent = aufgabe.titel;
+  const fortschritt = el('span', 'ek-task-progress', `ek-aufgabe-progress-${aufgabe.id}`);
+  fortschritt.textContent = aufgabe.erfuellt ? `Erfüllt · ${aufgabe.fortschrittText}` : aufgabe.fortschrittText;
+  head.append(titel, fortschritt);
+  const desc = el('p', 'ek-task-desc');
+  desc.textContent = aufgabe.beschreibung;
+  const belohnung = el('p', `ek-task-reward${aufgabe.belohnt ? ' ek-task-reward--done' : ''}`, `ek-aufgabe-reward-${aufgabe.id}`);
+  belohnung.textContent = aufgabe.belohnt
+    ? `Belohnung erhalten: ${aufgabe.belohnungText}`
+    : `Belohnung: ${aufgabe.belohnungText}`;
+  body.append(head, desc, belohnung);
+  row.append(check, body);
+  return row;
+}
+
 function renderAufgaben(): void {
   aufgabenBody.replaceChildren();
   const gameState = state;
   const nation = playerNation();
   if (!gameState || !nation || !humanNationId) return;
+  const lage = aufgabenLage(gameState, nation.id);
+  const starter = lage.length > 0 && lage[0].starter;
   const kopf = el('p', 'ek-sheet-note', 'ek-aufgaben-hint');
-  kopf.textContent = 'Diese Ziele ergeben sich aus deinem Spielstand. Erfüllte Ziele bekommen ein Häkchen.';
+  kopf.textContent = starter
+    ? 'Erste Schritte: Tippe auf eine eigene Stadt und folge den drei Zielen. Danach geht es mit der normalen Aufgabenliste weiter.'
+    : 'Diese Ziele ergeben sich aus deinem Spielstand. Erfüllte Ziele geben eine kleine Belohnung und stehen im Spielbericht.';
   aufgabenBody.appendChild(kopf);
-  for (const aufgabe of aufgabenLage(gameState, nation.id)) {
-    const row = el('div', `ek-task${aufgabe.erfuellt ? ' ek-task--done' : ''}`, `ek-aufgabe-${aufgabe.id}`);
-    const check = el('span', 'ek-task-check', `ek-aufgabe-check-${aufgabe.id}`);
-    check.textContent = aufgabe.erfuellt ? '✓' : '○';
-    check.setAttribute('aria-label', aufgabe.erfuellt ? 'Erfüllt' : 'Offen');
-    const body = el('div', 'ek-task-body');
-    const head = el('div', 'ek-task-head');
-    const titel = el('strong', 'ek-task-title');
-    titel.textContent = aufgabe.titel;
-    const fortschritt = el('span', 'ek-task-progress', `ek-aufgabe-progress-${aufgabe.id}`);
-    fortschritt.textContent = aufgabe.erfuellt ? `Erfüllt · ${aufgabe.fortschrittText}` : aufgabe.fortschrittText;
-    head.append(titel, fortschritt);
-    const desc = el('p', 'ek-task-desc');
-    desc.textContent = aufgabe.beschreibung;
-    body.append(head, desc);
-    row.append(check, body);
-    aufgabenBody.appendChild(row);
+  // Aktuelle (offene) Ziele oben, danach erledigte; nur die ersten 3 direkt sichtbar.
+  const sortiert = [...lage.filter((aufgabe) => !aufgabe.erfuellt), ...lage.filter((aufgabe) => aufgabe.erfuellt)];
+  const oben = sortiert.slice(0, 3);
+  const rest = sortiert.slice(3);
+  for (const aufgabe of oben) aufgabenBody.appendChild(aufgabeZeile(aufgabe));
+  if (rest.length > 0) {
+    const details = el('details', 'ek-task-more', 'ek-aufgaben-more');
+    details.open = aufgabenMehrOffen;
+    details.addEventListener('toggle', () => {
+      aufgabenMehrOffen = details.open;
+    });
+    const summary = el('summary', 'ek-task-more-summary', 'ek-aufgaben-more-summary');
+    const erledigt = rest.filter((aufgabe) => aufgabe.erfuellt).length;
+    summary.textContent = `Weitere Ziele (${rest.length}${erledigt > 0 ? `, davon ${erledigt} erledigt` : ''})`;
+    details.appendChild(summary);
+    for (const aufgabe of rest) details.appendChild(aufgabeZeile(aufgabe));
+    aufgabenBody.appendChild(details);
   }
 }
 
