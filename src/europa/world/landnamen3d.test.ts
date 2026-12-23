@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {EUROPA_MAP} from '../lib/mapData.ts';
 import {parsePath} from '../lib/geo.ts';
-import {LANDNAME_ATLAS, LANDNAME_KLEIN_MIN_HOEHE, landnamePlatz, landnamenPlaetze} from './landnamen3d.ts';
+import {LANDNAME_ATLAS, LANDNAME_KLEIN_MIN_HOEHE, LANDNAME_MAX_HOEHE, landnamePlatz, landnamenPlaetze} from './landnamen3d.ts';
 import {WELT_SKALA, weltMasse} from './welt.ts';
 
 const laender = EUROPA_MAP.countries.map((l) => ({id: l.id, name: l.name, pfad: l.path}));
@@ -28,18 +28,19 @@ test('Ländernamen v5.0: Namen sind groß, gebogen und liegen im Land', () => {
   const platzDE = landnamePlatz(laender.find((l) => l.id === 'DE')!, 0);
   assert.ok(platzDE);
   assert.equal(platzDE.text, 'DEUTSCHLAND');
-  assert.ok(platzDE.hoeheBuchstabe >= 6, `DE nur ${platzDE.hoeheBuchstabe} m hoch`);
-  assert.ok(platzDE.bogen > 4, `DE Bogen nur ${platzDE.bogen}`);
-  assert.ok(platzDE.breite > 100);
+  // v5.7: dichter Maßstab (6 m je Breitengrad) – die Namen sind kleiner, aber weiter groß und gebogen.
+  assert.ok(platzDE.hoeheBuchstabe >= 2.5, `DE nur ${platzDE.hoeheBuchstabe} m hoch`);
+  assert.ok(platzDE.bogen > 1.5, `DE Bogen nur ${platzDE.bogen}`);
+  assert.ok(platzDE.breite > 30);
   // Leserichtung ist entweder West->Ost oder Süd->Nord, nie schräg.
   for (const r of [platzDE.richtung, landnamePlatz(laender.find((l) => l.id === 'NO')!, 1)!.richtung]) {
     assert.ok((r.x === 1 && r.z === 0) || (r.x === 0 && r.z === -1));
   }
   const platzNO = landnamePlatz(laender.find((l) => l.id === 'NO')!, 1);
-  assert.ok(platzNO && platzNO.hoeheBuchstabe >= 4);
+  assert.ok(platzNO && platzNO.hoeheBuchstabe >= 1.5);
 
   for (const p of landnamenPlaetze(laender)) {
-    assert.ok(p.hoeheBuchstabe >= LANDNAME_KLEIN_MIN_HOEHE && p.hoeheBuchstabe <= 16.5, `${p.id}: Höhe ${p.hoeheBuchstabe}`);
+    assert.ok(p.hoeheBuchstabe >= LANDNAME_KLEIN_MIN_HOEHE && p.hoeheBuchstabe <= LANDNAME_MAX_HOEHE, `${p.id}: Höhe ${p.hoeheBuchstabe}`);
     assert.ok(p.text.length >= 3, `${p.id}: ${p.text}`);
     assert.ok(Math.abs(p.cx) <= halbBreite && Math.abs(p.cz) <= halbTiefe, `${p.id}: außerhalb der Karte`);
     assert.ok(p.breite > 0 && p.hoehe > 0);

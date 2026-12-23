@@ -1,8 +1,10 @@
 // Schnittstelle der 3D-Laufwelt von "Europa-Krone" für die Seite /europa.
 // Die Seite ruft starteLaufwelt() auf und arbeitet danach nur mit dem zurückgegebenen Laufwelt-Objekt.
-// v5.6: Kamera höher und weiter weg (7,2 m / 6,8 m, 32° Neigung), Figur 25 % links und
-// 10 % unten im Bild, hellblauer Himmel, Küsten ohne Sandrand, keine winzigen Insel-Reste.
-// v5.5: flache Länderfarben, schmale Grenzen, kräftiges Wasser, Wasser begehbar, Rapier.
+// v5.7: dichte Welt (6 m je Breitengrad), Städte als weiße Ovale mit dunklem Namensschild
+// ohne 3D-Gebäude, gekörnter Pastellboden, dicke schwarze Grenzlinien flach auf dem Boden,
+// flaches hellblaues Wasser ohne hohe Küstenwände, Blockfigur mit Kleidung, flache Kamera
+// mit Horizont bei rund 39 % von oben und weißen Wolken am Horizont.
+// v5.5: flache Länderfarben, Wasser begehbar, Rapier.
 import * as THREE from 'three';
 import {EUROPA_MAP} from '../lib/mapData';
 import {Avatar, FIGUR_SICHTBAR_HOEHE} from './avatar';
@@ -13,6 +15,7 @@ import {
 } from './bewegung';
 import {
   KAMERA_LERP,
+  KAMERA_START_YAW,
   begrenzeKameraPosition,
   bildVersatzPixel,
   dreheKamera,
@@ -28,7 +31,7 @@ import {
 } from './kamera';
 import {BAEUME_MOBIL, BAEUME_PC, verteileBaeume} from './baeume';
 import {baueBrett, type BrettLand} from './brett';
-import {DEKO_HAEUSER_MOBIL, DEKO_HAEUSER_PC, verteileDecoHaeuser, type DecoHausStandort} from './deko';
+import {type DecoHausStandort} from './deko';
 import {KARTE_FOV, KARTE_ZOOM_MIN, begrenzeKartenMitte, begrenzeKartenZoom, kartenKameraHoehe, kartenSichtGroesse} from './kartenansicht';
 import {landUnterBildschirm} from './landtreffer';
 import {parsePath} from '../lib/geo';
@@ -151,8 +154,8 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-/** Kantenlänge der Wasser-Kachel auf dem Meer (Meter, v5.5: feine Wellenstruktur). */
-const MEER_KACHEL_M = 18;
+/** Kantenlänge der Wasser-Kachel auf dem Meer (Meter, v5.7: sichtbare Wellenstruktur). */
+const MEER_KACHEL_M = 12;
 /** Kantenlänge der Binnenwasser-Kachel (Meter, passend zu gewaesser.ts). */
 
 /** Kräftige blaue Wassertextur (256 px) mit feiner, nahtloser Wellenstruktur für das Meer. */
@@ -196,7 +199,7 @@ function erstelleWasserTextur(): THREE.CanvasTexture {
     }
     // Kurze helle Wellenkämme.
     ctx.globalAlpha = 1;
-    ctx.fillStyle = 'rgba(190, 226, 250, 0.7)';
+    ctx.fillStyle = 'rgba(232, 247, 255, 0.85)';
     for (let i = 0; i < 70; i++) {
       const x = rnd() * 256;
       const y = rnd() * 256;
@@ -209,6 +212,57 @@ function erstelleWasserTextur(): THREE.CanvasTexture {
           ctx.fillRect(px, py, w, 1.4);
         }
       }
+    }
+  }
+  const textur = new THREE.CanvasTexture(canvas);
+  textur.wrapS = THREE.RepeatWrapping;
+  textur.wrapT = THREE.RepeatWrapping;
+  textur.colorSpace = THREE.SRGBColorSpace;
+  textur.anisotropy = 4;
+  return textur;
+}
+
+/** v5.7: Feine Körnung/Flecken (wie Schnee/Sand) als helle Textur über der Landesfarbe. */
+function erstelleBodenTextur(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, 256, 256);
+    let saat = 8128;
+    const rnd = (): number => {
+      saat = (saat * 1664525 + 1013904223) >>> 0;
+      return saat / 4294967296;
+    };
+    // Große, weiche helle und dunkle Flecken (nahtlos über den Rand).
+    const kacheln = [-256, 0, 256];
+    for (let i = 0; i < 70; i++) {
+      const cx = rnd() * 256;
+      const cy = rnd() * 256;
+      const r = 6 + rnd() * 18;
+      const hell = i % 2 === 0;
+      for (const ox of kacheln) {
+        for (const oy of kacheln) {
+          const px = cx + ox;
+          const py = cy + oy;
+          if (px < -r || px > 256 + r || py < -r || py > 256 + r) continue;
+          const g = ctx.createRadialGradient(px, py, 0, px, py, r);
+          g.addColorStop(0, hell ? 'rgba(255,255,255,0.22)' : 'rgba(70,80,95,0.10)');
+          g.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.fillStyle = g;
+          ctx.fillRect(px - r, py - r, r * 2, r * 2);
+        }
+      }
+    }
+    // Feine Körnung: viele kleine helle und dunkle Punkte.
+    for (let i = 0; i < 5200; i++) {
+      const x = rnd() * 256;
+      const y = rnd() * 256;
+      const hell = i % 2 === 0;
+      ctx.fillStyle = hell ? 'rgba(255,255,255,0.35)' : 'rgba(60,70,85,0.13)';
+      ctx.fillRect(x, y, 1 + rnd() * 1.4, 1 + rnd() * 1.4);
     }
   }
   const textur = new THREE.CanvasTexture(canvas);
@@ -572,7 +626,26 @@ function baueHimmelskuppel(): {mesh: THREE.Mesh; setzeFarben(zenit: string, hori
       uHorizont: {value: new THREE.Color(KARTEN_LICHT.horizontFarbe)},
     },
     vertexShader: 'varying vec3 vRichtung; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vRichtung = w.xyz - cameraPosition; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: 'uniform vec3 uZenit; uniform vec3 uHorizont; varying vec3 vRichtung; void main() { float h = clamp(normalize(vRichtung).y, 0.0, 1.0); float f = pow(h, 0.55); gl_FragColor = vec4(mix(uHorizont, uZenit, f), 1.0); #include <tonemapping_fragment>\n#include <colorspace_fragment>\n}',
+    // v5.7: weiche weiße Wolken am Horizont (nur Farbverlauf + Wolkenband im Shader).
+    fragmentShader: [
+      'uniform vec3 uZenit; uniform vec3 uHorizont; varying vec3 vRichtung;',
+      'void main() {',
+      '  vec3 d = normalize(vRichtung);',
+      '  float h = clamp(d.y, 0.0, 1.0);',
+      '  float f = pow(h, 0.55);',
+      '  vec3 farbe = mix(uHorizont, uZenit, f);',
+      '  float az = atan(d.z, d.x);',
+      '  float band = smoothstep(0.012, 0.055, h) * (1.0 - smoothstep(0.07, 0.2, h));',
+      '  float w1 = sin(az * 5.0 + sin(az * 3.0 + 1.3) * 2.0 + h * 34.0);',
+      '  float w2 = sin(az * 11.0 + sin(az * 4.0 + 0.4) * 1.5 - h * 46.0);',
+      '  float w3 = sin(az * 19.0 + h * 70.0);',
+      '  float wolke = smoothstep(0.2, 0.85, 0.5 * w1 + 0.3 * w2 + 0.2 * w3 + 0.3);',
+      '  farbe = mix(farbe, vec3(1.0), band * wolke * 0.85);',
+      '  gl_FragColor = vec4(farbe, 1.0);',
+      '  #include <tonemapping_fragment>',
+      '  #include <colorspace_fragment>',
+      '}',
+    ].join('\n'),
     side: THREE.BackSide,
     depthWrite: false,
     depthTest: false,
@@ -744,10 +817,10 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   // --- Szene, Himmel, Nebel (v4.4: Kuppel mit Farbverlauf, Dunst am Horizont) -------
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(KARTEN_LICHT.horizontFarbe);
-  // v5.6: hellblauer Himmel, schwacher Dunst erst in der Ferne (kaum verfärbt, nicht beige).
-  scene.fog = new THREE.Fog(0xbfe0f7, 170, 420);
+  // v5.7: hellblauer Himmel, Dunst erst in der Ferne (dichte Welt: 70 bis 360 m).
+  scene.fog = new THREE.Fog(0xbfe0f7, 70, 360);
 
-  const camera = new THREE.PerspectiveCamera(standardFov(w, h), w / h, 0.08, 400);
+  const camera = new THREE.PerspectiveCamera(standardFov(w, h), w / h, 0.08, 600);
 
   // v5.0: Warmes Licht mit weichen Schatten (PCFSoft, 1024 auf dem Handy, 2048 am PC).
   // v5.6: neutrales Himmelslicht von unten (kein beiger Boden-Schein).
@@ -833,8 +906,8 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   const wasserMat = new THREE.MeshLambertMaterial({
     color: 0xffffff,
     map: wasserTextur,
-    emissive: new THREE.Color('#0b3f7a'),
-    emissiveIntensity: 0.35,
+    emissive: new THREE.Color('#1c66ad'),
+    emissiveIntensity: 0.3,
   });
   const wasser = new THREE.Mesh(wasserGeo, wasserMat);
   wasser.rotation.x = -Math.PI / 2;
@@ -864,12 +937,16 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   const plattformGruppe = new THREE.Group();
   plattformGruppe.name = 'landbrett';
   const plattformMaterialien: THREE.Material[] = [];
-  const plattformGeos: THREE.BufferGeometry[] = [brett.oben, brett.seiten, brett.kante, brett.grenzen];
-  const brettObenMat = new THREE.MeshLambertMaterial({vertexColors: true});
+  const plattformGeos: THREE.BufferGeometry[] = [brett.oben, brett.seiten, brett.kante, brett.grenzen, brett.kueste];
+  // v5.7: feine Körnung über der Pastell-Landesfarbe (wie Schnee/Sand).
+  const bodenTextur = erstelleBodenTextur();
+  const brettObenMat = new THREE.MeshLambertMaterial({vertexColors: true, map: bodenTextur});
   const brettSeitenMat = new THREE.MeshLambertMaterial({vertexColors: true});
   const brettKanteMat = new THREE.MeshBasicMaterial({vertexColors: true});
-  const brettGrenzenMat = new THREE.MeshBasicMaterial({color: '#16202c'});
-  plattformMaterialien.push(brettObenMat, brettSeitenMat, brettKanteMat, brettGrenzenMat);
+  // v5.7: dicke schwarze Filzstift-Linie flach auf dem Boden.
+  const brettGrenzenMat = new THREE.MeshBasicMaterial({color: '#0a0e13', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2});
+  const brettKuesteMat = new THREE.MeshBasicMaterial({color: '#9fdcf8', polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1});
+  plattformMaterialien.push(brettObenMat, brettSeitenMat, brettKanteMat, brettGrenzenMat, brettKuesteMat);
   const brettObenMesh = new THREE.Mesh(brett.oben, brettObenMat);
   brettObenMesh.renderOrder = -1;
   brettObenMesh.receiveShadow = true;
@@ -878,10 +955,14 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   const brettKantenMesh = new THREE.Mesh(brett.kante, brettKanteMat);
   brettKantenMesh.renderOrder = 0;
   brettKantenMesh.userData.keinSchatten = true;
+  // v5.7: helleres Flachwasser direkt an der Küste (Band unter der Landesfläche, über dem Meer).
+  const brettKuesteMesh = new THREE.Mesh(brett.kueste, brettKuesteMat);
+  brettKuesteMesh.renderOrder = -2;
+  brettKuesteMesh.userData.keinSchatten = true;
   const brettGrenzenMesh = new THREE.Mesh(brett.grenzen, brettGrenzenMat);
   brettGrenzenMesh.renderOrder = 0;
   brettGrenzenMesh.userData.keinSchatten = true;
-  plattformGruppe.add(brettObenMesh, brettSeitenMesh, brettKantenMesh, brettGrenzenMesh);
+  plattformGruppe.add(brettObenMesh, brettSeitenMesh, brettKantenMesh, brettKuesteMesh, brettGrenzenMesh);
   scene.add(plattformGruppe);
 
   // v5.0/v5.2: Große, gebogene Ländernamen als eigene scharfe Ebene über dem Boden,
@@ -900,11 +981,11 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   const gewaesser = baueGewaesserNetz(landPruefer);
   const gewaesserMat = new THREE.MeshPhongMaterial({
     map: gewaesserTextur,
-    color: 0xf4fcff,
+    color: 0x9fd8f5,
     specular: 0xc4ebff,
-    shininess: 80,
-    emissive: new THREE.Color('#0f4a7d'),
-    emissiveIntensity: 0.5,
+    shininess: 60,
+    emissive: new THREE.Color('#1c66ad'),
+    emissiveIntensity: 0.25,
     polygonOffset: true,
     polygonOffsetFactor: -2,
     polygonOffsetUnits: -2,
@@ -958,12 +1039,12 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
     : startPunktFuerLand(landId);
   const startWelt = lonLatZuWelt(start.lon, start.lat);
   // Die Figur startet etwas südlich der Stadtmitte, damit sie nicht in den Häusern steht.
-  const startFrei = findeStartAufLand(landPruefer, startWelt.x, startWelt.z + 3.9);
+  const startFrei = findeStartAufLand(landPruefer, startWelt.x, startWelt.z + 1.6);
   scene.add(avatar.gruppe);
 
-  // v5.5: Wasser ist begehbar. Auf dem Meer steht die Figur auf der Wasserfläche,
-  // auf dem Land auf der Plattform (Y = 0).
-  const WASSER_STAND_Y = WASSER_HOEHE + 0.05;
+  // v5.7: Wasser ist begehbar und liegt fast auf Bodenhöhe. Auf dem Meer steht die Figur
+  // knapp über der Wasserfläche, auf dem Land auf der Plattform (Y = 0).
+  const WASSER_STAND_Y = WASSER_HOEHE + 0.06;
   const standHoeheFuer = (x: number, z: number): number => (landPruefer(x, z) ? 0 : WASSER_STAND_Y);
   let standHoehe = standHoeheFuer(startFrei.x, startFrei.z);
 
@@ -984,21 +1065,8 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   kontaktKreis.userData.keinSchatten = true;
   scene.add(kontaktKreis);
 
-  // --- Deko: kleine Häuser auf dem Land und weiche dunkle Schattenkreise ----------
-  // Häuser nur auf begehbarem Land, nicht im Wasser, nicht in Städten; Schattenkreise unter
-  // Bäumen und Häusern als EIN InstancedMesh (keine Schattenkarte).
-  const dekoStandorte = verteileDecoHaeuser({
-    anzahl: mobil ? DEKO_HAEUSER_MOBIL : DEKO_HAEUSER_PC,
-    staedte: EUROPA_MAP.cities.map((c) => {
-      const p = lonLatZuWelt(c.lon, c.lat);
-      return {x: p.x, z: p.z, r: Math.min(7, 2.2 + Math.sqrt(Math.max(0, c.pop ?? 0)) * 0.06)};
-    }),
-    istLand: landPruefer,
-    halbBreite: masse.halbBreite,
-    halbTiefe: masse.halbTiefe,
-    rng: mulberry32(20261225),
-  });
-  const deko = baueDeko(dekoStandorte, baeume.punkte, kontaktTextur);
+  // --- Deko: v5.7 keine 3D-Häuser mehr (keine braunen Klötze), nur weiche Schattenkreise unter Bäumen ---
+  const deko = baueDeko([], baeume.punkte, kontaktTextur);
   scene.add(deko.gruppe);
 
   // --- Hindernisse für Kamera und Physik: Berge/Hügel (fest) und Häuser/Türme (aus staedte3d) ---
@@ -1020,7 +1088,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
 
   // --- Kamera-Zustand -------------------------------------------------------
   const kameraZustand: KameraZustand = {
-    yaw: 0,
+    yaw: KAMERA_START_YAW,
     neigung: standardNeigung(w, h, mobil),
     abstand: standardAbstand(w, h, mobil),
     schulter: true,
@@ -1068,7 +1136,11 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   const setzeGroesse = (): void => {
     const neu = groesse();
     const fov = ansichtKarte ? KARTE_FOV : standardFov(neu.w, neu.h);
-    if (neu.w === w && neu.h === h && Math.abs(camera.aspect - neu.w / neu.h) < 1e-6 && Math.abs(camera.fov - fov) < 1e-6) return;
+    if (neu.w === w && neu.h === h && Math.abs(camera.aspect - neu.w / neu.h) < 1e-6 && Math.abs(camera.fov - fov) < 1e-6) {
+      // v5.7: Auch beim ersten Aufruf den Bildversatz (Figur links unten) setzen.
+      setzeBildVersatz();
+      return;
+    }
     w = neu.w;
     h = neu.h;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
@@ -1262,6 +1334,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       physik.entferne();
       for (const g of plattformGeos) g.dispose();
       for (const m of plattformMaterialien) m.dispose();
+      bodenTextur.dispose();
       landnamen?.entsorgen();
       gewaesser.geo.dispose();
       gewaesserMat.dispose();
@@ -1318,7 +1391,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
     },
 
     fokus(): void {
-      kameraZustand.yaw = 0;
+      kameraZustand.yaw = KAMERA_START_YAW;
       kameraZustand.neigung = standardNeigung(w, h, mobil);
       kameraZustand.abstand = standardAbstand(w, h, mobil);
       nutzerNeigung = false;
@@ -1417,7 +1490,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
         // Zurück zum Laufen: Kamera wieder hinter die Figur.
         camera.up.set(0, 1, 0);
         camera.near = 0.08;
-        camera.far = 400;
+        camera.far = 600;
         camera.fov = standardFov(w, h);
         setzeBildVersatz();
         camera.updateProjectionMatrix();

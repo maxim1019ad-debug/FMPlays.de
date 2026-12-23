@@ -3,7 +3,6 @@
 import * as THREE from 'three';
 import {EUROPA_MAP, EUROPA_MAP_VIEW} from '../lib/mapData';
 import type {MapView} from '../lib/geo';
-import {stadtHoehe} from './staedteBau';
 import {WELT_SKALA} from './welt';
 
 /** Anzeige-Daten einer Stadt in der 3D-Welt (Schnittstelle zum Welt-Chat). */
@@ -32,9 +31,9 @@ export interface StadtAnzeige {
  */
 export const METER_JE_KARTENEINHEIT = WELT_SKALA;
 
-/** Scheibchen-Durchmesser in Metern: kleinste und größte Stadt. */
-export const SCHEIBCHEN_MIN_M = 1.5;
-export const SCHEIBCHEN_MAX_M = 4;
+/** v5.7: Scheibchen-Durchmesser in Metern (kleine weiße Ovale, 1,2 bis 1,8 m breit). */
+export const SCHEIBCHEN_MIN_M = 1.2;
+export const SCHEIBCHEN_MAX_M = 1.8;
 
 /** Höhe der Scheibchen über dem Boden (verhindert Flackern mit dem Boden). */
 export const SCHEIBCHEN_Y = 0.03;
@@ -52,8 +51,8 @@ export function stadtMitHaeusern(karteAktiv: boolean, abstand: number): boolean 
 
 /** Trefferfläche des Stadt-Labels: 22 px Radius = 44 px Durchmesser um den weißen Punkt. */
 export const TREFFER_RADIUS_PX = 22;
-/** Kleinste Ankerhöhe des Stadt-Labels über dem Boden (Meter). */
-export const LABEL_ANKER_MIN_HOEHE = 2.8;
+/** Ankerhöhe des Stadt-Labels über dem Boden (Meter, v5.7: schwebt direkt über der weißen Platte). */
+export const LABEL_ANKER_MIN_HOEHE = 2.1;
 
 // Schild-Seitenverhältnis passend zur Atlas-Zelle (112 x 48 px in staedteSchilder.ts).
 export const SCHILD_SEITENVERHAELTNIS = 112 / 48;
@@ -168,9 +167,9 @@ function pixelJeMeter(kamera: THREE.Camera, abstand: number, hoehe: number): num
   return f / Math.max(0.1, abstand);
 }
 
-/** Ankerhöhe eines Stadtschilds über dem Boden (Meter): über dem höchsten Bauteil. */
-export function staedteAnkerHoehe(stadt: StadtAnzeige): number {
-  return Math.max(LABEL_ANKER_MIN_HOEHE, stadtHoehe(stadt) + 0.7);
+/** Ankerhöhe eines Stadtschilds über dem Boden (Meter): v5.7 schwebt es direkt über der Platte. */
+export function staedteAnkerHoehe(_stadt: StadtAnzeige): number {
+  return Math.max(LABEL_ANKER_MIN_HOEHE, 0.7);
 }
 
 /**

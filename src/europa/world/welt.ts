@@ -4,8 +4,8 @@ import {EUROPA_MAP} from '../lib/mapData';
 import {parsePath} from '../lib/geo';
 import {getLandNeighbors} from '../data/adjacency';
 
-/** Meter pro Karten-Einheit (1 Einheit = 1 Breitengrad). */
-export const WELT_SKALA = 20;
+/** Meter pro Karten-Einheit (1 Einheit = 1 Breitengrad, v5.7: dichte Welt, rund 6 m). */
+export const WELT_SKALA = 6;
 
 /** Meter pro Breitengrad. */
 export const METER_PRO_GRAD = WELT_SKALA;
@@ -86,15 +86,15 @@ export function landFarbe(landId: string): string {
   return pruefeFarbe(land?.color, STANDARD_LANDFARBE);
 }
 
-/** Kräftige, flache Länderfarben für die 3D-Karte (Rot, Grün, Beige, Orange, Violett, Hellgrün). */
-export const LAND_PALETTE = ['#d9484f', '#46a35a', '#e7c877', '#e0893f', '#9a7bd6', '#b8d46a'] as const;
+/** v5.7: Pastellfarbene Länderfarben (Rot, Grün, Beige, Orange, Violett, Hellgrün). */
+export const LAND_PALETTE = ['#f2a6ab', '#9bd3a8', '#f0e0a8', '#f2be8e', '#c3b0ea', '#cfe5a8'] as const;
 
-/** Feste Farben für die Länder im Norden (Schweden, Norwegen, Finnland, Russland). */
+/** Feste Pastellfarben für die Länder im Norden (Schweden, Norwegen, Finnland, Russland). */
 const LAND_FESTFARBEN: Readonly<Record<string, string>> = {
-  SE: '#9a7bd6',
-  NO: '#e7c877',
-  FI: '#b8d46a',
-  RU: '#d9484f',
+  SE: '#bfb0ec',
+  NO: '#f0dfae',
+  FI: '#cbe7ab',
+  RU: '#f4a3a7',
 };
 
 let paletteCache: Map<string, string> | null = null;
@@ -165,8 +165,8 @@ export function startPunktFuerLand(landId: string): {lat: number; lon: number} {
   return {lat: (latMin + latMax) / 2, lon: (lonMin + lonMax) / 2};
 }
 
-export const WASSER_FARBE = '#2378c4';
-export const WASSER_STRUKTUR = '#5bb3f0';
+export const WASSER_FARBE = '#3f9fe6';
+export const WASSER_STRUKTUR = '#bfe8ff';
 
 export interface LandFlaeche {
   /** Grenzen in Karten-Einheiten (x = (lon - lonMin) * k, y = latMax - lat). */
@@ -206,8 +206,8 @@ export function kartenEinheitZuWelt(ex: number, ey: number): WeltPunkt {
   return {x: ex * WELT_SKALA - halbBreite, z: ey * WELT_SKALA - halbTiefe};
 }
 
-/** v5.6: Winzige Insel-Reste bleiben weg; nur Landstücke ab dieser Fläche (m²) kommen ins Spiel. */
-export const MIN_INSEL_FLAECHE_M2 = 40;
+/** v5.7: Winzige Insel-Reste bleiben weg (dichte Welt: Schwelle passt zum Maßstab 6 m). */
+export const MIN_INSEL_FLAECHE_M2 = 1.5;
 
 function ringFlaeche(ring: readonly {x: number; z: number}[]): number {
   let a = 0;

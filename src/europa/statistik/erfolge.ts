@@ -188,9 +188,9 @@ export const ERFOLGE: readonly ErfolgDefinition[] = [
   },
   {
     id: 'zehn-staedte',
-    titel: '10 Städte',
-    beschreibung: 'Halte mindestens 10 Städte.',
-    ziel: 10,
+    titel: '20 Städte',
+    beschreibung: 'Halte mindestens 20 Städte.',
+    ziel: 20,
     fortschritt: (state, nationId) => staedteAnzahl(state, nationId),
   },
   {

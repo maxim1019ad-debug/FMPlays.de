@@ -32,9 +32,9 @@ describe('Plattformen als dicke Klötze', () => {
     expect(SEITEN_FAKTOR).toBeGreaterThanOrEqual(0.65);
     expect(SEITEN_FAKTOR).toBeLessThanOrEqual(0.8);
     expect(FUSS_FAKTOR).toBeLessThan(SEITEN_FAKTOR);
-    // Der dunkle Fußstreifen liegt über der Wasserlinie und ist sichtbar.
-    expect(WASSER_HOEHE + FUSS_HOEHE).toBeGreaterThan(WASSER_HOEHE);
-    expect(WASSER_HOEHE + FUSS_HOEHE).toBeLessThan(0);
+    // v5.7: flache Küste – das Wasser steht nur knapp unter dem Land (keine hohen Klippen).
+    expect(WASSER_HOEHE).toBeLessThan(0);
+    expect(WASSER_HOEHE).toBeGreaterThanOrEqual(-0.2);
   });
 
   it('Farben: Oberseite hell, Seiten 20 bis 35 % dunkler, Fuß dunkler, Kante hell', () => {
@@ -50,7 +50,7 @@ describe('Plattformen als dicke Klötze', () => {
     expect(kante.r).toBeGreaterThan(oben.r);
   });
 
-  it('Oberseite liegt bei Y = 0, Unterkante bei -PLATTFORM_HOEHE, UV in 2-m-Schritten', () => {
+  it('Oberseite liegt bei Y = 0, flache Wand bis unter die Wasserlinie, UV in 2-m-Schritten', () => {
     const teile = bauePlattform(quadrat);
     if (!teile) throw new Error('Plattform fehlt');
     const obenPos = teile.oben.getAttribute('position');
@@ -65,7 +65,7 @@ describe('Plattformen als dicke Klötze', () => {
     // Normale der Oberseite zeigt nach oben.
     const nor = teile.oben.getAttribute('normal');
     for (let i = 0; i < nor.count; i++) expect(nor.getY(i)).toBeGreaterThan(0.99);
-    // Seitenwände reichen bis zur Unterkante (dicker Klotz, keine dünne Ebene).
+    // v5.7: Seitenwände reichen nur flach bis knapp unter die Wasserlinie.
     const seitenPos = teile.seiten.getAttribute('position');
     let minY = Infinity;
     let maxY = -Infinity;
@@ -74,8 +74,8 @@ describe('Plattformen als dicke Klötze', () => {
       maxY = Math.max(maxY, seitenPos.getY(i));
     }
     expect(maxY).toBe(0);
-    expect(minY).toBeLessThanOrEqual(-PLATTFORM_HOEHE + 0.8);
-    expect(minY - maxY).toBeLessThanOrEqual(-FUSS_HOEHE - 0.3);
+    expect(minY).toBeLessThanOrEqual(WASSER_HOEHE - 0.01);
+    expect(minY - maxY).toBeLessThanOrEqual(-0.1);
     // Physik-Fläche hat Dreiecke auf Y = 0.
     expect(teile.flaeche.indices.length).toBeGreaterThanOrEqual(6);
     for (let i = 1; i < teile.flaeche.vertices.length; i += 3) expect(teile.flaeche.vertices[i]).toBe(0);
@@ -100,7 +100,7 @@ describe('Plattformen als dicke Klötze', () => {
     const proben: {y: number; ton: number}[] = [];
     for (let i = 0; i < pos.count; i++) proben.push({y: pos.getY(i), ton: farb.getX(i)});
     const tief = proben.filter((p) => p.y < WASSER_HOEHE - 0.01);
-    const hoch = proben.filter((p) => p.y > WASSER_HOEHE + FUSS_HOEHE + 0.01);
+    const hoch = proben.filter((p) => p.y > WASSER_HOEHE + 0.01);
     expect(tief.length).toBeGreaterThan(0);
     expect(hoch.length).toBeGreaterThan(0);
     const mittelTief = tief.reduce((s, p) => s + p.ton, 0) / tief.length;

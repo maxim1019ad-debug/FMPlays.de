@@ -59,22 +59,23 @@ describe('Brett v5.5 (flache Länderfarben und schmale Grenzen)', () => {
     expect(kanteSoll.b).toBeGreaterThan(kanteSoll.r);
   });
 
-  it('v5.6: winzige Insel-Reste werden weggefiltert, der größte Ring eines Landes bleibt', () => {
-    expect(MIN_INSEL_FLAECHE_M2).toBeGreaterThanOrEqual(20);
+  it('v5.7: winzige Insel-Reste werden weggefiltert, der größte Ring eines Landes bleibt', () => {
+    expect(MIN_INSEL_FLAECHE_M2).toBeGreaterThanOrEqual(1);
+    expect(MIN_INSEL_FLAECHE_M2).toBeLessThanOrEqual(3);
     const quadrat = (cx: number, cz: number, kante: number) => [
       {x: cx - kante / 2, z: cz - kante / 2},
       {x: cx + kante / 2, z: cz - kante / 2},
       {x: cx + kante / 2, z: cz + kante / 2},
       {x: cx - kante / 2, z: cz + kante / 2},
     ];
-    const gross = quadrat(0, 0, 20); // 400 m²
-    const winzig = quadrat(40, 0, 2); // 4 m²
-    const mittel = quadrat(0, 40, 8); // 64 m²
+    const gross = quadrat(0, 0, 6); // 36 m²
+    const winzig = quadrat(40, 0, 1); // 1 m² (unter der Schwelle)
+    const mittel = quadrat(0, 40, 3); // 9 m²
     expect(filtereKleineRinge([gross, winzig, mittel])).toEqual([gross, mittel]);
     // Ein Zwergstaat mit nur einem winzigen Ring bleibt trotzdem erhalten.
     expect(filtereKleineRinge([winzig])).toEqual([winzig]);
     // Der größte Ring bleibt auch dann, wenn alle Ringe klein sind.
-    expect(filtereKleineRinge([winzig, quadrat(10, 10, 1)])).toEqual([winzig]);
+    expect(filtereKleineRinge([winzig, quadrat(10, 10, 0.5)])).toEqual([winzig]);
   });
 
   it('Landesfarbe ist die klare, flache Farbe selbst (ohne helle Tönung)', () => {

@@ -16,8 +16,8 @@ export const SEITEN_FAKTOR = 0.72;
 export const FUSS_FAKTOR = 0.42;
 /** Höhe des dunklen Streifens am Wandfuß in Metern. */
 export const FUSS_HOEHE = 0.22;
-/** Wasserstand in Metern (Plattformen ragen 0,75 m sichtbar aus dem Wasser). */
-export const WASSER_HOEHE = -0.75;
+/** v5.7: Wasserstand fast auf Bodenhöhe (flache Karte, nur 0,10 m unter dem Land, keine hohen Wände). */
+export const WASSER_HOEHE = -0.1;
 
 /** Ein Punkt in der XZ-Ebene (Meter). */
 export interface Punkt2 {
@@ -136,9 +136,10 @@ export function bauePlattform(ringEingabe: readonly Punkt2[]): PlattformTeile | 
   const seitenFarbeWert = seitenFarbe(new THREE.Color('#ffffff')).r;
   const fussFarbeWert = fussFarbe(new THREE.Color('#ffffff')).r;
   const oberKante = 0;
-  // Dunkler Streifen am Wandfuß direkt über der Wasserlinie.
-  const fussOberkante = WASSER_HOEHE + FUSS_HOEHE;
-  const unterKante = Math.max(-PLATTFORM_HOEHE, WASSER_HOEHE - 0.12);
+  // v5.7: flache Küste – die Wand reicht nur bis knapp unter die Wasserlinie;
+  // der dunkle Fußstreifen liegt am unteren Rand unter Wasser (kein Rand über dem Land).
+  const unterKante = WASSER_HOEHE - 0.02;
+  const fussOberkante = WASSER_HOEHE;
   const wand = (p: Punkt2, q: Punkt2, y0: number, y1: number, ton: number, n: Punkt2): void => {
     const p0 = [p.x, y0, p.z];
     const p1 = [p.x, y1, p.z];

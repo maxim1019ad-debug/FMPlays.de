@@ -46,10 +46,10 @@ describe('Weltkoordinaten', () => {
     const {lonMin, lonMax, latMin, latMax, k} = EUROPA_MAP.view;
     expect(masse.breite).toBeCloseTo((lonMax - lonMin) * k * WELT_SKALA, 6);
     expect(masse.tiefe).toBeCloseTo((latMax - latMin) * WELT_SKALA, 6);
-    // Ein Grad Breite entspricht 20 m, ein Längengrad entsprechend weniger.
+    // Ein Grad Breite entspricht 6 m (v5.7: dichter Maßstab), ein Längengrad entsprechend weniger.
     expect(masse.tiefe / (latMax - latMin)).toBeCloseTo(WELT_SKALA, 6);
-    expect(masse.breite).toBeGreaterThan(900);
-    expect(masse.tiefe).toBeGreaterThan(900);
+    expect(masse.breite).toBeGreaterThan(280);
+    expect(masse.tiefe).toBeGreaterThan(280);
   });
 
   it('begrenzt Punkte auf die Kartenfläche', () => {

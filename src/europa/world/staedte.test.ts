@@ -19,12 +19,13 @@ test('Städte: Koordinaten hin und zurück', () => {
   const [lon, lat] = weltZuLonLat(p.x, p.z);
   assert.ok(Math.abs(lon - 13.405) < 1e-6);
   assert.ok(Math.abs(lat - 52.52) < 1e-6);
-  assert.equal(staedteAusKarte().length, 317);
+  assert.equal(staedteAusKarte().length, 327);
 });
 
 test('Städte: Scheibchengröße und Schildhöhe sind begrenzt', () => {
-  assert.ok(scheibchenDurchmesser(800) >= 1.5);
-  assert.ok(scheibchenDurchmesser(20_000_000) <= 4);
+  // v5.7: kleine weiße Ovale, 1,2 bis 1,8 m breit.
+  assert.ok(scheibchenDurchmesser(800) >= 1.2);
+  assert.ok(scheibchenDurchmesser(20_000_000) <= 2);
   assert.ok(schildWeltHoehe(0) >= 0.9);
   assert.ok(schildWeltHoehe(1000) <= 9);
 });

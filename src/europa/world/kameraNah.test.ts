@@ -17,9 +17,9 @@ import {
   type KameraHindernis,
 } from './kamera.ts';
 
-test('Kamera v5.6: 7,2 m Abstand quer, 70°/82° Blickwinkel, Zoom 3,2 bis 8,5 m', () => {
-  assert.equal(KAMERA_ABSTAND_QUER, 7.2);
-  assert.ok(KAMERA_ABSTAND_HOCH >= 6 && KAMERA_ABSTAND_HOCH <= 7);
+test('Kamera v5.7: 8,0 m Abstand quer, 70°/82° Blickwinkel, Zoom 3,2 bis 12 m', () => {
+  assert.equal(KAMERA_ABSTAND_QUER, 8.0);
+  assert.ok(KAMERA_ABSTAND_HOCH >= 6.5 && KAMERA_ABSTAND_HOCH <= 8);
   assert.equal(KAMERA_FOV_QUER, 70);
   assert.ok(KAMERA_FOV_HOCH >= 80 && KAMERA_FOV_HOCH <= 85);
   let d = 5;

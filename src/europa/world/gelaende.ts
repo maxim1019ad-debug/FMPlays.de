@@ -56,6 +56,10 @@ export interface ReliefOptionen {
   faktor?: number;
 }
 
+/** v5.7: Leichte Hügel statt riesiger Berge – Längen und Höhen passend zum Maßstab 6 m. */
+export const RELIEF_LAENGE_FAKTOR = 0.3;
+export const RELIEF_HOEHE_FAKTOR = 0.16;
+
 /** Verteilt Berge und Hügel deterministisch auf Land und mit Abstand zu Städten. */
 export function verteileRelief(opt: ReliefOptionen): ReliefPunkt[] {
   const {staedte, istLand, halbBreite, halbTiefe, rng} = opt;
@@ -67,21 +71,23 @@ export function verteileRelief(opt: ReliefOptionen): ReliefPunkt[] {
     const a = (zug.achseGrad * Math.PI) / 180;
     const cosA = Math.cos(a);
     const sinA = Math.sin(a);
+    const laenge = zug.laenge * RELIEF_LAENGE_FAKTOR;
+    const breite = zug.breite * RELIEF_LAENGE_FAKTOR;
     let gesetzt = 0;
     for (let versuch = 0; versuch < ziel * 8 && gesetzt < ziel; versuch++) {
-      const s = (rng() * 2 - 1) * (zug.laenge / 2);
+      const s = (rng() * 2 - 1) * (laenge / 2);
       // Seitliche Streuung: zwei Zufallszahlen ergeben eine Dreiecksverteilung um die Achse.
-      const t = (rng() + rng() - 1) * (zug.breite / 2);
+      const t = (rng() + rng() - 1) * (breite / 2);
       const x = mitte.x + s * cosA - t * sinA;
       const z = mitte.z + s * sinA + t * cosA;
       if (Math.abs(x) > halbBreite - 3 || Math.abs(z) > halbTiefe - 3) continue;
       if (!istLand(x, z)) continue;
-      const rand = 1 - Math.min(1, Math.abs(s) / (zug.laenge / 2));
-      const hoehe = (zug.hoeheMin + (zug.hoeheMax - zug.hoeheMin) * rng()) * (0.72 + 0.28 * rand);
-      const radius = zug.art === 'berg' ? hoehe * (0.42 + rng() * 0.16) : hoehe * (1.7 + rng() * 0.6);
+      const rand = 1 - Math.min(1, Math.abs(s) / (laenge / 2));
+      const hoehe = (zug.hoeheMin + (zug.hoeheMax - zug.hoeheMin) * rng()) * (0.72 + 0.28 * rand) * RELIEF_HOEHE_FAKTOR;
+      const radius = zug.art === 'berg' ? Math.max(0.35, hoehe * (0.6 + rng() * 0.25)) : Math.max(0.4, hoehe * (1.7 + rng() * 0.6));
       let zuNah = false;
       for (const stadt of staedte) {
-        if (Math.hypot(stadt.x - x, stadt.z - z) < 5.5 + radius) {
+        if (Math.hypot(stadt.x - x, stadt.z - z) < 2.8 + radius) {
           zuNah = true;
           break;
         }

@@ -9,19 +9,20 @@ import * as THREE from 'three';
 /** Höhe eines Schilds auf dem Bildschirm in Pixeln (20 bis 26). */
 export const LABEL_HOEHE_PX = 24;
 /** Schriftgröße auf dem Bildschirm in Pixeln (13 bis 16, fett). */
-export const LABEL_SCHRIFT_PX = 14;
+export const LABEL_SCHRIFT_PX = 13;
 /** Durchmesser des weißen Punktes auf dem Bildschirm in Pixeln (8 bis 10). */
 export const LABEL_PUNKT_PX = 9;
 /** Trefferfläche rund um den Punkt: 22 px Radius = 44 px Durchmesser. */
 export const LABEL_TREFFER_PX = 22;
 /** Textur-Pixel je Bildschirm-Pixel (1,5-fach für scharfe Schrift). */
 export const LABEL_SKALA = 1.5;
-export const LABEL_ATLAS_BREITE = 2048;
-export const LABEL_ATLAS_HOEHE = 1024;
+/** v5.7: größerer Bildspeicher, damit alle 327 Städte (plus Truppenzahl-Fassung) Platz haben. */
+export const LABEL_ATLAS_BREITE = 4096;
+export const LABEL_ATLAS_HOEHE = 1536;
 /** Höchstens so viele Schilder gleichzeitig (der Rest wird ausgeblendet). */
 export const LABEL_MAX = 40;
 /** Im Laufmodus nur Städte bis zu diesem Abstand (Meter). */
-export const LABEL_FUSS_ABSTAND = 120;
+export const LABEL_FUSS_ABSTAND = 30;
 /** In der Kartenansicht: unter diesem Zoom nur Hauptstädte. */
 export const LABEL_FERN_ZOOM = 1.6;
 /** In der Kartenansicht höchstens so viele Schilder. */
@@ -87,6 +88,8 @@ export interface LabelFlaeche {
  * die gewählten Flächen werden dort angehängt, damit ein zweiter Durchgang sie meidet.
  * `bevorzugt` (optional, v4.3): diese Stadtindizes kommen zuerst dran (z. B. das blinkende Schild
  * einer Stadt im Gefecht), damit es nicht von einem anderen Schild verdraengt wird.
+ * `versatz` (optional, v5.7): erhält je sichtbarem Schild die senkrechte Verschiebung in Pixeln
+ * (0 oder nach oben), damit dicht beieinanderliegende Städte (Kiel/Lübeck) beide lesbar bleiben.
  */
 export function waehleSichtbareLabels(
   kandidaten: readonly LabelKandidat[],
@@ -94,6 +97,7 @@ export function waehleSichtbareLabels(
   maxAnzahl: number = LABEL_MAX,
   belegte?: LabelFlaeche[],
   bevorzugt?: ReadonlySet<number>,
+  versatz?: Map<number, number>,
 ): number[] {
   const rang = (k: LabelKandidat): number => (bevorzugt?.has(k.index) ? 1 : 0);
   const sortiert = kandidaten.slice().sort((a, b) => rang(b) - rang(a) || b.wichtigkeit - a.wichtigkeit);
@@ -103,23 +107,40 @@ export function waehleSichtbareLabels(
   }
   const start = gesetzt.length;
   const sichtbar: number[] = [];
-  const rand = 2;
+  const rand = 1;
   for (const k of sortiert) {
     if (sichtbar.length >= maxAnzahl) break;
     const l = k.x + k.links;
     const r = k.x + k.rechts;
-    const o = k.y - k.hoehe / 2;
-    const u = k.y + k.hoehe / 2;
-    if (l < flaeche.links || r > flaeche.rechts || o < flaeche.oben || u > flaeche.unten) continue;
-    let ueberlappt = false;
-    for (const g of gesetzt) {
-      if (l - rand < g.r && r + rand > g.l && o - rand < g.u && u + rand > g.o) {
-        ueberlappt = true;
+    // v5.7: erst am Anker, dann stufenweise nach oben versuchen (nie nach unten über den Boden).
+    // Nur wenn der Aufrufer einen Versatz möchte (versatz übergeben); sonst gilt die strenge Regel
+    // "wer überlappt, wird ausgeblendet" (z. B. für die breite Fassung mit Truppenzahl).
+    let dy = 0;
+    let o = 0;
+    let u = 0;
+    let passt = false;
+    const schritt = k.hoehe + 3;
+    const versuche = versatz ? [0, -schritt, -2 * schritt] : [0];
+    for (const versuch of versuche) {
+      o = k.y + versuch - k.hoehe / 2;
+      u = k.y + versuch + k.hoehe / 2;
+      if (l < flaeche.links || r > flaeche.rechts || o < flaeche.oben || u > flaeche.unten) continue;
+      let ueberlappt = false;
+      for (const g of gesetzt) {
+        if (l - rand < g.r && r + rand > g.l && o - rand < g.u && u + rand > g.o) {
+          ueberlappt = true;
+          break;
+        }
+      }
+      if (!ueberlappt) {
+        passt = true;
+        dy = versuch;
         break;
       }
     }
-    if (ueberlappt) continue;
+    if (!passt) continue;
     gesetzt.push({l, r, o, u});
+    versatz?.set(k.index, dy);
     sichtbar.push(k.index);
   }
   if (belegte) {
@@ -340,6 +361,7 @@ export function erstelleTextAtlas(texte: readonly string[], hoehePx = 22): Label
 
 const LABEL_VERTEX = /* glsl */ `
 attribute vec2 aEcke;
+attribute vec2 aVersatz;
 attribute float aSicht;
 uniform vec2 uAufloesung;
 varying vec2 vUv;
@@ -347,7 +369,7 @@ void main() {
   vUv = uv;
   vec4 clip = projectionMatrix * viewMatrix * vec4(position, 1.0);
   // Feste Größe in Bildschirm-Pixeln (aEcke in CSS-Pixeln, Ursprung im weißen Punkt).
-  clip.xy += aEcke * aSicht * 2.0 / uAufloesung * clip.w;
+  clip.xy += (aEcke + aVersatz) * aSicht * 2.0 / uAufloesung * clip.w;
   gl_Position = clip;
 }
 `;
@@ -373,6 +395,10 @@ export interface LabelNetz {
   setzeSicht(index: number, sichtbar: boolean, truppen?: boolean): void;
   /** Überträgt die Sichtbarkeiten ans GPU-Puffer. */
   sichtUebertragen(): void;
+  /** v5.7: verschiebt ein Schild in Bildschirm-Pixeln (x nach rechts, y nach unten). */
+  setzeVersatz(index: number, dx: number, dy: number): void;
+  /** Überträgt die Versätze ans GPU-Puffer. */
+  versatzUebertragen(): void;
   /** Aktuelle Auflösung (CSS-Pixel) für die Pixelgröße. */
   setzeAufloesung(breite: number, hoehe: number): void;
   entfernen(): void;
@@ -393,6 +419,7 @@ export function erstelleLabelNetz(atlas: LabelAtlas, anker: Float32Array, zuordn
   const ecke = new Float32Array(n * ECKEN_JE_EINTRAG * 2);
   const uv = new Float32Array(n * ECKEN_JE_EINTRAG * 2);
   const sicht = new Float32Array(n * ECKEN_JE_EINTRAG);
+  const versatz = new Float32Array(n * ECKEN_JE_EINTRAG * 2);
   const index: number[] = [];
   for (let i = 0; i < anzahl; i++) {
     const j = zuordnung ? zuordnung[i] ?? -1 : i;
@@ -431,6 +458,8 @@ export function erstelleLabelNetz(atlas: LabelAtlas, anker: Float32Array, zuordn
   geo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
   const sichtAttr = new THREE.BufferAttribute(sicht, 1);
   geo.setAttribute('aSicht', sichtAttr);
+  const versatzAttr = new THREE.BufferAttribute(versatz, 2);
+  geo.setAttribute('aVersatz', versatzAttr);
   geo.setIndex(index);
   const mat = new THREE.ShaderMaterial({
     uniforms: {
@@ -464,6 +493,17 @@ export function erstelleLabelNetz(atlas: LabelAtlas, anker: Float32Array, zuordn
     },
     sichtUebertragen(): void {
       sichtAttr.needsUpdate = true;
+    },
+    setzeVersatz(i: number, dx: number, dy: number): void {
+      if (i < 0 || i >= anzahl) return;
+      for (let v = 0; v < ECKEN_JE_EINTRAG; v++) {
+        const o = (i * ECKEN_JE_EINTRAG + v) * 2;
+        versatz[o] = dx;
+        versatz[o + 1] = dy;
+      }
+    },
+    versatzUebertragen(): void {
+      versatzAttr.needsUpdate = true;
     },
     setzeAufloesung(breite: number, hoehe: number): void {
       (mat.uniforms.uAufloesung.value as THREE.Vector2).set(Math.max(1, breite), Math.max(1, hoehe));

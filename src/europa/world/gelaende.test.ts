@@ -37,7 +37,7 @@ test('Gelände: Berge und Hügel liegen auf Land und nicht in Städten', () => {
   for (const p of punkte) {
     assert.ok(istLand(p.x, p.z), 'Reliefpunkt im Wasser');
     for (const s of staedte) {
-      assert.ok(Math.hypot(s.x - p.x, s.z - p.z) >= 5.5, 'Reliefpunkt zu nah an Stadt');
+      assert.ok(Math.hypot(s.x - p.x, s.z - p.z) >= 2.8 + p.radius, 'Reliefpunkt zu nah an Stadt');
     }
     assert.ok(p.radius > 0 && p.hoehe > 0);
   }

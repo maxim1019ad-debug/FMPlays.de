@@ -11,17 +11,17 @@ import {WELT_SKALA, weltMasse} from './welt';
 export const LANDNAME_ATLAS = {
   spalten: 4,
   zeilen: 12,
-  zelleBreite: 512,
-  zelleHoehe: 80,
+  zelleBreite: 768,
+  zelleHoehe: 120,
 } as const;
 
-/** Größte und kleinste Buchstabenhöhe auf dem Boden (Meter). */
-export const LANDNAME_MAX_HOEHE = 16;
-export const LANDNAME_MIN_HOEHE = 2.4;
-/** Kleinste Buchstabenhöhe für Zwergstaaten (v5.2: deutlich kleiner, dafür lesbar). */
-export const LANDNAME_KLEIN_MIN_HOEHE = 0.8;
+/** v5.7: Größte und kleinste Buchstabenhöhe auf dem Boden (Meter, Maßstab 6 m). */
+export const LANDNAME_MAX_HOEHE = 4.5;
+export const LANDNAME_MIN_HOEHE = 0.9;
+/** Kleinste Buchstabenhöhe für Zwergstaaten (deutlich kleiner, dafür lesbar). */
+export const LANDNAME_KLEIN_MIN_HOEHE = 0.28;
 /** Bis zu dieser Fläche (m²) gilt ein Land als Zwergstaat und darf mit dem Namen überstehen. */
-export const LANDNAME_KLEIN_FLAECHE_M2 = 60;
+export const LANDNAME_KLEIN_FLAECHE_M2 = 6;
 /** Bogenhöhe im Verhältnis zur Schriftbreite. */
 export const LANDNAME_BOGEN_ANTEIL = 0.1;
 /** Zeichenbreite je Meter Buchstabenhöhe (fette Schrift). */
@@ -242,8 +242,8 @@ export function erstelleLandnamenAtlas(plaetze: readonly LandnamePlatz[]): Landn
     const yEnde = mitteY + bogenPx;
     const aMax = gesamtPx / 2 / radiusPx;
     ctx.lineWidth = Math.max(2, fontPx * 0.13);
-    ctx.strokeStyle = 'rgba(16, 20, 28, 0.55)';
-    ctx.fillStyle = 'rgba(255, 250, 240, 0.72)';
+    ctx.strokeStyle = 'rgba(20, 26, 36, 0.5)';
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.6)';
     let lauf = 0;
     for (let i = 0; i < zeichen.length; i++) {
       const anteil = (lauf + breiten[i] / 2) / summe; // 0 bis 1
@@ -264,7 +264,7 @@ export function erstelleLandnamenAtlas(plaetze: readonly LandnamePlatz[]): Landn
 
   const textur = new THREE.CanvasTexture(canvas);
   textur.colorSpace = THREE.SRGBColorSpace;
-  textur.anisotropy = 4;
+  textur.anisotropy = 16;
   textur.generateMipmaps = true;
   textur.minFilter = THREE.LinearMipmapLinearFilter;
   textur.magFilter = THREE.LinearFilter;

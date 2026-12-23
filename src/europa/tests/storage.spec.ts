@@ -35,7 +35,7 @@ describe('Spielstand speichern und laden (localStorage)', () => {
     if (loaded.status === 'ok') {
       expect(loaded.state.tick).toBe(2);
       expect(loaded.state.playerNation[HUMAN_PLAYER_ID]).toBe('DE');
-      expect(Object.keys(loaded.state.cities)).toHaveLength(317);
+      expect(Object.keys(loaded.state.cities)).toHaveLength(327);
       expect(loaded.state.nations.DE.money).toBe(game.nations.DE.money);
     }
   });

@@ -276,21 +276,21 @@ export function baueGewaesserNetz(istLand?: (x: number, z: number) => boolean): 
   let fjorde = 0;
 
   for (const fluss of KARTEN_FLUESSE) {
-    const roh = glaetteLinie(lonLatPunkte(fluss.punkte), 3);
+    const roh = glaetteLinie(lonLatPunkte(fluss.punkte), 1.5);
     const runs = istLand ? nurAufLand(roh, istLand) : [roh];
     let gezeichnet = false;
     for (const run of runs) {
       const gesamt = run.reduce((s, p, i) => (i === 0 ? 0 : s + Math.hypot(p.x - run[i - 1].x, p.z - run[i - 1].z)), 0);
       if (gesamt < 3) continue;
-      const segmente = bandPunkte(run, (t) => fluss.breite * (0.55 + 0.65 * t), ziel);
+      const segmente = bandPunkte(run, (t) => 0.45 * fluss.breite * (0.55 + 0.65 * t), ziel);
       if (segmente > 0) gezeichnet = true;
     }
     if (gezeichnet) fluesse += 1;
   }
 
   for (const fjord of KARTEN_FJORDE) {
-    const punkte = glaetteLinie(lonLatPunkte(fjord.punkte), 3);
-    if (bandPunkte(punkte, (t) => fjord.breite * (1.0 - 0.55 * t), ziel) > 0) fjorde += 1;
+    const punkte = glaetteLinie(lonLatPunkte(fjord.punkte), 1.5);
+    if (bandPunkte(punkte, (t) => 0.45 * fjord.breite * (1.0 - 0.55 * t), ziel) > 0) fjorde += 1;
   }
 
   for (const see of KARTEN_SEEN) {

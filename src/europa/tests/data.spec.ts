@@ -118,7 +118,7 @@ describe('Kartendaten Europa-Krone', () => {
     for (const country of EUROPA_MAP.countries) {
       const count = EUROPA_MAP.cities.filter((c) => c.country === country.id).length;
       expect(count, country.name).toBeGreaterThanOrEqual(1);
-      expect(count, country.name).toBeLessThanOrEqual(9);
+      expect(count, country.name).toBeLessThanOrEqual(20);
     }
     const big = ['DE', 'FR', 'IT', 'ES', 'GB', 'PL', 'RU', 'TR', 'UA'];
     for (const code of big) {
@@ -155,8 +155,8 @@ describe('Kartendaten Europa-Krone', () => {
     expect(formatPopulation(832)).toBe('832');
   });
 
-  it('Version v5.6 ist gesetzt und die Seite trägt den Arbeitstitel', () => {
-    expect(EUROPA_VERSION).toBe('v5.6');
+  it('Version v5.7 ist gesetzt und die Seite trägt den Arbeitstitel', () => {
+    expect(EUROPA_VERSION).toBe('v5.7');
     const html = fs.readFileSync(path.join(rootDir, 'europa.html'), 'utf8');
     expect(html).toContain('<title>Europa-Krone');
     expect(html).toContain('Europa-Krone');
@@ -164,7 +164,7 @@ describe('Kartendaten Europa-Krone', () => {
     expect(html).not.toContain('ek-svg');
     expect(html).toContain('Neues Spiel');
     expect(html).toContain('Land wählen');
-    expect(html).toContain('data-version>v5.6<');
+    expect(html).toContain('data-version>v5.7<');
     expect(html).not.toContain('data-version>v4.4<');
     expect(html).not.toContain('data-version>v4.0<');
     expect(html).not.toContain('data-version>v3.6<');

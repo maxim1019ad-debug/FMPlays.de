@@ -36,8 +36,9 @@ describe('Stadtschilder v4.0 (ein Atlas, ein Netz)', () => {
     expect(LABEL_PUNKT_PX).toBeGreaterThanOrEqual(8);
     expect(LABEL_PUNKT_PX).toBeLessThanOrEqual(10);
     expect(LABEL_TREFFER_PX * 2).toBe(44);
-    expect(LABEL_ATLAS_BREITE).toBe(2048);
-    expect(LABEL_ATLAS_HOEHE).toBe(1024);
+    // v5.7: größerer Atlas für 327 Städte (plus Truppenzahl-Fassung).
+    expect(LABEL_ATLAS_BREITE).toBe(4096);
+    expect(LABEL_ATLAS_HOEHE).toBe(1536);
     expect(LABEL_SKALA).toBeGreaterThan(1);
     expect(LABEL_MAX).toBeLessThanOrEqual(60);
     expect(LABEL_KARTE_MAX).toBeGreaterThanOrEqual(LABEL_MAX);
@@ -59,26 +60,33 @@ describe('Stadtschilder v4.0 (ein Atlas, ein Netz)', () => {
     expect(nurHauptstaedte(false, 2)).toBe(false);
   });
 
-  it('Überlappung: wichtigstes Schild gewinnt, Verlierer werden ausgeblendet', () => {
-    // Zwei Schilder übereinander: die Hauptstadt gewinnt, die größere Stadt daneben bleibt.
+  it('Überlappung: wichtigstes Schild bleibt am Anker, Verlierer rücken nach oben (v5.7)', () => {
+    // Zwei Schilder übereinander: die Hauptstadt gewinnt den Anker, die größere Stadt daneben bleibt;
+    // das verdeckte Schild rückt eine Schildhöhe nach oben, statt zu verschwinden.
     const gross = kand(1, 100, 300, 5_000_000);
     const haupt = kand(2, 110, 305, labelWichtigkeit(true, 50_000));
     const daneben = kand(3, 250, 300, 1_000_000);
-    const sicht = waehleSichtbareLabels([gross, haupt, daneben], flaeche, 40);
+    const versatz = new Map<number, number>();
+    const sicht = waehleSichtbareLabels([gross, haupt, daneben], flaeche, 40, undefined, undefined, versatz);
     expect(sicht).toContain(2);
     expect(sicht).toContain(3);
-    expect(sicht).not.toContain(1);
+    expect(sicht).toContain(1);
     // Reihenfolge: wichtigstes zuerst.
     expect(sicht[0]).toBe(2);
+    // Die Hauptstadt bleibt am Anker, das verdeckte Schild rückt nach oben.
+    expect(versatz.get(2) ?? 0).toBe(0);
+    expect(versatz.get(1) ?? 0).toBeLessThan(0);
+    expect(versatz.get(3) ?? 0).toBeLessThanOrEqual(0);
   });
 
   it('zeigt höchstens maxAnzahl Schilder und blendet Schilder außerhalb der Fläche aus', () => {
     const liste: LabelKandidat[] = [];
     for (let i = 0; i < 80; i++) liste.push(kand(i, 20 + (i % 5) * 72, 90 + Math.floor(i / 5) * 30, 1000 - i));
-    const sicht = waehleSichtbareLabels(liste, flaeche, 10);
+    const versatz = new Map<number, number>();
+    const sicht = waehleSichtbareLabels(liste, flaeche, 10, undefined, undefined, versatz);
     expect(sicht.length).toBe(10);
-    // Keine zwei sichtbaren Schilder überlappen (72 px Raster, Schild 80 px breit → nur jedes zweite).
-    const orte = sicht.map((i) => liste[i]);
+    // Keine zwei sichtbaren Schilder überlappen (auch nicht nach dem Hochrücken).
+    const orte = sicht.map((i) => ({...liste[i], y: liste[i].y + (versatz.get(i) ?? 0)}));
     for (let a = 0; a < orte.length; a++) {
       for (let b = a + 1; b < orte.length; b++) {
         const A = orte[a];
@@ -133,6 +141,7 @@ describe('Stadtschilder v4.0 (ein Atlas, ein Netz)', () => {
       {...c, rechts: 95, truppen: true},
     ];
     const belegt: {links: number; rechts: number; oben: number; unten: number}[] = [];
+    // Die breite Fassung mit Truppenzahl bleibt streng (ohne Versatz): wer überlappt, wird ausgeblendet.
     const sichtMit = waehleSichtbareLabels(mit, flaeche, 70, belegt);
     expect(sichtMit).toEqual([3]);
     expect(belegt.length).toBe(1);

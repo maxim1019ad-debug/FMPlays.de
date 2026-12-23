@@ -31,7 +31,7 @@ describe('Spielende: Sieg und Niederlage (spielende.ts)', () => {
     expect(ende.titel).toBe('Sieg!');
     expect(ende.landName).toBe('Deutschland');
     expect(ende.tage).toBe(42);
-    expect(ende.staedte).toBe(317);
+    expect(ende.staedte).toBe(327);
     expect(ende.truppen).toBe(truppenAnzahl(game, eigene));
     expect(ende.text).toContain('Deutschland');
     expect(ende.text).toContain('42');

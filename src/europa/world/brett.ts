@@ -11,10 +11,13 @@ import {
   type Punkt2,
 } from './plattformen';
 
-/** Breite der dunklen Landesgrenze in Metern (v5.5: schmale, scharfe Linie statt dickem Saum). */
-export const BRETT_GRENZE_M = 0.42;
+/** v5.7: Dicke schwarze Linie (Filzstift, 60 cm breit) flach auf dem Boden. */
+export const BRETT_GRENZE_M = 0.6;
 /** Höhe der Grenzlinie über dem Boden (Meter, verhindert Flackern mit der Fläche). */
 export const BRETT_GRENZE_Y = 0.02;
+/** v5.7: Helleres Flachwasser direkt an der Küste (Bandbreite und Tiefe in Metern). */
+export const KUESTE_BREITE_M = 2.4;
+export const KUESTE_Y = -0.045;
 
 /** Ein Land auf dem Brett: Umriss in Weltkoordinaten (Meter) und Kartenpfad. */
 export interface BrettLand {
@@ -35,8 +38,10 @@ export interface BrettNetze {
   seiten: THREE.BufferGeometry;
   /** Dünne helle Kante am Rand (6 cm, leichte Aufhellung der Landesfarbe). */
   kante: THREE.BufferGeometry;
-  /** Schmale dunkle Grenz- und Küstenlinien (Band, 42 cm breit, knapp über dem Boden). */
+  /** Dunkle Grenz- und Küstenlinien (Band, 60 cm breit, flach knapp über dem Boden). */
   grenzen: THREE.BufferGeometry;
+  /** v5.7: helleres Flachwasser-Band an der Küste (unter der Landesfläche, über dem Meer). */
+  kueste: THREE.BufferGeometry;
   anzahlKloetze: number;
   dreiecke: number;
 }
@@ -118,6 +123,7 @@ export function baueBrett(flaechen: readonly BrettLand[]): BrettNetze {
   const seitenTeile: TeilMitFarbe[] = [];
   const kantenTeile: TeilMitFarbe[] = [];
   const grenzBaender: THREE.BufferGeometry[] = [];
+  const kuestenBaender: THREE.BufferGeometry[] = [];
   let anzahlKloetze = 0;
   let dreiecke = 0;
   for (const land of flaechen) {
@@ -132,6 +138,7 @@ export function baueBrett(flaechen: readonly BrettLand[]): BrettNetze {
       seitenTeile.push({geo: teile.seiten, farbe: landfarbe});
       kantenTeile.push({geo: teile.kante, farbe: kantenFarbe(landfarbe)});
       grenzBaender.push(baueBand(ring, BRETT_GRENZE_M, BRETT_GRENZE_Y));
+      kuestenBaender.push(baueBand(ring, KUESTE_BREITE_M, KUESTE_Y));
       dreiecke +=
         (teile.oben.index?.count ?? 0) / 3 +
         (teile.seiten.getAttribute('position').count ?? 0) / 3 +
@@ -149,12 +156,15 @@ export function baueBrett(flaechen: readonly BrettLand[]): BrettNetze {
   };
   const grenzen = verschmelzeBaender(grenzBaender);
   for (const g of grenzBaender) g.dispose();
-  dreiecke += (grenzen.getIndex()?.count ?? 0) / 3;
+  const kueste = verschmelzeBaender(kuestenBaender);
+  for (const g of kuestenBaender) g.dispose();
+  dreiecke += (grenzen.getIndex()?.count ?? 0) / 3 + (kueste.getIndex()?.count ?? 0) / 3;
   return {
     oben: obenTeile.length > 0 ? verschmelze(obenTeile) : leer(),
     seiten: seitenTeile.length > 0 ? verschmelze(seitenTeile) : leer(),
     kante: kantenTeile.length > 0 ? verschmelze(kantenTeile) : leer(),
     grenzen,
+    kueste,
     anzahlKloetze,
     dreiecke: Math.round(dreiecke),
   };

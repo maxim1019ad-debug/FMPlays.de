@@ -238,7 +238,7 @@ describe('Statistik-Lage (lage.ts)', () => {
     expect(lage).not.toBeNull();
     if (!lage) return;
     expect(lage.tag).toBe(1);
-    expect(lage.staedte).toBe(9);
+    expect(lage.staedte).toBe(19);
     expect(lage.truppen).toBe(30);
     expect(lage.geld).toBe(600);
     expect(lage.einnahmenProTag).toBeGreaterThan(0);
@@ -469,7 +469,7 @@ describe('Erfolge (erfolge.ts)', () => {
     const vorher = erfolgEintraege(state, 'DE');
     expect(vorher).toHaveLength(12);
     expect(vorher.every((eintrag) => !eintrag.erreicht)).toBe(true);
-    expect(vorher.find((eintrag) => eintrag.id === 'zehn-staedte')?.fortschrittText).toBe('9/10');
+    expect(vorher.find((eintrag) => eintrag.id === 'zehn-staedte')?.fortschrittText).toBe('19/20');
 
     state.nations.DE.money = 1000;
     pruefeErfolge(state, 'DE');

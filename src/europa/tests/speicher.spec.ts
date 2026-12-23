@@ -60,7 +60,7 @@ describe('Spielstand speichern und weiterladen (speicher.ts)', () => {
     expect(raw.savedCountry).toBe('DE');
     expect(raw.tick).toBe(2);
     expect(Object.keys(raw.nations)).toHaveLength(47);
-    expect(Object.keys(raw.cities)).toHaveLength(317);
+    expect(Object.keys(raw.cities)).toHaveLength(327);
     expect(raw.builds).toHaveLength(1);
     expect(raw.nations.DE.research.techId).toBe('infantry1');
 

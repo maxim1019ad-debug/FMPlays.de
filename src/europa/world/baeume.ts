@@ -2,9 +2,9 @@
 // Reine Rechenfunktionen (ohne DOM): rund um Städte, an Küsten und in losen Gruppen,
 // immer auf Land und mit mindestens 4 m Abstand zu Städten.
 
-/** Zielanzahl Bäume: Handy 900, PC 1400 (Spec v4.0: 500 bis 1500). */
-export const BAEUME_MOBIL = 900;
-export const BAEUME_PC = 1400;
+/** v5.7: kleinere, lockerere Bäume (dichte Welt, Städte bleiben sichtbar): Handy 600, PC 900. */
+export const BAEUME_MOBIL = 600;
+export const BAEUME_PC = 900;
 
 /** Bäume je Stadt im Ring um die Stadt (4,6 bis 9,4 m Abstand). */
 export const BAEUME_JE_STADT = 3;
@@ -36,7 +36,7 @@ export function verteileBaeume(opt: BaumOptionen): BaumStandort[] {
 
   const naheStadt = (x: number, z: number): boolean => {
     for (const s of staedte) {
-      if (Math.hypot(s.x - x, s.z - z) < 4) return true;
+      if (Math.hypot(s.x - x, s.z - z) < 2.4) return true;
     }
     return false;
   };
@@ -46,8 +46,8 @@ export function verteileBaeume(opt: BaumOptionen): BaumStandort[] {
     return !naheStadt(x, z);
   };
   const setze = (x: number, z: number): void => {
-    const hoehe = 1.8 + rng() * 1.4;
-    baeume.push({x, z, hoehe, breite: hoehe * (0.9 + rng() * 0.35), dreh: rng() * Math.PI * 2});
+    const hoehe = 0.9 + rng() * 0.6;
+    baeume.push({x, z, hoehe, breite: hoehe * (0.95 + rng() * 0.35), dreh: rng() * Math.PI * 2});
   };
 
   // 1. Rund um Städte: je Stadt bis zu 2 Bäume im Ring.
@@ -55,7 +55,7 @@ export function verteileBaeume(opt: BaumOptionen): BaumStandort[] {
     let gesetzt = 0;
     for (let versuch = 0; versuch < 8 && gesetzt < BAEUME_JE_STADT && baeume.length < ziel; versuch++) {
       const winkel = rng() * Math.PI * 2;
-      const radius = 4.6 + rng() * 4.8;
+      const radius = 2.8 + rng() * 2.8;
       const x = stadt.x + Math.cos(winkel) * radius;
       const z = stadt.z + Math.sin(winkel) * radius;
       if (!platzFrei(x, z)) continue;
@@ -71,7 +71,7 @@ export function verteileBaeume(opt: BaumOptionen): BaumStandort[] {
     const x = (rng() * 2 - 1) * halbBreite * 0.94;
     const z = (rng() * 2 - 1) * halbTiefe * 0.94;
     if (!platzFrei(x, z)) continue;
-    const r = 4;
+    const r = 2.5;
     if (istLand(x + r, z) && istLand(x - r, z) && istLand(x, z + r) && istLand(x, z - r)) continue;
     setze(x, z);
     kuesten += 1;
@@ -89,7 +89,7 @@ export function verteileBaeume(opt: BaumOptionen): BaumStandort[] {
     versuche += 1;
     const zentrum = zentren[Math.floor(rng() * zentren.length)];
     const winkel = rng() * Math.PI * 2;
-    const radius = Math.sqrt(rng()) * 20;
+    const radius = Math.sqrt(rng()) * 10;
     const x = zentrum.x + Math.cos(winkel) * radius;
     const z = zentrum.z + Math.sin(winkel) * radius;
     if (!platzFrei(x, z)) continue;

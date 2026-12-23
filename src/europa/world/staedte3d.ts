@@ -6,8 +6,7 @@
 // Karte mit Truppenzahl in Klammern).
 import * as THREE from 'three';
 import {EUROPA_MAP} from '../lib/mapData';
-import {lonLatZuWelt, punktAufBildschirm, staedteAnkerHoehe, staedteTreffer, stadtMitHaeusern, type StadtAnzeige} from './staedteMathe';
-import {stadtBauteile, stadtHoehe, stadtStufe} from './staedteBau';
+import {lonLatZuWelt, punktAufBildschirm, scheibchenDurchmesser, staedteAnkerHoehe, staedteTreffer, stadtMitHaeusern, type StadtAnzeige} from './staedteMathe';
 import {erstelleFigurGeometrie, erstelleGeruestGeometrie} from './figuren';
 import {
   FIGUR_BAND_BREITE,
@@ -188,33 +187,14 @@ function erstelleLayout(daten: StadtAnzeige[]): Layout {
     const kartenStadt = kartenStadtIndex.get(stadt.id);
     // Aktuelle Hauptstadt des Besitzers (im Spiel) bzw. Karten-Hauptstadt (freie Karte).
     const capital = stadt.capital ?? kartenStadt?.capital ?? false;
-    const stufe = stadtStufe(stadt);
-    // v5.5: Kleine weiße, runde Stadt-Punkte (wie im Vorbild) mit schmalem dunklem Rand.
-    const radius = capital ? 0.95 : 0.78;
-
-    discMatrizen.push(matrixSetzen(new THREE.Matrix4(), pos.x, 0.035, pos.z, radius, 1, radius));
-    // Dunkler Randring; bei Hauptstädten innen, Goldring außen.
-    ringMatrizen.push(matrixSetzen(new THREE.Matrix4(), pos.x, 0.025, pos.z, capital ? 1.18 : 1.0, 1, capital ? 1.18 : 1.0));
-    if (capital) {
-      goldMatrizen.push(matrixSetzen(new THREE.Matrix4(), pos.x, 0.03, pos.z, 1.3, 1, 1.3));
-    }
-
+    // v5.7: Nur eine weiße, flache Platte (leicht oval, 1,2 bis 1,8 m breit) mit dünnem dunklem Rand.
+    // Keine Häuser, Säulen, Kugeln oder Gerüste an den Städten mehr.
+    const breite = scheibchenDurchmesser(stadt.einwohner);
+    const rx = breite / 2;
+    const rz = rx * 0.78;
+    discMatrizen.push(matrixSetzen(new THREE.Matrix4(), pos.x, 0.03, pos.z, rx, 1, rz));
+    ringMatrizen.push(matrixSetzen(new THREE.Matrix4(), pos.x, 0.058, pos.z, rx * 1.09, 1, rz * 1.09));
     const haeuser: {k: BauteilInstanz[]; d: BauteilInstanz[]} = {k: [], d: []};
-    for (const teil of stadtBauteile(stadt)) {
-      const instanz: BauteilInstanz = {
-        x: pos.x + teil.dx,
-        y: teil.y + teil.h / 2,
-        z: pos.z + teil.dz,
-        w: teil.w,
-        h: teil.h,
-        d: teil.d,
-        farbe: teil.farbe,
-      };
-      if (teil.art === 'koerper') haeuser.k.push(instanz);
-      else haeuser.d.push(instanz);
-    }
-    hausAnzahlK += haeuser.k.length;
-    hausAnzahlD += haeuser.d.length;
     hausJeStadt.push(haeuser);
 
     // Figuren-Paare der Truppen: je 100 Mann ein Paar, hoechstens 6 Paare je Stadt.
@@ -237,18 +217,14 @@ function erstelleLayout(daten: StadtAnzeige[]): Layout {
       platten.push({x: pos.x, z: pos.z + 0.62 + reihen * 0.17, w: 1.5, d: 1.08 + reihen * 0.34});
     }
 
-    // Baustelle: Geruest mit Restzeit-Schild, solange ein Bauauftrag der Stadt laeuft.
-    const tage = Math.max(0, Math.round(stadt.baustelle ?? 0));
-    if (tage > 0) {
-      const hoehe = 1.6 + 0.15 * stufe;
-      gerueste.push({x: pos.x, z: pos.z, h: hoehe});
-      schilder.push({x: pos.x, y: FIGUR_BODEN_Y + hoehe + 0.55, z: pos.z, tage});
-    }
+    // v5.7: kein Baustellen-Gerüst mehr an Städten.
 
+    // v5.7: drei leichte Schildhöhen, damit dicht beieinanderliegende Städte (Kiel/Lübeck) lesbar bleiben.
+    const stufe = [...stadt.id].reduce((a, c) => a + c.charCodeAt(0), 0) % 3;
     anker.push({
       id: stadt.id,
       x: pos.x,
-      y: Math.max(staedteAnkerHoehe(stadt), stadtHoehe(stadt) + 0.7),
+      y: staedteAnkerHoehe(stadt) + stufe * 0.3,
       z: pos.z,
       capital,
       wichtigkeit: labelWichtigkeit(capital, stadt.einwohner),
@@ -701,6 +677,9 @@ export function erstelleStaedte3d(daten: {
     if (figurenBandMesh) figurenBandMesh.visible = !karteAktiv && layout.figurenBand.length > 0;
   }
 
+  const versatzJetzt = new Float32Array(2048);
+  let versatzGeaendert = false;
+
   function beschriftungAktualisieren(): void {
     if (!layout || !labelNetz) return;
     const g = daten.groesse?.() ?? {w: Math.max(1, container.clientWidth || window.innerWidth || 800), h: Math.max(1, container.clientHeight || window.innerHeight || 600)};
@@ -771,16 +750,31 @@ export function erstelleStaedte3d(daten: {
     const blinkAus = blinkIndex >= 0 && Math.floor(jetztMs / 160) % 2 === 1;
     const bevorzugt = blinkIndex >= 0 ? new Set<number>([blinkIndex]) : undefined;
     let auswahl: {index: number; truppen: boolean}[];
+    // v5.7: Schilder, die sich sonst überlappen würden, dürfen eine Schildhöhe nach oben rücken.
+    const versatz = new Map<number, number>();
     if (karteAktiv && kandidatenTruppen.length > 0) {
       // Erst die Fassung mit Truppenzahl setzen; wer keinen Platz mehr findet, bekommt das normale Schild.
       const belegt: LabelFlaeche[] = [];
       const mit = waehleSichtbareLabels(kandidatenTruppen, flaeche, maxAnzahl, belegt, bevorzugt);
       const mitSet = new Set(mit);
       const rest = kandidaten.filter((k) => !mitSet.has(k.index));
-      const ohne = waehleSichtbareLabels(rest, flaeche, maxAnzahl - mit.length, belegt, bevorzugt);
+      const ohne = waehleSichtbareLabels(rest, flaeche, maxAnzahl - mit.length, belegt, bevorzugt, versatz);
       auswahl = [...mit.map((index) => ({index, truppen: true})), ...ohne.map((index) => ({index, truppen: false}))];
     } else {
-      auswahl = waehleSichtbareLabels(kandidaten, flaeche, maxAnzahl, undefined, bevorzugt).map((index) => ({index, truppen: false}));
+      auswahl = waehleSichtbareLabels(kandidaten, flaeche, maxAnzahl, undefined, bevorzugt, versatz).map((index) => ({index, truppen: false}));
+    }
+    for (let i = 0; i < layout.anker.length; i++) {
+      const dy = versatz.get(i) ?? 0;
+      if (dy !== versatzJetzt[i]) {
+        versatzJetzt[i] = dy;
+        // Auswahl rechnet mit Bildschirm-y nach unten (negativ = hoch); das Netz erwartet y nach unten.
+        labelNetz.setzeVersatz(i, 0, -dy);
+        versatzGeaendert = true;
+      }
+    }
+    if (versatzGeaendert) {
+      versatzGeaendert = false;
+      labelNetz.versatzUebertragen();
     }
     // Variante je Stadt: 0 aus, 1 normale Fassung, 2 Fassung mit Truppenzahl.
     const neu = new Uint8Array(layout.anker.length);
@@ -798,29 +792,8 @@ export function erstelleStaedte3d(daten: {
     if (geaendert) labelNetz.sichtUebertragen();
     sichtbarAnzahl = auswahl.length - (blinkAus ? 1 : 0);
 
-    // Bodenring leuchtet gold, wenn der Avatar näher als 4 m an einer Stadt steht.
-    const avatar = karteAktiv ? null : daten.avatarPosition?.();
-    if (avatar) {
-      let bester: {pos: {x: number; z: number}; radius: number; dist: number} | null = null;
-      for (const stadt of layout.staedte) {
-        const pos = lonLatZuWelt(stadt.lon, stadt.lat);
-        const kartenStadt = kartenStadtIndex.get(stadt.id);
-        const capital = stadt.capital ?? kartenStadt?.capital ?? false;
-        const dist = Math.hypot(pos.x - avatar.x, pos.z - avatar.z);
-        if (dist <= 4 && (!bester || dist < bester.dist)) {
-          bester = {pos, radius: capital ? 1.3 : 1.05, dist};
-        }
-      }
-      if (bester) {
-        glow.position.set(bester.pos.x, 0.07, bester.pos.z);
-        glow.scale.set(bester.radius, 1, bester.radius);
-        glow.visible = true;
-      } else {
-        glow.visible = false;
-      }
-    } else {
-      glow.visible = false;
-    }
+    // v5.7: kein goldener Bodenring mehr an Städten (nur weiße Platte und Namensschild).
+    glow.visible = false;
   }
 
   function schleife(): void {

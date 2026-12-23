@@ -45,52 +45,71 @@ describe('Einstieg: Schritt-Logik', () => {
     let stand = starteTutorial(state, nationId);
     expect(stand.schritt).toBe(0);
     expect(stand.fertig).toBe(false);
-    expect(stand.quelleStadtId).toBe('c51');
-    expect(stand.zielStadtId).toBe('c195');
-    expect(stand.zielNationId).toBe('PL');
-    expect(stand.plan).toBe('ausbau');
-    expect(tutorialSchrittText(state, nationId, stand)).toBe('Tippe auf deine Stadt Berlin.');
+    // v5.7: mit den neuen Nachbarstädten führt der Einstieg über Dresden nach Liberec (Tschechien).
+    expect(stand.quelleStadtId).toBe('c326');
+    expect(stand.zielStadtId).toBe('c185');
+    expect(stand.zielNationId).toBe('CZ');
+    expect(stand.plan).toBe('truppen');
+    expect(tutorialSchrittText(state, nationId, stand)).toBe('Tippe auf deine Stadt Dresden.');
 
     // Klick allein ohne eigene Stadt aendert nichts.
     expect(tutorialFortschritt(state, nationId, stand).schritt).toBe(0);
-    expect(tutorialStadtGetippt(state, nationId, stand, 'c195')).toBe(stand);
-    stand = tutorialStadtGetippt(state, nationId, stand, 'c51');
+    expect(tutorialStadtGetippt(state, nationId, stand, 'c185')).toBe(stand);
+    stand = tutorialStadtGetippt(state, nationId, stand, 'c326');
     stand = tutorialFortschritt(state, nationId, stand);
     expect(stand.schritt).toBe(1);
-    expect(tutorialSchrittText(state, nationId, stand)).toBe('Baue in Berlin einen Ausbau.');
+    expect(benoetigteTruppen(state, nationId, stand)).toBe(3);
+    expect(tutorialSchrittText(state, nationId, stand)).toBe('Baue in Dresden 3× Infanterie (0/3).');
 
-    // Schritt 1 bleibt offen, bis der Ausbau wirklich fertig im Spielstand steht.
+    // Schritt 1 bleibt offen, bis die Infanterie wirklich fertig im Spielstand steht.
     expect(tutorialFortschritt(state, nationId, stand).schritt).toBe(1);
-    expect(applyCommand(state, HUMAN_PLAYER_ID, {type: 'upgradeCity', cityId: 'c51'}).ok).toBe(true);
+    let gebaut = 0;
+    let wach = 0;
+    // Wie ein Spieler: bezahlbare Stuecke bestellen und je zwei Tage auf die Lieferung warten.
+    while (gebaut < 3 && wach < 40) {
+      wach += 1;
+      const nation = state.nations[nationId];
+      const stueck = Math.min(3 - gebaut, Math.floor(nation.money / 50), Math.floor(nation.manpower / 1000));
+      if (stueck > 0) {
+        expect(applyCommand(state, HUMAN_PLAYER_ID, {type: 'buildUnit', cityId: 'c326', unit: 'infantry', count: stueck}).ok).toBe(true);
+        gebaut += stueck;
+      }
+      stepTick(state);
+      stepTick(state);
+    }
+    expect(gebaut).toBe(3);
     stand = tutorialFortschritt(state, nationId, stand);
     expect(stand.schritt).toBe(2);
-    expect(tutorialSchrittText(state, nationId, stand)).toBe('Erkläre Polen den Krieg.');
+    expect(tutorialSchrittText(state, nationId, stand)).toBe('Erkläre Tschechien den Krieg.');
 
     // Krieg mit dem falschen Land zaehlt nicht.
     expect(applyCommand(state, HUMAN_PLAYER_ID, {type: 'declareWar', targetNationId: 'FR'}).ok).toBe(true);
     expect(tutorialFortschritt(state, nationId, stand).schritt).toBe(2);
-    expect(applyCommand(state, HUMAN_PLAYER_ID, {type: 'declareWar', targetNationId: 'PL'}).ok).toBe(true);
+    expect(applyCommand(state, HUMAN_PLAYER_ID, {type: 'declareWar', targetNationId: 'CZ'}).ok).toBe(true);
     stand = tutorialFortschritt(state, nationId, stand);
     expect(stand.schritt).toBe(3);
-    expect(tutorialSchrittText(state, nationId, stand)).toBe('Greife Poznań von Berlin an.');
+    expect(tutorialSchrittText(state, nationId, stand)).toBe('Greife Liberec von Dresden an.');
 
     // Ein abgelehnter Befehl (eigene Stadt angreifen) zaehlt nicht.
-    expect(applyCommand(state, HUMAN_PLAYER_ID, {type: 'attackCity', fromCityId: 'c51', toCityId: 'c53', units: {infantry: 1}}).ok).toBe(false);
+    expect(applyCommand(state, HUMAN_PLAYER_ID, {type: 'attackCity', fromCityId: 'c326', toCityId: 'c53', units: {infantry: 1}}).ok).toBe(false);
     expect(tutorialFortschritt(state, nationId, stand).schritt).toBe(3);
-    // Angriff auf Poznań von Berlin aus.
+    // Angriff auf Liberec von Dresden aus mit allen Truppen der Stadt.
     expect(
-      applyCommand(state, HUMAN_PLAYER_ID, {type: 'attackCity', fromCityId: 'c51', toCityId: 'c195', units: {infantry: 6}}).ok,
+      applyCommand(state, HUMAN_PLAYER_ID, {type: 'attackCity', fromCityId: 'c326', toCityId: 'c185', units: {...state.cities.c326.units}}).ok,
     ).toBe(true);
     stand = tutorialFortschritt(state, nationId, stand);
     expect(stand.schritt).toBe(4);
-    expect(tutorialSchrittText(state, nationId, stand)).toBe('Erobere Poznań.');
+    expect(tutorialSchrittText(state, nationId, stand)).toBe('Erobere Liberec.');
     expect(stand.fertig).toBe(false);
 
     // Eroberung passiert erst nach echten Spieltagen.
     expect(tutorialFortschritt(state, nationId, stand).schritt).toBe(4);
-    stepTick(state);
-    stepTick(state);
-    expect(state.cities.c195.ownerId).toBe('DE');
+    let runden = 0;
+    while (state.cities.c185.ownerId !== 'DE' && runden < 15) {
+      stepTick(state);
+      runden += 1;
+    }
+    expect(state.cities.c185.ownerId).toBe('DE');
     stand = tutorialFortschritt(state, nationId, stand);
     expect(stand.schritt).toBe(TUTORIAL_SCHRITT_GESAMT);
     expect(stand.fertig).toBe(true);
@@ -100,12 +119,13 @@ describe('Einstieg: Schritt-Logik', () => {
   });
 
   it('Laender mit gleichem Starttruppenanteil: erst die noetige Zahl Infanterien bauen, dann erobern', () => {
-    const {state, nationId} = neuePartie('FR');
+    // v5.7: Italien braucht im Einstieg zuerst gebaute Infanterie (1 Stueck).
+    const {state, nationId} = neuePartie('IT');
     let stand = starteTutorial(state, nationId);
     expect(stand.plan).toBe('truppen');
     const quelle = state.cities[stand.quelleStadtId as string];
     const ziel = state.cities[stand.zielStadtId as string];
-    expect(ziel.ownerId).not.toBe('FR');
+    expect(ziel.ownerId).not.toBe('IT');
     const noetig = benoetigteTruppen(state, nationId, stand);
     expect(noetig).toBeGreaterThanOrEqual(1);
     expect(angriffGewinnt(state, nationId, quelle, ziel, 0)).toBe(false);
@@ -148,11 +168,11 @@ describe('Einstieg: Schritt-Logik', () => {
     stand = tutorialFortschritt(state, nationId, stand);
     expect(stand.schritt).toBe(4);
     let runden = 0;
-    while (state.cities[ziel.id].ownerId !== 'FR' && runden < 15) {
+    while (state.cities[ziel.id].ownerId !== nationId && runden < 15) {
       stepTick(state);
       runden += 1;
     }
-    expect(state.cities[ziel.id].ownerId, `${runden} Tage`).toBe('FR');
+    expect(state.cities[ziel.id].ownerId, `${runden} Tage`).toBe(nationId);
     stand = tutorialFortschritt(state, nationId, stand);
     expect(stand.fertig).toBe(true);
   });
@@ -279,7 +299,7 @@ describe('Einstieg: Ueberspringen und Neustart', () => {
     const neu = tutorialNeuStarten(state, nationId, stand);
     expect(neu.fertig).toBe(false);
     expect(neu.schritt).toBe(0);
-    expect(neu.quelleStadtId).toBe('c51');
+    expect(neu.quelleStadtId).toBe('c326');
     expect(neu.tippIds).toEqual(gezeigt);
     expect(neu.getippteStadtId).toBeNull();
     // Schritte laufen wieder von vorn.
@@ -363,7 +383,7 @@ describe('Alte Spielstaende und Speichern', () => {
   it('Fortschritt des Einstiegs wird gespeichert und wieder geladen', () => {
     const {state, nationId} = neuePartie('DE');
     let stand = starteTutorial(state, nationId);
-    stand = tutorialStadtGetippt(state, nationId, stand, 'c51');
+    stand = tutorialStadtGetippt(state, nationId, stand, 'c326');
     stand = tutorialFortschritt(state, nationId, stand);
     expect(stand.schritt).toBe(1);
     const storage = new FakeStorage();
@@ -373,11 +393,11 @@ describe('Alte Spielstaende und Speichern', () => {
     if (geladen.status === 'ok') {
       expect(geladen.tutorial.fertig).toBe(false);
       expect(geladen.tutorial.schritt).toBe(1);
-      expect(geladen.tutorial.quelleStadtId).toBe('c51');
-      expect(geladen.tutorial.zielStadtId).toBe('c195');
-      expect(geladen.tutorial.zielNationId).toBe('PL');
-      expect(geladen.tutorial.plan).toBe('ausbau');
-      expect(geladen.tutorial.getippteStadtId).toBe('c51');
+      expect(geladen.tutorial.quelleStadtId).toBe('c326');
+      expect(geladen.tutorial.zielStadtId).toBe('c185');
+      expect(geladen.tutorial.zielNationId).toBe('CZ');
+      expect(geladen.tutorial.plan).toBe('truppen');
+      expect(geladen.tutorial.getippteStadtId).toBe('c326');
       // Nach dem Laden geht es an derselben Stelle weiter.
       expect(schrittErfuellt(geladen.state, nationId, geladen.tutorial, 0)).toBe(true);
     }

@@ -123,7 +123,6 @@ import {gefechteImTick, gefechtsVorzustand, type GefechtEintrag} from './game/ge
 import type {TonArt} from './audio/toene';
 import {LAND_TREFFER_RADIUS_MAUS, LAND_TREFFER_RADIUS_TOUCH} from './world/landtreffer';
 import {lonLatZuWelt, type StadtAnzeige} from './world/staedteMathe';
-import {hindernisseAusStaedten} from './world/staedteBau';
 import {erstelleStaedte3d, type Staedte3d} from './world/staedte3d';
 import {starteMehrspielerUi} from './mp/ui/index.ts';
 import {
@@ -1413,7 +1412,7 @@ function syncWalkStaedte(): void {
   if (!walkSession) return;
   const daten = baueStaedteAnzeige(mapData.cities, mode === 'game' ? state : null, nationColors);
   walkSession.staedte.aktualisiere(daten);
-  walkSession.laufwelt.setzeHindernisse(hindernisseAusStaedten(daten, (s: StadtAnzeige) => lonLatZuWelt(s.lon, s.lat)));
+  walkSession.laufwelt.setzeHindernisse([]);
   syncWalkBewegungen();
 }
 
@@ -1830,7 +1829,7 @@ async function enterWalk(): Promise<void> {
       return;
     }
     const stadtDaten = baueStaedteAnzeige(mapData.cities, state, nationColors);
-    laufwelt.setzeHindernisse(hindernisseAusStaedten(stadtDaten, (s: StadtAnzeige) => lonLatZuWelt(s.lon, s.lat)));
+    laufwelt.setzeHindernisse([]);
     const staedte = erstelleStaedte3d({
       staedte: stadtDaten,
       kamera: laufwelt.kamera,

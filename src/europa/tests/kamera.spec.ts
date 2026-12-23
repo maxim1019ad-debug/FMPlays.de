@@ -34,11 +34,11 @@ import {
 } from '../world/kamera';
 
 describe('Kamera dritte Person (nah an der Figur)', () => {
-  it('Querformat: 70 Grad Blickwinkel und 7,2 m Abstand (v5.6: höher und weiter weg)', () => {
+  it('Querformat: 70 Grad Blickwinkel und 8,0 m Abstand (v5.7: tiefer und flacher, Figur links unten)', () => {
     expect(KAMERA_FOV_QUER).toBe(70);
-    expect(KAMERA_ABSTAND_QUER).toBe(7.2);
+    expect(KAMERA_ABSTAND_QUER).toBe(8.0);
     expect(standardFov(844, 390)).toBe(70);
-    expect(standardAbstand(844, 390, true)).toBe(7.2);
+    expect(standardAbstand(844, 390, true)).toBe(8.0);
     const ziel = kameraZiel({x: 10, y: 0, z: -5});
     const pos = kameraPosition(ziel, {yaw: 0, neigung: KAMERA_START_NEIGUNG, abstand: 5});
     // yaw = 0: Kamera steht im Süden (+z) hinter der Figur, 5 m schräg über dem Blickziel.
@@ -49,35 +49,45 @@ describe('Kamera dritte Person (nah an der Figur)', () => {
     expect(hoehe / waagerecht).toBeCloseTo(Math.tan(KAMERA_START_NEIGUNG), 2);
   });
 
-  it('Hochformat: 80 bis 85 Grad Blickwinkel und 6 bis 7 m Abstand (v5.6: höher und weiter weg)', () => {
+  it('Hochformat: 80 bis 85 Grad Blickwinkel und 6,5 bis 8 m Abstand (v5.7: flacher Blick)', () => {
     expect(KAMERA_FOV_HOCH).toBeGreaterThanOrEqual(80);
     expect(KAMERA_FOV_HOCH).toBeLessThanOrEqual(85);
-    expect(KAMERA_ABSTAND_HOCH).toBeGreaterThanOrEqual(6);
-    expect(KAMERA_ABSTAND_HOCH).toBeLessThanOrEqual(7);
+    expect(KAMERA_ABSTAND_HOCH).toBeGreaterThanOrEqual(6.5);
+    expect(KAMERA_ABSTAND_HOCH).toBeLessThanOrEqual(8);
     expect(standardFov(390, 844)).toBe(KAMERA_FOV_HOCH);
     expect(standardAbstand(390, 844, true)).toBe(KAMERA_ABSTAND_HOCH);
     expect(standardNeigung(390, 844, true)).toBe(KAMERA_START_NEIGUNG);
-    // v5.6: Blick leicht nach unten (32°) – Kamera steht rund 6 m hoch.
-    expect((KAMERA_START_NEIGUNG * 180) / Math.PI).toBeCloseTo(32, 6);
+    // v5.7: Blick leicht nach unten (20°) – Horizont bei rund 39 % von oben.
+    expect((KAMERA_START_NEIGUNG * 180) / Math.PI).toBeCloseTo(20, 6);
     const ziel = {x: 0, y: 0, z: 0};
     const pos = kameraPosition(ziel, {yaw: 0, neigung: KAMERA_START_NEIGUNG, abstand: KAMERA_ABSTAND_HOCH});
-    // Über dem Blickziel (1,6 m über den Füßen) liegt die Kamera dann rund 5,5 m hoch.
-    expect(pos.y).toBeGreaterThan(3.3);
-    expect(pos.y).toBeLessThan(3.9);
-    expect(pos.y + 1.6).toBeGreaterThan(5);
+    // Über dem Blickziel (1,6 m über den Füßen) liegt die Kamera dann rund 4,1 m hoch.
+    expect(pos.y).toBeGreaterThan(2.2);
+    expect(pos.y).toBeLessThan(2.8);
+    expect(pos.y + 1.6).toBeGreaterThan(3.8);
     expect(pos.z).toBeGreaterThan(5.5);
   });
 
-  it('v5.6: Figur steht 25 % links und 10 % unter der Bildmitte (Bildversatz)', () => {
-    expect(KAMERA_BILD_RECHTS_ANTEIL).toBe(0.25);
-    expect(KAMERA_BILD_HOCH_ANTEIL).toBe(0.1);
+  it('v5.7: Horizont liegt bei 35 bis 40 % von oben (flacher Blick, Querformat)', () => {
+    const h = 720;
+    const fov = (KAMERA_FOV_QUER * Math.PI) / 180;
+    const neigung = KAMERA_START_NEIGUNG;
+    const anteil = 0.5 - Math.tan(neigung) / (2 * Math.tan(fov / 2)) + KAMERA_BILD_HOCH_ANTEIL;
+    expect(anteil).toBeGreaterThanOrEqual(0.35);
+    expect(anteil).toBeLessThanOrEqual(0.4);
+    expect(anteil * h).toBeGreaterThan(0.35 * h - 1);
+  });
+
+  it('v5.7: Figur steht 24 % links und 15 % unter der Bildmitte (Bildversatz)', () => {
+    expect(KAMERA_BILD_RECHTS_ANTEIL).toBe(0.24);
+    expect(KAMERA_BILD_HOCH_ANTEIL).toBe(0.15);
     const quer = bildVersatzPixel(1024, 680);
-    expect(quer.x).toBeCloseTo(256, 6);
-    expect(quer.y).toBeCloseTo(-68, 6);
+    expect(quer.x).toBeCloseTo(245.76, 6);
+    expect(quer.y).toBeCloseTo(-102, 6);
     const hoch = bildVersatzPixel(390, 844);
-    expect(hoch.x).toBeCloseTo(97.5, 6);
-    expect(hoch.y).toBeCloseTo(-84.4, 6);
-    // In der echten Projektion landet die Figur 25 % links und 10 % unter der Bildmitte.
+    expect(hoch.x).toBeCloseTo(93.6, 6);
+    expect(hoch.y).toBeCloseTo(-126.6, 6);
+    // In der echten Projektion landet die Figur 24 % links und 15 % unter der Bildmitte.
     const w = 1024;
     const h = 680;
     const cam = new THREE.PerspectiveCamera(KAMERA_FOV_QUER, w / h, 0.08, 400);
@@ -87,9 +97,9 @@ describe('Kamera dritte Person (nah an der Figur)', () => {
     const versatz = bildVersatzPixel(w, h);
     cam.setViewOffset(w, h, versatz.x, versatz.y, w, h);
     const ndc = new THREE.Vector3(0, 1.6, 0).project(cam);
-    // NDC -0,5 = 25 % links von der Mitte, NDC -0,2 = 10 % unter der Mitte.
-    expect(ndc.x).toBeCloseTo(-0.5, 5);
-    expect(ndc.y).toBeCloseTo(-0.2, 5);
+    // NDC -0,48 = 24 % links von der Mitte, NDC -0,30 = 15 % unter der Mitte.
+    expect(ndc.x).toBeCloseTo(-0.48, 5);
+    expect(ndc.y).toBeCloseTo(-0.3, 5);
     // Ohne Bildversatz steht die Figur genau in der Bildmitte.
     cam.clearViewOffset();
     const mitte = new THREE.Vector3(0, 1.6, 0).project(cam);
@@ -129,7 +139,7 @@ describe('Kamera dritte Person (nah an der Figur)', () => {
     expect(begrenzeNeigung(Number.NaN)).toBe(KAMERA_START_NEIGUNG);
   });
 
-  it('zoomt per Mausrad nur zwischen 3,2 und 8,5 m', () => {
+  it('zoomt per Mausrad nur zwischen 3,2 und 12 m', () => {
     let d = KAMERA_ABSTAND_QUER;
     for (let i = 0; i < 100; i++) d = zoomMitRad(d, 120);
     expect(d).toBe(KAMERA_MAX_ABSTAND);

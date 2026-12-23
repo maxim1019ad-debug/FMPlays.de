@@ -1,15 +1,18 @@
-// Blockfigur für die 3D-Laufwelt von "Europa-Krone": 2,3 m hoch, 1,1 m breit,
-// Körperfarbe = eigenes Land, dunkle Hose, goldene Krone mit 4 Zacken.
-// v5.5: deutlich größer (Maßstab 1,5 = 3,45 m sichtbar), damit sie wie im Vorbild wirkt.
-// Arme und Beine schwingen beim Laufen.
+// Blockfigur für die 3D-Laufwelt von "Europa-Krone": klotziger Block-Avatar mit
+// echter Kleidung (v5.7): dunkle Jacke mit weißen Streifen, Hemd in Landesfarbe,
+// dunkle Hose, Kopf mit Gesicht und schwarzen Haaren. Keine Krone mehr.
+// Sichtbare Größe rund 3,4 m (Maßstab 1,5). Arme und Beine schwingen beim Laufen.
 import * as THREE from 'three';
 import {DREH_TEMPO} from './bewegung';
 import {pruefeFarbe, STANDARD_LANDFARBE} from './welt';
 
-const HAUT_FARBE = '#f0c18f';
-const KRONEN_FARBE = '#ffd700';
-const HOSEN_FARBE = '#1e242c';
-/** Sichtbare Größe der Figur: 2,3 m × 1,5 = 3,45 m (v5.5: klar größer als die Kapsel). */
+const HAUT_FARBE = '#e8b98d';
+const HAARE_FARBE = '#0e0f12';
+const JACKE_FARBE = '#23262e';
+const HOSE_FARBE = '#1c2233';
+const SCHUH_FARBE = '#11141a';
+const STREIFEN_FARBE = '#f4f6f9';
+/** Sichtbare Größe der Figur: 2,3 m × 1,5 = 3,45 m (v4.0: klar größer als die Kapsel). */
 export const FIGUR_MASSSTAB = 1.5;
 /** Sichtbare Höhe der Figur in Metern (für Bildanteil und Kamera). */
 export const FIGUR_SICHTBAR_HOEHE = 2.3 * FIGUR_MASSSTAB;
@@ -24,9 +27,7 @@ export class Avatar {
   readonly gruppe = new THREE.Group();
   /** Innenpunkt für das leichte Wippen beim Laufen. */
   private readonly innen = new THREE.Group();
-  private readonly koerperMat: THREE.MeshLambertMaterial;
-  private readonly armMat: THREE.MeshLambertMaterial;
-  private readonly beinMat: THREE.MeshLambertMaterial;
+  private readonly akzentMat: THREE.MeshLambertMaterial;
   private readonly arme: Glied[] = [];
   private readonly beine: Glied[] = [];
   private phase = 0;
@@ -36,77 +37,100 @@ export class Avatar {
     this.gruppe.add(this.innen);
     this.innen.scale.setScalar(FIGUR_MASSSTAB);
     const landFarbe = pruefeFarbe(farbe, STANDARD_LANDFARBE);
-    this.koerperMat = new THREE.MeshLambertMaterial({color: new THREE.Color(landFarbe)});
-    this.armMat = new THREE.MeshLambertMaterial({color: new THREE.Color(landFarbe)});
-    this.beinMat = new THREE.MeshLambertMaterial({color: new THREE.Color(HOSEN_FARBE)});
+    this.akzentMat = new THREE.MeshLambertMaterial({color: new THREE.Color(landFarbe)});
+    const jackeMat = new THREE.MeshLambertMaterial({color: new THREE.Color(JACKE_FARBE)});
+    const streifenMat = new THREE.MeshLambertMaterial({color: new THREE.Color(STREIFEN_FARBE)});
+    const beinMat = new THREE.MeshLambertMaterial({color: new THREE.Color(HOSE_FARBE)});
+    const schuhMat = new THREE.MeshLambertMaterial({color: new THREE.Color(SCHUH_FARBE)});
     const hautMat = new THREE.MeshLambertMaterial({color: new THREE.Color(HAUT_FARBE)});
-    const kronenMat = new THREE.MeshLambertMaterial({color: new THREE.Color(KRONEN_FARBE), emissive: new THREE.Color('#4a3600')});
-    const schuhMat = new THREE.MeshLambertMaterial({color: new THREE.Color('#141920')});
+    const haarMat = new THREE.MeshLambertMaterial({color: new THREE.Color(HAARE_FARBE)});
+    const augeMat = new THREE.MeshLambertMaterial({color: new THREE.Color('#14161a')});
+    const mundMat = new THREE.MeshLambertMaterial({color: new THREE.Color('#8a4b45')});
 
-    // Maße in Metern. Gesamthöhe: 0,95 Beine + 0,78 Körper + 0,57 Kopf = 2,30.
-    // Breite: 0,64 Körper + 2 × 0,23 Arme = 1,10.
-    const beinH = 0.95;
+    // Maße in Metern. Gesamthöhe: 0,92 Beine + 0,78 Körper + 0,56 Kopf (+ Haare) ≈ 2,3 m.
+    const beinH = 0.92;
     const beinB = 0.3;
     const beinT = 0.34;
     const koerperH = 0.78;
-    const koerperB = 0.64;
-    const koerperT = 0.34;
-    const armH = 0.8;
-    const armB = 0.23;
+    const koerperB = 0.66;
+    const koerperT = 0.36;
+    const armH = 0.78;
+    const armB = 0.22;
     const armT = 0.3;
-    const kopfB = 0.57;
+    const kopfB = 0.56;
+    const kopfMitte = beinH + koerperH + kopfB / 2;
 
-    const box = (b: number, h: number, t: number, mat: THREE.Material, yMitte: number): THREE.Mesh => {
+    const box = (b: number, h: number, t: number, mat: THREE.Material, x: number, y: number, z: number): THREE.Mesh => {
       const mesh = new THREE.Mesh(new THREE.BoxGeometry(b, h, t), mat);
-      mesh.position.y = yMitte;
+      mesh.position.set(x, y, z);
       mesh.castShadow = true;
       return mesh;
     };
 
-    // Beine: Drehpunkt an der Hüfte (y = 0,95), Box hängt darunter.
+    // Hose und Schuhe: Drehpunkt an der Hüfte (y = beinH), Bein hängt darunter.
     for (const seite of [-1, 1]) {
       const gelenk = new THREE.Group();
-      gelenk.position.set(seite * (beinB / 2 + 0.01), beinH, 0);
-      gelenk.add(box(beinB, beinH, beinT, this.beinMat, -beinH / 2));
-      const schuh = box(beinB + 0.02, 0.12, beinT + 0.08, schuhMat, -beinH + 0.06);
-      schuh.position.z = 0.03;
-      gelenk.add(schuh);
+      gelenk.position.set(seite * (beinB / 2 + 0.015), beinH, 0);
+      gelenk.add(box(beinB, beinH, beinT, beinMat, 0, -beinH / 2, 0));
+      gelenk.add(box(beinB + 0.03, 0.13, beinT + 0.09, schuhMat, 0, -beinH + 0.065, 0.035));
       this.innen.add(gelenk);
       this.beine.push({gruppe: gelenk, ruhe: 0});
     }
 
-    // Körper.
-    const koerper = box(koerperB, koerperH, koerperT, this.koerperMat, beinH + koerperH / 2);
-    this.innen.add(koerper);
+    // Körper: dunkle Jacke mit weißen Streifen, Hemd in Landesfarbe und Reißverschluss.
+    const rumpfY = beinH + koerperH / 2;
+    this.innen.add(box(koerperB, koerperH, koerperT, jackeMat, 0, rumpfY, 0));
+    // Zwei weiße Streifen um den Körper (Brust und Bauch).
+    this.innen.add(box(koerperB + 0.015, 0.075, koerperT + 0.015, streifenMat, 0, beinH + 0.56, 0));
+    this.innen.add(box(koerperB + 0.015, 0.075, koerperT + 0.015, streifenMat, 0, beinH + 0.3, 0));
+    // Hemd in Landesfarbe auf der Brust und weißer Reißverschluss.
+    this.innen.add(box(0.26, 0.2, 0.02, this.akzentMat, 0, beinH + 0.64, koerperT / 2 + 0.005));
+    this.innen.add(box(0.05, koerperH * 0.82, 0.02, streifenMat, 0, rumpfY, koerperT / 2 + 0.012));
+    this.innen.add(box(0.05, koerperH * 0.82, 0.02, streifenMat, 0, rumpfY, -(koerperT / 2 + 0.012)));
 
-    // Arme: Drehpunkt an der Schulter (y = 0,95 + 0,78), Box hängt darunter.
+    // Ärmel (dunkle Jacke) mit weißem Streifen, Armband in Landesfarbe und Händen.
     for (const seite of [-1, 1]) {
       const gelenk = new THREE.Group();
-      gelenk.position.set(seite * (koerperB / 2 + armB / 2 + 0.005), beinH + koerperH, 0);
-      gelenk.add(box(armB, armH, armT, this.armMat, -armH / 2 + 0.02));
-      gelenk.add(box(armB - 0.02, 0.14, armT - 0.02, hautMat, -armH + 0.09));
+      gelenk.position.set(seite * (koerperB / 2 + armB / 2 + 0.01), beinH + koerperH, 0);
+      gelenk.add(box(armB, armH, armT, jackeMat, 0, -armH / 2 + 0.02, 0));
+      gelenk.add(box(armB + 0.015, 0.09, armT + 0.015, streifenMat, 0, -0.22, 0));
+      gelenk.add(box(armB + 0.02, 0.1, armT + 0.02, this.akzentMat, 0, -0.48, 0));
+      gelenk.add(box(armB - 0.02, 0.14, armT - 0.02, hautMat, 0, -armH + 0.06, 0));
       this.innen.add(gelenk);
       this.arme.push({gruppe: gelenk, ruhe: 0});
     }
 
-    // Kopf.
-    this.innen.add(box(kopfB, kopfB, kopfB, hautMat, beinH + koerperH + kopfB / 2));
-
-    // Krone: goldener Ring, 0,48 m breit, mit 4 Zacken.
-    const krone = new THREE.Group();
-    krone.position.y = beinH + koerperH + kopfB;
-    const ring = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 0.15, 8), kronenMat);
-    ring.position.y = 0.075;
-    ring.castShadow = true;
-    krone.add(ring);
-    for (let i = 0; i < 4; i++) {
-      const winkel = (i / 4) * Math.PI * 2 + Math.PI / 4;
-      const zacke = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.22, 4), kronenMat);
-      zacke.position.set(Math.cos(winkel) * 0.18, 0.24, Math.sin(winkel) * 0.18);
-      zacke.castShadow = true;
-      krone.add(zacke);
+    // Kopf mit Gesicht (Augen, Mund) und schwarzen Haaren.
+    this.innen.add(box(kopfB, kopfB, kopfB, hautMat, 0, kopfMitte, 0));
+    const vorne = kopfB / 2 + 0.012;
+    for (const seite of [-1, 1]) {
+      this.innen.add(box(0.085, 0.11, 0.02, augeMat, seite * 0.13, kopfMitte + 0.04, vorne));
     }
-    this.innen.add(krone);
+    this.innen.add(box(0.17, 0.045, 0.02, mundMat, 0, kopfMitte - 0.15, vorne));
+    this.innen.add(box(0.07, 0.06, 0.03, hautMat, 0, kopfMitte - 0.05, vorne + 0.01));
+    // Haare: Kappe oben, Hinterkopf und Pony, dazu ein paar Zacken.
+    const oben = kopfMitte + kopfB / 2;
+    this.innen.add(box(kopfB + 0.05, 0.2, kopfB + 0.05, haarMat, 0, oben - 0.03, -0.01));
+    this.innen.add(box(kopfB + 0.04, 0.4, 0.14, haarMat, 0, kopfMitte + 0.05, -(kopfB / 2 + 0.02)));
+    for (const seite of [-1, 1]) {
+      this.innen.add(box(0.09, 0.3, kopfB * 0.8, haarMat, seite * (kopfB / 2 + 0.005), kopfMitte + 0.08, -0.05));
+    }
+    // Pony: drei schräge Strähnen über der Stirn.
+    for (const [dx, dz, b, h] of [
+      [-0.18, 0.27, 0.16, 0.15],
+      [0, 0.28, 0.18, 0.19],
+      [0.18, 0.27, 0.16, 0.15],
+    ] as const) {
+      this.innen.add(box(b, h, 0.09, haarMat, dx, oben - 0.06, dz));
+    }
+    // Zackige Haarspitzen oben.
+    for (let i = 0; i < 4; i++) {
+      const zacke = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.2, 4), haarMat);
+      zacke.position.set(-0.21 + i * 0.14, oben + 0.15, -0.06 + (i % 2) * 0.1);
+      zacke.rotation.y = Math.PI / 4;
+      zacke.castShadow = true;
+      this.innen.add(zacke);
+    }
   }
 
   /** Setzt die Blickrichtung sofort (z. B. beim Start). */
@@ -115,11 +139,10 @@ export class Avatar {
     this.gruppe.rotation.y = yaw;
   }
 
-  /** Setzt die Farbe von Körper und Armen (Krone bleibt gold). */
+  /** Setzt die Akzentfarbe (Hemd und Armband) auf die Landesfarbe. */
   setzeFarbe(farbe: string): void {
     const farbeOk = pruefeFarbe(farbe, STANDARD_LANDFARBE);
-    this.koerperMat.color.set(farbeOk);
-    this.armMat.color.set(farbeOk);
+    this.akzentMat.color.set(farbeOk);
   }
 
   /**

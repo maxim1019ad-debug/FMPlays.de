@@ -22,8 +22,8 @@ import {EUROPA_MAP} from '../lib/mapData';
 const graph = buildCityGraph();
 
 describe('Städtenetz (buildCityGraph)', () => {
-  it('verbindet alle 317 Städte zu einer zusammenhängenden Karte', () => {
-    expect(EUROPA_MAP.cities).toHaveLength(317);
+  it('verbindet alle 327 Städte zu einer zusammenhängenden Karte', () => {
+    expect(EUROPA_MAP.cities).toHaveLength(327);
     expect(countCityGraphComponents(EUROPA_MAP, graph)).toBe(1);
   });
 
@@ -67,7 +67,7 @@ function cityById(id: string) {
   return EUROPA_MAP.cities.find((c) => c.id === id);
 }
 describe('Spielkonfiguration (buildGameSetup)', () => {
-  it('baut 47 Länder mit allen 317 Städten und genau einem menschlichen Spieler', () => {
+  it('baut 47 Länder mit allen 327 Städten und genau einem menschlichen Spieler', () => {
     const setup = buildGameSetup('DE');
     expect(setup.countries).toHaveLength(47);
     expect(setup.players).toHaveLength(47);
@@ -76,8 +76,8 @@ describe('Spielkonfiguration (buildGameSetup)', () => {
     expect(human[0]).toMatchObject({id: HUMAN_PLAYER_ID, countryId: 'DE'});
     expect(setup.players.filter((p) => p.kind === 'ai')).toHaveLength(46);
     const allCities = setup.countries.flatMap((c) => c.cities);
-    expect(allCities).toHaveLength(317);
-    expect(new Set(allCities.map((c) => c.id)).size).toBe(317);
+    expect(allCities).toHaveLength(327);
+    expect(new Set(allCities.map((c) => c.id)).size).toBe(327);
   });
 
   it('stellt die Hauptstadt als erste Stadt jedes Landes auf', () => {
@@ -154,7 +154,7 @@ describe('Spielkonfiguration (buildGameSetup)', () => {
   it('startet mit createGame eine gültige Partie für Deutschland', () => {
     const game = createGame(buildGameSetup('DE'));
     expect(Object.keys(game.nations)).toHaveLength(47);
-    expect(Object.keys(game.cities)).toHaveLength(317);
+    expect(Object.keys(game.cities)).toHaveLength(327);
     expect(game.playerNation[HUMAN_PLAYER_ID]).toBe('DE');
     const germany = game.nations.DE;
     expect(germany.money).toBe(START_MONEY);
@@ -176,7 +176,7 @@ describe('Spielkonfiguration (buildGameSetup)', () => {
     for (const code of ['IS', 'VA', 'MT', 'RU']) {
       const game = createGame(buildGameSetup(code));
       expect(game.playerNation[HUMAN_PLAYER_ID]).toBe(code);
-      expect(Object.keys(game.cities)).toHaveLength(317);
+      expect(Object.keys(game.cities)).toHaveLength(327);
     }
   });
 
@@ -188,6 +188,6 @@ describe('Spielkonfiguration (buildGameSetup)', () => {
     const restored = deserializeGame(serializeGame(game));
     expect(restored.tick).toBe(5);
     expect(restored.nations.DE.money).toBe(game.nations.DE.money);
-    expect(Object.keys(restored.cities)).toHaveLength(317);
+    expect(Object.keys(restored.cities)).toHaveLength(327);
   });
 });
