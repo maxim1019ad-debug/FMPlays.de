@@ -1,14 +1,13 @@
-// Die Europa-Karte als flaches 3D-Brett (v5.5) für die 3D-Welt von "Europa-Krone".
+// Die Europa-Karte als flaches 3D-Brett (v5.5, Küsten v5.6) für die 3D-Welt von "Europa-Krone".
 // Jedes Land ist eine saubere, flache Fläche in klarer Landesfarbe (Vertexfarben, kein Bild,
-// keine Flecken). Alle Länder werden zu je EINEM Netz verschmolzen: Oberseiten, Sandstein-
-// Seitenwände, helle Kante und schmale dunkle Grenzlinien als echtes Band (scharf, nicht
-// verschmiert). Die großen Ländernamen liegen auf einer eigenen scharfen Ebene (landnamen3d.ts).
+// keine Flecken). Alle Länder werden zu je EINEM Netz verschmolzen: Oberseiten, Seitenwände
+// in dunklerer Landesfarbe, dünne helle Kante und schmale dunkle Grenzlinien als echtes Band
+// (scharf, nicht verschmiert). Die großen Ländernamen liegen auf einer eigenen scharfen Ebene.
 import * as THREE from 'three';
 import {
   baueBand,
   bauePlattform,
   kantenFarbe,
-  seitenFarbe,
   type Punkt2,
 } from './plattformen';
 
@@ -16,8 +15,6 @@ import {
 export const BRETT_GRENZE_M = 0.42;
 /** Höhe der Grenzlinie über dem Boden (Meter, verhindert Flackern mit der Fläche). */
 export const BRETT_GRENZE_Y = 0.02;
-/** Farbe der Sandstein-Wände unter der Küste. */
-export const BRETT_WAND_FARBE = '#d9c59b';
 
 /** Ein Land auf dem Brett: Umriss in Weltkoordinaten (Meter) und Kartenpfad. */
 export interface BrettLand {
@@ -34,9 +31,9 @@ export interface BrettLand {
 export interface BrettNetze {
   /** Oberseiten (Y = 0) mit Vertexfarbe = Landesfarbe. */
   oben: THREE.BufferGeometry;
-  /** Seitenwände mit dunklem Fußstreifen, Vertexfarbe = Sandstein mal Bandton. */
+  /** Seitenwände mit dunklem Fußstreifen, Vertexfarbe = Landesfarbe mal Bandton (28 % dunkler). */
   seiten: THREE.BufferGeometry;
-  /** Helle Kante am Rand (6 cm). */
+  /** Dünne helle Kante am Rand (6 cm, leichte Aufhellung der Landesfarbe). */
   kante: THREE.BufferGeometry;
   /** Schmale dunkle Grenz- und Küstenlinien (Band, 42 cm breit, knapp über dem Boden). */
   grenzen: THREE.BufferGeometry;
@@ -121,7 +118,6 @@ export function baueBrett(flaechen: readonly BrettLand[]): BrettNetze {
   const seitenTeile: TeilMitFarbe[] = [];
   const kantenTeile: TeilMitFarbe[] = [];
   const grenzBaender: THREE.BufferGeometry[] = [];
-  const wandFarbe = new THREE.Color(BRETT_WAND_FARBE);
   let anzahlKloetze = 0;
   let dreiecke = 0;
   for (const land of flaechen) {
@@ -132,9 +128,9 @@ export function baueBrett(flaechen: readonly BrettLand[]): BrettNetze {
       if (!teile) continue;
       anzahlKloetze += 1;
       obenTeile.push({geo: teile.oben, farbe: brettObenFarbe(landfarbe)});
-      // Sandsteinwände statt Landesfarbe: sieht aus wie eine echte Sandküste.
-      seitenTeile.push({geo: teile.seiten, farbe: seitenFarbe(wandFarbe)});
-      kantenTeile.push({geo: teile.kante, farbe: kantenFarbe(wandFarbe)});
+      // v5.6: Kante in Landesfarbe – die Landesfläche geht direkt bis ans Wasser, kein Sandrand.
+      seitenTeile.push({geo: teile.seiten, farbe: landfarbe});
+      kantenTeile.push({geo: teile.kante, farbe: kantenFarbe(landfarbe)});
       grenzBaender.push(baueBand(ring, BRETT_GRENZE_M, BRETT_GRENZE_Y));
       dreiecke +=
         (teile.oben.index?.count ?? 0) / 3 +

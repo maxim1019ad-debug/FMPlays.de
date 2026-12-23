@@ -1,21 +1,21 @@
-// Kamera für die 3D-Laufwelt von "Europa-Krone" (dritte Person, nah an der Figur, optionaler Schulterblick).
+// Kamera für die 3D-Laufwelt von "Europa-Krone" (dritte Person, optionaler Schulterblick).
 // Reine Rechenfunktionen (ohne DOM).
 
 /** Blickwinkel im Querformat in Grad (Spec 70). */
 export const KAMERA_FOV_QUER = 70;
 /** Blickwinkel im Hochformat in Grad (Spec 80 bis 85). */
 export const KAMERA_FOV_HOCH = 82;
-/** Abstand hinter der Figur im Querformat (m, v5.5: näher dran für die große Figur). */
-export const KAMERA_ABSTAND_QUER = 4.2;
-/** Abstand im Hochformat (m, v5.5: 4,0 m, damit die große Figur gut sichtbar ist). */
-export const KAMERA_ABSTAND_HOCH = 4.0;
+/** Abstand hinter der Figur im Querformat (m, v5.6: höher und weiter weg, Bildmitte bleibt frei). */
+export const KAMERA_ABSTAND_QUER = 7.2;
+/** Abstand im Hochformat (m, v5.6: 6,8 m, höher und weiter weg). */
+export const KAMERA_ABSTAND_HOCH = 6.8;
 /** Zoomgrenzen (m). */
 export const KAMERA_MIN_ABSTAND = 3.2;
 export const KAMERA_MAX_ABSTAND = 8.5;
 /** Blickziel über den Füßen (m, v5.5: Mitte der größeren Figur). */
 export const KAMERA_ZIEL_HOEHE = 1.6;
-/** Standard-Neigung: leicht von oben auf die Figur (Grad). */
-export const KAMERA_START_NEIGUNG_GRAD = 12;
+/** Standard-Neigung: von oben auf die Figur blicken (Grad, v5.6: 32°, Kamera steht rund 6 m hoch). */
+export const KAMERA_START_NEIGUNG_GRAD = 32;
 export const KAMERA_START_NEIGUNG = (KAMERA_START_NEIGUNG_GRAD * Math.PI) / 180;
 /** Grenzen der Neigung (Grad von oben; negativ = Kamera blickt leicht nach oben). */
 export const KAMERA_MIN_NEIGUNG = (-10 * Math.PI) / 180;
@@ -32,6 +32,18 @@ export const KAMERA_LERP = 0.12;
 /** Schulterblick: Kamera und Blickziel 0,5 m nach rechts, Kamera 0,35 m nach oben. */
 export const SCHULTER_RECHTS = 0.5;
 export const SCHULTER_HOCH = 0.35;
+/** v5.6: Anteil am Bild, um den die Figur nach links rückt (Bildmitte bleibt frei). */
+export const KAMERA_BILD_RECHTS_ANTEIL = 0.25;
+/** v5.6: Anteil am Bild, um den die Figur nach unten rückt. */
+export const KAMERA_BILD_HOCH_ANTEIL = 0.1;
+
+/**
+ * v5.6: Pixel-Versatz für camera.setViewOffset: Die Figur steht 25 % links und 10 % unter
+ * der Bildmitte. Der Blickwinkel und die Steuerung (relativ zur Kamera) bleiben unverändert.
+ */
+export function bildVersatzPixel(breite: number, hoehe: number): {x: number; y: number} {
+  return {x: KAMERA_BILD_RECHTS_ANTEIL * breite, y: -KAMERA_BILD_HOCH_ANTEIL * hoehe};
+}
 /** Mindestabstand, den die Kamera zur Figur nie unterschreitet (m, v4.0: 3,2). */
 export const KAMERA_MINDEST_ABSTAND = 3.2;
 /** So hoch steigt die Kamera höchstens über das Blickziel, wenn ein Hindernis im Weg steht (m). */
@@ -42,12 +54,12 @@ export function standardFov(breite: number, hoehe: number): number {
   return hoehe > breite ? KAMERA_FOV_HOCH : KAMERA_FOV_QUER;
 }
 
-/** Standardabstand je Ausrichtung: quer 4,2 m, hoch 4,0 m. */
+/** Standardabstand je Ausrichtung: quer 7,2 m, hoch 6,8 m. */
 export function standardAbstand(breite: number, hoehe: number, _mobil = true): number {
   return hoehe > breite ? KAMERA_ABSTAND_HOCH : KAMERA_ABSTAND_QUER;
 }
 
-/** Standard-Neigung (12° von oben). */
+/** Standard-Neigung (32° von oben). */
 export function standardNeigung(_breite: number, _hoehe: number, _mobil = true): number {
   return KAMERA_START_NEIGUNG;
 }

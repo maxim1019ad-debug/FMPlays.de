@@ -1,7 +1,8 @@
 // Schnittstelle der 3D-Laufwelt von "Europa-Krone" für die Seite /europa.
 // Die Seite ruft starteLaufwelt() auf und arbeitet danach nur mit dem zurückgegebenen Laufwelt-Objekt.
-// v5.5: flache Länderfarben, schmale Grenzen, kräftiges Wasser, Wasser begehbar,
-// größere Figur mit naher Kamera (4,2 m / 4,0 m, 70°/82°), Rapier-Charakter-Controller.
+// v5.6: Kamera höher und weiter weg (7,2 m / 6,8 m, 32° Neigung), Figur 25 % links und
+// 10 % unten im Bild, hellblauer Himmel, Küsten ohne Sandrand, keine winzigen Insel-Reste.
+// v5.5: flache Länderfarben, schmale Grenzen, kräftiges Wasser, Wasser begehbar, Rapier.
 import * as THREE from 'three';
 import {EUROPA_MAP} from '../lib/mapData';
 import {Avatar, FIGUR_SICHTBAR_HOEHE} from './avatar';
@@ -13,6 +14,7 @@ import {
 import {
   KAMERA_LERP,
   begrenzeKameraPosition,
+  bildVersatzPixel,
   dreheKamera,
   kameraPosition,
   kameraZiel,
@@ -49,6 +51,7 @@ import {
   WELT_SKALA,
   begrenzeAufKarte,
   erstelleLandPruefer,
+  filtereKleineRinge,
   kartenEinheitZuWelt,
   landFarbe,
   landPaletteFarbe,
@@ -741,13 +744,14 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   // --- Szene, Himmel, Nebel (v4.4: Kuppel mit Farbverlauf, Dunst am Horizont) -------
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(KARTEN_LICHT.horizontFarbe);
-  // v5.0: etwas weiterer Dunst, damit das helle Meer bis zum Horizont reicht.
-  scene.fog = new THREE.Fog(0xcfe7f5, 120, 320);
+  // v5.6: hellblauer Himmel, schwacher Dunst erst in der Ferne (kaum verfärbt, nicht beige).
+  scene.fog = new THREE.Fog(0xbfe0f7, 170, 420);
 
   const camera = new THREE.PerspectiveCamera(standardFov(w, h), w / h, 0.08, 400);
 
   // v5.0: Warmes Licht mit weichen Schatten (PCFSoft, 1024 auf dem Handy, 2048 am PC).
-  const hemisphaere = new THREE.HemisphereLight(0xd6e9ff, 0x8d7c63, 1.0);
+  // v5.6: neutrales Himmelslicht von unten (kein beiger Boden-Schein).
+  const hemisphaere = new THREE.HemisphereLight(0xd6e9ff, 0xcfd9e4, 1.0);
   scene.add(hemisphaere);
   const sonne = new THREE.DirectionalLight(0xfff1d6, 1.8);
   sonne.castShadow = true;
@@ -843,9 +847,10 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   let landId = normalisiereLandId(optionen.landId);
   let farbe = pruefeFarbe(optionen.farbe, landFarbe(landId));
 
-  // --- Die Karte als flaches Brett im Wasser (v5.5) --------------------------
+  // --- Die Karte als flaches Brett im Wasser (v5.5, Küsten v5.6) -------------
   // Alle Länder-Klötze sind zu vier Netzen verschmolzen: Oberseiten in klarer Landesfarbe,
-  // Sandstein-Seitenwände, helle Kante am Rand und schmale dunkle Grenzlinien als echtes Band.
+  // Seitenwände in dunklerer Landesfarbe, dünne Kante und schmale dunkle Grenzlinien.
+  // v5.6: Winzige Insel-Reste (unter MIN_INSEL_FLAECHE_M2) kommen nicht aufs Brett.
   const brettFlaechen: BrettLand[] = [];
   for (const land of EUROPA_MAP.countries) {
     const ringe: Punkt2[][] = [];
@@ -853,7 +858,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       if (pfadTeile.length < 3) continue;
       ringe.push(pfadTeile.map(([ex, ey]) => kartenEinheitZuWelt(ex, ey)));
     }
-    brettFlaechen.push({id: land.id, name: land.name, farbe: landPaletteFarbe(land.id), pfad: land.path, ringe});
+    brettFlaechen.push({id: land.id, name: land.name, farbe: landPaletteFarbe(land.id), pfad: land.path, ringe: filtereKleineRinge(ringe)});
   }
   const brett = baueBrett(brettFlaechen);
   const plattformGruppe = new THREE.Group();
@@ -1050,6 +1055,16 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   // --- Größe ändern ---------------------------------------------------------
   // Das Bild füllt immer den ganzen Container (100dvh, viewport-fit=cover): bei jeder
   // Änderung werden Canvas-Größe, Kamera-Seitenverhältnis, Blickwinkel und Projektion neu gesetzt.
+  // v5.6: Figur 25 % nach links und 10 % nach unten rücken, damit die Bildmitte frei ist.
+  // Das verschiebt nur das Bildfenster (setViewOffset), nicht Drehung oder Steuerung.
+  const setzeBildVersatz = (): void => {
+    if (ansichtKarte) {
+      camera.clearViewOffset();
+      return;
+    }
+    const versatz = bildVersatzPixel(w, h);
+    camera.setViewOffset(w, h, versatz.x, versatz.y, w, h);
+  };
   const setzeGroesse = (): void => {
     const neu = groesse();
     const fov = ansichtKarte ? KARTE_FOV : standardFov(neu.w, neu.h);
@@ -1061,6 +1076,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
     camera.aspect = w / h;
     camera.fov = fov;
     camera.updateProjectionMatrix();
+    setzeBildVersatz();
     if (!nutzerZoom) kameraZustand.abstand = standardAbstand(w, h, mobilLayout || mobil);
     if (!nutzerNeigung) kameraZustand.neigung = standardNeigung(w, h, mobilLayout || mobil);
   };
@@ -1392,6 +1408,8 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
         // v5.0: warme Sonne und weiche Schatten über ganz Europa.
         setzeSchattenFuerKarte(true);
         setzeKartenMitteBegrenzt(kartenMitteWert.x, kartenMitteWert.z);
+        // v5.6: Kartenansicht mittig, ohne Bildversatz für die Figur.
+        camera.clearViewOffset();
       } else {
         // Zurueck zum Laufen: naechstes Bild setzt wieder das Tageslicht.
         letzterAnteil = -1;
@@ -1401,6 +1419,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
         camera.near = 0.08;
         camera.far = 400;
         camera.fov = standardFov(w, h);
+        setzeBildVersatz();
         camera.updateProjectionMatrix();
         zielGeglaettet = zielFuerKamera();
         kameraSicher = null;

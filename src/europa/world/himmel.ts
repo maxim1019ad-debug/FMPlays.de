@@ -112,42 +112,43 @@ export interface LichtStimmung {
 
 /** Ruhiges, neutrales Licht fuer die Kartenansicht (ganz raus): kein Tageslauf, keine Wolken. */
 export const KARTEN_LICHT: LichtStimmung = {
-  lichtFarbe: '#fff8ec',
+  lichtFarbe: '#fffaf0',
   sonneStaerke: 1.0,
-  schattenFarbe: '#d2e6f7',
-  zenitFarbe: '#a9cfe8',
-  horizontFarbe: '#d6e8f2',
+  schattenFarbe: '#d6e9ff',
+  zenitFarbe: '#6cb7ee',
+  horizontFarbe: '#b9e1f8',
   himmelStaerke: 1.0,
   wolkenFarbe: '#ffffff',
 };
 
-// Drei Haltepunkte des Tageslaufs: Morgen (warm), Mittag (hell, neutral), Abend (warm, etwas dunkler).
+// v5.6: Klarer hellblauer Himmel bei allen Tageszeiten, kein beige-grauer Dunst.
+// Drei Haltepunkte des Tageslaufs: Morgen und Abend nur leicht wärmer, Mittag am hellsten.
 const LICHT_MORGEN: LichtStimmung = {
-  lichtFarbe: '#ffd6a0',
-  sonneStaerke: 0.92,
-  schattenFarbe: '#cfe0f7',
-  zenitFarbe: '#7fb9e8',
-  horizontFarbe: '#f3d9bd',
-  himmelStaerke: 1.0,
-  wolkenFarbe: '#fff0e0',
+  lichtFarbe: '#fff0d8',
+  sonneStaerke: 1.0,
+  schattenFarbe: '#d4e8ff',
+  zenitFarbe: '#5aabee',
+  horizontFarbe: '#b6def8',
+  himmelStaerke: 1.05,
+  wolkenFarbe: '#ffffff',
 };
 const LICHT_MITTAG: LichtStimmung = {
-  lichtFarbe: '#fff6e0',
-  sonneStaerke: 1.12,
-  schattenFarbe: '#cfe6ff',
-  zenitFarbe: '#5aa9e6',
-  horizontFarbe: '#c4e2f3',
-  himmelStaerke: 1.1,
+  lichtFarbe: '#fffaf0',
+  sonneStaerke: 1.15,
+  schattenFarbe: '#d2e8ff',
+  zenitFarbe: '#4aa3e8',
+  horizontFarbe: '#a9d8f5',
+  himmelStaerke: 1.12,
   wolkenFarbe: '#ffffff',
 };
 const LICHT_ABEND: LichtStimmung = {
-  lichtFarbe: '#ffb070',
-  sonneStaerke: 0.84,
-  schattenFarbe: '#d7cdea',
-  zenitFarbe: '#6f86c2',
-  horizontFarbe: '#f0a878',
-  himmelStaerke: 0.95,
-  wolkenFarbe: '#ffd2b8',
+  lichtFarbe: '#ffe8cc',
+  sonneStaerke: 0.95,
+  schattenFarbe: '#d6e4fa',
+  zenitFarbe: '#5a9fe0',
+  horizontFarbe: '#c4dff5',
+  himmelStaerke: 1.04,
+  wolkenFarbe: '#f6faff',
 };
 
 function zwischen(a: LichtStimmung, b: LichtStimmung, t: number): LichtStimmung {

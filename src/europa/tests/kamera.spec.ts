@@ -1,7 +1,11 @@
+import * as THREE from 'three';
 import {describe, expect, it} from 'vitest';
 import {
   KAMERA_ABSTAND_HOCH,
   KAMERA_ABSTAND_QUER,
+  KAMERA_BILD_HOCH_ANTEIL,
+  KAMERA_BILD_RECHTS_ANTEIL,
+  bildVersatzPixel,
   KAMERA_EMPFINDLICHKEIT_HOCH,
   KAMERA_EMPFINDLICHKEIT_QUER,
   KAMERA_FOV_HOCH,
@@ -30,11 +34,11 @@ import {
 } from '../world/kamera';
 
 describe('Kamera dritte Person (nah an der Figur)', () => {
-  it('Querformat: 70 Grad Blickwinkel und 4,2 m Abstand (v5.5: näher an der großen Figur)', () => {
+  it('Querformat: 70 Grad Blickwinkel und 7,2 m Abstand (v5.6: höher und weiter weg)', () => {
     expect(KAMERA_FOV_QUER).toBe(70);
-    expect(KAMERA_ABSTAND_QUER).toBe(4.2);
+    expect(KAMERA_ABSTAND_QUER).toBe(7.2);
     expect(standardFov(844, 390)).toBe(70);
-    expect(standardAbstand(844, 390, true)).toBe(4.2);
+    expect(standardAbstand(844, 390, true)).toBe(7.2);
     const ziel = kameraZiel({x: 10, y: 0, z: -5});
     const pos = kameraPosition(ziel, {yaw: 0, neigung: KAMERA_START_NEIGUNG, abstand: 5});
     // yaw = 0: Kamera steht im Süden (+z) hinter der Figur, 5 m schräg über dem Blickziel.
@@ -45,16 +49,52 @@ describe('Kamera dritte Person (nah an der Figur)', () => {
     expect(hoehe / waagerecht).toBeCloseTo(Math.tan(KAMERA_START_NEIGUNG), 2);
   });
 
-  it('Hochformat: 80 bis 85 Grad Blickwinkel und 3,5 bis 5 m Abstand (v5.5: näher dran)', () => {
+  it('Hochformat: 80 bis 85 Grad Blickwinkel und 6 bis 7 m Abstand (v5.6: höher und weiter weg)', () => {
     expect(KAMERA_FOV_HOCH).toBeGreaterThanOrEqual(80);
     expect(KAMERA_FOV_HOCH).toBeLessThanOrEqual(85);
-    expect(KAMERA_ABSTAND_HOCH).toBeGreaterThanOrEqual(3.5);
-    expect(KAMERA_ABSTAND_HOCH).toBeLessThanOrEqual(5);
+    expect(KAMERA_ABSTAND_HOCH).toBeGreaterThanOrEqual(6);
+    expect(KAMERA_ABSTAND_HOCH).toBeLessThanOrEqual(7);
     expect(standardFov(390, 844)).toBe(KAMERA_FOV_HOCH);
     expect(standardAbstand(390, 844, true)).toBe(KAMERA_ABSTAND_HOCH);
-    // Kein alter 9-m-Abstand mehr.
-    expect(KAMERA_ABSTAND_HOCH).toBeLessThan(6);
     expect(standardNeigung(390, 844, true)).toBe(KAMERA_START_NEIGUNG);
+    // v5.6: Blick leicht nach unten (32°) – Kamera steht rund 6 m hoch.
+    expect((KAMERA_START_NEIGUNG * 180) / Math.PI).toBeCloseTo(32, 6);
+    const ziel = {x: 0, y: 0, z: 0};
+    const pos = kameraPosition(ziel, {yaw: 0, neigung: KAMERA_START_NEIGUNG, abstand: KAMERA_ABSTAND_HOCH});
+    // Über dem Blickziel (1,6 m über den Füßen) liegt die Kamera dann rund 5,5 m hoch.
+    expect(pos.y).toBeGreaterThan(3.3);
+    expect(pos.y).toBeLessThan(3.9);
+    expect(pos.y + 1.6).toBeGreaterThan(5);
+    expect(pos.z).toBeGreaterThan(5.5);
+  });
+
+  it('v5.6: Figur steht 25 % links und 10 % unter der Bildmitte (Bildversatz)', () => {
+    expect(KAMERA_BILD_RECHTS_ANTEIL).toBe(0.25);
+    expect(KAMERA_BILD_HOCH_ANTEIL).toBe(0.1);
+    const quer = bildVersatzPixel(1024, 680);
+    expect(quer.x).toBeCloseTo(256, 6);
+    expect(quer.y).toBeCloseTo(-68, 6);
+    const hoch = bildVersatzPixel(390, 844);
+    expect(hoch.x).toBeCloseTo(97.5, 6);
+    expect(hoch.y).toBeCloseTo(-84.4, 6);
+    // In der echten Projektion landet die Figur 25 % links und 10 % unter der Bildmitte.
+    const w = 1024;
+    const h = 680;
+    const cam = new THREE.PerspectiveCamera(KAMERA_FOV_QUER, w / h, 0.08, 400);
+    cam.position.set(0, 5.8, 6.1);
+    cam.lookAt(0, 1.6, 0);
+    cam.updateMatrixWorld();
+    const versatz = bildVersatzPixel(w, h);
+    cam.setViewOffset(w, h, versatz.x, versatz.y, w, h);
+    const ndc = new THREE.Vector3(0, 1.6, 0).project(cam);
+    // NDC -0,5 = 25 % links von der Mitte, NDC -0,2 = 10 % unter der Mitte.
+    expect(ndc.x).toBeCloseTo(-0.5, 5);
+    expect(ndc.y).toBeCloseTo(-0.2, 5);
+    // Ohne Bildversatz steht die Figur genau in der Bildmitte.
+    cam.clearViewOffset();
+    const mitte = new THREE.Vector3(0, 1.6, 0).project(cam);
+    expect(mitte.x).toBeCloseTo(0, 5);
+    expect(mitte.y).toBeCloseTo(0, 5);
   });
 
   it('Schulterblick: 0,5 m rechts und 0,35 m hoch, abschaltbar', () => {

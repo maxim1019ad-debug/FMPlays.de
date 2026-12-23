@@ -1,6 +1,7 @@
 // Weltdaten und Umrechnung für die 3D-Laufwelt von "Europa-Krone".
 // Reine Rechenfunktionen (ohne DOM) stehen oben, das Malen der Karte unten.
 import {EUROPA_MAP} from '../lib/mapData';
+import {parsePath} from '../lib/geo';
 import {getLandNeighbors} from '../data/adjacency';
 
 /** Meter pro Karten-Einheit (1 Einheit = 1 Breitengrad). */
@@ -205,9 +206,42 @@ export function kartenEinheitZuWelt(ex: number, ey: number): WeltPunkt {
   return {x: ex * WELT_SKALA - halbBreite, z: ey * WELT_SKALA - halbTiefe};
 }
 
+/** v5.6: Winzige Insel-Reste bleiben weg; nur Landstücke ab dieser Fläche (m²) kommen ins Spiel. */
+export const MIN_INSEL_FLAECHE_M2 = 40;
+
+function ringFlaeche(ring: readonly {x: number; z: number}[]): number {
+  let a = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const p = ring[i];
+    const q = ring[(i + 1) % ring.length];
+    a += p.x * q.z - q.x * p.z;
+  }
+  return Math.abs(a) / 2;
+}
+
+/**
+ * Filtert winzige Ringe (unter MIN_INSEL_FLAECHE_M2) heraus, damit keine losen Platten
+ * über dem Meer stehen. Der größte Ring eines Landes bleibt immer (auch Zwergstaaten).
+ * Die Ringe sind in Weltmetern (x rechts, z nach Süden).
+ */
+export function filtereKleineRinge<T extends readonly {x: number; z: number}[]>(ringe: readonly T[]): T[] {
+  if (ringe.length <= 1) return ringe.slice();
+  let groesster = ringe[0];
+  let groessteFlaeche = ringFlaeche(ringe[0]);
+  for (const ring of ringe) {
+    const flaeche = ringFlaeche(ring);
+    if (flaeche > groessteFlaeche) {
+      groessteFlaeche = flaeche;
+      groesster = ring;
+    }
+  }
+  return ringe.filter((ring) => ring === groesster || ringFlaeche(ring) >= MIN_INSEL_FLAECHE_M2);
+}
+
 /**
  * Prüft, ob ein Weltpunkt auf einem Land der Karte liegt (nicht im Wasser).
  * Nutzt eine kleine Masken-Zeichenfläche; ohne DOM immer false.
+ * v5.6: Winzige Insel-Reste werden auch hier weggelassen (wie auf dem Brett).
  */
 export function erstelleLandPruefer(breitePx = 1024): (x: number, z: number) => boolean {
   if (typeof document === 'undefined') return () => false;
@@ -226,7 +260,13 @@ export function erstelleLandPruefer(breitePx = 1024): (x: number, z: number) => 
   ctx.setTransform(breitePx / mapBreite, 0, 0, hoehePx / mapHoehe, 0, 0);
   ctx.fillStyle = '#ffffff';
   for (const land of EUROPA_MAP.countries) {
-    ctx.fill(new Path2D(land.path));
+    const ringe = parsePath(land.path)
+      .filter((ring) => ring.length >= 3)
+      .map((ring) => ring.map(([ex, ey]) => ({x: ex * WELT_SKALA, z: ey * WELT_SKALA})));
+    for (const ring of filtereKleineRinge(ringe)) {
+      const teile = ring.map((p) => `${p.x / WELT_SKALA} ${p.z / WELT_SKALA}`);
+      ctx.fill(new Path2D(`M${teile.join('L')}Z`));
+    }
   }
   const daten = ctx.getImageData(0, 0, breitePx, hoehePx).data;
   return (x: number, z: number): boolean => {

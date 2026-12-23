@@ -5,12 +5,12 @@ import {parsePath} from '../lib/geo';
 import {
   BRETT_GRENZE_M,
   BRETT_GRENZE_Y,
-  BRETT_WAND_FARBE,
   baueBrett,
   brettObenFarbe,
   type BrettLand,
 } from '../world/brett';
-import {kartenEinheitZuWelt, landPaletteFarbe} from '../world/welt';
+import {SEITEN_FAKTOR, kantenFarbe} from '../world/plattformen';
+import {MIN_INSEL_FLAECHE_M2, filtereKleineRinge, kartenEinheitZuWelt, landPaletteFarbe} from '../world/welt';
 
 function flaechen(): BrettLand[] {
   return EUROPA_MAP.countries.map((land) => {
@@ -22,13 +22,59 @@ function flaechen(): BrettLand[] {
 }
 
 describe('Brett v5.5 (flache Länderfarben und schmale Grenzen)', () => {
-  it('Maße: schmale Grenze, tiefe Lage knapp über dem Boden, Sandstein-Wandfarbe', () => {
+  it('Maße: schmale Grenze und tiefe Lage knapp über dem Boden', () => {
     // Schmal und scharf statt dickem schwarzem Saum (früher 2,6 m).
     expect(BRETT_GRENZE_M).toBeGreaterThan(0.15);
     expect(BRETT_GRENZE_M).toBeLessThanOrEqual(0.6);
     expect(BRETT_GRENZE_Y).toBeGreaterThan(0);
     expect(BRETT_GRENZE_Y).toBeLessThan(0.1);
-    expect(BRETT_WAND_FARBE).toMatch(/^#[0-9a-f]{6}$/);
+  });
+
+  it('v5.6: Küste in Landesfarbe – Seiten dunkler, Kante dünn und nur leicht aufgehellt (kein Sandrand)', () => {
+    const land: BrettLand = {
+      id: 'XX',
+      name: 'Testland',
+      farbe: '#3366cc',
+      pfad: 'M 10 10 L 40 10 L 40 30 L 10 30 Z',
+      ringe: [[
+        {x: -5, z: -5},
+        {x: 5, z: -5},
+        {x: 5, z: 5},
+        {x: -5, z: 5},
+      ]],
+    };
+    const brett = baueBrett([land]);
+    const soll = new THREE.Color('#3366cc');
+    // Seitenwand: Landesfarbe mal Bandton (28 % dunkler), nicht Sandstein.
+    const seite = brett.seiten.getAttribute('color');
+    expect(seite.getX(0)).toBeCloseTo(soll.r * SEITEN_FAKTOR, 4);
+    expect(seite.getY(0)).toBeCloseTo(soll.g * SEITEN_FAKTOR, 4);
+    expect(seite.getZ(0)).toBeCloseTo(soll.b * SEITEN_FAKTOR, 4);
+    // Kante: leichte Aufhellung der Landesfarbe, nicht beige-weiß.
+    const kanteSoll = kantenFarbe(soll);
+    const kante = brett.kante.getAttribute('color');
+    expect(kante.getX(0)).toBeCloseTo(kanteSoll.r, 4);
+    expect(kante.getY(0)).toBeCloseTo(kanteSoll.g, 4);
+    expect(kante.getZ(0)).toBeCloseTo(kanteSoll.b, 4);
+    expect(kanteSoll.b).toBeGreaterThan(kanteSoll.r);
+  });
+
+  it('v5.6: winzige Insel-Reste werden weggefiltert, der größte Ring eines Landes bleibt', () => {
+    expect(MIN_INSEL_FLAECHE_M2).toBeGreaterThanOrEqual(20);
+    const quadrat = (cx: number, cz: number, kante: number) => [
+      {x: cx - kante / 2, z: cz - kante / 2},
+      {x: cx + kante / 2, z: cz - kante / 2},
+      {x: cx + kante / 2, z: cz + kante / 2},
+      {x: cx - kante / 2, z: cz + kante / 2},
+    ];
+    const gross = quadrat(0, 0, 20); // 400 m²
+    const winzig = quadrat(40, 0, 2); // 4 m²
+    const mittel = quadrat(0, 40, 8); // 64 m²
+    expect(filtereKleineRinge([gross, winzig, mittel])).toEqual([gross, mittel]);
+    // Ein Zwergstaat mit nur einem winzigen Ring bleibt trotzdem erhalten.
+    expect(filtereKleineRinge([winzig])).toEqual([winzig]);
+    // Der größte Ring bleibt auch dann, wenn alle Ringe klein sind.
+    expect(filtereKleineRinge([winzig, quadrat(10, 10, 1)])).toEqual([winzig]);
   });
 
   it('Landesfarbe ist die klare, flache Farbe selbst (ohne helle Tönung)', () => {

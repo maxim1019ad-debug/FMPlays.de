@@ -47,6 +47,11 @@ test('Himmel v4.4: Tageslauf des Lichts – Morgen warm, Mittag hell und neutral
   const viertel = tagesLicht(0.125);
   assert.notDeepEqual(viertel.lichtFarbe, morgen.lichtFarbe);
   assert.notDeepEqual(viertel.lichtFarbe, mittag.lichtFarbe);
+  // v5.6: Himmel bei allen Tageszeiten klar hellblau (Blau deutlich vor Rot), kein beiger Dunst.
+  for (const s of [morgen, mittag, abend, KARTEN_LICHT]) {
+    assert.ok(blau(s.horizontFarbe) - rot(s.horizontFarbe) >= 40, `Horizont nicht blau: ${s.horizontFarbe}`);
+    assert.ok(blau(s.zenitFarbe) - rot(s.zenitFarbe) >= 60, `Zenit nicht blau: ${s.zenitFarbe}`);
+  }
   // Kartenansicht: ruhiges, neutrales Licht.
   assert.equal(KARTEN_LICHT.sonneStaerke, 1.0);
   assert.equal(KARTEN_LICHT.himmelStaerke, 1.0);

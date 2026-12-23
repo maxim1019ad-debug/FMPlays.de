@@ -81,9 +81,9 @@ export function fussFarbe(landFarbe: THREE.Color): THREE.Color {
   return obenFarbe(landFarbe).multiplyScalar(FUSS_FAKTOR);
 }
 
-/** Farbe der hellen Kante am Rand. */
+/** Farbe der hellen Kante am Rand (v5.6: nur leicht aufgehellt, dünner sauberer Rand). */
 export function kantenFarbe(landFarbe: THREE.Color): THREE.Color {
-  return obenFarbe(landFarbe).lerp(new THREE.Color('#ffffff'), 0.6);
+  return obenFarbe(landFarbe).lerp(new THREE.Color('#ffffff'), 0.35);
 }
 
 /**
