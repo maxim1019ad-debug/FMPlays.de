@@ -59,6 +59,15 @@ interface KnopfEintrag {
   nurSpiel?: boolean;
 }
 
+/** v5.13: klare Symbole für die Seitenknöpfe (einheitlicher Strich-Stil, wie die Rail-Knöpfe). */
+const SEITEN_ICONS: Record<string, string> = {
+  stadt: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V9l5-3 5 3v4h6v7M4 20h16M8 12h2M8 16h2M16 16h2"/></svg>',
+  armee: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 4.2-2.8 7.6-7 9-4.2-1.4-7-4.8-7-9V6z M9 11.5l2 2 4-4"/></svg>',
+  wirtschaft: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 19h16M7 16V9M12 16V5M17 16v-5M4 19l5-5 4 2 6-7"/></svg>',
+  weltlage: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.5 2.4 3.8 5 3.8 8s-1.3 5.6-3.8 8c-2.5-2.4-3.8-5-3.8-8S9.5 6.4 12 4z"/></svg>',
+  diplomatie: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h11v7H8l-4 3z M13 10h7v7h-3l-2 2v-2h-2"/></svg>',
+};
+
 /** Linke Seitenknöpfe (immer sichtbar im Spiel). */
 const LINKE_KNOEPFE: readonly KnopfEintrag[] = [
   {ziel: 'stadt', text: 'Stadt', titel: 'Stadt öffnen', testId: 'ek-walk-stadt', nurSpiel: true},
@@ -141,21 +150,11 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
   schulterBtn.setAttribute('aria-checked', opt.schulterAn ? 'true' : 'false');
   menue.appendChild(schulterBtn);
 
-  // Linke und rechte runde Seitenknöpfe.
-  const seitenBtn: HTMLButtonElement[] = [];
-  const baueSeitenknopf = (e: KnopfEintrag, klasse: string): void => {
-    if (e.nurSpiel && !opt.spielAktiv) return;
-    const b = document.createElement('button');
-    b.type = 'button';
-    b.className = `ekw-seite ${klasse}`;
-    b.dataset.testid = e.testId;
-    b.dataset.ekwSeite = e.ziel;
-    b.setAttribute('aria-label', e.titel);
-    b.title = e.titel;
-    b.textContent = e.text;
-    b.addEventListener('click', () => opt.onZiel(e.ziel));
-    el.appendChild(b);
-    seitenBtn.push(b);
+  // v5.13: Seitenknopf = Symbol oben, kurzer Text unten (gleicher Stil wie Pille und Menüknopf).
+  const setzeSeitenInhalt = (b: HTMLButtonElement, e: KnopfEintrag): void => {
+    b.innerHTML = `<span class="ekw-seite-ico" aria-hidden="true">${SEITEN_ICONS[e.ziel] ?? ''}</span><span class="ekw-seite-text"></span>`;
+    const textEl = b.querySelector<HTMLElement>('.ekw-seite-text');
+    if (textEl) textEl.textContent = e.text;
   };
   // Reihenfolge im DOM: erst links (unten beginnend), damit die CSS-Abstände stimmen.
   const linksBox = document.createElement('div');
@@ -172,10 +171,9 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
     b.dataset.ekwSeite = e.ziel;
     b.setAttribute('aria-label', e.titel);
     b.title = e.titel;
-    b.textContent = e.text;
+    setzeSeitenInhalt(b, e);
     b.addEventListener('click', () => opt.onZiel(e.ziel));
     linksBox.appendChild(b);
-    seitenBtn.push(b);
   }
   for (const e of [...RECHTE_KNOEPFE].reverse()) {
     const b = document.createElement('button');
@@ -185,12 +183,10 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
     b.dataset.ekwSeite = e.ziel;
     b.setAttribute('aria-label', e.titel);
     b.title = e.titel;
-    b.textContent = e.text;
+    setzeSeitenInhalt(b, e);
     b.addEventListener('click', () => opt.onZiel(e.ziel));
     rechtsBox.appendChild(b);
-    seitenBtn.push(b);
   }
-  void baueSeitenknopf;
 
   // News-Ticker unten (28 bis 34 px hoch).
   const ticker = document.createElement('div');

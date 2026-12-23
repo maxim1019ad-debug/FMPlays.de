@@ -24,8 +24,8 @@
         padding: 0;
         height: 100%;
         overflow: hidden;
-        background: #070c18;
-        color: #eef4ff;
+        background: #f5eedf;
+        color: #21352b;
         font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
         -webkit-font-smoothing: antialiased;
       }
@@ -402,12 +402,23 @@
         <div id="ek-start-card" class="ek-start-card" data-tab="laender">
           <header class="ek-start-head">
             <div class="ek-start-brand">
+              <span class="ek-winter-deco" aria-hidden="true">
+                <svg viewBox="0 0 240 30" focusable="false">
+                  <g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
+                    <path d="M8 22c26-1 44-7 68-12M18 20c8-8 15-11 25-13M30 18c7-6 13-8 21-9M42 16c6-5 11-7 18-7M54 14c6-4 11-5 17-5"/>
+                    <path d="M232 22c-26-1-44-7-68-12M222 20c-8-8-15-11-25-13M210 18c-7-6-13-8-21-9M198 16c-6-5-11-7-18-7M186 14c-6-4-11-5-17-5"/>
+                    <path d="M120 4v22M109.5 9.5l21 11M130.5 9.5l-21 11M113 6.5l4 3M127 6.5l-4 3M113 23.5l4-3M127 23.5l-4-3"/>
+                  </g>
+                  <g fill="#a02c39"><circle cx="86" cy="8" r="2.4"/><circle cx="94" cy="20" r="1.7"/><circle cx="154" cy="8" r="2.4"/><circle cx="146" cy="20" r="1.7"/></g>
+                </svg>
+              </span>
               <p class="ek-kicker">Kostenloses Strategiespiel im Browser</p>
               <h1 id="ek-title" class="ek-title">Europa-Krone</h1>
+              <p class="ek-start-tagline">Wähle dein Land. Baue dein Reich. Hol dir die Krone.</p>
             </div>
             <div class="ek-start-actions">
               <button id="ek-continue-btn" class="ek-btn ek-btn--primary" type="button" data-testid="ek-continue-btn" hidden>
-                Spiel fortsetzen
+                Weiterspielen
               </button>
               <button id="ek-new-game-btn" class="ek-btn ek-btn--primary" type="button" data-testid="ek-new-game-btn">
                 Neues Spiel
@@ -471,7 +482,7 @@
           <footer class="ek-start-foot">
             <a class="ek-btn ek-btn--ghost" href="/">Zur FMPlays-Startseite</a>
           </footer>
-          <p class="ek-foot">Version <span id="ek-start-version" data-version>v5.12</span></p>        </div>
+          <p class="ek-foot">Version <span id="ek-start-version" data-version>v5.13</span></p>        </div>
       </section>
     </div>
 

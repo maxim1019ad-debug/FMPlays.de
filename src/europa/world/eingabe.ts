@@ -70,9 +70,9 @@ const STIL = `
 .ekw-joystick { position: absolute; left: 0; top: 0; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; background: radial-gradient(circle, rgba(255, 255, 255, 0.10) 0%, rgba(0, 0, 0, 0.16) 70%, rgba(0, 0, 0, 0.22) 100%); border: 2px solid rgba(255, 255, 255, 0.34); opacity: 0; transition: opacity 0.12s ease; pointer-events: none; will-change: transform; }
 .ekw-joystick.is-active { opacity: 1; }
 .ekw-joystick-knopf { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px 0 0 -24px; border-radius: 50%; background: rgba(255, 255, 255, 0.62); border: 2px solid rgba(255, 255, 255, 0.55); box-shadow: 0 2px 10px rgba(0, 0, 0, 0.3); pointer-events: none; will-change: transform; }
-.ekw-sprung { position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: max(16px, calc(12px + env(safe-area-inset-bottom))); width: 68px; height: 68px; border-radius: 50%; background: rgba(18, 22, 26, 0.72); border: 2px solid rgba(255, 255, 255, 0.42); color: #ffffff; font: 700 26px/1 system-ui, sans-serif; pointer-events: auto; touch-action: none; display: flex; align-items: center; justify-content: center; padding: 0; transition: transform 0.08s ease; -webkit-tap-highlight-color: transparent; }
+.ekw-sprung { position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: max(16px, calc(12px + env(safe-area-inset-bottom))); width: 68px; height: 68px; border-radius: 50%; background: rgba(23, 61, 43, 0.86); border: 2px solid rgba(226, 193, 120, 0.8); color: #fff8e8; font: 700 26px/1 system-ui, sans-serif; pointer-events: auto; touch-action: none; display: flex; align-items: center; justify-content: center; padding: 0; transition: transform 0.08s ease; -webkit-tap-highlight-color: transparent; box-shadow: 0 4px 14px rgba(10, 30, 20, 0.25); }
 .ekw-sprung::after { content: ''; position: absolute; inset: -20px; border-radius: 50%; }
-.ekw-sprung:active, .ekw-sprung.is-active { transform: scale(0.92); background: rgba(18, 22, 26, 0.88); }
+.ekw-sprung:active, .ekw-sprung.is-active { transform: scale(0.92); background: rgba(31, 77, 54, 0.95); }
 .ekw-touch[hidden] { display: none; }
 @media (orientation: landscape) { .ekw-sprung { width: 64px; height: 64px; } .ekw-sprung::after { inset: -12px; } }
 `;

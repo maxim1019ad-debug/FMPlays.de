@@ -2240,10 +2240,8 @@ for (const country of mapData.countries) {
   }
   const name = el('strong', 'ek-option-name');
   name.textContent = country.name;
-  const stripe = el('span', 'ek-option-stripe');
-  stripe.style.background = country.color;
-  stripe.setAttribute('aria-hidden', 'true');
-  btn.append(flagWrap, name, stripe);
+  // v5.13: keine losen Farblinien mehr – die Flagge sitzt als runde Plakette auf der Karte.
+  btn.append(flagWrap, name);
   btn.addEventListener('click', () => waehleStartLand(country.id));
   selectList.appendChild(btn);
 }
