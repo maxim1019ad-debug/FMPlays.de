@@ -11,13 +11,13 @@ import {
   type Punkt2,
 } from './plattformen';
 
-/** v5.7: Dicke schwarze Linie (Filzstift, 60 cm breit) flach auf dem Boden. */
-export const BRETT_GRENZE_M = 0.6;
-/** Höhe der Grenzlinie über dem Boden (Meter, verhindert Flackern mit der Fläche). */
-export const BRETT_GRENZE_Y = 0.02;
+/** v5.8: Dicke schwarze Linie (Filzstift) flach auf dem Boden. Im Maßstab 6 m je Karteneinheit sind 0,7 m etwa eine Stadtplattenbreite (das Vorbild nutzt 5 bis 9 m bei viel größerem Maßstab). */
+export const BRETT_GRENZE_M = 0.7;
+/** Höhe der Grenzlinie über dem Boden (Meter): 6 cm über dem Gelände, dazu polygonOffset und depthWrite: false. */
+export const BRETT_GRENZE_Y = 0.06;
 /** v5.7: Helleres Flachwasser direkt an der Küste (Bandbreite und Tiefe in Metern). */
-export const KUESTE_BREITE_M = 2.4;
-export const KUESTE_Y = -0.045;
+export const KUESTE_BREITE_M = 1.3;
+export const KUESTE_Y = 0.025;
 
 /** Ein Land auf dem Brett: Umriss in Weltkoordinaten (Meter) und Kartenpfad. */
 export interface BrettLand {

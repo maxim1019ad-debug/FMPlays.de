@@ -25,7 +25,7 @@ describe('Brett v5.5 (flache Länderfarben und schmale Grenzen)', () => {
   it('Maße: schmale Grenze und tiefe Lage knapp über dem Boden', () => {
     // Schmal und scharf statt dickem schwarzem Saum (früher 2,6 m).
     expect(BRETT_GRENZE_M).toBeGreaterThan(0.15);
-    expect(BRETT_GRENZE_M).toBeLessThanOrEqual(0.6);
+    expect(BRETT_GRENZE_M).toBeLessThanOrEqual(0.9);
     expect(BRETT_GRENZE_Y).toBeGreaterThan(0);
     expect(BRETT_GRENZE_Y).toBeLessThan(0.1);
   });

@@ -112,7 +112,8 @@ export function waehleSichtbareLabels(
     if (sichtbar.length >= maxAnzahl) break;
     const l = k.x + k.links;
     const r = k.x + k.rechts;
-    // v5.7: erst am Anker, dann stufenweise nach oben versuchen (nie nach unten über den Boden).
+    // v5.8: erst am Anker, dann höchstens EINE Schildhöhe nach oben (nie nach unten über den Boden),
+    // damit die Schilder am Boden hängen und nicht über dem Horizont schweben (v5.7-Problem Lübeck).
     // Nur wenn der Aufrufer einen Versatz möchte (versatz übergeben); sonst gilt die strenge Regel
     // "wer überlappt, wird ausgeblendet" (z. B. für die breite Fassung mit Truppenzahl).
     let dy = 0;
@@ -120,7 +121,7 @@ export function waehleSichtbareLabels(
     let u = 0;
     let passt = false;
     const schritt = k.hoehe + 3;
-    const versuche = versatz ? [0, -schritt, -2 * schritt] : [0];
+    const versuche = versatz ? [0, -schritt] : [0];
     for (const versuch of versuche) {
       o = k.y + versuch - k.hoehe / 2;
       u = k.y + versuch + k.hoehe / 2;

@@ -122,6 +122,11 @@ export function reliefHoehe(x: number, z: number, punkte: readonly ReliefPunkt[]
   return hoehe;
 }
 
+/** v5.8: die eine Geländehöhen-Funktion. Sie gibt exakt die Höhe der gezeichneten Relief-Dreiecke zurück (0 auf flachem Land, Gipfelhöhe am Hügel/Berg). Städte, Schilder, Grenzen und Avatar nutzen sie. */
+export function terrainY(x: number, z: number, punkte: readonly ReliefPunkt[]): number {
+  return reliefHoehe(x, z, punkte);
+}
+
 interface Fluss {
   name: string;
   punkte: readonly [number, number][];

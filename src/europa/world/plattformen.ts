@@ -16,8 +16,8 @@ export const SEITEN_FAKTOR = 0.72;
 export const FUSS_FAKTOR = 0.42;
 /** Höhe des dunklen Streifens am Wandfuß in Metern. */
 export const FUSS_HOEHE = 0.22;
-/** v5.7: Wasserstand fast auf Bodenhöhe (flache Karte, nur 0,10 m unter dem Land, keine hohen Wände). */
-export const WASSER_HOEHE = -0.1;
+/** v5.8: Das Meer liegt bei y = 0; das Land steht als flaches Brett auf Höhe 0 (Wasser wird per polygonOffset dahinter gezeichnet). */
+export const WASSER_HOEHE = 0;
 
 /** Ein Punkt in der XZ-Ebene (Meter). */
 export interface Punkt2 {
@@ -139,7 +139,7 @@ export function bauePlattform(ringEingabe: readonly Punkt2[]): PlattformTeile | 
   // v5.7: flache Küste – die Wand reicht nur bis knapp unter die Wasserlinie;
   // der dunkle Fußstreifen liegt am unteren Rand unter Wasser (kein Rand über dem Land).
   const unterKante = WASSER_HOEHE - 0.02;
-  const fussOberkante = WASSER_HOEHE;
+  const fussOberkante = WASSER_HOEHE - 0.01;
   const wand = (p: Punkt2, q: Punkt2, y0: number, y1: number, ton: number, n: Punkt2): void => {
     const p0 = [p.x, y0, p.z];
     const p1 = [p.x, y1, p.z];

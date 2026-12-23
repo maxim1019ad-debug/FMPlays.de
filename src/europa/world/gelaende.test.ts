@@ -4,6 +4,7 @@ import {
   flussBaender,
   fluesseAlsWelten,
   reliefHoehe,
+  terrainY,
   verteileRelief,
   GEBIRGSZUEGE,
 } from './gelaende.ts';
@@ -59,4 +60,18 @@ test('Flüsse: Linienzüge und Bänder werden erzeugt', () => {
   assert.ok(fluesse.some((f) => f.name === 'Rhein'));
   const baender = flussBaender();
   assert.ok(baender.length > 0 && baender.length % 6 === 0);
+});
+
+test('v5.8: terrainY ist die einzige Geländehöhe und passt zu reliefHoehe', () => {
+  const punkte = [
+    {x: 10, z: 20, radius: 6, hoehe: 2.4, art: 'huegel' as const},
+    {x: 40, z: 20, radius: 8, hoehe: 3.2, art: 'berg' as const},
+  ];
+  assert.equal(terrainY(10, 20, punkte), 2.4);
+  assert.ok(Math.abs(terrainY(13, 20, punkte) - 1.2) < 1e-9);
+  assert.equal(terrainY(16.5, 20, punkte), 0);
+  assert.equal(terrainY(-100, 50, punkte), 0);
+  for (const [x, z] of [[10, 20], [12.5, 22], [40, 20], [44, 24], [0, 0]] as [number, number][]) {
+    assert.equal(terrainY(x, z, punkte), reliefHoehe(x, z, punkte));
+  }
 });
