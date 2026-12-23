@@ -11,13 +11,13 @@ import {
   type Punkt2,
 } from './plattformen';
 
-/** v5.8: Dicke schwarze Linie (Filzstift) flach auf dem Boden. Im Maßstab 6 m je Karteneinheit sind 0,7 m etwa eine Stadtplattenbreite (das Vorbild nutzt 5 bis 9 m bei viel größerem Maßstab). */
-export const BRETT_GRENZE_M = 0.7;
+/** v5.9: Dünne dunkle Linie (15 cm) flach auf dem Boden – klar und ruhig statt dickem schwarzem Rahmen. */
+export const BRETT_GRENZE_M = 0.15;
 /** Höhe der Grenzlinie über dem Boden (Meter): 6 cm über dem Gelände, dazu polygonOffset und depthWrite: false. */
 export const BRETT_GRENZE_Y = 0.06;
-/** v5.7: Helleres Flachwasser direkt an der Küste (Bandbreite und Tiefe in Metern). */
-export const KUESTE_BREITE_M = 1.3;
-export const KUESTE_Y = 0.025;
+/** v5.9: Das breite helle Flachwasser-Band ist weg; das Meer beginnt direkt am Land. Werte bleiben nur für alte Aufrufe stehen. */
+export const KUESTE_BREITE_M = 0;
+export const KUESTE_Y = 0;
 
 /** Ein Land auf dem Brett: Umriss in Weltkoordinaten (Meter) und Kartenpfad. */
 export interface BrettLand {
@@ -138,7 +138,7 @@ export function baueBrett(flaechen: readonly BrettLand[]): BrettNetze {
       seitenTeile.push({geo: teile.seiten, farbe: landfarbe});
       kantenTeile.push({geo: teile.kante, farbe: kantenFarbe(landfarbe)});
       grenzBaender.push(baueBand(ring, BRETT_GRENZE_M, BRETT_GRENZE_Y));
-      kuestenBaender.push(baueBand(ring, KUESTE_BREITE_M, KUESTE_Y));
+      if (KUESTE_BREITE_M > 0) kuestenBaender.push(baueBand(ring, KUESTE_BREITE_M, KUESTE_Y));
       dreiecke +=
         (teile.oben.index?.count ?? 0) / 3 +
         (teile.seiten.getAttribute('position').count ?? 0) / 3 +

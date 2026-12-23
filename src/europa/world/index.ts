@@ -37,7 +37,7 @@ import {landUnterBildschirm} from './landtreffer';
 import {parsePath} from '../lib/geo';
 import {terrainY, verteileRelief, type ReliefPunkt} from './gelaende';
 import {GEWAESSER_Y, baueGewaesserNetz} from './gewaesser';
-import {erstelleLandnamenEbene, landnamenPlaetze} from './landnamen3d';
+import {LANDNAME_ATLAS, erstelleLandnamenEbene, landnamenPlaetze} from './landnamen3d';
 import {findeSchiffsrouten, schiffPosition} from './schiffe';
 import {HIMMEL_WOLKEN_MAX, KARTEN_LICHT, tagesLicht, wolkenX, type LichtStimmung} from './himmel';
 import {
@@ -922,8 +922,9 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   const brettSeitenMat = new THREE.MeshLambertMaterial({vertexColors: true});
   const brettKanteMat = new THREE.MeshBasicMaterial({vertexColors: true});
   // v5.7: dicke schwarze Filzstift-Linie flach auf dem Boden.
-  // v5.8: flaches Band 6 cm über dem Gelände, polygonOffset + depthWrite: false (kein Flackern, kein Schweben).
-  const brettGrenzenMat = new THREE.MeshBasicMaterial({color: '#0a0e13', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false});
+  // v5.9: dünne dunkelgraue Linie (15 cm, 6 cm über dem Gelände), polygonOffset + depthWrite: false.
+  // Kein breites hellblaues Flachwasser-Band mehr – das Meer beginnt direkt am Land.
+  const brettGrenzenMat = new THREE.MeshBasicMaterial({color: '#3b4149', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false});
   const brettKuesteMat = new THREE.MeshBasicMaterial({color: '#9fdcf8', polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false});
   plattformMaterialien.push(brettObenMat, brettSeitenMat, brettKanteMat, brettGrenzenMat, brettKuesteMat);
   const brettObenMesh = new THREE.Mesh(brett.oben, brettObenMat);
@@ -934,19 +935,35 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   const brettKantenMesh = new THREE.Mesh(brett.kante, brettKanteMat);
   brettKantenMesh.renderOrder = 0;
   brettKantenMesh.userData.keinSchatten = true;
-  // v5.7: helleres Flachwasser direkt an der Küste (Band unter der Landesfläche, über dem Meer).
-  const brettKuesteMesh = new THREE.Mesh(brett.kueste, brettKuesteMat);
-  brettKuesteMesh.renderOrder = 1;
-  brettKuesteMesh.userData.keinSchatten = true;
+  // v5.9: kein Flachwasser-Band mehr (es lag als hellblauer Rahmen um jedes Land und ließ Europa wie Inseln wirken).
   const brettGrenzenMesh = new THREE.Mesh(brett.grenzen, brettGrenzenMat);
   brettGrenzenMesh.renderOrder = 3;
   brettGrenzenMesh.userData.keinSchatten = true;
-  plattformGruppe.add(brettObenMesh, brettSeitenMesh, brettKantenMesh, brettKuesteMesh, brettGrenzenMesh);
+  plattformGruppe.add(brettObenMesh, brettSeitenMesh, brettKantenMesh, brettGrenzenMesh);
   scene.add(plattformGruppe);
 
   // v5.0/v5.2: Große, gebogene Ländernamen als eigene scharfe Ebene über dem Boden,
   // in Karte und Laufansicht sichtbar (nur wenige Dreiecke, ein Zeichenaufruf).
-  const landnamen = erstelleLandnamenEbene(landnamenPlaetze(brettFlaechen));
+  const landnamenPlaetzeListe = landnamenPlaetze(brettFlaechen);
+  // v5.9: "DEUTSCHLAND" flach, groß, gerade (ohne Bogen) und frei vor der Figur im Blickfeld.
+  const deName = landnamenPlaetzeListe.find((p) => p.id === 'DE');
+  if (deName) {
+    // Zielpunkt: 6,5 m vor der Figur und 5,3 m nach rechts (Blickrichtung beim Start), frei im Bild.
+    const startName = lonLatZuWelt(13.4, 52.52);
+    const fw = {x: -Math.sin(KAMERA_START_YAW), z: -Math.cos(KAMERA_START_YAW)};
+    const rt = {x: Math.cos(KAMERA_START_YAW), z: -Math.sin(KAMERA_START_YAW)};
+    const zx = startName.x + fw.x * 6.5 + rt.x * 5.3;
+    const zz = startName.z + fw.z * 6.5 + rt.z * 5.3;
+    // cx/cz sind Weltkoordinaten in Metern.
+    deName.cx = zx;
+    deName.cz = zz;
+    // 2,2 m hohe, gerade Buchstaben: groß genug, passt aber ganz ins Startbild.
+    deName.hoeheBuchstabe = 2.2;
+    deName.bogen = 0;
+    deName.hoehe = deName.hoeheBuchstabe * 1.7;
+    deName.breite = deName.hoehe * (LANDNAME_ATLAS.zelleBreite / LANDNAME_ATLAS.zelleHoehe);
+  }
+  const landnamen = erstelleLandnamenEbene(landnamenPlaetzeListe);
   if (landnamen) {
     landnamen.mesh.visible = true;
     scene.add(landnamen.mesh);

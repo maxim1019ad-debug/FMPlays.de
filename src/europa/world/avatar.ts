@@ -108,29 +108,16 @@ export class Avatar {
     }
     this.innen.add(box(0.17, 0.045, 0.02, mundMat, 0, kopfMitte - 0.15, vorne));
     this.innen.add(box(0.07, 0.06, 0.03, hautMat, 0, kopfMitte - 0.05, vorne + 0.01));
-    // Haare: Kappe oben, Hinterkopf und Pony, dazu ein paar Zacken.
+    // v5.9: glatte Haare als klarer Block – Kappe oben, Hinterkopf, Seiten und ein flacher Pony.
+    // Keine Zacken mehr (die sahen von hinten wie eine Krone aus).
     const oben = kopfMitte + kopfB / 2;
-    this.innen.add(box(kopfB + 0.05, 0.2, kopfB + 0.05, haarMat, 0, oben - 0.03, -0.01));
-    this.innen.add(box(kopfB + 0.04, 0.4, 0.14, haarMat, 0, kopfMitte + 0.05, -(kopfB / 2 + 0.02)));
+    this.innen.add(box(kopfB + 0.05, 0.16, kopfB + 0.05, haarMat, 0, oben - 0.02, -0.005));
+    this.innen.add(box(kopfB + 0.04, 0.42, 0.12, haarMat, 0, kopfMitte + 0.04, -(kopfB / 2 + 0.015)));
     for (const seite of [-1, 1]) {
-      this.innen.add(box(0.09, 0.3, kopfB * 0.8, haarMat, seite * (kopfB / 2 + 0.005), kopfMitte + 0.08, -0.05));
+      this.innen.add(box(0.08, 0.34, kopfB * 0.86, haarMat, seite * (kopfB / 2 + 0.005), kopfMitte + 0.07, -0.035));
     }
-    // Pony: drei schräge Strähnen über der Stirn.
-    for (const [dx, dz, b, h] of [
-      [-0.18, 0.27, 0.16, 0.15],
-      [0, 0.28, 0.18, 0.19],
-      [0.18, 0.27, 0.16, 0.15],
-    ] as const) {
-      this.innen.add(box(b, h, 0.09, haarMat, dx, oben - 0.06, dz));
-    }
-    // Zackige Haarspitzen oben.
-    for (let i = 0; i < 4; i++) {
-      const zacke = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.2, 4), haarMat);
-      zacke.position.set(-0.21 + i * 0.14, oben + 0.15, -0.06 + (i % 2) * 0.1);
-      zacke.rotation.y = Math.PI / 4;
-      zacke.castShadow = true;
-      this.innen.add(zacke);
-    }
+    // Pony: ein flacher, gerader Streifen über der Stirn.
+    this.innen.add(box(kopfB + 0.05, 0.11, 0.08, haarMat, 0, oben - 0.08, kopfB / 2 - 0.01));
   }
 
   /** Setzt die Blickrichtung sofort (z. B. beim Start). */

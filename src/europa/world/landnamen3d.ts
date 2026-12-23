@@ -115,10 +115,8 @@ export function landnamePlatz(land: LandnameEingabe, zelle: number): LandnamePla
   const n = zeichen.length;
 
   // Buchstabenhöhe: begrenzt durch die Länge in Leserichtung und die Breite quer dazu.
-  // v5.8: "DEUTSCHLAND" etwas kleiner, damit der ganze Name an der Startposition (Berlin) ins Bild passt.
-  const hoeheMax = land.id === 'DE' ? 2.6 : LANDNAME_MAX_HOEHE;
   let hoehe = Math.min(
-    hoeheMax,
+    LANDNAME_MAX_HOEHE,
     (laenge * 0.95) / (n * ZEICHEN_VORSCHUB),
     (quer * 0.95) / (1 + LANDNAME_BOGEN_ANTEIL * n * ZEICHEN_VORSCHUB),
   );
@@ -154,15 +152,11 @@ export function landnamePlatz(land: LandnameEingabe, zelle: number): LandnamePla
     // Zwergstaaten sind kleiner als die Schrift: Name mittig auf das Land setzen.
     beste = {mx: festland.cx, my: festland.cy, drin: 0};
   } else {
-    // v5.8: "DEUTSCHLAND" etwas nach Osten/Norden setzen, damit der große Name nicht hinter
-    // der Spielfigur (Start bei Berlin) und am linken Bildrand verschwindet.
-    const mitteX = land.id === 'DE' ? festland.cx + halbBreiteKarte * 0.3 : festland.cx;
-    const mitteY = land.id === 'DE' ? festland.cy - halbHoeheKarte * 0.58 : festland.cy;
     const kandidaten: {mx: number; my: number; abstand: number}[] = [];
     for (let ix = -3; ix <= 3; ix++) {
       for (let iy = -3; iy <= 3; iy++) {
-        const mx = mitteX + (ix / 3) * halbBreiteKarte * 0.45;
-        const my = mitteY + (iy / 3) * halbHoeheKarte * 0.45;
+        const mx = festland.cx + (ix / 3) * halbBreiteKarte * 0.55;
+        const my = festland.cy + (iy / 3) * halbHoeheKarte * 0.55;
         kandidaten.push({mx, my, abstand: Math.hypot(ix, iy)});
       }
     }
