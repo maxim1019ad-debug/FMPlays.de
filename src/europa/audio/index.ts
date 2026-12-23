@@ -36,6 +36,8 @@ let modus: SpielModus = 'start';
 let walk = false;
 let lage: MusikLage = 'frieden';
 let beendet: MusikStueck | null = null;
+/** v5.14: Anteil Meer im Blick (0..1) – steuert, wie stark das Meerrauschen klingt. */
+let wasserAnteil = 0.4;
 const abonnenten = new Set<() => void>();
 
 function erzeugeBrowserKontext(): AudioKontextLike | null {
@@ -108,7 +110,8 @@ function musikSynchronisieren(): void {
   m.setzeLautstaerke(kanalPegel(einstellungen, 'musik'));
   if (einstellungen.an && einstellungen.musik > 0 && laeuft) m.starte();
   else m.stoppe();
-  k.setzeAn(laeuft && walk && kanalPegel(einstellungen, 'effekte') > 0, kanalPegel(einstellungen, 'effekte'));
+  const kulissePegel = kanalPegel(einstellungen, 'effekte') * (0.3 + 0.7 * wasserAnteil);
+  k.setzeAn(laeuft && walk && kulissePegel > 0, kulissePegel);
 }
 
 /** Weckt den Audio-Kontext nach einer Beruehrung, startet Musik und spielt einen Warteton. */
@@ -240,6 +243,15 @@ export function audioLageSetzen(neu: {
   }
   // modus wird derzeit nur mitgefuehrt; Karte/Ansicht/Spiel nutzen dasselbe ruhige Stueck.
   void modus;
+  musikSynchronisieren();
+}
+
+/** v5.14: Anteil Meer im Kamerablick (0..1) setzen; das Meerrauschen wird dann lauter oder leiser. */
+export function wasserAnteilSetzen(anteil: number): void {
+  if (!Number.isFinite(anteil)) return;
+  const sauber = Math.max(0, Math.min(1, anteil));
+  if (Math.abs(sauber - wasserAnteil) < 0.03) return;
+  wasserAnteil = sauber;
   musikSynchronisieren();
 }
 

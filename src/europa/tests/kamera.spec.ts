@@ -79,16 +79,16 @@ describe('Kamera dritte Person (nah an der Figur)', () => {
     expect(anteil * h).toBeLessThan(0.36 * h + 1);
   });
 
-  it('v5.11: Figur steht 32 % links und 24 % unter der Bildmitte (Bildversatz)', () => {
-    expect(KAMERA_BILD_RECHTS_ANTEIL).toBe(0.32);
+  it('v5.14: Figur steht waagerecht mittig und 24 % unter der Bildmitte (Bildversatz)', () => {
+    expect(KAMERA_BILD_RECHTS_ANTEIL).toBe(0);
     expect(KAMERA_BILD_HOCH_ANTEIL).toBe(0.24);
     const quer = bildVersatzPixel(1024, 680);
-    expect(quer.x).toBeCloseTo(327.68, 6);
+    expect(quer.x).toBeCloseTo(0, 6);
     expect(quer.y).toBeCloseTo(-163.2, 6);
     const hoch = bildVersatzPixel(390, 844);
-    expect(hoch.x).toBeCloseTo(124.8, 6);
+    expect(hoch.x).toBeCloseTo(0, 6);
     expect(hoch.y).toBeCloseTo(-202.56, 6);
-    // In der echten Projektion landet die Figur 32 % links und 24 % unter der Bildmitte.
+    // In der echten Projektion landet die Figur waagerecht mittig und 24 % unter der Bildmitte.
     const w = 1024;
     const h = 680;
     const cam = new THREE.PerspectiveCamera(KAMERA_FOV_QUER, w / h, 0.08, 400);
@@ -98,8 +98,8 @@ describe('Kamera dritte Person (nah an der Figur)', () => {
     const versatz = bildVersatzPixel(w, h);
     cam.setViewOffset(w, h, versatz.x, versatz.y, w, h);
     const ndc = new THREE.Vector3(0, 1.6, 0).project(cam);
-    // NDC -0,64 = 32 % links von der Mitte, NDC -0,48 = 24 % unter der Mitte.
-    expect(ndc.x).toBeCloseTo(-0.64, 5);
+    // v5.14: waagerecht mittig (NDC 0), NDC -0,48 = 24 % unter der Mitte.
+    expect(ndc.x).toBeCloseTo(0, 5);
     expect(ndc.y).toBeCloseTo(-0.48, 5);
     // Ohne Bildversatz steht die Figur genau in der Bildmitte.
     cam.clearViewOffset();

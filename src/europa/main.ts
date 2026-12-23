@@ -121,7 +121,7 @@ import {erstelleGefechtsEbene, GEFECHT_ANLAUF_MS, GEFECHT_ERGEBNIS_MS, type Gefe
 import {figurenFarbe} from './world/staedteTruppen';
 import {gefechteImTick, gefechtsVorzustand, type GefechtEintrag} from './game/gefechte';
 import type {TonArt} from './audio/toene';
-import {LAND_TREFFER_RADIUS_MAUS, LAND_TREFFER_RADIUS_TOUCH} from './world/landtreffer';
+import {LAND_TREFFER_RADIUS_MAUS, LAND_TREFFER_RADIUS_TOUCH, bodenPunktAusBildschirm} from './world/landtreffer';
 import {lonLatZuWelt, type StadtAnzeige} from './world/staedteMathe';
 import {erstelleStaedte3d, type Staedte3d} from './world/staedte3d';
 import {erstelleLandPruefer as erstelleWalkLandPruefer} from './world/welt';
@@ -159,6 +159,7 @@ import {
   tonMusikSetzen,
   tonSpielen,
   tonUmschalten,
+  wasserAnteilSetzen,
 } from './audio/index';
 import {GEFECHTS_TON, neueEreignisseSeit, tonFuerBefehl, tonFuerEreignisse} from './audio/ereignisse';
 import {kriegsLage} from './audio/lage';
@@ -320,14 +321,22 @@ document.querySelectorAll<HTMLElement>('[data-version]').forEach((node) => {
   node.textContent = EUROPA_VERSION;
 });
 
+/** HUD des 3D-Lauf-Modus (Menü-Knopf, Infozeile, aufklappbares Menü); v5.14 oben deklariert für den Ton-Knopf. */
+let walkHud: WalkHud | null = null;
+
 // --- Ton ----------------------------------------------------------------------
 /** Symbol, Beschriftung und Titel des Ton-Knopfs zeigen den gespeicherten Zustand. */
 function aktualisiereTonKnopf(): void {
-  const btn = $<HTMLButtonElement>('ek-sound-btn');
   const an = tonIstAn();
-  btn.setAttribute('aria-pressed', an ? 'true' : 'false');
-  btn.setAttribute('aria-label', an ? 'Ton ist an (ausschalten)' : 'Ton ist aus (einschalten)');
-  btn.title = an ? 'Ton an' : 'Ton aus';
+  // v5.14: alle Ton-Knöpfe (Rail, Startmenü, Lauf-Menü) zeigen denselben Zustand.
+  document.querySelectorAll<HTMLButtonElement>('#ek-sound-btn, [data-ek-ton]').forEach((btn) => {
+    btn.setAttribute('aria-pressed', an ? 'true' : 'false');
+    btn.setAttribute('aria-label', an ? 'Ton ist an (ausschalten)' : 'Ton ist aus (einschalten)');
+    btn.title = an ? 'Ton an' : 'Ton aus';
+    const text = btn.querySelector<HTMLElement>('.ek-start-ton-text');
+    if (text) text.textContent = an ? 'Ton an' : 'Ton aus';
+  });
+  walkHud?.setzeTon(an);
   const status = mehrBody.querySelector<HTMLElement>('[data-testid="ek-ton-status"]');
   if (status) status.textContent = an ? 'An' : 'Aus';
   const aus = mehrBody.querySelector<HTMLInputElement>('#ek-ton-aus');
@@ -422,6 +431,13 @@ let schwierigkeit: Schwierigkeit = 'mittel';
 let kiAnzeigen: Record<string, KIAnzeige> = {};
 /** Aktive Zielwahl beim Truppen-Schicken (Quelle + gewählte Einheiten). */
 let truppenModus: {fromCityId: string; auswahl: UnitCount} | null = null;
+/** v5.14: Truppenwahl und Ziel-Hinweis im Lauf-Modus (Fliese antippen). */
+let walkTruppenKarte: HTMLDivElement | null = null;
+let walkTruppenBanner: HTMLDivElement | null = null;
+let walkTruppenZielAktiv = false;
+let walkMeldungTimer: number | null = null;
+let walkMeldungAlt = '';
+let walkWasserTimer: number | null = null;
 /** Zuletzt berechnete Ziele für die Kartmarkierung. */
 let zielCache = new Map<string, TruppenZiel>();
 /** Offenes schwebendes Panel (Diplomatie, Forschung, Bau, Armee, Aufgaben, Einstellungen, Chat, Rangliste). */
@@ -445,8 +461,6 @@ let diplomatieZielId: string | null = null;
 const friedensRegler: Record<string, number> = {};
 /** 3D-Laufansicht aktiv (gilt für Spiel und freie Karte). */
 let walkMode = false;
-/** HUD des 3D-Lauf-Modus (Menü-Knopf, Infozeile, aufklappbares Menü). */
-let walkHud: WalkHud | null = null;
 /** Kleines Stadtpanel im Lauf-Modus (nur bei echtem Tipp, nicht modal, immer nur eines offen). */
 let walkStadtPanel: WalkStadtPanel | null = null;
 /** Stadt, die im kleinen Panel steht. */
@@ -671,14 +685,15 @@ function renderTruppenZielWahl(parent: HTMLElement, gameState: GameState, nation
  * Führt Zug oder Angriff mit fester Auswahl aus. Stadtpanel-Zielwahl und
  * Militär-Front nutzen denselben Weg (Prüfung, Befehl, applyCommand).
  */
-function truppenZielAusfuehren(gameState: GameState, fromCityId: string, toCityId: string, auswahl: UnitCount): void {
-  if (!humanNationId) return;
+function truppenZielAusfuehren(gameState: GameState, fromCityId: string, toCityId: string, auswahl: UnitCount): {ok: boolean; text: string} {
+  if (!humanNationId) return {ok: false, text: 'Das geht gerade nicht.'};
   const pruefung = truppenZielPruefen(gameState, humanNationId, fromCityId, toCityId, auswahl);
   if (!pruefung.ok || !pruefung.art) {
-    panelMessage = {text: pruefung.reason ?? 'Das geht gerade nicht.', ok: false};
+    const grund = pruefung.reason ?? 'Das geht gerade nicht.';
+    panelMessage = {text: grund, ok: false};
     tonSpielen('fehler');
     renderPanel();
-    return;
+    return {ok: false, text: grund};
   }
   const zielName = gameState.cities[toCityId]?.name ?? zielCache.get(toCityId)?.toName ?? toCityId;
   const anzahl = truppenText(auswahl);
@@ -690,15 +705,266 @@ function truppenZielAusfuehren(gameState: GameState, fromCityId: string, toCityI
       : `${anzahl} nach ${zielName} geschickt. Ankunft in ${tagText}.`;
   truppenModus = null;
   zielCache = new Map();
-  selectedCityId = toCityId;
+  // v5.14: Im Lauf-Modus nach dem Fliesen-Klick nicht das große Stadtpanel aufklappen.
+  if (!walkMode) selectedCityId = toCityId;
   doCommand(truppenBefehl(pruefung.art, fromCityId, toCityId, auswahl), text);
   syncWalkUi();
+  return {ok: true, text};
 }
 
 /** Prüft die gewählten Truppen für ein Ziel und führt den Befehl über applyCommand aus. */
 function truppenZielWaehlen(gameState: GameState, toCityId: string): void {
   if (!truppenModus || !humanNationId) return;
   truppenZielAusfuehren(gameState, truppenModus.fromCityId, toCityId, {...truppenModus.auswahl});
+}
+
+// --- v5.14: Truppen per Fliesen-Klick im Lauf-Modus (wie im Vorbild) ---------
+/** Eine Fliese (Kartenstelle) unter Maus/Finger mit passender Zielstadt und Farbe. */
+interface WalkFliese {
+  x: number;
+  z: number;
+  landId: string;
+  stadtId: string;
+  name: string;
+  art: 'eigen' | 'feind';
+}
+
+/** Kurze Meldung im Lauf-Ticker (z. B. Truppen geschickt), danach wieder die normale News. */
+function zeigeWalkMeldung(text: string, ms = 2800): void {
+  if (!walkHud) return;
+  if (walkMeldungTimer === null) walkMeldungAlt = newsText.textContent ?? '';
+  else window.clearTimeout(walkMeldungTimer);
+  walkHud.setzeTicker(text);
+  walkMeldungTimer = window.setTimeout(() => {
+    walkMeldungTimer = null;
+    if (walkHud) walkHud.setzeTicker(walkMeldungAlt || (newsText.textContent ?? ''));
+  }, ms);
+}
+
+/** Schließt Truppenwahl-Karte und Ziel-Hinweis und blendet die Fliesen-Markierung aus. */
+function beendeWalkTruppenModus(modusLeeren = true): void {
+  walkTruppenZielAktiv = false;
+  walkTruppenKarte?.remove();
+  walkTruppenKarte = null;
+  walkTruppenBanner?.remove();
+  walkTruppenBanner = null;
+  walkSession?.laufwelt.versteckeFlieseMarkierung();
+  if (modusLeeren) {
+    truppenModus = null;
+    zielCache = new Map();
+  }
+}
+
+/** Zielstadt und Farbe (eigen/Feind) für eine Fliesenstelle auf der Karte. */
+function walkFlieseUnter(
+  laufwelt: Laufwelt,
+  lx: number,
+  ly: number,
+  breite: number,
+  hoehe: number,
+  touch: boolean,
+): WalkFliese | null {
+  if (mode !== 'game' || !state || !humanNationId) return null;
+  const punkt = bodenPunktAusBildschirm(lx, ly, breite, hoehe, laufwelt.kamera);
+  if (!punkt) return null;
+  const radius = touch ? LAND_TREFFER_RADIUS_TOUCH : LAND_TREFFER_RADIUS_MAUS;
+  const landId = laufwelt.landUnter(lx, ly, breite, hoehe, radius);
+  if (!landId) return null;
+  const gameState = state;
+  const eigeneStaedte = mapData.cities.filter((c) => c.country === landId && gameState.cities[c.id]);
+  if (eigeneStaedte.length === 0) return null;
+  // Erreichbare Ziele aus der Ausgangsstadt bevorzugen, dorthin, wo die Fliese liegt.
+  const erreichbar = new Map<string, boolean>();
+  if (truppenModus) {
+    for (const ziel of truppenZiele(gameState, humanNationId, truppenModus.fromCityId)) {
+      erreichbar.set(ziel.toCityId, ziel.erreichbar);
+    }
+  }
+  const abstand = (c: {lon: number; lat: number}): number => {
+    const w = lonLatZuWelt(c.lon, c.lat);
+    return (w.x - punkt.x) * (w.x - punkt.x) + (w.z - punkt.z) * (w.z - punkt.z);
+  };
+  let wahl: (typeof eigeneStaedte)[number] | null = null;
+  let beste = Infinity;
+  for (const c of eigeneStaedte) {
+    if (erreichbar.get(c.id) !== true) continue;
+    const d = abstand(c);
+    if (d < beste) {
+      beste = d;
+      wahl = c;
+    }
+  }
+  if (!wahl) {
+    const quelle = truppenModus?.fromCityId ?? null;
+    beste = Infinity;
+    for (const c of eigeneStaedte) {
+      if (quelle && c.id === quelle && eigeneStaedte.length > 1) continue;
+      const d = abstand(c);
+      if (d < beste) {
+        beste = d;
+        wahl = c;
+      }
+    }
+  }
+  if (!wahl) return null;
+  const zielStadt = gameState.cities[wahl.id];
+  const art: 'eigen' | 'feind' = zielStadt.ownerId === humanNationId ? 'eigen' : 'feind';
+  return {x: punkt.x, z: punkt.z, landId, stadtId: wahl.id, name: zielStadt.name || wahl.name, art};
+}
+
+/** Zeigt die Truppenwahl-Karte (Einheit + Menge) für eine eigene Stadt im Lauf-Modus. */
+function renderWalkTruppenKarte(): void {
+  const karte = walkTruppenKarte;
+  if (!karte || !truppenModus || !state) return;
+  const city = state.cities[truppenModus.fromCityId];
+  if (!city) return;
+  karte.replaceChildren();
+
+  const kopf = el('div', 'ekw-truppen-kopf');
+  const titelBox = el('div', 'ekw-truppen-titelbox');
+  const titel = el('strong', 'ekw-truppen-titel');
+  titel.textContent = 'Truppen schicken';
+  const sub = el('span', 'ekw-truppen-sub');
+  sub.textContent = `Aus ${city.name}: ${truppenText(truppenModus.auswahl) || 'keine Truppen gewählt'}`;
+  titelBox.append(titel, sub);
+  const zu = el('button', 'ekw-truppen-zu', 'ek-walk-truppen-close');
+  zu.type = 'button';
+  zu.setAttribute('aria-label', 'Truppenwahl schließen');
+  zu.textContent = '✕';
+  zu.addEventListener('click', () => {
+    beendeWalkTruppenModus();
+    syncWalkUi();
+  });
+  kopf.append(titelBox, zu);
+
+  const liste = el('div', 'ekw-truppen-liste');
+  for (const unit of UNIT_TYPES) {
+    const def = UNIT_DEFS[unit];
+    const anzahl = city.units[unit] ?? 0;
+    const aktuell = truppenModus.auswahl[unit] ?? 0;
+    const row = el('div', `ekw-truppen-zeile${anzahl <= 0 ? ' is-leer' : ''}`.trim(), `ek-walk-truppen-row-${unit}`);
+    const name = el('span', 'ekw-truppen-name');
+    name.textContent = anzahl > 0 ? `${def.name}` : `${def.name} (0)`;
+    const minus = el('button', 'ekw-truppen-step', `ek-walk-truppen-minus-${unit}`);
+    minus.type = 'button';
+    minus.textContent = '−';
+    minus.setAttribute('aria-label', `${def.name} weniger`);
+    minus.disabled = aktuell <= 0;
+    minus.addEventListener('click', () => {
+      if (!truppenModus || !state) return;
+      const stadt = state.cities[truppenModus.fromCityId];
+      if (!stadt) return;
+      truppenModus.auswahl = mengeSetzen(truppenModus.auswahl, stadt, unit, (truppenModus.auswahl[unit] ?? 0) - 1);
+      renderWalkTruppenKarte();
+    });
+    const wert = el('span', 'ekw-truppen-wert', `ek-walk-truppen-wert-${unit}`);
+    wert.textContent = `${aktuell} / ${anzahl}`;
+    const plus = el('button', 'ekw-truppen-step', `ek-walk-truppen-plus-${unit}`);
+    plus.type = 'button';
+    plus.textContent = '+';
+    plus.setAttribute('aria-label', `${def.name} mehr`);
+    plus.disabled = anzahl <= 0 || aktuell >= anzahl;
+    plus.addEventListener('click', () => {
+      if (!truppenModus || !state) return;
+      const stadt = state.cities[truppenModus.fromCityId];
+      if (!stadt) return;
+      truppenModus.auswahl = mengeSetzen(truppenModus.auswahl, stadt, unit, (truppenModus.auswahl[unit] ?? 0) + 1);
+      renderWalkTruppenKarte();
+    });
+    row.append(name, minus, wert, plus);
+    liste.append(row);
+  }
+
+  const aktionen = el('div', 'ekw-truppen-aktionen');
+  const alle = el('button', 'ekw-truppen-neben', 'ek-walk-truppen-all');
+  alle.type = 'button';
+  alle.textContent = 'Alle';
+  alle.addEventListener('click', () => {
+    if (!truppenModus || !state) return;
+    const stadt = state.cities[truppenModus.fromCityId];
+    if (!stadt) return;
+    let neu: UnitCount = {};
+    for (const eintrag of vorhandeneEinheiten(stadt)) neu = mengeSetzen(neu, stadt, eintrag.unit, eintrag.anzahl);
+    truppenModus.auswahl = neu;
+    renderWalkTruppenKarte();
+  });
+  const weiter = el('button', 'ekw-truppen-haupt', 'ek-walk-truppen-ok');
+  weiter.type = 'button';
+  weiter.textContent = 'Ziel auf Karte wählen';
+  weiter.disabled = totalUnits(truppenModus.auswahl) <= 0;
+  weiter.addEventListener('click', () => starteWalkTruppenZiel());
+  aktionen.append(alle, weiter);
+
+  const hinweis = el('p', 'ekw-truppen-hinweis');
+  hinweis.textContent = 'Einheit wählen, dann eine Fliese auf der Karte antippen: grün = eigenes Land, rot = Feind.';
+  karte.append(kopf, liste, aktionen, hinweis);
+}
+
+/** Öffnet die Truppenwahl für eine eigene Stadt (aus dem kleinen Stadtpanel). */
+function oeffneWalkTruppenWahl(cityId: string): void {
+  if (mode !== 'game' || !state || !humanNationId || !walkHost) return;
+  const city = state.cities[cityId];
+  if (!city || city.ownerId !== humanNationId) return;
+  walkStadtPanel?.verstecke();
+  landAktion && schliesseLandAktion();
+  // Standard: alle vorhandenen Truppen sind gewählt; Max kann die Art noch ändern.
+  let auswahl: UnitCount = {};
+  for (const eintrag of vorhandeneEinheiten(city)) auswahl = mengeSetzen(auswahl, city, eintrag.unit, eintrag.anzahl);
+  truppenModus = {fromCityId: cityId, auswahl};
+  walkTruppenZielAktiv = false;
+  walkTruppenBanner?.remove();
+  walkTruppenBanner = null;
+  if (!walkTruppenKarte) {
+    walkTruppenKarte = document.createElement('div');
+    walkTruppenKarte.className = 'ekw-truppen-karte';
+    walkTruppenKarte.dataset.ekUi = 'walk-truppen';
+    walkTruppenKarte.dataset.testid = 'ek-walk-truppen-karte';
+    walkHost.appendChild(walkTruppenKarte);
+  }
+  renderWalkTruppenKarte();
+  syncWalkUi();
+  walkHud?.setzeOffen(false);
+}
+
+/** Nach der Einheitenwahl: Karte freigeben, Fliesen-Zielmodus mit Banner starten. */
+function starteWalkTruppenZiel(): void {
+  if (!truppenModus || !state || totalUnits(truppenModus.auswahl) <= 0) {
+    tonSpielen('fehler');
+    return;
+  }
+  walkTruppenKarte?.remove();
+  walkTruppenKarte = null;
+  walkTruppenZielAktiv = true;
+  if (!walkTruppenBanner) {
+    walkTruppenBanner = document.createElement('div');
+    walkTruppenBanner.className = 'ekw-truppen-banner';
+    walkTruppenBanner.dataset.ekUi = 'walk-truppen';
+    walkTruppenBanner.dataset.testid = 'ek-walk-truppen-banner';
+    const text = document.createElement('span');
+    text.className = 'ekw-truppen-banner-text';
+    text.dataset.testid = 'ek-walk-truppen-hinweis';
+    const abbr = document.createElement('button');
+    abbr.type = 'button';
+    abbr.className = 'ekw-truppen-banner-btn';
+    abbr.dataset.testid = 'ek-walk-truppen-cancel';
+    abbr.textContent = 'Abbrechen';
+    abbr.addEventListener('click', () => {
+      beendeWalkTruppenModus();
+      syncWalkUi();
+    });
+    walkTruppenBanner.append(text, abbr);
+    walkHost.appendChild(walkTruppenBanner);
+  }
+  const text = walkTruppenBanner.querySelector<HTMLElement>('.ekw-truppen-banner-text');
+  if (text) text.textContent = `${truppenText(truppenModus.auswahl)} · Fliese antippen (grün = eigen, rot = Feind)`;
+  syncWalkUi();
+  walkHud?.setzeOffen(false);
+}
+
+/** Aktualisiert die Hinweiszeile im Ziel-Banner (z. B. bei Fehlern). */
+function setzeWalkTruppenHinweis(text: string): void {
+  const elText = walkTruppenBanner?.querySelector<HTMLElement>('.ekw-truppen-banner-text');
+  if (elText) elText.textContent = text;
 }
 
 function renderGamePanel(): void {
@@ -1295,6 +1561,7 @@ function setzeKartenmodus(an: boolean): void {
   const session = walkSession;
   if (!session) return;
   session.laufwelt.setzeAnsicht(an);
+  if (an) beendeWalkTruppenModus();
   // v4.1: In der Karte marschieren keine Figuren, dort steht die Truppenzahl am Schild.
   session.bewegungen.gruppe.visible = !an;
   session.gefecht.gruppe.visible = !an;
@@ -1347,11 +1614,20 @@ function walkStadtInhalt(id: string, mitAngriff = true): WalkStadtInhalt {
   } else {
     zeilen.push(stadt?.capital ? 'Hauptstadt' : 'Stadt');
   }
+  const eigeneStadt = Boolean(mode === 'game' && state && humanNationId && gameCity && gameCity.ownerId === humanNationId);
+  const eigeneTruppen = eigeneStadt && gameCity ? totalUnits(gameCity.units) : 0;
   return {
     name: gameCity?.name || stadt?.name || 'Stadt',
     zeilen,
     farbe: gameCity ? nationColors[gameCity.ownerId] ?? null : null,
     angriff: mitAngriff ? walkStadtAngriff(id) : null,
+    truppen: eigeneStadt && mitAngriff
+      ? {
+          text: 'Truppen',
+          enabled: eigeneTruppen > 0,
+          grund: eigeneTruppen > 0 ? null : `Keine Truppen in ${gameCity?.name ?? stadt?.name ?? 'der Stadt'}.`,
+        }
+      : null,
   };
 }
 
@@ -1377,6 +1653,7 @@ function zeigeWalkStadt(id: string): void {
 
 /** Menü und Seitenknöpfe im Lauf-HUD: Eintrag ausführen. */
 function walkMenueAktion(ziel: WalkMenueZiel): void {
+  if (truppenModus || walkTruppenKarte || walkTruppenBanner) beendeWalkTruppenModus();
   if (ziel === 'karte') {
     // Umschalten zwischen Laufen und Kartenansicht "Karte" (ganze Karte von oben).
     const session = walkSession;
@@ -1437,6 +1714,9 @@ function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
     window.addEventListener('click', klickSchlucken, true);
     window.setTimeout(() => window.removeEventListener('click', klickSchlucken, true), 400);
   };
+  // v5.14: Truppen-Zielmodus aktiv? (dann zeigt die Fliese unter Maus/Finger grün oder rot)
+  const zielModusAktiv = (): boolean =>
+    mode === 'game' && Boolean(truppenModus) && Boolean(state) && Boolean(humanNationId) && !overlay && !selectedCityId && !landAktion && !hilfeOffen && !walkTruppenKarte;
   const onDown = (e: PointerEvent): void => {
     if (start) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -1451,6 +1731,25 @@ function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
       stadtOffen: Boolean(selectedCityId),
       kleinOffen: Boolean(walkStadtPanel?.istOffen()),
     };
+    // Beim Tippen/Drücken sofort die Fliese unter dem Finger anzeigen.
+    if (zielModusAktiv()) {
+      const rect = walkHost.getBoundingClientRect();
+      const f = walkFlieseUnter(laufwelt, e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height, e.pointerType !== 'mouse');
+      if (f) laufwelt.zeigeFlieseMarkierung(f.x, f.z, f.art);
+    }
+  };
+  // Maus: Fliese unter dem Zeiger hervorheben (eigen grün, Feind rot).
+  const onHover = (e: PointerEvent): void => {
+    if (e.pointerType !== 'mouse' || !zielModusAktiv()) return;
+    const ziel = e.target as Element | null;
+    if (ziel?.closest?.('[data-ekw], button, [data-ek-ui], .ek-rail, .ek-topbar, .ek-info, .ek-sheet, .ek-land-aktion')) return;
+    const rect = walkHost.getBoundingClientRect();
+    const f = walkFlieseUnter(laufwelt, e.clientX - rect.left, e.clientY - rect.top, rect.width, rect.height, false);
+    if (f) laufwelt.zeigeFlieseMarkierung(f.x, f.z, f.art);
+    else laufwelt.versteckeFlieseMarkierung();
+  };
+  const onLeave = (): void => {
+    if (zielModusAktiv()) laufwelt.versteckeFlieseMarkierung();
   };
   const onMove = (e: PointerEvent): void => {
     if (!start || start.id !== e.pointerId) return;
@@ -1465,13 +1764,25 @@ function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
     const rect = walkHost.getBoundingClientRect();
     const lx = e.clientX - rect.left;
     const ly = e.clientY - rect.top;
-    // Aktive Truppen-Zielwahl: Tipp auf eine Stadt oder ein Land wählt das Ziel.
-    if (mode === 'game' && truppenModus && state && humanNationId) {
-      const zielStadt = staedte.treffer(lx, ly, rect.width, rect.height, laufwelt.kamera);
-      const zielId = zielStadt
-        ? zielStadt
-        : capitalCityByCountry.get(laufwelt.landUnter(lx, ly, rect.width, rect.height, s.touch ? LAND_TREFFER_RADIUS_TOUCH : LAND_TREFFER_RADIUS_MAUS) ?? '') ?? null;
-      if (zielId) truppenZielWaehlen(state, zielId);
+    // v5.14: Aktive Truppen-Zielwahl: Klick schickt die Truppen genau auf die Fliese darunter.
+    if (zielModusAktiv() && truppenModus && state) {
+      const modus = truppenModus;
+      const f = walkFlieseUnter(laufwelt, lx, ly, rect.width, rect.height, s.touch);
+      if (!f) {
+        tonSpielen('fehler');
+        if (walkTruppenBanner) setzeWalkTruppenHinweis('Bitte auf eine Fliese auf dem Land tippen.');
+        return;
+      }
+      const res = truppenZielAusfuehren(state, modus.fromCityId, f.stadtId, {...modus.auswahl});
+      if (res.ok) {
+        beendeWalkTruppenModus(false);
+        laufwelt.zeigeFlieseMarkierung(f.x, f.z, f.art, 1.1);
+        syncWalkUi();
+        zeigeWalkMeldung(res.text, 3000);
+      } else {
+        laufwelt.zeigeFlieseMarkierung(f.x, f.z, f.art, 1.4);
+        if (walkTruppenBanner) setzeWalkTruppenHinweis(res.text);
+      }
       return;
     }
     // Offenes Panel: dieser Tipp daneben schließt nur und wird geschluckt (kein Sofort-Angriff).
@@ -1506,13 +1817,17 @@ function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
   };
   walkHost.addEventListener('pointerdown', onDown);
   walkHost.addEventListener('pointermove', onMove);
+  walkHost.addEventListener('pointermove', onHover);
   walkHost.addEventListener('pointerup', onUp);
   walkHost.addEventListener('pointercancel', onCancel);
+  walkHost.addEventListener('pointerleave', onLeave);
   return () => {
     walkHost.removeEventListener('pointerdown', onDown);
     walkHost.removeEventListener('pointermove', onMove);
+    walkHost.removeEventListener('pointermove', onHover);
     walkHost.removeEventListener('pointerup', onUp);
     walkHost.removeEventListener('pointercancel', onCancel);
+    walkHost.removeEventListener('pointerleave', onLeave);
   };
 }
 
@@ -1777,6 +2092,15 @@ function beendeLaufwelt(): void {
   const session = walkSession;
   walkSession = null;
   walkMode = false;
+  beendeWalkTruppenModus();
+  if (walkWasserTimer !== null) {
+    window.clearInterval(walkWasserTimer);
+    walkWasserTimer = null;
+  }
+  if (walkMeldungTimer !== null) {
+    window.clearTimeout(walkMeldungTimer);
+    walkMeldungTimer = null;
+  }
   schliesseLandAktion();
   walkHud?.entfernen();
   walkHud = null;
@@ -1886,6 +2210,13 @@ async function enterWalk(): Promise<void> {
         truppenZielAusfuehren(state, ergebnis.angriff.fromCityId, id, {...ergebnis.angriff.angriffsTruppen});
         zeigeWalkStadt(id);
       },
+      // v5.14: Eigene Truppen aus dem kleinen Stadtpanel per Fliesen-Klick losschicken.
+      onTruppen: () => {
+        const id = walkStadtId;
+        if (!id) return;
+        walkStadtPanel?.verstecke();
+        oeffneWalkTruppenWahl(id);
+      },
       onSchliessen: () => walkStadtPanel?.verstecke(),
     });
     // Lauf-HUD (v4.0): obere Pille, News-Ticker, links 3 und rechts 2 runde Seitenknöpfe,
@@ -1896,7 +2227,18 @@ async function enterWalk(): Promise<void> {
       schulterAn: laufwelt.schulterAktiv(),
       onZiel: walkMenueAktion,
       onSchulter: (an) => laufwelt.setzeSchulter(an),
+      tonAn: tonIstAn(),
+      onTon: () => {
+        const an = tonUmschalten();
+        if (an) tonSpielen('klick');
+        return an;
+      },
     });
+    // v5.14: Meerrauschen an den Anteil Meer im Kamerablick anpassen.
+    if (walkWasserTimer !== null) window.clearInterval(walkWasserTimer);
+    walkWasserTimer = window.setInterval(() => {
+      if (walkSession) wasserAnteilSetzen(walkSession.laufwelt.meerImBlick());
+    }, 450);
     // Kleine Prüf-Schnittstelle für den Browser-Test (Position, Kamera, Treffer, Figur, Karte, Statistik).
     (window as unknown as Record<string, unknown>).__ekLaufwelt = {
       avatar: () => laufwelt.avatarPosition(),
@@ -1904,6 +2246,14 @@ async function enterWalk(): Promise<void> {
       kamera: laufwelt.kamera,
       szene: laufwelt.ziele[0],
       figurImBild: () => laufwelt.figurImBild(),
+      meerImBlick: () => laufwelt.meerImBlick(),
+      ticker: () => walkHud?.el.querySelector('.ekw-ticker')?.textContent ?? '',
+      truppenWahl: () => ({
+        karte: Boolean(walkTruppenKarte),
+        banner: Boolean(walkTruppenBanner),
+        ziel: walkTruppenZielAktiv,
+        modus: truppenModus ? {from: truppenModus.fromCityId, units: {...truppenModus.auswahl}} : null,
+      }),
       schulter: (an?: boolean) => {
         if (typeof an === 'boolean') laufwelt.setzeSchulter(an);
         return laufwelt.schulterAktiv();
@@ -4396,6 +4746,11 @@ $('ek-focus-btn').addEventListener('click', () => {
 
 // Ton-Knopf: schaltet Ton an/aus, speichert den Zustand; beim Einschalten gibt es ein leises Klick.
 $('ek-sound-btn').addEventListener('click', () => {
+  const an = tonUmschalten();
+  if (an) tonSpielen('klick');
+});
+// v5.14: Ton-Knopf schon im Startmenü (merkt sich die Wahl, Ton startet erst nach Klick).
+$('ek-start-ton').addEventListener('click', () => {
   const an = tonUmschalten();
   if (an) tonSpielen('klick');
 });

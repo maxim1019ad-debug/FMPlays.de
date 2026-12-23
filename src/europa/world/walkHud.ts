@@ -28,6 +28,9 @@ export interface WalkHudOptionen {
   schulterAn: boolean;
   onZiel: (ziel: WalkMenueZiel) => void;
   onSchulter: (an: boolean) => void;
+  /** v5.14: aktueller Ton-Zustand und Umschalter (im Menü). */
+  tonAn?: boolean;
+  onTon?: () => boolean;
 }
 
 export interface WalkHud {
@@ -37,6 +40,8 @@ export interface WalkHud {
   setzeOffen(offen: boolean): void;
   istOffen(): boolean;
   setzeSchulter(an: boolean): void;
+  /** v5.14: Beschriftung des Ton-Schalters im Menü aktualisieren. */
+  setzeTon(an: boolean): void;
   /** Kartenansicht an/aus: Menü-Eintrag wechselt zwischen "Karte" und "Zu Fuss". */
   setzeKartenModus(an: boolean): void;
   entfernen(): void;
@@ -150,6 +155,22 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
   schulterBtn.setAttribute('aria-checked', opt.schulterAn ? 'true' : 'false');
   menue.appendChild(schulterBtn);
 
+  // v5.14: Ton an/aus direkt im Lauf-Menü (merkt sich die Wahl, startet erst nach Berührung).
+  const tonBtn = document.createElement('button');
+  tonBtn.type = 'button';
+  tonBtn.className = 'ekw-menue-item ekw-menue-schalter';
+  tonBtn.dataset.testid = 'ek-walk-ton';
+  tonBtn.setAttribute('role', 'menuitemcheckbox');
+  const tonText = (an: boolean): string => `Ton: ${an ? 'An' : 'Aus'}`;
+  const startTonAn = opt.tonAn ?? true;
+  tonBtn.textContent = tonText(startTonAn);
+  tonBtn.setAttribute('aria-checked', startTonAn ? 'true' : 'false');
+  tonBtn.addEventListener('click', () => {
+    const an = opt.onTon ? opt.onTon() : !(tonBtn.getAttribute('aria-checked') === 'true');
+    setzeTon(an);
+  });
+  menue.appendChild(tonBtn);
+
   // v5.13: Seitenknopf = Symbol oben, kurzer Text unten (gleicher Stil wie Pille und Menüknopf).
   const setzeSeitenInhalt = (b: HTMLButtonElement, e: KnopfEintrag): void => {
     b.innerHTML = `<span class="ekw-seite-ico" aria-hidden="true">${SEITEN_ICONS[e.ziel] ?? ''}</span><span class="ekw-seite-text"></span>`;
@@ -209,6 +230,10 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
     schulterBtn.textContent = schulterText(an);
     schulterBtn.setAttribute('aria-checked', an ? 'true' : 'false');
   };
+  const setzeTon = (an: boolean): void => {
+    tonBtn.textContent = tonText(an);
+    tonBtn.setAttribute('aria-checked', an ? 'true' : 'false');
+  };
   const setzeKartenModus = (an: boolean): void => {
     kartenModus = Boolean(an);
     if (karteBtn) karteBtn.textContent = kartenModus ? 'Zu Fuss' : 'Karte';
@@ -236,6 +261,7 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
       return menueOffen;
     },
     setzeSchulter,
+    setzeTon,
     setzeKartenModus,
     entfernen(): void {
       el.remove();
@@ -269,6 +295,8 @@ export interface WalkStadtInhalt {
   farbe: string | null;
   /** Angriff auf eine fremde Stadt (nur im Laufmodus gesetzt). */
   angriff?: WalkStadtAngriff | null;
+  /** v5.14: Knopf "Truppen" für die eigene Stadt (öffnet die Truppenwahl). */
+  truppen?: {text: string; enabled: boolean; grund: string | null} | null;
 }
 
 export interface WalkStadtPanel {
@@ -298,6 +326,7 @@ export function erstelleWalkStadtPanel(opt: {
   container: HTMLElement;
   onDetails: () => void;
   onAngriff?: () => void;
+  onTruppen?: () => void;
   onSchliessen: () => void;
 }): WalkStadtPanel {
   const el = document.createElement('div');
@@ -349,7 +378,22 @@ export function erstelleWalkStadtPanel(opt: {
   angriffGrund.hidden = true;
   angriffBox.append(angriffZeile, angriffBtn, angriffGrund);
 
-  el.append(kopf, text, angriffBox, details);
+  // v5.14: Eigene Truppen direkt aus der Stadt auf eine Fliese schicken.
+  const truppenBox = document.createElement('div');
+  truppenBox.className = 'ekw-stadt-truppen-box';
+  truppenBox.hidden = true;
+  const truppenBtn = document.createElement('button');
+  truppenBtn.type = 'button';
+  truppenBtn.className = 'ekw-stadt-truppen';
+  truppenBtn.dataset.testid = 'ek-walk-stadt-truppen';
+  truppenBtn.textContent = 'Truppen';
+  truppenBtn.addEventListener('click', () => opt.onTruppen?.());
+  const truppenGrund = document.createElement('div');
+  truppenGrund.className = 'ekw-stadt-grund';
+  truppenGrund.hidden = true;
+  truppenBox.append(truppenBtn, truppenGrund);
+
+  el.append(kopf, text, angriffBox, truppenBox, details);
   opt.container.appendChild(el);
 
   let offen = false;
@@ -376,6 +420,15 @@ export function erstelleWalkStadtPanel(opt: {
         angriffBtn.setAttribute('aria-disabled', angriff.enabled ? 'false' : 'true');
         angriffGrund.hidden = !angriff.grund;
         angriffGrund.textContent = angriff.grund ?? '';
+      }
+      const truppen = inhalt.truppen ?? null;
+      truppenBox.hidden = !truppen;
+      if (truppen) {
+        truppenBtn.textContent = truppen.text;
+        truppenBtn.disabled = !truppen.enabled;
+        truppenBtn.setAttribute('aria-disabled', truppen.enabled ? 'false' : 'true');
+        truppenGrund.hidden = !truppen.grund;
+        truppenGrund.textContent = truppen.grund ?? '';
       }
       el.hidden = false;
       offen = true;

@@ -6437,3 +6437,326 @@ body {
   background: rgba(160, 44, 57, 0.1);
   color: #8f2634;
 }
+
+/* ==========================================================================
+   v5.14: Ton-Knopf im Startmenü, Truppen per Fliesen-Klick, weiche Wellen
+   ========================================================================== */
+.ek-start-ton {
+  position: fixed;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  right: max(12px, env(safe-area-inset-right));
+  z-index: 36;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  padding: 0 14px 0 11px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(199, 154, 59, 0.85);
+  background: linear-gradient(180deg, #1f4d36 0%, #173d2b 100%);
+  color: #fff8e8;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  cursor: pointer;
+  box-shadow: 0 6px 18px rgba(10, 30, 20, 0.28);
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ek-start-ton .ek-start-ton-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: rgba(226, 193, 120, 0.24);
+  font-size: 14px;
+  line-height: 1;
+}
+
+.ek-start-ton[aria-pressed="false"] {
+  background: linear-gradient(180deg, #f7eedf 0%, #ede0c6 100%);
+  border-color: rgba(160, 44, 57, 0.55);
+  color: #7a2a34;
+  box-shadow: 0 4px 12px rgba(60, 40, 20, 0.16);
+}
+
+.ek-start-ton[aria-pressed="false"] .ek-start-ton-ico {
+  background: rgba(160, 44, 57, 0.12);
+}
+
+.ekw-stadt-truppen-box {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin-bottom: 6px;
+}
+
+.ekw-stadt-truppen-box[hidden] {
+  display: none;
+}
+
+.ekw-stadt-truppen {
+  width: 100%;
+  min-height: 44px;
+  height: 44px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1.5px solid #8a6a24;
+  background: linear-gradient(180deg, #2c6a49 0%, #1f4d36 100%);
+  color: #fff8e8;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ekw-stadt-truppen:disabled {
+  border-color: rgba(31, 77, 54, 0.25);
+  background: rgba(31, 77, 54, 0.12);
+  color: rgba(33, 53, 43, 0.55);
+  cursor: default;
+}
+
+/* Truppenwahl-Karte (Einheit + Menge) */
+.ekw-truppen-karte {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 12;
+  width: min(350px, calc(100vw - 24px));
+  max-height: calc(100% - 36px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 18px;
+  border: 1.5px solid #b9923f;
+  background: linear-gradient(180deg, #fdf9ef 0%, #f5eedf 100%);
+  color: #21352b;
+  box-shadow: 0 18px 44px rgba(10, 30, 20, 0.45);
+  pointer-events: auto;
+  touch-action: pan-y;
+  font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif;
+}
+
+.ekw-truppen-kopf {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ekw-truppen-titelbox {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ekw-truppen-titel {
+  font-size: 17px;
+  font-weight: 800;
+  color: #173d2b;
+}
+
+.ekw-truppen-sub {
+  font-size: 12px;
+  font-weight: 600;
+  color: #4c5f52;
+}
+
+.ekw-truppen-zu {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 44px;
+  margin: -4px -4px 0 0;
+  border-radius: 50%;
+  border: 1.5px solid rgba(31, 77, 54, 0.25);
+  background: #f7efdd;
+  color: #173d2b;
+  font: 800 16px/1 system-ui, sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.ekw-truppen-liste {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ekw-truppen-zeile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px 64px 44px;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 12px;
+  border: 1px solid rgba(31, 77, 54, 0.16);
+  background: rgba(255, 252, 244, 0.8);
+}
+
+.ekw-truppen-zeile.is-leer {
+  opacity: 0.55;
+}
+
+.ekw-truppen-name {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #21352b;
+  overflow-wrap: anywhere;
+}
+
+.ekw-truppen-step {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 12px;
+  border: 1.5px solid rgba(31, 77, 54, 0.35);
+  background: #f7efdd;
+  color: #173d2b;
+  font: 800 20px/1 system-ui, sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ekw-truppen-step:active {
+  background: #e9dcc0;
+}
+
+.ekw-truppen-step:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.ekw-truppen-wert {
+  font-size: 13px;
+  font-weight: 800;
+  color: #173d2b;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.ekw-truppen-aktionen {
+  display: grid;
+  grid-template-columns: 0.8fr 1.6fr;
+  gap: 8px;
+}
+
+.ekw-truppen-neben,
+.ekw-truppen-haupt {
+  min-height: 46px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 800;
+  line-height: 1.15;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ekw-truppen-neben {
+  border: 1.5px solid rgba(31, 77, 54, 0.35);
+  background: #f7efdd;
+  color: #173d2b;
+}
+
+.ekw-truppen-haupt {
+  border: 1.5px solid #8a6a24;
+  background: linear-gradient(180deg, #2c6a49 0%, #1f4d36 100%);
+  color: #fff8e8;
+}
+
+.ekw-truppen-haupt:disabled {
+  border-color: rgba(31, 77, 54, 0.2);
+  background: rgba(31, 77, 54, 0.14);
+  color: rgba(33, 53, 43, 0.55);
+  cursor: default;
+}
+
+.ekw-truppen-hinweis {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #4c5f52;
+}
+
+/* Ziel-Banner oben, solange die Fliese gewählt wird */
+.ekw-truppen-banner {
+  position: absolute;
+  left: 50%;
+  top: calc(62px + env(safe-area-inset-top, 0px));
+  transform: translateX(-50%);
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: max-content;
+  max-width: calc(100vw - 20px);
+  padding: 6px 6px 6px 14px;
+  border-radius: 16px;
+  border: 1.5px solid #c79a3b;
+  background: rgba(247, 241, 227, 0.96);
+  color: #173d2b;
+  box-shadow: 0 10px 26px rgba(10, 30, 20, 0.32);
+  pointer-events: auto;
+  font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif;
+}
+
+.ekw-truppen-banner-text {
+  min-width: 0;
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.ekw-truppen-banner-btn {
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 11px;
+  border: 1.5px solid #8a2431;
+  background: linear-gradient(180deg, #b23a47 0%, #8a2431 100%);
+  color: #fff8e8;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 800;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (max-width: 480px) {
+  .ek-start-ton {
+    padding: 0 12px 0 8px;
+    font-size: 12.5px;
+  }
+
+  .ekw-truppen-karte {
+    padding: 12px;
+    gap: 8px;
+  }
+
+  .ekw-truppen-zeile {
+    grid-template-columns: minmax(0, 1fr) 44px 54px 44px;
+  }
+
+  .ekw-truppen-banner {
+    align-items: stretch;
+    padding: 6px 6px 6px 12px;
+  }
+}

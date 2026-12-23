@@ -33,10 +33,11 @@ import {BAEUME_MOBIL, BAEUME_PC, verteileBaeume} from './baeume';
 import {baueBrett, type BrettLand} from './brett';
 import {type DecoHausStandort} from './deko';
 import {KARTE_FOV, KARTE_ZOOM_MIN, begrenzeKartenMitte, begrenzeKartenZoom, kartenKameraHoehe, kartenSichtGroesse} from './kartenansicht';
-import {landUnterBildschirm} from './landtreffer';
+import {bodenPunktAusBildschirm, landUnterBildschirm} from './landtreffer';
 import {parsePath} from '../lib/geo';
 import {terrainY, verteileRelief, type ReliefPunkt} from './gelaende';
 import {GEWAESSER_Y, baueGewaesserNetz} from './gewaesser';
+import {KUESTEN_ABSTAND_MAX_M as KUESTEN_ABSTAND_MAX, erstelleKuestenFeld, erstelleWasserMaterial} from './wasser';
 import {LANDNAME_ATLAS, erstelleLandnamenEbene, landnamenPlaetze} from './landnamen3d';
 import {findeSchiffsrouten, schiffPosition} from './schiffe';
 import {HIMMEL_WOLKEN_MAX, KARTEN_LICHT, tagesLicht, wolkenX, type LichtStimmung} from './himmel';
@@ -49,8 +50,6 @@ import {
 } from './plattformen';
 import {CharakterPhysik, ladeRapier} from './physik';
 import {
-  WASSER_FARBE,
-  WASSER_STRUKTUR,
   WELT_SKALA,
   begrenzeAufKarte,
   erstelleLandPruefer,
@@ -121,6 +120,12 @@ export interface Laufwelt {
   statistik(): {calls: number; dreiecke: number; pixelVerhaeltnis: number};
   /** v4.4: aktuelle Lichtstimmung und Himmel (fuer Test und Doku). */
   lichtLage(): LichtLage;
+  /** v5.14: Fliese unter Maus/Finger hervorheben (eigen = grün, feind = rot). */
+  zeigeFlieseMarkierung(x: number, z: number, art: 'eigen' | 'feind' | 'neutral', dauerS?: number): void;
+  /** v5.14: Fliesen-Markierung ausblenden. */
+  versteckeFlieseMarkierung(): void;
+  /** v5.14: Anteil des Meeres im Blick (0..1) für das Wassergeräusch. */
+  meerImBlick(): number;
 }
 
 export interface LichtLage {
@@ -152,107 +157,6 @@ function mulberry32(seed: number): () => number {
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-}
-
-/** Kantenlänge der Wasser-Kachel auf dem Meer (Meter, v5.7: sichtbare Wellenstruktur). */
-const MEER_KACHEL_M = 12;
-/** Kantenlänge der Binnenwasser-Kachel (Meter, passend zu gewaesser.ts). */
-
-/** Kräftige blaue Wassertextur (256 px) mit feiner, nahtloser Wellenstruktur für das Meer. */
-function erstelleWasserTextur(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = WASSER_FARBE;
-    ctx.fillRect(0, 0, 256, 256);
-    let saat = 4711;
-    const rnd = (): number => {
-      saat = (saat * 1664525 + 1013904223) >>> 0;
-      return saat / 4294967296;
-    };
-    const kacheln = [-256, 0, 256];
-    // Feine helle und dunkle Wellenstriche, an den Rändern wiederholt (nahtlos).
-    ctx.lineCap = 'round';
-    for (let i = 0; i < 150; i++) {
-      const cx = rnd() * 256;
-      const cy = rnd() * 256;
-      const laenge = 4 + rnd() * 10;
-      const bogen = 0.5 + rnd() * 1.8;
-      const schraeg = (rnd() - 0.5) * 0.8;
-      const hell = i % 3 !== 0;
-      ctx.strokeStyle = hell ? WASSER_STRUKTUR : '#114b8e';
-      ctx.globalAlpha = hell ? 0.3 + rnd() * 0.4 : 0.22 + rnd() * 0.25;
-      ctx.lineWidth = 1 + rnd() * 1.3;
-      for (const ox of kacheln) {
-        for (const oy of kacheln) {
-          const px = cx + ox;
-          const py = cy + oy;
-          if (px < -24 || px > 280 || py < -24 || py > 280) continue;
-          ctx.beginPath();
-          ctx.moveTo(px - laenge / 2, py - (schraeg * laenge) / 2);
-          ctx.quadraticCurveTo(px, py - bogen, px + laenge / 2, py + (schraeg * laenge) / 2);
-          ctx.stroke();
-        }
-      }
-    }
-    // Kurze helle Wellenkämme.
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = 'rgba(232, 247, 255, 0.85)';
-    for (let i = 0; i < 70; i++) {
-      const x = rnd() * 256;
-      const y = rnd() * 256;
-      const w = 2 + rnd() * 3;
-      for (const ox of kacheln) {
-        for (const oy of kacheln) {
-          const px = x + ox;
-          const py = y + oy;
-          if (px < -8 || px > 264 || py < -8 || py > 264) continue;
-          ctx.fillRect(px, py, w, 1.4);
-        }
-      }
-    }
-  }
-  const textur = new THREE.CanvasTexture(canvas);
-  textur.wrapS = THREE.RepeatWrapping;
-  textur.wrapT = THREE.RepeatWrapping;
-  textur.colorSpace = THREE.SRGBColorSpace;
-  textur.anisotropy = 4;
-  return textur;
-}
-
-/** Helle Binnenwasser-Textur (128 px) für Flüsse, Seen und Fjorde (blau mit leichten Wellen). */
-function erstelleBinnenwasserTextur(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = WASSER_FARBE;
-    ctx.fillRect(0, 0, 128, 128);
-    ctx.lineCap = 'round';
-    for (let reihe = 0; reihe < 5; reihe++) {
-      const y0 = 12 + reihe * 26;
-      ctx.strokeStyle = 'rgba(112, 186, 240, 0.55)';
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      for (let px = 0; px <= 128; px += 8) {
-        const py = y0 + Math.sin((px / 128) * Math.PI * 4 + reihe * 1.4) * 4;
-        if (px === 0) ctx.moveTo(px, py);
-        else ctx.lineTo(px, py);
-      }
-      ctx.stroke();
-    }
-    ctx.fillStyle = 'rgba(225, 244, 255, 0.55)';
-    for (let i = 0; i < 24; i++) ctx.fillRect((i * 53 + 11) % 128, (i * 37 + 5) % 128, 3, 1.5);
-  }
-  const textur = new THREE.CanvasTexture(canvas);
-  textur.wrapS = THREE.RepeatWrapping;
-  textur.wrapT = THREE.RepeatWrapping;
-  textur.colorSpace = THREE.SRGBColorSpace;
-  textur.anisotropy = 4;
-  return textur;
 }
 
 /** Weiche Wolkenfläche (ein rundlicher weißer Fleck mit weichem Rand). */
@@ -300,6 +204,48 @@ function erstelleKontaktTextur(): THREE.CanvasTexture {
     g.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, 128, 128);
+  }
+  const textur = new THREE.CanvasTexture(canvas);
+  textur.colorSpace = THREE.SRGBColorSpace;
+  return textur;
+}
+
+
+/** v5.14: Weicher Rahmen für die hervorgehobene Fliese beim Truppen-Klick (weiß, wird eingefärbt). */
+function erstelleFliesenTextur(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 128, 128);
+    const r = 22;
+    const umriss = (x: number, y: number, w: number, h: number): void => {
+      ctx.beginPath();
+      ctx.moveTo(x + r, y);
+      ctx.arcTo(x + w, y, x + w, y + h, r);
+      ctx.arcTo(x + w, y + h, x, y + h, r);
+      ctx.arcTo(x, y + h, x, y, r);
+      ctx.arcTo(x, y, x + w, y, r);
+      ctx.closePath();
+    };
+    umriss(17, 17, 94, 94);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.62)';
+    ctx.fill();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+    ctx.shadowBlur = 8;
+    ctx.lineWidth = 14;
+    ctx.strokeStyle = 'rgba(255, 255, 255, 1)';
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(20, 40, 25, 0.55)';
+    ctx.stroke();
+    umriss(34, 34, 60, 60);
+    ctx.shadowBlur = 0;
+    ctx.lineWidth = 3;
+    ctx.globalAlpha = 0.55;
+    ctx.stroke();
   }
   const textur = new THREE.CanvasTexture(canvas);
   textur.colorSpace = THREE.SRGBColorSpace;
@@ -824,6 +770,9 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
     sonne.target.updateMatrixWorld();
   };
 
+  // v5.14: Materialien des prozeduralen Wassers (Meer, Flüsse, Seen).
+  const wasserMaterialien: THREE.ShaderMaterial[] = [];
+
   // v4.4/v5.0: Lichtstimmung setzen (Himmel, Nebel, Sonne, Himmelslicht, Wolkenfarbe).
   const wendeStimmungAn = (stimmung: LichtStimmung): void => {
     sonne.intensity = stimmung.sonneStaerke * 1.8;
@@ -834,6 +783,11 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
     if (scene.fog instanceof THREE.Fog) scene.fog.color.set(stimmung.horizontFarbe);
     himmelkuppel.setzeFarben(stimmung.zenitFarbe, stimmung.horizontFarbe);
     (wolken.mesh.material as THREE.MeshBasicMaterial).color.set(stimmung.wolkenFarbe);
+    for (const m of wasserMaterialien) {
+      m.uniforms.uSonne.value.set(stimmung.lichtFarbe);
+      m.uniforms.uHimmel.value.set(stimmung.horizontFarbe);
+      m.uniforms.uNebel.value.set(stimmung.horizontFarbe);
+    }
   };
   // Leichter Tageslauf: Tagesanteil des Spieltages (0 bis 1). Bei Pause steht der Anteil und damit das Licht.
   let letzterAnteil = -1;
@@ -848,28 +802,28 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
     wendeStimmungAn(tagesLicht(anteil));
   };
 
-  // --- Meer (unter den Plattformen): kräftiges Blau mit feiner Wellenstruktur ---
+  // --- Meer (unter den Plattformen): prozedurales Wasser (v5.14) -----------------
+  // Farbe nach Küstenabstand (Türkis am Ufer, dunkel draußen), weiche Wellen, Glanz und Schaumkante.
   const MEER_GROESSE = 16000;
-  const wasserTextur = erstelleWasserTextur();
-  const meerKacheln = MEER_GROESSE / MEER_KACHEL_M;
-  wasserTextur.repeat.set(meerKacheln, meerKacheln);
+  const kuestenFeld = erstelleKuestenFeld();
+  const leerTextur = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1, THREE.RGBAFormat);
+  leerTextur.needsUpdate = true;
+  const abstandsTextur = kuestenFeld?.textur ?? leerTextur;
+  const abstandMax = kuestenFeld?.maxMeter ?? KUESTEN_ABSTAND_MAX;
   const wasserGeo = new THREE.PlaneGeometry(MEER_GROESSE, MEER_GROESSE);
-  const wasserMat = new THREE.MeshLambertMaterial({
-    color: 0xffffff,
-    map: wasserTextur,
-    emissive: new THREE.Color('#1c66ad'),
-    emissiveIntensity: 0.3,
-    // v5.8: Das Meer liegt bei y = 0; das Land steht auf derselben Höhe. polygonOffset schiebt das Wasser
-    // im Tiefenpuffer nach hinten, damit an der Küste nichts flackert.
-    polygonOffset: true,
-    polygonOffsetFactor: 2,
-    polygonOffsetUnits: 2,
+  const wasserMat = erstelleWasserMaterial({
+    abstand: abstandsTextur,
+    kuesteAktiv: Boolean(kuestenFeld),
+    halbBreite: masse.halbBreite,
+    halbTiefe: masse.halbTiefe,
+    maxMeter: abstandMax,
   });
+  wasserMaterialien.push(wasserMat);
   const wasser = new THREE.Mesh(wasserGeo, wasserMat);
   wasser.rotation.x = -Math.PI / 2;
-  // v5.11: 3 cm unter der Landesfläche (y = 0), damit das Meer beim steileren Blick von oben
-  // niemals vor dem Land im Tiefenpuffer gewinnt. Für das Auge beginnt das Meer direkt am Land.
-  wasser.position.y = WASSER_HOEHE - 0.03;
+  // v5.14: 8 cm unter der Landesfläche (y = 0), damit der Tiefenpuffer das Wasser an der Küste
+  // sicher hinter dem Land hält (mit Shader-Material nötig; polygonOffset bleibt an).
+  wasser.position.y = WASSER_HOEHE - 0.08;
   wasser.renderOrder = -4;
   wasser.userData.keinSchatten = true;
   scene.add(wasser);
@@ -1032,21 +986,19 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   // --- Landprüfer, Bäume, Berge/Hügel/Flüsse, Schiffe, Wolken ---------------
   const landPruefer = erstelleLandPruefer(1024);
 
-  // v5.10: Flüsse, Seen und Fjorde nutzen dieselbe flache Wasserschicht wie das Meer
-  // (gleiche Farbe, gleiche Wellentextur, flaches Lambert-Licht ohne Glanz und ohne dunklen Rand).
-  // Die UVs laufen in 14-m-Kacheln, darum hier repeat = 1.
-  const gewaesserTextur = erstelleWasserTextur();
+  // v5.14: Flüsse, Seen und Fjorde nutzen dasselbe prozedurale Wasser (ohne Schaumkante).
   const gewaesser = baueGewaesserNetz(landPruefer);
-  const gewaesserMat = new THREE.MeshLambertMaterial({
-    map: gewaesserTextur,
-    color: 0xffffff,
-    emissive: new THREE.Color('#1c66ad'),
-    emissiveIntensity: 0.3,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -1,
-    side: THREE.DoubleSide,
+  const gewaesserMat = erstelleWasserMaterial({
+    abstand: abstandsTextur,
+    kuesteAktiv: false,
+    halbBreite: masse.halbBreite,
+    halbTiefe: masse.halbTiefe,
+    maxMeter: abstandMax,
+    binnen: true,
   });
+  gewaesserMat.uniforms.uNebelNah.value = 30;
+  gewaesserMat.uniforms.uNebelFern.value = 240;
+  wasserMaterialien.push(gewaesserMat);
   const gewaesserMesh = new THREE.Mesh(gewaesser.geo, gewaesserMat);
   gewaesserMesh.name = 'binnenwasser';
   gewaesserMesh.position.y = GEWAESSER_Y;
@@ -1123,6 +1075,29 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   kontaktKreis.userData.keinSchatten = true;
   scene.add(kontaktKreis);
 
+  // v5.14: Markierung der Fliese unter Maus/Finger beim Truppen-Schicken (eigen grün, Feind rot).
+  const fliesenTextur = erstelleFliesenTextur();
+  const fliesenGeo = new THREE.PlaneGeometry(3.6, 3.6);
+  fliesenGeo.rotateX(-Math.PI / 2);
+  const fliesenMat = new THREE.MeshBasicMaterial({
+    map: fliesenTextur,
+    color: '#58d17c',
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -4,
+    polygonOffsetUnits: -4,
+    side: THREE.DoubleSide,
+  });
+  const fliesenMarkierung = new THREE.Mesh(fliesenGeo, fliesenMat);
+  fliesenMarkierung.name = 'fliesenMarkierung';
+  fliesenMarkierung.visible = false;
+  fliesenMarkierung.renderOrder = 6;
+  fliesenMarkierung.userData.keinSchatten = true;
+  scene.add(fliesenMarkierung);
+  let markierungBis = 0;
+
   // --- Deko: v5.7 keine 3D-Häuser mehr (keine braunen Klötze), nur weiche Schattenkreise unter Bäumen ---
   const deko = baueDeko([], baeume.punkte, kontaktTextur);
   scene.add(deko.gruppe);
@@ -1149,7 +1124,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
     yaw: KAMERA_START_YAW,
     neigung: standardNeigung(w, h, mobil),
     abstand: standardAbstand(w, h, mobil),
-    schulter: true,
+    schulter: false,
   };
   let nutzerZoom = false;
   let nutzerNeigung = false;
@@ -1269,11 +1244,8 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
     letzteZeit = jetzt;
     zeit += dt;
 
-    // Meer und Binnenwasser sanft weiterziehen (nur Textur-Offsets, kein neues Netz).
-    wasserTextur.offset.x = (wasserTextur.offset.x + dt * 0.015) % 1;
-    wasserTextur.offset.y = (wasserTextur.offset.y + dt * 0.009) % 1;
-    gewaesserTextur.offset.x = (gewaesserTextur.offset.x + dt * 0.055) % 1;
-    gewaesserTextur.offset.y = (gewaesserTextur.offset.y + dt * 0.03) % 1;
+    // v5.14: Wellen und Glanz des prozeduralen Wassers über die Zeit bewegen.
+    for (const m of wasserMaterialien) m.uniforms.uZeit.value = zeit;
 
     // Schiffe fahren auf ihren Seerouten und schaukeln leicht.
     if (schiffe.routen.length > 0) {
@@ -1373,6 +1345,18 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
     camera.lookAt(zielGeglaettet.x, zielGeglaettet.y, zielGeglaettet.z);
     camera.updateMatrixWorld();
 
+    // v5.14: Fliesen-Markierung pulsiert leicht und verschwindet nach einer Bestätigung von selbst.
+    if (fliesenMarkierung.visible) {
+      if (markierungBis > 0 && zeit >= markierungBis) {
+        fliesenMarkierung.visible = false;
+        markierungBis = 0;
+      } else {
+        const puls = 1 + Math.sin(zeit * 4.2) * 0.055;
+        fliesenMarkierung.scale.set(puls, 1, puls);
+        fliesenMat.opacity = 0.86 + Math.sin(zeit * 4.2) * 0.1;
+      }
+    }
+
     renderer.render(scene, camera);
     if (!bereit) bereit = true;
   };
@@ -1395,7 +1379,8 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       landnamen?.entsorgen();
       gewaesser.geo.dispose();
       gewaesserMat.dispose();
-      gewaesserTextur.dispose();
+      kuestenFeld?.textur.dispose();
+      leerTextur.dispose();
       avatar.entsorge();
       deko.entsorgen();
       relief.entsorgen();
@@ -1410,7 +1395,9 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       kontaktGeo.dispose();
       kontaktMat.dispose();
       kontaktTextur.dispose();
-      wasserTextur.dispose();
+      fliesenGeo.dispose();
+      fliesenMat.dispose();
+      fliesenTextur.dispose();
       wasserGeo.dispose();
       wasserMat.dispose();
       renderer.dispose();
@@ -1509,6 +1496,38 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
     avatarPosition(): {x: number; z: number} {
       const p = physik.position();
       return {x: p.x, z: p.z};
+    },
+
+    zeigeFlieseMarkierung(x: number, z: number, art: 'eigen' | 'feind' | 'neutral', dauerS = 0): void {
+      if (ansichtKarte) {
+        fliesenMarkierung.visible = false;
+        return;
+      }
+      const y = (landPruefer(x, z) ? Math.max(bodenHoehe(x, z), 0) : WASSER_STAND_Y) + 0.07;
+      fliesenMarkierung.position.set(x, y, z);
+      fliesenMat.color.set(art === 'eigen' ? '#58d17c' : art === 'feind' ? '#e25757' : '#f0c36a');
+      fliesenMarkierung.visible = true;
+      markierungBis = dauerS > 0 ? zeit + dauerS : 0;
+    },
+
+    versteckeFlieseMarkierung(): void {
+      fliesenMarkierung.visible = false;
+      markierungBis = 0;
+    },
+
+    meerImBlick(): number {
+      if (ansichtKarte) return 0;
+      camera.updateMatrixWorld();
+      let wasser = 0;
+      let gesamt = 0;
+      for (const fy of [0.42, 0.58, 0.74, 0.9]) {
+        for (const fx of [0.1, 0.35, 0.6, 0.85]) {
+          const p = bodenPunktAusBildschirm(fx * w, fy * h, w, h, camera);
+          gesamt += 1;
+          if (!p || !landPruefer(p.x, p.z)) wasser += 1;
+        }
+      }
+      return gesamt > 0 ? wasser / gesamt : 0;
     },
 
     istBereit(): boolean {

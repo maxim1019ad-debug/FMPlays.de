@@ -36,8 +36,8 @@ export const SCHULTER_HOCH = 0.35;
  * Magdeburg, Hannover, Bremen, Lübeck und Rostock zusammen im Blick liegen. */
 export const KAMERA_START_YAW_GRAD = 68;
 export const KAMERA_START_YAW = (KAMERA_START_YAW_GRAD * Math.PI) / 180;
-/** v5.11: Anteil am Bild, um den die Figur nach links rückt (klein unten links, Karte und Name frei). */
-export const KAMERA_BILD_RECHTS_ANTEIL = 0.32;
+/** v5.14: Figur steht mittig (waagerecht kein Versatz). */
+export const KAMERA_BILD_RECHTS_ANTEIL = 0;
 /** v5.11: Anteil am Bild, um den die Figur nach unten rückt. */
 export const KAMERA_BILD_HOCH_ANTEIL = 0.24;
 
