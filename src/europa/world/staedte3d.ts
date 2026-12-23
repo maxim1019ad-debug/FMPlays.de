@@ -360,6 +360,10 @@ export function erstelleStaedte3d(daten: {
     labelAtlas = null;
     labelNetz = null;
     schildNetz = null;
+    // v5.12: nach einem Neuaufbau startet das neue Schildernetz ohne Versatz; die alten Werte
+    // zurücksetzen, damit verschobene Schilder (z. B. Lübeck über Kiel) wieder gesetzt werden.
+    versatzJetzt.fill(0);
+    versatzGeaendert = false;
     hausKoerperMesh = null;
     hausDaecherMesh = null;
     figurenMesh = null;

@@ -1,6 +1,6 @@
-// Ländernamen groß und gebogen auf dem Boden der 3D-Karte von "Europa-Krone" (v5.0).
-// Eigene, scharfe Namen-Ebene über dem Boden: je Land ein gebogenes Schriftband
-// (Bogen wie auf einem Globus), gebündelt in EINEM Bildspeicher und EINEM Netz.
+// Ländernamen groß und gerade auf dem Boden der 3D-Karte von "Europa-Krone" (v5.0, v5.12 gerade).
+// Eigene, scharfe Namen-Ebene über dem Boden: je Land ein flaches, gerades Schriftband,
+// gebündelt in EINEM Bildspeicher und EINEM Netz.
 // Die Platzsuche ist rein rechnerisch (ohne DOM) und damit testbar.
 import * as THREE from 'three';
 import {parsePath} from '../lib/geo';
@@ -22,8 +22,8 @@ export const LANDNAME_MIN_HOEHE = 0.9;
 export const LANDNAME_KLEIN_MIN_HOEHE = 0.28;
 /** Bis zu dieser Fläche (m²) gilt ein Land als Zwergstaat und darf mit dem Namen überstehen. */
 export const LANDNAME_KLEIN_FLAECHE_M2 = 6;
-/** Bogenhöhe im Verhältnis zur Schriftbreite. */
-export const LANDNAME_BOGEN_ANTEIL = 0.1;
+/** v5.12: Bogenhöhe im Verhältnis zur Schriftbreite: 0 = alle Namen liegen gerade und flach wie "DEUTSCHLAND". */
+export const LANDNAME_BOGEN_ANTEIL = 0;
 /** Zeichenbreite je Meter Buchstabenhöhe (fette Schrift). */
 const ZEICHEN_VORSCHUB = 0.76;
 const FONT_STACK = '"Plus Jakarta Sans", "Segoe UI", Arial, sans-serif';
@@ -92,10 +92,15 @@ export function landnameBodenText(landId: string, name: string): string {
 }
 
 /**
- * Sucht den besten Platz für den gebogenen Ländernamen im Land.
- * Gibt null zurück, wenn kein Buchstabe im Land liegen würde.
+ * Sucht den besten Platz für den geraden Ländernamen im Land.
+ * Gibt null zurück, wenn kein Buchstabe im Land liegen würde oder der Name im Meer läge.
+ * `istAnderesLand` (optional) prüft Kartenpunkte auf irgendein Land; fehlt sie, wird nur das eigene Land geprüft.
  */
-export function landnamePlatz(land: LandnameEingabe, zelle: number): LandnamePlatz | null {
+export function landnamePlatz(
+  land: LandnameEingabe,
+  zelle: number,
+  istAnderesLand?: (mx: number, my: number) => boolean,
+): LandnamePlatz | null {
   const text = landnameBodenText(land.id, land.name);
   const zeichen = [...text];
   if (zeichen.length === 0) return null;
@@ -115,42 +120,21 @@ export function landnamePlatz(land: LandnameEingabe, zelle: number): LandnamePla
   const n = zeichen.length;
 
   // Buchstabenhöhe: begrenzt durch die Länge in Leserichtung und die Breite quer dazu.
-  let hoehe = Math.min(
-    LANDNAME_MAX_HOEHE,
-    (laenge * 0.95) / (n * ZEICHEN_VORSCHUB),
-    (quer * 0.95) / (1 + LANDNAME_BOGEN_ANTEIL * n * ZEICHEN_VORSCHUB),
+  // v5.12: gerade Schrift braucht keine Bogenhöhe.
+  const basisHoehe = Math.max(
+    klein ? LANDNAME_KLEIN_MIN_HOEHE : LANDNAME_MIN_HOEHE,
+    Math.min(LANDNAME_MAX_HOEHE, (laenge * 0.95) / (n * ZEICHEN_VORSCHUB), quer * 0.95),
   );
-  hoehe = Math.max(klein ? LANDNAME_KLEIN_MIN_HOEHE : LANDNAME_MIN_HOEHE, hoehe);
-  const vorschub = ZEICHEN_VORSCHUB * hoehe;
-  const gesamt = n * vorschub;
-  const bogen = gesamt * LANDNAME_BOGEN_ANTEIL;
-  const radius = bogen > 1e-4 ? (gesamt * gesamt) / (8 * bogen) + bogen / 2 : 1e6;
-  const hoeheDecal = hoehe * 1.7 + bogen;
-  const breiteDecal = hoeheDecal * (LANDNAME_ATLAS.zelleBreite / LANDNAME_ATLAS.zelleHoehe);
-
+  const bogen = 0;
   const halbBreiteKarte = (festland.maxX - festland.minX) / 2;
   const halbHoeheKarte = (festland.maxY - festland.minY) / 2;
 
-  const pruefe = (mx: number, my: number): {drin: number; alle: boolean} => {
-    let drin = 0;
-    for (let i = 0; i < n; i++) {
-      const u = -gesamt / 2 + (i + 0.5) * vorschub;
-      const a = u / radius;
-      const lu = radius * Math.sin(a);
-      const lv = bogen - radius * (1 - Math.cos(a));
-      // lu/lv sind Meter, mx/my Karten-Einheiten (1 Einheit = WELT_SKALA Meter).
-      const wx = mx + (richtung.x * lu + oben.x * lv) / WELT_SKALA;
-      const wy = my + (richtung.z * lu + oben.z * lv) / WELT_SKALA;
-      if (punktImLand(land.pfad, wx, wy)) drin += 1;
-    }
-    return {drin, alle: drin === n};
-  };
-
   // Kandidaten rund um die Mitte des Festlands, der Mitte am nächsten zuerst.
-  let beste: {mx: number; my: number; drin: number} | null = null;
+  let beste: {mx: number; my: number; drin: number; imMeer: number} | null = null;
+  let hoehe = basisHoehe;
   if (klein) {
     // Zwergstaaten sind kleiner als die Schrift: Name mittig auf das Land setzen.
-    beste = {mx: festland.cx, my: festland.cy, drin: 0};
+    beste = {mx: festland.cx, my: festland.cy, drin: 0, imMeer: 0};
   } else {
     const kandidaten: {mx: number; my: number; abstand: number}[] = [];
     for (let ix = -3; ix <= 3; ix++) {
@@ -161,15 +145,42 @@ export function landnamePlatz(land: LandnameEingabe, zelle: number): LandnamePla
       }
     }
     kandidaten.sort((a, b) => a.abstand - b.abstand);
-    for (const k of kandidaten) {
-      const {drin, alle} = pruefe(k.mx, k.my);
-      if (!beste || drin > beste.drin) beste = {mx: k.mx, my: k.my, drin};
-      if (alle) break;
+    // v5.12: erst volle Größe; passt der gerade Name nirgends ganz aufs Land, wird er kleiner.
+    for (const faktor of [1, 0.8, 0.65, 0.5, 0.4]) {
+      hoehe = Math.max(LANDNAME_MIN_HOEHE, basisHoehe * faktor);
+      const vorschub = ZEICHEN_VORSCHUB * hoehe;
+      const gesamt = n * vorschub;
+      const pruefe = (mx: number, my: number): {drin: number; alle: boolean; imMeer: number} => {
+        let drin = 0;
+        let imMeer = 0;
+        for (let i = 0; i < n; i++) {
+          const u = -gesamt / 2 + (i + 0.5) * vorschub;
+          // lu/lv sind Meter, mx/my Karten-Einheiten (1 Einheit = WELT_SKALA Meter).
+          const wx = mx + (richtung.x * u) / WELT_SKALA;
+          const wy = my + (richtung.z * u) / WELT_SKALA;
+          if (punktImLand(land.pfad, wx, wy)) drin += 1;
+          else if (istAnderesLand && !istAnderesLand(wx, wy)) imMeer += 1;
+        }
+        return {drin, alle: drin === n, imMeer};
+      };
+      for (const k of kandidaten) {
+        const r = pruefe(k.mx, k.my);
+        // Buchstaben im Meer zählen stark negativ, damit der Name auf dem Land bleibt.
+        const rang = r.drin * 100 - r.imMeer * 250;
+        const rangAlt = beste ? beste.drin * 100 - beste.imMeer * 250 : -Infinity;
+        if (!beste || rang > rangAlt) beste = {mx: k.mx, my: k.my, drin: r.drin, imMeer: r.imMeer};
+        if (r.alle && r.imMeer === 0) break;
+      }
+      if (beste && beste.drin > 0 && beste.imMeer === 0) break;
     }
     if (!beste || beste.drin === 0) return null;
+    // v5.12: kein Name, der ins Meer ragt (Zwergstaaten dürfen wie bisher überstehen).
+    if (beste.imMeer > 0) return null;
     // Bei sehr kleinen Ländern lieber keinen Namen als einen, der nur im Nachbarland steht.
     if (beste.drin < Math.ceil(n * 0.5) && bboxW * bboxH < 160) return null;
   }
+  const hoeheDecal = hoehe * 1.7;
+  const breiteDecal = hoeheDecal * (LANDNAME_ATLAS.zelleBreite / LANDNAME_ATLAS.zelleHoehe);
 
   const {halbBreite, halbTiefe} = weltMasse();
   return {
@@ -187,12 +198,48 @@ export function landnamePlatz(land: LandnameEingabe, zelle: number): LandnamePla
   };
 }
 
+/** Prüfer "irgendein Land" in Karten-Einheiten (für die Meer-Prüfung der Namen). */
+function baueSammelland(laender: readonly LandnameEingabe[]): (mx: number, my: number) => boolean {
+  const ringe: {punkte: [number, number][]; minX: number; maxX: number; minY: number; maxY: number}[] = [];
+  for (const land of laender) {
+    for (const ring of parsePath(land.pfad)) {
+      if (ring.length < 3) continue;
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const [x, y] of ring) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+      ringe.push({punkte: ring, minX, maxX, minY, maxY});
+    }
+  }
+  return (mx: number, my: number): boolean => {
+    for (const r of ringe) {
+      if (mx < r.minX || mx > r.maxX || my < r.minY || my > r.maxY) continue;
+      let drin = false;
+      const ring = r.punkte;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const [ax, ay] = ring[i];
+        const [bx, by] = ring[j];
+        if (ay > my !== by > my && mx < ((bx - ax) * (my - ay)) / (by - ay) + ax) drin = !drin;
+      }
+      if (drin) return true;
+    }
+    return false;
+  };
+}
+
 /** Sucht für alle Länder die Namensplätze (Reihenfolge wie in der Karte). */
 export function landnamenPlaetze(laender: readonly LandnameEingabe[]): LandnamePlatz[] {
   const plaetze: LandnamePlatz[] = [];
+  const istLand = baueSammelland(laender);
   for (const land of laender) {
     if (plaetze.length >= LANDNAME_ATLAS.spalten * LANDNAME_ATLAS.zeilen) break;
-    const platz = landnamePlatz(land, plaetze.length);
+    const platz = landnamePlatz(land, plaetze.length, istLand);
     if (platz) plaetze.push(platz);
   }
   return plaetze;

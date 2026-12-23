@@ -926,7 +926,8 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   // v5.7: dicke schwarze Filzstift-Linie flach auf dem Boden.
   // v5.9: dünne dunkelgraue Linie (15 cm, 6 cm über dem Gelände), polygonOffset + depthWrite: false.
   // Kein breites hellblaues Flachwasser-Band mehr – das Meer beginnt direkt am Land.
-  const brettGrenzenMat = new THREE.MeshBasicMaterial({color: '#3b4149', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false});
+  // v5.12: etwas helleres Dunkelgrau, damit auch der Küstenrand bei naher Kamera dezent bleibt.
+  const brettGrenzenMat = new THREE.MeshBasicMaterial({color: '#4a515c', polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, depthWrite: false});
   const brettKuesteMat = new THREE.MeshBasicMaterial({color: '#9fdcf8', polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1, depthWrite: false});
   plattformMaterialien.push(brettObenMat, brettSeitenMat, brettKanteMat, brettGrenzenMat, brettKuesteMat);
   const brettObenMesh = new THREE.Mesh(brett.oben, brettObenMat);

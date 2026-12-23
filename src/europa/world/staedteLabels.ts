@@ -121,7 +121,9 @@ export function waehleSichtbareLabels(
     let u = 0;
     let passt = false;
     const schritt = k.hoehe + 8;
-    const versuche = versatz ? [0, -schritt] : [0];
+    // v5.12: an der Küste (Kiel, Lübeck, Rostock) dürfen Schilder bis zu ZWEI Stufen nach oben rücken,
+    // damit kein lesbares Schild ausfällt und nichts überlappt.
+    const versuche = versatz ? [0, -schritt, -2 * schritt] : [0];
     for (const versuch of versuche) {
       o = k.y + versuch - k.hoehe / 2;
       u = k.y + versuch + k.hoehe / 2;

@@ -12,8 +12,8 @@ const JACKE_FARBE = '#23262e';
 const HOSE_FARBE = '#1c2233';
 const SCHUH_FARBE = '#11141a';
 const STREIFEN_FARBE = '#f4f6f9';
-/** v5.11: Figur kleiner (etwa 20 bis 25 % der Bildhöhe), damit die Karte viel Platz hat. 2,3 m × 1,1 = 2,53 m. */
-export const FIGUR_MASSSTAB = 1.1;
+/** v5.12: Figur bei 1280x720 etwa 22 % der Bildhöhe (2,3 m × 1,30 = 2,99 m), weiter klein unten links. */
+export const FIGUR_MASSSTAB = 1.3;
 /** Sichtbare Höhe der Figur in Metern (für Bildanteil und Kamera). */
 export const FIGUR_SICHTBAR_HOEHE = 2.3 * FIGUR_MASSSTAB;
 

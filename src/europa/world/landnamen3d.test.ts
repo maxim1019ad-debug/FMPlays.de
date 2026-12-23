@@ -7,7 +7,7 @@ import {WELT_SKALA, weltMasse} from './welt.ts';
 
 const laender = EUROPA_MAP.countries.map((l) => ({id: l.id, name: l.name, pfad: l.path}));
 
-test('Ländernamen v5.0: große Namen, gebogen, für die meisten Länder', () => {
+test('Ländernamen v5.12: große, gerade Namen für die meisten Länder', () => {
   const plaetze = landnamenPlaetze(laender);
   assert.ok(plaetze.length >= 38, `nur ${plaetze.length} Namen`);
   assert.ok(plaetze.length <= LANDNAME_ATLAS.spalten * LANDNAME_ATLAS.zeilen);
@@ -23,14 +23,15 @@ test('Ländernamen v5.0: große Namen, gebogen, für die meisten Länder', () =>
   assert.equal(new Set(plaetze.map((p) => p.zelle)).size, plaetze.length);
 });
 
-test('Ländernamen v5.0: Namen sind groß, gebogen und liegen im Land', () => {
+test('Ländernamen v5.12: Namen sind groß, gerade und liegen im Land (nicht im Meer)', () => {
   const {halbBreite, halbTiefe} = weltMasse();
   const platzDE = landnamePlatz(laender.find((l) => l.id === 'DE')!, 0);
   assert.ok(platzDE);
   assert.equal(platzDE.text, 'DEUTSCHLAND');
-  // v5.7: dichter Maßstab (6 m je Breitengrad) – die Namen sind kleiner, aber weiter groß und gebogen.
+  // v5.7: dichter Maßstab (6 m je Breitengrad) – die Namen sind kleiner, aber weiter groß.
   assert.ok(platzDE.hoeheBuchstabe >= 2.5, `DE nur ${platzDE.hoeheBuchstabe} m hoch`);
-  assert.ok(platzDE.bogen > 1.5, `DE Bogen nur ${platzDE.bogen}`);
+  // v5.12: alle Namen liegen gerade und flach (kein Bogen) wie "DEUTSCHLAND".
+  assert.equal(platzDE.bogen, 0);
   assert.ok(platzDE.breite > 30);
   // Leserichtung ist entweder West->Ost oder Süd->Nord, nie schräg.
   for (const r of [platzDE.richtung, landnamePlatz(laender.find((l) => l.id === 'NO')!, 1)!.richtung]) {
@@ -40,6 +41,7 @@ test('Ländernamen v5.0: Namen sind groß, gebogen und liegen im Land', () => {
   assert.ok(platzNO && platzNO.hoeheBuchstabe >= 1.5);
 
   for (const p of landnamenPlaetze(laender)) {
+    assert.equal(p.bogen, 0, `${p.id}: Bogen ${p.bogen}`);
     assert.ok(p.hoeheBuchstabe >= LANDNAME_KLEIN_MIN_HOEHE && p.hoeheBuchstabe <= LANDNAME_MAX_HOEHE, `${p.id}: Höhe ${p.hoeheBuchstabe}`);
     assert.ok(p.text.length >= 3, `${p.id}: ${p.text}`);
     assert.ok(Math.abs(p.cx) <= halbBreite && Math.abs(p.cz) <= halbTiefe, `${p.id}: außerhalb der Karte`);
