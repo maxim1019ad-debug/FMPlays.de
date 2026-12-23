@@ -13,8 +13,8 @@ const EUROPA_K = EUROPA_MAP.view.k;
 export const GEWAESSER_Y = 0.045;
 /** Kantenlänge einer Wassertextur-Kachel in Metern. */
 export const GEWAESSER_KACHEL_M = 14;
-/** Strichstärke der Flussbänder in Metern (Grundbreite, mündet breiter). */
-export const FLUSS_BAND_BREITE_M = 1.15;
+/** v5.10: Flüsse sind schmale, ruhige Wasserlinien (halbe Grundbreite 0,22 m je Breiteneinheit, münden etwas breiter). */
+export const FLUSS_BAND_BREITE_M = 0.5;
 
 export interface FlussDat {
   name: string;
@@ -282,7 +282,8 @@ export function baueGewaesserNetz(istLand?: (x: number, z: number) => boolean): 
     for (const run of runs) {
       const gesamt = run.reduce((s, p, i) => (i === 0 ? 0 : s + Math.hypot(p.x - run[i - 1].x, p.z - run[i - 1].z)), 0);
       if (gesamt < 3) continue;
-      const segmente = bandPunkte(run, (t) => 0.45 * fluss.breite * (0.55 + 0.65 * t), ziel);
+      // v5.10: schmaler als vorher (0,22 statt 0,45), damit Flüsse nicht wie Gräben wirken.
+      const segmente = bandPunkte(run, (t) => 0.22 * fluss.breite * (0.6 + 0.6 * t), ziel);
       if (segmente > 0) gezeichnet = true;
     }
     if (gezeichnet) fluesse += 1;

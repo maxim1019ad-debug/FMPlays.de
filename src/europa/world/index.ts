@@ -948,20 +948,77 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   // v5.9: "DEUTSCHLAND" flach, groß, gerade (ohne Bogen) und frei vor der Figur im Blickfeld.
   const deName = landnamenPlaetzeListe.find((p) => p.id === 'DE');
   if (deName) {
-    // Zielpunkt: 6,5 m vor der Figur und 5,3 m nach rechts (Blickrichtung beim Start), frei im Bild.
-    const startName = lonLatZuWelt(13.4, 52.52);
+    // v5.10: "DEUTSCHLAND" flach, gerade von links nach rechts, komplett auf deutschem Land,
+    // nicht über Städten und nicht im Wasser. Passt es nicht, wird die Schrift kleiner.
+    const deRinge = brettFlaechen.find((f) => f.id === 'DE')?.ringe ?? [];
+    let ring: {x: number; z: number}[] = [];
+    let groessteFlaeche = 0;
+    for (const r of deRinge) {
+      let flaeche = 0;
+      for (let i = 0; i < r.length; i++) {
+        const a = r[i];
+        const b = r[(i + 1) % r.length];
+        flaeche += a.x * b.z - b.x * a.z;
+      }
+      if (Math.abs(flaeche) > groessteFlaeche) {
+        groessteFlaeche = Math.abs(flaeche);
+        ring = r;
+      }
+    }
+    const imDeLand = (x: number, z: number): boolean => {
+      let drin = false;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const a = ring[i];
+        const b = ring[j];
+        if (a.z > z !== b.z > z && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) drin = !drin;
+      }
+      return drin;
+    };
+    const alleStaedte = EUROPA_MAP.cities.map((c) => lonLatZuWelt(c.lon, c.lat));
+    const startRef = lonLatZuWelt(13.4, 52.52);
     const fw = {x: -Math.sin(KAMERA_START_YAW), z: -Math.cos(KAMERA_START_YAW)};
     const rt = {x: Math.cos(KAMERA_START_YAW), z: -Math.sin(KAMERA_START_YAW)};
-    const zx = startName.x + fw.x * 6.5 + rt.x * 5.3;
-    const zz = startName.z + fw.z * 6.5 + rt.z * 5.3;
-    // cx/cz sind Weltkoordinaten in Metern.
-    deName.cx = zx;
-    deName.cz = zz;
-    // 2,2 m hohe, gerade Buchstaben: groß genug, passt aber ganz ins Startbild.
-    deName.hoeheBuchstabe = 2.2;
-    deName.bogen = 0;
-    deName.hoehe = deName.hoeheBuchstabe * 1.7;
-    deName.breite = deName.hoehe * (LANDNAME_ATLAS.zelleBreite / LANDNAME_ATLAS.zelleHoehe);
+    const orte: {f: number; r: number; s: number}[] = [];
+    for (let f = 5; f <= 14; f += 0.5) {
+      for (let r = -3; r <= 7; r += 0.5) orte.push({f, r, s: Math.abs(f - 8.5) + Math.abs(r - 3.2) * 1.3});
+    }
+    orte.sort((a, b) => a.s - b.s);
+    let gesetzt = false;
+    for (const h of [1.6, 1.4, 1.2, 1.0, 0.9]) {
+      if (gesetzt) break;
+      const halbW = (11 * 0.76 * h) / 2 + 0.35;
+      const halbH = (h * 1.7) / 2 + 0.25;
+      for (const o of orte) {
+        const cx = startRef.x + fw.x * o.f + rt.x * o.r;
+        const cz = startRef.z + fw.z * o.f + rt.z * o.r;
+        let ok = true;
+        for (let ix = -2; ix <= 2 && ok; ix++) {
+          for (let iz = -1; iz <= 1 && ok; iz++) {
+            if (!imDeLand(cx + (ix / 2) * halbW, cz + iz * halbH)) ok = false;
+          }
+        }
+        if (ok) {
+          for (const st of alleStaedte) {
+            if (Math.abs(st.x - cx) < halbW + 2.0 && Math.abs(st.z - cz) < halbH + 2.0) {
+              ok = false;
+              break;
+            }
+          }
+        }
+        if (ok && Math.abs(startRef.x - cx) < halbW + 1.5 && Math.abs(startRef.z - cz) < halbH + 1.5) ok = false;
+        if (!ok) continue;
+        deName.cx = cx;
+        deName.cz = cz;
+        deName.richtung = {x: 1, z: 0};
+        deName.oben = {x: 0, z: -1};
+        deName.hoeheBuchstabe = h;
+        deName.bogen = 0;
+        deName.hoehe = h * 1.7;
+        deName.breite = deName.hoehe * (LANDNAME_ATLAS.zelleBreite / LANDNAME_ATLAS.zelleHoehe);
+        gesetzt = true;
+        break;
+      }
+    }
   }
   const landnamen = erstelleLandnamenEbene(landnamenPlaetzeListe);
   if (landnamen) {
@@ -972,19 +1029,19 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   // --- Landprüfer, Bäume, Berge/Hügel/Flüsse, Schiffe, Wolken ---------------
   const landPruefer = erstelleLandPruefer(1024);
 
-  // v5.0: Flüsse, Seen und Fjorde als echtes Wasser (ein Netz, blaue Flächen mit leichten Wellen).
-  const gewaesserTextur = erstelleBinnenwasserTextur();
+  // v5.10: Flüsse, Seen und Fjorde nutzen dieselbe flache Wasserschicht wie das Meer
+  // (gleiche Farbe, gleiche Wellentextur, flaches Lambert-Licht ohne Glanz und ohne dunklen Rand).
+  // Die UVs laufen in 14-m-Kacheln, darum hier repeat = 1.
+  const gewaesserTextur = erstelleWasserTextur();
   const gewaesser = baueGewaesserNetz(landPruefer);
-  const gewaesserMat = new THREE.MeshPhongMaterial({
+  const gewaesserMat = new THREE.MeshLambertMaterial({
     map: gewaesserTextur,
-    color: 0x9fd8f5,
-    specular: 0xc4ebff,
-    shininess: 60,
+    color: 0xffffff,
     emissive: new THREE.Color('#1c66ad'),
-    emissiveIntensity: 0.25,
+    emissiveIntensity: 0.3,
     polygonOffset: true,
-    polygonOffsetFactor: -2,
-    polygonOffsetUnits: -2,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
     side: THREE.DoubleSide,
   });
   const gewaesserMesh = new THREE.Mesh(gewaesser.geo, gewaesserMat);
@@ -1016,10 +1073,11 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   }));
   const bodenHoehe = (x: number, z: number): number => terrainY(x, z, relief.punkte);
 
+  // v5.10: keine Schiffe mehr im Wasser – die einfachen Klötze sahen aus wie dunkle Planken.
   const schiffe = baueSchiffe(
     EUROPA_MAP.cities.map((c) => ({...lonLatZuWelt(c.lon, c.lat), einwohner: c.pop})),
     landPruefer,
-    mobil ? 12 : 18,
+    0,
   );
   scene.add(schiffe.mesh);
 
