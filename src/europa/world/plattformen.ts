@@ -1,6 +1,6 @@
-// Begehbare Flächen der 3D-Welt von "Europa-Krone": jeder Klotz (jede Länder-Plattform) ist
-// mindestens 1 m hoch, oben hell mit nahtloser Kachel-Textur (1 Kachel = 2 m), Seitenwände
-// 20 bis 35 % dunkler, helle Kante (4 bis 8 cm) am Rand, dunkler Streifen am Wandfuß.
+// Begehbare Flächen der 3D-Welt von "Europa-Krone": jeder Klotz (jede Länder-Platform) ist
+// mindestens 1 m hoch, oben flach in Landesfarbe, Seitenwände 20 bis 35 % dunkler,
+// helle Kante (4 bis 8 cm) am Rand, dunkler Streifen am Wandfuß.
 // Die reinen Bausteine (Geometrie, Farben, Maße) sind ohne Browser testbar.
 import * as THREE from 'three';
 
@@ -187,12 +187,22 @@ export function bauePlattform(ringEingabe: readonly Punkt2[]): PlattformTeile | 
   seiten.setAttribute('color', new THREE.Float32BufferAttribute(farb, 3));
 
   // --- Helle Kante am Rand (Band um den Umriss, 6 cm breit) ----------------
+  const kante = baueBand(ring, KANTE_BREITE, 0.012);
+
+  return {oben, seiten, kante, flaeche};
+}
+
+/**
+ * Flaches Band entlang eines Umrisses (Ring in Weltkoordinaten): nach außen und innen um
+ * breite/2 versetzt, auf Höhe y. Wird für die helle Kante und die Grenzlinien genutzt.
+ */
+export function baueBand(ringEingabe: readonly Punkt2[], breite: number, y = 0.012): THREE.BufferGeometry {
+  const ring = orientiere(ringEingabe);
   const kPos: number[] = [];
   const kNor: number[] = [];
   const kUv: number[] = [];
   const kIdx: number[] = [];
-  const halb = KANTE_BREITE / 2;
-  const kanteY = 0.012;
+  const halb = breite / 2;
   const aussen: Punkt2[] = [];
   const innen: Punkt2[] = [];
   for (let i = 0; i < ring.length; i++) {
@@ -224,77 +234,19 @@ export function bauePlattform(ringEingabe: readonly Punkt2[]): PlattformTeile | 
     const d = innen[i];
     const basis = kPos.length / 3;
     for (const p of [a, b, c, d]) {
-      kPos.push(p.x, kanteY, p.z);
+      kPos.push(p.x, y, p.z);
       kNor.push(0, 1, 0);
       kUv.push(p.x / KACHEL_GROESSE, p.z / KACHEL_GROESSE);
     }
     // Fläche: außen i -> außen j -> innen j -> innen i, Normale +Y.
-    const pa = a;
-    const pb = b;
-    const pc = c;
-    const ny = (pb.z - pa.z) * (pc.x - pa.x) - (pb.x - pa.x) * (pc.z - pa.z);
+    const ny = (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z);
     if (ny >= 0) kIdx.push(basis, basis + 1, basis + 2, basis, basis + 2, basis + 3);
     else kIdx.push(basis, basis + 2, basis + 1, basis, basis + 3, basis + 2);
   }
-  const kante = new THREE.BufferGeometry();
-  kante.setAttribute('position', new THREE.Float32BufferAttribute(kPos, 3));
-  kante.setAttribute('normal', new THREE.Float32BufferAttribute(kNor, 3));
-  kante.setAttribute('uv', new THREE.Float32BufferAttribute(kUv, 2));
-  kante.setIndex(kIdx);
-
-  return {oben, seiten, kante, flaeche};
-}
-
-/**
- * Nahtlose Kachel-Textur (1 Kachel = 2 m): helle Platten mit feinen Fugen und weicher Maserung.
- * Deterministisch (kein Zufall pro Aufruf), damit sie überall gleich aussieht. Ohne DOM null.
- */
-export function erstelleKachelTextur(groesse = 256): THREE.CanvasTexture | null {
-  if (typeof document === 'undefined') return null;
-  const canvas = document.createElement('canvas');
-  canvas.width = groesse;
-  canvas.height = groesse;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.fillStyle = '#f2f3f5';
-    ctx.fillRect(0, 0, groesse, groesse);
-    // Weiche, nahtlose Maserung: helle und dunkle Flecken, an den Rändern gespiegelt.
-    let saat = 20261222;
-    const rnd = (): number => {
-      saat = (saat * 1664525 + 1013904223) >>> 0;
-      return saat / 4294967296;
-    };
-    for (let i = 0; i < 90; i++) {
-      const cx = rnd() * groesse;
-      const cy = rnd() * groesse;
-      const r = 6 + rnd() * 26;
-      const hell = rnd() > 0.5;
-      for (const ox of [-groesse, 0, groesse]) {
-        for (const oy of [-groesse, 0, groesse]) {
-          const g = ctx.createRadialGradient(cx + ox, cy + oy, 0, cx + ox, cy + oy, r);
-          g.addColorStop(0, hell ? 'rgba(255,255,255,0.20)' : 'rgba(120,128,140,0.12)');
-          g.addColorStop(1, 'rgba(255,255,255,0)');
-          ctx.fillStyle = g;
-          ctx.fillRect(cx + ox - r, cy + oy - r, r * 2, r * 2);
-        }
-      }
-    }
-    // Feine Fugen an der Kachelkante (auf beiden Seiten, damit der Übergang nahtlos bleibt).
-    const fuge = Math.max(2, Math.round(groesse / 128));
-    ctx.fillStyle = 'rgba(70, 78, 90, 0.30)';
-    ctx.fillRect(0, 0, groesse, fuge);
-    ctx.fillRect(0, 0, fuge, groesse);
-    ctx.fillRect(0, groesse - fuge, groesse, fuge);
-    ctx.fillRect(groesse - fuge, 0, fuge, groesse);
-    // Helle Innenkante der Platte.
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
-    ctx.fillRect(fuge, fuge, groesse - fuge * 2, Math.max(1, fuge - 1));
-    ctx.fillRect(fuge, fuge, Math.max(1, fuge - 1), groesse - fuge * 2);
-  }
-  const textur = new THREE.CanvasTexture(canvas);
-  textur.wrapS = THREE.RepeatWrapping;
-  textur.wrapT = THREE.RepeatWrapping;
-  textur.colorSpace = THREE.SRGBColorSpace;
-  textur.anisotropy = 4;
-  return textur;
+  const band = new THREE.BufferGeometry();
+  band.setAttribute('position', new THREE.Float32BufferAttribute(kPos, 3));
+  band.setAttribute('normal', new THREE.Float32BufferAttribute(kNor, 3));
+  band.setAttribute('uv', new THREE.Float32BufferAttribute(kUv, 2));
+  band.setIndex(kIdx);
+  return band;
 }

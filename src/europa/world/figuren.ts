@@ -55,51 +55,6 @@ export function erstelleFigurGeometrie(): THREE.BufferGeometry {
   return geo;
 }
 
-/** Krone fuer Hauptstaedte (v4.1): Ring mit 5 Zacken, Hoehe 1, Radius 0,5 bis 0,62. */
-export function erstelleKronenGeometrie(): THREE.BufferGeometry {
-  const p: number[] = [];
-  const viereck = (a: number[], b: number[], c: number[], d: number[]): void => {
-    p.push(...a, ...b, ...c, ...a, ...c, ...d);
-  };
-  const dreieck = (a: number[], b: number[], c: number[]): void => {
-    p.push(...a, ...b, ...c);
-  };
-  const seiten = 8;
-  const r0 = 0.5;
-  const r1 = 0.58;
-  const hBand = 0.34;
-  for (let i = 0; i < seiten; i++) {
-    const a0 = (i / seiten) * Math.PI * 2;
-    const a1 = ((i + 1) / seiten) * Math.PI * 2;
-    const u0 = [Math.cos(a0) * r0, 0, Math.sin(a0) * r0];
-    const u1 = [Math.cos(a1) * r0, 0, Math.sin(a1) * r0];
-    const o0 = [Math.cos(a0) * r1, hBand, Math.sin(a0) * r1];
-    const o1 = [Math.cos(a1) * r1, hBand, Math.sin(a1) * r1];
-    // Aussenwand: von aussen gesehen gegen den Uhrzeigersinn (a0 nach a1 laeuft rueckwaerts).
-    viereck(u1, u0, o0, o1);
-  }
-  const zacken = 5;
-  for (let i = 0; i < zacken; i++) {
-    const a = (i / zacken) * Math.PI * 2;
-    const cx = Math.cos(a) * r1 * 0.82;
-    const cz = Math.sin(a) * r1 * 0.82;
-    const q = 0.11;
-    const e0 = [cx - q, hBand, cz - q];
-    const e1 = [cx + q, hBand, cz - q];
-    const e2 = [cx + q, hBand, cz + q];
-    const e3 = [cx - q, hBand, cz + q];
-    const oben = [cx, 1, cz];
-    dreieck(e0, e1, oben);
-    dreieck(e1, e2, oben);
-    dreieck(e2, e3, oben);
-    dreieck(e3, e0, oben);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
-  geo.computeVertexNormals();
-  return geo;
-}
-
 /** Geruest einer Baustelle (v4.1): 4 Pfosten, 2 Querbalken, 1 Plattform; Grundflaeche 1 x 1, Hoehe 1. */
 export function erstelleGeruestGeometrie(): THREE.BufferGeometry {
   const p: number[] = [];

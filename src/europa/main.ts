@@ -1934,7 +1934,7 @@ async function enterWalk(): Promise<void> {
         return staedte.bildschirmPunkt(id, rect.width, rect.height);
       },
       panel: () => (walkStadtPanel?.istOffen() ? {offen: true, stadt: walkStadtId, text: walkStadtPanel.el.textContent ?? ''} : {offen: false, stadt: null, text: ''}),
-      // v4.1: Armeen und Baustellen (Figuren, Gerueste, Kronen, Flaggen, Haeuser im LOD).
+      // v4.1/v5.5: Armeen und Baustellen (Figuren, Gerueste, Haeuser im LOD).
       armeen: () => {
         const zahl = (name: string): number => {
           const o = laufwelt.ziele[0]?.getObjectByName(name) as {isInstancedMesh?: boolean; count?: number} | undefined;
@@ -1956,12 +1956,9 @@ async function enterWalk(): Promise<void> {
           bewegungen: bewegungen.anzahl(),
           bewegungGezeichnet: bewegungen.figuren(),
           tagesAnteil: tagesAnteil(),
-          kronen: zahl('stadtKronen'),
           gerueste: zahl('baustellenGeruest'),
-          flaggen: zahl('stadtFlaggen'),
           hausKoerper: zahl('stadtHausKoerper'),
           hausDaecher: zahl('stadtHausDaecher'),
-          turmKoerper: zahl('stadtTurmKoerper'),
         };
       },
       // v4.3: Gefecht (Kaempfer, Staubwolken, Aufblitzen) und Ton-Lage fuer den Browser-Test.

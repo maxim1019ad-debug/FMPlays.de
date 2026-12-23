@@ -1,18 +1,14 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  HAUPTSTADT_TURM_HOEHE,
-  hauptstadtFlagge,
   hausAnzahl,
   hindernisseAusStaedten,
   stadtBauteile,
+  stadtHoehe,
   stadtRadius,
   stadtStufe,
-  turmAnzahl,
-  turmHoehe,
   type StadtBauteil,
 } from './staedteBau.ts';
-import {landFarbe} from './welt.ts';
 
 test('Städte: Häuserzahl wächst mit der Stufe von Dorf bis Großstadt', () => {
   for (let s = 2; s <= 10; s++) {
@@ -29,7 +25,26 @@ test('Städte: Häuserzahl wächst mit der Stufe von Dorf bis Großstadt', () =>
   for (let s = 2; s <= 10; s++) assert.ok(stadtRadius(s) > stadtRadius(s - 1));
 });
 
-test('Städte: Hauptstadt hat hohen Turm und Fahne in Landesfarbe', () => {
+test('Städte v5.5: schlichte Städte – nur kleine Häuser, keine Türme und keine Fahnen', () => {
+  for (let s = 1; s <= 10; s++) {
+    const id = 't' + s;
+    const stadt = {id, name: 'Ort' + s, lat: 50, lon: 10, einwohner: 200_000, landId: 'FR', farbe: null, stufe: s, capital: false};
+    const teile = stadtBauteile(stadt);
+    const haeuser = teile.filter((t) => t.art === 'koerper');
+    const daecher = teile.filter((t) => t.art === 'dach');
+    assert.equal(haeuser.length, hausAnzahl(s), `Stufe ${s}: Häuserzahl bleibt wie sie ist`);
+    assert.equal(daecher.length, hausAnzahl(s), `Stufe ${s}: ein Dach je Haus`);
+    // Keine Türme: alle Häuser sind niedrig (unter 2,2 m), keine hohen Säulen.
+    for (const t of haeuser) {
+      assert.ok(t.h < 2.2, `Stufe ${s}: Haus zu hoch (${t.h})`);
+      assert.ok(t.w <= 0.9 && t.d <= 0.9);
+    }
+    // Das Namensschild hängt nicht mehr an einem hohen Turm.
+    assert.ok(stadtHoehe(stadt) < 2.5);
+  }
+});
+
+test('Städte v5.5: Hauptstadt hat dieselben schlichten Häuser und keine Sonderbauten', () => {
   const hauptstadt = {
     id: 'h1',
     name: 'Hauptort',
@@ -42,59 +57,14 @@ test('Städte: Hauptstadt hat hohen Turm und Fahne in Landesfarbe', () => {
     capital: true,
   };
   const teile = stadtBauteile(hauptstadt);
-  const fahnen = teile.filter((t) => t.art === 'fahne');
-  assert.equal(fahnen.length, 1);
-  assert.equal(fahnen[0].farbe, landFarbe('DE'));
-  assert.ok(turmHoehe(8, true) >= HAUPTSTADT_TURM_HOEHE);
-  assert.ok(turmHoehe(8, true) > turmHoehe(8, false));
+  const arten = new Set(teile.map((t: StadtBauteil) => t.art));
+  assert.deepEqual([...arten].sort(), ['dach', 'koerper']);
+  assert.equal(teile.filter((t) => t.art === 'koerper').length, hausAnzahl(8));
   assert.ok(hindernisseAusStaedten([hauptstadt], () => ({x: 0, z: 0})).length > 0);
-  const hoechstes = Math.max(...teile.filter((t) => t.art === 'koerper').map((t: StadtBauteil) => t.y + t.h));
-  assert.ok(hoechstes >= HAUPTSTADT_TURM_HOEHE);
-
-  const normal = {...hauptstadt, id: 'n1', capital: false, stufe: 1, einwohner: 50_000};
-  assert.equal(stadtBauteile(normal).filter((t) => t.art === 'fahne').length, 0);
-  assert.equal(hauptstadtFlagge('FR'), landFarbe('FR'));
-});
-
-test('Städte v4.1: je Stufe mehr – 1 Turm bei Stufe 1-2, 2 Türme + Flagge bei Stufe 3-4, 3 Türme ab Stufe 5', () => {
-  assert.equal(turmAnzahl(1), 1);
-  assert.equal(turmAnzahl(2), 1);
-  assert.equal(turmAnzahl(3), 2);
-  assert.equal(turmAnzahl(4), 2);
-  assert.equal(turmAnzahl(5), 3);
-  assert.equal(turmAnzahl(10), 3);
-  for (let s = 1; s <= 10; s++) {
-    const id = 't' + s;
-    const stadt = {id, name: 'Ort' + s, lat: 50, lon: 10, einwohner: 200_000, landId: 'FR', farbe: null, stufe: s, capital: false};
-    const teile = stadtBauteile(stadt);
-    const haeuser = teile.filter((t) => t.art === 'koerper' && !t.turm).length;
-    const tuerme = teile.filter((t) => t.art === 'koerper' && t.turm).length;
-    const fahnen = teile.filter((t) => t.art === 'fahne');
-    assert.equal(haeuser, hausAnzahl(s), `Stufe ${s}: Häuserzahl bleibt wie sie ist`);
-    assert.equal(tuerme, turmAnzahl(s), `Stufe ${s}: Türme`);
-    if (s <= 2) assert.equal(fahnen.length, 0, `Stufe ${s}: keine Flagge`);
-    else {
-      assert.equal(fahnen.length, 1, `Stufe ${s}: eine Flagge`);
-      assert.equal(fahnen[0].farbe, landFarbe('FR'));
-    }
-    // Fahne steht auf einem Turm (nicht auf einem Haus).
-    if (s >= 3) {
-      const turmHoehen = teile.filter((t) => t.art === 'koerper' && t.turm).map((t) => t.y + t.h);
-      assert.ok(fahnen[0].y <= Math.max(...turmHoehen) + 0.5, `Stufe ${s}: Fahne über dem höchsten Turm`);
-    }
+  // Jedes Hindernis ist niedrig (nur Häuser, keine Türme).
+  for (const h of hindernisseAusStaedten([hauptstadt], () => ({x: 0, z: 0}))) {
+    assert.ok(h.h < 2.5, `Hindernis zu hoch: ${h.h}`);
   }
-});
-
-test('Städte v4.1: Flaggen stehen still (keine Wellen-Funktion mehr) und der Hauptstadt-Turm ist schlank', () => {
-  // Hauptstadt-Turm ist niedriger und schlanker als früher.
-  const hauptstadt = {id: 'h2', name: 'Hauptort', lat: 52.5, lon: 13.4, einwohner: 3_000_000, landId: 'DE', farbe: null, stufe: 8, capital: true};
-  const teile = stadtBauteile(hauptstadt);
-  const turm = teile.find((t) => t.art === 'koerper' && t.dx === 0 && t.dz === 0);
-  assert.ok(turm);
-  assert.ok(turm!.w <= 0.65 && turm!.d <= 0.65, `Turm zu breit: ${turm!.w}`);
-  assert.ok(turmHoehe(8, true) < 8, `Turm zu hoch: ${turmHoehe(8, true)}`);
-  const fahne = teile.find((t) => t.art === 'fahne');
-  assert.ok(fahne && fahne.w <= 1.3 && fahne.h <= 0.8);
 });
 
 test('Städte: Bauteile sind deterministisch', () => {

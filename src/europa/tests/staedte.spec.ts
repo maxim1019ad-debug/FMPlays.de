@@ -125,7 +125,7 @@ describe('Städte antipen (staedteTreffer, v4.0)', () => {
   const cam = kameraAuf([0, 28, 45], [0, 0, 0]);
   const anker = (s: StadtAnzeige) => {
     const pos = lonLatZuWelt(s.lon, s.lat);
-    return {x: pos.x, y: staedteAnkerHoehe(s, false), z: pos.z};
+    return {x: pos.x, y: staedteAnkerHoehe(s), z: pos.z};
   };
 
   it('trifft genau auf dem weißen Punkt (Anker), nicht auf dem Boden-Scheibchen', () => {

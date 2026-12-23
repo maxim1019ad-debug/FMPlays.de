@@ -1,5 +1,6 @@
 // Blockfigur für die 3D-Laufwelt von "Europa-Krone": 2,3 m hoch, 1,1 m breit,
 // Körperfarbe = eigenes Land, dunkle Hose, goldene Krone mit 4 Zacken.
+// v5.5: deutlich größer (Maßstab 1,5 = 3,45 m sichtbar), damit sie wie im Vorbild wirkt.
 // Arme und Beine schwingen beim Laufen.
 import * as THREE from 'three';
 import {DREH_TEMPO} from './bewegung';
@@ -8,8 +9,10 @@ import {pruefeFarbe, STANDARD_LANDFARBE} from './welt';
 const HAUT_FARBE = '#f0c18f';
 const KRONEN_FARBE = '#ffd700';
 const HOSEN_FARBE = '#1e242c';
-/** Sichtbare Größe der Figur: 2,3 m × 0,8 = 1,84 m (passt zur Kapsel mit 1,8 m). */
-export const FIGUR_MASSSTAB = 0.8;
+/** Sichtbare Größe der Figur: 2,3 m × 1,5 = 3,45 m (v5.5: klar größer als die Kapsel). */
+export const FIGUR_MASSSTAB = 1.5;
+/** Sichtbare Höhe der Figur in Metern (für Bildanteil und Kamera). */
+export const FIGUR_SICHTBAR_HOEHE = 2.3 * FIGUR_MASSSTAB;
 
 interface Glied {
   gruppe: THREE.Group;

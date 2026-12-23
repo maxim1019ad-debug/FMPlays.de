@@ -169,8 +169,8 @@ function pixelJeMeter(kamera: THREE.Camera, abstand: number, hoehe: number): num
 }
 
 /** Ankerhöhe eines Stadtschilds über dem Boden (Meter): über dem höchsten Bauteil. */
-export function staedteAnkerHoehe(stadt: StadtAnzeige, capital?: boolean): number {
-  return Math.max(LABEL_ANKER_MIN_HOEHE, stadtHoehe(stadt, capital) + 0.7);
+export function staedteAnkerHoehe(stadt: StadtAnzeige): number {
+  return Math.max(LABEL_ANKER_MIN_HOEHE, stadtHoehe(stadt) + 0.7);
 }
 
 /**
@@ -193,9 +193,7 @@ export function staedteTreffer(
   let besterAbstand = Infinity;
   for (const stadt of staedte) {
     const pos = lonLatZuWelt(stadt.lon, stadt.lat);
-    const kartenStadt = kartenStadtIndex.get(stadt.id);
-    const capital = stadt.capital ?? kartenStadt?.capital ?? false;
-    const s = punktAufBildschirm({x: pos.x, y: staedteAnkerHoehe(stadt, capital), z: pos.z}, kamera, breite, hoehe);
+    const s = punktAufBildschirm({x: pos.x, y: staedteAnkerHoehe(stadt), z: pos.z}, kamera, breite, hoehe);
     if (!s.sichtbar) continue;
     const d = Math.hypot(s.x - x, s.y - y);
     if (d <= radius && d < besterAbstand) {

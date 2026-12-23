@@ -47,7 +47,7 @@ test('Städte: Antippen ohne Renderer trifft die Stadt', () => {
   cam.updateMatrixWorld(true);
   const pos = lonLatZuWelt(stadt.lon, stadt.lat);
   // v4.0: Treffer nur innerhalb 44 px um den weißen Punkt (Anker über dem höchsten Bauteil).
-  const ndc = new THREE.Vector3(pos.x, staedteAnkerHoehe(stadt, false), pos.z).project(cam);
+  const ndc = new THREE.Vector3(pos.x, staedteAnkerHoehe(stadt), pos.z).project(cam);
   const sx = (ndc.x * 0.5 + 0.5) * 390;
   const sy = (1 - (ndc.y * 0.5 + 0.5)) * 844;
   assert.equal(staedteTreffer([stadt], sx, sy, 390, 844, cam), 's1');

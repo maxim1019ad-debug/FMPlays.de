@@ -30,11 +30,11 @@ import {
 } from '../world/kamera';
 
 describe('Kamera dritte Person (nah an der Figur)', () => {
-  it('Querformat: 70 Grad Blickwinkel und 5 m Abstand', () => {
+  it('Querformat: 70 Grad Blickwinkel und 4,2 m Abstand (v5.5: näher an der großen Figur)', () => {
     expect(KAMERA_FOV_QUER).toBe(70);
-    expect(KAMERA_ABSTAND_QUER).toBe(5);
+    expect(KAMERA_ABSTAND_QUER).toBe(4.2);
     expect(standardFov(844, 390)).toBe(70);
-    expect(standardAbstand(844, 390, true)).toBe(5);
+    expect(standardAbstand(844, 390, true)).toBe(4.2);
     const ziel = kameraZiel({x: 10, y: 0, z: -5});
     const pos = kameraPosition(ziel, {yaw: 0, neigung: KAMERA_START_NEIGUNG, abstand: 5});
     // yaw = 0: Kamera steht im Süden (+z) hinter der Figur, 5 m schräg über dem Blickziel.
@@ -45,11 +45,11 @@ describe('Kamera dritte Person (nah an der Figur)', () => {
     expect(hoehe / waagerecht).toBeCloseTo(Math.tan(KAMERA_START_NEIGUNG), 2);
   });
 
-  it('Hochformat: 80 bis 85 Grad Blickwinkel und 4,5 bis 5,5 m Abstand', () => {
+  it('Hochformat: 80 bis 85 Grad Blickwinkel und 3,5 bis 5 m Abstand (v5.5: näher dran)', () => {
     expect(KAMERA_FOV_HOCH).toBeGreaterThanOrEqual(80);
     expect(KAMERA_FOV_HOCH).toBeLessThanOrEqual(85);
-    expect(KAMERA_ABSTAND_HOCH).toBeGreaterThanOrEqual(4.5);
-    expect(KAMERA_ABSTAND_HOCH).toBeLessThanOrEqual(5.5);
+    expect(KAMERA_ABSTAND_HOCH).toBeGreaterThanOrEqual(3.5);
+    expect(KAMERA_ABSTAND_HOCH).toBeLessThanOrEqual(5);
     expect(standardFov(390, 844)).toBe(KAMERA_FOV_HOCH);
     expect(standardAbstand(390, 844, true)).toBe(KAMERA_ABSTAND_HOCH);
     // Kein alter 9-m-Abstand mehr.
@@ -71,7 +71,7 @@ describe('Kamera dritte Person (nah an der Figur)', () => {
     // Das Blickziel wandert ebenfalls 0,5 m nach rechts, die Figur steht links im Bild.
     const blickMit = kameraZiel(ziel, {yaw: 0, schulter: true});
     expect(blickMit.x - ziel.x).toBeCloseTo(0.5, 6);
-    expect(kameraZiel(ziel, {yaw: 0, schulter: false})).toEqual({x: 0, y: ziel.y + 0.95, z: 0});
+    expect(kameraZiel(ziel, {yaw: 0, schulter: false})).toEqual({x: 0, y: ziel.y + 1.6, z: 0});
   });
 
   it('rechts wischen dreht 0,45 Grad pro Pixel quer, 0,34 Grad hoch/runter', () => {

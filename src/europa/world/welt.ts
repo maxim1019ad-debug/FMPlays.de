@@ -85,15 +85,15 @@ export function landFarbe(landId: string): string {
   return pruefeFarbe(land?.color, STANDARD_LANDFARBE);
 }
 
-/** Matte, helle Länderfarben für die 3D-Karte (wie im Vorbild). */
-export const LAND_PALETTE = ['#e06970', '#57b39b', '#e0c372', '#7b9fe0', '#a293dd', '#e8a374'] as const;
+/** Kräftige, flache Länderfarben für die 3D-Karte (Rot, Grün, Beige, Orange, Violett, Hellgrün). */
+export const LAND_PALETTE = ['#d9484f', '#46a35a', '#e7c877', '#e0893f', '#9a7bd6', '#b8d46a'] as const;
 
-/** Feste Farben für die Länder, die im Vorbild klar zu sehen sind (Schweden, Norwegen, Finnland, Russland). */
+/** Feste Farben für die Länder im Norden (Schweden, Norwegen, Finnland, Russland). */
 const LAND_FESTFARBEN: Readonly<Record<string, string>> = {
-  SE: '#a293dd',
-  NO: '#e0c372',
-  FI: '#7b9fe0',
-  RU: '#e06970',
+  SE: '#9a7bd6',
+  NO: '#e7c877',
+  FI: '#b8d46a',
+  RU: '#d9484f',
 };
 
 let paletteCache: Map<string, string> | null = null;

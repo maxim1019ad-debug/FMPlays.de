@@ -5,15 +5,15 @@
 export const KAMERA_FOV_QUER = 70;
 /** Blickwinkel im Hochformat in Grad (Spec 80 bis 85). */
 export const KAMERA_FOV_HOCH = 82;
-/** Abstand hinter der Figur im Querformat (m, Spec 5). */
-export const KAMERA_ABSTAND_QUER = 5.0;
-/** Abstand im Hochformat (m, Spec 4,5 bis 5,5): 4,6 m, damit die Figur 20 bis 28 % der Bildhöhe füllt. */
-export const KAMERA_ABSTAND_HOCH = 4.6;
+/** Abstand hinter der Figur im Querformat (m, v5.5: näher dran für die große Figur). */
+export const KAMERA_ABSTAND_QUER = 4.2;
+/** Abstand im Hochformat (m, v5.5: 4,0 m, damit die große Figur gut sichtbar ist). */
+export const KAMERA_ABSTAND_HOCH = 4.0;
 /** Zoomgrenzen (m). */
 export const KAMERA_MIN_ABSTAND = 3.2;
 export const KAMERA_MAX_ABSTAND = 8.5;
-/** Blickziel über den Füßen (m). */
-export const KAMERA_ZIEL_HOEHE = 0.95;
+/** Blickziel über den Füßen (m, v5.5: Mitte der größeren Figur). */
+export const KAMERA_ZIEL_HOEHE = 1.6;
 /** Standard-Neigung: leicht von oben auf die Figur (Grad). */
 export const KAMERA_START_NEIGUNG_GRAD = 12;
 export const KAMERA_START_NEIGUNG = (KAMERA_START_NEIGUNG_GRAD * Math.PI) / 180;
@@ -42,7 +42,7 @@ export function standardFov(breite: number, hoehe: number): number {
   return hoehe > breite ? KAMERA_FOV_HOCH : KAMERA_FOV_QUER;
 }
 
-/** Standardabstand je Ausrichtung: quer 5 m, hoch 5 m. */
+/** Standardabstand je Ausrichtung: quer 4,2 m, hoch 4,0 m. */
 export function standardAbstand(breite: number, hoehe: number, _mobil = true): number {
   return hoehe > breite ? KAMERA_ABSTAND_HOCH : KAMERA_ABSTAND_QUER;
 }

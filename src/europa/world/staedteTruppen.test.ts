@@ -19,7 +19,7 @@ import {
   stadtFigurenVersatz,
   truppenKlammer,
 } from './staedteTruppen.ts';
-import {erstelleFigurGeometrie, erstelleGeruestGeometrie, erstelleKronenGeometrie} from './figuren.ts';
+import {erstelleFigurGeometrie, erstelleGeruestGeometrie} from './figuren.ts';
 import {LOD_NAH_M, stadtMitHaeusern} from './staedteMathe.ts';
 
 test('Armeen v4.1: je 100 Mann ein Figuren-Paar, hoechstens 6 Paare je Stadt', () => {
@@ -117,7 +117,7 @@ test('Bewegung v4.2: Fortschritt waechst stetig mit dem Tagesanteil (ein Tag = e
   assert.equal(bewegungsFortschritt(0, 0, 0.5), 1);
 });
 
-test('Armeen v4.1: Figur, Krone und Geruest sind billig (Dreiecke) und stehen auf dem Boden', () => {
+test('Armeen v4.1: Figur und Geruest sind billig (Dreiecke) und stehen auf dem Boden', () => {
   const figur = erstelleFigurGeometrie();
   const figurP = figur.getAttribute('position');
   assert.equal(figurP.count, 12 * 3);
@@ -126,12 +126,6 @@ test('Armeen v4.1: Figur, Krone und Geruest sind billig (Dreiecke) und stehen au
   assert.ok(Math.abs(fb.min.y) < 1e-6);
   assert.ok(Math.abs(fb.max.y - 1) < 1e-6);
   assert.ok(figur.getAttribute('normal').count === figurP.count);
-  const krone = erstelleKronenGeometrie();
-  const kroneP = krone.getAttribute('position');
-  assert.ok(kroneP.count / 3 <= 60, `Krone: ${kroneP.count / 3} Dreiecke`);
-  krone.computeBoundingBox();
-  assert.ok(Math.abs(krone.boundingBox!.min.y) < 1e-6);
-  assert.ok(Math.abs(krone.boundingBox!.max.y - 1) < 1e-6);
   const geruest = erstelleGeruestGeometrie();
   const geruestP = geruest.getAttribute('position');
   assert.ok(geruestP.count / 3 <= 120, `Geruest: ${geruestP.count / 3} Dreiecke`);

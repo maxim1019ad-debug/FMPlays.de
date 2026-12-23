@@ -1,13 +1,12 @@
 // Schnittstelle der 3D-Laufwelt von "Europa-Krone" für die Seite /europa.
 // Die Seite ruft starteLaufwelt() auf und arbeitet danach nur mit dem zurückgegebenen Laufwelt-Objekt.
-// v3.9: dicke Plattform-Klötze mit Kachel-Textur, Schatten, nahe Kamera (5 m, 70°/82°),
-// Rapier-Charakter-Controller, optionaler Schulterblick.
+// v5.5: flache Länderfarben, schmale Grenzen, kräftiges Wasser, Wasser begehbar,
+// größere Figur mit naher Kamera (4,2 m / 4,0 m, 70°/82°), Rapier-Charakter-Controller.
 import * as THREE from 'three';
 import {EUROPA_MAP} from '../lib/mapData';
-import {Avatar} from './avatar';
+import {Avatar, FIGUR_SICHTBAR_HOEHE} from './avatar';
 import {Eingabe} from './eingabe';
 import {
-  FIGUR_HOEHE,
   LAUF_TEMPO,
   type EingabeVektor,
 } from './bewegung';
@@ -26,7 +25,7 @@ import {
   type Vektor3,
 } from './kamera';
 import {BAEUME_MOBIL, BAEUME_PC, verteileBaeume} from './baeume';
-import {baueBrett, erstelleBrettTextur, type BrettLand} from './brett';
+import {baueBrett, type BrettLand} from './brett';
 import {DEKO_HAEUSER_MOBIL, DEKO_HAEUSER_PC, verteileDecoHaeuser, type DecoHausStandort} from './deko';
 import {KARTE_FOV, KARTE_ZOOM_MIN, begrenzeKartenMitte, begrenzeKartenZoom, kartenKameraHoehe, kartenSichtGroesse} from './kartenansicht';
 import {landUnterBildschirm} from './landtreffer';
@@ -41,7 +40,6 @@ import {
   KACHEL_GROESSE,
   PLATTFORM_HOEHE,
   WASSER_HOEHE,
-  erstelleKachelTextur,
   type Punkt2,
 } from './plattformen';
 import {CharakterPhysik, ladeRapier} from './physik';
@@ -150,68 +148,64 @@ function mulberry32(seed: number): () => number {
   };
 }
 
-/** Kantenlänge der Wasser-Kachel auf dem Meer (Meter). */
-const MEER_KACHEL_M = 110;
+/** Kantenlänge der Wasser-Kachel auf dem Meer (Meter, v5.5: feine Wellenstruktur). */
+const MEER_KACHEL_M = 18;
 /** Kantenlänge der Binnenwasser-Kachel (Meter, passend zu gewaesser.ts). */
-const BINNEN_KACHEL_M = 14;
 
-/** Helle, nahtlose Wassertextur (256 px) mit Dünung, Wellenlinien und Glitzer für das Meer. */
+/** Kräftige blaue Wassertextur (256 px) mit feiner, nahtloser Wellenstruktur für das Meer. */
 function erstelleWasserTextur(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 256;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    // Einheitliche helle Grundfarbe (kein Verlauf, damit die Kachel keine sichtbaren Ränder hat).
-    ctx.fillStyle = '#62b6ed';
+    ctx.fillStyle = WASSER_FARBE;
     ctx.fillRect(0, 0, 256, 256);
-    // Weiche helle Flecken (Dünung), an den Rändern gespiegelt für den nahtlosen Übergang.
     let saat = 4711;
     const rnd = (): number => {
       saat = (saat * 1664525 + 1013904223) >>> 0;
       return saat / 4294967296;
     };
-    for (let i = 0; i < 22; i++) {
-      const cx = rnd() * 256;
-      const cy = rnd() * 256;
-      const r = 22 + rnd() * 46;
-      const dunkel = i % 3 === 0;
-      for (const ox of [-256, 0, 256]) {
-        for (const oy of [-256, 0, 256]) {
-          const rg = ctx.createRadialGradient(cx + ox, cy + oy, 0, cx + ox, cy + oy, r);
-          rg.addColorStop(0, dunkel ? 'rgba(80, 160, 218, 0.09)' : 'rgba(200, 238, 255, 0.09)');
-          rg.addColorStop(1, dunkel ? 'rgba(80, 160, 218, 0)' : 'rgba(200, 238, 255, 0)');
-          ctx.fillStyle = rg;
-          ctx.fillRect(cx + ox - r, cy + oy - r, r * 2, r * 2);
-        }
-      }
-    }
-    // Verstreute, kurze Wellenbögen (kein Muster, keine sichtbaren Kachel-Ränder).
+    const kacheln = [-256, 0, 256];
+    // Feine helle und dunkle Wellenstriche, an den Rändern wiederholt (nahtlos).
     ctx.lineCap = 'round';
-    for (let i = 0; i < 22; i++) {
+    for (let i = 0; i < 150; i++) {
       const cx = rnd() * 256;
       const cy = rnd() * 256;
-      const breite = 10 + rnd() * 22;
-      const bogen = 2 + rnd() * 4;
-      const schraeg = (rnd() - 0.5) * 0.5;
-      ctx.strokeStyle = `rgba(206, 240, 255, ${(0.1 + rnd() * 0.12).toFixed(3)})`;
-      ctx.lineWidth = 1.2 + rnd() * 1.1;
-      for (const ox of [-256, 0, 256]) {
-        for (const oy of [-256, 0, 256]) {
+      const laenge = 4 + rnd() * 10;
+      const bogen = 0.5 + rnd() * 1.8;
+      const schraeg = (rnd() - 0.5) * 0.8;
+      const hell = i % 3 !== 0;
+      ctx.strokeStyle = hell ? WASSER_STRUKTUR : '#114b8e';
+      ctx.globalAlpha = hell ? 0.3 + rnd() * 0.4 : 0.22 + rnd() * 0.25;
+      ctx.lineWidth = 1 + rnd() * 1.3;
+      for (const ox of kacheln) {
+        for (const oy of kacheln) {
           const px = cx + ox;
           const py = cy + oy;
-          if (px < -40 || px > 296 || py < -40 || py > 296) continue;
+          if (px < -24 || px > 280 || py < -24 || py > 280) continue;
           ctx.beginPath();
-          ctx.moveTo(px - breite / 2, py - (schraeg * breite) / 2);
-          ctx.quadraticCurveTo(px, py - bogen, px + breite / 2, py + (schraeg * breite) / 2);
+          ctx.moveTo(px - laenge / 2, py - (schraeg * laenge) / 2);
+          ctx.quadraticCurveTo(px, py - bogen, px + laenge / 2, py + (schraeg * laenge) / 2);
           ctx.stroke();
         }
       }
     }
-    // Feines Glitzern auf den Wellenkämmen.
-    ctx.fillStyle = 'rgba(240, 250, 255, 0.38)';
-    for (let i = 0; i < 36; i++) {
-      ctx.fillRect(rnd() * 256, rnd() * 256, 2 + rnd() * 2, 1.5);
+    // Kurze helle Wellenkämme.
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = 'rgba(190, 226, 250, 0.7)';
+    for (let i = 0; i < 70; i++) {
+      const x = rnd() * 256;
+      const y = rnd() * 256;
+      const w = 2 + rnd() * 3;
+      for (const ox of kacheln) {
+        for (const oy of kacheln) {
+          const px = x + ox;
+          const py = y + oy;
+          if (px < -8 || px > 264 || py < -8 || py > 264) continue;
+          ctx.fillRect(px, py, w, 1.4);
+        }
+      }
     }
   }
   const textur = new THREE.CanvasTexture(canvas);
@@ -229,12 +223,12 @@ function erstelleBinnenwasserTextur(): THREE.CanvasTexture {
   canvas.height = 128;
   const ctx = canvas.getContext('2d');
   if (ctx) {
-    ctx.fillStyle = '#2b86d6';
+    ctx.fillStyle = WASSER_FARBE;
     ctx.fillRect(0, 0, 128, 128);
     ctx.lineCap = 'round';
     for (let reihe = 0; reihe < 5; reihe++) {
       const y0 = 12 + reihe * 26;
-      ctx.strokeStyle = 'rgba(160, 218, 250, 0.55)';
+      ctx.strokeStyle = 'rgba(112, 186, 240, 0.55)';
       ctx.lineWidth = 2.6;
       ctx.beginPath();
       for (let px = 0; px <= 128; px += 8) {
@@ -246,127 +240,6 @@ function erstelleBinnenwasserTextur(): THREE.CanvasTexture {
     }
     ctx.fillStyle = 'rgba(225, 244, 255, 0.55)';
     for (let i = 0; i < 24; i++) ctx.fillRect((i * 53 + 11) % 128, (i * 37 + 5) % 128, 3, 1.5);
-  }
-  const textur = new THREE.CanvasTexture(canvas);
-  textur.wrapS = THREE.RepeatWrapping;
-  textur.wrapT = THREE.RepeatWrapping;
-  textur.colorSpace = THREE.SRGBColorSpace;
-  textur.anisotropy = 4;
-  return textur;
-}
-
-/** Wassertextur für die Uferkante: helle Flachwasser-Zone um alle Küsten (transparent über tiefem Wasser). */
-function erstelleUferTextur(breitePx: number, hoehePx: number): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = breitePx;
-  canvas.height = hoehePx;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    const {lonMin, lonMax, latMin, latMax, k} = EUROPA_MAP.view;
-    const mapBreite = (lonMax - lonMin) * k;
-    const mapHoehe = latMax - latMin;
-    const s = Math.min(breitePx / mapBreite, hoehePx / mapHoehe);
-    ctx.setTransform(s, 0, 0, s, 0, 0);
-    ctx.lineJoin = 'round';
-    ctx.lineCap = 'round';
-    // Nur die begehbaren Länder bekommen eine helle Flachwasser-Zone (keine Geisterküsten im Meer).
-    const pfade: Path2D[] = [];
-    for (const land of EUROPA_MAP.countries) pfade.push(new Path2D(land.path));
-    // Flachwasser-Zone: mehrere weiche Schichten von außen nach innen (türkis -> hell).
-    const schichten: [number, string][] = [
-      [0.8, 'rgba(110, 200, 242, 0.18)'],
-      [0.5, 'rgba(150, 220, 250, 0.28)'],
-      [0.28, 'rgba(200, 236, 254, 0.4)'],
-      [0.12, 'rgba(240, 250, 255, 0.62)'],
-    ];
-    for (const [breite, farbe] of schichten) {
-      ctx.strokeStyle = farbe;
-      ctx.lineWidth = breite;
-      for (const p of pfade) ctx.stroke(p);
-    }
-  }
-  const textur = new THREE.CanvasTexture(canvas);
-  textur.colorSpace = THREE.SRGBColorSpace;
-  return textur;
-}
-
-/** Dünne helle Wellenlinien als transparente Textur (bewegt sich über das Wasser). */
-function erstelleWellenTextur(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 128;
-  canvas.height = 128;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    ctx.clearRect(0, 0, 128, 128);
-    ctx.strokeStyle = 'rgba(228, 246, 255, 0.85)';
-    ctx.lineWidth = 1.9;
-    ctx.lineCap = 'round';
-    for (let i = 0; i < 7; i++) {
-      const cx = (i * 47 + 13) % 128;
-      const cy = (i * 71 + 21) % 128;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy);
-      ctx.quadraticCurveTo(cx + 8, cy - 5, cx + 16, cy);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.moveTo(cx + 20, cy + 9);
-      ctx.quadraticCurveTo(cx + 26, cy + 6, cx + 32, cy + 9);
-      ctx.stroke();
-    }
-  }
-  const textur = new THREE.CanvasTexture(canvas);
-  textur.wrapS = THREE.RepeatWrapping;
-  textur.wrapT = THREE.RepeatWrapping;
-  textur.colorSpace = THREE.SRGBColorSpace;
-  return textur;
-}
-
-/** Feine Bodenstruktur (Grasbüschel, Steinchen) als nahtlose Kachel für die Nahansicht. */
-function erstelleDetailTextur(): THREE.CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
-  const ctx = canvas.getContext('2d');
-  if (ctx) {
-    let saat = 8123;
-    const rnd = (): number => {
-      saat = (saat * 1664525 + 1013904223) >>> 0;
-      return saat / 4294967296;
-    };
-    const kacheln = [-256, 0, 256];
-    for (let i = 0; i < 420; i++) {
-      const x = rnd() * 256;
-      const y = rnd() * 256;
-      const hell = rnd() > 0.52;
-      const laenge = 3 + rnd() * 9;
-      const winkel = (rnd() - 0.5) * 1.2;
-      ctx.strokeStyle = hell ? `rgba(255, 255, 235, ${(0.1 + rnd() * 0.16).toFixed(3)})` : `rgba(28, 48, 20, ${(0.1 + rnd() * 0.18).toFixed(3)})`;
-      ctx.lineWidth = 0.8 + rnd() * 1.4;
-      for (const ox of kacheln) {
-        for (const oy of kacheln) {
-          const px = x + ox;
-          const py = y + oy;
-          if (px < -20 || px > 276 || py < -20 || py > 276) continue;
-          ctx.beginPath();
-          ctx.moveTo(px, py);
-          ctx.lineTo(px + Math.cos(winkel) * laenge, py + Math.sin(winkel) * laenge);
-          ctx.stroke();
-        }
-      }
-    }
-    for (let i = 0; i < 90; i++) {
-      const x = rnd() * 256;
-      const y = rnd() * 256;
-      const r = 1 + rnd() * 2.2;
-      ctx.fillStyle = rnd() > 0.5 ? `rgba(255, 250, 225, ${(0.12 + rnd() * 0.14).toFixed(3)})` : `rgba(20, 36, 16, ${(0.12 + rnd() * 0.14).toFixed(3)})`;
-      for (const ox of kacheln) {
-        for (const oy of kacheln) {
-          ctx.beginPath();
-          ctx.arc(x + ox, y + oy, r, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-    }
   }
   const textur = new THREE.CanvasTexture(canvas);
   textur.wrapS = THREE.RepeatWrapping;
@@ -540,15 +413,11 @@ function baueRelief(staedtePunkte: {x: number; z: number}[], land: (x: number, z
   if (bergPunkte.length > 0) {
     const fels = new THREE.ConeGeometry(1, 0.82, 6);
     fels.translate(0, 0.41, 0);
-    const schnee = new THREE.ConeGeometry(0.36, 0.36, 6);
-    schnee.translate(0, 0.66, 0);
-    const kappe = new THREE.SphereGeometry(0.14, 6, 4);
-    kappe.scale(1, 0.85, 1);
-    kappe.translate(0, 0.9, 0);
+    const schnee = new THREE.ConeGeometry(0.34, 0.34, 6);
+    schnee.translate(0, 0.67, 0);
     const bergGeo = verschmelzeKronen([
-      {geo: fels, farbe: new THREE.Color('#857e72')},
-      {geo: schnee, farbe: new THREE.Color('#ffffff')},
-      {geo: kappe, farbe: new THREE.Color('#ffffff')},
+      {geo: fels, farbe: new THREE.Color('#8a8578')},
+      {geo: schnee, farbe: new THREE.Color('#f4f6f8')},
     ]);
     const bergMat = new THREE.MeshLambertMaterial({vertexColors: true});
     const berge = new THREE.InstancedMesh(bergGeo, bergMat, bergPunkte.length);
@@ -951,7 +820,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
     wendeStimmungAn(tagesLicht(anteil));
   };
 
-  // --- Meer (unter den Plattformen): hell, groß genug für die ganze Karte, mit sanften Wellen ---
+  // --- Meer (unter den Plattformen): kräftiges Blau mit feiner Wellenstruktur ---
   const MEER_GROESSE = 16000;
   const wasserTextur = erstelleWasserTextur();
   const meerKacheln = MEER_GROESSE / MEER_KACHEL_M;
@@ -960,8 +829,8 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   const wasserMat = new THREE.MeshLambertMaterial({
     color: 0xffffff,
     map: wasserTextur,
-    emissive: new THREE.Color('#2a72ad'),
-    emissiveIntensity: 0.42,
+    emissive: new THREE.Color('#0b3f7a'),
+    emissiveIntensity: 0.35,
   });
   const wasser = new THREE.Mesh(wasserGeo, wasserMat);
   wasser.rotation.x = -Math.PI / 2;
@@ -970,28 +839,13 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   wasser.userData.keinSchatten = true;
   scene.add(wasser);
 
-  // Dünne helle Wellenlinien, die schneller und versetzt über das Wasser ziehen.
-  const wellenTextur = erstelleWellenTextur();
-  const wellenKacheln = MEER_GROESSE / 40;
-  wellenTextur.repeat.set(wellenKacheln, wellenKacheln);
-  const wellenMat = new THREE.MeshBasicMaterial({map: wellenTextur, transparent: true, opacity: 0.22, depthWrite: false});
-  const wellen = new THREE.Mesh(wasserGeo, wellenMat);
-  wellen.rotation.x = -Math.PI / 2;
-  wellen.position.y = WASSER_HOEHE + 0.02;
-  wellen.renderOrder = -3;
-  wellen.userData.keinSchatten = true;
-  scene.add(wellen);
-
   // --- Karte, Farben ---------------------------------------------------------
   let landId = normalisiereLandId(optionen.landId);
   let farbe = pruefeFarbe(optionen.farbe, landFarbe(landId));
 
-  // --- Die Karte als gemaltes Brett im Wasser (v4.0) -------------------------
-  // Alle Länder-Klötze sind zu DREI Netzen verschmolzen (Oberseiten, Seitenwände, Kanten):
-  // oben helle Kacheln (1 Kachel = 2 m) mit leichter Landestönung, Seitenwände in Landesfarbe
-  // mit dunklem Fußstreifen, helle Kante am Rand. Darüber liegt EIN gemaltes Overlay
-  // (Landesfarbe als Tönung, heller Küstensaum, dunkle Grenzlinie, gemalte Ländernamen).
-  const kachelTextur = erstelleKachelTextur(256);
+  // --- Die Karte als flaches Brett im Wasser (v5.5) --------------------------
+  // Alle Länder-Klötze sind zu vier Netzen verschmolzen: Oberseiten in klarer Landesfarbe,
+  // Sandstein-Seitenwände, helle Kante am Rand und schmale dunkle Grenzlinien als echtes Band.
   const brettFlaechen: BrettLand[] = [];
   for (const land of EUROPA_MAP.countries) {
     const ringe: Punkt2[][] = [];
@@ -1005,11 +859,12 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   const plattformGruppe = new THREE.Group();
   plattformGruppe.name = 'landbrett';
   const plattformMaterialien: THREE.Material[] = [];
-  const plattformGeos: THREE.BufferGeometry[] = [brett.oben, brett.seiten, brett.kante];
-  const brettObenMat = new THREE.MeshLambertMaterial({map: kachelTextur, vertexColors: true});
+  const plattformGeos: THREE.BufferGeometry[] = [brett.oben, brett.seiten, brett.kante, brett.grenzen];
+  const brettObenMat = new THREE.MeshLambertMaterial({vertexColors: true});
   const brettSeitenMat = new THREE.MeshLambertMaterial({vertexColors: true});
   const brettKanteMat = new THREE.MeshBasicMaterial({vertexColors: true});
-  plattformMaterialien.push(brettObenMat, brettSeitenMat, brettKanteMat);
+  const brettGrenzenMat = new THREE.MeshBasicMaterial({color: '#16202c'});
+  plattformMaterialien.push(brettObenMat, brettSeitenMat, brettKanteMat, brettGrenzenMat);
   const brettObenMesh = new THREE.Mesh(brett.oben, brettObenMat);
   brettObenMesh.renderOrder = -1;
   brettObenMesh.receiveShadow = true;
@@ -1018,51 +873,10 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   const brettKantenMesh = new THREE.Mesh(brett.kante, brettKanteMat);
   brettKantenMesh.renderOrder = 0;
   brettKantenMesh.userData.keinSchatten = true;
-  plattformGruppe.add(brettObenMesh, brettSeitenMesh, brettKantenMesh);
-  const brettTextur = erstelleBrettTextur(brettFlaechen);
-  if (brettTextur) {
-    const overlayGeo = new THREE.PlaneGeometry(masse.breite, masse.tiefe);
-    // v5.0: Lambert statt Basic, damit das warme Licht und die weichen Schatten auf dem Boden liegen.
-    const overlayMat = new THREE.MeshLambertMaterial({
-      map: brettTextur,
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    });
-    const overlay = new THREE.Mesh(overlayGeo, overlayMat);
-    overlay.rotation.x = -Math.PI / 2;
-    overlay.position.y = 0.035;
-    overlay.renderOrder = 1;
-    overlay.receiveShadow = true;
-    overlay.userData.keinSchatten = true;
-    plattformGruppe.add(overlay);
-    plattformGeos.push(overlayGeo);
-    plattformMaterialien.push(overlayMat);
-  }
-  // v5.0: Feine Bodenstruktur (Grasbüschel, Steinchen) nur beim Laufen – gibt dem Boden Nahdetails.
-  const detailTextur = erstelleDetailTextur();
-  detailTextur.repeat.set(masse.breite / 7, masse.tiefe / 7);
-  const detailGeo = new THREE.PlaneGeometry(masse.breite, masse.tiefe);
-  const detailMat = new THREE.MeshLambertMaterial({
-    map: detailTextur,
-    transparent: true,
-    opacity: 0.7,
-    depthWrite: false,
-    polygonOffset: true,
-    polygonOffsetFactor: -1,
-    polygonOffsetUnits: -2,
-  });
-  const detail = new THREE.Mesh(detailGeo, detailMat);
-  detail.rotation.x = -Math.PI / 2;
-  detail.position.y = 0.037;
-  detail.renderOrder = 1;
-  detail.receiveShadow = true;
-  detail.userData.keinSchatten = true;
-  plattformGruppe.add(detail);
-  plattformGeos.push(detailGeo);
-  plattformMaterialien.push(detailMat);
+  const brettGrenzenMesh = new THREE.Mesh(brett.grenzen, brettGrenzenMat);
+  brettGrenzenMesh.renderOrder = 0;
+  brettGrenzenMesh.userData.keinSchatten = true;
+  plattformGruppe.add(brettObenMesh, brettSeitenMesh, brettKantenMesh, brettGrenzenMesh);
   scene.add(plattformGruppe);
 
   // v5.0/v5.2: Große, gebogene Ländernamen als eigene scharfe Ebene über dem Boden,
@@ -1072,17 +886,6 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
     landnamen.mesh.visible = true;
     scene.add(landnamen.mesh);
   }
-
-  // Flache Uferkante: helle Flachwasser-Zone knapp über dem Wasser, unter den Plattformen verdeckt.
-  const uferTextur = erstelleUferTextur(1024, Math.max(1, Math.round((1024 * masse.tiefe) / masse.breite)));
-  const uferGeo = new THREE.PlaneGeometry(masse.breite, masse.tiefe);
-  const uferMat = new THREE.MeshBasicMaterial({map: uferTextur, transparent: true, depthWrite: false});
-  const ufer = new THREE.Mesh(uferGeo, uferMat);
-  ufer.rotation.x = -Math.PI / 2;
-  ufer.position.y = WASSER_HOEHE + 0.01;
-  ufer.renderOrder = -2;
-  ufer.userData.keinSchatten = true;
-  scene.add(ufer);
 
   // --- Landprüfer, Bäume, Berge/Hügel/Flüsse, Schiffe, Wolken ---------------
   const landPruefer = erstelleLandPruefer(1024);
@@ -1153,16 +956,21 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   const startFrei = findeStartAufLand(landPruefer, startWelt.x, startWelt.z + 3.9);
   scene.add(avatar.gruppe);
 
+  // v5.5: Wasser ist begehbar. Auf dem Meer steht die Figur auf der Wasserfläche,
+  // auf dem Land auf der Plattform (Y = 0).
+  const WASSER_STAND_Y = WASSER_HOEHE + 0.05;
+  const standHoeheFuer = (x: number, z: number): number => (landPruefer(x, z) ? 0 : WASSER_STAND_Y);
+  let standHoehe = standHoeheFuer(startFrei.x, startFrei.z);
+
   // --- Rapier-Charakter-Controller ------------------------------------------
   const physik = new CharakterPhysik({
     hindernisse: reliefPhysik,
-    istErlaubt: (x, z) => landPruefer(x, z),
     start: {x: startFrei.x, y: 0, z: startFrei.z},
   });
 
   // Weicher Kontaktkreis unter den Füßen (dunkler Kern, weicher Rand) plus gerichteter Schatten.
   const kontaktTextur = erstelleKontaktTextur();
-  const kontaktGeo = new THREE.CircleGeometry(0.62, 24);
+  const kontaktGeo = new THREE.CircleGeometry(0.85, 24);
   kontaktGeo.rotateX(-Math.PI / 2);
   const kontaktMat = new THREE.MeshBasicMaterial({map: kontaktTextur, transparent: true, depthWrite: false, opacity: 0.9});
   const kontaktKreis = new THREE.Mesh(kontaktGeo, kontaktMat);
@@ -1218,7 +1026,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   let ansichtKarte = false;
   const zielFuerKamera = (): Vektor3 => {
     const p = physik.position();
-    return kameraZiel({x: p.x, y: p.y, z: p.z}, kameraZustand);
+    return kameraZiel({x: p.x, y: p.y + standHoehe, z: p.z}, kameraZustand);
   };
   // Figur schaut anfangs dorthin, wohin die Kamera blickt.
   avatar.setzeBlick(Math.atan2(-Math.sin(kameraZustand.yaw), -Math.cos(kameraZustand.yaw)));
@@ -1276,10 +1084,10 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   // --- Hilfsfunktionen für außen -------------------------------------------
   const setzeFigurPosition = (): void => {
     const p = physik.position();
-    avatar.gruppe.position.set(p.x, p.y, p.z);
-    // Kontaktkreis bleibt auf der Plattform (Y = 0) und wird beim Springen kleiner und blasser.
+    avatar.gruppe.position.set(p.x, p.y + standHoehe, p.z);
+    // Kontaktkreis bleibt auf dem Boden (Land oder Wasser) und wird beim Springen kleiner und blasser.
     const hoehe = Math.max(0, p.y);
-    kontaktKreis.position.set(p.x, 0.02, p.z);
+    kontaktKreis.position.set(p.x, standHoehe + 0.025, p.z);
     const skala = Math.max(0.45, 1 - hoehe * 0.35);
     kontaktKreis.scale.set(skala, 1, skala);
     kontaktMat.opacity = Math.max(0.25, 0.9 - hoehe * 0.4);
@@ -1315,11 +1123,9 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
     letzteZeit = jetzt;
     zeit += dt;
 
-    // v5.0: Meer und Binnenwasser sanft weiterziehen (nur Textur-Offsets, kein neues Netz).
-    wasserTextur.offset.x = (wasserTextur.offset.x + dt * 0.02) % 1;
-    wasserTextur.offset.y = (wasserTextur.offset.y + dt * 0.012) % 1;
-    wellenTextur.offset.x = (wellenTextur.offset.x - dt * 0.028) % 1;
-    wellenTextur.offset.y = (wellenTextur.offset.y + dt * 0.017) % 1;
+    // Meer und Binnenwasser sanft weiterziehen (nur Textur-Offsets, kein neues Netz).
+    wasserTextur.offset.x = (wasserTextur.offset.x + dt * 0.015) % 1;
+    wasserTextur.offset.y = (wasserTextur.offset.y + dt * 0.009) % 1;
     gewaesserTextur.offset.x = (gewaesserTextur.offset.x + dt * 0.055) % 1;
     gewaesserTextur.offset.y = (gewaesserTextur.offset.y + dt * 0.03) % 1;
 
@@ -1374,6 +1180,8 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
     const eingabeWert: EingabeVektor = eingabe.liesBewegung();
     const springen = eingabe.willSpringen();
     const schritt = physik.schritt(eingabeWert, kameraZustand.yaw, dt, springen);
+    // Sanft auf die Wasserfläche absinken bzw. aufs Land steigen (v5.5).
+    standHoehe += (standHoeheFuer(schritt.x, schritt.z) - standHoehe) * Math.min(1, dt * 14);
     setzeFigurPosition();
 
     // Figur: Lauf-Animation und Blickrichtung (dreht mit 10 rad/s).
@@ -1438,9 +1246,6 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       physik.entferne();
       for (const g of plattformGeos) g.dispose();
       for (const m of plattformMaterialien) m.dispose();
-      kachelTextur?.dispose();
-      brettTextur?.dispose();
-      detailTextur.dispose();
       landnamen?.entsorgen();
       gewaesser.geo.dispose();
       gewaesserMat.dispose();
@@ -1460,13 +1265,8 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       kontaktMat.dispose();
       kontaktTextur.dispose();
       wasserTextur.dispose();
-      wellenTextur.dispose();
-      uferTextur.dispose();
-      uferGeo.dispose();
-      uferMat.dispose();
       wasserGeo.dispose();
       wasserMat.dispose();
-      wellenMat.dispose();
       renderer.dispose();
       renderer.domElement.remove();
       container.style.touchAction = vorherTouchAction;
@@ -1490,6 +1290,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       const begrenzt = begrenzeAufKarte(punkt.x, punkt.z, 1);
       const frei = findeStartAufLand(landPruefer, begrenzt.x, begrenzt.z);
       physik.springeZu(frei.x, 0, frei.z);
+      standHoehe = standHoeheFuer(frei.x, frei.z);
       setzeFigurPosition();
       zielGeglaettet = zielFuerKamera();
       kameraSicher = null;
@@ -1522,8 +1323,9 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       if (ansichtKarte) return 0;
       const p = physik.position();
       camera.updateMatrixWorld();
-      const unten = new THREE.Vector3(p.x, p.y, p.z).project(camera);
-      const oben = new THREE.Vector3(p.x, p.y + FIGUR_HOEHE, p.z).project(camera);
+      const basisY = p.y + standHoehe;
+      const unten = new THREE.Vector3(p.x, basisY, p.z).project(camera);
+      const oben = new THREE.Vector3(p.x, basisY + FIGUR_SICHTBAR_HOEHE, p.z).project(camera);
       return Math.abs(oben.y - unten.y) / 2;
     },
 
@@ -1544,6 +1346,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
           const zielZ = h.z + nz * (min + 0.1);
           if (landPruefer(zielX, zielZ)) {
             physik.springeZu(zielX, 0, zielZ);
+            standHoehe = standHoeheFuer(zielX, zielZ);
             setzeFigurPosition();
             zielGeglaettet = zielFuerKamera();
             kameraSicher = null;
@@ -1580,8 +1383,6 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       kontaktKreis.visible = !an;
       wolken.mesh.visible = !an;
       himmelkuppel.mesh.visible = !an;
-      detail.visible = !an;
-      wellen.visible = !an;
       eingabe.sperre(an);
       scene.fog = an ? null : himmelFog;
       if (an) {

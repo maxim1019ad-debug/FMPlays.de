@@ -9,7 +9,6 @@ import {
   SEITEN_FAKTOR,
   WASSER_HOEHE,
   bauePlattform,
-  erstelleKachelTextur,
   fussFarbe,
   kantenFarbe,
   obenFarbe,
@@ -51,7 +50,7 @@ describe('Plattformen als dicke Klötze', () => {
     expect(kante.r).toBeGreaterThan(oben.r);
   });
 
-  it('Oberseite liegt bei Y = 0, Unterkante bei -PLATTFORM_HOEHE, UV in 2-m-Kacheln', () => {
+  it('Oberseite liegt bei Y = 0, Unterkante bei -PLATTFORM_HOEHE, UV in 2-m-Schritten', () => {
     const teile = bauePlattform(quadrat);
     if (!teile) throw new Error('Plattform fehlt');
     const obenPos = teile.oben.getAttribute('position');
@@ -124,9 +123,6 @@ describe('Plattformen als dicke Klötze', () => {
     for (let i = 0; i < pos.count; i++) expect(pos.getY(i)).toBeGreaterThan(0);
   });
 
-  it('Kachel-Textur ohne DOM ist null (Browser baut sie)', () => {
-    expect(erstelleKachelTextur()).toBeNull();
-  });
 });
 
 // 0,72 ist die Seitenfarbe der weißen Testfarbe (Vertexfarbe = Graustufe).
