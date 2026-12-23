@@ -145,6 +145,11 @@ export class Eingabe {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
+    // v5.15: Kamera-Ziehen ohne Pointer-Capture: Loslassen auch ausserhalb des Spielfelds erkennen
+    // und bei verstecktem Tab alle Eingaben loesen (kein haengender Joystick, kein Weiterlaufen).
+    window.addEventListener('pointerup', this.onFensterPointerUp);
+    window.addEventListener('pointercancel', this.onFensterPointerUp);
+    document.addEventListener('visibilitychange', this.onSichtbarkeit);
   }
 
   /** Aktuelle Laufrichtung: Tastatur und Joystick zusammengefasst. */
@@ -205,6 +210,9 @@ export class Eingabe {
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
     window.removeEventListener('blur', this.onBlur);
+    window.removeEventListener('pointerup', this.onFensterPointerUp);
+    window.removeEventListener('pointercancel', this.onFensterPointerUp);
+    document.removeEventListener('visibilitychange', this.onSichtbarkeit);
     this.overlay.remove();
     this.tasten.clear();
     this.kameraPointer.clear();
@@ -259,6 +267,21 @@ export class Eingabe {
     this.tasten.clear();
     this.beendeJoystick();
     this.kameraPointer.clear();
+    this.sprungAngefordert = false;
+  };
+
+  /** v5.15: Pointer-Capture nur noch fuer Joystick und Sprungknopf, nicht fuer das Kamera-Ziehen. */
+  private onFensterPointerUp = (e: PointerEvent): void => {
+    if (e.pointerId === this.joystickPointer) this.beendeJoystick();
+    this.kameraPointer.delete(e.pointerId);
+  };
+
+  private onSichtbarkeit = (): void => {
+    if (!document.hidden) return;
+    this.tasten.clear();
+    this.beendeJoystick();
+    this.kameraPointer.clear();
+    this.sprungAngefordert = false;
   };
 
   private onPointerDown = (e: PointerEvent): void => {
@@ -280,9 +303,9 @@ export class Eingabe {
 
     if (e.pointerType === 'mouse') {
       // Maus am PC: rechte Taste zieht die Kamera wie bisher, linke Taste bleibt fürs Antippen frei.
+      // v5.15: Kein setPointerCapture und kein Pointer-Lock – der Mauszeiger bleibt, wo er ist.
       if (e.button !== 2) return;
       e.preventDefault();
-      this.fangePointer(e);
       this.kameraPointer.set(e.pointerId, {x: e.clientX, y: e.clientY});
       return;
     }
@@ -305,9 +328,8 @@ export class Eingabe {
       }
     }
 
-    // Freie Fläche rechts (oder oben): Kamera drehen.
+    // Freie Fläche rechts (oder oben): Kamera drehen (v5.15 ohne Pointer-Capture).
     e.preventDefault();
-    this.fangePointer(e);
     this.kameraPointer.set(e.pointerId, {x: e.clientX, y: e.clientY});
   };
 

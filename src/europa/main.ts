@@ -430,7 +430,7 @@ let schwierigkeit: Schwierigkeit = 'mittel';
 /** KI-Stufe je Land (kleine Anzeige im Spiel). */
 let kiAnzeigen: Record<string, KIAnzeige> = {};
 /** Aktive Zielwahl beim Truppen-Schicken (Quelle + gewählte Einheiten). */
-let truppenModus: {fromCityId: string; auswahl: UnitCount} | null = null;
+let truppenModus: {fromCityId: string; auswahl: UnitCount; gruppe?: string} | null = null;
 /** v5.14: Truppenwahl und Ziel-Hinweis im Lauf-Modus (Fliese antippen). */
 let walkTruppenKarte: HTMLDivElement | null = null;
 let walkTruppenBanner: HTMLDivElement | null = null;
@@ -438,6 +438,20 @@ let walkTruppenZielAktiv = false;
 let walkMeldungTimer: number | null = null;
 let walkMeldungAlt = '';
 let walkWasserTimer: number | null = null;
+/** v5.15: Truppen-Gruppen je Stadt (Name + Einheiten); bleiben, bis die Stadt keine Truppen mehr hat. */
+interface TruppenGruppe {
+  id: string;
+  name: string;
+  units: UnitCount;
+}
+const truppenGruppen = new Map<string, TruppenGruppe[]>();
+let truppenGruppeNr = 0;
+let walkGruppeNameDraft = '';
+function leereTruppenGruppen(): void {
+  truppenGruppen.clear();
+  truppenGruppeNr = 0;
+  walkGruppeNameDraft = '';
+}
 /** Zuletzt berechnete Ziele für die Kartmarkierung. */
 let zielCache = new Map<string, TruppenZiel>();
 /** Offenes schwebendes Panel (Diplomatie, Forschung, Bau, Armee, Aufgaben, Einstellungen, Chat, Rangliste). */
@@ -752,6 +766,7 @@ function beendeWalkTruppenModus(modusLeeren = true): void {
   if (modusLeeren) {
     truppenModus = null;
     zielCache = new Map();
+    walkGruppeNameDraft = '';
   }
 }
 
@@ -855,6 +870,7 @@ function renderWalkTruppenKarte(): void {
       const stadt = state.cities[truppenModus.fromCityId];
       if (!stadt) return;
       truppenModus.auswahl = mengeSetzen(truppenModus.auswahl, stadt, unit, (truppenModus.auswahl[unit] ?? 0) - 1);
+      truppenModus.gruppe = undefined;
       renderWalkTruppenKarte();
     });
     const wert = el('span', 'ekw-truppen-wert', `ek-walk-truppen-wert-${unit}`);
@@ -869,11 +885,109 @@ function renderWalkTruppenKarte(): void {
       const stadt = state.cities[truppenModus.fromCityId];
       if (!stadt) return;
       truppenModus.auswahl = mengeSetzen(truppenModus.auswahl, stadt, unit, (truppenModus.auswahl[unit] ?? 0) + 1);
+      truppenModus.gruppe = undefined;
       renderWalkTruppenKarte();
     });
     row.append(name, minus, wert, plus);
     liste.append(row);
   }
+
+  // v5.15: Gruppen – Truppen in benannte Gruppen aufteilen, auswaehlen und per Fliesen-Klick schicken.
+  const gruppen = truppenGruppen.get(city.id) ?? [];
+  const gruppenBox = el('div', 'ekw-gruppen', 'ek-walk-gruppen');
+  const gruppenKopf = el('div', 'ekw-gruppen-kopf');
+  const gruppenTitel = el('strong', 'ekw-gruppen-titel');
+  gruppenTitel.textContent = 'Gruppen';
+  gruppenKopf.append(gruppenTitel);
+  if (gruppen.length > 0) {
+    const anzahlPille = el('span', 'ekw-gruppen-anzahl', 'ek-walk-gruppen-anzahl');
+    anzahlPille.textContent = String(gruppen.length);
+    gruppenKopf.append(anzahlPille);
+  }
+  gruppenBox.append(gruppenKopf);
+  const gruppenListe = el('div', 'ekw-gruppen-liste', 'ek-walk-gruppen-liste');
+  if (gruppen.length === 0) {
+    const leer = el('p', 'ekw-gruppen-leer');
+    leer.textContent = 'Noch keine Gruppe. Wähle oben Truppen und erstelle daraus eine Gruppe.';
+    gruppenListe.append(leer);
+  }
+  gruppen.forEach((gruppe, index) => {
+    const aktiv = truppenModus?.gruppe === gruppe.name;
+    const btn = el('button', `ekw-gruppe${aktiv ? ' is-aktiv' : ''}`, `ek-walk-gruppe-${index}`);
+    btn.type = 'button';
+    btn.dataset.gruppe = gruppe.id;
+    btn.setAttribute('aria-pressed', aktiv ? 'true' : 'false');
+    const textBox = el('span', 'ekw-gruppe-text');
+    const nameEl = el('span', 'ekw-gruppe-name');
+    nameEl.textContent = gruppe.name;
+    const infoEl = el('span', 'ekw-gruppe-info');
+    infoEl.textContent = truppenText(gruppe.units);
+    textBox.append(nameEl, infoEl);
+    const zahlEl = el('span', 'ekw-gruppe-zahl', `ek-walk-gruppe-wert-${index}`);
+    zahlEl.textContent = String(totalUnits(gruppe.units));
+    zahlEl.setAttribute('aria-label', `${totalUnits(gruppe.units)} Einheiten`);
+    btn.append(textBox, zahlEl);
+    btn.addEventListener('click', () => {
+      if (!truppenModus || !state) return;
+      const stadt = state.cities[truppenModus.fromCityId];
+      if (!stadt) return;
+      const neu: UnitCount = {};
+      for (const unit of UNIT_TYPES) {
+        const wunsch = gruppe.units[unit] ?? 0;
+        if (wunsch <= 0) continue;
+        const vorhanden = stadt.units[unit] ?? 0;
+        const anzahl = Math.min(wunsch, vorhanden);
+        if (anzahl > 0) neu[unit] = anzahl;
+      }
+      truppenModus.auswahl = neu;
+      truppenModus.gruppe = gruppe.name;
+      tonSpielen('klick');
+      renderWalkTruppenKarte();
+    });
+    gruppenListe.append(btn);
+  });
+  const gruppeNeu = el('div', 'ekw-gruppe-neu');
+  const gruppeInput = document.createElement('input');
+  gruppeInput.className = 'ekw-gruppe-name-input';
+  gruppeInput.type = 'text';
+  gruppeInput.maxLength = 18;
+  gruppeInput.placeholder = `Gruppe ${gruppen.length + 1}`;
+  gruppeInput.value = walkGruppeNameDraft;
+  gruppeInput.setAttribute('aria-label', 'Name der Gruppe');
+  gruppeInput.dataset.testid = 'ek-walk-gruppe-name';
+  gruppeInput.addEventListener('input', () => {
+    walkGruppeNameDraft = gruppeInput.value;
+  });
+  const gruppeSpeichern = el('button', 'ekw-gruppe-speichern', 'ek-walk-gruppe-speichern');
+  gruppeSpeichern.type = 'button';
+  gruppeSpeichern.textContent = 'Gruppe erstellen';
+  gruppeSpeichern.disabled = totalUnits(truppenModus.auswahl) <= 0;
+  gruppeSpeichern.addEventListener('click', () => {
+    if (!truppenModus || !state) return;
+    const stadt = state.cities[truppenModus.fromCityId];
+    if (!stadt) return;
+    const units: UnitCount = {};
+    for (const unit of UNIT_TYPES) {
+      const anzahl = Math.min(truppenModus.auswahl[unit] ?? 0, stadt.units[unit] ?? 0);
+      if (anzahl > 0) units[unit] = anzahl;
+    }
+    if (totalUnits(units) <= 0) {
+      tonSpielen('fehler');
+      return;
+    }
+    const liste = truppenGruppen.get(stadt.id) ?? [];
+    const name = (walkGruppeNameDraft.trim() || `Gruppe ${liste.length + 1}`).slice(0, 20);
+    const neu: TruppenGruppe = {id: `g${++truppenGruppeNr}`, name, units};
+    liste.push(neu);
+    truppenGruppen.set(stadt.id, liste);
+    truppenModus.gruppe = name;
+    truppenModus.auswahl = {...units};
+    walkGruppeNameDraft = '';
+    tonSpielen('klick');
+    renderWalkTruppenKarte();
+  });
+  gruppeNeu.append(gruppeInput, gruppeSpeichern);
+  gruppenBox.append(gruppenListe, gruppeNeu);
 
   const aktionen = el('div', 'ekw-truppen-aktionen');
   const alle = el('button', 'ekw-truppen-neben', 'ek-walk-truppen-all');
@@ -886,6 +1000,7 @@ function renderWalkTruppenKarte(): void {
     let neu: UnitCount = {};
     for (const eintrag of vorhandeneEinheiten(stadt)) neu = mengeSetzen(neu, stadt, eintrag.unit, eintrag.anzahl);
     truppenModus.auswahl = neu;
+    truppenModus.gruppe = undefined;
     renderWalkTruppenKarte();
   });
   const weiter = el('button', 'ekw-truppen-haupt', 'ek-walk-truppen-ok');
@@ -897,7 +1012,7 @@ function renderWalkTruppenKarte(): void {
 
   const hinweis = el('p', 'ekw-truppen-hinweis');
   hinweis.textContent = 'Einheit wählen, dann eine Fliese auf der Karte antippen: grün = eigenes Land, rot = Feind.';
-  karte.append(kopf, liste, aktionen, hinweis);
+  karte.append(kopf, liste, gruppenBox, aktionen, hinweis);
 }
 
 /** Öffnet die Truppenwahl für eine eigene Stadt (aus dem kleinen Stadtpanel). */
@@ -908,6 +1023,7 @@ function oeffneWalkTruppenWahl(cityId: string): void {
   walkStadtPanel?.verstecke();
   landAktion && schliesseLandAktion();
   // Standard: alle vorhandenen Truppen sind gewählt; Max kann die Art noch ändern.
+  walkGruppeNameDraft = '';
   let auswahl: UnitCount = {};
   for (const eintrag of vorhandeneEinheiten(city)) auswahl = mengeSetzen(auswahl, city, eintrag.unit, eintrag.anzahl);
   truppenModus = {fromCityId: cityId, auswahl};
@@ -956,7 +1072,7 @@ function starteWalkTruppenZiel(): void {
     walkHost.appendChild(walkTruppenBanner);
   }
   const text = walkTruppenBanner.querySelector<HTMLElement>('.ekw-truppen-banner-text');
-  if (text) text.textContent = `${truppenText(truppenModus.auswahl)} · Fliese antippen (grün = eigen, rot = Feind)`;
+  if (text) text.textContent = `${truppenModus.gruppe ? `${truppenModus.gruppe} · ` : ''}${truppenText(truppenModus.auswahl)} · Fliese antippen (grün = eigen, rot = Feind)`;
   syncWalkUi();
   walkHud?.setzeOffen(false);
 }
@@ -1767,6 +1883,7 @@ function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
     // v5.14: Aktive Truppen-Zielwahl: Klick schickt die Truppen genau auf die Fliese darunter.
     if (zielModusAktiv() && truppenModus && state) {
       const modus = truppenModus;
+      const gruppeName = modus.gruppe;
       const f = walkFlieseUnter(laufwelt, lx, ly, rect.width, rect.height, s.touch);
       if (!f) {
         tonSpielen('fehler');
@@ -1778,7 +1895,7 @@ function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
         beendeWalkTruppenModus(false);
         laufwelt.zeigeFlieseMarkierung(f.x, f.z, f.art, 1.1);
         syncWalkUi();
-        zeigeWalkMeldung(res.text, 3000);
+        zeigeWalkMeldung(gruppeName ? `${gruppeName}: ${res.text}` : res.text, 3000);
       } else {
         laufwelt.zeigeFlieseMarkierung(f.x, f.z, f.art, 1.4);
         if (walkTruppenBanner) setzeWalkTruppenHinweis(res.text);
@@ -2252,8 +2369,13 @@ async function enterWalk(): Promise<void> {
         karte: Boolean(walkTruppenKarte),
         banner: Boolean(walkTruppenBanner),
         ziel: walkTruppenZielAktiv,
-        modus: truppenModus ? {from: truppenModus.fromCityId, units: {...truppenModus.auswahl}} : null,
+        modus: truppenModus ? {from: truppenModus.fromCityId, units: {...truppenModus.auswahl}, gruppe: truppenModus.gruppe ?? null} : null,
+        gruppen: truppenModus
+          ? (truppenGruppen.get(truppenModus.fromCityId) ?? []).map((g) => ({id: g.id, name: g.name, anzahl: totalUnits(g.units), units: {...g.units}}))
+          : [],
       }),
+      figurLage: () => laufwelt.figurLage(),
+      marschZahlen: () => walkSession?.bewegungen.zahlen() ?? [],
       schulter: (an?: boolean) => {
         if (typeof an === 'boolean') laufwelt.setzeSchulter(an);
         return laufwelt.schulterAktiv();
@@ -2388,6 +2510,7 @@ function showStartScreen(): void {
   truppenModus = null;
   zielCache = new Map();
   selectedCityId = null;
+  leereTruppenGruppen();
   paused = false;
   resultOverlay.hidden = true;
   letztesSpielende = null;
@@ -2425,6 +2548,7 @@ function startNewGame(countryId: string): void {
   truppenModus = null;
   zielCache = new Map();
   selectedCityId = null;
+  leereTruppenGruppen();
   tutorial = starteTutorial(state, humanNationId);
   persistState();
   enterGame();
@@ -2452,6 +2576,7 @@ function continueGame(): void {
   truppenModus = null;
   zielCache = new Map();
   selectedCityId = null;
+  leereTruppenGruppen();
   enterGame();
 }
 

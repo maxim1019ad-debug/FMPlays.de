@@ -126,6 +126,8 @@ export interface Laufwelt {
   versteckeFlieseMarkierung(): void;
   /** v5.14: Anteil des Meeres im Blick (0..1) für das Wassergeräusch. */
   meerImBlick(): number;
+  /** v5.15: Lage der Figur (Fuesse, Bodenhoehe, Land/Wasser) fuer Pruefung und Doku. */
+  figurLage(): {x: number; y: number; z: number; standHoehe: number; aufLand: boolean; wasserY: number};
 }
 
 export interface LichtLage {
@@ -1061,6 +1063,8 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   // --- Rapier-Charakter-Controller ------------------------------------------
   const physik = new CharakterPhysik({
     hindernisse: reliefPhysik,
+    // v5.15: Die Figur bleibt auf dem Land (Kueste = Wand) und laeuft nicht ins Wasser.
+    istErlaubt: (x, z) => landPruefer(x, z),
     start: {x: startFrei.x, y: 0, z: startFrei.z},
   });
 
@@ -1513,6 +1517,11 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
     versteckeFlieseMarkierung(): void {
       fliesenMarkierung.visible = false;
       markierungBis = 0;
+    },
+
+    figurLage(): {x: number; y: number; z: number; standHoehe: number; aufLand: boolean; wasserY: number} {
+      const p = physik.position();
+      return {x: p.x, y: p.y, z: p.z, standHoehe, aufLand: landPruefer(p.x, p.z), wasserY: WASSER_HOEHE - 0.08};
     },
 
     meerImBlick(): number {

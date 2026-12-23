@@ -6760,3 +6760,177 @@ body {
     padding: 6px 6px 6px 12px;
   }
 }
+
+
+/* ==========================================================================
+   v5.15: Truppen-Gruppen in der Truppenwahl (Klötzchen-Look, Handy-freundlich)
+   ========================================================================== */
+.ekw-gruppen {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(31, 77, 54, 0.14);
+}
+
+.ekw-gruppen-kopf {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.ekw-gruppen-titel {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #173d2b;
+}
+
+.ekw-gruppen-anzahl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: #1f4d36;
+  color: #fff8e8;
+  font-size: 11.5px;
+  font-weight: 800;
+}
+
+.ekw-gruppen-liste {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ekw-gruppen-leer {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #4c5f52;
+}
+
+.ekw-gruppe {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 48px;
+  padding: 6px 8px 6px 10px;
+  border-radius: 12px;
+  border: 1.5px solid rgba(31, 77, 54, 0.22);
+  background: #fffdf7;
+  color: #21352b;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ekw-gruppe.is-aktiv {
+  border-color: #c79a3b;
+  background: linear-gradient(180deg, #fff8e6 0%, #f6e8c6 100%);
+  box-shadow: 0 0 0 2px rgba(199, 154, 59, 0.22);
+}
+
+.ekw-gruppe-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.ekw-gruppe-name {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: #173d2b;
+  overflow-wrap: anywhere;
+}
+
+.ekw-gruppe-info {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #4c5f52;
+  overflow-wrap: anywhere;
+}
+
+.ekw-gruppe-zahl {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 38px;
+  height: 34px;
+  padding: 0 9px;
+  border-radius: 10px;
+  border: 1.5px solid #8a6a24;
+  background: #173d2b;
+  color: #fff8e8;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.ekw-gruppe.is-aktiv .ekw-gruppe-zahl {
+  background: #2c6a49;
+}
+
+.ekw-gruppe-neu {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px;
+}
+
+.ekw-gruppe-name-input {
+  min-width: 0;
+  min-height: 46px;
+  height: 46px;
+  padding: 0 10px;
+  border-radius: 11px;
+  border: 1.5px solid #d9cbb0;
+  background: #fffdf7;
+  color: #21352b;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.ekw-gruppe-name-input::placeholder {
+  color: #8b968a;
+}
+
+.ekw-gruppe-speichern {
+  min-height: 46px;
+  padding: 0 12px;
+  border-radius: 11px;
+  border: 1.5px solid #8a6a24;
+  background: linear-gradient(180deg, #f0d391 0%, #dfb96a 100%);
+  color: #173d2b;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 800;
+  white-space: nowrap;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.ekw-gruppe-speichern:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+@media (max-width: 480px) {
+  .ekw-gruppe-neu {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .ekw-gruppe-speichern {
+    padding: 0 10px;
+    font-size: 12px;
+  }
+}

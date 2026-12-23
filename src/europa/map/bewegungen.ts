@@ -22,6 +22,8 @@ export interface BewegungsStrecke {
   gestrichelt: boolean;
   /** Zurueckgelegter Anteil 0..1 aus den Resttagen (Stand am Spieltag). */
   fortschritt: number;
+  /** v5.15: Gesamtzahl der unterwegs befindlichen Einheiten (fuer das Anzahl-Schild). */
+  anzahl: number;
   /** Verbleibende Spieltage und gesamte Fahrtdauer (v4.2: fuer die stetige Bewegung). */
   resttage: number;
   gesamtTage: number;
@@ -52,6 +54,7 @@ export function baueBewegungsStrecken(
       punkt: {lon: von.lon + (nach.lon - von.lon) * f, lat: von.lat + (nach.lat - von.lat) * f},
       gestrichelt: e.resttage > 1,
       fortschritt: f,
+      anzahl: Math.max(0, Math.round(e.anzahl)),
       resttage: e.resttage,
       gesamtTage: e.gesamtTage,
       startTag: e.startTag,

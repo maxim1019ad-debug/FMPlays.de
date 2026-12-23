@@ -1,7 +1,8 @@
-// 3D-Ebene fuer laufende Truppenbewegungen (v4.2): je Bewegung marschiert eine kleine
+// 3D-Ebene fuer laufende Truppenbewegungen (v5.15): je Bewegung marschiert eine kleine
 // Figurengruppe (2 x 2) stetig auf der Linie. Resttage aus game/bewegungen.ts bleiben die
 // Wahrheit; die Position wird je Bild aus Resttagen und Tagesanteil (ein Tag = 20 s) gerechnet.
 // Figuren mit hellem Rand; ab FIGUR_LOD_NAH_M (40 m) nur noch ein billiges Farbklecks-Band.
+// v5.15: Ueber jeder laufenden Gruppe schwebt ein gut lesbares Klotz-Schild mit der Anzahl.
 // Alles in InstancedMeshes (ein Zeichnenaufruf je Typ), hoechstens 60 Bewegungen.
 import * as THREE from 'three';
 import type {BewegungEintrag} from '../game/bewegungen';
@@ -24,6 +25,19 @@ export const MAX_BEWEGUNGEN_3D = 60;
 /** Groesse des Farbklecks-Bands einer marschierenden Gruppe (Meter: Breite, Tiefe). */
 export const BEWEGUNG_KLECKS_BREITE = 0.5;
 export const BEWEGUNG_KLECKS_TIEFE = 0.34;
+/** Klotz-Schild mit der Truppenzahl: Groesse in Metern und Hoehe ueber dem Boden. */
+export const BEWEGUNG_ZAHL_BREITE = 2.0;
+export const BEWEGUNG_ZAHL_HOEHE = 1.0;
+export const BEWEGUNG_ZAHL_Y = 0.66;
+
+export interface BewegungsZahl {
+  id: string;
+  anzahl: number;
+  x: number;
+  y: number;
+  z: number;
+  sichtbar: boolean;
+}
 
 export interface BewegungsEbene {
   gruppe: THREE.Group;
@@ -33,6 +47,8 @@ export interface BewegungsEbene {
   anzahl(): number;
   /** Anzahl der Figuren, die gerade auf dem Brett marschieren (0 = alle als Farbklecks). */
   figuren(): number;
+  /** v5.15: Anzahl-Schilder ueber den laufenden Trupps (fuer Anzeige und Browser-Test). */
+  zahlen(): BewegungsZahl[];
   entsorge(): void;
 }
 
@@ -43,6 +59,59 @@ export function waehleBewegungen(eintraege: readonly BewegungEintrag[], max = MA
     return a.id.localeCompare(b.id);
   });
   return sortiert.slice(0, Math.max(0, max));
+}
+
+/** Rundes Rechteck im Klotz-Stil (dick, leicht abgeschraegt). */
+function klotzRechteck(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, r: number): void {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.lineTo(x + w, y + r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.lineTo(x + w - r, y + h);
+  ctx.lineTo(x + r, y + h);
+  ctx.lineTo(x, y + h - r);
+  ctx.lineTo(x, y + r);
+  ctx.closePath();
+}
+
+/** Malt die Zahl als Klotz-Schild (dunkles Tannengruen, heller Rand, goldene Innenlinie). */
+function erstelleZahlTextur(anzahl: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 256, 128);
+    // Weicher Schatten, damit die Zahl auch auf hellem Grund und ueber Schnee/Strand lesbar bleibt.
+    ctx.fillStyle = 'rgba(12, 24, 16, 0.3)';
+    klotzRechteck(ctx, 14, 18, 230, 102, 24);
+    ctx.fill();
+    // Schild
+    klotzRechteck(ctx, 8, 8, 240, 104, 22);
+    ctx.fillStyle = '#173d2b';
+    ctx.fill();
+    ctx.lineWidth = 10;
+    ctx.strokeStyle = '#f7efdd';
+    ctx.stroke();
+    klotzRechteck(ctx, 18, 18, 220, 84, 14);
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#e2c178';
+    ctx.stroke();
+    const text = String(anzahl);
+    const groesse = text.length >= 5 ? 46 : text.length === 4 ? 56 : text.length === 3 ? 66 : 78;
+    ctx.font = `800 ${groesse}px "Plus Jakarta Sans", "Segoe UI", system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#fff8e8';
+    ctx.fillText(text, 128, 62);
+  }
+  const textur = new THREE.CanvasTexture(canvas);
+  textur.colorSpace = THREE.SRGBColorSpace;
+  textur.minFilter = THREE.LinearFilter;
+  textur.magFilter = THREE.LinearFilter;
+  textur.generateMipmaps = false;
+  return textur;
 }
 
 export function erstelleBewegungsEbene(opt: {kamera?: THREE.Camera; tagesAnteil?: () => number} = {}): BewegungsEbene {
@@ -85,11 +154,48 @@ export function erstelleBewegungsEbene(opt: {kamera?: THREE.Camera; tagesAnteil?
   let bild = 0;
   let aktiv = true;
 
+  // v5.15: Anzahl-Schilder (Sprites drehen sich automatisch zur Kamera).
+  const zahlTexturen = new Map<number, THREE.CanvasTexture>();
+  const zahlSprites: {sprite: THREE.Sprite; material: THREE.SpriteMaterial; anzahl: number}[] = [];
+  let zahlAnzeigen: BewegungsZahl[] = [];
+  const holeZahlTextur = (anzahl: number): THREE.CanvasTexture => {
+    let textur = zahlTexturen.get(anzahl);
+    if (!textur) {
+      textur = erstelleZahlTextur(anzahl);
+      zahlTexturen.set(anzahl, textur);
+    }
+    return textur;
+  };
+  const holeZahlSprite = (index: number): {sprite: THREE.Sprite; material: THREE.SpriteMaterial; anzahl: number} => {
+    let eintrag = zahlSprites[index];
+    if (!eintrag) {
+      const zahlMaterial = new THREE.SpriteMaterial({
+        map: holeZahlTextur(0),
+        transparent: true,
+        depthTest: false,
+        depthWrite: false,
+        sizeAttenuation: true,
+      });
+      zahlMaterial.toneMapped = false;
+      const sprite = new THREE.Sprite(zahlMaterial);
+      sprite.name = 'bewegungsZahl';
+      sprite.renderOrder = 8;
+      sprite.scale.set(BEWEGUNG_ZAHL_BREITE, BEWEGUNG_ZAHL_HOEHE, 1);
+      sprite.visible = false;
+      gruppe.add(sprite);
+      eintrag = {sprite, material: zahlMaterial, anzahl: -1};
+      zahlSprites[index] = eintrag;
+    }
+    return eintrag;
+  };
+
   /** Setzt alle Gruppen auf den Stand zum Tagesanteil (0 = Tag beginnt, 1 = Tag ist um). */
   const schreibe = (anteil: number): void => {
     let fi = 0;
     let ki = 0;
+    let zi = 0;
     const kamera = opt.kamera?.position;
+    zahlAnzeigen = [];
     for (const strecke of strecken) {
       const f = bewegungsFortschritt(strecke.resttage, strecke.gesamtTage, anteil);
       const lon = strecke.von.lon + (strecke.nach.lon - strecke.von.lon) * f;
@@ -97,6 +203,20 @@ export function erstelleBewegungsEbene(opt: {kamera?: THREE.Camera; tagesAnteil?
       const p = lonLatZuWelt(lon, lat);
       if (!Number.isFinite(p.x) || !Number.isFinite(p.z)) continue;
       farbe.set(figurenFarbe(strecke.farbe));
+      // v5.15: Anzahl-Schild ueber dem Trupp (auch beim Farbklecks in der Ferne).
+      if (strecke.anzahl > 0) {
+        const zahl = holeZahlSprite(zi);
+        if (zahl.anzahl !== strecke.anzahl) {
+          zahl.anzahl = strecke.anzahl;
+          zahl.material.map = holeZahlTextur(strecke.anzahl);
+          zahl.material.needsUpdate = true;
+        }
+        const zahlY = FIGUR_BODEN_Y + BEWEGUNG_ZAHL_Y;
+        zahl.sprite.position.set(p.x, zahlY, p.z);
+        zahl.sprite.visible = true;
+        zahlAnzeigen.push({id: strecke.id, anzahl: strecke.anzahl, x: p.x, y: zahlY, z: p.z, sichtbar: true});
+        zi += 1;
+      }
       const abstand = kamera ? Math.hypot(p.x - kamera.x, p.z - kamera.z) : 0;
       if (abstand > FIGUR_LOD_NAH_M) {
         // Weit weg: nur ein flaches Farbklecks-Band (2 Dreiecke).
@@ -121,6 +241,7 @@ export function erstelleBewegungsEbene(opt: {kamera?: THREE.Camera; tagesAnteil?
         fi += 1;
       }
     }
+    for (let i = zi; i < zahlSprites.length; i++) zahlSprites[i].sprite.visible = false;
     figurAnzahl = fi;
     klecksAnzahl = ki;
     mesh.count = fi;
@@ -172,9 +293,19 @@ export function erstelleBewegungsEbene(opt: {kamera?: THREE.Camera; tagesAnteil?
     figuren(): number {
       return figurAnzahl;
     },
+    zahlen(): BewegungsZahl[] {
+      return zahlAnzeigen.map((z) => ({...z}));
+    },
     entsorge(): void {
       aktiv = false;
       cancelAnimationFrame(bild);
+      for (const eintrag of zahlSprites) {
+        gruppe.remove(eintrag.sprite);
+        eintrag.material.dispose();
+      }
+      for (const textur of zahlTexturen.values()) textur.dispose();
+      zahlTexturen.clear();
+      zahlSprites.length = 0;
       geometrie.dispose();
       klecksGeo.dispose();
       material.dispose();
