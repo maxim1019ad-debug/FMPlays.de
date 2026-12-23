@@ -867,7 +867,9 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   });
   const wasser = new THREE.Mesh(wasserGeo, wasserMat);
   wasser.rotation.x = -Math.PI / 2;
-  wasser.position.y = WASSER_HOEHE;
+  // v5.11: 3 cm unter der Landesfläche (y = 0), damit das Meer beim steileren Blick von oben
+  // niemals vor dem Land im Tiefenpuffer gewinnt. Für das Auge beginnt das Meer direkt am Land.
+  wasser.position.y = WASSER_HOEHE - 0.03;
   wasser.renderOrder = -4;
   wasser.userData.keinSchatten = true;
   scene.add(wasser);

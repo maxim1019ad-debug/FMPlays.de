@@ -265,6 +265,8 @@ export function erstelleStaedte3d(daten: {
   kartenZoom?: () => number;
   /** Größe des Containers in CSS-Pixeln (für die Schilder). */
   groesse?: () => {w: number; h: number};
+  /** v5.11: Liegt ein Punkt auf Land? Truppenplatten im Wasser werden weggelassen. */
+  istLand?: (x: number, z: number) => boolean;
 }): Staedte3d {
   const gruppe = new THREE.Group();
   gruppe.name = 'staedte3d';
@@ -500,6 +502,14 @@ export function erstelleStaedte3d(daten: {
       platten.receiveShadow = true;
       for (let i = 0; i < ortsLayout.platten.length; i++) {
         const p = ortsLayout.platten[i];
+        // v5.11: Platten, die ganz oder teilweise im Wasser liegen, werden unsichtbar gemacht.
+        const imWasser = daten.istLand && (!daten.istLand(p.x, p.z) || !daten.istLand(p.x + p.w / 2, p.z + p.d / 2) || !daten.istLand(p.x - p.w / 2, p.z - p.d / 2) || !daten.istLand(p.x, p.z - p.d / 2));
+        if (imWasser) {
+          matrixSetzen(matrix, p.x, -50, p.z, 0.001, 0.001, 0.001);
+          raender.setMatrixAt(i, matrix);
+          platten.setMatrixAt(i, matrix);
+          continue;
+        }
         matrixSetzen(matrix, p.x, 0.015, p.z, p.w + 0.12, 0.06, p.d + 0.12);
         raender.setMatrixAt(i, matrix);
         matrixSetzen(matrix, p.x, 0.07, p.z, p.w, 0.1, p.d);

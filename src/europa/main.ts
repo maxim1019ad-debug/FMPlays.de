@@ -124,6 +124,7 @@ import type {TonArt} from './audio/toene';
 import {LAND_TREFFER_RADIUS_MAUS, LAND_TREFFER_RADIUS_TOUCH} from './world/landtreffer';
 import {lonLatZuWelt, type StadtAnzeige} from './world/staedteMathe';
 import {erstelleStaedte3d, type Staedte3d} from './world/staedte3d';
+import {erstelleLandPruefer as erstelleWalkLandPruefer} from './world/welt';
 import {starteMehrspielerUi} from './mp/ui/index.ts';
 import {
   MAX_AKTIVE_EREIGNISSE,
@@ -1842,6 +1843,8 @@ async function enterWalk(): Promise<void> {
         const r = walkHost.getBoundingClientRect();
         return {w: Math.max(1, r.width), h: Math.max(1, r.height)};
       },
+      // v5.11: Truppenplatten nur auf Land (keine hellen Rechtecke im Meer).
+      istLand: erstelleWalkLandPruefer(768),
     });
     // v4.2: stetige Bewegung (Spieluhr) und LOD ueber die Kamera (ab 40 m nur Farbklecks-Band).
     spielUhrAnschliessen();

@@ -14,8 +14,8 @@ export const KAMERA_MIN_ABSTAND = 3.2;
 export const KAMERA_MAX_ABSTAND = 12;
 /** Blickziel über den Füßen (m, v5.5: Mitte der größeren Figur). */
 export const KAMERA_ZIEL_HOEHE = 1.6;
-/** Standard-Neigung: Blick leicht nach unten (Grad, v5.7: 20°, Horizont bei rund 39 % von oben). */
-export const KAMERA_START_NEIGUNG_GRAD = 20;
+/** v5.11: Blick 29° nach unten – zusammen mit dem Bildversatz liegt der Horizont bei rund einem Drittel von oben. */
+export const KAMERA_START_NEIGUNG_GRAD = 29;
 export const KAMERA_START_NEIGUNG = (KAMERA_START_NEIGUNG_GRAD * Math.PI) / 180;
 /** Grenzen der Neigung (Grad von oben; negativ = Kamera blickt leicht nach oben). */
 export const KAMERA_MIN_NEIGUNG = (-10 * Math.PI) / 180;
@@ -34,12 +34,12 @@ export const SCHULTER_RECHTS = 0.5;
 export const SCHULTER_HOCH = 0.35;
 /** v5.7: Start-Blickrichtung (Grad): von Deutschland aus nach Nordwesten, damit Hamburg, Kiel,
  * Magdeburg, Hannover, Bremen, Lübeck und Rostock zusammen im Blick liegen. */
-export const KAMERA_START_YAW_GRAD = 60;
+export const KAMERA_START_YAW_GRAD = 68;
 export const KAMERA_START_YAW = (KAMERA_START_YAW_GRAD * Math.PI) / 180;
-/** v5.7: Anteil am Bild, um den die Figur nach links rückt (linkes unteres Drittel, Bildmitte frei). */
-export const KAMERA_BILD_RECHTS_ANTEIL = 0.24;
-/** v5.7: Anteil am Bild, um den die Figur nach unten rückt. */
-export const KAMERA_BILD_HOCH_ANTEIL = 0.15;
+/** v5.11: Anteil am Bild, um den die Figur nach links rückt (klein unten links, Karte und Name frei). */
+export const KAMERA_BILD_RECHTS_ANTEIL = 0.32;
+/** v5.11: Anteil am Bild, um den die Figur nach unten rückt. */
+export const KAMERA_BILD_HOCH_ANTEIL = 0.24;
 
 /**
  * v5.6: Pixel-Versatz für camera.setViewOffset: Die Figur steht 25 % links und 10 % unter

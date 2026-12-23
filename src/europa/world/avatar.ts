@@ -12,8 +12,8 @@ const JACKE_FARBE = '#23262e';
 const HOSE_FARBE = '#1c2233';
 const SCHUH_FARBE = '#11141a';
 const STREIFEN_FARBE = '#f4f6f9';
-/** Sichtbare Größe der Figur: 2,3 m × 1,5 = 3,45 m (v4.0: klar größer als die Kapsel). */
-export const FIGUR_MASSSTAB = 1.5;
+/** v5.11: Figur kleiner (etwa 20 bis 25 % der Bildhöhe), damit die Karte viel Platz hat. 2,3 m × 1,1 = 2,53 m. */
+export const FIGUR_MASSSTAB = 1.1;
 /** Sichtbare Höhe der Figur in Metern (für Bildanteil und Kamera). */
 export const FIGUR_SICHTBAR_HOEHE = 2.3 * FIGUR_MASSSTAB;
 

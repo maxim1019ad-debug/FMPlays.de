@@ -120,7 +120,7 @@ export function waehleSichtbareLabels(
     let o = 0;
     let u = 0;
     let passt = false;
-    const schritt = k.hoehe + 3;
+    const schritt = k.hoehe + 8;
     const versuche = versatz ? [0, -schritt] : [0];
     for (const versuch of versuche) {
       o = k.y + versuch - k.hoehe / 2;
