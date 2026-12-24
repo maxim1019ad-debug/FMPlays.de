@@ -1,0 +1,37 @@
+appId: de.fmplays.desktop
+productName: FMPlays
+copyright: FMPlays.de
+directories:
+  output: desktop-out
+  buildResources: desktop/build
+files:
+  - desktop/main.cjs
+  - desktop/server.cjs
+  - desktop/icon.png
+  - package.json
+  - "!node_modules/**"
+extraResources:
+  - from: dist
+    to: portal
+    filter:
+      - "**/*"
+      - "!downloads/**"
+asar: true
+win:
+  icon: desktop/build/icon.png
+  artifactName: fmplays-pc.${ext}
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: zip
+      arch:
+        - x64
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: FMPlays
+  artifactName: fmplays-setup.exe

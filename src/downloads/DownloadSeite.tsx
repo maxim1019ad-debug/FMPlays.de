@@ -1,5 +1,7 @@
+import { useEffect, useState } from 'react';
 import { Download, Gamepad2, MonitorDown, Play, Snowflake } from 'lucide-react';
 import groessen from '../data/downloadGroessen.json';
+import desktopPakete from '../data/desktopPakete.json';
 import { gelisteteDownloads } from '../data/games';
 
 interface Groesse {
@@ -8,9 +10,31 @@ interface Groesse {
 }
 
 const GROESSEN = groessen as unknown as Record<string, Groesse>;
+const PC_PAKETE = desktopPakete as unknown as Record<'installer' | 'portable', Groesse & {file: string}>;
 
 export function DownloadSeite() {
   const spiele = gelisteteDownloads(import.meta.env as unknown as Record<string, string | undefined>);
+  const pcDateien = [PC_PAKETE.installer?.file, PC_PAKETE.portable?.file].filter((f): f is string => Boolean(f));
+  const [pcDa, setpcDa] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    let aktiv = true;
+    for (const datei of pcDateien) {
+      fetch(`/downloads/${datei}`, {method: 'HEAD'})
+        .then((r) => {
+          if (aktiv) setpcDa((alt) => ({...alt, [datei]: r.ok}));
+        })
+        .catch(() => {});
+    }
+    return () => {
+      aktiv = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const installerDa = Boolean(PC_PAKETE.installer && pcDa[PC_PAKETE.installer.file]);
+  const portableDa = Boolean(PC_PAKETE.portable && pcDa[PC_PAKETE.portable.file]);
+  const pcHaupt = installerDa ? PC_PAKETE.installer : portableDa ? PC_PAKETE.portable : null;
 
   return (
     <div className="min-h-screen bg-[#08101c] text-white">
@@ -95,6 +119,59 @@ export function DownloadSeite() {
             </div>
           </div>
         </section>
+
+        {pcHaupt && (
+        <section
+          aria-label="FMPlays für den PC"
+          data-testid="downloads-pc-block"
+          className="mb-10 rounded-2xl border border-sky-400/25 bg-gradient-to-br from-[#0e2038] via-[#0b1628] to-[#08101c] p-5 shadow-xl sm:p-6"
+        >
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="max-w-2xl">
+              <h2 className="font-display text-2xl font-extrabold tracking-tight text-white">
+                FMPlays für den PC (alle Spiele, offline)
+              </h2>
+              <p className="mt-1 text-sm leading-relaxed text-slate-300">
+                Das ganze Portal als Windows-Programm mit Menü und allen Spielen. Einmal installieren oder als Ordner
+                starten – die Spiele laufen offline, ohne Browser und ohne Internet.
+              </p>
+            </div>
+            <a
+              href={`/downloads/${pcHaupt.file}`}
+              download
+              data-testid="downloads-pc-installer"
+              className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-400 to-cyan-300 px-5 py-3 text-sm font-extrabold text-[#08101c] no-underline shadow-lg shadow-sky-500/20 transition-transform hover:scale-[1.02] active:scale-[0.99]"
+            >
+              <Download className="h-4 w-4" />
+              Für Windows herunterladen
+            </a>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            {installerDa && PC_PAKETE.installer && (
+              <div className="rounded-xl border border-sky-400/20 bg-[#08101c]/70 p-4">
+                <p className="mb-1 text-xs font-extrabold uppercase tracking-wide text-sky-300">Installer</p>
+                <p className="text-sm leading-relaxed text-slate-200">
+                  <strong className="font-bold text-white">{PC_PAKETE.installer.file}</strong> ·{' '}
+                  <span data-testid="downloads-pc-installer-groesse">{PC_PAKETE.installer.text}</span>
+                </p>
+                <p className="mt-1.5 text-xs text-slate-400">Doppelklicken, installieren und FMPlays über das Startmenü öffnen.</p>
+              </div>
+            )}
+            {portableDa && PC_PAKETE.portable && (
+              <div className="rounded-xl border border-sky-400/20 bg-[#08101c]/70 p-4">
+                <p className="mb-1 text-xs font-extrabold uppercase tracking-wide text-sky-300">Tragbarer Ordner (ZIP)</p>
+                <p className="text-sm leading-relaxed text-slate-200">
+                  <strong className="font-bold text-white">{PC_PAKETE.portable.file}</strong> ·{' '}
+                  <span data-testid="downloads-pc-portable-groesse">{PC_PAKETE.portable.text}</span>
+                </p>
+                <p className="mt-1.5 text-xs text-slate-400">
+                  Entpacken und die Datei <strong className="font-bold text-slate-200">FMPlays.exe</strong> doppelklicken.
+                </p>
+              </div>
+            )}
+          </div>
+        </section>
+        )}
 
         <section className="mb-6 max-w-2xl">
           <h2 className="font-display text-2xl font-extrabold tracking-tight text-white">

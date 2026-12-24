@@ -1,14 +1,9 @@
 node_modules/
 build/
 dist/
+desktop-out/
 dist-download/
 coverage/
 .DS_Store
 *.log
 .env*
-!.env.example
-.data/
-e2e/results/
-.vite-dev.pid
-out/
-gfxpass/
