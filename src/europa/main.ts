@@ -1,6 +1,7 @@
 // Europa-Krone: Startbildschirm, Länderauswahl und spielbare Partie
 // in der 3D-Welt von Europa mit Kopfzeile, Stadtpanel, Panels und KI.
 import './styles.css';
+import {registriereEuropaApp} from './pwa';
 import {
   EUROPA_MAP,
   flagEmoji,
@@ -232,6 +233,8 @@ function browserStorage(): StorageLike | null {
 
 const mapData = EUROPA_MAP;
 const storage = browserStorage();
+// App-Installation vorbereiten: Service Worker registrieren (Fehler stoeren das Spiel nicht).
+registriereEuropaApp();
 // Ton laden (Einstellungen) und auf die erste Beruehrung der Seite warten.
 starteTon(storage);
 
