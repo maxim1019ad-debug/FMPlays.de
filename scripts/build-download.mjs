@@ -23,7 +23,8 @@ const BAUWERKE = {
 
 So startest du das Spiel:
 1. Diesen Ordner "${spiel.download.folder}" an einen Platz deiner Wahl legen (oder direkt hier lassen).
-2. index.html doppelklicken. Das Spiel startet im Browser, ohne Server und ohne Installation.
+2. "Spiel starten.bat" (Windows) oder "Spiel starten.command" (Mac) doppelklicken. Sonst index.html doppelklicken.
+Das Spiel startet im Browser, ohne Server und ohne Installation.
 
 Grafikstufen: Niedrig, Mittel, Hoch und Ultra. Der Download startet auf dem PC mit "Hoch".
 "Grafik automatisch anpassen" ist standardmaessig an und stufen herunter, wenn der PC zu langsam ist.
@@ -40,7 +41,8 @@ Quellen und Lizenzen der 3D-Modelle: models/QUELLEN.md
 
 So startest du das Spiel:
 1. Diesen Ordner "${spiel.download.folder}" an einen Platz deiner Wahl legen (oder direkt hier lassen).
-2. index.html doppelklicken. Das Spiel startet im Browser, ohne Server und ohne Installation.
+2. "Spiel starten.bat" (Windows) oder "Spiel starten.command" (Mac) doppelklicken. Sonst index.html doppelklicken.
+   Das Spiel startet im Browser, ohne Server und ohne Installation.
    Das Spiel startet direkt auf der Strecke. Mit Pause kannst du Einstellungen aendern oder neu starten.
 
 Grafik, Musik und Steuerung stellst du im Pausenmenue ein.
@@ -48,6 +50,33 @@ Mehrspieler braucht eine Internetverbindung; der Rest laeuft lokal.
 `,
   },
 };
+
+// Startdateien fuer Windows und macOS, liegen in jedem ZIP neben der index.html.
+const STARTDATEIEN = [
+  {
+    rel: 'Spiel starten.bat',
+    inhalt: Buffer.from(['@echo off', 'start "" "%~dp0index.html"', ''].join('\r\n'), 'utf8'),
+    ausfuehrbar: false,
+  },
+  {
+    rel: 'Spiel starten.command',
+    inhalt: Buffer.from(['#!/bin/sh', 'open "$(dirname "$0")/index.html"', ''].join('\n'), 'utf8'),
+    ausfuehrbar: true,
+  },
+  {
+    rel: 'STARTEN.txt',
+    inhalt: Buffer.from(
+      [
+        'Windows: "Spiel starten.bat" doppelklicken.',
+        'Mac: "Spiel starten.command" doppelklicken oder Rechtsklick > \u00d6ffnen.',
+        'Sonst: "index.html" doppelklicken.',
+        '',
+      ].join('\n'),
+      'utf8',
+    ),
+    ausfuehrbar: false,
+  },
+];
 
 function crc32(buf) {
   if (typeof zlib.crc32 === 'function') return zlib.crc32(buf) >>> 0;
@@ -108,7 +137,8 @@ function schreibeZip(dateien, ziel, prefix) {
 
     const zen = Buffer.alloc(46);
     zen.writeUInt32LE(0x02014b50, 0);
-    zen.writeUInt16LE(20, 4);
+    // Version made by: Unix (3), damit das Ausfuehrbar-Bit beim Entpacken ankommt.
+    zen.writeUInt16LE((3 << 8) | 20, 4);
     zen.writeUInt16LE(20, 6);
     zen.writeUInt16LE(0x0800, 8);
     zen.writeUInt16LE(methode, 10);
@@ -122,7 +152,7 @@ function schreibeZip(dateien, ziel, prefix) {
     zen.writeUInt16LE(0, 32);
     zen.writeUInt16LE(0, 34);
     zen.writeUInt16LE(0, 36);
-    zen.writeUInt32LE(0, 38);
+    zen.writeUInt32LE((datei.ausfuehrbar ? 0o100755 : 0o100644) * 0x10000, 38);
     zen.writeUInt32LE(offset, 42);
     zentral.push(zen, name);
     offset += lokal.length + name.length + daten.length;
@@ -162,6 +192,7 @@ for (const spiel of spiele) {
   const outDir = path.join(ROOT, bau.outDir);
   const dateien = sammleDateien(outDir).map((d) => ({rel: d.rel, inhalt: fs.readFileSync(d.voll)}));
   dateien.push({rel: 'LIESMICH.txt', inhalt: Buffer.from(bau.liesmich(spiel), 'utf8')});
+  for (const start of STARTDATEIEN) dateien.push(start);
   const ziel = path.join(ZIP_DIR, download.zipFile);
   schreibeZip(dateien, ziel, `${download.folder}/`);
 

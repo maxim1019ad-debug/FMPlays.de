@@ -46,8 +46,10 @@ export function DownloadSeite() {
           </h1>
           <p className="text-sm leading-relaxed text-slate-300 sm:text-base">
             Jedes Spiel von FMPlays.de gibt es auch als eigenen Ordner für den PC. ZIP herunterladen, entpacken und dann im
-            Ordner die Datei <strong className="font-bold text-white">index.html</strong> doppelklicken. Das Spiel startet
-            im Browser – ohne Installation und ohne Server.
+            Ordner die <strong className="font-bold text-white">Startdatei doppelklicken</strong> (Windows:{' '}
+            <strong className="font-bold text-white">Spiel starten.bat</strong>, Mac:{' '}
+            <strong className="font-bold text-white">Spiel starten.command</strong>). Das Spiel startet im Browser – ohne
+            Installation und ohne Server.
           </p>
         </section>
 
