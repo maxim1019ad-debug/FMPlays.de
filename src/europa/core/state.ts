@@ -66,6 +66,8 @@ import {
   stepDiplomacy,
 } from './diplomacy';
 import {erobereStadt} from '../game/eroberung';
+import {einsatzStarten, stepEinsaetze} from '../game/einsatz';
+import {setzeAutoAngriff, stepAutoAngriff} from '../game/autoAngriff';
 import {
   VERTRAUEN_START,
   clampVertrauen,
@@ -122,6 +124,8 @@ export function createGame(setup: GameSetup): GameState {
     winnerId: null,
     wirtschaft: {routes: [], occupation: {}},
     ereignisse: leererEreignisStand(0),
+    spawns: [],
+    autoAngriffe: [],
   };
 
   const countryIds = new Set<string>();
@@ -269,10 +273,12 @@ export function stepTick(state: GameState): void {
   schrittVertrauen(state);
   stepEconomyPhase(state);
   stepBuilds(state);
+  stepEinsaetze(state);
   stepResearch(state);
   stepDiplomacy(state);
   stepMissions(state);
   stepBattles(state);
+  stepAutoAngriff(state);
   stepAiRegeln(state);
   checkVictory(state);
 }
@@ -585,6 +591,8 @@ const COMMAND_TYPES = new Set([
   'breakPact',
   'requestAllianceHelp',
   'setSteuer',
+  'spawnUnit',
+  'setAutoAngriff',
 ]);
 
 /**
@@ -646,6 +654,10 @@ export function applyCommand(state: GameState, playerId: string, command: Comman
       return askAllianceHelp(state, nationId, command.targetNationId);
     case 'setSteuer':
       return setzeSteuer(state, nationId, command.cityId, command.stufe);
+    case 'spawnUnit':
+      return einsatzStarten(state, nationId, command.cityId, command.unit, command.count ?? 1);
+    case 'setAutoAngriff':
+      return setzeAutoAngriff(state, nationId, command.cityId, command.name, command.units, command.an === true);
     default:
       return {ok: false, reason: 'Unbekannter Befehl.'};
   }
@@ -746,6 +758,28 @@ export function deserializeGame(json: string): GameState {
   for (const mission of state.missions) {
     mission.units = sanitizeUnitCount(mission.units);
   }
+  // v5.16: Alte Spielstaende ohne Einsaetze/Auto-Angriffe laden mit leeren Listen.
+  if (!Array.isArray(state.spawns)) state.spawns = [];
+  state.spawns = state.spawns
+    .filter((order) => order && typeof order === 'object' && typeof order.cityId === 'string' && typeof order.nationId === 'string' && UNIT_TYPES.includes(order.unit))
+    .map((order) => ({
+      id: typeof order.id === 'string' ? order.id : `spawn-${state.nextId++}`,
+      nationId: order.nationId,
+      cityId: order.cityId,
+      unit: order.unit,
+      ticksLeft: Math.max(1, Math.floor(Number.isFinite(order.ticksLeft) ? order.ticksLeft : 1)),
+      totalTicks: Math.max(1, Math.floor(Number.isFinite(order.totalTicks) ? order.totalTicks : 1)),
+    }));
+  if (!Array.isArray(state.autoAngriffe)) state.autoAngriffe = [];
+  state.autoAngriffe = state.autoAngriffe
+    .filter((auftrag) => auftrag && typeof auftrag === 'object' && typeof auftrag.cityId === 'string' && typeof auftrag.nationId === 'string')
+    .map((auftrag) => ({
+      id: typeof auftrag.id === 'string' ? auftrag.id : `auto-${state.nextId++}`,
+      nationId: auftrag.nationId,
+      cityId: auftrag.cityId,
+      name: typeof auftrag.name === 'string' && auftrag.name.length > 0 ? auftrag.name : 'Trupp',
+      units: sanitizeUnitCount(auftrag.units),
+    }));
   for (const battle of state.battles) {
     battle.attackerUnits = sanitizeUnitCount(battle.attackerUnits);
     battle.defenderUnits = sanitizeUnitCount(battle.defenderUnits);

@@ -30,6 +30,7 @@ import {
   unitBuildTicks,
   unitCost,
   unitCount,
+  unitMarchTicks,
 } from './balance';
 import {describeUnits} from './combat';
 import {atWar, getRelation} from './diplomacy';
@@ -471,8 +472,8 @@ function orderTroops(
     }
   }
   subtractUnits(fromCity.units, units);
-  // Wintersturm: Zuege und Angriffe dauern einen Tag laenger.
-  const fahrtTicks = reach.ticks + bewegungsZusatz(state, nationId);
+  // v5.16: Marsch-Tech verkuerzt die Fahrtzeit; Wintersturm: Zuege und Angriffe dauern einen Tag laenger.
+  const fahrtTicks = unitMarchTicks(nation.technologies, reach.ticks) + bewegungsZusatz(state, nationId);
   state.missions.push({
     id: nextId(state, 'mission'),
     nationId,

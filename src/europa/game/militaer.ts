@@ -1,9 +1,10 @@
 // Reine Rechen-Helfer fuer das Militaer-Panel (ohne DOM).
 // Nutzt dieselben Regeln wie Stadtpanel und actions/truppen.ts (keine neuen Kosten oder Regeln).
 import type {GameState, UnitCount, UnitType} from '../core/types';
-import {UNIT_DEFS, UNIT_TYPES, totalUnits} from '../core/balance';
+import {MILITAER_TECH_IDS, TECH_BY_ID, UNIT_DEFS, UNIT_TYPES, totalUnits} from '../core/balance';
 import {attackMultsFor, attackPowerAgainst, defenseMultsFor, defensePowerAgainst} from '../core/combat';
 import {truppenZielPruefen, truppenZiele} from '../actions/truppen';
+import {forschungsLage, type ForschungsLage} from '../actions/forschung';
 import {eigeneStaedte, laufendeBauauftraege} from './panelModel';
 
 /** Hoechstens so viele angreifbare Ziele zeigt der Abschnitt "Front". */
@@ -242,6 +243,17 @@ function angriffGrund(state: GameState, nationId: string, toCity: {id: string; n
     if (!ersterGrund) ersterGrund = pruefung.reason;
   }
   return ersterGrund ?? `Kein Angriff auf ${toCity.name} möglich (keine Truppen in Reichweite oder kein Krieg mit ${ownerName}).`;
+}
+
+/** v5.16: Militaer-Technologien fuer das Militaer-Panel (gleiche Forschungsregeln wie im Forschungs-Panel). */
+export function militaerForschungsLage(state: GameState, nationId: string): ForschungsLage {
+  const lage = forschungsLage(state, nationId);
+  const erlaubt = new Set(MILITAER_TECH_IDS);
+  return {
+    laufend: lage.laufend && erlaubt.has(lage.laufend.techId) ? lage.laufend : null,
+    techniken: lage.techniken.filter((tech) => erlaubt.has(tech.techId)),
+    erforscht: lage.erforscht.filter((name) => MILITAER_TECH_IDS.some((id) => (TECH_BY_ID[id]?.name ?? id) === name)),
+  };
 }
 
 /** Alle Angaben fuer das Militaer-Panel: Einheiten nach Art und Stadt, Front, Baustellen. */

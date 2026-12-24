@@ -1,7 +1,7 @@
 // Europa-Krone – Aktionen für Truppen: Zielprüfung, mögliche Ziele und Befehle.
 // Reine Logik ohne DOM. Alle Regeln kommen aus core (reachTicks, atWar, normalizeUnitSelection).
 import type {CityState, Command, GameState, UnitCount, UnitType} from '../core/types';
-import {UNIT_DEFS, UNIT_TYPES, normalizeUnitSelection, totalUnits} from '../core/balance';
+import {UNIT_DEFS, UNIT_TYPES, normalizeUnitSelection, totalUnits, unitMarchTicks} from '../core/balance';
 import {atWar, getRelation} from '../core/diplomacy';
 import {reachTicks} from '../core/economy';
 import {describeUnits} from '../core/combat';
@@ -121,7 +121,10 @@ export function truppenZielPruefen(
   if (!reach.ok) {
     return {ok: false, art, ticks: null, reason: reach.reason};
   }
-  return {ok: true, art, ticks: reach.ticks, reason: null};
+  // v5.16: Marsch-Tech verkuerzt die Fahrtzeit (gleiche Regel wie orderTroops).
+  const nation = state.nations[nationId];
+  const ticks = unitMarchTicks(nation ? nation.technologies : [], reach.ticks);
+  return {ok: true, art, ticks, reason: null};
 }
 
 /** Kandidaten für die Zielwahl: eigene Städte und fremde Städte in erreichbarer Nähe. */
