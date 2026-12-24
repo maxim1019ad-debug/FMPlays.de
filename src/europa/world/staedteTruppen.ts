@@ -1,6 +1,25 @@
 // Armeen auf dem Brett (v4.1, v4.2): reine Rechenfunktionen ohne DOM und ohne Three.js.
 // Je 100 Mann ein Figuren-Paar, hoechstens 6 Paare je Stadt; laufende Bewegungen als
 // kleine marschierende Gruppe (2 x 2 Figuren), die stetig auf der Linie weitergeht.
+// v5.16: Truppenarten sind unterscheidbar (Infanterie, Panzer, Artillerie, Flugzeug, Schlachtschiff),
+// Flugzeuge fliegen immer oben, grosse Zahlen werden kompakt und lesbar dargestellt.
+import {UNIT_DEFS} from '../core/balance';
+import type {UnitCount, UnitType} from '../core/types';
+
+/** Alle Truppenarten in fester Reihenfolge. */
+export const EINHEIT_ARTEN: readonly UnitType[] = ['infantry', 'tank', 'artillery', 'aircraft', 'battleship'];
+
+/** v5.16: Flughoehe der Flugzeuge ueber dem Boden (Meter). Flugzeuge sinken nie auf den Boden. */
+export const FLUG_HOEHE_M = 1.9;
+
+/** v5.16: Groessenfaktor je Truppenart (auf FIGUR_HOEHE_M angewendet), damit die Arten verschieden wirken. */
+export const EINHEIT_SKALIERUNG: Readonly<Record<UnitType, number>> = {
+  infantry: 1,
+  tank: 1.35,
+  artillery: 1.35,
+  aircraft: 1.9,
+  battleship: 1.5,
+};
 
 /** So viele Mann sind ein Figuren-Paar. */
 export const TRUPPEN_JE_PAAR = 100;
@@ -115,8 +134,101 @@ export function bewegungsFortschritt(resttage: number, gesamtTage: number, tages
   return Math.max(0, Math.min(1, (gesamt - rest + anteil) / gesamt));
 }
 
-/** Truppenzahl in Klammern fuer das Schild in der Karte, z. B. "(6)"; null bei 0 oder ohne Angabe. */
+/** v5.16: Kurzer Name der Truppenart fuer kompakte Schilder. */
+export function einheitKurz(art: UnitType): string {
+  switch (art) {
+    case 'infantry':
+      return 'Inf';
+    case 'tank':
+      return 'Panzer';
+    case 'artillery':
+      return 'Art';
+    case 'aircraft':
+      return 'Flug';
+    case 'battleship':
+      return 'Schiff';
+    default:
+      return 'Truppe';
+  }
+}
+
+/** v5.16: Voller Name der Truppenart (deutsch). */
+export function einheitName(art: UnitType): string {
+  return UNIT_DEFS[art]?.name ?? 'Truppe';
+}
+
+/** v5.16: Hoehe einer Figur ueber dem Boden: Flugzeuge fliegen immer oben, der Rest steht auf dem Boden. */
+export function figurHoeheUeberBoden(art: UnitType, kartenAktiv = false): number {
+  if (art !== 'aircraft') return 0;
+  // In der Kartenansicht bleiben Flugzeuge sichtbar ueber dem Boden (etwas tiefer, damit sie im Bild bleiben).
+  return kartenAktiv ? FLUG_HOEHE_M * 0.6 : FLUG_HOEHE_M;
+}
+
+/** v5.16: Skalierung einer Figur (FIGUR_HOEHE_M mal Artenfaktor). */
+export function figurSkalierung(art: UnitType): number {
+  return FIGUR_HOEHE_M * (EINHEIT_SKALIERUNG[art] ?? 1);
+}
+
+/**
+ * v5.16: Grosse Zahlen kompakt und lesbar: 950 -> "950", 1200 -> "1,2k", 50.000 -> "50k",
+ * 1.250.000 -> "1,3M", 2.000.000.000 -> "2Mrd".
+ */
+export function kompakteZahl(wert: number): string {
+  if (typeof wert !== 'number' || !Number.isFinite(wert)) return '0';
+  const n = Math.max(0, Math.round(wert));
+  if (n < 1000) return String(n);
+  const glatt = (v: number): string => {
+    const r = Math.round(v * 10) / 10;
+    return Number.isInteger(r) ? String(r) : r.toFixed(1).replace('.', ',');
+  };
+  if (n < 10_000) return `${glatt(n / 1000)}k`;
+  if (n < 1_000_000) return `${Math.round(n / 1000)}k`;
+  if (n < 10_000_000) return `${glatt(n / 1_000_000)}M`;
+  if (n < 1_000_000_000) return `${Math.round(n / 1_000_000)}M`;
+  return `${glatt(n / 1_000_000_000)}Mrd`;
+}
+
+/**
+ * v5.16: Verteilt die Figurplaetze einer Stadt auf die vorhandenen Truppenarten.
+ * Jede vorhandene Art bekommt mindestens eine Figur (wenn Plaetze reichen), der Rest wird
+ * nach Anzahl aufgeteilt (groesste Reste, deterministisch). Ohne Angaben: alles Infanterie.
+ */
+export function verteileFiguren(einheiten: UnitCount | null | undefined, anzahl: number): UnitType[] {
+  const plaetze = Math.max(0, Math.floor(Number.isFinite(anzahl) ? anzahl : 0));
+  if (plaetze === 0) return [];
+  const vorhanden = EINHEIT_ARTEN.map((art) => ({art, anzahl: Math.max(0, Number(einheiten?.[art] ?? 0) || 0)}))
+    .filter((e) => e.anzahl > 0)
+    .sort((a, b) => b.anzahl - a.anzahl || EINHEIT_ARTEN.indexOf(a.art) - EINHEIT_ARTEN.indexOf(b.art));
+  if (vorhanden.length === 0) return new Array<UnitType>(plaetze).fill('infantry');
+  if (plaetze <= vorhanden.length) {
+    return vorhanden
+      .slice(0, plaetze)
+      .map((e) => e.art)
+      .sort((a, b) => EINHEIT_ARTEN.indexOf(a) - EINHEIT_ARTEN.indexOf(b));
+  }
+  const aus: UnitType[] = vorhanden.map((e) => e.art);
+  const rest = plaetze - vorhanden.length;
+  const summe = vorhanden.reduce((s, e) => s + e.anzahl, 0);
+  const zusatz = vorhanden.map((e) => ({art: e.art, genau: (rest * e.anzahl) / summe, ganz: Math.floor((rest * e.anzahl) / summe)}));
+  let verteilt = zusatz.reduce((s, e) => s + e.ganz, 0);
+  for (const e of zusatz) {
+    for (let i = 0; i < e.ganz; i++) aus.push(e.art);
+  }
+  // Groesste Reste zuerst, bei Gleichstand feste Reihenfolge (deterministisch).
+  const reihenfolge = zusatz
+    .map((e, i) => ({art: e.art, restWert: e.genau - e.ganz, i}))
+    .sort((a, b) => b.restWert - a.restWert || a.i - b.i);
+  for (let i = 0; verteilt < rest && i < reihenfolge.length * 4; i++) {
+    aus.push(reihenfolge[i % reihenfolge.length].art);
+    verteilt += 1;
+  }
+  // Feste Reihenfolge der Arten, damit die Aufstellung ruhig aussieht.
+  const rang = (art: UnitType): number => EINHEIT_ARTEN.indexOf(art);
+  return aus.map((art, i) => ({art, i})).sort((a, b) => rang(a.art) - rang(b.art) || a.i - b.i).map((e) => e.art);
+}
+
+/** Truppenzahl in Klammern fuer das Schild in der Karte, z. B. "(6)" oder "(50k)"; null bei 0 oder ohne Angabe. */
 export function truppenKlammer(truppen: number | undefined | null): string | null {
   if (typeof truppen !== 'number' || !Number.isFinite(truppen) || truppen <= 0) return null;
-  return `(${Math.round(truppen)})`;
+  return `(${kompakteZahl(truppen)})`;
 }

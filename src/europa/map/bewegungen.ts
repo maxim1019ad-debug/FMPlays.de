@@ -1,6 +1,8 @@
 // Strecken laufender Truppenbewegungen fuer die 2D-Karte und die 3D-Welt.
 // Reine Rechenfunktionen (ohne DOM): Umrechnung uebernehmen die Aufrufer je Ansicht.
 import type {BewegungEintrag} from '../game/bewegungen';
+import type {UnitType} from '../core/types';
+import {UNIT_TYPES} from '../core/balance';
 
 export interface BewegungsStadt {
   lon: number;
@@ -24,6 +26,9 @@ export interface BewegungsStrecke {
   fortschritt: number;
   /** v5.15: Gesamtzahl der unterwegs befindlichen Einheiten (fuer das Anzahl-Schild). */
   anzahl: number;
+  /** v5.16: Haupt-Einheitenart (bei gemischten Truppen der groesste Anteil) und alle Arten. */
+  einheit: UnitType | null;
+  einheiten: {unit: UnitType; anzahl: number}[];
   /** Verbleibende Spieltage und gesamte Fahrtdauer (v4.2: fuer die stetige Bewegung). */
   resttage: number;
   gesamtTage: number;
@@ -44,6 +49,18 @@ export function baueBewegungsStrecken(
     const nach = staedte[e.zielCityId];
     if (!von || !nach) continue;
     const f = Math.max(0, Math.min(1, e.fortschritt));
+    const einheiten: {unit: UnitType; anzahl: number}[] = [];
+    const quelle = Array.isArray(e.einheiten) ? e.einheiten : [];
+    for (const art of UNIT_TYPES) {
+      const anzahl = quelle.find((x) => x.unit === art)?.anzahl ?? 0;
+      if (anzahl > 0) einheiten.push({unit: art, anzahl});
+    }
+    let einheit: UnitType | null = e.einheit ?? (einheiten[0]?.unit ?? null);
+    if (einheiten.length > 0) {
+      let haupt = einheiten[0];
+      for (const x of einheiten) if (x.anzahl > haupt.anzahl) haupt = x;
+      einheit = haupt.unit;
+    }
     strecken.push({
       id: e.id,
       missionId: e.missionId,
@@ -55,6 +72,8 @@ export function baueBewegungsStrecken(
       gestrichelt: e.resttage > 1,
       fortschritt: f,
       anzahl: Math.max(0, Math.round(e.anzahl)),
+      einheit,
+      einheiten,
       resttage: e.resttage,
       gesamtTage: e.gesamtTage,
       startTag: e.startTag,

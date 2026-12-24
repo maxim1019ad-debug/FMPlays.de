@@ -7,8 +7,10 @@
 import * as THREE from 'three';
 import {EUROPA_MAP} from '../lib/mapData';
 import {lonLatZuWelt, punktAufBildschirm, scheibchenDurchmesser, staedteAnkerHoehe, staedteTreffer, stadtMitHaeusern, type StadtAnzeige} from './staedteMathe';
-import {erstelleFigurGeometrie, erstelleGeruestGeometrie} from './figuren';
+import {erstelleEinheitGeometrie, erstelleGeruestGeometrie} from './figuren';
+import type {UnitType} from '../core/types';
 import {
+  EINHEIT_ARTEN,
   FIGUR_BAND_BREITE,
   FIGUR_BAND_TIEFE,
   FIGUR_BAND_Z_M,
@@ -16,11 +18,14 @@ import {
   FIGUR_HOEHE_M,
   FIGUR_RAND_BREITE,
   FIGUR_RAND_HOEHE,
+  figurHoeheUeberBoden,
+  figurSkalierung,
   figurenFarbe,
   figurenNah,
   figurenPaare,
   stadtFigurenVersatz,
   truppenKlammer,
+  verteileFiguren,
 } from './staedteTruppen';
 import {
   LABEL_FUSS_ABSTAND,
@@ -85,6 +90,10 @@ interface FigurInstanz {
   x: number;
   z: number;
   farbe: string;
+  /** v5.16: Truppenart (eigene Klotz-Geometrie) und Hoehe (Flugzeuge fliegen oben). */
+  art: UnitType;
+  y: number;
+  skala: number;
 }
 
 interface GeruestInstanz {
@@ -134,8 +143,13 @@ const kartenStadtIndex = new Map(EUROPA_MAP.cities.map((c) => [c.id, c]));
 /** Signatur aller sichtbaren Stadtmerkmale; aendert sie sich, wird die 3D-Anzeige neu gebaut. */
 function stadtSignatur(daten: readonly StadtAnzeige[]): string {
   return daten
-    .map((s) => `${s.id}|${s.name}|${s.farbe ?? ''}|${s.capital ? 1 : 0}|${s.stufe ?? ''}|${s.truppen ?? ''}|${s.maenner ?? ''}|${s.baustelle ?? ''}|${s.einwohner}`)
+    .map((s) => `${s.id}|${s.name}|${s.farbe ?? ''}|${s.capital ? 1 : 0}|${s.stufe ?? ''}|${s.truppen ?? ''}|${s.maenner ?? ''}|${s.baustelle ?? ''}|${s.einwohner}|${s.einheiten ? EINHEIT_ARTEN.map((a) => s.einheiten?.[a] ?? 0).join('.') : ''}`)
     .join(',');
+}
+
+/** v5.16: Mesh-Name der Figuren einer Truppenart (Infanterie behaelt den alten Namen). */
+export function figurenMeshName(art: UnitType): string {
+  return art === 'infantry' ? 'truppenFiguren' : `truppenFiguren-${art}`;
 }
 
 /**
@@ -199,14 +213,26 @@ function erstelleLayout(daten: StadtAnzeige[]): Layout {
 
     // Figuren-Paare der Truppen: je 100 Mann ein Paar, hoechstens 6 Paare je Stadt.
     // Weit weg (ab 40 m) und in der Karte stehen dafuer nur ein billiges Farbklecks-Band.
+    // v5.16: Die Plaetze werden auf die vorhandenen Truppenarten verteilt (eigene Geometrie je Art).
     const paare = figurenPaare(stadt.maenner ?? 0);
     const figurStart = figuren.length;
-    for (const v of stadtFigurenVersatz(paare)) {
-      figuren.push({x: pos.x + v.dx, z: pos.z + v.dz, farbe: figurenFarbe(stadt.farbe)});
+    const versatzListe = stadtFigurenVersatz(paare);
+    const artenListe = verteileFiguren(stadt.einheiten, versatzListe.length);
+    for (let i = 0; i < versatzListe.length; i++) {
+      const v = versatzListe[i];
+      const art: UnitType = artenListe[i] ?? 'infantry';
+      figuren.push({
+        x: pos.x + v.dx,
+        z: pos.z + v.dz,
+        farbe: figurenFarbe(stadt.farbe),
+        art,
+        y: FIGUR_BODEN_Y + figurHoeheUeberBoden(art),
+        skala: figurSkalierung(art),
+      });
     }
     let bandIndex = -1;
     if (paare > 0) {
-      figurenBand.push({x: pos.x, z: pos.z + FIGUR_BAND_Z_M, farbe: figurenFarbe(stadt.farbe)});
+      figurenBand.push({x: pos.x, z: pos.z + FIGUR_BAND_Z_M, farbe: figurenFarbe(stadt.farbe), art: 'infantry', y: FIGUR_BODEN_Y, skala: FIGUR_HOEHE_M});
       bandIndex = figurenBand.length - 1;
     }
     figurStaedte.push({start: figurStart, anzahl: figuren.length - figurStart, band: bandIndex});
@@ -295,8 +321,9 @@ export function erstelleStaedte3d(daten: {
   glow.renderOrder = 2;
   gruppe.add(glow);
 
-  // v4.1: Figuren und Gerueste (je ein InstancedMesh fuer die ganze Welt).
-  const figurGeo = erstelleFigurGeometrie();
+  // v4.1/v5.16: Figuren (je Truppenart ein eigenes InstancedMesh) und Gerueste.
+  const figurGeos = new Map<UnitType, THREE.BufferGeometry>();
+  for (const art of EINHEIT_ARTEN) figurGeos.set(art, erstelleEinheitGeometrie(art));
   const figurMat = new THREE.MeshLambertMaterial({color: 0xffffff});
   // v4.2: heller Rand um jede Figur (Inverted Hull: gleiche Geometrie, weiss, Rueckseiten) und
   // das flache Farbklecks-Band fuer die Ferne (ab 40 m).
@@ -324,8 +351,7 @@ export function erstelleStaedte3d(daten: {
   gruppe.add(labelLayer);
   let hausKoerperMesh: THREE.InstancedMesh | null = null;
   let hausDaecherMesh: THREE.InstancedMesh | null = null;
-  let figurenMesh: THREE.InstancedMesh | null = null;
-  let figurRandMesh: THREE.InstancedMesh | null = null;
+  let figurMeshes = new Map<UnitType, {mesh: THREE.InstancedMesh; rand: THREE.InstancedMesh}>();
   let figurenBandMesh: THREE.InstancedMesh | null = null;
   let figurenAnzahl = 0;
   /** Je Stadt: Figuren nah genug (unter 40 m, Laufmodus)? */
@@ -366,8 +392,7 @@ export function erstelleStaedte3d(daten: {
     versatzGeaendert = false;
     hausKoerperMesh = null;
     hausDaecherMesh = null;
-    figurenMesh = null;
-    figurRandMesh = null;
+    figurMeshes = new Map();
     figurenBandMesh = null;
     figurenAnzahl = 0;
     figurNahJetzt = [];
@@ -524,33 +549,29 @@ export function erstelleStaedte3d(daten: {
       gruppe.add(raender, platten);
     }
 
-    // Figuren-Paare der Truppen: EIN InstancedMesh für alle Städte, Farbe des Landes.
+    // Figuren-Paare der Truppen: v5.16 je Truppenart ein eigenes InstancedMesh, Farbe des Landes.
     figurenAnzahl = ortsLayout.figuren.length;
     if (figurenAnzahl > 0) {
-      const mesh = new THREE.InstancedMesh(figurGeo, figurMat, figurenAnzahl);
-      mesh.name = 'truppenFiguren';
-      mesh.frustumCulled = false;
-      for (let i = 0; i < figurenAnzahl; i++) {
-        const f = ortsLayout.figuren[i];
-        matrixSetzen(matrix, f.x, FIGUR_BODEN_Y, f.z, FIGUR_HOEHE_M, FIGUR_HOEHE_M, FIGUR_HOEHE_M);
-        mesh.setMatrixAt(i, matrix);
-        mesh.setColorAt(i, farbeTemp.set(f.farbe));
+      const anzahlJeArt = new Map<UnitType, number>();
+      for (const f of ortsLayout.figuren) anzahlJeArt.set(f.art, (anzahlJeArt.get(f.art) ?? 0) + 1);
+      for (const art of EINHEIT_ARTEN) {
+        const anzahl = anzahlJeArt.get(art) ?? 0;
+        if (anzahl <= 0) continue;
+        const geo = figurGeos.get(art) ?? figurGeos.get('infantry')!;
+        const mesh = new THREE.InstancedMesh(geo, figurMat, anzahl);
+        mesh.name = figurenMeshName(art);
+        mesh.frustumCulled = false;
+        mesh.count = 0;
+        mesh.visible = false;
+        mesh.castShadow = true;
+        const rand = new THREE.InstancedMesh(geo, figurRandMat, anzahl);
+        rand.name = `${figurenMeshName(art)}Rand`;
+        rand.frustumCulled = false;
+        rand.count = 0;
+        rand.visible = false;
+        figurMeshes.set(art, {mesh, rand});
+        gruppe.add(mesh, rand);
       }
-      mesh.instanceMatrix.needsUpdate = true;
-      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
-      mesh.castShadow = true;
-      figurenMesh = mesh;
-      gruppe.add(mesh);
-    }
-    // Heller Rand (Inverted Hull) und Farbklecks-Band fuer die Ferne: gleiche Figurenliste.
-    if (figurenAnzahl > 0) {
-      const rand = new THREE.InstancedMesh(figurGeo, figurRandMat, figurenAnzahl);
-      rand.name = 'truppenFigurenRand';
-      rand.frustumCulled = false;
-      rand.count = 0;
-      rand.visible = false;
-      figurRandMesh = rand;
-      gruppe.add(rand);
     }
     if (ortsLayout.figurenBand.length > 0) {
       const band = new THREE.InstancedMesh(bandGeo, figurMat, ortsLayout.figurenBand.length);
@@ -637,10 +658,16 @@ export function erstelleStaedte3d(daten: {
    * In der Karte ist beides aus. Die Entscheidung faellt je Stadt (Abstand zur Kamera) und
    * wird nur bei Aenderung neu in die InstancedMeshes geschrieben.
    */
+  function figurMeshesSichtbar(an: boolean): void {
+    for (const {mesh, rand} of figurMeshes.values()) {
+      mesh.visible = an && mesh.count > 0;
+      rand.visible = an && rand.count > 0;
+    }
+  }
+
   function figurenLodAktualisieren(karteAktiv: boolean): void {
-    if (!layout || !figurenMesh || !figurRandMesh) {
-      if (figurenMesh) figurenMesh.visible = false;
-      if (figurRandMesh) figurRandMesh.visible = false;
+    if (!layout || figurMeshes.size === 0) {
+      figurMeshesSichtbar(false);
       if (figurenBandMesh) figurenBandMesh.visible = false;
       return;
     }
@@ -656,38 +683,49 @@ export function erstelleStaedte3d(daten: {
     }
     if (geaendert) {
       figurNahJetzt = neu;
+      const zaehler = new Map<UnitType, number>();
+      for (const art of EINHEIT_ARTEN) zaehler.set(art, 0);
       let k = 0;
       for (let i = 0; i < layout.figurStaedte.length; i++) {
         if (!neu[i]) continue;
         const f = layout.figurStaedte[i];
         for (let j = f.start; j < f.start + f.anzahl; j++) {
           const fi = layout.figuren[j];
-          matrixSetzen(matrix, fi.x, FIGUR_BODEN_Y, fi.z, FIGUR_HOEHE_M, FIGUR_HOEHE_M, FIGUR_HOEHE_M);
-          figurenMesh.setMatrixAt(k, matrix);
-          figurenMesh.setColorAt(k, farbeTemp.set(fi.farbe));
+          const eintrag = figurMeshes.get(fi.art);
+          if (!eintrag) continue;
+          const idx = zaehler.get(fi.art) ?? 0;
+          if (idx >= eintrag.mesh.instanceMatrix.count) continue;
+          matrixSetzen(matrix, fi.x, fi.y, fi.z, fi.skala, fi.skala, fi.skala);
+          eintrag.mesh.setMatrixAt(idx, matrix);
+          eintrag.mesh.setColorAt(idx, farbeTemp.set(fi.farbe));
           matrixSetzen(
             matrix,
             fi.x,
-            FIGUR_BODEN_Y,
+            fi.y,
             fi.z,
-            FIGUR_HOEHE_M * FIGUR_RAND_BREITE,
-            FIGUR_HOEHE_M * FIGUR_RAND_HOEHE,
-            FIGUR_HOEHE_M * FIGUR_RAND_BREITE,
+            fi.skala * FIGUR_RAND_BREITE,
+            fi.skala * FIGUR_RAND_HOEHE,
+            fi.skala * FIGUR_RAND_BREITE,
           );
-          figurRandMesh.setMatrixAt(k, matrix);
+          eintrag.rand.setMatrixAt(idx, matrix);
+          zaehler.set(fi.art, idx + 1);
           k += 1;
         }
       }
       figurNahAnzahl = k;
-      figurenMesh.count = k;
-      figurRandMesh.count = k;
-      figurenMesh.instanceMatrix.needsUpdate = true;
-      figurRandMesh.instanceMatrix.needsUpdate = true;
-      if (figurenMesh.instanceColor) figurenMesh.instanceColor.needsUpdate = true;
+      for (const art of EINHEIT_ARTEN) {
+        const eintrag = figurMeshes.get(art);
+        if (!eintrag) continue;
+        const anzahl = zaehler.get(art) ?? 0;
+        eintrag.mesh.count = anzahl;
+        eintrag.rand.count = anzahl;
+        eintrag.mesh.instanceMatrix.needsUpdate = true;
+        eintrag.rand.instanceMatrix.needsUpdate = true;
+        if (eintrag.mesh.instanceColor) eintrag.mesh.instanceColor.needsUpdate = true;
+      }
     }
     const nahSichtbar = !karteAktiv && figurNahAnzahl > 0;
-    figurenMesh.visible = nahSichtbar;
-    figurRandMesh.visible = nahSichtbar;
+    figurMeshesSichtbar(nahSichtbar);
     if (figurenBandMesh) figurenBandMesh.visible = !karteAktiv && layout.figurenBand.length > 0;
   }
 
@@ -836,7 +874,9 @@ export function erstelleStaedte3d(daten: {
     cancelAnimationFrame(labelBild);
     gruppe.removeFromParent();
     bauteileEntfernen();
-    for (const geo of [discGeo, ringGeo, bodyGeo, roofGeo, glowGeo, figurGeo, bandGeo, geruestGeo, platteGeo]) geo.dispose();
+    for (const geo of [discGeo, ringGeo, bodyGeo, roofGeo, glowGeo, bandGeo, geruestGeo, platteGeo]) geo.dispose();
+    for (const geo of figurGeos.values()) geo.dispose();
+    figurGeos.clear();
     for (const mat of [discMat, ringMat, goldMat, bodyMat, roofMat, glowMat, figurMat, figurRandMat, geruestMat, platteMat, plattenRandMat]) mat.dispose();
     bauAtlas?.entfernen();
   }

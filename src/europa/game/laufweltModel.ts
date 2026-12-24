@@ -69,6 +69,7 @@ export function baueStaedteAnzeige(
       farbe: nationColors[cityState.ownerId] ?? null,
       truppen: truppenAnzahl(cityState.units),
       maenner: maennerAnzahl(cityState.units),
+      einheiten: {...cityState.units},
       baustelle: resttage > 0 ? resttage : undefined,
       stufe: cityState.level,
       capital: owner ? owner.capitalCityId === city.id : false,

@@ -30,7 +30,7 @@ import {
   type Vektor3,
 } from './kamera';
 import {BAEUME_MOBIL, BAEUME_PC, verteileBaeume} from './baeume';
-import {baueBrett, type BrettLand} from './brett';
+import {EROBERT_RAND_FARBE, baueBrett, baueErobertRaender, setzeLandFarben as setzeBrettFarben, type BrettLand} from './brett';
 import {type DecoHausStandort} from './deko';
 import {KARTE_FOV, KARTE_ZOOM_MIN, begrenzeKartenMitte, begrenzeKartenZoom, kartenKameraHoehe, kartenSichtGroesse} from './kartenansicht';
 import {bodenPunktAusBildschirm, landUnterBildschirm} from './landtreffer';
@@ -128,6 +128,10 @@ export interface Laufwelt {
   meerImBlick(): number;
   /** v5.15: Lage der Figur (Fuesse, Bodenhoehe, Land/Wasser) fuer Pruefung und Doku. */
   figurLage(): {x: number; y: number; z: number; standHoehe: number; aufLand: boolean; wasserY: number};
+  /** v5.16: Landfarben nach Besitz setzen (Erobererfarbe mit Muster/Rand) oder null fuer Kartenfarben. */
+  setzeLandFarben(besitz: Readonly<Record<string, {farbe: string; erobert?: boolean}>> | null): void;
+  /** v5.16: Aktuelle Landfarben und Erobert-Kennzeichen auf dem Brett (fuer Pruefung und Doku). */
+  landFarben(): {id: string; farbe: string; erobert: boolean}[];
 }
 
 export interface LichtLage {
@@ -857,12 +861,13 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   const brettObenMat = new THREE.MeshLambertMaterial({vertexColors: true});
   brettObenMat.onBeforeCompile = (shader) => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nvarying vec2 vWeltXZ;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWeltXZ = (modelMatrix * vec4(position, 1.0)).xz;');
+      .replace('#include <common>', '#include <common>\nattribute float aErobert;\nvarying vec2 vWeltXZ;\nvarying float vErobert;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWeltXZ = (modelMatrix * vec4(position, 1.0)).xz;\nvErobert = aErobert;');
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', [
         '#include <common>',
         'varying vec2 vWeltXZ;',
+        'varying float vErobert;',
         'float ekHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }',
         'float ekNoise(vec2 p) {',
         '  vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);',
@@ -874,9 +879,14 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
         'float ekKorn = ekNoise(vWeltXZ * 7.0) * 0.5 + ekNoise(vWeltXZ * 21.0) * 0.32 + ekNoise(vWeltXZ * 2.1) * 0.18;',
         'float ekFleck = ekNoise(vWeltXZ * 0.8 + 17.0);',
         'diffuseColor.rgb *= 0.9 + ekKorn * 0.14 + (ekFleck - 0.5) * 0.08;',
+        // v5.16: Erobertes Gebiet traegt die Farbe des Eroberers mit klaren diagonalen Streifen.
+        'if (vErobert > 0.5) {',
+        '  float ekStreifen = step(0.5, fract((vWeltXZ.x + vWeltXZ.y) * 0.42));',
+        '  diffuseColor.rgb *= mix(0.74, 1.0, ekStreifen);',
+        '}',
       ].join('\n'));
   };
-  brettObenMat.customProgramCacheKey = () => 'ek-boden-korn-v58';
+  brettObenMat.customProgramCacheKey = () => 'ek-boden-korn-v516';
   const brettSeitenMat = new THREE.MeshLambertMaterial({vertexColors: true});
   const brettKanteMat = new THREE.MeshBasicMaterial({vertexColors: true});
   // v5.7: dicke schwarze Filzstift-Linie flach auf dem Boden.
@@ -900,6 +910,16 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   brettGrenzenMesh.userData.keinSchatten = true;
   plattformGruppe.add(brettObenMesh, brettSeitenMesh, brettKantenMesh, brettGrenzenMesh);
   scene.add(plattformGruppe);
+  // v5.16: Heller Rand um eroberte Gebiete (wird beim Besitzerwechsel neu gebaut).
+  const erobertMaterial = new THREE.MeshBasicMaterial({color: EROBERT_RAND_FARBE, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, depthWrite: false});
+  plattformMaterialien.push(erobertMaterial);
+  let erobertGrenzen = new THREE.BufferGeometry();
+  const erobertGrenzenMesh = new THREE.Mesh(erobertGrenzen, erobertMaterial);
+  erobertGrenzenMesh.name = 'erobertRaender';
+  erobertGrenzenMesh.renderOrder = 4;
+  erobertGrenzenMesh.visible = false;
+  erobertGrenzenMesh.userData.keinSchatten = true;
+  plattformGruppe.add(erobertGrenzenMesh);
 
   // v5.0/v5.2: Große, gebogene Ländernamen als eigene scharfe Ebene über dem Boden,
   // in Karte und Laufansicht sichtbar (nur wenige Dreiecke, ein Zeichenaufruf).
@@ -1366,6 +1386,39 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   };
   bildId = requestAnimationFrame(neuesBild);
 
+  // v5.16: Landfarben nach Besitz (Erobererfarbe, Streifenmuster, heller Rand um eroberte Gebiete).
+  let erobertSignatur = '';
+  let landFarbenJetzt: {id: string; farbe: string; erobert: boolean}[] = [];
+  const wendeLandFarbenAn = (besitz: Readonly<Record<string, {farbe: string; erobert?: boolean}>> | null): void => {
+    const farben: Record<string, {farbe: string; erobert: boolean}> = {};
+    const erobert = new Set<string>();
+    for (const land of EUROPA_MAP.countries) {
+      const id = normalisiereLandId(land.id);
+      const e = besitz ? besitz[id] ?? besitz[land.id] ?? besitz[id.toLowerCase()] : undefined;
+      if (e) {
+        farben[land.id] = {farbe: e.farbe, erobert: Boolean(e.erobert)};
+        if (e.erobert) erobert.add(land.id);
+      } else {
+        farben[land.id] = {farbe: landPaletteFarbe(land.id), erobert: false};
+      }
+    }
+    setzeBrettFarben(brett, farben);
+    landFarbenJetzt = EUROPA_MAP.countries.map((l) => ({
+      id: l.id,
+      farbe: farben[l.id]?.farbe ?? landPaletteFarbe(l.id),
+      erobert: Boolean(farben[l.id]?.erobert),
+    }));
+    const sig = [...erobert].sort().join(',');
+    if (sig !== erobertSignatur) {
+      erobertSignatur = sig;
+      const alt = erobertGrenzen;
+      erobertGrenzen = baueErobertRaender(brettFlaechen, erobert);
+      erobertGrenzenMesh.geometry = erobertGrenzen;
+      erobertGrenzenMesh.visible = erobert.size > 0;
+      alt.dispose();
+    }
+  };
+
   const laufwelt: Laufwelt = {
     stoppe(): void {
       if (!aktiv) return;
@@ -1379,6 +1432,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       vv?.removeEventListener('scroll', groesseNachziehen);
       physik.entferne();
       for (const g of plattformGeos) g.dispose();
+      erobertGrenzen.dispose();
       for (const m of plattformMaterialien) m.dispose();
       landnamen?.entsorgen();
       gewaesser.geo.dispose();
@@ -1409,6 +1463,14 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       container.style.touchAction = vorherTouchAction;
       container.style.overflow = vorherOverflow;
       container.style.position = vorherPosition;
+    },
+
+    setzeLandFarben(besitz: Readonly<Record<string, {farbe: string; erobert?: boolean}>> | null): void {
+      wendeLandFarbenAn(besitz);
+    },
+
+    landFarben(): {id: string; farbe: string; erobert: boolean}[] {
+      return landFarbenJetzt.map((e) => ({...e}));
     },
 
     setzeLand(neuLandId: string, neuFarbe: string): void {

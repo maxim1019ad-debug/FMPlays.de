@@ -90,7 +90,7 @@ describe('Spielkonfiguration (buildGameSetup)', () => {
     }
   });
 
-  it('Häfen nur an Küstenstädten und Flughäfen nur in den größten Städten', () => {
+  it('Häfen nur an Küstenstädten und Flughäfen nur in der Hauptstadt (v5.16)', () => {
     const setup = buildGameSetup('DE');
     for (const country of setup.countries) {
       const harborIds = harborCitiesForCountry(EUROPA_MAP, country.id);
@@ -103,7 +103,7 @@ describe('Spielkonfiguration (buildGameSetup)', () => {
           expect(COASTAL_CITIES[country.id] ?? [], `${country.name}: ${city.name}`).toContain(city.id);
         }
         expect(city.harbor, `${country.name}: ${city.name}`).toBe(harborIds.has(city.id));
-        expect(city.airport, `${country.name}: ${city.name}`).toBe(index < 2);
+        expect(city.airport, `${country.name}: ${city.name}`).toBe(index === 0);
         expect(city.neighbors).toEqual(graph[city.id]);
       });
     }
@@ -113,6 +113,12 @@ describe('Spielkonfiguration (buildGameSetup)', () => {
     expect(germany?.cities.filter((c) => c.harbor).map((c) => c.name)).toEqual(['Hamburg']);
     expect(germany?.cities.find((c) => c.id === 'c51')?.harbor).toBe(false);
     expect(austria?.cities.every((c) => !c.harbor)).toBe(true);
+    // v5.16: genau ein Flughafen je Land, und zwar in der Hauptstadt.
+    for (const country of setup.countries) {
+      expect(country.cities.filter((c) => c.airport).length, country.name).toBe(1);
+      expect(country.cities[0].airport, country.name).toBe(true);
+    }
+    expect(germany?.cities.filter((c) => c.airport).map((c) => c.name)).toEqual(['Berlin']);
   });
 
   it('Küstenliste deckt Nordsee, Ostsee, Mittelmeer, Atlantik und Schwarzes Meer ab und enthält kein Binnenland', () => {

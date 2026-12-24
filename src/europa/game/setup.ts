@@ -83,8 +83,8 @@ export function harborCitiesForCountry(map: EuropaMapData, countryId: string): S
       .map((city) => city.id),
   );
 }
-/** So viele der groessten Staedte eines Landes bekommen einen Flughafen. */
-const AIRPORT_CITIES_PER_COUNTRY = 2;
+/** v5.16: Flughaefen gibt es nur in der Hauptstadt eines Landes (nicht in jeder Stadt/Werft). */
+export const AIRPORT_ONLY_IN_CAPITAL = true;
 
 /** Nachbarn je Stadt (ungerichtet, ohne Selbstbezug). */
 export type CityGraph = Record<string, string[]>;
@@ -264,7 +264,7 @@ export function buildGameSetup(playerCountryId: string, map: EuropaMapData = EUR
         name: city.name,
         population: city.pop,
         harbor: harborIds.has(city.id),
-        airport: index < AIRPORT_CITIES_PER_COUNTRY,
+        airport: AIRPORT_ONLY_IN_CAPITAL ? Boolean(city.capital) : index === 0,
         neighbors: graph[city.id] ?? [],
       };
       return input;

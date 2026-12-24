@@ -86,8 +86,25 @@ export function landFarbe(landId: string): string {
   return pruefeFarbe(land?.color, STANDARD_LANDFARBE);
 }
 
-/** v5.7: Pastellfarbene Länderfarben (Rot, Grün, Beige, Orange, Violett, Hellgrün). */
-export const LAND_PALETTE = ['#f2a6ab', '#9bd3a8', '#f0e0a8', '#f2be8e', '#c3b0ea', '#cfe5a8'] as const;
+/**
+ * v5.16: Pastellfarbene Länderfarben mit 12 klar getrennten Farbtönen (Rot, Apricot, Beige,
+ * Limette, Grün, Türkis, Blau, Indigo, Violett, Orchidee, Pink, Rosé). So bleiben Nachbarn
+ * auch bei vielen Ländern unterscheidbar.
+ */
+export const LAND_PALETTE = [
+  '#f2a6ab',
+  '#f3c39a',
+  '#f0e0a8',
+  '#d6e8a0',
+  '#9bd3a8',
+  '#93cfc0',
+  '#a4d2ec',
+  '#aeb9eb',
+  '#c3b0ea',
+  '#d6b0e8',
+  '#eab0d5',
+  '#e0b4c4',
+] as const;
 
 /** Feste Pastellfarben für die Länder im Norden (Schweden, Norwegen, Finnland, Russland). */
 const LAND_FESTFARBEN: Readonly<Record<string, string>> = {
@@ -125,7 +142,7 @@ export function landPaletteFarbe(landId: string): string {
       }
       let wahl: string | undefined = LAND_PALETTE.find((farbe) => !used.has(farbe));
       if (!wahl) {
-        // Alle sechs Farben bei Nachbarn belegt: die am seltensten genutzte nehmen.
+        // Alle Farben bei Nachbarn belegt: die am seltensten genutzte nehmen.
         let beste: string = LAND_PALETTE[0];
         let besteZahl = Infinity;
         for (const farbe of LAND_PALETTE) {
@@ -141,6 +158,33 @@ export function landPaletteFarbe(landId: string): string {
         wahl = beste;
       }
       paletteCache.set(land.id, wahl);
+    }
+    // v5.16: Nachbesserung – kein Land teilt sich eine Farbe mit einem Landnachbarn.
+    const cache = paletteCache;
+    for (let runde = 0; runde < 4; runde++) {
+      let geaendert = false;
+      for (const land of EUROPA_MAP.countries) {
+        if (LAND_FESTFARBEN[land.id]) continue;
+        const meine = cache.get(land.id);
+        const nachbarn = getLandNeighbors(land.id.toLowerCase())
+          .map((n) => cache.get(n.toUpperCase()))
+          .filter((f): f is string => Boolean(f));
+        if (!meine || !nachbarn.includes(meine)) continue;
+        const belegt = new Set<string>(nachbarn);
+        // Auch die Farben der Nachbarn der Nachbarn meiden, damit der Abstand klar bleibt.
+        for (const n of getLandNeighbors(land.id.toLowerCase())) {
+          for (const nn of getLandNeighbors(n)) {
+            const f = cache.get(nn.toUpperCase());
+            if (f) belegt.add(f);
+          }
+        }
+        const wahl = LAND_PALETTE.find((f) => !belegt.has(f)) ?? LAND_PALETTE.find((f) => !nachbarn.includes(f));
+        if (wahl && wahl !== meine) {
+          cache.set(land.id, wahl);
+          geaendert = true;
+        }
+      }
+      if (!geaendert) break;
     }
   }
   return paletteCache.get(id) ?? LAND_PALETTE[0];
