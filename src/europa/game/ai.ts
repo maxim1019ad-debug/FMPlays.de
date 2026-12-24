@@ -16,6 +16,7 @@ import {attackPowerOf} from '../core/combat';
 import {relationKey} from '../core/diplomacy';
 import {applyCommand} from '../core/state';
 import {VERTRAUEN_REKRUTIERUNG_MIN} from './vertrauen';
+import {enthaeltLandeinheiten, landwegFrei} from './autoAngriff';
 
 /** Geld, das die KI als Reserve fuer Ausbauten zurueckhaelt. */
 export const AI_MONEY_RESERVE = 120;
@@ -120,6 +121,8 @@ function aiMilitary(state: GameState, nation: NationState): void {
       if (!to || to.ownerId === nation.id) continue;
       const owner = state.nations[to.ownerId];
       if (!owner || !owner.active) continue;
+      // v6.9/v6.5: Landtruppen nur ueber Landwege schicken; ohne Landweg anderes Ziel suchen.
+      if (enthaeltLandeinheiten(from.units) && !landwegFrei(from.id, to.id)) continue;
       const theirPower = defensePower(state, to);
       // Klare Uebermacht noetig, damit die KI nicht sinnlos Truppen verheizt.
       if (myPower < theirPower * AI_ATTACK_RATIO + COMBAT_MIN_DAMAGE * 10 + 30) continue;

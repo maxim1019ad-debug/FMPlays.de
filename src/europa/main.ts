@@ -86,7 +86,7 @@ import {baueStaedteAnzeige, laufweltLandId, startStadtFuerLaufwelt, truppenAnzah
 import {armeLage, bauLage, type BauauftragAnzeige} from './game/panelModel';
 import {angriffAufStadt, militaerForschungsLage, militaerLage} from './game/militaer';
 import {einsatzLage, einsatzTicks} from './game/einsatz';
-import {autoAngriffLage} from './game/autoAngriff';
+import {autoAngriffLage, setzeLandwegPruefer} from './game/autoAngriff';
 import {
   aufgabenLage,
   belohneErfuellteAufgaben,
@@ -552,6 +552,12 @@ function landwegFuer(vonId: string, nachId: string): {lon: number; lat: number}[
   if (weg && !landwegCache.has(rueck)) landwegCache.set(rueck, [...weg].reverse().map((p) => ({lon: p.lon, lat: p.lat})));
   return weg;
 }
+// v6.9: Auto-Angriff und KI-Laender pruefen Landwege ueber dasselbe Netz wie die Oberflaeche (v6.5).
+setzeLandwegPruefer((vonId, nachId) => {
+  if (!walkSession) return undefined;
+  const weg = landwegFuer(vonId, nachId);
+  return weg === undefined ? undefined : weg !== null;
+});
 
 // Hinweis-Leiste unten und Pfeil (Einstieg und Tipps).
 const tutorialAnzeige = new TutorialAnzeige({
@@ -4526,7 +4532,7 @@ function renderArmee(): void {
   autoTitel.textContent = 'Auto-Angriff';
   armeeBody.appendChild(autoTitel);
   const autoHinweis = el('p', 'ek-sheet-note', 'ek-militaer-auto-hinweis');
-  autoHinweis.textContent = 'Eingeschaltet übernimmt eine Regel-KI: Sie greift nur mit klarer Übermacht an (mindestens 1,3-fach), wählt nahe und günstige Ziele und lässt die Verteidigung der eigenen Stadt vorgehen.';
+  autoHinweis.textContent = 'Eingeschaltet übernimmt eine Regel-KI: Sie bündelt alle Truppen und Gruppen einer Stadt zu einem Angriff mit klarer Übermacht (mindestens 1,3-fach), lässt eine kleine Verteidigung in der Stadt, schiebt nach einem Sieg automatisch den nächsten Angriff nach und marschiert mit Landeinheiten nur über Landwege (nie über See).';
   armeeBody.appendChild(autoHinweis);
   const autoLage = autoAngriffLage(gameState, nation.id);
   const autoByKey = new Map(autoLage.map((a) => [`${a.cityId}|${a.name}`, a]));

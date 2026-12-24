@@ -1,8 +1,10 @@
-// Europa-Krone v5.16: Auto-Angriff je Trupp oder Gruppe.
-// Regel-KI ohne Netz: schickt nur Angriffe mit klarer Uebermacht, waehlt nahe und
-// guenstige Ziele, verheizt keine Truppen und laesst die eigene Verteidigung vor.
-import type {AutoAngriffAuftrag, CommandResult, GameState, UnitCount} from '../core/types';
-import {UNIT_TYPES, normalizeUnitSelection, totalUnits} from '../core/balance';
+// Europa-Krone v5.16/v6.9: Auto-Angriff je Trupp oder Gruppe.
+// Regel-KI ohne Netz: schickt Angriffe gesammelt mit klarer Uebermacht, waehlt nahe und
+// guenstige Ziele, haelt eine Verteidigungsreserve in der Stadt, schiebt nach einem
+// gewonnenen Angriff automatisch den naechsten nach und beachtet die Landwege (v6.5):
+// Landeinheiten marschieren nur ueber Land, nie ueber See.
+import type {AutoAngriffAuftrag, CityState, CommandResult, GameState, UnitCount, UnitType} from '../core/types';
+import {UNIT_DEFS, UNIT_TYPES, normalizeUnitSelection, totalUnits} from '../core/balance';
 import {attackMultsFor, attackPowerAgainst, defenseMultsFor, defensePowerAgainst, describeUnits} from '../core/combat';
 import {nextId, pushEvent} from '../core/types';
 import {attackCity} from '../core/economy';
@@ -11,6 +13,41 @@ import {truppenZielPruefen, truppenZiele} from '../actions/truppen';
 /** So viel staerker muss der Trupp sein, bevor die Regel-KI angreift. */
 export const AUTO_ANGRIFF_MIN_VERHAELTNIS = 1.3;
 export const AUTO_ANGRIFF_NAME_MAX = 40;
+/** So viel Prozent der Stadtbesatzung bleiben als Verteidigung in der Stadt (abgerundet). */
+export const AUTO_ANGRIFF_GARNISON_PCT = 15;
+
+/** Prueft einen Landweg zwischen zwei Staedten (v6.5). null/undefined = unbekannt. */
+export type LandwegPruefer = (vonCityId: string, nachCityId: string) => boolean | null | undefined;
+let landwegPruefer: LandwegPruefer | null = null;
+
+/** Setzt den Landweg-Pruefer (in der Laufwelt: Landweg-Netz aus v6.5); null = Standard (erlaubt). */
+export function setzeLandwegPruefer(pruefer: LandwegPruefer | null): void {
+  landwegPruefer = pruefer;
+}
+
+/**
+ * true, wenn Landeinheiten zwischen den Staedten ueber Landwege fahren duerfen.
+ * Unbekannt (z. B. Laufwelt noch nicht bereit oder Test ohne Karte) zaehlt als erlaubt,
+ * wie in der Oberflaeche seit v6.5.
+ */
+export function landwegFrei(vonCityId: string, nachCityId: string): boolean {
+  if (!landwegPruefer) return true;
+  return landwegPruefer(vonCityId, nachCityId) !== false;
+}
+
+/** Landeinheit = braucht weder Hafen noch Flughafen (Infanterie, Panzer, Artillerie). */
+export function istLandeinheit(unit: UnitType): boolean {
+  const def = UNIT_DEFS[unit];
+  return !def.harborToHarbor && !def.needsAirport;
+}
+
+/** true, wenn die Truppen Auswahl mindestens eine Landeinheit enthaelt. */
+export function enthaeltLandeinheiten(units: UnitCount): boolean {
+  for (const type of UNIT_TYPES) {
+    if ((units[type] ?? 0) > 0 && istLandeinheit(type)) return true;
+  }
+  return false;
+}
 
 export interface AutoAngriffZiel {
   fromCityId: string;
@@ -41,16 +78,57 @@ function formatVerhaeltnis(wert: number | null): string {
   return `${wert.toFixed(1).replace('.', ',')}x`;
 }
 
-/** Bestes Ziel fuer einen Auftrag suchen (ohne den Spielstand zu aendern). */
+/** Einheiten eines Auftrags, die gerade in der Stadt stehen ("Trupp" = alle Truppen der Stadt). */
+function auftragsEinheiten(order: AutoAngriffAuftrag, city: CityState): UnitCount {
+  const result: UnitCount = {};
+  for (const type of UNIT_TYPES) {
+    const vorhanden = city.units[type] ?? 0;
+    const anzahl = order.name === 'Trupp' ? vorhanden : Math.min(order.units[type] ?? 0, vorhanden);
+    if (anzahl > 0) result[type] = anzahl;
+  }
+  return result;
+}
+
+/**
+ * Buendelt alle aktiven Auftraege einer Stadt zu einer Streitmacht: Gruppen und Trupp
+ * schlagen zusammen mit demselben Ziel zu, nicht jeder Trupp einzeln. Eine kleine
+ * Verteidigungsreserve bleibt in der Stadt, damit nach einem Sieg nachgeschoben werden kann.
+ */
+function angriffsTruppe(city: CityState, orders: readonly AutoAngriffAuftrag[]): UnitCount {
+  const wunsch: UnitCount = {};
+  for (const order of orders) {
+    const einheiten = auftragsEinheiten(order, city);
+    for (const type of UNIT_TYPES) {
+      const anzahl = einheiten[type] ?? 0;
+      if (anzahl > 0) wunsch[type] = (wunsch[type] ?? 0) + anzahl;
+    }
+  }
+  const result: UnitCount = {};
+  for (const type of UNIT_TYPES) {
+    const vorhanden = city.units[type] ?? 0;
+    if (vorhanden <= 0) continue;
+    // Mindestens eine Einheit bleibt als Besatzung in der Stadt, nie die letzte.
+    const reserve = vorhanden >= 2 ? Math.max(1, Math.floor((vorhanden * AUTO_ANGRIFF_GARNISON_PCT) / 100)) : vorhanden;
+    const verfuegbar = Math.max(0, vorhanden - reserve);
+    const anzahl = Math.min(wunsch[type] ?? 0, verfuegbar);
+    if (anzahl > 0) result[type] = anzahl;
+  }
+  return result;
+}
+
+/**
+ * Bestes Ziel fuer alle Auftraege einer Stadt suchen (ohne den Spielstand zu aendern).
+ * Die Streitmacht ist gebuendelt; Landeinheiten brauchen einen Landweg (v6.5).
+ */
 function besterAutoAngriff(
   state: GameState,
   nationId: string,
-  order: AutoAngriffAuftrag,
+  city: CityState,
+  orders: readonly AutoAngriffAuftrag[],
 ): {ziel: AutoAngriffZiel | null; grund: string} {
   const nation = state.nations[nationId];
   if (!nation || !nation.active) return {ziel: null, grund: 'Nation ist nicht aktiv.'};
-  const city = state.cities[order.cityId];
-  if (!city || city.ownerId !== nationId) return {ziel: null, grund: 'Stadt ist nicht mehr in eigener Hand.'};
+  if (city.ownerId !== nationId) return {ziel: null, grund: 'Stadt ist nicht mehr in eigener Hand.'};
   // Eigene Stadt wird belagert: Truppen bleiben zur Verteidigung.
   if (state.battles.some((battle) => battle.cityId === city.id && battle.defenderId === city.ownerId)) {
     return {ziel: null, grund: 'Stadt wird belagert – Truppen bleiben zur Verteidigung.'};
@@ -58,31 +136,36 @@ function besterAutoAngriff(
   if (state.missions.some((mission) => mission.nationId === nationId && mission.fromCityId === city.id && mission.kind === 'attack')) {
     return {ziel: null, grund: 'Trupp ist schon unterwegs.'};
   }
-  // Verfuegbar sind nur die Einheiten des Trupps, die wirklich in der Stadt stehen.
-  const verfuegbar: UnitCount = {};
-  for (const type of UNIT_TYPES) {
-    const anzahl = Math.min(order.units[type] ?? 0, city.units[type] ?? 0);
-    if (anzahl > 0) verfuegbar[type] = anzahl;
-  }
+  const verfuegbar = angriffsTruppe(city, orders);
   if (totalUnits(verfuegbar) <= 0) return {ziel: null, grund: 'Keine Truppen des Trupps in der Stadt.'};
 
   const kandidaten = truppenZiele(state, nationId, city.id).filter((ziel) => ziel.art === 'attack' && ziel.erreichbar);
   if (kandidaten.length === 0) return {ziel: null, grund: 'Kein erreichbares Angriffsziel in der Nähe.'};
 
   let bester: {ziel: AutoAngriffZiel; score: number} | null = null;
+  let landBlockiert = 0;
   for (const kandidat of kandidaten) {
     const toCity = state.cities[kandidat.toCityId];
     if (!toCity) continue;
     const owner = state.nations[toCity.ownerId];
     if (!owner || !owner.active) continue;
-    // Nur Einheiten nehmen, die dieses Ziel wirklich erreichen (z. B. kein Schiff auf dem Landweg).
+    // v6.5: Landeinheiten nur ueber Landwege schicken; ohne Landweg wird das Ziel uebersprungen.
+    const wegFrei = landwegFrei(city.id, toCity.id);
     const auswahl: UnitCount = {};
+    let landAbgelehnt = false;
     for (const type of UNIT_TYPES) {
       const anzahl = verfuegbar[type] ?? 0;
       if (anzahl <= 0) continue;
+      if (istLandeinheit(type) && !wegFrei) {
+        landAbgelehnt = true;
+        continue;
+      }
       if (truppenZielPruefen(state, nationId, city.id, toCity.id, {[type]: anzahl}).ok) auswahl[type] = anzahl;
     }
-    if (totalUnits(auswahl) <= 0) continue;
+    if (totalUnits(auswahl) <= 0) {
+      if (landAbgelehnt) landBlockiert += 1;
+      continue;
+    }
     const pruefung = truppenZielPruefen(state, nationId, city.id, toCity.id, auswahl);
     if (!pruefung.ok || pruefung.art !== 'attack') continue;
     const belagerung = state.battles.find((battle) => battle.cityId === toCity.id && battle.defenderId === toCity.ownerId);
@@ -123,6 +206,9 @@ function besterAutoAngriff(
     }
   }
   if (!bester) {
+    if (landBlockiert > 0 && landBlockiert === kandidaten.length) {
+      return {ziel: null, grund: 'Kein erreichbares Ziel über Land – Landeinheiten umgehen das Meer.'};
+    }
     return {ziel: null, grund: `Kein günstiges Ziel (mindestens ${AUTO_ANGRIFF_MIN_VERHAELTNIS.toFixed(1).replace('.', ',')}-fache Stärke nötig).`};
   }
   return {ziel: bester.ziel, grund: ''};
@@ -170,19 +256,34 @@ export function setzeAutoAngriff(
   return {ok: true};
 }
 
-/** Ein Tick Auto-Angriff: jeder aktive Auftrag prueft Ziele und schickt den Trupp bei Uebermacht los. */
+/**
+ * Ein Tick Auto-Angriff: alle Schalter einer Stadt wirken als eine Gruppe. Fuer jede Stadt
+ * mit Auftraegen wird ein Ziel gewaehlt und die gebuendelte Streitmacht geschlossen
+ * losgeschickt. Nach einem gewonnenen Angriff prueft der naechste Tick erneut und schiebt
+ * den naechsten Angriff aus derselben Stadt nach, solange Truppen und ein Ziel da sind.
+ */
 export function stepAutoAngriff(state: GameState): void {
   const auftraege = state.autoAngriffe ?? [];
   if (auftraege.length === 0) return;
-  for (const order of [...auftraege]) {
+  // Stadt verloren oder Land ausgeschieden: Auftrag sauber entfernen.
+  state.autoAngriffe = auftraege.filter((order) => {
     const nation = state.nations[order.nationId];
     const stadt = state.cities[order.cityId];
-    // Stadt verloren oder Land ausgeschieden: Auftrag sauber entfernen.
-    if (!nation || !nation.active || !stadt || stadt.ownerId !== nation.id) {
-      state.autoAngriffe = (state.autoAngriffe ?? []).filter((auftrag) => auftrag !== order);
-      continue;
-    }
-    const plan = besterAutoAngriff(state, nation.id, order);
+    return Boolean(nation && nation.active && stadt && stadt.ownerId === nation.id);
+  });
+  // Nach Nation und Stadt buendeln (alle Trupp-/Gruppen-Schalter einer Stadt ziehen mit).
+  const stadtAuftraege = new Map<string, AutoAngriffAuftrag[]>();
+  for (const order of state.autoAngriffe) {
+    const key = `${order.nationId}|${order.cityId}`;
+    const liste = stadtAuftraege.get(key) ?? [];
+    liste.push(order);
+    stadtAuftraege.set(key, liste);
+  }
+  for (const liste of stadtAuftraege.values()) {
+    const nation = state.nations[liste[0].nationId];
+    const stadt = state.cities[liste[0].cityId];
+    if (!nation || !stadt) continue;
+    const plan = besterAutoAngriff(state, nation.id, stadt, liste);
     if (!plan.ziel) continue;
     const ziel = plan.ziel;
     const result = attackCity(state, nation.id, ziel.fromCityId, ziel.toCityId, ziel.units);
@@ -202,7 +303,13 @@ export function autoAngriffLage(state: GameState, nationId: string): AutoAngriff
   for (const order of state.autoAngriffe ?? []) {
     if (order.nationId !== nationId) continue;
     const city = state.cities[order.cityId];
-    const plan = besterAutoAngriff(state, nationId, order);
+    // Alle Schalter derselben Stadt teilen sich das gebuendelte Ziel.
+    const stadtAuftraege = (state.autoAngriffe ?? []).filter(
+      (auftrag) => auftrag.nationId === nationId && auftrag.cityId === order.cityId,
+    );
+    const plan = city
+      ? besterAutoAngriff(state, nationId, city, stadtAuftraege)
+      : {ziel: null, grund: 'Stadt ist nicht mehr in eigener Hand.'};
     result.push({
       id: order.id,
       cityId: order.cityId,
