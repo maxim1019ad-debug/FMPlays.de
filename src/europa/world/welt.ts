@@ -269,12 +269,63 @@ export function erstelleLandPruefer(breitePx = 1024): (x: number, z: number) => 
     }
   }
   const daten = ctx.getImageData(0, 0, breitePx, hoehePx).data;
+  const roh = new Uint8Array(breitePx * hoehePx);
+  for (let i = 0; i < roh.length; i++) roh[i] = daten[i * 4] > 128 ? 1 : 0;
+  // v5.16: Schmale Lücken zwischen zwei Ländern (1 bis 2 Pixel, rund 0,6 m) schließen,
+  // damit die Figur über Ländergrenzen laufen kann. Die offene Küste bleibt, wo sie ist.
+  const land = schliesseLandLuecken(roh, breitePx, hoehePx);
   return (x: number, z: number): boolean => {
     if (Math.abs(x) > masse.halbBreite || Math.abs(z) > masse.halbTiefe) return false;
     const px = Math.floor(((x + masse.halbBreite) / (masse.halbBreite * 2)) * breitePx);
     const py = Math.floor(((z + masse.halbTiefe) / (masse.halbTiefe * 2)) * hoehePx);
     if (px < 0 || py < 0 || px >= breitePx || py >= hoehePx) return false;
-    return daten[(py * breitePx + px) * 4] > 128;
+    return land[py * breitePx + px] === 1;
   };
+}
+
+/**
+ * v5.16: Schließt schmale Wasser-Lücken in der Landmaske (Morphologisches Schließen mit
+ * Radius 1 Pixel). Füllt nur Spalten bis 2 Pixel Breite, die von Land umschlossen sind;
+ * breites Wasser und die offene Küste bleiben unverändert. Die Eingabe bleibt unberührt.
+ */
+export function schliesseLandLuecken(land: Uint8Array, breite: number, hoehe: number): Uint8Array {
+  const n = breite * hoehe;
+  const temp = new Uint8Array(n);
+  const weit = new Uint8Array(n);
+  const nahe = new Uint8Array(n);
+  const rand = (wert: number): number => (wert ? 1 : 0);
+  // 1) Verbreitern waagerecht
+  for (let y = 0; y < hoehe; y++) {
+    for (let x = 0; x < breite; x++) {
+      const i = y * breite + x;
+      temp[i] = land[i] || (x > 0 && land[i - 1]) || (x + 1 < breite && land[i + 1]) ? 1 : 0;
+    }
+  }
+  // 2) Verbreitern senkrecht
+  for (let y = 0; y < hoehe; y++) {
+    for (let x = 0; x < breite; x++) {
+      const i = y * breite + x;
+      weit[i] = temp[i] || (y > 0 && temp[i - breite]) || (y + 1 < hoehe && temp[i + breite]) ? 1 : 0;
+    }
+  }
+  // 3) Abtragen waagerecht
+  for (let y = 0; y < hoehe; y++) {
+    for (let x = 0; x < breite; x++) {
+      const i = y * breite + x;
+      const links = x > 0 ? weit[i - 1] : 1;
+      const rechts = x + 1 < breite ? weit[i + 1] : 1;
+      temp[i] = rand(weit[i] && links && rechts);
+    }
+  }
+  // 4) Abtragen senkrecht
+  for (let y = 0; y < hoehe; y++) {
+    for (let x = 0; x < breite; x++) {
+      const i = y * breite + x;
+      const oben = y > 0 ? temp[i - breite] : 1;
+      const unten = y + 1 < hoehe ? temp[i + breite] : 1;
+      nahe[i] = rand(temp[i] && oben && unten);
+    }
+  }
+  return nahe;
 }
 

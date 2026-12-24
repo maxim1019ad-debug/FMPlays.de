@@ -9,6 +9,7 @@ import {
   nachbarLaender,
   normalisiereLandId,
   pruefeFarbe,
+  schliesseLandLuecken,
   startPunktFuerLand,
   weltMasse,
   weltZuLonLat,
@@ -76,6 +77,38 @@ describe('Länder-Hilfen', () => {
     expect(nachbarLaender('de')).toContain('FR');
     expect(nachbarLaender('de')).not.toContain('DE');
     expect(nachbarLaender('is')).toEqual([]);
+  });
+
+  it('schließt schmale Lücken zwischen zwei Ländern (v5.16)', () => {
+    const b = 9;
+    const h = 3;
+    // Land links (x 0..2), 2 Pixel Lücke (x 3, 4), Land rechts (x 5..8).
+    const land = new Uint8Array(b * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < b; x++) land[y * b + x] = x <= 2 || x >= 5 ? 1 : 0;
+    const zu = schliesseLandLuecken(land, b, h);
+    for (let y = 0; y < h; y++) {
+      expect(zu[y * b + 3]).toBe(1);
+      expect(zu[y * b + 4]).toBe(1);
+      expect(zu[y * b + 0]).toBe(1);
+      expect(zu[y * b + 8]).toBe(1);
+    }
+    // Eingabe bleibt unverändert.
+    expect(land[0 * b + 3]).toBe(0);
+  });
+
+  it('lässt breitere Lücken, offenes Wasser und die Küste unverändert (v5.16)', () => {
+    const b = 14;
+    const h = 5;
+    // Land x 0..2, 3 Pixel Lücke (x 3..5), Land x 6..8, offenes Wasser x 9..13.
+    const land = new Uint8Array(b * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < b; x++) land[y * b + x] = x <= 2 || (x >= 6 && x <= 8) ? 1 : 0;
+    const zu = schliesseLandLuecken(land, b, h);
+    for (let y = 0; y < h; y++) {
+      expect(zu[y * b + 4]).toBe(0);
+      // Offenes Wasser und Küste (ab x = 8) bleiben wie vorher, das Land wächst nicht ins Meer.
+      for (let x = 8; x < b; x++) expect(zu[y * b + x]).toBe(land[y * b + x]);
+      for (let x = 0; x < b; x++) if (land[y * b + x] === 1) expect(zu[y * b + x]).toBe(1);
+    }
   });
 
   it('findet die Hauptstadt eines Landes als Startpunkt', () => {
