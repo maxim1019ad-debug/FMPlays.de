@@ -42,6 +42,7 @@ import {KUESTEN_ABSTAND_MAX_M as KUESTEN_ABSTAND_MAX, erstelleKuestenFeld, erste
 import {LANDNAME_ATLAS, erstelleLandnamenEbene, landnamenPlaetze} from './landnamen3d';
 import {findeSchiffsrouten, schiffPosition} from './schiffe';
 import {HIMMEL_WOLKEN_MAX, KARTEN_LICHT, tagesLicht, wolkenX, type LichtStimmung} from './himmel';
+import {istGrafikStufe, werteFuer, type GrafikStufe, type GrafikWerte} from './grafik';
 import {
   KANTE_BREITE,
   KACHEL_GROESSE,
@@ -75,6 +76,8 @@ export interface LaufweltOptionen {
   farbe: string;
   /** v4.4: Tagesanteil des Spieltages (0 bis 1, ein Tag = 20 s) fuer den leichten Tageslauf des Lichts. */
   tagesAnteil?: () => number;
+  /** v6.6: Grafik-Qualitaetsstufe beim Start (Standard: mittel). */
+  grafik?: GrafikStufe;
 }
 
 export interface Laufwelt {
@@ -138,6 +141,10 @@ export interface Laufwelt {
    * Liefert Stuetzpunkte von Start bis Ziel nur ueber Land; null, wenn Wasser dazwischen liegt.
    */
   landweg(von: {lat: number; lon: number}, nach: {lat: number; lon: number}): {lon: number; lat: number}[] | null;
+  /** v6.6: Grafik-Qualitaetsstufe live umschalten (niedrig, mittel, hoch, ultra). */
+  setzeGrafik(stufe: GrafikStufe): void;
+  /** v6.6: Aktuelle, messbare Grafikwerte (Schatten, Objekte, Sicht, Wasser, Schilder). */
+  grafikLage(): GrafikLage;
 }
 
 /**
@@ -161,6 +168,12 @@ function erstelleKartenLandweg(landPruefer: (x: number, z: number) => boolean): 
   sperreBinnenwasser({...grund, fluesse: false});
   markiereFlussnaehe(kosten, grund);
   return erstelleLandwegNetz({...grund, zusatzKosten: kosten});
+}
+
+export interface GrafikLage extends GrafikWerte {
+  wolkenSichtbar: boolean;
+  dekoSchattenAnzahl: number;
+  kartenModus: boolean;
 }
 
 export interface LichtLage {
@@ -607,7 +620,7 @@ function baueDeko(
   standorte: readonly DecoHausStandort[],
   baeume: readonly {x: number; z: number; breite: number}[],
   schattenTextur: THREE.Texture,
-): {gruppe: THREE.Group; anzahlHaeuser: number; anzahlSchatten: number; entsorgen: () => void} {
+): {gruppe: THREE.Group; anzahlHaeuser: number; anzahlSchatten: number; schattenMesh: THREE.InstancedMesh | null; entsorgen: () => void} {
   const gruppe = new THREE.Group();
   gruppe.name = 'deko';
   const matrix = new THREE.Matrix4();
@@ -616,6 +629,7 @@ function baueDeko(
   const farbe = new THREE.Color();
   const geos: THREE.BufferGeometry[] = [];
   const mats: THREE.Material[] = [];
+  let schattenMesh: THREE.InstancedMesh | null = null;
   if (standorte.length > 0) {
     const koerperGeo = new THREE.BoxGeometry(1, 1, 1);
     koerperGeo.translate(0, 0.5, 0);
@@ -662,6 +676,7 @@ function baueDeko(
       depthWrite: false,
     });
     const schatten = new THREE.InstancedMesh(schattenGeo, schattenMat, schattenAnz);
+    schattenMesh = schatten;
     schatten.frustumCulled = false;
     schatten.renderOrder = 2;
     schatten.userData.keinSchatten = true;
@@ -685,6 +700,7 @@ function baueDeko(
     gruppe,
     anzahlHaeuser: standorte.length,
     anzahlSchatten: schattenAnz,
+    schattenMesh,
     entsorgen(): void {
       for (const g of geos) g.dispose();
       for (const m of mats) m.dispose();
@@ -710,11 +726,13 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   await ladeRapier();
   const masse = weltMasse();
   const mobil = istMobil();
+  let grafikStufe: GrafikStufe = optionen.grafik && istGrafikStufe(optionen.grafik) ? optionen.grafik : 'mittel';
+  let grafik: GrafikWerte = werteFuer(grafikStufe, mobil);
 
   // --- Renderer -------------------------------------------------------------
-  const renderer = new THREE.WebGLRenderer({antialias: !mobil, powerPreference: 'high-performance'});
-  // Pixelverhältnis immer höchstens 1,5 (Spec v4.0), weiche Schatten (PCFSoft) seit v5.0 an.
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  const renderer = new THREE.WebGLRenderer({antialias: !mobil && grafik.kantenGlaettung, powerPreference: 'high-performance'});
+  // Pixelverhältnis je Grafikstufe (mittel hoechstens 1,5 wie seit v4.0), weiche Schatten seit v5.0.
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, grafik.pixelRatio));
   renderer.shadowMap.enabled = true;
   // v5.8: PCFShadowMap mit Radius 3 (weiche Schatten, kein veralteter PCFSoft-Modus).
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -748,19 +766,21 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   // --- Szene, Himmel, Nebel (v4.4: Kuppel mit Farbverlauf, Dunst am Horizont) -------
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(KARTEN_LICHT.horizontFarbe);
-  // v5.7: hellblauer Himmel, Dunst erst in der Ferne (dichte Welt: 70 bis 360 m).
-  scene.fog = new THREE.Fog(0xbfe0f7, 70, 360);
+  // v5.7/v6.6: hellblauer Himmel, Dunst in der Ferne (Nah/Fern und Sichtweite je Grafikstufe).
+  scene.fog = new THREE.Fog(0xbfe0f7, grafik.nebelNah, grafik.nebelFern);
+  const himmelFog = scene.fog;
 
-  const camera = new THREE.PerspectiveCamera(standardFov(w, h), w / h, 0.08, 600);
+  const camera = new THREE.PerspectiveCamera(standardFov(w, h), w / h, 0.08, grafik.sichtweite);
 
   // v5.0: Warmes Licht mit weichen Schatten (PCFSoft, 1024 auf dem Handy, 2048 am PC).
   // v5.6: neutrales Himmelslicht von unten (kein beiger Boden-Schein).
   const hemisphaere = new THREE.HemisphereLight(0xd6e9ff, 0xcfd9e4, 1.0);
   scene.add(hemisphaere);
   const sonne = new THREE.DirectionalLight(0xfff1d6, 1.8);
-  sonne.castShadow = true;
-  // v5.8: 1024er Schattenkarte, enger Bereich um die Figur.
-  sonne.shadow.mapSize.set(1024, 1024);
+  sonne.castShadow = grafik.schatten;
+  // v5.8/v6.6: Schattenkarte je Stufe (1024 mittel, 2048 hoch, 4096 ultra), enger Bereich um die Figur.
+  let letzteSchattenKarte = Math.max(1024, grafik.schattenKarte);
+  sonne.shadow.mapSize.set(letzteSchattenKarte, letzteSchattenKarte);
   sonne.shadow.camera.near = 1;
   sonne.shadow.camera.far = 150;
   sonne.shadow.camera.left = -32;
@@ -1060,9 +1080,11 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   scene.add(gewaesserMesh);
 
   const staedtePunkte = EUROPA_MAP.cities.map((c) => lonLatZuWelt(c.lon, c.lat));
-  const baeume = baueBaeume(mobil ? BAEUME_MOBIL : BAEUME_PC, staedtePunkte, landPruefer);
-  baeume.staemme.castShadow = true;
-  baeume.kronen.castShadow = true;
+  // v6.6: alle Stufen teilen sich einen Baumvorrat (groesste Stufe); die sichtbare Zahl steuert die Grafikstufe.
+  const maxGrafik = werteFuer('ultra', mobil);
+  const baeume = baueBaeume(Math.max(maxGrafik.baeume, mobil ? BAEUME_MOBIL : BAEUME_PC), staedtePunkte, landPruefer);
+  baeume.staemme.castShadow = grafik.schatten && grafik.baumSchatten;
+  baeume.kronen.castShadow = grafik.schatten && grafik.baumSchatten;
   scene.add(baeume.staemme, baeume.kronen);
 
   const relief = baueRelief(staedtePunkte, landPruefer, mobil ? 0.6 : 1);
@@ -1089,8 +1111,8 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   );
   scene.add(schiffe.mesh);
 
-  // v4.4: hoechstens 8 flache Wolkenflaechen hoch ueber der Karte (ein InstancedMesh).
-  const wolken = baueWolken(HIMMEL_WOLKEN_MAX, masse.halbBreite, masse.halbTiefe);
+  // v4.4/v6.6: flache Wolkenflaechen hoch ueber der Karte (ein InstancedMesh); sichtbare Zahl je Grafikstufe (0 bis 20).
+  const wolken = baueWolken(Math.max(HIMMEL_WOLKEN_MAX, maxGrafik.wolken), masse.halbBreite, masse.halbTiefe);
   scene.add(wolken.mesh);
   wendeTagesLichtAn();
 
@@ -1157,6 +1179,50 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   const deko = baueDeko([], baeume.punkte, kontaktTextur);
   scene.add(deko.gruppe);
 
+  // v6.6: Grafikstufe live anwenden (Schatten, Pixelverhaeltnis, Objekte, Nebel, Sicht, Wasser).
+  const wendeGrafikAn = (stufe: GrafikStufe): void => {
+    grafik = werteFuer(stufe, mobil);
+    grafikStufe = grafik.stufe;
+    const dpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
+    renderer.setPixelRatio(Math.min(dpr, grafik.pixelRatio));
+    renderer.setSize(w, h, false);
+    sonne.castShadow = grafik.schatten;
+    if (grafik.schattenKarte !== letzteSchattenKarte) {
+      letzteSchattenKarte = Math.max(1024, grafik.schattenKarte);
+      sonne.shadow.mapSize.set(letzteSchattenKarte, letzteSchattenKarte);
+      if (sonne.shadow.map) {
+        sonne.shadow.map.dispose();
+        sonne.shadow.map = null;
+      }
+    }
+    const baumAnz = Math.max(0, Math.min(grafik.baeume, baeume.anzahl));
+    baeume.staemme.count = baumAnz;
+    baeume.kronen.count = baumAnz;
+    baeume.staemme.castShadow = grafik.schatten && grafik.baumSchatten;
+    baeume.kronen.castShadow = grafik.schatten && grafik.baumSchatten;
+    if (deko.schattenMesh) {
+      const anzahl = grafik.dekoSchatten ? Math.min(baumAnz, deko.schattenMesh.instanceMatrix.count) : 0;
+      deko.schattenMesh.count = anzahl;
+      deko.schattenMesh.visible = anzahl > 0;
+      deko.schattenMesh.instanceMatrix.needsUpdate = true;
+    }
+    const wolkenAnz = Math.max(0, Math.min(grafik.wolken, wolken.daten.length));
+    wolken.mesh.count = wolkenAnz;
+    wolken.mesh.visible = !ansichtKarte && wolkenAnz > 0;
+    if (himmelFog instanceof THREE.Fog) {
+      himmelFog.near = grafik.nebelNah;
+      himmelFog.far = grafik.nebelFern;
+    }
+    wasserMat.uniforms.uWellen.value = grafik.wasserWellen;
+    wasserMat.uniforms.uSpiegel.value = grafik.wasserSpiegel;
+    wasserMat.uniforms.uNebelNah.value = grafik.nebelNah;
+    wasserMat.uniforms.uNebelFern.value = grafik.nebelFern;
+    if (!ansichtKarte) {
+      camera.far = grafik.sichtweite;
+      camera.updateProjectionMatrix();
+    }
+  };
+
   // --- Hindernisse für Kamera und Physik: Berge/Hügel (fest) und Häuser/Türme (aus staedte3d) ---
   let hausHindernisse: readonly KameraHindernis[] = [];
   const naheHindernisse = (ziel: Vektor3, pos: Vektor3): KameraHindernis[] => {
@@ -1185,6 +1251,8 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   let nutzerNeigung = false;
   // Kartenansicht "Karte" aktiv? (wird schon in setzeGroesse gebraucht)
   let ansichtKarte = false;
+  // v6.6: Startwerte der Grafikstufe anwenden (alle Teile sind jetzt angelegt).
+  wendeGrafikAn(grafikStufe);
   const zielFuerKamera = (): Vektor3 => {
     const p = physik.position();
     return kameraZiel({x: p.x, y: p.y + standHoehe, z: p.z}, kameraZustand);
@@ -1231,7 +1299,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
     }
     w = neu.w;
     h = neu.h;
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, grafik.pixelRatio));
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.fov = fov;
@@ -1283,7 +1351,6 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   // Kartenansicht "Karte": feste Kamera senkrecht von oben, nur Kartenmitte und Zoom ändern sich.
   let kartenZoomWert = KARTE_ZOOM_MIN;
   const kartenMitteWert = {x: 0, z: 0};
-  const himmelFog = scene.fog;
   const setzeKartenMitteBegrenzt = (x: number, z: number): void => {
     const hoehe = kartenKameraHoehe(w, h, masse.breite, masse.tiefe, kartenZoomWert, KARTE_FOV);
     const sicht = kartenSichtGroesse(w, h, hoehe, KARTE_FOV);
@@ -1656,7 +1723,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       // Figur, Kontaktkreis und Wolken stören die Draufsicht; die Eingabe ist gesperrt.
       avatar.gruppe.visible = !an;
       kontaktKreis.visible = !an;
-      wolken.mesh.visible = !an;
+      wolken.mesh.visible = !an && wolken.mesh.count > 0;
       himmelkuppel.mesh.visible = !an;
       eingabe.sperre(an);
       scene.fog = an ? null : himmelFog;
@@ -1676,7 +1743,7 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
         // Zurück zum Laufen: Kamera wieder hinter die Figur.
         camera.up.set(0, 1, 0);
         camera.near = 0.08;
-        camera.far = 600;
+        camera.far = grafik.sichtweite;
         camera.fov = standardFov(w, h);
         setzeBildVersatz();
         camera.updateProjectionMatrix();
@@ -1704,6 +1771,32 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
 
     kartenMitte(): {x: number; z: number} {
       return {x: kartenMitteWert.x, z: kartenMitteWert.z};
+    },
+
+    setzeGrafik(stufe: GrafikStufe): void {
+      if (!istGrafikStufe(stufe)) return;
+      wendeGrafikAn(stufe);
+    },
+
+    grafikLage(): GrafikLage {
+      return {
+        ...grafik,
+        schatten: sonne.castShadow,
+        schattenKarte: sonne.castShadow ? sonne.shadow.mapSize.x : 0,
+        pixelRatio: renderer.getPixelRatio(),
+        kantenGlaettung: Boolean(renderer.getContext().getContextAttributes()?.antialias),
+        baeume: baeume.staemme.count,
+        wolken: wolken.mesh.count,
+        wolkenSichtbar: wolken.mesh.visible,
+        nebelNah: himmelFog instanceof THREE.Fog ? himmelFog.near : 0,
+        nebelFern: himmelFog instanceof THREE.Fog ? himmelFog.far : 0,
+        sichtweite: ansichtKarte ? grafik.sichtweite : camera.far,
+        wasserWellen: wasserMat.uniforms.uWellen.value,
+        wasserSpiegel: wasserMat.uniforms.uSpiegel.value,
+        dekoSchatten: (deko.schattenMesh?.count ?? 0) > 0,
+        dekoSchattenAnzahl: deko.schattenMesh?.count ?? 0,
+        kartenModus: ansichtKarte,
+      };
     },
 
     statistik(): {calls: number; dreiecke: number; pixelVerhaeltnis: number} {

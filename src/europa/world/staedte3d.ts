@@ -6,7 +6,7 @@
 // Karte mit Truppenzahl in Klammern).
 import * as THREE from 'three';
 import {EUROPA_MAP} from '../lib/mapData';
-import {lonLatZuWelt, punktAufBildschirm, scheibchenDurchmesser, staedteAnkerHoehe, staedteTreffer, stadtMitHaeusern, type StadtAnzeige} from './staedteMathe';
+import {LOD_NAH_M, lonLatZuWelt, punktAufBildschirm, scheibchenDurchmesser, staedteAnkerHoehe, staedteTreffer, type StadtAnzeige} from './staedteMathe';
 import {erstelleEinheitGeometrie, erstelleGeruestGeometrie} from './figuren';
 import type {UnitType} from '../core/types';
 import {
@@ -16,12 +16,12 @@ import {
   FIGUR_BAND_Z_M,
   FIGUR_BODEN_Y,
   FIGUR_HOEHE_M,
+  FIGUR_LOD_NAH_M,
   FIGUR_RAND_BREITE,
   FIGUR_RAND_HOEHE,
   figurHoeheUeberBoden,
   figurSkalierung,
   figurenFarbe,
-  figurenNah,
   figurenPaare,
   stadtFigurenVersatz,
   truppenKlammer,
@@ -293,6 +293,15 @@ export function erstelleStaedte3d(daten: {
   groesse?: () => {w: number; h: number};
   /** v5.11: Liegt ein Punkt auf Land? Truppenplatten im Wasser werden weggelassen. */
   istLand?: (x: number, z: number) => boolean;
+  /** v6.6: Grafikstufe – Abstand in Metern fuer Haeuser (Standard LOD_NAH_M = 70). */
+  hausLod?: () => number;
+  /** v6.6: Grafikstufe – Abstand in Metern fuer Stadtschilder im Laufmodus (Standard 30). */
+  labelAbstand?: () => number;
+  /** v6.6: Grafikstufe – Hoechstzahl der Stadtschilder im Laufmodus / in der Karte. */
+  maxLabelsLauf?: () => number;
+  maxLabelsKarte?: () => number;
+  /** v6.6: Grafikstufe – Abstand in Metern fuer Truppen-Figuren statt Farbklecks. */
+  figurNahM?: () => number;
 }): Staedte3d {
   const gruppe = new THREE.Group();
   gruppe.name = 'staedte3d';
@@ -430,9 +439,11 @@ export function erstelleStaedte3d(daten: {
     const kamera = daten.kamera.position;
     const nah: boolean[] = [];
     let geaendert = false;
+    const hausAbstand = daten.hausLod?.() ?? LOD_NAH_M;
     for (let i = 0; i < layout.anker.length; i++) {
       const a = layout.anker[i];
-      const mit = stadtMitHaeusern(karteAktiv, Math.hypot(a.x - kamera.x, a.z - kamera.z));
+      const abstand = Math.hypot(a.x - kamera.x, a.z - kamera.z);
+      const mit = !karteAktiv && Number.isFinite(abstand) && abstand <= hausAbstand;
       nah.push(mit);
       if (mit !== lodNah[i]) geaendert = true;
     }
@@ -677,7 +688,8 @@ export function erstelleStaedte3d(daten: {
     for (let i = 0; i < layout.figurStaedte.length; i++) {
       const f = layout.figurStaedte[i];
       const a = layout.anker[i];
-      const nah = f.anzahl > 0 && figurenNah(karteAktiv, Math.hypot(a.x - kamera.x, a.z - kamera.z));
+      const figurAbstand = daten.figurNahM?.() ?? FIGUR_LOD_NAH_M;
+      const nah = f.anzahl > 0 && !karteAktiv && Number.isFinite(figurAbstand) && Math.hypot(a.x - kamera.x, a.z - kamera.z) <= figurAbstand;
       neu[i] = nah;
       if (figurNahJetzt[i] !== nah) geaendert = true;
     }
@@ -743,7 +755,7 @@ export function erstelleStaedte3d(daten: {
     const karteAktiv = daten.kartenAktiv?.() ?? false;
     const kartenZoom = daten.kartenZoom?.() ?? 1;
     const nurHaupt = nurHauptstaedte(karteAktiv, kartenZoom);
-    const maxAnzahl = karteAktiv ? (nurHaupt ? 24 : LABEL_KARTE_MAX) : LABEL_MAX;
+    const maxAnzahl = karteAktiv ? (nurHaupt ? 24 : (daten.maxLabelsKarte?.() ?? LABEL_KARTE_MAX)) : (daten.maxLabelsLauf?.() ?? LABEL_MAX);
     // v4.1/v4.2: Figuren (bis 40 m) bzw. Farbklecks-Band, Gerueste und Restzeit-Schilder nur im
     // Laufmodus (in der Karte: Truppenzahl im Schild).
     figurenLodAktualisieren(karteAktiv);
@@ -757,7 +769,7 @@ export function erstelleStaedte3d(daten: {
       if (nurHaupt && !a.capital) continue;
       const p = punktAufBildschirm({x: a.x, y: a.y, z: a.z}, daten.kamera, breite, hoehe);
       if (!p.sichtbar) continue;
-      if (!karteAktiv && p.abstand > LABEL_FUSS_ABSTAND) continue;
+      if (!karteAktiv && p.abstand > (daten.labelAbstand?.() ?? LABEL_FUSS_ABSTAND)) continue;
       const e = labelAtlas?.eintraege[i];
       if (!e || e.rechtsPx <= 0) continue;
       if (p.x < -30 || p.x > breite + 30 || p.y < -30 || p.y > hoehe + 30) continue;

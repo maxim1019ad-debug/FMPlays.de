@@ -119,6 +119,17 @@ import {
 } from './world/walkHud';
 import {begrenzeKartenZoom, kartenSichtGroesse} from './world/kartenansicht';
 import {erstelleBewegungsEbene, type BewegungsEbene} from './world/bewegungen3d';
+import {
+  GRAFIK_NAMEN,
+  GRAFIK_STUFEN,
+  istGrafikStufe,
+  istMobilGeraet,
+  ladeGrafikStufe,
+  speichereGrafikStufe,
+  werteFuer,
+  type GrafikStufe,
+  type GrafikWerte,
+} from './world/grafik';
 import {besitzFuerLaender} from './world/landFarben';
 import {erstelleGefechtsEbene, GEFECHT_ANLAUF_MS, GEFECHT_ERGEBNIS_MS, type GefechtsEbene} from './world/gefecht3d';
 import {figurenFarbe} from './world/staedteTruppen';
@@ -223,6 +234,23 @@ const mapData = EUROPA_MAP;
 const storage = browserStorage();
 // Ton laden (Einstellungen) und auf die erste Beruehrung der Seite warten.
 starteTon(storage);
+
+// --- Grafik -------------------------------------------------------------------
+// v6.6: Grafik-Qualitaetsstufe im Browser-Speicher merken (Standard: Handy mittel, PC hoch).
+let grafikStufe: GrafikStufe = ladeGrafikStufe(storage, istMobilGeraet());
+function grafikWerteJetzt(): GrafikWerte {
+  return werteFuer(grafikStufe, istMobilGeraet());
+}
+/** Grafikstufe wechseln: speichern, Laufwelt live umstellen, Schalter und Auswahlfeld nachziehen. */
+function setzeGrafikStufe(stufe: GrafikStufe): void {
+  if (!istGrafikStufe(stufe)) return;
+  grafikStufe = stufe;
+  speichereGrafikStufe(storage, stufe);
+  walkSession?.laufwelt.setzeGrafik(stufe);
+  walkHud?.setzeGrafik(stufe);
+  const wahl = mehrBody?.querySelector<HTMLSelectElement>('#ek-grafik-wahl');
+  if (wahl && wahl.value !== stufe) wahl.value = stufe;
+}
 
 // --- DOM --------------------------------------------------------------------
 const startSection = $<HTMLElement>('ek-start');
@@ -2489,6 +2517,7 @@ async function enterWalk(): Promise<void> {
       farbe,
       startStadt: start,
       tagesAnteil: () => (state ? tagesAnteil() : 0.25),
+      grafik: grafikStufe,
     });
     if (!walkMode) {
       // Während des Ladens wieder verlassen: Laufwelt sofort aufräumen.
@@ -2511,6 +2540,12 @@ async function enterWalk(): Promise<void> {
       },
       // v5.11: Truppenplatten nur auf Land (keine hellen Rechtecke im Meer).
       istLand: erstelleWalkLandPruefer(768),
+      // v6.6: Grafikstufe steuert Haeuser-Abstand, Schildzahl, Schildabstand und Figuren-Abstand.
+      hausLod: () => grafikWerteJetzt().hausLod,
+      labelAbstand: () => grafikWerteJetzt().labelAbstand,
+      maxLabelsLauf: () => grafikWerteJetzt().labelsLauf,
+      maxLabelsKarte: () => grafikWerteJetzt().labelsKarte,
+      figurNahM: () => grafikWerteJetzt().figurNah,
     });
     // v4.2: stetige Bewegung (Spieluhr) und LOD ueber die Kamera (ab 40 m nur Farbklecks-Band).
     spielUhrAnschliessen();
@@ -2522,6 +2557,10 @@ async function enterWalk(): Promise<void> {
         const r = walkHost.getBoundingClientRect();
         return {w: Math.max(1, r.width), h: Math.max(1, r.height)};
       },
+      // v6.6: Grafikstufe steuert Zahl der Bewegungsschilder, Bewegungen und Figuren-Abstand.
+      maxSchilder: () => grafikWerteJetzt().bewegungsSchilder,
+      maxBewegungen: () => grafikWerteJetzt().bewegungen,
+      figurNahM: () => grafikWerteJetzt().figurNah,
     });
     laufwelt.ziele[0]?.add(bewegungen.gruppe);
     // v4.3: Gefecht (Figuren, Staubwolken, Aufblitzen) auf demselben Brett.
@@ -2582,6 +2621,14 @@ async function enterWalk(): Promise<void> {
         const an = tonUmschalten();
         if (an) tonSpielen('klick');
         return an;
+      },
+      grafik: grafikStufe,
+      onGrafik: () => {
+        const index = GRAFIK_STUFEN.indexOf(grafikStufe);
+        const neu = GRAFIK_STUFEN[(index + 1) % GRAFIK_STUFEN.length];
+        setzeGrafikStufe(neu);
+        tonSpielen('klick');
+        return neu;
       },
     });
     // v5.14: Meerrauschen an den Anteil Meer im Kamerablick anpassen.
@@ -2644,6 +2691,12 @@ async function enterWalk(): Promise<void> {
       kartenMitte: () => laufwelt.kartenMitte(),
       setzeKartenMitte: (x: number, z: number) => laufwelt.setzeKartenMitte(x, z),
       statistik: () => laufwelt.statistik(),
+      // v6.6: Grafikstufe und messbare Grafikwerte fuer den Browser-Test.
+      grafik: () => laufwelt.grafikLage(),
+      setzeGrafik: (stufe: GrafikStufe) => {
+        setzeGrafikStufe(stufe);
+        return laufwelt.grafikLage();
+      },
       // v4.4: Licht, Himmel, Nebel und Wolken (fuer Browser-Test und Doku).
       licht: () => laufwelt.lichtLage(),
       schilder: () => staedte.sichtbareSchilder(),
@@ -3466,6 +3519,31 @@ function renderMehr(art: 'einstellungen' | 'chat' | 'rangliste'): void {
     effektBlock.append(effektReglerLabel, effektRegler);
     tonWrap.append(musikBlock, effektBlock);
 
+    // v6.6: Grafik-Qualitaet (niedrig, mittel, hoch, ultra), im Browser-Speicher gemerkt.
+    const grafikZeile = el('div', 'ek-mehr-row');
+    const grafikLabel = el('label', 'ek-mehr-label');
+    grafikLabel.setAttribute('for', 'ek-grafik-wahl');
+    grafikLabel.textContent = 'Grafik';
+    const grafikWahl = el('select', 'ek-grafik-wahl', 'ek-grafik-wahl');
+    grafikWahl.id = 'ek-grafik-wahl';
+    grafikWahl.setAttribute('aria-label', 'Grafik-Qualität');
+    for (const stufe of GRAFIK_STUFEN) {
+      const option = document.createElement('option');
+      option.value = stufe;
+      option.textContent = GRAFIK_NAMEN[stufe];
+      grafikWahl.appendChild(option);
+    }
+    grafikWahl.value = grafikStufe;
+    grafikWahl.addEventListener('change', () => {
+      if (!istGrafikStufe(grafikWahl.value)) return;
+      setzeGrafikStufe(grafikWahl.value);
+      tonSpielen('klick');
+    });
+    grafikZeile.append(grafikLabel, grafikWahl);
+    const grafikHinweis = el('p', 'ek-sheet-note', 'ek-grafik-hinweis');
+    grafikHinweis.textContent =
+      'Niedrig: schnell auf schwachen Geräten (keine Schatten, weniger Bäume, kürzere Sicht). Mittel: Standard. Hoch: mehr Bäume und Schilder, feineres Wasser. Ultra: alles an, mit Spiegelung, Dunst, Wolken und voller Sichtweite.';
+
     const zeile = el('div', 'ek-mehr-row');
     const label = el('span', 'ek-mehr-label');
     label.textContent = 'KI-Gegner';
@@ -3620,7 +3698,7 @@ function renderMehr(art: 'einstellungen' | 'chat' | 'rangliste'): void {
     teilBlock.append(teilTitel, codeKopierenBtn, codeFeld, codeEinfuegenBtn, dateiSpeichernBtn, dateiLadenBtn, dateiInput, teilStatus, neuBtn, neuFrage);
     const version = el('p', 'ek-sheet-note');
     version.textContent = `Europa-Krone · Version ${EUROPA_VERSION}`;
-    mehrBody.append(tonZeile, tonAusZeile, tonHinweis, tonWrap, zeile, hinweis, teilBlock, tutorialZeile, startBtn, version);
+    mehrBody.append(tonZeile, tonAusZeile, tonHinweis, tonWrap, grafikZeile, grafikHinweis, zeile, hinweis, teilBlock, tutorialZeile, startBtn, version);
   } else if (art === 'chat') {
     mehrTitle.textContent = 'Chat';
     const gameState = state;

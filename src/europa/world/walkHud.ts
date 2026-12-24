@@ -4,6 +4,7 @@
 // (44 bis 52 px hoch) und unten ein News-Ticker (28 bis 34 px hoch).
 // Alles andere (Folgen, Einstellungen, Pause, Karte / Zu Fuss, Schulterblick)
 // liegt im aufklappbaren Menü.
+import {GRAFIK_NAMEN, type GrafikStufe} from './grafik';
 
 /** Höchstzahl sichtbarer Knöpfe im Lauf-HUD: 5 Seitenknöpfe + Sprung + Menü. */
 export const WALK_HUD_KNOPFBAR = 7;
@@ -31,6 +32,9 @@ export interface WalkHudOptionen {
   /** v5.14: aktueller Ton-Zustand und Umschalter (im Menü). */
   tonAn?: boolean;
   onTon?: () => boolean;
+  /** v6.6: aktuelle Grafikstufe und Weiterschalter (im Menü). */
+  grafik?: GrafikStufe;
+  onGrafik?: () => GrafikStufe;
 }
 
 export interface WalkHud {
@@ -42,6 +46,8 @@ export interface WalkHud {
   setzeSchulter(an: boolean): void;
   /** v5.14: Beschriftung des Ton-Schalters im Menü aktualisieren. */
   setzeTon(an: boolean): void;
+  /** v6.6: Beschriftung des Grafik-Schalters im Menü aktualisieren. */
+  setzeGrafik(stufe: GrafikStufe): void;
   /** Kartenansicht an/aus: Menü-Eintrag wechselt zwischen "Karte" und "Zu Fuss". */
   setzeKartenModus(an: boolean): void;
   entfernen(): void;
@@ -171,6 +177,21 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
   });
   menue.appendChild(tonBtn);
 
+  // v6.6: Grafikstufe direkt im Lauf-Menü weiterschalten (niedrig -> mittel -> hoch -> ultra).
+  const grafikBtn = document.createElement('button');
+  grafikBtn.type = 'button';
+  grafikBtn.className = 'ekw-menue-item ekw-menue-schalter';
+  grafikBtn.dataset.testid = 'ek-walk-grafik';
+  grafikBtn.setAttribute('role', 'menuitem');
+  const grafikText = (stufe: GrafikStufe): string => `Grafik: ${GRAFIK_NAMEN[stufe]}`;
+  const startGrafik: GrafikStufe = opt.grafik ?? 'mittel';
+  grafikBtn.textContent = grafikText(startGrafik);
+  grafikBtn.addEventListener('click', () => {
+    const neu = opt.onGrafik?.();
+    if (neu) setzeGrafik(neu);
+  });
+  menue.appendChild(grafikBtn);
+
   // v5.13: Seitenknopf = Symbol oben, kurzer Text unten (gleicher Stil wie Pille und Menüknopf).
   const setzeSeitenInhalt = (b: HTMLButtonElement, e: KnopfEintrag): void => {
     b.innerHTML = `<span class="ekw-seite-ico" aria-hidden="true">${SEITEN_ICONS[e.ziel] ?? ''}</span><span class="ekw-seite-text"></span>`;
@@ -234,6 +255,9 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
     tonBtn.textContent = tonText(an);
     tonBtn.setAttribute('aria-checked', an ? 'true' : 'false');
   };
+  const setzeGrafik = (stufe: GrafikStufe): void => {
+    grafikBtn.textContent = grafikText(stufe);
+  };
   const setzeKartenModus = (an: boolean): void => {
     kartenModus = Boolean(an);
     if (karteBtn) karteBtn.textContent = kartenModus ? 'Zu Fuss' : 'Karte';
@@ -262,6 +286,7 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
     },
     setzeSchulter,
     setzeTon,
+    setzeGrafik,
     setzeKartenModus,
     entfernen(): void {
       el.remove();

@@ -125,6 +125,9 @@ uniform vec3 uHimmel;
 uniform vec3 uNebel;
 uniform float uNebelNah;
 uniform float uNebelFern;
+// v6.6: Grafikstufe – Wellenaufwand (0 = ruhig, 2,2 = feinste Wellen) und Staerke der Spiegelung.
+uniform float uWellen;
+uniform float uSpiegel;
 varying vec3 vWelt;
 varying float vTiefe;
 
@@ -149,10 +152,19 @@ void ekWellen(vec2 p, float t, out float h, out vec2 g) {
   h += a * sin(ph); g += a * cos(ph) * k * d;
   d = vec2(-0.42, 0.91); k = 0.58; a = 0.17; ph = dot(p, d) * k + t * 1.35;
   h += a * sin(ph); g += a * cos(ph) * k * d;
-  d = vec2(0.95, -0.31); k = 1.12; a = 0.075; ph = dot(p, d) * k + t * 1.8;
+  float fein = clamp(uWellen, 0.0, 1.0);
+  d = vec2(0.95, -0.31); k = 1.12; a = 0.075 * fein; ph = dot(p, d) * k + t * 1.8;
   h += a * sin(ph); g += a * cos(ph) * k * d;
-  d = vec2(-0.22, 0.98); k = 2.35; a = 0.028; ph = dot(p, d) * k + t * 2.5;
+  d = vec2(-0.22, 0.98); k = 2.35; a = 0.028 * fein; ph = dot(p, d) * k + t * 2.5;
   h += a * sin(ph); g += a * cos(ph) * k * d;
+  // Hoch und Ultra: zusaetzliche feine Kraeuselwellen (nur wenn uWellen > 1).
+  float extra = max(uWellen - 1.0, 0.0);
+  if (extra > 0.001) {
+    d = vec2(0.64, 0.77); k = 4.3; a = 0.011 * extra; ph = dot(p, d) * k + t * 3.1;
+    h += a * sin(ph); g += a * cos(ph) * k * d;
+    d = vec2(-0.81, 0.58); k = 6.9; a = 0.006 * extra; ph = dot(p, d) * k + t * 3.7;
+    h += a * sin(ph); g += a * cos(ph) * k * d;
+  }
 }
 
 void main() {
@@ -163,7 +175,7 @@ void main() {
   // Feine, unregelmäßige Kräuselung (kein Muster): kleine Neigung aus weichem Rauschen.
   float nx = ekNoise(p * 0.9 + vec2(uZeit * 0.22, 0.0)) - 0.5;
   float nz = ekNoise(p * 0.9 + vec2(0.0, uZeit * 0.18) + 9.3) - 0.5;
-  g += vec2(nx, nz) * 0.12;
+  g += vec2(nx, nz) * (0.04 + 0.08 * clamp(uWellen, 0.0, 1.5));
   vec3 N = normalize(vec3(-g.x, 1.0, -g.y));
   vec3 V = normalize(cameraPosition - vWelt);
 
@@ -194,12 +206,12 @@ void main() {
   float diff = clamp(dot(N, L) * 0.5 + 0.5, 0.0, 1.0);
   col *= 0.84 + 0.24 * diff;
   float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.0);
-  col = mix(col, uHimmel, fres * 0.38);
+  col = mix(col, uHimmel, fres * 0.38 * uSpiegel);
 
   // Glanz/Sonnenlichtspiegel: schmaler, heller Glitzer plus breiter weicher Schein.
   vec3 H = normalize(L + V);
   float nh = max(dot(N, H), 0.0);
-  float glanz = pow(nh, 120.0) * 1.35 + pow(nh, 26.0) * 0.16;
+  float glanz = (pow(nh, 120.0) * 1.35 + pow(nh, 26.0) * 0.16) * uSpiegel;
   col += uSonne * glanz * (uBinnen > 0.5 ? 0.55 : 1.0);
 
   // Schaumkante an der Küste: weich, bewegt, mit unregelmäßigem Rauschen (keine harten Kanten).
@@ -246,6 +258,8 @@ export function erstelleWasserMaterial(opt: {
       uNebel: {value: new THREE.Color('#bfe0f7')},
       uNebelNah: {value: 70},
       uNebelFern: {value: 360},
+      uWellen: {value: 1},
+      uSpiegel: {value: 1},
     },
     vertexShader: WASSER_VERT,
     fragmentShader: WASSER_FRAG,

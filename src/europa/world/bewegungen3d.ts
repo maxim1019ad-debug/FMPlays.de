@@ -220,6 +220,12 @@ export function erstelleBewegungsEbene(
     karteAktiv?: () => boolean;
     /** v5.16: Bildschirmgroesse in CSS-Pixeln (fuer Schildgroesse und Ueberlappungspruefung). */
     groesse?: () => {w: number; h: number};
+    /** v6.6: Grafikstufe – Hoechstzahl der Bewegungsschilder (Standard 24). */
+    maxSchilder?: () => number;
+    /** v6.6: Grafikstufe – Hoechstzahl der gezeichneten Bewegungen (Standard 120). */
+    maxBewegungen?: () => number;
+    /** v6.6: Grafikstufe – Abstand in Metern fuer Figuren statt Farbklecks (Standard 40). */
+    figurNahM?: () => number;
   } = {},
 ): BewegungsEbene {
   const gruppe = new THREE.Group();
@@ -391,7 +397,7 @@ export function erstelleBewegungsEbene(
         }
       } else {
         const abstand = kameraPos ? Math.hypot(p.x - kameraPos.x, p.z - kameraPos.z) : 0;
-        if (abstand > FIGUR_LOD_NAH_M) {
+        if (abstand > (opt.figurNahM?.() ?? FIGUR_LOD_NAH_M)) {
           // Weit weg: nur ein flaches Farbklecks-Band (2 Dreiecke).
           if (ki < klecksMesh.instanceMatrix.count) {
             matrix.makeScale(BEWEGUNG_KLECKS_BREITE, 1, BEWEGUNG_KLECKS_TIEFE);
@@ -425,7 +431,8 @@ export function erstelleBewegungsEbene(
     const schildKandidaten: SchildKandidat[] = kandidaten
       .filter((k) => k.strecke.anzahl > 0)
       .map((k) => ({id: k.strecke.id, x: k.sichtX, y: k.sichtY, breitePx: signW, hoehePx: signH, wichtigkeit: k.wichtig}));
-    const plaetze = waehleBewegungsSchilder(schildKandidaten, {breite: breitePx, hoehe: hoehePx, randOben: 64, randUnten: 96}, BEWEGUNGS_SCHILDER_MAX);
+    const maxSchilder = Math.max(1, Math.floor(opt.maxSchilder?.() ?? BEWEGUNGS_SCHILDER_MAX));
+    const plaetze = waehleBewegungsSchilder(schildKandidaten, {breite: breitePx, hoehe: hoehePx, randOben: 64, randUnten: 96}, maxSchilder);
     const sichtbarIds = new Set(plaetze.map((pl) => pl.id));
 
     let zi = 0;
@@ -513,7 +520,8 @@ export function erstelleBewegungsEbene(
     staedte: Readonly<Record<string, BewegungsStadt>>,
     wege?: Readonly<Record<string, readonly BewegungsPunkt[] | null | undefined>>,
   ): void => {
-    const auswahl = waehleBewegungen(eintraege);
+    const maxBewegungen = Math.max(1, Math.floor(opt.maxBewegungen?.() ?? MAX_BEWEGUNGEN_3D));
+    const auswahl = waehleBewegungen(eintraege, maxBewegungen);
     strecken = baueBewegungsStrecken(auswahl, staedte, wege);
     gezeichnet = strecken.length;
     schreibe(aktuellerAnteil());
