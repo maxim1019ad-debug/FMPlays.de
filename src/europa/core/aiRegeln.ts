@@ -49,7 +49,7 @@ import {
   respondPact,
   respondPeace,
 } from './diplomacy';
-import {attackCity} from './economy';
+import {attackCity, istSeeVerbindung} from './economy';
 import {geheimdienstTick, kiGeheimdienst} from '../geheimdienst';
 
 interface GeplanterAngriff {
@@ -89,7 +89,7 @@ function nationPower(state: GameState, nationId: string): number {
 }
 
 /** Truppen aus `from`, die `to` laut Kernregeln (wie economy.reachTicks) erreichen koennen. */
-function erreichbareTruppen(from: CityState, to: CityState): UnitCount {
+function erreichbareTruppen(state: GameState, from: CityState, to: CityState): UnitCount {
   const units: UnitCount = {};
   for (const type of UNIT_TYPES) {
     const count = from.units[type] ?? 0;
@@ -104,6 +104,10 @@ function erreichbareTruppen(from: CityState, to: CityState): UnitCount {
       continue;
     }
     if (def.needsAirport && !to.airport) {
+      continue;
+    }
+    // v6.9: Landtruppen nur ueber Landwege; eine reine Seeverbindung blockt sie.
+    if (!def.needsAirport && istSeeVerbindung(state, from.id, to.id)) {
       continue;
     }
     // from und to sind Nachbarn (1 Land-Hop).
@@ -147,7 +151,7 @@ function besterAngriff(
       if (state.battles.some((battle) => battle.cityId === to.id)) {
         continue;
       }
-      const units = erreichbareTruppen(from, to);
+      const units = erreichbareTruppen(state, from, to);
       if (totalUnits(units) === 0) {
         continue;
       }
@@ -364,7 +368,7 @@ function hilfsAngriff(state: GameState, nationId: string, enemyId: string, eigen
       if (state.battles.some((battle) => battle.cityId === to.id)) {
         continue;
       }
-      const erreichbar = erreichbareTruppen(from, to);
+      const erreichbar = erreichbareTruppen(state, from, to);
       const units: UnitCount = {};
       for (const type of UNIT_TYPES as readonly UnitType[]) {
         const count = erreichbar[type] ?? 0;
@@ -404,7 +408,20 @@ function sendeHilfstruppen(state: GameState, nationId: string, allyId: string, e
       if (!target || target.ownerId !== allyId) {
         continue;
       }
-      const type = UNIT_TYPES.find((candidate) => (from.units[candidate] ?? 0) > 0);
+      // v6.9: Nur Einheiten, die das Ziel erreichen (Landtruppen nicht ueber See).
+      const type = UNIT_TYPES.find((candidate) => {
+        if ((from.units[candidate] ?? 0) <= 0) {
+          return false;
+        }
+        const def = UNIT_DEFS[candidate];
+        if (def.harborToHarbor) {
+          return from.harbor && target.harbor;
+        }
+        if (def.needsAirport) {
+          return target.airport;
+        }
+        return !istSeeVerbindung(state, from.id, target.id);
+      });
       if (!type) {
         continue;
       }

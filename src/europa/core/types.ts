@@ -41,8 +41,10 @@ export interface CityInput {
   defense?: number;
   harbor?: boolean;
   airport?: boolean;
-  /** Angrenzende Staedte (Landwege), ungerichtet. */
+  /** Angrenzende Staedte, ungerichtet (Landwege und Seeverbindungen). */
   neighbors?: string[];
+  /** v6.9: Nachbarn, die nur ueber See verbunden sind (Hafen-Hafen / Festschleife). Landtruppen duerfen sie nicht nutzen. */
+  seaNeighbors?: string[];
 }
 
 export interface CountryInput {
@@ -87,6 +89,8 @@ export interface CityState {
   harbor: boolean;
   airport: boolean;
   neighbors: string[];
+  /** v6.9: Nachbarn, die nur ueber See verbunden sind; Landtruppen duerfen sie nicht nutzen. */
+  seaNeighbors?: string[];
   /** Stationierte Truppen (waehrend einer Belagerung leer, dann steht der Rest in der Schlacht). */
   units: UnitCount;
   /** Vertrauen der Stadt 0..100 (Start 70, nach Eroberung 40). */

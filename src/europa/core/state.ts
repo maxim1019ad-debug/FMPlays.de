@@ -205,6 +205,7 @@ export function createGame(setup: GameSetup): GameState {
         harbor: Boolean(cityInput.harbor),
         airport: Boolean(cityInput.airport),
         neighbors: [],
+        seaNeighbors: [],
         units: {},
         vertrauen: VERTRAUEN_START,
         steuer: 'normal',
@@ -257,6 +258,25 @@ function linkNeighbors(state: GameState, cityInput: CityInput): void {
     const other = state.cities[rawNeighbor];
     if (!other.neighbors.includes(city.id)) {
       other.neighbors.push(city.id);
+    }
+  }
+  // v6.9: Seeverbindungen kennzeichnen (nur bekannte Nachbarn, ungerichtet).
+  for (const rawNeighbor of cityInput.seaNeighbors ?? []) {
+    if (rawNeighbor === city.id || !city.neighbors.includes(rawNeighbor)) {
+      continue;
+    }
+    if (!city.seaNeighbors) {
+      city.seaNeighbors = [];
+    }
+    if (!city.seaNeighbors.includes(rawNeighbor)) {
+      city.seaNeighbors.push(rawNeighbor);
+    }
+    const other = state.cities[rawNeighbor];
+    if (!other.seaNeighbors) {
+      other.seaNeighbors = [];
+    }
+    if (!other.seaNeighbors.includes(city.id)) {
+      other.seaNeighbors.push(city.id);
     }
   }
 }

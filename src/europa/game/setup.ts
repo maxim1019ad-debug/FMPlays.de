@@ -1,8 +1,9 @@
 // Baut aus der Europakarte (src/europa/data/europa-map.json) eine Spielkonfiguration
 // fuer die Spiel-Logik in src/europa/core/.
-import type {CityInput, CountryInput, GameSetup, PlayerSetup} from '../core/types';
+import type {CityInput, CountryInput, GameSetup, GameState, PlayerSetup} from '../core/types';
 import {LAND_BORDERS, SEA_ROUTES} from '../data/adjacency';
 import {EUROPA_MAP, citiesOfCountry, type EuropaCity, type EuropaMapData} from '../lib/mapData';
+import {hatLandwegZwischenStaedten} from '../map/landwegKarte';
 
 export const HUMAN_PLAYER_ID = 'p-human';
 
@@ -89,6 +90,15 @@ export const AIRPORT_ONLY_IN_CAPITAL = true;
 /** Nachbarn je Stadt (ungerichtet, ohne Selbstbezug). */
 export type CityGraph = Record<string, string[]>;
 
+/** v6.9: Seeverbindungen je Stadt (nur die Nachbarn, die ueber See verbunden sind). */
+export type CitySeaGraph = Record<string, string[]>;
+
+export interface CityGraphMitSee {
+  graph: CityGraph;
+  /** v6.9: nur ueber See verbundene Nachbarpaare (Hafen-Hafen und Festschleife). */
+  see: CitySeaGraph;
+}
+
 /** Entfernung zweier Staedte in Grad (Laenge mit cos(Breite) gestaucht). */
 export function cityDistanceDeg(a: Pick<EuropaCity, 'lon' | 'lat'>, b: Pick<EuropaCity, 'lon' | 'lat'>): number {
   const meanLat = (((a.lat + b.lat) / 2) * Math.PI) / 180;
@@ -111,14 +121,28 @@ export function sortedCountryCities(map: EuropaMapData, countryId: string): Euro
  * 2. Ueber Landgrenzen (adjacency.ts LAND_BORDERS): je Grenze die beiden naechsten Staedte.
  * 3. Ueber See (SEA_ROUTES): je Seeweg die naechsten Hafenstaedte.
  * 4. Festschleife: noch getrennte Teile werden ueber die jeweils naechsten Staedte verbunden.
+ * v6.9: Seewege und Festschleife werden als Seeverbindung markiert (fuer Landtruppen gesperrt).
  */
-export function buildCityGraph(map: EuropaMapData = EUROPA_MAP): CityGraph {
+export function buildCityGraphMitSee(map: EuropaMapData = EUROPA_MAP): CityGraphMitSee {
   const neighbors = new Map<string, Set<string>>();
-  for (const city of map.cities) neighbors.set(city.id, new Set());
-  const addEdge = (a: string, b: string): void => {
+  const see = new Map<string, Set<string>>();
+  for (const city of map.cities) {
+    neighbors.set(city.id, new Set());
+    see.set(city.id, new Set());
+  }
+  // Eine Verbindung, die schon als Landweg besteht, wird nicht nachtraeglich zur Seeverbindung.
+  const addEdge = (a: string, b: string, istSee = false): void => {
     if (a === b) return;
-    neighbors.get(a)?.add(b);
-    neighbors.get(b)?.add(a);
+    const sa = neighbors.get(a);
+    const sb = neighbors.get(b);
+    if (!sa || !sb) return;
+    const neu = !sa.has(b);
+    sa.add(b);
+    sb.add(a);
+    if (istSee && neu) {
+      see.get(a)?.add(b);
+      see.get(b)?.add(a);
+    }
   };
 
   // 1. Innerhalb eines Landes
@@ -160,7 +184,7 @@ export function buildCityGraph(map: EuropaMapData = EUROPA_MAP): CityGraph {
       // Seewege stehen nur einmal (beim Ausgangsland); doppelte Kanten sind unschädlich.
       const to = harborCities.get(b) ?? [];
       const pair = closestPair(from, to);
-      if (pair) addEdge(pair[0].id, pair[1].id);
+      if (pair) addEdge(pair[0].id, pair[1].id, true);
     }
   }
 
@@ -199,14 +223,75 @@ export function buildCityGraph(map: EuropaMapData = EUROPA_MAP): CityGraph {
       }
     }
     if (!best) break;
-    addEdge(best.a.id, best.b.id);
+    addEdge(best.a.id, best.b.id, true);
     union(best.a.id, best.b.id);
     components -= 1;
   }
 
+  // v6.9: Fuer die echte Karte entscheidet der Landweg: Eine Kante ist nur dann eine
+  // Seeverbindung, wenn es zwischen den beiden Staedten keinen Weg ueber Land gibt
+  // (damit fallen auch Kanten innerhalb eines Landes ueber Meer auf, z. B. Kreta).
+  if (map === EUROPA_MAP) {
+    const byId = new Map(map.cities.map((city) => [city.id, city]));
+    for (const set of see.values()) set.clear();
+    for (const [id, set] of neighbors) {
+      const a = byId.get(id);
+      if (!a) continue;
+      for (const other of set) {
+        if (id >= other) continue;
+        const b = byId.get(other);
+        if (!b) continue;
+        if (!hatLandwegZwischenStaedten(map, a, b)) {
+          see.get(id)?.add(other);
+          see.get(other)?.add(id);
+        }
+      }
+    }
+  }
+
   const graph: CityGraph = {};
+  const seeGraph: CitySeaGraph = {};
   for (const [id, set] of neighbors) graph[id] = [...set].sort();
-  return graph;
+  for (const [id, set] of see) seeGraph[id] = [...set].sort();
+  return {graph, see: seeGraph};
+}
+
+/** Nachbarn je Stadt (ungerichtet, ohne Selbstbezug). */
+export function buildCityGraph(map: EuropaMapData = EUROPA_MAP): CityGraph {
+  return buildCityGraphMitSee(map).graph;
+}
+
+let seeCacheFuerKarte: EuropaMapData | null = null;
+let seeCache: CitySeaGraph | null = null;
+
+/** v6.9: Seeverbindungen der Karte (einmal berechnet und gemerkt). */
+export function seeVerbindungenDerKarte(map: EuropaMapData = EUROPA_MAP): CitySeaGraph {
+  if (map === EUROPA_MAP && seeCache && seeCacheFuerKarte === map) return seeCache;
+  const see = buildCityGraphMitSee(map).see;
+  if (map === EUROPA_MAP) {
+    seeCache = see;
+    seeCacheFuerKarte = map;
+  }
+  return see;
+}
+
+/**
+ * v6.9: Traegt die Seeverbindungen der Karte in einen geladenen Spielstand ein.
+ * Alte Spielstaende kennen das Feld `seaNeighbors` noch nicht; ohne Nachtrag wuerden
+ * Landtruppen dort weiter ueber See-Kanten laufen koennen.
+ */
+export function ergaenzeSeeNachbarn(state: GameState, map: EuropaMapData = EUROPA_MAP): void {
+  const see = seeVerbindungenDerKarte(map);
+  for (const city of Object.values(state.cities)) {
+    if (!Array.isArray(city.seaNeighbors)) city.seaNeighbors = [];
+    for (const nachbarId of see[city.id] ?? []) {
+      const nachbar = state.cities[nachbarId];
+      if (!nachbar || !city.neighbors.includes(nachbarId)) continue;
+      if (!city.seaNeighbors.includes(nachbarId)) city.seaNeighbors.push(nachbarId);
+      if (!Array.isArray(nachbar.seaNeighbors)) nachbar.seaNeighbors = [];
+      if (!nachbar.seaNeighbors.includes(city.id)) nachbar.seaNeighbors.push(city.id);
+    }
+  }
 }
 
 function closestPair(from: EuropaCity[], to: EuropaCity[]): [EuropaCity, EuropaCity] | null {
@@ -251,7 +336,7 @@ export function buildGameSetup(playerCountryId: string, map: EuropaMapData = EUR
   if (!playerCountry) {
     throw new Error(`Unbekanntes Land: ${playerCountryId}`);
   }
-  const graph = buildCityGraph(map);
+  const {graph, see} = buildCityGraphMitSee(map);
 
   const countries: CountryInput[] = [];
   const players: PlayerSetup[] = [];
@@ -266,6 +351,7 @@ export function buildGameSetup(playerCountryId: string, map: EuropaMapData = EUR
         harbor: harborIds.has(city.id),
         airport: AIRPORT_ONLY_IN_CAPITAL ? Boolean(city.capital) : index === 0,
         neighbors: graph[city.id] ?? [],
+        seaNeighbors: see[city.id] ?? [],
       };
       return input;
     });

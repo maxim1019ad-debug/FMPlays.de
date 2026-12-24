@@ -56,6 +56,24 @@ export function istJoystickZone(x: number, y: number, breite: number, hoehe: num
   return x >= 0 && x <= breite * JOYSTICK_ZONE_BREITE && y >= hoehe * JOYSTICK_ZONE_OBEN && y <= hoehe;
 }
 
+/**
+ * v6.9: Bewegung fuer das Kamera-Drehen. Mit Zeiger-Sperre (Pointer Lock) liefert der Browser
+ * die relative Mausbewegung (movementX/Y), ohne Sperre den Unterschied der Zeigerposition.
+ */
+export function kameraZugDelta(
+  gesperrt: boolean,
+  relativ: {x: number; y: number},
+  absolut: {x: number; y: number},
+): {dx: number; dy: number} {
+  if (gesperrt) {
+    return {
+      dx: Number.isFinite(relativ.x) ? relativ.x : 0,
+      dy: Number.isFinite(relativ.y) ? relativ.y : 0,
+    };
+  }
+  return {dx: absolut.x, dy: absolut.y};
+}
+
 export interface EingabeOptionen {
   /** Container, in dem die Figur läuft (Canvas + Bedienelemente). */
   container: HTMLElement;
@@ -89,6 +107,14 @@ export class Eingabe {
   private joystickPointer: number | null = null;
   private joystickMitte = {x: 0, y: 0};
   private kameraPointer = new Map<number, {x: number; y: number}>();
+  /** v6.9: Maus-Zeiger, der gerade die Kamera dreht (fuer die Zeiger-Sperre). */
+  private mausPointer: number | null = null;
+  /** v6.9: Zeiger ist beim Kamera-Drehen gesperrt (Pointer Lock aktiv). */
+  private mausGesperrt = false;
+  /** v6.9: Zeiger-Sperre wurde angefragt, der Browser hat noch nicht geantwortet. */
+  private mausLockAusstehend = false;
+  /** v6.9: Sperre abgelehnt -> naechste Mausbewegung setzt den Bezugspunkt neu (kein Sprung). */
+  private mausBasisFehlt = false;
   private sprungAngefordert = false;
   private gesperrt = false;
   private touchSichtbar: boolean;
@@ -150,6 +176,10 @@ export class Eingabe {
     window.addEventListener('pointerup', this.onFensterPointerUp);
     window.addEventListener('pointercancel', this.onFensterPointerUp);
     document.addEventListener('visibilitychange', this.onSichtbarkeit);
+    // v6.9: Zeiger-Sperre beim Drehen mit der rechten Maustaste (Zustand und Loslassen beobachten).
+    document.addEventListener('pointerlockchange', this.onPointerLockChange);
+    document.addEventListener('pointerlockerror', this.onPointerLockError);
+    document.addEventListener('mouseup', this.onMausUp);
   }
 
   /** Aktuelle Laufrichtung: Tastatur und Joystick zusammengefasst. */
@@ -189,6 +219,7 @@ export class Eingabe {
     if (this.gesperrt) {
       this.tasten.clear();
       this.beendeJoystick();
+      this.beendeMausSperre();
       this.kameraPointer.clear();
       this.sprungAngefordert = false;
     }
@@ -213,6 +244,10 @@ export class Eingabe {
     window.removeEventListener('pointerup', this.onFensterPointerUp);
     window.removeEventListener('pointercancel', this.onFensterPointerUp);
     document.removeEventListener('visibilitychange', this.onSichtbarkeit);
+    document.removeEventListener('pointerlockchange', this.onPointerLockChange);
+    document.removeEventListener('pointerlockerror', this.onPointerLockError);
+    document.removeEventListener('mouseup', this.onMausUp);
+    this.beendeMausSperre();
     this.overlay.remove();
     this.tasten.clear();
     this.kameraPointer.clear();
@@ -266,6 +301,7 @@ export class Eingabe {
   private onBlur = (): void => {
     this.tasten.clear();
     this.beendeJoystick();
+    this.beendeMausSperre();
     this.kameraPointer.clear();
     this.sprungAngefordert = false;
   };
@@ -273,6 +309,10 @@ export class Eingabe {
   /** v5.15: Pointer-Capture nur noch fuer Joystick und Sprungknopf, nicht fuer das Kamera-Ziehen. */
   private onFensterPointerUp = (e: PointerEvent): void => {
     if (e.pointerId === this.joystickPointer) this.beendeJoystick();
+    if (e.pointerId === this.mausPointer) {
+      this.beendeMausSperre();
+      return;
+    }
     this.kameraPointer.delete(e.pointerId);
   };
 
@@ -280,8 +320,80 @@ export class Eingabe {
     if (!document.hidden) return;
     this.tasten.clear();
     this.beendeJoystick();
+    this.beendeMausSperre();
     this.kameraPointer.clear();
     this.sprungAngefordert = false;
+  };
+
+  // --- v6.9: Zeiger-Sperre beim Kamera-Drehen -------------------------------
+  /** Sperrt den Mauszeiger im Spielfeld, solange die rechte Maustaste gedrueckt bleibt. */
+  private fordereMausSperre(): void {
+    if (this.mausGesperrt) return;
+    const el = this.container as HTMLElement & {requestPointerLock?: () => Promise<void> | void};
+    if (typeof el.requestPointerLock !== 'function') return;
+    this.mausLockAusstehend = true;
+    try {
+      const ergebnis = el.requestPointerLock();
+      if (ergebnis && typeof (ergebnis as Promise<void>).catch === 'function') {
+        // Browser verweigert die Sperre: Drehen mit Positionsunterschied funktioniert weiter.
+        (ergebnis as Promise<void>).catch(() => this.mausSperreFehlgeschlagen());
+      }
+    } catch {
+      // Manche Browser werfen ohne Benutzeraktion; dann eben ohne Sperre.
+      this.mausSperreFehlgeschlagen();
+    }
+  }
+
+  /** Die Zeiger-Sperre kam nicht zustande (abgelehnt): ohne Sperre weiterdrehen, ohne Sprung. */
+  private mausSperreFehlgeschlagen(): void {
+    if (this.mausGesperrt) return;
+    this.mausLockAusstehend = false;
+    this.mausBasisFehlt = this.mausPointer !== null;
+  }
+
+  private onPointerLockError = (): void => {
+    this.mausSperreFehlgeschlagen();
+  };
+
+  /** Beendet die Zeiger-Sperre (Maustaste los, Tab weg, Eingabe gesperrt). */
+  private beendeMausSperre(): void {
+    if (this.mausPointer !== null) {
+      this.kameraPointer.delete(this.mausPointer);
+      this.mausPointer = null;
+    }
+    this.mausGesperrt = false;
+    this.mausLockAusstehend = false;
+    this.mausBasisFehlt = false;
+    if (document.pointerLockElement === this.container) {
+      try {
+        document.exitPointerLock();
+      } catch {
+        // Nichts weiter zu tun.
+      }
+    }
+  }
+
+  private onPointerLockChange = (): void => {
+    const gesperrt = document.pointerLockElement === this.container;
+    if (gesperrt) {
+      this.mausGesperrt = true;
+      this.mausLockAusstehend = false;
+      this.mausBasisFehlt = false;
+      return;
+    }
+    this.mausLockAusstehend = false;
+    // Sperre endete (z. B. mit Esc): Drehen sauber beenden, kein haengender Zeiger.
+    if (!this.mausGesperrt) return;
+    this.mausGesperrt = false;
+    if (this.mausPointer !== null) {
+      this.kameraPointer.delete(this.mausPointer);
+      this.mausPointer = null;
+    }
+  };
+
+  /** Rechte Maustaste losgelassen, waehrend der Zeiger gesperrt ist: Sperre beenden. */
+  private onMausUp = (e: MouseEvent): void => {
+    if (e.button === 2 && this.mausPointer !== null) this.beendeMausSperre();
   };
 
   private onPointerDown = (e: PointerEvent): void => {
@@ -302,11 +414,15 @@ export class Eingabe {
     }
 
     if (e.pointerType === 'mouse') {
-      // Maus am PC: rechte Taste zieht die Kamera wie bisher, linke Taste bleibt fürs Antippen frei.
-      // v5.15: Kein setPointerCapture und kein Pointer-Lock – der Mauszeiger bleibt, wo er ist.
+      // Maus am PC: rechte Taste zieht die Kamera, linke Taste bleibt fürs Antippen frei.
+      // v5.15: Kein setPointerCapture fuer das Kamera-Ziehen.
+      // v6.9: Dafuer Zeiger-Sperre, damit der Mauszeiger beim Drehen nicht am Bildschirmrand haengt.
       if (e.button !== 2) return;
       e.preventDefault();
+      this.mausPointer = e.pointerId;
+      this.mausBasisFehlt = false;
       this.kameraPointer.set(e.pointerId, {x: e.clientX, y: e.clientY});
+      this.fordereMausSperre();
       return;
     }
 
@@ -339,12 +455,29 @@ export class Eingabe {
       this.setzeJoystick(e.clientX - this.joystickMitte.x, e.clientY - this.joystickMitte.y, e.pointerId);
       return;
     }
+    if (e.pointerType === 'mouse' && this.mausPointer === e.pointerId && !this.mausGesperrt) {
+      if (this.mausLockAusstehend) {
+        // v6.9: Beim Umschalten in die Zeiger-Sperre springt der Zeiger im Browser (z. B. auf -8/-121).
+        // Diesen Sprung nicht als Drehung werten; die Sperre kommt gleich per pointerlockchange.
+        e.preventDefault();
+        return;
+      }
+      if (this.mausBasisFehlt) {
+        this.mausBasisFehlt = false;
+        this.kameraPointer.set(e.pointerId, {x: e.clientX, y: e.clientY});
+        return;
+      }
+    }
     const vorher = this.kameraPointer.get(e.pointerId);
     if (!vorher) return;
     e.preventDefault();
-    const dx = e.clientX - vorher.x;
-    const dy = e.clientY - vorher.y;
-    this.kameraPointer.set(e.pointerId, {x: e.clientX, y: e.clientY});
+    const gesperrt = e.pointerType === 'mouse' && this.mausGesperrt && this.mausPointer === e.pointerId;
+    const {dx, dy} = kameraZugDelta(
+      gesperrt,
+      {x: e.movementX ?? 0, y: e.movementY ?? 0},
+      {x: e.clientX - vorher.x, y: e.clientY - vorher.y},
+    );
+    if (!gesperrt) this.kameraPointer.set(e.pointerId, {x: e.clientX, y: e.clientY});
     if (dx !== 0 || dy !== 0) this.onKameraZiehen?.(dx, dy);
   };
 
@@ -352,6 +485,10 @@ export class Eingabe {
     this.sprungKnopf.classList.remove('is-active');
     if (e.pointerId === this.joystickPointer) {
       this.beendeJoystick();
+      return;
+    }
+    if (e.pointerId === this.mausPointer) {
+      this.beendeMausSperre();
       return;
     }
     this.kameraPointer.delete(e.pointerId);

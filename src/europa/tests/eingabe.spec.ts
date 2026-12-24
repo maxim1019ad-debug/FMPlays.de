@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {JOYSTICK_RADIUS, JOYSTICK_TOTZONE, istJoystickZone, joystickVektor, joystickWinkelGrad} from '../world/eingabe';
+import {JOYSTICK_RADIUS, JOYSTICK_TOTZONE, istJoystickZone, joystickVektor, joystickWinkelGrad, kameraZugDelta} from '../world/eingabe';
 
 describe('Joystick', () => {
   it('bleibt in der Totzone still', () => {
@@ -54,5 +54,21 @@ describe('Joystick', () => {
     expect(istJoystickZone(90, 90, 844, 390)).toBe(false);
     expect(istJoystickZone(Number.NaN, 300, 390, 844)).toBe(false);
     expect(istJoystickZone(10, 10, 0, 0)).toBe(false);
+  });
+});
+
+describe('Kamera-Zug mit Maus (v6.9)', () => {
+  it('ohne Zeiger-Sperre zaehlt der Unterschied der Zeigerposition', () => {
+    expect(kameraZugDelta(false, {x: 50, y: 50}, {x: 4, y: -2})).toEqual({dx: 4, dy: -2});
+  });
+
+  it('mit Zeiger-Sperre zaehlt die relative Mausbewegung (auch wenn die Position stehen bleibt)', () => {
+    // Gesperrter Zeiger: clientX/clientY bleiben gleich, movementX/Y liefern die Drehung.
+    expect(kameraZugDelta(true, {x: 12, y: -3}, {x: 0, y: 0})).toEqual({dx: 12, dy: -3});
+    expect(kameraZugDelta(true, {x: -30, y: 8}, {x: 0, y: 0})).toEqual({dx: -30, dy: 8});
+  });
+
+  it('fehlende oder kaputte Relativwerte ergeben keine Drehung', () => {
+    expect(kameraZugDelta(true, {x: Number.NaN, y: Number.POSITIVE_INFINITY}, {x: 0, y: 0})).toEqual({dx: 0, dy: 0});
   });
 });

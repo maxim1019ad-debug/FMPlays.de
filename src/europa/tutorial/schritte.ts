@@ -5,6 +5,7 @@
 import type {CityState, GameState, GameEvent, UnitCount} from '../core/types';
 import {MAX_COMBAT_ROUNDS, MAX_CITY_LEVEL, cityUpgradeCost, totalUnits} from '../core/balance';
 import {attackMultsFor, combatRound, defenseMultsFor} from '../core/combat';
+import {istSeeVerbindung} from '../core/economy';
 import {
   TUTORIAL_SCHRITT_GESAMT,
   neuerStand,
@@ -103,6 +104,8 @@ export function findeTutorialZiel(state: GameState, nationId: string): TutorialZ
     for (const nachbarId of quelle.neighbors) {
       const ziel = state.cities[nachbarId];
       if (!ziel || ziel.ownerId === nationId) continue;
+      // v6.9: Nur Nachbarn mit Landweg; ueber See tragen Landtruppen keinen Angriff (z. B. Malta).
+      if (istSeeVerbindung(state, quelle.id, ziel.id)) continue;
       const verteidiger = state.nations[ziel.ownerId];
       if (!verteidiger || !verteidiger.active) continue;
       const angreifer = totalUnits(quelle.units);

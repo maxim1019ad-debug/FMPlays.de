@@ -158,8 +158,19 @@ export function getOwnedCity(state: GameState, nationId: string, cityId: string)
   return city;
 }
 
-/** Kürzeste Entfernung (Anzahl Stadt-Hops) im Landwege-Graph, max. `maxHops`; -1 = nicht erreichbar. */
-export function cityDistance(state: GameState, fromCityId: string, toCityId: string, maxHops: number): number {
+/**
+ * v6.9: True, wenn zwei Nachbarstaedte nur ueber See verbunden sind (Hafen-Hafen oder
+ * Festschleife ueber See). Landtruppen duerfen solche Kanten nicht nutzen.
+ */
+export function istSeeVerbindung(state: GameState, aCityId: string, bCityId: string): boolean {
+  return state.cities[aCityId]?.seaNeighbors?.includes(bCityId) === true || state.cities[bCityId]?.seaNeighbors?.includes(aCityId) === true;
+}
+
+/**
+ * Kürzeste Entfernung (Anzahl Stadt-Hops) im Landwege-Graph, max. `maxHops`; -1 = nicht erreichbar.
+ * v6.9: Mit `nurLand = true` bleiben Seeverbindungen gesperrt (fuer Landtruppen).
+ */
+export function cityDistance(state: GameState, fromCityId: string, toCityId: string, maxHops: number, nurLand = false): number {
   if (fromCityId === toCityId) {
     return 0;
   }
@@ -173,6 +184,9 @@ export function cityDistance(state: GameState, fromCityId: string, toCityId: str
         continue;
       }
       for (const neighborId of city.neighbors) {
+        if (nurLand && istSeeVerbindung(state, id, neighborId)) {
+          continue;
+        }
         if (neighborId === toCityId) {
           return depth;
         }
@@ -199,7 +213,9 @@ function reachTicksForUnit(state: GameState, fromCity: CityState, toCity: CitySt
     }
     return {ticks: def.seaTicks > 0 ? def.seaTicks : 1};
   }
-  const distance = cityDistance(state, fromCity.id, toCity.id, def.maxHops);
+  // v6.9: Landtruppen nur ueber Landwege, Flugzeuge duerfen weiter ueber See-Kanten fliegen.
+  const nurLand = !def.needsAirport;
+  const distance = cityDistance(state, fromCity.id, toCity.id, def.maxHops, nurLand);
   if (distance < 1) {
     return {reason: `${def.name} kann ${toCity.name} nicht erreichen (zu weit oder kein Landweg).`};
   }

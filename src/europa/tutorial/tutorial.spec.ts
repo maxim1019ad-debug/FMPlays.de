@@ -182,10 +182,13 @@ describe('Einstieg: Schritt-Logik', () => {
     for (const land of EUROPA_MAP.countries.map((country) => country.id)) {
       const {state, nationId} = neuePartie(land);
       let stand = starteTutorial(state, nationId);
-      expect(stand.fertig, land).toBe(false);
       const ziel = findeTutorialZiel(state, nationId);
-      expect(ziel, land).not.toBeNull();
-      if (!ziel) continue;
+      if (!ziel) {
+        // v6.9: Inselstaat ohne Landnachbarn (z. B. Malta, Island): kein Landangriff im Einstieg, also sofort fertig.
+        expect(stand.fertig, land).toBe(true);
+        continue;
+      }
+      expect(stand.fertig, land).toBe(false);
       const quelle = state.cities[ziel.quelleStadtId];
       const zielStadt = state.cities[ziel.zielStadtId];
       // Ziel ist ein direkter Nachbar einer eigenen Stadt und gehoert einem anderen Land.

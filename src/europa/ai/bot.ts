@@ -200,7 +200,8 @@ export function einheitErreicht(state: GameState, from: CityState, to: CityState
   if (def.harborToHarbor) {
     return from.harbor && to.harbor;
   }
-  const distance = cityDistance(state, from.id, to.id, def.maxHops);
+  // v6.9: Landtruppen nur ueber Landwege; Flugzeuge duerfen ueber See-Kanten fliegen.
+  const distance = cityDistance(state, from.id, to.id, def.maxHops, !def.needsAirport);
   if (distance < 1) return false;
   if (def.needsAirport && !to.airport) return false;
   return true;

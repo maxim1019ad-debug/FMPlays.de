@@ -6,6 +6,7 @@ import {SAVE_KEY, type StorageLike} from './storage';
 import {sanitizeVerlauf, type VerlaufPunkt} from '../statistik/verlauf';
 import {hatErfolgsKennung} from '../statistik/erfolge';
 import {normalisiereStand, type TutorialStand} from '../tutorial/stand';
+import {ergaenzeSeeNachbarn} from './setup';
 
 /** Abstand des automatischen Speicherns: 30 Sekunden. */
 export const AUTOSAVE_MS = 30_000;
@@ -98,6 +99,8 @@ function pruefeSpielstandText(text: string, humanPlayerId: string): StandPruefun
 
   try {
     const state = deserializeGame(text.replace(/^\uFEFF/, ''));
+    // v6.9: Seeverbindungen nachtragen (alte Spielstaende kennen das Feld noch nicht).
+    ergaenzeSeeNachbarn(state);
     const player = state.players[humanPlayerId];
     const nationId = player ? state.playerNation[humanPlayerId] : undefined;
     const nation = nationId ? state.nations[nationId] : undefined;
