@@ -40,11 +40,67 @@ export function DownloadSeite() {
 
       <main className="mx-auto w-full max-w-[1100px] px-4 py-8 sm:px-6 sm:py-10">
         <section className="mb-8 max-w-2xl">
-          <p className="mb-2 text-[11px] font-extrabold uppercase tracking-[0.14em] text-sky-300">Für den PC</p>
+          <p className="mb-2 text-[11px] font-extrabold uppercase tracking-[0.14em] text-sky-300">FMPlays als App</p>
           <h1 className="font-display mb-3 text-3xl font-extrabold tracking-tight text-white sm:text-4xl">
             Spiele herunterladen
           </h1>
           <p className="text-sm leading-relaxed text-slate-300 sm:text-base">
+            Am einfachsten installierst du FMPlays einmal als App – dann sind alle Spiele an einem Ort, und neue Spiele
+            kommen automatisch dazu. Wenn du lieber einzelne Spiele als Ordner willst, findest du die ZIP-Dateien weiter
+            unten.
+          </p>
+        </section>
+
+        <section
+          aria-label="FMPlays als App installieren"
+          data-testid="downloads-app-block"
+          className="mb-10 rounded-2xl border border-sky-400/25 bg-gradient-to-br from-[#0e2038] via-[#0b1628] to-[#08101c] p-5 shadow-xl sm:p-6"
+        >
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-display text-2xl font-extrabold tracking-tight text-white">FMPlays als App</h2>
+              <p className="mt-1 text-sm leading-relaxed text-slate-300">
+                Einmal installieren, App-Symbol „FMPlays“ auf dem Gerät – und alle Spiele direkt starten.
+              </p>
+            </div>
+            <a
+              href="/"
+              data-testid="downloads-app-oeffnen"
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-sky-400 to-cyan-300 px-5 py-2.5 text-sm font-extrabold text-[#08101c] no-underline shadow-lg shadow-sky-500/20 transition-transform hover:scale-[1.02] active:scale-[0.99]"
+            >
+              <Play className="h-4 w-4 fill-current" />
+              Portal öffnen
+            </a>
+          </div>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <div className="rounded-xl border border-sky-400/20 bg-[#08101c]/70 p-4">
+              <p className="mb-1 text-xs font-extrabold uppercase tracking-wide text-sky-300">PC</p>
+              <p className="text-sm leading-relaxed text-slate-200">
+                Chrome oder Edge öffnen, dann oben in der Adressleiste auf das{' '}
+                <strong className="font-bold text-white">Installationssymbol</strong> klicken und „Installieren“ wählen.
+              </p>
+              <p className="mt-1.5 text-xs text-slate-400">
+                Alternativ: Browser-Menü → „App installieren“ (bzw. „Diese Seite als App installieren“).
+              </p>
+            </div>
+            <div className="rounded-xl border border-sky-400/20 bg-[#08101c]/70 p-4">
+              <p className="mb-1 text-xs font-extrabold uppercase tracking-wide text-sky-300">Handy</p>
+              <p className="text-sm leading-relaxed text-slate-200">
+                <strong className="font-bold text-white">Android:</strong> im Browser-Menü „Installieren“ bzw. „App
+                installieren“ wählen.
+              </p>
+              <p className="mt-1.5 text-sm leading-relaxed text-slate-200">
+                <strong className="font-bold text-white">iPhone:</strong> Teilen → Zum Startbildschirm.
+              </p>
+            </div>
+          </div>
+        </section>
+
+        <section className="mb-6 max-w-2xl">
+          <h2 className="font-display text-2xl font-extrabold tracking-tight text-white">
+            Oder als einzelne Spiele herunterladen
+          </h2>
+          <p className="mt-2 text-sm leading-relaxed text-slate-300 sm:text-base">
             Jedes Spiel von FMPlays.de gibt es auch als eigenen Ordner für den PC. ZIP herunterladen, entpacken und dann im
             Ordner die <strong className="font-bold text-white">Startdatei doppelklicken</strong> (Windows:{' '}
             <strong className="font-bold text-white">Spiel starten.bat</strong>, Mac:{' '}

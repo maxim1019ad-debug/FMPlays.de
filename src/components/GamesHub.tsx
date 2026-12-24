@@ -14,6 +14,7 @@ import {
   Trophy,
   Users,
 } from 'lucide-react';
+import { InstallBanner } from './InstallBanner';
 import { getChristmasCountdown, getUnlockedAdventMaxDay } from '../data/adventCalendar';
 import { CHANGELOG_V14, MAIN_GAME, getRankTier } from '../data/catalog';
 import { getSilvesterStatus } from '../data/silvester';
@@ -83,6 +84,13 @@ export function GamesHub({
 
   return (
     <main className="relative z-20 mx-auto w-full min-w-0 max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8 space-y-7">
+      <InstallBanner />
+      <p
+        data-testid="app-alle-spiele"
+        className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-sky-300/90"
+      >
+        Alle Spiele
+      </p>
       {/* Web GTA – prominenter Banner ganz oben */}
       <section
         aria-label="Web GTA"
