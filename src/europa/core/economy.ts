@@ -400,7 +400,8 @@ export function startResearch(state: GameState, nationId: string, techId: string
   if (rabatt > 0) {
     pushEvent(state, 'research', `${nation.name} forscht ${tech.name} ${rabatt} % billiger (${kosten} Geld).`, {actorId: nationId});
   }
-  pushEvent(state, 'research', `${nation.name} startet die Forschung ${tech.name} (${tech.researchTicks} Ticks).`, {
+  const forschungsDauer = tech.researchTicks === 1 ? '1 Tag' : `${tech.researchTicks} Tage`;
+  pushEvent(state, 'research', `${nation.name} startet die Forschung ${tech.name} (${forschungsDauer}).`, {
     actorId: nationId,
   });
   return {ok: true};

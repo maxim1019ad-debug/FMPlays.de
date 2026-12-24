@@ -237,6 +237,9 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
   ticker.className = 'ekw-ticker';
   ticker.dataset.testid = 'ek-walk-ticker';
   ticker.setAttribute('role', 'status');
+  const tickerText = document.createElement('span');
+  tickerText.className = 'ekw-ticker-text';
+  ticker.appendChild(tickerText);
   el.appendChild(ticker);
 
   let menueOffen = false;
@@ -280,7 +283,7 @@ export function erstelleWalkHud(opt: WalkHudOptionen): WalkHud {
       if (info.textContent !== text) info.textContent = text;
     },
     setzeTicker(text: string): void {
-      if (ticker.textContent !== text) ticker.textContent = text;
+      if (tickerText.textContent !== text) tickerText.textContent = text;
     },
     setzeOffen,
     istOffen(): boolean {

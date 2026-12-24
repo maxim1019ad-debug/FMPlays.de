@@ -1300,7 +1300,7 @@ body {
   left: 8px;
   right: 8px;
   bottom: calc(8px + var(--ek-safe-bottom));
-  z-index: 16;
+  z-index: 58;
   display: flex;
   justify-content: center;
   pointer-events: none;
@@ -5013,6 +5013,14 @@ body {
 }
 
 /* News-Ticker unten: 30 px hoch, Text 13 px, einzeilig. */
+.ekw-ticker-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .ekw-ticker {
   position: absolute;
   left: max(8px, env(safe-area-inset-left));
@@ -7176,6 +7184,11 @@ body {
   display: none;
 }
 
+/* Solange das Menü offen ist, liegt das Banner nicht über den Menüeinträgen. */
+#ek-map:has(.ekw-menue:not([hidden])) .ek-banner {
+  visibility: hidden;
+}
+
 @media (min-width: 900px) {
   .ek-banner {
     top: calc(env(safe-area-inset-top, 0px) + 14px);
@@ -7190,6 +7203,11 @@ body {
 
 .ek-meldungen-filter {
   margin-bottom: 8px;
+}
+
+/* Ganze Zeile ist Tippfläche (mindestens 44 px hoch). */
+.ek-meldungen-filter .ek-ton-schalter {
+  min-height: 44px;
 }
 
 .ek-meldungen-hinweis {
@@ -7253,10 +7271,14 @@ body {
 /* Dezenter Download-Link auf der Startseite */
 .ek-start-download {
   flex: 0 0 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   justify-self: center;
   width: fit-content;
+  min-height: 44px;
   margin: 0 auto;
-  padding: 2px 8px;
+  padding: 8px 12px;
   border-radius: 8px;
   font-size: 12.5px;
   font-weight: 600;
