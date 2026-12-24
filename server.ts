@@ -1561,8 +1561,11 @@ async function main(): Promise<void> {
       req.url = '/web-gta.html';
     } else if (req.path === '/europa' || req.path === '/europa/') {
       req.url = '/europa.html';
+    } else if (req.path === '/downloads' || req.path === '/downloads/') {
+      req.url = '/downloads.html';
     } else if (req.path === '/download' || req.path === '/download/') {
-      req.url = '/download.html';
+      _res.redirect(301, '/downloads');
+      return;
     }
     next();
   });

@@ -266,7 +266,11 @@ starteTon(storage);
 
 // --- Grafik -------------------------------------------------------------------
 // v6.6: Grafik-Qualitaetsstufe im Browser-Speicher merken (Standard: Handy mittel, PC hoch).
-let grafikStufe: GrafikStufe = ladeGrafikStufe(storage, istMobilGeraet());
+// Die PC-Download-Fassung startet auf "hoch"; die Automatik und eine eigene Wahl bleiben wie gehabt.
+const DOWNLOAD_FASSUNG = Boolean(
+  (import.meta.env as Record<string, unknown> | undefined)?.VITE_DOWNLOAD_FASSUNG,
+);
+let grafikStufe: GrafikStufe = ladeGrafikStufe(storage, istMobilGeraet(), DOWNLOAD_FASSUNG);
 // Neu: Automatik (Standard an) misst ca. 3 s die echte Bildrate und passt die Stufe
 // hoechstens einmal je Sitzung an. Eine eigene Wahl in den Einstellungen schaltet sie aus.
 let grafikAutoAn = ladeGrafikAuto(storage);

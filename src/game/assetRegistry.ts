@@ -161,6 +161,15 @@ export class GLTFSpecGlossCompatPlugin {
   }
 }
 
+/** In der Download-Fassung stecken die Modelle als Daten-URL im Skript (file:// blockiert fetch). */
+function assetAdresse(url: string): string {
+  const inline = (import.meta.env as Record<string, unknown> | undefined)?.VITE_SUBWAY_MODELL_DATEN as
+    | Record<string, string>
+    | undefined;
+  const ersatz = inline && typeof inline[url] === 'string' ? inline[url] : null;
+  return ersatz ?? url;
+}
+
 export class RunnerAssetLoader {
   private gltfLoader: GLTFLoader;
   private cache = new Map<string, GLTF>();
@@ -173,15 +182,16 @@ export class RunnerAssetLoader {
   }
 
   async loadRawGltf(url: string): Promise<GLTF> {
-    const cached = this.cache.get(url);
+    const adresse = assetAdresse(url);
+    const cached = this.cache.get(adresse);
     if (cached) {
       return cached;
     }
     const gltf = await new Promise<GLTF>((resolve, reject) => {
-      this.gltfLoader.load(url, resolve, undefined, reject);
+      this.gltfLoader.load(adresse, resolve, undefined, reject);
     });
     this.normalizeMaterialsAndShadows(gltf.scene);
-    this.cache.set(url, gltf);
+    this.cache.set(adresse, gltf);
     return gltf;
   }
 

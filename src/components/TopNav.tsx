@@ -1,5 +1,6 @@
 import {
   CalendarHeart,
+  Download,
   EyeOff,
   Gauge,
   Gift,
@@ -164,6 +165,14 @@ export function TopNav({
                 </button>
               );
             })}
+            <a
+              href="/downloads"
+              data-testid="nav-download"
+              className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold text-slate-300 no-underline transition-colors hover:bg-[#132238] hover:text-white whitespace-nowrap shrink-0"
+            >
+              <Download className="h-3.5 w-3.5" />
+              <span>Download</span>
+            </a>
           </nav>
         </div>
 
@@ -331,6 +340,13 @@ export function TopNav({
             </button>
           );
         })}
+        <a
+          href="/downloads"
+          data-testid="nav-download-mobil"
+          className="flex-1 px-2 py-2.5 text-center text-[11px] font-bold text-slate-300 no-underline transition-colors hover:text-white whitespace-nowrap shrink-0 border-b-2 border-transparent"
+        >
+          Download
+        </a>
       </nav>
     </header>
   );

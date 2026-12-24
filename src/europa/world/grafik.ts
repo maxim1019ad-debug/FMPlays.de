@@ -60,8 +60,9 @@ export interface GrafikWerte {
   baumSchatten: boolean;
 }
 
-/** Standard: mittel auf dem Handy, hoch auf dem PC. */
-export function standardGrafikStufe(mobil: boolean): GrafikStufe {
+/** Standard: mittel auf dem Handy, hoch auf dem PC. Download-Fassung startet auf hoch. */
+export function standardGrafikStufe(mobil: boolean, download = false): GrafikStufe {
+  if (download) return 'hoch';
   return mobil ? 'mittel' : 'hoch';
 }
 
@@ -192,8 +193,8 @@ export function werteFuer(stufe: GrafikStufe, mobil: boolean): GrafikWerte {
 }
 
 /** Lädt die gespeicherte Stufe; fehlt sie oder ist sie kaputt, gilt der Standard des Geräts. */
-export function ladeGrafikStufe(storage: StorageLike | null, mobil: boolean): GrafikStufe {
-  const standard = standardGrafikStufe(mobil);
+export function ladeGrafikStufe(storage: StorageLike | null, mobil: boolean, download = false): GrafikStufe {
+  const standard = standardGrafikStufe(mobil, download);
   if (!storage) return standard;
   let raw: string | null;
   try {

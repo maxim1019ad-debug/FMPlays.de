@@ -1,30 +1,53 @@
-// Baut die eigenstaendige PC-Fassung von Europa-Krone (dist-download/) und
-// packt sie als public/downloads/europa-krone.zip. Der normale Vercel-Build
-// bleibt unberuehrt. Aufruf: npm run build:download
+// Baut die eigenstaendigen PC-Fassungen der oeffentlich gelisteten Spiele
+// (dist-download/ bzw. dist-download/subway/) und packt je Spiel ein ZIP
+// unter public/downloads/. Die Groessen auf /downloads werden in
+// src/data/downloadGroessen.json geschrieben. Der normale Vercel-Build
+// (vite.config.ts) bleibt unberuehrt. Aufruf: npm run build:download
 import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import {fileURLToPath} from 'node:url';
 import {build} from 'vite';
+import {gelisteteDownloads} from '../src/data/games.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const BUILD_DIR = path.join(ROOT, 'dist-download');
 const ZIP_DIR = path.join(ROOT, 'public', 'downloads');
-const ZIP_DATEI = path.join(ZIP_DIR, 'europa-krone.zip');
-const PREFIX = 'Europa-Krone/';
+const GROESSEN_DATEI = path.join(ROOT, 'src', 'data', 'downloadGroessen.json');
 const MAX_BYTES = 50 * 1024 * 1024;
 
-const LIESMICH = `Europa-Krone - PC-Fassung
+const BAUWERKE = {
+  europa: {
+    config: 'vite.download.config.ts',
+    outDir: 'dist-download',
+    liesmich: (spiel) => `${spiel.name} - PC-Fassung
 
 So startest du das Spiel:
-1. Diesen Ordner "Europa-Krone" an einen Platz deiner Wahl legen (oder direkt hier lassen).
+1. Diesen Ordner "${spiel.download.folder}" an einen Platz deiner Wahl legen (oder direkt hier lassen).
 2. index.html doppelklicken. Das Spiel startet im Browser, ohne Server und ohne Installation.
 
-Grafikstufen: Niedrig, Mittel, Hoch und Ultra. "Grafik automatisch anpassen" ist standardmaessig an.
+Grafikstufen: Niedrig, Mittel, Hoch und Ultra. Der Download startet auf dem PC mit "Hoch".
+"Grafik automatisch anpassen" ist standardmaessig an und stufen herunter, wenn der PC zu langsam ist.
+Eine eigene Wahl in den Einstellungen bleibt gespeichert.
 Auf Handy oder Tablet: fmplays.de/europa im Browser oeffnen und als App installieren.
 Mehrspieler, KI und Online-Funktionen brauchen eine Internetverbindung; der Rest laeuft lokal.
 Quellen und Lizenzen der 3D-Modelle: models/QUELLEN.md
-`;
+`,
+  },
+  subway: {
+    config: 'vite.subwayDownload.config.ts',
+    outDir: 'dist-download/subway',
+    liesmich: (spiel) => `${spiel.name} - PC-Fassung
+
+So startest du das Spiel:
+1. Diesen Ordner "${spiel.download.folder}" an einen Platz deiner Wahl legen (oder direkt hier lassen).
+2. index.html doppelklicken. Das Spiel startet im Browser, ohne Server und ohne Installation.
+   Das Spiel startet direkt auf der Strecke. Mit Pause kannst du Einstellungen aendern oder neu starten.
+
+Grafik, Musik und Steuerung stellst du im Pausenmenue ein.
+Mehrspieler braucht eine Internetverbindung; der Rest laeuft lokal.
+`,
+  },
+};
 
 function crc32(buf) {
   if (typeof zlib.crc32 === 'function') return zlib.crc32(buf) >>> 0;
@@ -53,7 +76,7 @@ function sammleDateien(dir, basis = dir, liste = []) {
   return liste;
 }
 
-function schreibeZip(dateien, ziel) {
+function schreibeZip(dateien, ziel, prefix) {
   const stuecke = [];
   const zentral = [];
   let offset = 0;
@@ -61,7 +84,7 @@ function schreibeZip(dateien, ziel) {
   const {zeit, tag} = dosZeit(jetzt);
 
   for (const datei of dateien) {
-    const name = Buffer.from(PREFIX + datei.rel, 'utf8');
+    const name = Buffer.from(prefix + datei.rel, 'utf8');
     const roh = datei.inhalt;
     const komprimiert = zlib.deflateRawSync(roh, {level: 9});
     const nutzeDeflate = komprimiert.length < roh.length;
@@ -121,29 +144,35 @@ function schreibeZip(dateien, ziel) {
 }
 
 function formatiereGroesse(bytes) {
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(2).replace('.', ',')} MB`;
 }
 
-await build({configFile: path.join(ROOT, 'vite.download.config.ts'), logLevel: 'warn'});
+const spiele = gelisteteDownloads(process.env);
+const groessen = {};
+for (const spiel of spiele) {
+  const download = spiel.download;
+  const bau = BAUWERKE[download.build];
+  if (!bau) {
+    console.warn(`Ueberspringe ${spiel.id}: kein Bauwerk fuer "${download.build}"`);
+    continue;
+  }
+  await build({configFile: path.join(ROOT, bau.config), logLevel: 'warn'});
 
-const dateien = sammleDateien(BUILD_DIR).map((d) => ({rel: d.rel, inhalt: fs.readFileSync(d.voll)}));
-dateien.push({rel: 'LIESMICH.txt', inhalt: Buffer.from(LIESMICH, 'utf8')});
-schreibeZip(dateien, ZIP_DATEI);
+  const outDir = path.join(ROOT, bau.outDir);
+  const dateien = sammleDateien(outDir).map((d) => ({rel: d.rel, inhalt: fs.readFileSync(d.voll)}));
+  dateien.push({rel: 'LIESMICH.txt', inhalt: Buffer.from(bau.liesmich(spiel), 'utf8')});
+  const ziel = path.join(ZIP_DIR, download.zipFile);
+  schreibeZip(dateien, ziel, `${download.folder}/`);
 
-const groesse = fs.statSync(ZIP_DATEI).size;
-const anzeige = formatiereGroesse(groesse);
-console.log(`ZIP: ${path.relative(ROOT, ZIP_DATEI)} (${groesse} Bytes, ca. ${anzeige}, ${dateien.length} Dateien)`);
-if (groesse > MAX_BYTES) {
-  throw new Error(`ZIP ist groesser als 50 MB (${anzeige}). Bitte Modelle/Texturen verkleinern.`);
+  const groesse = fs.statSync(ziel).size;
+  const anzeige = formatiereGroesse(groesse);
+  groessen[download.zipFile] = {bytes: groesse, text: `ca. ${anzeige}`};
+  console.log(`ZIP: ${path.relative(ROOT, ziel)} (${groesse} Bytes, ca. ${anzeige}, ${dateien.length} Dateien)`);
+  if (groesse > MAX_BYTES) {
+    throw new Error(`ZIP ${download.zipFile} ist groesser als 50 MB (${anzeige}).`);
+  }
 }
 
-// Groessenangabe auf der /download-Seite aktuell halten.
-const seite = path.join(ROOT, 'download.html');
-if (fs.existsSync(seite)) {
-  const html = fs.readFileSync(seite, 'utf8');
-  const neu = html.replace(
-    /<!-- zip-groesse -->[\s\S]*?<!-- \/zip-groesse -->/,
-    `<!-- zip-groesse -->ca. ${anzeige}<!-- /zip-groesse -->`,
-  );
-  if (neu !== html) fs.writeFileSync(seite, neu);
-}
+fs.writeFileSync(GROESSEN_DATEI, `${JSON.stringify(groessen, null, 2)}\n`);
+console.log(`Groessen geschrieben: ${path.relative(ROOT, GROESSEN_DATEI)} (${Object.keys(groessen).length} Spiele)`);

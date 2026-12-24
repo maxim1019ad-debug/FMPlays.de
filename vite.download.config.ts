@@ -31,6 +31,7 @@ export default defineConfig(() => {
       // Im Download-Build stecken die Modelle als Daten-URL im Skript,
       // weil Browser fetch()/XHR auf file:// blockieren.
       'import.meta.env.VITE_MODELL_DATEN': JSON.stringify(ladeModelleAlsDatenUrl()),
+      'import.meta.env.VITE_DOWNLOAD_FASSUNG': JSON.stringify('1'),
     },
     build: {
       outDir: path.resolve(rootDir, 'dist-download'),
@@ -61,7 +62,7 @@ export default defineConfig(() => {
             .replace(/ crossorigin(?=[ >])/g, '')
             .replace(/href="\/manifest-europa\.webmanifest"/g, 'href="./manifest-europa.webmanifest"')
             .replace(/href="\/icons\//g, 'href="./icons/')
-            .replace(/href="\/download"/g, 'href="https://fmplays.de/download"')
+            .replace(/href="\/download"/g, 'href="https://fmplays.de/downloads"')
             .replace(/href="\/"/g, 'href="https://fmplays.de/"');
         },
         closeBundle(error?: Error): void {

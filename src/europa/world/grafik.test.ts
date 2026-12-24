@@ -45,6 +45,21 @@ test('Grafik v6.6: Standard ist mittel auf dem Handy und hoch auf dem PC', () =>
   assert.equal(istMobilGeraet(), false);
 });
 
+test('Grafik v7.0: Download-Fassung startet auf hoch, eigene Wahl bleibt gespeichert', () => {
+  assert.equal(standardGrafikStufe(true, true), 'hoch');
+  assert.equal(standardGrafikStufe(false, true), 'hoch');
+  const leer = new FakeStorage();
+  assert.equal(ladeGrafikStufe(leer, true, true), 'hoch');
+  assert.equal(ladeGrafikStufe(leer, false, true), 'hoch');
+  // Eigene Wahl in den Einstellungen schlaegt den Download-Standard.
+  const s = new FakeStorage();
+  speichereGrafikStufe(s, 'mittel');
+  assert.equal(ladeGrafikStufe(s, false, true), 'mittel');
+  // Browser ohne Download-Flag bleibt beim bisherigen Geraetestandard.
+  assert.equal(ladeGrafikStufe(leer, true, false), 'mittel');
+  assert.equal(ladeGrafikStufe(leer, false, false), 'hoch');
+});
+
 test('Grafik v6.6: Stufe wird gespeichert und wieder geladen (auch alte/kompakte Form)', () => {
   const s = new FakeStorage();
   assert.equal(speichereGrafikStufe(s, 'ultra'), true);
