@@ -7119,6 +7119,35 @@ body {
   outline-offset: 2px;
 }
 
+/* Rückfrage vor „Neues Spiel“ im Startmenü. */
+.ek-start-neu-frage {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 4px 0 10px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid #d9cbb0;
+  background: #fbf6ea;
+}
+
+.ek-start-neu-frage[hidden] {
+  display: none;
+}
+
+.ek-start-neu-frage .ek-teil-frage-text {
+  color: #21352b;
+}
+
+.ek-start-neu-frage .ek-teil-frage-actions {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ek-start-neu-frage .ek-btn {
+  flex: 1 1 160px;
+}
+
 /* ==========================================================================
    v7: Meldungen aufgeräumt – Banner für Wichtiges, Verlauf im Panel
    ========================================================================== */

@@ -214,6 +214,19 @@ export function weiterText(info: SpielstandInfo): string {
   return `${info.landName} · Tag ${info.tag}${datum ? ` · ${datum}` : ''}`;
 }
 
+/**
+ * Rueckfrage vor "Neues Spiel": null, wenn kein Spielstand ueberschrieben wuerde.
+ * Sonst der Text mit Land, Tag und Datum des vorhandenen Spielstands.
+ */
+export function neuesSpielFrage(info: SpielstandInfo | null): string | null {
+  if (!info) return null;
+  if (!info.landName) {
+    return 'Wirklich neu starten? Dein Spielstand auf diesem Gerät wird überschrieben.';
+  }
+  const datum = formatDatum(info.gespeichertAm);
+  return `Wirklich neu starten? Dein Spielstand „${info.landName} · Tag ${info.tag}${datum ? ` · ${datum}` : ''}“ wird überschrieben.`;
+}
+
 export interface AutosaveOptionen {
   intervallMs?: number;
   setIntervalFn?: (fn: () => void, ms: number) => unknown;

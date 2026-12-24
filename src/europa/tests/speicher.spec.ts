@@ -11,6 +11,7 @@ import {
   hilfeGesehen,
   ladeSpielstand,
   merkeHilfeGesehen,
+  neuesSpielFrage,
   speichereSpielstand,
   starteAutosave,
   weiterText,
@@ -155,6 +156,18 @@ describe('Spielstand speichern und weiterladen (speicher.ts)', () => {
     expect(formatDatum(null)).toBe('');
     expect(formatDatum('kein datum')).toBe('');
     expect(weiterText({nationId: 'DE', landName: 'Deutschland', tag: 1, gespeichertAm: null})).toBe('Deutschland · Tag 1');
+  });
+
+  it('Rückfrage vor "Neues Spiel" nur mit vorhandenem Spielstand und mit Land, Tag, Datum', () => {
+    expect(neuesSpielFrage(null)).toBeNull();
+    const now = new Date(2026, 11, 24, 9, 0);
+    const frage = neuesSpielFrage({nationId: 'DE', landName: 'Deutschland', tag: 12, gespeichertAm: now.toISOString()});
+    expect(frage).toContain('Deutschland · Tag 12 · 24.12.2026');
+    expect(frage).toContain('überschrieben');
+    expect(neuesSpielFrage({nationId: 'DE', landName: 'Deutschland', tag: 3, gespeichertAm: null})).toBe(
+      'Wirklich neu starten? Dein Spielstand „Deutschland · Tag 3“ wird überschrieben.',
+    );
+    expect(neuesSpielFrage({nationId: '', landName: '', tag: 1, gespeichertAm: null})).toContain('auf diesem Gerät');
   });
 
   it('Autosave speichert im 30-Sekunden-Takt und lässt sich stoppen', () => {

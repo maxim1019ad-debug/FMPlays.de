@@ -62,6 +62,7 @@ import {
   hilfeGesehen,
   ladeSpielstand,
   merkeHilfeGesehen,
+  neuesSpielFrage,
   speichereSpielstand,
   starteAutosave,
   weiterText,
@@ -457,6 +458,8 @@ const pauseBtn = $<HTMLButtonElement>('ek-pause-btn');
 const brandSub = $<HTMLSpanElement>('ek-brand-sub');
 const continueBtn = $<HTMLButtonElement>('ek-continue-btn');
 const saveHint = $<HTMLParagraphElement>('ek-save-hint');
+const startNeuFrage = $<HTMLDivElement>('ek-start-neu-frage');
+const startNeuFrageText = $<HTMLParagraphElement>('ek-start-neu-text');
 const toastBox = $<HTMLDivElement>('ek-toast');
 const resultOverlay = $<HTMLDivElement>('ek-result');
 const resultKicker = $<HTMLParagraphElement>('ek-result-kicker');
@@ -3140,6 +3143,11 @@ function hideAllSections(): void {
   mapSection.hidden = true;
 }
 
+function startNeuFrageSchliessen(): void {
+  startNeuFrage.hidden = true;
+  startNeuFrageText.textContent = '';
+}
+
 function updateContinueButton(): void {
   if (savedGame) {
     const info: SpielstandInfo | null = savedGameInfo;
@@ -3178,6 +3186,7 @@ function showStartScreen(): void {
   diploMeldungen.replaceChildren();
   brandSub.textContent = 'Europa-Krone';
   brandSub.title = `Version ${EUROPA_VERSION}`;
+  startNeuFrageSchliessen();
   updateContinueButton();
   syncWalkUi();
   aktualisiereAudioLage();
@@ -5744,7 +5753,27 @@ function togglePause(): void {
   updateHud();
 }
 
-$('ek-new-game-btn').addEventListener('click', () => startNewGame(startLandId));
+// „Neues Spiel“ im Startmenü: mit vorhandenem Spielstand einmal nachfragen, ob er überschrieben werden darf.
+$('ek-new-game-btn').addEventListener('click', () => {
+  const info =
+    savedGameInfo ?? (savedGame ? {nationId: '', landName: '', tag: savedGame.tick + 1, gespeichertAm: null} : null);
+  const frage = neuesSpielFrage(info);
+  if (!frage) {
+    startNewGame(startLandId);
+    return;
+  }
+  startNeuFrageText.textContent = frage;
+  startNeuFrage.hidden = false;
+  $<HTMLButtonElement>('ek-start-neu-nein').focus();
+});
+$('ek-start-neu-ja').addEventListener('click', () => {
+  startNeuFrageSchliessen();
+  startNewGame(startLandId);
+});
+$('ek-start-neu-nein').addEventListener('click', () => {
+  startNeuFrageSchliessen();
+  $<HTMLButtonElement>('ek-new-game-btn').focus();
+});
 continueBtn.addEventListener('click', continueGame);
 diplomacyBtn.addEventListener('click', () => {
   if (overlay === 'diplomatie') closeOverlay();
