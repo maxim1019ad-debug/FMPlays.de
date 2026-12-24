@@ -7046,3 +7046,27 @@ body {
   background: linear-gradient(180deg, #e7cc8a 0%, #c79a3b 100%);
   color: #2a1e05;
 }
+
+/* Ladeanzeige für die echten 3D-Modelle (nur Grafikstufe hoch/ultra). */
+.ekw-modell-laden {
+  position: absolute;
+  left: 50%;
+  bottom: 96px;
+  transform: translateX(-50%);
+  z-index: 40;
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(18, 22, 30, 0.84);
+  color: #f4f6fb;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.28);
+}
+
+.ekw-modell-laden[hidden] {
+  display: none;
+}

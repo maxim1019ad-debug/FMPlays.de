@@ -43,6 +43,7 @@ import {LANDNAME_ATLAS, erstelleLandnamenEbene, landnamenPlaetze} from './landna
 import {findeSchiffsrouten, schiffPosition} from './schiffe';
 import {HIMMEL_WOLKEN_MAX, KARTEN_LICHT, tagesLicht, wolkenX, type LichtStimmung} from './himmel';
 import {istGrafikStufe, werteFuer, type GrafikStufe, type GrafikWerte} from './grafik';
+import {anzahlFuerArt, baumArtFuer, ladeModellPaket, nutztModelle, type ModellPaket} from './modelle';
 import {
   KANTE_BREITE,
   KACHEL_GROESSE,
@@ -174,6 +175,12 @@ export interface GrafikLage extends GrafikWerte {
   wolkenSichtbar: boolean;
   dekoSchattenAnzahl: number;
   kartenModus: boolean;
+  /** echte 3D-Modelle: aus (niedrig/mittel), laedt, an (hoch/ultra) oder fehler */
+  modelle: 'aus' | 'laedt' | 'an' | 'fehler';
+  /** Zahl der sichtbaren Bäume aus echten Modellen (0 auf niedrig/mittel). */
+  baumModelle: number;
+  /** Zeigt die Spielfigur gerade das echte Menschen-Modell? */
+  figurModell: boolean;
 }
 
 export interface LichtLage {
@@ -329,6 +336,37 @@ interface BaumTeile {
   kronen: THREE.InstancedMesh;
   anzahl: number;
   punkte: {x: number; z: number; breite: number}[];
+  standorte: {x: number; z: number; hoehe: number; breite: number; dreh: number}[];
+}
+
+/** Zielhöhe der echten Baum-Modelle je Einheit Baumhöhe (Klötzchen: rund 1,17). */
+const BAUM_MODELL_HOEHE = 1.25;
+
+/** Backt ein geladenes Baum-Modell auf Höhe 1, Füße bei y = 0, Mitte bei x/z = 0. */
+function baueBaumVorlage(wurzel: THREE.Object3D): {geometrie: THREE.BufferGeometry; material: THREE.Material}[] {
+  wurzel.updateMatrixWorld(true);
+  const box = new THREE.Box3().setFromObject(wurzel);
+  const hoehe = Math.max(0.001, box.max.y - box.min.y);
+  const mitteX = (box.min.x + box.max.x) / 2;
+  const mitteZ = (box.min.z + box.max.z) / 2;
+  const norm = new THREE.Matrix4()
+    .makeScale(1 / hoehe, 1 / hoehe, 1 / hoehe)
+    .multiply(new THREE.Matrix4().makeTranslation(-mitteX, -box.min.y, -mitteZ));
+  const teile: {geometrie: THREE.BufferGeometry; material: THREE.Material}[] = [];
+  wurzel.traverse((obj) => {
+    const mesh = obj as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const geometrie = mesh.geometry.clone();
+    geometrie.applyMatrix4(norm.clone().multiply(mesh.matrixWorld));
+    const quelle = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+    // Eigene Materialkopie je Baumart; die Kenney-Farben werden auf Welt-Grün/Braun gebracht.
+    const mat = quelle.clone() as THREE.Material & {color?: THREE.Color};
+    if ((mat.name === 'leafsGreen' || mat.name === '_defaultMat') && mat.color) mat.color.set('#3f9c45');
+    else if (mat.name === 'woodBark' && mat.color) mat.color.set('#6e4a2e');
+    teile.push({geometrie, material: mat});
+    mesh.geometry.dispose();
+  });
+  return teile;
 }
 
 /** 1500 (Handy) bzw. 1700 (PC) Bäume: rund um Städte, an Küsten und in Gruppen, nur auf Land. */
@@ -379,6 +417,7 @@ function baueBaeume(anzahl: number, staedtePunkte: {x: number; z: number}[], lan
     kronen: kronenMesh,
     anzahl: staemme.length,
     punkte: staemme.map((b) => ({x: b.x, z: b.z, breite: b.breite})),
+    standorte: staemme,
   };
 }
 
@@ -1179,6 +1218,140 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
   const deko = baueDeko([], baeume.punkte, kontaktTextur);
   scene.add(deko.gruppe);
 
+  // --- Echte 3D-Modelle (nur hoch/ultra, CC0, lokal unter public/models/europa/) ---
+  const ladeAnzeige = document.createElement('div');
+  ladeAnzeige.className = 'ekw-modell-laden';
+  ladeAnzeige.textContent = 'Grafikmodelle werden geladen …';
+  ladeAnzeige.hidden = true;
+  container.appendChild(ladeAnzeige);
+
+  let modellPaket: ModellPaket | null = null;
+  let modellLaeuft = false;
+  let modellFehler = false;
+  let modellBeendet = false;
+  let modellGruppe: THREE.Group | null = null;
+  let modellBaeumeNachArt: THREE.InstancedMesh[][] = [];
+
+  const entsorgeBaumMeshes = (): void => {
+    for (const liste of modellBaeumeNachArt) {
+      for (const mesh of liste) {
+        mesh.geometry.dispose();
+        const mat = mesh.material;
+        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+        else mat.dispose();
+        mesh.dispose();
+      }
+    }
+    modellBaeumeNachArt = [];
+    if (modellGruppe) {
+      modellGruppe.removeFromParent();
+      modellGruppe = null;
+    }
+  };
+
+  const entsorgeFremdesPaket = (paket: ModellPaket): void => {
+    for (const wurzel of [paket.figur, ...paket.baeume]) {
+      wurzel.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        mesh.geometry.dispose();
+        const mat = mesh.material;
+        if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
+        else mat.dispose();
+      });
+    }
+  };
+
+  const baueModellBaeume = (paket: ModellPaket): void => {
+    const gruppe = new THREE.Group();
+    gruppe.name = 'baumModelle';
+    const arten = paket.baeume.length;
+    const up = new THREE.Vector3(0, 1, 0);
+    for (let art = 0; art < arten; art++) {
+      const teile = baueBaumVorlage(paket.baeume[art]);
+      const indizes: number[] = [];
+      for (let i = 0; i < baeume.standorte.length; i++) if (baumArtFuer(i, arten) === art) indizes.push(i);
+      const meshes: THREE.InstancedMesh[] = [];
+      const matrix = new THREE.Matrix4();
+      const quat = new THREE.Quaternion();
+      for (const teil of teile) {
+        const mesh = new THREE.InstancedMesh(teil.geometrie, teil.material, Math.max(1, indizes.length));
+        mesh.name = `baumModell-${art}`;
+        mesh.frustumCulled = false;
+        indizes.forEach((idx, k) => {
+          const b = baeume.standorte[idx];
+          const hoehe = b.hoehe * BAUM_MODELL_HOEHE;
+          quat.setFromAxisAngle(up, b.dreh);
+          matrix.compose(new THREE.Vector3(b.x, 0, b.z), quat, new THREE.Vector3(hoehe, hoehe, hoehe));
+          mesh.setMatrixAt(k, matrix);
+        });
+        mesh.count = indizes.length;
+        mesh.instanceMatrix.needsUpdate = true;
+        gruppe.add(mesh);
+        meshes.push(mesh);
+      }
+      modellBaeumeNachArt.push(meshes);
+    }
+    modellGruppe = gruppe;
+    gruppe.visible = false;
+    scene.add(gruppe);
+  };
+
+  /** Zeigt je nach Stufe und Ladestand entweder echte Modelle oder die Klötzchen. */
+  const setzeModellSichtbarkeit = (): void => {
+    const an = modellPaket !== null && nutztModelle(grafik.stufe);
+    const baumAnz = Math.max(0, Math.min(grafik.baeume, baeume.anzahl));
+    if (an) {
+      baeume.staemme.count = 0;
+      baeume.kronen.count = 0;
+      baeume.staemme.visible = false;
+      baeume.kronen.visible = false;
+      if (modellGruppe) modellGruppe.visible = true;
+      const arten = modellBaeumeNachArt.length;
+      for (let art = 0; art < arten; art++) {
+        const liste = modellBaeumeNachArt[art];
+        const anzahl = Math.min(liste[0]?.instanceMatrix.count ?? 0, anzahlFuerArt(baumAnz, art, arten));
+        for (const mesh of liste) {
+          mesh.count = anzahl;
+          mesh.castShadow = grafik.schatten && grafik.baumSchatten;
+        }
+      }
+      avatar.setzeMenschModellAktiv(true);
+    } else {
+      baeume.staemme.visible = true;
+      baeume.kronen.visible = true;
+      baeume.staemme.count = baumAnz;
+      baeume.kronen.count = baumAnz;
+      if (modellGruppe) modellGruppe.visible = false;
+      avatar.setzeMenschModellAktiv(false);
+    }
+  };
+
+  const ladeModelleJetzt = (): void => {
+    if (modellLaeuft || modellPaket || modellFehler) return;
+    modellLaeuft = true;
+    ladeAnzeige.hidden = false;
+    ladeModellPaket()
+      .then((paket) => {
+        modellLaeuft = false;
+        if (modellBeendet) {
+          entsorgeFremdesPaket(paket);
+          return;
+        }
+        modellPaket = paket;
+        ladeAnzeige.hidden = true;
+        baueModellBaeume(paket);
+        avatar.setzeMenschModell(paket.figur);
+        setzeModellSichtbarkeit();
+      })
+      .catch(() => {
+        // Fehler: Klötzchen bleiben stehen, die Ladeanzeige verschwindet.
+        modellLaeuft = false;
+        modellFehler = true;
+        ladeAnzeige.hidden = true;
+      });
+  };
+
   // v6.6: Grafikstufe live anwenden (Schatten, Pixelverhaeltnis, Objekte, Nebel, Sicht, Wasser).
   const wendeGrafikAn = (stufe: GrafikStufe): void => {
     grafik = werteFuer(stufe, mobil);
@@ -1196,10 +1369,12 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       }
     }
     const baumAnz = Math.max(0, Math.min(grafik.baeume, baeume.anzahl));
-    baeume.staemme.count = baumAnz;
-    baeume.kronen.count = baumAnz;
     baeume.staemme.castShadow = grafik.schatten && grafik.baumSchatten;
     baeume.kronen.castShadow = grafik.schatten && grafik.baumSchatten;
+    // Echte Modelle nur auf hoch/ultra; erstes Umschalten lädt sie nach (mit Ladeanzeige).
+    setzeModellSichtbarkeit();
+    if (nutztModelle(grafik.stufe) && !modellPaket && !modellLaeuft && !modellFehler) ladeModelleJetzt();
+    ladeAnzeige.hidden = !(modellLaeuft && nutztModelle(grafik.stufe));
     if (deko.schattenMesh) {
       const anzahl = grafik.dekoSchatten ? Math.min(baumAnz, deko.schattenMesh.instanceMatrix.count) : 0;
       deko.schattenMesh.count = anzahl;
@@ -1533,6 +1708,11 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
       erobertGrenzen.dispose();
       for (const m of plattformMaterialien) m.dispose();
       landnamen?.entsorgen();
+      modellBeendet = true;
+      ladeAnzeige.hidden = true;
+      ladeAnzeige.remove();
+      entsorgeBaumMeshes();
+      modellPaket = null;
       gewaesser.geo.dispose();
       gewaesserMat.dispose();
       kuestenFeld?.textur.dispose();
@@ -1796,6 +1976,20 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
         dekoSchatten: (deko.schattenMesh?.count ?? 0) > 0,
         dekoSchattenAnzahl: deko.schattenMesh?.count ?? 0,
         kartenModus: ansichtKarte,
+        modelle: modellFehler
+          ? 'fehler'
+          : modellPaket
+            ? nutztModelle(grafik.stufe)
+              ? 'an'
+              : 'aus'
+            : modellLaeuft
+              ? 'laedt'
+              : 'aus',
+        baumModelle:
+          modellPaket && nutztModelle(grafik.stufe)
+            ? modellBaeumeNachArt.reduce((summe, liste) => summe + (liste[0]?.count ?? 0), 0)
+            : 0,
+        figurModell: avatar.nutztModell(),
       };
     },
 
