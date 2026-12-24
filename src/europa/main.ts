@@ -123,9 +123,12 @@ import {erstelleBewegungsEbene, type BewegungsEbene} from './world/bewegungen3d'
 import {
   GRAFIK_NAMEN,
   GRAFIK_STUFEN,
+  autoGrafikZiel,
   istGrafikStufe,
   istMobilGeraet,
+  ladeGrafikAuto,
   ladeGrafikStufe,
+  speichereGrafikAuto,
   speichereGrafikStufe,
   werteFuer,
   type GrafikStufe,
@@ -241,19 +244,174 @@ starteTon(storage);
 // --- Grafik -------------------------------------------------------------------
 // v6.6: Grafik-Qualitaetsstufe im Browser-Speicher merken (Standard: Handy mittel, PC hoch).
 let grafikStufe: GrafikStufe = ladeGrafikStufe(storage, istMobilGeraet());
+// Neu: Automatik (Standard an) misst ca. 3 s die echte Bildrate und passt die Stufe
+// hoechstens einmal je Sitzung an. Eine eigene Wahl in den Einstellungen schaltet sie aus.
+let grafikAutoAn = ladeGrafikAuto(storage);
+const GRAFIK_MESS_DAUER_MS = 3000;
+let grafikAutoVerbraucht = false;
+let grafikMessungErledigt = false;
+let grafikMessungLaeuft = false;
+let grafikAutoMessTimer: number | null = null;
+let grafikMessRahmen: number | null = null;
+let grafikAutoFps: number | null = null;
+let grafikAutoAktion: 'runter' | 'hoch' | 'keine' | null = null;
+let grafikAutoMeldungEl: HTMLDivElement | null = null;
+let grafikAutoMeldungTimer: number | null = null;
+
 function grafikWerteJetzt(): GrafikWerte {
   return werteFuer(grafikStufe, istMobilGeraet());
 }
+
 /** Grafikstufe wechseln: speichern, Laufwelt live umstellen, Schalter und Auswahlfeld nachziehen. */
-function setzeGrafikStufe(stufe: GrafikStufe): void {
+function setzeGrafikStufe(stufe: GrafikStufe, quelle: 'manuell' | 'auto' | 'programm' = 'manuell'): void {
   if (!istGrafikStufe(stufe)) return;
   grafikStufe = stufe;
   speichereGrafikStufe(storage, stufe);
+  if (quelle === 'manuell') {
+    // Wer selbst waehlt, behaelt die Stufe: Messung stoppen, Automatik aus.
+    stoppeGrafikMessung();
+    if (grafikAutoAn) {
+      grafikAutoAn = false;
+      speichereGrafikAuto(storage, false);
+    }
+  }
   walkSession?.laufwelt.setzeGrafik(stufe);
   walkHud?.setzeGrafik(stufe);
   const wahl = mehrBody?.querySelector<HTMLSelectElement>('#ek-grafik-wahl');
   if (wahl && wahl.value !== stufe) wahl.value = stufe;
+  const autoCheck = mehrBody?.querySelector<HTMLInputElement>('#ek-grafik-auto');
+  if (autoCheck && autoCheck.checked !== grafikAutoAn) autoCheck.checked = grafikAutoAn;
 }
+
+function stoppeGrafikMessung(): void {
+  if (grafikAutoMessTimer !== null) {
+    window.clearTimeout(grafikAutoMessTimer);
+    grafikAutoMessTimer = null;
+  }
+  if (grafikMessRahmen !== null) {
+    cancelAnimationFrame(grafikMessRahmen);
+    grafikMessRahmen = null;
+  }
+  grafikMessungLaeuft = false;
+}
+
+/** Plant die Leistungsmessung: kurz warten, bis die Szene (und geladene Modelle) steht. */
+function planeGrafikMessung(): void {
+  if (!walkSession) return;
+  if (!grafikAutoAn || grafikAutoVerbraucht || grafikMessungErledigt || grafikMessungLaeuft || grafikAutoMessTimer !== null) return;
+  grafikAutoMessTimer = window.setTimeout(() => {
+    grafikAutoMessTimer = null;
+    if (!walkSession || !grafikAutoAn || grafikAutoVerbraucht || grafikMessungErledigt) return;
+    const warten = (versuche: number): void => {
+      if (!walkSession || !grafikAutoAn || grafikAutoVerbraucht || grafikMessungErledigt) return;
+      const lage = walkSession.laufwelt.grafikLage();
+      // Solange echte Modelle noch laden, noch nicht messen (die fertige Szene zaehlt).
+      if (lage.modelle === 'laedt' && versuche < 25) {
+        grafikAutoMessTimer = window.setTimeout(() => warten(versuche + 1), 200);
+        return;
+      }
+      starteGrafikMessung();
+    };
+    warten(0);
+  }, 800);
+}
+
+/** Misst ca. 3 Sekunden die echte Bildrate ueber requestAnimationFrame. */
+function starteGrafikMessung(): void {
+  if (grafikMessungLaeuft || !grafikAutoAn || grafikAutoVerbraucht || grafikMessungErledigt || !walkSession) return;
+  if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+  grafikMessungLaeuft = true;
+  let start = 0;
+  let bilder = 0;
+  const tick = (t: number): void => {
+    if (!grafikMessungLaeuft) return;
+    if (document.visibilityState === 'hidden') {
+      // Tab nicht sichtbar: Messung abbrechen, bei Sichtbarkeit neu versuchen.
+      stoppeGrafikMessung();
+      return;
+    }
+    if (start === 0) start = t;
+    else bilder += 1;
+    const dauer = t - start;
+    if (dauer >= GRAFIK_MESS_DAUER_MS) {
+      grafikMessungLaeuft = false;
+      grafikMessRahmen = null;
+      wendeGrafikAutoAn(dauer > 0 ? (bilder * 1000) / dauer : 0);
+      return;
+    }
+    grafikMessRahmen = requestAnimationFrame(tick);
+  };
+  grafikMessRahmen = requestAnimationFrame(tick);
+}
+
+/** Wendet das Messergebnis an: eine Stufe runter (unter 25 fps) oder hoch (ueber 55 fps). */
+function wendeGrafikAutoAn(fps: number): void {
+  grafikMessungErledigt = true;
+  grafikAutoFps = Math.round(fps * 10) / 10;
+  grafikAutoAktion = 'keine';
+  if (!grafikAutoAn || !walkSession || grafikAutoVerbraucht) return;
+  const ziel = autoGrafikZiel(grafikStufe, fps);
+  if (!ziel) return;
+  grafikAutoVerbraucht = true;
+  grafikAutoAktion = GRAFIK_STUFEN.indexOf(ziel) < GRAFIK_STUFEN.indexOf(grafikStufe) ? 'runter' : 'hoch';
+  setzeGrafikStufe(ziel, 'auto');
+  if (grafikAutoAktion === 'runter') zeigeGrafikAutoMeldung(ziel);
+}
+
+function versteckeGrafikAutoMeldung(): void {
+  if (grafikAutoMeldungTimer !== null) {
+    window.clearTimeout(grafikAutoMeldungTimer);
+    grafikAutoMeldungTimer = null;
+  }
+  grafikAutoMeldungEl?.remove();
+  grafikAutoMeldungEl = null;
+}
+
+/** Kurze, dezente Meldung nach dem automatischen Herunterstufen. */
+function zeigeGrafikAutoMeldung(stufe: GrafikStufe): void {
+  versteckeGrafikAutoMeldung();
+  const box = el('div', 'ek-grafik-auto-meldung', 'ek-grafik-auto-meldung');
+  box.setAttribute('role', 'status');
+  box.setAttribute('aria-live', 'polite');
+  const text = el('span', 'ek-grafik-auto-text', 'ek-grafik-auto-text');
+  text.textContent = `Grafik automatisch auf ${GRAFIK_NAMEN[stufe]} gestellt (dein Gerät war zu langsam)`;
+  const btn = el('button', 'ek-grafik-auto-btn', 'ek-grafik-auto-einstellungen');
+  btn.type = 'button';
+  btn.textContent = 'Einstellungen';
+  btn.addEventListener('click', () => {
+    versteckeGrafikAutoMeldung();
+    openOverlay('einstellungen');
+  });
+  box.append(text, btn);
+  document.body.appendChild(box);
+  grafikAutoMeldungEl = box;
+  grafikAutoMeldungTimer = window.setTimeout(versteckeGrafikAutoMeldung, 10000);
+}
+
+/** Schalter "Grafik automatisch anpassen" umstellen. */
+function setzeGrafikAuto(an: boolean): void {
+  grafikAutoAn = Boolean(an);
+  speichereGrafikAuto(storage, grafikAutoAn);
+  const autoCheck = mehrBody?.querySelector<HTMLInputElement>('#ek-grafik-auto');
+  if (autoCheck && autoCheck.checked !== grafikAutoAn) autoCheck.checked = grafikAutoAn;
+  if (!grafikAutoAn) {
+    stoppeGrafikMessung();
+    return;
+  }
+  if (walkSession && !grafikAutoVerbraucht) {
+    grafikMessungErledigt = false;
+    planeGrafikMessung();
+  }
+}
+
+// Tab-Wechsel: laufende Messung abbrechen, bei Rueckkehr neu planen.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') {
+    if (grafikMessungLaeuft || grafikAutoMessTimer !== null) stoppeGrafikMessung();
+  } else if (walkSession) {
+    planeGrafikMessung();
+  }
+});
 
 // --- DOM --------------------------------------------------------------------
 const startSection = $<HTMLElement>('ek-start');
@@ -2471,6 +2629,8 @@ function beendeLaufwelt(): void {
   walkMode = false;
   beendeWalkTruppenModus();
   beendeWalkSpawnModus();
+  stoppeGrafikMessung();
+  versteckeGrafikAutoMeldung();
   if (walkWasserTimer !== null) {
     window.clearInterval(walkWasserTimer);
     walkWasserTimer = null;
@@ -2703,9 +2863,17 @@ async function enterWalk(): Promise<void> {
       // v6.6: Grafikstufe und messbare Grafikwerte fuer den Browser-Test.
       grafik: () => laufwelt.grafikLage(),
       setzeGrafik: (stufe: GrafikStufe) => {
-        setzeGrafikStufe(stufe);
+        setzeGrafikStufe(stufe, 'programm');
         return laufwelt.grafikLage();
       },
+      autoGrafik: () => ({
+        an: grafikAutoAn,
+        verbraucht: grafikAutoVerbraucht,
+        gemessen: grafikMessungErledigt,
+        laeuft: grafikMessungLaeuft,
+        fps: grafikAutoFps,
+        aktion: grafikAutoAktion,
+      }),
       // v4.4: Licht, Himmel, Nebel und Wolken (fuer Browser-Test und Doku).
       licht: () => laufwelt.lichtLage(),
       schilder: () => staedte.sichtbareSchilder(),
@@ -2796,6 +2964,8 @@ async function enterWalk(): Promise<void> {
   syncWalkUi();
   aktualisiereAudioLage();
   tutorialAktualisieren();
+  // Bildrate messen und die Grafikstufe einmalig anpassen (nur wenn Automatik an und nichts selbst gewaehlt).
+  planeGrafikMessung();
 }
 
 // --- Bildschirme wechseln ----------------------------------------------------
@@ -3545,13 +3715,29 @@ function renderMehr(art: 'einstellungen' | 'chat' | 'rangliste'): void {
     grafikWahl.value = grafikStufe;
     grafikWahl.addEventListener('change', () => {
       if (!istGrafikStufe(grafikWahl.value)) return;
-      setzeGrafikStufe(grafikWahl.value);
+      setzeGrafikStufe(grafikWahl.value, 'manuell');
       tonSpielen('klick');
     });
     grafikZeile.append(grafikLabel, grafikWahl);
+    const grafikAutoZeile = el('div', 'ek-mehr-row');
+    const grafikAutoLabel = el('label', 'ek-ton-schalter', 'ek-grafik-auto-label');
+    grafikAutoLabel.setAttribute('for', 'ek-grafik-auto');
+    const grafikAutoText = el('span');
+    grafikAutoText.textContent = 'Grafik automatisch anpassen';
+    const grafikAutoCheck = el('input', 'ek-ton-check', 'ek-grafik-auto');
+    grafikAutoCheck.type = 'checkbox';
+    grafikAutoCheck.id = 'ek-grafik-auto';
+    grafikAutoCheck.checked = grafikAutoAn;
+    grafikAutoCheck.setAttribute('aria-label', 'Grafik automatisch anpassen');
+    grafikAutoCheck.addEventListener('change', () => {
+      setzeGrafikAuto(grafikAutoCheck.checked);
+      tonSpielen('klick');
+    });
+    grafikAutoLabel.append(grafikAutoText, grafikAutoCheck);
+    grafikAutoZeile.append(grafikAutoLabel);
     const grafikHinweis = el('p', 'ek-sheet-note', 'ek-grafik-hinweis');
     grafikHinweis.textContent =
-      'Niedrig: schnell auf schwachen Geräten (keine Schatten, weniger Bäume, kürzere Sicht). Mittel: Standard. Hoch: mehr Bäume und Schilder, feineres Wasser. Ultra: alles an, mit Spiegelung, Dunst, Wolken und voller Sichtweite.';
+      'Niedrig: schnell auf schwachen Geräten (keine Schatten, weniger Bäume, kürzere Sicht). Mittel: Standard. Hoch: mehr Bäume und Schilder, feineres Wasser. Ultra: alles an, mit Spiegelung, Dunst, Wolken und voller Sichtweite. Mit "Grafik automatisch anpassen" wird im Laufmodus etwa 3 Sekunden die Bildrate gemessen und die Stufe bei Bedarf einmal angepasst; eine eigene Wahl schaltet die Automatik aus.';
 
     const zeile = el('div', 'ek-mehr-row');
     const label = el('span', 'ek-mehr-label');
@@ -3707,7 +3893,7 @@ function renderMehr(art: 'einstellungen' | 'chat' | 'rangliste'): void {
     teilBlock.append(teilTitel, codeKopierenBtn, codeFeld, codeEinfuegenBtn, dateiSpeichernBtn, dateiLadenBtn, dateiInput, teilStatus, neuBtn, neuFrage);
     const version = el('p', 'ek-sheet-note');
     version.textContent = `Europa-Krone · Version ${EUROPA_VERSION}`;
-    mehrBody.append(tonZeile, tonAusZeile, tonHinweis, tonWrap, grafikZeile, grafikHinweis, zeile, hinweis, teilBlock, tutorialZeile, startBtn, version);
+    mehrBody.append(tonZeile, tonAusZeile, tonHinweis, tonWrap, grafikZeile, grafikAutoZeile, grafikHinweis, zeile, hinweis, teilBlock, tutorialZeile, startBtn, version);
   } else if (art === 'chat') {
     mehrTitle.textContent = 'Chat';
     const gameState = state;

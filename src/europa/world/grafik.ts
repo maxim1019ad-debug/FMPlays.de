@@ -226,3 +226,57 @@ export function speichereGrafikStufe(storage: StorageLike | null, stufe: GrafikS
     return false;
   }
 }
+
+/** Schalter "Grafik automatisch anpassen": eigener Speicher-Schlüssel, Standard an. */
+export const GRAFIK_AUTO_KEY = 'europa-krone.grafik-auto';
+/** Unter dieser Bildrate wird automatisch eine Stufe heruntergeschaltet. */
+export const GRAFIK_AUTO_MIN_FPS = 25;
+/** Über dieser Bildrate wird automatisch eine Stufe hochgeschaltet. */
+export const GRAFIK_AUTO_MAX_FPS = 55;
+
+/** Lädt den Schalter; fehlt er oder ist er kaputt, ist die Automatik an. */
+export function ladeGrafikAuto(storage: StorageLike | null): boolean {
+  if (!storage) return true;
+  let raw: string | null;
+  try {
+    raw = storage.getItem(GRAFIK_AUTO_KEY);
+  } catch {
+    return true;
+  }
+  if (!raw) return true;
+  try {
+    const daten = JSON.parse(raw) as unknown;
+    if (typeof daten === 'boolean') return daten;
+    if (daten && typeof daten === 'object' && !Array.isArray(daten)) {
+      const an = (daten as {an?: unknown}).an;
+      if (typeof an === 'boolean') return an;
+    }
+  } catch {
+    // Kaputter Text: Standard an.
+  }
+  return true;
+}
+
+/** Speichert den Schalter; false, wenn der Speicher voll oder gesperrt ist. */
+export function speichereGrafikAuto(storage: StorageLike | null, an: boolean): boolean {
+  if (!storage) return false;
+  try {
+    storage.setItem(GRAFIK_AUTO_KEY, JSON.stringify({an: Boolean(an)}));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Zielstufe nach einer Leistungsmessung: unter 25 fps eine Stufe runter,
+ * über 55 fps eine Stufe hoch, sonst bleibt es (null). Am Rand bleibt es auch null.
+ */
+export function autoGrafikZiel(stufe: GrafikStufe, fps: number): GrafikStufe | null {
+  if (!Number.isFinite(fps) || fps <= 0) return null;
+  const index = GRAFIK_STUFEN.indexOf(stufe);
+  if (index < 0) return null;
+  if (fps < GRAFIK_AUTO_MIN_FPS) return index > 0 ? GRAFIK_STUFEN[index - 1] : null;
+  if (fps > GRAFIK_AUTO_MAX_FPS) return index < GRAFIK_STUFEN.length - 1 ? GRAFIK_STUFEN[index + 1] : null;
+  return null;
+}
