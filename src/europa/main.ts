@@ -119,6 +119,7 @@ import {
 } from './world/walkHud';
 import {begrenzeKartenZoom, kartenSichtGroesse} from './world/kartenansicht';
 import {erstelleBewegungsEbene, type BewegungsEbene} from './world/bewegungen3d';
+import {besitzFuerLaender} from './world/landFarben';
 import {erstelleGefechtsEbene, GEFECHT_ANLAUF_MS, GEFECHT_ERGEBNIS_MS, type GefechtsEbene} from './world/gefecht3d';
 import {figurenFarbe} from './world/staedteTruppen';
 import {gefechteImTick, gefechtsVorzustand, type GefechtEintrag} from './game/gefechte';
@@ -1785,8 +1786,8 @@ function setzeKartenmodus(an: boolean): void {
     beendeWalkTruppenModus();
     if (walkSpawnModus) beendeWalkSpawnModus();
   }
-  // v4.1: In der Karte marschieren keine Figuren, dort steht die Truppenzahl am Schild.
-  session.bewegungen.gruppe.visible = !an;
+  // v4.1/v5.16: In der Karte marschieren keine Figuren, dort wandern Markierungen mit Schild (Art + Anzahl).
+  session.bewegungen.gruppe.visible = true;
   session.gefecht.gruppe.visible = !an;
   walkHost.classList.toggle('ek-walk--karte', an);
   walkHud?.setzeKartenModus(an);
@@ -1910,11 +1911,27 @@ function syncWalkBewegungen(): void {
 }
 
 /** Städte in der 3D-Welt auf den aktuellen Spielstand bringen (Besitzer, Stufe, Truppen). */
+function landBesitzJetzt(): Record<string, {farbe: string; erobert: boolean}> | null {
+  if (mode !== 'game' || !state) return null;
+  const staedte = Object.values(state.cities).map((stadt) => ({
+    countryId: stadt.countryId,
+    ownerId: stadt.ownerId,
+    istHauptstadt: Boolean(cityById.get(stadt.id)?.capital),
+  }));
+  return besitzFuerLaender(
+    mapData.countries.map((land) => land.id),
+    staedte,
+    nationColors,
+  );
+}
+
 function syncWalkStaedte(): void {
   if (!walkSession) return;
   const daten = baueStaedteAnzeige(mapData.cities, mode === 'game' ? state : null, nationColors);
   walkSession.staedte.aktualisiere(daten);
   walkSession.laufwelt.setzeHindernisse([]);
+  // v5.16: Erobertes Land nimmt die Farbe des Eroberers an (mit Muster und Rand).
+  walkSession.laufwelt.setzeLandFarben(landBesitzJetzt());
   syncWalkBewegungen();
 }
 
@@ -2443,7 +2460,15 @@ async function enterWalk(): Promise<void> {
     });
     // v4.2: stetige Bewegung (Spieluhr) und LOD ueber die Kamera (ab 40 m nur Farbklecks-Band).
     spielUhrAnschliessen();
-    const bewegungen = erstelleBewegungsEbene({kamera: laufwelt.kamera, tagesAnteil});
+    const bewegungen = erstelleBewegungsEbene({
+      kamera: laufwelt.kamera,
+      tagesAnteil,
+      karteAktiv: () => laufwelt.ansichtAktiv(),
+      groesse: () => {
+        const r = walkHost.getBoundingClientRect();
+        return {w: Math.max(1, r.width), h: Math.max(1, r.height)};
+      },
+    });
     laufwelt.ziele[0]?.add(bewegungen.gruppe);
     // v4.3: Gefecht (Figuren, Staubwolken, Aufblitzen) auf demselben Brett.
     const gefecht = erstelleGefechtsEbene();
@@ -2538,6 +2563,11 @@ async function enterWalk(): Promise<void> {
       }),
       autoAngriff: () => (state && humanNationId ? autoAngriffLage(state, humanNationId) : []),
       marschZahlen: () => walkSession?.bewegungen.zahlen() ?? [],
+      landFarben: () => walkSession?.laufwelt.landFarben() ?? [],
+      bewegungsMarker: () => {
+        const o = walkSession?.laufwelt.ziele[0]?.getObjectByName('bewegungsMarker') as {isInstancedMesh?: boolean; count?: number} | undefined;
+        return o && o.isInstancedMesh && typeof o.count === 'number' ? o.count : 0;
+      },
       schulter: (an?: boolean) => {
         if (typeof an === 'boolean') laufwelt.setzeSchulter(an);
         return laufwelt.schulterAktiv();
@@ -2591,6 +2621,13 @@ async function enterWalk(): Promise<void> {
           bewegungKlecksSichtbar: sichtbar('bewegungsKlecks'),
           bewegungen: bewegungen.anzahl(),
           bewegungGezeichnet: bewegungen.figuren(),
+          bewegungArten: {
+            infantry: zahl('bewegungsFiguren'),
+            tank: zahl('bewegungsFiguren-tank'),
+            artillery: zahl('bewegungsFiguren-artillery'),
+            aircraft: zahl('bewegungsFiguren-aircraft'),
+            battleship: zahl('bewegungsFiguren-battleship'),
+          },
           tagesAnteil: tagesAnteil(),
           gerueste: zahl('baustellenGeruest'),
           hausKoerper: zahl('stadtHausKoerper'),

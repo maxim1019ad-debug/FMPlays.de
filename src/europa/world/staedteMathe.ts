@@ -23,6 +23,8 @@ export interface StadtAnzeige {
   maenner?: number;
   /** Resttage der laengsten laufenden Baustelle in der Stadt (v4.1: Geruest mit Restzeit-Schild). */
   baustelle?: number;
+  /** v5.16: Truppenarten in der Stadt (Infanterie, Panzer, Artillerie, Flugzeug, Schlachtschiff). */
+  einheiten?: Partial<Record<'infantry' | 'tank' | 'artillery' | 'aircraft' | 'battleship', number>>;
 }
 
 /**

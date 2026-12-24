@@ -4,8 +4,10 @@ import {
   BEWEGUNG_FIGUREN,
   FIGUR_BAND_BREITE,
   FIGUR_BAND_TIEFE,
+  EINHEIT_ARTEN,
   FIGUR_HOEHE_M,
   FIGUR_LOD_NAH_M,
+  FLUG_HOEHE_M,
   FIGUR_RAND_BREITE,
   FIGUR_RAND_HOEHE,
   FIGUREN_JE_PAAR,
@@ -15,11 +17,17 @@ import {
   bewegungsFortschritt,
   figurenFarbe,
   figurenNah,
+  einheitKurz,
+  einheitName,
+  figurHoeheUeberBoden,
+  figurSkalierung,
   figurenPaare,
+  kompakteZahl,
   stadtFigurenVersatz,
   truppenKlammer,
+  verteileFiguren,
 } from './staedteTruppen.ts';
-import {erstelleFigurGeometrie, erstelleGeruestGeometrie} from './figuren.ts';
+import {erstelleEinheitGeometrie, erstelleFigurGeometrie, erstelleGeruestGeometrie} from './figuren.ts';
 import {LOD_NAH_M, stadtMitHaeusern} from './staedteMathe.ts';
 
 test('Armeen v4.1: je 100 Mann ein Figuren-Paar, hoechstens 6 Paare je Stadt', () => {
@@ -172,4 +180,88 @@ test('Leistung v4.1: LOD zeigt Haeuser nur im Laufmodus und nur aus der Naehe (s
   // In der Kartenansicht (ganz raus) nie Haeuser.
   assert.equal(stadtMitHaeusern(true, 0), false);
   assert.equal(stadtMitHaeusern(false, NaN), false);
+});
+
+
+test('v5.16: grosse Zahlen kompakt und lesbar (50.000 -> "50k")', () => {
+  assert.equal(kompakteZahl(0), '0');
+  assert.equal(kompakteZahl(7), '7');
+  assert.equal(kompakteZahl(950), '950');
+  assert.equal(kompakteZahl(1000), '1k');
+  assert.equal(kompakteZahl(1250), '1,3k');
+  assert.equal(kompakteZahl(9500), '9,5k');
+  assert.equal(kompakteZahl(50_000), '50k');
+  assert.equal(kompakteZahl(999_000), '999k');
+  assert.equal(kompakteZahl(1_000_000), '1M');
+  assert.equal(kompakteZahl(1_250_000), '1,3M');
+  assert.equal(kompakteZahl(2_000_000_000), '2Mrd');
+  assert.equal(kompakteZahl(NaN), '0');
+  // Klammer am Stadtschild bleibt bei kleinen Zahlen wie bisher, grosse werden kompakt.
+  assert.equal(truppenKlammer(50000), '(50k)');
+  assert.equal(truppenKlammer(6), '(6)');
+});
+
+test('v5.16: Truppenarten haben kurze Namen, eigene Groesse und Flugzeuge fliegen oben', () => {
+  assert.equal(einheitKurz('infantry'), 'Inf');
+  assert.equal(einheitKurz('tank'), 'Panzer');
+  assert.equal(einheitKurz('artillery'), 'Art');
+  assert.equal(einheitKurz('aircraft'), 'Flug');
+  assert.equal(einheitKurz('battleship'), 'Schiff');
+  assert.equal(einheitName('artillery'), 'Artillerie');
+  assert.equal(EINHEIT_ARTEN.length, 5);
+  for (const art of EINHEIT_ARTEN) {
+    if (art === 'aircraft') {
+      assert.ok(FLUG_HOEHE_M >= 1.5, 'Flugzeuge fliegen deutlich ueber dem Boden');
+      assert.equal(figurHoeheUeberBoden(art), FLUG_HOEHE_M);
+      assert.ok(figurHoeheUeberBoden(art, true) > 0, 'auch in der Karte ueber dem Boden');
+    } else {
+      assert.equal(figurHoeheUeberBoden(art), 0);
+    }
+    assert.ok(figurSkalierung(art) > 0);
+  }
+});
+
+test('v5.16: jede Truppenart hat eine andere Klotz-Geometrie', () => {
+  const dreiecke = new Map<string, number>();
+  for (const art of EINHEIT_ARTEN) {
+    const geo = erstelleEinheitGeometrie(art);
+    const p = geo.getAttribute('position');
+    assert.ok(p.count > 0 && p.count % 3 === 0);
+    geo.computeBoundingBox();
+    const b = geo.boundingBox!;
+    assert.ok(b.min.y >= -1e-6, `${art}: Fuss auf dem Boden`);
+    assert.ok(b.max.y <= 1.2 && b.max.y > 0.3, `${art}: Hoehe passt`);
+    assert.ok(Number.isFinite(b.min.x) && Number.isFinite(b.max.x));
+    dreiecke.set(art, p.count / 3);
+  }
+  // Infanterie bleibt die billige 12-Dreiecke-Figur, die anderen Arten sind verschieden.
+  assert.equal(dreiecke.get('infantry'), 12);
+  assert.ok((dreiecke.get('tank') ?? 0) > 12);
+  assert.ok((dreiecke.get('aircraft') ?? 0) > 12);
+  assert.ok((dreiecke.get('artillery') ?? 0) > 12);
+  // Flugzeug ist breit (Fluegel), Panzer kompakt, Schiff lang.
+  const groesse = (art: (typeof EINHEIT_ARTEN)[number]) => {
+    const geo = erstelleEinheitGeometrie(art);
+    geo.computeBoundingBox();
+    return geo.boundingBox!;
+  };
+  const flug = groesse('aircraft');
+  const schiff = groesse('battleship');
+  assert.ok(flug.max.x - flug.min.x > 0.9, 'Fluegelspannweite');
+  assert.ok(schiff.max.z - schiff.min.z > 0.9, 'Schiffslaenge');
+});
+
+test('v5.16: Figurplaetze werden auf die Truppenarten verteilt', () => {
+  assert.deepEqual(verteileFiguren(null, 4), ['infantry', 'infantry', 'infantry', 'infantry']);
+  assert.deepEqual(verteileFiguren({}, 0), []);
+  assert.deepEqual(verteileFiguren({artillery: 50000}, 4), ['artillery', 'artillery', 'artillery', 'artillery']);
+  // Gemischt: jede vorhandene Art bekommt mindestens eine Figur, der Rest nach Anzahl.
+  const gemischt = verteileFiguren({infantry: 1, tank: 9}, 6);
+  assert.equal(gemischt.length, 6);
+  assert.equal(gemischt.filter((a) => a === 'tank').length, 5);
+  assert.equal(gemischt.filter((a) => a === 'infantry').length, 1);
+  // Mehr Arten als Plaetze: die groessten zuerst.
+  assert.deepEqual(verteileFiguren({infantry: 1, aircraft: 5, artillery: 3}, 2), ['artillery', 'aircraft'].sort((a, b) => EINHEIT_ARTEN.indexOf(a as never) - EINHEIT_ARTEN.indexOf(b as never)));
+  // Summe stimmt immer.
+  for (const plaetze of [1, 2, 3, 6, 12]) assert.equal(verteileFiguren({infantry: 2, tank: 1, aircraft: 4}, plaetze).length, plaetze);
 });

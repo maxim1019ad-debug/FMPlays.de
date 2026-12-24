@@ -5,8 +5,12 @@ import {parsePath} from '../lib/geo';
 import {
   BRETT_GRENZE_M,
   BRETT_GRENZE_Y,
+  EROBERT_RAND_M,
+  EROBERT_RAND_Y,
   baueBrett,
+  baueErobertRaender,
   brettObenFarbe,
+  setzeLandFarben,
   type BrettLand,
 } from '../world/brett';
 import {SEITEN_FAKTOR, kantenFarbe} from '../world/plattformen';
@@ -157,5 +161,83 @@ describe('Brett v5.5 (flache Länderfarben und schmale Grenzen)', () => {
     const zs: number[] = [];
     for (let i = 0; i < 4; i++) zs.push(pos.getZ(i));
     expect(Math.max(...zs) - Math.min(...zs)).toBeCloseTo(BRETT_GRENZE_M, 4);
+  });
+});
+
+
+describe('Brett v5.16 (Erobererfarbe, Muster-Merkmal, heller Rand)', () => {
+  function zweiLaender(): BrettLand[] {
+    const quadrat = (id: string, farbe: string, x0: number) => ({
+      id,
+      name: id,
+      farbe,
+      pfad: 'M 0 0 L 1 0 L 1 1 Z',
+      ringe: [[
+        {x: x0, z: -5},
+        {x: x0 + 10, z: -5},
+        {x: x0 + 10, z: 5},
+        {x: x0, z: 5},
+      ]],
+    });
+    return [quadrat('AA', '#f2a6ab', 0), quadrat('BB', '#9bd3a8', 20)];
+  }
+
+  it('faerbt nur das gewaehlte Land um und setzt das Erobert-Merkmal', () => {
+    const liste = zweiLaender();
+    const brett = baueBrett(liste);
+    const oben = brett.oben.getAttribute('color')!;
+    const erobert = brett.oben.getAttribute('aErobert')!;
+    const bereichA = brett.bereiche.oben.AA;
+    const bereichB = brett.bereiche.oben.BB;
+    expect(bereichA.anzahl).toBeGreaterThan(0);
+    expect(bereichB.anzahl).toBeGreaterThan(0);
+    const aVorher = oben.getX(bereichA.start);
+    const bVorher = oben.getX(bereichB.start);
+    expect(erobert.getX(bereichA.start)).toBe(0);
+
+    const geaendert = setzeLandFarben(brett, {BB: {farbe: '#3366cc', erobert: true}});
+    expect(geaendert).toBe(true);
+    const soll = new THREE.Color('#3366cc');
+    for (let i = bereichB.start; i < bereichB.start + bereichB.anzahl; i++) {
+      expect(oben.getX(i)).toBeCloseTo(soll.r, 4);
+      expect(oben.getY(i)).toBeCloseTo(soll.g, 4);
+      expect(oben.getZ(i)).toBeCloseTo(soll.b, 4);
+      expect(erobert.getX(i)).toBe(1);
+    }
+    // Das andere Land bleibt unberuehrt (Farbe und Merkmal 0).
+    expect(oben.getX(bereichA.start)).toBeCloseTo(aVorher, 6);
+    expect(erobert.getX(bereichA.start)).toBe(0);
+    // Seitenwand: Ton mal neue Farbe (dunkler), Kante: aufgehellte Farbe.
+    const seiten = brett.seiten.getAttribute('color')!;
+    const sB = brett.bereiche.seiten.BB;
+    const ton = brett.seitenTon[sB.start];
+    expect(seiten.getX(sB.start)).toBeCloseTo(ton * soll.r, 4);
+    expect(seiten.getX(sB.start)).toBeLessThan(soll.r);
+    const kante = brett.kante.getAttribute('color')!;
+    const kB = brett.bereiche.kante.BB;
+    expect(kante.getX(kB.start)).toBeGreaterThan(soll.r);
+    // Unsinnige Farben werden ignoriert.
+    expect(setzeLandFarben(brett, {BB: {farbe: 'rot', erobert: true}})).toBe(false);
+  });
+
+  it('baut einen hellen Rand nur um eroberte Gebiete', () => {
+    const liste = zweiLaender();
+    expect(EROBERT_RAND_M).toBeTruthy;
+    const leer = baueErobertRaender(liste, new Set<string>());
+    expect(leer.getAttribute('position').count).toBe(0);
+    const rand = baueErobertRaender(liste, new Set(['BB']));
+    const pos = rand.getAttribute('position');
+    expect(pos.count).toBeGreaterThan(0);
+    let maxZ = -Infinity;
+    let minX = Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      expect(pos.getY(i)).toBeCloseTo(EROBERT_RAND_Y, 5);
+      maxZ = Math.max(maxZ, pos.getZ(i));
+      minX = Math.min(minX, pos.getX(i));
+    }
+    // Rand liegt um das zweite Land (x 20..30), nicht um das erste (x 0..10).
+    expect(minX).toBeGreaterThan(15);
+    expect(maxZ).toBeGreaterThan(5);
+    expect(EROBERT_RAND_M).toBeGreaterThanOrEqual(0.3);
   });
 });

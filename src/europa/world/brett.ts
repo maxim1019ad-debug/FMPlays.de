@@ -18,6 +18,18 @@ export const BRETT_GRENZE_Y = 0.06;
 /** v5.9: Das breite helle Flachwasser-Band ist weg; das Meer beginnt direkt am Land. Werte bleiben nur für alte Aufrufe stehen. */
 export const KUESTE_BREITE_M = 0;
 export const KUESTE_Y = 0;
+/** v5.16: Erobertes Land bekommt einen hellen Rand um den Umriss (Breite, Hoehe, Farbe). */
+export const EROBERT_RAND_M = 0.5;
+export const EROBERT_RAND_Y = 0.052;
+export const EROBERT_RAND_FARBE = '#fff6dc';
+/** v5.16: Dunkler Streifen-Faktor im Muster eroberter Gebiete (0,74 = 26 % dunkler). */
+export const EROBERT_STREIFEN_FAKTOR = 0.74;
+
+/** Eckpunkt-Bereich eines Landes in einem verschmolzenen Netz (fuer Umfaerben). */
+export interface BrettBereich {
+  start: number;
+  anzahl: number;
+}
 
 /** Ein Land auf dem Brett: Umriss in Weltkoordinaten (Meter) und Kartenpfad. */
 export interface BrettLand {
@@ -42,6 +54,14 @@ export interface BrettNetze {
   grenzen: THREE.BufferGeometry;
   /** v5.7: helleres Flachwasser-Band an der Küste (unter der Landesfläche, über dem Meer). */
   kueste: THREE.BufferGeometry;
+  /** v5.16: Eckpunkt-Bereiche je Land-ID in oben/seiten/kante (fuer Umfaerben bei Eroberung). */
+  bereiche: {
+    oben: Record<string, BrettBereich>;
+    seiten: Record<string, BrettBereich>;
+    kante: Record<string, BrettBereich>;
+  };
+  /** v5.16: Ursprungs-Ton (Helligkeitsfaktor) je Eckpunkt der Seitenwaende. */
+  seitenTon: Float32Array;
   anzahlKloetze: number;
   dreiecke: number;
 }
@@ -124,26 +144,47 @@ export function baueBrett(flaechen: readonly BrettLand[]): BrettNetze {
   const kantenTeile: TeilMitFarbe[] = [];
   const grenzBaender: THREE.BufferGeometry[] = [];
   const kuestenBaender: THREE.BufferGeometry[] = [];
+  const bereiche = {
+    oben: {} as Record<string, BrettBereich>,
+    seiten: {} as Record<string, BrettBereich>,
+    kante: {} as Record<string, BrettBereich>,
+  };
+  const seitenTonListe: number[] = [];
+  let obenVerts = 0;
+  let seitenVerts = 0;
+  let kanteVerts = 0;
   let anzahlKloetze = 0;
   let dreiecke = 0;
   for (const land of flaechen) {
     const landfarbe = new THREE.Color(land.farbe);
+    const startO = obenVerts;
+    const startS = seitenVerts;
+    const startK = kanteVerts;
     for (const ring of land.ringe) {
       if (ring.length < 3) continue;
       const teile = bauePlattform(ring);
       if (!teile) continue;
       anzahlKloetze += 1;
+      const obenAnzahl = teile.oben.getAttribute('position').count;
+      const seitenAnzahl = teile.seiten.getAttribute('position').count;
+      const kanteAnzahl = teile.kante.getAttribute('position').count;
       obenTeile.push({geo: teile.oben, farbe: brettObenFarbe(landfarbe)});
       // v5.6: Kante in Landesfarbe – die Landesfläche geht direkt bis ans Wasser, kein Sandrand.
       seitenTeile.push({geo: teile.seiten, farbe: landfarbe});
       kantenTeile.push({geo: teile.kante, farbe: kantenFarbe(landfarbe)});
+      // Ursprungs-Toene der Seitenwand merken (fuer spaeteres Umfaerben bei Eroberung).
+      const seitenFarben = teile.seiten.getAttribute('color');
+      for (let i = 0; i < seitenAnzahl; i++) seitenTonListe.push(seitenFarben ? seitenFarben.getX(i) : 1);
+      obenVerts += obenAnzahl;
+      seitenVerts += seitenAnzahl;
+      kanteVerts += kanteAnzahl;
       grenzBaender.push(baueBand(ring, BRETT_GRENZE_M, BRETT_GRENZE_Y));
       if (KUESTE_BREITE_M > 0) kuestenBaender.push(baueBand(ring, KUESTE_BREITE_M, KUESTE_Y));
-      dreiecke +=
-        (teile.oben.index?.count ?? 0) / 3 +
-        (teile.seiten.getAttribute('position').count ?? 0) / 3 +
-        (teile.kante.index?.count ?? 0) / 3;
+      dreiecke += (teile.oben.index?.count ?? 0) / 3 + seitenAnzahl / 3 + (teile.kante.index?.count ?? 0) / 3;
     }
+    if (obenVerts > startO) bereiche.oben[land.id] = {start: startO, anzahl: obenVerts - startO};
+    if (seitenVerts > startS) bereiche.seiten[land.id] = {start: startS, anzahl: seitenVerts - startS};
+    if (kanteVerts > startK) bereiche.kante[land.id] = {start: startK, anzahl: kanteVerts - startK};
   }
   // Teile wieder freigeben (ihre Daten stecken jetzt in den verschmolzenen Netzen).
   for (const t of [...obenTeile, ...seitenTeile, ...kantenTeile]) t.geo.dispose();
@@ -159,13 +200,87 @@ export function baueBrett(flaechen: readonly BrettLand[]): BrettNetze {
   const kueste = verschmelzeBaender(kuestenBaender);
   for (const g of kuestenBaender) g.dispose();
   dreiecke += (grenzen.getIndex()?.count ?? 0) / 3 + (kueste.getIndex()?.count ?? 0) / 3;
+  const oben = obenTeile.length > 0 ? verschmelze(obenTeile) : leer();
+  // v5.16: Kennzeichen "erobert" je Eckpunkt der Oberseite (0 = eigen, 1 = erobert -> Muster).
+  const aErobert = new Float32Array(oben.getAttribute('position').count);
+  oben.setAttribute('aErobert', new THREE.BufferAttribute(aErobert, 1));
   return {
-    oben: obenTeile.length > 0 ? verschmelze(obenTeile) : leer(),
+    oben,
     seiten: seitenTeile.length > 0 ? verschmelze(seitenTeile) : leer(),
     kante: kantenTeile.length > 0 ? verschmelze(kantenTeile) : leer(),
     grenzen,
     kueste,
+    bereiche,
+    seitenTon: new Float32Array(seitenTonListe),
     anzahlKloetze,
     dreiecke: Math.round(dreiecke),
   };
+}
+
+/** Gueltige Hex-Farbe (#rrggbb)? */
+function istHexFarbe(farbe: unknown): farbe is string {
+  return typeof farbe === 'string' && /^#[0-9a-f]{6}$/i.test(farbe);
+}
+
+/**
+ * v5.16: Faerbt Laender auf dem fertigen Brett neu (Erobererfarbe) und setzt das Merkmal "erobert"
+ * fuer das Streifen-Muster. Laender ohne Eintrag behalten ihre Farbe. Gibt true zurueck, wenn
+ * mindestens ein Land neu gefaerbt wurde.
+ */
+export function setzeLandFarben(
+  brett: BrettNetze,
+  farben: Readonly<Record<string, {farbe: string; erobert?: boolean}>>,
+): boolean {
+  const obenAttr = brett.oben.getAttribute('color') as THREE.BufferAttribute;
+  const seitenAttr = brett.seiten.getAttribute('color') as THREE.BufferAttribute;
+  const kanteAttr = brett.kante.getAttribute('color') as THREE.BufferAttribute;
+  const erobertAttr = brett.oben.getAttribute('aErobert') as THREE.BufferAttribute;
+  let geaendert = false;
+  for (const [landId, eintrag] of Object.entries(farben)) {
+    if (!eintrag || !istHexFarbe(eintrag.farbe)) continue;
+    const col = new THREE.Color(eintrag.farbe);
+    const oben = brett.bereiche.oben[landId];
+    if (oben && obenAttr) {
+      for (let i = oben.start; i < oben.start + oben.anzahl; i++) {
+        obenAttr.setXYZ(i, col.r, col.g, col.b);
+        erobertAttr?.setX(i, eintrag.erobert ? 1 : 0);
+      }
+      geaendert = true;
+    }
+    const seiten = brett.bereiche.seiten[landId];
+    if (seiten && seitenAttr) {
+      for (let i = seiten.start; i < seiten.start + seiten.anzahl; i++) {
+        const ton = brett.seitenTon[i] ?? 1;
+        seitenAttr.setXYZ(i, ton * col.r, ton * col.g, ton * col.b);
+      }
+      geaendert = true;
+    }
+    const kante = brett.bereiche.kante[landId];
+    if (kante && kanteAttr) {
+      const kc = kantenFarbe(col);
+      for (let i = kante.start; i < kante.start + kante.anzahl; i++) kanteAttr.setXYZ(i, kc.r, kc.g, kc.b);
+      geaendert = true;
+    }
+  }
+  if (geaendert) {
+    obenAttr.needsUpdate = true;
+    if (seitenAttr) seitenAttr.needsUpdate = true;
+    if (kanteAttr) kanteAttr.needsUpdate = true;
+    if (erobertAttr) erobertAttr.needsUpdate = true;
+  }
+  return geaendert;
+}
+
+/** v5.16: Heller Rand um eroberte Gebiete (breites Band entlang der Umrisse der uebergebenen Laender). */
+export function baueErobertRaender(flaechen: readonly BrettLand[], erobertIds: ReadonlySet<string>): THREE.BufferGeometry {
+  const baender: THREE.BufferGeometry[] = [];
+  for (const land of flaechen) {
+    if (!erobertIds.has(land.id)) continue;
+    for (const ring of land.ringe) {
+      if (ring.length >= 3) baender.push(baueBand(ring, EROBERT_RAND_M, EROBERT_RAND_Y));
+    }
+  }
+  const geo = verschmelzeBaender(baender);
+  for (const g of baender) g.dispose();
+  return geo;
 }

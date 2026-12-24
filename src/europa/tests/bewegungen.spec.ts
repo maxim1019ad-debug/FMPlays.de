@@ -202,5 +202,17 @@ describe('baueBewegungsStrecken', () => {
     const strecken = baueBewegungsStrecken(bewegungenLage(game, 'DE'), staedte);
     expect(strecken[0].gestrichelt).toBe(false);
     expect(strecken[0].fortschritt).toBeCloseTo(2 / 3, 6);
+    // v5.16: Strecke traegt die Truppenart(en) fuer Figur und Schild.
+    expect(strecken[0].einheit).toBe('infantry');
+    expect(strecken[0].einheiten).toEqual([{unit: 'infantry', anzahl: 3}]);
+  });
+
+  it('v5.16: gemischte Truppen nennen die groesste Art und alle Arten', () => {
+    const game = createTestGame();
+    mitBewegung(game, {id: 'mix', toCityId: 'paris', units: {infantry: 2, tank: 5, artillery: 1}, ticksLeft: 2, totalTicks: 3});
+    const strecken = baueBewegungsStrecken(bewegungenLage(game, 'DE'), staedte);
+    expect(strecken[0].einheit).toBe('tank');
+    expect(strecken[0].einheiten.map((e) => e.unit)).toEqual(['infantry', 'tank', 'artillery']);
+    expect(strecken[0].anzahl).toBe(8);
   });
 });
