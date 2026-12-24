@@ -17,6 +17,7 @@ export type WalkMenueZiel =
   | 'wirtschaft'
   | 'weltlage'
   | 'diplomatie'
+  | 'meldungen'
   | 'folgen'
   | 'einstellungen'
   | 'pause'
@@ -100,6 +101,7 @@ interface MenueEintrag {
 }
 
 const MENUE_EINTRAEGE: readonly MenueEintrag[] = [
+  {ziel: 'meldungen', text: 'Meldungen', testId: 'ek-walk-meldungen', nurSpiel: true},
   {ziel: 'folgen', text: 'Folgen', testId: 'ek-walk-folgen', nurSpiel: true},
   {ziel: 'einstellungen', text: 'Einstellungen', testId: 'ek-walk-einstellungen', nurSpiel: true},
   {ziel: 'pause', text: 'Pause', testId: 'ek-walk-pause', nurSpiel: true},

@@ -44,6 +44,9 @@
           <div id="ek-walk" class="ek-walk" data-testid="ek-walk" hidden></div>
         </div>
 
+        <!-- Große wichtige Meldung im Spiel (Banner); Routine läuft nur kurz im Ticker -->
+        <div id="ek-banner" class="ek-banner" data-testid="ek-banner" role="status" aria-live="assertive" hidden></div>
+
         <header id="ek-topbar" class="ek-topbar">
           <div class="ek-topline">
             <button id="ek-back-btn" class="ek-top-ic" type="button" aria-label="Zurück zum Start" data-testid="ek-back-btn">
@@ -321,6 +324,19 @@
               </button>
             </header>
             <div id="ek-ereignisse-body" class="ek-sheet-body" data-testid="ek-ereignisse-body"></div>
+          </div>
+        </div>
+
+        <!-- Meldungsverlauf: letzte Meldungen mit Spieltag und Filter "Nur wichtige Meldungen" -->
+        <div id="ek-meldungen" class="ek-sheet" data-testid="ek-meldungen" hidden>
+          <div class="ek-sheet-card" role="dialog" aria-modal="false" aria-labelledby="ek-meldungen-title">
+            <header class="ek-sheet-head">
+              <h2 id="ek-meldungen-title" class="ek-sheet-title">Meldungen</h2>
+              <button id="ek-meldungen-close" class="ek-round-btn ek-sheet-close" type="button" aria-label="Meldungen schließen" data-testid="ek-meldungen-close">
+                ✕
+              </button>
+            </header>
+            <div id="ek-meldungen-body" class="ek-sheet-body" data-testid="ek-meldungen-body"></div>
           </div>
         </div>
 

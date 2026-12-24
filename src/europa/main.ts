@@ -17,7 +17,8 @@ import {cityIncomeMitVertrauen} from './core/economy';
 import {STEUER_STUFEN, vertrauenFarbe, type SteuerStufe} from './game/vertrauen';
 import {areAllied, rufText} from './core/diplomacy';
 import {describeUnits} from './core/combat';
-import {applyCommand, begrenzeMeldungen, createGame, letzteMeldungen, newsMeldung, stepTick} from './core/state';
+import {applyCommand, createGame, stepTick} from './core/state';
+import {pushEvent} from './core/types';
 import type {CityState, Command, CommandResult, GameEvent, GameState, NationState, UnitCount, UnitType} from './core/types';
 import {
   alleTruppen,
@@ -88,6 +89,18 @@ import {armeLage, bauLage, type BauauftragAnzeige} from './game/panelModel';
 import {angriffAufStadt, militaerForschungsLage, militaerLage} from './game/militaer';
 import {einsatzLage, einsatzTicks} from './game/einsatz';
 import {autoAngriffLage, setzeLandwegPruefer} from './game/autoAngriff';
+import {
+  MELDUNGEN_VERLAUF_ANZAHL,
+  erstelleVerlauf,
+  hatTruppen,
+  keineTruppenMeldungNoetig,
+  ladeNurWichtigeMeldungen,
+  meldungsStufe,
+  ohneTruppenText,
+  speichereNurWichtigeMeldungen,
+  verlaufTagText,
+  wichtigeMeldungAktuell,
+} from './game/meldungen';
 import {
   aufgabenLage,
   belohneErfuellteAufgaben,
@@ -425,6 +438,9 @@ const serverMsg = $<HTMLParagraphElement>('ek-server-msg');
 const topFlag = $<HTMLSpanElement>('ek-top-flag');
 const newsBar = $<HTMLDivElement>('ek-news');
 const newsText = $<HTMLSpanElement>('ek-news-text');
+const bannerBox = $<HTMLDivElement>('ek-banner');
+const meldungenSheet = $<HTMLDivElement>('ek-meldungen');
+const meldungenBody = $<HTMLDivElement>('ek-meldungen-body');
 const ereignisBtn = $<HTMLButtonElement>('ek-ereignis-btn');
 const ereignisCount = $<HTMLElement>('ek-ereignis-count');
 const ereignisseSheet = $<HTMLDivElement>('ek-ereignisse');
@@ -627,8 +643,8 @@ let truppenModus: {fromCityId: string; auswahl: UnitCount; gruppe?: string} | nu
 let walkTruppenKarte: HTMLDivElement | null = null;
 let walkTruppenBanner: HTMLDivElement | null = null;
 let walkTruppenZielAktiv = false;
-let walkMeldungTimer: number | null = null;
-let walkMeldungAlt = '';
+/** Filter „Nur wichtige Meldungen“ im Verlauf (bleibt im Browser gespeichert). */
+let nurWichtigeMeldungen = ladeNurWichtigeMeldungen(storage);
 let walkWasserTimer: number | null = null;
 /** v5.15: Truppen-Gruppen je Stadt (Name + Einheiten); bleiben, bis die Stadt keine Truppen mehr hat. */
 interface TruppenGruppe {
@@ -650,7 +666,7 @@ function leereTruppenGruppen(): void {
 /** Zuletzt berechnete Ziele für die Kartmarkierung. */
 let zielCache = new Map<string, TruppenZiel>();
 /** Offenes schwebendes Panel (Diplomatie, Forschung, Bau, Armee, Aufgaben, Einstellungen, Chat, Rangliste). */
-type OverlayArt = 'diplomatie' | 'forschung' | 'bau' | 'armee' | 'aufgaben' | 'geheimdienst' | 'statistik' | 'weltlage' | 'wirtschaft' | 'ereignisse' | 'einstellungen' | 'chat' | 'rangliste';
+type OverlayArt = 'diplomatie' | 'forschung' | 'bau' | 'armee' | 'aufgaben' | 'geheimdienst' | 'statistik' | 'weltlage' | 'wirtschaft' | 'ereignisse' | 'meldungen' | 'einstellungen' | 'chat' | 'rangliste';
 let overlay: OverlayArt | null = null;
 /** Geheimdienst-Panel: gewählte Aktion und Ziele (bleiben beim Neuzeichnen erhalten). */
 let geheimAktion: GeheimdienstAktion = 'ausspaehen';
@@ -984,16 +1000,139 @@ interface WalkFliese {
   art: 'eigen' | 'feind' | 'neutral';
 }
 
+// --- Meldungen: Banner (wichtig), Ticker (kurz), Verlauf im Panel -----------------------
+const BANNER_MS = 6000;
+const BANNER_MAX = 4;
+let bannerWarteschlange: string[] = [];
+let bannerTimer: number | null = null;
+let bannerAktiv = false;
+
+/** Wichtige Meldung groß oben zeigen (Warteschlange, verschwindet von selbst). */
+function zeigeBanner(text: string): void {
+  if (!text) return;
+  if (bannerAktiv && bannerBox.textContent === text) return;
+  if (bannerWarteschlange[bannerWarteschlange.length - 1] === text) return;
+  bannerWarteschlange.push(text);
+  while (bannerWarteschlange.length > BANNER_MAX) bannerWarteschlange.shift();
+  if (!bannerAktiv) bannerNaechste();
+}
+
+function bannerNaechste(): void {
+  if (bannerTimer !== null) {
+    window.clearTimeout(bannerTimer);
+    bannerTimer = null;
+  }
+  const text = bannerWarteschlange.shift();
+  if (!text) {
+    bannerAktiv = false;
+    bannerBox.hidden = true;
+    bannerBox.textContent = '';
+    return;
+  }
+  bannerAktiv = true;
+  bannerBox.textContent = text;
+  bannerBox.hidden = false;
+  bannerTimer = window.setTimeout(() => {
+    bannerTimer = null;
+    bannerNaechste();
+  }, BANNER_MS);
+}
+
+function bannerLeeren(): void {
+  if (bannerTimer !== null) {
+    window.clearTimeout(bannerTimer);
+    bannerTimer = null;
+  }
+  bannerWarteschlange = [];
+  bannerAktiv = false;
+  bannerBox.hidden = true;
+  bannerBox.textContent = '';
+}
+
+const TICKER_KURZ_MS = 3200;
+const TICKER_MAX = 5;
+let tickerWarteschlange: {text: string; ms: number}[] = [];
+let tickerTimer: number | null = null;
+let tickerAktiv = false;
+
+function tickerBasisText(): string {
+  return newsText.textContent ?? '';
+}
+
+function tickerSetzen(text: string): void {
+  if (walkHud) walkHud.setzeTicker(text);
+}
+
+function tickerNaechste(): void {
+  if (tickerTimer !== null) {
+    window.clearTimeout(tickerTimer);
+    tickerTimer = null;
+  }
+  const auftrag = tickerWarteschlange.shift();
+  if (!auftrag) {
+    tickerAktiv = false;
+    tickerSetzen(tickerBasisText());
+    return;
+  }
+  tickerAktiv = true;
+  tickerSetzen(auftrag.text);
+  tickerTimer = window.setTimeout(() => {
+    tickerTimer = null;
+    tickerNaechste();
+  }, auftrag.ms);
+}
+
+/** Kurze Meldung im Ticker (Routine oder Rückmeldung), danach wieder die normale News-Zeile. */
+function zeigeTickerKurz(text: string, ms = TICKER_KURZ_MS): void {
+  if (!walkHud || !text) return;
+  const letzter = tickerWarteschlange[tickerWarteschlange.length - 1];
+  if (letzter && letzter.text === text) return;
+  tickerWarteschlange.push({text, ms});
+  while (tickerWarteschlange.length > TICKER_MAX) tickerWarteschlange.shift();
+  if (!tickerAktiv) tickerNaechste();
+}
+
+/** Ticker auf die normale News-Zeile stellen, wenn gerade keine kurze Meldung läuft. */
+function tickerBasisAktualisieren(): void {
+  if (!tickerAktiv) tickerSetzen(tickerBasisText());
+}
+
+function tickerLeeren(): void {
+  if (tickerTimer !== null) {
+    window.clearTimeout(tickerTimer);
+    tickerTimer = null;
+  }
+  tickerWarteschlange = [];
+  tickerAktiv = false;
+  tickerSetzen(tickerBasisText());
+}
+
 /** Kurze Meldung im Lauf-Ticker (z. B. Truppen geschickt), danach wieder die normale News. */
 function zeigeWalkMeldung(text: string, ms = 2800): void {
-  if (!walkHud) return;
-  if (walkMeldungTimer === null) walkMeldungAlt = newsText.textContent ?? '';
-  else window.clearTimeout(walkMeldungTimer);
-  walkHud.setzeTicker(text);
-  walkMeldungTimer = window.setTimeout(() => {
-    walkMeldungTimer = null;
-    if (walkHud) walkHud.setzeTicker(walkMeldungAlt || (newsText.textContent ?? ''));
-  }, ms);
+  zeigeTickerKurz(text, ms);
+}
+
+/** Neue Ereignisse eines Tages verteilen: Wichtiges als Banner, Routine kurz im Ticker. */
+function meldeNeueEreignisse(ereignisse: readonly GameEvent[]): void {
+  if (!state || !humanNationId || ereignisse.length === 0) return;
+  if (walkMode) {
+    const wichtige = erstelleVerlauf(ereignisse, humanNationId, {anzahl: ereignisse.length, nurWichtig: true});
+    for (const eintrag of wichtige) zeigeBanner(eintrag.text);
+  }
+  const routine = erstelleVerlauf(
+    ereignisse.filter((event) => meldungsStufe(event, humanNationId) === 'routine'),
+    humanNationId,
+    {anzahl: ereignisse.length, fensterTicks: 0},
+  );
+  for (const eintrag of routine) zeigeTickerKurz(eintrag.text);
+}
+
+/** Einmal warnen (wichtig), wenn die eigenen Truppen ausgehen. */
+function meldeKeineTruppen(hatteTruppen: boolean): void {
+  if (!state || !humanNationId) return;
+  if (!keineTruppenMeldungNoetig(state, humanNationId, hatteTruppen)) return;
+  const nation = state.nations[humanNationId];
+  pushEvent(state, 'info', ohneTruppenText(nation.name), {actorId: humanNationId, wichtigkeit: 'hoch'});
 }
 
 /** Schließt Truppenwahl-Karte und Ziel-Hinweis und blendet die Fliesen-Markierung aus. */
@@ -1876,22 +2015,24 @@ function updateEreignisKnopf(): void {
   ereignisBtn.setAttribute('aria-label', `Aktive Folgen anzeigen (${aktive.length})`);
 }
 
-/** News-Leiste: neueste Meldung; hohe Meldungen gehen vor und bleiben einen Tag laenger stehen. */
+/** News-Leiste: aktuelle wichtige Meldung (heute oder gestern); sonst ein ruhiger Standardtext. */
 function updateNews(): void {
   const s = state;
   let text = 'Willkommen in Europa!';
-  let hoch = false;
-  if (s && s.events.length > 0) {
-    const meldung = newsMeldung(s.events, s.tick);
-    text = meldung?.text ?? text;
-    hoch = meldung?.wichtigkeit === 'hoch';
-  } else if (s && humanNationId) {
-    text = `Tag ${s.tick + 1}: ${s.nations[humanNationId]?.name ?? 'Dein Land'} baut am Reich.`;
+  let wichtig = false;
+  if (s && humanNationId) {
+    const meldung = wichtigeMeldungAktuell(s.events, s.tick, humanNationId);
+    if (meldung) {
+      text = meldung.text;
+      wichtig = true;
+    } else {
+      text = `Tag ${s.tick + 1}: ${s.nations[humanNationId]?.name ?? 'Dein Land'} baut am Reich.`;
+    }
   }
-  newsBar.classList.toggle('is-hoch', hoch);
+  newsBar.classList.toggle('is-hoch', wichtig);
   if (newsText.textContent !== text) newsText.textContent = text;
-  // News-Ticker im Lauf-HUD (v4.0) zeigt dieselbe Meldung.
-  if (walkHud) walkHud.setzeTicker(text);
+  // News-Ticker im Lauf-HUD (v4.0) zeigt dieselbe Meldung, solange keine kurze Meldung läuft.
+  tickerBasisAktualisieren();
 }
 
 // --- Aktionen ----------------------------------------------------------------
@@ -2005,7 +2146,7 @@ function syncWalkUi(): void {
 /** Kurze Infozeile im Lauf-HUD aktualisieren (Land, Tag, Geld). */
 function syncWalkHudInfo(): void {
   if (!walkHud || !walkMode) return;
-  walkHud.setzeTicker(newsText.textContent ?? '');
+  tickerBasisAktualisieren();
   if (mode === 'game' && state && humanNationId) {
     const nation = state.nations[humanNationId];
     walkHud.setzeInfo(walkInfoText({land: nation?.name ?? '', tag: state.tick + 1, geld: nation?.money ?? 0}));
@@ -2122,6 +2263,10 @@ function walkMenueAktion(ziel: WalkMenueZiel): void {
   }
   if (ziel === 'pause') {
     togglePause();
+    return;
+  }
+  if (ziel === 'meldungen') {
+    if (mode === 'game' && state) openOverlay('meldungen');
     return;
   }
   if (ziel === 'folgen') {
@@ -2623,6 +2768,8 @@ function renderLandAktion(): void {
 
 /** Stoppt die 3D-Welt und räumt alles auf (ohne die Karte neu zu zeichnen). */
 function beendeLaufwelt(): void {
+  bannerLeeren();
+  tickerLeeren();
   if (!walkMode && !walkSession) return;
   const session = walkSession;
   walkSession = null;
@@ -2634,10 +2781,6 @@ function beendeLaufwelt(): void {
   if (walkWasserTimer !== null) {
     window.clearInterval(walkWasserTimer);
     walkWasserTimer = null;
-  }
-  if (walkMeldungTimer !== null) {
-    window.clearTimeout(walkMeldungTimer);
-    walkMeldungTimer = null;
   }
   schliesseLandAktion();
   walkHud?.entfernen();
@@ -2814,6 +2957,23 @@ async function enterWalk(): Promise<void> {
       figurImBild: () => laufwelt.figurImBild(),
       meerImBlick: () => laufwelt.meerImBlick(),
       ticker: () => walkHud?.el.querySelector('.ekw-ticker')?.textContent ?? '',
+      banner: () => (bannerBox.hidden ? '' : (bannerBox.textContent ?? '')),
+      meldungenUi: () => ({
+        nurWichtig: nurWichtigeMeldungen,
+        banner: bannerBox.hidden ? '' : (bannerBox.textContent ?? ''),
+        verlauf:
+          state && humanNationId
+            ? erstelleVerlauf(state.events, humanNationId, {nurWichtig: nurWichtigeMeldungen, anzahl: MELDUNGEN_VERLAUF_ANZAHL})
+                .slice()
+                .reverse()
+                .map((eintrag) => ({
+                  text: eintrag.text,
+                  tag: verlaufTagText(eintrag),
+                  stufe: eintrag.stufe,
+                  anzahl: eintrag.anzahl,
+                }))
+            : [],
+      }),
       truppenWahl: () => ({
         karte: Boolean(walkTruppenKarte),
         banner: Boolean(walkTruppenBanner),
@@ -2937,8 +3097,14 @@ async function enterWalk(): Promise<void> {
       spieleTicks: (n: number) => {
         if (mode !== 'game' || !state || !(n > 0)) return state ? state.tick : -1;
         for (let i = 0; i < n; i++) {
+          const hatteTruppen = Boolean(humanNationId && hatTruppen(state, humanNationId));
+          const letztesVorher = state.events[state.events.length - 1];
           stepTick(state);
-          if (humanNationId) echteKiTickInfo(state, humanNationId);
+          if (humanNationId) {
+            echteKiTickInfo(state, humanNationId);
+            meldeKeineTruppen(hatteTruppen);
+          }
+          meldeNeueEreignisse(neueEreignisseSeit(state.events, letztesVorher));
         }
         persistState();
         updateHud();
@@ -3351,18 +3517,21 @@ function tickLauf(): void {
   const letztesEreignisVorher = state.events[state.events.length - 1];
   const geldVorher = humanNationId ? state.nations[humanNationId]?.money ?? 0 : 0;
   const gefechtsVorher = gefechtsVorzustand(state, humanNationId);
+  const hatteTruppen = Boolean(humanNationId && hatTruppen(state, humanNationId));
   stepTick(state);
   if (humanNationId) {
     belohneErfuellteAufgaben(state, humanNationId);
     erfolgePruefen();
     verlaufAktualisieren();
     echteKiTickInfo(state, humanNationId);
+    meldeKeineTruppen(hatteTruppen);
   }
   tutorialAktualisieren();
   const geldNachher = humanNationId ? state.nations[humanNationId]?.money ?? 0 : 0;
   if (geldNachher > geldVorher) tonSpielen('muenzen');
   // Auch bei voller Ereignisliste (alte Eintraege fallen vorne heraus) nur die neuen Ereignisse ansehen.
   const neueEreignisse = neueEreignisseSeit(state.events, letztesEreignisVorher);
+  meldeNeueEreignisse(neueEreignisse);
   const gefechte = gefechteImTick(state, humanNationId, gefechtsVorher, neueEreignisse);
   const gefechtGezeigt = walkSession !== null && gefechte.length > 0;
   if (gefechtGezeigt) {
@@ -3435,6 +3604,7 @@ function openOverlay(art: OverlayArt): void {
   weltlageBtn.setAttribute('aria-expanded', art === 'weltlage' ? 'true' : 'false');
   wirtschaftSheet.hidden = art !== 'wirtschaft';
   ereignisseSheet.hidden = art !== 'ereignisse';
+  meldungenSheet.hidden = art !== 'meldungen';
   mehrSheet.hidden = art !== 'einstellungen' && art !== 'chat' && art !== 'rangliste';
   diplomacyBtn.setAttribute('aria-expanded', art === 'diplomatie' ? 'true' : 'false');
   researchBtn.setAttribute('aria-expanded', art === 'forschung' ? 'true' : 'false');
@@ -3457,6 +3627,7 @@ function openOverlay(art: OverlayArt): void {
   else if (art === 'weltlage') weltlageBody.scrollTop = 0;
   else if (art === 'wirtschaft') wirtschaftBody.scrollTop = 0;
   else if (art === 'ereignisse') ereignisseBody.scrollTop = 0;
+  else if (art === 'meldungen') meldungenBody.scrollTop = 0;
   else mehrBody.scrollTop = 0;
   if (art === 'einstellungen') {
     // Einmal aufbauen; der Tick zeichnet die Einstellungen nicht neu, damit der Regler ruhig bleibt.
@@ -3481,6 +3652,7 @@ function closeOverlay(): void {
   weltlageBtn.setAttribute('aria-expanded', 'false');
   wirtschaftSheet.hidden = true;
   ereignisseSheet.hidden = true;
+  meldungenSheet.hidden = true;
   mehrSheet.hidden = true;
   secretBtn.setAttribute('aria-expanded', 'false');
   diplomacyBtn.setAttribute('aria-expanded', 'false');
@@ -3539,6 +3711,8 @@ function renderOverlay(): void {
     const scroll = ereignisseBody.scrollTop;
     renderEreignisse();
     ereignisseBody.scrollTop = scroll;
+  } else if (overlay === 'meldungen') {
+    renderMeldungen();
   } else if (overlay === 'chat' || overlay === 'rangliste') {
     // Einstellungen bleiben stehen, damit der Lautstaerke-Regler beim Ziehen nicht neu aufgebaut wird.
     renderMehr(overlay);
@@ -3897,17 +4071,25 @@ function renderMehr(art: 'einstellungen' | 'chat' | 'rangliste'): void {
   } else if (art === 'chat') {
     mehrTitle.textContent = 'Chat';
     const gameState = state;
-    const meldungen = gameState ? letzteMeldungen(begrenzeMeldungen(gameState.events), 12).reverse() : [];
-    if (meldungen.length === 0) {
+    const verlauf = gameState
+      ? erstelleVerlauf(gameState.events, humanNationId, {nurWichtig: false, anzahl: MELDUNGEN_VERLAUF_ANZAHL})
+      : [];
+    if (verlauf.length === 0) {
       const leer = el('p', 'ek-sheet-note');
       leer.textContent = 'Noch keine Meldungen im Spiel.';
       mehrBody.appendChild(leer);
     } else {
-      for (const ereignis of meldungen) {
-        const p = el('p', 'ek-sheet-note');
-        p.textContent = ereignis.text;
-        mehrBody.appendChild(p);
+      const liste = el('div', 'ek-meldungen-liste ek-meldungen-liste--chat', 'ek-meldungen-chat');
+      for (const eintrag of [...verlauf].reverse()) {
+        const row = el('div', `ek-meldung ek-meldung--${eintrag.stufe}`);
+        const tag = el('span', 'ek-meldung-tag');
+        tag.textContent = verlaufTagText(eintrag);
+        const text = el('span', 'ek-meldung-text');
+        text.textContent = eintrag.text;
+        row.append(tag, text);
+        liste.appendChild(row);
       }
+      mehrBody.appendChild(liste);
     }
     const hinweis = el('p', 'ek-sheet-note ek-sheet-note--wichtig');
     hinweis.textContent = 'Im Einzelspieler ist das der Spielbericht. Mit Freunden schreibst du im Raum.';
@@ -5248,6 +5430,62 @@ function renderStatistik(): void {
   statsBody.appendChild(liste);
 }
 
+// --- Meldungsverlauf im Panel (letzte 20 Meldungen, mit Filter) ----------------
+function renderMeldungen(): void {
+  const gameState = state;
+  const alterScroll = meldungenBody.querySelector<HTMLElement>('.ek-meldungen-liste')?.scrollTop ?? 0;
+  meldungenBody.replaceChildren();
+  if (!gameState) return;
+
+  // Filter-Schalter "Nur wichtige Meldungen": Auswahl bleibt im Browser gespeichert.
+  const filterZeile = el('div', 'ek-meldungen-filter', 'ek-meldungen-filter');
+  const filterLabel = el('label', 'ek-ton-schalter', 'ek-meldungen-filter-label');
+  const filterText = el('span');
+  filterText.textContent = 'Nur wichtige Meldungen';
+  const filterCheck = el('input', 'ek-ton-check', 'ek-meldungen-nur-wichtig');
+  filterCheck.type = 'checkbox';
+  filterCheck.checked = nurWichtigeMeldungen;
+  filterCheck.setAttribute('aria-label', 'Nur wichtige Meldungen anzeigen');
+  filterCheck.addEventListener('change', () => {
+    nurWichtigeMeldungen = filterCheck.checked;
+    speichereNurWichtigeMeldungen(storage, nurWichtigeMeldungen);
+    renderMeldungen();
+  });
+  filterLabel.append(filterText, filterCheck);
+  filterZeile.appendChild(filterLabel);
+  meldungenBody.appendChild(filterZeile);
+
+  const hinweis = el('p', 'ek-sheet-note ek-meldungen-hinweis', 'ek-meldungen-hinweis');
+  hinweis.textContent = nurWichtigeMeldungen
+    ? 'Nur wichtige Meldungen: Angriffe auf deine Städte, eroberte oder verlorene Städte, fertige Forschung, keine Truppen mehr.'
+    : `Die letzten ${MELDUNGEN_VERLAUF_ANZAHL} Meldungen für dein Land, neueste zuerst. Gleiche Meldungen sind zusammengefasst.`;
+  meldungenBody.appendChild(hinweis);
+
+  const verlauf = erstelleVerlauf(gameState.events, humanNationId, {
+    nurWichtig: nurWichtigeMeldungen,
+    anzahl: MELDUNGEN_VERLAUF_ANZAHL,
+  });
+  if (verlauf.length === 0) {
+    const leer = el('p', 'ek-sheet-note', 'ek-meldungen-leer');
+    leer.textContent = nurWichtigeMeldungen ? 'Noch keine wichtigen Meldungen.' : 'Noch keine Meldungen im Spiel.';
+    meldungenBody.appendChild(leer);
+    return;
+  }
+  const liste = el('div', 'ek-meldungen-liste', 'ek-meldungen-liste');
+  for (const eintrag of [...verlauf].reverse()) {
+    const row = el('div', `ek-meldung ek-meldung--${eintrag.stufe}`, 'ek-meldung');
+    row.dataset.stufe = eintrag.stufe;
+    const tag = el('span', 'ek-meldung-tag');
+    tag.textContent = verlaufTagText(eintrag);
+    const text = el('span', 'ek-meldung-text');
+    text.textContent = eintrag.text;
+    row.append(tag, text);
+    liste.appendChild(row);
+  }
+  meldungenBody.appendChild(liste);
+  liste.scrollTop = alterScroll;
+}
+
 // --- Aktive Folgen: Zufallsereignisse fuer Spieler und KI --------------------
 function renderEreignisse(): void {
   ereignisseBody.replaceChildren();
@@ -5292,7 +5530,7 @@ function renderEreignisse(): void {
     .reverse();
   if (meldungen.length > 0) {
     const titel = el('h3', 'ek-stats-section-title');
-    titel.textContent = 'Letzte Meldungen';
+    titel.textContent = 'Letzte Folgen';
     ereignisseBody.appendChild(titel);
     const meldungsListe = el('div', 'ek-ereignis-liste', 'ek-ereignis-meldungen');
     for (const meldung of meldungen) {
@@ -5497,6 +5735,7 @@ ereignisBtn.addEventListener('click', () => {
   else openOverlay('ereignisse');
 });
 $('ek-ereignisse-close').addEventListener('click', closeOverlay);
+$('ek-meldungen-close').addEventListener('click', closeOverlay);
 
 // --- Knöpfe ------------------------------------------------------------------
 function togglePause(): void {
