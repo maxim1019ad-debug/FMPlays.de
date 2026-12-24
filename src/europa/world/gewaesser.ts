@@ -321,6 +321,164 @@ export function baueGewaesserNetz(istLand?: (x: number, z: number) => boolean): 
   return {geo, dreiecke: ziel.idx.length / 3, fluesse, seen, fjorde};
 }
 
+/** v6.5: Rasterdaten für die Land-/Wassermaske beim Suchen von Landwegen. */
+export interface BinnenwasserRaster {
+  /** 1 = Land, 0 = Wasser (Weltkoordinaten wie in der Landmaske). */
+  land: Uint8Array;
+  breitePx: number;
+  hoehePx: number;
+  weltBreite: number;
+  weltTiefe: number;
+  /** Seen sperren (default true). */
+  seen?: boolean;
+  /** Fjorde sperren (default true). */
+  fjorde?: boolean;
+  /** Flüsse sperren (default true). */
+  fluesse?: boolean;
+}
+
+/**
+ * v6.5: Setzt Seen, Fjorde und Flüsse als Wasser (0) in die Landmaske, damit Truppen
+ * nicht über Binnengewässer marschieren. Flüsse und Fjorde sind schmale Bänder; gesperrt
+ * wird eine Zelle, wenn ihr Mittelpunkt im Band liegt, plus eine halbe Zelle Rand.
+ */
+export function sperreBinnenwasser(r: BinnenwasserRaster): void {
+  const W = r.breitePx;
+  const H = r.hoehePx;
+  const halbB = r.weltBreite / 2;
+  const halbT = r.weltTiefe / 2;
+  const zellX = r.weltBreite / W;
+  const zellZ = r.weltTiefe / H;
+  const rand = 0.55 * Math.max(zellX, zellZ);
+  const sperreKreis = (x: number, z: number, radius: number): void => {
+    const x0 = Math.max(0, Math.floor((x - radius + halbB) / zellX - 0.5));
+    const x1 = Math.min(W - 1, Math.ceil((x + radius + halbB) / zellX - 0.5));
+    const y0 = Math.max(0, Math.floor((z - radius + halbT) / zellZ - 0.5));
+    const y1 = Math.min(H - 1, Math.ceil((z + radius + halbT) / zellZ - 0.5));
+    for (let py = y0; py <= y1; py++) {
+      const cz = (py + 0.5) * zellZ - halbT;
+      for (let px = x0; px <= x1; px++) {
+        const cx = (px + 0.5) * zellX - halbB;
+        if (Math.hypot(cx - x, cz - z) <= radius) r.land[py * W + px] = 0;
+      }
+    }
+  };
+  const sperreBand = (punkte: readonly PunktXZ[], breiteAn: (t: number) => number): void => {
+    if (punkte.length < 2) return;
+    let gesamt = 0;
+    for (let i = 0; i < punkte.length - 1; i++) gesamt += Math.hypot(punkte[i + 1].x - punkte[i].x, punkte[i + 1].z - punkte[i].z);
+    if (gesamt <= 0) return;
+    const schritt = 0.35 * Math.min(zellX, zellZ);
+    let lauf = 0;
+    for (let i = 0; i < punkte.length - 1; i++) {
+      const a = punkte[i];
+      const b = punkte[i + 1];
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      const anzahl = Math.max(1, Math.ceil(len / schritt));
+      for (let s = 0; s < anzahl; s++) {
+        const u = (s + 0.5) / anzahl;
+        const t = (lauf + len * u) / gesamt;
+        sperreKreis(a.x + (b.x - a.x) * u, a.z + (b.z - a.z) * u, breiteAn(t) / 2 + rand);
+      }
+      lauf += len;
+    }
+  };
+  const punktInRing = (x: number, z: number, ring: readonly PunktXZ[]): boolean => {
+    let drin = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const a = ring[i];
+      const b = ring[j];
+      if (a.z > z !== b.z > z && x < ((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x) drin = !drin;
+    }
+    return drin;
+  };
+  if (r.fluesse !== false) {
+    for (const fluss of KARTEN_FLUESSE) {
+      const roh = glaetteLinie(lonLatPunkte(fluss.punkte), 0.5);
+      sperreBand(roh, (t) => 0.22 * fluss.breite * (0.6 + 0.6 * t));
+    }
+  }
+  if (r.fjorde !== false) {
+    for (const fjord of KARTEN_FJORDE) {
+      const roh = glaetteLinie(lonLatPunkte(fjord.punkte), 0.5);
+      sperreBand(roh, (t) => 0.45 * fjord.breite * (1.0 - 0.55 * t));
+    }
+  }
+  if (r.seen !== false) {
+    for (const see of KARTEN_SEEN) {
+      const ring = seeRing(see);
+      let minx = Infinity, maxx = -Infinity, minz = Infinity, maxz = -Infinity;
+      for (const p of ring) {
+        if (p.x < minx) minx = p.x;
+        if (p.x > maxx) maxx = p.x;
+        if (p.z < minz) minz = p.z;
+        if (p.z > maxz) maxz = p.z;
+      }
+      const x0 = Math.max(0, Math.floor((minx + halbB) / zellX - 0.5));
+      const x1 = Math.min(W - 1, Math.ceil((maxx + halbB) / zellX - 0.5));
+      const y0 = Math.max(0, Math.floor((minz + halbT) / zellZ - 0.5));
+      const y1 = Math.min(H - 1, Math.ceil((maxz + halbT) / zellZ - 0.5));
+      for (let py = y0; py <= y1; py++) {
+        const cz = (py + 0.5) * zellZ - halbT;
+        for (let px = x0; px <= x1; px++) {
+          const cx = (px + 0.5) * zellX - halbB;
+          if (punktInRing(cx, cz, ring)) r.land[py * W + px] = 0;
+        }
+      }
+    }
+  }
+}
+
+/**
+ * v6.5: Merkt Zellen in Flussnähe als Zusatzkosten für die Landweg-Suche. Flüsse sind nur
+ * 0,15 bis 0,3 m breite Linien; die Truppen weichen ihnen aus und kreuzen sie höchstens kurz.
+ * Gesperrt werden sie nicht, sonst wären viele Städte nicht mehr erreichbar.
+ */
+export function markiereFlussnaehe(kosten: Uint8Array, r: BinnenwasserRaster, wert = 18): void {
+  const W = r.breitePx;
+  const H = r.hoehePx;
+  const halbB = r.weltBreite / 2;
+  const halbT = r.weltTiefe / 2;
+  const zellX = r.weltBreite / W;
+  const zellZ = r.weltTiefe / H;
+  const rand = 0.55 * Math.max(zellX, zellZ);
+  const merke = (x: number, z: number, radius: number): void => {
+    const x0 = Math.max(0, Math.floor((x - radius + halbB) / zellX - 0.5));
+    const x1 = Math.min(W - 1, Math.ceil((x + radius + halbB) / zellX - 0.5));
+    const y0 = Math.max(0, Math.floor((z - radius + halbT) / zellZ - 0.5));
+    const y1 = Math.min(H - 1, Math.ceil((z + radius + halbT) / zellZ - 0.5));
+    for (let py = y0; py <= y1; py++) {
+      const cz = (py + 0.5) * zellZ - halbT;
+      for (let px = x0; px <= x1; px++) {
+        const cx = (px + 0.5) * zellX - halbB;
+        if (Math.hypot(cx - x, cz - z) > radius) continue;
+        const i = py * W + px;
+        if (kosten[i] < wert) kosten[i] = wert;
+      }
+    }
+  };
+  for (const fluss of KARTEN_FLUESSE) {
+    const punkte = glaetteLinie(lonLatPunkte(fluss.punkte), 0.5);
+    let gesamt = 0;
+    for (let i = 0; i < punkte.length - 1; i++) gesamt += Math.hypot(punkte[i + 1].x - punkte[i].x, punkte[i + 1].z - punkte[i].z);
+    if (gesamt <= 0) continue;
+    const schritt = 0.35 * Math.min(zellX, zellZ);
+    let lauf = 0;
+    for (let i = 0; i < punkte.length - 1; i++) {
+      const a = punkte[i];
+      const b = punkte[i + 1];
+      const len = Math.hypot(b.x - a.x, b.z - a.z);
+      const anzahl = Math.max(1, Math.ceil(len / schritt));
+      for (let s = 0; s < anzahl; s++) {
+        const u = (s + 0.5) / anzahl;
+        const t = (lauf + len * u) / gesamt;
+        merke(a.x + (b.x - a.x) * u, a.z + (b.z - a.z) * u, (0.22 * fluss.breite * (0.6 + 0.6 * t)) / 2 + rand);
+      }
+      lauf += len;
+    }
+  }
+}
+
 /** Nur die Lage der Wasserflächen (ohne Three.js-Netz) für Tests und Doku. */
 export function gewaesserUebersicht(): {fluesse: string[]; seen: string[]; fjorde: string[]} {
   return {

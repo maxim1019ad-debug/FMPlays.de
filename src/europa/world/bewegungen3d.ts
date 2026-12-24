@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import type {BewegungEintrag} from '../game/bewegungen';
 import type {UnitType} from '../core/types';
-import {baueBewegungsStrecken, type BewegungsStadt, type BewegungsStrecke} from '../map/bewegungen';
+import {baueBewegungsStrecken, punktAufWeg, type BewegungsPunkt, type BewegungsStadt, type BewegungsStrecke} from '../map/bewegungen';
 import {lonLatZuWelt} from './welt';
 import {erstelleEinheitGeometrie} from './figuren';
 import {
@@ -58,8 +58,12 @@ export interface BewegungsZahl {
 
 export interface BewegungsEbene {
   gruppe: THREE.Group;
-  /** Zeichnet die uebergebenen Bewegungen neu (max. 120, neueste zuerst behalten). */
-  aktualisiere(eintraege: readonly BewegungEintrag[], staedte: Readonly<Record<string, BewegungsStadt>>): void;
+  /** Zeichnet die uebergebenen Bewegungen neu (max. 120, neueste zuerst behalten). v6.5: mit Landwegen. */
+  aktualisiere(
+    eintraege: readonly BewegungEintrag[],
+    staedte: Readonly<Record<string, BewegungsStadt>>,
+    wege?: Readonly<Record<string, readonly BewegungsPunkt[] | null | undefined>>,
+  ): void;
   /** Anzahl der gerade gezeichneten Bewegungen. */
   anzahl(): number;
   /** Anzahl der Figuren, die gerade auf dem Brett marschieren (0 = alle als Farbklecks/Markierung). */
@@ -353,9 +357,8 @@ export function erstelleBewegungsEbene(
 
     for (const strecke of strecken) {
       const f = bewegungsFortschritt(strecke.resttage, strecke.gesamtTage, anteil);
-      const lon = strecke.von.lon + (strecke.nach.lon - strecke.von.lon) * f;
-      const lat = strecke.von.lat + (strecke.nach.lat - strecke.von.lat) * f;
-      const p = lonLatZuWelt(lon, lat);
+      const pWeg = punktAufWeg(strecke.von, strecke.nach, strecke.pfad, f);
+      const p = lonLatZuWelt(pWeg.lon, pWeg.lat);
       if (!Number.isFinite(p.x) || !Number.isFinite(p.z)) continue;
       const art: UnitType = strecke.einheit ?? 'infantry';
       const gemischt = strecke.einheiten.length > 1;
@@ -505,9 +508,13 @@ export function erstelleBewegungsEbene(
     schreibe(anteil);
   };
 
-  const aktualisiere = (eintraege: readonly BewegungEintrag[], staedte: Readonly<Record<string, BewegungsStadt>>): void => {
+  const aktualisiere = (
+    eintraege: readonly BewegungEintrag[],
+    staedte: Readonly<Record<string, BewegungsStadt>>,
+    wege?: Readonly<Record<string, readonly BewegungsPunkt[] | null | undefined>>,
+  ): void => {
     const auswahl = waehleBewegungen(eintraege);
-    strecken = baueBewegungsStrecken(auswahl, staedte);
+    strecken = baueBewegungsStrecken(auswahl, staedte, wege);
     gezeichnet = strecken.length;
     schreibe(aktuellerAnteil());
   };

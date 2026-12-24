@@ -496,6 +496,35 @@ let walkSession: WalkSession | null = null;
 const bewegungsStaedte: Record<string, {lon: number; lat: number}> = {};
 for (const stadt of mapData.cities) bewegungsStaedte[stadt.id] = {lon: stadt.lon, lat: stadt.lat};
 
+// --- v6.5: Landwege (Truppen marschieren nur ueber Land, nie ueber Wasser) ---
+const landwegCache = new Map<string, {lon: number; lat: number}[] | null>();
+/** True, wenn die Auswahl nur Landeinheiten enthaelt (keine Schiffe, keine Flugzeuge). */
+function nurLandeinheiten(units: UnitCount): boolean {
+  for (const type of UNIT_TYPES) {
+    if ((units[type] ?? 0) <= 0) continue;
+    const def = UNIT_DEFS[type];
+    if (def.harborToHarbor || def.needsAirport) return false;
+  }
+  return true;
+}
+/**
+ * Landweg zwischen zwei Staedten (Stuetzpunkte von Start bis Ziel) oder null = kein Landweg.
+ * undefined = Laufwelt noch nicht bereit (dann nicht cachen und nicht ablehnen).
+ */
+function landwegFuer(vonId: string, nachId: string): {lon: number; lat: number}[] | null | undefined {
+  if (!walkSession) return undefined;
+  const key = `${vonId}>${nachId}`;
+  if (landwegCache.has(key)) return landwegCache.get(key);
+  const von = bewegungsStaedte[vonId];
+  const nach = bewegungsStaedte[nachId];
+  if (!von || !nach) return null;
+  const weg = walkSession.laufwelt.landweg(von, nach);
+  landwegCache.set(key, weg);
+  const rueck = `${nachId}>${vonId}`;
+  if (weg && !landwegCache.has(rueck)) landwegCache.set(rueck, [...weg].reverse().map((p) => ({lon: p.lon, lat: p.lat})));
+  return weg;
+}
+
 // Hinweis-Leiste unten und Pfeil (Einstieg und Tipps).
 const tutorialAnzeige = new TutorialAnzeige({
   map: mapSection,
@@ -714,6 +743,17 @@ function truppenZielAusfuehren(gameState: GameState, fromCityId: string, toCityI
     tonSpielen('fehler');
     renderPanel();
     return {ok: false, text: grund};
+  }
+  // v6.5: Landtruppen duerfen nur ueber Land marschieren (nicht ueber Meer, Buchten, Seen, Fjorde).
+  if (nurLandeinheiten(auswahl)) {
+    const weg = landwegFuer(fromCityId, toCityId);
+    if (weg === null) {
+      const grund = 'Kein Landweg zum Ziel.';
+      panelMessage = {text: grund, ok: false};
+      tonSpielen('fehler');
+      renderPanel();
+      return {ok: false, text: grund};
+    }
   }
   const zielName = gameState.cities[toCityId]?.name ?? zielCache.get(toCityId)?.toName ?? toCityId;
   const anzahl = truppenText(auswahl);
@@ -1907,7 +1947,19 @@ function walkMenueAktion(ziel: WalkMenueZiel): void {
 /** Bewegungen in der 3D-Welt aktualisieren (marschierende Figurengruppen, v4.1). */
 function syncWalkBewegungen(): void {
   if (!walkSession) return;
-  walkSession.bewegungen.aktualisiere(aktuelleBewegungen(mode === 'game' ? state : null), bewegungsStaedte);
+  const eintraege = aktuelleBewegungen(mode === 'game' ? state : null);
+  // v6.5: Landwege fuer laufende Landtruppen (Schiffe/Flugzeuge bleiben auf der Luftlinie).
+  const wege: Record<string, {lon: number; lat: number}[] | null> = {};
+  for (const e of eintraege) {
+    const key = `${e.vonCityId}>${e.zielCityId}`;
+    if (key in wege) continue;
+    const land = e.einheiten.length > 0 && e.einheiten.every((einheit) => {
+      const def = UNIT_DEFS[einheit.unit];
+      return !def.harborToHarbor && !def.needsAirport;
+    });
+    wege[key] = land ? (landwegFuer(e.vonCityId, e.zielCityId) ?? null) : null;
+  }
+  walkSession.bewegungen.aktualisiere(eintraege, bewegungsStaedte, wege);
 }
 
 /** Städte in der 3D-Welt auf den aktuellen Spielstand bringen (Besitzer, Stufe, Truppen). */
@@ -2037,6 +2089,8 @@ function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
       } else {
         laufwelt.zeigeFlieseMarkierung(f.x, f.z, f.art, 1.4);
         if (walkTruppenBanner) setzeWalkTruppenHinweis(res.text);
+        // v6.5: Grund auch im Ticker zeigen (z. B. "Kein Landweg zum Ziel.").
+        zeigeWalkMeldung(res.text, 3000);
       }
       return;
     }
@@ -2568,6 +2622,8 @@ async function enterWalk(): Promise<void> {
         const o = walkSession?.laufwelt.ziele[0]?.getObjectByName('bewegungsMarker') as {isInstancedMesh?: boolean; count?: number} | undefined;
         return o && o.isInstancedMesh && typeof o.count === 'number' ? o.count : 0;
       },
+      // v6.5: Landweg zwischen zwei Staedten (Stuetzpunkte lon/lat oder null) fuer den Browser-Test.
+      landweg: (vonId: string, nachId: string) => landwegFuer(vonId, nachId) ?? null,
       schulter: (an?: boolean) => {
         if (typeof an === 'boolean') laufwelt.setzeSchulter(an);
         return laufwelt.schulterAktiv();

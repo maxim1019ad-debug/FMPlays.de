@@ -36,7 +36,8 @@ import {KARTE_FOV, KARTE_ZOOM_MIN, begrenzeKartenMitte, begrenzeKartenZoom, kart
 import {bodenPunktAusBildschirm, landUnterBildschirm} from './landtreffer';
 import {parsePath} from '../lib/geo';
 import {terrainY, verteileRelief, type ReliefPunkt} from './gelaende';
-import {GEWAESSER_Y, baueGewaesserNetz} from './gewaesser';
+import {GEWAESSER_Y, baueGewaesserNetz, markiereFlussnaehe, sperreBinnenwasser} from './gewaesser';
+import {erstelleLandwegNetz, type LandwegNetz} from '../map/landweg';
 import {KUESTEN_ABSTAND_MAX_M as KUESTEN_ABSTAND_MAX, erstelleKuestenFeld, erstelleWasserMaterial} from './wasser';
 import {LANDNAME_ATLAS, erstelleLandnamenEbene, landnamenPlaetze} from './landnamen3d';
 import {findeSchiffsrouten, schiffPosition} from './schiffe';
@@ -132,6 +133,34 @@ export interface Laufwelt {
   setzeLandFarben(besitz: Readonly<Record<string, {farbe: string; erobert?: boolean}>> | null): void;
   /** v5.16: Aktuelle Landfarben und Erobert-Kennzeichen auf dem Brett (fuer Pruefung und Doku). */
   landFarben(): {id: string; farbe: string; erobert: boolean}[];
+  /**
+   * v6.5: Landweg zwischen zwei Orten (Meter in Weltkoordinaten wird hier uebernommen).
+   * Liefert Stuetzpunkte von Start bis Ziel nur ueber Land; null, wenn Wasser dazwischen liegt.
+   */
+  landweg(von: {lat: number; lon: number}, nach: {lat: number; lon: number}): {lon: number; lat: number}[] | null;
+}
+
+/**
+ * v6.5: Baut das Landweg-Netz aus der Landmaske der Laufwelt. Seen und Fjorde sind Wasser
+ * (nicht begehbar), Flussnaehe kostet nur Zusatzkosten (sonst waeren viele Staedte getrennt).
+ */
+function erstelleKartenLandweg(landPruefer: (x: number, z: number) => boolean): LandwegNetz {
+  const masse = weltMasse();
+  const W = 1024;
+  const H = Math.max(1, Math.round((W * masse.tiefe) / masse.breite));
+  const raster = new Uint8Array(W * H);
+  for (let py = 0; py < H; py++) {
+    const z = ((py + 0.5) / H) * masse.tiefe - masse.halbTiefe;
+    for (let px = 0; px < W; px++) {
+      const x = ((px + 0.5) / W) * masse.breite - masse.halbBreite;
+      raster[py * W + px] = landPruefer(x, z) ? 1 : 0;
+    }
+  }
+  const kosten = new Uint8Array(W * H);
+  const grund = {land: raster, breitePx: W, hoehePx: H, weltBreite: masse.breite, weltTiefe: masse.tiefe};
+  sperreBinnenwasser({...grund, fluesse: false});
+  markiereFlussnaehe(kosten, grund);
+  return erstelleLandwegNetz({...grund, zusatzKosten: kosten});
 }
 
 export interface LichtLage {
@@ -1007,6 +1036,8 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
 
   // --- Landprüfer, Bäume, Berge/Hügel/Flüsse, Schiffe, Wolken ---------------
   const landPruefer = erstelleLandPruefer(1024);
+  // v6.5: Landwege erst beim ersten Bedarf bauen (schneller Start der Laufwelt).
+  let landwegNetz: LandwegNetz | null = null;
 
   // v5.14: Flüsse, Seen und Fjorde nutzen dasselbe prozedurale Wasser (ohne Schaumkante).
   const gewaesser = baueGewaesserNetz(landPruefer);
@@ -1584,6 +1615,14 @@ export async function starteLaufwelt(container: HTMLElement, optionen: LaufweltO
     figurLage(): {x: number; y: number; z: number; standHoehe: number; aufLand: boolean; wasserY: number} {
       const p = physik.position();
       return {x: p.x, y: p.y, z: p.z, standHoehe, aufLand: landPruefer(p.x, p.z), wasserY: WASSER_HOEHE - 0.08};
+    },
+
+    landweg(von: {lat: number; lon: number}, nach: {lat: number; lon: number}): {lon: number; lat: number}[] | null {
+      if (!landwegNetz) landwegNetz = erstelleKartenLandweg(landPruefer);
+      const a = lonLatZuWelt(von.lon, von.lat);
+      const b = lonLatZuWelt(nach.lon, nach.lat);
+      const weg = landwegNetz.weg(a, b);
+      return weg ? weg.map((p) => weltZuLonLat(p.x, p.z)) : null;
     },
 
     meerImBlick(): number {

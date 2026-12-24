@@ -3,7 +3,7 @@ import {createTestGame} from '../core/testFixture';
 import {stepTick} from '../core/state';
 import {totalUnits} from '../core/balance';
 import {bewegungAbbrechen, bewegungenLage} from '../game/bewegungen';
-import {baueBewegungsStrecken} from '../map/bewegungen';
+import {baueBewegungsStrecken, punktAufWeg} from '../map/bewegungen';
 
 function mitBewegung(
   game: ReturnType<typeof createTestGame>,
@@ -214,5 +214,54 @@ describe('baueBewegungsStrecken', () => {
     expect(strecken[0].einheit).toBe('tank');
     expect(strecken[0].einheiten.map((e) => e.unit)).toEqual(['infantry', 'tank', 'artillery']);
     expect(strecken[0].anzahl).toBe(8);
+  });
+
+  it('v6.5: nutzt den Landweg als Pfad und setzt den Punkt darauf', () => {
+    const game = createTestGame();
+    mitBewegung(game, {id: 'kurz', toCityId: 'paris', ticksLeft: 2, totalTicks: 4});
+    const pfad = [
+      {lon: 13.4, lat: 52.5},
+      {lon: 8.0, lat: 54.0},
+      {lon: 2.35, lat: 48.85},
+    ];
+    const strecken = baueBewegungsStrecken(bewegungenLage(game, 'DE'), staedte, {'berlin>paris': pfad});
+    const s = strecken[0];
+    expect(s.pfad).toEqual(pfad);
+    // Ohne Pfad bleibt es die Luftlinie, die Punkt-Rechnung ist gleich.
+    const ohne = baueBewegungsStrecken(bewegungenLage(game, 'DE'), staedte)[0];
+    expect(ohne.pfad).toBeUndefined();
+    expect(s.punkt.lon).not.toBeCloseTo(ohne.punkt.lon, 1);
+    // Start und Ziel bleiben die Staedte, der Punkt liegt auf dem Pfad (nicht neben der Luftlinie).
+    expect(s.von).toEqual({lon: 13.4, lat: 52.5});
+    expect(s.nach).toEqual({lon: 2.35, lat: 48.85});
+  });
+});
+
+describe('punktAufWeg (v6.5)', () => {
+  const von = {lon: 0, lat: 0};
+  const mitte = {lon: 5, lat: 5};
+  const nach = {lon: 10, lat: 0};
+
+  it('laeuft ohne Pfad gerade von Start nach Ziel', () => {
+    expect(punktAufWeg(von, nach, null, 0.5)).toEqual({lon: 5, lat: 0});
+    expect(punktAufWeg(von, nach, undefined, 0)).toEqual(von);
+    expect(punktAufWeg(von, nach, null, 2)).toEqual(nach);
+  });
+
+  it('laeuft mit Pfad entlang der Stuetzpunkte (Längen in Metern)', () => {
+    const pfad = [von, mitte, nach];
+    // Beide Teilstuecke sind gleich lang (5 Grad Laenge = 5 Breitengrade in Metern) -> Mitte bei f = 0,5.
+    const halb = punktAufWeg(von, nach, pfad, 0.5);
+    expect(halb.lon).toBeCloseTo(5, 6);
+    expect(halb.lat).toBeCloseTo(5, 6);
+    // Viertel: auf halbem Weg des ersten Teilstuecks.
+    const viertel = punktAufWeg(von, nach, pfad, 0.25);
+    expect(viertel.lon).toBeCloseTo(2.5, 6);
+    expect(viertel.lat).toBeCloseTo(2.5, 6);
+    expect(punktAufWeg(von, nach, pfad, 0)).toEqual(von);
+    expect(punktAufWeg(von, nach, pfad, 1)).toEqual(nach);
+    // Werte ausserhalb 0..1 werden begrenzt.
+    expect(punktAufWeg(von, nach, pfad, -1)).toEqual(von);
+    expect(punktAufWeg(von, nach, pfad, 3)).toEqual(nach);
   });
 });
