@@ -6934,3 +6934,96 @@ body {
     font-size: 12px;
   }
 }
+
+
+/* ==========================================================================
+   v5.16: Militaer-Panel – Technologie-Upgrades, Spawn, Auto-Angriff
+   ========================================================================== */
+.ek-militaer-techs {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ek-militaer-tech {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ek-militaer-tech--fertig {
+  opacity: 0.72;
+}
+
+.ek-militaer-tech-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--ek-muted);
+  overflow-wrap: anywhere;
+}
+
+.ek-militaer-forschung-laufend {
+  margin-bottom: 8px;
+}
+
+.ek-militaer-spawn-grid {
+  margin-bottom: 8px;
+}
+
+.ek-militaer-auto {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ek-auto-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--ek-border);
+  background: rgba(31, 77, 54, 0.07);
+}
+
+.ek-auto-row--an {
+  border-color: rgba(199, 154, 59, 0.65);
+  background: rgba(199, 154, 59, 0.16);
+}
+
+.ek-auto-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.ek-auto-name {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ek-text);
+  overflow-wrap: anywhere;
+}
+
+.ek-auto-sub {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--ek-muted);
+  overflow-wrap: anywhere;
+}
+
+.ek-auto-toggle {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: 72px;
+  min-height: 44px;
+  padding: 6px 14px;
+}
+
+.ek-auto-toggle--an {
+  border-color: transparent;
+  background: linear-gradient(180deg, #e7cc8a 0%, #c79a3b 100%);
+  color: #2a1e05;
+}

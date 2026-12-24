@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyCommand } from '../../core/state.ts';
 import { createTestGame } from '../../core/testFixture.ts';
 import { getRelation } from '../../core/diplomacy.ts';
-import { UNIT_TYPES, totalUnits } from '../../core/balance.ts';
+import { TECHS, UNIT_TYPES, totalUnits } from '../../core/balance.ts';
 import type { GameState, UnitType } from '../../core/types.ts';
 import { truppenZielPruefen } from '../../actions/truppen.ts';
 import { FakeWelt, fakeClient, type FakeClient } from '../../net/testFakeSupabase.ts';
@@ -269,7 +269,7 @@ describe('Raum-Modell: Truppen, Diplomatie und Forschung mit Regeln aus actions/
     const state = createTestGame();
     const lage = forschungRaumLage(state, 'DE');
     expect(lage.laufend).toBeNull();
-    expect(lage.techniken).toHaveLength(10);
+    expect(lage.techniken).toHaveLength(TECHS.length);
     const agrar = lage.techniken.find((t) => t.techId === 'agriculture')!;
     expect(agrar.enabled).toBe(true);
     expect(agrar.reason).toBeNull();

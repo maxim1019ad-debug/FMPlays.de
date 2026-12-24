@@ -179,6 +179,26 @@ export interface BuildOrder {
   totalTicks: number;
 }
 
+/** v5.16: Truppe, die auf einem Feld (eigene oder Buendnisstadt) nach Wartezeit entsteht. */
+export interface SpawnOrder {
+  id: string;
+  nationId: string;
+  cityId: string;
+  unit: UnitType;
+  ticksLeft: number;
+  totalTicks: number;
+}
+
+/** v5.16: Auto-Angriff fuer einen Trupp oder eine Gruppe (Regel-KI schickt guenstige Angriffe). */
+export interface AutoAngriffAuftrag {
+  id: string;
+  nationId: string;
+  cityId: string;
+  /** "Trupp" fuer alle Truppen der Stadt oder Name einer Gruppe. */
+  name: string;
+  units: UnitCount;
+}
+
 export type MissionKind = 'move' | 'attack';
 
 export interface Mission {
@@ -259,6 +279,10 @@ export interface GameState {
   wirtschaft?: import('../wirtschaft/wirtschaft').Wirtschaftsstand;
   /** Zufallsereignisse: aktive Folgen, Zaehler und naechster Termin (additiv; alte Spielstaende haben das Feld nicht). */
   ereignisse?: import('../ereignisse/typen').EreignisStand;
+  /** v5.16: Truppen, die nach Wartezeit auf einem Feld entstehen (additiv). */
+  spawns?: SpawnOrder[];
+  /** v5.16: Laufende Auto-Angriffe je Trupp/Gruppe (additiv). */
+  autoAngriffe?: AutoAngriffAuftrag[];
 }
 
 // --- Befehle ---
@@ -280,7 +304,9 @@ export type Command =
   | {type: 'respondPact'; targetNationId: string; accept: boolean}
   | {type: 'breakPact'; targetNationId: string}
   | {type: 'requestAllianceHelp'; targetNationId: string}
-  | {type: 'setSteuer'; cityId: string; stufe: SteuerStufe};
+  | {type: 'setSteuer'; cityId: string; stufe: SteuerStufe}
+  | {type: 'spawnUnit'; cityId: string; unit: UnitType; count?: number}
+  | {type: 'setAutoAngriff'; cityId: string; name: string; units: UnitCount; an: boolean};
 
 export interface CommandResult {
   ok: boolean;

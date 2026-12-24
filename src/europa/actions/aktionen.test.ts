@@ -9,6 +9,7 @@ import {
   PP_COST_DECLARE_WAR,
   PP_COST_OFFER_ALLIANCE,
   PP_COST_OFFER_PEACE,
+  TECHS,
 } from '../core/balance';
 import {
   alleTruppen,
@@ -258,7 +259,7 @@ test('Diplomatie: Krieg, Frieden mit Reparationen und Bündnis achten auf Macht,
 test('Forschung: Techniken aus balance, Start nur mit genug Geld und ohne laufendes Projekt', () => {
   const state = createTestGame();
   const lage = forschungsLage(state, 'DE');
-  assert.equal(lage.techniken.length, 10);
+  assert.equal(lage.techniken.length, TECHS.length);
   assert.equal(lage.laufend, null);
   const agrar = lage.techniken.find((tech) => tech.techId === 'agriculture');
   assert.ok(agrar);

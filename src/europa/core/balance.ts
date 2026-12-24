@@ -241,6 +241,8 @@ export interface TechEffect {
   manpowerPct?: number;
   /** Positive Werte verkuerzen die Bauzeit prozentual (25 = 25 % schneller). */
   buildSpeedPct?: number;
+  /** v5.16: Positive Werte verkuerzen Marsch- und Einsatzzeit prozentual (25 = 25 % schneller). */
+  marchSpeedPct?: number;
   /** Angriff fuer alle Einheiten. */
   attackPct?: number;
   infantryAttackPct?: number;
@@ -344,9 +346,50 @@ export const TECHS: readonly TechDef[] = [
     researchTicks: 6,
     effect: {politicalPowerPerTick: 1},
   },
+  // v5.16: Militaer-Upgrades, die im Militaer-Panel erforscht werden.
+  {
+    id: 'veteranInfantry',
+    name: 'Stärkere Infanterie',
+    description: '+30 % Angriff für Infanterie',
+    cost: 500,
+    researchTicks: 5,
+    effect: {infantryAttackPct: 30},
+  },
+  {
+    id: 'heavyArtillery',
+    name: 'Bessere Artillerie',
+    description: '+30 % Angriff für Artillerie',
+    cost: 550,
+    researchTicks: 6,
+    effect: {artilleryAttackPct: 30},
+  },
+  {
+    id: 'rapidMarch',
+    name: 'Schnellere Truppen',
+    description: '50 % schnellere Märsche und Einsätze',
+    cost: 600,
+    researchTicks: 6,
+    effect: {marchSpeedPct: 50},
+  },
+  {
+    id: 'fieldFortification',
+    name: 'Mehr Verteidigung',
+    description: '+20 % Verteidigung',
+    cost: 600,
+    researchTicks: 6,
+    effect: {defensePct: 20},
+  },
 ];
 
 export const TECH_BY_ID: Record<string, TechDef> = Object.fromEntries(TECHS.map((tech) => [tech.id, tech]));
+
+/** v5.16: Technologien, die im Militaer-Panel zum Erforschen angeboten werden. */
+export const MILITAER_TECH_IDS: readonly string[] = [
+  'veteranInfantry',
+  'heavyArtillery',
+  'rapidMarch',
+  'fieldFortification',
+];
 
 /** Forschungszeit-Bonus gibt es nicht; Forschung laeuft immer volle Zeit. */
 export const MAX_TECH_TICKS = 1000;
@@ -597,6 +640,12 @@ export function unitAttackMultiplier(technologies: readonly string[], unit: Unit
   const specificKey = `${unit}AttackPct` as keyof TechEffect;
   const pct = techTotal(technologies, 'attackPct', specificKey);
   return 1 + pct / 100;
+}
+
+/** v5.16: Marsch- oder Einsatzzeit in Ticks inkl. Marsch-Tech (mindestens 1). */
+export function unitMarchTicks(technologies: readonly string[], baseTicks: number): number {
+  const pct = Math.max(-90, techTotal(technologies, 'marchSpeedPct'));
+  return Math.max(1, Math.floor((baseTicks * 100) / (100 + pct)));
 }
 
 /** Bauzeit einer Einheit in Ticks inkl. Logistik-Tech (mindestens 1). */
