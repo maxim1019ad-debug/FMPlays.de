@@ -55,11 +55,13 @@ export interface WalkHud {
 }
 
 /** Kurze Infozeile für die obere Pille (einzeilig, ohne Fachbegriffe). */
-export function walkInfoText(opt: {land: string; tag?: number; geld?: number}): string {
+export function walkInfoText(opt: {land: string; tag?: number; geld?: number; stufe?: string}): string {
   const land = (opt.land || 'Europa').trim();
   const tag = opt.tag ?? 1;
   const geld = Math.round(opt.geld ?? 0);
   const geldText = geld.toLocaleString('de-DE');
+  const stufe = (opt.stufe ?? '').trim();
+  if (stufe) return `${land} · Tag ${tag} · ${stufe} · ${geldText} Geld`;
   return `${land} · Tag ${tag} · ${geldText} Geld`;
 }
 

@@ -53,6 +53,14 @@ export function stadtMitHaeusern(karteAktiv: boolean, abstand: number): boolean 
 
 /** Trefferfläche des Stadt-Labels: 22 px Radius = 44 px Durchmesser um den weißen Punkt. */
 export const TREFFER_RADIUS_PX = 22;
+/** Bildschirm-Rechteck eines sichtbaren Stadtschilds (Pille inkl. Versatz). */
+export interface SchildFlaeche {
+  id: string;
+  links: number;
+  rechts: number;
+  oben: number;
+  unten: number;
+}
 /** Ankerhöhe des Stadt-Labels über dem Boden (Meter, v5.7: schwebt direkt über der weißen Platte). */
 export const LABEL_ANKER_MIN_HOEHE = 2.1;
 
@@ -178,6 +186,15 @@ export function staedteAnkerHoehe(_stadt: StadtAnzeige): number {
  * Welche Stadt liegt unter dem Bildschirmpunkt (x, y)? Geprüft wird nur der weiße Punkt
  * des Stadt-Labels: innerhalb von 22 px (44 px Trefferfläche), sonst gilt das Land (v4.0).
  */
+/** Trifft ein sichtbares Stadtschild (Rechteck) den Bildschirmpunkt? Obenliegende zuletzt geprüfte zuerst. */
+export function schildTreffer(flaechen: readonly SchildFlaeche[], x: number, y: number): string | null {
+  for (let i = flaechen.length - 1; i >= 0; i--) {
+    const f = flaechen[i];
+    if (x >= f.links && x <= f.rechts && y >= f.oben && y <= f.unten) return f.id;
+  }
+  return null;
+}
+
 export function staedteTreffer(
   staedte: readonly StadtAnzeige[],
   x: number,
@@ -186,7 +203,11 @@ export function staedteTreffer(
   hoehe: number,
   kamera: THREE.Camera,
   trefferRadiusPx: number = TREFFER_RADIUS_PX,
+  schilder: readonly SchildFlaeche[] = [],
 ): string | null {
+  // Ein sichtbares Schild hat Vorrang und lässt den Klick nicht zum Boden durch.
+  const schild = schildTreffer(schilder, x, y);
+  if (schild) return schild;
   if (!(breite > 0) || !(hoehe > 0) || staedte.length === 0) return null;
   kamera.updateMatrixWorld();
   const radius = Number.isFinite(trefferRadiusPx) ? Math.max(1, trefferRadiusPx) : TREFFER_RADIUS_PX;

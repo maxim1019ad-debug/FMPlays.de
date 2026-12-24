@@ -2,6 +2,7 @@
 
 import type {CommandResult, GameState, NationState, Relation} from './types';
 import {nextId, pushEvent} from './types';
+import {angriffAbTickFuerSpielstufe, spielstufeAusState} from './spielstufe';
 import {
   AI_ALLIED_WAR_START_DAY,
   AI_HELP_REQUEST_TICKS,
@@ -63,9 +64,10 @@ export function kiStaerke(state: GameState, nationId: string): AiStaerke {
   return value === 'schwach' || value === 'stark' ? value : 'mittel';
 }
 
-/** Frühester Spieltag, an dem diese KI Krieg führen darf. */
+/** Frühester Spieltag, an dem diese KI Krieg führen darf (mit Spielstufe Leicht/Schwer). */
 export function aiKriegStartTag(state: GameState, nationId: string): number {
-  return AI_WAR_START_DAY[kiStaerke(state, nationId)];
+  const basis = AI_WAR_START_DAY[kiStaerke(state, nationId)];
+  return angriffAbTickFuerSpielstufe(spielstufeAusState(state), basis);
 }
 
 /** Ruf einer Nation (0..100, alte Spielstände ohne Feld starten bei 50). */

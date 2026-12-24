@@ -287,6 +287,8 @@ export interface GameState {
   spawns?: SpawnOrder[];
   /** v5.16: Laufende Auto-Angriffe je Trupp/Gruppe (additiv). */
   autoAngriffe?: AutoAngriffAuftrag[];
+  /** v6.9: Spielstufe fuer den Spieler (Leicht / Normal / Schwer; alte Spielstaende = Normal). */
+  spielstufe?: 'leicht' | 'normal' | 'schwer';
 }
 
 // --- Befehle ---

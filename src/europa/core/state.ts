@@ -48,6 +48,7 @@ import {
 } from './balance';
 import {applyDamage, attackMultsFor, combatRound, defenseMultsFor, describeUnits, powerOf} from './combat';
 import {stepAiRegeln} from './aiRegeln';
+import {spielstufeAusState} from './spielstufe';
 import {
   annexNation,
   askAllianceHelp,
@@ -126,6 +127,7 @@ export function createGame(setup: GameSetup): GameState {
     ereignisse: leererEreignisStand(0),
     spawns: [],
     autoAngriffe: [],
+    spielstufe: 'normal',
   };
 
   const countryIds = new Set<string>();
@@ -740,6 +742,8 @@ export function deserializeGame(json: string): GameState {
   if (state.winnerId === undefined) {
     state.winnerId = null;
   }
+  // Alte Spielstaende ohne Spielstufe laufen als Normal.
+  state.spielstufe = spielstufeAusState(state);
   // Alte Spielstaende ohne Wirtschaftsdaten laden mit leerem Wirtschaftsstand (keine Routen).
   state.wirtschaft = sanitizeWirtschaft(state.wirtschaft);
   ensureWirtschaft(state);

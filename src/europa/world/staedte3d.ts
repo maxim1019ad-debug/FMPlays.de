@@ -6,7 +6,7 @@
 // Karte mit Truppenzahl in Klammern).
 import * as THREE from 'three';
 import {EUROPA_MAP} from '../lib/mapData';
-import {LOD_NAH_M, lonLatZuWelt, punktAufBildschirm, scheibchenDurchmesser, staedteAnkerHoehe, staedteTreffer, type StadtAnzeige} from './staedteMathe';
+import {LOD_NAH_M, lonLatZuWelt, punktAufBildschirm, scheibchenDurchmesser, staedteAnkerHoehe, staedteTreffer, type SchildFlaeche, type StadtAnzeige} from './staedteMathe';
 import {erstelleEinheitGeometrie, erstelleGeruestGeometrie} from './figuren';
 import type {UnitType} from '../core/types';
 import {
@@ -371,6 +371,8 @@ export function erstelleStaedte3d(daten: {
   let lodNah: boolean[] = [];
   let sichtJetzt = new Uint8Array(0);
   let sichtbarAnzahl = 0;
+  /** v6.9: Bildschirm-Rechtecke der gerade sichtbaren Stadtschilder (für die Trefferprüfung). */
+  let schildFlaechenJetzt: SchildFlaeche[] = [];
   // v4.3: Schild der Stadt im Gefecht (blinkt bis blinkBis).
   let blinkStadtId: string | null = null;
   let blinkBis = 0;
@@ -411,6 +413,7 @@ export function erstelleStaedte3d(daten: {
     lodNah = [];
     sichtJetzt = new Uint8Array(0);
     sichtbarAnzahl = 0;
+    schildFlaechenJetzt = [];
     layout = null;
     signatur = '';
   }
@@ -855,6 +858,23 @@ export function erstelleStaedte3d(daten: {
     }
     if (geaendert) labelNetz.sichtUebertragen();
     sichtbarAnzahl = auswahl.length - (blinkAus ? 1 : 0);
+    // v6.9: Rechtecke der sichtbaren Schilder für Klicks (Pille inkl. Versatz).
+    const neueFlaechen: SchildFlaeche[] = [];
+    for (const a of auswahl) {
+      if (blinkAus && a.index === blinkIndex) continue;
+      const stadt = layout.staedte[a.index];
+      const k = (a.truppen ? kandidatenTruppen : kandidaten).find((eintrag) => eintrag.index === a.index);
+      if (!stadt || !k) continue;
+      const dy = versatz.get(a.index) ?? 0;
+      neueFlaechen.push({
+        id: stadt.id,
+        links: k.x + k.links,
+        rechts: k.x + k.rechts,
+        oben: k.y + dy - k.hoehe / 2,
+        unten: k.y + dy + k.hoehe / 2,
+      });
+    }
+    schildFlaechenJetzt = neueFlaechen;
 
     // v5.7: kein goldener Bodenring mehr an Städten (nur weiße Platte und Namensschild).
     glow.visible = false;
@@ -900,7 +920,7 @@ export function erstelleStaedte3d(daten: {
   return {
     aktualisiere,
     treffer(x: number, y: number, breite: number, hoehe: number, kamera: THREE.Camera): string | null {
-      return staedteTreffer(layout?.staedte ?? [], x, y, breite, hoehe, kamera, LABEL_TREFFER_PX);
+      return staedteTreffer(layout?.staedte ?? [], x, y, breite, hoehe, kamera, LABEL_TREFFER_PX, schildFlaechenJetzt);
     },
     bildschirmPunkt(id: string, breite: number, hoehe: number): {x: number; y: number} | null {
       const a = layout?.anker.find((e) => e.id === id);

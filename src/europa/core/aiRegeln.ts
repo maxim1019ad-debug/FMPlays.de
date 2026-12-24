@@ -50,6 +50,7 @@ import {
   respondPeace,
 } from './diplomacy';
 import {attackCity, istSeeVerbindung} from './economy';
+import {angriffsTruppenFuerSpielstufe, spielstufeAusState} from './spielstufe';
 import {geheimdienstTick, kiGeheimdienst} from '../geheimdienst';
 
 interface GeplanterAngriff {
@@ -505,6 +506,8 @@ function hilfVerbuendeten(
 
 /** Ein Tag KI-Regeln: Krieg, Angriffe und Diplomatie (Frieden, Pakt, Buendnis, Hilfe). */
 export function stepAiRegeln(state: GameState): void {
+  // Leicht: KI greift mit rund 60 % der Truppen an; Normal/Schwer schicken alle verfügbaren Truppen.
+  const spielstufe = spielstufeAusState(state);
   if (state.winnerId) {
     return;
   }
@@ -679,13 +682,13 @@ export function stepAiRegeln(state: GameState): void {
         lowRep ? AI_ATTACK_RATIO * 0.8 : AI_ATTACK_RATIO,
       );
       if (angriff && istKrieg(angriff.to.ownerId)) {
-        attackCity(state, nationId, angriff.from.id, angriff.to.id, angriff.units);
+        attackCity(state, nationId, angriff.from.id, angriff.to.id, angriffsTruppenFuerSpielstufe(spielstufe, angriff.units));
       }
       continue;
     }
     const angriff = besterAngriff(state, nationId, eigeneStaedte, (ownerId) => gegner.includes(ownerId), AI_ATTACK_RATIO);
     if (angriff && istKrieg(angriff.to.ownerId)) {
-      attackCity(state, nationId, angriff.from.id, angriff.to.id, angriff.units);
+      attackCity(state, nationId, angriff.from.id, angriff.to.id, angriffsTruppenFuerSpielstufe(spielstufe, angriff.units));
     }
   }
 }

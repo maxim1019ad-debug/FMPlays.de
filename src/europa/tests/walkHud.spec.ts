@@ -27,6 +27,9 @@ describe('Lauf-HUD v4.0 (höchstens 7 Knöpfe)', () => {
   it('Infozeile ist kurz und einzeilig', () => {
     expect(walkInfoText({land: 'Deutschland', tag: 3, geld: 1250})).toBe('Deutschland · Tag 3 · 1.250 Geld');
     expect(walkInfoText({land: '', tag: 1, geld: 0})).toBe('Europa · Tag 1 · 0 Geld');
+    expect(walkInfoText({land: 'Deutschland', tag: 7, geld: 1250, stufe: 'Normal'})).toBe(
+      'Deutschland · Tag 7 · Normal · 1.250 Geld',
+    );
   });
 
   it('Seitenknöpfe und Menü enthalten alle Bereiche', () => {

@@ -18,6 +18,15 @@ import {STEUER_STUFEN, vertrauenFarbe, type SteuerStufe} from './game/vertrauen'
 import {areAllied, rufText} from './core/diplomacy';
 import {describeUnits} from './core/combat';
 import {applyCommand, createGame, stepTick} from './core/state';
+import {
+  SPIELSTUFEN,
+  ladeSpielstufe,
+  spielstufeAusState,
+  spielstufeRegeln,
+  speichereSpielstufe,
+  wendeStartgeldAn,
+  type Spielstufe,
+} from './core/spielstufe';
 import {pushEvent} from './core/types';
 import type {CityState, Command, CommandResult, GameEvent, GameState, NationState, UnitCount, UnitType} from './core/types';
 import {
@@ -498,6 +507,8 @@ const aufgabenSheet = $<HTMLDivElement>('ek-aufgaben');
 const aufgabenBody = $<HTMLDivElement>('ek-aufgaben-body');
 const difficultyOptions = $<HTMLDivElement>('ek-difficulty-options');
 const difficultyHint = $<HTMLParagraphElement>('ek-difficulty-hint');
+const spielstufeOptions = $<HTMLDivElement>('ek-spielstufe-options');
+const spielstufeHint = $<HTMLParagraphElement>('ek-spielstufe-hint');
 
 // Anzeige und Schalter fuer die echte KI in der Kopfzeile.
 const echteKiBtn = document.createElement('button');
@@ -638,6 +649,8 @@ let panelMessage: {text: string; ok: boolean} | null = null;
 let selectedCityId: string | null = null;
 /** Gewählte KI-Stärke für das nächste neue Spiel. */
 let schwierigkeit: Schwierigkeit = 'mittel';
+/** Gewählte Spielstufe (Leicht / Normal / Schwer) für das nächste neue Spiel; im Browser gespeichert. */
+let spielstufe: Spielstufe = ladeSpielstufe(storage);
 /** KI-Stufe je Land (kleine Anzeige im Spiel). */
 let kiAnzeigen: Record<string, KIAnzeige> = {};
 /** Aktive Zielwahl beim Truppen-Schicken (Quelle + gewählte Einheiten). */
@@ -1216,9 +1229,30 @@ function starteWalkSpawnModus(unit: UnitType): void {
   walkHud?.setzeOffen(false);
 }
 
+/** v6.9: Stadt unter einem sichtbaren Schild (Schild hat Vorrang vor dem Boden). */
+function walkStadtSchildUnter(
+  laufwelt: Laufwelt,
+  staedte: Staedte3d,
+  lx: number,
+  ly: number,
+  breite: number,
+  hoehe: number,
+): {karte: (typeof mapData.cities)[number]; feld: CityState; art: 'eigen' | 'feind' | 'neutral'} | null {
+  if (!state || !humanNationId) return null;
+  const stadtId = staedte.treffer(lx, ly, breite, hoehe, laufwelt.kamera);
+  if (!stadtId) return null;
+  const karte = mapData.cities.find((c) => c.id === stadtId);
+  const feld = state.cities[stadtId];
+  if (!karte || !feld) return null;
+  const art: 'eigen' | 'feind' | 'neutral' =
+    feld.ownerId === humanNationId ? 'eigen' : areAllied(state, humanNationId, feld.ownerId) ? 'neutral' : 'feind';
+  return {karte, feld, art};
+}
+
 /** v5.16: Feld (Stadt) unter Maus/Finger fuer den Spawn-Modus mit Farbe (eigen, Buendnis, gesperrt). */
 function walkFeldUnter(
   laufwelt: Laufwelt,
+  staedte: Staedte3d,
   lx: number,
   ly: number,
   breite: number,
@@ -1226,6 +1260,19 @@ function walkFeldUnter(
   touch: boolean,
 ): WalkFliese | null {
   if (mode !== 'game' || !state || !humanNationId) return null;
+  // v6.9: Ein Klick auf ein Stadtschild nimmt immer die Stadt des Schildes (auch wenn der Boden darunter woanders liegt).
+  const schild = walkStadtSchildUnter(laufwelt, staedte, lx, ly, breite, hoehe);
+  if (schild) {
+    const w = lonLatZuWelt(schild.karte.lon, schild.karte.lat);
+    return {
+      x: w.x,
+      z: w.z,
+      landId: schild.karte.country,
+      stadtId: schild.karte.id,
+      name: schild.feld.name || schild.karte.name,
+      art: schild.art,
+    };
+  }
   const punkt = bodenPunktAusBildschirm(lx, ly, breite, hoehe, laufwelt.kamera);
   if (!punkt) return null;
   const radius = touch ? LAND_TREFFER_RADIUS_TOUCH : LAND_TREFFER_RADIUS_MAUS;
@@ -1254,6 +1301,7 @@ function walkFeldUnter(
 /** Zielstadt und Farbe (eigen/Feind) für eine Fliesenstelle auf der Karte. */
 function walkFlieseUnter(
   laufwelt: Laufwelt,
+  staedte: Staedte3d,
   lx: number,
   ly: number,
   breite: number,
@@ -1261,6 +1309,19 @@ function walkFlieseUnter(
   touch: boolean,
 ): WalkFliese | null {
   if (mode !== 'game' || !state || !humanNationId) return null;
+  // v6.9: Ein Klick auf ein Stadtschild nimmt immer die Stadt des Schildes.
+  const schild = walkStadtSchildUnter(laufwelt, staedte, lx, ly, breite, hoehe);
+  if (schild) {
+    const w = lonLatZuWelt(schild.karte.lon, schild.karte.lat);
+    return {
+      x: w.x,
+      z: w.z,
+      landId: schild.karte.country,
+      stadtId: schild.karte.id,
+      name: schild.feld.name || schild.karte.name,
+      art: schild.art,
+    };
+  }
   const punkt = bodenPunktAusBildschirm(lx, ly, breite, hoehe, laufwelt.kamera);
   if (!punkt) return null;
   const radius = touch ? LAND_TREFFER_RADIUS_TOUCH : LAND_TREFFER_RADIUS_MAUS;
@@ -2152,7 +2213,8 @@ function syncWalkHudInfo(): void {
   tickerBasisAktualisieren();
   if (mode === 'game' && state && humanNationId) {
     const nation = state.nations[humanNationId];
-    walkHud.setzeInfo(walkInfoText({land: nation?.name ?? '', tag: state.tick + 1, geld: nation?.money ?? 0}));
+    const stufe = spielstufeRegeln(spielstufeAusState(state)).label;
+    walkHud.setzeInfo(walkInfoText({land: nation?.name ?? '', tag: state.tick + 1, geld: nation?.money ?? 0, stufe}));
   }
 }
 
@@ -2364,8 +2426,8 @@ function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
     touch: boolean,
   ): WalkFliese | null =>
     spawnModusAktiv() && walkSpawnModus
-      ? walkFeldUnter(laufwelt, lx, ly, breite, hoehe, touch)
-      : walkFlieseUnter(laufwelt, lx, ly, breite, hoehe, touch);
+      ? walkFeldUnter(laufwelt, staedte, lx, ly, breite, hoehe, touch)
+      : walkFlieseUnter(laufwelt, staedte, lx, ly, breite, hoehe, touch);
   const onDown = (e: PointerEvent): void => {
     if (start) return;
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -2417,7 +2479,7 @@ function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
     if (zielModusAktiv() && truppenModus && state) {
       const modus = truppenModus;
       const gruppeName = modus.gruppe;
-      const f = walkFlieseUnter(laufwelt, lx, ly, rect.width, rect.height, s.touch);
+      const f = walkFlieseUnter(laufwelt, staedte, lx, ly, rect.width, rect.height, s.touch);
       if (!f) {
         tonSpielen('fehler');
         if (walkTruppenBanner) setzeWalkTruppenHinweis('Bitte auf eine Fliese auf dem Land tippen.');
@@ -2440,7 +2502,7 @@ function bindeWalkTipp(laufwelt: Laufwelt, staedte: Staedte3d): () => void {
     // v5.16: Spawn-Modus: Klick setzt die gewaehlte Truppe auf das Feld (nur eigenes Land oder Buendnis).
     if (spawnModusAktiv() && walkSpawnModus && state && humanNationId) {
       const modus = walkSpawnModus;
-      const f = walkFeldUnter(laufwelt, lx, ly, rect.width, rect.height, s.touch);
+      const f = walkFeldUnter(laufwelt, staedte, lx, ly, rect.width, rect.height, s.touch);
       if (!f) {
         tonSpielen('fehler');
         setzeWalkSpawnHinweis('Bitte auf ein Feld auf dem Land tippen.');
@@ -3198,10 +3260,12 @@ function showStartScreen(): void {
 function startNewGame(countryId: string): void {
   const setup = buildGameSetup(countryId);
   state = createGame(setup);
+  state.spielstufe = spielstufe;
   schwierigkeitAnwenden(state, schwierigkeit, 1);
   kiAnzeigen = kiAnzeigeJeLand(state);
   humanNationId = state.playerNation[HUMAN_PLAYER_ID] ?? null;
   if (!humanNationId) throw new Error('Spieler-Nation fehlt.');
+  wendeStartgeldAn(state, humanNationId, spielstufe);
   nationColors = buildNationColors(Object.keys(state.nations), humanNationId);
   verlauf = [];
   paused = false;
@@ -3219,6 +3283,7 @@ function startNewGame(countryId: string): void {
 function continueGame(): void {
   if (!savedGame) return;
   state = savedGame;
+  state.spielstufe = spielstufeAusState(state);
   humanNationId = state.playerNation[HUMAN_PLAYER_ID] ?? null;
   if (!humanNationId) {
     showStartScreen();
@@ -3578,6 +3643,29 @@ starteAutosave(() => {
 });
 
 // --- Schwierigkeit und schwebende Panels (Diplomatie, Forschung) -------------
+function renderSpielstufe(): void {
+  if (!spielstufeOptions) return;
+  spielstufeOptions.replaceChildren();
+  for (const id of SPIELSTUFEN) {
+    const regeln = spielstufeRegeln(id);
+    const btn = el('button', 'ek-diff-btn', `ek-spielstufe-${id}`);
+    btn.type = 'button';
+    btn.textContent = regeln.label;
+    btn.title = regeln.beschreibung;
+    btn.setAttribute('aria-label', `${regeln.label}: ${regeln.beschreibung}`);
+    const active = spielstufe === id;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    btn.addEventListener('click', () => {
+      spielstufe = id;
+      speichereSpielstufe(storage, id);
+      renderSpielstufe();
+    });
+    spielstufeOptions.appendChild(btn);
+  }
+  if (spielstufeHint) spielstufeHint.textContent = spielstufeRegeln(spielstufe).beschreibung;
+}
+
 function renderSchwierigkeit(): void {
   difficultyOptions.replaceChildren();
   for (const option of SCHWIERIGKEITEN) {
@@ -5931,6 +6019,9 @@ if (initialLoad.status === 'ok') {
   saveHint.hidden = false;
   saveHint.textContent = initialLoad.hinweis;
 }
+// Standard (Normal) beim ersten Start gleich im Browser ablegen.
+speichereSpielstufe(storage, spielstufe);
+renderSpielstufe();
 renderSchwierigkeit();
 befuelleServerListe();
 showStartScreen();

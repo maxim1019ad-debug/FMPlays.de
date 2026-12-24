@@ -7295,3 +7295,11 @@ body {
   outline: 2px solid var(--ek-gold);
   outline-offset: 2px;
 }
+
+/* Schmale Handys: Info-Pille etwas kleiner, damit Schwierigkeit und Geld hineinpassen. */
+@media (max-width: 520px) {
+  .ekw-pille {
+    padding: 0 11px;
+    font-size: 12px;
+  }
+}
