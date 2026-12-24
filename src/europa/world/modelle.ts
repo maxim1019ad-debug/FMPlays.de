@@ -37,6 +37,12 @@ export interface ModellPaket {
 }
 
 function dateiUrl(pfad: string): string {
+  // Im PC-Download-Build stecken die Modelle als Daten-URL im Skript (file:// blockiert fetch).
+  const inline = (import.meta.env as Record<string, unknown> | undefined)?.VITE_MODELL_DATEN as
+    | Record<string, string>
+    | undefined;
+  const daten = inline?.[pfad];
+  if (typeof daten === 'string' && daten.length > 0) return daten;
   const basis = import.meta.env?.BASE_URL ?? '/';
   return `${basis}${pfad}`;
 }

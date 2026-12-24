@@ -7,6 +7,7 @@
     "dev": "tsx server.ts",
     "start": "node server.ts",
     "build": "tsc --noEmit && tsc -p tsconfig.webgta.json --noEmit && tsc -p tsconfig.europa.json --noEmit && vite build",
+    "build:download": "node scripts/build-download.mjs",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",

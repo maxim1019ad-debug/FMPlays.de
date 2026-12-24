@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="de">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f5eedf" />
+    <title>Europa-Krone herunterladen | FMPlays.de</title>
+    <meta
+      name="description"
+      content="Europa-Krone für den PC herunterladen und per Doppelklick im Browser spielen. Ohne Installation, ohne Server. Oder direkt im Browser auf fmplays.de/europa spielen."
+    />
+    <link rel="canonical" href="https://fmplays.de/download" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/europa-192.png" />
+    <style>
+      :root {
+        --bg: #f5eedf;
+        --card: #fbf6ea;
+        --ink: #21352b;
+        --muted: #5d6f62;
+        --green: #1f4d36;
+        --green-deep: #143726;
+        --gold: #f2c14e;
+        --gold-dark: #c8952a;
+        --border: #d9cbb0;
+        --red: #a02c39;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        min-height: 100%;
+      }
+      body {
+        background:
+          radial-gradient(circle at 50% 0%, #fbf4e3 0%, transparent 55%),
+          var(--bg);
+        color: var(--ink);
+        font-family: 'Plus Jakarta Sans', 'Segoe UI', system-ui, -apple-system, sans-serif;
+        -webkit-font-smoothing: antialiased;
+        line-height: 1.5;
+      }
+      .seite {
+        max-width: 720px;
+        margin: 0 auto;
+        padding: 24px 18px 40px;
+      }
+      .kopf {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        margin-bottom: 26px;
+        font-size: 14px;
+      }
+      .marke {
+        font-weight: 800;
+        letter-spacing: 0.02em;
+        color: var(--green-deep);
+        text-decoration: none;
+      }
+      .kopf a.zurueck {
+        color: var(--muted);
+        font-weight: 600;
+        text-decoration: none;
+        border-bottom: 1px solid transparent;
+      }
+      .kopf a.zurueck:hover {
+        border-bottom-color: var(--border);
+      }
+      .karte {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 22px;
+        box-shadow: 0 18px 40px rgba(33, 53, 43, 0.1);
+        padding: 30px 28px 26px;
+        position: relative;
+        overflow: hidden;
+      }
+      .karte::before {
+        content: '';
+        position: absolute;
+        inset: 0 0 auto 0;
+        height: 7px;
+        background: repeating-linear-gradient(90deg, var(--green) 0 18px, var(--gold) 18px 24px, var(--red) 24px 30px);
+        opacity: 0.85;
+      }
+      .kicker {
+        margin: 6px 0 6px;
+        font-size: 12px;
+        font-weight: 800;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--red);
+      }
+      h1 {
+        margin: 0 0 12px;
+        font-size: clamp(28px, 5vw, 40px);
+        line-height: 1.1;
+        letter-spacing: -0.01em;
+        color: var(--green-deep);
+      }
+      .text {
+        margin: 0 0 22px;
+        font-size: 16px;
+        color: var(--muted);
+        max-width: 58ch;
+      }
+      .knoepfe {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 26px;
+      }
+      .knopf {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        min-height: 52px;
+        padding: 12px 22px;
+        border-radius: 15px;
+        font-family: inherit;
+        font-size: 16px;
+        font-weight: 800;
+        text-decoration: none;
+        cursor: pointer;
+        border: 1.5px solid transparent;
+        transition:
+          transform 0.12s ease,
+          box-shadow 0.12s ease,
+          background 0.12s ease;
+      }
+      .knopf:hover {
+        transform: translateY(-1px);
+      }
+      .knopf:focus-visible {
+        outline: 3px solid var(--gold);
+        outline-offset: 2px;
+      }
+      .knopf--haupt {
+        background: linear-gradient(180deg, #ffd66b, var(--gold) 55%, var(--gold-dark));
+        border-color: #b8862a;
+        color: #2b2310;
+        box-shadow: 0 8px 18px rgba(200, 149, 42, 0.28);
+      }
+      .knopf--zweit {
+        background: #fffdf7;
+        border-color: var(--green);
+        color: var(--green-deep);
+      }
+      .groesse {
+        display: block;
+        margin: -14px 0 22px;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .zeilen {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: 10px;
+      }
+      .zeilen li {
+        display: flex;
+        gap: 12px;
+        align-items: flex-start;
+        padding: 12px 14px;
+        background: #fffdf7;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        font-size: 15px;
+      }
+      .nr {
+        flex: 0 0 auto;
+        width: 26px;
+        height: 26px;
+        border-radius: 8px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--green);
+        color: #fff7df;
+        font-size: 13px;
+        font-weight: 800;
+        margin-top: 1px;
+      }
+      .zeilen b {
+        color: var(--green-deep);
+      }
+      .zeilen a {
+        color: var(--green-deep);
+        font-weight: 700;
+      }
+      .fuss {
+        margin: 20px 0 0;
+        text-align: center;
+        font-size: 12px;
+        color: var(--muted);
+      }
+      .fuss a {
+        color: var(--muted);
+        text-decoration: none;
+      }
+      .fuss a:hover {
+        text-decoration: underline;
+      }
+      @media (max-width: 520px) {
+        .karte {
+          padding: 26px 18px 20px;
+          border-radius: 18px;
+        }
+        .knopf {
+          width: 100%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="seite">
+      <header class="kopf">
+        <a class="marke" href="/">FMPlays.de</a>
+        <a class="zurueck" href="/europa">← Zu Europa-Krone</a>
+      </header>
+
+      <section class="karte" aria-labelledby="dl-titel">
+        <p class="kicker">Europa-Krone</p>
+        <h1 id="dl-titel">Für den PC herunterladen</h1>
+        <p class="text">
+          Hole dir Europa-Krone als eigenen Ordner auf den PC. Nach dem Entpacken startet das Spiel per Doppelklick im
+          Browser, ganz ohne Installation und ohne Server. Dein Spielstand wird lokal im Browser gespeichert.
+        </p>
+
+        <div class="knoepfe">
+          <a class="knopf knopf--haupt" href="/downloads/europa-krone.zip" download data-testid="dl-pc">
+            Für PC herunterladen
+          </a>
+          <a class="knopf knopf--zweit" href="/europa" data-testid="dl-browser">Im Browser spielen</a>
+        </div>
+        <span class="groesse">ZIP-Datei, <!-- zip-groesse -->ca. 2,93 MB<!-- /zip-groesse -->, für Windows, macOS und Linux</span>
+
+        <ul class="zeilen">
+          <li>
+            <span class="nr" aria-hidden="true">1</span>
+            <span><b>Start:</b> ZIP entpacken, dann im Ordner <b>Europa-Krone</b> die Datei <b>index.html</b> doppelklicken.</span>
+          </li>
+          <li>
+            <span class="nr" aria-hidden="true">2</span>
+            <span
+              ><b>Grafikstufen:</b> Niedrig, Mittel, Hoch und Ultra. Die Automatik wählt eine passende Stufe, die du in
+              den Einstellungen auch selbst festlegen kannst.</span
+            >
+          </li>
+          <li>
+            <span class="nr" aria-hidden="true">3</span>
+            <span
+              ><b>Handy oder Tablet:</b> Einfach <a href="/europa">/europa</a> im Browser öffnen und dort als App
+              installieren.</span
+            >
+          </li>
+        </ul>
+      </section>
+
+      <p class="fuss"><a href="/">FMPlays.de</a> · <a href="/europa">Europa-Krone</a> · Version v6.9</p>
+    </main>
+  </body>
+</html>

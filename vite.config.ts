@@ -55,6 +55,7 @@ export default defineConfig(() => {
           main: path.resolve(rootDir, 'index.html'),
           'web-gta': path.resolve(rootDir, 'web-gta.html'),
           europa: path.resolve(rootDir, 'europa.html'),
+          download: path.resolve(rootDir, 'download.html'),
         },
       },
     },

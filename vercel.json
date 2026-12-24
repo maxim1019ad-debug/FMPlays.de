@@ -25,7 +25,15 @@
       "destination": "/europa.html"
     },
     {
-      "source": "/((?!api/|models/|assets/|src/|.*\\.glb$|.*\\.gltf$).*)",
+      "source": "/download",
+      "destination": "/download.html"
+    },
+    {
+      "source": "/download/",
+      "destination": "/download.html"
+    },
+    {
+      "source": "/((?!api/|models/|assets/|src/|downloads/|.*\\.glb$|.*\\.gltf$).*)",
       "destination": "/index.html"
     }
   ],

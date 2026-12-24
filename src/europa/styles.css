@@ -7220,3 +7220,27 @@ body {
   background: rgba(64, 48, 12, 0.1);
   font-weight: 700;
 }
+
+/* Dezenter Download-Link auf der Startseite */
+.ek-start-download {
+  flex: 0 0 100%;
+  justify-self: center;
+  width: fit-content;
+  margin: 0 auto;
+  padding: 2px 8px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ek-muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ek-start-download:hover {
+  color: var(--ek-green-deep);
+}
+
+.ek-start-download:focus-visible {
+  outline: 2px solid var(--ek-gold);
+  outline-offset: 2px;
+}
